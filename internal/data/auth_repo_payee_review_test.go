@@ -114,7 +114,7 @@ func TestFableT9_UsersViewLeavesPayeesOut(t *testing.T) {
 func TestFableT10_EnsurePayeeAuditedIsOneTransaction(t *testing.T) {
 	ctx := context.Background()
 	repo, d := newAuthTestRepo(t)
-	if _, _, err := repo.EnsurePayeeAudited(ctx, "Ghost", "no-such-actor", "2026-11-28T10:00:00Z"); err == nil {
+	if _, _, err := repo.EnsurePayeeAudited(ctx, "Ghost", "no-such-actor", "2026-11-28T10:00:00Z"); err == nil { // fixed-date:ok never compared with the real clock
 		t.Fatal("audit failure must fail the creation")
 	}
 	var n int
@@ -123,7 +123,7 @@ func TestFableT10_EnsurePayeeAuditedIsOneTransaction(t *testing.T) {
 		t.Fatalf("payee rows after a failed audit = %d, want 0", n)
 	}
 	aid, _ := repo.CreateUser(ctx, "boss", "Boss", "admin")
-	id, created, err := repo.EnsurePayeeAudited(ctx, "Sam Jones", aid, "2026-11-28T10:00:00Z")
+	id, created, err := repo.EnsurePayeeAudited(ctx, "Sam Jones", aid, "2026-11-28T10:00:00Z") // fixed-date:ok never compared with the real clock
 	if err != nil || !created {
 		t.Fatalf("created=%v err=%v", created, err)
 	}
@@ -135,7 +135,7 @@ func TestFableT10_EnsurePayeeAuditedIsOneTransaction(t *testing.T) {
 		t.Fatalf("audit payload must not carry the name: %s", js)
 	}
 	// A reuse writes no second audit row.
-	if _, created, _ := repo.EnsurePayeeAudited(ctx, "sam jones", aid, "2026-11-28T10:01:00Z"); created {
+	if _, created, _ := repo.EnsurePayeeAudited(ctx, "sam jones", aid, "2026-11-28T10:01:00Z"); created { // fixed-date:ok never compared with the real clock
 		t.Fatal("reuse must not create")
 	}
 	_ = d.DB.QueryRow(`SELECT count(*) FROM audit_log WHERE action='tips_payee_created'`).Scan(&n)
