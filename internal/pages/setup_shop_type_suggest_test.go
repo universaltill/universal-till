@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/plugins"
@@ -22,6 +23,16 @@ const (
 	stListing = "listing-st-service"
 	stPlugin  = "com.example.st-service"
 )
+
+// resetSetupShopTypeSuggest clears the cache — tests only (package-global).
+func resetSetupShopTypeSuggest() {
+	c := &setupShopTypeCache
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.lastAttempt, c.lastSuccess = time.Time{}, time.Time{}
+	c.fetched = false
+	c.byType = nil
+}
 
 func resetShopTypeSuggestForTest(t *testing.T) {
 	t.Helper()

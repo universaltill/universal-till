@@ -58,16 +58,6 @@ var setupShopTypeCache struct {
 	byType      map[string]*marketplace.PluginSummary
 }
 
-// resetSetupShopTypeSuggest clears the cache — tests only (package-global).
-func resetSetupShopTypeSuggest() {
-	c := &setupShopTypeCache
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.lastAttempt, c.lastSuccess = time.Time{}, time.Time{}
-	c.fetched = false
-	c.byType = nil
-}
-
 // shopTypeSuggestionFor is the pure choice: the highest-semver free, non-tax
 // listing that NAMES shopType in its `shop_types`. The client-side check is
 // not redundant: a server that ignores the filter must not leak a listing
