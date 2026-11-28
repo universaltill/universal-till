@@ -8740,3 +8740,19 @@ input[data-scanned] { direction: ltr; text-overflow: ellipsis; }
   .template-offer-actions { flex-direction: column; }
   .template-offer-actions .btn { inline-size: 100%; justify-content: center; }
 }
+
+/* ut-docs#7317: "Payout-only workers" card. Wrapping rows, never a table, so
+   nothing pushes the page sideways at 390px; the buttons keep .btn's 3rem
+   height (>= 44px touch target). */
+.payee-manage-list { list-style: none; margin: 0; padding: 0; }
+.payee-manage-row { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem;
+                    padding-block: .6rem; border-block-start: 1px solid var(--border, rgba(127,127,127,.3)); }
+.payee-manage-name { flex: 1 1 10rem; min-inline-size: 0; overflow-wrap: anywhere; }
+.payee-manage-correct { display: flex; flex-wrap: wrap; gap: .5rem; flex: 2 1 14rem; min-inline-size: 0; }
+.payee-manage-correct input { flex: 1 1 8rem; min-inline-size: 0; min-height: 3rem; }
+.payee-manage-correct .btn, .payee-manage-remove .btn { min-height: 3rem; min-inline-size: 3rem; }
+.payee-manage-error { border-inline-start: 4px solid var(--danger); padding-inline-start: .6rem; font-weight: 600; }
+@media (max-width: 480px) {
+  .payee-manage-row > * { flex: 1 1 100%; }
+  .payee-manage-correct .btn, .payee-manage-remove .btn { flex: 1 1 100%; }
+}

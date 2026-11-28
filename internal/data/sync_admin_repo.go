@@ -404,6 +404,8 @@ var adminTables = []adminTable{
 // Grouped by why, not alphabetically — the reason is what matters to a
 // reviewer of a future migration, and several tables share one.
 var nonAdminTables = map[string]string{
+	// ut-docs#7306 (ADR-0063 Amendment 1): which payee rows this till kept because the main till's bundle lacks them.
+	"payee_kept_local": "ids of payout-only worker rows this till kept locally because the main till's bundle does not carry them (ut-docs#7306) — per-till marker, never synced",
 	// ut-docs#3697 (ADR-0149 §3): the plugin-records channel.
 	"plugin_record_outbox": "this replica's queued plugin records, sent to the main till by POST /api/sync/plugin-records — till-local operational bookkeeping, never synced (ut-docs#3697)",
 	"plugin_record_inbox":  "the main till's ledger of plugin records it already applied (dedupe) — till-local, never synced (ut-docs#3697)",
@@ -1315,7 +1317,7 @@ func (r *SyncAdminRepo) applyAdmin(ctx context.Context, bundle AdminBundle, res 
 			return err
 		}
 		if t.name == "users" {
-			if err := freeKeptPayeeUsernames(ctx, tx, recs); err != nil {
+			if err := retireKeptPayees(ctx, tx, recs); err != nil {
 				return err
 			}
 		}
@@ -2505,16 +2507,81 @@ func payeeNamedByLedger(ctx context.Context, tx *sql.Tx, id string) bool {
 	return err != nil || n > 0 // on a read error keep the row
 }
 
-// freeKeptPayeeUsernames releases the username key of a ledger-kept payee that
-// the bundle does not carry, when an incoming row uses the same key (the same
-// mangle the retire-in-place branch applies), so the upsert cannot collide.
-func freeKeptPayeeUsernames(ctx context.Context, tx *sql.Tx, recs []map[string]any) error {
+// retireKeptPayees handles every payee row the bundle does not carry and the
+// prune left in place. That is a row a payout (live or archived) names (the
+// main till removed it, or never had it) and, only for a crafted or corrupt
+// bundle where a local payee's id arrives as a non-payee user, an unpaid local
+// payee. Each one gets the "~<id>" release mangle (if it has none yet), so the
+// row stays as history, is out of this till's payout list, frees its key for
+// the bundle's rows, and can be removed on this till (ADR-0063 amendment 1,
+// "Payouts are per till"). Each is also marked in payee_kept_local: a follower
+// may Remove only marked rows, because a retired row the bundle carries comes
+// back with the next pull. A mark for an id the bundle carries is cleared.
+// Idempotent; the id match is exact (no LIKE wildcards).
+func retireKeptPayees(ctx context.Context, tx *sql.Tx, recs []map[string]any) error {
+	inBundle := make(map[string]bool, len(recs))
 	for _, rec := range recs {
-		un, id := fmt.Sprint(rec["username"]), fmt.Sprint(rec["id"])
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE users SET username = username || '~' || id
-			 WHERE role = 'payee' AND username = ? AND id != ? AND username NOT LIKE '%~' || id`, un, id); err != nil {
-			return fmt.Errorf("free payee username: %w", err)
+		inBundle[fmt.Sprint(rec["id"])] = true
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id, username FROM users WHERE role = 'payee'`)
+	if err != nil {
+		return fmt.Errorf("retire kept payees: %w", err)
+	}
+	type kept struct {
+		id      string
+		retired bool
+	}
+	var local []kept
+	for rows.Next() {
+		var id, username string
+		if err := rows.Scan(&id, &username); err != nil {
+			rows.Close()
+			return fmt.Errorf("retire kept payees: %w", err)
+		}
+		if !inBundle[id] {
+			local = append(local, kept{id: id, retired: stripRetireMangle(id, username) != username})
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("retire kept payees: %w", err)
+	}
+	for _, k := range local {
+		if !k.retired {
+			if _, err := tx.ExecContext(ctx, `UPDATE users SET username = username || '~' || id WHERE id = ?`, k.id); err != nil {
+				return fmt.Errorf("retire kept payee: %w", err)
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO payee_kept_local(user_id) VALUES (?)`, k.id); err != nil {
+			return fmt.Errorf("mark kept payee: %w", err)
+		}
+	}
+	// Marks for ids the bundle carries, or whose row is gone, are stale.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM payee_kept_local WHERE user_id NOT IN (SELECT id FROM users WHERE role = 'payee')`); err != nil {
+		return fmt.Errorf("clear kept payee marks: %w", err)
+	}
+	marks, err := tx.QueryContext(ctx, `SELECT user_id FROM payee_kept_local`)
+	if err != nil {
+		return fmt.Errorf("read kept payee marks: %w", err)
+	}
+	var stale []string
+	for marks.Next() {
+		var id string
+		if err := marks.Scan(&id); err != nil {
+			marks.Close()
+			return fmt.Errorf("read kept payee marks: %w", err)
+		}
+		if inBundle[id] {
+			stale = append(stale, id)
+		}
+	}
+	marks.Close()
+	if err := marks.Err(); err != nil {
+		return fmt.Errorf("read kept payee marks: %w", err)
+	}
+	for _, id := range stale {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM payee_kept_local WHERE user_id = ?`, id); err != nil {
+			return fmt.Errorf("clear kept payee mark: %w", err)
 		}
 	}
 	return nil

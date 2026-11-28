@@ -103,6 +103,11 @@ func TestFableT7_CloudDirectivesPayeeWritesRefused(t *testing.T) {
 	if _, err := e.hooks.SaveUser(ctx, cloudsync.UserDirective{DirectiveID: "d2", Type: "save_user", UserID: "p1", Active: bp(true)}); err == nil {
 		t.Error("save_user activating a payee must fail")
 	}
+	// R5 (ut-docs#7306): set_user_pin naming a payee is refused too.
+	sealed := e.seal(t, "4242", "d5", "set_user_pin", "p1")
+	if _, err := e.hooks.SetUserPIN(ctx, cloudsync.UserDirective{DirectiveID: "d5", Type: "set_user_pin", CreatedBy: "owner-1", UserID: "p1", PINSealed: &sealed}); err == nil {
+		t.Error("set_user_pin naming a payee must fail")
+	}
 	_, _ = e.hooks.DeactivateUser(ctx, cloudsync.UserDirective{DirectiveID: "d3", Type: "deactivate_user", UserID: "p1"})
 	if _, err := e.hooks.SaveUser(ctx, cloudsync.UserDirective{DirectiveID: "d4", Type: "save_user", UserID: "5b0a8c3e-3333-4333-8333-333333333333", Create: true,
 		Username: sp("payee:evil"), DisplayName: sp("Evil"), Role: sp("cashier")}); err == nil {
@@ -246,7 +251,7 @@ func TestFableC5_PayeeConfirmQuestionIsCoreWorded(t *testing.T) {
 	if strings.Contains(s, "UT.confirm(label,") {
 		t.Error("the plugin label must not be the whole question")
 	}
-	if !strings.Contains(s, "UT.confirm(pb.getAttribute('data-confirm-q').replace('%s', label)") {
+	if !strings.Contains(s, "UT.confirm(pb.getAttribute('data-confirm-q').replace('%s', function () { return label; })") {
 		t.Error("the question must be the core sentence with the name inserted")
 	}
 }

@@ -782,7 +782,8 @@ func renderTipsTab(repo *data.POSRepo, d *common.Deps, r *http.Request, window r
 	}
 
 	var tipSummary, scSummary data.WorkerAllocationSummary
-	var workers []data.UserRow
+	var workers, filterWorkers []data.UserRow
+	var managedPayees []data.ManagedPayee
 	var detail []tipsDetailRow
 	from, to := workerAllocationDateRange(window)
 
@@ -790,8 +791,24 @@ func renderTipsTab(repo *data.POSRepo, d *common.Deps, r *http.Request, window r
 		tipSummary, _ = repo.WorkerAllocationsSummary(ctx, from, to, cashierFilter, "tip")
 		scSummary, _ = repo.WorkerAllocationsSummary(ctx, from, to, cashierFilter, "service_charge")
 		if canRecord {
-			allUsers, _ := data.NewAuthRepo(d.Db).ListUsers(ctx)
-			workers = allUsers
+			authRepo := data.NewAuthRepo(d.Db)
+			allUsers, _ := authRepo.ListUsers(ctx)
+			filterWorkers = allUsers
+			// A retired payee row is history, not a payout target (ADR-0063
+			// amendment 1, ut-docs#7306): left out of the payout form's list.
+			workers = data.PayoutWorkers(allUsers)
+			// Remove / Correct: user_management only. A till that follows a main
+			// till lists only its retired local rows (Remove only; payouts are
+			// per till, ADR-0063 amendment 1).
+			if canPerform(d, r, "user_management") {
+				all, _ := authRepo.ManagedPayees(ctx)
+				follows := tillFollowsMain(ctx, d)
+				for _, m := range all {
+					if !follows || m.KeptLocal {
+						managedPayees = append(managedPayees, m)
+					}
+				}
+			}
 			names := workerAllocationDisplayNames(allUsers)
 			tipRows, _ := repo.ListWorkerAllocations(ctx, from, to, cashierFilter, "tip")
 			scRows, _ := repo.ListWorkerAllocations(ctx, from, to, cashierFilter, "service_charge")
@@ -821,6 +838,8 @@ func renderTipsTab(repo *data.POSRepo, d *common.Deps, r *http.Request, window r
 		"CanRecord":     canRecord,
 		"CashierFilter": cashierFilter,
 		"Workers":       workers,
+		"FilterWorkers": filterWorkers,
+		"ManagedPayees": managedPayees,
 		"TipReceived":   tipSummary.ReceivedMinor,
 		"TipAllocated":  tipSummary.AllocatedMinor,
 		"SCReceived":    scSummary.ReceivedMinor,
@@ -899,7 +918,7 @@ func renderYuzdeUsuluTab(repo *data.POSRepo, d *common.Deps, r *http.Request, wi
 		summary, _ = repo.WorkerAllocationsSummary(ctx, from, to, cashierFilter, "yuzde_usulu_pool")
 		if canRecord {
 			allUsers, _ := data.NewAuthRepo(d.Db).ListUsers(ctx)
-			workers = allUsers
+			workers = data.PayoutWorkers(allUsers) // retired payee rows are history (ut-docs#7306)
 			names := workerAllocationDisplayNames(allUsers)
 
 			poolRows, _ := repo.ListYuzdeUsuluPoolCollections(ctx, from, to)
@@ -989,11 +1008,6 @@ func registerWorkerAllocationAPI(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, "cashier_id is required", http.StatusBadRequest)
 			return
 		}
-		if _, found, err := authRepo.GetUser(ctx, cashierID); err != nil || !found {
-			http.Error(w, "cashier_id must be a real user id", http.StatusBadRequest)
-			return
-		}
-
 		// "yuzde_usulu_pool" (ut-docs#988) joins the two original values:
 		// the SAME endpoint records a Turkey pool distribution, because
 		// ADR-0063 Decision 2 is explicitly one ledger with two filtered
@@ -1069,6 +1083,21 @@ func registerWorkerAllocationAPI(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		defer tx.Rollback()
+
+		// A retired payee row (removed, or kept by a till join or a bundle
+		// pull) is history, never a payout target: refused here, inside the
+		// transaction, so a stale form or a crafted request cannot split the
+		// ledger or write a payout naming a row removed a moment ago.
+		if u, found, err := authRepo.GetUserTx(ctx, tx, cashierID); err != nil {
+			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "reports.tips.error.save", "worker_allocation_record", err)
+			return
+		} else if !found {
+			http.Error(w, "cashier_id must be a real user id", http.StatusBadRequest)
+			return
+		} else if data.IsRetiredPayee(u) {
+			common.LocalizedError(w, r, http.StatusConflict, "reports.tips.error.worker_retired")
+			return
+		}
 
 		if err := repo.InsertWorkerAllocation(ctx, tx, id, sourceType, sourceID, cashierID, amountMinor, allocatedAt, note); err != nil {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "reports.tips.error.save", "worker_allocation_record", err)

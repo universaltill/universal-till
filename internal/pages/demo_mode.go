@@ -159,6 +159,10 @@ var demoDeniedRoutes = map[string]bool{
 	// ut-docs#7247: creates a payee users row (identity write, audited): a public
 	// demo visitor never mints users.
 	"POST /api/reports/tips-payees": true,
+	// ut-docs#7318 (#7306): correcting or removing a payee is the same identity
+	// write (audited users row edit/delete); a demo visitor never does it.
+	"POST /api/reports/tips-payees/{id}/name":   true,
+	"POST /api/reports/tips-payees/{id}/remove": true,
 	// ut-docs#6955: network access of the host machine, not a demo concern.
 	"GET /ui/settings/lan-access":   true,
 	"POST /api/settings/lan-access": true,

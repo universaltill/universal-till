@@ -71,6 +71,7 @@ type tipsUnmappedRow struct {
 // same `worker_allocation` permission as the payout write.
 func registerTipsSuggestAPI(mux *http.ServeMux, d *common.Deps) {
 	authRepo := data.NewAuthRepo(d.Db)
+	registerTipsPayeeManageAPI(mux, d) // ut-docs#7306: Remove payee, Correct name
 	// POST /api/reports/tips-payees (ut-docs#7247, ADR-0063 amendment 1):
 	// the manager's "create payee" confirmation for a staff member with no
 	// till login. Only core creates the user; it is inactive, PIN-less and
@@ -106,7 +107,7 @@ func registerTipsSuggestAPI(mux *http.ServeMux, d *common.Deps) {
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": id, "name": label, "created": false}, "error": nil})
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": id, "name": storedPayeeName(r, authRepo, id, label), "created": false}, "error": nil})
 			return
 		}
 		now := time.Now().UTC().Format(time.RFC3339)
@@ -116,7 +117,7 @@ func registerTipsSuggestAPI(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": id, "name": label, "created": created}, "error": nil})
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": id, "name": storedPayeeName(r, authRepo, id, label), "created": created}, "error": nil})
 	})
 	mux.HandleFunc("GET /api/reports/tips-suggestions", func(w http.ResponseWriter, r *http.Request) {
 		if !canPerform(d, r, "worker_allocation") {
@@ -146,11 +147,17 @@ func registerTipsSuggestAPI(mux *http.ServeMux, d *common.Deps) {
 		cur := httpx.ActiveCurrency()
 		users, _ := authRepo.ListUsers(ctx)
 		names := workerAllocationDisplayNames(users)
+		retired := map[string]bool{}
+		for _, u := range users {
+			if data.IsRetiredPayee(u) {
+				retired[u.ID] = true // not a payout target: a "Use" button would be dead
+			}
+		}
 		var rows []tipsSuggestRow
 		seen := map[string]bool{}
 		for _, s := range ans.Suggestions {
 			name, real := names[s.UserID]
-			if !real || s.AmountMinor <= 0 || s.AmountMinor > maxTipsSuggestAmountMinor || seen[s.UserID] || len(rows) >= maxTipsSuggestRows {
+			if !real || retired[s.UserID] || s.AmountMinor <= 0 || s.AmountMinor > maxTipsSuggestAmountMinor || seen[s.UserID] || len(rows) >= maxTipsSuggestRows {
 				continue
 			}
 			seen[s.UserID] = true
@@ -212,4 +219,15 @@ func payeeLabelError(w http.ResponseWriter, r *http.Request, err error, op strin
 	default:
 		common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "reports.tips.error.save", op, err)
 	}
+}
+
+// storedPayeeName is the name as the payee row holds it (normalised, or the
+// existing payee's own spelling on a reuse), so the reuse note and the worker
+// list never show the text that was posted (ut-docs#7306, R3). Falls back to
+// the posted label only when the row cannot be read.
+func storedPayeeName(r *http.Request, repo *data.AuthRepo, id, posted string) string {
+	if u, ok, err := repo.GetUser(r.Context(), id); err == nil && ok && u.DisplayName != "" {
+		return u.DisplayName
+	}
+	return posted
 }
