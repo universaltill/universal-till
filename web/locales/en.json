@@ -5163,6 +5163,8 @@
   "tills.list.state.local_only_old": "Not in your shop list",
   "tills.list.state.local_only.hint_old": "Not seen for a while and not in your shop list. Safe to remove if you no longer use it.",
   "tills.list.state.local_only.hint_recent": "This till joined recently. It can take a few minutes to show in your shop list. Nothing to do.",
+  "tills.list.state.removed_online": "Linked, removed online",
+  "tills.list.state.removed_online.hint": "This till was removed from your shop list online, but it was seen here recently. If you still use it, pair it again with a new code from your account. If not, it moves to old entries after a day without being seen.",
   "tills.list.state.old_entry": "Old entry",
   "tills.list.state.old_entry.hint": "This till was removed from your shop or has not been seen for a long time. Remove this old entry to tidy the list. Its past sales stay.",
   "tills.list.state.same_device": "Replaced by %s",

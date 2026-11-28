@@ -1783,6 +1783,8 @@
   "tills.list.state.ok": {"description": "Status tag: the till is in both lists, or the account list is unavailable.", "review": "standard", "max_length": 12},
   "tills.list.state.local_only": {"description": "Status tag: a till joined recently and is not in the shop's online list yet.", "review": "standard", "max_length": 40},
   "tills.list.state.local_only_old": {"description": "Status tag: a till is not in the shop's online list and has not been seen for a while.", "review": "standard", "max_length": 40},
+  "tills.list.state.removed_online": {"description": "Status tag: the shop list online no longer has this till, but it is still connected and seen on the shop network.", "review": "standard", "max_length": 40},
+  "tills.list.state.removed_online.hint": {"description": "Hint under the tag for a till removed online that is still working here; no Remove button. Plain words, no jargon.", "review": "standard", "max_length": 220},
   "tills.list.state.local_only.hint_old": {"description": "Hint under the tag for a till not in the shop list and not seen for a while; a Remove button sits beside it.", "review": "standard", "max_length": 110},
   "tills.list.state.local_only.hint_recent": {"description": "Hint under the tag for a till that joined recently. No button: nothing to do.", "review": "standard", "max_length": 110},
   "tills.list.state.old_entry": {"description": "Status tag on the Other tills list for a till on this network that the account has removed or that has not been seen for 30 days; a Remove button sits next to it.", "review": "standard", "max_length": 20},
