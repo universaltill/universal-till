@@ -3,6 +3,7 @@ package pages
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -70,12 +71,17 @@ type tipsUnmappedRow struct {
 // same `worker_allocation` permission as the payout write.
 func registerTipsSuggestAPI(mux *http.ServeMux, d *common.Deps) {
 	authRepo := data.NewAuthRepo(d.Db)
-	posRepo := data.NewPOSRepo(d.Db)
 	// POST /api/reports/tips-payees (ut-docs#7247, ADR-0063 amendment 1):
 	// the manager's "create payee" confirmation for a staff member with no
 	// till login. Only core creates the user; it is inactive, PIN-less and
 	// holds no permission. A repeated label returns the same row.
 	mux.HandleFunc("POST /api/reports/tips-payees", func(w http.ResponseWriter, r *http.Request) {
+		// Identity write: same-origin only (SameSite=Lax does not stop a
+		// same-site other-origin page, nor UT_AUTH=off).
+		if !sameOriginRequest(r) {
+			common.LocalizedError(w, r, http.StatusForbidden, "reports.tips.payee_cross_origin")
+			return
+		}
 		if !canPerform(d, r, "worker_allocation") {
 			http.Error(w, "worker_allocation permission required", http.StatusForbidden)
 			return
@@ -92,7 +98,7 @@ func registerTipsSuggestAPI(mux *http.ServeMux, d *common.Deps) {
 		if tillFollowsMain(r.Context(), d) {
 			id, found, err := authRepo.FindPayee(r.Context(), label)
 			if err != nil {
-				common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "reports.tips.error.save", "tips_payee_find", err)
+				payeeLabelError(w, r, err, "tips_payee_find")
 				return
 			}
 			if !found {
@@ -103,15 +109,11 @@ func registerTipsSuggestAPI(mux *http.ServeMux, d *common.Deps) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": id, "name": label, "created": false}, "error": nil})
 			return
 		}
-		id, created, err := authRepo.EnsurePayee(r.Context(), label)
+		now := time.Now().UTC().Format(time.RFC3339)
+		id, created, err := authRepo.EnsurePayeeAudited(r.Context(), label, getSessionUserID(r), now)
 		if err != nil {
-			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "reports.tips.error.save", "tips_payee_create", err)
+			payeeLabelError(w, r, err, "tips_payee_create")
 			return
-		}
-		if created {
-			now := time.Now().UTC().Format(time.RFC3339)
-			_ = posRepo.InsertAudit(r.Context(), nil, getSessionUserID(r), "user", id, "tips_payee_created",
-				map[string]any{"label": label}, now, "")
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": id, "name": label, "created": created}, "error": nil})
@@ -197,4 +199,17 @@ func validTipsDate(s string) bool {
 	}
 	_, err := time.Parse("2006-01-02", s)
 	return err == nil
+}
+
+// payeeLabelError answers a payee create/find failure: a refused name is a
+// translated 400/409 the manager can act on, anything else a logged 500.
+func payeeLabelError(w http.ResponseWriter, r *http.Request, err error, op string) {
+	switch {
+	case errors.Is(err, data.ErrPayeeNameHeldByUser):
+		common.LocalizedError(w, r, http.StatusConflict, "reports.tips.payee_name_held")
+	case errors.Is(err, data.ErrPayeeNameInvalid):
+		common.LocalizedError(w, r, http.StatusBadRequest, "reports.tips.payee_name_invalid")
+	default:
+		common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "reports.tips.error.save", op, err)
+	}
 }

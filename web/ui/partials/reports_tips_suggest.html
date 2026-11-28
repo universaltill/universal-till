@@ -18,8 +18,9 @@
         <td>{{ .Label }}</td>
         <td style="text-align:end">{{ money .AmountMinor }}</td>
         <td class="muted">{{ T "reports.tips.suggest_unmapped" }}
-          <button type="button" class="btn secondary" data-tips-payee data-label="{{ .Label }}" data-minor="{{ .AmountMinor }}" data-plain="{{ .Plain }}" data-confirm-ok="{{ T "reports.tips.payee_create_ok" }}" data-failed="{{ T "reports.tips.payee_failed" }}">{{ T "reports.tips.payee_create" }}</button>
-          <span class="error" role="alert" data-tips-payee-error hidden></span></td>
+          <button type="button" class="btn secondary" data-tips-payee data-label="{{ .Label }}" data-minor="{{ .AmountMinor }}" data-plain="{{ .Plain }}" data-confirm-q="{{ T "reports.tips.payee_confirm" }}" data-reused="{{ T "reports.tips.payee_reused" }}" data-confirm-ok="{{ T "reports.tips.payee_create_ok" }}" data-failed="{{ T "reports.tips.payee_failed" }}">{{ T "reports.tips.payee_create" }}</button>
+          <span class="error" role="alert" data-tips-payee-error hidden></span>
+          <span class="muted" role="status" data-tips-payee-note hidden></span></td>
       </tr>
       {{ end }}
     </tbody>
@@ -51,7 +52,7 @@
       // Core creates the payout-only user on the manager's confirmation
       // (ut-docs#7247); the plugin never does.
       var label = pb.getAttribute('data-label');
-      UT.confirm(label, { opener: pb, ok: pb.getAttribute('data-confirm-ok') }).then(function (yes) {
+      UT.confirm(pb.getAttribute('data-confirm-q').replace('%s', label), { opener: pb, ok: pb.getAttribute('data-confirm-ok') }).then(function (yes) {
         if (!yes) return;
         fetch('/api/reports/tips-payees', { method: 'POST', credentials: 'same-origin',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -65,6 +66,13 @@
           .then(function (j) {
             if (!j || !j.data) return;
             payeeError(pb, null);
+            // An existing payee was reused: say so, so a manager who meant a
+            // different person with the same name can stop before paying.
+            var note = pb.parentNode.querySelector('[data-tips-payee-note]');
+            if (note) {
+              note.hidden = j.data.created !== false;
+              note.textContent = j.data.created === false ? pb.getAttribute('data-reused').replace('%s', j.data.name) : '';
+            }
             var o = sel0.querySelector('option[value="' + j.data.id + '"]');
             if (!o) { o = document.createElement('option'); o.value = j.data.id; o.textContent = j.data.name; sel0.appendChild(o); }
             pb.setAttribute('data-cashier', j.data.id);
