@@ -43,7 +43,7 @@ func resetShopTypeSuggestForTest(t *testing.T) {
 func stEntry(listing, plugin, version string, types ...string) marketplace.PluginSummary {
 	return marketplace.PluginSummary{
 		ID: listing, ListingID: listing, Name: "Suggested " + plugin, Description: "A helper for " + plugin,
-		Version: version, CanonicalType: "page", ShopTypes: types,
+		Version: version, CanonicalType: "page", ShopTypes: types, TrustTier: "official",
 	}
 }
 
@@ -222,5 +222,35 @@ func TestSetupPOST_SuggestionForAnotherTypeOrForgedIDInstallsNothing(t *testing.
 	_, post = newSuggestSetup(t)
 	if post(url.Values{"suggest_plugin": {"listing-forged"}}) != 0 {
 		t.Fatal("a listing id the catalogue did not suggest must not install")
+	}
+}
+
+// Review finding (plugins-wire2): `shop_types` and the version are the
+// publisher's own words, so without a trust rule any publisher could make its
+// listing THE first-run suggestion of every new shop of a type (declare the
+// type, publish 99.0.0), and one tick would install it without the consent
+// step the plugin store puts before an unverified install. Only a listing the
+// marketplace marks official or verified is suggested, official first.
+func TestShopTypeSuggestionFor_NeverSuggestsAnUnverifiedListing(t *testing.T) {
+	unverified := stEntry("u", "u", "99.0.0", "service")
+	unverified.TrustTier = "unverified"
+	blank := stEntry("b", "b", "98.0.0", "service")
+	blank.TrustTier = ""
+	// The slug prefix is the publisher's too: only the marketplace's tier counts.
+	spoof := stEntry("com.universaltill.spoof", "s", "97.0.0", "service")
+	spoof.TrustTier = "community"
+	if got := shopTypeSuggestionFor([]marketplace.PluginSummary{unverified, blank, spoof}, "service"); got != nil {
+		t.Fatalf("an unverified listing must never be suggested, got %s (%s)", got.ListingID, got.TrustTier)
+	}
+	verified := stEntry("v", "v", "50.0.0", "service")
+	verified.TrustTier = "Verified"
+	official := stEntry("o", "o", "1.0.0", "service")
+	got := shopTypeSuggestionFor([]marketplace.PluginSummary{unverified, verified, official}, "service")
+	if got == nil || got.ListingID != "o" {
+		t.Fatalf("official wins over a higher-versioned verified listing, got %+v", got)
+	}
+	got = shopTypeSuggestionFor([]marketplace.PluginSummary{unverified, verified}, "service")
+	if got == nil || got.ListingID != "v" {
+		t.Fatalf("a verified listing is suggested when no official one names the type, got %+v", got)
 	}
 }

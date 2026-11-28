@@ -26,13 +26,15 @@ import (
 //   - never auto-installs: a plugin installs only when the operator ticks the
 //     suggestion's box (an unticked box posts nothing);
 //   - skipping leaves no trace: no setting, no pending-list entry, no queued
-//     retry. A failed install attempt after a tick is logged and dropped; the
+//     retry. A failed install attempt after a tick is logged and never retried
+//     (the plugin store shows the listing as failed, like any install); the
 //     operator finds the plugin in the marketplace (offline-first: setup never
 //     blocks on a download);
 //   - the posted listing id is never trusted: it must equal the suggestion the
 //     catalogue gives for the shop type that is actually saved;
 //   - a free, non-fiscal listing only (a `tax` listing is prompted by its own
 //     tile, ADR-0025 D4/ADR-0129 §4; a paid one needs the purchase flow);
+//   - an official or verified listing only, official first (suggestionTrustRank);
 //   - an unreachable catalogue simply shows no suggestion (no offline tile).
 
 const (
@@ -58,8 +60,9 @@ var setupShopTypeCache struct {
 	byType      map[string]*marketplace.PluginSummary
 }
 
-// shopTypeSuggestionFor is the pure choice: the highest-semver free, non-tax
-// listing that NAMES shopType in its `shop_types`. The client-side check is
+// shopTypeSuggestionFor is the pure choice: among the free, non-tax, official
+// or verified listings that NAME shopType in their `shop_types`, the best
+// trust tier, then the highest semver. The client-side check is
 // not redundant: a server that ignores the filter must not leak a listing
 // that does not name the type. A listing naming no shop type is never chosen.
 func shopTypeSuggestionFor(entries []marketplace.PluginSummary, shopType string) *marketplace.PluginSummary {
@@ -67,16 +70,35 @@ func shopTypeSuggestionFor(entries []marketplace.PluginSummary, shopType string)
 		return nil
 	}
 	var best *marketplace.PluginSummary
+	bestRank := 0
 	for i := range entries {
 		e := &entries[i]
-		if e.PaidListing || e.CanonicalType == "tax" || !slices.Contains(e.ShopTypes, shopType) {
+		rank := suggestionTrustRank(e.TrustTier)
+		if rank == 0 || e.PaidListing || e.CanonicalType == "tax" || !slices.Contains(e.ShopTypes, shopType) {
 			continue
 		}
-		if best == nil || updates.Newer(e.Version, best.Version) {
-			best = e
+		if best == nil || rank > bestRank || (rank == bestRank && updates.Newer(e.Version, best.Version)) {
+			best, bestRank = e, rank
 		}
 	}
 	return best
+}
+
+// suggestionTrustRank: 2 for a listing the marketplace marks official, 1 for
+// verified/trusted, 0 (never suggested) for anything else. `shop_types` and
+// the version are the publisher's own words, so without this any publisher
+// could make its listing the first-run suggestion of every shop of a type,
+// installed by one tick with none of the plugin store's consent step for an
+// unverified plugin. Only the marketplace's tier counts, never the id prefix
+// (the slug is the publisher's too).
+func suggestionTrustRank(tier string) int {
+	switch strings.ToLower(strings.TrimSpace(tier)) {
+	case catalogTrustOfficial:
+		return 2
+	case "verified", "trusted":
+		return 1
+	}
+	return 0
 }
 
 func listingIDOf(p *marketplace.PluginSummary) string {
