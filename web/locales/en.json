@@ -5231,6 +5231,8 @@
   "tills.tree.banner.fix_other": "Remove %d old entries",
   "tills.tree.nothing.title": "Nothing needed",
   "tills.tree.nothing.body": "Nothing needs removing. Selling is not affected.",
+  "tills.tree.count_none": "No other tills on this network yet",
+  "tills.tree.count_one": "1 other till",
   "tills.tree.count_other": "%d other tills",
   "tills.tree.last_seen": "Last seen %s",
   "tills.tree.confirm.one_title": "Remove this old entry?",

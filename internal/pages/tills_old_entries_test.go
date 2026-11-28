@@ -354,8 +354,8 @@ func TestRevoke_EnforcesTheManagerPinServerSide(t *testing.T) {
 func TestOldSection_CloudOnlyGhostIsRemovableWithThePinWhenSwitchedOn(t *testing.T) {
 	mux, dp := tillsTabsMux(t, []enroll.Device{{DeviceID: "dev-ghost", TillID: "ghost-1", Name: "phone till"}}, nil)
 	body := tabsGet(mux, "/ui/tills/section/old").Body.String()
-	if !strings.Contains(body, `data-kind="cloud"`) || !strings.Contains(body, "Until the next update, you can remove it yourself on my.universaltill.com") || strings.Contains(body, "data-pin-open") {
-		t.Fatalf("switched off: want the entry with 'Nothing to do' and no Remove: %s", body)
+	if !strings.Contains(body, `data-kind="cloud"`) || !strings.Contains(body, "Until the next update, you can remove it yourself on <bdi>my.universaltill.com</bdi>") || strings.Contains(body, "data-pin-open") {
+		t.Fatalf("switched off: want the entry saying what the owner can do now (remove it on my.universaltill.com) and no Remove: %s", body)
 	}
 	if strings.Contains(body, "arrives in the next update") {
 		t.Fatalf("the 'arrives in the next update' placeholder must be gone: %s", body)

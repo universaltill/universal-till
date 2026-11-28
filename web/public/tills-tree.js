@@ -79,6 +79,49 @@
     });
   });
 
+  // The main till's live refresh (ut-docs#2742, #7304): ONE poll reloads every
+  // loaded tills section together (Other tills heading, banner and roster, and
+  // Old entries), through the same path as tills-changed, so they never
+  // disagree. The tick is skipped while someone is mid-removal: an open PIN
+  // panel, any PIN field holding text, or focus inside a tills section would
+  // be wiped by the swap. Hidden sections are not polled either.
+  function pollBusy() {
+    if (document.querySelector('[data-pin-panel]:not([hidden])')) return true;
+    var pins = document.querySelectorAll('[data-pin-input]');
+    for (var i = 0; i < pins.length; i++) if (pins[i].value) return true;
+    var a = document.activeElement;
+    if (a && a !== document.body && a.closest && a.closest('[data-tills-body]')) return true;
+    return false;
+  }
+  var pollTimer = null;
+  function pollTick() {
+    if (!document.querySelector('[data-tills-poll]') || document.hidden || pollBusy()) return;
+    lazyCards().forEach(function (c) {
+      bodies(c).forEach(function (b) {
+        if (!b.hasAttribute('data-requested')) return;
+        if (c.classList.contains('settings-section-hidden')) {
+          // Settings shows one card at a time: a hidden loaded section (Old
+          // entries while Other tills is open) is marked not-loaded, so it
+          // reloads when it is shown instead of staying stale (#7304).
+          b.removeAttribute('data-requested');
+          return;
+        }
+        // A page opened with ?refresh=1 must not turn every tick into a cloud
+        // fetch: polls read the cached account list.
+        var u = b.getAttribute('hx-get');
+        if (u) b.setAttribute('hx-get', u.replace(/\?refresh=1$/, ''));
+        load(b);
+      });
+    });
+  }
+  // [data-tills-poll] only exists once Other tills has loaded (main till with a
+  // link hub), and survives each reload, so one interval for the page is enough.
+  document.body.addEventListener('htmx:afterSwap', function (ev) {
+    var t = ev.detail && ev.detail.target;
+    if (pollTimer || !t || !t.querySelector || !t.querySelector('[data-tills-poll]')) return;
+    pollTimer = setInterval(pollTick, 10000);
+  });
+
   // After a fragment lands: keep the tree's count tag right and, if the
   // person's button just disappeared, put focus on the section heading.
   document.body.addEventListener('htmx:afterSwap', function (ev) {
