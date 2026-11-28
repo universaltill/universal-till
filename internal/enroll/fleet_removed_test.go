@@ -44,6 +44,7 @@ func TestFleetWithRemovedNewCloud(t *testing.T) {
 func TestRemoveFromAccount(t *testing.T) {
 	var calls int32
 	status := http.StatusOK
+	body := ""
 	var got struct {
 		StoreID  string `json:"store_id"`
 		DeviceID string `json:"device_id"`
@@ -57,6 +58,7 @@ func TestRemoveFromAccount(t *testing.T) {
 		auth = r.Header.Get("Authorization")
 		_ = json.NewDecoder(r.Body).Decode(&got)
 		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
 	}))
 	defer srv.Close()
 	cfg := fleetTestCfg(srv.URL)
@@ -66,10 +68,19 @@ func TestRemoveFromAccount(t *testing.T) {
 	if got.StoreID != "store-1" || got.DeviceID != "d9" || auth != "Bearer tok-main" {
 		t.Fatalf("sent %+v auth %q", got, auth)
 	}
-	status = http.StatusNotFound
+	status, body = http.StatusNotFound, `{"data":null,"error":{"code":"till_not_found","message":"till not found"}}`
 	if err := RemoveFromAccount(context.Background(), cfg, "d9"); err != nil {
-		t.Fatalf("404 must count as already gone: %v", err)
+		t.Fatalf("404 till_not_found must count as already gone: %v", err)
 	}
+	// Any other 404 (store not found, a proxy, a cloud without the route) is
+	// not proof the entry is gone: it must never be reported as removed.
+	for _, b := range []string{"", "404 page not found", `{"data":null,"error":{"code":"not_found","message":"store not found"}}`} {
+		body = b
+		if err := RemoveFromAccount(context.Background(), cfg, "d9"); err == nil {
+			t.Fatalf("404 with body %q must be an error", b)
+		}
+	}
+	body = ""
 	for _, st := range []int{http.StatusInternalServerError, http.StatusConflict, http.StatusForbidden} {
 		status = st
 		if err := RemoveFromAccount(context.Background(), cfg, "d9"); err == nil {
@@ -79,8 +90,8 @@ func TestRemoveFromAccount(t *testing.T) {
 	if err := RemoveFromAccount(context.Background(), cfg, ""); err == nil {
 		t.Fatal("an empty device id must be refused before any call")
 	}
-	if n := atomic.LoadInt32(&calls); n != 5 {
-		t.Fatalf("calls = %d, want 5 (the empty id makes none)", n)
+	if n := atomic.LoadInt32(&calls); n != 8 {
+		t.Fatalf("calls = %d, want 8 (the empty id makes none)", n)
 	}
 }
 

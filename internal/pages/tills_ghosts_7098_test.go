@@ -109,8 +109,13 @@ func TestOthersNeverMentionsMyLink(t *testing.T) {
 	mux, dp := tillsTabsMux(t, nil, nil)
 	seedTill(t, dp, "old one", 49*time.Hour)
 	stubFleet(t, []enroll.Device{{DeviceID: "g1", TillID: "ghost-1", Name: "ghost one"}}, nil)
+	// ut-docs#7097: the one place that names the online account is an
+	// account-only entry in Old entries (what the owner can do now).
+	if strings.Contains(strings.ToLower(othersBody(t, mux, nil)), "my.universaltill.com") {
+		t.Error("Other tills page still says my.universaltill.com")
+	}
 	body := strings.ToLower(othersBody(t, mux, nil) + oldBody(t, mux))
-	for _, bad := range []string{"my.universaltill.com", "disagree", "not added here", "your account"} {
+	for _, bad := range []string{"disagree", "not added here", "your account"} {
 		if strings.Contains(body, bad) {
 			t.Errorf("Other tills page still says %q", bad)
 		}
@@ -142,11 +147,11 @@ func TestOwnerFourRowCase(t *testing.T) {
 	stubFleet(t, five, nil)
 	body = othersBody(t, mux, nil)
 	ob := oldBody(t, mux)
-	if strings.Count(ob, `data-kind="cloud"`) != 2 || strings.Count(ob, "Nothing to do. This does not affect selling.") != 2 || strings.Contains(ob, "data-pin-open") {
-		t.Fatalf("old cloud: want two account-only entries saying Nothing to do and no Remove: %s", ob)
+	if strings.Count(ob, `data-kind="cloud"`) != 2 || strings.Count(ob, `data-testid="tills-cloud-pending"`) != 2 || strings.Contains(ob, "data-pin-open") {
+		t.Fatalf("old cloud: want two account-only entries saying what the owner can do and no Remove: %s", ob)
 	}
-	if strings.Contains(body+ob, "my.universaltill.com") || strings.Contains(body, `data-testid="tills-old-banner"`) {
-		t.Fatal("old cloud: no link out and no banner for rows with nothing to do")
+	if strings.Contains(body, "my.universaltill.com") || strings.Contains(body, `data-testid="tills-old-banner"`) {
+		t.Fatal("old cloud: Other tills never links out and has no banner for rows with nothing to remove here")
 	}
 }
 

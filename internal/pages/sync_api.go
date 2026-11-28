@@ -1136,6 +1136,14 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 			return
 		}
 		id := r.PathValue("id")
+		// A second press, or an id that is not on the roster, removes
+		// nothing: answer the same 204 (the button is idempotent) but write
+		// no till_revoked audit row for a removal that did not happen.
+		if _, exists, lerr := repo.RoleByID(r.Context(), id); lerr == nil && !exists {
+			w.Header().Set("HX-Trigger", "tills-changed")
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		// ut-docs#7098: removing a till retires the register it owned.
 		if err := revokeTillAndRetireRegister(r.Context(), repo, posRepo, id, data.RetiredRevoked, actor); err != nil {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "sync.error.server", "sync_api", err)

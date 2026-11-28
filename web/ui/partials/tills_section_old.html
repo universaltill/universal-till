@@ -7,7 +7,7 @@
      tag and the Other tills banner follow without a page reload
      (tills-changed). An entry only the shop's online list holds is removed
      through main's cloud-remove route once the shop has switched that on
-     (tills.cloud_remove_enabled); until then it says "Nothing to do". */}}
+     (tills.cloud_remove_enabled); until then it says what the owner can do now (remove it on my.universaltill.com). */}}
 {{ with .Others }}
 <div id="tills-old" data-ut-refresh="#tills-old" data-ut-refresh-url="/ui/tills/section/old" data-testid="tills-old" data-old-count="{{ $.OldCount }}">
 {{ if not .CloudOK }}
@@ -47,7 +47,9 @@
       {{ $body := T "tills.tree.confirm.remove_body" }}{{ if eq .Kind "cloud" }}{{ $body = T "tills.tree.confirm.remove_body_cloud" }}{{ end }}
       {{ template "tills_pin_panel.html" (dict "id" (printf "pin-%s-remove" .ID) "q" (printf "%s %s" (printf (T "tills.tree.confirm.remove_title") .Name) $body) "ok" (T "tills.tree.old.remove") "urls" .RemoveURL "done" (printf (T "tills.tree.old.removed") .Name)) }}
       {{ else }}
-      <p class="hint" data-testid="tills-cloud-pending">{{ T "tills.list.cloud_only.wait" }}</p>
+      {{/* ut-docs#6401: a store build never names or links the account site. */}}
+      <p class="hint" data-testid="tills-cloud-pending">{{ if accountlinkoutallowed }}{{ T "tills.tree.old.cloud_wait" }}{{ else }}{{ T "tills.tree.old.cloud_wait_store" }}{{ end }}</p>
+      {{ if accountlinkoutallowed }}<a class="btn btn-touch secondary" href="https://my.universaltill.com" target="_blank" rel="noopener" hx-boost="false" data-testid="tills-cloud-pending-link">{{ T "tills.tree.old.cloud_wait_link" }}</a>{{ end }}
       {{ end }}
     </li>
     {{ end }}
