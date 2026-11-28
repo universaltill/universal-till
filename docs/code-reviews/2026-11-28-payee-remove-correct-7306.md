@@ -151,3 +151,17 @@ F8 `~<id>` label edge cases, F9 "Former worker" stored in the admin's language, 
 F8, F9, F10, nits. F11 closes with F2.
 
 Pre-flight: walked PREFLIGHT.md for this review scope; the review itself is read-only. Open items above block merge. Full-suite run, browser drive (R6) and docs-shots determinism remain with the Tester/owner.
+
+## Fix round (Dev, Sonnet 5.5; the verdict text above is unchanged)
+
+ADR/contract changes are in ut-docs#7316 (commit `ef98a632`). Code:
+
+- **F1 (option a):** `retireKeptPayees` (`sync_admin_repo.go`) replaces `freeKeptPayeeUsernames`: every payee row a payout names that the bundle does not carry is retired (`~<id>`), with or without a key collision. A follower may Remove, never Correct, a retired row (`payeeManageFollowerRefusal`); a row the bundle carries stays 409. The tips-tab card on a follower lists retired rows only. Dialog text no longer says "the record is deleted" without saying it is this till; retired-row note and 409 text reworded. Tests: `TestF1_MainRemovesFollowerHasPayouts_FollowerRetiresAndRemoves` (data, end to end through two bundle pulls), `TestF1_FollowerRemovesRetiredRowOnlyAndCardListsOnlyThose` (handler).
+- **F2 / F11:** the payout POST loads the user inside its transaction and answers 409 `reports.tips.error.worker_retired` for a retired id. `TestF2_PayoutRefusesRetiredPayee` (removed id, join-kept id, no new row; live payee still 200).
+- **F3:** country figures removed from the dialog (Reviewer's suggested text, UK 3 years kept); guide table with the "guide figures, not legal advice" line in the help topic (DE 8 / 10 by class); `payee_remove_confirm_paid` is `review: legal`; ADR DE line corrected. The owner OKs the final sentence on the card: not approved yet. `TestF3_ConfirmDialogHasNoCountryFigures`.
+- **F4:** suggestions skip retired payee ids. `TestF4_SuggestionNamingRetiredPayeeIsDropped`.
+- **F5:** added M5b (`TestM5b_...`), M6b + `/name` on a follower (inside the F1 handler test), M7 (`TestM7_YuzdeTabLeavesRetiredPayeeOut`), bundle propagation (`TestF5_BundlePropagatesRemoveAndCorrect`); T15 now asserts the exact stored value `sam jones`.
+- **F6:** the card has `data-failed` and uses it on a network error and on 5xx/empty bodies. `TestF6_CardHasDataFailedFallback`.
+- **F7:** ADR lines 249/319/327 and the quote mismatch fixed; help "kept from before" sentence rewritten.
+- **F8:** a payee name starting with `~` is refused (create, find, correct); a correction whose key ends in `~`+own id is refused. `TestF8_RetiredShapedNamesRefused`.
+- Not done (cards): F9, F10, nits.

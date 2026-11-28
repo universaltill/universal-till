@@ -1315,7 +1315,7 @@ func (r *SyncAdminRepo) applyAdmin(ctx context.Context, bundle AdminBundle, res 
 			return err
 		}
 		if t.name == "users" {
-			if err := freeKeptPayeeUsernames(ctx, tx, recs); err != nil {
+			if err := retireKeptPayees(ctx, tx, recs); err != nil {
 				return err
 			}
 		}
@@ -2505,16 +2505,38 @@ func payeeNamedByLedger(ctx context.Context, tx *sql.Tx, id string) bool {
 	return err != nil || n > 0 // on a read error keep the row
 }
 
-// freeKeptPayeeUsernames releases the username key of a ledger-kept payee that
-// the bundle does not carry, when an incoming row uses the same key (the same
-// mangle the retire-in-place branch applies), so the upsert cannot collide.
-func freeKeptPayeeUsernames(ctx context.Context, tx *sql.Tx, recs []map[string]any) error {
+// retireKeptPayees retires every payee row a payout names that the bundle does
+// not carry (the main till removed it, or never had it): its username key gets
+// the "~<id>" release mangle, so the row stays as history, is out of this
+// till's payout list, frees its key for the bundle's rows, and can be removed
+// on this till (ADR-0063 amendment 1, "Payouts are per till"). Idempotent.
+func retireKeptPayees(ctx context.Context, tx *sql.Tx, recs []map[string]any) error {
+	inBundle := make(map[string]bool, len(recs))
 	for _, rec := range recs {
-		un, id := fmt.Sprint(rec["username"]), fmt.Sprint(rec["id"])
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE users SET username = username || '~' || id
-			 WHERE role = 'payee' AND username = ? AND id != ? AND username NOT LIKE '%~' || id`, un, id); err != nil {
-			return fmt.Errorf("free payee username: %w", err)
+		inBundle[fmt.Sprint(rec["id"])] = true
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM users WHERE role = 'payee' AND username NOT LIKE '%~' || id`)
+	if err != nil {
+		return fmt.Errorf("retire kept payees: %w", err)
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return fmt.Errorf("retire kept payees: %w", err)
+		}
+		if !inBundle[id] {
+			ids = append(ids, id)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("retire kept payees: %w", err)
+	}
+	for _, id := range ids {
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET username = username || '~' || id WHERE id = ?`, id); err != nil {
+			return fmt.Errorf("retire kept payee: %w", err)
 		}
 	}
 	return nil

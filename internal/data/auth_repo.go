@@ -1188,7 +1188,8 @@ func isPayeeUsername(username string) bool {
 // because core is the only place that may decide who a payee is.
 const maxPayeeNameRunes = 80
 
-// ErrPayeeNameInvalid: the label is empty or longer than maxPayeeNameRunes.
+// ErrPayeeNameInvalid: the label is empty, longer than maxPayeeNameRunes, or
+// starts with "~" (its key would read as a retired row).
 var ErrPayeeNameInvalid = errors.New("payee name is empty or too long")
 
 // ErrPayeeNameHeldByUser: a till user already has this display name; the
@@ -1198,6 +1199,10 @@ var ErrPayeeNameHeldByUser = errors.New("a till user already has this name")
 // payeeKey returns the normalised label (NFC, whitespace-folded) and its
 // username key. The key is the identity: one name, one person (ADR-0063
 // amendment 1).
+func payeeNameOK(name string) bool {
+	return name != "" && utf8.RuneCountInString(name) <= maxPayeeNameRunes && !strings.HasPrefix(name, "~")
+}
+
 func payeeKey(label string) (name, username string) {
 	name = strings.Join(strings.Fields(norm.NFC.String(label)), " ")
 	return name, payeeUsernamePrefix + strings.ToLower(name)
@@ -1209,7 +1214,7 @@ func payeeKey(label string) (name, username string) {
 // the next admin-bundle pull.
 func (r *AuthRepo) FindPayee(ctx context.Context, label string) (id string, found bool, err error) {
 	name, username := payeeKey(label)
-	if name == "" || utf8.RuneCountInString(name) > maxPayeeNameRunes {
+	if !payeeNameOK(name) {
 		return "", false, ErrPayeeNameInvalid
 	}
 	var role string
@@ -1394,7 +1399,9 @@ func (r *AuthRepo) payeeInTx(ctx context.Context, tx *sql.Tx, id string) (UserRo
 // row, a key another payee holds, a name a till user's display name holds.
 func (r *AuthRepo) CorrectPayeeName(ctx context.Context, id, newName, actorID, nowRFC3339 string) (string, error) {
 	name, username := payeeKey(newName)
-	if name == "" || utf8.RuneCountInString(name) > maxPayeeNameRunes {
+	// A key ending in "~" plus this row's own id would make the live row read
+	// as retired for ever (no Correct, out of the payout list).
+	if !payeeNameOK(name) || strings.HasSuffix(username, "~"+strings.ToLower(id)) {
 		return "", ErrPayeeNameInvalid
 	}
 	tx, err := r.db.BeginTx(ctx, nil)

@@ -797,9 +797,17 @@ func renderTipsTab(repo *data.POSRepo, d *common.Deps, r *http.Request, window r
 			// A retired payee row is history, not a payout target (ADR-0063
 			// amendment 1, ut-docs#7306): left out of the payout form's list.
 			workers = data.PayoutWorkers(allUsers)
-			// Remove / Correct: main (or only) till, user_management only.
-			if canPerform(d, r, "user_management") && !tillFollowsMain(ctx, d) {
-				managedPayees, _ = authRepo.ManagedPayees(ctx)
+			// Remove / Correct: user_management only. A till that follows a main
+			// till lists only its retired local rows (Remove only; payouts are
+			// per till, ADR-0063 amendment 1).
+			if canPerform(d, r, "user_management") {
+				all, _ := authRepo.ManagedPayees(ctx)
+				follows := tillFollowsMain(ctx, d)
+				for _, m := range all {
+					if !follows || m.Retired {
+						managedPayees = append(managedPayees, m)
+					}
+				}
 			}
 			names := workerAllocationDisplayNames(allUsers)
 			tipRows, _ := repo.ListWorkerAllocations(ctx, from, to, cashierFilter, "tip")
@@ -1080,6 +1088,21 @@ func registerWorkerAllocationAPI(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		defer tx.Rollback()
+
+		// A retired payee row (removed, or kept by a till join or a bundle
+		// pull) is history, never a payout target: refused here, inside the
+		// transaction, so a stale form or a crafted request cannot split the
+		// ledger or write a payout naming a row removed a moment ago.
+		if u, found, err := authRepo.GetUserTx(ctx, tx, cashierID); err != nil {
+			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "reports.tips.error.save", "worker_allocation_record", err)
+			return
+		} else if !found {
+			http.Error(w, "cashier_id must be a real user id", http.StatusBadRequest)
+			return
+		} else if data.IsRetiredPayee(u) {
+			common.LocalizedError(w, r, http.StatusConflict, "reports.tips.error.worker_retired")
+			return
+		}
 
 		if err := repo.InsertWorkerAllocation(ctx, tx, id, sourceType, sourceID, cashierID, amountMinor, allocatedAt, note); err != nil {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "reports.tips.error.save", "worker_allocation_record", err)

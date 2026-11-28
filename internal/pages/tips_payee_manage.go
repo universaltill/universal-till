@@ -15,8 +15,9 @@ import (
 // Remove payee and Correct name (ut-docs#7306, ADR-0063 amendment 1,
 // "Retention, correction and erasure of a payee"). Core actions on the tips tab
 // of the main (or only) till: permission user_management, same-origin only,
-// audited with ids only (never a name), refused on a till that follows a main
-// till (users is a shop-wide table the main till owns, ADR-0115).
+// audited with ids only (never a name). A till that follows a main till refuses
+// Correct (users is a shop-wide table the main till owns, ADR-0115) and runs
+// Remove only on a retired local row the main till does not carry.
 
 // payeeManageGuard runs the checks every payee management write shares and
 // reports whether the handler may continue.
@@ -29,10 +30,33 @@ func payeeManageGuard(d *common.Deps, w http.ResponseWriter, r *http.Request) bo
 		common.LocalizedError(w, r, http.StatusForbidden, "reports.tips.payee_manage_forbidden")
 		return false
 	}
-	if tillFollowsMain(r.Context(), d) {
-		common.LocalizedError(w, r, http.StatusConflict, "reports.tips.payee_manage_primary")
+	return true
+}
+
+// payeeManageFollowerRefusal answers 409 on a till that follows a main till.
+// Correct name never runs there (the main till's row is the source); Remove
+// runs only on a retired local row, one the main till's bundle does not carry,
+// because payouts are per till (ADR-0063 amendment 1). It reports whether the
+// request was refused.
+func payeeManageFollowerRefusal(d *common.Deps, authRepo *data.AuthRepo, w http.ResponseWriter, r *http.Request, id string, removeOnly bool) bool {
+	if !tillFollowsMain(r.Context(), d) {
 		return false
 	}
+	if removeOnly {
+		u, found, err := authRepo.GetUser(r.Context(), id)
+		if err != nil {
+			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "reports.tips.payee_manage_failed", "tips_payee_remove", err)
+			return true
+		}
+		if !found || u.Role != data.PayeeRole {
+			common.LocalizedError(w, r, http.StatusNotFound, "reports.tips.payee_manage_gone")
+			return true
+		}
+		if data.IsRetiredPayee(u) {
+			return false
+		}
+	}
+	common.LocalizedError(w, r, http.StatusConflict, "reports.tips.payee_manage_primary")
 	return true
 }
 
@@ -56,7 +80,7 @@ func payeeManageError(w http.ResponseWriter, r *http.Request, err error, op stri
 func registerTipsPayeeManageAPI(mux *http.ServeMux, d *common.Deps) {
 	authRepo := data.NewAuthRepo(d.Db)
 	mux.HandleFunc("POST /api/reports/tips-payees/{id}/name", func(w http.ResponseWriter, r *http.Request) {
-		if !payeeManageGuard(d, w, r) {
+		if !payeeManageGuard(d, w, r) || payeeManageFollowerRefusal(d, authRepo, w, r, r.PathValue("id"), false) {
 			return
 		}
 		name, err := authRepo.CorrectPayeeName(r.Context(), r.PathValue("id"), r.FormValue("name"),
@@ -69,10 +93,10 @@ func registerTipsPayeeManageAPI(mux *http.ServeMux, d *common.Deps) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": r.PathValue("id"), "name": name}, "error": nil})
 	})
 	mux.HandleFunc("POST /api/reports/tips-payees/{id}/remove", func(w http.ResponseWriter, r *http.Request) {
-		if !payeeManageGuard(d, w, r) {
+		id := r.PathValue("id")
+		if !payeeManageGuard(d, w, r) || payeeManageFollowerRefusal(d, authRepo, w, r, id, true) {
 			return
 		}
-		id := r.PathValue("id")
 		short := id
 		if len(short) > 6 {
 			short = short[:6]

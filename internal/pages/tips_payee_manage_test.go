@@ -113,7 +113,7 @@ func TestT15_CorrectNameHandler(t *testing.T) {
 	id, _, _ := ar.EnsurePayee(t.Context(), "Sam Jonse")
 	_, _, _ = ar.EnsurePayee(t.Context(), "Other Person")
 	rec := postPayeeAction(mux, id, "name", url.Values{"name": {" sam   jones "}}, adminUser, nil)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"name":"sam jones"`) && !strings.Contains(rec.Body.String(), `"name":"Sam Jones"`) {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"name":"sam jones"`) {
 		t.Fatalf("code %d %s", rec.Code, rec.Body.String())
 	}
 	if rec := postPayeeAction(mux, id, "name", url.Values{"name": {"other person"}}, adminUser, nil); rec.Code != http.StatusConflict {
@@ -192,7 +192,7 @@ func TestPayeeManage_CardAndDialogs(t *testing.T) {
 			t.Errorf("tab lacks %q", want)
 		}
 	}
-	if !strings.Contains(tab, "Many countries require the shop to keep the name") {
+	if !strings.Contains(tab, "may require you to keep the name with the tip records") {
 		t.Error("a payee that payouts name needs the retention warning in its dialog")
 	}
 	mgrTab := getWithUser(mux, "/ui/reports/tab/tips", tipperUser).Body.String()
