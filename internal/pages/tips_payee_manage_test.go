@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/data"
@@ -230,6 +231,77 @@ func TestR5_LabelInsertedWithFunctionReplacer(t *testing.T) {
 	}
 	if !strings.Contains(string(b), "function () { return label; }") || !strings.Contains(string(b), "function () { return j.data.name; }") {
 		t.Error("both replacements must use a function replacer")
+	}
+}
+
+// R5 (card): the Payout-only workers card inserts the typed / stored name into
+// the confirm sentence with a function replacer, so "$&" or "$1" in a name
+// stays literal (a string replacement would expand it).
+func TestR5_CardTemplateUsesFunctionReplacer(t *testing.T) {
+	mux, ar, _, _ := newPayeeManageEnv(t)
+	_, _, _ = ar.EnsurePayee(t.Context(), "Dollar $& Dan")
+	tab := getWithUser(mux, "/ui/reports/tab/tips", adminUser).Body.String()
+	i := strings.Index(tab, "tips-payee-manage")
+	if i < 0 {
+		t.Fatal("card missing")
+	}
+	card := tab[i:]
+	if strings.Contains(card, ".replace('%s', name)") || strings.Contains(card, ".replace('%s', b.getAttribute") {
+		t.Error("a string replacement expands $& in a name; use a function replacer")
+	}
+	if strings.Count(card, ".replace('%s', function () { return name; })") != 1 ||
+		strings.Count(card, ".replace('%s', function () { return b.getAttribute('data-name'); })") != 1 {
+		t.Error("both the Correct and the Remove dialog texts must use a function replacer")
+	}
+	if strings.Count(card, ".replace(") != 2 {
+		t.Errorf("unexpected extra .replace( in the card script: %d", strings.Count(card, ".replace("))
+	}
+	if !strings.Contains(card, "tone: 'neutral'") {
+		t.Error("Correct name's confirm is not destructive: neutral tone")
+	}
+}
+
+// ut-docs#7317: the card is a wrapping list, not a table, and its error line
+// uses the error style (not the unstyled p.error).
+func TestPayeeManage_CardLayoutNotATable(t *testing.T) {
+	mux, ar, _, _ := newPayeeManageEnv(t)
+	_, _, _ = ar.EnsurePayee(t.Context(), "Layout Lou")
+	tab := getWithUser(mux, "/ui/reports/tab/tips", adminUser).Body.String()
+	i := strings.Index(tab, "tips-payee-manage")
+	j := strings.Index(tab[i:], "<script>")
+	card := tab[i : i+j]
+	if strings.Contains(card, "<table") || !strings.Contains(card, "payee-manage-list") {
+		t.Error("the card must be the wrapping list")
+	}
+	if !strings.Contains(card, `class="field-error-msg payee-manage-error"`) {
+		t.Error("the refusal text needs the error style")
+	}
+}
+
+// The yuzde tab's payout form lists live payees but never a retired one.
+func TestR4_YuzdeTabFormFiltersRetiredPayees(t *testing.T) {
+	t.Setenv("UT_AUTH", "on")
+	mux, dp := newReportsPageTestDeps(t)
+	setReportsCountry(t, dp, "TR")
+	ctx := t.Context()
+	if _, err := dp.Db.Exec(`INSERT INTO users(id,username,display_name,role,is_active) VALUES('adm7306','adm7306','Admin Seven','admin',1)`); err != nil {
+		t.Fatal(err)
+	}
+	ar := data.NewAuthRepo(dp.Db)
+	live, _, _ := ar.EnsurePayee(ctx, "Live Lena")
+	gone, _, _ := ar.EnsurePayee(ctx, "Gone Gus")
+	if _, err := dp.Db.Exec(`INSERT INTO worker_allocations(id,source_type,source_id,cashier_id,amount_minor,allocated_at,note) VALUES('wa9','tip','',?,500,'2026-01-05T10:00:00Z','')`, gone); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ar.RemovePayee(ctx, gone, "Former worker", "adm7306", time.Now().UTC().Format(time.RFC3339)); err != nil {
+		t.Fatal(err)
+	}
+	body := getWithUser(mux, "/ui/reports/tab/yuzde-usulu", adminUser).Body.String()
+	if !strings.Contains(body, `value="`+live+`"`) {
+		t.Fatalf("live payee must be offered: %s", body)
+	}
+	if strings.Contains(body, `value="`+gone+`"`) {
+		t.Error("a retired payee must not be offered on the yuzde payout form")
 	}
 }
 

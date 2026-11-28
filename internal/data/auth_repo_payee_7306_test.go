@@ -54,8 +54,11 @@ func TestT13_RemovePayeeUnreferencedDeletesRowAuditHasNoName(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("audit rows=%d %q, want one without the name", n, p)
 	}
-	if strings.Contains(p, "Mistaken") {
-		t.Fatalf("audit leaks the name: %q", p)
+	if strings.Contains(strings.ToLower(p), "mistaken") {
+		t.Fatalf("audit leaks the former name: %q", p)
+	}
+	if want := "tips_payee_deleted|{}"; !strings.Contains(p, want) {
+		t.Fatalf("remove audit payload = %q, want %q (empty payload: no former name)", p, want)
 	}
 }
 

@@ -165,3 +165,10 @@ ADR/contract changes are in ut-docs#7316 (commit `ef98a632`). Code:
 - **F7:** ADR lines 249/319/327 and the quote mismatch fixed; help "kept from before" sentence rewritten.
 - **F8:** a payee name starting with `~` is refused (create, find, correct); a correction whose key ends in `~`+own id is refused. `TestF8_RetiredShapedNamesRefused`.
 - Not done (cards): F9, F10, nits.
+
+## Fix round 2 (Dev, Sonnet 5.5; after the Tester run; verdict text unchanged)
+
+- **ut-docs#7318:** `POST /api/reports/tips-payees/{id}/name` and `/remove` added to `demoDeniedRoutes` (identity writes; a demo visitor never edits or deletes users). `TestDemoRouteClassification` green.
+- **ut-docs#7317:** the "Payout-only workers" card is a wrapping list (`.payee-manage-*` in `app.css`), not a table: no sideways scroll at 390px, Remove/Correct buttons keep `.btn`'s 3rem height, stacked at <=480px. New spec `e2e/tests/payee-manage-card-phone-7317.spec.ts` (390x844: scrollWidth == clientWidth, buttons >= 44px and inside the viewport, a real pointer click opens the confirm). `TestPayeeManage_CardLayoutNotATable` pins the template.
+- **ut-docs#7314 / #7315 (new card only):** Correct name's confirm is `tone: 'neutral'` (only Remove payee stays danger); the refusal text uses `field-error-msg` (+ a start border), no global `.error` change. The older Create payee UI is untouched, so both cards stay open.
+- **Tester gaps:** `TestR5_CardTemplateUsesFunctionReplacer` (card template, name with `$&`); T13 data test asserts the Remove audit is exactly `tips_payee_deleted|{}` with no former name; `TestR4_YuzdeTabFormFiltersRetiredPayees` pins the yuzde tab filter wiring.

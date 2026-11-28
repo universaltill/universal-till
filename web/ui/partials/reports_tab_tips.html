@@ -77,19 +77,17 @@
 <div class="card" style="margin-top:1rem" id="tips-payee-manage" data-refresh="/ui/reports/tab/tips?{{ $qs }}{{ if .CashierFilter }}&amp;cashier={{ .CashierFilter }}{{ end }}">
   <h2>{{ T "reports.tips.payee_manage_title" }}</h2>
   <p class="muted">{{ T "reports.tips.payee_manage_hint" }}</p>
-  <p class="error" role="alert" data-payee-manage-error data-failed="{{ T "reports.tips.payee_manage_failed" }}" hidden></p>
-  <table class="table">
-    <tbody>
-      {{ range .ManagedPayees }}
-      <tr data-payee-row data-id="{{ .ID }}">
-        <td>{{ .DisplayName }}{{ if .Retired }}<br><span class="muted">{{ T "reports.tips.payee_retired_note" }}</span>{{ end }}</td>
-        <td>{{ if not .Retired }}<input type="text" maxlength="80" aria-label="{{ T "reports.tips.payee_correct_name_label" }}" placeholder="{{ .DisplayName }}" data-payee-newname>
-          <button type="button" class="btn secondary" data-payee-correct data-confirm-q="{{ T "reports.tips.payee_correct_confirm" }}" data-confirm-ok="{{ T "reports.tips.payee_correct" }}">{{ T "reports.tips.payee_correct" }}</button>{{ end }}</td>
-        <td><button type="button" class="btn secondary" data-payee-remove data-name="{{ .DisplayName }}" data-confirm-q="{{ if .HasPayouts }}{{ T "reports.tips.payee_remove_confirm_paid" }}{{ else }}{{ T "reports.tips.payee_remove_confirm" }}{{ end }}" data-confirm-ok="{{ T "reports.tips.payee_remove" }}">{{ T "reports.tips.payee_remove" }}</button></td>
-      </tr>
-      {{ end }}
-    </tbody>
-  </table>
+  <p class="field-error-msg payee-manage-error" role="alert" data-payee-manage-error data-failed="{{ T "reports.tips.payee_manage_failed" }}" hidden></p>
+  <ul class="payee-manage-list">
+    {{ range .ManagedPayees }}
+    <li class="payee-manage-row" data-payee-row data-id="{{ .ID }}">
+      <div class="payee-manage-name">{{ .DisplayName }}{{ if .Retired }}<br><span class="muted">{{ T "reports.tips.payee_retired_note" }}</span>{{ end }}</div>
+      {{ if not .Retired }}<div class="payee-manage-correct"><input type="text" maxlength="80" aria-label="{{ T "reports.tips.payee_correct_name_label" }}" placeholder="{{ .DisplayName }}" data-payee-newname>
+        <button type="button" class="btn secondary" data-payee-correct data-confirm-q="{{ T "reports.tips.payee_correct_confirm" }}" data-confirm-ok="{{ T "reports.tips.payee_correct" }}">{{ T "reports.tips.payee_correct" }}</button></div>{{ end }}
+      <div class="payee-manage-remove"><button type="button" class="btn secondary" data-payee-remove data-name="{{ .DisplayName }}" data-confirm-q="{{ if .HasPayouts }}{{ T "reports.tips.payee_remove_confirm_paid" }}{{ else }}{{ T "reports.tips.payee_remove_confirm" }}{{ end }}" data-confirm-ok="{{ T "reports.tips.payee_remove" }}">{{ T "reports.tips.payee_remove" }}</button></div>
+    </li>
+    {{ end }}
+  </ul>
 </div>
 <script>
 (function () {
@@ -116,7 +114,7 @@
       var nn = row.querySelector('[data-payee-newname]');
       var name = nn.value.trim();
       if (!name) { nn.focus(); return; }
-      UT.confirm(b.getAttribute('data-confirm-q').replace('%s', function () { return name; }), { opener: b, ok: b.getAttribute('data-confirm-ok') }).then(function (yes) {
+      UT.confirm(b.getAttribute('data-confirm-q').replace('%s', function () { return name; }), { opener: b, ok: b.getAttribute('data-confirm-ok'), tone: 'neutral' }).then(function (yes) {
         if (yes) send('/api/reports/tips-payees/' + id + '/name', 'name=' + encodeURIComponent(name));
       });
       return;
