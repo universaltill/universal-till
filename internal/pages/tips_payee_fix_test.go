@@ -77,6 +77,9 @@ func TestF1_FollowerRemovesRetiredRowOnlyAndCardListsOnlyThose(t *testing.T) {
 	carried, _, _ := ar.EnsurePayee(t.Context(), "Ann Lee")
 	exec(`INSERT INTO users(id,username,display_name,role,is_active) VALUES('gone1','payee:sam jones~gone1','Sam Jones','payee',0)`)
 	exec(`INSERT INTO worker_allocations(id,source_type,source_id,cashier_id,amount_minor,allocated_at,note) VALUES('wa1','tip','','gone1',500,'2026-01-05T10:00:00Z','')`)
+	exec(`INSERT INTO payee_kept_local(user_id) VALUES('gone1')`) // set by the bundle apply
+	// N1: a retired row the bundle carries (no mark) is the main till's.
+	exec(`INSERT INTO users(id,username,display_name,role,is_active) VALUES('carr1','payee:kim~carr1','Kim','payee',0)`)
 	if err := dp.Settings.Set(t.Context(), "sync.primary_url", "http://primary.example"); err != nil {
 		t.Fatal(err)
 	}
@@ -95,6 +98,12 @@ func TestF1_FollowerRemovesRetiredRowOnlyAndCardListsOnlyThose(t *testing.T) {
 		if rec := postPayeeAction(mux, id, "name", url.Values{"name": {"Zed"}}, adminUser, nil); rec.Code != http.StatusConflict {
 			t.Errorf("/name on a follower for %s: %d, want 409", id, rec.Code)
 		}
+	}
+	if strings.Contains(tab, `data-id="carr1"`) {
+		t.Error("a follower must not list a retired row the bundle carries")
+	}
+	if rec := postPayeeAction(mux, "carr1", "remove", url.Values{}, adminUser, nil); rec.Code != http.StatusConflict {
+		t.Errorf("remove of a retired bundle-carried row on a follower: %d, want 409", rec.Code)
 	}
 	if rec := postPayeeAction(mux, carried, "remove", url.Values{}, adminUser, nil); rec.Code != http.StatusConflict {
 		t.Errorf("remove of a bundle row on a follower: %d, want 409", rec.Code)

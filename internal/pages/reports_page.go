@@ -804,7 +804,7 @@ func renderTipsTab(repo *data.POSRepo, d *common.Deps, r *http.Request, window r
 				all, _ := authRepo.ManagedPayees(ctx)
 				follows := tillFollowsMain(ctx, d)
 				for _, m := range all {
-					if !follows || m.Retired {
+					if !follows || m.KeptLocal {
 						managedPayees = append(managedPayees, m)
 					}
 				}
@@ -1008,11 +1008,6 @@ func registerWorkerAllocationAPI(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, "cashier_id is required", http.StatusBadRequest)
 			return
 		}
-		if _, found, err := authRepo.GetUser(ctx, cashierID); err != nil || !found {
-			http.Error(w, "cashier_id must be a real user id", http.StatusBadRequest)
-			return
-		}
-
 		// "yuzde_usulu_pool" (ut-docs#988) joins the two original values:
 		// the SAME endpoint records a Turkey pool distribution, because
 		// ADR-0063 Decision 2 is explicitly one ledger with two filtered

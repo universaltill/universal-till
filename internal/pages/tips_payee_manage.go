@@ -35,8 +35,8 @@ func payeeManageGuard(d *common.Deps, w http.ResponseWriter, r *http.Request) bo
 
 // payeeManageFollowerRefusal answers 409 on a till that follows a main till.
 // Correct name never runs there (the main till's row is the source); Remove
-// runs only on a retired local row, one the main till's bundle does not carry,
-// because payouts are per till (ADR-0063 amendment 1). It reports whether the
+// runs only on a retired local row the last bundle apply marked as absent from
+// the main till's bundle (payee_kept_local), because payouts are per till (ADR-0063 amendment 1). It reports whether the
 // request was refused.
 func payeeManageFollowerRefusal(d *common.Deps, authRepo *data.AuthRepo, w http.ResponseWriter, r *http.Request, id string, removeOnly bool) bool {
 	if !tillFollowsMain(r.Context(), d) {
@@ -52,8 +52,13 @@ func payeeManageFollowerRefusal(d *common.Deps, authRepo *data.AuthRepo, w http.
 			common.LocalizedError(w, r, http.StatusNotFound, "reports.tips.payee_manage_gone")
 			return true
 		}
-		if data.IsRetiredPayee(u) {
-			return false
+		kept, err := authRepo.PayeeKeptLocal(r.Context(), id)
+		if err != nil {
+			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "reports.tips.payee_manage_failed", "tips_payee_remove", err)
+			return true
+		}
+		if data.IsRetiredPayee(u) && kept {
+			return false // a retired row the bundle does not carry: this till's own
 		}
 	}
 	common.LocalizedError(w, r, http.StatusConflict, "reports.tips.payee_manage_primary")

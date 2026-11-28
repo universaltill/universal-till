@@ -670,19 +670,20 @@ its own.
   reload and pick the worker again. Neither action records a name in the audit
   log. After a till joins a main till, a payout-only worker it already had also
   shows as a kept row; it is not offered for new payouts, so each name appears
-  once in the payout form.
+  once in the payout form. To pay that person from now on, create the worker
+  on the main till first.
 
   **How long to keep the name (guide figures, not legal advice).** The dialog
   for a worker that payouts name warns that your country's law may require you
-  to keep the name with the tip records; in the UK that is three years from each
-  payout (Employment Rights Act 1996 s.27J). Removing it early is your decision;
+  to keep the name with the tip records; in Great Britain (England, Wales, Scotland) that is three years, counted from
+  when the tip was paid (Employment Rights Act 1996 s.27J). Removing it early is your decision;
   ask your adviser if unsure. The other figures are guides only:
 
   | Country | Guide figure |
   |---|---|
-  | United Kingdom | 3 years from each payout; 6 years where the row is also part of pay records |
+  | Great Britain (England, Wales, Scotland) | 3 years, counted from when the tip was paid |
   | Germany | 8 years for booking vouchers, 10 years for books and records (section 147(3) AO, by document class) |
-  | Turkiye | 5 years (VUK md. 253) |
+  | Pay records, Turkiye, Northern Ireland | Ask your adviser |
   | Any other country | 6 years: the product's default guide, not a statement of that country's law |
 
   With no such plugin (or one that

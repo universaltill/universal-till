@@ -194,3 +194,13 @@ New findings, ranked:
 Primary sources read today: section 147 AO (Buchungsbelege 8, books 10, other 6; the help table matches) and ERA 1996 s.27J(1)(b). Not verified: the UK six-year pay-records figure, Turkey, the six-year product default, which AO class a tip payout falls into.
 
 Pre-flight: re-check is read-only; the Tester's full gate at `a13b794b3` stands.
+
+## Fix round 3 (Dev, Sonnet 5.5; after the Fable re-check; verdict text unchanged)
+
+ADR/contract changes are in ut-docs#7316 (fix round 3 commit). Code:
+
+- **N1:** bundle membership is recorded at apply time. New migration `135_payee_kept_local.sql` (checksum pinned in `shipped_migrations_test.go`): table `payee_kept_local(user_id PRIMARY KEY)`, local and never synced (a column on `users` would travel in the bundle). `retireKeptPayees` marks every payee row the bundle lacks (retiring it first if it is not yet retired, which also heals rows retired by the previous build) and clears the mark for ids the bundle carries. `AuthRepo.PayeeKeptLocal` gates a follower's Remove (`payeeManageFollowerRefusal`) and the follower card (`ManagedPayee.KeptLocal`); Remove that deletes the row drops the mark. Tests: `TestN1_BundleCarriedRetiredRowIsNotKeptLocal` (Fable P1 and P1b, paid and unpaid follower), `TestN1_KeptLocalMarkSetClearedAndDropped`, handler case in `TestF1_FollowerRemovesRetiredRowOnlyAndCardListsOnlyThose` (carried retired row: not listed, remove 409). Mutation (retired-ness alone allows Remove) fails `TestN1_`.
+- **N2/N3 (wording):** "Great Britain (England, Wales, Scotland), three years, counted from when the tip was paid" in the dialog, help and ADR; the Turkiye 5-year and "UK 6 years pay records" figures are gone, replaced by "ask your adviser". No new legal fact added. The dialog sentence is still **not approved**: the owner OKs it on the card.
+- **N4:** comment and ADR now say what is retired (every bundle-absent payee row the prune left: ledger-named rows, plus an unpaid local payee only for a crafted bundle). The id match is exact in Go (`stripRetireMangle`), no `LIKE`; `TestN4_RetireSuffixMatchIsExact` (id `a_c`).
+- **N5 / nits:** help says to create the worker on the main till after a join; `payee_retired_note` and its meta description reworded; unbalanced `)` in `tips-suggest.md` fixed; the redundant pre-transaction `GetUser` in the payout handler is removed (the in-transaction check answers 400 for an unknown id and 409 for a retired one).
+- Not done: F9, F10, the ar/de/fa/tr help sections (Weblate). Gate: targeted tests, gofmt, go vet, guards (see dev.md); no full `go test`.

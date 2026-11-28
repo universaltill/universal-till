@@ -1345,6 +1345,7 @@ func removedPayeeUsername(id string) string { return payeeUsernamePrefix + "~" +
 type ManagedPayee struct {
 	UserRow
 	Retired    bool // key released by a till join: Remove only
+	KeptLocal  bool // retired and absent from the main till's bundle: a follower may Remove it
 	HasPayouts bool
 }
 
@@ -1362,9 +1363,31 @@ func (r *AuthRepo) ManagedPayees(ctx context.Context) ([]ManagedPayee, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, ManagedPayee{UserRow: u, Retired: IsRetiredPayee(u), HasPayouts: named})
+		kept := false
+		if IsRetiredPayee(u) {
+			if kept, err = r.PayeeKeptLocal(ctx, u.ID); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, ManagedPayee{UserRow: u, Retired: IsRetiredPayee(u), KeptLocal: kept, HasPayouts: named})
 	}
 	return out, nil
+}
+
+// PayeeKeptLocal reports whether the last admin-bundle apply on this till
+// marked id as a row the bundle lacks (payee_kept_local, migration 135). Only
+// such a row is the till's own to Remove while it follows a main till.
+func (r *AuthRepo) PayeeKeptLocal(ctx context.Context, id string) (bool, error) {
+	var username string
+	err := r.db.QueryRowContext(ctx, `SELECT u.username FROM payee_kept_local k JOIN users u ON u.id = k.user_id
+		WHERE k.user_id = ? AND u.role = ?`, id, PayeeRole).Scan(&username)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("payee kept local: %w", err)
+	}
+	return stripRetireMangle(id, username) != username, nil
 }
 
 func payeeNamedByLedgerDB(ctx context.Context, q rowQuerier, id string) (bool, error) {
@@ -1480,6 +1503,9 @@ func (r *AuthRepo) RemovePayee(ctx context.Context, id, formerName, actorID, now
 			formerName, removedPayeeUsername(id), id, PayeeRole)
 	} else {
 		_, err = tx.ExecContext(ctx, `DELETE FROM users WHERE id = ? AND role = ?`, id, PayeeRole)
+		if err == nil {
+			_, err = tx.ExecContext(ctx, `DELETE FROM payee_kept_local WHERE user_id = ?`, id)
+		}
 	}
 	if err != nil {
 		return false, fmt.Errorf("remove payee: %w", err)
