@@ -172,3 +172,25 @@ ADR/contract changes are in ut-docs#7316 (commit `ef98a632`). Code:
 - **ut-docs#7317:** the "Payout-only workers" card is a wrapping list (`.payee-manage-*` in `app.css`), not a table: no sideways scroll at 390px, Remove/Correct buttons keep `.btn`'s 3rem height, stacked at <=480px. New spec `e2e/tests/payee-manage-card-phone-7317.spec.ts` (390x844: scrollWidth == clientWidth, buttons >= 44px and inside the viewport, a real pointer click opens the confirm). `TestPayeeManage_CardLayoutNotATable` pins the template.
 - **ut-docs#7314 / #7315 (new card only):** Correct name's confirm is `tone: 'neutral'` (only Remove payee stays danger); the refusal text uses `field-error-msg` (+ a start border), no global `.error` change. The older Create payee UI is untouched, so both cards stay open.
 - **Tester gaps:** `TestR5_CardTemplateUsesFunctionReplacer` (card template, name with `$&`); T13 data test asserts the Remove audit is exactly `tips_payee_deleted|{}` with no former name; `TestR4_YuzdeTabFormFiltersRetiredPayees` pins the yuzde tab filter wiring.
+
+## Re-check (second pass, Fable, read-only)
+
+Scope: universal-till#2813 `058e2ac6d`, `51dc13e03`, `a13b794b3`; ut-docs#7316 `ef98a632`. Full report: `temp/payee-6306/recheck.md`. No product code changed by the Reviewer. AI review, not legal advice.
+
+**Verdict: APPROVE-WITH-CONDITIONS.** F1, F2, F3 (code), F4, F6, F7, F8, F11 are really fixed; 7 of 8 overlay mutations are caught (the eighth is an equivalent mutant). The payout refusal runs inside the payout transaction (`_txlock=immediate` closes the race).
+
+Conditions:
+1. Before merge: the owner OKs the final dialog sentence (`reports.tips.payee_remove_confirm_paid`), seeing N2 and N3.
+2. Before the release tag (or a card with a decision): N1.
+3. Cards for N4, N5 and the nits.
+
+New findings, ranked:
+- **N1 (medium-low):** a follower can Remove a retired row that the main till's bundle still carries (main was once a follower, or was promoted); the next pull writes the name back. The ADR sentence "a follower refuses Remove on a row the bundle carries" is false.
+- **N2 (legal):** ERA 1996 s.27J extends to England, Wales and Scotland, so "in the UK" overstates; the three years run from when the tip was paid, not from the payout (the current wording errs on the safe side).
+- **N3 (legal, not verified):** Turkiye "5 years (VUK md. 253)" in the help table may understate; no Turkish statute was read.
+- **N4 (low):** `retireKeptPayees` also retires unpaid id-collision rows; its SQL LIKE treats `_`/`%` in an id as wildcards (not reachable with UUID ids).
+- **N5 (low):** a till that joins a main till has every paid payee retired at the first pull; the help topic should say to create the worker on the main till.
+
+Primary sources read today: section 147 AO (Buchungsbelege 8, books 10, other 6; the help table matches) and ERA 1996 s.27J(1)(b). Not verified: the UK six-year pay-records figure, Turkey, the six-year product default, which AO class a tip payout falls into.
+
+Pre-flight: re-check is read-only; the Tester's full gate at `a13b794b3` stands.
