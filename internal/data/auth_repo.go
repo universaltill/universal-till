@@ -38,6 +38,9 @@ type UserRow struct {
 	Role        string
 	PinHash     string
 	IsActive    bool
+	// Retired: the stored username carried the "~<id>" release mangle (a
+	// payee kept by a till join, or removed); Username shows it stripped.
+	Retired bool
 }
 
 // SessionRow is a resolved session joined with its user.
@@ -63,7 +66,9 @@ func scanUser(scan func(dest ...any) error) (UserRow, error) {
 	// ut-docs#1610: single scan choke point for ListUsers (the admin page
 	// shows retired accounts too), GetUser and ListActiveUsersWithPIN — undo
 	// admin-sync's "<username>~<id>" retire mangle before it can be displayed.
-	u.Username = stripRetireMangle(u.ID, u.Username)
+	stripped := stripRetireMangle(u.ID, u.Username)
+	u.Retired = stripped != u.Username
+	u.Username = stripped
 	return u, nil
 }
 
@@ -1289,4 +1294,198 @@ func (r *AuthRepo) ensurePayee(ctx context.Context, label, actorID, now string) 
 		return "", false, fmt.Errorf("ensure payee: %w", err)
 	}
 	return id, true, nil
+}
+
+// ---- Remove payee / Correct name (ut-docs#7306, ADR-0063 amendment 1) ----
+
+// Errors of the payee correction / removal actions.
+var (
+	// ErrPayeeNotFound: the id is not a payee row.
+	ErrPayeeNotFound = errors.New("payee not found")
+	// ErrPayeeRetired: the row's key is released (removed, or kept by a till
+	// join); it cannot be corrected, and a removed one cannot be removed again.
+	ErrPayeeRetired = errors.New("payee is retired")
+	// ErrPayeeNameTaken: another payee already holds the new name's key.
+	ErrPayeeNameTaken = errors.New("another payee has this name")
+)
+
+// IsRetiredPayee reports a payee row whose username ends in "~" plus its own
+// id: it keeps its id and name for the ledger but its key belongs to nobody.
+// Removal and the join of a till to a main till retire a row. Such a row is
+// not a payout target (PayoutWorkers) but stays in reports and the filter.
+func IsRetiredPayee(u UserRow) bool { return u.Role == PayeeRole && u.Retired }
+
+// isRemovedPayee: a retired payee whose key was released by Remove payee (the
+// stored username is exactly "payee:~<id>"), as opposed to a join-kept row.
+func isRemovedPayee(u UserRow) bool { return IsRetiredPayee(u) && u.Username == payeeUsernamePrefix }
+
+// PayoutWorkers returns the users a new payout may name: everyone except a
+// retired payee row (ADR-0063 amendment 1, "A retired payee row is not a
+// payout target"), so a join never leaves two rows with one display name in
+// the form.
+func PayoutWorkers(users []UserRow) []UserRow {
+	out := make([]UserRow, 0, len(users))
+	for _, u := range users {
+		if !IsRetiredPayee(u) {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+func removedPayeeUsername(id string) string { return payeeUsernamePrefix + "~" + id }
+
+// ManagedPayee lists the payees the Remove / Correct actions offer: every
+// payee row that has not already been removed, with whether allocations name it.
+type ManagedPayee struct {
+	UserRow
+	Retired    bool // key released by a till join: Remove only
+	HasPayouts bool
+}
+
+func (r *AuthRepo) ManagedPayees(ctx context.Context) ([]ManagedPayee, error) {
+	users, err := r.ListUsers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []ManagedPayee
+	for _, u := range users {
+		if u.Role != PayeeRole || isRemovedPayee(u) {
+			continue
+		}
+		named, err := payeeNamedByLedgerDB(ctx, r.db, u.ID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ManagedPayee{UserRow: u, Retired: IsRetiredPayee(u), HasPayouts: named})
+	}
+	return out, nil
+}
+
+func payeeNamedByLedgerDB(ctx context.Context, q rowQuerier, id string) (bool, error) {
+	var n int
+	err := q.QueryRowContext(ctx,
+		`SELECT (SELECT count(*) FROM worker_allocations WHERE cashier_id = ?)
+		      + (SELECT count(*) FROM worker_allocations_archive WHERE cashier_id = ?)`, id, id).Scan(&n)
+	return n > 0, err
+}
+
+func (r *AuthRepo) payeeInTx(ctx context.Context, tx *sql.Tx, id string) (UserRow, error) {
+	var u UserRow
+	var active int
+	err := tx.QueryRowContext(ctx, `SELECT `+userCols+` FROM users WHERE id = ?`, id).
+		Scan(&u.ID, &u.Username, &u.DisplayName, &u.Role, &u.PinHash, &active)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && u.Role != PayeeRole) {
+		return UserRow{}, ErrPayeeNotFound
+	}
+	if err != nil {
+		return UserRow{}, err
+	}
+	u.IsActive = active != 0
+	stripped := stripRetireMangle(u.ID, u.Username)
+	u.Retired = stripped != u.Username
+	u.Username = stripped
+	return u, nil
+}
+
+// CorrectPayeeName sets a payee's display name and re-keys its username in one
+// transaction with the audit row (ids only, never either name). It returns the
+// stored (normalised) name. Refused: an empty or over-long name, a retired
+// row, a key another payee holds, a name a till user's display name holds.
+func (r *AuthRepo) CorrectPayeeName(ctx context.Context, id, newName, actorID, nowRFC3339 string) (string, error) {
+	name, username := payeeKey(newName)
+	if name == "" || utf8.RuneCountInString(name) > maxPayeeNameRunes {
+		return "", ErrPayeeNameInvalid
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", fmt.Errorf("correct payee: %w", err)
+	}
+	defer tx.Rollback()
+	cur, err := r.payeeInTx(ctx, tx, id)
+	if err != nil {
+		return "", err
+	}
+	if IsRetiredPayee(cur) {
+		return "", ErrPayeeRetired
+	}
+	var holder string
+	switch err := tx.QueryRowContext(ctx, `SELECT id FROM users WHERE username = ? AND id != ?`, username, id).Scan(&holder); {
+	case err == nil:
+		return "", ErrPayeeNameTaken
+	case !errors.Is(err, sql.ErrNoRows):
+		return "", fmt.Errorf("correct payee: %w", err)
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT display_name FROM users WHERE role != ? AND id != 'system'`, PayeeRole)
+	if err != nil {
+		return "", fmt.Errorf("correct payee: %w", err)
+	}
+	for rows.Next() {
+		var dn string
+		if err := rows.Scan(&dn); err != nil {
+			rows.Close()
+			return "", err
+		}
+		if un, _ := payeeKey(dn); strings.EqualFold(un, name) {
+			rows.Close()
+			return "", ErrPayeeNameHeldByUser
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET display_name = ?, username = ? WHERE id = ? AND role = ?`, name, username, id, PayeeRole); err != nil {
+		return "", fmt.Errorf("correct payee: %w", err)
+	}
+	if err := NewPOSRepo(r.db).InsertAudit(ctx, tx, actorID, "user", id, "tips_payee_corrected", map[string]any{}, nowRFC3339, ""); err != nil {
+		return "", fmt.Errorf("correct payee audit: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return "", fmt.Errorf("correct payee: %w", err)
+	}
+	return name, nil
+}
+
+// RemovePayee erases a payee. No allocation (live or archive) names it: the row
+// is deleted. Otherwise it is anonymised in place (display name = formerName,
+// the key released, id unchanged) so the ledger stays readable. One
+// transaction with the audit row (ids only). deleted reports which happened.
+func (r *AuthRepo) RemovePayee(ctx context.Context, id, formerName, actorID, nowRFC3339 string) (deleted bool, err error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("remove payee: %w", err)
+	}
+	defer tx.Rollback()
+	cur, err := r.payeeInTx(ctx, tx, id)
+	if err != nil {
+		return false, err
+	}
+	if isRemovedPayee(cur) {
+		return false, ErrPayeeRetired
+	}
+	named, err := payeeNamedByLedgerDB(ctx, tx, id)
+	if err != nil {
+		return false, fmt.Errorf("remove payee: %w", err)
+	}
+	if named {
+		_, err = tx.ExecContext(ctx, `UPDATE users SET display_name = ?, username = ?, is_active = 0, pin_hash = NULL WHERE id = ? AND role = ?`,
+			formerName, removedPayeeUsername(id), id, PayeeRole)
+	} else {
+		_, err = tx.ExecContext(ctx, `DELETE FROM users WHERE id = ? AND role = ?`, id, PayeeRole)
+	}
+	if err != nil {
+		return false, fmt.Errorf("remove payee: %w", err)
+	}
+	action := "tips_payee_anonymised"
+	if !named {
+		action = "tips_payee_deleted"
+	}
+	if err := NewPOSRepo(r.db).InsertAudit(ctx, tx, actorID, "user", id, action, map[string]any{}, nowRFC3339, ""); err != nil {
+		return false, fmt.Errorf("remove payee audit: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("remove payee: %w", err)
+	}
+	return !named, nil
 }

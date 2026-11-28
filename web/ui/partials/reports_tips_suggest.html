@@ -52,7 +52,7 @@
       // Core creates the payout-only user on the manager's confirmation
       // (ut-docs#7247); the plugin never does.
       var label = pb.getAttribute('data-label');
-      UT.confirm(pb.getAttribute('data-confirm-q').replace('%s', label), { opener: pb, ok: pb.getAttribute('data-confirm-ok') }).then(function (yes) {
+      UT.confirm(pb.getAttribute('data-confirm-q').replace('%s', function () { return label; }), { opener: pb, ok: pb.getAttribute('data-confirm-ok') }).then(function (yes) {
         if (!yes) return;
         fetch('/api/reports/tips-payees', { method: 'POST', credentials: 'same-origin',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -71,7 +71,7 @@
             var note = pb.parentNode.querySelector('[data-tips-payee-note]');
             if (note) {
               note.hidden = j.data.created !== false;
-              note.textContent = j.data.created === false ? pb.getAttribute('data-reused').replace('%s', j.data.name) : '';
+              note.textContent = j.data.created === false ? pb.getAttribute('data-reused').replace('%s', function () { return j.data.name; }) : '';
             }
             var o = sel0.querySelector('option[value="' + j.data.id + '"]');
             if (!o) { o = document.createElement('option'); o.value = j.data.id; o.textContent = j.data.name; sel0.appendChild(o); }

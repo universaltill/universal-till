@@ -652,8 +652,18 @@ its own.
   tip amounts are recorded on the till, and use the Worker filter and the CSV
   export to answer a worker who asks for their tip record. In Germany, involve
   the works council, where there is one, before recording tips per person.
-  Removing or correcting a payout-only worker's name is planned as a follow-up
-  on the main till. With no such plugin (or one that
+  The Create payee dialog says that a payee with the same name is reused.
+  **Payout-only workers** (a card on this tab, for people with the User
+  management permission, on the main till only) lists them: **Correct name**
+  fixes a misspelling (every past payout stays with the same worker; a name
+  another payout-only worker or a till user already has is refused) and
+  **Remove payee** deletes one that no payout names. If payouts name the worker
+  the payouts stay and the name becomes "Former worker" plus a short code; the
+  dialog then warns that many countries require you to keep the name with the
+  tip records for years, so removing it early is your decision. Neither action
+  records a name in the audit log. After a till joins a main till, a payout-only
+  worker it already had can show as "kept from before"; it is not offered for new
+  payouts, so each name appears once in the payout form. With no such plugin (or one that
   doesn't answer) it shows "No suggestions for this period." and you type
   the amounts as before.
 - **A worker's own records** — use the Worker filter to narrow both the

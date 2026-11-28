@@ -782,7 +782,8 @@ func renderTipsTab(repo *data.POSRepo, d *common.Deps, r *http.Request, window r
 	}
 
 	var tipSummary, scSummary data.WorkerAllocationSummary
-	var workers []data.UserRow
+	var workers, filterWorkers []data.UserRow
+	var managedPayees []data.ManagedPayee
 	var detail []tipsDetailRow
 	from, to := workerAllocationDateRange(window)
 
@@ -790,8 +791,16 @@ func renderTipsTab(repo *data.POSRepo, d *common.Deps, r *http.Request, window r
 		tipSummary, _ = repo.WorkerAllocationsSummary(ctx, from, to, cashierFilter, "tip")
 		scSummary, _ = repo.WorkerAllocationsSummary(ctx, from, to, cashierFilter, "service_charge")
 		if canRecord {
-			allUsers, _ := data.NewAuthRepo(d.Db).ListUsers(ctx)
-			workers = allUsers
+			authRepo := data.NewAuthRepo(d.Db)
+			allUsers, _ := authRepo.ListUsers(ctx)
+			filterWorkers = allUsers
+			// A retired payee row is history, not a payout target (ADR-0063
+			// amendment 1, ut-docs#7306): left out of the payout form's list.
+			workers = data.PayoutWorkers(allUsers)
+			// Remove / Correct: main (or only) till, user_management only.
+			if canPerform(d, r, "user_management") && !tillFollowsMain(ctx, d) {
+				managedPayees, _ = authRepo.ManagedPayees(ctx)
+			}
 			names := workerAllocationDisplayNames(allUsers)
 			tipRows, _ := repo.ListWorkerAllocations(ctx, from, to, cashierFilter, "tip")
 			scRows, _ := repo.ListWorkerAllocations(ctx, from, to, cashierFilter, "service_charge")
@@ -821,6 +830,8 @@ func renderTipsTab(repo *data.POSRepo, d *common.Deps, r *http.Request, window r
 		"CanRecord":     canRecord,
 		"CashierFilter": cashierFilter,
 		"Workers":       workers,
+		"FilterWorkers": filterWorkers,
+		"ManagedPayees": managedPayees,
 		"TipReceived":   tipSummary.ReceivedMinor,
 		"TipAllocated":  tipSummary.AllocatedMinor,
 		"SCReceived":    scSummary.ReceivedMinor,
@@ -899,7 +910,7 @@ func renderYuzdeUsuluTab(repo *data.POSRepo, d *common.Deps, r *http.Request, wi
 		summary, _ = repo.WorkerAllocationsSummary(ctx, from, to, cashierFilter, "yuzde_usulu_pool")
 		if canRecord {
 			allUsers, _ := data.NewAuthRepo(d.Db).ListUsers(ctx)
-			workers = allUsers
+			workers = data.PayoutWorkers(allUsers) // retired payee rows are history (ut-docs#7306)
 			names := workerAllocationDisplayNames(allUsers)
 
 			poolRows, _ := repo.ListYuzdeUsuluPoolCollections(ctx, from, to)
