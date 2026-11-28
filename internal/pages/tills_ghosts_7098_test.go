@@ -147,11 +147,11 @@ func TestOwnerFourRowCase(t *testing.T) {
 	stubFleet(t, five, nil)
 	body = othersBody(t, mux, nil)
 	ob := oldBody(t, mux)
-	if strings.Count(ob, `data-kind="cloud"`) != 2 || strings.Count(ob, "Nothing to do. This does not affect selling.") != 2 || strings.Contains(ob, "data-pin-open") {
-		t.Fatalf("old cloud: want two account-only entries saying Nothing to do and no Remove: %s", ob)
+	if strings.Count(ob, `data-kind="cloud"`) != 2 || strings.Count(ob, `data-testid="tills-cloud-pending"`) != 2 || strings.Contains(ob, "data-pin-open") {
+		t.Fatalf("old cloud: want two account-only entries saying what the owner can do and no Remove: %s", ob)
 	}
-	if strings.Contains(body+ob, "my.universaltill.com") || strings.Contains(body, `data-testid="tills-old-banner"`) {
-		t.Fatal("old cloud: no link out and no banner for rows with nothing to do")
+	if strings.Contains(body, "my.universaltill.com") || strings.Contains(body, `data-testid="tills-old-banner"`) {
+		t.Fatal("old cloud: Other tills never links out and has no banner for rows with nothing to remove here")
 	}
 }
 
