@@ -1952,6 +1952,8 @@
   "tills.tree.old.tag": {"description": "Small label on an old entry in the list.", "review": "standard"},
   "tills.tree.old.desc": {"description": "Plain description under an old entry that is in the shop account but was never added on this till.", "review": "standard"},
   "tills.tree.old.desc_local": {"description": "Plain description under an old entry that was added on this till but is no longer in the shop account.", "review": "standard"},
+  "tills.tree.old.cloud_wait": {"description": "Shown on an old entry that only the shop's online list holds while removing it from the till is switched off: tells the owner to remove it on my.universaltill.com until the next update.", "review": "standard"},
+  "tills.tree.old.cloud_wait_link": {"description": "Link button under that sentence that opens the shop owner's online account.", "review": "standard"},
   "tills.tree.old.remove": {"description": "Button on one old entry, and the confirm button of its dialog.", "review": "standard"},
   "tills.tree.old.remove_all": {"description": "Button that removes every old entry, and the confirm button of its dialog.", "review": "standard", "placeholders": ["number of old entries"]},
   "tills.tree.old.same_phone": {"description": "Button on an old entry when a working till might be the same phone.", "review": "standard", "placeholders": ["name of the working till"]},

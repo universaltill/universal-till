@@ -109,8 +109,13 @@ func TestOthersNeverMentionsMyLink(t *testing.T) {
 	mux, dp := tillsTabsMux(t, nil, nil)
 	seedTill(t, dp, "old one", 49*time.Hour)
 	stubFleet(t, []enroll.Device{{DeviceID: "g1", TillID: "ghost-1", Name: "ghost one"}}, nil)
+	// ut-docs#7097: the one place that names the online account is an
+	// account-only entry in Old entries (what the owner can do now).
+	if strings.Contains(strings.ToLower(othersBody(t, mux, nil)), "my.universaltill.com") {
+		t.Error("Other tills page still says my.universaltill.com")
+	}
 	body := strings.ToLower(othersBody(t, mux, nil) + oldBody(t, mux))
-	for _, bad := range []string{"my.universaltill.com", "disagree", "not added here", "your account"} {
+	for _, bad := range []string{"disagree", "not added here", "your account"} {
 		if strings.Contains(body, bad) {
 			t.Errorf("Other tills page still says %q", bad)
 		}

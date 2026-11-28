@@ -123,7 +123,7 @@
       "tr": "9a722300e0306185dd96169c801d5d674e2fe5941139781f1467b136574e38e5"
     },
     "multitill": {
-      "en": "f08225a9e385d0e71dcaa3e8432270980ac1265ea90321b44993181ccf09db89",
+      "en": "32e71409c5185ee4e9225471ea54fbbf2012fe485f87c1aa424210d3d96e7456",
       "fa": "268fe26a9cef33ac32276707b3a7b8cc848dedb14e945162d0da7d59c43047a8",
       "ar": "57c2dc97d3fb535c17c0f23900f5a398ba10b0f54b9dc66c7a2f8a9dafa6689c",
       "tr": "b6c50a109b42607b1afd80944976ba0ad0f1898b3403d38d31313113983ec51c"
@@ -2270,7 +2270,7 @@
       "sha256": "d157c79e5ddf66d7c8c0b7171c0914f6b358df390dca7a7d8628538d99655101"
     },
     "web/ui/partials/tills_section_old.html": {
-      "sha256": "bc4be46274a8ef6fde6e648b58e7ff37072f838e03ea5feae24abea0a4481030"
+      "sha256": "975ed3381229235f0a6778c5baddfed6d6827e957226a2cf3d9e4e7934859a6c"
     },
     "web/ui/partials/tills_section_others.html": {
       "sha256": "53347a134bdc9df041ce6aa529880e8802b7749fcf537787edad9e7c9ae6218e"
