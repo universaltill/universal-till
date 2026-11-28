@@ -260,6 +260,11 @@ func noteRoleUnrecorded(refused bool) {
 	}
 }
 
+// ResetRoleStateForTest clears the process-wide role-refusal memory. Tests that
+// drive a refusing broker call it (setup and cleanup) so the state never leaks
+// into whichever test runs next under -shuffle (ut-docs#7303).
+func ResetRoleStateForTest() { noteRoleUnrecorded(false) }
+
 // RoleUnrecordedRecently reports whether the cloud refused this till's
 // credential as role-unrecorded within the last few minutes and no broker call
 // has succeeded since.
