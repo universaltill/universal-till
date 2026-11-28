@@ -404,6 +404,8 @@ var adminTables = []adminTable{
 // Grouped by why, not alphabetically — the reason is what matters to a
 // reviewer of a future migration, and several tables share one.
 var nonAdminTables = map[string]string{
+	// ut-docs#7306 (ADR-0063 Amendment 1): which payee rows this till kept because the main till's bundle lacks them.
+	"payee_kept_local": "ids of payout-only worker rows this till kept locally because the main till's bundle does not carry them (ut-docs#7306) — per-till marker, never synced",
 	// ut-docs#3697 (ADR-0149 §3): the plugin-records channel.
 	"plugin_record_outbox": "this replica's queued plugin records, sent to the main till by POST /api/sync/plugin-records — till-local operational bookkeeping, never synced (ut-docs#3697)",
 	"plugin_record_inbox":  "the main till's ledger of plugin records it already applied (dedupe) — till-local, never synced (ut-docs#3697)",
