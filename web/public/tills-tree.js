@@ -19,6 +19,21 @@
 
   var UT = window.UT = window.UT || {};
 
+  // This script re-runs on every boosted navigation (it sits inside #ut-page)
+  // and the shell's cleanup drops listeners, not timers (base.html, __utNet).
+  // So: every listener goes through on(), which first undoes what the previous
+  // run registered, and the one poll interval lives on window.__utTillsPoll.
+  if (window.__utTillsOff) window.__utTillsOff();
+  var bound = [];
+  function on(target, type, fn, capture) {
+    target.addEventListener(type, fn, !!capture);
+    bound.push([target, type, fn, !!capture]);
+  }
+  window.__utTillsOff = function () {
+    bound.forEach(function (b) { b[0].removeEventListener(b[1], b[2], b[3]); });
+    bound = [];
+  };
+
   function bodies(card) { return Array.prototype.slice.call(card.querySelectorAll('[data-tills-body]')); }
   function lazyCards() { return Array.prototype.slice.call(document.querySelectorAll('#settings-grid > .card')).filter(function (c) { return bodies(c).length; }); }
 
@@ -38,7 +53,7 @@
   }
 
   // Shown for the first time: load every fragment in the card once.
-  document.addEventListener('ut:section-shown', function (ev) {
+  on(document, 'ut:section-shown', function (ev) {
     var card = ev.target;
     if (!card || !card.querySelectorAll) return;
     bodies(card).forEach(function (b) { if (!b.hasAttribute('data-requested')) load(b); });
@@ -59,13 +74,13 @@
   UT.loadVisibleTills = loadVisible;
   // After DOMContentLoaded (so htmx, also deferred, has processed the page and
   // its ut:load-section trigger exists): a timeout runs after htmx's own handler.
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { setTimeout(loadVisible, 0); });
+  if (document.readyState === 'loading') on(document, 'DOMContentLoaded', function () { setTimeout(loadVisible, 0); });
   else setTimeout(loadVisible, 0);
 
   // Something changed (a removal, a role change): reload the sections that
   // are already loaded, so the list, the banner and the count agree.
   var focusAfter = null;
-  document.body.addEventListener('tills-changed', function () {
+  on(document.body, 'tills-changed', function () {
     lazyCards().forEach(function (c) {
       bodies(c).forEach(function (b) {
         if (b.hasAttribute('data-requested')) {
@@ -79,9 +94,70 @@
     });
   });
 
+  // The main till's live refresh (ut-docs#2742, #7304): ONE poll reloads the
+  // two lists that show other tills, Other tills (heading, banner, roster) and
+  // Old entries, through the same path as tills-changed, so they never
+  // disagree. Nothing else is polled: This till, Shop and sync, Add a till and
+  // Card readers hold typed text, pairing codes and QR codes a swap would wipe.
+  // The tick is skipped while someone is mid-removal (an open PIN panel, a PIN
+  // field holding text, focus inside a tills section), mid-approval in the
+  // pairing box (utPairingBusy), or while the page is hidden. A hidden loaded
+  // list is marked not-loaded so it reloads when shown.
+  var POLLED = { 'tills-others-body': true, 'tills-old-body': true };
+  function pollBusy() {
+    if (window.utPairingBusy && window.utPairingBusy()) return true;
+    if (document.querySelector('[data-pin-panel]:not([hidden])')) return true;
+    var pins = document.querySelectorAll('[data-pin-input]');
+    for (var i = 0; i < pins.length; i++) if (pins[i].value) return true;
+    var a = document.activeElement;
+    if (a && a !== document.body && a.closest && a.closest('[data-tills-body]')) return true;
+    return false;
+  }
+  function stopPoll() {
+    if (window.__utTillsPoll) { clearInterval(window.__utTillsPoll); window.__utTillsPoll = 0; }
+  }
+  function pollTick() {
+    // The page that started the poll is gone (a boosted navigation): stop.
+    if (!document.querySelector('[data-tills-poll]')) { stopPoll(); return; }
+    if (document.hidden || pollBusy()) return;
+    lazyCards().forEach(function (c) {
+      bodies(c).forEach(function (b) {
+        if (!POLLED[b.id] || !b.hasAttribute('data-requested')) return;
+        if (c.classList.contains('settings-section-hidden')) {
+          b.removeAttribute('data-requested');
+          return;
+        }
+        // A page opened with ?refresh=1 must not turn every tick into a cloud
+        // fetch: polls read the cached account list.
+        var u = b.getAttribute('hx-get');
+        if (u) b.setAttribute('hx-get', u.replace(/\?refresh=1$/, ''));
+        // The request says it is a timer poll (poll=1), so the server does not
+        // count it as the person touching the till (idle lock, internal/auth).
+        b.setAttribute('data-poll-req', '1');
+        load(b);
+      });
+    });
+  }
+  on(document.body, 'htmx:configRequest', function (ev) {
+    var el = ev.detail && ev.detail.elt;
+    if (!el || !el.hasAttribute || !el.hasAttribute('data-poll-req')) return;
+    el.removeAttribute('data-poll-req');
+    if (ev.detail.parameters) ev.detail.parameters.poll = '1';
+  });
+  // [data-tills-poll] only exists once Other tills has loaded (main till with a
+  // link hub), and survives each reload, so one interval for the page is enough.
+  on(document.body, 'htmx:afterSwap', function (ev) {
+    var t = ev.detail && ev.detail.target;
+    if (window.__utTillsPoll || !t || !t.querySelector || !t.querySelector('[data-tills-poll]')) return;
+    window.__utTillsPoll = setInterval(pollTick, 10000);
+  });
+  // This run found the interval of a previous page: it is not ours to keep
+  // unless a poll marker is on this page.
+  if (!document.querySelector('[data-tills-poll]')) stopPoll();
+
   // After a fragment lands: keep the tree's count tag right and, if the
   // person's button just disappeared, put focus on the section heading.
-  document.body.addEventListener('htmx:afterSwap', function (ev) {
+  on(document.body, 'htmx:afterSwap', function (ev) {
     var t = ev.detail && ev.detail.target;
     if (!t || !t.hasAttribute || !t.hasAttribute('data-tills-body')) return;
     t.setAttribute('data-loaded', '1');
@@ -114,7 +190,7 @@
   }
 
   // A successful removal button says what it did.
-  document.body.addEventListener('htmx:afterRequest', function (ev) {
+  on(document.body, 'htmx:afterRequest', function (ev) {
     var elt = ev.detail && ev.detail.elt;
     if (!elt || !elt.getAttribute || !ev.detail.successful) return;
     var done = elt.getAttribute('data-done-text');
@@ -122,7 +198,7 @@
   });
 
   // One Save for the forms of This till.
-  document.addEventListener('click', function (ev) {
+  on(document, 'click', function (ev) {
     var btn = ev.target.closest ? ev.target.closest('[data-save-forms]') : null;
     if (!btn) return;
     ev.preventDefault();
@@ -227,7 +303,7 @@
       confirmBtn.disabled = false;
     });
   }
-  document.addEventListener('click', function (ev) {
+  on(document, 'click', function (ev) {
     var t = ev.target.closest ? ev.target : null;
     if (!t) return;
     var opener = t.closest('[data-pin-open]');
@@ -237,7 +313,7 @@
     var ok = t.closest('[data-pin-confirm]');
     if (ok) { ev.preventDefault(); confirmPanel(ok.closest('[data-pin-panel]')); }
   });
-  document.addEventListener('keydown', function (ev) {
+  on(document, 'keydown', function (ev) {
     var panel = ev.target.closest ? ev.target.closest('[data-pin-panel]') : null;
     if (!panel) return;
     if (ev.key === 'Escape') { ev.preventDefault(); closePanel(panel, true); }

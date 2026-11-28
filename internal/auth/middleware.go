@@ -422,7 +422,6 @@ var backgroundPollPaths = map[string]bool{
 	"/ui/open-orders-badge/watch": true,
 	// Operator pages that refresh themselves.
 	"/ui/tables/state":                true,
-	"/ui/tills/roster":                true,
 	"/ui/tills/pending-pairings":      true,
 	"/ui/tills/reader-requests":       true, // card reader requests, every 3 s (ut-docs#6538)
 	"/ui/pay/tap/remote":              true, // phone card reader progress, every 1 s while a tap runs (ut-docs#6538)
@@ -461,6 +460,21 @@ func cardReaderRefreshPoll(r *http.Request) bool {
 		return false
 	}
 	return r.URL.Path == "/api/pos/card-readers" && r.URL.Query().Get("poll") == "1"
+}
+
+// tillsSectionPoll reports whether r is the main till's 10 s refresh of the
+// Other tills or Old entries section in Settings > Tills & devices
+// (ut-docs#7304, tills-tree.js sends poll=1). Like every other poller it must
+// not extend the session. Only those two sections are polled; a person opening
+// them (no poll=1) still counts as input.
+func tillsSectionPoll(r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+	if r.URL.Path != "/ui/tills/section/others" && r.URL.Path != "/ui/tills/section/old" {
+		return false
+	}
+	return r.URL.Query().Get("poll") == "1"
 }
 
 // identifyJobPollPath is the catalog.identify seam's job poll route
@@ -619,7 +633,7 @@ func Middleware(next http.Handler, svc *Service) http.Handler {
 		}
 		if c, err := r.Cookie(CookieName); err == nil {
 			p := r.URL.Path
-			touch := !backgroundPoll(p) && !pluginJobPoll(r) && !cardReaderRefreshPoll(r) && !displayBoardPoll(p) && !sseStream(p)
+			touch := !backgroundPoll(p) && !pluginJobPoll(r) && !cardReaderRefreshPoll(r) && !tillsSectionPoll(r) && !displayBoardPoll(p) && !sseStream(p)
 			if u, ok := svc.ResolveFor(r.Context(), c.Value, touch, displayBoardRequest(r)); ok {
 				// ut-docs#3935: a request-scoped permission snapshot, so
 				// the ~10 Can checks a page render makes read the

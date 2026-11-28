@@ -107,6 +107,15 @@ var baseFuncs = template.FuncMap{
 	// accountlinkoutallowed is false on those channels too: the claim code is
 	// text only, never a link or QR (ut-docs#6401).
 	"accountlinkoutallowed": func() bool { return AccountLinkOutAllowed() },
+	// bdihost escapes an already-translated sentence and wraps each literal
+	// host name in <bdi>, so it keeps its direction inside an RTL sentence
+	// (ut-docs#7304 L7).
+	"bdihost": func(sentence, host string) template.HTML {
+		if host == "" {
+			return template.HTML(template.HTMLEscapeString(sentence))
+		}
+		return template.HTML(strings.ReplaceAll(template.HTMLEscapeString(sentence), template.HTMLEscapeString(host), "<bdi>"+template.HTMLEscapeString(host)+"</bdi>"))
+	},
 	// storechannel is the install channel name (build constant, ADR-0194).
 	"storechannel":  func() string { return string(buildinfo.CurrentChannel()) },
 	"latestversion": func() string { return updates.Current().Latest },

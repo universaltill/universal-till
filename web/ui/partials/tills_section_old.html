@@ -48,7 +48,7 @@
       {{ template "tills_pin_panel.html" (dict "id" (printf "pin-%s-remove" .ID) "q" (printf "%s %s" (printf (T "tills.tree.confirm.remove_title") .Name) $body) "ok" (T "tills.tree.old.remove") "urls" .RemoveURL "done" (printf (T "tills.tree.old.removed") .Name)) }}
       {{ else }}
       {{/* ut-docs#6401: a store build never names or links the account site. */}}
-      <p class="hint" data-testid="tills-cloud-pending">{{ if accountlinkoutallowed }}{{ T "tills.tree.old.cloud_wait" }}{{ else }}{{ T "tills.tree.old.cloud_wait_store" }}{{ end }}</p>
+      <p class="hint" data-testid="tills-cloud-pending">{{ if accountlinkoutallowed }}{{ bdihost (T "tills.tree.old.cloud_wait") "my.universaltill.com" }}{{ else }}{{ T "tills.tree.old.cloud_wait_store" }}{{ end }}</p>
       {{ if accountlinkoutallowed }}<a class="btn btn-touch secondary" href="https://my.universaltill.com" target="_blank" rel="noopener" hx-boost="false" data-testid="tills-cloud-pending-link">{{ T "tills.tree.old.cloud_wait_link" }}</a>{{ end }}
       {{ end }}
     </li>

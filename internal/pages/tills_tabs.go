@@ -194,6 +194,10 @@ func tillsOthersView(ctx context.Context, d *common.Deps, m map[string]any, refr
 				out.OldEntries = append(out.OldEntries, r)
 				out.Actionable++
 			}
+		case tills.StateRemovedOnline:
+			// Removed online but still in use here: stays listed, warned, no Remove (ut-docs#7305).
+			out.Stale = append(out.Stale, r)
+			out.Disagree++
 		case tills.StateCloudOnly:
 			out.CloudOnly = append(out.CloudOnly, r)
 			out.Disagree++
@@ -268,6 +272,7 @@ func tillsPageData(w http.ResponseWriter, r *http.Request, d *common.Deps, tab s
 		old := oldEntriesFrom(o)
 		m["Tills"] = withoutOldEntries(asTills(m["Tills"]), old) // ut-docs#7097
 		m["Old"] = old
+		m["RemovedOnlineIDs"] = removedOnlineIDs(o.Rows) // ut-docs#7305: the roster tags these rows
 		m["OldCount"] = o.Actionable
 		m["OldBanner"] = oldBannerFrom(old, locale, httpx.T(locale, "tills.tree.and"))
 		m["OldRemoveURLs"] = oldRemoveURLs(old)
@@ -531,4 +536,19 @@ func tillsSentence(m map[string]any, locale string) string {
 		return fmt.Sprintf(httpx.T(locale, key), mainName)
 	}
 	return httpx.T(locale, key)
+}
+
+// removedOnlineIDs are the ids of tills the account removed that are still seen
+// here: the roster shows them as linked with a warning and no Remove (ut-docs#7305).
+func removedOnlineIDs(rows []tills.Row) map[string]bool {
+	var ids map[string]bool
+	for _, r := range rows {
+		if r.State == tills.StateRemovedOnline {
+			if ids == nil {
+				ids = map[string]bool{}
+			}
+			ids[r.ID] = true
+		}
+	}
+	return ids
 }

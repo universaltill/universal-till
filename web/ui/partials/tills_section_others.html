@@ -5,7 +5,7 @@
      cannot be read nothing is marked (selling and the LAN never depend on it,
      ADR-0003). Every warning carries a button or says "Nothing needed". */}}
 {{ with .Others }}
-<div id="tills-others" data-ut-refresh="#tills-others" data-ut-refresh-url="/ui/tills/section/others" data-testid="tills-others" data-old-count="{{ $.OldCount }}">
+<div id="tills-others" data-ut-refresh="#tills-others" data-ut-refresh-url="/ui/tills/section/others" data-testid="tills-others" data-old-count="{{ $.OldCount }}"{{ if $.LinkInfo }} data-tills-poll="10"{{ end }}>
 {{ if not .CloudOK }}
   {{ if not $.ShopConnected }}
   <div class="card" data-testid="tills-not-paired" role="status">
@@ -37,18 +37,22 @@
     <p id="tills-others-error" class="login-error" role="alert" hidden>{{ T "settings.error.save_failed" }}</p>
   </div>
   {{ end }}
-{{ else }}
+{{ else if not $.RemovedOnlineIDs }}
+  {{/* A removed-online row carries its own warning below: "Nothing needed"
+       above it would contradict the tag (ut-docs#7305). */}}
   <div class="sync-banner" role="status" data-testid="tills-nothing-needed">
     <strong>{{ T "tills.tree.nothing.title" }}</strong> {{ T "tills.tree.nothing.body" }}
   </div>
 {{ end }}
 
-<h3>{{ printf (T "tills.tree.count_other") (len $.Tills) }}</h3>
-{{/* ut-docs#2742: live on a main till — the roster re-renders itself every
-     10 s (GET /ui/tills/roster swaps only this block). A replica has nothing
-     live to show, so it doesn't poll. The tick is skipped while the
-     operator's focus is inside the table or while this section is hidden. */}}
-<div id="tills-roster" data-ut-refresh="#tills-roster" data-ut-refresh-url="/ui/tills/section/others"{{ if $.LinkInfo }} hx-get="/ui/tills/roster" hx-trigger="every 10s [(!document.activeElement || !document.getElementById('tills-roster').contains(document.activeElement)) && !document.querySelector('.settings-section-hidden #tills-roster')]" hx-swap="innerHTML"{{ end }}>
+<h3 data-testid="tills-count">{{ if eq (len $.Tills) 0 }}{{ T "tills.tree.count_none" }}{{ else if eq (len $.Tills) 1 }}{{ T "tills.tree.count_one" }}{{ else }}{{ printf (T "tills.tree.count_other") (len $.Tills) }}{{ end }}</h3>
+{{/* ut-docs#2742 / #7304: live on a main till. tills-tree.js re-fetches this
+     whole section and Old entries together every 10 s (data-tills-poll above),
+     so the count, the banner, the roster and Old entries always agree and a
+     returning till never shows in two lists. A replica has nothing live to show,
+     so it does not poll. The tick is skipped while a PIN is being typed, while
+     focus is inside either section or while the section is hidden. */}}
+<div id="tills-roster" data-ut-refresh="#tills-roster" data-ut-refresh-url="/ui/tills/section/others">
   {{ template "tills_roster.html" $ }}
 </div>
 </div>

@@ -370,8 +370,9 @@ func TestTillsRoster_ShowsEachPeerLive(t *testing.T) {
 	}
 }
 
-// Independent review (Fable 5.1): the main till's Tills PAGE polls the
-// roster — but not while the operator's focus is inside it (a keyboard user
+// Independent review (Fable 5.1): the main till's Tills PAGE polls (since
+// ut-docs#7304 tills-tree.js reloads the whole tree from data-tills-poll;
+// its PIN/focus guard is pinned in tills_poll_7304_test.go) — but not while the operator's focus is inside it (a keyboard user
 // who tabbed onto Revoke would lose it at the next swap, ut-docs#826's
 // lesson) — and ENROLLED / LAST SEEN share one locale-aware format:
 // tills.enrolled_at defaults to SQLite's own "YYYY-MM-DD HH:MM:SS" layout,
@@ -386,7 +387,7 @@ func TestTillsPage_PollsRosterUnlessFocusedAndFormatsBothDates(t *testing.T) {
 		t.Fatalf("GET /tills = %d %s", rec.Code, rec.Body)
 	}
 	body := rec.Body.String()
-	for _, w := range []string{`hx-get="/ui/tills/roster"`, `every 10s [`, `activeElement`} {
+	for _, w := range []string{`data-tills-poll="10"`} {
 		if !strings.Contains(body, w) {
 			t.Errorf("Tills page missing %q in its roster poll", w)
 		}
