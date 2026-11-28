@@ -45,8 +45,8 @@ for (const vp of [{ width: 1024, height: 600 }, { width: 360, height: 740 }]) {
     await expect(item.locator('bdi')).toHaveText(id);
 
     await gotoTillsSection(page, 'others');
-    // The 10 s roster poll re-renders the same value (minted once, then read).
-    await page.waitForResponse((r) => r.url().includes('/ui/tills/roster'), { timeout: 15_000 });
+    // The 10 s tree poll (ut-docs#7304: Other tills + Old entries together) re-renders the same value (minted once, then read).
+    await page.waitForResponse((r) => r.url().includes('/ui/tills/section/others') && r.url().includes('poll=1'), { timeout: 15_000 });
     await expect(page.getByTestId('tills-main-discovery-id').locator('bdi')).toHaveText(id);
 
     assertClean();
