@@ -100,6 +100,10 @@ func SetTargetResolver(fn func(context.Context) (Target, bool)) {
 	mu.Lock()
 	defer mu.Unlock()
 	resolver = fn
+	// A new (or removed) credential source starts with a clean slate: a refusal
+	// of the previous credential says nothing about this one, and the
+	// process-wide memory must not leak across tests (ut-docs#7303).
+	noteRoleUnrecorded(false)
 }
 
 // Allowed reports whether caller may use provider/op (ADR-0198 §3.2). Any
@@ -259,11 +263,6 @@ func noteRoleUnrecorded(refused bool) {
 		roleUnrecorded = time.Time{}
 	}
 }
-
-// ResetRoleStateForTest clears the process-wide role-refusal memory. Tests that
-// drive a refusing broker call it (setup and cleanup) so the state never leaks
-// into whichever test runs next under -shuffle (ut-docs#7303).
-func ResetRoleStateForTest() { noteRoleUnrecorded(false) }
 
 // RoleUnrecordedRecently reports whether the cloud refused this till's
 // credential as role-unrecorded within the last few minutes and no broker call

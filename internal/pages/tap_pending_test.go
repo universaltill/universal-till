@@ -113,10 +113,8 @@ func (b *fakeBroker) count(op string) int {
 func newFakeBroker(t *testing.T) *fakeBroker {
 	t.Helper()
 	b := &fakeBroker{}
-	// The role-refusal memory is process-wide: start and end every broker-driven
-	// test clean so test order never matters (ut-docs#7303).
-	paybroker.ResetRoleStateForTest()
-	t.Cleanup(paybroker.ResetRoleStateForTest)
+	// SetTargetResolver below (and its nil cleanup) clears the process-wide
+	// role-refusal memory, so test order never matters (ut-docs#7303).
 	b.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		b.mu.Lock()
