@@ -776,7 +776,7 @@
       "sha256": "c51814cd20d1762d1ee20defff533c80ddf4f45bae418a53c79344d3f03845b1"
     },
     "internal/pages/sync_api.go": {
-      "sha256": "37f779eec82383d2767bf91f1c21fbc8b243945ec042bb9efda909796c651c71"
+      "sha256": "0d6f8f269990c1ffe8553819f398774a873fe1fd76f91f3920195c3b22396749"
     },
     "internal/pages/sync_assets_prune.go": {
       "sha256": "49f7de83ca376d15ff1a59cb8d9d2b166de7e7c3cac5e93f3879021c7dee7b28"
