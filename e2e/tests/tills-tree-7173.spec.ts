@@ -504,7 +504,7 @@ test.describe.serial('Other tills banner, Old entries and removal (ut-docs#7173)
     assertClean();
   });
 
-  test('a cloud-only ghost is listed with "Nothing to do" while the shop list removal is off (no dead link, no placeholder promise)', async () => {
+  test('a cloud-only ghost says what the owner can do now while the shop list removal is off (remove it on my.universaltill.com, no button, no placeholder promise)', async () => {
     const now = new Date().toISOString();
     cloud.devices.push({ device_id: 'tree-cloud-ghost', till_id: 'tree-cloud-ghost-till', name: 'phone till', version: '1.0.0', first_seen: now, last_seen: now });
     await warmThenOpen('old');
@@ -512,13 +512,14 @@ test.describe.serial('Other tills banner, Old entries and removal (ut-docs#7173)
     await expect(entry).toHaveCount(1);
     await expect(entry).toHaveAttribute('data-kind', 'cloud');
     // The shop's removal (tills.cloud_remove_enabled, default off, ut-docs#7098) is off here:
-    // the row says there is nothing to do and offers no button. With it on, the row gets the
+    // the row says it can be removed on my.universaltill.com until the next update and offers
+    // no Remove button (ut-docs#7097, #6401: a store build omits the site name and link). With it on, the row gets the
     // same PIN opener and posts to cloud-remove: covered by the Go test
     // TestOldSection_CloudOnlyGhostIsRemovableWithThePinWhenSwitchedOn (the flag has no UI).
-    await expect(entry).toContainText('Nothing to do');
+    await expect(entry).not.toContainText('Nothing to do');
     await expect(entry.locator('[data-pin-open]')).toHaveCount(0);
-    await expect(entry).not.toContainText('next update');
-    await expect(entry.locator('a[href*="my.universaltill.com"]')).toHaveCount(0);
+    await expect(entry).toContainText('Until the next update');
+    await expect(entry.locator('a[href="https://my.universaltill.com"][rel~="noopener"]')).toHaveCount(1);
   });
 
   // -- (e) remove flow ------------------------------------------------------

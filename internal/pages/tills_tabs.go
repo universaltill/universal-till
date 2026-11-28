@@ -266,6 +266,7 @@ func tillsPageData(w http.ResponseWriter, r *http.Request, d *common.Deps, tab s
 			maybeAutoRetireRegisters(ctx, d, o.Rows, o.CloudOK)
 		}
 		old := oldEntriesFrom(o)
+		m["Tills"] = withoutOldEntries(asTills(m["Tills"]), old) // ut-docs#7097
 		m["Old"] = old
 		m["OldCount"] = o.Actionable
 		m["OldBanner"] = oldBannerFrom(old, locale, httpx.T(locale, "tills.tree.and"))

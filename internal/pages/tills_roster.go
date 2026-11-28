@@ -202,6 +202,11 @@ func registerTillsRoster(mux *http.ServeMux, d *common.Deps) {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "sync.error.server", "tills_roster", err)
 			return
 		}
+		// ut-docs#7097: the same rule as the Other tills section: a till Old
+		// entries lists is not repeated here. Cached read, never a fetch.
+		if o, oerr := tillsOthersView(r.Context(), d, m, false, false); oerr == nil && o.CloudOK {
+			m["Tills"] = withoutOldEntries(asTills(m["Tills"]), oldEntriesFrom(o))
+		}
 		httpx.RenderPartial("ui/partials/tills_roster.html", m)(w, r)
 	})
 }

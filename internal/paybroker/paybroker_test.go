@@ -333,3 +333,16 @@ func TestCall_RoleUnrecordedRefusalIsRemembered(t *testing.T) {
 		t.Fatal("a successful call must clear the flag")
 	}
 }
+
+// ut-docs#7303: installing or removing the credential source forgets a
+// role refusal, so it cannot leak into whatever runs next.
+func TestSetTargetResolver_ClearsTheRoleRefusalMemory(t *testing.T) {
+	noteRoleUnrecorded(true)
+	if !RoleUnrecordedRecently() {
+		t.Fatal("setup: the refusal should be remembered")
+	}
+	SetTargetResolver(nil)
+	if RoleUnrecordedRecently() {
+		t.Fatal("a new credential source must start without the old refusal")
+	}
+}

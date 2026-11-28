@@ -9,6 +9,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/discovery"
 	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/pages/common"
@@ -61,9 +62,11 @@ func registerSupersedes(ctx context.Context, d *common.Deps) map[string]string {
 // the acting user is the PIN's manager, so the audit names who removed it.
 func authorizeTillRemoval(w http.ResponseWriter, r *http.Request, d *common.Deps) (actor string, ok bool) {
 	_ = r.ParseForm()
-	pin := strings.TrimSpace(r.Form.Get("override_pin"))
+	// Body only (PostForm), never the query string: a PIN in a URL would sit
+	// in access logs, proxies and history.
+	pin := strings.TrimSpace(r.PostForm.Get("override_pin"))
 	if pin == "" {
-		pin = strings.TrimSpace(r.Form.Get("manager_pin"))
+		pin = strings.TrimSpace(r.PostForm.Get("manager_pin"))
 	}
 	if pin == "" {
 		common.LocalizedError(w, r, http.StatusForbidden, "tills.list.error.pin_missing")
@@ -122,12 +125,25 @@ func registerTillsCloudRemove(mux *http.ServeMux, d *common.Deps) {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "sync.error.server", "tills_cloud_remove", err)
 			return
 		}
+		// This till is never a target: its own account entry has no local
+		// roster row either, so the merge must know its id (else that entry
+		// reads as account-only), and its own device id is refused under any
+		// till id. The cloud refuses a self-removal too; this is the till's
+		// own check, not a reliance on that one.
+		selfID, _ := discovery.ReportedTillID(r.Context(), d.Settings)
+		ownDevice := ""
+		if d.Cfg != nil {
+			ownDevice = strings.TrimSpace(enroll.Effective(d.Cfg).Marketplace.DeviceID)
+		}
 		listed := false
 		for _, row := range tills.Merge(tills.Source{Cloud: devs, CloudOK: true, Local: list,
-			Self: tills.SelfInfo{Role: tills.RoleMain}, CloudRemoveOK: true}, time.Now(), tillsStaleAfter) {
-			if row.State == tills.StateCloudOnly && row.CloudDeviceID == deviceID && deviceID != "" {
+			Self: tills.SelfInfo{ID: selfID, Role: tills.RoleMain}, CloudRemoveOK: true}, time.Now(), tillsStaleAfter) {
+			if row.State == tills.StateCloudOnly && !row.IsSelf && row.CloudDeviceID == deviceID && deviceID != "" {
 				listed = true
 			}
+		}
+		if deviceID == ownDevice {
+			listed = false
 		}
 		if !listed {
 			common.LocalizedError(w, r, http.StatusConflict, "tills.list.error.not_listed")

@@ -64,6 +64,26 @@ func oldEntriesFrom(o tillsOthers) []oldEntry {
 	return out
 }
 
+// withoutOldEntries is the roster rows minus every till Old entries lists:
+// one ghost, one list (ut-docs#7097). Old entries is where it is removed, so
+// Other tills shows only the tills that work.
+func withoutOldEntries(rows []tillRosterRow, old []oldEntry) []tillRosterRow {
+	if len(old) == 0 {
+		return rows
+	}
+	listed := make(map[string]bool, len(old))
+	for _, e := range old {
+		listed[e.ID] = true
+	}
+	out := make([]tillRosterRow, 0, len(rows))
+	for _, r := range rows {
+		if !listed[r.ID] {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
 // oldBanner is what the Other tills banner says about the old entries it can
 // remove right now.
 type oldBanner struct {
