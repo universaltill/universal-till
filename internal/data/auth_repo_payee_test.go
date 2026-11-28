@@ -88,3 +88,60 @@ func TestAuthRepo_PayeeCannotBeMadeLoginCapable(t *testing.T) {
 		t.Fatalf("payee changed: %+v", u)
 	}
 }
+
+// Review finding (plugins-wire2): the "payee:" username prefix is the payee
+// key, so no other write path may give it to a login-capable user, and a
+// payee's own row may not be renamed (EnsurePayee would then mint a second
+// payee for the same label).
+func TestAuthRepo_PayeeUsernamePrefixIsReserved(t *testing.T) {
+	ctx := context.Background()
+	repo, d := newAuthTestRepo(t)
+	id, _, _ := repo.EnsurePayee(ctx, "Sam")
+
+	if _, err := repo.CreateUser(ctx, "payee:sam2", "n", "cashier"); err == nil {
+		t.Fatal("CreateUser must refuse a payee: username")
+	}
+	if _, err := repo.CreateUser(ctx, "Payee:Sam3", "n", "cashier"); err == nil {
+		t.Fatal("CreateUser must refuse a payee: username in any case")
+	}
+	if err := repo.MirrorUser(ctx, UserRow{ID: "m1", Username: "payee:x", DisplayName: "n", Role: "cashier", IsActive: true}); err == nil {
+		t.Fatal("MirrorUser must refuse a payee: username")
+	}
+	real, err := repo.CreateUser(ctx, "ann", "Ann", "cashier")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, _ := d.DB.BeginTx(ctx, nil)
+	defer tx.Rollback()
+	if err := repo.CreateUserWithID(ctx, tx, "n9", "payee:y", "n", "cashier"); err == nil {
+		t.Fatal("CreateUserWithID must refuse a payee: username")
+	}
+	taken := "payee:ann"
+	if err := repo.UpdateUserProfile(ctx, tx, real, &taken, nil); err == nil {
+		t.Fatal("UpdateUserProfile must refuse renaming a user to a payee: username")
+	}
+	renamed, display := "sam", "Sam Admin"
+	if err := repo.UpdateUserProfile(ctx, tx, id, &renamed, &display); err == nil {
+		t.Fatal("UpdateUserProfile on a payee must fail")
+	}
+}
+
+// FindPayee is the read-only half of EnsurePayee (a till that follows a main
+// till never creates a users row of its own).
+func TestAuthRepo_FindPayee(t *testing.T) {
+	ctx := context.Background()
+	repo, _ := newAuthTestRepo(t)
+	if _, found, err := repo.FindPayee(ctx, "Sam Jones"); err != nil || found {
+		t.Fatalf("no payee yet: found=%v err=%v", found, err)
+	}
+	id, _, _ := repo.EnsurePayee(ctx, "Sam Jones")
+	got, found, err := repo.FindPayee(ctx, " sam  JONES ")
+	if err != nil || !found || got != id {
+		t.Fatalf("FindPayee: id=%q found=%v err=%v, want %q", got, found, err, id)
+	}
+	var n int
+	_ = repo.db.QueryRowContext(ctx, `SELECT count(*) FROM users WHERE role = 'payee'`).Scan(&n)
+	if n != 1 {
+		t.Fatalf("FindPayee must not create: %d payee rows", n)
+	}
+}

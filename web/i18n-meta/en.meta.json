@@ -6,6 +6,8 @@
   "reports.tips.suggest_title": {"description": "Heading of the suggestions panel shown after the suggest button is pressed: the amounts come from a plugin and the manager confirms each one.", "review": "standard"},
   "reports.tips.payee_create": {"description": "Button on a suggestion row whose person has no till login: creates a payout-only worker (cannot log in, no permissions) and fills the payout form with it.", "review": "standard"},
   "reports.tips.payee_create_ok": {"description": "Confirm-dialog button that creates the payout-only worker named in the dialog.", "review": "standard"},
+  "reports.tips.payee_replica_use_primary": {"description": "Shown next to the Create payee button on a till that follows a main till: payout-only workers are created on the main till and sync to this one.", "review": "standard"},
+  "reports.tips.payee_failed": {"description": "Shown next to the Create payee button when the till could not create the payout-only worker (no more specific reason is known).", "review": "standard"},
   "reports.tips.suggest_unmapped": {"description": "Note on a suggestion row whose person has no till login, so the manager can create a payout-only worker for it (see payee_create).", "review": "standard"},
   "reports.tips.suggest_use": {"description": "Button on each suggestion row that copies the suggested amount into the payout form for that person. One short word.", "review": "standard"},
   "setup.finish_busy": {"description": "Label of the first-run wizard's final button (normally 'Start selling') while the setup request is running; the button ignores further presses until the page changes.", "review": "standard", "max_length": 30},

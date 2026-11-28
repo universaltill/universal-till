@@ -640,7 +640,9 @@ its own.
   listed with **Create payee and use**: after you confirm, the till makes a
   payout-only worker for that name (it cannot sign in and has no
   permissions; it only appears in this payout list and the records) and
-  fills the form with it. The same name always reuses the same worker. With no such plugin (or one that
+  fills the form with it. The same name always reuses the same worker. On a
+  till that follows a main till, create the payee on the main till; it
+  reaches the other tills by itself. With no such plugin (or one that
   doesn't answer) it shows "No suggestions for this period." and you type
   the amounts as before.
 - **A worker's own records** — use the Worker filter to narrow both the

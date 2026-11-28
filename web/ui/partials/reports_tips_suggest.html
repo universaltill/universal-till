@@ -18,7 +18,8 @@
         <td>{{ .Label }}</td>
         <td style="text-align:end">{{ money .AmountMinor }}</td>
         <td class="muted">{{ T "reports.tips.suggest_unmapped" }}
-          <button type="button" class="btn secondary" data-tips-payee data-label="{{ .Label }}" data-minor="{{ .AmountMinor }}" data-plain="{{ .Plain }}" data-confirm-ok="{{ T "reports.tips.payee_create_ok" }}">{{ T "reports.tips.payee_create" }}</button></td>
+          <button type="button" class="btn secondary" data-tips-payee data-label="{{ .Label }}" data-minor="{{ .AmountMinor }}" data-plain="{{ .Plain }}" data-confirm-ok="{{ T "reports.tips.payee_create_ok" }}" data-failed="{{ T "reports.tips.payee_failed" }}">{{ T "reports.tips.payee_create" }}</button>
+          <span class="error" role="alert" data-tips-payee-error hidden></span></td>
       </tr>
       {{ end }}
     </tbody>
@@ -34,6 +35,14 @@
     amt.dispatchEvent(new Event('input', { bubbles: true }));
     amt.focus();
   }
+  // msg null clears; '' shows the generic "not created" text. Never silent:
+  // a manager who pressed Create must see why the form was not filled.
+  function payeeError(b, msg) {
+    var el = b.parentNode.querySelector('[data-tips-payee-error]');
+    if (!el) return;
+    el.hidden = msg === null;
+    el.textContent = msg === null ? '' : (String(msg).trim() || b.getAttribute('data-failed'));
+  }
   card.addEventListener('click', function (ev) {
     var pb = ev.target.closest('[data-tips-payee]');
     var sel0 = document.querySelector('#tips-record-form select[name=cashier_id]');
@@ -47,14 +56,21 @@
         fetch('/api/reports/tips-payees', { method: 'POST', credentials: 'same-origin',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
           body: 'label=' + encodeURIComponent(label) })
-          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (r) {
+            if (r.ok) return r.json();
+            // A refusal carries the till's own translated sentence (for
+            // example "create the payee on the main till").
+            return r.text().then(function (t) { payeeError(pb, r.status < 500 ? t : ''); return null; });
+          })
           .then(function (j) {
             if (!j || !j.data) return;
+            payeeError(pb, null);
             var o = sel0.querySelector('option[value="' + j.data.id + '"]');
             if (!o) { o = document.createElement('option'); o.value = j.data.id; o.textContent = j.data.name; sel0.appendChild(o); }
             pb.setAttribute('data-cashier', j.data.id);
             fill(sel0, amt0, pb);
-          });
+          })
+          .catch(function () { payeeError(pb, ''); });
       });
       return;
     }

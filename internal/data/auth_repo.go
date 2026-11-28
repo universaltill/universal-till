@@ -118,7 +118,7 @@ func (r *AuthRepo) GetUser(ctx context.Context, id string) (UserRow, bool, error
 
 // CreateUser inserts an operator (no PIN yet — set it separately).
 func (r *AuthRepo) CreateUser(ctx context.Context, username, displayName, role string) (string, error) {
-	if role == PayeeRole {
+	if role == PayeeRole || isPayeeUsername(username) {
 		return "", errPayeeReserved
 	}
 	id := uuid.NewString()
@@ -151,7 +151,7 @@ func (r *AuthRepo) UsernameTaken(ctx context.Context, username string) (bool, er
 // insert (a new user has no PIN yet, same as CreateUser), the stored hash
 // left alone on update.
 func (r *AuthRepo) MirrorUser(ctx context.Context, u UserRow) error {
-	if u.Role == PayeeRole {
+	if u.Role == PayeeRole || isPayeeUsername(u.Username) {
 		return errPayeeReserved
 	}
 	if cur, found, err := r.GetUser(ctx, u.ID); err != nil {
@@ -393,7 +393,7 @@ func (r *AuthRepo) GetUserTx(ctx context.Context, tx *sql.Tx, id string) (UserRo
 // cloud mints the user_id so a re-applied directive is idempotent). No PIN
 // yet — SetUserPINTx in the same tx.
 func (r *AuthRepo) CreateUserWithID(ctx context.Context, tx *sql.Tx, id, username, displayName, role string) error {
-	if role == PayeeRole {
+	if role == PayeeRole || isPayeeUsername(username) {
 		return errPayeeReserved
 	}
 	if _, err := tx.ExecContext(ctx,
@@ -407,9 +407,14 @@ func (r *AuthRepo) CreateUserWithID(ctx context.Context, tx *sql.Tx, id, usernam
 // UpdateUserProfile sets a user's username and/or display name; a nil
 // pointer keeps that field. Errors when the user does not exist.
 func (r *AuthRepo) UpdateUserProfile(ctx context.Context, tx *sql.Tx, id string, username, displayName *string) error {
+	// A payee row is never renamed and nobody else takes a "payee:" name:
+	// the username is the payee's key (EnsurePayee).
+	if username != nil && isPayeeUsername(*username) {
+		return errPayeeReserved
+	}
 	res, err := tx.ExecContext(ctx,
-		`UPDATE users SET username = COALESCE(?, username), display_name = COALESCE(?, display_name) WHERE id = ?`,
-		nullableStr(username), nullableStr(displayName), id)
+		`UPDATE users SET username = COALESCE(?, username), display_name = COALESCE(?, display_name) WHERE id = ? AND role != ?`,
+		nullableStr(username), nullableStr(displayName), id, PayeeRole)
 	if err != nil {
 		return fmt.Errorf("update user profile %s: %w", id, err)
 	}
@@ -1157,27 +1162,54 @@ var errPayeeReserved = errors.New("role payee is reserved for payout-only worker
 // IsPayeeRole reports whether role is the payee-only role.
 func IsPayeeRole(role string) bool { return role == PayeeRole }
 
-// EnsurePayee returns the payee-only user for a worker label, creating it
-// when absent (created=true). The label is whitespace-normalised; the
-// username key "payee:<lowercased label>" makes a repeated label reuse the
-// same row. Only core calls this, on a manager's confirmation.
-func (r *AuthRepo) EnsurePayee(ctx context.Context, label string) (id string, created bool, err error) {
-	name := strings.Join(strings.Fields(label), " ")
+// payeeUsernamePrefix starts every payee row's username; the rest is the
+// lower-cased label. No other users write path accepts a name that starts
+// with it (any case), so a login-capable user can never hold a payee's key.
+const payeeUsernamePrefix = "payee:"
+
+func isPayeeUsername(username string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(username)), payeeUsernamePrefix)
+}
+
+// payeeKey returns the whitespace-normalised label and its username key.
+func payeeKey(label string) (name, username string) {
+	name = strings.Join(strings.Fields(label), " ")
+	return name, payeeUsernamePrefix + strings.ToLower(name)
+}
+
+// FindPayee returns the payee-only user for a worker label without creating
+// one. A till that follows a main till uses only this: users is a shop-wide
+// table the main till owns (ADR-0115), so a row made here would be pruned by
+// the next admin-bundle pull.
+func (r *AuthRepo) FindPayee(ctx context.Context, label string) (id string, found bool, err error) {
+	name, username := payeeKey(label)
 	if name == "" {
 		return "", false, errors.New("payee label is empty")
 	}
-	username := "payee:" + strings.ToLower(name)
-	var existingRole string
-	err = r.db.QueryRowContext(ctx, `SELECT id, role FROM users WHERE username = ?`, username).Scan(&id, &existingRole)
-	if err == nil {
-		if existingRole != PayeeRole {
-			return "", false, fmt.Errorf("ensure payee: username %q is held by a non-payee user", username)
-		}
-		return id, false, nil
+	var role string
+	err = r.db.QueryRowContext(ctx, `SELECT id, role FROM users WHERE username = ?`, username).Scan(&id, &role)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return "", false, nil
+	case err != nil:
+		return "", false, fmt.Errorf("find payee: %w", err)
+	case role != PayeeRole:
+		return "", false, fmt.Errorf("find payee: username %q is held by a non-payee user", username)
 	}
-	if err != sql.ErrNoRows {
-		return "", false, fmt.Errorf("ensure payee: %w", err)
+	return id, true, nil
+}
+
+// EnsurePayee returns the payee-only user for a worker label, creating it
+// when absent (created=true). The label is whitespace-normalised; the
+// username key "payee:<lowercased label>" makes a repeated label reuse the
+// same row. Only core calls this, on a manager's confirmation, and only on
+// the main (or only) till.
+func (r *AuthRepo) EnsurePayee(ctx context.Context, label string) (id string, created bool, err error) {
+	id, found, err := r.FindPayee(ctx, label)
+	if err != nil || found {
+		return id, false, err
 	}
+	name, username := payeeKey(label)
 	id = uuid.NewString()
 	// is_active = 0 and pin_hash NULL: not a login candidate on any path.
 	if _, err = r.db.ExecContext(ctx,

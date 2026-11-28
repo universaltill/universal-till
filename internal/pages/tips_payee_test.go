@@ -90,3 +90,37 @@ func TestTipsPayee_HiddenFromUsersPageAndCloudReport_7247(t *testing.T) {
 		}
 	}
 }
+
+// Review finding (plugins-wire2): users is a shop-wide table the main till
+// owns (ADR-0115). A payee created on a till that follows a main till would
+// be pruned by the next admin-bundle pull while this till's own
+// worker_allocations rows still name it, so the payout record would lose who
+// was paid. Such a till creates nothing: it reuses a payee the main till
+// already has, or tells the manager to create it there.
+func TestTipsPayee_FollowingTillNeverCreates_7247(t *testing.T) {
+	t.Setenv("UT_AUTH", "on")
+	mux, dp := newReportsPageTestDeps(t)
+	setReplicaSettings(t, dp.Settings, "https://main.till.test", "")
+	mgr := &auth.User{ID: "mgr1", Role: "manager"}
+
+	rec := postPayee(mux, "Sam Jones", mgr)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("following till: %d, want 409: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "main till") {
+		t.Fatalf("the refusal must say where to create the payee: %q", rec.Body.String())
+	}
+	var n int
+	_ = dp.Db.QueryRow(`SELECT count(*) FROM users WHERE role='payee'`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("a following till must create no payee row, got %d", n)
+	}
+	// The main till's payee arrived with the admin bundle: reuse it.
+	if _, err := dp.Db.Exec(`INSERT INTO users(id,username,display_name,role,is_active) VALUES('p1','payee:sam jones','Sam Jones','payee',0)`); err != nil {
+		t.Fatal(err)
+	}
+	rec = postPayee(mux, "sam jones", mgr)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"p1"`) {
+		t.Fatalf("synced payee must be reused: %d %s", rec.Code, rec.Body.String())
+	}
+}

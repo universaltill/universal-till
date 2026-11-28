@@ -2462,6 +2462,8 @@
   "reports.tips.suggest_unmapped": "No till login",
   "reports.tips.payee_create": "Create payee and use",
   "reports.tips.payee_create_ok": "Create payee",
+  "reports.tips.payee_replica_use_primary": "This till follows a main till. Create the payee on the main till; it arrives here automatically.",
+  "reports.tips.payee_failed": "The payee was not created. Try again.",
   "reports.tips.suggest_none": "No suggestions for this period.",
   "reports.tips.record_title": "Record a payout",
   "reports.tips.service_charge_received": "Service charge received",

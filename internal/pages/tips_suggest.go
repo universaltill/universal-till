@@ -85,6 +85,24 @@ func registerTipsSuggestAPI(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, "label is required", http.StatusBadRequest)
 			return
 		}
+		// users is a shop-wide table the main till owns (ADR-0115): a payee
+		// created on a till that follows one would be pruned by the next
+		// admin-bundle pull while this till's own payout rows still name it.
+		// Such a till only reuses a payee the main till already has.
+		if tillFollowsMain(r.Context(), d) {
+			id, found, err := authRepo.FindPayee(r.Context(), label)
+			if err != nil {
+				common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "reports.tips.error.save", "tips_payee_find", err)
+				return
+			}
+			if !found {
+				common.LocalizedError(w, r, http.StatusConflict, "reports.tips.payee_replica_use_primary")
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": id, "name": label, "created": false}, "error": nil})
+			return
+		}
 		id, created, err := authRepo.EnsurePayee(r.Context(), label)
 		if err != nil {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "reports.tips.error.save", "tips_payee_create", err)
