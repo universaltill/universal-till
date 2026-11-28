@@ -40,9 +40,15 @@ const (
 	// StateRoleMismatch: both lists know it, with different roles.
 	StateRoleMismatch State = "role_mismatch"
 	// StateOldEntry: enrolled here, not in the account, and either the account
-	// removed that till or it has not been seen for OldEntryAfter. Safe to
+	// removed that till and it has not been seen for the stale-after window, or it
+	// has not been seen for OldEntryAfter. Safe to
 	// remove with one tap (ut-docs#7097).
 	StateOldEntry State = "old_entry"
+	// StateRemovedOnline: the account removed this till but it is still seen on
+	// the shop network (inside the stale-after window), so it is in use. It stays
+	// in the list as linked with a warning and no Remove; it becomes an old entry
+	// once unseen for the window (ut-docs#7305, ADR-0222 section 10 as amended, ADR-0216 decision 6).
+	StateRemovedOnline State = "removed_online"
 	// StateReplaced: this till (the old main) was replaced.
 	StateReplaced State = "replaced"
 )
@@ -173,7 +179,12 @@ func Merge(s Source, now time.Time, staleAfter time.Duration) []Row {
 				seen = l.EnrolledAt
 			}
 			r.LongUnseen = unseenFor(seen, now) >= staleAfter
-			if s.RemovedTillIDs[l.ID] || (seen != "" && unseenFor(seen, now) >= OldEntryAfter) {
+			switch removed := s.RemovedTillIDs[l.ID]; {
+			case removed && !r.LongUnseen:
+				// Removed online but still seen here: a linked till must not vanish
+				// silently or be offered for removal while it sells (ut-docs#7305).
+				r.State = StateRemovedOnline
+			case removed || (seen != "" && unseenFor(seen, now) >= OldEntryAfter):
 				r.State = StateOldEntry
 				r.LongUnseen = true
 			}

@@ -45,7 +45,11 @@ func TestTillsTreeJS_PollSkipsWhileAPinIsBeingTyped(t *testing.T) {
 		t.Fatal(err)
 	}
 	js := string(b)
-	for _, want := range []string{"data-tills-poll", "[data-pin-panel]:not([hidden])", "[data-pin-input]", "document.activeElement", "removeAttribute('data-requested')", "refresh=1"} {
+	for _, want := range []string{"data-tills-poll", "[data-pin-panel]:not([hidden])", "[data-pin-input]", "document.activeElement", "removeAttribute('data-requested')", "refresh=1",
+		// Review H1: only the two lists, and the pairing-box guard.
+		"'tills-others-body': true, 'tills-old-body': true", "window.utPairingBusy",
+		// Review H2: one window-level interval, listeners re-bound not stacked.
+		"window.__utTillsPoll", "clearInterval(window.__utTillsPoll)", "window.__utTillsOff"} {
 		if !strings.Contains(js, want) {
 			t.Errorf("tills-tree.js poll guard missing %q", want)
 		}

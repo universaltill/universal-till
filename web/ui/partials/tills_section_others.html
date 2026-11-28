@@ -37,7 +37,9 @@
     <p id="tills-others-error" class="login-error" role="alert" hidden>{{ T "settings.error.save_failed" }}</p>
   </div>
   {{ end }}
-{{ else }}
+{{ else if not $.RemovedOnlineIDs }}
+  {{/* A removed-online row carries its own warning below: "Nothing needed"
+       above it would contradict the tag (ut-docs#7305). */}}
   <div class="sync-banner" role="status" data-testid="tills-nothing-needed">
     <strong>{{ T "tills.tree.nothing.title" }}</strong> {{ T "tills.tree.nothing.body" }}
   </div>
