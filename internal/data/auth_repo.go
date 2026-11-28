@@ -3,12 +3,16 @@ package data
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"golang.org/x/text/unicode/norm"
 )
 
 // AuthRepo owns the SQL for operator authentication: users' PIN credentials
@@ -85,7 +89,7 @@ func (r *AuthRepo) ListUsers(ctx context.Context) ([]UserRow, error) {
 // verifies the entered PIN against each candidate's hash.
 func (r *AuthRepo) ListActiveUsersWithPIN(ctx context.Context) ([]UserRow, error) {
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT `+userCols+` FROM users WHERE is_active = 1 AND pin_hash IS NOT NULL AND pin_hash != ''`)
+		`SELECT `+userCols+` FROM users WHERE is_active = 1 AND role != 'payee' AND pin_hash IS NOT NULL AND pin_hash != ''`)
 	if err != nil {
 		return nil, fmt.Errorf("list login users: %w", err)
 	}
@@ -116,6 +120,9 @@ func (r *AuthRepo) GetUser(ctx context.Context, id string) (UserRow, bool, error
 
 // CreateUser inserts an operator (no PIN yet — set it separately).
 func (r *AuthRepo) CreateUser(ctx context.Context, username, displayName, role string) (string, error) {
+	if role == PayeeRole || isPayeeUsername(username) {
+		return "", errPayeeReserved
+	}
 	id := uuid.NewString()
 	_, err := r.db.ExecContext(ctx,
 		`INSERT INTO users (id, username, display_name, role, is_active) VALUES (?, ?, ?, ?, 1)`,
@@ -146,6 +153,14 @@ func (r *AuthRepo) UsernameTaken(ctx context.Context, username string) (bool, er
 // insert (a new user has no PIN yet, same as CreateUser), the stored hash
 // left alone on update.
 func (r *AuthRepo) MirrorUser(ctx context.Context, u UserRow) error {
+	if u.Role == PayeeRole || isPayeeUsername(u.Username) {
+		return errPayeeReserved
+	}
+	if cur, found, err := r.GetUser(ctx, u.ID); err != nil {
+		return err
+	} else if found && cur.Role == PayeeRole {
+		return errPayeeReserved
+	}
 	active := 0
 	if u.IsActive {
 		active = 1
@@ -168,7 +183,7 @@ func (r *AuthRepo) MirrorUser(ctx context.Context, u UserRow) error {
 
 // SetUserPIN stores a new PIN hash for the user.
 func (r *AuthRepo) SetUserPIN(ctx context.Context, userID, pinHash string) error {
-	res, err := r.db.ExecContext(ctx, `UPDATE users SET pin_hash = ? WHERE id = ?`, pinHash, userID)
+	res, err := r.db.ExecContext(ctx, `UPDATE users SET pin_hash = ? WHERE id = ? AND role != ?`, pinHash, userID, PayeeRole)
 	if err != nil {
 		return fmt.Errorf("set pin: %w", err)
 	}
@@ -185,7 +200,7 @@ func (r *AuthRepo) SetUserActive(ctx context.Context, userID string, active bool
 	if active {
 		v = 1
 	}
-	res, err := r.db.ExecContext(ctx, `UPDATE users SET is_active = ? WHERE id = ?`, v, userID)
+	res, err := r.db.ExecContext(ctx, `UPDATE users SET is_active = ? WHERE id = ? AND role != ?`, v, userID, PayeeRole)
 	if err != nil {
 		return fmt.Errorf("set active: %w", err)
 	}
@@ -203,13 +218,16 @@ func (r *AuthRepo) SetUserActive(ctx context.Context, userID string, active bool
 // scripts/promote-super-admin's bootstrap CLI (ut-docs#761), the two paths
 // that share this method.
 func (r *AuthRepo) SetUserRole(ctx context.Context, tx *sql.Tx, userID, role string) error {
-	q := `UPDATE users SET role = ? WHERE id = ?`
+	if role == PayeeRole {
+		return errPayeeReserved // nobody becomes a payee (ADR-0063 amendment 1)
+	}
+	q := `UPDATE users SET role = ? WHERE id = ? AND role != ?`
 	var res sql.Result
 	var err error
 	if tx != nil {
-		res, err = tx.ExecContext(ctx, q, role, userID)
+		res, err = tx.ExecContext(ctx, q, role, userID, PayeeRole)
 	} else {
-		res, err = r.db.ExecContext(ctx, q, role, userID)
+		res, err = r.db.ExecContext(ctx, q, role, userID, PayeeRole)
 	}
 	if err != nil {
 		return fmt.Errorf("set user role: %w", err)
@@ -315,6 +333,9 @@ func (r *AuthRepo) SetUserActiveGuarded(ctx context.Context, tx *sql.Tx, userID 
 	if err != nil {
 		return "", fmt.Errorf("set active: %w", err)
 	}
+	if role == PayeeRole {
+		return "", errPayeeReserved
+	}
 	if refused, err := lastPrivilegedRoleLeft(ctx, tx, userID, role, role, active); err != nil || refused != "" {
 		return refused, err
 	}
@@ -334,6 +355,9 @@ func (r *AuthRepo) SetUserRoleGuarded(ctx context.Context, tx *sql.Tx, userID, r
 	cur, err := userRoleTx(ctx, tx, userID)
 	if err != nil {
 		return "", fmt.Errorf("set user role: %w", err)
+	}
+	if cur == PayeeRole || role == PayeeRole {
+		return "", errPayeeReserved
 	}
 	if refused, err := lastPrivilegedRoleLeft(ctx, tx, userID, cur, role, true); err != nil || refused != "" {
 		return refused, err
@@ -374,6 +398,9 @@ func (r *AuthRepo) GetUserTx(ctx context.Context, tx *sql.Tx, id string) (UserRo
 // cloud mints the user_id so a re-applied directive is idempotent). No PIN
 // yet — SetUserPINTx in the same tx.
 func (r *AuthRepo) CreateUserWithID(ctx context.Context, tx *sql.Tx, id, username, displayName, role string) error {
+	if role == PayeeRole || isPayeeUsername(username) {
+		return errPayeeReserved
+	}
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO users (id, username, display_name, role, is_active) VALUES (?, ?, ?, ?, 1)`,
 		id, username, displayName, role); err != nil {
@@ -385,9 +412,14 @@ func (r *AuthRepo) CreateUserWithID(ctx context.Context, tx *sql.Tx, id, usernam
 // UpdateUserProfile sets a user's username and/or display name; a nil
 // pointer keeps that field. Errors when the user does not exist.
 func (r *AuthRepo) UpdateUserProfile(ctx context.Context, tx *sql.Tx, id string, username, displayName *string) error {
+	// A payee row is never renamed and nobody else takes a "payee:" name:
+	// the username is the payee's key (EnsurePayee).
+	if username != nil && isPayeeUsername(*username) {
+		return errPayeeReserved
+	}
 	res, err := tx.ExecContext(ctx,
-		`UPDATE users SET username = COALESCE(?, username), display_name = COALESCE(?, display_name) WHERE id = ?`,
-		nullableStr(username), nullableStr(displayName), id)
+		`UPDATE users SET username = COALESCE(?, username), display_name = COALESCE(?, display_name) WHERE id = ? AND role != ?`,
+		nullableStr(username), nullableStr(displayName), id, PayeeRole)
 	if err != nil {
 		return fmt.Errorf("update user profile %s: %w", id, err)
 	}
@@ -416,7 +448,7 @@ func (r *AuthRepo) UsernameTakenByOther(ctx context.Context, tx *sql.Tx, usernam
 
 // SetUserPINTx is SetUserPIN inside tx.
 func (r *AuthRepo) SetUserPINTx(ctx context.Context, tx *sql.Tx, userID, pinHash string) error {
-	res, err := r.authExec(tx).ExecContext(ctx, `UPDATE users SET pin_hash = ? WHERE id = ?`, pinHash, userID)
+	res, err := r.authExec(tx).ExecContext(ctx, `UPDATE users SET pin_hash = ? WHERE id = ? AND role != ?`, pinHash, userID, PayeeRole)
 	if err != nil {
 		return fmt.Errorf("set pin: %w", err)
 	}
@@ -456,7 +488,7 @@ func (r *AuthRepo) LookupSession(ctx context.Context, tokenHash string) (Session
 		`SELECT s.id, u.id, u.username, u.display_name, u.role, s.expires_at,
 		        COALESCE(s.last_seen_at, s.created_at)
 		 FROM sessions s JOIN users u ON u.id = s.user_id
-		 WHERE s.token_hash = ? AND s.revoked_at IS NULL AND u.is_active = 1`,
+		 WHERE s.token_hash = ? AND s.revoked_at IS NULL AND u.is_active = 1 AND u.role != 'payee'`,
 		tokenHash).Scan(&s.SessionID, &s.UserID, &s.Username, &s.DisplayName, &s.Role, &expires, &lastSeen)
 	if err == sql.ErrNoRows {
 		return SessionRow{}, false, nil
@@ -557,6 +589,9 @@ func (r *AuthRepo) RevokeUserSessions(ctx context.Context, userID string) error 
 // reads the same till database, so any of them may answer from it. The
 // no-counter fallback never populates the slot.
 func (r *AuthRepo) HasPermission(ctx context.Context, role, action string) (bool, error) {
+	if role == PayeeRole {
+		return false, nil // a payee holds no permission, whatever role_permissions says
+	}
 	slot, _ := ctx.Value(permSnapshotKey{}).(*permSnapshot)
 	if slot != nil {
 		if m := slot.p.Load(); m != nil {
@@ -1121,4 +1156,137 @@ func (r *AuthRepo) CountRoleGrantRowsTx(ctx context.Context, tx *sql.Tx, role st
 		return 0, fmt.Errorf("count role grant rows: %w", err)
 	}
 	return n, nil
+}
+
+// PayeeRole marks a payee-only worker (ut-docs#7247, ADR-0063 amendment 1):
+// a users row that exists only as worker_allocations.cashier_id. It is
+// inactive, has no PIN and no roles/role_permissions rows (the permission
+// model is closed: no row = denied), so it cannot log in or do anything.
+// Every users write path refuses to touch such a row or mint one.
+const PayeeRole = "payee"
+
+var errPayeeReserved = errors.New("role payee is reserved for payout-only workers")
+
+// IsPayeeRole reports whether role is the payee-only role.
+func IsPayeeRole(role string) bool { return role == PayeeRole }
+
+// payeeUsernamePrefix starts every payee row's username; the rest is the
+// lower-cased label. No other users write path accepts a name that starts
+// with it (any case), so a login-capable user can never hold a payee's key.
+const payeeUsernamePrefix = "payee:"
+
+func isPayeeUsername(username string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(username)), payeeUsernamePrefix)
+}
+
+// maxPayeeNameRunes caps a payee's name; the handler cap alone is not enough
+// because core is the only place that may decide who a payee is.
+const maxPayeeNameRunes = 80
+
+// ErrPayeeNameInvalid: the label is empty or longer than maxPayeeNameRunes.
+var ErrPayeeNameInvalid = errors.New("payee name is empty or too long")
+
+// ErrPayeeNameHeldByUser: a till user already has this display name; the
+// manager picks that user in the worker list or tells the two apart.
+var ErrPayeeNameHeldByUser = errors.New("a till user already has this name")
+
+// payeeKey returns the normalised label (NFC, whitespace-folded) and its
+// username key. The key is the identity: one name, one person (ADR-0063
+// amendment 1).
+func payeeKey(label string) (name, username string) {
+	name = strings.Join(strings.Fields(norm.NFC.String(label)), " ")
+	return name, payeeUsernamePrefix + strings.ToLower(name)
+}
+
+// FindPayee returns the payee-only user for a worker label without creating
+// one. A till that follows a main till uses only this: users is a shop-wide
+// table the main till owns (ADR-0115), so a row made here would be pruned by
+// the next admin-bundle pull.
+func (r *AuthRepo) FindPayee(ctx context.Context, label string) (id string, found bool, err error) {
+	name, username := payeeKey(label)
+	if name == "" || utf8.RuneCountInString(name) > maxPayeeNameRunes {
+		return "", false, ErrPayeeNameInvalid
+	}
+	var role string
+	err = r.db.QueryRowContext(ctx, `SELECT id, role FROM users WHERE username = ?`, username).Scan(&id, &role)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return "", false, nil
+	case err != nil:
+		return "", false, fmt.Errorf("find payee: %w", err)
+	case role != PayeeRole:
+		return "", false, fmt.Errorf("find payee: username %q is held by a non-payee user", username)
+	}
+	return id, true, nil
+}
+
+// EnsurePayee returns the payee-only user for a worker label, creating it
+// when absent (created=true), without an audit row. Production callers use
+// EnsurePayeeAudited; this stays for repo-level tests and seeding.
+func (r *AuthRepo) EnsurePayee(ctx context.Context, label string) (id string, created bool, err error) {
+	return r.ensurePayee(ctx, label, "", "")
+}
+
+// EnsurePayeeAudited is EnsurePayee for the manager's confirmation: the row
+// and its audit row are written in ONE transaction, so an audit failure
+// leaves no payee (an identity write fails closed). The audit payload is
+// empty: the entity id is the payee, and the name is never copied into the
+// append-only audit log (UK GDPR Art. 5(1)(e), 17). A reuse writes nothing.
+func (r *AuthRepo) EnsurePayeeAudited(ctx context.Context, label, actorID, nowRFC3339 string) (id string, created bool, err error) {
+	return r.ensurePayee(ctx, label, actorID, nowRFC3339)
+}
+
+func (r *AuthRepo) ensurePayee(ctx context.Context, label, actorID, now string) (string, bool, error) {
+	id, found, err := r.FindPayee(ctx, label)
+	if err != nil || found {
+		return id, false, err
+	}
+	name, username := payeeKey(label)
+	// A till user with this name: refuse, never a second identical name in
+	// the worker list (payouts would split across the two).
+	users, err := r.ListUsers(ctx)
+	if err != nil {
+		return "", false, err
+	}
+	for _, u := range users {
+		if u.Role == PayeeRole || u.ID == "system" {
+			continue
+		}
+		if un, _ := payeeKey(u.DisplayName); strings.EqualFold(un, name) {
+			return "", false, ErrPayeeNameHeldByUser
+		}
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", false, fmt.Errorf("ensure payee: %w", err)
+	}
+	defer tx.Rollback()
+	id = uuid.NewString()
+	// is_active = 0 and pin_hash NULL: not a login candidate on any path.
+	// ON CONFLICT: a concurrent confirmation of the same label loses quietly
+	// and reads the winner's row below.
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO users (id, username, display_name, role, is_active) VALUES (?, ?, ?, ?, 0)
+		 ON CONFLICT(username) DO NOTHING`,
+		id, username, name, PayeeRole)
+	if err != nil {
+		return "", false, fmt.Errorf("ensure payee: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		_ = tx.Rollback()
+		id, found, err := r.FindPayee(ctx, label)
+		if err != nil || !found {
+			return "", false, fmt.Errorf("ensure payee: conflict without a row: %v", err)
+		}
+		return id, false, nil
+	}
+	if now != "" {
+		if err := NewPOSRepo(r.db).InsertAudit(ctx, tx, actorID, "user", id, "tips_payee_created", map[string]any{}, now, ""); err != nil {
+			return "", false, fmt.Errorf("ensure payee audit: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return "", false, fmt.Errorf("ensure payee: %w", err)
+	}
+	return id, true, nil
 }

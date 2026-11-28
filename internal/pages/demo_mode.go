@@ -156,6 +156,9 @@ func writeDemoRefusal(w http.ResponseWriter, r *http.Request, status int) {
 // demoDeniedRoutes are refused in the demo whatever the allow-list says
 // (ADR-0113 §1.5). Exact mux patterns, grouped by why.
 var demoDeniedRoutes = map[string]bool{
+	// ut-docs#7247: creates a payee users row (identity write, audited): a public
+	// demo visitor never mints users.
+	"POST /api/reports/tips-payees": true,
 	// ut-docs#6955: network access of the host machine, not a demo concern.
 	"GET /ui/settings/lan-access":   true,
 	"POST /api/settings/lan-access": true,

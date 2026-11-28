@@ -177,7 +177,7 @@
       "tr": "642c006fb8c2dcf164255f91514a93e61d7e40b1168cce193b7c841a3ba18448"
     },
     "reports": {
-      "en": "fed229f16b24c771ff94348258f9d7c70086e78150f70bb7a87df52ca1b51a65",
+      "en": "637ea651a313bdf68fb905e0c343beda0862e66510bfa13588384dc4cbe26bd3",
       "fa": "73ded3efebe1ae9cc9c225985ff0891ddb7f05bb5f9806ccaf28863d32c4f08f",
       "ar": "5dc64edc4e8827d5206147d70c40ffd0861c8b3a1a56ee30b15da34f5500bea6",
       "tr": "86848964271c4b93b410f710458692be5a659bb2f709281800f32fb7a1bea21b"
@@ -371,7 +371,7 @@
       "sha256": "239cf96fb67119066c953786436660e2beb1ee25672aa615f364f61d838df06d"
     },
     "internal/pages/cloud_user_directives.go": {
-      "sha256": "c320e0e0bfe9e35fca97829fcfd1038b1e693d76bce1dd12f0a09e664ce9bfe2"
+      "sha256": "655d6c091505811823d6088137dfac964c8c07b2b3697a00361dd6efe211c2e9"
     },
     "internal/pages/cloudsync_catalog_gallery.go": {
       "sha256": "abe5b6c2e24b4531d0dc7d4008cb4965dbe6180cc57edb2633dffc3f7cd9e1c3"
@@ -458,7 +458,7 @@
       "sha256": "dc0246f01147f97d3b7098edf0f615e7ac44f4ba42d10065a3058a188b1045c4"
     },
     "internal/pages/demo_mode.go": {
-      "sha256": "9398ebc3df93b6725eb6e138842cac63a744548fa84f8ab781ccf738ae2b068a"
+      "sha256": "8db1995c6522063cfbdda4f6c09e0fc859a181d1a630ac25eb2cf3d1f8518076"
     },
     "internal/pages/designer_page.go": {
       "sha256": "3275d2a44c5109d9991216de00ecf8f9a28b99482bb6c8ab756183f90e834b2a"
@@ -863,7 +863,7 @@
       "sha256": "b33a72136f0b09fff9ff7a5c87e95fa463a7b684b12bd80248ee171b79a9bc00"
     },
     "internal/pages/users_page.go": {
-      "sha256": "b43c77f0019622d17600a6f6b258194e13429a8547b7e8e8c41e659c88e6ac23"
+      "sha256": "77ac260faa2ab7ebbee4531326d815df81f06bad6602a5a0d8cbb4460ff450a3"
     },
     "internal/pages/voucher_slip_browser.go": {
       "sha256": "7d619732810e1a2e12b126a0f187e5a44c90fc15d4ce41151667c01f3faf5dc6"
@@ -2132,7 +2132,7 @@
       "sha256": "ba43907e1fbcac72c60163886a0747ac13f6e1a7e145202b47886f9cb706f56d"
     },
     "web/ui/partials/reports_tips_suggest.html": {
-      "sha256": "4840a62f84e53893939e36fa50670a9e76af43d192ab73c59f26f51387f5800f"
+      "sha256": "adce0c513244866e7b7dd041831929f90774676b045d0f994e0e5841770dd06c"
     },
     "web/ui/partials/restored_secrets_banner.html": {
       "sha256": "bdef734b6caada0f24b079bc3a6f65d99e57a06a67f4c3d8c251a491cca07a05"

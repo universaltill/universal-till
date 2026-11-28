@@ -3,6 +3,7 @@ package pages
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -63,12 +64,60 @@ type tipsSuggestRow struct {
 type tipsUnmappedRow struct {
 	Label       string
 	AmountMinor int64
+	Plain       string
 }
 
 // registerTipsSuggestAPI mounts GET /api/reports/tips-suggestions behind the
 // same `worker_allocation` permission as the payout write.
 func registerTipsSuggestAPI(mux *http.ServeMux, d *common.Deps) {
 	authRepo := data.NewAuthRepo(d.Db)
+	// POST /api/reports/tips-payees (ut-docs#7247, ADR-0063 amendment 1):
+	// the manager's "create payee" confirmation for a staff member with no
+	// till login. Only core creates the user; it is inactive, PIN-less and
+	// holds no permission. A repeated label returns the same row.
+	mux.HandleFunc("POST /api/reports/tips-payees", func(w http.ResponseWriter, r *http.Request) {
+		// Identity write: same-origin only (SameSite=Lax does not stop a
+		// same-site other-origin page, nor UT_AUTH=off).
+		if !sameOriginRequest(r) {
+			common.LocalizedError(w, r, http.StatusForbidden, "reports.tips.payee_cross_origin")
+			return
+		}
+		if !canPerform(d, r, "worker_allocation") {
+			http.Error(w, "worker_allocation permission required", http.StatusForbidden)
+			return
+		}
+		label := tipsSuggestLabel(r.FormValue("label"))
+		if label == "" {
+			http.Error(w, "label is required", http.StatusBadRequest)
+			return
+		}
+		// users is a shop-wide table the main till owns (ADR-0115): a payee
+		// created on a till that follows one would be pruned by the next
+		// admin-bundle pull while this till's own payout rows still name it.
+		// Such a till only reuses a payee the main till already has.
+		if tillFollowsMain(r.Context(), d) {
+			id, found, err := authRepo.FindPayee(r.Context(), label)
+			if err != nil {
+				payeeLabelError(w, r, err, "tips_payee_find")
+				return
+			}
+			if !found {
+				common.LocalizedError(w, r, http.StatusConflict, "reports.tips.payee_replica_use_primary")
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": id, "name": label, "created": false}, "error": nil})
+			return
+		}
+		now := time.Now().UTC().Format(time.RFC3339)
+		id, created, err := authRepo.EnsurePayeeAudited(r.Context(), label, getSessionUserID(r), now)
+		if err != nil {
+			payeeLabelError(w, r, err, "tips_payee_create")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": id, "name": label, "created": created}, "error": nil})
+	})
 	mux.HandleFunc("GET /api/reports/tips-suggestions", func(w http.ResponseWriter, r *http.Request) {
 		if !canPerform(d, r, "worker_allocation") {
 			http.Error(w, "worker_allocation permission required", http.StatusForbidden)
@@ -115,7 +164,8 @@ func registerTipsSuggestAPI(mux *http.ServeMux, d *common.Deps) {
 		for _, u := range ans.Unmapped {
 			label := tipsSuggestLabel(u.Label)
 			if u.AmountMinor > 0 && u.AmountMinor <= maxTipsSuggestAmountMinor && label != "" && len(unmapped) < maxTipsSuggestRows {
-				unmapped = append(unmapped, tipsUnmappedRow{Label: label, AmountMinor: u.AmountMinor})
+				unmapped = append(unmapped, tipsUnmappedRow{Label: label, AmountMinor: u.AmountMinor,
+					Plain: httpx.FormatMajorPlain(u.AmountMinor, cur.Decimals)})
 			}
 		}
 		httpx.RenderPartial("ui/partials/reports_tips_suggest.html", map[string]any{
@@ -149,4 +199,17 @@ func validTipsDate(s string) bool {
 	}
 	_, err := time.Parse("2006-01-02", s)
 	return err == nil
+}
+
+// payeeLabelError answers a payee create/find failure: a refused name is a
+// translated 400/409 the manager can act on, anything else a logged 500.
+func payeeLabelError(w http.ResponseWriter, r *http.Request, err error, op string) {
+	switch {
+	case errors.Is(err, data.ErrPayeeNameHeldByUser):
+		common.LocalizedError(w, r, http.StatusConflict, "reports.tips.payee_name_held")
+	case errors.Is(err, data.ErrPayeeNameInvalid):
+		common.LocalizedError(w, r, http.StatusBadRequest, "reports.tips.payee_name_invalid")
+	default:
+		common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "reports.tips.error.save", op, err)
+	}
 }

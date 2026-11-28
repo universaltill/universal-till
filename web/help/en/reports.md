@@ -637,7 +637,23 @@ its own.
   "suggest tip amounts" (a permission you grant to that plugin). **Use** only fills the form for that worker: nothing is
   recorded until you check the amount, edit it if needed, and press
   Record payout yourself. Names the plugin can't match to a till login are
-  listed for you to record by hand. With no such plugin (or one that
+  listed with **Create payee and use**: after you confirm, the till makes a
+  payout-only worker for that name (it cannot sign in and has no
+  permissions; it only appears in this payout list and the records) and
+  fills the form with it. The same name always reuses the same worker, and the
+  till tells you when it reused one, so if you meant a different person with
+  the same name, add a word to the name to tell them apart. A name that a till
+  user already has is refused: pick that user in the worker list instead. Only
+  the name is stored for a payout-only worker (no address, bank or tax detail);
+  keep it to the name. The name stays with the tip records; the till's audit
+  log never stores it. On a till that follows a main till, create the payee on
+  the main till; it reaches the other tills by itself, and a payee that a payout
+  names is never removed by that sync. **Tell your staff** that their name and
+  tip amounts are recorded on the till, and use the Worker filter and the CSV
+  export to answer a worker who asks for their tip record. In Germany, involve
+  the works council, where there is one, before recording tips per person.
+  Removing or correcting a payout-only worker's name is planned as a follow-up
+  on the main till. With no such plugin (or one that
   doesn't answer) it shows "No suggestions for this period." and you type
   the amounts as before.
 - **A worker's own records** — use the Worker filter to narrow both the
