@@ -1078,7 +1078,8 @@ class MainActivity : SelfUpdateActivity() {
     private fun evaluateKeepAwake() {
         awakeHandler.removeCallbacks(awakeExpiry)
         if (!activityResumed) return
-        val minutes = screenAwakeMinutes()
+        // ADR-0228 Decision 4: the screen never drops while the LAN role is ON.
+        val minutes = ScreenAwakeLogic.effectiveMinutes(screenAwakeMinutes(), KeepAwake.lanModeOn)
         val now = SystemClock.elapsedRealtime()
         if (ScreenAwakeLogic.keepAwake(minutes, lastInteractionMs, now)) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -2122,6 +2123,8 @@ class MainActivity : SelfUpdateActivity() {
         selfUpdateOnPause()
     }
 
+    private val foregroundThrottle = ForegroundThrottle { SystemClock.elapsedRealtime() }
+
     override fun onResume() {
         super.onResume()
         // Before the engage/release calls at the end of this method — they
@@ -2168,6 +2171,11 @@ class MainActivity : SelfUpdateActivity() {
         // Sideload only: resumes the update watch, permission-screen return and
         // installer-closed reporting. A no-op in the play flavor.
         selfUpdateOnResume()
+        // ut-docs#7097 (ADR-0222): ask the till's cloud-credential self-heal to
+        // check now, so a credential the cloud rejected while the app was away
+        // is renewed in the background. Non-blocking, a no-op until the server
+        // is up, never touches the running server or an open sale.
+        if (foregroundThrottle.shouldFire()) Mobile.resume()
     }
 
     /**

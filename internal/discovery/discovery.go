@@ -195,3 +195,16 @@ func GateOnReplaced(inner RoleCheck, isReplaced func(ctx context.Context) bool) 
 		return !isReplaced(ctx)
 	}
 }
+
+// GateOnLANServer wraps a RoleCheck so a till whose LAN server setting is OFF
+// publishes nothing (ADR-0228 Decision 2, ut-docs#7327): on Android the
+// advertiser follows the bind. lanOn is injected (the marker-and-database
+// answer of internal/lanandroid); nil is closed.
+func GateOnLANServer(inner RoleCheck, lanOn func() bool) RoleCheck {
+	return func(ctx context.Context) bool {
+		if lanOn == nil || !lanOn() {
+			return false
+		}
+		return inner(ctx)
+	}
+}

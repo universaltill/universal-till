@@ -23,8 +23,12 @@ const (
 	CapabilityFiscalRegister = "fiscal.register"
 	// CapabilityAI is the AI engine (ADR-0126).
 	CapabilityAI = "ai"
-	// CapabilityLayoutShopTypePrefix + a ShopTypes value names the builtin
-	// layout for that shop type. Embedded-builtin only.
+	// CapabilityLayoutShopTypePrefix + a ShopTypes value named the builtin
+	// layout for that shop type. No build ships or consumes a provider any
+	// more (ADR-0190: shop-type templates replaced the builtin layout
+	// plugin); the value stays in the closed set only because ut-cloud's
+	// pkg/manifest mirrors the set (TestProvidesClosedSetMirrorsPOS) and
+	// retiring it is a coordinated ADR-0129 amendment plus cloud change.
 	CapabilityLayoutShopTypePrefix = "layout.shop_type:"
 )
 
@@ -78,6 +82,23 @@ func validateProvidesAndMarkets(m *Manifest) error {
 			return fmt.Errorf("manifest markets %q more than once", c)
 		}
 		seenMarket[c] = true
+	}
+	return nil
+}
+
+// validateShopTypes (ut-docs#7246): every value is an ADR-0026 shop type,
+// exact match (no case-folding, no trimming), none twice. Absent or empty is
+// fine.
+func validateShopTypes(m *Manifest) error {
+	seen := make(map[string]bool, len(m.ShopTypes))
+	for _, v := range m.ShopTypes {
+		if !IsKnownShopType(v) {
+			return fmt.Errorf("manifest shop_types %q is not a known shop type (allowed: %s)", v, strings.Join(ShopTypes(), ", "))
+		}
+		if seen[v] {
+			return fmt.Errorf("manifest shop_types %q more than once", v)
+		}
+		seen[v] = true
 	}
 	return nil
 }

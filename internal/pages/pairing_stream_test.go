@@ -280,7 +280,8 @@ func TestPendingPairingsFragment_TriggersGuardedPollAndPush(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := string(raw)
-	want := `hx-trigger="every 30s [!utPairingBusy()], tills-changed[!utPairingBusy()] from:body"`
+	// ut-docs#7173: the poll also pauses while its section is hidden in Settings.
+	want := `hx-trigger="every 30s [!utPairingBusy() && !document.querySelector('.settings-section-hidden #pending-pairings')], tills-changed[!utPairingBusy()] from:body"`
 	if !strings.Contains(b, want) {
 		t.Fatalf("pending_pairings.html missing guarded triggers %s", want)
 	}
@@ -324,6 +325,30 @@ func TestPairingStreamJS_SingleSourceNoUserText(t *testing.T) {
 	base, _ := os.ReadFile("web/ui/layouts/base.html")
 	if !strings.Contains(string(base), "/public/pairing-stream.js") {
 		t.Fatal("base.html must load pairing-stream.js")
+	}
+}
+
+// ut-docs#7057 / #6538: the Card reader requests box (#reader-requests)
+// refreshes every 3s behind the same utPairingBusy() guard, so the guard
+// must look inside it too, or a manager's half-typed PIN is wiped.
+func TestPairingStreamJS_BusyGuardCoversReaderRequests(t *testing.T) {
+	chdirRoot(t)
+	raw, err := os.ReadFile("web/public/pairing-stream.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	js := string(raw)
+	for _, id := range []string{"pending-pairings", "reader-requests"} {
+		if !strings.Contains(js, "'"+id+"'") {
+			t.Fatalf("utPairingBusy must guard #%s (a typed PIN there is wiped by the poll)", id)
+		}
+	}
+	rr, err := os.ReadFile("web/ui/partials/tills_reader_requests.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(rr), `id="reader-requests"`) || !strings.Contains(string(rr), "!utPairingBusy()") {
+		t.Fatal("reader-requests partial changed: update the busy guard to match")
 	}
 }
 

@@ -3,6 +3,7 @@ package plugins
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -324,6 +325,13 @@ func (w *WasmRuntime) Sync(ctx context.Context, db *sql.DB) {
 	if w == nil {
 		return
 	}
+	// Plugin databases: idle ones are closed, stale pre-upgrade copies and
+	// crash leftovers swept (ut-docs#3157). Never on the sale path.
+	dm := DataManager()
+	dm.CloseIdle(60 * time.Second)
+	if err := dm.SweepPreUpgrade(30*24*time.Hour, 2); err != nil {
+		logging.L().Warnf("wasm sync: sweep pre-upgrade copies: %v", err)
+	}
 	repo := data.NewPluginRepo(db)
 	rows, err := repo.ListInstalledPlugins(ctx)
 	if err != nil {
@@ -377,6 +385,8 @@ func (w *WasmRuntime) Sync(ctx context.Context, db *sql.DB) {
 			importFiles.CloseAll(id)
 			// ... nor a plugin view upload (ut-docs#3793).
 			uploads.CloseAll(id)
+			// ... nor an open plugin database (ut-docs#3157).
+			closePluginData(id)
 		}
 	}
 	for id := range active {
@@ -444,7 +454,7 @@ func (w *WasmRuntime) Sync(ctx context.Context, db *sql.DB) {
 		// the module above still counted as loaded, but ended up with ZERO
 		// registered event subscriptions. That reopens the exact fail-open
 		// ut-docs#2278 closed one layer up: a blocking payment gate
-		// (blockingPaymentEventWithResponseAndID) treats "no subscribers"
+		// (blockingPaymentEventDispatch) treats "no subscribers"
 		// as "nothing to check, proceed," so an active payment plugin with
 		// no subscriptions due to a transient DB error let a sale/refund
 		// proceed with no plugin consulted and no error anywhere. Treat
@@ -707,6 +717,7 @@ func (w *WasmRuntime) Close(ctx context.Context) {
 	if db != nil {
 		SharedBus(db).ResetSubscribers() // closes every open channel — drainers exit
 	}
+	closeAllPluginData()
 
 	done := make(chan struct{})
 	go func() {
@@ -772,6 +783,9 @@ func (w *WasmRuntime) load(pluginID, version, path string) error {
 		// Staged plugin view uploads belong to the old module's asks and
 		// jobs too (ut-docs#3793).
 		uploads.CloseAll(pluginID)
+		// The plugin's database handle is dropped too; the next call
+		// reopens the file (ut-docs#3157).
+		closePluginData(pluginID)
 	}
 	w.modules[pluginID] = compiled
 	w.versions[pluginID] = version
@@ -889,6 +903,9 @@ func (w *WasmRuntime) handleEvent(ctx context.Context, pluginID string, ev Event
 				(b.Kind == paybroker.BindRefund && strings.HasSuffix(ev.Type, ".refund"))) {
 			hs.binding, hs.bound = b, true
 		}
+		// ut-docs#6455 G-4: only the plugin's own tap:true entry may use
+		// tap_to_pay_request, never another entry of the same plugin.
+		hs.tapEntry = w.isTapGateEvent(pluginID, ev.Type)
 	}
 	if isJob {
 		hs.jobProgress = job.Progress
@@ -906,6 +923,9 @@ func (w *WasmRuntime) handleEvent(ctx context.Context, pluginID string, ev Event
 	defer hs.blobs.closeAll()
 	// And item image handles (ADR-0121 R1).
 	defer hs.itemImages.closeAll()
+	// Import databases never outlive the event; a live store that was used
+	// gets a PASSIVE checkpoint so the WAL stays small (ut-docs#3157).
+	defer hs.dbev.finish(pluginID)
 	// event_publish delivery is asynchronous (ADR-0121 §3): what the guest
 	// published is enqueued only now that the instance has exited, however
 	// it ended — the host already answered 0 for each event. The call slot
@@ -937,7 +957,11 @@ func (w *WasmRuntime) handleEvent(ctx context.Context, pluginID string, ev Event
 		// time.Sleep would busy-spin a CPU core until the deadline passed.
 		WithSysWalltime().
 		WithSysNanotime().
-		WithSysNanosleep()
+		WithSysNanosleep().
+		// Real entropy for WASI random_get (ut-docs#7280). wazero's default is
+		// a deterministic source: every fresh instance drew the same bytes, so
+		// guest ids, tokens and nonces collided across events.
+		WithRandSource(rand.Reader)
 
 	_, runErr := rt.InstantiateModule(cctx, compiled, cfg)
 	if out := strings.TrimSpace(stderr.String()); out != "" {

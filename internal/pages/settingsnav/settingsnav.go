@@ -40,7 +40,35 @@ type Row struct {
 	// (ut-docs#3090): a uislot.SettingsCategories Key, or "g-<group>" for a
 	// `layout` plugin's own group, which becomes a category of its own.
 	Cat string
+	// Sub marks a row drawn indented under the row above it (ut-docs#7173:
+	// Old entries under Other tills). Core-only: set from subRows, never
+	// from a plugin amendment, so the amendment schema is untouched.
+	Sub bool
+	// Badge is a short count tag drawn after the label ("" = none). The
+	// page fills it from local or cached data only (never a fetch).
+	Badge string
+	// Tag is "" unless a shop-type template is in effect (ResolveClassed
+	// with a non-nil ClassFunc): TagRecommended for an essential row,
+	// TagTucked for a row the template moved to More settings.
+	Tag string
+	// HomeCat is, for a TagTucked row, the category it belongs to when not
+	// demoted (its "Something missing?" hint goes on that category's page).
+	HomeCat string
 }
+
+// subRows are the core rows drawn as a sub-row of the row before them.
+var subRows = map[string]bool{"settings-tills-old": true}
+
+// Template tags carried by Row.Tag.
+const (
+	TagRecommended = "recommended"
+	TagTucked      = "tucked"
+)
+
+// ClassFunc is the effective visibility class of a settings row: its base
+// class given, the active shop-type template's answer (ADR-0190). A nil
+// ClassFunc means "no template": every row keeps its base class.
+type ClassFunc func(key string, base uislot.Class) uislot.Class
 
 // Category is one resolved tile of the /settings landing grid
 // (ut-docs#3090), already localized for this render.
@@ -55,6 +83,13 @@ type Category struct {
 // which declares no icon of its own (ADR-0088's amendment schema has
 // none for a group).
 const pluginGroupIcon = "puzzle"
+
+// pluginGroupTile is a known plugin group's tile description (a locale key)
+// and icon, keyed by the group's category id (ut-docs#7205). A group not
+// listed keeps the generic puzzle icon and no description.
+var pluginGroupTile = map[string]struct{ DescKey, Icon string }{
+	"g-layout-salon-settings_group": {"layout.salon.settings_group_desc", "printer"},
+}
 
 var nonIDChars = regexp.MustCompile(`[^a-z0-9_-]+`)
 
@@ -86,21 +121,21 @@ func catOf(group string) (id string, rank int) {
 var emojiPrefix = map[string]string{
 	"settings-data":      "🧹 ",
 	"settings-retention": "🗄️ ",
-	"settings-tills":     "🔗 ",
 	"settings-invoice":   "🧾 ",
 }
 
-// Resolve returns the /settings sidebar's rows for one render: uislot.CoreSettings
-// amended by amendments (ADR-0088 Decision C) — the same
-// uislot.Resolve+label-fallback pattern menu_page.go/itemsnav.go use for
-// their own slots, generalized to the Settings slot by ut-docs#1913. With no
-// amendments (the till's normal, zero-plugin state) uislot.Resolve hands
-// CoreSettings straight back (Decision I's zero-allocation fast path).
-//
-// Rows are then gathered by category (ut-docs#3090) with a stable sort, so
-// categories keep their declared order and a plugin's Order amendment
-// reorders rows WITHIN a category.
-func Resolve(locale string, amendments []uislot.Amendment) []Row {
+// ResolveClassed resolves the /settings sidebar rows for one render (see
+// uislot.Resolve and ut-docs#1913, #3090; rows gather by category with a stable
+// sort so a plugin Order amendment reorders WITHIN a category), with a shop-type template's effective classes
+// (ut-docs#6332, ADR-0190). A row whose effective class is advanced (and
+// whose base class is not) gets Cat = advanced: it leaves its category page
+// for More settings. Its Group, and its place in the list, stay those of
+// its normal category, so the More settings view still lists every row
+// under the normal category headings. Rows a layout plugin put into its own
+// group are never demoted (plugin layout wins), nor are fixed-class rows.
+// Rows the template promotes to essential sort first within their category and are tagged. With a nil
+// classOf the result is exactly Resolve's pre-template output.
+func ResolveClassed(locale string, amendments []uislot.Amendment, classOf ClassFunc) []Row {
 	resolved := uislot.Resolve(uislot.CoreSettings, amendments)
 	out := make([]Row, len(resolved))
 	rank := make(map[string]int, len(resolved))
@@ -123,13 +158,30 @@ func Resolve(locale string, amendments []uislot.Amendment) []Row {
 			}
 			idOfGroup[e.Group], groupOfID[cat] = cat, e.Group
 		}
-		rank[e.Key] = r
-		out[i] = Row{
+		rank[e.Key] = 2 * r
+		row := Row{
 			Key:   e.Key,
 			Label: emojiPrefix[e.Key] + rowLabel(locale, e),
 			Group: group,
 			Cat:   cat,
+			Sub:   subRows[e.Key],
 		}
+		if classOf != nil && !strings.HasPrefix(cat, "g-") && !uislot.FixedClassFor(uislot.KindSettings, e.Key) {
+			switch classOf(e.Key, e.Class) {
+			case uislot.ClassEssential:
+				// Only a row the template PROMOTED is "recommended":
+				// rows essential by default (e.g. Theme) stay as today.
+				if e.Class != uislot.ClassEssential {
+					row.Tag = TagRecommended
+					rank[e.Key]-- // before the rest of its category
+				}
+			case uislot.ClassAdvanced:
+				if cat != uislot.SettingsAdvancedCategory {
+					row.Tag, row.HomeCat, row.Cat = TagTucked, cat, uislot.SettingsAdvancedCategory
+				}
+			}
+		}
+		out[i] = row
 	}
 	sort.SliceStable(out, func(i, j int) bool { return rank[out[i].Key] < rank[out[j].Key] })
 	return out
@@ -141,6 +193,19 @@ func Resolve(locale string, amendments []uislot.Amendment) []Row {
 // the rows' own (already category-sorted) order. Advanced is always the
 // last tile: its view lists every row.
 func Categories(locale string, rows []Row) []Category {
+	return categories(locale, rows, true)
+}
+
+// CategoriesLegacy is Categories for a shop in legacy salon replay mode
+// (type set, no template ledger): plugin-group tiles keep the generic icon and
+// no description, so the Settings page stays byte-identical to the build that
+// shipped the salon layout plugin (ADR-0190, ut-docs#6332). #7205's tile
+// description applies once the shop accepts a template.
+func CategoriesLegacy(locale string, rows []Row) []Category {
+	return categories(locale, rows, false)
+}
+
+func categories(locale string, rows []Row, groupTiles bool) []Category {
 	byKey := make(map[string]uislot.Category, len(uislot.SettingsCategories))
 	for _, c := range uislot.SettingsCategories {
 		byKey[c.Key] = c
@@ -155,6 +220,10 @@ func Categories(locale string, rows []Row) []Category {
 			continue
 		}
 		c := Category{ID: r.Cat, Label: r.Group, Icon: pluginGroupIcon}
+		if t, ok := pluginGroupTile[r.Cat]; ok && groupTiles {
+			c.Desc = httpx.T(locale, t.DescKey)
+			c.Icon = t.Icon
+		}
 		if decl, ok := byKey[r.Cat]; ok {
 			c.Label = httpx.T(locale, decl.LabelKey)
 			c.Desc = httpx.T(locale, decl.DescKey)

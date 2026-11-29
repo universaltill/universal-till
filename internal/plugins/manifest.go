@@ -99,6 +99,31 @@ type Manifest struct {
 	Hosts           []string         `json:"hosts,omitempty"`
 	ChannelContract int              `json:"channel_contract,omitempty"`
 	Channel         *ManifestChannel `json:"channel,omitempty"`
+
+	// RecordsForward (ut-docs#3697, ADR-0149 §3): the collections a plugin
+	// may forward to the main till and the snapshot collections it may
+	// publish; needs the records:sync permission. omitempty, so a manifest
+	// without it marshals byte-identically to before and old signatures
+	// verify. ut-cloud's internal/signing.CanonicalManifest must mirror it
+	// (same position, same tags), and the nested type too.
+	RecordsForward *ManifestRecordsForward `json:"records_forward,omitempty"`
+
+	// ShopTypes (ut-docs#7246, ADR-0149 item 5, ADR-0121 §2): the ADR-0026
+	// shop types the plugin is built for. A hint for the setup suggestion and
+	// the marketplace listing; never gates an install. Signed, omitempty, so a
+	// manifest without it marshals byte-identically to before. ut-cloud's
+	// internal/signing.CanonicalManifest must mirror it (last field, same
+	// tag). Values are checked by validateShopTypes. Contract:
+	// reference/contracts/plugin-shop-types.md.
+	ShopTypes []string `json:"shop_types,omitempty"`
+}
+
+// ManifestRecordsForward names the plugin-records collections (and snapshot
+// collections) a plugin declares. Names: ^[a-z][a-z0-9_]{0,31}$, at most 8
+// each, unique.
+type ManifestRecordsForward struct {
+	Collections []string `json:"collections,omitempty"`
+	Snapshots   []string `json:"snapshots,omitempty"`
 }
 
 // ManifestLimits are a plugin's resource requests (ADR-0121 §2). 0 means
@@ -327,6 +352,13 @@ type ManifestSetting struct {
 	GuideURL    string                   `json:"guide_url,omitempty"`
 	Paste       bool                     `json:"paste,omitempty"`
 	Notice      string                   `json:"notice,omitempty"`
+	// ADR-0214 (ut-docs#6969): how the setting is reported to my. SecretLast4
+	// lets a `type: "secret"` setting's value of 16+ characters report its
+	// last four; Report=false withholds a non-secret value from the report
+	// (nil = true). Both additive and omitempty; ut-cloud's CanonicalSetting
+	// mirrors them. The report never carries a secret value.
+	SecretLast4 bool  `json:"secret_last4,omitempty"`
+	Report      *bool `json:"report,omitempty"`
 }
 
 // ManifestSettingOption is one allowed value of a `type: "choice"` setting:
@@ -820,7 +852,7 @@ var reservedPageRoutePrefixes = []string{
 	"/api", "/ui", "/v1", "/public", "/ext", "/plugin-icons", "/plugin-fonts", "/self-order", "/o", "/themes",
 	"/help", "/orders", "/journal", "/plugins", "/refund", "/invoice", "/kitchen-display", "/vouchers",
 	"/settings", "/catalog", "/users", "/open-orders", "/recovery", "/channel-orders", "/notices",
-	"/shifts", "/reports", "/backups", "/about",
+	"/shifts", "/reports", "/backups", "/about", "/registers",
 	// ut-docs#6455: tap-to-pay "Check again" (POST /pay/tap/check) and the
 	// manager's resolve (POST /manager/pay/tap/resolve) are literal-child
 	// routes with no catch-all of their own.
@@ -1305,7 +1337,7 @@ func LayoutPresetOwner(ctx context.Context, repo *data.PluginRepo, tx *sql.Tx, p
 // anything is written — the refusal rolls the whole install back.
 //
 // Only preset-vs-preset is exclusive: a vertical-flavoured layout plugin
-// (plugins/layout-salon) never sets the role and is unaffected, and a
+// (a barber layout, say) never sets the role and is unaffected, and a
 // preset coexists with any number of them (ADR-0088's slots stay shared;
 // Decision F still refuses same-key restructuring separately). The
 // plugin's own prior registration is excluded, so a preset updating or
@@ -1360,6 +1392,22 @@ func PersistManifest(ctx context.Context, db *sql.DB, m *Manifest, opts InstallO
 		return err
 	}
 
+	// 0-a. Replica plugin sync only (ut-docs#6928, ADR-0031 amendment): claim
+	// the ownerless tender rows the main till says this plugin owns, so the
+	// checks below take the self-match path. Same tx: a later refusal rolls
+	// the claim back; a DB error fails closed.
+	if len(opts.AdoptPaymentKeys) > 0 {
+		if keys := adoptablePaymentKeys(m.Entries, opts.AdoptPaymentKeys); len(keys) > 0 {
+			adopted, err := repo.AdoptOwnerlessPaymentMethods(ctx, tx, m.ID, keys)
+			if err != nil {
+				return fmt.Errorf("adopt synced payment methods: %w", err)
+			}
+			if len(adopted) > 0 {
+				logging.L().Infof("plugin %s: adopting tender rows %v its main till reports it owns (ADR-0031, ut-docs#6928)", m.ID, adopted)
+			}
+		}
+	}
+
 	// 0. Payment-entry keys become payment_methods ids verbatim — a key
 	// colliding with a built-in tender or another plugin's method must be
 	// rejected here, loudly, instead of silently never materializing
@@ -1412,26 +1460,38 @@ func PersistManifest(ctx context.Context, db *sql.DB, m *Manifest, opts InstallO
 	// 0d. fiscal.sign.ask is an `exclusive` extension point (ADR-0041
 	// Decision B): a manifest declaring it while a DIFFERENT active plugin
 	// already holds the point must be rejected here, loudly, on BOTH
-	// install and update — this persist activates the plugin, so letting
-	// it through would mint a second active answerer with no /enable ever
-	// involved (review of ut-docs#675, B2).
-	if err := validateExclusiveHookOwnership(ctx, repo, tx, m.ID, m.Hooks); err != nil {
-		return err
+	// install and update — this persist activates the plugin (unless
+	// opts.InstallInactive), so letting it through would mint a second active
+	// answerer with no /enable ever involved (review of ut-docs#675, B2). An
+	// install that lands inactive cannot mint a second ACTIVE answerer, so it
+	// is not checked here when the replica sync asks to skip it
+	// (SkipActiveOwnerChecks); the enable-time gate (pluginEnableRefusal)
+	// checks it when it is switched on (ut-docs#6930, ADR-0041 B).
+	if !(opts.InstallInactive && opts.SkipActiveOwnerChecks) {
+		if err := validateExclusiveHookOwnership(ctx, repo, tx, m.ID, m.Hooks); err != nil {
+			return err
+		}
 	}
 
 	// 0g. A role:"preset" layout entry is mutually exclusive with any OTHER
 	// active preset (ADR-0106 Decision C): same shape and same reasoning as
-	// 0d — this persist activates the plugin, so letting a second preset
-	// through would mint two active arrangements with no /enable involved.
+	// 0d — this persist activates the plugin (unless opts.InstallInactive), so
+	// letting a second preset through would mint two active arrangements with
+	// no /enable involved. An inactive install cannot (ADR-0106 C: "a second
+	// ACTIVE preset owner"); it is checked when switched on (ut-docs#6930).
 	// Runs before 0f so a DB error here is unambiguously this check's (its
 	// query reads the same plugin_entries table 0f reads).
-	if err := validateLayoutPresetExclusivity(ctx, repo, tx, m.ID, m.Entries); err != nil {
-		return err
+	if !(opts.InstallInactive && opts.SkipActiveOwnerChecks) {
+		if err := validateLayoutPresetExclusivity(ctx, repo, tx, m.ID, m.Entries); err != nil {
+			return err
+		}
 	}
 
 	// 0i. A `fiscal.*` capability in `provides` is exclusive across
 	// installed plugins (ADR-0129 §2): a second §146a register owner or
 	// fiscal-device provider is refused here, before anything is written.
+	// Runs for an inactive install too: `fiscal.*` exclusivity is
+	// installed-based (ADR-0129 §2).
 	if err := validateFiscalProvidesExclusivity(ctx, repo, tx, m.ID, m.Provides); err != nil {
 		return err
 	}
@@ -1655,8 +1715,25 @@ type InstallOptions struct {
 	// InstallInactive lands the plugin disabled, inside the persist
 	// transaction (the default persist activates it). Used by the bundled set:
 	// a first install is off until the shop turns it on, and an app update
-	// keeps a plugin the shop had switched off, off.
+	// keeps a plugin the shop had switched off, off. On its own it does NOT
+	// skip the ACTIVE-owner exclusivity checks (see SkipActiveOwnerChecks); the
+	// installed-based `fiscal.*` provides check always runs. Callers: the
+	// bundled set and the replica plugin sync (ut-docs#6930).
 	InstallInactive bool
+	// SkipActiveOwnerChecks skips the two ACTIVE-owner exclusivity checks
+	// (fiscal-sign hook group, layout preset) for this persist. Only honoured
+	// together with InstallInactive; set only by the replica plugin sync,
+	// which mirrors its main till's state and re-checks at enable time
+	// (ADR-0011 amendment, ut-docs#6930). The bundled installer must not set
+	// it: its later enables are not gated by pluginEnableRefusal.
+	SkipActiveOwnerChecks bool
+	// AdoptPaymentKeys: payment_methods ids the replica's main till reports as
+	// owned by THIS plugin (PluginSyncRow.OwnedPaymentMethodIDs). Before the
+	// payment-key check, PersistManifest claims those that are also payment
+	// entries of this manifest, exist locally with no owner and are not
+	// built-ins (ADR-0031 amendment, ut-docs#6928). Set only by the replica
+	// plugin sync; every other installer leaves it nil.
+	AdoptPaymentKeys []string
 }
 
 // The sales-channel manifest block (ADR-0169, ut-docs#4759; validation in
@@ -1665,16 +1742,26 @@ type InstallOptions struct {
 
 // ManifestChannel is the `channel` block of the contract (section 1).
 type ManifestChannel struct {
-	Kind           string                  `json:"kind"`
-	Account        string                  `json:"account"`
-	AccountSuffix  string                  `json:"account_suffix"`
-	Auth           *ManifestChannelAuth    `json:"auth,omitempty"`
-	Capabilities   map[string]string       `json:"capabilities,omitempty"`
-	Limits         *ManifestChannelLimits  `json:"limits,omitempty"`
-	PushFields     []string                `json:"push_fields,omitempty"`
-	StockLocations bool                    `json:"stock_locations,omitempty"`
-	Webhooks       *ManifestChannelWebhook `json:"webhooks,omitempty"`
-	Schedules      []ManifestSchedule      `json:"schedules,omitempty"`
+	Kind          string `json:"kind"`
+	Account       string `json:"account"`
+	AccountSuffix string `json:"account_suffix"`
+	// AccountModel, Hosts and StoreRef are the fixed-host model of a delivery
+	// channel (ADR-0215 Decision 6, ut-docs#6989). omitempty: a webshop
+	// manifest marshals byte-identically to before. ut-cloud's
+	// signing.CanonicalChannel mirrors them in this order.
+	AccountModel string                          `json:"account_model,omitempty"`
+	Hosts        map[string]ManifestChannelHosts `json:"hosts,omitempty"`
+	StoreRef     string                          `json:"store_ref,omitempty"`
+	Auth         *ManifestChannelAuth            `json:"auth,omitempty"`
+	// Capabilities hold raw JSON: a webshop capability is a direction string,
+	// a delivery one may be a boolean or a number, and the signed bytes must
+	// keep the type the publisher wrote.
+	Capabilities   map[string]json.RawMessage `json:"capabilities,omitempty"`
+	Limits         *ManifestChannelLimits     `json:"limits,omitempty"`
+	PushFields     []string                   `json:"push_fields,omitempty"`
+	StockLocations bool                       `json:"stock_locations,omitempty"`
+	Webhooks       *ManifestChannelWebhook    `json:"webhooks,omitempty"`
+	Schedules      []ManifestSchedule         `json:"schedules,omitempty"`
 }
 
 // ManifestChannelAuth says how the host obtains and injects the credential.
@@ -1687,10 +1774,18 @@ type ManifestChannelAuth struct {
 	Inject       *ManifestChannelAuthInject `json:"inject,omitempty"`
 }
 
+// ManifestChannelHosts is one mode's (live, sandbox) fixed API and token host
+// of a delivery channel (ADR-0215 Decision 6).
+type ManifestChannelHosts struct {
+	API  string `json:"api"`
+	Auth string `json:"auth"`
+}
+
 // ManifestChannelAuthInject names the request header that carries the
 // credential on every call the host makes for the plugin.
 type ManifestChannelAuthInject struct {
 	Header string `json:"header"`
+	Scheme string `json:"scheme,omitempty"`
 }
 
 // ManifestChannelLimits are the channel's own catalogue limits.
@@ -1702,6 +1797,7 @@ type ManifestChannelLimits struct {
 // ManifestChannelWebhook lists the topics the channel sends and how the HOST
 // verifies a signature (the plugin only parses a webhook already verified).
 type ManifestChannelWebhook struct {
+	Route  string                        `json:"route,omitempty"`
 	Topics []string                      `json:"topics,omitempty"`
 	Verify *ManifestChannelWebhookVerify `json:"verify,omitempty"`
 }
@@ -1711,4 +1807,31 @@ type ManifestChannelWebhookVerify struct {
 	Header   string `json:"header"`
 	Alg      string `json:"alg"`
 	Encoding string `json:"encoding"`
+	// Canonical and SequenceHeader describe the signed string of a delivery
+	// webhook (ADR-0215); the host, not the plugin, applies them.
+	Canonical      string `json:"canonical,omitempty"`
+	SequenceHeader string `json:"sequence_header,omitempty"`
+	SecretSource   string `json:"secret_source,omitempty"`
+}
+
+// adoptablePaymentKeys returns the hint keys that equal a payment entry key of
+// this manifest, deduped, in manifest order. A hint key the manifest does not
+// declare is ignored (ut-docs#6928).
+func adoptablePaymentKeys(entries []ManifestEntry, hint []string) []string {
+	if len(hint) == 0 {
+		return nil
+	}
+	in := make(map[string]bool, len(hint))
+	for _, k := range hint {
+		in[k] = true
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, e := range entries {
+		if e.Type == "payment" && in[e.Key] && !seen[e.Key] {
+			seen[e.Key] = true
+			out = append(out, e.Key)
+		}
+	}
+	return out
 }

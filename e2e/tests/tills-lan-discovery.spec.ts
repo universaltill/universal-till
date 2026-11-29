@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { watchConsole } from './helpers';
+import { watchConsole, gotoTillsSection } from './helpers';
 
 // ut-docs#373: web/ui/pages/tills.html's inline <script> had an unbalanced
 // brace — the .then(function (j) { ... }) callback in the discover-primaries
@@ -25,7 +25,7 @@ import { watchConsole } from './helpers';
 // would otherwise replace it before the assertion could observe it.
 test('Find a main till on this network runs a real scan through to a result', async ({ page }) => {
   const assertClean = watchConsole(page);
-  await page.goto('/tills');
+  await gotoTillsSection(page, 'add', '?need=join');
 
   const btn = page.locator('#discover-btn');
   const msg = page.locator('#discover-msg');
@@ -55,7 +55,7 @@ test('Find a main till on this network runs a real scan through to a result', as
   const noneFound = await msg.textContent();
   const resultItems = await results.locator('li').count();
   expect(
-    noneFound === 'No primaries found on this network.' || resultItems > 0,
+    noneFound.startsWith('No main till found.') || resultItems > 0,
     `expected either the "none found" message or at least one rendered result; got msg="${noneFound}", ${resultItems} result item(s)`,
   ).toBe(true);
   if (resultItems > 0) {

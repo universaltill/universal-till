@@ -15,6 +15,12 @@
          variant should drop this permission and the bridge behind it. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- ADR-0228 Decision 4 (ut-docs#7327): sideload / iMin pilot devices only.
+         Lets the guidance card fire the one-tap system prompt that exempts the
+         app from battery optimisation. Never in the Play bundle (src/play removes
+         it and android/scripts/check-aab.sh fails a bundle that carries it). -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
     <application>
         <!-- ut-docs#1246: grants the system installer read access to the
              downloaded APK. A file:// URI is rejected outright from API 24

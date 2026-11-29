@@ -19,6 +19,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/devicepay"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/paybroker"
 	"github.com/universaltill/universal-till/internal/plugins"
@@ -64,7 +65,25 @@ type fakeBroker struct {
 	// onCall, when set, runs for every request before the answer is written
 	// (ut-docs#6908: a test cancels the request context from inside a call).
 	onCall func(path string)
+	// roleRefused answers every call 403 device_role_unrecorded.
+	roleRefused bool
+	// roleCode overrides the refusal code (default device_role_unrecorded).
+	roleCode string
+	// errStatus/errCode, when set, answer every call with that HTTP status and
+	// error code (checked before roleRefused; ut-docs#6981).
+	errStatus int
+	errCode   string
 }
+
+func (b *fakeBroker) setError(status int, code string) {
+	b.mu.Lock()
+	b.errStatus, b.errCode = status, code
+	b.mu.Unlock()
+}
+
+func (b *fakeBroker) setRoleCode(c string) { b.mu.Lock(); b.roleCode = c; b.mu.Unlock() }
+
+func (b *fakeBroker) setRoleRefused(v bool) { b.mu.Lock(); b.roleRefused = v; b.mu.Unlock() }
 
 func (b *fakeBroker) setOnCall(f func(path string)) { b.mu.Lock(); b.onCall = f; b.mu.Unlock() }
 
@@ -94,6 +113,8 @@ func (b *fakeBroker) count(op string) int {
 func newFakeBroker(t *testing.T) *fakeBroker {
 	t.Helper()
 	b := &fakeBroker{}
+	// SetTargetResolver below (and its nil cleanup) clears the process-wide
+	// role-refusal memory, so test order never matters (ut-docs#7303).
 	b.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		b.mu.Lock()
@@ -107,7 +128,22 @@ func newFakeBroker(t *testing.T) *fakeBroker {
 		}
 		cc, cb := b.cancelCode, b.cancelBody
 		hook := b.onCall
+		refused, rcode := b.roleRefused, b.roleCode
+		es, ec := b.errStatus, b.errCode
 		b.mu.Unlock()
+		if es != 0 {
+			w.WriteHeader(es)
+			_, _ = io.WriteString(w, `{"error":{"code":"`+ec+`"}}`)
+			return
+		}
+		if refused {
+			if rcode == "" {
+				rcode = "device_role_unrecorded"
+			}
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, `{"error":{"code":"`+rcode+`"}}`)
+			return
+		}
 		if hook != nil {
 			hook(r.URL.Path)
 		}
@@ -172,6 +208,11 @@ func tapRigWith(t *testing.T, withReadersHook bool) *tapEnv {
 	mux, dp := authRig(t)
 	registerTapPay(mux, dp)
 	registerTapAttention(mux, dp)
+	registerLegAttention(mux, dp)
+	// ut-docs#6458: a tap entry is offered only on a ready device (or with a
+	// paired phone reader); these tests are about what happens after the offer.
+	devicepay.SetBridge(&fakeTapBridge{caps: capsReady})
+	t.Cleanup(func() { devicepay.SetBridge(nil) })
 	tapCheckInterval = 0
 	t.Cleanup(func() { tapCheckInterval = 2 * time.Second })
 	e := &tapEnv{mux: mux, dp: dp, broker: newFakeBroker(t)}
@@ -804,3 +845,47 @@ func isTapNoDeclineKey(k string) bool {
 }
 
 func runtimeCallerFile() (uintptr, string, int, bool) { return runtime.Caller(1) }
+
+// ut-docs#6538: a cashier's Cancel ends the tap as CANCELLED, never "declined",
+// never "outcome unknown"; the sale stays open, nothing is locked.
+func TestTapGate_CashierCancelIsCancelledNotDeclinedNorLocked(t *testing.T) {
+	e := tapRig(t)
+	e.plugin.answer = func(int) string { return "DECLINE:cancelled" }
+	e.broker.setStatus(piStatus("requires_payment_method", 0))
+	rec := e.tender(t)
+	if e.sales(t) != 0 || e.dp.Engine.TenderLock() != "" {
+		t.Fatalf("a cancel leaves the sale open and unlocked (sales=%d lock=%q)", e.sales(t), e.dp.Engine.TenderLock())
+	}
+	e.wantText(t, rec, "pos.toast.payment_cancelled")
+	if low := strings.ToLower(rec.Body.String()); strings.Contains(low, "declin") || strings.Contains(low, "unknown") {
+		t.Fatalf("a cancel is never declined/unknown: %s", rec.Body.String())
+	}
+	if a := e.attempt(t); a.State != data.AttemptCancelled {
+		t.Fatalf("attempt = %+v, want cancelled", a)
+	}
+	if e.dp.Engine.Basket().Total.Minor() == 0 {
+		t.Fatal("the basket must still hold the sale")
+	}
+}
+
+// A cancel the broker cannot confirm is not a cancel: it stays pending.
+func TestTapGate_CancelTheBrokerCannotConfirmStaysPending(t *testing.T) {
+	e := tapRig(t)
+	e.plugin.answer = func(int) string { return "DECLINE:cancelled" }
+	e.broker.setStatus(piStatus("processing", 0))
+	e.tender(t)
+	if e.dp.Engine.TenderLock() == "" {
+		t.Fatal("an unconfirmed cancel must lock as pending, never be called cancelled")
+	}
+}
+
+// A cancel that raced a completed tap settles from the payment service.
+func TestTapGate_CancelRacingACompletedTapIsApproved(t *testing.T) {
+	e := tapRig(t)
+	e.plugin.answer = func(int) string { return "DECLINE:cancelled" }
+	e.broker.setStatus(piStatus("succeeded", 120))
+	e.tender(t)
+	if e.sales(t) != 1 {
+		t.Fatalf("the broker says it was charged: the sale must complete (sales=%d)", e.sales(t))
+	}
+}

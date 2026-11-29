@@ -8,8 +8,13 @@
 // a window" shape as cmd/unitill-desktop/desktop.go, just in-process instead
 // of a child process.
 //
-// The server itself binds ALL interfaces (0.0.0.0), not just loopback
-// (ut-docs#1256): a phone/tablet till is then LAN-reachable exactly like a
+// What the server binds depends on the platform (ADR-0228, ut-docs#7327).
+// On ANDROID it binds loopback only until the owner turns on "Allow other
+// tills on this network" (marker file AND database value; default OFF), then
+// all interfaces behind the Android connection gate. On iOS it binds ALL
+// interfaces (0.0.0.0), as it always has, with no gate and none of the
+// Android rules (androidRules). Where it is on all interfaces
+// (ut-docs#1256), a phone/tablet till is LAN-reachable exactly like a
 // Linux/Pi SERVICE till (the bare unitill-pos binary, config default
 // UT_LISTEN_ADDR=:8080 — NOT cmd/unitill-desktop's WebView shell, which
 // stays loopback-only, its own separate design) — it advertises over mDNS
@@ -65,6 +70,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"sync"
 	"time"
@@ -75,16 +81,19 @@ import (
 	"github.com/universaltill/universal-till/internal/bluetooth"
 	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/cardreaders"
+	"github.com/universaltill/universal-till/internal/credheal"
 	"github.com/universaltill/universal-till/internal/devicepay"
 	"github.com/universaltill/universal-till/internal/diagnostics"
 	"github.com/universaltill/universal-till/internal/discovery"
 	"github.com/universaltill/universal-till/internal/kiosk"
+	"github.com/universaltill/universal-till/internal/lanandroid"
 	"github.com/universaltill/universal-till/internal/listenport"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/paybroker"
 	"github.com/universaltill/universal-till/internal/procrestart"
 	"github.com/universaltill/universal-till/internal/recovery"
 	"github.com/universaltill/universal-till/internal/server"
+	"github.com/universaltill/universal-till/internal/tseshell"
 )
 
 // instance is one running server lifecycle. Start/Stop/IsRunning agree on
@@ -132,11 +141,10 @@ var (
 // returned address as "healthy" — see waitUntilReady for the distinction.
 //
 // The returned address is what the in-process WebView loads, NOT what the
-// server binds: the bind is "0.0.0.0:<port>" — every interface, so the till
-// is reachable from the LAN for ADR-0033 discovery/pairing/sync
-// (ut-docs#1256; see the package comment). A wildcard bind still accepts
-// loopback connections, so the loopback address the caller gets keeps
-// working exactly as it did when the bind itself was loopback-only.
+// server binds: the bind is "0.0.0.0:<port>" (every interface) on iOS and on
+// Android while the LAN setting is ON, "127.0.0.1:<port>" on Android while it
+// is OFF (the default; ADR-0228). A wildcard bind still accepts loopback
+// connections, so the loopback address the caller gets works either way.
 //
 // The port is stable across launches (ut-docs#2722, chooseListenPort): the
 // one served on last time (persisted in dataDir), else 8080, moving only if
@@ -254,6 +262,16 @@ func start(dataDir string) (string, error) {
 		}
 	}
 
+	// ADR-0228: the Android LAN rules apply only on Android. This package is
+	// also the iOS library, which keeps its previous bind and no gate. app.Run
+	// reads the env var and enables the rules (lanandroid.SetEnabled).
+	rules := "0"
+	if androidRules() {
+		rules = "1"
+	}
+	if err := os.Setenv("UT_ANDROID_LAN_RULES", rules); err != nil {
+		return "", fmt.Errorf("mobile: set UT_ANDROID_LAN_RULES: %w", err)
+	}
 	port, err := chooseListenPort(dataDir)
 	if err != nil {
 		return "", fmt.Errorf("mobile: find a free port: %w", err)
@@ -290,11 +308,16 @@ func start(dataDir string) (string, error) {
 		if attempt >= maxBindAttempts {
 			return "", fmt.Errorf("mobile: gave up after %d ports were each taken before the bind: %w", maxBindAttempts, err)
 		}
-		if port, err = freePort(); err != nil {
+		if port, err = freePortOn(listenHost(dataDir)); err != nil {
 			return "", fmt.Errorf("mobile: find a free port: %w", err)
 		}
 	}
 }
+
+// androidRules reports whether the Android LAN rules (ADR-0228) apply: the
+// gomobile Android build only. A var as a test seam (the tests run on the
+// host, not on Android).
+var androidRules = func() bool { return runtime.GOOS == "android" }
 
 // maxBindAttempts caps how many ports start tries when each one is taken
 // between choosing it and binding it (ut-docs#3290).
@@ -309,7 +332,8 @@ var afterPortChosen = func(port string) {}
 var runApp = app.Run
 
 // bindMovedError is runOnce's report that the server bound somewhere other
-// than 0.0.0.0:<port> — start retries on a fresh port.
+// than the address it asked for (listenHost:<port>) — start retries on a
+// fresh port.
 type bindMovedError struct{ want, got string }
 
 func (e *bindMovedError) Error() string {
@@ -320,13 +344,22 @@ func (e *bindMovedError) Error() string {
 // the instance is already torn down.
 func runOnce(dataDir, port string) (*instance, error) {
 	// Two addresses, one port (ut-docs#1256): listenAddr is what the server
-	// binds — all interfaces, so the till is LAN-reachable and ADR-0033's
-	// discovery + approve-to-pair + bearer-token model applies to it the
-	// same way it already does to a desktop/Pi till. localAddr is the
-	// loopback view of the same port: what waitUntilReady polls and what
-	// the native shell gets back for its WebView, unchanged from before.
-	listenAddr := "0.0.0.0:" + port
+	// binds, localAddr is the loopback view of the same port: what
+	// waitUntilReady polls and what the native shell gets back for its
+	// WebView. ADR-0228 (ut-docs#7327): the bind is loopback unless the LAN
+	// setting's marker says ON (all interfaces, so other tills can pair);
+	// nothing off-device can open a socket while it is OFF.
+	host := listenHost(dataDir)
+	listenAddr := host + ":" + port
 	localAddr := "127.0.0.1:" + port
+	// On Android the connection gate and the Android policy are installed on
+	// EVERY start, ON or OFF: a bind regression alone must never expose the
+	// till. Elsewhere (iOS) there never was a gate and there is none now.
+	if androidRules() {
+		if err := os.Setenv("UT_LAN_GATE", "1"); err != nil {
+			return nil, fmt.Errorf("mobile: set UT_LAN_GATE: %w", err)
+		}
+	}
 	if err := os.Setenv("UT_LISTEN_ADDR", listenAddr); err != nil {
 		return nil, fmt.Errorf("mobile: set UT_LISTEN_ADDR: %w", err)
 	}
@@ -380,11 +413,22 @@ func waitForRestartLocked() {
 // (ut-docs#3220): procrestart calls restartInProcess in place of its
 // re-exec, and Supported() is true only because of this registration.
 func init() {
-	procrestart.SetRestarter(restartInProcess)
+	// restartReady: a restart requested during boot (the Android LAN setting's
+	// startup reconcile asks for one) waits for the server to be up instead of
+	// failing with "not running" and being dropped (ut-docs#7327 review I2).
+	procrestart.SetRestarter(restartInProcess, restartReady)
 	// ADR-0194 §2.3: the AAR is one build for every flavor and carries no
 	// linker stamp, so the install channel comes only from SetInstallChannel.
 	// A shell that never calls it fails closed to "appstore".
 	buildinfo.RequireExplicitChannel()
+}
+
+// restartReady reports whether restartInProcess can run now: a server
+// instance exists (Start has returned). False while Start is still booting.
+func restartReady() bool {
+	mu.Lock()
+	defer mu.Unlock()
+	return inst != nil
 }
 
 // restartInProcess stops the running server and starts it again on the
@@ -447,6 +491,17 @@ func stop() {
 	}
 	cur.cancel()
 	<-cur.done
+}
+
+// Resume tells the till the app is in the foreground again (iOS scene
+// active, Android Activity resumed). A suspended phone app runs no timers, so
+// the cloud credential self-heal (ADR-0222) would otherwise notice a dead
+// credential, or run an overdue wake, only at the next tick: Resume makes it
+// ask the cloud once now and heal in the background. It never blocks, never
+// restarts or touches the server (a sale may be open) and is a no-op when the
+// server is not running. Safe to call on every foreground.
+func Resume() {
+	credheal.Resume()
 }
 
 // IsRunning reports whether a Start'd server is genuinely still up — not
@@ -701,7 +756,7 @@ func SetTapToPayResolver(r TapToPayResolver) {
 // (internal/paybroker.Call: fixed op allow-list, this till's ADR-0116
 // device credential, 15 s bound) and returns the response body. It is an
 // in-process call from Swift only, never an HTTP route, so the
-// 0.0.0.0-bound server exposes nothing new; the credential never leaves Go.
+// (iOS: 0.0.0.0-bound) server exposes nothing new; the credential never leaves Go.
 //
 // A failure's error text is a stable code Swift maps to a capability or
 // decline reason: the cloud's own error code (e.g. not_onboarded,
@@ -761,7 +816,23 @@ func chooseListenPort(dataDir string) (string, error) {
 	if p := listenport.Choose(dataDir, defaultListenPort, listenport.Bindable); p != 0 {
 		return strconv.Itoa(p), nil
 	}
-	return freePort()
+	return freePortOn(listenHost(dataDir))
+}
+
+// listenHost is the interface the embedded server binds (ADR-0228 Decision 2):
+// 0.0.0.0 only when the LAN setting's marker file says ON, else loopback. It
+// reads only the marker because that is all that exists before the database
+// opens; the till compares it with the database value once it is open and any
+// disagreement closes (internal/pages lanAndroidStartup). An absent or
+// unreadable marker is loopback.
+func listenHost(dataDir string) string {
+	if !androidRules() {
+		return "0.0.0.0" // iOS and any other embedding: the bind it always had
+	}
+	if lanandroid.MarkerOn(dataDir) {
+		return "0.0.0.0"
+	}
+	return "127.0.0.1"
 }
 
 // freePort asks the OS for an unused port, probed on ALL interfaces
@@ -777,8 +848,11 @@ func chooseListenPort(dataDir string) (string, error) {
 // port free on every interface, which is exactly what the real bind needs,
 // closing the mismatch. The probe-then-bind gap itself remains: start
 // detects a bind that moved anyway and retries (ut-docs#3290).
-func freePort() (string, error) {
-	ln, err := net.Listen("tcp", "0.0.0.0:0")
+func freePort() (string, error) { return freePortOn("0.0.0.0") }
+
+// freePortOn probes the same host the server will bind (ADR-0228).
+func freePortOn(host string) (string, error) {
+	ln, err := net.Listen("tcp", net.JoinHostPort(host, "0"))
 	if err != nil {
 		return "", err
 	}
@@ -859,3 +933,68 @@ func isDir(path string) bool {
 	st, err := os.Stat(path)
 	return err == nil && st.IsDir()
 }
+
+// KeepAwakeBridge is the gomobile-bind-visible mirror of
+// lanandroid.KeepAwake (ADR-0228 Decision 4, ut-docs#7327), declared here for
+// BluetoothBridge's reason (gobind binds only this package's types). Kotlin's
+// TillService implements it: it holds the locks and reads the platform.
+type KeepAwakeBridge interface {
+	// SetLanMode is called after every server start and restart with Go's
+	// answer (the marker AND the database value).
+	SetLanMode(on bool)
+	// SleepProtection answers "protected", "partial:<n>", "unknown" or
+	// "not_applicable"; anything else is read as unknown.
+	SleepProtection() string
+	// OpenBatterySettings opens the system battery-optimisation screen.
+	OpenBatterySettings() error
+	// DiagnosticsLine is one line of lock and battery state.
+	DiagnosticsLine() string
+}
+
+// SetKeepAwakeBridge registers the shell's KeepAwakeBridge; call it before
+// Start so the first start already reaches it. nil clears it.
+func SetKeepAwakeBridge(b KeepAwakeBridge) {
+	if b == nil {
+		lanandroid.Shell.Store(nil)
+		return
+	}
+	var k lanandroid.KeepAwake = b
+	lanandroid.Shell.Store(&k)
+}
+
+// LanServerOn reports whether the LAN server role is ON right now (marker
+// and database agree). Named LanServerOn, not LANServerOn, so gobind emits
+// lanServerOn for Kotlin.
+func LanServerOn() bool { return lanandroid.EffectiveNow() }
+
+// TseShellBridge is the gomobile-bind-visible mirror of tseshell.PathProvider
+// (ADR-0229 Decision 3, still Proposed; ships dark behind SetTseShellEnabled).
+type TseShellBridge interface {
+	// ResolveTseVolume returns the app-specific directory on the removable
+	// volume, or "" when there is none.
+	ResolveTseVolume() string
+}
+
+// SetTseShellBridge registers the Kotlin path provider (nil clears it).
+func SetTseShellBridge(b TseShellBridge) {
+	if b == nil {
+		tseshell.SetProvider(nil)
+		return
+	}
+	tseshell.SetProvider(b)
+}
+
+// SetTseShellEnabled flips the TSE shell flag. Default OFF; while OFF every
+// event below is ignored.
+func SetTseShellEnabled(on bool) { tseshell.SetEnabled(on) }
+
+// TseVolumeChanged is the shell's mount/unmount/USB attach event: Go
+// re-resolves the path through the bridge. Call it off the main thread.
+func TseVolumeChanged() { tseshell.VolumeChanged() }
+
+// TseCardRemoved is the shell's card_removed event: fail closed at once.
+// Call it off the main thread (the driver may hold its lock for an I/O).
+func TseCardRemoved() { tseshell.CardRemoved() }
+
+// TseShellDiagnostics is the single diagnostics line for the shell.
+func TseShellDiagnostics() string { return tseshell.DiagnosticsLine() }

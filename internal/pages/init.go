@@ -32,10 +32,10 @@ import (
 	"github.com/universaltill/universal-till/internal/pairingpush"
 	"github.com/universaltill/universal-till/internal/paths"
 	"github.com/universaltill/universal-till/internal/plugins"
-	"github.com/universaltill/universal-till/internal/plugins/builtinlayouts"
 	"github.com/universaltill/universal-till/internal/plugins/marketplace"
 	"github.com/universaltill/universal-till/internal/pos"
 	"github.com/universaltill/universal-till/internal/print"
+	"github.com/universaltill/universal-till/internal/readerlink"
 	"github.com/universaltill/universal-till/internal/releasenotes"
 	"github.com/universaltill/universal-till/internal/settings"
 	"github.com/universaltill/universal-till/internal/ui"
@@ -139,7 +139,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// persisted per-till (see the rederiveSettings comment further down).
 	// Moving this call after the UIScale resolution would silently start
 	// persisting UT_UI_SCALE as if a manager had set it.
-	if err := common.SaveState(ctx, setStore, state); err != nil {
+	if err := common.SaveBootState(ctx, setStore, state); err != nil {
 		log.Errorf("persist default settings: %v", err)
 	}
 
@@ -333,14 +333,20 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	shellChannel := common.NewShellChannel(state.WindowMode)
 	windowCtl := newWindowController(shellChannel, piKioskServiceInstalled(), runtime.GOOS)
 
+	shopTemplates, tmplErr := loadShopTemplates(i18n)
+	if tmplErr != nil {
+		// No templates: every shop renders as it did before them.
+		log.Errorf("shop-type templates did not load, running without them: %v", tmplErr)
+	}
 	dp := &common.Deps{
-		Cfg:      cfg,
-		Pm:       pm,
-		Db:       db,
-		Settings: setStore,
-		State:    state,
-		BaseMenu: baseMenu,
-		Menu:     common.BuildMenu(baseMenu, pm),
+		ShopTemplates: shopTemplates,
+		Cfg:           cfg,
+		Pm:            pm,
+		Db:            db,
+		Settings:      setStore,
+		State:         state,
+		BaseMenu:      baseMenu,
+		Menu:          common.BuildMenu(baseMenu, pm),
 		// ADR-0088: the layout amendments in force, read once here and
 		// again on every ReloadPlugins — never per render.
 		MenuAmendments: common.BuildMenuAmendments(pm, common.RestoredMenuKeys(ctx, setStore)),
@@ -406,33 +412,21 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// ran it) and publish whether the after-update "what's new" chip shows.
 	recordRunningVersion(ctx, dp.Settings, releasenotes.Builtin(), buildinfo.Version, time.Now())
 
-	// ut-docs#2001 (follow-up from the ut-docs#1902 independent review,
-	// finding 4): builtinlayouts.Sync was previously only called from the
-	// two write handlers that set common.KeyShopType (setup_page.go,
-	// settings_page.go's shop-type API) — a shop that already had
-	// shop_type=service persisted before this wiring existed (or after a
-	// DB restore, or a manual plugin uninstall) got nothing until an
-	// operator happened to re-save the same dropdown value. Reconcile once
-	// here, on every boot, so an existing shop_type converges without
-	// needing a no-op Settings save. Same best-effort, non-fatal stance as
-	// setup_page.go's call: a boot must never be blocked over a cosmetic
-	// menu personalization.
-	// ut-docs#2006: reload unless it's a genuine no-op (no error, nothing
-	// changed) — an error still reloads, since a failed reinstall can leave
-	// the DB changed (removeBuiltin succeeded) even though Sync itself
-	// returned an error.
-	if shopType, _, err := setStore.Get(ctx, common.KeyShopType); err != nil {
-		log.Warnf("boot: could not read shop_type for builtin layout reconciliation: %v", err)
+	// ADR-0190 (ut-docs#6332): the salon layout plugin earlier builds
+	// installed for every service shop is gone — the service template carries
+	// its layout. Remove a leftover copy once, then build the template
+	// amendments for the shop's type (a plugin reload already does).
+	// Never without the templates: a failed template load must not also take
+	// the salon layout away from a service shop (nothing would replay it).
+	// A till that joined a main till after setup seeds its own per-till
+	// template keys (theme); the wizard never ran on it (ut-docs#6347).
+	seedJoinedTillTemplate(ctx, dp)
+	if shopTemplates != nil && removeRetiredLayoutPlugins(ctx, db, dp.Settings) {
+		if err := dp.ReloadPlugins(ctx); err != nil {
+			log.Warnf("boot: could not reload plugins after removing the retired layout plugin: %v", err)
+		}
 	} else {
-		changed, syncErr := builtinlayouts.Sync(ctx, db, shopType)
-		if syncErr != nil {
-			log.Warnf("boot: could not sync builtin layout for shop_type %q: %v", shopType, syncErr)
-		}
-		if syncErr != nil || changed {
-			if err := dp.ReloadPlugins(ctx); err != nil {
-				log.Warnf("boot: could not reload plugins after shop_type layout sync: %v", err)
-			}
-		}
+		dp.ReloadTemplate(ctx)
 	}
 
 	// Boot-time release-all (ut-docs#1712), then boot re-claim (ut-docs#1704)
@@ -564,6 +558,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerSalesMirrorStatus(mux, dp)  // ut-docs#5074: this till's copy status (manager)
 	registerSalesMirrorUI(mux, dp)      // ut-docs#5074 M5: the Tills page's sales-copy card
 	registerSyncNoSales(mux, dp)        // ut-docs#3562: replica no-sale opens (LAN sync D3)
+	registerSyncPluginRecords(mux, dp)  // ut-docs#3697: replica plugin records (plugin-records channel)
 	registerSyncClearedBaskets(mux, dp) // ut-docs#4711: replica cleared baskets (LAN sync D3)
 	registerSyncOrders(mux, dp)         // cross-till orders board, primary side (ut-docs#1350)
 	registerSyncTables(mux, dp)         // cross-till table occupancy, read-only, primary side (ut-docs#1392)
@@ -587,6 +582,18 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// accepts requests; the revoke handler and every NudgeLink change point
 	// read dp.Link at request time.
 	dp.Link = newSyncLinkHub(dp, fleetlink.DefaultConfig(), syncAdminRepo)
+	// ut-docs#6538 phase 2: an additional till's relay to its main's phones.
+	// Built before wireReaderLink, which binds it; it reads dp.LinkClient (set
+	// below) when it is used, and offers nothing without a pinned link.
+	dp.RelayReaders = readerlink.NewRelayClient(func() readerlink.RelayConn {
+		if dp.LinkClient == nil {
+			return nil
+		}
+		if p := dp.LinkClient.Link(); p != nil {
+			return p
+		}
+		return nil
+	}, nil)
 	wireReaderLink(dp) // ut-docs#6538 R1b: paired phone card readers ride the same hub (dark behind card_readers.phone_pairing)
 	// Always built: a till becomes a main till without restarting (a replica
 	// refuses the pending-link route before it is used).
@@ -599,11 +606,13 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerSyncBearerRotate(mux, dp)   // a replica swaps its LAN sync bearer, main-till side (ut-docs#5198)
 	registerMainTillStatus(mux, dp)     // replica's main-till connectivity chip (ut-docs#2722, #2742)
 	registerCloudAuthChip(mux, dp)      // refused cloud credential chip (ADR-0116 D6, ut-docs#3524)
+	registerCloudSyncChip(mux, dp)      // last cloud sync chip + Sync now (ut-docs#6977)
 	registerTaxAutoInstallChip(mux, dp) // automatic tax plugin install status (ADR-0172 §5, ut-docs#6287)
 	registerDiskSpaceChip(mux, dp)      // low-disk chip for managers (ut-docs#3121)
 	registerBackupCopyChip(mux, dp)     // copy-a-backup-off reminder (ut-docs#5071)
 	registerShopCurrencyChip(mux, dp)   // shop currency differs, for managers (ut-docs#4539)
 	registerReportArchiveChip(mux, dp)  // refused report upload chip (ADR-0147, ut-docs#574)
+	registerTillsTabs(mux, dp)          // the one Tills & devices page: tab fragments, stale removal (ut-docs#7057)
 	registerTillsRoster(mux, dp)        // Tills page roster, live link per till (ut-docs#2742)
 	registerTillRole(mux, dp)           // till role change, Tills page + joined till's own report (ut-docs#2781)
 	registerTillUpdateNow(mux, dp)      // Tills page "Update now" over the main-till link (ut-docs#2945)
@@ -659,7 +668,8 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	netaccess.StartService("main-till link client", func() { StartSyncLinkClient(bgCtx, dp, wg) })                    // replica side of the main-till link (ADR-0114); joined by app.Run's drain
 	netaccess.StartService("held-order table-claim re-affirm", func() { StartHeldOrderClaimReaffirm(bgCtx, dp, wg) }) // periodic held-order table-claim re-affirm (ut-docs#1724); joined by app.Run's drain
 	StartSelfOrderSessionSweep(bgCtx, dp, wg)                                                                         // evict idle table-QR self-order sessions (ADR-0103 D5, ut-docs#2261); joined by app.Run's drain
-	StartShopTypeLayoutReconcile(bgCtx, dp, wg)                                                                       // builtin layout follows a pulled/remote shop_type between sales (ut-docs#2793); joined by app.Run's drain
+	StartTemplateStateReconcile(bgCtx, dp, wg)                                                                        // template layout follows a pulled/remote shop_type or ledger (ut-docs#2793, ADR-0190); joined by app.Run's drain
+	netaccess.StartService("cloud credential self-heal", func() { StartCredHeal(bgCtx, dp, wg) })                     // ADR-0222: a dead cloud credential is recovered by proving the approval key; joined by app.Run's drain
 	netaccess.StartService("cloud sync", func() { StartCloudSync(bgCtx, dp, rederiveSettings, wg) })                  // ADR-0018 cloud heartbeat + directives; joined by app.Run's drain
 	netaccess.StartService("cloud link", func() { StartCloudLink(bgCtx, dp, wg) })                                    // ADR-0117 main-till cloud link on the realtime tier; joined by app.Run's drain
 	netaccess.StartService("stock upload", func() { cloudsync.StartStockUpload(bgCtx, dp.Cfg, dp.Db, wg) })           // ADR-0169 §8 main-till on-hand upload to the cloud's stock mirror, realtime tier (ut-docs#4763); joined by app.Run's drain
@@ -673,6 +683,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	backfillRegionalLocaleFromCountry(ctx, dp)                                                                   // ut-docs#5751: unconfirmed same-language locale takes the country's region (en-US -> en-GB); before #1892's backfill and the base-plugin retry
 	backfillLocaleConfirmedForDivergedPendingTills(ctx, dp)                                                      // ut-docs#1892: one-time backfill before any pending language install can silently override a pre-#1074 manual locale choice
 	netaccess.StartService("base-plugin auto-install retry", func() { StartBasePluginRetry(bgCtx, dp, wg) })     // retry country base-plugin auto-install while offline (ut-docs#591); joined by app.Run's drain
+	bootTSECredentialCheck(ctx, dp)                                                                              // ut-docs#7050: backfill the held-credential marker, then flag a restored main till whose TSE credential did not travel (no network; never blocks boot)
 	netaccess.StartService("TSE provisioning retry", func() { StartTSEProvisionRetry(bgCtx, dp, wg) })           // retry German TSE provisioning kickoff while offline (ADR-0053, ut-docs#802); joined by app.Run's drain
 	netaccess.StartService("order-status stream bridge", func() { StartOrderStatusStreamBridge(bgCtx, dp, wg) }) // replica: hold the primary's order-status SSE stream open and republish locally (ADR-0079, ut-docs#1571); joined by app.Run's drain
 	// ADR-0079: release every open order-status SSE stream (browser
@@ -707,6 +718,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerSelfOrderShop(mux, dp)       // kiosk browse/search/customize/cart, auth-exempt (ADR-0020 Phase 3)
 	registerAuditPage(mux, dp)           // manager-only audit-trail browse/filter page
 	registerChannelOrdersPage(mux, dp)   // manager-only read-only Online orders list (ADR-0169 §9, ut-docs#4768)
+	registerDeliveryAPI(mux, dp)         // delivery order state-machine JSON API (ADR-0215, ut-docs#6581)
 	registerNoticesPages(mux, dp)        // notices from Universal Till/partners: bell, inbox, toast, critical strip (ADR-0176, ut-docs#5366)
 	registerMyDisplayPage(mux, dp)       // per-operator theme + browsing mode (ut-docs#3440)
 	registerIssueReportPage(mux, dp)     // manager-only "report an issue" capture (ADR-0022)
@@ -742,6 +754,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerCardReaders(mux, dp)        // ut-docs#6566: per-till card reader registry: picker + manager page
 	registerTapPay(mux, dp)             // ut-docs#6455: tap payment Check again + manager resolve
 	registerTapAttention(mux, dp)       // ut-docs#6795: tap attempts left open by a restart / New sale / park
+	registerLegAttention(mux, dp)       // ut-docs#6653: payment legs needing attention: list, Retry, Resolve
 	registerLocations(mux, dp)
 	registerRegisters(mux, dp)        // registers admin: create/rename/deactivate tills (ut-docs#651)
 	registerFiscalRegisterDE(mux, dp) // §146a Abs. 4 AO fiscal register (ut-docs#665)
