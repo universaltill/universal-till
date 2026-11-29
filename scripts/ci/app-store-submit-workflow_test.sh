@@ -28,8 +28,8 @@ check() { # check <file> -> prints FAIL lines (comment lines are ignored)
   if grep -vqE 'uses: [^@ ]+@[0-9a-f]{40}( |$)' <<<"$uses"; then echo "FAIL:an action is not pinned to a SHA"; fi
   grep -qE '^  contents: read$' "$f" || echo "FAIL:permissions not contents: read"
   grep -qE '^  [a-z-]+: write$' "$f" && echo "FAIL:a write permission"
-  # shellcheck disable=SC2016
   runs="$(awk '/^ *run: *\|/{r=1;next} r&&/^      - /{r=0} r' "$f")"
+  # shellcheck disable=SC2016
   grep -qF '${{ secrets.' <<<"$runs" && echo "FAIL:secrets expanded inside run:"
   grep -qF 'chmod 600' "$f" || echo "FAIL:key not chmod 600"
   awk '/^      - name: /{ if (b ~ /if: always\(\)/ && b ~ /rm -rf/ && b ~ /private_keys/) ok=1; b=$0; next } {b=b "\n" $0} END{ if (b ~ /if: always\(\)/ && b ~ /rm -rf/ && b ~ /private_keys/) ok=1; exit ok?0:1 }' "$f" || echo "FAIL:no always() key removal"
