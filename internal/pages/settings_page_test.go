@@ -1,7 +1,6 @@
 package pages
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -27,12 +26,8 @@ import (
 	"github.com/universaltill/universal-till/internal/fiscal"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/pages/common"
-	"github.com/universaltill/universal-till/internal/pages/settingsnav"
-	"github.com/universaltill/universal-till/internal/paths"
-	"github.com/universaltill/universal-till/internal/plugins"
 	"github.com/universaltill/universal-till/internal/pos"
 	"github.com/universaltill/universal-till/internal/uislot"
-	layoutsalon "github.com/universaltill/universal-till/plugins/layout-salon"
 )
 
 func TestShortDeviceID(t *testing.T) {
@@ -996,19 +991,23 @@ func TestTillNameEndpoint_MainTillAuditsTillNameKey(t *testing.T) {
 // till, sync.till_name on a joined till — never the main till's name there.
 func TestSettingsPage_TillNameFieldShowsThisTillsOwnName(t *testing.T) {
 	mux, _, d := newFullAuthDeps(t)
+	registerSyncAPI(mux, d) // the till-name field lives on /tills (ut-docs#7057)
+	registerTillsTabs(mux, d)
 	ctx := t.Context()
 
 	get := func() string {
-		req := httptest.NewRequest(http.MethodGet, "/settings", nil)
+		req := httptest.NewRequest(http.MethodGet, "/ui/tills/section/this", nil)
 		req = auth.WithUser(req, mgrUser)
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
-			t.Fatalf("GET /settings = %d", rec.Code)
+			t.Fatalf("GET /tills = %d", rec.Code)
 		}
 		return rec.Body.String()
 	}
-	field := func(v string) string { return `<input type="text" name="name" maxlength="60" value="` + v + `">` }
+	field := func(v string) string {
+		return `<input type="text" id="till-name-input" name="name" maxlength="60" value="` + v + `"`
+	}
 
 	if err := d.Settings.Set(ctx, "till.name", "Main Counter"); err != nil {
 		t.Fatal(err)
@@ -1244,14 +1243,16 @@ func TestSettingsPage_QuarantineSectionOnlyWhenRelevant(t *testing.T) {
 	initPagesI18n(t)
 	mux := http.NewServeMux()
 	registerSettings(mux, dp)
+	registerSyncAPI(mux, dp) // the quarantine link sits on the Tills & devices Settings tab (ut-docs#7057)
+	registerTillsTabs(mux, dp)
 
 	get := func() string {
-		req := httptest.NewRequest(http.MethodGet, "/settings", nil)
+		req := httptest.NewRequest(http.MethodGet, "/ui/tills/section/sync", nil)
 		req = auth.WithUser(req, mgrUser)
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
-			t.Fatalf("GET /settings = %d", rec.Code)
+			t.Fatalf("GET /tills = %d", rec.Code)
 		}
 		return rec.Body.String()
 	}
@@ -1391,6 +1392,8 @@ func TestTillRegisterEndpoint(t *testing.T) {
 // picker renders unselected; once set, the chosen register is selected.
 func TestSettingsPage_TillRegisterPickerRendersAndSelects(t *testing.T) {
 	mux, _, d := newFullAuthDeps(t)
+	registerSyncAPI(mux, d) // the picker lives on /tills (ut-docs#7057)
+	registerTillsTabs(mux, d)
 	for _, ins := range []string{
 		`INSERT INTO registers(id,name,is_active) VALUES('regA','Front Till',1)`,
 		`INSERT INTO registers(id,name,is_active) VALUES('regB','Back Till',1)`,
@@ -1401,12 +1404,12 @@ func TestSettingsPage_TillRegisterPickerRendersAndSelects(t *testing.T) {
 	}
 
 	get := func() string {
-		req := httptest.NewRequest(http.MethodGet, "/settings", nil)
+		req := httptest.NewRequest(http.MethodGet, "/ui/tills/section/this", nil)
 		req = auth.WithUser(req, mgrUser)
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
-			t.Fatalf("GET /settings = %d", rec.Code)
+			t.Fatalf("GET /tills = %d", rec.Code)
 		}
 		return rec.Body.String()
 	}
@@ -2136,7 +2139,7 @@ func TestSettingsPage_CoreSettingsAndFilterMatchTheRealTemplate(t *testing.T) {
 	// TestSettingsPage_NavIndexNeverLeaksManagerOnlyRowsToCashier exists to
 	// prevent, for whichever NEW card it is that this test didn't know
 	// about).
-	allFilteredOut := filterSettingsNavForRender(settingsnav.Resolve("en", nil), false, false, false, false, false)
+	allFilteredOut := filterSettingsNavForRender(settingsNavPlain("en", nil), false, false, false, false, false, false)
 	filteredKeys := map[string]bool{}
 	for _, c := range cards {
 		if c.gated {
@@ -2202,8 +2205,8 @@ func TestSettingsPage_NavIndexResolvesCoreOrderWithNoPlugin(t *testing.T) {
 	indexHTML := body[indexStart : indexStart+indexEnd]
 	for _, want := range []string{
 		`data-key="settings-currency" data-group="My shop" data-cat="shop"`,
-		`data-key="registration" data-group="Tills &amp; devices" data-cat="devices"`,
-		`data-key="settings-all" data-group="Advanced" data-cat="advanced"`,
+		`data-key="settings-tills-shop" data-group="Tills &amp; devices" data-cat="devices"`,
+		`data-key="settings-all" data-group="More settings" data-cat="advanced"`,
 	} {
 		if !strings.Contains(indexHTML, want) {
 			t.Errorf("nav index must carry %s, got:\n%s", want, indexHTML)
@@ -2212,12 +2215,12 @@ func TestSettingsPage_NavIndexResolvesCoreOrderWithNoPlugin(t *testing.T) {
 	// Categories in declared order: My shop's rows before Tills & devices'
 	// before Advanced's.
 	curIdx := strings.Index(indexHTML, `data-key="settings-currency"`)
-	regIdx := strings.Index(indexHTML, `data-key="registration"`)
+	regIdx := strings.Index(indexHTML, `data-key="settings-tills-shop"`)
 	allIdx := strings.Index(indexHTML, `data-key="settings-all"`)
 	if curIdx > regIdx || regIdx > allIdx {
 		t.Fatalf("expected My shop, then Tills & devices, then Advanced, got:\n%s", indexHTML)
 	}
-	if !strings.Contains(indexHTML, "Till registration") {
+	if !strings.Contains(indexHTML, "Shop and sync") {
 		t.Fatalf("expected the resolved English label, not a raw key, got:\n%s", indexHTML)
 	}
 	// The landing grid (hidden until the page script shows it, so a
@@ -2235,7 +2238,7 @@ func TestSettingsPage_NavIndexResolvesCoreOrderWithNoPlugin(t *testing.T) {
 	if got, want := strings.Join(tiles, ","), "shop,selling,payments,receipts,staff,devices,look,backup,advanced"; got != want {
 		t.Fatalf("landing tiles = %s, want %s", got, want)
 	}
-	for _, want := range []string{`href="#cat-shop"`, `data-icon="store"`, "Currency, language and the kind of shop you run.", "Every setting, including the technical ones."} {
+	for _, want := range []string{`href="#cat-shop"`, `data-icon="store"`, "Currency, language and the kind of shop you run.", "Everything else, including the technical settings."} {
 		if !strings.Contains(homeHTML, want) {
 			t.Errorf("landing grid must contain %q:\n%s", want, homeHTML)
 		}
@@ -2266,19 +2269,14 @@ func TestSettingsPage_NoTileForAnEmptyCategory(t *testing.T) {
 	}
 }
 
-// With the salon `layout` plugin active, GET /settings' nav index reflects
-// its Settings-slot amendment: settings-theme reordered to the front, and
+// For a legacy service shop, GET /settings' nav index reflects the service
+// layout's Settings-slot amendment: settings-theme reordered to the front, and
 // settings-printer/settings-tills gathered under a shared group heading —
 // the same handler-level proof TestShopTypeEndpoint_ServiceActivatesSalonLayout_SwitchAwayRemovesIt
 // gives the Menu slot's /tables hide.
-func TestSettingsPage_NavIndexReflectsSalonLayoutAmendment(t *testing.T) {
+func TestSettingsPage_NavIndexReflectsServiceLayoutAmendment(t *testing.T) {
 	mux, _, d := newFullAuthDeps(t)
-	ctx := t.Context()
-	pm, err := plugins.Init(ctx, d.Cfg, d.Db)
-	if err != nil {
-		t.Fatalf("plugins.Init: %v", err)
-	}
-	d.Pm = pm
+	useRealShopTemplates(t, d)
 
 	rec := postForm(mux, "/api/settings/shop-type", url.Values{"shop_type": {"service"}}, &mgrUser)
 	if rec.Code != http.StatusNoContent {
@@ -2308,7 +2306,7 @@ func TestSettingsPage_NavIndexReflectsSalonLayoutAmendment(t *testing.T) {
 		t.Fatalf("salon layout must reorder settings-theme to the front of Look & feel, got:\n%s", indexHTML)
 	}
 	printerIdx := strings.Index(indexHTML, `data-key="settings-printer"`)
-	tillsIdx := strings.Index(indexHTML, `data-key="settings-tills"`)
+	tillsIdx := strings.Index(indexHTML, `data-key="settings-tills-this"`)
 	if printerIdx == -1 || tillsIdx == -1 {
 		t.Fatalf("printer/tills rows missing from index:\n%s", indexHTML)
 	}
@@ -2566,6 +2564,7 @@ func TestSettingsEndpoints_RoleMatrix(t *testing.T) {
 	cases := []matrixCase{
 		{"payments-default", http.MethodPost, "/api/settings/payments-default", url.Values{"method": {"cash"}}, gateElevation},
 		{"payments-fee", http.MethodPost, "/api/settings/payments-fee", url.Values{"method": {"cash"}, "percent": {"1"}}, gateElevation},
+		{"payments-tips", http.MethodPost, "/api/settings/payments-tips", url.Values{"enabled": {"on"}, "presets": {"10,15,20"}}, gateElevation},
 		{"enrol-claim-code", http.MethodPost, "/api/enrol/claim-code", nil, gateElevation},
 		{"registration-stop", http.MethodPost, "/api/settings/registration-stop", url.Values{"stop": {"1"}}, gateElevation},
 		{"enrol-pair", http.MethodPost, "/api/enrol/pair", url.Values{"code": {"K7QX-M2RP"}}, gateElevation},
@@ -2723,14 +2722,12 @@ func TestSettingsPage_ElevationWiredFormsVisibleToCashier(t *testing.T) {
 		`data-testid="demo-remove"`,                  // data card (kept sampleCount guard)
 		`data-testid="pending-base-plugin-dismiss"`,  // data card (kept pendingBasePlugins guard)
 		`hx-post="/api/settings/report-retention"`,   // retention card: mode form only
-		`hx-post="/api/settings/till-name"`,          // tills card: this till's own name
-		`hx-post="/api/settings/till-register"`,      // tills card: register picker
 		`hx-post="/api/settings/idle-lock"`,          // idle-lock card
 		`hx-post="/api/settings/kiosk-idle-reset"`,   // kiosk-idle-reset card
 		`hx-post="/api/settings/kiosk-payment-mode"`, // kiosk-payment-mode card
 		`hx-post="/api/settings/telemetry"`,          // telemetry card
 		`hx-post="/api/settings/save"`,               // currency card
-		`hx-post="/api/settings/shop-type"`,          // shop-type card
+		`hx-get="/api/settings/shop-type/pick"`,      // shop-type card (S7: Change shop type opens the pick step)
 		`hx-post="/api/settings/store-name"`,         // ut-docs#3115: shop-name card
 		`hx-post="/api/settings/printer"`,            // ut-docs#866: printer card
 		`hx-post="/api/settings/invoice"`,            // ut-docs#866: invoice card
@@ -2784,6 +2781,23 @@ func TestSettingsPage_ElevationWiredFormsVisibleToCashier(t *testing.T) {
 		if !strings.Contains(managerHTML, marker) {
 			t.Errorf("manager render is missing manager-only content %s", marker)
 		}
+	}
+
+	// ut-docs#7057: this till's name and register moved to the Tills & devices
+	// page; a manager sees both forms there, a cashier gets the 403 page.
+	registerSyncAPI(mux, d)
+	registerTillsTabs(mux, d)
+	tillsAs := func(u auth.User) (int, string) {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, auth.WithUser(httptest.NewRequest(http.MethodGet, "/ui/tills/section/this", nil), u))
+		return rec.Code, rec.Body.String()
+	}
+	if code, body := tillsAs(mgrUser); code != http.StatusOK ||
+		!strings.Contains(body, `hx-post="/api/settings/till-name"`) || !strings.Contains(body, `hx-post="/api/settings/till-register"`) {
+		t.Errorf("manager's Tills & devices page (%d) is missing the till-name or till-register form", code)
+	}
+	if code, body := tillsAs(auth.User{ID: "c1", Role: "cashier"}); code == http.StatusOK || strings.Contains(body, `hx-post="/api/settings/till-name"`) {
+		t.Errorf("cashier got the Tills & devices page (%d)", code)
 	}
 }
 
@@ -3608,33 +3622,25 @@ func TestSettingsPage_ExportEntryLabel_MultiEntry_ResolvesPluginOverlayAndFallsB
 	}
 }
 
-// ut-docs#1902: POST /api/settings/shop-type is the SAME handler production
-// wires builtinlayouts.Sync into — this drives it through the real mux (not
-// just the unit-tested Sync function directly) to prove the wiring itself
-// works, not only the function it calls. newFullAuthDeps doesn't wire a
-// plugin manager by default (several older tests assert Pm==nil fallbacks),
-// so this test wires one itself, exactly as pages.Init does in production.
-func TestShopTypeEndpoint_ServiceActivatesSalonLayout_SwitchAwayRemovesIt(t *testing.T) {
+// ut-docs#1902, now ADR-0190: POST /api/settings/shop-type is the SAME
+// handler production wires the template layout into — this drives it through
+// the real mux to prove the wiring itself works: a service shop that predates
+// templates (legacy mode) gets its old layout (hide /tables) the moment the
+// type is saved, and switching to a type with no legacy layout drops it again.
+func TestShopTypeEndpoint_ServiceFollowsTemplateLayout_SwitchAwayRemovesIt(t *testing.T) {
 	mux, _, d := newFullAuthDeps(t)
-	ctx := t.Context()
+	useRealShopTemplates(t, d)
 
-	pm, err := plugins.Init(ctx, d.Cfg, d.Db)
-	if err != nil {
-		t.Fatalf("plugins.Init: %v", err)
-	}
-	d.Pm = pm
-
-	hasSalonAmendment := func() bool {
-		for _, a := range d.Pm.LayoutAmendments {
-			if a.PluginID == salonLayoutID(t) && a.Key == "/tables" && a.Hide {
+	hidesTables := func() bool {
+		for _, a := range d.MenuAmendmentsSnapshot() {
+			if a.Key == "/tables" && a.Hide {
 				return true
 			}
 		}
 		return false
 	}
-
-	if hasSalonAmendment() {
-		t.Fatal("salon layout must not be active before shop_type is ever set")
+	if hidesTables() {
+		t.Fatal("the service layout must not be active before shop_type is ever set")
 	}
 
 	// Manager role saves shop_type=service (mgrUser self-approves, no PIN
@@ -3643,91 +3649,18 @@ func TestShopTypeEndpoint_ServiceActivatesSalonLayout_SwitchAwayRemovesIt(t *tes
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("save shop_type=service: code=%d body=%s", rec.Code, rec.Body.String())
 	}
-	if !hasSalonAmendment() {
-		t.Fatalf("saving shop_type=service through the real handler must activate the salon layout (hide /tables), got amendments %+v", d.Pm.LayoutAmendments)
+	if !hidesTables() {
+		t.Fatalf("saving shop_type=service through the real handler must apply the service layout (hide /tables), got %+v", d.MenuAmendmentsSnapshot())
 	}
 
-	// Switching to a different shop type must remove it again — no
-	// orphaned hidden tile survives the switch.
-	rec = postForm(mux, "/api/settings/shop-type", url.Values{"shop_type": {"cafe"}}, &mgrUser)
+	// Switching to a different shop type must drop it again — no orphaned
+	// hidden tile survives the switch.
+	rec = postForm(mux, "/api/settings/shop-type", url.Values{"shop_type": {"hospitality"}}, &mgrUser)
 	if rec.Code != http.StatusNoContent {
-		t.Fatalf("save shop_type=cafe: code=%d body=%s", rec.Code, rec.Body.String())
+		t.Fatalf("save shop_type=hospitality: code=%d body=%s", rec.Code, rec.Body.String())
 	}
-	if hasSalonAmendment() {
-		t.Fatalf("switching to shop_type=cafe must deactivate the salon layout, still present: %+v", d.Pm.LayoutAmendments)
-	}
-}
-
-// ut-docs#2006 gap 2, at the real handler level: a version-bump reinstall
-// whose installBuiltin half fails must still trigger ReloadPlugins — proven
-// here by d.Pm actually reflecting the post-removal DB state (no orphaned
-// amendment) even though builtinlayouts.Sync returned an error. Before this
-// card's fix, the handler's `if err := Sync(...); err != nil { warn } else
-// if ... ReloadPlugins ...` skipped the reload on any Sync error, so a
-// caller's in-memory Pm would have kept serving the stale, now-uninstalled
-// plugin's amendments until some unrelated later reload.
-func TestShopTypeEndpoint_FailedReinstall_StillReloadsPlugins(t *testing.T) {
-	origDataDir := paths.DataDir()
-	paths.Init(t.TempDir())
-	t.Cleanup(func() { paths.Init(origDataDir) })
-
-	mux, _, d := newFullAuthDeps(t)
-	ctx := t.Context()
-
-	pm, err := plugins.Init(ctx, d.Cfg, d.Db)
-	if err != nil {
-		t.Fatalf("plugins.Init: %v", err)
-	}
-	d.Pm = pm
-
-	hasSalonAmendment := func() bool {
-		for _, a := range d.Pm.LayoutAmendments {
-			if a.PluginID == salonLayoutID(t) && a.Key == "/tables" && a.Hide {
-				return true
-			}
-		}
-		return false
-	}
-
-	// Simulate a pre-existing install of a STALE embedded-manifest version
-	// (same setup builtinlayouts' own
-	// TestSync_StaleInstalledVersion_ReplacedWithCurrentOnResync uses) —
-	// DB row only, no on-disk plugin files, exactly what a real prior till
-	// self-update would leave if it never re-synced.
-	staleManifest, err := plugins.ParseManifest(bytes.NewReader(layoutsalon.ManifestJSON))
-	if err != nil {
-		t.Fatal(err)
-	}
-	staleManifest.Version = "0.0.1-stale"
-	if err := plugins.PersistManifest(ctx, d.Db, staleManifest, plugins.InstallOptions{TrustLevel: "system"}); err != nil {
-		t.Fatalf("install fabricated stale version: %v", err)
-	}
-	if err := d.ReloadPlugins(ctx); err != nil {
-		t.Fatalf("reload after seeding stale version: %v", err)
-	}
-	if !hasSalonAmendment() {
-		t.Fatal("the stale-but-installed salon layout must already be active before the reinstall attempt")
-	}
-
-	// Block installBuiltin's os.MkdirAll deterministically, same
-	// failure-injection as builtinlayouts_test.go's
-	// TestSync_ReinstallFailure_StillReturnsError: a regular file where a
-	// directory needs to be created, placed at the plugins ROOT (not under
-	// the plugin's own id directory) so removeBuiltin's os.RemoveAll doesn't
-	// wipe it before installBuiltin ever runs.
-	if err := os.WriteFile(paths.Plugins(), []byte("blocking file"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	// Re-saving shop_type=service now hits the version-mismatch reinstall
-	// path: removeBuiltin succeeds (DB says uninstalled), installBuiltin fails
-	// (blocked MkdirAll). The handler must treat this as "reload anyway."
-	rec := postForm(mux, "/api/settings/shop-type", url.Values{"shop_type": {"service"}}, &mgrUser)
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("save shop_type=service over a stale version: code=%d body=%s", rec.Code, rec.Body.String())
-	}
-	if hasSalonAmendment() {
-		t.Fatal("a failed reinstall must still trigger ReloadPlugins — d.Pm kept serving the stale (now-uninstalled) plugin's amendment instead of reflecting the DB's real post-removal state")
+	if hidesTables() {
+		t.Fatalf("switching to shop_type=hospitality (its template shows Tables; cafe would also hide it) must drop the service layout, still present: %+v", d.MenuAmendmentsSnapshot())
 	}
 }
 
@@ -3754,18 +3687,19 @@ func settingsRefusedForCashier(t *testing.T, mux *http.ServeMux) string {
 // joined one), and the register picker is labelled for what it does.
 func TestSettingsPage_TillsCardShowsRoleAndMainTillAddress(t *testing.T) {
 	mux, _, d := newFullAuthDeps(t)
+	registerSyncAPI(mux, d)
+	registerTillsTabs(mux, d) // ut-docs#7173: the This till section
 	get := func() string {
-		req := httptest.NewRequest(http.MethodGet, "/settings", nil)
-		req = auth.WithUser(req, mgrUser)
+		req := auth.WithUser(httptest.NewRequest(http.MethodGet, "/ui/tills/section/this", nil), mgrUser)
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
-			t.Fatalf("GET /settings = %d", rec.Code)
+			t.Fatalf("GET this section = %d", rec.Code)
 		}
 		return rec.Body.String()
 	}
 	roleLine := func(role string) string {
-		return httpx.T("en", "settings.tills.role_label") + ": " + role
+		return httpx.T("en", "settings.tills.role_label") + `: <strong>` + role + `</strong>`
 	}
 	mainTill := httpx.T("en", "settings.tills.role_main")
 
@@ -3776,11 +3710,10 @@ func TestSettingsPage_TillsCardShowsRoleAndMainTillAddress(t *testing.T) {
 	if strings.Contains(body, "Main till: ") && strings.Contains(body, "192.168.1.10") {
 		t.Fatalf("main till must not show a main-till address")
 	}
-	if !strings.Contains(body, "Cash register for payouts") {
-		t.Fatalf("want the register label %q, got:\n%s", "Cash register for payouts", body)
-	}
-	if !strings.Contains(body, `href="/registers"`) {
-		t.Fatalf("want a link to the Registers page")
+	// The register select stays; a "Registers" link that leaves the page does
+	// not (ut-docs#7173: no hop).
+	if !strings.Contains(body, "Cash register for payouts") || strings.Contains(body, `href="/registers"`) {
+		t.Fatalf("want the register label and no link to the Registers page, got:\n%s", body)
 	}
 
 	if err := d.Settings.Set(t.Context(), "sync.primary_url", "https://192.168.1.10:8080"); err != nil {
@@ -3807,27 +3740,20 @@ func TestSettingsPage_TillsCardShowsRoleAndMainTillAddress(t *testing.T) {
 	}
 }
 
-// The Registers link is offered only to a session /registers admits
-// (stock_location_management), not to everyone who can open Settings.
-func TestSettingsPage_TillsCardRegistersLinkFollowsRegistersPermission(t *testing.T) {
+// ut-docs#7173: the "Registers" link that left the page is gone for every
+// session; the register select stays.
+func TestSettingsPage_TillsCardHasNoRegistersHopLink(t *testing.T) {
 	mux, _, d := newFullAuthDeps(t)
-	shown := func() bool {
-		req := auth.WithUser(httptest.NewRequest(http.MethodGet, "/settings", nil), mgrUser)
-		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, req)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("GET /settings = %d", rec.Code)
-		}
-		return strings.Contains(rec.Body.String(), `href="/registers"`)
+	registerSyncAPI(mux, d)
+	registerTillsTabs(mux, d)
+	req := auth.WithUser(httptest.NewRequest(http.MethodGet, "/ui/tills/section/this", nil), mgrUser)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET this section = %d", rec.Code)
 	}
-	if !shown() {
-		t.Fatalf("manager with stock_location_management: want the Registers link")
-	}
-	if err := data.NewAuthRepo(d.Db).SetRolePermission(t.Context(), nil, "manager", "stock_location_management", false); err != nil {
-		t.Fatal(err)
-	}
-	if shown() {
-		t.Fatalf("manager without stock_location_management must not get a link /registers would refuse")
+	if strings.Contains(rec.Body.String(), `href="/registers"`) {
+		t.Fatalf("a link whose only job is to go to another page must not exist")
 	}
 }
 

@@ -437,3 +437,22 @@ func TestGateOnReplaced_WithholdsAdvertisingOnceReplaced(t *testing.T) {
 		t.Fatal("the gate turned a replica into an advertiser")
 	}
 }
+
+// ADR-0228 Decision 2: an Android till advertises only while the LAN server
+// setting is ON; OFF publishes nothing.
+func TestGateOnLANServer_WithholdsAdvertisingWhileOff(t *testing.T) {
+	inner := func(context.Context) bool { return true }
+	if GateOnLANServer(inner, func() bool { return false })(context.Background()) {
+		t.Fatal("OFF must not advertise")
+	}
+	if !GateOnLANServer(inner, func() bool { return true })(context.Background()) {
+		t.Fatal("ON must advertise")
+	}
+	notPrimary := func(context.Context) bool { return false }
+	if GateOnLANServer(notPrimary, func() bool { return true })(context.Background()) {
+		t.Fatal("ON never advertises a till that is not primary")
+	}
+	if GateOnLANServer(inner, nil)(context.Background()) {
+		t.Fatal("no reader means closed")
+	}
+}

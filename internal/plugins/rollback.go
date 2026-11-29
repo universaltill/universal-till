@@ -226,12 +226,21 @@ func (rm *RollbackManager) rollback(ctx context.Context, pluginID, targetVersion
 	}
 
 	// Get current version
-	currentVersion, ok, err := repo.GetActivePluginVersion(ctx, pluginID)
+	// Installed, not "active": a plugin the replica sync keeps switched off
+	// (ut-docs#6930) or an operator disabled must still roll back, else the
+	// cloudsync caller falls back to a full uninstall.
+	currentVersion, ok, err := repo.GetInstalledPluginVersion(ctx, pluginID)
 	if err != nil {
 		return fmt.Errorf("failed to get current version: %w", err)
 	}
 	if !ok {
 		return fmt.Errorf("plugin %s has no active version", pluginID)
+	}
+	// The restore below only moves the version (UpdatePluginVersion never
+	// touches is_active), so a plugin that is off now stays off.
+	wasActive, err := repo.PluginActive(ctx, pluginID)
+	if err != nil {
+		return fmt.Errorf("failed to read active state: %w", err)
 	}
 
 	if currentVersion == targetVersion {
@@ -316,8 +325,13 @@ func (rm *RollbackManager) rollback(ctx context.Context, pluginID, targetVersion
 	// rollback target may have been a preset while the current version is
 	// not, and another plugin's preset may have become active since; a
 	// fresh install would refuse a second active preset, so must this.
-	if err := validateLayoutPresetExclusivity(ctx, repo, tx, pluginID, manifest.Entries); err != nil {
-		return fmt.Errorf("rollback to %s rejected: %w", targetVersion, err)
+	// Skipped for a plugin that is inactive: it stays inactive through the
+	// rollback, so it cannot mint a second ACTIVE owner; the enable-time gate
+	// checks it when it is switched on (ut-docs#6930).
+	if wasActive {
+		if err := validateLayoutPresetExclusivity(ctx, repo, tx, pluginID, manifest.Entries); err != nil {
+			return fmt.Errorf("rollback to %s rejected: %w", targetVersion, err)
+		}
 	}
 
 	// Same protection for a `fiscal.*` capability (ADR-0129 §2) — the
@@ -405,8 +419,24 @@ func (rm *RollbackManager) rollback(ctx context.Context, pluginID, targetVersion
 		}
 	}
 
+	// Move the plugin's own data back to what the target version expects
+	// (ADR-0121 §4, ut-docs#3157), also before commit so a refusal leaves
+	// the DB half rolled back by the deferred tx.Rollback().
+	undoData, err := rm.prepareDataForRollback(ctx, pluginID, targetVersion, targetPath, manifest)
+	if err != nil {
+		if needRestore {
+			_ = os.RemoveAll(liveTargetDir)
+		}
+		return fmt.Errorf("rollback to %s refused: plugin data: %w", targetVersion, err)
+	}
+
 	// Commit transaction
 	if err := tx.Commit(); err != nil {
+		if undoData != nil {
+			if uerr := undoData(); uerr != nil {
+				log.Warnf("[Rollback] Failed to undo data rollback for plugin %s: %v", pluginID, uerr)
+			}
+		}
 		if needRestore {
 			// The DB half didn't take, so don't leave the just-restored live
 			// dir behind either — best-effort, matching every other cleanup
@@ -740,6 +770,15 @@ func (rm *RollbackManager) cleanupOldVersions(pluginID string, keep ...string) e
 	var realEntries []os.DirEntry
 	for _, entry := range entries {
 		if !entry.IsDir() || isTempVersionDirName(entry.Name()) {
+			continue
+		}
+		// Strict: only a semver-named snapshot dir is ever a prune
+		// candidate (ADR-0121 / ut-docs#3157). Anything else under
+		// versions/ (an operator's notes, a stray plugin-data dir, "1.2")
+		// is left alone and logged. entry.IsDir() is false for a symlink
+		// (ReadDir does not follow), so symlinks never reach this point.
+		if !parseStrictSemver(entry.Name()) {
+			logging.L().Warnf("[Rollback] Leaving non-version entry %q in %s alone", entry.Name(), versionsDir)
 			continue
 		}
 		realEntries = append(realEntries, entry)

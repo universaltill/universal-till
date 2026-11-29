@@ -97,6 +97,100 @@ as `CODE128` so internal PLU/keypad codes remain supported.
   `cleared_basket_count` / `cleared_basket_total_minor` per business date and
   till, never as part of net sales (ut-docs#4721)
 
+**`payment_leg_journal`** (migration 115; ut-docs#6653, ADR-0136 Decision 9)
+is core's till-local, **append-only** history of every electronic payment leg,
+keyed by the leg's authorize request id plus an `ask` counter (a retry after
+an unknown outcome or a decline re-uses the id, `ask` + 1; a trigger aborts any
+UPDATE). A leg is in the state of its newest row: `asked` (written before the
+provider is called; a failed write refuses the tender), `captured`, `unknown`,
+`declined`, `settled` (written inside `CompleteSale`'s own transaction with the
+sale id), `reversing`, `reversed`, `reverse_failed`, `warned`, `resolved`.
+`amount_minor` is the exact captured amount including any reader tip;
+`transaction_ref` is the provider's reference in full and `reader_ref` the
+reader (no card number, expiry or CVV is stored). After a restart, boot
+(`pages.ReconcilePaymentLegs`) returns a `captured` non-tap leg that has no
+sale, appends `warned` with reason `tap_charged_no_sale` to a captured
+tap/phone leg (ADR-0136 Decision 9.2, ut-docs#7028: the customer was charged and
+there is no sale; never refunded or sent to the provider, no attempt change; if
+no read shows a tap and either the attempt row or the plugin list could not be
+read it stays `captured` and the next boot decides), and warns
+`asked`/`unknown`/`reversing` legs without refunding or re-sending them, except an
+`asked`/`unknown` tap leg whose `payment_attempts` row is already decided
+(`resolved_not_charged`, `cancelled`, `declined`, or `approved` with reason
+`charged_no_sale`): that leg gets `warned` and `resolved` (reason `attempt_settled`) in
+one transaction and is not listed (ut-docs#7027). Chains
+whose newest state is `settled|reversed|declined|resolved` are deleted after 90
+days; `warned` and `reverse_failed` never are. Never in sync or the cloud
+roster.
+
+A provider **refund** is a leg too (ADR-0136 Decision 9.8, ut-docs#7041): its
+`request_id` is `refund:<original sale id>:<method>:<refund request id>` (the
+refund's provider idempotency key; a refund with no request id gets a minted
+one), so it never collides with an authorize id and the original sale is read
+from the key (`data.RefundLegKey` / `RefundLegOriginalSale`). `asked` is written
+before the refund hook (fail closed), `captured` on approval with the plugin's
+`transaction_ref` when it reports one, `unknown`/`declined` on a provider
+answer (the cashier's retry re-asks under the same key, `ask` + 1), and `settled`
+inside the return sale's `CompleteSale` transaction. If the return does not
+commit after the provider refunded, `/api/refund` appends `warned` with reason
+`refund_no_return` at once, and boot does the same for a `captured` refund leg;
+a refund leg is never reversed, re-sent or re-recorded. A key already `captured`, `warned`
+or `resolved` is refused before the provider is asked. Cash and hookless
+refunds write nothing. No migration: `refund_no_return` is a reason on the
+existing `captured -> warned` move.
+
+*Attention list, Retry and Resolve (ut-docs#6653 slice 3, Decision 9.6; no
+migration, every move is an INSERT in the 9.2 set).* A manager (permission
+`refund`) sees the legs whose newest row is `reverse_failed` or `warned`, oldest
+first, in the Settings -> Payments card "Payments needing attention"
+(`GET /ui/settings/payment-attention`, an empty fragment for anyone else and
+when the list is empty) and in `GET /api/pay/attempts/attention`, which gains
+`legs` and `legs_count` beside the unchanged `attempts`/`count` (`request_id`,
+`method`, `amount_minor`, `currency`, `state`, `reason`, masked
+`transaction_ref`, `at`; a leg has no sale id). A payment is described once
+(ut-docs#7025): a leg whose `request_id` is a listed attempt's key is left out
+of `legs` (and of `legs_count`) and appears under `attempts` with an additive
+`leg_state` (`warned`/`reverse_failed`). A tap leg whose attempt needs attention
+is one card row too: its Resolve posts a `decision` (+ optional `reason`) and
+settles the attempt by the same core as `.../attention/resolve`
+(`settleAttentionAttempt`: broker first, no silent "not charged", a reason
+without the broker), then appends `resolved`/`manager_resolved`, with one
+`tap_resolve` audit (`source: settings_card`, `leg_state`) and no
+`payment_leg_resolve`. A decision-less Resolve of such a row is refused (409
+`choose_outcome`); a decision on a leg with no open attempt is refused (409
+`attempt_settled`); the journal write failing after the settle is logged, the
+card says so and the leg stays listed as a plain row.
+A `warned`/`tap_charged_no_sale` leg (ut-docs#7028) is one card row with one
+action: its Resolve posts `decision=charged_refund_at_provider`, with no broker
+call (core confirmed the charge before `captured`) and no network. It stamps
+the `approved` attempt's reason `charged_no_sale` (`PaymentAttemptRepo.
+MarkChargedNoSale`, state unchanged, idempotent; no attempt row = journal-only
+close), appends `resolved`/`manager_resolved`, then writes one `tap_resolve`
+audit (`outcome: charged_no_sale`, `mode: core_confirmed`, `context:
+captured_no_sale`, `source: settings_card`). `not_charged` and no decision are
+refused (409). The tap gate is not shut while it is listed. It appears once in
+the JSON under `legs` with `reason: tap_charged_no_sale`.
+**Retry** (`POST /api/pay/legs/retry`, `reverse_failed` only, fresh manager PIN,
+audited `payment_leg_retry`) appends a `reversing` row (`PaymentLegJournalRepo.
+BeginRetry`, which refuses every other state, so a second Retry while one is
+in flight is refused and a journal that cannot be written sends nothing), then
+sends exactly one reversal from the row's own amount, tip, reference and reader
+on a detached context, then appends `reversed`, or `reverse_failed` with reason
+`reversal_failed` / `no_refund_plugin` (no plugin heard the refund: never
+`reversed`). n is the number of `reversing` rows of the leg, so the first Retry
+is 2: the event id is `reversal:<id>:<n>` and the tap broker key
+`refund:reversal:<id>:<n>`. A live reversal always sends `reversal:<id>` and
+`:1`, whatever the journal holds, so a re-send of a timed-out first send keeps
+the provider's dedupe. A `warned` leg is never re-sent. On an additional till a
+refused tap reversal writes `reversing` then `reverse_failed` (reason
+`main_till_only`), sends nothing, and Retry there answers 409.
+**Resolve** (`POST /api/pay/legs/resolve`, `warned` or `reverse_failed`, fresh
+manager PIN, audited `payment_leg_resolve`) appends `resolved` with reason
+`manager_resolved`; the optional one-line note (200 runes) is in the audit only.
+It calls no provider. One Retry or Resolve per leg runs at a time (the tap
+resolve's in-flight guard, same key space), the durable backstop being
+`BeginRetry`.
+
 **`payment_attempts`** (migration 111; ut-docs#6455, ut-docs#6795, ADR-0198
 §6.8) is core's till-local record of one card-present (Tap to Pay) attempt,
 keyed by the authorize request id. States: `pending` (written before the
@@ -123,7 +217,10 @@ except a retry of the register's own locked leg. A manager (permission
 `refund`) lists them with `GET /api/pay/attempts/attention` and settles one by
 key with `POST /api/pay/attempts/attention/resolve` (`decision`
 `not_charged` | `charged_refund_at_provider`, fresh PIN, broker asked first,
-audited as `tap_resolve` with `context: needs_attention`); the cashier
+audited as `tap_resolve` with `context: needs_attention`; success also appends
+`resolved` to the key's `warned`/`reverse_failed` journal leg and the answer
+gains `leg_resolved`, a journal failure being logged and leaving the leg listed
+without undoing the settle, ut-docs#7025); the cashier
 register's live locked leg is excluded and not resolvable there (its sale
 screen owns it), while a self-order kiosk's or table-QR basket's locked leg is
 listed and resolvable (it gates the cashier and has no staff panel). No migration: `reason` is

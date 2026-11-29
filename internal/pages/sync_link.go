@@ -80,6 +80,12 @@ func newSyncLinkHub(d *common.Deps, cfg fleetlink.Config, adminRepo *data.SyncAd
 				pin := c.Pin()
 				h.TLSPin, h.NextPin = &pin, c.NextPin()
 			}
+			// ut-docs#6538 phase 2: an additional till may send a sale to a
+			// paired phone through this main, only while phone pairing is on;
+			// an older main advertises nothing, so no relayed reader is offered.
+			if d.ReaderPay != nil && d.ReaderPay.RelayOffered(ctx) {
+				h.ReaderRelay = true
+			}
 			return h
 		},
 		// The key served next during a rotation, for the reader hello
@@ -181,13 +187,15 @@ func applyReportedTillName(tills *data.TillsRepo, registers *data.POSRepo, unusa
 		return
 	}
 	logging.L().Infof("sync link: till %s now reports the name %q", tillID, name)
-	regID, err := registers.EnrolledRegisterID(ctx, tillID)
+	// ut-docs#7098: the register_devices link first, the till_enrolled audit
+	// row as before for a till enrolled earlier. A rename never creates a row.
+	link, ok, err := registers.RegisterByTill(ctx, tillID)
 	if err != nil {
 		logging.L().Warnf("sync link: find register of till %s: %v", tillID, err)
 		return
 	}
-	if regID != "" {
-		renameRegisterAfterTill(ctx, registers, regID, name)
+	if ok && link.RegisterID != "" {
+		renameRegisterAfterTill(ctx, registers, link.RegisterID, name)
 	}
 }
 

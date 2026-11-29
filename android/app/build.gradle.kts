@@ -145,6 +145,9 @@ val stripeTerminalVersion = "6.0.0"
 android {
     namespace = "com.universaltill.pos"
     compileSdk = 36
+    // ut-docs#6935: pinned, AGP's default NDK is not installed in CI. Keep in sync
+    // with the `sdkmanager ndk;` lines in android-ci.yml, release.yml, play-publish.yml.
+    ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "com.universaltill.pos"
@@ -255,7 +258,12 @@ android {
         // only; Play App Signing re-signs with the app key (#6395).
         create("play") {
             dimension = "abi"
-            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+            ndk {
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+                // ut-docs#6935: ship the native symbol table in the bundle so Play
+                // can symbolicate native crashes (check-aab.sh asserts it).
+                debugSymbolLevel = "SYMBOL_TABLE"
+            }
             versionCode = baseVersionCode * 10 + 5
             buildConfigField("String", "INSTALL_CHANNEL", "\"play\"")
             buildConfigField("String", "UPDATE_APK_URL", "\"\"")
@@ -312,6 +320,18 @@ android {
     }
 
     buildTypes {
+        // ut-docs#7327: the DEBUG build installs side by side with the shop's
+        // real release app (com.universaltill.pos), never over it: a different
+        // application id, so a different data dir, FileProvider authorities
+        // (${applicationId}.updates / .captures) and launcher entry, and a
+        // distinct label (src/debug/AndroidManifest.xml). Release, play and
+        // sideload variants are untouched. The debug key differs from the
+        // release key, so a same-id install would be refused or force an
+        // uninstall that wipes the till's data.
+        debug {
+            applicationIdSuffix = ".sbs"
+            versionNameSuffix = "-sbs"
+        }
         release {
             isMinifyEnabled = false
             // Unconfigured (no ANDROID_KEYSTORE_* env vars — the local/dev
@@ -490,6 +510,10 @@ val generateAar =
             // exact flags, both producing full function-name+file:line
             // stacks. The bug-report feature (which captures Go panics) is
             // unaffected.
+            // ADR-0229 Decision 6 (ut-docs#7327 review I5): the `release` tag makes
+            // tse.ReleaseBuild true and the TSE simulator/driver packages fail to
+            // compile. Every AAR this build produces is a shippable build.
+            "-tags", "release",
             "-ldflags", "-X github.com/universaltill/universal-till/internal/buildinfo.Channel=sideload -X github.com/universaltill/universal-till/internal/buildinfo.ChannelStamp=ut-channel:sideload -X github.com/universaltill/universal-till/internal/buildinfo.Version=$goVersionForLdflags -X github.com/universaltill/universal-till/internal/buildinfo.BuildDate=$buildDate$marketplaceKeyLdflag -s -w",
             "-o", "android/app/libs/unitill-mobile.aar",
             "./mobile",
