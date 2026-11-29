@@ -107,9 +107,15 @@ func closeFiscalSignJournal(ctx context.Context, d *common.Deps, saleID string) 
 // raiseFiscalSignedNoSale raises the keyed Problems item. No compliance claim
 // (ADR-0040): it says what happened and what to keep.
 func raiseFiscalSignedNoSale(e data.FiscalSignEntry) {
+	// Only an approved answer is known to be signed; a timeout or error may
+	// still have been signed by the TSE, so the text says "may have been".
+	signed := "was signed by the TSE"
+	if e.Outcome != "" && e.Outcome != "approved" {
+		signed = "may have been signed by the TSE"
+	}
 	logging.L().WarnProblemf(fiscalSignedNoSaleProblemPrefix+e.SaleID,
-		"fiscal signing: %s %s (%d %s) was signed by the TSE but the till could not save it (%s); no sale, no receipt; the payment was returned; keep this record for your tax adviser (ADR-0044 D1, ut-docs#7021)",
-		e.SaleType, e.SaleID, e.AmountMinor, e.Currency, fiscalSignJournalReasonText(e))
+		"fiscal signing: %s %s (%d %s) %s but the till could not save it (%s); no sale, no receipt; the till did not sign it again; keep this record for your tax adviser (ADR-0044 D1, ut-docs#7021)",
+		e.SaleType, e.SaleID, e.AmountMinor, e.Currency, signed, fiscalSignJournalReasonText(e))
 }
 
 func fiscalSignJournalReasonText(e data.FiscalSignEntry) string {

@@ -217,8 +217,9 @@ var demoDeniedRoutes = map[string]bool{
 	// ut-docs#6653: payment legs needing attention (Retry, Resolve); a demo till
 	// takes no card. The lazy-loaded GET list stays allowed: it is read-only and
 	// empty on a demo till, and a refusal would show an orphan line in Settings.
-	"POST /api/pay/legs/retry":   true,
-	"POST /api/pay/legs/resolve": true,
+	"POST /api/pay/legs/retry":              true,
+	"POST /api/pay/legs/resolve":            true,
+	"POST /api/fiscal/sign-journal/handled": true, // ut-docs#7021
 	// ut-docs#6538: a phone card reader's progress and cancel; a demo till has no readers.
 	"GET /ui/pay/tap/remote":      true,
 	"POST /pay/tap/remote/cancel": true,
@@ -647,27 +648,28 @@ var demoAllowedRoutes = map[string]bool{
 	"GET /ui/backup-copy-chip":     true, // ut-docs#5071; reads two settings
 	// ut-docs#5066: read-only partials of the cloud backup (local settings
 	// only; empty on an unpaired demo till).
-	"GET /ui/backup-cloud-card":            true,
-	"GET /ui/backup-cloud-restore/status":  true,
-	"GET /ui/offsite-nextstep":             true,
-	"GET /ui/settings/language-install":    true, // ut-docs#4477; reads local settings only
-	"GET /ui/settings/payment-attention":   true, // ut-docs#6653; read-only list, empty on a demo till
-	"GET /ui/shop-currency-chip":           true, // ut-docs#4539; local settings read only
-	"GET /ui/diagnostics-chip":             true,
-	"GET /ui/fiscal-chip":                  true,
-	"GET /ui/main-till-status":             true,
-	"GET /ui/net-status":                   true,
-	"GET /ui/join-notice":                  true, // ut-docs#2721; always empty in the demo (no LAN browse)
-	"GET /ui/pairing-notice":               true,
-	"GET /ui/shop-name-notice":             true, // ut-docs#3114
-	"GET /ui/replaced-banner":              true, // ut-docs#5058: read-only banner, empty unless replaced
-	"GET /ui/move-approval-notice":         true, // ut-docs#5127: read-only banner, empty unless a move waits
-	"GET /ui/plugin-buttons":               true,
-	"GET /ui/slot/{slot}":                  true, // ut-docs#3872: core pages' content-slot placeholders; a demo installs no plugins, so it answers empty (panel actions post to /plugin/..., denied above)
-	"GET /ui/slot/{slot}/{plugin}/{entry}": true, // ut-docs#3946: one Settings plugin section's panel; read-only like the route above, and 404 in a demo (no plugins installed)
-	"GET /ui/report-archive-chip":          true,
-	"GET /ui/subscription-chip":            true, // ut-docs#2569, beside GET /api/entitlement
-	"GET /ui/sync-chip":                    true,
+	"GET /ui/backup-cloud-card":              true,
+	"GET /ui/backup-cloud-restore/status":    true,
+	"GET /ui/offsite-nextstep":               true,
+	"GET /ui/settings/language-install":      true, // ut-docs#4477; reads local settings only
+	"GET /ui/settings/payment-attention":     true, // ut-docs#6653; read-only list, empty on a demo till
+	"GET /ui/settings/fiscal-sign-attention": true, // ut-docs#7021; read-only list, empty on a demo till
+	"GET /ui/shop-currency-chip":             true, // ut-docs#4539; local settings read only
+	"GET /ui/diagnostics-chip":               true,
+	"GET /ui/fiscal-chip":                    true,
+	"GET /ui/main-till-status":               true,
+	"GET /ui/net-status":                     true,
+	"GET /ui/join-notice":                    true, // ut-docs#2721; always empty in the demo (no LAN browse)
+	"GET /ui/pairing-notice":                 true,
+	"GET /ui/shop-name-notice":               true, // ut-docs#3114
+	"GET /ui/replaced-banner":                true, // ut-docs#5058: read-only banner, empty unless replaced
+	"GET /ui/move-approval-notice":           true, // ut-docs#5127: read-only banner, empty unless a move waits
+	"GET /ui/plugin-buttons":                 true,
+	"GET /ui/slot/{slot}":                    true, // ut-docs#3872: core pages' content-slot placeholders; a demo installs no plugins, so it answers empty (panel actions post to /plugin/..., denied above)
+	"GET /ui/slot/{slot}/{plugin}/{entry}":   true, // ut-docs#3946: one Settings plugin section's panel; read-only like the route above, and 404 in a demo (no plugins installed)
+	"GET /ui/report-archive-chip":            true,
+	"GET /ui/subscription-chip":              true, // ut-docs#2569, beside GET /api/entitlement
+	"GET /ui/sync-chip":                      true,
 	// Catalogue browse and edit, Designer, buttons, categories, modifiers,
 	// option sets, inventory, tax codes (form edits; uploads are blocked by
 	// the multipart file filter).

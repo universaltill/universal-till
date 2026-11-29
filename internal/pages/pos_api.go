@@ -875,8 +875,8 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	// without a sale row (abandon, a definitive voucher refusal, a commit
 	// refusal) is decided before a signer may have signed, so after a
 	// dispatched ask the tender has two outcomes: recorded, or refused on
-	// cannot-sign (ADR-0136). A failing CompleteSale is the one known gap
-	// (tracked on ut-docs#7021).
+	// cannot-sign (ADR-0136). A failing CompleteSale after the ask keeps the
+	// signer's answer as a "signed, no sale" journal row (ut-docs#7021).
 	//
 	// The sale id must exist BEFORE the first voucher reservation (it is the
 	// idempotency key, see below) and pos.CompleteSale honours a pre-set id.
@@ -1024,6 +1024,9 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	// a human instead.
 	if signRes.Outcome == fiscalSignCannotSign {
 		why = "tender refused (fiscal signer answered cannot-sign)"
+		// Nothing was signed: drop the asked row, or boot would report a false
+		// "signed by the TSE" item (ut-docs#7021).
+		closeFiscalSignJournal(detached, d, saleInput.SaleID)
 		// The reversed authorizes are spent: the kept basket's next tender
 		// must mint fresh idempotency keys, or a provider deduping on the
 		// old key could replay an approval whose money was just returned.

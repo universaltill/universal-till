@@ -19,7 +19,7 @@ func newFiscalSignJournalDB(t *testing.T) *sql.DB {
 	}
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { db.Close() })
-	mig, err := os.ReadFile("../db/migrations/117_fiscal_sign_journal.sql")
+	mig, err := os.ReadFile("../db/migrations/136_fiscal_sign_journal.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,5 +97,56 @@ func TestFiscalSignJournal_ListAskedBeforeCutoff(t *testing.T) {
 	open, err := r.ListOpen(ctx, 10)
 	if err != nil || len(open) != 1 || open[0].SaleID != "old" || open[0].State != FiscalSignWarned || open[0].Reason != FiscalSignReasonRestart {
 		t.Fatalf("ListOpen = %+v %v, want the warned row", open, err)
+	}
+}
+
+func TestFiscalSignJournal_MarkHandledOnlyClosesOpenRows(t *testing.T) {
+	r := NewFiscalSignJournalRepo(newFiscalSignJournalDB(t))
+	ctx := context.Background()
+	if err := r.Begin(ctx, fsjEntry("s1", time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := r.MarkHandled(ctx, "s1"); err != nil || ok {
+		t.Fatalf("MarkHandled on an asked row = %v, %v; want false (not listed yet)", ok, err)
+	}
+	if err := r.MarkSignedNoSale(ctx, FiscalSignEntry{SaleID: "s1", Outcome: "approved", Reason: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := r.MarkHandled(ctx, "s1"); err != nil || !ok {
+		t.Fatalf("MarkHandled = %v, %v; want true", ok, err)
+	}
+	if ok, _ := r.MarkHandled(ctx, "s1"); ok {
+		t.Fatal("a second MarkHandled must report false")
+	}
+	if open, _ := r.ListOpen(ctx, 10); len(open) != 0 {
+		t.Fatalf("handled row still open: %+v", open)
+	}
+	if e, ok, _ := r.Get(ctx, "s1"); !ok || e.State != FiscalSignHandled || e.Outcome != "approved" {
+		t.Fatalf("handled row lost its answer: %+v ok=%v", e, ok)
+	}
+}
+
+func TestFiscalSignJournal_PruneHandledKeepsOpenAndRecent(t *testing.T) {
+	r := NewFiscalSignJournalRepo(newFiscalSignJournalDB(t))
+	ctx := context.Background()
+	for _, id := range []string{"old", "open"} {
+		if err := r.Begin(ctx, fsjEntry(id, time.Now())); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.MarkSignedNoSale(ctx, FiscalSignEntry{SaleID: id, Outcome: "approved"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := r.MarkHandled(ctx, "old"); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := r.PruneHandled(ctx, time.Now().Add(-time.Hour)); err != nil || n != 0 {
+		t.Fatalf("prune with an old cutoff = %d, %v; want 0 (row is recent)", n, err)
+	}
+	if n, err := r.PruneHandled(ctx, time.Now().Add(time.Hour)); err != nil || n != 1 {
+		t.Fatalf("prune with a future cutoff = %d, %v; want 1", n, err)
+	}
+	if _, ok, _ := r.Get(ctx, "open"); !ok {
+		t.Fatal("prune removed an open row")
 	}
 }

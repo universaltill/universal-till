@@ -291,3 +291,31 @@ func TestRefund_RetryWhileCaptured_RefusedBeforeProvider(t *testing.T) {
 		t.Fatalf("return sales = %d, want 0", n)
 	}
 }
+
+// ut-docs#7021: a provider refund (money already sent back) asks the signer
+// anyway; if the return then fails to save, the signer's answer is still kept
+// as a "signed, no sale" row, next to the refund-no-return leg.
+func TestRefund_ProviderRefundedSignedSaleFails_KeepsSignedNoSale(t *testing.T) {
+	rig := newRefCardRig(t, func(n int) string { return `"pi_1"` }, "")
+	receipt := rig.sellOne(t)
+	var saleID string
+	subscribeFiscalSignHandler(t, rig.dp, "com.test.fiscal-sign-7021-delivered", func(_ context.Context, ev plugins.Event) (json.RawMessage, error) {
+		var p fiscalSignAskPayload
+		_ = json.Unmarshal(ev.Payload, &p)
+		saleID = p.SaleID
+		return json.RawMessage(signedAnswer), nil
+	})
+	refundRespOverrides.Store(rig.dp.Db, `{"outcome":"refunded","transaction_ref":"re_123456789"}`)
+	t.Cleanup(func() { refundRespOverrides.Delete(rig.dp.Db) })
+	rig.exec(t, failReturnInsert)
+
+	rig.postRefund(t, receipt, "att-signed")
+
+	if saleID == "" {
+		t.Fatal("signer never asked")
+	}
+	e, ok, err := data.NewFiscalSignJournalRepo(rig.dp.Db).Get(context.Background(), saleID)
+	if err != nil || !ok || e.State != data.FiscalSignSignedNoSale || e.SaleType != "return" {
+		t.Fatalf("row = %+v ok=%v err=%v, want signed_no_sale/return", e, ok, err)
+	}
+}

@@ -1322,6 +1322,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// refund a provider already sent back keeps proceed-and-declare
 		// below (ADR-0146 Decision 3, ut-docs#3556).
 		if signRes.Outcome == fiscalSignCannotSign && !refundDelivered {
+			closeFiscalSignJournal(context.WithoutCancel(recordCtx), d, saleInput.SaleID) // nothing signed (ut-docs#7021)
 			common.LogAndLocalizedError(w, r, http.StatusConflict, "refund.error.fiscal_cannot_sign", "refund",
 				errors.New("fiscal signer answered cannot-sign for a refund with no money moved yet (ADR-0146)"))
 			return
@@ -1341,6 +1342,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			// and a message that says so (never the generic tender toast, which
 			// reads like nothing happened and invites a second refund).
 			warnRefundNoReturn(context.WithoutCancel(recordCtx), d, legEntry, err)
+			recordFiscalSignedNoSale(context.WithoutCancel(recordCtx), d, saleInput, signRes, actorID, err) // ut-docs#7021
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.refunded_not_recorded", "refund", err)
 			return
 		}

@@ -18,10 +18,15 @@ const (
 	FiscalSignAsked        = "asked"
 	FiscalSignSignedNoSale = "signed_no_sale"
 	FiscalSignWarned       = "warned"
+	FiscalSignHandled      = "handled" // a manager closed it; pruned after FiscalSignHandledKeep
 
 	// FiscalSignReasonRestart is the reason boot writes on a row it warns about.
 	FiscalSignReasonRestart = "restart"
 )
+
+// FiscalSignHandledKeep is how long a handled row is kept before PruneHandled
+// removes it (bounded table; the audit row stays).
+const FiscalSignHandledKeep = 90 * 24 * time.Hour
 
 // ErrFiscalSignJournalExists: the sale id was already journaled.
 var ErrFiscalSignJournalExists = errors.New("fiscal sign journal: sale already asked")
@@ -123,6 +128,28 @@ func (r *FiscalSignJournalRepo) ListAskedBefore(ctx context.Context, cutoff time
 // ListOpen returns the signed_no_sale and warned rows, oldest first.
 func (r *FiscalSignJournalRepo) ListOpen(ctx context.Context, limit int) ([]FiscalSignEntry, error) {
 	return r.list(ctx, `state IN (?, ?)`, limit, FiscalSignSignedNoSale, FiscalSignWarned)
+}
+
+// MarkHandled closes an open (signed_no_sale / warned) row for a manager. It
+// reports false when the row is not open (already handled or never listed).
+func (r *FiscalSignJournalRepo) MarkHandled(ctx context.Context, saleID string) (bool, error) {
+	res, err := r.db.ExecContext(ctx, `UPDATE fiscal_sign_journal SET state = ?, updated_at = ? WHERE sale_id = ? AND state IN (?, ?)`,
+		FiscalSignHandled, legTS(time.Now()), saleID, FiscalSignSignedNoSale, FiscalSignWarned)
+	if err != nil {
+		return false, fmt.Errorf("fiscal sign journal: mark handled %s: %w", saleID, err)
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+// PruneHandled deletes handled rows last touched before cutoff.
+func (r *FiscalSignJournalRepo) PruneHandled(ctx context.Context, cutoff time.Time) (int64, error) {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM fiscal_sign_journal WHERE state = ? AND updated_at < ?`, FiscalSignHandled, legTS(cutoff))
+	if err != nil {
+		return 0, fmt.Errorf("fiscal sign journal: prune handled: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
 }
 
 // Get returns one row.

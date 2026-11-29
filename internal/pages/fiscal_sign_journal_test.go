@@ -212,4 +212,27 @@ func TestTender_CannotSign_LeavesNoSignedNoSaleRow(t *testing.T) {
 	if n := countAuditRows(t, dp, "fiscal_signed_no_sale"); n != 0 {
 		t.Fatalf("audit rows = %d, want 0", n)
 	}
+	// ut-docs#7021 tester D1: nothing was signed, so no row may stay behind for
+	// the boot pass to turn into a false "signed by the TSE" item.
+	if n := countRows(t, dp, "SELECT COUNT(*) FROM fiscal_sign_journal"); n != 0 {
+		t.Fatalf("journal rows after a cannot-sign refusal = %d, want 0", n)
+	}
+}
+
+func TestRefund_CannotSign_LeavesNoJournalRow(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	mux, dp, _ := newRefundTestDeps(t)
+	t.Cleanup(func() { plugins.SharedBus(dp.Db).ResetSubscribers() })
+	subscribeCannotSignSigner(t, dp)
+	_, receiptNo := seedCompletedSaleForRefund(t, dp)
+	req := httptest.NewRequest(http.MethodPost, "/api/refund", strings.NewReader("receipt="+receiptNo+"&qty_0=2&method=cash"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("want 409, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if n := countRows(t, dp, "SELECT COUNT(*) FROM fiscal_sign_journal"); n != 0 {
+		t.Fatalf("journal rows after a cannot-sign refund refusal = %d, want 0", n)
+	}
 }

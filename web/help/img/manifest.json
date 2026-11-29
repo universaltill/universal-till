@@ -458,7 +458,7 @@
       "sha256": "dc0246f01147f97d3b7098edf0f615e7ac44f4ba42d10065a3058a188b1045c4"
     },
     "internal/pages/demo_mode.go": {
-      "sha256": "fa016b35eaf41341c2a7c932a0efb9c2e8006a4d691fe781d594cd1963ad4e25"
+      "sha256": "5ee9831f1bf7d101720a5e58a072a7d493bf08d5091dbb707497c7a5abfd8691"
     },
     "internal/pages/designer_page.go": {
       "sha256": "3275d2a44c5109d9991216de00ecf8f9a28b99482bb6c8ab756183f90e834b2a"
@@ -509,7 +509,13 @@
       "sha256": "d2b375c33157d90dc1231d6d46cf6c9e14c0c091a717057fbfc6793cb80b76ec"
     },
     "internal/pages/fiscal_sign_hook.go": {
-      "sha256": "79a7fe770b209ba8ae6a064175bbde8534d4ab0b82201410583acc3821d987dc"
+      "sha256": "2813563e13b9fd561ec5c74aafb8241939c45f2c2edae43f3ff0241656c67bd7"
+    },
+    "internal/pages/fiscal_sign_journal.go": {
+      "sha256": "77d5114956cd01ba2415adb87bb8a0008a4e2a4dee291eda9fc6bf9be8597715"
+    },
+    "internal/pages/fiscal_sign_journal_reconcile.go": {
+      "sha256": "7b7c5f645364cfd393ddde6849b9adcf30ce67bfa3f16adeaaa58ab3aa04aa3c"
     },
     "internal/pages/fiscal_sign_reconcile.go": {
       "sha256": "337d23ac1d4b64f6020961784facfb028a2d0afd2873a3d944f4f0eec998d512"
@@ -545,7 +551,7 @@
       "sha256": "6513af8fb077b43d75b08e4e20fa46b6c592b16a408a43c9c3d9ebbab50bf6dd"
     },
     "internal/pages/init.go": {
-      "sha256": "f12346f08941d3aeb7fccb7b121669b68bda463b9b1ebd7fb6db94782bca3607"
+      "sha256": "520d283390851e7f793624caa553b457dab8da6ba6f6cc0a35e36e0cdc284f41"
     },
     "internal/pages/init_kiosk_detect.go": {
       "sha256": "be34af4a3ef986ee2d40915215e6464fe96d47e79f42382fa718ada07c4eed68"
@@ -1841,7 +1847,7 @@
       "sha256": "201f47fb9135eb173ce6aee03e1d7e3ca13283cacc471b926c0a24a2a6db3575"
     },
     "web/ui/pages/settings.html": {
-      "sha256": "fdb30b28e790a85b78a7ada58bddfbad602ce8434a0bd9d4a45b7343d002f863"
+      "sha256": "7742fb2cf7e1efc0101b5b20e9c602ecaee182b1dafa82bb218ddcb82e4925f4"
     },
     "web/ui/pages/setup.html": {
       "sha256": "34625a8c8af20297b2fd6a13b2fa83953f853736170f9e8617f2ccf207d4562d"
@@ -1965,6 +1971,9 @@
     },
     "web/ui/partials/fiscal_chip.html": {
       "sha256": "dfad865ab39d9c96c4ccce872ccf0987cf2ed8cb8c7c4b83ee38c5a7361482b7"
+    },
+    "web/ui/partials/fiscal_sign_attention.html": {
+      "sha256": "fc925c17f5a472ee1404906576c6ef8b9c4da24bb40e8f3d1f4c0a2f256fd6cc"
     },
     "web/ui/partials/gift_voucher_popup.html": {
       "sha256": "e3a5a5de533e904debdfe702bd904e32ef3136d852847a61513380b2a5b2f294"

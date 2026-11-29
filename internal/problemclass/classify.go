@@ -66,6 +66,9 @@ const (
 	KnownChecksumMismatch  Known = "checksum_mismatch"
 	KnownPluginExit        Known = "plugin_exit"
 	KnownNoCatalogSnapshot Known = "no_catalog_snapshot"
+	// KnownFiscalSignedNoSale: a fiscal.sign.ask was dispatched but the sale
+	// could not be saved (ut-docs#7021).
+	KnownFiscalSignedNoSale Known = "fiscal_signed_no_sale"
 )
 
 // Class is the classification of one problem.
@@ -91,6 +94,7 @@ var knownRules = []knownRule{
 	{KnownChecksumMismatch, []string{"checksum mismatch"}, AreaPlugins},
 	{KnownPluginExit, []string{"module closed with exit_code(", "wasm handler: exit code"}, AreaPlugins},
 	{KnownNoCatalogSnapshot, []string{"no catalog snapshot"}, AreaPlugins},
+	{KnownFiscalSignedNoSale, []string{"by the tse but the till could not save it"}, AreaPayments},
 }
 
 type areaRule struct {

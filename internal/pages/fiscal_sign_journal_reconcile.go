@@ -44,6 +44,11 @@ func ReconcileFiscalSignJournal(ctx context.Context, d *common.Deps, startedAt t
 		}
 		warned++
 	}
+	if n, err := repo.PruneHandled(ctx, time.Now().Add(-data.FiscalSignHandledKeep)); err != nil {
+		logging.L().Warnf("fiscal signing: boot pass could not prune handled sign journal rows: %v (ut-docs#7021)", err)
+	} else if n > 0 {
+		logging.L().Infof("fiscal signing: boot pass pruned %d handled sign journal rows (ut-docs#7021)", n)
+	}
 	rows, err := repo.ListOpen(ctx, fiscalSignJournalScanMax)
 	if err != nil {
 		logging.L().Errorf("fiscal signing: boot pass could not list open sign journal rows: %v (ut-docs#7021)", err)
