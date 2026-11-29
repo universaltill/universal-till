@@ -30,6 +30,7 @@ import (
 	"github.com/universaltill/universal-till/internal/db"
 	"github.com/universaltill/universal-till/internal/discovery"
 	"github.com/universaltill/universal-till/internal/enroll"
+	"github.com/universaltill/universal-till/internal/lanandroid"
 	"github.com/universaltill/universal-till/internal/lantls"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/netaccess"
@@ -549,6 +550,18 @@ func Run(ctx context.Context) error {
 		_, replaced := enroll.ReplacedState(ctx, discoverySettings)
 		return replaced
 	})
+	// ADR-0228 (ut-docs#7327): an Android till advertises only while its LAN
+	// server setting is ON (marker and database value agree); desktop/Pi are
+	// unchanged.
+	//
+	// The embedded Android shell (package mobile) opts in through the
+	// environment, like UT_LAN_GATE; nothing else ever sets it, so desktop,
+	// Pi and iOS keep exactly their previous behaviour.
+	lanandroid.SetEnabled(os.Getenv("UT_ANDROID_LAN_RULES") == "1")
+	if lanandroid.Enabled() {
+		lanandroid.SetBoundOpen(listenIsAllInterfaces(cfg.ListenAddr))
+		discoveryRoleCheck = discovery.GateOnLANServer(discoveryRoleCheck, lanandroid.EffectiveNow)
+	}
 	discoveryAdvertiser := discovery.NewAdvertiser(discoverySettings, discoveryRoleCheck, listenPort(cfg.ListenAddr))
 	netaccess.StartService("mDNS advertising", func() { discoveryAdvertiser.Start(bgCtx, &wg) })
 
@@ -608,6 +621,13 @@ func Run(ctx context.Context) error {
 	var onRevoked func(context.Context) error
 	if deps != nil {
 		onRevoked = deps.ReloadPlugins
+	}
+	if lanandroid.Enabled() {
+		// ADR-0228 Decision 4: tell the Kotlin shell Go's LAN answer so it
+		// holds (or releases) its locks; on every start, including the
+		// in-process restart a flip causes. A missing shell is a no-op.
+		lanandroid.SyncLanMode()
+		log.Infof("lan access: %s", lanandroid.KeepAwakeDiagnosticsLine())
 	}
 	startErr := server.Start(bgCtx, cfg, mux, catalogRepo, database.DB, supervisor, onRevoked, &wg)
 	fileLostMu.Lock()
@@ -728,6 +748,16 @@ func listenPort(addr string) int {
 		return 8080
 	}
 	return port
+}
+
+// listenIsAllInterfaces reports whether addr binds every IPv4 interface
+// (0.0.0.0, or an empty host), as opposed to loopback or one address.
+func listenIsAllInterfaces(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	return host == "" || host == "0.0.0.0"
 }
 
 // bootstrapPluginDirectories creates required plugin cache directories

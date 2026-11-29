@@ -166,6 +166,11 @@ var demoDeniedRoutes = map[string]bool{
 	// ut-docs#6955: network access of the host machine, not a demo concern.
 	"GET /ui/settings/lan-access":   true,
 	"POST /api/settings/lan-access": true,
+	// ADR-0228 (ut-docs#7327): the Android switch's one-time notice, same.
+	"POST /api/settings/lan-access/notice-dismiss": true,
+	// ADR-0228 Decision 4: the keep-awake card and its battery-settings action.
+	"GET /ui/settings/lan-access/keep-awake":         true,
+	"POST /api/settings/lan-access/battery-settings": true,
 	// Translate mode (ut-docs#4370, ADR-0160 §7): a manager tool that links
 	// every string into Weblate and writes shop overrides. A public demo
 	// visitor gets neither the mode nor its panel (translateModeAllowed

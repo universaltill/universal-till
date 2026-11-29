@@ -92,6 +92,26 @@ A joining till that asks again (for example after its app was restarted) replace
 
 The joining till then finishes joining. If you deny the request, the joining till is not told: it keeps showing **Waiting for approval…** until the request expires, 10 minutes after it was sent. It then shows **No response — the request may have been declined or it expired. Try again.** and can send a new request. The same message appears if nobody answers within 10 minutes.
 
+## Using an Android tablet as the main till
+
+An Android tablet answers nothing on the shop network until you turn it on. This is a change from earlier versions, which left the tablet open to the whole Wi-Fi: after an update, a tablet that is the main till for paired tills stays on (you see a one-time notice), and every other tablet is off.
+
+1. On the tablet, open Settings → Tills & devices and find **Allow other tills on this network**. You need to be a manager.
+2. Press the switch and read the confirmation. Turn it on only on the tablet that is the shop's main till, and only on the shop's own private Wi-Fi, never a guest or public one.
+3. Press **Turn on**. The till restarts to apply this, so finish the current sale first: the switch is refused while a sale is open. Paired tills show the main till as unreachable for a few seconds.
+
+While it is on, the control shows the tablet's Wi-Fi address, and other tills can find the tablet and ask to pair; you approve each one as usual. Turning it off restarts the till again and stops other tills reaching it. If the tablet has no Wi-Fi address, or the secure link cannot start, the control says so and no other till can connect until that is fixed.
+
+### Keep the tablet awake
+
+Other tills cannot sell if the main tablet falls asleep, so while the switch is on a card called **Keep this tablet awake** appears under it. It shows one status:
+
+- **Protected from sleep**: the tablet reports it is set up to stay awake.
+- **Not fully protected: N to fix**: something is missing. Work through the list below it.
+- **Cannot check battery settings on this tablet**: the tablet does not let the app read its battery settings (some makers lock this down). The card never says "Protected" when it cannot tell, so follow the list anyway.
+
+The list: keep the charger plugged in; let Universal Till run in the background (press **Open battery settings** and choose **Unrestricted** or **Don't optimise** for Universal Till); do not switch the screen off with the power button; stay on the shop's Wi-Fi and turn off any Wi-Fi saving mode. Some tablet brands also need auto-start and background activity allowed in their own settings. After changing something press **Check again**. A manager can press the buttons; a cashier sees the status only. If **Open battery settings** cannot open the screen, the card says so: open the tablet's Settings, then Apps, then Universal Till, then Battery.
+
 ## Using a phone as a card reader
 
 Where your shop has turned this on, a manager can pair a phone as a card reader for the main till. The phone only takes card taps: it gets no sales, items, customers or settings. A card reader pairs only to the main till (or a single standalone till), over the secure connection, never by QR code or short code. Once paired, the main till's own sales and the sales of its additional tills can all be paid on it.

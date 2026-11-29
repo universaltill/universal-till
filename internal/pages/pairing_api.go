@@ -223,6 +223,12 @@ func registerPairingAPI(mux *http.ServeMux, d *common.Deps, svc *auth.Service, t
 			writeReaderError(w, http.StatusBadRequest, readerErrTLSRequired)
 			return
 		}
+		// ADR-0228 (ut-docs#7327): an Android main never takes a pairing
+		// request over cleartext from the network, so no till can pair there
+		// without a pin. Checked before anything is stored or read.
+		if refusePlainLANOnTablet(w, r) {
+			return
+		}
 		// ut-docs#4411: plain HTTP closes once every till is pinned.
 		if refusePlainSyncWhenClosed(w, r, tillsRepo) {
 			return

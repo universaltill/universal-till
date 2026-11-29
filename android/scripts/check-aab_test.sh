@@ -39,6 +39,10 @@ N: android=http://schemas.android.com/apk/res/android
           A: http://schemas.android.com/apk/res/android:name(0x01010003)="com.universaltill.pos.install_channel"
           A: http://schemas.android.com/apk/res/android:value(0x01010024)="play"
 XML
+    if [ -n "${STUB_BATTERY_PERM:-}" ]; then
+      echo '      E: uses-permission'
+      echo '        A: http://schemas.android.com/apk/res/android:name(0x01010003)="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"'
+    fi
     ;;
 esac
 exit 0
@@ -87,6 +91,11 @@ run_case "only arm64 symbols fail, naming armeabi-v7a" 1 "no native debug symbol
 
 make_aab "${WORK}/d.aab" "${SYM}/arm64-v8a/libgojni.so.dbg" "${SYM}/armeabi-v7a/libgojni.so.dbg"
 run_case "symbols as .so.dbg are accepted" 0 "-" "${WORK}/d.aab"
+
+# ADR-0228 Decision 4 (ut-docs#7327 review N8): Play restricts the
+# battery-optimisation exemption permission; a bundle that declares it fails.
+STUB_BATTERY_PERM=1 run_case "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS in a Play bundle fails" 1 "manifest declares REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" "${WORK}/a.aab"
+run_case "no battery-exemption permission passes" 0 "no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" "${WORK}/a.aab"
 
 if [ "${FAIL_COUNT}" -gt 0 ]; then echo "check-aab_test: ${FAIL_COUNT} case(s) failed"; exit 1; fi
 echo "check-aab_test: all cases passed"

@@ -426,6 +426,7 @@ var backgroundPollPaths = map[string]bool{
 	"/ui/tills/reader-requests":       true, // card reader requests, every 3 s (ut-docs#6538)
 	"/ui/pay/tap/remote":              true, // phone card reader progress, every 1 s while a tap runs (ut-docs#6538)
 	"/ui/settings/window-mode-status": true,
+	"/ui/settings/lan-access":         true, // Android main-till switch: polls every 3 s while the server restarts (ADR-0228, ut-docs#7327)
 	"/api/sync/pair-status":           true,
 	// Renew panel's QR re-check, every 20 s for ≤10 min (ut-docs#4286): an
 	// open QR must not keep an untouched till signed in.
