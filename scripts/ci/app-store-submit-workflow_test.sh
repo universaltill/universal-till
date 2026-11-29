@@ -22,12 +22,15 @@ check() { # check <file> -> prints FAIL lines (comment lines are ignored)
   grep -qE '^    environment: app-store-review$' "$f" || echo "FAIL:not in the app-store-review environment"
   grep -qE '^    runs-on: ubuntu-latest$' "$f" || echo "FAIL:not ubuntu-latest"
   grep -qiE 'self-hosted|homelab' "$f" && echo "FAIL:self-hosted runner"
-  awk '/^      dry_run:/{f=1} f&&/default:/{print $2; exit}' "$f" | grep -qx 'true' || echo "FAIL:dry_run does not default to true"
-  if grep -E '^ *(- )?uses: ' "$f" | grep -vqE 'uses: [^@ ]+@[0-9a-f]{40}( |$)'; then echo "FAIL:an action is not pinned to a SHA"; fi
+  dflt="$(awk '/^      dry_run:/{f=1} f&&/default:/{print $2; exit}' "$f")"
+  [ "$dflt" = "true" ] || echo "FAIL:dry_run does not default to true"
+  uses="$(grep -E '^ *(- )?uses: ' "$f" || true)"
+  if grep -vqE 'uses: [^@ ]+@[0-9a-f]{40}( |$)' <<<"$uses"; then echo "FAIL:an action is not pinned to a SHA"; fi
   grep -qE '^  contents: read$' "$f" || echo "FAIL:permissions not contents: read"
   grep -qE '^  [a-z-]+: write$' "$f" && echo "FAIL:a write permission"
   # shellcheck disable=SC2016
-  awk '/^ *run: *\|/{r=1;next} r&&/^      - /{r=0} r' "$f" | grep -qF '${{ secrets.' && echo "FAIL:secrets expanded inside run:"
+  runs="$(awk '/^ *run: *\|/{r=1;next} r&&/^      - /{r=0} r' "$f")"
+  grep -qF '${{ secrets.' <<<"$runs" && echo "FAIL:secrets expanded inside run:"
   grep -qF 'chmod 600' "$f" || echo "FAIL:key not chmod 600"
   awk '/^      - name: /{ if (b ~ /if: always\(\)/ && b ~ /rm -rf/ && b ~ /private_keys/) ok=1; b=$0; next } {b=b "\n" $0} END{ if (b ~ /if: always\(\)/ && b ~ /rm -rf/ && b ~ /private_keys/) ok=1; exit ok?0:1 }' "$f" || echo "FAIL:no always() key removal"
   grep -qE 'store-release:allow' "$f" && echo "FAIL:carries a store-release:allow marker before the owner opens the store"
@@ -38,7 +41,8 @@ real="$(check "$WF")"
 if [ -z "$real" ]; then echo "ok   - ${WF} passes every check"; else echo "$real" >&2; fails=$((fails + 1)); fi
 mut() { # mut <name> <sed expr> <expected message>
   sed -E "$2" "$WF" >"$t/m.yml"
-  if check "$t/m.yml" | grep -qF "$3"; then echo "ok   - mutation caught: $1"; else echo "FAIL - mutation survived: $1" >&2; fails=$((fails + 1)); fi
+  out="$(check "$t/m.yml")"
+  if grep -qF "$3" <<<"$out"; then echo "ok   - mutation caught: $1"; else echo "FAIL - mutation survived: $1" >&2; fails=$((fails + 1)); fi
 }
 mut dry-run-default 's/^(        default: )true$/\1false/' 'dry_run does not default'
 mut env-removed 's/^    environment: app-store-review$//' 'app-store-review environment'
