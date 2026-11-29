@@ -45,4 +45,11 @@ class ScreenAwakeLogicTest {
     fun nothingRemainsOnceTheTimeoutHasPassed() {
         assertEquals(0L, ScreenAwakeLogic.remainingMs(15, 0, 99 * min))
     }
+
+    @Test
+    fun aMainTillWithTheLanRoleOnNeverDropsTheScreenFlag() {
+        // ADR-0228 Decision 4: on Android 14+ no Wi-Fi lock holds with the screen off.
+        assertEquals(0, ScreenAwakeLogic.effectiveMinutes(15, lanModeOn = true))
+        assertEquals(15, ScreenAwakeLogic.effectiveMinutes(15, lanModeOn = false))
+    }
 }

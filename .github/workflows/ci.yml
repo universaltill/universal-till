@@ -219,6 +219,10 @@ jobs:
         run: bash scripts/ci/guard-pipefail-grep-q.sh
       - name: pipefail early-exit reader guard regression test
         run: bash scripts/ci/guard-pipefail-grep-q_test.sh
+      - name: No release build links the TSE driver or simulator, and every release build sets the release tag (ADR-0229, ut-docs#7327)
+        run: bash scripts/ci/guard-tse-driver-tags.sh
+      - name: TSE driver-tag guard regression test
+        run: bash scripts/ci/guard-tse-driver-tags_test.sh
       - name: Data-access policy guard
         run: bash scripts/ci/guard-data-access.sh
       - name: Data-access policy guard regression test
@@ -592,6 +596,19 @@ jobs:
           GOMODCACHE: ${{ runner.temp }}/gomodcache
           GOCACHE: ${{ runner.temp }}/gobuildcache
         run: go build ./...
+      - name: Test the TSE driver and simulator behind their build tags and prove a release build refuses them (ADR-0229 Decision 6)
+        env:
+          GOMODCACHE: ${{ runner.temp }}/gomodcache
+          GOCACHE: ${{ runner.temp }}/gobuildcache
+        run: |
+          go vet -tags 'tsecryptovision tsesim' ./internal/fiscal/tse/... ./internal/tseshell/...
+          go test -count=1 -race -tags 'tsecryptovision tsesim' ./internal/fiscal/tse/...
+          go build -tags release ./...
+          # The compile guards must bite: this type-check must FAIL.
+          if go vet -tags 'release tsesim tsecryptovision' ./internal/fiscal/tse/... 2>/dev/null; then
+            echo "::error::a release build linked the TSE simulator or driver"
+            exit 1
+          fi
       - name: Build and test the devplugins variant (ADR-0158)
         # Unsigned plugins run only in a `-tags devplugins` build; nothing
         # else compiles devplugins_on.go or its tag-gated tests.

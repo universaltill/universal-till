@@ -1078,7 +1078,8 @@ class MainActivity : SelfUpdateActivity() {
     private fun evaluateKeepAwake() {
         awakeHandler.removeCallbacks(awakeExpiry)
         if (!activityResumed) return
-        val minutes = screenAwakeMinutes()
+        // ADR-0228 Decision 4: the screen never drops while the LAN role is ON.
+        val minutes = ScreenAwakeLogic.effectiveMinutes(screenAwakeMinutes(), KeepAwake.lanModeOn)
         val now = SystemClock.elapsedRealtime()
         if (ScreenAwakeLogic.keepAwake(minutes, lastInteractionMs, now)) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
