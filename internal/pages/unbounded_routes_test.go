@@ -37,6 +37,10 @@ var unboundedRoutes = []struct{ pattern, why string }{
 	{"POST /api/catalog/export-save", "writes the whole catalogue to disk"},
 	{"POST /api/update/apply", "downloads, verifies and applies a self-update, then restarts"},
 	{"POST /api/setup/update-apply", "same as /api/update/apply, from the setup wizard"},
+	{"POST /api/pay/legs/resolve", "a tap row asks the payment broker (status, cancel, status: up to about 45 s) before it settles (ut-docs#7025)"},
+	{"POST /manager/pay/tap/resolve", "the sale screen's tap resolve asks the payment broker (status, cancel, status: up to about 45 s) then the native release (15 s), and returns earlier split-tender legs, before it settles (ut-docs#7029)"},
+	{"POST /pay/tap/check", "the sale screen's Check / Cancel this payment asks the payment broker (status, cancel, status, cancel, status: up to about 75 s) before it settles (ut-docs#7029 review)"},
+	{"POST /api/pay/attempts/attention/resolve", "same broker ask as the tap resolve (status, cancel, status, native release) before it settles (ut-docs#7029)"},
 	{"/api/pos/tender", "payment gate waits on a card terminal; plugins.paymentGateTimeout is 30 s (wasm_runtime.go)"},
 	{"POST /api/refund", "payment gate waits on a card terminal / fiscal device"},
 	{"POST /api/self-order/checkout", "payment gate waits on a card terminal / fiscal device"},
@@ -58,6 +62,7 @@ var timedOnPurpose = map[string]string{
 	"POST /api/sync/settings/apply":                     "till-to-till sync, not a browser request",
 	"POST /api/sync/users/apply":                        "till-to-till sync, not a browser request",
 	"POST /ui/join-notice/dismiss":                      "dismisses a banner, fast",
+	"POST /plugins/restored-secrets/dismiss":            "dismisses a banner, fast",
 	"POST /api/settings/catalog-import-barcode-default": "stores a setting, fast",
 	"/v1/install/bundles/import":                        "local marketplace stub for the plugin store, called with fetch()",
 	// Review of ut-docs#5456 (F1): export|upload|restart|install|update keywords.

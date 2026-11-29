@@ -25,6 +25,7 @@ import (
 	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/housekeeping"
 	"github.com/universaltill/universal-till/internal/httpserver"
+	"github.com/universaltill/universal-till/internal/lanaccess"
 	"github.com/universaltill/universal-till/internal/lantls"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/offsitebackup"
@@ -142,6 +143,11 @@ func (bj *BackgroundJobs) Start(ctx context.Context, wg *sync.WaitGroup) {
 	}()
 }
 
+// DeliveryNoteSweepInterval is how often the till re-checks delivery-note
+// deadlines while running (it also checks at start-up and before the order
+// screens show a note).
+const DeliveryNoteSweepInterval = 15 * time.Minute
+
 // Start boots the HTTP server and every background job it owns. wg is marked
 // Done, per job/goroutine, once each has fully exited (ctx cancelled) —
 // including this function's own graceful-shutdown goroutine — so a caller
@@ -189,6 +195,39 @@ func Start(ctx context.Context, cfg *config.Config, handler http.Handler, catalo
 					return
 				case <-ticker.C:
 					run()
+				}
+			}
+		}()
+	}
+
+	// Delivery-note erasure (ADR-0215 Decision 9, legal review R3a): the till
+	// blanks a delivery order's customer note at its deadline on its own
+	// clock. Runs at start-up (a till switched off overnight catches up at
+	// once) and every 15 minutes. Local SQL only, no network, no note text in
+	// the log.
+	if db != nil {
+		wg.Add(1)
+		go func() {
+			defer logging.RecoverAndLog("server.deliveryNotes")
+			defer wg.Done()
+			sweep := func() {
+				jobCtx, cancel := context.WithTimeout(ctx, time.Minute)
+				defer cancel()
+				if n, err := data.EraseExpiredDeliveryNotesNow(jobCtx, db); err != nil {
+					log.Printf("[DeliveryNotes] erasure failed: %v", err)
+				} else if n > 0 {
+					log.Printf("[DeliveryNotes] erased the customer notes of %d delivery orders", n)
+				}
+			}
+			sweep()
+			ticker := time.NewTicker(DeliveryNoteSweepInterval)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					sweep()
 				}
 			}
 		}()
@@ -260,6 +299,13 @@ func Start(ctx context.Context, cfg *config.Config, handler http.Handler, catalo
 	// A fallback bind may have moved the port; plugin egress must refuse
 	// the one really serving (ut-docs#2891).
 	plugins.SetTillListenAddr(actualAddr)
+	// ut-docs#6955: the desktop shell binds every interface so other tills can
+	// pair with a Mac/Windows main till, but lets only this machine in unless
+	// the shop allows other tills (internal/lanaccess). Gate first, so a
+	// refused peer never reaches the TLS handshake.
+	if os.Getenv("UT_LAN_GATE") == "1" {
+		ln = lanaccess.Wrap(ln)
+	}
 	// Same port, TLS as well as plain HTTP (ADR-0114 §7, ut-docs#2736).
 	ln = withLANTLS(srv, ln, paths.Data("tls"), cfg.Demo)
 
@@ -478,7 +524,8 @@ func diskLowOpen(now time.Time) bool {
 // runHousekeeping runs the daily device clean-up when due — or at once,
 // with each kind pruned to its minimum, when free space is below the
 // low-disk floor (ut-docs#3121) — then caps the backups' share of the free
-// space and reports a disk still below the floor. Called hourly by the
+// space, sweeps the plugin-records outbox and reports a disk still below
+// the floor. Called hourly by the
 // background loop. Failures are logged and skipped; nothing here blocks
 // selling.
 func runHousekeeping(s *housekeeping.Schedule, db *sql.DB, dbPath string, now time.Time) {
@@ -491,6 +538,10 @@ func runHousekeeping(s *housekeeping.Schedule, db *sql.DB, dbPath string, now ti
 	if s.Due(now) || low {
 		sweepHousekeeping(s, db, dbPath, now, low, usage)
 	}
+	// Plugin-records outbox sweep + Problems refresh, hourly on every till
+	// whatever its role (ut-docs#3697 review M2): the replica push step
+	// only runs while sync.primary_url is set.
+	plugins.RecordsHousekeeping(context.Background(), db, now)
 	if probeErr != nil {
 		// Unknown free space: never cap or warn on a guess, and don't
 		// keep claiming a low disk nobody can measure any more.

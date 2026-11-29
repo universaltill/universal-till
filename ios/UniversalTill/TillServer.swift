@@ -31,10 +31,13 @@ enum TillServer {
 
     /// Creates the key folders (0700, as the Go side does) and marks each
     /// isExcludedFromBackup; the flag covers everything inside, including
-    /// files the Go side writes later. Re-applied on every launch because a
+    /// files the Go side writes later. keys/ holds the off-site backup key and
+    /// fiscal/ the signing-device credential (ut-docs#6918): neither may travel
+    /// in an iCloud backup or device transfer; they are linked or set up again
+    /// on the new device. Re-applied on every launch because a
     /// restore or an OS update can drop it.
     static func excludeSecretsFromBackup(in dir: URL) throws {
-        for name in ["secrets", "tls"] {
+        for name in ["secrets", "tls", "keys", "fiscal"] {
             var folder = dir.appendingPathComponent(name, isDirectory: true)
             try FileManager.default.createDirectory(
                 at: folder, withIntermediateDirectories: true,
@@ -76,6 +79,14 @@ enum TillServer {
     static func restart() throws -> URL {
         MobileStop()
         return try start()
+    }
+
+    /// The app is in the foreground again: the till's cloud-credential
+    /// self-heal asks the cloud about the credential now instead of waiting for
+    /// a timer that did not run while the app was suspended (ut-docs#7097 T8).
+    /// Never blocks, never restarts anything; a no-op when the server is down.
+    static func notifyForeground() {
+        MobileResume()
     }
 
     /// The Go side's own view: false once app.Run has returned (e.g. the

@@ -16,6 +16,13 @@ object ScreenAwakeLogic {
 
     fun normalize(minutes: Int): Int = if (minutes in CHOICES) minutes else DEFAULT_MINUTES
 
+    /**
+     * ADR-0228 Decision 4: while this tablet serves other tills (LAN role ON)
+     * the screen never drops, because on Android 14+ no Wi-Fi lock holds with
+     * the screen off. The stored setting is left alone; only the effect changes.
+     */
+    fun effectiveMinutes(minutes: Int, lanModeOn: Boolean): Int = if (lanModeOn) 0 else minutes
+
     fun keepAwake(minutes: Int, lastInteractionMs: Long, nowMs: Long): Boolean =
         minutes == 0 || nowMs - lastInteractionMs < minutes * 60_000L
 

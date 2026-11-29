@@ -17,7 +17,6 @@ import (
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/plugins"
-	"github.com/universaltill/universal-till/internal/plugins/builtinlayouts"
 	"github.com/universaltill/universal-till/internal/taxrate"
 )
 
@@ -72,28 +71,12 @@ func saveSetupShopType(ctx context.Context, d *common.Deps, raw string) error {
 	if err := d.Settings.Set(ctx, common.KeyShopType, v); err != nil {
 		return err
 	}
-	// ut-docs#1902: shop_type=service activates the builtin Salon
-	// layout (ADR-0088) - hides Tables/Kitchen stations, relabels
-	// Items to Services. Best-effort: a failure here must never
-	// block finishing setup over a cosmetic menu personalization -
-	// the shop still works, just with the generic everything-visible
-	// menu until a later Settings save retries it.
-	// ut-docs#2006: reload unless it's a genuine no-op (no error,
-	// nothing changed) - an error still reloads, since a failed
-	// reinstall can leave the DB changed (removeBuiltin succeeded)
-	// even though Sync itself returned an error.
-	changed, err := builtinlayouts.Sync(ctx, d.Db, v)
-	if err != nil {
-		logging.L().Warnf("setup: could not sync builtin layout for shop_type %q: %v", v, err)
-	}
-	if err != nil || changed {
-		if err := d.ReloadPlugins(ctx); err != nil {
-			logging.L().Warnf("setup: could not reload plugins after shop_type layout sync: %v", err)
-		}
-	}
-	// ut-docs#3632: a retail/service shop has no eat-in, so it
-	// starts with the dine-in/takeaway choice switched off.
-	applyShopTypeOrderTypeDefault(ctx, d, v)
+	// ADR-0190: the type's template drives the menu/settings layout (a
+	// service shop's old salon layout included): rebuild it for the new type.
+	// ADR-0190: the type's template seeds its few apply-once defaults
+	// (replaces the retail/service order-type-off special case, ut-docs#3632).
+	applyShopTemplate(ctx, d, v)
+	d.ReloadTemplate(ctx)
 	return nil
 }
 
@@ -242,7 +225,12 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		data := map[string]any{
 			"countries": countries,
 			"shopTypes": setupShopTypes,
-			"errKey":    errKey,
+			// ut-docs#6332 S7: the tile group shared with the Settings pick step.
+			"shopTypeTiles": renderShopTypeTiles(w, r, shopTypeTiles(d, httpx.ResolveLocale(w, r), "")),
+			"errKey":        errKey,
+			// ut-docs#3706: optional, catalogue-driven suggestions (neutral
+			// `shop_types` field); empty when offline or nothing is published.
+			"shopTypeSuggestions": shopTypeSuggestionViews(r.Context(), d),
 			// Matches the wizard's pre-#590 default (tax-inclusive on) for the
 			// case nothing was detected — only overridden below when a country
 			// actually matches, same as the country step's own @change handler
@@ -424,6 +412,9 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		}
 		if errKey == keyCloudExpired {
 			errStep = 1 // the pairing is gone: start over
+		}
+		if errKey == "setup.error.save_failed" {
+			errStep = 7 // ut-docs#6929: retry in place, next to "Start selling"
 		}
 		data["errStep"] = errStep
 		// startStep is the step the wizard actually opens on: an error
@@ -651,6 +642,16 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			return
 		}
 
+		// ut-docs#6929: a persist failure re-renders the wizard banner on the
+		// "Start selling" step (retry in place; NeedsFirstBoot stays true until a
+		// PIN is set and ensureFirstBootAdmin reuses an existing admin) instead
+		// of a bare text/plain 500 the desktop shell shows as a dead page. The
+		// log names the step; it never carries the PIN, hash or token.
+		failSetup := func(step string, err error) {
+			logging.L().Errorf("setup wizard: %s: %v", step, err)
+			renderWizard(w, r, "setup.error.save_failed", "")
+		}
+
 		// Locale/currency/tax — same application path as /api/settings/save.
 		st := d.CurrentState()
 		// web/ui/pages/setup.html's currencyTouched only flips true on a
@@ -668,7 +669,7 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			// never blank).
 			if currencyTouched {
 				if err := d.Settings.Set(r.Context(), common.KeyCurrencyConfirmed, "true"); err != nil {
-					http.Error(w, "setup failed", http.StatusInternalServerError)
+					failSetup("persist currency confirmed", err)
 					return
 				}
 			}
@@ -737,21 +738,21 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		applyEngineConfig(r.Context(), d)
 
 		if err := d.Settings.Set(r.Context(), "store.name", storeName); err != nil {
-			http.Error(w, "setup failed", http.StatusInternalServerError)
+			failSetup("store.name", err)
 			return
 		}
 		if err := d.Settings.Set(r.Context(), "till.name", tillName); err != nil {
-			http.Error(w, "setup failed", http.StatusInternalServerError)
+			failSetup("till.name", err)
 			return
 		}
 		// Shop type (ut-docs#539, ADR-0026). On the cloud path applyCloudShop
 		// already replaced the posted value with the cloud's (ADR-0171 §4).
 		if err := saveSetupShopType(r.Context(), d, r.Form.Get("shop_type")); err != nil {
-			http.Error(w, "setup failed", http.StatusInternalServerError)
+			failSetup("shop type", err)
 			return
 		}
 		if err := d.Settings.Set(r.Context(), "setup.completed", "true"); err != nil {
-			http.Error(w, "setup failed", http.StatusInternalServerError)
+			failSetup("setup.completed", err)
 			return
 		}
 
@@ -760,7 +761,7 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		// picker is driven entirely from real `registers` rows, and without
 		// one Open Shift 500s on a FK constraint failure (ut-docs#429).
 		if _, err := posRepo.EnsureRegister(r.Context()); err != nil {
-			http.Error(w, "setup failed", http.StatusInternalServerError)
+			failSetup("ensure register", err)
 			return
 		}
 
@@ -768,16 +769,16 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		// POST /api/auth/setup (which stays as the bare fallback).
 		adminID, err := ensureFirstBootAdmin(r, svc)
 		if err != nil {
-			http.Error(w, "setup failed", http.StatusInternalServerError)
+			failSetup("ensure admin", err)
 			return
 		}
 		if err := svc.Repo().SetUserPIN(r.Context(), adminID, hash); err != nil {
-			http.Error(w, "setup failed", http.StatusInternalServerError)
+			failSetup("set pin", err)
 			return
 		}
 		token, err := svc.CreateSession(r.Context(), adminID)
 		if err != nil {
-			http.Error(w, "setup failed", http.StatusInternalServerError)
+			failSetup("create session", err)
 			return
 		}
 		now := time.Now().UTC().Format(time.RFC3339)
@@ -796,6 +797,11 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		// one short-timeout synchronous attempt; either way this never
 		// blocks or fails the wizard's own response. A no-op for a country with nothing mapped.
 		installBasePluginsForSetup(r.Context(), d, st.Country)
+
+		// ut-docs#3706: the shop-type step's optional suggestion installs only
+		// when the operator ticked it (nothing posted otherwise). Best effort,
+		// never queued: skipping or failing leaves no trace.
+		installShopTypeSuggestionForSetup(r.Context(), d, strings.TrimSpace(r.Form.Get("shop_type")), r.Form.Get("suggest_plugin"))
 
 		// ut-docs#4259: the new shop starts with its gift voucher item,
 		// named in the shop's language. After the base-plugin install, so

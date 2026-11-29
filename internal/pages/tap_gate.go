@@ -30,6 +30,21 @@ import (
 // payment never started (no PaymentIntent, no tap): nothing was charged.
 const declineCodeTapStartFailed = "start_failed"
 
+// declineCodeTapPinRequired is the decline_code of a card that needs a PIN
+// the phone cannot take (Stripe 10.03, ux 2.1 pin_fallback).
+const declineCodeTapPinRequired = "offline_pin_required"
+
+// declineCodeCancelled is the decline_code a card plugin prints when the
+// cashier cancelled the tap (core's reader link answered cancelled).
+const declineCodeCancelled = "cancelled"
+
+// tapCancelledError: the cashier cancelled the tap and core confirmed with the
+// broker that nothing was charged. Not a decline and not unknown: the sale
+// stays open, nothing is locked (ut-docs#6538).
+type tapCancelledError struct{ Method string }
+
+func (e *tapCancelledError) Error() string { return "tap payment cancelled: " + e.Method }
+
 // tapStartFailedError: the tap payment could not be started; nothing was
 // charged, the basket is not locked.
 type tapStartFailedError struct {
@@ -39,6 +54,12 @@ type tapStartFailedError struct {
 	// NeedsAttention: an earlier tap payment on this provider needs a
 	// manager (ut-docs#6795); nothing was started.
 	NeedsAttention bool
+	// NotReady: this till's Tap to Pay is not set up (ut-docs#6458); the
+	// cashier cannot fix it, a manager can in Settings > Tap to Pay.
+	NotReady bool
+	// SetupAgain: the cloud refused this till's credential as role-unrecorded
+	// (set up before roles were recorded); the owner sets the till up again.
+	SetupAgain bool
 }
 
 func (e *tapStartFailedError) Error() string { return "tap payment could not start: " + e.Method }
@@ -118,6 +139,11 @@ func tapAuthorize(ctx context.Context, d *common.Deps, method, requestID string,
 	bound := paybroker.WithBinding(ctx, b)
 	resp, dispatched, err := blockingPaymentEventDispatch(bound, d, method, "authorize", requestID, payload)
 	if err != nil {
+		var journalErr *paymentJournalError
+		if errors.As(err, &journalErr) {
+			// ut-docs#6653: never asked, so there is nothing to verify.
+			return nil, false, nil, err
+		}
 		return tapVerifyFailure(ctx, d, repo, requestID, resp, dispatched, err, method)
 	}
 	if !dispatched {
@@ -151,7 +177,7 @@ func tapVerifyFailure(ctx context.Context, d *common.Deps, repo *data.PaymentAtt
 	startFailed := errors.As(err, &exitErr) && exitErr.DeclineCode() == declineCodeTapStartFailed
 	original := err
 	if startFailed {
-		original = &tapStartFailedError{Method: method, ReaderBusy: d.ReaderPay != nil && d.ReaderPay.WasBusy(requestID)}
+		original = &tapStartFailedError{Method: method, ReaderBusy: d.ReaderPay != nil && d.ReaderPay.WasBusy(requestID), SetupAgain: paybroker.RoleUnrecordedRecently()}
 	}
 	if errors.As(err, &exitErr) && exitErr.DeclineCode() == declineCodeOutcomeUnknown {
 		// Already unknown: the gate locks it. The request ends here, so its
@@ -160,6 +186,9 @@ func tapVerifyFailure(ctx context.Context, d *common.Deps, repo *data.PaymentAtt
 		// tap on the provider through (ut-docs#6795 round 2).
 		settleAttempt(ctx, repo, requestID, data.AttemptUnknown, pos.PendingNotConfirmed)
 		return resp, dispatched, nil, err
+	}
+	if errors.As(err, &exitErr) && exitErr.DeclineCode() == declineCodeCancelled {
+		original = &tapCancelledError{Method: method}
 	}
 	f := tapAssess(ctx, d, pos.UnknownLeg{RequestID: requestID})
 	if !f.HaveRow && f.ErrCode == "" {
@@ -173,6 +202,9 @@ func tapVerifyFailure(ctx context.Context, d *common.Deps, repo *data.PaymentAtt
 		state := data.AttemptDeclined
 		if startFailed {
 			reason, state = "start_failed", data.AttemptCancelled
+		}
+		if _, ok := original.(*tapCancelledError); ok {
+			reason, state = "cancelled", data.AttemptCancelled
 		}
 		settleAttempt(ctx, repo, requestID, state, reason)
 		return resp, dispatched, nil, original

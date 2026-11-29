@@ -238,6 +238,64 @@ WHERE idempotency_key = ? AND state IN (` + strings.TrimSuffix(strings.Repeat("?
 	return ErrAttemptSettled
 }
 
+// SetPIID records the PaymentIntent core created for key while the attempt is
+// still pending (the state does not change), so a cancel or a status lookup
+// can name it. A settled or unknown attempt is left alone: ErrAttemptSettled;
+// an absent one is ErrAttemptNotFound.
+func (r *PaymentAttemptRepo) SetPIID(ctx context.Context, key, pi string) error {
+	if pi == "" {
+		return ErrAttemptInvalid
+	}
+	res, err := r.db.ExecContext(ctx, `UPDATE payment_attempts SET pi_id = ?, updated_at = ? WHERE idempotency_key = ? AND state = ?`,
+		pi, ts(time.Now()), key, AttemptPending)
+	if err != nil {
+		return fmt.Errorf("set payment attempt pi: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 1 {
+		return nil
+	}
+	if _, found, gerr := r.Get(ctx, key); gerr != nil {
+		return gerr
+	} else if !found {
+		return ErrAttemptNotFound
+	}
+	return ErrAttemptSettled
+}
+
+// MarkChargedNoSale stamps an approved attempt that never became a sale with
+// reason charged_no_sale (ut-docs#7028, ADR-0198 §6.8) so its key can never
+// confirm a payment. The state stays approved. prior is the row before the
+// stamp. Already stamped: changed=false, nil. Absent: ErrAttemptNotFound;
+// any other state: ErrAttemptSettled.
+func (r *PaymentAttemptRepo) MarkChargedNoSale(ctx context.Context, key string) (changed bool, prior PaymentAttempt, err error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, PaymentAttempt{}, fmt.Errorf("mark charged no sale: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	prior, err = scanAttempt(tx.QueryRowContext(ctx, `SELECT `+attemptCols+` FROM payment_attempts WHERE idempotency_key = ?`, key))
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, PaymentAttempt{}, ErrAttemptNotFound
+	}
+	if err != nil {
+		return false, PaymentAttempt{}, fmt.Errorf("mark charged no sale: %w", err)
+	}
+	if prior.State != AttemptApproved {
+		return false, prior, ErrAttemptSettled
+	}
+	if prior.Reason == AttemptReasonChargedNoSale {
+		return false, prior, nil
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE payment_attempts SET reason = ?, updated_at = ? WHERE idempotency_key = ? AND state = ? AND reason <> ?`,
+		AttemptReasonChargedNoSale, ts(time.Now()), key, AttemptApproved, AttemptReasonChargedNoSale); err != nil {
+		return false, prior, fmt.Errorf("mark charged no sale: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return false, prior, fmt.Errorf("mark charged no sale: %w", err)
+	}
+	return true, prior, nil
+}
+
 // PruneSettled deletes settled attempts last touched before now minus
 // AttemptRetention; pending and unknown are never deleted.
 func (r *PaymentAttemptRepo) PruneSettled(ctx context.Context, now time.Time) (int64, error) {
