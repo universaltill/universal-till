@@ -7,8 +7,9 @@ import "context"
 // interface on top of Device. It builds process type and process data, maps
 // Kinds to the four answers and keeps no device state.
 //
-// Only the interface is defined here. Nothing implements it and nothing in
-// the sale path references it yet (see dev-b-notes.md "what remains").
+// DeviceProvider (provider_device.go) implements it over a Device. The sale
+// path reaches it only through the signingdevice service behind the
+// device_call host function, never directly (ADR-0229 Decision 1).
 type SigningProvider interface {
 	Start(ctx context.Context, sale SaleRef) (TransactionResult, error)
 	Update(ctx context.Context, sale SaleRef) (TransactionResult, error)
@@ -26,4 +27,6 @@ type SaleRef struct {
 	TxNumber    uint64
 	ProcessType string
 	ProcessData []byte
+	// AdditionalData is the optional TR-03153 additionalData of start/finish.
+	AdditionalData []byte
 }

@@ -8756,3 +8756,16 @@ input[data-scanned] { direction: ltr; text-overflow: ellipsis; }
   .payee-manage-row > * { flex: 1 1 100%; }
   .payee-manage-correct .btn, .payee-manage-remove .btn { flex: 1 1 100%; }
 }
+
+/* Hardware signing card pages (ut-docs#7349): wrap long values (a SHA-256, a
+   serial) so a phone-width screen never scrolls sideways, and keep every
+   field and button a 48 px touch target. */
+.fiscal-hw { max-inline-size: 100%; min-inline-size: 0; }
+.fiscal-hw .table { inline-size: 100%; table-layout: fixed; }
+.fiscal-hw .table :is(td, th) { overflow-wrap: anywhere; word-break: break-word; }
+.fiscal-hw .card { min-inline-size: 0; overflow-wrap: anywhere; }
+.fiscal-hw input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]) {
+  box-sizing: border-box; min-block-size: 48px; inline-size: 100%; max-inline-size: 24rem;
+}
+.fiscal-hw .btn, .fiscal-hw button { min-block-size: 48px; }
+.fiscal-hw .table { margin-block-end: 1rem; }

@@ -1,3 +1,5 @@
+//go:build tsecryptovision || tsesim
+
 package tse
 
 import "testing"

@@ -556,6 +556,25 @@ func PaymentProviderCall(provider, op string, body any) (json.RawMessage, error)
 	return json.RawMessage(out), err
 }
 
+// DeviceCall sends one request to the till's hardware signing device
+// (device "signing"; permission "device:signing"; only the active
+// fiscal.sign.ask plugin may call it, and only while the shop's provider is
+// the hardware TSE). The request is JSON {"op": "status|start|update|finish|
+// cancel|open_transactions", "tx", "process_type", "process_data" (base64)};
+// the client id is never a parameter. The answer is JSON with "class" ok,
+// refused, outage or not_ready: a card fault is an answer, never an error, and
+// "refused" is the only class that may become a cannot-sign. ErrDenied means
+// the grant, the ownership or the provider setting is missing.
+func DeviceCall(device string, req any) (json.RawMessage, error) {
+	b, err := json.Marshal(req)
+	if err != nil {
+		return nil, err
+	}
+	d := []byte(device)
+	out, err := bufCall("device_call", defaultBuf, func(dst []byte) int32 { return rawDeviceCall(d, b, dst) })
+	return json.RawMessage(out), err
+}
+
 // TapToPayRequest starts the phone's tap sheet for the payment being
 // authorized (permission "device:tap_to_pay", inside payment.<key>.authorize
 // only). The till uses ITS amount, currency and key, not the plugin's, and
