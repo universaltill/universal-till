@@ -174,7 +174,7 @@ jobs:
         run: |
           set -euo pipefail
           BUILD_DATE="$(bash scripts/ci/build-date.sh)"
-          CGO_ENABLED=1 go build -trimpath -tags desktop \
+          CGO_ENABLED=1 go build -trimpath -tags desktop,release \
             -ldflags "-s -w -X github.com/universaltill/universal-till/internal/buildinfo.Channel=sideload -X github.com/universaltill/universal-till/internal/buildinfo.ChannelStamp=ut-channel:sideload -X github.com/universaltill/universal-till/internal/buildinfo.Version=${VERSION} -X github.com/universaltill/universal-till/internal/buildinfo.BuildDate=${BUILD_DATE} -X github.com/universaltill/universal-till/internal/buildinfo.MarketplacePublicKey=${UT_MARKETPLACE_KEY_HEX} -X github.com/universaltill/universal-till/internal/buildinfo.ReleasePublicKeys=${UT_RELEASE_KEYS_HEX}" \
             -o unitill-desktop ./cmd/unitill-desktop
           file unitill-desktop

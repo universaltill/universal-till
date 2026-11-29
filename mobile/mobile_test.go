@@ -22,6 +22,7 @@ import (
 	"github.com/universaltill/universal-till/internal/devicepay"
 	"github.com/universaltill/universal-till/internal/discovery"
 	"github.com/universaltill/universal-till/internal/kiosk"
+	"github.com/universaltill/universal-till/internal/lanandroid"
 	"github.com/universaltill/universal-till/internal/listenport"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/paybroker"
@@ -46,6 +47,11 @@ import (
 // nothing on its own; internal/app and internal/server carry the actual
 // deterministic join tests). Cleanup order (LIFO): Stop runs first, then
 // t.TempDir()'s own (single-attempt) removal.
+// The host running the tests is not Android; the Android LAN rules
+// (ADR-0228) are on for these tests and switched off per test where the
+// iOS/other-platform behaviour is the subject.
+func init() { androidRules = func() bool { return true } }
+
 func mobileTestEnv(t *testing.T) string {
 	t.Helper()
 	// ut-docs#1239: Start may export TMPDIR into a test's (later-deleted)
@@ -241,72 +247,93 @@ func TestIsRunning_DetectsServerDiedWithoutStop(t *testing.T) {
 	}
 }
 
-// ut-docs#1256: the embedded server must bind ALL interfaces (so an Android
-// till can be a LAN-reachable primary that other tills discover and pair
-// with — the existing ADR-0033 discovery/pairing/bearer-token model is the
-// security boundary, same as desktop), while the address Start hands the
-// native shell stays loopback (the WebView contract is unchanged). Two
-// distinct addresses, one port: the code-level guarantee this test pins is
-// the UT_LISTEN_ADDR host, since that is exactly what internal/server binds.
-func TestStart_ListensOnAllInterfacesButReturnsLoopbackAddress(t *testing.T) {
+// ADR-0228 Decision 2 (ut-docs#7327, supersedes the unconditional 0.0.0.0 bind
+// of ut-docs#1256): OFF is the default and binds loopback only, so nothing
+// off-device can open a socket. The address Start hands the native shell is
+// the loopback view either way.
+func TestStart_DefaultOffBindsLoopbackOnlyAndAlwaysGates(t *testing.T) {
 	dataDir := mobileTestEnv(t)
-	// Start sets UT_LISTEN_ADDR process-wide via os.Setenv; pinning it here
-	// first makes t.Setenv restore whatever was there once this test ends,
-	// and proves the value read below came from THIS Start, not a stale one.
 	t.Setenv("UT_LISTEN_ADDR", "")
+	t.Setenv("UT_LAN_GATE", "")
 
 	addr, err := Start(dataDir)
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-
 	host, port, err := net.SplitHostPort(addr)
-	if err != nil {
-		t.Fatalf("Start returned %q, not a host:port: %v", addr, err)
+	if err != nil || host != "127.0.0.1" {
+		t.Fatalf("Start returned %q (%v), want the loopback 127.0.0.1 the WebView loads", addr, err)
 	}
-	if host != "127.0.0.1" {
-		t.Fatalf("Start returned host %q, want the loopback 127.0.0.1 the WebView loads", host)
-	}
-
 	listenHost, listenPort, err := net.SplitHostPort(os.Getenv("UT_LISTEN_ADDR"))
 	if err != nil {
-		t.Fatalf("UT_LISTEN_ADDR = %q, not a host:port: %v", os.Getenv("UT_LISTEN_ADDR"), err)
+		t.Fatalf("UT_LISTEN_ADDR = %q: %v", os.Getenv("UT_LISTEN_ADDR"), err)
 	}
-	if listenHost != "0.0.0.0" {
-		t.Fatalf("UT_LISTEN_ADDR host = %q, want the all-interfaces 0.0.0.0 bind", listenHost)
+	if listenHost != "127.0.0.1" {
+		t.Fatalf("UT_LISTEN_ADDR host = %q, want loopback while the LAN setting is OFF", listenHost)
 	}
 	if listenPort != port {
-		t.Fatalf("UT_LISTEN_ADDR port = %q, want the same port %q Start returned", listenPort, port)
+		t.Fatalf("UT_LISTEN_ADDR port = %q, want %q", listenPort, port)
 	}
-
-	// A wildcard bind still accepts loopback — the returned address must
-	// actually answer, exactly as it did when the bind itself was loopback.
-	get := func(target string) {
-		t.Helper()
-		resp, err := http.Get("http://" + target + "/healthz")
-		if err != nil {
-			t.Fatalf("GET /healthz via %s: %v", target, err)
+	if os.Getenv("UT_LAN_GATE") != "1" {
+		t.Fatal("the connection gate must be installed on every Android start, ON or OFF")
+	}
+	if !lanandroid.Enabled() || lanandroid.BoundOpen() {
+		t.Fatalf("Android rules enabled=%v boundOpen=%v, want true,false", lanandroid.Enabled(), lanandroid.BoundOpen())
+	}
+	resp, err := http.Get("http://" + addr + "/healthz")
+	if err != nil {
+		t.Fatalf("GET /healthz: %v", err)
+	}
+	resp.Body.Close()
+	// Nothing answers on this host's other interfaces.
+	for _, ip := range nonLoopbackIPv4s(t) {
+		c, err := net.DialTimeout("tcp", net.JoinHostPort(ip.String(), port), time.Second)
+		if err == nil {
+			c.Close()
+			t.Fatalf("port %s answers on %s while the setting is OFF", port, ip)
 		}
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("/healthz via %s = %d, want 200", target, resp.StatusCode)
-		}
 	}
-	get(addr)
+}
 
-	// And the point of the change: the same port answers on this host's
-	// real (non-loopback IPv4) interfaces — enumerated the way
-	// internal/discovery.localIPs does, so this is the address a LAN peer
-	// would actually dial. A host with no such interface (a sandboxed CI
-	// network namespace) can't exercise this leg; the UT_LISTEN_ADDR
-	// assertion above is the guarantee that still holds there.
-	lanIPs := nonLoopbackIPv4s(t)
-	if len(lanIPs) == 0 {
-		t.Log("no non-loopback IPv4 interface on this host; LAN reachability leg skipped")
-		return
+func TestListenHost_MarkerDecidesTheBind(t *testing.T) {
+	dir := t.TempDir()
+	if got := listenHost(dir); got != "127.0.0.1" {
+		t.Fatalf("marker absent: %q, want loopback", got)
 	}
-	for _, ip := range lanIPs {
-		get(net.JoinHostPort(ip.String(), port))
+	if err := lanandroid.SetMarker(dir, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := listenHost(dir); got != "0.0.0.0" {
+		t.Fatalf("marker present: %q, want 0.0.0.0", got)
+	}
+	// Unreadable: a directory where the marker should be.
+	bad := t.TempDir()
+	if err := os.Mkdir(filepath.Join(bad, lanandroid.MarkerName), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got := listenHost(bad); got != "127.0.0.1" {
+		t.Fatalf("unreadable marker: %q, want loopback", got)
+	}
+}
+
+// With the marker present the server binds every interface (the database
+// half of ON is checked by the till once it is open, ADR-0228 Decision 2).
+func TestStart_MarkerBindsAllInterfaces(t *testing.T) {
+	dataDir := mobileTestEnv(t)
+	t.Setenv("UT_LISTEN_ADDR", "")
+	if err := lanandroid.SetMarker(dataDir, true); err != nil {
+		t.Fatal(err)
+	}
+	addr, err := Start(dataDir)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	_, port, _ := net.SplitHostPort(addr)
+	if got := os.Getenv("UT_LISTEN_ADDR"); got != "0.0.0.0:"+port {
+		t.Fatalf("UT_LISTEN_ADDR = %q, want 0.0.0.0:%s", got, port)
+	}
+	if !lanandroid.BoundOpen() {
+		t.Fatal("BoundOpen must report the all-interfaces bind")
 	}
 }
 
@@ -823,9 +850,28 @@ func stealChosenPort(t *testing.T, times int, serveHTTP bool) *int {
 	return &chosen
 }
 
+// keepMarker re-writes the ON marker before every bind attempt: the first
+// attempt boots the till far enough to run its startup reconcile, which (no
+// database value yet) correctly closes the marker again.
+func keepMarker(t *testing.T, dataDir string) {
+	t.Helper()
+	inner := afterPortChosen
+	afterPortChosen = func(port string) {
+		if err := lanandroid.SetMarker(dataDir, true); err != nil {
+			t.Errorf("marker: %v", err)
+		}
+		inner(port)
+	}
+}
+
 func TestStart_PortTakenBeforeBind_RetriesOnAFreshPortAndPersistsIt(t *testing.T) {
 	dataDir := mobileTestEnv(t)
+	// These hold the port on every interface, so they exercise the ON bind (marker).
+	if err := lanandroid.SetMarker(dataDir, true); err != nil {
+		t.Fatal(err)
+	}
 	chosen := stealChosenPort(t, 1, false)
+	keepMarker(t, dataDir)
 	stolen := strconv.Itoa(defaultListenPort) // nothing persisted: the first choice is the default
 
 	began := time.Now()
@@ -858,7 +904,12 @@ func TestStart_PortTakenBeforeBind_RetriesOnAFreshPortAndPersistsIt(t *testing.T
 
 func TestStart_PortTakenBeforeEveryBind_FailsFast(t *testing.T) {
 	dataDir := mobileTestEnv(t)
+	// These hold the port on every interface, so they exercise the ON bind (marker).
+	if err := lanandroid.SetMarker(dataDir, true); err != nil {
+		t.Fatal(err)
+	}
 	chosen := stealChosenPort(t, -1, false)
+	keepMarker(t, dataDir)
 
 	began := time.Now()
 	addr, err := Start(dataDir)
@@ -884,7 +935,12 @@ func TestStart_PortTakenBeforeEveryBind_FailsFast(t *testing.T) {
 // Start must still move to a fresh port, not return the stranger's address.
 func TestStart_PortTakenByAnHTTPServer_RetriesInsteadOfTrustingIt(t *testing.T) {
 	dataDir := mobileTestEnv(t)
+	// These hold the port on every interface, so they exercise the ON bind (marker).
+	if err := lanandroid.SetMarker(dataDir, true); err != nil {
+		t.Fatal(err)
+	}
 	chosen := stealChosenPort(t, 1, true)
+	keepMarker(t, dataDir)
 	stolen := strconv.Itoa(defaultListenPort)
 
 	addr, err := Start(dataDir)
@@ -1192,5 +1248,59 @@ func TestResume_AsksTheHealEngineAboutTheCredential(t *testing.T) {
 	}
 	if !IsRunning() {
 		t.Fatal("Resume must never restart or stop a healthy server (a sale may be open)")
+	}
+}
+
+// I3 (ut-docs#7327 review): the Android rules are Android-only. A gomobile
+// build for iOS keeps exactly its previous behaviour: every interface, no
+// connection gate, no marker, no LAN switch rules.
+func TestStart_NotAndroidKeepsThePreviousBindAndNoGate(t *testing.T) {
+	prev := androidRules
+	androidRules = func() bool { return false }
+	t.Cleanup(func() { androidRules = prev })
+	dataDir := mobileTestEnv(t)
+	t.Setenv("UT_LISTEN_ADDR", "")
+	t.Setenv("UT_LAN_GATE", "")
+	if err := lanandroid.SetMarker(dataDir, false); err != nil {
+		t.Fatal(err)
+	}
+	addr, err := Start(dataDir)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	_, port, _ := net.SplitHostPort(addr)
+	if got := os.Getenv("UT_LISTEN_ADDR"); got != "0.0.0.0:"+port {
+		t.Fatalf("UT_LISTEN_ADDR = %q, want 0.0.0.0:%s (iOS binds every interface, as before)", got, port)
+	}
+	if os.Getenv("UT_LAN_GATE") == "1" {
+		t.Fatal("iOS never had the connection gate; it must not be installed")
+	}
+	if lanandroid.Enabled() {
+		t.Fatal("the Android rules must not be enabled on a non-Android build")
+	}
+	if got := listenHost(dataDir); got != "0.0.0.0" {
+		t.Fatalf("listenHost = %q, want 0.0.0.0 off Android even without a marker", got)
+	}
+	if lanandroid.EffectiveNow() || LanServerOn() {
+		t.Fatal("the Android LAN answer must be OFF where the rules do not apply")
+	}
+}
+
+// I2: a restart requested while Start is still booting is not dropped: the
+// restarter's readiness reports false until a server instance exists.
+func TestRestartReady_FalseUntilTheServerIsUp(t *testing.T) {
+	mu.Lock()
+	saved := inst
+	inst = nil
+	mu.Unlock()
+	t.Cleanup(func() { mu.Lock(); inst = saved; mu.Unlock() })
+	if restartReady() {
+		t.Fatal("no instance yet (Start still booting): a restart cannot run")
+	}
+	mu.Lock()
+	inst = &instance{done: make(chan struct{})}
+	mu.Unlock()
+	if !restartReady() {
+		t.Fatal("a live instance: the restart can run")
 	}
 }

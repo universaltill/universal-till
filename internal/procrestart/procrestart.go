@@ -100,13 +100,52 @@ var restarter atomic.Pointer[func() error]
 
 // SetRestarter registers an in-process restart used instead of re-exec.
 // Call it before the server starts (the mobile package does it from init).
-// A nil fn clears it.
-func SetRestarter(fn func() error) {
+// ready, when non-nil, reports whether the restart can run yet; a restart
+// requested before that waits (and stops no plugin) instead of being dropped.
+// A nil fn clears both.
+func SetRestarter(fn func() error, ready func() bool) {
 	if fn == nil {
 		restarter.Store(nil)
+		restartReady.Store(nil)
 		return
 	}
+	if ready == nil {
+		restartReady.Store(nil)
+	} else {
+		restartReady.Store(&ready)
+	}
 	restarter.Store(&fn)
+}
+
+// restartReady, when set, says whether the registered restarter can run right
+// now. The mobile package reports false while Start is still booting, so a
+// restart requested during startup (the Android LAN setting's reconcile) waits
+// instead of failing with "not running" and being dropped. It is registered
+// together with the restarter (SetRestarter's second argument).
+var restartReady atomic.Pointer[func() bool]
+
+// Poll interval and ceiling for that wait. Vars only as test seams.
+var (
+	readyPoll = 200 * time.Millisecond
+	readyMax  = 2 * time.Minute
+)
+
+// waitReady blocks until the registered restarter is ready. It reports false
+// when it never became ready within readyMax. Always true when no check is
+// registered or no in-process restarter is in use.
+func waitReady(poll, max time.Duration) bool {
+	f := restartReady.Load()
+	if f == nil || !InProcess() {
+		return true
+	}
+	deadline := time.Now().Add(max)
+	for !(*f)() {
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(poll)
+	}
+	return true
 }
 
 // Supported reports whether Restart can really restart the till on this
@@ -149,8 +188,16 @@ func Restart() {
 // scheduleRestart runs restart after reexecDelay on its own goroutine, with
 // the beforeRestart hook overlapping the delay.
 func scheduleRestart(what string, restart func() error) {
+	poll, max := readyPoll, readyMax // read here, not in the goroutine (test seams)
 	go func() {
 		defer logging.RecoverAndLog("procrestart.scheduleRestart")
+		// Know the restart will happen before anything is stopped: the
+		// hardware plugins are shut down by the hook below, and a restart that
+		// then fails would leave them stopped with no compensating restart.
+		if !waitReady(poll, max) {
+			logging.L().Errorf("[procrestart] %s abandoned: the till was not ready within %v (restart manually)", what, max)
+			return
+		}
 		// Run beforeRestart CONCURRENTLY with the flush-delay sleep below,
 		// not sequentially after it (ut-docs#1616 review finding): stopping
 		// hardware plugins can itself take real time (bounded, but not

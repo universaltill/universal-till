@@ -22,8 +22,11 @@ no rewrite, no second plugin host.
 - Cleartext HTTP is allowed **only** to `127.0.0.1`
   (`network_security_config.xml`), which keeps the app from accepting
   cleartext to anything else it might ever talk to. The embedded server
-  itself binds **all** interfaces (`0.0.0.0`, ut-docs#1256) so an Android
-  till is LAN-reachable — discoverable and pairable as a primary by other
+  itself binds **loopback only by default** (ADR-0228, ut-docs#7327); when
+  the owner turns on Settings > Tills & devices > "Allow other tills on this
+  network" it binds **all** interfaces (`0.0.0.0`, ut-docs#1256) behind the
+  private-network connection gate, so an Android till is then LAN-reachable
+  — discoverable and pairable as a primary by other
   tills, behind the same ADR-0033 discovery + approve-to-pair +
   per-till bearer-token boundary the Linux/Pi **service** till (the bare
   `unitill-pos` binary) already ships — NOT `cmd/unitill-desktop`'s WebView
@@ -81,7 +84,7 @@ avdmanager create avd -n unitill-test -k "system-images;android-36;google_apis;a
 # Boot + install + launch
 emulator -avd unitill-test &
 adb install -r app/build/outputs/apk/arm64/debug/app-arm64-debug.apk
-adb shell am start -n com.universaltill.pos/.MainActivity
+adb shell am start -n com.universaltill.pos/.MainActivity   # a debug build is com.universaltill.pos.sbs/com.universaltill.pos.MainActivity (side by side, ut-docs#7327)
 ```
 
 ## Verified working (2026-07-25/26)
@@ -474,7 +477,8 @@ before actually provisioning a shop device this way; not addressed here
 since Device Owner mode itself isn't active on any real device yet.
 Provisioning is a manual, physical, one-time step on a device with no
 accounts —
-`adb shell dpm set-device-owner com.universaltill.pos/.TillDeviceAdminReceiver`,
+`adb shell dpm set-device-owner com.universaltill.pos/.TillDeviceAdminReceiver` (a release or sideload build; a debug build
+is `com.universaltill.pos.sbs`),
 or QR provisioning at factory reset — never attempted from code, and
 not attempted in this session (no device available).
 
@@ -953,3 +957,40 @@ The bearer and pin live in the Android Keystore (AES-GCM); no card data is read,
   short of force-stopping the app from Android's own app settings).
 - A Play Store listing (deliberately not pursued — see "Signing &
   release" above).
+
+## Main till keep-awake (ut-docs#7327, ADR-0228 Decision 4)
+
+Only active while the shop's LAN setting is ON (this tablet is the main till).
+OFF holds nothing and costs no battery. `KeepAwake.kt` / `SleepProtection.kt`.
+
+- **Locks.** `TillService.setLanMode(true)` takes a partial CPU `WakeLock`, a
+  `WifiLock` (`WIFI_MODE_FULL_HIGH_PERF` on every level) and the mDNS
+  `MulticastLock`; `setLanMode(false)` and `onDestroy` release all three. A
+  denied lock never stops the others or blocks pairing. Called by the Go
+  bridge after `Mobile.start` and again after every service restart (the
+  state is not stored on the Android side).
+- **Screen stays on.** From Android 14 no Wi-Fi lock is documented to hold
+  with the screen off, so while ON the till window keeps the screen on
+  whatever the screen-awake setting says (`ScreenAwakeLogic.effectiveMinutes`).
+  Real behaviour is unproven until the device gates pass; nothing here claims it.
+- **Battery optimisation.** Play build: no `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`
+  (removed in `src/play`, refused by `scripts/check-aab.sh`); the button opens
+  `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`. Sideload / iMin builds
+  declare it and fire the one-tap `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`
+  prompt. `KeepAwake.batteryIntent()` picks by whether the manifest declares it.
+- **No boot receiver.** After a restart or power cut the till stays down until
+  someone opens the app (O-12, default off).
+- **Status.** `TillService.sleepProtection()` returns Protected / Not fully
+  protected: N to fix / Cannot check (never "Protected" while a check is
+  unknown); `diagnosticsLine()` is the one diagnostics line.
+
+What to tell the shop (wording per the UX spec, English keys
+`settings.lan_access.android.keep_awake.*`): keep the charger plugged in; do
+not switch the screen off with the power button; let the app run in the
+background ("Unrestricted" / "Don't optimise" for Universal Till); stay on the
+shop's Wi-Fi and turn off any Wi-Fi saving mode; open the till again after the
+tablet restarts. On an iMin tablet also allow auto-start and background
+activity (exact wording to be confirmed on the device).
+
+Tests: `./gradlew :app:testArm64DebugUnitTest --tests '*SleepProtection*'
+--tests '*KeepAwake*' --tests '*ScreenAwake*'` (JVM, fakes only).

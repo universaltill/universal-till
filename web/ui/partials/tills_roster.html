@@ -57,7 +57,9 @@
     {{ range .Tills }}
     {{ $row := . }}
     <tr data-till-id="{{ .ID }}"{{ with .Link }} data-link="{{ if .Linked }}up{{ else }}down{{ end }}"{{ end }}>
-      <td>{{ .Name }}{{ if eq .ID $.ThisTillID }} <span class="muted">({{ T "tills.this_till" }})</span>{{ end }}</td>
+      <td>{{ .Name }}{{ if eq .ID $.ThisTillID }} <span class="muted">({{ T "tills.this_till" }})</span>{{ end }}
+        {{/* ut-docs#7305: removed on my. but still seen here: stays listed, warned, no Revoke or Remove. */}}
+        {{ if and $.RemovedOnlineIDs (index $.RemovedOnlineIDs .ID) }}<br><span class="tag warn">{{ T "tills.list.state.removed_online" }}</span><br><small class="muted">{{ T "tills.list.state.removed_online.hint" }}</small>{{ end }}</td>
       {{/* ut-docs#2781: the till's role as the main till's roster holds it
            (tills.role) — authoritative, unlike the link hello's role, which
            every joined till still reports as "replica" until ut-docs#2741.
@@ -114,10 +116,14 @@
            §2) — .Tills syncs to every replica too, so this button must not
            render there: a replica's local DELETE would revert on the next
            admin-bundle pull. The handler enforces this independently. */}}
-      {{ if not $.SyncPrimary }}
-      {{/* ut-docs#2904: refresh only #tills-roster (tills.html) on success. */}}
-      <button class="btn secondary" hx-post="/api/sync/tills/{{ .ID }}/revoke"
-                  hx-confirm="{{ T "tills.revoke_confirm" }}" data-confirm-ok="{{ T "tills.revoke" }}" data-after-request="ok refresh-region:tills-roster">{{ T "tills.revoke" }}</button>
+      {{/* ut-docs#7305: a till removed online but still seen is not removed from
+           here: no Revoke button; the Old entry path removes it after a day unseen. */}}
+      {{ if and (not $.SyncPrimary) (not (and $.RemovedOnlineIDs (index $.RemovedOnlineIDs .ID))) }}
+      {{/* ut-docs#7173: the question and the manager PIN are asked inline, right
+           under the button (tills_pin_panel.html); tills-tree.js posts the
+           revoke after the PIN checks out and the section reloads. */}}
+      <button type="button" class="btn secondary" data-pin-open aria-expanded="false" aria-controls="pin-{{ .ID }}-revoke" data-testid="till-revoke-{{ .ID }}">{{ T "tills.revoke" }}</button>
+      {{ template "tills_pin_panel.html" (dict "id" (printf "pin-%s-revoke" .ID) "q" (T "tills.revoke_confirm") "ok" (T "tills.revoke") "urls" (printf "/api/sync/tills/%s/revoke" .ID) "done" (printf (T "tills.tree.old.removed") .Name)) }}
       {{ end }}
       </td>
     </tr>

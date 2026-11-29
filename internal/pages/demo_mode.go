@@ -156,12 +156,24 @@ func writeDemoRefusal(w http.ResponseWriter, r *http.Request, status int) {
 // demoDeniedRoutes are refused in the demo whatever the allow-list says
 // (ADR-0113 §1.5). Exact mux patterns, grouped by why.
 var demoDeniedRoutes = map[string]bool{
+	// ut-docs#7247: creates a payee users row (identity write, audited): a public
+	// demo visitor never mints users.
+	"POST /api/reports/tips-payees": true,
+	// ut-docs#7318 (#7306): correcting or removing a payee is the same identity
+	// write (audited users row edit/delete); a demo visitor never does it.
+	"POST /api/reports/tips-payees/{id}/name":   true,
+	"POST /api/reports/tips-payees/{id}/remove": true,
 	// ut-docs#6955: network access of the host machine, not a demo concern.
 	"GET /ui/settings/lan-access":   true,
 	"POST /api/settings/lan-access": true,
 	// ut-docs#2630 offboarding: asks the cloud about the shop's credential;
 	// a demo till has no cloud shop.
 	"POST /api/cloud/heal/check-again": true,
+	// ADR-0228 (ut-docs#7327): the Android switch's one-time notice, same.
+	"POST /api/settings/lan-access/notice-dismiss": true,
+	// ADR-0228 Decision 4: the keep-awake card and its battery-settings action.
+	"GET /ui/settings/lan-access/keep-awake":         true,
+	"POST /api/settings/lan-access/battery-settings": true,
 	// Translate mode (ut-docs#4370, ADR-0160 §7): a manager tool that links
 	// every string into Weblate and writes shop overrides. A public demo
 	// visitor gets neither the mode nor its panel (translateModeAllowed
@@ -373,7 +385,9 @@ var demoDeniedRoutes = map[string]bool{
 	"GET /api/sync/vouchers/{id}":                  true,
 	"GET /sync-quarantine":                         true,
 	"GET /tills":                                   true,
-	"GET /ui/tills/tab/{id}":                       true, // ut-docs#7057: the Tills & devices tabs are manager tools
+	"GET /ui/tills/tab/{id}":                       true, // ut-docs#7057: legacy tab route, kept one release
+	"GET /ui/tills/section/{id}":                   true, // ut-docs#7173: the Tills & devices sections are manager tools
+	"POST /api/sync/tills/verify-pin":              true, // ut-docs#7173: the inline manager-PIN check of a removal
 	"POST /api/sync/tills/revoke-stale":            true, // ut-docs#7057: bulk remove of tills not in the account
 	"GET /ui/tills/pending-pairings":               true,
 	"GET /ui/tills/reader-requests":                true, // ut-docs#6538: card reader pairing is a manager tool

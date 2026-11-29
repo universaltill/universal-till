@@ -13,12 +13,21 @@
 // What an allowed peer can reach is exactly what any LAN peer reaches on a Pi
 // or Android main till: the normal routes, each behind its own sign-in or
 // bearer (pairing endpoints are rate-limited, codes are one-time).
+//
+// Android (ADR-0228, ut-docs#7327) has its own, stricter policy
+// (SetAndroidPolicy), used instead of the desktop one wherever
+// internal/lanandroid is enabled: it ignores the pairing window and the "shop
+// has another till" rule, admits only private-range IPv4 sources, and is open
+// only while the owner's switch is ON (marker file AND database value) with a
+// LAN key to serve TLS with. Nothing here changes for desktop, Pi or iOS.
 package lanaccess
 
 import (
 	"net"
 	"sync"
 	"time"
+
+	"github.com/universaltill/universal-till/internal/lanandroid"
 )
 
 var (
@@ -26,7 +35,32 @@ var (
 	policy      func() bool
 	windowUntil time.Time
 	now         = time.Now
+
+	// androidPolicy is the Android-only decision (ADR-0228). It is separate
+	// from policy on purpose: it ignores the pairing window and the "shop has
+	// another till" rule that open the desktop gate.
+	androidPolicy func() bool
+
+	// interfaceAddrs is net.InterfaceAddrs; a var only as a test seam (Android
+	// 11+ denies the enumeration).
+	interfaceAddrs = net.InterfaceAddrs
 )
+
+// SetAndroidPolicy installs the Android decision (true only when the LAN
+// server setting is ON and the secure link is up). nil closes the gate.
+func SetAndroidPolicy(f func() bool) {
+	mu.Lock()
+	defer mu.Unlock()
+	androidPolicy = f
+}
+
+// AndroidAllowed reports whether the Android policy admits non-local peers.
+func AndroidAllowed() bool {
+	mu.Lock()
+	f := androidPolicy
+	mu.Unlock()
+	return f != nil && f()
+}
 
 // SetPolicy installs the decision (the till's "Allow other tills on this
 // network" setting). nil closes the gate.
@@ -84,7 +118,7 @@ func IsLocal(a net.Addr) bool {
 	if ip.IsLoopback() {
 		return true
 	}
-	addrs, err := net.InterfaceAddrs()
+	addrs, err := interfaceAddrs()
 	if err != nil {
 		return false
 	}
@@ -116,7 +150,18 @@ func (g *gated) Accept() (net.Conn, error) {
 		if err != nil {
 			return nil, err
 		}
-		if IsLocal(c.RemoteAddr()) || Allowed() {
+		if IsLocal(c.RemoteAddr()) {
+			return c, nil
+		}
+		// Android (ADR-0228): own policy, and only private-range sources.
+		if lanandroid.Enabled() {
+			if lanandroid.PrivateSource(c.RemoteAddr()) && AndroidAllowed() {
+				return c, nil
+			}
+			_ = c.Close()
+			continue
+		}
+		if Allowed() {
 			return c, nil
 		}
 		_ = c.Close()

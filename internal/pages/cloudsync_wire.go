@@ -1294,6 +1294,9 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 		SetSetting: func(ctx context.Context, key, value string) (string, error) {
 			// First, so a refused store.country never reaches the fiscal
 			// posture reset below.
+			if err := rejectRemoteLANAccessWrite(key); err != nil {
+				return "", err
+			}
 			if err := refuseShopWideDirectiveOnAdditionalTill(ctx, d, key); err != nil {
 				return "", err
 			}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/discovery"
 	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/pages/common"
@@ -51,15 +52,22 @@ func registerSupersedes(ctx context.Context, d *common.Deps) map[string]string {
 	return out
 }
 
-// authorizeTillRemoval admits a session that may manage syncing, else a manager
-// PIN in the form. It answers the refusal itself and returns the acting user:
-// the PIN's manager when a PIN was used, so the audit names who removed it.
+// authorizeTillRemoval is the ONE PIN rule of every removal route (revoke,
+// revoke-stale, cloud-remove, verify-pin; ut-docs#7098 + #7173, owner
+// 2026-11-27): a fresh manager PIN is required whoever is signed in, so a
+// person at an unlocked till cannot remove an entry without it (ADR-0087). The
+// PIN comes from the form as override_pin (the inline panel) or manager_pin
+// (older callers). A signed-in manager types their own PIN; a cashier session
+// can remove too when a manager types theirs. The refusal is answered here and
+// the acting user is the PIN's manager, so the audit names who removed it.
 func authorizeTillRemoval(w http.ResponseWriter, r *http.Request, d *common.Deps) (actor string, ok bool) {
-	if canPerform(d, r, "sync_management") {
-		return getSessionUserID(r), true
-	}
 	_ = r.ParseForm()
-	pin := strings.TrimSpace(r.Form.Get("manager_pin"))
+	// Body only (PostForm), never the query string: a PIN in a URL would sit
+	// in access logs, proxies and history.
+	pin := strings.TrimSpace(r.PostForm.Get("override_pin"))
+	if pin == "" {
+		pin = strings.TrimSpace(r.PostForm.Get("manager_pin"))
+	}
 	if pin == "" {
 		common.LocalizedError(w, r, http.StatusForbidden, "tills.list.error.pin_missing")
 		return "", false
@@ -117,12 +125,25 @@ func registerTillsCloudRemove(mux *http.ServeMux, d *common.Deps) {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "sync.error.server", "tills_cloud_remove", err)
 			return
 		}
+		// This till is never a target: its own account entry has no local
+		// roster row either, so the merge must know its id (else that entry
+		// reads as account-only), and its own device id is refused under any
+		// till id. The cloud refuses a self-removal too; this is the till's
+		// own check, not a reliance on that one.
+		selfID, _ := discovery.ReportedTillID(r.Context(), d.Settings)
+		ownDevice := ""
+		if d.Cfg != nil {
+			ownDevice = strings.TrimSpace(enroll.Effective(d.Cfg).Marketplace.DeviceID)
+		}
 		listed := false
 		for _, row := range tills.Merge(tills.Source{Cloud: devs, CloudOK: true, Local: list,
-			Self: tills.SelfInfo{Role: tills.RoleMain}, CloudRemoveOK: true}, time.Now(), tillsStaleAfter) {
-			if row.State == tills.StateCloudOnly && row.CloudDeviceID == deviceID && deviceID != "" {
+			Self: tills.SelfInfo{ID: selfID, Role: tills.RoleMain}, CloudRemoveOK: true}, time.Now(), tillsStaleAfter) {
+			if row.State == tills.StateCloudOnly && !row.IsSelf && row.CloudDeviceID == deviceID && deviceID != "" {
 				listed = true
 			}
+		}
+		if deviceID == ownDevice {
+			listed = false
 		}
 		if !listed {
 			common.LocalizedError(w, r, http.StatusConflict, "tills.list.error.not_listed")

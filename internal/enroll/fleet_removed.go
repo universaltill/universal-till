@@ -75,7 +75,7 @@ const removeFromAccountTimeout = 5 * time.Second
 
 // RemoveFromAccount asks the cloud to remove deviceID from this shop's list
 // (POST /v1/stores/devices/remove) with the main till's own device credential
-// (ut-docs#7098, C2). 2xx and 404 (already removed) are success, so pressing the
+// (ut-docs#7098, C2). 2xx and 404 till_not_found (already removed) are success, so pressing the
 // button twice is safe; ErrRemoveNotEnabled when the cloud flag is off; any
 // other answer or an unreachable cloud is an error and nothing was changed.
 // It never queues and never retries: the caller shows the failure and the
@@ -112,7 +112,13 @@ func RemoveFromAccount(ctx context.Context, cfg *config.Config, deviceID string)
 		if bytes.Contains(raw, []byte("not_enabled")) {
 			return ErrRemoveNotEnabled
 		}
-		return nil // till_not_found: already gone
+		// Only the cloud's own "this device is not listed" answer means the
+		// entry is already gone. Any other 404 (store not found, a proxy, a
+		// cloud without this route) proves nothing and must not be reported,
+		// or audited, as a removal.
+		if bytes.Contains(raw, []byte("till_not_found")) {
+			return nil
+		}
 	}
 	return fmt.Errorf("remove from account returned %d", resp.StatusCode)
 }
