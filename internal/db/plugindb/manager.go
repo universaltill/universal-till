@@ -447,15 +447,21 @@ func readMarker(dir string) (removedMarker, bool) {
 
 // Restore moves the newest soft-deleted data back (reinstall). It refuses to
 // overwrite live data.
-func (m *Manager) Restore(id string) error {
+func (m *Manager) Restore(id string) (err error) {
 	if err := validID(id); err != nil {
 		return err
 	}
 	unlock := m.lockID(id)
 	defer unlock()
-	// Restore is the reinstall (or a failed uninstall's undo): from here the
-	// plugin may open its database again, whether or not data comes back.
-	m.clearGone(id)
+	// Restore is the reinstall (or a failed uninstall's undo): once it has
+	// settled where the data is (back, nothing kept, or live data already
+	// there) the plugin may open its database again. Any other failure keeps
+	// the refusal, or a running plugin would recreate an empty dir (#7239).
+	defer func() {
+		if err == nil || errors.Is(err, ErrNotRemoved) || errors.Is(err, ErrExists) {
+			m.clearGone(id)
+		}
+	}()
 	m.removedMu.Lock()
 	defer m.removedMu.Unlock()
 	dst, err := m.safeDir(id, false)

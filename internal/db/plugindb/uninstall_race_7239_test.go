@@ -3,6 +3,7 @@ package plugindb
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 )
@@ -105,5 +106,44 @@ func TestConcurrentDBExecDuringUninstallKeepsRestorable(t *testing.T) {
 			t.Fatalf("round %d: Restore = %v, want the kept data back", round, err)
 		}
 		m.CloseAll()
+	}
+}
+
+// A Restore that fails for another reason (here a symlinked .removed) must
+// keep the refusal: the plugin may still be running (failed-uninstall undo)
+// and would otherwise recreate the empty dir (#7239 review).
+func TestFailedRestoreKeepsTheRefusal(t *testing.T) {
+	m, _ := newMgr(t)
+	if _, err := m.Open(ctx, "p", Options{Migrations: migs()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.UninstallRetained("p", 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	real := filepath.Join(m.root, removedDir)
+	moved := real + "-real"
+	if err := os.Rename(real, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(moved, real); err != nil {
+		t.Skipf("symlink: %v", err)
+	}
+	if err := m.Restore("p"); err == nil || errors.Is(err, ErrNotRemoved) || errors.Is(err, ErrExists) {
+		t.Fatalf("Restore through a symlinked .removed = %v, want another error", err)
+	}
+	if _, err := m.Open(ctx, "p", Options{NoMigrate: true}); !errors.Is(err, ErrUninstalled) {
+		t.Fatalf("Open after a failed Restore = %v, want ErrUninstalled", err)
+	}
+	if err := os.Remove(real); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(moved, real); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Restore("p"); err != nil {
+		t.Fatalf("Restore = %v", err)
+	}
+	if _, err := m.Open(ctx, "p", Options{NoMigrate: true}); err != nil {
+		t.Fatalf("Open after Restore = %v", err)
 	}
 }
