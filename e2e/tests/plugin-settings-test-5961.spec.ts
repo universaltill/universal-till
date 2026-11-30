@@ -61,7 +61,7 @@ test('the button is drawn below Save, secondary, at least 48 px high, with an em
   await expect(btn(page)).toHaveText('Test connection'); // the plugin's own label
   await expect(btn(page)).toHaveClass(/secondary/);
   expect((await btn(page).boundingBox())!.height).toBeGreaterThanOrEqual(47);
-  await expect(line(page)).toHaveAttribute('role', 'status');
+  await expect(page.locator('#ps-test-live')).toHaveAttribute('role', 'status'); // one persistent live region, outside the swapped form
   await expect(line(page)).toHaveText('');
   const save = await page.locator('#ps-form .btn.primary').boundingBox();
   expect((await btn(page).boundingBox())!.y).toBeGreaterThan(save!.y);
@@ -162,6 +162,18 @@ test('a slow plugin: Testing… shows, typing during the wait survives, then Cou
   // The slow mode itself was saved first and stays saved.
   await open(page);
   await expect(mode(page)).toHaveValue('slow');
+  done();
+});
+
+// ut-docs#5961 review: the run request must not hold the form's hx-sync, so Save works while a test is in flight.
+test('Save still saves while a slow test is running', async () => {
+  test.slow();
+  const done = watchConsole(page, /Failed to load resource|^htmx:(afterRequest|sendError|abort)/);
+  await open(page);
+  await testWith(page, 'slow');
+  await expect(line(page)).toContainText(txt('en', 'plugins.settings.test.running'));
+  await page.locator('#ps-form .btn.primary').click();
+  await expect(page.locator('#ps-msg')).toContainText(txt('en', 'plugins.settings.saved'));
   done();
 });
 

@@ -402,7 +402,10 @@
 
 <script>
 // ut-docs#5961 (ADR-0121 S5): Test connection. The status region
-// (.ps-test, role=status) keeps its node; only its inner HTML is swapped.
+// (.ps-test) keeps its node; only its inner HTML is swapped. The result is
+// mirrored into ONE persistent live region on <body> (#ps-test-live): the form
+// is swapped as outerHTML on Save, so a live region inside it would be new
+// each time and screen readers would miss the change.
 // Never moves focus to a marked field (that would pop the on-screen
 // keyboard on a till), and never shows a literal of its own: every word comes
 // from the server-rendered markup.
@@ -443,6 +446,23 @@
     f.setAttribute('aria-describedby', ((f.getAttribute('aria-describedby') || '') + ' ' + note.id).trim());
     f.dispatchEvent(new CustomEvent('ps-show-field', { bubbles: true }));
   }
+  var live = document.getElementById('ps-test-live');
+  if (!live) {
+    live = document.createElement('div');
+    live.id = 'ps-test-live';
+    live.className = 'visually-hidden';
+    live.setAttribute('role', 'status');
+    live.setAttribute('aria-live', 'polite');
+    document.body.appendChild(live);
+  }
+  live.textContent = '';
+  function announce(reg) {
+    var res = reg.querySelector('.ps-test-result');
+    if (!res) return;
+    var c = res.cloneNode(true);
+    Array.prototype.forEach.call(c.querySelectorAll('button,[aria-hidden="true"]'), function (n) { n.parentNode.removeChild(n); });
+    live.textContent = c.textContent.replace(/\s+/g, ' ').trim();
+  }
   var hadFocus = false;
   document.body.addEventListener('htmx:beforeRequest', function (ev) {
     var reg = region(ev.detail && ev.detail.elt);
@@ -460,6 +480,7 @@
     var reg = region(ev.detail && ev.detail.target);
     if (!reg) return;
     mark(reg);
+    announce(reg);
     if (hadFocus && (!document.activeElement || document.activeElement === document.body)) {
       var b = document.getElementById('ps-test-btn-' + reg.getAttribute('data-ps-test'));
       if (b) b.focus();
@@ -477,6 +498,7 @@
     clearMark(reg);
     reg.innerHTML = tpl.innerHTML;
     if (window.htmx) window.htmx.process(reg);
+    announce(reg);
   }
   ['htmx:responseError', 'htmx:sendError', 'htmx:timeout'].forEach(function (n) { document.body.addEventListener(n, fallback); });
 })();
@@ -507,15 +529,16 @@
 </form>
 {{ end }}
 
-{{/* Test connection (ADR-0121 S5, ut-docs#5961). The role=status span is the
-     live region and is never swapped itself: the run request replaces only
-     its inner HTML. Run = the save just succeeded, so the line asks on load
+{{/* Test connection (ADR-0121 S5, ut-docs#5961). The .ps-test span is the
+     swap target: the run request replaces only its inner HTML. Screen
+     readers hear the result through the page-level #ps-test-live region
+     (page script), not this span. Run = the save just succeeded, so the line asks on load
      (hx-params=none: it must not post the form, secrets included). The
      fallback <template> sits beside the region (it survives inner swaps) and
      is what the page script shows when the run request itself fails. */}}
-{{ define "plugin_settings_test_line" }}<span class="ps-test" id="ps-test-{{ .ID }}" data-ps-test="{{ .ID }}" role="status" aria-live="polite">{{ if .Run }}<span class="ps-test-run" hx-post="/api/plugins/{{ .PluginID }}/settings/tests/{{ .ID }}/run" hx-trigger="load" hx-target="closest .ps-test" hx-swap="innerHTML" hx-params="none" hx-request='{"timeout":15000}'>{{ T "plugins.settings.test.running" }}</span>{{ else if .Refused }}<span class="ps-test-note">{{ T "plugins.settings.test.not_run" }}</span>{{ end }}</span><template class="ps-test-fallback"><span class="ps-test-running">{{ T "plugins.settings.test.running" }}</span><span class="ps-test-result">{{ template "plugin_settings_test_unavailable" . }}</span></template>{{ end }}
+{{ define "plugin_settings_test_line" }}<span class="ps-test" id="ps-test-{{ .ID }}" data-ps-test="{{ .ID }}">{{ if .Run }}<span class="ps-test-run" hx-post="/api/plugins/{{ .PluginID }}/settings/tests/{{ .ID }}/run" hx-trigger="load" hx-target="closest .ps-test" hx-swap="innerHTML" hx-params="none" hx-sync="closest .ps-test:drop" data-own-error hx-request='{"timeout":15000}'>{{ T "plugins.settings.test.running" }}</span>{{ else if .Refused }}<span class="ps-test-note">{{ T "plugins.settings.test.not_run" }}</span>{{ end }}</span><template class="ps-test-fallback"><span class="ps-test-running">{{ T "plugins.settings.test.running" }}</span><span class="ps-test-result">{{ template "plugin_settings_test_unavailable" . }}</span></template>{{ end }}
 
-{{ define "plugin_settings_test_unavailable" }}<span class="field-error-msg"><span aria-hidden="true">⚠</span> {{ T "plugins.settings.test.unavailable" }}</span> <button class="btn secondary" type="button" id="ps-test-retry-{{ .ID }}" hx-post="/api/plugins/{{ .PluginID }}/settings/tests/{{ .ID }}/run" hx-target="closest .ps-test" hx-swap="innerHTML" hx-params="none" hx-sync="closest .ps-test:drop" hx-indicator="closest .ps-test" hx-request='{"timeout":15000}'>{{ T "plugins.settings.test.retry" }}</button>{{ end }}
+{{ define "plugin_settings_test_unavailable" }}<span class="field-error-msg"><span aria-hidden="true">⚠</span> {{ T "plugins.settings.test.unavailable" }}</span> <button class="btn secondary" type="button" id="ps-test-retry-{{ .ID }}" hx-post="/api/plugins/{{ .PluginID }}/settings/tests/{{ .ID }}/run" hx-target="closest .ps-test" hx-swap="innerHTML" hx-params="none" hx-sync="closest .ps-test:drop" data-own-error hx-indicator="closest .ps-test" hx-request='{"timeout":15000}'>{{ T "plugins.settings.test.retry" }}</button>{{ end }}
 
 {{/* The run endpoint's answer: the region's new inner HTML. */}}
 {{ define "plugin_settings_test_status" }}<span class="ps-test-running">{{ T "plugins.settings.test.running" }}</span><span class="ps-test-result"{{ if .Field }} data-ps-test-field="{{ .Field }}"{{ end }}>{{ if eq .State "ok" }}<span aria-hidden="true">✓</span> <span class="ps-test-msg" dir="auto">{{ if .Message }}{{ .Message }}{{ else }}{{ T "plugins.settings.test.ok" }}{{ end }}</span>{{ else if eq .State "failed" }}<span class="field-error-msg"><span aria-hidden="true">✗</span> <span class="ps-test-msg" dir="auto">{{ if .Message }}{{ .Message }}{{ else }}{{ T "plugins.settings.test.failed" }}{{ end }}</span></span>{{ else }}{{ template "plugin_settings_test_unavailable" . }}{{ end }}</span>{{ end }}

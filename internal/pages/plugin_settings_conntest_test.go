@@ -233,6 +233,17 @@ func TestSettingsTest_SaveSuccessRendersAutoRunLine(t *testing.T) {
 	if !strings.Contains(body, `hx-post="/api/plugins/p1/settings/tests/conn/run"`) || !strings.Contains(body, `hx-trigger="load"`) || !strings.Contains(body, `hx-params="none"`) {
 		t.Errorf("no auto-run line with hx-params=none:\n%s", body)
 	}
+	// Its own hx-sync (else it inherits the form's this:drop and, `this`
+	// being the form, drops Save while the test runs) and own-error opt-out.
+	// Cut at the fallback <template>: its Try again button carries the same
+	// attributes and would make this a false pass.
+	runPart := body
+	if i := strings.Index(runPart, `<template class="ps-test-fallback"`); i >= 0 {
+		runPart = runPart[:i]
+	}
+	if !strings.Contains(runPart, `hx-sync="closest .ps-test:drop"`) || !strings.Contains(runPart, `data-own-error`) {
+		t.Errorf("auto-run line lacks its own hx-sync / data-own-error:\n%s", body)
+	}
 	if got := f.raw(t, "shop_note"); got != `"changed"` {
 		t.Errorf("save did not happen first: %s", got)
 	}
