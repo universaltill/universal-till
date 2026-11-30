@@ -57,7 +57,7 @@
       "tr": "992123d36e434056277c803997866daac7304a1bcaeb84a496e354faaa3fcff9"
     },
     "claim": {
-      "en": "b2ffa6ab2bbf397204f224c59d684d7a92d06a69042a72323af2ab0c3a3aa142",
+      "en": "bc1b3ad5924c2fb661d64b72c2f95cfd6b51ea8a970c942006708b343fda8e51",
       "fa": "1e5f2405e342747468f46399562da85c84e7fbeafa43cf11d4c3c0f6c0bfa041",
       "ar": "65c9357fbc4c6463e0ac73fd7c6446f9a3b2110d00594adf66dcbfdf7361d554",
       "tr": "1c48b1ccc64dc47d5517bfb60c1b220a82b5c0e20b768f3b1a0507792e0bfd98"
@@ -728,7 +728,7 @@
       "sha256": "8fc63aa9acc57b167c81f053448fe13c4a6a8be95f0559d8d8902f973300e07f"
     },
     "internal/pages/settings_page.go": {
-      "sha256": "0145d0342bed145bfa8195cd63534198c4a7de59be5dc7dff66cba0d384ed15d"
+      "sha256": "8652d4ec0f3118338e0dccbdf7c06c9f49c99a3973c5ffc7753cab2694e50eb0"
     },
     "internal/pages/settings_shopwide_lock.go": {
       "sha256": "83f643a6b362418ba0cd1f1e06fba991a53da87c23eefbda52c6f88ad0de08da"
