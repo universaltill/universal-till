@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/restorenum"
 )
 
 // issueReceipt issues one receipt number the way a sale does (counter +
@@ -534,8 +535,10 @@ func TestRestoreFloorKeysMirrorData(t *testing.T) {
 		restoreZFloorKeyPrefix != data.RestoreZFloorKeyPrefix {
 		t.Fatal("restore floor key constants drifted from internal/data")
 	}
-	if restoreNumberMax != data.RestoreNumberMax {
-		t.Fatal("restoreNumberMax drifted from internal/data")
+	// restoreNumberMax and data.RestoreNumberMax both alias restorenum.Max;
+	// this pins the alias so a local redefinition is caught.
+	if restoreNumberMax != restorenum.Max || data.RestoreNumberMax != restorenum.Max {
+		t.Fatal("restoreNumberMax drifted from restorenum.Max")
 	}
 }
 
