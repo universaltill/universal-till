@@ -52,3 +52,13 @@ the `class` attribute before the fix went in.
   `rgb(220, 38, 38)`, dark `rgb(248, 113, 113)`, weight 600, "⚠ " mark in the
   same colour; 1280x800 and 390x844 both, no horizontal scroll.
 - Not checked: RTL, German, 10-inch/kiosk sizes.
+
+## CI follow-up
+
+`guard-docs-shots` failed on the PR (surface files changed). No docs-shots
+spec under `e2e/tests-docs/` covers Tips or payees, the refusal span is hidden
+unless a POST is refused, and the new CSS targets only the new
+`.tips-payee-error` class (used nowhere else). So no rendered screenshot pixel
+changes: refreshed the surface record with
+`scripts/ci/update-docs-shots-surface-hash.sh` instead of a full
+`make docs-shots`.
