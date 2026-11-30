@@ -58,7 +58,13 @@ for (const lang of LANGS) {
       await page.locator('[data-step="1"] [data-next]').click();
       const country = page.locator('[data-step="2"]');
       const gb = country.locator('button.picker-tile[value="GB"]');
-      if (!(await gb.isVisible())) await country.locator('button[\\@click*="showAllCountries = true"]').click();
+      const showAll = country.locator('button[\\@click*="showAllCountries = true"]');
+      // ut-docs#7325: isVisible() does not wait, so it could run before Alpine
+      // showed step 2 and then click "Show all", which x-show hides once every
+      // country is already listed. Wait until one of the two is on screen
+      // (GB with no detected country, or the button when one was detected).
+      await expect(gb.or(showAll).first()).toBeVisible();
+      if (!(await gb.isVisible())) await showAll.click();
       await gb.click();
       await country.locator('[data-next]').click();
       await page.locator('input[name=store_name]').fill('Template Test Shop');
