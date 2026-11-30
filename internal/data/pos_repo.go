@@ -3713,9 +3713,10 @@ GROUP BY p.sale_id, p.method_id ORDER BY p.sale_id, p.method_id`, sargs...)
 // after the backup, so JumpNumbersAfterRestore records a per-kind floor
 // (settings restore.z_floor.<kind>) and z_number = max(MAX(z_number),
 // floor)+1, the floor being the last Z plus the days since last activity. prev_z_number stays the real MAX(z_number), so the gap is
-// visible on the report. z_number values outside [0, RestoreNumberMax] and a
-// floor that is not a valid one are ignored (ut-docs#6924), so the close never
-// overflows to REAL and is never blocked.
+// visible on the report. non-integer or negative z_number values, ones at
+// MaxInt64, and a floor that is not a valid non-negative int64 below MaxInt64
+// are ignored (ut-docs#6924), so the close never overflows to REAL and is
+// never blocked. A floor read error other than "absent" is returned.
 //
 // "Gapless" describes allocation: no number is ever skipped or handed out
 // twice while the rows exist, except across a recorded restore jump. Age-based retention still applies on top --
@@ -3775,31 +3776,31 @@ func (r *POSRepo) ArchiveReport(ctx context.Context, kind, period string, conten
 	query := `
 INSERT INTO report_archive (id, kind, period, content_json, z_number, prev_z_number, prev_closed_at, first_receipt, last_receipt)
 SELECT ?, ?, ?, ?,
-  MAX(COALESCE(MAX(CASE WHEN z_number BETWEEN 0 AND ? THEN z_number END), 0),
+  MAX(COALESCE(MAX(CASE WHEN typeof(z_number) = 'integer' AND z_number >= 0 AND z_number < ? THEN z_number END), 0),
       ?) + 1,
-  MAX(CASE WHEN z_number BETWEEN 0 AND ? THEN z_number END),
+  MAX(CASE WHEN typeof(z_number) = 'integer' AND z_number >= 0 AND z_number < ? THEN z_number END),
   (SELECT created_at FROM report_archive
-     WHERE kind = ? AND z_number IS NOT NULL AND z_number BETWEEN 0 AND ?
+     WHERE kind = ? AND typeof(z_number) = 'integer' AND z_number >= 0 AND z_number < ?
      ORDER BY z_number DESC LIMIT 1),
   ?, ?
 FROM report_archive WHERE kind = ?
 ON CONFLICT (kind, period) DO NOTHING`
-	// The floor is read in Go with the one shared parser (ut-docs#6924); it is
-	// written only by the boot-time jump, so reading it here is race-free.
-	var floorVal string
-	_ = r.db.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, RestoreZFloorKeyPrefix+kind).Scan(&floorVal)
-	floor, _ := restorenum.ParseFloor(floorVal)
-	args := []any{id, kind, period, string(content), RestoreNumberMax, floor, RestoreNumberMax, kind, RestoreNumberMax, firstReceipt, lastReceipt, kind}
+	// The floor (args[floorArg]) is read in Go, inside the retry loop below,
+	// with the one shared parser (ut-docs#6924); it is written only by the
+	// boot-time jump, so reading it outside the INSERT is race-free.
+	const floorArg = 5
+	zMax := int64(math.MaxInt64)
+	args := []any{id, kind, period, string(content), zMax, int64(0), zMax, kind, zMax, firstReceipt, lastReceipt, kind}
 	if !closedAt.IsZero() {
 		closedAtStr := closedAt.UTC().Format(archiveTimestampFmt)
 		query = `
 INSERT INTO report_archive (id, kind, period, content_json, z_number, prev_z_number, prev_closed_at, first_receipt, last_receipt, created_at)
 SELECT ?, ?, ?, ?,
-  MAX(COALESCE(MAX(CASE WHEN z_number BETWEEN 0 AND ? THEN z_number END), 0),
+  MAX(COALESCE(MAX(CASE WHEN typeof(z_number) = 'integer' AND z_number >= 0 AND z_number < ? THEN z_number END), 0),
       ?) + 1,
-  MAX(CASE WHEN z_number BETWEEN 0 AND ? THEN z_number END),
+  MAX(CASE WHEN typeof(z_number) = 'integer' AND z_number >= 0 AND z_number < ? THEN z_number END),
   (SELECT created_at FROM report_archive
-     WHERE kind = ? AND z_number IS NOT NULL AND z_number BETWEEN 0 AND ?
+     WHERE kind = ? AND typeof(z_number) = 'integer' AND z_number >= 0 AND z_number < ?
      ORDER BY z_number DESC LIMIT 1),
   ?, ?, ?
 FROM report_archive WHERE kind = ?
@@ -3808,11 +3809,22 @@ HAVING (? != 'eod' OR NOT EXISTS (
   WHERE ra2.kind = 'eod'
     AND date(ra2.created_at, '-1 second', 'localtime') = date(?, '-1 second', 'localtime')))
 ON CONFLICT (kind, period) DO NOTHING`
-		args = []any{id, kind, period, string(content), RestoreNumberMax, floor, RestoreNumberMax, kind, RestoreNumberMax,
+		args = []any{id, kind, period, string(content), zMax, int64(0), zMax, kind, zMax,
 			firstReceipt, lastReceipt, closedAtStr, kind, kind, closedAtStr}
 	}
 	var lastErr error
 	for range 3 {
+		// Only sql.ErrNoRows means "no floor"; any other error is retried and
+		// then returned, never read as floor 0 (that could re-issue a Z the
+		// dead till already used). ArchiveReport guards only against overflow
+		// and non-integers: it must never refuse to number a close, so no
+		// 10^15 bound here (the jump keeps that one).
+		var floorVal string
+		if err := r.db.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, RestoreZFloorKeyPrefix+kind).Scan(&floorVal); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			lastErr = fmt.Errorf("read z floor: %w", err)
+			continue
+		}
+		args[floorArg], _ = restorenum.ParseCounter(floorVal)
 		res, err := r.db.ExecContext(ctx, query, args...)
 		if err == nil {
 			n, _ := res.RowsAffected()

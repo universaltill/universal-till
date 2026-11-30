@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"time"
 
@@ -81,7 +82,7 @@ type RestoreJump struct {
 // seen, for every day the dead till may have kept trading. It never exceeds
 // restoreJumpMax and cannot overflow (ut-docs#6924).
 func restoreJumpSize(peak, days int64) int64 {
-	if peak > 0 && days > restoreJumpMax/(2*peak) {
+	if peak > 0 && (peak > restoreJumpMax/2 || days > restoreJumpMax/(2*peak)) {
 		return restoreJumpMax
 	}
 	j := 2 * peak * days
@@ -138,6 +139,16 @@ func (r *POSRepo) JumpNumbersAfterRestore(ctx context.Context, now time.Time, to
 		return true
 	}
 
+	// parseFloor reads a stored floor; a non-empty value that is not a valid
+	// one is logged, not silently dropped.
+	parseFloor := func(what, v string) (int64, bool) {
+		f, ok := restorenum.ParseFloor(v)
+		if !ok && v != "" {
+			logging.L().Warnf("restore jump: ignoring %s %q: not an integer in 0..%d", what, v, restorenum.Max)
+		}
+		return f, ok
+	}
+
 	getSetting := func(key string) (string, error) {
 		var v string
 		err := tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, key).Scan(&v)
@@ -191,7 +202,7 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
 		if err != nil {
 			return out, fmt.Errorf("restore jump: receipt floor: %w", err)
 		}
-		if f, ok := restorenum.ParseFloor(fv); ok && f > lastReceipt && believe("receipt floor", f) {
+		if f, ok := parseFloor("receipt floor", fv); ok && f > lastReceipt && believe("receipt floor", f) {
 			lastReceipt = f
 		}
 	}
@@ -211,11 +222,14 @@ SELECT MAX(t) FROM (
 	if lastActivityRaw.Valid {
 		if la := parseStoredTime(lastActivityRaw.String); !la.IsZero() {
 			lastActivityAt = la.UTC().Format(time.RFC3339)
+			// now.Sub saturates at ~292 years for a corrupt, far-past
+			// timestamp; dividing before adding the spare days cannot
+			// overflow (ut-docs#6924).
 			if d := now.Sub(la); d > 0 {
-				days = int64((d+24*time.Hour-1)/(24*time.Hour)) + 1
+				days = int64(d/(24*time.Hour)) + 2
 			}
-			if days > restoreJumpMax {
-				days = restoreJumpMax
+			if days < 1 {
+				days = 1
 			}
 		}
 	}
@@ -229,6 +243,26 @@ SELECT COALESCE(MAX(n), 0) FROM (
 	}
 
 	receiptFloor := roundUpTo(lastReceipt+restoreJumpSize(peak, days), restoreFloorRounding)
+
+	// What the allocator will really issue next (NextReceiptNo): the stored
+	// counter, or the full scan when there is none, never below the floor.
+	// A corrupt number above restoreInputMax is not counted by the jump but
+	// is by the allocator, so the marker must name the allocator's number.
+	issuedReceipt := receiptFloor
+	allocLast, rawMax := int64(0), int64(0)
+	if last, _, ok, err := seriesLast(ctx, tx, numberKindReceipt, prefix); err != nil {
+		return out, fmt.Errorf("restore jump: receipt counter: %w", err)
+	} else if ok {
+		allocLast = last
+	} else if rawMax, err = maxReceiptSeq(ctx, tx, prefix); err != nil {
+		return out, fmt.Errorf("restore jump: last receipt: %w", err)
+	} else {
+		allocLast = rawMax
+	}
+	if allocLast > issuedReceipt && allocLast < math.MaxInt64 {
+		logging.L().Warnf("restore jump: receipt numbering continues from %d (above the jump's %d): that number is corrupt", allocLast, receiptFloor)
+		issuedReceipt = allocLast
+	}
 
 	// Z floors: every kind that has numbers, and always the end-of-day.
 	kinds := map[string]bool{"eod": true}
@@ -265,7 +299,7 @@ SELECT COALESCE(MAX(n), 0) FROM (
 		if err != nil {
 			return out, fmt.Errorf("restore jump: z floor (%s): %w", kind, err)
 		}
-		if f, ok := restorenum.ParseFloor(fv); ok && f > base && believe("z floor ("+kind+")", f) {
+		if f, ok := parseFloor("z floor ("+kind+")", fv); ok && f > base && believe("z floor ("+kind+")", f) {
 			base = f
 		}
 		zFloor := base + days
@@ -275,7 +309,20 @@ SELECT COALESCE(MAX(n), 0) FROM (
 		out.ZFrom[kind] = maxZ
 		out.ZFloor[kind] = zFloor
 		if kind == "eod" {
-			lastEod, nextEod = base, zFloor+1
+			// ArchiveReport counts any integer Z below MaxInt64, so a corrupt
+			// one above restoreInputMax still wins over the floor.
+			var rawZ int64
+			if err := tx.QueryRowContext(ctx,
+				`SELECT COALESCE(MAX(z_number), 0) FROM report_archive WHERE kind = ? AND typeof(z_number) = 'integer' AND z_number >= 0 AND z_number < ?`,
+				kind, int64(math.MaxInt64)).Scan(&rawZ); err != nil {
+				return out, fmt.Errorf("restore jump: issued z (%s): %w", kind, err)
+			}
+			issuedZ := zFloor
+			if rawZ > issuedZ {
+				logging.L().Warnf("restore jump: z numbering continues from %d (above the jump's %d): that number is corrupt", rawZ, zFloor)
+				issuedZ = rawZ
+			}
+			lastEod, nextEod = base, issuedZ+1
 		}
 	}
 
@@ -290,7 +337,7 @@ SELECT COALESCE(MAX(n), 0) FROM (
 		RestoredAt:     now.UTC().Format(time.RFC3339),
 		LastActivityAt: lastActivityAt,
 		ReceiptPrefix:  prefix,
-		NextReceipt:    fmt.Sprintf("%s%09d", prefix, receiptFloor+1),
+		NextReceipt:    fmt.Sprintf("%s%09d", prefix, issuedReceipt+1),
 		LastZ:          lastEod,
 		NextZ:          nextEod,
 	}

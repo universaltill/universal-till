@@ -1,18 +1,30 @@
 # Review: restore number jump stays inside the bound; ArchiveReport ignores out-of-bound Z (ut-docs#6924)
 
-Branch `fix/6924-restore-jump-bounds`. Built by Sonnet (Dev). Tester: TODO. Reviewer: TODO.
+Branch `fix/6924-restore-jump-bounds`. Built by Sonnet (Dev).
+Tester: Opus 5.5 (combined tester+reviewer pass, independent of the author; owner-approved for this card).
+Reviewer: Opus 5.5 (round 1 and round 2, independent; author Sonnet).
 
 ## What shipped
 
 - New leaf package `internal/restorenum` with `Max` (10^15) and `ParseFloor` (base-10 int64 in `[0, Max]`). `data.RestoreNumberMax`, `db.restoreNumberMax` and `db.parseRestoreFloor` now delegate to it, and `data.restoreFloor` and the jump read floors through it, so there is one parser. `fmt.Sscan` and the SQL `CAST(value AS INTEGER)` are gone.
 - `JumpNumbersAfterRestore` believes only inputs in `[0, restoreInputMax]` (`Max` minus the 10^14 jump cap minus the 1000 rounding): the receipt scan (`maxReceiptSeqUpTo`), the stored counter, the receipt floor, the per-kind Z max (`BETWEEN 0 AND`) and the Z floor. A skipped value logs a warning. `days` and `restoreJumpSize` are capped at `restoreJumpMax` (10^14) and cannot overflow. The jump's output therefore never exceeds `Max`, so every reader accepts it.
-- `ArchiveReport` (both variants) ignores `z_number` outside `[0, RestoreNumberMax]` through `CASE` inside the aggregate and a bounded `prev_closed_at` subquery. It reads the floor in Go through `ParseFloor`, so a huge, garbage (`12abc`, `1e18`) or negative floor counts as absent. No error is returned and the close is never blocked.
+- `ArchiveReport` (both variants) guards only against overflow and REAL, never against size: it counts `z_number` only when `typeof(z_number) = 'integer' AND z_number >= 0 AND z_number < MaxInt64` (same test in the `CASE` inside the aggregate and the `prev_closed_at` subquery). It reads the floor in Go through `restorenum.ParseCounter` (base-10, no leading `+`, `0 <= v < MaxInt64`, no 10^15 bound), so `1e18`, `12abc`, `-5` or `MaxInt64` count as absent, while a large valid floor is honoured. Only `sql.ErrNoRows` means "no floor": any other floor-read error is retried with the INSERT (3 attempts) and then returned, never read as floor 0. The 10^15 believability bound stays only in the jump, so a close never re-reads a number it just issued as "ignored" (H1).
+- The restore marker names what the allocators will really issue: the next receipt is `max(receipt floor, stored counter or full scan)` like `NextReceiptNo`, and the next Z is `max(z floor, highest integer Z < MaxInt64)` like `ArchiveReport`; a mismatch with the jump's own view is logged as corrupt (M1).
+- `days` is `int64(d/24h) + 2` clamped to `>= 1` (no overflow on a far-past timestamp); `restoreJumpSize` caps `peak > restoreJumpMax/2` before multiplying; `ParseFloor`/`ParseCounter` refuse a leading `+`; a non-empty invalid stored floor is logged.
 
 ## Findings
 
 | # | Sev | Finding | Outcome |
 |---|---|---|---|
-| - | - | TODO (reviewer) | TODO |
+| H1 | high | Z collision blocks every later close after a near-bound row or floor = Max | Fixed: ArchiveReport is overflow-only (`typeof integer`, `0 <= z < MaxInt64`), floor via `ParseCounter`. `TestArchiveReport_ConsecutiveClosesNearBoundNeverBlock` (4 setups x with/without closedAt x 4 closes) red on the round-1 `pos_repo.go` (UNIQUE constraint failed, close 2), green after. |
+| M1 | medium | Marker/next numbers differ from what the allocators issue | Fixed: marker uses the allocator rule for receipt and eod Z, warning on mismatch. `TestJumpNumbersAfterRestore_MarkerMatchesIssuedReceiptAndZ` red on round-1 `restore_numbers.go` (issued 1000000000000000, marker 000011001), green after. |
+| M2 | medium | Floor read error discarded, read as floor 0 | Fixed: only `sql.ErrNoRows` is absent, other errors returned (reviewer moved the read into the retry loop, round 2 N4). `TestArchiveReport_FloorReadErrorIsReturned` red/green. |
+| L1 | low | `days` overflows negative for a far-past `created_at` | Fixed: divide first, `+2`, clamp `>= 1`; dead `restoreJumpMax` cap on days removed. `TestJumpNumbersAfterRestore_AncientCreatedAtDoesNotOverflowDays` red (days=-106749), green after. |
+| L2 | low | `2*peak` overflow in `restoreJumpSize` | Fixed: `peak > restoreJumpMax/2` checked first. `TestRestoreJumpSize_PeakOverHalfInt64` added (cannot go red: old code returned the cap by luck, as round 1 noted). |
+| L3 | low | ArchiveReport tests missed consecutive closes / floor = Max | Fixed by the H1 test (row at Max-1, row at Max, floor Max, floor 2e15). |
+| N1 | nit | `ParseInt` accepts `+5` | Fixed: leading `+` refused; cases in `TestParseFloor`, `TestParseCounter`, the ArchiveReport floor test. |
+| N2 | nit | Above-Max floor dropped silently | Fixed: `parseFloor` logs a non-empty invalid value. |
+| N3 | nit | Mirror test trivially true | Fixed: test now pins both aliases to `restorenum.Max`, with a comment. |
 
 ## Verification
 
@@ -21,7 +33,7 @@ Branch `fix/6924-restore-jump-bounds`. Built by Sonnet (Dev). Tester: TODO. Revi
 
 Pre-flight: help topic n/a (internal numbering safety, no screen or step a shop owner sees); reference docs n/a (no reference page describes the bound); README n/a; en.json n/a (no user-facing strings, the warning is an operator log line); migrations n/a; ADR n/a (hardens ADR-less #5068/#6906 mechanism, no new decision).
 
-**Verdict:** TODO (reviewer)
+**Verdict:** ship (after the round-2 fix N4, applied by the reviewer)
 
 ## Round 1 review (Opus, independent; author Sonnet) — 2026-11-23
 
@@ -52,3 +64,23 @@ Checked and fine:
 - A valid till (numbers far below 1e14, digit-only floors) gets the same numbering as on main.
 
 **Verdict: ship after fixes.** H1 must be fixed (it is a new way to block the day close, the exact thing item 2 forbids). M1 and M2 should be fixed too. L1 is cheap and fits under card item 1.
+
+## Round 2 (fix round) — 2026-11-30
+
+Combined tester+reviewer, Opus 5.5 (independent; author Sonnet). Scope: the uncommitted fix-round diff.
+
+Re-verified personally: reverted `pos_repo.go` to the round-1 commit, ran the new ArchiveReport tests (ConsecutiveCloses: `UNIQUE constraint failed ... close 2`; FloorReadError: `created=true err=<nil>`), restored, both green. Same for `restore_numbers.go` (AncientCreatedAt: `days=-106749`; MarkerMatches: `issued receipt 1000000000000000, marker says 000011001`), restored, green. Then: `gofmt -l internal/` (empty), `go build ./...`, `go vet ./internal/data/ ./internal/restorenum/ ./internal/db/`, `go test ./internal/data/ ./internal/restorenum/ ./internal/db/` (ok), `golangci-lint run ./internal/data/ ./internal/restorenum/` (0 issues), `guard-data-access.sh` (pass).
+
+Checked:
+- Day close blocked? Not by any number the close itself issues: everything it writes (`< MaxInt64` input + 1) is re-read by the next close, so the sequence strictly increases. The only way left is a pre-existing corrupt row or floor at exactly `MaxInt64-1` (see L4).
+- Duplicate Z? The floor is still honoured (now any valid int64), and a read error is no longer floor 0. Duplicate receipt? Receipt allocation is unchanged; only the marker changed.
+- Marker vs issued: the receipt marker reproduces `nextInSeries` (counter if a row exists, else `maxReceiptSeq` up to Max, then `max(..., floor)`); the eod marker reproduces ArchiveReport's `CASE` and floor exactly, since the floor it just stored is `< Max` and parses with `ParseCounter`.
+- Floor-read error handling: correct; see N4.
+
+| # | Sev | Finding | Outcome |
+|---|---|---|---|
+| N4 | nit | The M2 floor read sat outside the 3-try retry loop, so a transient error (busy, checkpoint) failed the close at once, where round 1's in-INSERT read was retried. | Fixed by reviewer: the read moved into the loop (`args[floorArg]` set each attempt); `TestArchiveReport_FloorReadErrorIsReturned` still green. |
+| L4 | low | A corrupt existing `z_number` (or floor) of exactly `MaxInt64-1` issues `MaxInt64`, which the next close ignores, so it collides again (UNIQUE) and blocks closes. Any exclusive upper bound has this edge at bound-1. | Accepted: reachable only by deliberate corruption at 9.2e18 (the jump and `mergeRestoreFloors` write `<= Max`). On main the same value overflows to REAL and collides too, so it is not a regression. |
+| L5 | low | Pre-existing, not in this diff: `nextInSeries` turns a corrupt counter of `MaxInt64` into `next = 1` (overflow, then the `next < 1` clamp), which could re-issue receipt 1. The marker excludes `MaxInt64`, so it agrees with nothing in that case. | Out of scope: backlog card candidate (cap `last` at `MaxInt64-1` or refuse) under the ut-docs#6924 epic. |
+
+Verdict round 2: **ship.** H1, M1, M2 and L1 are fixed correctly with red/green tests. No new way to block a day close or issue a duplicate number from this diff.

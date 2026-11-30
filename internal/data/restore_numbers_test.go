@@ -480,7 +480,7 @@ func TestArchiveReport_HugeZNumberIgnored(t *testing.T) {
 }
 
 func TestArchiveReport_HugeOrGarbageZFloorIgnored(t *testing.T) {
-	for _, v := range []string{"9223372036854775807", "1000000000000001", "1e18", "12abc", "-5"} {
+	for _, v := range []string{"9223372036854775807", "1e18", "+5", "12abc", "-5"} {
 		dbx := newPOSLifecycleTestDB(t)
 		setRestoreSetting(t, dbx, RestoreZFloorKeyPrefix+"x", v)
 		if _, err := dbx.repo.ArchiveReport(context.Background(), "x", "p", []byte("{}"), "", "", time.Time{}); err != nil {
@@ -500,4 +500,122 @@ func restoreSettingValue(t *testing.T, dbx *posTestDB, key string) string {
 		t.Fatal(err)
 	}
 	return v
+}
+
+// ut-docs#6924 H1: ArchiveReport must never block a day close. After a row
+// near the jump's bound, or a floor of exactly Max, consecutive closes all
+// succeed with strictly increasing unique Z numbers.
+func TestArchiveReport_ConsecutiveClosesNearBoundNeverBlock(t *testing.T) {
+	cases := []struct {
+		name  string
+		setup func(t *testing.T, dbx *posTestDB, kind string, now time.Time)
+	}{
+		{"row-near-bound", func(t *testing.T, dbx *posTestDB, kind string, now time.Time) {
+			seedRestoreZ(t, dbx, kind, 999999999999999, now.Add(-72*time.Hour))
+		}},
+		{"row-at-max", func(t *testing.T, dbx *posTestDB, kind string, now time.Time) {
+			seedRestoreZ(t, dbx, kind, RestoreNumberMax, now.Add(-72*time.Hour))
+		}},
+		{"floor-at-max", func(t *testing.T, dbx *posTestDB, kind string, now time.Time) {
+			setRestoreSetting(t, dbx, RestoreZFloorKeyPrefix+kind, "1000000000000000")
+		}},
+		{"floor-above-max-valid-int64", func(t *testing.T, dbx *posTestDB, kind string, now time.Time) {
+			setRestoreSetting(t, dbx, RestoreZFloorKeyPrefix+kind, "2000000000000000")
+		}},
+	}
+	for _, c := range cases {
+		for _, withClosedAt := range []bool{false, true} {
+			dbx := newPOSLifecycleTestDB(t)
+			now := time.Now().UTC()
+			kind := "x"
+			if withClosedAt {
+				kind = "eod"
+			}
+			c.setup(t, dbx, kind, now)
+			var prev int64
+			for i := 0; i < 4; i++ {
+				var closedAt time.Time
+				if withClosedAt {
+					closedAt = now.Add(time.Duration(i) * 48 * time.Hour)
+				}
+				created, err := dbx.repo.ArchiveReport(context.Background(), kind, fmt.Sprintf("n%d", i), []byte("{}"), "", "", closedAt)
+				if err != nil || !created {
+					t.Fatalf("%s closedAt=%v close %d: created=%v err=%v", c.name, withClosedAt, i, created, err)
+				}
+				typ, z, _, _ := archiveTypeOf(t, dbx, kind, fmt.Sprintf("n%d", i))
+				if typ != "integer" || (i > 0 && z != prev+1) || z <= 0 {
+					t.Fatalf("%s closedAt=%v close %d: typeof=%s z=%d prev=%d", c.name, withClosedAt, i, typ, z, prev)
+				}
+				prev = z
+			}
+		}
+	}
+}
+
+// ut-docs#6924 M2: a failed floor read is an error, never "no floor".
+func TestArchiveReport_FloorReadErrorIsReturned(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	if _, err := dbx.d.DB.Exec(`ALTER TABLE settings RENAME TO settings_gone`); err != nil {
+		t.Fatal(err)
+	}
+	created, err := dbx.repo.ArchiveReport(context.Background(), "x", "p", []byte("{}"), "", "", time.Time{})
+	if err == nil || created {
+		t.Fatalf("created=%v err=%v, want an error and no row", created, err)
+	}
+	var n int
+	if err := dbx.d.DB.QueryRow(`SELECT COUNT(*) FROM report_archive`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("rows=%d err=%v, want 0", n, err)
+	}
+}
+
+// ut-docs#6924 L1: a corrupt, very old created_at must not overflow days.
+func TestJumpNumbersAfterRestore_AncientCreatedAtDoesNotOverflowDays(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	now := time.Now().UTC()
+	seedRestoreSale(t, dbx, "000000010", now.Add(-time.Hour))
+	seedRestoreZ(t, dbx, "eod", 4, now.Add(-time.Hour))
+	if _, err := dbx.d.DB.Exec(`UPDATE sales SET created_at = '0100-01-01 00:00:00'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dbx.d.DB.Exec(`UPDATE report_archive SET created_at = '0100-01-01 00:00:00'`); err != nil {
+		t.Fatal(err)
+	}
+	j, err := dbx.repo.JumpNumbersAfterRestore(context.Background(), now, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j.Days < 1 || j.ZFloor["eod"] != 4+j.Days {
+		t.Fatalf("days=%d zfloor=%d, want days>=1 and zfloor=4+days", j.Days, j.ZFloor["eod"])
+	}
+}
+
+func TestRestoreJumpSize_PeakOverHalfInt64(t *testing.T) {
+	if got := restoreJumpSize(1<<62+5, 1); got != restoreJumpMax {
+		t.Fatalf("got %d, want %d", got, restoreJumpMax)
+	}
+}
+
+// ut-docs#6924 M1: a number the jump will not count from but the allocators
+// will must not make the marker name a different "next" than what is issued.
+func TestJumpNumbersAfterRestore_MarkerMatchesIssuedReceiptAndZ(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	now := time.Now().UTC()
+	seedRestoreSale(t, dbx, "000000010", now.Add(-time.Hour))
+	seedRestoreSale(t, dbx, "999999999999999", now.Add(-time.Hour))
+	seedRestoreZ(t, dbx, "eod", 4, now.Add(-time.Hour))
+	seedRestoreZ(t, dbx, "eod", 999999999999999, now.Add(-time.Hour))
+	j, err := dbx.repo.JumpNumbersAfterRestore(context.Background(), now, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := mustNextReceipt(t, dbx); got != j.Marker.NextReceipt {
+		t.Fatalf("issued receipt %s, marker says %s", got, j.Marker.NextReceipt)
+	}
+	if _, err := dbx.repo.ArchiveReport(context.Background(), "eod", "after", []byte("{}"), "", "", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	_, z, _, _ := archiveTypeOf(t, dbx, "eod", "after")
+	if z != j.Marker.NextZ {
+		t.Fatalf("issued z %d, marker says %d", z, j.Marker.NextZ)
+	}
 }
