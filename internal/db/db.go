@@ -194,6 +194,24 @@ func OpenReadOnly(path string) (*DB, error) {
 	return &DB{DB: sqlDB}, nil
 }
 
+// OpenAuditReadOnly opens an existing database for an audit that must never
+// write (ut-docs#7098, cmd/register-audit): mode=ro as OpenReadOnly, plus
+// query_only(1) so even a statement that slipped through is refused at the
+// SQLite layer. It runs no migration and creates nothing; a missing file is an
+// error.
+func OpenAuditReadOnly(path string) (*DB, error) {
+	dsn := fmt.Sprintf("file:%s?mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(5000)", escapeSQLiteURIPath(path))
+	sqlDB, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("open sqlite (audit, read-only): %w", err)
+	}
+	if err := sqlDB.Ping(); err != nil {
+		_ = sqlDB.Close()
+		return nil, fmt.Errorf("ping sqlite (audit, read-only): %w", err)
+	}
+	return &DB{DB: sqlDB}, nil
+}
+
 // ErrDatabasePredatesReset is returned (wrapped) by Open when the database
 // carries schema_migrations rows but no schema_lineage marker: it was
 // created by the pre-2026-09 78-migration ledger, and there is no supported
@@ -201,6 +219,29 @@ func OpenReadOnly(path string) (*DB, error) {
 // message is deliberately plain and actionable — it is what the operator
 // sees.
 var ErrDatabasePredatesReset = errors.New("database predates the schema reset — delete the data directory and start again")
+
+// ErrDatabaseNewerThanApp is returned (wrapped) by Open when the ledger
+// records a migration above the highest one this binary embeds: a newer
+// build already ran on this data and this one is older (ut-docs#6958). The
+// data is intact; the fix is installing that version or a newer one, never
+// deleting anything.
+var ErrDatabaseNewerThanApp = errors.New("this data was written by a newer version of Universal Till than this one — install that version or a newer one; the data is intact")
+
+// checkNotAheadOfBinary returns ErrDatabaseNewerThanApp (wrapped, naming both
+// numbers) when the ledger watermark is above every embedded migration. An
+// empty migration set is never "behind" (nothing to compare).
+func checkNotAheadOfBinary(migs []migration, current int) error {
+	maxEmbedded := 0
+	for _, m := range migs {
+		if m.Version > maxEmbedded {
+			maxEmbedded = m.Version
+		}
+	}
+	if maxEmbedded == 0 || current <= maxEmbedded {
+		return nil
+	}
+	return fmt.Errorf("%w (data at migration %d, this app has up to %d)", ErrDatabaseNewerThanApp, current, maxEmbedded)
+}
 
 // idempotentRerunVersions lists migration versions that may be re-applied
 // in place when their on-disk name/checksum no longer matches what the
@@ -295,6 +336,12 @@ func (db *DB) migrateUpTo(maxVersion int) error {
 
 	migs, err := loadMigrations()
 	if err != nil {
+		return err
+	}
+
+	// A ledger above every embedded migration is a newer build's data, not a
+	// renumber: say so before verifyAppliedMigrations' ADR-0074 advice.
+	if err := checkNotAheadOfBinary(migs, current); err != nil {
 		return err
 	}
 

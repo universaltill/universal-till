@@ -49,6 +49,13 @@ var tapResolveReasons = map[string]bool{
 	"customer_left": true, "card_shown_charged": true, "card_not_charged": true, "mismatch_refund_later": true,
 }
 
+// tapLegInFlight (ut-docs#6909) holds the attempt keys a check or resolve is
+// asking the broker about right now, so a retry after the throttle interval, or
+// a resolve beside a check, never runs concurrently on one leg. It is a
+// keyedInFlight set (keyed_inflight.go); the key is the authorize request id
+// (the attention resolve's attempt key is the same id).
+var tapLegInFlight = newKeyedInFlight()
+
 // tapThrottle remembers when each attempt was last checked. Bounded: entries
 // older than ten minutes go first, and past 256 the table is cleared (the
 // worst case is one extra, harmless, broker read).
@@ -230,6 +237,10 @@ func renderTapBasket(w http.ResponseWriter, r *http.Request, d *common.Deps, pan
 	_ = view.Render(w, b)
 }
 
+// nativeResolveTimeout bounds the wait for the phone shell's answer, which
+// runs on a detached ctx (ut-docs#6908).
+var nativeResolveTimeout = 15 * time.Second
+
 // tapUnlock settles a leg the broker says was not paid: its attempt row is
 // closed, earlier captured legs are returned, and the next try mints a new
 // attempt key. Reports whether it unlocked.
@@ -313,23 +324,50 @@ func registerTapPay(mux *http.ServeMux, d *common.Deps) {
 		// tender names the attempt. The one flag it may carry is "cancel".
 		_ = r.ParseForm()
 		cancel := r.Form.Get("cancel") == "1"
+		// ut-docs#6909/#6919: a tender retry is re-authorizing this leg; a
+		// check beside it would ask the broker, unlock or mark paid under it.
+		// The check also holds the engine's tender claim for its whole run, so
+		// a locked-tender retry that starts meanwhile is refused (409
+		// tender_in_flight) instead of re-authorizing this leg beside it.
+		if !d.Engine.TryBeginTender() {
+			renderTapBasket(w, r, d, &pos.TapPanel{State: "pending", Method: leg.MethodID, Amount: leg.Amount, Reason: leg.TapReason, Still: true}, http.StatusOK)
+			return
+		}
+		defer d.Engine.EndTender()
+		// The claim can wait for running basket edits: read the leg again
+		// under it rather than act on the copy read before.
+		if leg, ok = tapLockedLeg(d); !ok {
+			http.Error(w, httpx.T(locale, "tap.nothing_pending"), http.StatusConflict)
+			return
+		}
 		if !tapCheckAllowed(leg.RequestID) {
 			renderTapBasket(w, r, d, &pos.TapPanel{State: "pending", Method: leg.MethodID, Amount: leg.Amount, Reason: leg.TapReason, Still: true}, http.StatusOK)
 			return
 		}
-		f := tapAssess(r.Context(), d, leg)
+		// ut-docs#6908 (rule of #6805/#6784): from the first broker ask on, the
+		// decision and its compensations (cancel, reversal, attempt write, audit,
+		// native release) run detached; a dropped connection must not corrupt the
+		// facts or lose the reversal. Bounded: paybroker.Timeout, the plugin call
+		// timeout, nativeResolveTimeout.
+		if !tapLegInFlight.acquire(leg.RequestID) {
+			renderTapBasket(w, r, d, &pos.TapPanel{State: "pending", Method: leg.MethodID, Amount: leg.Amount, Reason: leg.TapReason, Still: true}, http.StatusOK)
+			return
+		}
+		defer tapLegInFlight.release(leg.RequestID)
+		ctx := context.WithoutCancel(r.Context())
+		f := tapAssess(ctx, d, leg)
 		repo := data.NewPaymentAttemptRepo(d.Db)
 		if f.Verdict == tapPending && cancel && f.HaveRow && f.BrokerOK && f.Reason == pos.PendingNotConfirmed {
 			// "Cancel this payment": a payment the broker holds in no
 			// confirmable state is cancelled there before the till lets go.
-			if err := pos.TapBrokerCancel(r.Context(), f.Attempt); err == nil {
-				f = tapAssess(r.Context(), d, leg)
+			if err := pos.TapBrokerCancel(ctx, f.Attempt); err == nil {
+				f = tapAssess(ctx, d, leg)
 			}
 		}
-		f = tapCancelThenAssess(r.Context(), d, f)
+		f = tapCancelThenAssess(ctx, d, f)
 		switch f.Verdict {
 		case tapPaid:
-			conf, err := pos.ConfirmTap(r.Context(), repo, leg.RequestID)
+			conf, err := pos.ConfirmTap(ctx, repo, leg.RequestID)
 			var pe *pos.PaymentPendingError
 			switch {
 			case err == nil:
@@ -338,16 +376,16 @@ func registerTapPay(mux *http.ServeMux, d *common.Deps) {
 				d.Engine.MarkTapPaid(leg.RequestID, f.Attempt.CardBrand, f.Attempt.Last4)
 			default:
 				f.Verdict, f.Reason = tapPending, pendingReasonOf(err)
-				tapNote(r.Context(), d, f)
+				tapNote(ctx, d, f)
 				renderTapBasket(w, r, d, nil, http.StatusOK)
 				return
 			}
 			renderTapBasket(w, r, d, nil, http.StatusOK)
 		case tapNotPaid:
-			tapUnlock(r.Context(), d, leg, data.AttemptCancelled, "not_paid")
+			tapUnlock(ctx, d, leg, data.AttemptCancelled, "not_paid")
 			renderTapBasket(w, r, d, &pos.TapPanel{State: "not_paid", Method: leg.MethodID, Amount: leg.Amount}, http.StatusOK)
 		default:
-			tapNote(r.Context(), d, f)
+			tapNote(ctx, d, f)
 			p := &pos.TapPanel{State: "pending", Method: leg.MethodID, Amount: leg.Amount, Reason: f.Reason, Still: true}
 			renderTapBasket(w, r, d, p, http.StatusOK)
 		}
@@ -396,13 +434,36 @@ func registerTapPay(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, httpx.T(locale, "tap.nothing_pending"), http.StatusConflict)
 			return
 		}
+		// ut-docs#6909/#6919: a tender retry runs on this leg; and the resolve
+		// holds the engine's tender claim for its whole run, so a retry that
+		// starts meanwhile is refused (409 tender_in_flight).
+		if !d.Engine.TryBeginTender() {
+			http.Error(w, httpx.T(locale, "tap.resolve.in_progress"), http.StatusConflict)
+			return
+		}
+		defer d.Engine.EndTender()
+		if leg, ok = tapLockedLeg(d); !ok { // re-read under the claim (#6919)
+			http.Error(w, httpx.T(locale, "tap.nothing_pending"), http.StatusConflict)
+			return
+		}
 		decision := r.Form.Get("decision")
 		reason := r.Form.Get("reason")
 		if decision != "approve" && decision != "not_charged" && decision != "override" {
 			http.Error(w, httpx.T(locale, "tap.resolve.bad_choice"), http.StatusBadRequest)
 			return
 		}
-		f := tapAssess(r.Context(), d, leg)
+		// ut-docs#6908 (rule of #6805/#6784): from the first broker ask on, the
+		// decision and its compensations (cancel, reversal, attempt write, audit,
+		// native release) run detached; a dropped connection must not corrupt the
+		// facts or lose the reversal. Bounded: paybroker.Timeout, the plugin call
+		// timeout, nativeResolveTimeout.
+		if !tapLegInFlight.acquire(leg.RequestID) {
+			http.Error(w, httpx.T(locale, "tap.resolve.in_progress"), http.StatusConflict)
+			return
+		}
+		defer tapLegInFlight.release(leg.RequestID)
+		ctx := context.WithoutCancel(r.Context())
+		f := tapAssess(ctx, d, leg)
 		repo := data.NewPaymentAttemptRepo(d.Db)
 		refuse := func(status int, key string) {
 			http.Error(w, httpx.T(locale, key), status)
@@ -429,17 +490,17 @@ func registerTapPay(mux *http.ServeMux, d *common.Deps) {
 			if f.Status.AmountReceivedMinor != 0 {
 				p["received_minor"] = f.Status.AmountReceivedMinor
 			}
-			settingsAudit(r, data.NewPOSRepo(d.Db), elev, "payment_attempt", leg.RequestID, "tap_resolve", p)
+			settingsAudit(r.WithContext(ctx), data.NewPOSRepo(d.Db), elev, "payment_attempt", leg.RequestID, "tap_resolve", p)
 		}
 		if decision == "not_charged" {
 			// Close the PaymentIntent before letting go; a cancel that finds
 			// it paid turns the verdict to paid and the choice is refused.
-			f = tapCancelThenAssess(r.Context(), d, f)
+			f = tapCancelThenAssess(ctx, d, f)
 		}
 		override := !f.BrokerOK || f.Verdict == tapPending
 		switch {
 		case f.Verdict == tapPaid && decision == "approve":
-			conf, err := pos.ConfirmTap(r.Context(), repo, leg.RequestID)
+			conf, err := pos.ConfirmTap(ctx, repo, leg.RequestID)
 			var pe *pos.PaymentPendingError
 			if err != nil && !(errors.As(err, &pe) && pe.Reason == pos.PendingAlreadySettled) {
 				refuse(http.StatusConflict, "tap.pending.still")
@@ -447,7 +508,7 @@ func registerTapPay(mux *http.ServeMux, d *common.Deps) {
 			}
 			d.Engine.MarkTapPaid(leg.RequestID, conf.CardBrand, conf.Last4)
 			audit("broker", "approved")
-			tellNativeResolver(r.Context(), r, f, devicepay.OutcomeCharged)
+			tellNativeResolver(ctx, r, f, devicepay.OutcomeCharged)
 		case f.Verdict == tapPaid, f.Verdict == tapMismatch && decision != "override":
 			// A wrong "not charged" double-charges: refused while the broker
 			// says paid. A mismatch can only be accepted by override.
@@ -457,15 +518,15 @@ func registerTapPay(mux *http.ServeMux, d *common.Deps) {
 			if needReason() {
 				return
 			}
-			settleOverrideApproved(r.Context(), repo, f)
+			settleOverrideApproved(ctx, repo, f)
 			brand, last4 := pos.SafeCardFacts(f.Status.CardBrand, f.Status.Last4)
 			d.Engine.MarkTapPaid(leg.RequestID, brand, last4)
 			audit("manager_override", "approved_mismatch")
-			tellNativeResolver(r.Context(), r, f, devicepay.OutcomeCharged)
+			tellNativeResolver(ctx, r, f, devicepay.OutcomeCharged)
 		case f.Verdict == tapNotPaid && decision == "not_charged":
-			tapUnlock(r.Context(), d, leg, data.AttemptResolvedNotCharged, "manager_resolved")
+			tapUnlock(ctx, d, leg, data.AttemptResolvedNotCharged, "manager_resolved")
 			audit("broker", "not_charged")
-			tellNativeResolver(r.Context(), r, f, devicepay.OutcomeNotCharged)
+			tellNativeResolver(ctx, r, f, devicepay.OutcomeNotCharged)
 			renderTapBasket(w, r, d, &pos.TapPanel{State: "not_paid", Method: leg.MethodID, Amount: leg.Amount}, http.StatusOK)
 			return
 		case f.Verdict == tapNotPaid:
@@ -475,19 +536,19 @@ func registerTapPay(mux *http.ServeMux, d *common.Deps) {
 			if needReason() {
 				return
 			}
-			tapUnlock(r.Context(), d, leg, data.AttemptResolvedNotCharged, "manager_override")
+			tapUnlock(ctx, d, leg, data.AttemptResolvedNotCharged, "manager_override")
 			audit("manager_override", "not_charged")
-			tellNativeResolver(r.Context(), r, f, devicepay.OutcomeNotCharged)
+			tellNativeResolver(ctx, r, f, devicepay.OutcomeNotCharged)
 			renderTapBasket(w, r, d, &pos.TapPanel{State: "not_paid", Method: leg.MethodID, Amount: leg.Amount}, http.StatusOK)
 			return
 		case override:
 			if needReason() {
 				return
 			}
-			settleOverrideApproved(r.Context(), repo, f)
+			settleOverrideApproved(ctx, repo, f)
 			d.Engine.MarkTapPaid(leg.RequestID, f.Attempt.CardBrand, f.Attempt.Last4)
 			audit("manager_override", "approved_without_broker")
-			tellNativeResolver(r.Context(), r, f, devicepay.OutcomeCharged)
+			tellNativeResolver(ctx, r, f, devicepay.OutcomeCharged)
 		default:
 			refuse(http.StatusConflict, "tap.resolve.bad_choice")
 			return
@@ -536,6 +597,10 @@ func tellNativeResolver(ctx context.Context, r *http.Request, f tapFacts, outcom
 	if u, ok := auth.FromContext(r.Context()); ok {
 		who = u
 	}
+	// The caller's ctx is detached from the request, so the wait for a
+	// wedged shell needs its own bound (ut-docs#6908).
+	ctx, cancel := context.WithTimeout(ctx, nativeResolveTimeout)
+	defer cancel()
 	res := devicepay.Resolve(ctx, who, f.Attempt.Provider, f.Leg.RequestID, outcome)
 	if res.Reason != "" && res.Reason != devicepay.ReasonNotForeground {
 		logging.L().Warnf("tap resolve: native resolver answered %q", res.Reason)

@@ -71,6 +71,9 @@ func TestCheckForUpdatesFindsNewerVersion(t *testing.T) {
 	if u.PluginID != "com.test.upd" || u.InstalledVersion != "1.0.0" || u.AvailableVersion != "1.2.0" {
 		t.Fatalf("unexpected update: %+v", u)
 	}
+	if u.TrustTier != "verified" {
+		t.Fatalf("TrustTier = %q, want the catalogue tier verified", u.TrustTier)
+	}
 	if u.ArtifactHash != "bbb" {
 		t.Fatalf("sha256: prefix not stripped: %q", u.ArtifactHash)
 	}
@@ -209,5 +212,26 @@ func TestCompareVersions(t *testing.T) {
 		if got := compareVersions(c.v1, c.v2); got != c.want {
 			t.Errorf("compareVersions(%q, %q) = %d, want %d", c.v1, c.v2, got, c.want)
 		}
+	}
+}
+
+// ut-docs#7056: GET /api/plugins/check-updates emits snake_case like the rest
+// of the API; no PascalCase key.
+func TestUpdateInfoJSONIsSnakeCase_7056(t *testing.T) {
+	b, err := json.Marshal(UpdateInfo{PluginID: "a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"plugin_id", "installed_version", "available_version", "name", "description", "release_notes", "artifact_url", "artifact_hash", "device_arch", "trust_tier", "canonical_type"} {
+		if _, ok := m[k]; !ok {
+			t.Errorf("missing key %q in %s", k, b)
+		}
+	}
+	if len(m) != 11 {
+		t.Errorf("unexpected keys: %s", b)
 	}
 }

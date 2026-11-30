@@ -265,6 +265,12 @@ type SaleInput struct {
 	// journal replay leave it empty (the log is this till's own record —
 	// it is not carried on the sync journal in this slice).
 	AgeVerifications []AgeCheck
+	// LegRequestIDs (ut-docs#6653, ADR-0136 Decision 8) are the authorize
+	// request ids of this sale's electronic payment legs. CompleteSale marks
+	// each leg settled in the payment-leg journal inside the sale's own
+	// transaction, so a sale exists if and only if its legs are settled. An
+	// id with no journal row is skipped; a failed write rolls the sale back.
+	LegRequestIDs []string
 }
 
 // VoucherIssueInput is one voucher sold in a sale (ut-docs#1008).
@@ -330,6 +336,11 @@ type SaleLineInput struct {
 	// RefundLineKey pool, which is only exact when every line sharing a
 	// key applies the same discount rate.
 	RefundOfLineID string
+	// PluginRef / PluginRefBy (ut-docs#7206): the opaque per-line ref a page
+	// plugin attached from the sell-screen overlay and that plugin's id, "" for
+	// an ordinary line. Stored on the sale line and echoed on sale.completed.
+	PluginRef   string
+	PluginRefBy string
 }
 
 // json tags (independent review, ut-docs#543): PaymentInput is never
@@ -1284,6 +1295,8 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 					TotalAfterTax:  totalAfterTax.Minor(),
 					OrderType:      l.OrderType,
 					RefundOfLineID: l.RefundOfLineID,
+					PluginRef:      l.PluginRef,
+					PluginRefBy:    l.PluginRefBy,
 				})
 
 				for _, m := range l.Modifiers {
@@ -1476,6 +1489,14 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 				}
 			}
 
+			// ut-docs#6653: the legs' settled rows, in this same transaction.
+			// Idempotent per sale id, so the receipt-number retry that re-runs
+			// the whole transaction never doubles them.
+			if len(in.LegRequestIDs) > 0 {
+				if err := data.NewPaymentLegJournalRepo(sqlDB).SettleLegsTx(ctx, tx, saleID, in.LegRequestIDs); err != nil {
+					return err
+				}
+			}
 			pluginVersions, err := repo.ListActivePluginVersions(ctx, tx)
 			if err != nil {
 				return err
@@ -1568,7 +1589,14 @@ func saleStatusTransitionAllowed(from, to string) bool {
 	}
 }
 
-// UpdateSaleStatus updates sale.status and writes audit_log. Status expected:
+// SaleStatusTransitionAllowed reports whether a sale may move from -> to; the
+// status handler asks it before a manager approval is prompted or spent, so
+// an impossible move answers 409 without touching a PIN or a token.
+func SaleStatusTransitionAllowed(from, to string) bool {
+	return saleStatusTransitionAllowed(from, to)
+}
+
+// UpdateSaleStatusFrom updates sale.status and writes audit_log. Status expected:
 // open|parked|voided|refunded|completed, and the move must be allowed from the
 // sale's current status (saleStatusTransitionAllowed) — otherwise
 // ErrSaleStatusTransition, with nothing changed and no audit row.
@@ -1597,7 +1625,12 @@ func saleStatusTransitionAllowed(from, to string) bool {
 // behaviour is unchanged. additionalTill is the till's current role, not
 // where the sale was made: a till whose sync.primary_url were cleared would
 // void its old voucher sales again (no code clears it today).
-func UpdateSaleStatus(ctx context.Context, sqlDB *sql.DB, saleID, status, actorID, blockedActorID, reason string, additionalTill bool) error {
+//
+// expectedFrom is the status the caller's gate saw (ut-docs#7140): when it is
+// not "" and the in-tx status differs → ErrSaleStatusTransition, nothing
+// written. A manager approval is bound to that status, so it cannot be spent
+// on a sale that changed since the prompt. "" skips the check.
+func UpdateSaleStatusFrom(ctx context.Context, sqlDB *sql.DB, saleID, expectedFrom, status, actorID, blockedActorID, reason string, additionalTill bool) error {
 	if saleID == "" {
 		return errors.New("saleID required")
 	}
@@ -1616,6 +1649,9 @@ func UpdateSaleStatus(ctx context.Context, sqlDB *sql.DB, saleID, status, actorI
 		from, err := repo.SaleStatus(ctx, tx, saleID)
 		if err != nil {
 			return err
+		}
+		if expectedFrom != "" && from != expectedFrom {
+			return fmt.Errorf("%w: %s changed to %s", ErrSaleStatusTransition, expectedFrom, from)
 		}
 		if !saleStatusTransitionAllowed(from, status) {
 			return fmt.Errorf("%w: %s -> %s", ErrSaleStatusTransition, from, status)

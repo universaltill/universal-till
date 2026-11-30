@@ -750,17 +750,30 @@ func TestFinalDeviceRevokedReasonDeletesTheKeyFile(t *testing.T) {
 	}
 }
 
-// The real cloud answers a plain removal with no reason (ut-docs#6612).
-func TestReasonlessDeviceRevokedDeletesTheKeyFile(t *testing.T) {
-	e := newTill(t)
-	e.snapshot()
-	e.round(false)
-	e.cloud.revokedNoReason = true
-	e.now = e.now.Add(25 * time.Hour)
-	e.snapshotCopy("unitill-pos-20991231-050000.db", e.now)
-	e.round(true)
-	if _, _, err := e.up.Keys.Load("st_1"); err == nil {
-		t.Fatal("the key file survived a reason-less device_revoked")
+// ADR-0222 T3: a device_revoked with no reason says nothing about WHY, and
+// since ADR-0222 an older cloud's silence and a healable tombstone look alike:
+// the key file is NOT deleted (the till may heal and keep its shop key).
+func TestReasonlessDeviceRevokedKeepsTheKeyFile(t *testing.T) {
+	for _, reason := range []string{"", "store_deleted", "pair_abandoned"} {
+		t.Run("reason="+reason, func(t *testing.T) {
+			e := newTill(t)
+			e.snapshot()
+			e.round(false)
+			if reason == "" {
+				e.cloud.revokedNoReason = true
+			} else {
+				e.cloud.revokedReason = reason
+			}
+			e.now = e.now.Add(25 * time.Hour)
+			e.snapshotCopy("unitill-pos-20991231-050000.db", e.now)
+			e.round(true)
+			if _, _, err := e.up.Keys.Load("st_1"); err != nil {
+				t.Fatalf("the key file was deleted on an unexplained device_revoked (%q): %v", reason, err)
+			}
+			if got := e.get(data.OffsiteRefusedReasonKey); got != ReasonTillRemoved {
+				t.Fatalf("the refusal must still be recorded: refused_reason = %q", got)
+			}
+		})
 	}
 }
 
@@ -782,4 +795,39 @@ func (e *tillEnv) linkRestorer() *Restorer {
 		Sleep: func(context.Context, time.Duration) {}, Keys: e.up.Keys, StoreID: func() string { return "st_1" },
 		Choice:   func() string { return e.get(data.OffsiteKeyInCloudKey) },
 		OnLinked: func() { e.up.resume(context.Background()) }}
+}
+
+// ut-docs#7200: the card must say whether the cloud holds a copy, so the
+// "only on this till" claim is never made while a copy exists. The till
+// records what the cloud reported (and what it sent) in copy_held.
+func TestCopyHeldFollowsTheCloudAndSurvivesAnOffChoice(t *testing.T) {
+	e := newTillChoice(t, data.OffsiteKeyInCloudOff)
+	e.snapshot()
+	e.round(false)
+	if got := e.get(data.OffsiteCopyHeldKey); got != "" {
+		t.Fatalf("off from the start: copy_held = %q, want none", got)
+	}
+	ctx := context.Background()
+	_ = e.set.Set(ctx, data.OffsiteKeyInCloudKey, data.OffsiteKeyInCloudOn)
+	if err := e.up.ApplyKeyChoice(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.get(data.OffsiteCopyHeldKey); got != "1" {
+		t.Fatalf("after On: copy_held = %q, want 1", got)
+	}
+	_ = e.set.Set(ctx, data.OffsiteKeyInCloudKey, data.OffsiteKeyInCloudOff)
+	if err := e.up.ApplyKeyChoice(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.get(data.OffsiteCopyHeldKey); got != "1" {
+		t.Fatalf("after On then Off the cloud still holds it: copy_held = %q, want 1", got)
+	}
+	// The owner deletes it on my.: the next report clears the flag.
+	e.cloud.keyDEK = nil
+	if err := e.up.ApplyKeyChoice(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.get(data.OffsiteCopyHeldKey); got != "" {
+		t.Fatalf("owner deleted the copy: copy_held = %q, want none", got)
+	}
 }

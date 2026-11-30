@@ -13,6 +13,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math"
 	"net/http"
 
 	"github.com/universaltill/universal-till/internal/config"
@@ -48,7 +49,8 @@ func handleGenericDirective(ctx context.Context, cfg *config.Config, db *sql.DB,
 		return
 	}
 	*fetchDeferred = false
-	status, msg := apply(ctx, d, hooks)
+	var reason reasonSink
+	status, msg := apply(context.WithValue(ctx, reasonSinkKey{}, &reason), d, hooks)
 	if *fetchDeferred && status == "failed" {
 		logging.L().Warnf("cloudsync: directive %s (%s) left pending: %s", d.ID, d.Type, msg)
 		return
@@ -66,7 +68,7 @@ func handleGenericDirective(ctx context.Context, cfg *config.Config, db *sql.DB,
 	// A failed apply is stored too (the cloud shows it failed and the owner
 	// saves again under a new directive id), except one a hook reports as
 	// retryable (statusRetry above), which stays pending.
-	stored = data.DirectiveResult{DirectiveID: d.ID, DirectiveType: d.Type, Status: status, Message: msg}
+	stored = data.DirectiveResult{DirectiveID: d.ID, DirectiveType: d.Type, Status: status, Message: msg, MessageKey: reason.key}
 	if err := repo.Save(ctx, stored); err != nil {
 		// Same as guest orders: still report it; only the dedupe of a
 		// re-delivery is lost.
@@ -78,7 +80,7 @@ func handleGenericDirective(ctx context.Context, cfg *config.Config, db *sql.DB,
 // postStoredDirectiveResult posts a stored result under its directive id and
 // marks it posted once the cloud acknowledged it.
 func postStoredDirectiveResult(ctx context.Context, cfg *config.Config, repo *data.DirectiveResultsRepo, r data.DirectiveResult) {
-	err := postResult(ctx, cfg, r.DirectiveID, r.Status, r.Message, nil)
+	err := postResult(ctx, cfg, r.DirectiveID, r.Status, r.Message, resultKeyData(r.MessageKey))
 	var se *statusError
 	switch {
 	case err == nil:
@@ -101,4 +103,92 @@ func postStoredDirectiveResult(ctx context.Context, cfg *config.Config, repo *da
 	if merr := repo.MarkPosted(ctx, r.DirectiveID); merr != nil {
 		logging.L().Warnf("cloudsync: directive %s result delivered but not marked (it will be re-sent): %v", r.DirectiveID, merr)
 	}
+}
+
+// ReasonError is an error a hook returns for a directive that failed for a
+// reason my. can translate (ut-docs#6975): Key is the en.json message key,
+// Message the safe plain-English text (Error() returns only this, so a raw
+// path or URL in Cause never reaches the cloud). Cause stays for errors.Is/As.
+type ReasonError struct {
+	Key     string
+	Message string
+	Cause   error
+}
+
+func (e *ReasonError) Error() string { return e.Message }
+func (e *ReasonError) Unwrap() error { return e.Cause }
+
+// reasonSink collects the key of the ReasonError a directive's apply hit;
+// it rides the apply context because apply returns only (status, msg).
+type reasonSink struct{ key string }
+
+type reasonSinkKey struct{}
+
+func noteReason(ctx context.Context, err error) {
+	var re *ReasonError
+	if s, ok := ctx.Value(reasonSinkKey{}).(*reasonSink); ok && errors.As(err, &re) {
+		s.key = re.Key
+	}
+}
+
+// resultKeyData is the result post's data block for a reason key: nil (no
+// data field) when there is none.
+func resultKeyData(key string) map[string]any {
+	if key == "" {
+		return nil
+	}
+	return map[string]any{"message_key": key}
+}
+
+// Reason keys of a set_till_setting directive the till refused on the shop-
+// config version/tier rules (design-B 4.2/4.3). They are codes my. translates;
+// nothing was written.
+const (
+	ReasonSettingConflict     = "conflict"
+	ReasonSettingStale        = "stale_version"
+	ReasonSettingTierMismatch = "tier_mismatch"
+)
+
+// TillSettingCond is the optional conditional part of a set_till_setting
+// payload, all additive: Ver is the version this write mints, BaseVer the
+// version the editor saw, Tier the registry tier the cloud believes the key
+// has (the till refuses when its own registry says otherwise).
+type TillSettingCond struct {
+	Ver, BaseVer *int64
+	Tier         string
+}
+
+// tillSettingCondFrom reads ver/base_ver/tier from a directive payload. ok is
+// false when one is present but malformed (not a whole number >= 1, or tier
+// not a string), so a bad directive is refused rather than read as
+// unconditional.
+func tillSettingCondFrom(p map[string]any) (TillSettingCond, bool) {
+	var c TillSettingCond
+	num := func(k string) (*int64, bool) {
+		raw, present := p[k]
+		if !present || raw == nil {
+			return nil, true
+		}
+		f, isNum := raw.(float64)
+		if !isNum || f != math.Trunc(f) || f < 1 || f > 1<<53 {
+			return nil, false
+		}
+		n := int64(f)
+		return &n, true
+	}
+	var ok bool
+	if c.Ver, ok = num("ver"); !ok {
+		return c, false
+	}
+	if c.BaseVer, ok = num("base_ver"); !ok {
+		return c, false
+	}
+	if raw, present := p["tier"]; present && raw != nil {
+		t, isStr := raw.(string)
+		if !isStr {
+			return c, false
+		}
+		c.Tier = t
+	}
+	return c, true
 }

@@ -2,6 +2,7 @@ package pages
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -39,6 +40,14 @@ import (
 // can map it to its own HTTP status instead of a generic 400.
 type paymentDeclinedError struct {
 	Method string
+	// Tap: a tap payment the plugin itself declined (ut-docs#6458, ux 2.1).
+	// PinRequired: the card needs a PIN this phone cannot take
+	// (offline_pin_required). The decline code itself is never shown to the
+	// cashier, so it is not kept.
+	Tap, PinRequired bool
+	// MessageKey is the en.json key of the specific message a reader-setup
+	// decline code maps to (ut-docs#6962); empty means the generic decline.
+	MessageKey string
 }
 
 func (e *paymentDeclinedError) Error() string {
@@ -60,6 +69,34 @@ func (e *paymentOutcomeUnknownError) Error() string {
 // declineCodeOutcomeUnknown is the decline_code a card plugin prints (exit 2)
 // when it cannot tell whether the customer was charged.
 const declineCodeOutcomeUnknown = "outcome_unknown"
+
+// Provider-neutral decline_code values a card plugin may print (exit 2) so the
+// cashier sees a specific message (ut-docs#6962; docs/plugin_guidelines.md).
+const (
+	declineCodeNoReader      = "no_reader"
+	declineCodeReaderOffline = "reader_offline"
+	declineCodeReaderBusy    = "reader_busy"
+	declineCodeAuthFailed    = "auth_failed"
+)
+
+// tenderDeclineKey maps a plugin decline to the message key shown to the
+// cashier. The code is compared, never shown; unknown or absent codes (and a
+// nil error) give the generic decline.
+func tenderDeclineKey(exitErr *plugins.HandlerExitError) string {
+	if exitErr != nil {
+		switch exitErr.DeclineCode() {
+		case declineCodeNoReader:
+			return "pos.toast.payment_declined_no_reader"
+		case declineCodeReaderOffline:
+			return "pos.toast.payment_declined_reader_offline"
+		case declineCodeReaderBusy:
+			return "pos.toast.payment_declined_reader_busy"
+		case declineCodeAuthFailed:
+			return "pos.toast.payment_declined_auth_failed"
+		}
+	}
+	return "pos.toast.payment_declined"
+}
 
 // tenderSignature identifies a tender by method and amount per leg.
 func tenderSignature(payments []pos.PaymentInput) string {
@@ -238,6 +275,16 @@ func releaseTableClaim(ctx context.Context, d *common.Deps, repo *data.POSRepo, 
 	return releaseTableClaimWriteThrough(ctx, d, repo, tableID)
 }
 
+// tenderCommittedHook (tests only, ut-docs#6923) runs inside the commit span,
+// after the sale row is written and before the basket is reset. Nil in
+// production.
+var tenderCommittedHook func(engine *pos.Service)
+
+// tenderBeforeFiscalSignHook (tests only, ut-docs#6910) runs immediately
+// before the last-cancellable-point pre-check ahead of fiscal.sign.ask, so a
+// test can make the client leave at exactly that instant.
+var tenderBeforeFiscalSignHook func()
+
 // completeTender runs the money-critical authorize -> complete -> publish
 // pipeline shared by every till-mode's tender path (cashier and self-order
 // kiosk alike): payment authorization gate, CompleteSale, basket reset via
@@ -391,11 +438,34 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	if actorID == "kiosk" {
 		readerSource = readerSourceKiosk
 	}
+	// ut-docs#6455 G-6: no tap entry from a kiosk, satellite, additional till
+	// or a sale declared offline.
+	payMethodIDs := make([]string, 0, len(payments))
+	for _, p := range payments {
+		payMethodIDs = append(payMethodIDs, p.MethodID)
+	}
+	if err := tapOfferGate(ctx, d, readerSource, saleInput.Offline, payMethodIDs); err != nil {
+		return "", err
+	}
 	releaseReaders, err := resolveReaderLegs(ctx, d, payments, readerSource)
 	if err != nil {
 		return "", err
 	}
 	defer releaseReaders()
+
+	// ut-docs#6755 (ADR-0205 §7): a card_external leg is only ever recorded
+	// against an external registry row; its terminal_id is that row's ref.
+	var externalLegs []pos.PaymentInput
+	for i := range payments {
+		if payments[i].MethodID != data.PaymentMethodCardExternal {
+			continue
+		}
+		if payments[i].ReaderKind != data.CardReaderKindExternal {
+			return "", &cardReaderError{Status: http.StatusConflict, Code: readerCodeRequired, Method: data.PaymentMethodCardExternal}
+		}
+		payments[i].TerminalID = payments[i].ReaderRef
+		externalLegs = append(externalLegs, payments[i])
+	}
 
 	dispatchFiscalSignStart(ctx, d, &saleInput)
 
@@ -489,6 +559,8 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	// dispatched to a plugin, "" otherwise; the settle event carries it so a
 	// plugin can match its own approval exactly (ut-docs#6438).
 	legRequestIDs := make([]string, len(payments))
+	// ut-docs#6653 (ADR-0136 Decision 8): the durable journal of these legs.
+	journal := newLegJournalTracker(d)
 	for i, p := range payments {
 		amount := p.Amount
 		if p.MethodID == fiscal.MethodKeyOKC {
@@ -542,10 +614,43 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 		// ut-docs#6455: a tap entry's dispatch is bound by this gate and its
 		// "approved" confirmed with the broker; tapConf is non-nil only once
 		// core itself confirmed the payment.
-		resp, dispatched, tapConf, err := tapAuthorize(detached, d, p.MethodID, requestID, amount, payCurrency, payload)
+		legEntry := legBase(requestID, p.MethodID, amount, payCurrency, p.ReaderRef)
+		resp, dispatched, tapConf, err := tapAuthorize(withLegJournal(detached, journal.hook(legEntry)), d, p.MethodID, requestID, amount, payCurrency, payload)
 		var tapStart *tapStartFailedError
+		var tapCancelled *tapCancelledError
 		var tapPending *pos.PaymentPendingError
+		var journalErr *paymentJournalError
+		if errors.As(err, &journalErr) {
+			// ut-docs#6653: the till could not record this leg, so it was never
+			// asked and nothing moved. The earlier legs are returned and the
+			// request id is spent, like a decline; nothing is locked.
+			if abandonedUnder() {
+				why = "tender refused (the basket was abandoned during authorize)"
+				return "", &tenderAbandonedError{}
+			}
+			stash := engine.SettleTender()
+			capturedLegs = unionCaptured(capturedLegs, stash.Captured)
+			warnUnknownLegs(unknownNotAsked(stash.Unknown, asked), "payment could not be recorded")
+			why = "tender refused (the payment journal is unavailable)"
+			return "", journalErr
+		}
+		if errors.As(err, &tapCancelled) {
+			// ut-docs#6538: the cashier cancelled and core confirmed nothing was
+			// charged. The sale stays open, nothing is locked, the request id is
+			// spent (a new tap is a new attempt); not worded as a decline.
+			journal.note(detached, legEntry, data.LegDeclined)
+			if abandonedUnder() {
+				why = "tender refused (the basket was abandoned during authorize)"
+				return "", &tenderAbandonedError{}
+			}
+			stash := engine.SettleTender()
+			capturedLegs = unionCaptured(capturedLegs, stash.Captured)
+			warnUnknownLegs(unknownNotAsked(stash.Unknown, asked), "tap payment cancelled")
+			why = "tender refused (the tap payment was cancelled)"
+			return "", tapCancelled
+		}
 		if errors.As(err, &tapStart) {
+			journal.note(detached, legEntry, data.LegDeclined)
 			if abandonedUnder() {
 				why = "tender refused (the basket was abandoned during authorize)"
 				return "", &tenderAbandonedError{}
@@ -587,6 +692,11 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 			if !isUnknown && engine.TenderLock() == tenderSig && exitErr == nil {
 				isUnknown = true
 			}
+			if isUnknown {
+				journal.note(detached, legEntry, data.LegUnknown)
+			} else {
+				journal.note(detached, legEntry, data.LegDeclined)
+			}
 			if abandonedUnder() {
 				// The basket was abandoned while this leg was in flight: do
 				// not re-lock or settle the basket that replaced it.
@@ -615,7 +725,11 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 			capturedLegs = unionCaptured(capturedLegs, stash.Captured)
 			warnUnknownLegs(unknownNotAsked(stash.Unknown, asked), "tender declined")
 			why = "tender refused (a later leg was declined)"
-			return "", &paymentDeclinedError{Method: p.MethodID}
+			return "", &paymentDeclinedError{
+				Method: p.MethodID, Tap: isTapLeg && exitErr != nil,
+				PinRequired: isTapLeg && exitErr != nil && exitErr.DeclineCode() == declineCodeTapPinRequired,
+				MessageKey:  tenderDeclineKey(exitErr),
+			}
 		}
 		// ut-docs#1779: an independent, per-leg backstop. MethodKeyOKC's own
 		// doc comment claims "fail-closed by construction, no override
@@ -684,6 +798,11 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 		}
 		if dispatched {
 			legRequestIDs[i] = requestID
+			capturedEntry := legEntry
+			capturedEntry.AmountMinor = captured.Minor()
+			capturedEntry.TipMinor = payments[i].TipAmount.Minor()
+			capturedEntry.TransactionRef = payments[i].TraceID
+			journal.captured(detached, capturedEntry)
 			capturedLegs = append(capturedLegs, pos.CapturedLeg{MethodID: p.MethodID, Currency: legCurrency(payments[i], saleInput.Currency), RequestID: requestID, Amount: captured, TransactionRef: payments[i].TraceID, TipAmount: payments[i].TipAmount, ReaderRef: p.ReaderRef})
 			if p.ReaderRef != "" {
 				// ut-docs#6566: the provider reader id lands on the payment
@@ -717,8 +836,9 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 
 	// ut-docs#6805 (mirrors refund_page.go recordCtx): once a leg's authorize
 	// really reached a plugin and approved (or a tap the broker confirmed),
-	// the recording runs detached. Cash / hookless legs moved nothing: until
-	// the sale commits, a gone client still records nothing.
+	// the recording runs detached. Cash / hookless legs moved nothing, so
+	// until fiscal.sign.ask is dispatched a gone client still records nothing;
+	// once a signer has been asked the recording detaches too (ut-docs#6910).
 	recordCtx := ctx
 	if len(capturedLegs) > 0 {
 		recordCtx = detached
@@ -749,38 +869,23 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	// Make it explicit instead.
 	saleInput.Payments = payments
 
-	// fiscal.sign.ask (ADR-0044 Decision 1, ut-docs#675): the tender-phase
-	// fiscal signing point fires HERE — after payment.<key>.authorize has
-	// resolved (the payable total, including any reader-reported tip above,
-	// is final) and before CompleteSale persists the sale. This ordering is
-	// load-bearing: signing concurrently with an in-flight authorize could
-	// produce an irreversible TSE record for a sale that is then declined
-	// and never persisted. Orthogonal to the ADR-0048 hard gate at the top
-	// of this function — the gate decides whether a sale may START; this
-	// point signs (or declares) every sale that actually completes, and
-	// fires regardless of the gate's decision. A backend-level failure
-	// (unreachable, timeout, known-offline) never refuses the sale — it
-	// lands on the proceed-and-declare surface below. A "cannot-sign"
-	// answer is the one exception (ADR-0136): see right below.
-	signRes := dispatchFiscalSignAsk(recordCtx, d, &saleInput)
-
-	// ADR-0136 (ut-docs#3309): "cannot-sign" means THIS sale's own data
-	// admits no correct Beleg — not an outage — so it is refused right here,
-	// before any voucher is reserved and before CompleteSale: no sale row, no
-	// audit marker, the basket kept for the cashier to fix or void. The
-	// authorize loop above has already run (ADR-0044 Decision 1's ordering:
-	// a reader's tip is only final on its authorize answer), so every leg it
-	// captured is reversed first. A reversal that fails does not change the
-	// outcome — signing never happened, so nothing may be journaled as a
-	// sale — it becomes a named Problems-ring item for a human instead.
-	if signRes.Outcome == fiscalSignCannotSign {
-		why = "tender refused (fiscal signer answered cannot-sign)"
-		// The reversed authorizes are spent: the kept basket's next tender
-		// must mint fresh idempotency keys, or a provider deduping on the
-		// old key could replay an approval whose money was just returned.
-		engine.RotateTenderAttemptIDIf(attemptID)
-		log.Printf("tender refused: fiscal signer answered cannot-sign (%s) — %d captured leg(s) being reversed (ADR-0136)", signRes.Reason, len(capturedLegs))
-		return "", &fiscalCannotSignError{}
+	// ut-docs#7019: from here to CompleteSale the order is: mint the sale id,
+	// abandon check, cross-till voucher reservations, the tender commit point,
+	// and only THEN fiscal.sign.ask. Every refusal that can end a tender
+	// without a sale row (abandon, a definitive voucher refusal, a commit
+	// refusal) is decided before a signer may have signed, so after a
+	// dispatched ask the tender has two outcomes: recorded, or refused on
+	// cannot-sign (ADR-0136). A failing CompleteSale is the one known gap
+	// (tracked on ut-docs#7021).
+	//
+	// The sale id must exist BEFORE the first voucher reservation (it is the
+	// idempotency key, see below) and pos.CompleteSale honours a pre-set id.
+	if saleInput.SaleID == "" {
+		saleInput.SaleID = uuid.NewString()
+	}
+	if abandonedUnder() {
+		why = "tender refused (the basket was abandoned during authorize)"
+		return "", &tenderAbandonedError{}
 	}
 
 	// Cross-till voucher redemption (ut-docs#1668, made atomic by ADR-0084 /
@@ -795,7 +900,8 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	// debit on the primary's database, so two tills racing for one balance
 	// commit one after the other and the second is refused cleanly. A
 	// definitive refusal (void / insufficient balance) aborts the tender
-	// right here, with NO sale row ever attempted.
+	// right here, with NO sale row ever attempted and (ut-docs#7019) before
+	// any fiscal signer is asked.
 	//
 	// The reservation IS a debit on the primary (this is what #1668's
 	// read-only design deliberately avoided, and what ADR-0084 makes safe):
@@ -803,18 +909,15 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	//     persisted under and journals up with, so the primary's eventual
 	//     journal replay (pos.CompleteSale, VoucherRedemptionRecorded)
 	//     recognizes the debit it already holds and does not apply it
-	//     again. That id must therefore exist BEFORE the first reservation:
-	//     dispatchFiscalSignStart above only mints it when a plugin
-	//     subscribes to fiscal.sign.start — on most tills nothing does —
-	//     so it is minted here if still empty (pos.CompleteSale honours a
-	//     pre-set SaleID rather than generating its own).
+	//     again. The id is minted above, before the first reservation.
 	//   - Every reservation made in THIS attempt is tracked, and released
-	//     on the primary (releaseReservedVouchers → POST .../release) if a
-	//     later payment is refused or pos.CompleteSale itself fails for any
-	//     reason — synchronously, before returning, and before any local
-	//     sale row exists, so no journal entry can ever be produced for a
-	//     released attempt. This closes the orphaned-debit bug the first
-	//     draft had. (A crash in the window between a successful
+	//     on the primary (releaseReservedVouchers → POST .../release) by the
+	//     defer below on every exit that does not persist the sale: a later
+	//     payment refused, a client gone or an abandon before the ask, a
+	//     fiscal cannot-sign answer (ut-docs#7019), or pos.CompleteSale
+	//     failing — synchronously, in this request, before any local sale
+	//     row exists, so no journal entry can ever be produced for a
+	//     released attempt. (A crash in the window between a successful
 	//     reservation and the local commit is the accepted residual risk,
 	//     ADR-0084 Decision 4.) "Reservation made" includes a MERELY
 	//     POSSIBLE one — voucherRedeemWriteThrough's maybeReserved, a
@@ -829,21 +932,19 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	// Not a replica, or the primary unreachable / 404: this payment is left
 	// exactly as it always was, going through the normal local validation
 	// next (offline-first, unchanged).
-	if saleInput.SaleID == "" {
-		saleInput.SaleID = uuid.NewString()
-	}
-	if abandonedUnder() {
-		why = "tender refused (the basket was abandoned during authorize)"
-		return "", &tenderAbandonedError{}
-	}
 	var reservedVoucherIDs []string
+	vouchersOwned := true
+	defer func() {
+		if vouchersOwned && len(reservedVoucherIDs) > 0 {
+			releaseReservedVouchers(detached, d, reservedVoucherIDs, saleInput.SaleID)
+		}
+	}()
 	for i := range saleInput.Payments {
 		if saleInput.Payments[i].VoucherID == "" {
 			continue
 		}
 		preauth, maybeReserved, err := voucherRedeemWriteThrough(recordCtx, d, repo, saleInput.Payments[i].VoucherID, saleInput.Payments[i].Amount.Minor(), saleInput.SaleID)
 		if err != nil {
-			releaseReservedVouchers(detached, d, reservedVoucherIDs, saleInput.SaleID)
 			why = "tender refused (a voucher could not be reserved)"
 			return "", err
 		}
@@ -861,19 +962,96 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 		}
 	}
 
-	if abandonedUnder() {
-		releaseReservedVouchers(detached, d, reservedVoucherIDs, saleInput.SaleID)
+	if !engine.BeginTenderCommit(attemptID) {
 		why = "tender refused (the basket was abandoned during authorize)"
 		return "", &tenderAbandonedError{}
 	}
+	// ut-docs#6923: the commit span runs from here to the basket reset below;
+	// no clear/park/open is admitted inside it (ut-docs#7019: that now
+	// includes the fiscal ask). Released on every exit path.
+	commitHeld := true
+	endCommit := func() {
+		if commitHeld {
+			commitHeld = false
+			engine.EndTenderCommit()
+		}
+	}
+	defer endCommit()
+
+	// fiscal.sign.ask (ADR-0044 Decision 1, ut-docs#675): the tender-phase
+	// fiscal signing point fires HERE — after payment.<key>.authorize has
+	// resolved (the payable total, including any reader-reported tip above,
+	// is final) and before CompleteSale persists the sale. This ordering is
+	// load-bearing: signing concurrently with an in-flight authorize could
+	// produce an irreversible TSE record for a sale that is then declined
+	// and never persisted. Orthogonal to the ADR-0048 hard gate at the top
+	// of this function — the gate decides whether a sale may START; this
+	// point signs (or declares) every sale that actually completes, and
+	// fires regardless of the gate's decision. A backend-level failure
+	// (unreachable, timeout, known-offline) never refuses the sale — it
+	// lands on the proceed-and-declare surface below. A "cannot-sign"
+	// answer is the one exception (ADR-0136): see right below.
+	// ut-docs#6910: last cancellable point; nothing irreversible has happened
+	// yet on a non-detached path. Once the ask is sent a signer may have
+	// signed, so the recording is detached (ADR-0044 D1).
+	if tenderBeforeFiscalSignHook != nil {
+		tenderBeforeFiscalSignHook()
+	}
+	if err := recordCtx.Err(); err != nil {
+		why = "tender refused (the client disconnected before fiscal signing)"
+		return "", fmt.Errorf("tender refused: client disconnected before fiscal signing: %w", err)
+	}
+	// No abandonedUnder() / attempt check after the ask, and none may be
+	// added (ut-docs#7019): the commit point is held, so BeginAbandon refuses
+	// and no cashier or kiosk clear/park/resume/landing can rotate the
+	// attempt; a check here would bring back the signed-but-unrecorded tender
+	// this order removes.
+	signRes := dispatchFiscalSignAsk(recordCtx, d, &saleInput)
+	if signRes.Asked {
+		recordCtx = detached // a signer may have signed: record it (ADR-0044 D1)
+	}
+
+	// ADR-0136 (ut-docs#3309): "cannot-sign" means THIS sale's own data
+	// admits no correct Beleg — not an outage — so it is refused right here,
+	// before CompleteSale: no sale row, no audit marker, the basket kept for
+	// the cashier to fix or void. (ut-docs#7019: the voucher reservations
+	// and the commit point were taken before the ask, so the defers above
+	// release them.) The authorize loop above has already run (ADR-0044
+	// Decision 1's ordering: a reader's tip is only final on its authorize
+	// answer), so every leg it captured is reversed first. A reversal that
+	// fails does not change the outcome — signing never happened, so nothing
+	// may be journaled as a sale — it becomes a named Problems-ring item for
+	// a human instead.
+	if signRes.Outcome == fiscalSignCannotSign {
+		why = "tender refused (fiscal signer answered cannot-sign)"
+		// The reversed authorizes are spent: the kept basket's next tender
+		// must mint fresh idempotency keys, or a provider deduping on the
+		// old key could replay an approval whose money was just returned.
+		engine.RotateTenderAttemptIDIf(attemptID)
+		log.Printf("tender refused: fiscal signer answered cannot-sign (%s) — %d captured leg(s) being reversed (ADR-0136)", signRes.Reason, len(capturedLegs))
+		return "", &fiscalCannotSignError{}
+	}
+
+	// ut-docs#6653: the legs' settled rows are written inside the sale's own
+	// transaction (a leg with no journal row is skipped there).
+	saleInput.LegRequestIDs = saleInput.LegRequestIDs[:0:0]
+	for _, id := range legRequestIDs {
+		if id != "" {
+			saleInput.LegRequestIDs = append(saleInput.LegRequestIDs, id)
+		}
+	}
 	saleID, err := pos.CompleteSale(recordCtx, d.Db, saleInput)
 	if err != nil {
-		releaseReservedVouchers(detached, d, reservedVoucherIDs, saleInput.SaleID)
 		// ut-docs#6602: no sale row; the deferred reversal sends the
-		// captured card legs back.
+		// captured card legs back, and the voucher defer releases the
+		// reservations (ut-docs#7019).
 		return "", err
 	}
 	ownCaptured = false
+	vouchersOwned = false // the sale row owns the reservations now
+	if tenderCommittedHook != nil {
+		tenderCommittedHook(engine)
+	}
 	ctx = detached // ut-docs#6805: the sale is committed; nothing after this may be lost to a gone client, cash included
 
 	// What the fiscal device printed for this sale (Turkey's ÖKC), if a
@@ -895,6 +1073,21 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 			warnIfVoucherOverdrawnReason(ctx, repo, saleInput, "cross-till redemption (sale "+saleID+")",
 				"this till's own local voucher balance was stale relative to the primary's (ut-docs#1668)")
 			break
+		}
+	}
+
+	// ut-docs#6755: one audit row per own-terminal card leg (an honour record,
+	// ADR-0205 §7). Best effort, never unwinds the sale; never the last4 or
+	// the auth code themselves.
+	for _, p := range externalLegs {
+		touchReaderLastUsed(ctx, d, p.ReaderRowID)
+		if auditErr := repo.InsertAudit(ctx, nil, actorID, "sale", saleID, "external_card_tender", map[string]any{
+			"amount_minor":  p.Amount.Minor(),
+			"reader_row_id": p.ReaderRowID,
+			"has_auth_code": p.AuthCode != "",
+			"has_last4":     p.MaskedPAN != "",
+		}, time.Now().UTC().Format(time.RFC3339), ""); auditErr != nil {
+			log.Printf("external card tender: audit for sale %s failed: %v", saleID, auditErr)
 		}
 	}
 
@@ -944,6 +1137,7 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	// kiosk engine (no table picker there), so a no-op on that path.
 	tableToRelease := engine.TableID()
 	engine.Reset()
+	endCommit()
 	releaseTableClaim(ctx, d, repo, tableToRelease)
 
 	// Plugin-provided tender methods: publish each entry's trigger_event so
@@ -1303,15 +1497,29 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 			in.Qty = 1
 		}
 
-		if cid := strings.TrimSpace(in.CustomerID); cid != "" {
-			d.Engine.SetCustomerID(cid)
-		}
-
 		locale := httpx.ResolveLocale(w, r)
 		funcs := httpx.FuncsFor(locale)
 		basketView, _ := ui.NewBasketView(funcs)
 		render := func(b *pos.Basket) {
 			_ = basketView.Render(w, b)
+		}
+
+		// ut-docs#6909/#6919: a line added while a tender runs is saved by
+		// neither the sale (lines were read before the authorize) nor kept
+		// past its Reset. Refuse it visibly; the basket is unchanged. The
+		// admission is atomic (BeginBasketEdit), so a tender that starts
+		// after it waits for this scan to finish.
+		if !d.Engine.BeginBasketEdit() {
+			b := d.Engine.Basket()
+			b.ToastMessage = httpx.T(locale, "pos.tender.scan_refused")
+			b.ToastLevel = "error"
+			render(&b)
+			return
+		}
+		defer d.Engine.EndBasketEdit()
+
+		if cid := strings.TrimSpace(in.CustomerID); cid != "" {
+			d.Engine.SetCustomerID(cid)
 		}
 
 		if code == "" {
@@ -1462,6 +1670,15 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				return
 			}
 			if sellable := sellableVariants(variants); len(sellable) > 0 {
+				if _, viaPlugin := scanRefFrom(r.Context()); viaPlugin {
+					// A plugin's line cannot open the variant picker: it
+					// names one SKU and the operator picks nothing here.
+					b := d.Engine.Basket()
+					b.ToastMessage = httpx.T(locale, "pos.toast.plugin_line_needs_choice")
+					b.ToastLevel = "error"
+					render(&b)
+					return
+				}
 				groups, err := data.NewModifierRepo(d.Db).ResolveGroupsForItem(r.Context(), base.ItemID)
 				if err != nil {
 					// Same fail-closed reasoning as above — checked BEFORE
@@ -1483,8 +1700,19 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 			d.Engine.MarkNoSellableVariants(base.ItemID)
 		}
 
+		// ut-docs#7206: a plugin overlay pick adds its own NEW line, stamped
+		// with its ref and never merged (pos.ScanRefLine), through the very
+		// same scan rules; every other scan adds as ever.
+		refIntent, hasRef := scanRefFrom(r.Context())
+		addItem := func() (*pos.Basket, bool) {
+			if hasRef {
+				return d.Engine.ScanRefLine(code, in.Qty, refIntent.PluginID, refIntent.Ref)
+			}
+			b, found, _ := d.Engine.ScanQtyWithResult(code, in.Qty)
+			return b, found
+		}
 		if itemAllowed && (d.Engine.HasScanCache(code) || d.Engine.HasLine(code)) {
-			b, _, _ := d.Engine.ScanQtyWithResult(code, in.Qty)
+			b, _ := addItem()
 			render(b)
 			return
 		}
@@ -1579,7 +1807,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 
 		// Fast path: resolve item before any DB lookups to keep scan latency low.
 		if itemAllowed {
-			if b, found, _ := d.Engine.ScanQtyWithResult(code, in.Qty); found {
+			if b, found := addItem(); found {
 				render(b)
 				return
 			}
@@ -1670,6 +1898,11 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 	mux.HandleFunc("POST /api/pos/identify/plugin/pick", func(w http.ResponseWriter, r *http.Request) {
 		servePluginIdentifyPick(w, r, d, scan)
 	})
+	// A sell-screen overlay view's basket suggestion (ADR-0121 amendment
+	// 2026-11-28, ut-docs#7206).
+	mux.HandleFunc("POST /api/pos/plugin-view/pick", func(w http.ResponseWriter, r *http.Request) {
+		servePluginViewPick(w, r, d, scan)
+	})
 
 	// Remove a line. Prefers the line-specific key (ADR-0020 — safe once an
 	// item can have multiple modifier-distinct lines sharing one SKU);
@@ -1684,7 +1917,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 	// this gate entirely and removes exactly as before: there's no loss to
 	// categorize. This is deliberately PRE-tender only -- a completed sale's
 	// return/void is refund_page.go's own G27 flow, untouched here.
-	mux.HandleFunc("/api/pos/remove", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/pos/remove", basketEdit(d, func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		key := strings.TrimSpace(r.Form.Get("key"))
 		code := strings.TrimSpace(r.Form.Get("code"))
@@ -1722,14 +1955,28 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				http.Error(w, httpx.T(locale, "shrinkage.error.invalid_reason"), http.StatusBadRequest)
 				return
 			}
-			elev := checkOrElevate(d, r, "void_comp_waste", r.Form.Get("override_pin"))
-			if elev.Outcome == needsElevation {
-				hidden := []elevationHiddenField{{Name: "reason", Value: reason}}
-				if key != "" {
-					hidden = append(hidden, elevationHiddenField{Name: "key", Value: key})
-				} else {
-					hidden = append(hidden, elevationHiddenField{Name: "code", Value: code})
+			hidden := []elevationHiddenField{{Name: "reason", Value: reason}}
+			if key != "" {
+				hidden = append(hidden, elevationHiddenField{Name: "key", Value: key})
+			} else {
+				hidden = append(hidden, elevationHiddenField{Name: "code", Value: code})
+			}
+			// ut-docs#7085: bind the reason, the target and a snapshot of every
+			// priced line this removal drops, so the PIN cannot be reused for
+			// another line, another reason or a line that has since changed.
+			var snap []string
+			for _, l := range matched {
+				if l.GiftVoucher != nil {
+					continue
 				}
+				snap = append(snap, l.LineKey+"|"+l.SKU+"|"+strconv.FormatFloat(l.Qty, 'f', -1, 64)+"|"+
+					strconv.FormatInt(l.PriceCents.Minor(), 10))
+			}
+			snap = append(snap, strconv.FormatInt(extended.Minor(), 10))
+			elev, tok := checkOrElevateBound(d, r, approvalBinding("/api/pos/remove", getSessionUserID(r),
+				[]string{"void_comp_waste"}, hidden, snap...), "void_comp_waste")
+			if elev.Outcome == needsElevation {
+				hidden = append(hidden, elevationHiddenField{Name: "approval", Value: tok})
 				renderElevationPrompt(w, r, "/api/pos/remove", "#shrinkage-hint",
 					fmt.Sprintf(httpx.T(locale, "elevation.summary.void_comp_waste"), httpx.T(locale, "shrinkage.reason."+reason)),
 					hidden, elev)
@@ -1754,12 +2001,12 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 			}
 			if elev.Outcome == elevated {
 				if err := repo.InsertAuditElevated(r.Context(), nil, elev.ApproverID, elev.ActorID, "pos_line", auditEntityID, reason,
-					map[string]any{"key": key, "code": code}, now, ""); err != nil {
+					lineTargetDetail(key, code), now, ""); err != nil {
 					logging.L().Errorf("insert elevated shrinkage audit: %v", err)
 				}
 			} else {
 				if err := repo.InsertAudit(r.Context(), nil, elev.ActorID, "pos_line", auditEntityID, reason,
-					map[string]any{"key": key, "code": code}, now, ""); err != nil {
+					lineTargetDetail(key, code), now, ""); err != nil {
 					logging.L().Errorf("insert shrinkage audit: %v", err)
 				}
 			}
@@ -1806,7 +2053,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 		basketView, _ := ui.NewBasketView(funcs)
 		b := d.Engine.Basket()
 		_ = basketView.Render(w, b)
-	})
+	}))
 
 	// Age-restricted sales (ut-docs#3340): the cashier records the ID-check
 	// outcome for one restricted basket line (key) — "accepted" or
@@ -1817,7 +2064,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 	// permission gate: checking ID is every cashier's job. A refusal
 	// re-renders with that line's sheet still open, showing what to do next
 	// (remove the item); an acceptance re-renders with it closed.
-	mux.HandleFunc("POST /api/pos/age-check", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/pos/age-check", basketEdit(d, func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		key := strings.TrimSpace(r.Form.Get("key"))
 		outcome := strings.TrimSpace(r.Form.Get("outcome"))
@@ -1843,11 +2090,11 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 		basketView, _ := ui.NewBasketView(httpx.FuncsFor(httpx.ResolveLocale(w, r)))
 		w.Header().Set("Content-Type", "text/html")
 		_ = basketView.Render(w, b)
-	})
+	}))
 
 	// Update line qty/discount (htmx-friendly). Same key/code preference as
 	// /api/pos/remove above.
-	mux.HandleFunc("/api/pos/line", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/pos/line", basketEdit(d, func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		key := strings.TrimSpace(r.Form.Get("key"))
 		code := strings.TrimSpace(r.Form.Get("code"))
@@ -1986,30 +2233,69 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 			// gate scan reads them). A reduce-and-raise post checks both in
 			// ONE PIN verification, so the approver must hold both and a
 			// wrong PIN counts once.
-			pin := r.Form.Get("override_pin")
+			// A non-htmx client cannot answer the PIN prompt: refuse it before
+			// the PIN is looked at, as /api/pos/discount (ut-docs#6858).
+			if r.Header.Get("HX-Request") == "" {
+				switch {
+				case reduction && raise:
+					if !canPerform(d, r, "void_comp_waste") || !canPerform(d, r, "price_override") {
+						writeForbiddenJSON(w, locale, "common.error.manager_or_admin_required")
+						return
+					}
+				case reduction:
+					if !canPerform(d, r, "void_comp_waste") {
+						writeForbiddenJSON(w, locale, "common.error.manager_or_admin_required")
+						return
+					}
+				default:
+					if !canPerform(d, r, "price_override") {
+						writeForbiddenJSON(w, locale, "pos.error.discount_not_permitted")
+						return
+					}
+				}
+			}
+			// ut-docs#7085: the replayed fields are built BEFORE the check so
+			// the approval binds exactly what the prompt shows and the retry
+			// applies (render and verify share one slice). Replay the ABSOLUTE
+			// target qty (not delta): the approver confirms the exact result.
+			hidden := []elevationHiddenField{
+				{Name: "qty", Value: strconv.FormatFloat(qty, 'f', -1, 64)},
+				// ut-docs#6113: also replay the qty the summary shows as the
+				// starting point, so the retry is refused if the line moved.
+				{Name: "from_qty", Value: strconv.FormatFloat(cur.Qty, 'f', -1, 64)},
+				{Name: "discount", Value: strconv.FormatInt(discount, 10)},
+				// ut-docs#5416: and the discount the summary starts from.
+				{Name: "from_discount", Value: strconv.FormatInt(cur.LineDiscount.Minor(), 10)},
+			}
+			if reduction {
+				hidden = append(hidden, elevationHiddenField{Name: "reason", Value: reason})
+			}
+			if key != "" {
+				hidden = append(hidden, elevationHiddenField{Name: "key", Value: key})
+			} else {
+				hidden = append(hidden, elevationHiddenField{Name: "code", Value: code})
+			}
+			// ut-docs#7096: the line identity too, so a code-addressed post cannot
+			// be approved and then land on a replaced line.
+			lineExtras := []string{strconv.FormatInt(cur.PriceCents.Minor(), 10), cur.LineKey, cur.SKU}
+			var tok string
 			switch {
 			case reduction && raise:
-				elev = checkOrElevateAll(d, r, pin, "void_comp_waste", "price_override")
+				elev, tok = checkOrElevateBound(d, r, approvalBinding("/api/pos/line", getSessionUserID(r),
+					[]string{"void_comp_waste", "price_override"}, hidden, lineExtras...),
+					"void_comp_waste", "price_override")
 			case reduction:
-				elev = checkOrElevate(d, r, "void_comp_waste", pin)
+				elev, tok = checkOrElevateBound(d, r, approvalBinding("/api/pos/line", getSessionUserID(r),
+					[]string{"void_comp_waste"}, hidden, lineExtras...),
+					"void_comp_waste")
 			default:
-				elev = checkOrElevate(d, r, "price_override", pin)
+				elev, tok = checkOrElevateBound(d, r, approvalBinding("/api/pos/line", getSessionUserID(r),
+					[]string{"price_override"}, hidden, lineExtras...),
+					"price_override")
 			}
 			if elev.Outcome == needsElevation {
-				// Replay the ABSOLUTE target qty (not delta): the approver
-				// confirms the exact result shown in the summary.
-				hidden := []elevationHiddenField{
-					{Name: "qty", Value: strconv.FormatFloat(qty, 'f', -1, 64)},
-					// ut-docs#6113: also replay the qty the summary shows as the
-					// starting point, so the retry is refused if the line moved.
-					{Name: "from_qty", Value: strconv.FormatFloat(cur.Qty, 'f', -1, 64)},
-					{Name: "discount", Value: strconv.FormatInt(discount, 10)},
-					// ut-docs#5416: and the discount the summary starts from.
-					{Name: "from_discount", Value: strconv.FormatInt(cur.LineDiscount.Minor(), 10)},
-				}
 				var summary []string
 				if reduction {
-					hidden = append(hidden, elevationHiddenField{Name: "reason", Value: reason})
 					summary = append(summary, fmt.Sprintf(httpx.T(locale, "elevation.summary.reduce_line_qty"), cur.Name,
 						strconv.FormatFloat(cur.Qty, 'f', -1, 64), strconv.FormatFloat(qty, 'f', -1, 64),
 						httpx.T(locale, "shrinkage.reason."+reason)))
@@ -2018,11 +2304,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 					summary = append(summary, fmt.Sprintf(httpx.T(locale, "elevation.summary.line_discount"), cur.Name,
 						httpx.FormatMoneyDisplay(cur.LineDiscount.Minor(), locale), httpx.FormatMoneyDisplay(discount, locale)))
 				}
-				if key != "" {
-					hidden = append(hidden, elevationHiddenField{Name: "key", Value: key})
-				} else {
-					hidden = append(hidden, elevationHiddenField{Name: "code", Value: code})
-				}
+				hidden = append(hidden, elevationHiddenField{Name: "approval", Value: tok})
 				// The stepper/qty field target #basket (outerHTML); the
 				// prompt's hint must land in the small hint slot instead,
 				// or it would replace the whole basket (as /api/pos/remove).
@@ -2071,7 +2353,8 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				cur.PriceCents, lost, elev.ActorID, elev.ApproverID, "", cur.OrderType, registerID, now, ""); err != nil {
 				logging.L().Errorf("insert shrinkage event: %v", err)
 			}
-			detail := map[string]any{"key": key, "code": code, "from_qty": cur.Qty, "to_qty": qty}
+			detail := lineTargetDetail(key, code)
+			detail["from_qty"], detail["to_qty"] = cur.Qty, qty
 			if elev.Outcome == elevated {
 				if err := repo.InsertAuditElevated(r.Context(), nil, elev.ApproverID, elev.ActorID, "pos_line", cur.LineKey, reason, detail, now, ""); err != nil {
 					logging.L().Errorf("insert elevated line-reduction audit: %v", err)
@@ -2085,7 +2368,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 		// A line that left (qty 0) or a voucher line carries no discount.
 		if updateErr == nil && cur != nil && cur.GiftVoucher == nil && qty > 0 && discount != cur.LineDiscount.Minor() {
 			auditValueGate(r.Context(), repo, r, elev, "pos_line", cur.LineKey, "line_discount",
-				map[string]any{"key": key, "code": code, "from_discount": cur.LineDiscount.Minor(), "to_discount": discount})
+				withDetail(lineTargetDetail(key, code), "from_discount", cur.LineDiscount.Minor(), "to_discount", discount))
 		}
 		funcs := httpx.FuncsFor(httpx.ResolveLocale(w, r))
 		basketView, _ := ui.NewBasketView(funcs)
@@ -2113,10 +2396,10 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 			w.WriteHeader(http.StatusConflict)
 		}
 		_ = basketView.Render(w, b)
-	})
+	}))
 
 	// Apply sale-level discount (coupon/promotion) in minor units.
-	mux.HandleFunc("/api/pos/discount", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/pos/discount", basketEdit(d, func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		discount := int64(0)
 		if v := r.Form.Get("discount"); v != "" {
@@ -2133,8 +2416,21 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 		locale := httpx.ResolveLocale(w, r)
 		from := d.Engine.SaleDiscount()
 		to := money.FromMinor(discount)
-		w.Header().Set("HX-Retarget", "#basket")
-		w.Header().Set("HX-Reswap", "outerHTML")
+		// Only the approval retry (posted from the elevation dialog, which
+		// targets #shrinkage-hint) is steered back to the basket (ut-docs#6858,
+		// as /api/pos/reset).
+		if r.Form.Get("override_pin") != "" || r.Form.Get("from_discount") != "" {
+			w.Header().Set("HX-Retarget", "#basket")
+			w.Header().Set("HX-Reswap", "outerHTML")
+		}
+		saleChanged := func() {
+			b := d.Engine.Basket()
+			b.LineChangedKey = "sale"
+			basketView, _ := ui.NewBasketView(httpx.FuncsFor(locale))
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusConflict)
+			_ = basketView.Render(w, b)
+		}
 		if v := strings.TrimSpace(r.Form.Get("from_discount")); v != "" {
 			fromDisc, err := strconv.ParseInt(v, 10, 64)
 			if err != nil || fromDisc < 0 {
@@ -2142,12 +2438,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				return
 			}
 			if fromDisc != from.Minor() {
-				b := d.Engine.Basket()
-				b.LineChangedKey = "sale"
-				basketView, _ := ui.NewBasketView(httpx.FuncsFor(locale))
-				w.Header().Set("Content-Type", "text/html; charset=utf-8")
-				w.WriteHeader(http.StatusConflict)
-				_ = basketView.Render(w, b)
+				saleChanged()
 				return
 			}
 		}
@@ -2156,19 +2447,21 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 			// A non-htmx client cannot answer the PIN prompt: refuse it as
 			// the tender path does (JSON 403) rather than a 200 HTML prompt.
 			if r.Header.Get("HX-Request") == "" && !canPerform(d, r, "price_override") {
-				writeJSON(w, http.StatusForbidden, map[string]any{"data": nil, "error": map[string]string{
-					"code": "forbidden", "message": httpx.T(locale, "pos.error.discount_not_permitted"),
-				}})
+				writeForbiddenJSON(w, locale, "pos.error.discount_not_permitted")
 				return
 			}
-			elev = checkOrElevate(d, r, "price_override", r.Form.Get("override_pin"))
+			// ut-docs#7085: the PIN approves exactly this to/from pair, once.
+			hidden := []elevationHiddenField{
+				{Name: "discount", Value: strconv.FormatInt(discount, 10)},
+				{Name: "from_discount", Value: strconv.FormatInt(from.Minor(), 10)},
+			}
+			var tok string
+			elev, tok = checkOrElevateBound(d, r, approvalBinding("/api/pos/discount", getSessionUserID(r),
+				[]string{"price_override"}, hidden), "price_override")
 			if elev.Outcome == needsElevation {
 				w.Header().Set("HX-Retarget", "#shrinkage-hint")
 				w.Header().Set("HX-Reswap", "innerHTML")
-				hidden := []elevationHiddenField{
-					{Name: "discount", Value: strconv.FormatInt(discount, 10)},
-					{Name: "from_discount", Value: strconv.FormatInt(from.Minor(), 10)},
-				}
+				hidden = append(hidden, elevationHiddenField{Name: "approval", Value: tok})
 				renderElevationPrompt(w, r, "/api/pos/discount", "#shrinkage-hint",
 					fmt.Sprintf(httpx.T(locale, "elevation.summary.sale_discount"),
 						httpx.FormatMoneyDisplay(from.Minor(), locale), httpx.FormatMoneyDisplay(discount, locale)),
@@ -2176,7 +2469,15 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				return
 			}
 		}
-		d.Engine.SetDiscount(to)
+		if saleDiscountTestHook != nil {
+			saleDiscountTestHook()
+		}
+		// Compare-and-set (ut-docs#6858): a promo scan that landed since the
+		// read above is never silently overwritten, and nothing is audited.
+		if err := d.Engine.SetDiscountIf(from, to); err != nil { // only ErrLineChanged
+			saleChanged()
+			return
+		}
 		if to != from {
 			auditValueGate(r.Context(), repo, r, elev, "pos_discount", "sale", "sale_discount",
 				map[string]any{"from": from.Minor(), "to": discount})
@@ -2185,13 +2486,13 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 		basketView, _ := ui.NewBasketView(funcs)
 		b := d.Engine.Basket()
 		_ = basketView.Render(w, b)
-	})
+	}))
 
 	// Dine-in/takeaway toggle (§12 UStG: some lines' VAT rate depends on
 	// this — docs/germany-pos-parity-backlog.md). Any value other than
 	// pos.OrderTypeTakeaway is treated as dine-in/standard, including "" —
 	// this endpoint is also how a cashier switches BACK to dine-in.
-	mux.HandleFunc("/api/pos/order-type", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/pos/order-type", basketEdit(d, func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		orderType := ""
 		if r.Form.Get("order_type") == pos.OrderTypeTakeaway {
@@ -2221,7 +2522,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 		funcs := httpx.FuncsFor(httpx.ResolveLocale(w, r))
 		basketView, _ := ui.NewBasketView(funcs)
 		_ = basketView.Render(w, *b)
-	})
+	}))
 
 	// ut-docs#2282/#2309 (product-owner scope change, outcome 1 taken): the
 	// per-line order-type HTTP endpoint that used to live here
@@ -2257,7 +2558,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 	// silent success. A table-to-table move claims the NEW table before
 	// releasing the OLD one, deliberately: there is never a window where
 	// the old table shows free while the new one is not yet confirmed.
-	mux.HandleFunc("/api/pos/table", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/pos/table", basketEdit(d, func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		ctx := r.Context()
 		locale := httpx.ResolveLocale(w, r)
@@ -2315,7 +2616,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 		funcs := httpx.FuncsFor(locale)
 		basketView, _ := ui.NewBasketView(funcs)
 		_ = basketView.Render(w, *b)
-	})
+	}))
 
 	// Reset basket for new customer. The table it had picked is free again
 	// (ut-docs#1390) -- captured before Reset clears it.
@@ -2335,7 +2636,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 	// ut-docs#1122: any other basket with lines that New sale clears (no
 	// tender, no re-park) is recorded in cleared_baskets for the Z report,
 	// best-effort (recordClearedBasket).
-	mux.HandleFunc("/api/pos/reset", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/pos/reset", abandonOp(d, func(w http.ResponseWriter, r *http.Request) {
 		locale := httpx.ResolveLocale(w, r)
 		funcs := httpx.FuncsFor(locale)
 		basketView, _ := ui.NewBasketView(funcs)
@@ -2408,16 +2709,28 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 		}
 		var elev elevationCheck
 		if priced {
-			elev = checkOrElevate(d, r, "void_comp_waste", r.Form.Get("override_pin"))
+			// A non-htmx client cannot answer the PIN prompt: refuse it before
+			// the PIN is looked at, as /api/pos/discount (ut-docs#6858).
+			if r.Header.Get("HX-Request") == "" && !canPerform(d, r, "void_comp_waste") {
+				writeForbiddenJSON(w, locale, "common.error.manager_or_admin_required")
+				return
+			}
+			hidden := []elevationHiddenField{
+				{Name: "from_lines", Value: strconv.Itoa(lineCount)},
+				{Name: "from_total", Value: strconv.FormatInt(snap.Total.Minor(), 10)},
+			}
+			// ut-docs#7096: bind the whole basket the approver saw, not just its
+			// count and total, so the PIN cannot clear a swapped basket or be replayed.
+			var tok string
+			elev, tok = checkOrElevateBound(d, r, approvalBinding("/api/pos/reset", getSessionUserID(r),
+				[]string{"void_comp_waste"}, hidden, resetApprovalExtras(snap)...), "void_comp_waste")
 			if elev.Outcome == needsElevation {
+				hidden = append(hidden, elevationHiddenField{Name: "approval", Value: tok})
 				w.Header().Set("HX-Retarget", "#shrinkage-hint")
 				w.Header().Set("HX-Reswap", "innerHTML")
 				renderElevationPrompt(w, r, "/api/pos/reset", "#shrinkage-hint",
 					fmt.Sprintf(httpx.T(locale, "elevation.summary.clear_sale"), lineCount, httpx.FormatMoneyDisplay(snap.Total.Minor(), locale)),
-					[]elevationHiddenField{
-						{Name: "from_lines", Value: strconv.Itoa(lineCount)},
-						{Name: "from_total", Value: strconv.FormatInt(snap.Total.Minor(), 10)},
-					}, elev)
+					hidden, elev)
 				return
 			}
 		}
@@ -2444,9 +2757,18 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 			b.ToastLevel = "error"
 		}
 		_ = basketView.Render(w, b)
-	})
+	}))
 
 	mux.HandleFunc("/api/pos/tender", func(w http.ResponseWriter, r *http.Request) {
+		// ut-docs#6909: one cashier tender at a time per engine. Before any
+		// body read, authorize, reversal or engine state; the defer also runs
+		// when the handler panics. The kiosk claims its own basket engine the
+		// same way (ut-docs#6923).
+		if !d.Engine.TryBeginTender() {
+			writeTenderInFlight(w, r)
+			return
+		}
+		defer d.Engine.EndTender()
 		type In struct {
 			Payments []struct {
 				Amount    int64  `json:"amount"`
@@ -2505,13 +2827,16 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 		// /api/pos/discount does. A JSON API cannot sit through a PIN round
 		// trip: a session without price_override is refused here, before any
 		// payment, sale row or fiscal call. Equal or lower is accepted.
-		if in.Discount > d.Engine.SaleDiscount().Minor() && !canPerform(d, r, "price_override") {
-			writeJSON(w, http.StatusForbidden, map[string]any{"data": nil, "error": map[string]string{
-				"code": "forbidden", "message": httpx.T(httpx.ResolveLocale(w, r), "pos.error.discount_not_permitted"),
-			}})
+		// One read (ut-docs#6858): the gate and the audit `from` use the
+		// same value.
+		engineDiscount := d.Engine.SaleDiscount().Minor()
+		if in.Discount > engineDiscount && !canPerform(d, r, "price_override") {
+			writeForbiddenJSON(w, httpx.ResolveLocale(w, r), "pos.error.discount_not_permitted")
 			return
 		}
-		engineDiscount := d.Engine.SaleDiscount().Minor()
+		if tenderDiscountTestHook != nil {
+			tenderDiscountTestHook()
+		}
 
 		offline := false
 		offlineSet := false
@@ -2729,6 +3054,9 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				// ADR-0073: the line's own mode — the context taxBP above was
 				// resolved for — persisted alongside it.
 				OrderType: l.OrderType,
+				// ut-docs#7206: the page plugin's opaque per-line ref.
+				PluginRef:   l.PluginRef,
+				PluginRefBy: l.PluginRefBy,
 			})
 		}
 		blockedLines = append(blockedLines, gvTaxBlocked...)
@@ -2785,10 +3113,14 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 		}
 
 		var payments []pos.PaymentInput
+		// requestTips sums the tips the request's own legs carry, for the
+		// slip guard applied once the total is known (a tip is at most the
+		// bill, on the split path as on the quick-pay row).
+		var requestTips int64
 		for _, p := range in.Payments {
 			// ut-docs#1795: canonicalize case here, once, before ANY use --
 			// EnsurePaymentMethod, the persisted PaymentInput.MethodID, the
-			// plugin-entry lookup (blockingPaymentEventWithResponseAndID),
+			// plugin-entry lookup (blockingPaymentEventDispatch),
 			// and every fiscal.MethodKeyOKC comparison below then agree on
 			// one form. See refund_page.go's identical fix for why this
 			// canonicalizes the request value rather than making each
@@ -2796,6 +3128,13 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 			p.Method = strings.ToLower(strings.TrimSpace(p.Method))
 			if p.Method == "" || p.Amount <= 0 {
 				continue
+			}
+			// ut-docs#6755: the own-terminal tender needs the Paid/Declined
+			// step of the pay panel's form; a JSON/split leg has none, so it
+			// is refused rather than auto-picked.
+			if p.Method == data.PaymentMethodCardExternal {
+				http.Error(w, "card_external is tendered from the pay panel only", http.StatusBadRequest)
+				return
 			}
 			// ut-docs#1764 (independent review): pos.CompleteSale's
 			// netPayments already rejects change > amount as invalid
@@ -2818,6 +3157,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				http.Error(w, "invalid tip amount", http.StatusBadRequest)
 				return
 			}
+			requestTips += p.Tip // bounded: each tip is at most its leg's amount
 			if err := repo.EnsurePaymentMethod(r.Context(), p.Method); err != nil {
 				// ut-docs#923: a genuine internal/setup failure (the FK-upsert
 				// itself hit a DB-layer error), not a reachable business
@@ -2854,6 +3194,12 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				ReaderRowID: strings.TrimSpace(p.Reader),
 			})
 		}
+		// Cashier tip entry (form-encoded quick-pay legs only; a split leg
+		// carries its own JSON `tip`). tip_bp is a percent of the payable
+		// total in basis points, tip an amount in minor units; an amount wins.
+		// Applied after the total is known, below.
+		var formTipBP, formTipMinor int64
+		formTipLeg := -1
 		// Fallback for form-encoded tender buttons (hx-vals)
 		if len(payments) == 0 {
 			if err := r.ParseForm(); err == nil {
@@ -2885,6 +3231,31 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 					http.Error(w, "invalid voucher id", http.StatusBadRequest)
 					return
 				}
+				// ut-docs#6755: own-terminal card fields, validated before anything
+				// happens (no payment, no sale, basket untouched). Read for no
+				// other method.
+				var extAuth, extMasked string
+				if method == data.PaymentMethodCardExternal {
+					var errKey string
+					extAuth, extMasked, errKey = parseExternalCardFields(r.Form.Get("auth_code"), r.Form.Get("last4"))
+					if errKey != "" {
+						w.Header().Set("Content-Type", "application/json")
+						w.WriteHeader(http.StatusUnprocessableEntity)
+						_ = json.NewEncoder(w).Encode(map[string]any{
+							"data":  nil,
+							"error": map[string]string{"code": externalCardInvalidCode, "message": httpx.T(httpx.ResolveLocale(w, r), errKey)},
+						})
+						return
+					}
+				}
+				if method != "" && method != "voucher" && formVoucherID == "" && common.TipsEnabled(r.Context(), d.Settings) {
+					var tipOK bool
+					formTipBP, formTipMinor, tipOK = parseFormTip(r.Form.Get("tip_bp"), r.Form.Get("tip"))
+					if !tipOK {
+						http.Error(w, "invalid tip amount", http.StatusBadRequest)
+						return
+					}
+				}
 				if method != "" {
 					if err := repo.EnsurePaymentMethod(r.Context(), method); err != nil {
 						// Same ut-docs#923 fix as the JSON-payments branch above --
@@ -2894,6 +3265,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 						http.Error(w, httpx.T(httpx.ResolveLocale(w, r), "pos.toast.tender_failed"), http.StatusInternalServerError)
 						return
 					}
+					formTipLeg = len(payments)
 					payments = append(payments, pos.PaymentInput{
 						MethodID:  method,
 						Amount:    money.FromMinor(amount),
@@ -2901,6 +3273,8 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 						VoucherID: formVoucherID,
 						// ut-docs#6566: the picker's confirm posts the row id.
 						ReaderRowID: strings.TrimSpace(r.Form.Get("reader")),
+						AuthCode:    extAuth,
+						MaskedPAN:   extMasked,
 					})
 				}
 			}
@@ -2978,6 +3352,28 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 		for i := range payments {
 			if !payments[i].Amount.IsPositive() {
 				payments[i].Amount = total
+			}
+		}
+		// The tip rides on the leg it was entered for: Amount includes it
+		// (core's one convention, #2571) and TipAmount is the breakdown. A
+		// percent is of the payable total, integer half-up; a tip above 100%
+		// of the total is refused as a slip (nothing recorded yet).
+		if requestTips > total.Minor() {
+			http.Error(w, "invalid tip amount", http.StatusBadRequest)
+			return
+		}
+		if formTipLeg >= 0 && (formTipBP > 0 || formTipMinor > 0) {
+			tip := formTipMinor
+			if tip == 0 {
+				tip = pos.TipForPercentBP(total, formTipBP).Minor()
+			}
+			if tip > total.Minor() {
+				http.Error(w, "invalid tip amount", http.StatusBadRequest)
+				return
+			}
+			if tip > 0 {
+				payments[formTipLeg].Amount = payments[formTipLeg].Amount.Add(money.FromMinor(tip))
+				payments[formTipLeg].TipAmount = money.FromMinor(tip)
 			}
 		}
 
@@ -3097,6 +3493,19 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 			}
 			// ut-docs#6455: a tap payment that never started. Nothing was
 			// charged and the basket is not locked; never worded "declined".
+			var tapCancelled *tapCancelledError
+			if errors.As(err, &tapCancelled) {
+				log.Printf("tender: %v", err)
+				locale := httpx.ResolveLocale(w, r)
+				b := d.Engine.Basket()
+				b.ToastMessage = httpx.T(locale, "pos.toast.payment_cancelled")
+				b.ToastLevel = "info"
+				basketView, _ := ui.NewBasketView(httpx.FuncsFor(locale))
+				w.Header().Set("Content-Type", "text/html")
+				w.WriteHeader(http.StatusOK)
+				_ = basketView.Render(w, b)
+				return
+			}
 			var tapStart *tapStartFailedError
 			if errors.As(err, &tapStart) {
 				log.Printf("tender: %v", err)
@@ -3107,7 +3516,28 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				if tapStart.NeedsAttention {
 					reason = "needs_attention"
 				}
+				if tapStart.NotReady {
+					reason = "not_ready"
+				}
+				if tapStart.SetupAgain {
+					reason = "setup_again"
+				}
 				renderTapBasket(w, r, d, &pos.TapPanel{State: "start_failed", Method: tapStart.Method, Reason: reason, Amount: d.Engine.Basket().Total}, http.StatusOK)
+				return
+			}
+			// ut-docs#6653: the till could not record the leg, so it was never
+			// asked: nothing was charged. Own toast, basket kept and unlocked.
+			var journalErr *paymentJournalError
+			if errors.As(err, &journalErr) {
+				log.Printf("tender refused: %v", err)
+				locale := httpx.ResolveLocale(w, r)
+				b := d.Engine.Basket()
+				b.ToastMessage = httpx.T(locale, "pos.toast.payment_journal_unavailable")
+				b.ToastLevel = "error"
+				basketView, _ := ui.NewBasketView(httpx.FuncsFor(locale))
+				w.Header().Set("Content-Type", "text/html")
+				w.WriteHeader(http.StatusOK)
+				_ = basketView.Render(w, b)
 				return
 			}
 			var declined *paymentDeclinedError
@@ -3121,7 +3551,17 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				// localized, method-agnostic message, mirroring the
 				// self-order kiosk's own "selforder.checkout.declined" copy.
 				log.Printf("tender rejected: %v", err)
-				http.Error(w, httpx.T(httpx.ResolveLocale(w, r), "pos.toast.payment_declined"), http.StatusPaymentRequired)
+				if declined.Tap {
+					// ut-docs#6458 (ux 2.1): a tap the card/issuer refused has its
+					// own screen; the bank's code never reaches the cashier.
+					state := "declined"
+					if declined.PinRequired {
+						state = "pin_fallback"
+					}
+					renderTapBasket(w, r, d, &pos.TapPanel{State: state, Method: declined.Method, Amount: d.Engine.Basket().Total}, http.StatusOK)
+					return
+				}
+				http.Error(w, httpx.T(httpx.ResolveLocale(w, r), cmp.Or(declined.MessageKey, "pos.toast.payment_declined")), http.StatusPaymentRequired)
 				return
 			}
 			// ut-docs#1779: distinct from a plain decline above — the device
@@ -3258,7 +3698,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				entries, err := repo.ListRecentSales(r.Context(), 5)
 				if err == nil {
 					var journalBuf bytes.Buffer
-					_ = journalView.Render(&journalBuf, ui.JournalViewData{Entries: entries, OOB: true})
+					_ = journalView.Render(&journalBuf, ui.JournalViewData{Entries: entries, OOB: true, Refunds: journalRefunds(r.Context(), d, entries)})
 					fmt.Fprintf(w, `<div class="basket receipt-view" id="basket">%s</div>%s`, viewHTML, journalBuf.String())
 					return
 				}
@@ -3443,15 +3883,23 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 	// Which moves are allowed from the sale's current status is
 	// pos.UpdateSaleStatus's rule (ut-docs#3368: a completed sale can only be
 	// voided; never reopened, marked refunded or completed here — 409).
-	mux.HandleFunc("/api/pos/sale/status", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/pos/sale/status", func(w http.ResponseWriter, r *http.Request) {
 		type In struct {
 			SaleID      string `json:"saleId"`
 			Status      string `json:"status"` // open|parked|voided (refunded/completed are refused)
 			Reason      string `json:"reason,omitempty"`
 			OverridePIN string `json:"override_pin,omitempty"`
+			Approval    string `json:"approval,omitempty"` // single-use token from the refusal's error.approval (ut-docs#7140)
 		}
 		var in In
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		// 4 KiB: the body is a few short strings; an oversize one is refused
+		// before any lookup, PIN check or token mint (ut-docs#7152).
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in); err != nil {
+			var tooBig *http.MaxBytesError
+			if errors.As(err, &tooBig) {
+				http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+				return
+			}
 			http.Error(w, "invalid payload", http.StatusBadRequest)
 			return
 		}
@@ -3460,25 +3908,41 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		// Voiding is a cancellation the reports count, so it
-		// needs the refund permission or a manager's PIN (ut-docs#3368) —
-		// the same action the refund page gates on. API-only route (no UI
-		// calls it), so a refusal is a plain 403, not a PIN dialog.
-		actorID, blockedActorID := getSessionUserID(r), ""
+		// needs the refund permission or a manager's approval (ut-docs#3368).
+		// The approval is bound, single-use and request-specific (ut-docs#7140):
+		// endpoint, session user, sale, status, reason and the sale's current
+		// status. API-only route (no UI calls it), so a refusal is the JSON
+		// envelope with the token in error.approval; the caller re-sends the
+		// same body plus "approval" and the manager PIN.
+		actorID, blockedActorID, expectedFrom := getSessionUserID(r), "", ""
 		if in.Status == "voided" {
-			elev := checkOrElevate(d, r, "refund", in.OverridePIN)
-			if elev.Outcome == needsElevation {
-				key := elevationErrorKey(elev.Err)
-				if key == "" {
-					key = "common.error.manager_or_admin_required"
+			from, err := data.NewPOSRepo(d.Db).SaleStatus(r.Context(), nil, in.SaleID)
+			if err != nil {
+				if errors.Is(err, data.ErrSaleNotFound) {
+					common.LogAndLocalizedError(w, r, http.StatusNotFound, "pos.error.sale_not_found", "pos-api", err)
+					return
 				}
-				common.LocalizedError(w, r, http.StatusForbidden, key)
+				common.LogAndLocalizedError(w, r, http.StatusBadRequest, "pos.error.server", "pos-api", err)
+				return
+			}
+			// An impossible move (already voided/refunded, unknown status)
+			// answers 409 before any prompt, PIN check or token spend.
+			if !pos.SaleStatusTransitionAllowed(from, in.Status) {
+				common.LogAndLocalizedError(w, r, http.StatusConflict, "pos.error.sale_status_transition", "pos-api", pos.ErrSaleStatusTransition)
+				return
+			}
+			binding := approvalBinding("/api/pos/sale/status", getSessionUserID(r), []string{"refund"},
+				[]elevationHiddenField{{"saleId", in.SaleID}, {"status", in.Status}, {"reason", in.Reason}}, from)
+			elev, tok := checkOrElevateApproval(d, r, binding, in.OverridePIN, in.Approval, "refund")
+			if elev.Outcome == needsElevation {
+				writeElevationRefusalJSON(w, r, elev, tok, http.StatusForbidden)
 				return
 			}
 			if elev.Outcome == elevated {
-				actorID, blockedActorID = elev.ApproverID, elev.ActorID
+				actorID, blockedActorID, expectedFrom = elev.ApproverID, elev.ActorID, from
 			}
 		}
-		if err := pos.UpdateSaleStatus(r.Context(), d.Db, in.SaleID, in.Status, actorID, blockedActorID, in.Reason, d.SyncPrimaryURL(r.Context()) != ""); err != nil {
+		if err := pos.UpdateSaleStatusFrom(r.Context(), d.Db, in.SaleID, expectedFrom, in.Status, actorID, blockedActorID, in.Reason, d.SyncPrimaryURL(r.Context()) != ""); err != nil {
 			// ut-docs#944: raw Go error text (a wrapped SQL/engine error, or
 			// ErrSaleNotFound's own "sale not found: <id>") used to reach the
 			// operator verbatim regardless of locale. Not-found gets its own
@@ -4042,6 +4506,8 @@ func saleCompletedEventFor(detail data.SaleDetail) plugins.SaleCompletedEvent {
 			TaxCents:       l.TaxAmount,
 			TotalCents:     l.LineTotal,
 			OrderType:      l.OrderType,
+			Ref:            l.PluginRef,
+			RefPlugin:      l.PluginRefBy,
 		})
 	}
 	for i, p := range detail.Payments {
@@ -4146,40 +4612,99 @@ func reversalRequestID(authReqID string) string {
 // the Problems ring (masked ref) and counted in the return value; it never
 // changes the caller's outcome.
 func reversePaymentLegs(ctx context.Context, d *common.Deps, legs []pos.CapturedLeg, what string) (failed int) {
+	failed, _ = reversePaymentLegsDetail(ctx, d, legs, what)
+	return failed
+}
+
+// reversePaymentLegsDetail is reversePaymentLegs that also counts the failed
+// legs refused because this till cannot refund a card tap (mainOnly, a subset
+// of failed): an additional till never sends a tap refund; the main till does
+// it (ADR-0198 Amendment 2026-11-23). The refused leg takes the ordinary
+// failed-reversal path (journal row, Problems log) with nothing sent.
+func reversePaymentLegsDetail(ctx context.Context, d *common.Deps, legs []pos.CapturedLeg, what string) (failed, mainOnly int) {
 	for _, leg := range legs {
-		amount := leg.Amount
-		payload := map[string]any{
-			"method":               leg.MethodID,
-			"amount":               amount.Minor(),
-			"currency":             leg.Currency,
-			"reversal":             true,
-			"authorize_request_id": leg.RequestID,
+		if tapRefundMainOnly(ctx, d, leg.MethodID) {
+			failed++
+			mainOnly++
+			// ut-docs#6653 slice 3: reverse_failed may only follow reversing
+			// (Decision 9.2), so the refused leg opens its chain first; nothing
+			// is sent. Without it the leg stayed captured and was never listed.
+			journalReversal(ctx, d, leg, data.LegReversing, "")
+			journalReversal(ctx, d, leg, data.LegReverseFailed, data.LegReasonMainTillOnly)
+			logging.L().Warnf("%s, but this additional till cannot return a card tap — method %q, amount %d %s, authorize_request_id %s, transaction_ref %s: refund it on the main till (ADR-0198 Amendment 2026-11-23)", what, leg.MethodID, leg.Amount.Minor(), leg.Currency, leg.RequestID, maskTxnRef(leg.TransactionRef))
+			continue
+		}
+		// ut-docs#6653: reversing is journaled before the send, the outcome
+		// after it. Best effort: the live in-memory reversal always goes ahead.
+		journalReversal(ctx, d, leg, data.LegReversing, "")
+		// The live send is always attempt 1, whatever the journal holds: a
+		// re-send of a first send that timed out at the provider must carry
+		// the same key, or the provider cannot dedupe it (ut-docs#6653 F4).
+		if _, err := sendLegReversal(ctx, d, leg, 1); err != nil {
+			failed++
+			journalReversal(ctx, d, leg, data.LegReverseFailed, data.LegReasonReversalFailed)
+			logging.L().Warnf("%s, but reversing captured payment FAILED — method %q, amount %d %s, authorize_request_id %s, transaction_ref %s: %v — check the payment provider and refund manually if the capture stands (ADR-0136, ut-docs#3309, #6602)", what, leg.MethodID, leg.Amount.Minor(), leg.Currency, leg.RequestID, maskTxnRef(leg.TransactionRef), err)
+			continue
+		}
+		journalReversal(ctx, d, leg, data.LegReversed, "")
+	}
+	return failed, mainOnly
+}
+
+// reversalRefundKey is the broker idempotency key of the n-th send of a
+// leg's reversal: refund:reversal:<authorize request id>:<n>. A live send is
+// always 1; a manager's Retry is the leg's count of reversing rows (>= 2).
+func reversalRefundKey(requestID string, n int) string {
+	return "refund:reversal:" + requestID + ":" + strconv.Itoa(n)
+}
+
+// reversalEventID is the refund event id of the n-th send: reversalRequestID
+// for the first (and every live) send, reversal:<id>:<n> from a Retry on, so a
+// provider that stores a failed answer under the event id does not replay it
+// (ut-docs#6653 F2, payment-provider-contract.md).
+func reversalEventID(requestID string, n int) string {
+	if n <= 1 || requestID == "" {
+		return reversalRequestID(requestID)
+	}
+	return reversalRequestID(requestID) + ":" + strconv.Itoa(n)
+}
+
+// sendLegReversal dispatches the Decision 2 reversal of one captured leg: the
+// blocking payment.<key>.refund event, with the base refund payload plus
+// reversal:true and authorize_request_id, the leg's own exact amount and
+// full reference. dispatched is false when no plugin subscribes to the
+// method's refund event (nothing was sent): the live path ignores that as it
+// always did, a Retry treats it as a failure.
+func sendLegReversal(ctx context.Context, d *common.Deps, leg pos.CapturedLeg, n int) (dispatched bool, err error) {
+	amount := leg.Amount
+	payload := map[string]any{
+		"method":               leg.MethodID,
+		"amount":               amount.Minor(),
+		"currency":             leg.Currency,
+		"reversal":             true,
+		"authorize_request_id": leg.RequestID,
+	}
+	if leg.ReaderRef != "" {
+		// ut-docs#6566: one leg, so the reader is unambiguous at the top
+		// level too; additive, a plugin that ignores it keeps working.
+		payload["reader_id"] = leg.ReaderRef
+	}
+	if leg.TransactionRef != "" {
+		op := map[string]any{
+			"transaction_ref": leg.TransactionRef,
+			"amount":          amount.Minor(),
+			"tip_amount":      leg.TipAmount.Minor(),
 		}
 		if leg.ReaderRef != "" {
-			// ut-docs#6566: one leg, so the reader is unambiguous at the top
-			// level too; additive, a plugin that ignores it keeps working.
-			payload["reader_id"] = leg.ReaderRef
+			op["reader_id"] = leg.ReaderRef
 		}
-		if leg.TransactionRef != "" {
-			op := map[string]any{
-				"transaction_ref": leg.TransactionRef,
-				"amount":          amount.Minor(),
-				"tip_amount":      leg.TipAmount.Minor(),
-			}
-			if leg.ReaderRef != "" {
-				op["reader_id"] = leg.ReaderRef
-			}
-			payload["original_payments"] = []map[string]any{op}
-		}
-		// ut-docs#6455: a tap leg's reversal is bound to its PaymentIntent and
-		// to exactly the amount it captured.
-		refundCtx := tapRefundContext(ctx, d, leg.MethodID, leg.TransactionRef, amount.Minor(), leg.Currency, "refund:reversal:"+leg.RequestID+":1")
-		if _, err := blockingPaymentEventWithResponseAndID(refundCtx, d, leg.MethodID, "refund", reversalRequestID(leg.RequestID), payload); err != nil {
-			failed++
-			logging.L().Warnf("%s, but reversing captured payment FAILED — method %q, amount %d %s, authorize_request_id %s, transaction_ref %s: %v — check the payment provider and refund manually if the capture stands (ADR-0136, ut-docs#3309, #6602)", what, leg.MethodID, amount.Minor(), leg.Currency, leg.RequestID, maskTxnRef(leg.TransactionRef), err)
-		}
+		payload["original_payments"] = []map[string]any{op}
 	}
-	return failed
+	// ut-docs#6455: a tap leg's reversal is bound to its PaymentIntent and
+	// to exactly the amount it captured.
+	refundCtx := tapRefundContext(ctx, d, leg.MethodID, leg.TransactionRef, amount.Minor(), leg.Currency, reversalRefundKey(leg.RequestID, n))
+	_, dispatched, err = blockingPaymentEventDispatch(refundCtx, d, leg.MethodID, "refund", reversalEventID(leg.RequestID, n), payload)
+	return dispatched, err
 }
 
 // isISO4217Code reports whether c is three uppercase ASCII letters.
@@ -4195,11 +4720,31 @@ func isISO4217Code(c string) bool {
 	return true
 }
 
+// writeForbiddenJSON answers a non-HTMX caller that lacks a gated permission
+// and so cannot answer a PIN prompt (ut-docs#5416, #6858).
+func writeForbiddenJSON(w http.ResponseWriter, locale, key string) {
+	writeJSON(w, http.StatusForbidden, map[string]any{"data": nil, "error": map[string]string{
+		"code": "forbidden", "message": httpx.T(locale, key),
+	}})
+}
+
 // lineSnapshotTestHook (tests only, ut-docs#5417) runs in /api/pos/line
 // between reading the line and applying the change, so a test can land a
 // concurrent writer in exactly that window. Tests that set it must not run
 // in parallel.
 var lineSnapshotTestHook func()
+
+// saleDiscountTestHook (tests only, ut-docs#6858) runs in /api/pos/discount
+// between the gate's read of the sale discount and the compare-and-set apply,
+// so a test can land a promo scan in exactly that window. Tests that set it
+// must not run in parallel.
+var saleDiscountTestHook func()
+
+// tenderDiscountTestHook (tests only, ut-docs#6858) runs in /api/pos/tender
+// right after the discount gate, so a test can change the engine's sale
+// discount between the gate and the audit. Tests that set it must not run in
+// parallel.
+var tenderDiscountTestHook func()
 
 // maskTxnRef keeps only the last 4 characters of a provider reference for
 // logs (ut-docs#6606), like the plugins' maskRef.
@@ -4211,4 +4756,72 @@ func maskTxnRef(ref string) string {
 		return "…"
 	}
 	return "…" + ref[len(ref)-4:]
+}
+
+// parseFormTip reads the tip fields of a form-encoded quick-pay leg: tip_bp (a
+// percent in basis points, 0..10000) and tip (minor units, >= 0). Empty fields
+// mean no tip. ok is false for a malformed or out-of-range value. When both are
+// set the typed amount wins and the percent is dropped.
+func parseFormTip(bpRaw, minorRaw string) (bp, minor int64, ok bool) {
+	parse := func(raw string, max int64) (int64, bool) {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			return 0, true
+		}
+		v, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || v < 0 || v > max {
+			return 0, false
+		}
+		return v, true
+	}
+	var okBP, okMinor bool
+	bp, okBP = parse(bpRaw, 10000)
+	minor, okMinor = parse(minorRaw, math.MaxInt64/4)
+	if !okBP || !okMinor {
+		return 0, 0, false
+	}
+	if minor > 0 {
+		bp = 0
+	}
+	return bp, minor, true
+}
+
+// resetApprovalExtras (ut-docs#7096) is everything New sale would destroy that
+// from_lines/from_total do not pin: each line's identity and value, the
+// add-by-hand lines, the sale discount and the table. One element per field.
+func resetApprovalExtras(snap pos.BasketSnapshot) []string {
+	var out []string
+	for _, l := range snap.Lines {
+		out = append(out, "line", l.LineKey, l.SKU,
+			strconv.FormatFloat(l.Qty, 'f', -1, 64),
+			strconv.FormatInt(l.PriceCents.Minor(), 10),
+			strconv.FormatInt(l.LineDiscount.Minor(), 10))
+	}
+	for _, h := range snap.AddByHand {
+		out = append(out, "hand", h.Name, strconv.FormatFloat(h.Qty, 'f', -1, 64),
+			strconv.Itoa(len(h.Modifiers)))
+		out = append(out, h.Modifiers...)
+	}
+	out = append(out, "sale_discount", snap.DiscountType,
+		strconv.FormatInt(snap.DiscountValue.Minor(), 10),
+		strconv.FormatInt(snap.DiscountPercentBP, 10),
+		"table", snap.TableID)
+	return out
+}
+
+// lineTargetDetail (ut-docs#7096): key wins over code (the handlers act on
+// the key), so an unbound code never lands in an audit row.
+func lineTargetDetail(key, code string) map[string]any {
+	if key != "" {
+		return map[string]any{"key": key}
+	}
+	return map[string]any{"key": "", "code": code}
+}
+
+// withDetail adds key/value pairs to m and returns it.
+func withDetail(m map[string]any, kv ...any) map[string]any {
+	for i := 0; i+1 < len(kv); i += 2 {
+		m[kv[i].(string)] = kv[i+1]
+	}
+	return m
 }

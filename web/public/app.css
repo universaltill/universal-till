@@ -226,6 +226,10 @@ body.tracking-screen { -webkit-user-select: text; user-select: text; }
 /* A tag for a healthy live state (the Tills roster's "Linked", ut-docs#2742)
    — the success tint; the word itself carries the meaning. */
 .tag.ok { background: var(--success-tint); color: var(--success); border-color: var(--success); }
+/* A failed state (back-office problems card, ut-docs#6978). Text stays
+   --text: small red text on the tint is borderline for 4.5:1; the border and
+   the word carry the meaning. */
+.tag.danger { background: var(--danger-tint); color: var(--text); border-color: var(--danger); }
 
 /* ---------- Navigation: left icon rail (>480px), top bar (<=480px) ----------
    2026-08-30 (ut-docs#1332): converted from an always-horizontal top bar,
@@ -808,6 +812,14 @@ body.menu-screen .session-admin-link { display: none; }
   grid-column: 1 / -1; margin: .4rem 0 -.5rem; font-size: 1rem; font-weight: 600;
   color: var(--muted); text-align: start;
 }
+/* ADR-0190: one quiet line under the grid when the shop-type template tucks
+   tiles away; the link is its own 44px touch target and wraps under the text
+   on a narrow screen (logical properties only). */
+.menu-tucked {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .9rem;
+  margin-block: 1rem 0; text-align: start;
+}
+.menu-tucked-link { min-block-size: 44px; display: inline-flex; align-items: center; }
 .menu-tile {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: .7rem; min-height: 160px; padding: 1.4rem;
@@ -887,11 +899,21 @@ body.sale-screen .session-admin-link { display: none; }
 .kpi { text-align: center; padding: 1rem; }
 .kpi-label { font-size: .78rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
 .kpi-value { font-size: 1.6rem; font-weight: 700; color: var(--brand); margin-top: .15rem; }
-/* ut-docs#4226: a /backoffice Problems line is a raw log message — a failed
-   fetch logs its whole URL, one unbreakable word that pushed the page
-   past a phone's viewport (558px wide). Break it anywhere; the time cell
-   stays nowrap. */
-.backoffice-problem-msg { overflow-wrap: anywhere; }
+/* Back-office problems card (ut-docs#6978). Logical properties only (RTL). */
+.backoffice-problems-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.backoffice-problems { list-style: none; padding-inline-start: 0; margin-block: .25rem .75rem; }
+.backoffice-problem { padding-block: .6rem; border-block-end: 1px solid var(--border); }
+.backoffice-problem-meta { font-size: .85rem; }
+.backoffice-problem-raw { white-space: pre-wrap; overflow-wrap: anywhere; max-block-size: 16rem;
+  overflow-y: auto; font-size: .8rem; text-align: start; unicode-bidi: plaintext; }
+.backoffice-problem > details > summary, .backoffice-support > summary { min-block-size: 44px; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; cursor: pointer; }
+.backoffice-problem > details > summary::before, .backoffice-support > summary::before { content: "\25B8"; }
+.backoffice-problem > details[open] > summary::before, .backoffice-support[open] > summary::before { content: "\25BE"; }
+/* RTL: the closed chevron points toward the text (inline-start), so it flips. */
+html[dir="rtl"] .backoffice-problem > details:not([open]) > summary::before, html[dir="rtl"] .backoffice-support:not([open]) > summary::before { content: "\25C2"; }
+.backoffice-problem > details > summary::-webkit-details-marker, .backoffice-support > summary::-webkit-details-marker { display: none; }
+.backoffice-problem-snippet { overflow-wrap: anywhere; color: var(--muted, inherit); }
+.backoffice-problem > details > summary:focus-visible { outline: 2px solid var(--focus-border); outline-offset: 2px; }
 /* ut-docs#421: which report tab is open had no visual cue at all. Repeats
    the :hover pairing (not just .active alone) because .btn.secondary:hover
    below shares this rule's specificity and comes later in the cascade —
@@ -1041,6 +1063,13 @@ label:has(> textarea[name="voucher_slip_text"]) textarea { resize: vertical; }
 .x-report-print-msg { flex-basis: 100%; min-block-size: 1.3rem; margin-block-end: .4rem; }
 .x-report-print-msg .error { margin-block: 0; color: var(--danger); }
 .x-report-print-msg .error::before { content: "⚠ "; }
+/* ut-docs#7315: a refused "Create payee and use" on the tips suggestion card.
+   Its cell is td.muted, so without this the refusal had the same grey as the
+   "reused" note beside it. Danger colour plus a mark (not colour alone); the
+   display only applies while shown, so [hidden] still hides it. */
+.tips-payee-error { color: var(--danger); font-weight: 600; }
+.tips-payee-error:not([hidden]) { display: block; margin-block-start: .3rem; }
+.tips-payee-error::before { content: "⚠ "; }
 /* ut-docs#5877: Print slip on a /shifts History row (logical properties only). */
 .shift-slip-row { text-align: end; }
 .shift-slip-row .btn { min-block-size: 44px; min-inline-size: 44px; }
@@ -1063,7 +1092,7 @@ label:has(> textarea[name="voucher_slip_text"]) textarea { resize: vertical; }
 .tills-roster .till-id { overflow-wrap: anywhere; }
 /* "Join as" choice on the join forms (tills.html, setup.html). */
 .join-role { border: 0; padding: 0; margin-block: .6rem; }
-.join-role label { display: block; margin-block: .3rem; }
+.join-role label { display: block; margin-block: .3rem; min-block-size: 44px; }
 .join-role small { display: block; margin-inline-start: 1.6rem; }
 /* Narrow the manager-PIN box from the ~245px an `input`'s default size=20
    plus this sheet's padding gives it, so the device/code columns keep more
@@ -1086,6 +1115,14 @@ label:has(> textarea[name="voucher_slip_text"]) textarea { resize: vertical; }
                    margin-block: .2rem 0; margin-inline: 0; }
 .journal-row { cursor: pointer; }
 .journal-row:hover td { background: var(--surface-2); }
+/* ut-docs#7064: refund link / status chip under a journal receipt number. */
+.journal-refund { display: flex; flex-wrap: wrap; gap: .3rem .5rem; align-items: center;
+                  margin-block-start: .2rem; font-size: .8rem; }
+.journal-refund a { display: inline-block; padding-block: .5rem; }
+@media (pointer: coarse) {
+  .journal-refund a { display: inline-flex; align-items: center; min-block-size: 44px; min-inline-size: 44px; }
+}
+body.kiosk .journal-refund a { display: inline-flex; align-items: center; min-block-size: 44px; min-inline-size: 44px; }
 /* .catalog-form-head: see the .item-form-modal block below (ut-docs#1956
    made it the dialog's pinned action bar). */
 
@@ -4226,6 +4263,8 @@ body.osk-padded #table-add-modal .modifier-actions {
   display: inline-flex; align-items: center; justify-content: center; }
 .notice-dismiss:hover { background: rgba(15, 23, 42, .08); }
 #pos-alert { margin-block-end: .6rem; }
+/* ut-docs#6962: the overlay body already has a flex gap. */
+#payment-notice { margin-block-end: 0; }
 /* ut-docs#6154: the printerless-kiosk notice wraps so its link drops under the text at 360px / long locales. */
 #ut-print-unavailable { flex-wrap: wrap; }
 #ut-print-unavailable .notice-text { flex: 1 1 14rem; }
@@ -4436,6 +4475,23 @@ body.osk-padded #table-add-modal .modifier-actions {
    leads the payment panel's grid and spans its whole first row — the
    quick-pay button's one-tap job, now one tap after Pay. */
 .pay-grid > .pay-default { grid-column: 1 / -1; }
+
+/* Tip row above the method buttons (payments.tips_enabled). Same 44px+ touch
+   floor as .btn; the options wrap, so a long locale or 360px never clips one.
+   Logical properties only (RTL). The selected option is marked by weight and
+   an outline as well as colour, never colour alone. */
+.tip-row { display: flex; flex-direction: column; gap: .4rem; padding-block-end: .5rem; }
+.tip-row-label { font-weight: 700; }
+.tip-options { display: flex; flex-wrap: wrap; gap: .4rem; }
+.tip-opt { flex: 1 1 4.25rem; min-block-size: 3rem; padding-inline: .4rem; display: inline-flex; flex-direction: column;
+           align-items: center; justify-content: center; line-height: 1.15; }
+.tip-opt-amt { font-size: .8rem; font-weight: 400; }
+.btn.secondary.tip-opt.active { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 700; outline: 3px solid var(--accent); outline-offset: 2px; }
+.btn.secondary.tip-opt.active .tip-opt-amt { color: inherit; }
+.tip-custom { display: flex; flex-direction: column; gap: .25rem; }
+.tip-custom input { min-block-size: 2.75rem; }
+.tip-total { font-weight: 700; }
+.tip-total.error { color: var(--danger, #b00020); }
 
 /* The popup body. Scrolls internally rather than growing the dialog past the
    viewport -- a till with a dozen parked tables must still show its Close
@@ -5123,8 +5179,8 @@ body.login-screen {
    (below) for the button. */
 .pairing-notice { display: flex; align-items: center; gap: .6rem;
   padding: .55rem 1rem; font-weight: 600; font-size: .92rem;
-  background: rgba(37, 99, 235, .1); color: var(--accent);
-  border-block-end: 1px solid rgba(37, 99, 235, .3); }
+  background: var(--notice-info-bg); color: var(--notice-info-fg);
+  border-block-end: 1px solid var(--notice-info-bd); }
 .pairing-notice[hidden] { display: none; }
 .pairing-notice-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .pairing-notice a { color: inherit; font-weight: 700; text-decoration: underline; }
@@ -5741,7 +5797,13 @@ body.login-screen {
 }
 /* ut-docs#5602: on a short till screen (1024x600 kiosk Pi) the 8dvh dead space
    pushed Back/Next below the fold when an error line showed. */
-@media (max-height: 700px) { .setup-card { margin-block-start: 1rem; } }
+/* ut-docs#6929: 1920x1080 at 150% scaling is 1280x720 CSS px, which the 700px
+   query missed: raised to 800px, and the logo shrinks so Next / Start selling
+   stay in view (Microsoft Store certification laptop). */
+@media (max-height: 800px) {
+  .setup-card { margin-block-start: .75rem; gap: .6rem; }
+  .setup-card .login-logo { block-size: 3rem; height: 3rem; margin-block-end: 0; }
+}
 .setup-card h1 { font-size: 1.3rem; margin: 0; }
 .setup-card input[type="text"], .setup-card input[type="password"], .setup-card select {
   inline-size: 100%; padding: .6rem .7rem; font-size: 1.05rem;
@@ -5805,6 +5867,27 @@ body.login-screen {
 .setup-replace-actions { display: flex; flex-direction: column; gap: .5rem; margin-block-start: .6rem; }
 .setup-replace-actions .btn { inline-size: 100%; min-block-size: 48px; white-space: normal; display: inline-flex; align-items: center; justify-content: center; gap: .4rem; }
 .setup-nav { display: flex; gap: .6rem; justify-content: center; margin-block-start: .4rem; flex-wrap: wrap; }
+/* ut-docs#6929: the action row stays on screen while a long step (step 7's
+   notice) scrolls under it. The document scrolls (body is not a scroll
+   container), so sticky binds to the viewport. With the on-screen keyboard
+   open (position: fixed, body.osk-padded) the row sits above it. Logical
+   properties only; existing tokens only. */
+.setup-card .setup-nav {
+  position: sticky; inset-block-end: 0; z-index: 1;
+  background: var(--surface); border-block-start: 1px solid var(--border);
+  padding-block: .5rem; margin-block-end: 0;
+}
+body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-height, 0px); }
+.setup-card .setup-nav .btn { min-block-size: 48px; }
+.setup-card input[type="text"], .setup-card input[type="password"] { min-block-size: 48px; box-sizing: border-box; }
+.setup-card .setup-secondary-row { display: flex; justify-content: center; }
+.setup-card .setup-secondary-row .btn { min-block-size: 48px; }
+.setup-card [aria-invalid="true"] { border-width: 2px; border-color: var(--danger); outline: 2px solid var(--danger); outline-offset: 1px; }
+.setup-card .btn.is-busy { opacity: .6; cursor: progress; }
+.setup-card .setup-busy-hint { margin: 0; overflow-wrap: anywhere; }
+.setup-card .login-error { overflow-wrap: anywhere; }
+.setup-card .login-error:focus { outline: 2px solid var(--danger); outline-offset: 2px; }
+@media (max-width: 480px) { .setup-card .setup-nav .btn { flex: 1 1 0; } }
 
 /* Touch-first tile picker (setup wizard country/shop-type, ut-docs#1095) —
    replaces a native <select> with large tappable tiles. Borrows the
@@ -5822,7 +5905,7 @@ body.login-screen {
   cursor: pointer; text-align: center; line-height: 1.25;
   transition: border-color .12s ease, background .12s ease, transform .05s ease;
 }
-.picker-tile:hover { border-color: #cbd5e1; }
+@media (hover: hover) { .picker-tile:hover:not(:disabled) { border-color: var(--focus-border); } }
 .picker-tile:active { transform: scale(.97); }
 /* ut-docs#1103 UX1: >=3:1 ring (WCAG 1.4.11); the gap keeps it distinct from the checked inset ring. */
 .picker-tile:focus-visible { outline: 2px solid var(--focus-border); outline-offset: 2px; border-color: var(--focus-border); }
@@ -6125,6 +6208,40 @@ body.login-screen {
 }
 .statusbar a.sb-cloud-auth[href]:hover { filter: brightness(0.92); }
 #sb-cloud-auth-mount:empty { display: none; }
+/* ADR-0222: the heal chip is one control (short words · button label). Visible pill stays
+   one text line; ::after widens the hit area to 44px like Sync now. A till that fixes itself is plain
+   status text, not the amber pill: the words carry the state. */
+.statusbar .sb-cloud-auth[href] { position: relative; }
+.statusbar .sb-cloud-auth.is-selfhealing { color: inherit; background: transparent; font-weight: 400; padding-inline: 0; }
+.statusbar .sb-cloud-auth-btn { text-decoration: underline; }
+/* ut-docs#6977: last cloud sync (cloud_sync_chip.html). Plain status text
+   while fresh (like the network light); the amber pill of sb-cloud-auth when
+   stale. Words carry the state. The text may wrap; the button never does. */
+.statusbar .sb-cloud-sync { white-space: normal; flex-wrap: wrap; gap: .35rem; margin-inline-start: .5rem; }
+.statusbar .sb-cloud-sync.is-stale {
+  color: #451a03; background: var(--warning, #d97706);
+  padding-block: 0; padding-inline: .5rem; border-radius: 999px; font-weight: 700;
+}
+.statusbar .sb-cloud-sync-result { font-style: italic; }
+/* Sync now: an outlined pill. Visible height 1.25rem (border included) so the status bar keeps
+   its height on every staff page (a 2.25rem pill grew it by 19px at 1024x600);
+   ::after widens the hit area to 44px block-size without taking layout room.
+   The phone drawer makes the button itself 44px tall (below). */
+.statusbar .sb-cloud-sync-now {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  box-sizing: border-box; min-block-size: 1.25rem; min-inline-size: 44px; line-height: 1.1; padding-block: 0; padding-inline: .75rem;
+  border: 1px solid currentColor; border-radius: 999px;
+  background: transparent; color: inherit; font: inherit; font-weight: 700;
+  white-space: nowrap; cursor: pointer;
+}
+.statusbar .sb-cloud-sync-now::after,
+.statusbar .sb-cloud-auth[href]::after { content: ""; position: absolute; inset-inline: 0; inset-block: calc((100% - 44px) / 2); }
+.statusbar .sb-cloud-sync-now:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.statusbar .sb-cloud-sync-now:disabled { cursor: progress; opacity: .8; }
+.statusbar .sb-cloud-sync-now-busy { display: none; }
+.statusbar .sb-cloud-sync-now.htmx-request .sb-cloud-sync-now-idle { display: none; }
+.statusbar .sb-cloud-sync-now.htmx-request .sb-cloud-sync-now-busy { display: inline; }
+#sb-cloud-sync-mount:empty { display: none; }
 /* ut-docs#5145: Settings > Till registration, the device ID and key
    fingerprint support asks for. Selectable with one tap, wrapping at group
    (space) boundaries, logical properties only. */
@@ -6381,6 +6498,7 @@ body.login-screen {
 /* A search hit: the control's own label, then the section it lives in. */
 .settings-hit-text, .settings-hit-section { display: block; }
 .settings-hit-section { font-size: .8rem; color: var(--muted); margin-block-start: .1rem; }
+.settings-tree-link.is-current .tag.warn { background: var(--surface); color: var(--text); border-color: var(--surface); }
 .settings-tree-link.is-current .settings-hit-section { color: inherit; opacity: .85; }
 .settings-noresults { margin: 0; padding: .5rem .6rem; }
 .settings-panel { min-inline-size: 0; }
@@ -6426,6 +6544,20 @@ body.login-screen {
 .settings-cat-title:focus { outline: none; }
 .settings-cat-title:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .settings-home-link:hover, .settings-home-link:focus-visible { background: var(--surface-2); }
+/* ut-docs#6332: shop-type template labels (text, never colour alone). */
+.settings-card-tag { margin: 0 0 .25rem; font-size: .8rem; color: var(--muted); }
+.settings-card-tag-recommended { font-weight: 600; }
+.settings-more-intro, .settings-more-hint { padding-inline: .6rem; font-size: .9rem; line-height: 1.35; }
+.settings-more-hint[hidden], .settings-more-intro[hidden] { display: none; }
+.settings-more-hint-link { display: inline-flex; align-items: center; min-block-size: 44px; }
+.settings-hit-chip { display: inline-block; margin-block-start: .2rem; padding: .05rem .5rem;
+                     border: 1px solid var(--border, currentColor); border-radius: 999px;
+                     font-size: .75rem; color: var(--muted); }
+.settings-home-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+                        gap: .4rem 1rem; margin-block-start: 1rem; padding-inline: .2rem; }
+.settings-home-footer p { margin: 0; }
+.settings-footer-change { display: inline-flex; align-items: center; min-block-size: 44px;
+                          padding-inline: .6rem; font-weight: 600; }
 .settings-cat-title { margin: .2rem 0 .6rem; padding-inline: .6rem; font-size: 1.15rem; text-align: start; }
 @media (max-width: 56.25rem) {
   .settings-shell { grid-template-columns: 1fr; }
@@ -6484,6 +6616,8 @@ body.login-screen {
    "Light: no animations, flat look (fastest)") must never outgrow its card
    at 360px — it shrinks and the native control truncates the label. */
 .set-row select { max-inline-size: 100%; min-inline-size: 0; }
+/* ut-docs#7015: a long path in a settings row has no break point; let it wrap inside the card. */
+.set-row code { max-inline-size: 100%; min-inline-size: 0; overflow-wrap: anywhere; }
 /* Stacked checkbox row (was an inline style on four stock/receipt labels). */
 .set-block { display: block; margin-block: .35rem; }
 /* ut-docs#5738: a label-wrapped checkbox in Settings is a >=44px touch row
@@ -6779,7 +6913,7 @@ fieldset[data-main-till-lock]:disabled :is(input, textarea, select) { opacity: .
    defect ut-docs#300 shipped once already. Block + margin-block-start, not
    a float or a left/right margin, so RTL needs no separate rule. */
 .menulayout-dest { display: block; }
-.menulayout-goto { display: inline-block; margin-block-start: 0.25rem; font-size: 0.875rem; }
+.menulayout-goto { display: inline-flex; align-items: center; min-block-size: 44px; min-inline-size: 44px; margin-block-start: 0.25rem; font-size: 0.875rem; }
 
 /* ==========================================================================
    ut-docs#2010 — app-wide list/edit standard: list header + record dialog.
@@ -7413,7 +7547,7 @@ body.osk-padded .record-dialog { block-size: calc(100% - var(--osk-reserved-heig
     padding-block: .2rem; font-size: .8rem;
   }
   body.sale-screen.pos-sheet-open .statusbar { bottom: 0; }
-  html:not(.ut-scrim-on) body.sale-screen:not(.nav-drawer-open) .statusbar:not(:has(.sb-conn.is-offline, .sb-main-till, .sb-cloud-auth, .sb-move-pending, .sb-report-archive, .sb-disk-low, .sb-shop-currency, .sb-power, .sb-update.is-stuck)) { display: none; }
+  html:not(.ut-scrim-on) body.sale-screen:not(.nav-drawer-open) .statusbar:not(:has(.sb-conn.is-offline, .sb-main-till, .sb-cloud-auth:not(.is-selfhealing), .sb-move-pending, .sb-report-archive, .sb-disk-low, .sb-shop-currency, .sb-power, .sb-update.is-stuck)) { display: none; }
   /* In the open drawer: its foot, one item per line, above the backdrop
      (the nav's stacking context is z-index 60). The drawer pads its end by
      the row's height so the last link scrolls clear of it. */
@@ -7426,7 +7560,9 @@ body.osk-padded .record-dialog { block-size: calc(100% - var(--osk-reserved-heig
     border-block-start: 1px solid rgba(255, 255, 255, .15);
   }
   body.sale-screen.nav-drawer-open .statusbar .sb-ver { margin-inline-start: 0; }
-  body.sale-screen.nav-drawer-open .statusbar :is(.sb-update, .sb-enrol, .sb-power, .sb-main-till, .sb-subscription, .sb-cloud-auth, .sb-move-pending, .sb-report-archive, .sb-plugin-update, .sb-language-pack-update, .sb-release-notes) { margin-inline-start: 0; }
+  body.nav-drawer-open .statusbar .sb-cloud-sync-now { min-block-size: 44px; }
+  body.nav-drawer-open .statusbar .sb-cloud-auth[href] { min-block-size: 44px; display: inline-flex; align-items: center; flex-wrap: wrap; gap: .35rem; }
+  body.sale-screen.nav-drawer-open .statusbar :is(.sb-update, .sb-enrol, .sb-power, .sb-main-till, .sb-subscription, .sb-cloud-auth, .sb-cloud-sync, .sb-move-pending, .sb-report-archive, .sb-plugin-update, .sb-language-pack-update, .sb-release-notes) { margin-inline-start: 0; }
   /* ut-docs#3358: every screen's status row paints over the open drawer's
      foot (sale screen: the rule above; elsewhere the page's sticky
      .statusbar), so the drawer reserves the row's measured open height
@@ -8357,6 +8493,10 @@ body.osk-padded .stocktake-bar { inset-block-end: var(--osk-reserved-height, 17r
   .card-reader-actions { flex-direction: column; }
   .card-reader-actions .card-reader-confirm, .card-reader-actions .card-reader-back { flex-basis: auto; inline-size: 100%; }
 }
+.card-reader-external { flex: 1 1 100%; display: grid; gap: .6rem; text-align: start; }
+.card-reader-external[hidden] { display: none; }
+.card-reader-external label { display: grid; gap: .25rem; }
+.card-reader-external input { min-block-size: 48px; }
 /* Settings page */
 .card-reader-settings-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .9rem;
                             padding-block: .6rem; border-block-end: 1px solid var(--border); }
@@ -8403,6 +8543,29 @@ body.osk-padded .stocktake-bar { inset-block-end: var(--osk-reserved-height, 17r
 .tap-panel .tap-reasons { border: 0; padding: 0; margin-block: .5rem; }
 .tap-panel .tap-reason { display: flex; align-items: center; gap: .6rem; min-block-size: 56px; }
 .tap-panel input[name="override_pin"] { min-block-size: 56px; inline-size: 100%; }
+/* ut-docs#6458 (ux 2.1): a card the issuer refused keeps the neutral panel with a
+   danger edge (not the warning tint: nothing is wrong with the till); a card that
+   needs a PIN this phone cannot take is a warning, like a start failure. */
+.tap-panel.tap-declined { border-color: var(--danger); }
+.tap-panel.tap-pin_fallback { border-color: var(--warning); background: var(--warning-tint); }
+/* ut-docs#6458 (ux 1): Settings > Tap to Pay reuses the panel look; one column,
+   56 px targets, primary action in the lowest block clear of the home indicator. */
+.tap-settings { padding: 1rem; padding-block-end: max(1rem, env(safe-area-inset-bottom)); }
+.tap-settings .tap-btn { min-block-size: 56px; flex: 1 1 12rem; justify-content: center; }
+.tap-settings .tap-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.tap-settings .tap-steps li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; padding-block: .75rem; border-block-start: 1px solid var(--border); }
+.tap-settings .tap-steps li:first-child { border-block-start: 0; }
+.tap-settings .tap-steps .muted { flex: 1 1 100%; }
+/* ut-docs#6981: the status block's one button is full width; "Details for
+   support" meets the 44px touch floor (no display:flex on summary: WebKit
+   drops the disclosure marker). */
+.tap-settings #tap-status .tap-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block-start: .75rem; }
+.tap-settings #tap-status .tap-actions > p { flex: 1 1 100%; margin: 0; }
+.tap-settings #tap-status .tap-btn { inline-size: 100%; }
+.tap-settings .tap-details { flex: 1 1 100%; margin-block-start: .25rem; }
+.tap-settings .tap-details > summary { min-block-size: 44px; padding-block: .6rem; cursor: pointer; }
+.tap-settings .tap-details > summary:focus-visible { outline: 2px solid var(--focus-border); outline-offset: 2px; }
+.tap-settings .tap-details code { overflow-wrap: anywhere; }
 
 /* ut-docs#5989: stand-alone link rows meet the 44px touch floor. */
 .manual-about-link a, a[data-testid="photo-import-link"] { display: inline-flex; align-items: center; min-block-size: 44px; }
@@ -8433,3 +8596,181 @@ body.osk-padded .stocktake-bar { inset-block-end: var(--osk-reserved-height, 17r
 .ps-test.htmx-request .ps-test-result { display: none; }
 .ps-test .ps-test-result .btn { margin-block-start: .4rem; }
 #ps-form [data-ps-test-mark] { outline: 2px solid var(--danger); outline-offset: 1px; }
+/* ut-docs#6653 slice 3: "Payments needing attention" on Settings -> Payments.
+   Rows are stacked blocks (never a table): facts and actions sit side by side
+   from ~34rem and stack below it, so a 360px phone gets full-width buttons.
+   Logical properties only (RTL); buttons wrap their label (German is longest)
+   and keep a gap so a thumb cannot hit both. */
+.pay-attn-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.pay-attn-row { display: flex; flex-wrap: wrap; gap: .8rem 1rem; padding-block: .8rem; border-block-start: 1px solid var(--border); }
+.pay-attn-facts { flex: 1 1 16rem; min-inline-size: 0; overflow-wrap: anywhere; }
+.pay-attn-facts p { margin-block: .25rem; }
+.pay-attn-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.pay-attn-amount { font-size: 1.15rem; }
+.pay-attn-actions { flex: 1 1 14rem; min-inline-size: 0; display: flex; flex-direction: column; gap: .9rem; }
+.pay-attn-actions form { display: flex; flex-direction: column; gap: .5rem; margin: 0; }
+.pay-attn-note { display: flex; flex-direction: column; gap: .25rem; }
+.pay-attn-note input { inline-size: 100%; min-inline-size: 0; box-sizing: border-box; }
+.pay-attn-btn { inline-size: 100%; justify-content: center; text-align: center; white-space: normal; }
+.pay-attn-msg:focus { outline: none; }
+.pay-attn-flash { margin-block: .4rem; font-weight: 600; }
+@media (min-width: 34rem) { .pay-attn-actions { flex: 0 0 15rem; } }
+/* ut-docs#7025: a tap row asks what happened. Both outcome buttons are
+   secondary and equal weight (opposite money decisions) with a gap so a slip
+   cannot land on the neighbour; every radio row is a full touch target. */
+.pay-attn-reasons { border: 0; padding: 0; margin: 0; min-inline-size: 0; display: flex; flex-direction: column; }
+.pay-attn-reasons legend { padding: 0; margin-block-end: .25rem; }
+.pay-attn-reason { display: flex; align-items: center; gap: .6rem; min-block-size: 46px; }
+.pay-attn-reason input { flex: none; margin: 0; }
+.pay-attn-choices { display: flex; flex-direction: column; gap: .6rem; }
+.pay-attn-q { margin: 0; font-weight: 600; }
+
+/* ---- Tills & devices: sections of the Settings tree (ut-docs#7057, ut-docs#7173) ---- */
+.choice:focus-visible, .tills-action :focus-visible, .tills-row :focus-visible, .tills-tech summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.tills-sentence { font-size: 1.15rem; font-weight: 600; margin: 0 0 .4rem; display: flex; align-items: center; gap: .6rem; }
+.tills-sentence .dot { flex: none; inline-size: .8rem; block-size: .8rem; border-radius: 50%; background: var(--success); }
+.tills-sentence .dot.warn { background: var(--warning); }
+.choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: .75rem; }
+.choice { display: flex; flex-direction: column; gap: .25rem; min-block-size: 44px; padding: .8rem 1rem; border: 2px solid var(--border); border-radius: .5rem; background: var(--surface); color: var(--text); text-decoration: none; }
+.choice[aria-current="true"] { border-color: var(--accent); background: var(--accent-tint, var(--surface)); }
+.tills-roster .btn { min-block-size: 44px; }
+/* Old entries is drawn one step in under Other tills; the count tag is the only emphasis. */
+.settings-tree-sub { margin-inline-start: 1.1rem; border-inline-start: 2px solid var(--border); }
+.settings-tree .tag.count { margin-inline-start: .5rem; min-inline-size: 1.4rem; text-align: center; }
+.tills-lazy { min-block-size: 3rem; }
+.tills-group { margin-block-start: 1.4rem; padding-block-start: 1rem; border-block-start: 1px solid var(--border); }
+.tills-action { margin-block-start: 1.4rem; padding: 1rem; border: 2px solid var(--accent); border-radius: .5rem; }
+.tills-action h3 { margin-block-start: 0; }
+.tills-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .75rem; }
+.tills-row { padding: .8rem 1rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--surface); }
+.tills-row p { margin-block: .25rem; }
+.tills-row-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block-start: .6rem; }
+.tills-row-actions .btn, .tills-removeall .btn, .tills-save-row .btn { min-block-size: 46px; white-space: normal; text-align: start; }
+.tills-removeall { margin-block-start: 1.2rem; }
+/* ut-docs#7173: the inline manager-PIN panel of a removal, right under its
+   button (no dialog, no overlay). */
+.tills-pin { margin-block-start: .8rem; padding: .8rem 1rem; border: 2px solid var(--accent); border-radius: .5rem; background: var(--surface); }
+.tills-pin[hidden] { display: none; }
+.tills-pin-q { margin-block: 0 .6rem; font-weight: 600; }
+.tills-pin-row { display: flex; flex-direction: column; gap: .3rem; max-inline-size: 16rem; }
+.tills-pin-row input { min-block-size: 46px; font-size: 1.1rem; letter-spacing: .15em; }
+.tills-pin-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block-start: .6rem; }
+.tills-pin-actions .btn { min-block-size: 46px; }
+.tills-save-row { margin-block-start: 1.4rem; }
+.tills-tech { margin-block-start: 1.4rem; }
+.tills-tech summary { cursor: pointer; min-block-size: 44px; padding-block: .6rem; font-weight: 600; }
+#settings-grid #tills-old-error, #settings-grid #tills-others-error { margin-block-start: .6rem; }
+@media (max-width: 640px) {
+  .tills-row-actions .btn, .tills-removeall .btn, .tills-pin-actions .btn { inline-size: 100%; }
+  .tills-pin-row { max-inline-size: none; }
+}
+/* ut-docs#3428: scanned pairing code on the join forms. The code is a long
+   base64url string: keep it on one truncated line (never a wall of text) and
+   read left-to-right in RTL. The chip and Clear wrap on narrow screens. */
+.join-scanned { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-block: 0.5rem; }
+.join-scanned[hidden] { display: none; }
+input[data-scanned] { direction: ltr; text-overflow: ellipsis; }
+
+/* ut-docs#7057/#7173: tap targets of at least 44px in the Tills & devices sections. The "?" keeps its
+   look and gains an invisible 44px hit area; the Registers link gets block padding. */
+[id^="settings-tills-"] .help-hint { position: relative; inline-size: 44px; block-size: 44px; margin-block: -.6rem; border-color: transparent; }
+[id^="settings-tills-"] .help-hint::before { content: ""; position: absolute; top: 50%; left: 50%; inline-size: 1.6rem; block-size: 1.6rem; box-sizing: border-box; transform: translate(-50%, -50%); border: 1px solid var(--border); border-radius: 50%; } /* rtl:allow centred by a symmetric translate */
+[id^="settings-tills-"] .help-hint:hover::before, [id^="settings-tills-"] .help-hint:focus::before { border-color: var(--focus-border, #2b6cb0); }
+.tills-panel a[href="/registers"] { display: inline-flex; align-items: center; min-block-size: 44px; padding-inline: .5rem; }
+
+/* Refund screen: pick which payment of a split bill to refund (ut-docs#6648). */
+.refund-legs { border: 1px solid var(--control-border); border-radius: 6px; margin: .6rem 0 0;
+               padding-block: .35rem; padding-inline: .6rem; display: flex; flex-direction: column; gap: .3rem; }
+.refund-legs[hidden] { display: none; }
+.refund-legs legend { font-weight: 600; padding-inline: .2rem; }
+.refund-leg { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .6rem; margin: 0;
+              min-block-size: 48px; padding-inline: .4rem; border-radius: 6px; cursor: pointer; }
+.refund-leg input[type="radio"] { flex: 0 0 auto; inline-size: 1.4rem; block-size: 1.4rem; margin: 0; accent-color: var(--accent); }
+.refund-leg > span { overflow-wrap: anywhere; min-inline-size: 0; }
+/* Keep the radio and its text on one row at 360px; only the "left" note wraps. */
+.refund-leg > span:not(.muted) { flex: 1 1 10rem; }
+.refund-leg .muted { margin-inline-start: auto; }
+.refund-leg:has(input:checked) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.refund-leg:has(input:focus-visible) { outline: 2px solid var(--focus-border); outline-offset: 2px; }
+.refund-leg:has(input:disabled) { cursor: not-allowed; opacity: .6; }
+/* The sticky status bar must not cover a refusal scrolled into view (1024x600, 360). */
+#refund-msg { scroll-margin-block: 5rem; }
+
+/* ut-docs#6332 S7: shop-type tiles (shared by the setup wizard and the
+   Settings pick step), the type-change preview and the undo banner. Logical
+   properties only; every target is >= 44px at base styles (the windowed till
+   gets no kiosk class). */
+.shop-type-tiles { grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: .75rem; }
+.shop-type-tile {
+  position: relative; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: .25rem;
+  min-block-size: 4.5rem; padding-block: .7rem; padding-inline: .8rem; padding-inline-end: 2.4rem;
+  text-align: start; border-width: 1px; min-inline-size: 0; overflow-wrap: anywhere;
+}
+.shop-type-tile[aria-checked="true"] { border-width: 3px; }
+.shop-type-tile[aria-disabled="true"] { cursor: default; opacity: .75; }
+.shop-type-tile-label { font-weight: 700; }
+.shop-type-tile-sum { font-weight: 400; font-size: .85rem; }
+.shop-type-tile-tag { font-size: .8rem; border: 1px solid var(--control-border); border-radius: 999px; padding-block: .05rem; padding-inline: .5rem; }
+.shop-type-tile-check { display: none; position: absolute; inset-block-start: .6rem; inset-inline-end: .6rem; color: var(--accent); }
+.shop-type-tile[aria-checked="true"] .shop-type-tile-check { display: inline-flex; }
+.shop-type-bar {
+  display: flex; flex-wrap: wrap; gap: .5rem; justify-content: space-between; align-items: center;
+  position: sticky; inset-block-end: 0; padding-block: .6rem; padding-inline: 0; background: var(--surface);
+  padding-block-end: max(.6rem, env(safe-area-inset-bottom));
+}
+.shop-type-bar .btn { min-block-size: 2.75rem; min-inline-size: 2.75rem; }
+/* ut-docs#7190: taller body plus a scroll-shadow cue (overlay scrollbars hide
+   that there is more); the safety line sits outside the scroller. */
+/* The 25rem is the room the panel header, safety line, pinned bar and status
+   bar take: the bar stays on screen at the 1024x600 kiosk floor, unscrolled. */
+.shop-type-preview-body { max-block-size: max(10rem, min(32rem, calc(100vh - 25rem))); overflow-y: auto; padding-inline-end: .25rem;
+  background:
+    linear-gradient(var(--surface) 30%, transparent) top / 100% 1.5rem no-repeat local,
+    linear-gradient(transparent, var(--surface) 70%) bottom / 100% 1.5rem no-repeat local,
+    linear-gradient(rgba(0, 0, 0, .18), transparent) top / 100% .6rem no-repeat scroll,
+    linear-gradient(transparent, rgba(0, 0, 0, .18)) bottom / 100% .6rem no-repeat scroll; }
+.shop-type-preview-body h3:focus { outline: none; }
+.shop-type-list { margin-block: .25rem .75rem; padding-inline-start: 1.25rem; overflow-wrap: anywhere; }
+.shop-type-values { border: 0; padding: 0; margin-block: .5rem; min-inline-size: 0; }
+.shop-type-value { display: flex; align-items: flex-start; gap: .6rem; min-block-size: 2.75rem; padding-block: .35rem; overflow-wrap: anywhere; }
+.shop-type-value input { inline-size: 1.4rem; block-size: 1.4rem; flex: none; }
+.shop-type-more summary { min-block-size: 2.75rem; display: flex; align-items: center; cursor: pointer; }
+.shop-type-undo {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; margin-block-end: .75rem;
+  padding-block: .5rem; padding-inline: .8rem; border: 1px solid var(--control-border); border-radius: var(--radius); background: var(--surface-2);
+}
+.shop-type-undo-text { flex: 1 1 14rem; min-inline-size: 0; overflow-wrap: anywhere; }
+.shop-type-undo-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.shop-type-undo-actions .btn { min-block-size: 2.75rem; }
+.shop-type-undo-msg { flex-basis: 100%; }
+.shop-type-undone { margin-block-end: .75rem; }
+.template-offer {
+  margin-block-end: .75rem; padding-block: .75rem; padding-inline: 1rem;
+  border: 1px solid var(--control-border); border-radius: var(--radius); background: var(--surface-2);
+}
+.template-offer h2 { margin-block: 0 .35rem; font-size: 1.05rem; }
+.template-offer p { margin-block: 0 .5rem; }
+.template-offer-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.template-offer-actions .btn { min-block-size: 2.75rem; display: inline-flex; align-items: center; gap: .25rem; }
+@media (max-width: 480px) {
+  .shop-type-bar { flex-direction: column-reverse; align-items: stretch; }
+  .shop-type-undo-actions { inline-size: 100%; }
+  .template-offer-actions { flex-direction: column; }
+  .template-offer-actions .btn { inline-size: 100%; justify-content: center; }
+}
+
+/* ut-docs#7317: "Payout-only workers" card. Wrapping rows, never a table, so
+   nothing pushes the page sideways at 390px; the buttons keep .btn's 3rem
+   height (>= 44px touch target). */
+.payee-manage-list { list-style: none; margin: 0; padding: 0; }
+.payee-manage-row { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem;
+                    padding-block: .6rem; border-block-start: 1px solid var(--border, rgba(127,127,127,.3)); }
+.payee-manage-name { flex: 1 1 10rem; min-inline-size: 0; overflow-wrap: anywhere; }
+.payee-manage-correct { display: flex; flex-wrap: wrap; gap: .5rem; flex: 2 1 14rem; min-inline-size: 0; }
+.payee-manage-correct input { flex: 1 1 8rem; min-inline-size: 0; min-height: 3rem; }
+.payee-manage-correct .btn, .payee-manage-remove .btn { min-height: 3rem; min-inline-size: 3rem; }
+.payee-manage-error { border-inline-start: 4px solid var(--danger); padding-inline-start: .6rem; font-weight: 600; }
+@media (max-width: 480px) {
+  .payee-manage-row > * { flex: 1 1 100%; }
+  .payee-manage-correct .btn, .payee-manage-remove .btn { flex: 1 1 100%; }
+}

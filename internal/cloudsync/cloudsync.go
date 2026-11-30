@@ -126,9 +126,17 @@ type Hooks struct {
 	// added it ignores the field and writes unconditionally, so the cloud
 	// must not rely on it below the registry's RegistryMinTillVersion.
 	SetTillSetting func(ctx context.Context, key, value string, expect *string) (string, error)
-	InstallPlugin  func(ctx context.Context, listingID string) (string, error)
-	RemovePlugin   func(ctx context.Context, pluginID string) (string, error)
-	SetPrice       func(ctx context.Context, itemID string, priceMinor int64) (string, error)
+	// SetTillSettingCond is SetTillSetting plus the per-field version
+	// fields of the shop-config design (design-B 4.2): when non-nil it is
+	// used instead of SetTillSetting for every set_till_setting directive.
+	// A conflict, a stale version or a tier mismatch comes back as a
+	// *ReasonError (key conflict | stale_version | tier_mismatch), nothing
+	// written. An older cloud sends none of the fields: the zero
+	// TillSettingCond means today's unconditional write.
+	SetTillSettingCond func(ctx context.Context, key, value string, expect *string, cond TillSettingCond) (string, error)
+	InstallPlugin      func(ctx context.Context, listingID string) (string, error)
+	RemovePlugin       func(ctx context.Context, pluginID string) (string, error)
+	SetPrice           func(ctx context.Context, itemID string, priceMinor int64) (string, error)
 	// AdjustStock handles "adjust_stock" {item_id, qty_delta, reason,
 	// location_id?, variant_id?}; variantID/locationID are "" when absent
 	// (an older cloud) — the till then picks the location as before
@@ -331,6 +339,12 @@ type Hooks struct {
 	SaveUser       func(ctx context.Context, u UserDirective) (string, error)
 	SetUserPIN     func(ctx context.Context, u UserDirective) (string, error)
 	DeactivateUser func(ctx context.Context, u UserDirective) (string, error)
+	// SetPluginSecret handles "set_plugin_secret" (ADR-0213 Decision 5,
+	// ut-docs#6960): main-till only. The hook owns everything about the
+	// sealed value (opening it, the allow-list, the write); this package
+	// only decodes the envelope. A failure's text must be a bare reason
+	// code; ErrPluginSecretRetry leaves the directive pending.
+	SetPluginSecret func(ctx context.Context, d PluginSecretDirective) (string, error)
 	// The custom role directives (ADR-0128 §3, ut-docs#3165): main-till
 	// only. SaveRole creates or replaces an origin='cloud' role and its
 	// complete grant set; DeleteRole removes one no user holds. Each runs
@@ -512,7 +526,10 @@ type ModifierGroupOption struct {
 // no contact) and for any failure.
 func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (contacted bool, err error) {
 	// ut-docs#5058: a replaced till records it on the first such answer.
-	defer func() { recordReplaced(ctx, db, err) }()
+	defer func() {
+		recordReplaced(ctx, db, err)
+		reportTickRefusal(err, contacted)
+	}()
 	// Issue-report uploads (ADR-0022, spec 012) get a chance on EVERY tick,
 	// before the registration/connectivity gates below — ut-docs#637 review:
 	// this used to sit at the tail of Tick (see the pull side, still there),
@@ -678,6 +695,11 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 		// A non-main or unenrolled till blocks its stranded rows inside (finding 2).
 		uploadChannelOrderActions(ctx, cfg, db, hooks)
 	}
+	// ut-docs#6583: an item's "unavailable until" that has passed is cleared (and the
+	// neutral signal queued) on every tick, 304 included; local, never fails the tick.
+	expireDeliveryAvailability(ctx, db, time.Now())
+	// ... and the queued neutral availability / service signals go up (main till, enrolled).
+	uploadDeliverySignals(ctx, cfg, db, time.Now())
 	// Archived reports (ADR-0147 §2, ut-docs#574): only in retention mode
 	// cloud/both, from EVERY till — report_archive is per-till and not
 	// synced, so each till uploads its own Z chain, an additional till under
@@ -893,7 +915,7 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 		}
 		msg, err = hooks.SetSetting(ctx, key, str("value"))
 	case "set_till_setting":
-		if hooks.SetTillSetting == nil {
+		if hooks.SetTillSetting == nil && hooks.SetTillSettingCond == nil {
 			return "failed", "set_till_setting is not supported on this till"
 		}
 		key := str("key")
@@ -908,6 +930,15 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 			}
 			expect = &e
 		}
+		if hooks.SetTillSettingCond != nil {
+			cond, ok := tillSettingCondFrom(d.Payload)
+			if !ok {
+				return "failed", "ver and base_ver must be whole numbers of at least 1, tier a string"
+			}
+			msg, err = hooks.SetTillSettingCond(ctx, key, str("value"), expect, cond)
+			noteReason(ctx, err)
+			break
+		}
 		msg, err = hooks.SetTillSetting(ctx, key, str("value"), expect)
 	case "install_plugin":
 		if hooks.InstallPlugin == nil {
@@ -918,6 +949,7 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 			return "failed", "missing listing_id"
 		}
 		msg, err = hooks.InstallPlugin(ctx, id)
+		noteReason(ctx, err)
 	case "remove_plugin":
 		if hooks.RemovePlugin == nil {
 			return "failed", "remove_plugin is not supported on this till"
@@ -1353,12 +1385,17 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 			return "failed", bad
 		}
 		if !img.Clear {
-			fetch, sum := hooks.fetchCatalogImage, img.SHA256
-			img.Fetch = func(ctx context.Context) ([]byte, error) {
-				if fetch == nil {
+			fetchOne := func(ctx context.Context, sum string) ([]byte, error) {
+				if hooks.fetchCatalogImage == nil {
 					return nil, errors.New("this till cannot download images right now; save the image again to retry")
 				}
-				return fetch(ctx, sum)
+				return hooks.fetchCatalogImage(ctx, sum)
+			}
+			sum := img.SHA256
+			img.Fetch = func(ctx context.Context) ([]byte, error) { return fetchOne(ctx, sum) }
+			for i := range img.Images {
+				s := img.Images[i].SHA256
+				img.Images[i].Fetch = func(ctx context.Context) ([]byte, error) { return fetchOne(ctx, s) }
 			}
 		}
 		msg, err = hooks.SetCatalogImage(ctx, img)
@@ -1455,6 +1492,17 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 			return "failed", bad
 		}
 		msg, err = hook(ctx, u)
+	case "set_plugin_secret":
+		if hooks.SetPluginSecret == nil {
+			return "failed", d.Type + " is not supported on this till"
+		}
+		sd, bad := decodePluginSecret(d)
+		if bad != "" {
+			return "failed", bad
+		}
+		if msg, err = hooks.SetPluginSecret(ctx, sd); errors.Is(err, ErrPluginSecretRetry) {
+			return statusRetry, err.Error()
+		}
 	case "save_role", "delete_role":
 		hook := hooks.SaveRole
 		if d.Type == "delete_role" {
@@ -1622,6 +1670,16 @@ func buildSyncRequest(ctx context.Context, cfg *config.Config, settings *data.Se
 	} else if tid = strings.TrimSpace(tid); tid != "" {
 		device["till_id"] = tid
 	}
+	// ADR-0198 Amendment 2026-11-23: a joined till tells the cloud its own
+	// role (additional | satellite | kiosk) so the cloud can confirm or narrow
+	// its credential; the cloud never trusts the issuing path for it. A main
+	// or standalone till, and a till whose role is not recorded, omit it (the
+	// cloud then keeps the credential unconfirmed: fail closed).
+	if isReplica {
+		if tr := joinedTillRole(get("sync.till_role"), get("display.mode")); tr != "" {
+			device["till_role"] = tr
+		}
+	}
 	if hooks.DeviceExtra != nil {
 		for k, v := range hooks.DeviceExtra(ctx) {
 			if _, taken := device[k]; !taken {
@@ -1680,6 +1738,18 @@ func buildSyncRequest(ctx context.Context, cfg *config.Config, settings *data.Se
 		devices: []map[string]any{device},
 		hasStop: hasStop,
 	}
+}
+
+// joinedTillRole is the role a joined till reports: kiosk for a self-order
+// display, else its recorded sync.till_role when valid, else "".
+func joinedTillRole(role, displayMode string) string {
+	if strings.TrimSpace(displayMode) == "self_order" {
+		return "kiosk"
+	}
+	if role = strings.TrimSpace(role); data.ValidTillRole(role) {
+		return role
+	}
+	return ""
 }
 
 // pushSync sends the device report and returns the store's pending
@@ -1783,6 +1853,10 @@ func applySyncMoves(body []byte) {
 // (missing = periodic). Best-effort by design: an absent block (older
 // cloud) touches nothing at all, cloud_link included; a malformed one is
 // ignored whole and the previous cache kept; a write failure is logged.
+// When the block moves the till from till mode into cloud or adopting, the
+// same transaction marks the promoted fields the cloud never received, so
+// the first pull cannot clear them (ut-docs#6243); a marking error rolls the
+// whole cache write back and the next tick retries.
 // None of it ever fails the sync tick or its directive handling.
 func cacheEntitlement(ctx context.Context, settings *data.SettingsRepo, raw json.RawMessage, now time.Time) {
 	if len(raw) == 0 || string(raw) == "null" {
@@ -1799,10 +1873,24 @@ func cacheEntitlement(ctx context.Context, settings *data.SettingsRepo, raw json
 		return
 	}
 	renewalWatchMarkers(ctx, settings, kv, now)
-	if err := settings.SetMany(ctx, kv); err != nil {
+	n, err := settings.SetManyMarkingCatalogModeEntry(ctx, kv)
+	if err != nil {
+		if errors.Is(err, data.ErrCatalogModeEntryMarks) {
+			// Deterministic failures here repeat every tick and freeze the whole
+			// entitlement cache, so surface it as a problem (heartbeat), not a log line.
+			logging.L().WarnProblemf(problemKeyCatalogModeMarks, "cloudsync: entitlement cache not updated, catalogue mode entry marks failed (retrying each tick): %v", err)
+			return
+		}
 		logging.L().Warnf("cloudsync: entitlement cache not updated (will retry next tick): %v", err)
+		return
+	}
+	logging.ResolveProblems(problemKeyCatalogModeMarks)
+	if n > 0 {
+		logging.L().Infof("cloudsync: catalogue mode entered %s: marked %d promoted field(s) for upload", kv[entitlement.KeyCatalogMaster], n)
 	}
 }
+
+const problemKeyCatalogModeMarks = "cloudsync.catalog_mode_entry_marks"
 
 // planRequiredEntitlement pulls data.entitlement out of a 402
 // plan_required body (ut-docs#3624), raw like pushSync keeps a 200's, so
@@ -2373,8 +2461,15 @@ func postBody(ctx context.Context, cfg *config.Config, path string, payload []by
 		}
 		switch resp.StatusCode {
 		case http.StatusUnauthorized:
-			se.Code, _ = parseCloudErrorEnvelope(buf.Bytes())
-			se.Replaced = parseReplacedSignal(buf.Bytes())
+			se.applyBody(buf.Bytes())
+			noteRefusal(path, resp.StatusCode, se.Code, se.Reason)
+			if path != syncPath {
+				// The sync POST is the tick's own call: the tick reports it.
+				reportRefusalFull("post "+path, resp.StatusCode, se.Code, se.Reason, se.Detail, se.Recover)
+			}
+		case http.StatusForbidden:
+			code, _ := parseCloudErrorEnvelope(buf.Bytes())
+			noteRefusal(path, resp.StatusCode, code, "")
 		case http.StatusPaymentRequired:
 			se.Entitlement = planRequiredEntitlement(buf.Bytes())
 		}
@@ -2426,6 +2521,11 @@ type statusError struct {
 	// replaced_at, replaced_by} (ut-docs#5058, design C6): the owner
 	// replaced this till as the shop's main till. nil for any other 401.
 	Replaced *ReplacedSignal
+	// Reason, Recover and Detail are a 401 device_revoked's data.reason,
+	// data.recover and the display text of replaced_by / moved_to
+	// (ADR-0222 §2.3); empty for any other answer.
+	Reason, Detail string
+	Recover        bool
 }
 
 func (e *statusError) Error() string {

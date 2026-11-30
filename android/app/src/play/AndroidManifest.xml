@@ -8,6 +8,12 @@
         android:name="android.permission.REQUEST_INSTALL_PACKAGES"
         tools:node="remove" />
 
+    <!-- ADR-0228 Decision 4: Play restricts this permission; the Play guidance
+         deep-links to the system battery settings screen instead. -->
+    <uses-permission
+        android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
+        tools:node="remove" />
+
     <application>
         <!-- Stamped channel, read from the bundle by android/scripts/check-aab.sh
              so a sideload build can never be uploaded as a Play build (review F16). -->

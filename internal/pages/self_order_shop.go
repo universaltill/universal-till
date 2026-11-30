@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -268,6 +267,10 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 	mux.HandleFunc("POST /api/self-order/scan", func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		eng := selfOrderEngine(d, r)
+		if !kioskBasketEdit(w, r, d, eng) {
+			return
+		}
+		defer eng.EndBasketEdit()
 		code := strings.TrimSpace(r.Form.Get("code"))
 		qty := 1.0
 		if v := r.Form.Get("qty"); v != "" {
@@ -360,6 +363,10 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 		code := strings.TrimSpace(r.Form.Get("code"))
 		itemID := strings.TrimSpace(r.Form.Get("itemId"))
 		eng := selfOrderEngine(d, r)
+		if !kioskBasketEdit(w, r, d, eng) {
+			return
+		}
+		defer eng.EndBasketEdit()
 
 		base, selected, userMsg, err := resolveAndValidateModifiers(r.Context(), d, eng, httpx.ResolveLocale(w, r), code, itemID, r.Form)
 		if err != nil {
@@ -390,6 +397,10 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 	mux.HandleFunc("POST /api/self-order/line", func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		eng := selfOrderEngine(d, r)
+		if !kioskBasketEdit(w, r, d, eng) {
+			return
+		}
+		defer eng.EndBasketEdit()
 		key := strings.TrimSpace(r.Form.Get("key"))
 		if key == "" {
 			http.Error(w, "key required", http.StatusBadRequest)
@@ -430,6 +441,10 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 	mux.HandleFunc("POST /api/self-order/order-type", func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		eng := selfOrderEngine(d, r)
+		if !kioskBasketEdit(w, r, d, eng) {
+			return
+		}
+		defer eng.EndBasketEdit()
 		orderType := ""
 		if r.Form.Get("order_type") == pos.OrderTypeTakeaway {
 			orderType = pos.OrderTypeTakeaway
@@ -466,6 +481,10 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 	mux.HandleFunc("POST /api/self-order/remove", func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		eng := selfOrderEngine(d, r)
+		if !kioskBasketEdit(w, r, d, eng) {
+			return
+		}
+		defer eng.EndBasketEdit()
 		key := strings.TrimSpace(r.Form.Get("key"))
 		if key == "" {
 			http.Error(w, "key required", http.StatusBadRequest)
@@ -510,6 +529,8 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, "failed to load payment methods", http.StatusInternalServerError)
 			return
 		}
+		methods = withoutTapEntries(r.Context(), d, methods) // ut-docs#6455 G-6: a kiosk never offers a tap entry
+		methods = withoutExternalCardMethod(methods)         // ut-docs#6755: nor the shop's own terminal
 		renderKioskPaymentPicker(w, r, eng, methods, "")
 	})
 
@@ -519,12 +540,12 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 	// replica) or call a card terminal. checkoutLimiter caps each source at
 	// 20 POSTs a minute -- the same pairRateLimiter+sourceOf shape as the
 	// table-session mint limiter (registerSelfOrder) -- checked before any
-	// work. checkoutInFlight lets only one checkout per basket run at a
-	// time, so a double tap (or a retry racing the first request) gets 409
-	// instead of a second order for the same basket. Both are per mux, like
-	// every other limiter here.
+	// work. The basket engine's own tender claim (TryBeginTender,
+	// ut-docs#6923) lets only one checkout per basket run at a time, so a
+	// double tap (or a retry racing the first request) gets 409 instead of a
+	// second order for the same basket. The limiter is per mux, like every
+	// other limiter here.
 	checkoutLimiter := newPairRateLimiter(time.Minute, 20)
-	checkoutInFlight := newSelfOrderCheckoutInFlight()
 	mux.HandleFunc("POST /api/self-order/checkout", func(w http.ResponseWriter, r *http.Request) {
 		if !checkoutLimiter.allow(sourceOf(r)) {
 			refuseKioskCheckout(w, http.StatusTooManyRequests)
@@ -535,15 +556,13 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 		// a table-QR guest session (ADR-0103), which a completed checkout
 		// must remove rather than reset (releaseSelfOrderSession).
 		eng, token := selfOrderSession(d, r)
-		basketKey := selfOrderWalkUpCheckoutKey
-		if token != "" {
-			basketKey = token
-		}
-		if !checkoutInFlight.acquire(basketKey) {
+		// ut-docs#6923: claim the basket's own engine (KioskEngine or this
+		// table session's), never the cashier's (ADR-0020, #449).
+		if !eng.TryBeginTender() {
 			refuseKioskCheckout(w, http.StatusConflict)
 			return
 		}
-		defer checkoutInFlight.release(basketKey)
+		defer eng.EndTender()
 		// ut-docs#582/#815: counter-order checkout is a COMPLETELY separate
 		// path -- checked before any method/ListActiveNonCashPaymentMethods
 		// code runs -- because it creates no sale/payment at all. Kiosk
@@ -555,7 +574,7 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 		}
 		// ut-docs#1795: same canonicalization as the cashier tender/refund
 		// paths (pos_api.go, refund_page.go) -- this handler shares the
-		// same completeTender -> blockingPaymentEventWithResponseAndID /
+		// same completeTender -> blockingPaymentEventDispatch /
 		// fiscal.MethodKeyOKC sink. Today the exact-match whitelist check
 		// just below (`m.ID == method`) happens to fail closed on a
 		// differently-cased method rather than routing it anywhere, but
@@ -575,6 +594,8 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, "failed to load payment methods", http.StatusInternalServerError)
 			return
 		}
+		methods = withoutTapEntries(r.Context(), d, methods) // ut-docs#6455 G-6: a kiosk never offers a tap entry
+		methods = withoutExternalCardMethod(methods)         // ut-docs#6755: nor the shop's own terminal
 		methodValid := false
 		for _, m := range methods {
 			if m.ID == method {
@@ -700,6 +721,7 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 		saleID, err := completeTender(r.Context(), d, eng, repo, saleInput, saleInput.Payments, "kiosk", kitchenDeltaFilter(lines))
 		if err != nil {
 			var declined *paymentDeclinedError
+			var journalErr *paymentJournalError
 			var unknown *paymentOutcomeUnknownError
 			var abandoned *tenderAbandonedError
 			var noReceipt *fiscalDeviceNoReceiptError
@@ -716,6 +738,11 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 				// nothing was charged; generic text, never a reader name.
 				status = http.StatusConflict
 				msgKey = "card_reader.kiosk_none"
+			case errors.As(err, &journalErr):
+				// ut-docs#6653: the till could not record the leg, so it was
+				// never asked: nothing was charged, the basket is kept.
+				status = http.StatusConflict
+				msgKey = "selforder.checkout.payment_journal_unavailable"
 			case errors.As(err, &declined):
 				status = http.StatusPaymentRequired
 				msgKey = "selforder.checkout.declined"
@@ -790,38 +817,6 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 			"CounterMode": false,
 		})(w, r)
 	})
-}
-
-// selfOrderWalkUpCheckoutKey is the in-flight key of the shared walk-up
-// kiosk basket (ut-docs#2714); a table-QR session uses its own token. The
-// NUL byte keeps it from ever equalling a real (random, printable) token.
-const selfOrderWalkUpCheckoutKey = "\x00walk-up"
-
-// selfOrderCheckoutInFlight is the set of baskets with a checkout currently
-// running (ut-docs#2714): acquire reports false when key is already in it.
-type selfOrderCheckoutInFlight struct {
-	mu   sync.Mutex
-	keys map[string]struct{}
-}
-
-func newSelfOrderCheckoutInFlight() *selfOrderCheckoutInFlight {
-	return &selfOrderCheckoutInFlight{keys: map[string]struct{}{}}
-}
-
-func (g *selfOrderCheckoutInFlight) acquire(key string) bool {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if _, busy := g.keys[key]; busy {
-		return false
-	}
-	g.keys[key] = struct{}{}
-	return true
-}
-
-func (g *selfOrderCheckoutInFlight) release(key string) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	delete(g.keys, key)
 }
 
 // selfOrderForcesCounterCheckout reports whether THIS basket must check out
@@ -1391,6 +1386,21 @@ func kioskSaleLinesAndTotal(d *common.Deps, eng *pos.Service, lines []pos.Basket
 		total = money.Zero
 	}
 	return saleLines, charges, total, false
+}
+
+// kioskBasketEdit admits one kiosk basket mutation on eng (ut-docs#6926), the
+// kiosk twin of the cashier's basketEdit (ut-docs#6919). While eng's checkout
+// holds its tender claim the edit is refused before it touches the basket: the
+// cart is re-rendered unchanged with a toast and HTTP 409, and false is
+// returned. On true the caller must defer eng.EndBasketEdit(). eng is the
+// per-basket engine (selfOrderEngine), never d.Engine (ADR-0020).
+func kioskBasketEdit(w http.ResponseWriter, r *http.Request, d *common.Deps, eng *pos.Service) bool {
+	if eng.BeginBasketEdit() {
+		return true
+	}
+	w.WriteHeader(http.StatusConflict)
+	renderKioskCartWithMessage(w, r, d, eng, httpx.T(httpx.ResolveLocale(w, r), "selforder.basket_locked_checkout"))
+	return false
 }
 
 // renderKioskCart renders this request's basket (eng: selfOrderEngine's

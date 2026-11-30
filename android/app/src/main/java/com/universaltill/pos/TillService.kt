@@ -1,9 +1,7 @@
 package com.universaltill.pos
 
 import android.app.Service
-import android.content.Context
 import android.content.Intent
-import android.net.wifi.WifiManager
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
@@ -45,9 +43,12 @@ class TillService : Service() {
 
     private val listeners = mutableListOf<(String?, String?) -> Unit>()
 
-    /** ut-docs#2722: held while the server runs so mDNS queries reach it —
-     * see [acquireMulticastLock]. */
-    private var multicastLock: WifiManager.MulticastLock? = null
+    /** ADR-0228 Decision 4: WakeLock + WifiLock held only while the LAN role is ON
+     * (see [setLanMode]); the ut-docs#2722 MulticastLock is held for the service's life. */
+    private lateinit var keepAwake: KeepAwakeController
+
+    /** ADR-0229 Decision 3 shell; inert while [TseShell.ENABLED] is false. */
+    private lateinit var tseShell: TseShellController
 
     /** Registers a listener for the (address, error) Start eventually
      * resolves to — called immediately with the current state if Start
@@ -102,7 +103,14 @@ class TillService : Service() {
                 .build()
         NotificationManagerCompat.from(this).createNotificationChannel(channel)
         startForeground(NOTIFICATION_ID, buildNotification(str(R.string.status_starting)))
-        multicastLock = acquireMulticastLock()
+        keepAwake = KeepAwake.controller(this)
+        // The multicast lock follows the service (as before this branch) so a
+        // satellite can still browse mDNS; wake/Wi-Fi locks wait for the LAN role.
+        keepAwake.serviceStarted()
+        tseShell = TseShellController(applicationContext)
+        // Locks are NOT held until the owner's LAN setting says ON: whoever
+        // owns that decision (the Go bridge) calls setLanMode(true) after start,
+        // again after every service restart.
 
         // Start() is idempotent (mobile/mobile.go) — a service restart
         // (e.g. START_STICKY after the OS killed it under memory
@@ -133,8 +141,17 @@ class TillService : Service() {
                 // plan purchase, claim link/QR and self-update exist.
                 Mobile.setInstallChannel(BuildConfig.INSTALL_CHANNEL)
                 Mobile.setBluetoothBridge(BluetoothBridgeImpl(applicationContext))
+                // ADR-0228 Decision 4: Go pushes the LAN mode to this bridge after
+                // every start and restart (in-process flips included).
+                Mobile.setKeepAwakeBridge(KeepAwakeBridgeImpl(this))
+                // ADR-0229 Decision 3 (Proposed, flag OFF): nothing is registered
+                // while TseShell.ENABLED is false.
+                tseShell.register()
                 val addr = Mobile.start(filesDir.absolutePath)
                 address = addr
+                // Start() is idempotent: a service restart while Go kept running
+                // returns early without pushing, so ask Go for its answer here too.
+                setLanMode(Mobile.lanServerOn())
                 // ut-docs#412: the notification text never carries the raw
                 // loopback address (real Android requirement to convey
                 // "still running" — but not a place to leak an internal
@@ -178,8 +195,12 @@ class TillService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
-        multicastLock?.let { if (it.isHeld) it.release() }
-        multicastLock = null
+        // Detach the Go side FIRST: the start thread or a Go-side SyncLanMode
+        // must not reach this destroyed service (it also pins it in memory).
+        Mobile.setKeepAwakeBridge(null)
+        if (::keepAwake.isInitialized) keepAwake.releaseAll()
+        if (::tseShell.isInitialized) tseShell.unregister()
+        KeepAwake.lanModeOn = false
         // Mobile.stop() blocks until the server has fully torn down
         // (internal/app.Run's deferred database.Close() included) —
         // internal/server.Start alone allows up to a 5s graceful-shutdown
@@ -201,25 +222,40 @@ class TillService : Service() {
     }
 
     /**
-     * ut-docs#2722: lets inbound mDNS multicast reach the embedded server's
-     * advertiser (internal/discovery). Many Wi-Fi drivers filter multicast
-     * an app hasn't asked for, so without this an Android main till never
-     * answers a replica searching for it after it moved to a new address.
-     * Best-effort: a device without Wi-Fi (Ethernet-only) or a vendor build
-     * that refuses the lock still runs the till — direct-IP sync and the
-     * pairing-code fallback don't need multicast.
+     * ADR-0228 Decision 4 (ut-docs#7327): called when the LAN setting is (or
+     * becomes) ON/OFF. ON acquires the partial WakeLock and the WifiLock and
+     * makes the till window keep the screen on; OFF releases them. The
+     * MulticastLock (ut-docs#2722) is held for the service's lifetime, ON or OFF.
      */
-    private fun acquireMulticastLock(): WifiManager.MulticastLock? =
-        try {
-            (applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager)
-                ?.createMulticastLock("unitill-mdns")
-                ?.apply {
-                    setReferenceCounted(false)
-                    acquire()
-                }
-        } catch (e: RuntimeException) {
-            null
-        }
+    fun setLanMode(on: Boolean) {
+        keepAwake.setLanMode(on)
+        // Read back: a destroyed service refuses the mode (never ON after onDestroy).
+        KeepAwake.lanModeOn = keepAwake.lanModeOn
+    }
+
+    /** The "protected from sleep" state for the guidance card (ux.md). */
+    fun sleepProtection(): SleepProtection.Result {
+        val (charging, pct) = KeepAwake.battery(this)
+        return SleepProtection.evaluate(
+            SleepProtection.Snapshot(
+                serviceRunning = address != null,
+                wakeLockHeld = keepAwake.wakeLockHeld,
+                wifiLockHeld = keepAwake.wifiLockHeld,
+                multicastLockHeld = keepAwake.multicastLockHeld,
+                charging = charging,
+                batteryPercent = pct,
+                batteryOptExempt = KeepAwake.isBatteryOptimisationExempt(this),
+                screenStaysOn = keepAwake.lanModeOn,
+            ),
+            lanModeOn = keepAwake.lanModeOn,
+        )
+    }
+
+    /** ADR-0228 diagnostics line (one, when ON): lock and battery-optimisation state. */
+    fun diagnosticsLine(): String =
+        "keepawake lan=${keepAwake.lanModeOn} wake=${keepAwake.wakeLockHeld} wifi=${keepAwake.wifiLockHeld} " +
+            "mcast=${keepAwake.multicastLockHeld} battopt_exempt=${KeepAwake.isBatteryOptimisationExempt(this)}" +
+            if (::tseShell.isInitialized) " | ${tseShell.diagnosticsLine()}" else ""
 
     private fun buildNotification(text: String) =
         NotificationCompat.Builder(this, CHANNEL_ID)

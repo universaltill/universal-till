@@ -1,0 +1,87 @@
+{{/* ut-docs#6458 (ux.md WP5): body of Settings > Payments > Tap to Pay on iPhone.
+     Rendered inside the page and standalone (htmx outerHTML swap) by the
+     setup / grant routes and the 2 s status poll, which runs ONLY while the
+     state is "preparing". No text field anywhere (no OS keyboard); a state
+     is an icon + a word + a tag, never colour alone. The permission names
+     never appear and the form carries none. */}}
+{{/* One action button (Allow card taps or Set up), rendered once per page: in
+     #tap-status for the Next step, in the list for any other. A disabled
+     button always has its reason right after it and points at it
+     (ut-docs#6981, ADR-0198 3.8). */}}
+{{ define "tap_settings_action" }}
+{{ if eq .Action "setup" }}
+<button type="button" id="tap-setup" class="btn primary tap-btn" data-testid="tap-setup"
+        hx-post="/settings/tap-to-pay/setup" hx-target="#tap-settings" hx-swap="outerHTML" hx-disabled-elt="this"
+        {{ if not .ActionOK }}disabled{{ end }}{{ if .Busy }} aria-busy="true"{{ end }}{{ if .HintKey }} aria-describedby="tap-hint-{{ .ID }}"{{ end }}>{{ T "tap.settings.btn.setup" }}</button>
+{{ else if eq .Action "grant" }}
+<button type="button" id="tap-grant" class="btn primary tap-btn" data-testid="tap-grant"
+        hx-post="/settings/tap-to-pay/grant" hx-target="#tap-settings" hx-swap="outerHTML" hx-disabled-elt="this"
+        hx-confirm="{{ T "tap.settings.grant_confirm" }}" data-confirm-ok="{{ T "tap.settings.btn.grant" }}"
+        {{ if not .ActionOK }}disabled{{ end }}{{ if .HintKey }} aria-describedby="tap-hint-{{ .ID }}"{{ end }}>{{ T "tap.settings.btn.grant" }}</button>
+{{ end }}
+{{ if .HintKey }}<p{{ if not .IsNext }} class="muted"{{ end }} id="tap-hint-{{ .ID }}" data-testid="tap-hint-{{ .ID }}">{{ T .HintKey }}</p>{{ end }}
+{{ end }}
+{{/* ut-docs#6458: the Connect onboarding button of the account step. A real
+     link to a fixed host (system browser, never htmx); offline it is a
+     disabled button with its reason next to it. Check status re-reads the
+     account fresh. No fee wording here. */}}
+{{ define "tap_settings_connect" }}
+{{ if .Connect.Show }}
+<div class="tap-connect" data-testid="tap-connect">
+  <a class="btn primary tap-btn" data-testid="tap-connect-open" href="{{ .Connect.URL }}" target="_blank" rel="noopener" hx-boost="false">{{ if .Connect.Continue }}{{ T "tap.settings.connect.continue" }}{{ else }}{{ T "tap.settings.connect.open" }}{{ end }}</a>
+  <p class="muted" id="tap-connect-hint">{{ T "tap.settings.connect.hint" }}</p>
+  <button type="button" class="btn secondary tap-btn" data-testid="tap-connect-check"
+          hx-get="/settings/tap-to-pay/status?check=1" hx-target="#tap-settings" hx-swap="outerHTML" hx-disabled-elt="this">{{ T "tap.settings.connect.check" }}</button>
+</div>
+{{ else if .Connect.Offline }}
+<div class="tap-connect" data-testid="tap-connect">
+  <button type="button" class="btn primary tap-btn" data-testid="tap-connect-offline" disabled aria-describedby="tap-connect-hint">{{ T "tap.settings.connect.open" }}</button>
+  <p class="muted" id="tap-connect-hint">{{ T "tap.settings.reason.offline" }}</p>
+</div>
+{{ end }}
+{{ end }}
+{{ define "tap_settings_body.html" }}
+{{ if not .Available }}
+<section id="tap-settings" class="card tap-settings" data-testid="tap-unavailable">
+  <p>{{ T "tap.settings.unavailable" }}</p>
+</section>
+{{ else }}
+<section id="tap-settings" class="card tap-settings" aria-labelledby="tap-settings-title" data-testid="tap-settings" data-state="{{ .State }}"
+         {{ if eq .State "preparing" }}hx-get="/settings/tap-to-pay/status" hx-trigger="every 2s" hx-swap="outerHTML"{{ else if .Connect.Show }}hx-get="/settings/tap-to-pay/status?check=1" hx-trigger="focus from:window throttle:5s" hx-swap="outerHTML"{{ end }}>
+  <div id="tap-status" role="status" aria-live="polite" aria-atomic="true" data-testid="tap-status">
+    <h2 id="tap-settings-title" tabindex="-1"><span aria-hidden="true">{{ .Icon }}</span> {{ T (printf "tap.settings.state.%s" .State) }}
+      <span class="tag{{ if eq .State "ready" }} ok{{ else if eq .State "needs_setup" }} warn{{ end }}">{{ T (printf "tap.settings.state.%s" .State) }}</span>
+      {{ if .Test }}<span class="tag warn" data-testid="tap-test-mode">{{ T "tap.settings.mode.test" }}</span>{{ end }}
+    </h2>
+    <p id="tap-reason" data-testid="tap-reason">{{ T .ReasonKey }}</p>
+    {{ if and .Additional (ne .State "unavailable") }}<p class="muted" data-testid="tap-additional-note">{{ T "tap.settings.note.additional" }}</p>{{ end }}
+    {{ if eq .State "preparing" }}{{ if gt .Progress 0 }}<progress max="100" value="{{ .Progress }}"></progress>{{ else }}<progress></progress>{{ end }}{{ end }}
+    {{ with .Next }}<div class="tap-actions">{{ template "tap_settings_action" . }}</div>{{ end }}
+    {{ if .AlreadyMsg }}<p data-testid="tap-already">{{ T "tap.settings.setup_already" }}</p>{{ end }}
+    {{ if .DoneNotice }}<p data-testid="tap-setup-done">{{ T "tap.settings.setup_done" }}</p>{{ end }}
+    {{ if .NoticeKey }}<div class="notice-block-warn" data-testid="tap-setup-failed"><p>{{ T .NoticeKey }}</p><p class="muted">{{ T .NoticeWhy }}</p>
+      {{ if .NoticeDetail }}<details class="tap-details" data-testid="tap-setup-detail"><summary>{{ T "tap.settings.details" }}</summary><code dir="ltr">{{ .NoticeDetail }}</code></details>{{ end }}</div>{{ end }}
+  </div>
+  <ol class="tap-steps">
+    {{ range $i, $s := .Steps }}
+    <li data-testid="tap-step-{{ $s.ID }}">
+      <strong>{{ T (printf "tap.settings.step.%s" $s.ID) }}</strong>
+      {{ if $s.Done }}<span class="tag ok">{{ T "tap.settings.step.done" }}</span>
+      {{ else if $s.IsNext }}<span class="tag warn">{{ T "tap.settings.step.next" }}</span>
+      {{ else if $s.Unknown }}<span class="tag">{{ T "tap.settings.step.unknown" }}</span>
+      {{ else }}<span class="tag warn">{{ T "tap.settings.step.todo" }}</span>{{ end }}
+      <span class="muted">{{ T $s.LineKey }}</span>
+      {{ if eq $s.ID "allow" }}{{ if $s.Done }}<span class="tag ok" data-testid="tap-permission-granted">{{ T "tap.settings.permission.granted" }}</span>{{ else }}<span class="tag warn" data-testid="tap-permission-missing">{{ T "tap.settings.permission.missing" }}</span>{{ end }}{{ end }}
+      {{ if $s.Detail }}<details class="tap-details" data-testid="tap-account-detail"><summary>{{ T "tap.settings.details" }}</summary><code dir="ltr">{{ $s.Detail }}</code></details>{{ end }}
+      {{ if not $s.IsNext }}{{ template "tap_settings_action" $s }}{{ end }}
+      {{ if eq $s.ID "account" }}{{ template "tap_settings_connect" $ }}{{ end }}
+    </li>
+    {{ end }}
+  </ol>
+  <button type="button" class="btn secondary tap-btn" data-testid="tap-education"
+          hx-post="/settings/tap-to-pay/education" hx-swap="none" hx-disabled-elt="this"
+          {{ if eq .State "unavailable" }}disabled{{ end }}>{{ T "tap.settings.btn.education" }}</button>
+  <p class="muted">{{ if .StoreBuild }}{{ T "tap.settings.fee_store" }}{{ else }}{{ T "tap.settings.fee" }}{{ end }}</p>
+</section>
+{{ end }}
+{{ end }}

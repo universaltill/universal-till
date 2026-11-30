@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/universaltill/universal-till/internal/data"
@@ -142,6 +143,31 @@ type Service struct {
 	// may be retried (same authorize request id), so a possibly-charged card
 	// is never followed by another payment. Cleared with tenderAttemptID.
 	tenderLock string
+	// tenderInFlight (ut-docs#6909) is true while a cashier tender request
+	// runs on this engine; TryBeginTender sets it BEFORE draining admitted
+	// basket edits, and while set BeginBasketEdit refuses (ut-docs#6919).
+	// Set and cleared ONLY by TryBeginTender/EndTender,
+	// never by Reset*, SettleTender, LockTender, rotation, park or resume: the
+	// completed sale's own Reset runs inside the guarded request. Guarded by mu.
+	tenderInFlight bool
+	// basketEdits counts cashier basket mutations admitted by BeginBasketEdit
+	// and not yet ended; editsIdle is closed when it drops to 0 (nil while 0).
+	// Guarded by mu (ut-docs#6919).
+	basketEdits int
+	editsIdle   chan struct{}
+	// committing (ut-docs#6923) is true from the moment a tender commits its
+	// sale (BeginTenderCommit) until the basket of that sale is reset
+	// (EndTenderCommit). While set, BeginAbandon refuses. Independent of
+	// tenderInFlight: a tender that is only authorizing never sets it, so
+	// #6602 abandons still work then. Set and cleared ONLY by
+	// BeginTenderCommit/EndTenderCommit, never by Reset*, EndTender, park,
+	// resume or rotation. Guarded by mu.
+	committing bool
+	// abandons counts abandon operations (clear, park, resume, open-orders
+	// open) admitted by BeginAbandon and not yet ended; abandonsIdle is closed
+	// when it drops to 0 (nil while 0). Guarded by mu.
+	abandons     int
+	abandonsIdle chan struct{}
 	// pendingTender (ut-docs#6602) is what the locked tender leaves behind:
 	// the legs already captured (to reverse if the tender is abandoned) and
 	// the legs of unknown outcome (to warn about). Same lifetime as
@@ -369,6 +395,15 @@ type BasketLine struct {
 	// silently drop money. A double scan of the same label yields two
 	// visible lines the operator can void (accepted ADR trade-off).
 	NoMerge bool `json:"-"`
+	// PluginRef / PluginRefBy (ut-docs#7206, ADR-0121 amendment 2026-11-28):
+	// the opaque per-line ref a page plugin attached when it added this line
+	// from the sell-screen overlay, and that plugin's id. Set only by
+	// ScanRefLine (such a line is always NoMerge). Carried through
+	// hold/resume and stored on the sale line; "" on an ordinary line. Never
+	// personal data (the validator allows ids only) and not on the basket's
+	// wire.
+	PluginRef   string `json:"-"`
+	PluginRefBy string `json:"-"`
 	// OrderType (ut-docs#1181, ADR-0073) is THIS line's consumption mode:
 	// "" (dine-in) or OrderTypeTakeaway, never OrderTypeMixed. Set from the
 	// Service's default when the line is added, changed per line by
@@ -829,6 +864,42 @@ func (s *Service) scanQty(code string, qty float64) (*Basket, bool) {
 	}
 	s.recomputeTotals()
 	return &s.basket, false
+}
+
+// ScanRefLine adds ONE new line for code at qty, priced by the same resolver
+// a scan uses (the catalogue price: a plugin never names a price), and stamps
+// it with the opaque per-line ref and the plugin that set it
+// (ut-docs#7206). The line is NoMerge, so two services with the same SKU
+// stay two lines each with its own ref, and a later plain scan never absorbs
+// it. It is never cached: the scan cache must not carry a ref into plain
+// scans. A gift voucher item or an unknown code adds nothing (ok false).
+func (s *Service) ScanRefLine(code string, qty float64, pluginID, ref string) (*Basket, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if qty <= 0 {
+		qty = 1
+	}
+	code = strings.TrimSpace(code)
+	var line BasketLine
+	var ok bool
+	if cached, found := s.scanCache[code]; found && code != "" {
+		line, ok = cached, true
+	} else if s.resolver != nil && code != "" {
+		line, ok = s.resolver.Resolve(code)
+	}
+	if !ok || line.IsGiftVoucherItem() {
+		s.recomputeTotals()
+		return s.basketCopyLocked(), false
+	}
+	if !line.QtyFromCode {
+		line.Qty = qty
+	}
+	line.OrderType = s.orderType
+	line.LineKey = "" // a fresh line, never the cached one's key
+	line.NoMerge = true
+	line.PluginRef, line.PluginRefBy = ref, pluginID
+	s.mergeResolved(line)
+	return s.basketCopyLocked(), true
 }
 
 // AddLineWithModifiers adds a resolved base line to the basket with chosen
@@ -1882,6 +1953,159 @@ func (s *Service) PendingTender() PendingTender {
 	}
 }
 
+// tenderDrainTimeout bounds how long TryBeginTender waits for basket edits
+// admitted before it (ut-docs#6919). On timeout the claim is dropped and the
+// tender is refused like a second tender.
+var tenderDrainTimeout = 10 * time.Second
+
+// BeginBasketEdit admits one cashier basket mutation (ut-docs#6919): false
+// while a tender (or a tap check/resolve) holds the engine. The caller defers
+// EndBasketEdit. Edits never exclude each other; nested edits are fine.
+// Never call TryBeginTender while holding an edit: it would wait on itself
+// until tenderDrainTimeout.
+func (s *Service) BeginBasketEdit() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.tenderInFlight {
+		return false
+	}
+	if s.basketEdits == 0 {
+		s.editsIdle = make(chan struct{})
+	}
+	s.basketEdits++
+	return true
+}
+
+// EndBasketEdit releases one edit admitted by BeginBasketEdit; an unmatched
+// call is a no-op.
+func (s *Service) EndBasketEdit() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.basketEdits == 0 {
+		return
+	}
+	s.basketEdits--
+	if s.basketEdits == 0 {
+		close(s.editsIdle)
+		s.editsIdle = nil
+	}
+}
+
+// TryBeginTender claims the engine for one tender (ut-docs#6909): false when
+// another tender already runs on it. From the moment the claim is set no new
+// basket edit is admitted; it then waits (bounded) for edits already admitted
+// so the tender reads a settled basket (ut-docs#6919). The caller defers
+// EndTender.
+func (s *Service) TryBeginTender() bool {
+	s.mu.Lock()
+	if s.tenderInFlight {
+		s.mu.Unlock()
+		return false
+	}
+	s.tenderInFlight = true
+	idle := s.editsIdle
+	s.mu.Unlock()
+	if idle == nil {
+		return true
+	}
+	t := time.NewTimer(tenderDrainTimeout)
+	defer t.Stop()
+	select {
+	case <-idle:
+		return true
+	case <-t.C:
+		s.EndTender()
+		return false
+	}
+}
+
+// EndTender releases the claim TryBeginTender took.
+func (s *Service) EndTender() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.tenderInFlight = false
+}
+
+// BeginAbandon admits one abandon operation (ut-docs#6923): false while a
+// tender commits its sale. The caller defers EndAbandon and holds the
+// admission over its WHOLE read -> write -> reset span. Abandons never exclude
+// each other; nested admissions are fine (resume's auto-park). Never call
+// BeginTenderCommit while holding one.
+func (s *Service) BeginAbandon() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.committing {
+		return false
+	}
+	if s.abandons == 0 {
+		s.abandonsIdle = make(chan struct{})
+	}
+	s.abandons++
+	return true
+}
+
+// EndAbandon releases one admission from BeginAbandon; unmatched is a no-op.
+func (s *Service) EndAbandon() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.abandons == 0 {
+		return
+	}
+	s.abandons--
+	if s.abandons == 0 {
+		close(s.abandonsIdle)
+		s.abandonsIdle = nil
+	}
+}
+
+// BeginTenderCommit is the tender's commit point (ut-docs#6923): it stops new
+// abandons, waits (bounded by tenderDrainTimeout) for abandons admitted before
+// it, then succeeds only if attemptID is still the live attempt. On false the
+// flag is already dropped and the tender must refuse as abandoned. On true the
+// caller must call EndTenderCommit (idempotent) once the sale's basket is
+// reset. It does not require tenderInFlight and never waits on edits.
+func (s *Service) BeginTenderCommit(attemptID string) bool {
+	s.mu.Lock()
+	if s.committing {
+		s.mu.Unlock()
+		return false
+	}
+	s.committing = true
+	idle := s.abandonsIdle
+	s.mu.Unlock()
+	if idle != nil {
+		t := time.NewTimer(tenderDrainTimeout)
+		defer t.Stop()
+		select {
+		case <-idle:
+		case <-t.C:
+			s.EndTenderCommit()
+			return false
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if attemptID == "" || s.tenderAttemptID != attemptID {
+		s.committing = false
+		return false
+	}
+	return true
+}
+
+// EndTenderCommit releases the commit point; idempotent.
+func (s *Service) EndTenderCommit() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.committing = false
+}
+
+// TenderInFlight reports whether a tender request is running on this engine.
+func (s *Service) TenderInFlight() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.tenderInFlight
+}
+
 func (s *Service) TenderLock() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -2006,7 +2230,8 @@ func lockedGiftVoucherQty(l BasketLine, qty float64, discount money.Money) (floa
 
 // ErrLineChanged (ut-docs#5417): the line is gone or its qty/discount is no
 // longer the one the caller read (or, for ResetAndSnapshotIf, the basket is
-// no longer the one the caller saw); nothing was changed.
+// no longer the one the caller saw, or the sale discount for SetDiscountIf);
+// nothing was changed.
 var ErrLineChanged = errors.New("basket line changed since it was read")
 
 // UpdateLineByKey sets qty/discount for the single line matching key
@@ -2064,6 +2289,10 @@ func (s *Service) updateLineAtLocked(i int, qty float64, discount money.Money) e
 func (s *Service) SetDiscount(discount money.Money) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.setDiscountLocked(discount)
+}
+
+func (s *Service) setDiscountLocked(discount money.Money) {
 	if discount.IsNegative() {
 		discount = 0
 	}
@@ -2071,6 +2300,23 @@ func (s *Service) SetDiscount(discount money.Money) {
 	s.discountValue = discount
 	s.discountPercentBP = 0
 	s.recomputeTotals()
+}
+
+// SetDiscountIf is SetDiscount as a compare-and-set (ut-docs#6858): it applies
+// to only if the current computed sale discount (the value SaleDiscount
+// returns: a percent promo resolved to its amount) still equals from, the
+// value the caller's gate decided against. Otherwise ErrLineChanged and
+// nothing changes. Compared under s.mu after recomputeTotals, so a promo scan
+// between the caller's read and this call is never silently overwritten.
+func (s *Service) SetDiscountIf(from, to money.Money) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.recomputeTotals()
+	if s.basket.Discount != from {
+		return ErrLineChanged
+	}
+	s.setDiscountLocked(to)
+	return nil
 }
 
 // SaleDiscount returns the current sale-level discount.

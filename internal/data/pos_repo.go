@@ -18,6 +18,7 @@ import (
 	"github.com/universaltill/universal-till/internal/iconid"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/money"
+	"github.com/universaltill/universal-till/internal/restorenum"
 )
 
 // POSRepo centralizes DB access for POS handlers.
@@ -102,6 +103,10 @@ type SaleLineSnapshot struct {
 }
 
 type SaleJournalEntry struct {
+	// ID is the sale's id and SaleType 'sale'|'return' (ut-docs#7064): the
+	// journal joins refund status/links by id and words a return row as one.
+	ID        string
+	SaleType  string
 	ReceiptNo string
 	// DisplayNo is the sale's order number ('' for a sale from before order
 	// numbers); ReceiptNo stays the identity (ut-docs#6663).
@@ -3712,7 +3717,10 @@ GROUP BY p.sale_id, p.method_id ORDER BY p.sale_id, p.method_id`, sargs...)
 // after the backup, so JumpNumbersAfterRestore records a per-kind floor
 // (settings restore.z_floor.<kind>) and z_number = max(MAX(z_number),
 // floor)+1, the floor being the last Z plus the days since last activity. prev_z_number stays the real MAX(z_number), so the gap is
-// visible on the report.
+// visible on the report. non-integer or negative z_number values, ones at
+// MaxInt64, and a floor that is not a valid non-negative int64 below MaxInt64
+// are ignored (ut-docs#6924), so the close never overflows to REAL and is
+// never blocked. A floor read error other than "absent" is returned.
 //
 // "Gapless" describes allocation: no number is ever skipped or handed out
 // twice while the rows exist, except across a recorded restore jump. Age-based retention still applies on top --
@@ -3772,26 +3780,31 @@ func (r *POSRepo) ArchiveReport(ctx context.Context, kind, period string, conten
 	query := `
 INSERT INTO report_archive (id, kind, period, content_json, z_number, prev_z_number, prev_closed_at, first_receipt, last_receipt)
 SELECT ?, ?, ?, ?,
-  MAX(COALESCE(MAX(z_number), 0),
-      COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'restore.z_floor.' || ?), 0)) + 1,
-  MAX(z_number),
+  MAX(COALESCE(MAX(CASE WHEN typeof(z_number) = 'integer' AND z_number >= 0 AND z_number < ? THEN z_number END), 0),
+      ?) + 1,
+  MAX(CASE WHEN typeof(z_number) = 'integer' AND z_number >= 0 AND z_number < ? THEN z_number END),
   (SELECT created_at FROM report_archive
-     WHERE kind = ? AND z_number IS NOT NULL
+     WHERE kind = ? AND typeof(z_number) = 'integer' AND z_number >= 0 AND z_number < ?
      ORDER BY z_number DESC LIMIT 1),
   ?, ?
 FROM report_archive WHERE kind = ?
 ON CONFLICT (kind, period) DO NOTHING`
-	args := []any{id, kind, period, string(content), kind, kind, firstReceipt, lastReceipt, kind}
+	// The floor (args[floorArg]) is read in Go, inside the retry loop below,
+	// with the one shared parser (ut-docs#6924); it is written only by the
+	// boot-time jump, so reading it outside the INSERT is race-free.
+	const floorArg = 5
+	zMax := int64(math.MaxInt64)
+	args := []any{id, kind, period, string(content), zMax, int64(0), zMax, kind, zMax, firstReceipt, lastReceipt, kind}
 	if !closedAt.IsZero() {
 		closedAtStr := closedAt.UTC().Format(archiveTimestampFmt)
 		query = `
 INSERT INTO report_archive (id, kind, period, content_json, z_number, prev_z_number, prev_closed_at, first_receipt, last_receipt, created_at)
 SELECT ?, ?, ?, ?,
-  MAX(COALESCE(MAX(z_number), 0),
-      COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'restore.z_floor.' || ?), 0)) + 1,
-  MAX(z_number),
+  MAX(COALESCE(MAX(CASE WHEN typeof(z_number) = 'integer' AND z_number >= 0 AND z_number < ? THEN z_number END), 0),
+      ?) + 1,
+  MAX(CASE WHEN typeof(z_number) = 'integer' AND z_number >= 0 AND z_number < ? THEN z_number END),
   (SELECT created_at FROM report_archive
-     WHERE kind = ? AND z_number IS NOT NULL
+     WHERE kind = ? AND typeof(z_number) = 'integer' AND z_number >= 0 AND z_number < ?
      ORDER BY z_number DESC LIMIT 1),
   ?, ?, ?
 FROM report_archive WHERE kind = ?
@@ -3800,11 +3813,22 @@ HAVING (? != 'eod' OR NOT EXISTS (
   WHERE ra2.kind = 'eod'
     AND date(ra2.created_at, '-1 second', 'localtime') = date(?, '-1 second', 'localtime')))
 ON CONFLICT (kind, period) DO NOTHING`
-		args = []any{id, kind, period, string(content), kind, kind, firstReceipt, lastReceipt,
-			closedAtStr, kind, kind, closedAtStr}
+		args = []any{id, kind, period, string(content), zMax, int64(0), zMax, kind, zMax,
+			firstReceipt, lastReceipt, closedAtStr, kind, kind, closedAtStr}
 	}
 	var lastErr error
 	for range 3 {
+		// Only sql.ErrNoRows means "no floor"; any other error is retried and
+		// then returned, never read as floor 0 (that could re-issue a Z the
+		// dead till already used). ArchiveReport guards only against overflow
+		// and non-integers: it must never refuse to number a close, so no
+		// 10^15 bound here (the jump keeps that one).
+		var floorVal string
+		if err := r.db.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, RestoreZFloorKeyPrefix+kind).Scan(&floorVal); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			lastErr = fmt.Errorf("read z floor: %w", err)
+			continue
+		}
+		args[floorArg], _ = restorenum.ParseCounter(floorVal)
 		res, err := r.db.ExecContext(ctx, query, args...)
 		if err == nil {
 			n, _ := res.RowsAffected()
@@ -4670,11 +4694,20 @@ func (r *POSRepo) CreateRegisterForEnrolment(ctx context.Context, baseName strin
 		return "", "", err
 	}
 	name := baseName
+	// ut-docs#7098: a register enrolment creates sells from the shop's main
+	// location, so it is created assigned to it rather than "Unassigned"
+	// (which silently meant the same). No main location yet, or any error:
+	// NULL as before; enrolment never fails on this.
+	var defaultLoc *string
+	var locID string
+	if err := r.db.QueryRowContext(ctx, `SELECT id FROM stock_locations WHERE (name = 'Main' OR id = 'loc_main') AND is_active = 1 ORDER BY id LIMIT 1`).Scan(&locID); err == nil && locID != "" {
+		defaultLoc = &locID
+	}
 	for i := 1; i <= maxAttempts; i++ {
 		if i > 1 {
 			name = fmt.Sprintf("%s (%d)", baseName, i)
 		}
-		id, err := r.createRegister(ctx, name, nil)
+		id, err := r.createRegister(ctx, name, defaultLoc)
 		if err == nil {
 			return id, name, nil
 		}
@@ -4759,15 +4792,28 @@ func (r *POSRepo) DeleteUnusedEnrolmentRegister(ctx context.Context, id string) 
 	if id == "" {
 		return false, nil
 	}
-	res, err := r.db.ExecContext(ctx, `
-DELETE FROM registers WHERE id = ?
+	// ut-docs#7098: its register_devices link goes with it (the FK would
+	// refuse the delete), but only when the register itself is unused.
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("delete unused enrolment register: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	const unused = `
   AND NOT EXISTS (SELECT 1 FROM sales WHERE register_id = ?)
   AND NOT EXISTS (SELECT 1 FROM shifts WHERE register_id = ?)
-  AND NOT EXISTS (SELECT 1 FROM no_sale_events WHERE register_id = ?)`, id, id, id, id)
+  AND NOT EXISTS (SELECT 1 FROM no_sale_events WHERE register_id = ?)`
+	if _, err := tx.ExecContext(ctx, `DELETE FROM register_devices WHERE register_id = ?`+unused, id, id, id, id); err != nil {
+		return false, fmt.Errorf("delete unused enrolment register link: %w", err)
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM registers WHERE id = ?`+unused, id, id, id, id)
 	if err != nil {
 		return false, fmt.Errorf("delete unused enrolment register: %w", err)
 	}
 	n, _ := res.RowsAffected()
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("delete unused enrolment register: %w", err)
+	}
 	return n == 1, nil
 }
 
@@ -5640,6 +5686,10 @@ type SaleLineRow struct {
 	// RefundOfLineID (ut-docs#1560): for a return line, the original
 	// sale_lines.id it was refunded against; "" for an original line.
 	RefundOfLineID string
+	// PluginRef / PluginRefBy (ut-docs#7206): the opaque per-line ref a page
+	// plugin attached from the sell-screen overlay and that plugin's id;
+	// both "" for an ordinary line (stored NULL).
+	PluginRef, PluginRefBy string
 }
 
 // InsertSaleLinesBatch writes many sale_lines rows via chunked multi-row
@@ -5648,7 +5698,7 @@ func (r *POSRepo) InsertSaleLinesBatch(ctx context.Context, tx *sql.Tx, rows []S
 	if len(rows) == 0 {
 		return nil
 	}
-	const cols = 17
+	const cols = 19
 	exec := r.exec(tx)
 	chunk := batchChunkSize(cols)
 	for start := 0; start < len(rows); start += chunk {
@@ -5660,14 +5710,14 @@ func (r *POSRepo) InsertSaleLinesBatch(ctx context.Context, tx *sql.Tx, rows []S
 		placeholders := make([]string, 0, len(part))
 		args := make([]any, 0, len(part)*cols)
 		for _, row := range part {
-			placeholders = append(placeholders, "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+			placeholders = append(placeholders, "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
 			args = append(args, row.ID, row.SaleID, row.LineNo, nullIfEmpty(row.ItemID), nullIfEmpty(row.VariantID),
 				row.Name, row.SKU, row.Barcode, row.Qty, row.UnitPrice, row.LineDiscount,
 				row.TaxRateBP, row.TaxAmount, row.TotalBeforeTax, row.TotalAfterTax, row.OrderType,
-				nullIfEmpty(row.RefundOfLineID))
+				nullIfEmpty(row.RefundOfLineID), nullIfEmpty(row.PluginRef), nullIfEmpty(row.PluginRefBy))
 		}
 		if _, err := exec.ExecContext(ctx, `
-INSERT INTO sale_lines (id, sale_id, line_no, item_id, variant_id, name_snapshot, sku_snapshot, barcode_snapshot, quantity, unit_price, line_discount, tax_rate_bp, tax_amount, total_before_tax, total_after_tax, order_type, refund_of_line_id)
+INSERT INTO sale_lines (id, sale_id, line_no, item_id, variant_id, name_snapshot, sku_snapshot, barcode_snapshot, quantity, unit_price, line_discount, tax_rate_bp, tax_amount, total_before_tax, total_after_tax, order_type, refund_of_line_id, plugin_ref, plugin_ref_by)
 VALUES `+strings.Join(placeholders, ", "), args...); err != nil {
 			return fmt.Errorf("insert sale lines batch: %w", err)
 		}
@@ -8024,6 +8074,12 @@ type SaleDetailLine struct {
 	// treats an absent line value under a "takeaway" header as takeaway
 	// (the only meaning it could have had on that peer).
 	OrderType string `json:"order_type,omitempty"`
+	// PluginRef / PluginRefBy (ut-docs#7206): the opaque ref a page plugin set
+	// on this line from the sell-screen overlay, and its plugin id. Never on
+	// the sync wire (json:"-"): v1 stores and echoes it on the till that
+	// completes the sale only.
+	PluginRef   string `json:"-"`
+	PluginRefBy string `json:"-"`
 }
 
 type SaleDetailPayment struct {
@@ -8128,7 +8184,8 @@ WHERE s.receipt_no = ?`, receiptNo).Scan(
 	lineRows, err := r.db.QueryContext(ctx, `
 SELECT id, name_snapshot, COALESCE(sku_snapshot, ''), COALESCE(item_id, ''),
        COALESCE(variant_id, ''), COALESCE(tax_rate_bp, 0), quantity, unit_price,
-       line_discount, tax_amount, total_after_tax, COALESCE(order_type, '')
+       line_discount, tax_amount, total_after_tax, COALESCE(order_type, ''),
+       COALESCE(plugin_ref, ''), COALESCE(plugin_ref_by, '')
 FROM sale_lines WHERE sale_id = ? ORDER BY line_no`, d.ID)
 	if err != nil {
 		return SaleDetail{}, false, fmt.Errorf("get sale lines: %w", err)
@@ -8137,7 +8194,7 @@ FROM sale_lines WHERE sale_id = ? ORDER BY line_no`, d.ID)
 	for lineRows.Next() {
 		var id string
 		var l SaleDetailLine
-		if err := lineRows.Scan(&id, &l.Name, &l.SKU, &l.ItemID, &l.VariantID, &l.TaxRateBP, &l.Qty, &l.UnitPrice, &l.LineDiscount, &l.TaxAmount, &l.LineTotal, &l.OrderType); err != nil {
+		if err := lineRows.Scan(&id, &l.Name, &l.SKU, &l.ItemID, &l.VariantID, &l.TaxRateBP, &l.Qty, &l.UnitPrice, &l.LineDiscount, &l.TaxAmount, &l.LineTotal, &l.OrderType, &l.PluginRef, &l.PluginRefBy); err != nil {
 			lineRows.Close()
 			return SaleDetail{}, false, fmt.Errorf("scan sale line: %w", err)
 		}
@@ -8290,7 +8347,7 @@ func (r *POSRepo) ListSalesJournal(ctx context.Context, f SalesJournalFilter) ([
 	}
 	query := `
 SELECT s.receipt_no, s.total, s.tender_type, s.sync_status, s.created_at, s.till_id, COALESCE(t.name, '') AS till_name,
-       COALESCE(s.display_no, '')
+       COALESCE(s.display_no, ''), s.id, s.sale_type
 FROM sales s
 LEFT JOIN tills t ON t.id = s.till_id
 WHERE 1=1
@@ -8320,7 +8377,7 @@ WHERE 1=1
 	var out []SaleJournalEntry
 	for rows.Next() {
 		var entry SaleJournalEntry
-		if err := rows.Scan(&entry.ReceiptNo, &entry.Total, &entry.TenderType, &entry.SyncStatus, &entry.CreatedAt, &entry.TillID, &entry.TillName, &entry.DisplayNo); err != nil {
+		if err := rows.Scan(&entry.ReceiptNo, &entry.Total, &entry.TenderType, &entry.SyncStatus, &entry.CreatedAt, &entry.TillID, &entry.TillName, &entry.DisplayNo, &entry.ID, &entry.SaleType); err != nil {
 			return nil, false, fmt.Errorf("scan sales journal: %w", err)
 		}
 		out = append(out, entry)

@@ -32,6 +32,18 @@ type PluginSyncRow struct {
 	PluginID   string `json:"plugin_id"`
 	PluginName string `json:"plugin_name"`
 	Version    string `json:"version"`
+	// Enabled is the primary's plugins.is_active (ut-docs#6666). A pointer so
+	// that "absent" (an older primary, or a pre-6666 cached bundle) is
+	// distinguishable from false: nil = leave the replica's state alone, never
+	// "off". Bundled rows (ADR-0194 §9) leave it nil: present = on, absent =
+	// off.
+	Enabled *bool `json:"enabled,omitempty"`
+	// OwnedPaymentMethodIDs: the payment_methods ids the primary has owned by
+	// this row's plugin (payment_methods.plugin_id = PluginID, active or not;
+	// ut-docs#6928). A pointer so absent (an older primary or a pre-6928
+	// cached bundle) differs from empty: nil = no adoption. Bundled rows
+	// leave it nil.
+	OwnedPaymentMethodIDs *[]string `json:"owned_payment_method_ids,omitempty"`
 }
 
 // PluginsBundle is the wire payload of GET /api/sync/plugins.
@@ -42,12 +54,17 @@ type PluginsBundle struct {
 // Fingerprint identifies the bundle content (same scheme as AdminBundle:
 // rows are ordered by listing_id, so equal state hashes equal).
 func (b PluginsBundle) Fingerprint() string {
+	// The enabled state is deliberately inside the hash (ut-docs#6666): a
+	// switch on the main must make replicas re-pull.
 	raw, _ := json.Marshal(b.Plugins)
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:16])
 }
 
-// DumpActivePlugins reads the shop's active marketplace-installed set:
+// DumpActivePlugins reads the shop's active marketplace-installed set (every
+// row also carries the plugin's enabled state, plugins.is_active; a disabled
+// plugin is still listed because the filter is the install state,
+// ut-docs#6666):
 // plugin_install_status rows in the 'active' state (the literal matches
 // plugins.InstallStateActive — a shared constant would invert the
 // data→plugins dependency), joined to plugins so the version reported is
@@ -57,7 +74,7 @@ func (b PluginsBundle) Fingerprint() string {
 // import-from-file writes no plugin_install_status row.
 func (r *SyncPluginsRepo) DumpActivePlugins(ctx context.Context) (PluginsBundle, error) {
 	rows, err := r.db.QueryContext(ctx, `
-SELECT s.listing_id, s.plugin_id, p.name, p.version
+SELECT s.listing_id, s.plugin_id, p.name, p.version, p.is_active
 FROM plugin_install_status s
 JOIN plugins p ON p.id = s.plugin_id
 WHERE s.state = 'active'
@@ -71,15 +88,56 @@ ORDER BY s.listing_id`)
 	bundle := PluginsBundle{Plugins: []PluginSyncRow{}}
 	for rows.Next() {
 		var row PluginSyncRow
-		if err := rows.Scan(&row.ListingID, &row.PluginID, &row.PluginName, &row.Version); err != nil {
+		var enabled int
+		if err := rows.Scan(&row.ListingID, &row.PluginID, &row.PluginName, &row.Version, &enabled); err != nil {
 			return PluginsBundle{}, fmt.Errorf("scan active plugin: %w", err)
 		}
+		on := enabled != 0
+		row.Enabled = &on
 		bundle.Plugins = append(bundle.Plugins, row)
 	}
 	if err := rows.Err(); err != nil {
 		return PluginsBundle{}, fmt.Errorf("dump active plugins: %w", err)
 	}
+	// ut-docs#6928: one query for the primary's tender ownership, attached
+	// per row. This is the primary's own attribution, never the manifest's
+	// declarations.
+	owned, err := r.ownedPaymentMethodIDs(ctx)
+	if err != nil {
+		return PluginsBundle{}, err
+	}
+	for i := range bundle.Plugins {
+		ids := owned[bundle.Plugins[i].PluginID]
+		if ids == nil {
+			ids = []string{}
+		}
+		bundle.Plugins[i].OwnedPaymentMethodIDs = &ids
+	}
 	return bundle, nil
+}
+
+// ownedPaymentMethodIDs maps plugin id -> the payment_methods ids it owns.
+func (r *SyncPluginsRepo) ownedPaymentMethodIDs(ctx context.Context) (map[string][]string, error) {
+	rows, err := r.db.QueryContext(ctx, `
+SELECT plugin_id, id FROM payment_methods
+WHERE plugin_id IS NOT NULL AND plugin_id != ''
+ORDER BY plugin_id, id`)
+	if err != nil {
+		return nil, fmt.Errorf("dump owned payment methods: %w", err)
+	}
+	defer rows.Close()
+	out := map[string][]string{}
+	for rows.Next() {
+		var pid, id string
+		if err := rows.Scan(&pid, &id); err != nil {
+			return nil, fmt.Errorf("scan owned payment method: %w", err)
+		}
+		out[pid] = append(out[pid], id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("dump owned payment methods: %w", err)
+	}
+	return out, nil
 }
 
 // DumpActivePluginsWithSystem is DumpActivePlugins plus the ENABLED bundled

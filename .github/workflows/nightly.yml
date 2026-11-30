@@ -103,6 +103,9 @@ jobs:
           # component through the patch number identical to a real older
           # release, so Newer() correctly ranks it below any stable
           # (including the one it's based on) and above the previous one.
+          # (Ranking only: since ut-docs#6958 a nightly till is not offered
+          # stable releases in-app at all, until releases publish their
+          # schema version.)
           # scripts/ci/latest-stable-tag.sh (ut-docs#1807) is the one home for
           # "latest stable": plain vX.Y.Z only, so no -beta./-rc/-nightly. tag
           # can be mistaken for it; no stable tag prints nothing -> 0.0.0.
@@ -181,7 +184,7 @@ jobs:
           BIN="stage/unitill-pos"
           [ "$GOOS" = "windows" ] && BIN="stage/unitill-pos.exe"
           BUILD_DATE="$(bash scripts/ci/build-date.sh)"
-          CGO_ENABLED=0 go build -trimpath \
+          CGO_ENABLED=0 go build -trimpath -tags release \
             -ldflags "-s -w -X github.com/universaltill/universal-till/internal/buildinfo.Channel=sideload -X github.com/universaltill/universal-till/internal/buildinfo.ChannelStamp=ut-channel:sideload -X github.com/universaltill/universal-till/internal/buildinfo.Version=${VERSION} -X github.com/universaltill/universal-till/internal/buildinfo.BuildDate=${BUILD_DATE} -X github.com/universaltill/universal-till/internal/buildinfo.MarketplacePublicKey=${UT_MARKETPLACE_KEY_HEX} -X github.com/universaltill/universal-till/internal/buildinfo.ReleasePublicKeys=${UT_RELEASE_KEYS_HEX}" \
             -o "$BIN" .
       - name: Stage archive contents
