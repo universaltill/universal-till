@@ -13,7 +13,9 @@ import (
 // ut-docs#5068: the marker file triggers one jump, an audit row, and is then
 // cleared; without the file nothing happens.
 func TestJumpNumbersAfterRestore_MarkerFileDrivesJumpAuditAndClear(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "unitill-pos.db")
+	dir := t.TempDir()
+	seedMigratedDB(t, dir) // ut-docs#7275: the number jump, not migration, is under test
+	dbPath := filepath.Join(dir, "unitill-pos.db")
 	d, err := db.Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
@@ -70,7 +72,9 @@ func TestJumpNumbersAfterRestore_MarkerFileDrivesJumpAuditAndClear(t *testing.T)
 }
 
 func TestJumpNumbersAfterRestore_ErrorKeepsMarkerAndDoesNotPanic(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "unitill-pos.db")
+	dir := t.TempDir()
+	seedMigratedDB(t, dir) // ut-docs#7275: the number jump, not migration, is under test
+	dbPath := filepath.Join(dir, "unitill-pos.db")
 	d, err := db.Open(dbPath)
 	if err != nil {
 		t.Fatal(err)

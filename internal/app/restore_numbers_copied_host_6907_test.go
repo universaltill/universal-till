@@ -32,6 +32,9 @@ func openFolder(t *testing.T, dir string) *hostFolder {
 	t.Helper()
 	paths.Init(dir)
 	dbPath := filepath.Join(dir, "unitill-pos.db")
+	if _, err := os.Stat(dbPath); err != nil { // a copied folder already carries its DB
+		seedMigratedDB(t, dir) // ut-docs#7275: restore detection, not migration, is under test
+	}
 	d, err := db.Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
