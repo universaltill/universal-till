@@ -23,6 +23,8 @@ jobs:
           node-version: '26'
       - name: icon picker fold parity (ut-docs#6042)
         run: node --test e2e/unit/icon-picker-fold_test.js
+      - name: delivery countdown on the server's clock (ut-docs#7486)
+        run: node --test e2e/unit/delivery-countdown_test.js
       - name: Prep Go cache dirs
         run: |
           mkdir -p "${RUNNER_TEMP}/gobuildcache"

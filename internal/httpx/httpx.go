@@ -1648,6 +1648,11 @@ var renderFiles = []string{
 	// ut-docs#4180: the store grid and a listing's own page share the
 	// logo/lettermark, badges and state chip by their define names.
 	"ui/partials/plugin_store_bits.html",
+	// ut-docs#7486: the delivery board (channel_orders.html?view=delivery,
+	// and its own re-fetch through RenderBlock "delivery_board") and the
+	// card it shares with the kitchen display.
+	"ui/partials/delivery_board.html",
+	"ui/partials/delivery_card.html",
 }
 
 // ut-docs#2020: web/ui/partials/record_dialog_msg.html is deliberately NOT
@@ -1746,6 +1751,8 @@ func RenderPartial(tplPath string, data any) http.HandlerFunc {
 // ut-docs#7173: the live roster's Revoke uses the inline PIN panel.
 var partialDeps = map[string][]string{
 	"ui/partials/tills_roster.html": {"ui/partials/tills_pin_panel.html"},
+	// ut-docs#7486: the kitchen display's rows include delivery orders.
+	"ui/partials/orders_list.html": {"ui/partials/delivery_card.html"},
 }
 
 // RenderContentFragment renders just the "content" define block of a full

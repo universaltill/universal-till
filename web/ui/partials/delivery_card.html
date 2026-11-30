@@ -1,0 +1,163 @@
+{{/* Till delivery UI (ut-docs#7486, T3; ux.md 2026-11-30). One card shared by
+     the board (delivery_board.html) and, as delivery_kds_row, by the kitchen
+     display's shared orders_list.html. Rules that hold for every define here:
+     the customer note is rendered only inside .delivery-note boxes, never in
+     a title/aria-label attribute or a URL; colour is never the only signal
+     (icon + words); every action renders only when the order's
+     allowed_actions (Go: .Can) holds it; spacing is logical CSS only. */}}
+
+{{ define "delivery_card" }}
+<article class="delivery-card{{ if .Urgent }} is-urgent{{ end }}{{ if eq .Column "new" }} is-new{{ end }}" id="delivery-order-{{ .ID }}" data-order-id="{{ .ID }}" data-status="{{ .Status }}" data-testid="delivery-card"{{ if and (eq .Column "new") (not .NoDeadline) }} data-accept-by-ms="{{ .AcceptByMS }}"{{ end }}>
+  <header class="delivery-card-head">
+    <h3 class="delivery-card-title" tabindex="-1"><span dir="ltr">{{ .OrderNumber }}</span> <span class="muted delivery-platform">{{ .PluginKey }}</span></h3>
+    <div class="delivery-pills">
+      <span class="channel-order-status" data-status="{{ .Status }}">{{ T .StatusKey }}</span>
+      {{ if eq .Service "delivery" }}<span class="channel-order-status">{{ T "delivery.service.delivery" }}</span>{{ else if eq .Service "collection" }}<span class="channel-order-status">{{ T "delivery.service.collection" }}</span>{{ end }}
+      {{ if .HasNote }}<span class="channel-order-status delivery-has-note" data-testid="delivery-has-note"><span aria-hidden="true">⚠</span> {{ T "delivery.note.has_note" }}</span>{{ end }}
+    </div>
+  </header>
+  {{ template "delivery_countdown" . }}
+  {{ template "delivery_facts" . }}
+  {{ template "delivery_note_box" . }}
+  {{ template "delivery_lines" . }}
+  {{ template "delivery_state_lines" . }}
+  {{ template "delivery_actions" . }}
+  <span id="delivery-msg-{{ .ID }}" class="delivery-msg" aria-live="polite"></span>
+</article>
+{{ end }}
+
+{{ define "delivery_countdown" }}
+{{ if eq .Column "new" }}
+<p class="delivery-countdown{{ if .Urgent }} is-urgent{{ end }}" data-testid="delivery-countdown">
+  {{ if .NoDeadline }}<span data-testid="delivery-countdown-none">{{ T "delivery.countdown.none" }}</span>
+  {{ else }}<span class="delivery-countdown-icon" aria-hidden="true" data-countdown-icon>{{ if .Urgent }}⚠{{ else }}⏱{{ end }}</span>
+  <span class="delivery-countdown-label">{{ T "delivery.countdown.label" }}</span>
+  <span class="delivery-countdown-time" dir="ltr" data-countdown-text>{{ .RemainingText }}</span>
+  <span class="delivery-countdown-urgent" data-countdown-urgent{{ if or (not .Urgent) .TimeUp }} hidden{{ end }}>{{ T "delivery.countdown.urgent" }}</span>{{ end }}
+</p>
+{{ end }}
+{{ end }}
+
+{{ define "delivery_facts" }}
+{{ if .ScheduledText }}<p class="delivery-scheduled{{ if .NotDue }} muted{{ end }}" data-testid="delivery-scheduled">{{ TM "delivery.scheduled_at" "time" .ScheduledText }}</p>{{ end }}
+{{ if .ReadyByText }}<p class="delivery-ready-by">{{ TM "delivery.ready_by" "time" .ReadyByText }}</p>{{ end }}
+{{ if and .PickupCode (eq .Status "ready") }}<p class="delivery-pickup" data-testid="delivery-pickup"><span>{{ T "delivery.pickup_code" }}</span> <strong class="delivery-pickup-code" dir="ltr">{{ .PickupCode }}</strong></p>{{ end }}
+{{ end }}
+
+{{ define "delivery_note_box" }}
+{{ if .NoteErased }}<p class="delivery-note-erased muted" data-testid="delivery-note-erased">{{ if .NoteErasedHours }}{{ TM "delivery.note.erased" "hours" .NoteErasedHours }}{{ else }}{{ T "delivery.note.erased_plain" }}{{ end }}</p>
+{{ else if .Note }}
+<section class="delivery-note" aria-labelledby="delivery-note-h-{{ .ID }}" data-testid="delivery-note">
+  <h4 id="delivery-note-h-{{ .ID }}" class="delivery-note-heading"><span aria-hidden="true">⚠</span> {{ if eq .Status "new" }}{{ T "delivery.note_label" }}{{ else }}{{ T "delivery.note.heading" }}{{ end }}</h4>
+  <p class="delivery-note-body" dir="auto">{{ .Note }}</p>
+</section>
+{{ end }}
+{{ if and .HasNote (eq .Status "new") }}<p class="delivery-no-auto muted">{{ T "delivery.note.no_auto" }}</p>{{ end }}
+{{ end }}
+
+{{ define "delivery_lines" }}
+{{ if .ShownLines }}
+<ul class="delivery-lines">{{ range .ShownLines }}{{ template "delivery_line" . }}{{ end }}</ul>
+{{ if .MoreLines }}<details class="delivery-more" data-panel="more-{{ .ID }}"><summary>{{ TM "delivery.more_items_plural" "count" (len .MoreLines) }}</summary>
+<ul class="delivery-lines">{{ range .MoreLines }}{{ template "delivery_line" . }}{{ end }}</ul></details>{{ end }}
+{{ end }}
+{{ end }}
+
+{{ define "delivery_line" }}
+<li class="delivery-line"><span class="delivery-qty" dir="ltr">{{ .Qty }}×</span> <span class="delivery-line-name">{{ .Name }}</span>
+  {{ if .Modifiers }}<ul class="delivery-mods">{{ range .Modifiers }}<li>{{ if gt .Qty 1 }}<span dir="ltr">{{ .Qty }}×</span> {{ end }}{{ .Name }}</li>{{ end }}</ul>{{ end }}
+  {{ if .Note }}<div class="delivery-note delivery-line-note" data-testid="delivery-line-note"><span class="delivery-note-heading">{{ T "delivery.line_note" }}</span> <span class="delivery-note-body" dir="auto">{{ .Note }}</span></div>{{ end }}
+</li>
+{{ end }}
+
+{{ define "delivery_state_lines" }}
+{{ if .LateCancel }}<p class="delivery-alert" data-testid="delivery-late-cancel"><span aria-hidden="true">⚠</span> {{ T "delivery.late_cancel" }}</p>{{ end }}
+{{ if .RejectReasonKey }}<p class="muted">{{ TM "delivery.reject.reason_label" "reason" (T .RejectReasonKey) }}</p>{{ end }}
+{{ if .Sending }}<p class="delivery-sending" data-testid="delivery-sending"><span class="channel-order-status" data-status="pending">{{ T "delivery.action.sending" }}</span>
+  {{ if .NotAnswering }}<span class="delivery-not-answering" data-testid="delivery-not-answering"><span aria-hidden="true">⚠</span> {{ T "delivery.platform.not_answering" }} {{ T "delivery.contact_platform" }}</span>{{ end }}</p>{{ end }}
+{{ if eq .Writeback "failed" }}<p class="delivery-alert" data-testid="delivery-writeback-failed"><span aria-hidden="true">⚠</span> {{ T "delivery.attention.writeback_failed" }} {{ T "delivery.contact_platform" }}</p>{{ end }}
+{{ if .Refused }}<p class="delivery-alert" data-testid="delivery-refused"><span aria-hidden="true">✕</span> {{ T "delivery.action.refused" }}{{ if eq .Refused.Code "window_expired" }} {{ T "delivery.err.window_expired" }}{{ end }} {{ T "delivery.contact_platform" }}</p>{{ end }}
+{{ end }}
+
+{{ define "delivery_actions" }}
+{{ $id := .ID }}
+{{ if .ReadOnly }}{{ if not .Ended }}<p class="muted delivery-main-only" data-testid="delivery-main-only">{{ T "delivery.main_only" }}</p>{{ end }}
+{{ else if and .Blocked (not .Ended) }}<p class="delivery-alert" data-testid="delivery-blocked"><span aria-hidden="true">⚠</span> {{ T "delivery.err.actions_blocked" }}</p>
+{{ else }}
+<div class="delivery-actions">
+  {{ if .Can.accept }}<button type="button" class="btn primary delivery-btn" data-delivery-action="accept" hx-post="/ui/delivery/orders/{{ $id }}/actions" hx-vals='{{ jsonVals "action" "accept" "prep_minutes" .DefaultMinutes }}' hx-target="#delivery-msg-{{ $id }}" hx-swap="innerHTML"><span class="delivery-accept-long">{{ TM "delivery.action.accept" "minutes" .DefaultMinutes }}</span><span class="delivery-accept-short">{{ T "delivery.action.accept_short" }}</span></button>{{ end }}
+  {{ if .Can.preparing }}<button type="button" class="btn delivery-btn" data-delivery-action="preparing" hx-post="/ui/delivery/orders/{{ $id }}/actions" hx-vals='{{ jsonVals "action" "preparing" }}' hx-target="#delivery-msg-{{ $id }}" hx-swap="innerHTML">{{ T "delivery.action.start" }}</button>{{ end }}
+  {{ if .Can.ready }}<button type="button" class="btn primary delivery-btn" data-delivery-action="ready" hx-post="/ui/delivery/orders/{{ $id }}/actions" hx-vals='{{ jsonVals "action" "ready" }}' hx-target="#delivery-msg-{{ $id }}" hx-swap="innerHTML">{{ T "delivery.action.ready" }}</button>{{ end }}
+  {{ if and .Can.collected (eq .Status "ready") }}<button type="button" class="btn primary delivery-btn" data-delivery-action="collected" hx-post="/ui/delivery/orders/{{ $id }}/actions" hx-vals='{{ jsonVals "action" "collected" }}' hx-target="#delivery-msg-{{ $id }}" hx-swap="innerHTML">{{ T "delivery.action.collected" }}</button>{{ end }}
+  {{ if and .RetryAction (ne .RetryAction "reject") }}<button type="button" class="btn delivery-btn" data-delivery-action="retry" hx-post="/ui/delivery/orders/{{ $id }}/actions" hx-vals='{{ if eq .RetryAction "accept" }}{{ jsonVals "action" "accept" "prep_minutes" .DefaultMinutes }}{{ else if eq .RetryAction "prep_time" }}{{ jsonVals "action" "prep_time" "prep_minutes" .DefaultMinutes }}{{ else }}{{ jsonVals "action" .RetryAction }}{{ end }}' hx-target="#delivery-msg-{{ $id }}" hx-swap="innerHTML">{{ T "delivery.action.retry" }}</button>{{ end }}
+  {{ if or .Can.accept .Can.prep_time }}{{ template "delivery_time_panel" . }}{{ end }}
+  {{ if .Can.reject }}
+  <details class="delivery-panel delivery-panel-reject" data-panel="reject-{{ $id }}">
+    <summary class="btn delivery-btn delivery-btn-reject" data-delivery-action="reject-open"><span aria-hidden="true">✕</span> {{ T "delivery.action.reject" }}</summary>
+    <div class="delivery-panel-body" role="group" aria-labelledby="delivery-reject-h-{{ $id }}">
+      <p id="delivery-reject-h-{{ $id }}" class="delivery-panel-title">{{ T "delivery.reject.title" }}</p>
+      <p class="muted">{{ T "delivery.reject.final" }}</p>
+      <div class="delivery-chips">
+        {{ range .RejectReasons }}<button type="button" class="btn delivery-btn" data-delivery-reason="{{ . }}" hx-post="/ui/delivery/orders/{{ $id }}/actions" hx-vals='{{ jsonVals "action" "reject" "reason" . }}' hx-target="#delivery-msg-{{ $id }}" hx-swap="innerHTML">{{ T (printf "delivery.reject.%s" .) }}</button>{{ end }}
+      </div>
+      <button type="button" class="btn delivery-btn-text" data-panel-close>{{ T "delivery.action.back" }}</button>
+    </div>
+  </details>
+  {{ end }}
+</div>
+{{ end }}
+{{ end }}
+
+{{ define "delivery_time_panel" }}
+{{ $id := .ID }}{{ $cur := .DefaultMinutes }}
+{{ $act := "prep_time" }}{{ if .Can.accept }}{{ $act = "accept" }}{{ end }}
+<details class="delivery-panel" data-panel="time-{{ $id }}">
+  <summary class="btn delivery-btn-text" data-delivery-action="time-open">{{ T "delivery.action.change_time" }}</summary>
+  <div class="delivery-panel-body" role="group">
+    <div class="delivery-chips">
+      {{ range .Presets }}<button type="button" class="btn delivery-btn" aria-pressed="{{ if eq . $cur }}true{{ else }}false{{ end }}" data-delivery-preset="{{ . }}" hx-post="/ui/delivery/orders/{{ $id }}/actions" hx-vals='{{ jsonVals "action" $act "prep_minutes" . }}' hx-target="#delivery-msg-{{ $id }}" hx-swap="innerHTML">{{ TM "delivery.action.minutes" "minutes" . }}</button>{{ end }}
+    </div>
+    <form class="delivery-stepper" data-stepper data-min="1" data-max="{{ .MaxMinutes }}" data-label-pattern="{{ if eq $act "accept" }}{{ T "delivery.action.accept" }}{{ else }}{{ T "delivery.action.minutes" }}{{ end }}" hx-post="/ui/delivery/orders/{{ $id }}/actions" hx-target="#delivery-msg-{{ $id }}" hx-swap="innerHTML">
+      <input type="hidden" name="action" value="{{ $act }}">
+      <input type="hidden" name="prep_minutes" value="{{ $cur }}" data-stepper-value>
+      <button type="button" class="btn delivery-btn" data-step="-5">{{ T "delivery.action.minutes_minus" }}</button>
+      <button type="submit" class="btn primary delivery-btn" data-stepper-label>{{ if eq $act "accept" }}{{ TM "delivery.action.accept" "minutes" $cur }}{{ else }}{{ TM "delivery.action.minutes" "minutes" $cur }}{{ end }}</button>
+      <button type="button" class="btn delivery-btn" data-step="5">{{ T "delivery.action.minutes_plus" }}</button>
+    </form>
+    <button type="button" class="btn delivery-btn-text" data-panel-close>{{ T "delivery.action.back" }}</button>
+  </div>
+</details>
+{{ end }}
+
+{{ define "delivery_ended" }}
+<li class="delivery-ended-item" data-order-id="{{ .ID }}" data-testid="delivery-ended">
+  <span dir="ltr">{{ .OrderNumber }}</span> <span class="muted">{{ .PluginKey }}</span>
+  <span class="channel-order-status" data-status="{{ .Status }}">{{ T .StatusKey }}</span>
+  {{ template "delivery_state_lines" . }}
+  <button type="button" class="btn delivery-btn-text" data-delivery-dismiss="{{ .ID }}">{{ T "delivery.action.dismiss" }}</button>
+</li>
+{{ end }}
+
+{{/* A kitchen display row (ux.md Q4): the shared list's five columns, no
+     Accept/Reject (accepting is front of house). The kitchen needs the note,
+     so it shows here, boxed, never in an attribute. */}}
+{{ define "delivery_kds_row" }}
+<tr id="delivery-row-{{ .ID }}" class="delivery-kds-row{{ if .LateCancel }} is-cancelled{{ end }}" data-testid="delivery-kds-row" data-order-id="{{ .ID }}">
+  <td><span class="order-no-board" dir="ltr">{{ .OrderNumber }}</span> <span class="muted">{{ .PluginKey }}</span>
+    {{ if eq .Service "delivery" }}<span class="channel-order-status">{{ T "delivery.service.delivery" }}</span>{{ else if eq .Service "collection" }}<span class="channel-order-status">{{ T "delivery.service.collection" }}</span>{{ end }}</td>
+  <td>{{ template "delivery_facts" . }}</td>
+  <td><span class="channel-order-status" data-status="{{ .Status }}">{{ T .StatusKey }}</span></td>
+  <td>{{ template "delivery_note_box" . }}{{ template "delivery_lines" . }}{{ template "delivery_state_lines" . }}</td>
+  <td>
+    {{ if .ReadOnly }}<p class="muted">{{ T "delivery.main_only" }}</p>
+    {{ else if .Blocked }}<p class="delivery-alert"><span aria-hidden="true">⚠</span> {{ T "delivery.err.actions_blocked" }}</p>
+    {{ else }}
+    <div class="btn-actions">
+      {{ if .Can.preparing }}<button type="button" class="btn delivery-btn" data-delivery-action="preparing" hx-post="/ui/delivery/orders/{{ .ID }}/actions" hx-vals='{{ jsonVals "action" "preparing" }}' hx-target="#delivery-msg-{{ .ID }}" hx-swap="innerHTML">{{ T "delivery.action.start" }}</button>{{ end }}
+      {{ if .Can.ready }}<button type="button" class="btn primary delivery-btn" data-delivery-action="ready" hx-post="/ui/delivery/orders/{{ .ID }}/actions" hx-vals='{{ jsonVals "action" "ready" }}' hx-target="#delivery-msg-{{ .ID }}" hx-swap="innerHTML">{{ T "delivery.action.ready" }}</button>{{ end }}
+    </div>
+    {{ end }}
+    <span id="delivery-msg-{{ .ID }}" class="delivery-msg" aria-live="polite"></span>
+  </td>
+</tr>
+{{ end }}

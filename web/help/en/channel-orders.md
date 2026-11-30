@@ -6,7 +6,7 @@ order: 16
 public: true
 summary: "Orders taken on your web shop or marketplaces and recorded on this till: what was ordered, how it is progressing and what it did to your stock."
 routes: [/channel-orders, /channel-orders/{id}]
-keywords: [delivery order, delivery platform, collection, kitchen, rejected, preparing, ready, collected, online orders, web shop, webshop, marketplace, channel, shopify, order number, refund, restock, stock, not a sale, accept, pick, pack, ship, tracking, cancel, discount, discount code, promotion, campaign]
+keywords: [delivery order, delivery platform, delivery board, new delivery order, countdown, accept by, chime, sound, mute, pickup code, kitchen display, collection, kitchen, rejected, preparing, ready, collected, online orders, web shop, webshop, marketplace, channel, shopify, order number, refund, restock, stock, not a sale, accept, pick, pack, ship, tracking, cancel, discount, discount code, promotion, campaign]
 ---
 
 # Online orders
@@ -29,12 +29,42 @@ Orders taken on your web shop or marketplaces and recorded on this till: what wa
 
 Orders from a food delivery platform appear in the same list, marked **Delivery** or **Collection** on the order. They follow their own steps: **New**, then **Accepted** or **Rejected**, then **Preparing**, **Ready** and **Collected**. An order can also be **Cancelled** by the platform.
 
-- The order shows the time by which the platform wants it accepted, the chosen options under each item, and any note from the customer. Read the note before you accept: it can be an allergy. A note is shown as plain text only.
-- The customer's note may contain personal and health information, so this till erases it for you: it is blanked 24 hours after the order is finished (the shop can set 1 to 72 hours, never more), or, for an order that never finishes, 14 days after it arrived (a scheduled order: 72 hours after its start time). The till does this on its own clock, also when it starts up, so a till that was switched off clears the note when it is next switched on. The order, its items and totals stay; only the note goes. An order still open is never blanked early. Copies in a till backup, or old data the storage has not yet overwritten, can outlive the blanking, so do not promise a customer that every trace is gone.
+### The delivery board
+
+When this till has delivery orders, **Online orders** shows two links at the top: **All orders** (the list above) and **Delivery**, the delivery board. Anyone signed in to the till can open the board; the list of all orders stays with the people who may see Reports.
+
+- The board has four columns: **New**, **Preparing**, **Ready** and **Collected**. An accepted order waits in **Preparing** until someone taps **Start preparing**; you can also go straight to **Order ready**. A collected order stays 20 minutes, then moves to **Ended** under the board with the cancelled, rejected and expired orders. **Dismiss** hides one from this screen.
+- On a narrow screen the columns are stacked; tap a column's name to open or close it.
+- **Accept.** A new order has a big **Accept, ready in 20 min** button (the minutes come from the order or your shop's preparation time). One tap accepts it. **Change time** opens 15, 20, 30 and 45 minutes, and **5 minutes less** / **5 minutes more** with an accept button showing the chosen time. On an accepted order, **Change time** sends the new preparation time to the platform.
+- **Reject.** **Reject** opens four reasons: **Too busy**, **Item unavailable**, **Closing early** and **Other**. Tapping a reason rejects the order at once: it is sent to the platform and cannot be undone. **Back** closes the reasons without rejecting.
+- **Countdown.** A new order shows how long is left to accept it, from the platform's deadline. The time comes from the cloud, so a wrong clock on this till does not change it. Under a minute it says **Less than a minute left**. At the end it says **Time is up**: you can still try **Accept**, and if the platform says no the order shows **The platform no longer accepts this order**. An order with no deadline says **Accept as soon as you can**.
+- **Ready and handed over.** **Order ready** moves the order to **Ready**, where the pickup code the courier or customer quotes is shown large. **Handed over** marks it collected.
+- **Sending.** After a tap the order shows **Sending…** until the platform has it. If that takes more than a minute it says **The platform is not answering**: contact the platform through its own app. If the platform refuses, the order says **Not accepted by the platform** with **Try again**.
+- **Scheduled orders** show **Starts at** and their start time; **Start preparing** appears when it is due.
+
+### The alert at the top of every screen
+
+When a delivery order waits for an answer, a strip appears at the top of every till screen, including the sale screen: **New delivery order** (or how many are waiting), the platform and order number of the one closest to its deadline, the countdown, **Has note** if the customer left a note, and **Open**, which takes you to that order on the board. It never covers the screen and never stops a sale. The note itself is never shown in the strip.
+
+- The till chimes when a new order arrives and again every 20 seconds while one waits (every 8 seconds under a minute). **Mute** silences it until the next new order. **Sound for new orders** on the board turns the chime off or on for this till (managers). If the screen has not been touched since it started, the browser may block sound: tap **Tap to turn on sound**.
+- If this till has not heard from the cloud for about 10 minutes, the strip says **Delivery orders may not reach this till** with when it last heard, even when no order waits, and the board says the till is offline. Orders cannot arrive and your answers wait until it reconnects; the platform can still expire an order meanwhile, so check the platform's own app.
+- On an additional till the board and strip are view-only and say **Answer delivery orders on the main till**.
+
+### Customer notes
+
+- A note from the customer is shown in a red box above the items, before anything else, so it is read first. Item notes are shown under their item. A new order with a note also says **Never accepted automatically: a person must read this note.** The till never guesses what a note means: read every note yourself, it can be an allergy.
+- The customer's note may contain personal and health information, so this till erases it for you: it is blanked 24 hours after the order is finished (the shop can set 1 to 72 hours, never more), or, for an order that never finishes, 14 days after it arrived (a scheduled order: 72 hours after its start time). The till does this on its own clock, also when it starts up, so a till that was switched off clears the note when it is next switched on. The board then says **Note deleted after 24 h, as the shop retention is set** (with your setting). The order, its items and totals stay; only the note goes. An order still open is never blanked early. Copies in a till backup, or old data the storage has not yet overwritten, can outlive the blanking, so do not promise a customer that every trace is gone.
 - If the customer's data is erased while an order is still open, the order is closed first and says **Order withdrawn**, then the note is erased.
-- If the platform cancels an order after the kitchen has started, the order says **Cancelled after cooking started** so you know the food may already be made.
+
+### Kitchen display
+
+Accepted delivery orders also appear on every kitchen display, above the till's own orders, with the note and items and the **Start preparing** and **Order ready** buttons. New orders never reach the kitchen screen: accepting is done at the front.
+
+### Other cases
+
+- If the platform cancels an order after you accepted it, the order says **The platform cancelled this after you accepted. Stop preparing unless told otherwise.** (and, on the order's own page, **Cancelled after cooking started**).
 - If an item on a delivery order is not in your catalogue, this till rejects the order for you and says so on the order, and your stock is not changed.
-- Delivery orders are not till sales and take nothing from the drawer. The fulfilment buttons above are for web shop orders; delivery orders are accepted, rejected and moved on from the delivery screens.
+- Delivery orders are not till sales and take nothing from the drawer. The fulfilment buttons above are for web shop orders; delivery orders are answered on the delivery board.
 
 ## Notes
 
