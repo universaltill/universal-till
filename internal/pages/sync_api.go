@@ -1207,26 +1207,24 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 
 		// ut-docs#5074 M6: what this till had sent its main till, read before
 		// the identity (and with it the push cursor) is cleared.
-		pushedUpTo, _, _ := d.Settings.Get(r.Context(), "sync.push_cursor")
-		if err := data.NewSettingsRepo(d.Db).PromoteReplica(r.Context()); err != nil {
+		adopted, err := promoteReplicaNow(r.Context(), d, actorID)
+		if err != nil {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "sync.error.server", "sync_api", err)
 			return
 		}
-		// ut-docs#5074 M6: this till's read-only copy of the shop's sales
-		// becomes its record (no stock, voucher or receipt-counter
-		// movement); a no-op when the copy was never on.
-		adopted := adoptSalesMirrorOnPromote(r.Context(), d, actorID, pushedUpTo)
-		// ut-docs#2753: no longer a replica, so no main till vouches for it.
-		enroll.ForgetReplicaVouch()
-		resolveReplicaSyncProblems()
 		now := time.Now().UTC().Format(time.RFC3339)
 		if elev.Outcome == elevated {
 			_ = posRepo.InsertAuditElevated(r.Context(), nil, actorID, elev.ActorID, "till", "-", "till_promoted", nil, now, "")
 		} else {
 			_ = posRepo.InsertAudit(r.Context(), nil, actorID, "till", "-", "till_promoted", nil, now, "")
 		}
+		// ADR-0234 section 10: a Local shop's handover is logged with its
+		// date and time like the cloud's, and a German till tells the owner
+		// the TSE card moves with the main.
+		logMainChange(r.Context(), d, time.Now().UTC(), actorID, reasonLocalPromote, "", ownDeviceID(r.Context(), d), 0)
 		fmt.Fprintf(w, `<span>✓ %s</span>`, httpx.T(locale, "tills.promoted"))
 		writeAdoptionNote(w, locale, adopted)
+		fmt.Fprint(w, tseGuidanceHTML(r.Context(), d, locale))
 	})
 
 	// Replica side (manager): join a primary. Enrols, downloads the full

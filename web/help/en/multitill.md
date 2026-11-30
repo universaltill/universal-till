@@ -174,6 +174,14 @@ If a joined till's data is restored from a phone or iCloud backup, comes along i
 3. A restarted main till normally comes back on the same port, so this should be rare — although the router can still give it a new network address, which the search in step 2 handles. If the chip stays, check that the main till is switched on and connected to the same network as this till.
 4. Join again only if the main till was reinstalled or replaced. Joining copies the whole shop from the main till again and replaces what is on this till. Sales, no-sale opens and cleared baskets that have not reached a main till yet (the sync chip in the side rail shows a count of queued sales) are sent to the new main till first, under their own receipt numbers, and once more when the till restarts to finish the join; if they cannot be sent, the join stops and nothing on this till changes — back it up (Settings → Backups → Back up now) and try again. In cloud or both report retention, the join also waits until the cloud has every day close of this till. Then revoke this till on the main till's **Other tills** section, and on this till use **Join an existing shop** on the Tills page, as in step 3 of "How to use it".
 
+## Handing the main till to another till
+
+When the shop owner makes another till the main till on my.universaltill.com, the main role moves in one step. A till follows it by itself only if **tills.main_handover_enabled** is switched on for that till (it is **off** until the owner switches it on). A till that was a follower and is now the designated main promotes itself in place; the old main till stops recording as the main till at once, points at the new one and keeps selling and keeping its sales. Nothing is deleted and every sale keeps the Till ID of the till that made it. Each change of the main till is written to the audit log with its date and time (action **fiscal_main_change**).
+
+A shop without a cloud account (Local) hands over on the till itself: on the till that should become the main, use **Promote this till** (see above). The same log entry is written.
+
+**German shops with a hardware TSE:** the TSE memory card works in one till only. Move it into the new main till and switch at a quiet time; the old main till stops signing at once. The screen after **Promote this till** repeats this. In Germany you report the new recording system to the tax office first, then take the old one out of use, within one month. This is a reminder, not tax advice.
+
 ## Removing a till
 
 Remove ("revoke") a joined till when it was sold, broken or lost, or before you join it to the shop again.

@@ -844,6 +844,9 @@ var PerTillSettingPrefixes = []string{
 	"registers.auto_retire_", "registers.retired_auto_notice",
 	// ut-docs#7098: whether THIS main till offers "Remove from the list" (default off).
 	"tills.cloud_remove_enabled",
+	// ADR-0234 section 11 (ut-docs#7374): whether THIS till follows the
+	// cloud's main-till designation (default off; the owner switches it).
+	"tills.main_handover_enabled",
 	"sync.", "printer.", "display.", "reports.eod_", FiscalPendingSignRetriesSettingsKey, AutoUpdateLastAttemptSettingsKey,
 	// ut-docs#2738: this replica's follow bookkeeping (full keys, like the
 	// one above). sync.main_version, the main till's pinged version, is
