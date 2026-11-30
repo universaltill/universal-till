@@ -56,6 +56,8 @@ when no uninstalled plugin is loaded.
   ./internal/db/plugindb/` and the concurrent test `-race -count=20` pass;
   no legitimate path refused (fresh reinstall incl. plugins without a db
   block, failed-uninstall undo, upgrade, rollback).
-- `go test ./internal/plugins/`, `go vet`, gofmt, `golangci-lint` on the
+- `internal/plugins`: CI `test-heavy (internal/plugins)` green on
+  `9317d113` (the local run hit the 10-minute default test timeout on this
+  4-CPU box, no assertion failure). `go vet`, gofmt, `golangci-lint` on the
   package (0 issues), guards data-access, fixed-dates, core-neutral,
   mail-addresses, ci-tests-sandboxed.
