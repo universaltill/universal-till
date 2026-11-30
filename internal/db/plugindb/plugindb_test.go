@@ -487,7 +487,9 @@ func TestPruneLeavesForeignDirectoriesAndOtherPluginsAlone(t *testing.T) {
 func TestSameDayUninstallTwiceKeepsBoth(t *testing.T) {
 	m, _ := newMgr(t)
 	for i := 0; i < 2; i++ {
-		if _, err := m.Open(ctx, "p", Options{}); err != nil {
+		// An install step (here MigrateForInstall without the Restore a real
+		// reinstall runs first) lifts the post-uninstall refusal (#7239).
+		if _, err := m.MigrateForInstall(ctx, "p", "", "1.0.0", Options{Migrations: migs()}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := m.UninstallRetained("p", 0, ""); err != nil {
