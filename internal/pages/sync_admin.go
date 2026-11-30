@@ -1329,7 +1329,7 @@ func convergePluginSet(ctx context.Context, d *common.Deps, rows []data.PluginSy
 			// ADR-0169: a plugin that runs in the cloud (type `channel`) can
 			// never be installed on a till, so there is nothing to follow —
 			// not a failure to retry every tick.
-			if errors.Is(err, plugins.ErrCloudHostedPlugin) {
+			if errors.Is(err, plugins.ErrCloudHostedPlugin) || errors.Is(err, plugins.ErrTestOnlyPlugin) {
 				logging.L().Infof("plugin sync: %s (%s) runs in the cloud, not on a till — nothing to follow", row.PluginName, row.ListingID)
 				if preAdopted {
 					if derr := statusStore.DeleteListing(ctx, row.ListingID, row.PluginID); derr != nil {
