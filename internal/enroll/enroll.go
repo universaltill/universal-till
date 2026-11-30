@@ -40,6 +40,7 @@ import (
 	"net/url"
 	"os"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -98,6 +99,31 @@ const RegisterBlockedUntilKey = "marketplace.device_register_blocked_until"
 // lazy path stays quiet until an operator action; a successful register clears
 // it. Device-local like the block above ("marketplace.device_" prefix).
 const keyRegisterKeyRefused = "marketplace.device_register_key_refused"
+
+// T4 (ut-docs#7097, AC10): a copied data folder keeps the device live for ever,
+// so the device_live block would be re-armed again and again. After
+// maxRegisterRearms the till stops and says it is in use on two machines.
+// Per-till state under the never-synced till_identity. prefix.
+const (
+	keyRegisterRearms = "till_identity.register_rearms"
+	keyInUseElsewhere = "till_identity.in_use_elsewhere_at"
+	maxRegisterRearms = 3
+	keyRefusedHoldFor = 24 * time.Hour
+)
+
+// InUseElsewhere: this till's identity is live on another machine (a copied
+// data folder) and the till stopped re-arming. Local only.
+func InUseElsewhere(ctx context.Context, kv Settings) bool {
+	v, _, err := kv.Get(ctx, keyInUseElsewhere)
+	return err == nil && strings.TrimSpace(v) != ""
+}
+
+// keyRefusedHolds: the key-refused hold is in force for keyRefusedHoldFor, then
+// the till tries once more (a changed key or a fixed cloud heals itself).
+func keyRefusedHolds(ctx context.Context, kv Settings) bool {
+	at := KeyRefusedAt(ctx, kv)
+	return !at.IsZero() && time.Since(at) < keyRefusedHoldFor
+}
 
 // StoreCountrySettingsKey is the settings.key a shop's chosen country lives
 // under (ADR-0026 setup wizard). Duplicated from
@@ -435,6 +461,14 @@ var ErrUpdateNeeded = errors.New("the cloud asked for a key proof this till cann
 // main or standalone till, and Reconnect only to a registered one.
 var ErrReconnectUnavailable = errors.New("this till cannot reconnect or start a new shop this way")
 
+// ErrReconnectOtherShop: the cloud answered a Reconnect for a different shop
+// than the one the till asked to rejoin. Not a cloud code, so it is no
+// *RegisterHTTPError; nothing was persisted (ut-docs#6424 T1).
+var ErrReconnectOtherShop = errors.New("reconnect: the cloud answered for a different shop than the one this till asked to rejoin")
+
+// IsReconnectOtherShop reports whether err is ErrReconnectOtherShop.
+func IsReconnectOtherShop(err error) bool { return errors.Is(err, ErrReconnectOtherShop) }
+
 // keyRefusedError: the cloud knows another key for this device and refused the
 // signed proof (or the till has no key to sign with).
 type keyRefusedError struct{ cause error }
@@ -465,6 +499,12 @@ func IsStoreNotReusable(err error) bool {
 
 // IsRateLimited: the cloud's limiter answered 429. Not a block.
 func IsRateLimited(err error) bool { return httpCode(err, http.StatusTooManyRequests, "") }
+
+// IsServerError: the cloud answered with a 5xx (it was reached, it failed).
+func IsServerError(err error) bool {
+	var he *RegisterHTTPError
+	return errors.As(err, &he) && he.Status >= 500
+}
 
 // KeyRefusedAt is when the cloud refused this till's key proof; zero when it
 // has not (or the value is unreadable). Local only.
@@ -511,6 +551,7 @@ func noteRegisterOutcome(ctx context.Context, kv Settings, err error) {
 		if serr := kv.Set(ctx, keyRegisterBlockedUntil, usable.UTC().Format(time.RFC3339)); serr != nil {
 			logging.L().Warnf("enrolment: persist register block: %v", serr)
 		}
+		noteRearm(ctx, kv)
 		return
 	}
 	if IsKeyRefused(err) {
@@ -520,12 +561,28 @@ func noteRegisterOutcome(ctx context.Context, kv Settings, err error) {
 		return
 	}
 	if err == nil {
-		for _, key := range []string{keyRegisterBlockedUntil, keyRegisterKeyRefused} {
+		for _, key := range []string{keyRegisterBlockedUntil, keyRegisterKeyRefused, keyRegisterRearms, keyInUseElsewhere} {
 			if v, _, gerr := kv.Get(ctx, key); gerr == nil && v != "" {
 				if serr := kv.Set(ctx, key, ""); serr != nil {
 					logging.L().Warnf("enrolment: clear %s: %v", key, serr)
 				}
 			}
+		}
+	}
+}
+
+// noteRearm counts a device_live re-arm and, past maxRegisterRearms, records
+// the two-machines state.
+func noteRearm(ctx context.Context, kv Settings) {
+	v, _, _ := kv.Get(ctx, keyRegisterRearms)
+	n, _ := strconv.Atoi(strings.TrimSpace(v))
+	n++
+	if err := kv.Set(ctx, keyRegisterRearms, strconv.Itoa(n)); err != nil {
+		logging.L().Warnf("enrolment: persist register re-arm count: %v", err)
+	}
+	if n > maxRegisterRearms && !InUseElsewhere(ctx, kv) {
+		if err := kv.Set(ctx, keyInUseElsewhere, time.Now().UTC().Format(time.RFC3339)); err != nil {
+			logging.L().Warnf("enrolment: persist in-use-elsewhere state: %v", err)
 		}
 	}
 }
@@ -650,13 +707,18 @@ func Reconnect(ctx context.Context, cfg *config.Config, kv Settings) (Status, er
 	return CurrentStatus(), err
 }
 
-// StartAsNewStore is "Register as a new shop" (ADR-0116 D6, ut-docs#5145): the
-// identity wipe of pairing (new device id, token and store cleared), then a
-// first-time register. The wipe comes first and is not undone when the register
-// fails: the till is then in the ordinary not-registered state (an explicit operator registration
-// works), which is what the operator was told. Local sales data is untouched.
+// StartAsNewStore is "Register as a new shop" (ADR-0116 D6, ut-docs#5145,
+// ut-docs#6424): the cloud is asked first. The register goes out under a fresh
+// device id the till has not saved; only on a 2xx does the till do the identity
+// wipe of pairing (the id and the new shop's credential replace the old ones)
+// and report the left shop. On any other answer, a network failure or a
+// cancelled ctx, nothing local changed: the old identity, its lock-out marks
+// and its off-site backup key are exactly as they were. The attempt slot is
+// held from before the send until after the commit. Local sales data is never
+// touched.
 func StartAsNewStore(ctx context.Context, cfg *config.Config, kv Settings) (Status, error) {
-	if Effective(cfg).Marketplace.EndpointURL == "" {
+	m := Effective(cfg).Marketplace
+	if m.EndpointURL == "" {
 		return CurrentStatus(), ErrNotConfigured
 	}
 	if err := reconnectGate(ctx, kv); err != nil {
@@ -666,18 +728,53 @@ func StartAsNewStore(ctx context.Context, cfg *config.Config, kv Settings) (Stat
 		return CurrentStatus(), fmt.Errorf("%w: %w", ErrAttemptBusy, ctx.Err())
 	}
 	defer releaseAttempt()
-	oldStore := resetIdentityForPair(ctx, kv, false, "till-"+uuid.NewString())
-	for _, key := range []string{keyRegisterBlockedUntil, keyRegisterKeyRefused} {
-		if err := kv.Set(ctx, key, ""); err != nil {
+	// Re-check now the slot is ours: the till may have changed while we waited
+	// (e.g. healed by the ADR-0222 recover), and must not move shops then.
+	if err := reconnectGate(ctx, kv); err != nil {
+		return CurrentStatus(), err
+	}
+	name := shopName(ctx, cfg, kv)
+	if name == "" {
+		return CurrentStatus(), ErrStoreUnnamed
+	}
+	candidate := "till-" + uuid.NewString()
+	// No noteRegisterOutcome: its block marks would describe a device id the
+	// till never adopted.
+	res, err := registerSend(ctx, m, name, kv, "", candidate)
+	if err != nil {
+		return CurrentStatus(), err
+	}
+	// The cloud said yes: never half-adopt it because the caller went away.
+	commit := context.WithoutCancel(ctx)
+	oldStore := resetIdentityForPair(commit, kv, false, candidate)
+	for _, key := range []string{keyRegisterBlockedUntil, keyRegisterKeyRefused, keyRegisterRearms, keyInUseElsewhere} {
+		if err := kv.Set(commit, key, ""); err != nil {
 			logging.L().Warnf("enrolment: new shop: clear %s: %v", key, err)
 		}
 	}
-	st, err := registerLocked(ctx, cfg, kv, "")
-	// The till chose to leave the old shop: its off-site backup key file goes
-	// whether or not the register worked (ADR-0199 D2, ut-docs#6612).
-	storeLeft(oldStore, st.StoreID)
-	return st, err
+	adoptRegistered(commit, kv, m, candidate, res)
+	// The till left the old shop: its off-site backup key file goes now, not
+	// before the cloud accepted the new one (ADR-0199 D2, ut-docs#6612).
+	storeLeft(oldStore, res.storeID)
+	var keyErr error
+	if m.PublicKey == "" {
+		mu.RLock()
+		haveKey := cur.PublicKey != ""
+		mu.RUnlock()
+		if !haveKey {
+			keyErr = fetchSigningKey(commit, m.EndpointURL, kv)
+		}
+	}
+	if keyErr != nil {
+		return CurrentStatus(), fmt.Errorf("%w: %w", ErrNewShopKeyLater, keyErr)
+	}
+	return CurrentStatus(), nil
 }
+
+// ErrNewShopKeyLater: StartAsNewStore adopted the new shop, but the follow-up
+// signing-key fetch failed. The till IS in the new shop; callers treat this as
+// success and the key is fetched again later.
+var ErrNewShopKeyLater = errors.New("enroll: registered as a new shop, signing key fetch failed")
 
 // Init loads (or creates) this till's marketplace identity, fills the empty
 // cfg.Marketplace fields from it, and — when the till is not yet enrolled and
@@ -752,6 +849,7 @@ func Init(ctx context.Context, cfg *config.Config, kv Settings, wg *sync.WaitGro
 
 	// Startup fill: explicit (env) values win, the persisted identity fills
 	// the gaps. Safe to mutate cfg here — the server hasn't started yet.
+	setApprovalReportKV(kv)
 	m := &cfg.Marketplace
 	// ut-docs#5127: once per start, in the background, offline-safe. Runs
 	// after the startup fill below on the same config copy.
@@ -900,10 +998,14 @@ func EnsureRegistered(ctx context.Context, cfg *config.Config, kv Settings) conf
 		if registrationStopped(ctx, kv) {
 			return Effective(cfg)
 		}
+		// ut-docs#7097 (AC9): a restored till never auto-registers as a new shop.
+		if RestoredState(ctx, kv) {
+			return Effective(cfg)
+		}
 		// ut-docs#5145: the cloud said this device was in use recently; the
 		// lazy path stays quiet until usable_from (a deliberate operator
 		// action still tries). Local read, so the till never waits on it.
-		if !RegisterBlockedUntil(ctx, kv).IsZero() || !KeyRefusedAt(ctx, kv).IsZero() {
+		if !RegisterBlockedUntil(ctx, kv).IsZero() || keyRefusedHolds(ctx, kv) || InUseElsewhere(ctx, kv) {
 			return Effective(cfg)
 		}
 		// Still waits for a real shop name (ut-docs#4272, unchanged for this
@@ -1074,7 +1176,28 @@ func register(ctx context.Context, m config.MarketplaceConfig, storeName string,
 	mu.RLock()
 	deviceID := cur.DeviceID
 	mu.RUnlock()
+	res, err := registerSend(ctx, m, storeName, kv, expectStoreID, deviceID)
+	if err != nil {
+		return err
+	}
+	adoptRegistered(ctx, kv, m, deviceID, res)
+	return nil
+}
 
+// registerResult is what a 2xx register answer carries, held back until the
+// caller decides to adopt it (adoptRegistered).
+type registerResult struct {
+	storeID, merchantID, token string
+	termsSent                  string // the terms version this request carried; "" when none
+}
+
+// registerSend is the HTTP half of register: it POSTs /v1/stores/register as
+// deviceID (including the key_required retry and the other-shop check) and
+// writes no enrolment state: no identity in kv or memory, no markers (it may
+// read kv and the signing-key cache, and log). Register
+// as a new shop relies on that to stay undoable until the cloud said yes
+// (ut-docs#6424).
+func registerSend(ctx context.Context, m config.MarketplaceConfig, storeName string, kv Settings, expectStoreID, deviceID string) (registerResult, error) {
 	var region, country string
 	if v, _, err := kv.Get(ctx, StoreCountrySettingsKey); err == nil {
 		region = regionForCountry(v)
@@ -1151,34 +1274,34 @@ func register(ctx context.Context, m config.MarketplaceConfig, storeName string,
 	}
 	resp, err := send(akObj)
 	if err != nil {
-		return err
+		return registerResult{}, err
 	}
 	defer func() { resp.Body.Close() }()
 	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		he := newRegisterHTTPError(resp.StatusCode, strings.TrimSpace(string(body)))
 		if resp.StatusCode != http.StatusConflict || he.Code != ReregisterChallengeRequiredCode {
-			return he
+			return registerResult{}, he
 		}
 		// ut-docs#5145: the cloud holds a key for this device and wants it
 		// proven. Sign the challenge it handed out (only that) and try once
 		// more; a second key_required is final.
 		challenge, ok := challengeOf(he.Body)
 		if !ok {
-			return fmt.Errorf("%w: %w", ErrUpdateNeeded, he)
+			return registerResult{}, fmt.Errorf("%w: %w", ErrUpdateNeeded, he)
 		}
 		if akObj == nil {
-			return &keyRefusedError{cause: he} // no key to prove with
+			return registerResult{}, &keyRefusedError{cause: he} // no key to prove with
 		}
 		sig, serr := approvalkey.Shared().SignReregister(deviceID, challenge)
 		if serr != nil {
-			return &keyRefusedError{cause: he}
+			return registerResult{}, &keyRefusedError{cause: he}
 		}
 		proofObj := map[string]any{"kid": akObj["kid"], "public_key": akObj["public_key"], "pop": akObj["pop"],
 			"reregister": map[string]string{"challenge": challenge, "sig": sig}}
 		resp2, err := send(proofObj)
 		if err != nil {
-			return err
+			return registerResult{}, err
 		}
 		resp.Body.Close()
 		resp = resp2
@@ -1186,9 +1309,9 @@ func register(ctx context.Context, m config.MarketplaceConfig, storeName string,
 			body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 			he2 := newRegisterHTTPError(resp.StatusCode, strings.TrimSpace(string(body)))
 			if resp.StatusCode == http.StatusConflict && he2.Code == ReregisterChallengeRequiredCode {
-				return &keyRefusedError{cause: he2}
+				return registerResult{}, &keyRefusedError{cause: he2}
 			}
-			return he2
+			return registerResult{}, he2
 		}
 	}
 	var envelope struct {
@@ -1199,11 +1322,11 @@ func register(ctx context.Context, m config.MarketplaceConfig, storeName string,
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&envelope); err != nil {
-		return fmt.Errorf("decode register response: %w", err)
+		return registerResult{}, fmt.Errorf("decode register response: %w", err)
 	}
 	d := envelope.Data
 	if d.StoreID == "" || d.Token == "" {
-		return fmt.Errorf("register response missing store_id or token")
+		return registerResult{}, fmt.Errorf("register response missing store_id or token")
 	}
 	if d.MerchantID == "" {
 		d.MerchantID = d.StoreID
@@ -1212,21 +1335,27 @@ func register(ctx context.Context, m config.MarketplaceConfig, storeName string,
 	// A cloud that ignored expect_store_id (older build, failed device lookup)
 	// may answer with a different store; never adopt it.
 	if expectStoreID != "" && d.StoreID != expectStoreID {
-		return &RegisterHTTPError{Status: http.StatusConflict, Code: StoreNotReusableCode,
-			Body: "the cloud answered for a different shop than the one this till asked to rejoin"}
+		return registerResult{}, ErrReconnectOtherShop
 	}
 
+	return registerResult{storeID: d.StoreID, merchantID: d.MerchantID, token: d.Token, termsSent: termsSent}, nil
+}
+
+// adoptRegistered is the local half of register: it persists and adopts the
+// identity a 2xx register answered with, for deviceID, which the caller has
+// already made the till's own.
+func adoptRegistered(ctx context.Context, kv Settings, m config.MarketplaceConfig, deviceID string, res registerResult) {
 	log := logging.L()
-	if termsSent != "" {
+	if res.termsSent != "" {
 		// The cloud now has the acceptance (ut-docs#4792): no resend needed.
-		if err := markTermsSent(ctx, kv, termsSent); err != nil {
+		if err := markTermsSent(ctx, kv, res.termsSent); err != nil {
 			log.Warnf("enrolment: persist terms sent marker: %v", err)
 		}
 	}
 	for key, value := range map[string]string{
-		keyStoreID:          d.StoreID,
-		keyMerchantID:       d.MerchantID,
-		keyToken:            d.Token,
+		keyStoreID:          res.storeID,
+		keyMerchantID:       res.merchantID,
+		keyToken:            res.token,
 		keyEnrolledAt:       time.Now().UTC().Format(time.RFC3339),
 		keyDeviceRegistered: deviceID, // /stores/register recorded this till as device #1
 	} {
@@ -1238,16 +1367,15 @@ func register(ctx context.Context, m config.MarketplaceConfig, storeName string,
 	// (anonymous) register; an operator-initiated one clears the mark.
 	setAutoRegistered(ctx, kv, isAnonymousRegister(ctx))
 	mu.Lock()
-	cur.StoreID = d.StoreID
-	cur.MerchantID = d.MerchantID
-	cur.Token = d.Token
-	displayStoreID = d.StoreID
+	cur.StoreID = res.storeID
+	cur.MerchantID = res.merchantID
+	cur.Token = res.token
+	displayStoreID = res.storeID
 	mu.Unlock()
-	log.Infof("enrolment: till registered with marketplace as %s (device %s)", d.StoreID, deviceID)
+	log.Infof("enrolment: till registered with marketplace as %s (device %s)", res.storeID, deviceID)
 	// ut-docs#5127: pin the approval key if the register body's copy was not
 	// taken (an older cloud ignores it). Background, never blocks.
 	kickApprovalKeyReport(context.WithoutCancel(ctx), m, nil)
-	return nil
 }
 
 // ClaimInfo is a freshly minted store claim code plus where to redeem it.
@@ -1342,11 +1470,20 @@ func ClaimCode(ctx context.Context, cfg *config.Config) (ClaimInfo, error) {
 
 // Device is one till registered under this store (the fleet).
 type Device struct {
-	DeviceID  string `json:"device_id"`
+	DeviceID string `json:"device_id"`
+	// TillID is the till's own id on its shop network (the local tills.id),
+	// as the till reported it to the account. The device id is the till's
+	// marketplace identity and never equals it; the page joins the two lists
+	// on TillID. Empty when the till never reported one (ut-docs#7057).
+	TillID    string `json:"till_id,omitempty"`
 	Name      string `json:"name"`
 	Version   string `json:"version"`
 	FirstSeen string `json:"first_seen"`
 	LastSeen  string `json:"last_seen"`
+	// Role is the till's role as the account records it ("main",
+	// "additional" or "satellite"). Optional: older clouds do not send it,
+	// and then no role mismatch is ever raised (ut-docs#7057).
+	Role string `json:"role,omitempty"`
 }
 
 // Fleet fetches every till device registered under this till's store from the

@@ -107,6 +107,15 @@ var baseFuncs = template.FuncMap{
 	// accountlinkoutallowed is false on those channels too: the claim code is
 	// text only, never a link or QR (ut-docs#6401).
 	"accountlinkoutallowed": func() bool { return AccountLinkOutAllowed() },
+	// bdihost escapes an already-translated sentence and wraps each literal
+	// host name in <bdi>, so it keeps its direction inside an RTL sentence
+	// (ut-docs#7304 L7).
+	"bdihost": func(sentence, host string) template.HTML {
+		if host == "" {
+			return template.HTML(template.HTMLEscapeString(sentence))
+		}
+		return template.HTML(strings.ReplaceAll(template.HTMLEscapeString(sentence), template.HTMLEscapeString(host), "<bdi>"+template.HTMLEscapeString(host)+"</bdi>"))
+	},
 	// storechannel is the install channel name (build constant, ADR-0194).
 	"storechannel":  func() string { return string(buildinfo.CurrentChannel()) },
 	"latestversion": func() string { return updates.Current().Latest },
@@ -1184,6 +1193,12 @@ func FuncsFor(locale string) template.FuncMap {
 		}
 		return FormatMoneyDisplay(cents, locale)
 	}
+	// {{ printfBDI (T "key") (money .Total) }}: like printf for ONE %s, with
+	// both parts HTML-escaped and the argument isolated in <bdi>, so an amount
+	// cannot reorder inside RTL text (ut-docs#6755).
+	funcs["printfBDI"] = func(format, arg string) template.HTML {
+		return template.HTML(fmt.Sprintf(template.HTMLEscapeString(format), "<bdi>"+template.HTMLEscapeString(arg)+"</bdi>"))
+	}
 	// {{ moneyIn .Total .Currency }}: an amount that carries its own ISO 4217
 	// code (a channel order placed in another currency than the till's),
 	// formatted by that code's minor unit and symbol (ut-docs#4768).
@@ -1499,6 +1514,8 @@ func PaymentMethodKey(id string) (key string, ok bool) {
 		return "tender.cash", true
 	case "card":
 		return "tender.card", true
+	case "card_external": // ut-docs#6755: the shop's own terminal
+		return "tender.card_external", true
 	case "voucher":
 		return "tender.voucher", true
 	case "gift":
@@ -1545,13 +1562,29 @@ var renderFiles = []string{
 	// already staged from an earlier visit) both need this exact markup,
 	// so it's a partial riding along here rather than duplicated inline.
 	"ui/partials/backup_restore_staged.html",
+	// design-B S7: the Plugins page banner for secrets to enter again after a restore.
+	"ui/partials/restored_secrets_banner.html",
+	// ut-docs#6332 S7: the shop-type tile group (setup step 5 + Settings pick
+	// step) and the Settings/Menu undo banner are included by file name.
+	"ui/partials/shop_type_tiles.html",
+	"ui/partials/shop_type_panel.html",
+	"ui/partials/shop_type_undo_banner.html",
+	"ui/partials/template_offer.html",
 	// ut-docs#1060: same reasoning again — GET /ui/settings/window-mode-status's
 	// own htmx poll response AND settings.html's page render both need this
 	// exact markup, so it's a partial riding along here too.
 	"ui/partials/window_mode_status.html",
 	// ut-docs#2742: same reasoning — GET /ui/tills/roster's 10 s poll and
-	// tills.html's own page render both need this exact roster markup.
+	// the Other tills section's own render both need this exact roster markup.
 	"ui/partials/tills_roster.html",
+	"ui/partials/tills_network_key.html",
+	"ui/partials/tills_tab_add.html",
+	"ui/partials/tills_section_others.html",
+	"ui/partials/tills_section_old.html",
+	"ui/partials/tills_pin_panel.html",
+	"ui/partials/tills_tab_readers.html",
+	"ui/partials/tills_tab_settings.html",
+	"ui/partials/tills_tab_this.html",
 	// ut-docs#1950: items.html's own content template includes this by its
 	// {{ define "items_rail" }} name (same as help_topic.html/help_nav.html
 	// above) — riding along here is what lets that work through the plain
@@ -1700,11 +1733,19 @@ func RenderPartial(tplPath string, data any) http.HandlerFunc {
 
 		writePageTitleHeader(w, data)
 		locale := ResolveLocale(w, r)
-		t := template.Must(ClonedTemplate("httpx.RenderPartial:"+page, filepath.Base(page), withTranslateMode(FuncsFor(locale), r), page))
+		files := append([]string{page}, partialDeps[page]...)
+		t := template.Must(ClonedTemplate("httpx.RenderPartial:"+page, filepath.Base(page), withTranslateMode(FuncsFor(locale), r), files...))
 		if err := t.Execute(w, data); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
 	}
+}
+
+// partialDeps names the partials a standalone-rendered partial includes by
+// {{ template }}: RenderPartial parses only the one file otherwise.
+// ut-docs#7173: the live roster's Revoke uses the inline PIN panel.
+var partialDeps = map[string][]string{
+	"ui/partials/tills_roster.html": {"ui/partials/tills_pin_panel.html"},
 }
 
 // RenderContentFragment renders just the "content" define block of a full

@@ -155,6 +155,7 @@ func TestRun_DemoOnWithoutMarkerRefusesToStart(t *testing.T) {
 
 func TestRun_DemoOffOnFlaggedDatabaseRefusesToStart(t *testing.T) {
 	dataDir := t.TempDir()
+	seedMigratedDB(t, dataDir) // ut-docs#7275: boot, not migration, is under test
 	seed, err := db.Open(filepath.Join(dataDir, "unitill-pos.db"))
 	if err != nil {
 		t.Fatalf("seed db: %v", err)
@@ -171,6 +172,7 @@ func TestRun_DemoOffOnFlaggedDatabaseRefusesToStart(t *testing.T) {
 // refuses to start with UT_AUTH=off (ADR-0113 §1.9), straight from Run.
 func TestRun_DemoWithAuthOffRefusesToStart(t *testing.T) {
 	dataDir := t.TempDir()
+	seedMigratedDB(t, dataDir) // ut-docs#7275: boot, not migration, is under test
 	seed, err := db.Open(filepath.Join(dataDir, "unitill-pos.db"))
 	if err != nil {
 		t.Fatalf("seed db: %v", err)
@@ -196,6 +198,7 @@ func TestRun_DemoWithAuthOffRefusesToStart(t *testing.T) {
 func TestRun_DemoBootFailureExitsInsteadOfRecoveryMode(t *testing.T) {
 	dataDir := t.TempDir()
 	dbPath := filepath.Join(dataDir, "unitill-pos.db")
+	seedMigratedDB(t, dataDir) // ut-docs#7275: boot, not migration, is under test
 	seed, err := db.Open(dbPath)
 	if err != nil {
 		t.Fatalf("seed Open: %v", err)

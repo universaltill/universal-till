@@ -1,0 +1,98 @@
+{{/* ut-docs#7108: answer to tips.suggest.ask. A suggestion only: "Use" fills
+     the record-a-payout form (worker + amount), the manager confirms or edits
+     and presses Record. Nothing is written here. */}}
+{{ if or .Rows .Unmapped }}
+<div class="card" id="tips-suggest-card">
+  <p class="muted">{{ T "reports.tips.suggest_title" }} ({{ .From }} – {{ .To }})</p>
+  <table class="table">
+    <tbody>
+      {{ range .Rows }}
+      <tr>
+        <td>{{ .Name }}</td>
+        <td style="text-align:end">{{ money .AmountMinor }}</td>
+        <td><button type="button" class="btn secondary" data-tips-use data-cashier="{{ .CashierID }}" data-minor="{{ .AmountMinor }}" data-plain="{{ .Plain }}">{{ T "reports.tips.suggest_use" }}</button></td>
+      </tr>
+      {{ end }}
+      {{ range .Unmapped }}
+      <tr>
+        <td>{{ .Label }}</td>
+        <td style="text-align:end">{{ money .AmountMinor }}</td>
+        <td class="muted">{{ T "reports.tips.suggest_unmapped" }}
+          <button type="button" class="btn secondary" data-tips-payee data-label="{{ .Label }}" data-minor="{{ .AmountMinor }}" data-plain="{{ .Plain }}" data-confirm-q="{{ T "reports.tips.payee_confirm" }}" data-reused="{{ T "reports.tips.payee_reused" }}" data-confirm-ok="{{ T "reports.tips.payee_create_ok" }}" data-failed="{{ T "reports.tips.payee_failed" }}">{{ T "reports.tips.payee_create" }}</button>
+          <span class="error tips-payee-error" role="alert" data-tips-payee-error hidden></span>
+          <span class="muted" role="status" data-tips-payee-note hidden></span></td>
+      </tr>
+      {{ end }}
+    </tbody>
+  </table>
+</div>
+<script>
+(function () {
+  var card = document.getElementById('tips-suggest-card');
+  if (!card) return;
+  function fill(sel, amt, b) {
+    sel.value = b.getAttribute('data-cashier');
+    amt.value = b.getAttribute('data-plain');
+    amt.dispatchEvent(new Event('input', { bubbles: true }));
+    amt.focus();
+  }
+  // msg null clears; '' shows the generic "not created" text. Never silent:
+  // a manager who pressed Create must see why the form was not filled.
+  function payeeError(b, msg) {
+    var el = b.parentNode.querySelector('[data-tips-payee-error]');
+    if (!el) return;
+    el.hidden = msg === null;
+    el.textContent = msg === null ? '' : (String(msg).trim() || b.getAttribute('data-failed'));
+  }
+  card.addEventListener('click', function (ev) {
+    var pb = ev.target.closest('[data-tips-payee]');
+    var sel0 = document.querySelector('#tips-record-form select[name=cashier_id]');
+    var amt0 = document.getElementById('tips-amount');
+    if (pb && sel0 && amt0) {
+      // Core creates the payout-only user on the manager's confirmation
+      // (ut-docs#7247); the plugin never does.
+      var label = pb.getAttribute('data-label');
+      UT.confirm(pb.getAttribute('data-confirm-q').replace('%s', function () { return label; }), { opener: pb, ok: pb.getAttribute('data-confirm-ok') }).then(function (yes) {
+        if (!yes) return;
+        fetch('/api/reports/tips-payees', { method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: 'label=' + encodeURIComponent(label) })
+          .then(function (r) {
+            if (r.ok) return r.json();
+            // A refusal carries the till's own translated sentence (for
+            // example "create the payee on the main till").
+            return r.text().then(function (t) { payeeError(pb, r.status < 500 ? t : ''); return null; });
+          })
+          .then(function (j) {
+            if (!j || !j.data) return;
+            payeeError(pb, null);
+            // An existing payee was reused: say so, so a manager who meant a
+            // different person with the same name can stop before paying.
+            var note = pb.parentNode.querySelector('[data-tips-payee-note]');
+            if (note) {
+              note.hidden = j.data.created !== false;
+              note.textContent = j.data.created === false ? pb.getAttribute('data-reused').replace('%s', function () { return j.data.name; }) : '';
+            }
+            var o = sel0.querySelector('option[value="' + j.data.id + '"]');
+            if (!o) { o = document.createElement('option'); o.value = j.data.id; o.textContent = j.data.name; sel0.appendChild(o); }
+            pb.setAttribute('data-cashier', j.data.id);
+            fill(sel0, amt0, pb);
+          })
+          .catch(function () { payeeError(pb, ''); });
+      });
+      return;
+    }
+    var b = ev.target.closest('[data-tips-use]');
+    if (!b) return;
+    var sel = sel0, amt = amt0;
+    if (!sel || !amt) return;
+    sel.value = b.getAttribute('data-cashier');
+    amt.value = b.getAttribute('data-plain');
+    amt.dispatchEvent(new Event('input', { bubbles: true }));
+    amt.focus();
+  });
+})();
+</script>
+{{ else }}
+<p class="muted" id="tips-suggest-empty">{{ T "reports.tips.suggest_none" }}</p>
+{{ end }}

@@ -26,7 +26,7 @@ func (r *AuthRepo) ListUserViewRows(ctx context.Context) ([]UserViewRow, error) 
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT id, display_name, is_active
 		FROM users
-		WHERE id != 'system'
+		WHERE id != 'system' AND role != 'payee'
 		ORDER BY display_name COLLATE NOCASE, id`)
 	if err != nil {
 		return nil, fmt.Errorf("list user view rows: %w", err)

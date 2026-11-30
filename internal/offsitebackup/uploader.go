@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/credheal"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/db"
 	"github.com/universaltill/universal-till/internal/enroll"
@@ -350,6 +351,7 @@ func (u *Uploader) ensureKey(ctx context.Context) ([]byte, int, error) {
 		return nil, 0, err
 	}
 	u.noteBlocked(ctx, state.EscrowBlocked)
+	u.noteHeld(ctx, state.InCloud)
 	cloudHas := state.Generation != nil && *state.Generation > 0
 	switch {
 	case !have && cloudHas:
@@ -408,6 +410,9 @@ func (u *Uploader) register(ctx context.Context, dek []byte, gen int) error {
 		put.DEKB64 = base64.StdEncoding.EncodeToString(dek)
 	}
 	err := u.Cloud.PutKey(ctx, put)
+	if err == nil && put.DEKB64 != "" {
+		u.noteHeld(ctx, true)
+	}
 	var ae *APIError
 	if errors.As(err, &ae) && ae.Status == 409 {
 		switch ae.Code {
@@ -520,6 +525,16 @@ func (u *Uploader) EnterSavedKey(ctx context.Context, text string) error {
 	return nil
 }
 
+// noteHeld records whether the cloud holds a wrapped copy of the key, so the
+// card never says "only on this till" while one exists (ut-docs#7200).
+func (u *Uploader) noteHeld(ctx context.Context, held bool) {
+	if held {
+		_ = u.Settings.Set(ctx, data.OffsiteCopyHeldKey, "1")
+	} else {
+		_ = u.Settings.Delete(ctx, data.OffsiteCopyHeldKey)
+	}
+}
+
 func (u *Uploader) noteBlocked(ctx context.Context, blocked bool) {
 	if blocked {
 		_ = u.Settings.Set(ctx, data.OffsiteEscrowBlockedKey, "1")
@@ -538,6 +553,9 @@ func (u *Uploader) syncEscrow(ctx context.Context, dek []byte, gen int, st KeySt
 			return
 		}
 		err := u.Cloud.PutKey(ctx, KeyPut{Generation: gen, DEKB64: base64.StdEncoding.EncodeToString(dek), Fingerprint: Fingerprint(dek)})
+		if err == nil {
+			u.noteHeld(ctx, true)
+		}
 		var ae *APIError
 		if errors.As(err, &ae) && ae.Status == 409 && ae.Code == "escrow_blocked" {
 			u.noteBlocked(ctx, true)
@@ -564,6 +582,7 @@ func (u *Uploader) ApplyKeyChoice(ctx context.Context) error {
 		return err
 	}
 	u.noteBlocked(ctx, st.EscrowBlocked)
+	u.noteHeld(ctx, st.InCloud)
 	if st.Generation == nil || *st.Generation != gen || st.Fingerprint == nil || *st.Fingerprint != Fingerprint(dek) {
 		return nil // not registered yet (or needs linking): the round deals with it
 	}
@@ -573,6 +592,9 @@ func (u *Uploader) ApplyKeyChoice(ctx context.Context) error {
 			return nil
 		}
 		err := u.Cloud.PutKey(ctx, KeyPut{Generation: gen, DEKB64: base64.StdEncoding.EncodeToString(dek), Fingerprint: Fingerprint(dek)})
+		if err == nil {
+			u.noteHeld(ctx, true)
+		}
 		var ae *APIError
 		if errors.As(err, &ae) && ae.Status == 409 && ae.Code == "escrow_blocked" {
 			u.noteBlocked(ctx, true) // the card says: turned off by the owner on my.
@@ -754,11 +776,19 @@ func (u *Uploader) record(ctx context.Context, now time.Time, err error) error {
 		return ctx.Err()
 	}
 	var ae *APIError
-	if errors.As(err, &ae) && ae.Code == "device_revoked" && (ae.Reason == "" || finalRevokeReasons[ae.Reason]) {
+	if errors.As(err, &ae) && ae.Code == "device_revoked" && finalRevokeReasons[ae.Reason] {
 		// ADR-0199 D2: this till left the shop for good; its key file goes.
+		// Only a reason that says so (ADR-0222 T3): a device_revoked with no
+		// reason, or a healable one (store_deleted, pair_abandoned), may still
+		// come back, and a till that heals needs its shop key.
 		u.Keys.DeleteForStore(u.storeID())
 	}
 	if errors.As(err, &ae) {
+		// ADR-0222: a 401 with an envelope code is evidence for the heal
+		// engine (it probes before it acts).
+		if ae.Status == 401 {
+			credheal.Report(credheal.Signal{Source: "backup", Code: ae.Code, Reason: ae.Reason})
+		}
 		if reason, ok := credentialRefusal(ae); ok {
 			stamp := now.UTC().Format(time.RFC3339)
 			since, _, _ := u.Settings.Get(ctx, data.OffsiteFailingSinceKey)
@@ -793,6 +823,19 @@ func (u *Uploader) record(ctx context.Context, now time.Time, err error) error {
 	}
 	u.fail(ctx, now, err)
 	return nil
+}
+
+// ClearCredentialRefusal ends a wait that exists only because the cloud refused
+// this till's credential (a heal gave it a new one). It leaves any other wait
+// (a key to link, the owner's approval) alone and reports whether it cleared.
+func (u *Uploader) ClearCredentialRefusal(ctx context.Context) bool {
+	v, _, _ := u.Settings.Get(ctx, data.OffsiteRefusedReasonKey)
+	if !credentialReasons[strings.TrimSpace(v)] {
+		return false
+	}
+	_ = u.Settings.Delete(ctx, data.OffsiteRefusedReasonKey)
+	_ = u.Settings.Delete(ctx, data.OffsiteNextAttemptAtKey)
+	return true
 }
 
 // finalRevokeReasons are the device_revoked reasons that cannot be undone:

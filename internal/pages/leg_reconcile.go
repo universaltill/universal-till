@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
@@ -50,6 +51,15 @@ type LegReconcileResult struct {
 //     a refund and never a re-send here: money may never have moved, or the
 //     provider may already have paid it out.
 //
+// Each unknown/asked/reversing leg is decided under tapLegInFlight (its request
+// id); one a live check or settle holds is skipped untouched and the next boot
+// decides it (ut-docs#7039). A captured tap leg is guarded the same way (the
+// live settle leaves its journal captured): one whose attempt a manager already
+// recorded as charged, no sale (approved/charged_no_sale) is closed
+// (warned/tap_charged_no_sale then resolved/attempt_settled) instead of listed;
+// any other captured tap leg is listed as before. A captured non-tap leg's guard is released before the
+// provider reversal.
+//
 // Rows already warned, reverse_failed or terminal are not touched, so a second
 // boot does nothing. Errors are logged, never returned to boot or checkout.
 func ReconcilePaymentLegs(ctx context.Context, d *common.Deps, startedAt time.Time) LegReconcileResult {
@@ -66,11 +76,11 @@ func ReconcilePaymentLegs(ctx context.Context, d *common.Deps, startedAt time.Ti
 		}
 		switch row.State {
 		case data.LegCaptured:
+			// Guarded for its attempt read and journal append, but released
+			// before any provider call, which a guard must never span (ut-docs#7039).
 			reconcileCaptured(ctx, d, row, &res)
-		case data.LegUnknown, data.LegAsked:
-			reconcileDoubtfulLeg(ctx, d, repo, row, &res)
-		default:
-			warnLeg(ctx, repo, row, &res)
+		default: // unknown, asked, reversing
+			reconcileGuarded(ctx, d, repo, row, &res)
 		}
 	}
 	if res != (LegReconcileResult{}) {
@@ -78,6 +88,32 @@ func ReconcilePaymentLegs(ctx context.Context, d *common.Deps, startedAt time.Ti
 	}
 	return res
 }
+
+// reconcileGuarded decides one unknown/asked/reversing leg under the live
+// settle's guard (tapLegInFlight, the authorize request id; ut-docs#7039): the
+// attempt read and the journal append are one decision, as in the resolve
+// handlers. A key held by a check or settle right now is skipped untouched;
+// the next boot decides it.
+func reconcileGuarded(ctx context.Context, d *common.Deps, repo *data.PaymentLegJournalRepo, row data.LegEntry, res *LegReconcileResult) {
+	if !tapLegInFlight.acquire(row.RequestID) {
+		logging.L().Infof("payment legs: authorize_request_id %s is being checked or settled right now; left %s, the next start decides (ut-docs#7039)", row.RequestID, row.State)
+		return
+	}
+	defer tapLegInFlight.release(row.RequestID)
+	if row.State == data.LegReversing {
+		if reconcileDecisionHook != nil {
+			reconcileDecisionHook(row.RequestID)
+		}
+		warnLeg(ctx, repo, row, res)
+		return
+	}
+	reconcileDoubtfulLeg(ctx, d, repo, row, res)
+}
+
+// reconcileDecisionHook is a test seam, nil in production: called while the
+// guard is held, after any attempt read and before the journal append, so a
+// test can assert the key is still held mid-decision (ut-docs#7039).
+var reconcileDecisionHook func(requestID string)
 
 // attemptDecided: the tap attempt under the leg's request id is settled and
 // nothing is left to do at the provider for the journal (ut-docs#7027).
@@ -96,8 +132,12 @@ func attemptDecided(a data.PaymentAttempt) bool {
 // any doubt, is warned as before (ut-docs#7027). An attempt row under the
 // leg's request id marks a tap/phone leg (ADR-0136 9.5): only CollectTap
 // writes payment_attempts today; a new attempt writer must revisit this.
+// Caller holds tapLegInFlight(row.RequestID).
 func reconcileDoubtfulLeg(ctx context.Context, d *common.Deps, repo *data.PaymentLegJournalRepo, row data.LegEntry, res *LegReconcileResult) {
 	a, found, err := data.NewPaymentAttemptRepo(d.Db).Get(ctx, row.RequestID)
+	if reconcileDecisionHook != nil {
+		reconcileDecisionHook(row.RequestID)
+	}
 	if err != nil {
 		logging.L().Warnf("payment legs: could not read the tap payment for authorize_request_id %s: %v; listed for a manager (ut-docs#7027)", row.RequestID, err)
 		warnLeg(ctx, repo, row, res)
@@ -126,7 +166,11 @@ func reconcileDoubtfulLeg(ctx context.Context, d *common.Deps, repo *data.Paymen
 func warnLeg(ctx context.Context, repo *data.PaymentLegJournalRepo, row data.LegEntry, res *LegReconcileResult) {
 	was := row.State
 	row.State, row.Reason = data.LegWarned, data.LegReasonRestart
-	if err := repo.Append(ctx, row); err != nil && !errors.Is(err, data.ErrLegJournalTransition) {
+	if err := repo.Append(ctx, row); err != nil {
+		if errors.Is(err, data.ErrLegJournalTransition) {
+			logging.L().Infof("payment legs: authorize_request_id %s changed during boot reconciliation; left as it is (ut-docs#7039)", row.RequestID)
+			return
+		}
 		logging.L().Warnf("payment legs: could not record warned for authorize_request_id %s: %v (ut-docs#6653)", row.RequestID, err)
 		return
 	}
@@ -143,12 +187,28 @@ func reconcileCaptured(ctx context.Context, d *common.Deps, row data.LegEntry, r
 		}
 		return
 	}
+	// The live settle leaves a captured journal leg alone and settles only the
+	// attempt, so the attempt read and the journal append below are one decision
+	// under its guard (ut-docs#7039). Released before any provider call.
+	if !tapLegInFlight.acquire(row.RequestID) {
+		logging.L().Infof("payment legs: authorize_request_id %s is being checked or settled right now; left %s, the next start decides (ut-docs#7039)", row.RequestID, row.State)
+		return
+	}
+	var once sync.Once
+	release := func() { once.Do(func() { tapLegInFlight.release(row.RequestID) }) }
+	defer release()
 	// A payment_attempts row under the request id is proof of a tap; otherwise
 	// the method's plugin entry decides. No tap shown and a read failed: leave
 	// it captured (never reverse on doubt).
-	_, attFound, attErr := data.NewPaymentAttemptRepo(d.Db).Get(ctx, row.RequestID)
+	att, attFound, attErr := data.NewPaymentAttemptRepo(d.Db).Get(ctx, row.RequestID)
 	_, isTap, plugErr := tapEntryErr(ctx, d, row.MethodID)
+	if reconcileDecisionHook != nil {
+		reconcileDecisionHook(row.RequestID)
+	}
 	switch {
+	case attErr == nil && attFound && attemptChargedNoSaleRecorded(att):
+		closeRecordedChargedTap(ctx, d, row, att, res)
+		return
 	case attFound || isTap:
 		warnChargedTap(ctx, d, row, res)
 		return
@@ -157,6 +217,7 @@ func reconcileCaptured(ctx context.Context, d *common.Deps, row data.LegEntry, r
 		logging.L().Warnf("card payment captured and never became a sale — method %q, amount %d %s, authorize_request_id %s: the till could not tell whether it is a tap payment, so it is left as it is and not refunded; the next start decides again (ADR-0136 Decision 9, ut-docs#7028)", row.MethodID, row.AmountMinor, row.Currency, row.RequestID)
 		return
 	}
+	release() // a guard never spans the provider call
 	leg := legFromRow(row)
 	// The send is not cancelled with the boot pass: once it starts it runs to
 	// the plugin's own call timeout, like a live reversal (ut-docs#6805).
@@ -165,6 +226,38 @@ func reconcileCaptured(ctx context.Context, d *common.Deps, row data.LegEntry, r
 		return
 	}
 	res.Reversed++
+}
+
+// attemptChargedNoSaleRecorded: a manager already recorded this tap attempt as
+// charged, no sale (approved/charged_no_sale, resolveChargedNoSale). Only that
+// state closes a captured tap leg: core confirmed the charge (ADR-0136 9.5), so
+// a resolved_not_charged/cancelled/declined attempt on a captured leg is a
+// contradiction that must stay listed, never hide a confirmed charge
+// (ut-docs#7039). attemptDecided is wider and is for unknown/asked legs only.
+func attemptChargedNoSaleRecorded(a data.PaymentAttempt) bool {
+	return a.State == data.AttemptApproved && a.Reason == data.AttemptReasonChargedNoSale
+}
+
+// closeRecordedChargedTap closes a captured tap leg whose attempt a manager
+// already recorded as charged, no sale (warned/tap_charged_no_sale then
+// resolved/attempt_settled, one transaction): the decision is on the attempt,
+// so nothing is listed, and a listed row would invite a second refund
+// (ut-docs#7039). On any other append error the leg stays captured and the next
+// start retries. Caller holds tapLegInFlight(row.RequestID).
+func closeRecordedChargedTap(ctx context.Context, d *common.Deps, row data.LegEntry, a data.PaymentAttempt, res *LegReconcileResult) {
+	warned := row
+	warned.State, warned.Reason, warned.At = data.LegWarned, data.LegReasonTapChargedNoSale, time.Time{}
+	resolved := row
+	resolved.State, resolved.Reason, resolved.At = data.LegResolved, data.LegReasonAttemptSettled, time.Time{}
+	switch err := data.NewPaymentLegJournalRepo(d.Db).AppendChain(ctx, row, warned, resolved); {
+	case err == nil:
+		res.Closed++
+		logging.L().Infof("payment leg left captured by the last run — method %q, authorize_request_id %s: a manager already recorded its tap payment as charged, no sale (attempt %s, reason %q); closed, nothing listed (ADR-0136 Decision 9.5, ut-docs#7039)", row.MethodID, row.RequestID, a.State, a.Reason)
+	case errors.Is(err, data.ErrLegJournalTransition):
+		logging.L().Infof("payment legs: authorize_request_id %s changed during boot reconciliation; left as it is (ut-docs#7039)", row.RequestID)
+	default:
+		logging.L().Warnf("payment legs: could not close authorize_request_id %s: %v; it stays captured and the next start retries (ut-docs#7039)", row.RequestID, err)
+	}
 }
 
 // warnChargedTap appends warned/tap_charged_no_sale to a captured tap leg: the
