@@ -1063,6 +1063,13 @@ label:has(> textarea[name="voucher_slip_text"]) textarea { resize: vertical; }
 .x-report-print-msg { flex-basis: 100%; min-block-size: 1.3rem; margin-block-end: .4rem; }
 .x-report-print-msg .error { margin-block: 0; color: var(--danger); }
 .x-report-print-msg .error::before { content: "⚠ "; }
+/* ut-docs#7315: a refused "Create payee and use" on the tips suggestion card.
+   Its cell is td.muted, so without this the refusal had the same grey as the
+   "reused" note beside it. Danger colour plus a mark (not colour alone); the
+   display only applies while shown, so [hidden] still hides it. */
+.tips-payee-error { color: var(--danger); font-weight: 600; }
+.tips-payee-error:not([hidden]) { display: block; margin-block-start: .3rem; }
+.tips-payee-error::before { content: "⚠ "; }
 /* ut-docs#5877: Print slip on a /shifts History row (logical properties only). */
 .shift-slip-row { text-align: end; }
 .shift-slip-row .btn { min-block-size: 44px; min-inline-size: 44px; }
