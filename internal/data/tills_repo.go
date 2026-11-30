@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -35,6 +36,9 @@ type TillRow struct {
 	BearerPrev    bool
 	BearerPending bool
 	RotateDue     bool
+	// DeviceID is the cloud device id the till joined with ("" for a row
+	// enrolled before migration 118, or by a till that sent none).
+	DeviceID string
 }
 
 // Till roles (ut-docs#2781): the values tills.role and
@@ -130,7 +134,7 @@ func (r *TillsRepo) UpdateName(ctx context.Context, id, name string) (bool, erro
 // ListTills returns enrolled tills, newest first.
 func (r *TillsRepo) ListTills(ctx context.Context) ([]TillRow, error) {
 	rows, err := r.db.QueryContext(ctx, `
-SELECT id, name, enrolled_at, COALESCE(last_seen_at, ''), role
+SELECT id, name, enrolled_at, COALESCE(last_seen_at, ''), role, COALESCE(device_id, '')
 FROM tills ORDER BY enrolled_at DESC`)
 	if err != nil {
 		return nil, fmt.Errorf("list tills: %w", err)
@@ -139,7 +143,7 @@ FROM tills ORDER BY enrolled_at DESC`)
 	var out []TillRow
 	for rows.Next() {
 		var t TillRow
-		if err := rows.Scan(&t.ID, &t.Name, &t.EnrolledAt, &t.LastSeenAt, &t.Role); err != nil {
+		if err := rows.Scan(&t.ID, &t.Name, &t.EnrolledAt, &t.LastSeenAt, &t.Role, &t.DeviceID); err != nil {
 			return nil, fmt.Errorf("scan till: %w", err)
 		}
 		out = append(out, t)
@@ -147,24 +151,12 @@ FROM tills ORDER BY enrolled_at DESC`)
 	return out, rows.Err()
 }
 
-// NameTaken reports whether an enrolled replica already uses this name,
-// case-insensitively (ut-docs#1264).
-//
-// The fold is done in Go, deliberately, not as `lower(name) = lower(?)` in
-// SQL (independent review finding): SQLite's built-in lower() only folds
-// ASCII, so the SQL form silently misses "Ünite" vs "ünite" or "Café" vs
-// "CAFÉ" — real collisions on the tr/fa/ar installs this product ships —
-// AND it would disagree with the strings.EqualFold check the enrolment
-// handler applies to the primary's own name, making the same pair of names
-// a duplicate against the primary but not against a sibling. A shop has a
-// handful of tills, so reading the column is cheap.
-func (r *TillsRepo) NameTaken(ctx context.Context, name string) (bool, error) {
-	return r.NameTakenExcept(ctx, name, "")
-}
-
-// NameTakenExcept is NameTaken skipping the row whose id is exceptID (none
+// NameTakenExcept reports whether a name is taken (case-insensitively, as
+// enrolment compares it), skipping the row whose id is exceptID (none
 // when blank): a joined till's synced roster holds its own row, which its
-// own rename must not collide with (ut-docs#3308).
+// own rename must not collide with (ut-docs#3308). The fold is done in Go
+// (strings.EqualFold), not SQL lower(), which only folds ASCII and would miss
+// "Ünite" vs "ünite" on the tr/fa/ar installs.
 func (r *TillsRepo) NameTakenExcept(ctx context.Context, name, exceptID string) (bool, error) {
 	rows, err := r.db.QueryContext(ctx, `SELECT id, name FROM tills`)
 	if err != nil {
@@ -237,4 +229,149 @@ func (r *TillsRepo) DeleteTill(ctx context.Context, id string) error {
 		return fmt.Errorf("delete till: %w", err)
 	}
 	return nil
+}
+
+// SeenWithin reports whether the till was last seen no longer ago than d
+// before now (a till never seen is not).
+func (t TillRow) SeenWithin(now time.Time, d time.Duration) bool {
+	seen, err := time.Parse(time.RFC3339, t.LastSeenAt)
+	return err == nil && now.Sub(seen) <= d
+}
+
+// TillByName finds an enrolled till by name, trimmed and case-insensitive
+// (the same fold NameTaken uses).
+func (r *TillsRepo) TillByName(ctx context.Context, name string) (TillRow, bool, error) {
+	list, err := r.ListTills(ctx)
+	if err != nil {
+		return TillRow{}, false, fmt.Errorf("till by name: %w", err)
+	}
+	for _, t := range list {
+		if strings.EqualFold(strings.TrimSpace(t.Name), strings.TrimSpace(name)) {
+			return t, true, nil
+		}
+	}
+	return TillRow{}, false, nil
+}
+
+// TillByDeviceID finds the enrolled till that joined with deviceID (ut-docs#7097,
+// migration 118). An empty id never matches (rows enrolled earlier hold "").
+func (r *TillsRepo) TillByDeviceID(ctx context.Context, deviceID string) (TillRow, bool, error) {
+	if deviceID == "" {
+		return TillRow{}, false, nil
+	}
+	var id string
+	err := r.db.QueryRowContext(ctx, `SELECT id FROM tills WHERE device_id = ? LIMIT 1`, deviceID).Scan(&id)
+	if err == sql.ErrNoRows {
+		return TillRow{}, false, nil
+	}
+	if err != nil {
+		return TillRow{}, false, fmt.Errorf("till by device id: %w", err)
+	}
+	list, err := r.ListTills(ctx)
+	if err != nil {
+		return TillRow{}, false, fmt.Errorf("till by device id: %w", err)
+	}
+	for _, t := range list {
+		if t.ID == id {
+			return t, true, nil
+		}
+	}
+	return TillRow{}, false, nil
+}
+
+// SetDeviceID records the device id a till joined with. One device id belongs to
+// one till row, the first to claim it: a later row asserting the same id gets
+// none, so a lookup by device id is never ambiguous and a self-asserted id never
+// moves a device id off the till that really holds it (ut-docs#7097 review).
+func (r *TillsRepo) SetDeviceID(ctx context.Context, id, deviceID string) error {
+	if _, err := r.db.ExecContext(ctx, `
+UPDATE tills SET device_id = ? WHERE id = ?
+  AND NOT EXISTS (SELECT 1 FROM tills WHERE device_id = ? AND id <> ?)`, deviceID, id, deviceID, id); err != nil {
+		return fmt.Errorf("set till device id: %w", err)
+	}
+	return nil
+}
+
+// ReplaceEnrolmentDevice moves a till row's device id to the new device after a
+// manager approved "replace this old entry" (ut-docs#7098). It is used ONLY in
+// that approved branch (a self-asserted id never reaches it) and returns the
+// id it replaced so the register link can keep it as superseded_by. An id held
+// by another row is refused and nothing changes.
+func (r *TillsRepo) ReplaceEnrolmentDevice(ctx context.Context, id, newDeviceID string) (oldDeviceID string, err error) {
+	if newDeviceID == "" {
+		return "", nil
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", fmt.Errorf("replace till device id: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(device_id, '') FROM tills WHERE id = ?`, id).Scan(&oldDeviceID); err != nil {
+		return "", fmt.Errorf("replace till device id: %w", err)
+	}
+	var held int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM tills WHERE device_id = ? AND id <> ?`, newDeviceID, id).Scan(&held); err != nil {
+		return "", fmt.Errorf("replace till device id: %w", err)
+	}
+	if held > 0 {
+		return "", fmt.Errorf("replace till device id: held by another till")
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE tills SET device_id = ? WHERE id = ?`, newDeviceID, id); err != nil {
+		return "", fmt.Errorf("replace till device id: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return "", fmt.Errorf("replace till device id: %w", err)
+	}
+	return oldDeviceID, nil
+}
+
+// ErrTillStillLive: the till to replace was seen too recently to be gone.
+var ErrTillStillLive = errors.New("till is still live")
+
+// ReplaceEnrolment re-enrols an existing till on a new device (ut-docs#7057,
+// ut-docs#5058): same till id, name and receipt prefix, a new bearer, the old
+// bearer and its TLS pin gone, in one transaction. An unknown id is an error,
+// and so is a till seen since liveSince: the check is inside the UPDATE, so a
+// device that came back between the caller's look and this write is not
+// taken over (ErrTillStillLive).
+func (r *TillsRepo) ReplaceEnrolment(ctx context.Context, id, bearerHash, role string, liveSince time.Time) error {
+	if !ValidTillRole(role) {
+		return fmt.Errorf("replace enrolment: invalid role %q", role)
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("replace enrolment: begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	now := time.Now().UTC().Format(time.RFC3339)
+	res, err := tx.ExecContext(ctx, `
+UPDATE tills SET bearer_hash = ?, role = ?, bearer_issued_at = ?, bearer_prev_hash = NULL, bearer_prev_expires_at = NULL, last_seen_at = ?
+WHERE id = ? AND (last_seen_at IS NULL OR last_seen_at < ?)`, bearerHash, role, now, now, id, liveSince.UTC().Format(time.RFC3339))
+	if err != nil {
+		return fmt.Errorf("replace enrolment: update: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		var one int
+		if qerr := tx.QueryRowContext(ctx, `SELECT 1 FROM tills WHERE id = ?`, id).Scan(&one); qerr == nil {
+			return ErrTillStillLive
+		}
+		return fmt.Errorf("replace enrolment: till %s not found", id)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM till_tls_pinned WHERE till_id = ?`, id); err != nil {
+		return fmt.Errorf("replace enrolment: clear pin: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("replace enrolment: commit: %w", err)
+	}
+	return nil
+}
+
+// ReceiptPrefixOf returns the receipt prefix a till was granted ("" if none).
+func (r *TillsRepo) ReceiptPrefixOf(ctx context.Context, id string) (string, error) {
+	var p string
+	err := r.db.QueryRowContext(ctx, `SELECT receipt_prefix FROM tills WHERE id = ?`, id).Scan(&p)
+	if err != nil && err != sql.ErrNoRows {
+		return "", fmt.Errorf("receipt prefix of till: %w", err)
+	}
+	return p, nil
 }

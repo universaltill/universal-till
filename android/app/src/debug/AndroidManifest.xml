@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- ut-docs#7327: side-by-side debug build (applicationIdSuffix ".sbs").
+         A distinct launcher label so it is never confused with the shop's
+         real Universal Till; overrides every locale's app_name. -->
+    <application
+        android:label="UT Debug SBS"
+        tools:replace="android:label" />
+</manifest>

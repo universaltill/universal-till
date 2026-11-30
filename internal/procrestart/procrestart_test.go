@@ -5,6 +5,7 @@ import (
 	"errors"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -261,7 +262,7 @@ func TestRestartSkipsWhenExecutableUnknown(t *testing.T) {
 // first.
 func TestRestartUsesRegisteredRestarterInsteadOfReexec(t *testing.T) {
 	reexecd := stubSeams(t)
-	t.Cleanup(func() { SetRestarter(nil); SetBeforeRestart(nil) })
+	t.Cleanup(func() { SetRestarter(nil, nil); SetBeforeRestart(nil) })
 
 	var order []string
 	restarted := make(chan struct{})
@@ -270,7 +271,7 @@ func TestRestartUsesRegisteredRestarterInsteadOfReexec(t *testing.T) {
 		order = append(order, "restarter")
 		close(restarted)
 		return nil
-	})
+	}, nil)
 	if !Supported() || !InProcess() {
 		t.Fatalf("Supported()=%v InProcess()=%v with a restarter registered, want both true", Supported(), InProcess())
 	}
@@ -294,8 +295,8 @@ func TestRestartUsesRegisteredRestarterInsteadOfReexec(t *testing.T) {
 // Clearing the restarter restores the build-tag answer and the re-exec path.
 func TestSetRestarterNilRestoresReexec(t *testing.T) {
 	reexecd := stubSeams(t)
-	SetRestarter(func() error { t.Error("cleared restarter ran"); return nil })
-	SetRestarter(nil)
+	SetRestarter(func() error { t.Error("cleared restarter ran"); return nil }, nil)
+	SetRestarter(nil, nil)
 
 	if got, want := Supported(), execSupportedGOOS(); got != want {
 		t.Fatalf("Supported() after clearing = %v, want %v", got, want)
@@ -311,9 +312,9 @@ func TestSetRestarterNilRestoresReexec(t *testing.T) {
 // A failing restarter is logged, never panicked (same as a re-exec error).
 func TestRestartSurvivesRestarterError(t *testing.T) {
 	stubSeams(t)
-	t.Cleanup(func() { SetRestarter(nil) })
+	t.Cleanup(func() { SetRestarter(nil, nil) })
 	ran := make(chan struct{})
-	SetRestarter(func() error { close(ran); return errors.New("boom") })
+	SetRestarter(func() error { close(ran); return errors.New("boom") }, nil)
 	Restart()
 	select {
 	case <-ran:
@@ -331,4 +332,66 @@ func execSupportedGOOS() bool {
 		return false
 	}
 	return true
+}
+
+// ut-docs#7327 review I2: a restart asked for while the embedding is still
+// booting (restarter not ready) waits, and must not stop the hardware
+// plugins (the beforeRestart hook) until it knows the restart will happen.
+func TestRestartWaitsForReadinessBeforeStoppingPlugins(t *testing.T) {
+	stubSeams(t)
+	oldPoll, oldMax := readyPoll, readyMax
+	readyPoll, readyMax = time.Millisecond, 2*time.Second
+	t.Cleanup(func() {
+		readyPoll, readyMax = oldPoll, oldMax
+		SetRestarter(nil, nil)
+		SetBeforeRestart(nil)
+	})
+	var ready atomic.Bool
+	var mu sync.Mutex
+	var order []string
+	note := func(s string) { mu.Lock(); order = append(order, s); mu.Unlock() }
+	restarted := make(chan struct{})
+	SetBeforeRestart(func(context.Context) { note("hook") })
+	SetRestarter(func() error { note("restarter"); close(restarted); return nil }, func() bool { return ready.Load() })
+
+	Restart()
+	time.Sleep(60 * time.Millisecond)
+	mu.Lock()
+	early := len(order)
+	mu.Unlock()
+	if early != 0 {
+		t.Fatalf("hook/restarter ran %d times before the embedding was ready: %v", early, order)
+	}
+	ready.Store(true)
+	select {
+	case <-restarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the restart never ran after the embedding became ready (dropped)")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(order) != 2 || order[0] != "hook" || order[1] != "restarter" {
+		t.Fatalf("order = %v, want [hook restarter]", order)
+	}
+}
+
+// If the embedding never becomes ready the restart is abandoned WITHOUT
+// stopping the plugins.
+func TestRestartNeverReadyDoesNotStopPlugins(t *testing.T) {
+	stubSeams(t)
+	oldPoll, oldMax := readyPoll, readyMax
+	readyPoll, readyMax = time.Millisecond, 30*time.Millisecond
+	t.Cleanup(func() {
+		readyPoll, readyMax = oldPoll, oldMax
+		SetRestarter(nil, nil)
+		SetBeforeRestart(nil)
+	})
+	var hooked atomic.Bool
+	SetBeforeRestart(func(context.Context) { hooked.Store(true) })
+	SetRestarter(func() error { t.Error("restarter ran although never ready"); return nil }, func() bool { return false })
+	Restart()
+	time.Sleep(150 * time.Millisecond)
+	if hooked.Load() {
+		t.Fatal("plugins were stopped for a restart that never happened")
+	}
 }
