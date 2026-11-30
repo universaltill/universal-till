@@ -1049,6 +1049,19 @@ jobs:
         run: echo "::warning::DOCS_READ_TOKEN secret not set — ut-docs is private, docs-hub e2e specs will be skipped"
       - uses: actions/setup-go@v7
         with: { go-version-file: go.mod }
+      # ut-docs#7213: the vendored channel-order schema must equal ut-docs
+      # main's. The test skips without a ut-docs checkout, so a contract
+      # change drifted silently; here it runs against the docs-hub checkout
+      # above and fails the PR on drift.
+      - name: Vendored channel-order schema is current (ut-docs#7213)
+        if: env.DOCS_READ_TOKEN != ''
+        env:
+          CHANNEL_ORDER_SCHEMA: ${{ github.workspace }}/.docs-hub/reference/contracts/channel-order-v1.json
+        run: |
+          set -o pipefail
+          # A skip (missing file) must fail too, so require the PASS line.
+          go test -count=1 -run '^TestChannelOrderVendoredSchemaIsCurrent$' -v ./internal/cloudsync/ | tee "${RUNNER_TEMP}/schema-drift.log"
+          grep -q -- '--- PASS: TestChannelOrderVendoredSchemaIsCurrent' "${RUNNER_TEMP}/schema-drift.log"
       - uses: actions/setup-node@v7
         with:
           node-version: '26'
