@@ -118,9 +118,15 @@ read it stays `captured` and the next boot decides), and warns
 `asked`/`unknown` tap leg whose `payment_attempts` row is already decided
 (`resolved_not_charged`, `cancelled`, `declined`, or `approved` with reason
 `charged_no_sale`): that leg gets `warned` and `resolved` (reason `attempt_settled`) in
-one transaction and is not listed (ut-docs#7027). A leg whose request id a
-live check or settle holds at that moment (`tapLegInFlight`) is skipped untouched
-and decided at the next boot (ut-docs#7039). Chains
+one transaction and is not listed (ut-docs#7027). A captured tap leg whose
+attempt a manager already recorded as charged, no sale (`approved` with reason
+`charged_no_sale`) is closed likewise (`warned` with reason `tap_charged_no_sale`,
+then `resolved` with `attempt_settled`) instead of listed; any other captured tap
+leg is listed as before, even with a decided attempt, because a captured leg
+means core confirmed the charge (ut-docs#7039). An `asked`/`unknown`/`reversing` leg, or a captured non-refund
+leg, whose request id a live check or settle holds at that moment
+(`tapLegInFlight`) is skipped untouched and decided at the next process start
+(ut-docs#7039); that guard is never held across a provider call. Chains
 whose newest state is `settled|reversed|declined|resolved` are deleted after 90
 days; `warned` and `reverse_failed` never are. Never in sync or the cloud
 roster.

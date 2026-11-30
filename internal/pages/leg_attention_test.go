@@ -2070,6 +2070,205 @@ func TestLegReconcile_ReleasesKeyOnEveryPath_7039(t *testing.T) {
 	})
 }
 
+// AC1 (mutation guard): the key stays held from the attempt read until the
+// journal append, on the unknown/asked and the reversing path alike.
+func TestLegReconcile_KeyHeldDuringDecision_7039(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		states []string
+		decide bool
+	}{
+		{"unknown decided attempt", []string{data.LegAsked, data.LegUnknown}, true},
+		{"asked open attempt", []string{data.LegAsked}, false},
+		{"reversing", []string{data.LegAsked, data.LegCaptured, data.LegReversing}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := legRig(t)
+			id := "held-" + strings.ReplaceAll(tc.name, " ", "-")
+			if tc.decide {
+				e.seedAttempt(t, id, data.AttemptResolvedNotCharged, "")
+			}
+			e.seed(t, id, "tapstripe", tc.states...)
+			calls := 0
+			reconcileDecisionHook = func(rid string) {
+				calls++
+				if rid != id {
+					return
+				}
+				if tapLegInFlight.acquire(id) {
+					tapLegInFlight.release(id)
+					t.Errorf("key %s was free mid-decision; a live settle could interleave", id)
+				}
+			}
+			t.Cleanup(func() { reconcileDecisionHook = nil })
+			ReconcilePaymentLegs(context.Background(), e.dp, time.Now().Add(time.Minute))
+			if calls != 1 {
+				t.Fatalf("decision hook called %d times, want 1", calls)
+			}
+			wantKeyFree(t, id)
+		})
+	}
+}
+
+// captured tap legs race a live settle too (ut-docs#7039): the live settle
+// settles the attempt and leaves the journal captured, so an unguarded boot
+// pass would list a settled tap as charged-with-no-sale.
+func TestLegReconcile_CapturedTapBusyKeySkipped_7039(t *testing.T) {
+	e := legRig(t)
+	buf := &syncBuffer{}
+	t.Cleanup(logging.CaptureForTest(buf))
+	e.capturedTap(t, "cap-busy", true)
+	holdKey(t, "cap-busy")
+	res := ReconcilePaymentLegs(context.Background(), e.dp, time.Now().Add(time.Minute))
+	if res != (LegReconcileResult{}) {
+		t.Fatalf("result = %+v, want the zero value", res)
+	}
+	if got := e.last(t, "cap-busy"); got.State != data.LegCaptured {
+		t.Fatalf("leg = %s, want captured", got.State)
+	}
+	if out := buf.String(); !strings.Contains(out, "cap-busy") || !strings.Contains(out, "ut-docs#7039") {
+		t.Fatalf("no skip line naming the id: %s", out)
+	}
+}
+
+// A captured leg means core confirmed the charge (ADR-0136 9.5): only an
+// attempt a manager recorded as charged, no sale closes it; any other attempt
+// state is a contradiction that stays listed (ut-docs#7039).
+func TestLegReconcile_CapturedTapOnlyChargedNoSaleRecordedIsClosed_7039(t *testing.T) {
+	for _, tc := range []struct {
+		name, state, reason string
+		closed              bool
+	}{
+		{"charged no sale", data.AttemptApproved, data.AttemptReasonChargedNoSale, true},
+		{"resolved not charged", data.AttemptResolvedNotCharged, "", false},
+		{"cancelled", data.AttemptCancelled, "", false},
+		{"declined", data.AttemptDeclined, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := legRig(t)
+			id := "cap-decided-" + strings.ReplaceAll(tc.name, " ", "-")
+			e.seedAttempt(t, id, tc.state, tc.reason)
+			e.seed(t, id, "tapstripe", data.LegAsked, data.LegCaptured)
+			res := ReconcilePaymentLegs(context.Background(), e.dp, time.Now().Add(time.Minute))
+			want, wantState, wantReason := LegReconcileResult{TapChargedNoSale: 1}, data.LegWarned, data.LegReasonTapChargedNoSale
+			if tc.closed {
+				want, wantState, wantReason = LegReconcileResult{Closed: 1}, data.LegResolved, data.LegReasonAttemptSettled
+			}
+			if res != want {
+				t.Fatalf("result = %+v, want %+v", res, want)
+			}
+			if got := e.last(t, id); got.State != wantState || got.Reason != wantReason {
+				t.Fatalf("leg = %s/%q, want %s/%s", got.State, got.Reason, wantState, wantReason)
+			}
+			if n := e.refundCount(); n != 0 {
+				t.Fatalf("a refund was dispatched: %d", n)
+			}
+			wantKeyFree(t, id)
+		})
+	}
+}
+
+func TestLegReconcile_CapturedTapKeyHeldDuringDecision_7039(t *testing.T) {
+	for _, decided := range []bool{true, false} {
+		name := "open attempt"
+		if decided {
+			name = "decided attempt"
+		}
+		t.Run(name, func(t *testing.T) {
+			e := legRig(t)
+			id := "cap-held-" + strings.ReplaceAll(name, " ", "-")
+			if decided {
+				e.seedAttempt(t, id, data.AttemptResolvedNotCharged, "")
+				e.seed(t, id, "tapstripe", data.LegAsked, data.LegCaptured)
+			} else {
+				e.capturedTap(t, id, true)
+			}
+			calls := 0
+			reconcileDecisionHook = func(rid string) {
+				calls++
+				if rid == id && tapLegInFlight.acquire(id) {
+					tapLegInFlight.release(id)
+					t.Errorf("key %s was free mid-decision; a live settle could interleave", id)
+				}
+			}
+			t.Cleanup(func() { reconcileDecisionHook = nil })
+			ReconcilePaymentLegs(context.Background(), e.dp, time.Now().Add(time.Minute))
+			if calls != 1 {
+				t.Fatalf("decision hook called %d times, want 1", calls)
+			}
+			wantKeyFree(t, id)
+		})
+	}
+}
+
+// The guard never spans the provider call of a non-tap reversal, and is free
+// again afterwards.
+func TestLegReconcile_CapturedNonTapKeyFreeDuringReverse_7039(t *testing.T) {
+	e := legRig(t)
+	id := "cap-nontap"
+	e.seed(t, id, "cardpay", data.LegAsked, data.LegCaptured)
+	probed := false
+	e.card.onRefund = func(context.Context, plugins.Event) error {
+		probed = true
+		if !tapLegInFlight.acquire(id) {
+			t.Errorf("guard for %s held during the provider call", id)
+			return nil
+		}
+		tapLegInFlight.release(id)
+		return nil
+	}
+	res := ReconcilePaymentLegs(context.Background(), e.dp, time.Now().Add(time.Minute))
+	if !probed || res.Reversed != 1 {
+		t.Fatalf("probed=%v result=%+v, want the leg reversed through the provider", probed, res)
+	}
+	wantKeyFree(t, id)
+}
+
+// The provider-call holder's own key survives the boot pass: the early release
+// before the provider call is one-shot (sync.Once), so the deferred release
+// cannot free a key someone else acquired meanwhile (ut-docs#7039).
+func TestLegReconcile_CapturedNonTapNoDoubleRelease_7039(t *testing.T) {
+	e := legRig(t)
+	id := "cap-nontap-held"
+	e.seed(t, id, "cardpay", data.LegAsked, data.LegCaptured)
+	held := false
+	e.card.onRefund = func(context.Context, plugins.Event) error {
+		held = tapLegInFlight.acquire(id)
+		return nil
+	}
+	res := ReconcilePaymentLegs(context.Background(), e.dp, time.Now().Add(time.Minute))
+	if held {
+		t.Cleanup(func() { tapLegInFlight.release(id) })
+	} else {
+		t.Fatalf("guard for %s not free during the provider call", id)
+	}
+	if res.Reversed != 1 {
+		t.Fatalf("result = %+v, want the leg reversed", res)
+	}
+	if tapLegInFlight.acquire(id) {
+		tapLegInFlight.release(id)
+		t.Fatalf("key %s was released twice: the provider-call holder lost its guard", id)
+	}
+}
+
+// A transition error swallowed by warnLeg is not a warning.
+func TestLegReconcile_WarnLegTransitionErrorNotCounted_7039(t *testing.T) {
+	e := legRig(t)
+	buf := &syncBuffer{}
+	t.Cleanup(logging.CaptureForTest(buf))
+	e.seed(t, "warn-stale", "tapstripe", data.LegAsked, data.LegUnknown)
+	stale := e.last(t, "warn-stale")
+	e.seed(t, "warn-stale", "tapstripe", data.LegWarned, data.LegResolved) // closed after the list was read
+	var res LegReconcileResult
+	warnLeg(context.Background(), data.NewPaymentLegJournalRepo(e.dp.Db), stale, &res)
+	if res != (LegReconcileResult{}) {
+		t.Fatalf("result = %+v, want zero", res)
+	}
+	if strings.Contains(buf.String(), "refund it there") {
+		t.Fatalf("logged the refund warning for a leg that was not warned: %s", buf.String())
+	}
+}
+
 // --- ut-docs#7041: a refunded card whose return was not recorded ---
 
 // refundNoReturn journals a warned/refund_no_return refund leg for a real
