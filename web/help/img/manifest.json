@@ -884,7 +884,7 @@
       "sha256": "7e1408016415485e7eec35810d9144eb10bc988ea0094000f8dfbb1ca5a0d002"
     },
     "web/public/app.css": {
-      "sha256": "6fb0a0d9543457f823329be0f16b16b92cff280408c87f29b0830ad425b67141"
+      "sha256": "437e2f7c6762ee621ace00ac7688ce50195131c4759f9748f8383e7d6581db2a"
     },
     "web/public/app.js": {
       "sha256": "5e1329bf9611c24a51a1e5e357578300ad455cf1721ab4fc6088104fd6a1779e"
@@ -2132,7 +2132,7 @@
       "sha256": "ba43907e1fbcac72c60163886a0747ac13f6e1a7e145202b47886f9cb706f56d"
     },
     "web/ui/partials/reports_tips_suggest.html": {
-      "sha256": "ca92d2d7f961ea7d448ec239dc7cf1096edc2da11a63c8c98bc4448b4edc0ace"
+      "sha256": "109842178094e2e902ca74de27b25e8d932a6f91b579d4f3874ca6d413ddf874"
     },
     "web/ui/partials/restored_secrets_banner.html": {
       "sha256": "bdef734b6caada0f24b079bc3a6f65d99e57a06a67f4c3d8c251a491cca07a05"
