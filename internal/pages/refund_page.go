@@ -599,19 +599,15 @@ func refundLegTime(paidAt string) string {
 	return ""
 }
 
-// registerRefund mounts the refund screen + API (docs: refunds.md, G27/G28).
-// The refund gate reads d.AuthSvc via checkOrElevate (ut-docs#3134).
 // refundAttemptIDFromForm is the client's per-render refund token, or "" when
 // missing, oversized or in the reversal id space (ut-docs#2415, #6601).
 //
-// Bound the client-supplied token: it's unauthenticated form input
-// used verbatim as (part of) the device-facing request_id, and a
-// genuine one is always a UUID (36 chars). An oversized/malformed
-// value can't do more than lose this attempt's retry-safety (the
-// guard-state fold already confines any collision to
-// same-sale/same-line/same-amount), but there's no reason to let
-// arbitrary-length operator input reach the bridge/device's own
-// `seen` map at all.
+// The token is bounded because it's unauthenticated form input used verbatim
+// as (part of) the device-facing request_id, and a genuine one is always a
+// UUID (36 chars). An oversized/malformed value can't do more than lose this
+// attempt's retry-safety (the guard-state fold already confines any collision
+// to same-sale/same-line/same-amount), but there's no reason to let
+// arbitrary-length operator input reach the bridge/device's own `seen` map.
 func refundAttemptIDFromForm(form url.Values) string {
 	id := strings.TrimSpace(form.Get("refund_attempt_id"))
 	if len(id) > 128 || strings.HasPrefix(id, reversalRequestIDPrefix) {
@@ -620,6 +616,8 @@ func refundAttemptIDFromForm(form url.Values) string {
 	return id
 }
 
+// registerRefund mounts the refund screen + API (docs: refunds.md, G27/G28).
+// The refund gate reads d.AuthSvc via checkOrElevate (ut-docs#3134).
 func registerRefund(mux *http.ServeMux, d *common.Deps) {
 	repo := data.NewPOSRepo(d.Db)
 	authOff := auth.Disabled(os.Getenv("UT_AUTH"))
