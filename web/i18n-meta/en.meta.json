@@ -1141,7 +1141,6 @@
   "settings.till_registration.new_shop_yes": {"description": "Confirm button of the Register as a new shop confirmation (danger styling).", "review": "standard"},
   "settings.till_registration.new_shop_ok": {"description": "Result after Register as a new shop succeeded.", "review": "standard"},
   "settings.till_registration.new_shop_key_later": {"description": "Added to the new-shop success text when the plugin signing key fetch failed after registering.", "review": "standard"},
-  "settings.till_registration.new_shop_pending": {"description": "Result when the identity wipe of Register as a new shop ran but the registration failed; the till is in the ordinary not-registered state.", "review": "standard"},
   "settings.enrol.rate_limited": {"description": "Result when the cloud rate-limits a registration or reconnect attempt (HTTP 429).", "review": "standard"},
   "settings.enrol.update_needed": {"description": "Result when the cloud asks for a key proof this build cannot make.", "review": "standard"},
   "settings.display.f11_kiosk_locked": {"description": "Status message shown in the alert strip when a manager presses F11 in the desktop app while the window is locked in kiosk mode; F11 never leaves kiosk, so it points to the Exit to OS window button in Settings.", "review": "standard", "max_length": 80},
