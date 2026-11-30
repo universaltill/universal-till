@@ -165,6 +165,29 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		renderUsers(w, r, actor, httpx.QueryErrKey(r))
 	})
 
+	// The per-till switch for the user-change nudge and the pull-time session
+	// revoke (ut-docs#2758, ADR-0115 §3 amendment), default off. Manager-gated
+	// like the rest of Settings; a security behaviour, so a human click only
+	// (tier sensitive, not remote-writable).
+	mux.HandleFunc("POST /api/settings/user-change-nudge", func(w http.ResponseWriter, r *http.Request) {
+		if !canPerform(d, r, "settings") {
+			common.LocalizedError(w, r, http.StatusForbidden, "common.error.manager_or_admin_required")
+			return
+		}
+		_ = r.ParseForm()
+		on := r.Form.Get("enabled") == "on" || r.Form.Get("enabled") == "1"
+		val := "false"
+		if on {
+			val = "true"
+		}
+		if err := data.NewSettingsRepo(d.Db).SetMany(r.Context(), map[string]string{common.KeyUserChangeNudge: val}); err != nil {
+			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "settings.error.save_failed", "settings_user_change_nudge", err)
+			return
+		}
+		settingsAudit(r, posRepo, elevationCheck{ActorID: settingsActorID(r)}, "settings", common.KeyUserChangeNudge, "user_change_nudge_changed", map[string]any{"enabled": on})
+		w.WriteHeader(http.StatusNoContent)
+	})
+
 	mux.HandleFunc("POST /api/users", func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		username, display, role := r.PostFormValue("username"), r.PostFormValue("display_name"), r.PostFormValue("role")
@@ -236,6 +259,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 				respondUserSyncError(w, r, err)
 				return
 			}
+			d.NudgeUserChange(r.Context())
 			if elev.Outcome == elevated {
 				auditElevated(r, actorID, elev.ActorID, u.ID, "user_create")
 				usersRespondOK(w, r, "elevation.approved")
@@ -258,6 +282,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			usersRespondError(w, r, "users.error.create")
 			return
 		}
+		d.NudgeUserChange(r.Context())
 		if elev.Outcome == elevated {
 			auditElevated(r, actorID, elev.ActorID, id, "user_create")
 			usersRespondOK(w, r, "elevation.approved")
@@ -332,6 +357,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		}
 		// A changed credential invalidates existing sessions.
 		_ = repo.RevokeUserSessions(r.Context(), target.ID)
+		d.NudgeUserChange(r.Context())
 		if elev.Outcome == elevated {
 			auditElevated(r, actorID, elev.ActorID, target.ID, "user_pin_set")
 			usersRespondOK(w, r, "elevation.approved")
@@ -394,6 +420,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		if !activate {
 			_ = repo.RevokeUserSessions(r.Context(), target.ID)
 		}
+		d.NudgeUserChange(r.Context())
 		action := "user_deactivate"
 		if activate {
 			action = "user_activate"
@@ -466,6 +493,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 				logging.L().Errorf("promote user %s: local audit write after main-till write-through: %v", target.ID, err)
 			}
 			_ = repo.RevokeUserSessions(r.Context(), target.ID)
+			d.NudgeUserChange(r.Context())
 			http.Redirect(w, r, "/users", http.StatusSeeOther)
 			return
 		}
@@ -499,6 +527,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		// already follow, so the new role takes effect on next login
 		// rather than silently applying mid-session.
 		_ = repo.RevokeUserSessions(r.Context(), target.ID)
+		d.NudgeUserChange(r.Context())
 		http.Redirect(w, r, "/users", http.StatusSeeOther)
 	})
 
@@ -624,6 +653,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 				logging.L().Errorf("role change %s->%s for user %s: local audit write after main-till write-through: %v", target.Role, newRole, target.ID, auditErr)
 			}
 			_ = repo.RevokeUserSessions(r.Context(), target.ID)
+			d.NudgeUserChange(r.Context())
 			if elev.Outcome == elevated {
 				usersRespondOK(w, r, "elevation.approved")
 				return
@@ -674,6 +704,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		// Same "a changed privilege boundary invalidates sessions"
 		// convention as promote-super-admin/deactivate.
 		_ = repo.RevokeUserSessions(r.Context(), target.ID)
+		d.NudgeUserChange(r.Context())
 		if elev.Outcome == elevated {
 			usersRespondOK(w, r, "elevation.approved")
 			return

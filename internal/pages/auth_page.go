@@ -505,6 +505,7 @@ func registerAuth(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			return
 		}
 		_ = posRepo.InsertAudit(r.Context(), nil, u.ID, "user", u.ID, "pin_changed", nil, now, "")
+		d.NudgeUserChange(r.Context())
 		setSessionCookie(w, "", -1)
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 	})

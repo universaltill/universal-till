@@ -22,7 +22,7 @@ func TestClassValid(t *testing.T) {
 }
 
 func TestEveryCoreRowDeclaresValidClass(t *testing.T) {
-	want := map[string]int{KindSettings: 39, KindMenu: 24, KindItems: 5, KindRail: 4}
+	want := map[string]int{KindSettings: 40, KindMenu: 24, KindItems: 5, KindRail: 4}
 	for kind, rows := range allRows() {
 		if len(rows) != want[kind] {
 			t.Errorf("%s has %d rows, want %d: update the class tables with the new row", kind, len(rows), want[kind])
@@ -116,7 +116,7 @@ func TestCoreSettingsBaseClasses(t *testing.T) {
 		"settings-printer": ClassCommon, "settings-invoice": ClassCommon,
 		"settings-idle-lock": ClassCommon, "settings-staff-links": ClassCommon,
 		"settings-kiosk":     ClassCommon,
-		"settings-telemetry": ClassAdvanced, "settings-notices": ClassCommon,
+		"settings-telemetry": ClassAdvanced, "settings-notices": ClassCommon, "settings-user-sync": ClassAdvanced,
 		"settings-store-name": ClassEssential, "settings-currency": ClassEssential,
 		"settings-language": ClassEssential, "settings-staff-languages": ClassCommon,
 		"settings-shop-type": ClassEssential, "settings-all": ClassAdvanced,

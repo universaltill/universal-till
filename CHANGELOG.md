@@ -7,6 +7,13 @@ Release notes for the till. Versions come from the release tag
 
 ### Added
 
+- **Sign people out on other tills when their PIN or role changes
+  (ut-docs#2758).** New switch under Settings > Sign-out on user changes
+  (off by default). On, the main till nudges its other tills after any user,
+  PIN or role change, and an additional till signs out a user whose PIN, role
+  or active state changed (or who was removed) on the pull that applies it.
+  An offline till converges on its next sync. PINs and hashes are never logged.
+
 - **One tree for Tills & devices, and old entries you can remove
   (ut-docs#7173).** Settings > Tills & devices is now one list of sections:
   This till, Shop and sync (your shop account, plan and **Reconnect this till

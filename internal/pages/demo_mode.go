@@ -156,6 +156,8 @@ func writeDemoRefusal(w http.ResponseWriter, r *http.Request, status int) {
 // demoDeniedRoutes are refused in the demo whatever the allow-list says
 // (ADR-0113 §1.5). Exact mux patterns, grouped by why.
 var demoDeniedRoutes = map[string]bool{
+	// ut-docs#2758: a staff sign-out policy switch, not part of the try-it demo.
+	"POST /api/settings/user-change-nudge": true,
 	// ut-docs#7247: creates a payee users row (identity write, audited): a public
 	// demo visitor never mints users.
 	"POST /api/reports/tips-payees": true,
