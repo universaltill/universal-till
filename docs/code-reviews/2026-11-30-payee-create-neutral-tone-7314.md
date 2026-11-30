@@ -41,3 +41,4 @@ No repo-rule violations found (no new string, no native confirm, no modal).
   button `btn primary` (blue, focused), no `danger`; without `tone` it is
   `btn danger`. The full Reports > Tips page was not seeded (tips plugin data);
   the Go test pins that the template passes the tone.
+- Docs-shots: the edit is inside the partial's inline `<script>` (an option of the UT.confirm call), so no screenshot pixel changes; the surface record was refreshed with `update-docs-shots-surface-hash.sh` (commit trailer `Docs-Shots-Unchanged: true`) after CI's `build` job flagged it.
