@@ -32,7 +32,7 @@
      Rendered hidden: the script below shows it for /settings with no
      fragment, so a browser without script still gets the full page. -->
 <nav class="settings-home" id="settings-home" aria-label="{{ T "settings.home.label" }}" hidden>
-  <form class="settings-search settings-home-search" role="search" data-submit="prevent">
+  {{ if .shopTypeUndoneNote }}<p class="shop-type-undone" role="status">{{ .shopTypeUndoneNote }}</p>{{ end }}{{ if .shopTypeBanner }}{{ template "shop_type_undo_banner.html" .shopTypeBanner }}{{ end }}{{ if .templateOffer }}{{ template "template_offer.html" .templateOffer }}{{ end }}<form class="settings-search settings-home-search" role="search" data-submit="prevent">
     <label class="visually-hidden" for="settings-home-q">{{ T "settings.search.label" }}</label>
     <input id="settings-home-q" type="search" autocomplete="off" placeholder="{{ T "settings.search.placeholder" }}">
   </form>
@@ -45,15 +45,44 @@
     </a>
     {{ end }}
   </div>
+  {{ if .settingsTmpl.Footer }}
+  <div class="settings-home-footer" data-testid="settings-footer">
+    <p class="settings-footer-line"><span>{{ .settingsTmpl.Footer }}</span> {{ if .shopTypePanel.Satellite }}<span class="muted">{{ .shopTypePanel.SatelliteText }}</span>{{ else }}<a class="settings-footer-change" href="#settings-shop-type" hx-get="/api/settings/shop-type/pick" hx-target="#shop-type-panel" hx-swap="innerHTML show:#settings-shop-type:top">{{ T "settings.template.footer_change" }}</a>{{ end }}</p>
+    <p class="settings-footer-hint muted">{{ T "settings.template.footer_search_hint" }}</p>
+  </div>
+  {{ end }}
 </nav>
 <div class="settings-shell" id="settings-shell">
   {{/* ut-docs#3090: swap to the grid before the ~2,000 lines of cards below
        are parsed, so a slow kiosk never flashes the two-pane view first.
        The script at the bottom of the page owns every later change. */}}
   <script>(function () { var h = document.getElementById('settings-home'); if (!location.hash && h && h.querySelector('.settings-cat-tile')) { h.hidden = false; document.getElementById('settings-shell').hidden = true; } })();</script>
+  <script>
+  // ut-docs#7097: "Enter a code" lands on #pair-details, but the panels above
+  // swap in after the browser's own jump (as for #android-update below), so on
+  // a slow start the code field sits under the fold. Re-apply the jump every
+  // 300 ms (at most 8 s) until the field is on screen; any touch, key or wheel
+  // by the person stops it. Never focuses: the on-screen keyboard stays closed
+  // until the field is tapped.
+  (function () {
+    if (location.hash !== '#pair-details') return;
+    var tries = 0, timer = null;
+    var stop = function () { if (timer) { clearInterval(timer); timer = null; } };
+    ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(function (ev) { window.addEventListener(ev, stop, { once: true, passive: true }); });
+    timer = setInterval(function () {
+      var f = document.getElementById('pair-code');
+      if (++tries > 26) { stop(); return; }
+      if (!f || !f.offsetParent) return;
+      var r = f.getBoundingClientRect();
+      if (r.top >= 0 && r.bottom <= (window.innerHeight || document.documentElement.clientHeight)) { if (tries > 3) stop(); return; }
+      f.scrollIntoView({ block: 'center' });
+    }, 300);
+  })();
+  </script>
   <aside class="settings-nav" id="settings-nav" aria-label="{{ T "settings.nav.label" }}">
     <a class="settings-home-link" id="settings-home-link" href="#" hidden>{{ T "settings.home.back" }}</a>
     <h2 class="settings-cat-title" id="settings-cat-title" tabindex="-1" hidden></h2>
+    {{ if .settingsTmpl.Active }}<p class="settings-more-intro muted" id="settings-more-intro" data-testid="settings-more-intro" hidden>{{ .settingsTmpl.TagIntro }}</p>{{ end }}
     <form class="settings-search" role="search" data-submit="prevent">
       <label class="visually-hidden" for="settings-q">{{ T "settings.search.label" }}</label>
       <input id="settings-q" type="search" autocomplete="off" placeholder="{{ T "settings.search.placeholder" }}">
@@ -69,9 +98,16 @@
          it once and correlates each row to the matching #settings-grid
          card actually present in THIS render (a gated card that didn't
          render this time is simply skipped). -->
-    <ul id="settings-nav-index" hidden aria-hidden="true">
-      {{ range .settingsNav }}<li data-key="{{ .Key }}"{{ if .Group }} data-group="{{ .Group }}"{{ end }} data-cat="{{ .Cat }}">{{ .Label }}</li>{{ end }}
+    {{/* ut-docs#6332: with a shop-type template in effect, rows carry data-tag
+         (recommended | tucked) and data-home (the category a tucked row left);
+         the texts the script shows for them ride on the list. No template =
+         none of these attributes, byte-identical to before. */}}
+    <ul id="settings-nav-index" hidden aria-hidden="true"{{ if .settingsTmpl.Active }} data-tag-recommended="{{ .settingsTmpl.TagRec }}" data-tag-tucked="{{ .settingsTmpl.TagTucked }}" data-chip="{{ .settingsTmpl.ChipText }}" data-intro="{{ .settingsTmpl.TagIntro }}"{{ end }}>
+      {{ range .settingsNav }}<li data-key="{{ .Key }}"{{ if .Group }} data-group="{{ .Group }}"{{ end }} data-cat="{{ .Cat }}"{{ if .Sub }} data-sub="1"{{ end }}{{ if .Badge }} data-badge="{{ .Badge }}"{{ end }}{{ if .Tag }} data-tag="{{ .Tag }}"{{ end }}{{ if .HomeCat }} data-home="{{ .HomeCat }}"{{ end }}>{{ .Label }}</li>{{ end }}
     </ul>
+    {{ if .settingsTmpl.Active }}
+    <p class="settings-more-hint muted" id="settings-more-hint" data-testid="settings-more-hint" hidden>{{ .settingsTmpl.MissingText }} <a class="settings-more-hint-link" href="#cat-advanced">{{ .settingsTmpl.MissingLink }}</a></p>
+    {{ end }}
   </aside>
   <div class="settings-panel" id="settings-panel">
     <button type="button" class="btn secondary settings-back" id="settings-back"><span class="back-arrow" aria-hidden="true">←</span> {{ T "settings.nav.back" }}</button>
@@ -86,8 +122,22 @@
      request, no second /settings render. A till that does not render the
      card (a cashier) simply has nothing to swap. */}}
 <span hidden data-testid="registration-refresh" hx-get="/settings" hx-select="#registration" hx-select-oob="#settings-privacy" hx-target="#registration" hx-swap="outerHTML" hx-trigger="ut-subscription-changed from:body delay:4s"></span>
-<div class="card" id="registration">
-  <h2>{{ T "settings.enrol.title" }} {{ helpLink "claim" }}</h2>
+{{ if .canTills }}
+<div class="card" id="settings-tills-this">
+  <h2>{{ T "settings.tills_tree.this" }}</h2>
+  <p class="muted" data-tills-live role="status" aria-live="polite" data-failed="{{ T "tills.tree.old.remove_failed" }}"></p>
+  <div id="tills-this-body" class="tills-lazy" data-tills-body hx-get="/ui/tills/section/this" hx-trigger="ut:load-section" hx-swap="innerHTML">
+    <p class="muted">{{ T "tills.tree.checking" }}</p>
+  </div>
+</div>
+{{ end }}
+{{/* ut-docs#7173: Shop and sync = the old Till registration + Subscription cards
+     and the old Tills > Settings tab, as one section. #registration,
+     #subscription, #pair-details and #network stay as anchors inside it. */}}
+<div class="card" id="settings-tills-shop">
+  <h2>{{ T "settings.tills_tree.shop" }} {{ helpLink "claim" }}</h2>
+<div id="registration">
+  <h3 class="visually-hidden">{{ T "settings.enrol.title" }}</h3>
   {{/* ut-docs#6955 / ut-docs#7057: "other devices on this network" moved to Tills & devices, Settings tab. */}}
   {{/* ut-docs#2569: cloud sync and browser management pause here when the
        subscription is stale or lapsed — explained in place, nothing hidden.
@@ -116,6 +166,12 @@
        sign-in was refused. Standing state (role=status), never a modal;
        selling is not affected. Two operator actions, Reconnect first and the
        quiet "new shop" last. Nothing here types text. */}}
+  {{ with .healNotice }}
+  <div class="set-gap-s register-blocked" data-testid="heal-notice" data-heal-reason="{{ .reason }}" role="status">
+    <p>⏸ {{ .sentence }}</p>
+    {{ if .button }}<a class="btn btn-touch" href="{{ .href }}" data-testid="heal-notice-action">{{ .button }}</a>{{ end }}
+  </div>
+  {{ end }}
   {{ with .reconnectPanel }}
   <div class="set-gap-s register-blocked" data-testid="reconnect-panel" role="status">
     <p>⏸ {{ T "settings.till_registration.lockout_notice" }}</p>
@@ -123,17 +179,7 @@
     {{ if .keyRefused }}<p class="muted" data-testid="reconnect-key-refused">{{ T "settings.till_registration.key_refused" }}</p>{{ end }}
   </div>
   {{ end }}
-  {{/* The device ID and key fingerprint support asks for: a manager sees them
-       in every state (registered, not registered, blocked, locked out). Public
-       identifiers, not secrets. Values are LTR even in an RTL locale. */}}
-  {{ with .registerFacts }}
-  <dl class="register-facts set-gap-s" data-testid="register-facts">
-    {{ if .deviceID }}<div><dt>{{ T "settings.enrol.device" }}</dt><dd data-testid="register-facts-device"><bdi dir="ltr"><code>{{ .deviceID }}</code></bdi></dd></div>{{ end }}
-    <div><dt>{{ T "settings.till_registration.fingerprint" }}</dt>
-      {{ if .fingerprint }}<dd data-testid="register-facts-fingerprint"><bdi dir="ltr"><code>{{ .fingerprint }}</code></bdi></dd>
-      {{ else }}<dd class="muted">{{ .fingerprintUnavailable }}</dd>{{ end }}</div>
-  </dl>
-  {{ end }}
+  {{/* ut-docs#7173: device ID and key fingerprint moved to This till > Technical details. */}}
   {{ if .reconnectPanel }}
   <div class="set-gap-s reconnect-actions" id="reconnect-actions">
     <button type="button" class="btn btn-touch" hx-post="/api/enrol/reconnect" hx-target="#reconnect-msg" hx-swap="innerHTML"
@@ -173,13 +219,6 @@
     {{ end }}
     {{ if enrolstore }}<p class="muted">{{ T "settings.enrol.store" }}: <code>{{ enrolstore }}</code></p>{{ end }}
     {{ if and enroldevice (not .registerFacts) }}<p class="muted">{{ T "settings.enrol.device" }}: <code>{{ enroldevice }}</code></p>{{ end }}
-    {{/* ADR-0148 (ut-docs#3615): the fleet list is a cloud call
-         (enroll.Fleet), so an unpaid till does not load it. */}}
-    {{ if not .cloudSyncOff }}
-    <div hx-get="/api/enrol/devices" hx-trigger="load" hx-swap="innerHTML" class="set-gap-s">
-      <span class="muted">{{ T "settings.enrol.fleet_loading" }}</span>
-    </div>
-    {{ end }}
     {{/* ADR-0148 §5 (ut-docs#3615): only a paid store checks in with the
          cloud. Elevation-wired like an explicit operator registration (ut-docs#867). */}}
     {{ if .cloudSyncOff }}
@@ -230,17 +269,28 @@
     <p>⚠️ {{ T "settings.enrol.not_registered" }}</p>
     <p class="muted">{{ T "settings.enrol.benefits" }}</p>
   {{ end }}
+</div>
+  {{/* ut-docs#2569 (ADR-0060 §6): plan, status and the paused-features banner
+       (subscription_block.html). Manager-only, as the Subscription card was; the
+       status-bar chip links to #subscription. */}}
+  {{ if .isManager }}
+  <div class="tills-group" id="subscription">
+    <h3>{{ T "tills.shop.plan_heading" }}</h3>
+    {{/* ut-docs#4285: Check now re-renders this body in place. */}}
+    <div id="subscription-check" aria-live="polite">{{ template "subscription_block.html" . }}</div>
+  </div>
+  {{ end }}
   <!-- ADR-0116 D5/D6 (ut-docs#3523): "Pair with a shop". Unconditional: it is
        the way back for an unpaired, revoked or retired till whatever its
        registration state, and the POST is elevation-wired (ut-docs#867). -->
   {{/* ut-docs#6959: collapsed under "Reconnect" once the store is linked;
        open, as before, otherwise. */}}
-  {{ if .storeClaimed }}<details class="set-divider" id="pair-details">{{ else }}<div class="set-divider" id="pair-details">{{ end }}
-    {{ if .storeClaimed }}
-    <summary style="cursor:pointer;min-block-size:44px;padding-block:.6rem;font-weight:600">{{ T "settings.enrol.reconnect_title" }}</summary>
-    {{ else }}
-    <h3 style="margin:0 0 .3rem">{{ T "settings.enrol.pair_title" }}</h3>
-    {{ end }}
+  {{/* ut-docs#7173: a visible, labelled card (it was a <details> once the
+       store was linked, so people could not find it). Same endpoint, same
+       #pair-code / #pair-msg / #pair-busy; the id #pair-details stays so every
+       old link lands here. */}}
+  <div class="tills-action" id="pair-details" role="group" aria-labelledby="pair-details-h">
+    <h3 id="pair-details-h">{{ T "settings.enrol.reconnect_title" }}</h3>
     <p class="muted">{{ T "settings.enrol.pair_help_2" }}</p>
     <!-- Pair is destructive and not idempotent: it clears this till's cloud
          identity before the (single-use) code reaches the cloud, so a second
@@ -259,8 +309,52 @@
       <span id="pair-busy" class="htmx-indicator muted" role="status">{{ T "settings.enrol.pair_busy" }}</span>
     </form>
     <div id="pair-msg" aria-live="polite" class="set-gap-s"></div>
-  {{ if .storeClaimed }}</details>{{ else }}</div>{{ end }}
+  </div>
+  {{/* Sync and network: LAN access, network key, sales copy, quarantine and
+       "stand alone" load when this section is first shown (nothing is fetched
+       on page load, ADR-0003). */}}
+  {{ if .canTills }}
+  <div class="tills-group" id="tills-sync-body" data-tills-body hx-get="/ui/tills/section/sync" hx-trigger="ut:load-section" hx-swap="innerHTML">
+    <p class="muted">{{ T "tills.tree.checking" }}</p>
+  </div>
+  {{ end }}
 </div>
+{{ if .canTills }}
+<div class="card settings-wide" id="settings-tills-others">
+  <h2>{{ T "tills.tab.others" }}</h2>
+  <p class="muted" data-tills-live role="status" aria-live="polite" data-failed="{{ T "tills.tree.old.remove_failed" }}"></p>
+  <div id="tills-others-body" class="tills-lazy" data-tills-body hx-get="/ui/tills/section/others{{ if .tillsRefresh }}?refresh=1{{ end }}" hx-trigger="ut:load-section" hx-swap="innerHTML">
+    <p class="muted">{{ T "tills.tree.checking" }}</p>
+  </div>
+</div>
+{{ end }}
+{{ if .canTills }}
+<div class="card" id="settings-tills-old">
+  <h2>{{ T "settings.tills_tree.old" }}</h2>
+  <p class="muted" data-tills-live role="status" aria-live="polite" data-failed="{{ T "tills.tree.old.remove_failed" }}"></p>
+  <div id="tills-old-body" class="tills-lazy" data-tills-body hx-get="/ui/tills/section/old{{ if .tillsRefresh }}?refresh=1{{ end }}" hx-trigger="ut:load-section" hx-swap="innerHTML">
+    <p class="muted">{{ T "tills.tree.checking" }}</p>
+  </div>
+</div>
+{{ end }}
+{{ if .canTills }}
+<div class="card" id="settings-tills-add">
+  <h2>{{ T "tills.tab.add" }}</h2>
+  <p class="muted" data-tills-live role="status" aria-live="polite" data-failed="{{ T "tills.tree.old.remove_failed" }}"></p>
+  <div id="tills-add-body" class="tills-lazy" data-tills-body hx-get="/ui/tills/section/add{{ if .tillsNeed }}?need={{ .tillsNeed }}{{ end }}" hx-trigger="ut:load-section" hx-swap="innerHTML">
+    <p class="muted">{{ T "tills.tree.checking" }}</p>
+  </div>
+</div>
+{{ end }}
+{{ if .canTills }}
+<div class="card" id="settings-tills-readers">
+  <h2>{{ T "tills.tab.readers" }}</h2>
+  <p class="muted" data-tills-live role="status" aria-live="polite" data-failed="{{ T "tills.tree.old.remove_failed" }}"></p>
+  <div id="tills-readers-body" class="tills-lazy" data-tills-body hx-get="/ui/tills/section/readers" hx-trigger="ut:load-section" hx-swap="innerHTML">
+    <p class="muted">{{ T "tills.tree.checking" }}</p>
+  </div>
+</div>
+{{ end }}
 {{/* ADR-0200 (ut-docs#6559): Settings > Privacy. The registration notice
      (checkin-notice-v2, owner-approved) tells a shop to "switch off
      "Send usage facts"" in Settings > Privacy, so this card and that switch
@@ -313,18 +407,6 @@
     </div>
   </div>
   {{ end }}
-</div>
-{{ end }}
-{{/* ut-docs#2569 (ADR-0060 §6): Settings → Subscription — plan, status and
-     the paused-features banner (web/ui/partials/subscription_block.html).
-     Manager-only, like #settings-diagnostics below (the sidebar row is
-     filtered the same way in filterSettingsNavForRender). The chip in the
-     status bar links here. */}}
-{{ if .isManager }}
-<div class="card" id="subscription">
-  <h2>{{ T "subscription.title" }} {{ helpLink "claim" }}</h2>
-  {{/* ut-docs#4285: Check now re-renders this body in place. */}}
-  <div id="subscription-check" aria-live="polite">{{ template "subscription_block.html" . }}</div>
 </div>
 {{ end }}
 {{ if .canReportIssue }}
@@ -989,6 +1071,19 @@
       <span id="pay-default-msg" aria-live="polite"></span>
     </label>
   </form>
+  <fieldset class="set-lock" data-lock-region="settings-payments-tips"{{ if index $.lockedRegions "settings-payments-tips" }} disabled{{ end }}>
+  {{ if index $.lockedRegions "settings-payments-tips" }}{{ template "set-lock-note" }}{{ end }}
+  <form id="settings-payments-tips" hx-post="/api/settings/payments-tips" hx-target="#pay-tips-msg" hx-swap="innerHTML" data-testid="settings-payments-tips">
+    <p class="muted">{{ T "settings.payments.tips_help" }}</p>
+    <label class="set-row"><input type="checkbox" name="enabled" value="on" {{ if .tipsEnabled }}checked{{ end }}> {{ T "settings.payments.tips_enabled" }}</label>
+    <label class="set-row">{{ T "settings.payments.tip_presets" }}
+      <input type="text" name="presets" value="{{ .tipPresetsValue }}" inputmode="decimal" maxlength="40" aria-describedby="tip-presets-help" autocomplete="off">
+    </label>
+    <p id="tip-presets-help" class="muted">{{ T "settings.payments.tip_presets_help" }}</p>
+    <button class="btn" type="submit">{{ T "settings.display.apply" }}</button>
+    <span id="pay-tips-msg" aria-live="polite"></span>
+  </form>
+  </fieldset>
   <!-- ut-docs#6566: the per-till card reader list (manager page; the route
        answers a cashier with 403, this link is not the gate). -->
   <p id="settings-card-readers" class="set-row"><a class="btn secondary" data-testid="card-readers-link" href="/settings/card-readers">{{ T "card_reader.settings.title" }}</a></p>
@@ -2335,21 +2430,6 @@
 })();
 </script>
 {{ end }}
-<!-- ut-docs#7057: this till's name, register, role, the tills list, pairing
-     and the network settings moved to the one Tills & devices page (/tills).
-     The card stays as the way in, and a link to #settings-tills lands on
-     /tills?tab=this (script below). -->
-<div class="card" id="settings-tills">
-  <h2>🔗 {{ T "settings.cat.devices.label" }}</h2>
-  <p id="settings-till-role"><strong>{{ T "settings.tills.role_label" }}: {{ T .TillRoleKey }}</strong>
-    {{ if .MainTillAddr }}<br><span class="muted">{{ printf (T "settings.tills.main_till_addr") .MainTillAddr }}</span>{{ end }}</p>
-  <p class="muted">{{ T "settings.tills.help" }}</p>
-  <a class="btn primary" href="/tills">{{ T "settings.tills.open" }}</a>
-</div>
-<script>
-// ut-docs#7057: the old Tills card moved to /tills; a hash cannot reach the server.
-if (location.hash === '#settings-tills') { location.replace('/tills?tab=this'); }
-</script>
 <!-- ut-docs#866: invoice seller identity is elevation-wired — the card
      renders for every session (server-side checkOrElevate is the real
      gate). -->
@@ -2421,9 +2501,16 @@ if (location.hash === '#settings-tills') { location.replace('/tills?tab=this'); 
   </div>
 </div>
 {{ end }}
-<div class="card" id="settings-kiosk-idle-reset">
-  <h2>{{ T "settings.kiosk_idle_reset.title" }}</h2>
-  <p class="muted">{{ T "settings.kiosk_idle_reset.help" }}</p>
+{{/* ut-docs#7173: Kiosk = the two kiosk cards as one section (self-order kiosk). Each part keeps
+     its old id as an anchor (#settings-kiosk-idle-reset, #settings-kiosk-payment-mode), its
+     form, endpoint, lock region and message span. ut-docs#867: both are
+     elevation-wired, so the card renders for every session. */}}
+<div class="card" id="settings-kiosk">
+  <h2>{{ T "settings.tills_tree.kiosk" }} {{ helpLink "self-order" }}</h2>
+  <p class="muted">{{ T "settings.kiosk.shopwide" }}</p>
+  <div class="tills-group" id="settings-kiosk-idle-reset">
+    <h3>{{ T "settings.kiosk_idle_reset.title" }}</h3>
+    <p class="muted">{{ T "settings.kiosk_idle_reset.help" }}</p>
   <fieldset class="set-lock" data-lock-region="settings-kiosk-idle-reset"{{ if index $.lockedRegions "settings-kiosk-idle-reset" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-kiosk-idle-reset" }}{{ template "set-lock-note" }}{{ end }}
   <form hx-post="/api/settings/kiosk-idle-reset" hx-swap="none" data-after-request="fail save-error:settings-save-error">
@@ -2439,14 +2526,9 @@ if (location.hash === '#settings-tills') { location.replace('/tills?tab=this'); 
     <span id="kiosk-idle-reset-msg" aria-live="polite"></span>
   </form>
   </fieldset>
-</div>
-<!-- ut-docs#582: self-order kiosk checkout mode -- "kiosk" (the existing
-     card/contactless payment picker) or "counter" ("pay at counter": the
-     kiosk sends the order to the kitchen but never charges anything, a
-     human takes payment at the till). Same elevation-wired shape as
-     kiosk-idle-reset above. -->
-<div class="card" id="settings-kiosk-payment-mode">
-  <h2>{{ T "settings.kiosk.payment_mode" }} {{ helpLink "self-order" }}</h2>
+  </div>
+  <div class="tills-group" id="settings-kiosk-payment-mode">
+    <h3>{{ T "settings.kiosk.payment_mode" }}</h3>
   <fieldset class="set-lock" data-lock-region="settings-kiosk-payment-mode"{{ if index $.lockedRegions "settings-kiosk-payment-mode" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-kiosk-payment-mode" }}{{ template "set-lock-note" }}{{ end }}
   <form hx-post="/api/settings/kiosk-payment-mode" hx-swap="none" data-after-request="fail save-error:settings-save-error">
@@ -2459,6 +2541,7 @@ if (location.hash === '#settings-tills') { location.replace('/tills?tab=this'); 
     <span id="kiosk-payment-mode-msg" aria-live="polite"></span>
   </form>
   </fieldset>
+  </div>
 </div>
 <div class="card" id="settings-telemetry">
   <h2>{{ T "settings.telemetry.title" }} {{ helpLink "telemetry" }}</h2>
@@ -2656,24 +2739,13 @@ if (location.hash === '#settings-tills') { location.replace('/tills?tab=this'); 
 <div class="card" id="settings-shop-type">
   <h2>{{ T "settings.shop_type.title" }}</h2>
   <p class="muted">{{ T "settings.shop_type.help" }}</p>
-  <!-- ut-docs#1902: says what will change BEFORE it applies (only "Service
-       trade" today drives anything — the builtin Salon layout, ADR-0088;
-       every other shop type keeps the byte-identical, everything-visible
-       menu, so the note only needs to name the one that isn't a no-op). -->
-  <p class="muted">{{ T "settings.shop_type.service_layout_note" }}</p>
+  {{/* ut-docs#6332 S7: Change shop type = pick, then a preview that writes
+       nothing, then a PIN-confirmed change with a 7 day undo
+       (shop_type_change.go). The panel body is swapped in place. */}}
   <fieldset class="set-lock" data-lock-region="settings-shop-type"{{ if index $.lockedRegions "settings-shop-type" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-shop-type" }}{{ template "set-lock-note" }}{{ end }}
-  <form hx-post="/api/settings/shop-type" hx-swap="none" data-after-request="fail save-error:settings-save-error">
-    {{ $stype := .shopType }}
-    <select name="shop_type">
-      <option value="">—</option>
-      {{ range .shopTypes }}
-      <option value="{{ . }}" {{ if eq . $stype }}selected{{ end }}>{{ T (printf "setup.shop_type.%s" .) }}</option>
-      {{ end }}
-    </select>
-    <button class="btn" type="submit">{{ T "common.save" }}</button>
-    <span id="shop-type-msg" aria-live="polite"></span>
-  </form>
+  <div id="shop-type-panel">{{ template "shop_type_panel.html" .shopTypePanel }}</div>
+  <span id="shop-type-msg" aria-live="polite"></span>
   </fieldset>
 </div>
 <!-- ut-docs#867 deliberate exception: /api/settings/upsert IS elevation-wired,
@@ -2779,6 +2851,7 @@ if (location.hash === '#settings-tills') { location.replace('/tills?tab=this'); 
   // distinct pages here, only a disclosure affordance within one fully
   // rendered page.
   var shell = document.getElementById('settings-shell');
+  var T = { toTidy: "{{ T "settings.tills_tree.old_count_sr" }}" };
   var grid = document.getElementById('settings-grid');
   var tree = document.getElementById('settings-tree');
   var noResults = document.getElementById('settings-noresults');
@@ -2831,7 +2904,11 @@ if (location.hash === '#settings-tills') { location.replace('/tills?tab=this'); 
         key: li.getAttribute('data-key'),
         label: (li.textContent || '').replace(/\s+/g, ' ').trim(),
         group: li.getAttribute('data-group') || '',
-        cat: li.getAttribute('data-cat') || ''
+        cat: li.getAttribute('data-cat') || '',
+        sub: li.getAttribute('data-sub') === '1',
+        badge: li.getAttribute('data-badge') || '',
+        tag: li.getAttribute('data-tag') || '',
+        home: li.getAttribute('data-home') || ''
       });
     });
   }
@@ -2854,15 +2931,51 @@ if (location.hash === '#settings-tills') { location.replace('/tills?tab=this'); 
     prevGroup = row.group;
     var li = document.createElement('li');
     li.setAttribute('data-cat', row.cat);
+    // ut-docs#7173: a sub-row (Old entries) is indented under the row above.
+    if (row.sub) li.className = 'settings-tree-sub';
     var a = document.createElement('a');
     a.href = '#' + card.id;
     a.className = 'settings-tree-link';
     a.setAttribute('data-section', card.id);
     a.textContent = row.label;
+    // ut-docs#7173: a count tag (Old entries): the digit is decoration, the
+    // words after it are what a screen reader hears. tills-tree.js keeps it
+    // in step after a removal.
+    if (row.badge) {
+      var tag = document.createElement('span');
+      tag.className = 'tag warn count';
+      tag.setAttribute('data-tree-count', '1');
+      tag.setAttribute('data-n', row.badge);
+      var digit = document.createElement('span');
+      digit.setAttribute('aria-hidden', 'true');
+      digit.textContent = row.badge;
+      var words = document.createElement('span');
+      words.className = 'visually-hidden';
+      words.textContent = ' ' + T.toTidy.replace('%d', row.badge);
+      tag.appendChild(digit);
+      tag.appendChild(words);
+      a.appendChild(tag);
+    }
     li.appendChild(a);
     tree.appendChild(li);
-    navItems.push({ id: card.id, card: card, li: li, a: a, title: a.textContent, cat: row.cat });
+    navItems.push({ id: card.id, card: card, li: li, a: a, title: a.textContent, cat: row.cat, tag: row.tag, home: row.home });
   });
+  // ut-docs#6332: the one label slot above a card's title when a shop-type
+  // template promoted it (Recommended) or tucked it into More settings. Text
+  // only, never colour alone; a card never carries both.
+  if (navIndexEl) {
+    navItems.forEach(function (item) {
+      if (!item.tag) return;
+      var txt = navIndexEl.getAttribute(item.tag === 'tucked' ? 'data-tag-tucked' : 'data-tag-recommended');
+      var h = item.card.querySelector('h2, h3');
+      if (!txt || !h) return;
+      var p = document.createElement('p');
+      p.className = 'settings-card-tag settings-card-tag-' + item.tag;
+      p.setAttribute('data-testid', 'settings-card-tag');
+      p.textContent = txt;
+      h.parentNode.insertBefore(p, h);
+    });
+  }
   // Snapshot of the fully-built tree (nav-item <li>s AND group-heading
   // <li>s) so a search restores the exact same markup afterwards — restoreNav
   // below replays these same nodes rather than reconstructing from navItems
@@ -2886,6 +2999,9 @@ if (location.hash === '#settings-tills') { location.replace('/tills?tab=this'); 
     });
     if (!target) return null;
     current = target;
+    // ut-docs#7173: a lazy Tills & devices section loads the first time it is
+    // shown (tills-tree.js listens); nothing is fetched on page load.
+    try { target.card.dispatchEvent(new CustomEvent('ut:section-shown', { bubbles: false })); } catch (e) { /* old webview */ }
     if (opts.select !== false) shell.classList.add('has-selection');
     if (opts.updateHash) {
       // replaceState, not pushState: a section click must not add a
@@ -2955,6 +3071,15 @@ if (location.hash === '#settings-tills') { location.replace('/tills?tab=this'); 
     if (home) home.hidden = m !== null;
     shell.hidden = m === null;
     if (homeLink) homeLink.hidden = m === null;
+    // ut-docs#6332: More settings explains the "tucked away" labels; a
+    // category page says when some of its cards were tucked away.
+    var intro = document.getElementById('settings-more-intro');
+    if (intro) intro.hidden = m !== ADVANCED;
+    var moreHint = document.getElementById('settings-more-hint');
+    if (moreHint) {
+      var tucked = m !== null && m !== ADVANCED && navItems.some(function (it) { return it.tag === 'tucked' && it.home === m; });
+      moreHint.hidden = !tucked;
+    }
     if (catTitle) {
       catTitle.hidden = m === null;
       catTitle.textContent = m === null ? '' : (catLabels[m] || catLabels[ADVANCED] || '');
@@ -2987,13 +3112,39 @@ if (location.hash === '#settings-tills') { location.replace('/tills?tab=this'); 
   // update card's install form — update_api.go); or it names nothing / is
   // absent, in which case the first card is shown so the panel is never
   // empty on arrival.
+  // ut-docs#7198: the status chip's /settings#cloud-key-ask names the key
+  // question, which loads lazily (htmx, #backup-cloud-slot) far below the backup
+  // list, so it is not in the DOM yet. Treat it as the Backups card, then scroll
+  // to the question once the card has loaded.
+  var wantKeyAsk = false;
+  function scrollToKeyAsk() {
+    var ask = document.getElementById('cloud-key-ask');
+    if (!wantKeyAsk || !ask) return;
+    wantKeyAsk = false;
+    ask.scrollIntoView({ block: 'center' });
+    ask.focus({ preventScroll: true });
+  }
+  document.addEventListener('htmx:afterSettle', function (ev) {
+    var t = ev.target;
+    if (t && (t.id === 'backup-cloud-slot' || (t.closest && t.closest('#backup-cloud-slot')))) scrollToKeyAsk();
+  });
+
   function resolveHash() {
     var hash = (location.hash || '').slice(1);
+    wantKeyAsk = hash === 'cloud-key-ask';
+    if (wantKeyAsk) hash = 'settings-backup';
     var nested = null;
     var id = null;
     if (hash) {
       var el = null;
-      try { el = document.getElementById(decodeURIComponent(hash)); } catch (e) { el = null; }
+      // ut-docs#7173: old ids that are no longer an element anywhere (the
+      // Tills hop card, the old Tills > Settings anchors) land on the section
+      // that took their function over.
+      var aliases = { 'settings-tills': 'settings-tills-this', 'account': 'settings-tills-shop', 'network': 'settings-tills-shop',
+                      'kiosk': 'settings-kiosk', 'notices': 'settings-notices' };
+      try { hash = decodeURIComponent(hash); } catch (e) { /* keep as is */ }
+      if (!document.getElementById(hash) && aliases[hash]) hash = aliases[hash];
+      try { el = document.getElementById(hash); } catch (e) { el = null; }
       if (el) {
         var card = el.closest('#settings-grid > .card');
         if (card) {
@@ -3032,6 +3183,7 @@ if (location.hash === '#settings-tills') { location.replace('/tills?tab=this'); 
     // no real deep link, arrive on the section list and wait for a tap. With
     // a hash the operator explicitly navigated somewhere — show it directly.
     showSection(id, { select: r.hadHash || fromEvent, focusPanel: !!fromEvent });
+    scrollToKeyAsk(); // already loaded (same-page hash change)
     if (r.nested) {
       // ut-docs#1534 fixed the #android-update anchor landing short (the
       // enrol-devices panel swaps in late and reflows the page) by
@@ -3083,6 +3235,12 @@ if (location.hash === '#settings-tills') { location.replace('/tills?tab=this'); 
       var q = homeSearch.value;
       if (!q.trim()) return;
       homeSearch.value = '';
+      // The tile used to be called Advanced: that word still finds it.
+      if (q.trim().toLocaleLowerCase() === 'advanced') {
+        try { history.pushState(null, '', '#settings-advanced'); } catch (e) { /* file:// etc. */ }
+        enterView(ADVANCED, false);
+        return;
+      }
       // pushState (like a tile tap): Back returns to the grid, not off /settings.
       try { history.pushState(null, '', '#settings-advanced'); } catch (e) { /* file:// etc. */ }
       enterView(ADVANCED, false);
@@ -3204,6 +3362,14 @@ if (location.hash === '#settings-tills') { location.replace('/tills?tab=this'); 
       s.textContent = entry.section.title;
       a.appendChild(t);
       a.appendChild(s);
+      // ut-docs#6332: text chip (not colour alone) for a hit whose card the
+      // shop-type template tucked into More settings.
+      if (entry.section.tag === 'tucked' && navIndexEl && navIndexEl.getAttribute('data-chip')) {
+        var chip = document.createElement('span');
+        chip.className = 'settings-hit-chip';
+        chip.textContent = navIndexEl.getAttribute('data-chip');
+        a.appendChild(chip);
+      }
       li.appendChild(a);
       tree.appendChild(li);
     });
@@ -3230,6 +3396,11 @@ if (location.hash === '#settings-tills') { location.replace('/tills?tab=this'); 
   }
 })();
 </script>
+{{/* ut-docs#7173: lazy Tills & devices sections, the one Save on This till,
+     "Remove all" for old entries, the tree's count tag; ut-docs#7097: the
+     roster's live cells. */}}
+<script defer src="/public/tills-live.js?v={{ assetv "public/tills-live.js" }}"></script>
+<script defer src="/public/tills-tree.js?v={{ assetv "public/tills-tree.js" }}"></script>
 {{ end }}
 {{/* ut-docs#2981: the note inside a set-lock fieldset (settings_shopwide_lock.go)
      while this additional till cannot reach its main till. */}}

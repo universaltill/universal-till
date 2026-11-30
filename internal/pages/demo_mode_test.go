@@ -169,6 +169,8 @@ func TestDemoAlwaysDeniedSurfaces(t *testing.T) {
 		"POST /api/plugins/{id}/update",
 		"POST /api/plugins/{id}/rollback",
 		"POST /api/plugins/{id}/enable",
+		"POST /api/plugins/{id}/data/delete", // ut-docs#3157
+		"GET /api/plugins/{id}/data/status",
 		"/plugins/store",
 		storeDetailPattern,
 		"/v1/install/intents",
@@ -204,8 +206,8 @@ func TestDemoAlwaysDeniedSurfaces(t *testing.T) {
 		"GET /api/catalog/lookup",
 		"POST /api/catalog/item/image",
 		"POST /api/receipt-designer/logo",
-		// Shop type re-syncs the built-in layout plugins
-		// (builtinlayouts.Sync → plugins.PersistManifest) — a plugin install.
+		// Shop type re-lays-out the menu and seeds apply-once defaults
+		// from the shop-type template (ADR-0190).
 		"POST /api/settings/shop-type",
 	} {
 		if !demoDeniedRoutes[p] || demoAllowedRoutes[p] {

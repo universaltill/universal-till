@@ -17,7 +17,8 @@
 
 <div class="card" style="max-width:46rem">
   <p class="muted">{{ T "refund.help" }}</p>
-  <form id="refund-form" hx-post="/api/refund" hx-swap="none">
+  {{/* ut-docs#7045: Refund is disabled while its POST runs (double tap); hx-disinherit keeps the qty/total preview requests inside the form from inheriting it. */}}
+  <form id="refund-form" hx-post="/api/refund" hx-swap="none" hx-disabled-elt="#refund-submit" hx-disinherit="hx-disabled-elt">
     <input type="hidden" name="receipt" value="{{ .Sale.ReceiptNo }}">
     <!-- ut-docs#2415: a fresh id per page render, folded by POST /api/refund
          into its payment.<key>.refund idempotency key so a re-tap of Refund
@@ -65,11 +66,6 @@
           {{ range .Methods }}<option value="{{ . }}">{{ . }}</option>{{ end }}
         </select>
       </label>
-      {{ if .NeedsManagerPIN }}
-      <label>{{ T "refund.manager_pin" }}
-        <input type="password" name="manager_pin" inputmode="numeric" autocomplete="off" required>
-      </label>
-      {{ end }}
     </div>
 
     {{ range .LegGroups }}
@@ -93,9 +89,8 @@
       <span class="muted">{{ T "refund.total" }}</span>
       <!-- ut-docs#1217 review N1: the live-update triggers live on each
            qty_N input (below in the table), not here -- scoping them that
-           way means typing a manager PIN never fires a preview request,
-           where a broad "from:closest form" listener would also fire (and
-           include the in-progress PIN) on every PIN keystroke. This
+           way avoids a broad "from:closest form" listener, which would
+           fire on every keystroke elsewhere in the form. This
            element only self-triggers once on load, to show a real total
            immediately (quantities default to the full refundable amount). -->
       <strong id="refund-total"
@@ -104,7 +99,7 @@
               hx-target="this" hx-swap="innerHTML">{{ money 0 }}</strong>
     </div>
 
-    <button class="btn primary" type="submit" style="margin-top:.6rem">{{ T "refund.submit" }}</button>
+    <button id="refund-submit" class="btn primary" type="submit" style="margin-top:.6rem">{{ T "refund.submit" }}</button>
     <div id="refund-msg" class="muted" aria-live="polite" style="min-height:1.3rem; margin-top:.4rem"></div>
   </form>
 </div>
@@ -120,6 +115,8 @@ function isRefundPreviewRequest(ev) {
   return !!(ev.detail.requestConfig && ev.detail.requestConfig.path === '/api/refund/preview');
 }
 document.body.addEventListener('htmx:responseError', function (ev) {
+  // The manager-PIN prompt answers 200 with X-UT-Response: elevation-prompt,
+  // so it never reaches this handler (ut-docs#7134).
   // The preview request never answers non-2xx (it always writes 200,
   // even for an unknown/malformed in-flight edit -- see the preview
   // handler), so this branch is currently unreachable for it. Guarded

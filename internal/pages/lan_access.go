@@ -11,6 +11,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/lanaccess"
+	"github.com/universaltill/universal-till/internal/lanandroid"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
@@ -28,8 +29,10 @@ const (
 	lanModeAuto  = "auto"
 	lanModeOn    = "on"
 	lanModeOff   = "off"
-	lanPolicyTTL = 2 * time.Second
 )
+
+// lanPolicyTTL is a var only as a test seam (ut-docs#7091).
+var lanPolicyTTL = 2 * time.Second
 
 // lanAllowed is the lanaccess policy. It is read once per incoming
 // connection, so the answer is cached briefly: a port scan must not become a
@@ -84,6 +87,13 @@ func lanDecide(ctx context.Context, d *common.Deps, repo *data.TillsRepo) bool {
 
 // registerLANAccess installs the policy and the Settings control.
 func registerLANAccess(mux *http.ServeMux, d *common.Deps, repo *data.TillsRepo) {
+	// ADR-0228 (ut-docs#7327): on Android the setting has its own policy,
+	// two states and a restart-based flip; the desktop control below is not
+	// registered there.
+	if lanandroid.Enabled() {
+		registerLANAccessTablet(mux, d, repo)
+		return
+	}
 	lanaccess.SetPolicy(lanAllowed(d, repo))
 
 	mux.HandleFunc("GET /ui/settings/lan-access", func(w http.ResponseWriter, r *http.Request) {

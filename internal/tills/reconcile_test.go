@@ -207,3 +207,121 @@ func TestMerge_CloudRowWithoutTillIDNeverMakesAStaleMark(t *testing.T) {
 		}
 	}
 }
+
+// T7 / AC15 (ut-docs#7097): a local row the account has removed, or one that is
+// not in the account and unseen for 30 days, is an "Old entry" with Remove.
+// A row unseen for less is still just local_only.
+func TestMerge_OldEntry(t *testing.T) {
+	self := SelfInfo{ID: "self", Name: "C", Role: RoleMain}
+	day := func(n int) string { return testNow.Add(-time.Duration(n) * 24 * time.Hour).Format(time.RFC3339) }
+	rows := Merge(Source{CloudOK: true, Self: self,
+		RemovedTillIDs: map[string]bool{"gone": true},
+		Local: []data.TillRow{
+			{ID: "gone", Name: "Gone", Role: data.TillRoleAdditional, LastSeenAt: day(2)},
+			{ID: "month", Name: "Month", Role: data.TillRoleAdditional, LastSeenAt: day(31)},
+			{ID: "week", Name: "Week", Role: data.TillRoleAdditional, LastSeenAt: day(7)},
+		}}, testNow, stale)
+	for id, want := range map[string]State{"gone": StateOldEntry, "month": StateOldEntry, "week": StateLocalOnly} {
+		got := rowByID(t, rows, id)
+		if got.State != want {
+			t.Errorf("%s: state %q, want %q", id, got.State, want)
+		}
+		if len(got.Actions) != 1 || got.Actions[0] != ActionRemove {
+			t.Errorf("%s: actions %v, want [remove]", id, got.Actions)
+		}
+	}
+	// An unavailable account list never marks anything old (ADR-0003).
+	rows = Merge(Source{CloudOK: false, Self: self, RemovedTillIDs: map[string]bool{"gone": true},
+		Local: []data.TillRow{{ID: "gone", Name: "Gone", Role: data.TillRoleAdditional, LastSeenAt: day(40)}}}, testNow, stale)
+	if got := rowByID(t, rows, "gone"); got.State != StateOK || len(got.Actions) != 0 {
+		t.Fatalf("account unavailable: %+v, want ok and no action", got)
+	}
+}
+
+// ut-docs#7098: a local till seen a day ago that the cloud lists as removed is an
+// old entry at once; without the removed list it is only "not in the list".
+func TestMergeRemovedTillIDsFlipOldEntry(t *testing.T) {
+	self := SelfInfo{ID: "self", Name: "C", Role: RoleMain}
+	local := []data.TillRow{{ID: "t1", Name: "phone till", Role: data.TillRoleAdditional, LastSeenAt: testNow.Add(-26 * time.Hour).Format(time.RFC3339)}}
+	got := rowByID(t, Merge(Source{CloudOK: true, Self: self, Local: local, RemovedTillIDs: map[string]bool{"t1": true}}, testNow, stale), "t1")
+	if got.State != StateOldEntry || !got.LongUnseen || len(got.Actions) != 1 || got.Actions[0] != ActionRemove {
+		t.Fatalf("with removed list: %+v, want old_entry, long unseen, [remove]", got)
+	}
+	got = rowByID(t, Merge(Source{CloudOK: true, Self: self, Local: local}, testNow, stale), "t1")
+	if got.State != StateLocalOnly {
+		t.Fatalf("control without the list: state %q, want local_only", got.State)
+	}
+}
+
+// ut-docs#7305 (ADR-0222 section 10 as amended, ADR-0216 decision 6): a till the account removed that is still seen
+// on the shop network is in use, so it stays in the list as linked with a
+// warning and no Remove; it becomes an Old entry only once unseen for the
+// stale-after window. Never disappears silently.
+func TestMergeRemovedOnlineStaysLinkedWhileSeen(t *testing.T) {
+	self := SelfInfo{ID: "self", Name: "C", Role: RoleMain}
+	ago := func(d time.Duration) string { return testNow.Add(-d).Format(time.RFC3339) }
+	removed := map[string]bool{"a": true, "b": true, "c": true, "d": true}
+	// The owner's four rows: two removed online but still selling, two long gone.
+	local := []data.TillRow{
+		{ID: "a", Name: "Front", Role: data.TillRoleAdditional, LastSeenAt: ago(time.Minute)},
+		{ID: "b", Name: "Bar", Role: data.TillRoleAdditional, LastSeenAt: ago(5 * time.Hour)},
+		{ID: "c", Name: "Old one", Role: data.TillRoleAdditional, LastSeenAt: ago(3 * 24 * time.Hour)},
+		{ID: "d", Name: "Older", Role: data.TillRoleAdditional, LastSeenAt: ago(40 * 24 * time.Hour)},
+	}
+	rows := Merge(Source{CloudOK: true, Self: self, Local: local, RemovedTillIDs: removed}, testNow, stale)
+	for id, want := range map[string]State{"a": StateRemovedOnline, "b": StateRemovedOnline, "c": StateOldEntry, "d": StateOldEntry} {
+		got := rowByID(t, rows, id)
+		if got.State != want {
+			t.Errorf("%s: state %q, want %q", id, got.State, want)
+		}
+		wantOld := want == StateOldEntry
+		if got.LongUnseen != wantOld || (len(got.Actions) == 1) != wantOld {
+			t.Errorf("%s: LongUnseen=%v actions=%v, want old=%v", id, got.LongUnseen, got.Actions, wantOld)
+		}
+		if !got.InLocal || got.InCloud {
+			t.Errorf("%s: must stay a local row (InLocal=%v InCloud=%v)", id, got.InLocal, got.InCloud)
+		}
+	}
+}
+
+func TestMergeRemovedOnlineBoundary(t *testing.T) {
+	self := SelfInfo{ID: "self", Name: "C", Role: RoleMain}
+	removed := map[string]bool{"t": true}
+	state := func(seen string) State {
+		l := []data.TillRow{{ID: "t", Name: "T", Role: data.TillRoleAdditional, LastSeenAt: seen, EnrolledAt: ""}}
+		return rowByID(t, Merge(Source{CloudOK: true, Self: self, Local: l, RemovedTillIDs: removed}, testNow, stale), "t").State
+	}
+	at := func(d time.Duration) string { return testNow.Add(-d).Format(time.RFC3339) }
+	if got := state(at(stale - time.Second)); got != StateRemovedOnline {
+		t.Errorf("23h59m59s: %q, want removed_online", got)
+	}
+	if got := state(at(stale)); got != StateOldEntry {
+		t.Errorf("exactly 24h: %q, want old_entry", got)
+	}
+	if got := state(at(stale + time.Second)); got != StateOldEntry {
+		t.Errorf("24h+1s: %q, want old_entry", got)
+	}
+	if got := state(""); got != StateOldEntry { // never seen, no enrol time: unknown age is old
+		t.Errorf("never seen: %q, want old_entry", got)
+	}
+	// A till that never connected counts from enrolment, as for other local-only rows.
+	l := []data.TillRow{{ID: "t", Name: "T", Role: data.TillRoleAdditional, EnrolledAt: at(time.Hour)}}
+	if got := rowByID(t, Merge(Source{CloudOK: true, Self: self, Local: l, RemovedTillIDs: removed}, testNow, stale), "t").State; got != StateRemovedOnline {
+		t.Errorf("enrolled 1h ago, never seen: %q, want removed_online", got)
+	}
+	// Ambiguous or unavailable account list: never marked (ADR-0003).
+	l = []data.TillRow{{ID: "t", Name: "T", Role: data.TillRoleAdditional, LastSeenAt: at(time.Minute)}}
+	if got := rowByID(t, Merge(Source{CloudOK: false, Self: self, Local: l, RemovedTillIDs: removed}, testNow, stale), "t").State; got != StateOK {
+		t.Errorf("account unavailable: %q, want ok", got)
+	}
+	// An account row without a till id makes the list ambiguous: nothing is marked.
+	amb := []enroll.Device{{Name: "no id"}}
+	if got := rowByID(t, Merge(Source{CloudOK: true, Cloud: amb, Self: self, Local: l, RemovedTillIDs: removed}, testNow, stale), "t").State; got != StateOK {
+		t.Errorf("ambiguous account list: %q, want ok", got)
+	}
+	// Still in the account list (re-added): the account wins, no warning.
+	cloud := []enroll.Device{{TillID: "t", Name: "T", Role: "replica"}}
+	if got := rowByID(t, Merge(Source{CloudOK: true, Cloud: cloud, Self: self, Local: l, RemovedTillIDs: removed}, testNow, stale), "t").State; got == StateRemovedOnline || got == StateOldEntry {
+		t.Errorf("listed in account: %q, want it not flagged removed", got)
+	}
+}

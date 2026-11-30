@@ -339,7 +339,10 @@ func TestEveryPollerIsClassified(t *testing.T) {
 	// card-reader-picker.js (ut-docs#6566): refreshes the open "Which reader?"
 	// picker every 10 s; the request carries poll=1 and is classified per
 	// request (cardReaderRefreshPoll), checked in TestCardReaderPickerRefreshIsABackgroundPoll.
-	jsTimers := map[string]bool{"app.js": true, "sell-screen-watch.js": true, "tour.js": true, "card-reader-picker.js": true}
+	// tills-tree.js (ut-docs#7304): the main till's 10 s refresh of Other tills
+	// and Old entries; the request carries poll=1 and is classified per request
+	// (tillsSectionPoll), checked in TestTillsSectionPollIsABackgroundPoll.
+	jsTimers := map[string]bool{"app.js": true, "sell-screen-watch.js": true, "tour.js": true, "card-reader-picker.js": true, "tills-tree.js": true}
 	entries, err := os.ReadDir(filepath.Join(root, "web", "public"))
 	if err != nil {
 		t.Fatalf("read web/public: %v", err)
@@ -403,5 +406,56 @@ func TestCardReaderPickerRefreshIsABackgroundPoll(t *testing.T) {
 	}
 	if !strings.Contains(string(js), "/api/pos/card-readers?source=pos&poll=1") {
 		t.Error("card-reader-picker.js refresh must send poll=1 (see cardReaderRefreshPoll)")
+	}
+}
+
+// ut-docs#7304 (Tester finding): the main till's 10 s refresh of Other tills
+// and Old entries is a timer poll, so it must not keep an untouched till
+// signed in; a person opening those sections still counts as input.
+func TestTillsSectionPollIsABackgroundPoll(t *testing.T) {
+	get := func(method, target string) *http.Request { return httptest.NewRequest(method, target, nil) }
+	for _, p := range []string{"/ui/tills/section/others", "/ui/tills/section/old"} {
+		if !tillsSectionPoll(get(http.MethodGet, p+"?poll=1")) {
+			t.Errorf("%s?poll=1 is the timer refresh and must not touch the session", p)
+		}
+		if tillsSectionPoll(get(http.MethodGet, p)) || tillsSectionPoll(get(http.MethodGet, p+"?refresh=1")) {
+			t.Errorf("%s without poll=1 is a person opening the section and must touch the session", p)
+		}
+		if tillsSectionPoll(get(http.MethodPost, p+"?poll=1")) {
+			t.Errorf("only a GET of %s is a background poll", p)
+		}
+	}
+	// The sections that hold typed text or pairing codes are never polled.
+	for _, p := range []string{"/ui/tills/section/add", "/ui/tills/section/this", "/ui/tills/section/sync", "/ui/tills/section/readers"} {
+		if tillsSectionPoll(get(http.MethodGet, p+"?poll=1")) {
+			t.Errorf("%s is not polled; poll=1 on it must still count as input", p)
+		}
+	}
+	root := filepath.Join("..", "..")
+	js, err := os.ReadFile(filepath.Join(root, "web", "public", "tills-tree.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(js), "parameters.poll = '1'") {
+		t.Error("tills-tree.js poll must send poll=1 (see tillsSectionPoll)")
+	}
+}
+
+// The classification really keeps the session from being extended: a poll
+// leaves LastSeen alone, the same request without poll=1 moves it.
+func TestTillsSectionPollDoesNotExtendTheSession(t *testing.T) {
+	for _, tc := range []struct {
+		target string
+		touch  bool
+	}{
+		{"/ui/tills/section/others?poll=1", false},
+		{"/ui/tills/section/old?poll=1", false},
+		{"/ui/tills/section/others", true},
+	} {
+		r := httptest.NewRequest(http.MethodGet, tc.target, nil)
+		touch := !backgroundPoll(r.URL.Path) && !pluginJobPoll(r) && !cardReaderRefreshPoll(r) && !tillsSectionPoll(r) && !displayBoardPoll(r.URL.Path) && !sseStream(r.URL.Path)
+		if touch != tc.touch {
+			t.Errorf("%s: touches session = %v, want %v", tc.target, touch, tc.touch)
+		}
 	}
 }

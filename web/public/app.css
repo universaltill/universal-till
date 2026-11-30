@@ -812,6 +812,14 @@ body.menu-screen .session-admin-link { display: none; }
   grid-column: 1 / -1; margin: .4rem 0 -.5rem; font-size: 1rem; font-weight: 600;
   color: var(--muted); text-align: start;
 }
+/* ADR-0190: one quiet line under the grid when the shop-type template tucks
+   tiles away; the link is its own 44px touch target and wraps under the text
+   on a narrow screen (logical properties only). */
+.menu-tucked {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .9rem;
+  margin-block: 1rem 0; text-align: start;
+}
+.menu-tucked-link { min-block-size: 44px; display: inline-flex; align-items: center; }
 .menu-tile {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: .7rem; min-height: 160px; padding: 1.4rem;
@@ -1077,7 +1085,7 @@ label:has(> textarea[name="voucher_slip_text"]) textarea { resize: vertical; }
 .tills-roster .till-id { overflow-wrap: anywhere; }
 /* "Join as" choice on the join forms (tills.html, setup.html). */
 .join-role { border: 0; padding: 0; margin-block: .6rem; }
-.join-role label { display: block; margin-block: .3rem; }
+.join-role label { display: block; margin-block: .3rem; min-block-size: 44px; }
 .join-role small { display: block; margin-inline-start: 1.6rem; }
 /* Narrow the manager-PIN box from the ~245px an `input`'s default size=20
    plus this sheet's padding gives it, so the device/code columns keep more
@@ -4461,6 +4469,23 @@ body.osk-padded #table-add-modal .modifier-actions {
    quick-pay button's one-tap job, now one tap after Pay. */
 .pay-grid > .pay-default { grid-column: 1 / -1; }
 
+/* Tip row above the method buttons (payments.tips_enabled). Same 44px+ touch
+   floor as .btn; the options wrap, so a long locale or 360px never clips one.
+   Logical properties only (RTL). The selected option is marked by weight and
+   an outline as well as colour, never colour alone. */
+.tip-row { display: flex; flex-direction: column; gap: .4rem; padding-block-end: .5rem; }
+.tip-row-label { font-weight: 700; }
+.tip-options { display: flex; flex-wrap: wrap; gap: .4rem; }
+.tip-opt { flex: 1 1 4.25rem; min-block-size: 3rem; padding-inline: .4rem; display: inline-flex; flex-direction: column;
+           align-items: center; justify-content: center; line-height: 1.15; }
+.tip-opt-amt { font-size: .8rem; font-weight: 400; }
+.btn.secondary.tip-opt.active { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 700; outline: 3px solid var(--accent); outline-offset: 2px; }
+.btn.secondary.tip-opt.active .tip-opt-amt { color: inherit; }
+.tip-custom { display: flex; flex-direction: column; gap: .25rem; }
+.tip-custom input { min-block-size: 2.75rem; }
+.tip-total { font-weight: 700; }
+.tip-total.error { color: var(--danger, #b00020); }
+
 /* The popup body. Scrolls internally rather than growing the dialog past the
    viewport -- a till with a dozen parked tables must still show its Close
    button. */
@@ -5147,8 +5172,8 @@ body.login-screen {
    (below) for the button. */
 .pairing-notice { display: flex; align-items: center; gap: .6rem;
   padding: .55rem 1rem; font-weight: 600; font-size: .92rem;
-  background: rgba(37, 99, 235, .1); color: var(--accent);
-  border-block-end: 1px solid rgba(37, 99, 235, .3); }
+  background: var(--notice-info-bg); color: var(--notice-info-fg);
+  border-block-end: 1px solid var(--notice-info-bd); }
 .pairing-notice[hidden] { display: none; }
 .pairing-notice-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .pairing-notice a { color: inherit; font-weight: 700; text-decoration: underline; }
@@ -5873,7 +5898,7 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
   cursor: pointer; text-align: center; line-height: 1.25;
   transition: border-color .12s ease, background .12s ease, transform .05s ease;
 }
-.picker-tile:hover { border-color: #cbd5e1; }
+@media (hover: hover) { .picker-tile:hover:not(:disabled) { border-color: var(--focus-border); } }
 .picker-tile:active { transform: scale(.97); }
 /* ut-docs#1103 UX1: >=3:1 ring (WCAG 1.4.11); the gap keeps it distinct from the checked inset ring. */
 .picker-tile:focus-visible { outline: 2px solid var(--focus-border); outline-offset: 2px; border-color: var(--focus-border); }
@@ -6176,6 +6201,12 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
 }
 .statusbar a.sb-cloud-auth[href]:hover { filter: brightness(0.92); }
 #sb-cloud-auth-mount:empty { display: none; }
+/* ADR-0222: the heal chip is one control (short words · button label). Visible pill stays
+   one text line; ::after widens the hit area to 44px like Sync now. A till that fixes itself is plain
+   status text, not the amber pill: the words carry the state. */
+.statusbar .sb-cloud-auth[href] { position: relative; }
+.statusbar .sb-cloud-auth.is-selfhealing { color: inherit; background: transparent; font-weight: 400; padding-inline: 0; }
+.statusbar .sb-cloud-auth-btn { text-decoration: underline; }
 /* ut-docs#6977: last cloud sync (cloud_sync_chip.html). Plain status text
    while fresh (like the network light); the amber pill of sb-cloud-auth when
    stale. Words carry the state. The text may wrap; the button never does. */
@@ -6196,7 +6227,8 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
   background: transparent; color: inherit; font: inherit; font-weight: 700;
   white-space: nowrap; cursor: pointer;
 }
-.statusbar .sb-cloud-sync-now::after { content: ""; position: absolute; inset-inline: 0; inset-block: calc((100% - 44px) / 2); }
+.statusbar .sb-cloud-sync-now::after,
+.statusbar .sb-cloud-auth[href]::after { content: ""; position: absolute; inset-inline: 0; inset-block: calc((100% - 44px) / 2); }
 .statusbar .sb-cloud-sync-now:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .statusbar .sb-cloud-sync-now:disabled { cursor: progress; opacity: .8; }
 .statusbar .sb-cloud-sync-now-busy { display: none; }
@@ -6459,6 +6491,7 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
 /* A search hit: the control's own label, then the section it lives in. */
 .settings-hit-text, .settings-hit-section { display: block; }
 .settings-hit-section { font-size: .8rem; color: var(--muted); margin-block-start: .1rem; }
+.settings-tree-link.is-current .tag.warn { background: var(--surface); color: var(--text); border-color: var(--surface); }
 .settings-tree-link.is-current .settings-hit-section { color: inherit; opacity: .85; }
 .settings-noresults { margin: 0; padding: .5rem .6rem; }
 .settings-panel { min-inline-size: 0; }
@@ -6504,6 +6537,20 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
 .settings-cat-title:focus { outline: none; }
 .settings-cat-title:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .settings-home-link:hover, .settings-home-link:focus-visible { background: var(--surface-2); }
+/* ut-docs#6332: shop-type template labels (text, never colour alone). */
+.settings-card-tag { margin: 0 0 .25rem; font-size: .8rem; color: var(--muted); }
+.settings-card-tag-recommended { font-weight: 600; }
+.settings-more-intro, .settings-more-hint { padding-inline: .6rem; font-size: .9rem; line-height: 1.35; }
+.settings-more-hint[hidden], .settings-more-intro[hidden] { display: none; }
+.settings-more-hint-link { display: inline-flex; align-items: center; min-block-size: 44px; }
+.settings-hit-chip { display: inline-block; margin-block-start: .2rem; padding: .05rem .5rem;
+                     border: 1px solid var(--border, currentColor); border-radius: 999px;
+                     font-size: .75rem; color: var(--muted); }
+.settings-home-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+                        gap: .4rem 1rem; margin-block-start: 1rem; padding-inline: .2rem; }
+.settings-home-footer p { margin: 0; }
+.settings-footer-change { display: inline-flex; align-items: center; min-block-size: 44px;
+                          padding-inline: .6rem; font-weight: 600; }
 .settings-cat-title { margin: .2rem 0 .6rem; padding-inline: .6rem; font-size: 1.15rem; text-align: start; }
 @media (max-width: 56.25rem) {
   .settings-shell { grid-template-columns: 1fr; }
@@ -6859,7 +6906,7 @@ fieldset[data-main-till-lock]:disabled :is(input, textarea, select) { opacity: .
    defect ut-docs#300 shipped once already. Block + margin-block-start, not
    a float or a left/right margin, so RTL needs no separate rule. */
 .menulayout-dest { display: block; }
-.menulayout-goto { display: inline-block; margin-block-start: 0.25rem; font-size: 0.875rem; }
+.menulayout-goto { display: inline-flex; align-items: center; min-block-size: 44px; min-inline-size: 44px; margin-block-start: 0.25rem; font-size: 0.875rem; }
 
 /* ==========================================================================
    ut-docs#2010 — app-wide list/edit standard: list header + record dialog.
@@ -7493,7 +7540,7 @@ body.osk-padded .record-dialog { block-size: calc(100% - var(--osk-reserved-heig
     padding-block: .2rem; font-size: .8rem;
   }
   body.sale-screen.pos-sheet-open .statusbar { bottom: 0; }
-  html:not(.ut-scrim-on) body.sale-screen:not(.nav-drawer-open) .statusbar:not(:has(.sb-conn.is-offline, .sb-main-till, .sb-cloud-auth, .sb-move-pending, .sb-report-archive, .sb-disk-low, .sb-shop-currency, .sb-power, .sb-update.is-stuck)) { display: none; }
+  html:not(.ut-scrim-on) body.sale-screen:not(.nav-drawer-open) .statusbar:not(:has(.sb-conn.is-offline, .sb-main-till, .sb-cloud-auth:not(.is-selfhealing), .sb-move-pending, .sb-report-archive, .sb-disk-low, .sb-shop-currency, .sb-power, .sb-update.is-stuck)) { display: none; }
   /* In the open drawer: its foot, one item per line, above the backdrop
      (the nav's stacking context is z-index 60). The drawer pads its end by
      the row's height so the last link scrolls clear of it. */
@@ -7507,6 +7554,7 @@ body.osk-padded .record-dialog { block-size: calc(100% - var(--osk-reserved-heig
   }
   body.sale-screen.nav-drawer-open .statusbar .sb-ver { margin-inline-start: 0; }
   body.nav-drawer-open .statusbar .sb-cloud-sync-now { min-block-size: 44px; }
+  body.nav-drawer-open .statusbar .sb-cloud-auth[href] { min-block-size: 44px; display: inline-flex; align-items: center; flex-wrap: wrap; gap: .35rem; }
   body.sale-screen.nav-drawer-open .statusbar :is(.sb-update, .sb-enrol, .sb-power, .sb-main-till, .sb-subscription, .sb-cloud-auth, .sb-cloud-sync, .sb-move-pending, .sb-report-archive, .sb-plugin-update, .sb-language-pack-update, .sb-release-notes) { margin-inline-start: 0; }
   /* ut-docs#3358: every screen's status row paints over the open drawer's
      foot (sale screen: the rule above; elsewhere the page's sticky
@@ -8559,33 +8607,44 @@ body.osk-padded .stocktake-bar { inset-block-end: var(--osk-reserved-height, 17r
 .pay-attn-choices { display: flex; flex-direction: column; gap: .6rem; }
 .pay-attn-q { margin: 0; font-weight: 600; }
 
-/* ---- Tills & devices: one page, five tabs (ut-docs#7057) ---- */
-.tills-tabs .tab-bar .tab { display: flex; align-items: center; justify-content: center; gap: .4rem; min-block-size: 48px; padding-inline: 1rem; text-decoration: none; white-space: nowrap; }
-.tills-tabs .tab-bar .tab:focus-visible, .tills-tabs select:focus-visible, .choice:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-.tills-tabs .tag.count { min-inline-size: 1.4rem; text-align: center; }
-.tills-tabs .tab-select { display: none; }
-.tills-panel h2 { margin-block: 1rem .5rem; font-size: 1.1rem; }
-.tills-panel h2:focus { outline: none; }
+/* ---- Tills & devices: sections of the Settings tree (ut-docs#7057, ut-docs#7173) ---- */
+.choice:focus-visible, .tills-action :focus-visible, .tills-row :focus-visible, .tills-tech summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .tills-sentence { font-size: 1.15rem; font-weight: 600; margin: 0 0 .4rem; display: flex; align-items: center; gap: .6rem; }
 .tills-sentence .dot { flex: none; inline-size: .8rem; block-size: .8rem; border-radius: 50%; background: var(--success); }
 .tills-sentence .dot.warn { background: var(--warning); }
 .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: .75rem; }
 .choice { display: flex; flex-direction: column; gap: .25rem; min-block-size: 44px; padding: .8rem 1rem; border: 2px solid var(--border); border-radius: .5rem; background: var(--surface); color: var(--text); text-decoration: none; }
 .choice[aria-current="true"] { border-color: var(--accent); background: var(--accent-tint, var(--surface)); }
-.tills-links { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: .6rem; }
-.tills-links .btn { min-block-size: 44px; margin-inline-end: .5rem; }
-.tills-merged th { text-align: start; }
-.tills-merged .btn, .tills-panel .tills-roster .btn { min-block-size: 44px; }
-.tills-bulk { margin-block: .75rem; }
-.tills-phones { margin-block-start: 1rem; }
+.tills-roster .btn { min-block-size: 44px; }
+/* Old entries is drawn one step in under Other tills; the count tag is the only emphasis. */
+.settings-tree-sub { margin-inline-start: 1.1rem; border-inline-start: 2px solid var(--border); }
+.settings-tree .tag.count { margin-inline-start: .5rem; min-inline-size: 1.4rem; text-align: center; }
+.tills-lazy { min-block-size: 3rem; }
+.tills-group { margin-block-start: 1.4rem; padding-block-start: 1rem; border-block-start: 1px solid var(--border); }
+.tills-action { margin-block-start: 1.4rem; padding: 1rem; border: 2px solid var(--accent); border-radius: .5rem; }
+.tills-action h3 { margin-block-start: 0; }
+.tills-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .75rem; }
+.tills-row { padding: .8rem 1rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--surface); }
+.tills-row p { margin-block: .25rem; }
+.tills-row-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block-start: .6rem; }
+.tills-row-actions .btn, .tills-removeall .btn, .tills-save-row .btn { min-block-size: 46px; white-space: normal; text-align: start; }
+.tills-removeall { margin-block-start: 1.2rem; }
+/* ut-docs#7173: the inline manager-PIN panel of a removal, right under its
+   button (no dialog, no overlay). */
+.tills-pin { margin-block-start: .8rem; padding: .8rem 1rem; border: 2px solid var(--accent); border-radius: .5rem; background: var(--surface); }
+.tills-pin[hidden] { display: none; }
+.tills-pin-q { margin-block: 0 .6rem; font-weight: 600; }
+.tills-pin-row { display: flex; flex-direction: column; gap: .3rem; max-inline-size: 16rem; }
+.tills-pin-row input { min-block-size: 46px; font-size: 1.1rem; letter-spacing: .15em; }
+.tills-pin-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block-start: .6rem; }
+.tills-pin-actions .btn { min-block-size: 46px; }
+.tills-save-row { margin-block-start: 1.4rem; }
+.tills-tech { margin-block-start: 1.4rem; }
+.tills-tech summary { cursor: pointer; min-block-size: 44px; padding-block: .6rem; font-weight: 600; }
+#settings-grid #tills-old-error, #settings-grid #tills-others-error { margin-block-start: .6rem; }
 @media (max-width: 640px) {
-  .tills-tabs .tab-bar { display: none; }
-  .tills-tabs .tab-select { display: flex; flex-direction: column; gap: .25rem; margin-block: .5rem; }
-  .tills-tabs .tab-select select { inline-size: 100%; min-block-size: 48px; font-size: 16px; }
-  .tills-merged, .tills-merged tbody, .tills-merged tr, .tills-merged td { display: block; inline-size: 100%; }
-  .tills-merged thead { display: none; }
-  .tills-merged tr { border: 1px solid var(--border); border-radius: .5rem; padding: .5rem .75rem; margin-block-end: .6rem; background: var(--surface); }
-  .tills-merged .btn { inline-size: 100%; }
+  .tills-row-actions .btn, .tills-removeall .btn, .tills-pin-actions .btn { inline-size: 100%; }
+  .tills-pin-row { max-inline-size: none; }
 }
 /* ut-docs#3428: scanned pairing code on the join forms. The code is a long
    base64url string: keep it on one truncated line (never a wall of text) and
@@ -8594,10 +8653,11 @@ body.osk-padded .stocktake-bar { inset-block-end: var(--osk-reserved-height, 17r
 .join-scanned[hidden] { display: none; }
 input[data-scanned] { direction: ltr; text-overflow: ellipsis; }
 
-/* ut-docs#7057: tap targets of at least 44px on the Tills page. The "?" keeps its
+/* ut-docs#7057/#7173: tap targets of at least 44px in the Tills & devices sections. The "?" keeps its
    look and gains an invisible 44px hit area; the Registers link gets block padding. */
-.tills-page .help-hint { position: relative; }
-.tills-page .help-hint::after { content: ""; position: absolute; top: 50%; left: 50%; inline-size: 44px; block-size: 44px; transform: translate(-50%, -50%); } /* rtl:allow centred by a symmetric translate */
+[id^="settings-tills-"] .help-hint { position: relative; inline-size: 44px; block-size: 44px; margin-block: -.6rem; border-color: transparent; }
+[id^="settings-tills-"] .help-hint::before { content: ""; position: absolute; top: 50%; left: 50%; inline-size: 1.6rem; block-size: 1.6rem; box-sizing: border-box; transform: translate(-50%, -50%); border: 1px solid var(--border); border-radius: 50%; } /* rtl:allow centred by a symmetric translate */
+[id^="settings-tills-"] .help-hint:hover::before, [id^="settings-tills-"] .help-hint:focus::before { border-color: var(--focus-border, #2b6cb0); }
 .tills-panel a[href="/registers"] { display: inline-flex; align-items: center; min-block-size: 44px; padding-inline: .5rem; }
 
 /* Refund screen: pick which payment of a split bill to refund (ut-docs#6648). */
@@ -8617,3 +8677,82 @@ input[data-scanned] { direction: ltr; text-overflow: ellipsis; }
 .refund-leg:has(input:disabled) { cursor: not-allowed; opacity: .6; }
 /* The sticky status bar must not cover a refusal scrolled into view (1024x600, 360). */
 #refund-msg { scroll-margin-block: 5rem; }
+
+/* ut-docs#6332 S7: shop-type tiles (shared by the setup wizard and the
+   Settings pick step), the type-change preview and the undo banner. Logical
+   properties only; every target is >= 44px at base styles (the windowed till
+   gets no kiosk class). */
+.shop-type-tiles { grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: .75rem; }
+.shop-type-tile {
+  position: relative; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: .25rem;
+  min-block-size: 4.5rem; padding-block: .7rem; padding-inline: .8rem; padding-inline-end: 2.4rem;
+  text-align: start; border-width: 1px; min-inline-size: 0; overflow-wrap: anywhere;
+}
+.shop-type-tile[aria-checked="true"] { border-width: 3px; }
+.shop-type-tile[aria-disabled="true"] { cursor: default; opacity: .75; }
+.shop-type-tile-label { font-weight: 700; }
+.shop-type-tile-sum { font-weight: 400; font-size: .85rem; }
+.shop-type-tile-tag { font-size: .8rem; border: 1px solid var(--control-border); border-radius: 999px; padding-block: .05rem; padding-inline: .5rem; }
+.shop-type-tile-check { display: none; position: absolute; inset-block-start: .6rem; inset-inline-end: .6rem; color: var(--accent); }
+.shop-type-tile[aria-checked="true"] .shop-type-tile-check { display: inline-flex; }
+.shop-type-bar {
+  display: flex; flex-wrap: wrap; gap: .5rem; justify-content: space-between; align-items: center;
+  position: sticky; inset-block-end: 0; padding-block: .6rem; padding-inline: 0; background: var(--surface);
+  padding-block-end: max(.6rem, env(safe-area-inset-bottom));
+}
+.shop-type-bar .btn { min-block-size: 2.75rem; min-inline-size: 2.75rem; }
+/* ut-docs#7190: taller body plus a scroll-shadow cue (overlay scrollbars hide
+   that there is more); the safety line sits outside the scroller. */
+/* The 25rem is the room the panel header, safety line, pinned bar and status
+   bar take: the bar stays on screen at the 1024x600 kiosk floor, unscrolled. */
+.shop-type-preview-body { max-block-size: max(10rem, min(32rem, calc(100vh - 25rem))); overflow-y: auto; padding-inline-end: .25rem;
+  background:
+    linear-gradient(var(--surface) 30%, transparent) top / 100% 1.5rem no-repeat local,
+    linear-gradient(transparent, var(--surface) 70%) bottom / 100% 1.5rem no-repeat local,
+    linear-gradient(rgba(0, 0, 0, .18), transparent) top / 100% .6rem no-repeat scroll,
+    linear-gradient(transparent, rgba(0, 0, 0, .18)) bottom / 100% .6rem no-repeat scroll; }
+.shop-type-preview-body h3:focus { outline: none; }
+.shop-type-list { margin-block: .25rem .75rem; padding-inline-start: 1.25rem; overflow-wrap: anywhere; }
+.shop-type-values { border: 0; padding: 0; margin-block: .5rem; min-inline-size: 0; }
+.shop-type-value { display: flex; align-items: flex-start; gap: .6rem; min-block-size: 2.75rem; padding-block: .35rem; overflow-wrap: anywhere; }
+.shop-type-value input { inline-size: 1.4rem; block-size: 1.4rem; flex: none; }
+.shop-type-more summary { min-block-size: 2.75rem; display: flex; align-items: center; cursor: pointer; }
+.shop-type-undo {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; margin-block-end: .75rem;
+  padding-block: .5rem; padding-inline: .8rem; border: 1px solid var(--control-border); border-radius: var(--radius); background: var(--surface-2);
+}
+.shop-type-undo-text { flex: 1 1 14rem; min-inline-size: 0; overflow-wrap: anywhere; }
+.shop-type-undo-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.shop-type-undo-actions .btn { min-block-size: 2.75rem; }
+.shop-type-undo-msg { flex-basis: 100%; }
+.shop-type-undone { margin-block-end: .75rem; }
+.template-offer {
+  margin-block-end: .75rem; padding-block: .75rem; padding-inline: 1rem;
+  border: 1px solid var(--control-border); border-radius: var(--radius); background: var(--surface-2);
+}
+.template-offer h2 { margin-block: 0 .35rem; font-size: 1.05rem; }
+.template-offer p { margin-block: 0 .5rem; }
+.template-offer-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.template-offer-actions .btn { min-block-size: 2.75rem; display: inline-flex; align-items: center; gap: .25rem; }
+@media (max-width: 480px) {
+  .shop-type-bar { flex-direction: column-reverse; align-items: stretch; }
+  .shop-type-undo-actions { inline-size: 100%; }
+  .template-offer-actions { flex-direction: column; }
+  .template-offer-actions .btn { inline-size: 100%; justify-content: center; }
+}
+
+/* ut-docs#7317: "Payout-only workers" card. Wrapping rows, never a table, so
+   nothing pushes the page sideways at 390px; the buttons keep .btn's 3rem
+   height (>= 44px touch target). */
+.payee-manage-list { list-style: none; margin: 0; padding: 0; }
+.payee-manage-row { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem;
+                    padding-block: .6rem; border-block-start: 1px solid var(--border, rgba(127,127,127,.3)); }
+.payee-manage-name { flex: 1 1 10rem; min-inline-size: 0; overflow-wrap: anywhere; }
+.payee-manage-correct { display: flex; flex-wrap: wrap; gap: .5rem; flex: 2 1 14rem; min-inline-size: 0; }
+.payee-manage-correct input { flex: 1 1 8rem; min-inline-size: 0; min-height: 3rem; }
+.payee-manage-correct .btn, .payee-manage-remove .btn { min-height: 3rem; min-inline-size: 3rem; }
+.payee-manage-error { border-inline-start: 4px solid var(--danger); padding-inline-start: .6rem; font-weight: 600; }
+@media (max-width: 480px) {
+  .payee-manage-row > * { flex: 1 1 100%; }
+  .payee-manage-correct .btn, .payee-manage-remove .btn { flex: 1 1 100%; }
+}
