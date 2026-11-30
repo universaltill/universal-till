@@ -2132,7 +2132,7 @@
       "sha256": "ba43907e1fbcac72c60163886a0747ac13f6e1a7e145202b47886f9cb706f56d"
     },
     "web/ui/partials/reports_tips_suggest.html": {
-      "sha256": "109842178094e2e902ca74de27b25e8d932a6f91b579d4f3874ca6d413ddf874"
+      "sha256": "1d231e6a4d24e083ad0b3ff83544dcc2b413cbcd37396d094d64ef6c878ebf0e"
     },
     "web/ui/partials/restored_secrets_banner.html": {
       "sha256": "bdef734b6caada0f24b079bc3a6f65d99e57a06a67f4c3d8c251a491cca07a05"
