@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Plugin data lifecycle (ut-docs#3157 P5). Uninstalling a plugin touches the
@@ -15,9 +16,12 @@ import (
 
 // retentionFromTree reads the retention declaration from the manifests left
 // under pluginBaseDir/<id> (live version dirs and versions/ snapshots). The
-// longest keep_years wins, so an older snapshot can never shorten a legal
-// retention period; unreadable manifests are skipped. id must be validated.
-func retentionFromTree(pluginBaseDir, id string) (years int, reasonKey string) {
+// longest period wins, so an older snapshot can never shorten a legal
+// retention period; unreadable manifests are skipped. Each manifest's period
+// is first resolved for the shop's country (resolveKeepYears), so with no
+// keep_years_by_country the result is exactly keep_years as before.
+// id must be validated.
+func retentionFromTree(pluginBaseDir, id, country string) (years int, reasonKey string) {
 	root := filepath.Join(pluginBaseDir, id)
 	var paths []string
 	for _, pat := range []string{"manifest.json", "*/manifest.json", "versions/*/manifest.json"} {
@@ -39,12 +43,35 @@ func retentionFromTree(pluginBaseDir, id string) (years int, reasonKey string) {
 		}
 		err = json.NewDecoder(io.LimitReader(f, 4<<20)).Decode(&mf)
 		f.Close()
-		if err != nil || mf.Retention == nil || mf.Retention.KeepYears <= years {
+		if err != nil || mf.Retention == nil {
 			continue
 		}
-		years, reasonKey = mf.Retention.KeepYears, mf.Retention.ReasonKey
+		y := resolveKeepYears(mf.Retention.KeepYears, mf.Retention.KeepYearsByCountry, country)
+		if y <= years {
+			continue
+		}
+		years, reasonKey = y, mf.Retention.ReasonKey
 	}
 	return years, reasonKey
+}
+
+// resolveKeepYears is the one rule for a manifest's retention period
+// (ut-docs#3708, ADR-0121 §8 amendment): the country's own entry, else "*",
+// else keepYears. An empty country (unset or unreadable) is not "any other
+// country": it takes keepYears, the longest, so a missing fact never shortens
+// a legal period. Core holds no country list; the map is the plugin's data.
+func resolveKeepYears(keepYears int, byCountry map[string]int, country string) int {
+	country = strings.ToUpper(strings.TrimSpace(country))
+	if country == "" || len(byCountry) == 0 {
+		return keepYears
+	}
+	if y, ok := byCountry[country]; ok {
+		return y
+	}
+	if y, ok := byCountry["*"]; ok {
+		return y
+	}
+	return keepYears
 }
 
 // DeletePluginDataNow is the operator's explicit "delete data now" for an
