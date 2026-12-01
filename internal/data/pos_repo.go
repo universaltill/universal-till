@@ -7165,6 +7165,10 @@ VALUES (?, ?, ?, ?, ?)
 	return nil
 }
 
+// ErrShiftNotOpen: the shift does not exist or is already closed (ut-docs#7595).
+// The text is the one the shift APIs have always returned.
+var ErrShiftNotOpen = errors.New("shift not found or already closed")
+
 // LoadShiftForClose fetches the open shift's register, cashier, opened_at
 // (the row's exact string) and opening cash — what closing it needs and
 // what the shift.closed event reports (ut-docs#5770).
@@ -7176,7 +7180,7 @@ WHERE id = ? AND closed_at IS NULL
 `, shiftID).Scan(&registerID, &cashierID, &openedAt, &openingCash)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return "", "", "", 0, errors.New("shift not found or already closed")
+			return "", "", "", 0, ErrShiftNotOpen
 		}
 		return "", "", "", 0, fmt.Errorf("query shift: %w", err)
 	}
@@ -7188,13 +7192,20 @@ WHERE id = ? AND closed_at IS NULL
 // with the close — ut-docs#1006); countProtocol is the optional
 // denomination-count JSON blob, stored NULL when empty.
 func (r *POSRepo) UpdateShiftClose(ctx context.Context, tx *sql.Tx, shiftID string, closingCash, expectedCash, newFloat int64, note, countProtocol string, closedAt string) error {
-	_, err := r.exec(tx).ExecContext(ctx, `
+	// ut-docs#7595: compare-and-set on closed_at IS NULL, so a second close of
+	// the same shift changes nothing and is reported, never re-stamped.
+	res, err := r.exec(tx).ExecContext(ctx, `
 UPDATE shifts
 SET closed_at = ?, closing_cash = ?, expected_cash = ?, new_float = ?, note = ?, count_protocol = ?
-WHERE id = ?
+WHERE id = ? AND closed_at IS NULL
 `, closedAt, closingCash, expectedCash, newFloat, nullIfEmpty(note), nullIfEmpty(countProtocol), shiftID)
 	if err != nil {
 		return fmt.Errorf("update shift: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return fmt.Errorf("update shift: %w", err)
+	} else if n == 0 {
+		return ErrShiftNotOpen
 	}
 	return nil
 }
@@ -7286,9 +7297,14 @@ WHERE pm.type = 'cash'
 // subtract, as the EOD In/Out split). It INCLUDES cash tips (payments.amount
 // already carries tip_amount); see ShiftCashBreakdown.
 func (r *POSRepo) SumCashPaymentsForShift(ctx context.Context, registerID string, openedAt, closedAt sql.NullString) (int64, error) {
+	return r.SumCashPaymentsForShiftTx(ctx, nil, registerID, openedAt, closedAt)
+}
+
+// SumCashPaymentsForShiftTx is SumCashPaymentsForShift inside tx (nil = no tx).
+func (r *POSRepo) SumCashPaymentsForShiftTx(ctx context.Context, tx *sql.Tx, registerID string, openedAt, closedAt sql.NullString) (int64, error) {
 	from, args := shiftCashWindow(registerID, openedAt, closedAt)
 	var cashPayments int64
-	if err := r.db.QueryRowContext(ctx, `SELECT `+tenderInSQL+` - `+tenderOutSQL+from, args...).Scan(&cashPayments); err != nil {
+	if err := r.exec(tx).QueryRowContext(ctx, `SELECT `+tenderInSQL+` - `+tenderOutSQL+from, args...).Scan(&cashPayments); err != nil {
 		return 0, fmt.Errorf("sum cash payments: %w", err)
 	}
 	return cashPayments, nil
@@ -7297,9 +7313,14 @@ func (r *POSRepo) SumCashPaymentsForShift(ctx context.Context, registerID string
 // SumCashTipsForShift sums tip_amount on cash payments in the shift window
 // for a register: same joins, filter and window as SumCashPaymentsForShift.
 func (r *POSRepo) SumCashTipsForShift(ctx context.Context, registerID string, openedAt, closedAt sql.NullString) (int64, error) {
+	return r.SumCashTipsForShiftTx(ctx, nil, registerID, openedAt, closedAt)
+}
+
+// SumCashTipsForShiftTx is SumCashTipsForShift inside tx (nil = no tx).
+func (r *POSRepo) SumCashTipsForShiftTx(ctx context.Context, tx *sql.Tx, registerID string, openedAt, closedAt sql.NullString) (int64, error) {
 	from, args := shiftCashWindow(registerID, openedAt, closedAt)
 	var tips int64
-	if err := r.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(p.tip_amount), 0)`+from, args...).Scan(&tips); err != nil {
+	if err := r.exec(tx).QueryRowContext(ctx, `SELECT COALESCE(SUM(p.tip_amount), 0)`+from, args...).Scan(&tips); err != nil {
 		return 0, fmt.Errorf("sum cash tips: %w", err)
 	}
 	return tips, nil
@@ -7307,8 +7328,13 @@ func (r *POSRepo) SumCashTipsForShift(ctx context.Context, registerID string, op
 
 // SumShiftAdjustments returns total adjustments for a shift.
 func (r *POSRepo) SumShiftAdjustments(ctx context.Context, shiftID string) (int64, error) {
+	return r.SumShiftAdjustmentsTx(ctx, nil, shiftID)
+}
+
+// SumShiftAdjustmentsTx is SumShiftAdjustments inside tx (nil = no tx).
+func (r *POSRepo) SumShiftAdjustmentsTx(ctx context.Context, tx *sql.Tx, shiftID string) (int64, error) {
 	var adjustments int64
-	if err := r.db.QueryRowContext(ctx, `
+	if err := r.exec(tx).QueryRowContext(ctx, `
 SELECT COALESCE(SUM(
 	CAST(json_extract(data_json, '$.amount') AS INTEGER)
 ), 0)
@@ -7326,7 +7352,14 @@ WHERE entity_type = 'shift'
 // sales + cash tips + adjustments (tips are in the drawer), i.e.
 // ShiftCashBreakdown(...).Expected (ut-docs#5801).
 func (r *POSRepo) ComputeExpectedCash(ctx context.Context, shiftID string, openingCash int64) (int64, error) {
-	b, err := r.ShiftCashBreakdown(ctx, shiftID, openingCash)
+	return r.ComputeExpectedCashTx(ctx, nil, shiftID, openingCash)
+}
+
+// ComputeExpectedCashTx is ComputeExpectedCash inside tx (nil = no tx), so a
+// close reads the drawer figure under the same write lock that closes it
+// (ut-docs#7595).
+func (r *POSRepo) ComputeExpectedCashTx(ctx context.Context, tx *sql.Tx, shiftID string, openingCash int64) (int64, error) {
+	b, err := r.ShiftCashBreakdownTx(ctx, tx, shiftID, openingCash)
 	if err != nil {
 		return 0, err
 	}

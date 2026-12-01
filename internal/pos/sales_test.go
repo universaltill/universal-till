@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"path/filepath"
@@ -1560,5 +1561,57 @@ func TestNetPayments_RefusesOverflowingSum(t *testing.T) {
 	}
 	if _, err := netPayments(payments, money.FromMinor(100), false); err == nil || !strings.Contains(err.Error(), "overflows") {
 		t.Fatalf("want an overflow refusal, got %v", err)
+	}
+}
+
+// ut-docs#7590: a card/non-cash leg can never be charged for more than what is
+// still due; cash (drawer cash, gives change) and tracked vouchers are exempt.
+func TestCheckNonCashOvertender(t *testing.T) {
+	lines := []SaleLineInput{{ItemID: "itm1", SKU: "SKU1", Name: "Item", Qty: 1, UnitPrice: 120, LocationID: "loc1"}}
+	cash := map[string]bool{"cash": true}
+	cases := []struct {
+		name     string
+		payments []PaymentInput
+		wantErr  bool
+	}{
+		{"card 5000 on 120", []PaymentInput{{MethodID: "card", Amount: 5000}}, true},
+		{"card 80 then card 50", []PaymentInput{{MethodID: "card", Amount: 80}, {MethodID: "card", Amount: 50}}, true},
+		{"card 150 tip 0", []PaymentInput{{MethodID: "card", Amount: 150}}, true},
+		{"cash 5000 change 4880", []PaymentInput{{MethodID: "cash", Amount: 5000, ChangeGiven: 4880}}, false},
+		{"cash overtender no change", []PaymentInput{{MethodID: "cash", Amount: 5000}}, false},
+		{"card 120", []PaymentInput{{MethodID: "card", Amount: 120}}, false},
+		{"cash 100 + card 20", []PaymentInput{{MethodID: "cash", Amount: 100}, {MethodID: "card", Amount: 20}}, false},
+		{"card 150 tip 30", []PaymentInput{{MethodID: "card", Amount: 150, TipAmount: 30}}, false},
+		{"okc 200 change 80", []PaymentInput{{MethodID: "okc", Amount: 200, ChangeGiven: 80}}, false},
+		// Review (ut-docs#7590): a card reader is asked for the gross Amount
+		// (only the fiscal device nets change), so change never shrinks what
+		// a card is charged.
+		{"card 5000 change 4880", []PaymentInput{{MethodID: "card", Amount: 5000, ChangeGiven: 4880}}, true},
+		{"cash 100 + card 50 change 30", []PaymentInput{{MethodID: "cash", Amount: 100}, {MethodID: "card", Amount: 50, ChangeGiven: 30}}, true},
+		{"voucher leg exempt", []PaymentInput{{MethodID: "voucher", Amount: 500, VoucherID: "V1"}}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := CheckNonCashOvertender(SaleInput{SaleType: "sale", Currency: "GBP", Lines: lines, Payments: tc.payments}, cash, map[string]bool{"okc": true})
+			if tc.wantErr != errors.Is(err, ErrNonCashOvertender) {
+				t.Fatalf("want overtender=%v, got err=%v", tc.wantErr, err)
+			}
+		})
+	}
+}
+
+// ut-docs#7594: a negative sale discount would add money to the total, so the
+// tender-time coverage check refuses it (the replay path never calls this).
+func TestCheckPaymentCoverage_NegativeSaleDiscountRefused(t *testing.T) {
+	lines := []SaleLineInput{{ItemID: "itm1", SKU: "SKU1", Name: "Dinner", Qty: 1, UnitPrice: 1000, LocationID: "loc1"}}
+	for _, d := range []int64{0, 100} {
+		in := SaleInput{SaleType: "sale", Currency: "GBP", Lines: lines, SaleDiscount: money.FromMinor(d), Payments: []PaymentInput{{MethodID: "card", Amount: money.FromMinor(1000 - d)}}}
+		if err := CheckPaymentCoverage(in); err != nil {
+			t.Fatalf("discount %d: want ok, got %v", d, err)
+		}
+	}
+	in := SaleInput{SaleType: "sale", Currency: "GBP", Lines: lines, SaleDiscount: money.FromMinor(-500), Payments: []PaymentInput{{MethodID: "card", Amount: 1500}}}
+	if err := CheckPaymentCoverage(in); !errors.Is(err, ErrNegativeSaleDiscount) {
+		t.Fatalf("want ErrNegativeSaleDiscount, got %v", err)
 	}
 }

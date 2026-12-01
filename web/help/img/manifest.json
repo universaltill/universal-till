@@ -772,6 +772,9 @@
     "internal/pages/shop_context_view.go": {
       "sha256": "58d07716742d30ebcb6ef8b072bdca8c911cbdcee7cfe19be4c9282bdde7652a"
     },
+    "internal/pages/shop_flags.go": {
+      "sha256": "7bbe8ab602f8a17a47e10b7b05e134c65b532129eb3c508286951d4d6484927a"
+    },
     "internal/pages/shoptemplate_apply.go": {
       "sha256": "336f3ca4fb651e43029dd7319918fdf23ce983cccedb0e8bcc88be4b4d50bb58"
     },
@@ -866,7 +869,7 @@
       "sha256": "b33a72136f0b09fff9ff7a5c87e95fa463a7b684b12bd80248ee171b79a9bc00"
     },
     "internal/pages/users_page.go": {
-      "sha256": "77ac260faa2ab7ebbee4531326d815df81f06bad6602a5a0d8cbb4460ff450a3"
+      "sha256": "6b5ef5969930864de07caeafc5f72e87cd6f1442e70f5dea9dafdb78f5fcf079"
     },
     "internal/pages/voucher_slip_browser.go": {
       "sha256": "7d619732810e1a2e12b126a0f187e5a44c90fc15d4ce41151667c01f3faf5dc6"
