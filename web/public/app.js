@@ -2164,6 +2164,9 @@ document.addEventListener('click', function(e){
   });
   document.body.addEventListener('htmx:responseError', function(ev){
     if (utIsResync(ev.detail)) return; // #5458: background re-sync fails quietly
+    // ut-docs#5961: an element marked data-own-error shows its own inline
+    // failure notice (plugin settings Test connection); no global banner too.
+    if (ev.detail && ev.detail.elt && ev.detail.elt.closest && ev.detail.elt.closest('[data-own-error]')) return;
     // ut-docs#6919: a basket edit refused while a payment runs answers 409
     // with the tender-in-flight trigger, which shows the basket's own
     // "Payment in progress" notice; no generic server-error banner on top.
@@ -2263,6 +2266,7 @@ document.addEventListener('click', function(e){
     if (utIsPromptElt(el) || utIsTimedRequest(d, el)) d.timeout = window.utRequestTimeoutMs();
   });
   document.body.addEventListener('htmx:sendError', function(ev){
+    if (ev.detail && ev.detail.elt && ev.detail.elt.closest && ev.detail.elt.closest('[data-own-error]')) return; // ut-docs#5961
     if (utIsResync(ev.detail)) return; // #5458: background re-sync fails quietly
     var sd = ev.detail || {};
     var spath = (sd.pathInfo && (sd.pathInfo.finalRequestPath || sd.pathInfo.requestPath)) || '';
@@ -2276,6 +2280,7 @@ document.addEventListener('click', function(e){
   // repeat (network text); anything else may have applied (sticky timeout text,
   // ut-docs#5463: the till was slow, the link was fine).
   document.body.addEventListener('htmx:timeout', function(ev){
+    if (ev.detail && ev.detail.elt && ev.detail.elt.closest && ev.detail.elt.closest('[data-own-error]')) return; // ut-docs#5961
     var d = ev.detail || {};
     var rc = d.requestConfig || {};
     var verb = String(rc.verb || '').toLowerCase();

@@ -1205,9 +1205,6 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 			actorID = elev.ApproverID
 		}
 
-		// ut-docs#5074 M6: what this till had sent its main till, read before
-		// the identity (and with it the push cursor) is cleared.
-		pushedUpTo, _, _ := d.Settings.Get(r.Context(), "sync.push_cursor")
 		if err := data.NewSettingsRepo(d.Db).PromoteReplica(r.Context()); err != nil {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "sync.error.server", "sync_api", err)
 			return
@@ -1215,7 +1212,7 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 		// ut-docs#5074 M6: this till's read-only copy of the shop's sales
 		// becomes its record (no stock, voucher or receipt-counter
 		// movement); a no-op when the copy was never on.
-		adopted := adoptSalesMirrorOnPromote(r.Context(), d, actorID, pushedUpTo)
+		adopted := adoptSalesMirrorOnPromote(r.Context(), d, actorID)
 		// ut-docs#2753: no longer a replica, so no main till vouches for it.
 		enroll.ForgetReplicaVouch()
 		resolveReplicaSyncProblems()
@@ -1718,7 +1715,7 @@ func completeJoin(r *http.Request, d *common.Deps, primaryURL, token, name, role
 	if rejoin {
 		unsent := countUnsentSales(r.Context(), d)
 		var rerr error
-		replay, rerr = replayUnsentJournal(r.Context(), d, client, base, out.Data.Bearer, "", out.Data.RegisterID)
+		replay, rerr = replayUnsentJournal(r.Context(), d, client, base, out.Data.Bearer, out.Data.RegisterID)
 		if rerr != nil {
 			logging.L().Errorf("re-join: send this till's unsent journal to the new main till: %v", rerr)
 			return fail(&joinError{kind: joinErrUnsentNotSent, detail: strconv.Itoa(unsent)})
@@ -1783,10 +1780,9 @@ func completeJoin(r *http.Request, d *common.Deps, primaryURL, token, name, role
 	if rejoin {
 		// A sale rung while the copy downloaded is not in it: a last pass
 		// sends it on, or the staged wipe is withdrawn.
-		// From the stored cursor again, not from the newest sale sent: a sale
-		// in the same second would be skipped, and the main till's apply
-		// skips what it already has.
-		last, err := replayUnsentJournal(r.Context(), d, client, base, out.Data.Bearer, "", out.Data.RegisterID)
+		// Every sale not yet accepted again, not only the newest: the replay
+		// marks nothing, and the main till's apply skips what it already has.
+		last, err := replayUnsentJournal(r.Context(), d, client, base, out.Data.Bearer, out.Data.RegisterID)
 		if err != nil {
 			logging.L().Errorf("re-join: last pass of this till's journal: %v", err)
 			if uerr := db.UnstageJoin(d.Cfg.DBPath); uerr != nil {
