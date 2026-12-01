@@ -696,7 +696,7 @@ func TestUninstallRetainedKeepsReasonKeyAndBlocksDeleteNow(t *testing.T) {
 	if err := m.DeleteNow("fiscal"); !errors.Is(err, ErrRetained) {
 		t.Fatalf("DeleteNow = %v", err)
 	}
-	*clock = clock.AddDate(7, 0, 1)
+	*clock = time.Date(clock.Year()+8, time.January, 1, 0, 0, 0, 0, time.UTC) // held to the end of year+7
 	if ri, _ = m.RemovedInfo("fiscal"); ri.Retained {
 		t.Fatal("still retained after the period")
 	}
@@ -929,5 +929,32 @@ func TestPerformanceBudgets(t *testing.T) {
 	}
 	if d := time.Since(t0); d > 500*time.Millisecond { // budget 50 ms
 		t.Fatalf("open took %v", d)
+	}
+}
+
+// X8: records of year Y are kept to 31 Dec of Y+years, so an uninstalled
+// plugin's tree is held to the end of (uninstall year + years), UTC, not to
+// the uninstall date plus years.
+func TestUninstallRetainedHoldsToYearEnd(t *testing.T) {
+	m, clock := newMgr(t)
+	*clock = time.Date(2026, time.March, 1, 10, 0, 0, 0, time.UTC)
+	if _, err := m.Open(ctx, "tr", Options{Migrations: migs()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.UninstallRetained("tr", 5, "plugin.tr.retained"); err != nil {
+		t.Fatal(err)
+	}
+	// 2026 + 5 = 2031: still held on 31 Dec 2031 23:59:59, free on 1 Jan 2032.
+	*clock = time.Date(2031, time.December, 31, 23, 59, 59, 0, time.UTC)
+	ri, err := m.RemovedInfo("tr")
+	if err != nil || !ri.Retained {
+		t.Fatalf("must be held until the end of 2031: %+v %v", ri, err)
+	}
+	if err := m.DeleteNow("tr"); !errors.Is(err, ErrRetained) {
+		t.Fatalf("DeleteNow = %v", err)
+	}
+	*clock = time.Date(2032, time.January, 1, 0, 0, 0, 0, time.UTC)
+	if ri, _ = m.RemovedInfo("tr"); ri.Retained {
+		t.Fatalf("must be free from 1 Jan 2032: %+v", ri)
 	}
 }

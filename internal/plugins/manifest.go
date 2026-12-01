@@ -116,6 +116,16 @@ type Manifest struct {
 	// tag). Values are checked by validateShopTypes. Contract:
 	// reference/contracts/plugin-shop-types.md.
 	ShopTypes []string `json:"shop_types,omitempty"`
+
+	// TestOnly (ADR-0215 amendment 2026-11-30 item 10, ut-docs#6988): the
+	// plugin is built against a fake or uncertified platform. It is never
+	// listed in the production marketplace and release tills refuse to
+	// install it (enforced in the install path, not here: this is only the
+	// signed field). Signed, omitempty, so a manifest without it marshals
+	// byte-identically to before and old signatures verify. ut-cloud's
+	// internal/signing.CanonicalManifest must mirror it (last field, same
+	// tag). It can only restrict, never grant.
+	TestOnly bool `json:"test_only,omitempty"`
 }
 
 // ManifestRecordsForward names the plugin-records collections (and snapshot

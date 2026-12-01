@@ -303,3 +303,51 @@ func TestSettingsPage_EffectsLevelCard(t *testing.T) {
 		t.Errorf("detection not shown in words; got: %.300s", body[max(i, 0):])
 	}
 }
+
+// ut-docs#7449: base.html renders data-zoom-ext="on" on <html> only when the
+// per-till display.effects_zoom_extended is "true"; the generic upsert
+// republishes it live (no restart), and switching it off removes it.
+func TestZoomExtended_UpsertRepublishesAndRendersAttribute(t *testing.T) {
+	mux, _, _ := newFullAuthDeps(t)
+	t.Cleanup(func() { httpx.InitZoomExtended(false) })
+	httpx.InitZoomExtended(false)
+	page := func() string {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, auth.WithUser(httptest.NewRequest(http.MethodGet, "/settings", nil), mgrUser))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /settings = %d", rec.Code)
+		}
+		return rec.Body.String()
+	}
+	if strings.Contains(page(), `data-zoom-ext`) {
+		t.Fatalf("data-zoom-ext rendered with the switch off")
+	}
+	set := func(v string) {
+		rec := postForm(mux, "/api/settings/upsert", url.Values{"key": {fxlevel.KeyZoomExtended}, "value": {v}}, &mgrUser)
+		if rec.Code != 204 {
+			t.Fatalf("upsert %q = %d body=%s", v, rec.Code, rec.Body.String())
+		}
+	}
+	set("true")
+	if !strings.Contains(page(), `data-zoom-ext="on"`) {
+		t.Errorf(`data-zoom-ext="on" missing after the switch was turned on`)
+	}
+	set("false")
+	if strings.Contains(page(), `data-zoom-ext`) {
+		t.Errorf("data-zoom-ext still rendered after the switch was turned off")
+	}
+}
+
+// Boot publishes the stored switch (only the exact value "true" is on).
+func TestPublishCachedSettings_PublishesZoomExtended(t *testing.T) {
+	_, _, d := newFullAuthDeps(t)
+	withFxSignals(t, piSignals)
+	t.Cleanup(func() { httpx.InitZoomExtended(false); httpx.InitEffectsLevel(fxlevel.Full) })
+	if err := d.Settings.Set(t.Context(), fxlevel.KeyZoomExtended, "true"); err != nil {
+		t.Fatal(err)
+	}
+	publishCachedSettings(t.Context(), d.Settings, d.CurrentState(), true)
+	if !httpx.FuncsFor("en")["zoomext"].(func() bool)() {
+		t.Fatalf("zoomext() = false after boot with the key set to true")
+	}
+}
