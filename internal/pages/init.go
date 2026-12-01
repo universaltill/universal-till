@@ -406,6 +406,8 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// `allowed` status-bar links are evaluated per request against the same
 	// menuPredicates the /menu grid uses — so a cashier sees neither.
 	httpx.InitRailVisibility(menuPredicateChecker(dp))
+	// ut-docs#3180 6a: settingNoticeKey (no ctx) asks "is this the AI provider?" through this DB.
+	setAIProviderDB(dp.Db)
 	// ut-docs#4370: translate mode (ADR-0160 §7) — the T helper tags
 	// strings with their keys only for a request translateModeActive allows.
 	httpx.InitTranslateMode(func(r *http.Request) bool { return translateModeActive(dp, r) })
@@ -568,6 +570,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerSyncPluginRecords(mux, dp)  // ut-docs#3697: replica plugin records (plugin-records channel)
 	registerSyncClearedBaskets(mux, dp) // ut-docs#4711: replica cleared baskets (LAN sync D3)
 	registerSyncOrders(mux, dp)         // cross-till orders board, primary side (ut-docs#1350)
+	registerSyncReceipts(mux, dp)       // ut-docs#3707: main till's today receipts for a replica (default off)
 	registerSyncTables(mux, dp)         // cross-till table occupancy, read-only, primary side (ut-docs#1392)
 	registerSyncTablesClaim(mux, dp)    // cross-till table-claim write-through, primary side (ut-docs#1703)
 	registerSyncVouchers(mux, dp)       // cross-till voucher lookup + redemption write-through, primary side (ut-docs#1668)
@@ -918,6 +921,7 @@ func publishCachedSettings(ctx context.Context, store *settings.Store, st common
 	// the host detection, re-run here only when the hardware fingerprint
 	// changed — local file reads, never the network.
 	httpx.InitEffectsLevel(resolveEffectsLevel(ctx, store))
+	httpx.InitZoomExtended(zoomExtendedSetting(ctx, store)) // ut-docs#7449, dark by default
 	// ut-docs#2154: the display mode error_page.html's "Back to sale" link
 	// needs.
 	if mode, _, err := store.Get(ctx, "display.mode"); err == nil {

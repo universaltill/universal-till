@@ -35,6 +35,7 @@ import (
 	"github.com/universaltill/universal-till/internal/discovery"
 	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/entitlement"
+	"github.com/universaltill/universal-till/internal/handover"
 	"github.com/universaltill/universal-till/internal/iconid"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/netaccess"
@@ -458,6 +459,11 @@ type Hooks struct {
 	// processed makes the next check-in POST without asking (checkin.go);
 	// the link records it before it kicks. Must not block.
 	LinkVersion func() int64
+	// MainDesignation, when non-nil, runs on the check-in goroutine with the
+	// main till the cloud vouched for in a 200 check-in answer (ADR-0234
+	// section 5, ut-docs#7374). The hook decides whether this till follows
+	// (tills.main_handover_enabled) and never blocks a sale (ADR-0003).
+	MainDesignation func(ctx context.Context, d handover.Designation)
 	// ShopCurrency, when non-nil, reconciles this till's currency with the
 	// shop currency the cloud set for a my.-born store (ADR-0163 amendment
 	// 2026-10-16, ut-docs#4539; pages.reconcileShopCurrency): adopt it
@@ -602,7 +608,7 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 	var plan checkinPlan
 	if unpaid {
 		plan = planUnpaidCheckin(ctx, settings, sum)
-	} else if plan, err = planCheckin(ctx, cfg, settings, sum, hashErr != nil, hooks.LinkVersion, nc); err != nil {
+	} else if plan, err = planCheckinWith(ctx, cfg, settings, sum, hashErr != nil, hooks.LinkVersion, nc, hooks.MainDesignation); err != nil {
 		if _, ok := planRequired(err); ok {
 			// A lapse learned from the GET is this start's contact: no
 			// start-up check-in follows it (amendment §4).

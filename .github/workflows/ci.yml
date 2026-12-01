@@ -23,6 +23,8 @@ jobs:
           node-version: '26'
       - name: icon picker fold parity (ut-docs#6042)
         run: node --test e2e/unit/icon-picker-fold_test.js
+      - name: e2e stale-dir sweep (ut-docs#7498)
+        run: node --test e2e/unit/sweep-stale_test.js
       - name: Prep Go cache dirs
         run: |
           mkdir -p "${RUNNER_TEMP}/gobuildcache"
@@ -201,10 +203,16 @@ jobs:
         run: bash scripts/ci/ios-webview-zoom_test.sh
       - name: iOS bug-report screenshot bridge — wiring test (ut-docs#3355)
         run: bash scripts/ci/ios-screenshot-bridge_test.sh
+      - name: iOS share/print sheet bridges — wiring test (ut-docs#7446, #7453)
+        run: bash scripts/ci/ios-native-sheets_test.sh
       - name: iOS secrets/ folder excluded from backup — wiring test (ut-docs#5140)
         run: bash scripts/ci/ios-secrets-backup_test.sh
       - name: iOS launch smoke polls for a drawn WebView — self-test (ut-docs#5201)
         run: bash scripts/ci/ios-sim-wait-drawn_test.sh
+      - name: iOS smoke probe assertions + simulator-only probe guard (ut-docs#7448)
+        run: |
+          bash scripts/ci/ios-smoke-probe-check_test.sh
+          bash scripts/ci/ios-start-path-guard_test.sh
       - name: e2e launchers never open a browser (ut-docs#2704)
         run: bash scripts/ci/guard-e2e-no-browser.sh
       - name: e2e no-browser guard regression test

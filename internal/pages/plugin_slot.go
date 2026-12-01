@@ -283,6 +283,8 @@ type pluginSlotSection struct {
 	Route    string // the entry's own /plugin/ page
 	// URL loads just this entry's panel (GET /ui/slot/{slot}/{plugin}/{entry}).
 	URL string
+	// Icon is the entry's declared icon name ("" = none declared).
+	Icon string
 }
 
 // pluginSlotSections lists the entries of slot r's viewer would see, one
@@ -301,6 +303,7 @@ func pluginSlotSections(d *common.Deps, r *http.Request, slot, keyPrefix string)
 			LabelKey: e.Label,
 			Label:    httpx.T(locale, e.Label),
 			Route:    e.Route,
+			Icon:     e.IconName,
 			URL:      "/ui/slot/" + slot + "/" + url.PathEscape(e.PluginID) + "/" + url.PathEscape(e.EntryKey),
 		}
 	}

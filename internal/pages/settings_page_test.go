@@ -2847,7 +2847,7 @@ func TestSettingsPage_PaymentsFeeFixedMajIsCurrencyAware(t *testing.T) {
 // ut-docs#867 review nit: with none of the Data card's data-availability
 // guards true (no demo sample, no pending base plugin, no deferred restore
 // prompt), a cashier must not get an empty bordered card containing only the
-// "🧹 Data management" heading — the card itself should be absent, same as
+// "Data management" heading — the card itself should be absent, same as
 // any other manager-only card with nothing to show.
 func TestSettingsPage_DataCardHiddenFromCashierWhenNothingPending(t *testing.T) {
 	mux, _, d := newFullAuthDeps(t)

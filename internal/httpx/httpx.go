@@ -90,6 +90,8 @@ var baseFuncs = template.FuncMap{
 	"windowtoggle": func() bool { return false },
 	// ut-docs#6154: request-bound by withHelpHref / WithBrowserPrint; false elsewhere.
 	"browserprintoff": func() bool { return false },
+	// ut-docs#7449: the extended zoom switch; process-wide, see InitZoomExtended.
+	"zoomext": func() bool { return zoomExtended.Load() },
 	// runelen: a field's `size` attribute must track how many CHARACTERS
 	// will actually show, not how many bytes the string takes (ut-docs#3319
 	// review finding) — Go's builtin `len` on a string is byte length, which
@@ -619,6 +621,15 @@ func effectsLevelVal() string {
 	}
 	return fxlevel.Full
 }
+
+var zoomExtended atomic.Bool
+
+// InitZoomExtended publishes this till's display.effects_zoom_extended
+// switch (ut-docs#7449, ADR-0122 §4/§5) to templates: base.html renders
+// data-zoom-ext="on" on <html> only while it is on, and the shell signature
+// gains a suffix only then, so the rendered shell is byte-identical while it
+// is off (the default).
+func InitZoomExtended(on bool) { zoomExtended.Store(on) }
 
 var orderTypePromptMode atomic.Value // string: top|before_item|at_pay|off
 
@@ -1568,6 +1579,7 @@ var renderFiles = []string{
 	// step) and the Settings/Menu undo banner are included by file name.
 	"ui/partials/shop_type_tiles.html",
 	"ui/partials/shop_type_panel.html",
+	"ui/partials/shop_type_undo_slot.html",
 	"ui/partials/shop_type_undo_banner.html",
 	"ui/partials/template_offer.html",
 	// ut-docs#1060: same reasoning again — GET /ui/settings/window-mode-status's
@@ -1745,7 +1757,8 @@ func RenderPartial(tplPath string, data any) http.HandlerFunc {
 // {{ template }}: RenderPartial parses only the one file otherwise.
 // ut-docs#7173: the live roster's Revoke uses the inline PIN panel.
 var partialDeps = map[string][]string{
-	"ui/partials/tills_roster.html": {"ui/partials/tills_pin_panel.html"},
+	"ui/partials/tills_roster.html":    {"ui/partials/tills_pin_panel.html"},
+	"ui/partials/shop_type_panel.html": {"ui/partials/shop_type_undo_slot.html"},
 }
 
 // RenderContentFragment renders just the "content" define block of a full

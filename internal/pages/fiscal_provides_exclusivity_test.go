@@ -98,3 +98,45 @@ func TestFiscalProvidesExclusivity_EnableFailsClosedOnDBError(t *testing.T) {
 		t.Fatal("the plugin must stay inactive when the check could not run")
 	}
 }
+
+// ut-docs#3180 6a (ADR-0129 §5.4): a pre-field first-party plugin (an
+// installed row, no persisted provides) counts as its legacy capability, so
+// the enable check refuses a second provider both ways round.
+func TestFiscalProvidesExclusivity_EnableRefusesNextToLegacyTaxDE(t *testing.T) {
+	_, dp := newFiscalSignDeps(t)
+	mux := http.NewServeMux()
+	registerPluginAPI(mux, dp)
+	seedProvidesPluginRows(t, dp, testTaxDEID, false) // legacy: no provides rows
+	seedProvidesPluginRows(t, dp, "com.test.register", false, "fiscal.register")
+
+	rec := enablePlugin(t, mux, "com.test.register")
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "fiscal.register") {
+		t.Fatalf("expected 409 naming fiscal.register, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestFiscalProvidesExclusivity_EnableRefusesNextToLegacyTaxTR(t *testing.T) {
+	_, dp := newFiscalSignDeps(t)
+	mux := http.NewServeMux()
+	registerPluginAPI(mux, dp)
+	seedProvidesPluginRows(t, dp, "com.universaltill.tax-tr", false)
+	seedProvidesPluginRows(t, dp, "com.test.device", false, "fiscal.device")
+
+	rec := enablePlugin(t, mux, "com.test.device")
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "fiscal.device") {
+		t.Fatalf("expected 409 naming fiscal.device, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestFiscalProvidesExclusivity_EnableLegacyTaxDERefusedWhenRegisterHeld(t *testing.T) {
+	_, dp := newFiscalSignDeps(t)
+	mux := http.NewServeMux()
+	registerPluginAPI(mux, dp)
+	seedProvidesPluginRows(t, dp, "com.test.register", false, "fiscal.register")
+	seedProvidesPluginRows(t, dp, testTaxDEID, false)
+
+	rec := enablePlugin(t, mux, testTaxDEID)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("expected 409 enabling legacy tax-de next to a declared register provider, got %d: %s", rec.Code, rec.Body.String())
+	}
+}

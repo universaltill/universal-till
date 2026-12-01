@@ -66,6 +66,13 @@
                         the button is NOT inside the form
        "createTitleKey" / "editTitleKey"   locale keys for the two titles
        "createAction"   the create endpoint the JS sets as form.action
+       "saveMode"       OPTIONAL (ut-docs#7495/#7497): "always" (default, absent
+                        = today's behaviour), "create" (Save rendered but
+                        hidden while editing: a dialog whose edit mode has one
+                        button per operation) or "none" (no Save at all: a
+                        dialog that never submits its form). formID stays
+                        required: the dialog carries it as data-record-form so
+                        record-dialog.js finds the form without a Save button.
        "mainTillLock"   OPTIONAL (ut-docs#3605): true on a catalogue screen
                         whose save travels to the main till — Save renders
                         inside a fieldset[data-main-till-lock], disabled
@@ -178,8 +185,9 @@
 
 {{ define "record_dialog" }}
 {{ $_ := req . "id" "formID" "createTitleKey" "editTitleKey" "createAction" }}
+{{ $save := or .saveMode "always" }}
 <dialog id="{{ .id }}" class="record-dialog" aria-labelledby="{{ .id }}-title"
-        data-record-dialog data-record-mode="create"
+        data-record-dialog data-record-mode="create" data-record-form="{{ .formID }}"
         data-create-action="{{ .createAction }}"
         data-discard-confirm="{{ T "common.discard_confirm" }}"
         data-discard-ok="{{ T "common.discard" }}"
@@ -205,9 +213,11 @@
                   aria-label="{{ T "common.close" }}" title="{{ T "common.close" }}">
             <span class="btn-ico" aria-hidden="true">{{ icon "x" }}</span>
           </button>
+          {{ if ne $save "none" }}
           {{ if .mainTillLock }}<fieldset data-main-till-lock{{ if .mainTillLocked }} disabled{{ end }}>{{ end }}
-          <button type="submit" class="btn primary record-dialog-save" form="{{ .formID }}">{{ T "common.save" }}</button>
+          <button type="submit" class="btn primary record-dialog-save" form="{{ .formID }}"{{ if eq $save "create" }} data-record-save-create-only{{ end }}>{{ T "common.save" }}</button>
           {{ if .mainTillLock }}</fieldset>{{ end }}
+          {{ end }}
         </div>
       </div>
       {{/* ut-docs#2099, ut-docs#4324 — always rendered: this dialog is

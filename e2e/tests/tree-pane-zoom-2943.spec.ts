@@ -57,6 +57,10 @@ async function openItems(page: Page, level: string) {
   await expect(page.locator('#items-panel')).toBeVisible();
   await expect(page.locator('html')).toHaveClass(new RegExp(`(^|\\s)fx-${level}(\\s|$)`));
   await page.emulateMedia({ reducedMotion: 'no-preference' });
+  // WebKit applies the emulated media asynchronously: until the page's own
+  // matchMedia flips, UT.motionOff() is still true and a swap would skip the
+  // zoom (flaky on a loaded CI runner). Wait for the page's own media query.
+  await page.waitForFunction(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   await instrument(page);
 }
 
@@ -372,11 +376,16 @@ test.describe('tree-pane zoom (ut-docs#2943, ADR-0122 §4)', () => {
   // inline origin. Only the latest zoom may clear it.
   test('back-to-back pane swaps keep the new zoom pinned origin', async ({ page }) => {
     await openItems(page, 'full');
-    await page.evaluate(() => document.documentElement.style.setProperty('--ut-zoom-small-ms', '3000ms'));
+    // 10 s, not 3: a loaded WebKit runner must not see the first zoom end
+    // before it is observed (finishZooms on the second swap ends it anyway).
+    await page.evaluate(() => document.documentElement.style.setProperty('--ut-zoom-small-ms', '10000ms'));
     await page.evaluate(() => (document.querySelector('#items-rail a[href="/categories"]') as HTMLElement).click());
     await expect(page).toHaveURL(/\/categories$/);
-    await expect.poll(() => page.evaluate(() => document.getElementById('items-panel')!.getAnimations()
-      .filter((a) => a.playState === 'running').length)).toBe(1);
+    // The first zoom provably started (recorded by instrument() at the
+    // Element.animate call, so it cannot be missed) and is running.
+    await page.waitForFunction(() => (window as unknown as { __zooms: unknown[] }).__zooms.length === 1, undefined, { polling: 'raf', timeout: 10_000 });
+    await page.waitForFunction(() => document.getElementById('items-panel')!.getAnimations().filter((a) => a.playState === 'running').length === 1,
+      undefined, { polling: 'raf', timeout: 10_000 });
     await page.evaluate(() => (document.querySelector('#items-rail a[href="/modifiers"]') as HTMLElement).click());
     await expect(page).toHaveURL(/\/modifiers$/);
     const got = await page.evaluate(async () => {
