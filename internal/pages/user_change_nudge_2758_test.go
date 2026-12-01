@@ -443,3 +443,43 @@ func mainPinHash(t *testing.T, d *common.Deps, id string) string {
 	}
 	return h
 }
+
+// The per-till switch (ut-docs#2758): a cashier is refused and nothing is
+// saved; a manager's save stores "true", an unchecked save stores "false",
+// and each writes one audit row.
+func TestUserChangeNudgeSetting_PostGateSaveAndAudit(t *testing.T) {
+	mux, dp, _ := newUsersTestDeps(t)
+	insertTestUserWithPIN(t, dp.Db, "adm-1", "adm1", "Admin One", "admin", "x")
+	get := func() string {
+		v, _, _ := data.NewSettingsRepo(dp.Db).Get(context.Background(), common.KeyUserChangeNudge)
+		return v
+	}
+	auditRows := func() int {
+		var n int
+		if err := dp.Db.QueryRow(`SELECT COUNT(*) FROM audit_log WHERE action = 'user_change_nudge_changed'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	rec := postForm(mux, "/api/settings/user-change-nudge", url.Values{"enabled": {"on"}}, &auth.User{ID: "cash-1", Role: "cashier"})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("cashier = %d, want 403", rec.Code)
+	}
+	if v := get(); v != "" || auditRows() != 0 {
+		t.Fatalf("a refused save changed state: value %q, audit rows %d", v, auditRows())
+	}
+
+	if rec := postForm(mux, "/api/settings/user-change-nudge", url.Values{"enabled": {"on"}}, nudgeAdmin); rec.Code != http.StatusNoContent {
+		t.Fatalf("admin save on = %d: %s", rec.Code, rec.Body.String())
+	}
+	if v := get(); v != "true" || auditRows() != 1 {
+		t.Fatalf("after on: value %q (want true), audit rows %d (want 1)", v, auditRows())
+	}
+	if rec := postForm(mux, "/api/settings/user-change-nudge", url.Values{}, nudgeAdmin); rec.Code != http.StatusNoContent {
+		t.Fatalf("admin save off = %d", rec.Code)
+	}
+	if v := get(); v != "false" || auditRows() != 2 {
+		t.Fatalf("after off: value %q (want false), audit rows %d (want 2)", v, auditRows())
+	}
+}

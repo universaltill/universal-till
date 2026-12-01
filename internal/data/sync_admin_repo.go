@@ -2630,7 +2630,13 @@ func changedUserSignIns(ctx context.Context, tx *sql.Tx, recs []map[string]any, 
 		}
 		rec, ok := incoming[id]
 		if !ok {
-			changed = append(changed, id) // removed on the main till
+			// Removed on the main till. Only a row that can still sign in
+			// counts: deleteMissing retires an FK-blocked user in place
+			// (is_active = 0) and the bundle never carries it again, so an
+			// inactive absent row would be "removed" on every later apply.
+			if active != 0 {
+				changed = append(changed, id)
+			}
 			continue
 		}
 		inPin := ""
