@@ -251,6 +251,34 @@ else
   fail "ios-ci.yml does not build on macos-26 (same image as the upload)"
 fi
 
+# ut-docs#6652: the two jobs must upload differently named screenshot artifacts
+# (upload-artifact v4+ rejects a second upload of one name). Evaluate the
+# name expression for each job id.
+art_expr=$(grep -E '^[[:space:]]*name: \$\{\{ github\.job == .simulator. &&' .github/workflows/ios-ci.yml || true)
+art_a=$(sed -nE "s/.*&& '([^']+)' \|\| '([^']+)'.*/\1/p" <<<"$art_expr")
+art_b=$(sed -nE "s/.*&& '([^']+)' \|\| '([^']+)'.*/\2/p" <<<"$art_expr")
+if [ -n "$art_a" ] && [ -n "$art_b" ] && [ "$art_a" != "$art_b" ]; then
+  pass "ios-ci.yml screenshot artifact names differ per job ($art_a / $art_b)"
+else
+  fail "ios-ci.yml screenshot artifact name must be two distinct non-empty names (an empty && operand is falsy)"
+fi
+
+# ut-docs#6652: a second, separate job builds on GitHub's Xcode 27 image (not
+# a matrix: the macos-26 line above is pinned), and no ios-ci job may run on
+# a self-hosted runner (universal-till is public: a fork PR would run code in
+# the homelab).
+if grep -qE '^    runs-on: xcode-27$' .github/workflows/ios-ci.yml; then
+  pass "ios-ci.yml has a job on the Xcode 27 image"
+else
+  fail "ios-ci.yml has no job on runs-on: xcode-27 (ut-docs#6652)"
+fi
+runs_on_lines="$(grep -E '^[[:space:]]*runs-on:' .github/workflows/ios-ci.yml || true)"
+if grep -qE 'self-hosted|homelab|winbox' <<<"$runs_on_lines"; then
+  fail "ios-ci.yml has a job on a self-hosted runner (public repo: fork PRs must never reach one)"
+else
+  pass "ios-ci.yml uses no self-hosted runner"
+fi
+
 # release.yml's publish-release job is what starts the upload for a release.
 publish_job="$(awk '/^  publish-release:/{f=1} f && /^  [a-z-]+:$/ && !/publish-release/{f=0} f' .github/workflows/release.yml)"
 # shellcheck disable=SC2016

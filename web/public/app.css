@@ -5470,6 +5470,11 @@ body.login-screen {
   z-index: 60;
 }
 .ai-identify-overlay[hidden] { display: none; }
+/* ut-docs#7449 (ADR-0122 §5): the closing shrink has no backdrop by design --
+   only the panel shrinks into its button, never a dark rectangle across the
+   live screen. Applies only while ut-motion.js marks the overlay closing
+   (extended zoom on); at rest the overlay keeps its own dim. */
+.ai-identify-overlay[data-ut-closing] { background: transparent; }
 .ai-identify-panel {
   background: var(--surface, #fff);
   border-radius: 12px;
