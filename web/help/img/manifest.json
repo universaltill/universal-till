@@ -183,7 +183,7 @@
       "tr": "642c006fb8c2dcf164255f91514a93e61d7e40b1168cce193b7c841a3ba18448"
     },
     "reports": {
-      "en": "0a06b6ef2f171480658ee4c524b48201a75eef2645849ad29d3e44cc7b70918a",
+      "en": "f20ff2400d47f53b26c452bc29b177bc5c918e361e344d26de278685f4ae99d0",
       "fa": "73ded3efebe1ae9cc9c225985ff0891ddb7f05bb5f9806ccaf28863d32c4f08f",
       "ar": "5dc64edc4e8827d5206147d70c40ffd0861c8b3a1a56ee30b15da34f5500bea6",
       "tr": "86848964271c4b93b410f710458692be5a659bb2f709281800f32fb7a1bea21b"
@@ -195,7 +195,7 @@
       "tr": "f843876b5ca0c604d8172354629f0929f808a56304a1f9d86d24a7e5fad1c301"
     },
     "sell": {
-      "en": "921355890e2fa9bd3514c9251f653d0b241da9113febd5cffc8f6b9edb6402b4",
+      "en": "a74eaea2901d4bf09904783c2538fc5387202d22f20b14dae84711ce043e956c",
       "fa": "53dd70986b76939362353a23341e030225abe6adb52c857f7c34f728b395133e",
       "ar": "1fa5c2aefdb11a47a2c530d9ebaebc48b8ed17ac8ab295b482bea1b149e8b0ee",
       "tr": "b12548cb86a39eb7b2e8cc05d0c1949a3600edb91918f8beb7f3bcc5361e491e"
@@ -848,7 +848,7 @@
       "sha256": "19b5a0259062df28bcb526059a3b5d90742ec31ee2cd9f152d2ccf52abbcf982"
     },
     "internal/pages/tap_settings_page.go": {
-      "sha256": "c563e5c4df4b39492292ad5ba7db17061a032608c93f0621fa6f7cebea2bc676"
+      "sha256": "12d2527d38f638086c73d7c227b43c515f569591120666ef515cedfafac4eeb6"
     },
     "internal/pages/tax_autoinstall.go": {
       "sha256": "cca7cd0dd303c0a4c4e770c25f571ee6b6aae3e3cf3c85c3649cf872238404dc"
@@ -917,10 +917,10 @@
       "sha256": "7e1408016415485e7eec35810d9144eb10bc988ea0094000f8dfbb1ca5a0d002"
     },
     "web/public/app.css": {
-      "sha256": "289da8ab02c8fdcdbbb17a38a4dc5ba534e2b0cbfa168faaded9a138ef7b5008"
+      "sha256": "d26c3ac4406018c0d4b6bca85063b11bb4629e039d376192cf79620ab9eb5d4c"
     },
     "web/public/app.js": {
-      "sha256": "d2ed39c833738316e4a394efd85e5746d2b5abd269bc6bcdf201fb1ef2e4cd46"
+      "sha256": "b71f23a4eb800f90a9f8e2bc83eb58b81da622aace962e0dd4edfcaa20042297"
     },
     "web/public/assets/category-icons/aftershave.svg": {
       "sha256": "3d0fb2f186b2512eddf01566e9a4f8de21a1e35ad507daca86480204232f09d7"
@@ -2291,7 +2291,7 @@
       "sha256": "15f8e4325ca8fc7230a5efd125466fd28c8cb6bb88c5773fc4f673c91ac7933b"
     },
     "web/ui/partials/tap_settings_body.html": {
-      "sha256": "7809d044cf49be79f40fa6f77be9cea430171361f544f7cc2ab5c916b4ca6368"
+      "sha256": "ad45f6300901aa7eeeb2058cbf6284a9b03ec378fa37344a7f2c9a104683eb57"
     },
     "web/ui/partials/tax_autoinstall_chip.html": {
       "sha256": "b2c2308b503c2ad8f6bd98577f77a3babdc231867507162b99bbea3a30604a2d"
