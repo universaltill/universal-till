@@ -4153,21 +4153,19 @@ WHERE id = ? AND (till_id IS NOT ? OR created_at IS NOT ?)`,
 	return nil
 }
 
-// LocalSalesSince lists the receipt numbers of this till's OWN completed
-// sales strictly after the composite cursor (afterCreatedAt, afterID), oldest
-// first by (created_at, id) — the replica's push queue. created_at has only
-// second precision, so the id tiebreak is what lets a batch edge fall inside
-// one second without stranding the rest of it (ut-docs#5090). ("", "") means
-// from the beginning; a bare created_at (afterID "") re-includes the sales at
-// exactly that second. Journaled-in sales (till_id != ”) are excluded.
-func (r *POSRepo) LocalSalesSince(ctx context.Context, afterCreatedAt, afterID string, limit int) ([]string, error) {
+// UnpushedLocalSales lists receipt numbers of this till's own completed sales
+// the main till has not accepted (no sales_pushed row), oldest first by
+// (created_at, id) — the replica's push queue (ut-docs#7596). Selection is by
+// marker, never by wall clock, so a clock step-back cannot strand a sale.
+// Journaled-in sales (till_id != ”) are excluded.
+func (r *POSRepo) UnpushedLocalSales(ctx context.Context, limit int) ([]string, error) {
 	rows, err := r.db.QueryContext(ctx, `
-SELECT receipt_no FROM sales
-WHERE status = 'completed' AND till_id = ''
-  AND (created_at > ? OR (created_at = ? AND id > ?))
-ORDER BY created_at, id LIMIT ?`, afterCreatedAt, afterCreatedAt, afterID, limit)
+SELECT receipt_no FROM sales s
+WHERE s.status = 'completed' AND s.till_id = ''
+  AND NOT EXISTS (SELECT 1 FROM sales_pushed p WHERE p.sale_id = s.id)
+ORDER BY s.created_at, s.id LIMIT ?`, limit)
 	if err != nil {
-		return nil, fmt.Errorf("local sales since: %w", err)
+		return nil, fmt.Errorf("unpushed local sales: %w", err)
 	}
 	defer rows.Close()
 	var out []string
@@ -4181,18 +4179,39 @@ ORDER BY created_at, id LIMIT ?`, afterCreatedAt, afterCreatedAt, afterID, limit
 	return out, rows.Err()
 }
 
-// CountLocalSalesSince is the replica's push-queue depth (D4 status chip):
-// the sales LocalSalesSince would return past the same composite cursor.
-func (r *POSRepo) CountLocalSalesSince(ctx context.Context, afterCreatedAt, afterID string) (int, error) {
+// CountUnpushedLocalSales is the push-queue depth (D4 status chip): the rows
+// UnpushedLocalSales would return without a limit.
+func (r *POSRepo) CountUnpushedLocalSales(ctx context.Context) (int, error) {
 	var n int
 	err := r.db.QueryRowContext(ctx, `
-SELECT COUNT(*) FROM sales
-WHERE status = 'completed' AND till_id = ''
-  AND (created_at > ? OR (created_at = ? AND id > ?))`, afterCreatedAt, afterCreatedAt, afterID).Scan(&n)
+SELECT COUNT(*) FROM sales s
+WHERE s.status = 'completed' AND s.till_id = ''
+  AND NOT EXISTS (SELECT 1 FROM sales_pushed p WHERE p.sale_id = s.id)`).Scan(&n)
 	if err != nil {
-		return 0, fmt.Errorf("count local sales: %w", err)
+		return 0, fmt.Errorf("count unpushed local sales: %w", err)
 	}
 	return n, nil
+}
+
+// MarkSalesPushed records that the main till accepted these sales
+// (INSERT OR IGNORE, one transaction; at stored as RFC3339 UTC). Empty ids:
+// no-op.
+func (r *POSRepo) MarkSalesPushed(ctx context.Context, ids []string, at time.Time) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("mark sales pushed: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	ts := at.UTC().Format(time.RFC3339)
+	for _, id := range ids {
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO sales_pushed (sale_id, pushed_at) VALUES (?, ?)`, id, ts); err != nil {
+			return fmt.Errorf("mark sales pushed: %w", err)
+		}
+	}
+	return tx.Commit()
 }
 
 // HasCompletedSales reports whether this till holds any finished sale —
@@ -6349,7 +6368,7 @@ LIMIT 1
 // (none exists; ADR-0044 registers only fiscal.sign.ask).
 //
 // An empty till_id is the same "this till's own sales" filter
-// LocalSalesSince uses (ADR-0011 D3: a journaled-in replica sale is stamped with its source
+// UnpushedLocalSales uses (ADR-0011 D3: a journaled-in replica sale is stamped with its source
 // till by SetSaleProvenance, along with the ORIGIN's created_at — so on a
 // primary the newest row overall is routinely a REPLICA's sale). Without
 // this filter the chip would decide the local till's health from a foreign
