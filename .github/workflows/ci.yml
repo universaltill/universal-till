@@ -23,6 +23,8 @@ jobs:
           node-version: '26'
       - name: icon picker fold parity (ut-docs#6042)
         run: node --test e2e/unit/icon-picker-fold_test.js
+      - name: e2e stale-dir sweep (ut-docs#7498)
+        run: node --test e2e/unit/sweep-stale_test.js
       - name: Prep Go cache dirs
         run: |
           mkdir -p "${RUNNER_TEMP}/gobuildcache"
