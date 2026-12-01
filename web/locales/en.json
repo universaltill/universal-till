@@ -248,6 +248,7 @@
   "card_reader.state.unknown": "Unknown",
   "buttons.edit_mode.title_all_grid_compact": "Editing items — pick a category to reorder",
   "catalog.active": "Active",
+  "catalog.add_btn": "Add",
   "catalog.add_item_btn": "Add item",
   "catalog.empty_state": "Nothing here yet. Tap + to add the first one.",
   "catalog.attach_barcode": "Attach Barcode",
