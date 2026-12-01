@@ -203,6 +203,9 @@ func validateABI3Fields(m *Manifest) error {
 		if r.ReasonKey != "" && !localeKeyRe.MatchString(r.ReasonKey) {
 			return fmt.Errorf("manifest retention.reason_key %q is not a locale key", r.ReasonKey)
 		}
+		if err := validateKeepYearsByCountry(r); err != nil {
+			return err
+		}
 	}
 
 	seen := make(map[string]bool, len(m.ViewsUsed))
@@ -379,6 +382,35 @@ func validateRecordsForward(m *Manifest) error {
 	for _, h := range m.Hooks {
 		if h.Event == RecordsReceivedEvent && !hasPerm {
 			return fmt.Errorf("manifest hook %q needs the %s permission", RecordsReceivedEvent, RecordsSyncPermission)
+		}
+	}
+	return nil
+}
+
+// maxKeepYearsByCountry bounds the map a manifest may carry.
+const maxKeepYearsByCountry = 64
+
+var retentionCountryKeyRe = regexp.MustCompile(`^([A-Z]{2}|\*)$`)
+
+// validateKeepYearsByCountry checks retention.keep_years_by_country
+// (ut-docs#3708): it needs keep_years > 0 (the longest period and the
+// fallback), keys are upper-case ISO alpha-2 or "*", values are 0..keep_years.
+func validateKeepYearsByCountry(r *ManifestRetention) error {
+	if len(r.KeepYearsByCountry) == 0 {
+		return nil
+	}
+	if r.KeepYears <= 0 {
+		return fmt.Errorf("manifest retention.keep_years_by_country requires retention.keep_years > 0 (the longest period)")
+	}
+	if len(r.KeepYearsByCountry) > maxKeepYearsByCountry {
+		return fmt.Errorf("manifest retention.keep_years_by_country has %d keys (max %d)", len(r.KeepYearsByCountry), maxKeepYearsByCountry)
+	}
+	for k, v := range r.KeepYearsByCountry {
+		if !retentionCountryKeyRe.MatchString(k) {
+			return fmt.Errorf("manifest retention.keep_years_by_country key %q must be an upper-case ISO 3166-1 alpha-2 code or \"*\"", k)
+		}
+		if v < 0 || v > r.KeepYears {
+			return fmt.Errorf("manifest retention.keep_years_by_country[%q] = %d must be between 0 and keep_years (%d)", k, v, r.KeepYears)
 		}
 	}
 	return nil
