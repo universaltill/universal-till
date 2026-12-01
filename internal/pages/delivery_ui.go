@@ -118,6 +118,8 @@ type deliveryCard struct {
 	RejectReasons   []string
 	RejectReasonKey string
 	MaxMinutes      int64
+	// Platform is the name shown for the order's platform (deliveryPlatformName).
+	Platform string
 }
 
 // deliveryColumn is one board column.
@@ -268,7 +270,7 @@ func deliveryCardOf(ctx context.Context, d *common.Deps, env deliveryUIEnv, o da
 		HasNote: o.Note != "" || hasLineNote(o), Can: map[string]bool{}, Presets: deliveryPrepPresets,
 		Writeback: cs.Writeback, ExpiredByPlatform: cs.ExpiredByPlatform, Redacted: cs.Redacted,
 		ReadOnly: !env.mainTill, Blocked: env.blocked, RejectReasons: data.DeliveryRejectReasons,
-		MaxMinutes: data.DeliveryMaxPrepMinutes,
+		MaxMinutes: data.DeliveryMaxPrepMinutes, Platform: deliveryPlatformName(o.OriginChannel, o.PluginKey),
 	}
 	if data.ValidDeliveryRejectReason(o.RejectReason) {
 		c.RejectReasonKey = "delivery.reject." + o.RejectReason
@@ -414,6 +416,7 @@ type deliveryStrip struct {
 	Busy          bool
 	Count         int
 	Head          data.DeliveryStripHead
+	Platform      string // deliveryPlatformName of Head
 	AcceptByMS    int64
 	ServerNowMS   int64
 	RemainingText string
@@ -439,6 +442,7 @@ func buildDeliveryStrip(ctx context.Context, d *common.Deps, locale string) (del
 	}
 	if ok {
 		s.Show, s.Busy, s.Count, s.Head = true, true, n, head
+		s.Platform = deliveryPlatformName(head.OriginChannel, head.PluginKey)
 		s.AcceptByMS, s.RemainingText, s.Urgent, s.TimeUp, s.NoDeadline = deliveryCountdown(locale, head.AcceptBy, now)
 		s.BoardURL += "#delivery-order-" + head.ID
 	}
@@ -602,6 +606,13 @@ func deliveryKDSCards(ctx context.Context, d *common.Deps, locale string) ([]del
 		}
 		if c.ExpiredByPlatform {
 			continue
+		}
+		// The kitchen starts only once the platform confirmed the accept, the
+		// same rule as the paper ticket (DueDeliveryTickets): while write-back
+		// is pending or failed the row shows its state, without Preparing or
+		// Ready (ut-docs#6988 review).
+		if c.Writeback == data.DeliveryWritebackPending || c.Writeback == data.DeliveryWritebackFailed {
+			c.Can = map[string]bool{}
 		}
 		out = append(out, c)
 	}

@@ -16,7 +16,7 @@
   {{ if .Count }}
   <span class="delivery-strip-icon" aria-hidden="true">🔔</span>
   <span class="delivery-strip-title" data-strip-title>{{ if eq .Count 1 }}{{ T "delivery.strip.one" }}{{ else }}{{ TM "delivery.strip.many_plural" "count" .Count }}{{ end }}</span>
-  <span class="delivery-strip-from" dir="auto">{{ TM "delivery.strip.from" "platform" .Head.PluginKey "number" .Head.OrderNumber }}</span>
+  <span class="delivery-strip-from" dir="auto">{{ TM "delivery.strip.from" "platform" .Platform "number" .Head.OrderNumber }}</span>
   <span class="delivery-countdown{{ if .Urgent }} is-urgent{{ end }}"{{ if not .NoDeadline }} data-accept-by-ms="{{ .AcceptByMS }}"{{ end }}>
     {{ if .NoDeadline }}<span>{{ T "delivery.countdown.none" }}</span>
     {{ else }}<span class="delivery-countdown-icon" aria-hidden="true" data-countdown-icon>{{ if .Urgent }}⚠{{ else }}⏱{{ end }}</span>

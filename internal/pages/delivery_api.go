@@ -513,6 +513,8 @@ func deliveryReprint(r *http.Request, d *common.Deps) *deliveryErr {
 	switch {
 	case errors.Is(err, data.ErrChannelOrderNotFound):
 		return &deliveryErr{Status: http.StatusNotFound, Code: "order_not_found"}
+	case errors.Is(err, errDeliveryNotInKitchen):
+		return &deliveryErr{Status: http.StatusConflict, Code: "invalid_transition"}
 	case err != nil:
 		return &deliveryErr{Status: http.StatusInternalServerError, Code: "load_failed"}
 	case !ok:

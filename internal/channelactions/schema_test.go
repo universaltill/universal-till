@@ -302,7 +302,9 @@ func TestWire_RejectReasonsMatchTheSchemaEnum(t *testing.T) {
 			t.Fatalf("schema %v, code %v", enum, data.DeliveryRejectReasons)
 		}
 	}
-	if m := schema.Defs.Action.Properties.PrepMinutes.Maximum; m == 0 || data.DeliveryMaxPrepMinutes > m {
-		t.Fatalf("till prep max %d exceeds schema max %d", data.DeliveryMaxPrepMinutes, m)
+	// ut-docs#6988 fix round: the till offers the contract's whole range
+	// (1..240), not a stricter one, so "Change time" can send 181..240.
+	if m := schema.Defs.Action.Properties.PrepMinutes.Maximum; m == 0 || data.DeliveryMaxPrepMinutes != m {
+		t.Fatalf("till prep max %d, want the schema max %d", data.DeliveryMaxPrepMinutes, m)
 	}
 }

@@ -16,7 +16,9 @@ import (
 // "Has note" pill only).
 type DeliveryStripHead struct {
 	ID, OrderNumber, PluginKey, AcceptBy string
-	HasNote                              bool
+	// OriginChannel is the contract's platform slug ("" when not sent).
+	OriginChannel string
+	HasNote       bool
 }
 
 // deliveryWaitingWhere selects delivery orders still waiting for an answer:
@@ -40,11 +42,11 @@ func (r *ChannelOrdersRepo) DeliveryStripState(ctx context.Context) (count int, 
 	}
 	var hasNote int
 	err = r.db.QueryRowContext(ctx, `
-SELECT o.id, o.order_number, o.plugin_key, o.accept_by,
+SELECT o.id, o.order_number, o.plugin_key, o.accept_by, o.origin_channel,
   CASE WHEN o.note <> '' OR EXISTS (SELECT 1 FROM channel_order_lines l WHERE l.order_id = o.id AND l.note <> '') THEN 1 ELSE 0 END
 FROM channel_orders o`+deliveryWaitingWhere+`
 ORDER BY CASE WHEN o.accept_by = '' THEN 1 ELSE 0 END, o.accept_by, o.placed_at, o.id LIMIT 1`).
-		Scan(&head.ID, &head.OrderNumber, &head.PluginKey, &head.AcceptBy, &hasNote)
+		Scan(&head.ID, &head.OrderNumber, &head.PluginKey, &head.AcceptBy, &head.OriginChannel, &hasNote)
 	if err != nil {
 		return 0, head, false, fmt.Errorf("delivery strip head: %w", err)
 	}

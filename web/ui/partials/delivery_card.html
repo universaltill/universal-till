@@ -9,7 +9,7 @@
 {{ define "delivery_card" }}
 <article class="delivery-card{{ if .Urgent }} is-urgent{{ end }}{{ if eq .Column "new" }} is-new{{ end }}" id="delivery-order-{{ .ID }}" data-order-id="{{ .ID }}" data-status="{{ .Status }}" data-testid="delivery-card"{{ if and (eq .Column "new") (not .NoDeadline) }} data-accept-by-ms="{{ .AcceptByMS }}"{{ end }}>
   <header class="delivery-card-head">
-    <h3 class="delivery-card-title" tabindex="-1"><span dir="ltr">{{ .OrderNumber }}</span> <span class="muted delivery-platform">{{ .PluginKey }}</span></h3>
+    <h3 class="delivery-card-title" tabindex="-1"><span dir="ltr">{{ .OrderNumber }}</span> <span class="muted delivery-platform" dir="auto">{{ .Platform }}</span></h3>
     <div class="delivery-pills">
       <span class="channel-order-status" data-status="{{ .Status }}">{{ T .StatusKey }}</span>
       {{ if eq .Service "delivery" }}<span class="channel-order-status">{{ T "delivery.service.delivery" }}</span>{{ else if eq .Service "collection" }}<span class="channel-order-status">{{ T "delivery.service.collection" }}</span>{{ end }}
@@ -133,7 +133,7 @@
 
 {{ define "delivery_ended" }}
 <li class="delivery-ended-item" data-order-id="{{ .ID }}" data-testid="delivery-ended">
-  <span dir="ltr">{{ .OrderNumber }}</span> <span class="muted">{{ .PluginKey }}</span>
+  <span dir="ltr">{{ .OrderNumber }}</span> <span class="muted delivery-platform" dir="auto">{{ .Platform }}</span>
   <span class="channel-order-status" data-status="{{ .Status }}">{{ T .StatusKey }}</span>
   {{ template "delivery_state_lines" . }}
   <button type="button" class="btn delivery-btn-text" data-delivery-dismiss="{{ .ID }}">{{ T "delivery.action.dismiss" }}</button>
@@ -145,7 +145,7 @@
      so it shows here, boxed, never in an attribute. */}}
 {{ define "delivery_kds_row" }}
 <tr id="delivery-row-{{ .ID }}" class="delivery-kds-row{{ if .LateCancel }} is-cancelled{{ end }}" data-testid="delivery-kds-row" data-order-id="{{ .ID }}">
-  <td><span class="order-no-board" dir="ltr">{{ .OrderNumber }}</span> <span class="muted">{{ .PluginKey }}</span>
+  <td><span class="order-no-board" dir="ltr">{{ .OrderNumber }}</span> <span class="muted delivery-platform" dir="auto">{{ .Platform }}</span>
     {{ if eq .Service "delivery" }}<span class="channel-order-status">{{ T "delivery.service.delivery" }}</span>{{ else if eq .Service "collection" }}<span class="channel-order-status">{{ T "delivery.service.collection" }}</span>{{ end }}</td>
   <td>{{ template "delivery_facts" . }}</td>
   <td><span class="channel-order-status" data-status="{{ .Status }}">{{ T .StatusKey }}</span></td>

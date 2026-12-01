@@ -2,6 +2,7 @@ package pages
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -80,6 +81,10 @@ func printDueDeliveryTickets(ctx context.Context, d *common.Deps, now time.Time)
 // reprintDeliveryTicket prints an order's ticket again on staff request
 // (main till only, any role: kitchen work). It reports whether every target
 // printed and updates the order's failure flag either way.
+// errDeliveryNotInKitchen: a reprint of an order not accepted, preparing or
+// ready (or expired by the platform).
+var errDeliveryNotInKitchen = errors.New("delivery order is not in the kitchen")
+
 func reprintDeliveryTicket(ctx context.Context, d *common.Deps, id, actorID string) (bool, error) {
 	if _, err := data.EraseExpiredDeliveryNotesNow(ctx, d.Db); err != nil {
 		logging.L().Warnf("delivery tickets: note erasure failed: %v", err)
@@ -90,6 +95,17 @@ func reprintDeliveryTicket(ctx context.Context, d *common.Deps, id, actorID stri
 	}
 	if !found || o.Kind != data.ChannelKindDelivery {
 		return false, data.ErrChannelOrderNotFound
+	}
+	// The route is the gate, not the hidden button (ut-docs#6988 review): only
+	// an order in the kitchen (accepted, preparing, ready) and not ended by
+	// the platform has a ticket to reprint.
+	switch o.Status {
+	case "accepted", "preparing", "ready":
+	default:
+		return false, errDeliveryNotInKitchen
+	}
+	if o.ExpiredByPlatform {
+		return false, errDeliveryNotInKitchen
 	}
 	ok := sendDeliveryTicket(ctx, d, o)
 	recordDeliveryTicketResult(ctx, d, o, ok, time.Now())
@@ -163,6 +179,18 @@ func buildDeliveryKitchenTargets(ctx context.Context, d *common.Deps, o data.Cha
 	return targets, nil
 }
 
+// deliveryPlatformName is what the till shows as an order's platform: the
+// contract's origin_channel slug ("deliveroo"), else the plugin key. Channel
+// plugins run in the cloud, so the till has no display name of its own for
+// them (ut-docs#6988 Tester D3). The ticket, the board, the kitchen rows and
+// the strip all use it.
+func deliveryPlatformName(originChannel, pluginKey string) string {
+	if originChannel != "" {
+		return originChannel
+	}
+	return pluginKey
+}
+
 // deliveryKitchenTicket maps a stored order (a subset of its lines) onto the
 // pure print builder with translated labels.
 func deliveryKitchenTicket(o data.ChannelOrder, lines []data.ChannelOrderLine, station, charset, locale string) print.KitchenTicket {
@@ -173,11 +201,7 @@ func deliveryKitchenTicket(o data.ChannelOrder, lines []data.ChannelOrderLine, s
 	if t, err := time.Parse(time.RFC3339, when); err == nil {
 		when = t.Local().Format("2006-01-02 15:04")
 	}
-	platform := o.OriginChannel
-	if platform == "" {
-		platform = o.PluginKey
-	}
-	in := print.ChannelTicketOrder{Service: o.Service, Platform: platform, Aggregator: o.Aggregator,
+	in := print.ChannelTicketOrder{Service: o.Service, Platform: deliveryPlatformName(o.OriginChannel, o.PluginKey), Aggregator: o.Aggregator,
 		OrderNo: o.OrderNumber, Time: when, Note: o.Note}
 	for _, l := range lines {
 		tl := print.ChannelTicketLine{Qty: l.Qty, Name: l.Name, Note: l.Note}
