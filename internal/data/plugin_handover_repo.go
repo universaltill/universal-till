@@ -18,6 +18,8 @@ type HandoverCandidate struct {
 	PluginID string
 	Version  string
 	Attempts int
+	// Progress is the number of "progress" answers for this version.
+	Progress int
 }
 
 const handoverTime = time.RFC3339Nano
@@ -31,7 +33,8 @@ const handoverTime = time.RFC3339Nano
 func (r *PluginHandoverRepo) ListDue(ctx context.Context, event string, now time.Time, maxAttempts int) ([]HandoverCandidate, error) {
 	rows, err := r.db.QueryContext(ctx, `
 SELECT p.id, p.version,
-       CASE WHEN COALESCE(h.asked_version, '') = p.version THEN COALESCE(h.attempts, 0) ELSE 0 END
+       CASE WHEN COALESCE(h.asked_version, '') = p.version THEN COALESCE(h.attempts, 0) ELSE 0 END,
+       CASE WHEN COALESCE(h.asked_version, '') = p.version THEN COALESCE(h.progress_count, 0) ELSE 0 END
 FROM plugins p
 LEFT JOIN plugin_handover h ON h.plugin_id = p.id
 WHERE p.is_active = 1
@@ -49,7 +52,7 @@ ORDER BY p.id`, event, maxAttempts, now.UTC().Format(handoverTime))
 	var out []HandoverCandidate
 	for rows.Next() {
 		var c HandoverCandidate
-		if err := rows.Scan(&c.PluginID, &c.Version, &c.Attempts); err != nil {
+		if err := rows.Scan(&c.PluginID, &c.Version, &c.Attempts, &c.Progress); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -95,15 +98,35 @@ ON CONFLICT(plugin_id) DO UPDATE SET
 // errors, timeouts and answers without progress do. The next ask is at next.
 func (r *PluginHandoverRepo) RecordProgress(ctx context.Context, pluginID, version string, now, next time.Time) error {
 	_, err := r.db.ExecContext(ctx, `
-INSERT INTO plugin_handover (plugin_id, asked_version, attempts, last_attempt_at, next_attempt_at, last_error)
-VALUES (?, ?, 0, ?, ?, 'progress')
+INSERT INTO plugin_handover (plugin_id, asked_version, attempts, last_attempt_at, next_attempt_at, last_error, progress_count)
+VALUES (?, ?, 0, ?, ?, 'progress', 1)
 ON CONFLICT(plugin_id) DO UPDATE SET
   attempts = CASE WHEN COALESCE(asked_version, '') = excluded.asked_version THEN attempts ELSE 0 END,
+  progress_count = CASE WHEN COALESCE(asked_version, '') = excluded.asked_version THEN progress_count + 1 ELSE 1 END,
   asked_version = excluded.asked_version,
   last_attempt_at = excluded.last_attempt_at,
   next_attempt_at = excluded.next_attempt_at,
   last_error = 'progress'
 WHERE done_at IS NULL`,
 		pluginID, version, now.UTC().Format(handoverTime), next.UTC().Format(handoverTime))
+	return err
+}
+
+// StopAsking ends the asking for this plugin version (a handler that answers
+// "progress" for ever, ut-docs#7241): attempts is set to maxAttempts so ListDue
+// skips the row until the version changes, exactly as after maxAttempts failed
+// attempts. Nothing is deleted; a finished handover is left alone.
+func (r *PluginHandoverRepo) StopAsking(ctx context.Context, pluginID, version string, now time.Time, maxAttempts int, reason string) error {
+	_, err := r.db.ExecContext(ctx, `
+INSERT INTO plugin_handover (plugin_id, asked_version, attempts, last_attempt_at, next_attempt_at, last_error)
+VALUES (?, ?, ?, ?, NULL, ?)
+ON CONFLICT(plugin_id) DO UPDATE SET
+  asked_version = excluded.asked_version,
+  attempts = excluded.attempts,
+  last_attempt_at = excluded.last_attempt_at,
+  next_attempt_at = NULL,
+  last_error = excluded.last_error
+WHERE done_at IS NULL`,
+		pluginID, version, maxAttempts, now.UTC().Format(handoverTime), reason)
 	return err
 }

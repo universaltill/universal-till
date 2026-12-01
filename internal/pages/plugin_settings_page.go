@@ -192,7 +192,7 @@ func isTaxRateOverridesKey(key string) bool {
 // value leaves the shop's own service unused and the till on its built-in
 // background removal, and this hint says why.
 func settingNoticeKey(pluginID, key, value string) string {
-	if pluginID != AIPluginID {
+	if !isAIProvider(pluginID) {
 		return ""
 	}
 	switch key {
