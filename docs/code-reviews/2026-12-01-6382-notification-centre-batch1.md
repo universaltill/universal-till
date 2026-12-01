@@ -118,3 +118,10 @@ Checked with no finding:
 - From the Tester/Dev notes, unchanged: e2e spec for the centre (#6392),
   `sb-update` switching to `updatestate` and the legacy deletions (flip
   card), real Pi/WebKitGTK and touch checks.
+
+## Addendum: CI fix after push (locale-render-audit)
+
+- Finding (CI, de render audit): `/tills` showed "Notices" (`settings.notices.title`, unchanged, de pack lags). On main the audit defers it as pack lag; this branch had deleted `permissions.action.notices.view` (also "Notices"), and the audit's `lagKeyOnlyValues` treats a removed base key as still owning its text, so the deferral stopped.
+- Rejected fix: relaxing the audit rule in `e2e/tests-i18n-audit/lib/new-keys.js` (an existing test deliberately pins it).
+- Fix: keep `permissions.action.notices.view` ("Notices", en + en.meta.json). This also covers this review's deferred item in part: a leftover `notices.view` grant on a replica that pulled from a pre-139 main now shows a name, not a raw key (hiding it stays on epic #6382 for the flip card).
+- Verified: `partitionFindings` on the real catalogs (head en, origin/main en, ut-translations de) → 0 failures, 1 deferred-lag; guard-i18n, guard-i18n-meta, internal/pages Permission|Notification|Notices|I18n|Locale tests green.

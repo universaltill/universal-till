@@ -4687,6 +4687,7 @@
   "notices.critical.ack": "Acknowledge",
   "notices.critical.cashier": "A manager has been told. You can keep selling.",
   "page.title.notices": "Notices",
+  "permissions.action.notices.view": "Notices",
   "permissions.action.notifications.view": "Notifications",
   "permissions.action_desc.notifications.view": "See the notifications on this till, open them and mark them read, dismissed or acknowledged.",
   "plugins.install.error.device_live": "This till cannot connect to the plugin store yet. Settings → Tills & devices → Shop and sync says when it can reconnect.",

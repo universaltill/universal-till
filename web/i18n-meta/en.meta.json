@@ -1106,6 +1106,7 @@
   "notices.critical.ack": {"description": "Button on a critical notice that a manager or admin presses to say they have seen it; it removes the strip.", "review": "standard"},
   "notices.critical.cashier": {"description": "Second line of the critical strip for a cashier, who cannot acknowledge it: a manager has been told and selling continues.", "review": "standard"},
   "page.title.notices": {"description": "Browser tab title of the Notices inbox page.", "review": "standard"},
+  "permissions.action.notices.view": {"description": "Name of the old Notices permission. Migration 139 renames it to Notifications; the label stays only for a grant a replica pulled from a main still on an older version, so the permissions page shows a name instead of a raw key.", "review": "standard"},
   "permissions.action.notifications.view": {"description": "Name of the permission that lets a role see the notification bell and centre, and mark notifications read, dismissed or acknowledged.", "review": "standard"},
   "permissions.action_desc.notifications.view": {"description": "One-line description of the Notifications permission on the Permissions page.", "review": "standard"},
   "settings.telemetry.help": {"description": "Help text of the Plugin telemetry settings card: what the periodic report contains (active plugins, versions, shop and device IDs), that no sales or customer data is sent, and that it is off by default.", "review": "standard"},
