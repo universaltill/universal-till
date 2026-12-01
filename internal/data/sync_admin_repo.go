@@ -411,6 +411,7 @@ var nonAdminTables = map[string]string{
 	"plugin_record_inbox":  "the main till's ledger of plugin records it already applied (dedupe) — till-local, never synced (ut-docs#3697)",
 	"plugin_snapshot":      "a plugin's main-owned snapshot values — NOT a generic admin table: they travel as the bundle's additive plugin_snapshots section (AdminBundle.PluginSnapshots), replaced wholesale on a replica, with their own generation triggers (migration 120, ut-docs#3697)",
 	// Already named in this var's own top comment above.
+	"sales_pushed":            "which of this till's own sales the main till has accepted (ut-docs#7596): replica-local push bookkeeping, never synced",
 	"register_devices":        "which device each register belongs to (ut-docs#7098): this till's own link table, rebuilt by enrolment on each till, never synced",
 	"cloud_notices":           "notices the cloud sent THIS till (ADR-0176, ut-docs#5366): pulled per authenticated device, read state is per device, and a mirror of the cloud's own set — a replica pulls for itself, nothing here is shop admin config",
 	"sessions":                "till-local login sessions — meaningless off the issuing till",

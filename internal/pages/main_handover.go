@@ -44,14 +44,11 @@ const (
 // record, nothing is deleted. It never changes a sale's till_id (ADR-0234
 // section 6: every record keeps its till id).
 func promoteReplicaNow(ctx context.Context, d *common.Deps, actorID string) (salesMirrorAdoption, error) {
-	// ut-docs#5074 M6: what this till had sent its main till, read before
-	// the identity (and with it the push cursor) is cleared.
-	pushedUpTo, _, _ := d.Settings.Get(ctx, "sync.push_cursor")
 	if err := data.NewSettingsRepo(d.Db).PromoteReplica(ctx); err != nil {
 		return salesMirrorAdoption{}, err
 	}
 	// ut-docs#5074 M6: a no-op when the copy was never on.
-	adopted := adoptSalesMirrorOnPromote(ctx, d, actorID, pushedUpTo)
+	adopted := adoptSalesMirrorOnPromote(ctx, d, actorID)
 	// ut-docs#2753: no longer a replica, so no main till vouches for it.
 	enroll.ForgetReplicaVouch()
 	resolveReplicaSyncProblems()
