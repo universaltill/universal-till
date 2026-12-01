@@ -13,7 +13,7 @@ import (
 // channel by every install, import, update, cloud-directive and replica path;
 // the first-party Stripe and SumUp payment plugins ship inside the app
 // (internal/plugins/bundled) and are only switched on and off. Asset-only
-// plugins (runtime "none": themes, languages, layouts) are unaffected.
+// plugins (runtime "none": themes, languages) are unaffected.
 //
 // The channel is read from buildinfo.CurrentChannel, a build constant, never
 // from settings, env or a request.
@@ -27,7 +27,7 @@ const CodeInstallRefusedMsgID = "plugins.install.error.code_refused_appstore"
 
 // assetOnlyCanonicalTypes are the catalog types that ship no code, so the
 // runtime is knowable from the catalog row before anything is fetched.
-var assetOnlyCanonicalTypes = map[string]bool{"theme": true, "language": true, "layout": true}
+var assetOnlyCanonicalTypes = map[string]bool{"theme": true, "language": true}
 
 func codeInstallAllowed() bool { return buildinfo.CurrentChannel().CodePluginInstallAllowed() }
 

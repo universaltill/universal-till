@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Real silent-install check on a Windows runner (ut-docs#6407 AC2).
+#
+#   silent-install-check.sh <installer.exe> <sha256> <version>
+#
+# 1. the file's sha256 equals the verified digest, else exit 1 (before running it);
+# 2. run `<exe> /S` under a watchdog: an installer that does not exit within
+#    SILENT_TIMEOUT_SECONDS (default 300) is "not silent": killed, exit 1;
+# 3. uninstall.exe exists in the install dir and HKCU ...\Uninstall\UniversalTill
+#    DisplayVersion equals <version> (packaging/windows/installer.nsi);
+# 4. `uninstall.exe /S _?=<dir>` (the `_?=` form makes NSIS wait for the
+#    uninstall) removes the app and the registry key. uninstall.exe itself
+#    stays: a running exe cannot delete itself under `_?=`.
+#
+# Exit codes: 0 ok, 1 check failed, 2 usage / config error.
+# Test overrides (SILENT_INSTALL_DIR, SILENT_REG_QUERY_CMD) are refused unless
+# UT_SILENT_TEST=1, so the workflow cannot be pointed away from the real thing.
+set -euo pipefail
+export MSYS2_ARG_CONV_EXCL='*' # git bash must not rewrite /S as a path
+
+exe="${1:-}"; want_sha="${2:-}"; ver="${3:-}"
+[ -n "$exe" ] && [ -n "$want_sha" ] && [ -n "$ver" ] || { echo "usage: $0 <installer.exe> <sha256> <version>" >&2; exit 2; }
+[ -f "$exe" ] || { echo "silent-install-check: no such file: $exe" >&2; exit 1; }
+if [ -n "${SILENT_INSTALL_DIR:-}${SILENT_REG_QUERY_CMD:-}" ] && [ "${UT_SILENT_TEST:-}" != 1 ]; then
+  echo "silent-install-check: test overrides need UT_SILENT_TEST=1" >&2; exit 2
+fi
+timeout_s="${SILENT_TIMEOUT_SECONDS:-300}"
+[[ "$timeout_s" =~ ^[0-9]+$ ]] || { echo "silent-install-check: bad SILENT_TIMEOUT_SECONDS" >&2; exit 2; }
+
+fail() { echo "silent-install-check: FAIL: $*" >&2; exit 1; }
+
+# 1. digest
+if command -v sha256sum >/dev/null 2>&1; then got="$(sha256sum "$exe" | awk '{print $1}')"; else got="$(shasum -a 256 "$exe" | awk '{print $1}')"; fi
+[ "$got" = "$want_sha" ] || fail "sha256 of $exe is $got, want $want_sha"
+
+dir="${SILENT_INSTALL_DIR:-}"
+if [ -z "$dir" ]; then
+  [ -n "${LOCALAPPDATA:-}" ] || { echo "silent-install-check: LOCALAPPDATA is not set" >&2; exit 2; }
+  base="$LOCALAPPDATA"; command -v cygpath >/dev/null 2>&1 && base="$(cygpath -u "$LOCALAPPDATA")"
+  dir="$base/Programs/Universal Till"
+fi
+regq="${SILENT_REG_QUERY_CMD:-reg query}"
+key='HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\UniversalTill'
+reg_version() { # prints DisplayVersion; non-zero when the key is absent
+  # shellcheck disable=SC2086 # regq is a command plus its fixed args
+  $regq "$key" /v DisplayVersion 2>/dev/null | tr -d '\r' | awk '$1=="DisplayVersion"{print $NF; f=1} END{exit !f}'
+}
+
+killtree() { # killtree <pid>: children first, by parent pid (no name matching)
+  local p="$1" c
+  # Git bash: $! is an MSYS pid; taskkill needs the Windows pid (/proc/<pid>/winpid).
+  # MSYS2_ARG_CONV_EXCL='*' above keeps /PID /T /F literal (no // escaping).
+  if [ -r "/proc/$p/winpid" ] && command -v taskkill >/dev/null 2>&1; then
+    taskkill /PID "$(cat "/proc/$p/winpid")" /T /F >/dev/null 2>&1 || true
+  fi
+  if command -v pgrep >/dev/null 2>&1; then for c in $(pgrep -P "$p" 2>/dev/null || true); do killtree "$c"; done; fi
+  kill -9 "$p" 2>/dev/null || true
+}
+
+# run_watched <what> <cmd...>: exit 1 "not silent" when it outlives the watchdog.
+run_watched() {
+  local what="$1"; shift
+  "$@" >/dev/null 2>&1 &
+  local pid=$! waited=0
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ "$waited" -ge "$timeout_s" ]; then
+      killtree "$pid"; wait "$pid" 2>/dev/null || true
+      fail "$what did not exit within ${timeout_s}s: not silent"
+    fi
+    sleep 1; waited=$((waited + 1))
+  done
+  wait "$pid" || fail "$what exited non-zero"
+}
+
+# 2. silent install
+run_watched "installer" "$exe" /S
+
+# 3. installed?
+[ -f "$dir/uninstall.exe" ] || fail "no uninstall.exe in $dir after /S"
+v="$(reg_version)" || fail "registry key $key missing after /S"
+[ "$v" = "$ver" ] || fail "DisplayVersion is '$v', want '$ver'"
+echo "installed: $dir, DisplayVersion $v"
+
+# 4. silent uninstall
+run_watched "uninstaller" "$dir/uninstall.exe" /S "_?=$dir"
+if reg_version >/dev/null; then fail "registry key $key still present after uninstall"; fi
+[ ! -e "$dir/unitill-pos.exe" ] || fail "unitill-pos.exe still present after uninstall"
+echo "ok: silent install and uninstall of $ver"

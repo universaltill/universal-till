@@ -56,12 +56,12 @@ func TestRefuseCodeRuntime_ByChannel(t *testing.T) {
 
 func TestRefuseCodeCanonicalType_AssetOnlyTypesPass(t *testing.T) {
 	codeGateChannel(t, buildinfo.ChannelAppStore)
-	for _, ty := range []string{"theme", "language", "layout"} {
+	for _, ty := range []string{"theme", "language"} {
 		if err := RefuseCodeCanonicalType(ty); err != nil {
 			t.Errorf("type %q must stay installable on appstore: %v", ty, err)
 		}
 	}
-	for _, ty := range []string{"payment", "page", "integration", ""} {
+	for _, ty := range []string{"payment", "page", "integration", "layout", ""} {
 		if err := RefuseCodeCanonicalType(ty); !errors.Is(err, ErrCodePluginRefused) {
 			t.Errorf("type %q: err = %v, want ErrCodePluginRefused", ty, err)
 		}

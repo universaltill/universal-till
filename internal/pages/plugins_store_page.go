@@ -11,6 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/httpx"
@@ -122,6 +123,10 @@ func storeInitial(name string) string {
 	return "?"
 }
 
+// storeAssetOnly is true on the App Store build, where the store shows asset
+// listings only (ut-docs#3433).
+func storeAssetOnly() bool { return buildinfo.CurrentChannel() == buildinfo.ChannelAppStore }
+
 // storeListings loads the catalog (the cached snapshot when offline —
 // GetOrFetch serves it) and maps every listing to its storeItem, in catalog
 // order. Shared by the store grid and each listing's page so the two can't
@@ -146,8 +151,19 @@ func storeListings(r *http.Request, d *common.Deps) ([]storeItem, error) {
 		// every plugin. Access is enforced at install/download time (free
 		// plugins self-serve; registered/paid need a claimed store), not by
 		// hiding listings here.
+		// ut-docs#3433 (ADR-0194, Apple 2.5.2): the App Store build lists
+		// asset types only. Same pre-network gate as the Download POST, so
+		// the list, the detail page (404 for a hidden listing) and the
+		// install path cannot disagree; an unknown type fails closed.
+		assetOnly := storeAssetOnly()
 		for _, p := range snapshot.Plugins {
+			if plugins.RefuseCodeCanonicalType(p.CanonicalType) != nil {
+				continue
+			}
 			it := storeItemFrom(d, p, webBase, downloads, statuses)
+			if assetOnly {
+				it.Paid = false // no paid badge on the App Store build (legal M3)
+			}
 			it.ReportHref = storeReportHref(reportBase, it.ListingID)
 			items = append(items, it)
 		}
@@ -244,7 +260,14 @@ func PluginStoreHandler(d *common.Deps) http.HandlerFunc {
 		}
 		items, err := storeListings(r, d)
 		cats := storeCategories(items)
+		assetOnly := storeAssetOnly()
+		if assetOnly && len(cats) < 2 {
+			// A row of "All 1 / Theme 1" is noise (UX #3433); decided here so
+			// the other channels keep their bytes.
+			cats = nil
+		}
 		httpx.Render("ui/pages/plugins_store.html", map[string]any{
+			"AssetOnlyStore":   assetOnly,
 			"title":            httpx.T(httpx.RequestLocale(r), "page.title.plugin_store"),
 			"theme":            d.ResolvedTheme(r),
 			"menuItems":        d.MenuSnapshot(),
