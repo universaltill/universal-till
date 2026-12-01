@@ -78,6 +78,22 @@ func TestWire_EveryActionKindSatisfiesTheVendoredSchema(t *testing.T) {
 	noStaff := base
 	noStaff.Action, noStaff.StaffID = "accept", ""
 	kinds["empty staff"] = noStaff
+	for _, a := range []string{"preparing", "ready", "collected"} {
+		x := base
+		x.Action = a
+		kinds[a] = x
+	}
+	for _, r := range data.DeliveryRejectReasons {
+		x := base
+		x.Action, x.RejectReason = "reject", r
+		kinds["reject "+r] = x
+	}
+	accPrep := base
+	accPrep.Action, accPrep.PrepMinutes = "accept", 20
+	kinds["accept with prep"] = accPrep
+	prep := base
+	prep.Action, prep.PrepMinutes = "prep_time", data.DeliveryMaxPrepMinutes
+	kinds["prep_time"] = prep
 	stale := base
 	stale.Action, stale.CreatedAt = "accept", "2026-01-01T00:00:00Z"
 	kinds["stale"] = stale
@@ -125,6 +141,29 @@ func TestWire_EveryActionKindSatisfiesTheVendoredSchema(t *testing.T) {
 		}
 		_, hasShip := a["shipment"]
 		_, hasCancel := a["cancel"]
+		rej, hasReject := a["reject"].(map[string]any)
+		pm, hasPrep := a["prep_minutes"].(float64)
+		if (a["action"] == "reject") != hasReject {
+			t.Errorf("%s: reject block iff action reject (%v)", name, a)
+		}
+		if hasReject {
+			rp := props["reject"].(map[string]any)["properties"].(map[string]any)
+			if len(rej) != 1 || !inEnum(rp["reason"], rej["reason"]) {
+				t.Errorf("%s: reject = %v", name, rej)
+			}
+		}
+		if a["action"] == "prep_time" && !hasPrep {
+			t.Errorf("%s: prep_time needs prep_minutes", name)
+		}
+		if hasPrep {
+			pp := props["prep_minutes"].(map[string]any)
+			if a["action"] != "accept" && a["action"] != "prep_time" {
+				t.Errorf("%s: prep_minutes on %v", name, a["action"])
+			}
+			if pm < pp["minimum"].(float64) || pm > pp["maximum"].(float64) {
+				t.Errorf("%s: prep_minutes %v out of range", name, pm)
+			}
+		}
 		switch a["action"] {
 		case "ship":
 			if !hasShip || hasCancel {
@@ -224,4 +263,46 @@ func inEnum(def any, v any) bool {
 		}
 	}
 	return false
+}
+
+// The schema's staff reject reasons are data.DeliveryRejectReasons, in order
+// (ADR-0215 amendment item 2), and the till's prep bound fits the schema's.
+func TestWire_RejectReasonsMatchTheSchemaEnum(t *testing.T) {
+	raw, err := os.ReadFile("testdata/channel-order-action-v1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema struct {
+		Defs struct {
+			Action struct {
+				Properties struct {
+					Reject struct {
+						Properties struct {
+							Reason struct {
+								Enum []string `json:"enum"`
+							} `json:"reason"`
+						} `json:"properties"`
+					} `json:"reject"`
+					PrepMinutes struct {
+						Maximum int64 `json:"maximum"`
+					} `json:"prep_minutes"`
+				} `json:"properties"`
+			} `json:"action"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		t.Fatal(err)
+	}
+	enum := schema.Defs.Action.Properties.Reject.Properties.Reason.Enum
+	if len(enum) != len(data.DeliveryRejectReasons) {
+		t.Fatalf("schema %v, code %v", enum, data.DeliveryRejectReasons)
+	}
+	for i := range enum {
+		if enum[i] != data.DeliveryRejectReasons[i] {
+			t.Fatalf("schema %v, code %v", enum, data.DeliveryRejectReasons)
+		}
+	}
+	if m := schema.Defs.Action.Properties.PrepMinutes.Maximum; m == 0 || data.DeliveryMaxPrepMinutes > m {
+		t.Fatalf("till prep max %d exceeds schema max %d", data.DeliveryMaxPrepMinutes, m)
+	}
 }
