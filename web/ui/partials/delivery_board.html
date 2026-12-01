@@ -1,0 +1,49 @@
+{{/* The delivery board (ut-docs#7486, ux.md Q4): /channel-orders?view=delivery
+     and its own re-fetch GET /ui/delivery/board. The root re-arms its poll
+     on every outerHTML swap (the orders_list.html pattern): every 5 s while
+     an order waits, 15 s otherwise, and at once on "delivery-changed" (a tap
+     answered) or "orders-push". hx-history="false": a board that can carry a
+     customer note is never put in the htmx history cache. Text the browser
+     script needs rides on data- attributes (strings from en.json). */}}
+{{ define "delivery_board" }}
+<div id="delivery-board" class="delivery-board" data-testid="delivery-board"
+     hx-get="/ui/delivery/board" hx-trigger="every {{ if .NewCount }}5s{{ else }}15s{{ end }}, delivery-changed from:body, orders-push from:body"
+     hx-swap="outerHTML" hx-history="false"
+     data-server-now-ms="{{ .ServerNowMS }}" data-new-count="{{ .NewCount }}"
+     data-t-remaining="{{ .JS.Remaining }}" data-t-urgent="{{ .JS.Urgent }}" data-t-expired="{{ .JS.Expired }}">
+  {{ if .Offline }}
+  <div class="notice-block-warn delivery-banner" role="status" data-testid="delivery-offline">
+    <p><span aria-hidden="true">⚠</span> <strong>{{ T "delivery.offline.title" }}</strong></p>
+    <p>{{ T "delivery.offline.deadline" }}</p>
+  </div>
+  {{ end }}
+  {{ if not .MainTill }}<p class="notice-block-warn delivery-banner" data-testid="delivery-board-main-only">{{ T "delivery.main_only" }}</p>
+  {{ else if .Blocked }}<p class="notice-block-warn delivery-banner" data-testid="delivery-board-blocked"><span aria-hidden="true">⚠</span> {{ T "delivery.err.actions_blocked" }}</p>{{ end }}
+  {{ if .CanSetSound }}
+  <div class="delivery-board-tools">
+    <button type="button" class="btn delivery-btn-text" aria-pressed="{{ if .SoundOn }}true{{ else }}false{{ end }}" data-testid="delivery-sound-toggle"
+            hx-post="/ui/delivery/sound" hx-vals='{{ if .SoundOn }}{{ jsonVals "sound" "off" }}{{ else }}{{ jsonVals "sound" "on" }}{{ end }}' hx-swap="none">{{ T "delivery.sound" }}</button>
+  </div>
+  {{ end }}
+  {{ if .Empty }}
+  <p class="muted" data-testid="delivery-board-empty">{{ T "delivery.board.empty" }}</p>
+  {{ else }}
+  <div class="delivery-columns">
+    {{ range .Columns }}
+    <details class="delivery-col" data-col="{{ .Key }}" data-panel="col-{{ .Key }}" open>
+      <summary class="delivery-col-head"><span>{{ T .TitleKey }}</span> <span class="delivery-col-count" dir="ltr">{{ len .Cards }}</span></summary>
+      <div class="delivery-col-body">
+        {{ range .Cards }}{{ template "delivery_card" . }}{{ end }}
+      </div>
+    </details>
+    {{ end }}
+  </div>
+  {{ if .Ended }}
+  <section class="delivery-ended" aria-labelledby="delivery-ended-h">
+    <h2 id="delivery-ended-h" class="delivery-ended-title">{{ T "delivery.col.ended" }}</h2>
+    <ul class="delivery-ended-list">{{ range .Ended }}{{ template "delivery_ended" . }}{{ end }}</ul>
+  </section>
+  {{ end }}
+  {{ end }}
+</div>
+{{ end }}

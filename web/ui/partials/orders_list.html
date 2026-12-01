@@ -13,8 +13,12 @@
      id on /ui/kitchen-display/{station_id}); the rows, buttons and
      warnings are identical on both boards. */}}
 {{ $stationID := .StationID }}
-<div id="orders" hx-get="{{ .FragmentURL }}" hx-trigger="every 15s, orders-push from:body" hx-target="this" hx-swap="outerHTML">
-  {{ if not .Orders }}
+{{/* ut-docs#7486: a kitchen display also lists accepted delivery orders
+     (.DeliveryOrders, empty on /ui/orders), above the sale orders, as rows of
+     the same table (delivery_card.html "delivery_kds_row"); a tap on one
+     answers "delivery-changed", which re-fetches this root too. */}}
+<div id="orders" hx-get="{{ .FragmentURL }}" hx-trigger="every 15s, orders-push from:body, delivery-changed from:body" hx-target="this" hx-swap="outerHTML">
+  {{ if and (not .Orders) (not .DeliveryOrders) }}
   <p class="muted">{{ T .EmptyKey }}</p>
   {{ else }}
   <table class="table">
@@ -32,6 +36,7 @@
       </tr>
     </thead>
     <tbody>
+      {{ range .DeliveryOrders }}{{ template "delivery_kds_row" . }}{{ end }}
       {{ range .Orders }}
       {{/* ut-docs#1389: this id is the target of the one-tap POST's htmx
            out-of-band "delete" (order_status.go's writeOrderStatusFragment)

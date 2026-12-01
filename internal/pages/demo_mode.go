@@ -186,6 +186,9 @@ var demoDeniedRoutes = map[string]bool{
 	// has no platform connection; deny, GET included.
 	"GET /api/delivery/orders":               true,
 	"GET /api/delivery/summary":              true,
+	"GET /ui/delivery/board":                 true,
+	"POST /ui/delivery/orders/{id}/actions":  true,
+	"POST /ui/delivery/sound":                true,
 	"POST /api/delivery/orders/{id}/actions": true,
 	"GET /api/delivery/service":              true,
 	"POST /api/delivery/service":             true,
@@ -641,6 +644,7 @@ var demoAllowedRoutes = map[string]bool{
 	"GET /ui/bugreport-chip":       true,
 	"GET /ui/cloud-auth-chip":      true,
 	"GET /ui/cloud-sync-chip":      true, // ut-docs#6977: local read, empty on a demo till
+	"GET /ui/delivery/strip":       true, // ut-docs#7486: local read, empty on a demo till (no delivery orders)
 	"GET /ui/tax-autoinstall-chip": true, // ADR-0172 §5; local settings read only
 	"GET /ui/move-pending-chip":    true, // ut-docs#5287: read-only chip, empty unless a move waits
 	"GET /ui/disk-space-chip":      true, // ut-docs#3121; local statfs only
