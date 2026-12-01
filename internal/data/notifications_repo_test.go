@@ -10,14 +10,14 @@ import (
 	"github.com/universaltill/universal-till/internal/testsupport"
 )
 
-func newNoticeRepo(t *testing.T) *CloudNoticeRepo {
+func newNoticeRepo(t *testing.T) *NotificationRepo {
 	t.Helper()
 	d, err := db.Open(testsupport.MigratedDBFile(t, "notices.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.Close() })
-	return NewCloudNoticeRepo(d.DB)
+	return NewNotificationRepo(d.DB)
 }
 
 var noticeNow = time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
@@ -48,7 +48,7 @@ func TestNoticeMirror_RemovesIdsTheCloudNoLongerLists(t *testing.T) {
 	if err := r.Mirror(ctx, []CloudNotice{nrow("b", 1, "info")}, noticeNow); err != nil {
 		t.Fatal(err)
 	}
-	got, _ := r.List(ctx, noticeNow, NoticeAll)
+	got, _ := r.CloudList(ctx, noticeNow, NoticeAll)
 	if ids(got) != "b" {
 		t.Fatalf("held = %q, want b", ids(got))
 	}
@@ -73,12 +73,12 @@ func TestNoticeMirror_KeepsMarksOnSameRevResetsOnNewRev(t *testing.T) {
 	_ = r.MarkRead(ctx, "a", noticeNow)
 	_ = r.MarkToasted(ctx, "a", noticeNow)
 	_ = r.Mirror(ctx, []CloudNotice{nrow("a", 1, "important")}, noticeNow)
-	n, _, _ := r.Get(ctx, "a")
+	n, _, _ := r.CloudGet(ctx, "a")
 	if n.ReadAt == nil || n.ToastedAt == nil {
 		t.Fatal("same rev must keep read/toasted marks")
 	}
 	_ = r.Mirror(ctx, []CloudNotice{nrow("a", 2, "important")}, noticeNow)
-	n, _, _ = r.Get(ctx, "a")
+	n, _, _ = r.CloudGet(ctx, "a")
 	if n.ReadAt != nil || n.ToastedAt != nil {
 		t.Fatal("a new rev is new content: read/toasted must reset")
 	}
@@ -96,7 +96,7 @@ func TestNoticeMirror_DropsExpiredAndNotYetStarted(t *testing.T) {
 		t.Fatalf("pairs = %v", p)
 	}
 	// Expiry on read: a held row that expires later is not listed.
-	got, _ := r.List(ctx, noticeNow.Add(72*time.Hour), NoticeAll)
+	got, _ := r.CloudList(ctx, noticeNow.Add(72*time.Hour), NoticeAll)
 	if len(got) != 0 {
 		t.Fatalf("expired row listed: %s", ids(got))
 	}
@@ -109,21 +109,21 @@ func TestNoticeUnreadAndTabs(t *testing.T) {
 	r := newNoticeRepo(t)
 	ctx := context.Background()
 	_ = r.Mirror(ctx, []CloudNotice{nrow("a", 1, "info"), nrow("b", 1, "critical"), nrow("c", 1, "important")}, noticeNow)
-	n, crit, err := r.UnreadCount(ctx, noticeNow)
+	n, crit, err := r.CloudUnreadCount(ctx, noticeNow)
 	if err != nil || n != 3 || !crit {
 		t.Fatalf("unread = %d crit=%v err=%v", n, crit, err)
 	}
 	_ = r.MarkRead(ctx, "b", noticeNow)
 	_ = r.Dismiss(ctx, "c", noticeNow)
-	n, crit, _ = r.UnreadCount(ctx, noticeNow)
+	n, crit, _ = r.CloudUnreadCount(ctx, noticeNow)
 	if n != 1 || crit {
 		t.Fatalf("after read+dismiss unread = %d crit=%v", n, crit)
 	}
-	un, _ := r.List(ctx, noticeNow, NoticeUnread)
+	un, _ := r.CloudList(ctx, noticeNow, NoticeUnread)
 	if ids(un) != "a" {
 		t.Fatalf("unread tab = %q", ids(un))
 	}
-	all, _ := r.List(ctx, noticeNow, NoticeAll)
+	all, _ := r.CloudList(ctx, noticeNow, NoticeAll)
 	if len(all) != 3 {
 		t.Fatalf("all tab = %q (dismissed stays in the inbox)", ids(all))
 	}
@@ -149,7 +149,7 @@ func TestNoticeAckAndStrip(t *testing.T) {
 		t.Fatalf("acknowledged notice still strips: %v", s)
 	}
 	// Acknowledging does not mark it read: it stays unread until opened.
-	un, _ := r.List(ctx, noticeNow, NoticeUnread)
+	un, _ := r.CloudList(ctx, noticeNow, NoticeUnread)
 	if !strings.Contains(ids(un), "c") {
 		t.Fatalf("acked critical should stay unread, unread=%q", ids(un))
 	}
@@ -252,7 +252,7 @@ func TestNoticeReset(t *testing.T) {
 	r := newNoticeRepo(t)
 	ctx := context.Background()
 	_ = r.Mirror(ctx, []CloudNotice{nrow("a", 1, "info")}, noticeNow)
-	if err := r.Reset(ctx); err != nil {
+	if err := r.ResetCloud(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if p, _ := r.Pairs(ctx); len(p) != 0 {

@@ -5,10 +5,10 @@ import (
 	"testing"
 )
 
-// Migration 139 (ut-docs#6988 T2, #7308): replay-safe, and its backfills:
+// Migration 140 (ut-docs#6988 T2, #7308): replay-safe, and its backfills:
 // old delivery orders never print an automatic ticket, note counts include
 // line notes, a collected-then-partially-refunded order has ended.
-func TestMigration139_BackfillsAndReplays(t *testing.T) {
+func TestMigration140_BackfillsAndReplays(t *testing.T) {
 	d := openTest(t, testDBPath(t))
 	for _, q := range []string{
 		`INSERT INTO channel_orders (id, connection_id, plugin_key, external_order_id, revision, placed_at, created_at, updated_at,
@@ -24,15 +24,15 @@ func TestMigration139_BackfillsAndReplays(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	sql, err := os.ReadFile("migrations/139_delivery_ticket_writeback.sql")
+	sql, err := os.ReadFile("migrations/140_delivery_ticket_writeback.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.Exec(`DELETE FROM schema_migrations WHERE version = 139`); err != nil {
+	if _, err := d.Exec(`DELETE FROM schema_migrations WHERE version = 140`); err != nil {
 		t.Fatal(err)
 	}
-	if err := runMigrationSQL(t, d, 139, string(sql)); err != nil {
-		t.Fatalf("replaying 139 on a database that has its columns: %v", err)
+	if err := runMigrationSQL(t, d, 140, string(sql)); err != nil {
+		t.Fatalf("replaying 140 on a database that has its columns: %v", err)
 	}
 	type row struct {
 		printed, terminal string

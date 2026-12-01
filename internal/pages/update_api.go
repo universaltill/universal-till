@@ -227,7 +227,7 @@ func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 		v, _, _ := d.Settings.Get(ctx, key)
 		return strings.TrimSpace(v)
 	}
-	updates.SetAutoUpdateStuck(autoUpdateStuckWith(get, now))
+	setAutoUpdateStuck(autoUpdateStuckWith(get, now))
 	// A replica follows its main till's exact version instead (ut-docs#2738):
 	// the nightly "latest" could run it ahead of its main till.
 	if get("sync.primary_url") != "" {
@@ -844,7 +844,7 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 				html.EscapeString(httpx.T(locale, "settings.update.up_to_date")),
 				html.EscapeString(buildinfo.Version))
 		case autoUpdateSupported():
-			updates.SetAutoUpdateStuck(false) // ut-docs#2733: fixed since the last tick
+			setAutoUpdateStuck(false) // ut-docs#2733: fixed since the last tick
 			// The status-bar update button also appears on the next page
 			// load; this inline one applies immediately.
 			fmt.Fprintf(w, `<span>⬆ v%s — </span><button class="btn primary" hx-post="/api/update/apply" hx-swap="none" hx-confirm="%s" data-confirm-ok="%s" data-confirm-tone="neutral">%s</button>`,
@@ -865,7 +865,7 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 			// rather than on the scheduler's next tick.
 			if enabled, _ := autoUpdateSchedule(get); autoUpdateBuildVersion() != "dev" &&
 				autoUpdateStuckFor(autoUpdateGOOS, enabled, true, get("sync.primary_url") != "", autoUpdateInstallUnwritable) {
-				updates.SetAutoUpdateStuck(true)
+				setAutoUpdateStuck(true)
 				fmt.Fprintf(w, `<span>⬆ %s v%s — %s</span>`,
 					html.EscapeString(httpx.T(locale, "status.update_available")),
 					html.EscapeString(st.Latest),

@@ -397,6 +397,9 @@ var backgroundPollPaths = map[string]bool{
 	"/notices/bell":                   true, // ADR-0176 (ut-docs#5366): the bell's local unread count, every 30 s
 	"/notices/strip":                  true, // the critical strip, every 30 s
 	"/notices/toast":                  true, // the one important-toast slot, every 15 s
+	"/notifications/bell":             true, // ADR-0193 (ut-docs#6385): the centre's bell, every 30 s (204 when unchanged)
+	"/notifications/strip":            true,
+	"/notifications/toast":            true,
 	"/ui/join-sync":                   true, // import.html: the joined till's "Syncing your shop" state, every 3 s (ut-docs#5098)
 	"/ui/main-till-status":            true,
 	"/settings/tap-to-pay/status":     true, // tap settings: the Set up progress poll (ut-docs#6458)
@@ -563,6 +566,9 @@ var shellGetPaths = map[string]bool{
 	"/notices/bell":            true, // ADR-0176, ut-docs#5366
 	"/notices/strip":           true,
 	"/notices/toast":           true,
+	"/notifications/bell":      true, // ADR-0193, ut-docs#6385
+	"/notifications/strip":     true,
+	"/notifications/toast":     true,
 	"/ui/cloud-auth-chip":      true,
 	"/ui/cloud-sync-chip":      true,
 	"/ui/move-pending-chip":    true,

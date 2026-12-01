@@ -18,6 +18,7 @@ import (
 	"github.com/universaltill/universal-till/internal/discovery"
 	"github.com/universaltill/universal-till/internal/fleetlink"
 	"github.com/universaltill/universal-till/internal/netreach"
+	"github.com/universaltill/universal-till/internal/notify"
 	"github.com/universaltill/universal-till/internal/pairingpush"
 	"github.com/universaltill/universal-till/internal/plugins"
 	"github.com/universaltill/universal-till/internal/plugins/marketplace"
@@ -212,6 +213,11 @@ type Deps struct {
 	// shutdown. Main till only (a replica refuses at the route). Set once in
 	// pages.Init; nil in bare-Deps tests, and every user nil-checks it.
 	PendingLinks *fleetlink.PendingHub
+
+	// Notify is the notification centre's API (ADR-0193, ut-docs#6384):
+	// producers raise through it and the centre's routes read it. Set once in
+	// pages.Init; nil in bare-Deps tests, and every user nil-checks it.
+	Notify notify.Notifier
 
 	// LinkClient is this till's side of the main-till link when it is an
 	// additional till (ADR-0114 §2–§4, ut-docs#2735): it dials the main
