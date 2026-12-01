@@ -205,12 +205,13 @@ jobs:
           bash src/android/scripts/check-aab.sh "$RUNNER_TEMP/unsigned.aab" \
             --allow-unsigned --expect-version-code "$VERSION_CODE"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !inputs.dry_run }}
+        # Unsigned bundle only (no secret in it). A dry run keeps it 1 day so the owner
+        # can sign it by hand with the upload key for the first manual Play upload.
         with:
           name: play-aab-unsigned
           path: ${{ runner.temp }}/unsigned.aab
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ inputs.dry_run && 1 || 7 }}
 
   sign:
     needs: build
