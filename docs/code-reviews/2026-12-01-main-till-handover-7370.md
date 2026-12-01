@@ -90,3 +90,54 @@ changes no log output; the only `planCheckin` caller already used `planCheckinWi
 are unchanged. `guard-deadcode-baseline.sh` passes; `go test ./internal/handover` (all 4 tests) and the
 `MainHandover|SyncPromote|Checkin|Handover` run over cloudsync and pages pass. The docs-shots manifest stays open
 before push, as stated above.
+
+## Addendum: webkit-phone console flake (UI E2E run 46637051335)
+
+CI `webkit-phone` failed `e2e/tests/phone-orders-cards-3357.spec.ts` 3/3 (first try + 2 retries) on
+`watchConsole`: `XMLHttpRequest cannot load http://127.0.0.1:9092/ui/main-till-status due to access control
+checks.`, `htmx:afterRequest`, `htmx:sendError`. Dev change (uncommitted): `watchConsole` in
+`e2e/tests/helpers.ts` ignores exactly those three messages for 3 s after a navigation request; new spec
+`e2e/tests/phone-console-nav-abort-poll.spec.ts`.
+
+Root cause checked against the branch (Reviewer, Opus 5.5, skeptical pass):
+
+- The branch diff vs `origin/main` (18 files) touches nothing on the spec's path: not `base.html`, not the
+  `/ui/main-till-status` handler (`sync_primary_watch.go` / `replicaLinkView`), not `auth/middleware.go`,
+  `/orders`, tender or the status-bar chips. Its runtime changes are the cloud check-in designation hook (no
+  cloud in e2e) and the promote endpoint (not called).
+- All three failure traces (artifact `playwright-report-webkit`): every `/ui/main-till-status` that reached the
+  network answered **200 in 1-12 ms**, same origin, no redirect; `/orders` answered 200 in 48-92 ms. The two
+  htmx console errors land 11-18 ms after the `GET /orders` navigation request starts, before its response: the
+  old page's poll XHR is cancelled when the navigation starts. The cancelled XHR never shows in the network log.
+- The ring-up flow takes about 5.0-5.5 s from the first poll to `goto('/orders')`, which is the same as the 5 s
+  poll period, so the race is timing-only. Retries run the same timing, so three hits in a row are correlated,
+  not independent. The same spec passed on main (run 46630967952) and on 6 other PR runs in the same hour
+  (7.3-10.6 s; the failing run took 9.6-10.1 s), so the branch did not make the flow slower.
+- Locally on this branch, without the helper change, `phone-orders-cards-3357` passes under WebKit. Its timing
+  on this machine (1.1 s) does not hit the tick.
+
+Conclusion: a pre-existing navigation-abort race, not caused by this branch. The helper change does not
+hide a real bug in this PR.
+
+Helper and spec:
+
+- TDD re-verified inline: with `helpers.ts` reverted to HEAD, the new spec's first test **fails** under
+  `playwright.webkit.config.ts` (`htmx:afterRequest`, `htmx:sendError`); restored, both tests pass. With the
+  fix: WebKit 9/9 (`--repeat-each=3`, new spec + 3357), and Chromium `default` project 3/3 for the same specs.
+- Narrowness: an exact message match, a bounded 3 s window, and the window only opens on a navigation
+  request. The second test proves an unrelated `console.error` inside the window still fails.
+- **Finding (minor, not blocking, follow-up):** the window is wider than "the old page being torn down":
+  (a) it opens on any frame's navigation and also covers the first `goto` (the new page's own load-time
+  requests); (b) the XHR regex accepts any URL, so in WebKit a real cross-origin CORS failure, or a same-origin
+  network failure raising `htmx:sendError`, within 3 s of a navigation is not reported. Mitigation: the same
+  phone specs also run in the Chromium `default` project, and Chromium reports such failures as "Access to
+  XMLHttpRequest ... blocked by CORS policy" / "Failed to load resource: net::ERR_*" lines. Those lines are not
+  exempt, so coverage holds there. Suggested tightening for Dev: only main-frame navigations
+  (`r.frame() === page.mainFrame()`), and ignore the XHR line only when its URL is same-origin with
+  `page.url()` (a same-origin XHR cannot fail an access-control check, so a cross-origin one is a real CORS
+  bug). The Reviewer did not apply it: the code-edit hook needs the Dev role (ut-docs#2872).
+
+Pre-flight: test-only change (e2e helper + spec); no product code, i18n, help or screenshots touched.
+
+Verdict: **APPROVE** the helper + spec as a narrow test-harness fix for a pre-existing race. The tightening
+above is optional and can land in this PR or as an epic checklist line.
