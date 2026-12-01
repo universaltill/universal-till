@@ -42,9 +42,16 @@ type regReq struct {
 // scriptedCloud answers register by calling script with the 1-based call
 // number and the decoded request; it records every request.
 type scriptedCloud struct {
-	mu   sync.Mutex
-	reqs []regReq
-	srv  *httptest.Server
+	mu      sync.Mutex
+	reqs    []regReq
+	reports []approvalReportReq // POST /v1/stores/devices/approval-key, answered 404
+	srv     *httptest.Server
+}
+
+// approvalReportReq is one background approval-key report the cloud received.
+type approvalReportReq struct {
+	auth string
+	body []byte
 }
 
 func newScriptedCloud(t *testing.T, script func(n int, r regReq, w http.ResponseWriter)) *scriptedCloud {
@@ -60,6 +67,15 @@ func newScriptedCloud(t *testing.T, script func(n int, r regReq, w http.Response
 		n := len(c.reqs)
 		c.mu.Unlock()
 		script(n, req, w)
+	})
+	// Recorded, then answered 404 (a final "ignored" for the report loop),
+	// exactly what every test saw before this handler existed.
+	mux.HandleFunc("/api/v1/stores/devices/approval-key", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		c.mu.Lock()
+		c.reports = append(c.reports, approvalReportReq{auth: r.Header.Get("Authorization"), body: b})
+		c.mu.Unlock()
+		http.NotFound(w, r)
 	})
 	mux.HandleFunc("/ui/api/signing-key", func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]string{"algorithm": "ed25519", "public_key_hex": strings.Repeat("ab", 32)}})
@@ -342,6 +358,74 @@ func TestStartAsNewStoreWipesIdentityThenRegistersFirstTime(t *testing.T) {
 	}
 	if kv.get(keyDeviceID) != r.DeviceID || kv.get(keyToken) != "tok-fresh" || kv.get(keyRegisterKeyRefused) != "" {
 		t.Fatalf("state: device %q token %q refused %q", kv.get(keyDeviceID), kv.get(keyToken), kv.get(keyRegisterKeyRefused))
+	}
+}
+
+// ut-docs#6424 (L4 review L5): the approval-key report kicked after a new-shop
+// 2xx goes out as the NEW identity: the new shop's bearer and store, and a
+// proof of possession over the new device id, never the old one.
+func TestStartAsNewStoreReportsTheApprovalKeyUnderTheNewDeviceID(t *testing.T) {
+	resetState()
+	resetApprovalReport()
+	t.Cleanup(func() { resetApprovalReport(); resetState() })
+	cloud := newScriptedCloud(t, func(_ int, _ regReq, w http.ResponseWriter) { writeOK(w, "tok-fresh") })
+	kv := newFakeKV()
+	cfg := registeredTill(t, cloud.srv.URL, kv)
+	if _, err := StartAsNewStore(context.Background(), cfg, kv); err != nil {
+		t.Fatalf("StartAsNewStore: %v", err)
+	}
+	newDevice := cloud.req(0).DeviceID
+	if newDevice == "" || newDevice == "till-dev-1" {
+		t.Fatalf("register went out as %q", newDevice)
+	}
+	var fresh []approvalReportReq
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		cloud.mu.Lock()
+		fresh = fresh[:0]
+		for _, rep := range cloud.reports {
+			if rep.auth == "Bearer tok-fresh" {
+				fresh = append(fresh, rep)
+			}
+		}
+		cloud.mu.Unlock()
+		if len(fresh) > 0 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// Init's report for the old identity re-reads the live identity on each
+	// attempt, so a late attempt may also go out as the new device: check
+	// every report under the new credential, never count them (review L1/L2).
+	if len(fresh) == 0 {
+		t.Fatal("no approval-key report under the new credential")
+	}
+	for i, rep := range fresh {
+		var body struct {
+			StoreID     string          `json:"store_id"`
+			ApprovalKey approvalKeyWire `json:"approval_key"`
+		}
+		if err := json.Unmarshal(rep.body, &body); err != nil {
+			t.Fatalf("report %d body: %v (%s)", i, err, rep.body)
+		}
+		if body.StoreID != "store-abc" {
+			t.Fatalf("report %d store_id = %q", i, body.StoreID)
+		}
+		k := body.ApprovalKey
+		pub, err := base64.RawURLEncoding.DecodeString(k.PublicKey)
+		if err != nil || len(pub) != ed25519.PublicKeySize || k.KID != approvalkey.KID(pub) {
+			t.Fatalf("report %d key/kid: %v", i, err)
+		}
+		sig, err := base64.RawURLEncoding.DecodeString(k.Pop)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !ed25519.Verify(pub, approvalkey.PopMessage(newDevice, "store-abc", k.PublicKey), sig) {
+			t.Fatalf("report %d: the proof does not verify over the new device id %q", i, newDevice)
+		}
+		if ed25519.Verify(pub, approvalkey.PopMessage("till-dev-1", "store-abc", k.PublicKey), sig) {
+			t.Fatalf("report %d: the proof verifies over the OLD device id", i)
+		}
 	}
 }
 

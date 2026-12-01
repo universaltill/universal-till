@@ -209,24 +209,30 @@ func CloseShift(ctx context.Context, sqlDB *sql.DB, in ShiftCloseInput) (ClosedS
 		return ClosedShift{}, errors.New("count_protocol must be a flat JSON object of denomination:count")
 	}
 
-	// Verify shift exists and is open
-	registerID, cashierID, openedAt, openingCash, err := repo.LoadShiftForClose(ctx, nil, in.ShiftID)
-	if err != nil {
-		return ClosedShift{}, err
-	}
-
-	// Calculate expected cash
-	expectedCash, err := repo.ComputeExpectedCash(ctx, in.ShiftID, openingCash)
-	if err != nil {
-		return ClosedShift{}, fmt.Errorf("compute expected cash: %w", err)
-	}
-
-	newFloat := in.ClosingCash - in.Skim
-	variance := in.ClosingCash - money.FromMinor(expectedCash)
-
+	// ut-docs#7595: load the open shift, compute the drawer figure and close
+	// inside ONE write transaction (BEGIN IMMEDIATE), so two closers
+	// serialize: the second finds the shift closed and changes nothing. The
+	// expected cash is read under the same lock a payout needs to land, so
+	// the stored figure includes every adjustment recorded before the close.
 	// Stamp inside the write transaction (ut-docs#5831 B1), see OpenShift.
-	var now string
-	err = db.WithTx(ctx, sqlDB, func(tx *sql.Tx) error {
+	var (
+		registerID, cashierID, openedAt string
+		openingCash, expectedCash       int64
+		newFloat, variance              money.Money
+		now                             string
+	)
+	err := db.WithTx(ctx, sqlDB, func(tx *sql.Tx) error {
+		var err error
+		registerID, cashierID, openedAt, openingCash, err = repo.LoadShiftForClose(ctx, tx, in.ShiftID)
+		if err != nil {
+			return err
+		}
+		expectedCash, err = repo.ComputeExpectedCashTx(ctx, tx, in.ShiftID, openingCash)
+		if err != nil {
+			return fmt.Errorf("compute expected cash: %w", err)
+		}
+		newFloat = in.ClosingCash - in.Skim
+		variance = in.ClosingCash - money.FromMinor(expectedCash)
 		now = time.Now().UTC().Format(time.RFC3339)
 		if err := repo.UpdateShiftClose(ctx, tx, in.ShiftID, in.ClosingCash.Minor(), expectedCash, newFloat.Minor(), in.Note, in.CountProtocol, now); err != nil {
 			return err
@@ -398,15 +404,6 @@ func RecordCashAdjustment(ctx context.Context, sqlDB *sql.DB, in CashAdjustmentI
 		return "", errors.New("actor_id required")
 	}
 
-	// Verify shift exists and is open
-	ok, err := repo.ShiftOpenExists(ctx, nil, in.ShiftID)
-	if err != nil {
-		return "", err
-	}
-	if !ok {
-		return "", errors.New("shift not found or already closed")
-	}
-
 	adjustmentID := uuid.NewString()
 	now := time.Now().UTC().Format(time.RFC3339)
 
@@ -416,11 +413,23 @@ func RecordCashAdjustment(ctx context.Context, sqlDB *sql.DB, in CashAdjustmentI
 		"amount":   in.Amount.Minor(),
 		"reason":   in.Reason,
 	}
-	if in.BlockedActorID != "" {
-		if err := repo.InsertAuditElevated(ctx, nil, in.ActorID, in.BlockedActorID, "shift", in.ShiftID, "cash_adjustment", payload, now, adjustmentID); err != nil {
-			return "", err
+	// ut-docs#7595: the open check and the audit insert are one write
+	// transaction, so a close cannot land between them: the row is either
+	// recorded before the close (and counted in its expected cash) or refused.
+	err := db.WithTx(ctx, sqlDB, func(tx *sql.Tx) error {
+		ok, err := repo.ShiftOpenExists(ctx, tx, in.ShiftID)
+		if err != nil {
+			return err
 		}
-	} else if err := repo.InsertAudit(ctx, nil, in.ActorID, "shift", in.ShiftID, "cash_adjustment", payload, now, adjustmentID); err != nil {
+		if !ok {
+			return data.ErrShiftNotOpen
+		}
+		if in.BlockedActorID != "" {
+			return repo.InsertAuditElevated(ctx, tx, in.ActorID, in.BlockedActorID, "shift", in.ShiftID, "cash_adjustment", payload, now, adjustmentID)
+		}
+		return repo.InsertAudit(ctx, tx, in.ActorID, "shift", in.ShiftID, "cash_adjustment", payload, now, adjustmentID)
+	})
+	if err != nil {
 		return "", err
 	}
 

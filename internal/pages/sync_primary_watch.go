@@ -247,6 +247,7 @@ func resolveReplicaSyncProblems() {
 	n := logging.ResolveProblems(discovery.MainTillProblemKey)
 	n += logging.ResolveProblems(LinkPairingRevokedProblemKey)
 	n += logging.ResolveProblems(SalePushTooLargeProblemKey)
+	n += logging.ResolveProblems(ClockSteppedBackProblemKey)
 	n += logging.ResolveProblemsWhere(func(key string) bool {
 		return strings.HasPrefix(key, pluginSyncBrokenKeyPrefix) ||
 			strings.HasPrefix(key, pluginSyncInstallKeyPrefix) ||

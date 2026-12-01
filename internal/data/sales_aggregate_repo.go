@@ -263,7 +263,7 @@ GROUP BY h ORDER BY h`, args...)
 		return agg, err
 	}
 
-	cash, err := r.cashMethodIDs(ctx)
+	cash, err := r.CashMethodIDs(ctx)
 	if err != nil {
 		return agg, fmt.Errorf("sales aggregate cash methods: %w", err)
 	}

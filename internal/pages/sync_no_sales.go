@@ -139,6 +139,24 @@ func parseNoSalePushCursor(s string) (createdAt, id string) {
 	return createdAt, id
 }
 
+// settledPushCursor is the push-cursor update for a journal whose rows are
+// ordered by (created_at, id): the last row at or before the settle cutoff
+// (salesPushNow - salesPushSettle, as syncPushSales), "" when none has settled
+// yet (the cursor then stays put). Ids are random and created_at is stamped
+// before the row commits, so a row can appear at an already-pushed second with
+// a smaller id; rows inside the window are re-sent next tick and the primary
+// takes each once by id (ut-docs#7599).
+func settledPushCursor(n int, row func(i int) (createdAt, id string)) string {
+	cutoff := salesPushNow().UTC().Add(-salesPushSettle).Format(time.RFC3339)
+	cursor := ""
+	for i := 0; i < n; i++ {
+		if at, id := row(i); at <= cutoff {
+			cursor = at + "|" + id
+		}
+	}
+	return cursor
+}
+
 // syncPushNoSales is the replica's no-sale journal step of syncPushTick: push
 // this till's own opens past the cursor to the primary, and advance the
 // cursor only on a 200. Any other answer — including 404/401 from an older
@@ -187,8 +205,9 @@ func syncPushNoSales(ctx context.Context, d *common.Deps, client *http.Client, p
 		logging.L().Warnf("sync no-sale push rejected: %s — will retry", resp.Status)
 		return
 	}
-	last := events[len(events)-1]
-	_ = d.Settings.Set(ctx, noSalePushCursorKey, last.CreatedAt+"|"+last.ID)
+	if c := settledPushCursor(len(events), func(i int) (string, string) { return events[i].CreatedAt, events[i].ID }); c != "" {
+		_ = d.Settings.Set(ctx, noSalePushCursorKey, c)
+	}
 	// A successful push is contact with the main till, as for sales.
 	now := recordMainContact(ctx, d, time.Now())
 	_ = d.Settings.Set(ctx, "sync.last_push_at", now)
