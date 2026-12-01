@@ -307,12 +307,27 @@ func confirmEntitlement(ctx context.Context, settings *data.SettingsRepo, now ti
 	}
 }
 
+// GatedReportKeys are the device-record keys owned by a report gate in the
+// pages layer (config lists, quick buttons; ut-docs#7617). stateHash skips
+// them: a gate attaches them on a content change or its refresh timer, and
+// Hooks.StateSalt carries the content change into the hash instead, so a
+// refresh-only re-send rides the next POST rather than forcing one.
+var GatedReportKeys = []string{"categories", "modifier_groups", "kitchen_stations", "option_sets", "users", "quick_buttons", "quick_buttons_total"}
+
+var gatedReportKey = func() map[string]bool {
+	m := make(map[string]bool, len(GatedReportKeys))
+	for _, k := range GatedReportKeys {
+		m[k] = true
+	}
+	return m
+}()
+
 // stateHash hashes the till-state part of the sync body (ADR-0117 §3's
 // "till state hash"): the canonical JSON of the device record(s) the POST
-// would send, minus health.uptime_min — it moves every minute and would
+// would send, minus health.uptime_min and health.started_at — it moves every minute and would
 // defeat every 304; the 10-minute floor carries it instead. encoding/json
 // sorts map keys, so equal state hashes equal.
-func stateHash(devices []map[string]any) ([sha256.Size]byte, error) {
+func stateHash(devices []map[string]any, salt []byte) ([sha256.Size]byte, error) {
 	cp := make([]map[string]any, len(devices))
 	for i, d := range devices {
 		c := make(map[string]any, len(d))
@@ -320,12 +335,15 @@ func stateHash(devices []map[string]any) ([sha256.Size]byte, error) {
 			if k == changeEventsField {
 				continue // ADR-0200: events never move the hash (a waiting one forces the POST itself)
 			}
+			if gatedReportKey[k] {
+				continue // ut-docs#7617: a report gate's lists; its content moves the hash through Hooks.StateSalt
+			}
 			c[k] = v
 		}
 		if h, ok := d["health"].(map[string]any); ok {
 			hc := make(map[string]any, len(h))
 			for k, v := range h {
-				if k != "uptime_min" {
+				if k != "uptime_min" && k != "started_at" {
 					hc[k] = v
 				}
 			}
@@ -337,5 +355,5 @@ func stateHash(devices []map[string]any) ([sha256.Size]byte, error) {
 	if err != nil {
 		return [sha256.Size]byte{}, errors.New("cloudsync: state hash: " + err.Error())
 	}
-	return sha256.Sum256(raw), nil
+	return sha256.Sum256(append(raw, salt...)), nil
 }

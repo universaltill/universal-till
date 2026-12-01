@@ -3,6 +3,7 @@ package pages
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -756,18 +757,37 @@ var quickButtonsReportRefresh = 30 * time.Minute
 // mean "keep what you have". add runs in DeviceExtra, commit in AfterTick,
 // both on the check-in goroutine (the mutex covers the rest).
 type quickButtonsReportGate struct {
-	mu         sync.Mutex
-	sent       bool
-	sentVer    ui.QuickButtonsReportVersion
-	sentAt     time.Time
-	pending    bool
-	pendingVer ui.QuickButtonsReportVersion
-	// pendingTracked: pendingVer is a real version (an untracked version
-	// sends on every check-in and records nothing).
-	pendingTracked bool
+	mu      sync.Mutex
+	sent    bool
+	sentSum string
+	sentAt  time.Time
+	pending bool
+	// pendingSum is the content fingerprint the pending report was built at.
+	pendingSum string
+	// salt is the newest fingerprint (cloudsync.Hooks.StateSalt): the report
+	// version when tracked, else a hash of the built list, so a changed sell
+	// screen moves the check-in state hash (the lists themselves are skipped
+	// by it, ut-docs#7617) and an unchanged untracked one never forces a POST.
+	salt string
+	// posted: a /v1/stores/sync POST of this tick's body got a 2xx
+	// (markPosted); only then may commit record the report as sent.
+	posted bool
 	// postFailed: this tick's same-tick follow-up report POST failed, so the
 	// rebuilt report (pending) never reached the cloud (markPostFailed).
 	postFailed bool
+}
+
+// markPosted is cloudsync.Hooks.ReportPosted's half (ut-docs#7617).
+func (g *quickButtonsReportGate) stateSalt() []byte {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return []byte(g.salt)
+}
+
+func (g *quickButtonsReportGate) markPosted() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.posted = true
 }
 
 // markPostFailed is cloudsync.Hooks.ReportPostFailed's half: the tick ends
@@ -781,36 +801,54 @@ func (g *quickButtonsReportGate) markPostFailed() {
 
 // add puts the report into extra when it should be sent. The version is read
 // BEFORE the build, so a change in between moves it past the one recorded and
-// the next check-in re-sends. An untracked version (no row, read error) sends
-// on every check-in, as before the gate existed.
+// the next check-in re-sends. An untracked version (no row, read error) is
+// fingerprinted by its built list instead. The report is attached when its
+// fingerprint differs from the last one a POST carried, or on the refresh
+// timer; a refresh-only attach does not move the state hash, so it rides the
+// next POST (ut-docs#7617).
 func (g *quickButtonsReportGate) add(ctx context.Context, d *common.Deps, extra map[string]any) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.pending, g.pendingTracked = false, false
+	g.pending = false
 	ver, tracked, err := cloudButtonStore(d).QuickButtonsReportVersion(ctx)
 	tracked = tracked && err == nil
-	if tracked && g.sent && ver == g.sentVer && time.Since(g.sentAt) < quickButtonsReportRefresh {
-		return
+	sum := ""
+	if tracked {
+		sum = fmt.Sprintf("v:%d|%s", ver.Sell, ver.Symbologies)
+		g.salt = sum
+		if g.sent && sum == g.sentSum && time.Since(g.sentAt) < quickButtonsReportRefresh {
+			return
+		}
 	}
 	list, total, ok := remoteQuickButtonsReport(ctx, d)
 	if !ok {
 		return
 	}
+	if !tracked {
+		raw, _ := json.Marshal(map[string]any{"l": list, "t": total})
+		h := sha256.Sum256(raw)
+		sum = "h:" + hex.EncodeToString(h[:])
+		g.salt = sum
+		if g.sent && sum == g.sentSum && time.Since(g.sentAt) < quickButtonsReportRefresh {
+			return
+		}
+	}
 	extra["quick_buttons"] = list
 	extra["quick_buttons_total"] = total
-	g.pending, g.pendingVer, g.pendingTracked = true, ver, tracked
+	g.pending, g.pendingSum = true, sum
 }
 
-// commit is AfterTick's half: a check-in that carried the report and got
-// through (see rolesReportGate.commit) records its version and time; any
-// other outcome leaves the gate as it was, so the next check-in re-sends.
-func (g *quickButtonsReportGate) commit(_ context.Context, contacted bool, err error) {
+// commit is AfterTick's half: a tick whose POST carried the report and got a
+// 2xx (markPosted) records its fingerprint and time. A 304 tick, a failed
+// POST or a failed follow-up leaves the gate as it was, so the report stays
+// pending for the next POST.
+func (g *quickButtonsReportGate) commit(_ context.Context, _ bool, err error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.pending && g.pendingTracked && contacted && err == nil && !g.postFailed {
-		g.sent, g.sentVer, g.sentAt = true, g.pendingVer, time.Now()
+	if g.pending && g.posted && err == nil && !g.postFailed {
+		g.sent, g.sentSum, g.sentAt = true, g.pendingSum, time.Now()
 	}
-	g.pending, g.postFailed = false, false
+	g.pending, g.posted, g.postFailed = false, false, false
 }
 
 // remoteReportMaxGroupItems caps the per-group `items` list in the
@@ -845,11 +883,56 @@ var configReportByteBudget = 1 << 20
 var configReportRefresh = 30 * time.Minute
 
 // configReportGate decides, per heartbeat, whether the config lists ride
-// along (content changed, or the refresh period passed). One per hooks set.
+// along (content changed since the last POST that carried them, or the
+// refresh period passed). One per hooks set. The lists are skipped by the
+// check-in state hash (cloudsync.GatedReportKeys); contentSum is folded in
+// through Hooks.StateSalt instead, so a content change forces a POST and a
+// refresh-only attach rides the next one (ut-docs#7617). add runs in
+// DeviceExtra, markPosted in ReportPosted, commit in AfterTick.
 type configReportGate struct {
-	mu       sync.Mutex
-	lastHash [sha256.Size]byte
-	lastSent time.Time
+	mu         sync.Mutex
+	contentSum [sha256.Size]byte // newest built content (the state salt)
+	hasContent bool
+	postedSum  [sha256.Size]byte // content of the last POST that carried the lists
+	postedAt   time.Time
+	hasPosted  bool
+	pending    bool
+	pendingSum [sha256.Size]byte
+	posted     bool
+	postFailed bool
+}
+
+func (g *configReportGate) markPosted() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.posted = true
+}
+
+func (g *configReportGate) markPostFailed() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.postFailed = true
+}
+
+// salt is the content fingerprint for the state hash (nil before the first
+// successful build).
+func (g *configReportGate) salt() []byte {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !g.hasContent {
+		return nil
+	}
+	return append([]byte(nil), g.contentSum[:]...)
+}
+
+// commit records the lists as sent only when this tick's POST carried them.
+func (g *configReportGate) commit(_ context.Context, _ bool, err error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.pending && g.posted && err == nil && !g.postFailed {
+		g.postedSum, g.postedAt, g.hasPosted = g.pendingSum, time.Now(), true
+	}
+	g.pending, g.posted, g.postFailed = false, false, false
 }
 
 // add puts categories / modifier_groups / kitchen_stations (and, on the
@@ -859,6 +942,9 @@ type configReportGate struct {
 // reads a missing key as "keep what you have", whereas an empty list would
 // wipe its copy.
 func (g *configReportGate) add(ctx context.Context, d *common.Deps, extra map[string]any) {
+	g.mu.Lock()
+	g.pending = false
+	g.mu.Unlock()
 	cats := remoteCategoriesReport(ctx, d)
 	groups := remoteModifierGroupsReport(ctx, d)
 	stations := remoteKitchenStationsReport(ctx, d)
@@ -889,10 +975,11 @@ func (g *configReportGate) add(ctx context.Context, d *common.Deps, extra map[st
 	sum := sha256.Sum256(raw)
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if sum == g.lastHash && time.Since(g.lastSent) < configReportRefresh {
+	g.contentSum, g.hasContent = sum, true
+	if g.hasPosted && sum == g.postedSum && time.Since(g.postedAt) < configReportRefresh {
 		return
 	}
-	g.lastHash, g.lastSent = sum, time.Now()
+	g.pending, g.pendingSum = true, sum
 	for k, v := range lists {
 		extra[k] = v
 	}
@@ -1741,10 +1828,23 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 		ReportPostFailed: func() {
 			rolesGate.markPostFailed()
 			qbGate.markPostFailed()
+			configGate.markPostFailed()
+		},
+		// ut-docs#7617: a POST of this tick's body got a 2xx; the config and
+		// quick-button gates record "sent" only then (never on a 304 tick).
+		ReportPosted: func() {
+			configGate.markPosted()
+			qbGate.markPosted()
+		},
+		// The gated lists are skipped by the state hash; their content
+		// fingerprints ride it here, so a change forces a POST promptly.
+		StateSalt: func(context.Context) []byte {
+			return append(configGate.salt(), qbGate.stateSalt()...)
 		},
 		AfterTick: func(ctx context.Context, contacted bool, err error) {
 			rolesGate.commit(ctx, contacted, err)
 			qbGate.commit(ctx, contacted, err)
+			configGate.commit(ctx, contacted, err)
 		},
 		// ADR-0163 amendment 2026-10-16 (ut-docs#4539): adopt the shop's
 		// currency from my. before the first sale, else report it.
