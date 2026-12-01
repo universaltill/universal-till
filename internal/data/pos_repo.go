@@ -1842,7 +1842,7 @@ func (r *POSRepo) SalesForTaxWindow(ctx context.Context, from, to time.Time) ([]
 	fromStr, toStr := windowArgs(from, to)
 	saleRows, err := r.db.QueryContext(ctx, `
 SELECT id, sale_type, subtotal, discount_total, tax_total, total,
-       service_charge_amount, service_charge_tax_basis_bp, voucher_issue_total
+       service_charge_amount, service_charge_tax_basis_bp, voucher_issue_total, tax_inclusive
 FROM sales
 WHERE status = 'completed'
   AND datetime(created_at) >= datetime(?) AND datetime(created_at) < datetime(?)
@@ -1855,10 +1855,12 @@ ORDER BY created_at, id`, fromStr, toStr)
 	idx := map[string]int{}
 	for saleRows.Next() {
 		var s EODTaxBandSale
+		var taxInclusive sql.NullInt64
 		if err := saleRows.Scan(&s.ID, &s.SaleType, &s.Subtotal, &s.DiscountTotal,
-			&s.TaxTotal, &s.Total, &s.ServiceCharge, &s.ServiceChargeTaxBasisBP, &s.VoucherIssueTotal); err != nil {
+			&s.TaxTotal, &s.Total, &s.ServiceCharge, &s.ServiceChargeTaxBasisBP, &s.VoucherIssueTotal, &taxInclusive); err != nil {
 			return nil, fmt.Errorf("scan tax window sale: %w", err)
 		}
+		s.TaxInclusive = nullToBoolPtr(taxInclusive)
 		idx[s.ID] = len(out)
 		out = append(out, s)
 	}
@@ -3373,6 +3375,10 @@ type EODTaxBandSale struct {
 	Total                   int64
 	ServiceCharge           int64
 	ServiceChargeTaxBasisBP int
+	// TaxInclusive (ut-docs#7593, migration 137): the pricing mode the sale
+	// was rung in; nil = recorded before the column (readers infer it,
+	// pos.SaleTaxInclusive).
+	TaxInclusive *bool
 	// VoucherIssueTotal (ut-docs#1008 review F1, migration 069): read
 	// solely so pos.InferTaxInclusive can balance its identity for a sale
 	// that also issued vouchers — the banding itself never places voucher
@@ -3517,7 +3523,7 @@ func (r *POSRepo) SalesForTaxBands(ctx context.Context, from, to string) ([]EODT
 func (r *POSRepo) salesForTaxBandsWhere(ctx context.Context, salesWhere string, args ...any) ([]EODTaxBandSale, error) {
 	saleRows, err := r.db.QueryContext(ctx, `
 SELECT s.id, s.sale_type, s.subtotal, s.discount_total, s.tax_total, s.total,
-       s.service_charge_amount, s.service_charge_tax_basis_bp, s.voucher_issue_total
+       s.service_charge_amount, s.service_charge_tax_basis_bp, s.voucher_issue_total, s.tax_inclusive
 FROM sales s
 WHERE s.status = 'completed' AND `+salesWhere+`
 ORDER BY s.created_at, s.id`, args...)
@@ -3529,10 +3535,12 @@ ORDER BY s.created_at, s.id`, args...)
 	idx := map[string]int{}
 	for saleRows.Next() {
 		var s EODTaxBandSale
+		var taxInclusive sql.NullInt64
 		if err := saleRows.Scan(&s.ID, &s.SaleType, &s.Subtotal, &s.DiscountTotal,
-			&s.TaxTotal, &s.Total, &s.ServiceCharge, &s.ServiceChargeTaxBasisBP, &s.VoucherIssueTotal); err != nil {
+			&s.TaxTotal, &s.Total, &s.ServiceCharge, &s.ServiceChargeTaxBasisBP, &s.VoucherIssueTotal, &taxInclusive); err != nil {
 			return nil, fmt.Errorf("scan eod band sale: %w", err)
 		}
+		s.TaxInclusive = nullToBoolPtr(taxInclusive)
 		idx[s.ID] = len(out)
 		out = append(out, s)
 	}
@@ -3617,7 +3625,7 @@ func (r *POSRepo) SalesForTaxBandsInstant(ctx context.Context, from, to time.Tim
 	win, args := instantWindow(saleArrivalCol(""), from, to)
 	saleRows, err := r.db.QueryContext(ctx, `
 SELECT id, sale_type, subtotal, discount_total, tax_total, total,
-       service_charge_amount, service_charge_tax_basis_bp, voucher_issue_total
+       service_charge_amount, service_charge_tax_basis_bp, voucher_issue_total, tax_inclusive
 FROM sales
 WHERE status = 'completed' AND `+win+`
 ORDER BY created_at, id`, args...)
@@ -3629,10 +3637,12 @@ ORDER BY created_at, id`, args...)
 	idx := map[string]int{}
 	for saleRows.Next() {
 		var s EODTaxBandSale
+		var taxInclusive sql.NullInt64
 		if err := saleRows.Scan(&s.ID, &s.SaleType, &s.Subtotal, &s.DiscountTotal,
-			&s.TaxTotal, &s.Total, &s.ServiceCharge, &s.ServiceChargeTaxBasisBP, &s.VoucherIssueTotal); err != nil {
+			&s.TaxTotal, &s.Total, &s.ServiceCharge, &s.ServiceChargeTaxBasisBP, &s.VoucherIssueTotal, &taxInclusive); err != nil {
 			return nil, fmt.Errorf("scan eod instant band sale: %w", err)
 		}
+		s.TaxInclusive = nullToBoolPtr(taxInclusive)
 		idx[s.ID] = len(out)
 		out = append(out, s)
 	}
@@ -6088,8 +6098,11 @@ type InsertSaleParams struct {
 	// on the header so pos.InferTaxInclusive can balance its identity from
 	// the sale row alone, same shape as ServiceCharge above.
 	VoucherIssueTotal int64
-	Note              string
-	CreatedAt         string
+	// TaxInclusive (ut-docs#7593, migration 137) is the pricing mode the
+	// sale was rung in, written once; nil stores NULL (unknown).
+	TaxInclusive *bool
+	Note         string
+	CreatedAt    string
 	// CompletedAt is completed_at; "" means CreatedAt (ut-docs#5074 S0b:
 	// a journaled sale is created at its origin time and completed here,
 	// now).
@@ -6154,9 +6167,9 @@ func (r *POSRepo) InsertSale(ctx context.Context, tx *sql.Tx, p InsertSaleParams
 		offlineVal = 1
 	}
 	_, err := r.exec(tx).ExecContext(ctx, `
-INSERT INTO sales (id, receipt_no, status, sale_type, tender_type, order_type, table_id, offline, sync_status, sync_attempts, sync_next_attempt_at, sync_last_error, register_id, cashier_id, customer_id, currency, subtotal, discount_total, tax_total, total, service_charge_amount, service_charge_tax_basis_bp, voucher_issue_total, rounding, note, created_at, completed_at, local_date, display_no, till_id)
-VALUES (?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, COALESCE(date(?, 'localtime'), ''), ?, ?)
-`, p.SaleID, p.ReceiptNo, p.SaleType, p.TenderType, p.OrderType, nullIfEmpty(p.TableID), offlineVal, p.SyncStatus, p.SyncAttempts, nullIfEmpty(p.SyncNextAttemptAt), nullIfEmpty(p.SyncLastError), nullIfEmpty(p.RegisterID), nullIfEmpty(p.CashierID), nullIfEmpty(p.CustomerID), p.Currency, p.Subtotal, p.DiscountTotal, p.TaxTotal, p.Total, p.ServiceCharge, p.ServiceChargeTaxBasisBP, p.VoucherIssueTotal, nullIfEmpty(p.Note), p.CreatedAt, valueOrDefault(p.CompletedAt, p.CreatedAt), p.CreatedAt, nullIfEmpty(p.DisplayNo), p.TillID)
+INSERT INTO sales (id, receipt_no, status, sale_type, tender_type, order_type, table_id, offline, sync_status, sync_attempts, sync_next_attempt_at, sync_last_error, register_id, cashier_id, customer_id, currency, subtotal, discount_total, tax_total, total, service_charge_amount, service_charge_tax_basis_bp, voucher_issue_total, rounding, note, created_at, completed_at, local_date, display_no, till_id, tax_inclusive)
+VALUES (?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, COALESCE(date(?, 'localtime'), ''), ?, ?, ?)
+`, p.SaleID, p.ReceiptNo, p.SaleType, p.TenderType, p.OrderType, nullIfEmpty(p.TableID), offlineVal, p.SyncStatus, p.SyncAttempts, nullIfEmpty(p.SyncNextAttemptAt), nullIfEmpty(p.SyncLastError), nullIfEmpty(p.RegisterID), nullIfEmpty(p.CashierID), nullIfEmpty(p.CustomerID), p.Currency, p.Subtotal, p.DiscountTotal, p.TaxTotal, p.Total, p.ServiceCharge, p.ServiceChargeTaxBasisBP, p.VoucherIssueTotal, nullIfEmpty(p.Note), p.CreatedAt, valueOrDefault(p.CompletedAt, p.CreatedAt), p.CreatedAt, nullIfEmpty(p.DisplayNo), p.TillID, boolPtrToNull(p.TaxInclusive))
 	if err != nil {
 		return fmt.Errorf("insert sale: %w", err)
 	}
@@ -8002,9 +8015,14 @@ type SaleDetail struct {
 	// journal wire additive, same convention as the field above (a
 	// pre-migration-068 peer's journal simply lacks the key, which reads as
 	// 0 — correct, since such a peer cannot issue tracked vouchers yet).
-	VoucherIssueTotal int64  `json:"voucher_issue_total,omitempty"`
-	CreatedAt         string `json:"created_at"`
-	CashierID         string `json:"cashier_id"`
+	VoucherIssueTotal int64 `json:"voucher_issue_total,omitempty"`
+	// TaxInclusive (ut-docs#7593, migration 137): the pricing mode the sale
+	// was rung in. nil = recorded before the column (readers infer it);
+	// omitempty keeps the journal additive (an old peer simply lacks the
+	// key, and a nil pointer is omitted while a stored 0 is not).
+	TaxInclusive *bool  `json:"tax_inclusive,omitempty"`
+	CreatedAt    string `json:"created_at"`
+	CashierID    string `json:"cashier_id"`
 	// RegisterID (ut-docs#2067) is the register the sale was rung up on
 	// (sales.register_id), "" when none was recorded. It rides the LAN-sync
 	// journal so the primary can resolve the REPORTING till's stock
@@ -8181,24 +8199,26 @@ WHERE s.id = ?`, saleID).Scan(&p.TillID, &p.RegisterName, &p.CashierName)
 // GetSaleDetail loads a sale with its lines and payments by receipt number.
 func (r *POSRepo) GetSaleDetail(ctx context.Context, receiptNo string) (SaleDetail, bool, error) {
 	var d SaleDetail
+	var taxInclusive sql.NullInt64
 	err := r.db.QueryRowContext(ctx, `
 SELECT s.id, s.receipt_no, s.status, s.sale_type, s.tender_type, s.order_type, s.offline, s.sync_status,
        s.currency, s.subtotal, s.discount_total, s.tax_total, s.total, s.service_charge_amount,
        s.service_charge_tax_basis_bp, s.voucher_issue_total, s.created_at,
        COALESCE(s.cashier_id, ''), COALESCE(s.table_id, ''), COALESCE(t.label, ''),
-       COALESCE(NULLIF(s.display_no, ''), s.receipt_no), COALESCE(s.register_id, '')
+       COALESCE(NULLIF(s.display_no, ''), s.receipt_no), COALESCE(s.register_id, ''), s.tax_inclusive
 FROM sales s LEFT JOIN tables t ON t.id = s.table_id
 WHERE s.receipt_no = ?`, receiptNo).Scan(
 		&d.ID, &d.ReceiptNo, &d.Status, &d.SaleType, &d.TenderType, &d.OrderType, &d.Offline,
 		&d.SyncStatus, &d.Currency, &d.Subtotal, &d.DiscountTotal, &d.TaxTotal,
 		&d.Total, &d.ServiceCharge, &d.ServiceChargeTaxBasisBP, &d.VoucherIssueTotal, &d.CreatedAt, &d.CashierID, &d.TableID, &d.TableLabel,
-		&d.DisplayNo, &d.RegisterID)
+		&d.DisplayNo, &d.RegisterID, &taxInclusive)
 	if err == sql.ErrNoRows {
 		return SaleDetail{}, false, nil
 	}
 	if err != nil {
 		return SaleDetail{}, false, fmt.Errorf("get sale detail: %w", err)
 	}
+	d.TaxInclusive = nullToBoolPtr(taxInclusive)
 
 	lineRows, err := r.db.QueryContext(ctx, `
 SELECT id, name_snapshot, COALESCE(sku_snapshot, ''), COALESCE(item_id, ''),
@@ -9262,4 +9282,24 @@ VALUES (?, ?, ?, ?, ?)`, uuid.NewString(), originalSaleID, l.OriginalPaymentID, 
 		}
 	}
 	return tx.Commit()
+}
+
+// nullToBoolPtr maps a nullable 0/1 column to *bool (NULL -> nil).
+func nullToBoolPtr(n sql.NullInt64) *bool {
+	if !n.Valid {
+		return nil
+	}
+	b := n.Int64 != 0
+	return &b
+}
+
+// boolPtrToNull is nullToBoolPtr's write side (nil -> NULL).
+func boolPtrToNull(b *bool) any {
+	if b == nil {
+		return nil
+	}
+	if *b {
+		return 1
+	}
+	return 0
 }

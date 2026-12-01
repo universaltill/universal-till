@@ -1199,6 +1199,7 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 				ServiceCharge:           serviceCharge.Minor(),
 				ServiceChargeTaxBasisBP: derivedChargeTaxBasisBP(in.Charges),
 				VoucherIssueTotal:       voucherIssueTotal.Minor(),
+				TaxInclusive:            &in.TaxInclusive,
 				Note:                    in.Note,
 				CreatedAt:               valueOrDefault(in.CreatedAt, now),
 				CompletedAt:             now,

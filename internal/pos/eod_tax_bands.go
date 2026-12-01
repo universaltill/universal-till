@@ -22,7 +22,14 @@ import (
 func EODTaxBandsFromSales(sales []data.EODTaxBandSale) []data.TaxBand {
 	agg := map[int]*data.TaxBand{}
 	for _, s := range sales {
-		inclusive := InferTaxInclusive(s.Subtotal, s.DiscountTotal, s.TaxTotal, s.Total, s.ServiceCharge, s.VoucherIssueTotal)
+		// ut-docs#7593: a fully discounted sale that recorded no tax, charge or
+		// voucher issue has nothing to band (banding its lines would net the
+		// discount against a rate that never applied).
+		if s.TaxTotal == 0 && s.Subtotal > 0 && s.DiscountTotal >= s.Subtotal &&
+			s.ServiceCharge == 0 && len(s.SinglePurposeVoucherIssues) == 0 {
+			continue
+		}
+		inclusive := SaleTaxInclusive(s.TaxInclusive, s.Subtotal, s.DiscountTotal, s.TaxTotal, s.Total, s.ServiceCharge, s.VoucherIssueTotal)
 		lines := EODVATLinesForSale(s, inclusive)
 		sign := int64(1)
 		if s.SaleType == "return" {
