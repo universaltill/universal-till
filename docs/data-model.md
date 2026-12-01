@@ -230,7 +230,12 @@ key with `POST /api/pay/attempts/attention/resolve` (`decision`
 audited as `tap_resolve` with `context: needs_attention`; success also appends
 `resolved` to the key's `warned`/`reverse_failed` journal leg and the answer
 gains `leg_resolved`, a journal failure being logged and leaving the leg listed
-without undoing the settle, ut-docs#7025); the cashier
+without undoing the settle, ut-docs#7025). A key whose journal leg is
+`warned` / `tap_charged_no_sale` is settled with no broker call by the #7028
+rules (only `charged_refund_at_provider`; `not_charged` answers 409
+`charged_no_sale_not_charged_refused`): the answer carries `outcome:
+charged_no_sale`, `broker_status: ""` and `state` = the attempt's state, or `""`
+when there is no attempt row; the audit has `source: api` (ut-docs#126). The cashier
 register's live locked leg is excluded and not resolvable there (its sale
 screen owns it), while a self-order kiosk's or table-QR basket's locked leg is
 listed and resolvable (it gates the cashier and has no staff panel). No migration: `reason` is
