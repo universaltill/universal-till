@@ -79,8 +79,9 @@
 
 
 
+
 <dialog id="location-dialog" class="record-dialog" aria-labelledby="location-dialog-title"
-        data-record-dialog data-record-mode="create"
+        data-record-dialog data-record-mode="create" data-record-form="location-form"
         data-create-action="/api/locations"
         data-discard-confirm="Discard your unsaved changes?"
         data-discard-ok="Discard"
@@ -120,7 +121,9 @@
             <span class="btn-ico" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" data-icon="x"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></span>
           </button>
           
+          
           <button type="submit" class="btn primary record-dialog-save" form="location-form">Save</button>
+          
           
         </div>
       </div>
