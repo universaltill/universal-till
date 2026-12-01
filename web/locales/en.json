@@ -3944,7 +3944,7 @@
   "tills.pairing.waiting_help": "Compare this code with the one shown on the main till's screen before it's approved.",
   "tills.pairing.waiting_title": "Waiting for approval…",
   "tills.pairing.your_till_name": "This till's name",
-  "tills.handover.tse_guidance": "The TSE memory card works in one till only. Move it into the till that is now the main till, and switch at a quiet time. The old main till stops signing at once. If you use fiskaly, its key moves to the new main till automatically. This is a reminder, not tax advice. In Germany you report the new recording system to the tax office first, then take the old one out of use, within one month.",
+  "tills.handover.tse_guidance": "The TSE memory card works in one till only. Move it into the till that is now the main till, and switch at a quiet time. The old main till stops signing at once. This is a reminder, not tax advice. In Germany you report the new recording system to the tax office first, then take the old one out of use, within one month.",
   "tills.promote_btn": "Promote this till",
   "tills.promote_confirm": "Promote this till? It stops following the main till and becomes independent. Other tills must be paired to it again.",
   "tills.promote_confirm_hint": "type PROMOTE in the box to confirm",

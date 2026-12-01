@@ -178,9 +178,9 @@ If a joined till's data is restored from a phone or iCloud backup, comes along i
 
 When the shop owner makes another till the main till on my.universaltill.com, the main role moves in one step. A till follows it by itself only if **tills.main_handover_enabled** is switched on for that till (it is **off** until the owner switches it on). A till that was a follower and is now the designated main promotes itself in place; the old main till stops recording as the main till at once, points at the new one and keeps selling and keeping its sales. Nothing is deleted and every sale keeps the Till ID of the till that made it. Each change of the main till is written to the audit log with its date and time (action **fiscal_main_change**).
 
-A shop without a cloud account (Local) hands over on the till itself: on the till that should become the main, use **Promote this till** (see above). The same log entry is written.
+A shop without a cloud account (Local) hands over on the till itself: on the till that should become the main, use **Promote this till** (see above). The same log entry is written. A till promoted this way stays the main till while the cloud still names the old one; it follows the cloud again once the cloud names it, or once the owner makes a different till the main till on my.universaltill.com. A till only follows a main till at an address inside the shop's own network.
 
-**German shops with a hardware TSE:** the TSE memory card works in one till only. Move it into the new main till and switch at a quiet time; the old main till stops signing at once. The screen after **Promote this till** repeats this. In Germany you report the new recording system to the tax office first, then take the old one out of use, within one month. This is a reminder, not tax advice.
+**German shops with a hardware TSE:** the TSE memory card works in one till only. Move it into the new main till and switch at a quiet time; the old main till stops signing at once. With **tills.main_handover_enabled** switched on, the screen after **Promote this till** repeats this. In Germany you report the new recording system to the tax office first, then take the old one out of use, within one month. This is a reminder, not tax advice.
 
 ## Removing a till
 

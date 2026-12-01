@@ -92,12 +92,42 @@ func applyMainDesignation(ctx context.Context, d *common.Deps, des handover.Desi
 	}
 	primary := strings.TrimSpace(d.SyncPrimaryURL(ctx))
 	followed, _, _ := d.Settings.Get(ctx, handover.SettingFollowedDevice)
+	local, _, _ := d.Settings.Get(ctx, handover.SettingLocallyPromoted)
 	self := handover.Self{
 		Enabled:          true,
 		DeviceID:         ownDeviceID(ctx, d),
 		IsMain:           primary == "",
 		PrimaryAddr:      primaryHostPort(primary),
 		FollowedDeviceID: strings.TrimSpace(followed),
+	}
+	if local = strings.TrimSpace(local); local != "" {
+		self.LocallyPromoted = true
+		if local != handover.LocallyPromotedUnknown {
+			self.StaleMainDeviceID = local
+		}
+	}
+	if self.LocallyPromoted && self.DeviceID != "" {
+		mark := local
+		switch {
+		case des.MainDeviceID == self.DeviceID:
+			// The cloud names this till: its designation has caught up with
+			// the promotion made on the till.
+			mark = ""
+		case self.StaleMainDeviceID == "":
+			// The first designation seen since the promotion is the one that
+			// was stale then: remember which device it names.
+			mark = des.MainDeviceID
+		case self.StaleMainDeviceID != des.MainDeviceID:
+			// The cloud names a third device: the owner decided again after
+			// the promotion, so this till follows (never two mains).
+			mark = ""
+			self.LocallyPromoted, self.StaleMainDeviceID = false, ""
+		}
+		if mark != local {
+			if err := d.Settings.Set(ctx, handover.SettingLocallyPromoted, mark); err != nil {
+				logging.L().Warnf("main handover: could not update the promoted-on-the-till mark: %v", err)
+			}
+		}
 	}
 	action := handover.Decide(self, des)
 	now := time.Now().UTC()
@@ -132,6 +162,23 @@ func followedOrAddr(followed, addr string) string {
 		return followed
 	}
 	return addr
+}
+
+// markLocallyPromoted records that the manager promoted this till on the till
+// (handover.SettingLocallyPromoted). staleMain is the device id of the main it
+// followed until now when the till knows it ("" otherwise): the designation
+// the cloud may still answer with. Written after the promotion, whose identity
+// reset clears the till's sync settings.
+func markLocallyPromoted(ctx context.Context, d *common.Deps, staleMain string) {
+	if d == nil || d.Settings == nil {
+		return
+	}
+	if staleMain = strings.TrimSpace(staleMain); staleMain == "" {
+		staleMain = handover.LocallyPromotedUnknown
+	}
+	if err := d.Settings.Set(ctx, handover.SettingLocallyPromoted, staleMain); err != nil {
+		logging.L().Warnf("main handover: could not mark the till as promoted on the till: %v", err)
+	}
 }
 
 // logMainChange writes one fiscal change-log entry (ADR-0234 section 7) as an
@@ -181,10 +228,14 @@ func fiscalProviderLabel(ctx context.Context, d *common.Deps) string {
 
 // tseGuidanceHTML is the guidance shown in the handover flow of a German
 // fiscal till (ADR-0234 section 8): the TSE card works in one till only and
-// moves with the main; the fiskaly key moves automatically. Empty for any
-// other shop.
+// moves with the main. It says nothing about fiskaly: that hand-off is not
+// built (sandbox only, ADR-0234 section 8). Empty for any other shop and
+// while tills.main_handover_enabled is off.
 func tseGuidanceHTML(ctx context.Context, d *common.Deps, locale string) string {
-	if !germanFiscalShop(ctx, d) {
+	// Behind the switch like the rest of the one-step handover (ADR-0234
+	// section 11): the wording is legal text that waits for Skill(legal) and
+	// the owner's OK, so no shop sees it while the feature is dark.
+	if !handoverEnabled(ctx, d) || !germanFiscalShop(ctx, d) {
 		return ""
 	}
 	return fmt.Sprintf(`<p class="muted" role="note">%s</p>`, html.EscapeString(httpx.T(locale, "tills.handover.tse_guidance")))

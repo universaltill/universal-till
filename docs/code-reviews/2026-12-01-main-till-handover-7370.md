@@ -1,0 +1,65 @@
+# Code review: main till handover, till half (ut-docs#7370; #7373 follow, #7374, #7375, #7376; ADR-0234)
+
+Date: 2026-12-01. Branch `feat/7374-main-handover-till` (0e21017ba + this review's fixes).
+Reviewer: combined Reviewer for the epic (records also in ut-cloud and ut-my-shop).
+Model: **claude-opus-5-5** (Fable rate-limited until 2 Dec 04:00; owner allowed Opus). Independent second
+read: a separate claude-opus-5-5 subagent given only the diffs and the rules (Dev was Sonnet 5.5). A first
+Fable reviewer wrote failing tests and fixes but stopped at its usage limit before recording them; its
+findings are reconstructed from its uncommitted diff, and each TDD claim was re-verified against the pre-fix
+tree in a separate worktree (tests fail with the stated error) and on the fixed tree (pass).
+
+## What shipped
+
+The till follows the cloud's main-till designation (`internal/handover` Decide/ParseWire, `pages/main_handover.go`
+`applyMainDesignation`) behind `tills.main_handover_enabled` (default off): designated replica promotes in
+place, old main demotes in place keeping records and till id, others follow or wait. Till-side fiscal change
+log (`fiscal_main_change` audit row), TSE guidance text for German fiscal tills, help topic section.
+
+## Findings
+
+| # | Severity | Finding | Fix | Test (red before, green after) |
+|---|---|---|---|---|
+| T1 | blocker | ut-docs#7369 root cause on the till: a till pairing into another shop under a new device id never proved the id it held, so the cloud could never release its main role, row and credential in the old shop. | `enroll.Pair` step 2 sends `release_old` = the rejoin proof for the old id (only with a usable approval key, only when the ids differ; an older cloud ignores the field). Cloud half: ut-cloud record C4. | `internal/enroll` `TestPairAsANewDeviceCarriesTheOldDevicesReleaseProof` (red: no `release_old`); `TestPairWithoutAUsableApprovalKeySendsNoReleaseProof` (guard) |
+| T2 | major (security) | The cloud's `lan_address` was followed whatever it was: a public address would send the shop's sales and the till's sync bearer off the LAN, loopback would make a main follow itself. | `handover.IsLANAddr` (RFC 1918 / link-local IPv4 only); anything else keeps the designated id with no address (the till waits). | `internal/handover` `TestParseWireKeepsOnlyALANAddress` |
+| T3 | major (fiscal) | A till promoted on the till (Local shops, dead main) was demoted again by the cloud's stale designation still naming the old main. | `sync.main_promoted_locally` mark: the stale designation is ignored; the mark clears when the cloud names this till or names any third device (newer owner decision, followed: never two mains). | `TestDecideNeverDemotesALocallyPromotedMain`; `pages` `TestMainHandover_LocallyPromotedMainIsNotDemotedByAStaleDesignation`, `TestMainHandover_LocallyPromotedMainFollowsALaterHandoverToAThirdTill` |
+| T4 | minor (fiscal) | The local-promote change-log entry had an empty `old_till`. | Read the followed main (device id, else address) before the promotion clears the sync identity. | `TestSyncPromote_LocalShopLogsChangeAndShowsTSEGuidance` (old_till assertion) |
+| T5 | major (legal) | `tills.handover.tse_guidance` promised "your fiskaly key moves to the new main till automatically" (not built; ADR-0234 section 8 sandbox only) and was shown even with the switch off. | Fiskaly sentence removed; guidance shown only with `tills.main_handover_enabled` on. Help topic says so. | same test (no "fiskaly"; switch off shows no note) |
+| T6 | minor | `tills.handover.tse_guidance` had no `en.meta.json` entry. | Added (review: legal). | `scripts/ci/guard-i18n.sh` |
+
+Independent-read findings on this repo that are deferred (see below): D1, D2, D6.
+
+## Deferred (follow-up cards; the switch stays off until D1 and D2 are done)
+
+- **D1 (major, blocks switching on):** follow/demote only rewrite `sync.primary_url`; no key pinning, no HMAC
+  follow handshake (`handover.FollowerProof`/`MainProof` unused), old `sync.primary_cert_pin`/`primary_till_id`
+  kept, a demoted main has no bearer for the new main (ADR-0234 section 5; tester-report 5.1, 5.2).
+- **D2 (major, blocks switching on):** per-till switch vs cloud flag can disagree (two mains or none); needs a
+  capability report at check-in that the cloud endpoint checks, or a shop-wide switch.
+- **D6 (minor):** a till promoted on the till without knowing the old main's device id treats the first
+  designation it sees as the stale one; if the owner already named a third till before that check-in, this
+  till stays main until the next change. Fix: remember the link_version seen at promotion and treat a higher
+  one as newer.
+- Till `fiscal_main_change` rows are not uploaded to the cloud (tester-report 5.3); section 4 count/sum guard
+  and section 5 cloud-unreachable path not built (dev notes 3, 4).
+- TSE guidance wording needs Skill(legal) + owner OK before Germany goes live (en.meta marks it `legal`).
+- Pre-existing: `internal/plugins` hangs on clean main too (needs its own card); `cloudsync
+  TestChannelOrderVendoredSchemaIsCurrent` compares against local sibling checkouts.
+
+## Verification
+
+- `go build ./...`; `go vet ./internal/handover ./internal/pages ./internal/enroll ./internal/cloudsync`: clean.
+- `go test ./internal/handover ./internal/enroll`: ok. `go test -count=3 -run 'MainHandover|SyncPromote' ./internal/pages`: ok.
+- `go test ./internal/pages` (full package, 30 min under load): one failure, `TestPluginJob_UnpolledCancelled_3908`
+  ("a polled job was dropped"): passes alone, fails with `-count=5` on a clean `origin/main` worktree too, and
+  the diff does not touch plugin jobs: pre-existing flake (follow-up card).
+- `go test ./internal/cloudsync`: only the known `TestChannelOrderVendoredSchemaIsCurrent` (local sibling checkout).
+- `gofmt -l internal/`: clean. `scripts/ci/guard-i18n.sh`, `guard-i18n-meta.sh`, `guard-data-access.sh`,
+  `guard-help-topics.sh`, `guard-compliance-claims.sh`, `guard-fixed-dates.sh`, `guard-core-neutral.sh`: pass.
+- docs-shots: the only `web/` changes are `web/help/en/multitill.md` (prose), `web/locales/en.json` (the
+  guidance text, shown only after Promote on a German till with the switch on) and `en.meta.json`. No template
+  or captured screen changed, so no docs-shots regeneration is needed; manifest not touched.
+
+Pre-flight: help topic `web/help/en/multitill.md` updated; `en.meta.json` updated; docs-shots n/a (no captured
+screen changed); reference/README n/a (feature dark); review record this file; follow-ups listed above.
+
+Verdict: approve for push with the switch off (PR only; merge after the release cut as planned).

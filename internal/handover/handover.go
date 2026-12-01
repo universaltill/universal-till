@@ -26,6 +26,20 @@ const SettingEnabled = "tills.main_handover_enabled"
 // followed (per till, "sync." prefix: admin sync never copies it).
 const SettingFollowedDevice = "sync.followed_main_device_id"
 
+// SettingLocallyPromoted is set on a till the manager promoted on the till
+// itself (POST /api/sync/promote): the cloud's answer may still name the old
+// (dead) main, and that must not demote the till the shop just made its main.
+// Its value is the device id that stale designation names (LocallyPromotedUnknown
+// until the till has seen it). The mark goes when the cloud names this till,
+// or names any OTHER device than the stale one: that is a newer decision of the
+// owner and is followed, so the shop never keeps two mains. Per till ("sync."
+// prefix).
+const SettingLocallyPromoted = "sync.main_promoted_locally"
+
+// LocallyPromotedUnknown is SettingLocallyPromoted's value while the till does
+// not know which device the stale designation names.
+const LocallyPromotedUnknown = "1"
+
 // WireMainTill is the cloud's vouching block in a check-in answer (ADR-0234
 // section 5): the designated main's device id and its LAN address.
 type WireMainTill struct {
@@ -56,13 +70,19 @@ func ParseWire(w WireMainTill, linkVersion int64) (Designation, bool) {
 			return Designation{}, false
 		}
 		addr = norm
+		// Well formed, but not an address inside a shop's network: the
+		// designated id stands, the address is not one to follow.
+		if !IsLANAddr(addr) {
+			addr = ""
+		}
 	}
 	return Designation{MainDeviceID: id, LANAddress: addr, LinkVersion: linkVersion}, true
 }
 
 // NormaliseAddr returns "a.b.c.d:port" for a plain IPv4 ip:port, or false. No
 // hostnames (a name would add a DNS lookup the proof's host binding does not
-// cover). Loopback is allowed: harmless and what tests listen on.
+// cover). It only checks the form; IsLANAddr decides whether the cloud's
+// address may be followed.
 func NormaliseAddr(s string) (string, bool) {
 	host, portStr, err := net.SplitHostPort(strings.TrimSpace(s))
 	if err != nil {
@@ -79,6 +99,21 @@ func NormaliseAddr(s string) (string, bool) {
 	return net.JoinHostPort(ip.To4().String(), strconv.Itoa(port)), true
 }
 
+// IsLANAddr reports whether a NormaliseAddr result is inside a shop's own
+// network: RFC 1918 private or link-local IPv4. The cloud's word moves a
+// till's sync target, so it is bounded to the LAN: loopback would make a main
+// till follow itself, and a public address would send the shop's sales and
+// this till's sync bearer to a stranger (security first; ADR-0234 threat
+// model, "rogue device advertises as the new main").
+func IsLANAddr(hostPort string) bool {
+	host, _, err := net.SplitHostPort(hostPort)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.To4() != nil && (ip.IsPrivate() || ip.IsLinkLocalUnicast())
+}
+
 // Self is what the till knows about itself.
 type Self struct {
 	Enabled          bool   // tills.main_handover_enabled
@@ -86,6 +121,12 @@ type Self struct {
 	IsMain           bool   // no sync.primary_url
 	PrimaryAddr      string // host:port of its current main ("" for a main)
 	FollowedDeviceID string // SettingFollowedDevice
+	// LocallyPromoted: SettingLocallyPromoted is set (the manager promoted this
+	// till on the till and the cloud has not named it the main yet).
+	LocallyPromoted bool
+	// StaleMainDeviceID is the device the designation named when this till was
+	// promoted on the till ("" = not known yet).
+	StaleMainDeviceID string
 }
 
 // Action is what a till does about a designation.
@@ -129,6 +170,12 @@ func Decide(self Self, d Designation) Action {
 		if d.LANAddress != "" && d.LANAddress == self.PrimaryAddr {
 			return ActionNone
 		}
+	}
+	// Promoted on the till and not yet named by the cloud: the designation that
+	// was current then is older than the shop's own decision, so it never
+	// demotes this till. A designation naming another device is newer.
+	if self.IsMain && self.LocallyPromoted && (self.StaleMainDeviceID == "" || self.StaleMainDeviceID == d.MainDeviceID) {
+		return ActionNone
 	}
 	if d.LANAddress == "" {
 		return ActionWait

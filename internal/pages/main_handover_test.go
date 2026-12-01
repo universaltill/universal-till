@@ -148,14 +148,96 @@ func TestSyncPromote_LocalShopLogsChangeAndShowsTSEGuidance(t *testing.T) {
 	if n := scalar(t, dp, `SELECT COUNT(*) FROM audit_log WHERE action = ? AND data_json LIKE '%local_promote%'`, fiscalChangeAction); n != 1 {
 		t.Fatalf("change log rows = %d, want 1", n)
 	}
+	// Reviewer fix: the entry names the main this till followed until now (its
+	// address when the device id is not known), never an empty old till.
+	if n := scalar(t, dp, `SELECT COUNT(*) FROM audit_log WHERE action = ? AND data_json LIKE '%"old_till":"192.168.1.10:8080"%'`, fiscalChangeAction); n != 1 {
+		t.Fatal("the local promote entry does not name the old main till")
+	}
 
 	mux2, dp2 := newSyncAPITestDeps(t)
-	seedHandoverTill(t, dp2, false, "http://192.168.1.10:8080")
+	seedHandoverTill(t, dp2, true, "http://192.168.1.10:8080")
 	if err := dp2.Settings.Set(ctx, fiscal.SigningDeviceConfiguredKey("DE"), "1"); err != nil {
 		t.Fatal(err)
 	}
 	rec = postPromote(mux2)
 	if !strings.Contains(rec.Body.String(), "TSE memory card") {
 		t.Fatalf("German till lacks the TSE guidance: %s", rec.Body.String())
+	}
+	// Reviewer fix: the wording is unreviewed legal text and the fiskaly
+	// hand-off is not built, so it claims nothing about fiskaly.
+	if strings.Contains(strings.ToLower(rec.Body.String()), "fiskaly") {
+		t.Fatalf("the guidance promises a fiskaly hand-off that is not built: %s", rec.Body.String())
+	}
+
+	// Reviewer fix: dark with the switch off, on a German till too (the text
+	// needs the legal check and the owner's OK before any shop sees it).
+	mux3, dp3 := newSyncAPITestDeps(t)
+	seedHandoverTill(t, dp3, false, "http://192.168.1.10:8080")
+	if err := dp3.Settings.Set(ctx, fiscal.SigningDeviceConfiguredKey("DE"), "1"); err != nil {
+		t.Fatal(err)
+	}
+	if rec = postPromote(mux3); strings.Contains(rec.Body.String(), `role="note"`) {
+		t.Fatalf("switch off: a German till still shows the TSE guidance: %s", rec.Body.String())
+	}
+}
+
+// Reviewer fix: the manager promotes this till on the till (the old main is
+// dead). The cloud's designation still names the old main until the owner or
+// the till's own report changes it; that stale answer must not demote the
+// till the shop just made its main. Once the cloud names this till, a later
+// handover on my. demotes it as usual.
+func TestMainHandover_LocallyPromotedMainIsNotDemotedByAStaleDesignation(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	mux, dp := newSyncAPITestDeps(t)
+	ctx := context.Background()
+	seedHandoverTill(t, dp, true, "http://192.168.1.10:8080")
+	if rec := postPromote(mux); rec.Code != 200 {
+		t.Fatalf("promote: %d %s", rec.Code, rec.Body.String())
+	}
+	stale := handover.Designation{MainDeviceID: "dev-old", LANAddress: "192.168.1.10:8080", LinkVersion: 8}
+	if got := applyMainDesignation(ctx, dp, stale); got != handover.ActionNone {
+		t.Fatalf("stale designation: action = %v, want none", got)
+	}
+	if p := dp.SyncPrimaryURL(ctx); p != "" {
+		t.Fatalf("the locally promoted main was pointed at %q", p)
+	}
+	if got := applyMainDesignation(ctx, dp, stale); got != handover.ActionNone {
+		t.Fatalf("stale designation again: action = %v, want none", got)
+	}
+	// The cloud catches up and names this till: the guard is spent.
+	if got := applyMainDesignation(ctx, dp, handover.Designation{MainDeviceID: selfDevice, LinkVersion: 9}); got != handover.ActionNone {
+		t.Fatalf("designated self: action = %v, want none", got)
+	}
+	if got := applyMainDesignation(ctx, dp, handover.Designation{MainDeviceID: "dev-b", LANAddress: newMainAddr, LinkVersion: 10}); got != handover.ActionDemote {
+		t.Fatalf("a later owner handover: action = %v, want demote", got)
+	}
+}
+
+// Reviewer fix (single-main invariant): the guard covers only the designation
+// that was already stale when the till was promoted. When the owner then makes
+// a THIRD till the main on my., the cloud names a different device: that is a
+// newer decision, and the locally promoted till must demote, or the shop has
+// two mains for good.
+func TestMainHandover_LocallyPromotedMainFollowsALaterHandoverToAThirdTill(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	mux, dp := newSyncAPITestDeps(t)
+	ctx := context.Background()
+	seedHandoverTill(t, dp, true, "http://192.168.1.10:8080")
+	if rec := postPromote(mux); rec.Code != 200 {
+		t.Fatalf("promote: %d %s", rec.Code, rec.Body.String())
+	}
+	stale := handover.Designation{MainDeviceID: "dev-old", LANAddress: "192.168.1.10:8080", LinkVersion: 8}
+	if got := applyMainDesignation(ctx, dp, stale); got != handover.ActionNone {
+		t.Fatalf("stale designation: action = %v, want none", got)
+	}
+	third := handover.Designation{MainDeviceID: "dev-c", LANAddress: "192.168.1.30:8080", LinkVersion: 9}
+	if got := applyMainDesignation(ctx, dp, third); got != handover.ActionDemote {
+		t.Fatalf("the owner made a third till the main: action = %v, want demote", got)
+	}
+	if p := dp.SyncPrimaryURL(ctx); p != "http://192.168.1.30:8080" {
+		t.Fatalf("sync.primary_url = %q, want the third till", p)
+	}
+	if v, _, _ := dp.Settings.Get(ctx, handover.SettingLocallyPromoted); v != "" {
+		t.Fatalf("the promoted-on-the-till mark outlived the newer designation: %q", v)
 	}
 }

@@ -81,3 +81,48 @@ func TestProofBindsEveryField(t *testing.T) {
 		t.Fatal("the two directions must be domain-separated")
 	}
 }
+
+// Reviewer fix: the cloud's address is only ever used inside the shop's own
+// network. A loopback address would make a main till follow itself, and a
+// public one would send the shop's sales to a stranger; neither is a LAN
+// address, so the till waits (the designated device id is still valid).
+func TestParseWireKeepsOnlyALANAddress(t *testing.T) {
+	for _, addr := range []string{"127.0.0.1:8080", "8.8.8.8:8080", "100.64.0.1:8080", "255.255.255.255:80"} {
+		d, ok := ParseWire(WireMainTill{DeviceID: "dev-b", LANAddress: addr}, 1)
+		if !ok || d.MainDeviceID != "dev-b" {
+			t.Errorf("%s: the designated device id must survive (ok=%v, %+v)", addr, ok, d)
+		}
+		if d.LANAddress != "" {
+			t.Errorf("%s: kept as an address to follow (%q)", addr, d.LANAddress)
+		}
+	}
+	for _, addr := range []string{"192.168.1.20:8080", "10.0.0.5:8080", "172.16.4.2:8080", "169.254.10.1:8080"} {
+		if d, ok := ParseWire(WireMainTill{DeviceID: "dev-b", LANAddress: addr}, 1); !ok || d.LANAddress != addr {
+			t.Errorf("%s: a LAN address was dropped (ok=%v, %+v)", addr, ok, d)
+		}
+	}
+}
+
+// Reviewer fix: a till the manager promoted on the till itself (Local shops,
+// or a dead main) is the main until the cloud's designation names it. A
+// designation that still names the old main must not demote it again.
+func TestDecideNeverDemotesALocallyPromotedMain(t *testing.T) {
+	stale := Designation{MainDeviceID: "dev-old", LANAddress: "192.168.1.10:8080", LinkVersion: 7}
+	self := Self{Enabled: true, DeviceID: "dev-a", IsMain: true, LocallyPromoted: true}
+	if got := Decide(self, stale); got != ActionNone {
+		t.Fatalf("locally promoted main: %v, want none", got)
+	}
+	// The guard is for the designation that was stale at the promotion only.
+	self.StaleMainDeviceID = "dev-old"
+	if got := Decide(self, stale); got != ActionNone {
+		t.Fatalf("locally promoted main, the known stale designation: %v, want none", got)
+	}
+	newer := Designation{MainDeviceID: "dev-c", LANAddress: "192.168.1.30:8080", LinkVersion: 8}
+	if got := Decide(self, newer); got != ActionDemote {
+		t.Fatalf("locally promoted main, the owner named a third till: %v, want demote", got)
+	}
+	self.LocallyPromoted, self.StaleMainDeviceID = false, ""
+	if got := Decide(self, stale); got != ActionDemote {
+		t.Fatalf("a main the cloud moved away from: %v, want demote", got)
+	}
+}
