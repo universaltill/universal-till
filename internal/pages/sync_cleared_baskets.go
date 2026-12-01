@@ -182,8 +182,9 @@ func syncPushClearedBaskets(ctx context.Context, d *common.Deps, client *http.Cl
 		logging.L().Warnf("sync cleared-basket push rejected: %s — will retry", resp.Status)
 		return
 	}
-	last := clears[len(clears)-1]
-	_ = d.Settings.Set(ctx, clearedBasketPushCursorKey, last.CreatedAt+"|"+last.ID)
+	if c := settledPushCursor(len(clears), func(i int) (string, string) { return clears[i].CreatedAt, clears[i].ID }); c != "" {
+		_ = d.Settings.Set(ctx, clearedBasketPushCursorKey, c)
+	}
 	// A successful push is contact with the main till, as for sales.
 	now := recordMainContact(ctx, d, time.Now())
 	_ = d.Settings.Set(ctx, "sync.last_push_at", now)

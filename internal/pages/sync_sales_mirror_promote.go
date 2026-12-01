@@ -39,8 +39,9 @@ type salesMirrorAdoption struct {
 }
 
 // adoptSalesMirrorOnPromote runs right after the replica identity is
-// cleared. pushedUpTo is the journal push cursor read before that.
-func adoptSalesMirrorOnPromote(ctx context.Context, d *common.Deps, actorID, pushedUpTo string) salesMirrorAdoption {
+// cleared. What the previous main till never accepted is read from the
+// sales_pushed markers, which PromoteReplica leaves alone (ut-docs#7596).
+func adoptSalesMirrorOnPromote(ctx context.Context, d *common.Deps, actorID string) salesMirrorAdoption {
 	// Not tied to the request: a closed browser must not stop an adoption
 	// (M6 review finding 3); it is idempotent and resumed if cut short.
 	ctx = context.WithoutCancel(ctx)
@@ -79,7 +80,7 @@ func adoptSalesMirrorOnPromote(ctx context.Context, d *common.Deps, actorID, pus
 					logging.L().Warnf("sales mirror: %v", err)
 				}
 			}
-			out.OwnOutsideZ, out.LateOutsideZ, _ = repo.SalesOutsideAnyZ(ctx, last, ownLast, strings.TrimSpace(pushedUpTo))
+			out.OwnOutsideZ, out.LateOutsideZ, _ = repo.SalesOutsideAnyZ(ctx, last, ownLast)
 		}
 	}
 	_ = d.Settings.Set(ctx, salesMirrorAdoptPendingKey, "1")

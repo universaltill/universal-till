@@ -304,6 +304,11 @@ func CloseShift(dp *common.Deps) http.HandlerFunc {
 			SkimBlockedActorID: skimBlockedActorID,
 		})
 		if err != nil {
+			// ut-docs#7595: lost the race to another closer of this shift.
+			if errors.Is(err, data.ErrShiftNotOpen) {
+				respondCloseError(w, r, http.StatusConflict, err.Error())
+				return
+			}
 			respondCloseError(w, r, http.StatusInternalServerError, err.Error())
 			return
 		}
@@ -544,6 +549,11 @@ func RecordCashAdjustment(dp *common.Deps) http.HandlerFunc {
 			BlockedActorID: blockedActorID,
 		})
 		if err != nil {
+			// ut-docs#7595: the shift closed between the check and the write.
+			if errors.Is(err, data.ErrShiftNotOpen) {
+				respondAdjustmentError(w, r, http.StatusConflict, err.Error())
+				return
+			}
 			respondAdjustmentError(w, r, http.StatusInternalServerError, err.Error())
 			return
 		}
@@ -666,6 +676,11 @@ func PfandRueckgabe(dp *common.Deps) http.HandlerFunc {
 			ActorID: actorID,
 		})
 		if err != nil {
+			// ut-docs#7595: the shift closed between the check and the write.
+			if errors.Is(err, data.ErrShiftNotOpen) {
+				respondAdjustmentError(w, r, http.StatusConflict, err.Error())
+				return
+			}
 			respondAdjustmentError(w, r, http.StatusInternalServerError, err.Error())
 			return
 		}
