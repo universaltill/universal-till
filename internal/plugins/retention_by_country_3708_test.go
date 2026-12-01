@@ -116,14 +116,22 @@ func TestUninstall_UsesTheShopCountryPeriod(t *testing.T) {
 			if err != nil || !info.Retained {
 				t.Fatalf("info=%+v err=%v, want retained", info, err)
 			}
-			// Delete is refused the day before the period ends, allowed right after.
-			clk.t = start.AddDate(c.years, 0, -1)
-			if err := DeletePluginDataNow(context.Background(), id); !errors.Is(err, plugindb.ErrRetained) {
-				t.Fatalf("%d y minus a day: %v, want ErrRetained", c.years, err)
-			}
+			// Retention counts from the end of the uninstall year: held through
+			// 31 Dec of (year + N), released on 1 Jan of (year + N + 1).
+			release := time.Date(start.Year()+c.years+1, time.January, 1, 0, 0, 0, 0, time.UTC)
+			wantDate := release.Format("2006-01-02")
 			clk.t = start.AddDate(c.years, 0, 1)
+			err = DeletePluginDataNow(context.Background(), id)
+			if !errors.Is(err, plugindb.ErrRetained) || !strings.Contains(err.Error(), "until "+wantDate) {
+				t.Fatalf("%d y plus a day: %v, want ErrRetained until %s", c.years, err, wantDate)
+			}
+			clk.t = release.Add(-time.Second)
+			if err := DeletePluginDataNow(context.Background(), id); !errors.Is(err, plugindb.ErrRetained) {
+				t.Fatalf("31 Dec %d 23:59:59: %v, want ErrRetained", release.Year()-1, err)
+			}
+			clk.t = release
 			if err := DeletePluginDataNow(context.Background(), id); err != nil {
-				t.Fatalf("%d y plus a day: %v, want allowed", c.years, err)
+				t.Fatalf("1 Jan %d: %v, want allowed", release.Year(), err)
 			}
 		})
 	}
