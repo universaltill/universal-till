@@ -6188,17 +6188,21 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
 /* ut-docs#7452: "N offline changes replaced" (catalog_sync_chip.html). One
    amber pill holding the help link and a ✕, like the what's-new chip; its own
    classes, not .sb-subscription (e2e selects that). The ✕ is drawn 1.25rem so
-   the bar does not grow; ::after widens its hit area sideways only (it never rises above the bar); the
-   phone drawer makes the button itself 44px. Logical
+   the bar does not grow; ::after gives it a 44x44 hit area centred on it
+   (below, shared with #7444's ✕), which at 1024x600 reaches a few px above
+   the bar's top edge, as .sb-cloud-sync-now's does; the phone drawer makes
+   the button itself 44px. Logical
    properties only. */
 #sb-catalog-sync-mount:empty { display: none; }
-#sb-catalog-sync-mount { min-inline-size: 0; display: inline-flex; }
+#sb-catalog-sync-mount { min-inline-size: 0; display: inline-flex; align-items: center; }
+/* The pills sit .75rem apart: a ✕'s 44px hit area (below) reaches at most
+   12px past its pill, so it never covers the next pill's link. */
 .statusbar .sb-catalog-conflicts {
   color: #451a03; background: var(--warning, #d97706);
   white-space: nowrap; min-inline-size: 0; max-inline-size: 14rem;
   display: inline-flex; align-items: center; gap: .25rem;
   padding: .05rem .25rem .05rem .5rem; border-radius: 999px; font-weight: 700;
-  margin-inline-start: .5rem;
+  margin-inline-start: .75rem;
 }
 .statusbar .sb-catalog-conflicts a {
   color: inherit; text-decoration: none; display: inline-flex; align-items: center;
@@ -6206,13 +6210,42 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
 }
 .statusbar .sb-catalog-conflicts a:hover { filter: brightness(0.92); }
 .statusbar .sb-catalog-conflicts-text { overflow: hidden; text-overflow: ellipsis; min-inline-size: 0; }
-.statusbar .sb-catalog-conflicts-dismiss {
+/* ut-docs#7444 (ux.md): the catalog's copying / waiting / edit-here-again /
+   not-copied pill, in front of the conflict pill. adopting, waiting and
+   handover are neutral (nothing is wrong: amber every minute for hours would
+   train owners to ignore amber); refused is amber like the conflict pill. A
+   static glyph beside the words (never colour alone), no animation. */
+.statusbar .sb-catalog-sync {
+  /* The outline is an inset shadow, not a border: a border adds 2px to the
+     pill and a pill with a ✕ then grew the bar 33 -> 35px (Tester F1). */
+  color: #e2e8f0; background: #1e293b; box-shadow: inset 0 0 0 1px #475569;
+  white-space: nowrap; min-inline-size: 0; max-inline-size: 16rem;
+  display: inline-flex; align-items: center; gap: .25rem;
+  padding: .05rem .25rem .05rem .5rem; border-radius: 999px; font-weight: 700;
+  margin-inline-start: .75rem;
+}
+.statusbar .sb-catalog-sync--refused { color: #451a03; background: var(--warning, #d97706); box-shadow: none; }
+.statusbar .sb-catalog-sync a {
+  position: relative; color: inherit; text-decoration: none; display: inline-flex; align-items: center;
+  gap: .35rem; min-inline-size: 0; flex: 0 1 auto;
+}
+.statusbar .sb-catalog-sync a::after { content: ""; position: absolute; inset-inline: -1.5rem 0; inset-block: calc((100% - 44px) / 2); }
+.statusbar .sb-catalog-sync a:hover { filter: brightness(0.92); }
+.statusbar .sb-catalog-sync a:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.statusbar .sb-catalog-sync-ico { flex: none; display: inline-flex; }
+.statusbar .sb-catalog-sync-ico svg { inline-size: 1em; block-size: 1em; }
+.statusbar .sb-catalog-sync-text { overflow: hidden; text-overflow: ellipsis; min-inline-size: 0; }
+/* The ✕ of both chips: drawn 1.25rem so the bar does not grow, 44x44 hit area
+   centred on it (the .sb-cloud-sync-now technique). #7452's own ✕ was ~36x20. */
+.statusbar :is(.sb-catalog-conflicts-dismiss, .sb-catalog-sync-dismiss) {
   position: relative; display: inline-flex; align-items: center; justify-content: center;
   min-inline-size: 1.25rem; min-block-size: 1.25rem; padding: 0; border: 0; border-radius: 999px;
   background: transparent; color: inherit; font: inherit; cursor: pointer; flex: none;
 }
-.statusbar .sb-catalog-conflicts-dismiss::after { content: ""; position: absolute; inset-inline: -.5rem; inset-block: 0; }
-.statusbar .sb-catalog-conflicts-dismiss:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.statusbar :is(.sb-catalog-conflicts-dismiss, .sb-catalog-sync-dismiss)::after {
+  content: ""; position: absolute; inset-inline: calc((100% - 44px) / 2); inset-block: calc((100% - 44px) / 2);
+}
+.statusbar :is(.sb-catalog-conflicts-dismiss, .sb-catalog-sync-dismiss):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .subscription-paused-list { margin-block: .3rem; padding-inline-start: 1.25rem; }
 .subscription-banner p { margin-block: .25rem; }
 /* ADR-0116 D6 (ut-docs#3524): the cloud refused this till's credential 3
@@ -6416,8 +6449,8 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
   .statusbar .sb-release-notes-dismiss { flex: none; }
   /* Sized to its container (the drawer's status footer, or the bar), not a
      viewport fraction: 70vw clipped the text inside the 20rem drawer at 360px. */
-  #sb-catalog-sync-mount { max-inline-size: 100%; }
-  .statusbar .sb-catalog-conflicts { max-inline-size: 100%; min-inline-size: 0; }
+  #sb-catalog-sync-mount { max-inline-size: 100%; flex-wrap: wrap; row-gap: .25rem; }
+  .statusbar :is(.sb-catalog-conflicts, .sb-catalog-sync) { max-inline-size: 100%; min-inline-size: 0; }
 }
 
 /* Claim-by-phone QR under the claim code (kiosk/desktop shells can't open a browser) */
@@ -7598,9 +7631,9 @@ body.osk-padded .record-dialog { block-size: calc(100% - var(--osk-reserved-heig
   }
   body.sale-screen.nav-drawer-open .statusbar .sb-ver { margin-inline-start: 0; }
   body.nav-drawer-open .statusbar .sb-cloud-sync-now { min-block-size: 44px; }
-  body.nav-drawer-open .statusbar .sb-catalog-conflicts-dismiss { min-block-size: 44px; min-inline-size: 44px; }
+  body.nav-drawer-open .statusbar :is(.sb-catalog-conflicts-dismiss, .sb-catalog-sync-dismiss) { min-block-size: 44px; min-inline-size: 44px; }
   body.nav-drawer-open .statusbar .sb-cloud-auth[href] { min-block-size: 44px; display: inline-flex; align-items: center; flex-wrap: wrap; gap: .35rem; }
-  body.sale-screen.nav-drawer-open .statusbar :is(.sb-update, .sb-enrol, .sb-power, .sb-main-till, .sb-subscription, .sb-cloud-auth, .sb-cloud-sync, .sb-move-pending, .sb-report-archive, .sb-plugin-update, .sb-language-pack-update, .sb-release-notes, .sb-catalog-conflicts) { margin-inline-start: 0; }
+  body.sale-screen.nav-drawer-open .statusbar :is(.sb-update, .sb-enrol, .sb-power, .sb-main-till, .sb-subscription, .sb-cloud-auth, .sb-cloud-sync, .sb-move-pending, .sb-report-archive, .sb-plugin-update, .sb-language-pack-update, .sb-release-notes, .sb-catalog-conflicts, .sb-catalog-sync) { margin-inline-start: 0; }
   /* ut-docs#3358: every screen's status row paints over the open drawer's
      foot (sale screen: the rule above; elsewhere the page's sticky
      .statusbar), so the drawer reserves the row's measured open height

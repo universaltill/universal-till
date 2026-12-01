@@ -39,7 +39,7 @@
       "tr": "ce7298c2bb4c02a7c62a5dfdfb514c029d33df489c1a780c115a546341fb52ba"
     },
     "catalog": {
-      "en": "121d57360e00c3a1ea6159f62aa3d0a1020b94214fc09abbe6b0305dc5c6247e",
+      "en": "06eb9588591af17ebb73ce993389b150d70d645948b3dc48bf34ce813c695946",
       "fa": "de527f9cd946a663de1bf099ba8e311051bc053bccec9bd7e5a4c880af95dd2d",
       "ar": "03ac2d56d08b5e8ccde1caf16fbc360e325361f132c35ea91c865bd61590d060",
       "tr": "5ccba0860eac76cbf1d5b506508502cb734dbba2dc152314f761d6aeece0a517"
@@ -914,7 +914,7 @@
       "sha256": "7e1408016415485e7eec35810d9144eb10bc988ea0094000f8dfbb1ca5a0d002"
     },
     "web/public/app.css": {
-      "sha256": "bd017e81b77051f6f188a50e8fdd22dde65d9e7d4217a2a51db2e3668b4f7b92"
+      "sha256": "1adcdae29efce5685d5fc3e948c16e1f4611d0208340667c099163c06472903b"
     },
     "web/public/app.js": {
       "sha256": "d2ed39c833738316e4a394efd85e5746d2b5abd269bc6bcdf201fb1ef2e4cd46"
@@ -1955,7 +1955,7 @@
       "sha256": "ef2b83aec4baa07c5969c6759dfbd3b92e535be9ccca53e262d257ae4d743211"
     },
     "web/ui/partials/catalog_sync_chip.html": {
-      "sha256": "fbdf7149b2068b373c6243aa05f9ad6d2ba688e39c7377b5dfb9e8a7fd3da0e7"
+      "sha256": "1a5ade920058ff0cc94531e88abac2cd26bf52ca4e18a8456a33f63b5ea9a3f1"
     },
     "web/ui/partials/catalog_table.html": {
       "sha256": "0f30e10ed5c379ccb66620313eafa0501a9f0cefdffd8bc312e710da84050992"
