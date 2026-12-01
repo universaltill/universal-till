@@ -181,20 +181,25 @@ for (const lang of LANGS) {
       assertClean();
     });
 
-    // ut-docs#7211 A: Dismiss shows Undo on the Shop type card without a reload.
-    test('dismiss: Undo appears on the Shop type card in place and takes focus', async ({ page, request }) => {
+    // ut-docs#7211 A: Dismiss on the settings hub (the Shop type card is in
+    // the hidden shell there) leaves focus on the page h1; the card still got
+    // the Undo, so opening it (no reload) shows it with the card note.
+    test('dismiss: focus lands on the h1 and Undo is on the Shop type card in place', async ({ page, request }) => {
       const assertClean = watchConsole(page);
       await setType(request, 'other');
       await setType(request, 'hospitality');
       await page.goto(`/settings?lang=${lang}`);
       const before = page.url();
       await page.locator('[data-testid="shop-type-undo"] .btn').nth(1).click();
-      const undo = page.locator('#shop-type-undo-btn');
-      await expect(undo, 'Undo is on the card after Dismiss, no reload').toBeVisible();
       await expect(page.locator('#shop-type-undo'), 'the strip is gone').toHaveCount(0);
-      await expect(undo, 'focus moves to the Undo that appeared').toBeFocused();
+      await expect(page.locator('h1').first(), 'focus falls back to the h1, not body').toBeFocused();
       await expect(page.locator('#shop-type-undo-msg'), 'one undo message slot').toHaveCount(1);
-      expect(page.url(), 'no navigation').toBe(before);
+      await page.locator('.settings-cat-tile[data-cat="shop"]').click();
+      await page.locator('a.settings-tree-link[data-section="settings-shop-type"]').click();
+      const undo = page.locator('#shop-type-undo-btn');
+      await expect(undo, 'Undo is on the card, no reload').toBeVisible();
+      await expect(page.locator('[data-testid="shop-type-undo-note"]'), 'card note text').not.toBeEmpty();
+      expect(page.url().split('#')[0], 'no navigation').toBe(before.split('#')[0]);
       assertClean();
     });
   });

@@ -206,6 +206,7 @@
   // and fills the Shop type card's Undo slot out of band. Focus would fall to
   // <body>, so hand it to the Undo that just appeared (the screen reader reads
   // "Undo, button"). The default scroll stays on: the card sits below the strip.
+  // On the settings hub the card is hidden, so focus goes to the h1 instead.
   document.addEventListener('htmx:oobAfterSwap', function (e) {
     var t = e.detail && e.detail.target;
     if (!t || t.id !== 'shop-type-undo-slot') return;
@@ -215,7 +216,13 @@
       var a = document.activeElement;
       if (a && a !== document.body) return;
       var b = byId('shop-type-undo-btn');
-      if (b) b.focus();
+      // The settings hub hides the shell that holds the card: a hidden button
+      // cannot take focus, so land on the page h1 instead (never body).
+      if (b && b.getClientRects().length) { b.focus(); return; }
+      var h = document.querySelector('h1');
+      if (!h) return;
+      if (!h.hasAttribute('tabindex')) h.setAttribute('tabindex', '-1');
+      h.focus();
     }, 0);
   });
   var UTns = window.UT = window.UT || {};
