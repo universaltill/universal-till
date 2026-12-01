@@ -44,8 +44,8 @@ func TestKioskCheckout_FlagOn_NoAuthorizeHookRefusesCardGiftVoucher(t *testing.T
 			t.Fatalf("picker must not list %q with no authorize hook: %s", m, rec.Body.String())
 		}
 	}
-	if !strings.Contains(rec.Body.String(), "No payment method is available") && !strings.Contains(rec.Body.String(), "no_methods") {
-		t.Logf("picker body: %s", rec.Body.String())
+	if !strings.Contains(rec.Body.String(), "No payment methods are available") {
+		t.Fatalf("picker must say no method is available (selforder.checkout.no_methods): %s", rec.Body.String())
 	}
 	for _, m := range []string{"card", "gift", "voucher"} {
 		rec := kioskPost(mux, "/api/self-order/checkout", "method="+m)

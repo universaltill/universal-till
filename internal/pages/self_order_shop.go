@@ -224,11 +224,7 @@ const kioskRequirePaymentPluginKey = "kiosk.require_payment_plugin"
 // card/gift methods have no authorize step and would complete an unattended
 // sale without taking money. A lookup error leaves no method (fail closed).
 func kioskAuthorizedMethods(ctx context.Context, d *common.Deps, methods []data.PaymentMethod) []data.PaymentMethod {
-	if d.Settings == nil {
-		return methods
-	}
-	v, _, err := d.Settings.Get(ctx, kioskRequirePaymentPluginKey)
-	if err != nil || strings.TrimSpace(v) != "true" {
+	if !shopFlagOn(ctx, d, kioskRequirePaymentPluginKey) {
 		return methods
 	}
 	repo := data.NewPluginRepo(d.Db)
