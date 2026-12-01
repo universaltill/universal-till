@@ -526,7 +526,7 @@ func TestEndOfDay_FindsJournaledSaleOnOriginDayNotIngestDay(t *testing.T) {
 	}
 }
 
-func TestLocalSalesSinceAndCount(t *testing.T) {
+func TestUnpushedLocalSalesAndCount(t *testing.T) {
 	dbx := newPOSLifecycleTestDB(t)
 	ctx := context.Background()
 
@@ -538,77 +538,60 @@ func TestLocalSalesSinceAndCount(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	sales, err := dbx.repo.LocalSalesSince(ctx, "2026-01-01T00:00:00Z", "", 10)
+	sales, err := dbx.repo.UnpushedLocalSales(ctx, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(sales) != 1 || sales[0] != "R-LOCAL" {
 		t.Fatalf("expected only the local sale's receipt, got %+v", sales)
 	}
-
-	n, err := dbx.repo.CountLocalSalesSince(ctx, "2026-01-01T00:00:00Z", "")
+	n, err := dbx.repo.CountUnpushedLocalSales(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if n != 1 {
 		t.Fatalf("expected count 1, got %d", n)
 	}
+
+	// Marked sales leave the queue; marking is idempotent and an empty list a no-op.
+	if err := dbx.repo.MarkSalesPushed(ctx, nil, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := dbx.repo.MarkSalesPushed(ctx, []string{"local1"}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, _ := dbx.repo.CountUnpushedLocalSales(ctx); n != 0 {
+		t.Fatalf("count after marking = %d, want 0", n)
+	}
 }
 
-// ut-docs#5090: sales sharing one created_at second must page exactly once
-// each through the composite (created_at, id) cursor, whatever the batch edge.
-func TestLocalSalesSince_CompositeCursorPagesSameSecond(t *testing.T) {
+// ut-docs#7596: the queue is "no marker", oldest (created_at, id) first, and
+// is not a time cursor: a sale stamped before an already-pushed one is queued.
+func TestUnpushedLocalSales_OrderLimitAndBackdatedSale(t *testing.T) {
 	dbx := newPOSLifecycleTestDB(t)
 	ctx := context.Background()
 	const at = "2026-03-01T10:00:00Z"
 	seedLifecycleSale(t, dbx, "s-early", "R-EARLY", "sale", "completed", "2026-03-01T09:00:00Z", 100, 20)
-	for _, id := range []string{"s-a", "s-b", "s-c", "s-d"} {
+	for _, id := range []string{"s-d", "s-b", "s-a", "s-c"} {
 		seedLifecycleSale(t, dbx, id, "R-"+id, "sale", "completed", at, 100, 20)
 	}
-
-	var got []string
-	afterAt, afterID := "", ""
-	for i := 0; i < 10; i++ {
-		page, err := dbx.repo.LocalSalesSince(ctx, afterAt, afterID, 2)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(page) == 0 {
-			break
-		}
-		got = append(got, page...)
-		last := page[len(page)-1]
-		var id string
-		if err := dbx.d.DB.QueryRowContext(ctx, `SELECT id FROM sales WHERE receipt_no = ?`, last).Scan(&id); err != nil {
-			t.Fatal(err)
-		}
-		afterAt = at
-		if last == "R-EARLY" {
-			afterAt = "2026-03-01T09:00:00Z"
-		}
-		afterID = id
-	}
-	want := []string{"R-EARLY", "R-s-a", "R-s-b", "R-s-c", "R-s-d"}
-	if strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Fatalf("paged receipts = %v, want %v", got, want)
-	}
-
-	// Mid-second cursor: only the remainder of that second is queued.
-	n, err := dbx.repo.CountLocalSalesSince(ctx, at, "s-b")
+	got, err := dbx.repo.UnpushedLocalSales(ctx, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n != 2 {
-		t.Fatalf("count after (%s, s-b) = %d, want 2", at, n)
+	if want := "R-EARLY,R-s-a,R-s-b"; strings.Join(got, ",") != want {
+		t.Fatalf("first page = %v, want %s", got, want)
 	}
-
-	// Legacy bare created_at cursor (no id): re-includes that second once.
-	legacy, err := dbx.repo.LocalSalesSince(ctx, at, "", 10)
-	if err != nil {
+	// Mark the newest; a sale stamped BEFORE it is still queued.
+	if err := dbx.repo.MarkSalesPushed(ctx, []string{"s-d"}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if len(legacy) != 4 {
-		t.Fatalf("legacy cursor returned %v, want the 4 sales at %s", legacy, at)
+	seedLifecycleSale(t, dbx, "s-back", "R-BACK", "sale", "completed", "2026-03-01T08:00:00Z", 100, 20)
+	got, _ = dbx.repo.UnpushedLocalSales(ctx, 100)
+	if want := "R-BACK,R-EARLY,R-s-a,R-s-b,R-s-c"; strings.Join(got, ",") != want {
+		t.Fatalf("queue = %v, want %s", got, want)
 	}
 }
 
