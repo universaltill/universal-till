@@ -452,11 +452,11 @@ func TestTablesPage_RenderShowsClaimTillIdentity(t *testing.T) {
 	// rule out is a claim being attributed to the WRONG table, and a
 	// page-wide strings.Contains cannot tell "T3 shows Terrace till" from
 	// "some row shows Terrace till". Splitting on <tr> is enough here —
-	// the label cell is rendered as a bare <td>{{ .Label }}</td>.
+	// the label is the row-open button's record-row-name span (ut-docs#7496).
 	rowFor := func(label string) string {
 		t.Helper()
-		for _, row := range strings.Split(body, "<tr>") {
-			if strings.Contains(row, "<td>"+label+"</td>") {
+		for _, row := range strings.Split(body, `<tr class="table-row"`) {
+			if strings.Contains(row, `<span class="record-row-name">`+label+"</span>") {
 				return row
 			}
 		}
@@ -876,5 +876,120 @@ func TestTablesElapsedMinutes(t *testing.T) {
 	// negative elapsed time.
 	if m := elapsedMinutes("2026-08-18 11:30:00", now); m != 0 {
 		t.Fatalf("future: got %d, want 0", m)
+	}
+}
+
+// ut-docs#7496: the tables list follows the list/edit dialog standard. One
+// create path (the dialog), edit/deactivate in the dialog, QR and Release
+// stay on the row as operational actions.
+func TestTablesPage_RendersListHeaderAndRecordDialog(t *testing.T) {
+	mux, d := newTablesTestMux(t)
+	manager := auth.User{ID: "m1", Role: "manager", DisplayName: "Manager"}
+	repo := data.NewPOSRepo(d.Db)
+	enabledID, err := repo.CreateTable(t.Context(), "Window", "Front", 4, "round", 100, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	offID, err := repo.CreateTable(t.Context(), "Off", "", 2, "rect", 200, 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetTableEnabled(t.Context(), offID, false); err != nil {
+		t.Fatal(err)
+	}
+	// Occupied via a live claim: only this one offers Free table.
+	if _, err := d.Db.Exec(`INSERT INTO table_claims (table_id, claimed_at, till_id) VALUES (?, datetime('now'), 'some-other-till')`, enabledID); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, auth.WithUser(httptest.NewRequest(http.MethodGet, "/tables", nil), manager))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /tables: %d", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{
+		`id="tables-search"`, `data-list-filter="#tables-table .table-row"`, `id="tables-new"`,
+		`data-record-dialog-open="table-dialog"`, `<dialog id="table-dialog"`, `id="table-form"`,
+		`data-record-form="table-form"`, `hx-target="#table-dialog-msg"`, `name="pos_x"`, `name="pos_y"`,
+		`name="label"`, `name="area_zone"`, `name="seat_count"`, `name="shape"`,
+		`data-record-open="table-dialog"`, `data-record-action="/api/tables/` + enabledID + `"`,
+		`data-record-destructive-action="/api/tables/` + enabledID + `/active"`,
+		`data-field-label="Window"`, `data-field-area_zone="Front"`, `data-field-seat_count="4"`,
+		`data-field-shape="round"`, `data-field-active="1"`, `data-field-active="0"`,
+		`id="table-qr-modal"`, `id="tables-no-results"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page missing %q", want)
+		}
+	}
+	for _, gone := range []string{`id="table-add-modal"`, `class="card users-form"`, `class="users-inline"`, `id="table-add-x"`} {
+		if strings.Contains(body, gone) {
+			t.Errorf("page must not contain %q", gone)
+		}
+	}
+	// QR only for enabled rows, Free table only for occupied ones.
+	if n := strings.Count(body, `data-testid="table-qr-open"`); n != 1 {
+		t.Errorf("QR buttons = %d, want 1 (enabled table only)", n)
+	}
+	if n := strings.Count(body, `/release"`); n != 1 {
+		t.Errorf("Release forms = %d, want 1 (occupied table only)", n)
+	}
+	// The floor plan and its poll are untouched.
+	if !strings.Contains(body, `id="floorplan-wrap"`) || !strings.Contains(body, `every 15s`) {
+		t.Error("floor plan section lost")
+	}
+}
+
+// HX-Request variants (the dialog's own boosted forms): success navigates
+// with HX-Redirect, a refusal is a translated fragment for the dialog's
+// message region; the non-htmx answers stay the plain 303s.
+func TestTablesPage_DialogRequestsAnswerWithRedirectHeaderOrFragment(t *testing.T) {
+	mux, d := newTablesTestMux(t)
+	mgrID, err := data.NewAuthRepo(d.Db).CreateUser(t.Context(), "table-manager-dlg", "Manager", "manager")
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager := auth.User{ID: mgrID, Role: "manager", DisplayName: "Manager"}
+	id, err := data.NewPOSRepo(d.Db).CreateTable(t.Context(), "T1", "", 4, "rect", 100, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, c := range map[string]struct {
+		path string
+		form url.Values
+	}{
+		"create": {"/api/tables", url.Values{"label": {"New"}, "shape": {"rect"}}},
+		"update": {"/api/tables/" + id, url.Values{"label": {"Renamed"}, "shape": {"rect"}}},
+		"active": {"/api/tables/" + id + "/active", url.Values{"active": {"0"}}},
+	} {
+		rec := postFormHtmx(mux, c.path, c.form, &manager)
+		if rec.Code != http.StatusOK || rec.Header().Get("HX-Redirect") != "/tables" {
+			t.Errorf("%s ok: code=%d HX-Redirect=%q, want 200 + /tables", name, rec.Code, rec.Header().Get("HX-Redirect"))
+		}
+	}
+
+	rec := postFormHtmx(mux, "/api/tables", url.Values{"label": {"  "}, "shape": {"rect"}}, &manager)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), httpx.T("en", "tables.error.required")) || rec.Header().Get("Location") != "" {
+		t.Errorf("validation refusal: code=%d body=%q", rec.Code, rec.Body.String())
+	}
+	rec = postFormHtmx(mux, "/api/tables/nope", url.Values{"label": {"X"}, "shape": {"rect"}}, &manager)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), httpx.T("en", "tables.error.not_found")) {
+		t.Errorf("not-found refusal: code=%d body=%q", rec.Code, rec.Body.String())
+	}
+
+	if err := d.Settings.Set(t.Context(), "sync.primary_url", "http://primary.example"); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/api/tables", "/api/tables/" + id, "/api/tables/" + id + "/active"} {
+		rec = postFormHtmx(mux, path, url.Values{"label": {"X"}, "shape": {"rect"}, "active": {"0"}}, &manager)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), httpx.T("en", "tables.error.replica_use_primary")) {
+			t.Errorf("replica %s: code=%d body=%q", path, rec.Code, rec.Body.String())
+		}
+	}
+	// Release posts a plain form: it keeps its 303.
+	if rec := postForm(mux, "/api/tables/"+id+"/release", nil, &manager); rec.Header().Get("Location") != "/tables?err=tables.error.replica_use_primary" {
+		t.Errorf("release on replica: loc=%q", rec.Header().Get("Location"))
 	}
 }

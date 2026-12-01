@@ -3360,16 +3360,14 @@ body.osk-padded .modifier-modal.category-items-modal { inset-block-end: var(--os
    behaviour would make that keyboard unreachable on kiosk hardware with no
    physical keyboard. */
 #elevation-modal { position: fixed; inset-block-start: 8vh; inset-inline: 0; margin-inline: auto; z-index: 500; }
-/* ut-docs#5304 (#elevation-modal), ut-docs#5309 (#hold-modal, #pfand-modal,
-   #table-add-modal): with the on-screen keyboard open, keep the whole dialog
+/* ut-docs#5304 (#elevation-modal), ut-docs#5309 (#hold-modal, #pfand-modal): with the on-screen keyboard open, keep the whole dialog
    above it. Top-anchored (not 8vh) and capped to the free band; the form
    scrolls inside and the action row sticks to the bottom edge so it is never
    under #osk. Same --osk-reserved-height source as .item-form-modal /
    .payment-overlay (ut-docs#1998). Logical properties only (RTL). */
 body.osk-padded #elevation-modal[open],
 body.osk-padded #hold-modal[open],
-body.osk-padded #pfand-modal[open],
-body.osk-padded #table-add-modal[open] {
+body.osk-padded #pfand-modal[open] {
   inset-block-start: .5rem;
   max-block-size: calc(100dvh - var(--osk-reserved-height, 17rem) - 1rem);
   overflow-y: auto; overscroll-behavior: contain;
@@ -3383,13 +3381,11 @@ body.osk-padded #table-add-modal[open] {
      labels), making it taller than the single-line 5.75rem above. */
   body.osk-padded #elevation-modal[open],
   body.osk-padded #hold-modal[open],
-  body.osk-padded #pfand-modal[open],
-  body.osk-padded #table-add-modal[open] { scroll-padding-block-end: 9rem; }
+  body.osk-padded #pfand-modal[open] { scroll-padding-block-end: 9rem; }
 }
 body.osk-padded #elevation-modal .modifier-actions,
 body.osk-padded #hold-modal .modifier-actions,
-body.osk-padded #pfand-modal .modifier-actions,
-body.osk-padded #table-add-modal .modifier-actions {
+body.osk-padded #pfand-modal .modifier-actions {
   position: sticky; inset-block-end: -1.25rem; margin-block-end: -1.25rem;
   padding-block: .5rem 1.25rem; background: Canvas; /* the dialog's own UA background in every theme (dark.css --surface differs) */
 }
@@ -3402,8 +3398,7 @@ body.osk-padded #table-add-modal .modifier-actions {
 @supports (animation-timeline: scroll()) {
   body.osk-padded #elevation-modal .modifier-actions,
   body.osk-padded #hold-modal .modifier-actions,
-  body.osk-padded #pfand-modal .modifier-actions,
-  body.osk-padded #table-add-modal .modifier-actions {
+  body.osk-padded #pfand-modal .modifier-actions {
     animation: ut-actions-cue linear both; animation-timeline: scroll(nearest block);
   }
   /* Two layers so the cue shows in every theme: a 1px hairline in the theme's
@@ -3497,17 +3492,8 @@ body.osk-padded #table-add-modal .modifier-actions {
 .statusbar button.sb-subscription { border: 0; font: inherit; font-weight: 700; cursor: pointer; }
 .statusbar button.sb-subscription:hover { filter: brightness(0.92); }
 
-/* Tap-to-add table dialog (ut-docs#1025): same non-modal treatment as
-   #hold-modal/#pfand-modal/#elevation-modal above and for the identical
-   reason — its label field is what a kiosk operator types the new table's
-   name into, and showModal()'s native top-layer/inert-outside behaviour
-   both hid the custom OSK and (observed in review) diverged the dialog's
-   painted position from its own measured geometry under dir="rtl". This
-   explicit fixed position replaces reliance on the browser's native
-   top-layer centering, which fixes both. */
-#table-add-modal { position: fixed; inset-block-start: 8vh; inset-inline: 0; margin-inline: auto; z-index: 500; }
 /* Category-filter popover (ut-docs#2165) — same non-modal .show() family
-   as #hold-modal/#pfand-modal/#elevation-modal/#table-add-modal above and
+   as #hold-modal/#pfand-modal/#elevation-modal above and
    for the identical reason (the custom on-screen keyboard must stay
    reachable), just class-scoped instead of id-scoped since this dialog
    renders twice on the page (catalog.html AND inventory.html each ship
@@ -7158,6 +7144,13 @@ td.list-actions > * + * { margin-inline-start: .5rem; }
    opened row — caught by the e2e spec's first run, not assumed. */
 .record-dialog-destructive[hidden], .record-dialog-destructive form[hidden],
 .record-dialog [data-record-when][hidden] { display: none; }
+/* ut-docs#7495: saveMode "create" - Save only while creating. display:none also
+   drops it from the focus trap (focusables() skips boxless elements). */
+.record-dialog[data-record-mode="edit"] [data-record-save-create-only] { display: none; }
+/* ut-docs#7496: the Tables row keeps its operational actions (QR, Free table);
+   they wrap inside the cell instead of widening the row. */
+.table-row-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.table-row-actions form { margin: 0; }
 .record-dialog-head-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center;
                               margin-inline-start: auto; }
 /* ut-docs#2099 (coding-standards.md §10, ut-docs#1999's other half): status/
@@ -7669,7 +7662,7 @@ body.osk-padded .record-dialog { block-size: calc(100% - var(--osk-reserved-heig
   .nav-drawer .btn-lock:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
   /* With the on-screen keyboard open these popups start at the top edge,
      over the 56px top bar and ☰; keep them below it (ut-docs#6118). */
-  body.osk-padded :is(#elevation-modal, #hold-modal, #pfand-modal, #table-add-modal)[open] {
+  body.osk-padded :is(#elevation-modal, #hold-modal, #pfand-modal)[open] {
     inset-block-start: calc(var(--phone-top-h) + .5rem);
     max-block-size: calc(100dvh - var(--osk-reserved-height, 17rem) - var(--phone-top-h) - 1rem);
   }

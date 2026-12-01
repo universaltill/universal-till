@@ -149,3 +149,62 @@ func TestRecordDialog_SlotReachesPageDataThroughRoot(t *testing.T) {
 		}
 	}
 }
+
+// ut-docs#7495/#7497: the optional "saveMode" parameter. Absent = today's
+// Save for every shipped screen (backward compatible), "create" = Save
+// hidden in edit mode (Users), "none" = no Save at all (Bluetooth).
+func TestRecordDialog_SaveMode(t *testing.T) {
+	tpl := parsePartialWithPage(t, "ui/partials/record_dialog.html", recordDialogSlots)
+	base := func(extra map[string]any) map[string]any {
+		m := map[string]any{
+			"id":             "thing-dialog",
+			"formID":         "thing-form",
+			"createTitleKey": "categories.create",
+			"editTitleKey":   "categories.edit",
+			"createAction":   "/api/things",
+		}
+		for k, v := range extra {
+			m[k] = v
+		}
+		return m
+	}
+	render := func(extra map[string]any) string {
+		t.Helper()
+		var b strings.Builder
+		if err := tpl.ExecuteTemplate(&b, "record_dialog", base(extra)); err != nil {
+			t.Fatalf("render: %v", err)
+		}
+		return b.String()
+	}
+	cases := []struct {
+		name     string
+		extra    map[string]any
+		wantSave bool
+		wantAttr bool
+	}{
+		{"absent", nil, true, false},
+		{"always", map[string]any{"saveMode": "always"}, true, false},
+		{"create", map[string]any{"saveMode": "create"}, true, true},
+		{"none", map[string]any{"saveMode": "none"}, false, false},
+	}
+	for _, c := range cases {
+		out := render(c.extra)
+		if got := strings.Contains(out, "record-dialog-save"); got != c.wantSave {
+			t.Errorf("%s: Save rendered = %v, want %v", c.name, got, c.wantSave)
+		}
+		if got := strings.Contains(out, "data-record-save-create-only"); got != c.wantAttr {
+			t.Errorf("%s: create-only attribute = %v, want %v", c.name, got, c.wantAttr)
+		}
+		if !strings.Contains(out, `data-record-form="thing-form"`) {
+			t.Errorf("%s: dialog lacks data-record-form", c.name)
+		}
+		if c.wantSave && !strings.Contains(out, `form="thing-form"`) {
+			t.Errorf("%s: Save not bound to form", c.name)
+		}
+	}
+	// formID stays required even when no Save is rendered.
+	var b strings.Builder
+	if err := tpl.ExecuteTemplate(&b, "record_dialog", without(base(map[string]any{"saveMode": "none"}), "formID")); err == nil {
+		t.Errorf("saveMode none without formID must still fail")
+	}
+}

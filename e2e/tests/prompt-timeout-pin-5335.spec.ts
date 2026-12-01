@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures';
 import type { Page, Route } from '@playwright/test';
-import { ensureOperator, markTourDone } from './helpers';
+import { ensureOperator, markTourDone, userIdByUsername } from './helpers';
 
 // ut-docs#5335, PIN callers (auth project; a cashier gets the real prompt):
 // the PIN submit's request, htmx-driven (A1) or utPostWithElevation's fetch
@@ -20,9 +20,7 @@ async function createCashier(page: Page): Promise<void> {
   });
   expect(createResp.ok(), 'create cashier user').toBe(true);
   await page.goto('/users');
-  const row = page.locator('tr', { hasText: CASHIER_USERNAME });
-  const pinAction = await row.locator('form[hx-post$="/pin"]').getAttribute('hx-post');
-  const id = pinAction!.match(/\/api\/users\/([^/]+)\/pin/)![1];
+  const id = await userIdByUsername(page, CASHIER_USERNAME);
   const pinResp = await page.request.post(`/api/users/${id}/pin`, { form: { pin: CASHIER_PIN } });
   expect(pinResp.ok(), 'set cashier PIN').toBe(true);
 }
