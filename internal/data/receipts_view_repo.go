@@ -88,7 +88,18 @@ func receiptsBusinessDay(now time.Time, hh, mm, daysAgo int) (date string, from,
 // queries per page whatever its size: the sales (tip and fiscal_signed as
 // subqueries), then all their lines, then all their payments.
 func (r *POSRepo) ListReceiptViewRows(ctx context.Context, businessDate string, from, to time.Time, offset, limit int) ([]ReceiptViewRow, error) {
+	return r.listReceiptViewRows(ctx, businessDate, from, to, offset, limit, false)
+}
+
+// listReceiptViewRows is ListReceiptViewRows with a choice of order: newest
+// first (desc) is what the capped replica sync list needs, so a cap drops the
+// oldest receipts, never the latest.
+func (r *POSRepo) listReceiptViewRows(ctx context.Context, businessDate string, from, to time.Time, offset, limit int, desc bool) ([]ReceiptViewRow, error) {
 	fromStr, toStr := windowArgs(from, to)
+	order := "datetime(s.created_at), s.id"
+	if desc {
+		order = "datetime(s.created_at) DESC, s.id DESC"
+	}
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT s.id, s.receipt_no, s.sale_type, s.created_at, COALESCE(s.till_id, ''), COALESCE(s.cashier_id, ''),
 		       s.currency, s.subtotal, s.discount_total, s.tax_total, s.total,
@@ -98,7 +109,7 @@ func (r *POSRepo) ListReceiptViewRows(ctx context.Context, businessDate string, 
 		FROM sales s
 		WHERE s.status = 'completed' AND s.sale_type IN ('sale', 'return')
 		  AND datetime(s.created_at) >= datetime(?) AND datetime(s.created_at) < datetime(?)
-		ORDER BY datetime(s.created_at), s.id
+		ORDER BY `+order+`
 		LIMIT ? OFFSET ?`, fromStr, toStr, limit, offset)
 	if err != nil {
 		return nil, fmt.Errorf("list receipt view rows: %w", err)
