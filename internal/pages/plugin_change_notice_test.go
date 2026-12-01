@@ -2,6 +2,7 @@ package pages
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -193,5 +194,43 @@ func TestChangeNotice_DismissRequiresPluginManagement(t *testing.T) {
 	}
 	if len(notices(t, dp)) != 1 {
 		t.Fatal("a refused dismiss must not clear the notice")
+	}
+}
+
+// Architect 4.2: the audit row of a cloud-origin change carries the applied
+// ver (and still no value); a till-origin row has no ver.
+func TestChangeNotice_CloudAuditCarriesVerNeverValue(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	_, dp := newPluginSettingsTestDeps(t)
+	pluginChangeNotifier{d: dp}.SettingsChanged(context.Background(), "com.example.notify", []string{"merchant_code"}, "cloud", 7)
+	pluginChangeNotifier{d: dp}.SettingsChanged(context.Background(), "com.example.notify", []string{"merchant_code"}, "till", 0)
+	rows, err := dp.Db.Query(`SELECT COALESCE(data_json,'') FROM audit_log WHERE action = 'plugin_setting_notify_change' ORDER BY rowid`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []map[string]any
+	for rows.Next() {
+		var s string
+		_ = rows.Scan(&s)
+		var m map[string]any
+		if err := json.Unmarshal([]byte(s), &m); err != nil {
+			t.Fatalf("audit json %q: %v", s, err)
+		}
+		got = append(got, m)
+	}
+	if len(got) != 2 {
+		t.Fatalf("want 2 audit rows, got %v", got)
+	}
+	if got[0]["origin"] != "cloud" || got[0]["ver"] != float64(7) {
+		t.Fatalf("cloud audit row must carry ver 7, got %v", got[0])
+	}
+	if _, has := got[1]["ver"]; has {
+		t.Fatalf("a till audit row has no ver, got %v", got[1])
+	}
+	for _, m := range got {
+		if _, has := m["value"]; has {
+			t.Fatalf("audit must never carry a value: %v", m)
+		}
 	}
 }

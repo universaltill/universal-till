@@ -576,10 +576,11 @@ type fakeNotifier struct{ calls []notifyCall }
 type notifyCall struct {
 	plugin, origin string
 	keys           []string
+	ver            int64
 }
 
-func (f *fakeNotifier) SettingsChanged(_ context.Context, pluginID string, keys []string, origin string) {
-	f.calls = append(f.calls, notifyCall{pluginID, origin, keys})
+func (f *fakeNotifier) SettingsChanged(_ context.Context, pluginID string, keys []string, origin string, ver int64) {
+	f.calls = append(f.calls, notifyCall{pluginID, origin, keys, ver})
 }
 
 func notifyDecls(c v2Case, notify bool) Declared {
@@ -615,8 +616,8 @@ func TestApply_NotifyOnlyForDeclaredChangedKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(n.calls) != 1 || n.calls[0].plugin != c.PluginID || n.calls[0].origin != "cloud" ||
-		len(n.calls[0].keys) != 1 || n.calls[0].keys[0] != c.SettingKey {
-		t.Fatalf("want one cloud notice for %s/%s, got %+v", c.PluginID, c.SettingKey, n.calls)
+		len(n.calls[0].keys) != 1 || n.calls[0].keys[0] != c.SettingKey || n.calls[0].ver != verOf(t, c.Plaintext) {
+		t.Fatalf("want one cloud notice for %s/%s at ver %d, got %+v", c.PluginID, c.SettingKey, verOf(t, c.Plaintext), n.calls)
 	}
 	n, err = applyPlain(t, true, false, c.Till.LocalVer)
 	if err != nil || len(n.calls) != 0 {
@@ -724,16 +725,16 @@ func TestApply_BadBaseOriginOpenFailed(t *testing.T) {
 	}
 }
 
-// Local ver 0 (no row, or an unedited manifest default) never compares origins.
+// Local ver 0 (no row, or an unedited manifest default) never compares origins:
+// base_ver 0 == local 0 with a different origin must still apply.
 func TestApply_LocalVerZeroNeverComparesOrigin(t *testing.T) {
 	v := loadVectors(t)
 	c := caseByName(t, v, "plain_equal_ver_other_origin_conflict")
 	set := &fakeSettings{local: map[string]int64{}, origin: map[string]string{c.SettingKey: "default"}}
 	a := newApplier(t, v, fakeManifest{d: declaredFrom(true, c.Till.Settings)}, set)
-	// base_ver 3 > local 0: not older, origin rule must not fire at local 0.
-	_, err := a.Apply(context.Background(), Directive{DirectiveID: c.DirectiveID, Type: v.Type,
-		PluginID: c.PluginID, SettingKey: c.SettingKey, Ver: 4, SecretSealed: c.SecretSealed})
-	if err != nil {
-		t.Fatalf("local ver 0 must apply: %v", err)
+	base, origin := int64(0), "cloud"
+	pt := plaintext{V: 2, Kind: KindPlain, Op: "set", Ver: 1, BaseVer: &base, BaseOrigin: &origin, Value: "MC-1"}
+	if _, err := a.applyOpened(context.Background(), Directive{PluginID: c.PluginID, SettingKey: c.SettingKey, Ver: 1}, pt); err != nil {
+		t.Fatalf("local ver 0 must apply (equal base_ver 0, other origin): %v", err)
 	}
 }

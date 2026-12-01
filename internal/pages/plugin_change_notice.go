@@ -31,15 +31,21 @@ func changeNoticeService(d *common.Deps) *pluginchangenotice.Service {
 // row. Failures are logged, never returned: a notice must not undo a write.
 type pluginChangeNotifier struct{ d *common.Deps }
 
-func (n pluginChangeNotifier) SettingsChanged(ctx context.Context, pluginID string, keys []string, origin string) {
+func (n pluginChangeNotifier) SettingsChanged(ctx context.Context, pluginID string, keys []string, origin string, ver int64) {
 	if len(keys) == 0 {
 		return
 	}
 	if err := changeNoticeService(n.d).Add(ctx, pluginID, keys, origin); err != nil {
 		logging.L().Warnf("[plugins] change notice for %s: %v", pluginID, err)
 	}
+	// ver (the applied directive version) is recorded for a cloud change only;
+	// never a value.
+	audit := map[string]any{"keys": keys, "origin": origin}
+	if ver > 0 {
+		audit["ver"] = ver
+	}
 	if err := data.NewPOSRepo(n.d.Db).InsertAudit(ctx, nil, "system", "plugin", pluginID, "plugin_setting_notify_change",
-		map[string]any{"keys": keys, "origin": origin}, time.Now().UTC().Format(time.RFC3339), ""); err != nil {
+		audit, time.Now().UTC().Format(time.RFC3339), ""); err != nil {
 		logging.L().Warnf("[plugins] change notice audit for %s: %v", pluginID, err)
 	}
 }

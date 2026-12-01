@@ -1056,7 +1056,7 @@ func registerPluginSettings(mux *http.ServeMux, d *common.Deps) {
 		// ADR-0214 D3: a changed key the manifest marks notify_on_change
 		// leaves a notice and an audit row (keys only, never a value).
 		if nk := notifyKeysOf(manifest, changedKeys); len(nk) > 0 {
-			pluginChangeNotifier{d: d}.SettingsChanged(r.Context(), pluginID, nk, "till")
+			pluginChangeNotifier{d: d}.SettingsChanged(r.Context(), pluginID, nk, "till", 0)
 		}
 		if !htmx {
 			http.Redirect(w, r, "/plugins/"+url.PathEscape(pluginID)+"/settings", http.StatusSeeOther)

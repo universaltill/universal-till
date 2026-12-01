@@ -211,7 +211,7 @@ type CheckedSaver interface {
 // It is best effort and runs after the write has committed; it never sees a
 // value.
 type ChangeNotifier interface {
-	SettingsChanged(ctx context.Context, pluginID string, keys []string, origin string)
+	SettingsChanged(ctx context.Context, pluginID string, keys []string, origin string, ver int64)
 }
 
 // Applier applies set_plugin_secret directives.
@@ -524,26 +524,26 @@ func (a *Applier) applyOpened(ctx context.Context, d Directive, pt plaintext) (s
 		if err != nil {
 			return "", retry(ReasonWriteFailed)
 		}
-		a.notify(ctx, d.PluginID, decls, changed, pt.Restore)
+		a.notify(ctx, d.PluginID, decls, changed, pt.Restore, pt.Ver)
 		return appliedMessage, nil
 	}
 	changed, err := a.Settings.Save(ctx, d.PluginID, writes, pt.Ver)
 	if err != nil {
 		return "", retry(ReasonWriteFailed)
 	}
-	a.notify(ctx, d.PluginID, decls, changed, pt.Restore)
+	a.notify(ctx, d.PluginID, decls, changed, pt.Restore, pt.Ver)
 	return appliedMessage, nil
 }
 
 // notify tells the ChangeNotifier which of the changed keys the manifest
 // declares notify_on_change. A restore re-delivers what the owner already
 // had, so it never raises a notice. Keys only, never a value.
-func (a *Applier) notify(ctx context.Context, pluginID string, decls Declared, changed []string, restore bool) {
+func (a *Applier) notify(ctx context.Context, pluginID string, decls Declared, changed []string, restore bool, ver int64) {
 	if a.Notify == nil || restore {
 		return
 	}
 	if keys := NotifyKeys(decls, changed); len(keys) > 0 {
-		a.Notify.SettingsChanged(ctx, pluginID, keys, "cloud")
+		a.Notify.SettingsChanged(ctx, pluginID, keys, "cloud", ver)
 	}
 }
 
