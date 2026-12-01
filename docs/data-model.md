@@ -86,6 +86,11 @@ as `CODE128` so internal PLU/keypad codes remain supported.
   `sync.no_sale_push_cursor`), where they are stored with `till_id` = the
   reporting till's `tills.id`, so the main till's rollup counts every
   till's opens once (ut-docs#3562)
+- `sales_pushed` — which of a replica's own sales the main till has accepted
+  (ut-docs#7596; migration 136): `sale_id` (PK, no FK on purpose), `pushed_at`.
+  A replica's sales push queue is its own completed sales with no row here;
+  marked per accepted sub-batch, seeded for the snapshot at join, emptied in
+  the join snapshot. Replica-local bookkeeping, never synced
 - `cleared_baskets` — live baskets cleared with New sale before any tender
   (ut-docs#1122; migration 086, with its `cleared_baskets_archive` reset
   twin); the Z report's CLEARED BEFORE PAYMENT count and total. A replica
@@ -118,7 +123,15 @@ read it stays `captured` and the next boot decides), and warns
 `asked`/`unknown` tap leg whose `payment_attempts` row is already decided
 (`resolved_not_charged`, `cancelled`, `declined`, or `approved` with reason
 `charged_no_sale`): that leg gets `warned` and `resolved` (reason `attempt_settled`) in
-one transaction and is not listed (ut-docs#7027). Chains
+one transaction and is not listed (ut-docs#7027). A captured tap leg whose
+attempt a manager already recorded as charged, no sale (`approved` with reason
+`charged_no_sale`) is closed likewise (`warned` with reason `tap_charged_no_sale`,
+then `resolved` with `attempt_settled`) instead of listed; any other captured tap
+leg is listed as before, even with a decided attempt, because a captured leg
+means core confirmed the charge (ut-docs#7039). An `asked`/`unknown`/`reversing` leg, or a captured non-refund
+leg, whose request id a live check or settle holds at that moment
+(`tapLegInFlight`) is skipped untouched and decided at the next process start
+(ut-docs#7039); that guard is never held across a provider call. Chains
 whose newest state is `settled|reversed|declined|resolved` are deleted after 90
 days; `warned` and `reverse_failed` never are. Never in sync or the cloud
 roster.

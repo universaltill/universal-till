@@ -1063,6 +1063,13 @@ label:has(> textarea[name="voucher_slip_text"]) textarea { resize: vertical; }
 .x-report-print-msg { flex-basis: 100%; min-block-size: 1.3rem; margin-block-end: .4rem; }
 .x-report-print-msg .error { margin-block: 0; color: var(--danger); }
 .x-report-print-msg .error::before { content: "⚠ "; }
+/* ut-docs#7315: a refused "Create payee and use" on the tips suggestion card.
+   Its cell is td.muted, so without this the refusal had the same grey as the
+   "reused" note beside it. Danger colour plus a mark (not colour alone); the
+   display only applies while shown, so [hidden] still hides it. */
+.tips-payee-error { color: var(--danger); font-weight: 600; }
+.tips-payee-error:not([hidden]) { display: block; margin-block-start: .3rem; }
+.tips-payee-error::before { content: "⚠ "; }
 /* ut-docs#5877: Print slip on a /shifts History row (logical properties only). */
 .shift-slip-row { text-align: end; }
 .shift-slip-row .btn { min-block-size: 44px; min-inline-size: 44px; }
@@ -3353,16 +3360,14 @@ body.osk-padded .modifier-modal.category-items-modal { inset-block-end: var(--os
    behaviour would make that keyboard unreachable on kiosk hardware with no
    physical keyboard. */
 #elevation-modal { position: fixed; inset-block-start: 8vh; inset-inline: 0; margin-inline: auto; z-index: 500; }
-/* ut-docs#5304 (#elevation-modal), ut-docs#5309 (#hold-modal, #pfand-modal,
-   #table-add-modal): with the on-screen keyboard open, keep the whole dialog
+/* ut-docs#5304 (#elevation-modal), ut-docs#5309 (#hold-modal, #pfand-modal): with the on-screen keyboard open, keep the whole dialog
    above it. Top-anchored (not 8vh) and capped to the free band; the form
    scrolls inside and the action row sticks to the bottom edge so it is never
    under #osk. Same --osk-reserved-height source as .item-form-modal /
    .payment-overlay (ut-docs#1998). Logical properties only (RTL). */
 body.osk-padded #elevation-modal[open],
 body.osk-padded #hold-modal[open],
-body.osk-padded #pfand-modal[open],
-body.osk-padded #table-add-modal[open] {
+body.osk-padded #pfand-modal[open] {
   inset-block-start: .5rem;
   max-block-size: calc(100dvh - var(--osk-reserved-height, 17rem) - 1rem);
   overflow-y: auto; overscroll-behavior: contain;
@@ -3376,13 +3381,11 @@ body.osk-padded #table-add-modal[open] {
      labels), making it taller than the single-line 5.75rem above. */
   body.osk-padded #elevation-modal[open],
   body.osk-padded #hold-modal[open],
-  body.osk-padded #pfand-modal[open],
-  body.osk-padded #table-add-modal[open] { scroll-padding-block-end: 9rem; }
+  body.osk-padded #pfand-modal[open] { scroll-padding-block-end: 9rem; }
 }
 body.osk-padded #elevation-modal .modifier-actions,
 body.osk-padded #hold-modal .modifier-actions,
-body.osk-padded #pfand-modal .modifier-actions,
-body.osk-padded #table-add-modal .modifier-actions {
+body.osk-padded #pfand-modal .modifier-actions {
   position: sticky; inset-block-end: -1.25rem; margin-block-end: -1.25rem;
   padding-block: .5rem 1.25rem; background: Canvas; /* the dialog's own UA background in every theme (dark.css --surface differs) */
 }
@@ -3395,8 +3398,7 @@ body.osk-padded #table-add-modal .modifier-actions {
 @supports (animation-timeline: scroll()) {
   body.osk-padded #elevation-modal .modifier-actions,
   body.osk-padded #hold-modal .modifier-actions,
-  body.osk-padded #pfand-modal .modifier-actions,
-  body.osk-padded #table-add-modal .modifier-actions {
+  body.osk-padded #pfand-modal .modifier-actions {
     animation: ut-actions-cue linear both; animation-timeline: scroll(nearest block);
   }
   /* Two layers so the cue shows in every theme: a 1px hairline in the theme's
@@ -3490,17 +3492,8 @@ body.osk-padded #table-add-modal .modifier-actions {
 .statusbar button.sb-subscription { border: 0; font: inherit; font-weight: 700; cursor: pointer; }
 .statusbar button.sb-subscription:hover { filter: brightness(0.92); }
 
-/* Tap-to-add table dialog (ut-docs#1025): same non-modal treatment as
-   #hold-modal/#pfand-modal/#elevation-modal above and for the identical
-   reason — its label field is what a kiosk operator types the new table's
-   name into, and showModal()'s native top-layer/inert-outside behaviour
-   both hid the custom OSK and (observed in review) diverged the dialog's
-   painted position from its own measured geometry under dir="rtl". This
-   explicit fixed position replaces reliance on the browser's native
-   top-layer centering, which fixes both. */
-#table-add-modal { position: fixed; inset-block-start: 8vh; inset-inline: 0; margin-inline: auto; z-index: 500; }
 /* Category-filter popover (ut-docs#2165) — same non-modal .show() family
-   as #hold-modal/#pfand-modal/#elevation-modal/#table-add-modal above and
+   as #hold-modal/#pfand-modal/#elevation-modal above and
    for the identical reason (the custom on-screen keyboard must stay
    reachable), just class-scoped instead of id-scoped since this dialog
    renders twice on the page (catalog.html AND inventory.html each ship
@@ -5463,6 +5456,11 @@ body.login-screen {
   z-index: 60;
 }
 .ai-identify-overlay[hidden] { display: none; }
+/* ut-docs#7449 (ADR-0122 §5): the closing shrink has no backdrop by design --
+   only the panel shrinks into its button, never a dark rectangle across the
+   live screen. Applies only while ut-motion.js marks the overlay closing
+   (extended zoom on); at rest the overlay keeps its own dim. */
+.ai-identify-overlay[data-ut-closing] { background: transparent; }
 .ai-identify-panel {
   background: var(--surface, #fff);
   border-radius: 12px;
@@ -6187,6 +6185,67 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
 }
 .statusbar .sb-subscription-text { overflow: hidden; text-overflow: ellipsis; min-inline-size: 0; }
 .statusbar a.sb-subscription:hover { filter: brightness(0.92); }
+/* ut-docs#7452: "N offline changes replaced" (catalog_sync_chip.html). One
+   amber pill holding the help link and a ✕, like the what's-new chip; its own
+   classes, not .sb-subscription (e2e selects that). The ✕ is drawn 1.25rem so
+   the bar does not grow; ::after gives it a 44x44 hit area centred on it
+   (below, shared with #7444's ✕), which at 1024x600 reaches a few px above
+   the bar's top edge, as .sb-cloud-sync-now's does; the phone drawer makes
+   the button itself 44px. Logical
+   properties only. */
+#sb-catalog-sync-mount:empty { display: none; }
+#sb-catalog-sync-mount { min-inline-size: 0; display: inline-flex; align-items: center; }
+/* The pills sit .75rem apart: a ✕'s 44px hit area (below) reaches at most
+   12px past its pill, so it never covers the next pill's link. */
+.statusbar .sb-catalog-conflicts {
+  color: #451a03; background: var(--warning, #d97706);
+  white-space: nowrap; min-inline-size: 0; max-inline-size: 14rem;
+  display: inline-flex; align-items: center; gap: .25rem;
+  padding: .05rem .25rem .05rem .5rem; border-radius: 999px; font-weight: 700;
+  margin-inline-start: .75rem;
+}
+.statusbar .sb-catalog-conflicts a {
+  color: inherit; text-decoration: none; display: inline-flex; align-items: center;
+  gap: .35rem; min-inline-size: 0; flex: 0 1 auto;
+}
+.statusbar .sb-catalog-conflicts a:hover { filter: brightness(0.92); }
+.statusbar .sb-catalog-conflicts-text { overflow: hidden; text-overflow: ellipsis; min-inline-size: 0; }
+/* ut-docs#7444 (ux.md): the catalog's copying / waiting / edit-here-again /
+   not-copied pill, in front of the conflict pill. adopting, waiting and
+   handover are neutral (nothing is wrong: amber every minute for hours would
+   train owners to ignore amber); refused is amber like the conflict pill. A
+   static glyph beside the words (never colour alone), no animation. */
+.statusbar .sb-catalog-sync {
+  /* The outline is an inset shadow, not a border: a border adds 2px to the
+     pill and a pill with a ✕ then grew the bar 33 -> 35px (Tester F1). */
+  color: #e2e8f0; background: #1e293b; box-shadow: inset 0 0 0 1px #475569;
+  white-space: nowrap; min-inline-size: 0; max-inline-size: 16rem;
+  display: inline-flex; align-items: center; gap: .25rem;
+  padding: .05rem .25rem .05rem .5rem; border-radius: 999px; font-weight: 700;
+  margin-inline-start: .75rem;
+}
+.statusbar .sb-catalog-sync--refused { color: #451a03; background: var(--warning, #d97706); box-shadow: none; }
+.statusbar .sb-catalog-sync a {
+  position: relative; color: inherit; text-decoration: none; display: inline-flex; align-items: center;
+  gap: .35rem; min-inline-size: 0; flex: 0 1 auto;
+}
+.statusbar .sb-catalog-sync a::after { content: ""; position: absolute; inset-inline: -1.5rem 0; inset-block: calc((100% - 44px) / 2); }
+.statusbar .sb-catalog-sync a:hover { filter: brightness(0.92); }
+.statusbar .sb-catalog-sync a:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.statusbar .sb-catalog-sync-ico { flex: none; display: inline-flex; }
+.statusbar .sb-catalog-sync-ico svg { inline-size: 1em; block-size: 1em; }
+.statusbar .sb-catalog-sync-text { overflow: hidden; text-overflow: ellipsis; min-inline-size: 0; }
+/* The ✕ of both chips: drawn 1.25rem so the bar does not grow, 44x44 hit area
+   centred on it (the .sb-cloud-sync-now technique). #7452's own ✕ was ~36x20. */
+.statusbar :is(.sb-catalog-conflicts-dismiss, .sb-catalog-sync-dismiss) {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  min-inline-size: 1.25rem; min-block-size: 1.25rem; padding: 0; border: 0; border-radius: 999px;
+  background: transparent; color: inherit; font: inherit; cursor: pointer; flex: none;
+}
+.statusbar :is(.sb-catalog-conflicts-dismiss, .sb-catalog-sync-dismiss)::after {
+  content: ""; position: absolute; inset-inline: calc((100% - 44px) / 2); inset-block: calc((100% - 44px) / 2);
+}
+.statusbar :is(.sb-catalog-conflicts-dismiss, .sb-catalog-sync-dismiss):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .subscription-paused-list { margin-block: .3rem; padding-inline-start: 1.25rem; }
 .subscription-banner p { margin-block: .25rem; }
 /* ADR-0116 D6 (ut-docs#3524): the cloud refused this till's credential 3
@@ -6388,6 +6447,10 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
   .statusbar .sb-release-notes a { min-inline-size: 0; flex: 0 1 auto; }
   .statusbar .sb-release-notes-text { overflow: hidden; text-overflow: ellipsis; min-inline-size: 0; }
   .statusbar .sb-release-notes-dismiss { flex: none; }
+  /* Sized to its container (the drawer's status footer, or the bar), not a
+     viewport fraction: 70vw clipped the text inside the 20rem drawer at 360px. */
+  #sb-catalog-sync-mount { max-inline-size: 100%; flex-wrap: wrap; row-gap: .25rem; }
+  .statusbar :is(.sb-catalog-conflicts, .sb-catalog-sync) { max-inline-size: 100%; min-inline-size: 0; }
 }
 
 /* Claim-by-phone QR under the claim code (kiosk/desktop shells can't open a browser) */
@@ -6485,6 +6548,13 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
 .settings-tree-link { display: block; padding: .5rem .6rem; border-radius: .45rem;
                       text-decoration: none; color: inherit; line-height: 1.35;
                       min-block-size: 44px; }
+/* ut-docs#7646: a tree row draws a 1.125rem line icon before its label (not
+   the search-hit rows, which stay stacked text). Logical properties only. */
+.settings-tree li:not(.settings-hit) > .settings-tree-link { display: flex; align-items: flex-start; gap: .6rem; }
+.settings-tree-ico { flex: none; display: inline-flex; inline-size: 1.125rem; block-size: 1.125rem;
+                     margin-block-start: .1125rem; }
+.settings-tree-ico svg { inline-size: 100%; block-size: 100%; display: block; }
+.settings-tree-label { flex: 0 1 auto; min-inline-size: 0; overflow-wrap: anywhere; }
 .settings-tree-link:hover, .settings-tree-link:focus-visible { background: var(--surface-2); }
 .settings-tree-link.is-current { background: var(--accent); color: var(--accent-contrast);
                                  font-weight: 600; }
@@ -7074,6 +7144,13 @@ td.list-actions > * + * { margin-inline-start: .5rem; }
    opened row — caught by the e2e spec's first run, not assumed. */
 .record-dialog-destructive[hidden], .record-dialog-destructive form[hidden],
 .record-dialog [data-record-when][hidden] { display: none; }
+/* ut-docs#7495: saveMode "create" - Save only while creating. display:none also
+   drops it from the focus trap (focusables() skips boxless elements). */
+.record-dialog[data-record-mode="edit"] [data-record-save-create-only] { display: none; }
+/* ut-docs#7496: the Tables row keeps its operational actions (QR, Free table);
+   they wrap inside the cell instead of widening the row. */
+.table-row-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.table-row-actions form { margin: 0; }
 .record-dialog-head-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center;
                               margin-inline-start: auto; }
 /* ut-docs#2099 (coding-standards.md §10, ut-docs#1999's other half): status/
@@ -7554,8 +7631,9 @@ body.osk-padded .record-dialog { block-size: calc(100% - var(--osk-reserved-heig
   }
   body.sale-screen.nav-drawer-open .statusbar .sb-ver { margin-inline-start: 0; }
   body.nav-drawer-open .statusbar .sb-cloud-sync-now { min-block-size: 44px; }
+  body.nav-drawer-open .statusbar :is(.sb-catalog-conflicts-dismiss, .sb-catalog-sync-dismiss) { min-block-size: 44px; min-inline-size: 44px; }
   body.nav-drawer-open .statusbar .sb-cloud-auth[href] { min-block-size: 44px; display: inline-flex; align-items: center; flex-wrap: wrap; gap: .35rem; }
-  body.sale-screen.nav-drawer-open .statusbar :is(.sb-update, .sb-enrol, .sb-power, .sb-main-till, .sb-subscription, .sb-cloud-auth, .sb-cloud-sync, .sb-move-pending, .sb-report-archive, .sb-plugin-update, .sb-language-pack-update, .sb-release-notes) { margin-inline-start: 0; }
+  body.sale-screen.nav-drawer-open .statusbar :is(.sb-update, .sb-enrol, .sb-power, .sb-main-till, .sb-subscription, .sb-cloud-auth, .sb-cloud-sync, .sb-move-pending, .sb-report-archive, .sb-plugin-update, .sb-language-pack-update, .sb-release-notes, .sb-catalog-conflicts, .sb-catalog-sync) { margin-inline-start: 0; }
   /* ut-docs#3358: every screen's status row paints over the open drawer's
      foot (sale screen: the rule above; elsewhere the page's sticky
      .statusbar), so the drawer reserves the row's measured open height
@@ -7584,7 +7662,7 @@ body.osk-padded .record-dialog { block-size: calc(100% - var(--osk-reserved-heig
   .nav-drawer .btn-lock:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
   /* With the on-screen keyboard open these popups start at the top edge,
      over the 56px top bar and ☰; keep them below it (ut-docs#6118). */
-  body.osk-padded :is(#elevation-modal, #hold-modal, #pfand-modal, #table-add-modal)[open] {
+  body.osk-padded :is(#elevation-modal, #hold-modal, #pfand-modal)[open] {
     inset-block-start: calc(var(--phone-top-h) + .5rem);
     max-block-size: calc(100dvh - var(--osk-reserved-height, 17rem) - var(--phone-top-h) - 1rem);
   }
@@ -7958,6 +8036,21 @@ body.osk-padded .record-dialog { block-size: calc(100% - var(--osk-reserved-heig
 /* A file field (ut-docs#3793): the picker button at the 46px touch floor. */
 .plugin-view-form input[type="file"] { min-block-size: 46px; max-inline-size: 100%; }
 .plugin-view-action { margin: 0; }
+/* A table's row action (ut-docs#7468): one end-aligned last column. Rows are
+   as tall as the 46px button plus padding, so neighbouring buttons sit
+   apart; the cell is sticky so a wide table scrolls sideways under it and
+   the button stays on screen. Logical properties only. */
+.plugin-view-table .plugin-view-row-action { text-align: end; white-space: nowrap; position: sticky; inset-inline-end: 0; background: var(--surface); }
+/* table.table's generic overflow:hidden makes the table itself the sticky
+   container, clipping the button column on a wide table; the wrap scrolls. */
+.plugin-view-table-wrap .plugin-view-table.plugin-view-table-row-action { overflow: visible; }
+.plugin-view-table td.plugin-view-row-action { padding-block: 4px; }
+.plugin-view-table td.plugin-view-row-action .btn { min-inline-size: 96px; white-space: normal; }
+/* A date field (ut-docs#7468): the native control at the 46px floor. The
+   calendar icon covers the whole field so one tap anywhere opens the picker
+   (the kiosk on-screen keyboard is not used for a native date control). */
+.plugin-view-form input[type="date"] { min-block-size: 46px; min-inline-size: 12rem; max-inline-size: 100%; position: relative; }
+.plugin-view-form input[type="date"]::-webkit-calendar-picker-indicator { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; opacity: 0; cursor: pointer; }
 /* A running job's poll (ADR-0121 §8, ut-docs#3908): message, bar, and a
    plain refresh link at the 46px touch floor (the no-JS fallback). */
 .plugin-view-poll { display: flex; flex-direction: column; gap: .6rem; max-inline-size: 36rem; }
@@ -8290,7 +8383,7 @@ html[dir="rtl"] .pos-notice.important::after { transform-origin: right center; }
 }
 
 /* Bell + unread badge. */
-#notices-bell:empty { display: none; }
+#notices-bell:empty, #notifications-bell:empty { display: none; }
 .notices-badge { position: absolute; inset-block-start: -.5rem; inset-inline-end: -.85rem;
   min-inline-size: 22px; block-size: 22px; padding: 0 5px; border-radius: 11px;
   background: #fff; color: #0f172a; border: 2px solid var(--brand);
@@ -8353,6 +8446,55 @@ html[dir="rtl"] .pos-notice.important::after { transform-origin: right center; }
   flex-direction: column; gap: .5rem; align-items: center; }
 .notices-empty-ico svg { inline-size: 56px; block-size: 56px; color: var(--muted); }
 .notices-empty p { margin: 0; color: var(--muted); }
+
+/* Notification centre (ADR-0193, ut-docs#6385). The bell, badge, tabs, empty
+   state and severity colours are the notices ones above (one visual language);
+   only the row, the dot and the undo bar are new. Logical properties only. */
+.notif-bell .notif-bell-ico { color: var(--muted); }
+.notif-bell.has-unread .notif-bell-ico { color: inherit; }
+.notif-dot { position: absolute; inset-block-start: -.2rem; inset-inline-end: -.45rem;
+  inline-size: 10px; block-size: 10px; border-radius: 50%; background: var(--muted);
+  box-shadow: 0 0 0 2px var(--surface); }
+/* Dot only (nothing unread but a suggestion): the phone burger shows the same
+   neutral 10 px dot, never red, no number; its label is not count-aware. */
+.notices-badge-burger.notif-dotmode { min-inline-size: 10px; inline-size: 10px; block-size: 10px; padding: 0;
+  border: 2px solid var(--surface); border-radius: 50%; background: var(--muted); font-size: 0; }
+.notif-wrap { max-inline-size: 720px; margin-inline: auto; }
+.notif-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+.notif-bar { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; margin-block-end: .5rem; }
+.notif-bar .btn { white-space: normal; min-block-size: 44px; }
+.notif-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .5rem; }
+.notif-row { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  border-inline-start-width: 6px; min-block-size: 64px; padding: .6rem .8rem; display: flex; gap: .7rem; align-items: flex-start; }
+.notif-row.s-info { border-inline-start-color: var(--notice-info-bd); }
+.notif-row.s-important { border-inline-start-color: var(--notice-imp-bd); }
+.notif-row.s-critical { border-inline-start-color: var(--notice-crit-bd); }
+.notif-row:target, .notif-row.is-open { outline: 2px solid var(--accent); outline-offset: 1px; }
+.notif-row .notice-sev-ico { flex: none; margin-block-start: 2px; }
+.notif-row.s-important .notice-sev-ico { color: var(--notice-imp-fg); }
+.notif-row.s-critical .notice-sev-ico { color: var(--notice-crit-fg); }
+.notif-main { flex: 1; min-inline-size: 0; display: flex; flex-direction: column; gap: .2rem; }
+.notif-titleline { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .3rem; }
+.notif-ttl { margin: 0; font-size: 1rem; font-weight: 500; overflow-wrap: anywhere; }
+.notif-row.unread .notif-ttl { font-weight: 800; }
+.notif-chip { font-size: .8rem; font-weight: 700; border: 1px solid currentColor; border-radius: 10px; padding: 0 .45rem; }
+.notif-chip.unread-chip { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--text); }
+.notif-body { margin: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical; overflow: hidden; }
+.notif-row.is-open .notif-body { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.notif-acts { display: flex; flex-wrap: wrap; gap: .5rem; margin-block-start: .3rem; }
+.notif-acts .btn, .notif-more { min-block-size: 44px; white-space: normal; }
+.notif-na { color: var(--muted); display: inline-flex; align-items: center; min-block-size: 44px; }
+.notif-undo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem;
+  min-block-size: 64px; padding: .6rem .8rem; background: var(--surface); border: 1px dashed var(--border);
+  border-radius: var(--radius); transition: block-size .15s; }
+.notif-undo.is-collapsing { display: none; }
+@media (max-width: 480px) {
+  .notif-row { min-block-size: 68px; }
+  .notif-acts { flex-direction: column; align-items: stretch; }
+  .notif-acts .btn, .notif-acts .notif-na { inline-size: 100%; justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) { .notif-undo { transition: none; } }
 
 /* ut-docs#5553: Windows High Contrast / forced colors. The normal selected
    look (accent border + inset box-shadow + tinted fill) is erased in this
@@ -8578,6 +8720,17 @@ body.osk-padded .stocktake-bar { inset-block-end: var(--osk-reserved-height, 17r
 .reader-actions .btn { inline-size: 100%; }
 #card-readers-list input, #reader-requests input { min-block-size: 56px; margin: 0; }
 
+/* Test connection (ADR-0121 S5, ut-docs#5961). The status region is a
+   persistent live region; "Testing…" shows while a request is in flight. */
+.ps-tests { display: flex; flex-direction: column; gap: .5rem; margin-block-start: .75rem; }
+.ps-test-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.ps-test-row .btn { max-inline-size: 100%; white-space: normal; }
+.ps-test { flex: 1 1 12rem; min-inline-size: 0; overflow-wrap: anywhere; text-align: start; font-size: .95rem; }
+.ps-test .ps-test-running { display: none; }
+.ps-test.htmx-request .ps-test-running { display: inline; }
+.ps-test.htmx-request .ps-test-result { display: none; }
+.ps-test .ps-test-result .btn { margin-block-start: .4rem; }
+#ps-form [data-ps-test-mark] { outline: 2px solid var(--danger); outline-offset: 1px; }
 /* ut-docs#6653 slice 3: "Payments needing attention" on Settings -> Payments.
    Rows are stacked blocks (never a table): facts and actions sit side by side
    from ~34rem and stack below it, so a 360px phone gets full-width buttons.
@@ -8703,14 +8856,17 @@ input[data-scanned] { direction: ltr; text-overflow: ellipsis; }
 .shop-type-bar .btn { min-block-size: 2.75rem; min-inline-size: 2.75rem; }
 /* ut-docs#7190: taller body plus a scroll-shadow cue (overlay scrollbars hide
    that there is more); the safety line sits outside the scroller. */
+/* ut-docs#7211: every gradient stop comes from a theme token (color-mix, never a
+   bare `transparent` or a black rgba), as on .pos-container > .products: the
+   edge cue is dark on light themes and light on dark ones. */
 /* The 25rem is the room the panel header, safety line, pinned bar and status
    bar take: the bar stays on screen at the 1024x600 kiosk floor, unscrolled. */
 .shop-type-preview-body { max-block-size: max(10rem, min(32rem, calc(100vh - 25rem))); overflow-y: auto; padding-inline-end: .25rem;
   background:
-    linear-gradient(var(--surface) 30%, transparent) top / 100% 1.5rem no-repeat local,
-    linear-gradient(transparent, var(--surface) 70%) bottom / 100% 1.5rem no-repeat local,
-    linear-gradient(rgba(0, 0, 0, .18), transparent) top / 100% .6rem no-repeat scroll,
-    linear-gradient(transparent, rgba(0, 0, 0, .18)) bottom / 100% .6rem no-repeat scroll; }
+    linear-gradient(var(--surface) 30%, color-mix(in srgb, var(--surface), transparent 100%)) top / 100% 1.5rem no-repeat local,
+    linear-gradient(color-mix(in srgb, var(--surface), transparent 100%), var(--surface) 70%) bottom / 100% 1.5rem no-repeat local,
+    linear-gradient(color-mix(in srgb, var(--text) 18%, transparent), color-mix(in srgb, var(--text), transparent 100%)) top / 100% .6rem no-repeat scroll,
+    linear-gradient(color-mix(in srgb, var(--text), transparent 100%), color-mix(in srgb, var(--text) 18%, transparent)) bottom / 100% .6rem no-repeat scroll; }
 .shop-type-preview-body h3:focus { outline: none; }
 .shop-type-list { margin-block: .25rem .75rem; padding-inline-start: 1.25rem; overflow-wrap: anywhere; }
 .shop-type-values { border: 0; padding: 0; margin-block: .5rem; min-inline-size: 0; }
@@ -8755,4 +8911,14 @@ input[data-scanned] { direction: ltr; text-overflow: ellipsis; }
 @media (max-width: 480px) {
   .payee-manage-row > * { flex: 1 1 100%; }
   .payee-manage-correct .btn, .payee-manage-remove .btn { flex: 1 1 100%; }
+}
+
+/* ut-docs#7469: optional premises address in the Locations edit dialog. */
+.location-address-fields { border: 0; border-block-start: 1px solid var(--border); margin: .75rem 0 0; padding: .5rem 0 0; display: flex; flex-direction: column; gap: .75rem; }
+.location-address-fields legend { padding-inline: 0; font-weight: 600; }
+.location-address-row { display: grid; grid-template-columns: minmax(7rem, 1fr) 2fr; gap: .75rem; }
+.location-address { max-inline-size: 22rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 600px) {
+  .location-address-row { grid-template-columns: 1fr; }
+  .location-address-col { display: none; }
 }

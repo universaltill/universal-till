@@ -55,6 +55,7 @@ func TestRun_BootFailureServesRecoveryModeThenRecoversOnRetry(t *testing.T) {
 	dbPath := filepath.Join(dataDir, "unitill-pos.db")
 
 	// A real, fully-migrated database to corrupt — not a hand-built fixture.
+	seedMigratedDB(t, dataDir) // ut-docs#7275: boot, not migration, is under test
 	seed, err := db.Open(dbPath)
 	if err != nil {
 		t.Fatalf("seed Open: %v", err)

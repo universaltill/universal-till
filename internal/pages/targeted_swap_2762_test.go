@@ -17,7 +17,7 @@ func TestUsersShiftsSwapRegionNotReload(t *testing.T) {
 	}{
 		// ut-docs#3325: the calls live in web/public/inline-actions.js's
 		// refresh-region / elevation-done steps (pinned below).
-		{"web/ui/pages/users.html", []string{`data-ut-refresh="#users-list"`, `id="users-list"`, "ut-ok refresh-region"}},
+		{"web/ui/pages/users.html", []string{`data-ut-refresh="#users-region"`, `id="users-region"`, "ut-ok refresh-region"}},
 		{"web/ui/pages/shifts.html", []string{`<div id="shifts-page" data-ut-refresh="#shifts-page">`, "ok refresh-region"}},
 		{"web/ui/partials/elevation_prompt.html", []string{`data-after-request="elevation-done"`}},
 	}

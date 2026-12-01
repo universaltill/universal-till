@@ -23,6 +23,7 @@ func TestRun_AdoptsPrinterCharsetDefaultOnBoot(t *testing.T) {
 	// A till already in the field: set up as a German EUR shop, with the
 	// printer configured at some point, so "utf8" is stored explicitly and
 	// the read-time default can never fire for it.
+	seedMigratedDB(t, dataDir) // ut-docs#7275: boot, not migration, is under test
 	seed, err := db.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open seed db: %v", err)

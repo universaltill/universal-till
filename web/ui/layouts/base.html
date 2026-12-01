@@ -3,7 +3,7 @@
 {{- /* ADR-0119 (ut-docs#2859): the ONE effects-level gate -- exactly one
      fx-full|fx-balanced|fx-light class, the resolved level (never auto).
      Core CSS/JS and theme/layout plugins gate costly paint and motion on it. */}}
-<html lang="{{ locale }}" dir="{{ dir }}" class="fx-{{ fxlevel }}" style="--ui-scale: {{ uiscale }}"{{ if browserprintoff }} data-browser-print="off"{{ end }}>
+<html lang="{{ locale }}" dir="{{ dir }}" class="fx-{{ fxlevel }}" style="--ui-scale: {{ uiscale }}"{{ if browserprintoff }} data-browser-print="off"{{ end }}{{ if zoomext }} data-zoom-ext="on"{{ end }}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -889,7 +889,7 @@
          nav in the DOM so its Open/Acknowledge are the first keyboard stops,
          as they are the first thing on screen (the rail is position: fixed,
          so the visual placement is the same either way). */}}
-    <div id="notices-strip" class="notices-strip-mount" aria-live="polite" hx-preserve hx-swap="innerHTML" hx-get="/notices/strip" hx-trigger="load, every 30s, notices-changed from:body"></div>
+    {{ if notificationcenter }}<div id="notifications-strip" class="notices-strip-mount" aria-live="polite" hx-preserve hx-swap="innerHTML" hx-get="/notifications/strip" hx-trigger="load, every 30s, notifications-changed from:body"></div>{{ else }}<div id="notices-strip" class="notices-strip-mount" aria-live="polite" hx-preserve hx-swap="innerHTML" hx-get="/notices/strip" hx-trigger="load, every 30s, notices-changed from:body"></div>{{ end }}
     {{ template "nav" . }}
     <!-- ut-docs#1551: nav-level dismissible notice for a pending pairing
          request -- a sibling of <nav>/<main>, not squeezed into the icon
@@ -1138,6 +1138,13 @@
            (ut-docs#3079). Same hx-preserve + innerHTML pattern as
            #sb-main-till-mount. Never a modal, never a sale gate. */}}
       {{ if allowed "settings" }}<span id="sb-subscription-mount" hx-preserve hx-get="/ui/subscription-chip" hx-trigger="load, every 60s, ut-subscription-changed from:body"></span>{{ end }}
+      {{/* ut-docs#7452 (ADR-0162 §5): "N offline changes replaced" chip — the
+           cloud's row replaced this till's uploaded catalogue edits. Filled
+           by GET /ui/catalog-sync-chip on load and every 60 s; empty body
+           unless the till holds a count (hidden after 7 days or ✕). Managers
+           only, same hx-preserve + innerHTML pattern as
+           #sb-subscription-mount. Never a modal, never a sale gate. */}}
+      {{ if allowed "settings" }}<span id="sb-catalog-sync-mount" hx-preserve hx-get="/ui/catalog-sync-chip" hx-trigger="load, every 60s"></span>{{ end }}
       {{/* ut-docs#3079: the three admin links below (/settings#registration,
            /plugins) render only for a viewer who can open their target —
            `allowed` is bound per request (httpx.withHelpHref) to the same
@@ -1269,7 +1276,7 @@
            the till registers only after the notice was shown. -->
       <a class="sb-item sb-registration-notice" href="/settings#settings-privacy" data-testid="sb-registration-notice"><span class="btn-ico" aria-hidden="true">{{ icon "notice-info" }}</span> {{ T "registration.notice.prompt" }}</a>
       {{ end }}{{ end }}
-      {{ with releasenoticeversion }}{{ if allowed "settings" }}
+      {{ with releasenoticeversion }}{{ if and (allowed "settings") (not notificationcenter) }}
       <!-- ut-docs#3091: once after an update — a non-blocking notice, never a
            modal. The customer-facing self-order kiosk pages never include this
            layout, so a customer never sees it; `allowed "settings"` keeps it
@@ -1685,7 +1692,7 @@
          Closes by hiding (✕ or Esc inside it), never removing, so a
          running plugin job keeps polling and the view can be shown again.
          data-ut-no-scrim: the sale underneath stays usable (ut-docs#2873). */}}
-    <section id="plugin-overlay" class="plugin-overlay" data-testid="plugin-overlay" data-ut-no-scrim
+    <section id="plugin-overlay" class="plugin-overlay" data-testid="plugin-overlay" data-ut-no-scrim data-ut-overlay
              role="dialog" aria-modal="false" aria-labelledby="plugin-overlay-title" hidden>
       <div class="plugin-overlay-head">
         <h2 id="plugin-overlay-title"></h2>

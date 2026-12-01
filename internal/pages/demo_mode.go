@@ -156,6 +156,9 @@ func writeDemoRefusal(w http.ResponseWriter, r *http.Request, status int) {
 // demoDeniedRoutes are refused in the demo whatever the allow-list says
 // (ADR-0113 §1.5). Exact mux patterns, grouped by why.
 var demoDeniedRoutes = map[string]bool{
+	// ut-docs#7452: clears the till-local catalogue-conflict tally; a demo till
+	// never uploads, so there is nothing to dismiss.
+	"POST /api/catalog-sync-chip/dismiss": true,
 	// ut-docs#7247: creates a payee users row (identity write, audited): a public
 	// demo visitor never mints users.
 	"POST /api/reports/tips-payees": true,
@@ -164,8 +167,9 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/reports/tips-payees/{id}/name":   true,
 	"POST /api/reports/tips-payees/{id}/remove": true,
 	// ut-docs#6955: network access of the host machine, not a demo concern.
-	"GET /ui/settings/lan-access":   true,
-	"POST /api/settings/lan-access": true,
+	"GET /ui/settings/lan-access":      true,
+	"POST /api/settings/notifications": true, // ADR-0193: the notification centre's dark switch is a settings write
+	"POST /api/settings/lan-access":    true,
 	// ADR-0228 (ut-docs#7327): the Android switch's one-time notice, same.
 	"POST /api/settings/lan-access/notice-dismiss": true,
 	// ADR-0228 Decision 4: the keep-awake card and its battery-settings action.
@@ -242,6 +246,19 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /notices/{id}/dismiss": true,
 	"POST /notices/{id}/ack":     true,
 	"POST /api/settings/notices": true,
+	// ADR-0193 (ut-docs#6385): the notification centre (page, polls, row
+	// actions); the dark switch itself is a write and stays refused in demo.
+	"GET /notifications":               true,
+	"GET /notifications/bell":          true,
+	"GET /notifications/strip":         true,
+	"GET /notifications/toast":         true,
+	"GET /notifications/{id}/row":      true,
+	"GET /notifications/{id}/detail":   true,
+	"POST /notifications/{id}/read":    true,
+	"POST /notifications/{id}/dismiss": true,
+	"POST /notifications/{id}/undo":    true,
+	"POST /notifications/{id}/ack":     true,
+	"POST /notifications/read-all":     true,
 	// Plugins: install, update, side-load, rollback, enable/disable, trust and
 	// permission grants, the plugin store, plugin-owned
 	// pages/settings/actions (plugin settings can take endpoints) and the
@@ -280,7 +297,10 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/plugins/{id}/settings/{key}/options":   true,
 	"POST /api/plugins/{id}/uninstall":                true,
 	"POST /api/plugins/{id}/update":                   true,
-	"POST /plugins/restored-secrets/dismiss":          true, // writes the restore-scan marker; a demo till never restores
+
+	// Test connection makes the plugin run and reach out (ut-docs#5961).
+	"POST /api/plugins/{id}/settings/tests/{test}/run": true,
+	"POST /plugins/restored-secrets/dismiss":           true, // writes the restore-scan marker; a demo till never restores
 	// Shop type: saving it re-lays-out the menu and seeds apply-once defaults
 	// from the shop-type template (ADR-0190) — a persistent shop change a
 	// demo till never makes, so always denied (ADR-0113 §1.5).
@@ -369,6 +389,7 @@ var demoDeniedRoutes = map[string]bool{
 	"GET /api/sync/link":                           true,
 	"GET /api/sync/orders":                         true,
 	"GET /api/sync/orders/stream":                  true,
+	"GET /api/sync/receipts":                       true, // ut-docs#3707
 	"GET /api/sync/pair-requests":                  true,
 	"GET /api/pairings/stream":                     true,
 	"GET /api/sync/pair-requests/{id}":             true,
@@ -666,6 +687,7 @@ var demoAllowedRoutes = map[string]bool{
 	"GET /ui/slot/{slot}":                  true, // ut-docs#3872: core pages' content-slot placeholders; a demo installs no plugins, so it answers empty (panel actions post to /plugin/..., denied above)
 	"GET /ui/slot/{slot}/{plugin}/{entry}": true, // ut-docs#3946: one Settings plugin section's panel; read-only like the route above, and 404 in a demo (no plugins installed)
 	"GET /ui/report-archive-chip":          true,
+	"GET /ui/catalog-sync-chip":            true, // ut-docs#7452; local read, empty (a demo never uploads); the dismiss POST is not listed
 	"GET /ui/subscription-chip":            true, // ut-docs#2569, beside GET /api/entitlement
 	"GET /ui/sync-chip":                    true,
 	// Catalogue browse and edit, Designer, buttons, categories, modifiers,

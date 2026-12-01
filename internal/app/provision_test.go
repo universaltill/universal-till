@@ -240,8 +240,8 @@ func TestRetryOnError_NeverSleepsAfterTheFinalAttempt(t *testing.T) {
 // TestOpenWithRetry_SucceedsFirstTryAgainstAnAlreadyMigratedDatabase is a
 // real-database sanity check for openWithRetry's happy path (the
 // overwhelmingly common case — no race, nothing to retry): a second
-// db.Open against a database unitill-pos.service (simulated here by a
-// first, real db.Open) already fully migrated must succeed on the very
+// db.Open against a database unitill-pos.service (simulated here by the
+// seeded migrated template plus a first, real db.Open) already fully migrated must succeed on the very
 // first attempt, migrate() applying nothing. The actual ut-docs#1094
 // migration RACE this retry exists for (two connections both reading
 // migrate()'s unprotected "current version" before either commits, so the
@@ -254,7 +254,9 @@ func TestRetryOnError_NeverSleepsAfterTheFinalAttempt(t *testing.T) {
 // surfaces, sleep timing) generically and deterministically instead —
 // openWithRetry itself is a thin, direct wrapper around it plus db.Open.
 func TestOpenWithRetry_SucceedsFirstTryAgainstAnAlreadyMigratedDatabase(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "unitill-pos.db")
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "unitill-pos.db")
+	seedMigratedDB(t, dir) // ut-docs#7275: stands in for the service's completed migration
 
 	first, err := db.Open(dbPath)
 	if err != nil {

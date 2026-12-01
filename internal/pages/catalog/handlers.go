@@ -879,6 +879,7 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 		data := map[string]any{
 			"title":                 httpx.T(httpx.RequestLocale(r), headingKey),
 			"HeadingKey":            headingKey,
+			"AddBtnNeutral":         addBtnNeutral(httpx.RequestLocale(r)),
 			"menuItems":             d.MenuSnapshot(),
 			"theme":                 d.ResolvedTheme(r),
 			"Rows":                  buildCatalogRows(items, barcodes, variants, thumbnails, icons, currentPrices, updatedAts),
@@ -3381,4 +3382,18 @@ func missingFilterKey(mask int) string {
 		return "catalog.missing.category"
 	}
 	return "catalog.missing.several"
+}
+
+// useNeutralAddBtn is the pure rule behind addBtnNeutral (ut-docs#7606).
+func useNeutralAddBtn(hasNeutral, hasLegacy bool) bool {
+	return hasNeutral || !hasLegacy
+}
+
+// addBtnNeutral: the add button's name is the neutral "Add"; a locale that
+// translated only the legacy "Add item" keeps its own words until Weblate
+// translates the neutral key (pattern: pluginDataReason). ut-docs#7606.
+func addBtnNeutral(locale string) bool {
+	_, hasNeutral := httpx.TExact(locale, "catalog.add_btn")
+	_, hasLegacy := httpx.TExact(locale, "catalog.add_item_btn")
+	return useNeutralAddBtn(hasNeutral, hasLegacy)
 }

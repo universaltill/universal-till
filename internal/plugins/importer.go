@@ -29,7 +29,7 @@ type ImportRequest struct {
 	FilePath      string       // Path to the plugin archive file
 	Format        ImportFormat // Archive format (zip or tar.gz)
 	MaxSizeBytes  int64        // Maximum allowed archive size
-	TrustLevel    string       // Trust level to assign (untrusted, trusted, verified)
+	TrustLevel    string       // Trust level to assign (untrusted or verified; "trusted" is marketplace-only, ut-docs#7056)
 	Uploader      string       // User/actor performing the import
 	SkipSignature bool         // Skip signature verification; honoured only in a -tags devplugins build (ADR-0158)
 }
