@@ -123,6 +123,9 @@ func TestSellScreenCache_KeysAreSeparate(t *testing.T) {
 	k.BrowsingMode = "strip_overflow"
 	variants["browsing mode"] = k
 	k = base
+	k.Centre = true // ADR-0193: the toast mount id differs with the centre on
+	variants["notification centre"] = k
+	k = base
 	k.Route = "category"
 	k.Param = "cat-1"
 	variants["category cat-1"] = k
