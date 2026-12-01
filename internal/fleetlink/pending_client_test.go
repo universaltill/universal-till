@@ -362,6 +362,11 @@ func TestPendingClient_F8_CancelEndsPromptlyAnywhere(t *testing.T) {
 		if r.End != PendingStopped || time.Since(start) > time.Second {
 			t.Fatalf("%s: %+v after %v", name, r, time.Since(start))
 		}
+		// Close the server now, not in t.Cleanup: its goroutines count in
+		// the settle check below.
+		e.hub.Close()
+		e.srv.CloseClientConnections()
+		e.srv.Close()
 	}
 	settleGoroutines(t, base+2, "pending client")
 }
@@ -402,4 +407,23 @@ func TestPendingClient_F10_FullJitterBounds(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+// A protocol end must not wait on a close handshake the main till never
+// answers (review 2026-11-04 finding 1): the watch returns at once.
+func TestPendingClient_F11_ProtocolEndDoesNotWaitForCloseHandshake(t *testing.T) {
+	done := make(chan struct{})
+	e := rawPendingServer(t, func(ctx context.Context, c *websocket.Conn, _ int) {
+		_ = c.Write(ctx, websocket.MessageBinary, []byte("binary")) // a non-text frame: the reader has ended, nothing else tears the conn down
+		select {                                                    // never read again, so the close frame is never answered
+		case <-done:
+		case <-ctx.Done():
+		}
+	})
+	t.Cleanup(func() { close(done) })
+	start := time.Now()
+	r := gotResult(t, watchAsync(context.Background(), e.target(0, ""), fastPending()))
+	if r.End != PendingRefused || time.Since(start) > time.Second {
+		t.Fatalf("result %+v after %v, want refused well under the 5 s close handshake", r, time.Since(start))
+	}
 }

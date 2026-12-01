@@ -136,7 +136,14 @@ func runPending(ctx context.Context, conn Conn, cfg Config) (status string, code
 	closeWith := CloseShutdown
 	defer func() {
 		cancel()
-		conn.Close(closeWith, "")
+		// A protocol end is never worth a close handshake: it can wait up to
+		// 5 s on a peer that never answers, ignores ctx, and stop() waits on
+		// it under rp.mu. Drop the connection instead.
+		if cn, ok := conn.(interface{ CloseNow() }); ok && closeWith == CloseProtocol {
+			cn.CloseNow()
+		} else {
+			conn.Close(closeWith, "")
+		}
 		<-readerDone
 	}()
 
@@ -195,6 +202,9 @@ func runPending(ctx context.Context, conn Conn, cfg Config) (status string, code
 			switch env.Type {
 			case TypePing:
 				if len(env.ID) > maxPendingIDLen {
+					// Dropped without a pong: an oversized id is never echoed
+					// back (it would be a write amplifier); the main till's
+					// liveness check just sees no pong for this one ping.
 					continue
 				}
 				if pm, merr := newMessage("pc-pong", TypePong, env.ID, nil); merr == nil && !write(pm) {

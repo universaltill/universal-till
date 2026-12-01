@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -502,7 +503,7 @@ func pairStartHandler(d *common.Deps, rp *replicaPairing, client *http.Client, g
 				PendingLink bool   `json:"pending_link"`
 			} `json:"data"`
 		}
-		if json.NewDecoder(resp.Body).Decode(&out) != nil || out.Data.ID == "" {
+		if json.NewDecoder(resp.Body).Decode(&out) != nil || !validPairRequestID(out.Data.ID) {
 			pairWaitView(w, r, statusURL, "error", "", "", httpx.T(locale, "tills.pairing.error.unexpected_response"))
 			return
 		}
@@ -530,6 +531,13 @@ func pairStartHandler(d *common.Deps, rp *replicaPairing, client *http.Client, g
 		pairWaitWaiting(w, r, statusURL, state, false)
 	}
 }
+
+// pairRequestIDRe bounds the main till's request id before it is used as a
+// header value and a path segment. The main till issues a UUID
+// (data.PairingRepo.CreatePendingRequestForDevice).
+var pairRequestIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+
+func validPairRequestID(id string) bool { return pairRequestIDRe.MatchString(id) }
 
 // pairStatusHandler is polled by the waiting fragment itself
 // (hx-trigger="every 1s" with a live pending link, else 15s, pointing back at this handler's own statusURL)

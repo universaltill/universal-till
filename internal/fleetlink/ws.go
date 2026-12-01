@@ -77,6 +77,10 @@ func (w wsConn) Close(code CloseCode, reason string) {
 	_ = w.c.Close(websocket.StatusCode(code), reason)
 }
 
+// CloseNow drops the connection without the close handshake (which can wait
+// up to 5 s on a peer that never answers and ignores any ctx).
+func (w wsConn) CloseNow() { _ = w.c.CloseNow() }
+
 // DialError is a link upgrade the main till refused with an HTTP status
 // (the request reached it, so this is not a transport failure).
 type DialError struct {

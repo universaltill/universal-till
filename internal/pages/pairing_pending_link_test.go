@@ -3,6 +3,7 @@ package pages
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"html"
 	"net/http"
 	"net/http/httptest"
@@ -21,6 +22,7 @@ import (
 	"github.com/universaltill/universal-till/internal/fleetlink"
 	"github.com/universaltill/universal-till/internal/lantls"
 	"github.com/universaltill/universal-till/internal/logging"
+	"github.com/universaltill/universal-till/internal/pages/common"
 )
 
 // The joining till's side of the pending link (ADR-0114 amendment
@@ -168,12 +170,18 @@ func waitCh(t *testing.T, ch <-chan struct{}, what string) {
 // middleware.
 func newJoiner(t *testing.T) http.Handler {
 	t.Helper()
+	h, _ := newJoinerDeps(t)
+	return h
+}
+
+func newJoinerDeps(t *testing.T) (http.Handler, *common.Deps) {
+	t.Helper()
 	replica, _ := newSyncDepsWithPath(t, "replica.db")
 	rsvc := auth.NewService(replica.Db)
 	replica.AuthSvc = rsvc
 	rmux := http.NewServeMux()
 	registerPairingJoinAPIT(t, rmux, replica)
-	return auth.Middleware(rmux, rsvc)
+	return auth.Middleware(rmux, rsvc), replica
 }
 
 func pairStartVia(t *testing.T, rh http.Handler, base, tillID string) string {
@@ -348,25 +356,31 @@ func TestPendingJoin_P7_LinkBlockedFallsBackToFifteenSecondPoll(t *testing.T) {
 type fakeMain struct {
 	base   string
 	status atomic.Int32 // answer to the per-id GET (404 default)
+	id     string       // the pending request id it issues ("fake-1" default)
+	body   atomic.Value // string: the per-id GET's body (empty default)
 	log    callLog
 }
 
 func newFakeMain(t *testing.T, tlsOn, pendingLink bool) *fakeMain {
 	t.Helper()
-	fm := &fakeMain{}
+	fm := &fakeMain{id: "fake-1"}
 	fm.status.Store(http.StatusNotFound)
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/api/sync/pair-request":
 			w.Header().Set("Content-Type", "application/json")
+			idJSON, _ := json.Marshal(fm.id)
 			if pendingLink {
-				_, _ = w.Write([]byte(`{"data":{"id":"fake-1","pending_link":true},"error":null}`))
+				_, _ = w.Write([]byte(`{"data":{"id":` + string(idJSON) + `,"pending_link":true},"error":null}`))
 			} else {
-				_, _ = w.Write([]byte(`{"data":{"id":"fake-1"},"error":null}`))
+				_, _ = w.Write([]byte(`{"data":{"id":` + string(idJSON) + `},"error":null}`))
 			}
 		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/sync/pair-requests/"):
 			fm.log.add(seenCall{r.Method, r.URL.Path, r.URL.RawQuery, r.Header.Get(fleetlink.HeaderPairRequestSecret)})
 			w.WriteHeader(int(fm.status.Load()))
+			if b, _ := fm.body.Load().(string); b != "" {
+				_, _ = w.Write([]byte(b))
+			}
 		default:
 			http.NotFound(w, r)
 		}
@@ -763,5 +777,75 @@ func TestPendingJoin_P12_TemplateIntervals(t *testing.T) {
 		if strings.Contains(b, "every 1s") || (st == "error") != strings.Contains(b, `every 15s`) {
 			t.Fatalf("%s: %s", st, b)
 		}
+	}
+}
+
+// Review 2026-11-04 finding 2: the main till's request id becomes a header
+// value and a path segment, so an unsafe one starts no link and no attempt.
+func TestPendingJoin_P14_UnsafeRequestIDStartsNoLink(t *testing.T) {
+	seams(t)
+	rh := newJoiner(t)
+	calls := fakeWatch(t, holdUp)
+	fm := newFakeMain(t, true, true)
+	for name, id := range map[string]string{
+		"crlf":     "abc\r\nX-Evil: 1",
+		"slash":    "a/b",
+		"dots":     "../x",
+		"space":    "a b",
+		"too long": strings.Repeat("a", 129),
+	} {
+		fm.id = id
+		body := pairStartVia(t, rh, fm.base, "till-x")
+		if calls.Load() != 0 || strings.Contains(body, "hx-trigger") {
+			t.Fatalf("%s: watch started %d or a waiting render: %s", name, calls.Load(), body)
+		}
+		if g := fm.log.perID(); len(g) != 0 {
+			t.Fatalf("%s: per-id GET sent: %+v", name, g)
+		}
+		if st := pollStatus(t, rh, ""); strings.Contains(st.Body.String(), "hx-trigger") && !strings.Contains(st.Body.String(), "error") {
+			t.Fatalf("%s: a waiting attempt exists: %s", name, st.Body)
+		}
+	}
+}
+
+// Review 2026-11-04 finding 3: every error branch of pairStatusHandler
+// leaves a terminal attempt, so each must stop the pending watch.
+func TestPendingJoin_P15_PairStatusErrorBranchesStopTheWatch(t *testing.T) {
+	const token = `{"data":{"token":"tok-1"},"error":null}`
+	cases := []struct {
+		name   string
+		status int
+		body   string
+		sale   bool
+	}{
+		{"upstream status not 200", http.StatusInternalServerError, "", false},
+		{"bad body", http.StatusOK, "not json", false},
+		{"has sales", http.StatusOK, token, true},
+		{"completeJoin error", http.StatusOK, token, false}, // the stub has no /api/sync/enroll
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			shift := joinClock(t)
+			seams(t)
+			ended := make(chan struct{})
+			fakeWatch(t, func(ctx context.Context, o fleetlink.PendingOptions) fleetlink.PendingResult {
+				defer close(ended)
+				return holdUp(ctx, o)
+			})
+			fm := newFakeMain(t, true, true)
+			fm.status.Store(int32(c.status))
+			fm.body.Store(c.body)
+			rh, dp := newJoinerDeps(t)
+			pairStartVia(t, rh, fm.base, "till-x")
+			if c.sale {
+				seedCompletedSaleForStatus(t, dp.Db, "sale-5330")
+			}
+			shift(pairUpstreamLinked + time.Second) // link up: the safety-net ask is due
+			rec := pollStatus(t, rh, "")
+			if len(fm.log.perID()) != 1 || !strings.Contains(rec.Body.String(), "Pairing failed") {
+				t.Fatalf("branch not reached (per-id GETs %d): %s", len(fm.log.perID()), rec.Body)
+			}
+			waitCh(t, ended, "watch stopped by the error branch")
+		})
 	}
 }

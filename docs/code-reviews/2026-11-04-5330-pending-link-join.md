@@ -1,10 +1,9 @@
 # Review: pending link, joining-till side (ut-docs#5330, slice B2)
 
-Status: **reviewed: ship after fixes. The fixes are not done yet.** The card hit its
-complexity:hard budget (150 min) after the review and before the fix-up
-pass. The open findings are listed under "Required before merge" and the card
-waits in Admin Review (`budget-exceeded`). Part of ut-docs#5330; this branch
-must not close the card until those fixes land.
+Status: **reviewed, fixes done and re-reviewed (round 2, 2026-12-01): ship.**
+Round 1 (2026-11-04) found findings 1–4 and the F8 test bug; the card then hit
+its budget. The owner granted more budget (2026-11-29) and round 2 below
+closes all five.
 
 ## What the change does
 - `internal/fleetlink`:
@@ -102,3 +101,63 @@ rendered change); reference/ADR updated (ADR-0114 item 10 + Rollout status,
 architecture/lan-sync.md, ut-docs branch docs/5330-pending-link-joiner);
 en.json keys n/a (none added); README n/a (no claim changed); language packs
 n/a (no keys).
+
+## Round 2 — 2026-12-01 (fixes; Sonnet wrote them, Opus reviewed, Sonnet tested)
+
+**Merge of main.** The branch's 2026-11-21 merge carried a pre-rewrite copy of
+`main` (870 commits not on `main`), so a plain merge conflicted in ~280 files.
+Merge commit `c8a60174` takes current `main` and replays only the branch's own
+change. Four conflicts were resolved by hand:
+- the `pairing_join.go` imports;
+- two test helpers, now `registerPairingJoinAPIT` plus `main`'s `registerTillsTabs`;
+- the en `multitill.md` step 3 sentence, added to `main`'s reworded paragraph.
+
+The ar/de/fa/tr help edits were dropped, because translations come from Weblate
+(ADR-0160). One new `main` test call site was moved to `registerPairingJoinAPIT`.
+
+**Fixes**
+1. **Finding 1:** `runPending` calls the new `wsConn.CloseNow()` on a protocol
+   end. Test: `TestPendingClient_F11_ProtocolEndDoesNotWaitForCloseHandshake`
+   failed at 5.006 s before the fix and passes after.
+2. **Finding 2:** `validPairRequestID` (`^[A-Za-z0-9_-]{1,128}$`) is checked at
+   pair-start, the only place the id is assigned. An invalid id takes the
+   `unexpected_response` branch, with no link and no attempt. Test:
+   `TestPendingJoin_P14_UnsafeRequestIDStartsNoLink` covers CRLF, slash, `..`,
+   space and 129 characters. It failed before the fix.
+3. **Finding 3:** `TestPendingJoin_P15_PairStatusErrorBranchesStopTheWatch`
+   covers all four branches. The code already called `rp.finish`, so only the
+   test is new.
+4. **Finding 4:** a comment where an oversized ping id is dropped.
+5. **F8:** each env is closed before `settleGoroutines`. It passed 15 of 15 runs
+   under `-race`.
+
+**Review (Opus, independent): ship.** All five items are closed, with no
+regression and no new security issue on the auth-exempt path. On every path,
+`stop()` under `rp.mu` returns once its ctx cancel takes effect. The regex
+accepts the main till's `uuid.NewString()` ids. The reviewer reverted each fix
+via `go test -overlay`, and F11, P14 and each P15 subtest failed.
+
+The reviewer's nits are accepted and left open; they are test-only:
+- the P15 has-sales case doesn't assert the has-sales text;
+- P14 has no UUID-accepted case and no 128/129 boundary pair;
+- `fakeMain.id` should be atomic for consistency.
+
+**Tester (Sonnet, separate agent)**
+- Mutations: F11, P14 and P15 each caught their mutation. P15 catches its
+  mutation by hanging until the watch-stop timeout, not with an assertion.
+- Real two-binary run (the round-1 gap, now closed): a seeded main till plus a
+  fresh joining till on 127.0.0.1, with TLS on the same port.
+  - `POST /api/setup/pair-start` rendered the wait screen polling `every 1s`,
+    so the pending link is up.
+  - After `POST …/approve` on the main till, the joiner left "Waiting for
+    approval" in **0.19 s and 0.10 s** (two runs) and showed "✓ Joined".
+
+**Gates (local)**
+- gofmt, `go build ./...` and `go vet` on fleetlink and pages: clean.
+- `go test -race` on fleetlink: passes.
+- `-race -run 'Pending|Pair|Join' ./internal/pages/`: 416 of 417 pass.
+- The one failure is `TestSetupGBJoin_AutoInstallsEligibleTaxPlugin`. It also
+  fails under `-race` on a clean `origin/main` worktree in this sandbox, so it
+  predates this change; it passes without `-race` on the branch.
+- `guard-docs-shots.sh`: passes; the manifest was regenerated.
+- The full suite and guards run in CI.
