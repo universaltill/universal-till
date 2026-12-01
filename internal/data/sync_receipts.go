@@ -87,7 +87,7 @@ func (r *POSRepo) listTodayReceiptsForSync(ctx context.Context, businessDate str
 	if businessDate != "" && businessDate != date {
 		return nil, false, ErrSyncReceiptsDate
 	}
-	rows, err := r.listReceiptViewRows(ctx, date, from, to, 0, maxRows+1, true)
+	rows, err := r.ListReceiptViewRows(ctx, date, from, to, 0, maxRows+1, true)
 	if err != nil {
 		return nil, false, err
 	}

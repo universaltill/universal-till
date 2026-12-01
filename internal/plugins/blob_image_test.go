@@ -138,3 +138,23 @@ func TestValidBlobName_Exported_3957(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenBlobImageRefusesSymlinkedBlobsDir_7241(t *testing.T) {
+	root := blobImageRoot(t)
+	target := t.TempDir()
+	if err := os.WriteFile(filepath.Join(target, "a.png"), pngHead, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "plugin-data", "com.test.a"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(root, "plugin-data", "com.test.a", "blobs")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if f, _, _, err := OpenBlobImage("com.test.a", "a.png", 2048); !errors.Is(err, ErrBlobNotFound) {
+		if f != nil {
+			_ = f.Close()
+		}
+		t.Fatalf("err = %v, want ErrBlobNotFound", err)
+	}
+}
