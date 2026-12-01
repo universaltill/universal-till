@@ -211,3 +211,201 @@ func TestSalesReceiptsViewArgs(t *testing.T) {
 		}
 	}
 }
+
+// receiptsNewestFixture is a fresh till for the newest_first tests
+// (ut-docs#7271): the clock stands at 12 March 2031 12:00 local, the business
+// day starts at dayStart, and sale adds one completed sale at a stored
+// created_at. run answers the view's rows for the given arguments, raw its
+// JSON bytes.
+type receiptsNewestFixture struct {
+	t   *testing.T
+	dbo *db.DB
+	v   CoreView
+}
+
+func newReceiptsNewestFixture(t *testing.T, dayStart string) *receiptsNewestFixture {
+	t.Helper()
+	dbo, err := db.Open(testsupport.MigratedDBFile(t, "receipts-newest.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { dbo.Close() })
+	prev := coreViewNow
+	coreViewNow = func() time.Time { return time.Date(2031, 3, 12, 12, 0, 0, 0, time.Local) }
+	t.Cleanup(func() { coreViewNow = prev })
+	if err := NewSettingsRepo(dbo.DB).Set(context.Background(), "reports.business_day_start", dayStart); err != nil {
+		t.Fatal(err)
+	}
+	v, ok := LookupCoreView("sales.receipts.v1")
+	if !ok {
+		t.Fatal("sales.receipts.v1 not registered")
+	}
+	return &receiptsNewestFixture{t: t, dbo: dbo, v: v}
+}
+
+// stored is created_at as the till stores it: UTC, "YYYY-MM-DD HH:MM:SS".
+func (f *receiptsNewestFixture) stored(day, h, mi int) string {
+	return time.Date(2031, 3, day, h, mi, 0, 0, time.Local).UTC().Format("2006-01-02 15:04:05")
+}
+
+func (f *receiptsNewestFixture) sale(id, createdAt string) {
+	f.t.Helper()
+	mustExec(f.t, f.dbo, `INSERT INTO sales(id, receipt_no, status, sale_type, till_id, currency,
+		subtotal, discount_total, tax_total, total, created_at) VALUES(?, ?, 'completed', 'sale', 'till-a', 'GBP', 0, 0, 0, 0, ?)`,
+		id, "R-"+id, createdAt)
+}
+
+func (f *receiptsNewestFixture) raw(rawArgs string) string {
+	f.t.Helper()
+	args, err := f.v.ParseArgs([]byte(rawArgs))
+	if err != nil {
+		f.t.Fatalf("ParseArgs(%s): %v", rawArgs, err)
+	}
+	out, err := RunCoreView(context.Background(), f.dbo.DB, f.v, args, CoreViewMaxResult)
+	if err != nil {
+		f.t.Fatalf("run %s: %v", rawArgs, err)
+	}
+	return string(out)
+}
+
+func (f *receiptsNewestFixture) rows(rawArgs string) []ReceiptViewRow {
+	f.t.Helper()
+	var rows []ReceiptViewRow
+	out := f.raw(rawArgs)
+	if err := json.Unmarshal([]byte(out), &rows); err != nil {
+		f.t.Fatalf("%s: %v", out, err)
+	}
+	return rows
+}
+
+func (f *receiptsNewestFixture) ids(rawArgs string) string {
+	f.t.Helper()
+	s := ""
+	for _, r := range f.rows(rawArgs) {
+		s += r.ID + " "
+	}
+	return s
+}
+
+// ut-docs#7271: a caller that never sends newest_first, or sends 0, gets
+// today's order — oldest first — byte for byte.
+func TestSalesReceiptsView_DefaultOrderUnchanged(t *testing.T) {
+	f := newReceiptsNewestFixture(t, "04:00")
+	f.sale("s1", f.stored(12, 4, 0))
+	f.sale("s2", f.stored(12, 9, 0))
+	f.sale("s-rfc", time.Date(2031, 3, 12, 10, 0, 0, 0, time.Local).UTC().Format(time.RFC3339))
+	f.sale("s5", f.stored(12, 11, 0))
+
+	const want = "s1 s2 s-rfc s5 "
+	if got := f.ids(`{}`); got != want {
+		t.Fatalf("no newest_first = %q, want %q (oldest first)", got, want)
+	}
+	if got := f.ids(`{"newest_first":0}`); got != want {
+		t.Fatalf("newest_first 0 = %q, want %q (oldest first)", got, want)
+	}
+	if absent, zero := f.raw(`{}`), f.raw(`{"newest_first":0}`); absent != zero {
+		t.Fatalf("newest_first 0 changed the bytes:\n absent %s\n zero   %s", absent, zero)
+	}
+	if args, _ := f.v.ParseArgs(nil); args["newest_first"] != 0 {
+		t.Fatalf("default newest_first = %d, want 0", args["newest_first"])
+	}
+}
+
+func TestSalesReceiptsView_NewestFirst(t *testing.T) {
+	f := newReceiptsNewestFixture(t, "00:00")
+	f.sale("a", f.stored(12, 9, 0))
+	f.sale("b", f.stored(12, 12, 0))
+	f.sale("c", f.stored(12, 18, 0))
+	if got, want := f.ids(`{"newest_first":1}`), "c b a "; got != want {
+		t.Fatalf("newest_first 1 = %q, want %q", got, want)
+	}
+}
+
+func TestSalesReceiptsView_NewestFirstPaging(t *testing.T) {
+	f := newReceiptsNewestFixture(t, "00:00")
+	f.sale("a", f.stored(12, 9, 0))
+	f.sale("b", f.stored(12, 12, 0))
+	f.sale("c", f.stored(12, 18, 0))
+	if got, want := f.ids(`{"offset":1,"limit":1,"newest_first":1}`), "b "; got != want {
+		t.Fatalf("offset 1 limit 1 newest_first 1 = %q, want %q (the 12:00 sale)", got, want)
+	}
+}
+
+// Two sales in the same second: the id breaks the tie, also descending, so a
+// page boundary between them neither repeats nor skips a receipt.
+func TestSalesReceiptsView_NewestFirstTieBreak(t *testing.T) {
+	f := newReceiptsNewestFixture(t, "00:00")
+	f.sale("t1", f.stored(12, 9, 0))
+	f.sale("t2", f.stored(12, 9, 0))
+	if got, want := f.ids(`{"newest_first":1}`), "t2 t1 "; got != want {
+		t.Fatalf("tie = %q, want %q", got, want)
+	}
+	if got, want := f.ids(`{"offset":0,"limit":1,"newest_first":1}`), "t2 "; got != want {
+		t.Fatalf("page 1 = %q, want %q", got, want)
+	}
+	if got, want := f.ids(`{"offset":1,"limit":1,"newest_first":1}`), "t1 "; got != want {
+		t.Fatalf("page 2 = %q, want %q", got, want)
+	}
+}
+
+// The RFC3339 and "YYYY-MM-DD HH:MM:SS" forms still sort by time, not text,
+// when reversed.
+func TestSalesReceiptsView_NewestFirstMixedTimestampForms(t *testing.T) {
+	f := newReceiptsNewestFixture(t, "04:00")
+	f.sale("s1", f.stored(12, 4, 0))
+	f.sale("s2", f.stored(12, 9, 0))
+	f.sale("s-rfc", time.Date(2031, 3, 12, 10, 0, 0, 0, time.Local).UTC().Format(time.RFC3339))
+	f.sale("s5", f.stored(12, 11, 0))
+	if got, want := f.ids(`{"newest_first":1}`), "s5 s-rfc s2 s1 "; got != want {
+		t.Fatalf("mixed created_at forms newest first = %q, want %q", got, want)
+	}
+}
+
+func TestSalesReceiptsView_NewestFirstEmptyDayAndDaysAgo(t *testing.T) {
+	f := newReceiptsNewestFixture(t, "00:00")
+	f.sale("y1", f.stored(11, 10, 0))
+	f.sale("y2", f.stored(11, 15, 0))
+	if got, want := f.raw(`{"newest_first":1}`), "[]"; got != want {
+		t.Fatalf("empty day = %s, want %s", got, want)
+	}
+	rows := f.rows(`{"days_ago":1,"newest_first":1}`)
+	const wantDate = "2031-03-11"
+	if len(rows) != 2 || rows[0].ID != "y2" || rows[1].ID != "y1" || rows[0].BusinessDate != wantDate || rows[1].BusinessDate != wantDate {
+		t.Fatalf("days_ago 1 newest first = %+v, want y2 then y1 on %s", rows, wantDate)
+	}
+}
+
+// The window does not move with the order: with a 04:00 day start a 03:30
+// sale belongs to the previous business day whichever way the page is sorted.
+func TestSalesReceiptsView_NewestFirstBusinessDayStart(t *testing.T) {
+	f := newReceiptsNewestFixture(t, "04:00")
+	f.sale("early", f.stored(12, 3, 30))
+	f.sale("m1", f.stored(12, 8, 0))
+	f.sale("m2", f.stored(12, 10, 0))
+	f.sale("prev", f.stored(11, 20, 0))
+	for _, c := range []struct{ args, want string }{
+		{`{}`, "m1 m2 "},
+		{`{"newest_first":1}`, "m2 m1 "},
+		{`{"days_ago":1}`, "prev early "},
+		{`{"days_ago":1,"newest_first":1}`, "early prev "},
+	} {
+		if got := f.ids(c.args); got != c.want {
+			t.Errorf("%s = %q, want %q", c.args, got, c.want)
+		}
+	}
+}
+
+func TestSalesReceiptsViewArgs_NewestFirst(t *testing.T) {
+	v, _ := LookupCoreView("sales.receipts.v1")
+	for raw, want := range map[string]int{`{"newest_first":0}`: 0, `{"newest_first":1}`: 1} {
+		args, err := v.ParseArgs([]byte(raw))
+		if err != nil || args["newest_first"] != want {
+			t.Errorf("ParseArgs(%s) = %v, %v; want newest_first %d", raw, args, err, want)
+		}
+	}
+	for _, raw := range []string{`{"newest_first":2}`, `{"newest_first":-1}`, `{"newest_first":"1"}`, `{"newest_first":true}`, `{"newest_first":1.5}`} {
+		if _, err := v.ParseArgs([]byte(raw)); err == nil {
+			t.Errorf("ParseArgs(%s) accepted, want an error", raw)
+		}
+	}
+}

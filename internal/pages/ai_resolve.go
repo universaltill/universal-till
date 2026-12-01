@@ -10,12 +10,6 @@ import (
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
 
-// AIPluginID is the marketplace AI Assistant plugin (docs:
-// architecture/ai-plugin.md). Its WASM module runs camera identify and "Ask
-// your till" itself (ut-docs#2851); core only reads its image_* settings for
-// host-side background removal (ut-docs#3126).
-const AIPluginID = "com.universaltill.integration-ai"
-
 // cutoutService resolves the background-removal backend per request:
 //  1. Deps.AI when set (tests / explicit injection),
 //  2. the AI plugin's image settings when it is installed + active and
@@ -37,20 +31,20 @@ func cutoutService(ctx context.Context, d *common.Deps) *bgremove.Service {
 // provider/endpoint/model a settings combination resolves to.
 func resolveImageConfig(ctx context.Context, d *common.Deps) bgremove.ImageConfig {
 	repo := data.NewPluginRepo(d.Db)
-	if active, err := repo.PluginActive(ctx, AIPluginID); err == nil && active {
-		if cfg, ok := aiPluginConfig(ctx, repo); ok {
+	if id, ok := activeAIProvider(ctx, repo); ok {
+		if cfg, ok := aiPluginConfig(ctx, repo, id); ok {
 			return cfg
 		}
 	}
 	return bgremove.FromEnv()
 }
 
-// aiPluginConfig reads the AI plugin's image_* settings rows. ok reports
+// aiPluginConfig reads the AI provider plugin (pluginID)'s image_* settings rows. ok reports
 // whether the plugin's settings decide background removal — see
 // aiPluginImageConfig.
-func aiPluginConfig(ctx context.Context, repo *data.PluginRepo) (bgremove.ImageConfig, bool) {
+func aiPluginConfig(ctx context.Context, repo *data.PluginRepo, pluginID string) (bgremove.ImageConfig, bool) {
 	var imageProvider, imageEndpoint, imageModel string
-	if rows, err := repo.ListPluginSettings(ctx, AIPluginID); err == nil {
+	if rows, err := repo.ListPluginSettings(ctx, pluginID); err == nil {
 		for _, row := range rows {
 			var v string
 			if json.Unmarshal([]byte(row.ValueJSON), &v) != nil {

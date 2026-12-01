@@ -25,6 +25,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/db"
 	"github.com/universaltill/universal-till/internal/enroll"
+	"github.com/universaltill/universal-till/internal/handover"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/lanaccess"
 	"github.com/universaltill/universal-till/internal/lanip"
@@ -1251,25 +1252,35 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 			actorID = elev.ApproverID
 		}
 
-		if err := data.NewSettingsRepo(d.Db).PromoteReplica(r.Context()); err != nil {
+		// ut-docs#5074 M6: what this till had sent its main till, read before
+		// the identity (and with it the push cursor) is cleared.
+		// ADR-0234 section 7: the main this till followed until now, read
+		// before the promotion clears the sync identity (its device id when
+		// the till knows it, else its address).
+		followedMain, _, _ := d.Settings.Get(r.Context(), handover.SettingFollowedDevice)
+		followedMain = strings.TrimSpace(followedMain)
+		oldMain := followedOrAddr(followedMain, primaryHostPort(d.SyncPrimaryURL(r.Context())))
+		adopted, err := promoteReplicaNow(r.Context(), d, actorID)
+		if err != nil {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "sync.error.server", "sync_api", err)
 			return
 		}
-		// ut-docs#5074 M6: this till's read-only copy of the shop's sales
-		// becomes its record (no stock, voucher or receipt-counter
-		// movement); a no-op when the copy was never on.
-		adopted := adoptSalesMirrorOnPromote(r.Context(), d, actorID)
-		// ut-docs#2753: no longer a replica, so no main till vouches for it.
-		enroll.ForgetReplicaVouch()
-		resolveReplicaSyncProblems()
 		now := time.Now().UTC().Format(time.RFC3339)
 		if elev.Outcome == elevated {
 			_ = posRepo.InsertAuditElevated(r.Context(), nil, actorID, elev.ActorID, "till", "-", "till_promoted", nil, now, "")
 		} else {
 			_ = posRepo.InsertAudit(r.Context(), nil, actorID, "till", "-", "till_promoted", nil, now, "")
 		}
+		// ADR-0234 section 10: a Local shop's handover is logged with its
+		// date and time like the cloud's, and a German till tells the owner
+		// the TSE card moves with the main.
+		logMainChange(r.Context(), d, time.Now().UTC(), actorID, reasonLocalPromote, oldMain, ownDeviceID(r.Context(), d), 0)
+		// A cloud designation that still names the old main must not demote
+		// the till the shop just promoted (cleared when the cloud names it).
+		markLocallyPromoted(r.Context(), d, followedMain)
 		fmt.Fprintf(w, `<span>✓ %s</span>`, httpx.T(locale, "tills.promoted"))
 		writeAdoptionNote(w, locale, adopted)
+		fmt.Fprint(w, tseGuidanceHTML(r.Context(), d, locale))
 	})
 
 	// Replica side (manager): join a primary. Enrols, downloads the full

@@ -130,7 +130,12 @@ func Pair(ctx context.Context, cfg *config.Config, kv Settings, code string) (St
 	// 2. A new device: a fresh device id and the same code.
 	if id == "" {
 		newID := "till-" + uuid.NewString()
-		a, err = postPairOpts(ctx, m.EndpointURL, code, newID, name, buildinfo.Version, pairOpts{})
+		// ADR-0234 section 6 (ut-docs#7369): this till leaves the device id it
+		// held, so it proves that id and the cloud releases its main role,
+		// row and credential in the shop it comes from (nothing in the code's
+		// own shop). Nil without a usable approval key; an older cloud
+		// ignores the block.
+		a, err = postPairOpts(ctx, m.EndpointURL, code, newID, name, buildinfo.Version, pairOpts{releaseOld: rejoinProof(curID, code)})
 		if err != nil {
 			log.WarnProblemf(ProblemKeyPairFailed, "enrolment: pairing this till with a shop failed: %v (ADR-0222 §9)", err)
 			return CurrentStatus(), err
@@ -451,6 +456,10 @@ type pairOpts struct {
 	firstTill       bool
 	replaceDeviceID string // only with firstTill
 	rejoin          *rejoinBlock
+	// releaseOld proves the device id this till held BEFORE this pairing
+	// (ut-cloud paircontract.ReleaseOldField): the rejoin proof for that old
+	// id. Sent only when the pairing itself uses another id.
+	releaseOld *rejoinBlock
 }
 
 // rejoinBlock is the request's "rejoin" object (ADR-0222 §9; ut-cloud
@@ -469,6 +478,7 @@ type rejoinBlock struct {
 // internal/paircontract (ut-docs#7098).
 const (
 	rejoinField       = "rejoin"         // paircontract.RejoinField
+	releaseOldField   = "release_old"    // paircontract.ReleaseOldField (ADR-0234 section 6)
 	rejoinRefusedCode = "rejoin_refused" // paircontract.RejoinRefusedCode
 	deviceRevokedCode = "device_revoked" // 409, the code is unspent
 	rejoinCapability  = "v1"             // GET /version "rejoin" (paircontract.RejoinCapabilityVersion)
@@ -540,6 +550,9 @@ func postPairOpts(ctx context.Context, endpoint, code, deviceID, deviceName, ver
 	}
 	if o.rejoin != nil {
 		body[rejoinField] = o.rejoin
+	}
+	if o.releaseOld != nil && o.releaseOld.DeviceID != deviceID {
+		body[releaseOldField] = o.releaseOld
 	}
 	if firstTill {
 		body["first_till"] = true
