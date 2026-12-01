@@ -300,8 +300,9 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	authSvc.SetIdleLockMinutes(state.IdleLockMinutes)
 	// ut-docs#7601: dark flag, read live; exactly "true" is on, anything
 	// else (or a read error) is off.
+	slidingFlagStore := settings.NewStore(db)
 	authSvc.SetSlidingLockoutCheck(func() bool {
-		v, ok, err := settings.NewStore(db).Get(context.Background(), "auth.lockout_sliding_window")
+		v, ok, err := slidingFlagStore.Get(context.Background(), "auth.lockout_sliding_window")
 		return err == nil && ok && strings.TrimSpace(v) == "true"
 	})
 	idleAuditRepo := data.NewPOSRepo(db)

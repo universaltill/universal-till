@@ -16,6 +16,8 @@ const keyZeroTotalCompletes = "pos.zero_total_completes"
 // payment on this till: the flag is on AND this is a main/standalone till
 // (an additional till keeps today's refusal: its replayed journal must not
 // carry a sale the main till has not agreed to record without a tender).
+// The till-role read fails closed: d.SyncPrimaryURL swallows a read error
+// (reads as main), so IsReplica's error is checked here instead (review).
 func zeroTotalSaleEnabled(ctx context.Context, d *common.Deps) bool {
 	if d.Settings == nil {
 		return false
@@ -24,5 +26,6 @@ func zeroTotalSaleEnabled(ctx context.Context, d *common.Deps) bool {
 	if err != nil || !ok || strings.TrimSpace(v) != "true" {
 		return false
 	}
-	return d.SyncPrimaryURL(ctx) == ""
+	replica, err := d.Settings.IsReplica(ctx)
+	return err == nil && !replica
 }
