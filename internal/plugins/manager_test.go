@@ -430,3 +430,28 @@ func TestSuppressedPaymentLabelWarning_DoesNotClaimNonexistentRenameAffordance(t
 		}
 	}
 }
+
+// ut-docs#7487: an overlay_only page entry gets no menu tile (and so no
+// /ext dispatch or admin-tree listing); a sibling normal page keeps its tile.
+func TestLoadMenuEntriesExcludesOverlayOnlyEntry_7487(t *testing.T) {
+	db := managerTestDB(t)
+	ctx := context.Background()
+
+	seedInstalledPlugin(t, db, "com.test.oo", "OO Plugin", "1.0.0", "none", true)
+	seedMenuEntry(t, db, "com.test.oo", "pick", "Pick")
+	seedMenuEntry(t, db, "com.test.oo", "control", "Control")
+	if _, err := db.Exec(`UPDATE plugin_entries SET config_json = '{"view":"oo.pick","overlay_only":true}' WHERE key = 'pick'`); err != nil {
+		t.Fatalf("set overlay_only: %v", err)
+	}
+
+	m, err := Init(ctx, &config.Config{Env: "test"}, db)
+	if err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	if _, ok := m.MenuPlugins["pick"]; ok {
+		t.Fatalf("overlay-only entry surfaced as a menu tile: %+v", m.MenuPlugins)
+	}
+	if _, ok := m.MenuPlugins["control"]; !ok {
+		t.Fatalf("sibling page entry wrongly excluded: %+v", m.MenuPlugins)
+	}
+}

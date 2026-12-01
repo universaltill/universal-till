@@ -1,0 +1,161 @@
+<main class="container">
+<div class="page-head">
+  <h1>Locations</h1>
+</div>
+
+
+
+
+
+<div class="list-header">
+  <div class="list-header-search">
+    <span class="list-header-ico" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" data-icon="search"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></span>
+    <input type="search" id="locations-search" autocomplete="off"
+           placeholder="Search locations" aria-label="Search locations"
+           data-list-filter="#locations-table .location-row" data-list-empty="#locations-no-results" />
+  </div>
+  
+  <button type="button" id="locations-new" class="btn primary btn-icon list-header-new"
+          aria-label="New location" title="New location"
+          data-record-dialog-open="location-dialog">
+    <span class="btn-ico" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" data-icon="plus"><path d="M5 12h14"/><path d="M12 5v14"/></svg></span>
+  </button>
+  
+</div>
+
+
+<div class="card list-card">
+  
+  
+  <span id="locations-row-edit-hint" class="visually-hidden" hidden>Edit</span>
+  <div class="list-scroll">
+  <table class="table" id="locations-table">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      
+      <tr class="location-row" data-id="loc_back"
+          data-record-open="location-dialog"
+          data-record-action="/api/locations/loc_back"
+          data-record-destructive-action="/api/locations/loc_back/active"
+          data-field-name="Back Store"
+          data-field-active="1">
+        <td><button type="button" class="record-row-open" data-record-edit aria-describedby="locations-row-edit-hint"><span class="record-row-name">Back Store</span></button></td>
+        <td>active</td>
+      </tr>
+      
+      <tr class="location-row" data-id="loc_main"
+          data-record-open="location-dialog"
+          data-record-action="/api/locations/loc_main"
+          data-record-destructive-action="/api/locations/loc_main/active"
+          data-field-name="Main"
+          data-field-active="1">
+        <td><button type="button" class="record-row-open" data-record-edit aria-describedby="locations-row-edit-hint"><span class="record-row-name">Main</span></button></td>
+        <td>active</td>
+      </tr>
+      
+      <tr class="location-row" data-id="loc_wh"
+          data-record-open="location-dialog"
+          data-record-action="/api/locations/loc_wh"
+          data-record-destructive-action="/api/locations/loc_wh/active"
+          data-field-name="Warehouse"
+          data-field-active="1">
+        <td><button type="button" class="record-row-open" data-record-edit aria-describedby="locations-row-edit-hint"><span class="record-row-name">Warehouse</span></button></td>
+        <td>active</td>
+      </tr>
+      
+      <tr id="locations-no-results" class="list-empty-row" hidden>
+        <td colspan="2">No matches — try a different search.</td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+  
+</div>
+
+
+
+<dialog id="location-dialog" class="record-dialog" aria-labelledby="location-dialog-title"
+        data-record-dialog data-record-mode="create"
+        data-create-action="/api/locations"
+        data-discard-confirm="Discard your unsaved changes?"
+        data-discard-ok="Discard"
+        data-discard-dismiss="Keep editing"
+        data-error-network="Connection problem. Check your network and try again."
+        data-error-server="Something went wrong. Please try again.">
+  <div class="record-dialog-inner">
+    <div class="record-dialog-head">
+      <div class="record-dialog-head-row">
+        <div class="record-dialog-head-title">
+          <h3 id="location-dialog-title" data-record-dialog-title
+              data-title-create="Create location"
+              data-title-edit="Edit location">Create location</h3>
+          
+          <div class="record-dialog-destructive" data-record-dialog-destructive hidden>
+            
+<form method="post" data-record-destructive-form data-record-when="active=1"
+      hx-confirm="Deactivate this location? You can reactivate it later." data-confirm-ok="Deactivate"
+      hx-boost="true" hx-target="#location-dialog-msg" hx-swap="innerHTML">
+  <input type="hidden" name="active" value="0" />
+  <button type="submit" class="btn secondary btn-icon btn-icon-danger"
+          aria-label="Deactivate" title="Deactivate">
+    <span class="btn-ico" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" data-icon="trash-2"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg></span>
+  </button>
+</form>
+<form method="post" data-record-destructive-form data-record-when="active=0"
+      hx-boost="true" hx-target="#location-dialog-msg" hx-swap="innerHTML">
+  <input type="hidden" name="active" value="1" />
+  <button type="submit" class="btn secondary">Activate</button>
+</form>
+
+          </div>
+        </div>
+        <div class="record-dialog-head-actions">
+          <button type="button" class="btn secondary btn-icon record-dialog-close"
+                  aria-label="Close" title="Close">
+            <span class="btn-ico" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" data-icon="x"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></span>
+          </button>
+          
+          <button type="submit" class="btn primary record-dialog-save" form="location-form">Save</button>
+          
+        </div>
+      </div>
+      
+      <div class="record-dialog-status-row" data-record-dialog-status-row>
+        <span class="record-dialog-conn sb-conn" id="location-dialog-conn" data-record-dialog-conn
+              data-conn-online="Online" data-conn-offline="Offline">
+          <span class="sb-dot"></span>
+          <span class="sb-conn-text">Online</span>
+        </span>
+        <a class="record-dialog-exit btn secondary btn-icon" data-record-dialog-exit
+           href="/settings#settings-display"
+           aria-label="Exit to OS" title="Exit to OS">
+          <span class="btn-ico" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" data-icon="log-out"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg></span>
+        </a>
+        <form method="post" action="/api/auth/logout" class="record-dialog-lock" data-record-dialog-lock>
+          <button type="submit" class="btn secondary btn-icon btn-lock"
+                  aria-label="Lock" title="Lock">
+            <span class="btn-ico" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" data-icon="lock"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
+          </button>
+        </form>
+      </div>
+    </div>
+    <div class="record-dialog-body">
+      <div id="location-dialog-msg" class="record-dialog-msg" data-record-dialog-msg aria-live="polite"></div>
+      
+<form id="location-form" method="post" action="/api/locations" autocomplete="off"
+      hx-boost="true" hx-target="#location-dialog-msg" hx-swap="innerHTML">
+  <label>Name
+    <input type="text" name="name" required />
+  </label>
+</form>
+
+    </div>
+  </div>
+</dialog>
+
+</main>

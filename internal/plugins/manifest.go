@@ -152,9 +152,21 @@ type ManifestDB struct {
 
 // ManifestRetention is how long the plugin's own data must be kept
 // (ADR-0121 §4), with a locale key explaining why.
+//
+// KeepYears is the longest period and the fallback. KeepYearsByCountry
+// (ut-docs#3708, ADR-0121 §8 amendment) optionally shortens it per shop
+// country: ISO 3166-1 alpha-2 upper-case keys, "*" for any other country,
+// every value at most KeepYears. A till that does not know the field ignores
+// it and holds for KeepYears (over-retains, never under-retains). ut-cloud's
+// signing mirror (signing.CanonicalRetention) must carry the field too, or the
+// signer drops it from the signed bytes.
 type ManifestRetention struct {
 	KeepYears int    `json:"keep_years"`
 	ReasonKey string `json:"reason_key,omitempty"`
+	// KeepYearsByCountry is LAST on purpose: ut-cloud's CanonicalRetention
+	// declares it last and the signed bytes follow field order
+	// (TestCanonicalManifestMirrorsPOS).
+	KeepYearsByCountry map[string]int `json:"keep_years_by_country,omitempty"`
 }
 
 // ManifestEntry represents a UI/integration entry
@@ -1449,6 +1461,12 @@ func PersistManifest(ctx context.Context, db *sql.DB, m *Manifest, opts InstallO
 	// 0j. A button's opens_view names one of its own overlay-able page
 	// views (ADR-0149 §6, ut-docs#3699).
 	if err := validateButtonOpensView(m.Entries); err != nil {
+		return err
+	}
+
+	// 0j2. A page entry's config.overlay_only (ut-docs#7487) is a bool and,
+	// when true, needs an opens_view button of the same manifest.
+	if err := validatePageEntryOverlayOnly(m.Entries); err != nil {
 		return err
 	}
 
