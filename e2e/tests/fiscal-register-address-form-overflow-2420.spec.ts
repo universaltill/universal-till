@@ -99,22 +99,76 @@ test.describe('fiscal-register per-location address form stays inside the viewpo
     assertClean();
   });
 
-  test('/users inline action forms are unaffected (ut-docs#898 regression guard)', async ({ page }) => {
+  test('/users role row is unaffected (ut-docs#898 regression guard)', async ({ page }) => {
     // ut-docs#2420's fix is deliberately scoped to
     // .fiscal-register-group .users-inline, not the shared .users-inline
     // class -- a bare flex-wrap: wrap on .users-inline itself was already
     // tried and reverted because it made the /users role-select +
     // "Change role" row wrap even at full desktop width (ut-docs#898).
-    // /users carries no .fiscal-register-group ancestor at all, so this
-    // pins that its .users-inline forms keep the default nowrap
-    // regardless of which one renders for the seeded default operator.
+    // Since ut-docs#7495 the /users PIN/role forms live in the record dialog
+    // (#user-dialog) and no longer carry .users-inline: the role row is
+    // form[data-user-op="role"] with select.users-role-pick. The intent is
+    // unchanged: at 1280x800 nothing about the role row is forced to wrap
+    // or spill: the select + "Change role" button fit the dialog and the page
+    // has no horizontal overflow.
     const assertClean = watchConsole(page);
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/users');
-    const inlineForm = page.locator('.users-inline').first();
-    await expect(inlineForm).toBeVisible();
-    const flexWrap = await inlineForm.evaluate((el: HTMLElement) => getComputedStyle(el).flexWrap);
-    expect(flexWrap).toBe('nowrap');
+    // No .users-inline remains on /users, so the #2420 scoping cannot leak here.
+    await expect(page.locator('#users-region .users-inline, #user-dialog .users-inline')).toHaveCount(0);
+    // Create a throwaway user (the seeded operator's own role is not
+    // changeable by themselves), then open its edit dialog.
+    const username = `test-7495-r898-${Date.now().toString(36)}`;
+    await page.locator('#users-new').click();
+    await page.locator('#user-form input[name="username"]').fill(username);
+    await page.locator('#user-form input[name="display_name"]').fill('Role 898');
+    await page.locator('#user-dialog .record-dialog-save').click();
+    const userRow = page.locator('#users-table tr.user-row', { hasText: username }).first();
+    await expect(userRow).toHaveCount(1);
+    await expect(page.locator('#user-dialog')).not.toHaveAttribute('open', '');
+    await userRow.locator('[data-record-edit]').click();
+    const dlg = page.locator('#user-dialog');
+    await expect(dlg).toHaveAttribute('open', '');
+    const roleForm = dlg.locator('form[data-user-op="role"]');
+    await expect(roleForm).toBeVisible();
+    const g = await roleForm.evaluate((el: HTMLElement) => {
+      const sel = el.querySelector('select')!.getBoundingClientRect();
+      const btn = el.querySelector('button')!.getBoundingClientRect();
+      const d = document.getElementById('user-dialog')!;
+      return { selTop: sel.top, selBottom: sel.bottom, btnTop: btn.top, btnBottom: btn.bottom,
+               btnRight: btn.right, dlgRight: d.getBoundingClientRect().right,
+               dlgScroll: d.scrollWidth, dlgClient: d.clientWidth };
+    });
+    // The dialog stacks label+select above the button by design (no flex row
+    // left to wrap); what must hold is that both stay inside the dialog.
+    expect(g.btnRight).toBeLessThanOrEqual(g.dlgRight);
+    expect(g.dlgScroll).toBeLessThanOrEqual(g.dlgClient);
+    const overflow = await page.evaluate(() => ({
+      s: document.documentElement.scrollWidth, c: document.documentElement.clientWidth }));
+    expect(overflow.s).toBeLessThanOrEqual(overflow.c);
+    assertClean();
+  });
+
+  test('#2420 wrap stays scoped: a .users-inline outside .fiscal-register-group keeps nowrap at desktop and phone width', async ({ page }) => {
+    // /users no longer renders .users-inline (ut-docs#7495); the leak guard moves to the
+    // /kitchen-stations item search form (rendered once a station exists). If the #2420 rule
+    // loses its .fiscal-register-group scope (the reverted ut-docs#898 regression), the phone-width check flips to "wrap".
+    const assertClean = watchConsole(page);
+    const created = await page.request.post('/api/kitchen-stations', {
+      form: { name: `test-7495-station-${Date.now()}`, destination_type: 'printer', printer_address: '127.0.0.1:9100' },
+      maxRedirects: 0,
+    });
+    expect([200, 303]).toContain(created.status());
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/kitchen-stations');
+    const searchForm = page.locator('form.users-inline[action="/kitchen-stations"]');
+    await expect(searchForm).toBeVisible();
+    expect(await searchForm.evaluate((el) => el.closest('.fiscal-register-group'))).toBeNull();
+    expect(await searchForm.evaluate((el) => getComputedStyle(el).flexWrap)).toBe('nowrap');
+    // The #2420 rule only exists inside @media (max-width: 480px), so the leak can only show
+    // at phone width: re-check there (this is the assertion that flips if the scope is lost).
+    await page.setViewportSize({ width: 400, height: 800 });
+    expect(await searchForm.evaluate((el) => getComputedStyle(el).flexWrap)).toBe('nowrap');
     assertClean();
   });
 });
