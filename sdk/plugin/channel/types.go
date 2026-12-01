@@ -281,6 +281,21 @@ type WebhookResult struct {
 	// more than the host's 10,000 order ids; OrderIDs holds the first 10,000
 	// distinct ones (ut-docs#5002).
 	OrderIDsTruncated bool `json:"order_ids_truncated,omitempty"`
+
+	// Delivery fields (ADR-0215 amendment, ut-docs#6988); all additive and
+	// used only with EventOrderMapped. Order is the platform's order mapped to
+	// the contract Order (the host re-validates it; the tenant stays
+	// host-derived). Refused is the alternative: the order was refused at
+	// intake (never both). StoreRef is the platform's location id, REQUIRED
+	// and non-empty on EventOrderMapped: the host compares it with the pinned
+	// value and a mismatch is the identical 401. NeverAutoAccept marks an
+	// order that must wait for a person (a note is present).
+	// ExternalOrderID names the order for a refusal record.
+	Order           json.RawMessage `json:"order,omitempty"`
+	StoreRef        string          `json:"store_ref,omitempty"`
+	NeverAutoAccept bool            `json:"never_auto_accept,omitempty"`
+	Refused         *Refusal        `json:"refused,omitempty"`
+	ExternalOrderID string          `json:"external_order_id,omitempty"`
 }
 
 // WebhookRegisterInput is the AskWebhookRegister payload. CallbackURL is the

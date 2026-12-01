@@ -18,6 +18,9 @@
 //     (cleared when the row carries none)
 //   [data-record-edit]                        a real button inside a row that
 //     opens the same edit — the keyboard path (ut-docs#826)
+//   [data-record-form="<form id>"]            on the dialog: its form, found
+//     without a Save button (saveMode "none"); form[data-record-watch] inside
+//     the dialog joins the discard-guard snapshot (ut-docs#7495)
 //   [data-record-dialog]                      the dialog; carries
 //     data-create-action, data-discard-confirm, data-record-mode (set here)
 //   [data-record-dialog-title]                the <h3>; data-title-create /
@@ -95,9 +98,27 @@
     }
   }
 
+  // The dialog's form: through its Save button's form="" (every screen with
+  // a Save), else through the dialog's own data-record-form (saveMode "none":
+  // ut-docs#7497 Bluetooth has no Save to find the form by).
   function formOf(dialog) {
     var save = dialog.querySelector('.record-dialog-save[form]');
-    return save ? document.getElementById(save.getAttribute('form')) : null;
+    if (save) return document.getElementById(save.getAttribute('form'));
+    var id = dialog.getAttribute('data-record-form');
+    return id ? document.getElementById(id) : null;
+  }
+
+  // The discard-guard snapshot: the main form plus every opt-in
+  // form[data-record-watch] inside the dialog (ut-docs#7495: Users' PIN and
+  // role forms are separate forms, but a typed PIN must not be dropped
+  // silently). No existing page carries the attribute, so their snapshots are
+  // byte-identical to before.
+  function serializeDialog(dialog, form) {
+    var out = serialize(form);
+    Array.prototype.forEach.call(dialog.querySelectorAll('form[data-record-watch]'), function (w) {
+      if (w !== form) out += '\u0001' + serialize(w);
+    });
+    return out;
   }
 
   // The server-rendered action, captured ONCE (first sight) and never from
@@ -193,7 +214,7 @@
   function isDirty(dialog) {
     var form = formOf(dialog);
     if (!(form && snapshots && snapshots.has(dialog))) return false;
-    return serialize(form) !== snapshots.get(dialog);
+    return serializeDialog(dialog, form) !== snapshots.get(dialog);
   }
 
   // Resolves true only on an explicit Confirm. Cancel, Escape, a swap, Lock or
@@ -326,7 +347,7 @@
     // ut-docs#2944), which wraps .show() itself -- no per-dialog motion
     // here (#2338's own open ease was replaced by it).
     if (!dialog.open) dialog.show();
-    if (form && snapshots) snapshots.set(dialog, serialize(form));
+    if (form && snapshots) snapshots.set(dialog, serializeDialog(dialog, form));
     // Focus on open is fine (it follows a deliberate tap); nothing here ever
     // focuses on page load. First ENABLED field, not the first focusable —
     // that would be the trash/close button in the head.
@@ -648,4 +669,9 @@
     init();
   }
   document.addEventListener('htmx:afterSwap', function () { bind(document); bindStatusRow(document); reapplyFilters(); });
+  // UT.refreshRegion (app.js) swaps a region by hand and fires no htmx event:
+  // a screen that keeps its dialog inside the refreshed region (ut-docs#7495,
+  // Users: 200 + X-UT-Response, no HX-Redirect) gets a fresh, unbound dialog
+  // back, which needs its Escape / Tab handlers and the list filter again.
+  document.addEventListener('ut:region-refreshed', function () { bind(document); bindStatusRow(document); reapplyFilters(); });
 })();

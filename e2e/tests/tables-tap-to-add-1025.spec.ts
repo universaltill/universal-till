@@ -4,10 +4,10 @@ import { watchConsole, deactivateAllTables, createTable, clickThenReload } from 
 // ut-docs#1025: two bounded floor-plan editor fixes.
 //
 // 1. Tap-to-place: in edit mode, tapping/clicking empty canvas (the
-//    .floorplan-bg rect) opens an add-table dialog with the tapped position
-//    pre-filled, and the plain-form POST creates the table THERE instead of
-//    at the canvas centre. The bottom-of-page add form (no pos fields) still
-//    lands at the centre — covered by the Go handler test
+//    .floorplan-bg rect) opens the add-table record dialog (#table-dialog,
+//    ut-docs#7496) with the tapped position pre-filled, and the POST creates
+//    the table THERE instead of at the canvas centre. A plain + (no pos
+//    fields) still lands at the centre — covered by the Go handler test
 //    (internal/pages/tables_page_test.go, TestTablesPageCreate_TapToPlacePosition).
 //
 // 2. `touch-action: none` on the plan's SVG is now gated on
@@ -57,7 +57,7 @@ test.describe('Tables floor plan: tap-to-add + touch-action scoping (ut-docs#102
 
     await expect(page.locator('#floorplan')).toBeVisible();
     await page.locator('.floorplan-bg').click({ position: { x: 30, y: 30 } });
-    await expect(page.locator('#table-add-modal')).not.toHaveAttribute('open', '');
+    await expect(page.locator('#table-dialog')).not.toHaveAttribute('open', '');
 
     assertClean();
   });
@@ -77,7 +77,7 @@ test.describe('Tables floor plan: tap-to-add + touch-action scoping (ut-docs#102
     const box = await bg.boundingBox();
     await bg.click({ position: { x: box!.width * 0.15, y: box!.height * 0.2 } });
 
-    const dialog = page.locator('#table-add-modal');
+    const dialog = page.locator('#table-dialog');
     await expect(dialog).toHaveAttribute('open', '');
 
     // The click handler wrote the clamped canvas coordinates into the hidden
@@ -85,17 +85,20 @@ test.describe('Tables floor plan: tap-to-add + touch-action scoping (ut-docs#102
     // viewport->viewBox transform here, then assert the server persisted
     // exactly those (an end-to-end check of hidden inputs -> POST -> DB ->
     // re-render).
-    const posX = await page.locator('#table-add-x').inputValue();
-    const posY = await page.locator('#table-add-y').inputValue();
+    const posX = await page.locator('#table-form input[name="pos_x"]').inputValue();
+    const posY = await page.locator('#table-form input[name="pos_y"]').inputValue();
     expect(Number(posX)).toBeGreaterThanOrEqual(65); // TableEdgeInset clamp floor
     expect(Number(posX)).toBeLessThan(400); // clearly not the 500 centre fallback
     expect(Number(posY)).toBeLessThan(400);
 
-    // The label input got focus (kiosk operators type immediately).
-    await expect(page.locator('#table-add-label')).toBeFocused();
+    // The label input got focus (kiosk operators type immediately), and the
+    // help line says the table goes where it was tapped (ut-docs#7496).
+    await expect(page.locator('#table-form input[name="label"]')).toBeFocused();
+    await expect(page.locator('#table-help-placed')).toBeVisible();
+    await expect(page.locator('#table-help-new')).toBeHidden();
 
-    await page.locator('#table-add-label').fill('E2E Tapped 1025');
-    await clickThenReload(page, () => dialog.locator('button[type=submit]').click());
+    await page.locator('#table-form input[name="label"]').fill('E2E Tapped 1025');
+    await clickThenReload(page, () => dialog.locator('.record-dialog-save').click());
 
     const created = page.locator(`.table-node:has-text("E2E Tapped 1025")`);
     await expect(created).toBeVisible();
@@ -105,7 +108,31 @@ test.describe('Tables floor plan: tap-to-add + touch-action scoping (ut-docs#102
     assertClean();
   });
 
-  test('cancelling the dialog closes it and creates nothing', async ({ page }) => {
+  test('a plain + after a tap-to-place leaves the position empty (centre fallback)', async ({ page }) => {
+    const assertClean = watchConsole(page);
+    await deactivateAllTables(page);
+    await createTable(page, 'E2E Plain 1025');
+
+    await page.locator('#tables-edit-toggle').click();
+    await page.locator('.floorplan-bg').click({ position: { x: 40, y: 40 } });
+    const dialog = page.locator('#table-dialog');
+    await expect(dialog).toHaveAttribute('open', '');
+    await expect(page.locator('#table-form input[name="pos_x"]')).not.toHaveValue('');
+    // A clean placed-create closes silently (the prefill is part of the snapshot).
+    await dialog.locator('.record-dialog-close').click();
+    await expect(dialog).not.toHaveAttribute('open', '');
+
+    await page.locator('#tables-new').click();
+    await expect(dialog).toHaveAttribute('open', '');
+    await expect(page.locator('#table-form input[name="pos_x"]')).toHaveValue('');
+    await expect(page.locator('#table-form input[name="pos_y"]')).toHaveValue('');
+    await expect(page.locator('#table-help-new')).toBeVisible();
+    await expect(page.locator('#table-help-placed')).toBeHidden();
+
+    assertClean();
+  });
+
+  test('closing the dialog creates nothing', async ({ page }) => {
     const assertClean = watchConsole(page);
     await deactivateAllTables(page);
     await createTable(page, 'E2E Cancel 1025');
@@ -113,10 +140,10 @@ test.describe('Tables floor plan: tap-to-add + touch-action scoping (ut-docs#102
 
     await page.locator('#tables-edit-toggle').click();
     await page.locator('.floorplan-bg').click({ position: { x: 40, y: 40 } });
-    const dialog = page.locator('#table-add-modal');
+    const dialog = page.locator('#table-dialog');
     await expect(dialog).toHaveAttribute('open', '');
 
-    await dialog.locator('button.secondary').click();
+    await dialog.locator('.record-dialog-close').click();
     await expect(dialog).not.toHaveAttribute('open', '');
     await expect(page.locator('.table-node')).toHaveCount(1);
 

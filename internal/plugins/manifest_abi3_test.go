@@ -102,6 +102,12 @@ func TestParseManifest_ABI3Refusals(t *testing.T) {
 		{"db backslash", `,"db":{"migrations":"db\\..\\..\\x"}`, "db.migrations"},
 		{"retention negative", `,"retention":{"keep_years":-1}`, "retention.keep_years"},
 		{"retention bad reason key", `,"retention":{"keep_years":1,"reason_key":"Has Spaces"}`, "retention.reason_key"},
+		{"by_country needs keep_years", `,"retention":{"keep_years_by_country":{"DE":5}}`, "keep_years_by_country requires"},
+		{"by_country value over keep_years", `,"retention":{"keep_years":6,"keep_years_by_country":{"DE":10}}`, "keep_years_by_country[\"DE\"]"},
+		{"by_country negative", `,"retention":{"keep_years":6,"keep_years_by_country":{"TR":-1}}`, "keep_years_by_country[\"TR\"]"},
+		{"by_country lower-case key", `,"retention":{"keep_years":6,"keep_years_by_country":{"de":5}}`, "keep_years_by_country key"},
+		{"by_country three-letter key", `,"retention":{"keep_years":6,"keep_years_by_country":{"DEU":5}}`, "keep_years_by_country key"},
+		{"by_country empty key", `,"retention":{"keep_years":6,"keep_years_by_country":{"":5}}`, "keep_years_by_country key"},
 		{"view name without version", `,"views_used":["sales.by_day"]`, "views_used"},
 		{"view name upper case", `,"views_used":["Sales.by_day.v1"]`, "views_used"},
 		{"view name duplicate", `,"views_used":["sales.by_day.v1","sales.by_day.v1"]`, "more than once"},
@@ -129,6 +135,8 @@ func TestParseManifest_ABI3AcceptsEdges(t *testing.T) {
 		`,"schedules":[{"event":"t.p.tick","every_s":30,"jitter_s":30}]`,
 		`,"db":{"migrations":"./db/migrations"}`,
 		`,"retention":{"keep_years":0}`,
+		`,"retention":{"keep_years":10,"keep_years_by_country":{"DE":10,"TR":5,"GB":6,"*":6}}`,
+		`,"retention":{"keep_years":6,"keep_years_by_country":{"GB":0}}`, // 0 = no period for that country
 		`,"views_used":["audit.summary.v12"]`,
 	} {
 		if _, err := ParseManifest(strings.NewReader(manifestWith(extra))); err != nil {

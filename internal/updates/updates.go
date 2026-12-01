@@ -81,6 +81,53 @@ type Status struct {
 
 var state atomic.Value // Status
 
+// statusHooks are called, in name order of registration, after every check
+// that stored a new Status (the notification centre's update row,
+// ut-docs#6387). Keyed by name so a second registration under the same name
+// replaces the first (tests build several tills in one process).
+var (
+	hooksMu     sync.Mutex
+	statusHooks []statusHook
+)
+
+type statusHook struct {
+	name string
+	fn   func(Status)
+}
+
+// SetStatusHook registers (or replaces) the named subscriber. fn runs on the
+// checker goroutine; a panic in it is recovered so a producer can never stop
+// the daily check. A nil fn removes the hook.
+func SetStatusHook(name string, fn func(Status)) {
+	hooksMu.Lock()
+	defer hooksMu.Unlock()
+	for i, h := range statusHooks {
+		if h.name == name {
+			if fn == nil {
+				statusHooks = append(statusHooks[:i], statusHooks[i+1:]...)
+			} else {
+				statusHooks[i].fn = fn
+			}
+			return
+		}
+	}
+	if fn != nil {
+		statusHooks = append(statusHooks, statusHook{name, fn})
+	}
+}
+
+func runStatusHooks(st Status) {
+	hooksMu.Lock()
+	hs := append([]statusHook(nil), statusHooks...)
+	hooksMu.Unlock()
+	for _, h := range hs {
+		func() {
+			defer func() { _ = recover() }()
+			h.fn(st)
+		}()
+	}
+}
+
 // outboundClient replaces http.DefaultClient (same zero timeout, same
 // default transport) so the public demo till refuses these requests
 // (ADR-0113 §1.6, ut-docs#2795).
@@ -227,13 +274,15 @@ func checkOnce(ctx context.Context) {
 	}
 	newer := Newer(latest, buildinfo.Version)
 	safe := SchemaSafe(latest, buildinfo.Version)
-	state.Store(Status{
+	st := Status{
 		Available: newer && safe,
 		HeldBack:  newer && !safe,
 		Latest:    latest,
 		URL:       rel.HTMLURL,
 		NotesURL:  notesURL,
-	})
+	}
+	state.Store(st)
+	runStatusHooks(st)
 }
 
 // ErrNewerData: the target release cannot be shown to carry every migration

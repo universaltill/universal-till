@@ -51,18 +51,6 @@
   .floorplan-legend .swatch { display: inline-block; inline-size: 0.9em; block-size: 0.9em; border-radius: 3px;
     border: 3px solid var(--success); background: var(--surface); vertical-align: -0.1em; margin-inline-end: 0.35em; }
   .floorplan-legend .swatch.occupied { border-color: var(--danger); }
-  /* ut-docs#1173 (review finding): .users-list now scrolls its table inside
-     the card (app.css) instead of blowing out the page grid — correct, but
-     this page's own row (rename + zone + seats inputs, a shape select, AND
-     two buttons across two forms — the widest .users-list row of the 8
-     pages sharing that class) then hides its own Save button behind an
-     in-card horizontal scroll a touchscreen has no visible affordance for.
-     A blanket .users-inline{flex-wrap:wrap} was tried and reverted for
-     /users' role-select+button row (app.css's own ut-docs#898 note) — scope
-     it to just this page's DOM instead: this <style> block only ever
-     applies to what tables.html itself renders, so .users-inline here can't
-     reach /users or any other .users-list consumer. */
-  .users-list .users-inline { flex-wrap: wrap; row-gap: .35rem; }
 </style>
 
 <div id="floorplan-section">
@@ -77,11 +65,9 @@
   <p class="muted" id="tables-edit-hint" hidden>{{ T "tables.edit.hint" }}</p>
   <p class="login-error" role="alert" id="tables-status" hidden></p>
 
-  {{ if not .tables }}
-  {{/* Soft gate (ADR-0054): zero tables configured is a valid state — an
-       empty-state prompt, exactly how kitchen stations behaves. */}}
-  <p class="muted">{{ T "tables.none" }}</p>
-  {{ else }}
+  {{ if .tables }}
+  {{/* Soft gate (ADR-0054): zero tables configured is a valid state; the
+       list below carries the empty-state prompt (tables.none_tap_plus). */}}
   <div class="card">
     {{/* The SVG plan loads (and then refreshes every 15s) as a partial so
          live free/occupied state updates without a page reload. Polling
@@ -95,39 +81,9 @@
   {{ end }}
 </div>
 
-{{/* Tap-to-place (ut-docs#1025): in edit mode, tapping empty canvas opens
-     this mini-form with the tapped position pre-filled — same
-     <dialog class="modifier-modal"> shape as index.html's #hold-modal, but
-     submitted as a PLAIN full-page POST (method/action), exactly like the
-     add-table card below: /api/tables reads the hidden pos_x/pos_y (set by
-     the click handler in this page's script) and falls back to canvas
-     centre when they're absent, so the card's form is untouched. */}}
-<dialog id="table-add-modal" class="modifier-modal" aria-labelledby="table-add-title" data-ut-focus-trap>
-  <form method="post" action="/api/tables" autocomplete="off">
-    <h3 id="table-add-title">{{ T "tables.new.title" }}</h3>
-    <input type="hidden" name="pos_x" id="table-add-x" />
-    <input type="hidden" name="pos_y" id="table-add-y" />
-    <label>{{ T "tables.col.name" }} <input type="text" id="table-add-label" name="label" maxlength="64" required autofocus /></label>
-    <label>{{ T "tables.col.zone" }} <input type="text" name="area_zone" maxlength="64" /></label>
-    <label>{{ T "tables.col.seats" }} <input type="number" name="seat_count" min="0" max="999" value="4" /></label>
-    <label>{{ T "tables.col.shape" }}
-      <select name="shape">
-        <option value="rect">{{ T "tables.shape.rect" }}</option>
-        <option value="round">{{ T "tables.shape.round" }}</option>
-      </select>
-    </label>
-    <div class="modifier-actions">
-      <button type="button" class="btn secondary"
-              data-action="close:table-add-modal reset-form">
-        {{ T "common.cancel" }}</button>
-      <button type="submit" class="btn primary">{{ T "tables.new.submit" }}</button>
-    </div>
-  </form>
-</dialog>
-
 {{/* Self-order QR (ut-docs#815): one shared dialog, its body swapped by
      each row's "QR" button (hx-get="/api/tables/{id}/qr") above — same
-     shape as #table-add-modal, just with its content fetched instead of
+     shape as the record dialog, just with its content fetched instead of
      a form. */}}
 {{/* data-ut-scrim-dismiss (ut-docs#2873): info only (a QR to print or
      scan) -- a tap on the scrim beside it closes it, like its ✕.
@@ -146,33 +102,58 @@
   <div id="table-qr-body" style="text-align:center"></div>
 </dialog>
 
-<div class="users-layout" style="margin-block-start:1rem">
-  <div class="card users-list">
-    {{ if .tables }}
-    <table class="table">
-      <thead>
-        <tr>
-          <th>{{ T "tables.col.name" }}</th>
-          <th>{{ T "tables.col.zone" }}</th>
-          <th>{{ T "tables.col.seats" }}</th>
-          <th>{{ T "tables.col.shape" }}</th>
-          <th>{{ T "tables.col.live" }}</th>
-          <th>{{ T "tables.col.status" }}</th>
-          <th></th>
-        </tr>
-      </thead>
-      <tbody>
-        {{ range .tables }}
-        <tr>
-          <td>{{ .Label }}</td>
-          <td>{{ .AreaZone }}</td>
-          <td>{{ .SeatCount }}</td>
-          <td>{{ if eq .Shape "round" }}{{ T "tables.shape.round" }}{{ else }}{{ T "tables.shape.rect" }}{{ end }}</td>
+{{ template "list_header" (dict
+     "searchID"       "tables-search"
+     "searchLabelKey" "tables.search_placeholder"
+     "filterTarget"   "#tables-table .table-row"
+     "emptyTarget"    "#tables-no-results"
+     "newID"          "tables-new"
+     "newLabelKey"    "tables.new.title"
+     "dialogID"       "table-dialog") }}
+
+{{/* ut-docs#7496: adopts the list/edit dialog standard
+     (ut-docs/reference/list-and-dialog-pattern.md). Editing, creating and
+     deactivating happen in the record dialog; QR and Free table are
+     OPERATIONAL actions, not editing, so they stay on the row (controls
+     inside a row never open the dialog). */}}
+<div class="card list-card">
+  {{ if not .tables }}
+  <p class="muted">{{ T "tables.none_tap_plus" }}</p>
+  {{ else }}
+  <span id="tables-row-edit-hint" class="visually-hidden" hidden>{{ T "common.edit" }}</span>
+  <div class="list-scroll">
+  <table class="table" id="tables-table">
+    <thead>
+      <tr>
+        <th>{{ T "tables.col.name" }}</th>
+        <th>{{ T "tables.col.zone" }}</th>
+        <th>{{ T "tables.col.seats" }}</th>
+        <th>{{ T "tables.col.shape" }}</th>
+        <th>{{ T "tables.col.live" }}</th>
+        <th>{{ T "tables.col.status" }}</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {{ range .tables }}
+      <tr class="table-row" data-id="{{ .ID }}"
+          data-record-open="table-dialog"
+          data-record-action="/api/tables/{{ .ID }}"
+          data-record-destructive-action="/api/tables/{{ .ID }}/active"
+          data-field-label="{{ .Label }}"
+          data-field-area_zone="{{ .AreaZone }}"
+          data-field-seat_count="{{ .SeatCount }}"
+          data-field-shape="{{ .Shape }}"
+          data-field-active="{{ if .Enabled }}1{{ else }}0{{ end }}">
+        <td><button type="button" class="record-row-open" data-record-edit aria-describedby="tables-row-edit-hint"><span class="record-row-name">{{ .Label }}</span></button></td>
+        <td>{{ .AreaZone }}</td>
+        <td>{{ .SeatCount }}</td>
+        <td>{{ if eq .Shape "round" }}{{ T "tables.shape.round" }}{{ else }}{{ T "tables.shape.rect" }}{{ end }}</td>
           {{/* Text fallback for the SVG floor plan's colour-only free/occupied
                signal (2026-08-19 code review, ut-docs#814): the plan itself
                is role="img" with one static aria-label, so a screen-reader
                operator has no other way to learn a table's live state. */}}
-          <td>
+          <td data-card-keep>
             {{ if .Occupied }}
             {{ printf (T "tables.status.open_minutes") .OpenMinutes }}
             {{/* Which till (if any) holds the live claim, and whether it
@@ -198,29 +179,14 @@
             {{ else }}{{ T "tables.legend.free" }}{{ end }}
           </td>
           <td>{{ if .Enabled }}{{ T "tables.active" }}{{ else }}<span class="muted">{{ T "tables.inactive" }}</span>{{ end }}</td>
-          <td class="users-actions">
-            <form method="post" action="/api/tables/{{ .ID }}" class="users-inline">
-              <input type="text" name="label" value="{{ .Label }}" maxlength="64" required />
-              <input type="text" name="area_zone" value="{{ .AreaZone }}" maxlength="64" />
-              <input type="number" name="seat_count" value="{{ .SeatCount }}" min="0" max="999" style="inline-size:4.5rem" />
-              <select name="shape">
-                <option value="rect" {{ if eq .Shape "rect" }}selected{{ end }}>{{ T "tables.shape.rect" }}</option>
-                <option value="round" {{ if eq .Shape "round" }}selected{{ end }}>{{ T "tables.shape.round" }}</option>
-              </select>
-              <button type="submit" class="btn secondary">{{ T "tables.save" }}</button>
-            </form>
-            <form method="post" action="/api/tables/{{ .ID }}/active" class="users-inline">
-              <input type="hidden" name="active" value="{{ if .Enabled }}0{{ else }}1{{ end }}" />
-              <button type="submit" class="btn secondary">
-                {{ if .Enabled }}{{ T "tables.deactivate" }}{{ else }}{{ T "tables.activate" }}{{ end }}
-              </button>
-            </form>
+          <td class="table-row-actions" data-card-keep>
             {{/* Table QR (ut-docs#815, #4338): only offered for an enabled
                  table — the cloud's /t/<token> page refuses a disabled
-                 one (it is left out of the guest_tables report), so a QR
-                 for it would print a code that cannot take orders. */}}
+                 one, so a QR for it would print a code that cannot take
+                 orders. */}}
             {{ if .Enabled }}
             <button type="button" class="btn secondary" data-testid="table-qr-open"
+                    aria-label="{{ printf (T "tables.qr.aria") .Label }}" title="{{ printf (T "tables.qr.aria") .Label }}"
                     hx-get="/api/tables/{{ .ID }}/qr" hx-target="#table-qr-body" hx-swap="innerHTML"
                     data-after-request="ok show:table-qr-modal">
               {{ T "tables.qr.button" }}
@@ -241,36 +207,30 @@
                  desync that till's own basket (see the #1393 review's
                  blocking finding) — the this-till/no-claim cases keep the
                  original, shorter wording. */}}
-            <form method="post" action="/api/tables/{{ .ID }}/release" class="users-inline"
+            <form method="post" action="/api/tables/{{ .ID }}/release"
                   data-submit="confirm" data-confirm-ok="{{ T "tables.release" }}" data-confirm-text="{{ if and .HasLiveClaim (ne .ClaimTillID "") }}{{ printf (T "tables.confirm.release_foreign_till") (or .ClaimTillName (T "tables.claim.unenrolled_till")) }}{{ else }}{{ T "tables.confirm.release" }}{{ end }}">
               <button type="submit" class="btn secondary">{{ T "tables.release" }}</button>
             </form>
             {{ end }}
           </td>
-        </tr>
-        {{ end }}
-      </tbody>
-    </table>
-    {{ end }}
+      </tr>
+      {{ end }}
+      <tr id="tables-no-results" class="list-empty-row" hidden>
+        <td colspan="7">{{ T "common.no_results" }}</td>
+      </tr>
+    </tbody>
+  </table>
   </div>
-
-  <div class="card users-form">
-    <h3>{{ T "tables.new.title" }}</h3>
-    <form method="post" action="/api/tables" autocomplete="off">
-      <label>{{ T "tables.col.name" }} <input type="text" name="label" maxlength="64" required /></label>
-      <label>{{ T "tables.col.zone" }} <input type="text" name="area_zone" maxlength="64" /></label>
-      <label>{{ T "tables.col.seats" }} <input type="number" name="seat_count" min="0" max="999" value="4" /></label>
-      <label>{{ T "tables.col.shape" }}
-        <select name="shape">
-          <option value="rect">{{ T "tables.shape.rect" }}</option>
-          <option value="round">{{ T "tables.shape.round" }}</option>
-        </select>
-      </label>
-      <p class="muted">{{ T "tables.new.help" }}</p>
-      <button type="submit" class="btn primary" style="inline-size:100%">{{ T "tables.new.submit" }}</button>
-    </form>
-  </div>
+  {{ end }}
 </div>
+
+{{ template "record_dialog" (dict
+     "id"             "table-dialog"
+     "formID"         "table-form"
+     "createTitleKey" "tables.new.title"
+     "editTitleKey"   "tables.edit_title"
+     "createAction"   "/api/tables"
+     "root"           .) }}
 
 <script>
 (function () {
@@ -414,14 +374,19 @@
     node.addEventListener('lostpointercapture', endDrag, { once: true });
   });
 
-  // Tap-to-place (ut-docs#1025): in edit mode, a click on empty canvas — the
-  // .floorplan-bg rect — opens the add-table dialog with the tapped position
-  // pre-filled in its hidden pos_x/pos_y inputs. A `click` (not pointerdown),
-  // DELEGATED to the section like the drag handler above and for the same
-  // reason (every HTMX state refresh replaces the whole <svg>). No collision
-  // with drag: a click landing on .floorplan-bg is never inside a
-  // .table-node, and a drag's click (post-pointerup) targets the captured
-  // .table-node, so each gesture reaches exactly one of the two handlers.
+  // Tap-to-place (ut-docs#1025, ut-docs#7496): in edit mode, a click on empty
+  // canvas — the .floorplan-bg rect — opens the record dialog in create mode
+  // with the tapped position written into its hidden pos_x/pos_y. A `click`
+  // (not pointerdown), DELEGATED to the section like the drag handler above
+  // and for the same reason (every HTMX state refresh replaces the whole
+  // <svg>). No collision with drag: a click landing on .floorplan-bg is never
+  // inside a .table-node, and a drag's click targets the captured .table-node.
+  // The point is parked in pendingPos and the ONE create path (the list
+  // header's New button) is clicked; the dialog's own open listener below
+  // consumes it before the discard-guard snapshot, so a clean placed-create
+  // still closes silently. A plain New later gets empty pos_* (record-dialog.js
+  // restores the hidden defaults), so /api/tables falls back to the centre.
+  var pendingPos = null;
   section.addEventListener('click', function (e) {
     if (!window.tablesEditing) return;
     var bg = e.target.closest ? e.target.closest('.floorplan-bg') : null;
@@ -429,17 +394,26 @@
     var p = svgPoint(bg.ownerSVGElement, e);
     // clamp() here is cosmetic parity with drag (the server re-clamps on
     // create) — a tap right at the edge places the table fully on-plan.
-    document.getElementById('table-add-x').value = clamp(Math.round(p.x));
-    document.getElementById('table-add-y').value = clamp(Math.round(p.y));
-    var dlg = document.getElementById('table-add-modal');
-    // .show(), not .showModal() -- Tester (ut-docs#1025) confirmed showModal()
-    // makes everything outside the dialog inert, including the custom OSK
-    // (#osk, appended to <body>, not inside the dialog) a kiosk touchscreen
-    // depends on: an operator could not type a label at all. Same fix as
-    // #hold-modal/#pfand-modal/the manager-elevation dialog already apply,
-    // for the identical reason (see app.css's #hold-modal comment).
-    dlg.show();
-    document.getElementById('table-add-label').focus();
+    pendingPos = { x: clamp(Math.round(p.x)), y: clamp(Math.round(p.y)) };
+    var add = document.getElementById('tables-new');
+    if (add) add.click();
+    pendingPos = null;
+  });
+
+  var tableDlg = document.getElementById('table-dialog');
+  if (tableDlg) tableDlg.addEventListener('record-dialog:open', function (ev) {
+    var form = document.getElementById('table-form');
+    var placed = ev.detail.mode === 'create' && pendingPos;
+    if (placed && form) {
+      form.elements.pos_x.value = pendingPos.x;
+      form.elements.pos_y.value = pendingPos.y;
+    }
+    // tables.new.help says the table lands in the middle of the plan, which
+    // is false for a tapped spot: show the matching line, none when editing.
+    var hNew = document.getElementById('table-help-new');
+    var hPlaced = document.getElementById('table-help-placed');
+    if (hNew) hNew.hidden = !(ev.detail.mode === 'create' && !placed);
+    if (hPlaced) hPlaced.hidden = !placed;
   });
 
   // Keyboard reposition (ut-docs#826): a focused table (tabIndex is 0 only
@@ -490,4 +464,52 @@
   });
 })();
 </script>
+{{ end }}
+
+{{/* The two slots record_dialog.html owes to this page (see that partial's
+     header and locations.html for the annotated version). pos_x/pos_y are
+     hidden, empty by default: /api/tables then falls back to the canvas
+     centre. Tap-to-place on the floor plan fills them before the dialog
+     opens (page script below). */}}
+{{ define "record_dialog_fields" }}
+<form id="table-form" method="post" action="/api/tables" autocomplete="off"
+      hx-boost="true" hx-target="#table-dialog-msg" hx-swap="innerHTML">
+  <input type="hidden" name="pos_x" value="" />
+  <input type="hidden" name="pos_y" value="" />
+  <label>{{ T "tables.col.name" }}
+    <input type="text" name="label" maxlength="64" required />
+  </label>
+  <label>{{ T "tables.col.zone" }}
+    <input type="text" name="area_zone" maxlength="64" />
+  </label>
+  <label>{{ T "tables.col.seats" }}
+    <input type="number" name="seat_count" min="0" max="999" value="4" inputmode="numeric" />
+  </label>
+  <label>{{ T "tables.col.shape" }}
+    <select name="shape">
+      <option value="rect">{{ T "tables.shape.rect" }}</option>
+      <option value="round">{{ T "tables.shape.round" }}</option>
+    </select>
+  </label>
+  <p class="muted" id="table-help-new" hidden>{{ T "tables.new.help" }}</p>
+  <p class="muted" id="table-help-placed" hidden>{{ T "tables.new.help_placed" }}</p>
+</form>
+{{ end }}
+
+{{/* Deactivate, never erase (see locations.html's slot for the shape). */}}
+{{ define "record_dialog_destructive" }}
+<form method="post" data-record-destructive-form data-record-when="active=1"
+      hx-confirm="{{ T "tables.deactivate_confirm" }}" data-confirm-ok="{{ T "tables.deactivate" }}"
+      hx-boost="true" hx-target="#table-dialog-msg" hx-swap="innerHTML">
+  <input type="hidden" name="active" value="0" />
+  <button type="submit" class="btn secondary btn-icon btn-icon-danger"
+          aria-label="{{ T "tables.deactivate" }}" title="{{ T "tables.deactivate" }}">
+    <span class="btn-ico" aria-hidden="true">{{ icon "trash-2" }}</span>
+  </button>
+</form>
+<form method="post" data-record-destructive-form data-record-when="active=0"
+      hx-boost="true" hx-target="#table-dialog-msg" hx-swap="innerHTML">
+  <input type="hidden" name="active" value="1" />
+  <button type="submit" class="btn secondary">{{ T "tables.activate" }}</button>
+</form>
 {{ end }}

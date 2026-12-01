@@ -98,6 +98,11 @@ func exempt(path string) bool {
 		// unlisted /api/sync/orders/<x> route is ever exempted by accident).
 		// TestSyncPullPathsAreExempt pins this entry.
 		"/api/sync/orders/stream",
+		// ut-docs#3707: a replica's GET of the main till's today receipts
+		// (the phone-link picker), syncTill-authed in the handler and behind
+		// sync.receipts_to_replicas. An exact entry: omitting it would 401 the
+		// replica here exactly like the /api/sync/stock incident above.
+		"/api/sync/receipts",
 		// ADR-0114 (ut-docs#2734): the main-till link WebSocket upgrade,
 		// syncTill-authed in the handler like every entry here. Missing,
 		// every replica's link would be 401'd before its bearer was read.
@@ -392,6 +397,9 @@ var backgroundPollPaths = map[string]bool{
 	"/notices/bell":                   true, // ADR-0176 (ut-docs#5366): the bell's local unread count, every 30 s
 	"/notices/strip":                  true, // the critical strip, every 30 s
 	"/notices/toast":                  true, // the one important-toast slot, every 15 s
+	"/notifications/bell":             true, // ADR-0193 (ut-docs#6385): the centre's bell, every 30 s (204 when unchanged)
+	"/notifications/strip":            true,
+	"/notifications/toast":            true,
 	"/ui/join-sync":                   true, // import.html: the joined till's "Syncing your shop" state, every 3 s (ut-docs#5098)
 	"/ui/main-till-status":            true,
 	"/settings/tap-to-pay/status":     true, // tap settings: the Set up progress poll (ut-docs#6458)
@@ -556,6 +564,9 @@ var shellGetPaths = map[string]bool{
 	"/notices/bell":            true, // ADR-0176, ut-docs#5366
 	"/notices/strip":           true,
 	"/notices/toast":           true,
+	"/notifications/bell":      true, // ADR-0193, ut-docs#6385
+	"/notifications/strip":     true,
+	"/notifications/toast":     true,
 	"/ui/cloud-auth-chip":      true,
 	"/ui/cloud-sync-chip":      true,
 	"/ui/move-pending-chip":    true,

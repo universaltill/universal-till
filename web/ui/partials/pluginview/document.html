@@ -33,7 +33,7 @@
 {{- else if eq .Type "text" }}<p class="plugin-view-text" dir="auto">{{ .Text }}</p>
 {{- else if eq .Type "notice" }}<div class="plugin-view-notice {{ .Level }}" role="{{ if eq .Level "error" }}alert{{ else }}status{{ end }}" dir="auto">{{ .Text }}</div>
 {{- else if eq .Type "stat_tiles" }}{{ template "pluginview_stat_tiles" . }}
-{{- else if eq .Type "table" }}{{ template "pluginview_table" . }}
+{{- else if eq .Type "table" }}{{ template "pluginview_table" (dict "C" . "Route" $route "Target" $target "RO" $ro) }}
 {{- else if eq .Type "qr" }}{{ template "pluginview_qr" . }}
 {{- else if eq .Type "wizard_step" }}{{ template "pluginview_wizard_step" . }}
 {{- else if eq .Type "chat" }}{{ template "pluginview_chat" (dict "Route" $route "Target" $target "C" .Chat "Poll" nil "RO" $ro) }}

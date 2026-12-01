@@ -14,7 +14,7 @@ import { createTable, deactivateAllTables } from './helpers';
 // motion to end and asserts the popup rests fully on screen at scale 1.
 // It also asserts every field inside the open popup is at least 16px: iOS
 // zooms the page in when a smaller field takes focus, and the record
-// dialogs, the item form, #pfand-modal and #table-add-modal focus their
+// dialogs, the item form and #pfand-modal focus their
 // first field as they open -- on v0.30.13/14 (13.9-14.4px fields, before
 // ut-docs#3350) that is exactly "opens zoomed, pinch to fit". 3350's own
 // spec cannot see these fields: a closed dialog's fields have no box.
