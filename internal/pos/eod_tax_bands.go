@@ -22,7 +22,10 @@ import (
 func EODTaxBandsFromSales(sales []data.EODTaxBandSale) []data.TaxBand {
 	agg := map[int]*data.TaxBand{}
 	for _, s := range sales {
-		inclusive := InferTaxInclusive(s.Subtotal, s.DiscountTotal, s.TaxTotal, s.Total, s.ServiceCharge, s.VoucherIssueTotal)
+		if SaleHasNoTaxBands(s) {
+			continue
+		}
+		inclusive := SaleTaxInclusive(s.TaxInclusive, s.Subtotal, s.DiscountTotal, s.TaxTotal, s.Total, s.ServiceCharge, s.VoucherIssueTotal)
 		lines := EODVATLinesForSale(s, inclusive)
 		sign := int64(1)
 		if s.SaleType == "return" {
@@ -75,4 +78,16 @@ func EODVATLinesForSale(s data.EODTaxBandSale, inclusive bool) []VATLine {
 func SinglePurposeVoucherVATLine(rateBP int, amount int64, inclusive bool) VATLine {
 	tax, gross := ComputeTaxBasisPoints(money.FromMinor(amount), rateBP, inclusive)
 	return VATLine{RateBP: rateBP, LineTotal: gross.Minor(), TaxAmount: tax.Minor(), SinglePurposeVoucher: true}
+}
+
+// SaleHasNoTaxBands reports a fully discounted sale that recorded no tax,
+// charge or single-purpose voucher issue (ut-docs#7593): it has nothing to
+// band — banding its lines would net the discount against a rate that never
+// applied (an over-discount even yields a negative band). Both the day's
+// TaxBands and the method x rate cross-tab skip it, so the cross-tab keeps
+// reconciling to TaxBands when such a sale still carries a payment (a
+// multi-purpose voucher issue paid in the same sale).
+func SaleHasNoTaxBands(s data.EODTaxBandSale) bool {
+	return s.TaxTotal == 0 && s.Subtotal > 0 && s.DiscountTotal >= s.Subtotal &&
+		s.ServiceCharge == 0 && len(s.SinglePurposeVoucherIssues) == 0
 }

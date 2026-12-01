@@ -11,6 +11,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/plugins"
+	"github.com/universaltill/universal-till/internal/pos"
 )
 
 // postRefundQty posts a refund of qty units of line 0 on the demopay method.
@@ -226,5 +227,77 @@ func TestRefundLegNetting_ExhaustedLegsRefuseBeforeTheProvider(t *testing.T) {
 	}
 	if n := len(rig.refunds()); n != 0 {
 		t.Fatalf("provider was called %d times for a refund the legs cannot cover", n)
+	}
+}
+
+// ut-docs#7591: a method paid in ONE traced leg is capped at what that leg has
+// left, like a multi-leg method: sale 120 = cash 100 + card 20 (ch_1), lines
+// A=100 and B=20 (no tax).
+func TestRefund_SingleLegCappedAtItsRemaining(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	rig := newRefCardRig(t, func(n int) string { return `"ch_1"` }, "")
+	for _, s := range []string{
+		`INSERT INTO items(id,sku,name,base_price,tax_code_id,is_active) VALUES('itmA','AAA','Item A',100,'tax_std',1)`,
+		`INSERT INTO items(id,sku,name,base_price,tax_code_id,is_active) VALUES('itmB','BBB','Item B',20,'tax_std',1)`,
+		`INSERT INTO inventory(id,item_id,variant_id,location_id,quantity,updated_at) VALUES('invA','itmA',NULL,'loc_main',50,datetime('now'))`,
+		`INSERT INTO inventory(id,item_id,variant_id,location_id,quantity,updated_at) VALUES('invB','itmB',NULL,'loc_main',50,datetime('now'))`,
+	} {
+		if _, err := rig.dp.Db.Exec(s); err != nil {
+			t.Fatalf("seed %q: %v", s, err)
+		}
+	}
+	rig.dp.Engine = pos.NewServiceWithResolver(pos.Config{TaxRateBasisPoints: 0, TaxInclusive: false}, stubResolver{
+		"AAA": {SKU: "AAA", Name: "Item A", Qty: 1, PriceCents: 100, ItemID: "itmA"},
+		"BBB": {SKU: "BBB", Name: "Item B", Qty: 1, PriceCents: 20, ItemID: "itmB"},
+	})
+	for _, sku := range []string{"AAA", "BBB"} {
+		if _, err := rig.dp.Engine.Scan(sku); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rec := postTender(t, rig.mux, `{"payments":[{"method":"cash","amount":100},{"method":"demopay","amount":20}]}`); rec.Code != http.StatusOK {
+		t.Fatalf("sale: %d %s", rec.Code, rec.Body.String())
+	}
+	receipt := rig.receiptNo(t, 1)
+	post := func(qtys, method string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/refund",
+			strings.NewReader("receipt="+receipt+"&"+qtys+"&method="+method))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		rig.mux.ServeHTTP(rec, req)
+		return rec
+	}
+	returns := func() int { return rig.count(t, `SELECT COUNT(*) FROM sales WHERE sale_type='return'`) }
+	want := refundErrorText(t, "refund.error.payment_exhausted")
+
+	rec := post("qty_0=1&qty_1=1", "demopay")
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), want) {
+		t.Fatalf("full refund to card: want 409 payment_exhausted, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if len(rig.refunds()) != 0 || returns() != 0 {
+		t.Fatalf("refused refund must dispatch nothing and record nothing: refunds=%d returns=%d", len(rig.refunds()), returns())
+	}
+	if rec := post("qty_1=1", "demopay"); rec.Code != http.StatusOK {
+		t.Fatalf("B to card: want 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	got := rig.refunds()
+	if len(got) != 1 {
+		t.Fatalf("refund dispatches = %d, want 1", len(got))
+	}
+	if amt, _ := got[0]["amount"].(float64); amt != 20 {
+		t.Errorf("payload amount = %v, want 20", got[0]["amount"])
+	}
+	ops, _ := got[0]["original_payments"].([]any)
+	if len(ops) != 1 {
+		t.Fatalf("original_payments = %v", got[0]["original_payments"])
+	}
+	if a, _ := ops[0].(map[string]any)["amount"].(float64); a != 20 {
+		t.Errorf("original_payments[0].amount = %v, want 20", ops[0])
+	}
+	if rec := post("qty_0=1", "demopay"); rec.Code != http.StatusConflict {
+		t.Fatalf("A to card after the card leg is spent: want 409, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec := post("qty_0=1", "cash"); rec.Code != http.StatusOK {
+		t.Fatalf("A to cash: want 200, got %d: %s", rec.Code, rec.Body.String())
 	}
 }
