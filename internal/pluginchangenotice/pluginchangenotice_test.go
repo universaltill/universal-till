@@ -18,7 +18,7 @@ func (f *fakeStore) Set(_ context.Context, k, v string) error { f.m[k] = v; retu
 
 func newSvc() (*Service, *fakeStore) {
 	st := &fakeStore{m: map[string]string{}}
-	tick := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	tick := time.Date(2030, 1, 1, 10, 0, 0, 0, time.UTC)
 	return &Service{Store: st, Now: func() time.Time { tick = tick.Add(time.Minute); return tick }}, st
 }
 
@@ -38,7 +38,7 @@ func TestAddListsNewestFirstAndKeepsOnlyPluginKeyOriginAt(t *testing.T) {
 	if got[0].Key != "account_id" || got[0].Origin != OriginTill || got[1].Key != "merchant_code" || got[1].Origin != OriginCloud {
 		t.Fatalf("newest first expected, got %+v", got)
 	}
-	if got[0].At != "2026-12-01T10:02:00Z" {
+	if got[0].At != "2030-01-01T10:02:00Z" {
 		t.Fatalf("At must be the RFC3339 UTC time of the change, got %q", got[0].At)
 	}
 	for _, f := range []string{"value", "secret", "ver"} {
