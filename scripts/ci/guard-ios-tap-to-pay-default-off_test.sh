@@ -39,6 +39,8 @@ targets:
         UT_TAP_TO_PAY_INFO: $(UT_TAP_TO_PAY)
         UT_READER_MODE: "NO"
         UT_READER_MODE_INFO: $(UT_READER_MODE)
+        UT_NATIVE_SHEETS: "NO"
+        UT_NATIVE_SHEETS_INFO: $(UT_NATIVE_SHEETS)
         UT_TTP_ENTITLEMENTS_YES: UniversalTill/UniversalTill.dev.entitlements
         UT_TTP_ENTITLEMENTS_NO: ""
       configs:
@@ -49,11 +51,14 @@ targets:
           UT_TAP_TO_PAY_INFO: "NO"
           UT_READER_MODE: "NO"
           UT_READER_MODE_INFO: "NO"
+          UT_NATIVE_SHEETS: "NO"
+          UT_NATIVE_SHEETS_INFO: "NO"
           CODE_SIGN_ENTITLEMENTS: ""
     info:
       properties:
         UTTapToPayEnabled: $(UT_TAP_TO_PAY_INFO)
         UTReaderModeEnabled: $(UT_READER_MODE_INFO)
+        UTNativeSheetsEnabled: $(UT_NATIVE_SHEETS_INFO)
   UniversalTillTapToPayTests:
     type: bundle.unit-test
     settings:
@@ -179,6 +184,36 @@ fixture; printf '      - run: xcodebuild build UT_READER_MODE=YES\n' >> "${FIX}/
 assert_fails "workflow passes UT_READER_MODE=YES"
 fixture; printf '      - run: xcodebuild build UT_READER_MODE=NO\n' >> "${FIX}/.github/workflows/ios-ci.yml"
 assert_passes "workflow passes UT_READER_MODE=NO"
+
+# 4c. Native share/print sheets (UT_NATIVE_SHEETS, ut-docs#7446, #7453) are
+#     pinned the same way: default OFF, never in Release, no file turns it on.
+fixture; edit "${YML}" '        UT_NATIVE_SHEETS: "NO"
+        UT_NATIVE_SHEETS_INFO: $(UT_NATIVE_SHEETS)' '        UT_NATIVE_SHEETS: "YES"
+        UT_NATIVE_SHEETS_INFO: $(UT_NATIVE_SHEETS)'
+assert_fails "base UT_NATIVE_SHEETS: \"YES\""
+fixture; edit "${YML}" '        UT_NATIVE_SHEETS: "NO"
+' ''
+assert_fails "base UT_NATIVE_SHEETS missing"
+fixture; edit "${YML}" '          UT_NATIVE_SHEETS: "NO"
+          UT_NATIVE_SHEETS_INFO: "NO"
+' ''
+assert_fails "Release without UT_NATIVE_SHEETS pinned off"
+fixture; edit "${YML}" '          UT_NATIVE_SHEETS_INFO: "NO"' '          UT_NATIVE_SHEETS_INFO: "YES"'
+assert_fails "Release UT_NATIVE_SHEETS_INFO: \"YES\""
+fixture; edit "${YML}" '          UT_NATIVE_SHEETS: "NO"
+          UT_NATIVE_SHEETS_INFO' '          UT_NATIVE_SHEETS: "YES"
+          UT_NATIVE_SHEETS_INFO'
+assert_fails "Release UT_NATIVE_SHEETS: \"YES\""
+fixture; edit "${YML}" 'UTNativeSheetsEnabled: $(UT_NATIVE_SHEETS_INFO)' 'UTNativeSheetsEnabled: $(UT_NATIVE_SHEETS)'
+assert_fails "UTNativeSheetsEnabled read from the raw flag"
+fixture; edit "${YML}" 'UTNativeSheetsEnabled: $(UT_NATIVE_SHEETS_INFO)' 'UTNativeSheetsEnabled: "YES"'
+assert_fails "UTNativeSheetsEnabled hard-coded YES"
+fixture; printf '      - run: xcodebuild build UT_NATIVE_SHEETS=YES\n' >> "${FIX}/.github/workflows/ios-ci.yml"
+assert_fails "workflow passes UT_NATIVE_SHEETS=YES"
+fixture; printf '      - run: xcodebuild build UT_NATIVE_SHEETS_INFO=YES\n' >> "${FIX}/.github/workflows/ios-ci.yml"
+assert_fails "workflow passes UT_NATIVE_SHEETS_INFO=YES"
+fixture; printf '      - run: xcodebuild build UT_NATIVE_SHEETS=NO\n' >> "${FIX}/.github/workflows/ios-ci.yml"
+assert_passes "workflow passes UT_NATIVE_SHEETS=NO"
 
 # 5. The real tree must pass.
 if bash "${GUARD}" >"${OUT}" 2>&1; then

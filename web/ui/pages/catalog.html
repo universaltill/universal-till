@@ -29,8 +29,10 @@
          additional till can't reach its main till, so the button that
          opens it is too. */}}
     <fieldset data-main-till-lock{{ if .SyncUnreachable }} disabled{{ end }}>
+    {{/* ut-docs#7606: neutral "Add" for every shop type; a locale with only the legacy key keeps it. */}}
+    {{ $add := T "catalog.add_item_btn" }}{{ if .AddBtnNeutral }}{{ $add = T "catalog.add_btn" }}{{ end }}
     <button id="item-form-add-btn" class="btn primary btn-icon" type="button"
-            aria-label="{{ T "catalog.add_item_btn" }}" title="{{ T "catalog.add_item_btn" }}">
+            aria-label="{{ $add }}" title="{{ $add }}">
       <span class="btn-ico" aria-hidden="true">{{ icon "plus" }}</span>
     </button>
     </fieldset>
