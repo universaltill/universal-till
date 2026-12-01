@@ -558,6 +558,7 @@ func ApplyPendingRestore(dbPath string) (bool, error) {
 	clearRestoreSwap(dbPath)
 	blankPreRestoreCopy(aside)
 	noteRestoredSecrets(dbPath)
+	notePluginDataMigrate(dbPath)
 	return true, nil
 }
 
@@ -665,6 +666,7 @@ func RecoverInterruptedRestore(dbPath string) (bool, error) {
 			}
 		}
 		noteRestoredSecrets(dbPath)
+		notePluginDataMigrate(dbPath)
 		logging.L().Warnf("restore: finished a restore interrupted between its two file moves")
 		return true, nil
 	}

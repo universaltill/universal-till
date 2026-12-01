@@ -28,11 +28,13 @@ var refusedFirst = map[string]bool{
 var refusedAnywhere = map[string]bool{"ATTACH": true, "DETACH": true, "VACUUM": true, "PRAGMA": true}
 
 // refusedFragments are SQLite internals that read/write files or raw pages
-// (and pragma_database_list, which would tell the guest the host's file path).
-// They are refused wherever they appear in the text (case-insensitive), so a
+// and every pragma_ table-valued function (pragma_database_list would tell the
+// guest the host's file path; owner decision 2026-11-29, ut-docs#7273,
+// ADR-0121 amendment). They are refused wherever they appear in the text (case-insensitive), so a
 // plugin cannot reach them through a view, trigger or comment trick. A column
-// that really contains one of these words must be renamed.
-var refusedFragments = []string{"sqlite_dbpage", "load_extension", "readfile", "writefile", "fts3_tokenizer", "sqlite_dbdata", "zipfile(", "pragma_database_list"}
+// that really contains one of these words (or any text containing "pragma_",
+// even a string literal or comment) must be renamed or passed through args.
+var refusedFragments = []string{"sqlite_dbpage", "load_extension", "readfile", "writefile", "fts3_tokenizer", "sqlite_dbdata", "zipfile(", "pragma_"}
 
 func hasRefusedFragment(q string) bool {
 	l := strings.ToLower(q)

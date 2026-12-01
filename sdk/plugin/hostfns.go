@@ -362,6 +362,25 @@ func (f *ImportFile) Read(p []byte) (int, error) {
 // Close releases the handle and deletes the staged file.
 func (f *ImportFile) Close() error { return codeErr("import_file_close", rawImportFileClose(f.h)) }
 
+// OpenMember opens one member of this staged ZIP as its own import handle
+// (ut-docs#7470): Size, Read, Close and OpenImportDB work on it, and a
+// member that is itself a ZIP can be opened again (two levels deep). The
+// name is exact and case-sensitive, a "/"-separated relative path.
+// ErrNotFound: no such member (or an unknown handle); ErrInvalid: a bad
+// name, a parent that is not a ZIP, or a member the host refuses (directory,
+// symlink, encrypted, corrupt); ErrQuota: a size, count or depth limit;
+// ErrBusy: the plugin's four open handles are in use; ErrDenied: inside the
+// file-rows import sandbox. Closing a handle closes the members opened from
+// it. Needs a till that has the function (a plugin importing it fails to
+// load on an older one).
+func (f *ImportFile) OpenMember(name string) (*ImportFile, error) {
+	h := rawImportFileOpenMember(f.h, []byte(name))
+	if h < 0 {
+		return nil, codeErr("import_file_open_member", h)
+	}
+	return &ImportFile{h: h}, nil
+}
+
 // Upload is an operator-chosen file from a plugin view `file` field.
 type Upload struct{ h int32 }
 

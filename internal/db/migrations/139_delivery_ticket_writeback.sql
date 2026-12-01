@@ -1,4 +1,4 @@
--- 138_delivery_ticket_writeback.sql — ADR-0215 amendment 2026-11-30 items 5,
+-- 139_delivery_ticket_writeback.sql — ADR-0215 amendment 2026-11-30 items 5,
 -- 7 and 9, ut-docs#6988 (T2) and #7308: the kitchen ticket of a delivery
 -- order, the platform write-back state and the erasure fixes.
 --

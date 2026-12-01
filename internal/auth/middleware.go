@@ -98,6 +98,11 @@ func exempt(path string) bool {
 		// unlisted /api/sync/orders/<x> route is ever exempted by accident).
 		// TestSyncPullPathsAreExempt pins this entry.
 		"/api/sync/orders/stream",
+		// ut-docs#3707: a replica's GET of the main till's today receipts
+		// (the phone-link picker), syncTill-authed in the handler and behind
+		// sync.receipts_to_replicas. An exact entry: omitting it would 401 the
+		// replica here exactly like the /api/sync/stock incident above.
+		"/api/sync/receipts",
 		// ADR-0114 (ut-docs#2734): the main-till link WebSocket upgrade,
 		// syncTill-authed in the handler like every entry here. Missing,
 		// every replica's link would be 401'd before its bearer was read.
