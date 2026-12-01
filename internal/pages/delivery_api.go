@@ -116,6 +116,14 @@ type deliveryOrderView struct {
 	PendingAction    string               `json:"pending_action,omitempty"`
 	Refused          *deliveryRefusedView `json:"refused,omitempty"`
 	AllowedActions   []string             `json:"allowed_actions"`
+	// ut-docs#6988 T2: the platform write-back state (pending = "Sending",
+	// failed = "needs attention"), the kitchen ticket state, the platform's
+	// own expiry and the erasure marker. No note text beyond Note/Lines.
+	Writeback         string `json:"writeback,omitempty"`
+	TicketPrinted     bool   `json:"ticket_printed"`
+	TicketPrintFailed bool   `json:"ticket_print_failed"`
+	ExpiredByPlatform bool   `json:"expired_by_platform"`
+	Redacted          bool   `json:"redacted"`
 }
 
 func deliveryViewOf(ctx context.Context, d *common.Deps, o data.ChannelOrder, canAct bool) (deliveryOrderView, error) {
@@ -125,6 +133,8 @@ func deliveryViewOf(ctx context.Context, d *common.Deps, o data.ChannelOrder, ca
 		PrepMinutes: o.PrepMinutes, PickupCode: o.PickupCode, Note: o.Note, LateCancel: o.LateCancel,
 		RejectReason: o.RejectReason, StatusChangedAt: o.StatusChangedAt, Revision: o.Revision,
 		Lines: []deliveryLineView{}, AllowedActions: []string{},
+		Writeback: o.Writeback, TicketPrinted: o.TicketPrintedAt != "" && o.TicketPrintFailedAt == "",
+		TicketPrintFailed: o.TicketPrintFailedAt != "", ExpiredByPlatform: o.ExpiredByPlatform, Redacted: o.Redacted,
 	}
 	for _, l := range o.Lines {
 		lv := deliveryLineView{Name: l.Name, Qty: l.Qty, Note: l.Note, Unmatched: l.Unmatched}
@@ -147,7 +157,7 @@ func deliveryViewOf(ctx context.Context, d *common.Deps, o data.ChannelOrder, ca
 			v.Refused = &deliveryRefusedView{Action: a.Action, Code: data.SanitizeActionCode(a.ResultCode)}
 		}
 	}
-	if canAct {
+	if canAct && !o.ExpiredByPlatform { // the platform ended it: the cloud refuses any step (order_expired_by_platform)
 		v.AllowedActions = data.DeliveryOrderAllowedActions(o.Status, o.FulfilmentRank, pending)
 		if v.AllowedActions == nil {
 			v.AllowedActions = []string{}
@@ -167,6 +177,7 @@ func deliveryMainTill(ctx context.Context, d *common.Deps) bool {
 //	GET  /api/delivery/orders                    the board: open orders + finished within 2 h
 //	GET  /api/delivery/summary                   the chip: waiting count, nearest accept_by, flags
 //	POST /api/delivery/orders/{id}/actions       one tap: accept | reject | preparing | ready | collected | prep_time
+//	POST /api/delivery/orders/{id}/reprint       print the kitchen ticket again (main till)
 //	GET  /api/delivery/service                   store service state (open | paused, prep minutes)
 //	POST /api/delivery/service                   set it (stock_management)
 //	POST /api/delivery/availability              item 86 / clear (stock_management)
@@ -302,6 +313,39 @@ func registerDeliveryAPI(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		writeDeliveryJSON(w, http.StatusOK, map[string]any{"action_id": actionID, "duplicate": dup, "order": view}, nil)
+	})
+
+	// Reprint the kitchen ticket (ut-docs#6988 T2): any signed-in role on the
+	// main till (kitchen work, like the kitchen print API). Prints now; the
+	// answer says whether every station printed.
+	mux.HandleFunc("POST /api/delivery/orders/{id}/reprint", func(w http.ResponseWriter, r *http.Request) {
+		if !sameOriginRequest(r) {
+			deliveryFail(w, http.StatusForbidden, "cross_origin")
+			return
+		}
+		if !deliveryMainTill(r.Context(), d) {
+			deliveryFail(w, http.StatusForbidden, "main_till_required")
+			return
+		}
+		if !kitchenPrintingEnabled(r.Context(), d) {
+			deliveryFail(w, http.StatusConflict, "kitchen_printing_off")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+		defer cancel()
+		ok, err := reprintDeliveryTicket(ctx, d, r.PathValue("id"), actorIDFor(r))
+		switch {
+		case errors.Is(err, data.ErrChannelOrderNotFound):
+			deliveryFail(w, http.StatusNotFound, "order_not_found")
+			return
+		case err != nil:
+			deliveryFail(w, http.StatusInternalServerError, "load_failed")
+			return
+		case !ok:
+			deliveryFail(w, http.StatusBadGateway, "print_failed")
+			return
+		}
+		writeDeliveryJSON(w, http.StatusOK, map[string]any{"printed": true}, nil)
 	})
 
 	mux.HandleFunc("GET /api/delivery/service", func(w http.ResponseWriter, r *http.Request) {

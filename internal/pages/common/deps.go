@@ -14,6 +14,7 @@ import (
 	"github.com/universaltill/universal-till/internal/bgremove"
 	"github.com/universaltill/universal-till/internal/cloudlink"
 	"github.com/universaltill/universal-till/internal/config"
+	"github.com/universaltill/universal-till/internal/deliverytimer"
 	"github.com/universaltill/universal-till/internal/discovery"
 	"github.com/universaltill/universal-till/internal/fleetlink"
 	"github.com/universaltill/universal-till/internal/netreach"
@@ -243,6 +244,12 @@ type Deps struct {
 	// arrives during a check-in runs exactly one more. Set once in
 	// pages.Init.
 	CloudSyncNow chan struct{}
+
+	// DeliveryTickets is the delivery kitchen-ticket timer (ut-docs#6988 T2):
+	// an applied channel order nudges it so an accepted order prints at once.
+	// Set once in pages.Init before cloud sync starts; nil-safe (Nudge on nil
+	// does nothing) in bare-Deps tests.
+	DeliveryTickets *deliverytimer.Runner
 
 	// heldGen counts held-sale (open order) changes this process has seen
 	// or been told about (ut-docs#2858): every NudgeLink naming
