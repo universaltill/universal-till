@@ -211,6 +211,53 @@ func kioskItemCode(sku string, barcodes, enabledIDs []string) string {
 // resolveAndValidateModifiers (pos_modifiers_api.go) — that logic has no
 // cashier-only baggage and duplicating it would only risk the two copies
 // drifting apart.
+// kioskRequirePaymentPluginKey is the shop-wide dark flag (ut-docs#7589):
+// exactly "true" makes the kiosk offer only plugin methods that declare a
+// payment.<key>.authorize hook. Read like reports.cloud_staff_breakdown.
+const kioskRequirePaymentPluginKey = "kiosk.require_payment_plugin"
+
+// kioskAuthorizedMethods is the ut-docs#7589 gate. With the shop-wide
+// kiosk.require_payment_plugin setting exactly "true" (missing, other or an
+// unreadable value = off) it keeps only methods owned by a payment plugin
+// entry that declares payment.<key>.authorize -- the same rule as
+// blockingPaymentEventDispatch -- and never a voucher, because the built-in
+// card/gift methods have no authorize step and would complete an unattended
+// sale without taking money. A lookup error leaves no method (fail closed).
+func kioskAuthorizedMethods(ctx context.Context, d *common.Deps, methods []data.PaymentMethod) []data.PaymentMethod {
+	if d.Settings == nil {
+		return methods
+	}
+	v, _, err := d.Settings.Get(ctx, kioskRequirePaymentPluginKey)
+	if err != nil || strings.TrimSpace(v) != "true" {
+		return methods
+	}
+	repo := data.NewPluginRepo(d.Db)
+	entries, err := repo.ListPaymentEntries(ctx)
+	if err != nil {
+		return nil
+	}
+	var out []data.PaymentMethod
+	for _, m := range methods {
+		if m.Type == "voucher" {
+			continue
+		}
+		for _, e := range entries {
+			if e.EntryKey != m.ID || e.TriggerEvent == "" {
+				continue
+			}
+			ok, err := repo.HasActiveHook(ctx, e.PluginID, strings.TrimSuffix(e.TriggerEvent, ".requested")+".authorize")
+			if err != nil {
+				return nil
+			}
+			if ok {
+				out = append(out, m)
+				break
+			}
+		}
+	}
+	return out
+}
+
 func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 	mux.HandleFunc("GET /self-order/shop", func(w http.ResponseWriter, r *http.Request) {
 		cats, _ := data.NewCatalogRepo(d.Db).ReadLookup(r.Context(), "categories")
@@ -529,8 +576,9 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, "failed to load payment methods", http.StatusInternalServerError)
 			return
 		}
-		methods = withoutTapEntries(r.Context(), d, methods) // ut-docs#6455 G-6: a kiosk never offers a tap entry
-		methods = withoutExternalCardMethod(methods)         // ut-docs#6755: nor the shop's own terminal
+		methods = withoutTapEntries(r.Context(), d, methods)      // ut-docs#6455 G-6: a kiosk never offers a tap entry
+		methods = withoutExternalCardMethod(methods)              // ut-docs#6755: nor the shop's own terminal
+		methods = kioskAuthorizedMethods(r.Context(), d, methods) // ut-docs#7589 (dark flag)
 		renderKioskPaymentPicker(w, r, eng, methods, "")
 	})
 
@@ -594,8 +642,9 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, "failed to load payment methods", http.StatusInternalServerError)
 			return
 		}
-		methods = withoutTapEntries(r.Context(), d, methods) // ut-docs#6455 G-6: a kiosk never offers a tap entry
-		methods = withoutExternalCardMethod(methods)         // ut-docs#6755: nor the shop's own terminal
+		methods = withoutTapEntries(r.Context(), d, methods)      // ut-docs#6455 G-6: a kiosk never offers a tap entry
+		methods = withoutExternalCardMethod(methods)              // ut-docs#6755: nor the shop's own terminal
+		methods = kioskAuthorizedMethods(r.Context(), d, methods) // ut-docs#7589 (dark flag)
 		methodValid := false
 		for _, m := range methods {
 			if m.ID == method {
