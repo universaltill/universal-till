@@ -28,7 +28,8 @@ var (
 	saleDetailNever = []string{
 		"CashierID", "TableID", "SyncStatus", "Offline", "Charges", "VoucherIssueTotal",
 		"ServiceChargeTaxBasisBP", "VoucherIssues",
-		"TenderType", // not on §3's list: my. reads tender kind from the live summary
+		"TaxInclusive", // ut-docs#7593: LAN-journal replay hint; not sent to the cloud (follow-up: mirror_sales.tax_inclusive)
+		"TenderType",   // not on §3's list: my. reads tender kind from the live summary
 	}
 	saleDetailLineAllowed = map[string]string{
 		"Name": "name", "SKU": "sku", "ItemID": "item_id", "VariantID": "variant_id", "Qty": "qty",

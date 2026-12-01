@@ -258,7 +258,7 @@ func TestPluginRepo_ListPageEntries(t *testing.T) {
 	seedCatalogAndPlugin(t, ctx, repo, "com.t.page", "1.0.0")
 
 	if err := repo.ReplacePluginEntries(ctx, nil, "com.t.page", []PluginEntryRow{
-		{Type: "page", Key: "loyalty", Label: "Loyalty", Route: "/loyalty"},
+		{Type: "page", Key: "loyalty", Label: "Loyalty", Route: "/loyalty", IconPath: "banknote"},
 		{Type: "button", Key: "b", Label: "B"}, // excluded
 	}); err != nil {
 		t.Fatalf("seed entries: %v", err)
@@ -272,7 +272,7 @@ func TestPluginRepo_ListPageEntries(t *testing.T) {
 		t.Fatalf("expected 1 page entry, got %+v", rows)
 	}
 	r := rows[0]
-	if r.PluginID != "com.t.page" || r.PluginVersion != "1.0.0" || r.EntryKey != "loyalty" || r.Route != "/loyalty" {
+	if r.PluginID != "com.t.page" || r.PluginVersion != "1.0.0" || r.EntryKey != "loyalty" || r.Route != "/loyalty" || r.IconName != "banknote" {
 		t.Fatalf("unexpected row: %+v", r)
 	}
 

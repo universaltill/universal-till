@@ -1446,6 +1446,9 @@ func ClaimCode(ctx context.Context, cfg *config.Config) (ClaimInfo, error) {
 			Code      string `json:"code"`
 			ExpiresAt string `json:"expires_at"`
 			ClaimPath string `json:"claim_path"`
+			// ClaimURL is optional (ut-docs#6786): an absolute link to the
+			// claim page on my.; older clouds do not send it.
+			ClaimURL string `json:"claim_url"`
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&envelope); err != nil {
@@ -1454,11 +1457,10 @@ func ClaimCode(ctx context.Context, cfg *config.Config) (ClaimInfo, error) {
 	if envelope.Data.Code == "" {
 		return ClaimInfo{}, fmt.Errorf("claim-code response missing code")
 	}
-	webBase := WebBase(m.EndpointURL)
 	info := ClaimInfo{
 		Code:      envelope.Data.Code,
 		ExpiresAt: envelope.Data.ExpiresAt,
-		ClaimURL:  webBase + envelope.Data.ClaimPath,
+		ClaimURL:  chooseClaimURL(m.EndpointURL, envelope.Data.ClaimURL, envelope.Data.ClaimPath, envelope.Data.Code, storeID),
 	}
 	claimCodeCache.Lock()
 	claimCodeCache.storeID = storeID
@@ -1466,6 +1468,53 @@ func ClaimCode(ctx context.Context, cfg *config.Config) (ClaimInfo, error) {
 	claimCodeCache.until = time.Now().Add(claimCodeReuseWindow)
 	claimCodeCache.Unlock()
 	return info, nil
+}
+
+// chooseClaimURL picks the link shown (and put in the QR) for a claim code
+// (ut-docs#6786). The cloud's claim_url is used only when it is a plain claim
+// link: https (http only when the endpoint itself is http: dev/on-prem), a
+// host, no userinfo, no fragment, a path ending /claim, no query key but
+// one "store" equal to this till's store id, and it does not contain the
+// code (compared case-insensitively, raw and decoded). The host is deliberately not
+// pinned: my. is a different host from the API, and on-prem differs again.
+// Anything else falls back to WebBase(endpoint)+claimPath, the pre-6786
+// behaviour. Neither the code nor a rejected URL is ever logged.
+func chooseClaimURL(endpointURL, claimURL, claimPath, code, storeID string) string {
+	fallback := WebBase(endpointURL) + claimPath
+	if claimURL == "" {
+		return fallback
+	}
+	u, err := url.Parse(claimURL)
+	if err != nil || u.Host == "" || u.Hostname() == "" || u.User != nil || u.Fragment != "" || u.RawFragment != "" ||
+		u.Opaque != "" || !strings.HasSuffix(u.Path, "/claim") {
+		return fallback
+	}
+	switch u.Scheme {
+	case "https":
+	case "http":
+		if ep, err := url.Parse(endpointURL); err != nil || ep.Scheme != "http" {
+			return fallback
+		}
+	default:
+		return fallback
+	}
+	q, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return fallback
+	}
+	for k, v := range q {
+		if k != "store" || len(v) != 1 || v[0] != storeID {
+			return fallback
+		}
+	}
+	if code != "" {
+		c := strings.ToUpper(code)
+		decoded := u.Path + "?" + strings.Join(q["store"], "")
+		if strings.Contains(strings.ToUpper(claimURL), c) || strings.Contains(strings.ToUpper(decoded), c) {
+			return fallback
+		}
+	}
+	return claimURL
 }
 
 // Device is one till registered under this store (the fleet).

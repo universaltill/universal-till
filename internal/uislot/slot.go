@@ -560,32 +560,32 @@ var CoreSettings = []Entry{
 	// (#registration, #subscription, #settings-kiosk-idle-reset,
 	// #settings-kiosk-payment-mode, #pair-details) live on as anchors INSIDE
 	// the new cards, so every old deep link still lands.
-	{Key: "settings-tills-this", Class: ClassCommon, Href: "#settings-tills-this", LabelKey: "settings.tills_tree.this", Order: 100, Group: "settings.cat.devices.label"},
-	{Key: "settings-tills-shop", Class: ClassCommon, Href: "#settings-tills-shop", LabelKey: "settings.tills_tree.shop", Order: 102, Group: "settings.cat.devices.label"},
-	{Key: "settings-tills-others", Class: ClassCommon, Href: "#settings-tills-others", LabelKey: "tills.tab.others", Order: 104, Group: "settings.cat.devices.label"},
-	{Key: "settings-tills-old", Class: ClassCommon, Href: "#settings-tills-old", LabelKey: "settings.tills_tree.old", Order: 106, Group: "settings.cat.devices.label"},
-	{Key: "settings-tills-add", Class: ClassCommon, Href: "#settings-tills-add", LabelKey: "tills.tab.add", Order: 108, Group: "settings.cat.devices.label"},
-	{Key: "settings-tills-readers", Class: ClassCommon, Href: "#settings-tills-readers", LabelKey: "tills.tab.readers", Order: 110, Group: "settings.cat.devices.label"},
+	{Key: "settings-tills-this", Icon: "monitor", Class: ClassCommon, Href: "#settings-tills-this", LabelKey: "settings.tills_tree.this", Order: 100, Group: "settings.cat.devices.label"},
+	{Key: "settings-tills-shop", Icon: "sync", Class: ClassCommon, Href: "#settings-tills-shop", LabelKey: "settings.tills_tree.shop", Order: 102, Group: "settings.cat.devices.label"},
+	{Key: "settings-tills-others", Icon: "network", Class: ClassCommon, Href: "#settings-tills-others", LabelKey: "tills.tab.others", Order: 104, Group: "settings.cat.devices.label"},
+	{Key: "settings-tills-old", Icon: "clock", Class: ClassCommon, Href: "#settings-tills-old", LabelKey: "settings.tills_tree.old", Order: 106, Group: "settings.cat.devices.label"},
+	{Key: "settings-tills-add", Icon: "plus", Class: ClassCommon, Href: "#settings-tills-add", LabelKey: "tills.tab.add", Order: 108, Group: "settings.cat.devices.label"},
+	{Key: "settings-tills-readers", Icon: "nfc", Class: ClassCommon, Href: "#settings-tills-readers", LabelKey: "tills.tab.readers", Order: 110, Group: "settings.cat.devices.label"},
 	// ADR-0200: Privacy, manager-only, right after Till registration in
 	// settings.html. The registration notice names "Settings > Privacy" and
 	// the "Send usage facts" switch inside it; filtered from a cashier's
 	// sidebar like subscription.
-	{Key: "settings-privacy", Class: ClassCommon, Href: "#settings-privacy", LabelKey: "settings.privacy.title", Order: 125, Group: "settings.cat.staff.label"},
-	{Key: "settings-issuereport", Class: ClassAdvanced, Href: "#settings-issuereport", LabelKey: "issuereport.title", Order: 200, Group: "settings.cat.advanced.label"},
+	{Key: "settings-privacy", Icon: "shield", Class: ClassCommon, Href: "#settings-privacy", LabelKey: "settings.privacy.title", Order: 125, Group: "settings.cat.staff.label"},
+	{Key: "settings-issuereport", Icon: "bug", Class: ClassAdvanced, Href: "#settings-issuereport", LabelKey: "issuereport.title", Order: 200, Group: "settings.cat.advanced.label"},
 	// ADR-0092 §7 / ut-docs#2169: diagnostic mode (activation code entry,
 	// "ON since" copy, local stop). Manager-only card right after
 	// Report-an-issue in settings.html — the two are the till's support
 	// surfaces — and filtered from the sidebar for a cashier the same way.
-	{Key: "settings-diagnostics", Class: ClassAdvanced, Href: "#settings-diagnostics", LabelKey: "settings.diagnostics.title", Order: 250, Group: "settings.cat.advanced.label"},
-	{Key: "settings-menulayout", Class: ClassCommon, Href: "#settings-menulayout", LabelKey: "menulayout.title", Order: 300, Group: "settings.cat.look.label"},
-	{Key: "settings-update", Class: ClassCommon, Href: "#settings-update", LabelKey: "settings.update.title", Order: 400, Group: "settings.cat.backup.label"},
+	{Key: "settings-diagnostics", Icon: "pulse", Class: ClassAdvanced, Href: "#settings-diagnostics", LabelKey: "settings.diagnostics.title", Order: 250, Group: "settings.cat.advanced.label"},
+	{Key: "settings-menulayout", Icon: "eye-off", Class: ClassCommon, Href: "#settings-menulayout", LabelKey: "menulayout.title", Order: 300, Group: "settings.cat.look.label"},
+	{Key: "settings-update", Icon: "arrow-up", Class: ClassCommon, Href: "#settings-update", LabelKey: "settings.update.title", Order: 400, Group: "settings.cat.backup.label"},
 	// ut-docs#3091: About (version, first run, What's new), right after the
 	// Software update card in the template.
-	{Key: "settings-about", Class: ClassCommon, Href: "#settings-about", LabelKey: "settings.about.title", Order: 450, Group: "settings.cat.backup.label"},
-	{Key: "settings-theme", Class: ClassEssential, Href: "#settings-theme", LabelKey: "settings.theme.title", Order: 500, Group: "settings.cat.look.label"},
-	{Key: "settings-display", Class: ClassCommon, Href: "#settings-display", LabelKey: "settings.display.title", Order: 600, Group: "settings.cat.look.label"},
-	{Key: "settings-payments", Class: ClassEssential, Href: "#settings-payments", LabelKey: "settings.payments.title", Order: 700, Group: "settings.payments.title"},
-	{Key: "settings-order-no", Class: ClassCommon, Href: "#settings-order-no", LabelKey: "settings.order_no.title", Order: 800, Group: "settings.cat.selling.label"},
+	{Key: "settings-about", Icon: "notice-info", Class: ClassCommon, Href: "#settings-about", LabelKey: "settings.about.title", Order: 450, Group: "settings.cat.backup.label"},
+	{Key: "settings-theme", Icon: "palette", Class: ClassEssential, Href: "#settings-theme", LabelKey: "settings.theme.title", Order: 500, Group: "settings.cat.look.label"},
+	{Key: "settings-display", Icon: "contrast", Class: ClassCommon, Href: "#settings-display", LabelKey: "settings.display.title", Order: 600, Group: "settings.cat.look.label"},
+	{Key: "settings-payments", Icon: "credit-card", Class: ClassEssential, Href: "#settings-payments", LabelKey: "settings.payments.title", Order: 700, Group: "settings.payments.title"},
+	{Key: "settings-order-no", Icon: "hash", Class: ClassCommon, Href: "#settings-order-no", LabelKey: "settings.order_no.title", Order: 800, Group: "settings.cat.selling.label"},
 	// ut-docs#2282: added right after settings-order-no in both places (the
 	// template declares it immediately after that card too) — see this
 	// slot's own doc comment: a matching CoreSettings entry is what keeps a
@@ -593,34 +593,34 @@ var CoreSettings = []Entry{
 	// amendments (settings_page_test.go's own
 	// TestSettingsPage_CoreSettingsAndFilterMatchTheRealTemplate pins the
 	// template's .card ids against this list, in order).
-	{Key: "settings-order-type-prompt", Class: ClassCommon, Href: "#settings-order-type-prompt", LabelKey: "settings.order_type_prompt.title", Order: 850, Group: "settings.cat.selling.label"},
-	{Key: "settings-barcode", Class: ClassAdvanced, Href: "#settings-barcode", LabelKey: "settings.barcode.symbologies_title", Order: 900, Group: "settings.cat.advanced.label"},
-	{Key: "settings-catalog-import-barcode-default", Class: ClassAdvanced, Href: "#settings-catalog-import-barcode-default", LabelKey: "settings.catalog_import_barcode_default.title", Order: 1000, Group: "settings.cat.advanced.label"},
-	{Key: "settings-catalog-pre-pack-unit-price", Class: ClassAdvanced, Href: "#settings-catalog-pre-pack-unit-price", LabelKey: "settings.catalog_pre_pack_unit_price.title", Order: 1025, Group: "settings.cat.advanced.label"},
-	{Key: "settings-sell-screen", Class: ClassCommon, Href: "#settings-sell-screen", LabelKey: "settings.sell_screen.title", Order: 1050, Group: "settings.cat.selling.label"},
-	{Key: "settings-stock-tracking", Class: ClassCommon, Href: "#settings-stock-tracking", LabelKey: "settings.stock_tracking.title", Order: 1100, Group: "settings.cat.selling.label"},
-	{Key: "settings-backup", Class: ClassEssential, Href: "#settings-backup", LabelKey: "settings.backup.title", Order: 1200, Group: "settings.cat.backup.label"},
-	{Key: "settings-data", Class: ClassAdvanced, Href: "#settings-data", LabelKey: "settings.data.title", Order: 1300, Group: "settings.cat.advanced.label"},
-	{Key: "settings-retention", Class: ClassAdvanced, Href: "#settings-retention", LabelKey: "settings.retention.title", Order: 1400, Group: "settings.cat.advanced.label"},
-	{Key: "settings-cloud-staff", Class: ClassAdvanced, Href: "#settings-cloud-staff", LabelKey: "settings.cloud_staff.title", Order: 1450, Group: "settings.cat.advanced.label"},
-	{Key: "settings-printer", Class: ClassCommon, Href: "#settings-printer", LabelKey: "settings.printer.title", Order: 1500, Group: "settings.cat.receipts.label"},
-	{Key: "settings-invoice", Class: ClassCommon, Href: "#settings-invoice", LabelKey: "settings.invoice.title", Order: 1700, Group: "settings.cat.receipts.label"},
-	{Key: "settings-idle-lock", Class: ClassCommon, Href: "#settings-idle-lock", LabelKey: "settings.idle_lock.title", Order: 1800, Group: "settings.cat.staff.label"},
+	{Key: "settings-order-type-prompt", Icon: "utensils-crossed", Class: ClassCommon, Href: "#settings-order-type-prompt", LabelKey: "settings.order_type_prompt.title", Order: 850, Group: "settings.cat.selling.label"},
+	{Key: "settings-barcode", Icon: "scan-barcode", Class: ClassAdvanced, Href: "#settings-barcode", LabelKey: "settings.barcode.symbologies_title", Order: 900, Group: "settings.cat.advanced.label"},
+	{Key: "settings-catalog-import-barcode-default", Icon: "upload", Class: ClassAdvanced, Href: "#settings-catalog-import-barcode-default", LabelKey: "settings.catalog_import_barcode_default.title", Order: 1000, Group: "settings.cat.advanced.label"},
+	{Key: "settings-catalog-pre-pack-unit-price", Icon: "calculator", Class: ClassAdvanced, Href: "#settings-catalog-pre-pack-unit-price", LabelKey: "settings.catalog_pre_pack_unit_price.title", Order: 1025, Group: "settings.cat.advanced.label"},
+	{Key: "settings-sell-screen", Icon: "shopping-cart", Class: ClassCommon, Href: "#settings-sell-screen", LabelKey: "settings.sell_screen.title", Order: 1050, Group: "settings.cat.selling.label"},
+	{Key: "settings-stock-tracking", Icon: "package", Class: ClassCommon, Href: "#settings-stock-tracking", LabelKey: "settings.stock_tracking.title", Order: 1100, Group: "settings.cat.selling.label"},
+	{Key: "settings-backup", Icon: "hard-drive", Class: ClassEssential, Href: "#settings-backup", LabelKey: "settings.backup.title", Order: 1200, Group: "settings.cat.backup.label"},
+	{Key: "settings-data", Icon: "database", Class: ClassAdvanced, Href: "#settings-data", LabelKey: "settings.data.title", Order: 1300, Group: "settings.cat.advanced.label"},
+	{Key: "settings-retention", Icon: "archive", Class: ClassAdvanced, Href: "#settings-retention", LabelKey: "settings.retention.title", Order: 1400, Group: "settings.cat.advanced.label"},
+	{Key: "settings-cloud-staff", Icon: "chart-column", Class: ClassAdvanced, Href: "#settings-cloud-staff", LabelKey: "settings.cloud_staff.title", Order: 1450, Group: "settings.cat.advanced.label"},
+	{Key: "settings-printer", Icon: "printer", Class: ClassCommon, Href: "#settings-printer", LabelKey: "settings.printer.title", Order: 1500, Group: "settings.cat.receipts.label"},
+	{Key: "settings-invoice", Icon: "receipt", Class: ClassCommon, Href: "#settings-invoice", LabelKey: "settings.invoice.title", Order: 1700, Group: "settings.cat.receipts.label"},
+	{Key: "settings-idle-lock", Icon: "lock", Class: ClassCommon, Href: "#settings-idle-lock", LabelKey: "settings.idle_lock.title", Order: 1800, Group: "settings.cat.staff.label"},
 	// ut-docs#3208: links to the Users (PINs) and Permissions pages.
-	{Key: "settings-staff-links", Class: ClassCommon, Href: "#settings-staff-links", LabelKey: "settings.staff_links.title", Order: 1850, Group: "settings.cat.staff.label"},
+	{Key: "settings-staff-links", Icon: "users", Class: ClassCommon, Href: "#settings-staff-links", LabelKey: "settings.staff_links.title", Order: 1850, Group: "settings.cat.staff.label"},
 	// ut-docs#7173: the two kiosk cards are one Kiosk section (the old ids stay as anchors inside it).
-	{Key: "settings-kiosk", Class: ClassCommon, Href: "#settings-kiosk", LabelKey: "settings.tills_tree.kiosk", Order: 1900, Group: "settings.cat.devices.label"},
-	{Key: "settings-telemetry", Class: ClassAdvanced, Href: "#settings-telemetry", LabelKey: "settings.telemetry.title", Order: 2100, Group: "settings.cat.advanced.label"},
-	{Key: "settings-notices", Class: ClassCommon, Href: "#settings-notices", LabelKey: "settings.notices.title", Order: 2125, Group: "settings.cat.devices.label"},
+	{Key: "settings-kiosk", Icon: "tablet", Class: ClassCommon, Href: "#settings-kiosk", LabelKey: "settings.tills_tree.kiosk", Order: 1900, Group: "settings.cat.devices.label"},
+	{Key: "settings-telemetry", Icon: "puzzle", Class: ClassAdvanced, Href: "#settings-telemetry", LabelKey: "settings.telemetry.title", Order: 2100, Group: "settings.cat.advanced.label"},
+	{Key: "settings-notices", Icon: "notice-bell", Class: ClassCommon, Href: "#settings-notices", LabelKey: "settings.notices.title", Order: 2125, Group: "settings.cat.devices.label"},
 	// ut-docs#3115: Shop name, first in My shop (the template declares it
 	// right before the Currency card).
-	{Key: "settings-store-name", Class: ClassEssential, Href: "#settings-store-name", LabelKey: "settings.store_name.title", Order: 2150, Group: "settings.cat.shop.label"},
-	{Key: "settings-currency", Class: ClassEssential, Href: "#settings-currency", LabelKey: "settings.currency.title", Order: 2200, Group: "settings.cat.shop.label"},
-	{Key: "settings-language", Class: ClassEssential, Href: "#settings-language", LabelKey: "settings.language.title", Order: 2300, Group: "settings.cat.shop.label"},
+	{Key: "settings-store-name", Icon: "store", Class: ClassEssential, Href: "#settings-store-name", LabelKey: "settings.store_name.title", Order: 2150, Group: "settings.cat.shop.label"},
+	{Key: "settings-currency", Icon: "banknote", Class: ClassEssential, Href: "#settings-currency", LabelKey: "settings.currency.title", Order: 2200, Group: "settings.cat.shop.label"},
+	{Key: "settings-language", Icon: "globe", Class: ClassEssential, Href: "#settings-language", LabelKey: "settings.language.title", Order: 2300, Group: "settings.cat.shop.label"},
 	// ut-docs#3086: Languages shown to staff, right after the Language card.
-	{Key: "settings-staff-languages", Class: ClassCommon, Href: "#settings-staff-languages", LabelKey: "settings.staff_languages.title", Order: 2350, Group: "settings.cat.shop.label"},
-	{Key: "settings-shop-type", Class: ClassEssential, Href: "#settings-shop-type", LabelKey: "settings.shop_type.title", Order: 2400, Group: "settings.cat.shop.label"},
-	{Key: "settings-all", Class: ClassAdvanced, Href: "#settings-all", LabelKey: "settings.all", Order: 2500, Group: "settings.cat.advanced.label"},
+	{Key: "settings-staff-languages", Icon: "languages", Class: ClassCommon, Href: "#settings-staff-languages", LabelKey: "settings.staff_languages.title", Order: 2350, Group: "settings.cat.shop.label"},
+	{Key: "settings-shop-type", Icon: "shapes", Class: ClassEssential, Href: "#settings-shop-type", LabelKey: "settings.shop_type.title", Order: 2400, Group: "settings.cat.shop.label"},
+	{Key: "settings-all", Icon: "clipboard-list", Class: ClassAdvanced, Href: "#settings-all", LabelKey: "settings.all", Order: 2500, Group: "settings.cat.advanced.label"},
 }
 
 var coreSettingsIndex = func() map[string]int {
@@ -845,7 +845,9 @@ var railSpec = slotSpec{name: RailSlot, lookup: CoreRailEntry, protected: IsProt
 
 // settingsSpec mirrors itemsSpec/railSpec's capability set (ut-docs#1913):
 // hide is refused (no restore/findability surface exists for this slot yet
-// — Decision D), icon is refused (the settings-tree draws no icon), and
+// — Decision D), icon is refused (the settings-tree draws only core-declared
+// icons, ut-docs#7646; refusing amendments keeps unvalidated plugin strings
+// out of data-icon and the page script's selector), and
 // group IS allowed — the sidebar draws a heading between consecutive
 // entries whose resolved Group differs, the same groupTogether/GroupHeading
 // mechanism the Menu slot already uses. Widen allowHide once a "Settings →

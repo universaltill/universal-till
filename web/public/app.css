@@ -6524,6 +6524,13 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
 .settings-tree-link { display: block; padding: .5rem .6rem; border-radius: .45rem;
                       text-decoration: none; color: inherit; line-height: 1.35;
                       min-block-size: 44px; }
+/* ut-docs#7646: a tree row draws a 1.125rem line icon before its label (not
+   the search-hit rows, which stay stacked text). Logical properties only. */
+.settings-tree li:not(.settings-hit) > .settings-tree-link { display: flex; align-items: flex-start; gap: .6rem; }
+.settings-tree-ico { flex: none; display: inline-flex; inline-size: 1.125rem; block-size: 1.125rem;
+                     margin-block-start: .1125rem; }
+.settings-tree-ico svg { inline-size: 100%; block-size: 100%; display: block; }
+.settings-tree-label { flex: 0 1 auto; min-inline-size: 0; overflow-wrap: anywhere; }
 .settings-tree-link:hover, .settings-tree-link:focus-visible { background: var(--surface-2); }
 .settings-tree-link.is-current { background: var(--accent); color: var(--accent-contrast);
                                  font-weight: 600; }
