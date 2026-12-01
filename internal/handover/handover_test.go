@@ -58,30 +58,6 @@ func TestParseWire(t *testing.T) {
 	}
 }
 
-func TestProofBindsEveryField(t *testing.T) {
-	key := []byte("shop-key-shop-key-shop-key-shop-")
-	base := FollowerProof(key, "till-1", "nm", "nf", "192.168.1.20:8080")
-	if base == "" || !VerifyFollower(key, base, "till-1", "nm", "nf", "192.168.1.20:8080") {
-		t.Fatal("own proof must verify")
-	}
-	for _, c := range [][4]string{{"till-2", "nm", "nf", "192.168.1.20:8080"}, {"till-1", "x", "nf", "192.168.1.20:8080"}, {"till-1", "nm", "x", "192.168.1.20:8080"}, {"till-1", "nm", "nf", "192.168.1.21:8080"}} {
-		if VerifyFollower(key, base, c[0], c[1], c[2], c[3]) {
-			t.Errorf("proof verified for changed fields %v", c)
-		}
-	}
-	if VerifyFollower([]byte("another-key-another-key-another-"), base, "till-1", "nm", "nf", "192.168.1.20:8080") {
-		t.Error("proof verified under another key")
-	}
-	if VerifyFollower(key, "", "till-1", "nm", "nf", "h") || VerifyFollower(nil, base, "till-1", "nm", "nf", "h") {
-		t.Error("empty proof or empty key must never verify")
-	}
-	// The main's answer is not the follower's proof and vice versa.
-	m := MainProof(key, "till-1", "nm", "nf", "192.168.1.20:8080")
-	if m == base || !VerifyMain(key, m, "till-1", "nm", "nf", "192.168.1.20:8080") || VerifyMain(key, base, "till-1", "nm", "nf", "192.168.1.20:8080") {
-		t.Fatal("the two directions must be domain-separated")
-	}
-}
-
 // Reviewer fix: the cloud's address is only ever used inside the shop's own
 // network. A loopback address would make a main till follow itself, and a
 // public one would send the shop's sales to a stranger; neither is a LAN

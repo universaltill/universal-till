@@ -7,9 +7,6 @@
 package handover
 
 import (
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"net"
 	"strconv"
 	"strings"
@@ -147,10 +144,6 @@ const (
 	ActionWait
 )
 
-func (a Action) String() string {
-	return [...]string{"none", "become_main", "demote", "follow", "wait"}[a]
-}
-
 // Decide is the whole rule. It never acts without the switch, a designation
 // and an own device id.
 func Decide(self Self, d Designation) Action {
@@ -184,53 +177,4 @@ func Decide(self Self, d Designation) Action {
 		return ActionDemote
 	}
 	return ActionFollow
-}
-
-const (
-	followerLabel = "ut-follow-v1/follower"
-	mainLabel     = "ut-follow-v1/main"
-)
-
-func mac(key []byte, label string, parts ...string) string {
-	if len(key) == 0 {
-		return ""
-	}
-	m := hmac.New(sha256.New, key)
-	for _, p := range append([]string{label}, parts...) {
-		m.Write([]byte(p))
-		m.Write([]byte{'\n'})
-	}
-	return hex.EncodeToString(m.Sum(nil))
-}
-
-func verify(key []byte, got, want string) bool {
-	if len(key) == 0 || got == "" || want == "" {
-		return false
-	}
-	g, err1 := hex.DecodeString(got)
-	w, err2 := hex.DecodeString(want)
-	return err1 == nil && err2 == nil && hmac.Equal(g, w)
-}
-
-// FollowerProof is the follower's proof that it holds the shop's key: an HMAC
-// over its till id, the main's one-time nonce, its own nonce and the address
-// it dialled. The key never leaves either till; a nonce makes it single-use.
-func FollowerProof(key []byte, tillID, mainNonce, followerNonce, hostPort string) string {
-	return mac(key, followerLabel, tillID, mainNonce, followerNonce, hostPort)
-}
-
-// VerifyFollower checks a FollowerProof in constant time.
-func VerifyFollower(key []byte, got, tillID, mainNonce, followerNonce, hostPort string) bool {
-	return verify(key, got, FollowerProof(key, tillID, mainNonce, followerNonce, hostPort))
-}
-
-// MainProof is the new main's answer to the same exchange, under a different
-// label, so a follower cannot be tricked into signing a main's proof.
-func MainProof(key []byte, tillID, mainNonce, followerNonce, hostPort string) string {
-	return mac(key, mainLabel, tillID, mainNonce, followerNonce, hostPort)
-}
-
-// VerifyMain checks a MainProof in constant time.
-func VerifyMain(key []byte, got, tillID, mainNonce, followerNonce, hostPort string) bool {
-	return verify(key, got, MainProof(key, tillID, mainNonce, followerNonce, hostPort))
 }

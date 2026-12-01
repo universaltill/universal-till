@@ -94,7 +94,7 @@ type checkinPlan struct {
 	designation *handover.Designation
 }
 
-// planCheckin decides whether this tick needs the full POST. stateSum is
+// planCheckinWith decides whether this tick needs the full POST. stateSum is
 // the hash of the till-state part of the POST body (stateHash). A non-nil
 // error is the tick's failure (401, 429/503, transport).
 // hashFailed (the body didn't marshal) means the state can't be compared,
@@ -103,12 +103,8 @@ type checkinPlan struct {
 // GET also carries notices=<rev> so a changed notice set answers 200 even
 // when link_version matches, and a 304 still POSTs while acks are waiting
 // to be reported. nc may be nil (notices off).
-func planCheckin(ctx context.Context, cfg *config.Config, settings *data.SettingsRepo, stateSum [sha256.Size]byte, hashFailed bool, linkVersion func() int64, nc *noticeClient) (checkinPlan, error) {
-	return planCheckinWith(ctx, cfg, settings, stateSum, hashFailed, linkVersion, nc, nil)
-}
-
-// planCheckinWith is planCheckin plus onDesignation (ADR-0234 section 5): it
-// runs with the main till a 200 answer vouched for, before the POST.
+// onDesignation (ADR-0234 section 5) runs with the main till a 200 answer
+// vouched for, before the POST; nil when the caller does not care.
 func planCheckinWith(ctx context.Context, cfg *config.Config, settings *data.SettingsRepo, stateSum [sha256.Size]byte, hashFailed bool, linkVersion func() int64, nc *noticeClient, onDesignation func(context.Context, handover.Designation)) (checkinPlan, error) {
 	if settings != nil {
 		enroll.RetryUnsavedCredential(ctx, settings)
@@ -203,7 +199,7 @@ func (p checkinPlan) done(cfg *config.Config) {
 // 200/304/unusable answers, and an error for the answers that must fail the
 // tick as the POST's would: 401, 402, 429, 503 (statusError, so the
 // scheduler sees Retry-After) and transport errors. A 402 plan_required
-// (ut-docs#3624) carries the body's entitlement block for planCheckin to
+// (ut-docs#3624) carries the body's entitlement block for planCheckinWith to
 // cache. A 200 without a readable
 // link_version comes back as status 0 (treated like an old cloud).
 // extra carries optional query values (notices=<rev>, ADR-0176 §1.5).

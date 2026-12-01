@@ -63,3 +63,30 @@ Pre-flight: help topic `web/help/en/multitill.md` updated; `en.meta.json` update
 screen changed); reference/README n/a (feature dark); review record this file; follow-ups listed above.
 
 Verdict: approve for push with the switch off (PR only; merge after the release cut as planned).
+
+## Addendum: deadcode guard (local gate, same day)
+
+`scripts/ci/guard-deadcode-baseline.sh` flagged new unreachable functions from this branch. Nothing calls them
+yet and the guard forbids growing the baseline in the PR that adds the dead code
+(`guard-deadcode-baseline-growth.sh`), so they were removed rather than baselined:
+
+- `internal/handover`: `Action.String`, the HMAC helpers `mac`, `verify`, `FollowerProof`, `VerifyFollower`,
+  `MainProof`, `VerifyMain` (with the `ut-follow-v1/*` labels and `TestProofBindsEveryField`). They belong to
+  deferred **D1** (HMAC follow handshake). **D1 restores them from git history**: the commit before this
+  addendum's commit (`git show <this commit>^:internal/handover/handover.go` and `handover_test.go`).
+- `internal/cloudsync/checkin.go`: the `planCheckin` wrapper (no callers after the switch to
+  `planCheckinWith`) is gone; `planCheckinWith` keeps the name.
+
+Other gate failures: `guard-never-register` (`e2e/tests/keychoice-confirm-7171.spec.ts`, `ci.yml`) fails
+identically on clean `origin/main`: pre-existing. `guard-docs-shots` is branch-caused (`web/help/en/multitill.md`
+and `internal/pages` changed since the manifest was taken) and is NOT yet fixed: `make docs-shots` must run on
+the pinned Linux fonts (macOS fails the font pin) and did not finish on the overloaded machine (webServer
+timeouts). Regenerate the manifest with `make docs-shots` in the `ut-docs-shots` VM or CI-like Linux box before
+push; the earlier statement above that no regeneration is needed is superseded.
+
+Addendum review (Reviewer, Opus 5.5): APPROVED. Nothing still references the removed symbols (`go build ./...`
+and `go vet` of handover/cloudsync/pages clean); no `handover.Action` is ever formatted, so dropping `String()`
+changes no log output; the only `planCheckin` caller already used `planCheckinWith`, so flag-on and flag-off paths
+are unchanged. `guard-deadcode-baseline.sh` passes; `go test ./internal/handover` (all 4 tests) and the
+`MainHandover|SyncPromote|Checkin|Handover` run over cloudsync and pages pass. The docs-shots manifest stays open
+before push, as stated above.
