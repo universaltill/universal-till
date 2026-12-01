@@ -74,6 +74,8 @@ func registerOffsiteBackup(mux *http.ServeMux, d *common.Deps) {
 	card := func(w http.ResponseWriter, r *http.Request, msg string) {
 		locale := httpx.ResolveLocale(w, r)
 		s := svc()
+		// A till that changed shop must not show the old shop's answers (ut-docs#7211 B).
+		s.Uploader.ForgetOtherStore(r.Context())
 		gate := s.Gate(r.Context())
 		if gate == offsitebackup.GateUnpaired || gate == offsitebackup.GateNotMain {
 			w.WriteHeader(http.StatusOK) // not this till's job
@@ -174,6 +176,7 @@ func registerOffsiteBackup(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		s := svc()
+		s.Uploader.ForgetOtherStore(r.Context()) // else the next round would wipe this fresh choice
 		prev, _, _ := s.Settings.Get(r.Context(), data.OffsiteKeyInCloudKey)
 		if err := s.Settings.Set(r.Context(), data.OffsiteKeyInCloudKey, choice); err != nil {
 			http.Error(w, "could not save", http.StatusInternalServerError)

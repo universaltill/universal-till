@@ -45,25 +45,97 @@ func (r *PluginRepo) replacePluginValues(ctx context.Context, tx *sql.Tx, op, de
 	return nil
 }
 
-// PluginsProviding returns the IDs of installed plugins whose manifest
-// declares capability, sorted by ID. activeOnly=false includes disabled
-// plugins: fiscal.register reads the installed provider so a disabled
-// plugin's register rows (legal records) still sync, while fiscal.device
-// and ai read only the active one (ADR-0129 §2). Choosing among several is
-// the caller's policy, never this method's.
+// providerQuery builds the one "who provides capability" statement behind
+// PluginsProviding, ProvidersForMarket and CapabilityProviderOwner: the
+// declared providers (plugin_provides rows) and, when legacyIDs is not
+// empty, the ADR-0129 §5.4 shim arm — those installed ids with NO persisted
+// provides row (plugin_provides_legacy.go). legacyIDs come from the fixed
+// map, never from input; every value is bound, none is written into the
+// text.
+type providerQuery struct {
+	columns    string // "p.id" or "p.id, COALESCE(p.name, p.id)"
+	capability string
+	activeOnly bool
+	excludeID  string // "" = nobody excluded
+	byMarket   bool
+	market     string
+	legacyIDs  []string
+	first      bool // LIMIT 1
+}
+
+func (q providerQuery) build() (string, []any) {
+	var sb strings.Builder
+	var args []any
+	filters := func() {
+		sb.WriteString("  AND (? = 0 OR p.is_active = 1)\n")
+		args = append(args, q.activeOnly)
+		if q.excludeID != "" {
+			sb.WriteString("  AND p.id <> ?\n")
+			args = append(args, q.excludeID)
+		}
+	}
+	sb.WriteString("\nSELECT " + q.columns + "\nFROM plugins p\nJOIN plugin_provides pp ON pp.plugin_id = p.id\nWHERE pp.capability = ?\n")
+	args = append(args, q.capability)
+	filters()
+	if q.byMarket {
+		sb.WriteString(`  AND (NOT EXISTS (SELECT 1 FROM plugin_markets m WHERE m.plugin_id = p.id)
+       OR EXISTS (SELECT 1 FROM plugin_markets m WHERE m.plugin_id = p.id AND m.market = ?))
+`)
+		args = append(args, q.market)
+	}
+	if len(q.legacyIDs) > 0 {
+		sb.WriteString("UNION\nSELECT " + q.columns + "\nFROM plugins p\nWHERE p.id IN (" +
+			strings.TrimSuffix(strings.Repeat("?,", len(q.legacyIDs)), ",") + ")\n")
+		for _, id := range q.legacyIDs {
+			args = append(args, id)
+		}
+		filters()
+		sb.WriteString("  AND NOT EXISTS (SELECT 1 FROM plugin_provides pp WHERE pp.plugin_id = p.id)\n")
+	}
+	sb.WriteString("ORDER BY 1\n")
+	if q.first {
+		sb.WriteString("LIMIT 1\n")
+	}
+	return sb.String(), args
+}
+
+// PluginsProviding returns the IDs of installed plugins that provide
+// capability, sorted by ID: those whose manifest declares it, plus a
+// pre-field first-party plugin read through the legacy shim (ADR-0129
+// §5.4). activeOnly=false includes disabled plugins: fiscal.register reads
+// the installed provider so a disabled plugin's register rows (legal
+// records) still sync, while fiscal.device and ai read only the active one
+// (ADR-0129 §2). Choosing among several is the caller's policy, never this
+// method's. `layout.shop_type:*` is ignored: nobody provides it (ADR-0190).
 func (r *PluginRepo) PluginsProviding(ctx context.Context, capability string, activeOnly bool) ([]string, error) {
-	rows, err := r.db.QueryContext(ctx, `
-SELECT p.id
-FROM plugins p
-JOIN plugin_provides pp ON pp.plugin_id = p.id
-WHERE pp.capability = ?
-  AND (? = 0 OR p.is_active = 1)
-ORDER BY p.id
-`, capability, activeOnly)
+	if strings.HasPrefix(capability, layoutShopTypePrefix) {
+		return nil, nil
+	}
+	query, args := providerQuery{columns: "p.id", capability: capability, activeOnly: activeOnly,
+		legacyIDs: legacyIDs(capability)}.build()
+	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, pluginObs.wrap("plugins_providing", err)
 	}
 	return scanStrings(rows, "plugins_providing")
+}
+
+// ProvidersForMarket is PluginsProviding narrowed to market: a provider
+// counts when its persisted `markets` list market or it has none, which
+// means every market (ADR-0129 §3). market is compared exactly as given —
+// no upper-casing, no trimming; the caller decides normalisation. One
+// query. `layout.shop_type:*` is ignored as in PluginsProviding.
+func (r *PluginRepo) ProvidersForMarket(ctx context.Context, capability string, activeOnly bool, market string) ([]string, error) {
+	if strings.HasPrefix(capability, layoutShopTypePrefix) {
+		return nil, nil
+	}
+	query, args := providerQuery{columns: "p.id", capability: capability, activeOnly: activeOnly,
+		byMarket: true, market: market, legacyIDs: legacyIDsForMarket(capability, market)}.build()
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, pluginObs.wrap("providers_for_market", err)
+	}
+	return scanStrings(rows, "providers_for_market")
 }
 
 // ListPluginProvides returns pluginID's persisted capabilities, sorted —
@@ -77,21 +149,16 @@ func (r *PluginRepo) ListPluginProvides(ctx context.Context, pluginID string) ([
 }
 
 // CapabilityProviderOwner returns an INSTALLED plugin other than
-// excludePluginID, active or disabled, that declares capability — the
+// excludePluginID, active or disabled, that declares capability or is read
+// as providing it through the legacy shim (ADR-0129 §5.4) — the
 // ownership query behind ADR-0129 §2's `fiscal.*` exclusivity (at most one
 // installed provider each). tx is the install/rollback transaction, nil
 // from the enable handler. found=false means no other plugin provides it.
 // A DB error is returned for the caller to fail CLOSED on.
 func (r *PluginRepo) CapabilityProviderOwner(ctx context.Context, tx *sql.Tx, capability, excludePluginID string) (id, name string, found bool, err error) {
-	err = r.executor(tx).QueryRowContext(ctx, `
-SELECT p.id, COALESCE(p.name, p.id)
-FROM plugins p
-JOIN plugin_provides pp ON pp.plugin_id = p.id
-WHERE pp.capability = ?
-  AND p.id <> ?
-ORDER BY p.id
-LIMIT 1
-`, capability, excludePluginID).Scan(&id, &name)
+	query, args := providerQuery{columns: "p.id, COALESCE(p.name, p.id)", capability: capability,
+		excludeID: excludePluginID, legacyIDs: legacyIDs(capability), first: true}.build()
+	err = r.executor(tx).QueryRowContext(ctx, query, args...).Scan(&id, &name)
 	if err == sql.ErrNoRows {
 		return "", "", false, nil
 	}

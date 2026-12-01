@@ -125,9 +125,37 @@ export function expectStacked(fields: FieldGeometry[], where: string) {
 // a blanket exemption — every other console error still fails it.
 export function watchConsole(page: Page, extraExempt?: RegExp): () => void {
   const errors: string[] = [];
+  // An XHR (the status bar's 5 s polls) still in flight when the page
+  // navigates is aborted by the browser; WebKit reports that as a failed
+  // XHR and htmx logs its own afterRequest/sendError lines. That is the old
+  // page being torn down, not a page bug, and which spec hits it depends
+  // only on timing against the poll tick. Ignore exactly those three
+  // messages for a short window after a document navigation starts.
+  let lastNavAt = 0;
+  page.on('request', (r) => {
+    if (r.isNavigationRequest() && r.frame() === page.mainFrame()) lastNavAt = Date.now();
+  });
+  const htmxAbort = /^(htmx:afterRequest|htmx:sendError)$/;
+  // The browser's abort line is only ignored for a same-origin URL: a real
+  // cross-origin CORS failure also says "access control checks" and must fail.
+  const xhrAbort = /^XMLHttpRequest cannot load (\S+?):? ?(\/\/)?(\S*) due to access control checks\.$/;
+  const isNavAbort = (text: string): boolean => {
+    if (htmxAbort.test(text)) return true;
+    const m = xhrAbort.exec(text);
+    if (!m) return false;
+    // WebKit has been seen to print "http: /127.0.0.1:9092/..." (slashes
+    // mangled); normalise to scheme://host before comparing origins.
+    const url = text.replace(/^XMLHttpRequest cannot load /, '').replace(/ due to access control checks\.$/, '').replace(/^(https?:) ?\/+/, '$1//');
+    try {
+      return new URL(url).origin === new URL(page.url()).origin;
+    } catch {
+      return false;
+    }
+  };
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => {
     if (m.type() !== 'error') return;
+    if (Date.now() - lastNavAt < 3000 && isNavAbort(m.text())) return;
     if (/^Failed to load resource:.*404/.test(m.text())) return;
     if (extraExempt && extraExempt.test(m.text())) return;
     errors.push(m.text());

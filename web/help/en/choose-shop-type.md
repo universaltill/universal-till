@@ -48,7 +48,7 @@ The Settings home is a grid of tiles, one per group of settings. The last tile, 
 
 ## Undo for 7 days
 
-After a change, a strip appears above the Menu tiles and the Settings tiles (managers only) offering **Undo** for 7 days. Undo puts the Menu and Settings back as they were before the change, and reverts only the starting values that change applied: a value you edited yourself afterwards is left alone. The strip can be dismissed; the change stays undoable from it until the 7 days end.
+After a change, a strip appears above the Menu tiles and the Settings tiles (managers only) offering **Undo** for 7 days. Undo puts the Menu and Settings back as they were before the change, and reverts only the starting values that change applied: a value you edited yourself afterwards is left alone. The strip can be dismissed: **Undo** then appears on the Shop type card in Settings (with the last day it works) and stays there until the 7 days end.
 
 ![The undo strip](img/choose-shop-type-undo.png)
 
