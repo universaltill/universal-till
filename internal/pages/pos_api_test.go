@@ -3280,3 +3280,51 @@ func TestTender_LineDiscountAboveLineTotalNamesLine(t *testing.T) {
 		t.Fatalf("the basket must be kept for the cashier to fix")
 	}
 }
+
+// PAY-4 (ut-docs#7418): a JSON payment leg carries its own currency; a foreign
+// one is refused at the boundary, an empty or same-currency (any case) one is
+// stored as the shop currency.
+func TestTender_PaymentLegForeignCurrencyRefused(t *testing.T) {
+	post := func(mux http.Handler, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/pos/tender", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json")
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+	setup := func() (*http.ServeMux, *common.Deps) {
+		mux, dp := newPOSTestDeps(t)
+		dp.UpdateState(func(s *common.RuntimeState) { s.Currency = "GBP" })
+		if _, err := dp.Engine.Scan("ABC"); err != nil {
+			t.Fatal(err)
+		}
+		return mux, dp
+	}
+
+	mux, dp := setup()
+	rec := post(mux, `{"payments":[{"method":"card","amount":120,"currency":"EUR"}]}`)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "invalid payment currency") {
+		t.Fatalf("foreign currency: want 400 invalid payment currency, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var n int
+	if err := dp.Db.QueryRow(`SELECT COUNT(*) FROM sales`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("sales = %d err=%v, want 0", n, err)
+	}
+
+	for _, cur := range []string{"", ` "currency":"gbp"`} {
+		mux, dp := setup()
+		leg := `{"method":"card","amount":120`
+		if cur != "" {
+			leg += "," + strings.TrimSpace(cur)
+		}
+		rec := post(mux, `{"payments":[`+leg+`}]}`)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("currency %q: want 200, got %d: %s", cur, rec.Code, rec.Body.String())
+		}
+		var got string
+		if err := dp.Db.QueryRow(`SELECT currency FROM payments`).Scan(&got); err != nil || got != "GBP" {
+			t.Fatalf("currency %q: payments.currency = %q err=%v, want GBP", cur, got, err)
+		}
+	}
+}

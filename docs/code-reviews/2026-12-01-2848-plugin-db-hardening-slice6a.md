@@ -4,7 +4,7 @@
   `docs/2848-plugin-db-rules` (ut-docs). One batch, one combined review.
 - **Cards**: #7273 (refuse `pragma_` table functions), #7241 a-d (import
   pragmas, typed `ErrModuleNotLoaded`, blob-dir symlink refusal, handover
-  cap 240 + migration 137), #7236 (retained plugin data in backups),
+  cap 240 + migration 138), #7236 (retained plugin data in backups),
   #7238 (migrate plugin databases after a restore, hold as broken), #7271
   (`newest_first` on `sales.receipts.v1`), #3180 part 6a (`provides`
   resolution with the legacy shim, fiscal exclusivity, plugin-id literals
@@ -46,7 +46,7 @@
   `DryAskWasm` is the pre-install check); hold is released by a successful
   `migrateDataWith` and re-set if that install is undone.
 - 6a fiscal: see "Fiscal behaviour" below.
-- Migration 137: new file, additive `ADD COLUMN ... NOT NULL DEFAULT 0`,
+- Migration 138: new file, additive `ADD COLUMN ... NOT NULL DEFAULT 0`,
   checksum pinned; no frozen migration edited.
 - TDD re-verified personally (scratch copy, not the shared tree): guard.go
   `"pragma_"` -> `"pragma_database_list"` made
@@ -101,7 +101,7 @@ No correctness, data-loss or security defect found in the code.
    backward-compatible additions") and the -4 refusal of an unknown
    argument on older tills is real (`wasm_views.go` ParseArgs). Paired with
    fix R3 so the section does not contradict itself.
-2. Migration 137 named in the docs: **correct** (file exists, 136 was the
+2. Migration 138 named in the docs: **correct** (file exists, 137 was the
    last). Keep the docs and code PRs in lockstep if B is renumbered.
 3. "A LAN join counts": **correct**, the join goes through
    `ApplyPendingRestore`, which writes the marker.
@@ -165,3 +165,13 @@ Uncommitted merge of `origin/main` (5e6e2be4a) into 2fb2d3052. Main shipped
   stale "migration 136" reference to this change remains.
 
 Verdict: OK to commit the merge.
+
+## Second renumber (1 Dec, later)
+
+Main then shipped `137_sales_tax_inclusive.sql`, so the still-unshipped
+`137_plugin_handover_progress.sql` became `138_plugin_handover_progress.sql`
+(SQL and checksum `e2c5f81e…` unchanged; main's 136 and 137 pins kept as
+on main). `TestMigration138AddsProgressCount` starts from 137. The
+`en/backups` topic hash (3726d663…) equals the sha256 of the unchanged
+`web/help/en/backups.md`. Every "137" in the section above means this
+migration's previous number.

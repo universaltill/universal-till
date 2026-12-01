@@ -2641,6 +2641,10 @@ type PageEntryRow struct {
 	// §7, ut-docs#3872), unpacked from config_json's "content_slot" key;
 	// "" when the entry is a page only.
 	Slot string
+	// IconName is plugin_entries.icon_path: the entry's declared icon name
+	// (ut-docs#1734); a row from before it may hold a file path instead,
+	// so callers check uislot.IsKnownIconName.
+	IconName string
 }
 
 // pageEntryUploadMaxMB is plugins.MaxUploadMaxMB (validated at install);
@@ -2657,7 +2661,8 @@ SELECT
     pe.key,
     pe.label,
     COALESCE(pe.route, ''),
-    COALESCE(pe.config_json, '')
+    COALESCE(pe.config_json, ''),
+    COALESCE(pe.icon_path, '')
 FROM plugin_entries pe
 JOIN plugins p ON p.id = pe.plugin_id
 WHERE pe.type = 'page' AND pe.is_active = 1 AND p.is_active = 1
@@ -2670,7 +2675,7 @@ ORDER BY pe.sort_order, pe.plugin_id, pe.key
 	var res []PageEntryRow
 	for rows.Next() {
 		var row PageEntryRow
-		if err := rows.Scan(&row.PluginID, &row.PluginName, &row.PluginVersion, &row.EntryKey, &row.Label, &row.Route, &row.ConfigJSON); err != nil {
+		if err := rows.Scan(&row.PluginID, &row.PluginName, &row.PluginVersion, &row.EntryKey, &row.Label, &row.Route, &row.ConfigJSON, &row.IconName); err != nil {
 			return nil, pluginObs.wrap("list_page_entries", err)
 		}
 		if row.ConfigJSON != "" {
