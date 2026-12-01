@@ -389,7 +389,7 @@
       "sha256": "d97e4e725168098fe17cb2796197c4b59fe023a0d61c7b6af366326a101b283e"
     },
     "internal/pages/cloudsync_wire.go": {
-      "sha256": "38cbf500e77df3b698ae175c436cc635cace5cde457042cb1073dd8b5d21e10a"
+      "sha256": "97fbd1d572e586b6dd9d1403a2d9b729c69022c0ee638405d0380a8555bff968"
     },
     "internal/pages/common/android_native_window_controller.go": {
       "sha256": "d13878cafa18acd2dd20fe474986238e55e734eaee849242e193d7e6d567d8d2"

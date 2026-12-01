@@ -409,6 +409,18 @@ type Hooks struct {
 	// render a real design picker instead of a raw key/value form). Keys must
 	// not collide with the fixed report fields.
 	DeviceExtra func(ctx context.Context) map[string]any
+	// StateSalt, when non-nil, returns bytes folded into the check-in state
+	// hash only, never sent (ut-docs#7617). A report gate whose lists are
+	// skipped by the hash (GatedReportKeys) puts its content fingerprint
+	// here, so a content change forces the POST while a refresh-only re-send
+	// does not. It must not block.
+	StateSalt func(ctx context.Context) []byte
+	// ReportPosted, when non-nil, runs on the check-in goroutine right after
+	// a /v1/stores/sync POST of this tick's body got a 2xx (also after the
+	// same-tick follow-up report POST). Never on a 304 tick: the report gates
+	// mark a list "sent" only when a POST really carried it. It must not
+	// block.
+	ReportPosted func()
 	// Kick, when non-nil, asks Start's loop for a check-in now (ADR-0117
 	// §4, ut-docs#2824: a cloud-link nudge). Single-flight by
 	// construction: the loop reads it only between check-ins, so a kick
@@ -586,7 +598,7 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 	nc.attach(ctx, &req)
 	// ADR-0200: waiting change events ride this POST (never in the state hash).
 	events := attachChangeEvents(ctx, cfg, db, settings, &req)
-	sum, hashErr := stateHash(req.devices)
+	sum, hashErr := stateHash(req.devices, req.stateSalt)
 	var plan checkinPlan
 	if unpaid {
 		plan = planUnpaidCheckin(ctx, settings, sum)
@@ -633,6 +645,9 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 			return false, err
 		}
 		plan.done(cfg)
+		if hooks.ReportPosted != nil {
+			hooks.ReportPosted()
+		}
 	}
 	// The cloud answered (a POST whose block is now cached, or a
 	// conditional check-in that found nothing changed and leaves the cache
@@ -833,8 +848,10 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 	// them. A 304 tick skips it too (ut-docs#2827): it is a network read
 	// every time, and the check-in's floor POST brings it back within
 	// checkinFloor.
-	if plan.post {
-		pullIssueReportStatuses(ctx, cfg, db)
+	if plan.post && issueStatusPullDue(ctx, db, settings, checkinNow()) {
+		if pullIssueReportStatuses(ctx, cfg, db) {
+			markIssueStatusSwept(ctx, settings, checkinNow())
+		}
 	}
 	return true, nil
 }
@@ -1618,6 +1635,9 @@ type syncRequest struct {
 	// onNotices receives the response's raw notices block when it has one.
 	notices   map[string]any
 	onNotices func(json.RawMessage)
+	// stateSalt is Hooks.StateSalt's answer for this build: part of the
+	// state hash, never marshalled (ut-docs#7617).
+	stateSalt []byte
 }
 
 // buildSyncRequest assembles this device's report for the sync POST.
@@ -1638,8 +1658,13 @@ func buildSyncRequest(ctx context.Context, cfg *config.Config, settings *data.Se
 	if strings.TrimSpace(get("display.mode")) == "backoffice" {
 		role = "backoffice"
 	}
+	// started_at: wall clock minus the monotonic uptime, so a Pi that
+	// corrects its clock after boot (no RTC) still reports the right start.
+	// It may move by a second between reports; neither side hashes it.
+	up := time.Since(started)
 	health := map[string]any{
-		"uptime_min": int(time.Since(started).Minutes()),
+		"uptime_min": int(up.Minutes()),
+		"started_at": startedAt(time.Now(), up),
 	}
 	if fi, err := os.Stat(cfg.DBPath); err == nil {
 		health["db_mb"] = fi.Size() / (1 << 20)
@@ -1686,6 +1711,10 @@ func buildSyncRequest(ctx context.Context, cfg *config.Config, settings *data.Se
 				device[k] = v
 			}
 		}
+	}
+	var salt []byte
+	if hooks.StateSalt != nil {
+		salt = hooks.StateSalt(ctx)
 	}
 	// ADR-0200 (owner decision): a till whose cloud identity was made by the
 	// automatic register, and that is still unpaid, tells the cloud neither
@@ -1734,10 +1763,17 @@ func buildSyncRequest(ctx context.Context, cfg *config.Config, settings *data.Se
 		device = minimalDeviceReport(device)
 	}
 	return syncRequest{
-		storeID: enroll.Effective(cfg).Marketplace.StoreID,
-		devices: []map[string]any{device},
-		hasStop: hasStop,
+		storeID:   enroll.Effective(cfg).Marketplace.StoreID,
+		devices:   []map[string]any{device},
+		hasStop:   hasStop,
+		stateSalt: salt,
 	}
+}
+
+// startedAt is the RFC 3339 UTC start time, to the second: now minus the
+// monotonic uptime.
+func startedAt(now time.Time, uptime time.Duration) string {
+	return now.Add(-uptime).UTC().Truncate(time.Second).Format(time.RFC3339)
 }
 
 // joinedTillRole is the role a joined till reports: kiosk for a self-order
