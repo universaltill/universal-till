@@ -1,0 +1,16 @@
+# Allow-list for guard-notify-producers.sh (ut-docs#6386, ADR-0193 decision 10).
+# producer <dir>: Go packages (non-test code) that may call .Raise( on a
+#   notify.Notifier. Producers are named here on purpose: a new one is a
+#   reviewed change to this file, not a quiet import.
+# sql <file>: the only files whose Go strings may run INSERT/UPDATE/DELETE/FROM
+#   against the notifications table (the repository, ADR repository pattern).
+# table <file>: the only files that may still name the pre-139 table
+#   cloud_notices (frozen migrations, the 139 test, review records).
+producer internal/pages
+producer internal/cloudsync
+sql internal/data/notifications_repo.go
+sql internal/data/notifications_local.go
+sql internal/db/migrations/139_notifications.sql
+table internal/db/migrations/096_cloud_notices.sql
+table internal/db/migrations/139_notifications.sql
+table internal/db/migration_139_notifications_test.go

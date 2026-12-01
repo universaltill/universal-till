@@ -230,6 +230,7 @@ func instantiateHostModule(ctx context.Context, rt wazero.Runtime) error {
 		NewFunctionBuilder().WithFunc(hostImportFileSize).Export("import_file_size").
 		NewFunctionBuilder().WithFunc(hostImportFileRead).Export("import_file_read").
 		NewFunctionBuilder().WithFunc(hostImportFileClose).Export("import_file_close").
+		NewFunctionBuilder().WithFunc(hostImportFileOpenMember).Export("import_file_open_member").
 		NewFunctionBuilder().WithFunc(hostImportRowsSubmit).Export("import_rows_submit").
 		NewFunctionBuilder().WithFunc(hostUploadOpen).Export("upload_open").
 		NewFunctionBuilder().WithFunc(hostUploadRead).Export("upload_read").

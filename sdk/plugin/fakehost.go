@@ -3,13 +3,16 @@
 package plugin
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"regexp"
 	"sort"
+	"strings"
 	"sync"
 	"unicode/utf8"
 )
@@ -129,9 +132,12 @@ type FakeHost struct {
 	tcp       map[int32]io.ReadWriteCloser
 	uploads   map[int32]*fakeUpload
 	importPos map[int32]int
-	puts      map[int32]*fakePut
-	gets      map[int32]*bytes.Reader
-	images    map[int32]*bytes.Reader
+	// memberDepth: how deep an ImportFiles entry opened by OpenMember is.
+	memberDepth  map[int32]int
+	memberParent map[int32]int32
+	puts         map[int32]*fakePut
+	gets         map[int32]*bytes.Reader
+	images       map[int32]*bytes.Reader
 }
 
 // PublishedEvent is one recorded event_publish.
@@ -602,9 +608,100 @@ func rawImportFileRead(id int32, dst []byte) int32 {
 func rawImportFileClose(id int32) int32 {
 	h, _ := enter("import_file_close")
 	defer h.mu.Unlock()
-	delete(h.ImportFiles, id)
-	delete(h.importPos, id)
+	// Closing a handle closes the members opened from it (as the till does).
+	var drop func(int32)
+	drop = func(x int32) {
+		for c, p := range h.memberParent {
+			if p == x {
+				drop(c)
+			}
+		}
+		delete(h.ImportFiles, x)
+		delete(h.importPos, x)
+		delete(h.memberParent, x)
+		delete(h.memberDepth, x)
+	}
+	drop(id)
 	return 0
+}
+
+// Fake limits mirror the till's (internal/plugins/wasm_import_member.go).
+const (
+	fakeMemberMaxName  = 255
+	fakeMemberMaxBytes = 1 << 30
+	fakeMemberMaxDepth = 2
+)
+
+func validMemberName(name string) bool {
+	if name == "" || len(name) > fakeMemberMaxName || !utf8.ValidString(name) || strings.ContainsAny(name, "\x00\\") {
+		return false
+	}
+	for _, seg := range strings.Split(name, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+func rawImportFileOpenMember(id int32, name []byte) int32 {
+	h, denied := enter("import_file_open_member")
+	defer h.mu.Unlock()
+	if denied {
+		return ErrDenied.Code
+	}
+	parent, ok := h.ImportFiles[id]
+	switch {
+	case !ok:
+		return ErrNotFound.Code
+	case !validMemberName(string(name)):
+		return ErrInvalid.Code
+	case h.memberDepth[id] >= fakeMemberMaxDepth:
+		return ErrQuota.Code
+	}
+	zr, err := zip.NewReader(bytes.NewReader(parent), int64(len(parent)))
+	if err != nil {
+		return ErrInvalid.Code
+	}
+	var found *zip.File
+	for _, zf := range zr.File {
+		if zf.Name != string(name) {
+			continue
+		}
+		if found != nil {
+			return ErrInvalid.Code // duplicate name
+		}
+		found = zf
+	}
+	switch {
+	case found == nil:
+		return ErrNotFound.Code
+	case found.FileInfo().IsDir(), found.Mode()&os.ModeSymlink != 0, found.Flags&0x1 != 0,
+		found.Method != zip.Store && found.Method != zip.Deflate:
+		return ErrInvalid.Code
+	case found.UncompressedSize64 > fakeMemberMaxBytes:
+		return ErrQuota.Code
+	}
+	rc, err := found.Open()
+	if err != nil {
+		return ErrInvalid.Code
+	}
+	defer rc.Close()
+	body, err := io.ReadAll(io.LimitReader(rc, int64(found.UncompressedSize64)+1))
+	if err != nil || uint64(len(body)) != found.UncompressedSize64 {
+		return ErrInvalid.Code
+	}
+	nid := h.handle()
+	for _, taken := h.ImportFiles[nid]; taken; _, taken = h.ImportFiles[nid] {
+		nid = h.handle()
+	}
+	h.ImportFiles[nid] = body
+	if h.memberDepth == nil {
+		h.memberDepth, h.memberParent = map[int32]int{}, map[int32]int32{}
+	}
+	h.memberDepth[nid] = h.memberDepth[id] + 1
+	h.memberParent[nid] = id
+	return nid
 }
 
 func rawUploadOpen(tok []byte) int32 {

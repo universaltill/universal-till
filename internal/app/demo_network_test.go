@@ -137,6 +137,7 @@ func bootUntilPagesInit(t *testing.T, dataDir string) (demoDuringBoot bool) {
 // boot.
 func TestRun_DemoModeStartsNoNetworkService(t *testing.T) {
 	dataDir := t.TempDir()
+	seedMigratedDB(t, dataDir) // ut-docs#7275: boot, not migration, is under test
 	seed, err := db.Open(filepath.Join(dataDir, "unitill-pos.db"))
 	if err != nil {
 		t.Fatalf("seed db: %v", err)
@@ -171,7 +172,9 @@ func TestRun_DemoModeStartsNoNetworkService(t *testing.T) {
 func TestRun_DemoOffStartsEveryNetworkService(t *testing.T) {
 	t.Setenv("UT_AUTH", "off")
 	services := observeNetworkServices(t)
-	if bootUntilPagesInit(t, t.TempDir()) {
+	dataDir := t.TempDir()
+	seedMigratedDB(t, dataDir) // ut-docs#7275: boot, not migration, is under test
+	if bootUntilPagesInit(t, dataDir) {
 		t.Error("netaccess demo switch was on during a normal boot")
 	}
 

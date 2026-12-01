@@ -134,6 +134,7 @@ func (m *Manager) MigrateForInstall(ctx context.Context, id, fromVersion, toVers
 	}
 	unlock := m.lockID(id)
 	defer unlock()
+	m.clearGone(id) // an install: the plugin may use its database again (#7239)
 	if err := m.Close(id); err != nil {
 		return nil, err
 	}

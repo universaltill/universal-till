@@ -52,7 +52,7 @@ type refundLineView struct {
 // its doc comment for why the service charge and the voucher issue total
 // (ut-docs#1008 review F1) participate.
 func saleIsTaxInclusive(d data.SaleDetail) bool {
-	return pos.InferTaxInclusive(d.Subtotal, d.DiscountTotal, d.TaxTotal, d.Total, d.ServiceCharge, d.VoucherIssueTotal)
+	return pos.SaleTaxInclusive(d.TaxInclusive, d.Subtotal, d.DiscountTotal, d.TaxTotal, d.Total, d.ServiceCharge, d.VoucherIssueTotal)
 }
 
 // refundLinePool computes, per refund-line key, the TRUE quantity still
@@ -599,6 +599,23 @@ func refundLegTime(paidAt string) string {
 	return ""
 }
 
+// refundAttemptIDFromForm is the client's per-render refund token, or "" when
+// missing, oversized or in the reversal id space (ut-docs#2415, #6601).
+//
+// The token is bounded because it's unauthenticated form input used verbatim
+// as (part of) the device-facing request_id, and a genuine one is always a
+// UUID (36 chars). An oversized/malformed value can't do more than lose this
+// attempt's retry-safety (the guard-state fold already confines any collision
+// to same-sale/same-line/same-amount), but there's no reason to let
+// arbitrary-length operator input reach the bridge/device's own `seen` map.
+func refundAttemptIDFromForm(form url.Values) string {
+	id := strings.TrimSpace(form.Get("refund_attempt_id"))
+	if len(id) > 128 || strings.HasPrefix(id, reversalRequestIDPrefix) {
+		return "" // too long, or in the reversal id space (ut-docs#6601)
+	}
+	return id
+}
+
 // registerRefund mounts the refund screen + API (docs: refunds.md, G27/G28).
 // The refund gate reads d.AuthSvc via checkOrElevate (ut-docs#3134).
 func registerRefund(mux *http.ServeMux, d *common.Deps) {
@@ -811,6 +828,22 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 
+		refundAttemptID := refundAttemptIDFromForm(r.Form)
+		// ut-docs#7045: one run per refund attempt. A second submit of the same form
+		// while the first is still running is refused here, before it waits for the
+		// sale lock below: once the first commits, the second's leg key changes
+		// (returnedQtyByLine folds in) and a partial refund would fit and be sent
+		// twice. No attempt id (old form, bad token) -> sale lock only, as before.
+		if refundAttemptID != "" {
+			inFlightKey := detail.ID + "\x00" + refundAttemptID
+			if !refundAttemptInFlight.acquire(inFlightKey) {
+				common.LogAndLocalizedError(w, r, http.StatusConflict, "refund.error.in_progress", "refund",
+					fmt.Errorf("refund attempt %s on sale %s already running", refundAttemptID, detail.ID))
+				return
+			}
+			defer refundAttemptInFlight.release(inFlightKey)
+		}
+
 		// ut-docs#6742: one refund per original sale at a time on this till.
 		// Everything below (guard state, leg caps, provider call, the
 		// recorded return and its leg rows) is a read-then-write; without
@@ -910,8 +943,14 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		var originalPayments []map[string]any
 		var legRefunds []data.RefundLegRefund
 		if len(legs) < 2 {
-			// 0 or 1 legs: no choice to make, refund_leg is ignored.
+			// 0 or 1 legs: no choice to make, refund_leg is ignored. ut-docs#7591:
+			// the one leg can only take back what it has left.
 			for _, l := range legs {
+				if refundTotal.Minor() > l.Remaining {
+					common.LogAndLocalizedError(w, r, http.StatusConflict, "refund.error.payment_exhausted", "refund",
+						fmt.Errorf("refund %d exceeds what is left on payment %s (%d)", refundTotal.Minor(), l.PaymentID, l.Remaining))
+					return
+				}
 				originalPayments = append(originalPayments, refundLegEntry(l))
 			}
 		} else {
@@ -1065,18 +1104,6 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// so the same key; any refund that has since committed shifts the
 		// snapshot and mints a fresh key, forcing the device to print its
 		// own receipt instead of replaying a stale one.
-		refundAttemptID := strings.TrimSpace(r.Form.Get("refund_attempt_id"))
-		// Bound the client-supplied token: it's unauthenticated form input
-		// used verbatim as (part of) the device-facing request_id, and a
-		// genuine one is always a UUID (36 chars). An oversized/malformed
-		// value can't do more than lose this attempt's retry-safety (the
-		// guard-state fold above already confines any collision to
-		// same-sale/same-line/same-amount), but there's no reason to let
-		// arbitrary-length operator input reach the bridge/device's own
-		// `seen` map at all.
-		if len(refundAttemptID) > 128 || strings.HasPrefix(refundAttemptID, reversalRequestIDPrefix) {
-			refundAttemptID = "" // too long, or in the reversal id space (ut-docs#6601)
-		}
 		refundPayload := map[string]any{
 			"method":           method,
 			"amount":           refundTotal.Minor(),
@@ -1622,8 +1649,8 @@ type refundLeg struct {
 
 // refundLegsFor returns the sale's legs of method in payment order with what
 // each has left. GET and POST both use it so the screen never offers what the
-// POST refuses (ut-docs#6648). With <2 legs it does no reads and
-// Remaining = Amount (the single-leg path is unchanged).
+// POST refuses (ut-docs#6648). With no legs it does no reads; a single leg is
+// netted like several (ut-docs#7591), so its Remaining is what it has left.
 func refundLegsFor(ctx context.Context, repo *data.POSRepo, detail data.SaleDetail, method string) ([]refundLeg, error) {
 	var legs []refundLeg
 	for _, op := range detail.Payments {
@@ -1635,7 +1662,7 @@ func refundLegsFor(ctx context.Context, repo *data.POSRepo, detail data.SaleDeta
 			})
 		}
 	}
-	if len(legs) < 2 {
+	if len(legs) == 0 {
 		return legs, nil
 	}
 	recordedByLeg, lerr := repo.RefundedByLeg(ctx, detail.ID)

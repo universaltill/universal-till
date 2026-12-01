@@ -192,7 +192,7 @@ func TestQuickButtonsReportGate_SendsOnChangeCommitsOnSuccess(t *testing.T) {
 	if !has(hooks.DeviceExtra(ctx)) {
 		t.Fatal("first beat must carry the report")
 	}
-	hooks.AfterTick(ctx, true, nil)
+	tickPosted(ctx, hooks)
 	if has(hooks.DeviceExtra(ctx)) {
 		t.Fatal("unchanged sell screen after a committed beat must omit the report")
 	}
@@ -204,7 +204,7 @@ func TestQuickButtonsReportGate_SendsOnChangeCommitsOnSuccess(t *testing.T) {
 	if !has(hooks.DeviceExtra(ctx)) {
 		t.Fatal("an uncommitted report must be re-sent")
 	}
-	hooks.AfterTick(ctx, true, nil)
+	tickPosted(ctx, hooks)
 	prev := quickButtonsReportRefresh
 	quickButtonsReportRefresh = 0
 	t.Cleanup(func() { quickButtonsReportRefresh = prev })
@@ -222,22 +222,22 @@ func TestQuickButtonsReportGate_FailedFollowUpPostDoesNotCommit(t *testing.T) {
 	hooks := buildCloudHooks(dp, nil)
 	has := func(e map[string]any) bool { _, a := e["quick_buttons"]; return a }
 	hooks.DeviceExtra(ctx)
-	hooks.AfterTick(ctx, true, nil) // steady state: V1 sent
+	tickPosted(ctx, hooks) // steady state: V1 sent
 	if has(hooks.DeviceExtra(ctx)) {
 		t.Fatal("steady state must omit the report")
 	}
-	hooks.AfterTick(ctx, true, nil)
+	tickPosted(ctx, hooks)
 	qbExec(t, dp, `INSERT INTO items(id,sku,name,base_price,tax_code_id,is_active) VALUES('itmN','NEW','New',100,'tax_std',1)`)
 	// the follow-up rebuild adds V2 (pending); its POST then fails
 	if !has(hooks.DeviceExtra(ctx)) {
 		t.Fatal("changed sell screen must bring the report back")
 	}
 	hooks.ReportPostFailed()
-	hooks.AfterTick(ctx, true, nil) // tick still ends contacted, err nil
+	tickPosted(ctx, hooks) // tick still ends contacted, err nil
 	if !has(hooks.DeviceExtra(ctx)) {
 		t.Fatal("V2 never reached the cloud: the next check-in must re-send it")
 	}
-	hooks.AfterTick(ctx, true, nil) // a good tick commits
+	tickPosted(ctx, hooks) // a good tick commits
 	if has(hooks.DeviceExtra(ctx)) {
 		t.Fatal("after a successful carry the gate is steady again")
 	}
@@ -418,7 +418,7 @@ func TestQuickButtonsReportGate_SurvivesPerTickSettingsWrites(t *testing.T) {
 	if !sent() {
 		t.Fatal("first beat must carry the report")
 	}
-	hooks.AfterTick(ctx, true, nil)
+	tickPosted(ctx, hooks)
 	for i := 0; i < 3; i++ {
 		qbExec(t, dp, `INSERT INTO settings(key,value,updated_at) VALUES('cloud.link_tier','periodic','x') ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at='y'`)
 		if sent() {

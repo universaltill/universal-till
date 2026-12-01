@@ -33,11 +33,17 @@ struct TillWebView: UIViewRepresentable {
             source: Self.lockZoomScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         // Bug-report screenshots (ut-docs#3355): the page world, because the
         // panel's own script calls it.
+        // Native share/print sheets (ut-docs#7446, #7453): nil unless this
+        // build's UT_NATIVE_SHEETS switch is on; nil changes nothing below.
+        let sheets = NativeSheets.makeIfEnabled()
+        sheets?.install(on: config.userContentController)
         let screenshots = ScreenshotBridge()
         config.userContentController.addScriptMessageHandler(
             screenshots, contentWorld: .page, name: ScreenshotBridge.name)
         let webView = WKWebView(frame: .zero, configuration: config)
         screenshots.webView = webView
+        sheets?.attach(webView)
+        context.coordinator.sheets = sheets
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = false
@@ -47,8 +53,24 @@ struct TillWebView: UIViewRepresentable {
         }
         #endif
         context.coordinator.loadedToken = reloadToken
-        webView.load(URLRequest(url: baseURL))
+        webView.load(URLRequest(url: Self.startURL(baseURL)))
         return webView
+    }
+
+    /// Store-screenshot capture (ut-docs#6404): `simctl launch ... -UTStartPath
+    /// /categories` opens that page instead of the start page, because simctl
+    /// cannot tap. Compiled only into Debug builds for the simulator: no
+    /// Release, TestFlight or device build can take a start path.
+    static func startURL(_ base: URL) -> URL {
+        #if DEBUG && targetEnvironment(simulator)
+        if let path = UserDefaults.standard.string(forKey: "UTStartPath"),
+           path.hasPrefix("/"), !path.hasPrefix("//"),
+           let url = URL(string: path, relativeTo: base)?.absoluteURL,
+           url.scheme == base.scheme, url.host == base.host, url.port == base.port {
+            return url
+        }
+        #endif
+        return base
     }
 
     func updateUIView(_ webView: WKWebView, context: Context) {
@@ -63,6 +85,7 @@ struct TillWebView: UIViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         var parent: TillWebView
         var loadedToken = -1
+        var sheets: NativeSheets?
 
         init(_ parent: TillWebView) { self.parent = parent }
 
@@ -84,6 +107,17 @@ struct TillWebView: UIViewRepresentable {
                      decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             guard let url = action.request.url else { return decisionHandler(.cancel) }
+            // ut-docs#7446: answering .download here is accepted by WebKit
+            // (log: policyAction=Download) but no WKDownload is ever created on
+            // iOS 27 (no DownloadProxy, so didBecome never fires). Start the
+            // download ourselves instead; the session cookie is shared.
+            if sheets?.policy(for: action) == .download {
+                decisionHandler(.cancel)
+                webView.startDownload(using: action.request) { [weak self] download in
+                    self?.sheets?.adopt(download)
+                }
+                return
+            }
             if isTillOrigin(url) || url.scheme == "about" {
                 return decisionHandler(.allow)
             }
@@ -99,6 +133,31 @@ struct TillWebView: UIViewRepresentable {
                 openExternally(url)
             }
             decisionHandler(.cancel)
+        }
+
+        // Attachment responses become a native download and the share sheet
+        // (ut-docs#7446); without NativeSheets every response gets WebKit's
+        // default decision, as before (policy(for:) is only consulted when
+        // the sheets exist).
+        func webView(_ webView: WKWebView,
+                     decidePolicyFor navigationResponse: WKNavigationResponse,
+                     decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+            // Same WebKit gap as above for .download on a response: start it
+            // ourselves (a link export is a GET; error 102 is already ignored).
+            if sheets?.policy(for: navigationResponse) == .download,
+               let url = navigationResponse.response.url {
+                decisionHandler(.cancel)
+                webView.startDownload(using: URLRequest(url: url)) { [weak self] download in
+                    self?.sheets?.adopt(download)
+                }
+                return
+            }
+            // Exactly WebKit's own answer when no response delegate exists
+            // (NavigationState: canShowMIMEType ? use : ignore), so with the
+            // switch off a non-displayable response (a backup's
+            // application/octet-stream) is still quietly ignored, never an
+            // error bar.
+            decisionHandler(navigationResponse.canShowMIMEType ? .allow : .cancel)
         }
 
         // target="_blank" links: same origin stays in this view, anything
@@ -130,6 +189,14 @@ struct TillWebView: UIViewRepresentable {
                 origin.host == parent.baseURL.host &&
                 origin.port == (parent.baseURL.port ?? 0)
             decisionHandler(same ? .grant : .deny)
+        }
+
+        // Simulator-only smoke probe (ut-docs#7448): compiled out of every
+        // other build.
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            #if DEBUG && targetEnvironment(simulator)
+            SmokeProbe.pageFinished(webView)
+            #endif
         }
 
         // Clearing the error bar here, not in updateUIView: writing view

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://docs.universaltill.com/contracts/channel-order-action-v1.json",
   "title": "Channel order action request, v1",
-  "description": "Body of POST /api/v1/stores/channel/orders/actions (reference/contracts/channel-order-action.md). Till to cloud, main till only. Validators MUST enable format checking (`uuid`, `date-time`, `uri`); the patterns make the shape hold even where they do not. Cross-field rules the schema cannot express (the status machine, base_revision for cancel, store ownership of the connection) are enforced by the cloud and answered per action. No customer data appears anywhere in this body.",
+  "description": "Body of POST /api/v1/stores/channel/orders/actions (reference/contracts/channel-order-action.md). Till to cloud, main till only. Validators MUST enable format checking (`uuid`, `date-time`, `uri`); the patterns make the shape hold even where they do not. Version 1.1.0 (2026-11-30, ADR-0215 amendment): adds the delivery actions `reject`, `preparing`, `ready`, `collected`, `prep_time`. Which set a connection accepts (delivery or webshop) is enforced by the cloud, not the schema. Cross-field rules the schema cannot express (the status machine, base_revision for cancel, store ownership of the connection) are enforced by the cloud and answered per action. No customer data appears anywhere in this body.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -72,7 +72,12 @@
             "pick",
             "pack",
             "ship",
-            "cancel"
+            "cancel",
+            "reject",
+            "preparing",
+            "ready",
+            "collected",
+            "prep_time"
           ]
         },
         "created_at": {
@@ -143,6 +148,30 @@
             }
           }
         },
+        "reject": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "reason"
+          ],
+          "description": "Required with `reject`, forbidden otherwise. Staff reasons only; the cloud-originated reasons (`deadline_expired`, `note_too_long`, `total_mismatch`) are never accepted from a till or my. (ADR-0215 amendment 2026-11-30, item 2). No free text.",
+          "properties": {
+            "reason": {
+              "enum": [
+                "busy",
+                "item_unavailable",
+                "closing_early",
+                "other"
+              ]
+            }
+          }
+        },
+        "prep_minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 240,
+          "description": "Preparation time in minutes. Optional on `accept`, required on `prep_time`, forbidden otherwise."
+        },
         "stale": {
           "type": "boolean",
           "description": "Set by the till on an action older than 30 days by its own clock; the cloud refuses it as stale."
@@ -165,8 +194,22 @@
               "shipment"
             ],
             "not": {
-              "required": [
-                "cancel"
+              "anyOf": [
+                {
+                  "required": [
+                    "cancel"
+                  ]
+                },
+                {
+                  "required": [
+                    "reject"
+                  ]
+                },
+                {
+                  "required": [
+                    "prep_minutes"
+                  ]
+                }
               ]
             }
           }
@@ -187,8 +230,127 @@
               "cancel"
             ],
             "not": {
-              "required": [
-                "shipment"
+              "anyOf": [
+                {
+                  "required": [
+                    "shipment"
+                  ]
+                },
+                {
+                  "required": [
+                    "reject"
+                  ]
+                },
+                {
+                  "required": [
+                    "prep_minutes"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "reject"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [
+              "reject"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "shipment"
+                  ]
+                },
+                {
+                  "required": [
+                    "cancel"
+                  ]
+                },
+                {
+                  "required": [
+                    "prep_minutes"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "prep_time"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [
+              "prep_minutes"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "shipment"
+                  ]
+                },
+                {
+                  "required": [
+                    "cancel"
+                  ]
+                },
+                {
+                  "required": [
+                    "reject"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "accept"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "shipment"
+                  ]
+                },
+                {
+                  "required": [
+                    "cancel"
+                  ]
+                },
+                {
+                  "required": [
+                    "reject"
+                  ]
+                }
               ]
             }
           }
@@ -198,9 +360,11 @@
             "properties": {
               "action": {
                 "enum": [
-                  "accept",
                   "pick",
-                  "pack"
+                  "pack",
+                  "preparing",
+                  "ready",
+                  "collected"
                 ]
               }
             },
@@ -220,7 +384,74 @@
                   "required": [
                     "cancel"
                   ]
+                },
+                {
+                  "required": [
+                    "reject"
+                  ]
+                },
+                {
+                  "required": [
+                    "prep_minutes"
+                  ]
                 }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "enum": [
+                  "accept",
+                  "pick",
+                  "pack",
+                  "ship",
+                  "cancel",
+                  "preparing",
+                  "ready",
+                  "collected",
+                  "prep_time"
+                ]
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "reject"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "enum": [
+                  "pick",
+                  "pack",
+                  "ship",
+                  "cancel",
+                  "reject",
+                  "preparing",
+                  "ready",
+                  "collected"
+                ]
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "prep_minutes"
               ]
             }
           }

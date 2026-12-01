@@ -258,7 +258,7 @@ func TestPluginRepo_ListPageEntries(t *testing.T) {
 	seedCatalogAndPlugin(t, ctx, repo, "com.t.page", "1.0.0")
 
 	if err := repo.ReplacePluginEntries(ctx, nil, "com.t.page", []PluginEntryRow{
-		{Type: "page", Key: "loyalty", Label: "Loyalty", Route: "/loyalty"},
+		{Type: "page", Key: "loyalty", Label: "Loyalty", Route: "/loyalty", IconPath: "banknote"},
 		{Type: "button", Key: "b", Label: "B"}, // excluded
 	}); err != nil {
 		t.Fatalf("seed entries: %v", err)
@@ -272,7 +272,7 @@ func TestPluginRepo_ListPageEntries(t *testing.T) {
 		t.Fatalf("expected 1 page entry, got %+v", rows)
 	}
 	r := rows[0]
-	if r.PluginID != "com.t.page" || r.PluginVersion != "1.0.0" || r.EntryKey != "loyalty" || r.Route != "/loyalty" {
+	if r.PluginID != "com.t.page" || r.PluginVersion != "1.0.0" || r.EntryKey != "loyalty" || r.Route != "/loyalty" || r.IconName != "banknote" {
 		t.Fatalf("unexpected row: %+v", r)
 	}
 
@@ -349,5 +349,54 @@ func TestPluginRepo_ListPageEntriesUploadMaxMB_3793(t *testing.T) {
 		if r.EntryKey == "d" && r.View != "up.d" {
 			t.Fatalf("a malformed upload_max_mb must not cost the entry its view (got View=%q)", r.View)
 		}
+	}
+}
+
+// ut-docs#7487: both page listers read config.overlay_only; absent, false or
+// a non-bool (a hand-edited row) reads as false, and never costs the row
+// its view or slot.
+func TestPluginRepo_ListersReadOverlayOnly_7487(t *testing.T) {
+	ctx := context.Background()
+	d := openMigratedDB(t, "till.db")
+	repo := NewPluginRepo(d.DB)
+	seedCatalogAndPlugin(t, ctx, repo, "com.t.oo", "1.0.0")
+	if err := repo.ReplacePluginEntries(ctx, nil, "com.t.oo", []PluginEntryRow{
+		{Type: "page", Key: "a", Label: "A", Route: "/plugin/oo/a", ConfigJSON: `{"view":"oo.a","overlay_only":true}`, SortOrder: 1},
+		{Type: "page", Key: "b", Label: "B", Route: "/plugin/oo/b", ConfigJSON: `{"view":"oo.b"}`, SortOrder: 2},
+		{Type: "page", Key: "c", Label: "C", Route: "/plugin/oo/c", ConfigJSON: `{"view":"oo.c","overlay_only":"yes"}`, SortOrder: 3},
+		{Type: "page", Key: "d", Label: "D", Route: "/plugin/oo/d", ConfigJSON: `{"view":"oo.d","overlay_only":false}`, SortOrder: 4},
+		{Type: "page", Key: "e", Label: "E", Route: "/plugin/oo/e", ConfigJSON: `not json`, SortOrder: 5},
+	}); err != nil {
+		t.Fatalf("seed entries: %v", err)
+	}
+	want := map[string]bool{"a": true, "b": false, "c": false, "d": false, "e": false}
+	pages, err := repo.ListPageEntries(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range pages {
+		if r.OverlayOnly != want[r.EntryKey] {
+			t.Errorf("ListPageEntries %s: OverlayOnly = %v, want %v", r.EntryKey, r.OverlayOnly, want[r.EntryKey])
+		}
+		if r.EntryKey == "c" && r.View != "oo.c" {
+			t.Errorf("a non-bool overlay_only must not cost the entry its view (View=%q)", r.View)
+		}
+	}
+	menus, err := repo.ListMenuEntries(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, r := range menus {
+		if r.PluginID != "com.t.oo" {
+			continue
+		}
+		seen++
+		if r.OverlayOnly != want[r.Key] {
+			t.Errorf("ListMenuEntries %s: OverlayOnly = %v, want %v", r.Key, r.OverlayOnly, want[r.Key])
+		}
+	}
+	if seen == 0 {
+		t.Fatal("no menu rows for the seeded plugin")
 	}
 }

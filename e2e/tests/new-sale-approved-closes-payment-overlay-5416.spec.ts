@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures';
 import type { Page } from '@playwright/test';
-import { ADMIN_PIN, ensureOperator, markTourDone, resetBasketWithPIN } from './helpers';
+import { ADMIN_PIN, ensureOperator, markTourDone, resetBasketWithPIN, userIdByUsername } from './helpers';
 
 // ut-docs#5416 (regression of #1386): a cashier's New sale from the payment
 // overlay is answered with the manager-PIN prompt; the approved retry is posted
@@ -20,9 +20,7 @@ async function createCashier(page: Page): Promise<void> {
   });
   expect(createResp.ok(), 'create cashier user').toBe(true);
   await page.goto('/users');
-  const row = page.locator('tr', { hasText: CASHIER_USERNAME });
-  const pinAction = await row.locator('form[hx-post$="/pin"]').getAttribute('hx-post');
-  const id = pinAction!.match(/\/api\/users\/([^/]+)\/pin/)![1];
+  const id = await userIdByUsername(page, CASHIER_USERNAME);
   const pinResp = await page.request.post(`/api/users/${id}/pin`, { form: { pin: CASHIER_PIN } });
   expect(pinResp.ok(), 'set cashier PIN').toBe(true);
 }

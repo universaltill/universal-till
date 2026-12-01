@@ -39,7 +39,7 @@ func block(rev string, items ...map[string]any) json.RawMessage {
 	return b
 }
 
-func noticeSetup(t *testing.T, on bool) (*sql.DB, *data.CloudNoticeRepo, *data.SettingsRepo) {
+func noticeSetup(t *testing.T, on bool) (*sql.DB, *data.NotificationRepo, *data.SettingsRepo) {
 	t.Helper()
 	d := openMigratedDB(t, "n.db").DB
 	orig, origMem := noticeNow, noticeMemAvailable
@@ -52,7 +52,7 @@ func noticeSetup(t *testing.T, on bool) (*sql.DB, *data.CloudNoticeRepo, *data.S
 			t.Fatal(err)
 		}
 	}
-	return d, data.NewCloudNoticeRepo(d), s
+	return d, data.NewNotificationRepo(d), s
 }
 
 func lastNoticesReq(t *testing.T, c *fakeCloud) map[string]any {
@@ -99,7 +99,7 @@ func TestNotices_PullStoresPicksLanguageAndMirrorsTheSet(t *testing.T) {
 	if req["lang"] != "de" || req["have"] != "" {
 		t.Fatalf("first request = %v", req)
 	}
-	got, _ := repo.List(ctx, tNow, data.NoticeAll)
+	got, _ := repo.CloudList(ctx, tNow, data.NoticeAll)
 	if len(got) != 2 || got[0].Title != "Titel a" || got[0].Lang != "de-de" {
 		t.Fatalf("stored = %+v", got)
 	}
@@ -113,7 +113,7 @@ func TestNotices_PullStoresPicksLanguageAndMirrorsTheSet(t *testing.T) {
 	if req["have"] != want || req["rev"] != "r1" {
 		t.Fatalf("second request have/rev = %v/%v, want %v/r1", req["have"], req["rev"], want)
 	}
-	got, _ = repo.List(ctx, tNow, data.NoticeAll)
+	got, _ = repo.CloudList(ctx, tNow, data.NoticeAll)
 	if len(got) != 1 || got[0].ID != "b" {
 		t.Fatalf("mirror must drop a: %+v", got)
 	}
@@ -164,7 +164,7 @@ func TestNotices_BadItemsAreDroppedGoodOnesKept(t *testing.T) {
 	if len(p) != 2 {
 		t.Fatalf("held = %v, want ok and x2", p)
 	}
-	got, found, err := repo.Get(context.Background(), "x2")
+	got, found, err := repo.CloudGet(context.Background(), "x2")
 	if err != nil || !found || got.LinkJSON != "" {
 		t.Fatalf("x2 = %+v found=%v err=%v, want kept with no link", got, found, err)
 	}
@@ -178,7 +178,7 @@ func TestNotices_GoodLinkIsStored(t *testing.T) {
 	srv := httptest.NewServer(c.handler())
 	defer srv.Close()
 	runTick(t, srv.URL, d, "en")
-	got, found, err := repo.Get(context.Background(), "lk")
+	got, found, err := repo.CloudGet(context.Background(), "lk")
 	if err != nil || !found || !strings.Contains(got.LinkJSON, `"/settings"`) {
 		t.Fatalf("lk = %+v found=%v err=%v, want the link stored", got, found, err)
 	}

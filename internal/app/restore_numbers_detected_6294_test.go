@@ -37,6 +37,7 @@ func newRestoredBoot(t *testing.T) *restoredBoot {
 	paths.Init(dir)
 	t.Cleanup(func() { paths.Init(orig) })
 	dbPath := filepath.Join(dir, "unitill-pos.db")
+	seedMigratedDB(t, dir) // ut-docs#7275: restore detection, not migration, is under test
 	d, err := db.Open(dbPath)
 	if err != nil {
 		t.Fatal(err)

@@ -43,6 +43,10 @@ const (
 	// lets the card stay truthful after On then Off, because the till never
 	// deletes a held copy (ADR-0199 D17; ut-docs#7200).
 	OffsiteCopyHeldKey = "backup.offsite.copy_held"
+	// OffsiteStoreIDKey is the store id the rows above belong to. A different
+	// live store id means the till changed shop and the rows are another shop's
+	// answers (ut-docs#7211).
+	OffsiteStoreIDKey = "backup.offsite.store_id"
 )
 
 // Values of OffsiteKeyInCloudKey.
@@ -57,6 +61,7 @@ var OffsiteBackupKeys = []string{
 	OffsiteFailingSinceKey, OffsiteNextAttemptAtKey, OffsiteAttemptsKey, OffsiteRefusedReasonKey,
 	OffsitePendingIDKey, OffsitePendingFileKey, OffsitePendingMetaKey,
 	OffsiteKeyInCloudKey, OffsiteEscrowBlockedKey, OffsiteKeyExportedAtKey, OffsiteLinkCopyKey, OffsiteCopyHeldKey,
+	OffsiteStoreIDKey,
 }
 
 // CountCompletedSales is how many completed or voided sales this till holds:

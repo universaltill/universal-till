@@ -26,6 +26,7 @@ import (
 	"github.com/universaltill/universal-till/internal/manual"
 	moneypkg "github.com/universaltill/universal-till/internal/money"
 	"github.com/universaltill/universal-till/internal/msgfmt"
+	"github.com/universaltill/universal-till/internal/notify"
 	"github.com/universaltill/universal-till/internal/paths"
 	"github.com/universaltill/universal-till/internal/pihealth"
 	"github.com/universaltill/universal-till/internal/plugins"
@@ -90,6 +91,8 @@ var baseFuncs = template.FuncMap{
 	"windowtoggle": func() bool { return false },
 	// ut-docs#6154: request-bound by withHelpHref / WithBrowserPrint; false elsewhere.
 	"browserprintoff": func() bool { return false },
+	// ut-docs#7449: the extended zoom switch; process-wide, see InitZoomExtended.
+	"zoomext": func() bool { return zoomExtended.Load() },
 	// runelen: a field's `size` attribute must track how many CHARACTERS
 	// will actually show, not how many bytes the string takes (ut-docs#3319
 	// review finding) — Go's builtin `len` on a string is byte length, which
@@ -100,6 +103,10 @@ var baseFuncs = template.FuncMap{
 	"bpPercent":       func(bp int64) string { return fmt.Sprintf("%.2f%%", float64(bp)/100.0) },
 	"appversion":      func() string { return buildinfo.Version },
 	"updateavailable": func() bool { return UpdateAvailable() },
+	// updatestate: what this till can do about a waiting update (ADR-0193,
+	// ut-docs#6387): the status-bar chip branches on it and the notification
+	// centre's update row stores it as its variant, so they cannot disagree.
+	"updatestate": func() string { st, _ := CurrentUpdateState(); return string(st) },
 	// inappupdateallowed is false on the Google Play and App Store channels
 	// (ADR-0194 §2.3, ut-docs#6388): the store updates the app, so no update
 	// card, check button or install control is rendered.
@@ -119,18 +126,21 @@ var baseFuncs = template.FuncMap{
 	// storechannel is the install channel name (build constant, ADR-0194).
 	"storechannel":  func() string { return string(buildinfo.CurrentChannel()) },
 	"latestversion": func() string { return updates.Current().Latest },
-	"canselfupdate": func() bool { return selfupdate.Supported() },
+	"canselfupdate": func() bool { return UpdateCanSelf() },
 	// autoupdatestuck: auto-update is on and an update is waiting, but this
 	// linux install can't apply it itself (ut-docs#2733) — the chip then says
 	// so and links to what to do instead of the generic unavailable_here.
 	// Published by internal/pages' auto-update scheduler every tick.
-	"autoupdatestuck": func() bool { return updates.AutoUpdateStuck() },
+	"autoupdatestuck": func() bool { return UpdateAutoStuck() },
 	// releasenoticeversion: the version the after-update "what's new" chip
 	// announces ("v0.30.6"), or "" (ut-docs#3091). Not gated on self-order
 	// mode (ut-docs#4394): the customer-facing kiosk pages never include
 	// base.html, and base.html gates the chip on `allowed "settings"` so a
 	// cashier never sees it — a manager on a self-order till does.
 	"releasenoticeversion": releasenotes.NoticeVersion,
+	// notificationcenter: the notification centre is on (ADR-0193, setting
+	// notifications.enabled, default off). In-memory flag: no query per render.
+	"notificationcenter": notify.CenterOn,
 	// registrationnoticepending: a set-up till has not shown the "what this
 	// till tells us" notice yet (ADR-0200, ut-docs#6559): the status bar
 	// offers a link to Settings > Privacy, where it is shown. Cleared the
@@ -141,7 +151,7 @@ var baseFuncs = template.FuncMap{
 	// a unix kiosk, where that link is a dead end (ut-docs#147/#159). Mirrors
 	// internal/pages/update_api.go's updateUnavailableHTML via the shared
 	// selfupdate.DownloadLinkActionable predicate.
-	"updatedownloadlink": func() bool { return selfupdate.DownloadLinkActionableNow() },
+	"updatedownloadlink": func() bool { return UpdateDownloadLink() },
 	// updateinstallbridge: Android only. The Go core can never self-swap
 	// there (it ships as a native library inside the APK — only the package
 	// installer may replace an app's own code), so canselfupdate is false by
@@ -619,6 +629,15 @@ func effectsLevelVal() string {
 	}
 	return fxlevel.Full
 }
+
+var zoomExtended atomic.Bool
+
+// InitZoomExtended publishes this till's display.effects_zoom_extended
+// switch (ut-docs#7449, ADR-0122 §4/§5) to templates: base.html renders
+// data-zoom-ext="on" on <html> only while it is on, and the shell signature
+// gains a suffix only then, so the rendered shell is byte-identical while it
+// is off (the default).
+func InitZoomExtended(on bool) { zoomExtended.Store(on) }
 
 var orderTypePromptMode atomic.Value // string: top|before_item|at_pay|off
 
@@ -1568,6 +1587,7 @@ var renderFiles = []string{
 	// step) and the Settings/Menu undo banner are included by file name.
 	"ui/partials/shop_type_tiles.html",
 	"ui/partials/shop_type_panel.html",
+	"ui/partials/shop_type_undo_slot.html",
 	"ui/partials/shop_type_undo_banner.html",
 	"ui/partials/template_offer.html",
 	// ut-docs#1060: same reasoning again — GET /ui/settings/window-mode-status's
@@ -1745,7 +1765,8 @@ func RenderPartial(tplPath string, data any) http.HandlerFunc {
 // {{ template }}: RenderPartial parses only the one file otherwise.
 // ut-docs#7173: the live roster's Revoke uses the inline PIN panel.
 var partialDeps = map[string][]string{
-	"ui/partials/tills_roster.html": {"ui/partials/tills_pin_panel.html"},
+	"ui/partials/tills_roster.html":    {"ui/partials/tills_pin_panel.html"},
+	"ui/partials/shop_type_panel.html": {"ui/partials/shop_type_undo_slot.html"},
 }
 
 // RenderContentFragment renders just the "content" define block of a full

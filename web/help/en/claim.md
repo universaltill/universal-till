@@ -4,14 +4,14 @@ title: Store registration & claiming
 section: Connecting & extending
 order: 320
 public: false
-summary: Registering connects your till to the Universal Till marketplace; claiming links the store to YOUR account so you get the online back-office (My stores, fleet view).
+summary: Registering connects your till to the Universal Till marketplace; claiming links the store to YOUR account so you get the online back-office on my.universaltill.com (your shops, fleet view).
 keywords: [register, claim, cloud, marketplace, store, subscription, plan, pair, pairing code, re-pair]
 routes: [/settings/cloud/move/{id}]
 ---
 
 # Store registration & claiming
 
-Registering connects your till to the Universal Till marketplace; claiming links the store to YOUR account so you get the online back-office (My stores, fleet view).
+Registering connects your till to the Universal Till marketplace; claiming links the store to YOUR account so you get the online back-office on my.universaltill.com (your shops, fleet view).
 
 ## How to use it
 
@@ -23,7 +23,7 @@ Registering connects your till to the Universal Till marketplace; claiming links
 
 <!-- plan-purchase -->
 
-Alongside the code, the till shows a QR code and a link to the claim page: scan the QR with your phone, or open the link, and claim from there. This is the only way to claim on a shell that cannot open a browser.
+Alongside the code, the till shows a QR code and a link to the claim page: scan the QR with your phone, or open the link, and claim from there: the link opens my.universaltill.com with your shop already filled in, so you only sign in and enter the code. This is the only way to claim on a shell that cannot open a browser.
 
 <!-- /plan-purchase -->
 
@@ -143,7 +143,7 @@ A shop with no owner account has no pairing code, so the cloud decides by the ti
 - **This till's software is too old to prove its identity**: update this till, then try again.
 - **Too many tries**: wait a few minutes.
 
-**Register as a new shop** (below Reconnect, with a confirmation and a manager's or admin's PIN) leaves the old shop behind in the cloud with this till's earlier cloud history, gives the till a new device ID and registers it as a new shop. Sales on the till stay on the till. It cannot be undone. If the new registration fails, the till is simply not registered yet and registers itself again in the background. A till whose database was wiped already has a new device ID and registers as a new shop by itself. A shop that has an owner re-pairs the till instead (Pair with a shop).
+**Register as a new shop** (below Reconnect, with a confirmation and a manager's or admin's PIN) leaves the old shop behind in the cloud with this till's earlier cloud history, gives the till a new device ID and registers it as a new shop. Sales on the till stay on the till. It cannot be undone. It needs the cloud: if the cloud cannot be reached or refuses, nothing changes and the till stays as it was. A till whose database was wiped already has a new device ID and registers as a new shop by itself. A shop that has an owner re-pairs the till instead (Pair with a shop).
 
 ## The shop's currency
 

@@ -49,6 +49,9 @@ func utImportFileRead(h int32, dstPtr, dstCap uint32) int32
 //go:wasmimport ut import_file_close
 func utImportFileClose(h int32) int32
 
+//go:wasmimport ut import_file_open_member
+func utImportFileOpenMember(h int32, namePtr, nameLen uint32) int32
+
 //go:wasmimport ut upload_open
 func utUploadOpen(tPtr, tLen uint32) int32
 
@@ -250,6 +253,13 @@ func rawImportFileRead(h int32, dst []byte) int32 {
 }
 
 func rawImportFileClose(h int32) int32 { return utImportFileClose(h) }
+
+func rawImportFileOpenMember(h int32, name []byte) int32 {
+	np, nl := ptr(name)
+	r := utImportFileOpenMember(h, np, nl)
+	runtime.KeepAlive(name)
+	return r
+}
 
 func rawUploadOpen(tok []byte) int32 {
 	tp, tl := ptr(tok)
