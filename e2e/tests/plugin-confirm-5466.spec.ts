@@ -1,7 +1,7 @@
 import { test, expect } from './fixtures';
 import type { BrowserContext, Page } from '@playwright/test';
 import { startWorkerTill, type WorkerTill } from './worker-till';
-import { watchConsole, markTourDone } from './helpers';
+import { watchConsole, markTourDone, userIdByUsername } from './helpers';
 import en from '../../web/locales/en.json';
 import fa from '../../web/locales/fa.json';
 
@@ -52,8 +52,7 @@ async function createManager(p: Page) {
   // The handlers answer 200 even when they show an error, so the row must exist.
   const row = p.locator('tr', { hasText: MANAGER_USER });
   await expect(row, 'manager row on /users').toHaveCount(1);
-  const pinAction = await row.locator('form[hx-post$="/pin"]').getAttribute('hx-post');
-  const id = pinAction!.match(/\/api\/users\/([^/]+)\/pin/)![1];
+  const id = await userIdByUsername(p, MANAGER_USER);
   const pinResp = await p.request.post(`/api/users/${id}/pin`, { form: { pin: MANAGER_PIN } });
   expect(pinResp.ok(), 'set manager PIN').toBe(true);
 }

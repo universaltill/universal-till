@@ -124,6 +124,9 @@ type Uploader struct {
 	StoreID func() string
 
 	mu sync.Mutex
+	// storeMu guards ForgetOtherStore (never mu: Round holds that for a whole
+	// upload).
+	storeMu sync.Mutex
 }
 
 func (u *Uploader) now() time.Time {
@@ -163,6 +166,9 @@ func (u *Uploader) Round(ctx context.Context, force bool) error {
 		return nil // single flight
 	}
 	defer u.mu.Unlock()
+	// Before the gate: a till that changed shop forgets the old shop's answers
+	// on every tick, entitled or not (ut-docs#7211 B).
+	u.ForgetOtherStore(ctx)
 	now := u.now()
 	if u.Gate(ctx, now) != GateOpen {
 		return nil
@@ -462,6 +468,7 @@ func (u *Uploader) resume(ctx context.Context) {
 // The key is saved first, so a failed registration is retried by the next
 // round rather than losing the key.
 func (u *Uploader) StartNewKey(ctx context.Context) error {
+	u.ForgetOtherStore(ctx)
 	sid := u.storeID()
 	if sid == "" {
 		return errNotConnected
@@ -506,6 +513,7 @@ const CodeOwnerApprovalRequired = "new_key_not_approved"
 // EnterSavedKey links this till with the owner's saved key (UTK1-...) after
 // checking its checksum and that it is this shop's key.
 func (u *Uploader) EnterSavedKey(ctx context.Context, text string) error {
+	u.ForgetOtherStore(ctx)
 	gen, dek, err := DecodeRecovery(text)
 	if err != nil {
 		return err
@@ -572,6 +580,7 @@ func (u *Uploader) syncEscrow(ctx context.Context, dek []byte, gen int, st KeySt
 // the next upload. With no key on this till yet there is nothing to do: the
 // first upload applies it. The error is for the page to show.
 func (u *Uploader) ApplyKeyChoice(ctx context.Context) error {
+	u.ForgetOtherStore(ctx)
 	dek, gen, err := u.Keys.Load(u.storeID())
 	if err != nil {
 		return nil

@@ -47,6 +47,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/entitlement"
+	"github.com/universaltill/universal-till/internal/handover"
 	"github.com/universaltill/universal-till/internal/logging"
 )
 
@@ -88,9 +89,12 @@ type checkinPlan struct {
 	sum     [sha256.Size]byte
 	version int64 // the version the POST will have processed (valid if hasVer)
 	hasVer  bool
+	// designation is the main till the cloud vouched for in this tick's 200
+	// answer (ADR-0234 section 5); nil when the answer carried none.
+	designation *handover.Designation
 }
 
-// planCheckin decides whether this tick needs the full POST. stateSum is
+// planCheckinWith decides whether this tick needs the full POST. stateSum is
 // the hash of the till-state part of the POST body (stateHash). A non-nil
 // error is the tick's failure (401, 429/503, transport).
 // hashFailed (the body didn't marshal) means the state can't be compared,
@@ -99,7 +103,9 @@ type checkinPlan struct {
 // GET also carries notices=<rev> so a changed notice set answers 200 even
 // when link_version matches, and a 304 still POSTs while acks are waiting
 // to be reported. nc may be nil (notices off).
-func planCheckin(ctx context.Context, cfg *config.Config, settings *data.SettingsRepo, stateSum [sha256.Size]byte, hashFailed bool, linkVersion func() int64, nc *noticeClient) (checkinPlan, error) {
+// onDesignation (ADR-0234 section 5) runs with the main till a 200 answer
+// vouched for, before the POST; nil when the caller does not care.
+func planCheckinWith(ctx context.Context, cfg *config.Config, settings *data.SettingsRepo, stateSum [sha256.Size]byte, hashFailed bool, linkVersion func() int64, nc *noticeClient, onDesignation func(context.Context, handover.Designation)) (checkinPlan, error) {
 	if settings != nil {
 		enroll.RetryUnsavedCredential(ctx, settings)
 	}
@@ -130,7 +136,8 @@ func planCheckin(ctx context.Context, cfg *config.Config, settings *data.Setting
 	if nc != nil && nc.enabled(ctx) {
 		extra = url.Values{"notices": {nc.rev(ctx)}}
 	}
-	status, newVersion, err := getCheckin(ctx, m.EndpointURL, m.StoreID, m.MerchantToken, known, version, extra)
+	res, err := getCheckinFull(ctx, m.EndpointURL, m.StoreID, m.MerchantToken, known, version, extra)
+	status, newVersion := res.Status, res.LinkVersion
 	switch {
 	case err != nil:
 		cachePlanRequired(ctx, settings, err)
@@ -144,6 +151,10 @@ func planCheckin(ctx context.Context, cfg *config.Config, settings *data.Setting
 		return plan, nil
 	case status == http.StatusOK:
 		plan.version, plan.hasVer = newVersion, true
+		plan.designation = res.Designation
+		if res.Designation != nil && onDesignation != nil {
+			onDesignation(ctx, *res.Designation)
+		}
 		return plan, nil
 	default:
 		checkinMu.Lock()
@@ -188,11 +199,31 @@ func (p checkinPlan) done(cfg *config.Config) {
 // 200/304/unusable answers, and an error for the answers that must fail the
 // tick as the POST's would: 401, 402, 429, 503 (statusError, so the
 // scheduler sees Retry-After) and transport errors. A 402 plan_required
-// (ut-docs#3624) carries the body's entitlement block for planCheckin to
+// (ut-docs#3624) carries the body's entitlement block for planCheckinWith to
 // cache. A 200 without a readable
 // link_version comes back as status 0 (treated like an old cloud).
 // extra carries optional query values (notices=<rev>, ADR-0176 §1.5).
 func getCheckin(ctx context.Context, endpoint, storeID, token string, known bool, version int64, extra url.Values) (status int, linkVersion int64, err error) {
+	res, err := getCheckinFull(ctx, endpoint, storeID, token, known, version, extra)
+	return res.Status, res.LinkVersion, err
+}
+
+// checkinResult is a check-in GET's answer: Designation is the validated
+// main_till block of a 200 (nil: none, or unusable, which is never trusted).
+type checkinResult struct {
+	Status      int
+	LinkVersion int64
+	Designation *handover.Designation
+}
+
+// getCheckinFull is getCheckin plus the cloud-vouched main till (ADR-0234
+// section 5): only a device id and a LAN address travel, no secret.
+func getCheckinFull(ctx context.Context, endpoint, storeID, token string, known bool, version int64, extra url.Values) (checkinResult, error) {
+	status, linkVersion, des, err := getCheckinRaw(ctx, endpoint, storeID, token, known, version, extra)
+	return checkinResult{Status: status, LinkVersion: linkVersion, Designation: des}, err
+}
+
+func getCheckinRaw(ctx context.Context, endpoint, storeID, token string, known bool, version int64, extra url.Values) (status int, linkVersion int64, des *handover.Designation, err error) {
 	const path = "/v1/stores/checkin"
 	u := strings.TrimRight(endpoint, "/") + path + "?store_id=" + url.QueryEscape(storeID)
 	for k, vs := range extra {
@@ -202,7 +233,7 @@ func getCheckin(ctx context.Context, endpoint, storeID, token string, known bool
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	if known {
@@ -210,22 +241,28 @@ func getCheckin(ctx context.Context, endpoint, storeID, token string, known bool
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, nil, err
 	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {
 	case http.StatusOK:
 		var body struct {
 			Data struct {
-				LinkVersion *int64 `json:"link_version"`
+				LinkVersion *int64                 `json:"link_version"`
+				MainTill    *handover.WireMainTill `json:"main_till"`
 			} `json:"data"`
 		}
 		if json.NewDecoder(io.LimitReader(resp.Body, checkinMaxBody)).Decode(&body) != nil || body.Data.LinkVersion == nil {
 			drainBody(resp)
-			return 0, 0, nil
+			return 0, 0, nil, nil
 		}
 		drainBody(resp)
-		return http.StatusOK, *body.Data.LinkVersion, nil
+		if body.Data.MainTill != nil {
+			if d, ok := handover.ParseWire(*body.Data.MainTill, *body.Data.LinkVersion); ok {
+				des = &d
+			}
+		}
+		return http.StatusOK, *body.Data.LinkVersion, des, nil
 	case http.StatusUnauthorized, http.StatusTooManyRequests, http.StatusServiceUnavailable:
 		se := &statusError{
 			Path:       path,
@@ -240,11 +277,11 @@ func getCheckin(ctx context.Context, endpoint, storeID, token string, known bool
 			noteRefusal(path, resp.StatusCode, se.Code, se.Reason)
 		}
 		drainBody(resp)
-		return resp.StatusCode, 0, se
+		return resp.StatusCode, 0, nil, se
 	case http.StatusPaymentRequired:
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, cloudErrorMaxBytes))
 		drainBody(resp)
-		return resp.StatusCode, 0, &statusError{
+		return resp.StatusCode, 0, nil, &statusError{
 			Path:        path,
 			StatusCode:  resp.StatusCode,
 			RetryAfter:  parseRetryAfter(resp.Header.Get("Retry-After"), time.Now()),
@@ -252,7 +289,7 @@ func getCheckin(ctx context.Context, endpoint, storeID, token string, known bool
 		}
 	default:
 		drainBody(resp)
-		return resp.StatusCode, 0, nil
+		return resp.StatusCode, 0, nil, nil
 	}
 }
 
@@ -270,12 +307,27 @@ func confirmEntitlement(ctx context.Context, settings *data.SettingsRepo, now ti
 	}
 }
 
+// GatedReportKeys are the device-record keys owned by a report gate in the
+// pages layer (config lists, quick buttons; ut-docs#7617). stateHash skips
+// them: a gate attaches them on a content change or its refresh timer, and
+// Hooks.StateSalt carries the content change into the hash instead, so a
+// refresh-only re-send rides the next POST rather than forcing one.
+var GatedReportKeys = []string{"categories", "modifier_groups", "kitchen_stations", "option_sets", "users", "quick_buttons", "quick_buttons_total"}
+
+var gatedReportKey = func() map[string]bool {
+	m := make(map[string]bool, len(GatedReportKeys))
+	for _, k := range GatedReportKeys {
+		m[k] = true
+	}
+	return m
+}()
+
 // stateHash hashes the till-state part of the sync body (ADR-0117 §3's
 // "till state hash"): the canonical JSON of the device record(s) the POST
-// would send, minus health.uptime_min — it moves every minute and would
+// would send, minus health.uptime_min and health.started_at — it moves every minute and would
 // defeat every 304; the 10-minute floor carries it instead. encoding/json
 // sorts map keys, so equal state hashes equal.
-func stateHash(devices []map[string]any) ([sha256.Size]byte, error) {
+func stateHash(devices []map[string]any, salt []byte) ([sha256.Size]byte, error) {
 	cp := make([]map[string]any, len(devices))
 	for i, d := range devices {
 		c := make(map[string]any, len(d))
@@ -283,12 +335,15 @@ func stateHash(devices []map[string]any) ([sha256.Size]byte, error) {
 			if k == changeEventsField {
 				continue // ADR-0200: events never move the hash (a waiting one forces the POST itself)
 			}
+			if gatedReportKey[k] {
+				continue // ut-docs#7617: a report gate's lists; its content moves the hash through Hooks.StateSalt
+			}
 			c[k] = v
 		}
 		if h, ok := d["health"].(map[string]any); ok {
 			hc := make(map[string]any, len(h))
 			for k, v := range h {
-				if k != "uptime_min" {
+				if k != "uptime_min" && k != "started_at" {
 					hc[k] = v
 				}
 			}
@@ -300,5 +355,5 @@ func stateHash(devices []map[string]any) ([sha256.Size]byte, error) {
 	if err != nil {
 		return [sha256.Size]byte{}, errors.New("cloudsync: state hash: " + err.Error())
 	}
-	return sha256.Sum256(raw), nil
+	return sha256.Sum256(append(raw, salt...)), nil
 }

@@ -167,8 +167,9 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/reports/tips-payees/{id}/name":   true,
 	"POST /api/reports/tips-payees/{id}/remove": true,
 	// ut-docs#6955: network access of the host machine, not a demo concern.
-	"GET /ui/settings/lan-access":   true,
-	"POST /api/settings/lan-access": true,
+	"GET /ui/settings/lan-access":      true,
+	"POST /api/settings/notifications": true, // ADR-0193: the notification centre's dark switch is a settings write
+	"POST /api/settings/lan-access":    true,
 	// ut-docs#2630 offboarding: asks the cloud about the shop's credential;
 	// a demo till has no cloud shop.
 	"POST /api/cloud/heal/check-again": true,
@@ -248,6 +249,19 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /notices/{id}/dismiss": true,
 	"POST /notices/{id}/ack":     true,
 	"POST /api/settings/notices": true,
+	// ADR-0193 (ut-docs#6385): the notification centre (page, polls, row
+	// actions); the dark switch itself is a write and stays refused in demo.
+	"GET /notifications":               true,
+	"GET /notifications/bell":          true,
+	"GET /notifications/strip":         true,
+	"GET /notifications/toast":         true,
+	"GET /notifications/{id}/row":      true,
+	"GET /notifications/{id}/detail":   true,
+	"POST /notifications/{id}/read":    true,
+	"POST /notifications/{id}/dismiss": true,
+	"POST /notifications/{id}/undo":    true,
+	"POST /notifications/{id}/ack":     true,
+	"POST /notifications/read-all":     true,
 	// Plugins: install, update, side-load, rollback, enable/disable, trust and
 	// permission grants, the plugin store, plugin-owned
 	// pages/settings/actions (plugin settings can take endpoints) and the
@@ -286,7 +300,10 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/plugins/{id}/settings/{key}/options":   true,
 	"POST /api/plugins/{id}/uninstall":                true,
 	"POST /api/plugins/{id}/update":                   true,
-	"POST /plugins/restored-secrets/dismiss":          true, // writes the restore-scan marker; a demo till never restores
+
+	// Test connection makes the plugin run and reach out (ut-docs#5961).
+	"POST /api/plugins/{id}/settings/tests/{test}/run": true,
+	"POST /plugins/restored-secrets/dismiss":           true, // writes the restore-scan marker; a demo till never restores
 	// Shop type: saving it re-lays-out the menu and seeds apply-once defaults
 	// from the shop-type template (ADR-0190) — a persistent shop change a
 	// demo till never makes, so always denied (ADR-0113 §1.5).
@@ -375,6 +392,7 @@ var demoDeniedRoutes = map[string]bool{
 	"GET /api/sync/link":                           true,
 	"GET /api/sync/orders":                         true,
 	"GET /api/sync/orders/stream":                  true,
+	"GET /api/sync/receipts":                       true, // ut-docs#3707
 	"GET /api/sync/pair-requests":                  true,
 	"GET /api/pairings/stream":                     true,
 	"GET /api/sync/pair-requests/{id}":             true,

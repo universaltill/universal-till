@@ -1,0 +1,110 @@
+{{/* The till's notification centre (ADR-0193, ut-docs#6385; UX spec in the
+     card). One file, seven blocks: the page ("content"), its swappable view
+     ("notif_view": tabs, Mark all read, list), one row ("notification_row"),
+     the dismiss undo bar ("notification_undo"), and the three nav/sell-screen
+     fragments ("notifications_bell", "notifications_strip",
+     "notifications_toast"). Every destination href arrives from Go as .Href
+     (notify.Href: a registered, escaped target, never built here, guard 4);
+     titles and sender names are escaped by Go before they reach .Title, and
+     bodies come from cloudnotice.RenderBody or the registered message keys.
+     Nothing here is an overlay: it is in-flow chrome beside the sale path. */}}
+{{ define "content" }}
+<div class="notif-wrap">
+  <div class="page-head">
+    <h1>{{ T "notifications.title" }} {{ helpLink "notifications" }}</h1>
+  </div>
+  <div id="notif-view">{{ template "notif_view" . }}</div>
+</div>
+{{ end }}
+
+{{ define "notif_view" }}
+<div class="notif-head">
+  <nav class="notices-tabs" aria-label="{{ T "notifications.title" }}">
+    <a class="notices-tab" id="notif-tab-inbox" href="/notifications?tab=inbox" data-testid="notifications-tab-inbox"{{ if eq .Tab "inbox" }} aria-current="page"{{ end }}>{{ T "notifications.tab.inbox" }}{{ if .Unread }} <span class="notices-cnt">{{ .Unread }}</span>{{ end }}</a>
+    <a class="notices-tab" id="notif-tab-archive" href="/notifications?tab=archive" data-testid="notifications-tab-archive"{{ if eq .Tab "archive" }} aria-current="page"{{ end }}>{{ T "notifications.tab.archive" }}</a>
+  </nav>
+  {{ if .CanReadAll }}<button type="button" class="btn" id="notif-readall" data-testid="notifications-read-all" hx-post="/notifications/read-all" hx-target="#notif-view" hx-swap="innerHTML">{{ T "notifications.read_all" }}</button>{{ end }}
+</div>
+
+{{ if .Rows }}
+<ul class="notif-list" role="list" data-testid="notifications-list">
+  {{ range .Rows }}{{ template "notification_row" . }}{{ end }}
+</ul>
+{{ else if eq .Tab "archive" }}
+<p class="notif-na" data-testid="notifications-archive-empty">{{ T "notifications.archive.empty" }}</p>
+{{ else }}
+<div class="notices-empty" data-testid="notifications-empty">
+  <span class="notices-empty-ico" aria-hidden="true">{{ icon "notice-empty" }}</span>
+  <b>{{ T "notifications.empty.title" }}</b>
+  <p>{{ T "notifications.empty.body" }}</p>
+</div>
+{{ end }}
+{{ end }}
+
+{{ define "notification_row" }}
+<li id="n-{{ .ID }}" class="notif-row s-{{ .Severity }}{{ if .Unread }} unread{{ end }}{{ if .Open }} is-open{{ end }}" data-testid="notification-row" data-notification-id="{{ .ID }}" data-severity="{{ .Severity }}">
+  <span class="notice-sev-ico" aria-hidden="true">{{ if eq .Severity "critical" }}{{ icon "notice-critical" }}{{ else if eq .Severity "important" }}{{ icon "notice-important" }}{{ else }}{{ icon "notice-info" }}{{ end }}</span>
+  <div class="notif-main">
+    <div class="notif-titleline">
+      <h2 class="notif-ttl" id="nt-{{ .ID }}">{{ .Title }}</h2>
+      {{ if .Pinned }}<span class="notif-chip" data-testid="notification-pinned">{{ T "notifications.pinned" }}</span>{{ end }}
+    </div>
+    <div class="notice-meta">
+      <span class="notice-sevtag">{{ if eq .Severity "critical" }}{{ T "notifications.sev.critical" }}{{ else if eq .Severity "important" }}{{ T "notifications.sev.important" }}{{ else }}{{ T "notifications.sev.info" }}{{ end }}</span>
+      <span class="notice-sender{{ if .Partner }} partner{{ end }}" data-testid="notification-sender"><span class="visually-hidden">{{ T "notifications.sender.sr" }} </span>{{ if .Partner }}<span class="notice-sender-ico" aria-hidden="true">{{ icon "notice-building" }}</span>{{ else }}<span class="notice-sender-ico" aria-hidden="true">{{ icon "notice-ut" }}</span>{{ end }}<bdi>{{ .Sender }}</bdi></span>
+      <span><bdi>{{ date .CreatedAt }}</bdi></span>
+      {{ if .HasExpiry }}<span>{{ printf (T "notifications.expires") (date .ExpiresAt) }}</span>{{ end }}
+      {{ if .Unread }}<span class="notif-chip unread-chip" data-testid="notification-unread">{{ T "notifications.unread" }}</span>{{ end }}
+    </div>
+    {{ if .Body }}<p class="notif-body" id="nb-{{ .ID }}">{{ .Body }}</p>{{ end }}
+    {{ if .Long }}{{ if .Open }}<button type="button" class="btn btn-link notif-more" aria-expanded="true" aria-controls="nb-{{ .ID }}" hx-get="/notifications/{{ .ID }}/row?tab={{ .Tab }}" hx-target="#n-{{ .ID }}" hx-swap="outerHTML">{{ T "notifications.show_less" }}</button>{{ else }}<button type="button" class="btn btn-link notif-more" aria-expanded="false" aria-controls="nb-{{ .ID }}" hx-post="/notifications/{{ .ID }}/read?expand=1&amp;tab={{ .Tab }}" hx-target="#n-{{ .ID }}" hx-swap="outerHTML">{{ T "notifications.show_more" }}</button>{{ end }}{{ end }}
+    <div class="notif-acts">
+      {{ if .Href }}<a class="btn primary" href="{{ .Href }}" aria-describedby="nt-{{ .ID }}" data-testid="notification-open"{{ if .External }} target="_blank" rel="noopener noreferrer" hx-boost="false"{{ else }} hx-post="/notifications/{{ .ID }}/read?go=1" hx-swap="none"{{ end }}>{{ .Label }}</a>
+      {{ else if .NoTarget }}<span class="notif-na" data-testid="notification-unavailable">{{ T "notifications.target.unavailable" }}</span>{{ end }}
+      {{ if and .Unread (or (not .Href) .External) (not .Archive) }}<button type="button" class="btn" data-testid="notification-mark-read" hx-post="/notifications/{{ .ID }}/read?tab={{ .Tab }}" hx-target="#n-{{ .ID }}" hx-swap="outerHTML">{{ T "notifications.mark_read" }}</button>{{ end }}
+      {{ if .CanAck }}<button type="button" class="btn" data-testid="notification-ack" hx-post="/notifications/{{ .ID }}/ack?tab={{ .Tab }}" hx-target="#n-{{ .ID }}" hx-swap="outerHTML">{{ T "notifications.critical.ack" }}</button>
+      {{ else if .CanDismiss }}<button type="button" class="btn" data-testid="notification-dismiss" aria-label="{{ printf (T "notifications.dismiss.aria") .TitlePlain }}" hx-post="/notifications/{{ .ID }}/dismiss?tab={{ .Tab }}" hx-target="#n-{{ .ID }}" hx-swap="outerHTML">{{ T "notifications.dismiss" }}</button>{{ end }}
+    </div>
+  </div>
+</li>
+{{ end }}
+
+{{ define "notification_undo" }}
+<li id="n-{{ .ID }}" class="notif-undo" data-testid="notification-undo">
+  <div role="status" data-undo-ms="{{ .UndoMS }}">{{ T "notifications.dismissed" }}</div>
+  <button type="button" class="btn" data-testid="notification-undo-btn" hx-post="/notifications/{{ .ID }}/undo?tab={{ .Tab }}" hx-target="#n-{{ .ID }}" hx-swap="outerHTML">{{ T "notifications.undo" }}</button>
+</li>
+{{ end }}
+
+{{ define "notifications_bell" }}
+<a class="nav-toggle notices-bell notif-bell{{ if .Unread }} has-unread{{ end }}" href="/notifications" data-testid="notifications-bell"
+   aria-label="{{ if .Unread }}{{ printf (T "notifications.nav.unread") .Unread }}{{ else if .Dot }}{{ T "notifications.nav.dot" }}{{ else }}{{ T "notifications.nav" }}{{ end }}">
+  <span class="nav-toggle-ico"><span class="notif-bell-ico" aria-hidden="true">{{ icon "notice-bell" }}</span>{{ if .Unread }}<span class="notices-badge{{ if .Critical }} crit{{ end }}" data-testid="notifications-badge" aria-live="polite">{{ if .Critical }}<span class="notices-badge-ico" aria-hidden="true">{{ icon "notice-important" }}</span>{{ end }}{{ .Count }}</span>{{ else if .Dot }}<span class="notif-dot" data-testid="notifications-dot" aria-hidden="true"></span>{{ end }}</span>
+  <span class="nav-toggle-label">{{ T "notifications.nav" }}</span>
+</a>
+<i data-g="{{ .Token }}" hidden></i>
+<span id="notifications-burger-badge" hx-swap-oob="true" class="notices-badge notices-badge-burger{{ if .Critical }} crit{{ end }}{{ if and .Dot (not .Unread) }} notif-dotmode{{ end }}" aria-hidden="true"{{ if and (not .Unread) (not .Dot) }} hidden{{ end }}
+      data-unread="{{ .Unread }}" data-label="{{ if .Unread }}{{ printf (T "notifications.drawer.open_unread") .Unread }}{{ end }}">{{ if .Unread }}{{ .Count }}{{ end }}</span>
+{{ end }}
+
+{{ define "notifications_strip" }}
+<div class="pos-notice critical strip" data-testid="notifications-strip" data-notice-id="{{ .N.ID }}">
+  <span class="notice-sev-ico" aria-hidden="true">{{ icon "notice-critical" }}</span>
+  <div class="notice-text"><b>{{ T "notifications.sev.critical" }}: {{ .N.Title }}</b>{{ if not .CanView }}<span>{{ T "notifications.critical.cashier" }}</span>{{ end }}</div>
+  {{ if .CanView }}<div class="notice-strip-acts">
+    <a class="notice-link" href="/notifications?tab=inbox&amp;open={{ .N.ID }}#n-{{ .N.ID }}" data-testid="notifications-strip-open">{{ T "notifications.open" }}</a>
+    {{ if .CanAck }}<button type="button" class="btn" data-testid="notifications-strip-ack" hx-post="/notifications/{{ .N.ID }}/ack?from=strip" hx-target="#notifications-strip" hx-swap="innerHTML">{{ T "notifications.critical.ack" }}</button>{{ end }}
+  </div>{{ end }}
+</div>
+{{ end }}
+
+{{ define "notifications_toast" }}
+<div class="pos-notice important" data-testid="notifications-toast" data-dismiss-ms="{{ .DismissMS }}">
+  <span class="notice-sev-ico" aria-hidden="true">{{ icon "notice-important" }}</span>
+  <div class="notice-text"><b>{{ .N.Title }}</b><span class="notice-toast-body">{{ .Body }}</span></div>
+  <div class="notice-strip-acts">
+    <a class="notice-link" href="/notifications?tab=inbox&amp;open={{ .N.ID }}#n-{{ .N.ID }}" data-testid="notifications-toast-open">{{ T "notifications.open" }}</a>
+    <button type="button" class="notice-dismiss" aria-label="{{ printf (T "notifications.dismiss.aria") .N.Title }}">✕</button>
+  </div>
+</div>
+{{ end }}

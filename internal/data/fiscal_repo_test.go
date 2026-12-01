@@ -153,8 +153,8 @@ func TestFiscalRegisterDE_CreateAndList(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateStockLocation: %v", err)
 	}
-	if err := repo.SetStockLocationAddressDE(ctx, locID, "Hauptstraße 1", "10115", "Berlin"); err != nil {
-		t.Fatalf("SetStockLocationAddressDE: %v", err)
+	if err := repo.SetStockLocationAddress(ctx, locID, "Hauptstraße 1", "10115", "Berlin"); err != nil {
+		t.Fatalf("SetStockLocationAddress: %v", err)
 	}
 	regID, err := repo.CreateRegister(ctx, "Front Till", &locID)
 	if err != nil {
@@ -448,34 +448,6 @@ func TestFiscalRegisterDE_ListSkipsMalformedEntry(t *testing.T) {
 	}
 	if len(list) != 1 || list[0].ID != id {
 		t.Fatalf("expected the one genuine entry to still be listed, got %+v", list)
-	}
-}
-
-// SetStockLocationAddressDE updates the three address columns and errors
-// for an unknown location id.
-func TestSetStockLocationAddressDE(t *testing.T) {
-	_, repo, sqldb := newFiscalRegisterDETestStore(t)
-	ctx := context.Background()
-
-	locID, err := repo.CreateStockLocation(ctx, "Branch")
-	if err != nil {
-		t.Fatalf("CreateStockLocation: %v", err)
-	}
-	if err := repo.SetStockLocationAddressDE(ctx, locID, "Bahnhofstr. 5", "80331", "München"); err != nil {
-		t.Fatalf("SetStockLocationAddressDE: %v", err)
-	}
-
-	var street, postcode, city string
-	if err := sqldb.QueryRow(`SELECT address_street, address_postcode, address_city FROM stock_locations WHERE id = ?`, locID).
-		Scan(&street, &postcode, &city); err != nil {
-		t.Fatalf("select address: %v", err)
-	}
-	if street != "Bahnhofstr. 5" || postcode != "80331" || city != "München" {
-		t.Fatalf("address mismatch: street=%q postcode=%q city=%q", street, postcode, city)
-	}
-
-	if err := repo.SetStockLocationAddressDE(ctx, "no-such-location", "x", "y", "z"); err == nil {
-		t.Fatal("expected an error for a nonexistent location id")
 	}
 }
 

@@ -1,5 +1,6 @@
 import { test, expect } from './fixtures';
 import type { Page } from '@playwright/test';
+import { answerTillConfirm } from './helpers';
 
 // ut-docs#2762: a successful save on /users and /shifts used to call
 // window.location.reload(), re-rendering the whole shell (a visible
@@ -21,32 +22,36 @@ test('users: create and deactivate update the list in place, no page reload', as
   await page.goto('/users');
   await markWindow(page);
 
-  const form = page.locator('form[hx-post="/api/users"]');
+  // ut-docs#7495: create lives in the record dialog (inside #users-region);
+  // a successful write refreshes the region, which closes the dialog.
+  await page.locator('#users-new').click();
+  const dialog = page.locator('#user-dialog');
+  await expect(dialog).toHaveAttribute('open', '');
+  const form = page.locator('#user-form');
   await form.locator('input[name="username"]').fill(username);
   await form.locator('input[name="display_name"]').fill('Swap 2762');
   await form.locator('select[name="role"]').selectOption('cashier');
-  await form.locator('button[type=submit]').click();
+  await dialog.locator('.record-dialog-save').click();
 
-  const row = page.locator('#users-list tr', { hasText: username });
+  const row = page.locator('#users-table tr.user-row', { hasText: username });
   await expect(row).toHaveCount(1);
-  await expect(page.locator('#new-user-msg')).toContainText('Saved.');
-  await expect(form.locator('input[name="username"]')).toHaveValue(''); // form cleared, as a reload did
+  await expect(page.locator('#user-dialog')).not.toHaveAttribute('open', '');
   await expectSameWindow(page);
 
-  // Only the triggering row's message survives the swap: a stale message
-  // planted in another row is dropped, as a reload dropped it.
-  const otherMsg = page.locator('#users-list tr', { hasNotText: username }).locator('div[id^="user-msg-"]').first();
-  await otherMsg.evaluate((m) => { m.textContent = 'stale-2762'; });
-
-  // A row action: the row re-renders (Deactivate -> Activate) and its own
-  // confirmation survives the swap.
+  // A row action from the edit dialog: the row re-renders (active ->
+  // inactive) and the dialog closes by the same swap.
   await expect(row.locator('td').nth(3)).toContainText('active');
-  await row.locator('form[hx-post$="/active"] button[type=submit]').click();
+  await row.locator('[data-record-edit]').click();
+  await expect(dialog).toHaveAttribute('open', '');
+  await dialog.locator('form[data-user-op="active"][data-record-when="active=1"] button[type=submit]').click();
+  // Deactivate asks first (ut-docs#7495): confirm in the till's own dialog.
+  await answerTillConfirm(page, 'confirm');
   await expect(row.locator('td').nth(3)).toContainText('inactive');
-  await expect(row.locator('div[id^="user-msg-"]')).toContainText('Saved.');
-  await expect(page.locator('#users-list')).not.toContainText('stale-2762');
-  // The swapped-in forms are live htmx forms again: activate it back.
-  await row.locator('form[hx-post$="/active"] button[type=submit]').click();
+  await expect(dialog).not.toHaveAttribute('open', '');
+
+  // The swapped-in dialog is live again: activate it back.
+  await row.locator('[data-record-edit]').click();
+  await dialog.locator('form[data-user-op="active"][data-record-when="active=0"] button[type=submit]').click();
   await expect(row.locator('td').nth(3)).not.toContainText('inactive');
   await expectSameWindow(page);
 });

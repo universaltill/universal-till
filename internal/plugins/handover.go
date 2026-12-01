@@ -4,7 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"strings"
+	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -24,6 +25,10 @@ const (
 	// handoverMaxAttempts is per installed plugin version: an upgrade (the
 	// fix for a failing handler) is asked again from zero.
 	handoverMaxAttempts = 5
+	// handoverMaxProgress caps "progress" answers per plugin version: with the
+	// one-minute wait that is at least four hours of the till being on. Then
+	// asking stops until the plugin is upgraded (ut-docs#7241).
+	handoverMaxProgress = 240
 	handoverTick        = 60 * time.Second
 	handoverCallTimeout = 60 * time.Second
 	// handoverProgressWait is the pause after a "not done, progress" answer.
@@ -90,7 +95,7 @@ func runHandoverPass(ctx context.Context, db *sql.DB, c handoverCaller, now time
 			Payload:   payload,
 		})
 		cancel()
-		if err != nil && strings.Contains(err.Error(), "module not loaded") {
+		if errors.Is(err, ErrModuleNotLoaded) {
 			continue // runtime not ready yet: not the plugin's failure, no attempt counted
 		}
 		done := false
@@ -120,6 +125,15 @@ func runHandoverPass(ctx context.Context, db *sql.DB, c handoverCaller, now time
 			continue
 		}
 		if progress {
+			if cand.Progress+1 >= handoverMaxProgress {
+				if err := repo.StopAsking(ctx, cand.PluginID, cand.Version, now, handoverMaxAttempts,
+					fmt.Sprintf("stopped: still not finished after %d progress answers", handoverMaxProgress)); err != nil {
+					logging.L().Warnf("handover: stop %s: %v", cand.PluginID, err)
+				} else {
+					logging.L().Warnf("handover: %s v%s still not finished after %d progress answers; not asking again until the plugin is upgraded", cand.PluginID, cand.Version, handoverMaxProgress)
+				}
+				continue
+			}
 			if err := repo.RecordProgress(ctx, cand.PluginID, cand.Version, now, now.Add(handoverProgressWait)); err != nil {
 				logging.L().Warnf("handover: progress %s: %v", cand.PluginID, err)
 			}

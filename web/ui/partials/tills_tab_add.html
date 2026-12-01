@@ -147,7 +147,7 @@
         <p class="small muted" data-testid="tills-join-outcome">{{ T "tills.join.outcome.additional" }}</p>
         <div id="join-msg" class="muted" aria-live="polite" style="min-height:1.2rem"></div>
       </form>
-      <div id="tills-join-scan-overlay" class="ai-identify-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="tills-join-scan-title"
+      <div id="tills-join-scan-overlay" class="ai-identify-overlay" hidden data-ut-overlay data-ut-no-scrim role="dialog" aria-modal="true" aria-labelledby="tills-join-scan-title"
            data-decoder-v="{{ assetv "public/vendor/barcode-detector/ponyfill.js" }}"
            data-msg-permission-denied="{{ T "scan.pair.permission_denied" }}"
            data-msg-no-camera="{{ T "scan.pair.no_camera" }}"

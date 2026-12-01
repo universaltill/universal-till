@@ -802,20 +802,79 @@ var salesPushRekick = func(d *common.Deps, after time.Duration) {
 	})
 }
 
-// countQueuedSales is the push-queue depth past a stored sync.push_cursor.
-func countQueuedSales(ctx context.Context, repo *data.POSRepo, cursor string) (int, error) {
-	at, id := parseSalesPushCursor(cursor)
-	return repo.CountLocalSalesSince(ctx, at, id)
+// countQueuedSales is the push-queue depth: this till's own completed sales
+// the main till has not accepted (ut-docs#7596).
+func countQueuedSales(ctx context.Context, repo *data.POSRepo) (int, error) {
+	return repo.CountUnpushedLocalSales(ctx)
 }
 
-// syncPushSales is syncPushTick's sales-journal step: push local sales past
-// sync.push_cursor to the primary and advance the cursor on a 200.
+// ClockSteppedBackProblemKey keys the one back-office Problem raised when a
+// sale is stamped earlier than sales already sent to the main till (ut-docs#7596).
+const ClockSteppedBackProblemKey = "sync.clock_stepped_back"
+
+// markAcceptedSales marks the settled sales of an accepted sub-batch as
+// pushed and raises the high-water cursor; sales stamped after cutoff
+// (inside the settle window, or in the future) stay queued and are re-sent.
+func markAcceptedSales(ctx context.Context, d *common.Deps, repo *data.POSRepo, sub []journalSale, cutoff string) {
+	var ids []string
+	maxAt, maxID := "", ""
+	for _, j := range sub {
+		if j.Sale.CreatedAt > cutoff {
+			continue
+		}
+		ids = append(ids, j.Sale.ID)
+		if j.Sale.CreatedAt > maxAt || (j.Sale.CreatedAt == maxAt && j.Sale.ID > maxID) {
+			maxAt, maxID = j.Sale.CreatedAt, j.Sale.ID
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	if err := repo.MarkSalesPushed(ctx, ids, salesPushNow()); err != nil {
+		logging.L().Warnf("sync push: mark sales pushed: %v", err)
+		return
+	}
+	cur, _, _ := d.Settings.Get(ctx, "sync.push_cursor")
+	curAt, curID := parseSalesPushCursor(cur)
+	if maxAt > curAt || (maxAt == curAt && maxID > curID) {
+		_ = d.Settings.Set(ctx, "sync.push_cursor", maxAt+"|"+maxID)
+	}
+}
+
+// warnIfClockSteppedBack raises one keyed Problem (while open) when a queued
+// sale is stamped earlier than the high-water cursor by more than the settle
+// window: this till's clock went backwards. The sale is still sent. Never
+// blocks checkout (ut-docs#7596). It reports whether the batch holds such a
+// sale (also while the Problem is already open), so the caller can resolve
+// the Problem once a fully accepted batch holds none.
+func warnIfClockSteppedBack(batch []journalSale, cursor string) bool {
+	hwAt, _ := parseSalesPushCursor(cursor)
+	hw, err := time.Parse(time.RFC3339, hwAt)
+	if err != nil {
+		return false
+	}
+	for _, j := range batch {
+		at, err := time.Parse(time.RFC3339, j.Sale.CreatedAt)
+		if err != nil || !at.Before(hw.Add(-salesPushSettle)) {
+			continue
+		}
+		if logging.HasOpenProblem(ClockSteppedBackProblemKey) {
+			return true
+		}
+		logging.L().WarnProblemf(ClockSteppedBackProblemKey,
+			"sync push: this till's clock went backwards — sale %s (receipt %s) is stamped %s, earlier than sales already sent to the main till (up to %s); it is still sent, but receipt times on this till may be wrong until the clock is corrected",
+			j.Sale.ID, j.Sale.ReceiptNo, j.Sale.CreatedAt, hwAt)
+		return true
+	}
+	return false
+}
+
+// syncPushSales is syncPushTick's sales-journal step: push the local sales the
+// main till has not accepted and mark them on a 200.
 func syncPushSales(ctx context.Context, d *common.Deps, client *http.Client, primary, bearer string) {
 	repo := data.NewPOSRepo(d.Db)
-	cur, _, _ := d.Settings.Get(ctx, "sync.push_cursor")
-	afterAt, afterID := parseSalesPushCursor(cur)
 	size := salesPushBatchSize(ctx, d)
-	receipts, err := repo.LocalSalesSince(ctx, afterAt, afterID, size)
+	receipts, err := repo.UnpushedLocalSales(ctx, size)
 	if err != nil || len(receipts) == 0 {
 		return
 	}
@@ -827,10 +886,12 @@ func syncPushSales(ctx context.Context, d *common.Deps, client *http.Client, pri
 		}
 		batch = append(batch, j)
 	}
-	// The batch is ordered by (created_at, id); the cursor advances to the
-	// last sale at or before the settle cutoff (buildJournal copies both
-	// fields from the DB row). Newer sales are still sent but re-sent next
-	// tick. RFC3339 UTC strings compare chronologically.
+	// The batch is ordered by (created_at, id). Each accepted sale at or
+	// before the settle cutoff is marked pushed (sales_pushed; buildJournal
+	// copies both fields from the DB row). Newer sales are still sent but
+	// re-sent next tick. RFC3339 UTC strings compare chronologically.
+	storedCursor, _, _ := d.Settings.Get(ctx, "sync.push_cursor")
+	steppedBack := warnIfClockSteppedBack(batch, storedCursor)
 	pushedAt := salesPushNow().UTC()
 	cutoff := pushedAt.Add(-salesPushSettle).Format(time.RFC3339)
 	url := strings.TrimSuffix(primary, "/") + "/api/sync/sales"
@@ -857,8 +918,9 @@ func syncPushSales(ctx context.Context, d *common.Deps, client *http.Client, pri
 		logging.L().Errorf("sync push rejected: %s", resp.Status)
 		return fmt.Errorf("sync push rejected: %s", resp.Status)
 	}
-	// The cursor moves per accepted sub-batch, to its last settled sale, and
-	// never past a sale that sat inside the settle window (ut-docs#5428).
+	// Sales are marked per accepted sub-batch, only those at or before the
+	// settle cutoff, so a sale inside the settle window stays queued
+	// (ut-docs#5428, #7596); the high-water cursor only feeds the clock check.
 	held, _, _ := d.Settings.Get(ctx, salesPushHeldKey)
 	held = strings.TrimSpace(held)
 	contacted := false
@@ -868,17 +930,7 @@ func syncPushSales(ctx context.Context, d *common.Deps, client *http.Client, pri
 			now := recordMainContact(ctx, d, time.Now())
 			_ = d.Settings.Set(ctx, "sync.last_push_at", now)
 		}
-		// The batch is ordered by (created_at, id), so the settled sales are
-		// a prefix of it: once one is past the cutoff, every later one is.
-		newCursor := ""
-		for _, j := range sub {
-			if j.Sale.CreatedAt <= cutoff {
-				newCursor = j.Sale.CreatedAt + "|" + j.Sale.ID
-			}
-		}
-		if newCursor != "" {
-			_ = d.Settings.Set(ctx, "sync.push_cursor", newCursor)
-		}
+		markAcceptedSales(ctx, d, repo, sub, cutoff)
 		if held != "" {
 			for _, j := range sub {
 				if j.Sale.ID == held {
@@ -911,10 +963,17 @@ func syncPushSales(ctx context.Context, d *common.Deps, client *http.Client, pri
 	// as queued for a whole 30s tick. Not for a sale stamped in the future
 	// (the clock stepped back): it won't settle in 6s, so kicking would
 	// re-send the batch every 6s; the normal tick picks it up.
-	lastSale := batch[len(batch)-1].Sale
-	cur2, _, _ := d.Settings.Get(ctx, "sync.push_cursor")
-	if cur2 != lastSale.CreatedAt+"|"+lastSale.ID && lastSale.CreatedAt <= pushedAt.Format(time.RFC3339) {
-		salesPushRekick(d, salesPushSettle+time.Second)
+	pushedAtStr := pushedAt.Format(time.RFC3339)
+	for _, j := range batch {
+		if j.Sale.CreatedAt > cutoff && j.Sale.CreatedAt <= pushedAtStr {
+			salesPushRekick(d, salesPushSettle+time.Second)
+			break
+		}
+	}
+	if !steppedBack {
+		// Every queued sale is stamped at or after the high-water mark: the
+		// clock is right again, so a later step back is reported anew.
+		logging.ResolveProblems(ClockSteppedBackProblemKey)
 	}
 	logging.L().Infof("sync push: %d sale(s) journaled to the primary", sent)
 }

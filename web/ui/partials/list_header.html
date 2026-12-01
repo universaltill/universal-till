@@ -39,7 +39,7 @@
   {{ if .mainTillLock }}<fieldset data-main-till-lock{{ if .mainTillLocked }} disabled{{ end }}>{{ end }}
   <button type="button" id="{{ .newID }}" class="btn primary btn-icon list-header-new"
           aria-label="{{ T .newLabelKey }}" title="{{ T .newLabelKey }}"
-          data-record-dialog-open="{{ .dialogID }}"{{ if .newDisabled }} disabled{{ end }}>
+          data-record-dialog-open="{{ .dialogID }}"{{ if .newDescribedBy }} aria-describedby="{{ .newDescribedBy }}"{{ end }}{{ if .newDisabled }} disabled{{ end }}>
     <span class="btn-ico" aria-hidden="true">{{ icon "plus" }}</span>
   </button>
   {{ if .mainTillLock }}</fieldset>{{ end }}

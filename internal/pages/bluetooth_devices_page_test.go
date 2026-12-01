@@ -285,7 +285,7 @@ func TestBluetoothDevicesPage_IOSSendsOperatorToSettingsWithNoDeadScan(t *testin
 			t.Errorf("iOS page missing %q", want)
 		}
 	}
-	for _, unwanted := range []string{`id="bt-scan-btn"`, `data-testid="bt-paired-list"`, `data-testid="bluetooth-unsupported"`, `data-testid="bluetooth-unavailable"`, "no need to reach the operating system"} {
+	for _, unwanted := range []string{`id="bt-scan-btn"`, `data-testid="bt-paired-list"`, `data-testid="bluetooth-unsupported"`, `data-testid="bluetooth-unavailable"`, "no need to reach the operating system", `id="bt-new"`, `id="bt-dialog"`} {
 		if strings.Contains(body, unwanted) {
 			t.Errorf("iOS page must not render %s", unwanted)
 		}
@@ -735,5 +735,87 @@ func TestBluetoothForgetAPI_UnsupportedMapsToItsOwnCode(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), "bluetooth_forget_unsupported") {
 		t.Errorf("body = %s, want the distinct forget-unsupported code", rec.Body.String())
+	}
+}
+
+// ut-docs#7497: the screen follows the list/edit dialog standard. A working
+// adapter renders the list header with an enabled New, the paired rows as
+// openable records (no per-row Forget button), and the dialog with no Save.
+func TestBluetoothDevicesPage_RendersListHeaderAndRecordDialog(t *testing.T) {
+	mux, _ := newBluetoothDevicesTestMux(t)
+	stubBluetooth(t, &fakeBluetoothClient{devices: []bluetooth.Device{
+		{Address: "AA:BB:CC:DD:EE:01", Name: "Metum Scanner", Paired: true, Trusted: true, Connected: true},
+	}}, nil)
+	orig := bluetoothPlatform
+	bluetoothPlatform = "linux"
+	t.Cleanup(func() { bluetoothPlatform = orig })
+
+	body := btGet(mux, "/bluetooth-devices", &btManager).Body.String()
+	for _, want := range []string{
+		`id="bt-search"`, `id="bt-new"`, `data-record-dialog-open="bt-dialog"`,
+		`id="bt-dialog"`, `data-record-form="bt-device-form"`, `id="bt-device-form"`,
+		`id="bt-scan-btn"`, `data-record-open="bt-dialog"`, `data-field-address="AA:BB:CC:DD:EE:01"`,
+		`data-field-name="Metum Scanner"`, `data-field-status="connected"`, `data-bt-forget`,
+		`id="bt-forget-fallback"`, `data-testid="bt-paired-list"`, `data-ut-refresh="#bt-paired"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page missing %q", want)
+		}
+	}
+	if strings.Contains(body, "record-dialog-save") {
+		t.Error("the Bluetooth dialog never submits a form: no Save button")
+	}
+	if strings.Contains(body, "bt-forget-btn") {
+		t.Error("the per-row Forget button moved into the dialog")
+	}
+	// Scan/Forget live inside the dialog, which sits OUTSIDE the refreshed
+	// card so a list refresh can never replace an open dialog.
+	paired := body[strings.Index(body, `id="bt-paired"`):]
+	paired = paired[:strings.Index(paired, `id="bt-dialog"`)]
+	if strings.Contains(paired, `id="bt-scan-btn"`) || strings.Contains(paired, `id="bt-device-form"`) {
+		t.Error("the dialog must not be inside #bt-paired")
+	}
+}
+
+// FIX 3 (ux.md): the empty state says "tap +" only while + is enabled.
+func TestBluetoothDevicesPage_EmptyStateMatchesNewButton(t *testing.T) {
+	orig := bluetoothPlatform
+	bluetoothPlatform = "linux"
+	t.Cleanup(func() { bluetoothPlatform = orig })
+
+	mux, _ := newBluetoothDevicesTestMux(t)
+	stubBluetooth(t, &fakeBluetoothClient{}, nil)
+	body := btGet(mux, "/bluetooth-devices", &btManager).Body.String()
+	if !strings.Contains(body, "Tap &#43; to pair one") {
+		t.Errorf("enabled + with no devices must say to tap +")
+	}
+
+	for name, connErr := range map[string]error{
+		"unavailable":        bluetooth.ErrUnavailable,
+		"accessDenied":       bluetooth.ErrAccessDenied,
+		"unsupported":        bluetooth.ErrUnsupportedPlatform,
+		"adapterOff":         bluetooth.ErrAdapterOff,
+		"permissionRequired": bluetooth.ErrPermissionRequired,
+	} {
+		mux, _ := newBluetoothDevicesTestMux(t)
+		stubBluetooth(t, &fakeBluetoothClient{listErr: connErr}, nil)
+		body := btGet(mux, "/bluetooth-devices", &btManager).Body.String()
+		i := strings.Index(body, `id="bt-new"`)
+		if i < 0 {
+			t.Fatalf("%s: no #bt-new", name)
+		}
+		tag := body[i : i+strings.Index(body[i:], ">")]
+		if !strings.Contains(tag, "disabled") {
+			t.Errorf("%s: #bt-new must be disabled: %s", name, tag)
+		}
+		if !strings.Contains(tag, `aria-describedby="bt-state-notice"`) {
+			t.Errorf("%s: #bt-new must point at the visible reason: %s", name, tag)
+		}
+		if strings.Contains(body, "Tap &#43; to pair one") {
+			t.Errorf("%s: the empty state must not tell the operator to tap a dead +", name)
+		}
+		if !strings.Contains(body, "No Bluetooth devices paired yet.") {
+			t.Errorf("%s: expected the plain empty state", name)
+		}
 	}
 }

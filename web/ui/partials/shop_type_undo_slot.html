@@ -1,0 +1,8 @@
+{{/* ut-docs#7211 A: the Shop type card's Undo while a dismissed undo record is
+     still live. Input: shopTypeUndoSlotView {Undo *shopTypeBannerView; OOB bool}.
+     Always rendered inside the idle card (empty when nothing is live) so the
+     Dismiss answer has an out-of-band target; absent while the card shows
+     pick/preview, where htmx drops the out-of-band copy harmlessly. */}}
+<div id="shop-type-undo-slot"{{ if .OOB }} hx-swap-oob="outerHTML"{{ end }}>{{ with .Undo }}<p class="muted shop-type-undo-note" data-testid="shop-type-undo-note">{{ .Text }}</p>
+<button type="button" class="btn secondary" id="shop-type-undo-btn" hx-post="/api/settings/shop-type/undo" hx-target="#shop-type-undo-msg" hx-swap="innerHTML">{{ T "settings.template.undo.undo" }}</button>
+<span id="shop-type-undo-msg" class="shop-type-undo-msg"></span>{{ end }}</div>

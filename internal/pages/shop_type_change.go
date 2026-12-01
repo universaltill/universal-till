@@ -8,6 +8,7 @@ import (
 	"html"
 	"html/template"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -90,8 +91,15 @@ type shopTypePanelView struct {
 	Label         string
 	Satellite     bool
 	SatelliteText string
-	Tidy          *templateTidyView   // legacy shop: "Tidy my menu for {type}" (S8)
-	Undo          *shopTypeBannerView // a dismissed (banner-less) but live undo record
+	Tidy          *templateTidyView    // legacy shop: "Tidy my menu for {type}" (S8)
+	UndoSlot      shopTypeUndoSlotView // a dismissed (banner-less) but live undo record
+}
+
+// shopTypeUndoSlotView is the Shop type card's Undo slot (ut-docs#7211 A). OOB
+// marks the copy the Dismiss answer sends to fill the slot without a reload.
+type shopTypeUndoSlotView struct {
+	Undo *shopTypeBannerView
+	OOB  bool
 }
 
 func shopTypePanelFor(ctx context.Context, d *common.Deps, r *http.Request, locale string) shopTypePanelView {
@@ -104,7 +112,7 @@ func shopTypePanelFor(ctx context.Context, d *common.Deps, r *http.Request, loca
 	v.Tidy = templateTidyFor(r, d, locale)
 	if !v.Satellite && canPerform(d, r, "settings") {
 		if u, ok := shopTypeLiveUndo(d, r); ok && u.Dismissed {
-			v.Undo = shopTypeUndoView(locale, u)
+			v.UndoSlot.Undo = shopTypeUndoCardView(locale, u)
 		}
 	}
 	return v
@@ -133,6 +141,16 @@ func shopTypeUndoBannerFor(d *common.Deps, r *http.Request, locale string) *shop
 
 func shopTypeUndoView(locale string, u shoptemplate.Undo) *shopTypeBannerView {
 	return &shopTypeBannerView{Text: strings.ReplaceAll(httpx.T(locale, "settings.template.undo.banner"), "{type}", shopTypeLabel(locale, u.ToType))}
+}
+
+// shopTypeUndoCardView is the Shop type card's own note: it names the last day
+// Undo works, not the banner's "changed to X" sentence (ut-docs#7211 A).
+func shopTypeUndoCardView(locale string, u shoptemplate.Undo) *shopTypeBannerView {
+	exp, err := time.Parse(time.RFC3339, u.ExpiresAt)
+	if err != nil {
+		return shopTypeUndoView(locale, u)
+	}
+	return &shopTypeBannerView{Text: strings.ReplaceAll(httpx.T(locale, "settings.template.undo.card_note"), "{date}", httpx.FormatDate(exp.Local(), locale))}
 }
 
 // shopTypeLiveUndo is the stored undo record while it is unexpired and still
@@ -563,7 +581,23 @@ func registerShopTypeChange(mux *http.ServeMux, d *common.Deps, posRepo *data.PO
 				return
 			}
 		}
+		// The strip is swapped away (nothing in the main content); the Shop type
+		// card's Undo slot is filled out of band so Undo shows without a reload.
+		// htmx 1.9.12 logs a console error for an out-of-band target that is not in
+		// the page, and /menu has no card: send the slot only from the Settings page
+		// (no HX-Current-URL, e.g. a plain post, keeps it).
+		if cur := r.Header.Get("HX-Current-URL"); cur != "" {
+			if cu, err := url.Parse(cur); err != nil || cu.Path != shopTypeSettingsPath {
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				w.WriteHeader(http.StatusOK) // empty body: htmx swaps the strip away
+				return
+			}
+		}
+		slot := shopTypeUndoSlotView{OOB: true}
+		if u, ok := shopTypeLiveUndo(d, r); ok && u.Dismissed {
+			slot.Undo = shopTypeUndoCardView(httpx.RequestLocale(r), u)
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(http.StatusOK) // empty body: htmx swaps the banner away
+		httpx.RenderPartial("ui/partials/shop_type_undo_slot.html", slot)(w, r)
 	})
 }
