@@ -1215,6 +1215,7 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 				ServiceCharge:           serviceCharge.Minor(),
 				ServiceChargeTaxBasisBP: derivedChargeTaxBasisBP(in.Charges),
 				VoucherIssueTotal:       voucherIssueTotal.Minor(),
+				TaxInclusive:            &in.TaxInclusive,
 				Note:                    in.Note,
 				CreatedAt:               valueOrDefault(in.CreatedAt, now),
 				CompletedAt:             now,
@@ -1773,4 +1774,12 @@ func toAnySlice[T any](in []T) []any {
 		out[i] = v
 	}
 	return out
+}
+
+// SaleTaxTotal is the tax CompleteSale would record for in, computed by the
+// same computeSaleTotals (ut-docs#7592): the tender handler uses it to refuse a
+// 0.00 sale that would still carry tax.
+func SaleTaxTotal(in SaleInput) (money.Money, error) {
+	_, tax, _, _, _, err := computeSaleTotals(in)
+	return tax, err
 }

@@ -2055,6 +2055,7 @@
   "pos.toast.plugin_line_needs_choice": "This item needs a size or option. Pick it on the sell screen instead.",
   "pos.toast.payment_outcome_unknown": "The card may have been charged. Tap Pay again to settle it. Do not take another payment.",
   "pos.toast.payment_journal_unavailable": "This till could not record the card payment safely, so it was not taken. Nothing was charged. Try again, or use another method.",
+  "pos.toast.zero_total_with_tax": "This sale comes to 0.00 but still carries VAT, so it was not recorded. Lower the discount, or ask a manager.",
   "pos.toast.payment_cancelled": "Card payment cancelled. Nothing was charged. The sale is still open.",
   "pos.toast.payment_declined": "Payment declined — try again or choose another method",
   "pos.toast.payment_declined_no_reader": "No card reader is set up on this till. Nothing was charged. Choose another payment method, or ask a manager to set up a card reader.",

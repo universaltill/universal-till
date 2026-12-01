@@ -3374,7 +3374,29 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 		// regardless of any article discount (ut-docs#1008), so what's
 		// demanded here and what CompleteSale enforces agree.
 		total = total.Add(voucherIssueTotal)
-		if len(payments) == 0 {
+		// ut-docs#7592: a 0.00 basket completes with no payment leg (flag
+		// pos.zero_total_completes, main/standalone till only). Legs asking
+		// for nothing are dropped; a positive leg stays and is judged as
+		// today. A typed tip has nothing to ride on at 0.00: refused.
+		zeroTotalPath := false
+		if total.IsZero() && zeroTotalSaleEnabled(r.Context(), d) {
+			if formTipLeg >= 0 && formTipMinor > 0 {
+				http.Error(w, "invalid tip amount", http.StatusBadRequest)
+				return
+			}
+			kept := payments[:0]
+			for _, p := range payments {
+				if p.Amount.IsPositive() {
+					kept = append(kept, p)
+				}
+			}
+			payments = kept
+			if len(payments) == 0 {
+				formTipLeg = -1
+				zeroTotalPath = true
+			}
+		}
+		if len(payments) == 0 && !zeroTotalPath {
 			payments = append(payments, pos.PaymentInput{
 				MethodID: "cash",
 				Amount:   total,
@@ -3512,6 +3534,22 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 		// pay-at-counter order, ut-docs#4705) first; the receipt screen's
 		// Print button hands it back so a manual print matches auto-print.
 		customerLocale := d.Engine.CustomerLocale()
+		// ut-docs#7592 G2: a no-payment 0.00 sale may only record no tax —
+		// a sale that still carries VAT is refused (nothing recorded).
+		if zeroTotalPath {
+			if zt, ztErr := pos.SaleTaxTotal(saleInput); ztErr != nil || !zt.IsZero() {
+				log.Printf("tender refused: zero-total sale carries tax (%v, err %v)", zt, ztErr)
+				locale := httpx.ResolveLocale(w, r)
+				b := d.Engine.Basket()
+				b.ToastMessage = httpx.T(locale, "pos.toast.zero_total_with_tax")
+				b.ToastLevel = "error"
+				basketView, _ := ui.NewBasketView(httpx.FuncsFor(locale))
+				w.Header().Set("Content-Type", "text/html")
+				w.WriteHeader(http.StatusOK)
+				_ = basketView.Render(w, b)
+				return
+			}
+		}
 		saleID, err := completeTender(r.Context(), d, d.Engine, repo, saleInput, payments, getSessionUserID(r), kitchenDeltaFilter(goodsLines))
 		if err != nil {
 			// ut-docs#6566: a reader choice refused before any money moved

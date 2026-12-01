@@ -52,7 +52,7 @@ type refundLineView struct {
 // its doc comment for why the service charge and the voucher issue total
 // (ut-docs#1008 review F1) participate.
 func saleIsTaxInclusive(d data.SaleDetail) bool {
-	return pos.InferTaxInclusive(d.Subtotal, d.DiscountTotal, d.TaxTotal, d.Total, d.ServiceCharge, d.VoucherIssueTotal)
+	return pos.SaleTaxInclusive(d.TaxInclusive, d.Subtotal, d.DiscountTotal, d.TaxTotal, d.Total, d.ServiceCharge, d.VoucherIssueTotal)
 }
 
 // refundLinePool computes, per refund-line key, the TRUE quantity still
