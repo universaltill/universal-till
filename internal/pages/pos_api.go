@@ -3198,10 +3198,18 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				http.Error(w, "invalid voucher id", http.StatusBadRequest)
 				return
 			}
+			// PAY-4 (ut-docs#7418): one shop currency. A leg naming another is
+			// refused; an empty or same-currency (any case) one is stored as
+			// the shop's.
+			shopCur := d.CurrentState().Currency
+			if cur := strings.ToUpper(strings.TrimSpace(p.Currency)); cur != "" && cur != strings.ToUpper(shopCur) {
+				http.Error(w, "invalid payment currency", http.StatusBadRequest)
+				return
+			}
 			payments = append(payments, pos.PaymentInput{
 				MethodID:    p.Method,
 				Amount:      money.FromMinor(p.Amount),
-				Currency:    p.Currency,
+				Currency:    shopCur,
 				Reference:   p.Reference,
 				ChangeGiven: money.FromMinor(p.Change),
 				TipAmount:   money.FromMinor(p.Tip),
