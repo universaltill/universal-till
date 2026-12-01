@@ -62,6 +62,9 @@ func TestReplicaRecover_SaleCompletesDuringAttempt(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
 	enroll.Init(ctx, cfg, kv, &wg)
+	// enroll.Init sets package-global state; reset it so later tests (the salon
+	// golden's "Marketplace: not connected" chip) see a clean, unregistered till.
+	t.Cleanup(func() { enroll.Init(context.Background(), &config.Config{}, newMemKV(), &sync.WaitGroup{}) })
 	kick := enroll.StartReplicaRecover(ctx, enroll.ReplicaRecoverDeps{
 		Cfg: cfg, KV: kv, Eligible: func() bool { return true },
 		Pause: func(context.Context, time.Duration) {},
