@@ -21,7 +21,10 @@ func OpenBlobImage(pluginID, name string, maxBytes int64) (f *os.File, ctype str
 	if validatePluginID(pluginID) != nil || !validBlobName(name) {
 		return nil, "", 0, ErrBlobNotFound
 	}
-	dir := (&hostState{pluginID: pluginID}).blobDir()
+	dir, ok := pluginBlobDir(pluginID)
+	if !ok {
+		return nil, "", 0, ErrBlobNotFound
+	}
 	p, ok := blobPath(dir, name)
 	if !ok {
 		return nil, "", 0, ErrBlobNotFound

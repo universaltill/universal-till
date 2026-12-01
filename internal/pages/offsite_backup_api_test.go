@@ -820,3 +820,48 @@ func TestOffsite_CardButtonsAndFirstCopyLineFollowTheState(t *testing.T) {
 		})
 	}
 }
+
+// ut-docs#7211 B: a till that moved to another shop shows the question, not the
+// previous shop's "On" / "the cloud still holds a copy".
+func TestOffsite_CardAfterShopChangeShowsTheQuestionNotHeld(t *testing.T) {
+	mux, d, _ := offsiteMux(t, true)
+	ctx := context.Background()
+	if _, _, err := offsitebackup.Shared(d.Cfg, d.Db).Uploader.Keys.Generate("st_1"); err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range map[string]string{data.OffsiteKeyInCloudKey: "on", data.OffsiteCopyHeldKey: "1",
+		data.OffsiteStoreIDKey: "st_A"} { // the live store is st_1
+		if err := d.Settings.Set(ctx, k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b := getAs(mux, "/ui/backup-cloud-card", &mgrUser).Body.String()
+	if !strings.Contains(b, "cloud-key-ask") {
+		t.Errorf("card after a shop change must ask the D17 question: %s", b)
+	}
+	if strings.Contains(b, "wrapped copy of your backup key") || strings.Contains(b, `data-held="true"`) {
+		t.Errorf("card after a shop change shows the old shop's held copy: %s", b)
+	}
+}
+
+func TestOffsite_ChoiceAfterShopChangeIsKept(t *testing.T) {
+	mux, d, _ := offsiteMux(t, true)
+	withManagerPIN(t, d)
+	ctx := context.Background()
+	svc := offsitebackup.Shared(d.Cfg, d.Db)
+	if _, _, err := svc.Uploader.Keys.Generate("st_1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Settings.Set(ctx, data.OffsiteStoreIDKey, "st_A"); err != nil {
+		t.Fatal(err)
+	}
+	postAs(mux, "/api/offsite/key/choice", url.Values{"choice": {"on"}, "override_pin": {offsitePIN}}, &mgrUser)
+	// The next scheduler tick must not wipe the fresh shop-B choice.
+	svc.Uploader.ForgetOtherStore(ctx)
+	if v, _, _ := d.Settings.Get(ctx, data.OffsiteKeyInCloudKey); v != "on" {
+		t.Errorf("key_in_cloud = %q after choosing on under the new shop, want on kept", v)
+	}
+	if v, _, _ := d.Settings.Get(ctx, data.OffsiteStoreIDKey); v != "st_1" {
+		t.Errorf("store marker = %q, want st_1", v)
+	}
+}

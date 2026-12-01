@@ -30,6 +30,7 @@ import (
 	"github.com/universaltill/universal-till/internal/directivekey"
 	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/fleetlink"
+	"github.com/universaltill/universal-till/internal/handover"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/iconid"
 	"github.com/universaltill/universal-till/internal/kiosk"
@@ -1291,6 +1292,9 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 	return cloudsync.Hooks{
 		// ADR-0176: the notices pull asks for the till's default UI language.
 		NoticeLang: httpx.DefaultLocale,
+		// ADR-0234 section 5: follow the main till the cloud vouches for
+		// (a no-op unless tills.main_handover_enabled is on).
+		MainDesignation: func(ctx context.Context, des handover.Designation) { applyMainDesignation(ctx, d, des) },
 		SetSetting: func(ctx context.Context, key, value string) (string, error) {
 			// First, so a refused store.country never reaches the fiscal
 			// posture reset below.
