@@ -298,6 +298,12 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// /api/auth/idle-lock (ut-docs#3005), is only published when the
 	// middleware actually enforces sessions.
 	authSvc.SetIdleLockMinutes(state.IdleLockMinutes)
+	// ut-docs#7601: dark flag, read live; exactly "true" is on, anything
+	// else (or a read error) is off.
+	authSvc.SetSlidingLockoutCheck(func() bool {
+		v, ok, err := settings.NewStore(db).Get(context.Background(), "auth.lockout_sliding_window")
+		return err == nil && ok && strings.TrimSpace(v) == "true"
+	})
 	idleAuditRepo := data.NewPOSRepo(db)
 	authSvc.SetIdleLockAudit(func(ctx context.Context, userID string) {
 		_ = idleAuditRepo.InsertAudit(ctx, nil, userID, "user", userID, "idle_lock", nil,
