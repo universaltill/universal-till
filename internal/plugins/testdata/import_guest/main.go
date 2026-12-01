@@ -74,6 +74,8 @@ func handle(ev plugin.Event) (any, error) {
 		return runOversizedRead(f), nil
 	case "invalid_ptr_read":
 		return runInvalidPtrRead(f, p.FileHandle), nil
+	case "open_member":
+		return runOpenMember(f), nil
 	}
 
 	size, err := f.Size()
@@ -152,4 +154,36 @@ func runInvalidPtrRead(f *plugin.ImportFile, h int32) []byte {
 	cc := code(f.Close())
 	return []byte(fmt.Sprintf(`{"ok":true,"message":"invalid_code=%d sha256=%x bytes=%d close=%d","counts":{"invalid_code":%d,"bytes":%d}}`+"\n",
 		invalidCode, hasher.Sum(nil), total, cc, int(invalidCode), int(total)))
+}
+
+// runOpenMember is the ut-docs#7470 proof through the real runtime: it opens
+// two members of the staged ZIP (backup.db, then a member of the nested
+// documents.zip), hashes what it reads from each, and probes the refusal
+// codes a plugin has to handle.
+func runOpenMember(f *plugin.ImportFile) []byte {
+	db, err := f.OpenMember("backup.db")
+	if err != nil {
+		return []byte(fmt.Sprintf(`{"ok":false,"error":"open backup.db: %d"}`+"\n", code(err)))
+	}
+	dbSize, _ := db.Size()
+	dbHash := sha256.New()
+	if _, _, err := drain(db, dbHash); err != nil {
+		return []byte(fmt.Sprintf(`{"ok":false,"error":"read backup.db: %d"}`+"\n", code(err)))
+	}
+	_ = db.Close() // a plugin holds at most four handles: free the slot
+	docs, err := f.OpenMember("documents.zip")
+	if err != nil {
+		return []byte(fmt.Sprintf(`{"ok":false,"error":"open documents.zip: %d"}`+"\n", code(err)))
+	}
+	photo, err := docs.OpenMember("img/a.jpg")
+	if err != nil {
+		return []byte(fmt.Sprintf(`{"ok":false,"error":"open photo: %d"}`+"\n", code(err)))
+	}
+	photoHash := sha256.New()
+	photoBytes, _, _ := drain(photo, photoHash)
+	_, missing := f.OpenMember("nope.bin")
+	_, bad := f.OpenMember("../etc/passwd")
+	closeCode := code(f.Close()) // closes every member too
+	return []byte(fmt.Sprintf(`{"ok":true,"message":"db_size=%d db=%x photo_bytes=%d photo=%x missing=%d bad=%d close=%d","counts":{"missing":%d,"bad":%d}}`+"\n",
+		dbSize, dbHash.Sum(nil), photoBytes, photoHash.Sum(nil), code(missing), code(bad), closeCode, int(code(missing)), int(code(bad))))
 }
