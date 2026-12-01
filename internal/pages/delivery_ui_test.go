@@ -368,6 +368,8 @@ func TestDeliveryBoard_ContractStateWritebackAndExpiredByPlatform(t *testing.T) 
 	pend := e.deliveryOrder("a1", "accepted", nil)
 	failed := e.deliveryOrder("a2", "accepted", nil)
 	exp := e.deliveryOrder("n1", "new", nil)
+	stored := deliveryContractStateOf
+	t.Cleanup(func() { deliveryContractStateOf = stored })
 	deliveryContractStateOf = func(o data.ChannelOrder) deliveryContractState {
 		switch o.ID {
 		case pend:
@@ -379,8 +381,6 @@ func TestDeliveryBoard_ContractStateWritebackAndExpiredByPlatform(t *testing.T) 
 		}
 		return deliveryContractState{}
 	}
-	stored := deliveryContractStateOf
-	t.Cleanup(func() { deliveryContractStateOf = stored })
 	body := e.get("/ui/delivery/board", manager).Body.String()
 	if c := cardHTML(body, pend); !strings.Contains(c, "Sending…") {
 		t.Errorf("writeback pending: %s", c)
