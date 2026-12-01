@@ -193,3 +193,56 @@ Verdict: **approve** (with the elevation-summary fix included).
 Pre-flight: help topic n/a (no behaviour change, copy only); docs-shots
 updated (regenerated ar/fa/tr users.png + manifest); en.json key n/a (reuses
 an existing key); reference/README n/a; review record updated (this section).
+
+## CI fix 2 review (playwright: fiscal-register-address-form-overflow-2420.spec.ts)
+
+Scope: the uncommitted rewrite of the "/users inline action forms are
+unaffected (ut-docs#898 regression guard)" test, now "/users role row is
+unaffected". Reviewed by an Opus reviewer, separate from the Dev agent.
+
+Run: `npx playwright test tests/fiscal-register-address-form-overflow-2420.spec.ts
+--project=default --repeat-each=3 --workers=2` gave 6/6 passed (40 s). Ports
+8091-8093 and 9091-9093 were free before the run and after it; the per-worker
+servers stopped themselves.
+
+Findings:
+1. **Medium: the #2420 leak guard is now vacuous on /users.** /users renders
+   no `.users-inline`, so a bare `.users-inline { flex-wrap: wrap }` (the
+   reverted ut-docs#898 regression) could not affect anything the test
+   measures. The `toHaveCount(0)` check only proves the class is absent. The
+   one remaining non-fiscal consumer is the /kitchen-stations item-search
+   form (`kitchen_stations.html:163`, inside `{{ if .stations }}`).
+   Fix: add a test that creates a station via `POST /api/kitchen-stations`
+   (the same shape as categories-editor-2284), opens /kitchen-stations at
+   1280x800, and asserts that `form.users-inline[action="/kitchen-stations"]`
+   has no `.fiscal-register-group` ancestor and a computed `flexWrap` of
+   `nowrap`. **Not applied:** the till-repo edit gate (ut-docs#2872) refused
+   the reviewer subagent's Edit. The patch is in the final report for the
+   orchestrator to apply.
+2. **Low: the throwaway username was `r898_<ts>`, not `test-7495-*`.** The fix
+   is `test-7495-r898-<ts>`, also not applied because of the gate. No delete
+   step is needed: the `default` project gives each worker its own throwaway
+   data dir, which is torn down with the worker (ut-docs#2345, playwright.config.ts).
+3. **Nit:** `expect(g.btnTop).toBeGreaterThanOrEqual(g.selTop)` always holds
+   for the stacked layout and proves almost nothing. The real assertions are
+   `btnRight <= dlgRight`, `dialog scrollWidth <= clientWidth` and no document
+   overflow. These would fail if the role row spilled out of the dialog. Keep
+   it.
+4. **Nit, out of scope:** `app.css` still has dead `/users` rules:
+   `#users-list .users-inline` (the 1279px wrap) and
+   `.users-inline select.users-role-pick`. Also, the ut-docs#898 comment
+   above `.users-inline input.rename-input` describes a /users role row that
+   no longer exists. This is cleanup for the epic, not a blocker.
+
+Flakiness: none seen in 6 runs. The waits are web-first (`toHaveCount`,
+`toHaveAttribute('open','')`, `toBeVisible`) and the selectors are ids or
+data attributes. The `#user-dialog` not-open check runs after the row exists,
+so it does not race the save.
+
+Verdict: **approve once finding 1 and finding 2 are applied.** Until then the
+spec is green and keeps the dialog-overflow protection, but it has lost the
+#2420 scoping guard it is named for.
+
+Pre-flight: help topic n/a (test-only); docs-shots n/a; en.json key n/a;
+reference/README n/a; review record updated (this section); dead-CSS cleanup
+deferred → epic #2012 checklist line.
