@@ -923,6 +923,7 @@ func publishCachedSettings(ctx context.Context, store *settings.Store, st common
 	// the host detection, re-run here only when the hardware fingerprint
 	// changed — local file reads, never the network.
 	httpx.InitEffectsLevel(resolveEffectsLevel(ctx, store))
+	httpx.InitZoomExtended(zoomExtendedSetting(ctx, store)) // ut-docs#7449, dark by default
 	// ut-docs#2154: the display mode error_page.html's "Back to sale" link
 	// needs.
 	if mode, _, err := store.Get(ctx, "display.mode"); err == nil {

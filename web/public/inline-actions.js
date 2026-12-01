@@ -168,29 +168,43 @@
   }
   // ut-docs#6153: the till's only print entry point. Android System WebView
   // ignores window.print(), so the Android app's bridge opens the system
-  // dialog there; every other shell (desktop, Pi kiosk, iOS) keeps window.print().
-  // A false return (kiosk pinned, dialog already open) prints nothing: never
-  // fall through to the no-op window.print().
+  // dialog there; the iOS app (ut-docs#7453) does the same through its
+  // utPrint message handler when that build's native sheets are on. Every
+  // other shell (desktop, Pi kiosk, an iOS build with the sheets off) keeps
+  // window.print(). A false return (kiosk pinned, dialog already open) prints
+  // nothing: never fall through to the no-op window.print().
+  // ut-docs#6154: on the Pi kiosk's own screen with no OS printer the
+  // browser dialog can only "Save as PDF" to a home nobody can reach —
+  // show the server-rendered inline notice instead. Non-modal; focus stays
+  // on the button. A page without the notice (the self-order pages) shows
+  // nothing.
+  function showPrintUnavailable() {
+    var n = byId('ut-print-unavailable');
+    if (!n) return;
+    // Re-announce a second press: hide, then show on the next frame.
+    var show = function () {
+      n.classList.remove('hide'); n.hidden = false;
+      try { n.scrollIntoView({ block: 'nearest' }); } catch (e) { /* best effort */ }
+    };
+    if (!n.hidden) {
+      n.hidden = true;
+      if (window.requestAnimationFrame) window.requestAnimationFrame(show); else show();
+    } else show();
+  }
   function printPage() {
     var k = window.AndroidKiosk;
     if (k && typeof k.print === 'function') { try { k.print(); } catch (e) {} return; }
-    // ut-docs#6154: on the Pi kiosk's own screen with no OS printer the
-    // browser dialog can only "Save as PDF" to a home nobody can reach —
-    // show the server-rendered inline notice instead. Never window.print(),
-    // even if the notice is missing. Non-modal; focus stays on the button.
+    var ios = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.utPrint;
+    if (ios && typeof ios.postMessage === 'function') {
+      try {
+        Promise.resolve(ios.postMessage('print')).then(function (ok) {
+          if (ok === false) showPrintUnavailable();
+        }, showPrintUnavailable);
+      } catch (e) { showPrintUnavailable(); }
+      return;
+    }
     if (document.documentElement.getAttribute('data-browser-print') === 'off') {
-      var n = byId('ut-print-unavailable');
-      if (n) {
-        // Re-announce a second press: hide, then show on the next frame.
-        var show = function () {
-          n.classList.remove('hide'); n.hidden = false;
-          try { n.scrollIntoView({ block: 'nearest' }); } catch (e) { /* best effort */ }
-        };
-        if (!n.hidden) {
-          n.hidden = true;
-          if (window.requestAnimationFrame) window.requestAnimationFrame(show); else show();
-        } else show();
-      }
+      showPrintUnavailable();
       return;
     }
     window.print();
@@ -227,6 +241,49 @@
   });
   var UTns = window.UT = window.UT || {};
   UTns.print = printPage;
+  // ut-docs#7446: hand an exported file to the user. Resolves
+  //   'saved'       a browser download was started (every shell but the iOS app);
+  //   'shared'      the iOS share sheet was presented (native sheets on);
+  //   'unavailable' our iOS shell with the native sheets off: a blob: URL
+  //                 cannot be downloaded in a WKWebView, so nothing is clicked;
+  //   'failed'      the native handler refused, threw, or the file could not
+  //                 be read: this attempt did not work.
+  UTns.saveFile = function (blob, filename) {
+    var h = window.webkit && window.webkit.messageHandlers;
+    var share = h && window.webkit.messageHandlers.utShare;
+    if (share && typeof share.postMessage === 'function') {
+      return new Promise(function (resolve) {
+        var fr = new FileReader();
+        fr.onerror = function () { resolve('failed'); };
+        fr.onload = function () {
+          var s = String(fr.result);
+          try {
+            Promise.resolve(share.postMessage({ name: filename, data: s.slice(s.indexOf(',') + 1) }))
+              .then(function (ok) { resolve(ok === true ? 'shared' : 'failed'); }, function () { resolve('failed'); });
+          } catch (e) { resolve('failed'); }
+        };
+        fr.readAsDataURL(blob);
+      });
+    }
+    if (h && h.utScreenshot) return Promise.resolve('unavailable');
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(url);
+    return Promise.resolve('saved');
+  };
+  // ut-docs#7446: the iOS shell calls this (one fixed, argument-free script)
+  // when a link export's download failed, so it is never silent. Shows
+  // #pos-alert's translated text; a page without #pos-alert shows nothing.
+  UTns.shareFailed = function () {
+    var box = byId('pos-alert');
+    var text = box && box.querySelector('.notice-text');
+    if (!box || !text) return;
+    delete box.dataset.sticky;
+    box.hidden = false; // unhide before the text: a role=alert region announces reliably
+    text.textContent = box.dataset.msgShareFailed || '';
+  };
   // Where the save-error step's line goes: right after the posting form;
   // a form-less carrier (a lone checkbox) uses its card.
   function saveErrorAnchor(el) {

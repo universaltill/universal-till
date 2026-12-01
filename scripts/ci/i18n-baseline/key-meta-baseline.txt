@@ -159,7 +159,6 @@ bluetoothdevices.access_denied
 bluetoothdevices.adapter_off
 bluetoothdevices.adapter_off_action
 bluetoothdevices.bluez_unavailable
-bluetoothdevices.candidates_heading
 bluetoothdevices.candidates_help
 bluetoothdevices.col.address
 bluetoothdevices.col.name
@@ -186,7 +185,6 @@ bluetoothdevices.pair_button
 bluetoothdevices.pair_error
 bluetoothdevices.pair_refused
 bluetoothdevices.paired_confirm
-bluetoothdevices.paired_heading
 bluetoothdevices.pairing
 bluetoothdevices.permission_required
 bluetoothdevices.permission_required_action
@@ -2886,16 +2884,13 @@ tables.inactive
 tables.legend.free
 tables.legend.occupied
 tables.new.help
-tables.new.submit
 tables.new.title
 tables.node.aria
-tables.none
 tables.plan_aria
 tables.qr.button
 tables.qr.caption
 tables.qr.title
 tables.release
-tables.save
 tables.seats_n
 tables.shape.rect
 tables.shape.round
@@ -3225,10 +3220,8 @@ users.error.role_change
 users.inactive
 users.new.display
 users.new.hint
-users.new.submit
 users.new.title
 users.new.username
-users.new_pin
 users.pin_set
 users.pin_unset
 users.promote_super_admin

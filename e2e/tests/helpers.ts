@@ -479,16 +479,32 @@ export async function markTourDone(page: Page) {
 export async function deactivateAllTables(page: Page) {
   await ensureOperator(page); // fresh Playwright context per test -> log in each time
   await page.goto('/tables');
-  const buttons = page.locator('form[action$="/active"] button', { hasText: 'Deactivate' });
-  let before = await buttons.count();
+  // ut-docs#7496: the Deactivate control moved into the table's record
+  // dialog (behind a confirm), so a row's active state is read off its
+  // data-field-active and the deactivation is a plain non-htmx form POST made
+  // from the page: same 303 navigation (and the same page.route interception
+  // point) as the per-row form it replaces.
+  const active = page.locator('tr.table-row[data-field-active="1"]');
+  let before = await active.count();
   while (before > 0) {
-    // Same-URL 303: wait for the new document, not the old one (ut-docs#4440).
-    await clickThenReload(page, () => buttons.first().click());
+    const id = await active.first().getAttribute('data-id');
+    await clickThenReload(page, () =>
+      page.evaluate((tableId) => {
+        const f = document.createElement('form');
+        f.method = 'post';
+        f.action = '/api/tables/' + encodeURIComponent(tableId as string) + '/active';
+        const i = document.createElement('input');
+        i.type = 'hidden'; i.name = 'active'; i.value = '0';
+        f.appendChild(i);
+        document.body.appendChild(f);
+        f.submit();
+      }, id),
+    );
     const url = new URL(page.url());
     if (url.pathname !== '/tables') {
       throw new Error(`deactivateAllTables: Deactivate landed on ${url.pathname}, not /tables`);
     }
-    const after = await buttons.count();
+    const after = await active.count();
     if (after >= before) {
       const err = url.searchParams.get('err') ?? '(no ?err= in the URL)';
       throw new Error(`deactivateAllTables: Deactivate made no progress (${after} still active): ${err}`);
@@ -520,16 +536,14 @@ export async function clearAllHeldSales(page: Page) {
   await drainParkedOrders(page.request);
 }
 
-// The bottom-of-page card form — the pre-#1025 add path. Scoped to it
-// specifically: since ut-docs#1025 the tap-to-add dialog is a second
-// form[action="/api/tables"], so the bare selector would be a strict-mode
-// violation.
+// ut-docs#7496: the single create path is the record dialog (#table-dialog),
+// opened by the list header's + (#tables-new); its Save answers HX-Redirect,
+// a real navigation back to /tables. Expects /tables to be loaded.
 export async function createTable(page: Page, label: string) {
-  await page.locator('.users-form form[action="/api/tables"] input[name="label"]').fill(label);
-  // Same-URL 303: wait for the new document, not the old one (ut-docs#4440).
-  await clickThenReload(page, () =>
-    page.locator('.users-form form[action="/api/tables"] button[type=submit]').click(),
-  );
+  await page.locator('#tables-new').click();
+  await expect(page.locator('#table-dialog')).toHaveAttribute('open', '');
+  await page.locator('#table-form input[name="label"]').fill(label);
+  await clickThenReload(page, () => page.locator('#table-dialog .record-dialog-save').click());
 }
 
 // ut-docs#1901: the catalog add/edit-item form moved from an always-visible
@@ -859,20 +873,6 @@ export const DIALOGS: Dlg[] = [
     },
   },
   {
-    id: 'table-add-modal',
-    field: '#table-add-label',
-    open: async (page) => {
-      await deactivateAllTables(page);
-      await createTable(page, 'E2E 5309');
-      await page.goto('/tables');
-      await page.locator('#tables-edit-toggle').click();
-      const bg = page.locator('.floorplan-bg');
-      const box = await bg.boundingBox();
-      await bg.click({ position: { x: box!.width * 0.15, y: box!.height * 0.2 } });
-      await expect(page.locator('#table-add-modal')).toHaveAttribute('open', '');
-    },
-  },
-  {
     // The auth-off till never raises a real elevation prompt (that needs the
     // auth project, see pin-dialog-above-osk-5304.spec.ts), so mount a copy of
     // the elevation_prompt.html dialog body (same classes/fields/actions) into
@@ -1003,4 +1003,15 @@ export async function answerPinPanel(scope: Locator | Page, pin: string = ADMIN_
   await expect(panel).toBeVisible();
   await panel.locator('input[name="override_pin"]').fill(pin);
   await panel.locator('[data-pin-confirm]').click();
+}
+
+// ut-docs#7495: the Users screen no longer renders per-row PIN forms (they
+// moved into the record dialog), so a spec that needs a user's id reads the
+// server-rendered data-id off the user's row. Expects /users to be loaded.
+export async function userIdByUsername(page: Page, username: string): Promise<string> {
+  const row = page.locator('#users-table tr.user-row', { hasText: username });
+  await expect(row, `row for ${username} on /users`).toHaveCount(1);
+  const id = await row.getAttribute('data-id');
+  if (!id) throw new Error(`userIdByUsername: no data-id on the row for ${username}`);
+  return id;
 }
