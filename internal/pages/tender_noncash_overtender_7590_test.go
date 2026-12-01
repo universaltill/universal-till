@@ -35,6 +35,17 @@ func TestTender_FlagOn_CardLegAboveDueRefusedBeforeAuthorize(t *testing.T) {
 		t.Fatalf("basket must be kept, got %d lines", len(lines))
 	}
 
+	// Review (ut-docs#7590): "change" on a card leg does not shrink what the
+	// reader is asked for (only the fiscal device nets change), so it must
+	// not slip a 50.00 charge past the check.
+	rec = postTender(t, mux, `{"payments":[{"method":"demopay","amount":5000,"change":4880}]}`)
+	if got := len(authIDs()); got != 0 {
+		t.Fatalf("card leg with change: authorize calls = %d, want 0 (%d: %s)", got, rec.Code, rec.Body.String())
+	}
+	if n := countRows(t, dp, "SELECT COUNT(*) FROM sales"); n != 0 {
+		t.Fatalf("card leg with change: sales = %d, want 0", n)
+	}
+
 	// Exact amount still goes through with the flag on.
 	rec = postTender(t, mux, `{"payments":[{"method":"demopay","amount":120}]}`)
 	if n := countRows(t, dp, "SELECT COUNT(*) FROM sales"); n != 1 {

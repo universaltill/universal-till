@@ -432,7 +432,8 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 		if err != nil {
 			return "", err
 		}
-		if err := pos.CheckNonCashOvertender(coverage, cashIDs); err != nil {
+		// Only the fiscal device nets change out of what it is asked to take.
+		if err := pos.CheckNonCashOvertender(coverage, cashIDs, map[string]bool{fiscal.MethodKeyOKC: true}); err != nil {
 			return "", err
 		}
 	}

@@ -1583,11 +1583,16 @@ func TestCheckNonCashOvertender(t *testing.T) {
 		{"cash 100 + card 20", []PaymentInput{{MethodID: "cash", Amount: 100}, {MethodID: "card", Amount: 20}}, false},
 		{"card 150 tip 30", []PaymentInput{{MethodID: "card", Amount: 150, TipAmount: 30}}, false},
 		{"okc 200 change 80", []PaymentInput{{MethodID: "okc", Amount: 200, ChangeGiven: 80}}, false},
+		// Review (ut-docs#7590): a card reader is asked for the gross Amount
+		// (only the fiscal device nets change), so change never shrinks what
+		// a card is charged.
+		{"card 5000 change 4880", []PaymentInput{{MethodID: "card", Amount: 5000, ChangeGiven: 4880}}, true},
+		{"cash 100 + card 50 change 30", []PaymentInput{{MethodID: "cash", Amount: 100}, {MethodID: "card", Amount: 50, ChangeGiven: 30}}, true},
 		{"voucher leg exempt", []PaymentInput{{MethodID: "voucher", Amount: 500, VoucherID: "V1"}}, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := CheckNonCashOvertender(SaleInput{SaleType: "sale", Currency: "GBP", Lines: lines, Payments: tc.payments}, cash)
+			err := CheckNonCashOvertender(SaleInput{SaleType: "sale", Currency: "GBP", Lines: lines, Payments: tc.payments}, cash, map[string]bool{"okc": true})
 			if tc.wantErr != errors.Is(err, ErrNonCashOvertender) {
 				t.Fatalf("want overtender=%v, got err=%v", tc.wantErr, err)
 			}
