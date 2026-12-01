@@ -320,7 +320,23 @@ func splitSaleDiscount(d int64, weights, caps []int64) []int64 {
 // delegates here.
 func InferTaxInclusive(subtotal, discountTotal, taxTotal, total, serviceCharge, voucherIssueTotal int64) bool {
 	if taxTotal == 0 {
-		return false // both modes agree; exclusive math is the identity
+		// Both modes agree on a sale with no tax — except a fully discounted
+		// inclusive sale (ut-docs#7593): its header (tax 0, total 0) used to
+		// read exclusive, and exclusive banding of that sale invents a
+		// negative net and a phantom tax. A positive subtotal wiped out by
+		// the discount is read inclusive; every other tax-free header stays
+		// exclusive (the identity).
+		return subtotal > 0 && discountTotal >= subtotal
 	}
 	return total == subtotal-discountTotal+serviceCharge+voucherIssueTotal
+}
+
+// SaleTaxInclusive is the pricing mode of a persisted sale (ut-docs#7593):
+// the mode recorded on the sale row wins; a row recorded before
+// sales.tax_inclusive existed (stored == nil) is inferred from its header.
+func SaleTaxInclusive(stored *bool, subtotal, discountTotal, taxTotal, total, serviceCharge, voucherIssueTotal int64) bool {
+	if stored != nil {
+		return *stored
+	}
+	return InferTaxInclusive(subtotal, discountTotal, taxTotal, total, serviceCharge, voucherIssueTotal)
 }
