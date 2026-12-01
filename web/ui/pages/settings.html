@@ -103,8 +103,10 @@
          the texts the script shows for them ride on the list. No template =
          none of these attributes, byte-identical to before. */}}
     <ul id="settings-nav-index" hidden aria-hidden="true"{{ if .settingsTmpl.Active }} data-tag-recommended="{{ .settingsTmpl.TagRec }}" data-tag-tucked="{{ .settingsTmpl.TagTucked }}" data-chip="{{ .settingsTmpl.ChipText }}" data-intro="{{ .settingsTmpl.TagIntro }}"{{ end }}>
-      {{ range .settingsNav }}<li data-key="{{ .Key }}"{{ if .Group }} data-group="{{ .Group }}"{{ end }} data-cat="{{ .Cat }}"{{ if .Sub }} data-sub="1"{{ end }}{{ if .Badge }} data-badge="{{ .Badge }}"{{ end }}{{ if .Tag }} data-tag="{{ .Tag }}"{{ end }}{{ if .HomeCat }} data-home="{{ .HomeCat }}"{{ end }}>{{ .Label }}</li>{{ end }}
+      {{ range .settingsNav }}<li data-key="{{ .Key }}"{{ if .Group }} data-group="{{ .Group }}"{{ end }} data-cat="{{ .Cat }}"{{ if .Sub }} data-sub="1"{{ end }}{{ if .Badge }} data-badge="{{ .Badge }}"{{ end }}{{ if .Tag }} data-tag="{{ .Tag }}"{{ end }}{{ if .HomeCat }} data-home="{{ .HomeCat }}"{{ end }}{{ if .Icon }} data-icon="{{ .Icon }}"{{ end }}>{{ .Label }}</li>{{ end }}
     </ul>
+    {{/* ut-docs#7646: the drawn tree-row icons, cloned by the script below. */}}
+    <template id="settings-tree-icons">{{ range .settingsNavIcons }}{{ . }}{{ end }}</template>
     {{ if .settingsTmpl.Active }}
     <p class="settings-more-hint muted" id="settings-more-hint" data-testid="settings-more-hint" hidden>{{ .settingsTmpl.MissingText }} <a class="settings-more-hint-link" href="#cat-advanced">{{ .settingsTmpl.MissingLink }}</a></p>
     {{ end }}
@@ -1501,7 +1503,7 @@
      elevation-wired sub-features actually has something to show". -->
 {{ if or .isManager (gt .sampleCount 0) .pendingBasePlugins }}
 <div class="card" id="settings-data">
-  <h2>🧹 {{ T "settings.data.title" }} {{ helpLink "data-management" }}</h2>
+  <h2>{{ T "settings.data.title" }} {{ helpLink "data-management" }}</h2>
   <!-- ut-docs#867: the elevation-wired actions in this card
        (remove-demo-catalogue, dismiss-pending-base-plugin) render
        unconditionally, each behind its
@@ -2017,7 +2019,7 @@
 </script>
 {{ end }}
 <div class="card" id="settings-retention">
-  <h2>🗄️ {{ T "settings.retention.title" }} {{ helpLink "reports" }}</h2>
+  <h2>{{ T "settings.retention.title" }} {{ helpLink "reports" }}</h2>
   <p class="muted">{{ T "settings.retention.help" }}</p>
   <!-- ut-docs#867: the mode form is elevation-wired and renders for every
        session; the coverage summary and the export block below stay
@@ -2440,7 +2442,7 @@
      renders for every session (server-side checkOrElevate is the real
      gate). -->
 <div class="card" id="settings-invoice">
-  <h2>🧾 {{ T "settings.invoice.title" }}</h2>
+  <h2>{{ T "settings.invoice.title" }}</h2>
   <p class="muted">{{ T "settings.invoice.help" }}</p>
   <!-- ut-docs#794 review finding: same Content-Type reload guard as the
        report-retention form above — the elevation prompt is itself a 2xx
@@ -2914,7 +2916,8 @@
         sub: li.getAttribute('data-sub') === '1',
         badge: li.getAttribute('data-badge') || '',
         tag: li.getAttribute('data-tag') || '',
-        home: li.getAttribute('data-home') || ''
+        home: li.getAttribute('data-home') || '',
+        icon: li.getAttribute('data-icon') || ''
       });
     });
   }
@@ -2943,7 +2946,21 @@
     a.href = '#' + card.id;
     a.className = 'settings-tree-link';
     a.setAttribute('data-section', card.id);
-    a.textContent = row.label;
+    // ut-docs#7646: a drawn line icon (cloned from the server's sprite,
+    // aria-hidden, no text) before the label; textContent stays the label.
+    var iconTpl = document.getElementById('settings-tree-icons');
+    var iconSrc = iconTpl && iconTpl.content && (iconTpl.content.querySelector('svg[data-icon="' + row.icon + '"]') || iconTpl.content.querySelector('svg[data-icon="puzzle"]'));
+    if (iconSrc) {
+      var ico = document.createElement('span');
+      ico.className = 'settings-tree-ico';
+      ico.setAttribute('aria-hidden', 'true');
+      ico.appendChild(iconSrc.cloneNode(true));
+      a.appendChild(ico);
+    }
+    var lbl = document.createElement('span');
+    lbl.className = 'settings-tree-label';
+    lbl.textContent = row.label;
+    a.appendChild(lbl);
     // ut-docs#7173: a count tag (Old entries): the digit is decoration, the
     // words after it are what a screen reader hears. tills-tree.js keeps it
     // in step after a removal.
