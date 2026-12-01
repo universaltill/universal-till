@@ -188,7 +188,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		elev := checkOrElevate(d, r, "user_management", r.PostFormValue("override_pin"))
 		if elev.Outcome == needsElevation {
 			locale := httpx.ResolveLocale(w, r)
-			renderElevationPrompt(w, r, "/api/users", "#new-user-msg",
+			renderElevationPrompt(w, r, "/api/users", "#user-dialog-msg",
 				fmt.Sprintf(httpx.T(locale, "elevation.summary.user_create"), display, userRoleLabel(locale, role, customRolesForLabels(r.Context(), repo, role))),
 				[]elevationHiddenField{
 					{Name: "username", Value: username},
@@ -291,7 +291,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		elev := checkOrElevate(d, r, "user_management", r.PostFormValue("override_pin"))
 		if elev.Outcome == needsElevation {
 			locale := httpx.ResolveLocale(w, r)
-			renderElevationPrompt(w, r, r.URL.Path, "#user-msg-"+target.ID,
+			renderElevationPrompt(w, r, r.URL.Path, "#user-dialog-msg",
 				fmt.Sprintf(httpx.T(locale, "elevation.summary.user_pin_set"), target.DisplayName),
 				[]elevationHiddenField{{Name: "pin", Value: pin}}, elev)
 			return
@@ -368,7 +368,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			if activate {
 				summaryKey = "elevation.summary.user_activate"
 			}
-			renderElevationPrompt(w, r, r.URL.Path, "#user-msg-"+target.ID,
+			renderElevationPrompt(w, r, r.URL.Path, "#user-dialog-msg",
 				fmt.Sprintf(httpx.T(locale, summaryKey), target.DisplayName),
 				[]elevationHiddenField{{Name: "active", Value: activateRaw}}, elev)
 			return
@@ -563,7 +563,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		if elev.Outcome == needsElevation {
 			locale := httpx.ResolveLocale(w, r)
 			custom := customRolesForLabels(r.Context(), repo, target.Role, newRole)
-			renderElevationPrompt(w, r, r.URL.Path, "#user-msg-"+target.ID,
+			renderElevationPrompt(w, r, r.URL.Path, "#user-dialog-msg",
 				fmt.Sprintf(httpx.T(locale, "elevation.summary.user_role_change"), target.DisplayName,
 					userRoleLabel(locale, target.Role, custom), userRoleLabel(locale, newRole, custom)),
 				[]elevationHiddenField{{Name: "role", Value: newRole}}, elev)

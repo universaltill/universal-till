@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures';
 import type { Page, Locator } from '@playwright/test';
-import { ensureOperator, ADMIN_PIN, setBrowsingMode, markTourDone, noNativeDialogs } from './helpers';
+import { ensureOperator, ADMIN_PIN, setBrowsingMode, markTourDone, noNativeDialogs, userIdByUsername } from './helpers';
 
 // ut-docs#2312: the sell-screen quick-button grid's jiggle edit mode
 // (ut-docs#2339, replacing the retired #2285 long-press sheet) exposes a
@@ -82,9 +82,7 @@ async function createCashier(page: Page): Promise<void> {
 
   await page.goto('/users');
   const row = page.locator('tr', { hasText: CASHIER_USERNAME });
-  const pinAction = await row.locator('form[hx-post$="/pin"]').getAttribute('hx-post');
-  expect(pinAction, 'cashier row has a pin-set form').not.toBeNull();
-  const id = pinAction!.match(/\/api\/users\/([^/]+)\/pin/)![1];
+  const id = await userIdByUsername(page, CASHIER_USERNAME);
 
   const pinResp = await page.request.post(`/api/users/${id}/pin`, { form: { pin: CASHIER_PIN } });
   expect(pinResp.ok(), 'set cashier PIN').toBe(true);

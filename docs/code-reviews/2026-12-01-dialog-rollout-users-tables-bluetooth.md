@@ -1,0 +1,144 @@
+# Review: list/edit dialog rollout — Users, Tables, Bluetooth devices
+
+Cards: ut-docs#7495 (Users), ut-docs#7496 (Tables), ut-docs#7497 (Bluetooth
+devices); epic ut-docs#2012, pattern ut-docs#2010. Branch
+`feat/2012-dialog-rollout`. Written by Sonnet (Dev), tested by a combined
+Tester; reviewed independently by Opus 5.5 (combined Reviewer), 2026-12-01.
+
+## What shipped
+
+Presentation only: routes, permissions, audit rows and save semantics are
+unchanged; no feature flag (by design).
+
+- Shared: `record_dialog` gains optional `saveMode` (`always` default,
+  `create` = Save hidden in edit mode via
+  `[data-record-save-create-only]`, `none` = no Save); the dialog always
+  carries `data-record-form`. `record-dialog.js`: `formOf` falls back to it,
+  `serializeDialog` adds opt-in `form[data-record-watch]` forms to the
+  discard-guard snapshot, and `bind` / status row / filters re-run on
+  `ut:region-refreshed`. `list_header` gains optional `newDescribedBy`.
+- Users: list_header + `#users-region` (card + record dialog) refresh
+  region; per-op forms (PIN, role, promote, (de)activate) inside the dialog,
+  armed per open from the row's `data-id`; the four elevation `hxTarget`s
+  now `#user-dialog-msg`. Deactivate asks first; promote asks first.
+- Tables: `redirectTables` / `renderTablesDialogError` (copies of the
+  Locations adapter) on create / update / active and `requirePrimary`;
+  `#table-add-modal` removed (tap-to-place now opens the record dialog with
+  a pending position); QR and Free table stay on the row.
+- Bluetooth: pair = create mode (scan + Pair), paired device = edit mode
+  (Forget behind `UT.confirm`); generation counter drops late scan/pair
+  answers; list refreshes once on close.
+- Help topics (en) for users / tables / bluetooth-devices; docs-shots
+  regenerated in the Linux `ds-gen` container; e2e helpers and ~25 specs
+  adapted, 3 new specs, `users-actions-fit-3518` deleted (its row actions no
+  longer exist).
+
+## Checked and found sound
+
+- Permissions: server-side gates in `users_page.go` untouched (diff is the
+  four `hxTarget` strings only). Row flags `canEdit` / `canRole` /
+  `canPromote` reproduce the old per-row template conditions exactly
+  (compared with `HEAD:web/ui/pages/users.html`); a manager still only sees
+  cashier in the role pickers; promote stays `canEditPermissions` only.
+  Cashier sale-only (#3079): `/users` access unchanged.
+- ut-docs#7600 PIN-change daily cap: intact (`CountPINChangesSince` /
+  `pinChangeDailyCap`, users_page.go:308-311).
+- Hidden create-only fields in edit mode: the page script disables every
+  `#user-form` element on an edit open and Save is `display:none` in edit
+  mode; `record-dialog.js` never clicks Save itself (its only Save lookup is
+  `formOf`). The create form cannot submit in edit mode.
+- Form actions / CSRF: htmx forms post to the same endpoints as before
+  (`/api/users/{id}/{pin,role,active}`, built from the server-rendered
+  `data-id` with `encodeURIComponent`, set as attributes then
+  `htmx.process`). Promote stays the same plain full-page POST to
+  `/api/users/{id}/promote-super-admin`, now behind `data-submit="confirm"`
+  (inline-actions.js, `UT.confirm` with a named verb).
+- Elevation in the dialog: the retry target `#user-dialog-msg` lives inside
+  `#users-region` (`data-ut-refresh`), so a post-elevation "ok" still
+  refreshes the region. Scrim cannot stick when the region swaps away an
+  open dialog (ut-motion.js prunes disconnected dialogs).
+- `ut:region-refreshed` re-bind: `bind()` is guarded by
+  `data-record-dialog-bound`, the status row is one shared window listener,
+  filters are idempotent: no duplicate listeners after any number of
+  refreshes, and the six screens already on the pattern never fire that
+  event on a record dialog. Page-script document listeners are removed on
+  boosted navigation by base.html's page-listener registry.
+- Tables: the adapter is byte-for-byte the Locations shape; `/release`
+  still posts a plain unboosted form (base.html marks forms
+  `hx-boost="false"`), so it keeps its 303s even through `requirePrimary`
+  (pinned by the test). `/position` untouched.
+- Bluetooth: late scan/pair answers are generation-checked; Android
+  fallback (`offerBluetoothSettings`) and iOS (no `#bt-new`, no dialog)
+  intact; Forget asks with `UT.confirm` + `ok`.
+- XSS: user names / table labels / device names reach attributes through
+  html/template escaping and the DOM through `textContent` / `.value` /
+  `esc()`; nothing is interpolated into script text.
+- i18n: 17 new keys all used, all in `en.meta.json`; the 7 removed keys are
+  referenced nowhere (templates, JS, Go, e2e, help) and left the baseline.
+- Recurring bugs: no new file writes, no new cwd-relative paths (the diff
+  adds no Go I/O).
+- `web/help/img/manifest.json`: only hash values changed, consistent with
+  `write-manifest.js` output (3 topic hashes + surface-file hashes);
+  `guard-docs-shots.sh` exits 0 against the working tree.
+
+## Findings
+
+| # | Severity | Finding | Outcome |
+|---|---|---|---|
+| R1 | Minor (wrong user-facing claim) | `users.promote_hint` said "You cannot undo this from here." — false: a super admin can step another super admin back down with Change role in the same dialog (users_page.go `/role`, and users.md "Changing or stepping back a role" says so). | **Fixed**: now "Only a super admin can change their role back later, with Change role." (en.json; key is new in this branch, so no Weblate string exists yet). No test: a test pinning prose adds nothing; guards re-run green. |
+| R2 | Nit | Bluetooth Forget: if the dialog is closed while the forget request is in flight, a successful answer is dropped by the generation check without refreshing the list, so the forgotten device stays listed until the next refresh (a second Forget then reports "not found"). Pair handles the same case via `flushRefresh`. | **Deferred** (epic checklist line on #2012): fixing touches `bluetooth_devices.html`, a docs-shots surface file, which would force another container docs-shots run for a pixel-identical JS change. Fix: in the forget `.then`, when `myGen !== gen && !j.error`, call `refreshPaired()`. |
+| R3 | Nit | Tables tap-to-place while the dialog is already open and dirty: `pendingPos` is cleared synchronously after `add.click()`, so if the discard question is confirmed the new create opens at the centre, not the tapped spot. | **Accepted**: rare (scrim sits over the plan while the dialog is open); the server falls back to the centre and the table can be dragged. |
+| R5 | Minor (test bug, landed spec) | `tables-occupied-free-7496.spec.ts` picked `tr` with the table label `.first()`, but every test recreates a table with the same label and the previous one stays listed as deactivated, so the locator could land on the inactive row (no Free table button): failed 2/4 in a serial run — this is the unexplained 390 failure in tester.md. | **Fixed**: the row locator is `tr.table-row[data-field-active="1"]` with the label; watched it fail first (run 2: 2 failed), then 8/8 pass. |
+| R4 | Nit | Generic confirm texts (`users.deactivate_confirm`, `tables.deactivate_confirm`, `bluetoothdevices.forget_confirm`) do not name the record. | **Accepted** (Dev deviation, documented): the dialog title/who-line names it right above. |
+
+No Blocker or Major findings.
+
+## Extra verification (Reviewer, own runs)
+
+- `go build ./...`, `go vet ./...`: ok. `gofmt -l internal web`: clean.
+- `go test -p 4 -timeout 40m ./internal/pages ./internal/httpx` (load avg
+  30-50): `internal/pages` ok (588 s), `internal/httpx` ok.
+- TDD re-verified (revert → fail → restore → pass, backups byte-compared):
+  - users_page.go PIN elevation target back to `"#user-msg-"+target.ID` →
+    `TestUsersPage_ElevationPromptTargetsDialogMsg` FAILS
+    ("prompt retry must target #user-dialog-msg", prompt shows
+    `hx-target="#user-msg-tgt-1"`); restored → passes.
+  - tables_page.go `redirectTables` never sends HX-Redirect →
+    `TestTablesPage_DialogRequestsAnswerWithRedirectHeaderOrFragment` FAILS
+    ("create/update/active ok: code=303 HX-Redirect=\"\""); restored →
+    passes.
+- Guards: guard-i18n, guard-i18n-meta, guard-rtl-logical-css,
+  guard-no-showmodal, guard-no-native-confirm, guard-help-topics,
+  guard-docs-shots, guard-e2e-fixtures-import, guard-e2e-no-browser,
+  guard-e2e-no-lan-discovery, guard-e2e-no-update-check,
+  guard-e2e-till-cleanup, guard-data-access, guard-fixed-dates,
+  guard-autofill-suppression, guard-osk-loaded, guard-no-inline-handlers,
+  guard-mail-addresses, guard-compliance-claims: all exit 0 (after R1).
+- Tester's extra specs landed (CI-safe): `e2e/tests/users-elevation-dialog-7495.spec.ts`
+  and `e2e/tests/tables-occupied-free-7496.spec.ts` — relative imports, no
+  screenshot / console lines, no absolute paths; the elevation spec now also
+  asserts `X-UT-Response: elevation-prompt` on the PIN POST. It uses the
+  `sqlite3` CLI on its own worker till's DB, as `tills-tree-7173.spec.ts`
+  already does on the same `ubuntu-latest` e2e runner. Both run in the
+  `default` project on their own worker tills. Run locally (Chromium
+  headless, `UT_E2E_WORKER_PORT_BASE=9791` to stay off other sessions'
+  ports): elevation spec 2/2 pass. The tables spec was FLAKY as handed
+  over (2 of 4 failed: "Free table" not found) — R5 below; after the fix
+  8/8 pass with `--repeat-each 2`.
+
+Pre-flight: help topics `web/help/en/{users,tables,bluetooth-devices}.md` updated + docs-shots regenerated (container, guard green); `en.json` keys → `en.meta.json` updated, baseline lines removed for the 7 deleted keys; ut-docs `reference/list-and-dialog-pattern.md` (saveMode, `data-record-form`, `data-record-watch`, `newDescribedBy`, the 200 + X-UT-Response refresh-region note) deferred → orchestrator adds it in ut-docs on #2012 (text in `temp/epic-nav-ux/dev.md`); README n/a (no claim changed); no ADR (presentation only); review record: this file.
+
+## Verdict
+
+**APPROVE.** No Blocker/Major; R1 and R5 fixed in this review, R2-R4
+accepted/deferred as listed.
+
+## Deferred
+
+- R2 (Bluetooth late Forget answer → refresh) — checklist line on epic
+  ut-docs#2012.
+- ut-docs `reference/list-and-dialog-pattern.md`: document `saveMode`,
+  `data-record-form`, `form[data-record-watch]`, `newDescribedBy` and the
+  200 + X-UT-Response refresh-region variant (orchestrator, ut-docs repo).
+- Not covered by anyone: real touch hardware, real Bluetooth pairing,
+  WebKit, dark theme, German long strings (tester.md section 4).

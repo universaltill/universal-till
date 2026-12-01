@@ -8,154 +8,241 @@
 
 {{ if .errKey }}<p class="login-error" role="alert">{{ T .errKey }}</p>{{ end }}
 
-<div class="users-layout" data-ut-refresh="#users-list">
-  <div class="card users-list" id="users-list">
-    <table class="table">
-      <thead>
-        <tr>
-          <th>{{ T "users.col.user" }}</th>
-          <th>{{ T "users.col.role" }}</th>
-          <th>{{ T "users.col.pin" }}</th>
-          <th>{{ T "users.col.status" }}</th>
-          <th></th>
-        </tr>
-      </thead>
-      <tbody>
-        {{ range .users }}
-        {{ $u := . }}
-        <tr>
-          <td>{{ .DisplayName }} <span class="muted">({{ .Username }})</span></td>
-          <td>{{ .RoleLabel }}</td>
-          <td>{{ if .HasPIN }}{{ T "users.pin_set" }}{{ else }}<span class="muted">{{ T "users.pin_unset" }}</span>{{ end }}</td>
-          <td>{{ if .IsActive }}{{ T "users.active" }}{{ else }}<span class="muted">{{ T "users.inactive" }}</span>{{ end }}</td>
-          <td class="users-actions">
-            {{ if .CanEdit }}
-            {{/* ut-docs#795: converted to hx-post — pin/active/role are all
-                 checkOrElevate("user_management") sites now, matching the
-                 eod family's own htmx conventions (reports_tab_eod.html):
-                 hx-target/hx-swap="innerHTML" so BOTH the elevation dialog's
-                 needsElevation hint and this handler's own success/error
-                 message land in the same per-row span, and
-                 the after-request hook refreshes the users list on success
-                 only (UT.refreshRegion, app.js — ut-docs#2762; it was a
-                 full-page reload) —
-                 mirrors shifts.html's close/open-shift forms exactly, since
-                 (like a shift close) a successful write here changes what
-                 this row itself displays (role/PIN-set/active state), not
-                 just a side panel a plain message span would be enough for.
+{{ template "list_header" (dict
+     "searchID"       "users-search"
+     "searchLabelKey" "users.search_placeholder"
+     "filterTarget"   "#users-table .user-row"
+     "emptyTarget"    "#users-no-results"
+     "newID"          "users-new"
+     "newLabelKey"    "users.new.title"
+     "dialogID"       "user-dialog") }}
 
-                 ut-docs#795 review Blocker 1/2: a plain
-                 `event.detail.successful` check is WRONG here —
-                 renderElevationPrompt's needsElevation response is also a
-                 200 (so `successful` is true), which would reload the page
-                 and destroy the just-opened dialog before a PIN could ever
-                 be entered, and usersRespondError's business-rule refusals
-                 are now ALSO 200 (so htmx actually swaps the message —
-                 permission_settings_page.go's own doc comment explains why
-                 a 4xx/5xx here would only ever produce app.js's generic
-                 "server error" banner instead). settings.html's own
-                 Content-Type-based discriminator (its report-retention
-                 form) doesn't carry over unmodified either: THAT works only
-                 because its real success is a bare 204 with no
-                 Content-Type, whereas usersRespondOK/usersRespondError both
-                 render a real text/html body on every branch here. The
-                 X-UT-Response response header (elevation.go's
-                 renderElevationPrompt / users_page.go's usersRespondOK|
-                 Error) is the one signal that actually distinguishes all
-                 THREE outcomes — the refresh only fires on "ok". */}}
-            <form hx-post="/api/users/{{ .ID }}/pin" hx-target="#user-msg-{{ .ID }}" hx-swap="innerHTML"
-                  data-after-request="ut-ok refresh-region" class="users-inline">
-              <input type="password" name="pin" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8"
-                     placeholder="{{ T "users.new_pin" }}" required />
-              <button type="submit" class="btn secondary">{{ T "users.set_pin" }}</button>
-            </form>
-            <form hx-post="/api/users/{{ .ID }}/active" hx-target="#user-msg-{{ .ID }}" hx-swap="innerHTML"
-                  data-after-request="ut-ok refresh-region" class="users-inline">
-              <input type="hidden" name="active" value="{{ if .IsActive }}0{{ else }}1{{ end }}" />
-              <button type="submit" class="btn secondary">
-                {{ if .IsActive }}{{ T "users.deactivate" }}{{ else }}{{ T "users.activate" }}{{ end }}
-              </button>
-            </form>
-            {{ end }}
-            {{ if and $.canEditPermissions (ne .Role "super_admin") (ne .ID "kiosk") }}
-            {{/* OUT OF SCOPE (ut-docs#796 covers permission_management) —
-                 left as a plain full-page POST, untouched. */}}
-            <form method="post" action="/api/users/{{ .ID }}/promote-super-admin" class="users-inline">
-              <button type="submit" class="btn secondary">{{ T "users.promote_super_admin" }}</button>
-            </form>
-            {{ end }}
-            {{/* Only render when the actor has at least one option they could
-                 actually submit successfully: a plain admin can't touch a
-                 super_admin's role either direction (same gate as granting
-                 one), and a manager's only editable targets are cashiers,
-                 for whom every non-cashier option 403s (managers can't
-                 grant manager/admin, same rule as creating a user) — so
-                 without this guard the control renders as either a
-                 wrong-role-displayed dead end (ut-docs#766 review finding
-                 1) or an always-inert button (finding 3). */}}
-            {{ if and .CanEdit (ne .ID "kiosk") (or $.canEditPermissions (and $.isAdmin (ne .Role "super_admin"))) }}
-            {{/* Same X-UT-Response discriminator as the pin/active forms
-                 above — see their shared comment. */}}
-            <form hx-post="/api/users/{{ .ID }}/role" hx-target="#user-msg-{{ .ID }}" hx-swap="innerHTML"
-                  data-after-request="ut-ok refresh-region" class="users-inline">
-              <select name="role" class="users-role-pick">
-                <option value="cashier" {{ if eq .Role "cashier" }}selected{{ end }}>{{ T "users.role.cashier" }}</option>
-                {{ if $.isAdmin }}
-                <option value="manager" {{ if eq .Role "manager" }}selected{{ end }}>{{ T "users.role.manager" }}</option>
-                <option value="admin" {{ if eq .Role "admin" }}selected{{ end }}>{{ T "users.role.admin" }}</option>
-                {{/* Custom roles (ADR-0128 §3): created in my., assigned
-                     here by an admin, like manager/admin. */}}
-                {{ range $.customRoles }}<option value="{{ .Role }}" {{ if eq $u.Role .Role }}selected{{ end }}>{{ if .Label }}{{ .Label }}{{ else }}{{ .Role }}{{ end }}</option>{{ end }}
-                {{ end }}
-                {{ if $.canEditPermissions }}
-                <option value="super_admin" {{ if eq .Role "super_admin" }}selected{{ end }}>{{ T "users.role.super_admin" }}</option>
-                {{ end }}
-              </select>
-              <button type="submit" class="btn secondary">{{ T "users.change_role" }}</button>
-            </form>
-            {{ end }}
-            {{/* Shared per-row target for all 3 forms above: only one of
-                 pin/active/role is ever submitted at a time, and this is
-                 also the elevation dialog's own HxTarget (renderElevationPrompt
-                 in users_page.go), so its needsElevation hint lands here too. */}}
-            <div id="user-msg-{{ .ID }}" class="muted" aria-live="polite" style="min-height:1.2rem"></div>
-          </td>
-        </tr>
-        {{ end }}
-      </tbody>
-    </table>
+{{/* ut-docs#7495: adopts the list/edit dialog standard
+     (ut-docs/reference/list-and-dialog-pattern.md). Unlike the 303/HX-Redirect
+     screens this one keeps answering 200 + X-UT-Response (ADR-0052 elevation
+     relies on it), so the record dialog lives INSIDE the refresh region with
+     the list card: a refusal or the elevation hint lands in #user-dialog-msg
+     and the dialog stays open; an "ok" refreshes #users-region, which replaces
+     the open dialog with a closed one. list_header stays outside so the search
+     text survives the refresh. */}}
+<div id="users-region" data-ut-refresh="#users-region">
+<div class="card list-card" id="users-list">
+  <span id="users-row-edit-hint" class="visually-hidden" hidden>{{ T "common.edit" }}</span>
+  <div class="list-scroll">
+  <table class="table" id="users-table">
+    <thead>
+      <tr>
+        <th>{{ T "users.col.user" }}</th>
+        <th>{{ T "users.col.role" }}</th>
+        <th>{{ T "users.col.pin" }}</th>
+        <th>{{ T "users.col.status" }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{ range .users }}
+      {{/* Which operations the actor may run on this row (the same per-row
+           conditions the old inline forms carried): edit = PIN + (de)activate,
+           role = change role (a plain admin can't touch a super_admin; a
+           manager's only targets are cashiers, for whom a non-cashier role
+           403s), promote = super_admin only (OUT OF SCOPE, ut-docs#796). */}}
+      {{ $canEdit := .CanEdit }}
+      {{ $canRole := and .CanEdit (ne .ID "kiosk") (or $.canEditPermissions (and $.isAdmin (ne .Role "super_admin"))) }}
+      {{ $canPromote := and $.canEditPermissions (ne .Role "super_admin") (ne .ID "kiosk") }}
+      <tr class="user-row" data-id="{{ .ID }}" data-user-role="{{ .Role }}" data-user-label="{{ .DisplayName }} ({{ .Username }})"
+          {{ if or $canEdit $canPromote }}data-record-open="user-dialog"
+          data-record-action="/api/users/{{ .ID }}"
+          data-field-canedit="{{ if $canEdit }}1{{ else }}0{{ end }}"
+          data-field-canrole="{{ if $canRole }}1{{ else }}0{{ end }}"
+          data-field-canpromote="{{ if $canPromote }}1{{ else }}0{{ end }}"
+          data-field-active="{{ if .IsActive }}1{{ else }}0{{ end }}"{{ end }}>
+        <td>{{ if or $canEdit $canPromote }}<button type="button" class="record-row-open" data-record-edit aria-describedby="users-row-edit-hint"><span class="record-row-name">{{ .DisplayName }}</span></button>{{ else }}{{ .DisplayName }}{{ end }} <span class="muted" dir="ltr">({{ .Username }})</span></td>
+        <td>{{ .RoleLabel }}</td>
+        <td>{{ if .HasPIN }}{{ T "users.pin_set" }}{{ else }}<span class="muted">{{ T "users.pin_unset" }}</span>{{ end }}</td>
+        <td>{{ if .IsActive }}{{ T "users.active" }}{{ else }}<span class="muted">{{ T "users.inactive" }}</span>{{ end }}</td>
+      </tr>
+      {{ end }}
+      <tr id="users-no-results" class="list-empty-row" hidden>
+        <td colspan="4">{{ T "common.no_results" }}</td>
+      </tr>
+    </tbody>
+  </table>
   </div>
+</div>
 
-  <div class="card users-form">
-    <h3>{{ T "users.new.title" }}</h3>
-    {{/* ut-docs#795: POST /api/users is a checkOrElevate("user_management")
-         site now — same hx-target/hx-swap/after-request-hook convention
-         as the row forms above (a new row appearing in the list IS this
-         form's own "success" state, so it clears itself and refreshes
-         #users-list — ut-docs#2762, was a full-page reload). Same X-UT-Response
-         discriminator as the row forms above — see their shared comment
-         (Blocker 1/2, ut-docs#795 review). */}}
-    <form data-ut-reset-on-ok hx-post="/api/users" hx-target="#new-user-msg" hx-swap="innerHTML"
-          data-after-request="ut-ok reset-form refresh-region" autocomplete="off">
-      <label>{{ T "users.new.username" }} <input type="text" name="username" required /></label>
-      <label>{{ T "users.new.display" }} <input type="text" name="display_name" required /></label>
+{{ template "record_dialog" (dict
+     "id"             "user-dialog"
+     "formID"         "user-form"
+     "createTitleKey" "users.new.title"
+     "editTitleKey"   "users.edit_title"
+     "createAction"   "/api/users"
+     "saveMode"       "create"
+     "root"           .) }}
+</div>
+
+<script>
+(function () {
+  // A successful write replaces #users-region (and the dialog inside it), so
+  // every listener here is DELEGATED from document: a listener bound to the
+  // dialog element itself would die with the first refresh.
+  var openedID = '';
+  var DLG = 'user-dialog';
+  // Per-op endpoints are built from the row's server-rendered data-id, set as
+  // attributes (never interpolated into script text), then re-processed so
+  // htmx reads the live hx-post.
+  function endpoint(id, op) { return '/api/users/' + encodeURIComponent(id) + '/' + op; }
+  function arm(form, id, op) {
+    form.setAttribute('hx-post', endpoint(id, op));
+    if (window.htmx && typeof window.htmx.process === 'function') window.htmx.process(form);
+  }
+  document.addEventListener('record-dialog:open', function (ev) {
+    var dlg = ev.target;
+    if (!dlg || dlg.id !== DLG) return;
+    var row = ev.detail.row;
+    var edit = ev.detail.mode === 'edit' && row;
+    var create = dlg.querySelector('[data-user-section="create"]');
+    var editSec = dlg.querySelector('[data-user-section="edit"]');
+    if (create) create.hidden = !!edit;
+    if (editSec) editSec.hidden = !edit;
+    // The create fields are hidden in edit mode: disabled so record-dialog.js
+    // does not try to focus a hidden field (focus falls back to Close, never
+    // to the PIN, which would pop the keyboard unasked).
+    Array.prototype.forEach.call(document.getElementById('user-form').elements, function (el) { el.disabled = !!edit; });
+    if (!edit) { openedID = ''; return; }
+    openedID = row.getAttribute('data-id') || '';
+    var who = document.getElementById('user-dialog-who');
+    if (who) who.textContent = row.getAttribute('data-user-label') || '';
+    Array.prototype.forEach.call(dlg.querySelectorAll('form[data-user-op]'), function (f) {
+      var op = f.getAttribute('data-user-op');
+      if (op === 'promote') { f.setAttribute('action', endpoint(openedID, 'promote-super-admin')); return; }
+      f.reset();
+      arm(f, openedID, op);
+    });
+    var pick = dlg.querySelector('form[data-user-op="role"] select');
+    var btn = dlg.querySelector('form[data-user-op="role"] button');
+    if (pick) {
+      pick.value = row.getAttribute('data-user-role') || pick.value;
+      pick.setAttribute('data-current', pick.value);
+      if (btn) btn.disabled = true;
+    }
+  });
+  // Change role is pointless (and one more audit row) until the role differs.
+  document.addEventListener('change', function (ev) {
+    var pick = ev.target;
+    if (!pick || !pick.closest) return;
+    var form = pick.closest('#user-dialog form[data-user-op="role"]');
+    if (!form || pick.tagName !== 'SELECT') return;
+    var b = form.querySelector('button');
+    if (b) b.disabled = pick.value === pick.getAttribute('data-current');
+  });
+  // After a successful write the region is replaced: put focus back on the
+  // row that was open (or + after a create).
+  document.addEventListener('ut:region-refreshed', function (ev) {
+    if (!ev.target || ev.target.id !== 'users-region') return;
+    var el = null;
+    if (openedID) {
+      var rows = document.querySelectorAll('#users-table tr.user-row');
+      for (var i = 0; i < rows.length; i++) {
+        if (rows[i].getAttribute('data-id') === openedID) { el = rows[i].querySelector('[data-record-edit]'); break; }
+      }
+    }
+    if (!el) el = document.getElementById('users-new');
+    if (el && (!document.activeElement || document.activeElement === document.body)) el.focus();
+    var s = document.getElementById('users-search');
+    if (s && s.value) s.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+})();
+</script>
+{{ end }}
+
+{{ define "record_dialog_fields" }}
+<div data-user-section="create">
+<form id="user-form" hx-post="/api/users" hx-target="#user-dialog-msg" hx-swap="innerHTML"
+      data-after-request="ut-ok refresh-region" autocomplete="off">
+  <label>{{ T "users.new.username" }}
+    <input type="text" name="username" required autocapitalize="off" spellcheck="false" dir="ltr" />
+  </label>
+  <label>{{ T "users.new.display" }}
+    <input type="text" name="display_name" required />
+  </label>
+  <label>{{ T "users.col.role" }}
+    <select name="role" class="users-role-pick">
+      <option value="cashier">{{ T "users.role.cashier" }}</option>
+      {{ if .root.isAdmin }}
+      <option value="manager">{{ T "users.role.manager" }}</option>
+      <option value="admin">{{ T "users.role.admin" }}</option>
+      {{ range .root.customRoles }}<option value="{{ .Role }}">{{ if .Label }}{{ .Label }}{{ else }}{{ .Role }}{{ end }}</option>{{ end }}
+      {{ end }}
+      {{ if .root.canEditPermissions }}
+      <option value="super_admin">{{ T "users.role.super_admin" }}</option>
+      {{ end }}
+    </select>
+  </label>
+  <p class="muted">{{ T "users.new.hint" }}</p>
+</form>
+</div>
+<div data-user-section="edit" hidden>
+  <p id="user-dialog-who"></p>
+  <div data-record-when="canedit=1">
+    <form data-user-op="pin" data-record-watch hx-target="#user-dialog-msg" hx-swap="innerHTML"
+          data-after-request="ut-ok refresh-region" autocomplete="off">
+      <label>{{ T "users.pin_label" }}
+        <input type="password" name="pin" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" autocomplete="off" required />
+      </label>
+      <button type="submit" class="btn secondary">{{ T "users.set_pin" }}</button>
+    </form>
+  </div>
+  <div data-record-when="canrole=1">
+    <form data-user-op="role" data-record-watch hx-target="#user-dialog-msg" hx-swap="innerHTML"
+          data-after-request="ut-ok refresh-region">
       <label>{{ T "users.col.role" }}
         <select name="role" class="users-role-pick">
           <option value="cashier">{{ T "users.role.cashier" }}</option>
-          {{ if .isAdmin }}
+          {{ if .root.isAdmin }}
           <option value="manager">{{ T "users.role.manager" }}</option>
           <option value="admin">{{ T "users.role.admin" }}</option>
-          {{ range .customRoles }}<option value="{{ .Role }}">{{ if .Label }}{{ .Label }}{{ else }}{{ .Role }}{{ end }}</option>{{ end }}
+          {{/* Custom roles (ADR-0128 §3): created in my., assigned here by an admin. */}}
+          {{ range .root.customRoles }}<option value="{{ .Role }}">{{ if .Label }}{{ .Label }}{{ else }}{{ .Role }}{{ end }}</option>{{ end }}
           {{ end }}
-          {{ if .canEditPermissions }}
+          {{ if .root.canEditPermissions }}
           <option value="super_admin">{{ T "users.role.super_admin" }}</option>
           {{ end }}
         </select>
       </label>
-      <button type="submit" class="btn primary" style="width:100%">{{ T "users.new.submit" }}</button>
-      <div id="new-user-msg" class="muted" aria-live="polite" style="min-height:1.2rem"></div>
+      <button type="submit" class="btn secondary">{{ T "users.change_role" }}</button>
     </form>
-    <p class="muted">{{ T "users.new.hint" }}</p>
   </div>
+  {{ if .root.canEditPermissions }}
+  <div data-record-when="canpromote=1">
+    {{/* OUT OF SCOPE (ut-docs#796 covers permission_management): a plain
+         full-page POST, action set per open; only the confirm is new. */}}
+    <form data-user-op="promote" method="post" data-submit="confirm"
+          data-confirm-ok="{{ T "users.promote_super_admin" }}" data-confirm-text="{{ T "users.promote_confirm" }}">
+      <p class="muted">{{ T "users.promote_hint" }}</p>
+      <button type="submit" class="btn secondary">{{ T "users.promote_super_admin" }}</button>
+    </form>
+  </div>
+  {{ end }}
+</div>
+{{ end }}
+
+{{/* Deactivate, never erase. The forms' hx-post is set per open by the page
+     script (the actions come from the row's data-id, not from a destructive
+     action attribute: this screen's writes answer 200 + X-UT-Response). */}}
+{{ define "record_dialog_destructive" }}
+<div data-record-when="canedit=1">
+  <form data-user-op="active" data-record-when="active=1" hx-target="#user-dialog-msg" hx-swap="innerHTML"
+        data-after-request="ut-ok refresh-region"
+        hx-confirm="{{ T "users.deactivate_confirm" }}" data-confirm-ok="{{ T "users.deactivate" }}">
+    <input type="hidden" name="active" value="0" />
+    <button type="submit" class="btn secondary btn-icon btn-icon-danger"
+            aria-label="{{ T "users.deactivate" }}" title="{{ T "users.deactivate" }}">
+      <span class="btn-ico" aria-hidden="true">{{ icon "trash-2" }}</span>
+    </button>
+  </form>
+  <form data-user-op="active" data-record-when="active=0" hx-target="#user-dialog-msg" hx-swap="innerHTML"
+        data-after-request="ut-ok refresh-region">
+    <input type="hidden" name="active" value="1" />
+    <button type="submit" class="btn secondary">{{ T "users.activate" }}</button>
+  </form>
 </div>
 {{ end }}
