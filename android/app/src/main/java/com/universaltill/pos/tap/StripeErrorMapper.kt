@@ -96,22 +96,54 @@ class ConnectAttempt(scheduler: Scheduler, timeoutMs: Long, private val abort: (
 class ReaderConnector(private val cloud: CloudApi, private val connectFn: (String, (String?) -> Unit) -> Unit) {
     private var locationId: String? = null
 
+    /**
+     * Code-shaped detail of the last failed [connect] for "Details for support" (null when it succeeded or
+     * failed for a local reason): "stripe <SDK error name>" or the cloud's raw code. Nothing else.
+     */
+    @Volatile
+    var lastDetail: String? = null
+        private set
+
     fun connect(cb: (String?) -> Unit) {
+        lastDetail = null
         val loc =
             locationId ?: try {
                 parseLocationId(cloud.onboardingStatus()).also { locationId = it }
             } catch (e: CloudException) {
+                lastDetail = DetailCode.cloud(e.code)
                 cb(CloudErrors.toStartError(CloudErrors.code(e.code))); return
             }
         connectFn(loc) { err ->
             when {
                 err == null -> cb(null)
                 StripeErrorMapper.isSessionExpired(err) ->
-                    connectFn(loc) { err2 -> cb(if (err2 == null) null else StripeErrorMapper.reason(err2)) }
-                else -> cb(StripeErrorMapper.reason(err))
+                    connectFn(loc) { err2 ->
+                        if (err2 != null) lastDetail = DetailCode.stripe(err2)
+                        cb(if (err2 == null) null else StripeErrorMapper.reason(err2))
+                    }
+                else -> {
+                    lastDetail = DetailCode.stripe(err)
+                    cb(StripeErrorMapper.reason(err))
+                }
             }
         }
     }
+}
+
+/**
+ * The raw code under "Details for support" on a failed Setup (ut-docs#126): the same 1-64 of [A-Za-z0-9_. -]
+ * rule as Go's devicepay.detailShaped, so no message, body, token or card data can leave.
+ */
+object DetailCode {
+    private val shape = Regex("[A-Za-z0-9_. -]{1,64}")
+
+    fun shaped(s: String?): String? = s?.takeIf { shape.matches(it) }
+
+    /** "stripe <SDK error name>"; the connector's own local token (reader_error) is not an SDK code. */
+    fun stripe(name: String): String? = if (name == "reader_error") null else shaped("stripe $name")
+
+    /** The raw cloud code head, e.g. device_role_unconfirmed. */
+    fun cloud(code: String): String? = shaped(code.substringBefore(':').trim())
 }
 
 /**
