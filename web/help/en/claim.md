@@ -144,7 +144,7 @@ A shop with no owner account has no pairing code, so the cloud decides by the ti
 - **This till's software is too old to prove its identity**: update this till, then try again.
 - **Too many tries**: wait a few minutes.
 
-**Register as a new shop** (below Reconnect, with a confirmation and a manager's or admin's PIN) leaves the old shop behind in the cloud with this till's earlier cloud history, gives the till a new device ID and registers it as a new shop. Sales on the till stay on the till. It cannot be undone. If the new registration fails, the till is simply not registered yet and registers itself again in the background. A till whose database was wiped already has a new device ID and registers as a new shop by itself. A shop that has an owner re-pairs the till instead (Pair with a shop).
+**Register as a new shop** (below Reconnect, with a confirmation and a manager's or admin's PIN) leaves the old shop behind in the cloud with this till's earlier cloud history, gives the till a new device ID and registers it as a new shop. Sales on the till stay on the till. It cannot be undone. It needs the cloud: if the cloud cannot be reached or refuses, nothing changes and the till stays as it was. A till whose database was wiped already has a new device ID and registers as a new shop by itself. A shop that has an owner re-pairs the till instead (Pair with a shop).
 
 ## The shop's currency
 

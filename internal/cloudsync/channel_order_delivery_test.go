@@ -43,6 +43,45 @@ func TestDecodeChannelOrder_DeliveryFields(t *testing.T) {
 	}
 }
 
+// ADR-0215 aggregator keys: informational, validated against the schema, not stored.
+func TestDecodeChannelOrder_AggregatorFields(t *testing.T) {
+	d := deliveryDirective(t)
+	dm := d.Payload["delivery"].(map[string]any)
+	dm["aggregator"], dm["channel_link_ref"], dm["origin_channel"] = "otter-2", "link/Ref 123", "ubereats"
+	if _, bad := decodeChannelOrder(d); bad != "" {
+		t.Fatalf("refused: %s", bad)
+	}
+	cases := map[string]struct {
+		k string
+		v any
+	}{
+		"aggregator uppercase":      {"aggregator", "Otter"},
+		"aggregator space":          {"aggregator", "ot ter"},
+		"aggregator empty":          {"aggregator", ""},
+		"aggregator 33 chars":       {"aggregator", strings.Repeat("a", 33)},
+		"aggregator not a string":   {"aggregator", 5.0},
+		"origin_channel pattern":    {"origin_channel", "Uber_Eats"},
+		"origin_channel 33 chars":   {"origin_channel", strings.Repeat("a", 33)},
+		"origin_channel not string": {"origin_channel", true},
+		"channel_link_ref empty":    {"channel_link_ref", ""},
+		"channel_link_ref 129":      {"channel_link_ref", strings.Repeat("a", 129)},
+		"channel_link_ref not str":  {"channel_link_ref", 7.0},
+	}
+	for name, c := range cases {
+		d := deliveryDirective(t)
+		d.Payload["delivery"].(map[string]any)[c.k] = c.v
+		if _, bad := decodeChannelOrder(d); bad == "" {
+			t.Errorf("%s: want a refusal", name)
+		}
+	}
+	edge := deliveryDirective(t)
+	em := edge.Payload["delivery"].(map[string]any)
+	em["aggregator"], em["origin_channel"], em["channel_link_ref"] = strings.Repeat("a", 32), "a-1", strings.Repeat("x", 128)
+	if _, bad := decodeChannelOrder(edge); bad != "" {
+		t.Errorf("max-length values refused: %s", bad)
+	}
+}
+
 func TestDecodeChannelOrder_DeliveryStatuses(t *testing.T) {
 	for _, st := range []string{"new", "accepted", "rejected", "preparing", "ready", "collected", "cancelled"} {
 		d := deliveryDirective(t)

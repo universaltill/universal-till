@@ -65,10 +65,15 @@ var (
 	channelDeliveryFields = map[string]bool{
 		"service": true, "accept_by": true, "scheduled_start_at": true, "confirm_at": true, "prep_minutes": true,
 		"courier_ref": true, "pickup_code": true, "tip_minor": true, "fees": true,
+		// informational aggregator keys: validated, not stored (ADR-0215)
+		"aggregator": true, "channel_link_ref": true, "origin_channel": true,
 	}
 	channelFeeFields      = map[string]bool{"kind": true, "amount_minor": true}
 	channelModifierFields = map[string]bool{"external_id": true, "name": true, "qty": true, "price_delta_minor": true}
 )
+
+// channelSlugRe is the schema's ^[a-z0-9-]+$ for aggregator and origin_channel.
+var channelSlugRe = regexp.MustCompile(`^[a-z0-9-]+$`)
 
 const (
 	maxChannelNoteBytes   = 500
@@ -400,6 +405,22 @@ func decodeChannelDelivery(p map[string]any, in *data.ChannelOrderInput) string 
 		d.PrepMinutes = r.minor("prep_minutes", 0)
 		if r.err == "" && d.PrepMinutes > maxChannelPrepMinutes {
 			r.fail("prep_minutes", "too large")
+		}
+	}
+	// aggregator, channel_link_ref and origin_channel are informational: they
+	// are validated against the contract schema and deliberately not stored
+	// (ADR-0215, sales-channel-v1.md section 14).
+	for _, f := range []struct {
+		k      string
+		maxLen int
+		slug   bool
+	}{{"aggregator", 32, true}, {"channel_link_ref", 128, false}, {"origin_channel", 32, true}} {
+		if _, has := dm[f.k]; !has {
+			continue
+		}
+		v := r.str(f.k, 1, f.maxLen)
+		if r.err == "" && f.slug && !channelSlugRe.MatchString(v) {
+			r.fail(f.k, "invalid")
 		}
 	}
 	d.CourierRef = r.optStr("courier_ref", 64)

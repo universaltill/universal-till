@@ -126,10 +126,16 @@ jobs:
         run: bash scripts/ci/ci-heavy-tests_test.sh
       - name: iOS TestFlight workflow never reaches its signing key from a PR — wiring test (ut-docs#3069)
         run: bash scripts/ci/ios-testflight-workflow_test.sh
+      - name: App Store submit workflow wiring + submit tool tests (ut-docs#6413)
+        run: |
+          bash scripts/ci/app-store-submit-workflow_test.sh
+          go test -count=1 ./scripts/asc-submit
       - name: Play publish workflow wiring + upload script self-tests (ut-docs#6410, #6405)
         run: |
           bash scripts/ci/play-publish-workflow_test.sh
           bash scripts/ci/play-upload_test.sh
+          bash scripts/ci/set-play-upload-pin_test.sh
+          bash scripts/ci/check-play-pins_test.sh
           bash scripts/ci/play-publish-workflow_mutation_test.sh
           bash scripts/ci/verify-release-tag_test.sh
       - name: App stores stay private until launch — no public release path (ut-docs#3052)
@@ -1043,6 +1049,19 @@ jobs:
         run: echo "::warning::DOCS_READ_TOKEN secret not set — ut-docs is private, docs-hub e2e specs will be skipped"
       - uses: actions/setup-go@v7
         with: { go-version-file: go.mod }
+      # ut-docs#7213: the vendored channel-order schema must equal ut-docs
+      # main's. The test skips without a ut-docs checkout, so a contract
+      # change drifted silently; here it runs against the docs-hub checkout
+      # above and fails the PR on drift.
+      - name: Vendored channel-order schema is current (ut-docs#7213)
+        if: env.DOCS_READ_TOKEN != ''
+        env:
+          CHANNEL_ORDER_SCHEMA: ${{ github.workspace }}/.docs-hub/reference/contracts/channel-order-v1.json
+        run: |
+          set -o pipefail
+          # A skip (missing file) must fail too, so require the PASS line.
+          go test -count=1 -run '^TestChannelOrderVendoredSchemaIsCurrent$' -v ./internal/cloudsync/ | tee "${RUNNER_TEMP}/schema-drift.log"
+          grep -q -- '--- PASS: TestChannelOrderVendoredSchemaIsCurrent' "${RUNNER_TEMP}/schema-drift.log"
       - uses: actions/setup-node@v7
         with:
           node-version: '26'
