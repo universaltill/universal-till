@@ -2415,3 +2415,27 @@ func TestPhoneReaderSettingsAreNeverSynced(t *testing.T) {
 		}
 	}
 }
+
+// ut-docs#7469: the location address columns travel with the whole-row
+// stock_locations sync; no new sync field is needed.
+func TestAdminDumpApply_StockLocationAddressTravels(t *testing.T) {
+	ctx := context.Background()
+	primary := openMigratedDB(t, "primary.db")
+	replica := openReplicaDB(t, "replica.db")
+
+	mustExec(t, primary, `INSERT INTO stock_locations (id, name, is_active, address_street, address_postcode, address_city) VALUES ('loc-addr', 'Annex', 1, 'High St 1', 'AB1 2CD', 'Leeds')`)
+	bundle, err := NewSyncAdminRepo(primary.DB).DumpAdmin(ctx)
+	if err != nil {
+		t.Fatalf("dump: %v", err)
+	}
+	if _, err := NewSyncAdminRepo(replica.DB).ApplyAdminWithResult(ctx, wireTrip(t, bundle)); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	var street, postcode, city string
+	if err := replica.QueryRow(`SELECT address_street, address_postcode, address_city FROM stock_locations WHERE id = 'loc-addr'`).Scan(&street, &postcode, &city); err != nil {
+		t.Fatalf("select: %v", err)
+	}
+	if street != "High St 1" || postcode != "AB1 2CD" || city != "Leeds" {
+		t.Fatalf("address did not sync: %q/%q/%q", street, postcode, city)
+	}
+}

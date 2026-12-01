@@ -186,7 +186,7 @@ func TestFileImportSandbox_RealWasmModule(t *testing.T) {
 		t.Fatalf("guest answer %v", out)
 	}
 	msg, _ := out["message"].(string)
-	for _, fn := range []string{"settings_get", "storage_get", "http_request", "event_publish", "device_timezone_get", "blob_list"} {
+	for _, fn := range []string{"settings_get", "storage_get", "http_request", "event_publish", "device_timezone_get", "blob_list", "import_file_open_member"} {
 		if !strings.Contains(msg, fn+"=-2") {
 			t.Errorf("%s not denied in the sandbox: %s", fn, msg)
 		}
@@ -207,6 +207,12 @@ func TestFileImportSandbox_RealWasmModule(t *testing.T) {
 	out = ask(WithImportRowSink(ctx, apiSink), file+"x,PROBE,0\n")
 	if msg, _ := out["message"].(string); strings.Contains(msg, "settings_get=-2") {
 		t.Fatalf("api-source run was sandboxed: %s", msg)
+	}
+	// ut-docs#7470: outside the sandbox the same call reaches the host and
+	// is refused for what it is (the staged CSV is not a ZIP: -4), so the
+	// -2 above really is the sandbox's answer.
+	if msg, _ := out["message"].(string); !strings.Contains(msg, "import_file_open_member=-4") {
+		t.Fatalf("api-source run: open_member on a CSV = %s, want -4", msg)
 	}
 
 	// ADR-0161's caps hold in a file-rows run too.
