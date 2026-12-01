@@ -156,6 +156,9 @@ func writeDemoRefusal(w http.ResponseWriter, r *http.Request, status int) {
 // demoDeniedRoutes are refused in the demo whatever the allow-list says
 // (ADR-0113 §1.5). Exact mux patterns, grouped by why.
 var demoDeniedRoutes = map[string]bool{
+	// ut-docs#7452: clears the till-local catalogue-conflict tally; a demo till
+	// never uploads, so there is nothing to dismiss.
+	"POST /api/catalog-sync-chip/dismiss": true,
 	// ut-docs#7247: creates a payee users row (identity write, audited): a public
 	// demo visitor never mints users.
 	"POST /api/reports/tips-payees": true,
@@ -666,6 +669,7 @@ var demoAllowedRoutes = map[string]bool{
 	"GET /ui/slot/{slot}":                  true, // ut-docs#3872: core pages' content-slot placeholders; a demo installs no plugins, so it answers empty (panel actions post to /plugin/..., denied above)
 	"GET /ui/slot/{slot}/{plugin}/{entry}": true, // ut-docs#3946: one Settings plugin section's panel; read-only like the route above, and 404 in a demo (no plugins installed)
 	"GET /ui/report-archive-chip":          true,
+	"GET /ui/catalog-sync-chip":            true, // ut-docs#7452; local read, empty (a demo never uploads); the dismiss POST is not listed
 	"GET /ui/subscription-chip":            true, // ut-docs#2569, beside GET /api/entitlement
 	"GET /ui/sync-chip":                    true,
 	// Catalogue browse and edit, Designer, buttons, categories, modifiers,

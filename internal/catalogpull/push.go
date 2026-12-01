@@ -506,6 +506,7 @@ func (r *runner) applyAnswers(ctx context.Context, batch []data.OutboxMark, answ
 		return false, err
 	}
 	progress := false
+	conflicts := 0 // this call's answers only; res accumulates across calls
 	for _, m := range batch {
 		a, ok := byID[m.ChangeID]
 		if !ok {
@@ -524,6 +525,7 @@ func (r *runner) applyAnswers(ctx context.Context, batch []data.OutboxMark, answ
 				res.Accepted++
 			} else {
 				res.Conflicts++
+				conflicts++
 				logging.L().Infof("catalogpull: the cloud kept its own %s %s over this till's change (%s %s); the till's change is in the cloud's conflict log", ch.Kind, ch.CloudID, a.Conflict, a.Code)
 			}
 		case statusRejected:
@@ -545,6 +547,11 @@ func (r *runner) applyAnswers(ctx context.Context, batch []data.OutboxMark, answ
 			continue // retry, or a status this build does not know
 		}
 		progress = true
+	}
+	// The till's tally of overridden edits (ut-docs#7452) commits with the
+	// answers and the removed marks: a rollback re-sends and counts once.
+	if err := r.settings.AddCatalogConflictsTx(ctx, tx, conflicts, pushNow().UTC()); err != nil {
+		return false, err
 	}
 	if err := r.outbox.Unsuppress(ctx, tx); err != nil {
 		return false, err
