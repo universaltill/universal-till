@@ -11,9 +11,10 @@ import (
 // ut-docs#7230: the store a guest's db_exec/db_query opens carries the
 // manifest's retention.keep_years into plugindb.Options, so a retention
 // (fiscal) plugin's database runs synchronous=FULL (2) and every other
-// plugin stays NORMAL (1). Read back through the real db_query host
-// function with the read-only pragma table function (PRAGMA itself is
-// refused for guests).
+// plugin stays NORMAL (1). Plugin SQL can no longer read pragmas (pragma_
+// table functions are refused, ut-docs#7273), so this asserts the hand-over:
+// the options the open path builds, after a real db_exec. The synchronous
+// value per KeepYears is pinned in plugindb/durability_7230_test.go.
 func TestDBOpenPathAppliesRetentionDurability_7230(t *testing.T) {
 	f := newDBFixture(t)
 	install := func(id, retention string) *hostState {
@@ -32,16 +33,16 @@ func TestDBOpenPathAppliesRetentionDurability_7230(t *testing.T) {
 	}
 	ctx := context.Background()
 	for _, tc := range []struct {
-		id, retention, want string
+		id, retention string
+		want          int
 	}{
-		{"com.test.db.fiscal", `,"retention":{"keep_years":10}`, `[{"s":2}]`},
-		{"com.test.db.plain", ``, `[{"s":1}]`},
+		{"com.test.db.fiscal", `,"retention":{"keep_years":10}`, 10},
+		{"com.test.db.plain", ``, 0},
 	} {
 		hs := install(tc.id, tc.retention)
 		mustExec(t, f.exec(ctx, hs, "CREATE TABLE t(id INTEGER PRIMARY KEY)", ""), 0)
-		n, out := f.query(ctx, hs, "SELECT synchronous AS s FROM pragma_synchronous", "", dbDstCap)
-		if n <= 0 || out != tc.want {
-			t.Errorf("%s: synchronous = %d %q (%s), want %s", tc.id, n, out, f.lastError(hs), tc.want)
+		if o := hs.dbOptions(); o.KeepYears != tc.want || !o.NoMigrate {
+			t.Errorf("%s: dbOptions KeepYears = %d NoMigrate = %v, want %d true", tc.id, o.KeepYears, o.NoMigrate, tc.want)
 		}
 	}
 }

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/universaltill/universal-till/internal/data"
 )
 
 // ADR-0129 §2/§3 (ut-docs#3176): `provides` and `markets` are closed-set,
@@ -160,5 +162,27 @@ func TestVerifyManifest_RefusesUnknownProvidesAndBadMarkets(t *testing.T) {
 	}
 	if _, err := mv.VerifyManifest(p); err != nil {
 		t.Fatalf("valid provides/markets refused: %v", err)
+	}
+}
+
+// The legacy shim (internal/data, ADR-0129 §5.4) spells its capabilities as
+// plain strings because data cannot import plugins. This pins them to the
+// closed set so they cannot drift.
+func TestLegacyProvidesMatchCapabilityConstants(t *testing.T) {
+	for id, want := range map[string]string{
+		"com.universaltill.tax-de":         CapabilityFiscalRegister,
+		"com.universaltill.tax-tr":         CapabilityFiscalDevice,
+		"com.universaltill.integration-ai": CapabilityAI,
+	} {
+		got := data.EffectiveProvides(id, nil)
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("EffectiveProvides(%s) = %v, want [%s]", id, got, want)
+		}
+		if !IsKnownCapability(want) {
+			t.Errorf("%s is not in the closed set", want)
+		}
+	}
+	if got := data.EffectiveProvides("com.example.other", nil); len(got) != 0 {
+		t.Errorf("EffectiveProvides(com.example.other) = %v, want none", got)
 	}
 }
