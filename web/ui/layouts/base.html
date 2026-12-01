@@ -3,7 +3,7 @@
 {{- /* ADR-0119 (ut-docs#2859): the ONE effects-level gate -- exactly one
      fx-full|fx-balanced|fx-light class, the resolved level (never auto).
      Core CSS/JS and theme/layout plugins gate costly paint and motion on it. */}}
-<html lang="{{ locale }}" dir="{{ dir }}" class="fx-{{ fxlevel }}" style="--ui-scale: {{ uiscale }}"{{ if browserprintoff }} data-browser-print="off"{{ end }}>
+<html lang="{{ locale }}" dir="{{ dir }}" class="fx-{{ fxlevel }}" style="--ui-scale: {{ uiscale }}"{{ if browserprintoff }} data-browser-print="off"{{ end }}{{ if zoomext }} data-zoom-ext="on"{{ end }}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -1692,7 +1692,7 @@
          Closes by hiding (✕ or Esc inside it), never removing, so a
          running plugin job keeps polling and the view can be shown again.
          data-ut-no-scrim: the sale underneath stays usable (ut-docs#2873). */}}
-    <section id="plugin-overlay" class="plugin-overlay" data-testid="plugin-overlay" data-ut-no-scrim
+    <section id="plugin-overlay" class="plugin-overlay" data-testid="plugin-overlay" data-ut-no-scrim data-ut-overlay
              role="dialog" aria-modal="false" aria-labelledby="plugin-overlay-title" hidden>
       <div class="plugin-overlay-head">
         <h2 id="plugin-overlay-title"></h2>

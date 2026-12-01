@@ -23,11 +23,11 @@
   <p>{{ T "bluetoothdevices.ios_no_printers" }}</p>
 </div>
 {{ else if .unavailable }}
-<p class="tag warn" data-testid="bluetooth-unavailable">{{ T "bluetoothdevices.bluez_unavailable" }}</p>
+<p class="tag warn" id="bt-state-notice" data-testid="bluetooth-unavailable">{{ T "bluetoothdevices.bluez_unavailable" }}</p>
 {{ else if .accessDenied }}
-<p class="tag warn" data-testid="bluetooth-access-denied">{{ T "bluetoothdevices.access_denied" }}</p>
+<p class="tag warn" id="bt-state-notice" data-testid="bluetooth-access-denied">{{ T "bluetoothdevices.access_denied" }}</p>
 {{ else if .unsupported }}
-<p class="tag warn" data-testid="bluetooth-unsupported">{{ T "bluetoothdevices.platform_unsupported" }}</p>
+<p class="tag warn" id="bt-state-notice" data-testid="bluetooth-unsupported">{{ T "bluetoothdevices.platform_unsupported" }}</p>
 {{ else if .adapterOff }}
 {{/* ut-docs#1751: the two states below are the ones the person standing at
      the till can clear themselves, so unlike the notices above they carry
@@ -36,13 +36,13 @@
      from any browser on the LAN (a satellite station, a manager's laptop),
      where a system prompt cannot be raised at all and a live-looking button
      that does nothing would be worse than no button. */}}
-<div class="tag warn bt-notice" data-testid="bluetooth-adapter-off">
+<div class="tag warn bt-notice" id="bt-state-notice" data-testid="bluetooth-adapter-off">
   <span>{{ T "bluetoothdevices.adapter_off" }}</span>
   <button type="button" id="bt-enable-btn" data-testid="bt-enable-btn" class="btn primary bt-native-action" hidden>{{ T "bluetoothdevices.adapter_off_action" }}</button>
   <span class="muted bt-native-hint">{{ T "bluetoothdevices.native_action_hint" }}</span>
 </div>
 {{ else if .permissionRequired }}
-<div class="tag warn bt-notice" data-testid="bluetooth-permission-required">
+<div class="tag warn bt-notice" id="bt-state-notice" data-testid="bluetooth-permission-required">
   <span>{{ T "bluetoothdevices.permission_required" }}</span>
   <button type="button" id="bt-permission-btn" data-testid="bt-permission-btn" class="btn primary bt-native-action" hidden>{{ T "bluetoothdevices.permission_required_action" }}</button>
   <span class="muted bt-native-hint">{{ T "bluetoothdevices.native_action_hint" }}</span>
@@ -59,57 +59,81 @@
 </style>
 
 {{ if not .ios }}
-<div class="users-layout" id="bt-layout">
+{{/* ut-docs#7497: the list/edit dialog standard
+     (ut-docs/reference/list-and-dialog-pattern.md). Pairing is the create
+     mode of #bt-dialog (scan + Pair); a paired device opens the same dialog
+     in edit mode, whose one action is Forget. #bt-layout stays the
+     never-replaced wrapper every click listener below is delegated from. */}}
+{{ $degraded := or .unavailable .accessDenied .unsupported .adapterOff .permissionRequired }}
+{{ $why := "" }}{{ if $degraded }}{{ $why = "bt-state-notice" }}{{ end }}
+<div id="bt-layout">
+  {{ template "list_header" (dict
+       "searchID"        "bt-search"
+       "searchLabelKey"  "bluetoothdevices.search_placeholder"
+       "filterTarget"    "#bt-table .bt-row"
+       "emptyTarget"     "#bt-no-results"
+       "newID"           "bt-new"
+       "newLabelKey"     "bluetoothdevices.new"
+       "dialogID"        "bt-dialog"
+       "newDisabled"     $degraded
+       "newDescribedBy"  $why) }}
+
   {{/* ut-docs#2762: Pair and Forget refresh only this card
-       (UT.refreshRegion, app.js), not the whole page. */}}
-  <div class="card users-list" id="bt-paired" data-ut-refresh="#bt-paired">
-    <h3>{{ T "bluetoothdevices.paired_heading" }}</h3>
+       (UT.refreshRegion, app.js), not the whole page. The dialog is OUTSIDE
+       it, so a refresh can never replace an open dialog. */}}
+  <div class="card list-card" id="bt-paired" data-ut-refresh="#bt-paired">
     {{/* The only error is a failed paired-list read, so it lives inside
          the card that a refresh re-renders (ut-docs#2762 review F1). */}}
     {{ if .errKey }}<p class="login-error" role="alert">{{ T .errKey }}</p>{{ end }}
     {{ if not .devices }}
-    <p class="muted" data-testid="bt-paired-list">{{ T "bluetoothdevices.none_paired" }}</p>
+    {{/* The + is dead while a notice above explains why (ux.md FIX 3), so
+         "tap +" is only said when it works. */}}
+    <p class="muted" data-testid="bt-paired-list">{{ if $degraded }}{{ T "bluetoothdevices.none_paired" }}{{ else }}{{ T "bluetoothdevices.none_paired_tap_plus" }}{{ end }}</p>
     {{ else }}
-    <table class="table" data-testid="bt-paired-list">
+    <span id="bt-row-edit-hint" class="visually-hidden" hidden>{{ T "common.edit" }}</span>
+    <div class="list-scroll">
+    <table class="table" id="bt-table" data-testid="bt-paired-list">
       <thead>
         <tr>
           <th>{{ T "bluetoothdevices.col.name" }}</th>
           <th>{{ T "bluetoothdevices.col.address" }}</th>
           <th>{{ T "bluetoothdevices.col.status" }}</th>
-          <th></th>
         </tr>
       </thead>
       <tbody>
         {{ range .devices }}
-        <tr data-address="{{ .Address }}">
-          <td>{{ if .Name }}{{ .Name }}{{ else }}<span class="muted">{{ T "bluetoothdevices.generic_name" }}</span>{{ end }}</td>
+        {{ $status := "" }}{{ if .Connected }}{{ $status = T "bluetoothdevices.connected" }}{{ else }}{{ $status = T "bluetoothdevices.disconnected" }}{{ end }}
+        {{ $name := "" }}{{ if .Name }}{{ $name = .Name }}{{ else }}{{ $name = T "bluetoothdevices.generic_name" }}{{ end }}
+        <tr class="bt-row" data-address="{{ .Address }}"
+            data-record-open="bt-dialog"
+            data-record-action="/api/bluetooth-devices/forget"
+            data-field-name="{{ $name }}"
+            data-field-address="{{ .Address }}"
+            data-field-status="{{ $status }}">
+          <td><button type="button" class="record-row-open" data-record-edit aria-describedby="bt-row-edit-hint"><span class="record-row-name">{{ if .Name }}{{ .Name }}{{ else }}<span class="muted">{{ T "bluetoothdevices.generic_name" }}</span>{{ end }}</span></button></td>
           {{/* A Bluetooth address is LTR machine text whatever the page direction. */}}
           <td dir="ltr" class="muted">{{ .Address }}</td>
           <td>{{ if .Connected }}<span class="tag">{{ T "bluetoothdevices.connected" }}</span>{{ else }}<span class="muted">{{ T "bluetoothdevices.disconnected" }}</span>{{ end }}</td>
-          <td class="users-actions">
-            <button type="button" class="btn secondary bt-forget-btn" data-address="{{ .Address }}">{{ T "bluetoothdevices.forget_button" }}</button>
-          </td>
         </tr>
         {{ end }}
+        <tr id="bt-no-results" class="list-empty-row" hidden>
+          <td colspan="3">{{ T "common.no_results" }}</td>
+        </tr>
       </tbody>
     </table>
+    </div>
     {{ end }}
     <div id="bt-paired-msg" class="muted" aria-live="polite" style="min-height:1.2rem"></div>
   </div>
 
-  <div class="card users-form">
-    <h3>{{ T "bluetoothdevices.candidates_heading" }}</h3>
-    <p class="muted">{{ T "bluetoothdevices.scan_help" }}</p>
-    {{/* Bounded per-click scan (ut-docs#76, same shape as kitchen-stations'
-         discover-printers): candidates are only OFFERED — a device is
-         paired solely by the manager clicking Pair on it below. Disabled
-         outright when the notice above says there is no Bluetooth to scan
-         with. See the script block at the end of this file. */}}
-    <button id="bt-scan-btn" type="button" class="btn primary" style="width:100%" {{ if or .unavailable .accessDenied .unsupported .adapterOff .permissionRequired }}disabled{{ end }}>{{ T "bluetoothdevices.scan_button" }}</button>
-    <div id="bt-scan-msg" class="muted" aria-live="polite" style="min-height:1.2rem; margin-block-start:.5rem"></div>
-    <div id="bt-scan-results"></div>
-    <p class="muted" style="margin-block-start:.5rem">{{ T "bluetoothdevices.candidates_help" }}</p>
-  </div>
+  {{ template "record_dialog" (dict
+       "id"             "bt-dialog"
+       "formID"         "bt-device-form"
+       "createTitleKey" "bluetoothdevices.new"
+       "editTitleKey"   "bluetoothdevices.device_title"
+       "createAction"   "/api/bluetooth-devices/pair"
+       "saveMode"       "none"
+       "root"           .) }}
 </div>
 
 <script>
@@ -142,7 +166,9 @@
     adapterOff: "{{ T "bluetoothdevices.adapter_off" }}",
     permissionRequired: "{{ T "bluetoothdevices.permission_required" }}",
     forgetUnsupported: "{{ T "bluetoothdevices.forget_unsupported" }}",
-    forgetUnsupportedAction: "{{ T "bluetoothdevices.forget_unsupported_action" }}"
+    forgetUnsupportedAction: "{{ T "bluetoothdevices.forget_unsupported_action" }}",
+    forgetButton: "{{ T "bluetoothdevices.forget_button" }}",
+    forgetConfirm: "{{ T "bluetoothdevices.forget_confirm" }}"
   };
   // error.code (bluetooth_devices_page.go's apiError) → what the manager reads.
   function messageFor(code, fallback) {
@@ -208,17 +234,50 @@
     container.appendChild(b);
   }
 
+  var dialog = document.getElementById('bt-dialog');
   var scanBtn = document.getElementById('bt-scan-btn');
-  var scanMsg = document.getElementById('bt-scan-msg');
   var scanOut = document.getElementById('bt-scan-results');
+  var pairSection = document.getElementById('bt-pair-section');
+  var deviceSection = document.getElementById('bt-device-section');
+  var fallbackBox = document.getElementById('bt-forget-fallback');
+  var forgetBtn = dialog ? dialog.querySelector('[data-bt-forget]') : null;
+  var scanDisabledAtLoad = !!(scanBtn && scanBtn.disabled);
+  // Status text (scanning / pairing / paired / errors) goes to the dialog's
+  // own live region; the page-level #bt-paired-msg only carries the Forget
+  // confirmation, which outlives the closed dialog.
+  function dialogMsg() { return document.getElementById('bt-dialog-msg'); }
+  function say(text) { var m = dialogMsg(); if (m) m.textContent = text; }
   // Looked up on each use: the paired card, this message included, is
   // replaced by every refresh.
   function pairedMsg() { return document.getElementById('bt-paired-msg'); }
   // Refresh the paired card. Its message (id + aria-live) is carried over
   // by UT.refreshRegion, so a confirmation stays readable.
-  function refreshPaired() { UT.refreshRegion(pairedMsg()); }
+  function refreshPaired() { return UT.refreshRegion(pairedMsg()); }
 
-  function renderCandidates(list) {
+  // A scan or pair answer that arrives after the dialog was closed (or
+  // re-opened) must never be written into a later open: every open and every
+  // close bumps the generation, and a callback acts on the UI only while its
+  // own generation is still current.
+  var gen = 0;
+  var pendingRefresh = false;
+  var forgetAddress = '';
+  var lastOpener = null;
+
+  // The list refreshes only while the dialog is CLOSED: a pair that succeeded
+  // sets pendingRefresh, and the dialog's close event (or a late answer after
+  // close) flushes it once. No polling.
+  function flushRefresh() {
+    if (!pendingRefresh || (dialog && dialog.open)) return;
+    pendingRefresh = false;
+    refreshPaired();
+  }
+
+  function setPairBusy(busy) {
+    if (scanBtn) scanBtn.disabled = busy || scanDisabledAtLoad;
+    Array.prototype.forEach.call(scanOut.querySelectorAll('button'), function (b) { b.disabled = busy; });
+  }
+
+  function renderCandidates(list, myGen) {
     scanOut.innerHTML = '';
     var ul = document.createElement('ul');
     ul.style.listStyle = 'none';
@@ -226,6 +285,7 @@
     ul.style.margin = '.4rem 0';
     list.forEach(function (dev) {
       var li = document.createElement('li');
+      li.style.minBlockSize = '2.75rem';
       li.style.padding = '.3rem 0';
       li.style.display = 'flex';
       li.style.flexWrap = 'wrap';
@@ -241,23 +301,30 @@
       pair.className = 'btn secondary';
       pair.textContent = T.pairButton;
       pair.addEventListener('click', function () {
-        pair.disabled = true;
-        scanMsg.textContent = T.pairing;
+        setPairBusy(true);
+        say(T.pairing);
         post('/api/bluetooth-devices/pair', dev.address)
           .then(function (j) {
             if (!j) return;
+            var live = myGen === gen;
             if (j.error) {
-              pair.disabled = false;
-              scanMsg.textContent = messageFor(j.error.code, T.pairError);
+              if (live) { setPairBusy(false); say(messageFor(j.error.code, T.pairError)); }
               return;
             }
-            scanMsg.textContent = T.pairedConfirm;
-            // The device is paired now, so it is no longer a candidate.
-            li.remove();
+            // The device is paired now: the list needs a re-read, once, when
+            // the dialog is closed (immediately if it already is).
+            pendingRefresh = true;
             pairedMsg().textContent = '';
-            refreshPaired();
+            if (live) {
+              // Stays open so a second device can be paired from the same scan.
+              li.remove();
+              setPairBusy(false);
+              say(T.pairedConfirm);
+            } else {
+              flushRefresh();
+            }
           })
-          .catch(function () { pair.disabled = false; scanMsg.textContent = T.pairError; });
+          .catch(function () { if (myGen === gen) { setPairBusy(false); say(T.pairError); } });
       });
       li.appendChild(label);
       li.appendChild(pair);
@@ -268,8 +335,10 @@
 
   if (scanBtn) {
     scanBtn.addEventListener('click', function () {
+      var myGen = gen;
       scanBtn.disabled = true;
-      scanMsg.textContent = T.scanning;
+      say(T.scanning);
+      scanOut.setAttribute('aria-busy', 'true');
       scanOut.innerHTML = '';
       fetch('/api/bluetooth-devices/scan', { method: 'POST' })
         .then(function (r) {
@@ -278,40 +347,127 @@
           return r.json();
         })
         .then(function (j) {
-          if (!j) return;
-          scanBtn.disabled = false;
-          if (j.error) { scanMsg.textContent = messageFor(j.error.code, T.scanError); return; }
+          if (!j || myGen !== gen) return;
+          scanOut.removeAttribute('aria-busy');
+          scanBtn.disabled = scanDisabledAtLoad;
+          if (j.error) { say(messageFor(j.error.code, T.scanError)); return; }
           var list = (j.data && j.data.devices) || [];
-          if (!list.length) { scanMsg.textContent = T.noDevicesFound; return; }
-          scanMsg.textContent = '';
-          renderCandidates(list);
+          if (!list.length) { say(T.noDevicesFound); return; }
+          say('');
+          renderCandidates(list, myGen);
         })
-        .catch(function () { scanBtn.disabled = false; scanMsg.textContent = T.scanError; });
+        .catch(function () {
+          if (myGen !== gen) return;
+          scanOut.removeAttribute('aria-busy');
+          scanBtn.disabled = scanDisabledAtLoad;
+          say(T.scanError);
+        });
     });
   }
 
-  // Delegated from #bt-layout (never replaced): the Forget buttons arrive
-  // with each refreshed #bt-paired card.
-  document.getElementById('bt-layout').addEventListener('click', function (ev) {
-    var btn = ev.target.closest ? ev.target.closest('.bt-forget-btn') : null;
-    if (!btn || btn.disabled) return;
-    btn.disabled = true;
-    pairedMsg().textContent = T.forgetting;
-    post('/api/bluetooth-devices/forget', btn.getAttribute('data-address'))
-      .then(function (j) {
-        if (!j) return;
-        if (j.error) {
-          btn.disabled = false;
-          pairedMsg().textContent = messageFor(j.error.code, T.forgetError);
-          if (j.error.code === 'bluetooth_forget_unsupported') { offerBluetoothSettings(pairedMsg()); }
-          return;
-        }
-        pairedMsg().textContent = T.forgottenConfirm;
-        refreshPaired();
-      })
-      .catch(function () { btn.disabled = false; pairedMsg().textContent = T.forgetError; });
-  });
+  if (dialog) {
+    // Create mode = pair (scan), edit mode = the device (Forget). Fires
+    // before record-dialog.js takes its snapshot and focuses Close.
+    dialog.addEventListener('record-dialog:open', function (ev) {
+      gen++;
+      var edit = ev.detail && ev.detail.mode === 'edit';
+      forgetAddress = edit && ev.detail.row ? (ev.detail.row.getAttribute('data-address') || '') : '';
+      pairSection.hidden = edit;
+      deviceSection.hidden = !edit;
+      scanOut.innerHTML = '';
+      scanOut.removeAttribute('aria-busy');
+      fallbackBox.innerHTML = '';
+      if (scanBtn) scanBtn.disabled = scanDisabledAtLoad;
+      if (forgetBtn) forgetBtn.disabled = false;
+    });
+    dialog.addEventListener('close', function () { gen++; flushRefresh(); });
+    // The form is outputs + buttons only: never a submit.
+    var f = document.getElementById('bt-device-form');
+    if (f) f.addEventListener('submit', function (ev) { ev.preventDefault(); });
+
+    if (forgetBtn) {
+      forgetBtn.addEventListener('click', function () {
+        if (!forgetAddress || forgetBtn.disabled) return;
+        var myGen = gen;
+        var address = forgetAddress;
+        UT.confirm(T.forgetConfirm, { opener: forgetBtn, ok: T.forgetButton }).then(function (yes) {
+          if (yes !== true || myGen !== gen) return;
+          forgetBtn.disabled = true;
+          say(T.forgetting);
+          post('/api/bluetooth-devices/forget', address)
+            .then(function (j) {
+              if (!j || myGen !== gen) return;
+              if (j.error) {
+                forgetBtn.disabled = false;
+                say(messageFor(j.error.code, T.forgetError));
+                if (j.error.code === 'bluetooth_forget_unsupported') { offerBluetoothSettings(fallbackBox); }
+                return;
+              }
+              // Close through the dialog's own Close (the form is never
+              // dirty, so the discard guard never asks), then refresh once.
+              var close = dialog.querySelector('.record-dialog-close');
+              if (close) close.click();
+              pairedMsg().textContent = T.forgottenConfirm;
+              refreshPaired();
+            })
+            .catch(function () { if (myGen === gen) { forgetBtn.disabled = false; say(T.forgetError); } });
+        });
+      });
+    }
+  }
+
+  // After a refresh of the paired card: re-apply the search (record-dialog.js
+  // re-filters only on htmx swaps) and, if focus fell to <body> because the
+  // row it was on is gone, put it on New.
+  var layout = document.getElementById('bt-layout');
+  if (layout) {
+    layout.addEventListener('ut:region-refreshed', function () {
+      var q = document.getElementById('bt-search');
+      if (q && q.value) q.dispatchEvent(new Event('input', { bubbles: true }));
+      var a = document.activeElement;
+      if (!a || a === document.body) {
+        var n = document.getElementById('bt-new');
+        if (n && !n.disabled) n.focus();
+      }
+    });
+  }
 })();
 </script>
 {{ end }}
+{{ end }}
+
+{{/* The two slots record_dialog.html owes to this page. */}}
+{{ define "record_dialog_fields" }}
+<form id="bt-device-form" autocomplete="off">
+  {{/* Create mode: pair. Bounded per-click scan (ut-docs#76, same shape as
+       kitchen-stations' discover-printers): candidates are only OFFERED — a
+       device is paired solely by the manager tapping Pair on it. A scan is
+       never started on open: the operator must first put the device in
+       pairing mode, which scan_help says. Disabled outright when the notice
+       on the page says there is no Bluetooth to scan with. */}}
+  <div id="bt-pair-section">
+    <p class="muted">{{ T "bluetoothdevices.scan_help" }}</p>
+    <button id="bt-scan-btn" type="button" class="btn primary" style="width:100%" {{ if or .root.unavailable .root.accessDenied .root.unsupported .root.adapterOff .root.permissionRequired }}disabled{{ end }}>{{ T "bluetoothdevices.scan_button" }}</button>
+    <div id="bt-scan-results" style="margin-block-start:.5rem"></div>
+    <p class="muted" style="margin-block-start:.5rem">{{ T "bluetoothdevices.candidates_help" }}</p>
+  </div>
+  {{/* Edit mode: the device, read-only (prefilled from the row's data-field-*;
+       <output> is a form element, so record-dialog.js's setField fills it). */}}
+  <div id="bt-device-section" hidden>
+    <p><strong><output name="name"></output></strong></p>
+    <p dir="ltr" class="muted"><output name="address"></output></p>
+    <p><output name="status"></output></p>
+    <div id="bt-forget-fallback"></div>
+  </div>
+</form>
+{{ end }}
+
+{{/* Forget = unpair; the device can be paired again, so it is not an
+     erase. A JSON fetch, not a form, so record-dialog.js leaves it alone;
+     the page script asks first (UT.confirm) and does the POST. */}}
+{{ define "record_dialog_destructive" }}
+<button type="button" class="btn secondary btn-icon btn-icon-danger" data-bt-forget
+        aria-label="{{ T "bluetoothdevices.forget_button" }}" title="{{ T "bluetoothdevices.forget_button" }}">
+  <span class="btn-ico" aria-hidden="true">{{ icon "trash-2" }}</span>
+</button>
 {{ end }}

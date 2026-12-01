@@ -28,6 +28,7 @@ import (
 	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/entitlement"
 	"github.com/universaltill/universal-till/internal/fiscal"
+	"github.com/universaltill/universal-till/internal/fxlevel"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
@@ -4143,6 +4144,10 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			// to "top" for anything not one of the four valid values, so no
 			// extra validation is needed here.
 			httpx.InitOrderTypePromptMode(value)
+		case fxlevel.KeyZoomExtended:
+			// ut-docs#7449: the extended-zoom switch takes effect live, the
+			// same republish the effects level does (base.html data-zoom-ext).
+			httpx.InitZoomExtended(value == "true")
 		}
 		settingsRespondSaved(w, r, elev)
 	})

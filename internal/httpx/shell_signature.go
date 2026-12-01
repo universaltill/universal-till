@@ -86,6 +86,11 @@ func ShellSignature(locale, theme string) string {
 	// opt-in in <head> both follow the effects level.
 	b.WriteString("|fx=")
 	b.WriteString(effectsLevelVal())
+	// ut-docs#7449: <html data-zoom-ext> follows the switch; appended only
+	// while on so the signature is unchanged while it is off.
+	if zoomExtended.Load() {
+		b.WriteString("|zx=1")
+	}
 	b.WriteString("|idle=")
 	b.WriteString(strconv.FormatInt(idleLockSecs.Load(), 10))
 	b.WriteString("|lang=")

@@ -25,6 +25,12 @@
 #      way: base "NO", Release "NO" for UT_READER_MODE and UT_READER_MODE_INFO,
 #      Info.plist UTReaderModeEnabled = $(UT_READER_MODE_INFO), and no file
 #      assigns either to anything but NO.
+#   6. the native share/print sheets switch (UT_NATIVE_SHEETS, ut-docs#7446
+#      and #7453) is pinned the same way: base "NO", Release "NO" for
+#      UT_NATIVE_SHEETS and UT_NATIVE_SHEETS_INFO, Info.plist
+#      UTNativeSheetsEnabled = $(UT_NATIVE_SHEETS_INFO), and no file assigns
+#      either to anything but NO. (No entitlement is involved; the pin keeps
+#      the bridges dark in TestFlight until the owner's device check.)
 #
 # ut-docs#6460 relaxes rule 2 once Apple's distribution grant is recorded.
 #
@@ -123,10 +129,22 @@ reader_on = dig(project, "targets", "UniversalTill", "info", "properties", "UTRe
 if unquote(reader_on) != "$(UT_READER_MODE_INFO)":
     err('ios/project.yml: info.properties.UTReaderModeEnabled must be $(UT_READER_MODE_INFO), the switch Release pins to NO.')
 
+# 6. Native share/print sheets (ut-docs#7446, #7453) are default OFF and never in Release.
+if unquote(base.get("UT_NATIVE_SHEETS")) != "NO":
+    err('ios/project.yml: targets.UniversalTill.settings.base must set UT_NATIVE_SHEETS: "NO" (native sheets default OFF, ut-docs#7446).')
+if unquote(release.get("UT_NATIVE_SHEETS")) != "NO":
+    err('ios/project.yml: the Release config must set UT_NATIVE_SHEETS: "NO" (the sheets stay dark until the owner\'s device check).')
+if unquote(release.get("UT_NATIVE_SHEETS_INFO")) != "NO":
+    err('ios/project.yml: the Release config must set UT_NATIVE_SHEETS_INFO: "NO" (a command-line UT_NATIVE_SHEETS override '
+        'must not switch a Release build on).')
+sheets_on = dig(project, "targets", "UniversalTill", "info", "properties", "UTNativeSheetsEnabled")
+if unquote(sheets_on) != "$(UT_NATIVE_SHEETS_INFO)":
+    err('ios/project.yml: info.properties.UTNativeSheetsEnabled must be $(UT_NATIVE_SHEETS_INFO), the switch Release pins to NO.')
+
 # 3. Nothing a build can run turns the flag on (README documents it). Any
 #    assigned value other than NO counts — YES, or one read from a variable
 #    — except project.yml's own $(UT_TAP_TO_PAY) pass-through.
-turn_on = re.compile(r"""\b(?:UT_TAP_TO_PAY|UT_READER_MODE)(?:_INFO)?\s*[:=]\s*["']?(?!NO\b|\$\(UT_TAP_TO_PAY\)|\$\(UT_READER_MODE\))[^\s"']+""")
+turn_on = re.compile(r"""\b(?:UT_TAP_TO_PAY|UT_READER_MODE|UT_NATIVE_SHEETS)(?:_INFO)?\s*[:=]\s*["']?(?!NO\b|\$\(UT_TAP_TO_PAY\)|\$\(UT_READER_MODE\)|\$\(UT_NATIVE_SHEETS\))[^\s"']+""")
 TOPS = (".github", "ios", "scripts", "Makefile")
 SKIP = {"ios/README.md", "scripts/ci/guard-ios-tap-to-pay-default-off.sh",
         "scripts/ci/guard-ios-tap-to-pay-default-off_test.sh"}
@@ -178,5 +196,5 @@ if os.path.exists(ent):
 
 if fail:
     sys.exit(1)
-print("guard-ios-tap-to-pay-default-off: OK (Tap to Pay and reader mode default OFF; Release never carries the entitlement)")
+print("guard-ios-tap-to-pay-default-off: OK (Tap to Pay, reader mode and native sheets default OFF; Release never carries the entitlement)")
 PY

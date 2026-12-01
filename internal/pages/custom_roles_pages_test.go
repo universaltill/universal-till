@@ -134,11 +134,13 @@ func TestUsersPage_GET_CustomRoleShownByLabelAndOfferedToAdmins(t *testing.T) {
 		t.Fatalf("built-in roles lost their translated label in the list: %s", body)
 	}
 	opt := `<option value="` + roleKeyA + `"`
-	if n := strings.Count(body, opt); n < 2 { // new-user form + at least one row picker
+	if n := strings.Count(body, opt); n < 2 { // new-user form + the dialog's role picker
 		t.Fatalf("admin sees the custom role in %d role pickers, want the new-user form and the row pickers: %s", n, body)
 	}
-	if !regexp.MustCompile(`<option value="` + roleKeyA + `" selected>Shift lead</option>`).MatchString(body) {
-		t.Fatalf("lead-1's row picker doesn't preselect its custom role: %s", body)
+	// ut-docs#7495: the one role picker lives in the record dialog and is
+	// preselected by the page script from the opened row's data-user-role.
+	if !strings.Contains(usersRowTag(body, "lead-1"), `data-user-role="`+roleKeyA+`"`) {
+		t.Fatalf("lead-1's row doesn't carry its custom role for the dialog picker: %s", body)
 	}
 
 	// A manager can only move cashiers to cashier: no custom role offered.

@@ -98,6 +98,7 @@ internal/manual/manual.go: unreachable func: Library.Locales
 internal/manual/manual.go: unreachable func: Library.MissingTranslations
 internal/manual/manual.go: unreachable func: Library.RouteCovered
 internal/netaccess/netaccess.go: unreachable func: ObserveServices
+internal/notify/registry.go: unreachable func: RegisterForTest
 internal/pages/bearer_failures.go: unreachable func: bearerFailureLimiter.locked
 internal/pages/common/deps.go: unreachable func: Deps.WaitForAsyncWork
 internal/pages/eod_method_tax_bands.go: unreachable func: attachEODMethodTaxBands
