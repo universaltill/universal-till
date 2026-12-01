@@ -74,14 +74,6 @@ func ResolveRail(locale string, amendments []uislot.Amendment, demoted func(key 
 	return r
 }
 
-// All is every row: the main ones, then the tucked ones.
-func (r Rail) All() []Section {
-	if len(r.More) == 0 {
-		return r.Sections
-	}
-	return append(append(make([]Section, 0, len(r.Sections)+len(r.More)), r.Sections...), r.More...)
-}
-
 // HasMore reports whether any row is tucked away.
 func (r Rail) HasMore() bool { return len(r.More) > 0 }
 

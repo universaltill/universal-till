@@ -563,7 +563,7 @@
       "sha256": "ec9f782f9e64f651083b250f9aa84c9790ea7b5e3897be413ad27fef06562cbf"
     },
     "internal/pages/itemsnav/itemsnav.go": {
-      "sha256": "f05b35275f24772197d5cdd8c4208dd0c9c762a84eb0836a65781100ed3b5831"
+      "sha256": "c9d11f8fe1462e1dbb1d94c6de1bf4609560c0e1fe6bff6b01bb96c8bdb768d9"
     },
     "internal/pages/itemsnav/render.go": {
       "sha256": "f2b602771bb103aa2fbb63ddcf7b9113ef38eb404755bed5d143499faf4f6d52"

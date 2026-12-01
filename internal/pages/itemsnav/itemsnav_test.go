@@ -83,6 +83,11 @@ func TestResolve_UnrelatedAmendmentKeyIsANoOp(t *testing.T) {
 // ADR-0190 amendment 6 (ut-docs#7429): ResolveRail splits the resolved rows
 // into the main list and the "More item tools" fold-out.
 
+// allRows is every row: the main ones, then the tucked ones.
+func allRows(r Rail) []Section {
+	return append(append([]Section{}, r.Sections...), r.More...)
+}
+
 func hrefs(ss []Section) []string {
 	out := []string{}
 	for _, s := range ss {
@@ -100,7 +105,7 @@ func TestResolveRail_NilPredicateEqualsResolve(t *testing.T) {
 	if rail.More != nil || rail.HasMore() || rail.MoreOpen("/modifiers") {
 		t.Fatalf("nil predicate: More = %+v, want none and never open", rail.More)
 	}
-	if got := len(rail.All()); got != 5 {
+	if got := len(allRows(rail)); got != 5 {
 		t.Fatalf("All() = %d rows, want 5", got)
 	}
 }
@@ -134,7 +139,7 @@ func TestResolveRail_SplitsInResolvedOrder(t *testing.T) {
 	if rail.MoreOpen("/catalog") || rail.MoreOpen("") {
 		t.Error("MoreOpen must be false on a main row and on no row")
 	}
-	if got, want := hrefs(rail.All()), []string{"/catalog", "/categories", "/inventory", "/modifiers", "/catalog/option-sets"}; !reflect.DeepEqual(got, want) {
+	if got, want := hrefs(allRows(rail)), []string{"/catalog", "/categories", "/inventory", "/modifiers", "/catalog/option-sets"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("All() = %v, want %v", got, want)
 	}
 	if got, want := rail.MoreLabel("en"), "More item tools (2)"; got != want {
