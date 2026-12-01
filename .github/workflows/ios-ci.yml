@@ -150,5 +150,6 @@ jobs:
   # no self-hosted runner, no secrets.
   simulator-xcode27:
     runs-on: xcode-27
-    timeout-minutes: 60
+    # Preview image: the 4-device smoke measured 57 min on its first green run.
+    timeout-minutes: 90
     steps: *ios_steps
