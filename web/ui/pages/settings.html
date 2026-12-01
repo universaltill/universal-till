@@ -1972,7 +1972,9 @@
   var entryKey = document.getElementById('export-entry-key');
   var T = {
     pickDatesRequired: "{{ T "settings.data.export.pick_dates_required" }}",
-    downloaded: "{{ T "settings.data.export.downloaded" }}"
+    downloaded: "{{ T "settings.data.export.downloaded" }}",
+    unavailableHere: "{{ T "common.export.unavailable_here" }}",
+    shareFailed: "{{ T "common.export.share_failed" }}"
   };
   btn.addEventListener('click', function () {
     if (!from.value || !to.value) { renderNotice(msg, 'error', T.pickDatesRequired); return; }
@@ -1994,13 +1996,15 @@
       if (cd.indexOf('attachment') !== -1) {
         var m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/.exec(cd);
         var filename = m ? m[1] : 'export.bin';
+        // ut-docs#7446: UT.saveFile starts the download, or hands the file to
+        // the iOS share sheet; the button stays busy until it resolves.
         return r.blob().then(function (blob) {
-          btn.disabled = false; renderNotice(msg, 'success', T.downloaded + ' ' + filename);
-          var url = URL.createObjectURL(blob);
-          var a = document.createElement('a');
-          a.href = url; a.download = filename;
-          document.body.appendChild(a); a.click(); a.remove();
-          URL.revokeObjectURL(url);
+          return UT.saveFile(blob, filename).then(function (res) {
+            btn.disabled = false;
+            if (res === 'saved') renderNotice(msg, 'success', T.downloaded + ' ' + filename);
+            else if (res === 'shared') msg.textContent = '';
+            else renderNotice(msg, 'error', res === 'unavailable' ? T.unavailableHere : T.shareFailed);
+          });
         });
       }
       return r.json().catch(function () { return {}; }).then(function (j) {
@@ -2115,7 +2119,9 @@
   var format = document.getElementById('retention-export-format');
   var T = {
     pickDatesRequired: "{{ T "settings.retention.export_pick_dates_required" }}",
-    downloaded: "{{ T "settings.retention.export_downloaded" }}"
+    downloaded: "{{ T "settings.retention.export_downloaded" }}",
+    unavailableHere: "{{ T "common.export.unavailable_here" }}",
+    shareFailed: "{{ T "common.export.share_failed" }}"
   };
   btn.addEventListener('click', function () {
     if (!from.value || !to.value) { renderNotice(msg, 'error', T.pickDatesRequired); return; }
@@ -2140,12 +2146,12 @@
           var m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/.exec(cd);
           var filename = m ? m[1] : 'report-archive.bin';
           return r.blob().then(function (blob) {
-            btn.disabled = false; renderNotice(msg, 'success', T.downloaded + ' ' + filename);
-            var url = URL.createObjectURL(blob);
-            var a = document.createElement('a');
-            a.href = url; a.download = filename;
-            document.body.appendChild(a); a.click(); a.remove();
-            URL.revokeObjectURL(url);
+            return UT.saveFile(blob, filename).then(function (res) {
+              btn.disabled = false;
+              if (res === 'saved') renderNotice(msg, 'success', T.downloaded + ' ' + filename);
+              else if (res === 'shared') msg.textContent = '';
+              else renderNotice(msg, 'error', res === 'unavailable' ? T.unavailableHere : T.shareFailed);
+            });
           });
         }
         return r.text().then(function (t) {
@@ -3129,6 +3135,34 @@
     if (t && (t.id === 'backup-cloud-slot' || (t.closest && t.closest('#backup-cloud-slot')))) scrollToKeyAsk();
   });
 
+  // ut-docs#7449 (ADR-0122 §4): while display.effects_zoom_extended is on, a
+  // tap on a tree item grows #settings-panel, and a tap on a category tile
+  // grows #settings-shell, from the tapped element (app.js's one zoomPane,
+  // origin recorded on pointerdown). Search typing, the initial load, hash
+  // restore, the back links and browser Back never zoom. A tile is a hash
+  // link, so its zoom runs from the hashchange it causes: the tap stamps
+  // zoomArmed, and a stamp older than 1 s is stale. Off (the default): the
+  // gate below is false and nothing else here runs.
+  var zoomArmed = 0;
+  function zoomGrow(elId) {
+    try {
+      if (!window.UT || !UT.zoomExtOn || !UT.zoomExtOn() || !UT.zoomPane) return;
+      UT.finishZooms();
+      UT.zoomPane(document.getElementById(elId));
+    } catch (e) { /* motion only */ }
+  }
+  function zoomIfArmed(elId) {
+    var fresh = zoomArmed && Date.now() - zoomArmed < 1000;
+    zoomArmed = 0;
+    if (fresh) zoomGrow(elId);
+  }
+  var homeEl = document.getElementById('settings-home');
+  if (homeEl) {
+    homeEl.addEventListener('click', function (ev) {
+      if (ev.target.closest && ev.target.closest('.settings-cat-tile')) zoomArmed = Date.now();
+    }, true);
+  }
+
   function resolveHash() {
     var hash = (location.hash || '').slice(1);
     wantKeyAsk = hash === 'cloud-key-ask';
@@ -3162,10 +3196,12 @@
       var hash = (location.hash || '').slice(1);
       if (hash.indexOf('cat-') === 0 && catLabels[hash.slice(4)] !== undefined) {
         enterView(hash.slice(4), fromEvent);
+        zoomIfArmed('settings-shell');
         return;
       }
       if (hash === 'settings-advanced') {
         enterView(ADVANCED, fromEvent);
+        zoomIfArmed('settings-shell');
         return;
       }
       shell.classList.remove('has-selection');
@@ -3214,6 +3250,7 @@
     // clearing the search shows the list the section belongs to.
     if (hasCategories && !inMode(catForSection(id))) setMode(catForSection(id));
     showSection(id, { updateHash: true, focusPanel: true });
+    zoomGrow('settings-panel');
     var hitIndex = a.getAttribute('data-hit');
     if (hitIndex !== null) revealHit(index[Number(hitIndex)]);
   });

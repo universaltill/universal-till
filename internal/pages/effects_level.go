@@ -54,6 +54,18 @@ func resolveEffectsLevel(ctx context.Context, store *settings.Store) string {
 	return detected
 }
 
+// zoomExtendedSetting reads the per-till display.effects_zoom_extended
+// switch (ut-docs#7449); only the exact value "true" is on, a read error is
+// off (dark by default).
+func zoomExtendedSetting(ctx context.Context, store *settings.Store) bool {
+	v, _, err := store.Get(ctx, fxlevel.KeyZoomExtended)
+	if err != nil {
+		logging.L().Warnf("settings: read %s: %v", fxlevel.KeyZoomExtended, err)
+		return false
+	}
+	return v == "true"
+}
+
 // effectsReasonPart is one reason token put into words on Settings →
 // Display: an i18n key, with Arg for a printf %d when it carries a count.
 type effectsReasonPart struct {

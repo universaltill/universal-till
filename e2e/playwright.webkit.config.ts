@@ -14,6 +14,11 @@ import base, { EXCLUSIVE_SPECS, type WorkerOptions } from './playwright.config';
 
 // "phone" in the file NAME (not the path) is the rule for joining the lane.
 export const WEBKIT_PHONE_SPECS = /[^/\\]*phone[^/\\]*\.spec\.ts$/;
+// The ADR-0122 zoom contract also runs on WebKit (ut-docs#7451): iOS WKWebView
+// and WebKitGTK are where the Web Animations zoom must hold. "-zoom-<n>" in the
+// file NAME joins the lane (page-zoom-2942, tree-pane-zoom-2943, popup-zoom-2944,
+// self-order-popup-zoom-2972, settings-zoom-7449, overlay-zoom-7449).
+export const WEBKIT_ZOOM_SPECS = /[^/\\]*-zoom-\d+\.spec\.ts$/;
 
 export default defineConfig<{}, WorkerOptions>({
   ...base, // timeout, expect, retries, workers, globalSetup, testDir
@@ -25,7 +30,7 @@ export default defineConfig<{}, WorkerOptions>({
   projects: [
     {
       name: 'webkit-phone',
-      testMatch: WEBKIT_PHONE_SPECS,
+      testMatch: [WEBKIT_PHONE_SPECS, WEBKIT_ZOOM_SPECS],
       // Drops the auth-project phone-drawer-* specs (they need the static auth till).
       testIgnore: EXCLUSIVE_SPECS,
       use: {
