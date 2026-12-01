@@ -5,22 +5,33 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"sort"
 	"time"
 
 	"github.com/universaltill/universal-till/internal/cloudnotice"
+	"github.com/universaltill/universal-till/internal/notify"
 )
 
-// Notices the cloud sends to this till (ADR-0176, ut-docs#5366), kept in
-// cloud_notices (migration 096). All SQL for the table lives here. The sell
-// path never reads it; only the bell, inbox, toast and strip do.
+// The till's notifications (ADR-0193, ut-docs#6384), kept in notifications
+// (migration 139; the cloud-only table of migration 096 before it). Rows with source 'cloud_notice' are
+// the notices the cloud sends (ADR-0176, ut-docs#5366); every other source is a
+// row this till raised itself (internal/notify). All SQL for the table lives
+// here. The sell path never reads it; only the bell, inbox, toast and strip do.
+// The cloud methods below are scoped to source = 'cloud_notice' so a local row
+// can never reach the legacy /notices slice or the cloud ack/pull protocol.
 
 // Bounds from ADR-0176 §3. The cloud caps a pull at 20 items, so these are a
 // defence against a bad cloud, not a working limit.
 const (
-	noticeMaxRows  = 100
-	noticeMaxBytes = 256 << 10
+	noticeMaxRows  = notify.MaxRows
+	noticeMaxBytes = notify.MaxBytes
 )
+
+// NotificationsEnabledSettingsKey is the per-till switch for the notification
+// centre (ADR-0193, default off; "notifications." is a PerTillSettingPrefix).
+const NotificationsEnabledSettingsKey = "notifications.enabled"
+
+// cloudOnly scopes a query to the cloud-sent rows.
+const cloudOnly = ` source = 'cloud_notice'`
 
 // noticeTimeLayout is fixed-width so stored timestamps compare as strings.
 // It is valid RFC 3339 UTC, which is what the wire wants for acks.
@@ -66,15 +77,15 @@ type NoticeAck struct {
 	AckedAt     string `json:"acked_at,omitempty"`
 }
 
-// CloudNoticeRepo owns cloud_notices.
-type CloudNoticeRepo struct {
+// NotificationRepo owns the notifications table.
+type NotificationRepo struct {
 	db                *sql.DB
 	maxRows, maxBytes int
 }
 
-// NewCloudNoticeRepo returns the repository.
-func NewCloudNoticeRepo(db *sql.DB) *CloudNoticeRepo {
-	return &CloudNoticeRepo{db: db, maxRows: noticeMaxRows, maxBytes: noticeMaxBytes}
+// NewNotificationRepo returns the repository.
+func NewNotificationRepo(db *sql.DB) *NotificationRepo {
+	return &NotificationRepo{db: db, maxRows: noticeMaxRows, maxBytes: noticeMaxBytes}
 }
 
 const noticeCols = `id, rev, sender_kind, sender_name, severity, lang, title, body, link_json,
@@ -103,13 +114,13 @@ func scanNotice(s noticeScanner) (CloudNotice, error) {
 }
 
 // noticeLive is the WHERE fragment every read shares: started, not expired.
-const noticeLive = ` starts_at <= ? AND expires_at > ?`
+const noticeLive = cloudOnly + ` AND starts_at <= ? AND expires_at > ?`
 
 // Mirror makes the store match the set the cloud listed (ADR-0176 §1.2):
 // ids not in items are deleted, listed ones are inserted or refreshed, an
 // edited revision resets the read/dismissed/toasted marks, expired items are
 // never stored, and the bounds are enforced.
-func (r *CloudNoticeRepo) Mirror(ctx context.Context, items []CloudNotice, now time.Time) error {
+func (r *NotificationRepo) Mirror(ctx context.Context, items []CloudNotice, now time.Time) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("notices mirror: %w", err)
@@ -123,10 +134,10 @@ func (r *CloudNoticeRepo) Mirror(ctx context.Context, items []CloudNotice, now t
 		}
 		keep[it.ID] = true
 		var oldRev int
-		err := tx.QueryRowContext(ctx, `SELECT rev FROM cloud_notices WHERE id = ?`, it.ID).Scan(&oldRev)
+		err := tx.QueryRowContext(ctx, `SELECT rev FROM notifications WHERE id = ? AND source = 'cloud_notice'`, it.ID).Scan(&oldRev)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
-			_, err = tx.ExecContext(ctx, `INSERT INTO cloud_notices
+			_, err = tx.ExecContext(ctx, `INSERT INTO notifications
  (id, rev, sender_kind, sender_name, severity, lang, title, body, link_json, starts_at, expires_at, created_at, received_at)
  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 				it.ID, it.Rev, it.SenderKind, it.SenderName, it.Severity, it.Lang, it.Title, it.Body, it.LinkJSON,
@@ -138,7 +149,7 @@ func (r *CloudNoticeRepo) Mirror(ctx context.Context, items []CloudNotice, now t
 			if it.Rev != oldRev {
 				reset = `, read_at = NULL, dismissed_at = NULL, toasted_at = NULL, reported_at = NULL`
 			}
-			_, err = tx.ExecContext(ctx, `UPDATE cloud_notices SET rev=?, sender_kind=?, sender_name=?, severity=?, lang=?,
+			_, err = tx.ExecContext(ctx, `UPDATE notifications SET rev=?, sender_kind=?, sender_name=?, severity=?, lang=?,
  title=?, body=?, link_json=?, starts_at=?, expires_at=?, created_at=?`+reset+` WHERE id = ?`,
 				it.Rev, it.SenderKind, it.SenderName, it.Severity, it.Lang, it.Title, it.Body, it.LinkJSON,
 				noticeFmt(it.StartsAt), noticeFmt(it.ExpiresAt), noticeFmt(it.CreatedAt), it.ID)
@@ -147,7 +158,7 @@ func (r *CloudNoticeRepo) Mirror(ctx context.Context, items []CloudNotice, now t
 			return fmt.Errorf("notices mirror: %w", err)
 		}
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT id FROM cloud_notices`)
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM notifications WHERE source = 'cloud_notice'`)
 	if err != nil {
 		return fmt.Errorf("notices mirror: %w", err)
 	}
@@ -168,99 +179,35 @@ func (r *CloudNoticeRepo) Mirror(ctx context.Context, items []CloudNotice, now t
 	}
 	_ = rows.Close()
 	for _, id := range drop {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM cloud_notices WHERE id = ?`, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM notifications WHERE id = ?`, id); err != nil {
 			return fmt.Errorf("notices mirror: %w", err)
 		}
 	}
-	if err := r.evict(ctx, tx, now); err != nil {
+	if _, err := r.evict(ctx, tx, now, "", 0, r.maxRows, r.maxBytes); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-// evict enforces the row and byte caps: oldest read first, then oldest
-// expired, then oldest unread non-critical; an unread critical goes last.
-func (r *CloudNoticeRepo) evict(ctx context.Context, tx *sql.Tx, now time.Time) error {
-	type cand struct {
-		id      string
-		size    int
-		rank    int
-		created string
-	}
-	// length(CAST(x AS BLOB)) counts bytes; length(x) on TEXT counts
-	// characters, which would let a four-byte-per-rune body take 4x the
-	// budget (ADR-0176 §3 is a byte bound).
-	rows, err := tx.QueryContext(ctx, `SELECT id, length(CAST(title AS BLOB))+length(CAST(body AS BLOB))+length(CAST(link_json AS BLOB))+length(CAST(sender_name AS BLOB)),
- severity, (read_at IS NOT NULL OR dismissed_at IS NOT NULL), expires_at <= ?, created_at FROM cloud_notices`, noticeFmt(now))
-	if err != nil {
-		return fmt.Errorf("notices evict: %w", err)
-	}
-	var cs []cand
-	total := 0
-	for rows.Next() {
-		var c cand
-		var sev string
-		var read, expired bool
-		if err := rows.Scan(&c.id, &c.size, &sev, &read, &expired, &c.created); err != nil {
-			_ = rows.Close()
-			return err
-		}
-		switch {
-		case read:
-			c.rank = 0
-		case expired:
-			c.rank = 1
-		case sev != cloudnotice.Critical:
-			c.rank = 2
-		default:
-			c.rank = 3
-		}
-		total += c.size
-		cs = append(cs, c)
-	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return err
-	}
-	_ = rows.Close()
-	if len(cs) <= r.maxRows && total <= r.maxBytes {
-		return nil
-	}
-	sort.Slice(cs, func(i, j int) bool {
-		if cs[i].rank != cs[j].rank {
-			return cs[i].rank < cs[j].rank
-		}
-		return cs[i].created < cs[j].created
-	})
-	for len(cs) > 0 && (len(cs) > r.maxRows || total > r.maxBytes) {
-		c := cs[0]
-		if _, err := tx.ExecContext(ctx, `DELETE FROM cloud_notices WHERE id = ?`, c.id); err != nil {
-			return fmt.Errorf("notices evict: %w", err)
-		}
-		cs = cs[1:]
-		total -= c.size
-	}
-	return nil
-}
-
 // PurgeExpired deletes rows past expires_at (ADR-0176 §3 local erasure).
-func (r *CloudNoticeRepo) PurgeExpired(ctx context.Context, now time.Time) (int64, error) {
-	res, err := r.db.ExecContext(ctx, `DELETE FROM cloud_notices WHERE expires_at <= ?`, noticeFmt(now))
+func (r *NotificationRepo) PurgeExpired(ctx context.Context, now time.Time) (int64, error) {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM notifications WHERE source = 'cloud_notice' AND expires_at <= ?`, noticeFmt(now))
 	if err != nil {
 		return 0, fmt.Errorf("notices purge: %w", err)
 	}
 	return res.RowsAffected()
 }
 
-// Reset empties the store (the setting being turned off, a reset).
-func (r *CloudNoticeRepo) Reset(ctx context.Context) error {
-	_, err := r.db.ExecContext(ctx, `DELETE FROM cloud_notices`)
+// ResetCloud empties the cloud-sent rows (the pull setting being turned off,
+// a reset); rows this till raised itself are kept.
+func (r *NotificationRepo) ResetCloud(ctx context.Context) error {
+	_, err := r.db.ExecContext(ctx, `DELETE FROM notifications WHERE source = 'cloud_notice'`)
 	return err
 }
 
 // Pairs returns the held id:rev pairs for the request's have hash.
-func (r *CloudNoticeRepo) Pairs(ctx context.Context) ([]cloudnotice.Pair, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT id, rev FROM cloud_notices`)
+func (r *NotificationRepo) Pairs(ctx context.Context) ([]cloudnotice.Pair, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT id, rev FROM notifications WHERE source = 'cloud_notice'`)
 	if err != nil {
 		return nil, err
 	}
@@ -276,7 +223,7 @@ func (r *CloudNoticeRepo) Pairs(ctx context.Context) ([]cloudnotice.Pair, error)
 	return out, rows.Err()
 }
 
-func (r *CloudNoticeRepo) query(ctx context.Context, q string, args ...any) ([]CloudNotice, error) {
+func (r *NotificationRepo) query(ctx context.Context, q string, args ...any) ([]CloudNotice, error) {
 	rows, err := r.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
@@ -293,9 +240,9 @@ func (r *CloudNoticeRepo) query(ctx context.Context, q string, args ...any) ([]C
 	return out, rows.Err()
 }
 
-// List returns live notices for the inbox, critical first then newest first.
-func (r *CloudNoticeRepo) List(ctx context.Context, now time.Time, tab NoticeTab) ([]CloudNotice, error) {
-	q := `SELECT ` + noticeCols + ` FROM cloud_notices WHERE` + noticeLive
+// CloudList returns live cloud notices for the legacy inbox, critical first then newest first.
+func (r *NotificationRepo) CloudList(ctx context.Context, now time.Time, tab NoticeTab) ([]CloudNotice, error) {
+	q := `SELECT ` + noticeCols + ` FROM notifications WHERE` + noticeLive
 	if tab == NoticeUnread {
 		q += ` AND read_at IS NULL AND dismissed_at IS NULL`
 	}
@@ -304,37 +251,37 @@ func (r *CloudNoticeRepo) List(ctx context.Context, now time.Time, tab NoticeTab
 	return r.query(ctx, q, ts, ts)
 }
 
-// Get returns one notice by id.
-func (r *CloudNoticeRepo) Get(ctx context.Context, id string) (CloudNotice, bool, error) {
-	n, err := scanNotice(r.db.QueryRowContext(ctx, `SELECT `+noticeCols+` FROM cloud_notices WHERE id = ?`, id))
+// CloudGet returns one cloud notice by id.
+func (r *NotificationRepo) CloudGet(ctx context.Context, id string) (CloudNotice, bool, error) {
+	n, err := scanNotice(r.db.QueryRowContext(ctx, `SELECT `+noticeCols+` FROM notifications WHERE source = 'cloud_notice' AND id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return n, false, nil
 	}
 	return n, err == nil, err
 }
 
-// UnreadCount counts unread live notices and whether any is critical.
-func (r *CloudNoticeRepo) UnreadCount(ctx context.Context, now time.Time) (int, bool, error) {
+// CloudUnreadCount counts unread live notices and whether any is critical.
+func (r *NotificationRepo) CloudUnreadCount(ctx context.Context, now time.Time) (int, bool, error) {
 	ts := noticeFmt(now)
 	var n, crit int
-	err := r.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(severity = 'critical'),0) FROM cloud_notices
+	err := r.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(severity = 'critical'),0) FROM notifications
  WHERE`+noticeLive+` AND read_at IS NULL AND dismissed_at IS NULL`, ts, ts).Scan(&n, &crit)
 	return n, crit > 0, err
 }
 
 // Strip returns the unacknowledged critical platform notices (the sticky
 // in-flow strip, ADR-0176 §6/§7); a partner critical can never strip.
-func (r *CloudNoticeRepo) Strip(ctx context.Context, now time.Time) ([]CloudNotice, error) {
+func (r *NotificationRepo) Strip(ctx context.Context, now time.Time) ([]CloudNotice, error) {
 	ts := noticeFmt(now)
-	return r.query(ctx, `SELECT `+noticeCols+` FROM cloud_notices WHERE`+noticeLive+
+	return r.query(ctx, `SELECT `+noticeCols+` FROM notifications WHERE`+noticeLive+
 		` AND severity = 'critical' AND sender_kind = 'platform' AND acked_at IS NULL ORDER BY created_at DESC, id`, ts, ts)
 }
 
 // NextToast returns the next important notice not yet shown as a toast and
 // not read or dismissed.
-func (r *CloudNoticeRepo) NextToast(ctx context.Context, now time.Time) (CloudNotice, bool, error) {
+func (r *NotificationRepo) NextToast(ctx context.Context, now time.Time) (CloudNotice, bool, error) {
 	ts := noticeFmt(now)
-	n, err := scanNotice(r.db.QueryRowContext(ctx, `SELECT `+noticeCols+` FROM cloud_notices WHERE`+noticeLive+
+	n, err := scanNotice(r.db.QueryRowContext(ctx, `SELECT `+noticeCols+` FROM notifications WHERE`+noticeLive+
 		` AND severity = 'important' AND toasted_at IS NULL AND read_at IS NULL AND dismissed_at IS NULL
  ORDER BY created_at DESC, id LIMIT 1`, ts, ts))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -344,29 +291,29 @@ func (r *CloudNoticeRepo) NextToast(ctx context.Context, now time.Time) (CloudNo
 }
 
 // mark sets one of four constant columns once.
-func (r *CloudNoticeRepo) mark(ctx context.Context, col, id string, at time.Time) error {
-	_, err := r.db.ExecContext(ctx, `UPDATE cloud_notices SET `+col+` = COALESCE(`+col+`, ?) WHERE id = ?`, noticeFmt(at), id)
+func (r *NotificationRepo) mark(ctx context.Context, col, id string, at time.Time) error {
+	_, err := r.db.ExecContext(ctx, `UPDATE notifications SET `+col+` = COALESCE(`+col+`, ?) WHERE id = ?`, noticeFmt(at), id)
 	return err
 }
 
 // MarkRead sets read_at once.
-func (r *CloudNoticeRepo) MarkRead(ctx context.Context, id string, at time.Time) error {
+func (r *NotificationRepo) MarkRead(ctx context.Context, id string, at time.Time) error {
 	return r.mark(ctx, "read_at", id, at)
 }
 
 // MarkToasted remembers the toast for this id+rev was shown.
-func (r *CloudNoticeRepo) MarkToasted(ctx context.Context, id string, at time.Time) error {
+func (r *NotificationRepo) MarkToasted(ctx context.Context, id string, at time.Time) error {
 	return r.mark(ctx, "toasted_at", id, at)
 }
 
 // Dismiss sets dismissed_at once (the notice stays in All).
-func (r *CloudNoticeRepo) Dismiss(ctx context.Context, id string, at time.Time) error {
+func (r *NotificationRepo) Dismiss(ctx context.Context, id string, at time.Time) error {
 	return r.mark(ctx, "dismissed_at", id, at)
 }
 
 // Acknowledge sets acked_at on a critical notice. It does not mark it read.
-func (r *CloudNoticeRepo) Acknowledge(ctx context.Context, id string, at time.Time) error {
-	res, err := r.db.ExecContext(ctx, `UPDATE cloud_notices SET acked_at = COALESCE(acked_at, ?) WHERE id = ? AND severity = 'critical'`, noticeFmt(at), id)
+func (r *NotificationRepo) Acknowledge(ctx context.Context, id string, at time.Time) error {
+	res, err := r.db.ExecContext(ctx, `UPDATE notifications SET acked_at = COALESCE(acked_at, ?) WHERE id = ? AND severity = 'critical'`, noticeFmt(at), id)
 	if err != nil {
 		return err
 	}
@@ -378,9 +325,9 @@ func (r *CloudNoticeRepo) Acknowledge(ctx context.Context, id string, at time.Ti
 
 // PendingAcks returns up to limit acks not yet reported: a row never
 // reported (carries delivered_at) or one with a mark newer than its report.
-func (r *CloudNoticeRepo) PendingAcks(ctx context.Context, limit int) ([]NoticeAck, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT id, received_at, reported_at, read_at, dismissed_at, acked_at FROM cloud_notices
- WHERE reported_at IS NULL OR COALESCE(read_at,'') > reported_at OR COALESCE(dismissed_at,'') > reported_at OR COALESCE(acked_at,'') > reported_at
+func (r *NotificationRepo) PendingAcks(ctx context.Context, limit int) ([]NoticeAck, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT id, received_at, reported_at, read_at, dismissed_at, acked_at FROM notifications
+ WHERE source = 'cloud_notice' AND (reported_at IS NULL OR COALESCE(read_at,'') > reported_at OR COALESCE(dismissed_at,'') > reported_at OR COALESCE(acked_at,'') > reported_at)
  ORDER BY created_at, id LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
@@ -404,9 +351,9 @@ func (r *CloudNoticeRepo) PendingAcks(ctx context.Context, limit int) ([]NoticeA
 }
 
 // MarkReported stamps the acks as sent.
-func (r *CloudNoticeRepo) MarkReported(ctx context.Context, ids []string, at time.Time) error {
+func (r *NotificationRepo) MarkReported(ctx context.Context, ids []string, at time.Time) error {
 	for _, id := range ids {
-		if _, err := r.db.ExecContext(ctx, `UPDATE cloud_notices SET reported_at = ? WHERE id = ?`, noticeFmt(at), id); err != nil {
+		if _, err := r.db.ExecContext(ctx, `UPDATE notifications SET reported_at = ? WHERE id = ?`, noticeFmt(at), id); err != nil {
 			return err
 		}
 	}

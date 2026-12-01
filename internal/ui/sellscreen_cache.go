@@ -14,6 +14,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
+	"github.com/universaltill/universal-till/internal/notify"
 )
 
 // Sell-screen tile cache (ut-docs#2501). GET /ui/buttons (ButtonsHTTP.List)
@@ -276,6 +277,7 @@ type sellScreenKeyParts struct {
 	Translations string
 	Granted      bool
 	BrowsingMode string
+	Centre       bool // notifications.enabled (ADR-0193): the toast mount differs
 }
 
 // String encodes the parts unambiguously: every field is Go-quoted, so a
@@ -283,7 +285,7 @@ type sellScreenKeyParts struct {
 // another key.
 func (p sellScreenKeyParts) String() string {
 	var b strings.Builder
-	for _, s := range []string{p.Route, p.Param, p.Locale, p.Currency, p.Translations, strconv.FormatBool(p.Granted), p.BrowsingMode} {
+	for _, s := range []string{p.Route, p.Param, p.Locale, p.Currency, p.Translations, strconv.FormatBool(p.Granted), p.BrowsingMode, strconv.FormatBool(p.Centre)} {
 		b.WriteString(strconv.Quote(s))
 		b.WriteByte('|')
 	}
@@ -299,6 +301,7 @@ func (h *ButtonsHTTP) sellScreenKey(route, param string) string {
 		Translations: httpx.TranslationsVersion(),
 		Granted:      h.Granted,
 		BrowsingMode: h.BrowsingMode,
+		Centre:       notify.CenterOn(),
 	}.String()
 }
 
