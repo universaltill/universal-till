@@ -128,6 +128,7 @@ func offsiteKeyUnasked(ctx context.Context, d *common.Deps) bool {
 		return false
 	}
 	svc := offsitebackup.Shared(d.Cfg, d.Db)
+	svc.Uploader.ForgetOtherStore(ctx)
 	if svc.Gate(ctx) != offsitebackup.GateOpen || !svc.HasKey() {
 		return false
 	}

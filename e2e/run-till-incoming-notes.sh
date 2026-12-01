@@ -13,10 +13,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DATA_DIR="$(mktemp -d)"
 FAKE_PORT=8100
 FAKE_PID=""
-TILL_PID=""
 cleanup() {
-  if [ -n "$TILL_PID" ]; then kill "$TILL_PID" 2>/dev/null || true; fi
-  if [ -n "$FAKE_PID" ]; then kill "$FAKE_PID" 2>/dev/null || true; fi
+  # Waited for too: the fake may still read $DATA_DIR. The till itself is stopped
+  # and waited for by ut_e2e_serve before this trap runs (ut-docs#7498).
+  if [ -n "$FAKE_PID" ]; then kill "$FAKE_PID" 2>/dev/null || true; wait "$FAKE_PID" 2>/dev/null || true; fi
   rm -rf "$DATA_DIR"
 }
 trap cleanup EXIT
@@ -61,6 +61,6 @@ go run ./e2e/seed_release_notes
 BIN="$DATA_DIR/.ut-e2e-incoming-notes-bin"
 go build -ldflags "-X github.com/universaltill/universal-till/internal/buildinfo.Version=${RUNNING}" -o "$BIN" "$ROOT"
 cd "$DATA_DIR"
-"$BIN" &
-TILL_PID=$!
-wait "$TILL_PID"
+# shellcheck source=e2e/run-till-lib.sh
+source "$ROOT/e2e/run-till-lib.sh"
+ut_e2e_serve "$BIN"
