@@ -1568,6 +1568,7 @@ var renderFiles = []string{
 	// step) and the Settings/Menu undo banner are included by file name.
 	"ui/partials/shop_type_tiles.html",
 	"ui/partials/shop_type_panel.html",
+	"ui/partials/shop_type_undo_slot.html",
 	"ui/partials/shop_type_undo_banner.html",
 	"ui/partials/template_offer.html",
 	// ut-docs#1060: same reasoning again — GET /ui/settings/window-mode-status's
@@ -1745,7 +1746,8 @@ func RenderPartial(tplPath string, data any) http.HandlerFunc {
 // {{ template }}: RenderPartial parses only the one file otherwise.
 // ut-docs#7173: the live roster's Revoke uses the inline PIN panel.
 var partialDeps = map[string][]string{
-	"ui/partials/tills_roster.html": {"ui/partials/tills_pin_panel.html"},
+	"ui/partials/tills_roster.html":    {"ui/partials/tills_pin_panel.html"},
+	"ui/partials/shop_type_panel.html": {"ui/partials/shop_type_undo_slot.html"},
 }
 
 // RenderContentFragment renders just the "content" define block of a full
