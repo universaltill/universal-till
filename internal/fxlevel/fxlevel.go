@@ -39,6 +39,11 @@ const (
 	KeyDetected    = SettingsPrefix + "detected"
 	KeyReason      = SettingsPrefix + "reason"
 	KeyFingerprint = SettingsPrefix + "fingerprint"
+	// KeyZoomExtended ("true" = on, default off) gates the ADR-0122 §4/§5
+	// zoom on the Settings tree/tiles and the six camera/plugin overlays
+	// (ut-docs#7449). Per-till, never synced; a temporary dark-launch switch,
+	// retired by the PR that turns the motion on for everyone.
+	KeyZoomExtended = SettingsPrefix + "zoom_extended"
 )
 
 // ValidSetting reports whether v is a value display.effects_level may hold.

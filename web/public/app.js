@@ -4199,6 +4199,11 @@ window.utTabBarFade = function (el) {
       UT.trackZoom(anim);
     } catch (e) { el.utZoomAnim = null; el.style.transformOrigin = ''; /* motion only -- the pane is already in place */ }
   }
+  // ut-docs#7449: the Settings tree and category tiles (settings.html) grow
+  // their pane with this same function while display.effects_zoom_extended
+  // is on -- one implementation, never a second.
+  window.UT = window.UT || {};
+  UT.zoomPane = function (el) { if (el && !motionOff()) zoomPane(el); };
 })();
 
 // ut-docs#2282: WHEN/WHERE the sale screen asks the cashier dine-in or

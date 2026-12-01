@@ -682,6 +682,8 @@
   "common.error.outcome_unknown": "The connection dropped before the till replied, so this may or may not have been done. Check before you try again.",
   "common.error.outcome_timeout": "The till did not reply in time, so this may or may not have been done. Check before you try again.",
   "common.error.server": "Something went wrong. Please try again.",
+  "common.export.share_failed": "The file couldn't be shared, so nothing was saved. Try again, or pick a shorter date range.",
+  "common.export.unavailable_here": "Files can't be saved from this app yet. Nothing was exported.",
   "common.loading": "Loading…",
   "common.money.invalid": "Enter the amount in digits, with a dot or a comma before the decimals (for example 3.50 or 3,50).",
   "common.money.invalid_whole": "Enter the amount as a whole number, digits only.",
