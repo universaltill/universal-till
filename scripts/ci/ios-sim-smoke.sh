@@ -133,7 +133,8 @@ sys.exit(1)' "$1")" || return 1
 # The iPhone SE (3rd generation) must exist: it is the 375 pt phone floor.
 se_udid="$(create_device iPhone-SE-3rd-generation ut-smoke-se)" || {
   echo "::error::no available iOS runtime supports iPhone SE (3rd generation) (375 pt phone floor); smallest iPhone types on this image:"
-  xcrun simctl list devicetypes | grep -i 'iPhone' | head -5
+  se_types="$(xcrun simctl list devicetypes | grep -i 'iPhone' || true)"
+  sed -n 1,5p <<<"$se_types"
   exit 1
 }
 created+=("$se_udid")

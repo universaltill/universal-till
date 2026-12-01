@@ -22,7 +22,8 @@ check() {
   # TillWebView: only through makeIfEnabled; never registers the bridges itself.
   grep -q 'NativeSheets.makeIfEnabled()' "$web" || { echo "TillWebView does not build NativeSheets through makeIfEnabled"; bad=1; }
   grep -q 'sheets?.install(on:' "$web" || { echo "TillWebView does not install the bridges through NativeSheets"; bad=1; }
-  if code "$web" | grep -q 'ShareBridge\|PrintBridge'; then echo "TillWebView registers a bridge directly, bypassing the switch"; bad=1; fi
+  web_code="$(code "$web")"
+  if grep -q 'ShareBridge\|PrintBridge' <<<"$web_code"; then echo "TillWebView registers a bridge directly, bypassing the switch"; bad=1; fi
   grep -q 'sheets?.policy(for: action)' "$web" || { echo "navigation action policy is not routed through NativeSheets"; bad=1; }
   grep -q 'sheets?.policy(for: navigationResponse) == .download' "$web" || { echo "response policy is not routed through NativeSheets"; bad=1; }
   grep -qF 'decisionHandler(navigationResponse.canShowMIMEType ? .allow : .cancel)' "$web" || { echo "response policy does not fall back to WebKit's own default (canShowMIMEType ? allow : ignore)"; bad=1; }

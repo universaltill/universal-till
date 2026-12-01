@@ -21,13 +21,14 @@ grep -q 'url.host == base.host' "$f" || { echo "FAIL: resolved start URL must be
 probe="$(cd "$(dirname "$f")" && pwd)/SmokeProbe.swift"
 [ -f "$probe" ] || { echo "FAIL: SmokeProbe.swift missing"; fail=1; }
 if [ -f "$probe" ]; then
-  first="$(grep -v '^[[:space:]]*\(//\|$\)' "$probe" | head -n 1)"
+  first="$(grep -v '^[[:space:]]*\(//\|$\)' "$probe" | sed -n 1p)"
   last="$(grep -v '^[[:space:]]*$' "$probe" | tail -n 1)"
   [ "$first" = '#if DEBUG && targetEnvironment(simulator)' ] || { echo "FAIL: SmokeProbe.swift must open with the simulator-only #if"; fail=1; }
   [ "$last" = '#endif' ] || { echo "FAIL: SmokeProbe.swift must end with the #endif"; fail=1; }
   grep -q 'callAsyncJavaScript' "$probe" || { echo "FAIL: probe must run its script via callAsyncJavaScript(arguments:)"; fail=1; }
   grep -q 'arguments:' "$probe" || { echo "FAIL: click selector must be passed through arguments:"; fail=1; }
-  if grep -v '^[[:space:]]*//' "$probe" | grep -q 'evaluateJavaScript'; then
+  probe_code="$(grep -v '^[[:space:]]*//' "$probe" || true)"
+  if grep -q 'evaluateJavaScript' <<<"$probe_code"; then
     echo "FAIL: probe must not use evaluateJavaScript (string-built script)"; fail=1
   fi
 fi
@@ -37,7 +38,8 @@ awk '/#if DEBUG && targetEnvironment\(simulator\)/{g=1} /#endif/{g=0}
 grep -q 'SmokeProbe\.' "$f" || { echo "FAIL: TillWebView never calls SmokeProbe"; fail=1; }
 for src in "$f" "$(dirname "$f")"/*.swift; do
   case "$src" in */SmokeProbe.swift) continue ;; esac
-  if grep -v '^[[:space:]]*//' "$src" | grep -q 'UTSmokeProbe\|UTProbeClick'; then
+  src_code="$(grep -v '^[[:space:]]*//' "$src" || true)"
+  if grep -q 'UTSmokeProbe\|UTProbeClick' <<<"$src_code"; then
     echo "FAIL: $src reads a probe argument outside SmokeProbe.swift"; fail=1
   fi
 done

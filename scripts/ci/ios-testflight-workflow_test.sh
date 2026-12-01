@@ -272,7 +272,8 @@ if grep -qE '^    runs-on: xcode-27$' .github/workflows/ios-ci.yml; then
 else
   fail "ios-ci.yml has no job on runs-on: xcode-27 (ut-docs#6652)"
 fi
-if grep -E '^[[:space:]]*runs-on:' .github/workflows/ios-ci.yml | grep -qE 'self-hosted|homelab|winbox'; then
+runs_on_lines="$(grep -E '^[[:space:]]*runs-on:' .github/workflows/ios-ci.yml || true)"
+if grep -qE 'self-hosted|homelab|winbox' <<<"$runs_on_lines"; then
   fail "ios-ci.yml has a job on a self-hosted runner (public repo: fork PRs must never reach one)"
 else
   pass "ios-ci.yml uses no self-hosted runner"
