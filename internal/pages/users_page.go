@@ -305,8 +305,16 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		if elev.Outcome == elevated {
 			actorID = elev.ApproverID
 		}
+		// ut-docs#7600: the same per-user daily cap as the self-service
+		// change, keyed on the target: a manager session can't be used to
+		// probe which PINs are taken. A failed read refuses too.
+		if n, cerr := posRepo.CountPINChangesSince(r.Context(), target.ID, time.Now().Add(-24*time.Hour)); cerr != nil || n >= pinChangeDailyCap {
+			usersRespondError(w, r, "auth.error.pin_change_limit")
+			return
+		}
 		// PIN-only login: the PIN must identify exactly one operator.
 		if owner, taken, err := svc.FindUserByPIN(r.Context(), pin); err == nil && taken && owner.ID != target.ID {
+			audit(r, actorID, target.ID, "user_pin_set_taken")
 			usersRespondError(w, r, "users.error.pin_taken")
 			return
 		} else if err != nil {
