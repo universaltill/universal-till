@@ -350,3 +350,10 @@ func registerFiscalRegisterDE(mux *http.ServeMux, d *common.Deps) {
 		http.Redirect(w, r, "/fiscal-register", http.StatusSeeOther)
 	})
 }
+
+// taxDePluginID is the namespace id of the §146a Abs. 4 AO register data
+// (ADR-0072). It aliases data.FiscalRegisterDEPluginID, the single source of
+// truth the scoped fiscal-register sync shares. The takeaway-rate import no
+// longer uses it (it resolves the tax.rate.ask owner by hook, ut-docs#7473);
+// the register page and data API leave with ut-docs#2882.
+const taxDePluginID = data.FiscalRegisterDEPluginID

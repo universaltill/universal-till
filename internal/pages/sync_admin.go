@@ -854,6 +854,19 @@ const (
 	brokenRefetchBackoffTicks = 10
 )
 
+// restoreHeldNewerFn is the hold lookup behind skipHeldNewerRefetch — a seam
+// so tests can hold a plugin without a restore (ut-docs#7612).
+var restoreHeldNewerFn = plugins.RestoreHeldNewer
+
+// skipHeldNewerRefetch reports whether a broken plugin must NOT be re-fetched
+// this tick: it is held as 'newer' after a restore (its database is newer than
+// its code) and the marketplace offers the version already installed, so the
+// download could never clear the hold (ut-docs#7612). A newer offered version
+// is the only thing that releases it, and re-fetches as before.
+func skipHeldNewerRefetch(pluginID, installedVersion, offeredVersion string) bool {
+	return restoreHeldNewerFn(pluginID) && !plugins.VersionNewer(offeredVersion, installedVersion)
+}
+
 // pluginSyncInstall is convergePluginSet's marketplace install call — a
 // package-level seam so tests can drive the follow path without the network
 // (ut-docs#2984). Restore the original value (e.g. via t.Cleanup) after
@@ -1280,6 +1293,15 @@ func convergePluginSet(ctx context.Context, d *common.Deps, rows []data.PluginSy
 			// brokenRefetchMaxAttempts consecutive attempts without an
 			// observed heal the loop degrades to one attempt every
 			// brokenRefetchBackoffTicks ticks instead of every tick.
+			if skipHeldNewerRefetch(row.PluginID, version, row.Version) {
+				// ut-docs#7612: held as 'newer' after a restore and the same
+				// version is offered: a download cannot clear it. Not a
+				// retry attempt (the backoff counter is untouched), logged once.
+				warnPluginSyncOnce(pluginSyncBrokenKeyPrefix+row.ListingID, "plugin sync: %s (%s@%s) is held after a restore — its data is newer than this version; waiting for a newer version instead of re-fetching",
+					row.PluginName, row.ListingID, row.Version)
+				converged = false
+				continue
+			}
 			if !shouldRefetchBroken(d, row.ListingID, row.Version) {
 				converged = false // still broken — just not retrying this tick
 				continue

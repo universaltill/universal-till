@@ -2050,3 +2050,67 @@ func TestSyncPullTick_JoinSnapshotBrokenTaxPluginFailsClosedThenSelfHeals(t *tes
 		t.Fatalf("expected the sale recorded after heal: %d -> %d", salesBefore, got)
 	}
 }
+
+func TestSkipHeldNewerRefetch(t *testing.T) {
+	const id = "com.test.sync-tax"
+	for _, tc := range []struct {
+		name               string
+		held               bool
+		installed, offered string
+		want               bool
+	}{
+		{"held newer, same version offered", true, "1.0.0", "1.0.0", true},
+		{"held newer, older version offered", true, "1.1.0", "1.0.0", true},
+		{"held newer, newer version offered", true, "1.0.0", "1.0.1", false},
+		{"held newer, 1.0.10 beats 1.0.9 numerically", true, "1.0.9", "1.0.10", false},
+		{"not held, same version offered", false, "1.0.0", "1.0.0", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prev := restoreHeldNewerFn
+			t.Cleanup(func() { restoreHeldNewerFn = prev })
+			restoreHeldNewerFn = func(p string) bool { return tc.held && p == id }
+			if got := skipHeldNewerRefetch(id, tc.installed, tc.offered); got != tc.want {
+				t.Fatalf("skip = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// ut-docs#7612: a plugin held as 'newer' after a restore is not downloaded
+// again while the marketplace offers the version already installed, and is
+// downloaded when a newer version is offered.
+func TestSyncPullTick_HeldNewerPluginNotRefetchedUntilNewerVersion(t *testing.T) {
+	initTestPaths(t)
+	mkt := newFakeMarketplace(t, map[string]string{})
+	primary := newSyncPluginsPrimary(t, mkt)
+	guest := buildTaxAskGuest(t)
+	mkt.publishWasmTaxVersion(t, "listing-tax", "com.test.sync-tax", "1.0.0", guest)
+	replica := newSyncPluginsReplica(t, mkt, primary.server.URL)
+	client := &http.Client{Timeout: 5 * time.Second}
+
+	primary.install(t, "listing-tax")
+	seedJoinSnapshotTaxPlugin(t, replica.dp, "listing-tax", "com.test.sync-tax")
+	replica.dp.Pm.Wasm.Sync(t.Context(), replica.dp.Db)
+	if got := pluginInstallState(t, replica.dp, "com.test.sync-tax"); got != "broken" {
+		t.Fatalf("precondition: expected install_state 'broken', got %q", got)
+	}
+	prev := restoreHeldNewerFn
+	t.Cleanup(func() { restoreHeldNewerFn = prev })
+	restoreHeldNewerFn = func(id string) bool { return id == "com.test.sync-tax" }
+
+	base := mkt.downloadTokenHits()
+	for i := 0; i < 3; i++ {
+		replica.tick(t, client)
+	}
+	if got := mkt.downloadTokenHits() - base; got != 0 {
+		t.Fatalf("held 'newer' at the offered version: %d marketplace download(s), want none", got)
+	}
+
+	// The marketplace and the main till move to 1.1.0: now it is fetched.
+	mkt.publishWasmTaxVersion(t, "listing-tax", "com.test.sync-tax", "1.1.0", guest)
+	primary.install(t, "listing-tax")
+	replica.tick(t, client)
+	if got := mkt.downloadTokenHits() - base; got == 0 {
+		t.Fatalf("a newer version is offered: want a marketplace download, got none")
+	}
+}

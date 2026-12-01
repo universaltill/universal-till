@@ -391,7 +391,7 @@ func menuSlotEntries(snapshot []common.MenuItem) []uislot.Entry {
 // menuLabel is ADR-0088 Decision G: a re-labelled entry's label_key
 // resolves through the normal translator; if it does not resolve for this
 // locale (T hands the key back), the CORE label renders — a missing
-// translation degrades to English, never to `layout.salon.services` on a
+// translation degrades to English, never to `template.service.services` on a
 // merchant's screen. An unamended entry has no fallback and renders its
 // own key through {{ T }} in the template as before.
 func menuLabel(locale string, e uislot.Entry) string {

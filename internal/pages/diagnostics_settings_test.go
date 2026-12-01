@@ -869,6 +869,7 @@ func TestMergeTakeawayOverridesEmitsTaxProvenance(t *testing.T) {
 	// The plugin row the setting hangs off (FK) — same real PersistManifest
 	// path TestReconcileTaxDeTakeawayOverridesOnActivate_Unit uses.
 	seedInstalledPlugin(t, db, taxDePluginID, "1.0.0")
+	seedRateAskHook(t, db, taxDePluginID)
 	if err := diagnostics.Activate(t.Context(), data.NewSettingsRepo(db), "sess-prov", time.Now()); err != nil {
 		t.Fatal(err)
 	}
