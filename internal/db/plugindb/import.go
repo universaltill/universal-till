@@ -22,7 +22,7 @@ type ImportDB struct {
 }
 
 // OpenImport opens path read-only and immutable (mode=ro&immutable=1,
-// query_only, trusted_schema=0, ATTACH limit 0, the same statement limits as
+// query_only, trusted_schema=0, cell_size_check=1, mmap_size=0, ATTACH limit 0, the same statement limits as
 // a Store). path must come from the host's own import-handle registry, never
 // from the guest. A file without the SQLite header is ErrNotSQLite.
 func OpenImport(ctx context.Context, path string) (*ImportDB, error) {
@@ -46,7 +46,7 @@ func OpenImport(ctx context.Context, path string) (*ImportDB, error) {
 	if rerr != nil || !bytes.Equal(hdr, sqliteHeader) {
 		return nil, ErrNotSQLite
 	}
-	dsn := fmt.Sprintf("file:%s?mode=ro&immutable=1&_pragma=query_only(1)&_pragma=trusted_schema(0)&_pragma=temp_store(2)&_pragma=busy_timeout(1000)", escapePath(p))
+	dsn := fmt.Sprintf("file:%s?mode=ro&immutable=1&_pragma=query_only(1)&_pragma=trusted_schema(0)&_pragma=temp_store(2)&_pragma=busy_timeout(1000)&_pragma=cell_size_check(1)&_pragma=mmap_size(0)", escapePath(p))
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err

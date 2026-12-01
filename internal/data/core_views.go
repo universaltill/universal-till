@@ -243,10 +243,12 @@ var (
 // sales.receipts.v1 reads one business date — today or up to a month back
 // — a page at a time: a receipt with its lines and payments is ~1–3 KiB, so
 // 100 stay under CoreViewMaxResult unless a receipt has many long lines;
-// then the plugin pages smaller.
+// then the plugin pages smaller. newest_first (ut-docs#7271) is 0 or 1:
+// 1 reverses the page order, 0 or absent keeps oldest first.
 var (
 	argDaysAgo      = CoreViewArg{Name: "days_ago", Min: 0, Max: 31, Default: 0}
 	argReceiptLimit = CoreViewArg{Name: "limit", Min: 1, Max: 100, Default: 50}
+	argNewestFirst  = CoreViewArg{Name: "newest_first", Min: 0, Max: 1, Default: 0}
 )
 
 // auditSummaryRows is the Ask tool's fixed row cap for audit.summary.v1.
@@ -378,7 +380,7 @@ var coreViews = map[string]CoreView{
 	// with lines, applied payments, tip and currency. The business date
 	// honours reports.business_day_start like sales.by_day.v1.
 	"sales.receipts.v1": {
-		Name: "sales.receipts.v1", Permission: "view:sales", DataClass: DataClassSales, Args: []CoreViewArg{argDaysAgo, argOffset, argReceiptLimit},
+		Name: "sales.receipts.v1", Permission: "view:sales", DataClass: DataClassSales, Args: []CoreViewArg{argDaysAgo, argOffset, argReceiptLimit, argNewestFirst},
 		Run: func(ctx context.Context, db *sql.DB, args map[string]int) (any, error) {
 			v, _, err := NewSettingsRepo(db).Get(ctx, "reports.business_day_start")
 			if err != nil {
@@ -386,7 +388,7 @@ var coreViews = map[string]CoreView{
 			}
 			hh, mm := ParseBusinessDayStart(v)
 			date, from, to := receiptsBusinessDay(coreViewNow().In(time.Local), hh, mm, args["days_ago"])
-			return NewPOSRepo(db).ListReceiptViewRows(ctx, date, from, to, args["offset"], args["limit"])
+			return NewPOSRepo(db).ListReceiptViewRows(ctx, date, from, to, args["offset"], args["limit"], args["newest_first"] == 1)
 		},
 	},
 	// ut-docs#3707: the MAIN till's receipts for today, for a replica's
