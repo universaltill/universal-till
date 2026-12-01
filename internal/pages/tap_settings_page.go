@@ -381,21 +381,17 @@ func tapProviderPlugin(ctx context.Context, d *common.Deps, provider string) str
 	return ""
 }
 
-// build reads the page's state. canGrant is whether the viewer may allow
-// card taps (plugin_management); the page needs it to say so up front rather
-// than offer a button the POST would refuse.
-func (c *tapSettingsCtl) build(ctx context.Context, fresh, canGrant bool) tapSettingsView {
-	return c.buildFor(ctx, fresh, canGrant, canGrant)
-}
-
-// viewFor is build for a request: canGrant from plugin_management, and the
+// viewFor is buildFor for a request: canGrant from plugin_management, and the
 // reader rows from "settings", the exact predicate POST
 // /api/reader/open-settings enforces (ut-docs#7093 ux round 2 R2.2 item 4).
 func (c *tapSettingsCtl) viewFor(r *http.Request, fresh bool) tapSettingsView {
 	return c.buildFor(r.Context(), fresh, canPerform(c.d, r, "plugin_management"), canPerform(c.d, r, "settings"))
 }
 
-// buildFor is build with the reader rows' permission given on its own.
+// buildFor reads the page's state. canGrant is whether the viewer may allow
+// card taps (plugin_management); the page needs it to say so up front rather
+// than offer a button the POST would refuse. canSettings gates the on-reader
+// settings rows on its own ("settings" permission).
 func (c *tapSettingsCtl) buildFor(ctx context.Context, fresh, canGrant, canSettings bool) tapSettingsView {
 	v := tapSettingsView{Available: tapSettingsAvailable()}
 	// ut-docs#7093 (ux round 2 R2.4): on the reader the rows are set before

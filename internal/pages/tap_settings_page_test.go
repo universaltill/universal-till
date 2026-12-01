@@ -307,7 +307,7 @@ func TestTapSettings_PluginMissingExplainsDisabledAllow(t *testing.T) {
 func TestTapSettings_NonManagerSeesWhoCanAllow(t *testing.T) {
 	e := tapSettingsRig(t)
 	c := &tapSettingsCtl{d: e.dp}
-	v := c.build(context.Background(), true, false)
+	v := c.buildFor(context.Background(), true, false, false)
 	var allow *tapStep
 	for i := range v.Steps {
 		if v.Steps[i].ID == "allow" {
@@ -320,7 +320,7 @@ func TestTapSettings_NonManagerSeesWhoCanAllow(t *testing.T) {
 	if v.Next == nil || v.Next.ID != "allow" || v.ReasonKey != "tap.settings.lead.allow" {
 		t.Fatalf("next = %+v lead = %q, want the allow step and its lead", v.Next, v.ReasonKey)
 	}
-	if v2 := c.build(context.Background(), true, true); !v2.Steps[1].ActionOK || v2.Steps[1].HintKey != "" {
+	if v2 := c.buildFor(context.Background(), true, true, true); !v2.Steps[1].ActionOK || v2.Steps[1].HintKey != "" {
 		t.Fatalf("allow step for a manager = %+v", v2.Steps[1])
 	}
 }
@@ -859,7 +859,7 @@ func TestTapSettings_ConnectButtonHiddenForViewerWithoutPluginManagement(t *test
 	if rec := e.do("cashier", "GET", "/settings/tap-to-pay", nil); rec.Code != http.StatusForbidden || strings.Contains(rec.Body.String(), "tap-connect") {
 		t.Fatalf("cashier: code %d", rec.Code)
 	}
-	v := (&tapSettingsCtl{d: e.dp}).build(context.Background(), true, false)
+	v := (&tapSettingsCtl{d: e.dp}).buildFor(context.Background(), true, false, false)
 	if v.Connect.Show {
 		t.Fatal("button offered to a viewer without plugin_management")
 	}
