@@ -41,8 +41,9 @@ test.beforeAll(async ({ request }) => {
   });
   expect(created.status(), 'create user').toBeLessThan(400);
   const users = await (await request.get('/users')).text();
-  const row = users.split('<tr>').find((c) => c.includes(USERNAME)) || '';
-  cashierId = attr(row, /hx-post="\/api\/users\/([^"/]+)\/active"/);
+  // ut-docs#7495: rows carry their id as data-id (the per-row forms moved into the dialog).
+  const row = users.split('<tr ').find((c) => c.includes(`(${USERNAME})`)) || '';
+  cashierId = attr(row, /data-id="([^"]+)"/);
   expect(cashierId, 'cashier id parsed from /users').not.toBe('');
   registerId = attr(await (await request.get('/shifts')).text(), /name="register_id"[\s\S]*?<option value="([^"]+)"/);
   expect(registerId, 'register id parsed from /shifts').not.toBe('');

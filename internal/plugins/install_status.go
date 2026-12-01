@@ -221,7 +221,7 @@ func ClassifyInstallError(err error, hasOwner bool) InstallFailure {
 
 	// ADR-0169: a cloud-hosted plugin (type `channel`) can never run on a
 	// till, so a retry can never succeed.
-	if errors.Is(err, ErrCloudHostedPlugin) {
+	if errors.Is(err, ErrCloudHostedPlugin) || errors.Is(err, ErrTestOnlyPlugin) {
 		return InstallFailure{MessageKey: "plugins.install.error.incompatible", Message: "This plugin is not compatible with this till.", Retryable: false}
 	}
 

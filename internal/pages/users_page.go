@@ -132,6 +132,9 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			HasPIN    bool
 			CanEdit   bool
 			RoleLabel string
+			// ShownName is what the row displays: the seeded 'kiosk' service
+			// user's stored display_name is English, so it is translated.
+			ShownName string
 		}
 		rows := make([]row, 0, len(users))
 		for _, u := range users {
@@ -139,7 +142,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 				continue // service identity / payout-only worker, not an operator
 			}
 			rows = append(rows, row{UserRow: u, HasPIN: u.PinHash != "", CanEdit: canManage(actor, u),
-				RoleLabel: userRoleLabel(locale, u.Role, customRoles)})
+				RoleLabel: userRoleLabel(locale, u.Role, customRoles), ShownName: userShownName(locale, u)})
 		}
 		httpx.Render("ui/pages/users.html", map[string]any{
 			"title":       httpx.T(locale, "page.title.users"),
@@ -188,7 +191,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		elev := checkOrElevate(d, r, "user_management", r.PostFormValue("override_pin"))
 		if elev.Outcome == needsElevation {
 			locale := httpx.ResolveLocale(w, r)
-			renderElevationPrompt(w, r, "/api/users", "#new-user-msg",
+			renderElevationPrompt(w, r, "/api/users", "#user-dialog-msg",
 				fmt.Sprintf(httpx.T(locale, "elevation.summary.user_create"), display, userRoleLabel(locale, role, customRolesForLabels(r.Context(), repo, role))),
 				[]elevationHiddenField{
 					{Name: "username", Value: username},
@@ -291,8 +294,8 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		elev := checkOrElevate(d, r, "user_management", r.PostFormValue("override_pin"))
 		if elev.Outcome == needsElevation {
 			locale := httpx.ResolveLocale(w, r)
-			renderElevationPrompt(w, r, r.URL.Path, "#user-msg-"+target.ID,
-				fmt.Sprintf(httpx.T(locale, "elevation.summary.user_pin_set"), target.DisplayName),
+			renderElevationPrompt(w, r, r.URL.Path, "#user-dialog-msg",
+				fmt.Sprintf(httpx.T(locale, "elevation.summary.user_pin_set"), userShownName(locale, target)),
 				[]elevationHiddenField{{Name: "pin", Value: pin}}, elev)
 			return
 		}
@@ -368,8 +371,8 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			if activate {
 				summaryKey = "elevation.summary.user_activate"
 			}
-			renderElevationPrompt(w, r, r.URL.Path, "#user-msg-"+target.ID,
-				fmt.Sprintf(httpx.T(locale, summaryKey), target.DisplayName),
+			renderElevationPrompt(w, r, r.URL.Path, "#user-dialog-msg",
+				fmt.Sprintf(httpx.T(locale, summaryKey), userShownName(locale, target)),
 				[]elevationHiddenField{{Name: "active", Value: activateRaw}}, elev)
 			return
 		}
@@ -563,7 +566,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		if elev.Outcome == needsElevation {
 			locale := httpx.ResolveLocale(w, r)
 			custom := customRolesForLabels(r.Context(), repo, target.Role, newRole)
-			renderElevationPrompt(w, r, r.URL.Path, "#user-msg-"+target.ID,
+			renderElevationPrompt(w, r, r.URL.Path, "#user-dialog-msg",
 				fmt.Sprintf(httpx.T(locale, "elevation.summary.user_role_change"), target.DisplayName,
 					userRoleLabel(locale, target.Role, custom), userRoleLabel(locale, newRole, custom)),
 				[]elevationHiddenField{{Name: "role", Value: newRole}}, elev)
@@ -776,4 +779,15 @@ func usersRespondOK(w http.ResponseWriter, r *http.Request, key string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("X-UT-Response", "ok")
 	fmt.Fprintf(w, `<span>✓ %s</span>`, httpx.T(locale, key))
+}
+
+// userShownName is the name the users page shows for u: the seeded 'kiosk'
+// service user's stored display_name is English (001_init.sql) and cannot be
+// renamed (cloud directives skip built-in users), so it is translated; every
+// other user shows its own display_name (ut-docs#7495).
+func userShownName(locale string, u data.UserRow) string {
+	if u.ID == "kiosk" {
+		return httpx.T(locale, "settings.display.mode_self_order")
+	}
+	return u.DisplayName
 }

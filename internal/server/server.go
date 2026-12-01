@@ -28,6 +28,7 @@ import (
 	"github.com/universaltill/universal-till/internal/lanaccess"
 	"github.com/universaltill/universal-till/internal/lantls"
 	"github.com/universaltill/universal-till/internal/logging"
+	"github.com/universaltill/universal-till/internal/notify"
 	"github.com/universaltill/universal-till/internal/offsitebackup"
 	"github.com/universaltill/universal-till/internal/paths"
 	"github.com/universaltill/universal-till/internal/plugins"
@@ -542,6 +543,13 @@ func runHousekeeping(s *housekeeping.Schedule, db *sql.DB, dbPath string, now ti
 	// whatever its role (ut-docs#3697 review M2): the replica push step
 	// only runs while sync.primary_url is set.
 	plugins.RecordsHousekeeping(context.Background(), db, now)
+	// ADR-0193 (ut-docs#6384): purge expired / long-read local notifications,
+	// whatever the notification centre flag says.
+	if db != nil {
+		if err := notify.NewService(data.NewNotificationRepo(db), nil).Housekeep(context.Background(), now); err != nil {
+			log.Printf("[Housekeeping] notifications: %v", err)
+		}
+	}
 	if probeErr != nil {
 		// Unknown free space: never cap or warn on a guess, and don't
 		// keep claiming a low disk nobody can measure any more.

@@ -413,7 +413,7 @@ var nonAdminTables = map[string]string{
 	// Already named in this var's own top comment above.
 	"sales_pushed":            "which of this till's own sales the main till has accepted (ut-docs#7596): replica-local push bookkeeping, never synced",
 	"register_devices":        "which device each register belongs to (ut-docs#7098): this till's own link table, rebuilt by enrolment on each till, never synced",
-	"cloud_notices":           "notices the cloud sent THIS till (ADR-0176, ut-docs#5366): pulled per authenticated device, read state is per device, and a mirror of the cloud's own set — a replica pulls for itself, nothing here is shop admin config",
+	"notifications":           "this till's own notification centre rows (ADR-0193): local producers and the cloud notices this device pulled (ADR-0176); per-till read state, never synced",
 	"sessions":                "till-local login sessions — meaningless off the issuing till",
 	"item_images":             "item photos — files don't travel over this bundle (D2 limit)",
 	"payment_attempts":        "this till's own record of one card-present payment attempt (ut-docs#6455, ADR-0198 §2.3): written before the tap, settled against the provider; till-local, so no journal, snapshot, bundle or roster — it travels in a full backup only",
@@ -820,6 +820,8 @@ var PerTillSettingPrefixes = []string{
 	// ADR-0176 (ut-docs#5366): the notices switch and the pull cursor are
 	// this till's own (each device pulls and tracks read state for itself).
 	"notices.",
+	// ADR-0193 (ut-docs#6384): the notification centre switch is this till's own.
+	"notifications.",
 	// ADR-0200 (ut-docs#6559): this till's own registration state (notice
 	// shown, last compared version, last cloud answer, whether its identity
 	// was made automatically). NOT registration.stopped: the stop switch is

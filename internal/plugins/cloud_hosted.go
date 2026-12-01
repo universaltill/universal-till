@@ -19,6 +19,10 @@ func withoutCloudHosted(ctx context.Context, db *sql.DB, rows []data.InstalledPl
 			if m, ok, err := InstalledManifest(ctx, db, row.ID); err == nil && ok && !m.RunsOnTill() {
 				logging.L().Infof("plugin %s runs in the cloud (hosts %v); a till lists it but does not run it (ADR-0169)", row.ID, m.Hosts)
 				continue
+			} else if err == nil && ok && m.TestOnly {
+				// ADR-0215 amendment item 10: a release till never runs a test_only plugin.
+				logging.L().Infof("plugin %s is test_only; a release till does not run it", row.ID)
+				continue
 			}
 		}
 		out = append(out, row)

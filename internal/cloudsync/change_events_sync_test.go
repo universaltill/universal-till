@@ -121,11 +121,11 @@ func TestChangeEvents_StateHashIgnoresEvents(t *testing.T) {
 	base := map[string]any{"device_id": "d", "version": "1", "health": map[string]any{"db_mb": 1}}
 	withEvents := map[string]any{"device_id": "d", "version": "1", "health": map[string]any{"db_mb": 1},
 		"events": []map[string]any{{"id": "x", "kind": "version"}}}
-	a, err := stateHash([]map[string]any{base})
+	a, err := stateHash([]map[string]any{base}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, _ := stateHash([]map[string]any{withEvents})
+	b, _ := stateHash([]map[string]any{withEvents}, nil)
 	if a != b {
 		t.Fatal("events changed the state hash: a 304 would then never skip, or never see them")
 	}
