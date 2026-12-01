@@ -5734,6 +5734,17 @@ body.login-screen {
 .items-row:hover { background: var(--surface-2); }
 .items-row.is-current { background: var(--accent); color: var(--accent-contrast); font-weight: 600; }
 .items-row.is-disabled { color: var(--muted); justify-content: space-between; }
+/* ut-docs#7429: the "More item tools" fold-out (native <details>, no JS, no
+   animation). Logical properties only. */
+.items-more { border-block-start: 1px solid var(--border); margin-block-start: .4rem; padding-block-start: .4rem; display: flex; flex-direction: column; gap: .2rem; }
+.items-more-summary { min-block-size: 44px; display: flex; align-items: center; gap: .4rem; padding-inline: .7rem; cursor: pointer; }
+.items-more-summary::before { content: "\25B8"; margin-inline-end: .2rem; }
+.items-more[open] > .items-more-summary::before { content: "\25BE"; }
+html[dir="rtl"] .items-more:not([open]) > .items-more-summary::before { content: "\25C2"; }
+.items-more-summary::-webkit-details-marker { display: none; }
+.items-more-label { white-space: normal; overflow-wrap: anywhere; min-inline-size: 0; }
+.items-more-summary:focus-visible { outline: 2px solid var(--focus-border); outline-offset: 2px; }
+.items-more-hint { font-size: .82rem; color: var(--muted); line-height: 1.35; padding-inline: .7rem; margin-block: 0 .2rem; }
 .items-panel { min-inline-size: 0; }
 
 /* /admin tree (ut-docs#2008): reuses .items-row/.items-text/.items-name
