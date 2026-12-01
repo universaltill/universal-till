@@ -109,8 +109,8 @@ func Permissions() []string {
 
 // RegisterForTest adds a "test." kind and returns the function that removes
 // it. Use notifytest.Register from tests; production code never calls this,
-// so it is a deadcode-baseline entry (test-only seam, like
-// OverrideChannelForTest), added in its own baseline-only PR (ut-docs#3406).
+// so it is a deadcode-baseline entry (test-only seam, like the store
+// channel's test override), added in its own baseline-only PR (ut-docs#3406).
 func RegisterForTest(k Kind) (remove func()) {
 	if !strings.HasPrefix(k.Name, "test.") {
 		panic("notify: RegisterForTest kinds must be named test.*")
