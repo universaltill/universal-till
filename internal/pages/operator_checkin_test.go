@@ -2,6 +2,7 @@ package pages
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	qrcode "github.com/skip2/go-qrcode"
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/enroll"
@@ -334,4 +336,35 @@ func TestEnrolCheckPlan_UnregisteredOrViaMainSaysNotRegistered(t *testing.T) {
 			t.Fatal("a via-main replica opened a check-in window")
 		}
 	})
+}
+
+// ut-docs#6786: the link and the QR carry the cloud's claim_url (my.), not a
+// rebuilt marketplace path. The QR image is compared with the QR of the URL.
+func TestEnrolClaimCode_QRAndLinkCarryClaimURL(t *testing.T) {
+	recordWindows(t)
+	mux, _, d := newFullAuthDeps(t)
+	const claimURL = "http://my.local.test/en/claim?store=store-claim-6786"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]string{
+			"code": "QRQR-6786", "expires_at": time.Now().Add(15 * time.Minute).UTC().Format(time.RFC3339),
+			"claim_path": "/ui/claim?store=store-claim-6786", "claim_url": claimURL,
+		}})
+	}))
+	t.Cleanup(srv.Close)
+	d.Cfg.Marketplace.EndpointURL = srv.URL
+	d.Cfg.Marketplace.StoreID = "store-claim-6786"
+	d.Cfg.Marketplace.MerchantToken = "tok-claim"
+
+	rec := postForm(mux, "/api/enrol/claim-code", url.Values{}, &mgrUser)
+	body := rec.Body.String()
+	if !strings.Contains(body, `href="`+claimURL+`"`) {
+		t.Fatalf("link does not carry claim_url: %s", body)
+	}
+	png, err := qrcode.Encode(claimURL, qrcode.Medium, 180)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(body, base64.StdEncoding.EncodeToString(png)) {
+		t.Fatalf("QR payload is not the claim_url: %s", body)
+	}
 }

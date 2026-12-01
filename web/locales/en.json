@@ -2946,7 +2946,7 @@
   "settings.enrol.check_plan_sent": "Checking with the cloud. If this shop is on a paid plan, cloud sync starts within a minute.",
   "settings.enrol.claim_btn": "Claim this store",
   "settings.enrol.claim_expires": "The code is valid for 15 minutes.",
-  "settings.enrol.claim_help": "Link this store to your Universal Till ID to manage it online (My stores, fleet, paid features). Generate a code, then sign in on the marketplace and enter it.",
+  "settings.enrol.claim_help": "Link this store to your Universal Till ID to manage it online (your shops, fleet, paid features). Generate a code, then sign in at my.universaltill.com and enter it.",
   "settings.enrol.claim_open": "Open the claim page and enter the code",
   "settings.enrol.claim_scan": "Or scan with your phone to claim there",
   "settings.enrol.cloud_sync_off": "Cloud sync is off. It is part of the paid plans — once this shop is on one, the till syncs with your online account automatically.",

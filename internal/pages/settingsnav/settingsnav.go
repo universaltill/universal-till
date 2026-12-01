@@ -36,6 +36,10 @@ type Row struct {
 	Key   string
 	Label string // already resolved/localized — settings.html's JS does no translation of its own
 	Group string // already resolved/localized; "" means no heading before this row
+	// Icon is a name in internal/httpx/icons.go, drawn before the label in
+	// the tree (ut-docs#7646). Never empty from ResolveClassed: a row with
+	// none draws the generic puzzle.
+	Icon string
 	// Cat is the id of the landing-grid category this row belongs to
 	// (ut-docs#3090): a uislot.SettingsCategories Key, or "g-<group>" for a
 	// `layout` plugin's own group, which becomes a category of its own.
@@ -91,6 +95,14 @@ var pluginGroupTile = map[string]struct{ DescKey, Icon string }{
 	"g-layout-salon-settings_group": {"layout.salon.settings_group_desc", "printer"},
 }
 
+// rowIcon is the tree icon of a row: its own, else the generic puzzle.
+func rowIcon(name string) string {
+	if name == "" {
+		return pluginGroupIcon
+	}
+	return name
+}
+
 var nonIDChars = regexp.MustCompile(`[^a-z0-9_-]+`)
 
 // catOf maps a resolved entry's Group (a locale KEY, before translation)
@@ -108,20 +120,6 @@ func catOf(group string) (id string, rank int) {
 		return uislot.SettingsAdvancedCategory, 2 * (n - 1)
 	}
 	return "g-" + nonIDChars.ReplaceAllString(strings.ToLower(group), "-"), 2*(n-1) - 1
-}
-
-// emojiPrefix carries the small cosmetic decoration a handful of card
-// headings render before their {{ T }} text (web/ui/pages/settings.html's
-// own <h2> markup, e.g. "🧹 {{ T \"settings.data.title\" }}"). uislot.Entry
-// has no such concept — it is generic across all four slots — so this is
-// kept local to this package rather than widening that type for one slot's
-// cosmetic detail. Needed so a zero-amendment resolution reproduces the
-// sidebar's pre-#1913 text byte-for-byte (settings_page_test.go's golden
-// test pins this).
-var emojiPrefix = map[string]string{
-	"settings-data":      "🧹 ",
-	"settings-retention": "🗄️ ",
-	"settings-invoice":   "🧾 ",
 }
 
 // ResolveClassed resolves the /settings sidebar rows for one render (see
@@ -161,7 +159,8 @@ func ResolveClassed(locale string, amendments []uislot.Amendment, classOf ClassF
 		rank[e.Key] = 2 * r
 		row := Row{
 			Key:   e.Key,
-			Label: emojiPrefix[e.Key] + rowLabel(locale, e),
+			Label: rowLabel(locale, e),
+			Icon:  rowIcon(e.Icon),
 			Group: group,
 			Cat:   cat,
 			Sub:   subRows[e.Key],
