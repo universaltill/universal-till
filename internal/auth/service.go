@@ -464,26 +464,36 @@ func (s *Service) ChangeOwnPINVia(ctx context.Context, userID, currentPIN, newPI
 	if persist == nil {
 		persist = func(ctx context.Context, hash string) error { return s.repo.SetUserPIN(ctx, userID, hash) }
 	}
+	// ut-docs#7600: ONE attempt slot covers the current-PIN check AND the
+	// "taken" answer. "That PIN belongs to someone else" is an oracle for
+	// other users' PINs, so each such answer counts as a failed guess (a
+	// success resets the count, so the page layer also caps changes per day).
 	if !s.beginAttempt() {
 		return ErrLockedOut
 	}
 	u, found, err := s.repo.GetUser(ctx, userID)
 	verified := err == nil && found && VerifyPIN(currentPIN, u.PinHash)
-	s.endAttempt(verified)
-	if err != nil {
-		return err
-	}
-	if !verified {
+	if err != nil || !verified {
+		s.endAttempt(false)
+		if err != nil {
+			return err
+		}
 		return ErrInvalidPIN
 	}
 	if err := ValidatePINFormat(newPIN); err != nil {
+		s.endAttempt(true) // a format error reveals nothing about other PINs
 		return err
 	}
-	if owner, taken, err := s.FindUserByPIN(ctx, newPIN); err != nil {
+	owner, taken, err := s.FindUserByPIN(ctx, newPIN)
+	if err != nil {
+		s.endAttempt(false)
 		return err
-	} else if taken && owner.ID != userID {
+	}
+	if taken && owner.ID != userID {
+		s.endAttempt(false)
 		return ErrPINTaken
 	}
+	s.endAttempt(true)
 	hash, err := HashPIN(newPIN)
 	if err != nil {
 		return err
