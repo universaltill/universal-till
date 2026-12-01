@@ -75,6 +75,7 @@
 {{ if .RejectReasonKey }}<p class="muted">{{ TM "delivery.reject.reason_label" "reason" (T .RejectReasonKey) }}</p>{{ end }}
 {{ if .Sending }}<p class="delivery-sending" data-testid="delivery-sending"><span class="channel-order-status" data-status="pending">{{ T "delivery.action.sending" }}</span>
   {{ if .NotAnswering }}<span class="delivery-not-answering" data-testid="delivery-not-answering"><span aria-hidden="true">⚠</span> {{ T "delivery.platform.not_answering" }} {{ T "delivery.contact_platform" }}</span>{{ end }}</p>{{ end }}
+{{ if and .TicketPrintFailed (not .Ended) }}<p class="delivery-alert" data-testid="delivery-ticket-not-printed"><span aria-hidden="true">⚠</span> {{ T "delivery.ticket.not_printed" }}</p>{{ end }}
 {{ if eq .Writeback "failed" }}<p class="delivery-alert" data-testid="delivery-writeback-failed"><span aria-hidden="true">⚠</span> {{ T "delivery.attention.writeback_failed" }} {{ T "delivery.contact_platform" }}</p>{{ end }}
 {{ if .Refused }}<p class="delivery-alert" data-testid="delivery-refused"><span aria-hidden="true">✕</span> {{ T "delivery.action.refused" }}{{ if eq .Refused.Code "window_expired" }} {{ T "delivery.err.window_expired" }}{{ end }} {{ T "delivery.contact_platform" }}</p>{{ end }}
 {{ end }}
@@ -106,6 +107,7 @@
   {{ end }}
 </div>
 {{ end }}
+{{ if and .CanReprint (not .ReadOnly) }}<div class="delivery-actions"><button type="button" class="btn delivery-btn" data-delivery-action="reprint" hx-post="/ui/delivery/orders/{{ $id }}/reprint" hx-target="#delivery-msg-{{ $id }}" hx-swap="innerHTML">{{ T "delivery.ticket.reprint" }}</button></div>{{ end }}
 {{ end }}
 
 {{ define "delivery_time_panel" }}

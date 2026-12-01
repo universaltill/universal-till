@@ -20,10 +20,12 @@ type DeliveryStripHead struct {
 }
 
 // deliveryWaitingWhere selects delivery orders still waiting for an answer:
-// status new, not rejected by the till itself, and no accept or reject
-// already queued by staff (the strip must stop nagging once someone tapped).
+// status new, not rejected by the till itself, not expired by the platform
+// (ut-docs#6988 T2: the order is over even while the status still says new),
+// and no accept or reject already queued by staff (the strip must stop
+// nagging once someone tapped).
 const deliveryWaitingWhere = `
-WHERE o.order_kind = 'delivery' AND o.status = 'new' AND o.reject_reason = ''
+WHERE o.order_kind = 'delivery' AND o.status = 'new' AND o.reject_reason = '' AND o.expired_by_platform = 0
   AND NOT EXISTS (SELECT 1 FROM channel_order_actions a WHERE a.order_id = o.id AND a.state = 'pending' AND a.action IN ('accept','reject'))`
 
 // DeliveryStripState returns how many delivery orders wait for an answer and

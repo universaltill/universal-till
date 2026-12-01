@@ -58,7 +58,7 @@ When a delivery order waits for an answer, a strip appears at the top of every t
 
 ### Kitchen ticket
 
-When an order is accepted, the kitchen ticket prints by itself: **Delivery** or **Collection**, the platform, the order number, the time, each item with its options, and the customer's note in a box. It has no prices. If the platform has to confirm the accept first, the order says **Sending** until it does, and the ticket prints once it is confirmed; if the platform does not confirm, the order says **Needs attention** and no ticket prints. A scheduled order prints at its start time, also when the till is offline. Each order prints once; if the printer fails, the order goes on as normal, says **Kitchen ticket not printed**, and you can use **Reprint kitchen ticket**.
+When an order is accepted, the kitchen ticket prints by itself: **Delivery** or **Collection**, the platform, the order number, the time, each item with its options, and the customer's note in a box. It has no prices. If the platform has to confirm the accept first, the order says **Sending…** until it does, and the ticket prints once it is confirmed; if the platform does not confirm, the order says **Needs attention** and no ticket prints. A scheduled order prints at its start time, also when the till is offline. Each order prints once; if the printer fails, the order goes on as normal, says **Kitchen ticket not printed**, and you can use **Reprint kitchen ticket**.
 
 ### Kitchen display
 

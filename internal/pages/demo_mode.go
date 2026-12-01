@@ -190,6 +190,8 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /ui/delivery/orders/{id}/actions":  true,
 	"POST /ui/delivery/sound":                true,
 	"POST /api/delivery/orders/{id}/actions": true,
+	"POST /api/delivery/orders/{id}/reprint": true,
+	"POST /ui/delivery/orders/{id}/reprint":  true,
 	"GET /api/delivery/service":              true,
 	"POST /api/delivery/service":             true,
 	"GET /api/delivery/availability":         true,

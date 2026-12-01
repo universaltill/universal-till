@@ -272,30 +272,8 @@ func registerDeliveryAPI(mux *http.ServeMux, d *common.Deps) {
 	// main till (kitchen work, like the kitchen print API). Prints now; the
 	// answer says whether every station printed.
 	mux.HandleFunc("POST /api/delivery/orders/{id}/reprint", func(w http.ResponseWriter, r *http.Request) {
-		if !sameOriginRequest(r) {
-			deliveryFail(w, http.StatusForbidden, "cross_origin")
-			return
-		}
-		if !deliveryMainTill(r.Context(), d) {
-			deliveryFail(w, http.StatusForbidden, "main_till_required")
-			return
-		}
-		if !kitchenPrintingEnabled(r.Context(), d) {
-			deliveryFail(w, http.StatusConflict, "kitchen_printing_off")
-			return
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
-		defer cancel()
-		ok, err := reprintDeliveryTicket(ctx, d, r.PathValue("id"), actorIDFor(r))
-		switch {
-		case errors.Is(err, data.ErrChannelOrderNotFound):
-			deliveryFail(w, http.StatusNotFound, "order_not_found")
-			return
-		case err != nil:
-			deliveryFail(w, http.StatusInternalServerError, "load_failed")
-			return
-		case !ok:
-			deliveryFail(w, http.StatusBadGateway, "print_failed")
+		if e := deliveryReprint(r, d); e != nil {
+			deliveryFail(w, e.Status, e.Code)
 			return
 		}
 		writeDeliveryJSON(w, http.StatusOK, map[string]any{"printed": true}, nil)
@@ -514,4 +492,31 @@ func hasLineNote(o data.ChannelOrder) bool {
 		}
 	}
 	return false
+}
+
+// deliveryReprint is the reprint shared by the JSON API and the till UI
+// (ut-docs#6988): same-origin, main till, kitchen printing on, then print
+// now. nil when every station printed.
+func deliveryReprint(r *http.Request, d *common.Deps) *deliveryErr {
+	if !sameOriginRequest(r) {
+		return &deliveryErr{Status: http.StatusForbidden, Code: "cross_origin"}
+	}
+	if !deliveryMainTill(r.Context(), d) {
+		return &deliveryErr{Status: http.StatusForbidden, Code: "main_till_required"}
+	}
+	if !kitchenPrintingEnabled(r.Context(), d) {
+		return &deliveryErr{Status: http.StatusConflict, Code: "kitchen_printing_off"}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	ok, err := reprintDeliveryTicket(ctx, d, r.PathValue("id"), actorIDFor(r))
+	switch {
+	case errors.Is(err, data.ErrChannelOrderNotFound):
+		return &deliveryErr{Status: http.StatusNotFound, Code: "order_not_found"}
+	case err != nil:
+		return &deliveryErr{Status: http.StatusInternalServerError, Code: "load_failed"}
+	case !ok:
+		return &deliveryErr{Status: http.StatusBadGateway, Code: "print_failed"}
+	}
+	return nil
 }

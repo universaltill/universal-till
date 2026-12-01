@@ -4416,8 +4416,6 @@
   "delivery.ticket.via": "via %s",
   "delivery.ticket.note_box": "NOTE FROM THE CUSTOMER",
   "delivery.settings.retention_max": "Keep customer notes for 1 to 72 hours after the order ends.",
-  "delivery.writeback.pending": "Sending",
-  "delivery.writeback.failed": "Needs attention: the platform did not confirm",
   "page.title.delivery_board": "Delivery orders",
   "delivery.board.title": "Delivery",
   "delivery.board.tab_all": "All orders",

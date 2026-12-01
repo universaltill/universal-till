@@ -379,9 +379,8 @@ func TestDeliveryBoard_ContractStateWritebackAndExpiredByPlatform(t *testing.T) 
 		}
 		return deliveryContractState{}
 	}
-	t.Cleanup(func() {
-		deliveryContractStateOf = func(data.ChannelOrder) deliveryContractState { return deliveryContractState{} }
-	})
+	stored := deliveryContractStateOf
+	t.Cleanup(func() { deliveryContractStateOf = stored })
 	body := e.get("/ui/delivery/board", manager).Body.String()
 	if c := cardHTML(body, pend); !strings.Contains(c, "Sending…") {
 		t.Errorf("writeback pending: %s", c)

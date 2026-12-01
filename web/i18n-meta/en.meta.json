@@ -740,8 +740,6 @@
   "delivery.ticket.via": {"description": "Printed on a delivery kitchen ticket after the marketplace name: the service that relayed the order; %s is its short id, for example deliverect.", "review": "standard", "placeholders": ["the relaying service's short id"], "max_length": 24},
   "delivery.ticket.note_box": {"description": "Label printed in capitals at the top of the boxed customer note on a delivery kitchen ticket (it may be an allergy).", "review": "standard", "max_length": 40},
   "delivery.settings.retention_max": {"description": "Rule shown for the delivery note retention setting: the shop picks a whole number of hours from 1 to 72; a larger value is refused.", "review": "standard"},
-  "delivery.writeback.pending": {"description": "Short status on a delivery order while the till waits for the platform to confirm the accept.", "review": "standard", "max_length": 20},
-  "delivery.writeback.failed": {"description": "Status on a delivery order whose accept the platform did not confirm; a manager must check the order.", "review": "standard", "max_length": 60},
   "channel_orders.detail.country": {"description": "Label: the customer's country. The till stores only the country, never a name or address.", "review": "standard"},
   "channel_orders.detail.currency_mismatch": {"description": "Warning on an order whose currency differs from the shop currency; the currency code follows in brackets.", "review": "standard"},
   "channel_orders.detail.total_mismatch": {"description": "Warning on an order whose total does not match the sum of its lines; shown as received.", "review": "standard"},

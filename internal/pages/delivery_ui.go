@@ -72,13 +72,12 @@ type deliveryContractState struct {
 	Redacted          bool
 }
 
-// deliveryContractStateOf reads those fields for one order. INTEGRATION
-// POINT for T2 (ut-docs#6988): the till stores them only once T2's migration
-// and directive apply land (columns writeback, expired_by_platform,
-// redacted); until then this returns the zero state, which the UI renders
-// exactly as before the amendment. T2 replaces the body with the stored
-// columns; tests override the variable to render each state.
-var deliveryContractStateOf = func(data.ChannelOrder) deliveryContractState { return deliveryContractState{} }
+// deliveryContractStateOf reads those fields for one order from the columns
+// T2's migration 136 stores (ut-docs#6988). A variable so tests can render a
+// state the cloud has not sent.
+var deliveryContractStateOf = func(o data.ChannelOrder) deliveryContractState {
+	return deliveryContractState{Writeback: o.Writeback, ExpiredByPlatform: o.ExpiredByPlatform, Redacted: o.Redacted}
+}
 
 // deliveryCard is one order as the board, the strip target and a kitchen row
 // draw it.
@@ -111,6 +110,9 @@ type deliveryCard struct {
 	Redacted          bool
 	ReadOnly          bool
 	Blocked           bool
+	// CanReprint: the kitchen ticket already went (or failed) and this main
+	// till prints kitchen tickets (ut-docs#6988 T2 reprint).
+	CanReprint bool
 	// RejectReasons are the staff reasons the Reject panel offers (never a
 	// cloud-only reason); RejectReasonKey names a staff reason already given.
 	RejectReasons   []string
@@ -229,6 +231,7 @@ type deliveryUIEnv struct {
 	blocked        bool
 	retentionHours int
 	defaultMinutes int64
+	kitchenPrint   bool // kitchen printing is on (the reprint button)
 	erasures       map[string]data.DeliveryNoteErasure
 }
 
@@ -240,6 +243,7 @@ func newDeliveryUIEnv(ctx context.Context, d *common.Deps, locale string, orderI
 	}
 	env.blocked = blocked > 0
 	env.canAct = channelActionsHere(ctx, d) && !env.blocked
+	env.kitchenPrint = env.mainTill && kitchenPrintingEnabled(ctx, d)
 	raw, _, _ := d.Settings.Get(ctx, data.DeliveryNoteRetentionKey)
 	env.retentionHours = int(data.DeliveryNoteRetention(raw) / time.Hour)
 	env.defaultMinutes = deliveryFallbackPrepMinutes
@@ -316,6 +320,10 @@ func deliveryCardOf(ctx context.Context, d *common.Deps, env deliveryUIEnv, o da
 	}
 	if cs.Writeback == "pending" {
 		c.Sending = true
+	}
+	switch o.Status {
+	case "accepted", "preparing", "ready":
+		c.CanReprint = env.kitchenPrint && !cs.ExpiredByPlatform && (v.TicketPrinted || v.TicketPrintFailed)
 	}
 	if v.Refused != nil && c.Can[v.Refused.Action] {
 		c.RetryAction = v.Refused.Action
@@ -454,6 +462,8 @@ func deliveryErrKey(code string) string {
 		return "delivery.err.actions_blocked"
 	case "main_till_required":
 		return "delivery.main_only"
+	case "print_failed":
+		return "delivery.ticket.not_printed"
 	}
 	return "delivery.err.save_failed"
 }
@@ -472,6 +482,7 @@ func writeDeliveryUIError(w http.ResponseWriter, r *http.Request, e *deliveryErr
 //	GET  /ui/delivery/strip                the alert strip (every screen)
 //	GET  /ui/delivery/board                the board fragment (poll + push)
 //	POST /ui/delivery/orders/{id}/actions  one tap, form-encoded
+//	POST /ui/delivery/orders/{id}/reprint  print the kitchen ticket again
 //	POST /ui/delivery/sound                this till's chime on/off (settings)
 func registerDeliveryUI(mux *http.ServeMux, d *common.Deps) {
 	mux.HandleFunc("GET /ui/delivery/strip", func(w http.ResponseWriter, r *http.Request) {
@@ -520,6 +531,17 @@ func registerDeliveryUI(mux *http.ServeMux, d *common.Deps) {
 		}
 		deliveryNoStore(w)
 		// The board, the strip and the kitchen rows re-fetch themselves.
+		w.Header().Set("HX-Trigger", "delivery-changed")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+	})
+
+	mux.HandleFunc("POST /ui/delivery/orders/{id}/reprint", func(w http.ResponseWriter, r *http.Request) {
+		if e := deliveryReprint(r, d); e != nil {
+			writeDeliveryUIError(w, r, e)
+			return
+		}
+		deliveryNoStore(w)
 		w.Header().Set("HX-Trigger", "delivery-changed")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
