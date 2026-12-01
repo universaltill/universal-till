@@ -249,6 +249,8 @@
   "common.error.outcome_unknown": {"description": "Error shown when the connection drops after the operator confirmed an action (manager PIN or confirm prompt) but before the till answered, so nobody knows if the action ran. Tells them to check before repeating it; there is no retry button.", "review": "standard"},
   "common.error.outcome_timeout": {"description": "Error shown when the till itself did not answer an action within 30 seconds (it was slow, the connection was fine), so nobody knows if the action ran. Tells them to check before repeating it; there is no retry button. Sibling of common.error.outcome_unknown, which is for a dropped connection.", "review": "standard"},
   "common.error.server": {"description": "Generic error shown when an action fails for an unexpected reason.", "review": "standard"},
+  "common.export.share_failed": {"description": "Error notice after an export file could not be handed to the share sheet (the app can save files, this attempt failed). Tells the operator to try again or export a shorter date range.", "review": "standard"},
+  "common.export.unavailable_here": {"description": "Error notice when an export is tried in an app build that cannot save files yet (the native share sheet is switched off). States that nothing was exported and promises no workaround.", "review": "standard"},
   "common.loading": {"description": "Short status text shown while a list or panel is loading.", "review": "standard"},
   "common.money.invalid": {"description": "Validation message under an amount field when the input is not a valid amount. Keep both example amounts and both separators (dot and comma).", "review": "standard"},
   "common.money.invalid_whole": {"description": "Validation message under an amount field that accepts whole numbers only.", "review": "standard"},
@@ -2123,5 +2125,6 @@
   "bluetoothdevices.new": {"description": "Accessible name of the + button and title of the pair-mode dialog on the Bluetooth devices screen.", "review": "standard"},
   "bluetoothdevices.device_title": {"description": "Title of the Bluetooth dialog when a paired device is opened from the list.", "review": "standard"},
   "bluetoothdevices.forget_confirm": {"description": "Question asked before Forget in the Bluetooth device dialog; the verb button is 'Forget'.", "review": "standard"},
-  "bluetoothdevices.none_paired_tap_plus": {"description": "Empty state of the paired Bluetooth devices list when the + button works (when it is disabled the plain 'none paired' text is used instead).", "review": "standard"}
+  "bluetoothdevices.none_paired_tap_plus": {"description": "Empty state of the paired Bluetooth devices list when the + button works (when it is disabled the plain 'none paired' text is used instead).", "review": "standard"},
+  "catalog.add_btn": {"description": "Accessible name and tooltip of the icon-only + button that opens the new-entry form on the catalog page; neutral for every shop type (items, services). Verb only, no noun.", "review": "standard", "max_length": 24}
 }
