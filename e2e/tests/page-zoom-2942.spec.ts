@@ -46,6 +46,24 @@ async function instrument(page: import('@playwright/test').Page, freezeAt: numbe
       const rec = w.__z;
       rec.created++;
       const vt = (orig as (...a: unknown[]) => ViewTransition)(...args);
+      if (freezeAt !== null) {
+        // ut-docs#7675: a frozen motion must outlive the shipped
+        // UT.vtWatchdog, which skips any transition still running 1000 ms
+        // after `ready` (ADR-0118). On the slower WebKit runner the
+        // round-trips between the freeze and the checks take longer than
+        // that, so the watchdog ended the frozen motion first. Once `ready`
+        // has resolved, only a skip from inside a pointerdown (the
+        // tap-ends-the-motion path, ADR-0122 §7) goes through; before it,
+        // every skip does (the 2000 ms backstop for a `ready` that never
+        // comes still works). The test ends the frozen motion itself: a tap,
+        // or finish() on its animations.
+        const skip = vt.skipTransition.bind(vt);
+        let isReady = false;
+        vt.ready.then(() => { isReady = true; }, () => {});
+        vt.skipTransition = () => {
+          if (!isReady || (window as unknown as { event?: Event }).event?.type === 'pointerdown') skip();
+        };
+      }
       vt.ready.then(() => {
         const cs = getComputedStyle(document.documentElement);
         rec.vars = {

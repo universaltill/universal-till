@@ -95,6 +95,12 @@ func TestNoTwoNavDestinationsShareAnIcon(t *testing.T) {
 		if icon == "" || href == "" {
 			return
 		}
+		// ADR-0193: the legacy Notices page and the notification centre are one
+		// destination to the operator (the centre replaces it); both are drawn
+		// with the bell until the flip card deletes /notices.
+		if href == "/notices" {
+			href = "/notifications"
+		}
 		if iconHrefs[icon] == nil {
 			iconHrefs[icon] = map[string]bool{}
 		}

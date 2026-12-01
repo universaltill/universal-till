@@ -279,6 +279,10 @@ var CoreMenu = []Entry{
 	// "reports" gate as the page (a cashier is sale-only, ut-docs#3079).
 	{Key: "/channel-orders", Class: ClassCommon, Href: "/channel-orders", LabelKey: "channel_orders.title", Icon: "download", Order: 1950, VisibleIf: "reports"},
 	{Key: "/help", Class: ClassCommon, Href: "/help", LabelKey: "nav.help", Icon: "help", Order: 2000},
+	// ADR-0193 (ut-docs#6385): the notification centre's Menu tile. Shown only
+	// while notifications.enabled is on and the viewer holds notifications.view
+	// (the "notifications.view" predicate); the bell carries the count, the tile none.
+	{Key: "/notifications", Class: ClassCommon, Href: "/notifications", LabelKey: "nav.notifications", Icon: "notice-bell", Order: 2050, VisibleIf: "notifications.view"},
 	{Key: "/users", Class: ClassCommon, Href: "/users", LabelKey: "users.title", Icon: "users", Order: 2100, VisibleIf: "settings"},
 	// ut-docs#4251: every gift voucher, its history, CSV export and the
 	// opening-balance import (moved here from Settings > Data management).

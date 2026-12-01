@@ -33,7 +33,7 @@ type appliedKinds struct{ catalog, deviceReport bool }
 // delivered_at — it only means a cancel is refused until then).
 func pushDeviceReportIfChanged(ctx context.Context, cfg *config.Config, settings *data.SettingsRepo, hooks Hooks, postedSum [sha256.Size]byte, postedOK bool) error {
 	req := buildSyncRequest(ctx, cfg, settings, hooks)
-	sum, err := stateHash(req.devices)
+	sum, err := stateHash(req.devices, req.stateSalt)
 	if err == nil && postedOK && sum == postedSum {
 		return nil
 	}
@@ -41,5 +41,8 @@ func pushDeviceReportIfChanged(ctx context.Context, cfg *config.Config, settings
 		return err
 	}
 	checkinPlan{post: true, sum: sum}.done(cfg) // no version: records time + hash only
+	if hooks.ReportPosted != nil {
+		hooks.ReportPosted()
+	}
 	return nil
 }

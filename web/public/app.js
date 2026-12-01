@@ -1316,7 +1316,7 @@ function utPausableDismiss(toast, ms) {
 // is count-aware while something is unread.
 document.addEventListener('htmx:beforeRequest', function (evt) {
   var el = evt.detail && evt.detail.elt;
-  if (!el || el.id !== 'notices-toast') return;
+  if (!el || (el.id !== 'notices-toast' && el.id !== 'notifications-toast')) return; // ADR-0193: both mount ids until the legacy slice is deleted
   var po = document.getElementById('payment-overlay');
   if (po && po.open) evt.preventDefault();
 });
@@ -1324,7 +1324,7 @@ document.addEventListener('close', function (evt) {
   if (evt.target && evt.target.id === 'payment-overlay' && window.htmx) htmx.trigger(document.body, 'notices-check');
 }, true);
 function utNoticesBurgerLabel() {
-  var badge = document.getElementById('notices-burger-badge');
+  var badge = document.getElementById('notifications-burger-badge') || document.getElementById('notices-burger-badge');
   var btn = document.querySelector('.nav-drawer-toggle');
   if (!badge || !btn) return;
   if (!btn.dataset.labelOpenBase) btn.dataset.labelOpenBase = btn.getAttribute('data-label-open') || '';
@@ -1334,11 +1334,66 @@ function utNoticesBurgerLabel() {
 }
 document.addEventListener('htmx:oobAfterSwap', function (evt) {
   var t = evt.detail && evt.detail.target;
-  if (t && t.id === 'notices-burger-badge') utNoticesBurgerLabel();
+  if (t && (t.id === 'notices-burger-badge' || t.id === 'notifications-burger-badge')) utNoticesBurgerLabel();
 });
 document.addEventListener('htmx:afterSwap', function (evt) {
   var t = evt.detail && evt.detail.target;
-  if (t && t.id === 'notices-bell') utNoticesBurgerLabel();
+  if (t && (t.id === 'notices-bell' || t.id === 'notifications-bell')) utNoticesBurgerLabel();
+});
+
+// ADR-0193 (ut-docs#6385) notification centre glue. (1) The bell sends the
+// change token its last answer carried (data-g) so an unchanged store answers
+// 204 and htmx swaps nothing. (2) A refused dismiss (409: pinned or critical)
+// answers the unchanged row, which htmx would otherwise drop as an error.
+// (3) The undo bar collapses after data-undo-ms, paused while it has focus or
+// a pointer is down on it. (4) Focus never falls to <body> after Dismiss, Undo
+// or Mark all read.
+document.addEventListener('htmx:configRequest', function (evt) {
+  var el = evt.detail && evt.detail.elt;
+  if (!el || el.id !== 'notifications-bell') return;
+  var g = el.querySelector('[data-g]');
+  if (g && g.getAttribute('data-g')) evt.detail.parameters.g = g.getAttribute('data-g');
+});
+document.addEventListener('htmx:beforeSwap', function (evt) {
+  var d = evt.detail || {};
+  if (d.xhr && d.xhr.status === 409 && d.requestConfig && String(d.requestConfig.path || '').indexOf('/notifications/') === 0) {
+    d.shouldSwap = true;
+    d.isError = false;
+  }
+});
+function utNotifArmUndo(bar) {
+  if (bar.dataset.armed) return;
+  bar.dataset.armed = '1';
+  var li = bar.closest('li') || bar;
+  var ms = parseInt(bar.getAttribute('data-undo-ms'), 10) || 8000;
+  var timer = null, held = false;
+  function run() { if (timer) clearTimeout(timer); timer = setTimeout(function () { if (!held) li.classList.add('is-collapsing'); }, ms); }
+  function hold() { held = true; if (timer) { clearTimeout(timer); timer = null; } }
+  function release() { held = false; run(); }
+  // Hold only for keyboard focus: after a tap app.js moves focus to Undo
+  // programmatically (not :focus-visible), which must not freeze the timer.
+  li.addEventListener('focusin', function (e) {
+    var kb = true;
+    try { kb = e.target.matches(':focus-visible'); } catch (err) { kb = true; }
+    if (kb) hold();
+  });
+  li.addEventListener('pointerdown', hold);
+  li.addEventListener('focusout', release);
+  li.addEventListener('pointerup', release);
+  li.addEventListener('pointercancel', release);
+  run();
+}
+document.addEventListener('htmx:afterSettle', function (evt) {
+  var cfg = (evt.detail && evt.detail.requestConfig) || {};
+  var path = String(cfg.path || '');
+  if (path.indexOf('/notifications/') !== 0) return;
+  document.querySelectorAll('[data-undo-ms]').forEach(utNotifArmUndo);
+  if (document.activeElement && document.activeElement !== document.body) return;
+  var f = null;
+  if (/\/dismiss(\?|$)/.test(path)) f = document.querySelector('.notif-undo [data-testid="notification-undo-btn"]');
+  else if (/\/undo(\?|$)/.test(path)) f = document.querySelector('.notif-row [data-testid="notification-dismiss"]');
+  else if (path.indexOf('/notifications/read-all') === 0) f = document.getElementById('notif-readall') || document.getElementById('notif-tab-inbox');
+  if (f) f.focus();
 });
 
 // ut-docs#6653 slice 3: after a Retry / Resolve answer replaces the "Payments

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/notify"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/uislot"
 )
@@ -221,6 +222,12 @@ func init() {
 		// itself 403s on the same action (requirePage, reports_page.go).
 		"reports": func(v *menuVisibility) bool {
 			return canPerform(v.d, v.r, "reports")
+		},
+		// ADR-0193 (ut-docs#6385): the Notifications tile exists only while the
+		// centre is switched on, and only for a viewer the page itself admits
+		// (a cashier is sale-only: no tile, 403 on the route).
+		"notifications.view": func(v *menuVisibility) bool {
+			return notify.CenterOn() && canPerform(v.d, v.r, noticesViewAction)
 		},
 		// ut-docs#3079: the /plugins tile and base.html's plugin/language-
 		// pack update links — /plugins and /plugins/store 403 on it too.

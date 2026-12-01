@@ -241,6 +241,16 @@ jobs:
         run: bash scripts/ci/guard-data-access.sh
       - name: Data-access policy guard regression test
         run: bash scripts/ci/guard-data-access_test.sh
+      # ADR-0193 (ut-docs#6386): footer keeps state chips only; one door into the
+      # notification store.
+      - name: Notification footer-chip guard
+        run: bash scripts/ci/guard-notification-footer-chips.sh
+      - name: Notification footer-chip guard regression test
+        run: bash scripts/ci/guard-notification-footer-chips_test.sh
+      - name: Notification producers guard
+        run: bash scripts/ci/guard-notify-producers.sh
+      - name: Notification producers guard regression test
+        run: bash scripts/ci/guard-notify-producers_test.sh
       - name: PR-concurrency guard (ut-docs#6145)
         run: bash scripts/ci/guard-pr-concurrency.sh
       - name: PR-concurrency guard regression test

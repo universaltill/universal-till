@@ -25,8 +25,10 @@
          (the bell itself is a row of #nav-drawer below). Filled out of band by
          GET /notices/bell; hidden and empty unless there is something unread
          and the operator may see notices. Decorative: the count is spoken via
-         the button's label (app.js notices block). */}}
-    <span id="notices-burger-badge" class="notices-badge notices-badge-burger" aria-hidden="true" hidden></span>
+         the button's label (app.js notices block). ADR-0193: with the
+         notification centre on the same badge is #notifications-burger-badge,
+         filled by GET /notifications/bell (flag off: byte-identical). */}}
+    {{ if notificationcenter }}<span id="notifications-burger-badge" class="notices-badge notices-badge-burger" aria-hidden="true" hidden></span>{{ else }}<span id="notices-burger-badge" class="notices-badge notices-badge-burger" aria-hidden="true" hidden></span>{{ end }}
   </button>
   {{/* ut-docs#3352 / ADR-0137: one shell Back, on every page but Sell (the
        root). Outside #nav-drawer so the phone bar always shows it; on the
@@ -119,11 +121,13 @@
     {{/* Notices bell (ADR-0176, ut-docs#5366; UX spec: bell in the status
          group, above Help and Sync). Same htmx-after-render mount as the chips
          below: nav.html has no per-request data, GET /notices/bell does the
-         flag and notices.view gating and answers an empty body for anyone who
+         flag and notifications.view gating and answers an empty body for anyone who
          may not see it. Local data only; refreshed when the inbox changes. Not hx-preserve:
          it re-loads on every page so the phone burger badge (out of band) is
-         always current. */}}
-    <span id="notices-bell" hx-swap="innerHTML" hx-get="/notices/bell" hx-trigger="load, every 30s, notices-changed from:body"></span>
+         always current. ADR-0193: with the centre on the mount is
+         #notifications-bell; its response carries a change token (data-g)
+         that app.js sends back as ?g= so an unchanged store answers 204. */}}
+    {{ if notificationcenter }}<span id="notifications-bell" hx-swap="innerHTML" hx-get="/notifications/bell" hx-trigger="load, every 30s, notifications-changed from:body"></span>{{ else }}<span id="notices-bell" hx-swap="innerHTML" hx-get="/notices/bell" hx-trigger="load, every 30s, notices-changed from:body"></span>{{ end }}
     <!-- Contextual help: resolves to the manual topic documenting THIS page
          (route → topic comes from the topics' own front matter), falling back
          to the manual's index when nothing claims the route yet.

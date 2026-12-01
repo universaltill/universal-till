@@ -421,6 +421,9 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// ut-docs#3091: record this till's running version (and when it first
 	// ran it) and publish whether the after-update "what's new" chip shows.
 	recordRunningVersion(ctx, dp.Settings, releasenotes.Builtin(), buildinfo.Version, time.Now())
+	// ADR-0193 (ut-docs#6384): the notification centre API, and its dark
+	// switch (default off: the till behaves exactly as before).
+	initNotifications(ctx, dp)
 
 	// ADR-0190 (ut-docs#6332): the salon layout plugin earlier builds
 	// installed for every service shop is gone — the service template carries
@@ -725,18 +728,20 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerShiftsAPI(mux, dp)
 	registerShiftsPage(mux, dp)
 	registerReportsPage(mux, dp)
-	registerBackofficePage(mux, dp)      // manager dashboard (ADR-0018 back-office home)
-	registerSelfOrder(mux, dp)           // self-order kiosk shell, auth-exempt (ADR-0020)
-	registerSelfOrderShop(mux, dp)       // kiosk browse/search/customize/cart, auth-exempt (ADR-0020 Phase 3)
-	registerAuditPage(mux, dp)           // manager-only audit-trail browse/filter page
-	registerChannelOrdersPage(mux, dp)   // manager-only read-only Online orders list (ADR-0169 §9, ut-docs#4768)
-	registerDeliveryAPI(mux, dp)         // delivery order state-machine JSON API (ADR-0215, ut-docs#6581)
-	registerNoticesPages(mux, dp)        // notices from Universal Till/partners: bell, inbox, toast, critical strip (ADR-0176, ut-docs#5366)
-	registerMyDisplayPage(mux, dp)       // per-operator theme + browsing mode (ut-docs#3440)
-	registerIssueReportPage(mux, dp)     // manager-only "report an issue" capture (ADR-0022)
-	registerMyReportsPage(mux, dp)       // manager-only sent-report tracking list (ut-docs#348)
-	registerDiagnosticsSettings(mux, dp) // diagnostic mode: nav chip, code redemption, local stop (ADR-0092, ut-docs#2169)
-	emitDiagnosticsInventory(ctx, dp)    // no-op unless a session was restored above
+	registerBackofficePage(mux, dp)        // manager dashboard (ADR-0018 back-office home)
+	registerSelfOrder(mux, dp)             // self-order kiosk shell, auth-exempt (ADR-0020)
+	registerSelfOrderShop(mux, dp)         // kiosk browse/search/customize/cart, auth-exempt (ADR-0020 Phase 3)
+	registerAuditPage(mux, dp)             // manager-only audit-trail browse/filter page
+	registerChannelOrdersPage(mux, dp)     // manager-only read-only Online orders list (ADR-0169 §9, ut-docs#4768)
+	registerDeliveryAPI(mux, dp)           // delivery order state-machine JSON API (ADR-0215, ut-docs#6581)
+	registerNotificationsSettings(mux, dp) // POST /api/settings/notifications: the dark switch of the notification centre (ADR-0193)
+	registerNotificationsPages(mux, dp)    // the notification centre: page, bell, strip, toast (ADR-0193, ut-docs#6385)
+	registerNoticesPages(mux, dp)          // notices from Universal Till/partners: bell, inbox, toast, critical strip (ADR-0176, ut-docs#5366)
+	registerMyDisplayPage(mux, dp)         // per-operator theme + browsing mode (ut-docs#3440)
+	registerIssueReportPage(mux, dp)       // manager-only "report an issue" capture (ADR-0022)
+	registerMyReportsPage(mux, dp)         // manager-only sent-report tracking list (ut-docs#348)
+	registerDiagnosticsSettings(mux, dp)   // diagnostic mode: nav chip, code redemption, local stop (ADR-0092, ut-docs#2169)
+	emitDiagnosticsInventory(ctx, dp)      // no-op unless a session was restored above
 	registerHelp(mux, dp)
 	registerAbout(mux, dp) // About screen: privacy, terms, licences, delete-account links on every channel (ut-docs#6402)
 	registerUpdateAPI(mux, dp)

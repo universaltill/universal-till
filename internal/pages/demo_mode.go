@@ -167,8 +167,9 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/reports/tips-payees/{id}/name":   true,
 	"POST /api/reports/tips-payees/{id}/remove": true,
 	// ut-docs#6955: network access of the host machine, not a demo concern.
-	"GET /ui/settings/lan-access":   true,
-	"POST /api/settings/lan-access": true,
+	"GET /ui/settings/lan-access":      true,
+	"POST /api/settings/notifications": true, // ADR-0193: the notification centre's dark switch is a settings write
+	"POST /api/settings/lan-access":    true,
 	// ADR-0228 (ut-docs#7327): the Android switch's one-time notice, same.
 	"POST /api/settings/lan-access/notice-dismiss": true,
 	// ADR-0228 Decision 4: the keep-awake card and its battery-settings action.
@@ -249,6 +250,19 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /notices/{id}/dismiss": true,
 	"POST /notices/{id}/ack":     true,
 	"POST /api/settings/notices": true,
+	// ADR-0193 (ut-docs#6385): the notification centre (page, polls, row
+	// actions); the dark switch itself is a write and stays refused in demo.
+	"GET /notifications":               true,
+	"GET /notifications/bell":          true,
+	"GET /notifications/strip":         true,
+	"GET /notifications/toast":         true,
+	"GET /notifications/{id}/row":      true,
+	"GET /notifications/{id}/detail":   true,
+	"POST /notifications/{id}/read":    true,
+	"POST /notifications/{id}/dismiss": true,
+	"POST /notifications/{id}/undo":    true,
+	"POST /notifications/{id}/ack":     true,
+	"POST /notifications/read-all":     true,
 	// Plugins: install, update, side-load, rollback, enable/disable, trust and
 	// permission grants, the plugin store, plugin-owned
 	// pages/settings/actions (plugin settings can take endpoints) and the
