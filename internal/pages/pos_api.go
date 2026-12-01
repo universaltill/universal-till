@@ -423,6 +423,19 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	if err := pos.CheckPaymentCoverage(coverage); err != nil {
 		return "", err
 	}
+	// ut-docs#7590 (dark flag payments.refuse_noncash_overtender): a card or
+	// other non-cash leg may not exceed what is still due, so a reader is
+	// never asked to charge more than the sale. Cash gives change and is
+	// exempt; an unreadable cash-method list refuses (server error).
+	if shopFlagOn(ctx, d, refuseNonCashOvertenderKey) {
+		cashIDs, err := data.NewPOSRepo(d.Db).CashMethodIDs(ctx)
+		if err != nil {
+			return "", err
+		}
+		if err := pos.CheckNonCashOvertender(coverage, cashIDs); err != nil {
+			return "", err
+		}
+	}
 
 	// ut-docs#6795: refused before any reader, fiscal start or authorize:
 	// nothing is started or charged.
@@ -1283,6 +1296,8 @@ func classifyTenderError(err error) string {
 		return "pos.toast.insufficient_stock"
 	case strings.Contains(err.Error(), "do not cover total"):
 		return "pos.toast.payment_insufficient"
+	case errors.Is(err, pos.ErrNonCashOvertender):
+		return "pos.toast.noncash_overtender"
 	// Tracked voucher redemption failures (ut-docs#1008): matched with
 	// errors.Is against the exported sentinels, not by message substring
 	// (review minor F9) — CompleteSale returns the repo's wrapped error

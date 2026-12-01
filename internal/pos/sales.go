@@ -849,6 +849,16 @@ func netPayments(payments []PaymentInput, total money.Money, legacyTipCoverage b
 // CompleteSale still runs the same check itself; this is an earlier copy of
 // it, never a replacement.
 func CheckPaymentCoverage(in SaleInput) error {
+	total, err := coverageTotal(in)
+	if err != nil {
+		return err
+	}
+	return checkCoverage(in.Payments, total, in.LegacyTipCoverage)
+}
+
+// coverageTotal is the sale total CheckPaymentCoverage (and
+// CheckNonCashOvertender) measure payments against.
+func coverageTotal(in SaleInput) (money.Money, error) {
 	// Same variant normalization CompleteSale applies before its own
 	// computeSaleTotals (a variant line's ItemID is cleared), on a copy so
 	// the caller's Lines are untouched.
@@ -861,10 +871,7 @@ func CheckPaymentCoverage(in SaleInput) error {
 	}
 	in.Lines = lines
 	_, _, _, _, total, err := computeSaleTotals(in)
-	if err != nil {
-		return err
-	}
-	return checkCoverage(in.Payments, total, in.LegacyTipCoverage)
+	return total, err
 }
 
 // checkCoverage is the one coverage rule CompleteSale and
