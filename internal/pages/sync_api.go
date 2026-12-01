@@ -842,6 +842,13 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 		// not a second till. Only when that row has been quiet (a live row is a
 		// live device, as for the name rule above) and the new name is free.
 		in.DeviceID = strings.TrimSpace(in.DeviceID)
+		// ut-docs#7654: the device id this enrolment may record is the one the
+		// manager's approval NAMED (proof), never the body's claim.
+		approvedDev, approvedOK, perr := pairingRepo.RequesterDeviceForToken(r.Context(), presented)
+		if perr != nil {
+			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "sync.error.server", "sync_api", perr)
+			return
+		}
 		if replaceID == "" && validRequesterDeviceID(in.DeviceID) && in.DeviceID != "" {
 			byDev, found, derr := repo.TillByDeviceID(r.Context(), in.DeviceID)
 			if derr != nil {
@@ -852,11 +859,6 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 			// a manager approved a request that NAMED this device. A typed code,
 			// a QR token, or a self-asserted device id never unlocks it (review
 			// 2026-11-27, finding 1).
-			approvedDev, approvedOK, perr := pairingRepo.RequesterDeviceForToken(r.Context(), presented)
-			if perr != nil {
-				common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "sync.error.server", "sync_api", perr)
-				return
-			}
 			if found && approvedOK && approvedDev == in.DeviceID && !byDev.SeenWithin(time.Now(), replaceLiveWindow) && !strings.EqualFold(name, primaryName) {
 				taken, terr := repo.NameTakenExcept(r.Context(), name, byDev.ID)
 				if terr != nil {
@@ -931,9 +933,14 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 					_ = posRepo.InsertAudit(r.Context(), nil, "system", "till", tillID, "till_device_move_failed",
 						map[string]any{"name": name}, time.Now().UTC().Format(time.RFC3339), "")
 				}
-			} else if err := repo.SetDeviceID(r.Context(), tillID, in.DeviceID); err != nil {
-				logging.L().Warnf("sync: remember device id of enrolled till %s: %v", tillID, err)
+			} else if approvedOK && approvedDev == in.DeviceID {
+				if err := repo.SetDeviceID(r.Context(), tillID, in.DeviceID); err != nil {
+					logging.L().Warnf("sync: remember device id of enrolled till %s: %v", tillID, err)
+				}
 			}
+			// Otherwise (a QR/typed token, or a body naming a device the approval
+			// did not) nothing is recorded: the row's device id stays empty until
+			// the cloud fleet list proves it (BackfillDeviceIDs, ut-docs#7654).
 		}
 		// A satellite (only ever enrolled over TLS, above) is pinned from
 		// enrolment: its bearer is refused on plain HTTP at once, not from

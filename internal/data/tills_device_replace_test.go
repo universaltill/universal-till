@@ -77,3 +77,35 @@ func TestPairingRepo_ReplaceChoiceBoundToToken(t *testing.T) {
 		t.Fatal("unknown token must not resolve")
 	}
 }
+
+// ut-docs#7654: the backfill fills only empty device ids, from the cloud's
+// fleet list matched on till id, first-claim-wins, never overwriting.
+func TestTillsRepo_BackfillDeviceIDsFromFleet(t *testing.T) {
+	ctx := context.Background()
+	d := openMigratedDB(t, "tills-fleet-backfill.db")
+	repo := NewTillsRepo(d.DB)
+	a, _ := repo.InsertTill(ctx, "Old", "h1")
+	b, _ := repo.InsertTill(ctx, "Held", "h2")
+	c, _ := repo.InsertTill(ctx, "Dup", "h3")
+	if err := repo.SetDeviceID(ctx, b, "dev-B"); err != nil {
+		t.Fatal(err)
+	}
+	n, err := repo.BackfillDeviceIDs(ctx, map[string]string{a: "dev-A", b: "dev-other", c: "dev-A", "ghost": "dev-G"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	list, _ := repo.ListTills(ctx)
+	for _, r := range list {
+		got[r.ID] = r.DeviceID
+	}
+	if got[b] != "dev-B" {
+		t.Fatalf("a held id was overwritten: %v", got)
+	}
+	if (got[a] == "dev-A") == (got[c] == "dev-A") {
+		t.Fatalf("dev-A must land on exactly one row: %v", got)
+	}
+	if n != 1 {
+		t.Fatalf("filled = %d, want 1", n)
+	}
+}
