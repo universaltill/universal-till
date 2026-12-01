@@ -265,3 +265,58 @@ func TestApplyPendingRestore_LANJoinOwesNoNumberJump(t *testing.T) {
 		t.Fatal("a LAN join must not jump numbers")
 	}
 }
+
+// ut-docs#7238: an applied restore owes the plugin-database migration pass.
+// The marker is what plugins.MigrateDataAfterRestore reads at boot.
+func TestApplyPendingRestoreOwesPluginMigration_7238(t *testing.T) {
+	path := testDBPath(t)
+	marker := PluginDataMigratePendingPath(path)
+	if want := filepath.Join(filepath.Dir(path), "restore-plugin-migrate.pending"); marker != want {
+		t.Fatalf("PluginDataMigratePendingPath = %q, want %q", marker, want)
+	}
+	d := openTest(t, path)
+	// No staged restore: nothing is owed.
+	if applied, err := ApplyPendingRestore(path); err != nil || applied {
+		t.Fatalf("apply with nothing staged: %v %v", applied, err)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("marker exists with no restore applied (stat err = %v)", err)
+	}
+	snap, err := Snapshot(d.DB, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := StageRestore(path, filepath.Base(snap)); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	if applied, err := ApplyPendingRestore(path); err != nil || !applied {
+		t.Fatalf("apply: %v %v", applied, err)
+	}
+	raw, err := os.ReadFile(marker)
+	if err != nil {
+		t.Fatalf("an applied restore must leave the plugin-migration marker: %v", err)
+	}
+	if got, want := string(raw), `{"v":1}`; got != want {
+		t.Fatalf("marker content = %q, want %q", got, want)
+	}
+}
+
+// A restore finished by RecoverInterruptedRestore owes the pass too; an
+// undone one does not.
+func TestRecoveredRestoreOwesPluginMigration_7238(t *testing.T) {
+	path, _ := crashedSwap(t, true)
+	if applied, err := ApplyPendingRestore(path); err != nil || !applied {
+		t.Fatalf("apply after crash: %v %v", applied, err)
+	}
+	if _, err := os.Stat(PluginDataMigratePendingPath(path)); err != nil {
+		t.Fatalf("a restore finished after a crash must leave the plugin-migration marker: %v", err)
+	}
+	undone, _ := crashedSwap(t, false)
+	if applied, err := ApplyPendingRestore(undone); err != nil || applied {
+		t.Fatalf("undo after crash: %v %v", applied, err)
+	}
+	if _, err := os.Stat(PluginDataMigratePendingPath(undone)); !os.IsNotExist(err) {
+		t.Fatalf("an undone restore must not owe the plugin migration (stat err = %v)", err)
+	}
+}

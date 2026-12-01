@@ -72,6 +72,10 @@ func newPluginSettingsTestDeps(t *testing.T) (*http.ServeMux, *common.Deps) {
 		Settings: settings.NewStore(db),
 		AuthSvc:  auth.NewService(db),
 	}
+	// What pages.Init does: settingNoticeKey resolves "is this the AI
+	// provider?" through this DB (ut-docs#3180 6a).
+	setAIProviderDB(db)
+	t.Cleanup(func() { setAIProviderDB(nil) })
 	mux := http.NewServeMux()
 	registerPluginSettings(mux, dp)
 	return mux, dp

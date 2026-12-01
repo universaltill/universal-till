@@ -193,9 +193,57 @@ func (r *blobHandles) closeAll() {
 	}
 }
 
-// blobDir is the calling plugin's blob root.
-func (s *hostState) blobDir() string {
-	return paths.Data("plugin-data", s.pluginID, "blobs")
+// blobDir is the calling plugin's blob root. ok is false when plugin-data/<id>
+// or its blobs directory is a symlink or not a directory: a link there could
+// point the store anywhere, so nothing is read, written or listed through it
+// (ut-docs#7241). The data root itself may be a link (another drive): it is
+// resolved once. A missing directory is fine (nothing stored yet).
+func (s *hostState) blobDir() (dir string, ok bool) {
+	return pluginBlobDir(s.pluginID)
+}
+
+func pluginBlobDir(pluginID string) (string, bool) {
+	// Resolve the existing prefix once so the store key (storeFor) is the
+	// same before and after plugin-data is first created.
+	base := paths.Data()
+	if r, err := filepath.EvalSymlinks(base); err == nil {
+		base = r
+	}
+	root := filepath.Join(base, "plugin-data")
+	if r, err := filepath.EvalSymlinks(root); err == nil {
+		root = r
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		logging.L().Errorf("[wasm:%s] blob root: %v", pluginID, err)
+		return "", false
+	}
+	pdir := filepath.Join(root, pluginID)
+	dir := filepath.Join(pdir, "blobs")
+	for _, d := range []string{pdir, dir} {
+		info, err := os.Lstat(d)
+		if errors.Is(err, fs.ErrNotExist) {
+			break // nothing below a missing level can be a link
+		}
+		if err != nil || !info.IsDir() { // IsDir is false for a symlink
+			logging.L().Errorf("[wasm:%s] blob store %s is a symlink or not a directory: refused", pluginID, d)
+			return "", false
+		}
+	}
+	return dir, true
+}
+
+// ensureBlobDir creates the store's two levels as real directories (never
+// MkdirAll through a link; pluginBlobDir checked the existing ones).
+func ensureBlobDir(dir string) error {
+	pdir := filepath.Dir(dir)
+	if err := os.MkdirAll(filepath.Dir(pdir), 0o700); err != nil {
+		return err
+	}
+	for _, d := range []string{pdir, dir} {
+		if err := os.Mkdir(d, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+			return err
+		}
+	}
+	return nil
 }
 
 // blobPath joins a validated name onto dir and confirms the result is still
@@ -294,11 +342,14 @@ func hostBlobPutOpen(ctx context.Context, m api.Module, namePtr, nameLen uint32)
 	if !ok {
 		return hostErrInvalid
 	}
-	dir := s.blobDir()
+	dir, ok := s.blobDir()
+	if !ok {
+		return hostErrInternal
+	}
 	if _, ok := blobPath(dir, name); !ok {
 		return hostErrInvalid
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := ensureBlobDir(dir); err != nil {
 		logging.L().Warnf("[wasm:%s] blob dir: %v", s.pluginID, err)
 		return hostErrInternal
 	}
@@ -381,7 +432,10 @@ func hostBlobCommit(ctx context.Context, _ api.Module, h int32) int32 {
 	// Whatever happens next, the handle is spent.
 	s.blobs.take(h)
 	defer b.release()
-	dir := s.blobDir()
+	dir, ok := s.blobDir()
+	if !ok {
+		return hostErrInternal
+	}
 	dst, ok := blobPath(dir, b.name)
 	if !ok {
 		return hostErrInvalid
@@ -437,7 +491,11 @@ func hostBlobGetOpen(ctx context.Context, m api.Module, namePtr, nameLen uint32)
 	if !ok {
 		return hostErrInvalid
 	}
-	p, ok := blobPath(s.blobDir(), name)
+	dir, ok := s.blobDir()
+	if !ok {
+		return hostErrInternal
+	}
+	p, ok := blobPath(dir, name)
 	if !ok {
 		return hostErrInvalid
 	}
@@ -503,11 +561,15 @@ func hostBlobDelete(ctx context.Context, m api.Module, namePtr, nameLen uint32) 
 	if !ok {
 		return hostErrInvalid
 	}
-	p, ok := blobPath(s.blobDir(), name)
+	dir, ok := s.blobDir()
+	if !ok {
+		return hostErrInternal
+	}
+	p, ok := blobPath(dir, name)
 	if !ok {
 		return hostErrInvalid
 	}
-	st := storeFor(s.blobDir())
+	st := storeFor(dir)
 	st.mu.Lock()
 	var size int64
 	if info, serr := os.Stat(p); serr == nil {
@@ -533,7 +595,11 @@ func hostBlobList(ctx context.Context, m api.Module, dstPtr, dstCap uint32) int3
 	if code != 0 {
 		return code
 	}
-	ents, err := scanBlobs(s.blobDir())
+	dir, ok := s.blobDir()
+	if !ok {
+		return hostErrInternal
+	}
+	ents, err := scanBlobs(dir)
 	if err != nil {
 		logging.L().Warnf("[wasm:%s] blob list: %v", s.pluginID, err)
 		return hostErrInternal
