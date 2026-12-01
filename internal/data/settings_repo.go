@@ -325,6 +325,19 @@ ON CONFLICT(key) DO NOTHING
 // SetMany upserts every key/value pair in one transaction — all or nothing.
 // Keys are written in sorted order so failures are deterministic.
 func (r *SettingsRepo) SetMany(ctx context.Context, kv map[string]string) error {
+	return r.setMany(ctx, kv, setManyHooks{})
+}
+
+// setManyHooks are optional steps run inside setMany's transaction: before
+// runs after BeginTx, ahead of the upserts; after runs once the upserts are
+// written, ahead of Commit. A hook error rolls the whole write back.
+type setManyHooks struct {
+	before func(ctx context.Context, tx SyncQuerier) error
+	after  func(ctx context.Context, tx SyncQuerier) error
+}
+
+// setMany is SetMany with in-transaction hooks (ut-docs#6243).
+func (r *SettingsRepo) setMany(ctx context.Context, kv map[string]string, h setManyHooks) error {
 	var err error
 	done := settingsObs.trace("set_many")
 	defer func() { done(err) }()
@@ -351,6 +364,11 @@ func (r *SettingsRepo) SetMany(ctx context.Context, kv map[string]string) error 
 	}
 	defer tx.Rollback()
 
+	if h.before != nil {
+		if err = h.before(ctx, tx); err != nil {
+			return settingsObs.wrapf("set_many", "in-tx step", err)
+		}
+	}
 	now := time.Now().UTC()
 	for _, k := range keys {
 		if err = bumpTillMeta(ctx, tx, k, kv[k], now); err != nil {
@@ -364,6 +382,11 @@ ON CONFLICT(key) DO UPDATE SET
 	updated_at = excluded.updated_at
 `, k, kv[k], now); err != nil {
 			return settingsObs.wrapf("set_many", "set setting %s", err, k)
+		}
+	}
+	if h.after != nil {
+		if err = h.after(ctx, tx); err != nil {
+			return settingsObs.wrapf("set_many", "in-tx step", err)
 		}
 	}
 	if err = tx.Commit(); err != nil {
@@ -455,8 +478,10 @@ func (r *SettingsRepo) ClearReplicaIdentity(ctx context.Context) error {
 }
 
 // clearReplicaIdentity is ClearReplicaIdentity; a non-nil inTx runs after the
-// sync.% delete and before the commit, in the same transaction.
-func (r *SettingsRepo) clearReplicaIdentity(ctx context.Context, inTx func(context.Context, SyncQuerier) error) error {
+// sync.% delete and before the commit, in the same transaction. wasReplica is
+// whether sync.primary_url was non-blank when the transaction read it, before
+// the delete.
+func (r *SettingsRepo) clearReplicaIdentity(ctx context.Context, inTx func(ctx context.Context, tx SyncQuerier, wasReplica bool) error) error {
 	var err error
 	done := settingsObs.trace("clear_replica_identity")
 	defer func() { done(err) }()
@@ -466,6 +491,16 @@ func (r *SettingsRepo) clearReplicaIdentity(ctx context.Context, inTx func(conte
 		return settingsObs.wrap("clear_replica_identity", err)
 	}
 	defer tx.Rollback()
+
+	var primaryURL string
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(TRIM(value), '') FROM settings WHERE key = 'sync.primary_url'`).Scan(&primaryURL)
+	if err != nil && err != sql.ErrNoRows {
+		return settingsObs.wrapf("clear_replica_identity", "read sync.primary_url", err)
+	}
+	if err == sql.ErrNoRows {
+		err = nil
+	}
+	wasReplica := primaryURL != ""
 
 	var tillName string
 	err = tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = 'sync.till_name'`).Scan(&tillName)
@@ -518,8 +553,8 @@ ON CONFLICT(key) DO UPDATE SET
 		return settingsObs.wrapf("clear_replica_identity", "clear replica identity", err)
 	}
 	if inTx != nil {
-		if err = inTx(ctx, tx); err != nil {
-			return settingsObs.wrapf("clear_replica_identity", "mark unsent promoted fields", err)
+		if err = inTx(ctx, tx, wasReplica); err != nil {
+			return settingsObs.wrapf("clear_replica_identity", "promotion bookkeeping", err)
 		}
 	}
 

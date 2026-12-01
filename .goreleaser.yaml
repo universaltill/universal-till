@@ -15,7 +15,7 @@ builds:
     binary: unitill-pos
     main: .
     env: [CGO_ENABLED=0]
-    flags: [-trimpath]
+    flags: [-trimpath, -tags=release]
     ldflags: ["-s -w -X github.com/universaltill/universal-till/internal/buildinfo.Channel=sideload -X github.com/universaltill/universal-till/internal/buildinfo.ChannelStamp=ut-channel:sideload -X github.com/universaltill/universal-till/internal/buildinfo.Version={{.Version}} -X github.com/universaltill/universal-till/internal/buildinfo.BuildDate={{ .CommitDate }} -X github.com/universaltill/universal-till/internal/buildinfo.MarketplacePublicKey={{ .Env.UT_MARKETPLACE_KEY_HEX }} -X github.com/universaltill/universal-till/internal/buildinfo.ReleasePublicKeys={{ .Env.UT_RELEASE_KEYS_HEX }}"]
     goos: [linux]
     goarch: [amd64, arm64]
@@ -23,7 +23,7 @@ builds:
     binary: unitill-pos
     main: .
     env: [CGO_ENABLED=0]
-    flags: [-trimpath]
+    flags: [-trimpath, -tags=release]
     ldflags: ["-s -w -X github.com/universaltill/universal-till/internal/buildinfo.Channel=direct -X github.com/universaltill/universal-till/internal/buildinfo.ChannelStamp=ut-channel:direct -X github.com/universaltill/universal-till/internal/buildinfo.Version={{.Version}} -X github.com/universaltill/universal-till/internal/buildinfo.BuildDate={{ .CommitDate }} -X github.com/universaltill/universal-till/internal/buildinfo.MarketplacePublicKey={{ .Env.UT_MARKETPLACE_KEY_HEX }} -X github.com/universaltill/universal-till/internal/buildinfo.ReleasePublicKeys={{ .Env.UT_RELEASE_KEYS_HEX }}"]
     goos: [windows]
     goarch: [amd64]
@@ -47,7 +47,9 @@ builds:
       - CGO_ENABLED=1
       - CC=x86_64-w64-mingw32-gcc
       - CXX=x86_64-w64-mingw32-g++
-    flags: [-trimpath, -tags=desktop]
+    # Quoted: unquoted, the YAML flow sequence splits at the comma and `go build`
+    # sees "release" as a package (v0.36.7 release run 46485985460).
+    flags: [-trimpath, "-tags=desktop,release"]
     ldflags: ["-s -w -H windowsgui -X github.com/universaltill/universal-till/internal/buildinfo.Channel=direct -X github.com/universaltill/universal-till/internal/buildinfo.ChannelStamp=ut-channel:direct -X github.com/universaltill/universal-till/internal/buildinfo.Version={{.Version}} -X github.com/universaltill/universal-till/internal/buildinfo.BuildDate={{ .CommitDate }} -X github.com/universaltill/universal-till/internal/buildinfo.MarketplacePublicKey={{ .Env.UT_MARKETPLACE_KEY_HEX }} -X github.com/universaltill/universal-till/internal/buildinfo.ReleasePublicKeys={{ .Env.UT_RELEASE_KEYS_HEX }}"]
     goos: [windows]
     goarch: [amd64]
@@ -66,7 +68,7 @@ builds:
     binary: unitill-pos
     main: .
     env: [CGO_ENABLED=0]
-    flags: [-trimpath]
+    flags: [-trimpath, -tags=release]
     ldflags: ["-s -w -X github.com/universaltill/universal-till/internal/buildinfo.Channel=sideload -X github.com/universaltill/universal-till/internal/buildinfo.ChannelStamp=ut-channel:sideload -X github.com/universaltill/universal-till/internal/buildinfo.Version={{.Version}} -X github.com/universaltill/universal-till/internal/buildinfo.BuildDate={{ .CommitDate }} -X github.com/universaltill/universal-till/internal/buildinfo.MarketplacePublicKey={{ .Env.UT_MARKETPLACE_KEY_HEX }} -X github.com/universaltill/universal-till/internal/buildinfo.ReleasePublicKeys={{ .Env.UT_RELEASE_KEYS_HEX }}"]
     goos: [darwin]
     goarch: [arm64]
@@ -96,7 +98,7 @@ builds:
     binary: unitill-uninstall
     main: ./cmd/unitill-uninstall
     env: [CGO_ENABLED=0]
-    flags: [-trimpath]
+    flags: [-trimpath, -tags=release]
     ldflags: ["-s -w -X github.com/universaltill/universal-till/internal/buildinfo.Channel=sideload -X github.com/universaltill/universal-till/internal/buildinfo.ChannelStamp=ut-channel:sideload -X github.com/universaltill/universal-till/internal/buildinfo.Version={{.Version}} -X github.com/universaltill/universal-till/internal/buildinfo.BuildDate={{ .CommitDate }} -X github.com/universaltill/universal-till/internal/buildinfo.MarketplacePublicKey={{ .Env.UT_MARKETPLACE_KEY_HEX }} -X github.com/universaltill/universal-till/internal/buildinfo.ReleasePublicKeys={{ .Env.UT_RELEASE_KEYS_HEX }}"]
     goos: [linux]
     goarch: [amd64, arm64]

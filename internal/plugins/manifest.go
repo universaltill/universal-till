@@ -99,6 +99,41 @@ type Manifest struct {
 	Hosts           []string         `json:"hosts,omitempty"`
 	ChannelContract int              `json:"channel_contract,omitempty"`
 	Channel         *ManifestChannel `json:"channel,omitempty"`
+
+	// RecordsForward (ut-docs#3697, ADR-0149 §3): the collections a plugin
+	// may forward to the main till and the snapshot collections it may
+	// publish; needs the records:sync permission. omitempty, so a manifest
+	// without it marshals byte-identically to before and old signatures
+	// verify. ut-cloud's internal/signing.CanonicalManifest must mirror it
+	// (same position, same tags), and the nested type too.
+	RecordsForward *ManifestRecordsForward `json:"records_forward,omitempty"`
+
+	// ShopTypes (ut-docs#7246, ADR-0149 item 5, ADR-0121 §2): the ADR-0026
+	// shop types the plugin is built for. A hint for the setup suggestion and
+	// the marketplace listing; never gates an install. Signed, omitempty, so a
+	// manifest without it marshals byte-identically to before. ut-cloud's
+	// internal/signing.CanonicalManifest must mirror it (last field, same
+	// tag). Values are checked by validateShopTypes. Contract:
+	// reference/contracts/plugin-shop-types.md.
+	ShopTypes []string `json:"shop_types,omitempty"`
+
+	// TestOnly (ADR-0215 amendment 2026-11-30 item 10, ut-docs#6988): the
+	// plugin is built against a fake or uncertified platform. It is never
+	// listed in the production marketplace and release tills refuse to
+	// install it (enforced in the install path, not here: this is only the
+	// signed field). Signed, omitempty, so a manifest without it marshals
+	// byte-identically to before and old signatures verify. ut-cloud's
+	// internal/signing.CanonicalManifest must mirror it (last field, same
+	// tag). It can only restrict, never grant.
+	TestOnly bool `json:"test_only,omitempty"`
+}
+
+// ManifestRecordsForward names the plugin-records collections (and snapshot
+// collections) a plugin declares. Names: ^[a-z][a-z0-9_]{0,31}$, at most 8
+// each, unique.
+type ManifestRecordsForward struct {
+	Collections []string `json:"collections,omitempty"`
+	Snapshots   []string `json:"snapshots,omitempty"`
 }
 
 // ManifestLimits are a plugin's resource requests (ADR-0121 §2). 0 means
@@ -127,9 +162,21 @@ type ManifestDB struct {
 
 // ManifestRetention is how long the plugin's own data must be kept
 // (ADR-0121 §4), with a locale key explaining why.
+//
+// KeepYears is the longest period and the fallback. KeepYearsByCountry
+// (ut-docs#3708, ADR-0121 §8 amendment) optionally shortens it per shop
+// country: ISO 3166-1 alpha-2 upper-case keys, "*" for any other country,
+// every value at most KeepYears. A till that does not know the field ignores
+// it and holds for KeepYears (over-retains, never under-retains). ut-cloud's
+// signing mirror (signing.CanonicalRetention) must carry the field too, or the
+// signer drops it from the signed bytes.
 type ManifestRetention struct {
 	KeepYears int    `json:"keep_years"`
 	ReasonKey string `json:"reason_key,omitempty"`
+	// KeepYearsByCountry is LAST on purpose: ut-cloud's CanonicalRetention
+	// declares it last and the signed bytes follow field order
+	// (TestCanonicalManifestMirrorsPOS).
+	KeepYearsByCountry map[string]int `json:"keep_years_by_country,omitempty"`
 }
 
 // ManifestEntry represents a UI/integration entry
@@ -826,8 +873,8 @@ func validatePageEntryRoutes(ctx context.Context, repo *data.PluginRepo, tx *sql
 var reservedPageRoutePrefixes = []string{
 	"/api", "/ui", "/v1", "/public", "/ext", "/plugin-icons", "/plugin-fonts", "/self-order", "/o", "/themes",
 	"/help", "/orders", "/journal", "/plugins", "/refund", "/invoice", "/kitchen-display", "/vouchers",
-	"/settings", "/catalog", "/users", "/open-orders", "/recovery", "/channel-orders", "/notices",
-	"/shifts", "/reports", "/backups", "/about",
+	"/settings", "/catalog", "/users", "/open-orders", "/recovery", "/channel-orders", "/notices", "/notifications",
+	"/shifts", "/reports", "/backups", "/about", "/registers",
 	// ut-docs#6455: tap-to-pay "Check again" (POST /pay/tap/check) and the
 	// manager's resolve (POST /manager/pay/tap/resolve) are literal-child
 	// routes with no catch-all of their own.
@@ -1427,6 +1474,12 @@ func PersistManifest(ctx context.Context, db *sql.DB, m *Manifest, opts InstallO
 		return err
 	}
 
+	// 0j2. A page entry's config.overlay_only (ut-docs#7487) is a bool and,
+	// when true, needs an opens_view button of the same manifest.
+	if err := validatePageEntryOverlayOnly(m.Entries); err != nil {
+		return err
+	}
+
 	// 0k. An import entry's source is "api" or absent (ADR-0161).
 	if err := validateImportEntrySource(m.Entries); err != nil {
 		return err
@@ -1717,16 +1770,26 @@ type InstallOptions struct {
 
 // ManifestChannel is the `channel` block of the contract (section 1).
 type ManifestChannel struct {
-	Kind           string                  `json:"kind"`
-	Account        string                  `json:"account"`
-	AccountSuffix  string                  `json:"account_suffix"`
-	Auth           *ManifestChannelAuth    `json:"auth,omitempty"`
-	Capabilities   map[string]string       `json:"capabilities,omitempty"`
-	Limits         *ManifestChannelLimits  `json:"limits,omitempty"`
-	PushFields     []string                `json:"push_fields,omitempty"`
-	StockLocations bool                    `json:"stock_locations,omitempty"`
-	Webhooks       *ManifestChannelWebhook `json:"webhooks,omitempty"`
-	Schedules      []ManifestSchedule      `json:"schedules,omitempty"`
+	Kind          string `json:"kind"`
+	Account       string `json:"account"`
+	AccountSuffix string `json:"account_suffix"`
+	// AccountModel, Hosts and StoreRef are the fixed-host model of a delivery
+	// channel (ADR-0215 Decision 6, ut-docs#6989). omitempty: a webshop
+	// manifest marshals byte-identically to before. ut-cloud's
+	// signing.CanonicalChannel mirrors them in this order.
+	AccountModel string                          `json:"account_model,omitempty"`
+	Hosts        map[string]ManifestChannelHosts `json:"hosts,omitempty"`
+	StoreRef     string                          `json:"store_ref,omitempty"`
+	Auth         *ManifestChannelAuth            `json:"auth,omitempty"`
+	// Capabilities hold raw JSON: a webshop capability is a direction string,
+	// a delivery one may be a boolean or a number, and the signed bytes must
+	// keep the type the publisher wrote.
+	Capabilities   map[string]json.RawMessage `json:"capabilities,omitempty"`
+	Limits         *ManifestChannelLimits     `json:"limits,omitempty"`
+	PushFields     []string                   `json:"push_fields,omitempty"`
+	StockLocations bool                       `json:"stock_locations,omitempty"`
+	Webhooks       *ManifestChannelWebhook    `json:"webhooks,omitempty"`
+	Schedules      []ManifestSchedule         `json:"schedules,omitempty"`
 }
 
 // ManifestChannelAuth says how the host obtains and injects the credential.
@@ -1739,10 +1802,18 @@ type ManifestChannelAuth struct {
 	Inject       *ManifestChannelAuthInject `json:"inject,omitempty"`
 }
 
+// ManifestChannelHosts is one mode's (live, sandbox) fixed API and token host
+// of a delivery channel (ADR-0215 Decision 6).
+type ManifestChannelHosts struct {
+	API  string `json:"api"`
+	Auth string `json:"auth"`
+}
+
 // ManifestChannelAuthInject names the request header that carries the
 // credential on every call the host makes for the plugin.
 type ManifestChannelAuthInject struct {
 	Header string `json:"header"`
+	Scheme string `json:"scheme,omitempty"`
 }
 
 // ManifestChannelLimits are the channel's own catalogue limits.
@@ -1754,6 +1825,7 @@ type ManifestChannelLimits struct {
 // ManifestChannelWebhook lists the topics the channel sends and how the HOST
 // verifies a signature (the plugin only parses a webhook already verified).
 type ManifestChannelWebhook struct {
+	Route  string                        `json:"route,omitempty"`
 	Topics []string                      `json:"topics,omitempty"`
 	Verify *ManifestChannelWebhookVerify `json:"verify,omitempty"`
 }
@@ -1763,6 +1835,11 @@ type ManifestChannelWebhookVerify struct {
 	Header   string `json:"header"`
 	Alg      string `json:"alg"`
 	Encoding string `json:"encoding"`
+	// Canonical and SequenceHeader describe the signed string of a delivery
+	// webhook (ADR-0215); the host, not the plugin, applies them.
+	Canonical      string `json:"canonical,omitempty"`
+	SequenceHeader string `json:"sequence_header,omitempty"`
+	SecretSource   string `json:"secret_source,omitempty"`
 }
 
 // adoptablePaymentKeys returns the hint keys that equal a payment entry key of

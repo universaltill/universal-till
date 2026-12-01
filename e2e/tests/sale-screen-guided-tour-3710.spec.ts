@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures';
 import type { Page, Locator } from '@playwright/test';
-import { ensureOperator } from './helpers';
+import { ensureOperator, userIdByUsername } from './helpers';
 
 // ut-docs#3710: the sale screen's guided tour (web/public/tour.js,
 // web/ui/partials/tour.html, internal/pages/tour.go). It starts by itself the
@@ -25,10 +25,7 @@ async function createCashier(page: Page): Promise<void> {
   });
   expect(createResp.ok(), 'create cashier user').toBe(true);
   await page.goto('/users');
-  const row = page.locator('tr', { hasText: CASHIER_USERNAME });
-  const pinAction = await row.locator('form[hx-post$="/pin"]').getAttribute('hx-post');
-  expect(pinAction, 'cashier row has a pin-set form').not.toBeNull();
-  const id = pinAction!.match(/\/api\/users\/([^/]+)\/pin/)![1];
+  const id = await userIdByUsername(page, CASHIER_USERNAME);
   const pinResp = await page.request.post(`/api/users/${id}/pin`, { form: { pin: CASHIER_PIN } });
   expect(pinResp.ok(), 'set cashier PIN').toBe(true);
 }

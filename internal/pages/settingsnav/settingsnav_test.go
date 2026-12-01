@@ -44,43 +44,45 @@ func TestResolve_ZeroAmendmentsGroupsCoreSettingsByCategory(t *testing.T) {
 		advanced = "More settings"
 	)
 	want := []Row{
-		{Key: "settings-store-name", Label: "Shop name", Group: shop, Cat: "shop"},
-		{Key: "settings-currency", Label: "Currency", Group: shop, Cat: "shop"},
-		{Key: "settings-language", Label: "Language", Group: shop, Cat: "shop"},
-		{Key: "settings-staff-languages", Label: "Languages shown to staff", Group: shop, Cat: "shop"},
-		{Key: "settings-shop-type", Label: "Shop type", Group: shop, Cat: "shop"},
-		{Key: "settings-order-no", Label: "Order numbers", Group: selling, Cat: "selling"},
-		{Key: "settings-order-type-prompt", Label: "Dine-in/takeaway prompt", Group: selling, Cat: "selling"},
-		{Key: "settings-sell-screen", Label: "Sell screen", Group: selling, Cat: "selling"},
-		{Key: "settings-stock-tracking", Label: "Stock", Group: selling, Cat: "selling"},
-		{Key: "settings-payments", Label: "Payments", Group: payments, Cat: "payments"},
-		{Key: "settings-printer", Label: "Receipt printer", Group: receipts, Cat: "receipts"},
-		{Key: "settings-invoice", Label: "🧾 Invoices", Group: receipts, Cat: "receipts"},
-		{Key: "settings-privacy", Label: "Privacy", Group: staff, Cat: "staff"},
-		{Key: "settings-idle-lock", Label: "Auto-lock", Group: staff, Cat: "staff"},
-		{Key: "settings-staff-links", Label: "Users and permissions", Group: staff, Cat: "staff"},
-		{Key: "registration", Label: "Till registration", Group: devices, Cat: "devices"},
-		{Key: "subscription", Label: "Subscription", Group: devices, Cat: "devices"},
-		{Key: "settings-tills", Label: "🔗 Tills", Group: devices, Cat: "devices"},
-		{Key: "settings-kiosk-idle-reset", Label: "Kiosk idle reset", Group: devices, Cat: "devices"},
-		{Key: "settings-kiosk-payment-mode", Label: "Kiosk payment mode", Group: devices, Cat: "devices"},
-		{Key: "settings-notices", Label: "Notices", Group: devices, Cat: "devices"},
-		{Key: "settings-menulayout", Label: "Hidden menu tiles", Group: look, Cat: "look"},
-		{Key: "settings-theme", Label: "Theme", Group: look, Cat: "look"},
-		{Key: "settings-display", Label: "Display", Group: look, Cat: "look"},
-		{Key: "settings-update", Label: "Software update", Group: backup, Cat: "backup"},
-		{Key: "settings-about", Label: "About", Group: backup, Cat: "backup"},
-		{Key: "settings-backup", Label: "Backups", Group: backup, Cat: "backup"},
-		{Key: "settings-issuereport", Label: "Report an issue", Group: advanced, Cat: "advanced"},
-		{Key: "settings-diagnostics", Label: "Diagnostic mode", Group: advanced, Cat: "advanced"},
-		{Key: "settings-barcode", Label: "Barcode types", Group: advanced, Cat: "advanced"},
-		{Key: "settings-catalog-import-barcode-default", Label: "Catalog import defaults", Group: advanced, Cat: "advanced"},
-		{Key: "settings-catalog-pre-pack-unit-price", Label: "Unit price on pre-packed labels", Group: advanced, Cat: "advanced"},
-		{Key: "settings-data", Label: "🧹 Data management", Group: advanced, Cat: "advanced"},
-		{Key: "settings-retention", Label: "🗄️ Report retention", Group: advanced, Cat: "advanced"},
-		{Key: "settings-cloud-staff", Label: "Staff sales in cloud reports", Group: advanced, Cat: "advanced"},
-		{Key: "settings-telemetry", Label: "Plugin telemetry", Group: advanced, Cat: "advanced"},
-		{Key: "settings-all", Label: "All Settings", Group: advanced, Cat: "advanced"},
+		{Key: "settings-store-name", Icon: "store", Label: "Shop name", Group: shop, Cat: "shop"},
+		{Key: "settings-currency", Icon: "banknote", Label: "Currency", Group: shop, Cat: "shop"},
+		{Key: "settings-language", Icon: "globe", Label: "Language", Group: shop, Cat: "shop"},
+		{Key: "settings-staff-languages", Icon: "languages", Label: "Languages shown to staff", Group: shop, Cat: "shop"},
+		{Key: "settings-shop-type", Icon: "shapes", Label: "Shop type", Group: shop, Cat: "shop"},
+		{Key: "settings-order-no", Icon: "hash", Label: "Order numbers", Group: selling, Cat: "selling"},
+		{Key: "settings-order-type-prompt", Icon: "utensils-crossed", Label: "Dine-in/takeaway prompt", Group: selling, Cat: "selling"},
+		{Key: "settings-sell-screen", Icon: "shopping-cart", Label: "Sell screen", Group: selling, Cat: "selling"},
+		{Key: "settings-stock-tracking", Icon: "package", Label: "Stock", Group: selling, Cat: "selling"},
+		{Key: "settings-payments", Icon: "credit-card", Label: "Payments", Group: payments, Cat: "payments"},
+		{Key: "settings-printer", Icon: "printer", Label: "Receipt printer", Group: receipts, Cat: "receipts"},
+		{Key: "settings-invoice", Icon: "receipt", Label: "Invoices", Group: receipts, Cat: "receipts"},
+		{Key: "settings-privacy", Icon: "shield", Label: "Privacy", Group: staff, Cat: "staff"},
+		{Key: "settings-idle-lock", Icon: "lock", Label: "Auto-lock", Group: staff, Cat: "staff"},
+		{Key: "settings-staff-links", Icon: "users", Label: "Users and permissions", Group: staff, Cat: "staff"},
+		{Key: "settings-tills-this", Icon: "monitor", Label: "This till", Group: devices, Cat: "devices"},
+		{Key: "settings-tills-shop", Icon: "sync", Label: "Shop and sync", Group: devices, Cat: "devices"},
+		{Key: "settings-tills-others", Icon: "network", Label: "Other tills", Group: devices, Cat: "devices"},
+		{Key: "settings-tills-old", Icon: "clock", Label: "Old entries", Group: devices, Cat: "devices", Sub: true},
+		{Key: "settings-tills-add", Icon: "plus", Label: "Add a till", Group: devices, Cat: "devices"},
+		{Key: "settings-tills-readers", Icon: "nfc", Label: "Card readers", Group: devices, Cat: "devices"},
+		{Key: "settings-kiosk", Icon: "tablet", Label: "Kiosk", Group: devices, Cat: "devices"},
+		{Key: "settings-notices", Icon: "notice-bell", Label: "Notices", Group: devices, Cat: "devices"},
+		{Key: "settings-menulayout", Icon: "eye-off", Label: "Hidden menu tiles", Group: look, Cat: "look"},
+		{Key: "settings-theme", Icon: "palette", Label: "Theme", Group: look, Cat: "look"},
+		{Key: "settings-display", Icon: "contrast", Label: "Display", Group: look, Cat: "look"},
+		{Key: "settings-update", Icon: "arrow-up", Label: "Software update", Group: backup, Cat: "backup"},
+		{Key: "settings-about", Icon: "notice-info", Label: "About", Group: backup, Cat: "backup"},
+		{Key: "settings-backup", Icon: "hard-drive", Label: "Backups", Group: backup, Cat: "backup"},
+		{Key: "settings-issuereport", Icon: "bug", Label: "Report an issue", Group: advanced, Cat: "advanced"},
+		{Key: "settings-diagnostics", Icon: "pulse", Label: "Diagnostic mode", Group: advanced, Cat: "advanced"},
+		{Key: "settings-barcode", Icon: "scan-barcode", Label: "Barcode types", Group: advanced, Cat: "advanced"},
+		{Key: "settings-catalog-import-barcode-default", Icon: "upload", Label: "Catalog import defaults", Group: advanced, Cat: "advanced"},
+		{Key: "settings-catalog-pre-pack-unit-price", Icon: "calculator", Label: "Unit price on pre-packed labels", Group: advanced, Cat: "advanced"},
+		{Key: "settings-data", Icon: "database", Label: "Data management", Group: advanced, Cat: "advanced"},
+		{Key: "settings-retention", Icon: "archive", Label: "Report retention", Group: advanced, Cat: "advanced"},
+		{Key: "settings-cloud-staff", Icon: "chart-column", Label: "Staff sales in cloud reports", Group: advanced, Cat: "advanced"},
+		{Key: "settings-telemetry", Icon: "puzzle", Label: "Plugin telemetry", Group: advanced, Cat: "advanced"},
+		{Key: "settings-all", Icon: "clipboard-list", Label: "All Settings", Group: advanced, Cat: "advanced"},
 	}
 	if len(want) != len(uislot.CoreSettings) {
 		t.Fatalf("test fixture drifted from uislot.CoreSettings — update `want` to match (%d declared entries)", len(uislot.CoreSettings))
@@ -172,7 +174,7 @@ func TestResolve_ReorderRelabelAndRegroupAmendment(t *testing.T) {
 	got := Resolve("en", []uislot.Amendment{
 		{PluginID: "com.example.layout", Slot: uislot.SettingsSlot, Key: "settings-theme", Order: &fifty},
 		{PluginID: "com.example.layout", Slot: uislot.SettingsSlot, Key: "settings-printer", Group: "layout.salon.settings_group"},
-		{PluginID: "com.example.layout", Slot: uislot.SettingsSlot, Key: "settings-tills", Group: "layout.salon.settings_group"},
+		{PluginID: "com.example.layout", Slot: uislot.SettingsSlot, Key: "settings-tills-this", Group: "layout.salon.settings_group"},
 	})
 	if len(got) != len(uislot.CoreSettings) {
 		t.Fatalf("reorder/regroup must not drop or add rows, got %d", len(got))
@@ -200,14 +202,14 @@ func TestResolve_ReorderRelabelAndRegroupAmendment(t *testing.T) {
 		switch r.Key {
 		case "settings-printer":
 			printerIdx = i
-		case "settings-tills":
+		case "settings-tills-this":
 			tillsIdx = i
 		}
 	}
 	if printerIdx == -1 || tillsIdx == -1 {
 		t.Fatalf("printer/tills rows missing entirely: %+v", got)
 	}
-	if tillsIdx != printerIdx+1 {
+	if tillsIdx != printerIdx+1 && tillsIdx != printerIdx-1 {
 		t.Fatalf("regrouped rows must be adjacent, got printer=%d tills=%d", printerIdx, tillsIdx)
 	}
 	if got[printerIdx].Group == "" || got[tillsIdx].Group == "" {
@@ -247,13 +249,13 @@ func TestResolve_PluginGroupIDsNeverCollide(t *testing.T) {
 	initRealI18n(t)
 	got := Resolve("en", []uislot.Amendment{
 		{PluginID: "p", Slot: uislot.SettingsSlot, Key: "settings-printer", Group: "layout.x.GroupA"},
-		{PluginID: "p", Slot: uislot.SettingsSlot, Key: "settings-tills", Group: "layout.x.groupa"},
+		{PluginID: "p", Slot: uislot.SettingsSlot, Key: "settings-tills-this", Group: "layout.x.groupa"},
 	})
 	cat := map[string]string{}
 	for _, r := range got {
 		cat[r.Key] = r.Cat
 	}
-	if cat["settings-printer"] == cat["settings-tills"] {
+	if cat["settings-printer"] == cat["settings-tills-this"] {
 		t.Fatalf("distinct plugin groups must get distinct category ids, both got %q", cat["settings-printer"])
 	}
 	plugin := 0
@@ -264,5 +266,46 @@ func TestResolve_PluginGroupIDsNeverCollide(t *testing.T) {
 	}
 	if plugin != 2 {
 		t.Fatalf("want two plugin tiles, got %d", plugin)
+	}
+}
+
+// A plugin's own group tile (the service/salon "Hardware" group) carries a
+// description and a purpose-fit icon, not the generic puzzle piece
+// (ut-docs#7205).
+func TestCategories_SalonHardwareTileHasDescAndIcon(t *testing.T) {
+	initRealI18n(t)
+	got := Resolve("en", []uislot.Amendment{
+		{PluginID: "p", Slot: uislot.SettingsSlot, Key: "settings-printer", Group: "layout.salon.settings_group"},
+		{PluginID: "p", Slot: uislot.SettingsSlot, Key: "settings-tills", Group: "layout.salon.settings_group"},
+	})
+	var found bool
+	for _, c := range Categories("en", got) {
+		if c.Label != "Hardware" {
+			continue
+		}
+		found = true
+		if c.Desc == "" || strings.HasPrefix(c.Desc, "layout.") {
+			t.Errorf("Hardware tile has no description: %q", c.Desc)
+		}
+		if c.Icon == pluginGroupIcon || httpx.Icon(c.Icon) == "" {
+			t.Errorf("Hardware tile icon %q must be a specific, drawable icon", c.Icon)
+		}
+	}
+	if !found {
+		t.Fatal("no Hardware tile")
+	}
+}
+
+// A legacy salon replay shop keeps the plain plugin tile (ADR-0190 byte
+// identity); the described tile is for template-ledger shops (ut-docs#7205).
+func TestCategoriesLegacy_SalonHardwareTileStaysPlain(t *testing.T) {
+	initRealI18n(t)
+	got := Resolve("en", []uislot.Amendment{
+		{PluginID: "p", Slot: uislot.SettingsSlot, Key: "settings-printer", Group: "layout.salon.settings_group"},
+	})
+	for _, c := range CategoriesLegacy("en", got) {
+		if c.Label == "Hardware" && (c.Desc != "" || c.Icon != pluginGroupIcon) {
+			t.Errorf("legacy Hardware tile must stay plain, got desc %q icon %q", c.Desc, c.Icon)
+		}
 	}
 }

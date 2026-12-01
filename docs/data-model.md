@@ -86,6 +86,11 @@ as `CODE128` so internal PLU/keypad codes remain supported.
   `sync.no_sale_push_cursor`), where they are stored with `till_id` = the
   reporting till's `tills.id`, so the main till's rollup counts every
   till's opens once (ut-docs#3562)
+- `sales_pushed` — which of a replica's own sales the main till has accepted
+  (ut-docs#7596; migration 136): `sale_id` (PK, no FK on purpose), `pushed_at`.
+  A replica's sales push queue is its own completed sales with no row here;
+  marked per accepted sub-batch, seeded for the snapshot at join, emptied in
+  the join snapshot. Replica-local bookkeeping, never synced
 - `cleared_baskets` — live baskets cleared with New sale before any tender
   (ut-docs#1122; migration 086, with its `cleared_baskets_archive` reset
   twin); the Z report's CLEARED BEFORE PAYMENT count and total. A replica
@@ -118,7 +123,15 @@ read it stays `captured` and the next boot decides), and warns
 `asked`/`unknown` tap leg whose `payment_attempts` row is already decided
 (`resolved_not_charged`, `cancelled`, `declined`, or `approved` with reason
 `charged_no_sale`): that leg gets `warned` and `resolved` (reason `attempt_settled`) in
-one transaction and is not listed (ut-docs#7027). Chains
+one transaction and is not listed (ut-docs#7027). A captured tap leg whose
+attempt a manager already recorded as charged, no sale (`approved` with reason
+`charged_no_sale`) is closed likewise (`warned` with reason `tap_charged_no_sale`,
+then `resolved` with `attempt_settled`) instead of listed; any other captured tap
+leg is listed as before, even with a decided attempt, because a captured leg
+means core confirmed the charge (ut-docs#7039). An `asked`/`unknown`/`reversing` leg, or a captured non-refund
+leg, whose request id a live check or settle holds at that moment
+(`tapLegInFlight`) is skipped untouched and decided at the next process start
+(ut-docs#7039); that guard is never held across a provider call. Chains
 whose newest state is `settled|reversed|declined|resolved` are deleted after 90
 days; `warned` and `reverse_failed` never are. Never in sync or the cloud
 roster.
@@ -135,7 +148,9 @@ inside the return sale's `CompleteSale` transaction. If the return does not
 commit after the provider refunded, `/api/refund` appends `warned` with reason
 `refund_no_return` at once, and boot does the same for a `captured` refund leg;
 a refund leg is never reversed, re-sent or re-recorded. A key already `captured`, `warned`
-or `resolved` is refused before the provider is asked. Cash and hookless
+or `resolved` is refused before the provider is asked. A second `/api/refund` for the same
+sale and `refund_attempt_id` while the first runs is refused with 409
+`refund.error.in_progress` (in-memory, ut-docs#7045). Cash and hookless
 refunds write nothing. No migration: `refund_no_return` is a reason on the
 existing `captured -> warned` move.
 
@@ -965,7 +980,9 @@ cloud's catalogue feed (ut-docs `reference/contracts/cloud-catalog-feed.md`,
   till value meanwhile (no `ApplierVersion` bump: a re-pull without those
   marks would reset till values). A replica never marks, so
   `POST /api/sync/promote` re-runs that mark-and-seed step for each promoted
-  field (`data.promotedUploadFields`, ut-docs#6240). `icon` (item and category) is mastered
+  field (`data.promotedUploadFields`, ut-docs#6240), after it has dropped the
+  open marks the replica inherited from its main till (ut-docs#6242, below), so
+  the icon marks are opened fresh. `icon` (item and category) is mastered
   since contract 1.2.0 (ut-docs#6071, migration 103): its value is the raw
   stored icon id, applied as served on a create, a mastered change or clear,
   and kept on a linked row while its upload is pending.
@@ -1133,6 +1150,16 @@ it pulls (`internal/cloudsync` `pullCloudCatalog`).
   the column) and marks each linked row whose local icon is set, where the
   trigger would mark; applier-3 links without a base get the same from
   `seedBases`.
+  A replica holds a byte copy of the main till's `cloud_outbox` and push hashes
+  from the join (it never marks or pushes). `POST /api/sync/promote`
+  (`SettingsRepo.PromoteReplica`, ut-docs#6242) deletes the open marks (the
+  main uploads those itself; kept they would freeze drifted fields and upload
+  a stale before/after), keeps the sealed ones (replayed idempotently by
+  `change_id`) and drops `cloudsync.snapshot_hash` and
+  `cloudsync.order_tracking_hash`, only when `sync.primary_url` was set.
+  `cloud_links` and the `cloudsync.catalog.*` cursor are kept. Trade-off: an
+  edit the main made offline and never uploaded before it died goes with its
+  mark; recovering it is ut-docs#6241.
 - **Marks are written by triggers** on `items`, `item_barcodes`,
   `categories` and `tax_codes` (insert, delete, update of an uploadable
   column), in the same transaction as the write, whatever path wrote it.

@@ -95,8 +95,19 @@ func TestNoTwoNavDestinationsShareAnIcon(t *testing.T) {
 		if icon == "" || href == "" {
 			return
 		}
+		// ADR-0193: the legacy Notices page and the notification centre are one
+		// destination to the operator (the centre replaces it); both are drawn
+		// with the bell until the flip card deletes /notices.
+		if href == "/notices" {
+			href = "/notifications"
+		}
 		if iconHrefs[icon] == nil {
 			iconHrefs[icon] = map[string]bool{}
+		}
+		// ut-docs#7173: the Tills & devices sections are one page (/settings);
+		// the fragment picks the section, it is not another destination.
+		if strings.HasPrefix(href, "/settings#settings-tills") || strings.HasPrefix(href, "/settings?") && strings.Contains(href, "#settings-tills") {
+			href = "/settings#settings-tills"
 		}
 		iconHrefs[icon][href+" ("+source+")"] = true
 	}

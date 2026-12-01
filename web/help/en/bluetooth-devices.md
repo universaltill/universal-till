@@ -15,17 +15,17 @@ Pair a Bluetooth barcode scanner or scale with the till from inside the POS — 
 
 ## How to use it
 
-1. Open **Bluetooth devices** from the menu (manager only). The **Paired devices** list shows everything already paired with this till, with its address and whether it is connected right now.
-2. Put the new device in pairing mode (most scanners: hold the trigger or scan the "pairing" barcode in their manual), then tap **Scan for devices**. The scan takes about ten seconds and lists what it finds; devices that look like a scanner or keyboard are marked **Scanner / keyboard**.
-3. Tap **Pair** next to the device. The till pairs it, trusts it and connects it in one go; the device moves from the search results into the paired list. From now on it reconnects on its own whenever it is switched on nearby — a scanner works like a plugged-in one from that moment.
-4. To remove a device, tap **Forget** next to it. It is no longer trusted or connected and will not reconnect until you pair it again.
+1. Open **Bluetooth devices** from the menu (manager only). The list shows everything already paired with this till, with its address and whether it is connected right now. Use the search box to filter it.
+2. Tap the **+** beside the search box to pair a new device. Put the device in pairing mode (most scanners: hold the trigger or scan the "pairing" barcode in their manual), then tap **Scan for devices**. The scan takes about ten seconds and lists what it finds; devices that look like a scanner or keyboard are marked **Scanner / keyboard**.
+3. Tap **Pair** next to the device. The till pairs it, trusts it and connects it in one go; the device leaves the search results and shows in the paired list once you close the window (you can pair another one from the same scan first). From now on it reconnects on its own whenever it is switched on nearby — a scanner works like a plugged-in one from that moment.
+4. To remove a device, tap its row in the list and use the trash (**Forget**) button in the window that opens; the till asks you to confirm. It is no longer trusted or connected and will not reconnect until you pair it again.
 
 ## Good to know
 
 - Nothing is ever paired by the scan alone — a device joins the till only when you tap **Pair** on it.
 - If the device asks for a PIN, it cannot be paired from here. Almost every Bluetooth scanner and scale pairs without one; for the rare one that insists, ask your installer.
 - A device that is out of range or switched off simply shows as *not connected*; that never stops a sale or anything else on the till.
-- On a till with no Bluetooth (no adapter, or the Bluetooth service not running) the page says so and the scan button is off — nothing else changes.
+- On a till with no Bluetooth (no adapter, or the Bluetooth service not running) the page says so and the **+** button is off — nothing else changes.
 - On an Android till (a tablet), the page works the same way, with three things Android itself imposes:
     - **If Bluetooth is switched off**, the page says so and offers **Turn on Bluetooth**. Android then asks you to confirm — no app is allowed to switch the radio on by itself, so the confirmation is not something the till can skip.
     - **The first time**, the page says this till has not been allowed to use Bluetooth yet and offers **Allow Bluetooth access**; Android asks only when you press it. If you decline, the page says so and you can press it again; if you chose "don't ask again", it takes you to the app's own permission screen.

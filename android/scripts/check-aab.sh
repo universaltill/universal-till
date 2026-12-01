@@ -7,7 +7,7 @@
 #                                [--expect-cert-sha256 HEX] [--allow-unsigned]
 #
 # Checks (exit 1 on any failure, every failure printed):
-#   - the manifest declares NO REQUEST_INSTALL_PACKAGES and no update FileProvider,
+#   - the manifest declares NO REQUEST_INSTALL_PACKAGES, no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS and no update FileProvider,
 #     and is stamped install_channel=play (a sideload bundle is refused)
 #   - targetSdkVersion >= 36 (TARGET_SDK_MIN) and minSdk 24
 #   - native libs: arm64-v8a present, and no 32-bit ABI without its 64-bit twin
@@ -80,6 +80,11 @@ ok "manifest read via $src"
 if grep -q 'REQUEST_INSTALL_PACKAGES' "$work/manifest.txt"; then
   fail "manifest declares REQUEST_INSTALL_PACKAGES"
 else ok "no REQUEST_INSTALL_PACKAGES"; fi
+# ADR-0228 Decision 4 (ut-docs#7327): Play restricts the battery-optimisation
+# exemption permission; only the sideload / iMin flavours may declare it.
+if grep -q 'REQUEST_IGNORE_BATTERY_OPTIMIZATIONS' "$work/manifest.txt"; then
+  fail "manifest declares REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
+else ok "no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"; fi
 if grep -Eq '\.updates"|\.updates\b.*authorities|androidx.core.content.FileProvider' "$work/manifest.txt"; then
   fail "manifest carries the update FileProvider"
 else ok "no update FileProvider"; fi

@@ -28,12 +28,14 @@ import (
 	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/entitlement"
 	"github.com/universaltill/universal-till/internal/fiscal"
+	"github.com/universaltill/universal-till/internal/fxlevel"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/pages/settingsnav"
 	"github.com/universaltill/universal-till/internal/pos"
 	"github.com/universaltill/universal-till/internal/taxrate"
+	"github.com/universaltill/universal-till/internal/uislot"
 )
 
 // isPiKioskAppliance reports whether the wired WindowController is the Pi
@@ -502,19 +504,25 @@ func disableDemoRowButtonsScript(rowClass string) string {
 // never happen for a cashier session with nothing pending. Keeps whatever
 // ORDER settingsnav.Resolve produced (a `layout` plugin's reorder still
 // applies) — this only removes rows, never reorders the survivors.
-func filterSettingsNavForRender(rows []settingsnav.Row, isManager, canReportIssue, hasPayMethods, showDataCard, showStaffLinks bool) []settingsnav.Row {
+func filterSettingsNavForRender(rows []settingsnav.Row, isManager, canReportIssue, hasPayMethods, showDataCard, showStaffLinks, canTills bool) []settingsnav.Row {
 	hiddenThisRequest := map[string]bool{
 		"settings-issuereport": !canReportIssue, // ut-docs#3135: same action as /report-issue
-		"subscription":         !isManager,      // ut-docs#2569, ADR-0060 §6
-		"settings-privacy":     !isManager,      // ADR-0200: the Privacy card is managers-only
-		"settings-diagnostics": !isManager,      // ADR-0092 §7, ut-docs#2169
-		"settings-menulayout":  !isManager,
-		"settings-payments":    !hasPayMethods,
-		"settings-data":        !showDataCard,
-		"settings-all":         !isManager,
-		"settings-cloud-staff": !isManager,               // ut-docs#2557: manager-only, like the card
-		"settings-staff-links": !showStaffLinks,          // ut-docs#3208: user_management || permission_management
-		"settings-notices":     !accountLinkOutAllowed(), // ut-docs#6622: the inbox is off on store channels
+		// ut-docs#7173: the five Tills & devices sections that need the
+		// sync_management action (the old /tills page's gate).
+		"settings-tills-this":    !canTills,
+		"settings-tills-others":  !canTills,
+		"settings-tills-old":     !canTills,
+		"settings-tills-add":     !canTills,
+		"settings-tills-readers": !canTills,
+		"settings-privacy":       !isManager, // ADR-0200: the Privacy card is managers-only
+		"settings-diagnostics":   !isManager, // ADR-0092 §7, ut-docs#2169
+		"settings-menulayout":    !isManager,
+		"settings-payments":      !hasPayMethods,
+		"settings-data":          !showDataCard,
+		"settings-all":           !isManager,
+		"settings-cloud-staff":   !isManager,               // ut-docs#2557: manager-only, like the card
+		"settings-staff-links":   !showStaffLinks,          // ut-docs#3208: user_management || permission_management
+		"settings-notices":       !accountLinkOutAllowed(), // ut-docs#6622: the inbox is off on store channels
 	}
 	out := make([]settingsnav.Row, 0, len(rows))
 	for _, row := range rows {
@@ -541,7 +549,27 @@ func pluginSettingsNavRows(locale string, secs []pluginSlotSection) []settingsna
 	group := httpx.T(locale, "nav.plugins")
 	out := make([]settingsnav.Row, len(secs))
 	for i, s := range secs {
-		out[i] = settingsnav.Row{Key: s.Key, Label: s.Label, Group: group, Cat: pluginSettingsCategory}
+		icon := s.Icon
+		if !uislot.IsKnownIconName(icon) {
+			icon = "puzzle" // none declared, or a legacy file path (ut-docs#7646)
+		}
+		out[i] = settingsnav.Row{Key: s.Key, Label: s.Label, Icon: icon, Group: group, Cat: pluginSettingsCategory}
+	}
+	return out
+}
+
+// settingsNavIconSprite is the drawn icon of each distinct Row.Icon, in
+// first-seen order, plus the generic puzzle every row falls back to
+// (ut-docs#7646). Each svg carries data-icon="<name>".
+func settingsNavIconSprite(rows []settingsnav.Row) []template.HTML {
+	seen := map[string]bool{"puzzle": true}
+	out := []template.HTML{httpx.Icon("puzzle")}
+	for _, r := range rows {
+		if r.Icon == "" || seen[r.Icon] {
+			continue
+		}
+		seen[r.Icon] = true
+		out = append(out, httpx.Icon(r.Icon))
 	}
 	return out
 }
@@ -551,6 +579,15 @@ func pluginSettingsNavRows(locale string, secs []pluginSlotSection) []settingsna
 type settingsCategoryTile struct {
 	settingsnav.Category
 	IconSVG template.HTML
+}
+
+// settingsCategoriesFor builds the landing tiles; a legacy salon replay shop
+// (type set, no ledger) keeps the frozen plain plugin-group tile (ADR-0190).
+func settingsCategoriesFor(ctx context.Context, d *common.Deps, locale string, rows []settingsnav.Row) []settingsnav.Category {
+	if d.TemplateState(ctx).Mode == common.TemplateLegacy {
+		return settingsnav.CategoriesLegacy(locale, rows)
+	}
+	return settingsnav.Categories(locale, rows)
 }
 
 func settingsCategoryTiles(cats []settingsnav.Category) []settingsCategoryTile {
@@ -918,7 +955,18 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			settingsnav.ResolveClassed(locale, d.SettingsAmendmentsSnapshot(), settingsTemplateClassFunc(tmpl)),
 			isManager, canReportIssue, len(payMethods) > 0, showDataCard,
 			canManageUsers || canEditPermissions,
+			canPerform(d, r, "sync_management"),
 		)
+		// ut-docs#7173: the count tag on Old entries comes from what is
+		// already known (local roster + the cached account list): never a
+		// fetch, so /settings makes no network call for it (ADR-0003).
+		for i := range settingsNav {
+			if settingsNav[i].Key == "settings-tills-old" {
+				if n := oldEntriesCountCached(r.Context(), d); n > 0 {
+					settingsNav[i].Badge = strconv.Itoa(n)
+				}
+			}
+		}
 		// ut-docs#3946: each settings.sections plugin entry is a section of
 		// its own, under a Plugins group, instead of a panel drawn under
 		// whichever core section is open.
@@ -1074,8 +1122,11 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			// — see settingsnav's own doc comment for why this resolves the
 			// sidebar and its categories only, not the on-page card
 			// content/order.
-			"settingsNav":  settingsNav,
-			"settingsTmpl": settingsTemplateViewFor(locale, shopType, isManager, tmpl != nil),
+			"settingsNav": settingsNav,
+			// ut-docs#7646: one drawn icon per distinct name in the rows,
+			// cloned into each tree row by the page script.
+			"settingsNavIcons": settingsNavIconSprite(settingsNav),
+			"settingsTmpl":     settingsTemplateViewFor(locale, shopType, isManager, tmpl != nil),
 			// S7: the Shop type card body, the 7 day undo banner, the status line after an undo.
 			"shopTypePanel":      shopTypePanelFor(r.Context(), d, r, locale),
 			"shopTypeBanner":     shopTypeUndoBannerFor(d, r, locale),
@@ -1085,7 +1136,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			// ut-docs#3090: the landing grid's category tiles, built from
 			// the SAME filtered rows so a category whose every section is
 			// gated out for this session gets no tile.
-			"settingsCategories": settingsCategoryTiles(settingsnav.Categories(locale, settingsNav)),
+			"settingsCategories": settingsCategoryTiles(settingsCategoriesFor(r.Context(), d, locale, settingsNav)),
 			// ut-docs#2981: shop-wide regions render read-only while this
 			// additional till cannot reach its main till.
 			"lockedRegions": lockedSettingsRegions(r.Context(), d),
@@ -1099,10 +1150,15 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			"reconnectPanel":  reconnectPanelView(r, d),
 			// ADR-0222: the same sentence as the status-bar chip, and the code
 			// field open when its button brought the person here.
-			"healNotice":    healNoticeView(r, d, locale),
-			"openReconnect": r.URL.Query().Get("reconnect") == "1" || healNeedsCode(healChipStatus()),
+			"healNotice": healNoticeView(r, d, locale),
 			// ut-docs#6959: unknown counts as unclaimed (Claim button stays).
 			"storeClaimed": storeHasOwner(r.Context(), d.Settings),
+			// ut-docs#7173: the Tills & devices sections that need sync_management
+			// render only for a session that has it, and read ?need= / ?refresh=
+			// (the old /tills query) from this page's own URL.
+			"canTills":     canPerform(d, r, "sync_management"),
+			"tillsNeed":    tillsNeedFromQuery(r),
+			"tillsRefresh": r.URL.Query().Get("refresh") == "1",
 		}
 		httpx.Render("ui/pages/settings.html", data)(w, r)
 	})
@@ -1463,11 +1519,10 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		fmt.Fprintf(w, `<span role="status" tabindex="-1">✅ %s</span>`, html.EscapeString(httpx.T(locale, "settings.till_registration.reconnect_ok")))
 	})
 
-	// "Register as a new shop" (ADR-0116 D6, ut-docs#5145): the identity wipe of
-	// pairing (new device id, token and store cleared), then a first-time
-	// register. Not undoable, so it asks first (confirm, then elevate, as
-	// POST /api/enrol/pair). The wipe is not undone when the register fails: the
-	// till is then in the ordinary not-registered state (an explicit operator registration works).
+	// "Register as a new shop" (ADR-0116 D6, ut-docs#5145, ut-docs#6424): the
+	// cloud is asked first; only a 2xx wipes the old identity and saves the new
+	// one. Not undoable, so it asks first (confirm, then elevate, as POST
+	// /api/enrol/pair). Any failure leaves the till exactly as it was.
 	mux.HandleFunc("POST /api/enrol/new-shop", func(w http.ResponseWriter, r *http.Request) {
 		locale := httpx.ResolveLocale(w, r)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -1498,14 +1553,12 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 				[]elevationHiddenField{{Name: "confirm_new_shop", Value: "1"}}, elev)
 			return
 		}
-		before := enroll.CurrentStatus()
-		oldStore := before.StoreID
+		oldStore := enroll.CurrentStatus().StoreID
 		status, err := enroll.StartAsNewStore(r.Context(), d.Cfg, d.Settings)
-		wiped := status.DeviceID != before.DeviceID // the wipe mints a new device id
-		if err != nil && status.Registered && wiped {
-			// Registered, but the follow-up signing-key fetch failed: the wipe
-			// ran and the till IS in the new shop. Same as success; the key is
-			// fetched again by the next plugin action.
+		if errors.Is(err, enroll.ErrNewShopKeyLater) {
+			// Registered, but the follow-up signing-key fetch failed: the till
+			// IS in the new shop. Same as success; the key is fetched again by
+			// the next plugin action.
 			logging.L().Warnf("enrol new shop: registered, signing key fetch failed: %v", err)
 			clearAuthLockout()
 			settingsAudit(r, posRepo, elev, "enrollment", status.StoreID, "new_shop_registered", map[string]any{"old_store_id": oldStore, "store_id": status.StoreID})
@@ -1515,33 +1568,11 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 				html.EscapeString(httpx.T(locale, "settings.till_registration.new_shop_key_later")))
 			return
 		}
-		if err != nil && !wiped {
-			// Refused before the wipe (not configured, busy): nothing changed,
-			// so nothing is reported as reset or audited as reset.
-			logging.L().Warnf("enrol new shop refused: %v", err)
+		if err != nil {
+			// Refused, busy, offline or answered with a failure: the till is
+			// unchanged, so nothing is reported as reset or audited as reset.
+			logging.L().Warnf("enrol new shop failed, nothing changed: %v", err)
 			fmt.Fprintf(w, `<span class="error" tabindex="-1">❌ %s</span>`, reconnectResultHTML(locale, err))
-			return
-		}
-		if err != nil || !status.Registered {
-			if err != nil {
-				logging.L().Warnf("enrol new shop failed: %v", err)
-			}
-			clearAuthLockout() // the old identity is gone either way
-			settingsAudit(r, posRepo, elev, "enrollment", oldStore, "new_shop_identity_reset", nil)
-			// The wipe ran (StartAsNewStore does it first): say so, then why.
-			reason := ""
-			if err != nil {
-				// "Nothing changed. Try again later" would be false after a wipe
-				// that will retry by itself: those two add no reason.
-				msg := reconnectResultHTML(locale, err)
-				generic := msg == html.EscapeString(httpx.T(locale, "settings.till_registration.reconnect_server_error")) ||
-					msg == html.EscapeString(httpx.T(locale, "settings.till_registration.reconnect_failed"))
-				if msg != "" && !generic {
-					reason = " " + msg
-				}
-			}
-			fmt.Fprintf(w, `<span class="error" tabindex="-1">❌ %s%s</span>`,
-				html.EscapeString(httpx.T(locale, "settings.till_registration.new_shop_pending")), reason)
 			return
 		}
 		clearAuthLockout()
@@ -4113,6 +4144,10 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			// to "top" for anything not one of the four valid values, so no
 			// extra validation is needed here.
 			httpx.InitOrderTypePromptMode(value)
+		case fxlevel.KeyZoomExtended:
+			// ut-docs#7449: the extended-zoom switch takes effect live, the
+			// same republish the effects level does (base.html data-zoom-ext).
+			httpx.InitZoomExtended(value == "true")
 		}
 		settingsRespondSaved(w, r, elev)
 	})

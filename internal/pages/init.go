@@ -139,7 +139,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// persisted per-till (see the rederiveSettings comment further down).
 	// Moving this call after the UIScale resolution would silently start
 	// persisting UT_UI_SCALE as if a manager had set it.
-	if err := common.SaveState(ctx, setStore, state); err != nil {
+	if err := common.SaveBootState(ctx, setStore, state); err != nil {
 		log.Errorf("persist default settings: %v", err)
 	}
 
@@ -298,6 +298,13 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// /api/auth/idle-lock (ut-docs#3005), is only published when the
 	// middleware actually enforces sessions.
 	authSvc.SetIdleLockMinutes(state.IdleLockMinutes)
+	// ut-docs#7601: dark flag, read live; exactly "true" is on, anything
+	// else (or a read error) is off.
+	slidingFlagStore := settings.NewStore(db)
+	authSvc.SetSlidingLockoutCheck(func() bool {
+		v, ok, err := slidingFlagStore.Get(context.Background(), "auth.lockout_sliding_window")
+		return err == nil && ok && strings.TrimSpace(v) == "true"
+	})
 	idleAuditRepo := data.NewPOSRepo(db)
 	authSvc.SetIdleLockAudit(func(ctx context.Context, userID string) {
 		_ = idleAuditRepo.InsertAudit(ctx, nil, userID, "user", userID, "idle_lock", nil,
@@ -399,6 +406,8 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// `allowed` status-bar links are evaluated per request against the same
 	// menuPredicates the /menu grid uses — so a cashier sees neither.
 	httpx.InitRailVisibility(menuPredicateChecker(dp))
+	// ut-docs#3180 6a: settingNoticeKey (no ctx) asks "is this the AI provider?" through this DB.
+	setAIProviderDB(dp.Db)
 	// ut-docs#4370: translate mode (ADR-0160 §7) — the T helper tags
 	// strings with their keys only for a request translateModeActive allows.
 	httpx.InitTranslateMode(func(r *http.Request) bool { return translateModeActive(dp, r) })
@@ -411,6 +420,9 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// ut-docs#3091: record this till's running version (and when it first
 	// ran it) and publish whether the after-update "what's new" chip shows.
 	recordRunningVersion(ctx, dp.Settings, releasenotes.Builtin(), buildinfo.Version, time.Now())
+	// ADR-0193 (ut-docs#6384): the notification centre API, and its dark
+	// switch (default off: the till behaves exactly as before).
+	initNotifications(ctx, dp)
 
 	// ADR-0190 (ut-docs#6332): the salon layout plugin earlier builds
 	// installed for every service shop is gone — the service template carries
@@ -418,6 +430,9 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// amendments for the shop's type (a plugin reload already does).
 	// Never without the templates: a failed template load must not also take
 	// the salon layout away from a service shop (nothing would replay it).
+	// A till that joined a main till after setup seeds its own per-till
+	// template keys (theme); the wizard never ran on it (ut-docs#6347).
+	seedJoinedTillTemplate(ctx, dp)
 	if shopTemplates != nil && removeRetiredLayoutPlugins(ctx, db, dp.Settings) {
 		if err := dp.ReloadPlugins(ctx); err != nil {
 			log.Warnf("boot: could not reload plugins after removing the retired layout plugin: %v", err)
@@ -540,7 +555,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	enrolTokens := registerSyncAPI(mux, dp)
 	registerPairingAPI(mux, dp, authSvc, enrolTokens) // ADR-0033 part 2/3
 	registerDiscoveryAPI(mux, dp)                     // ADR-0033 part 1/3
-	registerPairingJoinAPI(mux, dp)                   // ADR-0033 part 3/3 (replica side)
+	registerPairingJoinAPI(mux, dp, bgCtx, wg)        // ADR-0033 part 3/3 (replica side)
 	registerPendingPairingsUI(mux, dp)                // ADR-0033 part 3/3 (primary side)
 	registerReaderManagement(mux, dp)                 // phone card readers: pair requests, list, rename, revoke (ut-docs#6538)
 	registerJoinNoticeUI(mux, dp)                     // ADR-0033 amendment: standalone till offers to join a found main till (ut-docs#2721)
@@ -555,8 +570,10 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerSalesMirrorStatus(mux, dp)  // ut-docs#5074: this till's copy status (manager)
 	registerSalesMirrorUI(mux, dp)      // ut-docs#5074 M5: the Tills page's sales-copy card
 	registerSyncNoSales(mux, dp)        // ut-docs#3562: replica no-sale opens (LAN sync D3)
+	registerSyncPluginRecords(mux, dp)  // ut-docs#3697: replica plugin records (plugin-records channel)
 	registerSyncClearedBaskets(mux, dp) // ut-docs#4711: replica cleared baskets (LAN sync D3)
 	registerSyncOrders(mux, dp)         // cross-till orders board, primary side (ut-docs#1350)
+	registerSyncReceipts(mux, dp)       // ut-docs#3707: main till's today receipts for a replica (default off)
 	registerSyncTables(mux, dp)         // cross-till table occupancy, read-only, primary side (ut-docs#1392)
 	registerSyncTablesClaim(mux, dp)    // cross-till table-claim write-through, primary side (ut-docs#1703)
 	registerSyncVouchers(mux, dp)       // cross-till voucher lookup + redemption write-through, primary side (ut-docs#1668)
@@ -608,6 +625,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerBackupCopyChip(mux, dp)     // copy-a-backup-off reminder (ut-docs#5071)
 	registerShopCurrencyChip(mux, dp)   // shop currency differs, for managers (ut-docs#4539)
 	registerReportArchiveChip(mux, dp)  // refused report upload chip (ADR-0147, ut-docs#574)
+	registerCatalogSyncChip(mux, dp)    // "N offline changes replaced" chip + dismiss (ADR-0162 §5, ut-docs#7452)
 	registerTillsTabs(mux, dp)          // the one Tills & devices page: tab fragments, stale removal (ut-docs#7057)
 	registerTillsRoster(mux, dp)        // Tills page roster, live link per till (ut-docs#2742)
 	registerTillRole(mux, dp)           // till role change, Tills page + joined till's own report (ut-docs#2781)
@@ -709,17 +727,20 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerShiftsAPI(mux, dp)
 	registerShiftsPage(mux, dp)
 	registerReportsPage(mux, dp)
-	registerBackofficePage(mux, dp)      // manager dashboard (ADR-0018 back-office home)
-	registerSelfOrder(mux, dp)           // self-order kiosk shell, auth-exempt (ADR-0020)
-	registerSelfOrderShop(mux, dp)       // kiosk browse/search/customize/cart, auth-exempt (ADR-0020 Phase 3)
-	registerAuditPage(mux, dp)           // manager-only audit-trail browse/filter page
-	registerChannelOrdersPage(mux, dp)   // manager-only read-only Online orders list (ADR-0169 §9, ut-docs#4768)
-	registerNoticesPages(mux, dp)        // notices from Universal Till/partners: bell, inbox, toast, critical strip (ADR-0176, ut-docs#5366)
-	registerMyDisplayPage(mux, dp)       // per-operator theme + browsing mode (ut-docs#3440)
-	registerIssueReportPage(mux, dp)     // manager-only "report an issue" capture (ADR-0022)
-	registerMyReportsPage(mux, dp)       // manager-only sent-report tracking list (ut-docs#348)
-	registerDiagnosticsSettings(mux, dp) // diagnostic mode: nav chip, code redemption, local stop (ADR-0092, ut-docs#2169)
-	emitDiagnosticsInventory(ctx, dp)    // no-op unless a session was restored above
+	registerBackofficePage(mux, dp)        // manager dashboard (ADR-0018 back-office home)
+	registerSelfOrder(mux, dp)             // self-order kiosk shell, auth-exempt (ADR-0020)
+	registerSelfOrderShop(mux, dp)         // kiosk browse/search/customize/cart, auth-exempt (ADR-0020 Phase 3)
+	registerAuditPage(mux, dp)             // manager-only audit-trail browse/filter page
+	registerChannelOrdersPage(mux, dp)     // manager-only read-only Online orders list (ADR-0169 §9, ut-docs#4768)
+	registerDeliveryAPI(mux, dp)           // delivery order state-machine JSON API (ADR-0215, ut-docs#6581)
+	registerNotificationsSettings(mux, dp) // POST /api/settings/notifications: the dark switch of the notification centre (ADR-0193)
+	registerNotificationsPages(mux, dp)    // the notification centre: page, bell, strip, toast (ADR-0193, ut-docs#6385)
+	registerNoticesPages(mux, dp)          // notices from Universal Till/partners: bell, inbox, toast, critical strip (ADR-0176, ut-docs#5366)
+	registerMyDisplayPage(mux, dp)         // per-operator theme + browsing mode (ut-docs#3440)
+	registerIssueReportPage(mux, dp)       // manager-only "report an issue" capture (ADR-0022)
+	registerMyReportsPage(mux, dp)         // manager-only sent-report tracking list (ut-docs#348)
+	registerDiagnosticsSettings(mux, dp)   // diagnostic mode: nav chip, code redemption, local stop (ADR-0092, ut-docs#2169)
+	emitDiagnosticsInventory(ctx, dp)      // no-op unless a session was restored above
 	registerHelp(mux, dp)
 	registerAbout(mux, dp) // About screen: privacy, terms, licences, delete-account links on every channel (ut-docs#6402)
 	registerUpdateAPI(mux, dp)
@@ -905,6 +926,7 @@ func publishCachedSettings(ctx context.Context, store *settings.Store, st common
 	// the host detection, re-run here only when the hardware fingerprint
 	// changed — local file reads, never the network.
 	httpx.InitEffectsLevel(resolveEffectsLevel(ctx, store))
+	httpx.InitZoomExtended(zoomExtendedSetting(ctx, store)) // ut-docs#7449, dark by default
 	// ut-docs#2154: the display mode error_page.html's "Back to sale" link
 	// needs.
 	if mode, _, err := store.Get(ctx, "display.mode"); err == nil {

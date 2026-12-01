@@ -109,7 +109,7 @@ func TestViewQueryReturnsTheViewResult(t *testing.T) {
 func TestViewQueryRefusals(t *testing.T) {
 	guest := buildViewGuest(t)
 	const pluginID = "com.test.views.deny"
-	withInstalledManifest(t, pluginID, viewsManifest(pluginID, "audit.summary.v1", "items.top.v1", "nosuch.view.v1"))
+	withInstalledManifest(t, pluginID, viewsManifest(pluginID, "audit.summary.v1", "items.top.v1", "nosuch.view.v1", "sales.receipts.v1"))
 	w := newViewRuntime(t, guest, pluginID)
 
 	cases := []struct {
@@ -130,6 +130,10 @@ func TestViewQueryRefusals(t *testing.T) {
 		{name: "unknown argument", perms: []string{"view:sales"}, view: "items.top.v1", args: `{"store":"x"}`, want: hostErrInvalid},
 		{name: "arguments not an object", perms: []string{"view:sales"}, view: "items.top.v1", args: `[1]`, want: hostErrInvalid},
 		{name: "in range", perms: []string{"view:sales"}, view: "items.top.v1", args: `{"days":30,"limit":5}`, want: 2},
+		// ut-docs#7271: newest_first is 0 or 1; a grant is still needed with it.
+		{name: "newest_first out of range", perms: []string{"view:sales"}, view: "sales.receipts.v1", args: `{"newest_first":2}`, want: hostErrInvalid},
+		{name: "newest_first without the grant", perms: nil, view: "sales.receipts.v1", args: `{"newest_first":1}`, want: hostErrDenied, audited: true},
+		{name: "newest_first accepted", perms: []string{"view:sales"}, view: "sales.receipts.v1", args: `{"newest_first":1}`, want: 2},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -433,8 +437,18 @@ func TestViewQueryShopContextV2(t *testing.T) {
 	t.Cleanup(func() { data.SetCoreViewShopContext(prev) })
 
 	d := viewDB(t, pluginID, "view:shop", "view:inventory")
+	// business_date is the real clock's day (ut-docs#7231): read it on both
+	// sides of the call so a run that crosses midnight accepts either day.
+	shopRow := func(day string) string {
+		return `[{"store_name":"Kissa","till_name":"Bar","currency_code":"JPY","currency_decimals":0,"locale":"ja","country":"","business_date":"` + day + `"}]`
+	}
+	dayBefore := time.Now().Format("2006-01-02")
 	res := runGuestPayload(t, w, d, pluginID, map[string]any{"view": "shop.context.v2"})
-	want := `[{"store_name":"Kissa","till_name":"Bar","currency_code":"JPY","currency_decimals":0,"locale":"ja"}]`
+	dayAfter := time.Now().Format("2006-01-02")
+	want := shopRow(dayBefore)
+	if res["result"] != want && dayAfter != dayBefore {
+		want = shopRow(dayAfter)
+	}
 	if code := viewCode(t, res); code != len(want) || res["result"] != want {
 		t.Fatalf("view_query = %d %v, want %s", code, res["result"], want)
 	}

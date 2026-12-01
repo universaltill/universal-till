@@ -49,6 +49,9 @@ func utImportFileRead(h int32, dstPtr, dstCap uint32) int32
 //go:wasmimport ut import_file_close
 func utImportFileClose(h int32) int32
 
+//go:wasmimport ut import_file_open_member
+func utImportFileOpenMember(h int32, namePtr, nameLen uint32) int32
+
 //go:wasmimport ut upload_open
 func utUploadOpen(tPtr, tLen uint32) int32
 
@@ -132,6 +135,36 @@ func utPaymentProviderCall(pPtr, pLen, oPtr, oLen, rPtr, rLen, dstPtr, dstCap ui
 
 //go:wasmimport ut tap_to_pay_request
 func utTapToPayRequest(rPtr, rLen, dstPtr, dstCap uint32) int32
+
+//go:wasmimport ut db_exec
+func utDBExec(sqlPtr, sqlLen, argsPtr, argsLen uint32) int64
+
+//go:wasmimport ut db_query
+func utDBQuery(sqlPtr, sqlLen, argsPtr, argsLen, dstPtr, dstCap uint32) int32
+
+//go:wasmimport ut db_error
+func utDBError(dstPtr, dstCap uint32) int32
+
+//go:wasmimport ut db_open_import
+func utDBOpenImport(importHandle int32) int32
+
+//go:wasmimport ut db_query_h
+func utDBQueryH(dbh int32, sqlPtr, sqlLen, argsPtr, argsLen, dstPtr, dstCap uint32) int32
+
+//go:wasmimport ut records_forward
+func utRecordsForward(cPtr, cLen, idPtr, idLen, pPtr, pLen uint32) int32
+
+//go:wasmimport ut records_role
+func utRecordsRole(dstPtr, dstCap uint32) int32
+
+//go:wasmimport ut records_status
+func utRecordsStatus(cPtr, cLen, dstPtr, dstCap uint32) int32
+
+//go:wasmimport ut snapshot_set
+func utSnapshotSet(cPtr, cLen, pPtr, pLen uint32) int32
+
+//go:wasmimport ut snapshot_get
+func utSnapshotGet(cPtr, cLen, dstPtr, dstCap uint32) int32
 
 // ptr is the guest address and length of b; (0, 0) for an empty slice. The
 // caller keeps b alive across the host call with runtime.KeepAlive.
@@ -217,6 +250,13 @@ func rawImportFileRead(h int32, dst []byte) int32 {
 }
 
 func rawImportFileClose(h int32) int32 { return utImportFileClose(h) }
+
+func rawImportFileOpenMember(h int32, name []byte) int32 {
+	np, nl := ptr(name)
+	r := utImportFileOpenMember(h, np, nl)
+	runtime.KeepAlive(name)
+	return r
+}
 
 func rawUploadOpen(tok []byte) int32 {
 	tp, tl := ptr(tok)
@@ -417,6 +457,91 @@ func rawTapToPayRequest(body, dst []byte) int32 {
 	dp, dc := ptr(dst)
 	r := utTapToPayRequest(rp, rl, dp, dc)
 	runtime.KeepAlive(body)
+	runtime.KeepAlive(dst)
+	return r
+}
+
+func rawRecordsForward(col, id, payload []byte) int32 {
+	cp, cl := ptr(col)
+	ip, il := ptr(id)
+	pp, pl := ptr(payload)
+	r := utRecordsForward(cp, cl, ip, il, pp, pl)
+	runtime.KeepAlive(col)
+	runtime.KeepAlive(id)
+	runtime.KeepAlive(payload)
+	return r
+}
+
+func rawRecordsRole(dst []byte) int32 {
+	dp, dc := ptr(dst)
+	r := utRecordsRole(dp, dc)
+	runtime.KeepAlive(dst)
+	return r
+}
+
+func rawRecordsStatus(col, dst []byte) int32 {
+	cp, cl := ptr(col)
+	dp, dc := ptr(dst)
+	r := utRecordsStatus(cp, cl, dp, dc)
+	runtime.KeepAlive(col)
+	runtime.KeepAlive(dst)
+	return r
+}
+
+func rawSnapshotSet(col, payload []byte) int32 {
+	cp, cl := ptr(col)
+	pp, pl := ptr(payload)
+	r := utSnapshotSet(cp, cl, pp, pl)
+	runtime.KeepAlive(col)
+	runtime.KeepAlive(payload)
+	return r
+}
+
+func rawSnapshotGet(col, dst []byte) int32 {
+	cp, cl := ptr(col)
+	dp, dc := ptr(dst)
+	r := utSnapshotGet(cp, cl, dp, dc)
+	runtime.KeepAlive(col)
+	runtime.KeepAlive(dst)
+	return r
+}
+
+func rawDBExec(sql, args []byte) int64 {
+	sp, sl := ptr(sql)
+	ap, al := ptr(args)
+	r := utDBExec(sp, sl, ap, al)
+	runtime.KeepAlive(sql)
+	runtime.KeepAlive(args)
+	return r
+}
+
+func rawDBQuery(sql, args, dst []byte) int32 {
+	sp, sl := ptr(sql)
+	ap, al := ptr(args)
+	dp, dc := ptr(dst)
+	r := utDBQuery(sp, sl, ap, al, dp, dc)
+	runtime.KeepAlive(sql)
+	runtime.KeepAlive(args)
+	runtime.KeepAlive(dst)
+	return r
+}
+
+func rawDBError(dst []byte) int32 {
+	dp, dc := ptr(dst)
+	r := utDBError(dp, dc)
+	runtime.KeepAlive(dst)
+	return r
+}
+
+func rawDBOpenImport(importHandle int32) int32 { return utDBOpenImport(importHandle) }
+
+func rawDBQueryH(dbh int32, sql, args, dst []byte) int32 {
+	sp, sl := ptr(sql)
+	ap, al := ptr(args)
+	dp, dc := ptr(dst)
+	r := utDBQueryH(dbh, sp, sl, ap, al, dp, dc)
+	runtime.KeepAlive(sql)
+	runtime.KeepAlive(args)
 	runtime.KeepAlive(dst)
 	return r
 }

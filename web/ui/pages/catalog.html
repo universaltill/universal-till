@@ -8,7 +8,7 @@
      page-head-wrap is a page-scoped override, not a change to the shared
      rule every other .page-head usage relies on. -->
 <div class="page-head page-head-wrap">
-  <h1>{{ T "nav.catalog" }}</h1>
+  <h1>{{ T (or .HeadingKey "nav.catalog") }}</h1>
   <!-- ut-docs#2092: Modifiers and Option sets were removed from this row —
        both duplicated the /items left rail exactly (ut-docs#1950 promoted
        them to rail sections; #1957's in-context "Manage customization
@@ -29,8 +29,10 @@
          additional till can't reach its main till, so the button that
          opens it is too. */}}
     <fieldset data-main-till-lock{{ if .SyncUnreachable }} disabled{{ end }}>
+    {{/* ut-docs#7606: neutral "Add" for every shop type; a locale with only the legacy key keeps it. */}}
+    {{ $add := T "catalog.add_item_btn" }}{{ if .AddBtnNeutral }}{{ $add = T "catalog.add_btn" }}{{ end }}
     <button id="item-form-add-btn" class="btn primary btn-icon" type="button"
-            aria-label="{{ T "catalog.add_item_btn" }}" title="{{ T "catalog.add_item_btn" }}">
+            aria-label="{{ $add }}" title="{{ $add }}">
       <span class="btn-ico" aria-hidden="true">{{ icon "plus" }}</span>
     </button>
     </fieldset>
@@ -115,7 +117,7 @@
       <span class="count-badge" aria-hidden="true">{{ .MissingSKUCount }}</span>
     </button>
     {{ end }}
-    <input type="search" id="catalog-search" placeholder="{{ T "catalog.search_placeholder" }}" autocomplete="off">
+    <input type="search" id="catalog-search" placeholder="{{ T "catalog.search_placeholder_any" }}" aria-label="{{ T "catalog.search_placeholder_any" }}" autocomplete="off">
     {{/* ut-docs#2165 (follow-up of ut-docs#2119): collapsed behind a
          filter-icon trigger + popover instead of an always-visible chip
          row — see category_filter_popover.html. It lives INSIDE this

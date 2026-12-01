@@ -24,27 +24,32 @@ type ShiftCash struct {
 // drawer); CashSales never does. The X report (#5796) uses this for its Cash
 // block.
 func (r *POSRepo) ShiftCashBreakdown(ctx context.Context, shiftID string, openingCash int64) (ShiftCash, error) {
+	return r.ShiftCashBreakdownTx(ctx, nil, shiftID, openingCash)
+}
+
+// ShiftCashBreakdownTx is ShiftCashBreakdown inside tx (nil = no tx).
+func (r *POSRepo) ShiftCashBreakdownTx(ctx context.Context, tx *sql.Tx, shiftID string, openingCash int64) (ShiftCash, error) {
 	if shiftID == "" {
 		return ShiftCash{}, errors.New("shift_id required")
 	}
 	var openedAt, closedAt sql.NullString
 	var registerID string
-	if err := r.db.QueryRowContext(ctx, `
+	if err := r.exec(tx).QueryRowContext(ctx, `
 SELECT register_id, opened_at, closed_at
 FROM shifts
 WHERE id = ?
 `, shiftID).Scan(&registerID, &openedAt, &closedAt); err != nil {
 		return ShiftCash{}, fmt.Errorf("query shift: %w", err)
 	}
-	tendered, err := r.SumCashPaymentsForShift(ctx, registerID, openedAt, closedAt)
+	tendered, err := r.SumCashPaymentsForShiftTx(ctx, tx, registerID, openedAt, closedAt)
 	if err != nil {
 		return ShiftCash{}, err
 	}
-	tips, err := r.SumCashTipsForShift(ctx, registerID, openedAt, closedAt)
+	tips, err := r.SumCashTipsForShiftTx(ctx, tx, registerID, openedAt, closedAt)
 	if err != nil {
 		return ShiftCash{}, err
 	}
-	adj, err := r.SumShiftAdjustments(ctx, shiftID)
+	adj, err := r.SumShiftAdjustmentsTx(ctx, tx, shiftID)
 	if err != nil {
 		return ShiftCash{}, err
 	}

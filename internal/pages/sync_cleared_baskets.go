@@ -187,10 +187,13 @@ func syncPushClearedBaskets(ctx context.Context, d *common.Deps, client *http.Cl
 		logging.L().Warnf("sync cleared-basket push rejected: %s — will retry", resp.Status)
 		return false
 	}
-	last := clears[len(clears)-1]
 	// A successful push is contact with the main till, as for sales. One
 	// guarded write: a promote mid-request writes none of it (#5922).
-	if err := recordPushIfReplica(ctx, d, time.Now(), map[string]string{clearedBasketPushCursorKey: last.CreatedAt + "|" + last.ID}); errors.Is(err, data.ErrNotReplica) {
+	kv := map[string]string{}
+	if c := settledPushCursor(len(clears), func(i int) (string, string) { return clears[i].CreatedAt, clears[i].ID }); c != "" {
+		kv[clearedBasketPushCursorKey] = c
+	}
+	if err := recordPushIfReplica(ctx, d, time.Now(), kv); errors.Is(err, data.ErrNotReplica) {
 		promotedMidPush()
 		return true
 	}

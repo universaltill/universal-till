@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
+	"io"
 	"net/http"
 	"path/filepath"
 	"sort"
@@ -162,6 +164,22 @@ func refusePanelGet(w http.ResponseWriter, entry data.PageEntryRow, target, slot
 	http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
 }
 
+// refuseOverlayOnly answers a request for an overlay_only page made outside
+// the overlay (ut-docs#7487). A whole-page request gets till chrome with the
+// reason and a way back to the sale screen (httpx.RenderError); an htmx
+// request gets a small partial, so a stale overlay never nests the page.
+func refuseOverlayOnly(w http.ResponseWriter, r *http.Request, htmx bool) {
+	if !htmx {
+		httpx.RenderErrorTitled(w, r, http.StatusNotFound, "plugin.view.overlay_only_title", "plugin.view.overlay_only", nil)
+		return
+	}
+	msg := httpx.T(httpx.ResolveLocale(w, r), "plugin.view.overlay_only")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusNotFound)
+	_, _ = io.WriteString(w, `<p class="plugin-view-notice warn" role="alert">`+html.EscapeString(msg)+`</p>`)
+}
+
 func servePluginView(w http.ResponseWriter, r *http.Request, d *common.Deps, entry data.PageEntryRow) {
 	locale := httpx.ResolveLocale(w, r)
 	htmx := r.Header.Get("HX-Request") == "true"
@@ -219,6 +237,17 @@ func servePluginView(w http.ResponseWriter, r *http.Request, d *common.Deps, ent
 	if htmx && fragment && entry.Slot == "" && r.Header.Get("HX-Target") == pluginOverlayTargetID {
 		body.Target = pluginOverlayTargetID
 		inOverlay = true
+	}
+	// ut-docs#7487: an overlay_only page has no tile and no direct route; it
+	// answers the sell-screen overlay's own requests only (they all carry
+	// HX-Target: plugin-overlay-view, polls and actions included). Refused
+	// before any ask, poll lookup or form read, for every method. 404, not
+	// 403: there is no page here for anybody. HX-Target is client input, but
+	// spoofing it only draws the overlay fragment of a view the same session
+	// could open from the sell screen anyway.
+	if entry.OverlayOnly && !inOverlay {
+		refuseOverlayOnly(w, r, htmx)
+		return
 	}
 	// A panel is drawn under ui:slot:<slot> (contentSlotPanels), so its
 	// actions run under that same grant, not ui:page (ut-docs#3963). No
@@ -284,6 +313,9 @@ func servePluginView(w http.ResponseWriter, r *http.Request, d *common.Deps, ent
 		// The operator is stamped once, here, so a job started from the
 		// answer belongs to the same request (ut-docs#4143).
 		actx := withAgentOperator(r.Context())
+		if inOverlay {
+			actx = withOverlaySeam(actx) // ut-docs#7206: validated for sell.overlay
+		}
 		ans, vctx, payload, err = askPluginAction(actx, d, entry, actionPerm, locale, sub, ups)
 		switch {
 		case err != nil:
@@ -306,7 +338,11 @@ func servePluginView(w http.ResponseWriter, r *http.Request, d *common.Deps, ent
 	case panelGet:
 		doc, err = askSlotDocument(r.Context(), d, entry.Slot, entry, locale, pluginViewParams(r))
 	default:
-		doc, err = askPluginView(r.Context(), d, entry, locale, pluginViewParams(r))
+		askCtx := r.Context()
+		if inOverlay {
+			askCtx = withOverlaySeam(askCtx) // ut-docs#7206: validated for sell.overlay
+		}
+		doc, err = askPluginView(askCtx, d, entry, locale, pluginViewParams(r))
 	}
 
 	if err == nil && redirect != "" {
@@ -326,6 +362,9 @@ func servePluginView(w http.ResponseWriter, r *http.Request, d *common.Deps, ent
 	case doc != nil:
 		body.View = doc.Prepare(locale)
 		resolveAgentConfirms(r.Context(), d, &body.View, entry.PluginID, locale)
+		if inOverlay {
+			signOverlaySuggestions(&body.View, entry.PluginID)
+		}
 		switch {
 		case panelGet:
 			// A panel's own paging (ut-docs#4114): links that swap the next
@@ -584,6 +623,13 @@ func askPluginAction(ctx context.Context, d *common.Deps, entry data.PageEntryRo
 		}
 		payload["turns"] = turns
 	}
+	// ut-docs#7468: a table row button posts core's _row. It is a top-level
+	// "row" (never in "form", so it cannot collide with a field name) and
+	// present only when posted. The plugin must re-validate and re-authorise
+	// it: core does not sign row keys.
+	if sub.RowPosted {
+		payload["row"] = sub.Row
+	}
 	raw, vctx, err := askPluginUIAs(ctx, d, entry, perm, pluginViewTimeout, pluginActionAskEvent, payload)
 	if err != nil {
 		return pluginview.ActionAnswer{}, vctx, nil, err
@@ -612,6 +658,12 @@ func askPluginUIAs(ctx context.Context, d *common.Deps, entry data.PageEntryRow,
 	}
 	// A file field is only valid on an entry that declared its size cap.
 	vctx.Uploads = entry.UploadMaxMB > 0
+	// The sell-screen overlay seam (ut-docs#7206): suggestions with
+	// add_to_basket are valid there, for a plugin holding view:sales.
+	if inOverlaySeam(ctx) {
+		vctx.Seam = pluginview.SeamSellOverlay
+		vctx.ViewSales = pluginHoldsViewSales(ctx, d, entry.PluginID)
+	}
 	// ADR-0149 §6 (ut-docs#3699): every ui.* ask says who is asking. Set
 	// on the caller's map, so a job started from an action answer
 	// (startPluginJob reuses the payload) carries it too.

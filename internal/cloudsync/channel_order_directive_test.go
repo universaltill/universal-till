@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -56,8 +57,11 @@ func TestDecodeChannelOrder_Fixture(t *testing.T) {
 	if in.DirectiveID != "dir-co-1" {
 		t.Fatalf("identity must be the envelope id, got %q", in.DirectiveID)
 	}
-	if len(in.Lines) != 2 || in.Lines[0] != (data.ChannelOrderLineInput{LineID: "l-1", CloudItemID: "itm1", SKU: "LS-M-BLU",
-		Name: "Linen shirt, blue, M", Qty: 2, UnitPrice: money.FromMinor(3500), TaxBP: 2000, TaxIncluded: true}) {
+	l0 := in.Lines[0]
+	l0.Modifiers = nil // a slice field: compared below as absent
+	if len(in.Lines) != 2 || in.Lines[0].Modifiers != nil || l0.Note != "" || in.Delivery != nil || in.Note != "" ||
+		!reflect.DeepEqual(l0, data.ChannelOrderLineInput{LineID: "l-1", CloudItemID: "itm1", SKU: "LS-M-BLU",
+			Name: "Linen shirt, blue, M", Qty: 2, UnitPrice: money.FromMinor(3500), TaxBP: 2000, TaxIncluded: true}) {
 		t.Fatalf("lines = %+v", in.Lines)
 	}
 	if in.Lines[1].SKU != "" || in.Lines[1].CloudItemID != "" {
@@ -169,6 +173,17 @@ func TestApplyChannelOrder_RoutesBothTypesToTheHook(t *testing.T) {
 	}
 }
 
+// Contract keys (ut-docs#7410, ADR-0215 amendment) this till does not declare
+// support for yet. The cloud sends them only to tills that declare support,
+// so the strict decoder must keep refusing them (ut-docs#7632); the drift
+// tests below skip them in the schema-to-decoder direction and
+// TestChannelOrderDecoderRefusesUndeclaredContractKeys pins the refusal.
+// Remove an entry here when the till implements the key.
+var (
+	undeclaredTopLevelKeys = map[string]bool{"redacted": true}
+	undeclaredDeliveryKeys = map[string]bool{"expired_by_platform": true, "writeback": true}
+)
+
 // The decoder's field sets must equal the contract schema's, and the fixture
 // must carry every required field. Reads the vendored copy of ut-docs
 // reference/contracts/channel-order-v1.json (testdata/channel-order-v1.json)
@@ -189,11 +204,11 @@ func TestChannelOrderDecoderMatchesContractSchema(t *testing.T) {
 	}
 	lines := schema.Properties["lines"]["items"].(map[string]any)
 	lineProps := lines["properties"].(map[string]any)
-	if len(schema.Properties) != len(channelOrderFields) {
-		t.Errorf("schema has %d top-level fields, decoder allows %d", len(schema.Properties), len(channelOrderFields))
+	if len(schema.Properties)-len(undeclaredTopLevelKeys) != len(channelOrderFields) {
+		t.Errorf("schema has %d top-level fields (%d undeclared), decoder allows %d", len(schema.Properties), len(undeclaredTopLevelKeys), len(channelOrderFields))
 	}
 	for k := range schema.Properties {
-		if !channelOrderFields[k] {
+		if !channelOrderFields[k] && !undeclaredTopLevelKeys[k] {
 			t.Errorf("schema field %q is refused by the decoder", k)
 		}
 	}
@@ -225,10 +240,86 @@ func TestChannelOrderDecoderMatchesContractSchema(t *testing.T) {
 	}
 }
 
+// The nested objects' field sets must equal the schema's too (delivery, its
+// fees, line modifiers), both directions: a schema-valid optional key the
+// strict decoder refuses would reject a valid aggregator order.
+func TestChannelOrderDecoderMatchesContractSchema_NestedObjects(t *testing.T) {
+	b, err := os.ReadFile("testdata/channel-order-v1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema map[string]any
+	if err := json.Unmarshal(b, &schema); err != nil {
+		t.Fatal(err)
+	}
+	props := func(m map[string]any) map[string]any { return m["properties"].(map[string]any) }
+	top := props(schema)
+	delivery := top["delivery"].(map[string]any)
+	line := top["lines"].(map[string]any)["items"].(map[string]any)
+	for _, c := range []struct {
+		name    string
+		schema  map[string]any
+		decoder map[string]bool
+		undecl  map[string]bool
+	}{
+		{"delivery", props(delivery), channelDeliveryFields, undeclaredDeliveryKeys},
+		{"delivery fee", props(props(delivery)["fees"].(map[string]any)["items"].(map[string]any)), channelFeeFields, nil},
+		{"line modifier", props(props(line)["modifiers"].(map[string]any)["items"].(map[string]any)), channelModifierFields, nil},
+	} {
+		for k := range c.schema {
+			if !c.decoder[k] && !c.undecl[k] {
+				t.Errorf("schema %s field %q is refused by the decoder", c.name, k)
+			}
+		}
+		for k := range c.decoder {
+			if _, ok := c.schema[k]; !ok {
+				t.Errorf("decoder allows %s field %q which the schema does not define", c.name, k)
+			}
+		}
+	}
+}
+
+// The undeclared contract keys stay refused until the till implements them.
+func TestChannelOrderDecoderRefusesUndeclaredContractKeys(t *testing.T) {
+	// A stale allow-list entry (key no longer in the schema) must not go unnoticed.
+	b, err := os.ReadFile("testdata/channel-order-v1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema struct {
+		Properties map[string]struct {
+			Properties map[string]any `json:"properties"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(b, &schema); err != nil {
+		t.Fatal(err)
+	}
+	for k := range undeclaredTopLevelKeys {
+		if _, ok := schema.Properties[k]; !ok {
+			t.Errorf("undeclaredTopLevelKeys has %q which the schema does not define: remove it", k)
+		}
+	}
+	for k := range undeclaredDeliveryKeys {
+		if _, ok := schema.Properties["delivery"].Properties[k]; !ok {
+			t.Errorf("undeclaredDeliveryKeys has %q which the schema's delivery does not define: remove it", k)
+		}
+	}
+	for k := range undeclaredTopLevelKeys {
+		if channelOrderFields[k] {
+			t.Errorf("decoder accepts %q: drop it from undeclaredTopLevelKeys", k)
+		}
+	}
+	for k := range undeclaredDeliveryKeys {
+		if channelDeliveryFields[k] {
+			t.Errorf("decoder accepts delivery.%q: drop it from undeclaredDeliveryKeys", k)
+		}
+	}
+}
+
 // The vendored schema must equal ut-docs main's. Compares against
 // CHANNEL_ORDER_SCHEMA or a sibling ut-docs checkout when one exists (a local
-// pipeline session always has it); CI has no ut-docs checkout, so there the
-// decoder test above is what runs. Refresh the copy with
+// pipeline session always has it). CI's e2e job sets CHANNEL_ORDER_SCHEMA from
+// its ut-docs checkout and fails on a skip (ut-docs#7213). Refresh the copy with
 // `cp ../ut-docs/reference/contracts/channel-order-v1.json internal/cloudsync/testdata/`.
 func TestChannelOrderVendoredSchemaIsCurrent(t *testing.T) {
 	path := os.Getenv("CHANNEL_ORDER_SCHEMA")

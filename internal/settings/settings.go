@@ -3,6 +3,7 @@ package settings
 import (
 	"context"
 	"database/sql"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
 )
@@ -23,6 +24,27 @@ func (s *Store) Get(ctx context.Context, key string) (string, bool, error) {
 
 func (s *Store) Set(ctx context.Context, key, value string) error {
 	return s.repo.Set(ctx, key, value)
+}
+
+// CatalogConflicts and ClearCatalogConflicts are the data.SettingsRepo
+// methods of the same names (ut-docs#7452): the till-local count of
+// uploaded catalogue changes the cloud's row replaced, for the status chip.
+func (s *Store) CatalogConflicts(ctx context.Context) (int, time.Time, error) {
+	return s.repo.CatalogConflicts(ctx)
+}
+
+func (s *Store) ClearCatalogConflictsIfLastAt(ctx context.Context, seenLastAt string) (bool, error) {
+	return s.repo.ClearCatalogConflictsIfLastAt(ctx, seenLastAt)
+}
+
+// DismissCatalogNotice hides the handover / not-copied chip notice whose stamp
+// the chip was drawn with (ut-docs#7444); false when the stamp moved on.
+func (s *Store) DismissCatalogNotice(ctx context.Context, dismissedKey, stampKey, seen string) (bool, error) {
+	return s.repo.DismissCatalogNotice(ctx, dismissedKey, stampKey, seen)
+}
+
+func (s *Store) ClearCatalogConflicts(ctx context.Context) error {
+	return s.repo.ClearCatalogConflicts(ctx)
 }
 
 // SyncBearerPrev, RotateSyncBearer and AdoptPrevSyncBearer are the

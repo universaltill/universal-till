@@ -275,6 +275,38 @@ async function openKioskModal(page: Page, opener: string) {
 
 const KIOSK_STAGE = async (page: Page) => { await setKioskPaymentMode(page, 'kiosk'); await stageKioskBasket(page); };
 
+// Shop-type recipes (ADR-0190). Both go through the till's own endpoints.
+async function applyShopType(page: Page, to: string) {
+  const res = await page.request.post('/api/settings/shop-type', { form: { to } });
+  expect(res.status(), `applying shop type ${to} failed`).toBeLessThan(300);
+}
+// Restores "no shop type": undo a live change if the strip is offered, then clear.
+async function ensureNoShopType(page: Page) {
+  await page.request.post('/api/settings/shop-type/undo');
+  const res = await page.request.post('/api/settings/shop-type', { form: { to: '' } });
+  expect(res.status(), 'clearing the shop type failed').toBeLessThan(300);
+}
+async function settleAndBlur(page: Page) {
+  await page.waitForFunction(() => !document.querySelector('.htmx-request, .htmx-swapping, .htmx-settling'), null, { timeout: 10_000 }).catch(() => {});
+  // htmx's "show:...:top" may smooth-scroll; wait until the card's position has not moved for 10 frames,
+  // then pin it with an instant scroll, so every run shoots the same offset (ut-docs#2184 determinism).
+  const pin = () => page.evaluate(() => new Promise<void>((done) => {
+    const el = document.querySelector('#settings-shop-type') as HTMLElement;
+    let last = NaN; let still = 0;
+    const tick = () => {
+      const top = el.getBoundingClientRect().top;
+      still = top === last ? still + 1 : 0; last = top;
+      if (still >= 10) { done(); return; }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }));
+  await pin();
+  await page.locator('#settings-shop-type').evaluate((el) => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
+  await pin();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+}
+
 const extraShots: Record<string, ExtraShot> = {
   // Settings cards (ut-docs#337). The topics (backups, updates, data-management,
   // telemetry) are route-less: the card lives on /settings, which display owns.
@@ -334,6 +366,67 @@ const extraShots: Record<string, ExtraShot> = {
       await expect(p).toBeVisible();
       await expect(p.locator('.payment-picker-methods')).toHaveCount(0);
       expect(await p.locator('form[hx-post="/api/self-order/checkout"] button[type=submit]').count()).toBe(1);
+    },
+  },
+  // ADR-0190 / ut-docs#6332: shop-type surfaces, all on /settings (display's
+  // route). The setup wizard's own tiles step cannot be captured here (the
+  // default till is already set up, /setup redirects), so the tiles shot is the
+  // Settings pick step, which renders the SAME shop_type_tiles.html partial.
+  'choose-shop-type-tiles': {
+    route: '/settings',
+    setup: ensureNoShopType,
+    interact: async (page) => {
+      await page.evaluate(() => { location.hash = 'settings-shop-type'; });
+      await page.locator('#shop-type-change').click();
+      await expect(page.locator('#shop-type-panel .shop-type-tile').first()).toBeVisible();
+      await page.locator('#settings-shop-type').evaluate((el) => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
+      await settleAndBlur(page);
+    },
+    ready: async (page) => {
+      expect(await page.locator('#shop-type-panel .shop-type-tile').count()).toBeGreaterThanOrEqual(6);
+    },
+  },
+  'choose-shop-type-card': {
+    ...settingsCardShot('settings-shop-type'),
+    setup: ensureNoShopType,
+  },
+  'choose-shop-type-preview': {
+    route: '/settings',
+    setup: ensureNoShopType,
+    interact: async (page) => {
+      await page.evaluate(() => { location.hash = 'settings-shop-type'; });
+      await page.locator('#shop-type-change').click();
+      await page.locator('#shop-type-panel .shop-type-tile[data-value="service"]').click();
+      await page.locator('#shop-type-panel button.primary').click();
+      await expect(page.locator('[data-testid="shop-type-preview"]')).toBeVisible();
+      await page.locator('#settings-shop-type').evaluate((el) => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
+      await settleAndBlur(page);
+    },
+    ready: async (page) => {
+      await expect(page.locator('[data-testid="shop-type-preview"] #shop-type-confirm')).toBeVisible();
+    },
+  },
+  // Applies a shop type through the till's own endpoint (no PIN under
+  // UT_AUTH=off), shows the 7-day Undo strip, then undoes it in teardown.
+  'choose-shop-type-undo': {
+    route: '/menu',
+    setup: async (page) => { await ensureNoShopType(page); await applyShopType(page, 'service'); },
+    teardown: ensureNoShopType,
+    ready: async (page) => {
+      await expect(page.locator('[data-testid="shop-type-undo"]')).toBeVisible();
+    },
+  },
+  'choose-shop-type-home': {
+    route: '/settings',
+    setup: async (page) => { await ensureNoShopType(page); await applyShopType(page, 'retail'); },
+    teardown: ensureNoShopType,
+    interact: async (page) => {
+      await expect(page.locator('#settings-home')).toBeVisible();
+      await settleAndBlur(page);
+    },
+    ready: async (page) => {
+      expect(await page.locator('#settings-home .settings-cat-tile').count()).toBeGreaterThanOrEqual(2);
+      await expect(page.locator('#settings-home .settings-cat-tile[data-cat="advanced"]')).toHaveCount(1);
     },
   },
   'sell-browse-tiles': browseShot('category_tabs', assertTilesLayout),
@@ -766,7 +859,12 @@ const MOVE_TILL_TOPICS = ['claim'];
 // holds one, so no other topic may use that till.
 const NOTICES_BASE = 'http://127.0.0.1:8105';
 const NOTICES_OPEN_ID = '5366d000-0000-4000-8000-000000000002';
-const NOTICES_TILL_TOPICS = ['notices'];
+// The `notifications` topic (ut-docs#6382, ADR-0193) is the successor inbox. Its
+// route is captured on the same till: the three cloud notices are mirrored into
+// the notifications table, and the (default-off) notifications.enabled switch
+// is turned on for the shot and restored after, so the notices shot never sees it.
+const NOTIFICATIONS_TILL_TOPICS = ['notifications'];
+const NOTICES_TILL_TOPICS = ['notices', ...NOTIFICATIONS_TILL_TOPICS];
 
 // ut-docs#335: the plugins topic's EXTRA shots (store + listing) are taken on a
 // docs-only till (8107, run-till-plugins.sh) that boots with a fixed offline
@@ -867,7 +965,7 @@ test.describe('move approval (move till)', () => {
 
 test.describe('notices (notices till)', () => {
   test.use({ baseURL: NOTICES_BASE });
-  for (const id of NOTICES_TILL_TOPICS) {
+  for (const id of NOTICES_TILL_TOPICS.filter((t) => !NOTIFICATIONS_TILL_TOPICS.includes(t))) {
     const topic = topics.find((t) => t.id === id);
     for (const locale of LOCALES as string[]) {
       test(`screenshot: ${id} (${locale})`, async ({ page }) => {
@@ -884,6 +982,34 @@ test.describe('notices (notices till)', () => {
         await ensureFullEffects(page);
         await capture(page, topic!.id, locale, route);
         await expect(page.getByTestId('notices-strip')).toBeVisible();
+      });
+    }
+  }
+});
+
+test.describe('notifications (notices till)', () => {
+  test.use({ baseURL: NOTICES_BASE });
+  for (const id of NOTIFICATIONS_TILL_TOPICS) {
+    const topic = topics.find((t) => t.id === id);
+    for (const locale of LOCALES as string[]) {
+      test(`screenshot: ${id} (${locale})`, async ({ page }) => {
+        test.skip(!topic, `${id} topic no longer declares routes`);
+        // Cloud notices arrive only while notices.enabled is on; then the
+        // notification centre is switched on, as a shop owner does in Settings.
+        expect((await page.request.post('/api/settings/notices', { form: { enabled: 'on' } })).status()).toBe(204);
+        expect((await page.request.post('/api/settings/notifications', { form: { enabled: 'on' } })).status()).toBe(204);
+        try {
+          const route = `${topic!.route}?tab=inbox&open=${NOTICES_OPEN_ID}`;
+          await expect(async () => {
+            await page.goto(`${route}&lang=${locale}`);
+            await expect(page.getByTestId('notification-row')).toHaveCount(3, { timeout: 1000 });
+          }).toPass({ timeout: 60_000 });
+          await ensureFullEffects(page);
+          await capture(page, topic!.id, locale, route);
+          await expect(page.getByTestId('notification-row').first()).toBeVisible();
+        } finally {
+          await page.request.post('/api/settings/notifications', { form: { enabled: '' } });
+        }
       });
     }
   }

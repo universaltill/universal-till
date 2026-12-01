@@ -2,11 +2,14 @@ package pages
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/pages/common"
@@ -260,16 +263,51 @@ func TestShopTypeUndoBanner_OnMenuWhileUnexpired(t *testing.T) {
 	}
 }
 
-func TestShopTypeDismiss_RemovesRecordAndBanner(t *testing.T) {
+func TestShopTypeDismiss_HidesBannerButKeepsUndo(t *testing.T) {
 	mux, _, d := newFullAuthDeps(t)
 	useRealShopTemplates(t, d)
 	stChange(t, mux, "retail")
 	rec := postForm(mux, "/api/settings/shop-type/dismiss-banner", url.Values{}, &mgrUser)
-	if rec.Code != http.StatusOK || rec.Body.Len() != 0 {
-		t.Fatalf("dismiss: %d %q, want 200 with an empty body", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("dismiss: %d %q, want 200", rec.Code, rec.Body.String())
+	}
+	// ut-docs#7211 A: the answer carries the Shop type card's Undo (out of band),
+	// so it shows without a reload, with the card's own text and not the banner's.
+	u, _ := shoptemplate.ParseUndo(stGet(t, d, shoptemplate.UndoKey), time.Now())
+	exp, _ := time.Parse(time.RFC3339, u.ExpiresAt)
+	wantNote := "You can undo the last shop type change until " + httpx.FormatDate(exp.Local(), "en") + "."
+	for _, w := range []string{`id="shop-type-undo-slot"`, `hx-swap-oob="outerHTML"`, `id="shop-type-undo-btn"`, wantNote} {
+		if !strings.Contains(rec.Body.String(), w) {
+			t.Errorf("dismiss body misses %q:\n%s", w, rec.Body.String())
+		}
+	}
+	if strings.Contains(rec.Body.String(), "You can undo this for 7 days") {
+		t.Errorf("the card must not reuse the banner string:\n%s", rec.Body.String())
 	}
 	if strings.Contains(getAs(mux, "/settings", &mgrUser).Body.String(), `data-testid="shop-type-undo"`) {
 		t.Fatal("banner still renders after dismiss")
+	}
+	// The 7 day record survives, and Undo stays reachable in the Shop type card.
+	if _, ok := shoptemplate.ParseUndo(stGet(t, d, shoptemplate.UndoKey), time.Now()); !ok {
+		t.Fatal("dismiss must keep the undo record")
+	}
+	panel := getAs(mux, "/api/settings/shop-type/panel", &mgrUser).Body.String()
+	if !strings.Contains(panel, "/api/settings/shop-type/undo") {
+		t.Fatalf("Undo must stay reachable from the Shop type card after dismiss:\n%s", panel)
+	}
+	if rec := postForm(mux, "/api/settings/shop-type/undo", url.Values{}, &mgrUser); rec.Code == http.StatusConflict {
+		t.Fatalf("undo after dismiss refused: %d %s", rec.Code, rec.Body.String())
+	}
+	if got := stGet(t, d, common.KeyShopType); got == "retail" {
+		t.Fatal("undo after dismiss did not revert the shop type")
+	}
+}
+
+func TestShopTypeBanner_MentionsSevenDays(t *testing.T) {
+	mux, dp := activeRetailMenuDeps(t)
+	stSet(t, dp, shoptemplate.UndoKey, shoptemplate.NewUndo("retail", "cafe", "", nil, nil, time.Now()).Encode())
+	if b := getPage(t, mux, "/menu").Body.String(); !strings.Contains(b, "7 days") {
+		t.Fatalf("banner must mention the 7 days:\n%s", b)
 	}
 }
 
@@ -423,5 +461,171 @@ func TestShopTypePreview_LegacySameTypeTitleAndSettingsGroupedApart(t *testing.T
 		if strings.Contains(menu, bad) {
 			t.Errorf("a settings card (%q) is listed under the menu group: %s", bad, menu)
 		}
+	}
+}
+
+// ut-docs#6347 Q2: the shop-type banner/preview has no motion today; if one is
+// added it must be finite and inside prefers-reduced-motion: no-preference.
+func TestAppCSSShopTypeRulesHaveNoUnguardedOrInfiniteMotion(t *testing.T) {
+	css := readAppCSS(t)
+	// Blank out the no-preference blocks: motion is allowed there (finite only).
+	guarded := css
+	for {
+		i := strings.Index(guarded, "@media (prefers-reduced-motion: no-preference)")
+		if i < 0 {
+			break
+		}
+		blk := extractBlock(t, guarded[i:], "@media (prefers-reduced-motion: no-preference)")
+		guarded = guarded[:i] + guarded[i+strings.Index(guarded[i:], blk)+len(blk):]
+		_ = blk
+	}
+	check := func(src string, motion bool) {
+		for _, rule := range strings.Split(src, "}") {
+			open := strings.Index(rule, "{")
+			if open < 0 {
+				continue
+			}
+			sel, decl := strings.TrimSpace(rule[:open]), rule[open+1:]
+			if !strings.Contains(sel, ".shop-type-undo") && !strings.Contains(sel, ".shop-type-preview") {
+				continue
+			}
+			if motion && (strings.Contains(decl, "animation") || strings.Contains(decl, "transition")) {
+				t.Errorf("%s: animation/transition outside prefers-reduced-motion: no-preference", sel)
+			}
+			if strings.Contains(decl, "infinite") {
+				t.Errorf("%s: infinite iteration is not allowed", sel)
+			}
+		}
+	}
+	check(guarded, true)
+	check(css, false)
+}
+
+// ut-docs#7191: a shop with no type yet (from == "") gets the "set up" title,
+// never "Change shop type: — to X".
+func TestShopTypePreviewData_NoCurrentTypeUsesSetUpTitle(t *testing.T) {
+	got := shopTypePreviewData("en", "", "cafe", shoptemplate.Preview{})["Title"]
+	want := "Set up your menu and settings for: " + shopTypeLabel("en", "cafe")
+	if got != want {
+		t.Fatalf("title = %q, want %q", got, want)
+	}
+	if !strings.Contains(want, "Cafe") {
+		t.Fatalf("test premise: label for cafe = %q", want)
+	}
+}
+
+func TestShopTypePanel_UndoNoteIsCardTextNotBanner(t *testing.T) {
+	mux, _, d := newFullAuthDeps(t)
+	useRealShopTemplates(t, d)
+	stChange(t, mux, "retail")
+	postForm(mux, "/api/settings/shop-type/dismiss-banner", url.Values{}, &mgrUser)
+	panel := getAs(mux, "/api/settings/shop-type/panel", &mgrUser).Body.String()
+	if !strings.Contains(panel, "You can undo the last shop type change until ") {
+		t.Errorf("panel misses the card note:\n%s", panel)
+	}
+	if strings.Contains(panel, "You can undo this for 7 days") {
+		t.Errorf("panel reuses the banner string:\n%s", panel)
+	}
+	if strings.Contains(panel, `hx-swap-oob`) {
+		t.Errorf("the idle panel itself must not be out-of-band:\n%s", panel)
+	}
+}
+
+func TestShopTypeDismiss_ExpiredRecordAnswersEmptySlot(t *testing.T) {
+	mux, _, d := newFullAuthDeps(t)
+	useRealShopTemplates(t, d)
+	stChange(t, mux, "retail")
+	stSet(t, d, shoptemplate.UndoKey, "") // nothing live (expired and pruned)
+	rec := postForm(mux, "/api/settings/shop-type/dismiss-banner", url.Values{}, &mgrUser)
+	b := rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(b, `id="shop-type-undo-slot"`) || !strings.Contains(b, `hx-swap-oob="outerHTML"`) {
+		t.Fatalf("dismiss with no live record = %d %q, want an empty out-of-band slot", rec.Code, b)
+	}
+	if strings.Contains(b, "shop-type-undo-btn") {
+		t.Errorf("an empty slot must not offer Undo:\n%s", b)
+	}
+}
+
+// One shop-type-undo-msg per page, before and after Dismiss (ut-docs#7211 A3).
+func TestShopTypeSettings_NeverTwoUndoMsgIDs(t *testing.T) {
+	mux, _, d := newFullAuthDeps(t)
+	useRealShopTemplates(t, d)
+	stChange(t, mux, "retail")
+	count := func() int {
+		return strings.Count(getAs(mux, "/settings", &mgrUser).Body.String(), `id="shop-type-undo-msg"`)
+	}
+	if n := count(); n != 1 {
+		t.Errorf("before dismiss: %d shop-type-undo-msg ids, want 1 (the banner's)", n)
+	}
+	postForm(mux, "/api/settings/shop-type/dismiss-banner", url.Values{}, &mgrUser)
+	if n := count(); n != 1 {
+		t.Errorf("after dismiss: %d shop-type-undo-msg ids, want 1 (the card's)", n)
+	}
+}
+
+// ut-docs#7211 A1/A2: after Dismiss the pressed button is gone, so shared JS
+// moves focus to the Undo button that the out-of-band swap just filled, and it
+// scrolls it into view (no preventScroll). e2e/tests/template-matrix-ui-6332.spec.ts
+// is the real-browser check; this pins the wiring.
+func TestInlineActionsFocusesUndoAfterDismiss(t *testing.T) {
+	js := readRepoFile(t, "web/public/inline-actions.js")
+	for _, want := range []string{"htmx:oobAfterSwap", "shop-type-undo-slot", "shop-type-undo-btn"} {
+		if !strings.Contains(js, want) {
+			t.Errorf("inline-actions.js lacks %q", want)
+		}
+	}
+	// Other handlers in the file may use it; this one must not.
+	if i := strings.Index(js, "htmx:oobAfterSwap"); i >= 0 {
+		end := strings.Index(js[i:], "});")
+		if end < 0 || strings.Contains(js[i:i+end], "preventScroll") {
+			t.Error("the Undo focus handler uses preventScroll: the button must scroll into view")
+		}
+	}
+}
+
+// ut-docs#7211 C: the preview list's scroll shadow follows the theme. A bare
+// `transparent` stop greys the fade in Safari, and a black rgba edge is invisible
+// on the dark theme; both must come from the theme tokens (same recipe as
+// .pos-container > .products, ut-docs#2176).
+func TestAppCSSShopTypePreviewScrollShadowTracksTheme_7211(t *testing.T) {
+	blk := extractBlock(t, readAppCSS(t), ".shop-type-preview-body {")
+	if strings.Contains(blk, "rgba(") {
+		t.Errorf(".shop-type-preview-body has an rgba( literal; use color-mix on var(--text):\n%s", blk)
+	}
+	// color-mix(..., transparent) is the theme-safe form; look only outside it.
+	outside := regexp.MustCompile(`color-mix\([^()]*(\([^()]*\)[^()]*)*\)`).ReplaceAllString(blk, "")
+	if bare := regexp.MustCompile(`[(,]\s*transparent\s*[),]`); bare.MatchString(outside) {
+		t.Errorf(".shop-type-preview-body has a bare transparent gradient stop; use color-mix(in srgb, <token>, transparent 100%%):\n%s", blk)
+	}
+	for _, want := range []string{"var(--surface)", "var(--text)", "color-mix(in srgb, var(--text) 18%, transparent)"} {
+		if !strings.Contains(blk, want) {
+			t.Errorf(".shop-type-preview-body lacks %q:\n%s", want, blk)
+		}
+	}
+}
+
+// htmx 1.9.12 console.errors for an out-of-band target missing from the page
+// (a watchConsole() e2e fails on it). /menu has no Shop type card, so a Dismiss
+// from there must answer without the slot; from /settings it must carry it.
+func TestShopTypeDismiss_OnlySendsTheSlotToTheSettingsPage(t *testing.T) {
+	mux, _, d := newFullAuthDeps(t)
+	useRealShopTemplates(t, d)
+	stChange(t, mux, "retail")
+	dismiss := func(from string) string {
+		req := httptest.NewRequest(http.MethodPost, "/api/settings/shop-type/dismiss-banner", nil)
+		req.Header.Set("HX-Request", "true")
+		req.Header.Set("HX-Current-URL", from)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, auth.WithUser(req, mgrUser))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("dismiss from %s = %d", from, rec.Code)
+		}
+		return rec.Body.String()
+	}
+	if b := dismiss("http://till.local/menu"); strings.TrimSpace(b) != "" {
+		t.Errorf("dismiss from /menu must answer an empty body (no out-of-band slot), got:\n%s", b)
+	}
+	if b := dismiss("http://till.local/settings?lang=en"); !strings.Contains(b, `id="shop-type-undo-slot"`) {
+		t.Errorf("dismiss from /settings must carry the slot, got:\n%s", b)
 	}
 }

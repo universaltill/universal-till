@@ -3,6 +3,7 @@ package plugins
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -48,26 +49,57 @@ func UninstallPlugin(ctx context.Context, db *sql.DB, pluginID string) error {
 		logging.L().Warnf("failed to clear plugin storage: %v", err)
 	}
 
+	// Plugin-records rows (ut-docs#3697 review M1): queued records, the inbox
+	// ledger and snapshots carry no FK to plugins either. Best-effort after
+	// the commit, like plugin_storage above: an uninstall never fails on
+	// them, and a main would answer a later push plugin_inactive anyway.
+	audit := map[string]any{}
+	if n, err := deletePluginRecords(ctx, db, pluginID); err != nil {
+		logging.L().Warnf("failed to clear plugin records of %s: %v", pluginID, err)
+	} else if n > 0 {
+		audit["records_deleted"] = n
+	}
+
 	// Record uninstall event
-	if err := repo.InsertAudit(ctx, nil, "plugin_uninstall", pluginID, map[string]any{}, time.Now()); err != nil {
+	if err := repo.InsertAudit(ctx, nil, "plugin_uninstall", pluginID, audit, time.Now()); err != nil {
 		logging.L().Warnf("failed to record uninstall audit: %v", err)
 	}
 
 	return nil
 }
 
-// UpdatePluginTrustLevel changes the trust level of a plugin
+// deletePluginRecords drops the plugin's records rows in one transaction.
+func deletePluginRecords(ctx context.Context, db *sql.DB, pluginID string) (int64, error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	n, err := data.DeletePluginRecords(ctx, tx, pluginID)
+	if err != nil {
+		return 0, err
+	}
+	return n, tx.Commit()
+}
+
+// ErrInvalidTrustLevel is returned when a manager asks for a level the till
+// does not let a manager set.
+var ErrInvalidTrustLevel = errors.New("invalid trust level")
+
+// UpdatePluginTrustLevel changes the trust level of a plugin on a manager's
+// say-so. "trusted" is the marketplace-only level (only the marketplace
+// installer writes it), so a manager can vouch with "verified" (shown as
+// "Trusted on this till") but never mint "trusted" (ut-docs#7056).
 func UpdatePluginTrustLevel(ctx context.Context, db *sql.DB, pluginID, trustLevel string) error {
 	repo := data.NewPluginRepo(db)
 	validLevels := map[string]bool{
 		"untrusted": true,
 		"verified":  true,
-		"trusted":   true,
 		"revoked":   true,
 	}
 
 	if !validLevels[trustLevel] {
-		return fmt.Errorf("invalid trust level: %s (must be untrusted, verified, trusted, or revoked)", trustLevel)
+		return fmt.Errorf("%w: %s (must be untrusted, verified, or revoked)", ErrInvalidTrustLevel, trustLevel)
 	}
 
 	if err := repo.UpdatePluginTrust(ctx, nil, pluginID, trustLevel); err != nil {
@@ -98,7 +130,27 @@ func UninstallPluginTree(ctx context.Context, db *sql.DB, pluginBaseDir, pluginI
 	}
 	defer lockPluginTree(pluginBaseDir, pluginID)()
 
+	// The plugin's data is never deleted here (ut-docs#3157): it moves aside
+	// for the soft-delete window and the manifest's retention.keep_years, and
+	// is read from the manifest before the code tree goes. A failure stops the
+	// uninstall with the rows and files untouched.
+	// The shop's country at this moment picks the period from a
+	// keep_years_by_country map; unreadable or unset means the longest.
+	country, _, cerr := data.NewSettingsRepo(db).Get(ctx, data.StoreCountrySettingsKey)
+	if cerr != nil {
+		logging.L().Warnf("uninstall %s: shop country unreadable, keeping data for the longest retention period: %v", pluginID, cerr)
+		country = ""
+	}
+	years, reason := retentionFromTree(pluginBaseDir, pluginID, country)
+	if _, err := DataManager().UninstallRetained(pluginID, years, reason); err != nil {
+		return fmt.Errorf("keep plugin data: %w", err)
+	}
+
 	if err := UninstallPlugin(ctx, db, pluginID); err != nil {
+		// Still installed: put its data back where it was.
+		if rerr := DataManager().Restore(pluginID); rerr != nil {
+			logging.L().Warnf("failed to restore plugin data of %s after a failed uninstall: %v", pluginID, rerr)
+		}
 		return err
 	}
 	dir := filepath.Join(pluginBaseDir, pluginID)

@@ -74,6 +74,8 @@ func registerOffsiteBackup(mux *http.ServeMux, d *common.Deps) {
 	card := func(w http.ResponseWriter, r *http.Request, msg string) {
 		locale := httpx.ResolveLocale(w, r)
 		s := svc()
+		// A till that changed shop must not show the old shop's answers (ut-docs#7211 B).
+		s.Uploader.ForgetOtherStore(r.Context())
 		gate := s.Gate(r.Context())
 		if gate == offsitebackup.GateUnpaired || gate == offsitebackup.GateNotMain {
 			w.WriteHeader(http.StatusOK) // not this till's job
@@ -84,6 +86,7 @@ func registerOffsiteBackup(mux *http.ServeMux, d *common.Deps) {
 		if gate == offsitebackup.GateOpen {
 			view["choice"] = get(data.OffsiteKeyInCloudKey)
 			view["blocked"] = get(data.OffsiteEscrowBlockedKey) == "1"
+			view["held"] = get(data.OffsiteCopyHeldKey) == "1"
 			view["linkCopy"] = get(data.OffsiteLinkCopyKey)
 			view["hasKey"] = s.HasKey()
 		}
@@ -173,11 +176,20 @@ func registerOffsiteBackup(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		s := svc()
+		s.Uploader.ForgetOtherStore(r.Context()) // else the next round would wipe this fresh choice
+		prev, _, _ := s.Settings.Get(r.Context(), data.OffsiteKeyInCloudKey)
 		if err := s.Settings.Set(r.Context(), data.OffsiteKeyInCloudKey, choice); err != nil {
 			http.Error(w, "could not save", http.StatusInternalServerError)
 			return
 		}
 		auditFor(r)("cloud_key_choice", map[string]any{"choice": choice})
+		// Off never deletes a copy the cloud holds (ADR-0199 D17). The cloud may
+		// hold one even when this till never sent it (after a restore or a link the
+		// choice is undecided), so assume it until ApplyKeyChoice hears the cloud's
+		// answer: the card never claims "only on this till" falsely (ut-docs#7200).
+		if choice == data.OffsiteKeyInCloudOff && strings.TrimSpace(prev) != data.OffsiteKeyInCloudOff {
+			_ = s.Settings.Set(r.Context(), data.OffsiteCopyHeldKey, "1")
+		}
 		msg := ""
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 		defer cancel()

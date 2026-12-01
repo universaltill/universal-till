@@ -175,6 +175,12 @@ ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, val)
 	if err := DeleteTillCloudIdentity(sqlDB); err != nil {
 		return false, fmt.Errorf("clear inherited cloud identity: %w", err)
 	}
+	// ut-docs#6347: the theme is per till and never synced (ut-docs#2783); the
+	// snapshot's copy is the main till's look. Drop it and its seeded marker so
+	// this till's own template seed runs on an unset theme.
+	if err := DeletePerTillLook(sqlDB); err != nil {
+		return false, fmt.Errorf("clear inherited theme: %w", err)
+	}
 	if id.DeviceID != "" {
 		if err := set("marketplace.device_id", id.DeviceID); err != nil {
 			return false, fmt.Errorf("apply identity device: %w", err)
@@ -187,8 +193,14 @@ ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, val)
 	}
 	// Sales before the join came in the snapshot — push only what THIS
 	// till sells from now on.
+	// sync.push_cursor is now only the high-water mark (ut-docs#7596); the
+	// queue is "no sales_pushed marker", so mark every own-looking sale
+	// present at join: it came in the snapshot, never push it back (R5).
 	if err := set("sync.push_cursor", nowUTC()); err != nil {
 		return false, fmt.Errorf("apply identity cursor: %w", err)
+	}
+	if _, err := sqlDB.Exec(`INSERT OR IGNORE INTO sales_pushed (sale_id, pushed_at) SELECT id, ? FROM sales WHERE till_id = ''`, nowUTC()); err != nil {
+		return false, fmt.Errorf("apply identity sales marker: %w", err)
 	}
 	// Same for the primary's no-sale drawer opens (ut-docs#3562): they came
 	// in the snapshot with an empty till_id, so without this the replica

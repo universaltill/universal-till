@@ -606,11 +606,14 @@ bodies up to the manifest's `limits.http_body_mb` (ADR-0121, ut-docs#3156).
 A plugin reads core data only through `view_query` on a named, versioned core
 read view (`sales.by_day.v1`, `items.top.v1`, `payments.breakdown.v1`,
 `stock.levels.v1`, `audit.summary.v1`, `catalog.items.v1`, `catalog.photos.v1`, `users.list.v1`,
-`sales.receipts.v1`, `shop.context.v1`, `shop.context.v2`). It must list the view in its manifest's `views_used` and
+`sales.receipts.v1`, `sales.receipts.main.v1`, `shop.context.v1`, `shop.context.v2`). It must list the view in its manifest's `views_used` and
 hold the view's `view:<class>` grant (ADR-0121 §5, ut-docs#3158;
 `catalog.items.v1`: ADR-0149 §6, ut-docs#3698; `catalog.photos.v1`, the
 active items with a reference photo, newest first: ut-docs#4094; `users.list.v1` under the
 `view:users` class and `sales.receipts.v1`: ADR-0149 §6, ut-docs#3976;
+`sales.receipts.main.v1`, today's receipts of the main till for a replica (a replica asks
+`GET /api/sync/receipts` with its sync bearer; off unless the shop setting
+`sync.receipts_to_replicas` is on): ut-docs#3707;
 `shop.context.v1` — shop and till name, currency code and decimals, default
 locale — under `view:sales`: ut-docs#4034; the same row as `shop.context.v2`
 under the narrower, non-sensitive `view:shop`, so a price-only plugin needs no
@@ -811,6 +814,7 @@ _Checked against real code and the [ut-docs ADRs](https://github.com/universalti
 - [ ] **Germany fiscal compliance** (TSE signing, DSFinV-K export) — [ut-plugin-tax-de](https://github.com/universaltill/ut-plugin-tax-de) contains an incomplete skeleton only; it has not been verified with a real fiskaly account, is not legally validated, and must not be used by merchants until the unresolved cloud-versus-hardware TSE decision in [ut-docs#38](https://github.com/universaltill/ut-docs/issues/38) is approved
 - [x] **Dine-in vs. takeaway VAT rate switching** — every basket line carries its own dine-in/takeaway mode (ADR-0073, ut-docs#1181), set sale-level only from the cashier's side (ut-docs#2282/#2309 withdrew the earlier per-line icon control): a whole-sale two-segment control converts every line in one tap, and each line is taxed for its own mode through the installed country plugin's `tax.rate.ask` (core has no country rules). A shop setting (`Settings → Dine-in/takeaway prompt`, ut-docs#2282) picks WHEN this is asked — pinned at the top of the basket (default), deferred until the first item is added to an empty basket, deferred until Pay, or **Off** for a shop with no eat-in (ut-docs#3632: no toggle or prompt, takeaway refused, `tax.rate.ask` gets `order_type: "none"`; the setup wizard picks it for retail/service shops). A mixed sale (a resumed pre-#2282 held sale, or one synced from an older peer) is still persisted, receipted, kitchen-printed, journalled and replicated as `mixed` with each line's mode; historic uniform sales are unchanged
 - [x] Setup wizard shop-type capture (ADR-0026) and opt-in eager cloud registration: the wizard's last screen asks once, unticked by default, and Settings can change the answer later (ADR-0071 — lazy registration stays the default for a shop that doesn't opt in)
+- [x] Shop-type templates ([ADR-0190](https://github.com/universaltill/ut-docs/blob/main/adr/0190-shop-type-templates-are-core-embedded-declarative-data-hidden-is-demoted-never-disabled.md), [ut-docs#6332](https://github.com/universaltill/ut-docs/issues/6332)) — the shop type picked in the wizard or Settings tucks rarely-used Menu tiles and settings into **More settings** (demoted, never disabled), shows a preview before any change, and offers a 7-day **Undo**; see the help topic *Choose your shop type*
 
 ### Long-term
 - [ ] Employee scheduling, customer loyalty programs

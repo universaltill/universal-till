@@ -185,3 +185,22 @@ func parseStoredTime(s string) time.Time {
 	}
 	return time.Time{}
 }
+
+// HasOpen reports whether any retained report can still change state on the
+// cloud (ut-docs#7617): a row is final once the cloud discarded it or its
+// ticket closed (closed_completed / closed_not_planned). The status pull
+// polls only while this is true (plus one daily sweep).
+func (r *IssueReportsRepo) HasOpen(ctx context.Context) (bool, error) {
+	var err error
+	done := issueReportsObs.trace("has_open")
+	defer func() { done(err) }()
+	var open bool
+	err = r.db.QueryRowContext(ctx, `
+SELECT EXISTS(SELECT 1 FROM issue_reports_sent
+	WHERE NOT (status = 'discarded' OR github_issue_state LIKE 'closed%'))
+`).Scan(&open)
+	if err != nil {
+		return false, issueReportsObs.wrap("has_open", err)
+	}
+	return open, nil
+}

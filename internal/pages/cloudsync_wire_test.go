@@ -3183,6 +3183,7 @@ func TestRemoteConfigReport_SentOnlyWhenChanged(t *testing.T) {
 	if _, ok := hooks.DeviceExtra(ctx)["categories"]; !ok {
 		t.Fatal("first heartbeat must carry categories")
 	}
+	tickPosted(ctx, hooks) // a POST carried them
 	if v, ok := hooks.DeviceExtra(ctx)["categories"]; ok {
 		t.Fatalf("unchanged config re-sent on the next heartbeat: %v", v)
 	}
@@ -3192,6 +3193,7 @@ func TestRemoteConfigReport_SentOnlyWhenChanged(t *testing.T) {
 	if _, ok := hooks.DeviceExtra(ctx)["categories"]; !ok {
 		t.Fatal("a changed config must be sent on the next heartbeat")
 	}
+	tickPosted(ctx, hooks)
 	prev := configReportRefresh
 	configReportRefresh = 0
 	t.Cleanup(func() { configReportRefresh = prev })

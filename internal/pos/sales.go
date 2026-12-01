@@ -336,6 +336,11 @@ type SaleLineInput struct {
 	// RefundLineKey pool, which is only exact when every line sharing a
 	// key applies the same discount rate.
 	RefundOfLineID string
+	// PluginRef / PluginRefBy (ut-docs#7206): the opaque per-line ref a page
+	// plugin attached from the sell-screen overlay and that plugin's id, "" for
+	// an ordinary line. Stored on the sale line and echoed on sale.completed.
+	PluginRef   string
+	PluginRefBy string
 }
 
 // json tags (independent review, ut-docs#543): PaymentInput is never
@@ -487,6 +492,10 @@ const MaxVoucherIssuesPerSale = 50
 // voucher's balance instead of refusing. Exported so the tender handler's
 // classifyTenderError can map it to its own toast via errors.Is.
 var ErrVoucherOvertender = errors.New("voucher redemption exceeds the amount the sale still needs")
+
+// ErrNegativeSaleDiscount is returned by CheckPaymentCoverage for a negative
+// sale discount (ut-docs#7594): it would raise the total above the basket.
+var ErrNegativeSaleDiscount = errors.New("sale discount cannot be negative")
 
 // ErrDuplicateVoucherPayment rejects a sale carrying two payment legs against
 // the same tracked voucher (ADR-0084 brief addendum, correction 2). Nothing
@@ -844,6 +853,21 @@ func netPayments(payments []PaymentInput, total money.Money, legacyTipCoverage b
 // CompleteSale still runs the same check itself; this is an earlier copy of
 // it, never a replacement.
 func CheckPaymentCoverage(in SaleInput) error {
+	// ut-docs#7594: refused here, not in computeSaleTotals, which journal
+	// replay and refunds share and must keep accepting.
+	if in.SaleDiscount.IsNegative() {
+		return ErrNegativeSaleDiscount
+	}
+	total, err := coverageTotal(in)
+	if err != nil {
+		return err
+	}
+	return checkCoverage(in.Payments, total, in.LegacyTipCoverage)
+}
+
+// coverageTotal is the sale total CheckPaymentCoverage (and
+// CheckNonCashOvertender) measure payments against.
+func coverageTotal(in SaleInput) (money.Money, error) {
 	// Same variant normalization CompleteSale applies before its own
 	// computeSaleTotals (a variant line's ItemID is cleared), on a copy so
 	// the caller's Lines are untouched.
@@ -856,10 +880,7 @@ func CheckPaymentCoverage(in SaleInput) error {
 	}
 	in.Lines = lines
 	_, _, _, _, total, err := computeSaleTotals(in)
-	if err != nil {
-		return err
-	}
-	return checkCoverage(in.Payments, total, in.LegacyTipCoverage)
+	return total, err
 }
 
 // checkCoverage is the one coverage rule CompleteSale and
@@ -1194,6 +1215,7 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 				ServiceCharge:           serviceCharge.Minor(),
 				ServiceChargeTaxBasisBP: derivedChargeTaxBasisBP(in.Charges),
 				VoucherIssueTotal:       voucherIssueTotal.Minor(),
+				TaxInclusive:            &in.TaxInclusive,
 				Note:                    in.Note,
 				CreatedAt:               valueOrDefault(in.CreatedAt, now),
 				CompletedAt:             now,
@@ -1290,6 +1312,8 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 					TotalAfterTax:  totalAfterTax.Minor(),
 					OrderType:      l.OrderType,
 					RefundOfLineID: l.RefundOfLineID,
+					PluginRef:      l.PluginRef,
+					PluginRefBy:    l.PluginRefBy,
 				})
 
 				for _, m := range l.Modifiers {
@@ -1750,4 +1774,12 @@ func toAnySlice[T any](in []T) []any {
 		out[i] = v
 	}
 	return out
+}
+
+// SaleTaxTotal is the tax CompleteSale would record for in, computed by the
+// same computeSaleTotals (ut-docs#7592): the tender handler uses it to refuse a
+// 0.00 sale that would still carry tax.
+func SaleTaxTotal(in SaleInput) (money.Money, error) {
+	_, tax, _, _, _, err := computeSaleTotals(in)
+	return tax, err
 }

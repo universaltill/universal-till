@@ -674,6 +674,43 @@
           HTMLDialogElement.prototype[m] = wrapped;
         });
         // end ADR-0122 §5 popup motion
+        // ut-docs#7449 (ADR-0122 §4/§5): the extended zoom -- the six
+        // non-<dialog> overlays (the camera scanners, the secret scanner and
+        // #plugin-overlay) and, in settings.html / app.js, the Settings tree
+        // and tiles -- is dark behind the per-till
+        // display.effects_zoom_extended switch, rendered as
+        // <html data-zoom-ext="on">. Off (the default): nothing below is
+        // installed, so behaviour is exactly what it was. On: every element
+        // carrying data-ut-overlay that is shown/hidden through the `hidden`
+        // attribute runs the SAME popupOpened/popupClosed code a <dialog>
+        // does, from ONE observer and no per-overlay code (value "self" = the
+        // element calls the hooks itself). data-ut-no-scrim on those
+        // elements keeps the shared scrim off, as before. Motion only: a
+        // failure here costs the motion, never the overlay.
+        UT.zoomExtOn = function () {
+          return document.documentElement.getAttribute('data-zoom-ext') === 'on';
+        };
+        if (UT.zoomExtOn() && window.MutationObserver) {
+          try {
+            new MutationObserver(function (records) {
+              var seen = [], first = [];
+              records.forEach(function (rec) {
+                var t = rec.target;
+                if (!t || t.nodeType !== 1 || !t.hasAttribute('data-ut-overlay') || t.getAttribute('data-ut-overlay') === 'self') return;
+                if (seen.indexOf(t) >= 0) return; // the oldest record holds the state before the batch
+                seen.push(t);
+                first.push(rec.oldValue !== null); // was hidden before the batch
+              });
+              seen.forEach(function (t, i) {
+                try {
+                  var wasHidden = first[i], isHidden = t.hidden;
+                  if (wasHidden && !isHidden) UT.popupOpened(t);
+                  else if (!wasHidden && isHidden) UT.popupClosed(t);
+                } catch (e) { /* motion only */ }
+              });
+            }).observe(document.documentElement, { attributes: true, attributeFilter: ['hidden'], attributeOldValue: true, subtree: true });
+          } catch (e) { /* motion only: the overlays still open and close */ }
+        }
         UT.vtWatchdog = function (vt) {
           if (!vt || !vt.skipTransition) return;
           var guard = null;

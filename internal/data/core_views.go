@@ -243,10 +243,12 @@ var (
 // sales.receipts.v1 reads one business date — today or up to a month back
 // — a page at a time: a receipt with its lines and payments is ~1–3 KiB, so
 // 100 stay under CoreViewMaxResult unless a receipt has many long lines;
-// then the plugin pages smaller.
+// then the plugin pages smaller. newest_first (ut-docs#7271) is 0 or 1:
+// 1 reverses the page order, 0 or absent keeps oldest first.
 var (
 	argDaysAgo      = CoreViewArg{Name: "days_ago", Min: 0, Max: 31, Default: 0}
 	argReceiptLimit = CoreViewArg{Name: "limit", Min: 1, Max: 100, Default: 50}
+	argNewestFirst  = CoreViewArg{Name: "newest_first", Min: 0, Max: 1, Default: 0}
 )
 
 // auditSummaryRows is the Ask tool's fixed row cap for audit.summary.v1.
@@ -262,6 +264,15 @@ type ShopContextRow struct {
 	CurrencyCode     string `json:"currency_code"`
 	CurrencyDecimals int    `json:"currency_decimals"`
 	Locale           string `json:"locale"` // the shop's default locale
+}
+
+// ShopContextV2Row is shop.context.v2's row (ut-docs#7231, ADR-0149 amendment
+// item 4): the v1 fields plus the shop's country and the till's current
+// business day. v1 keeps ShopContextRow, so its five fields never change.
+type ShopContextV2Row struct {
+	ShopContextRow
+	Country      string `json:"country"`       // ISO 3166-1 alpha-2, upper case; "" when unset
+	BusinessDate string `json:"business_date"` // YYYY-MM-DD, honouring reports.business_day_start
 }
 
 // ShopContextFunc resolves the shop.context.vN row.
@@ -369,7 +380,7 @@ var coreViews = map[string]CoreView{
 	// with lines, applied payments, tip and currency. The business date
 	// honours reports.business_day_start like sales.by_day.v1.
 	"sales.receipts.v1": {
-		Name: "sales.receipts.v1", Permission: "view:sales", DataClass: DataClassSales, Args: []CoreViewArg{argDaysAgo, argOffset, argReceiptLimit},
+		Name: "sales.receipts.v1", Permission: "view:sales", DataClass: DataClassSales, Args: []CoreViewArg{argDaysAgo, argOffset, argReceiptLimit, argNewestFirst},
 		Run: func(ctx context.Context, db *sql.DB, args map[string]int) (any, error) {
 			v, _, err := NewSettingsRepo(db).Get(ctx, "reports.business_day_start")
 			if err != nil {
@@ -377,8 +388,16 @@ var coreViews = map[string]CoreView{
 			}
 			hh, mm := ParseBusinessDayStart(v)
 			date, from, to := receiptsBusinessDay(coreViewNow().In(time.Local), hh, mm, args["days_ago"])
-			return NewPOSRepo(db).ListReceiptViewRows(ctx, date, from, to, args["offset"], args["limit"])
+			return NewPOSRepo(db).ListReceiptViewRows(ctx, date, from, to, args["offset"], args["limit"], args["newest_first"] == 1)
 		},
+	},
+	// ut-docs#3707: the MAIN till's receipts for today, for a replica's
+	// phone-link picker. One row {receipts, truncated, unavailable?}; on a
+	// replica it asks the main till (2 s, one cached answer) only while
+	// sync.receipts_to_replicas is on, else unavailable with no request.
+	"sales.receipts.main.v1": {
+		Name: "sales.receipts.main.v1", Permission: "view:sales", DataClass: DataClassSales, Args: []CoreViewArg{argOffset, argReceiptLimit},
+		Run: runSalesReceiptsMain,
 	},
 	// ut-docs#4034: the shop facts that make the sales views' minor units
 	// readable (JPY has 0 decimals, not 2), so it shares their class.
@@ -397,7 +416,7 @@ var coreViews = map[string]CoreView{
 	// price_minor) learns the decimals without view:sales, which also opens
 	// every receipt. v1 keeps view:sales until no signed plugin lists it.
 	"shop.context.v2": {
-		Name: "shop.context.v2", Permission: "view:shop", DataClass: DataClassShop, Run: runShopContext("shop.context.v2"),
+		Name: "shop.context.v2", Permission: "view:shop", DataClass: DataClassShop, Run: runShopContextV2,
 	},
 }
 
@@ -415,4 +434,30 @@ func runShopContext(name string) func(context.Context, *sql.DB, map[string]int) 
 		}
 		return []ShopContextRow{row}, nil
 	}
+}
+
+// runShopContextV2 is shop.context.v2's Run: the v1 row plus country and
+// business_date, both read on every call (a plugin must not cache them).
+func runShopContextV2(ctx context.Context, db *sql.DB, args map[string]int) (any, error) {
+	out, err := runShopContext("shop.context.v2")(ctx, db, args)
+	if err != nil {
+		return nil, err
+	}
+	base := out.([]ShopContextRow)[0]
+	kv := NewSettingsRepo(db)
+	country, _, err := kv.Get(ctx, StoreCountrySettingsKey)
+	if err != nil {
+		return nil, err
+	}
+	start, _, err := kv.Get(ctx, "reports.business_day_start")
+	if err != nil {
+		return nil, err
+	}
+	hh, mm := ParseBusinessDayStart(start)
+	date, _, _ := receiptsBusinessDay(coreViewNow().In(time.Local), hh, mm, 0)
+	return []ShopContextV2Row{{
+		ShopContextRow: base,
+		Country:        strings.ToUpper(strings.TrimSpace(country)),
+		BusinessDate:   date,
+	}}, nil
 }

@@ -124,6 +124,9 @@ type Uploader struct {
 	StoreID func() string
 
 	mu sync.Mutex
+	// storeMu guards ForgetOtherStore (never mu: Round holds that for a whole
+	// upload).
+	storeMu sync.Mutex
 }
 
 func (u *Uploader) now() time.Time {
@@ -163,6 +166,9 @@ func (u *Uploader) Round(ctx context.Context, force bool) error {
 		return nil // single flight
 	}
 	defer u.mu.Unlock()
+	// Before the gate: a till that changed shop forgets the old shop's answers
+	// on every tick, entitled or not (ut-docs#7211 B).
+	u.ForgetOtherStore(ctx)
 	now := u.now()
 	if u.Gate(ctx, now) != GateOpen {
 		return nil
@@ -351,6 +357,7 @@ func (u *Uploader) ensureKey(ctx context.Context) ([]byte, int, error) {
 		return nil, 0, err
 	}
 	u.noteBlocked(ctx, state.EscrowBlocked)
+	u.noteHeld(ctx, state.InCloud)
 	cloudHas := state.Generation != nil && *state.Generation > 0
 	switch {
 	case !have && cloudHas:
@@ -409,6 +416,9 @@ func (u *Uploader) register(ctx context.Context, dek []byte, gen int) error {
 		put.DEKB64 = base64.StdEncoding.EncodeToString(dek)
 	}
 	err := u.Cloud.PutKey(ctx, put)
+	if err == nil && put.DEKB64 != "" {
+		u.noteHeld(ctx, true)
+	}
 	var ae *APIError
 	if errors.As(err, &ae) && ae.Status == 409 {
 		switch ae.Code {
@@ -458,6 +468,7 @@ func (u *Uploader) resume(ctx context.Context) {
 // The key is saved first, so a failed registration is retried by the next
 // round rather than losing the key.
 func (u *Uploader) StartNewKey(ctx context.Context) error {
+	u.ForgetOtherStore(ctx)
 	sid := u.storeID()
 	if sid == "" {
 		return errNotConnected
@@ -502,6 +513,7 @@ const CodeOwnerApprovalRequired = "new_key_not_approved"
 // EnterSavedKey links this till with the owner's saved key (UTK1-...) after
 // checking its checksum and that it is this shop's key.
 func (u *Uploader) EnterSavedKey(ctx context.Context, text string) error {
+	u.ForgetOtherStore(ctx)
 	gen, dek, err := DecodeRecovery(text)
 	if err != nil {
 		return err
@@ -519,6 +531,16 @@ func (u *Uploader) EnterSavedKey(ctx context.Context, text string) error {
 	}
 	u.resume(ctx)
 	return nil
+}
+
+// noteHeld records whether the cloud holds a wrapped copy of the key, so the
+// card never says "only on this till" while one exists (ut-docs#7200).
+func (u *Uploader) noteHeld(ctx context.Context, held bool) {
+	if held {
+		_ = u.Settings.Set(ctx, data.OffsiteCopyHeldKey, "1")
+	} else {
+		_ = u.Settings.Delete(ctx, data.OffsiteCopyHeldKey)
+	}
 }
 
 func (u *Uploader) noteBlocked(ctx context.Context, blocked bool) {
@@ -539,6 +561,9 @@ func (u *Uploader) syncEscrow(ctx context.Context, dek []byte, gen int, st KeySt
 			return
 		}
 		err := u.Cloud.PutKey(ctx, KeyPut{Generation: gen, DEKB64: base64.StdEncoding.EncodeToString(dek), Fingerprint: Fingerprint(dek)})
+		if err == nil {
+			u.noteHeld(ctx, true)
+		}
 		var ae *APIError
 		if errors.As(err, &ae) && ae.Status == 409 && ae.Code == "escrow_blocked" {
 			u.noteBlocked(ctx, true)
@@ -555,6 +580,7 @@ func (u *Uploader) syncEscrow(ctx context.Context, dek []byte, gen int, st KeySt
 // the next upload. With no key on this till yet there is nothing to do: the
 // first upload applies it. The error is for the page to show.
 func (u *Uploader) ApplyKeyChoice(ctx context.Context) error {
+	u.ForgetOtherStore(ctx)
 	dek, gen, err := u.Keys.Load(u.storeID())
 	if err != nil {
 		return nil
@@ -565,6 +591,7 @@ func (u *Uploader) ApplyKeyChoice(ctx context.Context) error {
 		return err
 	}
 	u.noteBlocked(ctx, st.EscrowBlocked)
+	u.noteHeld(ctx, st.InCloud)
 	if st.Generation == nil || *st.Generation != gen || st.Fingerprint == nil || *st.Fingerprint != Fingerprint(dek) {
 		return nil // not registered yet (or needs linking): the round deals with it
 	}
@@ -574,6 +601,9 @@ func (u *Uploader) ApplyKeyChoice(ctx context.Context) error {
 			return nil
 		}
 		err := u.Cloud.PutKey(ctx, KeyPut{Generation: gen, DEKB64: base64.StdEncoding.EncodeToString(dek), Fingerprint: Fingerprint(dek)})
+		if err == nil {
+			u.noteHeld(ctx, true)
+		}
 		var ae *APIError
 		if errors.As(err, &ae) && ae.Status == 409 && ae.Code == "escrow_blocked" {
 			u.noteBlocked(ctx, true) // the card says: turned off by the owner on my.

@@ -113,6 +113,8 @@ func (b *fakeBroker) count(op string) int {
 func newFakeBroker(t *testing.T) *fakeBroker {
 	t.Helper()
 	b := &fakeBroker{}
+	// SetTargetResolver below (and its nil cleanup) clears the process-wide
+	// role-refusal memory, so test order never matters (ut-docs#7303).
 	b.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		b.mu.Lock()

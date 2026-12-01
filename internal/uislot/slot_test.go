@@ -847,8 +847,12 @@ func TestCoreSettings_IsWellFormed(t *testing.T) {
 			t.Errorf("core table must be declared in ascending Order: %q has %d after %d", e.Key, e.Order, prev)
 		}
 		prev = e.Order
-		if e.Icon != "" || e.SubtitleKey != "" || e.VisibleIf != "" || e.InNav {
-			t.Errorf("settings rows carry no icon/subtitle/predicate/InNav in their CORE declaration: %+v", e)
+		if e.SubtitleKey != "" || e.VisibleIf != "" || e.InNav {
+			t.Errorf("settings rows carry no subtitle/predicate/InNav in their CORE declaration: %+v", e)
+		}
+		// ut-docs#7646: every tree row declares one known line icon.
+		if e.Icon == "" || !IsKnownIconName(e.Icon) {
+			t.Errorf("settings row %q needs a known Icon, got %q", e.Key, e.Icon)
 		}
 		// ut-docs#3090: every core row names its landing-grid category.
 		if e.Group == "" {
@@ -1063,5 +1067,29 @@ func TestParseAmendmentsJSON_RoleMustBePreset(t *testing.T) {
 	_, err := ParseAmendmentsJSON("p", `{"rol":"preset","amendments":[{"key":"/tables","hide":true}]}`)
 	if err == nil || !strings.Contains(err.Error(), "rol") {
 		t.Fatalf("a misspelled role field must still be refused as unknown, got: %v", err)
+	}
+}
+
+// ut-docs#7173: a layout plugin installed before the Tills tree still names
+// the retired cards; it is followed to the card that replaced each one, not
+// refused.
+func TestParseSettingsAmendments_RetiredKeysFollowTheirReplacement(t *testing.T) {
+	for old, want := range map[string]string{
+		"settings-tills":              "settings-tills-this",
+		"registration":                "settings-tills-shop",
+		"subscription":                "settings-tills-shop",
+		"settings-kiosk-idle-reset":   "settings-kiosk",
+		"settings-kiosk-payment-mode": "settings-kiosk",
+	} {
+		got, err := ParseSettingsAmendments("com.example.layout", map[string]any{
+			"slot":       "settings",
+			"amendments": []any{map[string]any{"key": old, "group": "layout.salon.settings_group"}},
+		})
+		if err != nil {
+			t.Fatalf("%s: unexpected refusal: %v", old, err)
+		}
+		if len(got) != 1 || got[0].Key != want {
+			t.Errorf("%s: want key %s, got %+v", old, want, got)
+		}
 	}
 }

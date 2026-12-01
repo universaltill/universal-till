@@ -40,11 +40,16 @@ var knownIconNames = map[string]bool{
 	"arrow-left": true, "chevron-left": true, "chevron-right": true,
 	"pause": true, "keyboard": true, // ut-docs#2702 compact tender row
 	"rotate-ccw": true, "eye": true, "ellipsis": true, "eye-off": true,
+	"banknote": true, "languages": true, "shapes": true, "hash": true, // ut-docs#7646: Settings tree rows
+	"shield": true, "network": true, "nfc": true, "tablet": true,
+	"database": true, "archive": true,
 	"folder-input": true, // ut-docs#2465: the Move to category badge
 	"store":        true, // ut-docs#3090: Settings "My shop" tile
 	"contrast":     true, // ut-docs#3440: session-chip "My display" link
 	"credit-card":  true, // ut-docs#3090: Settings "Payments" tile
 	"hard-drive":   true, // ut-docs#3121: the low-disk status chip
+	"printer":      true, // Mac-instance batch: httpx printer glyph
+	"key":          true, // Mac-instance batch: httpx key glyph
 	"gift":         true, // ut-docs#4251: the Gift vouchers menu tile
 	// ut-docs#5366 (ADR-0176): the Notices bell and the inbox's severity /
 	// sender glyphs; drawn in httpx/icons.go like every name here.

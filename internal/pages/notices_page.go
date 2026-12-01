@@ -2,7 +2,7 @@ package pages
 
 // Notices from Universal Till and partners on the till (ADR-0176,
 // ut-docs#5366). The cloud client (internal/cloudsync/notices.go) mirrors the
-// notices into cloud_notices; this file is the bell, the inbox, the one
+// notices into the notifications table; this file is the bell, the inbox, the one
 // non-modal toast and the critical strip. Everything here reads local data
 // only and sits beside the sale path, never on it: a failed render is an
 // empty fragment (ADR-0176 §6), and no handler touches the basket or tender.
@@ -28,12 +28,13 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
+	"github.com/universaltill/universal-till/internal/notify"
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
 
 // noticesViewAction is the permission gating the bell, the inbox and the
 // notice writes (migration 096).
-const noticesViewAction = "notices.view"
+const noticesViewAction = "notifications.view"
 
 // noticesNow is the page layer's clock (pinned by the docs-shots run); tests
 // pin it.
@@ -64,6 +65,11 @@ type noticeRowView struct {
 // is ignored there, so a stored row is never shown either.
 func noticesEnabled(ctx context.Context, d *common.Deps) bool {
 	if !accountLinkOutAllowed() {
+		return false
+	}
+	// ADR-0193: with the notification centre on it replaces this slice
+	// (flag off = exactly today). The cloud pull keeps its own switch.
+	if notify.CenterOn() {
 		return false
 	}
 	if d == nil || d.Db == nil {
@@ -107,7 +113,7 @@ func newNoticeRow(n data.CloudNotice, open bool, canAck bool, tab string) notice
 }
 
 func registerNoticesPages(mux *http.ServeMux, d *common.Deps) {
-	repo := func() *data.CloudNoticeRepo { return data.NewCloudNoticeRepo(d.Db) }
+	repo := func() *data.NotificationRepo { return data.NewNotificationRepo(d.Db) }
 	locale := func(r *http.Request) string { return httpx.RequestLocale(r) }
 	empty := func(w http.ResponseWriter) { w.WriteHeader(http.StatusOK) }
 
@@ -157,7 +163,7 @@ func registerNoticesPages(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		if !on {
-			if err := repo().Reset(r.Context()); err != nil {
+			if err := repo().ResetCloud(r.Context()); err != nil {
 				logging.L().Warnf("notices: reset: %v", err)
 			}
 			_ = sr.SetMany(r.Context(), map[string]string{cloudnotice.SettingRev: "", cloudnotice.SettingLang: ""})
@@ -179,7 +185,7 @@ func registerNoticesPages(mux *http.ServeMux, d *common.Deps) {
 		}
 		openID := r.URL.Query().Get("open")
 		now := noticesNow()
-		list, err := repo().List(r.Context(), now, tab)
+		list, err := repo().CloudList(r.Context(), now, tab)
 		if err != nil {
 			httpx.RenderError(w, r, http.StatusInternalServerError, "common.error.server", err)
 			return
@@ -195,7 +201,7 @@ func registerNoticesPages(mux *http.ServeMux, d *common.Deps) {
 			rows = append(rows, newNoticeRow(n, open, canAck, tabName))
 		}
 		// After the open-by-link above, so the tab's count matches the bell.
-		unread, _, _ := repo().UnreadCount(r.Context(), now)
+		unread, _, _ := repo().CloudUnreadCount(r.Context(), now)
 		httpx.Render("ui/pages/notices.html", map[string]any{
 			"title":     httpx.T(locale(r), "page.title.notices"),
 			"theme":     d.ResolvedTheme(r),
@@ -208,7 +214,7 @@ func registerNoticesPages(mux *http.ServeMux, d *common.Deps) {
 
 	rowFragment := func(w http.ResponseWriter, r *http.Request, id string, open bool) {
 		now := noticesNow()
-		n, ok, err := repo().Get(r.Context(), id)
+		n, ok, err := repo().CloudGet(r.Context(), id)
 		if err != nil || !ok || !n.ExpiresAt.After(now) {
 			// Gone (expired or withdrawn) between render and tap: an empty row.
 			w.Header().Set("HX-Trigger", "notices-changed")
@@ -243,7 +249,7 @@ func registerNoticesPages(mux *http.ServeMux, d *common.Deps) {
 		}
 		id := r.PathValue("id")
 		// A critical notice is never dismissed, only acknowledged (D4).
-		if n, ok, _ := repo().Get(r.Context(), id); ok && n.Severity != cloudnotice.Critical {
+		if n, ok, _ := repo().CloudGet(r.Context(), id); ok && n.Severity != cloudnotice.Critical {
 			if err := repo().Dismiss(r.Context(), id, noticesNow()); err != nil {
 				logging.L().Warnf("notices: dismiss: %v", err)
 			}
@@ -281,7 +287,7 @@ func registerNoticesPages(mux *http.ServeMux, d *common.Deps) {
 			empty(w)
 			return
 		}
-		n, crit, err := repo().UnreadCount(r.Context(), noticesNow())
+		n, crit, err := repo().CloudUnreadCount(r.Context(), noticesNow())
 		if err != nil {
 			empty(w)
 			return
@@ -332,7 +338,7 @@ func stripFragment(w http.ResponseWriter, r *http.Request, d *common.Deps) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	list, err := data.NewCloudNoticeRepo(d.Db).Strip(r.Context(), noticesNow())
+	list, err := data.NewNotificationRepo(d.Db).Strip(r.Context(), noticesNow())
 	if err != nil || len(list) == 0 {
 		w.WriteHeader(http.StatusOK)
 		return

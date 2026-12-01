@@ -35,6 +35,7 @@ import (
 	"github.com/universaltill/universal-till/internal/discovery"
 	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/entitlement"
+	"github.com/universaltill/universal-till/internal/handover"
 	"github.com/universaltill/universal-till/internal/iconid"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/netaccess"
@@ -409,6 +410,18 @@ type Hooks struct {
 	// render a real design picker instead of a raw key/value form). Keys must
 	// not collide with the fixed report fields.
 	DeviceExtra func(ctx context.Context) map[string]any
+	// StateSalt, when non-nil, returns bytes folded into the check-in state
+	// hash only, never sent (ut-docs#7617). A report gate whose lists are
+	// skipped by the hash (GatedReportKeys) puts its content fingerprint
+	// here, so a content change forces the POST while a refresh-only re-send
+	// does not. It must not block.
+	StateSalt func(ctx context.Context) []byte
+	// ReportPosted, when non-nil, runs on the check-in goroutine right after
+	// a /v1/stores/sync POST of this tick's body got a 2xx (also after the
+	// same-tick follow-up report POST). Never on a 304 tick: the report gates
+	// mark a list "sent" only when a POST really carried it. It must not
+	// block.
+	ReportPosted func()
 	// Kick, when non-nil, asks Start's loop for a check-in now (ADR-0117
 	// §4, ut-docs#2824: a cloud-link nudge). Single-flight by
 	// construction: the loop reads it only between check-ins, so a kick
@@ -446,6 +459,11 @@ type Hooks struct {
 	// processed makes the next check-in POST without asking (checkin.go);
 	// the link records it before it kicks. Must not block.
 	LinkVersion func() int64
+	// MainDesignation, when non-nil, runs on the check-in goroutine with the
+	// main till the cloud vouched for in a 200 check-in answer (ADR-0234
+	// section 5, ut-docs#7374). The hook decides whether this till follows
+	// (tills.main_handover_enabled) and never blocks a sale (ADR-0003).
+	MainDesignation func(ctx context.Context, d handover.Designation)
 	// ShopCurrency, when non-nil, reconciles this till's currency with the
 	// shop currency the cloud set for a my.-born store (ADR-0163 amendment
 	// 2026-10-16, ut-docs#4539; pages.reconcileShopCurrency): adopt it
@@ -586,11 +604,11 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 	nc.attach(ctx, &req)
 	// ADR-0200: waiting change events ride this POST (never in the state hash).
 	events := attachChangeEvents(ctx, cfg, db, settings, &req)
-	sum, hashErr := stateHash(req.devices)
+	sum, hashErr := stateHash(req.devices, req.stateSalt)
 	var plan checkinPlan
 	if unpaid {
 		plan = planUnpaidCheckin(ctx, settings, sum)
-	} else if plan, err = planCheckin(ctx, cfg, settings, sum, hashErr != nil, hooks.LinkVersion, nc); err != nil {
+	} else if plan, err = planCheckinWith(ctx, cfg, settings, sum, hashErr != nil, hooks.LinkVersion, nc, hooks.MainDesignation); err != nil {
 		if _, ok := planRequired(err); ok {
 			// A lapse learned from the GET is this start's contact: no
 			// start-up check-in follows it (amendment §4).
@@ -633,6 +651,9 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 			return false, err
 		}
 		plan.done(cfg)
+		if hooks.ReportPosted != nil {
+			hooks.ReportPosted()
+		}
 	}
 	// The cloud answered (a POST whose block is now cached, or a
 	// conditional check-in that found nothing changed and leaves the cache
@@ -695,6 +716,11 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 		// A non-main or unenrolled till blocks its stranded rows inside (finding 2).
 		uploadChannelOrderActions(ctx, cfg, db, hooks)
 	}
+	// ut-docs#6583: an item's "unavailable until" that has passed is cleared (and the
+	// neutral signal queued) on every tick, 304 included; local, never fails the tick.
+	expireDeliveryAvailability(ctx, db, time.Now())
+	// ... and the queued neutral availability / service signals go up (main till, enrolled).
+	uploadDeliverySignals(ctx, cfg, db, time.Now())
 	// Archived reports (ADR-0147 §2, ut-docs#574): only in retention mode
 	// cloud/both, from EVERY till — report_archive is per-till and not
 	// synced, so each till uploads its own Z chain, an additional till under
@@ -828,8 +854,10 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 	// them. A 304 tick skips it too (ut-docs#2827): it is a network read
 	// every time, and the check-in's floor POST brings it back within
 	// checkinFloor.
-	if plan.post {
-		pullIssueReportStatuses(ctx, cfg, db)
+	if plan.post && issueStatusPullDue(ctx, db, settings, checkinNow()) {
+		if pullIssueReportStatuses(ctx, cfg, db) {
+			markIssueStatusSwept(ctx, settings, checkinNow())
+		}
 	}
 	return true, nil
 }
@@ -1613,6 +1641,9 @@ type syncRequest struct {
 	// onNotices receives the response's raw notices block when it has one.
 	notices   map[string]any
 	onNotices func(json.RawMessage)
+	// stateSalt is Hooks.StateSalt's answer for this build: part of the
+	// state hash, never marshalled (ut-docs#7617).
+	stateSalt []byte
 }
 
 // buildSyncRequest assembles this device's report for the sync POST.
@@ -1633,8 +1664,13 @@ func buildSyncRequest(ctx context.Context, cfg *config.Config, settings *data.Se
 	if strings.TrimSpace(get("display.mode")) == "backoffice" {
 		role = "backoffice"
 	}
+	// started_at: wall clock minus the monotonic uptime, so a Pi that
+	// corrects its clock after boot (no RTC) still reports the right start.
+	// It may move by a second between reports; neither side hashes it.
+	up := time.Since(started)
 	health := map[string]any{
-		"uptime_min": int(time.Since(started).Minutes()),
+		"uptime_min": int(up.Minutes()),
+		"started_at": startedAt(time.Now(), up),
 	}
 	if fi, err := os.Stat(cfg.DBPath); err == nil {
 		health["db_mb"] = fi.Size() / (1 << 20)
@@ -1681,6 +1717,10 @@ func buildSyncRequest(ctx context.Context, cfg *config.Config, settings *data.Se
 				device[k] = v
 			}
 		}
+	}
+	var salt []byte
+	if hooks.StateSalt != nil {
+		salt = hooks.StateSalt(ctx)
 	}
 	// ADR-0200 (owner decision): a till whose cloud identity was made by the
 	// automatic register, and that is still unpaid, tells the cloud neither
@@ -1729,10 +1769,17 @@ func buildSyncRequest(ctx context.Context, cfg *config.Config, settings *data.Se
 		device = minimalDeviceReport(device)
 	}
 	return syncRequest{
-		storeID: enroll.Effective(cfg).Marketplace.StoreID,
-		devices: []map[string]any{device},
-		hasStop: hasStop,
+		storeID:   enroll.Effective(cfg).Marketplace.StoreID,
+		devices:   []map[string]any{device},
+		hasStop:   hasStop,
+		stateSalt: salt,
 	}
+}
+
+// startedAt is the RFC 3339 UTC start time, to the second: now minus the
+// monotonic uptime.
+func startedAt(now time.Time, uptime time.Duration) string {
+	return now.Add(-uptime).UTC().Truncate(time.Second).Format(time.RFC3339)
 }
 
 // joinedTillRole is the role a joined till reports: kiosk for a self-order
@@ -1848,6 +1895,10 @@ func applySyncMoves(body []byte) {
 // (missing = periodic). Best-effort by design: an absent block (older
 // cloud) touches nothing at all, cloud_link included; a malformed one is
 // ignored whole and the previous cache kept; a write failure is logged.
+// When the block moves the till from till mode into cloud or adopting, the
+// same transaction marks the promoted fields the cloud never received, so
+// the first pull cannot clear them (ut-docs#6243); a marking error rolls the
+// whole cache write back and the next tick retries.
 // None of it ever fails the sync tick or its directive handling.
 func cacheEntitlement(ctx context.Context, settings *data.SettingsRepo, raw json.RawMessage, now time.Time) {
 	if len(raw) == 0 || string(raw) == "null" {
@@ -1864,10 +1915,24 @@ func cacheEntitlement(ctx context.Context, settings *data.SettingsRepo, raw json
 		return
 	}
 	renewalWatchMarkers(ctx, settings, kv, now)
-	if err := settings.SetMany(ctx, kv); err != nil {
+	n, err := settings.SetManyMarkingCatalogModeEntry(ctx, kv)
+	if err != nil {
+		if errors.Is(err, data.ErrCatalogModeEntryMarks) {
+			// Deterministic failures here repeat every tick and freeze the whole
+			// entitlement cache, so surface it as a problem (heartbeat), not a log line.
+			logging.L().WarnProblemf(problemKeyCatalogModeMarks, "cloudsync: entitlement cache not updated, catalogue mode entry marks failed (retrying each tick): %v", err)
+			return
+		}
 		logging.L().Warnf("cloudsync: entitlement cache not updated (will retry next tick): %v", err)
+		return
+	}
+	logging.ResolveProblems(problemKeyCatalogModeMarks)
+	if n > 0 {
+		logging.L().Infof("cloudsync: catalogue mode entered %s: marked %d promoted field(s) for upload", kv[entitlement.KeyCatalogMaster], n)
 	}
 }
+
+const problemKeyCatalogModeMarks = "cloudsync.catalog_mode_entry_marks"
 
 // planRequiredEntitlement pulls data.entitlement out of a 402
 // plan_required body (ut-docs#3624), raw like pushSync keeps a 200's, so

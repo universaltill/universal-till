@@ -26,7 +26,9 @@ const (
 	// CapabilityLayoutShopTypePrefix + a ShopTypes value named the builtin
 	// layout for that shop type. No build ships or consumes a provider any
 	// more (ADR-0190: shop-type templates replaced the builtin layout
-	// plugin); the value stays in the closed set only because ut-cloud's
+	// plugin), and the readers ignore the family on every plugin (ADR-0129
+	// note of 2026-11-30: data.PluginRepo.PluginsProviding answers nobody
+	// for it); the value stays in the closed set only because ut-cloud's
 	// pkg/manifest mirrors the set (TestProvidesClosedSetMirrorsPOS) and
 	// retiring it is a coordinated ADR-0129 amendment plus cloud change.
 	CapabilityLayoutShopTypePrefix = "layout.shop_type:"
@@ -86,6 +88,23 @@ func validateProvidesAndMarkets(m *Manifest) error {
 	return nil
 }
 
+// validateShopTypes (ut-docs#7246): every value is an ADR-0026 shop type,
+// exact match (no case-folding, no trimming), none twice. Absent or empty is
+// fine.
+func validateShopTypes(m *Manifest) error {
+	seen := make(map[string]bool, len(m.ShopTypes))
+	for _, v := range m.ShopTypes {
+		if !IsKnownShopType(v) {
+			return fmt.Errorf("manifest shop_types %q is not a known shop type (allowed: %s)", v, strings.Join(ShopTypes(), ", "))
+		}
+		if seen[v] {
+			return fmt.Errorf("manifest shop_types %q more than once", v)
+		}
+		seen[v] = true
+	}
+	return nil
+}
+
 // fiscalCapabilityPrefix marks the `fiscal.*` capabilities, which are
 // exclusive: at most one INSTALLED plugin (active or disabled) may provide
 // each (ADR-0129 §2). Today the hard-coded plugin IDs are what stop another
@@ -106,6 +125,7 @@ func IsExclusiveCapability(capability string) bool {
 // a self-update or re-enable is fine). A DB error is returned for the
 // caller to fail CLOSED on.
 func FiscalProvidesConflict(ctx context.Context, repo *data.PluginRepo, tx *sql.Tx, pluginID string, provides []string) (capability, ownerID, ownerName string, found bool, err error) {
+	provides = data.EffectiveProvides(pluginID, provides) // ADR-0129 §5.4: a pre-field first-party plugin counts as its legacy capability
 	for _, c := range provides {
 		if !IsExclusiveCapability(c) {
 			continue

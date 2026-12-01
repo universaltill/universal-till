@@ -368,3 +368,96 @@ func TestSyncPushSteps_NoPostWhenAlreadyPromoted_5922(t *testing.T) {
 		assertSkipLogged(t, logs, 1)
 	})
 }
+
+// --- sales marks and the plugin-records step (ut-docs#7596 push model) ---
+
+// A promote landing mid-request must not mark the sale pushed (the
+// sales_pushed row is bookkeeping about the old main) or move the cursor.
+func TestSyncPushSales_PromotedMidPushDoesNotMarkSalesPushed_5922(t *testing.T) {
+	r := newPromoRig(t)
+	noKicks(t)
+	r.seedSale(t)
+	r.before["/api/sync/sales"] = promoteOnce(t, r.replicaDp)
+	syncPushTick(context.Background(), r.replicaDp, r.client)
+	n, err := data.NewPOSRepo(r.replicaDp.Db).CountUnpushedLocalSales(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("unpushed local sales = %d after a promote, want 1 (sale must not be marked pushed)", n)
+	}
+	assertKeysAbsent(t, r.replicaDp, "sync.push_cursor")
+}
+
+func pluginRecordsRig(t *testing.T) (*promoRig, *int, *int) {
+	t.Helper()
+	r := newPromoRig(t)
+	noKicks(t)
+	var recPosts, laterPosts int
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if req.URL.Path == "/api/sync/plugin-records" {
+			recPosts++
+			if hook := r.before[req.URL.Path]; hook != nil {
+				hook()
+			}
+			_, _ = w.Write([]byte(`{"data":{"results":[]},"error":null}`))
+			return
+		}
+		if req.URL.Path == "/api/sync/cleared-baskets" {
+			laterPosts++
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(srv.Close)
+	if err := r.replicaDp.Settings.Set(context.Background(), "sync.primary_url", srv.URL); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := data.NewPluginRecordsRepo(r.replicaDp.Db).Enqueue(context.Background(), "plug", "coll", "rec-1", []byte(`{}`), time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	return r, &recPosts, &laterPosts
+}
+
+func TestSyncPushPluginRecords_PromotedMidPushWritesNothingAndStopsTick_5922(t *testing.T) {
+	r, recPosts, laterPosts := pluginRecordsRig(t)
+	r.seedClearedBasket(t)
+	r.before["/api/sync/plugin-records"] = promoteOnce(t, r.replicaDp)
+	logs := captureLogs(t)
+	syncPushTick(context.Background(), r.replicaDp, r.client)
+	if *recPosts != 1 {
+		t.Fatalf("plugin-records POSTs = %d, want 1", *recPosts)
+	}
+	if *laterPosts != 0 {
+		t.Errorf("cleared-baskets got %d POST(s) after the promote, want 0 (tick must stop)", *laterPosts)
+	}
+	assertKeysAbsent(t, r.replicaDp, "sync.last_push_at", "sync.last_contact_at")
+	if !r.replicaDp.MainContact().IsZero() {
+		t.Errorf("MainContact advanced after a promote")
+	}
+	assertSkipLogged(t, logs, 1)
+}
+
+func TestSyncPushPluginRecords_NoPostWhenAlreadyPromoted_5922(t *testing.T) {
+	r, recPosts, _ := pluginRecordsRig(t)
+	promoteNow(t, r.replicaDp)
+	if !syncPushPluginRecords(context.Background(), r.replicaDp, r.client, "http://unused.invalid", "token-abc") {
+		t.Errorf("step returned false after a promote, want true")
+	}
+	if *recPosts != 0 {
+		t.Errorf("plugin-records got %d POST(s) after the promote, want 0", *recPosts)
+	}
+}
+
+func TestSyncPushPluginRecords_StillReplicaStampsContact(t *testing.T) {
+	r, recPosts, _ := pluginRecordsRig(t)
+	syncPushTick(context.Background(), r.replicaDp, r.client)
+	if *recPosts != 1 {
+		t.Fatalf("plugin-records POSTs = %d, want 1", *recPosts)
+	}
+	if v, _, _ := r.replicaDp.Settings.Get(context.Background(), "sync.last_push_at"); v == "" {
+		t.Errorf("sync.last_push_at not stamped on a till that stays a replica")
+	}
+}

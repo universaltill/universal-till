@@ -174,7 +174,7 @@ func MarketplaceCodeFailure(err error, hasOwner bool) (InstallFailure, bool) {
 		return InstallFailure{MessageKey: "plugins.install.error.service_unavailable", Message: "Plugin downloads are not available for this shop.", Status: http.StatusForbidden}, true
 	case "unauthorized", "token_retired":
 		if !hasOwner {
-			return InstallFailure{MessageKey: "plugins.install.error.register_new", Message: "Reconnect this till in Settings → Till registration.", Status: http.StatusForbidden}, true
+			return InstallFailure{MessageKey: "plugins.install.error.register_new", Message: "Reconnect this till in Settings → Tills & devices → Shop and sync.", Status: http.StatusForbidden}, true
 		}
 		return InstallFailure{MessageKey: "plugins.install.error.pair_again", Message: "Pair this till with your shop again.", Status: http.StatusForbidden}, true
 	case "device_mismatch":
@@ -221,7 +221,7 @@ func ClassifyInstallError(err error, hasOwner bool) InstallFailure {
 
 	// ADR-0169: a cloud-hosted plugin (type `channel`) can never run on a
 	// till, so a retry can never succeed.
-	if errors.Is(err, ErrCloudHostedPlugin) {
+	if errors.Is(err, ErrCloudHostedPlugin) || errors.Is(err, ErrTestOnlyPlugin) {
 		return InstallFailure{MessageKey: "plugins.install.error.incompatible", Message: "This plugin is not compatible with this till.", Retryable: false}
 	}
 

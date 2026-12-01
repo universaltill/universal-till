@@ -119,7 +119,7 @@ func TestChip_LockedOutVariantWords(t *testing.T) {
 func TestSettings_LockoutPanelAndFacts(t *testing.T) {
 	mux, d, _ := newLockedOutTill(t, okRegister("x"))
 	deviceID := enroll.CurrentStatus().DeviceID
-	body := getAs(mux, "/settings", &mgrUser).Body.String()
+	body := getAs(mux, "/settings", &mgrUser).Body.String() + tillsSection(t, mux, d, "this", &mgrUser)
 	fp, _ := tillKeyFingerprint()
 	for _, want := range []string{
 		`data-testid="reconnect-panel"`, "This till is no longer connected to your shop. Selling works as normal.",
@@ -146,7 +146,8 @@ func TestSettings_NoPanelWithoutLockoutAndFactsStillShown(t *testing.T) {
 	if strings.Contains(body, `data-testid="reconnect-panel"`) || strings.Contains(body, `hx-post="/api/enrol/reconnect"`) {
 		t.Fatal("panel shown without a lock-out")
 	}
-	if !strings.Contains(body, `data-testid="register-facts"`) || !strings.Contains(body, enroll.CurrentStatus().DeviceID) {
+	facts := tillsSection(t, mux, d, "this", &mgrUser)
+	if !strings.Contains(facts, `data-testid="register-facts"`) || !strings.Contains(facts, enroll.CurrentStatus().DeviceID) {
 		t.Fatal("a registered till's manager must always see the device ID and fingerprint")
 	}
 	_ = d
@@ -186,7 +187,7 @@ func TestSettings_FactsShownWhenBlocked(t *testing.T) {
 	useTempDataDir(t)
 	mux, _, d := newFullAuthDeps(t)
 	blockUntil(t, d, time.Now().Add(30*time.Hour))
-	body := getAs(mux, "/settings", &mgrUser).Body.String()
+	body := tillsSection(t, mux, d, "this", &mgrUser)
 	if !strings.Contains(body, `data-testid="register-facts"`) || !strings.Contains(body, "Key fingerprint") {
 		t.Fatal("blocked till: facts missing")
 	}
@@ -377,18 +378,33 @@ func TestNewShop_RegisteredButSigningKeyFetchFailedTellsTheTruth(t *testing.T) {
 	}
 }
 
-func TestNewShop_FailureIsTheOrdinaryNotRegisteredState(t *testing.T) {
-	mux, d, _ := newLockedOutTill(t, func(_ int, _ map[string]any, w http.ResponseWriter) { http.Error(w, "boom", 500) })
-	rec := postForm(mux, "/api/enrol/new-shop", newShopForm(seedNewShopManagerPIN(t, d)), &mgrUser)
-	if !strings.Contains(rec.Body.String(), "This till is no longer in the old shop and is not registered yet. It will try again by itself.") {
-		t.Fatalf("body = %s", rec.Body.String())
-	}
-	if enroll.CurrentStatus().Registered {
-		t.Fatal("still registered after a failed new-shop register")
-	}
-	if v, _, _ := d.Settings.Get(t.Context(), "marketplace.token"); v != "" {
-		t.Fatalf("token = %q", v)
-	}
+// ut-docs#6424 (L4): the cloud is asked first; a failure changes nothing and
+// says so (the existing "Nothing changed" texts), and audits nothing.
+func TestNewShop_CloudFailureChangesNothing(t *testing.T) {
+	t.Run("server error", func(t *testing.T) {
+		mux, d, c := newLockedOutTill(t, func(_ int, _ map[string]any, w http.ResponseWriter) { http.Error(w, "boom", 500) })
+		// The helper posts once and checks identity, calls and audit rows.
+		newShopRefusedAndNothingChanged(t, mux, d, c, 2, false)
+		rec := postForm(mux, "/api/enrol/new-shop", newShopForm(seedNewShopManagerPIN(t, d)), &mgrUser)
+		if !strings.Contains(rec.Body.String(), "Nothing changed") || strings.Contains(rec.Body.String(), "Registered as a new shop") {
+			t.Fatalf("body = %s", rec.Body.String())
+		}
+	})
+	t.Run("cloud unreachable", func(t *testing.T) {
+		mux, d, _ := newLockedOutTill(t, okRegister("tok-fresh"))
+		d.Cfg.Marketplace.EndpointURL = "http://127.0.0.1:1/api"
+		before := enroll.CurrentStatus()
+		rec := postForm(mux, "/api/enrol/new-shop", newShopForm(seedNewShopManagerPIN(t, d)), &mgrUser)
+		if !strings.Contains(rec.Body.String(), "Could not reach the cloud") || !strings.Contains(rec.Body.String(), "Nothing changed") {
+			t.Fatalf("body = %s", rec.Body.String())
+		}
+		if after := enroll.CurrentStatus(); after != before {
+			t.Fatalf("status changed: %+v -> %+v", before, after)
+		}
+		if v, _, _ := d.Settings.Get(t.Context(), "marketplace.token"); v != "tok-old" {
+			t.Fatalf("token = %q", v)
+		}
+	})
 }
 
 // A key refusal quiets the not-registered till: chip says so, the lazy path is silent.
@@ -470,7 +486,7 @@ func TestNewShop_RefusedOnANotRegisteredTill(t *testing.T) {
 
 // Refused before the wipe on a legitimately locked-out till (not configured):
 // no reset report, no audit row.
-func TestNewShop_RefusalBeforeTheWipeIsNotReportedOrAudited(t *testing.T) {
+func TestNewShop_UnconfiguredEndpointIsRefusedWithoutAReportOrAudit(t *testing.T) {
 	mux, d, c := newLockedOutTill(t, okRegister("tok-fresh"))
 	d.Cfg.Marketplace.EndpointURL = ""
 	newShopRefusedAndNothingChanged(t, mux, d, c, 1, false)
@@ -655,15 +671,6 @@ func TestNewShop_CashierWithManagerPINRefused(t *testing.T) {
 
 func isElevationBody(body string) bool {
 	return strings.Contains(body, "override_pin")
-}
-
-// ut-docs#6424 (UX): after a wipe, a server error adds no "Nothing changed".
-func TestNewShop_WipedThenServerErrorDoesNotSayNothingChanged(t *testing.T) {
-	mux, d, _ := newLockedOutTill(t, func(_ int, _ map[string]any, w http.ResponseWriter) { http.Error(w, "boom", 500) })
-	body := postForm(mux, "/api/enrol/new-shop", newShopForm(seedNewShopManagerPIN(t, d)), &mgrUser).Body.String()
-	if !strings.Contains(body, "no longer in the old shop") || strings.Contains(body, "Nothing changed") || strings.Contains(body, "Try again later") {
-		t.Fatalf("body = %s", body)
-	}
 }
 
 // T4 / AC10 (ut-docs#7097): a till whose data folder is in use on two machines

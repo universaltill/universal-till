@@ -8,6 +8,7 @@ import (
 	"html"
 	"html/template"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -90,7 +91,15 @@ type shopTypePanelView struct {
 	Label         string
 	Satellite     bool
 	SatelliteText string
-	Tidy          *templateTidyView // legacy shop: "Tidy my menu for {type}" (S8)
+	Tidy          *templateTidyView    // legacy shop: "Tidy my menu for {type}" (S8)
+	UndoSlot      shopTypeUndoSlotView // a dismissed (banner-less) but live undo record
+}
+
+// shopTypeUndoSlotView is the Shop type card's Undo slot (ut-docs#7211 A). OOB
+// marks the copy the Dismiss answer sends to fill the slot without a reload.
+type shopTypeUndoSlotView struct {
+	Undo *shopTypeBannerView
+	OOB  bool
 }
 
 func shopTypePanelFor(ctx context.Context, d *common.Deps, r *http.Request, locale string) shopTypePanelView {
@@ -101,6 +110,11 @@ func shopTypePanelFor(ctx context.Context, d *common.Deps, r *http.Request, loca
 		v.SatelliteText = shopTypeSatelliteText(ctx, d, locale)
 	}
 	v.Tidy = templateTidyFor(r, d, locale)
+	if !v.Satellite && canPerform(d, r, "settings") {
+		if u, ok := shopTypeLiveUndo(d, r); ok && u.Dismissed {
+			v.UndoSlot.Undo = shopTypeUndoCardView(locale, u)
+		}
+	}
 	return v
 }
 
@@ -118,21 +132,45 @@ func shopTypeUndoBannerFor(d *common.Deps, r *http.Request, locale string) *shop
 	if d == nil || d.Settings == nil || !canPerform(d, r, "settings") || tillFollowsMain(r.Context(), d) {
 		return nil
 	}
+	u, ok := shopTypeLiveUndo(d, r)
+	if !ok || u.Dismissed {
+		return nil // dismissed: the strip is gone, the record (and Undo) stays
+	}
+	return shopTypeUndoView(locale, u)
+}
+
+func shopTypeUndoView(locale string, u shoptemplate.Undo) *shopTypeBannerView {
+	return &shopTypeBannerView{Text: strings.ReplaceAll(httpx.T(locale, "settings.template.undo.banner"), "{type}", shopTypeLabel(locale, u.ToType))}
+}
+
+// shopTypeUndoCardView is the Shop type card's own note: it names the last day
+// Undo works, not the banner's "changed to X" sentence (ut-docs#7211 A).
+func shopTypeUndoCardView(locale string, u shoptemplate.Undo) *shopTypeBannerView {
+	exp, err := time.Parse(time.RFC3339, u.ExpiresAt)
+	if err != nil {
+		return shopTypeUndoView(locale, u)
+	}
+	return &shopTypeBannerView{Text: strings.ReplaceAll(httpx.T(locale, "settings.template.undo.card_note"), "{date}", httpx.FormatDate(exp.Local(), locale))}
+}
+
+// shopTypeLiveUndo is the stored undo record while it is unexpired and still
+// matches the current type; an expired one is pruned (single row, no timer).
+func shopTypeLiveUndo(d *common.Deps, r *http.Request) (shoptemplate.Undo, bool) {
 	raw, _, err := d.Settings.Get(r.Context(), shoptemplate.UndoKey)
 	if err != nil || raw == "" {
-		return nil
+		return shoptemplate.Undo{}, false
 	}
 	u, ok := shoptemplate.ParseUndo(raw, time.Now())
 	if !ok {
-		if err := d.Settings.Set(r.Context(), shoptemplate.UndoKey, ""); err != nil { // settings-write:allow prune an expired undo record (main/single till only, checked above)
+		if err := d.Settings.Set(r.Context(), shoptemplate.UndoKey, ""); err != nil { // settings-write:allow prune an expired undo record (main/single till only, checked by callers)
 			logging.L().Warnf("shop type undo: prune expired record: %v", err)
 		}
-		return nil
+		return shoptemplate.Undo{}, false
 	}
 	if cur, _, _ := d.Settings.Get(r.Context(), common.KeyShopType); cur != u.ToType {
-		return nil // the type moved on by another route: nothing to undo here
+		return shoptemplate.Undo{}, false // the type moved on by another route: nothing to undo here
 	}
-	return &shopTypeBannerView{Text: strings.ReplaceAll(httpx.T(locale, "settings.template.undo.banner"), "{type}", shopTypeLabel(locale, u.ToType))}
+	return u, true
 }
 
 // shopTypeUndoneNotice is the one-line status after an undo (?shop_type_undone=N).
@@ -279,7 +317,7 @@ func shopTypePreviewData(locale, from, to string, p shoptemplate.Preview) map[st
 		kept = append(kept, seedKeyLabel(locale, k))
 	}
 	titleKey := "settings.template.preview.title"
-	if from == to {
+	if from == to || from == "" {
 		titleKey = "settings.template.preview.title_apply" // a shop that predates templates accepting its own type
 	}
 	title := strings.NewReplacer("{from}", orDash(shopTypeLabel(locale, from)), "{to}", orDash(shopTypeLabel(locale, to))).Replace(httpx.T(locale, titleKey))
@@ -535,11 +573,31 @@ func registerShopTypeChange(mux *http.ServeMux, d *common.Deps, posRepo *data.PO
 		if !gate(w, r) {
 			return
 		}
-		if err := d.Settings.Set(r.Context(), shoptemplate.UndoKey, ""); err != nil { // settings-write:allow dismiss the undo banner (main/single till only, gated above)
-			shopTypeFragmentError(w, http.StatusInternalServerError, httpx.T(httpx.RequestLocale(r), "settings.template.undo.error"))
-			return
+		// Dismiss only hides the banner: the record keeps its 7 days (ut-docs#7193).
+		if u, ok := shopTypeLiveUndo(d, r); ok && !u.Dismissed {
+			u.Dismissed = true
+			if err := d.Settings.Set(r.Context(), shoptemplate.UndoKey, u.Encode()); err != nil { // settings-write:allow mark the undo banner dismissed, record kept (main/single till only, gated above)
+				shopTypeFragmentError(w, http.StatusInternalServerError, httpx.T(httpx.RequestLocale(r), "settings.template.undo.error"))
+				return
+			}
+		}
+		// The strip is swapped away (nothing in the main content); the Shop type
+		// card's Undo slot is filled out of band so Undo shows without a reload.
+		// htmx 1.9.12 logs a console error for an out-of-band target that is not in
+		// the page, and /menu has no card: send the slot only from the Settings page
+		// (no HX-Current-URL, e.g. a plain post, keeps it).
+		if cur := r.Header.Get("HX-Current-URL"); cur != "" {
+			if cu, err := url.Parse(cur); err != nil || cu.Path != shopTypeSettingsPath {
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				w.WriteHeader(http.StatusOK) // empty body: htmx swaps the strip away
+				return
+			}
+		}
+		slot := shopTypeUndoSlotView{OOB: true}
+		if u, ok := shopTypeLiveUndo(d, r); ok && u.Dismissed {
+			slot.Undo = shopTypeUndoCardView(httpx.RequestLocale(r), u)
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(http.StatusOK) // empty body: htmx swaps the banner away
+		httpx.RenderPartial("ui/partials/shop_type_undo_slot.html", slot)(w, r)
 	})
 }

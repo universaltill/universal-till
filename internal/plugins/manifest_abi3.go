@@ -7,7 +7,10 @@ import (
 	"math"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
+
+	"github.com/universaltill/universal-till/internal/data"
 )
 
 // ADR-0121 §2 (ut-docs#3155): the plugin ABI a till implements, and the
@@ -128,7 +131,7 @@ var coreEventRoots = map[string]bool{
 	"plugins": true, "receipt": true, "reconcile": true, "report": true,
 	"reports": true, "sale": true, "sales": true, "shift": true,
 	"shifts": true, "stock": true, "sync": true, "system": true,
-	"tax": true, "till": true, "ui": true, // till.* is core's (till.drawer.no_sale, ut-docs#5758)
+	"tax": true, "tips": true, "till": true, "ui": true, // till.* is core's (till.drawer.no_sale, ut-docs#5758)
 }
 
 var (
@@ -200,6 +203,9 @@ func validateABI3Fields(m *Manifest) error {
 		if r.ReasonKey != "" && !localeKeyRe.MatchString(r.ReasonKey) {
 			return fmt.Errorf("manifest retention.reason_key %q is not a locale key", r.ReasonKey)
 		}
+		if err := validateKeepYearsByCountry(r); err != nil {
+			return err
+		}
 	}
 
 	seen := make(map[string]bool, len(m.ViewsUsed))
@@ -213,6 +219,14 @@ func validateABI3Fields(m *Manifest) error {
 		seen[v] = true
 	}
 
+	if err := validateRecordsForward(m); err != nil {
+		return err
+	}
+	// ut-docs#7246: both install paths run validateABI3Fields.
+	if err := validateShopTypes(m); err != nil {
+		return err
+	}
+
 	for _, e := range m.Entries {
 		if e.View != "" && !pluginViewNameRe.MatchString(e.View) {
 			return fmt.Errorf("manifest entry %q view %q must be lower-case letters, digits, '_', '.' or '-'", e.Key, e.View)
@@ -222,6 +236,9 @@ func validateABI3Fields(m *Manifest) error {
 		}
 	}
 	if err := validatePageEntryUploads(m.Entries); err != nil {
+		return err
+	}
+	if err := validatePageEntryOverlayOnly(m.Entries); err != nil {
 		return err
 	}
 	return validateButtonOpensView(m.Entries)
@@ -256,15 +273,72 @@ func validateButtonOpensView(entries []ManifestEntry) error {
 // view and which the overlay can serve (validateButtonOpensView's rule).
 func overlayPageEntry(entries []ManifestEntry, view string) (ManifestEntry, bool) {
 	for _, p := range entries {
-		if p.Type != "page" || p.View != view || p.Slot != "" || !strings.HasPrefix(p.Route, "/plugin/") {
-			continue
-		}
-		if _, reserved := ReservedPageRoutePrefix(p.Route); reserved {
+		if p.Type != "page" || p.View != view || !isOverlayServable(p) {
 			continue
 		}
 		return p, true
 	}
 	return ManifestEntry{}, false
+}
+
+// isOverlayServable: a page entry the sell-screen overlay can serve -- a
+// route under /plugin/ outside every reserved prefix and no content slot.
+func isOverlayServable(p ManifestEntry) bool {
+	if p.Slot != "" || !strings.HasPrefix(p.Route, "/plugin/") {
+		return false
+	}
+	_, reserved := ReservedPageRoutePrefix(p.Route)
+	return !reserved
+}
+
+// validatePageEntryOverlayOnly (ut-docs#7487): a page entry's
+// config.overlay_only is a JSON boolean on a page entry. When true the page
+// has no menu tile and no direct route, so it is only useful (and only
+// allowed) when a same-manifest button opens its view in the sell-screen
+// overlay. false means the same as absent. Config is part of the signed
+// manifest, so no signing change follows (same as config.upload_max_mb).
+// Static, so ParseManifest, the verifier, PersistManifest and Rollback all
+// run it.
+func validatePageEntryOverlayOnly(entries []ManifestEntry) error {
+	for _, e := range entries {
+		raw, present := e.Config["overlay_only"]
+		if !present {
+			continue
+		}
+		on, isBool := raw.(bool)
+		if !isBool {
+			return fmt.Errorf("manifest entry %q config.overlay_only must be true or false", e.Key)
+		}
+		if e.Type != "page" {
+			return fmt.Errorf("manifest entry %q: config.overlay_only is only allowed on a page entry (type %q)", e.Key, e.Type)
+		}
+		if !on {
+			continue
+		}
+		if e.View == "" {
+			return fmt.Errorf("manifest entry %q config.overlay_only needs a view", e.Key)
+		}
+		if e.Slot != "" {
+			return fmt.Errorf("manifest entry %q config.overlay_only cannot fill a content slot", e.Key)
+		}
+		if !isOverlayServable(e) {
+			return fmt.Errorf("manifest entry %q config.overlay_only needs a route under /plugin/ outside every reserved prefix", e.Key)
+		}
+		if e.Key == DocsEntryKey {
+			return fmt.Errorf("manifest entry %q config.overlay_only is not allowed on the %q entry (its Docs button would lead to a refusal)", e.Key, DocsEntryKey)
+		}
+		opened := false
+		for _, b := range entries {
+			if b.Type == "button" && b.OpensView == e.View {
+				opened = true
+				break
+			}
+		}
+		if !opened {
+			return fmt.Errorf("manifest entry %q config.overlay_only needs a button entry of this plugin with opens_view %q", e.Key, e.View)
+		}
+	}
+	return nil
 }
 
 // MaxUploadMaxMB bounds a page entry's config.upload_max_mb (ut-docs#3793).
@@ -329,6 +403,75 @@ func validateMigrationsDir(dir string) error {
 	clean := path.Clean(dir)
 	if path.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, "../") || clean == "." {
 		return fmt.Errorf("manifest db.migrations %q must be a directory inside the plugin", dir)
+	}
+	return nil
+}
+
+// maxRecordsNames caps records_forward.collections and .snapshots each.
+const maxRecordsNames = 8
+
+// validateRecordsForward (ut-docs#3697): collection and snapshot names are
+// ^[a-z][a-z0-9_]{0,31}$, unique, at most 8 each; the field, or a
+// plugin.records.received.ask hook, needs the records:sync permission. A
+// manifest with neither is untouched.
+func validateRecordsForward(m *Manifest) error {
+	hasPerm := slices.Contains(m.Permissions, RecordsSyncPermission)
+	if rf := m.RecordsForward; rf != nil {
+		if !hasPerm {
+			return fmt.Errorf("manifest records_forward needs the %s permission", RecordsSyncPermission)
+		}
+		for _, f := range []struct {
+			field string
+			names []string
+		}{{"collections", rf.Collections}, {"snapshots", rf.Snapshots}} {
+			if len(f.names) > maxRecordsNames {
+				return fmt.Errorf("manifest records_forward.%s lists %d names; at most %d", f.field, len(f.names), maxRecordsNames)
+			}
+			seen := make(map[string]bool, len(f.names))
+			for _, n := range f.names {
+				if !data.RecordCollectionRe.MatchString(n) {
+					return fmt.Errorf("manifest records_forward.%s %q must match %s", f.field, n, data.RecordCollectionRe)
+				}
+				if seen[n] {
+					return fmt.Errorf("manifest records_forward.%s %q more than once", f.field, n)
+				}
+				seen[n] = true
+			}
+		}
+	}
+	for _, h := range m.Hooks {
+		if h.Event == RecordsReceivedEvent && !hasPerm {
+			return fmt.Errorf("manifest hook %q needs the %s permission", RecordsReceivedEvent, RecordsSyncPermission)
+		}
+	}
+	return nil
+}
+
+// maxKeepYearsByCountry bounds the map a manifest may carry.
+const maxKeepYearsByCountry = 64
+
+var retentionCountryKeyRe = regexp.MustCompile(`^([A-Z]{2}|\*)$`)
+
+// validateKeepYearsByCountry checks retention.keep_years_by_country
+// (ut-docs#3708): it needs keep_years > 0 (the longest period and the
+// fallback), keys are upper-case ISO alpha-2 or "*", values are 0..keep_years.
+func validateKeepYearsByCountry(r *ManifestRetention) error {
+	if len(r.KeepYearsByCountry) == 0 {
+		return nil
+	}
+	if r.KeepYears <= 0 {
+		return fmt.Errorf("manifest retention.keep_years_by_country requires retention.keep_years > 0 (the longest period)")
+	}
+	if len(r.KeepYearsByCountry) > maxKeepYearsByCountry {
+		return fmt.Errorf("manifest retention.keep_years_by_country has %d keys (max %d)", len(r.KeepYearsByCountry), maxKeepYearsByCountry)
+	}
+	for k, v := range r.KeepYearsByCountry {
+		if !retentionCountryKeyRe.MatchString(k) {
+			return fmt.Errorf("manifest retention.keep_years_by_country key %q must be an upper-case ISO 3166-1 alpha-2 code or \"*\"", k)
+		}
+		if v < 0 || v > r.KeepYears {
+			return fmt.Errorf("manifest retention.keep_years_by_country[%q] = %d must be between 0 and keep_years (%d)", k, v, r.KeepYears)
+		}
 	}
 	return nil
 }

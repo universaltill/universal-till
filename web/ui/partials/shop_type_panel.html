@@ -7,4 +7,5 @@
 {{ else }}
 <button type="button" class="btn" id="shop-type-change" hx-get="/api/settings/shop-type/pick" hx-target="#shop-type-panel" hx-swap="innerHTML show:#settings-shop-type:top">{{ T "settings.shop_type.change_button" }}</button>
 {{ if .Tidy }}<button type="button" class="btn secondary" id="shop-type-tidy" hx-get="/api/settings/shop-type/preview?to={{ .Tidy.Type }}" hx-target="#shop-type-panel" hx-swap="innerHTML show:#settings-shop-type:top">{{ .Tidy.Text }}</button>{{ end }}
+{{ template "shop_type_undo_slot.html" .UndoSlot }}
 {{ end }}

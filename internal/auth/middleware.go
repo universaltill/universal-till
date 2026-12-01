@@ -57,6 +57,9 @@ func exempt(path string) bool {
 		// ut-docs#3562: the replica push tick's no-sale journal, syncTill-
 		// authed in the handler like /api/sync/sales.
 		"/api/sync/no-sales",
+		// ut-docs#3697: the same tick's plugin-records batch, syncTill-
+		// authed in the handler (exact path, no prefix).
+		"/api/sync/plugin-records",
 		// ut-docs#5198: a replica swapping its LAN sync bearer, syncTill-
 		// authed in the handler. Omitting it here would 401 every rotation
 		// -- the /api/sync/stock failure class again -- and the old bearer
@@ -95,6 +98,11 @@ func exempt(path string) bool {
 		// unlisted /api/sync/orders/<x> route is ever exempted by accident).
 		// TestSyncPullPathsAreExempt pins this entry.
 		"/api/sync/orders/stream",
+		// ut-docs#3707: a replica's GET of the main till's today receipts
+		// (the phone-link picker), syncTill-authed in the handler and behind
+		// sync.receipts_to_replicas. An exact entry: omitting it would 401 the
+		// replica here exactly like the /api/sync/stock incident above.
+		"/api/sync/receipts",
 		// ADR-0114 (ut-docs#2734): the main-till link WebSocket upgrade,
 		// syncTill-authed in the handler like every entry here. Missing,
 		// every replica's link would be 401'd before its bearer was read.
@@ -389,11 +397,15 @@ var backgroundPollPaths = map[string]bool{
 	"/notices/bell":                   true, // ADR-0176 (ut-docs#5366): the bell's local unread count, every 30 s
 	"/notices/strip":                  true, // the critical strip, every 30 s
 	"/notices/toast":                  true, // the one important-toast slot, every 15 s
+	"/notifications/bell":             true, // ADR-0193 (ut-docs#6385): the centre's bell, every 30 s (204 when unchanged)
+	"/notifications/strip":            true,
+	"/notifications/toast":            true,
 	"/ui/join-sync":                   true, // import.html: the joined till's "Syncing your shop" state, every 3 s (ut-docs#5098)
 	"/ui/main-till-status":            true,
 	"/settings/tap-to-pay/status":     true, // tap settings: the Set up progress poll (ut-docs#6458)
 	"/ui/net-status":                  true, // status-bar light, fetch every 10 s (ut-docs#3095)
 	"/ui/subscription-chip":           true, // status-bar subscription chip, every 60 s (ut-docs#2569)
+	"/ui/catalog-sync-chip":           true, // status-bar "offline changes replaced" chip, every 60 s (ut-docs#7452)
 	"/ui/tax-autoinstall-chip":        true, // import.html + Settings: the automatic tax plugin install chip, every 5 s (ADR-0172 §5)
 	"/ui/sync-chip":                   true,
 	"/ui/fiscal-chip":                 true,
@@ -419,11 +431,11 @@ var backgroundPollPaths = map[string]bool{
 	"/ui/open-orders-badge/watch": true,
 	// Operator pages that refresh themselves.
 	"/ui/tables/state":                true,
-	"/ui/tills/roster":                true,
 	"/ui/tills/pending-pairings":      true,
 	"/ui/tills/reader-requests":       true, // card reader requests, every 3 s (ut-docs#6538)
 	"/ui/pay/tap/remote":              true, // phone card reader progress, every 1 s while a tap runs (ut-docs#6538)
 	"/ui/settings/window-mode-status": true,
+	"/ui/settings/lan-access":         true, // Android main-till switch: polls every 3 s while the server restarts (ADR-0228, ut-docs#7327)
 	"/api/sync/pair-status":           true,
 	// Renew panel's QR re-check, every 20 s for ≤10 min (ut-docs#4286): an
 	// open QR must not keep an untouched till signed in.
@@ -458,6 +470,21 @@ func cardReaderRefreshPoll(r *http.Request) bool {
 		return false
 	}
 	return r.URL.Path == "/api/pos/card-readers" && r.URL.Query().Get("poll") == "1"
+}
+
+// tillsSectionPoll reports whether r is the main till's 10 s refresh of the
+// Other tills or Old entries section in Settings > Tills & devices
+// (ut-docs#7304, tills-tree.js sends poll=1). Like every other poller it must
+// not extend the session. Only those two sections are polled; a person opening
+// them (no poll=1) still counts as input.
+func tillsSectionPoll(r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+	if r.URL.Path != "/ui/tills/section/others" && r.URL.Path != "/ui/tills/section/old" {
+		return false
+	}
+	return r.URL.Query().Get("poll") == "1"
 }
 
 // identifyJobPollPath is the catalog.identify seam's job poll route
@@ -524,6 +551,7 @@ var shellGetPaths = map[string]bool{
 	"/ui/main-till-status":     true,
 	"/ui/net-status":           true,
 	"/ui/subscription-chip":    true, // ut-docs#2569
+	"/ui/catalog-sync-chip":    true, // ut-docs#7452
 	"/ui/sync-chip":            true,
 	"/ui/fiscal-chip":          true,
 	"/ui/diagnostics-chip":     true,
@@ -536,6 +564,9 @@ var shellGetPaths = map[string]bool{
 	"/notices/bell":            true, // ADR-0176, ut-docs#5366
 	"/notices/strip":           true,
 	"/notices/toast":           true,
+	"/notifications/bell":      true, // ADR-0193, ut-docs#6385
+	"/notifications/strip":     true,
+	"/notifications/toast":     true,
 	"/ui/cloud-auth-chip":      true,
 	"/ui/cloud-sync-chip":      true,
 	"/ui/move-pending-chip":    true,
@@ -616,7 +647,7 @@ func Middleware(next http.Handler, svc *Service) http.Handler {
 		}
 		if c, err := r.Cookie(CookieName); err == nil {
 			p := r.URL.Path
-			touch := !backgroundPoll(p) && !pluginJobPoll(r) && !cardReaderRefreshPoll(r) && !displayBoardPoll(p) && !sseStream(p)
+			touch := !backgroundPoll(p) && !pluginJobPoll(r) && !cardReaderRefreshPoll(r) && !tillsSectionPoll(r) && !displayBoardPoll(p) && !sseStream(p)
 			if u, ok := svc.ResolveFor(r.Context(), c.Value, touch, displayBoardRequest(r)); ok {
 				// ut-docs#3935: a request-scoped permission snapshot, so
 				// the ~10 Can checks a page render makes read the

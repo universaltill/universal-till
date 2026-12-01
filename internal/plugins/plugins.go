@@ -376,6 +376,12 @@ func (m *Manager) loadMenuEntries(ctx context.Context, repo *data.PluginRepo) er
 		if row.Key == DocsEntryKey {
 			continue
 		}
+		// An overlay_only page (ut-docs#7487) is reached only through its
+		// opens_view button: no tile, no /ext dispatch, no admin-tree entry
+		// (all of them read MenuSnapshot).
+		if row.OverlayOnly {
+			continue
+		}
 		mp := MenuPlugin{
 			PluginID: row.PluginID,
 			Key:      row.Key,

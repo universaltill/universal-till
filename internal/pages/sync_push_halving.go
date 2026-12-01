@@ -124,7 +124,7 @@ func storeSalesPushBatchSize(ctx context.Context, d *common.Deps, fetched, final
 
 // holdOversizedSale records a sale the primary refused alone (413 at one
 // sale): the queue stays behind it, the chip warns and one keyed Problem names
-// it. The cursor is untouched, so the sale and every later one are retried each
+// it. The sale stays unmarked, so the sale and every later one are retried each
 // tick until the main till accepts them.
 //
 // The held-sale write is always made (one small guarded transaction per tick
@@ -141,8 +141,7 @@ func holdOversizedSale(ctx context.Context, d *common.Deps, repo *data.POSRepo, 
 	if strings.TrimSpace(prev) == id && logging.HasOpenProblem(SalePushTooLargeProblemKey) {
 		return nil
 	}
-	cur, _, _ := d.Settings.Get(ctx, "sync.push_cursor")
-	queued, _ := countQueuedSales(ctx, repo, cur)
+	queued, _ := countQueuedSales(ctx, repo)
 	logging.L().WarnProblemf(SalePushTooLargeProblemKey,
 		"sync push: sale %s (receipt %s) is too large for the main till to accept (HTTP 413 for that sale alone) — it and %d later sale(s) stay on this till and are retried every tick until the main till accepts it",
 		id, receiptNo, max(queued-1, 0))

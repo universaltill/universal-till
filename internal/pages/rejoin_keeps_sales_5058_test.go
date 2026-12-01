@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
 	appdb "github.com/universaltill/universal-till/internal/db"
@@ -98,6 +99,10 @@ func TestRejoinSendsUnsentSalesToTheNewMainTillBeforeTheWipe(t *testing.T) {
 	seedLocalSale(t, s.till, "sale-unsent-1", "T2-000000002", "2026-10-26T09:00:00Z")
 	seedLocalSale(t, s.till, "sale-unsent-2", "T2-000000003", "2026-10-26T09:05:00Z")
 	tillRepo := data.NewPOSRepo(s.till.Db)
+	// The old main till accepted it (ut-docs#7596: marker, not cursor, says so).
+	if err := tillRepo.MarkSalesPushed(ctx, []string{"sale-sent"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := tillRepo.InsertNoSaleEvent(ctx, nil, data.NoSaleEvent{ID: "ns-unsent", CreatedAt: "2026-10-26T09:10:00Z", RegisterID: "reg-1", ActorID: "u1", Reason: "change"}); err != nil {
 		t.Fatal(err)
 	}

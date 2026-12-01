@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"path/filepath"
@@ -62,8 +63,8 @@ func setupSaleDBAtPath(t *testing.T, path string) *sql.DB {
 		// live + archived sales.
 		`CREATE TABLE number_series (kind TEXT NOT NULL, series TEXT NOT NULL, last INTEGER NOT NULL, period TEXT NOT NULL DEFAULT '', PRIMARY KEY (kind, series))`,
 		`CREATE TABLE sales_archive (id TEXT, receipt_no TEXT NOT NULL)`,
-		`CREATE TABLE sales (id TEXT PRIMARY KEY, till_id TEXT NOT NULL DEFAULT '', receipt_no TEXT NOT NULL UNIQUE, status TEXT NOT NULL, sale_type TEXT NOT NULL, tender_type TEXT NOT NULL DEFAULT 'unknown', order_type TEXT NOT NULL DEFAULT '', table_id TEXT, offline INTEGER NOT NULL DEFAULT 0, sync_status TEXT NOT NULL DEFAULT 'queued', sync_attempts INTEGER NOT NULL DEFAULT 0, sync_next_attempt_at TEXT, sync_last_error TEXT, register_id TEXT, cashier_id TEXT, customer_id TEXT, currency TEXT NOT NULL, subtotal INTEGER NOT NULL, discount_total INTEGER NOT NULL, tax_total INTEGER NOT NULL, total INTEGER NOT NULL, service_charge_amount INTEGER NOT NULL DEFAULT 0, service_charge_tax_basis_bp INTEGER NOT NULL DEFAULT 0, voucher_issue_total INTEGER NOT NULL DEFAULT 0, rounding INTEGER NOT NULL DEFAULT 0, note TEXT, created_at TEXT NOT NULL, completed_at TEXT, voided_at TEXT, local_date TEXT NOT NULL DEFAULT '', voided_local_date TEXT, display_no TEXT);`,
-		`CREATE TABLE sale_lines (id TEXT PRIMARY KEY, sale_id TEXT NOT NULL, line_no INTEGER NOT NULL, item_id TEXT, variant_id TEXT, name_snapshot TEXT NOT NULL, sku_snapshot TEXT, barcode_snapshot TEXT, quantity REAL NOT NULL, unit_price INTEGER NOT NULL, line_discount INTEGER NOT NULL DEFAULT 0, tax_rate_bp INTEGER NOT NULL, tax_amount INTEGER NOT NULL, total_before_tax INTEGER NOT NULL, total_after_tax INTEGER NOT NULL, order_type TEXT NOT NULL DEFAULT '', refund_of_line_id TEXT, FOREIGN KEY (sale_id) REFERENCES sales(id));`,
+		`CREATE TABLE sales (id TEXT PRIMARY KEY, till_id TEXT NOT NULL DEFAULT '', receipt_no TEXT NOT NULL UNIQUE, status TEXT NOT NULL, sale_type TEXT NOT NULL, tender_type TEXT NOT NULL DEFAULT 'unknown', order_type TEXT NOT NULL DEFAULT '', table_id TEXT, offline INTEGER NOT NULL DEFAULT 0, sync_status TEXT NOT NULL DEFAULT 'queued', sync_attempts INTEGER NOT NULL DEFAULT 0, sync_next_attempt_at TEXT, sync_last_error TEXT, register_id TEXT, cashier_id TEXT, customer_id TEXT, currency TEXT NOT NULL, subtotal INTEGER NOT NULL, discount_total INTEGER NOT NULL, tax_total INTEGER NOT NULL, total INTEGER NOT NULL, service_charge_amount INTEGER NOT NULL DEFAULT 0, service_charge_tax_basis_bp INTEGER NOT NULL DEFAULT 0, voucher_issue_total INTEGER NOT NULL DEFAULT 0, rounding INTEGER NOT NULL DEFAULT 0, note TEXT, created_at TEXT NOT NULL, completed_at TEXT, voided_at TEXT, local_date TEXT NOT NULL DEFAULT '', voided_local_date TEXT, display_no TEXT, tax_inclusive INTEGER);`,
+		`CREATE TABLE sale_lines (id TEXT PRIMARY KEY, sale_id TEXT NOT NULL, line_no INTEGER NOT NULL, item_id TEXT, variant_id TEXT, name_snapshot TEXT NOT NULL, sku_snapshot TEXT, barcode_snapshot TEXT, quantity REAL NOT NULL, unit_price INTEGER NOT NULL, line_discount INTEGER NOT NULL DEFAULT 0, tax_rate_bp INTEGER NOT NULL, tax_amount INTEGER NOT NULL, total_before_tax INTEGER NOT NULL, total_after_tax INTEGER NOT NULL, order_type TEXT NOT NULL DEFAULT '', refund_of_line_id TEXT, plugin_ref TEXT, plugin_ref_by TEXT, FOREIGN KEY (sale_id) REFERENCES sales(id));`,
 		`CREATE TABLE sale_line_modifiers (id TEXT PRIMARY KEY, sale_line_id TEXT NOT NULL, group_id TEXT, option_id TEXT, group_name_snapshot TEXT NOT NULL, option_name_snapshot TEXT NOT NULL, price_delta_minor INTEGER NOT NULL, FOREIGN KEY (sale_line_id) REFERENCES sale_lines(id));`,
 		// ut-docs#1347 item 4: line_id's FK to sale_lines(id) was missing from
 		// this hand-written test schema (present in the real migrated schema,
@@ -1560,5 +1561,57 @@ func TestNetPayments_RefusesOverflowingSum(t *testing.T) {
 	}
 	if _, err := netPayments(payments, money.FromMinor(100), false); err == nil || !strings.Contains(err.Error(), "overflows") {
 		t.Fatalf("want an overflow refusal, got %v", err)
+	}
+}
+
+// ut-docs#7590: a card/non-cash leg can never be charged for more than what is
+// still due; cash (drawer cash, gives change) and tracked vouchers are exempt.
+func TestCheckNonCashOvertender(t *testing.T) {
+	lines := []SaleLineInput{{ItemID: "itm1", SKU: "SKU1", Name: "Item", Qty: 1, UnitPrice: 120, LocationID: "loc1"}}
+	cash := map[string]bool{"cash": true}
+	cases := []struct {
+		name     string
+		payments []PaymentInput
+		wantErr  bool
+	}{
+		{"card 5000 on 120", []PaymentInput{{MethodID: "card", Amount: 5000}}, true},
+		{"card 80 then card 50", []PaymentInput{{MethodID: "card", Amount: 80}, {MethodID: "card", Amount: 50}}, true},
+		{"card 150 tip 0", []PaymentInput{{MethodID: "card", Amount: 150}}, true},
+		{"cash 5000 change 4880", []PaymentInput{{MethodID: "cash", Amount: 5000, ChangeGiven: 4880}}, false},
+		{"cash overtender no change", []PaymentInput{{MethodID: "cash", Amount: 5000}}, false},
+		{"card 120", []PaymentInput{{MethodID: "card", Amount: 120}}, false},
+		{"cash 100 + card 20", []PaymentInput{{MethodID: "cash", Amount: 100}, {MethodID: "card", Amount: 20}}, false},
+		{"card 150 tip 30", []PaymentInput{{MethodID: "card", Amount: 150, TipAmount: 30}}, false},
+		{"okc 200 change 80", []PaymentInput{{MethodID: "okc", Amount: 200, ChangeGiven: 80}}, false},
+		// Review (ut-docs#7590): a card reader is asked for the gross Amount
+		// (only the fiscal device nets change), so change never shrinks what
+		// a card is charged.
+		{"card 5000 change 4880", []PaymentInput{{MethodID: "card", Amount: 5000, ChangeGiven: 4880}}, true},
+		{"cash 100 + card 50 change 30", []PaymentInput{{MethodID: "cash", Amount: 100}, {MethodID: "card", Amount: 50, ChangeGiven: 30}}, true},
+		{"voucher leg exempt", []PaymentInput{{MethodID: "voucher", Amount: 500, VoucherID: "V1"}}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := CheckNonCashOvertender(SaleInput{SaleType: "sale", Currency: "GBP", Lines: lines, Payments: tc.payments}, cash, map[string]bool{"okc": true})
+			if tc.wantErr != errors.Is(err, ErrNonCashOvertender) {
+				t.Fatalf("want overtender=%v, got err=%v", tc.wantErr, err)
+			}
+		})
+	}
+}
+
+// ut-docs#7594: a negative sale discount would add money to the total, so the
+// tender-time coverage check refuses it (the replay path never calls this).
+func TestCheckPaymentCoverage_NegativeSaleDiscountRefused(t *testing.T) {
+	lines := []SaleLineInput{{ItemID: "itm1", SKU: "SKU1", Name: "Dinner", Qty: 1, UnitPrice: 1000, LocationID: "loc1"}}
+	for _, d := range []int64{0, 100} {
+		in := SaleInput{SaleType: "sale", Currency: "GBP", Lines: lines, SaleDiscount: money.FromMinor(d), Payments: []PaymentInput{{MethodID: "card", Amount: money.FromMinor(1000 - d)}}}
+		if err := CheckPaymentCoverage(in); err != nil {
+			t.Fatalf("discount %d: want ok, got %v", d, err)
+		}
+	}
+	in := SaleInput{SaleType: "sale", Currency: "GBP", Lines: lines, SaleDiscount: money.FromMinor(-500), Payments: []PaymentInput{{MethodID: "card", Amount: 1500}}}
+	if err := CheckPaymentCoverage(in); !errors.Is(err, ErrNegativeSaleDiscount) {
+		t.Fatalf("want ErrNegativeSaleDiscount, got %v", err)
 	}
 }

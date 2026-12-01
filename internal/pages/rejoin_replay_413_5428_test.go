@@ -13,7 +13,7 @@ func TestReplayUnsentJournal_413HalvesAndSendsEverySale(t *testing.T) {
 	r := newPushRig(t)
 	r.seed(t, 50)
 	r.fake.limit.Store(int64(3 * r.oneSale))
-	out, err := replayUnsentJournal(context.Background(), r.replicaDp, r.client, r.srv.URL, "token-abc", "", "")
+	out, err := replayUnsentJournal(context.Background(), r.replicaDp, r.client, r.srv.URL, "token-abc", "")
 	if err != nil {
 		t.Fatalf("replay: %v", err)
 	}
@@ -33,7 +33,7 @@ func TestReplayUnsentJournal_SingleOversizedSaleFailsNamingReceipt(t *testing.T)
 	seedLocalSale(t, r.replicaDp, "h-c", "R-h-c", base.Add(2*time.Second).Format(time.RFC3339))
 	r.fake.limit.Store(int64(3 * r.oneSale))
 	before := countUnsentSales(context.Background(), r.replicaDp)
-	_, err := replayUnsentJournal(context.Background(), r.replicaDp, r.client, r.srv.URL, "token-abc", "", "")
+	_, err := replayUnsentJournal(context.Background(), r.replicaDp, r.client, r.srv.URL, "token-abc", "")
 	if err == nil || !strings.Contains(err.Error(), "R-h-b") {
 		t.Fatalf("want error naming R-h-b, got %v", err)
 	}
