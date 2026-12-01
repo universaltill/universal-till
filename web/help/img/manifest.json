@@ -231,7 +231,7 @@
       "tr": "7568067a7b2a7c87871494647f38224e4c06c09cb6f0b65c7631587ac4e31574"
     },
     "users": {
-      "en": "12af477136b5656cd74dc8fc50cc7e40583625c19606c7a88558ccc2c11dc2bf",
+      "en": "3352e5e12476d98f901b72205ac425983126717beb28472634afa25fbc9ecc6a",
       "fa": "1f7d9cc549a768eeb7a76941b64986f57e5c65b7dcda543a848ac9ac099a6788",
       "ar": "ce0ece10e64f1f9777950c69dfc007a4eec13eb49f9d98f4b66d027693e1631f",
       "tr": "8e13cd698961523d1be2767a58feef35a1ab849223343dc3790e3975d4468256"
@@ -374,10 +374,10 @@
       "sha256": "ba51077fe27eda26fd1400b9e8c0eff2a9d21ae93efadd5237c418406dab5b9e"
     },
     "internal/pages/cloud_role_directives.go": {
-      "sha256": "239cf96fb67119066c953786436660e2beb1ee25672aa615f364f61d838df06d"
+      "sha256": "aed9a4c493464f114e3839f94901cbb28c20bfa880ff8d11ebf08af490760b70"
     },
     "internal/pages/cloud_user_directives.go": {
-      "sha256": "655d6c091505811823d6088137dfac964c8c07b2b3697a00361dd6efe211c2e9"
+      "sha256": "f5c913bd81d2cdf070c310e320c4994737288c8580b90f7c57668345730ab316"
     },
     "internal/pages/cloudsync_catalog_gallery.go": {
       "sha256": "abe5b6c2e24b4531d0dc7d4008cb4965dbe6180cc57edb2633dffc3f7cd9e1c3"
@@ -439,6 +439,9 @@
     "internal/pages/common/tips.go": {
       "sha256": "68b8e79f0163badb554acbccda3c036cd661aaa47a50ba808c511b3a7539d52f"
     },
+    "internal/pages/common/user_change_nudge.go": {
+      "sha256": "e532fabc6c196a825863f523ecccb20c76514edb3af06491c92627124bb4ae9e"
+    },
     "internal/pages/common/window_controller.go": {
       "sha256": "ce568b38a701a29d8a382540530f16ee6bc443b86068d95d58fbd16fd275fe56"
     },
@@ -464,7 +467,7 @@
       "sha256": "dc0246f01147f97d3b7098edf0f615e7ac44f4ba42d10065a3058a188b1045c4"
     },
     "internal/pages/demo_mode.go": {
-      "sha256": "74bff85850bf7e75261a3fdfce1c1c1f43ba44c95788270f105e0fc9904f6107"
+      "sha256": "07d4fa1ca0ff534a702f8b7bd13811c462e67dfebf481ca193ed095b60fedc20"
     },
     "internal/pages/designer_page.go": {
       "sha256": "3275d2a44c5109d9991216de00ecf8f9a28b99482bb6c8ab756183f90e834b2a"
@@ -890,7 +893,7 @@
       "sha256": "b33a72136f0b09fff9ff7a5c87e95fa463a7b684b12bd80248ee171b79a9bc00"
     },
     "internal/pages/users_page.go": {
-      "sha256": "0ab7f8907b020bca45e6cdc23b76c46a36006f641265d37fb860c74dff6d4ad3"
+      "sha256": "10d2ccc8f61aa49bad1fac13056742b64a8b53dc27e36dc388d5515edff6f025"
     },
     "internal/pages/voucher_slip_browser.go": {
       "sha256": "7d619732810e1a2e12b126a0f187e5a44c90fc15d4ce41151667c01f3faf5dc6"
@@ -1874,7 +1877,7 @@
       "sha256": "201f47fb9135eb173ce6aee03e1d7e3ca13283cacc471b926c0a24a2a6db3575"
     },
     "web/ui/pages/settings.html": {
-      "sha256": "0d5c052874e9bec559acbb08106cb9a10bbf72e1cf5bf080b8263fe856f1cea9"
+      "sha256": "0c27d48f0dc524dd8fc92410672dbb207944b8ab6c7dea215e13e186dacc7ecf"
     },
     "web/ui/pages/setup.html": {
       "sha256": "2b9a91f69e4c217912371daaf1b6811938cc2aa1e6eb7ef75bd2ac3868ce0726"
