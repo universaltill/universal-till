@@ -7840,13 +7840,32 @@ type StockLocationAdmin struct {
 	ID       string
 	Name     string
 	IsActive bool
+	// Street/Postcode/City are the optional premises address (ut-docs#7469),
+	// "" when the columns are NULL or empty.
+	Street   string
+	Postcode string
+	City     string
+}
+
+// AddressLine joins the address as "street, postcode city", leaving empty
+// parts out ("" when all are empty).
+func (l StockLocationAdmin) AddressLine() string {
+	pc := strings.TrimSpace(l.Postcode + " " + l.City)
+	var parts []string
+	if l.Street != "" {
+		parts = append(parts, l.Street)
+	}
+	if pc != "" {
+		parts = append(parts, pc)
+	}
+	return strings.Join(parts, ", ")
 }
 
 // ListStockLocationsForAdmin returns every location (active and inactive)
 // for the locations management page. ListStockLocations stays unfiltered
 // and IsActive-agnostic for existing pickers/callers.
 func (r *POSRepo) ListStockLocationsForAdmin(ctx context.Context) ([]StockLocationAdmin, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT id, name, is_active FROM stock_locations ORDER BY name`)
+	rows, err := r.db.QueryContext(ctx, `SELECT id, name, is_active, COALESCE(address_street, ''), COALESCE(address_postcode, ''), COALESCE(address_city, '') FROM stock_locations ORDER BY name`)
 	if err != nil {
 		return nil, fmt.Errorf("list stock locations for admin: %w", err)
 	}
@@ -7855,7 +7874,7 @@ func (r *POSRepo) ListStockLocationsForAdmin(ctx context.Context) ([]StockLocati
 	for rows.Next() {
 		var l StockLocationAdmin
 		var active int
-		if err := rows.Scan(&l.ID, &l.Name, &active); err != nil {
+		if err := rows.Scan(&l.ID, &l.Name, &active, &l.Street, &l.Postcode, &l.City); err != nil {
 			return nil, fmt.Errorf("scan stock location admin: %w", err)
 		}
 		l.IsActive = active == 1
@@ -7866,6 +7885,23 @@ func (r *POSRepo) ListStockLocationsForAdmin(ctx context.Context) ([]StockLocati
 		return nil, fmt.Errorf("iterate stock locations for admin: %w", err)
 	}
 	return out, nil
+}
+
+// SetStockLocationAddress sets a stock location's street/postcode/city
+// (ut-docs#7469; formerly the German-register-only SetStockLocationAddressDE).
+// All three are accepted as given, including empty: no field is individually
+// required, and nothing else on the row is touched.
+func (r *POSRepo) SetStockLocationAddress(ctx context.Context, locationID, street, postcode, city string) error {
+	res, err := r.db.ExecContext(ctx,
+		`UPDATE stock_locations SET address_street = ?, address_postcode = ?, address_city = ? WHERE id = ?`,
+		street, postcode, city, locationID)
+	if err != nil {
+		return fmt.Errorf("set stock location address: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("set stock location address: %s not found", locationID)
+	}
+	return nil
 }
 
 // EnsurePaymentMethod upserts a minimal payment method to satisfy FK.

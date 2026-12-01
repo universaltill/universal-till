@@ -32,6 +32,11 @@ var (
 	reHTMLComment = regexp.MustCompile(`(?s)<!--.*?-->`)
 	reTagStart    = regexp.MustCompile(`<[A-Za-z]`)
 	reOkTpl       = regexp.MustCompile(`data-confirm-ok="\{\{\s*T\s+"([^"]+)"\s*\}\}"`)
+	// reOkPluginLabel: the one reviewed exception. A plugin table's row
+	// action (ut-docs#7468) names its own verb: its label is plugin text,
+	// already in the plugin's own locale (pluginview.Prepare), so no core
+	// key can stand in for it. Only the plugin-view table partial may use it.
+	reOkPluginLabel = regexp.MustCompile(`data-confirm-ok="\{\{ \$ra\.Label \}\}"`)
 )
 
 // hxConfirmMisses returns one "file:line: why" per hx-confirm opener in src
@@ -92,6 +97,9 @@ func hxConfirmMisses(name, src string, isGo bool, en map[string]string) []string
 			out = append(out, fmt.Sprintf("%s:%d: Go emitter must write data-confirm-ok=\"%%s\" (escaped, translated)", name, line))
 		case !isGo:
 			m := reOkTpl.FindStringSubmatch(tag)
+			if m == nil && name == "web/ui/partials/pluginview/data.html" && reOkPluginLabel.MatchString(tag) {
+				continue
+			}
 			if m == nil {
 				out = append(out, fmt.Sprintf("%s:%d: data-confirm-ok must be {{ T \"key\" }}", name, line))
 			} else if en[m[1]] == "" {

@@ -35,6 +35,12 @@ import (
 // Cache-Control: no-store, so a transient failure (e.g. one bad request
 // mid-outage) is never replayed from a cache on retry.
 func RenderError(w http.ResponseWriter, r *http.Request, status int, msgKey string, err error) {
+	RenderErrorTitled(w, r, status, "", msgKey, err)
+}
+
+// RenderErrorTitled is RenderError with its own page heading: headingKey ""
+// keeps the generic one ("Something went wrong", or "Not allowed" on a 403).
+func RenderErrorTitled(w http.ResponseWriter, r *http.Request, status int, headingKey, msgKey string, err error) {
 	if err != nil {
 		if status >= http.StatusInternalServerError {
 			logging.L().Errorf("[page-error] %s %s %d: %v", r.Method, r.URL.Path, status, err)
@@ -73,10 +79,14 @@ func RenderError(w http.ResponseWriter, r *http.Request, status int, msgKey stri
 		"Message": T(locale, msgKey),
 		// ut-docs#3079: permission refusals get their own heading.
 		"Forbidden": status == http.StatusForbidden,
+		"Heading":   "",
 		// ut-docs#2362: without this the error page carries no theme
 		// stylesheet and, via the shellsig template func, a shell
 		// signature that never matches a themed till's other pages.
 		"theme": currentThemeVal(),
+	}
+	if headingKey != "" {
+		data["Heading"] = T(locale, headingKey)
 	}
 	if rerr := t.ExecuteTemplate(w, "base", data); rerr != nil {
 		// Status/headers are already written — nothing more to send the
