@@ -1152,6 +1152,13 @@
            (ut-docs#3079). Same hx-preserve + innerHTML pattern as
            #sb-main-till-mount. Never a modal, never a sale gate. */}}
       {{ if allowed "settings" }}<span id="sb-subscription-mount" hx-preserve hx-get="/ui/subscription-chip" hx-trigger="load, every 60s, ut-subscription-changed from:body"></span>{{ end }}
+      {{/* ut-docs#7452 (ADR-0162 §5): "N offline changes replaced" chip — the
+           cloud's row replaced this till's uploaded catalogue edits. Filled
+           by GET /ui/catalog-sync-chip on load and every 60 s; empty body
+           unless the till holds a count (hidden after 7 days or ✕). Managers
+           only, same hx-preserve + innerHTML pattern as
+           #sb-subscription-mount. Never a modal, never a sale gate. */}}
+      {{ if allowed "settings" }}<span id="sb-catalog-sync-mount" hx-preserve hx-get="/ui/catalog-sync-chip" hx-trigger="load, every 60s"></span>{{ end }}
       {{/* ut-docs#3079: the three admin links below (/settings#registration,
            /plugins) render only for a viewer who can open their target —
            `allowed` is bound per request (httpx.withHelpHref) to the same

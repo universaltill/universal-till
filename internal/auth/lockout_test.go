@@ -177,3 +177,22 @@ func TestLockoutHoldsUnderConcurrentGuesses(t *testing.T) {
 		t.Fatalf("%d concurrent guesses were checked, want at most %d", invalid, maxFailedAttempts)
 	}
 }
+
+// ut-docs#7600: "that PIN is taken" answers whether a PIN belongs to someone
+// else, so each such answer is a guess and feeds the same lockout.
+func TestChangeOwnPIN_TakenCountsAsFailedAttempt(t *testing.T) {
+	db := openAuthTestDB(t)
+	seedOperator(t, db, "alice", "cashier", "1122")
+	seedOperator(t, db, "bob", "manager", "4057")
+	svc := NewService(db)
+	svc.now = (&fakeClock{t: time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)}).now
+	ctx := context.Background()
+	for i := range maxFailedAttempts {
+		if err := svc.ChangeOwnPIN(ctx, "alice", "1122", "4057"); err != ErrPINTaken {
+			t.Fatalf("taken guess %d: err = %v, want ErrPINTaken", i, err)
+		}
+	}
+	if err := svc.ChangeOwnPIN(ctx, "alice", "1122", "2468"); err != ErrLockedOut {
+		t.Fatalf("after %d taken answers: err = %v, want ErrLockedOut", maxFailedAttempts, err)
+	}
+}

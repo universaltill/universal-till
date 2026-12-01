@@ -78,13 +78,13 @@ func printDueDeliveryTickets(ctx context.Context, d *common.Deps, now time.Time)
 	}
 }
 
-// reprintDeliveryTicket prints an order's ticket again on staff request
-// (main till only, any role: kitchen work). It reports whether every target
-// printed and updates the order's failure flag either way.
 // errDeliveryNotInKitchen: a reprint of an order not accepted, preparing or
 // ready (or expired by the platform).
 var errDeliveryNotInKitchen = errors.New("delivery order is not in the kitchen")
 
+// reprintDeliveryTicket prints an order's ticket again on staff request
+// (main till only, any role: kitchen work). It reports whether every target
+// printed and updates the order's failure flag either way.
 func reprintDeliveryTicket(ctx context.Context, d *common.Deps, id, actorID string) (bool, error) {
 	if _, err := data.EraseExpiredDeliveryNotesNow(ctx, d.Db); err != nil {
 		logging.L().Warnf("delivery tickets: note erasure failed: %v", err)

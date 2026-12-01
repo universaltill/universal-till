@@ -42,7 +42,7 @@ import (
 // replaces this till's database (the restart button, and the next start).
 //
 // Only a till that is joined to a main till (sync.primary_url set) does
-// this: the journal past its push cursor is by definition not on any main
+// this: the journal not yet accepted by a main till is by definition not on any main
 // till. A standalone till's sales are its own history; its first join keeps
 // today's explicit "replace this till's sales" confirm.
 //
@@ -94,14 +94,18 @@ func rejoinUnsentDayCloses(ctx context.Context, d *common.Deps) (int, error) {
 	return data.NewPOSRepo(d.Db).CountUnackedReportArchives(ctx)
 }
 
-// replayUnsentJournal sends this till's journal past its push cursors to the
+// replayUnsentJournal sends this till's journal not yet accepted by its main till to the
 // main till at base, authenticated with the bearer that main till has just
-// issued. sinceSale overrides the sales cursor ("" = the stored push
-// cursor). It stops at the first refusal; what was sent before stays sent
-// (the apply is idempotent, so a retried join sends it again harmlessly).
+// issued. Sales are selected by "not yet accepted" (sales_pushed marker,
+// ut-docs#7596), never by a wall-clock cursor. It never marks a sale pushed:
+// a join that fails after the replay keeps this database and its old main
+// till, which never got the sales. On success the join snapshot replaces the
+// database (the replayed sales are in it, and ApplyReplicaIdentity marks the
+// own sales it holds). It stops at the first refusal; the apply is idempotent,
+// so a retried join sends what was sent before again harmlessly.
 // registerID is the register the main till provisioned for this till (see the
 // restored-copy note above).
-func replayUnsentJournal(ctx context.Context, d *common.Deps, client *http.Client, base, bearer, sinceSale, registerID string) (rejoinReplay, error) {
+func replayUnsentJournal(ctx context.Context, d *common.Deps, client *http.Client, base, bearer, registerID string) (rejoinReplay, error) {
 	var out rejoinReplay
 	copyPrefix, copySince := enroll.RestoredCopyMarks(ctx, d.Settings)
 	// madeByCopy reports whether a time-keyed entry was made after the
@@ -115,15 +119,10 @@ func replayUnsentJournal(ctx context.Context, d *common.Deps, client *http.Clien
 		return err == nil && !at.Before(since)
 	}
 	repo := data.NewPOSRepo(d.Db)
-	cursor := sinceSale
-	if cursor == "" {
-		cursor, _, _ = d.Settings.Get(ctx, "sync.push_cursor")
-	}
-	afterAt, afterID := parseSalesPushCursor(cursor)
 	// Every unsent receipt at once, then batches of the list: paging by
 	// created_at alone would skip sales sharing an instant across a batch
 	// edge.
-	receipts, err := repo.LocalSalesSince(ctx, afterAt, afterID, 1<<30)
+	receipts, err := repo.UnpushedLocalSales(ctx, 1<<30)
 	if err != nil {
 		return out, err
 	}
@@ -157,7 +156,7 @@ func replayUnsentJournal(ctx context.Context, d *common.Deps, client *http.Clien
 
 	// No-sale opens and cleared baskets page by (created_at, id), exactly
 	// like their push steps.
-	afterAt, afterID = parseNoSalePushCursor(settingTrim(ctx, d, noSalePushCursorKey))
+	afterAt, afterID := parseNoSalePushCursor(settingTrim(ctx, d, noSalePushCursorKey))
 	for {
 		events, err := repo.LocalNoSaleEventsSince(ctx, afterAt, afterID, noSalePushBatch)
 		if err != nil {
@@ -265,10 +264,10 @@ func postJournal(ctx context.Context, client *http.Client, url, bearer string, b
 	return nil
 }
 
-// countUnsentSales is the number of this till's sales past its push cursor
-// (the refusal message names it).
+// countUnsentSales is the number of this till's sales not yet accepted by its
+// main till (the refusal message names it).
 func countUnsentSales(ctx context.Context, d *common.Deps) int {
-	n, err := countQueuedSales(ctx, data.NewPOSRepo(d.Db), settingTrim(ctx, d, "sync.push_cursor"))
+	n, err := countQueuedSales(ctx, data.NewPOSRepo(d.Db))
 	if err != nil {
 		logging.L().Warnf("re-join: count unsent sales: %v", err)
 	}
@@ -278,7 +277,7 @@ func countUnsentSales(ctx context.Context, d *common.Deps) int {
 // replayStagedJoin is the last chance for a sale rung after a join was
 // staged (ut-docs#5058 UT-5): the restart that applies the staged copy may
 // come minutes or hours later (the manager's Restart now, or on Windows the
-// next start). It sends this till's journal past its push cursor to the main
+// next start). It sends this till's journal not yet accepted by its main
 // till named in the staged identity, with the bearer that main till issued.
 // Nothing staged → nil. The apply on the main till is idempotent, so what an
 // earlier pass sent is skipped there.
@@ -309,7 +308,7 @@ func replayStagedJoin(ctx context.Context, d *common.Deps, dbPath string) (rejoi
 		}
 		base, client = tlsBase, lantls.NewPinnedClient(60*time.Second, id.PrimaryCertPin).Client
 	}
-	return replayUnsentJournal(ctx, d, client, base, id.Bearer, "", id.RegisterID)
+	return replayUnsentJournal(ctx, d, client, base, id.Bearer, id.RegisterID)
 }
 
 // ReplayStagedJoinAtStart runs replayStagedJoin on the database about to be

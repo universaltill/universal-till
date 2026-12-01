@@ -121,6 +121,8 @@ func RedactedJoinSnapshot(db *sql.DB, dbPath string) (string, func(), error) {
 			// ut-docs#7098: the register<->device links are the main till's
 			// own (ADR-0086); other tills' device ids never cross the LAN.
 			`DELETE FROM register_devices`,
+			// ut-docs#7596: which sales the main till accepted is per-till bookkeeping.
+			`DELETE FROM sales_pushed`,
 			`DELETE FROM card_readers WHERE source = 'paired'`,
 		} {
 			if _, execErr = cdb.Exec(q); execErr != nil {
