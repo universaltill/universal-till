@@ -1,0 +1,21 @@
+{{/* ut-docs#7452 (ADR-0162 §5): "N offline changes replaced" chip, rendered
+     by GET /ui/catalog-sync-chip (catalog_sync_chip.go) into base.html's
+     #sb-catalog-sync-mount — only for a viewer who can open Settings, only
+     while the till holds a count of uploaded changes the cloud's row
+     replaced (hidden 7 days after the latest, or once dismissed). Words
+     first, with a ⚠ glyph, so the meaning is never carried by colour alone;
+     the explanation is in title="" and in the help topic it links to (a
+     tooltip has no hover on a touchscreen). One pill, like the what's-new
+     chip: link + ✕. Own classes — never .sb-subscription (e2e selectors).
+     No role="alert": the 60 s poll must not be re-announced. The link only
+     opens help; only ✕ (POST, no confirm, no modal) clears the count, and only
+     if no newer conflict arrived since this chip was drawn (hx-vals last_at). */}}
+<span class="sb-item sb-catalog-conflicts" data-testid="sb-catalog-conflicts">
+  <a href="/help/catalog" title="{{ T "status.catalog_conflicts.title" }}">
+    <span class="sb-catalog-conflicts-ico" aria-hidden="true">⚠</span>
+    <span class="sb-catalog-conflicts-text">{{ TM "status.catalog_conflicts.replaced_plural" "count" .count }}</span>
+  </a>
+  <button type="button" class="sb-catalog-conflicts-dismiss" data-testid="sb-catalog-conflicts-dismiss"
+          hx-post="/api/catalog-sync-chip/dismiss" hx-vals='{{ jsonVals "last_at" .last_at }}' hx-target="#sb-catalog-sync-mount" hx-swap="innerHTML"
+          title="{{ T "status.catalog_conflicts.dismiss" }}" aria-label="{{ T "status.catalog_conflicts.dismiss" }}"><span class="btn-ico" aria-hidden="true">{{ icon "x" }}</span></button>
+</span>

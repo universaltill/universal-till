@@ -106,6 +106,10 @@ Release notes for the till. Versions come from the release tag
 
 ### Fixed
 
+- **Create payee asked with a red button (ut-docs#7314).** In Reports >
+  Tips, the confirm for **Create payee and use** now has the normal button
+  colour; red stays for actions that remove something.
+
 - **First-run "Start selling" did nothing (ut-docs#6929, Microsoft Store
   certification 10.1.2.10).** The admin PIN step used browser validation on
   fields hidden in a later step, so a PIN that was not 4 to 8 digits blocked
