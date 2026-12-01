@@ -394,33 +394,38 @@ func TestStartAsNewStoreReportsTheApprovalKeyUnderTheNewDeviceID(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if len(fresh) != 1 {
-		t.Fatalf("approval-key reports under the new credential = %d, want 1", len(fresh))
+	// Init's report for the old identity re-reads the live identity on each
+	// attempt, so a late attempt may also go out as the new device: check
+	// every report under the new credential, never count them (review L1/L2).
+	if len(fresh) == 0 {
+		t.Fatal("no approval-key report under the new credential")
 	}
-	var body struct {
-		StoreID     string          `json:"store_id"`
-		ApprovalKey approvalKeyWire `json:"approval_key"`
-	}
-	if err := json.Unmarshal(fresh[0].body, &body); err != nil {
-		t.Fatalf("report body: %v (%s)", err, fresh[0].body)
-	}
-	if body.StoreID != "store-abc" {
-		t.Fatalf("report store_id = %q", body.StoreID)
-	}
-	k := body.ApprovalKey
-	pub, err := base64.RawURLEncoding.DecodeString(k.PublicKey)
-	if err != nil || len(pub) != ed25519.PublicKeySize || k.KID != approvalkey.KID(pub) {
-		t.Fatalf("key/kid: %v", err)
-	}
-	sig, err := base64.RawURLEncoding.DecodeString(k.Pop)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !ed25519.Verify(pub, approvalkey.PopMessage(newDevice, "store-abc", k.PublicKey), sig) {
-		t.Fatalf("the report's proof does not verify over the new device id %q", newDevice)
-	}
-	if ed25519.Verify(pub, approvalkey.PopMessage("till-dev-1", "store-abc", k.PublicKey), sig) {
-		t.Fatal("the report's proof verifies over the OLD device id")
+	for i, rep := range fresh {
+		var body struct {
+			StoreID     string          `json:"store_id"`
+			ApprovalKey approvalKeyWire `json:"approval_key"`
+		}
+		if err := json.Unmarshal(rep.body, &body); err != nil {
+			t.Fatalf("report %d body: %v (%s)", i, err, rep.body)
+		}
+		if body.StoreID != "store-abc" {
+			t.Fatalf("report %d store_id = %q", i, body.StoreID)
+		}
+		k := body.ApprovalKey
+		pub, err := base64.RawURLEncoding.DecodeString(k.PublicKey)
+		if err != nil || len(pub) != ed25519.PublicKeySize || k.KID != approvalkey.KID(pub) {
+			t.Fatalf("report %d key/kid: %v", i, err)
+		}
+		sig, err := base64.RawURLEncoding.DecodeString(k.Pop)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !ed25519.Verify(pub, approvalkey.PopMessage(newDevice, "store-abc", k.PublicKey), sig) {
+			t.Fatalf("report %d: the proof does not verify over the new device id %q", i, newDevice)
+		}
+		if ed25519.Verify(pub, approvalkey.PopMessage("till-dev-1", "store-abc", k.PublicKey), sig) {
+			t.Fatalf("report %d: the proof verifies over the OLD device id", i)
+		}
 	}
 }
 
