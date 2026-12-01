@@ -123,8 +123,10 @@ type tapSettingsView struct {
 	NoticeDetail string
 	DoneNotice   bool // the last Setup finished
 	AlreadyMsg   bool
-	StoreBuild   bool
-	Connect      tapConnect
+	// FocusTitle marks the title for focus: set only on the grant's 200 (ut-docs#126).
+	FocusTitle bool
+	StoreBuild bool
+	Connect    tapConnect
 	// OnReader: the on-reader app (ADR-0235). The page then shows the reader's
 	// settings rows (generic names; the shell holds the real targets) and
 	// leaves out the iPhone-only device step and the "How to Tap" guide.
@@ -669,6 +671,8 @@ func registerTapSettings(mux *http.ServeMux, d *common.Deps) {
 		}
 		plugins.SharedBus(d.Db).BumpGeneration()
 		c.audit(settingsActorID(r), "tap_to_pay.permissions_granted", map[string]any{"plugin_id": pluginID, "permissions": tapGrantPermissions})
-		c.renderBody(w, r, http.StatusOK, c.viewFor(r, false))
+		v := c.viewFor(r, false)
+		v.FocusTitle = true
+		c.renderBody(w, r, http.StatusOK, v)
 	})
 }

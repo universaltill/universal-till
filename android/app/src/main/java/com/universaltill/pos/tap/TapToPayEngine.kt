@@ -212,15 +212,18 @@ class TapToPayEngine(
      * [cb] gets null when the device is ready, else a reason token. Settings screens are opened by the app
      * itself from a fixed allowlist, never at a caller's request.
      */
-    fun setup(cb: (String?) -> Unit) {
+    fun setup(cb: (String?) -> Unit) = setupDetailed { r, _ -> cb(r) }
+
+    /** [setup] plus the code-shaped detail of a failed reader connect (DetailCode), else null (ut-docs#126). */
+    fun setupDetailed(cb: (reason: String?, detail: String?) -> Unit) {
         val cap = capability()
-        if (!cap.supported) return cb(cap.reason ?: "not_ready")
-        if (preparing || flow?.isLive == true) return cb("busy")
+        if (!cap.supported) return cb(cap.reason ?: "not_ready", null)
+        if (preparing || flow?.isLive == true) return cb("busy", null)
         preparing = true
 
-        fun finish(reason: String?) {
+        fun finish(reason: String?, detail: String? = null) {
             preparing = false
-            cb(reason)
+            cb(reason, detail)
         }
 
         // A step the operator just completed is trusted without waiting for the OS to catch up.
@@ -237,7 +240,7 @@ class TapToPayEngine(
                     finish("location_off")
                 }
                 "offline" in needs -> finish("offline")
-                else -> reader.ensureConnected { err -> finish(err?.let { startError(it) }) }
+                else -> reader.ensureConnected { err -> finish(err?.let { startError(it) }, if (err != null) reader.lastConnectDetail else null) }
             }
         }
 

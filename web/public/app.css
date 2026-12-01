@@ -8694,9 +8694,12 @@ body.osk-padded .stocktake-bar { inset-block-end: var(--osk-reserved-height, 17r
 /* ut-docs#6981: the status block's one button is full width; "Details for
    support" meets the 44px touch floor (no display:flex on summary: WebKit
    drops the disclosure marker). */
-.tap-settings #tap-status .tap-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block-start: .75rem; }
-.tap-settings #tap-status .tap-actions > p { flex: 1 1 100%; margin: 0; }
-.tap-settings #tap-status .tap-btn { inline-size: 100%; }
+.tap-settings > .tap-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block-start: .75rem; }
+.tap-settings > .tap-actions > p { flex: 1 1 100%; margin: 0; }
+.tap-settings > .tap-actions .tap-btn { inline-size: 100%; }
+/* ut-docs#126 (L3): the title takes focus after "Allow card taps"; themed ring, not the UA one. */
+.tap-settings #tap-settings-title:focus { outline: none; }
+.tap-settings #tap-settings-title:focus-visible { outline: 2px solid var(--focus-border); outline-offset: 2px; }
 .tap-settings .tap-details { flex: 1 1 100%; margin-block-start: .25rem; }
 .tap-settings .tap-details > summary { min-block-size: 44px; padding-block: .6rem; cursor: pointer; }
 .tap-settings .tap-details > summary:focus-visible { outline: 2px solid var(--focus-border); outline-offset: 2px; }

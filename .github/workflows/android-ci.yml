@@ -225,7 +225,13 @@ jobs:
           cd ..
           bash scripts/ci/check-android-stripe-sdk.sh present android/app/build/outputs/apk/arm64/debug/*.apk
           m="$(find android/app/build/intermediates/merged_manifests -path '*/arm64Debug/*' -name AndroidManifest.xml | sed -n 1p)"
+          [ -n "${m}" ] || { echo "no merged manifest for arm64Debug (flag on)" >&2; exit 1; }
           bash scripts/ci/guard-android-manifest-features.sh "${m}"
+          # ut-docs#126: the Tap to Pay overlay merges on top of the sideload manifest, never replaces it.
+          bash scripts/ci/check-android-sideload-install-permission.sh "${m}"
+          grep -q 'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS' "${m}" || { echo "flag-on manifest lost REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" >&2; exit 1; }
+          grep -q 'androidx.core.content.FileProvider' "${m}" || { echo "flag-on manifest lost the updates FileProvider" >&2; exit 1; }
+          grep -q 'android.permission.NFC' "${m}" || { echo "flag-on manifest lost the Tap to Pay overlay" >&2; exit 1; }
       # ut-docs#7093 / ADR-0235: the on-reader app (`reader` flavor, Stripe S710 Apps on Devices) ships dark:
       # this step only compiles it and runs its JVM tests (incl. src/testReader's FakeAppsOnDevices table), then
       # checks the merged release manifest against Stripe's permission allowlist, the SDK in its dex, the

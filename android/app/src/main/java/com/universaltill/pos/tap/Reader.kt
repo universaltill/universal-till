@@ -64,6 +64,8 @@ interface Reader {
      * keeps the bridge/foreground gate for a live flow. false for every phone reader and every existing test.
      */
     val handsOffUi: Boolean get() = false
+    /** Code-shaped detail of the last failed [ensureConnected] (see DetailCode); null when none. */
+    val lastConnectDetail: String? get() = null
 
     /** null = connected, else a start-error or reason token. */
     fun ensureConnected(cb: (String?) -> Unit)
