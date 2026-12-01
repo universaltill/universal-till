@@ -508,3 +508,62 @@ func TestPairFirstTillSendsNoRejoin(t *testing.T) {
 		t.Fatal("PairFirstTill sent a rejoin block")
 	}
 }
+
+// Reviewer fix (ut-docs#7369, ADR-0234 section 6): a till that pairs into a
+// shop under a NEW device id proves the id it held before, so the cloud can
+// release its main role, row and credential in the shop it leaves. The
+// release_old block is the rejoin proof for the OLD id (same message, signed
+// by the till's approval key); it is never sent without a usable key, and the
+// fallback after a refused rejoin carries it too.
+func TestPairAsANewDeviceCarriesTheOldDevicesReleaseProof(t *testing.T) {
+	cloud := newRejoinCloud(t, pairStep{status: http.StatusConflict, code: "rejoin_refused"}, pairStep{status: http.StatusOK})
+	kv, cfg := bootRejoin(t, cloud, false, pairOldStore)
+	if _, err := Pair(context.Background(), cfg, kv, pairCode); err != nil {
+		t.Fatalf("Pair: %v", err)
+	}
+	sent := cloud.sent()
+	if len(sent) != 2 {
+		t.Fatalf("%d /pair calls, want 2", len(sent))
+	}
+	if _, has := sent[0]["release_old"]; has {
+		t.Fatal("the same-device attempt carries release_old (it keeps the id, nothing is left behind)")
+	}
+	rel, _ := sent[1]["release_old"].(map[string]any)
+	if rel == nil {
+		t.Fatalf("the new-device pairing carries no release_old: %v", sent[1])
+	}
+	if rel["device_id"] != pairOldDev {
+		t.Fatalf("release_old.device_id = %v, want the old id %q", rel["device_id"], pairOldDev)
+	}
+	if id, _ := sent[1]["device_id"].(string); id == pairOldDev {
+		t.Fatal("the pairing itself must use the fresh id")
+	}
+	ak, _ := rel["approval_key"].(map[string]any)
+	pubB64, _ := ak["public_key"].(string)
+	sig, _ := rel["sig"].(string)
+	hash, _ := approvalkey.RejoinCodeHash(pairCode)
+	pub, err := base64.RawURLEncoding.DecodeString(pubB64)
+	if err != nil || len(pub) != ed25519.PublicKeySize {
+		t.Fatalf("release_old public key: %v", err)
+	}
+	msg, err := approvalkey.RejoinMessage(pairOldDev, pubB64, hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawSig, err := base64.RawURLEncoding.DecodeString(sig)
+	if err != nil || !ed25519.Verify(ed25519.PublicKey(pub), msg, rawSig) {
+		t.Fatal("release_old.sig does not verify over (old device id, key, code hash)")
+	}
+}
+
+func TestPairWithoutAUsableApprovalKeySendsNoReleaseProof(t *testing.T) {
+	cloud := newRejoinCloud(t)
+	kv, cfg := bootForPair(t, cloud.srv.URL, false, pairOldStore)
+	useApprovalKey(t, "")
+	if _, err := Pair(context.Background(), cfg, kv, pairCode); err != nil {
+		t.Fatalf("Pair: %v", err)
+	}
+	if _, has := cloud.sent()[0]["release_old"]; has {
+		t.Fatal("release_old sent without a usable key")
+	}
+}

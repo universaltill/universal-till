@@ -40,6 +40,38 @@ func migrateDataWith(ctx context.Context, mgr *plugindb.Manager, m *Manifest, co
 	if m.DB == nil {
 		return nil, nil
 	}
+	migs, err := loadInstallMigrations(m, codeDir)
+	if err != nil {
+		return nil, err
+	}
+	up, err := mgr.MigrateForInstall(ctx, m.ID, fromVersion, m.Version, plugindb.Options{
+		QuotaBytes: int64(m.EffectiveLimits(runtime.GOOS).StorageMB) << 20,
+		Migrations: migs,
+		KeepYears:  retentionYears(m),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("plugin %s: database migration failed, previous version kept: %w", m.ID, err)
+	}
+	// The database now matches this version: a plugin held after a backup
+	// restore (ut-docs#7238) is released, and the Reload every install ends
+	// with loads it. If a later install step fails and the migration is
+	// undone, the old code is back against the old database: so is the hold.
+	if reason, was := clearRestoreHold(m.ID); was {
+		id, undo := m.ID, up.Undo
+		up = &plugindb.Upgrade{Undo: func() error {
+			err := undo()
+			setRestoreHold(id, reason)
+			return err
+		}}
+	}
+	return up, nil
+}
+
+// loadInstallMigrations reads the migrations a manifest with a db block
+// declares from its (digest-verified) code tree: the directory name is
+// validated, no component of it may be a symlink, and the set must be
+// contiguous. m.DB must not be nil.
+func loadInstallMigrations(m *Manifest, codeDir string) ([]plugindb.Migration, error) {
 	if err := validateMigrationsDir(m.DB.Migrations); err != nil {
 		return nil, err
 	}
@@ -50,15 +82,7 @@ func migrateDataWith(ctx context.Context, mgr *plugindb.Manager, m *Manifest, co
 	if err != nil {
 		return nil, fmt.Errorf("plugin %s: load database migrations: %w", m.ID, err)
 	}
-	up, err := mgr.MigrateForInstall(ctx, m.ID, fromVersion, m.Version, plugindb.Options{
-		QuotaBytes: int64(m.EffectiveLimits(runtime.GOOS).StorageMB) << 20,
-		Migrations: migs,
-		KeepYears:  retentionYears(m),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("plugin %s: database migration failed, previous version kept: %w", m.ID, err)
-	}
-	return up, nil
+	return migs, nil
 }
 
 // restoreRemovedDataForInstall moves a plugin's soft-deleted data (database

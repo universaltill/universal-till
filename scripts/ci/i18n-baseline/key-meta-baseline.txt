@@ -482,7 +482,6 @@ catalog.sample_badge
 catalog.save_changes
 catalog.save_first_hint
 catalog.save_variant
-catalog.search_placeholder
 catalog.sku_backfill.btn
 catalog.sku_backfill.confirm_btn
 catalog.sku_backfill.eligible_count

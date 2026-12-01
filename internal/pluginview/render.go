@@ -33,6 +33,12 @@ type ViewComponent struct {
 	// table
 	Columns []ViewColumn
 	Rows    [][]ViewCell
+	// RowAction is the table's per-row button (ut-docs#7468); RowKeys and
+	// RowNames are parallel to Rows ("" key = no button on that row; the
+	// name is the button's accessible name). All empty without a row action.
+	RowAction *ViewRowAction
+	RowKeys   []string
+	RowNames  []string
 	// list
 	Items []string
 	// empty_state
@@ -71,6 +77,10 @@ type ViewComponent struct {
 	// chat (ut-docs#4132)
 	Chat *ViewChat
 }
+
+// ViewRowAction is a table's row button as drawn. Confirm "" = no
+// confirmation step; a danger action always has one.
+type ViewRowAction struct{ Action, Label, Style, Confirm string }
 
 // ViewConfirm is core's confirm card for one AI-agent proposal: every
 // string comes from core (the action's translated name, the formatted
@@ -207,6 +217,29 @@ func (d *Document) Prepare(locale string) View {
 				}
 				vc.Rows = append(vc.Rows, r)
 			}
+			if ra := c.Table.RowAction; ra != nil {
+				vc.RowAction = &ViewRowAction{Action: ra.Action, Label: t(ra.Label), Style: ra.Style}
+				if ra.Confirm != nil {
+					vc.RowAction.Confirm = t(*ra.Confirm)
+				}
+				nameFmt := httpx.T(locale, "plugin.view.row_action_name")
+				for i, k := range c.Table.RowKeys {
+					key, name := "", ""
+					if k != nil {
+						key, name = *k, vc.RowAction.Label
+						// "<label>: <first text cell>", so twelve identical
+						// buttons are told apart by a screen reader.
+						for _, cl := range vc.Rows[i] {
+							if cl.Kind == "text" && cl.Value != "" {
+								name = fmt.Sprintf(nameFmt, vc.RowAction.Label, cl.Value)
+								break
+							}
+						}
+					}
+					vc.RowKeys = append(vc.RowKeys, key)
+					vc.RowNames = append(vc.RowNames, name)
+				}
+			}
 		case "list":
 			for _, it := range c.List.Items {
 				vc.Items = append(vc.Items, t(it))
@@ -275,7 +308,7 @@ func prepareField(f Field, t func(Text) string) ViewField {
 	vf := ViewField{Name: f.Name, Label: t(f.Label), Kind: f.Kind, Required: f.Required}
 	hasValue := len(f.Value) > 0 && string(f.Value) != "null"
 	switch f.Kind {
-	case "text", "number", "select":
+	case "text", "number", "select", "date":
 		if hasValue {
 			_ = json.Unmarshal(f.Value, &vf.Value)
 		}
@@ -338,7 +371,7 @@ func refillField(f *ViewField, posted map[string][]string) {
 	switch f.Kind {
 	case "toggle":
 		f.Checked = val == "true"
-	case "text", "number", "money":
+	case "text", "number", "money", "date":
 		if ok {
 			f.Value = val
 		}
