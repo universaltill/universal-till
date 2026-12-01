@@ -1,6 +1,6 @@
 {{ define "content" }}
 <div class="page-head">
-  <h1>{{ T "tap.settings.title" }} {{ helpLink "tap-to-pay" }}</h1>
+  <h1>{{ if onreader }}{{ T "reader.settings.title" }}{{ else }}{{ T "tap.settings.title" }}{{ end }} {{ if onreader }}{{ helpLink "card-readers" }}{{ else }}{{ helpLink "tap-to-pay" }}{{ end }}</h1>
 </div>
 {{ template "tap_settings_body.html" .tap }}
 {{ end }}

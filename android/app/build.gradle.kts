@@ -107,6 +107,14 @@ require(apkSignerPinsOverride != null || apkSignerPins.isNotEmpty()) {
 val installChannelProp = (project.findProperty("installChannel") as String?) ?: "sideload"
 val installChannel = if (installChannelProp in listOf("sideload", "play", "appstore", "direct")) installChannelProp else "appstore"
 
+// ut-docs#7093 / ADR-0235: the `reader` flavor (on-reader app) EXISTS only when this invocation asks for it: a task
+// naming it (assembleReaderDebug, testReaderDebugUnitTest, assembleReaderRelease...) or -PreaderApp=true (IDE sync).
+// Same condition as settings.gradle.kts's Kotlin 2.3.21 bump (Stripe Terminal 6.0.0 metadata), so every shipped build
+// keeps Kotlin 2.0.21 and has no reader variant at all.
+val readerBuild =
+    (project.findProperty("readerApp") as String?) == "true" ||
+        gradle.startParameter.taskNames.any { Regex("Reader(Debug|Release)").containsMatchIn(it) }
+
 // Review S7: a Play build (any assemble/bundle/publish task naming "Play", e.g.
 // bundlePlayRelease) and ANY bundle* task (an AAB only goes to a store; early
 // review F4: bundleUniversalRelease would ship "sideload") must carry -PinstallChannel=play, otherwise it would ship
@@ -123,6 +131,27 @@ gradle.taskGraph.whenReady {
     }
     if (strayBundle != null) {
         throw GradleException("Task ${strayBundle.name} builds an .aab outside the play flavor; only bundlePlayRelease is allowed (ADR-0194 §2.4).")
+    }
+    // ADR-0235 D3: the `reader` channel is hard-wired in its flavor block, never a -PinstallChannel value, and an
+    // AAB is not a Stripe artefact: the stray-bundle check above already refuses bundle*Release for it.
+    if (installChannelProp == "reader") {
+        throw GradleException("-PinstallChannel=reader is not allowed: the reader flavor hard-wires its own channel (ADR-0235 D3).")
+    }
+    allTasks.firstOrNull { it.project == project && Regex("^bundleReader(Debug|Release)$").matches(it.name) }?.let {
+        throw GradleException("Task ${it.name}: an .aab is not a Stripe artefact; the reader ships as an APK only (ADR-0235).")
+    }
+    // ADR-0235 D1/D10 (review R5): a reader invocation compiles the WHOLE build with Kotlin 2.3.21
+    // (settings.gradle.kts). It must never also build or test a shipped flavor, e.g. `assembleRelease -PreaderApp=true`
+    // or `assembleArm64Release assembleReaderRelease`: that artefact would not be the 2.0.21 build CI proves.
+    if (readerBuild) {
+        allTasks.firstOrNull {
+            it.project == project && Regex("(Arm64|Armv7|Universal|Play)(Debug|Release)").containsMatchIn(it.name)
+        }?.let {
+            throw GradleException(
+                "Task ${it.name} belongs to a shipped flavor, but this invocation is a reader build (Kotlin 2.3.21). " +
+                    "Build the reader flavor in its own invocation, e.g. ./gradlew assembleReaderRelease (ADR-0235).",
+            )
+        }
     }
     if (playTask != null && installChannel != "play") {
         throw GradleException("Task ${playTask.name} builds for Google Play but installChannel is '$installChannel' (from -PinstallChannel). Pass -PinstallChannel=play (ADR-0194 §2.3).")
@@ -165,6 +194,9 @@ android {
         versionName = (project.findProperty("versionName") as String?) ?: "0.1.0-dev"
         buildConfigField("boolean", "READER_MODE_ENABLED", "$readerMode")
         manifestPlaceholders["readerModeEnabled"] = "$readerMode"
+        // ut-docs#7093 / ADR-0235 D1: the on-reader app (Stripe S710, Apps on Devices). true ONLY in the `reader`
+        // flavor; every flavor block below also sets it explicitly, never from a Gradle property.
+        buildConfigField("boolean", "ON_READER_APP", "false")
         // ut-docs#3466: runs src/androidTest (connectedArm64DebugAndroidTest,
         // on a device or emulator — not part of android-ci.yml's compile-only
         // assemble gate).
@@ -226,6 +258,7 @@ android {
             buildConfigField("String", "UPDATE_APK_URL", "\"$updateApkUrlArm64\"")
             buildConfigField("boolean", "UPDATE_UNIVERSAL", "false")
             buildConfigField("boolean", "TAP_TO_PAY_ENABLED", "$tapToPay")
+            buildConfigField("boolean", "ON_READER_APP", "false")
         }
         create("armv7") {
             dimension = "abi"
@@ -236,6 +269,7 @@ android {
             buildConfigField("boolean", "UPDATE_UNIVERSAL", "false")
             // Hard-coded: -PtapToPay is ignored here (armv7 and Android < 13).
             buildConfigField("boolean", "TAP_TO_PAY_ENABLED", "false")
+            buildConfigField("boolean", "ON_READER_APP", "false")
         }
         create("universal") {
             dimension = "abi"
@@ -246,6 +280,7 @@ android {
             buildConfigField("boolean", "UPDATE_UNIVERSAL", "true")
             // Hard-coded false on purpose: universal carries armv7 and cannot ship the arm-only SDK path.
             buildConfigField("boolean", "TAP_TO_PAY_ENABLED", "false")
+            buildConfigField("boolean", "ON_READER_APP", "false")
         }
         // ADR-0194 / ut-docs#6409: the Google Play bundle (bundlePlayRelease).
         // versionCode base*10+5 (universal 0, armv7 1, arm64 2, play 5) keeps
@@ -270,7 +305,31 @@ android {
             buildConfigField("boolean", "UPDATE_UNIVERSAL", "false")
             // #3048: Tap to Pay is dark on Play too (the stub, no Stripe SDK).
             buildConfigField("boolean", "TAP_TO_PAY_ENABLED", "false")
+            buildConfigField("boolean", "ON_READER_APP", "false")
             signingConfigs.findByName("upload")?.let { signingConfig = it }
+        }
+        // ut-docs#7093 / ADR-0235: the on-reader app for the Stripe S710 (Apps on Devices). Default OFF in the sense
+        // that nothing publishes it: release.yml never names it (scripts/ci/guard-android-reader-flag.sh), Stripe
+        // deploys it from their Dashboard. Own application id (never installs over a shop tablet), channel hard-wired
+        // "reader" (never -PinstallChannel), arm64 only, minSdk 29 for this flavor ONLY, versionCode base*10+6.
+        // No self-update code, no update URL, no signer pin: src/sideload is NOT added (src/play stand-in instead).
+        // Everything that needs the real device is blocked:env (android/README.md "On-reader app").
+        if (readerBuild) create("reader") {
+            dimension = "abi"
+            applicationIdSuffix = ".reader"
+            // Per-flavor override: the global minSdk (24) stays for every other flavor (ADR-0235 D9).
+            minSdk = 29
+            ndk { abiFilters += "arm64-v8a" }
+            versionCode = baseVersionCode * 10 + 6
+            buildConfigField("String", "INSTALL_CHANNEL", "\"reader\"")
+            buildConfigField("String", "UPDATE_APK_URL", "\"\"")
+            buildConfigField("boolean", "UPDATE_UNIVERSAL", "false")
+            // The phone Tap to Pay SDK is not on this flavor's classpath; ON_READER_APP selects the Apps on Devices engine.
+            buildConfigField("boolean", "TAP_TO_PAY_ENABLED", "false")
+            buildConfigField("boolean", "ON_READER_APP", "true")
+            // #6538 phone-as-reader mode is independent and forced off here (a -PreaderMode build must not leak in).
+            buildConfigField("boolean", "READER_MODE_ENABLED", "false")
+            manifestPlaceholders["readerModeEnabled"] = "false"
         }
     }
 
@@ -306,6 +365,18 @@ android {
         getByName("play").java.srcDir("src/ttpStub/java")
         getByName("arm64").java.srcDir(if (tapToPay) "src/ttpReal/java" else "src/ttpStub/java")
         if (tapToPay) getByName("arm64").manifest.srcFile("src/ttpReal/AndroidManifest.xml")
+        // ut-docs#7093 / ADR-0235: reader = the real Apps on Devices side + the inert stand-ins it needs
+        // (play: SelfUpdateActivity, ttpStub: TapToPayPlatform); NOT src/sideload. Everyone else gets the stub twin,
+        // so no Apps on Devices class is in their dex. The reader manifest overlay is src/reader/AndroidManifest.xml
+        // (picked up by the flavor name).
+        if (readerBuild) {
+            getByName("reader") {
+                java.srcDir("src/readerReal/java")
+                java.srcDir("src/play/java")
+                java.srcDir("src/ttpStub/java")
+            }
+        }
+        for (f in listOf("arm64", "armv7", "universal", "play")) getByName(f).java.srcDir("src/readerStub/java")
     }
 
     // ut-docs#1541: compress libgojni.so inside the APK (74.5 MB -> ~35 MB per
@@ -548,6 +619,14 @@ dependencies {
     if (tapToPay) {
         add("arm64Implementation", "com.stripe:stripeterminal-taptopay:$stripeTerminalVersion")
         add("arm64Implementation", "com.stripe:stripeterminal-core:$stripeTerminalVersion")
+    }
+
+    // ut-docs#7093 / ADR-0235: Apps on Devices, `reader` flavor ONLY. Exact version, the same single constant as Tap
+    // to Pay; the per-feature artifacts, never the top-level `stripeterminal` one; NO stripeterminal-taptopay here
+    // (scripts/ci/guard-android-reader-source.sh enforces all three).
+    if (readerBuild) {
+        add("readerImplementation", "com.stripe:stripeterminal-core:$stripeTerminalVersion")
+        add("readerImplementation", "com.stripe:stripeterminal-appsondevices:$stripeTerminalVersion")
     }
 
     androidTestImplementation("androidx.test:core:1.6.1")

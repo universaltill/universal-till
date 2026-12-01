@@ -9,6 +9,7 @@ import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.universaltill.pos.onreader.ReaderPolicy
 import mobile.Mobile
 
 /**
@@ -103,7 +104,9 @@ class TillService : Service() {
                 .build()
         NotificationManagerCompat.from(this).createNotificationChannel(channel)
         startForeground(NOTIFICATION_ID, buildNotification(str(R.string.status_starting)))
-        keepAwake = KeepAwake.controller(this)
+        // ut-docs#7093 / ADR-0235 D6: the reader manifest removes WAKE_LOCK / Wi-Fi / multicast permissions, so the
+        // on-reader app gets inert locks (acquiring a real one without its permission throws SecurityException).
+        keepAwake = if (ReaderPolicy.allowsWakeLock()) KeepAwake.controller(this) else KeepAwake.inertController()
         // The multicast lock follows the service (as before this branch) so a
         // satellite can still browse mDNS; wake/Wi-Fi locks wait for the LAN role.
         keepAwake.serviceStarted()
@@ -112,6 +115,26 @@ class TillService : Service() {
         // owns that decision (the Go bridge) calls setLanMode(true) after start,
         // again after every service restart.
 
+        startServer()
+    }
+
+    /** One start attempt in flight at a time (onCreate, or the on-reader error screen's Retry). */
+    @Volatile
+    private var starting = false
+
+    /**
+     * ut-docs#7093 / ADR-0235 D7: the on-reader app's start-failure screen has a Retry (boot must never be a dead end
+     * on a device with no launcher of ours to fall back to). A no-op while a start runs or once the server is up.
+     */
+    fun retryStart() {
+        if (address != null || starting) return
+        startError = null
+        updateNotification(str(R.string.status_starting))
+        startServer()
+    }
+
+    private fun startServer() {
+        starting = true
         // Start() is idempotent (mobile/mobile.go) — a service restart
         // (e.g. START_STICKY after the OS killed it under memory
         // pressure) safely re-attaches rather than double-starting.
@@ -140,13 +163,20 @@ class TillService : Service() {
                 // constant, handed to Go once BEFORE start. It decides whether
                 // plan purchase, claim link/QR and self-update exist.
                 Mobile.setInstallChannel(BuildConfig.INSTALL_CHANNEL)
-                Mobile.setBluetoothBridge(BluetoothBridgeImpl(applicationContext))
+                // ut-docs#7093 / ADR-0235 D3: on the on-reader app Go must have resolved channel `reader`, or the
+                // loopback force, the shell cookie and the LAN refusal would silently be off. Fail closed: the server
+                // is never started and the error screen shows (MainActivity's listener).
+                if (!ReaderPolicy.channelIsAcceptable(BuildConfig.ON_READER_APP, Mobile.reportedInstallChannel())) {
+                    throw IllegalStateException(READER_CHANNEL_MISMATCH)
+                }
+                // ADR-0235 D6: no Bluetooth printer bridge, no keep-awake bridge and no TSE shell on the on-reader app.
+                if (ReaderPolicy.registersBluetoothBridge()) Mobile.setBluetoothBridge(BluetoothBridgeImpl(applicationContext))
                 // ADR-0228 Decision 4: Go pushes the LAN mode to this bridge after
                 // every start and restart (in-process flips included).
-                Mobile.setKeepAwakeBridge(KeepAwakeBridgeImpl(this))
+                if (ReaderPolicy.registersKeepAwakeBridge()) Mobile.setKeepAwakeBridge(KeepAwakeBridgeImpl(this))
                 // ADR-0229 Decision 3 (Proposed, flag OFF): nothing is registered
                 // while TseShell.ENABLED is false.
-                tseShell.register()
+                if (ReaderPolicy.registersTseShell()) tseShell.register()
                 val addr = Mobile.start(filesDir.absolutePath)
                 address = addr
                 // Start() is idempotent: a service restart while Go kept running
@@ -165,6 +195,8 @@ class TillService : Service() {
                 startError = message
                 updateNotification(String.format(str(R.string.status_failed), message))
                 synchronized(listeners) { listeners.toList() }.forEach { it(null, message) }
+            } finally {
+                starting = false
             }
         }.start()
     }
@@ -228,7 +260,8 @@ class TillService : Service() {
      * MulticastLock (ut-docs#2722) is held for the service's lifetime, ON or OFF.
      */
     fun setLanMode(on: Boolean) {
-        keepAwake.setLanMode(on)
+        // ADR-0235 D5: the on-reader app has no LAN role; setLanMode(true) is refused there.
+        keepAwake.setLanMode(on && ReaderPolicy.allowsLanMode())
         // Read back: a destroyed service refuses the mode (never ON after onDestroy).
         KeepAwake.lanModeOn = keepAwake.lanModeOn
     }
@@ -274,5 +307,8 @@ class TillService : Service() {
         private const val CHANNEL_ID = "till_service"
         private const val NOTIFICATION_ID = 1
         private const val STOP_JOIN_TIMEOUT_MS = 3000L
+
+        /** The start error the on-reader app shows when Go did not resolve channel `reader` (ADR-0235 D3). */
+        const val READER_CHANNEL_MISMATCH = "reader_channel_mismatch"
     }
 }

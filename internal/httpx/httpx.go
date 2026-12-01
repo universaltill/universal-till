@@ -371,10 +371,21 @@ func (r *Renderer) Render(w http.ResponseWriter, name string, data any) error {
 // passes through here, so a cashier's 403 page still gets a correct rail.
 // The locale comes from the funcs' own locale-bound "locale" (FuncsFor);
 // DefaultLocale() when the caller built funcs without it.
+// readerHelpHref: on the on-reader app (ADR-0235, review R13) the reader's
+// card settings page lives at the Tap to Pay route, whose topic is "Tap to
+// Pay on iPhone"; the reader opens the generic card readers topic instead.
+// Every other build and every other href is unchanged.
+func readerHelpHref(href string) string {
+	if href == "/help/tap-to-pay" && buildinfo.OnReaderApp() {
+		return "/help/card-readers"
+	}
+	return href
+}
+
 func withHelpHref(funcs template.FuncMap, r *http.Request) template.FuncMap {
 	out := make(template.FuncMap, len(funcs)+4)
 	maps.Copy(out, funcs)
-	out["helpHref"] = func() string { return manual.HelpHref(r.URL.Path) }
+	out["helpHref"] = func() string { return readerHelpHref(manual.HelpHref(r.URL.Path)) }
 	out["backHref"] = func() string { return uislot.ParentOf(r.URL.Path) }
 	locale := DefaultLocale()
 	if f, ok := funcs["locale"].(func() string); ok {
@@ -592,6 +603,11 @@ func InitOSKMode(mode string) {
 }
 
 func oskModeVal() string {
+	// ADR-0235: the reader may have no OS keyboard at all, so our own is always
+	// on there and a manager cannot turn it off (else nothing could be typed).
+	if buildinfo.OnReaderApp() {
+		return "on"
+	}
 	if v, ok := oskMode.Load().(string); ok && v != "" {
 		return v
 	}
@@ -1380,6 +1396,10 @@ func FuncsFor(locale string) template.FuncMap {
 	// ut-docs#3059: app-icon initials on a picture-less phone tile.
 	funcs["initials"] = TileInitials
 	funcs["imgExists"] = imgExists
+	// ADR-0235: the on-reader app's layout switch. Decided by the install
+	// channel on the server, never by User-Agent or viewport; false on every
+	// other build, so a flag-off page renders exactly as before.
+	funcs["onreader"] = buildinfo.OnReaderApp
 	funcs["kiosk"] = func() bool {
 		if v := kioskMode.Load(); v != nil {
 			b, _ := v.(bool)

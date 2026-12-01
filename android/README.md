@@ -942,6 +942,32 @@ drop), `ReaderCloudApi` + `EnginePayments` (the SDK's connection token comes fro
 PaymentIntent is the one the main created). Frame fixtures are shared with Go: `internal/fleetlink/testdata/reader_*.json`.
 The bearer and pin live in the Android Keystore (AES-GCM); no card data is read, stored or logged (ADR-0127).
 
+## On-reader app: the till on the Stripe Reader S700/S710 (ut-docs#7093, ADR-0235, dark)
+
+A separate flavor `reader` (package `com.universaltill.pos.reader`, debug `...reader.sbs`; arm64, minSdk 29,
+versionCode base*10+6, channel hard-wired `reader`). It is deployed by Stripe's Dashboard (Apps on Devices), never by
+`release.yml` (`scripts/ci/guard-android-reader-flag.sh`; publishing needs `android/reader-release-approved.txt`).
+
+- The flavor exists only when the Gradle invocation names a reader task (`assembleReaderDebug`, `testReaderDebugUnitTest`,
+  `assembleReaderRelease`) or passes `-PreaderApp=true` (IDE sync). Only then does `settings.gradle.kts` lift Kotlin to
+  2.3.21 (Stripe Terminal 6.0.0 metadata, as for `-PtapToPay=true`); every shipped build keeps 2.0.21 and has no reader
+  variant.
+- Payment: `onreader/AppsOnDevicesReader` (a `Reader` with `handsOffUi = true`) over the `AppsOnDevicesClient` seam; the
+  only SDK file is `src/readerReal/.../StripeAppsOnDevicesClient.kt` (+ `ReaderApplication`). Same engine, flow, decision
+  table (`tap/IntentDecision`) and devicepay bridge as Tap to Pay. The bridge stays registered while the Stripe Reader app
+  is in front (ADR-0235 D7); a stop with no live payment still refuses `not_foreground`.
+- Shell: `onreader/OnReaderShell` installs Go's per-process `ut_shell` cookie before the first load, intercepts
+  `/reader/open/<name>` (Go checks the manager, then one of four fixed `stripe://settings/...` constants opens), pings
+  `window.utReaderResume()` on start, and Back never leaves the app. `onreader/ReaderPolicy` switches off what the reader
+  manifest no longer permits (wake/Wi-Fi/multicast locks, LAN mode, camera/mic, notification prompt, kiosk pinning,
+  Bluetooth, TSE shell). A start failure (including Go not reporting channel `reader`) shows "tap to try again".
+- Tests: `./gradlew assembleReaderDebug testReaderDebugUnitTest` (JVM: `src/testReader` FakeAppsOnDevices decision table,
+  `src/test/.../tap/HandoffGateTest`, `src/test/.../onreader/OnReaderPureTest`). CI also runs
+  `check-android-reader-manifest.sh` (Stripe permission allowlist `app/reader-permission-allowlist.txt`),
+  `check-android-stripe-sdk.sh present-reader` and `check-android-apk-size.sh`.
+- Not proven without the DevKit (blocked:env): everything the SDK, the Stripe Reader app and the S710 OS do; the owner
+  checklist is the #7093 test sheet.
+
 ## Not yet done
 
 - Screen recording in the bug-report panel on Android (MediaProjection)

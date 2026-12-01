@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/paths"
 )
 
@@ -126,7 +127,9 @@ func Effective(dir string, db func() string) bool {
 // registered database reader. OFF when the Android rules are not enabled or
 // no reader is registered.
 func EffectiveNow() bool {
-	if !Enabled() {
+	// ADR-0235: the on-reader app has no LAN role; no marker or database value
+	// can turn it on.
+	if buildinfo.OnReaderApp() || !Enabled() {
 		return false
 	}
 	f := dbValue.Load()

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"net/http"
 
 	"github.com/universaltill/universal-till/internal/cardreaders"
@@ -91,6 +92,12 @@ func methodManaged(ctx context.Context, d *common.Deps, pluginID, method string)
 // kiosk or a satellite).
 func readerEligible(c data.CardReader, source string) bool {
 	if !data.ValidCardReaderPair(c.Kind, c.Transport) {
+		return false
+	}
+	// ADR-0235 Decision 2: the on-reader app takes cards on its own built-in
+	// reader only (the existing tap_to_pay row); a cloud, phone, sdk or
+	// external row, however it got there, is never offered.
+	if buildinfo.OnReaderApp() && c.Kind != data.CardReaderKindTapToPay {
 		return false
 	}
 	if c.Source == relayedSource {

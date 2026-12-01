@@ -38,6 +38,7 @@ import (
 	"github.com/universaltill/universal-till/internal/readerlink"
 	"github.com/universaltill/universal-till/internal/releasenotes"
 	"github.com/universaltill/universal-till/internal/settings"
+	"github.com/universaltill/universal-till/internal/shellguard"
 	"github.com/universaltill/universal-till/internal/ui"
 	"github.com/universaltill/universal-till/internal/uislot"
 	"github.com/universaltill/universal-till/web/locales"
@@ -753,6 +754,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerPermissionSettings(mux, dp) // super_admin-only role→action grant matrix editor (ut-docs#556)
 	registerCardReaders(mux, dp)        // ut-docs#6566: per-till card reader registry: picker + manager page
 	registerTapPay(mux, dp)             // ut-docs#6455: tap payment Check again + manager resolve
+	registerReaderApp(mux, dp)          // ADR-0235: on-reader cancel + open-settings
 	registerTapAttention(mux, dp)       // ut-docs#6795: tap attempts left open by a restart / New sale / park
 	registerLegAttention(mux, dp)       // ut-docs#6653: payment legs needing attention: list, Retry, Resolve
 	registerLocations(mux, dp)
@@ -803,6 +805,10 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 		}
 		lanWrap = func(h http.Handler) http.Handler { return languard.New(h, allow) }
 	}
+	// On-reader app (ADR-0235): every loopback request also needs the
+	// per-process shell cookie. A pass-through on every other channel.
+	lanInner := lanWrap
+	lanWrap = func(h http.Handler) http.Handler { return shellguard.Middleware(lanInner(h)) }
 	if authDisabled {
 		log.Warnf("UT_AUTH=off — operator login disabled")
 		return recoverMiddleware(cspWrap(lanWrap(demoWrap(boosted)))), dp

@@ -58,6 +58,13 @@ sealed class ConfirmOutcome {
  * on ONE thread (the adapter posts to main), so the flow has no locks.
  */
 interface Reader {
+    /**
+     * ut-docs#7093 / ADR-0235 D7: true when the card UI is a separate app that takes the screen during a payment
+     * (the Stripe Reader app on the S710). Then the Activity is stopped mid-payment on purpose, and the engine
+     * keeps the bridge/foreground gate for a live flow. false for every phone reader and every existing test.
+     */
+    val handsOffUi: Boolean get() = false
+
     /** null = connected, else a start-error or reason token. */
     fun ensureConnected(cb: (String?) -> Unit)
 

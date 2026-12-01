@@ -205,6 +205,14 @@ jobs:
             bash scripts/ci/guard-android-manifest-features.sh "${m}" shipped
             bash scripts/ci/check-android-sideload-install-permission.sh "${m}"
           done
+          # ut-docs#7093 / ADR-0235 D10: the shipped flavors' merged manifests (permissions, features, components)
+          # equal the goldens taken from main before the reader flavor landed. Checked here, before the Tap to Pay
+          # build below overwrites the arm64Debug manifest.
+          for v in arm64Debug universalDebug armv7Debug playRelease; do
+            m="$(find android/app/build/intermediates/merged_manifests -path "*/${v}/*" -name AndroidManifest.xml | sed -n 1p)"
+            [ -n "${m}" ] || { echo "no merged manifest for ${v}" >&2; exit 1; }
+            bash scripts/ci/check-android-flavor-golden.sh check "${m}" "android/app/golden/${v}-manifest.txt"
+          done
       - name: Tap to Pay real adapter compiles and tests pass with the flag on (#3048)
         if: steps.filter.outputs.match == 'true'
         # Compile and JVM tests only: this step never builds a release, signs or uploads.
@@ -218,3 +226,23 @@ jobs:
           bash scripts/ci/check-android-stripe-sdk.sh present android/app/build/outputs/apk/arm64/debug/*.apk
           m="$(find android/app/build/intermediates/merged_manifests -path '*/arm64Debug/*' -name AndroidManifest.xml | sed -n 1p)"
           bash scripts/ci/guard-android-manifest-features.sh "${m}"
+      # ut-docs#7093 / ADR-0235: the on-reader app (`reader` flavor, Stripe S710 Apps on Devices) ships dark:
+      # this step only compiles it and runs its JVM tests (incl. src/testReader's FakeAppsOnDevices table), then
+      # checks the merged release manifest against Stripe's permission allowlist, the SDK in its dex, the
+      # ON_READER_APP constant per variant and the APK size. It never signs, uploads or publishes
+      # (scripts/ci/guard-android-reader-flag.sh); the release APK is unsigned.
+      - name: On-reader app compiles, tests pass, manifest is on Stripe's allowlist (ut-docs#7093)
+        if: steps.filter.outputs.match == 'true'
+        run: |
+          set -euo pipefail
+          cd android
+          ./gradlew assembleReaderDebug testReaderDebugUnitTest assembleReaderRelease --no-daemon
+          cd ..
+          m="$(find android/app/build/intermediates/merged_manifests -path '*/readerRelease/*' -name AndroidManifest.xml | sed -n 1p)"
+          [ -n "${m}" ] || { echo "no merged manifest for readerRelease" >&2; exit 1; }
+          bash scripts/ci/check-android-reader-manifest.sh manifest "${m}"
+          bash scripts/ci/check-android-reader-manifest.sh buildconfig android/app/build/generated/source/buildConfig
+          bash scripts/ci/check-android-stripe-sdk.sh present-reader android/app/build/outputs/apk/reader/release/*.apk
+          for apk in android/app/build/outputs/apk/reader/release/*.apk; do
+            bash scripts/ci/check-android-apk-size.sh "${apk}" 190
+          done

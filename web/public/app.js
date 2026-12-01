@@ -2424,6 +2424,9 @@ function initOfflineOverride(updateFn){
 // the page has none. A binding whose button left the document is closed
 // first, which releases a camera left open when the cashier navigates away.
 function utSellCamera(bind){
+  // ADR-0235: the on-reader app has no camera. The server omits the markup;
+  // this also stops any binding (never a camera error overlay on a reader).
+  if (document.body && document.body.classList.contains('on-reader')) return;
   var current = null;
   function sync(){
     if (current && current.btn.isConnected) return;
@@ -2758,6 +2761,9 @@ utSellCamera(function(){
   });
   var locking = false;
   setInterval(function () {
+    // ADR-0235: while the customer pays on the reader's own screen no input
+    // reaches this page; suspend the lock and restart the count on resume.
+    if (window.__readerPaying) { last = Date.now(); return; }
     if (locking || (Date.now() - last) / 1000 <= secs) return;
     // ut-docs#2935: a display board (kitchen display, order board) is
     // watched, not touched. It keeps running; the server narrows its idle

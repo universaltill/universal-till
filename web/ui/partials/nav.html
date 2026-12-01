@@ -109,6 +109,11 @@
       <span class="nav-toggle-label">{{ T .LabelKey }}</span>
     </a>
     {{- end }}
+    {{- /* ADR-0235: the exit to the reader's own settings; the page only names the target, the shell opens it after Go confirms a manager (POST /api/reader/open-settings). */ -}}
+    {{ if onreader }}<a href="/reader/open/reader_settings" hx-boost="false" class="nav-toggle" data-testid="nav-reader-settings" data-reader-open="reader_settings">
+      <span class="nav-toggle-ico" aria-hidden="true">{{ icon "credit-card" }}</span>
+      <span class="nav-toggle-label">{{ T "reader.settings.open_reader" }}</span>
+    </a>{{ end }}
   </div>
   <div class="nav-right">
     {{/* Notices bell (ADR-0176, ut-docs#5366; UX spec: bell in the status

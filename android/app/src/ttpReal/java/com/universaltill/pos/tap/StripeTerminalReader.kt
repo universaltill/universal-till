@@ -161,28 +161,26 @@ class StripeTerminalReader(private val appContext: Context, private val cloud: C
             object : PaymentIntentCallback {
                 override fun onSuccess(paymentIntent: PaymentIntent) = onMain {
                     val id = paymentIntent.id ?: knownId
-                    val same =
-                        paymentIntent.amount == amountMinor &&
-                            paymentIntent.currency.equals(currency, ignoreCase = true) &&
-                            (session.amountMinor == null || session.amountMinor == amountMinor) &&
-                            (session.currency == null || session.currency.equals(currency, ignoreCase = true))
-                    // Same decision table as the iOS coordinator: money that moved on this key is never collected
-                    // again, never reported declined, and a mismatch on an untouched intent is a plain refusal.
-                    when (paymentIntent.status) {
-                        PaymentIntentStatus.REQUIRES_PAYMENT_METHOD ->
-                            if (same) {
-                                intents[id] = paymentIntent
-                                cb(IntentResult.Created(id))
-                            } else {
-                                cb(IntentResult.Failed("not_ready"))
-                            }
-                        PaymentIntentStatus.CANCELED -> cb(IntentResult.Failed("intent_canceled"))
-                        PaymentIntentStatus.SUCCEEDED ->
-                            if (same) cb(IntentResult.Settled(id, paymentIntent.latestChargeId, null, null))
-                            else cb(IntentResult.Unresolved(id, "amount_mismatch"))
-                        // processing, requires_capture, requires_confirmation, anything unrecognised
-                        else -> cb(IntentResult.Unresolved(id, if (same) "outcome_unknown" else "amount_mismatch"))
-                    }
+                    // The decision table is shared with the on-reader adapter (IntentDecision, ut-docs#7093).
+                    val decision =
+                        IntentDecision.fromRetrieved(
+                            knownId,
+                            paymentIntent.id,
+                            when (paymentIntent.status) {
+                                PaymentIntentStatus.REQUIRES_PAYMENT_METHOD -> IntentStatus.REQUIRES_PAYMENT_METHOD
+                                PaymentIntentStatus.CANCELED -> IntentStatus.CANCELED
+                                PaymentIntentStatus.SUCCEEDED -> IntentStatus.SUCCEEDED
+                                else -> IntentStatus.OTHER
+                            },
+                            paymentIntent.amount,
+                            paymentIntent.currency ?: "",
+                            paymentIntent.latestChargeId,
+                            session,
+                            amountMinor,
+                            currency,
+                        )
+                    if (decision is IntentResult.Created) intents[id] = paymentIntent
+                    cb(decision)
                 }
 
                 override fun onFailure(e: TerminalException) = onMain { cb(IntentResult.Unresolved(knownId, "outcome_unknown")) }

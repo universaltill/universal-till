@@ -125,6 +125,24 @@ type tapSettingsView struct {
 	AlreadyMsg   bool
 	StoreBuild   bool
 	Connect      tapConnect
+	// OnReader: the on-reader app (ADR-0235). The page then shows the reader's
+	// settings rows (generic names; the shell holds the real targets) and
+	// leaves out the iPhone-only device step and the "How to Tap" guide.
+	OnReader   bool
+	ReaderRows []readerRow
+}
+
+// readerRow is one "open the reader's own settings" button.
+type readerRow struct{ Name, LabelKey string }
+
+// readerRows is the fixed list the setup page offers a manager on the reader.
+func readerRows() []readerRow {
+	return []readerRow{
+		{"reader_settings", "reader.settings.open_reader"},
+		{"network", "reader.settings.open_wifi"},
+		{"registration", "reader.settings.open_register"},
+		{"appearance", "reader.settings.open_appearance"},
+	}
 }
 
 // tapSetupRun is the one Setup in flight (or the last one that finished).
@@ -367,7 +385,28 @@ func tapProviderPlugin(ctx context.Context, d *common.Deps, provider string) str
 // card taps (plugin_management); the page needs it to say so up front rather
 // than offer a button the POST would refuse.
 func (c *tapSettingsCtl) build(ctx context.Context, fresh, canGrant bool) tapSettingsView {
+	return c.buildFor(ctx, fresh, canGrant, canGrant)
+}
+
+// viewFor is build for a request: canGrant from plugin_management, and the
+// reader rows from "settings", the exact predicate POST
+// /api/reader/open-settings enforces (ut-docs#7093 ux round 2 R2.2 item 4).
+func (c *tapSettingsCtl) viewFor(r *http.Request, fresh bool) tapSettingsView {
+	return c.buildFor(r.Context(), fresh, canPerform(c.d, r, "plugin_management"), canPerform(c.d, r, "settings"))
+}
+
+// buildFor is build with the reader rows' permission given on its own.
+func (c *tapSettingsCtl) buildFor(ctx context.Context, fresh, canGrant, canSettings bool) tapSettingsView {
 	v := tapSettingsView{Available: tapSettingsAvailable()}
+	// ut-docs#7093 (ux round 2 R2.4): on the reader the rows are set before
+	// the no-bridge return, so a manager can reach Wi-Fi and registration
+	// exactly when the reader is not ready. Nothing else is computed then.
+	if buildinfo.OnReaderApp() {
+		v.OnReader = true
+		if canSettings {
+			v.ReaderRows = readerRows()
+		}
+	}
 	if !v.Available {
 		return v
 	}
@@ -567,7 +606,7 @@ func registerTapSettings(mux *http.ServeMux, d *common.Deps) {
 			"title":     httpx.T(locale, "page.title.tap_settings"),
 			"theme":     d.ResolvedTheme(r),
 			"menuItems": d.MenuSnapshot(),
-			"tap":       c.withConnectURL(w, r, c.build(r.Context(), true, canPerform(d, r, "plugin_management"))),
+			"tap":       c.withConnectURL(w, r, c.viewFor(r, true)),
 		})(w, r)
 	})
 
@@ -576,7 +615,7 @@ func registerTapSettings(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		// "Check status" after the owner finished on my.: read the cloud fresh.
-		c.renderBody(w, r, http.StatusOK, c.build(r.Context(), r.URL.Query().Get("check") == "1", canPerform(d, r, "plugin_management")))
+		c.renderBody(w, r, http.StatusOK, c.viewFor(r, r.URL.Query().Get("check") == "1"))
 	})
 
 	mux.HandleFunc("POST /settings/tap-to-pay/setup", func(w http.ResponseWriter, r *http.Request) {
@@ -590,11 +629,11 @@ func registerTapSettings(mux *http.ServeMux, d *common.Deps) {
 		if !tapOfferedOn(effectiveReaderSource(r.Context(), d, readerSourcePOS)) {
 			// Only the main, standalone and additional tills take Tap to Pay
 			// (ADR-0198 2, Amendment 2026-11-23): refused, no native call.
-			c.renderBody(w, r, http.StatusConflict, c.build(r.Context(), false, canPerform(d, r, "plugin_management")))
+			c.renderBody(w, r, http.StatusConflict, c.viewFor(r, false))
 			return
 		}
 		started := c.startSetup(settingsActorID(r))
-		v := c.build(r.Context(), false, canPerform(d, r, "plugin_management"))
+		v := c.viewFor(r, false)
 		v.AlreadyMsg = !started
 		c.renderBody(w, r, http.StatusOK, v)
 	})
@@ -622,7 +661,7 @@ func registerTapSettings(mux *http.ServeMux, d *common.Deps) {
 		}
 		pluginID := tapProviderPlugin(r.Context(), d, devicepay.ProviderStripe)
 		if pluginID == "" {
-			c.renderBody(w, r, http.StatusConflict, c.build(r.Context(), false, canPerform(d, r, "plugin_management")))
+			c.renderBody(w, r, http.StatusConflict, c.viewFor(r, false))
 			return
 		}
 		for _, perm := range tapGrantPermissions {
@@ -634,6 +673,6 @@ func registerTapSettings(mux *http.ServeMux, d *common.Deps) {
 		}
 		plugins.SharedBus(d.Db).BumpGeneration()
 		c.audit(settingsActorID(r), "tap_to_pay.permissions_granted", map[string]any{"plugin_id": pluginID, "permissions": tapGrantPermissions})
-		c.renderBody(w, r, http.StatusOK, c.build(r.Context(), false, canPerform(d, r, "plugin_management")))
+		c.renderBody(w, r, http.StatusOK, c.viewFor(r, false))
 	})
 }

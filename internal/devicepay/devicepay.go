@@ -145,6 +145,55 @@ func RegisteredBridge() Bridge {
 	return bridge
 }
 
+// active holds the key of the collect in flight on the registered bridge, so a
+// cashier-facing Cancel (the on-reader app's #reader-paying panel) can stop
+// it without knowing the key. At most one local collect runs at a time; the
+// map is bounded by that and every entry is removed when its last Collect
+// returns. It COUNTS the collects per key: a same-key repeat (a retry, "Check
+// again") is answered at once by the native side while the first collect is
+// still waiting for the card, and its return must not make Cancel a no-op.
+var (
+	activeMu sync.Mutex
+	active   = map[string]int{}
+)
+
+// CancelActive asks the native side to cancel every collect in flight on the
+// registered bridge (in practice one). It reports whether there was one. The
+// collect itself answers with the native verdict (cancelled, or approved or
+// pending when the card was already read): this is a request, never an
+// outcome, so the caller must not tell the cashier "cancelled" on its own.
+func CancelActive() bool {
+	b := RegisteredBridge()
+	activeMu.Lock()
+	keys := make([]string, 0, len(active))
+	for k := range active {
+		keys = append(keys, k)
+	}
+	activeMu.Unlock()
+	if b == nil || len(keys) == 0 {
+		return false
+	}
+	for _, k := range keys {
+		b.Cancel(k)
+	}
+	return true
+}
+
+func markActive(key string) func() {
+	activeMu.Lock()
+	active[key]++
+	activeMu.Unlock()
+	return func() {
+		activeMu.Lock()
+		if active[key] <= 1 {
+			delete(active, key)
+		} else {
+			active[key]--
+		}
+		activeMu.Unlock()
+	}
+}
+
 var currencyRE = regexp.MustCompile(`^[A-Za-z]{3}$`)
 
 func valid(req Request) bool {
@@ -189,6 +238,8 @@ func Collect(ctx context.Context, req Request) Result {
 	}
 
 	replies := make(chan string, 1) // buffered: a late reply never blocks the goroutine
+	done := markActive(req.IdempotencyKey)
+	defer done()
 	go func() {
 		defer logging.RecoverAndLog("devicepay collect")
 		replies <- b.Collect(string(payload))

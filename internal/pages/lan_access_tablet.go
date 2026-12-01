@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/lanaccess"
@@ -210,6 +211,10 @@ func lanAndroidApply(ctx context.Context, d *common.Deps, dir string, on bool) b
 // control. No desktop policy is installed: it opens on a pairing window and
 // on "the shop has another till", neither of which may open an Android port.
 func registerLANAccessTablet(mux *http.ServeMux, d *common.Deps, repo *data.TillsRepo) {
+	if buildinfo.OnReaderApp() {
+		registerLANAccessReader(mux, d)
+		return
+	}
 	lanaccess.SetPolicy(nil)
 	lanaccess.SetAndroidPolicy(lanAndroidAllowed(d))
 	lanandroid.SetDBValue(func() string { return lanAndroidMode(context.Background(), d) })
@@ -500,4 +505,28 @@ func rejectRemoteLANAccessWrite(key string) error {
 		return fmt.Errorf("%s is chosen at the till itself and cannot be set via a remote directive", key)
 	}
 	return nil
+}
+
+// registerLANAccessReader is the on-reader app's LAN answer (ADR-0235
+// Decision 5): there is no LAN role. No policy opens the gate, the startup
+// reconcile and the migration never run (a restored main-till backup must not
+// write the marker or lan.access = on, restart, or call setLanMode(true)), a
+// stale marker is removed, and the setting's routes answer 409 reader_build.
+// The row is not rendered: nothing in the page loads the fragment.
+func registerLANAccessReader(mux *http.ServeMux, d *common.Deps) {
+	lanaccess.SetPolicy(nil)
+	lanaccess.SetAndroidPolicy(nil)
+	lanandroid.SetDBValue(func() string { return lanandroid.ModeOff })
+	if lanandroid.MarkerOn(paths.DataDir()) {
+		_ = lanandroid.SetMarker(paths.DataDir(), false)
+	}
+	refuse := func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "reader_build", http.StatusConflict)
+	}
+	mux.HandleFunc("GET /ui/settings/lan-access", refuse)
+	mux.HandleFunc("GET /ui/settings/lan-access/keep-awake", refuse)
+	mux.HandleFunc("POST /api/settings/lan-access/battery-settings", refuse)
+	mux.HandleFunc("POST /api/settings/lan-access/notice-dismiss", refuse)
+	mux.HandleFunc("POST /api/settings/lan-access", refuse)
+
 }

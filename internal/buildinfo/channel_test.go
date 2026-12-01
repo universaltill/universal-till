@@ -12,6 +12,7 @@ func TestChannelPredicates_Table(t *testing.T) {
 		{ChannelPlay, false, false, false},
 		{ChannelAppStore, false, false, false},
 		{ChannelDirect, true, true, true},
+		{ChannelReader, false, false, false},
 	}
 	for _, c := range cases {
 		if got := c.ch.PlanPurchaseAllowed(); got != c.plan {
@@ -30,6 +31,7 @@ func TestParseChannel_UnknownFailsClosedToAppStore(t *testing.T) {
 	for in, want := range map[string]InstallChannel{
 		"sideload": ChannelSideload, "play": ChannelPlay, "appstore": ChannelAppStore, "direct": ChannelDirect,
 		"": ChannelAppStore, "Play": ChannelAppStore, "microsoft-store": ChannelAppStore, " direct": ChannelAppStore, "ios": ChannelAppStore,
+		"reader": ChannelReader, "Reader": ChannelAppStore,
 	} {
 		if got := ParseChannel(in); got != want {
 			t.Errorf("ParseChannel(%q) = %q, want %q", in, got, want)
@@ -119,5 +121,23 @@ func TestCodePluginInstallAllowed_Table(t *testing.T) {
 	}
 	if ParseChannel("bogus").CodePluginInstallAllowed() {
 		t.Error("an unknown channel must fail closed to no code plugin install")
+	}
+}
+
+func TestOnReaderApp_OnlyTheReaderChannel(t *testing.T) {
+	for _, c := range []InstallChannel{ChannelSideload, ChannelPlay, ChannelAppStore, ChannelDirect} {
+		restore := OverrideChannelForTest(c)
+		if OnReaderApp() {
+			t.Errorf("%s must not be the reader app", c)
+		}
+		restore()
+	}
+	restore := OverrideChannelForTest(ChannelReader)
+	defer restore()
+	if !OnReaderApp() {
+		t.Error("reader channel must be the reader app")
+	}
+	if !ChannelReader.CodePluginInstallAllowed() {
+		t.Error("reader keeps signed code plugins (ADR-0235)")
 	}
 }

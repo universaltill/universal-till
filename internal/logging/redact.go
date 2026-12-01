@@ -3,8 +3,35 @@ package logging
 import (
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
+
+var (
+	secretsMu sync.RWMutex
+	secrets   []string
+)
+
+// RegisterSecret makes Redact remove this exact value from every log line,
+// whatever it looks like (ADR-0235: the per-process shell cookie must never be
+// logged, even in a shape the heuristics below would not recognise). Values
+// shorter than 16 characters are ignored (too short to be a random secret and
+// too likely to blank ordinary words). The set is bounded.
+func RegisterSecret(v string) {
+	if len(v) < 16 {
+		return
+	}
+	secretsMu.Lock()
+	defer secretsMu.Unlock()
+	for _, s := range secrets {
+		if s == v {
+			return
+		}
+	}
+	if len(secrets) < 8 {
+		secrets = append(secrets, v)
+	}
+}
 
 // redactedMark replaces every secret Redact removes.
 const redactedMark = "[REDACTED]"
@@ -72,6 +99,13 @@ var (
 // replaced by [REDACTED]. UUIDs (till/store/order ids), versions, paths,
 // hosts and prose are kept — they are what makes a log diagnosable.
 func Redact(line string) string {
+	secretsMu.RLock()
+	for _, sec := range secrets {
+		if strings.Contains(line, sec) {
+			line = strings.ReplaceAll(line, sec, redactedMark)
+		}
+	}
+	secretsMu.RUnlock()
 	line = jwtRe.ReplaceAllString(line, redactedMark)
 	line = authSchemeRe.ReplaceAllString(line, "${1}${2}"+redactedMark)
 	line = urlUserinfoRe.ReplaceAllString(line, "${1}"+redactedMark+"@")

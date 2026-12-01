@@ -37,6 +37,19 @@ object KeepAwake {
         return KeepAwakeController(wrap(wake), wrap(wifi), wrap(mdns))
     }
 
+    /**
+     * ut-docs#7093 / ADR-0235 D6: the on-reader app has no WAKE_LOCK / Wi-Fi / multicast permission, so its controller
+     * holds no platform lock at all (never `newWakeLock`/`createWifiLock`; acquiring one would throw).
+     */
+    fun inertController(): KeepAwakeController {
+        val none = object : KeepAwakeController.Lock {
+            override val isHeld get() = false
+            override fun acquire() {}
+            override fun release() {}
+        }
+        return KeepAwakeController(none, none, none)
+    }
+
     private fun wrap(l: PowerManager.WakeLock?) = object : KeepAwakeController.Lock {
         override val isHeld get() = l?.isHeld == true
         override fun acquire() { l?.acquire() }

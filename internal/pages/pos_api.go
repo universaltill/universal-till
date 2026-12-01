@@ -444,6 +444,11 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	for _, p := range payments {
 		payMethodIDs = append(payMethodIDs, p.MethodID)
 	}
+	// ut-docs#7093 (ux round 2 R2.1): on the reader app no record-only card
+	// leg; a no-op on every other build.
+	if err := readerCardGate(ctx, d, payMethodIDs); err != nil {
+		return "", err
+	}
 	if err := tapOfferGate(ctx, d, readerSource, saleInput.Offline, payMethodIDs); err != nil {
 		return "", err
 	}
