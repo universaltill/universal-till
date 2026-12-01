@@ -175,3 +175,43 @@ on main). `TestMigration138AddsProgressCount` starts from 137. The
 `en/backups` topic hash (3726d663…) equals the sha256 of the unchanged
 `web/help/en/backups.md`. Every "137" in the section above means this
 migration's previous number.
+
+## Third merge (1 Dec)
+
+Merge of origin/main `c9570444f` (#2838: main-till receipts for replicas
+ut-docs#3707, per-country retention ut-docs#3708) into `9975fe261`.
+Reviewer: Opus 5.5 (merge built by the Sonnet Dev).
+
+- **Conflict `internal/data/receipts_view_repo.go`.** Ours kept: public
+  `ListReceiptViewRows(..., newestFirst bool)` with the fixed order consts;
+  main's private `listReceiptViewRows(..., desc)` and its 6-arg wrapper
+  dropped. The two ORDER BY texts are identical to main's
+  (`datetime(s.created_at), s.id` / `datetime(s.created_at) DESC, s.id DESC`);
+  WHERE, LIMIT/OFFSET and argument order are unchanged.
+- **Replica sync (#3707).** The only change to main's
+  `internal/data/sync_receipts.go` is `r.listReceiptViewRows(..., 0, maxRows+1, true)`
+  → `r.ListReceiptViewRows(..., 0, maxRows+1, true)`: same SQL, same
+  newest-first order, same `maxRows+1` cap. `sync_receipts_test.go` is
+  byte-identical to main. No other caller of the private name remains.
+- **sales.receipts.v1 without newest_first.** `argNewestFirst` defaults to 0
+  → oldest-first const, which is main's text, so unchanged vs main.
+- **core_views.go.** Auto-merge correct: `sales.receipts.v1` carries
+  `argNewestFirst`; main's `sales.receipts.main.v1` (`argOffset`,
+  `argReceiptLimit`, `runSalesReceiptsMain`) is present exactly as on main.
+- **No lost lines.** Per file, the +/- lines of `diff(merge-base, HEAD)`
+  equal those of `diff(MERGE_HEAD, index)`, and `diff(merge-base, MERGE_HEAD)`
+  equals `diff(HEAD, index)`, for every file except the three intended ones:
+  `receipts_view_repo.go`, `sync_receipts.go`, `web/help/img/manifest.json`.
+- **manifest.json.** Surface hashes regenerated (incl. main's new
+  `internal/pages/provides_resolve.go`). The working-tree copy has
+  `en/backups` = `3726d663…` = sha256 of our `web/help/en/backups.md`, and
+  `scripts/ci/run-docs-shots-guard.sh` passes on it (39 topics, 685 surface
+  files). **Finding (fix before commit):** that last edit is not staged — the
+  index still holds main's stale `b8ddfc1b…` (sha256 of main's backups.md),
+  so committing the index as-is would fail the guard in CI. Fix:
+  `git add web/help/img/manifest.json`.
+- Ran: `go build ./...` OK, `go vet ./internal/data/` OK,
+  `go test -count=1 ./internal/data/ -run 'Receipt|SyncReceipts|CoreView'`
+  OK (60 tests passed).
+
+Verdict: OK to commit once `web/help/img/manifest.json` is re-staged.
