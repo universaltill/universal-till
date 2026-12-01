@@ -943,8 +943,14 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		var originalPayments []map[string]any
 		var legRefunds []data.RefundLegRefund
 		if len(legs) < 2 {
-			// 0 or 1 legs: no choice to make, refund_leg is ignored.
+			// 0 or 1 legs: no choice to make, refund_leg is ignored. ut-docs#7591:
+			// the one leg can only take back what it has left.
 			for _, l := range legs {
+				if refundTotal.Minor() > l.Remaining {
+					common.LogAndLocalizedError(w, r, http.StatusConflict, "refund.error.payment_exhausted", "refund",
+						fmt.Errorf("refund %d exceeds what is left on payment %s (%d)", refundTotal.Minor(), l.PaymentID, l.Remaining))
+					return
+				}
 				originalPayments = append(originalPayments, refundLegEntry(l))
 			}
 		} else {
@@ -1643,8 +1649,8 @@ type refundLeg struct {
 
 // refundLegsFor returns the sale's legs of method in payment order with what
 // each has left. GET and POST both use it so the screen never offers what the
-// POST refuses (ut-docs#6648). With <2 legs it does no reads and
-// Remaining = Amount (the single-leg path is unchanged).
+// POST refuses (ut-docs#6648). With no legs it does no reads; a single leg is
+// netted like several (ut-docs#7591), so its Remaining is what it has left.
 func refundLegsFor(ctx context.Context, repo *data.POSRepo, detail data.SaleDetail, method string) ([]refundLeg, error) {
 	var legs []refundLeg
 	for _, op := range detail.Payments {
@@ -1656,7 +1662,7 @@ func refundLegsFor(ctx context.Context, repo *data.POSRepo, detail data.SaleDeta
 			})
 		}
 	}
-	if len(legs) < 2 {
+	if len(legs) == 0 {
 		return legs, nil
 	}
 	recordedByLeg, lerr := repo.RefundedByLeg(ctx, detail.ID)

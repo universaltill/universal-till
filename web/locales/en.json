@@ -2226,6 +2226,7 @@
   "refund.error.method_exhausted": "These card payments have less left to refund than this return needs, so nothing was refunded or recorded. Refund the rest by another method, or check the amount.",
   "refund.error.leg_exhausted": "That payment has less left to refund than this return needs, so nothing was refunded or recorded. Pick another payment, or All payments.",
   "refund.error.leg_unknown": "That payment choice does not match this sale, so nothing was refunded. Go back to the receipt and open Refund again.",
+  "refund.error.payment_exhausted": "That payment has less left to refund than this return needs, so nothing was refunded or recorded. Refund the rest by another method, or check the amount.",
   "refund.leg.legend": "Which payment should get the refund?",
   "refund.leg.all": "All payments, in the order they were paid",
   "refund.leg.left": "%s left to refund",
