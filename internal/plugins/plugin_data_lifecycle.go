@@ -59,10 +59,12 @@ func retentionFromTree(pluginBaseDir, id, country string) (years int, reasonKey 
 // (ut-docs#3708, ADR-0121 §8 amendment): the country's own entry, else "*",
 // else keepYears. An empty country (unset or unreadable) is not "any other
 // country": it takes keepYears, the longest, so a missing fact never shortens
-// a legal period. Core holds no country list; the map is the plugin's data.
+// a legal period. Neither is a value that is not an ISO alpha-2 code
+// ("Germany", "de-DE", "*"): it is unknown, so it takes keepYears too, never
+// "*". Core holds no country list; the map is the plugin's data.
 func resolveKeepYears(keepYears int, byCountry map[string]int, country string) int {
 	country = strings.ToUpper(strings.TrimSpace(country))
-	if country == "" || len(byCountry) == 0 {
+	if !isAlpha2(country) || len(byCountry) == 0 {
 		return keepYears
 	}
 	if y, ok := byCountry[country]; ok {
@@ -72,6 +74,11 @@ func resolveKeepYears(keepYears int, byCountry map[string]int, country string) i
 		return y
 	}
 	return keepYears
+}
+
+// isAlpha2 reports whether c is two upper-case ASCII letters.
+func isAlpha2(c string) bool {
+	return len(c) == 2 && c[0] >= 'A' && c[0] <= 'Z' && c[1] >= 'A' && c[1] <= 'Z'
 }
 
 // DeletePluginDataNow is the operator's explicit "delete data now" for an

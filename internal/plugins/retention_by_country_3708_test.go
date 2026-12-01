@@ -38,6 +38,13 @@ func TestResolveKeepYears(t *testing.T) {
 		{"padded country is normalised", 10, m, " TR ", 5},
 		{"unknown country without * takes keep_years", 10, map[string]int{"TR": 5}, "FR", 10},
 		{"empty country takes the longest, not *", 10, m, "", 10},
+		// Review 2026-12-01: a country that is not an ISO alpha-2 code is
+		// unknown, not "any other country": "Germany" must never resolve to
+		// "*" (6) for a German shop whose legal period is 10.
+		{"free-text country takes the longest, not *", 10, m, "Germany", 10},
+		{"locale-style country takes the longest", 10, m, "de-DE", 10},
+		{"digits are not a country", 10, m, "49", 10},
+		{"a literal * is not a country", 10, m, "*", 10},
 		{"no map is today's behaviour", 10, nil, "TR", 10},
 		{"empty map is today's behaviour", 10, map[string]int{}, "TR", 10},
 		{"zero for a country means none", 6, map[string]int{"GB": 0}, "GB", 0},
