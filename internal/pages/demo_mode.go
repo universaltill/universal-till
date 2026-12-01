@@ -283,7 +283,10 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/plugins/{id}/settings/{key}/options":   true,
 	"POST /api/plugins/{id}/uninstall":                true,
 	"POST /api/plugins/{id}/update":                   true,
-	"POST /plugins/restored-secrets/dismiss":          true, // writes the restore-scan marker; a demo till never restores
+
+	// Test connection makes the plugin run and reach out (ut-docs#5961).
+	"POST /api/plugins/{id}/settings/tests/{test}/run": true,
+	"POST /plugins/restored-secrets/dismiss":           true, // writes the restore-scan marker; a demo till never restores
 	// Shop type: saving it re-lays-out the menu and seeds apply-once defaults
 	// from the shop-type template (ADR-0190) — a persistent shop change a
 	// demo till never makes, so always denied (ADR-0113 §1.5).
