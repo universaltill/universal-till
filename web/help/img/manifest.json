@@ -482,7 +482,7 @@
       "sha256": "e5e8165d2b52d8b18bc92e3915381cf3cb6a5c16d8d6b2ba6a9fd432f2c5b7c3"
     },
     "internal/pages/eod_method_tax_bands.go": {
-      "sha256": "e376bffbd849c82585dc844c9146218720d8b9fd021022ca7973523ce7cbe7b9"
+      "sha256": "ac617ebd04bde55c0a88095fc9b748f70fd88697131da2e3c823181d6bf9eaa6"
     },
     "internal/pages/eod_stripe_fee_7160.go": {
       "sha256": "7a45d25138e0b457acae43424046430d5cfb5e503b876e91ff810802aed3b3a8"
@@ -545,7 +545,7 @@
       "sha256": "6513af8fb077b43d75b08e4e20fa46b6c592b16a408a43c9c3d9ebbab50bf6dd"
     },
     "internal/pages/init.go": {
-      "sha256": "57250d484d5b8634f26a02988302acc68a802f2318a9f13e8c575944e282b09c"
+      "sha256": "b86b0698a226c71e01962a6264aea84cedad3a8bd3204d813a47afea1ab81803"
     },
     "internal/pages/init_kiosk_detect.go": {
       "sha256": "be34af4a3ef986ee2d40915215e6464fe96d47e79f42382fa718ada07c4eed68"
@@ -882,6 +882,9 @@
     },
     "internal/pages/vouchers_page.go": {
       "sha256": "fafbac392d335d970c5a1e121bc881c3841787e7e54b5095c16d90eeda1168e1"
+    },
+    "internal/pages/zero_total_tender.go": {
+      "sha256": "2775e403f0f7bd1adb0daeb9a03739b22433a588e926ac6caf339b32dcaf2a35"
     },
     "web/public/android-update.js": {
       "sha256": "7e1408016415485e7eec35810d9144eb10bc988ea0094000f8dfbb1ca5a0d002"
