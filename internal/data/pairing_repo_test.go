@@ -225,3 +225,188 @@ func TestPairingRepo_ServedPinRoundTrips(t *testing.T) {
 		}
 	}
 }
+
+// ut-docs#6796: a denied card_reader request leaves a tombstone until expiry
+// so the phone can be told; a till request is still deleted outright.
+func TestPairingRepo_DenyReaderLeavesTombstone(t *testing.T) {
+	ctx := context.Background()
+	repo := newPairingTestRepo(t)
+	for _, approve := range []bool{false, true} {
+		id, err := repo.CreatePendingRequestWithRole(ctx, "Phone", "c1", TillRoleCardReader, "", 10*time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if approve {
+			if err := repo.ApproveWithRole(ctx, id, "tok", "", time.Minute); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := repo.Deny(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.Deny(ctx, id); err != nil { // idempotent
+			t.Fatal(err)
+		}
+		row, ok, err := repo.GetByID(ctx, id)
+		if err != nil || !ok {
+			t.Fatalf("tombstone missing: ok=%v err=%v", ok, err)
+		}
+		if row.Status != "denied" || row.Token != "" {
+			t.Fatalf("want denied with empty token, got %q %q", row.Status, row.Token)
+		}
+		if err := repo.ApproveWithRole(ctx, id, "tok2", "", time.Minute); !errors.Is(err, ErrNotPending) {
+			t.Fatalf("approve on denied: want ErrNotPending, got %v", err)
+		}
+		if ok, _ := repo.Consume(ctx, id); ok {
+			t.Fatal("a denied row must not be consumable")
+		}
+	}
+	if l, _ := repo.ListPending(ctx); len(l) != 0 {
+		t.Fatalf("denied row listed: %v", l)
+	}
+	if l, _ := repo.ListPendingReadOnly(ctx); len(l) != 0 {
+		t.Fatalf("denied row listed read-only: %v", l)
+	}
+}
+
+func TestPairingRepo_DenyTillRowIsDeleted(t *testing.T) {
+	ctx := context.Background()
+	repo := newPairingTestRepo(t)
+	id, err := repo.CreatePendingRequestWithRole(ctx, "Till", "c1", "additional", "", 10*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Deny(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := repo.GetByID(ctx, id); ok {
+		t.Fatal("till row should be deleted")
+	}
+}
+
+func TestPairingRepo_TombstoneSweptAfterExpiry(t *testing.T) {
+	ctx := context.Background()
+	repo := newPairingTestRepo(t)
+	now := time.Now()
+	repo.now = func() time.Time { return now }
+	id, _ := repo.CreatePendingRequestWithRole(ctx, "Phone", "c1", TillRoleCardReader, "", time.Minute)
+	if err := repo.Deny(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	repo.now = func() time.Time { return now.Add(2 * time.Minute) }
+	if _, _, ok, _ := repo.GetByIDForPoll(ctx, id); !ok {
+		t.Fatal("expired-unswept row should still be visible to the poll")
+	}
+	if _, err := repo.ListPending(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok, _ := repo.GetByIDForPoll(ctx, id); ok {
+		t.Fatal("tombstone should be swept after expiry")
+	}
+}
+
+func TestPairingRepo_GetByIDForPollReportsExpired(t *testing.T) {
+	ctx := context.Background()
+	repo := newPairingTestRepo(t)
+	now := time.Now()
+	repo.now = func() time.Time { return now }
+	id, _ := repo.CreatePendingRequestWithRole(ctx, "Phone", "c1", TillRoleCardReader, "", time.Minute)
+	row, expired, ok, err := repo.GetByIDForPoll(ctx, id)
+	if err != nil || !ok || expired || row.ID != id {
+		t.Fatalf("live row: ok=%v expired=%v err=%v", ok, expired, err)
+	}
+	repo.now = func() time.Time { return now.Add(2 * time.Minute) }
+	_, expired, ok, _ = repo.GetByIDForPoll(ctx, id)
+	if !ok || !expired {
+		t.Fatalf("want ok+expired, got ok=%v expired=%v", ok, expired)
+	}
+	if _, ok, _ := repo.GetByID(ctx, id); ok {
+		t.Fatal("GetByID must still hide expired rows")
+	}
+	if _, _, ok, _ := repo.GetByIDForPoll(ctx, "nope"); ok {
+		t.Fatal("unknown id")
+	}
+}
+
+// T7 (ut-docs#7097, AC16): one pending request per requesting device. A new
+// request from the same device replaces its older pending one; other devices,
+// and requests that carry no device id (older tills), are untouched.
+func TestPairingRepo_OnePendingRequestPerDevice(t *testing.T) {
+	ctx := context.Background()
+	repo := newPairingTestRepo(t)
+	const phone = "till-11111111-1111-4111-8111-111111111111"
+	const other = "till-22222222-2222-4222-8222-222222222222"
+	mk := func(name, commit, dev string) string {
+		t.Helper()
+		id, err := repo.CreatePendingRequestForDevice(ctx, name, commit, TillRoleAdditional, "", dev, 10*time.Minute)
+		if err != nil {
+			t.Fatalf("create: %v", err)
+		}
+		return id
+	}
+	mk("Phone", "c1", phone)
+	mk("Phone", "c2", phone)
+	last := mk("Phone", "c3", phone)
+	otherID := mk("Tablet", "c4", other)
+	legacy1 := mk("Old A", "c5", "")
+	legacy2 := mk("Old A", "c6", "")
+
+	list, err := repo.ListPending(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, p := range list {
+		got[p.ID] = true
+	}
+	if len(list) != 4 || !got[last] || !got[otherID] || !got[legacy1] || !got[legacy2] {
+		t.Fatalf("pending = %+v, want exactly the newest phone request, the other device and both id-less requests", list)
+	}
+}
+
+// An already approved request of the same device is not touched by a new one.
+func TestPairingRepo_NewRequestKeepsAnApprovedOneOfTheSameDevice(t *testing.T) {
+	ctx := context.Background()
+	repo := newPairingTestRepo(t)
+	const dev = "till-33333333-3333-4333-8333-333333333333"
+	first, err := repo.CreatePendingRequestForDevice(ctx, "Phone", "c1", TillRoleAdditional, "", dev, 10*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Approve(ctx, first, "tok", time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.CreatePendingRequestForDevice(ctx, "Phone", "c2", TillRoleAdditional, "", dev, 10*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	row, _, ok, err := repo.GetByIDForPoll(ctx, first)
+	if err != nil || !ok || row.Status != "approved" {
+		t.Fatalf("approved row after a new request: ok=%v status=%q err=%v", ok, row.Status, err)
+	}
+}
+
+// T7 (ut-docs#7097): an enrolled till remembers the device id it joined with,
+// so a re-join under a new name finds its row.
+func TestTillsRepo_DeviceIDLookup(t *testing.T) {
+	ctx := context.Background()
+	d := openMigratedDB(t, "tills-device.db")
+	repo := NewTillsRepo(d.DB)
+	id, err := repo.InsertTill(ctx, "Phone", "h1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const dev = "till-66666666-6666-4666-8666-666666666666"
+	if _, ok, err := repo.TillByDeviceID(ctx, dev); err != nil || ok {
+		t.Fatalf("before: ok=%v err=%v, want not found", ok, err)
+	}
+	if err := repo.SetDeviceID(ctx, id, dev); err != nil {
+		t.Fatal(err)
+	}
+	row, ok, err := repo.TillByDeviceID(ctx, dev)
+	if err != nil || !ok || row.ID != id {
+		t.Fatalf("after: %+v ok=%v err=%v, want row %s", row, ok, err, id)
+	}
+	if _, ok, _ := repo.TillByDeviceID(ctx, ""); ok {
+		t.Fatal("an empty device id must never match a row")
+	}
+}

@@ -853,18 +853,18 @@ func (r *SalesMirrorRepo) HasUnadopted(ctx context.Context) (bool, error) {
 
 // SalesOutsideAnyZ counts what the floor leaves out although no Z counted
 // it (M6 review finding 2): this till's own completed sales created after
-// ownLastClose and before floor and after pushedUpTo (they never reached the
-// previous main till), and copied sales created before floor that the
+// ownLastClose and before floor that the previous main till never accepted
+// (no sales_pushed marker, ut-docs#7596), and copied sales created before floor that the
 // previous main till logged only after its last close (late journal). Only
 // `own` is disclosed on promote as "in no Z": `late` sales now count in the
 // next Z by arrival time (ut-docs#5769) and are kept for the audit entry; the floor never moves below a close, which
 // would count that close's sales twice.
-func (r *SalesMirrorRepo) SalesOutsideAnyZ(ctx context.Context, floor, ownLastClose, pushedUpTo string) (own, late int, err error) {
+func (r *SalesMirrorRepo) SalesOutsideAnyZ(ctx context.Context, floor, ownLastClose string) (own, late int, err error) {
 	if err = r.db.QueryRowContext(ctx, `
 SELECT COUNT(*) FROM sales
 WHERE till_id = '' AND status = 'completed' AND recorded_at IS NULL
   AND datetime(created_at) < datetime(?) AND (? = '' OR datetime(created_at) >= datetime(?))
-  AND (? = '' OR created_at > ?)`, floor, ownLastClose, ownLastClose, pushedUpTo, pushedUpTo).Scan(&own); err != nil {
+  AND NOT EXISTS (SELECT 1 FROM sales_pushed p WHERE p.sale_id = sales.id)`, floor, ownLastClose, ownLastClose).Scan(&own); err != nil {
 		return 0, 0, fmt.Errorf("sales mirror: own sales outside any Z: %w", err)
 	}
 	if err = r.db.QueryRowContext(ctx, `

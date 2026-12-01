@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/universaltill/universal-till/internal/logging"
+	"github.com/universaltill/universal-till/internal/restoredsecrets"
 )
 
 const (
@@ -466,7 +468,18 @@ func ApplyPendingRestore(dbPath string) (bool, error) {
 		return false, fmt.Errorf("apply restore: %w", err)
 	}
 	clearRestoreSwap(dbPath)
+	noteRestoredSecrets(dbPath)
 	return true, nil
+}
+
+// noteRestoredSecrets owes the "these plugin secrets must be entered again"
+// scan (design-B S7): the sealing key file is never in a snapshot, so every
+// sealed plugin secret of a restored or joined DB reads "not configured".
+// Best effort: a marker that cannot be written only loses the owner's hint.
+func noteRestoredSecrets(dbPath string) {
+	if err := restoredsecrets.MarkPending(dbPath); err != nil {
+		logging.L().Warnf("restore: could not record the restored-secrets scan: %v", err)
+	}
 }
 
 // restoreSwapName is the journal ApplyPendingRestore leaves next to the DB
@@ -543,6 +556,7 @@ func RecoverInterruptedRestore(dbPath string) (bool, error) {
 			return false, fmt.Errorf("finish interrupted restore: %w", err)
 		}
 		clearRestoreSwap(dbPath)
+		noteRestoredSecrets(dbPath)
 		logging.L().Warnf("restore: finished a restore interrupted between its two file moves")
 		return true, nil
 	}
@@ -566,7 +580,8 @@ func RecoverInterruptedRestore(dbPath string) (bool, error) {
 }
 
 // numberJumpPendingName is the marker file ApplyPendingRestore leaves next to
-// the DB when a backup restore was applied: receipt and Z numbers still owe
+// the DB when a backup restore was applied, or OweNumberJump when a restore was
+// detected at boot (ut-docs#6294): receipt and Z numbers still owe
 // their jump (data.POSRepo.JumpNumbersAfterRestore). The file, not the
 // in-memory restoreApplied flag, is what survives a crash after the swap.
 const numberJumpPendingName = "restore-numbers-pending"
@@ -604,14 +619,16 @@ func NumberJumpToken(dbPath string) string {
 	return "mtime-" + fi.ModTime().UTC().Format(time.RFC3339Nano)
 }
 
-// writeNumberJumpPending records the owed jump with a fresh token, synced to
-// disk like the swap journal so the renames that follow cannot outlive it.
-func writeNumberJumpPending(dbPath string) error {
-	f, err := os.OpenFile(numberJumpPendingPath(dbPath), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+// writeNumberJumpMarker writes token to the marker file, synced to disk like
+// the swap journal so the renames that follow cannot outlive it. flag is
+// os.O_TRUNC (a staged restore: always a fresh token) or os.O_EXCL (keep a
+// marker that is already there).
+func writeNumberJumpMarker(dbPath, token string, flag int) error {
+	f, err := os.OpenFile(numberJumpPendingPath(dbPath), os.O_CREATE|os.O_WRONLY|flag, 0o644)
 	if err != nil {
 		return err
 	}
-	if _, err := f.WriteString(time.Now().UTC().Format(time.RFC3339Nano) + "\n"); err != nil {
+	if _, err := f.WriteString(token + "\n"); err != nil {
 		f.Close()
 		return err
 	}
@@ -620,6 +637,72 @@ func writeNumberJumpPending(dbPath string) error {
 		return err
 	}
 	return f.Close()
+}
+
+// writeNumberJumpPending records the owed jump with a fresh token.
+func writeNumberJumpPending(dbPath string) error {
+	return writeNumberJumpMarker(dbPath, time.Now().UTC().Format(time.RFC3339Nano), os.O_TRUNC)
+}
+
+// OweNumberJump records that this DB owes the receipt/Z number jump under
+// token: a data folder restored onto a new install (ut-docs#6294). A marker
+// already there is kept with its token, since it names the same or an earlier
+// restore that has not jumped yet and one jump covers both. The exception is a
+// spent marker: applied reports whether a token is the one the DB already
+// jumped under (nil: never), and a marker carrying such a token (the original
+// till's clear failed or a snapshot caught the window, and the folder was
+// restored with it) is replaced by token, since keeping it would make the jump
+// a no-op. A failed write removes the partial file: an empty marker would fall
+// back to an unstable mtime token.
+func OweNumberJump(dbPath, token string, applied func(token string) bool) error {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return errors.New("owe number jump: empty token")
+	}
+	err := writeNumberJumpMarker(dbPath, token, os.O_EXCL)
+	if errors.Is(err, fs.ErrExist) {
+		if applied != nil && applied(NumberJumpToken(dbPath)) {
+			return replaceNumberJumpMarker(dbPath, token)
+		}
+		return nil
+	}
+	if err != nil {
+		_ = os.Remove(numberJumpPendingPath(dbPath))
+		return err
+	}
+	return nil
+}
+
+// replaceNumberJumpMarker atomically swaps the marker's content: a synced temp
+// file in the same directory, renamed over it, so a crash leaves the old or the
+// new marker whole.
+func replaceNumberJumpMarker(dbPath, token string) error {
+	path := numberJumpPendingPath(dbPath)
+	f, err := os.CreateTemp(filepath.Dir(path), numberJumpPendingName+".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	fail := func(err error) error {
+		f.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if _, err := f.WriteString(token + "\n"); err != nil {
+		return fail(err)
+	}
+	if err := f.Sync(); err != nil {
+		return fail(err)
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 // ClearNumberJumpPending drops the marker once the jump is recorded.
@@ -697,7 +780,7 @@ var RestoreDropKeys = []string{"cloudsync.snapshot_hash", "cloudsync.order_track
 	"backup.offsite.attempts", "backup.offsite.refused_reason", "backup.offsite.pending_id",
 	"backup.offsite.pending_file", "backup.offsite.pending_meta",
 	"backup.offsite.key_in_cloud", "backup.offsite.escrow_blocked", "backup.offsite.key_exported_at",
-	"backup.offsite.link_copy"}
+	"backup.offsite.link_copy", "backup.offsite.copy_held"}
 
 // keepLiveCloudIdentity rewrites the staged restore so its
 // RestoreKeepsLivePrefixes rows are exactly the live DB's: the backup's are
@@ -711,6 +794,14 @@ var RestoreDropKeys = []string{"cloudsync.snapshot_hash", "cloudsync.order_track
 // backup's identity is then kept as it is (the pre-#5069 behaviour), so the
 // recovered till stays paired instead of having to pair again. An error
 // means the staged file itself is not a usable till database.
+//
+// The restore number floors are the exception to "the live till's rows
+// win" (ut-docs#6293): they are max-merged (mergeRestoreFloors), never
+// replaced. The jump at boot sees only the restored file, so a second
+// restore would otherwise forget the floors and the numbers this till issued
+// since the first one, and issue them again. The live floors and the live
+// DB's real maxima are folded into the staged floors, raising them only.
+// restore.marker and restore.jump_token stay the staged file's.
 func keepLiveCloudIdentity(dbPath, pending string) error {
 	keep, readable, err := liveIdentityRows(dbPath)
 	if err != nil {
@@ -720,6 +811,7 @@ func keepLiveCloudIdentity(dbPath, pending string) error {
 	if err != nil {
 		return fmt.Errorf("open staged restore: %w", err)
 	}
+	var carried [][2]string
 	werr := func() error {
 		// A trigger the file brought along must not act on the rewrite
 		// (ut-docs#5070 review: one could re-insert the backup's token).
@@ -753,6 +845,25 @@ func keepLiveCloudIdentity(dbPath, pending string) error {
 				return fmt.Errorf("clear %s: %w", k, err)
 			}
 		}
+		if readable {
+			// Floors are max-merged, not replaced (ut-docs#6293): the
+			// jump at boot starts from what this till already issued.
+			var e string // the receipt prefix the restored till will use
+			if err := tx.QueryRow(`SELECT value FROM settings WHERE key = ?`, receiptPrefixKey).Scan(&e); err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return fmt.Errorf("read %s: %w", receiptPrefixKey, err)
+			}
+			ln, maxErr, lerr := readLiveNumbers(dbPath, e)
+			if lerr != nil {
+				logging.L().Warnf("restore: the current database's number floors could not be read (%v); the backup's are kept", lerr)
+			} else {
+				if maxErr != nil {
+					logging.L().Warnf("restore: the current database's highest numbers could not be read (%v); only its floors are carried", maxErr)
+				}
+				if carried, err = mergeRestoreFloors(tx, ln, e); err != nil {
+					return err
+				}
+			}
+		}
 		return tx.Commit()
 	}()
 	if cerr := pd.Close(); werr == nil {
@@ -763,6 +874,9 @@ func keepLiveCloudIdentity(dbPath, pending string) error {
 	}
 	if readable {
 		logging.L().Infof("restore: kept this till's own cloud identity (%d setting(s)); the backup's was dropped", len(keep))
+	}
+	if len(carried) > 0 {
+		logging.L().Infof("restore: carried this till's number floors so no number is issued twice: %v", carried)
 	}
 	return nil
 }

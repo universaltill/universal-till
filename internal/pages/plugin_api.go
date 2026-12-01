@@ -15,8 +15,10 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/db/plugindb"
 	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
@@ -136,6 +138,10 @@ func registerPluginAPI(mux *http.ServeMux, d *common.Deps) {
 		}
 
 		if err := plugins.UpdatePluginTrustLevel(r.Context(), d.Db, pluginID, trustLevel); err != nil {
+			if errors.Is(err, plugins.ErrInvalidTrustLevel) {
+				common.LogAndLocalizedError(w, r, http.StatusBadRequest, "plugins.error.trust_update_failed", "plugin_trust_invalid", err)
+				return
+			}
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "plugins.error.trust_update_failed", "plugin_trust_update", err)
 			return
 		}
@@ -156,6 +162,112 @@ func registerPluginAPI(mux *http.ServeMux, d *common.Deps) {
 	mux.HandleFunc("GET /api/plugins/check-updates", handleCheckUpdates(d))
 	mux.HandleFunc("POST /api/plugins/import-from-file", handleImportFromFile(d))
 	mux.HandleFunc("GET /api/plugins/{id}/export", handleExportPlugin(d))
+	mux.HandleFunc("GET /api/plugins/{id}/data/status", handlePluginDataStatus(d))
+	mux.HandleFunc("POST /api/plugins/{id}/data/delete", handleDeletePluginData(d))
+}
+
+// pluginDataReason is the translated reason a plugin's data is retained: the
+// manifest's retention.reason_key when the locale has it, else the generic
+// text. A manifest-supplied key never reaches the screen untranslated.
+func pluginDataReason(locale, reasonKey string) string {
+	if reasonKey != "" {
+		if s, ok := httpx.TExact(locale, reasonKey); ok && s != "" {
+			return s
+		}
+	}
+	return httpx.T(locale, "plugins.data.delete_now.retained")
+}
+
+// handlePluginDataStatus reports what is kept of an uninstalled plugin's data.
+func handlePluginDataStatus(d *common.Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !canPerform(d, r, "plugin_management") {
+			common.LocalizedError(w, r, http.StatusForbidden, "common.error.manager_or_admin_required")
+			return
+		}
+		id := r.PathValue("id")
+		if plugins.ValidatePluginID(id) != nil {
+			http.Error(w, "invalid plugin id", http.StatusBadRequest)
+			return
+		}
+		locale := httpx.ResolveLocale(w, r)
+		w.Header().Set("Content-Type", "application/json")
+		info, err := plugins.DataManager().RemovedInfo(id)
+		if errors.Is(err, plugindb.ErrNotRemoved) {
+			json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{
+				"removed": false, "message": httpx.T(locale, "plugins.data.delete_now.none")}, "error": nil})
+			return
+		}
+		if err != nil {
+			log.Printf("plugin data status %s: %v", id, err)
+			w.WriteHeader(http.StatusInternalServerError)
+			json.NewEncoder(w).Encode(map[string]any{"data": nil, "error": httpx.T(locale, "common.error.server")})
+			return
+		}
+		out := map[string]any{
+			"removed":     true,
+			"retained":    info.Retained,
+			"purge_after": info.PurgeAfter.Format("2006-01-02"),
+			"message":     httpx.T(locale, "plugins.data.delete_now.removed_kept_days"),
+		}
+		if info.Retained {
+			out["retain_until"] = info.RetainUntil.Format("2006-01-02")
+			out["reason_key"] = info.ReasonKey
+			out["reason"] = pluginDataReason(locale, info.ReasonKey)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"data": out, "error": nil})
+	}
+}
+
+// handleDeletePluginData is the operator's "delete data now" for an
+// uninstalled plugin: manager only, explicit confirm=yes, audited, and refused
+// (409, with the translated retention reason) while keep_years runs.
+func handleDeletePluginData(d *common.Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !canPerform(d, r, "plugin_management") {
+			common.LocalizedError(w, r, http.StatusForbidden, "common.error.manager_or_admin_required")
+			return
+		}
+		id := r.PathValue("id")
+		if plugins.ValidatePluginID(id) != nil {
+			http.Error(w, "invalid plugin id", http.StatusBadRequest)
+			return
+		}
+		locale := httpx.ResolveLocale(w, r)
+		if r.FormValue("confirm") != "yes" {
+			common.LocalizedError(w, r, http.StatusBadRequest, "plugins.data.delete_now.confirm")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fail := func(status int, msg string, extra map[string]any) {
+			w.WriteHeader(status)
+			body := map[string]any{"data": extra, "error": msg}
+			json.NewEncoder(w).Encode(body)
+		}
+		info, infoErr := plugins.DataManager().RemovedInfo(id)
+		err := plugins.DeletePluginDataNow(r.Context(), id)
+		switch {
+		case errors.Is(err, plugindb.ErrRetained):
+			extra := map[string]any{"reason_key": info.ReasonKey, "retain_until": info.RetainUntil.Format("2006-01-02")}
+			fail(http.StatusConflict, pluginDataReason(locale, info.ReasonKey), extra)
+			return
+		case errors.Is(err, plugindb.ErrNotRemoved):
+			fail(http.StatusNotFound, httpx.T(locale, "plugins.data.delete_now.none"), nil)
+			return
+		case err != nil:
+			log.Printf("plugin data delete %s: %v", id, err)
+			fail(http.StatusInternalServerError, httpx.T(locale, "common.error.server"), nil)
+			return
+		}
+		payload := map[string]any{"purged_dir": filepath.Base(info.Dir)}
+		if infoErr != nil {
+			payload = map[string]any{}
+		}
+		if err := data.NewPluginRepo(d.Db).InsertAudit(r.Context(), nil, "plugin_data_delete_now", id, payload, time.Now()); err != nil {
+			log.Printf("warning: audit plugin data delete %s: %v", id, err)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"deleted": true}, "error": nil})
+	}
 }
 
 // handleInstallFromMarketplace handles marketplace plugin installation (T017)
@@ -399,9 +511,10 @@ func setPluginActiveHandler(d *common.Deps, active bool, verb string) http.Handl
 		}
 		ctx := r.Context()
 		// ut-docs#460: plugin state (including is_active) is
-		// primary-authoritative. Nothing in the sync pull reconciles a
-		// locally flipped is_active back, so a replica-local toggle would
-		// be permanent silent drift from the shop's set — reject it.
+		// primary-authoritative: the sync pull applies the main till's
+		// enabled state to every replica (convergePluginSet,
+		// followMarketplaceState, ut-docs#6666), so a replica-local toggle
+		// would only be flipped back at the next tick — reject it.
 		pluginID := r.PathValue("id")
 		if d.SyncPrimaryURL(ctx) != "" {
 			// A bundled plugin's switch is the main till's: it travels to this
@@ -438,144 +551,16 @@ func setPluginActiveHandler(d *common.Deps, active bool, verb string) http.Handl
 		// must refuse the enable and surface the error — never silently
 		// skip the check and activate a possibly-second answerer.
 		if active {
-			pluginRepo := data.NewPluginRepo(d.Db)
-			// ut-docs#5658: a release the marketplace revoked stays off. Local
-			// read, no network; fail closed on a DB error.
-			if cur, found, getErr := pluginRepo.GetPlugin(ctx, pluginID, ""); getErr != nil {
+			if refusal := pluginEnableRefusal(ctx, d, pluginID); refusal != nil {
+				if refusal.GuardKey != "" {
+					writeReplicaGuard(w, refusal.GuardKey)
+					return
+				}
 				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusInternalServerError)
+				w.WriteHeader(refusal.Status)
 				json.NewEncoder(w).Encode(map[string]interface{}{
 					"data":  nil,
-					"error": fmt.Sprintf("cannot enable %s: revoked-release lookup failed: %v", pluginID, getErr),
-				})
-				return
-			} else if found {
-				if revErr := plugins.CheckNotRevoked(ctx, pluginRepo, nil, pluginID, cur.Version); revErr != nil {
-					if errors.Is(revErr, plugins.ErrRevokedRelease) {
-						writeReplicaGuard(w, "plugins.manage.error.revoked")
-						return
-					}
-					w.Header().Set("Content-Type", "application/json")
-					w.WriteHeader(http.StatusInternalServerError)
-					json.NewEncoder(w).Encode(map[string]interface{}{
-						"data":  nil,
-						"error": fmt.Sprintf("cannot enable %s: %v", pluginID, revErr),
-					})
-					return
-				}
-			}
-			declared := ""
-			for _, ev := range plugins.FiscalSignExclusiveEvents {
-				declares, hookErr := pluginRepo.HasActiveHook(ctx, pluginID, ev)
-				if hookErr != nil {
-					w.Header().Set("Content-Type", "application/json")
-					w.WriteHeader(http.StatusInternalServerError)
-					json.NewEncoder(w).Encode(map[string]interface{}{
-						"data":  nil,
-						"error": fmt.Sprintf("cannot enable %s: exclusivity check for %s failed: %v", pluginID, ev, hookErr),
-					})
-					return
-				}
-				if declares {
-					declared = ev
-					break
-				}
-			}
-			if declared != "" {
-				ownerID, ownerName, heldEvent, found, ownerErr := plugins.FiscalSignExclusiveOwner(ctx, pluginRepo, nil, pluginID)
-				if ownerErr != nil {
-					w.Header().Set("Content-Type", "application/json")
-					w.WriteHeader(http.StatusInternalServerError)
-					json.NewEncoder(w).Encode(map[string]interface{}{
-						"data":  nil,
-						"error": fmt.Sprintf("cannot enable %s: exclusivity check for %s failed: %v", pluginID, declared, ownerErr),
-					})
-					return
-				}
-				if found {
-					w.Header().Set("Content-Type", "application/json")
-					w.WriteHeader(http.StatusConflict)
-					json.NewEncoder(w).Encode(map[string]interface{}{
-						"data": nil,
-						"error": fmt.Sprintf("cannot enable %s: %s (%s) is already the active fiscal signing provider (holds %s) — %s is an exclusive extension point, one owner across %s; disable the active provider first",
-							pluginID, ownerName, ownerID, heldEvent, declared, strings.Join(plugins.FiscalSignExclusiveEvents, ", ")),
-					})
-					return
-				}
-			}
-			// A role:"preset" layout plugin is a complete named
-			// arrangement, mutually exclusive with any OTHER active
-			// preset (ADR-0106 Decision C, ut-docs#1905) — a second,
-			// independent exclusivity group from the fiscal-sign one
-			// above, same two enforcement points: the persist-time
-			// check in plugins.PersistManifest covers install/update,
-			// this one covers re-enabling an installed-but-disabled
-			// preset. Ordinary layout plugins (no role) never reach the
-			// owner query. FAIL CLOSED on a DB error, same as above:
-			// "couldn't verify" must never activate a possibly-second
-			// preset.
-			declaresPreset, presetErr := pluginRepo.HasActiveLayoutRole(ctx, pluginID, uislot.PresetRole)
-			if presetErr != nil {
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusInternalServerError)
-				json.NewEncoder(w).Encode(map[string]interface{}{
-					"data":  nil,
-					"error": fmt.Sprintf("cannot enable %s: layout preset exclusivity check failed: %v", pluginID, presetErr),
-				})
-				return
-			}
-			if declaresPreset {
-				ownerID, ownerName, found, ownerErr := plugins.LayoutPresetOwner(ctx, pluginRepo, nil, pluginID)
-				if ownerErr != nil {
-					w.Header().Set("Content-Type", "application/json")
-					w.WriteHeader(http.StatusInternalServerError)
-					json.NewEncoder(w).Encode(map[string]interface{}{
-						"data":  nil,
-						"error": fmt.Sprintf("cannot enable %s: layout preset exclusivity check failed: %v", pluginID, ownerErr),
-					})
-					return
-				}
-				if found {
-					w.Header().Set("Content-Type", "application/json")
-					w.WriteHeader(http.StatusConflict)
-					json.NewEncoder(w).Encode(map[string]interface{}{
-						"data": nil,
-						"error": fmt.Sprintf("cannot enable %s: %s (%s) is already the active layout preset — only one preset can be active at a time (ADR-0106); disable the active preset first",
-							pluginID, ownerName, ownerID),
-					})
-					return
-				}
-			}
-			// A `fiscal.*` capability in the plugin's persisted provides
-			// is exclusive across INSTALLED plugins (ADR-0129 §2,
-			// ut-docs#3281) — a third group, same two enforcement points:
-			// plugins.PersistManifest/Rollback refuse a second provider at
-			// install/update/rollback, this covers enabling one whose rows
-			// predate or bypassed that. Installed, not active: a disabled
-			// incumbent still owns the §146a register namespace. FAIL
-			// CLOSED on a DB error, same as above.
-			provides, providesErr := pluginRepo.ListPluginProvides(ctx, pluginID)
-			var capability, fiscalOwnerID, fiscalOwnerName string
-			var fiscalFound bool
-			if providesErr == nil {
-				capability, fiscalOwnerID, fiscalOwnerName, fiscalFound, providesErr = plugins.FiscalProvidesConflict(ctx, pluginRepo, nil, pluginID, provides)
-			}
-			if providesErr != nil {
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusInternalServerError)
-				json.NewEncoder(w).Encode(map[string]interface{}{
-					"data":  nil,
-					"error": fmt.Sprintf("cannot enable %s: fiscal capability exclusivity check failed: %v", pluginID, providesErr),
-				})
-				return
-			}
-			if fiscalFound {
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusConflict)
-				json.NewEncoder(w).Encode(map[string]interface{}{
-					"data": nil,
-					"error": fmt.Sprintf("cannot enable %s: %s (%s) already provides %s — only one installed plugin may provide each fiscal.* capability (ADR-0129); uninstall it first",
-						pluginID, fiscalOwnerName, fiscalOwnerID, capability),
+					"error": refusal.Msg,
 				})
 				return
 			}
@@ -606,6 +591,97 @@ func setPluginActiveHandler(d *common.Deps, active bool, verb string) http.Handl
 			"error": nil,
 		})
 	}
+}
+
+// enableRefusal is why a plugin may not be switched on: Status is the HTTP
+// status the manual path answers with (409 conflict / 500 lookup failure),
+// GuardKey a localized replica-guard key when set (revoked), else Msg.
+type enableRefusal struct {
+	Status   int
+	GuardKey string
+	Msg      string
+}
+
+func (e *enableRefusal) Error() string {
+	if e.GuardKey != "" {
+		return "the marketplace has withdrawn this plugin version" // log text, English like other plugin_sync problems
+	}
+	return e.Msg
+}
+
+// pluginEnableRefusal is the enable gate shared by the manual enable handler
+// and the replica's follow of the main till's switch (ut-docs#6666): revoked
+// release, the fiscal-sign group, the layout preset and `fiscal.*` provides
+// exclusivity. nil = allowed. Every lookup fails CLOSED. Local reads only.
+func pluginEnableRefusal(ctx context.Context, d *common.Deps, pluginID string) *enableRefusal {
+	pluginRepo := data.NewPluginRepo(d.Db)
+	fail := func(status int, format string, args ...any) *enableRefusal {
+		return &enableRefusal{Status: status, Msg: fmt.Sprintf(format, args...)}
+	}
+	// ut-docs#5658: a release the marketplace revoked stays off. Local
+	// read, no network; fail closed on a DB error.
+	if cur, found, getErr := pluginRepo.GetPlugin(ctx, pluginID, ""); getErr != nil {
+		return fail(http.StatusInternalServerError, "cannot enable %s: revoked-release lookup failed: %v", pluginID, getErr)
+	} else if found {
+		if revErr := plugins.CheckNotRevoked(ctx, pluginRepo, nil, pluginID, cur.Version); revErr != nil {
+			if errors.Is(revErr, plugins.ErrRevokedRelease) {
+				return &enableRefusal{Status: http.StatusConflict, GuardKey: "plugins.manage.error.revoked"}
+			}
+			return fail(http.StatusInternalServerError, "cannot enable %s: %v", pluginID, revErr)
+		}
+	}
+	declared := ""
+	for _, ev := range plugins.FiscalSignExclusiveEvents {
+		declares, hookErr := pluginRepo.HasActiveHook(ctx, pluginID, ev)
+		if hookErr != nil {
+			return fail(http.StatusInternalServerError, "cannot enable %s: exclusivity check for %s failed: %v", pluginID, ev, hookErr)
+		}
+		if declares {
+			declared = ev
+			break
+		}
+	}
+	if declared != "" {
+		ownerID, ownerName, heldEvent, found, ownerErr := plugins.FiscalSignExclusiveOwner(ctx, pluginRepo, nil, pluginID)
+		if ownerErr != nil {
+			return fail(http.StatusInternalServerError, "cannot enable %s: exclusivity check for %s failed: %v", pluginID, declared, ownerErr)
+		}
+		if found {
+			return fail(http.StatusConflict, "cannot enable %s: %s (%s) is already the active fiscal signing provider (holds %s) — %s is an exclusive extension point, one owner across %s; disable the active provider first",
+				pluginID, ownerName, ownerID, heldEvent, declared, strings.Join(plugins.FiscalSignExclusiveEvents, ", "))
+		}
+	}
+	// ADR-0106 Decision C: one active role:"preset" layout plugin.
+	declaresPreset, presetErr := pluginRepo.HasActiveLayoutRole(ctx, pluginID, uislot.PresetRole)
+	if presetErr != nil {
+		return fail(http.StatusInternalServerError, "cannot enable %s: layout preset exclusivity check failed: %v", pluginID, presetErr)
+	}
+	if declaresPreset {
+		ownerID, ownerName, found, ownerErr := plugins.LayoutPresetOwner(ctx, pluginRepo, nil, pluginID)
+		if ownerErr != nil {
+			return fail(http.StatusInternalServerError, "cannot enable %s: layout preset exclusivity check failed: %v", pluginID, ownerErr)
+		}
+		if found {
+			return fail(http.StatusConflict, "cannot enable %s: %s (%s) is already the active layout preset — only one preset can be active at a time (ADR-0106); disable the active preset first",
+				pluginID, ownerName, ownerID)
+		}
+	}
+	// ADR-0129 §2: a `fiscal.*` capability is exclusive across INSTALLED
+	// plugins (active or not).
+	provides, providesErr := pluginRepo.ListPluginProvides(ctx, pluginID)
+	var capability, fiscalOwnerID, fiscalOwnerName string
+	var fiscalFound bool
+	if providesErr == nil {
+		capability, fiscalOwnerID, fiscalOwnerName, fiscalFound, providesErr = plugins.FiscalProvidesConflict(ctx, pluginRepo, nil, pluginID, provides)
+	}
+	if providesErr != nil {
+		return fail(http.StatusInternalServerError, "cannot enable %s: fiscal capability exclusivity check failed: %v", pluginID, providesErr)
+	}
+	if fiscalFound {
+		return fail(http.StatusConflict, "cannot enable %s: %s (%s) already provides %s — only one installed plugin may provide each fiscal.* capability (ADR-0129); uninstall it first",
+			pluginID, fiscalOwnerName, fiscalOwnerID, capability)
+	}
+	return nil
 }
 
 // handleDisablePlugin disables a plugin (is_active=0); its entries drop out of
@@ -1112,8 +1188,10 @@ func handleImportFromFile(d *common.Deps) http.HandlerFunc {
 		}
 		// "system" is the bundled first-party level only bundled.Sync sets
 		// (it drives the Built in group and the uninstall refusal); an
-		// import never gets it, nor any value outside the known levels.
-		if !slices.Contains([]string{"untrusted", "verified", "trusted"}, trustLevel) {
+		// import never gets it, nor "trusted" (marketplace-only: a manager vouches
+		// with "verified", shown as "Trusted on this till", ut-docs#7056), nor any
+		// value outside the known levels.
+		if !slices.Contains([]string{"untrusted", "verified"}, trustLevel) {
 			http.Error(w, "invalid trust_level", http.StatusBadRequest)
 			return
 		}

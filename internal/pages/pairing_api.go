@@ -2,6 +2,7 @@ package pages
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/binary"
@@ -21,6 +22,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/discovery"
 	"github.com/universaltill/universal-till/internal/fleetlink"
+	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/lantls"
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
@@ -181,6 +183,23 @@ const (
 // pairPollNow is the poll limiters' clock; a var so tests simulate minutes.
 var pairPollNow = time.Now
 
+// validRequesterDeviceID accepts "" (an older till) or a short single-line
+// id of letters, digits and dashes (the till's marketplace.device_id).
+func validRequesterDeviceID(id string) bool {
+	if id == "" {
+		return true
+	}
+	if len(id) > 64 {
+		return false
+	}
+	for _, c := range id {
+		if !(c == '-' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z') {
+			return false
+		}
+	}
+	return true
+}
+
 func registerPairingAPI(mux *http.ServeMux, d *common.Deps, svc *auth.Service, tokens *enrolTokens) {
 	repo := data.NewPairingRepo(d.Db)
 	posRepo := data.NewPOSRepo(d.Db)
@@ -204,6 +223,12 @@ func registerPairingAPI(mux *http.ServeMux, d *common.Deps, svc *auth.Service, t
 			writeReaderError(w, http.StatusBadRequest, readerErrTLSRequired)
 			return
 		}
+		// ADR-0228 (ut-docs#7327): an Android main never takes a pairing
+		// request over cleartext from the network, so no till can pair there
+		// without a pin. Checked before anything is stored or read.
+		if refusePlainLANOnTablet(w, r) {
+			return
+		}
 		// ut-docs#4411: plain HTTP closes once every till is pinned.
 		if refusePlainSyncWhenClosed(w, r, tillsRepo) {
 			return
@@ -224,6 +249,10 @@ func registerPairingAPI(mux *http.ServeMux, d *common.Deps, svc *auth.Service, t
 			// ut-docs#2781: the role the till asks to join as; absent
 			// (an older till) means an additional till.
 			Role string `json:"role"`
+			// ut-docs#7097 (AC16): the requester's own device id; a retry from
+			// the same device replaces its older pending request. Absent on an
+			// older till: nothing is replaced.
+			DeviceID string `json:"device_id"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			http.Error(w, "invalid request body", http.StatusBadRequest)
@@ -231,6 +260,11 @@ func registerPairingAPI(mux *http.ServeMux, d *common.Deps, svc *auth.Service, t
 		}
 		in.DeviceName = strings.TrimSpace(in.DeviceName)
 		in.Commitment = strings.TrimSpace(strings.ToLower(in.Commitment))
+		in.DeviceID = strings.TrimSpace(in.DeviceID)
+		if !validRequesterDeviceID(in.DeviceID) {
+			http.Error(w, "device_id is not valid", http.StatusBadRequest)
+			return
+		}
 		if in.DeviceName == "" || len(in.Commitment) != 64 {
 			http.Error(w, "device_name and a valid sha256 commitment are required", http.StatusBadRequest)
 			return
@@ -261,8 +295,8 @@ func registerPairingAPI(mux *http.ServeMux, d *common.Deps, svc *auth.Service, t
 		// The pin this till served on THIS connection ("" over plain
 		// HTTP) — what the joining till saw, unless something in between
 		// presented its own certificate (ut-docs#4091).
-		id, err := repo.CreatePendingRequestWithRole(r.Context(), in.DeviceName, in.Commitment, role,
-			lantls.ServedPin(r.Context()), pairingRequestTTL)
+		id, err := repo.CreatePendingRequestForDevice(r.Context(), in.DeviceName, in.Commitment, role,
+			lantls.ServedPin(r.Context()), in.DeviceID, pairingRequestTTL)
 		if err != nil {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "pairings.error.server", "pairing_api", err)
 			return
@@ -346,11 +380,33 @@ func registerPairingAPI(mux *http.ServeMux, d *common.Deps, svc *auth.Service, t
 			http.Error(w, "pending pairing not found", http.StatusNotFound)
 			return
 		}
+		if pending.Status != "pending" { // a denied tombstone (ut-docs#6796)
+			http.Error(w, "pending pairing already resolved", http.StatusConflict)
+			return
+		}
 		// ut-docs#6538: the role is fixed by the request, both ways.
 		isReader := pending.RequestedRole == data.TillRoleCardReader
 		if finalRole != "" && (finalRole == data.TillRoleCardReader) != isReader {
 			writeReaderError(w, http.StatusConflict, readerErrRoleMismatch)
 			return
+		}
+		// ut-docs#7098: "this is the same device as that old entry". The manager's
+		// choice (replace_of) is validated now, while they look at it, and again
+		// at enrolment; it is stored with this approval only.
+		replaceOf := strings.TrimSpace(r.Form.Get("replace_of"))
+		if replaceOf != "" {
+			if isReader {
+				http.Error(w, "a card reader request cannot replace a till", http.StatusBadRequest)
+				return
+			}
+			wantRole := finalRole
+			if wantRole == "" {
+				wantRole = pending.RequestedRole
+			}
+			if status, key := validateReplaceChoice(r.Context(), d, replaceOf, pending.DeviceName, wantRole); key != "" {
+				common.LocalizedError(w, r, status, key)
+				return
+			}
 		}
 		tok := ""
 		if isReader {
@@ -373,7 +429,7 @@ func registerPairingAPI(mux *http.ServeMux, d *common.Deps, svc *auth.Service, t
 		} else {
 			tok = tokens.issue()
 		}
-		if err := repo.ApproveWithRole(r.Context(), id, tok, finalRole, pairingRequestTTL); err != nil {
+		if err := repo.ApproveWithReplace(r.Context(), id, tok, finalRole, replaceOf, pairingRequestTTL); err != nil {
 			if tok != "" {
 				tokens.consume(tok) // burn the now-orphaned token; don't leak a live credential
 			}
@@ -408,8 +464,9 @@ func registerPairingAPI(mux *http.ServeMux, d *common.Deps, svc *auth.Service, t
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]string{"status": "approved"}, "error": nil})
 	})
 
-	// Deny just removes the row — a later request from the same replica
-	// is a brand new row, not a resurrection of the denied one.
+	// Deny removes a till request's row; a card_reader request keeps a denied
+	// tombstone until expiry so the phone can be told (ut-docs#6796). Either
+	// way a later request from the same device is a brand new row.
 	mux.HandleFunc("POST /api/sync/pair-requests/{id}/deny", func(w http.ResponseWriter, r *http.Request) {
 		actorID, ok := authorizePairingManager(w, r, svc)
 		if !ok {
@@ -435,6 +492,10 @@ func registerPairingAPI(mux *http.ServeMux, d *common.Deps, svc *auth.Service, t
 	// impersonation gap ADR-0033's review caught). A wrong/absent secret,
 	// an unapproved row, or an unknown/expired id all get an identical
 	// 404 so the response can't be used to enumerate pending requests.
+	// ut-docs#6796: ONLY to the secret holder, a card_reader request that was
+	// denied or expired answers 410 {"error":"pairing_denied"|"pairing_expired"}
+	// (denied wins); a pending one still 404s (keep waiting). Till requests
+	// keep today's answers byte for byte.
 	// The 32-byte secret makes guessing infeasible either way, but this
 	// is the exact endpoint an unbounded guessing/enumeration attempt
 	// would hit, and it also drives a DB read per call — rate-limit it
@@ -461,17 +522,36 @@ func registerPairingAPI(mux *http.ServeMux, d *common.Deps, svc *auth.Service, t
 		if secret == "" {
 			secret = r.URL.Query().Get("request_secret")
 		}
-		row, ok, err := repo.GetByID(r.Context(), r.PathValue("id"))
+		row, expired, ok, err := repo.GetByIDForPoll(r.Context(), r.PathValue("id"))
 		if err != nil {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "pairings.error.server", "pairing_api", err)
 			return
 		}
-		if !ok || row.Status != "approved" || secret == "" || !commitmentMatches(secret, row.Commitment) {
+		commitment := unknownCommitment
+		if ok {
+			commitment = row.Commitment
+		}
+		match := commitmentMatches(secret, commitment) // always run, known id or not
+		if !ok || secret == "" || !match {
 			http.NotFound(w, r)
 			return
 		}
-		if row.RequestedRole == data.TillRoleCardReader {
-			completeReaderPairing(w, r, d, repo, row)
+		if row.RequestedRole != data.TillRoleCardReader {
+			if expired || row.Status != "approved" {
+				http.NotFound(w, r)
+				return
+			}
+		} else {
+			switch {
+			case row.Status == "denied":
+				writeReaderError(w, http.StatusGone, readerErrPairingDenied)
+			case expired:
+				writeReaderError(w, http.StatusGone, readerErrPairingExpired)
+			case row.Status != "approved":
+				http.NotFound(w, r)
+			default:
+				completeReaderPairing(w, r, d, repo, row)
+			}
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -506,6 +586,41 @@ func commitmentMatches(secret, commitment string) bool {
 // operator's explicit choice) bypasses the PIN check and falls back to
 // whatever session actor (if any) is present, same precedence refund
 // uses. Returns ok=false having already written the error response.
+// validateReplaceChoice checks a manager's "replace this old entry" choice
+// (ut-docs#7098) for a request named newName that will enrol as role: the
+// target must be a till row, not live right now (replaceLiveWindow), of the
+// SAME role (a replace never changes it), and newName must be free or the
+// target's own. It returns an HTTP status and i18n key on refusal, "" key when
+// the choice is fine. Used at approval and again at enrolment.
+func validateReplaceChoice(ctx context.Context, d *common.Deps, tillID, newName, role string) (int, string) {
+	repo := data.NewTillsRepo(d.Db)
+	list, err := repo.ListTills(ctx)
+	if err != nil {
+		return http.StatusInternalServerError, "pairings.error.server"
+	}
+	var target *data.TillRow
+	for i := range list {
+		if list[i].ID == tillID {
+			target = &list[i]
+		}
+	}
+	if target == nil {
+		return http.StatusNotFound, "tills.pending.replace_gone"
+	}
+	if target.SeenWithin(time.Now(), replaceLiveWindow) {
+		return http.StatusConflict, "tills.pending.replace_live"
+	}
+	if role != "" && role != target.Role {
+		return http.StatusConflict, "tills.pending.replace_role"
+	}
+	if taken, terr := repo.NameTakenExcept(ctx, newName, tillID); terr != nil {
+		return http.StatusInternalServerError, "pairings.error.server"
+	} else if taken || strings.EqualFold(strings.TrimSpace(newName), tillNameOrDefault(ctx, d, httpx.DefaultLocale())) {
+		return http.StatusUnprocessableEntity, "sync.error.name_taken"
+	}
+	return 0, ""
+}
+
 func authorizePairingManager(w http.ResponseWriter, r *http.Request, svc *auth.Service) (actorID string, ok bool) {
 	actorID = getSessionUserID(r)
 	if auth.Disabled(os.Getenv("UT_AUTH")) {

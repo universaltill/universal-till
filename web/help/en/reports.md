@@ -96,7 +96,7 @@ Next to the top row, pick how you want the period worked out:
 The Online channels tab totals the orders from your web shop and marketplaces (the ones on Online orders) for the period you picked: one row per channel and currency. It appears once this till has recorded an online order; only the main till records them.
 
 - These orders are not till sales. They are not in the figures at the top of Reports, the drawer, the day-end (Z) report or the fiscal journal, and no sales figure on another tab changes because of them. They do lower stock, so stock warnings, Forecast and dead stock can change after a web order.
-- Order value is the order totals as the channel reported them, with shipping and any tax the channel added. After refunds is the order value minus refunds.
+- Order value is the order totals as the channel reported them, after discounts, with shipping and any tax the channel added. After refunds is the order value minus refunds.
 - Refunds are what has been refunded so far on orders placed in the period, whatever day the refund was made: a refund given today on last month's order shows in last month.
 - An order cancelled before it was paid is not counted; the tab says how many there were. An order cancelled after it was paid is counted, and its refund takes it back out.
 - Amounts stay in each order's own currency and are never added across currencies. When two or more channels sell in the same currency, a Total row adds them up for that currency.
@@ -146,7 +146,9 @@ none.
 
 A basket that is cleared with **New sale** before anyone pays — it had at
 least one item on it, and it wasn't an open order going back on hold — is
-counted too: on a day with at least one, the printed report shows a section
+counted too (a cashier needs a manager's PIN to clear a basket that holds
+anything with a price; the approver is recorded in the audit log, Reports →
+Audit): on a day with at least one, the printed report shows a section
 headed **CLEARED BEFORE PAYMENT** with how many baskets were cleared and
 what they added up to at the moment they were cleared. On a shop with
 several tills, the main till's report includes baskets cleared on every
@@ -189,7 +191,10 @@ tills is shown as "Other till" followed by a short id. On a report closed
 before this section existed, the cleared baskets show as a number only and
 the time of the oldest row is shown once for all tills. The section is absent
 when nothing arrived late, and on a till's first close. The same figures appear
-in that report's detail on the **Day-end (EOD)** tab of Reports.
+in that report's detail on the **Day-end (EOD)** tab of Reports. A long
+heading or till name wraps onto the next printed line instead of being cut
+short; on screen, a till with no late sales leaves the Sales cell blank, and the
+Sales column is left out when no till had late sales.
 
 ## Article group, article and operator breakdowns
 
@@ -315,7 +320,7 @@ auditor.
 
 Your cloud reports can show sales for each staff member. This is **off
 unless you turn it on**, and only a manager or owner can change it:
-open **Settings → Advanced → Staff sales in cloud reports** (cashiers do
+open **Settings → More settings → Staff sales in cloud reports** (cashiers do
 not see the card), tick **Send sales per staff member to cloud reports**
 and tap **Save**. Untick it and save to turn it off again.
 
@@ -364,12 +369,12 @@ A bottle-deposit (Pfandrückgabe) payout is recorded against **this till's
 own register's** open shift — even when another register's shift is open
 at the same time, it never lands on the other drawer. On a shop with more
 than one register, the till has to know which register it is first: set
-"Cash register for payouts" in Settings → Tills, or the payout is refused with
+"Cash register for payouts" in Settings → Tills & devices, or the payout is refused with
 a message pointing you there.
 
 Opening a new shift shows a register picker too. On a shop with more than
 one register it now defaults to this till's own register (set under
-Settings → Tills), so opening a shift on the till you're standing at
+Settings → Tills & devices), so opening a shift on the till you're standing at
 normally needs no picking — you can still choose a different register
 from the list for the rare case a shift needs opening on one.
 
@@ -399,6 +404,8 @@ It is not a day close. Nothing is closed, reset or archived, it has no end-of-da
 2. Tap **Show day so far**. The report appears as it would print, with the time the figures are "as of" and the moment of the last day close they start from (or a note that this till has no day close yet). Tap the button again to read fresh figures. If nothing has been sold since the last close you see a note saying so.
 3. Tap **Print day so far** to print it. The till reads the figures again at that moment, so the paper can be newer than the screen. It needs a receipt printer set up under Settings → Receipt printer; without one, or if the printer does not answer, a red "Print failed" message next to the button tells you to check the printer and tap Print day so far again, and nothing is recorded.
 4. Tap **Hide day so far** to clear the figures from the screen before you step away from a till customers can see.
+
+**Stripe fees (card payments).** When your shop takes Stripe card payments and the cloud has the day's Stripe settlement figures, one extra line appears under the paper: **Stripe fees (card payments)** and the amount Stripe reported for the day. The till only shows that figure; it does not work it out. The line is on screen only: it is not on the printout, the end-of-day report or the receipt. With cash, other card providers, your own Stripe key, no settlement figures yet, or no connection, no line appears and nothing else changes.
 
 Who can use it: the section is shown to roles with Reports access. Roles with the **End-of-day reports** permission use it directly; a role with Reports access but without that permission is asked for a manager PIN in the same dialog the till uses for other approvals, for viewing and again for printing. Roles without Reports access do not see the Day-end tab; with sign-in turned off there is no PIN. Viewing leaves no audit entry; printing does (who printed it, and who approved). Checkout is never held up while you look, and it works with no internet connection.
 
@@ -519,7 +526,7 @@ now records **why** whenever the line was worth anything: pick **Void**
 customer free of charge as a goodwill gesture), or **Waste** (spoiled,
 dropped, or a kitchen mistake). A manager or admin can pick a reason
 directly; a cashier is asked for a manager's PIN first, unless their
-role holds the Void/comp/waste permission. A free/$0 promotional line skips this
+role holds the Void, comp & waste permission. A free/$0 promotional line skips this
 entirely — there's no loss to categorize. This is separate from a
 refund: a refund returns money on a sale that already completed, while
 this covers only what never got that far.
@@ -572,6 +579,10 @@ or a specific other till on a replica shows a message explaining that
 cross-till sales are only available on the shop's main till, instead of
 a table that's quietly empty with nothing to explain why.
 
+### Refunds in the Journal
+
+A refund shows as its own row, with a minus amount and a line "Refund of #…" linking to the sale it paid back. That sale carries a chip: **Refunded** when all of it has been paid back, or **Partly refunded** with how much of the sale has been paid back so far. **Refund pending** means a card refund was sent but the payment service has not confirmed it yet; it never shows as Refunded until that is settled. Do not start a new refund for that sale. Open the refund screen for it and tap **Refund** again to settle it; if it still shows as pending after the till restarts, ask a manager to check it under Settings → Payments → Payments needing attention. The minus sign is only how the Journal list shows a refund; a receipt's detail page, receipts, reports and exports show the refund amount as a positive figure, and the detail page marks it with a Refund label. Open a receipt to see the same chip and amounts on its detail page.
+
 ## The audit log
 
 The Audit trail page keeps a record of who did what, across the whole
@@ -619,6 +630,65 @@ its own.
   worker, the date the money was actually paid, tip or service charge, the
   amount, and an optional note, then submits. The date can't be in the
   future — this records a payment that already happened.
+- **Suggest from staff logbook** — the button above the record form asks
+  an installed plugin for per-worker tip amounts for the selected dates
+  (for example from its own staff logbook) and lists them. It needs a
+  plugin that offers tip suggestions and that you have allowed to
+  "suggest tip amounts" (a permission you grant to that plugin). **Use** only fills the form for that worker: nothing is
+  recorded until you check the amount, edit it if needed, and press
+  Record payout yourself. Names the plugin can't match to a till login are
+  listed with **Create payee and use**: after you confirm, the till makes a
+  payout-only worker for that name (it cannot sign in and has no
+  permissions; it only appears in this payout list and the records) and
+  fills the form with it. The same name always reuses the same worker, and the
+  till tells you when it reused one, so if you meant a different person with
+  the same name, add a word to the name to tell them apart. A name that a till
+  user already has is refused: pick that user in the worker list instead. Only
+  the name is stored for a payout-only worker (no address, bank or tax detail);
+  keep it to the name. The name stays with the tip records; the till's audit
+  log never stores it. On a till that follows a main till, create the payee on
+  the main till; it reaches the other tills by itself, and a payee that a payout
+  on that till names is never deleted by that sync (it is kept there, see below). **Tell your staff** that their name and
+  tip amounts are recorded on the till, and use the Worker filter and the CSV
+  export to answer a worker who asks for their tip record. In Germany, involve
+  the works council, where there is one, before recording tips per person.
+  The Create payee dialog says that a payee with the same name is reused.
+  **Payout-only workers** (a card on this tab, for people with the User
+  management permission) lists them. On the main till (or a single till),
+  **Correct name** fixes a misspelling (every past payout stays with the same
+  worker; a name another payout-only worker or a till user already has is
+  refused) and **Remove payee** deletes a worker that no payout on this till
+  names. If payouts on this till name the worker, the payouts stay and the name
+  becomes "Former worker" plus a short code. Payouts are recorded per till, so
+  the main till only knows its own: a till that has paid the worker keeps its
+  own payout record. After the main till removes the worker, that till shows it
+  in this card as a row it keeps, not offered for new payouts, with only
+  **Remove payee**; press it there to replace the name on that till too. A till
+  that follows a main till never corrects a name and removes only such a kept
+  row. A removed worker is not offered in the payout form, and a payout that
+  names one (for example from a page opened before the removal) is refused:
+  reload and pick the worker again. Neither action records a name in the audit
+  log. After a till joins a main till, a payout-only worker it already had also
+  shows as a kept row; it is not offered for new payouts, so each name appears
+  once in the payout form. To pay that person from now on, create the worker
+  on the main till first.
+
+  **How long to keep the name (guide figures, not legal advice).** The dialog
+  for a worker that payouts name warns that your country's law may require you
+  to keep the name with the tip records; in Great Britain (England, Wales, Scotland) that is three years, counted from
+  when the tip was paid (Employment Rights Act 1996 s.27J). Removing it early is your decision;
+  ask your adviser if unsure. The other figures are guides only:
+
+  | Country | Guide figure |
+  |---|---|
+  | Great Britain (England, Wales, Scotland) | 3 years, counted from when the tip was paid |
+  | Germany | 8 years for booking vouchers, 10 years for books and records (section 147(3) AO, by document class) |
+  | Pay records, Turkiye, Northern Ireland | Ask your adviser |
+  | Any other country | 6 years: the product's default guide, not a statement of that country's law |
+
+  With no such plugin (or one that
+  doesn't answer) it shows "No suggestions for this period." and you type
+  the amounts as before.
 - **A worker's own records** — use the Worker filter to narrow both the
   totals and the payout list to one person, e.g. to show a worker (or show
   them, on request) what's been recorded as paid to them.

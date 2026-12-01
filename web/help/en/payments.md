@@ -5,7 +5,7 @@ section: Everyday selling
 order: 20
 public: true
 summary: Cash is built in; card and other payment methods come as plugins from the store — for example Stripe with a card reader (terminal) or QR-code payment.
-keywords: [cash, card, card reader, which reader, tender, change, split, preferred method, provider fee, refund, plugin, stripe, sumup, qr pay]
+keywords: [own terminal, external terminal, cash, card, card reader, which reader, tender, change, split, preferred method, provider fee, refund, plugin, stripe, sumup, qr pay]
 ---
 
 # Payments
@@ -18,7 +18,29 @@ Cash is built in; card and other payment methods come as plugins from the store 
 2. If you use a card reader, set its id in the plugin settings on that till.
 3. At checkout, tap **Pay** (it shows the total) to open the payment panel (the basket stays visible while it's open) — the preferred method leads and each button can show an estimated fee (set the preferred method and its fees in **Configuring payment methods** below) — pick the cheaper one; a declined card leaves the basket untouched. The preferred method is the panel's first button and spans its whole width, so **Pay** then that button charges the exact amount owed in two taps.
 4. On a card reader the customer has about 18 seconds to tap or insert. After that the till tells the reader to stop and shows **Payment declined**, so a card offered too late is refused. If the card was already being read when time ran out, the payment still goes through and the sale shows as paid. After a card decline that came after a wait, tap **Pay** again on the **same basket** first: the till checks the earlier attempt and, if it went through, completes the sale with it instead of charging again. If it is declined again straight away, the earlier attempt is still being checked — wait a minute and tap **Pay** again. If you change the basket or pick another method instead, check the reader's screen or your provider's dashboard before charging again.
+   If this till cannot record a card payment safely, it will not take it. After a restart it returns any card payment that never became a sale. A card tap that was already charged, and any payment it could not settle, are listed instead under **Settings → Payments → Payments needing attention** (and in the till's log) for a manager to deal with at the payment provider.
 5. These quick buttons under the panel's **Pay** tab always charge the *exact* amount owed in that one method — there's nowhere on them to record change or to split the total. For anything else (change due, more than one method), use **Split** — see below.
+
+## Tips at checkout
+
+A tip row sits above the payment buttons when tips are switched on. It is on by default for **service** shops (salons, barbers) and off for other shops until a manager turns it on (**Settings → Payments → Offer a tip at checkout**).
+
+1. Before tapping a payment method, choose the tip: **No tip** (already selected, so declining costs nothing), a percentage button (each shows the amount it adds), or **Other amount** to type one. The line under the buttons shows **Total with tip**.
+2. Tap the payment method as usual. The tip is added to the amount charged and kept separately, so it is not counted as sales. A cash tip is not counted as cash sales either: the end-of-day report shows it on its own **Tips held out** line. The cash itself stays in the drawer until you pay it out, so the drawer count still expects it.
+3. On the **Split** tab each payment has its own **Tip amount** box. The **Amount** you enter is what is handed over, tip included; **Fill remaining** adds the tip you typed.
+4. A tip cannot be more than the bill; on a split sale that is the tips of all payments together. A refund returns the goods, never the tip.
+
+Set the percentages under **Settings → Payments → Tip percentages**: up to five, separated by commas, decimals allowed (`10,15,20` or `12.5`). Percentages round to the nearest minor unit, halves up. The tip is for the staff member by default; a country setup may make it the business's. The **Tips** tab of Reports lists the tips taken and lets a manager record who was paid.
+
+## Card on your own terminal
+
+If a manager has added **your own terminal** (see [Card readers](/help/card-readers)), it works without a plugin and without internet:
+
+1. Tap **Pay**, then **Card** (or **Card reader**), and pick your terminal under **Which reader?**.
+2. Type the amount shown into your terminal and let the customer pay.
+3. Tap **Paid** if it was approved. You can first enter the **Auth code** and the **Last 4 card digits** from the terminal's slip; both are optional. Tap **Declined** if it was refused: nothing is recorded and the basket stays as it was.
+
+The till cannot check this payment: it records what you tell it. Each one is kept in the audit log, and it has its own line, **Card (own terminal)**, on the X and Z reports. Never type a full card number.
 
 ## Install, set up and update a card plugin (Stripe, SumUp)
 
@@ -44,7 +66,7 @@ Try it before real customers: install the plugin with a test key (Stripe) or in 
 
 **Updating.** Payment plugins are not updated for you. A green **Plugin updates available** chip appears in the status bar when a newer version exists; open **Plugins**, update it on the main till, and try one small payment afterwards. If something goes wrong, **Versions** on the plugin's card rolls back to the earlier version (see [Plugins](/help/plugins)).
 
-**Refunds.** A card refund goes back through the same provider. SumUp lists a refund as a separate entry in its dashboard, and the original payment still shows as paid there.
+**Refunds.** A card refund goes back through the same provider. With a bill split over several card payments, the refund screen asks which payment the refund goes back to. SumUp lists a refund as a separate entry in its dashboard, and the original payment still shows as paid there.
 
 ## Configuring payment methods
 
@@ -66,6 +88,8 @@ When a till has more than one card reader set up (a manager adds them under **Se
 3. Tap **Pay** on the selected reader. The reader then asks the customer for their card as usual.
 
 Each reader shows what it is doing, in words and an icon: **Ready**, **Busy** (another payment is running on it), **Offline** (the till cannot reach it), **Needs setup** (ask a manager), or **Unknown** (the check did not answer; you can still try it). A reader that cannot be chosen stays in the list with the reason under its name. If only one reader is ready, the till uses it without asking, and says so. If none is ready, use another payment method or ask a manager.
+
+Under each reader's name the list says whether it can take a payment without internet: today every card reader shows **Needs internet**, so when the till is offline take cash or another method instead.
 
 On a split payment, each card part has its own **Reader** choice, so two parts can go to two different readers.
 
@@ -105,9 +129,33 @@ Sometimes a card reader can't tell the till whether a payment went through. The 
 - **Tap Pay again with the same payment.** The till asks the provider again, using the same request, so the customer is not charged twice. Any other payment (a different method or amount) is refused until this one is settled.
 - **If you clear the sale instead** (**New sale**), park it, or open another order over it, the till sends back the card payments it already knows were taken for that sale, automatically. The payment it could not confirm is **not** sent back, because the customer may never have been charged. A red message tells you which case applies.
 - **What to do next:** check the payment with your payment provider, and refund it there if the customer was charged. Do not charge the customer again until you have checked.
-- **Where to find the details:** each payment (method, amount and request reference) is listed under **Recent problems** on the Back office page. Your provider's dashboard shows the final state of each payment.
+- **Where to find the details:** a card payment the till could not send back, or could not settle after a restart, is listed under **Settings → Payments → Payments needing attention** (see below). Each payment (method, amount and request reference) is also listed under **Recent problems** on the Back office page. Your provider's dashboard shows the final state of each payment.
 
-The message appears once. If you miss it, **Recent problems** is the record. Nothing here needs the internet to start: clearing or parking works offline, but the screen may take a moment to update while the till waits for the card provider to confirm each payment it sends back. If a payment was still being taken when you cleared or parked the sale, the till does not complete that sale and sends the payment back too.
+The message appears once. If you miss it, **Recent problems** is the record. Nothing here needs the internet to start: clearing or parking works offline, but the screen may take a moment to update while the till waits for the card provider to confirm each payment it sends back. If a payment was still being taken when you cleared or parked the sale, the till does not complete that sale and sends the payment back too. Once the till has started signing (where a fiscal signer is installed) or saving a paid sale, **Clear**, **Hold** and opening another order are refused for that moment with a "payment in progress" notice, so a sale that was paid is never parked or sent back; try again once the sale is done.
+
+## When a card payment is declined
+
+If the card provider refuses a payment, a red message appears at the top of the payment panel, just under the **Pay** and **Split** tabs. The sale stays open, the basket is kept, and **nothing was charged**. Choose another method or try again; the message clears on the next attempt, or tap **✕** to dismiss it.
+
+- **Payment declined — try again or choose another method:** the card was refused. Try again or use another method.
+- **No card reader is set up on this till:** this till has no card reader of its own (settings copied from the main till do not include its reader). Take the payment another way, or ask a manager to add a reader under **Settings → Payments → Card readers** (see **Choosing a card reader**).
+- **The card reader is not connected:** check it is switched on and online, then try again.
+- **The card reader is busy with another payment:** wait a moment and try again.
+- **The card payment service refused this till's connection:** ask a manager to check the card payment settings for the plugin.
+
+## Payments needing attention
+
+A manager sees this card under **Settings → Payments**. It lists card payments the till could not deal with by itself: a refund that **failed** (the customer may still be charged), a payment the till could not confirm because it restarted (**Please check**), a card tap that **was charged** but whose sale was lost in a restart (**Charged, no sale**), and a card refund that **went back to the customer** but whose return the till could not record (**Refunded, no return recorded**). Cashiers do not see it, and it is hidden while nothing needs attention. Each row shows the amount, the payment method, the time and the end of the provider's reference, so you can find the payment in your provider's dashboard.
+
+1. **Check the payment with your payment provider first.** Match it by amount, time and reference. The list can only tell you what the till knows.
+2. **Refund failed:** if the provider shows the payment was **not** refunded, choose **Try refund again**. The till asks for a manager PIN and sends one more refund for the exact amount of the original payment. If it goes through, the row leaves the list. If it fails again, the row stays: refund it in your provider's dashboard instead. If the provider shows the payment **was** refunded already, do not try again: the customer would be refunded twice.
+3. **Mark as handled** once the payment is refunded or confirmed at the provider (or was never charged). It asks for a manager PIN, sends nothing to the provider and takes the row off the list. You can add a short note, which is kept in the audit log with your name. A **Please check** payment that is not a card tap can only be marked as handled: the till never sends a refund for it, because the money may already have moved.
+4. **A card tap that the till restarted in the middle of** (**Please check**) asks **What happened?** instead: choose **Not charged** or **Charged — refund at the provider**. The till asks for a manager PIN and then asks the payment service first. It refuses **Not charged** if the service says the payment went through, and it refuses **Charged — refund at the provider** if the service says nothing was charged. If the service cannot be reached or could not confirm the payment, pick a reason first (for example **The customer left without paying**); the choice is kept in the audit log with your name. After **Charged — refund at the provider**, refund the customer in your payment provider's dashboard: the till records no sale. Either answer takes the row off the list and lets card taps on that payment service start again; until then the till refuses new card taps on it, so a customer is never charged twice. A card tap you have already answered here is not listed again after the till restarts. Cash and other methods are never held up.
+5. **Charged, no sale:** the till restarted after the customer's card tap was charged but before the sale was saved, so there is no sale. The till does not refund it and sends nothing to the payment service. Refund the customer in your payment provider's dashboard, then choose **Charged — refund at the provider** and enter a manager PIN (you can add a note). The row leaves the list and the audit log keeps your name. It cannot be recorded as not charged, because the payment went through. Card taps are not paused while it is listed.
+6. **Refunded, no return recorded:** the payment provider sent the refund back to the customer, but the till could not save the return, so stock and totals do not show it. The row names the receipt that was refunded. **Do not refund it again.** Note it for your records (the receipt, amount and reference above identify it), then choose **Mark as handled** and enter a manager PIN; you can add a note, which the audit log keeps with your name. Nothing is sent to the provider. Tapping **Refund** again on the same refund screen is refused, but the till still shows the receipt as not returned, so do not start a new refund of it. If the till restarted in the middle of a card refund (**Please check**), the row says it does not know whether the money went back: check your provider first. If the money did not go back, refund the receipt again from the refund screen; either way, then choose **Mark as handled**.
+7. On an **additional till** a card tap cannot be refunded here: refund it on the main till, then mark it as handled.
+
+The list, **Mark as handled** and recording a card tap with a reason work without the internet. Sending a refund needs the payment provider, as any refund does. None of this stops sales at the till.
 
 ## When a Tap to Pay payment is not confirmed
 
@@ -124,4 +172,4 @@ To sell a gift voucher, or take one the till issued as payment, use the **Split*
 
 ## Refunding a payment
 
-Refunds are started from the sale itself, not from this panel — open the original sale under Journal → sale history and choose **Refund**. The refund screen always offers cash, plus whichever other methods were actually used on that specific sale — so a split cash-and-card sale can be refunded into either, but the method list never grows an unrelated method the sale never used. See **[Selling & checkout](/help/sell)**'s refund step for the full walkthrough, including how a service charge is refunded proportionally. A card refund finds the original card payment from the sale itself, on any till, even if the card plugin was reinstalled since. If a card sale was taken before the till recorded the provider's reference for it, the refund is declined and you refund that card payment in your card provider's dashboard instead.
+Refunds are started from the sale itself, not from this panel — open the original sale under Journal → sale history and choose **Refund**. The refund screen always offers cash, plus whichever other methods were actually used on that specific sale — so a split cash-and-card sale can be refunded into either, but the method list never grows an unrelated method the sale never used. See **[Selling & checkout](/help/sell)**'s refund step for the full walkthrough, including how a service charge is refunded proportionally. A card refund finds the original card payment from the sale itself, on any till, even if the card plugin was reinstalled since. If a card sale was taken before the till recorded the provider's reference for it, the refund is declined and you refund that card payment in your card provider's dashboard instead. While a refund is being sent, the **Refund** button greys out, and if the same screen submits it again in that moment, it is refused with a message. A refund started from another tab or device is not stopped, so check the receipt's returns before refunding again.

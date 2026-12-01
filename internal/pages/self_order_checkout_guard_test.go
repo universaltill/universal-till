@@ -92,6 +92,15 @@ func TestSelfOrderCheckout_ConcurrentSameBasketIsRefused(t *testing.T) {
 		t.Fatal("first checkout never reached the main till")
 	}
 
+	// ut-docs#6923: the claim is the basket engine's own tender guard; the
+	// cashier's engine is untouched.
+	if !h.dp.KioskEngine.TenderInFlight() {
+		t.Fatal("kiosk checkout in flight must hold KioskEngine's tender claim")
+	}
+	if h.dp.Engine.TenderInFlight() {
+		t.Fatal("kiosk checkout must never claim the cashier's engine")
+	}
+
 	second := h.post("/api/self-order/checkout", "")
 	close(primary.release)
 	if second.Code != http.StatusConflict {
@@ -99,6 +108,9 @@ func TestSelfOrderCheckout_ConcurrentSameBasketIsRefused(t *testing.T) {
 	}
 	assertKioskRefusalPaintsNothing(t, second)
 	rec := <-first
+	if h.dp.KioskEngine.TenderInFlight() || h.dp.Engine.TenderInFlight() {
+		t.Fatal("the tender claim must be released when the checkout returns")
+	}
 	if rec.Code != http.StatusOK {
 		t.Fatalf("first checkout = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -116,34 +128,6 @@ func TestSelfOrderCheckout_ConcurrentSameBasketIsRefused(t *testing.T) {
 	h.fillWalkUpBasket()
 	if rec := h.post("/api/self-order/checkout", ""); rec.Code != http.StatusOK {
 		t.Fatalf("checkout after the first finished = %d: %s", rec.Code, rec.Body.String())
-	}
-}
-
-// The in-flight guard is per basket: a table-QR guest checking out while
-// the walk-up kiosk's checkout is still in flight is not blocked.
-func TestSelfOrderCheckout_InFlightGuardIsPerBasket(t *testing.T) {
-	h := newCounterHeldHarness(t)
-	primary := newBlockingPrimary(t)
-	prev := heldSaleProxyClient
-	heldSaleProxyClient = &http.Client{Timeout: 10 * time.Second}
-	t.Cleanup(func() { heldSaleProxyClient = prev })
-	setReplicaSettings(t, h.dp.Settings, primary.srv.URL, "tok")
-	h.fillWalkUpBasket()
-
-	first := make(chan *httptest.ResponseRecorder, 1)
-	go func() { first <- h.post("/api/self-order/checkout", "") }()
-	select {
-	case <-primary.entered:
-	case <-time.After(5 * time.Second):
-		t.Fatal("walk-up checkout never reached the main till")
-	}
-	rec, _ := h.tableOrder() // fatals unless the table checkout returns 200
-	close(primary.release)
-	if !strings.Contains(rec.Body.String(), "C-") {
-		t.Fatalf("table checkout confirmation carries no C-number: %s", rec.Body.String())
-	}
-	if rec := <-first; rec.Code != http.StatusOK {
-		t.Fatalf("walk-up checkout = %d: %s", rec.Code, rec.Body.String())
 	}
 }
 

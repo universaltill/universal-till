@@ -6,8 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"time"
+
+	"github.com/universaltill/universal-till/internal/logging"
+	"github.com/universaltill/universal-till/internal/restorenum"
 )
 
 // Settings keys for the number jump after a backup restore (ut-docs#5068).
@@ -31,9 +35,20 @@ const (
 	RestoreMarkerKey = "restore.marker"
 )
 
+// RestoreNumberMax bounds a counter the jump believes (ut-docs#6906): a larger
+// receipt or Z number is corrupt, not a counter, and is ignored (never a lower
+// bound), so adding the jump cannot overflow. internal/db mirrors it.
+const RestoreNumberMax int64 = restorenum.Max
+
 const (
 	restoreMinJump       = 10000
 	restoreFloorRounding = 1000
+	// restoreJumpMax caps the jump and the days term (ut-docs#6924).
+	restoreJumpMax int64 = 100_000_000_000_000
+	// restoreInputMax is the highest number the jump believes: with the
+	// largest jump and the rounding added, its output still fits
+	// RestoreNumberMax, so every reader accepts what the jump writes.
+	restoreInputMax = RestoreNumberMax - restoreJumpMax - restoreFloorRounding
 )
 
 // RestoreMarker records a restore's number jump. The first day-close report
@@ -64,9 +79,16 @@ type RestoreJump struct {
 }
 
 // restoreJumpSize is max(10000, 2*peak*days): twice the busiest day ever
-// seen, for every day the dead till may have kept trading.
+// seen, for every day the dead till may have kept trading. It never exceeds
+// restoreJumpMax and cannot overflow (ut-docs#6924).
 func restoreJumpSize(peak, days int64) int64 {
+	if peak > 0 && (peak > restoreJumpMax/2 || days > restoreJumpMax/(2*peak)) {
+		return restoreJumpMax
+	}
 	j := 2 * peak * days
+	if j > restoreJumpMax {
+		j = restoreJumpMax
+	}
 	if j < restoreMinJump {
 		j = restoreMinJump
 	}
@@ -94,6 +116,10 @@ func roundUpTo(n, m int64) int64 {
 // commit together, and a call whose token is already stored changes nothing
 // and returns AlreadyApplied, so a crash before the marker file is removed
 // cannot jump twice.
+//
+// The floors it starts from include those carried from the live till when the
+// restore was applied (internal/db mergeRestoreFloors, ut-docs#6293), so a
+// repeat restore never re-issues a number sold since the previous one.
 func (r *POSRepo) JumpNumbersAfterRestore(ctx context.Context, now time.Time, token string) (RestoreJump, error) {
 	var out RestoreJump
 	tx, err := r.db.BeginTx(ctx, nil)
@@ -101,6 +127,27 @@ func (r *POSRepo) JumpNumbersAfterRestore(ctx context.Context, now time.Time, to
 		return out, fmt.Errorf("restore jump: begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	// believe reports whether a stored number is a usable counter: in
+	// [0, restoreInputMax]. Anything else is corrupt and ignored, with a
+	// warning so the gap is not silent (ut-docs#6924).
+	believe := func(what string, v int64) bool {
+		if v < 0 || v > restoreInputMax {
+			logging.L().Warnf("restore jump: ignoring %s %d outside 0..%d", what, v, restoreInputMax)
+			return false
+		}
+		return true
+	}
+
+	// parseFloor reads a stored floor; a non-empty value that is not a valid
+	// one is logged, not silently dropped.
+	parseFloor := func(what, v string) (int64, bool) {
+		f, ok := restorenum.ParseFloor(v)
+		if !ok && v != "" {
+			logging.L().Warnf("restore jump: ignoring %s %q: not an integer in 0..%d", what, v, restorenum.Max)
+		}
+		return f, ok
+	}
 
 	getSetting := func(key string) (string, error) {
 		var v string
@@ -138,13 +185,13 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
 	// archived sales and the stored counter (ut-docs#6663). Live sales alone
 	// are far below it on a till that cleared its history, and a floor
 	// under the counter would reserve nothing.
-	maxReceipt, err := maxReceiptSeq(ctx, tx, prefix)
+	maxReceipt, err := maxReceiptSeqUpTo(ctx, tx, prefix, restoreInputMax)
 	if err != nil {
 		return out, fmt.Errorf("restore jump: last receipt: %w", err)
 	}
 	if last, _, ok, err := seriesLast(ctx, tx, numberKindReceipt, prefix); err != nil {
 		return out, fmt.Errorf("restore jump: receipt counter: %w", err)
-	} else if ok && last > maxReceipt {
+	} else if ok && last > maxReceipt && believe("receipt counter", last) {
 		maxReceipt = last
 	}
 	lastReceipt := maxReceipt
@@ -155,7 +202,7 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
 		if err != nil {
 			return out, fmt.Errorf("restore jump: receipt floor: %w", err)
 		}
-		if f, perr := strconv.ParseInt(fv, 10, 64); perr == nil && f > lastReceipt {
+		if f, ok := parseFloor("receipt floor", fv); ok && f > lastReceipt && believe("receipt floor", f) {
 			lastReceipt = f
 		}
 	}
@@ -175,8 +222,14 @@ SELECT MAX(t) FROM (
 	if lastActivityRaw.Valid {
 		if la := parseStoredTime(lastActivityRaw.String); !la.IsZero() {
 			lastActivityAt = la.UTC().Format(time.RFC3339)
+			// now.Sub saturates at ~292 years for a corrupt, far-past
+			// timestamp; dividing before adding the spare days cannot
+			// overflow (ut-docs#6924).
 			if d := now.Sub(la); d > 0 {
-				days = int64((d+24*time.Hour-1)/(24*time.Hour)) + 1
+				days = int64(d/(24*time.Hour)) + 2
+			}
+			if days < 1 {
+				days = 1
 			}
 		}
 	}
@@ -190,6 +243,26 @@ SELECT COALESCE(MAX(n), 0) FROM (
 	}
 
 	receiptFloor := roundUpTo(lastReceipt+restoreJumpSize(peak, days), restoreFloorRounding)
+
+	// What the allocator will really issue next (NextReceiptNo): the stored
+	// counter, or the full scan when there is none, never below the floor.
+	// A corrupt number above restoreInputMax is not counted by the jump but
+	// is by the allocator, so the marker must name the allocator's number.
+	issuedReceipt := receiptFloor
+	allocLast, rawMax := int64(0), int64(0)
+	if last, _, ok, err := seriesLast(ctx, tx, numberKindReceipt, prefix); err != nil {
+		return out, fmt.Errorf("restore jump: receipt counter: %w", err)
+	} else if ok {
+		allocLast = last
+	} else if rawMax, err = maxReceiptSeq(ctx, tx, prefix); err != nil {
+		return out, fmt.Errorf("restore jump: last receipt: %w", err)
+	} else {
+		allocLast = rawMax
+	}
+	if allocLast > issuedReceipt && allocLast < math.MaxInt64 {
+		logging.L().Warnf("restore jump: receipt numbering continues from %d (above the jump's %d): that number is corrupt", allocLast, receiptFloor)
+		issuedReceipt = allocLast
+	}
 
 	// Z floors: every kind that has numbers, and always the end-of-day.
 	kinds := map[string]bool{"eod": true}
@@ -217,7 +290,8 @@ SELECT COALESCE(MAX(n), 0) FROM (
 	for kind := range kinds {
 		var maxZ int64
 		if err := tx.QueryRowContext(ctx,
-			`SELECT COALESCE(MAX(z_number), 0) FROM report_archive WHERE kind = ?`, kind).Scan(&maxZ); err != nil {
+			`SELECT COALESCE(MAX(z_number), 0) FROM report_archive WHERE kind = ? AND z_number BETWEEN 0 AND ?`,
+			kind, restoreInputMax).Scan(&maxZ); err != nil {
 			return out, fmt.Errorf("restore jump: last z (%s): %w", kind, err)
 		}
 		base := maxZ
@@ -225,7 +299,7 @@ SELECT COALESCE(MAX(n), 0) FROM (
 		if err != nil {
 			return out, fmt.Errorf("restore jump: z floor (%s): %w", kind, err)
 		}
-		if f, perr := strconv.ParseInt(fv, 10, 64); perr == nil && f > base {
+		if f, ok := parseFloor("z floor ("+kind+")", fv); ok && f > base && believe("z floor ("+kind+")", f) {
 			base = f
 		}
 		zFloor := base + days
@@ -235,7 +309,20 @@ SELECT COALESCE(MAX(n), 0) FROM (
 		out.ZFrom[kind] = maxZ
 		out.ZFloor[kind] = zFloor
 		if kind == "eod" {
-			lastEod, nextEod = maxZ, zFloor+1
+			// ArchiveReport counts any integer Z below MaxInt64, so a corrupt
+			// one above restoreInputMax still wins over the floor.
+			var rawZ int64
+			if err := tx.QueryRowContext(ctx,
+				`SELECT COALESCE(MAX(z_number), 0) FROM report_archive WHERE kind = ? AND typeof(z_number) = 'integer' AND z_number >= 0 AND z_number < ?`,
+				kind, int64(math.MaxInt64)).Scan(&rawZ); err != nil {
+				return out, fmt.Errorf("restore jump: issued z (%s): %w", kind, err)
+			}
+			issuedZ := zFloor
+			if rawZ > issuedZ {
+				logging.L().Warnf("restore jump: z numbering continues from %d (above the jump's %d): that number is corrupt", rawZ, zFloor)
+				issuedZ = rawZ
+			}
+			lastEod, nextEod = base, issuedZ+1
 		}
 	}
 
@@ -250,7 +337,7 @@ SELECT COALESCE(MAX(n), 0) FROM (
 		RestoredAt:     now.UTC().Format(time.RFC3339),
 		LastActivityAt: lastActivityAt,
 		ReceiptPrefix:  prefix,
-		NextReceipt:    fmt.Sprintf("%s%09d", prefix, receiptFloor+1),
+		NextReceipt:    fmt.Sprintf("%s%09d", prefix, issuedReceipt+1),
 		LastZ:          lastEod,
 		NextZ:          nextEod,
 	}
@@ -309,4 +396,18 @@ func (r *POSRepo) ClearRestoreMarker(ctx context.Context) error {
 		return fmt.Errorf("clear restore marker: %w", err)
 	}
 	return nil
+}
+
+// AppliedRestoreJumpToken returns the token of the last restore whose number
+// jump was applied, "" when none was.
+func (r *POSRepo) AppliedRestoreJumpToken(ctx context.Context) (string, error) {
+	var v string
+	err := r.db.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, RestoreJumpTokenKey).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("applied restore jump token: %w", err)
+	}
+	return v, nil
 }

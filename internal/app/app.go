@@ -30,6 +30,7 @@ import (
 	"github.com/universaltill/universal-till/internal/db"
 	"github.com/universaltill/universal-till/internal/discovery"
 	"github.com/universaltill/universal-till/internal/enroll"
+	"github.com/universaltill/universal-till/internal/lanandroid"
 	"github.com/universaltill/universal-till/internal/lantls"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/netaccess"
@@ -192,6 +193,13 @@ func Run(ctx context.Context) error {
 			} else if n > 0 {
 				log.Infof("restored %d photo file(s) from the backup", n)
 			}
+			// Plugin databases and blobs a restored backup carries
+			// (ut-docs#3157), before any plugin loads. Same terms.
+			if n, pdErr := db.RestoreBackupPluginData(cfg.DBPath, paths.Data("plugin-data")); pdErr != nil {
+				log.Warnf("restore backup plugin data: %v", pdErr)
+			} else if n > 0 {
+				log.Infof("restored %d plugin data file(s) from the backup", n)
+			}
 			// Best-effort housekeeping, never fatal: a sweep failure must
 			// not block boot (offline-first — startup can't depend on this
 			// succeeding).
@@ -239,9 +247,9 @@ func Run(ctx context.Context) error {
 	if restoreApplied {
 		rotateStockStreamAfterRestore(ctx, database.DB, log)
 	}
-	// Owed by every applied backup restore (a file, so a crash after the
-	// swap still jumps); a no-op on every other boot (ut-docs#5068).
-	jumpNumbersAfterRestore(ctx, database.DB, cfg.DBPath, time.Now(), log)
+	// ut-docs#6795: card payments the last run left pending need a manager.
+	bootStartedAt := time.Now()
+	markOrphanedTapAttempts(ctx, database.DB, bootStartedAt, log)
 
 	// Public-demo start gate (ADR-0113 §1.2, ut-docs#2687): after the
 	// database is open and migrated, before anything else touches it or
@@ -280,7 +288,10 @@ func Run(ctx context.Context) error {
 	// is covered too. Never blocks boot. The journal lookup keeps a restored
 	// replica's sync.restored_since after the original's newest entry even if
 	// the original's clock ran ahead (ut-docs#5185).
-	enroll.CheckRestoredInstall(ctx, cfg, settingsStore, data.NewPOSRepo(database.DB).NewestLocalJournalEntryAt)
+	// The number jump (ut-docs#5068) runs right after it, so a jump a detected
+	// restore owes lands on this same boot (ut-docs#6294); nothing between
+	// db.Open and here issues a receipt or Z number.
+	bootRestoreChecks(ctx, cfg, database.DB, settingsStore, time.Now(), log)
 
 	// Pinned LAN TLS (ADR-0114 §7, ut-docs#4092): once this till holds its
 	// main till's pin, every replica → main till request goes over pinned
@@ -539,6 +550,18 @@ func Run(ctx context.Context) error {
 		_, replaced := enroll.ReplacedState(ctx, discoverySettings)
 		return replaced
 	})
+	// ADR-0228 (ut-docs#7327): an Android till advertises only while its LAN
+	// server setting is ON (marker and database value agree); desktop/Pi are
+	// unchanged.
+	//
+	// The embedded Android shell (package mobile) opts in through the
+	// environment, like UT_LAN_GATE; nothing else ever sets it, so desktop,
+	// Pi and iOS keep exactly their previous behaviour.
+	lanandroid.SetEnabled(os.Getenv("UT_ANDROID_LAN_RULES") == "1")
+	if lanandroid.Enabled() {
+		lanandroid.SetBoundOpen(listenIsAllInterfaces(cfg.ListenAddr))
+		discoveryRoleCheck = discovery.GateOnLANServer(discoveryRoleCheck, lanandroid.EffectiveNow)
+	}
 	discoveryAdvertiser := discovery.NewAdvertiser(discoverySettings, discoveryRoleCheck, listenPort(cfg.ListenAddr))
 	netaccess.StartService("mDNS advertising", func() { discoveryAdvertiser.Start(bgCtx, &wg) })
 
@@ -584,11 +607,27 @@ func Run(ctx context.Context) error {
 		log.Warnf("plugin auto-start failed: %v", err)
 	}
 
+	// ADR-0121 §4: ask plugins to take over their legacy core rows
+	// (plugin.data.handover.ask), in the background, with retries (ut-docs#3157).
+	plugins.StartHandoverRunner(bgCtx, database.DB, pluginManager.Wasm)
+
+	// ut-docs#6653 (ADR-0136 Decision 9): return card payments the last run
+	// captured but never turned into a sale, in the background, once the
+	// plugin runtime can take a reversal.
+	startPaymentLegReconcile(bgCtx, &wg, deps, bootStartedAt, log)
+
 	// A revocation disables rows in the DB; ReloadPlugins makes the WASM
 	// runtime drop them in the same pass (ut-docs#5653).
 	var onRevoked func(context.Context) error
 	if deps != nil {
 		onRevoked = deps.ReloadPlugins
+	}
+	if lanandroid.Enabled() {
+		// ADR-0228 Decision 4: tell the Kotlin shell Go's LAN answer so it
+		// holds (or releases) its locks; on every start, including the
+		// in-process restart a flip causes. A missing shell is a no-op.
+		lanandroid.SyncLanMode()
+		log.Infof("lan access: %s", lanandroid.KeepAwakeDiagnosticsLine())
 	}
 	startErr := server.Start(bgCtx, cfg, mux, catalogRepo, database.DB, supervisor, onRevoked, &wg)
 	fileLostMu.Lock()
@@ -709,6 +748,16 @@ func listenPort(addr string) int {
 		return 8080
 	}
 	return port
+}
+
+// listenIsAllInterfaces reports whether addr binds every IPv4 interface
+// (0.0.0.0, or an empty host), as opposed to loopback or one address.
+func listenIsAllInterfaces(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	return host == "" || host == "0.0.0.0"
 }
 
 // bootstrapPluginDirectories creates required plugin cache directories

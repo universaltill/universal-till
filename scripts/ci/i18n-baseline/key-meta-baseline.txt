@@ -100,7 +100,6 @@ backoffice.go_deeper
 backoffice.inventory
 backoffice.item
 backoffice.low_stock
-backoffice.no_problems
 backoffice.on_hand
 backoffice.problems
 backoffice.reorder_at
@@ -1394,7 +1393,6 @@ permissions.action.issue_reporting
 permissions.action.permission_management
 permissions.action.personal_display
 permissions.action.plugin_management
-permissions.action.price_override
 permissions.action.refund
 permissions.action.reports
 permissions.action.settings
@@ -1873,7 +1871,6 @@ refund.error.provider_declined
 refund.error.server
 refund.fully_refunded
 refund.help
-refund.manager_pin
 refund.method
 refund.original_ref
 refund.returns_ref
@@ -2130,12 +2127,7 @@ selforder.order_type.dine_in
 selforder.order_type.label
 selforder.order_type.takeaway
 selforder.remove
-selforder.table_busy.hint
-selforder.table_busy.retry
-selforder.table_busy.title
 selforder.tap_to_start
-selforder.till_busy.hint
-selforder.till_busy.title
 selforder.title
 selforder.welcome
 settings.about.english_only
@@ -2382,7 +2374,6 @@ settings.enrol.cloud_sync_off
 settings.enrol.device
 settings.enrol.failed
 settings.enrol.fleet_empty
-settings.enrol.fleet_loading
 settings.enrol.fleet_title
 settings.enrol.fleet_unavailable
 settings.enrol.forbidden
@@ -2527,7 +2518,6 @@ settings.sell_screen.title
 settings.service_charge.invalid_rate
 settings.service_charge.tr_forbidden
 settings.shop_type.help
-settings.shop_type.service_layout_note
 settings.shop_type.title
 settings.staff_languages.default
 settings.staff_languages.error_default
@@ -2552,10 +2542,7 @@ settings.telemetry.title
 settings.theme.apply
 settings.theme.help_per_till
 settings.theme.title
-settings.tills.help
 settings.tills.name_label
-settings.tills.open
-settings.tills.register_help
 settings.tills.register_label
 settings.tills.register_unset
 settings.title
@@ -3134,7 +3121,6 @@ tills.role.satellite
 tills.show_qr
 tills.the_primary
 tills.this_till
-tills.title
 tills.tls.not_pinned
 tills.tls.pinned
 tills.update.downloading

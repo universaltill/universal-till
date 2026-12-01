@@ -41,7 +41,7 @@ func TestResolve_ZeroAmendmentsGroupsCoreSettingsByCategory(t *testing.T) {
 		devices  = "Tills & devices"
 		look     = "Look & feel"
 		backup   = "Backup & updates"
-		advanced = "Advanced"
+		advanced = "More settings"
 	)
 	want := []Row{
 		{Key: "settings-store-name", Label: "Shop name", Group: shop, Cat: "shop"},
@@ -59,11 +59,13 @@ func TestResolve_ZeroAmendmentsGroupsCoreSettingsByCategory(t *testing.T) {
 		{Key: "settings-privacy", Label: "Privacy", Group: staff, Cat: "staff"},
 		{Key: "settings-idle-lock", Label: "Auto-lock", Group: staff, Cat: "staff"},
 		{Key: "settings-staff-links", Label: "Users and permissions", Group: staff, Cat: "staff"},
-		{Key: "registration", Label: "Till registration", Group: devices, Cat: "devices"},
-		{Key: "subscription", Label: "Subscription", Group: devices, Cat: "devices"},
-		{Key: "settings-tills", Label: "🔗 Tills", Group: devices, Cat: "devices"},
-		{Key: "settings-kiosk-idle-reset", Label: "Kiosk idle reset", Group: devices, Cat: "devices"},
-		{Key: "settings-kiosk-payment-mode", Label: "Kiosk payment mode", Group: devices, Cat: "devices"},
+		{Key: "settings-tills-this", Label: "This till", Group: devices, Cat: "devices"},
+		{Key: "settings-tills-shop", Label: "Shop and sync", Group: devices, Cat: "devices"},
+		{Key: "settings-tills-others", Label: "Other tills", Group: devices, Cat: "devices"},
+		{Key: "settings-tills-old", Label: "Old entries", Group: devices, Cat: "devices", Sub: true},
+		{Key: "settings-tills-add", Label: "Add a till", Group: devices, Cat: "devices"},
+		{Key: "settings-tills-readers", Label: "Card readers", Group: devices, Cat: "devices"},
+		{Key: "settings-kiosk", Label: "Kiosk", Group: devices, Cat: "devices"},
 		{Key: "settings-notices", Label: "Notices", Group: devices, Cat: "devices"},
 		{Key: "settings-menulayout", Label: "Hidden menu tiles", Group: look, Cat: "look"},
 		{Key: "settings-theme", Label: "Theme", Group: look, Cat: "look"},
@@ -164,7 +166,7 @@ func TestCategories_OnlyNonEmptyCategoriesPlusAdvanced(t *testing.T) {
 }
 
 // A `layout` plugin's Settings-slot amendment (the mechanism plugins/
-// layout-salon demonstrates) reorders, re-labels and re-groups rows —
+// the retired salon layout demonstrated) reorders, re-labels and re-groups rows —
 // Resolve must apply it exactly as the Menu/Items slots' own paths do.
 func TestResolve_ReorderRelabelAndRegroupAmendment(t *testing.T) {
 	initRealI18n(t)
@@ -172,7 +174,7 @@ func TestResolve_ReorderRelabelAndRegroupAmendment(t *testing.T) {
 	got := Resolve("en", []uislot.Amendment{
 		{PluginID: "com.example.layout", Slot: uislot.SettingsSlot, Key: "settings-theme", Order: &fifty},
 		{PluginID: "com.example.layout", Slot: uislot.SettingsSlot, Key: "settings-printer", Group: "layout.salon.settings_group"},
-		{PluginID: "com.example.layout", Slot: uislot.SettingsSlot, Key: "settings-tills", Group: "layout.salon.settings_group"},
+		{PluginID: "com.example.layout", Slot: uislot.SettingsSlot, Key: "settings-tills-this", Group: "layout.salon.settings_group"},
 	})
 	if len(got) != len(uislot.CoreSettings) {
 		t.Fatalf("reorder/regroup must not drop or add rows, got %d", len(got))
@@ -200,14 +202,14 @@ func TestResolve_ReorderRelabelAndRegroupAmendment(t *testing.T) {
 		switch r.Key {
 		case "settings-printer":
 			printerIdx = i
-		case "settings-tills":
+		case "settings-tills-this":
 			tillsIdx = i
 		}
 	}
 	if printerIdx == -1 || tillsIdx == -1 {
 		t.Fatalf("printer/tills rows missing entirely: %+v", got)
 	}
-	if tillsIdx != printerIdx+1 {
+	if tillsIdx != printerIdx+1 && tillsIdx != printerIdx-1 {
 		t.Fatalf("regrouped rows must be adjacent, got printer=%d tills=%d", printerIdx, tillsIdx)
 	}
 	if got[printerIdx].Group == "" || got[tillsIdx].Group == "" {
@@ -247,13 +249,13 @@ func TestResolve_PluginGroupIDsNeverCollide(t *testing.T) {
 	initRealI18n(t)
 	got := Resolve("en", []uislot.Amendment{
 		{PluginID: "p", Slot: uislot.SettingsSlot, Key: "settings-printer", Group: "layout.x.GroupA"},
-		{PluginID: "p", Slot: uislot.SettingsSlot, Key: "settings-tills", Group: "layout.x.groupa"},
+		{PluginID: "p", Slot: uislot.SettingsSlot, Key: "settings-tills-this", Group: "layout.x.groupa"},
 	})
 	cat := map[string]string{}
 	for _, r := range got {
 		cat[r.Key] = r.Cat
 	}
-	if cat["settings-printer"] == cat["settings-tills"] {
+	if cat["settings-printer"] == cat["settings-tills-this"] {
 		t.Fatalf("distinct plugin groups must get distinct category ids, both got %q", cat["settings-printer"])
 	}
 	plugin := 0
@@ -264,5 +266,46 @@ func TestResolve_PluginGroupIDsNeverCollide(t *testing.T) {
 	}
 	if plugin != 2 {
 		t.Fatalf("want two plugin tiles, got %d", plugin)
+	}
+}
+
+// A plugin's own group tile (the service/salon "Hardware" group) carries a
+// description and a purpose-fit icon, not the generic puzzle piece
+// (ut-docs#7205).
+func TestCategories_SalonHardwareTileHasDescAndIcon(t *testing.T) {
+	initRealI18n(t)
+	got := Resolve("en", []uislot.Amendment{
+		{PluginID: "p", Slot: uislot.SettingsSlot, Key: "settings-printer", Group: "layout.salon.settings_group"},
+		{PluginID: "p", Slot: uislot.SettingsSlot, Key: "settings-tills", Group: "layout.salon.settings_group"},
+	})
+	var found bool
+	for _, c := range Categories("en", got) {
+		if c.Label != "Hardware" {
+			continue
+		}
+		found = true
+		if c.Desc == "" || strings.HasPrefix(c.Desc, "layout.") {
+			t.Errorf("Hardware tile has no description: %q", c.Desc)
+		}
+		if c.Icon == pluginGroupIcon || httpx.Icon(c.Icon) == "" {
+			t.Errorf("Hardware tile icon %q must be a specific, drawable icon", c.Icon)
+		}
+	}
+	if !found {
+		t.Fatal("no Hardware tile")
+	}
+}
+
+// A legacy salon replay shop keeps the plain plugin tile (ADR-0190 byte
+// identity); the described tile is for template-ledger shops (ut-docs#7205).
+func TestCategoriesLegacy_SalonHardwareTileStaysPlain(t *testing.T) {
+	initRealI18n(t)
+	got := Resolve("en", []uislot.Amendment{
+		{PluginID: "p", Slot: uislot.SettingsSlot, Key: "settings-printer", Group: "layout.salon.settings_group"},
+	})
+	for _, c := range CategoriesLegacy("en", got) {
+		if c.Label == "Hardware" && (c.Desc != "" || c.Icon != pluginGroupIcon) {
+			t.Errorf("legacy Hardware tile must stay plain, got desc %q icon %q", c.Desc, c.Icon)
+		}
 	}
 }

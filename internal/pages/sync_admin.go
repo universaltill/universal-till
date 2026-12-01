@@ -259,7 +259,7 @@ func registerSyncAdmin(mux *http.ServeMux, d *common.Deps) *data.SyncAdminRepo {
 			return strings.TrimSpace(v)
 		}
 		if primary := d.SyncPrimaryURL(r.Context()); primary != "" {
-			queued, _ := countQueuedSales(r.Context(), posRepo, get("sync.push_cursor"))
+			queued, _ := countQueuedSales(r.Context(), posRepo)
 			fresh := withinLast(get("sync.last_contact_at"), 90*time.Second)
 			// A restored copy has no bearer or till id (ut-docs#5162).
 			rejoin := replicaUnpaired(r.Context(), d)
@@ -628,7 +628,7 @@ func syncPullTick(ctx context.Context, d *common.Deps, client *http.Client, refr
 	// only when this till's own journal is fully pushed — otherwise the
 	// primary hasn't counted our latest sales yet and a correction would
 	// briefly re-add sold stock.
-	if queued, err := countQueuedSales(ctx, posRepo, get("sync.push_cursor")); err != nil || queued > 0 {
+	if queued, err := countQueuedSales(ctx, posRepo); err != nil || queued > 0 {
 		return
 	}
 	stockRepo := data.NewSyncStockRepo(posRepo)
@@ -857,8 +857,9 @@ const (
 // pluginSyncInstall is convergePluginSet's marketplace install call — a
 // package-level seam so tests can drive the follow path without the network
 // (ut-docs#2984). Restore the original value (e.g. via t.Cleanup) after
-// swapping it.
-var pluginSyncInstall = cloudInstallPluginVersion
+// swapping it. inactive=true installs the plugin switched off (the main has
+// it off, ut-docs#6930).
+var pluginSyncInstall = cloudSyncInstallPluginVersion
 
 // pluginSyncRemove is convergePluginSet's uninstall call — a seam so tests
 // can fail it without a half-installed plugin on disk (ut-docs#2862).
@@ -876,6 +877,7 @@ const (
 	pluginSyncBrokenKeyPrefix    = "plugin_sync.broken:"
 	pluginSyncInstallKeyPrefix   = "plugin_sync.install:"
 	pluginSyncUninstallKeyPrefix = "plugin_sync.uninstall:"
+	pluginSyncStateKeyPrefix     = "plugin_sync.state:"
 )
 
 // warnPluginSyncOnce logs a plugin-sync failure as a keyed WARN the first
@@ -924,7 +926,10 @@ func followBundledState(ctx context.Context, d *common.Deps, rows []data.PluginS
 	syncRepo := data.NewSyncPluginsRepo(d.Db)
 	want := make(map[string]bool, len(rows))
 	for _, row := range rows {
-		want[row.PluginID] = true
+		// A marketplace copy the main holds DISABLED does not switch the
+		// bundled plugin on (ut-docs#6666); a row without the field (an
+		// older main, a bundled-state row) keeps ADR-0194 §9's "named = on".
+		want[row.PluginID] = want[row.PluginID] || row.Enabled == nil || *row.Enabled
 	}
 	// A row that arrived with a join snapshot or a restore (rows without
 	// bytes: another version, another trust level, or broken) is put back on
@@ -975,6 +980,161 @@ func followBundledState(ctx context.Context, d *common.Deps, rows []data.PluginS
 	return ok, changed
 }
 
+// followMarketplaceState applies the main's enabled state (plugins.is_active)
+// to every marketplace row installed here (ut-docs#6666, ADR-0011 §7). It is
+// a separate pass over ALL rows, so another listing's failed install can
+// never skip it. convergePluginSet runs it twice (ut-docs#6952): before the
+// installs (beforeInstalls=true), so a main that swapped one exclusive
+// provider for another converges in one tick (disables run first, so X's
+// disable lands before Y's active install is gated), and again after them.
+// The first pass defers an enable whose installed version differs from the
+// main's: the install about to run lands it on at the main's version, and
+// gating it on the old version here (e.g. a revoked release) would refuse it
+// for a tick. The second pass applies it if that install failed, as before.
+// Rows not installed here are skipped; an enable goes through the same gate as
+// a manual one (pluginEnableRefusal) and fails closed under a keyed
+// plugin_sync.state problem. A row without the field leaves local state alone.
+// ok=false if any row could not be brought to the main's state; changed=true
+// if any flip landed.
+func followMarketplaceState(ctx context.Context, d *common.Deps, rows []data.PluginSyncRow, beforeInstalls bool) (ok, changed bool) {
+	repo := data.NewPluginRepo(d.Db)
+	syncRepo := data.NewSyncPluginsRepo(d.Db)
+	ok = true
+	var enables []data.PluginSyncRow
+	flip := func(row data.PluginSyncRow, on bool) bool {
+		if err := repo.SetPluginActive(ctx, nil, row.PluginID, on); err != nil {
+			if on {
+				warnPluginSyncOnce(pluginSyncStateKeyPrefix+row.ListingID, "plugin sync: could not switch %s (%s) on to follow the main till: %v",
+					row.PluginName, row.ListingID, err)
+			} else {
+				warnPluginSyncOnce(pluginSyncStateKeyPrefix+row.ListingID, "plugin sync: the main till has %s (%s) off, but switching it off here failed, so it may still be on: %v",
+					row.PluginName, row.ListingID, err)
+			}
+			ok = false
+			return false
+		}
+		logging.L().Infof("plugin sync: %s switched %s to follow the main till", row.PluginID, map[bool]string{true: "on", false: "off"}[on])
+		logging.ResolveProblems(pluginSyncStateKeyPrefix + row.ListingID)
+		changed = true
+		return true
+	}
+	for _, row := range rows {
+		if row.Enabled == nil || row.ListingID == "" || row.PluginID == "" {
+			continue
+		}
+		if bundled.Available() && bundled.IsBundled(row.PluginID) {
+			continue // followBundledState owns it
+		}
+		version, _, installed, err := syncRepo.InstalledPluginVersion(ctx, row.PluginID)
+		if err != nil {
+			warnPluginSyncOnce(pluginSyncStateKeyPrefix+row.ListingID, "plugin sync: could not read the local state of %s (%s) to follow the main till: %v",
+				row.PluginName, row.ListingID, err)
+			ok = false
+			continue
+		}
+		if !installed {
+			continue // the install-failure problem already covers it
+		}
+		cur, err := repo.PluginActive(ctx, row.PluginID)
+		if err != nil {
+			warnPluginSyncOnce(pluginSyncStateKeyPrefix+row.ListingID, "plugin sync: could not read whether %s (%s) is on, to follow the main till: %v",
+				row.PluginName, row.ListingID, err)
+			ok = false
+			continue
+		}
+		switch {
+		case cur == *row.Enabled:
+			logging.ResolveProblems(pluginSyncStateKeyPrefix + row.ListingID)
+		case !*row.Enabled:
+			flip(row, false) // phase A: a disable is always safe
+		case beforeInstalls && version != row.Version:
+			// The upgrade install below lands it on at the main's version;
+			// the after-installs pass covers a failed install.
+		default:
+			enables = append(enables, row)
+		}
+	}
+	for _, row := range enables { // phase B: enables, after every disable
+		if refusal := pluginEnableRefusal(ctx, d, row.PluginID); refusal != nil {
+			warnPluginSyncOnce(pluginSyncStateKeyPrefix+row.ListingID, "plugin sync: cannot switch %s (%s) on to follow the main till: %v",
+				row.PluginName, row.ListingID, refusal)
+			ok = false
+			continue
+		}
+		flip(row, true)
+	}
+	return ok, changed
+}
+
+// followStateInto runs followMarketplaceState and folds its result into
+// convergePluginSet's converged/changed, reloading plugins after any flip.
+func followStateInto(ctx context.Context, d *common.Deps, rows []data.PluginSyncRow, beforeInstalls bool, converged, changed *bool) {
+	stateOK, stateChanged := followMarketplaceState(ctx, d, rows, beforeInstalls)
+	if !stateOK {
+		*converged = false
+	}
+	if stateChanged {
+		*changed = true
+		if err := d.ReloadPlugins(ctx); err != nil {
+			logging.L().Warnf("plugin sync: reload after following the main till's enabled state: %v", err)
+		}
+	}
+}
+
+// relistSource finds the stale record of a plugin the main re-listed (ut-docs#7034):
+// an Active record for row's plugin under a listing the main no longer lists, on
+// this till. Several candidates: newest UpdatedAt, then the smaller listing id.
+func relistSource(records map[string]plugins.InstallStatusRecord, inPrimary map[string]bool, row data.PluginSyncRow) (plugins.InstallStatusRecord, bool) {
+	var best plugins.InstallStatusRecord
+	found := false
+	for id, rec := range records {
+		if id == row.ListingID || inPrimary[id] || rec.State != plugins.InstallStateActive || rec.PluginID != row.PluginID {
+			continue
+		}
+		if !found || rec.UpdatedAt > best.UpdatedAt || (rec.UpdatedAt == best.UpdatedAt && rec.ListingID < best.ListingID) {
+			best, found = rec, true
+		}
+	}
+	if found && best.ListingID == "" {
+		return plugins.InstallStatusRecord{}, false
+	}
+	return best, found
+}
+
+// listingHeldByOther reports an Active record under row's listing id that
+// belongs to a different plugin: it must never be overwritten (ut-docs#7034).
+func listingHeldByOther(records map[string]plugins.InstallStatusRecord, row data.PluginSyncRow) bool {
+	cur, ok := records[row.ListingID]
+	return ok && cur.State == plugins.InstallStateActive && cur.PluginID != row.PluginID
+}
+
+// dropRelistedRecord deletes the stale record by listing id (ut-docs#7034).
+func dropRelistedRecord(ctx context.Context, store *plugins.InstallStatusStore, d *common.Deps, src plugins.InstallStatusRecord, pluginID string) {
+	if err := store.DeleteListing(ctx, src.ListingID, pluginID); err != nil {
+		logging.L().Warnf("plugin sync: drop stale record %s of relisted %s (will retry): %v", src.ListingID, pluginID, err)
+		return
+	}
+	clearBrokenRefetch(d, src.ListingID)
+}
+
+// rekeyRelisted re-keys a converged relisted plugin's record to the new
+// listing: save L2 first, delete the stale one only if that succeeded, so the
+// plugin always has an Active record (ut-docs#7034). Errors retry next tick.
+func rekeyRelisted(ctx context.Context, store *plugins.InstallStatusStore, d *common.Deps, row data.PluginSyncRow, src plugins.InstallStatusRecord, version string) {
+	name := src.PluginName
+	if name == "" {
+		name = row.PluginName
+	}
+	if err := store.Save(ctx, plugins.InstallStatusRecord{
+		ListingID: row.ListingID, PluginID: row.PluginID, PluginName: name,
+		CurrentVersion: version, State: plugins.InstallStateActive,
+	}); err != nil {
+		logging.L().Warnf("plugin sync: re-key %s to %s (will retry): %v", row.PluginID, row.ListingID, err)
+		return
+	}
+	dropRelistedRecord(ctx, store, d, src, row.PluginID)
+}
+
 // convergePluginSet makes this till's marketplace-installed plugin set match
 // the given primary registry rows — the shared diff loop of both the
 // changed-bundle and steady-state (cached rows) paths of syncPullPlugins.
@@ -989,16 +1149,6 @@ func convergePluginSet(ctx context.Context, d *common.Deps, rows []data.PluginSy
 	converged := true
 	changed := false // any install/uninstall landed: recompute the chip count
 
-	// Installs/updates: listing active on the primary, missing, at a
-	// different version locally, or locally BROKEN (right version, files
-	// missing/unloadable — ut-docs#368) → re-fetch from the marketplace
-	// (verified), pinned to the PRIMARY's version — not the marketplace's
-	// latest — so a primary deliberately held behind latest doesn't fork
-	// its replicas. The broken case rides the exact same Ed25519-verified
-	// cloudInstallPluginVersion path as a version mismatch: zero new
-	// transfer mechanism, the install simply re-lands the files and flips
-	// the row back to 'installed'.
-	inPrimary := make(map[string]bool, len(rows))
 	// The bundled first-party plugins follow the main's switch and are never
 	// fetched; their rows are not marketplace installs.
 	bundledOK, bundledChanged := followBundledState(ctx, d, rows)
@@ -1011,66 +1161,28 @@ func convergePluginSet(ctx context.Context, d *common.Deps, rows []data.PluginSy
 			logging.L().Warnf("plugin sync: reload after following the main till's bundled switch: %v", err)
 		}
 	}
+	// The listings the primary has (bundled rows included; a bundled-state or
+	// malformed row with no PluginID is not one), built first because the
+	// prune below and the problem resolution at the end both read it.
+	inPrimary := make(map[string]bool, len(rows))
+	// The plugin ids those listings carry: a stale record for an old listing
+	// of a plugin the primary now lists under a new one must not uninstall it
+	// (ut-docs#7012).
+	inPrimaryPlugin := make(map[string]bool, len(rows))
 	for _, row := range rows {
 		if row.ListingID == "" || row.PluginID == "" {
-			continue // a bundled-state row (handled above) or a malformed one
-		}
-		if bundled.Available() && bundled.IsBundled(row.PluginID) {
-			// Never installed from the marketplace on this build; the listing
-			// is not an install record here, so the prune loop below must not
-			// see it as one either (it has none).
-			inPrimary[row.ListingID] = true
 			continue
 		}
 		inPrimary[row.ListingID] = true
-		version, installState, installed, err := repo.InstalledPluginVersion(ctx, row.PluginID)
-		if err != nil {
-			logging.L().Errorf("plugin sync: read local state for %s: %v", row.PluginID, err)
-			converged = false
-			continue
-		}
-		if installed && version == row.Version && installState != data.PluginStateBroken {
-			clearBrokenRefetch(d, row.ListingID)
-			resolvePluginSyncListing(row.ListingID)
-			continue
-		}
-		if installed && installState == data.PluginStateBroken {
-			// Bounded retry (round-2 review): a re-fetch can't fix every
-			// breakage (a binary that installs fine but can never load on
-			// this device re-breaks on the very next reload), so past
-			// brokenRefetchMaxAttempts consecutive attempts without an
-			// observed heal the loop degrades to one attempt every
-			// brokenRefetchBackoffTicks ticks instead of every tick.
-			if !shouldRefetchBroken(d, row.ListingID, row.Version) {
-				converged = false // still broken — just not retrying this tick
-				continue
-			}
-			warnPluginSyncOnce(pluginSyncBrokenKeyPrefix+row.ListingID, "plugin sync: %s (%s@%s) is broken locally (registered but not loadable) — re-fetching from the marketplace",
-				row.PluginName, row.ListingID, row.Version)
-		}
-		if _, err := pluginSyncInstall(ctx, d, row.ListingID, row.Version); err != nil {
-			// ADR-0169: a plugin that runs in the cloud (type `channel`) can
-			// never be installed on a till, so there is nothing to follow —
-			// not a failure to retry every tick.
-			if errors.Is(err, plugins.ErrCloudHostedPlugin) {
-				logging.L().Infof("plugin sync: %s (%s) runs in the cloud, not on a till — nothing to follow", row.PluginName, row.ListingID)
-				continue
-			}
-			warnPluginSyncOnce(pluginSyncInstallKeyPrefix+row.ListingID, "plugin sync: install %s (%s@%s) from the marketplace failed (will retry): %v",
-				row.PluginName, row.ListingID, row.Version, err)
-			converged = false
-			continue
-		}
-		logging.L().Infof("plugin sync: installed %s (%s@%s) to follow the primary",
-			row.PluginName, row.ListingID, row.Version)
-		resolvePluginSyncListing(row.ListingID)
-		changed = true
+		inPrimaryPlugin[row.PluginID] = true
 	}
-
 	// Uninstalls: a listing this till holds as active that the primary no
-	// longer has. Keyed off local plugin_install_status records, so only
-	// marketplace-installed plugins can ever be pruned (scope boundary
-	// above). NOTE: a record stays State=Active while its plugin is merely
+	// longer has. Runs BEFORE the installs (ut-docs#7006): a main that swapped
+	// exclusive owners by uninstalling X (no row for it any more) and installing
+	// Y must have X gone before Y's active install, or PersistManifest's
+	// exclusive-owner refusal fires on Y for one tick. Keyed off local
+	// plugin_install_status records, so only marketplace-installed plugins can
+	// ever be pruned (scope boundary above). NOTE: a record stays State=Active while its plugin is merely
 	// BROKEN (installed but unloadable, plugins.install_state='broken') —
 	// the install lifecycle and load health are separate facts, and
 	// wasm Sync's markBroken must never demote the record to Failed, or this
@@ -1086,6 +1198,16 @@ func convergePluginSet(ctx context.Context, d *common.Deps, rows []data.PluginSy
 	pendingUninstall := make(map[string]bool)
 	for listingID, rec := range records {
 		if inPrimary[listingID] || rec.State != plugins.InstallStateActive || rec.PluginID == "" {
+			continue
+		}
+		// ut-docs#7012: the primary re-listed this plugin under a new listing
+		// id. Removing by PluginID would drop its settings and storage. The
+		// install loop below is a no-op for L2 at the same version and an
+		// in-place upgrade otherwise. The stale record is left alone here;
+		// the install loop re-keys it to L2 (relistSource, ut-docs#7034) and
+		// deletes it by listing id (ClearForPlugin would also drop L2's
+		// record). Until then it keeps P prunable once the primary drops it.
+		if inPrimaryPlugin[rec.PluginID] {
 			continue
 		}
 		pendingUninstall[listingID] = true
@@ -1105,6 +1227,143 @@ func convergePluginSet(ctx context.Context, d *common.Deps, rows []data.PluginSy
 		}
 		changed = true
 	}
+	// The main's enabled state, applied to every listing independent of the
+	// install results below (ut-docs#6666), first, after the prune and BEFORE
+	// the installs (ut-docs#6952): a main that swapped exclusive owners (layout preset X
+	// off, preset Y on; likewise two fiscal-sign plugins) must have X's
+	// disable land before Y's active install, or PersistManifest's
+	// exclusive-owner refusal fires on Y for one tick. This pass only touches
+	// rows already installed here and defers an enable that an upgrade install
+	// below will make; an install the main has off lands off (ut-docs#6930)
+	// and one it has on lands on.
+	followStateInto(ctx, d, rows, true, &converged, &changed)
+
+	// Installs/updates: listing active on the primary, missing, at a
+	// different version locally, or locally BROKEN (right version, files
+	// missing/unloadable — ut-docs#368) → re-fetch from the marketplace
+	// (verified), pinned to the PRIMARY's version — not the marketplace's
+	// latest — so a primary deliberately held behind latest doesn't fork
+	// its replicas. The broken case rides the exact same Ed25519-verified
+	// cloudInstallPluginVersion path as a version mismatch: zero new
+	// transfer mechanism, the install simply re-lands the files and flips
+	// the row back to 'installed'.
+	// The bundled first-party plugins are never fetched; their rows are not
+	// marketplace installs.
+	for _, row := range rows {
+		if row.ListingID == "" || row.PluginID == "" {
+			continue // a bundled-state row (handled above) or a malformed one
+		}
+		if bundled.Available() && bundled.IsBundled(row.PluginID) {
+			// Never installed from the marketplace on this build; the listing
+			// is not an install record here, so the prune loop above must not
+			// see it as one either (it has none).
+			continue
+		}
+		version, installState, installed, err := repo.InstalledPluginVersion(ctx, row.PluginID)
+		if err != nil {
+			logging.L().Errorf("plugin sync: read local state for %s: %v", row.PluginID, err)
+			converged = false
+			continue
+		}
+		if installed && version == row.Version && installState != data.PluginStateBroken {
+			clearBrokenRefetch(d, row.ListingID)
+			resolvePluginSyncListing(row.ListingID)
+			if src, ok := relistSource(records, inPrimary, row); ok && !listingHeldByOther(records, row) {
+				rekeyRelisted(ctx, statusStore, d, row, src, version)
+			}
+			continue
+		}
+		if installed && installState == data.PluginStateBroken {
+			// Bounded retry (round-2 review): a re-fetch can't fix every
+			// breakage (a binary that installs fine but can never load on
+			// this device re-breaks on the very next reload), so past
+			// brokenRefetchMaxAttempts consecutive attempts without an
+			// observed heal the loop degrades to one attempt every
+			// brokenRefetchBackoffTicks ticks instead of every tick.
+			if !shouldRefetchBroken(d, row.ListingID, row.Version) {
+				converged = false // still broken — just not retrying this tick
+				continue
+			}
+			warnPluginSyncOnce(pluginSyncBrokenKeyPrefix+row.ListingID, "plugin sync: %s (%s@%s) is broken locally (registered but not loadable) — re-fetching from the marketplace",
+				row.PluginName, row.ListingID, row.Version)
+		}
+		// The main has it off (an explicit false — a missing field never means
+		// off, ADR-0011 #6666 amendment): install it off, so it never runs here
+		// and an exclusive group it shares with an active plugin cannot refuse it.
+		inactive := row.Enabled != nil && !*row.Enabled
+		// ut-docs#6928: the main's list of tenders it owns by this plugin; nil
+		// (absent or empty) adopts nothing.
+		var adopt []string
+		if row.OwnedPaymentMethodIDs != nil {
+			adopt = *row.OwnedPaymentMethodIDs
+		}
+		// ut-docs#7034: a relisted plugin (P's Active record sits under a
+		// listing the main dropped) has no record under L2, so a failed or
+		// mismatched install would uninstall P or record a Failed L2. Pre-adopt
+		// L2 as a copy of the stale record first: the install then sees a prior
+		// good version and rolls back, and P always has an Active record.
+		src, relisted := relistSource(records, inPrimary, row)
+		if relisted && listingHeldByOther(records, row) {
+			relisted = false // L2 belongs to another plugin: never overwrite or drop for it
+		}
+		preAdopted := false
+		if cur, ok := records[row.ListingID]; relisted && !(ok && cur.State == plugins.InstallStateActive && cur.PluginID == row.PluginID) {
+			adopted := src
+			adopted.ListingID, adopted.UpdatedAt = row.ListingID, ""
+			if installed {
+				adopted.CurrentVersion = version
+			}
+			if adopted.PluginName == "" {
+				adopted.PluginName = row.PluginName
+			}
+			adopted.TargetVersion, adopted.MessageKey, adopted.Retryable = "", "", false
+			adopted.State = plugins.InstallStateActive
+			if err := statusStore.Save(ctx, adopted); err != nil {
+				logging.L().Warnf("plugin sync: adopt %s record for relisted %s (skipping install this tick): %v", row.ListingID, row.PluginID, err)
+				converged = false
+				continue
+			}
+			preAdopted = true
+		}
+		if _, err := pluginSyncInstall(ctx, d, row.ListingID, row.Version, inactive, adopt); err != nil {
+			// ADR-0169: a plugin that runs in the cloud (type `channel`) can
+			// never be installed on a till, so there is nothing to follow —
+			// not a failure to retry every tick.
+			if errors.Is(err, plugins.ErrCloudHostedPlugin) {
+				logging.L().Infof("plugin sync: %s (%s) runs in the cloud, not on a till — nothing to follow", row.PluginName, row.ListingID)
+				if preAdopted {
+					if derr := statusStore.DeleteListing(ctx, row.ListingID, row.PluginID); derr != nil {
+						logging.L().Warnf("plugin sync: drop pre-adopted record %s: %v", row.ListingID, derr)
+					}
+				}
+				continue
+			}
+			warnPluginSyncOnce(pluginSyncInstallKeyPrefix+row.ListingID, "plugin sync: install %s (%s@%s) from the marketplace failed (will retry): %v",
+				row.PluginName, row.ListingID, row.Version, err)
+			converged = false
+			continue
+		}
+		logging.L().Infof("plugin sync: installed %s (%s@%s) to follow the primary",
+			row.PluginName, row.ListingID, row.Version)
+		if relisted {
+			// Only when the install left L2 Active for this plugin (a stub or
+			// odd installer could leave another plugin's record there).
+			if l2, ok, gerr := statusStore.Get(ctx, row.ListingID); gerr == nil && ok &&
+				l2.State == plugins.InstallStateActive && l2.PluginID == src.PluginID {
+				dropRelistedRecord(ctx, statusStore, d, src, row.PluginID)
+			}
+		}
+		resolvePluginSyncListing(row.ListingID)
+		changed = true
+	}
+
+	// Second pass, after the installs (the prune already ran, before them,
+	// ut-docs#7006; it never touches a disabled-but-listed plugin): applies an
+	// enable the first pass deferred whose upgrade install failed (the old version, as before
+	// ut-docs#6952), and closes a state problem a successful install made moot.
+	// A no-op for every row already at the main's state.
+	followStateInto(ctx, d, rows, false, &converged, &changed)
+
 	// A listing the primary dropped can never recover on its install/broken
 	// branch (it is no longer visited), and one that is no longer a pending
 	// uninstall — the primary re-added it, or its record went away or left
@@ -1117,6 +1376,9 @@ func convergePluginSet(ctx context.Context, d *common.Deps, rows []data.PluginSy
 			return !inPrimary[id]
 		}
 		if id, ok := strings.CutPrefix(key, pluginSyncInstallKeyPrefix); ok {
+			return !inPrimary[id]
+		}
+		if id, ok := strings.CutPrefix(key, pluginSyncStateKeyPrefix); ok {
 			return !inPrimary[id]
 		}
 		if id, ok := strings.CutPrefix(key, pluginSyncUninstallKeyPrefix); ok {

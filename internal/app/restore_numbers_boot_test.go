@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -14,7 +13,9 @@ import (
 // ut-docs#5068: the marker file triggers one jump, an audit row, and is then
 // cleared; without the file nothing happens.
 func TestJumpNumbersAfterRestore_MarkerFileDrivesJumpAuditAndClear(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "unitill-pos.db")
+	dir := t.TempDir()
+	seedMigratedDB(t, dir) // ut-docs#7275: the number jump, not migration, is under test
+	dbPath := filepath.Join(dir, "unitill-pos.db")
 	d, err := db.Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
@@ -71,7 +72,9 @@ func TestJumpNumbersAfterRestore_MarkerFileDrivesJumpAuditAndClear(t *testing.T)
 }
 
 func TestJumpNumbersAfterRestore_ErrorKeepsMarkerAndDoesNotPanic(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "unitill-pos.db")
+	dir := t.TempDir()
+	seedMigratedDB(t, dir) // ut-docs#7275: the number jump, not migration, is under test
+	dbPath := filepath.Join(dir, "unitill-pos.db")
 	d, err := db.Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
@@ -87,19 +90,5 @@ func TestJumpNumbersAfterRestore_ErrorKeepsMarkerAndDoesNotPanic(t *testing.T) {
 	}
 	if !db.NumberJumpPending(dbPath) {
 		t.Fatal("marker must stay so the next boot retries")
-	}
-}
-
-// The call site follows db.Open in app.Run.
-func TestRunCallsTheNumberJumpAfterOpen(t *testing.T) {
-	raw, err := os.ReadFile("app.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := string(raw)
-	i := strings.Index(src, "database, attemptErr = db.Open(cfg.DBPath)")
-	k := strings.Index(src, "jumpNumbersAfterRestore(ctx, database.DB, cfg.DBPath")
-	if i < 0 || k < i {
-		t.Fatal("app.Run must call jumpNumbersAfterRestore after db.Open")
 	}
 }

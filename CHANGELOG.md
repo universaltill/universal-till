@@ -7,6 +7,35 @@ Release notes for the till. Versions come from the release tag
 
 ### Added
 
+- **One tree for Tills & devices, and old entries you can remove
+  (ut-docs#7173).** Settings > Tills & devices is now one list of sections:
+  This till, Shop and sync (your shop account, plan and **Reconnect this till
+  to a shop**), Other tills, Old entries, Add a till, Card readers, Kiosk and
+  Notices. The five-tab Tills page, its **Manage tills** button, the Registers
+  link and the Settings tab are gone; every old address (`/tills`,
+  `?tab=...`, `#registration`, `#subscription`) still opens the matching
+  section. This till has one Save for its name and register, and the device
+  ID and key fingerprint sit under **Technical details**. Tills your account
+  lists but that were never added on this till (for example the leftovers
+  when a phone joins again under a new name) are listed as **Old entries**
+  with a plain-words banner and a **Remove old entry** button. Removing asks
+  for the manager PIN in a box under the button, not in a dialog. A till
+  that might be the same phone is offered as **replace**. Removing an entry
+  from your shop account itself arrives in a later update; until then the
+  entry says so.
+
+- **A till folder copied onto other hardware moves its numbers ahead
+  (ut-docs#6907).** A main till whose whole data folder (secrets included)
+  is copied to other hardware (a folder or SD card copy) now notices the new
+  machine at its first start and moves receipt and Z numbers ahead once, as
+  after a restore; the original keeps counting. A whole-disk clone to another
+  PC keeps the machine id and is not noticed, and the official Docker image
+  has no machine id, so it is not checked. A copied joined till shows
+  **Join the main till again**. Only a hashed machine id is stored. Set
+  `UT_HOST_ID` to your own id, different on every machine and set on the
+  original before copying (a pin copied with the folder hides the copy), or
+  `off` to skip the check.
+
 - **Every till registers itself and reports its changes (ut-docs#6559,
   ADR-0200).** Once setup is finished, the till registers itself with the
   Universal Till cloud in the background (never during a sale, retried with
@@ -57,7 +86,33 @@ Release notes for the till. Versions come from the release tag
 - **About screen with legal links (ut-docs#6402).** A new About screen, open to every signed-in role on every channel, links to the privacy notice, the terms, a generated open-source licences page (CI fails when it is stale) and account deletion.
 - **Store-build review fixes (ut-docs#6388, #6401, #6402).** On Google Play and App Store builds the Support partner topic shows no link or QR, the Software update topic no longer explains sideloading and is not linked from Settings, and the setup wizard's update routes answer 404. The About screen's privacy link opens the app privacy notice, the licences open inside the till with a back link, and web addresses are shown as text on a kiosk. The licences page now also lists the Go runtime and the front-end code shipped with the till. `guard-store-strings.sh` also catches schemeless checkout addresses, prices, "Upgrade now" style wording, templates, scripts and translations; a Play Android build must carry `-PinstallChannel=play`.
 
+### Changed
+
+- **Table QR codes now open the cloud — reprint the ones you printed
+  (ut-docs#4338, ADR-0159).** The QR on the Tables page opens your shop's
+  ordering page in the cloud, so it needs the Shop plan or above and a till
+  connected to the cloud. The till no longer serves table ordering on the
+  shop network: **every table QR printed before this update stops working
+  and must be reprinted**, and another device's browser can no longer open
+  the self-order kiosk unless its network is allowed with
+  `UT_UI_ALLOW_CIDRS`.
+
 ### Fixed
+
+- **Create payee asked with a red button (ut-docs#7314).** In Reports >
+  Tips, the confirm for **Create payee and use** now has the normal button
+  colour; red stays for actions that remove something.
+
+- **First-run "Start selling" did nothing (ut-docs#6929, Microsoft Store
+  certification 10.1.2.10).** The admin PIN step used browser validation on
+  fields hidden in a later step, so a PIN that was not 4 to 8 digits blocked
+  the final button silently. The PIN step now states the rule, refuses a bad
+  or mismatched PIN with a message next to the field, and "Start selling"
+  always either finishes or jumps back to the step that needs fixing. A failed
+  save shows the wizard's own message (and is logged) instead of a bare "setup
+  failed" page, errors clear when you move on, Enter works as Next, the button
+  shows "Setting up…" while saving, and Next / Start selling stay on screen on
+  small and scaled displays.
 
 - **Lock, status and exit-to-OS stay reachable from the full-screen
   Inventory and catalogue dialogs (ut-docs#6125).** The item editor, Import,

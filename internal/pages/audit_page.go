@@ -46,7 +46,13 @@ func registerAuditPage(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		entityTypes, _ := repo.DistinctAuditEntityTypes(r.Context())
-		actors, _ := data.NewAuthRepo(d.Db).ListUsers(r.Context())
+		allUsers, _ := data.NewAuthRepo(d.Db).ListUsers(r.Context())
+		actors := make([]data.UserRow, 0, len(allUsers))
+		for _, u := range allUsers {
+			if !data.IsPayeeRole(u.Role) { // a payee is never an actor (ut-docs#7247)
+				actors = append(actors, u)
+			}
+		}
 
 		httpx.Render("ui/pages/audit.html", map[string]any{
 			"title":       httpx.T(httpx.RequestLocale(r), "page.title.audit_trail"),

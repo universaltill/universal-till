@@ -93,7 +93,7 @@ func newSyncLinkClient(d *common.Deps, opts fleetlink.ClientOptions) *fleetlink.
 		}
 	}
 	opts.Report = func(ctx context.Context) fleetlink.Report {
-		depth, _ := countQueuedSales(ctx, posRepo, get(ctx, "sync.push_cursor"))
+		depth, _ := countQueuedSales(ctx, posRepo)
 		return fleetlink.Report{
 			Version: buildinfo.Version,
 			// What the follow is doing about the main till's version
@@ -127,6 +127,18 @@ func newSyncLinkClient(d *common.Deps, opts fleetlink.ClientOptions) *fleetlink.
 		// A link that just came up may have missed nudges: catch the sales
 		// copy up from its cursor (ut-docs#5074).
 		d.RequestSalesMirrorPull()
+	}
+	// ut-docs#6538 phase 2: the main's verdict / loss for a sale this till
+	// relayed to a phone reader. Both are non-blocking hand-offs.
+	opts.OnRelayResult = func(p *fleetlink.Peer, r fleetlink.ReaderResult, ok bool) {
+		if rc := d.RelayReaders; rc != nil && p != nil {
+			rc.OnResult(p, r, ok)
+		}
+	}
+	opts.OnRelayLost = func(p *fleetlink.Peer, l fleetlink.ReaderRelayLost) {
+		if rc := d.RelayReaders; rc != nil && p != nil {
+			rc.OnLost(p, l)
+		}
 	}
 	opts.OnSync = func(_ context.Context, scopes []fleetlink.Scope) {
 		// One full pull covers every scope the HTTP pull carries (admin,

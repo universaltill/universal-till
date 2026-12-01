@@ -222,6 +222,8 @@ window.utCurrency = (function(){
     if (srcInput) srcInput.value = src || "";
     if (window.htmx) { window.htmx.trigger(form, 'submit'); } else { form.submit(); }
     setTimeout(function(){
+      // ut-docs#6909: the tender gate refused this scan; keep the code visible.
+      if (document.body.dataset.utTender === '1' || (window.utTenderPending && window.utTenderPending())) return;
       codeInput.value = "";
       if (srcInput) srcInput.value = "";
     }, 0);
@@ -318,7 +320,11 @@ window.utCurrency = (function(){
   document.addEventListener('submit', function (e) {
     var input = scanCodeInput();
     if (input && e.target === input.form) {
-      setTimeout(function(){ input.value = ""; }, 0);
+      setTimeout(function(){
+        // ut-docs#6909: the gate refused it
+        if (document.body.dataset.utTender === '1' || (window.utTenderPending && window.utTenderPending())) return;
+        input.value = "";
+      }, 0);
     }
   });
 
@@ -519,8 +525,11 @@ window.utCurrency = (function(){
       }
       paymentsList.classList.remove('empty');
       var html = payments.map(function(payment, idx){
-        var net = payment.amount - (payment.change || 0);
+        var net = payment.amount - (payment.change || 0) - (payment.tip || 0);
         var details = formatMoney(net);
+        if (payment.tip) {
+          details += ' <small>' + escapeHtml(fmt(msg.msgTipNote, formatMoney(payment.tip))) + '</small>';
+        }
         if (payment.change) {
           details += ' ' + escapeHtml(fmt(msg.msgChangeNote, formatMoney(payment.change)));
         }
@@ -540,7 +549,7 @@ window.utCurrency = (function(){
 
     function netPayments(){
       return payments.reduce(function(sum, payment){
-        return sum + (payment.amount - (payment.change || 0));
+        return sum + (payment.amount - (payment.change || 0) - (payment.tip || 0));
       }, 0);
     }
 
@@ -606,9 +615,27 @@ window.utCurrency = (function(){
         setStatus(msg.msgChangeExceeds, 'error');
         return false;
       }
+      // The tip is part of the amount handed over (core's convention); it is
+      // never counted toward the bill. Voucher legs cannot carry one.
+      var tipMinor = voucherID ? 0 : toMinor(data.get('tip'));
+      if (tipMinor < 0) tipMinor = 0;
+      if (tipMinor > amountMinor - changeMinor) {
+        setStatus(msg.msgTipExceeds, 'error');
+        return false;
+      }
+      // Slip guard, the same as the quick-pay tip row and the server: the
+      // tips of all legs together are at most the bill (500 typed for 5.00).
+      var tipsSoFar = payments.reduce(function(sum, p){ return sum + (p.tip || 0); }, 0);
+      if (tipMinor > 0 && amountDue() > 0 && tipsSoFar + tipMinor > amountDue()) {
+        setStatus(msg.msgTipTooLarge, 'error');
+        return false;
+      }
       var payment = { method: method, amount: amountMinor };
       if (changeMinor > 0) {
         payment.change = changeMinor;
+      }
+      if (tipMinor > 0) {
+        payment.tip = tipMinor;
       }
       // ut-docs#6566: the chosen registry card reader (several ready), or the
       // one ready reader; absent for a method with no registry readers.
@@ -633,7 +660,7 @@ window.utCurrency = (function(){
       payments.push(payment);
       renderPayments();
       clearForm();
-      setStatus(fmt(msg.msgAdded, methodLabel(method), formatMoney(payment.amount - (payment.change || 0))), 'success');
+      setStatus(fmt(msg.msgAdded, methodLabel(method), formatMoney(payment.amount - (payment.change || 0) - (payment.tip || 0))), 'success');
       return true;
     }
 
@@ -755,8 +782,12 @@ window.utCurrency = (function(){
         return;
       }
       var amountInput = form.querySelector('input[name="amount"]');
+      // The amount to hand over also covers the tip typed for this leg.
+      var tipInput = form.querySelector('input[name="tip"]');
+      var tipNow = tipInput ? toMinor(tipInput.value) : 0;
+      if (tipNow < 0) tipNow = 0;
       if (amountInput) {
-        amountInput.value = window.utCurrency.toMajor(remaining);
+        amountInput.value = window.utCurrency.toMajor(remaining + tipNow);
         amountInput.focus();
       }
       var changeInput = form.querySelector('input[name="change"]');
@@ -781,6 +812,9 @@ window.utCurrency = (function(){
 
       submitBtn.disabled = true;
       setStatus(msg.msgSubmitting, 'info');
+      // ut-docs#6909: the raw fetch is not an htmx xhr; the flag lets the
+      // basket-request gate (utTenderGate) hold scans and taps while it runs.
+      document.body.dataset.utTender = '1';
       try {
         var response = await fetch('/api/pos/tender', {
           method: 'POST',
@@ -865,6 +899,8 @@ window.utCurrency = (function(){
         setStatus(msg.msgNetworkError, 'error');
       } finally {
         submitBtn.disabled = false;
+        delete document.body.dataset.utTender;
+        if (window.utTenderGateRelease) window.utTenderGateRelease();
       }
     }
 
@@ -908,8 +944,120 @@ window.utCurrency = (function(){
     syncReaderField();
   }
 
+  // Tip row of the payment panel (payments.tips_enabled). "No tip" is the
+  // default; a preset posts tip_bp (the server rounds the percent against the
+  // real total, half up), a typed amount posts tip in minor units. The preview
+  // amounts below use the same integer half-up rule as pos.TipForPercentBP, so
+  // the figure on the button is the figure charged. Pure client state: it
+  // never touches the network, so a tip never blocks a sale.
+  function initTipRow(){
+    var row = document.getElementById('tip-row');
+    if (!row || row.dataset.bound === '1') return;
+    row.dataset.bound = '1';
+    var bpField = document.getElementById('tip-bp');
+    var minorField = document.getElementById('tip-minor');
+    var customField = document.getElementById('tip-custom-field');
+    var customInput = document.getElementById('tip-custom-input');
+    var totalEl = document.getElementById('tip-total');
+    var kind = 'none';
+    var bp = 0;
+
+    function billTotal(){
+      var el = document.querySelector('.basket .total');
+      var minor = el ? parseInt(el.getAttribute('data-minor') || '', 10) : NaN;
+      return isNaN(minor) ? 0 : minor;
+    }
+    function percentTip(total, basisPoints){
+      if (total <= 0 || basisPoints <= 0) return 0;
+      return Math.floor((total * basisPoints + 5000) / 10000);
+    }
+    function fmt(template, arg){
+      return String(template || '').replace('%s', arg);
+    }
+    function currentTip(total){
+      if (kind === 'percent') return percentTip(total, bp);
+      if (kind === 'custom') {
+        var n = window.utCurrency.parseMinor(customInput ? customInput.value : '');
+        return isNaN(n) || n < 0 ? 0 : n;
+      }
+      return 0;
+    }
+    function refresh(){
+      var total = billTotal();
+      row.querySelectorAll('[data-tip-kind="percent"]').forEach(function(btn){
+        var amt = btn.querySelector('.tip-opt-amt');
+        var t = percentTip(total, parseInt(btn.getAttribute('data-tip-bp'), 10));
+        if (amt) amt.textContent = total > 0 ? window.utCurrency.format(t) : '';
+      });
+      bpField.value = kind === 'percent' ? String(bp) : '';
+      var tip = currentTip(total);
+      minorField.value = kind === 'custom' && tip > 0 ? String(tip) : '';
+      var tooLarge = tip > total && total > 0;
+      if (customInput) customInput.setAttribute('aria-invalid', tooLarge ? 'true' : 'false');
+      if (tooLarge) {
+        totalEl.hidden = false;
+        totalEl.setAttribute('role', 'alert');
+        totalEl.classList.add('error');
+        totalEl.textContent = row.dataset.msgTooLarge || '';
+      } else if (tip > 0) {
+        totalEl.hidden = false;
+        totalEl.removeAttribute('role');
+        totalEl.classList.remove('error');
+        totalEl.textContent = fmt(row.dataset.msgTotal, window.utCurrency.format(total + tip));
+      } else {
+        totalEl.hidden = true;
+        totalEl.textContent = '';
+      }
+    }
+    function choose(btn){
+      kind = btn.getAttribute('data-tip-kind');
+      bp = kind === 'percent' ? parseInt(btn.getAttribute('data-tip-bp'), 10) : 0;
+      row.querySelectorAll('.tip-opt').forEach(function(o){
+        var on = o === btn;
+        o.classList.toggle('active', on);
+        o.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      if (customField) customField.hidden = kind !== 'custom';
+      if (kind === 'custom' && customInput) customInput.focus();
+      refresh();
+    }
+    row.addEventListener('click', function(e){
+      var btn = e.target.closest('.tip-opt');
+      if (btn && row.contains(btn)) choose(btn);
+    });
+    if (customInput) customInput.addEventListener('input', refresh);
+    // A tip above the bill never leaves the till: the tap on a method button
+    // (or the card-reader form's submit) is stopped before htmx sees it, and
+    // the message under the field says why. The server refuses it too, but
+    // only with the generic failure notice.
+    function stopOverTip(e){
+      var elt = e.target && e.target.closest ? e.target.closest('[hx-include*="#tip-minor"]') : null;
+      if (!elt) return;
+      var total = billTotal();
+      if (total > 0 && currentTip(total) > total) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (customInput) customInput.focus();
+      }
+    }
+    document.addEventListener('click', stopOverTip, true);
+    document.addEventListener('submit', stopOverTip, true);
+    // A new basket total re-prices the preset amounts; an emptied basket
+    // (the sale just completed, or was cleared) goes back to "No tip".
+    document.body.addEventListener('htmx:afterSwap', function(){
+      if (billTotal() === 0 && kind !== 'none') {
+        if (customInput) customInput.value = '';
+        choose(row.querySelector('[data-tip-kind="none"]'));
+        return;
+      }
+      refresh();
+    });
+    refresh();
+  }
+
   ready(initSplitTender);
   document.addEventListener('htmx:afterSwap', initSplitTender);
+  ready(initTipRow);
   document.addEventListener('htmx:load', initSplitTender);
 })();
 
@@ -1191,6 +1339,18 @@ document.addEventListener('htmx:oobAfterSwap', function (evt) {
 document.addEventListener('htmx:afterSwap', function (evt) {
   var t = evt.detail && evt.detail.target;
   if (t && t.id === 'notices-bell') utNoticesBurgerLabel();
+});
+
+// ut-docs#6653 slice 3: after a Retry / Resolve answer replaces the "Payments
+// needing attention" card, the pressed button no longer exists; move focus to
+// the card's flash region (tabindex -1) so a keyboard or screen-reader user
+// hears the outcome instead of being dropped at the top of the page. Only when
+// the answer carries a flash, so the lazy load of the card never takes focus.
+document.addEventListener('htmx:afterSwap', function (evt) {
+  var t = evt.detail && evt.detail.target;
+  if (!t || t.id !== 'pay-attention') return;
+  var msg = t.querySelector('#pay-attention-msg[data-focus-after-action]');
+  if (msg && msg.textContent.trim() !== '') msg.focus();
 });
 
 // ADR-0098: app.js loads once per document (defer) -- the readyState guard
@@ -1570,6 +1730,108 @@ document.addEventListener('htmx:beforeSwap', function (ev) {
   if (utIsResync(d) && utResyncGen !== utBasketGen) d.shouldSwap = false;
 });
 
+// ut-docs#6909: while a tender request is pending on this till (an htmx xhr to
+// /api/pos/tender, or the split modal's raw fetch), no other #basket request
+// may start. hx-sync="#basket:replace" would abort the tender's xhr (the sale
+// lands but the receipt never swaps in); a scan would add a line the sale's
+// final Reset wipes. htmx fires htmx:confirm BEFORE its hx-sync step, so
+// cancelling here means the request never reaches the sync slot. The code
+// stays in the scan field; a non-modal notice in #basket says why. Status,
+// lock, exit and the tap remote cancel/progress are not basket requests.
+// Registered on body before till-confirm.js's document listener, so it wins.
+(function () {
+  var xhr = null;         // the pending tender's xhr
+  var rechecking = false; // re-read loop: the till still runs a tender we lost
+  var tries = 0, timer = 0;
+  var MAX_TRIES = 40, RECHECK_MS = 1500;
+  function isTenderPath(p) { return String(p || '').split('?')[0] === '/api/pos/tender'; }
+  function pendingReal() { return !!xhr || document.body.dataset.utTender === '1'; }
+  function pending() { return pendingReal() || rechecking; }
+  window.utTenderPending = pending; // the scan code keep-checks read the gate's own state
+  function notice(show) {
+    var n = document.getElementById('tender-busy-notice');
+    if (n) n.hidden = !show;
+  }
+  function paint() {
+    var b = document.getElementById('basket');
+    if (!b) return;
+    if (pending()) b.setAttribute('aria-busy', 'true'); else b.removeAttribute('aria-busy');
+  }
+  function release() {
+    if (!pending()) notice(false);
+    paint();
+  }
+  window.utTenderGateRelease = release;
+  function isBasketRequest(d) {
+    var path = String(d.path || '').split('?')[0];
+    // Only the tap remote cancel/progress pass; /pay/tap/check (Check/Cancel
+    // buttons, hx-sync #basket:replace) would abort the running tender xhr.
+    if (path.indexOf('/pay/tap/remote/') === 0 || path === '/ui/pay/tap/remote') return false;
+    if (d.target && d.target.id === 'basket') return true;
+    var carrier = d.elt && d.elt.closest ? d.elt.closest('[hx-sync]') : null;
+    var v = carrier ? carrier.getAttribute('hx-sync') : '';
+    return !!v && v.indexOf('#basket') !== -1;
+  }
+  function isResync(d) {
+    return !!(d.etc && d.etc.headers && d.etc.headers['X-UT-Resync']);
+  }
+  function lost() {
+    // The tender's response may never arrive; re-read the till's own basket.
+    xhr = null;
+    setTimeout(function () { window.utBasketResync(); }, 0);
+  }
+  function recheck() {
+    timer = 0;
+    if (!rechecking) return;
+    if (++tries > MAX_TRIES) { rechecking = false; tries = 0; release(); return; }
+    window.utBasketResync();
+  }
+  document.body.addEventListener('htmx:confirm', function (ev) {
+    var d = ev.detail || {};
+    if (!pending()) return;
+    if (isResync(d) && !pendingReal()) return; // the post-abort re-read itself
+    if (!isBasketRequest(d)) return;
+    ev.preventDefault(); // never call issueRequest: htmx stops before hx-sync
+    notice(true);
+    paint();
+  });
+  document.body.addEventListener('htmx:beforeRequest', function (ev) {
+    var d = ev.detail || {};
+    if (!isTenderPath(d.pathInfo && d.pathInfo.requestPath)) return;
+    if (!xhr) { xhr = d.xhr; tries = 0; }
+    paint();
+  });
+  function done(ev) {
+    var d = ev.detail || {};
+    if (xhr && d.xhr === xhr) {
+      // htmx 1.9.12 fires afterRequest first on abort/error/timeout, with
+      // detail.error set (never detail.failed) and the xhr at status 0.
+      var aborted = ev.type !== 'htmx:afterRequest' || !!d.error || (d.xhr && d.xhr.status === 0);
+      if (aborted) { lost(); return; }
+      xhr = null;
+      release();
+      return;
+    }
+    // The re-read's answer: keep going while the till still runs the tender.
+    if (utIsResync(d) && d.xhr && ev.type === 'htmx:afterRequest') {
+      var still = d.xhr.getResponseHeader && d.xhr.getResponseHeader('X-UT-Tender-In-Flight') === '1';
+      if (still) {
+        rechecking = true;
+        if (!timer) timer = setTimeout(recheck, RECHECK_MS);
+      } else if (rechecking) {
+        rechecking = false; tries = 0;
+      }
+      release();
+    }
+  }
+  ['htmx:afterRequest', 'htmx:sendAbort', 'htmx:sendError', 'htmx:timeout'].forEach(function (n) {
+    document.body.addEventListener(n, done);
+  });
+  document.body.addEventListener('htmx:afterSettle', paint);
+  // The server refused a second tender (another tab / the picker form).
+  document.body.addEventListener('tender-in-flight', function () { notice(true); });
+})();
+
 // ut-docs#5458: a tapped tile whose request is still pending shows a busy
 // outline (CSS keys on aria-busy) after 300 ms, so a fast tap never flashes.
 // The delay lives here, not in CSS: fx-light / reduced motion zero transition
@@ -1773,6 +2035,60 @@ document.addEventListener('click', function(e){
       try { alertBox.scrollIntoView({ block: 'nearest' }); } catch (e) { /* best effort */ }
     }
   }
+  // ut-docs#6962: #payment-overlay covers the whole viewport at <= 900px, so a
+  // tender failure shown in #pos-alert or the basket toast is hidden under it.
+  // #payment-notice sits inside the overlay; the text is always our own
+  // server's translated string and goes in via textContent only.
+  function paymentOverlayOpen() {
+    var ov = document.getElementById('payment-overlay');
+    return !!(ov && ov.open);
+  }
+  function inPaymentOverlay(el) {
+    return !!(el && el.closest && el.closest('#payment-overlay'));
+  }
+  function isTenderPath(p) {
+    return String(p || '').indexOf('/api/pos/tender') === 0;
+  }
+  function showPaymentNotice(text) {
+    var n = document.getElementById('payment-notice');
+    if (!n || !text || !paymentOverlayOpen()) return false;
+    // Unhide BEFORE writing the text (live region), no focus() call.
+    n.hidden = false;
+    var t = n.querySelector('.notice-text');
+    if (t) t.textContent = text;
+    try { n.scrollIntoView({ block: 'nearest' }); } catch (e) { /* best effort */ }
+    return true;
+  }
+  function clearPaymentNotice() {
+    var n = document.getElementById('payment-notice');
+    if (!n) return;
+    n.hidden = true;
+    var t = n.querySelector('.notice-text');
+    if (t) t.textContent = '';
+  }
+  document.body.addEventListener('htmx:beforeRequest', function (ev) {
+    if (inPaymentOverlay(ev.detail && ev.detail.elt)) clearPaymentNotice();
+  });
+  // <dialog> close does not bubble: capture it on the document.
+  document.addEventListener('close', function (ev) {
+    if (ev.target && ev.target.id === 'payment-overlay') clearPaymentNotice();
+  }, true);
+  // 200 + error toast (journal unavailable, outcome unknown, stock/fiscal
+  // gates) re-renders #basket under the overlay: mirror it into the notice.
+  document.body.addEventListener('htmx:afterSwap', function (ev) {
+    var d = ev.detail;
+    if (!d || !d.target || d.target.id !== 'basket' || !paymentOverlayOpen()) return;
+    // Only a tender: a scan or other basket swap while the overlay is open
+    // keeps its own toast (review finding, ut-docs#6962). htmx 1.9's
+    // afterSwap detail carries no triggering element, so the path decides.
+    var sp = (d.pathInfo && (d.pathInfo.finalRequestPath || d.pathInfo.requestPath)) || '';
+    if (!isTenderPath(sp)) return;
+    var toast = document.getElementById('toast-message');
+    if (!toast || !toast.classList.contains('error')) return;
+    var tt = toast.querySelector('.notice-text');
+    showPaymentNotice(tt && tt.textContent.trim());
+  });
+
   // htmx never swaps a non-2xx response into its target by default — it
   // fires htmx:responseError instead and discards the body. That's fine
   // when the generic #pos-alert fallback below is the best available
@@ -1839,6 +2155,28 @@ document.addEventListener('click', function(e){
   });
   document.body.addEventListener('htmx:responseError', function(ev){
     if (utIsResync(ev.detail)) return; // #5458: background re-sync fails quietly
+    // ut-docs#6919: a basket edit refused while a payment runs answers 409
+    // with the tender-in-flight trigger, which shows the basket's own
+    // "Payment in progress" notice; no generic server-error banner on top.
+    var rx = ev.detail && ev.detail.xhr;
+    if (rx && rx.status === 409 && rx.getResponseHeader &&
+        (rx.getResponseHeader('HX-Trigger') || '').indexOf('tender-in-flight') !== -1) return;
+    // ut-docs#6962: a tender refused from inside the payment overlay answers
+    // in the overlay (no second #pos-alert banner).
+    var d = ev.detail || {};
+    var rpath = (d.pathInfo && (d.pathInfo.finalRequestPath || d.pathInfo.requestPath)) || '';
+    var notice = document.getElementById('payment-notice');
+    // A card-reader-needed refusal opens the reader picker, which withdraws the
+    // generic #pos-alert itself (card-reader-picker.js); leave it on that path.
+    var rtrig = (rx && rx.getResponseHeader && rx.getResponseHeader('HX-Trigger')) || '';
+    if (notice && isTenderPath(rpath) && inPaymentOverlay(d.elt) && rx &&
+        rtrig.indexOf('card-reader-needed') === -1) {
+      var body = typeof rx.responseText === 'string' ? rx.responseText.trim() : '';
+      var ctype = (rx.getResponseHeader && rx.getResponseHeader('Content-Type')) || '';
+      var text = (rx.status === 402 && ctype.indexOf('text/plain') !== -1 && body && body.length <= 300)
+        ? body : notice.dataset.msgServer;
+      if (showPaymentNotice(text)) return;
+    }
     showAlert('server');
   });
   // A prompt's form (elevation_prompt.html / confirm_prompt.html carry
@@ -1873,11 +2211,16 @@ document.addEventListener('click', function(e){
   // been done" while the sale or join is still completing.
   // Keep paired with `unboundedRoutes` in internal/pages/unbounded_routes_test.go
   // (TestUnboundedRoutesMatchAppJS reads this list): a new long-running POST
-  // route goes in both.
+  // route goes in both. A tap check or resolve asks the payment broker (status, cancel,
+  // status, then the native release) before it settles (ut-docs#7029).
   var UT_UNBOUNDED_PATHS = ['/api/backup/', '/api/import', '/api/catalog/export-save',
                             '/api/update/apply', '/api/setup/update-apply',
                             '/api/pos/tender', '/api/refund', '/api/self-order/checkout',
-                            '/api/sync/join', '/api/setup/join'];
+                            '/api/sync/join', '/api/setup/join',
+                            '/api/pay/legs/resolve',
+                            '/manager/pay/tap/resolve',
+                            '/pay/tap/check',
+                            '/api/pay/attempts/attention/resolve'];
   function utPathOf(p) {
     try { return new URL(p || '', window.location.href).pathname; } catch (e) { return String(p || ''); }
   }
@@ -1912,6 +2255,11 @@ document.addEventListener('click', function(e){
   });
   document.body.addEventListener('htmx:sendError', function(ev){
     if (utIsResync(ev.detail)) return; // #5458: background re-sync fails quietly
+    var sd = ev.detail || {};
+    var spath = (sd.pathInfo && (sd.pathInfo.finalRequestPath || sd.pathInfo.requestPath)) || '';
+    var abox = document.getElementById('pos-alert');
+    if (isTenderPath(spath) && inPaymentOverlay(sd.elt) && !utIsPromptElt(sd.elt) &&
+        showPaymentNotice(abox && abox.dataset.msgNetwork)) return; // ut-docs#6962
     showAlert(utIsPromptElt(ev.detail && ev.detail.elt) ? 'outcome' : 'network');
   });
   // htmx fires afterRequest (elevation-done closes a prompt; fail chains run)
@@ -2260,97 +2608,12 @@ utSellCamera(function(){
 // tapping it explains why instead of the button silently being absent.
 (function(){
   if (!window.utScan) return;
-  // The decoder outlives any one sell page (ut-docs#3807): fetched once per
-  // document, whichever page bound it.
+  // The decoder lives in qr-scan.js (shared with the setup wizard's pairing
+  // scan, ut-docs#3428) and outlives any one sell page (ut-docs#3807). It is
+  // cached per document there; `detector` is this page's handle on it.
   var detector = null;
-  var detectorPromise = null;
-  // Formats this product's wedge scanners actually read (ut-docs#423's
-  // review: "EAN-8/13, UPC, Code-128 SKUs"), plus qr_code for #210-style
-  // self-order use later. An explicit list keeps decode behaviour the
-  // same across browsers rather than however each one's default differs.
-  var FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'qr_code'];
-  var DECODER_DIR = '/public/vendor/barcode-detector/';
-  // Content version of the decoder (ponyfill.js; the wasm is pinned to it by
-  // web/vendor_barcode_decoder_test.go), so both get immutable caching and
-  // an upgrade changes the URL instead of being refetched on every load.
-  // Read from the overlay's data-decoder-v at bind time.
-  var DECODER_QS = '';
-
-  function nativeDetector(){
-    // typeof-check, not `'BarcodeDetector' in window`: a test stubbing the
-    // property to undefined must still read as unsupported.
-    if (typeof window.BarcodeDetector !== 'function') return null;
-    try {
-      return new window.BarcodeDetector({ formats: FORMATS });
-    } catch (e) {
-      return null; // throws if the browser supports none of FORMATS
-    }
-  }
-
-  function loadVendoredDetector(){
-    return new Promise(function(resolve, reject){
-      function build(){
-        var api = window.BarcodeDetectionAPI;
-        // The ponyfill defaults to fetching its wasm from a CDN; point it at
-        // the copy this till serves itself (offline-first, no third party).
-        // prepareZXingModule resolves only once the wasm is instantiated, so
-        // a missing/broken file surfaces here, not as a silent per-frame
-        // failure later.
-        api.prepareZXingModule({
-          overrides: { locateFile: function(path){ return DECODER_DIR + path + DECODER_QS; } },
-          fireImmediately: true
-        }).then(function(){
-          resolve(new api.BarcodeDetector({ formats: FORMATS }));
-        }, function(err){
-          // Forget the failed instance so the next tap fetches it again.
-          try { api.purgeZXingModule(); } catch (e) { /* nothing to purge */ }
-          reject(err);
-        });
-      }
-      if (window.BarcodeDetectionAPI) { build(); return; }
-      var s = document.createElement('script');
-      s.src = DECODER_DIR + 'ponyfill.js' + DECODER_QS;
-      s.onload = function(){
-        if (window.BarcodeDetectionAPI) { build(); return; }
-        s.remove();
-        reject(new Error('decoder missing'));
-      };
-      s.onerror = function(){
-        s.remove(); // let the next tap retry with a fresh <script>
-        reject(new Error('decoder failed to load'));
-      };
-      document.head.appendChild(s);
-    });
-  }
-
-  // Chromium exposes BarcodeDetector even where the platform service behind
-  // it is missing (e.g. Android without Play services); then every detect()
-  // rejects and scanning would spin forever. getSupportedFormats() resolves
-  // to [] in that case, so only a native detector that reads at least one of
-  // FORMATS is trusted; otherwise the vendored decoder is used.
-  function usableNativeDetector(){
-    var native = nativeDetector();
-    if (!native) return Promise.resolve(null);
-    var probe = window.BarcodeDetector.getSupportedFormats;
-    if (typeof probe !== 'function') return Promise.resolve(native);
-    return Promise.resolve().then(function(){ return probe.call(window.BarcodeDetector); })
-      .then(function(formats){
-        var ok = (formats || []).some(function(f){ return FORMATS.indexOf(f) !== -1; });
-        return ok ? native : null;
-      }, function(){ return null; });
-  }
-
   function getDetector(){
-    if (detector) return Promise.resolve(detector);
-    if (!detectorPromise) {
-      detectorPromise = usableNativeDetector()
-        .then(function(native){ return native || loadVendoredDetector(); })
-        .then(function(d){ detector = d; return d; }, function(err){
-          detectorPromise = null;
-          throw err;
-        });
-    }
-    return detectorPromise;
+    return window.utGetBarcodeDetector().then(function(d){ detector = d; return d; });
   }
 
   utSellCamera(function(){
@@ -2365,7 +2628,7 @@ utSellCamera(function(){
     var stream = null;
     var rafID = null;
     var candidate = null; // last decoded value, awaiting a matching read
-    if (msgs.decoderV) DECODER_QS = '?v=' + encodeURIComponent(msgs.decoderV);
+    if (msgs.decoderV && window.utQrScan) window.utQrScan.setDecoderVersion(msgs.decoderV);
 
     openBtn.hidden = false;
 
@@ -4147,7 +4410,37 @@ window.utTabBarFade = function (el) {
   document.body.addEventListener('htmx:beforeRequest', function (evt) {
     var d = evt.detail || {};
     var p = (d.pathInfo && d.pathInfo.requestPath) || (d.requestConfig && d.requestConfig.path) || '';
-    if (p === '/api/pos/reset' || p === '/api/pos/tender') dismissedThisSale = false;
+    if (p === '/api/pos/tender') dismissedThisSale = false;
+  });
+  // ut-docs#5416: New sale on a priced basket first answers with a manager-PIN
+  // prompt and clears nothing, so the flag resets only once the clear has
+  // actually happened. beforeSwap runs ahead of the swap and settle, same as
+  // the ordering above relies on; the approved retry posts here too.
+  document.body.addEventListener('htmx:beforeSwap', function (evt) {
+    var d = evt.detail || {};
+    var p = (d.pathInfo && d.pathInfo.requestPath) || (d.requestConfig && d.requestConfig.path) || '';
+    if (p !== '/api/pos/reset') return;
+    var x = d.xhr;
+    if (!x || x.status < 200 || x.status >= 300) return;
+    if (x.getResponseHeader('X-UT-Response') === 'elevation-prompt') return;
+    dismissedThisSale = false;
+  });
+  // The approved retry is submitted from the elevation dialog's own form, so
+  // the New sale buttons' close:payment-overlay never runs (#1386 regression).
+  // Closed on afterRequest, i.e. after the swap and settle, so a response that
+  // carried an error toast keeps the overlay open (#1624) -- the same
+  // no-error-toast gate as inline-actions.js.
+  document.body.addEventListener('htmx:afterRequest', function (evt) {
+    var d = evt.detail || {};
+    var p = (d.pathInfo && d.pathInfo.requestPath) || (d.requestConfig && d.requestConfig.path) || '';
+    if (p !== '/api/pos/reset') return;
+    var x = d.xhr;
+    if (!x || x.status < 200 || x.status >= 300) return;
+    if (x.getResponseHeader('X-UT-Response') === 'elevation-prompt') return;
+    var t = document.getElementById('toast-message');
+    if (t && t.classList.contains('error')) return;
+    var ov = document.getElementById('payment-overlay');
+    if (ov && ov.open) ov.close();
   });
 
   // "before_item": intercept the very first item landing in an empty
@@ -4173,6 +4466,7 @@ window.utTabBarFade = function (el) {
   // modal even if that happens, so it can no longer lock the picker shut
   // the way ut-docs#2371's bug report described.
   document.body.addEventListener('htmx:confirm', function (evt) {
+    if (evt.defaultPrevented) return; // ut-docs#6909: the tender gate already refused it
     var path = evt.detail.path || '';
     var isItemAdd = path === '/api/pos/scan' || path === '/api/pos/scan-with-modifiers';
     var isModifierOpen = path.indexOf('/ui/pos/modifiers') === 0;
@@ -4245,7 +4539,9 @@ window.utTabBarFade = function (el) {
 // so a "✓ Saved" confirmation survives the swap. Anything unexpected (no
 // host, a non-2xx such as an expired session, the region missing from the
 // response, a network error) falls back to the old full reload — never
-// worse than before.
+// worse than before. A host inside a lazy fragment carries
+// data-ut-refresh-url (the fragment's own URL) so the fresh copy comes from
+// the fragment, not from the whole page.
 (function () {
   var UT = window.UT = window.UT || {};
   // ut-docs#2788: name the fallback in the till log (UT.reload lives in
@@ -4272,7 +4568,11 @@ window.utTabBarFade = function (el) {
         : (el.getAttribute && el.getAttribute('hx-target') ? document.querySelector(el.getAttribute('hx-target')) : null);
     } catch (e) { msg = null; }
     if (msg && msg.id && cur.contains(msg) && msg.innerHTML.trim()) keep[msg.id] = msg.innerHTML;
-    return fetch(window.location.pathname + window.location.search, { credentials: 'same-origin', cache: 'no-store' })
+    // ut-docs#7173: a region inside a lazy Settings fragment names the URL that
+    // renders it (data-ut-refresh-url); a page-level region has none and
+    // re-fetches the current page, as before.
+    var refreshURL = host.getAttribute('data-ut-refresh-url') || (window.location.pathname + window.location.search);
+    return fetch(refreshURL, { credentials: 'same-origin', cache: 'no-store' })
       .then(function (r) {
         if (!r.ok) throw new Error('status ' + r.status);
         return r.text();

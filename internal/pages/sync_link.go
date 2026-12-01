@@ -80,7 +80,21 @@ func newSyncLinkHub(d *common.Deps, cfg fleetlink.Config, adminRepo *data.SyncAd
 				pin := c.Pin()
 				h.TLSPin, h.NextPin = &pin, c.NextPin()
 			}
+			// ut-docs#6538 phase 2: an additional till may send a sale to a
+			// paired phone through this main, only while phone pairing is on;
+			// an older main advertises nothing, so no relayed reader is offered.
+			if d.ReaderPay != nil && d.ReaderPay.RelayOffered(ctx) {
+				h.ReaderRelay = true
+			}
 			return h
+		},
+		// The key served next during a rotation, for the reader hello
+		// (ut-docs#6796); "" when none.
+		ReaderNextPin: func() string {
+			if c := lantls.Serving(); c != nil {
+				return c.NextPin()
+			}
+			return ""
 		},
 		// A linked till may poll far less (#2735's 5-min floor), but
 		// table-claim TTLs read tills.last_seen_at: keep it fresh from the
@@ -173,13 +187,15 @@ func applyReportedTillName(tills *data.TillsRepo, registers *data.POSRepo, unusa
 		return
 	}
 	logging.L().Infof("sync link: till %s now reports the name %q", tillID, name)
-	regID, err := registers.EnrolledRegisterID(ctx, tillID)
+	// ut-docs#7098: the register_devices link first, the till_enrolled audit
+	// row as before for a till enrolled earlier. A rename never creates a row.
+	link, ok, err := registers.RegisterByTill(ctx, tillID)
 	if err != nil {
 		logging.L().Warnf("sync link: find register of till %s: %v", tillID, err)
 		return
 	}
-	if regID != "" {
-		renameRegisterAfterTill(ctx, registers, regID, name)
+	if ok && link.RegisterID != "" {
+		renameRegisterAfterTill(ctx, registers, link.RegisterID, name)
 	}
 }
 
@@ -334,6 +350,8 @@ func servePendingLink(w http.ResponseWriter, r *http.Request, d *common.Deps, pa
 			return ""
 		case found && cur.Status == "approved":
 			return fleetlink.PairingApproved
+		case found && cur.Status == "denied": // a reader tombstone (ut-docs#6796)
+			return fleetlink.PairingDenied
 		case found:
 			return ""
 		case !time.Now().Before(expiresAt):

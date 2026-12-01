@@ -22,7 +22,7 @@
       <select name="cashier">
         <option value="" {{ if not .CashierFilter }}selected{{ end }}>{{ T "reports.tips.filter_all_workers" }}</option>
         {{ $selected := .CashierFilter }}
-        {{ range .Workers }}
+        {{ range .FilterWorkers }}
         <option value="{{ .ID }}" {{ if eq .ID $selected }}selected{{ end }}>{{ if .DisplayName }}{{ .DisplayName }}{{ else }}{{ .Username }}{{ end }}</option>
         {{ end }}
       </select>
@@ -73,8 +73,64 @@
   </table>
 </div>
 
+{{ if .ManagedPayees }}
+<div class="card" style="margin-top:1rem" id="tips-payee-manage" data-refresh="/ui/reports/tab/tips?{{ $qs }}{{ if .CashierFilter }}&amp;cashier={{ .CashierFilter }}{{ end }}">
+  <h2>{{ T "reports.tips.payee_manage_title" }}</h2>
+  <p class="muted">{{ T "reports.tips.payee_manage_hint" }}</p>
+  <p class="field-error-msg payee-manage-error" role="alert" data-payee-manage-error data-failed="{{ T "reports.tips.payee_manage_failed" }}" hidden></p>
+  <ul class="payee-manage-list">
+    {{ range .ManagedPayees }}
+    <li class="payee-manage-row" data-payee-row data-id="{{ .ID }}">
+      <div class="payee-manage-name">{{ .DisplayName }}{{ if .Retired }}<br><span class="muted">{{ T "reports.tips.payee_retired_note" }}</span>{{ end }}</div>
+      {{ if not .Retired }}<div class="payee-manage-correct"><input type="text" maxlength="80" aria-label="{{ T "reports.tips.payee_correct_name_label" }}" placeholder="{{ .DisplayName }}" data-payee-newname>
+        <button type="button" class="btn secondary" data-payee-correct data-confirm-q="{{ T "reports.tips.payee_correct_confirm" }}" data-confirm-ok="{{ T "reports.tips.payee_correct" }}">{{ T "reports.tips.payee_correct" }}</button></div>{{ end }}
+      <div class="payee-manage-remove"><button type="button" class="btn secondary" data-payee-remove data-name="{{ .DisplayName }}" data-confirm-q="{{ if .HasPayouts }}{{ T "reports.tips.payee_remove_confirm_paid" }}{{ else }}{{ T "reports.tips.payee_remove_confirm" }}{{ end }}" data-confirm-ok="{{ T "reports.tips.payee_remove" }}">{{ T "reports.tips.payee_remove" }}</button></div>
+    </li>
+    {{ end }}
+  </ul>
+</div>
+<script>
+(function () {
+  var card = document.getElementById('tips-payee-manage');
+  if (!card) return;
+  var errEl = card.querySelector('[data-payee-manage-error]');
+  function fail(msg) { errEl.hidden = false; errEl.textContent = msg; }
+  function send(url, body) {
+    errEl.hidden = true;
+    return fetch(url, { method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body })
+      .then(function (r) {
+        if (r.ok) { htmx.ajax('GET', card.getAttribute('data-refresh'), { target: '#report-tab-panel', swap: 'innerHTML' }); return; }
+        return r.text().then(function (t) { fail(r.status >= 500 || !t.trim() ? errEl.getAttribute('data-failed') : t); });
+      })
+      .catch(function () { fail(errEl.getAttribute('data-failed')); });
+  }
+  card.addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-payee-correct],[data-payee-remove]');
+    if (!b) return;
+    var row = b.closest('[data-payee-row]');
+    var id = encodeURIComponent(row.getAttribute('data-id'));
+    if (b.hasAttribute('data-payee-correct')) {
+      var nn = row.querySelector('[data-payee-newname]');
+      var name = nn.value.trim();
+      if (!name) { nn.focus(); return; }
+      UT.confirm(b.getAttribute('data-confirm-q').replace('%s', function () { return name; }), { opener: b, ok: b.getAttribute('data-confirm-ok'), tone: 'neutral' }).then(function (yes) {
+        if (yes) send('/api/reports/tips-payees/' + id + '/name', 'name=' + encodeURIComponent(name));
+      });
+      return;
+    }
+    UT.confirm(b.getAttribute('data-confirm-q').replace('%s', function () { return b.getAttribute('data-name'); }), { opener: b, ok: b.getAttribute('data-confirm-ok') }).then(function (yes) {
+      if (yes) send('/api/reports/tips-payees/' + id + '/remove', '');
+    });
+  });
+})();
+</script>
+{{ end }}
+
 <div class="card" style="margin-top:1rem">
   <h2>{{ T "reports.tips.record_title" }}</h2>
+  <button type="button" class="btn secondary" hx-get="/api/reports/tips-suggestions?from={{ .From }}&amp;to={{ .To }}" hx-target="#tips-suggest-result" hx-swap="innerHTML">{{ T "reports.tips.suggest_btn" }}</button>
+  <div id="tips-suggest-result" aria-live="polite"></div>
   <form id="tips-record-form" hx-post="/api/reports/worker-allocations" hx-target="#report-tab-panel" hx-swap="innerHTML">
     {{ if .Period }}
     <input type="hidden" name="period" value="{{ .Period }}">

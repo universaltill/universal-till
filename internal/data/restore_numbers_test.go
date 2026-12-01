@@ -2,9 +2,12 @@ package data
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/universaltill/universal-till/internal/restorenum"
 )
 
 func seedRestoreSale(t *testing.T, dbx *posTestDB, receiptNo string, at time.Time) {
@@ -287,5 +290,332 @@ func TestJumpNumbersAfterRestore_SameTokenIsIdempotentNewTokenJumpsAgain(t *test
 	}
 	if n := countRestoreAudits(t, dbx); n != 2 {
 		t.Fatalf("audit rows = %d, want 2", n)
+	}
+}
+
+// ut-docs#6906: a corrupt huge receipt_no must not saturate the jump into an
+// overflowed (negative) floor; it is ignored like any non-counter.
+func TestJumpNumbersAfterRestore_HugeReceiptNoIgnored(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
+	seedRestoreSale(t, dbx, "000000010", now.Add(-time.Hour))
+	seedRestoreSale(t, dbx, "99999999999999999999", now.Add(-time.Hour))
+	j, err := dbx.repo.JumpNumbersAfterRestore(context.Background(), now, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j.ReceiptFrom != 10 || j.ReceiptFloor != 11000 {
+		t.Fatalf("from=%d floor=%d, want 10, 11000", j.ReceiptFrom, j.ReceiptFloor)
+	}
+}
+
+func TestJumpNumbersAfterRestore_HugeStoredFloorsIgnored(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
+	seedRestoreSale(t, dbx, "000000010", now.Add(-time.Hour))
+	seedRestoreZ(t, dbx, "eod", 4, now.Add(-time.Hour))
+	setRestoreSetting(t, dbx, RestoreReceiptFloorKey, "9223372036854775000")
+	setRestoreSetting(t, dbx, RestoreReceiptFloorPrefixKey, "")
+	setRestoreSetting(t, dbx, RestoreZFloorKeyPrefix+"eod", "9223372036854775000")
+	if _, err := dbx.d.DB.Exec(`INSERT INTO number_series (kind, series, last) VALUES ('receipt', '', 9223372036854775000)`); err != nil {
+		t.Fatal(err)
+	}
+	j, err := dbx.repo.JumpNumbersAfterRestore(context.Background(), now, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j.ReceiptFloor != 11000 || j.ZFloor["eod"] != 6 {
+		t.Fatalf("floor=%d z=%d, want 11000, 6", j.ReceiptFloor, j.ZFloor["eod"])
+	}
+}
+
+func TestJumpNumbersAfterRestore_HugeZIgnored(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
+	seedRestoreZ(t, dbx, "eod", 4, now.Add(-time.Hour))
+	seedRestoreZ(t, dbx, "eod", 9223372036854775000, now.Add(-time.Hour))
+	j, err := dbx.repo.JumpNumbersAfterRestore(context.Background(), now, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j.ZFrom["eod"] != 4 || j.ZFloor["eod"] != 6 {
+		t.Fatalf("zfrom=%d zfloor=%d, want 4, 6", j.ZFrom["eod"], j.ZFloor["eod"])
+	}
+}
+
+// ut-docs#6906: after a repeat restore the file's highest Z (2) is below the
+// carried floor (9); the marker's last Z is the floor the jump used.
+func TestJumpNumbersAfterRestore_MarkerLastZIsCarriedFloor(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
+	seedRestoreZ(t, dbx, "eod", 2, now.Add(-time.Hour))
+	setRestoreSetting(t, dbx, RestoreZFloorKeyPrefix+"eod", "9")
+	j, err := dbx.repo.JumpNumbersAfterRestore(context.Background(), now, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j.Marker.LastZ != 9 || j.Marker.NextZ != 12 || j.ZFrom["eod"] != 2 {
+		t.Fatalf("lastZ=%d nextZ=%d zfrom=%d, want 9, 12, 2", j.Marker.LastZ, j.Marker.NextZ, j.ZFrom["eod"])
+	}
+}
+
+// A stored floor above RestoreNumberMax is corrupt: normal numbering ignores
+// it rather than jumping to it (ut-docs#6906, Tester F1).
+func TestNextReceiptNo_HugeFloorIgnored(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	setRestoreSetting(t, dbx, RestoreReceiptFloorKey, "9223372036854775000")
+	setRestoreSetting(t, dbx, RestoreReceiptFloorPrefixKey, "")
+	seedRestoreSale(t, dbx, "000000010", time.Now())
+	if got := mustNextReceipt(t, dbx); got != "000000011" {
+		t.Fatalf("next = %q, want 000000011", got)
+	}
+}
+
+// The prefixed receipt query ignores a huge number too (Tester F2).
+func TestJumpNumbersAfterRestore_HugePrefixedReceiptNoIgnored(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC) // fixed-date:ok no real-clock check reads it
+	setRestoreSetting(t, dbx, "sync.receipt_prefix", "T1-")
+	seedRestoreSale(t, dbx, "T1-000000010", now.Add(-time.Hour))
+	seedRestoreSale(t, dbx, "T1-99999999999999999999", now.Add(-time.Hour))
+	j, err := dbx.repo.JumpNumbersAfterRestore(context.Background(), now, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j.ReceiptFrom != 10 || j.ReceiptFloor != 11000 {
+		t.Fatalf("from=%d floor=%d, want 10, 11000", j.ReceiptFrom, j.ReceiptFloor)
+	}
+}
+
+// ut-docs#6924: the jump's own output must stay inside the bound every reader
+// accepts, even with a corrupt but in-bound number next to a real one.
+func TestJumpNumbersAfterRestore_NearBoundReceiptNeverPassesBound(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	now := time.Date(2026, 3, 20, 12, 0, 0, 0, time.UTC)
+	seedRestoreSale(t, dbx, "000000010", now.Add(-time.Hour))
+	seedRestoreSale(t, dbx, "999999999999999", now.Add(-time.Hour))
+	j, err := dbx.repo.JumpNumbersAfterRestore(context.Background(), now, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j.ReceiptFrom != 10 || j.ReceiptFloor != 11000 {
+		t.Fatalf("from=%d floor=%d, want 10, 11000", j.ReceiptFrom, j.ReceiptFloor)
+	}
+	if got := restoreFloor(context.Background(), dbx.d.DB, ""); got != j.ReceiptFloor || got > RestoreNumberMax {
+		t.Fatalf("restoreFloor=%d, want %d within bound", got, j.ReceiptFloor)
+	}
+}
+
+func TestJumpNumbersAfterRestore_NearBoundZNeverPassesBound(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	now := time.Date(2026, 3, 20, 12, 0, 0, 0, time.UTC)
+	seedRestoreZ(t, dbx, "eod", 4, now.Add(-time.Hour))
+	seedRestoreZ(t, dbx, "eod", 999999999999999, now.Add(-time.Hour))
+	j, err := dbx.repo.JumpNumbersAfterRestore(context.Background(), now, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j.ZFrom["eod"] != 4 || j.ZFloor["eod"] != 6 {
+		t.Fatalf("zfrom=%d zfloor=%d, want 4, 6", j.ZFrom["eod"], j.ZFloor["eod"])
+	}
+	if got, ok := restorenum.ParseFloor(restoreSettingValue(t, dbx, RestoreZFloorKeyPrefix+"eod")); !ok || got != 6 {
+		t.Fatalf("stored z floor = %d ok=%v, want 6", got, ok)
+	}
+}
+
+func TestRestoreJumpSize_Capped(t *testing.T) {
+	for _, c := range [][2]int64{{1 << 62, 1 << 40}, {1 << 40, 1 << 40}, {1 << 62, 3}, {restoreJumpMax, restoreJumpMax}} {
+		if got := restoreJumpSize(c[0], c[1]); got != restoreJumpMax {
+			t.Fatalf("restoreJumpSize(%d,%d) = %d, want %d", c[0], c[1], got, restoreJumpMax)
+		}
+	}
+}
+
+func TestJumpNumbersAfterRestore_NegativeFloorsAndZIgnored(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	now := time.Date(2026, 3, 20, 12, 0, 0, 0, time.UTC)
+	seedRestoreZ(t, dbx, "eod", -3, now.Add(-time.Hour))
+	setRestoreSetting(t, dbx, RestoreReceiptFloorKey, "-50")
+	setRestoreSetting(t, dbx, RestoreReceiptFloorPrefixKey, "")
+	setRestoreSetting(t, dbx, RestoreZFloorKeyPrefix+"eod", "-50")
+	j, err := dbx.repo.JumpNumbersAfterRestore(context.Background(), now, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j.ZFrom["eod"] != 0 || j.ZFloor["eod"] != j.Days || j.Days != 2 || j.ReceiptFloor != 10000 {
+		t.Fatalf("zfrom=%d zfloor=%d days=%d receipt=%d, want 0, 2, 2, 10000", j.ZFrom["eod"], j.ZFloor["eod"], j.Days, j.ReceiptFloor)
+	}
+}
+
+func archiveTypeOf(t *testing.T, dbx *posTestDB, kind, period string) (typ string, z int64, prevZ sql.NullInt64, prevAt sql.NullString) {
+	t.Helper()
+	if err := dbx.d.DB.QueryRow(`SELECT typeof(z_number), z_number, prev_z_number, prev_closed_at FROM report_archive WHERE kind = ? AND period = ?`,
+		kind, period).Scan(&typ, &z, &prevZ, &prevAt); err != nil {
+		t.Fatal(err)
+	}
+	return
+}
+
+func TestArchiveReport_HugeZNumberIgnored(t *testing.T) {
+	for _, withClosedAt := range []bool{false, true} {
+		dbx := newPOSLifecycleTestDB(t)
+		now := time.Date(2026, 3, 20, 12, 0, 0, 0, time.UTC)
+		kind := "x"
+		var closedAt time.Time
+		if withClosedAt {
+			kind, closedAt = "eod", now
+		}
+		seedRestoreZ(t, dbx, kind, 4, now.Add(-72*time.Hour))
+		seedRestoreZ(t, dbx, kind, 9223372036854775807, now.Add(-48*time.Hour))
+		created, err := dbx.repo.ArchiveReport(context.Background(), kind, "new", []byte("{}"), "", "", closedAt)
+		if err != nil || !created {
+			t.Fatalf("closedAt=%v created=%v err=%v", withClosedAt, created, err)
+		}
+		typ, z, prevZ, prevAt := archiveTypeOf(t, dbx, kind, "new")
+		want := now.Add(-72 * time.Hour).UTC().Format(archiveTimestampFmt)
+		if typ != "integer" || z != 5 || !prevZ.Valid || prevZ.Int64 != 4 || prevAt.String != want {
+			t.Fatalf("closedAt=%v typeof=%s z=%d prev=%v prevAt=%v, want integer 5 4 %s", withClosedAt, typ, z, prevZ, prevAt, want)
+		}
+	}
+}
+
+func TestArchiveReport_HugeOrGarbageZFloorIgnored(t *testing.T) {
+	for _, v := range []string{"9223372036854775807", "1e18", "+5", "12abc", "-5"} {
+		dbx := newPOSLifecycleTestDB(t)
+		setRestoreSetting(t, dbx, RestoreZFloorKeyPrefix+"x", v)
+		if _, err := dbx.repo.ArchiveReport(context.Background(), "x", "p", []byte("{}"), "", "", time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+		typ, z, _, _ := archiveTypeOf(t, dbx, "x", "p")
+		if typ != "integer" || z != 1 {
+			t.Fatalf("floor %q: typeof=%s z=%d, want integer 1", v, typ, z)
+		}
+	}
+}
+
+func restoreSettingValue(t *testing.T, dbx *posTestDB, key string) string {
+	t.Helper()
+	var v string
+	if err := dbx.d.DB.QueryRow(`SELECT value FROM settings WHERE key = ?`, key).Scan(&v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+// ut-docs#6924 H1: ArchiveReport must never block a day close. After a row
+// near the jump's bound, or a floor of exactly Max, consecutive closes all
+// succeed with strictly increasing unique Z numbers.
+func TestArchiveReport_ConsecutiveClosesNearBoundNeverBlock(t *testing.T) {
+	cases := []struct {
+		name  string
+		setup func(t *testing.T, dbx *posTestDB, kind string, now time.Time)
+	}{
+		{"row-near-bound", func(t *testing.T, dbx *posTestDB, kind string, now time.Time) {
+			seedRestoreZ(t, dbx, kind, 999999999999999, now.Add(-72*time.Hour))
+		}},
+		{"row-at-max", func(t *testing.T, dbx *posTestDB, kind string, now time.Time) {
+			seedRestoreZ(t, dbx, kind, RestoreNumberMax, now.Add(-72*time.Hour))
+		}},
+		{"floor-at-max", func(t *testing.T, dbx *posTestDB, kind string, now time.Time) {
+			setRestoreSetting(t, dbx, RestoreZFloorKeyPrefix+kind, "1000000000000000")
+		}},
+		{"floor-above-max-valid-int64", func(t *testing.T, dbx *posTestDB, kind string, now time.Time) {
+			setRestoreSetting(t, dbx, RestoreZFloorKeyPrefix+kind, "2000000000000000")
+		}},
+	}
+	for _, c := range cases {
+		for _, withClosedAt := range []bool{false, true} {
+			dbx := newPOSLifecycleTestDB(t)
+			now := time.Now().UTC()
+			kind := "x"
+			if withClosedAt {
+				kind = "eod"
+			}
+			c.setup(t, dbx, kind, now)
+			var prev int64
+			for i := 0; i < 4; i++ {
+				var closedAt time.Time
+				if withClosedAt {
+					closedAt = now.Add(time.Duration(i) * 48 * time.Hour)
+				}
+				created, err := dbx.repo.ArchiveReport(context.Background(), kind, fmt.Sprintf("n%d", i), []byte("{}"), "", "", closedAt)
+				if err != nil || !created {
+					t.Fatalf("%s closedAt=%v close %d: created=%v err=%v", c.name, withClosedAt, i, created, err)
+				}
+				typ, z, _, _ := archiveTypeOf(t, dbx, kind, fmt.Sprintf("n%d", i))
+				if typ != "integer" || (i > 0 && z != prev+1) || z <= 0 {
+					t.Fatalf("%s closedAt=%v close %d: typeof=%s z=%d prev=%d", c.name, withClosedAt, i, typ, z, prev)
+				}
+				prev = z
+			}
+		}
+	}
+}
+
+// ut-docs#6924 M2: a failed floor read is an error, never "no floor".
+func TestArchiveReport_FloorReadErrorIsReturned(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	if _, err := dbx.d.DB.Exec(`ALTER TABLE settings RENAME TO settings_gone`); err != nil {
+		t.Fatal(err)
+	}
+	created, err := dbx.repo.ArchiveReport(context.Background(), "x", "p", []byte("{}"), "", "", time.Time{})
+	if err == nil || created {
+		t.Fatalf("created=%v err=%v, want an error and no row", created, err)
+	}
+	var n int
+	if err := dbx.d.DB.QueryRow(`SELECT COUNT(*) FROM report_archive`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("rows=%d err=%v, want 0", n, err)
+	}
+}
+
+// ut-docs#6924 L1: a corrupt, very old created_at must not overflow days.
+func TestJumpNumbersAfterRestore_AncientCreatedAtDoesNotOverflowDays(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	now := time.Now().UTC()
+	seedRestoreSale(t, dbx, "000000010", now.Add(-time.Hour))
+	seedRestoreZ(t, dbx, "eod", 4, now.Add(-time.Hour))
+	if _, err := dbx.d.DB.Exec(`UPDATE sales SET created_at = '0100-01-01 00:00:00'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dbx.d.DB.Exec(`UPDATE report_archive SET created_at = '0100-01-01 00:00:00'`); err != nil {
+		t.Fatal(err)
+	}
+	j, err := dbx.repo.JumpNumbersAfterRestore(context.Background(), now, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j.Days < 1 || j.ZFloor["eod"] != 4+j.Days {
+		t.Fatalf("days=%d zfloor=%d, want days>=1 and zfloor=4+days", j.Days, j.ZFloor["eod"])
+	}
+}
+
+func TestRestoreJumpSize_PeakOverHalfInt64(t *testing.T) {
+	if got := restoreJumpSize(1<<62+5, 1); got != restoreJumpMax {
+		t.Fatalf("got %d, want %d", got, restoreJumpMax)
+	}
+}
+
+// ut-docs#6924 M1: a number the jump will not count from but the allocators
+// will must not make the marker name a different "next" than what is issued.
+func TestJumpNumbersAfterRestore_MarkerMatchesIssuedReceiptAndZ(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	now := time.Now().UTC()
+	seedRestoreSale(t, dbx, "000000010", now.Add(-time.Hour))
+	seedRestoreSale(t, dbx, "999999999999999", now.Add(-time.Hour))
+	seedRestoreZ(t, dbx, "eod", 4, now.Add(-time.Hour))
+	seedRestoreZ(t, dbx, "eod", 999999999999999, now.Add(-time.Hour))
+	j, err := dbx.repo.JumpNumbersAfterRestore(context.Background(), now, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := mustNextReceipt(t, dbx); got != j.Marker.NextReceipt {
+		t.Fatalf("issued receipt %s, marker says %s", got, j.Marker.NextReceipt)
+	}
+	if _, err := dbx.repo.ArchiveReport(context.Background(), "eod", "after", []byte("{}"), "", "", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	_, z, _, _ := archiveTypeOf(t, dbx, "eod", "after")
+	if z != j.Marker.NextZ {
+		t.Fatalf("issued z %d, marker says %d", z, j.Marker.NextZ)
 	}
 }

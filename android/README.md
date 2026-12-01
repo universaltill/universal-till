@@ -22,8 +22,11 @@ no rewrite, no second plugin host.
 - Cleartext HTTP is allowed **only** to `127.0.0.1`
   (`network_security_config.xml`), which keeps the app from accepting
   cleartext to anything else it might ever talk to. The embedded server
-  itself binds **all** interfaces (`0.0.0.0`, ut-docs#1256) so an Android
-  till is LAN-reachable — discoverable and pairable as a primary by other
+  itself binds **loopback only by default** (ADR-0228, ut-docs#7327); when
+  the owner turns on Settings > Tills & devices > "Allow other tills on this
+  network" it binds **all** interfaces (`0.0.0.0`, ut-docs#1256) behind the
+  private-network connection gate, so an Android till is then LAN-reachable
+  — discoverable and pairable as a primary by other
   tills, behind the same ADR-0033 discovery + approve-to-pair +
   per-till bearer-token boundary the Linux/Pi **service** till (the bare
   `unitill-pos` binary) already ships — NOT `cmd/unitill-desktop`'s WebView
@@ -37,8 +40,11 @@ no rewrite, no second plugin host.
 ## Prerequisites
 
 - Android SDK + NDK (`brew install --cask android-commandlinetools`,
-  then `sdkmanager` for a platform, build-tools, and an NDK version —
-  see `ut-docs/adr/0023-android-ios-till-strategy.md` for the exact
+  then `sdkmanager` for a platform, build-tools, and the NDK
+  `app/build.gradle.kts` pins (`ndkVersion`, currently
+  `"ndk;28.2.13676358"` — without it AGP cannot strip libs or extract the
+  play bundle's native symbols, ut-docs#6935) — see
+  `ut-docs/adr/0023-android-ios-till-strategy.md` for the other
   versions this was built/verified against).
 - `gomobile`/`gobind` on `PATH` (`go install
   golang.org/x/mobile/cmd/gomobile@latest` — `golang.org/x/mobile` is
@@ -78,7 +84,7 @@ avdmanager create avd -n unitill-test -k "system-images;android-36;google_apis;a
 # Boot + install + launch
 emulator -avd unitill-test &
 adb install -r app/build/outputs/apk/arm64/debug/app-arm64-debug.apk
-adb shell am start -n com.universaltill.pos/.MainActivity
+adb shell am start -n com.universaltill.pos/.MainActivity   # a debug build is com.universaltill.pos.sbs/com.universaltill.pos.MainActivity (side by side, ut-docs#7327)
 ```
 
 ## Verified working (2026-07-25/26)
@@ -449,6 +455,12 @@ mode engages, only whether the app tells the truth about it):
   provisioning (below) is still the only way to get a pin that cannot be
   declined**.
 
+**Backup and phone-to-phone transfer (ut-docs#6915):** `allowBackup` stays
+`false`, and `res/xml/data_extraction_rules.xml` (Android 12+) plus
+`res/xml/backup_rules.xml` (API 24-30) still exclude `secrets/` and `tls/` from
+cloud backup and device transfer, so a transferred install is detected as
+restored (`internal/enroll/restored.go`); `scripts/ci/guard-android-backup-rules.sh` keeps them.
+
 **Scaffolded but NOT active:** `TillDeviceAdminReceiver` +
 `res/xml/device_admin_receiver.xml` + the manifest `<receiver>` exist so
 this app *could* later be provisioned as **Device Owner**, which
@@ -465,7 +477,8 @@ before actually provisioning a shop device this way; not addressed here
 since Device Owner mode itself isn't active on any real device yet.
 Provisioning is a manual, physical, one-time step on a device with no
 accounts —
-`adb shell dpm set-device-owner com.universaltill.pos/.TillDeviceAdminReceiver`,
+`adb shell dpm set-device-owner com.universaltill.pos/.TillDeviceAdminReceiver` (a release or sideload build; a debug build
+is `com.universaltill.pos.sbs`),
 or QR provisioning at factory reset — never attempted from code, and
 not attempted in this session (no device available).
 
@@ -718,6 +731,19 @@ till log. A `reload: activity recreated` with no `config change handled`
 line before it points at a configuration change the manifest still
 doesn't declare.
 
+## Cloud credential self-heal on resume (ut-docs#7097, ADR-0222)
+
+The heal itself lives in the Go core (`internal/credheal`); no Kotlin sends the
+till's cloud credential. `MainActivity.onResume` calls `Mobile.resume()` (at
+most every 30 s, `ForegroundThrottle`): the engine asks the cloud once and
+renews a rejected credential in the background, or runs an overdue wake. It is
+non-blocking, a no-op until the server is up, and never restarts the server.
+`TillService` is a foreground service, so the engine's own timers keep running
+in the background; the resume call only shortens the wait. A phone restored
+from a backup has no approval key (`secrets/` is excluded from backup), so it
+shows "Reconnect with a code" instead.
+Device checks: `docs/phones-self-heal-device-tests.md`.
+
 ## Screen stays on (ut-docs#5620)
 
 Nothing used to set `FLAG_KEEP_SCREEN_ON`, so the till followed the tablet's
@@ -806,6 +832,11 @@ SDK build-tools, plus the JDK's jarsigner/keytool; uses `BUNDLETOOL_JAR` for
 the manifest when set). The `PlayBuildHasNoSelfUpdateTest` unit test
 (`./gradlew testPlayReleaseUnitTest`) keeps the update code out of the flavor.
 The sideload-only tests live in `src/testSideload`.
+
+The play bundle ships native debug symbols (`ndk.debugSymbolLevel = "SYMBOL_TABLE"`,
+NDK pinned to `28.2.13676358`; `check-aab.sh` fails a bundle without them), and CI
+asserts the sideload merged manifest still declares `REQUEST_INSTALL_PACKAGES`
+(`scripts/ci/check-android-sideload-install-permission.sh`).
 
 ## Tap to Pay (Stripe Terminal, off by default) (ut-docs#3048, ADR-0125)
 
@@ -926,3 +957,40 @@ The bearer and pin live in the Android Keystore (AES-GCM); no card data is read,
   short of force-stopping the app from Android's own app settings).
 - A Play Store listing (deliberately not pursued — see "Signing &
   release" above).
+
+## Main till keep-awake (ut-docs#7327, ADR-0228 Decision 4)
+
+Only active while the shop's LAN setting is ON (this tablet is the main till).
+OFF holds nothing and costs no battery. `KeepAwake.kt` / `SleepProtection.kt`.
+
+- **Locks.** `TillService.setLanMode(true)` takes a partial CPU `WakeLock`, a
+  `WifiLock` (`WIFI_MODE_FULL_HIGH_PERF` on every level) and the mDNS
+  `MulticastLock`; `setLanMode(false)` and `onDestroy` release all three. A
+  denied lock never stops the others or blocks pairing. Called by the Go
+  bridge after `Mobile.start` and again after every service restart (the
+  state is not stored on the Android side).
+- **Screen stays on.** From Android 14 no Wi-Fi lock is documented to hold
+  with the screen off, so while ON the till window keeps the screen on
+  whatever the screen-awake setting says (`ScreenAwakeLogic.effectiveMinutes`).
+  Real behaviour is unproven until the device gates pass; nothing here claims it.
+- **Battery optimisation.** Play build: no `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`
+  (removed in `src/play`, refused by `scripts/check-aab.sh`); the button opens
+  `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`. Sideload / iMin builds
+  declare it and fire the one-tap `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`
+  prompt. `KeepAwake.batteryIntent()` picks by whether the manifest declares it.
+- **No boot receiver.** After a restart or power cut the till stays down until
+  someone opens the app (O-12, default off).
+- **Status.** `TillService.sleepProtection()` returns Protected / Not fully
+  protected: N to fix / Cannot check (never "Protected" while a check is
+  unknown); `diagnosticsLine()` is the one diagnostics line.
+
+What to tell the shop (wording per the UX spec, English keys
+`settings.lan_access.android.keep_awake.*`): keep the charger plugged in; do
+not switch the screen off with the power button; let the app run in the
+background ("Unrestricted" / "Don't optimise" for Universal Till); stay on the
+shop's Wi-Fi and turn off any Wi-Fi saving mode; open the till again after the
+tablet restarts. On an iMin tablet also allow auto-start and background
+activity (exact wording to be confirmed on the device).
+
+Tests: `./gradlew :app:testArm64DebugUnitTest --tests '*SleepProtection*'
+--tests '*KeepAwake*' --tests '*ScreenAwake*'` (JVM, fakes only).
