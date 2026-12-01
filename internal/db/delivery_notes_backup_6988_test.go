@@ -126,3 +126,66 @@ func TestOpen_SecureDeleteOnEveryPooledConnection(t *testing.T) {
 		_ = c.Close()
 	}
 }
+
+// assertNoNoteInFile fails when the delivery note text is anywhere in the
+// file's bytes, or the order row still carries a note.
+func assertNoNoteInFile(t *testing.T, file string) {
+	t.Helper()
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(raw, []byte(backupNote)) {
+		t.Fatalf("the note text is in %s's bytes", filepath.Base(file))
+	}
+	c := openTest(t, file)
+	defer c.Close()
+	var note, lnote string
+	_ = c.QueryRow(`SELECT note FROM channel_orders WHERE id='o1'`).Scan(&note)
+	_ = c.QueryRow(`SELECT note FROM channel_order_lines WHERE id='l1'`).Scan(&lnote)
+	if note != "" || lnote != "" {
+		t.Fatalf("%s keeps notes: %q %q", filepath.Base(file), note, lnote)
+	}
+}
+
+func preRestoreCopy(t *testing.T, dbPath string) string {
+	t.Helper()
+	dir, _ := BackupDir(dbPath)
+	m, _ := filepath.Glob(filepath.Join(dir, preRestorePrefix+"*.db"))
+	if len(m) != 1 {
+		t.Fatalf("pre-restore copies: %v", m)
+	}
+	return m[0]
+}
+
+// ut-docs#6988 review I1: the live database set aside by a restore is kept
+// for years (PrunePreRestore); its un-erased notes are blanked like a backup's.
+func TestApplyPendingRestore_BlanksNotesInThePreRestoreCopy(t *testing.T) {
+	path := testDBPath(t)
+	d := openTest(t, path)
+	staged, err := Snapshot(d.DB, path) // a backup without any note
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedDeliveryNote(t, d) // the live database then takes an order with a note
+	if err := StageRestore(path, filepath.Base(staged)); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	if ok, err := ApplyPendingRestore(path); err != nil || !ok {
+		t.Fatalf("apply: %v %v", ok, err)
+	}
+	assertNoNoteInFile(t, preRestoreCopy(t, path))
+}
+
+// The crash-recovery finish path blanks the pre-restore copy too.
+func TestRecoverInterruptedRestore_BlanksNotesInThePreRestoreCopy(t *testing.T) {
+	path, aside := crashedSwap(t, true)
+	a := openTest(t, aside)
+	seedDeliveryNote(t, a)
+	a.Close()
+	if ok, err := ApplyPendingRestore(path); err != nil || !ok {
+		t.Fatalf("apply after crash: %v %v", ok, err)
+	}
+	assertNoNoteInFile(t, aside)
+}

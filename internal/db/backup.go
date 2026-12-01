@@ -523,8 +523,9 @@ func ApplyPendingRestore(dbPath string) (bool, error) {
 			return false, fmt.Errorf("record the owed number jump: %w", err)
 		}
 	}
+	aside := ""
 	if _, err := os.Stat(dbPath); err == nil {
-		aside := filepath.Join(dir, preRestorePrefix+time.Now().UTC().Format(backupTimeLayout)+".db")
+		aside = filepath.Join(dir, preRestorePrefix+time.Now().UTC().Format(backupTimeLayout)+".db")
 		// Journal the swap before the first rename: a crash between the two
 		// renames leaves no db file, and RecoverInterruptedRestore finishes
 		// (or undoes) it at the next boot instead of opening an empty DB.
@@ -555,8 +556,23 @@ func ApplyPendingRestore(dbPath string) (bool, error) {
 		return false, fmt.Errorf("apply restore: %w", err)
 	}
 	clearRestoreSwap(dbPath)
+	blankPreRestoreCopy(aside)
 	noteRestoredSecrets(dbPath)
 	return true, nil
+}
+
+// blankPreRestoreCopy erases the delivery notes the set-aside live database
+// still holds (ut-docs#6988 review I1): PrunePreRestore keeps that copy for
+// the retention floor, far past a note's 72 h bound, and no erasure job ever
+// opens it. Runs once the swap is final; a failure is logged, the restore
+// stands. path "" (no live database was set aside) does nothing.
+func blankPreRestoreCopy(path string) {
+	if path == "" {
+		return
+	}
+	if err := BlankDeliveryNotesInFile(path, false); err != nil {
+		logging.L().Errorf("restore: blanking delivery notes in the pre-restore copy failed: %v", err)
+	}
 }
 
 // noteRestoredSecrets owes the "these plugin secrets must be entered again"
@@ -643,6 +659,11 @@ func RecoverInterruptedRestore(dbPath string) (bool, error) {
 			return false, fmt.Errorf("finish interrupted restore: %w", err)
 		}
 		clearRestoreSwap(dbPath)
+		if name := strings.TrimSpace(string(raw)); name == filepath.Base(name) && strings.HasPrefix(name, preRestorePrefix) && strings.HasSuffix(name, ".db") {
+			if bdir, err := BackupDir(dbPath); err == nil {
+				blankPreRestoreCopy(filepath.Join(bdir, name))
+			}
+		}
 		noteRestoredSecrets(dbPath)
 		logging.L().Warnf("restore: finished a restore interrupted between its two file moves")
 		return true, nil

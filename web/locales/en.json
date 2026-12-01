@@ -4463,7 +4463,7 @@
   "delivery.note.heading": "Customer note",
   "delivery.note.has_note": "Has note",
   "delivery.note.no_auto": "Never accepted automatically: a person must read this note.",
-  "delivery.note.erased": "Note deleted after {hours} h, as the shop retention is set.",
+  "delivery.note.erased": "Note deleted after {hours} h, as this till's note retention is set.",
   "delivery.note.erased_plain": "Note deleted.",
   "delivery.line_note": "Item note",
   "delivery.pickup_code": "Pickup code",
