@@ -3,6 +3,7 @@ package tse
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -311,6 +312,41 @@ func TestTimeSync_RecoversAfterDeviceSleep(t *testing.T) {
 type secretHolder struct{ pin Secret }
 type timeSyncHolder struct{ opt TimeSyncOptions }
 
+// leaksPIN reports whether a formatted string carries the PIN where it can
+// only mean the PIN. A bare "0x39" must NOT match: %v of a Secret prints a
+// *secretBox pointer, and a heap address such as 0x3981e62b6630 starts with
+// it (#7637).
+func leaksPIN(s string) bool {
+	for _, m := range []string{
+		testPIN, hex.EncodeToString([]byte(testPIN)),
+		"57 51 56", "39 33 38", "0x39 0x33", "0x39, 0x33", "0x39,0x33", "[]byte{",
+	} {
+		if strings.Contains(s, m) {
+			return true
+		}
+	}
+	return false
+}
+
+// Pins the #7637 false positive (pointer text) and that real leaks are still caught.
+func TestLeaksPIN_Matcher(t *testing.T) {
+	for _, s := range []string{"{p:0x3981e62b6630}", "&{0x39}", "0xc000123456"} {
+		if leaksPIN(s) {
+			t.Errorf("false positive on pointer text %q", s)
+		}
+	}
+	for _, s := range []string{
+		"[]byte{0x39, 0x33, 0x38}", // top-level []byte (nested in a struct it prints []uint8{...}, caught by "0x39, 0x33")
+		"[0x39,0x33]", fmt.Sprintf("% x", []byte(testPIN)), fmt.Sprintf("% #x", []byte(testPIN)),
+		"main.X{b:[]uint8{0x39, 0x33}}", "[57 51 56 49]", "pin=93817264",
+		"3933383137323634", "main.X{b:[]byte{1}}",
+	} {
+		if !leaksPIN(s) {
+			t.Errorf("real leak sample not caught: %q", s)
+		}
+	}
+}
+
 func TestSecret_UnexportedFieldDoesNotLeak(t *testing.T) {
 	h := secretHolder{pin: SecretFromString(testPIN)}
 	o := &timeSyncHolder{opt: TimeSyncOptions{TimeAdminPIN: SecretFromString(testPIN)}}
@@ -320,7 +356,7 @@ func TestSecret_UnexportedFieldDoesNotLeak(t *testing.T) {
 		fmt.Sprintf("%v", o), fmt.Sprintf("%+v", o), fmt.Sprintf("%#v", o),
 		fmt.Sprintf("%v", ts), fmt.Sprintf("%+v", ts), fmt.Sprintf("%#v", ts), ts.String(),
 	} {
-		if strings.Contains(s, testPIN) || strings.Contains(s, "57 51 56") || strings.Contains(s, "0x39") || strings.Contains(s, "[]byte") {
+		if leaksPIN(s) {
 			t.Errorf("PIN bytes leaked through an unexported field: %s", s)
 		}
 	}
