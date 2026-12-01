@@ -491,6 +491,8 @@ jobs:
         run: bash scripts/ci/check-android-sideload-install-permission_test.sh
       - name: check-aab.sh native debug symbols regression test (ut-docs#6935)
         run: bash android/scripts/check-aab_test.sh
+      - name: build-tap-to-pay-apk.sh regression test (#6533)
+        run: bash android/scripts/build-tap-to-pay-apk_test.sh
       - name: Android backup/transfer exclusion guard (ut-docs#6915)
         run: bash scripts/ci/guard-android-backup-rules.sh
       - name: Android backup/transfer exclusion guard regression test
