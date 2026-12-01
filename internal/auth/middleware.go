@@ -98,6 +98,11 @@ func exempt(path string) bool {
 		// unlisted /api/sync/orders/<x> route is ever exempted by accident).
 		// TestSyncPullPathsAreExempt pins this entry.
 		"/api/sync/orders/stream",
+		// ut-docs#3707: a replica's GET of the main till's today receipts
+		// (the phone-link picker), syncTill-authed in the handler and behind
+		// sync.receipts_to_replicas. An exact entry: omitting it would 401 the
+		// replica here exactly like the /api/sync/stock incident above.
+		"/api/sync/receipts",
 		// ADR-0114 (ut-docs#2734): the main-till link WebSocket upgrade,
 		// syncTill-authed in the handler like every entry here. Missing,
 		// every replica's link would be 401'd before its bearer was read.
@@ -397,6 +402,7 @@ var backgroundPollPaths = map[string]bool{
 	"/settings/tap-to-pay/status":     true, // tap settings: the Set up progress poll (ut-docs#6458)
 	"/ui/net-status":                  true, // status-bar light, fetch every 10 s (ut-docs#3095)
 	"/ui/subscription-chip":           true, // status-bar subscription chip, every 60 s (ut-docs#2569)
+	"/ui/catalog-sync-chip":           true, // status-bar "offline changes replaced" chip, every 60 s (ut-docs#7452)
 	"/ui/tax-autoinstall-chip":        true, // import.html + Settings: the automatic tax plugin install chip, every 5 s (ADR-0172 §5)
 	"/ui/sync-chip":                   true,
 	"/ui/fiscal-chip":                 true,
@@ -542,6 +548,7 @@ var shellGetPaths = map[string]bool{
 	"/ui/main-till-status":     true,
 	"/ui/net-status":           true,
 	"/ui/subscription-chip":    true, // ut-docs#2569
+	"/ui/catalog-sync-chip":    true, // ut-docs#7452
 	"/ui/sync-chip":            true,
 	"/ui/fiscal-chip":          true,
 	"/ui/diagnostics-chip":     true,

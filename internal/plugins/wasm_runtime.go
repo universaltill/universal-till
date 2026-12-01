@@ -416,6 +416,20 @@ func (w *WasmRuntime) Sync(ctx context.Context, db *sql.DB) {
 		if row.Runtime != "wasm" || !row.IsActive {
 			continue
 		}
+		// ut-docs#7238: a plugin whose own database could not be brought to
+		// this version after a backup restore (newer than the code, failed
+		// or unreadable migration) is held: never loaded against a schema
+		// it does not expect, its data left as restored. Same visible state
+		// as any load failure (install_state 'broken'); a successful install
+		// or upgrade releases the hold and markHealed flips the row back.
+		if reason, held := restoreHeld(row.ID); held {
+			logging.L().Errorf("wasm load: %s", restoreHoldLogLine(row.ID, row.Version, reason))
+			failed = append(failed, row.ID)
+			if markBroken(ctx, repo, row) {
+				stateChanged = true
+			}
+			continue
+		}
 		// ADR-0153 amendment (ut-docs#4147): whether the plugin declares
 		// ai.agent decides whether its events are checked against its
 		// ai.send.* grants. Read once here, before the module is (re)loaded,
@@ -812,6 +826,11 @@ func (w *WasmRuntime) handleQueuedEvent(ctx context.Context, pluginID string, ev
 	return w.handleEvent(ctx, pluginID, ev, w.queueWait)
 }
 
+// ErrModuleNotLoaded: the plugin has no compiled module in this runtime (not
+// loaded yet, disabled, broken or held). Callers test it with errors.Is,
+// never by its text (ut-docs#7241).
+var ErrModuleNotLoaded = errors.New("module not loaded")
+
 // handleEvent runs ev. queueWait == 0: waiting for a slot counts against
 // the call's own deadline. queueWait > 0: the slot wait is bounded by
 // queueWait instead and the deadline starts after admission.
@@ -820,7 +839,7 @@ func (w *WasmRuntime) handleEvent(ctx context.Context, pluginID string, ev Event
 	_, ok := w.modules[pluginID]
 	w.mu.Unlock()
 	if !ok {
-		return nil, fmt.Errorf("module not loaded: %s", pluginID)
+		return nil, fmt.Errorf("%w: %s", ErrModuleNotLoaded, pluginID)
 	}
 	// ADR-0153 amendment (ut-docs#4147): an ai.agent plugin gets the event
 	// only with every data class it carries granted — before a call slot is
@@ -891,7 +910,7 @@ func (w *WasmRuntime) handleEvent(ctx context.Context, pluginID string, ev Event
 	db := w.db
 	w.mu.Unlock()
 	if !ok {
-		return nil, fmt.Errorf("module not loaded: %s", pluginID)
+		return nil, fmt.Errorf("%w: %s", ErrModuleNotLoaded, pluginID)
 	}
 	// Host functions ("ut" module) resolve the caller through this state.
 	hs := &hostState{pluginID: pluginID, db: db, httpClient: w.httpClient, hop: ev.Hop, publishRate: w.publishRate}

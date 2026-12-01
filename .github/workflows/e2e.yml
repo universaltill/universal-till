@@ -20,7 +20,8 @@ name: UI E2E
 # never continue-on-error. Least privilege: contents read, no persisted
 # credentials.
 #
-# ut-docs#3734: the `webkit-phone` job runs the phone-layout specs under
+# ut-docs#3734: the `webkit-phone` job runs the phone-layout specs (and, since
+# ut-docs#7451, the `*-zoom-<n>.spec.ts` zoom-contract specs) under
 # Playwright WebKit (iOS WKWebView and the Pi's WebKitGTK render in WebKit,
 # which the Chromium job never sees) via e2e/playwright.webkit.config.ts. It
 # runs in parallel with `playwright`, so wall-clock is the longer of the two.

@@ -9,17 +9,34 @@
 </div>
 {{ end }}
 
+{{/* .C is the pluginview.ViewComponent table; .Route/.Target/.RO as for the
+     other actions. ut-docs#7468: a row action draws an extra end-aligned
+     column (an empty header named "Actions" by aria-label, so table-cards.js on a phone keeps the button on the card as its action area instead of a labelled, collapsed line; one button per keyed row,
+     an empty cell for a null key; none at all read-only or with no rows).
+     The button posts _action + _row to the entry's own route like any
+     plugin button; a danger one asks first (hx-confirm, UT.confirm). */}}
 {{ define "pluginview_table" }}
+{{- $c := .C }}
+{{- $ra := $c.RowAction }}
+{{- $show := and $ra (not .RO) $c.Rows }}
 <div class="card plugin-view-table-wrap">
-<table class="table plugin-view-table">
-  <thead><tr>{{ range .Columns }}<th{{ if ne .Kind "text" }} class="num"{{ end }}><bdi>{{ .Label }}</bdi></th>{{ end }}</tr></thead>
+<table class="table plugin-view-table{{ if $show }} plugin-view-table-row-action{{ end }}">
+  <thead><tr>{{ range $c.Columns }}<th{{ if ne .Kind "text" }} class="num"{{ end }}><bdi>{{ .Label }}</bdi></th>{{ end }}{{ if $show }}<th class="plugin-view-row-action" aria-label="{{ T "plugin.view.row_actions" }}"></th>{{ end }}</tr></thead>
   <tbody>
-    {{- range .Rows }}
-    <tr>{{ range . }}<td{{ if ne .Kind "text" }} class="num">{{ .Value }}{{ else }}>{{ with .Value }}<bdi>{{ . }}</bdi>{{ end }}{{ end }}</td>{{ end }}</tr>
+    {{- range $i, $row := $c.Rows }}
+    <tr>{{ range $row }}<td{{ if ne .Kind "text" }} class="num">{{ .Value }}{{ else }}>{{ with .Value }}<bdi>{{ . }}</bdi>{{ end }}{{ end }}</td>{{ end }}
+      {{- if $show }}{{ $key := index $c.RowKeys $i }}<td class="plugin-view-row-action">
+        {{- if $key }}
+        <form class="plugin-view-action" method="post" action="{{ $.Route }}" hx-post="{{ $.Route }}" hx-target="#{{ $.Target }}" hx-swap="innerHTML" hx-sync="#{{ $.Target }}:drop"{{ if $ra.Confirm }} hx-confirm="{{ $ra.Confirm }}" data-confirm-ok="{{ $ra.Label }}"{{ end }}>
+          <input type="hidden" name="_action" value="{{ $ra.Action }}">
+          <input type="hidden" name="_row" value="{{ $key }}">
+          <button type="submit" class="btn btn-touch {{ $ra.Style }}" aria-label="{{ index $c.RowNames $i }}"><bdi>{{ $ra.Label }}</bdi></button>
+        </form>
+        {{- end }}</td>{{ end }}</tr>
     {{- end }}
   </tbody>
 </table>
-{{- with .Paging }}
+{{- with $c.Paging }}
 {{/* ut-docs#3874: the plugin serves one page per view ask; the links are
      the entry's own route with the table's page param (LinkPaging). In a
      content slot panel (.Target set, LinkPagingPanel, ut-docs#4114) the

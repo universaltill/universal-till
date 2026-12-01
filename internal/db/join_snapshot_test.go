@@ -692,3 +692,27 @@ func TestRedactedJoinSnapshot_StripsRestoreState(t *testing.T) {
 		t.Fatalf("the live DB must keep its rows: %d %v", live, err)
 	}
 }
+
+// ut-docs#7596: which sales a main till accepted is its own bookkeeping; a
+// joining till starts with none (it marks the snapshot itself at join).
+func TestRedactedJoinSnapshot_EmptiesSalesPushed(t *testing.T) {
+	path := testDBPath(t)
+	d := openTest(t, path)
+	if _, err := d.Exec(`INSERT INTO sales_pushed (sale_id, pushed_at) VALUES ('s1','2026-01-01T00:00:00Z')`); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	copyPath, cleanup, err := RedactedJoinSnapshot(d.DB, path)
+	if err != nil {
+		t.Fatalf("RedactedJoinSnapshot: %v", err)
+	}
+	defer cleanup()
+	sd, err := sql.Open("sqlite", "file:"+escapeSQLiteURIPath(copyPath)+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sd.Close()
+	var n int
+	if err := sd.QueryRow(`SELECT COUNT(*) FROM sales_pushed`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("sales_pushed rows in the join snapshot = %d (%v), want 0", n, err)
+	}
+}

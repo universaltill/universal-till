@@ -728,3 +728,49 @@ func TestApplyReplicaIdentityClearsInheritedRestoreState(t *testing.T) {
 		t.Fatalf("restore.* rows survived the join: %d %v", n, err)
 	}
 }
+
+// ut-docs#7596 (R5): every own-looking sale present at join came in the
+// snapshot and is marked pushed; a sale completed afterwards is not.
+func TestApplyReplicaIdentityMarksSnapshotSalesPushed(t *testing.T) {
+	paths.Init(t.TempDir())
+	t.Cleanup(func() { paths.Init("") })
+
+	path := filepath.Join(t.TempDir(), "data", "unitill-pos.db")
+	d, err := Open(path)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer d.Close()
+	ins := func(id, status, till string) {
+		t.Helper()
+		if _, err := d.Exec(`INSERT INTO sales (id, receipt_no, status, sale_type, currency, subtotal, discount_total, tax_total, total, created_at, till_id)
+VALUES (?, ?, ?, 'sale', 'GBP', 100, 0, 20, 120, '2026-01-02T03:04:05Z', ?)`, id, "R-"+id, status, till); err != nil {
+			t.Fatalf("seed %s: %v", id, err)
+		}
+	}
+	ins("snap-done", "completed", "")
+	ins("snap-void", "voided", "")
+	if err := StageReplicaIdentity(path, ReplicaIdentity{
+		PrimaryURL: "http://primary.local", TillID: "till-2", Bearer: "b", ReceiptPrefix: "T2-",
+	}); err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	if applied, err := ApplyReplicaIdentity(d.DB, path); err != nil || !applied {
+		t.Fatalf("apply: applied=%v err=%v", applied, err)
+	}
+	ins("after-join", "completed", "")
+	var unmarked []string
+	rows, err := d.Query(`SELECT id FROM sales s WHERE till_id = '' AND NOT EXISTS (SELECT 1 FROM sales_pushed p WHERE p.sale_id = s.id) ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		_ = rows.Scan(&id)
+		unmarked = append(unmarked, id)
+	}
+	if len(unmarked) != 1 || unmarked[0] != "after-join" {
+		t.Fatalf("unmarked own sales = %v, want only [after-join]", unmarked)
+	}
+}

@@ -345,7 +345,7 @@ func TestSalesMirrorScenario_CopyNeverCountsOnTheAdditionalTill(t *testing.T) {
 		}
 		next, _ := repo.NextReceiptNo(ctx, peek)
 		_ = peek.Rollback()
-		queue, _ := repo.LocalSalesSince(ctx, "", "", 1000)
+		queue, _ := repo.UnpushedLocalSales(ctx, 1000)
 		var stock float64
 		_ = b.d.Db.QueryRow(`SELECT COALESCE(SUM(quantity), 0) FROM inventory`).Scan(&stock)
 		cursor, _, _ := b.d.Settings.Get(ctx, "sync.push_cursor")

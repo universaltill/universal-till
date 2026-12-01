@@ -298,6 +298,13 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// /api/auth/idle-lock (ut-docs#3005), is only published when the
 	// middleware actually enforces sessions.
 	authSvc.SetIdleLockMinutes(state.IdleLockMinutes)
+	// ut-docs#7601: dark flag, read live; exactly "true" is on, anything
+	// else (or a read error) is off.
+	slidingFlagStore := settings.NewStore(db)
+	authSvc.SetSlidingLockoutCheck(func() bool {
+		v, ok, err := slidingFlagStore.Get(context.Background(), "auth.lockout_sliding_window")
+		return err == nil && ok && strings.TrimSpace(v) == "true"
+	})
 	idleAuditRepo := data.NewPOSRepo(db)
 	authSvc.SetIdleLockAudit(func(ctx context.Context, userID string) {
 		_ = idleAuditRepo.InsertAudit(ctx, nil, userID, "user", userID, "idle_lock", nil,
@@ -399,6 +406,8 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// `allowed` status-bar links are evaluated per request against the same
 	// menuPredicates the /menu grid uses — so a cashier sees neither.
 	httpx.InitRailVisibility(menuPredicateChecker(dp))
+	// ut-docs#3180 6a: settingNoticeKey (no ctx) asks "is this the AI provider?" through this DB.
+	setAIProviderDB(dp.Db)
 	// ut-docs#4370: translate mode (ADR-0160 §7) — the T helper tags
 	// strings with their keys only for a request translateModeActive allows.
 	httpx.InitTranslateMode(func(r *http.Request) bool { return translateModeActive(dp, r) })
@@ -543,7 +552,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	enrolTokens := registerSyncAPI(mux, dp)
 	registerPairingAPI(mux, dp, authSvc, enrolTokens) // ADR-0033 part 2/3
 	registerDiscoveryAPI(mux, dp)                     // ADR-0033 part 1/3
-	registerPairingJoinAPI(mux, dp)                   // ADR-0033 part 3/3 (replica side)
+	registerPairingJoinAPI(mux, dp, bgCtx, wg)        // ADR-0033 part 3/3 (replica side)
 	registerPendingPairingsUI(mux, dp)                // ADR-0033 part 3/3 (primary side)
 	registerReaderManagement(mux, dp)                 // phone card readers: pair requests, list, rename, revoke (ut-docs#6538)
 	registerJoinNoticeUI(mux, dp)                     // ADR-0033 amendment: standalone till offers to join a found main till (ut-docs#2721)
@@ -561,6 +570,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerSyncPluginRecords(mux, dp)  // ut-docs#3697: replica plugin records (plugin-records channel)
 	registerSyncClearedBaskets(mux, dp) // ut-docs#4711: replica cleared baskets (LAN sync D3)
 	registerSyncOrders(mux, dp)         // cross-till orders board, primary side (ut-docs#1350)
+	registerSyncReceipts(mux, dp)       // ut-docs#3707: main till's today receipts for a replica (default off)
 	registerSyncTables(mux, dp)         // cross-till table occupancy, read-only, primary side (ut-docs#1392)
 	registerSyncTablesClaim(mux, dp)    // cross-till table-claim write-through, primary side (ut-docs#1703)
 	registerSyncVouchers(mux, dp)       // cross-till voucher lookup + redemption write-through, primary side (ut-docs#1668)
@@ -612,6 +622,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerBackupCopyChip(mux, dp)     // copy-a-backup-off reminder (ut-docs#5071)
 	registerShopCurrencyChip(mux, dp)   // shop currency differs, for managers (ut-docs#4539)
 	registerReportArchiveChip(mux, dp)  // refused report upload chip (ADR-0147, ut-docs#574)
+	registerCatalogSyncChip(mux, dp)    // "N offline changes replaced" chip + dismiss (ADR-0162 §5, ut-docs#7452)
 	registerTillsTabs(mux, dp)          // the one Tills & devices page: tab fragments, stale removal (ut-docs#7057)
 	registerTillsRoster(mux, dp)        // Tills page roster, live link per till (ut-docs#2742)
 	registerTillRole(mux, dp)           // till role change, Tills page + joined till's own report (ut-docs#2781)
@@ -910,6 +921,7 @@ func publishCachedSettings(ctx context.Context, store *settings.Store, st common
 	// the host detection, re-run here only when the hardware fingerprint
 	// changed — local file reads, never the network.
 	httpx.InitEffectsLevel(resolveEffectsLevel(ctx, store))
+	httpx.InitZoomExtended(zoomExtendedSetting(ctx, store)) // ut-docs#7449, dark by default
 	// ut-docs#2154: the display mode error_page.html's "Back to sale" link
 	// needs.
 	if mode, _, err := store.Get(ctx, "display.mode"); err == nil {

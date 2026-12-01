@@ -143,7 +143,7 @@ func (r *pushRig) setting(k string) string {
 
 func (r *pushRig) queued(t *testing.T) int {
 	t.Helper()
-	n, err := countQueuedSales(context.Background(), data.NewPOSRepo(r.replicaDp.Db), r.setting("sync.push_cursor"))
+	n, err := countQueuedSales(context.Background(), data.NewPOSRepo(r.replicaDp.Db))
 	if err != nil {
 		t.Fatal(err)
 	}

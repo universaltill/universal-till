@@ -271,6 +271,9 @@ test.describe('page zoom from the tapped element (ut-docs#2942, ADR-0122)', () =
     const supported = await page.evaluate(() => 'navigation' in window && !!window.CSS && CSS.supports('view-transition-name: x'));
     test.skip(!supported, 'engine without View Transitions / Navigation API');
     await page.emulateMedia({ reducedMotion: 'no-preference' });
+    // WebKit applies the emulated media asynchronously; until matchMedia flips
+    // UT.motionOff() is true and pagereveal returns before setting data-nav-dir.
+    await page.waitForFunction(() => !(window as unknown as { UT: { motionOff: () => boolean } }).UT.motionOff());
     const r = await page.evaluate(() => {
       const U = (window as unknown as { UT: { zoomRemember: (to: string, from: string, r: unknown) => void } }).UT;
       U.zoomRemember('/reports', '/menu', { left: 300, top: 200, width: 200, height: 80 });

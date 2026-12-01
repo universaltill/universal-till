@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/universaltill/universal-till/internal/auth"
+	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/pos"
 )
@@ -753,5 +754,32 @@ func TestPOSLine_ReduceAndRaise_SessionHoldsOnlyOneAction_Prompted(t *testing.T)
 				t.Fatalf("nothing may apply before approval: %+v", l)
 			}
 		})
+	}
+}
+
+// ut-docs#7594: a negative JSON discount would raise the total above the
+// basket (and skip the price_override gate, which only compares upward).
+func TestPOSTender_NegativeDiscountRefused400(t *testing.T) {
+	e := newGateEnv(t)
+	e.seedLine(t, 10) // 10 x 100 + 20% tax = 12.00
+	rec := gatePostTender(e, gateTenderBody("-500"), e.cashier)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("want 400, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var env struct {
+		Data  any `json:"data"`
+		Error *struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil || env.Data != nil || env.Error == nil || env.Error.Code != "bad_request" || env.Error.Message != httpx.T("en", "pos.error.discount_negative") {
+		t.Fatalf("envelope = %s (%v)", rec.Body.String(), err)
+	}
+	if n := e.count(t, `SELECT COUNT(*) FROM sales`); n != 0 {
+		t.Fatalf("sale rows = %d, want 0", n)
+	}
+	if len(e.dp.Engine.Basket().Lines) != 1 {
+		t.Fatal("basket must be untouched")
 	}
 }

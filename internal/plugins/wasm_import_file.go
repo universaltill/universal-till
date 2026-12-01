@@ -52,6 +52,15 @@ const (
 type stagedImportFile struct {
 	f    *os.File
 	path string
+	// parent is the handle this one was extracted from (-1 for a
+	// dispatcher-staged root), root the staged upload at the top of its
+	// tree, depth its distance from it (ut-docs#7470, wasm_import_member.go).
+	parent int32
+	root   int32
+	depth  int
+	// zip is the parsed central directory of this handle as a ZIP, built
+	// once on first use so a loop over many members parses it once.
+	zip zipIndexCell
 }
 
 // importFileRegistry tracks staged import files by (pluginID, handle).
@@ -59,14 +68,22 @@ type stagedImportFile struct {
 // plugin's registry lifetime, so a stale handle can't alias a new file.
 type importFileRegistry struct {
 	mu       sync.Mutex
-	byPlugin map[string]map[int32]stagedImportFile
+	byPlugin map[string]map[int32]*stagedImportFile
 	next     map[string]int32
+	// pending counts member extractions in flight per plugin: their slot is
+	// reserved before the (unlocked) copy, so the handle cap holds.
+	pending map[string]int
+	// budget is the cumulative extraction spend per (plugin, root handle):
+	// it does not go down when a member closes (ut-docs#7470).
+	budget map[string]map[int32]*importBudget
 }
 
 func newImportFileRegistry() *importFileRegistry {
 	return &importFileRegistry{
-		byPlugin: map[string]map[int32]stagedImportFile{},
+		byPlugin: map[string]map[int32]*stagedImportFile{},
 		next:     map[string]int32{},
+		pending:  map[string]int{},
+		budget:   map[string]map[int32]*importBudget{},
 	}
 }
 
@@ -82,15 +99,15 @@ var importFiles = newImportFileRegistry()
 func (r *importFileRegistry) Open(pluginID string, f *os.File, path string) (int32, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if len(r.byPlugin[pluginID]) >= maxImportFileHandlesPerPlugin {
+	if len(r.byPlugin[pluginID])+r.pending[pluginID] >= maxImportFileHandlesPerPlugin {
 		return 0, false
 	}
 	if r.byPlugin[pluginID] == nil {
-		r.byPlugin[pluginID] = map[int32]stagedImportFile{}
+		r.byPlugin[pluginID] = map[int32]*stagedImportFile{}
 	}
 	h := r.next[pluginID]
 	r.next[pluginID] = h + 1
-	r.byPlugin[pluginID][h] = stagedImportFile{f: f, path: path}
+	r.byPlugin[pluginID][h] = &stagedImportFile{f: f, path: path, parent: -1, root: h}
 	return h, true
 }
 
@@ -99,7 +116,10 @@ func (r *importFileRegistry) Get(pluginID string, handle int32) (*os.File, bool)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	sf, ok := r.byPlugin[pluginID][handle]
-	return sf.f, ok
+	if !ok {
+		return nil, false
+	}
+	return sf.f, true
 }
 
 // Path returns the staged temp file's path for (pluginID, handle). The key
@@ -108,7 +128,10 @@ func (r *importFileRegistry) Path(pluginID string, handle int32) (string, bool) 
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	sf, ok := r.byPlugin[pluginID][handle]
-	return sf.path, ok
+	if !ok {
+		return "", false
+	}
+	return sf.path, true
 }
 
 // Close closes and removes one handle, deleting its temp file from disk;
@@ -116,15 +139,40 @@ func (r *importFileRegistry) Path(pluginID string, handle int32) (string, bool) 
 // host-side cleanup and a well-behaved guest's own close can both run).
 func (r *importFileRegistry) Close(pluginID string, handle int32) {
 	r.mu.Lock()
-	sf, ok := r.byPlugin[pluginID][handle]
-	if ok {
-		delete(r.byPlugin[pluginID], handle)
+	var closing []*stagedImportFile
+	if sf, ok := r.byPlugin[pluginID][handle]; ok {
+		// A handle's members go with it (ut-docs#7470), children first.
+		closing = r.descendantsLocked(pluginID, handle)
+		closing = append(closing, sf)
+		for h, f := range r.byPlugin[pluginID] {
+			for _, c := range closing {
+				if f == c {
+					delete(r.byPlugin[pluginID], h)
+				}
+			}
+		}
+		if sf.parent < 0 {
+			delete(r.budget[pluginID], sf.root)
+		}
 	}
 	r.mu.Unlock()
-	if ok {
-		_ = sf.f.Close()
-		_ = os.Remove(sf.path)
+	for _, c := range closing {
+		_ = c.f.Close()
+		_ = os.Remove(c.path)
 	}
+}
+
+// descendantsLocked returns every handle extracted (directly or not) from
+// handle, deepest first. Callers hold r.mu.
+func (r *importFileRegistry) descendantsLocked(pluginID string, handle int32) []*stagedImportFile {
+	var out []*stagedImportFile
+	for h, f := range r.byPlugin[pluginID] {
+		if f.parent == handle {
+			out = append(out, r.descendantsLocked(pluginID, h)...)
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // CloseAll force-closes every handle a plugin holds — removing each staged
@@ -136,6 +184,7 @@ func (r *importFileRegistry) CloseAll(pluginID string) {
 	files := r.byPlugin[pluginID]
 	delete(r.byPlugin, pluginID)
 	delete(r.next, pluginID)
+	delete(r.budget, pluginID)
 	r.mu.Unlock()
 	for _, sf := range files {
 		_ = sf.f.Close()

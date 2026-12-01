@@ -533,3 +533,83 @@ func TestClearOnCloseRunsAfterShrink(t *testing.T) {
 		t.Errorf("the open wrapper must never clear content")
 	}
 }
+
+// startTagRE matches every HTML start tag (attribute text included, across
+// lines); Go-template actions inside a tag are kept as written.
+var startTagRE = regexp.MustCompile(`(?s)<([a-zA-Z][a-zA-Z0-9-]*)\b((?:[^>{]|\{\{.*?\}\})*)>`)
+
+// nonDialogOverlays lists the start tags under web/ui that are a popup but not
+// a <dialog>: role="dialog", or the camera overlay class. Fixtures may be fed
+// in by the guard's own test.
+func nonDialogOverlays(files map[string]string) []string {
+	var bad []string
+	for p, src := range files {
+		if !strings.HasPrefix(p, "web/ui/") {
+			continue
+		}
+		for _, m := range startTagRE.FindAllStringSubmatch(src, -1) {
+			tag, attrs := strings.ToLower(m[1]), m[2]
+			if tag == "dialog" {
+				continue
+			}
+			isOverlay := strings.Contains(attrs, `role="dialog"`) || strings.Contains(attrs, "ai-identify-overlay")
+			if isOverlay && !regexp.MustCompile(`\sdata-ut-overlay(\s|=|$)`).MatchString(" "+attrs+" ") {
+				id := regexp.MustCompile(`id="([^"]*)"`).FindStringSubmatch(attrs)
+				name := tag
+				if id != nil {
+					name += "#" + id[1]
+				}
+				bad = append(bad, p+": <"+name+">")
+			}
+		}
+	}
+	return bad
+}
+
+// ut-docs#7449 (ADR-0122 §5): every popup that is not a <dialog> (the five
+// camera/secret scanners and #plugin-overlay) carries data-ut-overlay, the
+// hook ut-motion.js's one observer keys off while the extended zoom is on --
+// a new overlay that forgets it would silently ship without motion.
+func TestNonDialogOverlaysCarryZoomHook(t *testing.T) {
+	files := webFiles(t)
+	if bad := nonDialogOverlays(files); len(bad) > 0 {
+		t.Errorf("non-<dialog> popups without data-ut-overlay: %v", bad)
+	}
+	// With a planted fixture the guard fails (it can fail).
+	planted := map[string]string{"web/ui/pages/x.html": `<div id="boom" class="ai-identify-overlay" hidden>`}
+	if bad := nonDialogOverlays(planted); len(bad) != 1 {
+		t.Errorf("guard missed a planted overlay without data-ut-overlay: %v", bad)
+	}
+	planted = map[string]string{"web/ui/pages/x.html": `<section id="ok" role="dialog" data-ut-overlay hidden>`}
+	if bad := nonDialogOverlays(planted); len(bad) != 0 {
+		t.Errorf("guard flagged an overlay that carries the hook: %v", bad)
+	}
+}
+
+// Every page that carries a data-ut-overlay loads ut-motion.js (base.html's
+// head asset list covers base pages; a standalone page such as setup.html
+// must load it itself, inside {{ if zoomext }} so it stays byte-identical
+// while the switch is off), and ut-motion.js installs the observer once.
+func TestOverlayPagesLoadMotionJS(t *testing.T) {
+	files := webFiles(t)
+	if n := strings.Count(files["web/public/ut-motion.js"], "attributeFilter: ['hidden'], attributeOldValue: true"); n != 1 {
+		t.Errorf("ut-motion.js must install the data-ut-overlay observer exactly once, found %d", n)
+	}
+	if !strings.Contains(files["web/public/ut-motion.js"], "UT.zoomExtOn()") {
+		t.Errorf("ut-motion.js observer is not gated by UT.zoomExtOn()")
+	}
+	for p, src := range files {
+		if !strings.HasPrefix(p, "web/ui/pages/") || !strings.Contains(src, "data-ut-overlay") {
+			continue
+		}
+		if strings.Contains(src, `{{ define "`) && !strings.Contains(src, "<html") {
+			continue // a fragment rendered inside base.html
+		}
+		if strings.Contains(src, "<html") && !strings.Contains(src, "ut-motion.js") {
+			t.Errorf("%s is a standalone page with a data-ut-overlay but does not load ut-motion.js", p)
+		}
+		if strings.Contains(src, "<html") && !strings.Contains(src, `{{ if zoomext }} data-zoom-ext="on"{{ end }}`) {
+			t.Errorf("%s is a standalone page with a data-ut-overlay but does not render data-zoom-ext", p)
+		}
+	}
+}

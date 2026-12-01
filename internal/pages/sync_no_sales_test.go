@@ -168,6 +168,11 @@ func TestSyncPushTick_NoSaleOpenReachesMainAggregateOnce(t *testing.T) {
 	now := time.Now().UTC().Format(time.RFC3339)
 	// Two opens in the same second plus no sales at all: the no-sale push
 	// must run even when there is nothing in the sales journal.
+	// ut-docs#7599: the cursor trails the settle window, so tick time is
+	// pinned past it for the cursor assertion below.
+	prevNow := salesPushNow
+	salesPushNow = func() time.Time { return time.Now().Add(salesPushSettle + time.Second) }
+	t.Cleanup(func() { salesPushNow = prevNow })
 	for _, id := range []string{"ns-r1", "ns-r2"} {
 		if _, err := replicaRepo.InsertNoSaleEvent(ctx, nil, data.NoSaleEvent{ID: id, CreatedAt: now, RegisterID: "reg-replica", ActorID: "u1"}); err != nil {
 			t.Fatal(err)
@@ -289,5 +294,59 @@ func TestSyncNoSalesAPI_PublishesNoTillDrawerEvent(t *testing.T) {
 	assertNoNoSaleEvent(t, ch)
 	if n := eventPublishedRows(t, dp.Db); n != 0 {
 		t.Fatalf("event_published rows = %d, want 0", n)
+	}
+}
+
+// ut-docs#7599: ids are random and created_at is stamped before the row
+// commits, so a no-sale open can appear at an already-pushed second with a smaller
+// id. The cursor stays behind the settle window (as the sales cursor does)
+// and the primary takes each row once (ON CONFLICT(id) DO NOTHING).
+func TestSyncPushTick_NoSaleSameSecondSmallerIDNotStranded(t *testing.T) {
+	primaryMux, primaryDp := newSyncNoSalesTestDeps(t)
+	ctx := context.Background()
+	if _, err := data.NewTillsRepo(primaryDp.Db).InsertTill(ctx, "Replica 1", hashBearer("token-abc")); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(primaryMux)
+	t.Cleanup(server.Close)
+	_, rdp := newSyncSalesTestDeps(t)
+	repo := data.NewPOSRepo(rdp.Db)
+	T := time.Date(2026, 2, 1, 9, 0, 10, 0, time.UTC)
+	prev := salesPushNow
+	salesPushNow = func() time.Time { return T }
+	t.Cleanup(func() { salesPushNow = prev })
+	at := T.Add(-time.Second).Format(time.RFC3339)
+	insert := func(id string) {
+		t.Helper()
+		if _, err := repo.InsertNoSaleEvent(ctx, nil, data.NoSaleEvent{ID: id, CreatedAt: at, RegisterID: "reg-replica", ActorID: "u1"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	client := &http.Client{Timeout: 5 * time.Second}
+	cursorKey := "sync.no_sale_push_cursor"
+	onPrimary := func() int {
+		var n int
+		if err := primaryDp.Db.QueryRowContext(ctx, `SELECT COUNT(*) FROM no_sale_events`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	insert("ns-zzz")
+	syncPushNoSales(ctx, rdp, client, server.URL, "token-abc")
+	if onPrimary() != 1 {
+		t.Fatalf("first row must be pushed, primary has %d", onPrimary())
+	}
+	if v, _, _ := rdp.Settings.Get(ctx, cursorKey); v != "" {
+		t.Fatalf("cursor = %q after a push inside the settle window, want unchanged", v)
+	}
+	insert("ns-aaa") // same second, smaller id, committed after the push
+	salesPushNow = func() time.Time { return T.Add(10 * time.Second) }
+	syncPushNoSales(ctx, rdp, client, server.URL, "token-abc")
+	if n := onPrimary(); n != 2 {
+		t.Fatalf("primary has %d of 2 rows: the smaller id was stranded", n)
+	}
+	if v, _, _ := rdp.Settings.Get(ctx, cursorKey); v != at+"|ns-zzz" {
+		t.Fatalf("cursor = %q, want %q", v, at+"|ns-zzz")
 	}
 }

@@ -137,7 +137,12 @@ func (e *dbEvent) fail(err error) int32 {
 
 // openStore opens the calling plugin's own store (id from the host only).
 func (s *hostState) openDBStore(ctx context.Context) (*plugindb.Store, error) {
-	return DataManager().Open(ctx, s.pluginID, plugindb.Options{QuotaBytes: s.dbev.quota, NoMigrate: true, KeepYears: s.dbev.keep})
+	return DataManager().Open(ctx, s.pluginID, s.dbOptions())
+}
+
+// dbOptions are the plugindb options of the calling plugin's own store.
+func (s *hostState) dbOptions() plugindb.Options {
+	return plugindb.Options{QuotaBytes: s.dbev.quota, NoMigrate: true, KeepYears: s.dbev.keep}
 }
 
 // withDBStore runs fn on the caller's store. A store handed out a moment

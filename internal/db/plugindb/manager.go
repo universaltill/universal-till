@@ -44,6 +44,10 @@ var (
 	ErrNotRemoved = errors.New("plugindb: no removed data for this plugin")
 	// ErrExists: live data already exists, refusing to overwrite it.
 	ErrExists = errors.New("plugindb: plugin data already exists")
+	// ErrUninstalled: the plugin's data was moved aside by an uninstall in
+	// this process and no reinstall (Restore) has run since; Open refuses
+	// rather than create an empty database (ut-docs#7239).
+	ErrUninstalled = errors.New("plugindb: plugin is uninstalled")
 
 	idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,127}$`)
 	// removedPattern is the strict name of a soft-deleted tree: <id>-YYYYMMDD.
@@ -62,11 +66,15 @@ func validID(id string) error {
 // Manager owns the <data>/plugin-data root. root is paths.Data("plugin-data").
 // mu only guards the maps; slow work holds a per-id lock (lock.go).
 type Manager struct {
-	root      string
-	now       func() time.Time
-	mu        sync.Mutex
-	open      map[string]*Store
-	locks     map[string]*idLock
+	root  string
+	now   func() time.Time
+	mu    sync.Mutex
+	open  map[string]*Store
+	locks map[string]*idLock
+	// gone holds ids whose data UninstallRetained moved aside; Open refuses
+	// them until Restore (every reinstall calls it). Guarded by mu; written
+	// under the id lock, so an Open waiting on that lock sees it (#7239).
+	gone      map[string]struct{}
 	removedMu sync.Mutex // serialises everything under .removed
 }
 
@@ -75,7 +83,7 @@ func NewManager(root string, now func() time.Time) *Manager {
 	if now == nil {
 		now = time.Now
 	}
-	return &Manager{root: root, now: now, open: map[string]*Store{}, locks: map[string]*idLock{}}
+	return &Manager{root: root, now: now, open: map[string]*Store{}, locks: map[string]*idLock{}, gone: map[string]struct{}{}}
 }
 
 // Open returns the plugin's own Store, creating the file and (unless
@@ -111,7 +119,13 @@ func (m *Manager) Open(ctx context.Context, id string, o Options) (*Store, error
 
 	m.mu.Lock()
 	s = m.open[id]
+	_, gone := m.gone[id]
 	m.mu.Unlock()
+	if gone {
+		// A call racing the uninstall must not recreate an empty
+		// plugin-data/<id>/: it would block the reinstall's Restore (#7239).
+		return nil, ErrUninstalled
+	}
 	if s != nil && !s.closed() {
 		if o.BusyWait > 0 {
 			s.busyWait.Store(int64(o.BusyWait))
@@ -316,6 +330,7 @@ func (m *Manager) UninstallRetained(id string, keepYears int, reasonKey string) 
 	if ok, err := realDir(src); err != nil {
 		return "", err
 	} else if !ok {
+		m.markGone(id)
 		return "", nil // plugin never had data
 	}
 	rdir, err := m.removedRoot(true)
@@ -336,7 +351,9 @@ func (m *Manager) UninstallRetained(id string, keepYears int, reasonKey string) 
 	}
 	mk := removedMarker{PluginID: id, RemovedAt: now, PurgeAfter: now.AddDate(0, 0, SoftDeleteDays), KeepYears: keepYears, ReasonKey: reasonKey}
 	if keepYears > 0 {
-		mk.RetainUntil = now.AddDate(keepYears, 0, 0)
+		// Statutory periods run to the end of the year of the record, so hold
+		// to 31 Dec of (uninstall year + keepYears): free from 1 Jan after it (UTC).
+		mk.RetainUntil = time.Date(now.Year()+keepYears+1, time.January, 1, 0, 0, 0, 0, time.UTC)
 	}
 	b, _ := json.Marshal(mk)
 	if err := os.WriteFile(filepath.Join(src, markerName), b, 0o600); err != nil {
@@ -345,7 +362,23 @@ func (m *Manager) UninstallRetained(id string, keepYears int, reasonKey string) 
 	if err := os.Rename(src, dst); err != nil {
 		return "", err
 	}
+	m.markGone(id)
 	return dst, nil
+}
+
+// clearGone ends markGone's refusal: an install step (Restore,
+// MigrateForInstall) runs for id. The id lock is held.
+func (m *Manager) clearGone(id string) {
+	m.mu.Lock()
+	delete(m.gone, id)
+	m.mu.Unlock()
+}
+
+// markGone records that id's data was moved aside (#7239). The id lock is held.
+func (m *Manager) markGone(id string) {
+	m.mu.Lock()
+	m.gone[id] = struct{}{}
+	m.mu.Unlock()
 }
 
 // latestRemoved finds the newest soft-deleted tree for id with a marker.
@@ -416,12 +449,21 @@ func readMarker(dir string) (removedMarker, bool) {
 
 // Restore moves the newest soft-deleted data back (reinstall). It refuses to
 // overwrite live data.
-func (m *Manager) Restore(id string) error {
+func (m *Manager) Restore(id string) (err error) {
 	if err := validID(id); err != nil {
 		return err
 	}
 	unlock := m.lockID(id)
 	defer unlock()
+	// Restore is the reinstall (or a failed uninstall's undo): once it has
+	// settled where the data is (back, nothing kept, or live data already
+	// there) the plugin may open its database again. Any other failure keeps
+	// the refusal, or a running plugin would recreate an empty dir (#7239).
+	defer func() {
+		if err == nil || errors.Is(err, ErrNotRemoved) || errors.Is(err, ErrExists) {
+			m.clearGone(id)
+		}
+	}()
 	m.removedMu.Lock()
 	defer m.removedMu.Unlock()
 	dst, err := m.safeDir(id, false)
