@@ -8800,14 +8800,18 @@ input[data-scanned] { direction: ltr; text-overflow: ellipsis; }
 .delivery-col-head { display: flex; justify-content: space-between; gap: .5rem; padding-block: .5rem;
   padding-inline: .75rem; font-weight: 700; min-block-size: 3rem; align-items: center; cursor: pointer; }
 .delivery-col-count { font-variant-numeric: tabular-nums; }
-.delivery-col-body { display: grid; gap: .5rem; padding: .5rem; max-block-size: 70vh; overflow-y: auto;
-  overscroll-behavior: contain; }
+.delivery-col-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; padding: .5rem;
+  max-block-size: 70vh; overflow-y: auto; overscroll-behavior: contain; }
 @media (max-width: 759px) {
   .delivery-columns { grid-template-columns: 1fr; }
   .delivery-col-body { max-block-size: none; }
 }
 .delivery-card { display: grid; gap: .4rem; padding: .6rem; border: 1px solid var(--border);
-  border-radius: var(--radius); background: var(--bg, transparent); font-size: 1rem; text-align: start; }
+  border-radius: var(--radius); background: var(--bg, transparent); font-size: 1rem; text-align: start;
+  min-inline-size: 0; }
+/* ut-docs#6988 D1: a long unbroken platform name or order number must wrap,
+   never widen the card past its column. */
+.delivery-platform, .delivery-card-title { overflow-wrap: anywhere; }
 .delivery-card.is-new { border-inline-start: 4px solid var(--warning); }
 .delivery-card.is-urgent { border-color: var(--danger); border-inline-start-color: var(--danger); }
 @media (prefers-reduced-motion: no-preference) {
