@@ -16,7 +16,8 @@ func TestMigration136_BackfillsAndReplays(t *testing.T) {
 		   ('a','c','p','a',1,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z','delivery','accepted',1,'ab','2026-01-01T00:00:00Z'),
 		   ('b','c','p','b',1,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z','delivery','partially_refunded',4,'','2026-01-02T00:00:00Z'),
 		   ('c','c','p','c',1,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z','delivery','partially_refunded',2,'','2026-01-02T00:00:00Z'),
-		   ('w','c','p','w',1,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z','webshop','accepted',1,'','')`,
+		   ('w','c','p','w',1,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z','webshop','accepted',1,'',''),
+		   ('n','c','p','n',1,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z','delivery','new',0,'','')`,
 		`INSERT INTO channel_order_lines (id, order_id, line_id, qty, note) VALUES ('la','a','1',1,'xyz'), ('lb','b','1',1,'q')`,
 	} {
 		if _, err := d.Exec(q); err != nil {
@@ -53,6 +54,11 @@ func TestMigration136_BackfillsAndReplays(t *testing.T) {
 	}
 	if r := get("c"); r.terminal != "" {
 		t.Errorf("c (partial refund while preparing) ended: %q", r.terminal)
+	}
+	// ut-docs#6988 review: an order still new at upgrade was never accepted,
+	// so it must still print automatically once it is.
+	if r := get("n"); r.printed != "" {
+		t.Errorf("an order still new got a ticket stamp and would never print: %+v", r)
 	}
 	if r := get("w"); r.printed != "" {
 		t.Errorf("a webshop order got a ticket stamp: %+v", r)

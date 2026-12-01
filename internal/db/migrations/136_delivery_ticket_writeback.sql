@@ -25,11 +25,12 @@ ALTER TABLE channel_orders ADD COLUMN writeback TEXT NOT NULL DEFAULT '';
 ALTER TABLE channel_orders ADD COLUMN origin_channel TEXT NOT NULL DEFAULT '';
 ALTER TABLE channel_orders ADD COLUMN aggregator TEXT NOT NULL DEFAULT '';
 
--- Orders that existed before this release never get an automatic ticket
--- (nothing printed them before): an upgrade must not print a pile of old
--- orders at once.
+-- Orders already past `new` before this release never get an automatic
+-- ticket (nothing printed them before): an upgrade must not print a pile of
+-- old orders at once. An order still `new` was never accepted, so it keeps
+-- '' and prints once it is.
 UPDATE channel_orders SET ticket_printed_at = created_at
- WHERE order_kind = 'delivery' AND ticket_printed_at = '';
+ WHERE order_kind = 'delivery' AND ticket_printed_at = '' AND status <> 'new';
 
 -- note_present / note_chars count line notes too (#7308): recomputed for
 -- every order whose notes are still held (an erased order keeps its audit).
