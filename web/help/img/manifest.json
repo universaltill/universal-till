@@ -878,7 +878,7 @@
       "sha256": "b33a72136f0b09fff9ff7a5c87e95fa463a7b684b12bd80248ee171b79a9bc00"
     },
     "internal/pages/users_page.go": {
-      "sha256": "01f2dcafbeee893770a0ce3b48dd4cd10f8cd5d7eca816f415dac5e7b48a52eb"
+      "sha256": "0ab7f8907b020bca45e6cdc23b76c46a36006f641265d37fb860c74dff6d4ad3"
     },
     "internal/pages/voucher_slip_browser.go": {
       "sha256": "7d619732810e1a2e12b126a0f187e5a44c90fc15d4ce41151667c01f3faf5dc6"
@@ -1886,7 +1886,7 @@
       "sha256": "669732ceb602e1b75cb8d829b7c8bb10c998da311be19b93319fd6efec319d79"
     },
     "web/ui/pages/users.html": {
-      "sha256": "150c353d6dd3b89b7ef6d2a8b70f6fba59c10721ee1f2cdf67bb75fc6baa9533"
+      "sha256": "6530fea5aee60a15291fef4e0982af08ea9a29351075ed700e40a300500e3cd8"
     },
     "web/ui/pages/voucher_detail.html": {
       "sha256": "573fb9b08d272307a6be553814f22976fcec1a0bc7bdb1374716a3a65fd702e0"

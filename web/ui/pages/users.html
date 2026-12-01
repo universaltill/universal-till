@@ -48,14 +48,14 @@
       {{ $canEdit := .CanEdit }}
       {{ $canRole := and .CanEdit (ne .ID "kiosk") (or $.canEditPermissions (and $.isAdmin (ne .Role "super_admin"))) }}
       {{ $canPromote := and $.canEditPermissions (ne .Role "super_admin") (ne .ID "kiosk") }}
-      <tr class="user-row" data-id="{{ .ID }}" data-user-role="{{ .Role }}" data-user-label="{{ .DisplayName }} ({{ .Username }})"
+      <tr class="user-row" data-id="{{ .ID }}" data-user-role="{{ .Role }}" data-user-label="{{ .ShownName }} ({{ .Username }})"
           {{ if or $canEdit $canPromote }}data-record-open="user-dialog"
           data-record-action="/api/users/{{ .ID }}"
           data-field-canedit="{{ if $canEdit }}1{{ else }}0{{ end }}"
           data-field-canrole="{{ if $canRole }}1{{ else }}0{{ end }}"
           data-field-canpromote="{{ if $canPromote }}1{{ else }}0{{ end }}"
           data-field-active="{{ if .IsActive }}1{{ else }}0{{ end }}"{{ end }}>
-        <td>{{ if or $canEdit $canPromote }}<button type="button" class="record-row-open" data-record-edit aria-describedby="users-row-edit-hint"><span class="record-row-name">{{ .DisplayName }}</span></button>{{ else }}{{ .DisplayName }}{{ end }} <span class="muted" dir="ltr">({{ .Username }})</span></td>
+        <td>{{ if or $canEdit $canPromote }}<button type="button" class="record-row-open" data-record-edit aria-describedby="users-row-edit-hint"><span class="record-row-name">{{ .ShownName }}</span></button>{{ else }}{{ .ShownName }}{{ end }} <span class="muted" dir="ltr">({{ .Username }})</span></td>
         <td>{{ .RoleLabel }}</td>
         <td>{{ if .HasPIN }}{{ T "users.pin_set" }}{{ else }}<span class="muted">{{ T "users.pin_unset" }}</span>{{ end }}</td>
         <td>{{ if .IsActive }}{{ T "users.active" }}{{ else }}<span class="muted">{{ T "users.inactive" }}</span>{{ end }}</td>

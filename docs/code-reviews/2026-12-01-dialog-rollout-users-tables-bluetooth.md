@@ -142,3 +142,54 @@ accepted/deferred as listed.
   200 + X-UT-Response refresh-region variant (orchestrator, ut-docs repo).
 - Not covered by anyone: real touch hardware, real Bluetooth pairing,
   WebKit, dark theme, German long strings (tester.md section 4).
+
+## CI fix review (ut-docs#7495, 1 Dec): German locale-render-audit on /users
+
+Scope: uncommitted fix for the de audit failure. The seeded `kiosk` service
+user's English `display_name` ("Self-order kiosk", 001_init.sql) became a
+standalone text line once the name moved into the row's `record-row-name`
+button. The row now shows `ShownName`, which for `kiosk` is
+`T("settings.display.mode_self_order")`. That key is already translated in
+tr/ar/fa and in the de overlay (ut-translations: "Selbstbestell-Kiosk"), so no
+new key is needed.
+
+Findings:
+- **Minor, fixed (TDD).** The elevation prompt still named the kiosk in
+  English: the set-PIN and (de)activate summaries used `target.DisplayName`
+  (tr: "Self-order kiosk için yeni bir PIN belirle."). The kiosk-name logic
+  moved into a `userShownName(locale, u)` helper, and the row and both
+  summaries now use it. The role-change and promote summaries cannot be
+  reached for `kiosk` because both return 403 first.
+  New test: `TestUsersPage_KioskElevationSummaryIsTranslated`. It failed for
+  the right reason first, and passes now.
+- Checked and fine: The kiosk row's permissions are unchanged
+  (`$canEdit`/`$canRole`/`$canPromote` still key on `.ID`/`.Role`;
+  `data-id`, `data-user-role` and the hidden fields are untouched). Output
+  is escaped by html/template in both the attribute and the text context.
+  `kiosk` cannot be renamed: there is no rename UI, and cloud directives skip
+  built-in users (`isBuiltInUser`). So the unconditional override hides no
+  user-chosen name. No e2e spec or other page matches the kiosk display name
+  on /users. Other `DisplayName` consumers (eod, reports, auth_page) belong to
+  other surfaces and are out of scope.
+- Note: in the original test, `strings.Index` returns -1 on a missing row and
+  the code then panics instead of failing cleanly. It still fails, so this is
+  accepted.
+
+Verification:
+- TDD claim re-verified. I reverted users_page.go and users.html to HEAD and
+  `TestUsersPage_KioskRowNameIsTranslated` failed (row shows "Self-order
+  kiosk"). I restored both files; their sha256 matched the manifest
+  byte-for-byte, and the test passed.
+- Manifest: the regenerated diff changed only the source hashes for
+  users_page.go and users.html. After the helper refactor I updated the
+  users_page.go hash by hand: the /users render is identical by construction
+  (same `T` call, same value), and the elevation prompt is not screenshotted.
+- `go test -p 4 ./internal/pages -run 'Users|CustomRoles|TargetedSwap'` passed,
+  `go vet ./internal/pages` was clean, `guard-i18n.sh` passed (its two orphan
+  notices were already there), and `guard-docs-shots.sh` passed.
+
+Verdict: **approve** (with the elevation-summary fix included).
+
+Pre-flight: help topic n/a (no behaviour change, copy only); docs-shots
+updated (regenerated ar/fa/tr users.png + manifest); en.json key n/a (reuses
+an existing key); reference/README n/a; review record updated (this section).

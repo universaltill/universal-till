@@ -1144,3 +1144,50 @@ func TestUsersPage_ElevationPromptTargetsDialogMsg(t *testing.T) {
 		}
 	}
 }
+
+// ut-docs#7495 (CI locale-render-audit, German): the seeded 'kiosk' service
+// user carries the English display_name 'Self-order kiosk' (001_init.sql). The
+// row's name button is a line of its own in the rendered text, so the raw
+// DisplayName leaked English into every non-English locale. The row, its
+// data-user-label (copied into the dialog title) must use the translated name.
+func TestUsersPage_KioskRowNameIsTranslated(t *testing.T) {
+	mux, _, _ := newUsersTestDeps(t)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, auth.WithUser(httptest.NewRequest(http.MethodGet, "/users?lang=tr", nil), auth.User{ID: "m1", Role: "manager"}))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /users?lang=tr: %d", rec.Code)
+	}
+	body := rec.Body.String()
+	row := body[strings.Index(body, `<tr class="user-row" data-id="kiosk"`):]
+	row = row[:strings.Index(row, "</tr>")]
+	if strings.Contains(row, "Self-order kiosk") {
+		t.Errorf("kiosk row leaks the English display name:\n%s", row)
+	}
+	if !strings.Contains(row, `data-user-label="Self-servis kiosk (kiosk)"`) || !strings.Contains(row, ">Self-servis kiosk<") && !strings.Contains(row, "Self-servis kiosk</td>") {
+		t.Errorf("kiosk row must show the translated name in label and text:\n%s", row)
+	}
+}
+
+// ut-docs#7495 review: the elevation prompt for the kiosk row (set PIN,
+// (de)activate) names the target too, so it must show the same translated
+// name as the row, not the seeded English display_name.
+func TestUsersPage_KioskElevationSummaryIsTranslated(t *testing.T) {
+	mux, _, svc := newUsersTestDeps(t)
+	_, blockedID := newUsersElevationPrincipals(t, svc, "manager", "mgr-kiosk", "blocked-kiosk", "334455")
+	for _, c := range []struct {
+		path string
+		form url.Values
+	}{
+		{"/api/users/kiosk/pin?lang=tr", url.Values{"pin": {"135791"}}},
+		{"/api/users/kiosk/active?lang=tr", url.Values{"active": {"0"}}},
+	} {
+		rec := postForm(mux, c.path, c.form, &auth.User{ID: blockedID, Role: "cashier"})
+		body := rec.Body.String()
+		if rec.Code != http.StatusOK || !strings.Contains(body, "elevation-dialog") {
+			t.Fatalf("%s = %d, want the elevation prompt: %s", c.path, rec.Code, body)
+		}
+		if strings.Contains(body, "Self-order kiosk") || !strings.Contains(body, "Self-servis kiosk") {
+			t.Errorf("%s: elevation summary must name the kiosk in Turkish (Self-servis kiosk), got:\n%s", c.path, body)
+		}
+	}
+}
