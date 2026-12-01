@@ -2844,6 +2844,14 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 		// payment, sale row or fiscal call. Equal or lower is accepted.
 		// One read (ut-docs#6858): the gate and the audit `from` use the
 		// same value.
+		// ut-docs#7594: a negative discount would add money to the sale (and
+		// slips past the gate below, which only compares upward).
+		if in.Discount < 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"data": nil, "error": map[string]string{
+				"code": "bad_request", "message": httpx.T(httpx.ResolveLocale(w, r), "pos.error.discount_negative"),
+			}})
+			return
+		}
 		engineDiscount := d.Engine.SaleDiscount().Minor()
 		if in.Discount > engineDiscount && !canPerform(d, r, "price_override") {
 			writeForbiddenJSON(w, httpx.ResolveLocale(w, r), "pos.error.discount_not_permitted")

@@ -1594,3 +1594,19 @@ func TestCheckNonCashOvertender(t *testing.T) {
 		})
 	}
 }
+
+// ut-docs#7594: a negative sale discount would add money to the total, so the
+// tender-time coverage check refuses it (the replay path never calls this).
+func TestCheckPaymentCoverage_NegativeSaleDiscountRefused(t *testing.T) {
+	lines := []SaleLineInput{{ItemID: "itm1", SKU: "SKU1", Name: "Dinner", Qty: 1, UnitPrice: 1000, LocationID: "loc1"}}
+	for _, d := range []int64{0, 100} {
+		in := SaleInput{SaleType: "sale", Currency: "GBP", Lines: lines, SaleDiscount: money.FromMinor(d), Payments: []PaymentInput{{MethodID: "card", Amount: money.FromMinor(1000 - d)}}}
+		if err := CheckPaymentCoverage(in); err != nil {
+			t.Fatalf("discount %d: want ok, got %v", d, err)
+		}
+	}
+	in := SaleInput{SaleType: "sale", Currency: "GBP", Lines: lines, SaleDiscount: money.FromMinor(-500), Payments: []PaymentInput{{MethodID: "card", Amount: 1500}}}
+	if err := CheckPaymentCoverage(in); !errors.Is(err, ErrNegativeSaleDiscount) {
+		t.Fatalf("want ErrNegativeSaleDiscount, got %v", err)
+	}
+}

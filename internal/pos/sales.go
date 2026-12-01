@@ -493,6 +493,10 @@ const MaxVoucherIssuesPerSale = 50
 // classifyTenderError can map it to its own toast via errors.Is.
 var ErrVoucherOvertender = errors.New("voucher redemption exceeds the amount the sale still needs")
 
+// ErrNegativeSaleDiscount is returned by CheckPaymentCoverage for a negative
+// sale discount (ut-docs#7594): it would raise the total above the basket.
+var ErrNegativeSaleDiscount = errors.New("sale discount cannot be negative")
+
 // ErrDuplicateVoucherPayment rejects a sale carrying two payment legs against
 // the same tracked voucher (ADR-0084 brief addendum, correction 2). Nothing
 // used to stop this; with ut-docs#1716's idempotency key — ONE 'redemption'
@@ -849,6 +853,11 @@ func netPayments(payments []PaymentInput, total money.Money, legacyTipCoverage b
 // CompleteSale still runs the same check itself; this is an earlier copy of
 // it, never a replacement.
 func CheckPaymentCoverage(in SaleInput) error {
+	// ut-docs#7594: refused here, not in computeSaleTotals, which journal
+	// replay and refunds share and must keep accepting.
+	if in.SaleDiscount.IsNegative() {
+		return ErrNegativeSaleDiscount
+	}
 	total, err := coverageTotal(in)
 	if err != nil {
 		return err

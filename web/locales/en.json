@@ -2011,6 +2011,7 @@
   "plugins.type_label": "Type:",
   "plugins.uninstall.error.replica_use_primary": "This till follows a main till — remove plugins on the main till; the change reaches every till automatically within about half a minute.",
   "pos.divider.label": "Drag to resize the basket and products panels. Double-tap to reset.",
+  "pos.error.discount_negative": "A discount can't be below zero. Nothing was charged.",
   "pos.error.network": "Connection problem — the till keeps working offline.",
   "pos.error.order_type_off": "Takeaway is switched off for this shop — it doesn't sell food or drink to eat in.",
   "pos.error.discount_not_permitted": "You are not allowed to raise a discount here. Ask a manager.",
