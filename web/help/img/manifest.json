@@ -165,7 +165,7 @@
       "tr": "69c18ab2ea8b58b4bbebdd271210191dc26bdd7f7baeb130a9c802023678080d"
     },
     "plugins": {
-      "en": "d81436b2e076833b390fe51a0d79ba59ba547ad3aa730bb593c435dc214d083d",
+      "en": "4f932a9f18c642b1c9166824112de0a8477f5007728f3c392fdcd8f4bf1921fa",
       "fa": "c4bc272c7fd3b59427fe680da5e51abfb94b2f1af0447674b7ff924d09c3bf88",
       "ar": "f18d5cc4e463edf3004efc95e3029a266b9c6b501add06a32f74f355731079e4",
       "tr": "878581bcf7ebc3cfbab6dd8fd7f03f9e901f87cddf397325a925f69f80d05e1d"
@@ -365,7 +365,7 @@
       "sha256": "6680340ead268d7bc31c583c45287bb8d0c1c4b49548fe0c858580454e888c0c"
     },
     "internal/pages/cloud_plugin_secret.go": {
-      "sha256": "ba51077fe27eda26fd1400b9e8c0eff2a9d21ae93efadd5237c418406dab5b9e"
+      "sha256": "8d383ab7984c2b56bf1401da9b05df0b7e4021840e2abe279659c8f048a964de"
     },
     "internal/pages/cloud_role_directives.go": {
       "sha256": "239cf96fb67119066c953786436660e2beb1ee25672aa615f364f61d838df06d"
@@ -458,7 +458,7 @@
       "sha256": "dc0246f01147f97d3b7098edf0f615e7ac44f4ba42d10065a3058a188b1045c4"
     },
     "internal/pages/demo_mode.go": {
-      "sha256": "498c3f1018c439edee5f38e9543e7e96844548ecec40527b7345631d124b3f03"
+      "sha256": "1a5621acdf2da4abac142702feac6a8ad35f90b5461a5f072487cb850c324d27"
     },
     "internal/pages/designer_page.go": {
       "sha256": "3275d2a44c5109d9991216de00ecf8f9a28b99482bb6c8ab756183f90e834b2a"
@@ -668,7 +668,7 @@
       "sha256": "0e29a66c47462ee530560aae14ad4da5c257639d5c6e4eceacebc15607a810bf"
     },
     "internal/pages/plugins_page.go": {
-      "sha256": "d4b3f464e1cf1b89bdf3ba8c3ac198d02898f8614c858acda0f60b20560daa26"
+      "sha256": "f7e438008abed114e1804c09c9d5823d3972023930e0ea3aad781a1551723d67"
     },
     "internal/pages/pos_value_gates.go": {
       "sha256": "93e5f123112a09d763a0b9a61acada59a93dac6413e4438d988bf9c04b4373c5"
@@ -887,7 +887,7 @@
       "sha256": "7e1408016415485e7eec35810d9144eb10bc988ea0094000f8dfbb1ca5a0d002"
     },
     "web/public/app.css": {
-      "sha256": "fce78dd3d72fb2a3aff2ec89706443b79f565003acc1cb8c9c15a12e8a72d2d4"
+      "sha256": "fb9a05c554db1a026ebba8a340f094664491fd5aa977e62ff23a9b136c49fe28"
     },
     "web/public/app.js": {
       "sha256": "ce78bcfd54c8e4abb7eda3cfc52f9fe55f6f91cd3c23f75d96fd54fa9d5d6762"
@@ -1805,13 +1805,13 @@
       "sha256": "0491e927e59b5ece7c8cf55c7ee5609f757bb307cf6eed7a82291c0de5b9c06f"
     },
     "web/ui/pages/plugin_settings.html": {
-      "sha256": "bf2a1a57b6e6dbf10072531c9e5d18de38f7f5cb339fde105ec7422160447917"
+      "sha256": "bc63178ee075e982b7a112c099ce4c20429904a715442997390c58141abf2847"
     },
     "web/ui/pages/plugin_view.html": {
       "sha256": "71460754b126e8347ceb9a2ff1542cc9a69da4065d72b54c39994fa6b8ad9b67"
     },
     "web/ui/pages/plugins.html": {
-      "sha256": "d1452683c1e44e26750477e00d34f9ec66409c5d0d09400f30a361ee5afe1b97"
+      "sha256": "1fde9f9545d6a207ee4b1aa331fd51da4cca5fadbc7871eb4f32b565b5780472"
     },
     "web/ui/pages/plugins_store.html": {
       "sha256": "eac6faa9e5e3d1d25c7d30915f2d2e24a49c447e16b451864774d709119da012"
@@ -2055,6 +2055,9 @@
     },
     "web/ui/partials/plugin_buttons.html": {
       "sha256": "977af48a85acde03ac3604974269878cf917a4f61123dd94e9593c0c3f63dd47"
+    },
+    "web/ui/partials/plugin_change_notice.html": {
+      "sha256": "7427073d2834ad5fa000a90974c05255f47c304ea05e1a01a45fdb2659d9d865"
     },
     "web/ui/partials/plugin_filters.html": {
       "sha256": "563a9b9bea7c1189c032259ef2fc0db40f1cf5a894038151840a868528708f2c"
