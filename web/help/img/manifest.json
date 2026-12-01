@@ -482,7 +482,7 @@
       "sha256": "e5e8165d2b52d8b18bc92e3915381cf3cb6a5c16d8d6b2ba6a9fd432f2c5b7c3"
     },
     "internal/pages/eod_method_tax_bands.go": {
-      "sha256": "e376bffbd849c82585dc844c9146218720d8b9fd021022ca7973523ce7cbe7b9"
+      "sha256": "ac617ebd04bde55c0a88095fc9b748f70fd88697131da2e3c823181d6bf9eaa6"
     },
     "internal/pages/eod_stripe_fee_7160.go": {
       "sha256": "7a45d25138e0b457acae43424046430d5cfb5e503b876e91ff810802aed3b3a8"
@@ -545,7 +545,7 @@
       "sha256": "6513af8fb077b43d75b08e4e20fa46b6c592b16a408a43c9c3d9ebbab50bf6dd"
     },
     "internal/pages/init.go": {
-      "sha256": "a77c582e3efd5dc0c9786ebaf63de6d75593da9dd5c527d33baae5ae5d4222a1"
+      "sha256": "6ad6e0df098700970ab13e6816d0df4fadc768f9a2af9b6c54eaa5294cb32d7e"
     },
     "internal/pages/init_kiosk_detect.go": {
       "sha256": "be34af4a3ef986ee2d40915215e6464fe96d47e79f42382fa718ada07c4eed68"
@@ -775,6 +775,9 @@
     "internal/pages/shop_context_view.go": {
       "sha256": "58d07716742d30ebcb6ef8b072bdca8c911cbdcee7cfe19be4c9282bdde7652a"
     },
+    "internal/pages/shop_flags.go": {
+      "sha256": "7bbe8ab602f8a17a47e10b7b05e134c65b532129eb3c508286951d4d6484927a"
+    },
     "internal/pages/shoptemplate_apply.go": {
       "sha256": "336f3ca4fb651e43029dd7319918fdf23ce983cccedb0e8bcc88be4b4d50bb58"
     },
@@ -869,7 +872,7 @@
       "sha256": "b33a72136f0b09fff9ff7a5c87e95fa463a7b684b12bd80248ee171b79a9bc00"
     },
     "internal/pages/users_page.go": {
-      "sha256": "77ac260faa2ab7ebbee4531326d815df81f06bad6602a5a0d8cbb4460ff450a3"
+      "sha256": "6b5ef5969930864de07caeafc5f72e87cd6f1442e70f5dea9dafdb78f5fcf079"
     },
     "internal/pages/voucher_slip_browser.go": {
       "sha256": "7d619732810e1a2e12b126a0f187e5a44c90fc15d4ce41151667c01f3faf5dc6"
@@ -885,6 +888,9 @@
     },
     "internal/pages/vouchers_page.go": {
       "sha256": "fafbac392d335d970c5a1e121bc881c3841787e7e54b5095c16d90eeda1168e1"
+    },
+    "internal/pages/zero_total_tender.go": {
+      "sha256": "2775e403f0f7bd1adb0daeb9a03739b22433a588e926ac6caf339b32dcaf2a35"
     },
     "web/public/android-update.js": {
       "sha256": "7e1408016415485e7eec35810d9144eb10bc988ea0094000f8dfbb1ca5a0d002"

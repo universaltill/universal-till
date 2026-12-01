@@ -112,13 +112,14 @@ WHERE display_no GLOB '[0-9]*' AND display_no NOT GLOB '*[^0-9]*'
 	}
 
 	size := hi - lo + 1
+	heldBlock := displayNoHeldBlock(ctx, exec, lo, hi, since)
 	pick, oldest, oldestAt := int64(0), int64(0), ""
 	for i := int64(1); i <= size; i++ {
 		cand := last + i
 		if cand > hi {
 			cand = lo + (cand-hi-1)%size
 		}
-		heldAt := displayNoHeldSince(ctx, exec, strconv.FormatInt(cand, 10), since)
+		heldAt := heldBlock[cand]
 		if heldAt == "" {
 			pick = cand
 			break
@@ -146,31 +147,55 @@ WHERE display_no GLOB '[0-9]*' AND display_no NOT GLOB '*[^0-9]*'
 // blockFullLogOnce keeps the "block is full" warning to one line per run.
 var blockFullLogOnce sync.Once
 
-// displayNoHeldSince is when order number no was last given to an order that
-// still holds it: an open sale of the current numbering period (created
-// after since; "" = any time, the lifetime scheme) by the Order status
-// list's own predicate, or a held counter order. "" when nothing holds it.
-// The newest holder is the one that counts: with several open orders on one
-// number (a shop that never marks orders collected), "oldest" must mean the
-// number unused for longest, or the reuse would stick on one number. Sales
-// from before the last day close do not hold a number, so the count starts
-// again at the block's first number after a close. A query error reads as
-// "not held": the allocation must never fail a sale.
-func displayNoHeldSince(ctx context.Context, exec dbExecutor, no, since string) string {
-	latest := ""
-	var at sql.NullString
-	if err := exec.QueryRowContext(ctx,
-		`SELECT created_at FROM sales WHERE display_no = ? AND created_at >= ? AND `+openOrderPredicate+`
-ORDER BY created_at DESC LIMIT 1`, no, since).Scan(&at); err == nil && at.Valid {
-		latest = at.String
+// displayNoHeldBlock is, for every order number lo..hi, when it was last given
+// to an order that still holds it ("" = free; absent from the map = free): an
+// open sale of the current numbering period (created at or after since; ""
+// = any time, the lifetime scheme) by the Order status list's own predicate,
+// or a held counter order. Two grouped queries for the whole block, instead
+// of two per candidate number (ut-docs#7602). The newest holder is the one
+// that counts: with several open orders on one number (a shop that never
+// marks orders collected), "oldest" must mean the number unused for longest,
+// or the reuse would stick on one number. Sales from before the last day
+// close do not hold a number, so the count starts again at the block's first
+// number after a close. A query error reads as "not held": the allocation
+// must never fail a sale.
+func displayNoHeldBlock(ctx context.Context, exec dbExecutor, lo, hi int64, since string) map[int64]string {
+	held := map[int64]string{}
+	var plain, counter strings.Builder
+	for n := lo; n <= hi; n++ {
+		if n > lo {
+			plain.WriteByte(',')
+			counter.WriteByte(',')
+		}
+		// Integers only: formatted here, never user text.
+		plain.WriteString("'" + strconv.FormatInt(n, 10) + "'")
+		counter.WriteString("'" + counterOrderDisplayNoPrefix + strconv.FormatInt(n, 10) + "'")
 	}
-	var held sql.NullString
-	if err := exec.QueryRowContext(ctx,
-		`SELECT MAX(created_at) FROM kiosk_counter_orders WHERE status = ? AND display_no = ?`,
-		KioskCounterOrderStatusHeld, counterOrderDisplayNoPrefix+no).Scan(&held); err == nil && held.Valid && held.String > latest {
-		latest = held.String
+	collect := func(query string, args []any, prefix string) {
+		rows, err := exec.QueryContext(ctx, query, args...)
+		if err != nil {
+			return
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var no, at sql.NullString
+			if rows.Scan(&no, &at) != nil || !no.Valid || !at.Valid {
+				continue
+			}
+			n, err := strconv.ParseInt(strings.TrimPrefix(no.String, prefix), 10, 64)
+			if err != nil {
+				continue
+			}
+			if at.String > held[n] {
+				held[n] = at.String
+			}
+		}
 	}
-	return latest
+	collect(`SELECT display_no, MAX(created_at) FROM sales WHERE display_no IN (`+plain.String()+`) AND created_at >= ? AND `+openOrderPredicate+`
+GROUP BY display_no`, []any{since}, "")
+	collect(`SELECT display_no, MAX(created_at) FROM kiosk_counter_orders WHERE status = ? AND display_no IN (`+counter.String()+`)
+GROUP BY display_no`, []any{KioskCounterOrderStatusHeld}, counterOrderDisplayNoPrefix)
+	return held
 }
 
 // legacyPrefixedDisplayNo is the pre-#6663 count, kept only for a restored
