@@ -458,7 +458,7 @@
       "sha256": "dc0246f01147f97d3b7098edf0f615e7ac44f4ba42d10065a3058a188b1045c4"
     },
     "internal/pages/demo_mode.go": {
-      "sha256": "498c3f1018c439edee5f38e9543e7e96844548ecec40527b7345631d124b3f03"
+      "sha256": "d3210f6268643e1ece314207d1b3ed8cc8b09ac0b6de090cf0034e4c130c455c"
     },
     "internal/pages/designer_page.go": {
       "sha256": "3275d2a44c5109d9991216de00ecf8f9a28b99482bb6c8ab756183f90e834b2a"
@@ -545,7 +545,7 @@
       "sha256": "6513af8fb077b43d75b08e4e20fa46b6c592b16a408a43c9c3d9ebbab50bf6dd"
     },
     "internal/pages/init.go": {
-      "sha256": "b86b0698a226c71e01962a6264aea84cedad3a8bd3204d813a47afea1ab81803"
+      "sha256": "6ad6e0df098700970ab13e6816d0df4fadc768f9a2af9b6c54eaa5294cb32d7e"
     },
     "internal/pages/init_kiosk_detect.go": {
       "sha256": "be34af4a3ef986ee2d40915215e6464fe96d47e79f42382fa718ada07c4eed68"
@@ -585,6 +585,9 @@
     },
     "internal/pages/main_handover.go": {
       "sha256": "3b92e827d02b702b6ca7a0d363dec72d284755f4ccbce891990ba2f0806a02bc"
+    },
+    "internal/pages/main_receipts_source.go": {
+      "sha256": "54001aaaaec9c5e275a6d15c4a57b782f7f82a2fc916a7f87b476aecc2c4493f"
     },
     "internal/pages/menu_page.go": {
       "sha256": "405bf255e874e348ac2ee92a48b8d2755637064aa2ed42a8cec2d517c1c1cbf7"
