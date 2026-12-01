@@ -50,6 +50,8 @@ type v2Case struct {
 		Installed bool                `json:"installed"`
 		Settings  map[string]declJSON `json:"settings"`
 		LocalVer  map[string]int64    `json:"local_ver"`
+		// LocalOrigin: the origin of each local row; absent = till.
+		LocalOrigin map[string]string `json:"local_origin"`
 	} `json:"till"`
 	Expect struct {
 		Outcome   string `json:"outcome"`
@@ -96,22 +98,31 @@ type savedBatch struct {
 }
 
 type fakeSettings struct {
-	local   map[string]int64 // key -> local ver
+	local   map[string]int64  // key -> local ver
+	origin  map[string]string // key -> local origin; absent = till
 	saveErr error
 	verErr  error
 	saved   []savedBatch
 }
 
-func (f *fakeSettings) LocalVer(_ context.Context, _, key string) (int64, error) {
-	return f.local[key], f.verErr
+func (f *fakeSettings) LocalMeta(_ context.Context, _, key string) (int64, string, error) {
+	o := f.origin[key]
+	if o == "" {
+		o = "till"
+	}
+	return f.local[key], o, f.verErr
 }
 
-func (f *fakeSettings) Save(_ context.Context, _ string, w []Write, ver int64) error {
+func (f *fakeSettings) Save(_ context.Context, _ string, w []Write, ver int64) ([]string, error) {
 	if f.saveErr != nil {
-		return f.saveErr
+		return nil, f.saveErr
 	}
 	f.saved = append(f.saved, savedBatch{writes: w, ver: ver})
-	return nil
+	var changed []string
+	for _, x := range w {
+		changed = append(changed, x.Key)
+	}
+	return changed, nil
 }
 
 type fakeManifest struct {
@@ -148,13 +159,14 @@ func verOf(t *testing.T, plaintext string) int64 {
 	return p.Ver
 }
 
-func TestVectorFileHasTheSevenV2Cases(t *testing.T) {
+func TestVectorFileHasTheElevenV2Cases(t *testing.T) {
 	v := loadVectors(t)
 	names := []string{}
 	for _, c := range v.CasesV2.Cases {
 		names = append(names, c.Name)
 	}
-	want := "plain_ok,secret_ok,plain_conflict,plain_stale,undeclared,kind_mismatch,restore_deferred"
+	want := "plain_ok,secret_ok,plain_conflict,plain_stale,undeclared,kind_mismatch,restore_deferred," +
+		"plain_equal_ver_other_origin_conflict,plain_equal_ver_same_origin_ok,secret_equal_ver_other_origin_conflict,plain_equal_ver_no_origin_legacy_ok"
 	if strings.Join(names, ",") != want {
 		t.Fatalf("cases_v2 = %v, want %s", names, want)
 	}
@@ -165,7 +177,7 @@ func TestApply_SharedVectorsV2(t *testing.T) {
 	v := loadVectors(t)
 	for _, c := range v.CasesV2.Cases {
 		t.Run(c.Name, func(t *testing.T) {
-			set := &fakeSettings{local: c.Till.LocalVer}
+			set := &fakeSettings{local: c.Till.LocalVer, origin: c.Till.LocalOrigin}
 			a := newApplier(t, v, fakeManifest{d: declaredFrom(c.Till.Installed, c.Till.Settings)}, set)
 			msg, err := a.Apply(context.Background(), Directive{
 				DirectiveID: c.DirectiveID, Type: v.Type, PluginID: c.PluginID, SettingKey: c.SettingKey,
@@ -376,15 +388,17 @@ func TestApply_RestoreDeferredUntilInstalled(t *testing.T) {
 
 func TestPlaintextShapes(t *testing.T) {
 	bad := map[string]string{
-		"bad json":       "not json",
-		"unknown v":      `{"v":3,"ver":3,"value":"k"}`,
-		"v2 unknown key": `{"v":2,"kind":"plain","op":"set","ver":3,"base_ver":1,"value":"k","evil":1}`,
-		"v2 no base_ver": `{"v":2,"kind":"plain","op":"set","ver":3,"value":"k"}`,
-		"v2 bad op":      `{"v":2,"kind":"plain","op":"drop","ver":3,"base_ver":1,"value":"k"}`,
-		"clear w/ value": `{"v":2,"kind":"plain","op":"clear","ver":3,"base_ver":1,"value":"k"}`,
-		"huge value":     `{"v":1,"ver":3,"value":"` + strings.Repeat("a", 2000) + `"}`,
-		"ctrl char":      `{"v":1,"ver":3,"value":"a\nb"}`,
-		"trailing json":  `{"v":2,"kind":"plain","op":"set","ver":3,"base_ver":1,"value":"k"}{}`,
+		"bad json":          "not json",
+		"unknown v":         `{"v":3,"ver":3,"value":"k"}`,
+		"v2 unknown key":    `{"v":2,"kind":"plain","op":"set","ver":3,"base_ver":1,"value":"k","evil":1}`,
+		"v2 no base_ver":    `{"v":2,"kind":"plain","op":"set","ver":3,"value":"k"}`,
+		"v2 bad op":         `{"v":2,"kind":"plain","op":"drop","ver":3,"base_ver":1,"value":"k"}`,
+		"clear w/ value":    `{"v":2,"kind":"plain","op":"clear","ver":3,"base_ver":1,"value":"k"}`,
+		"huge value":        `{"v":1,"ver":3,"value":"` + strings.Repeat("a", 2000) + `"}`,
+		"ctrl char":         `{"v":1,"ver":3,"value":"a\nb"}`,
+		"trailing json":     `{"v":2,"kind":"plain","op":"set","ver":3,"base_ver":1,"value":"k"}{}`,
+		"bad base_origin":   `{"v":2,"kind":"plain","op":"set","ver":3,"base_ver":1,"base_origin":"cloudy","value":"k"}`,
+		"empty base_origin": `{"v":2,"kind":"plain","op":"set","ver":3,"base_ver":1,"base_origin":"","value":"k"}`,
 	}
 	for name, pt := range bad {
 		if _, err := parsePlaintext([]byte(pt)); err == nil {
@@ -532,12 +546,12 @@ type racySettings struct {
 }
 
 func (f *racySettings) SaveChecked(ctx context.Context, pluginID string, w []Write, ver int64,
-	check func(func(string) (int64, error)) error) error {
-	if err := check(func(string) (int64, error) { return f.editedTo, nil }); err != nil {
-		return err
+	check func(func(string) (int64, string, error)) error) ([]string, error) {
+	if err := check(func(string) (int64, string, error) { return f.editedTo, "till", nil }); err != nil {
+		return nil, err
 	}
 	f.saved2 = true
-	return nil
+	return nil, nil
 }
 
 func TestApply_TillEditBetweenCheckAndWriteIsNotOverwritten(t *testing.T) {
@@ -552,5 +566,174 @@ func TestApply_TillEditBetweenCheckAndWriteIsNotOverwritten(t *testing.T) {
 	}
 	if err.Error() != ReasonStaleVersion && err.Error() != ReasonConflict {
 		t.Errorf("want a stale_version or conflict reason, got %v", err)
+	}
+}
+
+// ADR-0214 D3 (ut-docs#7435): notices for declared notify_on_change keys.
+
+type fakeNotifier struct{ calls []notifyCall }
+
+type notifyCall struct {
+	plugin, origin string
+	keys           []string
+}
+
+func (f *fakeNotifier) SettingsChanged(_ context.Context, pluginID string, keys []string, origin string) {
+	f.calls = append(f.calls, notifyCall{pluginID, origin, keys})
+}
+
+func notifyDecls(c v2Case, notify bool) Declared {
+	d := declaredFrom(true, c.Till.Settings)
+	if notify {
+		s := d.Settings[c.SettingKey]
+		s.NotifyOnChange = true
+		d.Settings[c.SettingKey] = s
+	}
+	return d
+}
+
+func applyPlain(t *testing.T, notify bool, declared bool, local map[string]int64) (*fakeNotifier, error) {
+	t.Helper()
+	v := loadVectors(t)
+	c := caseByName(t, v, "plain_ok")
+	n := &fakeNotifier{}
+	set := &fakeSettings{local: local}
+	a := newApplier(t, v, fakeManifest{d: notifyDecls(c, declared)}, set)
+	if notify {
+		a.Notify = n
+	}
+	_, err := a.Apply(context.Background(), Directive{DirectiveID: c.DirectiveID, Type: v.Type,
+		PluginID: c.PluginID, SettingKey: c.SettingKey, Ver: verOf(t, c.Plaintext), SecretSealed: c.SecretSealed})
+	return n, err
+}
+
+func TestApply_NotifyOnlyForDeclaredChangedKeys(t *testing.T) {
+	v := loadVectors(t)
+	c := caseByName(t, v, "plain_ok")
+	n, err := applyPlain(t, true, true, c.Till.LocalVer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(n.calls) != 1 || n.calls[0].plugin != c.PluginID || n.calls[0].origin != "cloud" ||
+		len(n.calls[0].keys) != 1 || n.calls[0].keys[0] != c.SettingKey {
+		t.Fatalf("want one cloud notice for %s/%s, got %+v", c.PluginID, c.SettingKey, n.calls)
+	}
+	n, err = applyPlain(t, true, false, c.Till.LocalVer)
+	if err != nil || len(n.calls) != 0 {
+		t.Fatalf("an undeclared key raises no notice: err=%v calls=%+v", err, n.calls)
+	}
+}
+
+func TestApply_NotifyIgnoresUnchangedKeys(t *testing.T) {
+	decls := Declared{Settings: map[string]Decl{"a": {NotifyOnChange: true}, "b": {NotifyOnChange: true}, "c": {}}}
+	if got := NotifyKeys(decls, []string{"c", "b"}); len(got) != 1 || got[0] != "b" {
+		t.Fatalf("only the changed declared key, got %v", got)
+	}
+	if got := NotifyKeys(decls, nil); len(got) != 0 {
+		t.Fatalf("nothing changed, got %v", got)
+	}
+}
+
+func TestApply_NotOnRestore(t *testing.T) {
+	v := loadVectors(t)
+	c := caseByName(t, v, "plain_ok")
+	n := &fakeNotifier{}
+	a := newApplier(t, v, fakeManifest{d: notifyDecls(c, true)}, &fakeSettings{local: c.Till.LocalVer})
+	a.Notify = n
+	pt := plaintext{V: 2, Kind: KindPlain, Op: "set", Ver: 3, BaseVer: new(int64), Value: "MC-43", Restore: true}
+	*pt.BaseVer = 2
+	if _, err := a.applyOpened(context.Background(), Directive{PluginID: c.PluginID, SettingKey: c.SettingKey, Ver: 3}, pt); err != nil {
+		t.Fatal(err)
+	}
+	if len(n.calls) != 0 {
+		t.Fatalf("a restore redelivery must not raise a notice, got %+v", n.calls)
+	}
+	pt.Restore = false
+	if _, err := a.applyOpened(context.Background(), Directive{PluginID: c.PluginID, SettingKey: c.SettingKey, Ver: 3}, pt); err != nil || len(n.calls) != 1 {
+		t.Fatalf("the same write without restore notifies: err=%v calls=%+v", err, n.calls)
+	}
+}
+
+func TestApply_NotOnRefusal(t *testing.T) {
+	v := loadVectors(t)
+	c := caseByName(t, v, "plain_stale")
+	n := &fakeNotifier{}
+	d := declaredFrom(true, c.Till.Settings)
+	s := d.Settings[c.SettingKey]
+	s.NotifyOnChange = true
+	d.Settings[c.SettingKey] = s
+	a := newApplier(t, v, fakeManifest{d: d}, &fakeSettings{local: c.Till.LocalVer})
+	a.Notify = n
+	_, err := a.Apply(context.Background(), Directive{DirectiveID: c.DirectiveID, Type: v.Type,
+		PluginID: c.PluginID, SettingKey: c.SettingKey, Ver: verOf(t, c.Plaintext), SecretSealed: c.SecretSealed})
+	if err == nil || len(n.calls) != 0 {
+		t.Fatalf("a refused directive must not notify: err=%v calls=%+v", err, n.calls)
+	}
+}
+
+// ut-docs#7433: equal ver + a different origin is a conflict, decided inside
+// the write transaction (the till edit may land between check and write).
+
+func TestApply_EqualVerOtherOriginConflict_InTx(t *testing.T) {
+	v := loadVectors(t)
+	c := caseByName(t, v, "plain_equal_ver_other_origin_conflict")
+	set := &racyOriginSettings{fakeSettings: fakeSettings{local: map[string]int64{c.SettingKey: 3}}}
+	a := newApplier(t, v, fakeManifest{d: declaredFrom(true, c.Till.Settings)}, set)
+	_, err := a.Apply(context.Background(), Directive{DirectiveID: c.DirectiveID, Type: v.Type,
+		PluginID: c.PluginID, SettingKey: c.SettingKey, Ver: 4, SecretSealed: c.SecretSealed})
+	if err == nil || err.Error() != ReasonConflict || set.wrote {
+		t.Fatalf("a cloud-origin row at the same ver (appearing inside the tx) must conflict and write nothing: err=%v wrote=%v", err, set.wrote)
+	}
+}
+
+// racyOriginSettings: the pre-check sees the till's origin (so it passes the
+// cheap check on the legacy path), the in-transaction read sees a cloud row.
+type racyOriginSettings struct {
+	fakeSettings
+	wrote bool
+}
+
+func (f *racyOriginSettings) SaveChecked(_ context.Context, _ string, _ []Write, _ int64,
+	check func(func(string) (int64, string, error)) error) ([]string, error) {
+	if err := check(func(k string) (int64, string, error) { return f.local[k], "cloud", nil }); err != nil {
+		return nil, err
+	}
+	f.wrote = true
+	return nil, nil
+}
+
+func TestApply_NoBaseOriginLegacy(t *testing.T) {
+	v := loadVectors(t)
+	c := caseByName(t, v, "plain_equal_ver_no_origin_legacy_ok")
+	set := &fakeSettings{local: map[string]int64{c.SettingKey: 3}, origin: map[string]string{c.SettingKey: "cloud"}}
+	a := newApplier(t, v, fakeManifest{d: declaredFrom(true, c.Till.Settings)}, set)
+	if _, err := a.Apply(context.Background(), Directive{DirectiveID: c.DirectiveID, Type: v.Type,
+		PluginID: c.PluginID, SettingKey: c.SettingKey, Ver: 4, SecretSealed: c.SecretSealed}); err != nil {
+		t.Fatalf("old-cloud behaviour (no base_origin) applies whatever the local origin: %v", err)
+	}
+}
+
+func TestApply_BadBaseOriginOpenFailed(t *testing.T) {
+	_, err := parsePlaintext([]byte(`{"v":2,"kind":"plain","op":"set","ver":4,"base_ver":3,"base_origin":"mine","value":"k"}`))
+	if err == nil || err.Error() != ReasonOpenFailed {
+		t.Fatalf("got %v, want open_failed", err)
+	}
+	p, err := parsePlaintext([]byte(`{"v":2,"kind":"plain","op":"set","ver":4,"base_ver":3,"base_origin":"cloud","value":"k"}`))
+	if err != nil || p.BaseOrigin == nil || *p.BaseOrigin != "cloud" {
+		t.Fatalf("a valid base_origin parses: %v %+v", err, p)
+	}
+}
+
+// Local ver 0 (no row, or an unedited manifest default) never compares origins.
+func TestApply_LocalVerZeroNeverComparesOrigin(t *testing.T) {
+	v := loadVectors(t)
+	c := caseByName(t, v, "plain_equal_ver_other_origin_conflict")
+	set := &fakeSettings{local: map[string]int64{}, origin: map[string]string{c.SettingKey: "default"}}
+	a := newApplier(t, v, fakeManifest{d: declaredFrom(true, c.Till.Settings)}, set)
+	// base_ver 3 > local 0: not older, origin rule must not fire at local 0.
+	_, err := a.Apply(context.Background(), Directive{DirectiveID: c.DirectiveID, Type: v.Type,
+		PluginID: c.PluginID, SettingKey: c.SettingKey, Ver: 4, SecretSealed: c.SecretSealed})
+	if err != nil {
+		t.Fatalf("local ver 0 must apply: %v", err)
 	}
 }
