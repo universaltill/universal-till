@@ -57,7 +57,7 @@ func TestReplay_OriginalEntriesStampedAheadOfTheCopyKeepTheirRegister(t *testing
 
 	var got capturedJournal
 	srv := got.server(t)
-	if _, err := replayUnsentJournal(ctx, s.till, srv.Client(), srv.URL, "b", "", newRegister); err != nil {
+	if _, err := replayUnsentJournal(ctx, s.till, srv.Client(), srv.URL, "b", newRegister); err != nil {
 		t.Fatal(err)
 	}
 	for id, want := range map[string]string{"ns-ahead": origRegister, "cb-ahead": origRegister, "ns-copy": newRegister} {

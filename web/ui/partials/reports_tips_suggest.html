@@ -52,7 +52,7 @@
       // Core creates the payout-only user on the manager's confirmation
       // (ut-docs#7247); the plugin never does.
       var label = pb.getAttribute('data-label');
-      UT.confirm(pb.getAttribute('data-confirm-q').replace('%s', function () { return label; }), { opener: pb, ok: pb.getAttribute('data-confirm-ok') }).then(function (yes) {
+      UT.confirm(pb.getAttribute('data-confirm-q').replace('%s', function () { return label; }), { opener: pb, ok: pb.getAttribute('data-confirm-ok'), tone: 'neutral' }).then(function (yes) {
         if (!yes) return;
         fetch('/api/reports/tips-payees', { method: 'POST', credentials: 'same-origin',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },

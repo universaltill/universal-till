@@ -125,7 +125,7 @@ func TestReplayUnsentJournal_RestoredCopyUsesNewRegisterAfterTheRestore(t *testi
 	var got capturedJournal
 	srv := got.server(t)
 
-	if _, err := replayUnsentJournal(context.Background(), s.till, srv.Client(), srv.URL, "b", "", newRegister); err != nil {
+	if _, err := replayUnsentJournal(context.Background(), s.till, srv.Client(), srv.URL, "b", newRegister); err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]string{
@@ -149,7 +149,7 @@ func TestReplayUnsentJournal_RestoredCopyWithoutNewRegisterSendsNone(t *testing.
 	var got capturedJournal
 	srv := got.server(t)
 
-	if _, err := replayUnsentJournal(context.Background(), s.till, srv.Client(), srv.URL, "b", "", ""); err != nil {
+	if _, err := replayUnsentJournal(context.Background(), s.till, srv.Client(), srv.URL, "b", ""); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"sale-post", "ns-post", "cb-post"} {
@@ -171,7 +171,7 @@ func TestReplayUnsentJournal_NotARestoredCopySendsRegistersUnchanged(t *testing.
 	var got capturedJournal
 	srv := got.server(t)
 
-	if _, err := replayUnsentJournal(context.Background(), s.till, srv.Client(), srv.URL, "b", "", newRegister); err != nil {
+	if _, err := replayUnsentJournal(context.Background(), s.till, srv.Client(), srv.URL, "b", newRegister); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"sale-pre", "sale-post", "ns-pre", "ns-post", "cb-pre", "cb-post"} {
@@ -193,7 +193,7 @@ func TestReplayUnsentJournal_UnparseableRestoreInstantLeavesTimedEntries(t *test
 	var got capturedJournal
 	srv := got.server(t)
 
-	if _, err := replayUnsentJournal(context.Background(), s.till, srv.Client(), srv.URL, "b", "", newRegister); err != nil {
+	if _, err := replayUnsentJournal(context.Background(), s.till, srv.Client(), srv.URL, "b", newRegister); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"ns-pre", "ns-post", "cb-pre", "cb-post", "sale-pre"} {
