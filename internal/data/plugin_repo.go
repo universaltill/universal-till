@@ -1162,17 +1162,17 @@ func (r *PluginRepo) SavePluginSettingsBatch(ctx context.Context, pluginID strin
 // SavePluginSettingsBatchChecked is SavePluginSettingsBatch with a guard run
 // inside the write transaction before any upsert (the DSN's immediate txlock
 // already holds the write lock, so nothing can change between the guard's
-// reads and the writes). check reads versions through localVer (same rule as
-// PluginSettingVer); an error from check is returned unchanged and nothing is
+// reads and the writes). check reads versions and origins through localMeta
+// (same rule as PluginSettingVer; origin "" for an absent row); an error from check is returned unchanged and nothing is
 // written. The cloud's set_plugin_secret apply uses it so a till edit made
 // between the version check and the write is never overwritten.
 func (r *PluginRepo) SavePluginSettingsBatchChecked(ctx context.Context, pluginID string, writes []PluginSettingWrite,
-	check func(localVer func(key string) (int64, error)) error) ([]string, error) {
+	check func(localMeta func(key string) (int64, string, error)) error) ([]string, error) {
 	return r.savePluginSettingsBatch(ctx, pluginID, writes, check)
 }
 
 func (r *PluginRepo) savePluginSettingsBatch(ctx context.Context, pluginID string, writes []PluginSettingWrite,
-	check func(localVer func(key string) (int64, error)) error) (changedKeys []string, err error) {
+	check func(localMeta func(key string) (int64, string, error)) error) (changedKeys []string, err error) {
 	done := pluginObs.trace("save_settings_batch")
 	defer func() { done(err) }()
 	if len(writes) == 0 {
@@ -1191,9 +1191,9 @@ func (r *PluginRepo) savePluginSettingsBatch(ctx context.Context, pluginID strin
 	}
 	defer tx.Rollback()
 	if check != nil {
-		if err = check(func(key string) (int64, error) {
-			ver, _, _, e := r.settingVer(ctx, tx, pluginID, key)
-			return ver, e
+		if err = check(func(key string) (int64, string, error) {
+			ver, origin, _, e := r.settingVer(ctx, tx, pluginID, key)
+			return ver, origin, e
 		}); err != nil {
 			return nil, err
 		}

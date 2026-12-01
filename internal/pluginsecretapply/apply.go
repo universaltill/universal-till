@@ -61,6 +61,7 @@ const (
 	maxSafeInt                = 1 << 53
 	appliedMessage            = "applied"
 	originCloud               = "cloud"
+	originTill                = "till"
 )
 
 // Plaintext kinds.
@@ -95,6 +96,9 @@ type Decl struct {
 	MaxLen     int
 	Min, Max   *int64
 	Required   bool
+	// NotifyOnChange: the manifest asks for a notice when this setting
+	// changes (ADR-0214 D3, ut-docs#7435).
+	NotifyOnChange bool
 }
 
 // Declared is the installed, verified manifest's settings of one plugin.
@@ -125,7 +129,7 @@ func DeclaredFrom(m *plugins.Manifest) Declared {
 		return out
 	}
 	for _, s := range m.Settings {
-		d := Decl{Type: s.Type, Scope: s.Scope, OptionsAsk: s.OptionsAsk, MaxLen: s.MaxLen, Min: s.Min, Max: s.Max, Required: s.Required}
+		d := Decl{Type: s.Type, Scope: s.Scope, OptionsAsk: s.OptionsAsk, MaxLen: s.MaxLen, Min: s.Min, Max: s.Max, Required: s.Required, NotifyOnChange: s.NotifyOnChange}
 		if d.Scope == "" {
 			d.Scope = "global"
 		}
@@ -182,21 +186,32 @@ type Write struct {
 
 // Settings is the plugin-settings seam (production: data.PluginRepo).
 type Settings interface {
-	// LocalVer is the version of the global row of key as the conflict rule
-	// sees it: 0 when there is no row or only an unedited manifest default.
-	LocalVer(ctx context.Context, pluginID, key string) (int64, error)
+	// LocalMeta is the version and origin of the global row of key as the
+	// conflict rule sees it: ver 0 when there is no row or only an unedited
+	// manifest default (the origin is then not compared).
+	LocalMeta(ctx context.Context, pluginID, key string) (ver int64, origin string, err error)
 	// Save writes every item in ONE transaction, sealing declared secrets,
-	// each stored with ver and origin cloud.
-	Save(ctx context.Context, pluginID string, writes []Write, ver int64) error
+	// each stored with ver and origin cloud. changed lists the keys whose
+	// stored value actually changed (sorted).
+	Save(ctx context.Context, pluginID string, writes []Write, ver int64) (changed []string, err error)
 }
 
 // CheckedSaver is the optional atomic form of Settings.Save: check runs inside
-// the write transaction, reading each key's version through localVer, and a
+// the write transaction, reading each key's version and origin through
+// localMeta, and a
 // non-nil result aborts the write. Production (data.PluginRepo) implements it,
 // closing the window between the version check and the write.
 type CheckedSaver interface {
 	SaveChecked(ctx context.Context, pluginID string, writes []Write, ver int64,
-		check func(localVer func(key string) (int64, error)) error) error
+		check func(localMeta func(key string) (int64, string, error)) error) (changed []string, err error)
+}
+
+// ChangeNotifier records that declared notify_on_change settings changed
+// (production: internal/pages, which adds a till notice and an audit row).
+// It is best effort and runs after the write has committed; it never sees a
+// value.
+type ChangeNotifier interface {
+	SettingsChanged(ctx context.Context, pluginID string, keys []string, origin string, ver int64)
 }
 
 // Applier applies set_plugin_secret directives.
@@ -206,17 +221,23 @@ type Applier struct {
 	Manifest Manifest
 	// StoreID is the store's external id (the AAD's first field).
 	StoreID func() string
+	// Notify is told, after a successful non-restore write, which declared
+	// notify_on_change keys changed. nil = no notices.
+	Notify ChangeNotifier
 }
 
 type plaintext struct {
-	V       int               `json:"v"`
-	Kind    string            `json:"kind"`
-	Op      string            `json:"op"`
-	Ver     int64             `json:"ver"`
-	BaseVer *int64            `json:"base_ver"`
-	Value   string            `json:"value"`
-	Aux     map[string]string `json:"aux"`
-	Restore bool              `json:"restore"`
+	V       int    `json:"v"`
+	Kind    string `json:"kind"`
+	Op      string `json:"op"`
+	Ver     int64  `json:"ver"`
+	BaseVer *int64 `json:"base_ver"`
+	// BaseOrigin (ut-docs#7433) is the origin of the row the editor saw at
+	// base_ver: cloud|till. Absent = an older cloud (the legacy `<` rule).
+	BaseOrigin *string           `json:"base_origin"`
+	Value      string            `json:"value"`
+	Aux        map[string]string `json:"aux"`
+	Restore    bool              `json:"restore"`
 }
 
 func printable(s string, max int) bool {
@@ -258,6 +279,9 @@ func parsePlaintext(raw []byte) (plaintext, error) {
 			return plaintext{}, fail(ReasonOpenFailed)
 		}
 		if p.BaseVer == nil || *p.BaseVer < 0 {
+			return plaintext{}, fail(ReasonOpenFailed)
+		}
+		if p.BaseOrigin != nil && *p.BaseOrigin != originCloud && *p.BaseOrigin != originTill {
 			return plaintext{}, fail(ReasonOpenFailed)
 		}
 		if p.Kind != KindPlain && p.Kind != KindSecret {
@@ -399,7 +423,11 @@ func (a *Applier) apply(ctx context.Context, d Directive) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return a.applyOpened(ctx, d, pt)
+}
 
+// applyOpened applies an opened, parsed plaintext.
+func (a *Applier) applyOpened(ctx context.Context, d Directive, pt plaintext) (string, error) {
 	decls, err := a.Manifest.Declared(ctx, d.PluginID)
 	if err != nil {
 		if errors.Is(err, plugins.ErrManifestUnverified) {
@@ -449,25 +477,32 @@ func (a *Applier) apply(ctx context.Context, d Directive) (string, error) {
 		writes = append(writes, Write{Key: k, Scope: "global", ValueJSON: av})
 	}
 
-	// Version rule (design B 4.3): a base_ver older than the till's own
-	// version means the till changed the value after the cloud looked, so
-	// nothing is written; else the new ver must be newer than the till's.
+	// Version rule (design B 4.3, ut-docs#7433): a base_ver older than the
+	// till's own version means the till changed the value after the cloud
+	// looked; an EQUAL version with a different origin is the same collision
+	// (both sides minted ver N+1 from the same base), so nothing is written.
+	// Else the new ver must be newer than the till's. A local ver of 0 (no
+	// row, or an unedited manifest default) never compares origins, and a
+	// directive without base_origin (an older cloud) keeps the legacy rule.
 	// Checked first for the cheap refusal, and again inside the write
 	// transaction when the store supports it (CheckedSaver), so a till edit
 	// between the check and the write is never overwritten.
-	check := func(localVer func(key string) (int64, error)) error {
-		local, err := localVer(d.SettingKey)
+	check := func(localMeta func(key string) (int64, string, error)) error {
+		local, localOrigin, err := localMeta(d.SettingKey)
 		if err != nil {
 			return retry(ReasonWriteFailed)
 		}
 		if pt.BaseVer != nil && *pt.BaseVer < local {
 			return fail(ReasonConflict)
 		}
+		if pt.BaseVer != nil && pt.BaseOrigin != nil && local >= 1 && *pt.BaseVer == local && *pt.BaseOrigin != localOrigin {
+			return fail(ReasonConflict)
+		}
 		if pt.Ver <= local {
 			return fail(ReasonStaleVersion)
 		}
 		for _, k := range auxKeys {
-			lv, err := localVer(k)
+			lv, _, err := localMeta(k)
 			if err != nil {
 				return retry(ReasonWriteFailed)
 			}
@@ -477,11 +512,11 @@ func (a *Applier) apply(ctx context.Context, d Directive) (string, error) {
 		}
 		return nil
 	}
-	if err := check(func(k string) (int64, error) { return a.Settings.LocalVer(ctx, d.PluginID, k) }); err != nil {
+	if err := check(func(k string) (int64, string, error) { return a.Settings.LocalMeta(ctx, d.PluginID, k) }); err != nil {
 		return "", err
 	}
 	if cs, ok := a.Settings.(CheckedSaver); ok {
-		err := cs.SaveChecked(ctx, d.PluginID, writes, pt.Ver, check)
+		changed, err := cs.SaveChecked(ctx, d.PluginID, writes, pt.Ver, check)
 		var re *reasonError
 		if errors.As(err, &re) {
 			return "", err // the in-transaction check refused: a reason code
@@ -489,10 +524,38 @@ func (a *Applier) apply(ctx context.Context, d Directive) (string, error) {
 		if err != nil {
 			return "", retry(ReasonWriteFailed)
 		}
+		a.notify(ctx, d.PluginID, decls, changed, pt.Restore, pt.Ver)
 		return appliedMessage, nil
 	}
-	if err := a.Settings.Save(ctx, d.PluginID, writes, pt.Ver); err != nil {
+	changed, err := a.Settings.Save(ctx, d.PluginID, writes, pt.Ver)
+	if err != nil {
 		return "", retry(ReasonWriteFailed)
 	}
+	a.notify(ctx, d.PluginID, decls, changed, pt.Restore, pt.Ver)
 	return appliedMessage, nil
+}
+
+// notify tells the ChangeNotifier which of the changed keys the manifest
+// declares notify_on_change. A restore re-delivers what the owner already
+// had, so it never raises a notice. Keys only, never a value.
+func (a *Applier) notify(ctx context.Context, pluginID string, decls Declared, changed []string, restore bool, ver int64) {
+	if a.Notify == nil || restore {
+		return
+	}
+	if keys := NotifyKeys(decls, changed); len(keys) > 0 {
+		a.Notify.SettingsChanged(ctx, pluginID, keys, "cloud", ver)
+	}
+}
+
+// NotifyKeys returns the changed keys the manifest declares notify_on_change,
+// sorted.
+func NotifyKeys(decls Declared, changed []string) []string {
+	var keys []string
+	for _, k := range changed {
+		if decls.Settings[k].NotifyOnChange {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	return keys
 }

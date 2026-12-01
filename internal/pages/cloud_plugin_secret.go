@@ -30,22 +30,22 @@ func (s pluginSecretSettings) repo() *data.PluginRepo {
 	return data.NewPluginRepo(s.d.Db).OnSettingsChanged(func() { plugins.SharedBus(s.d.Db).BumpGeneration() })
 }
 
-// LocalVer is the version of the global row as the conflict rule sees it.
-func (s pluginSecretSettings) LocalVer(ctx context.Context, pluginID, key string) (int64, error) {
-	ver, _, _, err := s.repo().PluginSettingVer(ctx, pluginID, key)
-	return ver, err
+// LocalMeta is the version and origin of the global row as the conflict rule
+// sees it (ver 0 for no row or an unedited manifest default).
+func (s pluginSecretSettings) LocalMeta(ctx context.Context, pluginID, key string) (int64, string, error) {
+	ver, origin, _, err := s.repo().PluginSettingVer(ctx, pluginID, key)
+	return ver, origin, err
 }
 
 // Save writes the batch in one transaction, every row stored with the
 // cloud's ver and origin cloud.
-func (s pluginSecretSettings) Save(ctx context.Context, pluginID string, writes []pluginsecretapply.Write, ver int64) error {
+func (s pluginSecretSettings) Save(ctx context.Context, pluginID string, writes []pluginsecretapply.Write, ver int64) ([]string, error) {
 	meta := &data.PluginSettingMeta{Ver: ver, Origin: data.PluginSettingOriginCloud}
 	batch := make([]data.PluginSettingWrite, len(writes))
 	for i, w := range writes {
 		batch[i] = data.PluginSettingWrite{Key: w.Key, Scope: w.Scope, ValueJSON: w.ValueJSON, DeclaredSecret: w.DeclaredSecret, Meta: meta}
 	}
-	_, err := s.repo().SavePluginSettingsBatch(ctx, pluginID, batch)
-	return err
+	return s.repo().SavePluginSettingsBatch(ctx, pluginID, batch)
 }
 
 // SaveChecked is Save with the version rule re-run inside the write
@@ -53,14 +53,13 @@ func (s pluginSecretSettings) Save(ctx context.Context, pluginID string, writes 
 // apply's check and the write refuses the directive instead of being
 // overwritten.
 func (s pluginSecretSettings) SaveChecked(ctx context.Context, pluginID string, writes []pluginsecretapply.Write, ver int64,
-	check func(localVer func(key string) (int64, error)) error) error {
+	check func(localMeta func(key string) (int64, string, error)) error) ([]string, error) {
 	meta := &data.PluginSettingMeta{Ver: ver, Origin: data.PluginSettingOriginCloud}
 	batch := make([]data.PluginSettingWrite, len(writes))
 	for i, w := range writes {
 		batch[i] = data.PluginSettingWrite{Key: w.Key, Scope: w.Scope, ValueJSON: w.ValueJSON, DeclaredSecret: w.DeclaredSecret, Meta: meta}
 	}
-	_, err := s.repo().SavePluginSettingsBatchChecked(ctx, pluginID, batch, check)
-	return err
+	return s.repo().SavePluginSettingsBatchChecked(ctx, pluginID, batch, check)
 }
 
 // verifiedManifestSeam is the production manifest seam (ADR-0214 D3): the
@@ -87,6 +86,7 @@ func newPluginSecretApplier(d *common.Deps, keys *directivekey.Store) *pluginsec
 		Settings: pluginSecretSettings{d: d},
 		Manifest: verifiedManifestSeam(d),
 		StoreID:  func() string { return enroll.Effective(d.Cfg).Marketplace.StoreID },
+		Notify:   pluginChangeNotifier{d: d},
 	}
 }
 

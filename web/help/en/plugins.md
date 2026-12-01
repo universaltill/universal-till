@@ -116,6 +116,15 @@ A tax plugin that supports takeaway rate overrides shows a dedicated editor on i
 - Only the models birefnet-general-lite and u2netp are allowed. Any other model shows a hint above the field, and the till keeps using its built-in background removal.
 - An image_endpoint that isn't a web address starting with http:// or https:// (for example `192.168.1.20:7000`, typed without http://) also shows a hint above the field, and the till keeps using its built-in background removal until you correct it.
 
+### When an important setting changes
+
+A plugin can mark a setting as important, for example the setting that decides where payments go. When that setting changes, whether from my.universaltill.com or on this till, a notice **An important plugin setting was changed** appears at the top of **Plugins** and at the top of that plugin's settings page.
+
+- The notice says which setting changed, where from (my.universaltill.com or this till) and when. It never shows the value, not even partly hidden.
+- Tap **Check settings** to open the plugin's settings and confirm the value is what you expect. If you did not expect the change, put the setting back and tell the shop owner.
+- Tap **Dismiss** to hide the notice. Nothing is lost: the change stays in the till's history. The notice list keeps the newest 20 changes.
+- Only people allowed to manage plugins see and dismiss it. Selling is never held up.
+
 ### Get a key from my. with a code
 
 The SumUp plugin's settings page has a **Get the key from my.** row, so you do not have to type the long key on the till. On my.universaltill.com, enter your SumUp key and choose to send it to your till with a code. my. shows a QR code and a 26-character code that works once for 10 minutes. It contains no key.

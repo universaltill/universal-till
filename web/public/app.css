@@ -8807,3 +8807,19 @@ input[data-scanned] { direction: ltr; text-overflow: ellipsis; }
   .payee-manage-row > * { flex: 1 1 100%; }
   .payee-manage-correct .btn, .payee-manage-remove .btn { flex: 1 1 100%; }
 }
+
+/* Important-plugin-setting-changed notice (ADR-0214 D3, ut-docs#7435).
+   Logical properties only (RTL-safe); buttons wrap and fill the row on a phone. */
+.change-notice { margin-block-end: 1rem; }
+.change-notice ul { padding-inline-start: 1.25rem; margin-block: .4rem; }
+.change-notice strong,
+.change-notice li,
+.change-notice__plugin { overflow-wrap: anywhere; } /* an unbroken key label must wrap at 360 px */
+.change-notice__plugin { margin-block: .6rem .2rem; }
+.change-notice__group .btn,
+.change-notice__actions .btn { min-height: 44px; display: inline-flex; align-items: center; margin-block-end: .4rem; margin-inline-end: .5rem; }
+.change-notice__actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+@media (max-width: 480px) {
+  .change-notice__group .btn,
+  .change-notice__actions .btn { width: 100%; justify-content: center; margin-inline-end: 0; }
+}

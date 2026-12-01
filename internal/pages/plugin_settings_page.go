@@ -91,6 +91,20 @@ func settingsFormManifest(ctx context.Context, d *common.Deps, pluginID string) 
 	return m
 }
 
+// notifyKeysOf returns the changed keys the manifest declares notify_on_change.
+func notifyKeysOf(m *plugins.Manifest, changed []string) []string {
+	if m == nil {
+		return nil
+	}
+	var out []string
+	for _, k := range changed {
+		if decl := m.SettingDecl(k); decl != nil && decl.NotifyOnChange {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
 // settingForm is one setting's settings-form metadata (ut-docs#2832).
 type settingForm struct {
 	Label   string             // translated label; the raw key when none is declared
@@ -951,7 +965,7 @@ func registerPluginSettings(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		tabs := groupSettingTabs(manifest, views, settingsFormState{}, storedControlValues(rows), httpx.RequestLocale(r))
-		httpx.Render("ui/pages/plugin_settings.html", pageData(r, pluginID, views, false, map[string]any{"Tabs": tabs, "SecretCode": secretCodeRow(r, d, repo, pluginID), "Tests": settingsTestViews(manifest, pluginID, httpx.RequestLocale(r), "")}))(w, r)
+		httpx.Render("ui/pages/plugin_settings.html", pageData(r, pluginID, views, false, map[string]any{"Tabs": tabs, "SecretCode": secretCodeRow(r, d, repo, pluginID), "Tests": settingsTestViews(manifest, pluginID, httpx.RequestLocale(r), ""), "changeNotice": changeNoticeBanner(d, r, pluginID)}))(w, r)
 	})
 
 	registerSettingsOptions(mux, d, repo)
@@ -1041,6 +1055,11 @@ func registerPluginSettings(mux *http.ServeMux, d *common.Deps) {
 		// which setting moved must be traceable.
 		_ = posRepo.InsertAudit(r.Context(), nil, getSessionUserID(r), "plugin", pluginID, "plugin_settings_saved",
 			map[string]any{"changed": len(changedKeys), "keys": changedKeys}, time.Now().UTC().Format(time.RFC3339), "")
+		// ADR-0214 D3: a changed key the manifest marks notify_on_change
+		// leaves a notice and an audit row (keys only, never a value).
+		if nk := notifyKeysOf(manifest, changedKeys); len(nk) > 0 {
+			pluginChangeNotifier{d: d}.SettingsChanged(r.Context(), pluginID, nk, "till", 0)
+		}
 		if !htmx {
 			http.Redirect(w, r, "/plugins/"+url.PathEscape(pluginID)+"/settings", http.StatusSeeOther)
 			return
