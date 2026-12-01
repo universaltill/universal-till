@@ -26,8 +26,10 @@ jobs:
     # Same image as ios-testflight.yml (Xcode 26 / iOS 26 SDK), so a PR
     # hits the upload SDK's compile errors first (ut-docs#3069).
     runs-on: macos-26
-    timeout-minutes: 45
-    steps:
+    # 60: the smoke now runs four devices, each with a seeded sell-screen
+    # relaunch (ut-docs#7448), about 5 to 8 minutes more than before.
+    timeout-minutes: 60
+    steps: &ios_steps
       - uses: actions/checkout@v7
       - name: Fetch diff base
         # `|| true`: a new branch or a force-pushed `before` has nothing to
@@ -125,13 +127,28 @@ jobs:
         env:
           UT_REQUIRE_IOS_SWIFT: "1"
         run: bash scripts/ci/ios-sim-wait-drawn_test.sh
-      - name: Launch smoke on iPhone and iPad simulators
+      - name: Smoke probe assertions — self-test (ut-docs#7448)
+        if: steps.filter.outputs.match == 'true'
+        run: bash scripts/ci/ios-smoke-probe-check_test.sh
+      - name: Launch smoke on iPhone, iPad, iPhone SE and base iPad simulators (sell screen)
         if: steps.filter.outputs.match == 'true'
         run: bash scripts/ci/ios-sim-smoke.sh ios/build/dd/Build/Products/Debug-iphonesimulator/UniversalTill.app ios/build/shots
       - name: Upload simulator screenshots
         if: always() && steps.filter.outputs.match == 'true'
         uses: actions/upload-artifact@v7
         with:
-          name: ios-simulator-screenshots
+          # One artifact name per job: two jobs cannot upload the same one.
+          name: ${{ github.job == 'simulator' && 'ios-simulator-screenshots' || 'ios-simulator-screenshots-xcode27' }}
           path: ios/build/shots
           if-no-files-found: ignore
+
+  # ut-docs#6652: the same steps on GitHub's Xcode 27 preview image (iOS 27
+  # SDK), so the 27 SDK's compile errors, deprecations and a wasm-in-app
+  # regression show up before the App Store requires it. A preview image may
+  # queue: not a required check until it has been green, and the release
+  # workflow (ios-testflight.yml) stays on macos-26. No continue-on-error,
+  # no self-hosted runner, no secrets.
+  simulator-xcode27:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps: *ios_steps
