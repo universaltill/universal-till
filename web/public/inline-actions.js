@@ -202,6 +202,22 @@
     var n = byId('ut-print-unavailable');
     if (n) n.hidden = true;
   });
+  // ut-docs#7211 A: Dismiss removes the strip (and the pressed button with it)
+  // and fills the Shop type card's Undo slot out of band. Focus would fall to
+  // <body>, so hand it to the Undo that just appeared (the screen reader reads
+  // "Undo, button"). The default scroll stays on: the card sits below the strip.
+  document.addEventListener('htmx:oobAfterSwap', function (e) {
+    var t = e.detail && e.detail.target;
+    if (!t || t.id !== 'shop-type-undo-slot') return;
+    // htmx runs out-of-band swaps BEFORE the main one: the pressed Dismiss is
+    // still in the page (and focused) here. Look once the strip has gone.
+    setTimeout(function () {
+      var a = document.activeElement;
+      if (a && a !== document.body) return;
+      var b = byId('shop-type-undo-btn');
+      if (b) b.focus();
+    }, 0);
+  });
   var UTns = window.UT = window.UT || {};
   UTns.print = printPage;
   // Where the save-error step's line goes: right after the posting form;

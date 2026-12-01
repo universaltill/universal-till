@@ -180,5 +180,22 @@ for (const lang of LANGS) {
       await page.screenshot({ path: test.info().outputPath(`undo-banner-${lang}-360.png`) });
       assertClean();
     });
+
+    // ut-docs#7211 A: Dismiss shows Undo on the Shop type card without a reload.
+    test('dismiss: Undo appears on the Shop type card in place and takes focus', async ({ page, request }) => {
+      const assertClean = watchConsole(page);
+      await setType(request, 'other');
+      await setType(request, 'hospitality');
+      await page.goto(`/settings?lang=${lang}`);
+      const before = page.url();
+      await page.locator('[data-testid="shop-type-undo"] .btn').nth(1).click();
+      const undo = page.locator('#shop-type-undo-btn');
+      await expect(undo, 'Undo is on the card after Dismiss, no reload').toBeVisible();
+      await expect(page.locator('#shop-type-undo'), 'the strip is gone').toHaveCount(0);
+      await expect(undo, 'focus moves to the Undo that appeared').toBeFocused();
+      await expect(page.locator('#shop-type-undo-msg'), 'one undo message slot').toHaveCount(1);
+      expect(page.url(), 'no navigation').toBe(before);
+      assertClean();
+    });
   });
 }
