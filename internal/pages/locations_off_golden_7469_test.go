@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -29,6 +30,11 @@ func TestLocationsPage_OffRenderIsByteIdentical_7469(t *testing.T) {
 		t.Fatalf("GET /locations = %d", rec.Code)
 	}
 	got := reLocGoldenShell.ReplaceAll(reLocGoldenVer.ReplaceAll(rec.Body.Bytes(), []byte("?v=X")), []byte(`${1}X"`))
+	// Only the region locations.html owns. The layout around it (status
+	// bar update chip, nav) reads process-global state other tests in the
+	// package leave behind (updates.Current: "Update now v0.36.7"), which
+	// made the full-package run differ by 495 bytes.
+	got = locationsMainRegion(t, got)
 	const golden = "internal/pages/testdata/locations_off_7469.golden.html"
 	if os.Getenv("UT_UPDATE_GOLDEN") == "1" {
 		if err := os.WriteFile(golden, got, 0o644); err != nil {
@@ -43,6 +49,16 @@ func TestLocationsPage_OffRenderIsByteIdentical_7469(t *testing.T) {
 	if string(want) != string(got) {
 		t.Fatalf("the off render differs from the pre-change page (%d vs %d bytes); first diff near byte %d", len(got), len(want), firstDiff(want, got))
 	}
+}
+
+func locationsMainRegion(t *testing.T, page []byte) []byte {
+	t.Helper()
+	start := bytes.Index(page, []byte(`<main class="container">`))
+	end := bytes.LastIndex(page, []byte("</main>"))
+	if start < 0 || end < start {
+		t.Fatal("no <main class=\"container\"> region in the page")
+	}
+	return page[start : end+len("</main>")]
 }
 
 func firstDiff(a, b []byte) int {
