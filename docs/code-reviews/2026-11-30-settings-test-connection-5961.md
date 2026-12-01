@@ -40,12 +40,18 @@ Merge resolutions were checked: main's shop-type routes are intact, and both for
 - After the review-2 fixes: gofmt, build, `go test ./internal/pages/ -run 'SettingsTest|PluginSettings'`
   and guard-i18n pass. e2e was not re-run after the review-2 fixes.
 
-## Open before merge
-- `guard-docs-shots.sh` fails: the surface changed (`plugin_settings.html`, `app.css`, `app.js`, `demo_mode.go`)
-  and the `en/plugins` topic changed. Run `make docs-shots` on Linux and commit the result.
-- Re-run the 5961 e2e spec after the review-2 fixes.
+## Open before merge (closed 2026-12-01, PR sweep, routine `:41`)
+- Merged main (21 commits, clean, no conflicts) and ran `make docs-shots` on the Linux cloud image: 228 shots
+  passed, `guard-docs-shots.sh` passes. Every PNG differs by font anti-aliasing only (the reused Chromium is
+  158, the pin 149 - the same warning as the 11-28 regenerations); `manifest.json` changes only the `en/plugins`
+  topic hash and the four surface files this PR touches.
+- Re-ran e2e specs 5961 and 4160 after the review-2 fixes: 17/17 pass (incl. "Save still saves while a slow
+  test is running" and fa at 360/390).
+- On the merged tree: `go vet` of pages/plugins, `go test ./internal/pages/ -run 'SettingsTest|PluginSettings|ConnTest|7596|7452|7314'`
+  and guards i18n, i18n-meta, help-topics, docs-shots, no-showmodal, no-native-confirm, rtl-logical-css pass.
+  The full suite runs in CI.
 
-Pre-flight: till user-visible behaviour: help topic `plugins` updated in round 1; docs-shots deferred
+Pre-flight: till user-visible behaviour: help topic `plugins` updated in round 1; docs-shots regenerated 2026-12-01
 (see above). reference/plugin-views.md + plugin-manifest.md + plugin-architecture.md updated on ut-docs
 `docs/5961-settings-test-ask`. en.json keys have en.meta.json entries (English only, ADR-0160).
 No new ADR (ADR-0121 S5 covers it). No mirror or contract touched. Follow-ups: none new.
