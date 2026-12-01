@@ -330,10 +330,13 @@ type PluginSummary struct {
 	// ShopTypes are the ADR-0026 shop types the listing is built for (wire
 	// key `shopTypes` on the REST gateway, `shop_types` in snapshots;
 	// ut-docs#7246). Empty = it names none. A hint for suggestions only.
-	ShopTypes  []string `json:"shop_types,omitempty"`
-	ApprovedAt string   `json:"approved_at,omitempty"`
-	CreatedAt  string   `json:"created_at,omitempty"`
-	UpdatedAt  string   `json:"updated_at,omitempty"`
+	ShopTypes []string `json:"shop_types,omitempty"`
+	// TestOnly marks a listing built against a fake platform (ADR-0215
+	// amendment item 10). The till never lists it (dropTestOnly).
+	TestOnly   bool   `json:"test_only,omitempty"`
+	ApprovedAt string `json:"approved_at,omitempty"`
+	CreatedAt  string `json:"created_at,omitempty"`
+	UpdatedAt  string `json:"updated_at,omitempty"`
 }
 
 // UnmarshalJSON maps the live catalog wire format onto PluginSummary. The
@@ -376,6 +379,8 @@ func (p *PluginSummary) UnmarshalJSON(data []byte) error {
 		Markets               []string `json:"markets"`
 		ShopTypesCamel        []string `json:"shopTypes"`
 		ShopTypes             []string `json:"shop_types"`
+		TestOnlyCamel         bool     `json:"testOnly"`
+		TestOnlySnake         bool     `json:"test_only"`
 		ApprovedAt            string   `json:"approved_at"`
 		CreatedAt             string   `json:"created_at"`
 		UpdatedAt             string   `json:"updated_at"`
@@ -418,6 +423,7 @@ func (p *PluginSummary) UnmarshalJSON(data []byte) error {
 	if len(p.ShopTypes) == 0 {
 		p.ShopTypes = w.ShopTypes
 	}
+	p.TestOnly = w.TestOnlyCamel || w.TestOnlySnake
 	p.ApprovedAt = w.ApprovedAt
 	p.CreatedAt = w.CreatedAt
 	p.UpdatedAt = w.UpdatedAt
@@ -614,6 +620,18 @@ func dropIncompatibleHost(plugins []PluginSummary, host string) []PluginSummary 
 	return kept
 }
 
+// dropTestOnly removes `test_only` listings: a release till never offers one
+// (ADR-0215 amendment item 10), whatever the cloud sent.
+func dropTestOnly(plugins []PluginSummary) []PluginSummary {
+	kept := plugins[:0]
+	for _, p := range plugins {
+		if !p.TestOnly {
+			kept = append(kept, p)
+		}
+	}
+	return kept
+}
+
 // hostVersion is the running till version sent as host_version; a var so
 // tests can pin it.
 var hostVersion = func() string { return buildinfo.Version }
@@ -694,6 +712,7 @@ func (c *Client) ListPlugins(ctx context.Context, req *ListPluginsRequest) (*Lis
 	// Defence in depth: an older cloud may ignore host_version, so drop
 	// listings that need a newer till here too.
 	result.Plugins = dropIncompatibleHost(result.Plugins, host)
+	result.Plugins = dropTestOnly(result.Plugins)
 
 	return &result, nil
 }

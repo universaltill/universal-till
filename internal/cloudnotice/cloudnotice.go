@@ -95,7 +95,7 @@ type Item struct {
 var RouteAllowList = map[string]bool{
 	"/": true, "/menu": true, "/inventory": true, "/orders": true,
 	"/settings": true, "/reports": true, "/help": true, "/plugins": true,
-	"/notices": true,
+	"/notices": true, "/notifications": true,
 }
 
 var idRe = regexp.MustCompile(`^[0-9A-Za-z-]{1,64}$`)

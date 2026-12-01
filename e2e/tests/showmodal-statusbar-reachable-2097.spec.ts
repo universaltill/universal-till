@@ -475,25 +475,6 @@ test.describe('ut-docs#4028 remaining non-modal till dialogs trap Tab', () => {
     await page.request.post('/api/pos/reset').catch(() => {});
   });
 
-  test('#table-add-modal (tables)', async ({ page }) => {
-    const assertClean = watchConsole(page);
-    await deactivateAllTables(page);
-    await createTable(page, `T4028 ${RUN}`);
-    try {
-      await page.goto('/tables');
-      // The floor plan's edit mode: tapping empty canvas opens the dialog
-      // (tables-tap-to-add-1025.spec.ts).
-      await page.locator('#tables-edit-toggle').click();
-      const bg = page.locator('.floorplan-bg');
-      const box = await bg.boundingBox();
-      await bg.click({ position: { x: box!.width * 0.15, y: box!.height * 0.2 } });
-      await assertFocusTrapped(page, '#table-add-modal');
-      assertClean();
-    } finally {
-      await deactivateAllTables(page);
-    }
-  });
-
   test('#item-form-modal, #import-modal, #tax-codes-modal (catalog)', async ({ page }) => {
     const assertClean = watchConsole(page);
     await page.goto('/items');

@@ -28,12 +28,14 @@ import (
 	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/entitlement"
 	"github.com/universaltill/universal-till/internal/fiscal"
+	"github.com/universaltill/universal-till/internal/fxlevel"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/pages/settingsnav"
 	"github.com/universaltill/universal-till/internal/pos"
 	"github.com/universaltill/universal-till/internal/taxrate"
+	"github.com/universaltill/universal-till/internal/uislot"
 )
 
 // isPiKioskAppliance reports whether the wired WindowController is the Pi
@@ -547,7 +549,27 @@ func pluginSettingsNavRows(locale string, secs []pluginSlotSection) []settingsna
 	group := httpx.T(locale, "nav.plugins")
 	out := make([]settingsnav.Row, len(secs))
 	for i, s := range secs {
-		out[i] = settingsnav.Row{Key: s.Key, Label: s.Label, Group: group, Cat: pluginSettingsCategory}
+		icon := s.Icon
+		if !uislot.IsKnownIconName(icon) {
+			icon = "puzzle" // none declared, or a legacy file path (ut-docs#7646)
+		}
+		out[i] = settingsnav.Row{Key: s.Key, Label: s.Label, Icon: icon, Group: group, Cat: pluginSettingsCategory}
+	}
+	return out
+}
+
+// settingsNavIconSprite is the drawn icon of each distinct Row.Icon, in
+// first-seen order, plus the generic puzzle every row falls back to
+// (ut-docs#7646). Each svg carries data-icon="<name>".
+func settingsNavIconSprite(rows []settingsnav.Row) []template.HTML {
+	seen := map[string]bool{"puzzle": true}
+	out := []template.HTML{httpx.Icon("puzzle")}
+	for _, r := range rows {
+		if r.Icon == "" || seen[r.Icon] {
+			continue
+		}
+		seen[r.Icon] = true
+		out = append(out, httpx.Icon(r.Icon))
 	}
 	return out
 }
@@ -1100,8 +1122,11 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			// — see settingsnav's own doc comment for why this resolves the
 			// sidebar and its categories only, not the on-page card
 			// content/order.
-			"settingsNav":  settingsNav,
-			"settingsTmpl": settingsTemplateViewFor(locale, shopType, isManager, tmpl != nil),
+			"settingsNav": settingsNav,
+			// ut-docs#7646: one drawn icon per distinct name in the rows,
+			// cloned into each tree row by the page script.
+			"settingsNavIcons": settingsNavIconSprite(settingsNav),
+			"settingsTmpl":     settingsTemplateViewFor(locale, shopType, isManager, tmpl != nil),
 			// S7: the Shop type card body, the 7 day undo banner, the status line after an undo.
 			"shopTypePanel":      shopTypePanelFor(r.Context(), d, r, locale),
 			"shopTypeBanner":     shopTypeUndoBannerFor(d, r, locale),
@@ -4119,6 +4144,10 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			// to "top" for anything not one of the four valid values, so no
 			// extra validation is needed here.
 			httpx.InitOrderTypePromptMode(value)
+		case fxlevel.KeyZoomExtended:
+			// ut-docs#7449: the extended-zoom switch takes effect live, the
+			// same republish the effects level does (base.html data-zoom-ext).
+			httpx.InitZoomExtended(value == "true")
 		}
 		settingsRespondSaved(w, r, elev)
 	})

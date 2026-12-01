@@ -19,7 +19,11 @@ func TestOffsiteBackupKeysArePerTillAndDroppedOnRestore(t *testing.T) {
 			t.Errorf("%s is not in db.RestoreDropKeys", k)
 		}
 	}
-	if len(OffsiteBackupKeys) != 16 {
+	// 16 rows + the store marker backup.offsite.store_id (ut-docs#7211).
+	if !slices.Contains(OffsiteBackupKeys, OffsiteStoreIDKey) {
+		t.Errorf("the store marker %s must be in OffsiteBackupKeys so ForgetOtherStore clears it with the rest and a restore drops it", OffsiteStoreIDKey)
+	}
+	if len(OffsiteBackupKeys) != 17 {
 		t.Errorf("key list changed (%d): update the restore drop list too", len(OffsiteBackupKeys))
 	}
 }

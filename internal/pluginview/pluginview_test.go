@@ -323,3 +323,27 @@ func TestValidFieldName_3793(t *testing.T) {
 		}
 	}
 }
+
+// ut-docs#7468: _row is a till-owned field, read into Submission.Row and
+// never into Values; a malformed one refuses the whole post.
+func TestDecodeForm_RowField_7468(t *testing.T) {
+	s, err := DecodeForm(map[string][]string{"_action": {"decommission"}, "_row": {"abc"}, "note": {"x"}}, 2, "GBP")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.RowPosted || s.Row != "abc" {
+		t.Fatalf("row = %q posted=%v", s.Row, s.RowPosted)
+	}
+	if _, in := s.Values["_row"]; in || len(s.Values) != 1 {
+		t.Fatalf("_row leaked into Values: %v", s.Values)
+	}
+	s, err = DecodeForm(map[string][]string{"_action": {"go"}}, 2, "GBP")
+	if err != nil || s.RowPosted || s.Row != "" {
+		t.Fatalf("no _row: row=%q posted=%v err=%v", s.Row, s.RowPosted, err)
+	}
+	for _, bad := range []string{"../x", "", "a b", strings.Repeat("k", 65)} {
+		if _, err := DecodeForm(map[string][]string{"_action": {"go"}, "_row": {bad}}, 2, "GBP"); err == nil {
+			t.Errorf("_row %q accepted", bad)
+		}
+	}
+}
