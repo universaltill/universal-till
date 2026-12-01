@@ -731,7 +731,7 @@
       "sha256": "8fc63aa9acc57b167c81f053448fe13c4a6a8be95f0559d8d8902f973300e07f"
     },
     "internal/pages/settings_page.go": {
-      "sha256": "8652d4ec0f3118338e0dccbdf7c06c9f49c99a3973c5ffc7753cab2694e50eb0"
+      "sha256": "2ba497c4844f8bec752c74d89c858521611f9951eae9aa480737dae9c11d1714"
     },
     "internal/pages/settings_shopwide_lock.go": {
       "sha256": "83f643a6b362418ba0cd1f1e06fba991a53da87c23eefbda52c6f88ad0de08da"
@@ -743,7 +743,7 @@
       "sha256": "90a813d597c374ffe3130c438e5831becab7fad14f38818105848fd577c0f18e"
     },
     "internal/pages/settingsnav/settingsnav.go": {
-      "sha256": "3471bd34528a3e5e5de0229447ea54f27e15aeeb0239381f76dcdac15d8d1e6c"
+      "sha256": "5868c820b61b5f8b994c9f93e705665b58f49e8c331582c4517891511bdecbf2"
     },
     "internal/pages/setup_base_plugins.go": {
       "sha256": "c972465061d321eb93ddf69cc4617fc323d2b3ad7f49413a05ca996ba3a8f583"
@@ -893,7 +893,7 @@
       "sha256": "7e1408016415485e7eec35810d9144eb10bc988ea0094000f8dfbb1ca5a0d002"
     },
     "web/public/app.css": {
-      "sha256": "fce78dd3d72fb2a3aff2ec89706443b79f565003acc1cb8c9c15a12e8a72d2d4"
+      "sha256": "b20ef259cfa94df10b451470506d2d46c5746d0ddca91c64c3eefcff7924802e"
     },
     "web/public/app.js": {
       "sha256": "ce78bcfd54c8e4abb7eda3cfc52f9fe55f6f91cd3c23f75d96fd54fa9d5d6762"
@@ -1850,7 +1850,7 @@
       "sha256": "201f47fb9135eb173ce6aee03e1d7e3ca13283cacc471b926c0a24a2a6db3575"
     },
     "web/ui/pages/settings.html": {
-      "sha256": "fdb30b28e790a85b78a7ada58bddfbad602ce8434a0bd9d4a45b7343d002f863"
+      "sha256": "f619229599f7b95695d2fb80fcf0d3cdb4f1869c6a3edb0cf6af36787514e12f"
     },
     "web/ui/pages/setup.html": {
       "sha256": "34625a8c8af20297b2fd6a13b2fa83953f853736170f9e8617f2ccf207d4562d"
