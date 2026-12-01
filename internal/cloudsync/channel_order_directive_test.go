@@ -178,10 +178,12 @@ func TestApplyChannelOrder_RoutesBothTypesToTheHook(t *testing.T) {
 // so the strict decoder must keep refusing them (ut-docs#7632); the drift
 // tests below skip them in the schema-to-decoder direction and
 // TestChannelOrderDecoderRefusesUndeclaredContractKeys pins the refusal.
-// Remove an entry here when the till implements the key.
+// Remove an entry here when the till implements the key. Empty since
+// contract 1.1.0 declares redacted, delivery.writeback and
+// delivery.expired_by_platform and the decoder accepts them.
 var (
-	undeclaredTopLevelKeys = map[string]bool{"redacted": true}
-	undeclaredDeliveryKeys = map[string]bool{"expired_by_platform": true, "writeback": true}
+	undeclaredTopLevelKeys = map[string]bool{}
+	undeclaredDeliveryKeys = map[string]bool{}
 )
 
 // The decoder's field sets must equal the contract schema's, and the fixture
