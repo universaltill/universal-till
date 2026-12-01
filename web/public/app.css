@@ -8809,14 +8809,17 @@ input[data-scanned] { direction: ltr; text-overflow: ellipsis; }
 .shop-type-bar .btn { min-block-size: 2.75rem; min-inline-size: 2.75rem; }
 /* ut-docs#7190: taller body plus a scroll-shadow cue (overlay scrollbars hide
    that there is more); the safety line sits outside the scroller. */
+/* ut-docs#7211: every gradient stop comes from a theme token (color-mix, never a
+   bare `transparent` or a black rgba), as on .pos-container > .products: the
+   edge cue is dark on light themes and light on dark ones. */
 /* The 25rem is the room the panel header, safety line, pinned bar and status
    bar take: the bar stays on screen at the 1024x600 kiosk floor, unscrolled. */
 .shop-type-preview-body { max-block-size: max(10rem, min(32rem, calc(100vh - 25rem))); overflow-y: auto; padding-inline-end: .25rem;
   background:
-    linear-gradient(var(--surface) 30%, transparent) top / 100% 1.5rem no-repeat local,
-    linear-gradient(transparent, var(--surface) 70%) bottom / 100% 1.5rem no-repeat local,
-    linear-gradient(rgba(0, 0, 0, .18), transparent) top / 100% .6rem no-repeat scroll,
-    linear-gradient(transparent, rgba(0, 0, 0, .18)) bottom / 100% .6rem no-repeat scroll; }
+    linear-gradient(var(--surface) 30%, color-mix(in srgb, var(--surface), transparent 100%)) top / 100% 1.5rem no-repeat local,
+    linear-gradient(color-mix(in srgb, var(--surface), transparent 100%), var(--surface) 70%) bottom / 100% 1.5rem no-repeat local,
+    linear-gradient(color-mix(in srgb, var(--text) 18%, transparent), color-mix(in srgb, var(--text), transparent 100%)) top / 100% .6rem no-repeat scroll,
+    linear-gradient(color-mix(in srgb, var(--text), transparent 100%), color-mix(in srgb, var(--text) 18%, transparent)) bottom / 100% .6rem no-repeat scroll; }
 .shop-type-preview-body h3:focus { outline: none; }
 .shop-type-list { margin-block: .25rem .75rem; padding-inline-start: 1.25rem; overflow-wrap: anywhere; }
 .shop-type-values { border: 0; padding: 0; margin-block: .5rem; min-inline-size: 0; }
