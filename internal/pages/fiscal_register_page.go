@@ -370,11 +370,11 @@ func registerFiscalRegisterDE(mux *http.ServeMux, d *common.Deps) {
 		street := strings.TrimSpace(r.PostFormValue("street"))
 		postcode := strings.TrimSpace(r.PostFormValue("postcode"))
 		city := strings.TrimSpace(r.PostFormValue("city"))
-		if err := posRepo.SetStockLocationAddressDE(r.Context(), id, street, postcode, city); err != nil {
+		if err := posRepo.SetStockLocationAddress(r.Context(), id, street, postcode, city); err != nil {
 			http.Redirect(w, r, "/fiscal-register?err=fiscalregister.address.error", http.StatusSeeOther)
 			return
 		}
-		audit(r, actor.ID, id, "stock_location_address_update_de")
+		audit(r, actor.ID, id, "stock_location_address_update")
 		http.Redirect(w, r, "/fiscal-register", http.StatusSeeOther)
 	})
 }
