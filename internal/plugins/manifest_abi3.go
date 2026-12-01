@@ -235,6 +235,9 @@ func validateABI3Fields(m *Manifest) error {
 	if err := validatePageEntryUploads(m.Entries); err != nil {
 		return err
 	}
+	if err := validatePageEntryOverlayOnly(m.Entries); err != nil {
+		return err
+	}
 	return validateButtonOpensView(m.Entries)
 }
 
@@ -267,15 +270,72 @@ func validateButtonOpensView(entries []ManifestEntry) error {
 // view and which the overlay can serve (validateButtonOpensView's rule).
 func overlayPageEntry(entries []ManifestEntry, view string) (ManifestEntry, bool) {
 	for _, p := range entries {
-		if p.Type != "page" || p.View != view || p.Slot != "" || !strings.HasPrefix(p.Route, "/plugin/") {
-			continue
-		}
-		if _, reserved := ReservedPageRoutePrefix(p.Route); reserved {
+		if p.Type != "page" || p.View != view || !isOverlayServable(p) {
 			continue
 		}
 		return p, true
 	}
 	return ManifestEntry{}, false
+}
+
+// isOverlayServable: a page entry the sell-screen overlay can serve -- a
+// route under /plugin/ outside every reserved prefix and no content slot.
+func isOverlayServable(p ManifestEntry) bool {
+	if p.Slot != "" || !strings.HasPrefix(p.Route, "/plugin/") {
+		return false
+	}
+	_, reserved := ReservedPageRoutePrefix(p.Route)
+	return !reserved
+}
+
+// validatePageEntryOverlayOnly (ut-docs#7487): a page entry's
+// config.overlay_only is a JSON boolean on a page entry. When true the page
+// has no menu tile and no direct route, so it is only useful (and only
+// allowed) when a same-manifest button opens its view in the sell-screen
+// overlay. false means the same as absent. Config is part of the signed
+// manifest, so no signing change follows (same as config.upload_max_mb).
+// Static, so ParseManifest, the verifier, PersistManifest and Rollback all
+// run it.
+func validatePageEntryOverlayOnly(entries []ManifestEntry) error {
+	for _, e := range entries {
+		raw, present := e.Config["overlay_only"]
+		if !present {
+			continue
+		}
+		on, isBool := raw.(bool)
+		if !isBool {
+			return fmt.Errorf("manifest entry %q config.overlay_only must be true or false", e.Key)
+		}
+		if e.Type != "page" {
+			return fmt.Errorf("manifest entry %q: config.overlay_only is only allowed on a page entry (type %q)", e.Key, e.Type)
+		}
+		if !on {
+			continue
+		}
+		if e.View == "" {
+			return fmt.Errorf("manifest entry %q config.overlay_only needs a view", e.Key)
+		}
+		if e.Slot != "" {
+			return fmt.Errorf("manifest entry %q config.overlay_only cannot fill a content slot", e.Key)
+		}
+		if !isOverlayServable(e) {
+			return fmt.Errorf("manifest entry %q config.overlay_only needs a route under /plugin/ outside every reserved prefix", e.Key)
+		}
+		if e.Key == DocsEntryKey {
+			return fmt.Errorf("manifest entry %q config.overlay_only is not allowed on the %q entry (its Docs button would lead to a refusal)", e.Key, DocsEntryKey)
+		}
+		opened := false
+		for _, b := range entries {
+			if b.Type == "button" && b.OpensView == e.View {
+				opened = true
+				break
+			}
+		}
+		if !opened {
+			return fmt.Errorf("manifest entry %q config.overlay_only needs a button entry of this plugin with opens_view %q", e.Key, e.View)
+		}
+	}
+	return nil
 }
 
 // MaxUploadMaxMB bounds a page entry's config.upload_max_mb (ut-docs#3793).

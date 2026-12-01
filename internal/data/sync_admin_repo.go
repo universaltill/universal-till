@@ -2381,6 +2381,10 @@ var ShopWideSettingPrefixes = []string{
 	// ADR-0200 decision 6 (ut-docs#6618): "Send usage facts" off is for the
 	// whole shop, so every till follows the main till's switch.
 	"registration.stopped",
+	// Whether the optional stock-location address is shown and saved
+	// (ut-docs#7469): stock_locations sync whole-row from the main till, so
+	// the switch is the shop's, the same on every till.
+	"locations.address_enabled",
 	// Delivery service state and unmapped-line policy are the shop's
 	// choice, the same on every till (ut-docs#6988).
 	"delivery.",

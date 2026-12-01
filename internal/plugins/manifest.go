@@ -1452,6 +1452,12 @@ func PersistManifest(ctx context.Context, db *sql.DB, m *Manifest, opts InstallO
 		return err
 	}
 
+	// 0j2. A page entry's config.overlay_only (ut-docs#7487) is a bool and,
+	// when true, needs an opens_view button of the same manifest.
+	if err := validatePageEntryOverlayOnly(m.Entries); err != nil {
+		return err
+	}
+
 	// 0k. An import entry's source is "api" or absent (ADR-0161).
 	if err := validateImportEntrySource(m.Entries); err != nil {
 		return err
