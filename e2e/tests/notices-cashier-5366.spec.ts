@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures';
 import type { Page } from '@playwright/test';
-import { ensureOperator, markTourDone } from './helpers';
+import { ensureOperator, markTourDone, userIdByUsername } from './helpers';
 
 // ut-docs#5366 (ADR-0176 §7, cashier is sale-only): with notices switched on,
 // a manager sees the bell and the inbox; a cashier without the notices.view
@@ -22,9 +22,7 @@ async function createCashier(page: Page): Promise<void> {
   });
   expect(createResp.ok(), 'create cashier user').toBe(true);
   await page.goto('/users');
-  const row = page.locator('tr', { hasText: CASHIER_USERNAME });
-  const pinAction = await row.locator('form[hx-post$="/pin"]').getAttribute('hx-post');
-  const id = pinAction!.match(/\/api\/users\/([^/]+)\/pin/)![1];
+  const id = await userIdByUsername(page, CASHIER_USERNAME);
   const pinResp = await page.request.post(`/api/users/${id}/pin`, { form: { pin: CASHIER_PIN } });
   expect(pinResp.ok(), 'set cashier PIN').toBe(true);
 }

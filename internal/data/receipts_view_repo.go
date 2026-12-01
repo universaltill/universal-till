@@ -81,14 +81,27 @@ func receiptsBusinessDay(now time.Time, hh, mm, daysAgo int) (date string, from,
 	return from.Format("2006-01-02"), from, from.AddDate(0, 0, 1)
 }
 
+// The two page orders of ListReceiptViewRows: fixed text, picked by a bool,
+// never built from an argument value. The oldest-first one is what every
+// caller got before ut-docs#7271 and must not change.
+const (
+	receiptViewOrderOldestFirst = `ORDER BY datetime(s.created_at), s.id`
+	receiptViewOrderNewestFirst = `ORDER BY datetime(s.created_at) DESC, s.id DESC`
+)
+
 // ListReceiptViewRows returns one page of the completed receipts (sales and
-// returns) created in [from, to), oldest first, each labelled businessDate.
+// returns) created in [from, to), oldest first, or newest first when asked
+// (ut-docs#7271), each labelled businessDate.
 // It orders by datetime(created_at), then id: rows hold both RFC3339 and
 // "YYYY-MM-DD HH:MM:SS" forms, which sort wrongly as plain text. Three
 // queries per page whatever its size: the sales (tip and fiscal_signed as
 // subqueries), then all their lines, then all their payments.
-func (r *POSRepo) ListReceiptViewRows(ctx context.Context, businessDate string, from, to time.Time, offset, limit int) ([]ReceiptViewRow, error) {
+func (r *POSRepo) ListReceiptViewRows(ctx context.Context, businessDate string, from, to time.Time, offset, limit int, newestFirst bool) ([]ReceiptViewRow, error) {
 	fromStr, toStr := windowArgs(from, to)
+	order := receiptViewOrderOldestFirst
+	if newestFirst {
+		order = receiptViewOrderNewestFirst
+	}
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT s.id, s.receipt_no, s.sale_type, s.created_at, COALESCE(s.till_id, ''), COALESCE(s.cashier_id, ''),
 		       s.currency, s.subtotal, s.discount_total, s.tax_total, s.total,
@@ -98,7 +111,7 @@ func (r *POSRepo) ListReceiptViewRows(ctx context.Context, businessDate string, 
 		FROM sales s
 		WHERE s.status = 'completed' AND s.sale_type IN ('sale', 'return')
 		  AND datetime(s.created_at) >= datetime(?) AND datetime(s.created_at) < datetime(?)
-		ORDER BY datetime(s.created_at), s.id
+		`+order+`
 		LIMIT ? OFFSET ?`, fromStr, toStr, limit, offset)
 	if err != nil {
 		return nil, fmt.Errorf("list receipt view rows: %w", err)

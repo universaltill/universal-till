@@ -58,6 +58,34 @@ func elapsedMinutes(since string, now time.Time) int {
 	return m
 }
 
+// redirectTables answers a tables mutation's SUCCESS from the record dialog
+// (ut-docs#7496, ut-docs#2010 pattern, mirrors redirectLocations): an htmx
+// request gets HX-Redirect so the browser really navigates back to /tables;
+// any other caller gets the plain 303 it always got.
+func redirectTables(w http.ResponseWriter, r *http.Request, target string) {
+	if isHtmxDialogRequest(r) {
+		w.Header().Set("HX-Redirect", target)
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	http.Redirect(w, r, target, http.StatusSeeOther)
+}
+
+// renderTablesDialogError answers a REFUSED tables mutation (mirrors
+// renderLocationsDialogError): an htmx request gets a 400 translated
+// fragment for the dialog's own message region, any other caller keeps the
+// pre-#7496 303 to /tables?err=<key>.
+func renderTablesDialogError(w http.ResponseWriter, r *http.Request, errKey string) {
+	if !isHtmxDialogRequest(r) {
+		http.Redirect(w, r, "/tables?err="+errKey, http.StatusSeeOther)
+		return
+	}
+	msg := httpx.T(httpx.RequestLocale(r), errKey)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusBadRequest)
+	httpx.RenderPartial("ui/partials/record_dialog_msg.html", map[string]any{"msg": msg})(w, r)
+}
+
 // registerTables wires the table floor-plan page (universaltill/ut-docs#814,
 // ADR-0054): CRUD for dining tables plus the product's first free-position
 // 2D editor — an inline SVG on a fixed 1000×1000 logical canvas, drag-to-
@@ -111,7 +139,7 @@ func registerTables(mux *http.ServeMux, d *common.Deps) {
 	// endpoint answers with a status code instead (see below).
 	requirePrimary := func(w http.ResponseWriter, r *http.Request) bool {
 		if d.SyncPrimaryURL(r.Context()) != "" {
-			http.Redirect(w, r, "/tables?err=tables.error.replica_use_primary", http.StatusSeeOther)
+			renderTablesDialogError(w, r, "tables.error.replica_use_primary")
 			return false
 		}
 		return true
@@ -238,7 +266,7 @@ func registerTables(mux *http.ServeMux, d *common.Deps) {
 		}
 		label, zone, shape, seats, errKey := parseTableForm(r)
 		if errKey != "" {
-			http.Redirect(w, r, "/tables?err="+errKey, http.StatusSeeOther)
+			renderTablesDialogError(w, r, errKey)
 			return
 		}
 		// Position: the tap-to-place dialog (ut-docs#1025) sends the tapped
@@ -256,11 +284,11 @@ func registerTables(mux *http.ServeMux, d *common.Deps) {
 		}
 		id, err := posRepo.CreateTable(r.Context(), label, zone, seats, shape, posX, posY)
 		if err != nil {
-			http.Redirect(w, r, "/tables?err=tables.error.create", http.StatusSeeOther)
+			renderTablesDialogError(w, r, "tables.error.create")
 			return
 		}
 		audit(r, actor.ID, id, "table_create", nil)
-		http.Redirect(w, r, "/tables", http.StatusSeeOther)
+		redirectTables(w, r, "/tables")
 	})
 
 	mux.HandleFunc("POST /api/tables/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -274,7 +302,7 @@ func registerTables(mux *http.ServeMux, d *common.Deps) {
 		id := r.PathValue("id")
 		label, zone, shape, seats, errKey := parseTableForm(r)
 		if errKey != "" {
-			http.Redirect(w, r, "/tables?err="+errKey, http.StatusSeeOther)
+			renderTablesDialogError(w, r, errKey)
 			return
 		}
 		if err := posRepo.UpdateTable(r.Context(), id, label, zone, seats, shape); err != nil {
@@ -282,11 +310,11 @@ func registerTables(mux *http.ServeMux, d *common.Deps) {
 			if strings.Contains(err.Error(), "not found") {
 				key = "tables.error.not_found"
 			}
-			http.Redirect(w, r, "/tables?err="+key, http.StatusSeeOther)
+			renderTablesDialogError(w, r, key)
 			return
 		}
 		audit(r, actor.ID, id, "table_update", nil)
-		http.Redirect(w, r, "/tables", http.StatusSeeOther)
+		redirectTables(w, r, "/tables")
 	})
 
 	// Drag-end position save — called by the editor's JS (fetch), so it
@@ -342,7 +370,7 @@ func registerTables(mux *http.ServeMux, d *common.Deps) {
 			if strings.Contains(err.Error(), "not found") {
 				key = "tables.error.not_found"
 			}
-			http.Redirect(w, r, "/tables?err="+key, http.StatusSeeOther)
+			renderTablesDialogError(w, r, key)
 			return
 		}
 		action := "table_deactivate"
@@ -350,7 +378,7 @@ func registerTables(mux *http.ServeMux, d *common.Deps) {
 			action = "table_activate"
 		}
 		audit(r, actor.ID, id, action, nil)
-		http.Redirect(w, r, "/tables", http.StatusSeeOther)
+		redirectTables(w, r, "/tables")
 	})
 
 	// Manual "Free table" override (ut-docs#1393): the escape hatch for a

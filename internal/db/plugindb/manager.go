@@ -351,7 +351,9 @@ func (m *Manager) UninstallRetained(id string, keepYears int, reasonKey string) 
 	}
 	mk := removedMarker{PluginID: id, RemovedAt: now, PurgeAfter: now.AddDate(0, 0, SoftDeleteDays), KeepYears: keepYears, ReasonKey: reasonKey}
 	if keepYears > 0 {
-		mk.RetainUntil = now.AddDate(keepYears, 0, 0)
+		// Statutory periods run to the end of the year of the record, so hold
+		// to 31 Dec of (uninstall year + keepYears): free from 1 Jan after it (UTC).
+		mk.RetainUntil = time.Date(now.Year()+keepYears+1, time.January, 1, 0, 0, 0, 0, time.UTC)
 	}
 	b, _ := json.Marshal(mk)
 	if err := os.WriteFile(filepath.Join(src, markerName), b, 0o600); err != nil {

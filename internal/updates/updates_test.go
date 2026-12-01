@@ -298,3 +298,26 @@ func TestCheckNowPlainReleaseNotHeldBack(t *testing.T) {
 		t.Fatalf("CheckNow = %+v, want Available=true HeldBack=false", got)
 	}
 }
+
+// ut-docs#6387: a subscriber hears every stored status; a panicking one never
+// stops the check or the other subscribers; the same name replaces.
+func TestStatusHooksRunAfterCheckAndSurvivePanics(t *testing.T) {
+	resetState(t)
+	withCheckServer(t, "0.1.2", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"tag_name":"v0.2.0","html_url":"u"}`))
+	})
+	var got []Status
+	SetStatusHook("panics", func(Status) { panic("boom") })
+	SetStatusHook("records", func(s Status) { got = append(got, s) })
+	t.Cleanup(func() { SetStatusHook("panics", nil); SetStatusHook("records", nil) })
+	CheckNow(context.Background())
+	if len(got) != 1 || got[0].Latest != "0.2.0" || !got[0].Available {
+		t.Fatalf("hook saw %+v, want one Available 0.2.0 status", got)
+	}
+	SetStatusHook("records", func(Status) { t.Error("the replaced hook must not run") })
+	SetStatusHook("records", func(s Status) { got = append(got, s) })
+	CheckNow(context.Background())
+	if len(got) != 2 {
+		t.Fatalf("replacement hook ran %d times in total, want 2", len(got))
+	}
+}

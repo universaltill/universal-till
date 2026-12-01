@@ -32,6 +32,9 @@
       <tr>
         <th>{{ T "locations.col.name" }}</th>
         <th>{{ T "locations.col.status" }}</th>
+        {{- if $.addressEnabled }}
+        <th class="location-address-col">{{ T "locations.col.address" }}</th>
+        {{- end }}
       </tr>
     </thead>
     <tbody>
@@ -41,13 +44,21 @@
           data-record-action="/api/locations/{{ .ID }}"
           data-record-destructive-action="/api/locations/{{ .ID }}/active"
           data-field-name="{{ .Name }}"
+          {{- if $.addressEnabled }}
+          data-field-street="{{ .Street }}"
+          data-field-postcode="{{ .Postcode }}"
+          data-field-city="{{ .City }}"
+          {{- end }}
           data-field-active="{{ if .IsActive }}1{{ else }}0{{ end }}">
         <td><button type="button" class="record-row-open" data-record-edit aria-describedby="locations-row-edit-hint"><span class="record-row-name">{{ .Name }}</span></button></td>
         <td>{{ if .IsActive }}{{ T "locations.active" }}{{ else }}<span class="muted">{{ T "locations.inactive" }}</span>{{ end }}</td>
+        {{- if $.addressEnabled }}{{ $addr := .AddressLine }}
+        <td class="location-address-col location-address" title="{{ $addr }}">{{ $addr }}</td>
+        {{- end }}
       </tr>
       {{ end }}
       <tr id="locations-no-results" class="list-empty-row" hidden>
-        <td colspan="2">{{ T "common.no_results" }}</td>
+        <td colspan="{{ if $.addressEnabled }}3{{ else }}2{{ end }}">{{ T "common.no_results" }}</td>
       </tr>
     </tbody>
   </table>
@@ -73,6 +84,22 @@
   <label>{{ T "locations.col.name" }}
     <input type="text" name="name" required />
   </label>
+  {{- if .root.addressEnabled }}
+  <fieldset class="location-address-fields">
+    <legend>{{ T "locations.address.legend" }}</legend>
+    <label>{{ T "locations.address.street" }}
+      <input type="text" name="street" maxlength="200" autocomplete="address-line1" />
+    </label>
+    <div class="location-address-row">
+      <label>{{ T "locations.address.postcode" }}
+        <input type="text" name="postcode" maxlength="20" autocomplete="postal-code" />
+      </label>
+      <label>{{ T "locations.address.city" }}
+        <input type="text" name="city" maxlength="100" autocomplete="address-level2" />
+      </label>
+    </div>
+  </fieldset>
+  {{- end }}
 </form>
 {{ end }}
 

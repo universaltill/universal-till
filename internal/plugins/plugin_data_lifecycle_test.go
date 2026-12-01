@@ -211,7 +211,7 @@ func TestRetentionFromTree_LongestWins(t *testing.T) {
 		_ = os.MkdirAll(d, 0o755)
 		_ = os.WriteFile(filepath.Join(d, "manifest.json"), []byte(y), 0o644)
 	}
-	if y, r := retentionFromTree(base, id); y != 6 || r != "b" {
+	if y, r := retentionFromTree(base, id, ""); y != 6 || r != "b" {
 		t.Fatalf("got %d %q", y, r)
 	}
 }

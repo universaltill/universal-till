@@ -70,6 +70,15 @@ targets:
         # scripts/ci/guard-ios-tap-to-pay-default-off.sh.
         UT_READER_MODE: "NO"
         UT_READER_MODE_INFO: $(UT_READER_MODE)
+        # Native share sheet for exports (ut-docs#7446) and print sheet
+        # (ut-docs#7453), one switch — default OFF, YES only on a local
+        # dev-signed device or simulator build (ios/README.md), never in CI or
+        # TestFlight. With it off no message handler is registered and no
+        # navigation policy is touched. Pinned like UT_TAP_TO_PAY by
+        # scripts/ci/guard-ios-tap-to-pay-default-off.sh; its own _INFO
+        # setting so Release can pin it against a command-line override.
+        UT_NATIVE_SHEETS: "NO"
+        UT_NATIVE_SHEETS_INFO: $(UT_NATIVE_SHEETS)
         # CODE_SIGN_ENTITLEMENTS picks one of these by the flag's value.
         # Not XcodeGen's `entitlements:` key: that sets it for every
         # configuration, Release included.
@@ -97,6 +106,10 @@ targets:
           UT_TAP_TO_PAY_INFO: "NO"
           UT_READER_MODE: "NO"
           UT_READER_MODE_INFO: "NO"
+          # Not switched on in a release until the owner's device check of
+          # the share and print sheets (ut-docs#7446, #7453).
+          UT_NATIVE_SHEETS: "NO"
+          UT_NATIVE_SHEETS_INFO: "NO"
           CODE_SIGN_ENTITLEMENTS: ""
     info:
       path: UniversalTill/Info.plist
@@ -154,6 +167,8 @@ targets:
         UTTapToPaySimulated: $(UT_TAP_TO_PAY_SIMULATED)
         # The build's phone-reader switch, read by ReaderFeature ("YES"/"NO").
         UTReaderModeEnabled: $(UT_READER_MODE_INFO)
+        # The build's native-sheets switch, read by NativeSheetsFeature ("YES"/"NO").
+        UTNativeSheetsEnabled: $(UT_NATIVE_SHEETS_INFO)
         # Export compliance, answered once here so App Store Connect doesn't
         # hold every TestFlight build on the questionnaire (ut-docs#3069).
         # The till uses only standard, published algorithms from Go's
@@ -176,6 +191,8 @@ targets:
       - path: UniversalTill/Lifecycle
       # Reader mode (ut-docs#6538): pure Swift, no Stripe, no Mobile.
       - path: UniversalTill/Reader/Core
+      # Share/print sheet rules (ut-docs#7446, #7453): pure Foundation.
+      - path: UniversalTill/Shell/Core
       # The reader frame goldens the Go and Kotlin tests share (Go owns them;
       # read-only here), bundled as testdata/reader_*.json.
       - path: ../internal/fleetlink/testdata

@@ -16,6 +16,7 @@ import (
 	"io"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/skip2/go-qrcode"
@@ -194,6 +195,19 @@ const (
 	MaxItemLists     = 3
 )
 
+// dateRe is a plain ISO date; ValidDate also requires a real calendar day.
+var dateRe = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
+
+// ValidDate reports whether s is a real calendar date written YYYY-MM-DD
+// (a date form field's value, ut-docs#7468).
+func ValidDate(s string) bool {
+	if !dateRe.MatchString(s) {
+		return false
+	}
+	_, err := time.Parse("2006-01-02", s)
+	return err == nil
+}
+
 var itemIDRe = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
 
 // MaxConfirms bounds confirm components in one document (core's own
@@ -238,6 +252,20 @@ type Table struct {
 	Columns []Column `json:"columns"`
 	Rows    [][]Cell `json:"rows"`
 	Paging  *Paging  `json:"paging,omitempty"`
+	// RowAction is the table's one per-row button (ut-docs#7468); RowKeys
+	// names, per row, the opaque id the button posts as _row (null = no
+	// button on that row). Both or neither.
+	RowAction *RowAction `json:"row_action,omitempty"`
+	RowKeys   []*string  `json:"row_keys,omitempty"`
+}
+
+// RowAction is a table's per-row button. Style "" is the plain button; a
+// danger action must carry Confirm (core asks before it posts).
+type RowAction struct {
+	Action  string `json:"action"`
+	Label   Text   `json:"label"`
+	Style   string `json:"style,omitempty"` // "" | "secondary" | "danger"
+	Confirm *Text  `json:"confirm,omitempty"`
 }
 
 // Paging is a table's page position (ut-docs#3874). The plugin serves one
@@ -676,6 +704,7 @@ func (v *validator) component(where string, c Component) {
 		if t.Paging != nil {
 			v.paging(where+".paging", t.Paging)
 		}
+		v.rowAction(where, t)
 	case "list":
 		if len(c.List.Items) > MaxListItems {
 			v.fail("%s has %d items (max %d)", where, len(c.List.Items), MaxListItems)
@@ -791,6 +820,47 @@ func (v *validator) paging(where string, p *Paging) {
 	v.pagingParams[param] = true
 }
 
+// rowAction validates a table's row_action/row_keys pair (ut-docs#7468).
+// Keys are opaque ids, never personal data: they appear in the HTML.
+func (v *validator) rowAction(where string, t *Table) {
+	if t.RowAction == nil && t.RowKeys == nil {
+		return
+	}
+	switch {
+	case t.RowAction == nil:
+		v.fail("%s has row_keys but no row_action", where)
+		return
+	case t.RowKeys == nil:
+		v.fail("%s has a row_action but no row_keys", where)
+		return
+	case v.c.Seam != "":
+		v.fail("%s: a row action is not allowed in the %s seam", where, v.c.Seam)
+		return
+	case len(t.RowKeys) != len(t.Rows):
+		v.fail("%s has %d row_keys for %d rows", where, len(t.RowKeys), len(t.Rows))
+		return
+	}
+	ra := t.RowAction
+	v.name(where+".row_action", "action", ra.Action)
+	v.text(where+".row_action.label", ra.Label)
+	switch ra.Style {
+	case "", "secondary", "danger":
+	default:
+		v.fail("%s.row_action style %q must be secondary or danger", where, ra.Style)
+	}
+	if ra.Style == "danger" && ra.Confirm == nil {
+		v.fail("%s.row_action style danger needs a confirm text", where)
+	}
+	if ra.Confirm != nil {
+		v.text(where+".row_action.confirm", *ra.Confirm)
+	}
+	for i, k := range t.RowKeys {
+		if k != nil && !itemIDRe.MatchString(*k) {
+			v.fail("%s.row_keys[%d]: a row key must match %s", where, i, itemIDRe)
+		}
+	}
+}
+
 func (v *validator) form(where string, f *Form) {
 	v.name(where, "action", f.Action)
 	v.text(where+".submit", f.Submit)
@@ -833,6 +903,13 @@ func (v *validator) form(where string, f *Form) {
 					v.fail("%s value must not be negative", w)
 				}
 			}
+		case "date":
+			if hasValue {
+				var s string
+				if json.Unmarshal(fl.Value, &s) != nil || !ValidDate(s) {
+					v.fail("%s value must be a real date written YYYY-MM-DD", w)
+				}
+			}
 		case "toggle":
 			if hasValue {
 				var b bool
@@ -873,7 +950,7 @@ func (v *validator) form(where string, f *Form) {
 				v.fail("%s value %q is not one of its options", w, val)
 			}
 		default:
-			v.fail("%s kind %q must be text, number, money, select, toggle, secret or file", w, fl.Kind)
+			v.fail("%s kind %q must be text, number, money, select, toggle, secret, file or date", w, fl.Kind)
 		}
 	}
 }

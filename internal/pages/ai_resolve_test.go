@@ -21,6 +21,10 @@ import (
 // The env is cleared in every test so the FromEnv fallback is a known
 // quantity: whatever the plugin settings resolve to is what we assert on.
 
+// AIPluginID is the pre-field first-party AI plugin the tests install;
+// production code no longer names it (ADR-0129 §5.4 shim, ut-docs#3180).
+const AIPluginID = "com.universaltill.integration-ai"
+
 func clearAIEnv(t *testing.T) {
 	t.Helper()
 	for _, k := range []string{"UT_AI_IMAGE_PROVIDER", "UT_AI_IMAGE_ENDPOINT", "UT_AI_IMAGE_MODEL"} {

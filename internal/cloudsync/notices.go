@@ -3,17 +3,13 @@ package cloudsync
 // ADR-0176 (ut-docs#5366): the till's half of notices pulled on the check-in.
 // Everything here runs on Start's goroutine, never on the sale path; the
 // cloud's answer is re-validated (cloudnotice.Validate) and mirrored into the
-// bounded cloud_notices table. Flag off (notices.enabled, default off) = no
+// bounded notifications table (source cloud_notice). Flag off (notices.enabled, default off) = no
 // notices object in the request, no extra GET parameter, no extra request.
 
 import (
-	"bufio"
 	"context"
 	"database/sql"
 	"encoding/json"
-	"os"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/universaltill/universal-till/internal/buildinfo"
@@ -21,6 +17,8 @@ import (
 	"github.com/universaltill/universal-till/internal/cloudnotice"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/logging"
+	"github.com/universaltill/universal-till/internal/memavail"
+	"github.com/universaltill/universal-till/internal/notify"
 )
 
 const (
@@ -32,32 +30,14 @@ const (
 )
 
 // noticeMemAvailable reads MemAvailable in bytes; tests replace it.
-var noticeMemAvailable = func() (uint64, bool) {
-	f, err := os.Open("/proc/meminfo")
-	if err != nil {
-		return 0, false
-	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		if rest, ok := strings.CutPrefix(sc.Text(), "MemAvailable:"); ok {
-			fs := strings.Fields(rest)
-			if len(fs) >= 1 {
-				if kb, err := strconv.ParseUint(fs[0], 10, 64); err == nil {
-					return kb << 10, true
-				}
-			}
-		}
-	}
-	return 0, false
-}
+var noticeMemAvailable = memavail.Available
 
 // noticeNow is the client's clock (internal/clock: pinned by the docs-shots run
 // so the manual's screenshots are byte-stable); tests pin it.
 var noticeNow = clock.Now
 
 type noticeClient struct {
-	repo     *data.CloudNoticeRepo
+	repo     *data.NotificationRepo
 	settings *data.SettingsRepo
 	lang     func() string
 }
@@ -66,7 +46,7 @@ func newNoticeClient(db *sql.DB, settings *data.SettingsRepo, hooks Hooks) *noti
 	if db == nil || settings == nil {
 		return nil
 	}
-	return &noticeClient{repo: data.NewCloudNoticeRepo(db), settings: settings, lang: hooks.NoticeLang}
+	return &noticeClient{repo: data.NewNotificationRepo(db), settings: settings, lang: hooks.NoticeLang}
 }
 
 func (n *noticeClient) get(ctx context.Context, k string) string {
@@ -237,6 +217,7 @@ func (n *noticeClient) apply(ctx context.Context, raw json.RawMessage, lang stri
 		logging.L().Warnf("cloudsync: notices not stored (will retry next pull): %v", err)
 		return
 	}
+	notify.Touch() // the bell's generation token: a pull may have changed the set
 	n.remember(ctx, blk.Rev, lang)
 }
 

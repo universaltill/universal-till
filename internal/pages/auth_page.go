@@ -466,6 +466,14 @@ func registerAuth(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			http.Redirect(w, r, "/pin?err=auth.error.pin_mismatch", http.StatusSeeOther)
 			return
 		}
+		// ut-docs#7600: at most pinChangeDailyCap changes (or "taken"
+		// refusals) per user per rolling 24 hours, checked before the service
+		// so a refused request never learns whether a PIN is taken. A failed
+		// read refuses too.
+		if n, cerr := posRepo.CountPINChangesSince(r.Context(), u.ID, time.Now().Add(-24*time.Hour)); cerr != nil || n >= pinChangeDailyCap {
+			http.Redirect(w, r, "/pin?err=auth.error.pin_change_limit", http.StatusSeeOther)
+			return
+		}
 		// ADR-0115 §1: on a till that follows a main till the current PIN
 		// is still verified here (lockout accounting unchanged), but the
 		// new hash is written through to the main till and mirrored from
@@ -498,6 +506,7 @@ func registerAuth(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			http.Redirect(w, r, "/pin?err=auth.error.invalid", http.StatusSeeOther)
 			return
 		case errors.Is(err, auth.ErrPINTaken):
+			_ = posRepo.InsertAudit(r.Context(), nil, u.ID, "user", u.ID, "pin_change_taken", nil, now, "")
 			http.Redirect(w, r, "/pin?err=users.error.pin_taken", http.StatusSeeOther)
 			return
 		case err != nil:
@@ -549,3 +558,8 @@ func ensureFirstBootAdmin(r *http.Request, svc *auth.Service) (string, error) {
 	}
 	return svc.Repo().CreateUser(r.Context(), "admin", "Administrator", "admin")
 }
+
+// pinChangeDailyCap is how many PIN changes (processed or refused as "taken")
+// one user may have in a rolling 24 hours (ut-docs#7600). No real workflow
+// changes one person's PIN more than a couple of times a day.
+const pinChangeDailyCap = 5

@@ -33,10 +33,16 @@ type Submission struct {
 	// TurnsPosted: the post carried _turns (it came from a chat).
 	Turns       []HistoryTurn
 	TurnsPosted bool
+	// Row is core's _row field (ut-docs#7468): the key of the table row
+	// whose button was pressed, validated against the row-key grammar; it
+	// is never in Values. RowPosted: the post carried _row. The plugin
+	// must re-validate and re-authorise it: core does not sign row keys.
+	Row       string
+	RowPosted bool
 }
 
 // DecodeForm reads a posted plugin view form. Core's own fields: _action
-// (required) and _kind.<name> (money|number|toggle), which core's partials
+// (required) and _kind.<name> (money|number|toggle|date), which core's partials
 // emit beside a typed field so the post can be read without the original
 // document. They come from the operator's page, so they are hints: the
 // plugin still validates every value it receives.
@@ -63,6 +69,14 @@ func DecodeForm(vals map[string][]string, decimals int, currency string) (Submis
 		if k == "_action" {
 			continue
 		}
+		if k == "_row" {
+			row := first(k)
+			if !itemIDRe.MatchString(row) {
+				return s, fmt.Errorf("form _row %q is not a row key", row)
+			}
+			s.Row, s.RowPosted = row, true
+			continue
+		}
 		name, ok := strings.CutPrefix(k, "_kind.")
 		if !ok {
 			return s, fmt.Errorf("form field %q is not a core field", k)
@@ -71,7 +85,7 @@ func DecodeForm(vals map[string][]string, decimals int, currency string) (Submis
 			return s, fmt.Errorf("form field %q names an invalid field", k)
 		}
 		switch kind := first(k); kind {
-		case "money", "number", "toggle":
+		case "money", "number", "toggle", "date":
 			kinds[name] = kind
 		default:
 			return s, fmt.Errorf("form field %q has unknown kind %q", k, kind)
@@ -118,6 +132,15 @@ func DecodeForm(vals map[string][]string, decimals int, currency string) (Submis
 				continue
 			}
 			s.Values[name] = n
+		case "date":
+			if raw == "" {
+				continue
+			}
+			if !ValidDate(raw) {
+				s.Invalid = append(s.Invalid, name)
+				continue
+			}
+			s.Values[name] = raw
 		case "toggle":
 			s.Values[name] = raw == "true"
 		default:
