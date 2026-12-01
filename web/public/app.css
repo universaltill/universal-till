@@ -6524,6 +6524,13 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
 .settings-tree-link { display: block; padding: .5rem .6rem; border-radius: .45rem;
                       text-decoration: none; color: inherit; line-height: 1.35;
                       min-block-size: 44px; }
+/* ut-docs#7646: a tree row draws a 1.125rem line icon before its label (not
+   the search-hit rows, which stay stacked text). Logical properties only. */
+.settings-tree li:not(.settings-hit) > .settings-tree-link { display: flex; align-items: flex-start; gap: .6rem; }
+.settings-tree-ico { flex: none; display: inline-flex; inline-size: 1.125rem; block-size: 1.125rem;
+                     margin-block-start: .1125rem; }
+.settings-tree-ico svg { inline-size: 100%; block-size: 100%; display: block; }
+.settings-tree-label { flex: 0 1 auto; min-inline-size: 0; overflow-wrap: anywhere; }
 .settings-tree-link:hover, .settings-tree-link:focus-visible { background: var(--surface-2); }
 .settings-tree-link.is-current { background: var(--accent); color: var(--accent-contrast);
                                  font-weight: 600; }
@@ -7998,6 +8005,21 @@ body.osk-padded .record-dialog { block-size: calc(100% - var(--osk-reserved-heig
 /* A file field (ut-docs#3793): the picker button at the 46px touch floor. */
 .plugin-view-form input[type="file"] { min-block-size: 46px; max-inline-size: 100%; }
 .plugin-view-action { margin: 0; }
+/* A table's row action (ut-docs#7468): one end-aligned last column. Rows are
+   as tall as the 46px button plus padding, so neighbouring buttons sit
+   apart; the cell is sticky so a wide table scrolls sideways under it and
+   the button stays on screen. Logical properties only. */
+.plugin-view-table .plugin-view-row-action { text-align: end; white-space: nowrap; position: sticky; inset-inline-end: 0; background: var(--surface); }
+/* table.table's generic overflow:hidden makes the table itself the sticky
+   container, clipping the button column on a wide table; the wrap scrolls. */
+.plugin-view-table-wrap .plugin-view-table.plugin-view-table-row-action { overflow: visible; }
+.plugin-view-table td.plugin-view-row-action { padding-block: 4px; }
+.plugin-view-table td.plugin-view-row-action .btn { min-inline-size: 96px; white-space: normal; }
+/* A date field (ut-docs#7468): the native control at the 46px floor. The
+   calendar icon covers the whole field so one tap anywhere opens the picker
+   (the kiosk on-screen keyboard is not used for a native date control). */
+.plugin-view-form input[type="date"] { min-block-size: 46px; min-inline-size: 12rem; max-inline-size: 100%; position: relative; }
+.plugin-view-form input[type="date"]::-webkit-calendar-picker-indicator { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; opacity: 0; cursor: pointer; }
 /* A running job's poll (ADR-0121 §8, ut-docs#3908): message, bar, and a
    plain refresh link at the 46px touch floor (the no-JS fallback). */
 .plugin-view-poll { display: flex; flex-direction: column; gap: .6rem; max-inline-size: 36rem; }
@@ -8806,4 +8828,14 @@ input[data-scanned] { direction: ltr; text-overflow: ellipsis; }
 @media (max-width: 480px) {
   .payee-manage-row > * { flex: 1 1 100%; }
   .payee-manage-correct .btn, .payee-manage-remove .btn { flex: 1 1 100%; }
+}
+
+/* ut-docs#7469: optional premises address in the Locations edit dialog. */
+.location-address-fields { border: 0; border-block-start: 1px solid var(--border); margin: .75rem 0 0; padding: .5rem 0 0; display: flex; flex-direction: column; gap: .75rem; }
+.location-address-fields legend { padding-inline: 0; font-weight: 600; }
+.location-address-row { display: grid; grid-template-columns: minmax(7rem, 1fr) 2fr; gap: .75rem; }
+.location-address { max-inline-size: 22rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 600px) {
+  .location-address-row { grid-template-columns: 1fr; }
+  .location-address-col { display: none; }
 }

@@ -935,6 +935,11 @@ var PerTillSettingPrefixes = []string{
 }
 
 func perTillSetting(key string) bool {
+	// ut-docs#3707: the one "sync." key every till must share — the replica
+	// reads the main till's receipts switch from the admin bundle.
+	if key == SyncReceiptsToReplicasKey {
+		return false
+	}
 	for _, p := range PerTillSettingPrefixes {
 		if strings.HasPrefix(key, p) {
 			return true
@@ -2382,6 +2387,10 @@ var ShopWideSettingPrefixes = []string{
 	// ADR-0200 decision 6 (ut-docs#6618): "Send usage facts" off is for the
 	// whole shop, so every till follows the main till's switch.
 	"registration.stopped",
+	// Whether the optional stock-location address is shown and saved
+	// (ut-docs#7469): stock_locations sync whole-row from the main till, so
+	// the switch is the shop's, the same on every till.
+	"locations.address_enabled",
 	// Delivery service state and unmapped-line policy are the shop's
 	// choice, the same on every till (ut-docs#6988).
 	"delivery.",
@@ -2395,6 +2404,9 @@ var ShopWideSettingPrefixes = []string{
 	// additional till knows whether to copy (sync.sales_mirror_off, the
 	// per-till kill switch, is under "sync." above).
 	"sales_mirror.",
+	// ut-docs#3707: the main till's receipts-to-replicas switch (exact key,
+	// carved out of the per-till "sync." family in perTillSetting).
+	SyncReceiptsToReplicasKey,
 	// Kiosk behaviour, the idle-lock policy, shop-wide report options
 	// (reports.eod_* is per-till), auto-update schedule, setup state.
 	"kiosk.", "auth.", "reports.", "update.", "setup.",

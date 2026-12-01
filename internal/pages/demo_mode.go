@@ -379,6 +379,7 @@ var demoDeniedRoutes = map[string]bool{
 	"GET /api/sync/link":                           true,
 	"GET /api/sync/orders":                         true,
 	"GET /api/sync/orders/stream":                  true,
+	"GET /api/sync/receipts":                       true, // ut-docs#3707
 	"GET /api/sync/pair-requests":                  true,
 	"GET /api/pairings/stream":                     true,
 	"GET /api/sync/pair-requests/{id}":             true,

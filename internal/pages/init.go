@@ -299,6 +299,13 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// /api/auth/idle-lock (ut-docs#3005), is only published when the
 	// middleware actually enforces sessions.
 	authSvc.SetIdleLockMinutes(state.IdleLockMinutes)
+	// ut-docs#7601: dark flag, read live; exactly "true" is on, anything
+	// else (or a read error) is off.
+	slidingFlagStore := settings.NewStore(db)
+	authSvc.SetSlidingLockoutCheck(func() bool {
+		v, ok, err := slidingFlagStore.Get(context.Background(), "auth.lockout_sliding_window")
+		return err == nil && ok && strings.TrimSpace(v) == "true"
+	})
 	idleAuditRepo := data.NewPOSRepo(db)
 	authSvc.SetIdleLockAudit(func(ctx context.Context, userID string) {
 		_ = idleAuditRepo.InsertAudit(ctx, nil, userID, "user", userID, "idle_lock", nil,
@@ -562,6 +569,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerSyncPluginRecords(mux, dp)  // ut-docs#3697: replica plugin records (plugin-records channel)
 	registerSyncClearedBaskets(mux, dp) // ut-docs#4711: replica cleared baskets (LAN sync D3)
 	registerSyncOrders(mux, dp)         // cross-till orders board, primary side (ut-docs#1350)
+	registerSyncReceipts(mux, dp)       // ut-docs#3707: main till's today receipts for a replica (default off)
 	registerSyncTables(mux, dp)         // cross-till table occupancy, read-only, primary side (ut-docs#1392)
 	registerSyncTablesClaim(mux, dp)    // cross-till table-claim write-through, primary side (ut-docs#1703)
 	registerSyncVouchers(mux, dp)       // cross-till voucher lookup + redemption write-through, primary side (ut-docs#1668)

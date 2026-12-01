@@ -47,15 +47,17 @@ type row struct {
 	PriceMinor int64  `json:"price_minor"`
 }
 
-func probe() string {
+func probe(f *plugin.ImportFile) string {
 	_, settingsErr := plugin.SettingsGet("anything")
 	_, storageErr := plugin.StorageGet("anything")
 	_, httpErr := plugin.HTTP(plugin.HTTPRequest{Method: "GET", URL: "https://probe.invalid/"})
 	publishErr := plugin.EventPublish("com.test.filerows.done", map[string]int{})
 	_, tzErr := plugin.DeviceTimezone()
 	_, blobErr := plugin.BlobList()
-	return fmt.Sprintf("probe settings_get=%d storage_get=%d http_request=%d event_publish=%d device_timezone_get=%d blob_list=%d",
-		code(settingsErr), code(storageErr), code(httpErr), code(publishErr), code(tzErr), code(blobErr))
+	// ut-docs#7470: opening an archive member is not a file-rows function.
+	_, memberErr := f.OpenMember("probe.bin")
+	return fmt.Sprintf("probe settings_get=%d storage_get=%d http_request=%d event_publish=%d device_timezone_get=%d blob_list=%d import_file_open_member=%d",
+		code(settingsErr), code(storageErr), code(httpErr), code(publishErr), code(tzErr), code(blobErr), code(memberErr))
 }
 
 func handle(ev plugin.Event) (any, error) {
@@ -85,7 +87,7 @@ func handle(ev plugin.Event) (any, error) {
 		title := rec[1]
 		switch {
 		case title == "PROBE":
-			message = probe()
+			message = probe(f)
 			continue
 		case strings.HasPrefix(title, "GEN:"):
 			n, _ := strconv.Atoi(strings.TrimPrefix(title, "GEN:"))

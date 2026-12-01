@@ -389,6 +389,14 @@ var coreViews = map[string]CoreView{
 			return NewPOSRepo(db).ListReceiptViewRows(ctx, date, from, to, args["offset"], args["limit"])
 		},
 	},
+	// ut-docs#3707: the MAIN till's receipts for today, for a replica's
+	// phone-link picker. One row {receipts, truncated, unavailable?}; on a
+	// replica it asks the main till (2 s, one cached answer) only while
+	// sync.receipts_to_replicas is on, else unavailable with no request.
+	"sales.receipts.main.v1": {
+		Name: "sales.receipts.main.v1", Permission: "view:sales", DataClass: DataClassSales, Args: []CoreViewArg{argOffset, argReceiptLimit},
+		Run: runSalesReceiptsMain,
+	},
 	// ut-docs#4034: the shop facts that make the sales views' minor units
 	// readable (JPY has 0 decimals, not 2), so it shares their class.
 	"shop.context.v1": {
