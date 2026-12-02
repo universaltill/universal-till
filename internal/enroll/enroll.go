@@ -1664,6 +1664,13 @@ func registerDevice(ctx context.Context, m config.MarketplaceConfig, deviceName 
 // another device that has no credential yet. An empty or undecodable body
 // means no code. The caller validates it; it is never logged here.
 func registerDeviceID(ctx context.Context, m config.MarketplaceConfig, deviceID, deviceName, version, tillID, platform, role string) (string, error) {
+	return registerDeviceIDOpts(ctx, m, deviceID, deviceName, version, tillID, platform, role, false)
+}
+
+// registerDeviceIDOpts is registerDeviceID; recover adds "recover": true so the
+// cloud mints a recover code for an existing device (ut-docs#7460). Without it
+// the request body is unchanged.
+func registerDeviceIDOpts(ctx context.Context, m config.MarketplaceConfig, deviceID, deviceName, version, tillID, platform, role string, recover bool) (string, error) {
 	storeID, token := m.StoreID, m.MerchantToken
 	if storeID == "" || token == "" {
 		return "", fmt.Errorf("no store identity yet")
@@ -1671,8 +1678,11 @@ func registerDeviceID(ctx context.Context, m config.MarketplaceConfig, deviceID,
 	if deviceName == "" {
 		deviceName = "Till"
 	}
-	body := map[string]string{
+	body := map[string]any{
 		"store_id": storeID, "device_id": deviceID, "device_name": deviceName, "version": version,
+	}
+	if recover {
+		body["recover"] = true
 	}
 	if tillID = strings.TrimSpace(tillID); tillID != "" {
 		body["till_id"] = tillID

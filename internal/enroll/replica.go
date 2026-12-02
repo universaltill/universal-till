@@ -151,6 +151,10 @@ type ReplicaRequest struct {
 	// the credential is recorded with the TRUE role (ADR-0198 Amendment
 	// 2026-11-23, go-live precondition). Empty or unknown: not sent.
 	Role string
+	// Recover asks the cloud for a recover code for this replica's EXISTING
+	// device (ut-docs#7460, ADR-0222 approval item 5) instead of a plain
+	// registration. The handler sets it only for the caller's own device id.
+	Recover bool
 }
 
 // VouchSource is the replica's call to its main till. Swappable in tests.
@@ -412,12 +416,35 @@ func registerOnReplica(ctx context.Context, m config.MarketplaceConfig, kv Setti
 type primarySource struct{ kv Settings }
 
 func (p primarySource) RequestVouch(ctx context.Context, deviceID, version string) (Vouch, error) {
+	return p.requestVouch(ctx, deviceID, version, false)
+}
+
+// primaryHTTPError is a non-200 answer from the main till. Its text is the
+// one RequestVouch always produced; the recover path logs only Status and Code.
+type primaryHTTPError struct {
+	Status int
+	Body   string
+}
+
+func (e *primaryHTTPError) Error() string {
+	return fmt.Sprintf("main till answered %d: %s", e.Status, e.Body)
+}
+
+// requestVouch is RequestVouch; recover adds "recover": true to the body
+// (ut-docs#7460). Without it the body is byte-identical to the original.
+func (p primarySource) requestVouch(ctx context.Context, deviceID, version string, recover bool) (Vouch, error) {
 	get := func(k string) string { v, _, _ := p.kv.Get(ctx, k); return strings.TrimSpace(v) }
 	primary, bearer := get(keySyncPrimaryURL), get(keySyncBearer)
 	if primary == "" || bearer == "" {
 		return Vouch{}, errNotPairedReplica
 	}
-	body, err := json.Marshal(map[string]string{"device_id": deviceID, "version": version})
+	var body []byte
+	var err error
+	if recover {
+		body, err = json.Marshal(map[string]any{"device_id": deviceID, "version": version, "recover": true})
+	} else {
+		body, err = json.Marshal(map[string]string{"device_id": deviceID, "version": version})
+	}
 	if err != nil {
 		return Vouch{}, err
 	}
@@ -454,7 +481,7 @@ func (p primarySource) RequestVouch(ctx context.Context, deviceID, version strin
 		if resp.StatusCode == http.StatusForbidden && json.Unmarshal([]byte(body), &env) == nil && env.Error == ServiceRefusedCode {
 			return Vouch{}, &RegisterHTTPError{Op: "main till", Status: http.StatusForbidden, Code: ServiceRefusedCode, Body: body}
 		}
-		return Vouch{}, fmt.Errorf("main till answered %d: %s", resp.StatusCode, body)
+		return Vouch{}, &primaryHTTPError{Status: resp.StatusCode, Body: body}
 	}
 	var env struct {
 		Data Vouch `json:"data"`
@@ -504,7 +531,7 @@ func VouchForReplica(ctx context.Context, cfg *config.Config, kv Settings, req R
 	if kv == nil || !NoticeShown(ctx, kv) {
 		req.DeviceName = ""
 	}
-	code, err := registerDeviceID(ctx, m, req.DeviceID, req.DeviceName, req.Version, req.TillID, "", vouchRole(req.Role))
+	code, err := registerDeviceIDOpts(ctx, m, req.DeviceID, req.DeviceName, req.Version, req.TillID, "", vouchRole(req.Role), req.Recover)
 	if err != nil {
 		return Vouch{}, err
 	}
