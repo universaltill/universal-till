@@ -230,6 +230,19 @@ func TestFlagOffAdvertisesNoEpoch_7598(t *testing.T) {
 			}
 		}
 	}
+	// Flag off, the sales 200 is byte for byte what a 1.14.0 main till sent.
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, shop.server.URL+"/api/sync/sales", strings.NewReader("[]"))
+	req.Header.Set("Authorization", "Bearer "+a.bearer)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := shop.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if want := `{"data":{"applied":0,"quarantined":0,"skipped":0},"error":null}` + "\n"; string(raw) != want {
+		t.Errorf("flag off: sales 200 body = %q, want %q", raw, want)
+	}
 	_ = shop.main.d.Settings.Set(t.Context(), data.JournalEpochEnabledKey, "1")
 	for name, m := range map[string]map[string]any{"ping": pingData(), "sales": salesData()} {
 		if e, _ := m["journal_epoch"].(string); e == "" {

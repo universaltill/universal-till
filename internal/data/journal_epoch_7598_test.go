@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/universaltill/universal-till/internal/db"
 )
 
 // ut-docs#7598: ApplyMainJournalEpoch re-queues what a replica pushed after
@@ -161,5 +163,33 @@ func TestRequeueAndSeenEpochCommitTogether_7598(t *testing.T) {
 	}
 	if v := epochGetSetting(t, dbx, "sync.no_sale_push_cursor"); v != cur {
 		t.Fatalf("cursor changed to %q", v)
+	}
+}
+
+// A join snapshot's markers (db.JoinSnapshotPushedAt) are the main till's own
+// sales: no re-queue point reaches them, not even the no-activity cut minus
+// the skew, while this till's own pushes go again.
+func TestApplyMainJournalEpoch_KeepsJoinSnapshotMarkers_7598(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	epochAsReplica(t, dbx)
+	if _, err := dbx.d.DB.Exec(`INSERT INTO sales_pushed (sale_id, pushed_at) VALUES ('snap', ?)`, db.JoinSnapshotPushedAt); err != nil {
+		t.Fatal(err)
+	}
+	epochMark(t, dbx, "own", time.Now().Add(-90*24*time.Hour))
+	noActivity, err := time.Parse(time.RFC3339, JournalEpochCutNoActivity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	since := noActivity.Add(-JournalEpochRequeueSkew)
+	got, err := dbx.repo.ApplyMainJournalEpoch(context.Background(), "", "E1", &since)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Applied || got.Requeued != 1 {
+		t.Fatalf("got %+v, want applied with 1 requeued (the own sale)", got)
+	}
+	var left string
+	if err := dbx.d.DB.QueryRow(`SELECT sale_id FROM sales_pushed`).Scan(&left); err != nil || left != "snap" {
+		t.Fatalf("marker left = %q (%v), want the join snapshot's", left, err)
 	}
 }
