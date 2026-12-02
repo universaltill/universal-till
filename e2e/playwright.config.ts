@@ -150,10 +150,15 @@ export const CUTOUT_ONLY_SPECS = /photo-cutout-3127\.spec\.ts$/;
 // it gets its own server + project.
 export const NOTICES_ONLY_SPECS = /notices-5366\.spec\.ts$/;
 
+// ut-docs#6988 (Tester D1): the delivery board geometry spec needs a till with
+// delivery orders (run-till-delivery.sh, port 8108). Those show the delivery
+// strip on every screen of that till, so it gets its own server + project.
+export const DELIVERY_ONLY_SPECS = /delivery-board-geometry-6988\.spec\.ts$/;
+
 // Every spec set that needs its own till; the `default` project ignores all
 // of them (and playwright.webkit.config.ts reuses the list). Order is the
 // order the project used before it was extracted.
-export const EXCLUSIVE_SPECS = [AUTH_ONLY_SPECS, LAYOUT_ONLY_SPECS, TEMPLATES_ONLY_SPECS, TEMPLATES_SATELLITE_ONLY_SPECS, DIAGNOSTICS_ONLY_SPECS, RELEASE_NOTES_ONLY_SPECS, INCOMING_NOTES_ONLY_SPECS, CSP_ONLY_SPECS, CUTOUT_ONLY_SPECS, NOTICES_ONLY_SPECS];
+export const EXCLUSIVE_SPECS = [AUTH_ONLY_SPECS, LAYOUT_ONLY_SPECS, TEMPLATES_ONLY_SPECS, TEMPLATES_SATELLITE_ONLY_SPECS, DIAGNOSTICS_ONLY_SPECS, RELEASE_NOTES_ONLY_SPECS, INCOMING_NOTES_ONLY_SPECS, CSP_ONLY_SPECS, CUTOUT_ONLY_SPECS, NOTICES_ONLY_SPECS, DELIVERY_ONLY_SPECS];
 
 // ut-docs#2345: the `default` project's till is NOT in the `webServer`
 // list below. Its ~134 spec files run in parallel, and `internal/pos.Engine`
@@ -293,6 +298,13 @@ export default defineConfig<{}, WorkerOptions>({
       timeout: 120_000,
       reuseExistingServer: !process.env.CI,
     },
+    {
+      gracefulShutdown: TILL_SHUTDOWN,
+      command: 'bash ./run-till-delivery.sh',
+      url: 'http://127.0.0.1:8108/healthz',
+      timeout: 120_000,
+      reuseExistingServer: !process.env.CI,
+    },
   ],
   projects: [
     {
@@ -413,6 +425,17 @@ export default defineConfig<{}, WorkerOptions>({
       workers: STATIC_SERVER_WORKERS,
       use: {
         baseURL: 'http://127.0.0.1:8103',
+        trace: 'retain-on-failure',
+        screenshot: 'only-on-failure',
+        launchOptions,
+      },
+    },
+    {
+      name: 'delivery',
+      testMatch: DELIVERY_ONLY_SPECS,
+      workers: STATIC_SERVER_WORKERS,
+      use: {
+        baseURL: 'http://127.0.0.1:8108',
         trace: 'retain-on-failure',
         screenshot: 'only-on-failure',
         launchOptions,
