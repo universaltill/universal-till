@@ -623,6 +623,9 @@ var CoreSettings = []Entry{
 	// ut-docs#3115: Shop name, first in My shop (the template declares it
 	// right before the Currency card).
 	{Key: "settings-store-name", Icon: "store", Class: ClassEssential, Href: "#settings-store-name", LabelKey: "settings.store_name.title", Order: 2150, Group: "settings.cat.shop.label"},
+	// ut-docs#7720 (ADR-0238): Shop details (town or city, contact details,
+	// the share tick), right after Shop name.
+	{Key: "settings-shop-details", Icon: "store", Class: ClassEssential, Href: "#settings-shop-details", LabelKey: "settings.shop_details.title", Order: 2160, Group: "settings.cat.shop.label"},
 	{Key: "settings-currency", Icon: "banknote", Class: ClassEssential, Href: "#settings-currency", LabelKey: "settings.currency.title", Order: 2200, Group: "settings.cat.shop.label"},
 	{Key: "settings-language", Icon: "globe", Class: ClassEssential, Href: "#settings-language", LabelKey: "settings.language.title", Order: 2300, Group: "settings.cat.shop.label"},
 	// ut-docs#3086: Languages shown to staff, right after the Language card.

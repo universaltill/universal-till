@@ -879,8 +879,14 @@ var RestoreKeepsLivePrefixes = append(append([]string(nil), TillCloudIdentityPre
 // log's seqs may go backwards from what the additional tills already hold,
 // so the main till mints a new epoch on its next feed request or
 // maintenance tick and every additional till re-syncs by state.
+//
+// ut-docs#7598 (ADR-0239): the main till's journal epoch and cut
+// (data.JournalEpochKey, data.JournalEpochCutKey, spelled out: this package
+// cannot import data) are dropped; the boot number jump writes new ones.
+// data.JournalEpochEnabledKey is not: it stays the backup's value.
 var RestoreDropKeys = []string{"cloudsync.snapshot_hash", "cloudsync.order_tracking_hash",
 	"backup.last_copied_at", "backup.copy_reminder_since", "sales_mirror.epoch",
+	"sync.journal_epoch", "sync.journal_epoch_cut",
 	// ut-docs#5066: the off-site backup's per-till state (data.OffsiteBackup*
 	// keys, spelled out: this package cannot import data). Dropped like the
 	// copy reminder: an old backup's dates and a pending upload id mean

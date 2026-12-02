@@ -17,6 +17,7 @@ import (
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/plugins"
+	"github.com/universaltill/universal-till/internal/shopdetails"
 	"github.com/universaltill/universal-till/internal/taxrate"
 )
 
@@ -413,6 +414,12 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		if errKey == keyCloudExpired {
 			errStep = 1 // the pairing is gone: start over
 		}
+		if errKey == keyCityRequired || errKey == keyCityInvalid {
+			errStep = 2 // ut-docs#7717: the town or city sits under the country tiles
+		}
+		if strings.HasPrefix(errKey, keyDetailsErrPrefix) {
+			errStep = 9 // ut-docs#7720: the shop-details step
+		}
 		if errKey == "setup.error.save_failed" {
 			errStep = 7 // ut-docs#6929: retry in place, next to "Start selling"
 		}
@@ -453,7 +460,27 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			if errKey != keyTillNameRequired && errKey != keyNameInvalidCharacters && errKey != keyTillNameTooLong {
 				data["tillName"] = strings.TrimSpace(r.PostFormValue("till_name"))
 			}
+			// ut-docs#7717/#7720: the typed city and details are kept on
+			// every re-render (UX: the operator never retypes them).
+			data["city"] = strings.TrimSpace(r.PostFormValue("city"))
+			det := setupDetailsFromForm(r)
+			data["details"] = detailsView(det)
+			if r.PostFormValue("share_details_shown") == "1" {
+				data["shareChecked"] = r.PostFormValue("share_details") == shopdetails.SharingOn
+			}
+			if errStep == 9 {
+				if _, f, _ := shopdetails.Normalize(det); f != "" {
+					data["detailsErrField"] = f
+				}
+			}
 		}
+		if _, ok := data["shareChecked"]; !ok {
+			data["shareChecked"] = true // ADR-0238 d2: ticked by default
+		}
+		if _, ok := data["details"]; !ok {
+			data["details"] = detailsView(shopdetails.Details{})
+		}
+		data["detailFields"] = detailFieldSpecs()
 		// ut-docs#3872: plugin panels for setup.wizard.steps, asked in
 		// parallel within the 2 s slot budget; "" when none answers.
 		data["pluginSlot"] = renderSetupSlot(r, d, httpx.RequestLocale(r))
@@ -641,6 +668,21 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			renderWizard(w, r, tillNameErrKey(tillNameErr), "")
 			return
 		}
+		// ut-docs#7717 (ADR-0238 d1): the town or city is required on step 2,
+		// except for a cloud-paired shop whose country came from my. (step 2
+		// is skipped there; the "Name your shop" gate asks later).
+		city, cityErrKey := setupCity(r.PostFormValue("city"), cloudHeld != nil && cloudSkipsCountry(r, d, cloudHeld))
+		if cityErrKey != "" {
+			renderWizard(w, r, cityErrKey, "")
+			return
+		}
+		// ut-docs#7720 (ADR-0238 d2): the optional details step. Skipped (its
+		// fieldset disabled, nothing posted) or left empty records nothing.
+		details, sharing, detailsErrKey := setupDetails(r)
+		if detailsErrKey != "" {
+			renderWizard(w, r, detailsErrKey, "")
+			return
+		}
 
 		// ut-docs#6929: a persist failure re-renders the wizard banner on the
 		// "Start selling" step (retry in place; NeedsFirstBoot stays true until a
@@ -745,6 +787,18 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			failSetup("till.name", err)
 			return
 		}
+		if city != "" {
+			if err := d.Settings.Set(r.Context(), shopdetails.KeyCity, city); err != nil {
+				failSetup("store.city", err)
+				return
+			}
+		}
+		if sharing != "" {
+			if err := d.Settings.SetMany(r.Context(), shopDetailsSettings(details, sharing, time.Now())); err != nil {
+				failSetup("shop details", err)
+				return
+			}
+		}
 		// Shop type (ut-docs#539, ADR-0026). On the cloud path applyCloudShop
 		// already replaced the posted value with the cloud's (ADR-0171 §4).
 		if err := saveSetupShopType(r.Context(), d, r.Form.Get("shop_type")); err != nil {
@@ -754,6 +808,18 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		if err := d.Settings.Set(r.Context(), "setup.completed", "true"); err != nil {
 			failSetup("setup.completed", err)
 			return
+		}
+		// ut-docs#7720: when setup finished; the one shop-details reminder
+		// waits a day after it (best effort: a missing value only lets the
+		// reminder show sooner).
+		if err := d.Settings.Set(r.Context(), keySetupCompletedAt, time.Now().UTC().Format(time.RFC3339)); err != nil {
+			logging.L().Warnf("setup wizard: remember when setup finished: %v", err)
+		}
+		// ADR-0238 d4 (legal #7716 H1): the last screen showed notice v3 and
+		// this is its Finish, so record it before anything below (the
+		// base-plugin install's lazy register) can contact the cloud.
+		if err := enroll.MarkNoticeShown(r.Context(), d.Settings, time.Now()); err != nil {
+			logging.L().Errorf("setup wizard: remember that the registration notice was shown: %v", err)
 		}
 
 		// A fresh till needs a real usable register the moment onboarding
@@ -784,6 +850,11 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		now := time.Now().UTC().Format(time.RFC3339)
 		_ = posRepo.InsertAudit(r.Context(), nil, adminID, "user", adminID, "first_boot_setup",
 			map[string]string{"via": "wizard", "country": st.Country, "currency": st.Currency}, now, "")
+		if sharing != "" {
+			// ADR-0238 d2: the till-side sharing record, field names only.
+			_ = posRepo.InsertAudit(r.Context(), nil, adminID, "settings", shopdetails.KeySharing, auditShopDetailsSharing,
+				shopDetailsAuditPayload(details, sharing), now, "")
+		}
 		setSessionCookie(w, token, int(auth.SessionTTL.Seconds()))
 
 		if cloudHeld == nil {
