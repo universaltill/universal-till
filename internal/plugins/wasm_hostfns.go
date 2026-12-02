@@ -230,6 +230,7 @@ func instantiateHostModule(ctx context.Context, rt wazero.Runtime) error {
 		NewFunctionBuilder().WithFunc(hostImportFileSize).Export("import_file_size").
 		NewFunctionBuilder().WithFunc(hostImportFileRead).Export("import_file_read").
 		NewFunctionBuilder().WithFunc(hostImportFileClose).Export("import_file_close").
+		NewFunctionBuilder().WithFunc(hostImportFileOpenMember).Export("import_file_open_member").
 		NewFunctionBuilder().WithFunc(hostImportRowsSubmit).Export("import_rows_submit").
 		NewFunctionBuilder().WithFunc(hostUploadOpen).Export("upload_open").
 		NewFunctionBuilder().WithFunc(hostUploadRead).Export("upload_read").
@@ -258,6 +259,7 @@ func instantiateHostModule(ctx context.Context, rt wazero.Runtime) error {
 		NewFunctionBuilder().WithFunc(hostDeviceTimezoneGet).Export("device_timezone_get").
 		NewFunctionBuilder().WithFunc(hostPaymentProviderCall).Export("payment_provider_call").
 		NewFunctionBuilder().WithFunc(hostTapToPayRequest).Export("tap_to_pay_request").
+		NewFunctionBuilder().WithFunc(hostDeviceCall).Export("device_call").
 		NewFunctionBuilder().WithFunc(hostDBExec).Export("db_exec").
 		NewFunctionBuilder().WithFunc(hostDBQuery).Export("db_query").
 		NewFunctionBuilder().WithFunc(hostDBError).Export("db_error").

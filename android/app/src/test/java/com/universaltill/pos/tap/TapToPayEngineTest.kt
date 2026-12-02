@@ -366,6 +366,25 @@ class TapToPayEngineTest {
         return r
     }
 
+    @Test fun setupDetailedPassesReaderDetailOnConnectFailure() {
+        reader.connectError = "reader_error"
+        reader.lastConnectDetail = "stripe TAP_TO_PAY_INSECURE_ENVIRONMENT"
+        var got: Pair<String?, String?>? = null
+        engine.setupDetailed { r, d -> got = r to d }
+        assertEquals("not_ready", got?.first)
+        assertEquals("stripe TAP_TO_PAY_INSECURE_ENVIRONMENT", got?.second)
+    }
+
+    @Test fun setupDetailedNoDetailOnLocationDenied() {
+        probe.facts = readyFacts().copy(locationPermission = false)
+        ui.permissionAnswer = false
+        reader.lastConnectDetail = "stripe STALE"
+        var got: Pair<String?, String?>? = null
+        engine.setupDetailed { r, d -> got = r to d }
+        assertEquals("location_denied", got?.first)
+        assertNull(got?.second)
+    }
+
     @Test fun setupWarmsTheReaderAndReportsReady() {
         assertEquals(listOf<String?>(null), setup())
         assertFalse(engine.isPreparing)

@@ -141,6 +141,7 @@ func cloudSaveRole(ctx context.Context, d *common.Deps, r cloudsync.RoleDirectiv
 	if err := tx.Commit(); err != nil {
 		return "", err
 	}
+	d.NudgeUserChange(ctx) // after the commit only (ut-docs#2758)
 	logging.L().Infof("cloudsync: save_role applied to role %s (%d grants)", r.Role, len(after))
 	return result, nil
 }
@@ -203,6 +204,7 @@ func cloudDeleteRole(ctx context.Context, d *common.Deps, r cloudsync.RoleDirect
 	if err := tx.Commit(); err != nil {
 		return "", err
 	}
+	d.NudgeUserChange(ctx) // after the commit only (ut-docs#2758)
 	logging.L().Infof("cloudsync: delete_role applied to role %s", r.Role)
 	return "deleted role " + label, nil
 }

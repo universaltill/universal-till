@@ -19,10 +19,10 @@ TILL_PORT="${NOTICES_TILL_PORT:-8103}"
 FAKE_PORT="${NOTICES_FAKE_PORT:-8104}"
 FIXTURE="${NOTICES_FIXTURE:-}"
 FAKE_PID=""
-TILL_PID=""
 cleanup() {
-  if [ -n "$TILL_PID" ]; then kill "$TILL_PID" 2>/dev/null || true; fi
-  if [ -n "$FAKE_PID" ]; then kill "$FAKE_PID" 2>/dev/null || true; fi
+  # Waited for too: the fake may still read $DATA_DIR. The till itself is stopped
+  # and waited for by ut_e2e_serve before this trap runs (ut-docs#7498).
+  if [ -n "$FAKE_PID" ]; then kill "$FAKE_PID" 2>/dev/null || true; wait "$FAKE_PID" 2>/dev/null || true; fi
   rm -rf "$DATA_DIR"
 }
 trap cleanup EXIT
@@ -47,6 +47,6 @@ go run ./e2e/seed_demo
 BIN="$DATA_DIR/.ut-e2e-notices-bin"
 go build -o "$BIN" "$ROOT"
 cd "$DATA_DIR"
-"$BIN" &
-TILL_PID=$!
-wait "$TILL_PID"
+# shellcheck source=e2e/run-till-lib.sh
+source "$ROOT/e2e/run-till-lib.sh"
+ut_e2e_serve "$BIN"

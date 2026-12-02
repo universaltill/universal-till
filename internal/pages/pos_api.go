@@ -26,6 +26,7 @@ import (
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/fiscal"
+	"github.com/universaltill/universal-till/internal/fiscal/signingdevice"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/money"
@@ -197,6 +198,15 @@ func (e *fiscalTSEFailingError) Error() string {
 	return "fiscal gate: fiscal-signing device is failing and no owner override is active"
 }
 
+// fiscalDeviceBusyError signals that the hardware signing card is held by an
+// export or admin action. It surfaces as the in-place tender toast with
+// fiscal.device.blocked.export_running and offers no override.
+type fiscalDeviceBusyError struct{}
+
+func (e *fiscalDeviceBusyError) Error() string {
+	return "fiscal gate: the signing device is busy with an export or admin action"
+}
+
 // fiscalSettingsReader resolves the settings source the gate reads —
 // d.Settings when wired (production), a repo over d.Db otherwise (bare-Deps
 // tests). Never reads d.Engine/d.KioskEngine (ADR-0020 kiosk isolation).
@@ -242,6 +252,11 @@ func enforceFiscalGate(ctx context.Context, d *common.Deps) (fiscal.Gate, error)
 	gate, err := evaluateFiscalGate(ctx, d)
 	if err != nil {
 		return gate, err
+	}
+	// An export or other admin action holds the signing card: refuse before
+	// tender. No override: it ends by itself (design 1.1).
+	if signingdevice.Default().Blocker() != "" {
+		return gate, &fiscalDeviceBusyError{}
 	}
 	switch gate.Decision {
 	case fiscal.BlockedNeverConfigured:
@@ -422,6 +437,20 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	coverage.Payments = payments
 	if err := pos.CheckPaymentCoverage(coverage); err != nil {
 		return "", err
+	}
+	// ut-docs#7590 (dark flag payments.refuse_noncash_overtender): a card or
+	// other non-cash leg may not exceed what is still due, so a reader is
+	// never asked to charge more than the sale. Cash gives change and is
+	// exempt; an unreadable cash-method list refuses (server error).
+	if shopFlagOn(ctx, d, refuseNonCashOvertenderKey) {
+		cashIDs, err := data.NewPOSRepo(d.Db).CashMethodIDs(ctx)
+		if err != nil {
+			return "", err
+		}
+		// Only the fiscal device nets change out of what it is asked to take.
+		if err := pos.CheckNonCashOvertender(coverage, cashIDs, map[string]bool{fiscal.MethodKeyOKC: true}); err != nil {
+			return "", err
+		}
 	}
 
 	// ut-docs#6795: refused before any reader, fiscal start or authorize:
@@ -1283,6 +1312,8 @@ func classifyTenderError(err error) string {
 		return "pos.toast.insufficient_stock"
 	case strings.Contains(err.Error(), "do not cover total"):
 		return "pos.toast.payment_insufficient"
+	case errors.Is(err, pos.ErrNonCashOvertender):
+		return "pos.toast.noncash_overtender"
 	// Tracked voucher redemption failures (ut-docs#1008): matched with
 	// errors.Is against the exported sentinels, not by message substring
 	// (review minor F9) — CompleteSale returns the repo's wrapped error
@@ -2829,6 +2860,14 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 		// payment, sale row or fiscal call. Equal or lower is accepted.
 		// One read (ut-docs#6858): the gate and the audit `from` use the
 		// same value.
+		// ut-docs#7594: a negative discount would add money to the sale (and
+		// slips past the gate below, which only compares upward).
+		if in.Discount < 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"data": nil, "error": map[string]string{
+				"code": "bad_request", "message": httpx.T(httpx.ResolveLocale(w, r), "pos.error.discount_negative"),
+			}})
+			return
+		}
 		engineDiscount := d.Engine.SaleDiscount().Minor()
 		if in.Discount > engineDiscount && !canPerform(d, r, "price_override") {
 			writeForbiddenJSON(w, httpx.ResolveLocale(w, r), "pos.error.discount_not_permitted")
@@ -3183,10 +3222,18 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				http.Error(w, "invalid voucher id", http.StatusBadRequest)
 				return
 			}
+			// PAY-4 (ut-docs#7418): one shop currency. A leg naming another is
+			// refused; an empty or same-currency (any case) one is stored as
+			// the shop's.
+			shopCur := d.CurrentState().Currency
+			if cur := strings.ToUpper(strings.TrimSpace(p.Currency)); cur != "" && cur != strings.ToUpper(shopCur) {
+				http.Error(w, "invalid payment currency", http.StatusBadRequest)
+				return
+			}
 			payments = append(payments, pos.PaymentInput{
 				MethodID:    p.Method,
 				Amount:      money.FromMinor(p.Amount),
-				Currency:    p.Currency,
+				Currency:    shopCur,
 				Reference:   p.Reference,
 				ChangeGiven: money.FromMinor(p.Change),
 				TipAmount:   money.FromMinor(p.Tip),
@@ -3342,7 +3389,29 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 		// regardless of any article discount (ut-docs#1008), so what's
 		// demanded here and what CompleteSale enforces agree.
 		total = total.Add(voucherIssueTotal)
-		if len(payments) == 0 {
+		// ut-docs#7592: a 0.00 basket completes with no payment leg (flag
+		// pos.zero_total_completes, main/standalone till only). Legs asking
+		// for nothing are dropped; a positive leg stays and is judged as
+		// today. A typed tip has nothing to ride on at 0.00: refused.
+		zeroTotalPath := false
+		if total.IsZero() && zeroTotalSaleEnabled(r.Context(), d) {
+			if formTipLeg >= 0 && formTipMinor > 0 {
+				http.Error(w, "invalid tip amount", http.StatusBadRequest)
+				return
+			}
+			kept := payments[:0]
+			for _, p := range payments {
+				if p.Amount.IsPositive() {
+					kept = append(kept, p)
+				}
+			}
+			payments = kept
+			if len(payments) == 0 {
+				formTipLeg = -1
+				zeroTotalPath = true
+			}
+		}
+		if len(payments) == 0 && !zeroTotalPath {
 			payments = append(payments, pos.PaymentInput{
 				MethodID: "cash",
 				Amount:   total,
@@ -3480,6 +3549,22 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 		// pay-at-counter order, ut-docs#4705) first; the receipt screen's
 		// Print button hands it back so a manual print matches auto-print.
 		customerLocale := d.Engine.CustomerLocale()
+		// ut-docs#7592 G2: a no-payment 0.00 sale may only record no tax —
+		// a sale that still carries VAT is refused (nothing recorded).
+		if zeroTotalPath {
+			if zt, ztErr := pos.SaleTaxTotal(saleInput); ztErr != nil || !zt.IsZero() {
+				log.Printf("tender refused: zero-total sale carries tax (%v, err %v)", zt, ztErr)
+				locale := httpx.ResolveLocale(w, r)
+				b := d.Engine.Basket()
+				b.ToastMessage = httpx.T(locale, "pos.toast.zero_total_with_tax")
+				b.ToastLevel = "error"
+				basketView, _ := ui.NewBasketView(httpx.FuncsFor(locale))
+				w.Header().Set("Content-Type", "text/html")
+				w.WriteHeader(http.StatusOK)
+				_ = basketView.Render(w, b)
+				return
+			}
+		}
 		saleID, err := completeTender(r.Context(), d, d.Engine, repo, saleInput, payments, getSessionUserID(r), kitchenDeltaFilter(goodsLines))
 		if err != nil {
 			// ut-docs#6566: a reader choice refused before any money moved
@@ -3609,10 +3694,14 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 			var fiscalNC *fiscalNeverConfiguredError
 			var fiscalTF *fiscalTSEFailingError
 			var cannotSign *fiscalCannotSignError
-			if errors.As(err, &fiscalNC) || errors.As(err, &fiscalTF) || errors.As(err, &cannotSign) {
+			var fiscalBusy *fiscalDeviceBusyError
+			if errors.As(err, &fiscalNC) || errors.As(err, &fiscalTF) || errors.As(err, &cannotSign) || errors.As(err, &fiscalBusy) {
 				msgKey := "pos.toast.fiscal_never_configured"
 				if errors.As(err, &fiscalTF) {
 					msgKey = "pos.toast.fiscal_tse_failing"
+				}
+				if errors.As(err, &fiscalBusy) {
+					msgKey = "fiscal.device.blocked.export_running"
 				}
 				// ADR-0136 (ut-docs#3309): the signer refused THIS sale's
 				// data — same in-place toast, basket kept, no sale row; the
@@ -4067,6 +4156,9 @@ type receiptTSEView struct {
 	LogTime            string
 	Signature          string
 	SignatureAlgorithm string
+	// Simulator is true only for a dev-build simulator card (never in a
+	// release build): the receipt then says it is a test signature.
+	Simulator bool
 }
 
 // receiptFiscalView is the template's view of the signer's contract 1.10.0
@@ -4272,6 +4364,7 @@ func renderReceipt(funcs template.FuncMap, receiptNo string, lines []pos.SaleLin
 			LogTime:            tseSignature.LogTime,
 			Signature:          tseSignature.Signature,
 			SignatureAlgorithm: tseSignature.SignatureAlgorithm,
+			Simulator:          isSimulatorSerial(tseSignature.SerialNumber),
 		}
 	}
 	// ut-docs#2880: the signer's receipt object (contract 1.10.0), when any —

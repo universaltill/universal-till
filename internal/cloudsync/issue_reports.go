@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/data"
@@ -191,9 +192,9 @@ func uploadPendingIssueReports(ctx context.Context, cfg *config.Config, db *sql.
 // everything else in this file: any failure logs a warning and returns, and
 // /my-reports simply keeps showing the last-known statuses (offline-first —
 // the page itself never touches the network).
-func pullIssueReportStatuses(ctx context.Context, cfg *config.Config, db *sql.DB) {
+func pullIssueReportStatuses(ctx context.Context, cfg *config.Config, db *sql.DB) bool {
 	if !enroll.HasCredentials(cfg) {
-		return // not registered — nothing to pull
+		return false // not registered — nothing to pull
 	}
 
 	// The cloud endpoint now caps a single response and reports the store's
@@ -212,15 +213,46 @@ func pullIssueReportStatuses(ctx context.Context, cfg *config.Config, db *sql.DB
 	for page := 0; page < pullStatusMaxPages; page++ {
 		fetched, total, err := pullIssueReportStatusesPage(ctx, cfg, db, pullStatusPageLimit, offset)
 		if err != nil {
-			return // already logged inside pullIssueReportStatusesPage
+			return false // already logged inside pullIssueReportStatusesPage
 		}
 		offset += fetched
 		if offset >= total {
-			return // covered every row the cloud reported — no more pages
+			return true // covered every row the cloud reported — no more pages
 		}
 		if page == pullStatusMaxPages-1 {
 			logging.L().Warnf("cloudsync: issue-report status pull hit the %d-page safety cap (%d/%d reports applied this tick) — status refresh incomplete, will continue next tick", pullStatusMaxPages, offset, total)
 		}
+	}
+	return false
+}
+
+// issueStatusSweptKey records the last status pull that completed (RFC 3339).
+const issueStatusSweptKey = "cloudsync.issue_status_swept_at"
+
+// issueStatusSweepEvery is the safety-net pull when no report is open: it
+// catches a staff "restore" of a report the cloud had discarded.
+const issueStatusSweepEvery = 24 * time.Hour
+
+// issueStatusPullDue says whether this POST tick should pull report statuses
+// (ut-docs#7617): while any retained report is still open, or once a day.
+// A read error pulls (the old behaviour) rather than silently stopping.
+func issueStatusPullDue(ctx context.Context, db *sql.DB, settings *data.SettingsRepo, now time.Time) bool {
+	open, err := data.NewIssueReportsRepo(db).HasOpen(ctx)
+	if err != nil || open {
+		return true
+	}
+	v, ok, err := settings.Get(ctx, issueStatusSweptKey)
+	if err != nil || !ok {
+		return true
+	}
+	at, perr := time.Parse(time.RFC3339, strings.TrimSpace(v))
+	return perr != nil || now.Sub(at) >= issueStatusSweepEvery
+}
+
+// markIssueStatusSwept records a completed pull for the daily sweep.
+func markIssueStatusSwept(ctx context.Context, settings *data.SettingsRepo, now time.Time) {
+	if err := settings.Set(ctx, issueStatusSweptKey, now.UTC().Format(time.RFC3339)); err != nil {
+		logging.L().Warnf("cloudsync: issue-report sweep time not recorded: %v", err)
 	}
 }
 

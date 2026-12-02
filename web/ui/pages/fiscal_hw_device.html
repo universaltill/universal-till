@@ -1,0 +1,71 @@
+{{ define "content" }}
+<div class="fiscal-hw">
+<div class="page-head">
+  <h1>{{ T "fiscal.device.title" }} {{ helpLink "hardware-tse" }}</h1>
+</div>
+{{ if .msgKey }}<p class="login-ok">{{ T .msgKey }}</p>{{ end }}
+
+<div class="card">
+  {{ if not .active }}
+  <span class="chip tone-info" role="status"><strong>{{ T "fiscal.device.state.off" }}</strong></span>
+  <p class="muted">{{ T "fiscal.device.state.off.means" }}</p>
+  <p><a class="btn secondary" href="/ui/settings/fiscal-provider">{{ T "settings.fiscal_provider.choose" }}</a></p>
+  {{ else }}
+  <div class="fiscal-hw-state">
+    {{ if eq .state "off" }}<span class="chip tone-info" role="status"><strong>{{ T "fiscal.device.state.off" }}</strong></span><p class="muted">{{ T "fiscal.device.state.off.means" }}</p>
+    {{ else if eq .state "no_card" }}<span class="chip tone-stop" role="status"><strong>{{ T "fiscal.device.state.no_card" }}</strong></span><p class="muted">{{ T "fiscal.device.state.no_card.means" }}</p>
+    {{ else if eq .state "card_removed" }}<span class="chip tone-stop" role="status"><strong>{{ T "fiscal.device.state.card_removed" }}</strong></span><p class="muted">{{ T "fiscal.device.state.card_removed.means" }}</p>
+    {{ else if eq .state "needs_setup" }}<span class="chip tone-warn" role="status"><strong>{{ T "fiscal.device.state.needs_setup" }}</strong></span><p class="muted">{{ T "fiscal.device.state.needs_setup.means" }}</p>
+    {{ else if eq .state "pin_locked" }}<span class="chip tone-stop" role="status"><strong>{{ T "fiscal.device.state.pin_locked" }}</strong></span><p class="muted">{{ T "fiscal.device.state.pin_locked.means" }}</p>
+    {{ else if eq .state "logging_locked" }}<span class="chip tone-stop" role="status"><strong>{{ T "fiscal.device.state.logging_locked" }}</strong></span><p class="muted">{{ T "fiscal.device.state.logging_locked.means" }}</p>
+    {{ else if eq .state "full" }}<span class="chip tone-stop" role="status"><strong>{{ T "fiscal.device.state.full" }}</strong></span><p class="muted">{{ T "fiscal.device.state.full.means" }}</p>
+    {{ else if eq .state "cert_expired" }}<span class="chip tone-stop" role="status"><strong>{{ T "fiscal.device.state.cert_expired" }}</strong></span><p class="muted">{{ T "fiscal.device.state.cert_expired.means" }}</p>
+    {{ else if eq .state "clock" }}<span class="chip tone-stop" role="status"><strong>{{ T "fiscal.device.state.clock" }}</strong></span><p class="muted">{{ T "fiscal.device.state.clock.means" }}</p>
+    {{ else if eq .state "self_test_failed" }}<span class="chip tone-stop" role="status"><strong>{{ T "fiscal.device.state.self_test_failed" }}</strong></span><p class="muted">{{ T "fiscal.device.state.self_test_failed.means" }}</p>
+    {{ else if eq .state "io_blocked" }}<span class="chip tone-stop" role="status"><strong>{{ T "fiscal.device.state.io_blocked" }}</strong></span><p class="muted">{{ T "fiscal.device.state.io_blocked.means" }}</p>
+    {{ else if eq .state "in_use" }}<span class="chip tone-stop" role="status"><strong>{{ T "fiscal.device.state.in_use" }}</strong></span><p class="muted">{{ T "fiscal.device.state.in_use.means" }}</p>
+    {{ else if eq .state "export_running" }}<span class="chip tone-info" role="status"><strong>{{ T "fiscal.device.state.export_running" }}</strong></span><p class="muted">{{ T "fiscal.device.state.export_running.means" }}</p>
+    {{ else if eq .state "ready" }}<span class="chip tone-ok" role="status"><strong>{{ T "fiscal.device.state.ready" }}</strong></span><p class="muted">{{ T "fiscal.device.state.ready.means" }}</p>
+    {{ end }}
+  </div>
+  {{ if .simulator }}<p><span class="chip tone-warn" role="status"><strong>{{ T "receipt.fiscal.tse.simulator" }}</strong></span></p>{{ end }}
+  {{ if .shadowUnsigned }}<p class="muted" role="status">{{ T "fiscal.device.shadow.unsigned_until_setup" }}</p>{{ end }}
+  {{ if .warnNearlyFull }}<p class="muted">{{ TM "fiscal.device.warn.nearly_full" "percent" .nearlyFullPercent }}</p>{{ end }}
+  {{ if .warnCert }}<p class="muted">{{ TM "fiscal.device.warn.cert_expiring" "days" .certDays }}</p>{{ end }}
+  {{ if .warnExport }}<p class="muted">{{ if .exportNever }}{{ T "fiscal.device.warn.export_never" }}{{ else }}{{ TM "fiscal.device.warn.export_stale" "days" .exportDays }}{{ end }}</p>{{ end }}
+  {{ if .warnOffline }}<p class="muted">{{ T "fiscal.device.warn.offline_unconfirmed" }}</p>{{ end }}
+  <table class="table">
+    <tbody>
+      <tr><th>{{ T "fiscal.device.field.serial" }}</th><td>{{ if .serial }}<span style="font-family:monospace">{{ .serial }}</span>{{ else }}{{ T "fiscal.device.facts.none" }}{{ end }}</td></tr>
+      <tr><th>{{ T "fiscal.device.field.client_id" }}</th><td>{{ if .clientID }}<span style="font-family:monospace">{{ .clientID }}</span>{{ else }}{{ T "fiscal.device.facts.none" }}{{ end }}</td></tr>
+      <tr><th>{{ T "fiscal.device.field.storage" }}</th><td>{{ if .hasStorage }}{{ TM "fiscal.device.facts.storage_value" "used" .storageUsed "total" .storageTot }}{{ else }}{{ T "fiscal.device.facts.none" }}{{ end }}</td></tr>
+      <tr><th>{{ T "fiscal.device.field.cert_end" }}</th><td>{{ if .certEnd }}{{ .certEnd }}{{ else }}{{ T "fiscal.device.capability.not_confirmed" }}{{ end }}</td></tr>
+      <tr><th>{{ T "fiscal.device.field.last_export" }}</th><td>{{ if .lastExport }}{{ .lastExport }}{{ else }}{{ T "fiscal.device.facts.no_export" }}{{ end }}</td></tr>
+      <tr><th>{{ T "fiscal.device.field.last_time_sync" }}</th><td>{{ if .lastSync }}{{ .lastSync }}{{ else }}{{ T "fiscal.device.facts.none" }}{{ end }}</td></tr>
+      <tr><th>{{ T "fiscal.device.capability.offline_signing" }}</th><td>{{ if .canSign }}&#10003;{{ else }}{{ T "fiscal.device.capability.not_confirmed" }}{{ end }}</td></tr>
+    </tbody>
+  </table>
+  <div style="display:flex; gap:.5rem; flex-wrap:wrap">
+      {{ if .macPermission }}<span class="btn secondary" aria-disabled="true">{{ T "fiscal.device.fix.mac_permission" }}</span> {{ helpLink "hardware-tse-mac" }}
+      {{ else if eq .state "no_card" }}<span class="btn secondary" aria-disabled="true">{{ T "fiscal.device.fix.plug_in" }}</span>
+      {{ else if eq .state "card_removed" }}<span class="btn secondary" aria-disabled="true">{{ T "fiscal.device.fix.replug" }}</span>
+      {{ else if eq .state "needs_setup" }}{{ if .owner }}<a class="btn primary" href="/ui/fiscal/device/setup">{{ T "fiscal.device.fix.run_setup" }}</a>{{ end }}
+      {{ else if eq .state "pin_locked" }}{{ if .owner }}<a class="btn primary" href="/ui/fiscal/device/unblock">{{ T "fiscal.device.fix.unblock_pin" }}</a>{{ end }}
+      {{ else if eq .state "logging_locked" }}<span class="btn secondary" aria-disabled="true">{{ T "fiscal.device.fix.replace_card" }}</span>
+      {{ else if eq .state "full" }}{{ if .owner }}<a class="btn primary" hx-boost="false" href="/ui/fiscal/device/export">{{ T "fiscal.device.fix.export_now" }}</a>{{ end }}
+      {{ else if eq .state "cert_expired" }}<span class="btn secondary" aria-disabled="true">{{ T "fiscal.device.fix.replace_card" }}</span>
+      {{ else if eq .state "clock" }}<span class="btn secondary" aria-disabled="true">{{ T "fiscal.device.fix.check_clock" }}</span>
+      {{ else if eq .state "io_blocked" }}<span class="btn secondary" aria-disabled="true">{{ T "fiscal.device.fix.replug" }}</span>
+      {{ else if eq .state "in_use" }}<span class="btn secondary" aria-disabled="true">{{ T "fiscal.device.fix.close_other_app" }}</span>
+      {{ else if eq .state "self_test_failed" }}<span class="btn secondary" aria-disabled="true">{{ T "fiscal.device.fix.replace_card" }}</span>
+      {{ end }}
+    {{ if .owner }}
+    <a class="btn secondary" hx-boost="false" href="/ui/fiscal/device/export">{{ T "fiscal.device.actions.export" }}</a>
+    {{ end }}
+    <form method="post" action="/api/fiscal/device/check"><button type="submit" class="btn secondary">{{ T "fiscal.device.actions.check_again" }}</button></form>
+  </div>
+  <p class="muted">{{ T "settings.fiscal_provider.shadow_notice" }}</p>
+  {{ end }}
+</div>
+</div>
+{{ end }}

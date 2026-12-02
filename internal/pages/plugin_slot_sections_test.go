@@ -154,7 +154,7 @@ func TestSettingsPage_PluginEntriesAreOwnSections_3946(t *testing.T) {
 		if !strings.Contains(body[card:], `hx-get="/ui/slot/settings.sections/`+want.entry+`" hx-trigger="intersect once"`) {
 			t.Errorf("%s does not lazily load only its own entry", key)
 		}
-		if !strings.Contains(body, `<li data-key="`+key+`" data-group="Plugins" data-cat="plugins">`+want.label+`</li>`) {
+		if !strings.Contains(body, `<li data-key="`+key+`" data-group="Plugins" data-cat="plugins" data-icon="puzzle">`+want.label+`</li>`) {
 			t.Errorf("%s has no switcher row in the Plugins group", key)
 		}
 	}

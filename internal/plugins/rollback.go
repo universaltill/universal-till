@@ -316,6 +316,11 @@ func (rm *RollbackManager) rollback(ctx context.Context, pluginID, targetVersion
 		return fmt.Errorf("rollback to %s rejected: %w", targetVersion, err)
 	}
 
+	// Same for a page entry's config.overlay_only (ut-docs#7487).
+	if err := validatePageEntryOverlayOnly(manifest.Entries); err != nil {
+		return fmt.Errorf("rollback to %s rejected: %w", targetVersion, err)
+	}
+
 	// Same for a button's opens_view (ut-docs#3699).
 	if err := validateButtonOpensView(manifest.Entries); err != nil {
 		return fmt.Errorf("rollback to %s rejected: %w", targetVersion, err)

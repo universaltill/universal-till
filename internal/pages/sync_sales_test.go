@@ -862,6 +862,10 @@ func pushSettleHarness(t *testing.T, now time.Time) (primaryDp, replicaDp *commo
 	server := httptest.NewServer(primaryMux)
 	t.Cleanup(server.Close)
 	_, rdp := newSyncSalesTestDeps(t)
+	// A real replica has a sync.primary_url; the push steps check it (ut-docs#5922).
+	if err := rdp.Settings.Set(ctx, "sync.primary_url", server.URL); err != nil {
+		t.Fatal(err)
+	}
 	prev := salesPushNow
 	salesPushNow = func() time.Time { return now }
 	t.Cleanup(func() { salesPushNow = prev })
@@ -1084,5 +1088,22 @@ VALUES('sale-j2067', 'R-J2067', 'completed', 'sale', 'GBP', 100, 0, 20, 120, ?, 
 	}
 	if strings.Contains(string(rawNone), `"register_id"`) {
 		t.Fatalf("expected register_id omitted for a sale with none, got %s", rawNone)
+	}
+}
+
+// ut-docs#7594 pin: the tender-time negative-discount refusal lives in
+// CheckPaymentCoverage only; a journaled sale (already recorded on the
+// replica) carrying one still applies, never quarantined by the new check.
+func TestJournalReplay_NegativeDiscountSaleStillApplies(t *testing.T) {
+	_, dp := newSyncSalesTestDeps(t)
+	ctx := context.Background()
+	j := seedJournalSale("remote-neg-disc", "T2-R777", "sale", "", "itm1", 1, 100)
+	j.Sale.DiscountTotal = -500
+	applied, _, err := applyJournal(ctx, dp, "till-1", j)
+	if err != nil || !applied {
+		t.Fatalf("a journaled sale with a negative discount must still apply: applied=%v err=%v", applied, err)
+	}
+	if exists, err := data.NewPOSRepo(dp.Db).SaleExists(ctx, "remote-neg-disc"); err != nil || !exists {
+		t.Fatalf("sale must exist: exists=%v err=%v", exists, err)
 	}
 }

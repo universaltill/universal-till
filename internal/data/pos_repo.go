@@ -1842,7 +1842,7 @@ func (r *POSRepo) SalesForTaxWindow(ctx context.Context, from, to time.Time) ([]
 	fromStr, toStr := windowArgs(from, to)
 	saleRows, err := r.db.QueryContext(ctx, `
 SELECT id, sale_type, subtotal, discount_total, tax_total, total,
-       service_charge_amount, service_charge_tax_basis_bp, voucher_issue_total
+       service_charge_amount, service_charge_tax_basis_bp, voucher_issue_total, tax_inclusive
 FROM sales
 WHERE status = 'completed'
   AND datetime(created_at) >= datetime(?) AND datetime(created_at) < datetime(?)
@@ -1855,10 +1855,12 @@ ORDER BY created_at, id`, fromStr, toStr)
 	idx := map[string]int{}
 	for saleRows.Next() {
 		var s EODTaxBandSale
+		var taxInclusive sql.NullInt64
 		if err := saleRows.Scan(&s.ID, &s.SaleType, &s.Subtotal, &s.DiscountTotal,
-			&s.TaxTotal, &s.Total, &s.ServiceCharge, &s.ServiceChargeTaxBasisBP, &s.VoucherIssueTotal); err != nil {
+			&s.TaxTotal, &s.Total, &s.ServiceCharge, &s.ServiceChargeTaxBasisBP, &s.VoucherIssueTotal, &taxInclusive); err != nil {
 			return nil, fmt.Errorf("scan tax window sale: %w", err)
 		}
+		s.TaxInclusive = nullToBoolPtr(taxInclusive)
 		idx[s.ID] = len(out)
 		out = append(out, s)
 	}
@@ -3373,6 +3375,10 @@ type EODTaxBandSale struct {
 	Total                   int64
 	ServiceCharge           int64
 	ServiceChargeTaxBasisBP int
+	// TaxInclusive (ut-docs#7593, migration 137): the pricing mode the sale
+	// was rung in; nil = recorded before the column (readers infer it,
+	// pos.SaleTaxInclusive).
+	TaxInclusive *bool
 	// VoucherIssueTotal (ut-docs#1008 review F1, migration 069): read
 	// solely so pos.InferTaxInclusive can balance its identity for a sale
 	// that also issued vouchers — the banding itself never places voucher
@@ -3517,7 +3523,7 @@ func (r *POSRepo) SalesForTaxBands(ctx context.Context, from, to string) ([]EODT
 func (r *POSRepo) salesForTaxBandsWhere(ctx context.Context, salesWhere string, args ...any) ([]EODTaxBandSale, error) {
 	saleRows, err := r.db.QueryContext(ctx, `
 SELECT s.id, s.sale_type, s.subtotal, s.discount_total, s.tax_total, s.total,
-       s.service_charge_amount, s.service_charge_tax_basis_bp, s.voucher_issue_total
+       s.service_charge_amount, s.service_charge_tax_basis_bp, s.voucher_issue_total, s.tax_inclusive
 FROM sales s
 WHERE s.status = 'completed' AND `+salesWhere+`
 ORDER BY s.created_at, s.id`, args...)
@@ -3529,10 +3535,12 @@ ORDER BY s.created_at, s.id`, args...)
 	idx := map[string]int{}
 	for saleRows.Next() {
 		var s EODTaxBandSale
+		var taxInclusive sql.NullInt64
 		if err := saleRows.Scan(&s.ID, &s.SaleType, &s.Subtotal, &s.DiscountTotal,
-			&s.TaxTotal, &s.Total, &s.ServiceCharge, &s.ServiceChargeTaxBasisBP, &s.VoucherIssueTotal); err != nil {
+			&s.TaxTotal, &s.Total, &s.ServiceCharge, &s.ServiceChargeTaxBasisBP, &s.VoucherIssueTotal, &taxInclusive); err != nil {
 			return nil, fmt.Errorf("scan eod band sale: %w", err)
 		}
+		s.TaxInclusive = nullToBoolPtr(taxInclusive)
 		idx[s.ID] = len(out)
 		out = append(out, s)
 	}
@@ -3617,7 +3625,7 @@ func (r *POSRepo) SalesForTaxBandsInstant(ctx context.Context, from, to time.Tim
 	win, args := instantWindow(saleArrivalCol(""), from, to)
 	saleRows, err := r.db.QueryContext(ctx, `
 SELECT id, sale_type, subtotal, discount_total, tax_total, total,
-       service_charge_amount, service_charge_tax_basis_bp, voucher_issue_total
+       service_charge_amount, service_charge_tax_basis_bp, voucher_issue_total, tax_inclusive
 FROM sales
 WHERE status = 'completed' AND `+win+`
 ORDER BY created_at, id`, args...)
@@ -3629,10 +3637,12 @@ ORDER BY created_at, id`, args...)
 	idx := map[string]int{}
 	for saleRows.Next() {
 		var s EODTaxBandSale
+		var taxInclusive sql.NullInt64
 		if err := saleRows.Scan(&s.ID, &s.SaleType, &s.Subtotal, &s.DiscountTotal,
-			&s.TaxTotal, &s.Total, &s.ServiceCharge, &s.ServiceChargeTaxBasisBP, &s.VoucherIssueTotal); err != nil {
+			&s.TaxTotal, &s.Total, &s.ServiceCharge, &s.ServiceChargeTaxBasisBP, &s.VoucherIssueTotal, &taxInclusive); err != nil {
 			return nil, fmt.Errorf("scan eod instant band sale: %w", err)
 		}
+		s.TaxInclusive = nullToBoolPtr(taxInclusive)
 		idx[s.ID] = len(out)
 		out = append(out, s)
 	}
@@ -4153,21 +4163,19 @@ WHERE id = ? AND (till_id IS NOT ? OR created_at IS NOT ?)`,
 	return nil
 }
 
-// LocalSalesSince lists the receipt numbers of this till's OWN completed
-// sales strictly after the composite cursor (afterCreatedAt, afterID), oldest
-// first by (created_at, id) — the replica's push queue. created_at has only
-// second precision, so the id tiebreak is what lets a batch edge fall inside
-// one second without stranding the rest of it (ut-docs#5090). ("", "") means
-// from the beginning; a bare created_at (afterID "") re-includes the sales at
-// exactly that second. Journaled-in sales (till_id != ”) are excluded.
-func (r *POSRepo) LocalSalesSince(ctx context.Context, afterCreatedAt, afterID string, limit int) ([]string, error) {
+// UnpushedLocalSales lists receipt numbers of this till's own completed sales
+// the main till has not accepted (no sales_pushed row), oldest first by
+// (created_at, id) — the replica's push queue (ut-docs#7596). Selection is by
+// marker, never by wall clock, so a clock step-back cannot strand a sale.
+// Journaled-in sales (till_id != ”) are excluded.
+func (r *POSRepo) UnpushedLocalSales(ctx context.Context, limit int) ([]string, error) {
 	rows, err := r.db.QueryContext(ctx, `
-SELECT receipt_no FROM sales
-WHERE status = 'completed' AND till_id = ''
-  AND (created_at > ? OR (created_at = ? AND id > ?))
-ORDER BY created_at, id LIMIT ?`, afterCreatedAt, afterCreatedAt, afterID, limit)
+SELECT receipt_no FROM sales s
+WHERE s.status = 'completed' AND s.till_id = ''
+  AND NOT EXISTS (SELECT 1 FROM sales_pushed p WHERE p.sale_id = s.id)
+ORDER BY s.created_at, s.id LIMIT ?`, limit)
 	if err != nil {
-		return nil, fmt.Errorf("local sales since: %w", err)
+		return nil, fmt.Errorf("unpushed local sales: %w", err)
 	}
 	defer rows.Close()
 	var out []string
@@ -4181,18 +4189,79 @@ ORDER BY created_at, id LIMIT ?`, afterCreatedAt, afterCreatedAt, afterID, limit
 	return out, rows.Err()
 }
 
-// CountLocalSalesSince is the replica's push-queue depth (D4 status chip):
-// the sales LocalSalesSince would return past the same composite cursor.
-func (r *POSRepo) CountLocalSalesSince(ctx context.Context, afterCreatedAt, afterID string) (int, error) {
+// CountUnpushedLocalSales is the push-queue depth (D4 status chip): the rows
+// UnpushedLocalSales would return without a limit.
+func (r *POSRepo) CountUnpushedLocalSales(ctx context.Context) (int, error) {
 	var n int
 	err := r.db.QueryRowContext(ctx, `
-SELECT COUNT(*) FROM sales
-WHERE status = 'completed' AND till_id = ''
-  AND (created_at > ? OR (created_at = ? AND id > ?))`, afterCreatedAt, afterCreatedAt, afterID).Scan(&n)
+SELECT COUNT(*) FROM sales s
+WHERE s.status = 'completed' AND s.till_id = ''
+  AND NOT EXISTS (SELECT 1 FROM sales_pushed p WHERE p.sale_id = s.id)`).Scan(&n)
 	if err != nil {
-		return 0, fmt.Errorf("count local sales: %w", err)
+		return 0, fmt.Errorf("count unpushed local sales: %w", err)
 	}
 	return n, nil
+}
+
+// MarkSalesPushed records that the main till accepted these sales
+// (INSERT OR IGNORE, one transaction; at stored as RFC3339 UTC). Empty ids:
+// no-op.
+func (r *POSRepo) MarkSalesPushed(ctx context.Context, ids []string, at time.Time) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("mark sales pushed: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	ts := at.UTC().Format(time.RFC3339)
+	for _, id := range ids {
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO sales_pushed (sale_id, pushed_at) VALUES (?, ?)`, id, ts); err != nil {
+			return fmt.Errorf("mark sales pushed: %w", err)
+		}
+	}
+	return tx.Commit()
+}
+
+// MarkSalesPushedIfReplica is MarkSalesPushed plus a settings upsert (kv:
+// the push cursor, contact stamps, held-sale marker), all in ONE transaction
+// that first checks sync.primary_url is still set. A promote that cleared it
+// first wins: ErrNotReplica, nothing marked, nothing written (ut-docs#5922).
+// The DB is _txlock=immediate, so a concurrent ClearReplicaIdentity is
+// serialised against this tx. Keys must not be the file-backed sync bearer.
+func (r *POSRepo) MarkSalesPushedIfReplica(ctx context.Context, ids []string, at time.Time, kv map[string]string) error {
+	// No early return on an empty write: the guard must still report a
+	// promote so the caller stops sending later sub-batches (ut-docs#5922).
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("mark sales pushed: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := requireReplica(ctx, tx); err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	ts := at.UTC().Format(time.RFC3339)
+	for _, id := range ids {
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO sales_pushed (sale_id, pushed_at) VALUES (?, ?)`, id, ts); err != nil {
+			return fmt.Errorf("mark sales pushed: %w", err)
+		}
+	}
+	for k, v := range kv {
+		if _, err := tx.ExecContext(ctx, `
+INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, k, v, now); err != nil {
+			return fmt.Errorf("mark sales pushed: set %s: %w", k, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("mark sales pushed: %w", err)
+	}
+	for k := range kv {
+		invalidateCachedSetting(r.db, k)
+	}
+	return nil
 }
 
 // HasCompletedSales reports whether this till holds any finished sale —
@@ -6069,8 +6138,11 @@ type InsertSaleParams struct {
 	// on the header so pos.InferTaxInclusive can balance its identity from
 	// the sale row alone, same shape as ServiceCharge above.
 	VoucherIssueTotal int64
-	Note              string
-	CreatedAt         string
+	// TaxInclusive (ut-docs#7593, migration 137) is the pricing mode the
+	// sale was rung in, written once; nil stores NULL (unknown).
+	TaxInclusive *bool
+	Note         string
+	CreatedAt    string
 	// CompletedAt is completed_at; "" means CreatedAt (ut-docs#5074 S0b:
 	// a journaled sale is created at its origin time and completed here,
 	// now).
@@ -6135,9 +6207,9 @@ func (r *POSRepo) InsertSale(ctx context.Context, tx *sql.Tx, p InsertSaleParams
 		offlineVal = 1
 	}
 	_, err := r.exec(tx).ExecContext(ctx, `
-INSERT INTO sales (id, receipt_no, status, sale_type, tender_type, order_type, table_id, offline, sync_status, sync_attempts, sync_next_attempt_at, sync_last_error, register_id, cashier_id, customer_id, currency, subtotal, discount_total, tax_total, total, service_charge_amount, service_charge_tax_basis_bp, voucher_issue_total, rounding, note, created_at, completed_at, local_date, display_no, till_id)
-VALUES (?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, COALESCE(date(?, 'localtime'), ''), ?, ?)
-`, p.SaleID, p.ReceiptNo, p.SaleType, p.TenderType, p.OrderType, nullIfEmpty(p.TableID), offlineVal, p.SyncStatus, p.SyncAttempts, nullIfEmpty(p.SyncNextAttemptAt), nullIfEmpty(p.SyncLastError), nullIfEmpty(p.RegisterID), nullIfEmpty(p.CashierID), nullIfEmpty(p.CustomerID), p.Currency, p.Subtotal, p.DiscountTotal, p.TaxTotal, p.Total, p.ServiceCharge, p.ServiceChargeTaxBasisBP, p.VoucherIssueTotal, nullIfEmpty(p.Note), p.CreatedAt, valueOrDefault(p.CompletedAt, p.CreatedAt), p.CreatedAt, nullIfEmpty(p.DisplayNo), p.TillID)
+INSERT INTO sales (id, receipt_no, status, sale_type, tender_type, order_type, table_id, offline, sync_status, sync_attempts, sync_next_attempt_at, sync_last_error, register_id, cashier_id, customer_id, currency, subtotal, discount_total, tax_total, total, service_charge_amount, service_charge_tax_basis_bp, voucher_issue_total, rounding, note, created_at, completed_at, local_date, display_no, till_id, tax_inclusive)
+VALUES (?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, COALESCE(date(?, 'localtime'), ''), ?, ?, ?)
+`, p.SaleID, p.ReceiptNo, p.SaleType, p.TenderType, p.OrderType, nullIfEmpty(p.TableID), offlineVal, p.SyncStatus, p.SyncAttempts, nullIfEmpty(p.SyncNextAttemptAt), nullIfEmpty(p.SyncLastError), nullIfEmpty(p.RegisterID), nullIfEmpty(p.CashierID), nullIfEmpty(p.CustomerID), p.Currency, p.Subtotal, p.DiscountTotal, p.TaxTotal, p.Total, p.ServiceCharge, p.ServiceChargeTaxBasisBP, p.VoucherIssueTotal, nullIfEmpty(p.Note), p.CreatedAt, valueOrDefault(p.CompletedAt, p.CreatedAt), p.CreatedAt, nullIfEmpty(p.DisplayNo), p.TillID, boolPtrToNull(p.TaxInclusive))
 	if err != nil {
 		return fmt.Errorf("insert sale: %w", err)
 	}
@@ -6349,7 +6421,7 @@ LIMIT 1
 // (none exists; ADR-0044 registers only fiscal.sign.ask).
 //
 // An empty till_id is the same "this till's own sales" filter
-// LocalSalesSince uses (ADR-0011 D3: a journaled-in replica sale is stamped with its source
+// UnpushedLocalSales uses (ADR-0011 D3: a journaled-in replica sale is stamped with its source
 // till by SetSaleProvenance, along with the ORIGIN's created_at — so on a
 // primary the newest row overall is routinely a REPLICA's sale). Without
 // this filter the chip would decide the local till's health from a foreign
@@ -7146,6 +7218,10 @@ VALUES (?, ?, ?, ?, ?)
 	return nil
 }
 
+// ErrShiftNotOpen: the shift does not exist or is already closed (ut-docs#7595).
+// The text is the one the shift APIs have always returned.
+var ErrShiftNotOpen = errors.New("shift not found or already closed")
+
 // LoadShiftForClose fetches the open shift's register, cashier, opened_at
 // (the row's exact string) and opening cash — what closing it needs and
 // what the shift.closed event reports (ut-docs#5770).
@@ -7157,7 +7233,7 @@ WHERE id = ? AND closed_at IS NULL
 `, shiftID).Scan(&registerID, &cashierID, &openedAt, &openingCash)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return "", "", "", 0, errors.New("shift not found or already closed")
+			return "", "", "", 0, ErrShiftNotOpen
 		}
 		return "", "", "", 0, fmt.Errorf("query shift: %w", err)
 	}
@@ -7169,13 +7245,20 @@ WHERE id = ? AND closed_at IS NULL
 // with the close — ut-docs#1006); countProtocol is the optional
 // denomination-count JSON blob, stored NULL when empty.
 func (r *POSRepo) UpdateShiftClose(ctx context.Context, tx *sql.Tx, shiftID string, closingCash, expectedCash, newFloat int64, note, countProtocol string, closedAt string) error {
-	_, err := r.exec(tx).ExecContext(ctx, `
+	// ut-docs#7595: compare-and-set on closed_at IS NULL, so a second close of
+	// the same shift changes nothing and is reported, never re-stamped.
+	res, err := r.exec(tx).ExecContext(ctx, `
 UPDATE shifts
 SET closed_at = ?, closing_cash = ?, expected_cash = ?, new_float = ?, note = ?, count_protocol = ?
-WHERE id = ?
+WHERE id = ? AND closed_at IS NULL
 `, closedAt, closingCash, expectedCash, newFloat, nullIfEmpty(note), nullIfEmpty(countProtocol), shiftID)
 	if err != nil {
 		return fmt.Errorf("update shift: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return fmt.Errorf("update shift: %w", err)
+	} else if n == 0 {
+		return ErrShiftNotOpen
 	}
 	return nil
 }
@@ -7267,9 +7350,14 @@ WHERE pm.type = 'cash'
 // subtract, as the EOD In/Out split). It INCLUDES cash tips (payments.amount
 // already carries tip_amount); see ShiftCashBreakdown.
 func (r *POSRepo) SumCashPaymentsForShift(ctx context.Context, registerID string, openedAt, closedAt sql.NullString) (int64, error) {
+	return r.SumCashPaymentsForShiftTx(ctx, nil, registerID, openedAt, closedAt)
+}
+
+// SumCashPaymentsForShiftTx is SumCashPaymentsForShift inside tx (nil = no tx).
+func (r *POSRepo) SumCashPaymentsForShiftTx(ctx context.Context, tx *sql.Tx, registerID string, openedAt, closedAt sql.NullString) (int64, error) {
 	from, args := shiftCashWindow(registerID, openedAt, closedAt)
 	var cashPayments int64
-	if err := r.db.QueryRowContext(ctx, `SELECT `+tenderInSQL+` - `+tenderOutSQL+from, args...).Scan(&cashPayments); err != nil {
+	if err := r.exec(tx).QueryRowContext(ctx, `SELECT `+tenderInSQL+` - `+tenderOutSQL+from, args...).Scan(&cashPayments); err != nil {
 		return 0, fmt.Errorf("sum cash payments: %w", err)
 	}
 	return cashPayments, nil
@@ -7278,9 +7366,14 @@ func (r *POSRepo) SumCashPaymentsForShift(ctx context.Context, registerID string
 // SumCashTipsForShift sums tip_amount on cash payments in the shift window
 // for a register: same joins, filter and window as SumCashPaymentsForShift.
 func (r *POSRepo) SumCashTipsForShift(ctx context.Context, registerID string, openedAt, closedAt sql.NullString) (int64, error) {
+	return r.SumCashTipsForShiftTx(ctx, nil, registerID, openedAt, closedAt)
+}
+
+// SumCashTipsForShiftTx is SumCashTipsForShift inside tx (nil = no tx).
+func (r *POSRepo) SumCashTipsForShiftTx(ctx context.Context, tx *sql.Tx, registerID string, openedAt, closedAt sql.NullString) (int64, error) {
 	from, args := shiftCashWindow(registerID, openedAt, closedAt)
 	var tips int64
-	if err := r.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(p.tip_amount), 0)`+from, args...).Scan(&tips); err != nil {
+	if err := r.exec(tx).QueryRowContext(ctx, `SELECT COALESCE(SUM(p.tip_amount), 0)`+from, args...).Scan(&tips); err != nil {
 		return 0, fmt.Errorf("sum cash tips: %w", err)
 	}
 	return tips, nil
@@ -7288,8 +7381,13 @@ func (r *POSRepo) SumCashTipsForShift(ctx context.Context, registerID string, op
 
 // SumShiftAdjustments returns total adjustments for a shift.
 func (r *POSRepo) SumShiftAdjustments(ctx context.Context, shiftID string) (int64, error) {
+	return r.SumShiftAdjustmentsTx(ctx, nil, shiftID)
+}
+
+// SumShiftAdjustmentsTx is SumShiftAdjustments inside tx (nil = no tx).
+func (r *POSRepo) SumShiftAdjustmentsTx(ctx context.Context, tx *sql.Tx, shiftID string) (int64, error) {
 	var adjustments int64
-	if err := r.db.QueryRowContext(ctx, `
+	if err := r.exec(tx).QueryRowContext(ctx, `
 SELECT COALESCE(SUM(
 	CAST(json_extract(data_json, '$.amount') AS INTEGER)
 ), 0)
@@ -7307,7 +7405,14 @@ WHERE entity_type = 'shift'
 // sales + cash tips + adjustments (tips are in the drawer), i.e.
 // ShiftCashBreakdown(...).Expected (ut-docs#5801).
 func (r *POSRepo) ComputeExpectedCash(ctx context.Context, shiftID string, openingCash int64) (int64, error) {
-	b, err := r.ShiftCashBreakdown(ctx, shiftID, openingCash)
+	return r.ComputeExpectedCashTx(ctx, nil, shiftID, openingCash)
+}
+
+// ComputeExpectedCashTx is ComputeExpectedCash inside tx (nil = no tx), so a
+// close reads the drawer figure under the same write lock that closes it
+// (ut-docs#7595).
+func (r *POSRepo) ComputeExpectedCashTx(ctx context.Context, tx *sql.Tx, shiftID string, openingCash int64) (int64, error) {
+	b, err := r.ShiftCashBreakdownTx(ctx, tx, shiftID, openingCash)
 	if err != nil {
 		return 0, err
 	}
@@ -7775,13 +7880,32 @@ type StockLocationAdmin struct {
 	ID       string
 	Name     string
 	IsActive bool
+	// Street/Postcode/City are the optional premises address (ut-docs#7469),
+	// "" when the columns are NULL or empty.
+	Street   string
+	Postcode string
+	City     string
+}
+
+// AddressLine joins the address as "street, postcode city", leaving empty
+// parts out ("" when all are empty).
+func (l StockLocationAdmin) AddressLine() string {
+	pc := strings.TrimSpace(l.Postcode + " " + l.City)
+	var parts []string
+	if l.Street != "" {
+		parts = append(parts, l.Street)
+	}
+	if pc != "" {
+		parts = append(parts, pc)
+	}
+	return strings.Join(parts, ", ")
 }
 
 // ListStockLocationsForAdmin returns every location (active and inactive)
 // for the locations management page. ListStockLocations stays unfiltered
 // and IsActive-agnostic for existing pickers/callers.
 func (r *POSRepo) ListStockLocationsForAdmin(ctx context.Context) ([]StockLocationAdmin, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT id, name, is_active FROM stock_locations ORDER BY name`)
+	rows, err := r.db.QueryContext(ctx, `SELECT id, name, is_active, COALESCE(address_street, ''), COALESCE(address_postcode, ''), COALESCE(address_city, '') FROM stock_locations ORDER BY name`)
 	if err != nil {
 		return nil, fmt.Errorf("list stock locations for admin: %w", err)
 	}
@@ -7790,7 +7914,7 @@ func (r *POSRepo) ListStockLocationsForAdmin(ctx context.Context) ([]StockLocati
 	for rows.Next() {
 		var l StockLocationAdmin
 		var active int
-		if err := rows.Scan(&l.ID, &l.Name, &active); err != nil {
+		if err := rows.Scan(&l.ID, &l.Name, &active, &l.Street, &l.Postcode, &l.City); err != nil {
 			return nil, fmt.Errorf("scan stock location admin: %w", err)
 		}
 		l.IsActive = active == 1
@@ -7801,6 +7925,23 @@ func (r *POSRepo) ListStockLocationsForAdmin(ctx context.Context) ([]StockLocati
 		return nil, fmt.Errorf("iterate stock locations for admin: %w", err)
 	}
 	return out, nil
+}
+
+// SetStockLocationAddress sets a stock location's street/postcode/city
+// (ut-docs#7469; formerly the German-register-only SetStockLocationAddressDE).
+// All three are accepted as given, including empty: no field is individually
+// required, and nothing else on the row is touched.
+func (r *POSRepo) SetStockLocationAddress(ctx context.Context, locationID, street, postcode, city string) error {
+	res, err := r.db.ExecContext(ctx,
+		`UPDATE stock_locations SET address_street = ?, address_postcode = ?, address_city = ? WHERE id = ?`,
+		street, postcode, city, locationID)
+	if err != nil {
+		return fmt.Errorf("set stock location address: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("set stock location address: %s not found", locationID)
+	}
+	return nil
 }
 
 // EnsurePaymentMethod upserts a minimal payment method to satisfy FK.
@@ -7983,9 +8124,14 @@ type SaleDetail struct {
 	// journal wire additive, same convention as the field above (a
 	// pre-migration-068 peer's journal simply lacks the key, which reads as
 	// 0 — correct, since such a peer cannot issue tracked vouchers yet).
-	VoucherIssueTotal int64  `json:"voucher_issue_total,omitempty"`
-	CreatedAt         string `json:"created_at"`
-	CashierID         string `json:"cashier_id"`
+	VoucherIssueTotal int64 `json:"voucher_issue_total,omitempty"`
+	// TaxInclusive (ut-docs#7593, migration 137): the pricing mode the sale
+	// was rung in. nil = recorded before the column (readers infer it);
+	// omitempty keeps the journal additive (an old peer simply lacks the
+	// key, and a nil pointer is omitted while a stored 0 is not).
+	TaxInclusive *bool  `json:"tax_inclusive,omitempty"`
+	CreatedAt    string `json:"created_at"`
+	CashierID    string `json:"cashier_id"`
 	// RegisterID (ut-docs#2067) is the register the sale was rung up on
 	// (sales.register_id), "" when none was recorded. It rides the LAN-sync
 	// journal so the primary can resolve the REPORTING till's stock
@@ -8162,24 +8308,26 @@ WHERE s.id = ?`, saleID).Scan(&p.TillID, &p.RegisterName, &p.CashierName)
 // GetSaleDetail loads a sale with its lines and payments by receipt number.
 func (r *POSRepo) GetSaleDetail(ctx context.Context, receiptNo string) (SaleDetail, bool, error) {
 	var d SaleDetail
+	var taxInclusive sql.NullInt64
 	err := r.db.QueryRowContext(ctx, `
 SELECT s.id, s.receipt_no, s.status, s.sale_type, s.tender_type, s.order_type, s.offline, s.sync_status,
        s.currency, s.subtotal, s.discount_total, s.tax_total, s.total, s.service_charge_amount,
        s.service_charge_tax_basis_bp, s.voucher_issue_total, s.created_at,
        COALESCE(s.cashier_id, ''), COALESCE(s.table_id, ''), COALESCE(t.label, ''),
-       COALESCE(NULLIF(s.display_no, ''), s.receipt_no), COALESCE(s.register_id, '')
+       COALESCE(NULLIF(s.display_no, ''), s.receipt_no), COALESCE(s.register_id, ''), s.tax_inclusive
 FROM sales s LEFT JOIN tables t ON t.id = s.table_id
 WHERE s.receipt_no = ?`, receiptNo).Scan(
 		&d.ID, &d.ReceiptNo, &d.Status, &d.SaleType, &d.TenderType, &d.OrderType, &d.Offline,
 		&d.SyncStatus, &d.Currency, &d.Subtotal, &d.DiscountTotal, &d.TaxTotal,
 		&d.Total, &d.ServiceCharge, &d.ServiceChargeTaxBasisBP, &d.VoucherIssueTotal, &d.CreatedAt, &d.CashierID, &d.TableID, &d.TableLabel,
-		&d.DisplayNo, &d.RegisterID)
+		&d.DisplayNo, &d.RegisterID, &taxInclusive)
 	if err == sql.ErrNoRows {
 		return SaleDetail{}, false, nil
 	}
 	if err != nil {
 		return SaleDetail{}, false, fmt.Errorf("get sale detail: %w", err)
 	}
+	d.TaxInclusive = nullToBoolPtr(taxInclusive)
 
 	lineRows, err := r.db.QueryContext(ctx, `
 SELECT id, name_snapshot, COALESCE(sku_snapshot, ''), COALESCE(item_id, ''),
@@ -9243,4 +9391,24 @@ VALUES (?, ?, ?, ?, ?)`, uuid.NewString(), originalSaleID, l.OriginalPaymentID, 
 		}
 	}
 	return tx.Commit()
+}
+
+// nullToBoolPtr maps a nullable 0/1 column to *bool (NULL -> nil).
+func nullToBoolPtr(n sql.NullInt64) *bool {
+	if !n.Valid {
+		return nil
+	}
+	b := n.Int64 != 0
+	return &b
+}
+
+// boolPtrToNull is nullToBoolPtr's write side (nil -> NULL).
+func boolPtrToNull(b *bool) any {
+	if b == nil {
+		return nil
+	}
+	if *b {
+		return 1
+	}
+	return 0
 }

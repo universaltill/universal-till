@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -445,5 +446,92 @@ func TestImportFileCloseAllOnPluginUnload(t *testing.T) {
 	}
 	if _, err := os.Stat(stagedPath); !os.IsNotExist(err) {
 		t.Errorf("staged temp file survived plugin unload: stat err=%v", err)
+	}
+}
+
+// ut-docs#7470 through the real runtime: a guest opens members of a staged
+// ZIP (and a member of a nested ZIP) with import_file_open_member, reads
+// them, sees the refusal codes, and closing the root removes every member
+// file.
+func TestImportDispatch_OpenMemberRealWasm_7470(t *testing.T) {
+	guest := buildImportGuest(t)
+
+	db := managerTestDB(t)
+	ctx := context.Background()
+	base := t.TempDir()
+	w := NewWasmRuntime(base)
+
+	const pluginID = "com.test.importmember.real"
+	seedInstalledPlugin(t, db, pluginID, "ImportMember", "1.0.0", "wasm", true)
+	if _, err := db.Exec(`UPDATE plugins SET entrypoint = './plugin.wasm' WHERE id = ?`, pluginID); err != nil {
+		t.Fatalf("set entrypoint: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO plugin_permissions (id, plugin_id, permission, granted) VALUES (?, ?, 'events:receive', 1)`,
+		"imm-perm", pluginID); err != nil {
+		t.Fatalf("seed permission: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO plugin_hooks (id, plugin_id, event, action, is_active) VALUES (?, ?, 'import.requested.ask', 'import', 1)`,
+		"imm-hook", pluginID); err != nil {
+		t.Fatalf("seed hook: %v", err)
+	}
+	raw, err := os.ReadFile(guest)
+	if err != nil {
+		t.Fatalf("read guest: %v", err)
+	}
+	if err := writeFileWithParents(filepath.Join(base, pluginID, "1.0.0", "plugin.wasm"), raw); err != nil {
+		t.Fatalf("write module: %v", err)
+	}
+	w.Sync(ctx, db)
+	t.Cleanup(func() { importFiles.CloseAll(pluginID) })
+	bus := SharedBus(db)
+	defer bus.ResetSubscribers()
+	bus.SetEventMode("import.requested.ask", Blocking)
+
+	dbBytes := bytes.Repeat([]byte("SQLite format 3\x00"), 40)
+	photo := []byte("JPEG-PHOTO-BYTES")
+	inner := buildZip(t, func(zw *zip.Writer) { addFile(t, zw, "img/a.jpg", photo, zip.Deflate) })
+	outer := buildZip(t, func(zw *zip.Writer) {
+		addFile(t, zw, "backup.db", dbBytes, zip.Deflate)
+		addFile(t, zw, "documents.zip", inner, zip.Store)
+	})
+	dir := t.TempDir()
+	stagedPath := filepath.Join(dir, "staged.bkp")
+	if err := os.WriteFile(stagedPath, outer, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	handle, err := OpenImportFile(pluginID, stagedPath)
+	if err != nil {
+		t.Fatalf("OpenImportFile: %v", err)
+	}
+	resp, ok, err := bus.AskPlugin(ctx, pluginID, "import.requested.ask", map[string]any{
+		"entry_key": "bkp", "entities": []string{"items"}, "file_handle": handle,
+		"file_name": "staged.bkp", "file_size": len(outer), "mode": "open_member",
+	})
+	if err != nil || !ok {
+		t.Fatalf("ask: ok=%v err=%v", ok, err)
+	}
+	var parsed struct {
+		OK      bool   `json:"ok"`
+		Message string `json:"message"`
+		Error   string `json:"error"`
+	}
+	if err := json.Unmarshal(resp, &parsed); err != nil || !parsed.OK {
+		t.Fatalf("guest answer %s (%v): %+v", resp, err, parsed)
+	}
+	for _, want := range []string{
+		fmt.Sprintf("db_size=%d", len(dbBytes)),
+		fmt.Sprintf("db=%x", sha256.Sum256(dbBytes)),
+		fmt.Sprintf("photo_bytes=%d", len(photo)),
+		fmt.Sprintf("photo=%x", sha256.Sum256(photo)),
+		"missing=-1", "bad=-4", "close=0",
+	} {
+		if !strings.Contains(parsed.Message, want) {
+			t.Errorf("message %q lacks %q", parsed.Message, want)
+		}
+	}
+	// The guest's close of the root removed the staged file and every
+	// extracted member file.
+	if ents, _ := os.ReadDir(dir); len(ents) != 0 {
+		t.Fatalf("files left after the guest closed the root: %v", ents)
 	}
 }

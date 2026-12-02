@@ -180,7 +180,17 @@ type Ack struct {
 type AckError struct {
 	Code      string `json:"code"`
 	Retryable bool   `json:"retryable"`
+	// RetryAfterS is the channel's Retry-After in seconds for a rate_limited
+	// answer (sales-channel-v1 section 14.8, ut-docs#6988): the host does not
+	// offer the operation again before it. Optional, 0..MaxAckRetryAfterS.
+	// Send it only to a host that lists it: an older host refuses an ack
+	// object with an unknown field (-4).
+	RetryAfterS int `json:"retry_after_s,omitempty"`
 }
+
+// MaxAckRetryAfterS bounds AckError.RetryAfterS (an hour), as the cloud host
+// does.
+const MaxAckRetryAfterS = 3600
 
 // HTTPRequest is a request the host sends on the guest's behalf. URL must be
 // https on the connection's own account host; a guest is never told its
@@ -281,6 +291,25 @@ type WebhookResult struct {
 	// more than the host's 10,000 order ids; OrderIDs holds the first 10,000
 	// distinct ones (ut-docs#5002).
 	OrderIDsTruncated bool `json:"order_ids_truncated,omitempty"`
+
+	// Delivery fields (ADR-0215 amendment, ut-docs#6988); all additive and
+	// used only with EventOrderMapped. Order is the platform's order mapped to
+	// the contract Order (the host re-validates it; the tenant stays
+	// host-derived). Refused is the alternative: the order was refused at
+	// intake (never both). StoreRef is the platform's location id, REQUIRED
+	// and non-empty on EventOrderMapped: the host compares it with the pinned
+	// value and a mismatch is the identical 401. NeverAutoAccept marks an
+	// order that must wait for a person (a note is present).
+	// ExternalOrderID names the order for a refusal record.
+	Order           json.RawMessage `json:"order,omitempty"`
+	StoreRef        string          `json:"store_ref,omitempty"`
+	NeverAutoAccept bool            `json:"never_auto_accept,omitempty"`
+	Refused         *Refusal        `json:"refused,omitempty"`
+	ExternalOrderID string          `json:"external_order_id,omitempty"`
+	// OccurredAt (optional, any event): the event's own RFC 3339 UTC time, so
+	// the host can drop an event older than its dedupe window (a captured
+	// request replayed later; ADR-0215 Decision 5). Additive, ut-docs#6988.
+	OccurredAt string `json:"occurred_at,omitempty"`
 }
 
 // WebhookRegisterInput is the AskWebhookRegister payload. CallbackURL is the

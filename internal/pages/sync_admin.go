@@ -259,7 +259,7 @@ func registerSyncAdmin(mux *http.ServeMux, d *common.Deps) *data.SyncAdminRepo {
 			return strings.TrimSpace(v)
 		}
 		if primary := d.SyncPrimaryURL(r.Context()); primary != "" {
-			queued, _ := countQueuedSales(r.Context(), posRepo, get("sync.push_cursor"))
+			queued, _ := countQueuedSales(r.Context(), posRepo)
 			fresh := withinLast(get("sync.last_contact_at"), 90*time.Second)
 			// A restored copy has no bearer or till id (ut-docs#5162).
 			rejoin := replicaUnpaired(r.Context(), d)
@@ -577,6 +577,7 @@ func syncPullTick(ctx context.Context, d *common.Deps, client *http.Client, refr
 			return
 		}
 		forgetCustomersGoneSince(ctx, d, posRepo, basketCustomers)
+		revokeChangedUserSessions(ctx, d, posRepo, applied.ChangedUserIDs)
 		// ut-docs#3435: a customer the primary erased reaches this till's
 		// plugins too — the replica half of the erase handler's publish.
 		for _, id := range applied.ErasedCustomerIDs {
@@ -628,7 +629,7 @@ func syncPullTick(ctx context.Context, d *common.Deps, client *http.Client, refr
 	// only when this till's own journal is fully pushed — otherwise the
 	// primary hasn't counted our latest sales yet and a correction would
 	// briefly re-add sold stock.
-	if queued, err := countQueuedSales(ctx, posRepo, get("sync.push_cursor")); err != nil || queued > 0 {
+	if queued, err := countQueuedSales(ctx, posRepo); err != nil || queued > 0 {
 		return
 	}
 	stockRepo := data.NewSyncStockRepo(posRepo)
@@ -1329,7 +1330,7 @@ func convergePluginSet(ctx context.Context, d *common.Deps, rows []data.PluginSy
 			// ADR-0169: a plugin that runs in the cloud (type `channel`) can
 			// never be installed on a till, so there is nothing to follow —
 			// not a failure to retry every tick.
-			if errors.Is(err, plugins.ErrCloudHostedPlugin) {
+			if errors.Is(err, plugins.ErrCloudHostedPlugin) || errors.Is(err, plugins.ErrTestOnlyPlugin) {
 				logging.L().Infof("plugin sync: %s (%s) runs in the cloud, not on a till — nothing to follow", row.PluginName, row.ListingID)
 				if preAdopted {
 					if derr := statusStore.DeleteListing(ctx, row.ListingID, row.PluginID); derr != nil {
@@ -1444,4 +1445,31 @@ func clearBrokenRefetch(d *common.Deps, listingID string) {
 	d.BrokenRefetchMu.Lock()
 	defer d.BrokenRefetchMu.Unlock()
 	delete(d.BrokenRefetch, listingID)
+}
+
+// revokeChangedUserSessions signs out, on this additional till, every user
+// whose pin_hash, is_active or role the committed admin pull changed or
+// removed (ut-docs#2758, ADR-0115 §3 amendment). Gated by the till setting
+// sync.user_change_nudge (default off: today's behaviour). The pull is the
+// correctness path, so a missed main-till nudge or an offline additional
+// till converges on its next poll. Logs and audits user ids only, never a
+// PIN or a hash. Best-effort: a failure logs and the next pull cannot
+// repeat it (the rows already match), so each failure is named.
+func revokeChangedUserSessions(ctx context.Context, d *common.Deps, posRepo *data.POSRepo, ids []string) {
+	if len(ids) == 0 || !d.UserChangeNudgeEnabled(ctx) {
+		return
+	}
+	authRepo := data.NewAuthRepo(d.Db)
+	now := time.Now().UTC().Format(time.RFC3339)
+	for _, id := range ids {
+		if err := authRepo.RevokeUserSessions(ctx, id); err != nil {
+			logging.L().Errorf("sync pull: revoke sessions of user %s: %v", id, err)
+			continue
+		}
+		if err := posRepo.InsertAudit(ctx, nil, "system", "user", id, "user_sessions_revoked_by_pull",
+			map[string]any{"via": "admin_pull"}, now, ""); err != nil {
+			logging.L().Warnf("sync pull: audit session revoke of user %s: %v", id, err)
+		}
+	}
+	logging.L().Infof("sync pull: signed out %d user(s) whose sign-in changed on the main till", len(ids))
 }

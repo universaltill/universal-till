@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -139,22 +140,40 @@ func parseNoSalePushCursor(s string) (createdAt, id string) {
 	return createdAt, id
 }
 
+// settledPushCursor is the push-cursor update for a journal whose rows are
+// ordered by (created_at, id): the last row at or before the settle cutoff
+// (salesPushNow - salesPushSettle, as syncPushSales), "" when none has settled
+// yet (the cursor then stays put). Ids are random and created_at is stamped
+// before the row commits, so a row can appear at an already-pushed second with
+// a smaller id; rows inside the window are re-sent next tick and the primary
+// takes each once by id (ut-docs#7599).
+func settledPushCursor(n int, row func(i int) (createdAt, id string)) string {
+	cutoff := salesPushNow().UTC().Add(-salesPushSettle).Format(time.RFC3339)
+	cursor := ""
+	for i := 0; i < n; i++ {
+		if at, id := row(i); at <= cutoff {
+			cursor = at + "|" + id
+		}
+	}
+	return cursor
+}
+
 // syncPushNoSales is the replica's no-sale journal step of syncPushTick: push
 // this till's own opens past the cursor to the primary, and advance the
 // cursor only on a 200. Any other answer — including 404/401 from an older
 // primary that doesn't know the route — leaves the cursor where it is, so
 // the opens are retried next tick rather than dropped.
-func syncPushNoSales(ctx context.Context, d *common.Deps, client *http.Client, primary, bearer string) {
+func syncPushNoSales(ctx context.Context, d *common.Deps, client *http.Client, primary, bearer string) bool {
 	repo := data.NewPOSRepo(d.Db)
 	cur, _, _ := d.Settings.Get(ctx, noSalePushCursorKey)
 	afterAt, afterID := parseNoSalePushCursor(strings.TrimSpace(cur))
 	events, err := repo.LocalNoSaleEventsSince(ctx, afterAt, afterID, noSalePushBatch)
 	if err != nil {
 		logging.L().Errorf("sync no-sale push: read local opens: %v", err)
-		return
+		return false
 	}
 	if len(events) == 0 {
-		return
+		return false
 	}
 	batch := make([]journalNoSale, 0, len(events))
 	for _, e := range events {
@@ -165,19 +184,23 @@ func syncPushNoSales(ctx context.Context, d *common.Deps, client *http.Client, p
 	}
 	raw, err := json.Marshal(batch)
 	if err != nil {
-		return
+		return false
+	}
+	if !stillReplica(ctx, d) {
+		promotedMidPush()
+		return true
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
 		strings.TrimSuffix(primary, "/")+"/api/sync/no-sales", bytes.NewReader(raw))
 	if err != nil {
-		return
+		return false
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+bearer)
 	resp, err := client.Do(req)
 	if err != nil {
 		logging.L().Infof("sync no-sale push: primary unreachable (%v) — will retry", err)
-		return
+		return false
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -185,12 +208,18 @@ func syncPushNoSales(ctx context.Context, d *common.Deps, client *http.Client, p
 		// on every tick until it upgrades (the contract's skew window), and
 		// Error lines fill the Problems panel.
 		logging.L().Warnf("sync no-sale push rejected: %s — will retry", resp.Status)
-		return
+		return false
 	}
-	last := events[len(events)-1]
-	_ = d.Settings.Set(ctx, noSalePushCursorKey, last.CreatedAt+"|"+last.ID)
-	// A successful push is contact with the main till, as for sales.
-	now := recordMainContact(ctx, d, time.Now())
-	_ = d.Settings.Set(ctx, "sync.last_push_at", now)
+	// A successful push is contact with the main till, as for sales. One
+	// guarded write: a promote mid-request writes none of it (#5922).
+	kv := map[string]string{}
+	if c := settledPushCursor(len(events), func(i int) (string, string) { return events[i].CreatedAt, events[i].ID }); c != "" {
+		kv[noSalePushCursorKey] = c
+	}
+	if err := recordPushIfReplica(ctx, d, time.Now(), kv); errors.Is(err, data.ErrNotReplica) {
+		promotedMidPush()
+		return true
+	}
 	logging.L().Infof("sync push: %d no-sale open(s) journaled to the primary", len(batch))
+	return false
 }

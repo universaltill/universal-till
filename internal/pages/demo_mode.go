@@ -156,6 +156,11 @@ func writeDemoRefusal(w http.ResponseWriter, r *http.Request, status int) {
 // demoDeniedRoutes are refused in the demo whatever the allow-list says
 // (ADR-0113 §1.5). Exact mux patterns, grouped by why.
 var demoDeniedRoutes = map[string]bool{
+	// ut-docs#2758: a staff sign-out policy switch, not part of the try-it demo.
+	"POST /api/settings/user-change-nudge": true,
+	// ut-docs#7452: clears the till-local catalogue-conflict tally; a demo till
+	// never uploads, so there is nothing to dismiss.
+	"POST /api/catalog-sync-chip/dismiss": true,
 	// ut-docs#7247: creates a payee users row (identity write, audited): a public
 	// demo visitor never mints users.
 	"POST /api/reports/tips-payees": true,
@@ -164,8 +169,9 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/reports/tips-payees/{id}/name":   true,
 	"POST /api/reports/tips-payees/{id}/remove": true,
 	// ut-docs#6955: network access of the host machine, not a demo concern.
-	"GET /ui/settings/lan-access":   true,
-	"POST /api/settings/lan-access": true,
+	"GET /ui/settings/lan-access":      true,
+	"POST /api/settings/notifications": true, // ADR-0193: the notification centre's dark switch is a settings write
+	"POST /api/settings/lan-access":    true,
 	// ADR-0228 (ut-docs#7327): the Android switch's one-time notice, same.
 	"POST /api/settings/lan-access/notice-dismiss": true,
 	// ADR-0228 Decision 4: the keep-awake card and its battery-settings action.
@@ -186,7 +192,12 @@ var demoDeniedRoutes = map[string]bool{
 	// has no platform connection; deny, GET included.
 	"GET /api/delivery/orders":               true,
 	"GET /api/delivery/summary":              true,
+	"GET /ui/delivery/board":                 true,
+	"POST /ui/delivery/orders/{id}/actions":  true,
+	"POST /ui/delivery/sound":                true,
 	"POST /api/delivery/orders/{id}/actions": true,
+	"POST /api/delivery/orders/{id}/reprint": true,
+	"POST /ui/delivery/orders/{id}/reprint":  true,
 	"GET /api/delivery/service":              true,
 	"POST /api/delivery/service":             true,
 	"GET /api/delivery/availability":         true,
@@ -242,6 +253,19 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /notices/{id}/dismiss": true,
 	"POST /notices/{id}/ack":     true,
 	"POST /api/settings/notices": true,
+	// ADR-0193 (ut-docs#6385): the notification centre (page, polls, row
+	// actions); the dark switch itself is a write and stays refused in demo.
+	"GET /notifications":               true,
+	"GET /notifications/bell":          true,
+	"GET /notifications/strip":         true,
+	"GET /notifications/toast":         true,
+	"GET /notifications/{id}/row":      true,
+	"GET /notifications/{id}/detail":   true,
+	"POST /notifications/{id}/read":    true,
+	"POST /notifications/{id}/dismiss": true,
+	"POST /notifications/{id}/undo":    true,
+	"POST /notifications/{id}/ack":     true,
+	"POST /notifications/read-all":     true,
 	// Plugins: install, update, side-load, rollback, enable/disable, trust and
 	// permission grants, the plugin store, plugin-owned
 	// pages/settings/actions (plugin settings can take endpoints) and the
@@ -280,7 +304,10 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/plugins/{id}/settings/{key}/options":   true,
 	"POST /api/plugins/{id}/uninstall":                true,
 	"POST /api/plugins/{id}/update":                   true,
-	"POST /plugins/restored-secrets/dismiss":          true, // writes the restore-scan marker; a demo till never restores
+
+	// Test connection makes the plugin run and reach out (ut-docs#5961).
+	"POST /api/plugins/{id}/settings/tests/{test}/run": true,
+	"POST /plugins/restored-secrets/dismiss":           true, // writes the restore-scan marker; a demo till never restores
 	// Shop type: saving it re-lays-out the menu and seeds apply-once defaults
 	// from the shop-type template (ADR-0190) — a persistent shop change a
 	// demo till never makes, so always denied (ADR-0113 §1.5).
@@ -369,6 +396,7 @@ var demoDeniedRoutes = map[string]bool{
 	"GET /api/sync/link":                           true,
 	"GET /api/sync/orders":                         true,
 	"GET /api/sync/orders/stream":                  true,
+	"GET /api/sync/receipts":                       true, // ut-docs#3707
 	"GET /api/sync/pair-requests":                  true,
 	"GET /api/pairings/stream":                     true,
 	"GET /api/sync/pair-requests/{id}":             true,
@@ -530,8 +558,26 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/fiscal-register":                        true,
 	"POST /api/fiscal-register/locations/{id}/address": true,
 	"POST /api/fiscal-register/{id}/decommission":      true,
-	"POST /api/fiscal/signing-override":                true,
-	"POST /api/settings/retry-tse-provisioning":        true,
+	// ADR-0226 / ADR-0229 (ut-docs#7349): the hardware signing card, provider
+	// choice and wizard: never in the demo.
+	"POST /api/dev/tse-sim/{action}":            true, // dev build only (tsesim)
+	"GET /ui/settings/fiscal-provider":          true,
+	"POST /api/settings/fiscal-provider":        true,
+	"GET /ui/fiscal/device":                     true,
+	"POST /api/fiscal/device/check":             true,
+	"GET /ui/fiscal/device/setup":               true,
+	"POST /api/fiscal/device/setup/start":       true,
+	"POST /api/fiscal/device/setup/pin":         true,
+	"POST /api/fiscal/device/setup/confirm":     true,
+	"POST /api/fiscal/device/setup/cancel":      true,
+	"POST /api/fiscal/device/setup/resume":      true,
+	"GET /ui/fiscal/device/unblock":             true,
+	"POST /api/fiscal/device/unblock":           true,
+	"GET /ui/fiscal/device/export":              true,
+	"POST /api/fiscal/device/export":            true,
+	"GET /api/fiscal/device/export/{name}":      true,
+	"POST /api/fiscal/signing-override":         true,
+	"POST /api/settings/retry-tse-provisioning": true,
 	// Bluetooth device pairing.
 	"GET /api/bluetooth-devices":         true,
 	"GET /bluetooth-devices":             true,
@@ -641,6 +687,7 @@ var demoAllowedRoutes = map[string]bool{
 	"GET /ui/bugreport-chip":       true,
 	"GET /ui/cloud-auth-chip":      true,
 	"GET /ui/cloud-sync-chip":      true, // ut-docs#6977: local read, empty on a demo till
+	"GET /ui/delivery/strip":       true, // ut-docs#7486: local read, empty on a demo till (no delivery orders)
 	"GET /ui/tax-autoinstall-chip": true, // ADR-0172 §5; local settings read only
 	"GET /ui/move-pending-chip":    true, // ut-docs#5287: read-only chip, empty unless a move waits
 	"GET /ui/disk-space-chip":      true, // ut-docs#3121; local statfs only
@@ -666,6 +713,7 @@ var demoAllowedRoutes = map[string]bool{
 	"GET /ui/slot/{slot}":                  true, // ut-docs#3872: core pages' content-slot placeholders; a demo installs no plugins, so it answers empty (panel actions post to /plugin/..., denied above)
 	"GET /ui/slot/{slot}/{plugin}/{entry}": true, // ut-docs#3946: one Settings plugin section's panel; read-only like the route above, and 404 in a demo (no plugins installed)
 	"GET /ui/report-archive-chip":          true,
+	"GET /ui/catalog-sync-chip":            true, // ut-docs#7452; local read, empty (a demo never uploads); the dismiss POST is not listed
 	"GET /ui/subscription-chip":            true, // ut-docs#2569, beside GET /api/entitlement
 	"GET /ui/sync-chip":                    true,
 	// Catalogue browse and edit, Designer, buttons, categories, modifiers,

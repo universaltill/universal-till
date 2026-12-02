@@ -79,7 +79,7 @@
        grid root above sets outerHTML and htmx inherits it, which would swap
        this mount away with its own (empty) answer. app.js skips the poll while the
        payment overlay is open, which is what queues a toast during tender. */}}
-  {{ if not .EditMode }}<div id="notices-toast" class="notices-toast-mount" aria-live="polite" hx-preserve hx-swap="innerHTML" hx-get="/notices/toast" hx-trigger="load, every 15s, notices-check from:body"></div>{{ end }}
+  {{ if not .EditMode }}{{ if notificationcenter }}<div id="notifications-toast" class="notices-toast-mount" aria-live="polite" hx-preserve hx-swap="innerHTML" hx-get="/notifications/toast" hx-trigger="load, every 15s, notices-check from:body"></div>{{ else }}<div id="notices-toast" class="notices-toast-mount" aria-live="polite" hx-preserve hx-swap="innerHTML" hx-get="/notices/toast" hx-trigger="load, every 15s, notices-check from:body"></div>{{ end }}{{ end }}
   {{/* ut-docs#2613: the strip has no All tab any more (ut-docs#2212 added
        one, ut-docs#2294 gave it its own grid of every active item, and
        both are retired here) -- it shows only category tabs plus the

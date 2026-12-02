@@ -8,6 +8,10 @@ part of any release build, ADR-0229).
 - The unbuffered-open behaviour in `fileio_linux.go`, `fileio_darwin.go` and
   `fileio_windows.go` follows the reference implementation
   `se_msc_transport_ex.c`; each of those files carries the notice below.
+- The Android create mode and the ioSize chunking (`ioSize`/`READ_SIZE`: the
+  length of every read and the zero-padded length of every create-mode write)
+  in `fileio_createmode_linux.go` follow the same reference file; it carries
+  the notice below too.
 - The hex test vectors in `frame_test.go` are the worked examples printed in
   the vendor's public SE-API-Docs-C documentation (Transport Layer and MSC
   Transport Adapter pages).

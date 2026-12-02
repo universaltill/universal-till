@@ -859,7 +859,12 @@ const MOVE_TILL_TOPICS = ['claim'];
 // holds one, so no other topic may use that till.
 const NOTICES_BASE = 'http://127.0.0.1:8105';
 const NOTICES_OPEN_ID = '5366d000-0000-4000-8000-000000000002';
-const NOTICES_TILL_TOPICS = ['notices'];
+// The `notifications` topic (ut-docs#6382, ADR-0193) is the successor inbox. Its
+// route is captured on the same till: the three cloud notices are mirrored into
+// the notifications table, and the (default-off) notifications.enabled switch
+// is turned on for the shot and restored after, so the notices shot never sees it.
+const NOTIFICATIONS_TILL_TOPICS = ['notifications'];
+const NOTICES_TILL_TOPICS = ['notices', ...NOTIFICATIONS_TILL_TOPICS];
 
 // ut-docs#335: the plugins topic's EXTRA shots (store + listing) are taken on a
 // docs-only till (8107, run-till-plugins.sh) that boots with a fixed offline
@@ -960,7 +965,7 @@ test.describe('move approval (move till)', () => {
 
 test.describe('notices (notices till)', () => {
   test.use({ baseURL: NOTICES_BASE });
-  for (const id of NOTICES_TILL_TOPICS) {
+  for (const id of NOTICES_TILL_TOPICS.filter((t) => !NOTIFICATIONS_TILL_TOPICS.includes(t))) {
     const topic = topics.find((t) => t.id === id);
     for (const locale of LOCALES as string[]) {
       test(`screenshot: ${id} (${locale})`, async ({ page }) => {
@@ -977,6 +982,34 @@ test.describe('notices (notices till)', () => {
         await ensureFullEffects(page);
         await capture(page, topic!.id, locale, route);
         await expect(page.getByTestId('notices-strip')).toBeVisible();
+      });
+    }
+  }
+});
+
+test.describe('notifications (notices till)', () => {
+  test.use({ baseURL: NOTICES_BASE });
+  for (const id of NOTIFICATIONS_TILL_TOPICS) {
+    const topic = topics.find((t) => t.id === id);
+    for (const locale of LOCALES as string[]) {
+      test(`screenshot: ${id} (${locale})`, async ({ page }) => {
+        test.skip(!topic, `${id} topic no longer declares routes`);
+        // Cloud notices arrive only while notices.enabled is on; then the
+        // notification centre is switched on, as a shop owner does in Settings.
+        expect((await page.request.post('/api/settings/notices', { form: { enabled: 'on' } })).status()).toBe(204);
+        expect((await page.request.post('/api/settings/notifications', { form: { enabled: 'on' } })).status()).toBe(204);
+        try {
+          const route = `${topic!.route}?tab=inbox&open=${NOTICES_OPEN_ID}`;
+          await expect(async () => {
+            await page.goto(`${route}&lang=${locale}`);
+            await expect(page.getByTestId('notification-row')).toHaveCount(3, { timeout: 1000 });
+          }).toPass({ timeout: 60_000 });
+          await ensureFullEffects(page);
+          await capture(page, topic!.id, locale, route);
+          await expect(page.getByTestId('notification-row').first()).toBeVisible();
+        } finally {
+          await page.request.post('/api/settings/notifications', { form: { enabled: '' } });
+        }
       });
     }
   }

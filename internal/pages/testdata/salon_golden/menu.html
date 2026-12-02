@@ -686,6 +686,8 @@
     
     <script defer src="/public/sell-screen-watch.js?v=X"></script>
     
+    <script defer src="/public/delivery.js?v=X"></script>
+    
     <script defer src="/public/tour.js?v=X"></script>
     
     <script defer src="/public/android-update.js?v=X"></script>
@@ -709,6 +711,9 @@
     <div id="ut-page" hx-boost="true" hx-history-elt hx-history="false">
     
     <div id="notices-strip" class="notices-strip-mount" aria-live="polite" hx-preserve hx-swap="innerHTML" hx-get="/notices/strip" hx-trigger="load, every 30s, notices-changed from:body"></div>
+    
+    <div id="delivery-strip" class="delivery-strip-mount" hx-preserve hx-swap="innerHTML" hx-get="/ui/delivery/strip" hx-trigger="load"></div>
+    <div id="delivery-announce" class="visually-hidden" role="status" aria-live="polite" hx-preserve></div>
     <nav class="nav">
   
   <div class="logo">
@@ -817,7 +822,8 @@
        data-msg-server="Something went wrong. Please try again."
        data-msg-network="Connection problem — the till keeps working offline."
        data-msg-outcome-unknown="The connection dropped before the till replied, so this may or may not have been done. Check before you try again."
-       data-msg-outcome-timeout="The till did not reply in time, so this may or may not have been done. Check before you try again.">
+       data-msg-outcome-timeout="The till did not reply in time, so this may or may not have been done. Check before you try again."
+       data-msg-share-failed="The file couldn&#39;t be shared, so nothing was saved. Try again, or pick a shorter date range.">
     <span class="notice-text"></span>
     <button type="button" class="notice-dismiss" aria-label="Dismiss">✕</button>
   </div>
@@ -1025,6 +1031,8 @@
       </span>
       
       <span id="sb-subscription-mount" hx-preserve hx-get="/ui/subscription-chip" hx-trigger="load, every 60s, ut-subscription-changed from:body"></span>
+      
+      <span id="sb-catalog-sync-mount" hx-preserve hx-get="/ui/catalog-sync-chip" hx-trigger="load, every 60s"></span>
       
       
       
@@ -2242,7 +2250,7 @@
 
     
     
-    <section id="plugin-overlay" class="plugin-overlay" data-testid="plugin-overlay" data-ut-no-scrim
+    <section id="plugin-overlay" class="plugin-overlay" data-testid="plugin-overlay" data-ut-no-scrim data-ut-overlay
              role="dialog" aria-modal="false" aria-labelledby="plugin-overlay-title" hidden>
       <div class="plugin-overlay-head">
         <h2 id="plugin-overlay-title"></h2>

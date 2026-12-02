@@ -212,9 +212,25 @@ func TestMarkOwnLate_OutsideAnyZ_Disjoint_5777(t *testing.T) {
 	if n, err := fx.mirror.MarkOwnLateArrivals(ctx, fx.floorS, ""); err != nil || n != 1 {
 		t.Fatalf("marked %d (%v), want 1", n, err)
 	}
-	own, _, err := fx.mirror.SalesOutsideAnyZ(ctx, fx.floorS, "", "")
+	own, _, err := fx.mirror.SalesOutsideAnyZ(ctx, fx.floorS, "")
 	if err != nil || own != 1 {
 		t.Fatalf("own outside Z = %d (%v), want 1: only the never-pushed U", own, err)
+	}
+}
+
+// ut-docs#7596: "never accepted" is the missing sales_pushed marker, not a
+// created_at past a cursor: an unmarked sale stamped BEFORE a marked one counts.
+func TestSalesOutsideAnyZ_UnmarkedBeforeMarked_7596(t *testing.T) {
+	fx, _ := newOwn5777(t, "own-unpushed-7596.db")
+	ctx := context.Background()
+	lateSale(t, fx.d, "PUSHED", "", b8At(fx.t1.Add(10*time.Minute)), b8At(fx.t1.Add(10*time.Minute)), 50)
+	lateSale(t, fx.d, "STRANDED", "", b8At(fx.t1.Add(time.Minute)), b8At(fx.t1.Add(time.Minute)), 50)
+	if err := NewPOSRepo(fx.d.DB).MarkSalesPushed(ctx, []string{"S", "PUSHED"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	own, _, err := fx.mirror.SalesOutsideAnyZ(ctx, fx.floorS, "")
+	if err != nil || own != 1 {
+		t.Fatalf("own outside Z = %d (%v), want 1 (only the stranded sale)", own, err)
 	}
 }
 

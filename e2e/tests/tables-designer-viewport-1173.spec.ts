@@ -57,46 +57,39 @@ test.describe('Table designer fits the till\'s real 1280x800 viewport (ut-docs#1
     await toggle.click();
     await expect(page.locator('#floorplan-section')).toHaveClass(/editing/);
 
-    // The bottom-of-page add-table form's Save button — the control the
-    // original report specifically said it could no longer reach.
-    const addSubmit = page.locator('.users-form form[action="/api/tables"] button[type=submit]');
-    await addSubmit.scrollIntoViewIfNeeded();
-    await expect(addSubmit).toBeVisible();
-    await page.locator('.users-form form[action="/api/tables"] input[name="label"]').fill('E2E Reachable Table 1173');
-    await clickThenReload(page, () => addSubmit.click());
-    await expect(page.locator('.table', { hasText: 'E2E Reachable Table 1173' })).toBeVisible();
+    // The add path (ut-docs#7496: the + beside the search box opens the
+    // record dialog) must still be reachable and complete at this size.
+    const add = page.locator('#tables-new');
+    await add.scrollIntoViewIfNeeded();
+    await expect(add).toBeVisible();
+    await add.click();
+    await expect(page.locator('#table-dialog')).toHaveAttribute('open', '');
+    await page.locator('#table-form input[name="label"]').fill('E2E Reachable Table 1173');
+    const save = page.locator('#table-dialog .record-dialog-save');
+    await expect(save).toBeVisible();
+    await clickThenReload(page, () => save.click());
+    await expect(page.locator('#tables-table', { hasText: 'E2E Reachable Table 1173' })).toBeVisible();
 
-    // The row list itself must not need horizontal scrolling to reach its
-    // own Save button (ut-docs#1173 review finding): capping .users-list's
-    // table width (app.css) made this page's own wide inline-edit row --
-    // rename + zone + seats inputs, a shape select, and two buttons across
-    // two forms, the widest row of any .users-list consumer -- push its
-    // Save button behind an in-card horizontal scroll with no visible
-    // affordance a touchscreen operator could discover. `.click()` alone
-    // does NOT catch this: Playwright auto-scrolls an element's nearest
-    // scrollable ancestor into view before clicking, so a click succeeds
-    // whether or not a real operator could ever find that scroll -- this
-    // reproduced with the fix below deliberately disabled while writing the
-    // test. The scrollWidth-vs-clientWidth check (same pattern
-    // basket-no-horizontal-scroll-391.spec.ts uses for the identical bug
-    // class) is what actually distinguishes "fits" from "technically
-    // present, invisibly scrolled".
-    const table = page.locator('.users-list .table');
-    const tableBox = await table.evaluate((el) => ({ scrollWidth: el.scrollWidth, clientWidth: el.clientWidth }));
+    // The list must not need horizontal scrolling (ut-docs#1173 review
+    // finding): the old inline-edit row pushed its Save button behind an
+    // in-card scroll a touchscreen operator could not discover. Editing now
+    // lives in the dialog, so the row is narrow; the scrollWidth-vs-
+    // clientWidth check (same pattern basket-no-horizontal-scroll-391 uses)
+    // is what distinguishes "fits" from "technically present, invisibly
+    // scrolled" -- .click() alone auto-scrolls and would never notice.
+    const scroller = page.locator('#tables-table').locator('xpath=ancestor::div[contains(@class,"list-scroll")]');
+    const box = await scroller.evaluate((el) => ({ scrollWidth: el.scrollWidth, clientWidth: el.clientWidth }));
     expect(
-      tableBox.scrollWidth,
-      `the table row must fit its card without needing horizontal scroll to reach Save (scrollWidth ${tableBox.scrollWidth} vs clientWidth ${tableBox.clientWidth})`,
-    ).toBeLessThanOrEqual(tableBox.clientWidth + 1); // 1px tolerance: sub-pixel rounding, not a real clip
+      box.scrollWidth,
+      `the table list must fit its card without horizontal scroll (scrollWidth ${box.scrollWidth} vs clientWidth ${box.clientWidth})`,
+    ).toBeLessThanOrEqual(box.clientWidth + 1); // 1px tolerance: sub-pixel rounding, not a real clip
 
-    // And the row's own Save button really is a real, completing click at
-    // its natural (non-scrolled) position -- same reachability standard as
-    // tender-panel-reachable.spec.ts.
-    const rowSave = page
-      .locator('.users-list tbody tr')
-      .first()
-      .locator('form[action^="/api/tables/"]:not([action$="/active"]) button[type=submit]');
-    await expect(rowSave).toBeVisible();
-    await clickThenReload(page, () => rowSave.click());
+    // Tapping a row opens the edit dialog; the dialog's Save is a real,
+    // completing click.
+    await page.locator('#tables-table tbody tr.table-row').first().locator('[data-record-edit]').click();
+    await expect(page.locator('#table-dialog')).toHaveAttribute('open', '');
+    await expect(page.locator('#table-dialog [data-record-dialog-title]').first()).toBeVisible();
+    await clickThenReload(page, () => page.locator('#table-dialog .record-dialog-save').click());
 
     assertClean();
   });
