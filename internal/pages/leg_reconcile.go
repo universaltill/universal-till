@@ -43,7 +43,10 @@ type LegReconcileResult struct {
 //     id) is already decided (resolved_not_charged, cancelled, declined, or
 //     approved with reason charged_no_sale): appended warned then resolved
 //     (attempt_settled) in one transaction and not listed; the decision is
-//     already on the attempt (ADR-0136 Decision 9.5, ut-docs#7027). Any other
+//     already on the attempt (ADR-0136 Decision 9.5, ut-docs#7027). This is
+//     the fallback: a live check or settle normally closed such a leg already
+//     (resolved/attempt_settled_live, ut-docs#7390), and a closed leg is
+//     terminal and never listed here. Any other
 //     attempt state, no attempt row or a failed read falls through to:
 //   - unknown or asked tap/phone leg whose attempt is approved with any other
 //     reason (a late broker approval or a manager's override): warned with
@@ -121,7 +124,9 @@ func reconcileGuarded(ctx context.Context, d *common.Deps, repo *data.PaymentLeg
 var reconcileDecisionHook func(requestID string)
 
 // attemptDecided: the tap attempt under the leg's request id is settled and
-// nothing is left to do at the provider for the journal (ut-docs#7027).
+// nothing is left to do at the provider for the journal (ut-docs#7027). Shared
+// by boot (reconcileDoubtfulLeg) and the live close (closeSettledTapLeg,
+// ut-docs#7390): one predicate.
 func attemptDecided(a data.PaymentAttempt) bool {
 	switch a.State {
 	case data.AttemptResolvedNotCharged, data.AttemptCancelled, data.AttemptDeclined:
