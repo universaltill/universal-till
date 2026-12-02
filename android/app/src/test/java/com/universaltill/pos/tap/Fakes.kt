@@ -88,6 +88,7 @@ class RecordingSink : Sink {
 class FakeReader(private val sched: FakeScheduler) : Reader {
     var connectError: String? = null
     var connectDelayMs = 0L
+    override var lastConnectDetail: String? = null
     var intentError: String? = null
     var intentResult: IntentResult? = null
     var autoCollect: CollectOutcome? = CollectOutcome.Collected

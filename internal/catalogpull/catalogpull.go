@@ -584,6 +584,9 @@ type runner struct {
 	// good (ut-docs#5098).
 	deferred []deferredRow
 	lastPass bool
+	// refGen, when set, is the adoption upload's link generation: readLocal
+	// resolves a reference only through a link stamped with it (adopt.go).
+	refGen int64
 }
 
 type deferredRow struct {
