@@ -4224,6 +4224,46 @@ func (r *POSRepo) MarkSalesPushed(ctx context.Context, ids []string, at time.Tim
 	return tx.Commit()
 }
 
+// MarkSalesPushedIfReplica is MarkSalesPushed plus a settings upsert (kv:
+// the push cursor, contact stamps, held-sale marker), all in ONE transaction
+// that first checks sync.primary_url is still set. A promote that cleared it
+// first wins: ErrNotReplica, nothing marked, nothing written (ut-docs#5922).
+// The DB is _txlock=immediate, so a concurrent ClearReplicaIdentity is
+// serialised against this tx. Keys must not be the file-backed sync bearer.
+func (r *POSRepo) MarkSalesPushedIfReplica(ctx context.Context, ids []string, at time.Time, kv map[string]string) error {
+	// No early return on an empty write: the guard must still report a
+	// promote so the caller stops sending later sub-batches (ut-docs#5922).
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("mark sales pushed: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := requireReplica(ctx, tx); err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	ts := at.UTC().Format(time.RFC3339)
+	for _, id := range ids {
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO sales_pushed (sale_id, pushed_at) VALUES (?, ?)`, id, ts); err != nil {
+			return fmt.Errorf("mark sales pushed: %w", err)
+		}
+	}
+	for k, v := range kv {
+		if _, err := tx.ExecContext(ctx, `
+INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, k, v, now); err != nil {
+			return fmt.Errorf("mark sales pushed: set %s: %w", k, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("mark sales pushed: %w", err)
+	}
+	for k := range kv {
+		invalidateCachedSetting(r.db, k)
+	}
+	return nil
+}
+
 // HasCompletedSales reports whether this till holds any finished sale —
 // completed or later voided (a void is fiscal history too), rung up here or
 // journaled in from a replica. Open baskets don't count. The ambient join notice
