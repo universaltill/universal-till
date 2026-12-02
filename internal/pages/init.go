@@ -685,6 +685,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	StartSelfOrderSessionSweep(bgCtx, dp, wg)                                                                         // evict idle table-QR self-order sessions (ADR-0103 D5, ut-docs#2261); joined by app.Run's drain
 	StartTemplateStateReconcile(bgCtx, dp, wg)                                                                        // template layout follows a pulled/remote shop_type or ledger (ut-docs#2793, ADR-0190); joined by app.Run's drain
 	netaccess.StartService("cloud credential self-heal", func() { StartCredHeal(bgCtx, dp, wg) })                     // ADR-0222: a dead cloud credential is recovered by proving the approval key; joined by app.Run's drain
+	StartDeliveryTickets(bgCtx, dp, wg)                                                                               // ut-docs#6988 T2: delivery kitchen tickets on accept/confirm and at a scheduled start, on the till's own clock; before cloud sync, whose hook nudges it; joined by app.Run's drain
 	netaccess.StartService("cloud sync", func() { StartCloudSync(bgCtx, dp, rederiveSettings, wg) })                  // ADR-0018 cloud heartbeat + directives; joined by app.Run's drain
 	netaccess.StartService("cloud link", func() { StartCloudLink(bgCtx, dp, wg) })                                    // ADR-0117 main-till cloud link on the realtime tier; joined by app.Run's drain
 	netaccess.StartService("stock upload", func() { cloudsync.StartStockUpload(bgCtx, dp.Cfg, dp.Db, wg) })           // ADR-0169 §8 main-till on-hand upload to the cloud's stock mirror, realtime tier (ut-docs#4763); joined by app.Run's drain
@@ -699,6 +700,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	backfillLocaleConfirmedForDivergedPendingTills(ctx, dp)                                                      // ut-docs#1892: one-time backfill before any pending language install can silently override a pre-#1074 manual locale choice
 	netaccess.StartService("base-plugin auto-install retry", func() { StartBasePluginRetry(bgCtx, dp, wg) })     // retry country base-plugin auto-install while offline (ut-docs#591); joined by app.Run's drain
 	bootTSECredentialCheck(ctx, dp)                                                                              // ut-docs#7050: backfill the held-credential marker, then flag a restored main till whose TSE credential did not travel (no network; never blocks boot)
+	StartSigningDevice(bgCtx, dp, wg)                                                                            // ADR-0229 hardware signing card: starts only with the build tag, DE_TSE_PROVIDER_CHOICE_ENABLED and the hardware provider all on; joined by app.Run's drain
 	netaccess.StartService("TSE provisioning retry", func() { StartTSEProvisionRetry(bgCtx, dp, wg) })           // retry German TSE provisioning kickoff while offline (ADR-0053, ut-docs#802); joined by app.Run's drain
 	netaccess.StartService("order-status stream bridge", func() { StartOrderStatusStreamBridge(bgCtx, dp, wg) }) // replica: hold the primary's order-status SSE stream open and republish locally (ADR-0079, ut-docs#1571); joined by app.Run's drain
 	// ADR-0079: release every open order-status SSE stream (browser
@@ -734,6 +736,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerAuditPage(mux, dp)             // manager-only audit-trail browse/filter page
 	registerChannelOrdersPage(mux, dp)     // manager-only read-only Online orders list (ADR-0169 §9, ut-docs#4768)
 	registerDeliveryAPI(mux, dp)           // delivery order state-machine JSON API (ADR-0215, ut-docs#6581)
+	registerDeliveryUI(mux, dp)            // delivery strip, board fragment, taps (ut-docs#7486)
 	registerNotificationsSettings(mux, dp) // POST /api/settings/notifications: the dark switch of the notification centre (ADR-0193)
 	registerNotificationsPages(mux, dp)    // the notification centre: page, bell, strip, toast (ADR-0193, ut-docs#6385)
 	registerNoticesPages(mux, dp)          // notices from Universal Till/partners: bell, inbox, toast, critical strip (ADR-0176, ut-docs#5366)
@@ -773,16 +776,18 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerTapAttention(mux, dp)       // ut-docs#6795: tap attempts left open by a restart / New sale / park
 	registerLegAttention(mux, dp)       // ut-docs#6653: payment legs needing attention: list, Retry, Resolve
 	registerLocations(mux, dp)
-	registerRegisters(mux, dp)        // registers admin: create/rename/deactivate tills (ut-docs#651)
-	registerFiscalRegisterDE(mux, dp) // §146a Abs. 4 AO fiscal register (ut-docs#665)
-	registerFiscalDeviceTR(mux, dp)   // Türkiye YN ÖKC fiscal-device status page (ut-docs#1280 core half)
-	registerPromotions(mux, dp)       // promo-code admin: create/edit/deactivate/list (ut-docs#634)
-	registerKitchenStations(mux, dp)  // kitchen station routing (ut-docs#516)
-	registerKitchenDisplay(mux, dp)   // per-station kitchen display screen, HDMI-local (ut-docs#544)
-	registerBluetoothDevices(mux, dp) // in-POS Bluetooth HID pairing panel (ut-docs#76, ADR-0078)
-	registerTables(mux, dp)           // table floor plan (ut-docs#814, ADR-0054)
-	registerCategories(mux, dp)       // categories admin (ut-docs#1898)
-	registerCountrySettings(mux, dp)  // per-country defaults (ut-docs#659)
+	registerRegisters(mux, dp)            // registers admin: create/rename/deactivate tills (ut-docs#651)
+	registerFiscalRegisterDE(mux, dp)     // §146a Abs. 4 AO fiscal register (ut-docs#665)
+	registerFiscalProvider(mux, dp)       // ADR-0226 till slice: Settings > Fiscal / TSE provider (flag-gated, default OFF; ut-docs#7349)
+	registerFiscalDeviceHardware(mux, dp) // hardware signing card: status, setup wizard, unblock, export (flag-gated; ut-docs#7349)
+	registerFiscalDeviceTR(mux, dp)       // Türkiye YN ÖKC fiscal-device status page (ut-docs#1280 core half)
+	registerPromotions(mux, dp)           // promo-code admin: create/edit/deactivate/list (ut-docs#634)
+	registerKitchenStations(mux, dp)      // kitchen station routing (ut-docs#516)
+	registerKitchenDisplay(mux, dp)       // per-station kitchen display screen, HDMI-local (ut-docs#544)
+	registerBluetoothDevices(mux, dp)     // in-POS Bluetooth HID pairing panel (ut-docs#76, ADR-0078)
+	registerTables(mux, dp)               // table floor plan (ut-docs#814, ADR-0054)
+	registerCategories(mux, dp)           // categories admin (ut-docs#1898)
+	registerCountrySettings(mux, dp)      // per-country defaults (ut-docs#659)
 	registerTranslations(mux, dp, i18n)
 	registerSetup(mux, dp, authSvc)
 	// Report-only CSP (ut-docs#2913): the header and the /csp-report sink

@@ -60,6 +60,11 @@ func openFile(path string, fc FileConfig) (BlockIO, error) {
 	h, err := syscall.CreateFile(p, syscall.GENERIC_READ|syscall.GENERIC_WRITE, 0, nil, disp,
 		syscall.FILE_ATTRIBUTE_NORMAL|flagNoBuffering|flagWriteThrough, 0)
 	if err != nil {
+		if winIsSharingViolation(err) {
+			// share mode 0 is the exclusive lock: someone else (a second
+			// till process, antivirus, indexer, backup) holds the file.
+			return nil, &os.PathError{Op: "open", Path: path, Err: ErrCardInUse}
+		}
 		return nil, &os.PathError{Op: "open", Path: path, Err: err}
 	}
 	return &directFile{h: h, wbuf: alignedBuf(BlockSize, 4096), rbuf: alignedBuf(BlockSize, 4096)}, nil

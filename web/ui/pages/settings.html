@@ -2509,6 +2509,20 @@
   </div>
 </div>
 {{ end }}
+<!-- ut-docs#2758 (ADR-0115 §3 amendment): signs a user out on an additional
+     till soon after their PIN, role or active state changed on the main till.
+     Off by default; a missed message never loses the change (the next pull
+     applies it). -->
+<div class="card" id="settings-user-sync">
+  <h2>{{ T "settings.user_sync.title" }} {{ helpLink "users" }}</h2>
+  <p class="muted">{{ T "settings.user_sync.help" }}</p>
+  <form hx-post="/api/settings/user-change-nudge" hx-swap="none" data-after-request="ok reload:settings-user-sync; fail save-error:settings-save-error">
+    <label><input type="checkbox" name="enabled" data-testid="user-change-nudge-enabled" {{ if eq (index .settingsMap "sync.user_change_nudge") "true" }}checked{{ end }}> {{ T "settings.user_sync.enable" }}</label>
+    <div class="set-gap-s">
+      <button class="btn" type="submit">{{ T "settings.user_sync.save" }}</button>
+    </div>
+  </form>
+</div>
 {{/* ut-docs#7173: Kiosk = the two kiosk cards as one section (self-order kiosk). Each part keeps
      its old id as an anchor (#settings-kiosk-idle-reset, #settings-kiosk-payment-mode), its
      form, endpoint, lock region and message span. ut-docs#867: both are

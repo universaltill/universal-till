@@ -54,6 +54,12 @@ var exactPermissions = map[string]bool{
 	BrokerNetPermission: true,
 	TapDevicePermission: true,
 
+	// ADR-0225 D2 / ADR-0229 D1: the hardware signing device behind the
+	// device_call host function (wasm_signingdevice.go). Bare name: it names
+	// no host and grants no egress. Only the active fiscal.sign.ask owner can
+	// use it, and only while the shop's provider is hardware_tse.
+	SigningDevicePermission: true,
+
 	// ADR-0140 (ut-docs#3862): ★ review-gated, read-only device identity —
 	// wasm_device_info.go device_id_get / device_local_ips_get /
 	// device_timezone_get. Bare: no wildcard or parameter form.

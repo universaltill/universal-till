@@ -612,6 +612,10 @@ var CoreSettings = []Entry{
 	{Key: "settings-idle-lock", Icon: "lock", Class: ClassCommon, Href: "#settings-idle-lock", LabelKey: "settings.idle_lock.title", Order: 1800, Group: "settings.cat.staff.label"},
 	// ut-docs#3208: links to the Users (PINs) and Permissions pages.
 	{Key: "settings-staff-links", Icon: "users", Class: ClassCommon, Href: "#settings-staff-links", LabelKey: "settings.staff_links.title", Order: 1850, Group: "settings.cat.staff.label"},
+	// ut-docs#2758: sign-out of changed users on other tills (off by default). Common, not Advanced: an
+	// Advanced row outside the advanced category is tucked even for the "other"
+	// template (e2e template-matrix-6332 expects none tucked there).
+	{Key: "settings-user-sync", Icon: "sync", Class: ClassCommon, Href: "#settings-user-sync", LabelKey: "settings.user_sync.title", Order: 1860, Group: "settings.cat.staff.label"},
 	// ut-docs#7173: the two kiosk cards are one Kiosk section (the old ids stay as anchors inside it).
 	{Key: "settings-kiosk", Icon: "tablet", Class: ClassCommon, Href: "#settings-kiosk", LabelKey: "settings.tills_tree.kiosk", Order: 1900, Group: "settings.cat.devices.label"},
 	{Key: "settings-telemetry", Icon: "puzzle", Class: ClassAdvanced, Href: "#settings-telemetry", LabelKey: "settings.telemetry.title", Order: 2100, Group: "settings.cat.advanced.label"},

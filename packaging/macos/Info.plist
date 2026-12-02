@@ -53,6 +53,12 @@
     <string>_unitill-sync._tcp</string>
     <string>_pdl-datastream._tcp</string>
   </array>
+  <!-- Hardware TSE (cryptovision SD card): macOS asks for Removable Volumes
+       access the first time the till opens the card's file. Usage
+       description only (English); the permission itself is the user's.
+       Whether it applies to our signed/notarised bundle is UNVERIFIED. -->
+  <key>NSRemovableVolumesUsageDescription</key>
+  <string>Universal Till needs this to reach the fiscal signing card you plugged in.</string>
   <!-- The webview shell loads only its own localhost server. -->
   <key>NSAppTransportSecurity</key>
   <dict>

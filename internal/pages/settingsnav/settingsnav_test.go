@@ -59,6 +59,7 @@ func TestResolve_ZeroAmendmentsGroupsCoreSettingsByCategory(t *testing.T) {
 		{Key: "settings-privacy", Icon: "shield", Label: "Privacy", Group: staff, Cat: "staff"},
 		{Key: "settings-idle-lock", Icon: "lock", Label: "Auto-lock", Group: staff, Cat: "staff"},
 		{Key: "settings-staff-links", Icon: "users", Label: "Users and permissions", Group: staff, Cat: "staff"},
+		{Key: "settings-user-sync", Icon: "sync", Label: "Sign-out on user changes", Group: staff, Cat: "staff"},
 		{Key: "settings-tills-this", Icon: "monitor", Label: "This till", Group: devices, Cat: "devices"},
 		{Key: "settings-tills-shop", Icon: "sync", Label: "Shop and sync", Group: devices, Cat: "devices"},
 		{Key: "settings-tills-others", Icon: "network", Label: "Other tills", Group: devices, Cat: "devices"},

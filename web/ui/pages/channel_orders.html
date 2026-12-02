@@ -4,9 +4,22 @@
      drawer, the Z report or the fiscal journal. Actions are taken on the order's
      page; here a queued one shows as a dashed "not sent yet" chip next to the
      (unchanged) status, and an undismissed refusal as "Not accepted". */}}
+{{/* ut-docs#7486: a two-link switch (plain links, no JS) between this list
+     and the delivery board, shown only on a till that has delivery orders.
+     The board (view=delivery) is floor work: every signed-in role may open
+     it; "All orders" stays with the people who may see Reports. */}}
 <div class="page-head">
-  <h1>{{ T "channel_orders.title" }} {{ helpLink "channel-orders" }}</h1>
+  <h1>{{ if eq .View "delivery" }}{{ T "delivery.board.title" }}{{ else }}{{ T "channel_orders.title" }}{{ end }} {{ helpLink "channel-orders" }}</h1>
 </div>
+{{ if .ShowSwitch }}
+<nav class="delivery-switch" aria-label="{{ T "channel_orders.title" }}">
+  {{ if .CanSeeAll }}<a class="btn delivery-btn-text" href="/channel-orders"{{ if ne .View "delivery" }} aria-current="page"{{ end }} data-testid="delivery-tab-all">{{ T "delivery.board.tab_all" }}</a>{{ end }}
+  <a class="btn delivery-btn-text" href="/channel-orders?view=delivery"{{ if eq .View "delivery" }} aria-current="page"{{ end }} data-testid="delivery-tab-delivery">{{ T "delivery.board.tab_delivery" }}</a>
+</nav>
+{{ end }}
+{{ if eq .View "delivery" }}
+{{ template "delivery_board" .Board }}
+{{ else }}
 <p class="muted channel-orders-intro">{{ T "channel_orders.intro_actions" }}</p>
 <div class="card">
   {{ if .Orders }}
@@ -40,4 +53,5 @@
   </div>
   {{ else }}<p class="muted" data-testid="channel-orders-empty">{{ T "channel_orders.empty" }}</p>{{ end }}
 </div>
+{{ end }}
 {{ end }}

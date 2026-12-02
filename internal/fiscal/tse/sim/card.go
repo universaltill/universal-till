@@ -111,10 +111,12 @@ type Card struct {
 	busyReads     int
 	timeoutNext   bool
 	corruptNext   bool
+	refuseNext    bool
 	inflight      int
 	maxInflight   int
 	fragmentNext  uint64 // claim this total for the next export (fragmented)
 	gapViolations int
+	opCount       int
 }
 
 // New constructs a Card, refusing in a release build or a live fiscal mode.
@@ -160,6 +162,10 @@ func (c *Card) ExpireCertificate() {
 	c.mu.Unlock()
 }
 func (c *Card) MaxConcurrent() int { c.mu.Lock(); defer c.mu.Unlock(); return c.maxInflight }
+
+// Ops counts the commands the card has executed (tests prove "nothing was
+// written" with it).
+func (c *Card) Ops() int           { c.mu.Lock(); defer c.mu.Unlock(); return c.opCount }
 func (c *Card) GapViolations() int { c.mu.Lock(); defer c.mu.Unlock(); return c.gapViolations }
 
 // BusyReads makes the next n reads answer Lf=FFFF (card busy).
@@ -167,6 +173,11 @@ func (c *Card) BusyReads(n int) { c.mu.Lock(); c.busyReads = n; c.mu.Unlock() }
 
 // TimeoutNext makes the next response the card's own timeout marker FF45.
 func (c *Card) TimeoutNext() { c.mu.Lock(); c.timeoutNext = true; c.mu.Unlock() }
+
+// RefuseNext makes the next command (other than Start) fail with the card's
+// parameter-mismatch error 0x8018 although the request was valid, to prove the
+// refused -> cannot-sign path (test plan item 16).
+func (c *Card) RefuseNext() { c.mu.Lock(); c.refuseNext = true; c.mu.Unlock() }
 
 // CorruptNext makes the next response lose its magic header (bad block).
 func (c *Card) CorruptNext() { c.mu.Lock(); c.corruptNext = true; c.mu.Unlock() }
@@ -200,8 +211,15 @@ func (c *Card) Opener() cv.BlockOpener {
 		} else {
 			c.clogged = false
 		}
+		ioSize := fc.IOSize
+		if ioSize == 0 {
+			ioSize = cv.BlockSize
+		}
+		if ioSize%cv.SectorSize != 0 || ioSize < cv.SectorSize || ioSize > cv.BlockSize {
+			return nil, &pathErr{syscall.EINVAL}
+		}
 		c.opened, c.pending, c.lastBlock = true, nil, nil
-		return &handle{c: c}, nil
+		return &handle{c: c, ioSize: ioSize}, nil
 	}
 }
 
@@ -210,7 +228,10 @@ type pathErr struct{ e error }
 func (p *pathErr) Error() string { return "open TSE-IO.bin: " + p.e.Error() }
 func (p *pathErr) Unwrap() error { return p.e }
 
-type handle struct{ c *Card }
+type handle struct {
+	c      *Card
+	ioSize int // bytes the file holds (create mode with IOSize); the rest is zero
+}
 
 func (h *handle) Close() error {
 	h.c.mu.Lock()
@@ -229,6 +250,11 @@ func (h *handle) WriteBlock(p []byte) error {
 	}
 	if len(p)%cv.SectorSize != 0 || len(p) > cv.BlockSize || len(p) == 0 {
 		return syscall.EINVAL
+	}
+	for _, b := range p[min(h.ioSize, len(p)):] {
+		if b != 0 {
+			return syscall.EINVAL // the vendor refuses a write larger than ioSize
+		}
 	}
 	c.inflight++
 	if c.inflight > c.maxInflight {
@@ -271,6 +297,9 @@ func (h *handle) ReadBlock(p []byte) error {
 		return nil
 	}
 	copy(p, c.pending)
+	for i := h.ioSize; i < len(p); i++ {
+		p[i] = 0 // only ioSize bytes of the response are readable
+	}
 	return nil
 }
 
@@ -317,6 +346,10 @@ func (c *Card) respond(token [4]byte, mode uint16, data []byte) []byte {
 	}
 	if cmd != cv.CmdStart && !c.started {
 		return c.block(cv.EncodeErrorResponse(eNoStartup))
+	}
+	if c.refuseNext && cmd != cv.CmdStart {
+		c.refuseNext = false
+		return c.block(cv.EncodeErrorResponse(0x8018))
 	}
 	frag, code := c.exec(cmd, params)
 	if code != 0 {
@@ -423,6 +456,7 @@ func (c *Card) sign(op string, parts ...[]byte) (counter uint32, logTime, sig []
 }
 
 func (c *Card) exec(cmd uint16, p []cv.Item) ([]byte, uint16) {
+	c.opCount++
 	ok := func(r ...[]byte) ([]byte, uint16) { return cv.EncodeGeneralResponse(r...), 0 }
 	switch cmd {
 	case cv.CmdStart:

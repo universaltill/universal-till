@@ -577,6 +577,7 @@ func syncPullTick(ctx context.Context, d *common.Deps, client *http.Client, refr
 			return
 		}
 		forgetCustomersGoneSince(ctx, d, posRepo, basketCustomers)
+		revokeChangedUserSessions(ctx, d, posRepo, applied.ChangedUserIDs)
 		// ut-docs#3435: a customer the primary erased reaches this till's
 		// plugins too — the replica half of the erase handler's publish.
 		for _, id := range applied.ErasedCustomerIDs {
@@ -1466,4 +1467,31 @@ func clearBrokenRefetch(d *common.Deps, listingID string) {
 	d.BrokenRefetchMu.Lock()
 	defer d.BrokenRefetchMu.Unlock()
 	delete(d.BrokenRefetch, listingID)
+}
+
+// revokeChangedUserSessions signs out, on this additional till, every user
+// whose pin_hash, is_active or role the committed admin pull changed or
+// removed (ut-docs#2758, ADR-0115 §3 amendment). Gated by the till setting
+// sync.user_change_nudge (default off: today's behaviour). The pull is the
+// correctness path, so a missed main-till nudge or an offline additional
+// till converges on its next poll. Logs and audits user ids only, never a
+// PIN or a hash. Best-effort: a failure logs and the next pull cannot
+// repeat it (the rows already match), so each failure is named.
+func revokeChangedUserSessions(ctx context.Context, d *common.Deps, posRepo *data.POSRepo, ids []string) {
+	if len(ids) == 0 || !d.UserChangeNudgeEnabled(ctx) {
+		return
+	}
+	authRepo := data.NewAuthRepo(d.Db)
+	now := time.Now().UTC().Format(time.RFC3339)
+	for _, id := range ids {
+		if err := authRepo.RevokeUserSessions(ctx, id); err != nil {
+			logging.L().Errorf("sync pull: revoke sessions of user %s: %v", id, err)
+			continue
+		}
+		if err := posRepo.InsertAudit(ctx, nil, "system", "user", id, "user_sessions_revoked_by_pull",
+			map[string]any{"via": "admin_pull"}, now, ""); err != nil {
+			logging.L().Warnf("sync pull: audit session revoke of user %s: %v", id, err)
+		}
+	}
+	logging.L().Infof("sync pull: signed out %d user(s) whose sign-in changed on the main till", len(ids))
 }

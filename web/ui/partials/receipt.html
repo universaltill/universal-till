@@ -290,6 +290,7 @@
      below (ut-docs#2880). -->
 <div class="receipt-legal receipt-tse">
   <div class="receipt-legal-label">{{ T "receipt.fiscal.tse.title" }}</div>
+  {{ if .TSESignature.Simulator }}<div class="receipt-legal-line receipt-tse-simulator"><strong>{{ T "receipt.fiscal.tse.simulator" }}</strong></div>{{ end }}
   {{ if .TSESignature.SerialNumber }}<div class="receipt-legal-line">{{ T "receipt.fiscal.tse.serial_number" }}: {{ .TSESignature.SerialNumber }}</div>{{ end }}
   {{ if .TSESignature.TransactionNumber }}<div class="receipt-legal-line">{{ T "receipt.fiscal.tse.transaction_number" }}: {{ .TSESignature.TransactionNumber }}</div>{{ end }}
   {{ if .TSESignature.SignatureCounter }}<div class="receipt-legal-line">{{ T "receipt.fiscal.tse.signature_counter" }}: {{ .TSESignature.SignatureCounter }}</div>{{ end }}
