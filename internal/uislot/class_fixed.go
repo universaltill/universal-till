@@ -34,7 +34,7 @@ var FixedItems = []string{"/catalog", "/categories", "/inventory"}
 var FixedSettings = []string{
 	"settings-data", "settings-retention", "settings-all",
 	"settings-issuereport", "settings-menulayout", "settings-payments",
-	"settings-backup", "settings-store-name", "settings-currency",
+	"settings-backup", "settings-store-name", "settings-shop-details", "settings-currency",
 	"settings-language", "settings-shop-type",
 }
 

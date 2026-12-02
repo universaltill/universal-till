@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -713,9 +714,10 @@ func registerSyncSales(mux *http.ServeMux, d *common.Deps) {
 				map[string]any{"applied": applied, "skipped": skipped, "quarantined": quarantined},
 				time.Now().UTC().Format(time.RFC3339), "")
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"data": map[string]int{"applied": applied, "skipped": skipped, "quarantined": quarantined}, "error": nil,
-		})
+		resp := map[string]any{"applied": applied, "skipped": skipped, "quarantined": quarantined}
+		epoch, cut := mainJournalEpochAdvert(r.Context(), d) // ut-docs#7598
+		putJournalEpoch(resp, epoch, cut)
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": resp, "error": nil})
 	})
 }
 
@@ -912,7 +914,14 @@ func syncPushSales(ctx context.Context, d *common.Deps, client *http.Client, pri
 	repo := data.NewPOSRepo(d.Db)
 	size := salesPushBatchSize(ctx, d)
 	receipts, err := repo.UnpushedLocalSales(ctx, size)
-	if err != nil || len(receipts) == 0 {
+	if err == nil && len(receipts) == 0 {
+		// ut-docs#7598: everything re-queued after a main-till restore is sent.
+		if logging.HasOpenProblem(MainRestoredResendingProblemKey) {
+			logging.ResolveProblems(MainRestoredResendingProblemKey)
+		}
+		return false
+	}
+	if err != nil {
 		return false
 	}
 	var batch []journalSale
@@ -932,6 +941,7 @@ func syncPushSales(ctx context.Context, d *common.Deps, client *http.Client, pri
 	pushedAt := salesPushNow().UTC()
 	cutoff := pushedAt.Add(-salesPushSettle).Format(time.RFC3339)
 	url := strings.TrimSuffix(primary, "/") + "/api/sync/sales"
+	var advEpoch, advCut string
 	post := func(sub []journalSale) error {
 		raw, _ := json.Marshal(sub)
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(raw))
@@ -948,6 +958,17 @@ func syncPushSales(ctx context.Context, d *common.Deps, client *http.Client, pri
 		defer resp.Body.Close()
 		switch resp.StatusCode {
 		case http.StatusOK:
+			// ut-docs#7598: the main till's journal epoch rides on the 200. A
+			// decode error is ignored: the 200 still counts.
+			var body struct {
+				Data struct {
+					JournalEpoch    string `json:"journal_epoch"`
+					JournalEpochCut string `json:"journal_epoch_cut"`
+				} `json:"data"`
+			}
+			if json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&body) == nil && body.Data.JournalEpoch != "" {
+				advEpoch, advCut = strings.TrimSpace(body.Data.JournalEpoch), strings.TrimSpace(body.Data.JournalEpochCut)
+			}
 			return nil
 		case http.StatusRequestEntityTooLarge:
 			return fmt.Errorf("%w: %s at %d sale(s)", errPayloadTooLarge, resp.Status, len(sub))
@@ -1017,6 +1038,9 @@ func syncPushSales(ctx context.Context, d *common.Deps, client *http.Client, pri
 	if errors.Is(err, data.ErrNotReplica) {
 		promotedMidPush()
 		return true
+	}
+	if advEpoch != "" {
+		applyMainJournalEpoch(ctx, d, repo, advEpoch, advCut)
 	}
 	if big != nil {
 		if errors.Is(holdOversizedSale(ctx, d, repo, big.Sale.ID, big.Sale.ReceiptNo), data.ErrNotReplica) {
