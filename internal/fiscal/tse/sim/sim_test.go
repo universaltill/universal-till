@@ -326,10 +326,35 @@ func TestDriver_StubsAreTypedNotGuessed(t *testing.T) {
 	}
 }
 
-func TestDriver_IOChunkingConfigRefused(t *testing.T) {
+func TestDriver_IOSize7680OnlyInCreateMode(t *testing.T) {
 	r := newRig(t, cv.Config{IOSize: 7680})
 	if err := r.drv.Open(bg, r.path); !errors.Is(err, tse.ErrNotImplemented) {
-		t.Fatalf("ioSize 7680 is not implemented: %v", err)
+		t.Fatalf("ioSize 7680 in direct mode must be refused: %v", err)
+	}
+	r2 := newRig(t, cv.Config{IOSize: 4096, IOMode: cv.IOCreate})
+	if err := r2.drv.Open(bg, r2.path); !errors.Is(err, tse.ErrNotImplemented) {
+		t.Fatalf("other ioSize values stay refused: %v", err)
+	}
+}
+
+func TestDriver_IOSize7680CreateModeWorksOnSimulator(t *testing.T) {
+	r := newRig(t, cv.Config{IOSize: 7680, IOMode: cv.IOCreate})
+	if err := r.drv.Open(bg, r.path); err != nil {
+		t.Fatalf("7680 in create mode must open and Start: %v", err)
+	}
+	defer r.drv.Close()
+}
+
+func TestSim_RefuseNextYieldsParameterMismatch(t *testing.T) {
+	r := newRig(t, cv.Config{})
+	if err := r.drv.Open(bg, r.path); err != nil {
+		t.Fatal(err)
+	}
+	defer r.drv.Close()
+	r.card.RefuseNext()
+	_, err := r.drv.GetPinStates(bg)
+	if tse.KindOf(err) != tse.KindParameterMismatch {
+		t.Fatalf("want parameter_mismatch, got %v", err)
 	}
 }
 

@@ -937,6 +937,12 @@ var PerTillSettingPrefixes = []string{
 	// own back-fill; synced, the main till's marker would tell a replica its
 	// rows were already computed for a new country when they were not.
 	CustomerPhoneE164RegionSettingsKey,
+	// ADR-0229 (ut-docs#7349): the hardware signing card is plugged into THIS
+	// till (volume id, serial, client id, I/O mode, export record, wrong-PIN
+	// counts: fiscal.signing_device.*). The trailing dot keeps the shop-wide
+	// posture rows fiscal.signing_device_configured.<cc> and
+	// fiscal.signing_device_failing_since.<cc> out of it.
+	"fiscal.signing_device.",
 }
 
 func perTillSetting(key string) bool {

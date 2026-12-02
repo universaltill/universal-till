@@ -1,0 +1,13 @@
+# UNVERIFIED example (gate H9): see mnt-tse.mount.
+# Mounts on first access and again after the card is re-inserted, so the
+# till does not need to be restarted after a card swap.
+[Unit]
+Description=cryptovision TSE card (Universal Till), automount
+
+[Automount]
+Where=/mnt/tse
+# Unmount after 10 idle minutes is NOT wanted here: the till may hold the
+# card open for hours. Leave TimeoutIdleSec unset (0 = never).
+
+[Install]
+WantedBy=multi-user.target

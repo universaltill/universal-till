@@ -2285,6 +2285,7 @@ document.addEventListener('click', function(e){
                             '/api/pos/tender', '/api/refund', '/api/self-order/checkout',
                             '/api/sync/join', '/api/setup/join',
                             '/api/pay/legs/resolve',
+                            '/api/fiscal/device/export',
                             '/manager/pay/tap/resolve',
                             '/pay/tap/check',
                             '/api/pay/attempts/attention/resolve'];

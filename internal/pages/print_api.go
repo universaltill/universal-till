@@ -558,6 +558,9 @@ func buildReceiptDocIn(ctx context.Context, d *common.Deps, receiptNo, printLoca
 		}
 	}
 	if sig, ok, sigErr := data.NewPOSRepo(d.Db).GetFiscalTSESignature(ctx, detail.ID); sigErr == nil && ok {
+		if isSimulatorSerial(sig.SerialNumber) {
+			doc.Meta = append(doc.Meta, T("receipt.paper.tse.simulator"))
+		}
 		if sig.SerialNumber != "" {
 			doc.Meta = append(doc.Meta, Tf("receipt.paper.tse.serial", sig.SerialNumber))
 		}

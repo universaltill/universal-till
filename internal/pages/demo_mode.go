@@ -558,8 +558,26 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/fiscal-register":                        true,
 	"POST /api/fiscal-register/locations/{id}/address": true,
 	"POST /api/fiscal-register/{id}/decommission":      true,
-	"POST /api/fiscal/signing-override":                true,
-	"POST /api/settings/retry-tse-provisioning":        true,
+	// ADR-0226 / ADR-0229 (ut-docs#7349): the hardware signing card, provider
+	// choice and wizard: never in the demo.
+	"POST /api/dev/tse-sim/{action}":            true, // dev build only (tsesim)
+	"GET /ui/settings/fiscal-provider":          true,
+	"POST /api/settings/fiscal-provider":        true,
+	"GET /ui/fiscal/device":                     true,
+	"POST /api/fiscal/device/check":             true,
+	"GET /ui/fiscal/device/setup":               true,
+	"POST /api/fiscal/device/setup/start":       true,
+	"POST /api/fiscal/device/setup/pin":         true,
+	"POST /api/fiscal/device/setup/confirm":     true,
+	"POST /api/fiscal/device/setup/cancel":      true,
+	"POST /api/fiscal/device/setup/resume":      true,
+	"GET /ui/fiscal/device/unblock":             true,
+	"POST /api/fiscal/device/unblock":           true,
+	"GET /ui/fiscal/device/export":              true,
+	"POST /api/fiscal/device/export":            true,
+	"GET /api/fiscal/device/export/{name}":      true,
+	"POST /api/fiscal/signing-override":         true,
+	"POST /api/settings/retry-tse-provisioning": true,
 	// Bluetooth device pairing.
 	"GET /api/bluetooth-devices":         true,
 	"GET /bluetooth-devices":             true,
