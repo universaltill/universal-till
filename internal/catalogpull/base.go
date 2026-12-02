@@ -172,6 +172,12 @@ func (r *runner) readLocal(ctx context.Context, q data.SyncQuerier, kind, localI
 		if err != nil {
 			return nil, err
 		}
+		if r.refGen != 0 && (!ok || st.Gen != r.refGen) {
+			// The adoption upload (ut-docs#7443): a reference is the
+			// cloud_id an earlier answer of THIS upload gave, else null; a
+			// kept link of an earlier period is never sent as one.
+			return json.RawMessage("null"), nil
+		}
 		if !ok {
 			l.unlinked = append(l.unlinked, ref{refKind, id})
 			return json.RawMessage("null"), nil

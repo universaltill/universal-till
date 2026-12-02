@@ -586,25 +586,29 @@ func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
 	})
 }
 
-// resolveChargedNoSale settles a warned/tap_charged_no_sale leg (ut-docs#7028,
+// chargedNoSaleSettle is settleChargedNoSale's answer: Status 0 = settled (or stamped with the
+// journal still open when JournalFailed); else the HTTP status, error code and locale key.
+type chargedNoSaleSettle struct {
+	Status        int
+	Code, MsgKey  string
+	JournalFailed bool   // stamp kept, leg still listed, NO audit (answer 200)
+	AttemptState  string // attempt state after the call; "" when there is no row
+}
+
+// settleChargedNoSale settles a warned/tap_charged_no_sale leg (ut-docs#7028,
 // ADR-0198 §6.8 "charged, refund at the provider"). Core confirmed the charge
 // before the leg was captured, so there is no broker call and no network: the
 // approved attempt (if any) is stamped charged_no_sale so its key can never
 // become a sale, the journal leg is closed, then one tap_resolve audit is
 // written. "Not charged" and a missing decision are refused. The caller holds
-// tapLegInFlight for the request id.
-func resolveChargedNoSale(w http.ResponseWriter, r *http.Request, d *common.Deps, elev elevationCheck, cur data.LegEntry, decision, note string) {
-	locale := httpx.ResolveLocale(w, r)
-	fail := func(status int, key string) {
-		writeLegCard(w, r, d, status, httpx.T(locale, key), true, true)
-	}
+// tapLegInFlight for the request id and an elevated step-up. source is
+// "settings_card" | "api"; note "" = none (only the card passes one).
+func settleChargedNoSale(r *http.Request, d *common.Deps, elev elevationCheck, cur data.LegEntry, decision, source, note string) chargedNoSaleSettle {
 	switch decision {
 	case "":
-		fail(http.StatusConflict, "pay.attention.charged_no_sale.choose")
-		return
+		return chargedNoSaleSettle{Status: http.StatusConflict, Code: "charged_no_sale_choose", MsgKey: "pay.attention.charged_no_sale.choose"}
 	case "not_charged":
-		fail(http.StatusConflict, "pay.attention.charged_no_sale.not_charged_refused")
-		return
+		return chargedNoSaleSettle{Status: http.StatusConflict, Code: "charged_no_sale_not_charged_refused", MsgKey: "pay.attention.charged_no_sale.not_charged_refused"}
 	}
 	id := cur.RequestID
 	ctx := context.WithoutCancel(r.Context())
@@ -619,18 +623,19 @@ func resolveChargedNoSale(w http.ResponseWriter, r *http.Request, d *common.Deps
 		// the attempt's state (prior is the row as it was).
 	case err != nil:
 		logging.L().Errorf("payment legs resolve: charged-no-sale stamp for %s: %v (ut-docs#7028)", id, err)
-		fail(http.StatusInternalServerError, "common.error.server")
-		return
+		return chargedNoSaleSettle{Status: http.StatusInternalServerError, Code: "attempts_unreadable", MsgKey: "common.error.server"}
+	}
+	attemptState := ""
+	if attemptFound {
+		attemptState = prior.State
 	}
 	switch err := appendLegResolved(ctx, data.NewPaymentLegJournalRepo(d.Db), cur); {
 	case errors.Is(err, data.ErrLegJournalTransition):
-		fail(http.StatusConflict, "pay.attention.not_resolvable")
-		return
+		return chargedNoSaleSettle{Status: http.StatusConflict, Code: "not_resolvable", MsgKey: "pay.attention.not_resolvable"}
 	case err != nil:
 		// The stamp is kept (the safe direction); a repeat is idempotent and audits once.
 		logging.L().Errorf("payment legs resolve: charged tap %s stamped but its journal leg is still listed: %v (ut-docs#7028)", id, err)
-		writeLegCard(w, r, d, http.StatusOK, httpx.T(locale, "pay.attention.charged_no_sale.journal_failed"), true, true)
-		return
+		return chargedNoSaleSettle{JournalFailed: true, AttemptState: attemptState}
 	}
 	// manager_override: the approval did not come from the broker. A retry after
 	// a journal failure finds the stamp already kept and cannot know the
@@ -641,7 +646,7 @@ func resolveChargedNoSale(w http.ResponseWriter, r *http.Request, d *common.Deps
 	}
 	p := map[string]any{
 		"decision": "charged_refund_at_provider", "outcome": "charged_no_sale", "mode": mode, "context": "captured_no_sale",
-		"source": "settings_card", "leg_state": data.LegWarned, "amount_minor": cur.AmountMinor, "currency": cur.Currency,
+		"source": source, "leg_state": data.LegWarned, "amount_minor": cur.AmountMinor, "currency": cur.Currency,
 		"transaction_ref": maskedLegRef(cur.TransactionRef), "manager_id": elev.ApproverID, "stamped": changed,
 		"reason_text": httpx.T("en", "tap.resolve.audit_reason"),
 	}
@@ -655,5 +660,19 @@ func resolveChargedNoSale(w http.ResponseWriter, r *http.Request, d *common.Deps
 		p["note"] = note
 	}
 	settingsAudit(r.WithContext(ctx), data.NewPOSRepo(d.Db), elev, "payment_attempt", id, "tap_resolve", p)
-	writeLegCard(w, r, d, http.StatusOK, fmt.Sprintf(httpx.T(locale, "pay.attention.charged_no_sale.resolved"), legAmount(cur, locale)), false, true)
+	return chargedNoSaleSettle{AttemptState: attemptState}
+}
+
+// resolveChargedNoSale is the settings card's HTML wrapper around settleChargedNoSale.
+func resolveChargedNoSale(w http.ResponseWriter, r *http.Request, d *common.Deps, elev elevationCheck, cur data.LegEntry, decision, note string) {
+	locale := httpx.ResolveLocale(w, r)
+	res := settleChargedNoSale(r, d, elev, cur, decision, "settings_card", note)
+	switch {
+	case res.Status != 0:
+		writeLegCard(w, r, d, res.Status, httpx.T(locale, res.MsgKey), true, true)
+	case res.JournalFailed:
+		writeLegCard(w, r, d, http.StatusOK, httpx.T(locale, "pay.attention.charged_no_sale.journal_failed"), true, true)
+	default:
+		writeLegCard(w, r, d, http.StatusOK, fmt.Sprintf(httpx.T(locale, "pay.attention.charged_no_sale.resolved"), legAmount(cur, locale)), false, true)
+	}
 }
