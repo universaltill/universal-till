@@ -9,8 +9,11 @@
 // different data class).
 //
 // Custody boundaries (binding, ADR-0045 Decision 2/3 + ADR-0053):
-//   - Only the OPERATIONAL credential ever lands here. The admin PUK lives
-//     exclusively in the cloud secret store and must never reach a till.
+//   - Only OPERATIONAL credentials ever land here: the fiskaly operational
+//     credential, or (ADR-0225 Decision 2, tse_device_credential.go) the
+//     hardware card's TimeAdmin PIN. One provider is active at a time, so one
+//     file. An admin PUK, a card PUK or the card Admin PIN must never reach a
+//     till's disk, this file included.
 //   - Never logged, never included in a diagnostics/support bundle
 //     (ADR-0034/ADR-0022 — there is no filesystem-walking support-bundle
 //     collector in this repo today, so this path is excluded by absence

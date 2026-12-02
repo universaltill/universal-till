@@ -40,6 +40,10 @@ specs across projects, each against its own server(s):
 - **plugins** (`run-till-plugins.sh`, port 8107, docs-shots only) — a till with
   a seeded offline catalogue snapshot for the plugins topic's store shots
   (ut-docs#335).
+- **delivery** (`run-till-delivery.sh`, port 8108) — a till with seeded
+  delivery orders for `delivery-board-geometry-6988.spec.ts` (ut-docs#6988);
+  the delivery strip shows on every screen of that till, so it gets its own
+  server.
 
 **docs-shots font prerequisite (ut-docs#4407).** The app ships no webfont
 (`web/public/app.css` uses a system-font stack), so screenshots depend on the

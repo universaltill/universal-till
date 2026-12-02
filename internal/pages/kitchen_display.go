@@ -7,6 +7,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
 
@@ -110,10 +111,21 @@ func registerKitchenDisplay(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		rows := orderRowsFor(r.Context(), posRepo, entries, false)
+		// ut-docs#7486: accepted delivery orders, above the sale orders. A
+		// failure here never takes the sale orders down with it.
+		delivery, err := deliveryKDSCards(r.Context(), d, httpx.ResolveLocale(w, r))
+		if err != nil {
+			logging.L().Warnf("kitchen display: delivery rows: %v", err)
+			delivery = nil
+		}
+		if len(delivery) > 0 {
+			deliveryNoStore(w) // the rows carry customer notes
+		}
 		httpx.RenderPartial("ui/partials/orders_list.html", map[string]any{
-			"Orders":      rows,
-			"FragmentURL": kitchenDisplayFragmentURL(station.ID),
-			"EmptyKey":    "kitchendisplay.empty",
+			"Orders":         rows,
+			"DeliveryOrders": delivery,
+			"FragmentURL":    kitchenDisplayFragmentURL(station.ID),
+			"EmptyKey":       "kitchendisplay.empty",
 			// ut-docs#2098: the resend button on THIS board must only
 			// resend THIS station's own ticket — a duplicate-ticket risk on
 			// any multi-station shop otherwise (grill + bar, say).

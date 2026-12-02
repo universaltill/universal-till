@@ -87,6 +87,9 @@ func (r *SettingsRepo) Set(ctx context.Context, key, value string) error {
 	var err error
 	done := settingsObs.trace("set")
 	defer func() { done(err) }()
+	if err = checkSettingValue(key, value); err != nil {
+		return err
+	}
 	if path, ok := r.bearerFile(key); ok { // ut-docs#5172
 		err = storeSyncBearer(path, value)
 		return err
@@ -133,6 +136,9 @@ func (r *SettingsRepo) setVersioned(ctx context.Context, key, value string) erro
 // The sync bearer (ut-docs#5172) lives in a file, which is NOT part of tx: it
 // is written immediately and survives a rollback.
 func (r *SettingsRepo) SetTx(ctx context.Context, tx *sql.Tx, key, value string) error {
+	if err := checkSettingValue(key, value); err != nil {
+		return err
+	}
 	if path, ok := r.bearerFile(key); ok {
 		if err := storeSyncBearer(path, value); err != nil {
 			return settingsObs.wrapf("set_tx", "set setting %s", err, key)
@@ -193,6 +199,12 @@ func (r *SettingsRepo) SetIfReplica(ctx context.Context, values map[string]strin
 	}
 	now := time.Now().UTC()
 	for _, k := range keys {
+		if checkSettingValue(k, values[k]) != nil {
+			// A value the till refuses at write time (a note retention above
+			// 72 h) is not copied from the main till: this till keeps its own
+			// and the read-side clamp still applies (ut-docs#7308).
+			continue
+		}
 		if _, err = tx.ExecContext(ctx, `
 INSERT INTO settings (key, value, updated_at)
 VALUES (?, ?, ?)
@@ -353,6 +365,9 @@ func (r *SettingsRepo) setMany(ctx context.Context, kv map[string]string, h setM
 	for k := range kv {
 		if k == SyncBearerSettingsKey && bearerRedirected {
 			continue
+		}
+		if err = checkSettingValue(k, kv[k]); err != nil {
+			return err
 		}
 		keys = append(keys, k)
 	}

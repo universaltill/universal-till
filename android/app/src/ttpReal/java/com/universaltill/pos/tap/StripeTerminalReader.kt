@@ -79,6 +79,8 @@ class StripeTerminalReader(private val appContext: Context, private val cloud: C
         return Terminal.getInstance()
     }
 
+    override val lastConnectDetail: String? get() = connector.lastDetail
+
     override fun ensureConnected(cb: (String?) -> Unit) {
         onMain {
             val t = try { terminal() } catch (e: Throwable) { return@onMain cb("reader_error") }

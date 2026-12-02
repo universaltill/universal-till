@@ -1,0 +1,23 @@
+{{ define "content" }}
+<div class="fiscal-hw">
+<div class="page-head"><h1>{{ T "fiscal.device.unblock.title" }}</h1></div>
+{{ if .done }}
+<p class="login-ok" role="status">{{ T "fiscal.device.unblock.done" }}</p>
+<p><a class="btn secondary" href="/ui/fiscal/device">{{ T "fiscal.device.title" }}</a></p>
+{{ else }}
+{{ if .errorKey }}<p class="error" role="alert">{{ T .errorKey }}</p>{{ end }}
+<div class="card">
+  <form method="post" action="/api/fiscal/device/unblock" autocomplete="off">
+    <label>{{ T "fiscal.device.unblock.user" }}
+      <select name="user"><option value="Admin">Admin</option><option value="TimeAdmin"{{ if .timeAdminUser }} selected{{ end }}>TimeAdmin</option></select>
+    </label>
+    <label>{{ T "fiscal.device.unblock.puk" }} <input type="password" name="puk" inputmode="numeric" pattern="[0-9]*" maxlength="10" autocomplete="off" required></label>
+    <label>{{ T "fiscal.device.unblock.new_pin" }} <input type="password" name="new_pin" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" required></label>
+    <label>{{ T "fiscal.device.unblock.repeat" }} <input type="password" name="new_pin2" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" required></label>
+    {{ if .needsSure }}<input type="hidden" name="sure" value="1"><button type="submit" class="btn secondary">{{ T "fiscal.device.setup.error.third_try_confirm" }}</button>
+    {{ else }}<button type="submit" class="btn primary">{{ T "fiscal.device.fix.unblock_pin" }}</button>{{ end }}
+  </form>
+</div>
+{{ end }}
+</div>
+{{ end }}

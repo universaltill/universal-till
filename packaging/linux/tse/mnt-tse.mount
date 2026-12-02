@@ -1,0 +1,25 @@
+# UNVERIFIED example (gate H9): not tested with a real cryptovision card.
+# Mounts the TSE card at a fixed place so a headless till (Raspberry Pi,
+# kiosk) always finds it. The file name must match the path: /mnt/tse
+# -> mnt-tse.mount (see systemd.mount(5)).
+#
+# Edit before use:
+#   - What=   the card's file system UUID (`lsblk -f`)
+#   - Type=   vfat or exfat, whatever `lsblk -f` shows (the card is never
+#             reformatted)
+#   - uid=/gid=  the user the till runs as (`id <user>`), here 1001
+[Unit]
+Description=cryptovision TSE card (Universal Till)
+# The unit is started by mnt-tse.automount on first access; nothing else
+# should pull it in at boot.
+
+[Mount]
+What=/dev/disk/by-uuid/0000-0000
+Where=/mnt/tse
+Type=vfat
+# uid/gid: FAT has no owners, so the mount gives the whole volume to the
+# till's service user. umask=0077: nobody else can read or write the card.
+# noatime: no write on every read. No "sync": the till opens the file with
+# O_DIRECT itself, and the vendor documents no other mount option.
+Options=uid=1001,gid=1001,umask=0077,noatime,nodev,nosuid,noexec
+TimeoutSec=30

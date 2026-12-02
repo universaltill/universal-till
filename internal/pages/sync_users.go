@@ -232,6 +232,7 @@ func registerSyncUsers(mux *http.ServeMux, d *common.Deps) {
 				}
 			}
 			_ = posRepo.InsertAudit(ctx, nil, in.ActorID, "user", id, "user_create", provenance(nil), now, "")
+			d.NudgeUserChange(ctx)
 			logging.L().Infof("sync users: created user %s (%s) from %s (ADR-0115)", id, in.Role, till.Name)
 			answer(id)
 			return
@@ -274,6 +275,7 @@ func registerSyncUsers(mux *http.ServeMux, d *common.Deps) {
 			// A changed credential invalidates existing sessions.
 			_ = repo.RevokeUserSessions(ctx, target.ID)
 			_ = posRepo.InsertAudit(ctx, nil, in.ActorID, "user", target.ID, "user_pin_set", provenance(nil), now, "")
+			d.NudgeUserChange(ctx)
 
 		case "set_active":
 			if in.Active == nil {
@@ -311,6 +313,7 @@ func registerSyncUsers(mux *http.ServeMux, d *common.Deps) {
 			if !activate {
 				_ = repo.RevokeUserSessions(ctx, target.ID)
 			}
+			d.NudgeUserChange(ctx)
 
 		case "set_role":
 			if ok, err := isAssignableUserRole(ctx, repo, in.Role); err != nil {
@@ -349,6 +352,7 @@ func registerSyncUsers(mux *http.ServeMux, d *common.Deps) {
 			}
 			// A changed privilege boundary invalidates sessions.
 			_ = repo.RevokeUserSessions(ctx, target.ID)
+			d.NudgeUserChange(ctx)
 		}
 		logging.L().Infof("sync users: %s applied to user %s from %s (ADR-0115)", in.Op, target.ID, till.Name)
 		answer(target.ID)

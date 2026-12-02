@@ -28,8 +28,8 @@ type Config struct {
 	IOMode IOMode
 	// IOSize and MaxResult are the Android 11+ knobs of the vendor docs
 	// (ioSize 7680, maxresult 4096). MaxResult is sent in the full Start
-	// encoding; IOSize chunking is NOT implemented (unverified) and a value
-	// other than 0 or 8192 is refused at Open.
+	// encoding. IOSize is passed to the opener; it is valid only in create
+	// mode (0, 8192 or 7680 are accepted, anything else is refused at Open).
 	IOSize    int
 	MaxResult uint16
 	// SkipIntegrityCheck sends integrityCheck=0 (v2.1 firmware). Setting
@@ -209,8 +209,14 @@ func (d *Driver) Open(ctx context.Context, path string) error {
 	if d.io != nil {
 		return &tse.Error{Kind: tse.KindInvalidRequest, Op: op, RemainingTries: -1, Detail: "already open"}
 	}
-	if d.cfg.IOSize != 0 && d.cfg.IOSize != BlockSize {
-		return tse.NotImplemented(op, "chunked I/O (ioSize 7680) is described by the vendor but its read/write pattern is not specified in the public pages")
+	switch d.cfg.IOSize {
+	case 0, BlockSize:
+	case 7680:
+		if d.cfg.IOMode != IOCreate {
+			return tse.NotImplemented(op, "ioSize 7680 is only valid in create mode")
+		}
+	default:
+		return tse.NotImplemented(op, "unsupported ioSize (only 0, 8192, or 7680 in create mode)")
 	}
 	file := cardFile(path)
 
@@ -231,7 +237,7 @@ func (d *Driver) Open(ctx context.Context, path string) error {
 			}
 		}
 	}
-	f, err := d.cfg.Opener(file, FileConfig{Mode: d.cfg.IOMode})
+	f, err := d.cfg.Opener(file, FileConfig{Mode: d.cfg.IOMode, IOSize: d.cfg.IOSize})
 	if err != nil {
 		e := classifyIO(op, err)
 		if e.Kind == tse.KindDisconnected {

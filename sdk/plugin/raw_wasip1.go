@@ -133,6 +133,9 @@ func utDeviceTimezoneGet(dstPtr, dstCap uint32) int32
 //go:wasmimport ut payment_provider_call
 func utPaymentProviderCall(pPtr, pLen, oPtr, oLen, rPtr, rLen, dstPtr, dstCap uint32) int32
 
+//go:wasmimport ut device_call
+func utDeviceCall(dPtr, dLen, rPtr, rLen, dstPtr, dstCap uint32) int32
+
 //go:wasmimport ut tap_to_pay_request
 func utTapToPayRequest(rPtr, rLen, dstPtr, dstCap uint32) int32
 
@@ -447,6 +450,17 @@ func rawPaymentProviderCall(provider, op, body, dst []byte) int32 {
 	r := utPaymentProviderCall(pp, pl, op2, ol, rp, rl, dp, dc)
 	runtime.KeepAlive(provider)
 	runtime.KeepAlive(op)
+	runtime.KeepAlive(body)
+	runtime.KeepAlive(dst)
+	return r
+}
+
+func rawDeviceCall(device, body, dst []byte) int32 {
+	dp, dl := ptr(device)
+	rp, rl := ptr(body)
+	op, oc := ptr(dst)
+	r := utDeviceCall(dp, dl, rp, rl, op, oc)
+	runtime.KeepAlive(device)
 	runtime.KeepAlive(body)
 	runtime.KeepAlive(dst)
 	return r

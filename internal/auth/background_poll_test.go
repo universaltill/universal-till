@@ -342,7 +342,10 @@ func TestEveryPollerIsClassified(t *testing.T) {
 	// tills-tree.js (ut-docs#7304): the main till's 10 s refresh of Other tills
 	// and Old entries; the request carries poll=1 and is classified per request
 	// (tillsSectionPoll), checked in TestTillsSectionPollIsABackgroundPoll.
-	jsTimers := map[string]bool{"app.js": true, "sell-screen-watch.js": true, "tour.js": true, "card-reader-picker.js": true, "tills-tree.js": true}
+	// delivery.js (ut-docs#7486): its 1 s setInterval only re-paints the
+	// countdowns from data-accept-by-ms and never talks to the server; the
+	// strip and board poll through hx-trigger, classified above.
+	jsTimers := map[string]bool{"delivery.js": true, "app.js": true, "sell-screen-watch.js": true, "tour.js": true, "card-reader-picker.js": true, "tills-tree.js": true}
 	entries, err := os.ReadDir(filepath.Join(root, "web", "public"))
 	if err != nil {
 		t.Fatalf("read web/public: %v", err)
