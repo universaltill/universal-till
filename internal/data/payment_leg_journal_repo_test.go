@@ -424,6 +424,48 @@ func TestLegJournal_TapReasonRefusedOffCaptured_7028(t *testing.T) {
 	}
 }
 
+// tap_approved_no_sale is for unknown/asked -> warned only (ut-docs#7391).
+func TestLegJournal_TapApprovedReasonOnlyUnknownOrAskedToWarned_7391(t *testing.T) {
+	r := NewPaymentLegJournalRepo(newLegJournalDB(t))
+	ctx := context.Background()
+	approvedWarn := func(id string) LegEntry {
+		e := legEntry(id, LegWarned)
+		e.Reason = LegReasonTapApprovedNoSale
+		return e
+	}
+	_ = r.Append(ctx, legEntry("a1", LegAsked))
+	if err := r.Append(ctx, approvedWarn("a1")); err != nil {
+		t.Fatalf("asked -> warned/tap_approved_no_sale: %v", err)
+	}
+	_ = r.Append(ctx, legEntry("u1", LegAsked))
+	_ = r.Append(ctx, legEntry("u1", LegUnknown))
+	if err := r.Append(ctx, approvedWarn("u1")); err != nil {
+		t.Fatalf("unknown -> warned/tap_approved_no_sale: %v", err)
+	}
+	_ = r.Append(ctx, legEntry("c1", LegAsked))
+	_ = r.Append(ctx, legEntry("c1", LegCaptured))
+	if err := r.Append(ctx, approvedWarn("c1")); !errors.Is(err, ErrLegJournalTransition) {
+		t.Fatalf("captured -> warned: %v, want refused", err)
+	}
+	_ = r.Append(ctx, legEntry("r1", LegAsked))
+	_ = r.Append(ctx, legEntry("r1", LegCaptured))
+	_ = r.Append(ctx, legEntry("r1", LegReversing))
+	if err := r.Append(ctx, approvedWarn("r1")); !errors.Is(err, ErrLegJournalTransition) {
+		t.Fatalf("reversing -> warned: %v, want refused", err)
+	}
+	w := approvedWarn("a1")
+	w.State = LegResolved
+	if err := r.Append(ctx, w); !errors.Is(err, ErrLegJournalTransition) {
+		t.Fatalf("warned -> resolved/tap_approved_no_sale: %v, want refused", err)
+	}
+	_ = r.Append(ctx, legEntry("a2", LegAsked))
+	c := approvedWarn("a2")
+	c.State = LegCaptured
+	if err := r.Append(ctx, c); !errors.Is(err, ErrLegJournalTransition) {
+		t.Fatalf("asked -> captured/tap_approved_no_sale: %v, want refused", err)
+	}
+}
+
 // --- ut-docs#7027: AppendChain and the attempt_settled reason ---
 
 func legRows(t *testing.T, db *sql.DB, id string) int {

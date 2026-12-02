@@ -117,6 +117,7 @@ type legRow struct {
 	Retryable              bool
 	Tap                    bool // an open attempt shares the request id: settle by a decision (ut-docs#7025)
 	ChargedNoSale          bool // a charged tap with no sale (ut-docs#7028): one action, record it
+	ApprovedNoSale         bool // ...found at boot with an approved attempt (ut-docs#7391): its own explain line
 	Refund                 bool // a refund leg (ut-docs#7041)
 	RefundNoReturn         bool // the provider refunded, the return was not recorded (ut-docs#7041)
 	OriginalReceipt        string
@@ -132,7 +133,7 @@ type legCardView struct {
 
 func legReasonKey(reason string) string {
 	switch reason {
-	case data.LegReasonTapChargedNoSale, data.LegReasonRefundNoReturn:
+	case data.LegReasonTapChargedNoSale, data.LegReasonTapApprovedNoSale, data.LegReasonRefundNoReturn:
 		return "" // the row's explanation carries the meaning (ut-docs#7028, ut-docs#7041)
 	case data.LegReasonRestart:
 		return "pay.attention.reason.till_restarted"
@@ -221,15 +222,16 @@ func legRows(ctx context.Context, d *common.Deps, locale string, entries []data.
 			Refund: isRefund, RefundNoReturn: isRefundNoReturnLeg(e), OriginalReceipt: receipt,
 			N: i + 1, RequestID: e.RequestID, Amount: legAmount(e, locale), Method: method, Reason: reason,
 			RefTail: legRefTail(e.TransactionRef), State: e.State, At: e.At, Retryable: e.State == data.LegReverseFailed,
-			Tap: open[e.RequestID], ChargedNoSale: isChargedNoSaleLeg(e),
+			Tap: open[e.RequestID], ChargedNoSale: isChargedNoSaleLeg(e), ApprovedNoSale: e.State == data.LegWarned && e.Reason == data.LegReasonTapApprovedNoSale,
 		})
 	}
 	return rows
 }
 
-// isChargedNoSaleLeg: boot found this tap leg captured with no sale (ut-docs#7028).
+// isChargedNoSaleLeg: boot found this tap leg captured with no sale
+// (ut-docs#7028), or unknown/asked with an approved attempt (ut-docs#7391).
 func isChargedNoSaleLeg(e data.LegEntry) bool {
-	return e.State == data.LegWarned && e.Reason == data.LegReasonTapChargedNoSale
+	return e.State == data.LegWarned && (e.Reason == data.LegReasonTapChargedNoSale || e.Reason == data.LegReasonTapApprovedNoSale)
 }
 
 // isRefundNoReturnLeg: the provider refunded this card refund but the return
@@ -595,9 +597,10 @@ type chargedNoSaleSettle struct {
 	AttemptState  string // attempt state after the call; "" when there is no row
 }
 
-// settleChargedNoSale settles a warned/tap_charged_no_sale leg (ut-docs#7028,
-// ADR-0198 §6.8 "charged, refund at the provider"). Core confirmed the charge
-// before the leg was captured, so there is no broker call and no network: the
+// settleChargedNoSale settles a warned/tap_charged_no_sale or
+// warned/tap_approved_no_sale leg (ut-docs#7028, ut-docs#7391, ADR-0198 §6.8
+// "charged, refund at the provider"). Core confirmed the charge (captured, or
+// an approved attempt found at boot), so there is no broker call and no network: the
 // approved attempt (if any) is stamped charged_no_sale so its key can never
 // become a sale, the journal leg is closed, then one tap_resolve audit is
 // written. "Not charged" and a missing decision are refused. The caller holds
@@ -644,8 +647,12 @@ func settleChargedNoSale(r *http.Request, d *common.Deps, elev elevationCheck, c
 	if attemptFound && prior.Reason == "manager_override" {
 		mode = "manager_override"
 	}
+	noSaleContext := "captured_no_sale"
+	if cur.Reason == data.LegReasonTapApprovedNoSale {
+		noSaleContext = "approved_no_sale"
+	}
 	p := map[string]any{
-		"decision": "charged_refund_at_provider", "outcome": "charged_no_sale", "mode": mode, "context": "captured_no_sale",
+		"decision": "charged_refund_at_provider", "outcome": "charged_no_sale", "mode": mode, "context": noSaleContext,
 		"source": source, "leg_state": data.LegWarned, "amount_minor": cur.AmountMinor, "currency": cur.Currency,
 		"transaction_ref": maskedLegRef(cur.TransactionRef), "manager_id": elev.ApproverID, "stamped": changed,
 		"reason_text": httpx.T("en", "tap.resolve.audit_reason"),
