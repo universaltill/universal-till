@@ -102,6 +102,9 @@ func gateFixture(t *testing.T, store, till string) (http.Handler, *common.Deps) 
 			t.Fatal(err)
 		}
 	}
+	if err := d.Settings.Set(ctx, "store.city", "Leeds"); err != nil { // ADR-0238: see nameShopMux
+		t.Fatal(err)
+	}
 	stub := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("PAGE"))
@@ -213,6 +216,12 @@ func nameShopMux(t *testing.T, store, till string) (*http.ServeMux, *common.Deps
 		if err := d.Settings.Set(ctx, "till.name", till); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// ADR-0238 (ut-docs#7717): the city is the gate's third value; these
+	// tests are about the two names, so the city is set (the city cases are
+	// in name_shop_city_7717_test.go).
+	if err := d.Settings.Set(ctx, "store.city", "Leeds"); err != nil {
+		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
 	registerNameShop(mux, d)
@@ -380,7 +389,7 @@ func TestNameShopPost_SavesAuditsAndRedirects(t *testing.T) {
 	if body := getWithUser(mux, "/ui/shop-name-notice", &mgrUser).Body.String(); strings.TrimSpace(body) != "" {
 		t.Errorf("banner still shown: %s", body)
 	}
-	if shop, till, err := missingShopNames(ctx, d); err != nil || shop || till {
+	if shop, till, _, err := missingShopNames(ctx, d); err != nil || shop || till {
 		t.Errorf("still missing: shop=%v till=%v err=%v", shop, till, err)
 	}
 }

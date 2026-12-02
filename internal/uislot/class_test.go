@@ -22,7 +22,7 @@ func TestClassValid(t *testing.T) {
 }
 
 func TestEveryCoreRowDeclaresValidClass(t *testing.T) {
-	want := map[string]int{KindSettings: 40, KindMenu: 25, KindItems: 5, KindRail: 4}
+	want := map[string]int{KindSettings: 41, KindMenu: 25, KindItems: 5, KindRail: 4}
 	for kind, rows := range allRows() {
 		if len(rows) != want[kind] {
 			t.Errorf("%s has %d rows, want %d: update the class tables with the new row", kind, len(rows), want[kind])
@@ -70,7 +70,7 @@ func TestFixedClassTablesCoverProtectedKeys(t *testing.T) {
 		}
 	}
 	for _, k := range []string{"settings-issuereport", "settings-menulayout", "settings-payments", "settings-backup",
-		"settings-store-name", "settings-currency", "settings-language", "settings-shop-type"} {
+		"settings-store-name", "settings-shop-details", "settings-currency", "settings-language", "settings-shop-type"} {
 		if !FixedClassFor(KindSettings, k) {
 			t.Errorf("%q must be a fixed-class settings card", k)
 		}
@@ -117,7 +117,7 @@ func TestCoreSettingsBaseClasses(t *testing.T) {
 		"settings-idle-lock": ClassCommon, "settings-staff-links": ClassCommon, "settings-user-sync": ClassCommon,
 		"settings-kiosk":     ClassCommon,
 		"settings-telemetry": ClassAdvanced, "settings-notices": ClassCommon,
-		"settings-store-name": ClassEssential, "settings-currency": ClassEssential,
+		"settings-store-name": ClassEssential, "settings-shop-details": ClassEssential, "settings-currency": ClassEssential,
 		"settings-language": ClassEssential, "settings-staff-languages": ClassCommon,
 		"settings-shop-type": ClassEssential, "settings-all": ClassAdvanced,
 	}

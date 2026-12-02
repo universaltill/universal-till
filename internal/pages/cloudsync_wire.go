@@ -43,6 +43,7 @@ import (
 	"github.com/universaltill/universal-till/internal/plugins/marketplace"
 	"github.com/universaltill/universal-till/internal/pluginsettingsreport"
 	"github.com/universaltill/universal-till/internal/pos"
+	"github.com/universaltill/universal-till/internal/shopdetails"
 	"github.com/universaltill/universal-till/internal/ui"
 )
 
@@ -677,6 +678,21 @@ func remoteStoreNameReport(ctx context.Context, d *common.Deps) (string, bool) {
 		return "", false
 	}
 	return name, true
+}
+
+// remoteCityReport is the read side for DeviceExtra's `city` (ADR-0238 d1,
+// ut-docs#7717): store.city through config.NormalizePlaceName. ok is false,
+// and the key is left out, on a read error, an unset city or a refused one.
+func remoteCityReport(ctx context.Context, d *common.Deps) (string, bool) {
+	raw, found, err := d.Settings.Get(ctx, shopdetails.KeyCity)
+	if err != nil || !found {
+		return "", false
+	}
+	city, err := config.NormalizePlaceName(raw)
+	if err != nil {
+		return "", false
+	}
+	return city, true
 }
 
 // remoteCountryReport is the read side for DeviceExtra's `country`
@@ -1799,6 +1815,17 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 				// Settings → My shop reaches my. See remoteStoreNameReport.
 				if name, ok := remoteStoreNameReport(ctx, d); ok {
 					extra["store_name"] = name
+				}
+				// ADR-0238 d1/d2 (ut-docs#7717, #7720): the shop's town or
+				// city (tier 1) and the shared contact details (tier 2,
+				// only while sharing is on, or a pending withdrawal).
+				// cloudsync drops them before checkin-notice-v3 and strips
+				// them while "Send usage facts" is off.
+				if city, ok := remoteCityReport(ctx, d); ok {
+					extra["city"] = city
+				}
+				if block, _ := shopdetails.Report(func(k string) string { v, _, _ := d.Settings.Get(ctx, k); return v }); block != nil {
+					extra["shop_details"] = block
 				}
 				// ut-docs#2774: where replicas reach this main till on the
 				// LAN, for their cloud-assisted re-discovery. See

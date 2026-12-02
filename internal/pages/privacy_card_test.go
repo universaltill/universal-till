@@ -94,7 +94,7 @@ func TestSettingsRefreshSpanAlsoSwapsThePrivacyCard(t *testing.T) {
 // The notice text and the product share two names; a rename of either must
 // break the build until the notice is re-approved under a new version id.
 func TestNoticeStopHintNamesTheRealCardAndSwitch(t *testing.T) {
-	hint := httpx.T("en", "registration.notice.stop_hint")
+	hint := httpx.T("en", "registration.notice.v3.stop_hint")
 	card := httpx.T("en", "settings.privacy.title")
 	sw := httpx.T("en", "settings.registration.send_usage_facts")
 	if card == "settings.privacy.title" || sw == "settings.registration.send_usage_facts" {
