@@ -40,6 +40,7 @@ import (
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/netaccess"
 	"github.com/universaltill/universal-till/internal/pos"
+	"github.com/universaltill/universal-till/internal/shopdetails"
 )
 
 var (
@@ -633,6 +634,7 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 			// Only a 2xx or a 402 means the cloud has the events (ADR-0200).
 			events.ack(ctx)
 			recordLastCheckin(ctx, settings, now)
+			ackShopDetailsWithdrawal(ctx, settings, req)
 		}
 		if unpaid && (err == nil || refused) {
 			// Only a 2xx or a 402 records the unpaid check-in: the cloud saw
@@ -1606,18 +1608,33 @@ func modifierGroupOptions(raw any) ([]ModifierGroupOption, error) {
 // buildSyncRequest keeps it only on a role "primary" report.
 const LANAddressKey = "lan_address"
 
-// minimalDeviceKeys is the allow-list of a minimal device report (ut-docs#6613,
-// ADR-0200): the facts the registration notice lists, and nothing else. The
-// change `events` are attached later by attachChangeEvents. A golden test
-// pins this list (approval_kid is an opaque key id the cloud needs to keep a
-// pinned approval key from being cancelled, not shop data); adding a key means a notice review and a NoticeVersion bump.
-var minimalDeviceKeys = []string{"device_id", "version", "platform", "channel", "country", "locale", "approval_kid"}
+// minimalKeysV2 is the allow-list of a minimal device report (ut-docs#6613,
+// ADR-0200) under checkin-notice-v2: the facts that notice lists, and nothing
+// else. The change `events` are attached later by attachChangeEvents. A
+// golden test pins this list (approval_kid is an opaque key id the cloud
+// needs to keep a pinned approval key from being cancelled, not shop data);
+// adding a key means a notice review and a NoticeVersion bump.
+var minimalKeysV2 = []string{"device_id", "version", "platform", "channel", "country", "locale", "approval_kid"}
 
-// minimalDeviceReport copies only the allow-listed keys of device; "health"
-// is cut to uptime_min (when the till last started).
-func minimalDeviceReport(device map[string]any) map[string]any {
-	out := make(map[string]any, len(minimalDeviceKeys)+1)
-	for _, k := range minimalDeviceKeys {
+// minimalKeysV3 is the allow-list under checkin-notice-v3 (ADR-0238 d1, d4):
+// v2 plus the till's role (the cloud adopts a name only from a reported main
+// till), its name, the shop name, the city and the shop_details block.
+var minimalKeysV3 = append(append([]string(nil), minimalKeysV2...), "role", "name", "store_name", "city", shopDetailsField)
+
+// shopDetailsField is the device-report key of the tier-2 block (ADR-0238 d2,
+// shopdetails.Report).
+const shopDetailsField = "shop_details"
+
+// minimalDeviceReport copies only the allow-listed keys of device (V3 when
+// checkin-notice-v3 was shown, else V2); "health" is cut to uptime_min (when
+// the till last started).
+func minimalDeviceReport(device map[string]any, v3 bool) map[string]any {
+	keys := minimalKeysV2
+	if v3 {
+		keys = minimalKeysV3
+	}
+	out := make(map[string]any, len(keys)+1)
+	for _, k := range keys {
 		if v, ok := device[k]; ok {
 			out[k] = v
 		}
@@ -1653,6 +1670,10 @@ func buildSyncRequest(ctx context.Context, cfg *config.Config, settings *data.Se
 		return v
 	}
 	name := enroll.DeviceName(ctx, settings)
+	// realName: the operator named this till. The "Till" fallback below keeps
+	// the full report's long-standing shape but is never sent as a real name
+	// in a minimal report (ADR-0238).
+	realName := name != ""
 	if name == "" {
 		name = "Till"
 	}
@@ -1722,16 +1743,59 @@ func buildSyncRequest(ctx context.Context, cfg *config.Config, settings *data.Se
 	if hooks.StateSalt != nil {
 		salt = hooks.StateSalt(ctx)
 	}
-	// ADR-0200 (owner decision): a till whose cloud identity was made by the
-	// automatic register, and that is still unpaid, tells the cloud neither
-	// the shop name nor the till name. A paid till, or one the operator
-	// claimed or paired (which clears the mark), keeps today's behaviour.
+	// ADR-0200, amended by ADR-0238: a till whose cloud identity was made by
+	// the automatic register, and that is still unpaid, sends the minimal
+	// report: the versioned allow-list (minimalKeysV3 once notice v3 was
+	// shown, which includes the names and city; V2 before). A paid till, or
+	// one the operator claimed or paired (which clears the mark), sends the
+	// full report.
 	// ut-docs#6613/#6618: such a till (and an auto-registered one whose shop
 	// switched off "Send usage facts", whatever opened the check-in window) sends an
 	// ALLOW-LIST, never "everything the pages hook knows": the notice says
 	// no staff, settings, items or LAN address leave the till. Applied after
 	// the isReplica/diagnostics steps below so nothing later can add a key.
-	minimal := enroll.AutoRegistered(ctx, settings) && (!syncAllowedFn(ctx, settings) || enroll.Stopped(ctx, settings))
+	stopped := enroll.Stopped(ctx, settings)
+	minimal := enroll.AutoRegistered(ctx, settings) && (!syncAllowedFn(ctx, settings) || stopped)
+	// ADR-0238 d4 (legal #7716 H1/H3): no shop name, till name, city or shop
+	// detail leaves the till in ANY report type, the full report of a claimed
+	// or paid till included, before checkin-notice-v3 was shown. A v2 till
+	// keeps sending exactly what v2 listed.
+	v3 := enroll.NoticeShown(ctx, settings)
+	if !v3 {
+		for _, k := range []string{"name", "store_name", "city", shopDetailsField} {
+			delete(device, k)
+		}
+		// The shop name also rides the till_settings block (a read-only
+		// registry key): copied without it, never mutated in place.
+		if ts, ok := device["till_settings"].(map[string]string); ok {
+			if _, has := ts["store.name"]; has {
+				cp := make(map[string]string, len(ts))
+				for k, v := range ts {
+					if k != "store.name" {
+						cp[k] = v
+					}
+				}
+				device["till_settings"] = cp
+			}
+		}
+	}
+	// ADR-0238 d5: "Send usage facts" off stops the city and the shared
+	// details on every report; a pending withdrawal still goes out (the
+	// shop's objection must reach the cloud). A claimed shop's names stay on
+	// its full report (its cloud features need them); the minimal report
+	// drops them below.
+	if stopped {
+		delete(device, "city")
+		if b, ok := device[shopDetailsField].(map[string]any); ok {
+			if kept := shopdetails.StripValues(b); kept != nil {
+				device[shopDetailsField] = kept
+			} else {
+				delete(device, shopDetailsField)
+			}
+		} else {
+			delete(device, shopDetailsField)
+		}
+	}
 	// ut-docs#2774: only a main till (no sync.primary_url — ADR-0011's single
 	// source of truth, same rule as discovery.RoleCheckFromSettings) tells
 	// the cloud where it is on the LAN. Gated on isReplica, not the reported
@@ -1766,7 +1830,14 @@ func buildSyncRequest(ctx context.Context, cfg *config.Config, settings *data.Se
 		hasStop = false // not sent, so its marker must not clear
 	}
 	if minimal {
-		device = minimalDeviceReport(device)
+		if !realName {
+			delete(device, "name")
+		}
+		device = minimalDeviceReport(device, v3)
+		if stopped {
+			delete(device, "name")
+			delete(device, "store_name")
+		}
 	}
 	return syncRequest{
 		storeID:   enroll.Effective(cfg).Marketplace.StoreID,
@@ -2732,4 +2803,21 @@ func logPushError(what string, err error) {
 		return
 	}
 	logging.L().Warnf("cloudsync: %s failed (will retry): %v", what, err)
+}
+
+// ackShopDetailsWithdrawal clears shopdetails.KeyWithdrawPending once the
+// cloud answered (2xx or 402) a POST that carried the withdrawal (ADR-0238
+// d2), unless the shop re-ticked sharing meanwhile. Best-effort: a failed
+// write sends the withdrawal again next time, which the cloud treats as a
+// no-op.
+func ackShopDetailsWithdrawal(ctx context.Context, settings *data.SettingsRepo, req syncRequest) {
+	if len(req.devices) == 0 || !shopdetails.IsWithdrawal(req.devices[0][shopDetailsField]) {
+		return
+	}
+	if v, _, err := settings.Get(ctx, shopdetails.KeySharing); err != nil || strings.TrimSpace(v) != shopdetails.SharingOff {
+		return
+	}
+	if err := settings.Set(ctx, shopdetails.KeyWithdrawPending, ""); err != nil {
+		logging.L().Debugf("cloudsync: shop details withdrawal ack not recorded: %v", err)
+	}
 }

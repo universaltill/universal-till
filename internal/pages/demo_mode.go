@@ -156,6 +156,13 @@ func writeDemoRefusal(w http.ResponseWriter, r *http.Request, status int) {
 // demoDeniedRoutes are refused in the demo whatever the allow-list says
 // (ADR-0113 §1.5). Exact mux patterns, grouped by why.
 var demoDeniedRoutes = map[string]bool{
+	// ut-docs#7720 (ADR-0238): the shop's contact details (a name, phone,
+	// email, address) are personal data a visitor must not type into a public
+	// demo till, whose card would also tell them "we keep these in our cloud"
+	// although a demo till never reports. The reminder is never shown in the
+	// demo (shopDetailsReminderDue), so its dismissal is not needed either.
+	"POST /api/settings/shop-details":                  true,
+	"POST /api/settings/shop-details/dismiss-reminder": true,
 	// ut-docs#2758: a staff sign-out policy switch, not part of the try-it demo.
 	"POST /api/settings/user-change-nudge": true,
 	// ut-docs#7452: clears the till-local catalogue-conflict tally; a demo till
@@ -711,6 +718,7 @@ var demoAllowedRoutes = map[string]bool{
 	"GET /ui/join-notice":                  true, // ut-docs#2721; always empty in the demo (no LAN browse)
 	"GET /ui/pairing-notice":               true,
 	"GET /ui/shop-name-notice":             true, // ut-docs#3114
+	"GET /ui/shop-details-notice":          true, // ut-docs#7720
 	"GET /ui/replaced-banner":              true, // ut-docs#5058: read-only banner, empty unless replaced
 	"GET /ui/move-approval-notice":         true, // ut-docs#5127: read-only banner, empty unless a move waits
 	"GET /ui/plugin-buttons":               true,

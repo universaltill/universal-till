@@ -1592,6 +1592,9 @@ var renderFiles = []string{
 	// ut-docs#4720: the cloud-terms accept step (the registered card's
 	// Accept terms, and the plugin store's Download).
 	"ui/partials/enrol_terms.html",
+	// ADR-0238 (ut-docs#7717): the checkin-notice-v3 text, included by the
+	// Settings Privacy and Shop details cards and the "Name your shop" page.
+	"ui/partials/checkin_notice.html",
 	// ADR-0172 §5 (ut-docs#6287): the automatic tax plugin install's status
 	// chip is included by import.html (the setup landing) and settings.html
 	// and polled standalone by GET /ui/tax-autoinstall-chip.

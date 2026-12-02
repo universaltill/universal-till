@@ -627,6 +627,9 @@ func visibleSettings(all map[string]string) map[string]string {
 
 func registerSettings(mux *http.ServeMux, d *common.Deps) {
 	posRepo := data.NewPOSRepo(d.Db)
+	// ut-docs#7720/#7717 (ADR-0238): Settings "Shop details" and its one
+	// reminder banner.
+	registerShopDetails(mux, d)
 	registerReleaseNotes(mux, d)            // ut-docs#3091: the after-update chip's dismiss
 	registerSettingsLanguageInstall(mux, d) // ut-docs#4477: the Language card's install chip
 	mux.HandleFunc("/settings", func(w http.ResponseWriter, r *http.Request) {
@@ -1078,6 +1081,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			"shopType":               shopType,
 			"shopTypes":              setupShopTypes,
 			"storeName":              storeNameForCard(all[common.KeyStoreName]),  // ut-docs#3115
+			"shopDetails":            shopDetailsCardView(r, d, all),              // ut-docs#7720
 			"staffLocaleSet":         staffLocaleSet(all[common.KeyStaffLocales]), // ut-docs#3086
 			"defaultStaffLocale":     httpx.DefaultStaffLocale(),
 			"pendingBasePlugins":     pendingBasePluginRows,

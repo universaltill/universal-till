@@ -89,8 +89,11 @@ as `CODE128` so internal PLU/keypad codes remain supported.
 - `sales_pushed` — which of a replica's own sales the main till has accepted
   (ut-docs#7596; migration 136): `sale_id` (PK, no FK on purpose), `pushed_at`.
   A replica's sales push queue is its own completed sales with no row here;
-  marked per accepted sub-batch, seeded for the snapshot at join, emptied in
-  the join snapshot. Replica-local bookkeeping, never synced
+  marked per accepted sub-batch, seeded for the snapshot at join (stamped
+  `0001-01-01T00:00:00Z`, so the re-queue after a main-till restore,
+  ut-docs#7598, never takes them), emptied in the join snapshot. A new
+  main-till journal epoch with a cut deletes the rows stamped from
+  `cut − 24 h` on (ADR-0239). Replica-local bookkeeping, never synced
 - `cleared_baskets` — live baskets cleared with New sale before any tender
   (ut-docs#1122; migration 086, with its `cleared_baskets_archive` reset
   twin); the Z report's CLEARED BEFORE PAYMENT count and total. A replica

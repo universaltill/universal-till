@@ -200,6 +200,32 @@ var AgentSettings = []AgentSetting{
 	{Key: "store.name", Region: "settings-store-name",
 		LabelKey: "settings.store_name.title", HintKey: "settings.store_name.help", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeText, Tier: SettingTierNormal},
+	// ADR-0238 (ut-docs#7717, #7720): Settings > Shop details. The town or
+	// city is tier 1 (sent with the shop name). The sharing decision and its
+	// bookkeeping are tier never: an opt-out is a manager's click on a page
+	// that shows the notice, never an agent's or the cloud's write. The seven
+	// contact fields are written as one set with that decision
+	// (shop_details.go) and are not registry keys.
+	// No ReadValue: the city rides the check-in as its own notice-gated
+	// `city` key (ADR-0238 d4), never in till_settings.
+	{Key: "store.city", Region: "settings-shop-details",
+		LabelKey: "setup.country.city_label", HintKey: "settings.shop_details.help", Kind: AgentSettingText,
+		Type: SettingTypeText, Tier: SettingTierNormal},
+	{Key: "shop.details.sharing", Region: "settings-shop-details",
+		LabelKey: "setup.details.share_label", HintKey: "setup.details.share_notice", Kind: AgentSettingText,
+		Type: SettingTypeEnum, Tier: SettingTierNever, Options: []string{"on", "off"}},
+	{Key: "shop.details.notice_version", Region: "settings-shop-details",
+		LabelKey: "setup.details.share_label", Kind: AgentSettingText,
+		Type: SettingTypeText, Tier: SettingTierNever},
+	{Key: "shop.details.changed_at", Region: "settings-shop-details",
+		LabelKey: "setup.details.share_label", Kind: AgentSettingText,
+		Type: SettingTypeText, Tier: SettingTierNever},
+	{Key: "shop.details.withdraw_pending", Region: "settings-shop-details",
+		LabelKey: "setup.details.share_label", Kind: AgentSettingText,
+		Type: SettingTypeText, Tier: SettingTierNever},
+	{Key: "shop.details.reminder_dismissed_at", Region: "settings-shop-details",
+		LabelKey: "shop_details_notice.title", Kind: AgentSettingText,
+		Type: SettingTypeText, Tier: SettingTierNever},
 	{Key: "store.currency", Region: "settings-currency",
 		LabelKey: "settings.currency.title", HintKey: "settings.currency.help", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeText, Tier: SettingTierSensitive, NotRestorableReason: "changes the meaning of every price and report"}, // changes the meaning of every price (ut-docs#3390)
