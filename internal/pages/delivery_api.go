@@ -96,26 +96,37 @@ type deliveryRefusedView struct {
 // prices, totals, fees or tip (the kitchen and the inbox show none) and no
 // customer data (the order has none).
 type deliveryOrderView struct {
-	ID               string               `json:"id"`
-	OrderNumber      string               `json:"order_number"`
-	PluginKey        string               `json:"plugin_key"`
-	ConnectionID     string               `json:"connection_id"`
-	Status           string               `json:"status"`
-	Service          string               `json:"service"`
-	PlacedAt         string               `json:"placed_at"`
-	AcceptBy         string               `json:"accept_by,omitempty"`
-	ScheduledStartAt string               `json:"scheduled_start_at,omitempty"`
-	PrepMinutes      int64                `json:"prep_minutes"`
-	PickupCode       string               `json:"pickup_code,omitempty"`
-	Note             string               `json:"note,omitempty"`
-	LateCancel       bool                 `json:"late_cancel"`
-	RejectReason     string               `json:"reject_reason,omitempty"`
-	StatusChangedAt  string               `json:"status_changed_at,omitempty"`
-	Revision         int64                `json:"revision"`
-	Lines            []deliveryLineView   `json:"lines"`
-	PendingAction    string               `json:"pending_action,omitempty"`
-	Refused          *deliveryRefusedView `json:"refused,omitempty"`
-	AllowedActions   []string             `json:"allowed_actions"`
+	ID               string             `json:"id"`
+	OrderNumber      string             `json:"order_number"`
+	PluginKey        string             `json:"plugin_key"`
+	ConnectionID     string             `json:"connection_id"`
+	Status           string             `json:"status"`
+	Service          string             `json:"service"`
+	PlacedAt         string             `json:"placed_at"`
+	AcceptBy         string             `json:"accept_by,omitempty"`
+	ScheduledStartAt string             `json:"scheduled_start_at,omitempty"`
+	PrepMinutes      int64              `json:"prep_minutes"`
+	PickupCode       string             `json:"pickup_code,omitempty"`
+	Note             string             `json:"note,omitempty"`
+	LateCancel       bool               `json:"late_cancel"`
+	RejectReason     string             `json:"reject_reason,omitempty"`
+	StatusChangedAt  string             `json:"status_changed_at,omitempty"`
+	Revision         int64              `json:"revision"`
+	Lines            []deliveryLineView `json:"lines"`
+	PendingAction    string             `json:"pending_action,omitempty"`
+	// PendingSince is when the newest pending action was queued (the UI's
+	// "platform not answering" timer); not part of the JSON contract.
+	PendingSince   string               `json:"-"`
+	Refused        *deliveryRefusedView `json:"refused,omitempty"`
+	AllowedActions []string             `json:"allowed_actions"`
+	// ut-docs#6988 T2: the platform write-back state (pending = "Sending",
+	// failed = "needs attention"), the kitchen ticket state, the platform's
+	// own expiry and the erasure marker. No note text beyond Note/Lines.
+	Writeback         string `json:"writeback,omitempty"`
+	TicketPrinted     bool   `json:"ticket_printed"`
+	TicketPrintFailed bool   `json:"ticket_print_failed"`
+	ExpiredByPlatform bool   `json:"expired_by_platform"`
+	Redacted          bool   `json:"redacted"`
 }
 
 func deliveryViewOf(ctx context.Context, d *common.Deps, o data.ChannelOrder, canAct bool) (deliveryOrderView, error) {
@@ -125,6 +136,8 @@ func deliveryViewOf(ctx context.Context, d *common.Deps, o data.ChannelOrder, ca
 		PrepMinutes: o.PrepMinutes, PickupCode: o.PickupCode, Note: o.Note, LateCancel: o.LateCancel,
 		RejectReason: o.RejectReason, StatusChangedAt: o.StatusChangedAt, Revision: o.Revision,
 		Lines: []deliveryLineView{}, AllowedActions: []string{},
+		Writeback: o.Writeback, TicketPrinted: o.TicketPrintedAt != "" && o.TicketPrintFailedAt == "",
+		TicketPrintFailed: o.TicketPrintFailedAt != "", ExpiredByPlatform: o.ExpiredByPlatform, Redacted: o.Redacted,
 	}
 	for _, l := range o.Lines {
 		lv := deliveryLineView{Name: l.Name, Qty: l.Qty, Note: l.Note, Unmatched: l.Unmatched}
@@ -143,11 +156,12 @@ func deliveryViewOf(ctx context.Context, d *common.Deps, o data.ChannelOrder, ca
 		case data.ChannelActionPending:
 			pending = append(pending, a.Action)
 			v.PendingAction = a.Action
+			v.PendingSince = a.CreatedAt
 		case data.ChannelActionRefused:
 			v.Refused = &deliveryRefusedView{Action: a.Action, Code: data.SanitizeActionCode(a.ResultCode)}
 		}
 	}
-	if canAct {
+	if canAct && !o.ExpiredByPlatform { // the platform ended it: the cloud refuses any step (order_expired_by_platform)
 		v.AllowedActions = data.DeliveryOrderAllowedActions(o.Status, o.FulfilmentRank, pending)
 		if v.AllowedActions == nil {
 			v.AllowedActions = []string{}
@@ -167,6 +181,7 @@ func deliveryMainTill(ctx context.Context, d *common.Deps) bool {
 //	GET  /api/delivery/orders                    the board: open orders + finished within 2 h
 //	GET  /api/delivery/summary                   the chip: waiting count, nearest accept_by, flags
 //	POST /api/delivery/orders/{id}/actions       one tap: accept | reject | preparing | ready | collected | prep_time
+//	POST /api/delivery/orders/{id}/reprint       print the kitchen ticket again (main till)
 //	GET  /api/delivery/service                   store service state (open | paused, prep minutes)
 //	POST /api/delivery/service                   set it (stock_management)
 //	POST /api/delivery/availability              item 86 / clear (stock_management)
@@ -225,71 +240,20 @@ func registerDeliveryAPI(mux *http.ServeMux, d *common.Deps) {
 	})
 
 	mux.HandleFunc("POST /api/delivery/orders/{id}/actions", func(w http.ResponseWriter, r *http.Request) {
-		if !sameOriginRequest(r) {
-			deliveryFail(w, http.StatusForbidden, "cross_origin")
+		if e := deliveryActionGate(r, d); e != nil {
+			deliveryFail(w, e.Status, e.Code)
 			return
 		}
-		if !deliveryMainTill(r.Context(), d) {
-			deliveryFail(w, http.StatusForbidden, "main_till_required")
-			return
-		}
-		if !channelActionsHere(r.Context(), d) {
-			deliveryFail(w, http.StatusConflict, "cloud_link_required")
-			return
-		}
-		var body struct {
-			Action      string `json:"action"`
-			Reason      string `json:"reason"`
-			PrepMinutes int64  `json:"prep_minutes"`
-		}
+		var body deliveryActionBody
 		if !decodeDeliveryBody(r, &body) {
 			deliveryFail(w, http.StatusBadRequest, "invalid_request")
 			return
 		}
-		switch body.Action {
-		case "accept", "reject", "preparing", "ready", "collected", "prep_time":
-		default:
-			deliveryFail(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
 		id := r.PathValue("id")
-		o, found, err := orders.Get(r.Context(), id)
-		if err != nil {
-			deliveryFail(w, http.StatusInternalServerError, "load_failed")
+		actionID, dup, e := deliveryEnqueue(r, d, id, body)
+		if e != nil {
+			deliveryFail(w, e.Status, e.Code)
 			return
-		}
-		if !found || o.Kind != data.ChannelKindDelivery {
-			deliveryFail(w, http.StatusNotFound, "order_not_found")
-			return
-		}
-		in := data.ChannelOrderActionInput{OrderID: id, Action: body.Action, StaffID: actorIDFor(r), Now: time.Now(),
-			RejectReason: body.Reason, PrepMinutes: body.PrepMinutes}
-		actionID, dup, err := actions.Enqueue(r.Context(), in)
-		switch {
-		case errors.Is(err, data.ErrChannelActionNotAllowed):
-			// Shape errors (a reason on accept, no reason on reject, minutes out of range)
-			// are the caller's bug: 400. A step the order cannot take now is 409.
-			if deliveryShapeBad(in) {
-				deliveryFail(w, http.StatusBadRequest, "invalid_request")
-			} else {
-				deliveryFail(w, http.StatusConflict, "invalid_transition")
-			}
-			return
-		case errors.Is(err, data.ErrChannelActionsBlocked):
-			deliveryFail(w, http.StatusConflict, "actions_blocked")
-			return
-		case errors.Is(err, data.ErrChannelOrderNotFound):
-			deliveryFail(w, http.StatusNotFound, "order_not_found")
-			return
-		case err != nil:
-			logging.L().Warnf("delivery api: action %s on %s not saved: %v", body.Action, id, err)
-			deliveryFail(w, http.StatusInternalServerError, "save_failed")
-			return
-		}
-		// An online till does not wait for the next tick (non-blocking, nil-safe).
-		select {
-		case d.CloudSyncNow <- struct{}{}:
-		default:
 		}
 		fresh, _, err := orders.Get(r.Context(), id)
 		if err != nil {
@@ -302,6 +266,17 @@ func registerDeliveryAPI(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		writeDeliveryJSON(w, http.StatusOK, map[string]any{"action_id": actionID, "duplicate": dup, "order": view}, nil)
+	})
+
+	// Reprint the kitchen ticket (ut-docs#6988 T2): any signed-in role on the
+	// main till (kitchen work, like the kitchen print API). Prints now; the
+	// answer says whether every station printed.
+	mux.HandleFunc("POST /api/delivery/orders/{id}/reprint", func(w http.ResponseWriter, r *http.Request) {
+		if e := deliveryReprint(r, d); e != nil {
+			deliveryFail(w, e.Status, e.Code)
+			return
+		}
+		writeDeliveryJSON(w, http.StatusOK, map[string]any{"printed": true}, nil)
 	})
 
 	mux.HandleFunc("GET /api/delivery/service", func(w http.ResponseWriter, r *http.Request) {
@@ -426,6 +401,69 @@ func registerDeliveryAPI(mux *http.ServeMux, d *common.Deps) {
 	})
 }
 
+// deliveryActionBody is one tap, from the JSON API or the till UI's form.
+type deliveryActionBody struct {
+	Action      string `json:"action"`
+	Reason      string `json:"reason"`
+	PrepMinutes int64  `json:"prep_minutes"`
+}
+
+// deliveryActionGate is the per-request gate of every delivery tap (JSON API
+// and till UI alike): same origin, main till, linked to the cloud.
+func deliveryActionGate(r *http.Request, d *common.Deps) *deliveryErr {
+	switch {
+	case !sameOriginRequest(r):
+		return &deliveryErr{Status: http.StatusForbidden, Code: "cross_origin"}
+	case !deliveryMainTill(r.Context(), d):
+		return &deliveryErr{Status: http.StatusForbidden, Code: "main_till_required"}
+	case !channelActionsHere(r.Context(), d):
+		return &deliveryErr{Status: http.StatusConflict, Code: "cloud_link_required"}
+	}
+	return nil
+}
+
+// deliveryEnqueue validates one tap and queues its outbox row (no network
+// call, no status change). It kicks a check-in so an online till does not
+// wait for the next tick.
+func deliveryEnqueue(r *http.Request, d *common.Deps, id string, body deliveryActionBody) (actionID string, dup bool, e *deliveryErr) {
+	switch body.Action {
+	case "accept", "reject", "preparing", "ready", "collected", "prep_time":
+	default:
+		return "", false, &deliveryErr{Status: http.StatusBadRequest, Code: "invalid_request"}
+	}
+	o, found, err := data.NewChannelOrdersRepo(d.Db).Get(r.Context(), id)
+	if err != nil {
+		return "", false, &deliveryErr{Status: http.StatusInternalServerError, Code: "load_failed"}
+	}
+	if !found || o.Kind != data.ChannelKindDelivery {
+		return "", false, &deliveryErr{Status: http.StatusNotFound, Code: "order_not_found"}
+	}
+	in := data.ChannelOrderActionInput{OrderID: id, Action: body.Action, StaffID: actorIDFor(r), Now: time.Now(),
+		RejectReason: body.Reason, PrepMinutes: body.PrepMinutes}
+	actionID, dup, err = data.NewChannelOrderActionsRepo(d.Db).Enqueue(r.Context(), in)
+	switch {
+	case errors.Is(err, data.ErrChannelActionNotAllowed):
+		// Shape errors (a reason on accept, no reason on reject, minutes out of range)
+		// are the caller's bug: 400. A step the order cannot take now is 409.
+		if deliveryShapeBad(in) {
+			return "", false, &deliveryErr{Status: http.StatusBadRequest, Code: "invalid_request"}
+		}
+		return "", false, &deliveryErr{Status: http.StatusConflict, Code: "invalid_transition"}
+	case errors.Is(err, data.ErrChannelActionsBlocked):
+		return "", false, &deliveryErr{Status: http.StatusConflict, Code: "actions_blocked"}
+	case errors.Is(err, data.ErrChannelOrderNotFound):
+		return "", false, &deliveryErr{Status: http.StatusNotFound, Code: "order_not_found"}
+	case err != nil:
+		logging.L().Warnf("delivery: action %s on %s not saved: %v", body.Action, id, err)
+		return "", false, &deliveryErr{Status: http.StatusInternalServerError, Code: "save_failed"}
+	}
+	select {
+	case d.CloudSyncNow <- struct{}{}:
+	default:
+	}
+	return actionID, dup, nil
+}
+
 func serviceJSON(st data.ServiceState) map[string]any {
 	return map[string]any{"state": st.State, "reason": st.Reason, "until": st.Until, "prep_minutes": st.PrepMinutes}
 }
@@ -454,4 +492,33 @@ func hasLineNote(o data.ChannelOrder) bool {
 		}
 	}
 	return false
+}
+
+// deliveryReprint is the reprint shared by the JSON API and the till UI
+// (ut-docs#6988): same-origin, main till, kitchen printing on, then print
+// now. nil when every station printed.
+func deliveryReprint(r *http.Request, d *common.Deps) *deliveryErr {
+	if !sameOriginRequest(r) {
+		return &deliveryErr{Status: http.StatusForbidden, Code: "cross_origin"}
+	}
+	if !deliveryMainTill(r.Context(), d) {
+		return &deliveryErr{Status: http.StatusForbidden, Code: "main_till_required"}
+	}
+	if !kitchenPrintingEnabled(r.Context(), d) {
+		return &deliveryErr{Status: http.StatusConflict, Code: "kitchen_printing_off"}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	ok, err := reprintDeliveryTicket(ctx, d, r.PathValue("id"), actorIDFor(r))
+	switch {
+	case errors.Is(err, data.ErrChannelOrderNotFound):
+		return &deliveryErr{Status: http.StatusNotFound, Code: "order_not_found"}
+	case errors.Is(err, errDeliveryNotInKitchen):
+		return &deliveryErr{Status: http.StatusConflict, Code: "invalid_transition"}
+	case err != nil:
+		return &deliveryErr{Status: http.StatusInternalServerError, Code: "load_failed"}
+	case !ok:
+		return &deliveryErr{Status: http.StatusBadGateway, Code: "print_failed"}
+	}
+	return nil
 }

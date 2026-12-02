@@ -125,7 +125,14 @@ func openRaw(path string) (*DB, error) {
 	// first real-device boot died with SQLITE_IOERR_GETTEMPPATH (6410) in
 	// migration 036, the first migration to use a temp table. In-memory
 	// temp storage removes the dependency on a temp dir for every platform.
-	dsn := fmt.Sprintf("file:%s?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=temp_store(2)&_txlock=immediate", escapeSQLiteURIPath(path))
+	//
+	// secure_delete(1) (ut-docs#6988 T2, #7308): SQLite zeroes the bytes of
+	// deleted content, so a blanked delivery note (and anything else deleted)
+	// does not stay readable in the page slack of the live file. Limit, stated
+	// in the help: pages freed before this release and old WAL frames are not
+	// rewritten (the note erasure checkpoints the WAL with TRUNCATE after each
+	// run; a full VACUUM is a maintenance job).
+	dsn := fmt.Sprintf("file:%s?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=temp_store(2)&_pragma=secure_delete(1)&_txlock=immediate", escapeSQLiteURIPath(path))
 	if !strings.Contains(path, ":memory:") {
 		dsn += "&mode=rw" // never create a file from the pool (ut-docs#5049)
 	}

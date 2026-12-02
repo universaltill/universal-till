@@ -80,7 +80,8 @@ func TestEraseExpiredDeliveryNotes_BlanksAfterTerminalPlusRetention(t *testing.T
 	if err := d.QueryRow(`SELECT note_present, note_chars, note_erased_at, note_erased_by FROM channel_orders WHERE id=?`, id).Scan(&present, &chars, &erasedAt, &by); err != nil {
 		t.Fatal(err)
 	}
-	if present != 1 || chars != len("No nuts please") || erasedAt == "" || by != NoteErasedByCap {
+	// note_chars counts the order note and the line notes (#7308).
+	if present != 1 || chars != len("No nuts please")+len("extra napkins") || erasedAt == "" || by != NoteErasedByCap {
 		t.Fatalf("audit = present %d chars %d at %q by %q", present, chars, erasedAt, by)
 	}
 	// Idempotent, and the order itself stays.
