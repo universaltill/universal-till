@@ -180,7 +180,17 @@ type Ack struct {
 type AckError struct {
 	Code      string `json:"code"`
 	Retryable bool   `json:"retryable"`
+	// RetryAfterS is the channel's Retry-After in seconds for a rate_limited
+	// answer (sales-channel-v1 section 14.8, ut-docs#6988): the host does not
+	// offer the operation again before it. Optional, 0..MaxAckRetryAfterS.
+	// Send it only to a host that lists it: an older host refuses an ack
+	// object with an unknown field (-4).
+	RetryAfterS int `json:"retry_after_s,omitempty"`
 }
+
+// MaxAckRetryAfterS bounds AckError.RetryAfterS (an hour), as the cloud host
+// does.
+const MaxAckRetryAfterS = 3600
 
 // HTTPRequest is a request the host sends on the guest's behalf. URL must be
 // https on the connection's own account host; a guest is never told its
@@ -296,6 +306,10 @@ type WebhookResult struct {
 	NeverAutoAccept bool            `json:"never_auto_accept,omitempty"`
 	Refused         *Refusal        `json:"refused,omitempty"`
 	ExternalOrderID string          `json:"external_order_id,omitempty"`
+	// OccurredAt (optional, any event): the event's own RFC 3339 UTC time, so
+	// the host can drop an event older than its dedupe window (a captured
+	// request replayed later; ADR-0215 Decision 5). Additive, ut-docs#6988.
+	OccurredAt string `json:"occurred_at,omitempty"`
 }
 
 // WebhookRegisterInput is the AskWebhookRegister payload. CallbackURL is the

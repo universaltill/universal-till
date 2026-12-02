@@ -1166,6 +1166,14 @@ type AdminApplyResult struct {
 	// customer already retired by an earlier pull is not reported again.
 	// The sync pull publishes customer.erased for each (ut-docs#3435).
 	ErasedCustomerIDs []string
+	// ChangedUserIDs are the users already on this till whose sign-in
+	// changed under this apply: pin_hash, is_active or role differ from the
+	// bundle, or the bundle no longer has the user (ut-docs#2758, ADR-0115
+	// §3 amendment). A display-name or username change is not listed, and a
+	// row the bundle creates is not a change to any session. The pages layer
+	// revokes these users' sessions on this till when the setting
+	// sync.user_change_nudge is on. Ids only, never a hash.
+	ChangedUserIDs []string
 }
 
 // ApplyAdminWithResult makes this till's admin state match the bundle, in
@@ -1278,6 +1286,12 @@ func (r *SyncAdminRepo) applyAdmin(ctx context.Context, bundle AdminBundle, res 
 			return false
 		}
 		return !knownRoles[role] || !knownActions[fmt.Sprint(rec["action"])]
+	}
+
+	// ut-docs#2758: who's sign-in changes under this apply, read before the
+	// prune and upsert rewrite the rows.
+	if res.ChangedUserIDs, err = changedUserSignIns(ctx, tx, bundle.Tables["users"], bundle.Tables["users"] != nil, payeeFlips); err != nil {
+		return err
 	}
 
 	// Phase 1 — deletes, children first, so UNIQUE collisions (e.g. a
@@ -2609,4 +2623,77 @@ func retireKeptPayees(ctx context.Context, tx *sql.Tx, recs []map[string]any) er
 		}
 	}
 	return nil
+}
+
+// changedUserSignIns lists the local users whose pin_hash, is_active or role
+// differ from recs, or that recs no longer carries (hasUsers: the bundle
+// carries the users table at all; an absent table leaves users untouched).
+// Payee rows never sign in and are skipped.
+func changedUserSignIns(ctx context.Context, tx *sql.Tx, recs []map[string]any, hasUsers bool, payeeFlips map[string]bool) ([]string, error) {
+	if !hasUsers {
+		return nil, nil
+	}
+	incoming := make(map[string]map[string]any, len(recs))
+	for _, rec := range recs {
+		incoming[fmt.Sprint(rec["id"])] = rec
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id, COALESCE(pin_hash, ''), is_active, role FROM users WHERE role <> 'payee'`)
+	if err != nil {
+		return nil, fmt.Errorf("changed users: %w", err)
+	}
+	defer rows.Close()
+	var changed []string
+	for rows.Next() {
+		var id, pin, role string
+		var active int64
+		if err := rows.Scan(&id, &pin, &active, &role); err != nil {
+			return nil, fmt.Errorf("changed users: %w", err)
+		}
+		if payeeFlips[id] {
+			continue // the local row is kept as it is
+		}
+		rec, ok := incoming[id]
+		if !ok {
+			// Removed on the main till. Only a row that can still sign in
+			// counts: deleteMissing retires an FK-blocked user in place
+			// (is_active = 0) and the bundle never carries it again, so an
+			// inactive absent row would be "removed" on every later apply.
+			if active != 0 {
+				changed = append(changed, id)
+			}
+			continue
+		}
+		inPin := ""
+		if v, ok := rec["pin_hash"].(string); ok {
+			inPin = v
+		}
+		if inPin != pin || fmt.Sprint(rec["role"]) != role || recActive(rec["is_active"]) != (active != 0) {
+			changed = append(changed, id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("changed users: %w", err)
+	}
+	return changed, nil
+}
+
+// recActive reads a bundle is_active value (JSON number, bool or numeric
+// string) the way the upsert stores it; an absent value is active (the
+// column default).
+func recActive(v any) bool {
+	switch x := v.(type) {
+	case nil:
+		return true
+	case bool:
+		return x
+	case float64:
+		return x != 0
+	case int64:
+		return x != 0
+	case int:
+		return x != 0
+	case string:
+		return x != "0" && x != ""
+	}
+	return fmt.Sprint(v) != "0"
 }

@@ -156,6 +156,8 @@ func writeDemoRefusal(w http.ResponseWriter, r *http.Request, status int) {
 // demoDeniedRoutes are refused in the demo whatever the allow-list says
 // (ADR-0113 §1.5). Exact mux patterns, grouped by why.
 var demoDeniedRoutes = map[string]bool{
+	// ut-docs#2758: a staff sign-out policy switch, not part of the try-it demo.
+	"POST /api/settings/user-change-nudge": true,
 	// ut-docs#7452: clears the till-local catalogue-conflict tally; a demo till
 	// never uploads, so there is nothing to dismiss.
 	"POST /api/catalog-sync-chip/dismiss": true,
@@ -190,7 +192,12 @@ var demoDeniedRoutes = map[string]bool{
 	// has no platform connection; deny, GET included.
 	"GET /api/delivery/orders":               true,
 	"GET /api/delivery/summary":              true,
+	"GET /ui/delivery/board":                 true,
+	"POST /ui/delivery/orders/{id}/actions":  true,
+	"POST /ui/delivery/sound":                true,
 	"POST /api/delivery/orders/{id}/actions": true,
+	"POST /api/delivery/orders/{id}/reprint": true,
+	"POST /ui/delivery/orders/{id}/reprint":  true,
 	"GET /api/delivery/service":              true,
 	"POST /api/delivery/service":             true,
 	"GET /api/delivery/availability":         true,
@@ -680,6 +687,7 @@ var demoAllowedRoutes = map[string]bool{
 	"GET /ui/bugreport-chip":       true,
 	"GET /ui/cloud-auth-chip":      true,
 	"GET /ui/cloud-sync-chip":      true, // ut-docs#6977: local read, empty on a demo till
+	"GET /ui/delivery/strip":       true, // ut-docs#7486: local read, empty on a demo till (no delivery orders)
 	"GET /ui/tax-autoinstall-chip": true, // ADR-0172 §5; local settings read only
 	"GET /ui/move-pending-chip":    true, // ut-docs#5287: read-only chip, empty unless a move waits
 	"GET /ui/disk-space-chip":      true, // ut-docs#3121; local statfs only
