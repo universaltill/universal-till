@@ -45,4 +45,6 @@ export UT_TEST_I18N_OVERLAY_DIR="${OVERLAY_DIR}"
 
 cd "${ROOT_DIR}/e2e"
 # Not exec: the EXIT trap must run to remove the overlay dir.
-npx playwright test --config=playwright.locale-audit.config.ts
+# The spec is named: the config's testDir also holds length-render.spec.ts
+# (audit-locale-length.sh), which must not run as part of the German audit.
+npx playwright test --config=playwright.locale-audit.config.ts audit-locale-render.spec.ts
