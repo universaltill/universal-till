@@ -114,7 +114,7 @@ func TestCoreSettingsBaseClasses(t *testing.T) {
 		"settings-stock-tracking": ClassCommon, "settings-backup": ClassEssential,
 		"settings-data": ClassAdvanced, "settings-retention": ClassAdvanced, "settings-cloud-staff": ClassAdvanced,
 		"settings-printer": ClassCommon, "settings-invoice": ClassCommon,
-		"settings-idle-lock": ClassCommon, "settings-staff-links": ClassCommon,
+		"settings-idle-lock": ClassCommon, "settings-staff-links": ClassCommon, "settings-user-sync": ClassCommon,
 		"settings-kiosk":     ClassCommon,
 		"settings-telemetry": ClassAdvanced, "settings-notices": ClassCommon,
 		"settings-store-name": ClassEssential, "settings-currency": ClassEssential,
