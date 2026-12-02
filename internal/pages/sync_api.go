@@ -1104,14 +1104,15 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 		if _, replaced := tillReplaced(r, d); replaced {
 			link = 0
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			// link: this main till serves GET /api/sync/link at this level
-			// (ADR-0114 §11) — a replica dials only when advertised.
-			// version: what a replica without the link follows (ut-docs#2738).
-			"data": map[string]any{"till_id": till.ID, "shop_name": shopNameOrEmpty(r.Context(), d), "link": link,
-				"version": buildinfo.Version},
-			"error": nil,
-		})
+		// link: this main till serves GET /api/sync/link at this level
+		// (ADR-0114 §11) — a replica dials only when advertised.
+		// version: what a replica without the link follows (ut-docs#2738).
+		// journal_epoch(+_cut): ut-docs#7598, only with the flag on.
+		pingData := map[string]any{"till_id": till.ID, "shop_name": shopNameOrEmpty(r.Context(), d), "link": link,
+			"version": buildinfo.Version}
+		epoch, cut := mainJournalEpochAdvert(r.Context(), d)
+		putJournalEpoch(pingData, epoch, cut)
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": pingData, "error": nil})
 	})
 
 	// Revoke a replica (manager, primary only).
