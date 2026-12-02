@@ -61,8 +61,10 @@ type ChannelOrderActionInput struct {
 // display order. The adapter maps them to the platform's own reasons.
 var DeliveryRejectReasons = []string{"busy", "item_unavailable", "closing_early", "other"}
 
-// DeliveryMaxPrepMinutes bounds a prep time.
-const DeliveryMaxPrepMinutes = 180
+// DeliveryMaxPrepMinutes bounds a prep time: the action contract's maximum
+// (channel-order-action-v1.json prep_minutes 1..240, pinned by
+// channelactions' schema test).
+const DeliveryMaxPrepMinutes = 240
 
 // ValidDeliveryRejectReason reports whether s is one of DeliveryRejectReasons.
 func ValidDeliveryRejectReason(s string) bool {

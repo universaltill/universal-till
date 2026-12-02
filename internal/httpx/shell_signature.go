@@ -44,6 +44,7 @@ var HeadAssets = []string{
 	"public/inline-actions.js",     // ut-docs#3325: delegated data-action/data-* hooks (no inline handlers, CSP)
 	"public/translate-mode.js",     // ut-docs#4370: translate mode only (the shell signature also marks the mode)
 	"public/pairing-stream.js",     // ut-docs#2743: pairing-queue push (one EventSource, opened by a server-rendered marker)
+	"public/delivery.js",           // ut-docs#7486: delivery strip/board countdown, chime and panels
 }
 
 // headAssetVersion is assetVersion, indirected so a test can prove the

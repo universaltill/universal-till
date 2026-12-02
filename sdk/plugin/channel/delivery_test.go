@@ -4,6 +4,7 @@ package channel
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -34,8 +35,91 @@ func TestOrderStatusPayloadShape(t *testing.T) {
 	if !strings.Contains(string(b), `"prep_minutes":25`) || strings.Contains(string(b), "reason") {
 		t.Fatalf("%s", b)
 	}
-	if _, err := json.Marshal(ServiceSetPayload{Open: true}); err != nil {
-		t.Fatal(err)
+}
+
+// Contract sales-channel-v1 section 14.5: service.set is
+// {state: open|paused, reason?, until?, prep_minutes?}.
+func TestServiceSetPayloadMatchesContract(t *testing.T) {
+	b, _ := json.Marshal(ServiceSetPayload{State: ServiceOpen})
+	if string(b) != `{"state":"open"}` {
+		t.Fatalf("%s", b)
+	}
+	b, _ = json.Marshal(ServiceSetPayload{State: ServicePaused, Reason: "busy", Until: "2030-01-02T10:30:00Z", PrepMinutes: 40})
+	if string(b) != `{"state":"paused","reason":"busy","until":"2030-01-02T10:30:00Z","prep_minutes":40}` {
+		t.Fatalf("%s", b)
+	}
+	var p ServiceSetPayload
+	if err := json.Unmarshal([]byte(`{"state":"paused","until":"2030-01-02T10:30:00Z"}`), &p); err != nil || p.State != "paused" || p.Until == "" {
+		t.Fatalf("%v %+v", err, p)
+	}
+}
+
+// AckError.RetryAfterS is the cloud host's retry_after_s (ut-cloud C1,
+// section 14.8 rate_limited with Retry-After); omitted when zero so an ack
+// to an older host is byte-identical.
+func TestAckErrorRetryAfterS(t *testing.T) {
+	b, _ := json.Marshal(AckError{Code: "rate_limited", Retryable: true, RetryAfterS: 30})
+	if string(b) != `{"code":"rate_limited","retryable":true,"retry_after_s":30}` {
+		t.Fatalf("%s", b)
+	}
+	b, _ = json.Marshal(AckError{Code: "not_found"})
+	if string(b) != `{"code":"not_found","retryable":false}` {
+		t.Fatalf("%s", b)
+	}
+	if MaxAckRetryAfterS != 3600 {
+		t.Fatal("bound must equal the cloud host's MaxAckRetryAfterS")
+	}
+}
+
+func TestFakeHostAckRetryAfterBounds(t *testing.T) {
+	f := NewFakeHost()
+	UseFakeHost(t, f)
+	for i, ra := range []int{0, 30, MaxAckRetryAfterS} {
+		id := fmt.Sprintf("op-%d", i)
+		f.QueueOrderStatus(id, OrderStatusPayload{ExternalOrderID: "o1", Action: "accept", OccurredAt: "2030-01-02T10:00:00Z"})
+		if err := OutboxAck(id, Ack{Error: &AckError{Code: "rate_limited", Retryable: true, RetryAfterS: ra}}); err != nil {
+			t.Fatalf("retry_after_s %d: %v", ra, err)
+		}
+		if got := f.Acks[id].Error.RetryAfterS; got != ra {
+			t.Fatalf("stored %d want %d", got, ra)
+		}
+	}
+	for i, ra := range []int{-1, MaxAckRetryAfterS + 1} {
+		id := fmt.Sprintf("bad-%d", i)
+		f.QueueOrderStatus(id, OrderStatusPayload{ExternalOrderID: "o1", Action: "accept", OccurredAt: "2030-01-02T10:00:00Z"})
+		if err := OutboxAck(id, Ack{Error: &AckError{Code: "rate_limited", Retryable: true, RetryAfterS: ra}}); err == nil {
+			t.Fatalf("retry_after_s %d accepted", ra)
+		}
+	}
+}
+
+// WebhookResult.OccurredAt is the event's own RFC 3339 UTC time (ADR-0215
+// Decision 5: an event older than the dedupe window is dropped); the cloud
+// host refuses a malformed or non-UTC one, so Validate does too, on any event.
+func TestWebhookResultOccurredAt(t *testing.T) {
+	b, _ := json.Marshal(WebhookResult{Account: "a", DedupeID: "d", Event: EventOrderChanged, OccurredAt: "2030-01-02T10:00:00Z"})
+	if !strings.Contains(string(b), `"occurred_at":"2030-01-02T10:00:00Z"`) {
+		t.Fatalf("%s", b)
+	}
+	if b, _ := json.Marshal(WebhookResult{Account: "a", DedupeID: "d", Event: EventOrderChanged}); strings.Contains(string(b), "occurred_at") {
+		t.Fatalf("empty occurred_at must be omitted: %s", b)
+	}
+	for _, ok := range []string{"", "2030-01-02T10:00:00Z", "2030-01-02T10:00:00.123Z"} {
+		if err := (WebhookResult{Event: EventOrderChanged, OccurredAt: ok}).Validate(); err != nil {
+			t.Errorf("%q: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"yesterday", "2030-01-02 10:00:00", "2030-01-02T11:00:00+01:00"} {
+		if err := (WebhookResult{Event: EventOrderChanged, OccurredAt: bad}).Validate(); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	f := NewFakeHost()
+	UseFakeHost(t, f)
+	res, err := f.AskWebhook(mappedHandlers(WebhookResult{Account: "a", DedupeID: "d1", Event: EventOrderMapped, StoreRef: "loc-1",
+		Order: json.RawMessage(`{"external_id":"o1"}`), OccurredAt: "2030-01-02T10:00:00Z"}), WebhookInput{})
+	if err != nil || res.OccurredAt != "2030-01-02T10:00:00Z" {
+		t.Fatalf("%v %+v", err, res)
 	}
 }
 
