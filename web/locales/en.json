@@ -5308,6 +5308,7 @@
   "pay.attention.attempt_settled": "This card payment was already recorded. Choose Mark as handled to close it.",
   "pay.attention.journal_failed": "Recorded, and card taps can be taken again, but this row could not be closed. Choose Mark as handled.",
   "pay.attention.state.charged_no_sale": "Charged, no sale",
+  "pay.attention.explain.approved_no_sale": "The payment for this card tap was confirmed, but the till restarted before the sale was saved, so there is no sale. Check this payment in your payment provider's dashboard: if it has not been refunded yet, refund it there. Then record it here. Card taps can still be taken.",
   "pay.attention.explain.charged_no_sale": "The customer was charged for this card tap, but the till restarted before the sale was saved, so there is no sale. Refund the customer in your payment provider's dashboard, then record it here. Card taps can still be taken.",
   "pay.attention.charged_no_sale.summary": "Record the %s (%s) card payment as charged with no sale. The till does not refund it and sends nothing to the payment service. Only continue once you have refunded it in your payment provider's dashboard.",
   "pay.attention.state.refund_no_return": "Refunded, no return recorded",

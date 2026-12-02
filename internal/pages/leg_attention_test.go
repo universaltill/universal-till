@@ -1817,16 +1817,16 @@ func TestLegReconcile_UnknownTapWithOpenAttemptStaysTapRow_7027(t *testing.T) {
 	}
 }
 
-// AC4, E3 (regression guard) and the reversing exemption
+// AC4, E3: an approved attempt with no decision is charged, no sale (ut-docs#7391).
 func TestLegReconcile_ApprovedWithoutDecisionStaysListed_7027(t *testing.T) {
 	e := legRig(t)
 	e.seedAttempt(t, "tap-1", data.AttemptApproved, "")
 	res, _ := e.bootUnknown(t, "tap-1", data.LegAsked, data.LegUnknown)
-	if res.Warned != 1 || res.Closed != 0 {
+	if res.TapChargedNoSale != 1 || res.Warned != 0 || res.Closed != 0 {
 		t.Fatalf("result = %+v", res)
 	}
-	if got := e.last(t, "tap-1"); got.State != data.LegWarned {
-		t.Fatalf("leg = %s, want warned", got.State)
+	if got := e.last(t, "tap-1"); got.State != data.LegWarned || got.Reason != data.LegReasonTapApprovedNoSale {
+		t.Fatalf("leg = %s/%s, want warned/tap_approved_no_sale", got.State, got.Reason)
 	}
 	if body := e.fragment(t, e.manager).Body.String(); !strings.Contains(body, `data-testid="pay-attention-row"`) {
 		t.Fatalf("not listed: %s", body)
@@ -2346,4 +2346,223 @@ func TestLegAttention_ResolveRefundNoReturn(t *testing.T) {
 	if strings.TrimSpace(e.fragment(t, e.manager).Body.String()) != "" {
 		t.Fatal("a resolved refund leg must leave the list")
 	}
+}
+
+// --- ut-docs#7391: a late-approved tap attempt at boot is charged, no sale ---
+
+// seedApprovedAttempt writes an approved attempt under key with the given reason.
+func (e *legEnv) seedApprovedAttempt(t *testing.T, key, reason string) {
+	t.Helper()
+	repo := data.NewPaymentAttemptRepo(e.dp.Db)
+	ctx := context.Background()
+	if _, err := repo.Begin(ctx, data.PaymentAttempt{Key: key, Provider: "stripe", AmountMinor: 120, Currency: "gbp", Deadline: time.Now().Add(-time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Mark(ctx, key, data.AttemptApproved, data.AttemptUpdate{PIID: chargedPIID, Reason: reason}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (e *legEnv) wantApprovedNoSaleListed(t *testing.T, id string) {
+	t.Helper()
+	got := e.last(t, id)
+	if got.State != data.LegWarned || got.Reason != data.LegReasonTapApprovedNoSale {
+		t.Fatalf("leg = %s/%q, want warned/tap_approved_no_sale", got.State, got.Reason)
+	}
+}
+
+func TestLegReconcile_ApprovedAttemptUnknownOrAskedLegIsChargedNoSale_7391(t *testing.T) {
+	for _, chain := range [][]string{{data.LegAsked, data.LegUnknown}, {data.LegAsked}} {
+		// not_confirmed: Mark keeps the earlier reason, so a real late broker
+		// approval is usually approved/not_confirmed (review F2).
+		for _, reason := range []string{"", "not_confirmed", "manager_override"} {
+			e := legRig(t)
+			e.seedApprovedAttempt(t, "tap-1", reason)
+			before := e.attemptByKey(t, "tap-1")
+			res, _ := e.bootUnknown(t, "tap-1", chain...)
+			if res.TapChargedNoSale != 1 || res.Warned != 0 || res.Closed != 0 {
+				t.Fatalf("%v/%q: result = %+v", chain, reason, res)
+			}
+			e.wantApprovedNoSaleListed(t, "tap-1")
+			if after := e.attemptByKey(t, "tap-1"); after != before {
+				t.Fatalf("attempt changed: %+v -> %+v", before, after)
+			}
+			if n := e.refundCount(); n != 0 || len(e.broker.log()) != 0 {
+				t.Fatalf("refund %d / broker %d", n, len(e.broker.log()))
+			}
+		}
+	}
+}
+
+func TestLegReconcile_ReversingLegWithApprovedAttemptStaysRestart_7391(t *testing.T) {
+	e := legRig(t)
+	e.seedApprovedAttempt(t, "tap-1", "")
+	res, _ := e.bootUnknown(t, "tap-1", data.LegAsked, data.LegCaptured, data.LegReversing)
+	if res.Warned != 1 || res.TapChargedNoSale != 0 {
+		t.Fatalf("result = %+v", res)
+	}
+	if got := e.last(t, "tap-1"); got.State != data.LegWarned || got.Reason != data.LegReasonRestart {
+		t.Fatalf("leg = %s/%s, want warned/till_restarted", got.State, got.Reason)
+	}
+	// AC5: a plain restart row, never "Charged — refund at the provider".
+	frag := e.fragment(t, e.manager)
+	if body := frag.Body.String(); strings.Contains(body, `data-testid="pay-attention-charged-form"`) || strings.Contains(bodyText(frag), enText(t, "pay.attention.state.charged_no_sale")) {
+		t.Fatalf("reversing leg shown as charged, no sale: %s", body)
+	}
+	e.wantText(t, frag, "pay.attention.resolve")
+}
+
+func TestLegReconcile_ApprovedNoSaleSecondBootNoop_7391(t *testing.T) {
+	e := legRig(t)
+	e.seedApprovedAttempt(t, "tap-1", "")
+	_, _ = e.bootUnknown(t, "tap-1", data.LegAsked, data.LegUnknown)
+	rows := countRows(t, e.dp, "SELECT COUNT(*) FROM payment_leg_journal")
+	if res := ReconcilePaymentLegs(context.Background(), e.dp, time.Now().Add(time.Minute)); res != (LegReconcileResult{}) {
+		t.Fatalf("second boot = %+v, want zero", res)
+	}
+	if n := countRows(t, e.dp, "SELECT COUNT(*) FROM payment_leg_journal"); n != rows {
+		t.Fatalf("second boot appended %d rows", n-rows)
+	}
+}
+
+func TestApprovedNoSale_CardRowIsChargedNoSale_7391(t *testing.T) {
+	e := legRig(t)
+	e.seedApprovedAttempt(t, "tap-1", "")
+	_, _ = e.bootUnknown(t, "tap-1", data.LegAsked, data.LegUnknown)
+	frag := e.fragment(t, e.manager)
+	body := frag.Body.String()
+	if n := strings.Count(body, `data-testid="pay-attention-row"`); n != 1 {
+		t.Fatalf("rows = %d: %s", n, body)
+	}
+	e.wantText(t, frag, "pay.attention.state.charged_no_sale", "pay.attention.explain.approved_no_sale")
+	if !strings.Contains(body, `data-testid="pay-attention-charged-form"`) || !strings.Contains(body, `name="decision" value="charged_refund_at_provider"`) {
+		t.Errorf("no charged form: %s", body)
+	}
+	for _, bad := range []string{`data-testid="pay-attention-not-charged"`, `name="reason"`, `type="radio"`} {
+		if strings.Contains(body, bad) {
+			t.Errorf("card has %s: %s", bad, body)
+		}
+	}
+	for _, key := range []string{"pay.attention.reason.till_restarted", "pay.attention.explain.charged_no_sale", "pay.attention.explain.warned", "pay.attention.explain.tap"} {
+		if strings.Contains(bodyText(frag), enText(t, key)) {
+			t.Errorf("card shows %s", key)
+		}
+	}
+	// The plain "Mark as handled" form has no testid; check its button text.
+	if strings.Contains(bodyText(frag), enText(t, "pay.attention.resolve")) {
+		t.Errorf("plain Mark as handled shown: %s", body)
+	}
+}
+
+func TestApprovedNoSale_BootToCardToSettle_7391(t *testing.T) {
+	for reason, mode := range map[string]string{"": "core_confirmed", "not_confirmed": "core_confirmed", "manager_override": "manager_override"} {
+		e := legRig(t)
+		e.seedApprovedAttempt(t, "tap-1", reason)
+		_, _ = e.bootUnknown(t, "tap-1", data.LegAsked, data.LegUnknown)
+		rec := e.resolveTap(t, e.manager, "tap-1", "charged_refund_at_provider", "", dataAPITestManagerPIN, "refunded")
+		if rec.Code != 200 {
+			t.Fatalf("settle = %d %s", rec.Code, rec.Body.String())
+		}
+		if got := e.last(t, "tap-1"); got.State != data.LegResolved || got.Reason != data.LegReasonManagerResolved {
+			t.Fatalf("leg = %s/%s, want resolved/manager_resolved", got.State, got.Reason)
+		}
+		e.wantNotListed(t, "tap-1")
+		if a := e.attemptByKey(t, "tap-1"); a.State != data.AttemptApproved || a.Reason != data.AttemptReasonChargedNoSale {
+			t.Fatalf("attempt = %+v", a)
+		}
+		audits := e.audit(t, "tap_resolve")
+		if len(audits) != 1 {
+			t.Fatalf("audits = %d", len(audits))
+		}
+		a := audits[0]
+		if a["context"] != "approved_no_sale" || a["mode"] != mode || a["outcome"] != "charged_no_sale" || a["stamped"] != true {
+			t.Fatalf("reason %q audit = %+v", reason, a)
+		}
+		if n := len(e.broker.log()); n != 0 || e.refundCount() != 0 {
+			t.Fatalf("broker %d refunds %d", n, e.refundCount())
+		}
+	}
+}
+
+func TestApprovedNoSale_NotChargedAndNoDecisionRefused_7391(t *testing.T) {
+	e := legRig(t)
+	e.seedApprovedAttempt(t, "tap-1", "")
+	_, _ = e.bootUnknown(t, "tap-1", data.LegAsked, data.LegUnknown)
+	for _, c := range []struct{ decision, key string }{{"not_charged", "pay.attention.charged_no_sale.not_charged_refused"}, {"", "pay.attention.charged_no_sale.choose"}} {
+		rec := e.resolveTap(t, e.manager, "tap-1", c.decision, "", dataAPITestManagerPIN, "")
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("%q = %d %s", c.decision, rec.Code, rec.Body.String())
+		}
+		e.wantText(t, rec, c.key)
+	}
+	e.wantApprovedNoSaleListed(t, "tap-1")
+	if a := e.attemptByKey(t, "tap-1"); a.Reason != "" || a.State != data.AttemptApproved {
+		t.Fatalf("attempt changed: %+v", a)
+	}
+	if n := len(e.audit(t, "tap_resolve")); n != 0 {
+		t.Fatalf("refusal audited: %d", n)
+	}
+}
+
+func TestApprovedNoSale_JSONResolveUsesChargedPath_7391(t *testing.T) {
+	e := legRig(t)
+	e.seedApprovedAttempt(t, jsonKey, "")
+	_, _ = e.bootUnknown(t, jsonKey, data.LegAsked, data.LegUnknown)
+	if rec, m := e.resolveJSON(t, jsonKey, "not_charged", dataAPITestManagerPIN); rec.Code != http.StatusConflict || jsonErrCode(m) != "charged_no_sale_not_charged_refused" {
+		t.Fatalf("not_charged = %d %v", rec.Code, m)
+	}
+	rec, _ := e.resolveJSON(t, jsonKey, "charged_refund_at_provider", dataAPITestManagerPIN)
+	if rec.Code != 200 {
+		t.Fatalf("status = %d %s", rec.Code, rec.Body.String())
+	}
+	if got := e.last(t, jsonKey); got.State != data.LegResolved || got.Reason != data.LegReasonManagerResolved {
+		t.Fatalf("leg = %s/%s", got.State, got.Reason)
+	}
+	if a := e.attemptByKey(t, jsonKey); a.State != data.AttemptApproved || a.Reason != data.AttemptReasonChargedNoSale {
+		t.Fatalf("attempt = %+v", a)
+	}
+	audits := e.audit(t, "tap_resolve")
+	if len(audits) != 1 || audits[0]["source"] != "api" || audits[0]["context"] != "approved_no_sale" {
+		t.Fatalf("audits = %+v", audits)
+	}
+}
+
+func TestApprovedNoSale_TapGateStaysOpenWhileListed_7391(t *testing.T) {
+	e := legRig(t)
+	e.seedApprovedAttempt(t, "tap-1", "")
+	_, _ = e.bootUnknown(t, "tap-1", data.LegAsked, data.LegUnknown)
+	e.wantApprovedNoSaleListed(t, "tap-1")
+	e.wantGateLifted(t)
+}
+
+// AC7: the stamp is kept when the journal close fails; the row stays listed as
+// charged, no sale, and the retry closes it with already_stamped (ut-docs#7391).
+func TestApprovedNoSale_JournalFailureStaysListedRetryAlreadyStamped_7391(t *testing.T) {
+	e := legRig(t)
+	e.seedApprovedAttempt(t, "tap-1", "")
+	_, _ = e.bootUnknown(t, "tap-1", data.LegAsked, data.LegUnknown)
+	if _, err := e.dp.Db.Exec(`CREATE TRIGGER no_resolved BEFORE INSERT ON payment_leg_journal WHEN NEW.state = 'resolved' BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	e.wantText(t, e.resolveTap(t, e.manager, "tap-1", "charged_refund_at_provider", "", dataAPITestManagerPIN, ""), "pay.attention.charged_no_sale.journal_failed")
+	if _, err := e.dp.Db.Exec(`DROP TRIGGER no_resolved`); err != nil {
+		t.Fatal(err)
+	}
+	if a := e.attemptByKey(t, "tap-1"); a.Reason != data.AttemptReasonChargedNoSale {
+		t.Fatalf("stamp not kept: %+v", a)
+	}
+	e.wantApprovedNoSaleListed(t, "tap-1")
+	frag := e.fragment(t, e.manager)
+	e.wantText(t, frag, "pay.attention.state.charged_no_sale", "pay.attention.explain.approved_no_sale")
+	if !strings.Contains(frag.Body.String(), `data-testid="pay-attention-charged-form"`) {
+		t.Fatalf("no charged form after failure: %s", frag.Body.String())
+	}
+	if rec := e.resolveTap(t, e.manager, "tap-1", "charged_refund_at_provider", "", dataAPITestManagerPIN, ""); rec.Code != 200 {
+		t.Fatalf("retry = %d %s", rec.Code, rec.Body.String())
+	}
+	audits := e.audit(t, "tap_resolve")
+	if len(audits) != 1 || audits[0]["already_stamped"] != true || audits[0]["stamped"] != false || audits[0]["context"] != "approved_no_sale" {
+		t.Fatalf("audits = %+v", audits)
+	}
+	e.wantNotListed(t, "tap-1")
 }

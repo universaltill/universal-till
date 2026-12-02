@@ -40,6 +40,11 @@ const (
 	// LegReasonTapChargedNoSale: boot found a captured tap/phone leg with no
 	// sale; the customer was charged (ADR-0136 Decision 9.2, ut-docs#7028).
 	LegReasonTapChargedNoSale = "tap_charged_no_sale"
+	// LegReasonTapApprovedNoSale: boot found an unknown/asked tap leg whose
+	// attempt is approved (a late broker approval or a manager's override); the
+	// customer was charged and there is no sale (ADR-0136 Decision 9.5,
+	// ut-docs#7391).
+	LegReasonTapApprovedNoSale = "tap_approved_no_sale"
 	// LegReasonRefundNoReturn: a provider refund was sent back to the customer
 	// but the return sale is not recorded (ADR-0136 Decision 9.8, ut-docs#7041).
 	LegReasonRefundNoReturn = "refund_no_return"
@@ -220,6 +225,10 @@ func appendTx(ctx context.Context, tx *sql.Tx, cur, e LegEntry, now time.Time) (
 	// ...and the tap reason is written on no other move.
 	if e.Reason == LegReasonTapChargedNoSale && !(cur.State == LegCaptured && e.State == LegWarned) {
 		return cur, fmt.Errorf("%w: reason %q is only for %q -> %q (not %q -> %q)", ErrLegJournalTransition, e.Reason, LegCaptured, LegWarned, cur.State, e.State)
+	}
+	// ...and tap_approved_no_sale is for unknown/asked -> warned only (ut-docs#7391).
+	if e.Reason == LegReasonTapApprovedNoSale && !((cur.State == LegUnknown || cur.State == LegAsked) && e.State == LegWarned) {
+		return cur, fmt.Errorf("%w: reason %q is only for %q|%q -> %q (not %q -> %q)", ErrLegJournalTransition, e.Reason, LegUnknown, LegAsked, LegWarned, cur.State, e.State)
 	}
 	// attempt_settled closes a leg boot already warned, and only that move (ut-docs#7027).
 	if e.Reason == LegReasonAttemptSettled && !(cur.State == LegWarned && e.State == LegResolved) {
