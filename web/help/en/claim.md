@@ -33,11 +33,12 @@ The Google Play and App Store versions of the app show the code as text only: ty
 
 Every till registers itself once setup is finished, with no question to answer and no button to press. It does this in the background, never during a sale, and keeps trying (waiting longer between tries, up to ten minutes) until the cloud answers; a till that is offline at the end of setup carries on selling and registers when it is back online. The setup wizard's last screen, and Settings → **Privacy**, say exactly what the till tells Universal Till:
 
-- Each time the till starts: its software version, release channel (how this copy was installed), system type, country, language, the shop name you chose, a random till code and when it last started. Your address is not sent.
+- When it starts on a new day or after an update, when you install a plugin or change these details: your shop name, the till's name, your country and town or city, whether it is your main till, its software version, release channel (how this copy was installed), system type, language, how long it has been running and a random till code. Nothing of this is sent before the till has shown you the notice.
+- Your address and contact details only while you share them (see [Shop details and sharing](/help/shop-details)).
 - When the till updates itself, or a plugin is installed, updated or removed: which version or plugin changed, and when. The till keeps these in a short queue and sends them with its next check-in; it never sends anything when it is switched off.
 - Never your sales, customers, staff or items.
 
-A till set up before this existed shows the same notice once, in Settings → Privacy; a link in the status bar points there, and the till registers only after the notice was shown. A manager can switch off **Send usage facts** there: the till then registers nothing and reports nothing about itself (cloud features you use still connect), and the card says **Paused** until you switch it on again. Stopping does not delete what the cloud already holds; ask us to delete it. The card also shows whether the till is registered and when the cloud last answered it.
+A till set up before this existed shows the same notice once, in Settings → Privacy; a link in the status bar points there, and the till registers only after the notice was shown. A till that showed the earlier version of the notice shows the new one once in the same way, and sends its shop name, till name and town or city only after that. A manager can switch off **Send usage facts** there: the till then stops sending your shop name, till name and town or city, registers nothing and reports nothing about itself on its own (cloud features you use still connect), and the card says **Paused** until you switch it on again. Stopping does not delete what the cloud already holds; ask us to delete it. The card also shows whether the till is registered and when the cloud last answered it.
 
 ## Subscription
 

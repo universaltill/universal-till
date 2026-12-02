@@ -414,6 +414,46 @@ func TestFirstBootSetup_TillName(t *testing.T) {
 	}
 }
 
+// ut-docs#7717 (Tester): like till_name, the bare first-boot form may carry an
+// optional town or city. Absent leaves store.city unset (the name-shop gate
+// asks a manager later); present and valid is stored; present and refused
+// (bidi override, blank, over 80 runes) refuses the whole setup, nothing saved.
+func TestFirstBootSetup_City(t *testing.T) {
+	withOSLocale(t, "", "")
+	for _, bad := range []string{"  ", "Le‮eds", strings.Repeat("é", 81)} {
+		mux, svc, d := newAuthTestMux(t)
+		rec := postForm(mux, "/api/auth/setup", url.Values{"pin": {"2468"}, "pin_confirm": {"2468"}, "store_name": {"Corner Café"}, "city": {bad}}, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("city=%q: code=%d, want the login page with the city error", bad, rec.Code)
+		}
+		if v, _, _ := d.Settings.Get(t.Context(), "store.name"); v == "Corner Café" {
+			t.Errorf("city=%q: store.name written on refusal", bad)
+		}
+		if v, _, _ := d.Settings.Get(t.Context(), "store.city"); v != "" {
+			t.Errorf("city=%q: store.city written on refusal: %q", bad, v)
+		}
+		if first, err := svc.NeedsFirstBoot(t.Context()); err != nil || !first {
+			t.Errorf("city=%q: must stay first boot", bad)
+		}
+	}
+	mux, _, d := newAuthTestMux(t)
+	rec := postForm(mux, "/api/auth/setup", url.Values{"pin": {"2468"}, "pin_confirm": {"2468"}, "store_name": {"Corner Café"}, "city": {" Leeds "}}, nil)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/" {
+		t.Fatalf("valid: code=%d", rec.Code)
+	}
+	if v, _, _ := d.Settings.Get(t.Context(), "store.city"); v != "Leeds" {
+		t.Errorf("store.city=%q, want Leeds", v)
+	}
+	mux, _, d = newAuthTestMux(t)
+	rec = postForm(mux, "/api/auth/setup", url.Values{"pin": {"2468"}, "pin_confirm": {"2468"}, "store_name": {"Corner Café"}}, nil)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("absent: code=%d", rec.Code)
+	}
+	if v, _, _ := d.Settings.Get(t.Context(), "store.city"); v != "" {
+		t.Errorf("absent city must leave store.city unset, got %q", v)
+	}
+}
+
 // ut-docs#5774: the bare first-boot fallback accepts a shop name up to
 // config.MaxStoreNameRunes runes (the Settings and ut-cloud limit), not 60.
 func TestBareFirstBootSetupAcceptsSharedShopNameLimit(t *testing.T) {

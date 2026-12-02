@@ -5,6 +5,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/shopdetails"
 )
 
 // Read-only shop-wide settings while the main till is away (ut-docs#2981).
@@ -57,6 +58,7 @@ var shopWideLockRegions = map[string]string{
 	"settings-kiosk-payment-mode":             common.KeyKioskPaymentMode,                 // POST /api/settings/kiosk-payment-mode
 	"settings-telemetry":                      "marketplace.telemetry_opt_in",             // POST /api/settings/telemetry
 	"settings-store-name":                     common.KeyStoreName,                        // POST /api/settings/store-name
+	"settings-shop-details":                   shopdetails.KeyCity,                        // POST /api/settings/shop-details (store.city + shop.details.*)
 	"settings-currency":                       common.KeyCurrency,                         // POST /api/settings/save (currency form)
 	"settings-currency-display":               common.KeyCurrencyDisplay,                  // POST /api/settings/save (currency_display form)
 	"settings-language":                       common.KeyLocale,                           // POST /api/settings/save (locale form)

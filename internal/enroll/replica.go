@@ -524,6 +524,13 @@ func VouchForReplica(ctx context.Context, cfg *config.Config, kv Settings, req R
 		req.Version = req.Version[:64]
 	}
 	m.StoreID, m.MerchantToken = storeID, token
+	// ADR-0238 d4 (legal #7716 H1): the joined till's name leaves through
+	// this main till, so it waits for checkin-notice-v3 here like every
+	// other register; registerDeviceID sends its "Till" fallback meanwhile
+	// and the joined till's own check-in names it later.
+	if kv == nil || !NoticeShown(ctx, kv) {
+		req.DeviceName = ""
+	}
 	code, err := registerDeviceIDOpts(ctx, m, req.DeviceID, req.DeviceName, req.Version, req.TillID, "", vouchRole(req.Role), req.Recover)
 	if err != nil {
 		return Vouch{}, err

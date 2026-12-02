@@ -317,6 +317,9 @@ const extraShots: Record<string, ExtraShot> = {
   'updates-card': settingsCardShot('settings-update'),
   'data-management-card': settingsCardShot('settings-data'),
   'telemetry-card': settingsCardShot('settings-telemetry'),
+  // ut-docs#7720 (ADR-0238): the shop-details topic's town or city, contact
+  // details and the share tick.
+  'shop-details-card': settingsCardShot('settings-shop-details'),
   'self-order-shop': {
     route: '/self-order/shop',
     setup: KIOSK_STAGE,
@@ -761,8 +764,9 @@ async function ensureOperator(page: Page) {
     // Scoped to each numbered section (data-step, set on every <section>
     // in setup.html) rather than a flat sequence of `.setup-nav button`
     // presses kept in sync by count. Seven steps since ut-docs#3709: 1
-    // language, 2 country, 3 business identity (DE only), 4 shop name, 5
-    // shop type, 6 admin PIN, 7 done.
+    // language, 2 country + town or city, 3 business identity (DE only), 4
+    // shop name, 5 shop type, 6 admin PIN, 9 shop details (optional,
+    // ut-docs#7720), 7 done.
     const step = (n: number) => page.locator(`[data-step="${n}"]`);
     await step(1).locator('.setup-nav button', { hasText: 'Next' }).click(); // language
     // ut-docs#1095: country is a tile picker now, not a <select> — reveal
@@ -775,6 +779,7 @@ async function ensureOperator(page: Page) {
     const showAllBtn = step(2).locator('button', { hasText: 'Show all countries' });
     if (await showAllBtn.isVisible()) await showAllBtn.click();
     await step(2).locator('button.picker-tile[value="GB"]').click();
+    await step(2).locator('input[name=city]').fill('Leeds'); // ut-docs#7717: required town or city
     await step(2).locator('.setup-nav button', { hasText: 'Next' }).click(); // country
     await page.locator('input[name=store_name]').fill('Demo Shop');
     await page.locator('input[name=till_name]').fill('Till 1'); // required, no default (ut-docs#4146); the name the screenshots were taken with
@@ -783,6 +788,7 @@ async function ensureOperator(page: Page) {
     await step(6).locator('input[name=pin]').fill(ADMIN_PIN);
     await step(6).locator('input[name=pin_confirm]').fill(ADMIN_PIN);
     await step(6).locator('.setup-nav button', { hasText: 'Next' }).click(); // PIN
+    await step(9).locator('.setup-nav button', { hasText: 'Skip for now' }).click(); // ut-docs#7720: optional shop details
     await Promise.all([
       page.waitForURL((u) => !u.pathname.includes('/setup')),
       step(7).locator('button[type=submit]', { hasText: 'Start selling' }).click(),

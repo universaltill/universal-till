@@ -20,7 +20,7 @@ func wizardForm() url.Values {
 	return url.Values{
 		"pin": {"2468"}, "pin_confirm": {"2468"},
 		"country": {"GB"}, "currency": {"GBP"},
-		"store_name": {"Corner Shop"}, "till_name": {"Till 1"},
+		"store_name": {"Corner Shop"}, "till_name": {"Till 1"}, "city": {"Leeds"},
 	}
 }
 
@@ -36,7 +36,7 @@ func TestSetupWizardShowsTheNoticeNotAnOptInCheckbox(t *testing.T) {
 			t.Errorf("wizard still renders %q: registration is automatic (ADR-0200), nothing to tick", bad)
 		}
 	}
-	for _, want := range []string{`data-testid="registration-notice"`, "What this till tells us", "We never send your sales, customers, staff, items or anything you type"} {
+	for _, want := range []string{`data-testid="registration-notice"`, "What this till tells us", "We never send your sales, customers, staff or items, unless you use cloud features that need them."} {
 		if !strings.Contains(body, want) {
 			t.Errorf("wizard's last screen lacks %q", want)
 		}

@@ -16,7 +16,7 @@ import (
 )
 
 // ADR-0200 (ut-docs#6559): automatic registration. The notice text behind
-// NoticeVersion is the owner-approved checkin-notice-v2 id.
+// NoticeVersion is checkin-notice-v3 (ADR-0238).
 
 func setReleaseVersion(t *testing.T, v string) {
 	t.Helper()
@@ -431,10 +431,10 @@ func TestRegisterPayloadMatchesTheNotice(t *testing.T) {
 			t.Errorf("register payload key %q is not covered by notice %s: review the notice text and bump NoticeVersion", k, NoticeVersion)
 		}
 	}
-	for _, k := range []string{"store_name", "device_name"} {
-		if _, has := rs.bodys[0][k]; has {
-			t.Errorf("automatic registration sent %q (owner-approved: no shop or till name in the automatic POST)", k)
-		}
+	// ADR-0238 d1 (supersedes ADR-0200 s1): after checkin-notice-v3 the
+	// automatic register carries the shop name (and the till name when set).
+	if rs.bodys[0]["store_name"] != "Corner Shop" {
+		t.Errorf("automatic registration store_name = %v, want the shop name (ADR-0238)", rs.bodys[0]["store_name"])
 	}
 	if _, has := rs.bodys[0]["terms_version"]; has {
 		t.Error("automatic registration sent terms_version (ADR-0200: no terms acceptance on the auto path)")
@@ -549,8 +549,9 @@ func TestStopped_EnsureRegisteredRegistersNothing(t *testing.T) {
 	}
 }
 
-// The lazy fallback is an automatic path: no shop name, no till name (owner
-// decision, ADR-0200).
+// The lazy fallback is an automatic path: before checkin-notice-v3 was shown
+// it sends no shop name and no till name (legal #7716 H1; the v3 case is in
+// register_names_7717_test.go).
 func TestEnsureRegistered_IsAnonymous(t *testing.T) {
 	rs := newRegisterServer(t, nil)
 	cfg := &config.Config{}

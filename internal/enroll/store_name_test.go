@@ -30,7 +30,7 @@ func TestRegisterNowSendsShopNameFromSettings(t *testing.T) {
 	var gotBody map[string]any
 	srv := registerTestServer(t, &gotBody)
 
-	kv := newFakeKV()
+	kv := newNoticedKV() // ADR-0238: names ride a register only after notice v3
 	if err := kv.Set(context.Background(), StoreNameSettingsKey, "  Corner Café  "); err != nil {
 		t.Fatalf("seed name: %v", err)
 	}
@@ -52,13 +52,13 @@ func TestRegisterNowFallsBackToConfigStoreName(t *testing.T) {
 		name string
 		kv   func() Settings
 	}{
-		{"unset", func() Settings { return newFakeKV() }},
+		{"unset", func() Settings { return newNoticedKV() }},
 		{"blank", func() Settings {
-			kv := newFakeKV()
+			kv := newNoticedKV()
 			_ = kv.Set(context.Background(), StoreNameSettingsKey, "   ")
 			return kv
 		}},
-		{"read error", func() Settings { return errKV{fakeKV: newFakeKV(), failKey: StoreNameSettingsKey} }},
+		{"read error", func() Settings { return errKV{fakeKV: newNoticedKV(), failKey: StoreNameSettingsKey} }},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -87,7 +87,7 @@ func TestRegisterNowNeverSendsPlaceholderName(t *testing.T) {
 	resetState()
 	var gotBody map[string]any
 	srv := registerTestServer(t, &gotBody)
-	kv := newFakeKV()
+	kv := newNoticedKV() // ADR-0238: names ride a register only after notice v3
 	_ = kv.Set(context.Background(), StoreNameSettingsKey, "My Store")
 	cfg := freshConfig(srv.URL)
 	cfg.StoreName = "Corner Shop"
@@ -156,7 +156,7 @@ func TestRegisterNowRegistersOnceShopIsNamed(t *testing.T) {
 	resetState()
 	var gotBody map[string]any
 	srv := registerTestServer(t, &gotBody)
-	kv := newFakeKV()
+	kv := newNoticedKV() // ADR-0238: names ride a register only after notice v3
 	_ = kv.Set(context.Background(), StoreNameSettingsKey, "My Store")
 	cfg := freshConfig(srv.URL)
 	cfg.StoreName = "My Store"
@@ -181,4 +181,13 @@ func TestRegisterNowRegistersOnceShopIsNamed(t *testing.T) {
 	if AwaitingShopName(context.Background(), cfg, kv) {
 		t.Fatal("AwaitingShopName = true for a registered till")
 	}
+}
+
+// newNoticedKV is a fake till that has shown checkin-notice-v3 (ADR-0238
+// d4): only then does a register carry the shop and till name.
+func newNoticedKV() *fakeKV {
+	kv := newFakeKV()
+	_ = kv.Set(context.Background(), KeyNoticeVersion, NoticeVersion)
+	_ = kv.Set(context.Background(), KeyNoticeShownAt, "2025-01-01T00:00:00Z") // fixed-date:ok stored string, never compared with the clock
+	return kv
 }

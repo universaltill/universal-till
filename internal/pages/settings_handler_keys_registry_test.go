@@ -49,6 +49,8 @@ var dynamicSettingsHandlerWrites = map[string]string{
 	"fiscal_device_page.go":  "fiscal.<country>.signing_device_configured: fiscal posture, tier never (ADR-0175 s15.3)",
 	"settings_page.go":       "the generic save path: each caller's key is a registered constant above; the till name key is till.name or sync.till_name (identity, tier never)",
 	"settings_sync_proxy.go": "the write-through helper itself: forwards the caller's key set",
+	"shop_details.go":        "ADR-0238 tier-2 contact fields shop.details.<field> (shopdetails.SettingKey), written as one set with the sharing decision; personal/contact data, tier never, not registry material",
+	"name_shop.go":           "the one-time city prompt writes store.city (a registered constant) through the shared helper",
 }
 
 func TestEveryHandlerSettingsKeyHasARegistryEntry_6823(t *testing.T) {

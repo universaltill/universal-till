@@ -478,7 +478,7 @@ func TestVouchForReplicaRegistersDeviceWithoutHandingOverToken(t *testing.T) {
 	_ = kv.Set(context.Background(), keyDeviceRegistered, mainDeviceID) // no own-device registration racing the capture
 	initForTest(t, cfg, kv)
 
-	v, err := VouchForReplica(context.Background(), cfg, newFakeKV(), ReplicaRequest{TillID: "till-row-2", DeviceID: "till-replica", DeviceName: "Back office", Version: "0.23.0"})
+	v, err := VouchForReplica(context.Background(), cfg, newNoticedKV(), ReplicaRequest{TillID: "till-row-2", DeviceID: "till-replica", DeviceName: "Back office", Version: "0.23.0"})
 	if err != nil {
 		t.Fatalf("vouch: %v", err)
 	}
