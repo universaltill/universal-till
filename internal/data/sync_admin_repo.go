@@ -515,6 +515,7 @@ var nonAdminTables = map[string]string{
 	// Sync's own internal bookkeeping — syncing the sync mechanism's state
 	// to itself would be circular.
 	"sync_journal_quarantine": "this till's own quarantined-sale bookkeeping — sync-internal",
+	"sync_journal_failures":   "this main till's own count of journaled sales that keep failing to apply (ut-docs#7597) — sync-internal, never synced",
 	"schema_lineage":          "this till's own migration/reset marker — sync-internal schema bookkeeping",
 	"pending_pairings":        "in-flight LAN pairing requests — ephemeral, till-local",
 	"sync_asset_ledger":       "which asset files this replica downloaded from the main (ut-docs#2785 prune bookkeeping) — sync-internal",

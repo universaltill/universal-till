@@ -509,6 +509,30 @@ var ErrNegativeSaleDiscount = errors.New("sale discount cannot be negative")
 // for the combined amount is the same tender.
 var ErrDuplicateVoucherPayment = errors.New("the same voucher cannot be redeemed twice in one sale")
 
+// ErrInvalidSaleInput marks a CompleteSale refusal that depends only on the
+// SaleInput itself, before any database work: the same input fails the same
+// way on every retry (ut-docs#7597, ADR-0065 amendment). LAN-sync replay uses
+// it to quarantine one such entry instead of wedging the batch. Stock, receipt
+// allocation and database errors never carry it.
+var ErrInvalidSaleInput = errors.New("invalid sale input")
+
+// invalidSaleInputError keeps the wrapped error's text unchanged, so callers
+// that show it are unaffected; only errors.Is(err, ErrInvalidSaleInput) is new.
+type invalidSaleInputError struct{ err error }
+
+func (e invalidSaleInputError) Error() string   { return e.err.Error() }
+func (e invalidSaleInputError) Unwrap() []error { return []error{ErrInvalidSaleInput, e.err} }
+
+// invalidSaleInput marks a pure validation error. nil stays nil;
+// ErrVoucherOvertender and ErrDuplicateVoucherPayment keep their own
+// classification and are returned as they are.
+func invalidSaleInput(err error) error {
+	if err == nil || errors.Is(err, ErrVoucherOvertender) || errors.Is(err, ErrDuplicateVoucherPayment) {
+		return err
+	}
+	return invalidSaleInputError{err: err}
+}
+
 // DuplicateVoucherPaymentError reports ErrDuplicateVoucherPayment (naming the
 // voucher) when two payments carry the same non-empty, trimmed VoucherID,
 // else nil. CompleteSale applies it in its validation pass; completeTender
@@ -928,7 +952,7 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 	// A voucher-only sale (ut-docs#1008) is legitimate — a customer buying
 	// just a gift voucher rings no article line at all.
 	if len(in.Lines) == 0 && len(in.VoucherIssues) == 0 {
-		return "", errors.New("sale requires at least one line or voucher issue")
+		return "", invalidSaleInput(errors.New("sale requires at least one line or voucher issue"))
 	}
 	if in.SaleType == "" {
 		in.SaleType = "sale"
@@ -938,11 +962,11 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 	// are undesigned — fail closed rather than invent semantics here.
 	if in.SaleType == "return" {
 		if len(in.VoucherIssues) > 0 {
-			return "", errors.New("a return cannot issue vouchers")
+			return "", invalidSaleInput(errors.New("a return cannot issue vouchers"))
 		}
 		for i, p := range in.Payments {
 			if p.VoucherID != "" {
-				return "", fmt.Errorf("payment %d: a return cannot redeem a tracked voucher", i+1)
+				return "", invalidSaleInput(fmt.Errorf("payment %d: a return cannot redeem a tracked voucher", i+1))
 			}
 		}
 	}
@@ -959,20 +983,20 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 		// bug; the basket itself refuses a number already on a line).
 		if in.VoucherIssues[i].TopUp {
 			if id == "" {
-				return "", fmt.Errorf("voucher issue %d: a top-up needs the voucher number", i+1)
+				return "", invalidSaleInput(fmt.Errorf("voucher issue %d: a top-up needs the voucher number", i+1))
 			}
 			if issuedIDs[id] {
-				return "", fmt.Errorf("voucher issue %d: voucher %q is already in this sale", i+1, id)
+				return "", invalidSaleInput(fmt.Errorf("voucher issue %d: voucher %q is already in this sale", i+1, id))
 			}
 			topUpIDs[id] = true
 		} else if topUpIDs[id] {
-			return "", fmt.Errorf("voucher issue %d: voucher %q is already in this sale", i+1, id)
+			return "", invalidSaleInput(fmt.Errorf("voucher issue %d: voucher %q is already in this sale", i+1, id))
 		}
 		if id == "" {
 			id = uuid.NewString()
 		}
 		if err := validateVoucherID(id); err != nil {
-			return "", fmt.Errorf("voucher issue %d: %w", i+1, err)
+			return "", invalidSaleInput(fmt.Errorf("voucher issue %d: %w", i+1, err))
 		}
 		in.VoucherIssues[i].VoucherID = id
 		in.VoucherIssues[i].HolderLabel = strings.TrimSpace(in.VoucherIssues[i].HolderLabel)
@@ -993,7 +1017,7 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 			continue
 		}
 		if issuedIDs[vid] {
-			return "", fmt.Errorf("payment %d: voucher %q is issued in this same sale and cannot also pay for it", i+1, vid)
+			return "", invalidSaleInput(fmt.Errorf("payment %d: voucher %q is issued in this same sale and cannot also pay for it", i+1, vid))
 		}
 	}
 	// …and refuse two payment legs against the SAME voucher (ADR-0084,
@@ -1001,14 +1025,14 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 	// admits exactly one redemption per voucher per sale. Checked after the
 	// trim above so " GS-1 " and "GS-1" are recognized as the same voucher.
 	if err := DuplicateVoucherPaymentError(in.Payments); err != nil {
-		return "", err
+		return "", invalidSaleInput(err)
 	}
 	// ut-docs#3340: refuse an unknown ID-check outcome up front, before
 	// any transaction — never leave the schema CHECK as the only line of
 	// defence (it would fail the whole sale mid-transaction instead).
 	for i, c := range in.AgeVerifications {
 		if !ValidAgeVerificationOutcome(string(c.Outcome)) {
-			return "", fmt.Errorf("age verification %d: invalid outcome %q", i+1, c.Outcome)
+			return "", invalidSaleInput(fmt.Errorf("age verification %d: invalid outcome %q", i+1, c.Outcome))
 		}
 	}
 	if in.Currency == "" {
@@ -1092,10 +1116,10 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 	}
 	subtotal, taxTotal, serviceCharge, voucherIssueTotal, total, err := computeSaleTotals(in)
 	if err != nil {
-		return "", err
+		return "", invalidSaleInput(err)
 	}
 	if err := checkCoverage(in.Payments, total, in.LegacyTipCoverage); err != nil {
-		return "", err
+		return "", invalidSaleInput(err)
 	}
 	saleID := in.SaleID
 	if saleID == "" {

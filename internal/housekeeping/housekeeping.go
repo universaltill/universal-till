@@ -117,6 +117,7 @@ const (
 	KindSyncAssetLedger     = "sync_asset_ledger"
 	KindSyncAdminVersion    = "sync_admin_version"
 	KindSyncQuarantine      = "sync_quarantined_sales"
+	KindSyncJournalFailures = "sync_journal_failures"
 )
 
 // Rule is one row of the retention table.
@@ -170,6 +171,9 @@ func Retention() []Rule {
 		{KindSyncQuarantine, "database: sync_journal_quarantine",
 			"kept, never deleted automatically; one row per sale (UNIQUE sale_id), so retries add nothing: each row is a sale this till could not apply from another till, and may be its only copy of that sale (ADR-0040, ADR-0065)",
 			"nothing deletes it; shown on /sync-quarantine"},
+		{KindSyncJournalFailures, "database: sync_journal_failures",
+			"one row per sale another till keeps failing to send; deleted when the sale applies or is set aside, when its till is removed, or 30 days after its last failure",
+			"LAN sync replay (POSRepo.RecordJournalFailure, DeleteJournalFailure, TillsRepo.DeleteTill)"},
 	}
 }
 

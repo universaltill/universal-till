@@ -52,6 +52,11 @@ var quarantineReasonKeys = map[string]string{
 	// against one voucher, refused by the one-redemption-per-voucher-per-
 	// sale idempotency key — a pre-#1716 replica could produce one.
 	"same voucher redeemed twice in one journaled sale": "sync.quarantine_reason.duplicate_voucher_redemption",
+	// ut-docs#7597 (FS-2a): the widened quarantine's reasons.
+	reasonInvalidSaleInput: "sync.quarantine_reason.invalid_sale_input",
+	reasonCurrencyMismatch: "sync.quarantine_reason.currency_mismatch",
+	reasonInvalidCreatedAt: "sync.quarantine_reason.invalid_created_at",
+	reasonRepeatedFailure:  "sync.quarantine_reason.repeated_failure",
 }
 
 // registerSyncQuarantinePage serves the quarantined-LAN-sync-journal-entry
