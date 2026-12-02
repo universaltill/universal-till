@@ -343,7 +343,7 @@ export async function ensureRegisteredAutomatically(page: Page) {
   // A till registers only once its setup is finished (ADR-0200 guard), so the
   // helper finishes the wizard through the same POST the Finish button sends.
   const setup = await page.request.post('/api/setup', {
-    form: { store_name: 'E2E Test Shop', till_name: 'Till 1', country: 'GB', pin: '482913', pin_confirm: '482913' },
+    form: { store_name: 'E2E Test Shop', till_name: 'Till 1', country: 'GB', city: 'Leeds', pin: '482913', pin_confirm: '482913' },
     maxRedirects: 0,
   });
   expect([200, 204, 302, 303], `finish setup (status ${setup.status()})`).toContain(setup.status());
@@ -364,7 +364,7 @@ export async function ensureRegisteredAutomatically(page: Page) {
 // harmless.
 export async function ensureManagerPin(page: Page) {
   const setup = await page.request.post('/api/setup', {
-    form: { store_name: 'E2E Test Shop', till_name: 'Till 1', country: 'GB', pin: ADMIN_PIN, pin_confirm: ADMIN_PIN },
+    form: { store_name: 'E2E Test Shop', till_name: 'Till 1', country: 'GB', city: 'Leeds', pin: ADMIN_PIN, pin_confirm: ADMIN_PIN },
     maxRedirects: 0,
   });
   expect([200, 204, 302, 303, 409], `set the manager PIN (status ${setup.status()})`).toContain(setup.status());
@@ -412,6 +412,7 @@ export async function ensureOperator(page: Page) {
     const showAllBtn = step(2).locator('button', { hasText: 'Show all countries' });
     if (await showAllBtn.isVisible()) await showAllBtn.click();
     await step(2).locator('button.picker-tile[value="GB"]').click();
+    await step(2).locator('input[name=city]').fill('Leeds'); // ut-docs#7717: required town or city
     await step(2).locator('.setup-nav button', { hasText: 'Next' }).click(); // country
     await page.locator('input[name=store_name]').fill('Demo Shop');
     await page.locator('input[name=till_name]').fill('Front till'); // required, no default (ut-docs#4146)
@@ -426,6 +427,7 @@ export async function ensureOperator(page: Page) {
     await step(6).locator('input[name=pin]').fill(ADMIN_PIN);
     await step(6).locator('input[name=pin_confirm]').fill(ADMIN_PIN);
     await step(6).locator('.setup-nav button', { hasText: 'Next' }).click(); // PIN
+    await step(9).locator('.setup-nav button', { hasText: 'Skip for now' }).click(); // ut-docs#7720: optional shop details
     await Promise.all([
       page.waitForURL((u) => !u.pathname.includes('/setup')),
       step(7).locator('button[type=submit]', { hasText: 'Start selling' }).click(),

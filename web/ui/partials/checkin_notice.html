@@ -1,0 +1,17 @@
+{{/* checkin-notice-v3 (ADR-0238 d4, legal-reviews/2026-12-02-shop-names-location-contact-7716.md
+     s.6b): "what this till tells us". One copy for the Settings Privacy card,
+     the Settings "Shop details" card and the "Name your shop" page; the
+     wizard's last screen renders the same keys inline (its standalone page
+     has no shared partial set). Rendering it to a manager is what "the
+     notice was shown" means (enroll.MarkNoticeShown). */}}
+<div class="registration-notice" data-testid="registration-notice">
+  <h4 style="margin:.6rem 0 .2rem">{{ T "registration.notice.v3.title" }}</h4>
+  <p>{{ T "registration.notice.v3.body" }}</p>
+  <p>{{ T "registration.notice.v3.fields" }}</p>
+  <p>{{ T "registration.notice.v3.required" }}</p>
+  <p>{{ T "registration.notice.v3.purpose" }}</p>
+  <p>{{ T "registration.notice.v3.retention" }}</p>
+  <p>{{ T "registration.notice.v3.availability" }}</p>
+  <p>{{ T "registration.notice.v3.stop_hint" }}</p>
+  <p>{{ T "registration.notice.v3.controller" }}</p>
+</div>

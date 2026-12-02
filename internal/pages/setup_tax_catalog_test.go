@@ -405,7 +405,7 @@ func TestSetupWizardInstallsQueuedTaxPluginOnceShopIsNamed(t *testing.T) {
 				"country":     {country},
 				"currency":    {"EUR"},
 				"store_name":  {"Corner Café"},
-				"till_name":   {"Till 1"},
+				"till_name":   {"Till 1"}, "city": {"Leeds"},
 			}, nil)
 			if rec.Code != http.StatusSeeOther {
 				t.Fatalf("POST /api/setup: code=%d body=%s", rec.Code, rec.Body.String())
@@ -426,12 +426,12 @@ func TestSetupWizardInstallsQueuedTaxPluginOnceShopIsNamed(t *testing.T) {
 			if len(names) == 0 {
 				t.Fatal("the install never asked to register the shop")
 			}
-			// ADR-0200 (owner decision): an automatic registration (this
-			// install's lazy fallback) sends no shop name, though it still
-			// waits until the shop is named.
+			// ADR-0238 d1/d4 (supersedes ADR-0200 s1): the wizard's Finish
+			// records checkin-notice-v3 before the base-plugin install, so this
+			// install's automatic (lazy) register carries the shop name.
 			for _, n := range names {
-				if n != "" {
-					t.Fatalf("register store_name(s) = %q, want none (automatic register is anonymous)", names)
+				if n != "Corner Café" {
+					t.Fatalf("register store_name(s) = %q, want the shop name (ADR-0238)", names)
 				}
 			}
 		})
@@ -528,7 +528,7 @@ func TestSetupWizardShowsTaxPluginInstallTileForDEOnly(t *testing.T) {
 	// ut-docs#4610: the two ternaries became nxt()/prv() (they also skip
 	// the steps a pair-first wizard already has answered); Germany-only
 	// routing now lives in skip(3).
-	if !strings.Contains(body, `step = nxt(2)`) || !strings.Contains(body, `(s === 3 && !this.stepCountries.includes(this.country))`) || !strings.Contains(body, `stepCountries: ['DE',]`) {
+	if !strings.Contains(body, `step = this.nxt(2)`) || !strings.Contains(body, `(s === 3 && !this.stepCountries.includes(this.country))`) || !strings.Contains(body, `stepCountries: ['DE',]`) {
 		t.Error("step 2's Next must stay Germany-only — it is what keeps the unconditionally-rendered DE tax tile off a non-DE operator's screen (ut-docs#1460)")
 	}
 	if !strings.Contains(body, `step = prv(4)`) {

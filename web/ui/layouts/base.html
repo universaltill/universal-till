@@ -957,6 +957,10 @@
          navigation keeps it (and its poll) instead of re-creating it. A
          rename changes rarely, so 60s is plenty. -->
     <div id="shop-name-notice-mount" hx-get="/ui/shop-name-notice" hx-trigger="load, every 60s" hx-preserve></div>
+    {{/* ut-docs#7720: the one dismissible "add your shop's details" reminder
+         (GET /ui/shop-details-notice; empty unless every condition of
+         shopDetailsReminderDue holds, never next to a tier-1 nudge). */}}
+    <div id="shop-details-notice-mount" hx-get="/ui/shop-details-notice" hx-trigger="load, every 300s" hx-preserve></div>
     <!-- ut-docs#5058: "Replaced by <name>: sales here are not reported" —
          GET /ui/replaced-banner (replaced_till.go, replaced_banner.html),
          empty unless the shop's owner replaced this till as main till. Same

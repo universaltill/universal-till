@@ -394,6 +394,7 @@ test.describe('setup wizard shop-type step', () => {
     const showAll = countryStep.locator('button', { hasText: 'Show all countries' });
     if (await showAll.isVisible()) await showAll.click();
     await countryStep.locator('button.picker-tile[value="GB"]').click();
+    await countryStep.locator('input[name=city]').fill('Leeds'); // ut-docs#7717: required town or city
     await countryStep.locator('.setup-nav button', { hasText: 'Next' }).click();
     await page.locator('input[name=store_name]').fill('Template Test Shop');
     await page.locator('input[name=till_name]').fill('Front till');

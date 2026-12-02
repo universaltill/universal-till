@@ -141,6 +141,26 @@ func isInvisibleFormat(r rune) bool {
 // the placeholders IsPlaceholderStoreName knows. A refusal wraps one of
 // ErrStoreNameRequired, ErrStoreNameTooLong or ErrStoreNameInvalidChars.
 func NormalizeStoreName(s string) (string, error) {
+	s, err := NormalizePlaceName(s)
+	if err != nil {
+		return "", err
+	}
+	if IsPlaceholderStoreName(s) {
+		return "", ErrStoreNameRequired
+	}
+	return s, nil
+}
+
+// NormalizePlaceName is NormalizeStoreName without the placeholder refusal
+// (ut-docs#7717, ADR-0238 d1): the one rule for a town or city, a till name
+// sent to the cloud and a shop-details contact name. Same errors.
+func NormalizePlaceName(s string) (string, error) { return NormalizeLine(s, MaxStoreNameRunes) }
+
+// NormalizeLine is the shared body of NormalizePlaceName with its own rune
+// cap: trimmed, valid UTF-8, 1 to maxRunes runes, no control, bidi-control or
+// invisible format characters (ZWNJ/ZWJ allowed, not on their own). The
+// shop-details address fields use it with 200 (ut-docs#7720).
+func NormalizeLine(s string, maxRunes int) (string, error) {
 	if !utf8.ValidString(s) {
 		return "", ErrStoreNameInvalidChars
 	}
@@ -148,7 +168,7 @@ func NormalizeStoreName(s string) (string, error) {
 	switch n := utf8.RuneCountInString(s); {
 	case n == 0:
 		return "", ErrStoreNameRequired
-	case n > MaxStoreNameRunes:
+	case n > maxRunes:
 		return "", ErrStoreNameTooLong
 	}
 	if strings.ContainsFunc(s, unicode.IsControl) ||
@@ -157,9 +177,6 @@ func NormalizeStoreName(s string) (string, error) {
 		return "", ErrStoreNameInvalidChars
 	}
 	if !strings.ContainsFunc(s, func(r rune) bool { return !unicode.Is(unicode.Cf, r) }) {
-		return "", ErrStoreNameRequired
-	}
-	if IsPlaceholderStoreName(s) {
 		return "", ErrStoreNameRequired
 	}
 	return s, nil

@@ -19,8 +19,10 @@ import (
 // facts"", so both names are pinned to it (privacy_card_test.go).
 // There is no Register button and no opt-in: the till registers itself.
 //
-// The registration.notice.* strings are the owner-approved
-// checkin-notice-v2 text (legal-reviews/2026-11-17-auto-registration-6559.md).
+// The registration.notice.* strings are checkin-notice-v3 (ADR-0238,
+// legal-reviews/2026-12-02-shop-names-location-contact-7716.md s.6b; v2 was
+// legal-reviews/2026-11-17-auto-registration-6559.md), rendered by the
+// shared partial checkin_notice.html.
 //
 // Showing the card is what "the notice was shown" means for a till that was
 // set up before the notice existed: the card renders the full text, so the
