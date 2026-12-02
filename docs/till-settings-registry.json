@@ -444,7 +444,7 @@
       "confirm_by": "owner",
       "step_up": true,
       "gate_switch": "allow_sensitive_settings",
-      "class": "advanced"
+      "class": "common"
     },
     {
       "key": "invoice.seller_name",
