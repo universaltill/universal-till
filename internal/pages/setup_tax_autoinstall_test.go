@@ -1,8 +1,12 @@
 package pages
 
 import (
+	"context"
+	"database/sql"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -43,11 +47,52 @@ func gbTaxCatalogEntry() marketplace.PluginSummary {
 	}
 }
 
+// warmGuestCompile compiles raw once into the package's shared wazero cache
+// (SharedCompileCacheForTest, main_test.go) before the timed request. The
+// first compile of a guest in a test binary takes ~15 s under -race, and
+// WasmRuntime.load takes no ctx, so inside setup's 5 s attempt budget it
+// blew the deadline and the install fell back to the retry (ut-docs#7673).
+// The 5 s budget itself is unchanged. DryAskWasm writes nothing.
+func warmGuestCompile(t *testing.T, db *sql.DB, pluginID, version string, raw []byte) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "plugin.wasm")
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatalf("write guest for compile warm-up: %v", err)
+	}
+	// The cold compile itself can eat DryAskWasm's whole 15 s timeout under
+	// -race, failing the ask that follows it; the compile still lands in the
+	// shared cache, so a second attempt is a cache hit and must succeed.
+	var err error
+	for attempt := 0; attempt < 2; attempt++ {
+		if _, err = plugins.DryAskWasm(context.Background(), db, pluginID, version, path, taxRateAskEvent, taxRateAskPayload{
+			ItemID: "warm-up", TaxCodeID: "warm-up", TaxRateBP: 2000,
+		}); err == nil {
+			return
+		}
+	}
+	t.Fatalf("warm the wasm compile cache: %v", err)
+}
+
 func publishGBTax(t *testing.T, mkt *fakeMarketplace) {
 	t.Helper()
 	// The decline guest: the plugin's default empty mapping declines every
 	// line (ADR-0172 §7), so the first-load check proves "loads and answers".
-	mkt.publishCustomTaxManifest(t, gbTaxListing, gbTaxManifest(), buildFiscalGuest(t, "taxdecline_guest"))
+	publishGBTaxGuest(t, mkt, buildFiscalGuest(t, "taxdecline_guest"))
+}
+
+// publishGBTaxWarm is publishGBTax plus the compile warm-up, for tests whose
+// timed setup install loads the guest (ut-docs#7673). Not for the App Store
+// channel, which refuses non-bundled code plugins.
+func publishGBTaxWarm(t *testing.T, mkt *fakeMarketplace, db *sql.DB) {
+	t.Helper()
+	guest := buildFiscalGuest(t, "taxdecline_guest")
+	warmGuestCompile(t, db, gbTaxPluginID, "1.4.0", guest)
+	publishGBTaxGuest(t, mkt, guest)
+}
+
+func publishGBTaxGuest(t *testing.T, mkt *fakeMarketplace, guest []byte) {
+	t.Helper()
+	mkt.publishCustomTaxManifest(t, gbTaxListing, gbTaxManifest(), guest)
 	mkt.setCatalog(gbTaxCatalogEntry())
 }
 
@@ -64,7 +109,7 @@ func TestSetupGBJoin_AutoInstallsEligibleTaxPlugin(t *testing.T) {
 	mux, d, stub, nonce := cloudWizard(t)
 	stub.set(200, gbCloudStoreAnswer)
 	mkt := newFakeMarketplace(t, map[string]string{})
-	publishGBTax(t, mkt)
+	publishGBTaxWarm(t, mkt, d.Db)
 	plugins.SharedBus(d.Db).ResetSubscribers()
 	initTestPaths(t)
 
@@ -93,7 +138,7 @@ func TestSetupGBJoin_TwoEligibleTaxListingsInstallNothing(t *testing.T) {
 	mux, d, stub, nonce := cloudWizard(t)
 	stub.set(200, gbCloudStoreAnswer)
 	mkt := newFakeMarketplace(t, map[string]string{})
-	publishGBTax(t, mkt)
+	publishGBTaxWarm(t, mkt, d.Db)
 	second := gbTaxCatalogEntry()
 	second.ID, second.ListingID, second.Name = "listing-tax-gb-2", "listing-tax-gb-2", "Other UK VAT"
 	mkt.setCatalog(gbTaxCatalogEntry(), second)
@@ -128,7 +173,7 @@ func TestSetupGBJoin_OfflineFinishesPendingThenRetryInstalls(t *testing.T) {
 	mux, d, stub, nonce := cloudWizard(t)
 	stub.set(200, gbCloudStoreAnswer)
 	mkt := newFakeMarketplace(t, map[string]string{})
-	publishGBTax(t, mkt)
+	publishGBTaxWarm(t, mkt, d.Db)
 	plugins.SharedBus(d.Db).ResetSubscribers()
 	initTestPaths(t)
 
@@ -167,7 +212,7 @@ func TestSetupWizardOnlyGB_AutoInstallsTaxPlugin(t *testing.T) {
 	mux, dp := newRealDBDeps(t)
 	initTestPaths(t)
 	mkt := newFakeMarketplace(t, map[string]string{})
-	publishGBTax(t, mkt)
+	publishGBTaxWarm(t, mkt, dp.Db)
 	dp.Cfg.Marketplace = mkt.config()
 	plugins.SharedBus(dp.Db).ResetSubscribers()
 
@@ -235,7 +280,7 @@ func TestWizardTaxStepFollowsTheCatalog(t *testing.T) {
 	resetTaxCatalogForTest(t)
 	dp := newBasePluginTestDeps(t)
 	mkt := newFakeMarketplace(t, map[string]string{})
-	publishGBTax(t, mkt)
+	publishGBTaxWarm(t, mkt, dp.Db)
 	dp.Cfg.Marketplace = mkt.config()
 
 	if tile, _ := setupInstallableTaxPlugin(t.Context(), dp, "GB"); tile != nil {

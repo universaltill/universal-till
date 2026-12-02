@@ -17,6 +17,7 @@ import (
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/plugins"
 	"github.com/universaltill/universal-till/internal/plugins/marketplace"
+	"github.com/universaltill/universal-till/internal/recovery"
 )
 
 // ADR-0113 §1.2 (ut-docs#2687): demo mode starts only when ALL of UT_DEMO,
@@ -125,11 +126,21 @@ func runGateCase(t *testing.T, dataDir, want string) {
 	t.Setenv("UT_OPEN_BROWSER", "false")
 	t.Setenv("UT_LISTEN_ADDR", "127.0.0.1:0")
 
+	// ut-docs#7673: no in-test wall clock. The refusal is awaited on an event:
+	// either Run returns (the expected path), or a stub below signals that
+	// serving / recovery mode was reached, which is a failure on the spot.
+	served := make(chan string, 2)
 	origPagesInit := pagesInit
-	t.Cleanup(func() { pagesInit = origPagesInit })
+	origRecoveryServe := recoveryServe
+	t.Cleanup(func() { pagesInit = origPagesInit; recoveryServe = origRecoveryServe })
 	pagesInit = func(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, dbConn *sql.DB, catalogRepo *marketplace.CatalogRepository, wg *sync.WaitGroup) (http.Handler, *common.Deps) {
-		t.Errorf("pages.Init reached — the demo gate must refuse before serving")
-		return origPagesInit(ctx, bgCtx, cfg, pm, dbConn, catalogRepo, wg)
+		served <- "pages.Init"
+		return http.NotFoundHandler(), &common.Deps{}
+	}
+	recoveryServe = func(ctx context.Context, cfg *config.Config, failure recovery.Failure) (recovery.Result, error) {
+		served <- "recovery mode"
+		<-ctx.Done()
+		return recovery.Shutdown, nil
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -141,16 +152,21 @@ func runGateCase(t *testing.T, dataDir, want string) {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("Run = %v, want a refusal mentioning %q", err, want)
 		}
-	case <-time.After(30 * time.Second):
+	case what := <-served:
 		cancel()
-		t.Fatal("Run did not refuse to start within 30s (serving, or in recovery mode?)")
+		t.Fatalf("%s reached — the demo gate must refuse before serving", what)
 	}
 }
 
 func TestRun_DemoOnWithoutMarkerRefusesToStart(t *testing.T) {
 	t.Setenv("UT_DEMO", "1")
 	t.Setenv("UT_DEMO_TOKEN", "tok")
-	runGateCase(t, t.TempDir(), "marker")
+	dataDir := t.TempDir()
+	// ut-docs#7673: a fresh db.Open (all migrations) took ~15 s under -race;
+	// the gate, not the migration, is under test here. Fresh migration stays
+	// covered by buildMigratedTemplate, internal/db and e2e.
+	seedMigratedDB(t, dataDir)
+	runGateCase(t, dataDir, "marker")
 }
 
 func TestRun_DemoOffOnFlaggedDatabaseRefusesToStart(t *testing.T) {
