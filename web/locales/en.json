@@ -5228,6 +5228,8 @@
   "backoffice.problems.plugin_exit.next": "Open Settings, then Plugins, and update or reinstall it. If this keeps happening, contact support.",
   "backoffice.problems.no_catalog_snapshot.reason": "The till has not downloaded the plugin list from the marketplace yet.",
   "backoffice.problems.no_catalog_snapshot.next": "Connect the till to the internet; the list downloads by itself.",
+  "backoffice.problems.main_restored_resending.reason": "The main till was restored from a backup that is older than some sales this till had already sent. This till is sending those sales again.",
+  "backoffice.problems.main_restored_resending.next": "Nothing to do. The main till skips sales it already has and counts the others in its next end-of-day report, under \"Recorded late from other tills\". This message clears when everything has been sent.",
   "backoffice.problems.generic.cloud_sync.reason": "The till could not sync with the cloud. Sales keep working offline.",
   "backoffice.problems.generic.cloud_sync.next": "Nothing to do unless this stays here. If it does, use Copy for support.",
   "backoffice.problems.generic.plugins.reason": "A plugin could not update or run.",

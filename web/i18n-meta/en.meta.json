@@ -1756,6 +1756,8 @@
   "backoffice.problems.plugin_exit.next": {"description": "Back office, Recent problems card: next step for a plugin that stopped with an error; names the Settings, Plugins page.", "review": "standard"},
   "backoffice.problems.no_catalog_snapshot.reason": {"description": "Back office, Recent problems card: plain reason when the till has not yet downloaded the marketplace plugin list.", "review": "standard"},
   "backoffice.problems.no_catalog_snapshot.next": {"description": "Back office, Recent problems card: next step for the missing plugin list; it downloads by itself once online.", "review": "standard"},
+  "backoffice.problems.main_restored_resending.reason": {"description": "Back office, Recent problems card: plain reason when this additional till learned that the main till was restored from an older backup and is sending its recent sales again.", "review": "standard"},
+  "backoffice.problems.main_restored_resending.next": {"description": "Back office, Recent problems card: next step for the re-send after a main-till restore; nothing to do, the message clears by itself.", "review": "standard"},
   "backoffice.problems.generic.cloud_sync.reason": {"description": "Back office, Recent problems card: generic reason for an unrecognised cloud sync problem; reassures that selling continues offline.", "review": "standard"},
   "backoffice.problems.generic.cloud_sync.next": {"description": "Back office, Recent problems card: generic next step for a cloud sync problem; points to the Copy for support button.", "review": "standard"},
   "backoffice.problems.generic.plugins.reason": {"description": "Back office, Recent problems card: generic reason for an unrecognised plugin problem.", "review": "standard"},

@@ -839,7 +839,7 @@
       "sha256": "c51814cd20d1762d1ee20defff533c80ddf4f45bae418a53c79344d3f03845b1"
     },
     "internal/pages/sync_api.go": {
-      "sha256": "0f3d2466d9cfbb7687cfdee63a19876382524ec49f42ae1be06fe56d3654572c"
+      "sha256": "383898782b788eefc977c554eb7cf09de5afe009c99d465805d913cb88e59b4f"
     },
     "internal/pages/sync_assets_prune.go": {
       "sha256": "49f7de83ca376d15ff1a59cb8d9d2b166de7e7c3cac5e93f3879021c7dee7b28"
@@ -847,8 +847,11 @@
     "internal/pages/sync_enrol_register.go": {
       "sha256": "132e678c35a942451e316e66108b8597cda40452349c78f0fbba1d0cb025c1d6"
     },
+    "internal/pages/sync_journal_epoch.go": {
+      "sha256": "01364e4143cea784cb936894b373586960529576f31ee98092e3fa5a745b13ba"
+    },
     "internal/pages/sync_link_client.go": {
-      "sha256": "d8a491e32d3569eecd60bb4503f27afea8b585f3552e750c1fe480a4ca6e1ae2"
+      "sha256": "461ddb4436589068581718780b9cad12295e571a9c2d957312ba70ef8867deed"
     },
     "internal/pages/sync_push_halving.go": {
       "sha256": "f7a756160aaa7adb6992961214b228971c2efd942f1c5c1d9ce8353673bd72a8"
