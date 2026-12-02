@@ -3,6 +3,7 @@ package channel
 import (
 	"errors"
 	"regexp"
+	"time"
 )
 
 // Delivery additions to sales-channel contract v1 (ADR-0215 amendment
@@ -71,10 +72,21 @@ type OrderStatusPayload struct {
 	OccurredAt      string `json:"occurred_at"`
 }
 
+// Service states of a ServiceSetPayload.
+const (
+	ServiceOpen   = "open"
+	ServicePaused = "paused"
+)
+
 // ServiceSetPayload is the payload of an OpServiceSet operation: pause or
-// resume taking orders.
+// resume taking orders (contract sales-channel-v1 section 14.5:
+// {state: open|paused, reason?, until?, prep_minutes?}). Until is an RFC 3339
+// time the pause ends; PrepMinutes the store's preparation time, when sent.
 type ServiceSetPayload struct {
-	Open bool `json:"open"`
+	State       string `json:"state"`
+	Reason      string `json:"reason,omitempty"`
+	Until       string `json:"until,omitempty"`
+	PrepMinutes int64  `json:"prep_minutes,omitempty"`
 }
 
 var storeRefRe = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
@@ -82,11 +94,18 @@ var storeRefRe = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
 // ErrInvalidWebhookResult is returned by WebhookResult.Validate.
 var ErrInvalidWebhookResult = errors.New("channel: invalid webhook result")
 
-// Validate applies the host's rules to an EventOrderMapped result: exactly one
-// of Order and Refused, a Refused code from the closed set, and a non-empty
-// StoreRef. Other events are not constrained, so existing adapters are
-// unaffected.
+// Validate applies the host's rules: an OccurredAt, when set, is an RFC 3339
+// UTC time of at most 40 bytes (any event; the cloud host refuses anything
+// else). An EventOrderMapped result has exactly one of Order and Refused, a
+// Refused code from the closed set, and a non-empty StoreRef. Other events
+// are otherwise not constrained, so existing adapters are unaffected.
 func (r WebhookResult) Validate() error {
+	if r.OccurredAt != "" {
+		t, err := time.Parse(time.RFC3339, r.OccurredAt)
+		if err != nil || t.Location() != time.UTC || len(r.OccurredAt) > 40 {
+			return errors.Join(ErrInvalidWebhookResult, errors.New("occurred_at must be an RFC 3339 UTC time"))
+		}
+	}
 	if r.Event != EventOrderMapped {
 		return nil
 	}

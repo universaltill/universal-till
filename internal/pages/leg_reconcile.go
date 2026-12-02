@@ -43,8 +43,16 @@ type LegReconcileResult struct {
 //     id) is already decided (resolved_not_charged, cancelled, declined, or
 //     approved with reason charged_no_sale): appended warned then resolved
 //     (attempt_settled) in one transaction and not listed; the decision is
-//     already on the attempt (ADR-0136 Decision 9.5, ut-docs#7027). Any other
+//     already on the attempt (ADR-0136 Decision 9.5, ut-docs#7027). This is
+//     the fallback: a live check or settle normally closed such a leg already
+//     (resolved/attempt_settled_live, ut-docs#7390), and a closed leg is
+//     terminal and never listed here. Any other
 //     attempt state, no attempt row or a failed read falls through to:
+//   - unknown or asked tap/phone leg whose attempt is approved with any other
+//     reason (a late broker approval or a manager's override): warned with
+//     reason tap_approved_no_sale and listed as charged, no sale; nothing is
+//     refunded or sent (ADR-0136 Decision 9.5, ut-docs#7391). A reversing leg
+//     never takes this branch.
 //   - reversing (crashed mid-send), unknown, asked: warned and logged, and
 //     listed for a manager on Settings -> Payments (Payments needing
 //     attention; Retry for reverse_failed, Resolve; leg_attention.go). Never
@@ -116,7 +124,9 @@ func reconcileGuarded(ctx context.Context, d *common.Deps, repo *data.PaymentLeg
 var reconcileDecisionHook func(requestID string)
 
 // attemptDecided: the tap attempt under the leg's request id is settled and
-// nothing is left to do at the provider for the journal (ut-docs#7027).
+// nothing is left to do at the provider for the journal (ut-docs#7027). Shared
+// by boot (reconcileDoubtfulLeg) and the live close (closeSettledTapLeg,
+// ut-docs#7390): one predicate.
 func attemptDecided(a data.PaymentAttempt) bool {
 	switch a.State {
 	case data.AttemptResolvedNotCharged, data.AttemptCancelled, data.AttemptDeclined:
@@ -141,6 +151,13 @@ func reconcileDoubtfulLeg(ctx context.Context, d *common.Deps, repo *data.Paymen
 	if err != nil {
 		logging.L().Warnf("payment legs: could not read the tap payment for authorize_request_id %s: %v; listed for a manager (ut-docs#7027)", row.RequestID, err)
 		warnLeg(ctx, repo, row, res)
+		return
+	}
+	if found && !attemptDecided(a) && a.State == data.AttemptApproved {
+		// Approved by the broker or a manager, but no sale: unknown/asked means
+		// CompleteSale never settled the leg. The customer was charged
+		// (ADR-0136 Decision 9.5, ut-docs#7391).
+		warnChargedTap(ctx, d, row, data.LegReasonTapApprovedNoSale, res)
 		return
 	}
 	if !found || !attemptDecided(a) {
@@ -210,7 +227,7 @@ func reconcileCaptured(ctx context.Context, d *common.Deps, row data.LegEntry, r
 		closeRecordedChargedTap(ctx, d, row, att, res)
 		return
 	case attFound || isTap:
-		warnChargedTap(ctx, d, row, res)
+		warnChargedTap(ctx, d, row, data.LegReasonTapChargedNoSale, res)
 		return
 	case attErr != nil || plugErr != nil:
 		res.TapLeftToManager++
@@ -260,16 +277,22 @@ func closeRecordedChargedTap(ctx context.Context, d *common.Deps, row data.LegEn
 	}
 }
 
-// warnChargedTap appends warned/tap_charged_no_sale to a captured tap leg: the
-// customer was charged and there is no sale. Nothing is refunded or sent to
-// the provider, and the attempt row is not touched (ut-docs#7028).
-func warnChargedTap(ctx context.Context, d *common.Deps, row data.LegEntry, res *LegReconcileResult) {
+// warnChargedTap appends warned/reason to a tap leg: the customer was charged
+// and there is no sale. reason is tap_charged_no_sale for a captured leg
+// (ut-docs#7028) or tap_approved_no_sale for an unknown/asked one whose attempt
+// is approved (ut-docs#7391). Nothing is refunded or sent to the provider, and
+// the attempt row is not touched.
+func warnChargedTap(ctx context.Context, d *common.Deps, row data.LegEntry, reason string, res *LegReconcileResult) {
 	next := row
-	next.State, next.Reason, next.At = data.LegWarned, data.LegReasonTapChargedNoSale, time.Time{}
+	next.State, next.Reason, next.At = data.LegWarned, reason, time.Time{}
 	if err := data.NewPaymentLegJournalRepo(d.Db).Append(ctx, next); err != nil {
-		logging.L().Warnf("payment legs: could not record the charged tap payment for authorize_request_id %s: %v; it stays captured and the next start retries (ut-docs#7028)", row.RequestID, err)
+		if errors.Is(err, data.ErrLegJournalTransition) {
+			logging.L().Infof("payment legs: authorize_request_id %s changed during boot reconciliation; left as it is (ut-docs#7391)", row.RequestID)
+			return
+		}
+		logging.L().Warnf("payment legs: could not record the charged tap payment for authorize_request_id %s: %v; it stays %s and the next start retries (ut-docs#7028, ut-docs#7391)", row.RequestID, err, row.State)
 		return
 	}
 	res.TapChargedNoSale++
-	logging.L().Warnf("tap payment charged and never became a sale — method %q, amount %d %s, authorize_request_id %s, transaction_ref %s: the customer WAS charged but there is no sale; listed under Payments needing attention; refund it at the payment provider (ADR-0136 Decision 9, ut-docs#7028)", row.MethodID, row.AmountMinor, row.Currency, row.RequestID, maskedLegRef(row.TransactionRef))
+	logging.L().Warnf("tap payment charged and never became a sale (left %s, reason %s) — method %q, amount %d %s, authorize_request_id %s, transaction_ref %s: the customer WAS charged but there is no sale; listed under Payments needing attention; check the payment provider and refund it there unless already refunded (ADR-0136 Decision 9, ut-docs#7028, ut-docs#7391)", row.State, reason, row.MethodID, row.AmountMinor, row.Currency, row.RequestID, maskedLegRef(row.TransactionRef))
 }

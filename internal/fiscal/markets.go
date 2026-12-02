@@ -51,3 +51,12 @@ var marketObligations = map[string]MarketObligations{
 func RequiresTaxRateSwitch(country string) bool {
 	return marketObligations[strings.ToUpper(country)].TaxRateSwitch
 }
+
+// SupportsSigningProviderChoice reports whether the shop's market lets a shop
+// pick a signing provider (ADR-0226): a hard-gated market whose signer is not
+// a per-sale device receipt. Derived from the obligations table, so no
+// country list lives anywhere else.
+func SupportsSigningProviderChoice(country string) bool {
+	o := marketObligations[country]
+	return o.HardGate && !o.PerSaleDeviceReceipt
+}

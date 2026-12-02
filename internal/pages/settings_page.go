@@ -3783,6 +3783,14 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		// fiscal gate below switches on logicalKey, and every read/write
 		// goes to storageKey. For any other key both are simply key.
 		logicalKey, storageKey := resolveFiscalPostureKey(d, key)
+		// ADR-0226 / ADR-0229 (ut-docs#7349): the signing provider and the
+		// card's till-local state are written only by the provider page, the
+		// setup wizard and the service. A free-text edit here could select a
+		// provider without the clean-boundary check or forge "configured".
+		if strings.HasPrefix(key, "fiscal.signing_provider.") || strings.HasPrefix(key, "fiscal.signing_device.") {
+			http.Error(w, key+" is not settable via this endpoint", http.StatusBadRequest)
+			return
+		}
 		// ADR-0048 rejecting VALIDATION (not authorization) — applies
 		// regardless of who's asking, so hoisted above the elevation gate
 		// below (ut-docs#796 review finding #2): without this, a manager

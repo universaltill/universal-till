@@ -310,6 +310,10 @@ func TestSyncPushTick_NoSaleSameSecondSmallerIDNotStranded(t *testing.T) {
 	server := httptest.NewServer(primaryMux)
 	t.Cleanup(server.Close)
 	_, rdp := newSyncSalesTestDeps(t)
+	// A real replica has a sync.primary_url; the push steps check it (ut-docs#5922).
+	if err := rdp.Settings.Set(ctx, "sync.primary_url", server.URL); err != nil {
+		t.Fatal(err)
+	}
 	repo := data.NewPOSRepo(rdp.Db)
 	T := time.Date(2026, 2, 1, 9, 0, 10, 0, time.UTC)
 	prev := salesPushNow

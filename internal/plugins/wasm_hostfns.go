@@ -259,6 +259,7 @@ func instantiateHostModule(ctx context.Context, rt wazero.Runtime) error {
 		NewFunctionBuilder().WithFunc(hostDeviceTimezoneGet).Export("device_timezone_get").
 		NewFunctionBuilder().WithFunc(hostPaymentProviderCall).Export("payment_provider_call").
 		NewFunctionBuilder().WithFunc(hostTapToPayRequest).Export("tap_to_pay_request").
+		NewFunctionBuilder().WithFunc(hostDeviceCall).Export("device_call").
 		NewFunctionBuilder().WithFunc(hostDBExec).Export("db_exec").
 		NewFunctionBuilder().WithFunc(hostDBQuery).Export("db_query").
 		NewFunctionBuilder().WithFunc(hostDBError).Export("db_error").

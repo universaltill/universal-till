@@ -280,6 +280,10 @@ func rawOutboxAck(id, ack []byte) int32 {
 	if r := a.RefundedAmountMinor; r != nil && (a.Error != nil || *r < 0 || *r > 1<<50) {
 		return ErrInvalid.Code
 	}
+	// retry_after_s is bounded as the cloud host bounds it (ut-docs#6988).
+	if a.Error != nil && (a.Error.RetryAfterS < 0 || a.Error.RetryAfterS > MaxAckRetryAfterS) {
+		return ErrInvalid.Code
+	}
 	idx := -1
 	for i, op := range h.Outbox {
 		if op.ID == string(id) {

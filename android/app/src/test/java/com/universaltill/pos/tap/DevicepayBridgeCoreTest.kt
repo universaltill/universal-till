@@ -103,6 +103,13 @@ class DevicepayBridgeCoreTest {
         assertTrue(JSONObject(core.showEducation("stripe")).getBoolean("ok"))
     }
 
+    @Test fun setupJsonCarriesDetailFromEngine() {
+        reader.connectError = "reader_error"
+        reader.lastConnectDetail = "stripe 2900"
+        val o = JSONObject(core.setup("stripe"))
+        assertFalse(o.getBoolean("ok")); assertEquals("stripe 2900", o.getString("detail"))
+    }
+
     @Test fun aDeclinedEducationIsReported() {
         val ui = FakeUi().also { it.educationAnswer = false }
         val c = DevicepayBridgeCore(TapToPayEngine(probe, reader, sched, store, done, ui), { it() }, { wall })

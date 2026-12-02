@@ -65,8 +65,14 @@ var (
 	channelDeliveryFields = map[string]bool{
 		"service": true, "accept_by": true, "scheduled_start_at": true, "confirm_at": true, "prep_minutes": true,
 		"courier_ref": true, "pickup_code": true, "tip_minor": true, "fees": true,
-		// informational aggregator keys: validated, not stored (ADR-0215)
+		// informational aggregator keys: validated; aggregator and
+		// origin_channel are kept for the kitchen ticket header only (ADR-0215)
 		"aggregator": true, "channel_link_ref": true, "origin_channel": true,
+		// ADR-0215 amendment 2026-11-30 item 9 (ut-docs#6988 T2)
+		"expired_by_platform": true, "writeback": true,
+	}
+	channelWritebackStates = map[string]bool{
+		data.DeliveryWritebackPending: true, data.DeliveryWritebackConfirmed: true, data.DeliveryWritebackFailed: true,
 	}
 	channelFeeFields      = map[string]bool{"kind": true, "amount_minor": true}
 	channelModifierFields = map[string]bool{"external_id": true, "name": true, "qty": true, "price_delta_minor": true}
@@ -116,6 +122,9 @@ var channelOrderFields = map[string]bool{
 	"order_discount_minor": true, "tax_added_minor": true, "refund_total_minor": true, "total_minor": true,
 	"customer_country": true,
 	"delivery":         true, "note": true,
+	// redacted (ADR-0215 amendment item 9): the cloud sends it only to tills
+	// at this version or later; an older till refuses the unknown key.
+	"redacted": true,
 }
 
 var channelLineFields = map[string]bool{
@@ -185,6 +194,15 @@ func decodeChannelOrder(d directive) (ChannelOrderDirective, string) {
 	}
 	if msg := decodeChannelDelivery(d.Payload, in); msg != "" {
 		return out, msg
+	}
+	if v, present := d.Payload["redacted"]; present {
+		// const true in the schema: anything else is malformed. A redacted
+		// revision that still carries text is not refused (that would leave the
+		// old note on the till); the repository blanks every note of it.
+		if b, ok := v.(bool); !ok || !b {
+			return out, "redacted: invalid"
+		}
+		in.Redacted = true
 	}
 
 	rawLines, ok := d.Payload["lines"].([]any)
@@ -422,6 +440,25 @@ func decodeChannelDelivery(p map[string]any, in *data.ChannelOrderInput) string 
 		if r.err == "" && f.slug && !channelSlugRe.MatchString(v) {
 			r.fail(f.k, "invalid")
 		}
+		switch f.k {
+		case "aggregator":
+			d.Aggregator = v
+		case "origin_channel":
+			d.OriginChannel = v
+		}
+	}
+	if v, has := dm["expired_by_platform"]; has {
+		if b, ok := v.(bool); !ok || !b {
+			r.fail("expired_by_platform", "invalid") // const true
+		}
+		d.ExpiredByPlatform = true
+	}
+	if v, has := dm["writeback"]; has {
+		s, ok := v.(string)
+		if !ok || !channelWritebackStates[s] {
+			r.fail("writeback", "invalid")
+		}
+		d.Writeback = s
 	}
 	d.CourierRef = r.optStr("courier_ref", 64)
 	d.PickupCode = r.optStr("pickup_code", 32)
