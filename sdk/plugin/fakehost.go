@@ -56,6 +56,9 @@ type FakeHost struct {
 	// permission or outside a bound payment dispatch.
 	PaymentCall func(provider, op string, body json.RawMessage) (json.RawMessage, error)
 	TapToPay    func(body json.RawMessage) (json.RawMessage, error)
+	// DeviceCall answers device_call (the hardware signing device); nil →
+	// ErrDenied, as without the device:signing grant.
+	DeviceCall func(device string, body json.RawMessage) (json.RawMessage, error)
 	// DBExec and DBQuery stand in for the plugin's own SQLite database
 	// (db_exec / db_query; the fake has no SQL engine). They receive one
 	// statement that already passed the host's refusals (single statement,
@@ -1098,6 +1101,22 @@ func rawPaymentProviderCall(provider, op, body, dst []byte) int32 {
 	var err error
 	call, p, o, b := h.PaymentCall, string(provider), string(op), bytes.Clone(body)
 	h.unlocked(func() { out, err = call(p, o, b) })
+	if err != nil {
+		return hookCode(err)
+	}
+	return fill(dst, out)
+}
+
+func rawDeviceCall(device, body, dst []byte) int32 {
+	h, denied := enter("device_call")
+	defer h.mu.Unlock()
+	if denied || h.DeviceCall == nil {
+		return ErrDenied.Code
+	}
+	var out json.RawMessage
+	var err error
+	call, d, b := h.DeviceCall, string(device), bytes.Clone(body)
+	h.unlocked(func() { out, err = call(d, b) })
 	if err != nil {
 		return hookCode(err)
 	}

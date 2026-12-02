@@ -645,11 +645,14 @@ jobs:
           GOMODCACHE: ${{ runner.temp }}/gomodcache
           GOCACHE: ${{ runner.temp }}/gobuildcache
         run: |
-          go vet -tags 'tsecryptovision tsesim' ./internal/fiscal/tse/... ./internal/tseshell/...
-          go test -count=1 -race -tags 'tsecryptovision tsesim' ./internal/fiscal/tse/...
+          go vet -tags 'tsecryptovision tsesim' ./internal/fiscal/tse/... ./internal/fiscal/signingdevice/... ./internal/tseshell/...
+          go test -count=1 -race -tags 'tsecryptovision tsesim' ./internal/fiscal/tse/... ./internal/fiscal/signingdevice/...
+          # The hardware signing seam and its screens (ut-docs#7349): the device_call host function, the sale path through the simulator, the wizard and the provider page.
+          go test -count=1 -race -tags 'tsecryptovision tsesim' ./internal/plugins/ -run 'SigningDevice'
+          go test -count=1 -race -tags 'tsecryptovision tsesim' ./internal/pages/ -run 'FiscalDevice|FiscalProvider|SigningDevice'
           go build -tags release ./...
           # The compile guards must bite: this type-check must FAIL.
-          if go vet -tags 'release tsesim tsecryptovision' ./internal/fiscal/tse/... 2>/dev/null; then
+          if go vet -tags 'release tsesim tsecryptovision' ./internal/fiscal/tse/... 2>/dev/null || go vet -tags 'release tsesim tsecryptovision' ./internal/fiscal/signingdevice/drivers 2>/dev/null; then
             echo "::error::a release build linked the TSE simulator or driver"
             exit 1
           fi

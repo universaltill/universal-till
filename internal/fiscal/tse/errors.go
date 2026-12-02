@@ -105,12 +105,6 @@ func (e *Error) Is(target error) bool {
 	return false
 }
 
-// NotImplemented builds the typed stub error: the operation exists in the
-// interface but its byte layout is not confirmed (ADR-0229: never guess).
-func NotImplemented(op, why string) *Error {
-	return &Error{Kind: KindNotImplemented, Op: op, Detail: "unverified: " + why, RemainingTries: -1}
-}
-
 // KindOf returns the Kind of err, or "" if err is not a *Error.
 func KindOf(err error) Kind {
 	var e *Error
@@ -132,56 +126,4 @@ func FailClosed(k Kind) bool {
 		return true
 	}
 	return false
-}
-
-// FromTransportCode maps a Transport Layer error code (0x8000..0x801F and
-// 0x40xx) to a Kind, from the vendor's public "Error Codes" table. The
-// mapping of codes that TR-03151 defines is by name; the rest is our
-// judgement and is recorded in dev-b-notes.md.
-func FromTransportCode(code int) Kind {
-	if code>>8 == 0x40 {
-		return KindTransportFailure // SD card controller error, LSB = detail
-	}
-	switch code {
-	case 0x8000, 0x8002, 0x801C:
-		return KindTransportFailure
-	case 0x8001, 0x800B, 0x8013, 0x8014, 0x8015, 0x8016:
-		return KindInvalidRequest
-	case 0x8005, 0x801E:
-		return KindStorageFull
-	case 0x8006, 0x801B:
-		return KindDisabled
-	case 0x8007:
-		return KindNotAuthorized
-	case 0x8008:
-		return KindNotAuthenticated
-	case 0x8009:
-		return KindNotInitialized
-	case 0x800D:
-		return KindCertificateExpired
-	case 0x800E, 0x801A:
-		return KindNoTransaction
-	case 0x8011:
-		return KindClockNotSet
-	case 0x8012, 0x8019:
-		return KindClientNotRegistered
-	case 0x8017:
-		return KindUnexportedData
-	case 0x8018:
-		return KindParameterMismatch
-	case 0x801D:
-		return KindNoStartup
-	case 0x801F:
-		return KindSelfTestFailed
-	case 0x8003, 0x8004, 0x800A, 0x800C, 0x800F, 0x8010:
-		return KindDeviceError
-	}
-	return KindDeviceError
-}
-
-// NewTransportError builds the *Error for a Transport Layer code.
-func NewTransportError(op string, code int) *Error {
-	k := FromTransportCode(code)
-	return &Error{Kind: k, Op: op, Code: code, RemainingTries: -1,
-		Retryable: k == KindBusy || k == KindTimeout}
 }

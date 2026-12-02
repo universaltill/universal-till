@@ -26,6 +26,7 @@ import (
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/fiscal"
+	"github.com/universaltill/universal-till/internal/fiscal/signingdevice"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/money"
@@ -197,6 +198,15 @@ func (e *fiscalTSEFailingError) Error() string {
 	return "fiscal gate: fiscal-signing device is failing and no owner override is active"
 }
 
+// fiscalDeviceBusyError signals that the hardware signing card is held by an
+// export or admin action. It surfaces as the in-place tender toast with
+// fiscal.device.blocked.export_running and offers no override.
+type fiscalDeviceBusyError struct{}
+
+func (e *fiscalDeviceBusyError) Error() string {
+	return "fiscal gate: the signing device is busy with an export or admin action"
+}
+
 // fiscalSettingsReader resolves the settings source the gate reads —
 // d.Settings when wired (production), a repo over d.Db otherwise (bare-Deps
 // tests). Never reads d.Engine/d.KioskEngine (ADR-0020 kiosk isolation).
@@ -242,6 +252,11 @@ func enforceFiscalGate(ctx context.Context, d *common.Deps) (fiscal.Gate, error)
 	gate, err := evaluateFiscalGate(ctx, d)
 	if err != nil {
 		return gate, err
+	}
+	// An export or other admin action holds the signing card: refuse before
+	// tender. No override: it ends by itself (design 1.1).
+	if signingdevice.Default().Blocker() != "" {
+		return gate, &fiscalDeviceBusyError{}
 	}
 	switch gate.Decision {
 	case fiscal.BlockedNeverConfigured:
@@ -3684,10 +3699,14 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 			var fiscalNC *fiscalNeverConfiguredError
 			var fiscalTF *fiscalTSEFailingError
 			var cannotSign *fiscalCannotSignError
-			if errors.As(err, &fiscalNC) || errors.As(err, &fiscalTF) || errors.As(err, &cannotSign) {
+			var fiscalBusy *fiscalDeviceBusyError
+			if errors.As(err, &fiscalNC) || errors.As(err, &fiscalTF) || errors.As(err, &cannotSign) || errors.As(err, &fiscalBusy) {
 				msgKey := "pos.toast.fiscal_never_configured"
 				if errors.As(err, &fiscalTF) {
 					msgKey = "pos.toast.fiscal_tse_failing"
+				}
+				if errors.As(err, &fiscalBusy) {
+					msgKey = "fiscal.device.blocked.export_running"
 				}
 				// ADR-0136 (ut-docs#3309): the signer refused THIS sale's
 				// data — same in-place toast, basket kept, no sale row; the
@@ -4142,6 +4161,9 @@ type receiptTSEView struct {
 	LogTime            string
 	Signature          string
 	SignatureAlgorithm string
+	// Simulator is true only for a dev-build simulator card (never in a
+	// release build): the receipt then says it is a test signature.
+	Simulator bool
 }
 
 // receiptFiscalView is the template's view of the signer's contract 1.10.0
@@ -4347,6 +4369,7 @@ func renderReceipt(funcs template.FuncMap, receiptNo string, lines []pos.SaleLin
 			LogTime:            tseSignature.LogTime,
 			Signature:          tseSignature.Signature,
 			SignatureAlgorithm: tseSignature.SignatureAlgorithm,
+			Simulator:          isSimulatorSerial(tseSignature.SerialNumber),
 		}
 	}
 	// ut-docs#2880: the signer's receipt object (contract 1.10.0), when any —

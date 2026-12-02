@@ -37,9 +37,18 @@ const (
 	// LegReasonAttemptSettled: boot closed an unknown/asked tap leg whose
 	// payment attempt was already settled (ADR-0136 Decision 9.5, ut-docs#7027).
 	LegReasonAttemptSettled = "attempt_settled"
+	// LegReasonAttemptSettledLive: a live check or settle decided the tap attempt
+	// while its leg was unknown/asked, and closed the leg at once
+	// (ADR-0136 Decision 9.2/9.6, ut-docs#7390).
+	LegReasonAttemptSettledLive = "attempt_settled_live"
 	// LegReasonTapChargedNoSale: boot found a captured tap/phone leg with no
 	// sale; the customer was charged (ADR-0136 Decision 9.2, ut-docs#7028).
 	LegReasonTapChargedNoSale = "tap_charged_no_sale"
+	// LegReasonTapApprovedNoSale: boot found an unknown/asked tap leg whose
+	// attempt is approved (a late broker approval or a manager's override); the
+	// customer was charged and there is no sale (ADR-0136 Decision 9.5,
+	// ut-docs#7391).
+	LegReasonTapApprovedNoSale = "tap_approved_no_sale"
 	// LegReasonRefundNoReturn: a provider refund was sent back to the customer
 	// but the return sale is not recorded (ADR-0136 Decision 9.8, ut-docs#7041).
 	LegReasonRefundNoReturn = "refund_no_return"
@@ -70,7 +79,8 @@ var (
 )
 
 // legFrom lists, per target state, the states it may follow ("" = no row
-// yet): the allowed moves of Decision 9.2.
+// yet): the allowed moves of Decision 9.2. unknown|asked -> resolved is the
+// live close of a settled tap leg (ut-docs#7390); appendTx pins its reason.
 var legFrom = map[string][]string{
 	LegAsked:         {"", LegUnknown, LegDeclined},
 	LegCaptured:      {LegAsked},
@@ -81,7 +91,7 @@ var legFrom = map[string][]string{
 	LegReversed:      {LegReversing},
 	LegReverseFailed: {LegReversing},
 	LegWarned:        {LegUnknown, LegAsked, LegReversing, LegCaptured},
-	LegResolved:      {LegWarned, LegReverseFailed},
+	LegResolved:      {LegWarned, LegReverseFailed, LegUnknown, LegAsked},
 }
 
 // legTerminal: chains whose newest state is one of these are swept after
@@ -221,9 +231,23 @@ func appendTx(ctx context.Context, tx *sql.Tx, cur, e LegEntry, now time.Time) (
 	if e.Reason == LegReasonTapChargedNoSale && !(cur.State == LegCaptured && e.State == LegWarned) {
 		return cur, fmt.Errorf("%w: reason %q is only for %q -> %q (not %q -> %q)", ErrLegJournalTransition, e.Reason, LegCaptured, LegWarned, cur.State, e.State)
 	}
+	// ...and tap_approved_no_sale is for unknown/asked -> warned only (ut-docs#7391).
+	if e.Reason == LegReasonTapApprovedNoSale && !((cur.State == LegUnknown || cur.State == LegAsked) && e.State == LegWarned) {
+		return cur, fmt.Errorf("%w: reason %q is only for %q|%q -> %q (not %q -> %q)", ErrLegJournalTransition, e.Reason, LegUnknown, LegAsked, LegWarned, cur.State, e.State)
+	}
 	// attempt_settled closes a leg boot already warned, and only that move (ut-docs#7027).
 	if e.Reason == LegReasonAttemptSettled && !(cur.State == LegWarned && e.State == LegResolved) {
 		return cur, fmt.Errorf("%w: reason %q is only for %q -> %q (not %q -> %q)", ErrLegJournalTransition, e.Reason, LegWarned, LegResolved, cur.State, e.State)
+	}
+	// unknown|asked -> resolved is the live close of a settled tap leg only: its own
+	// reason, never a refund key (ut-docs#7390).
+	if e.State == LegResolved && (cur.State == LegUnknown || cur.State == LegAsked) &&
+		(e.Reason != LegReasonAttemptSettledLive || strings.HasPrefix(e.RequestID, LegRefundKeyPrefix)) {
+		return cur, fmt.Errorf("%w: %q -> %q needs reason %q on a tap key", ErrLegJournalTransition, cur.State, e.State, LegReasonAttemptSettledLive)
+	}
+	// ...and attempt_settled_live is written on no other move.
+	if e.Reason == LegReasonAttemptSettledLive && !((cur.State == LegUnknown || cur.State == LegAsked) && e.State == LegResolved) {
+		return cur, fmt.Errorf("%w: reason %q is only for %q|%q -> %q (not %q -> %q)", ErrLegJournalTransition, e.Reason, LegUnknown, LegAsked, LegResolved, cur.State, e.State)
 	}
 	e.Ask = max(cur.Ask, 1)
 	if e.State == LegAsked {
@@ -243,6 +267,41 @@ DELETE FROM payment_leg_journal WHERE request_id IN (
 	}
 	e.Seq = 0
 	return e, nil
+}
+
+// CloseSettledTapLeg appends resolved/attempt_settled_live to a tap leg whose
+// newest row is unknown or asked, read and written in one transaction
+// (ADR-0136 Decision 9.6, ut-docs#7390). Amount, method, currency, tip,
+// references and ask are copied from that row, and the row is stamped now. A leg
+// with no row, or in any other state (already resolved, warned, captured, ...),
+// is left as it is: closed=false, err=nil. A refund key is ErrLegJournalTransition.
+// Any write failure is ErrJournalWrite. The caller decides that the attempt is
+// settled; this method does not read payment_attempts.
+func (r *PaymentLegJournalRepo) CloseSettledTapLeg(ctx context.Context, requestID string) (closed bool, err error) {
+	if requestID == "" {
+		return false, ErrLegJournalInvalid
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("%w: begin: %v", ErrJournalWrite, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	cur, err := latestLeg(ctx, tx, requestID)
+	if err != nil {
+		return false, fmt.Errorf("%w: read: %v", ErrJournalWrite, err)
+	}
+	if cur.State != LegUnknown && cur.State != LegAsked {
+		return false, nil
+	}
+	next := cur
+	next.State, next.Reason, next.SaleID = LegResolved, LegReasonAttemptSettledLive, ""
+	if _, err := appendTx(ctx, tx, cur, next, time.Now()); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("%w: commit: %v", ErrJournalWrite, err)
+	}
+	return true, nil
 }
 
 // AppendChain appends next in order, in one transaction, after the leg's
