@@ -1,0 +1,100 @@
+{{ define "content" }}
+<div class="fiscal-hw">
+<div class="page-head"><h1>{{ T "fiscal.device.setup.title" }}</h1></div>
+{{ if .errorKey }}<p class="error" role="alert">{{ T .errorKey }}</p>{{ end }}
+
+{{ if eq .step "warning" }}
+<div class="card">
+  <h3>{{ T "fiscal.device.setup.step.warning" }}</h3>
+  <p>{{ T "fiscal.device.setup.warning.body" }}</p>
+  <form method="post" action="/api/fiscal/device/setup/start" autocomplete="off">
+    <p><strong>{{ .ackPhrase }}</strong></p>
+    <label>{{ T "fiscal.device.setup.warning.ack" }} <input type="text" name="ack" autocomplete="off" required></label>
+    <button type="submit" class="btn primary">{{ T "fiscal.device.setup.start" }}</button>
+  </form>
+</div>
+
+{{ else if eq .step "admin_pin" }}
+<div class="card">
+  <h3>{{ T "fiscal.device.setup.step.admin_pin" }}</h3>
+  <p class="muted">{{ T "fiscal.device.setup.check.card_found" }}</p>
+  <form method="post" action="/api/fiscal/device/setup/pin" autocomplete="off">
+    <input type="hidden" name="sid" value="{{ .sid }}">
+    <label>{{ T "fiscal.device.setup.admin_pin.label" }} <input type="password" name="admin_pin" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" required></label>
+    <label>{{ T "fiscal.device.setup.admin_pin.repeat" }} <input type="password" name="admin_pin2" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" required></label>
+    <p class="muted">{{ T "fiscal.device.setup.admin_pin.rule" }}</p>
+    <button type="submit" class="btn primary">{{ T "fiscal.device.setup.next" }}</button>
+  </form>
+  <form method="post" action="/api/fiscal/device/setup/cancel"><input type="hidden" name="sid" value="{{ .sid }}"><button type="submit" class="btn secondary" data-confirm-ok="{{ T "fiscal.device.setup.cancel" }}">{{ T "fiscal.device.setup.cancel" }}</button></form>
+</div>
+
+{{ else if eq .step "record" }}
+<div class="card">
+  <h3>{{ T "fiscal.device.setup.record.title" }}</h3>
+  <p class="muted">{{ T "fiscal.device.setup.record.once_only" }}</p>
+  <table class="table"><tbody>
+    <tr><th>{{ T "fiscal.device.field.serial" }}</th><td style="font-family:monospace">{{ .cardSerial }}</td></tr>
+    <tr><th>{{ T "fiscal.device.setup.record.admin_puk" }}</th><td style="font-family:monospace" dir="ltr">{{ .adminPUK }}</td></tr>
+    <tr><th>{{ T "fiscal.device.setup.record.time_admin_puk" }}</th><td style="font-family:monospace" dir="ltr">{{ .timeAdminPUK }}</td></tr>
+    <tr><th>{{ T "fiscal.device.setup.record.time_admin_pin" }}</th><td style="font-family:monospace" dir="ltr">{{ .timeAdminPIN }}</td></tr>
+  </tbody></table>
+  <p class="muted">{{ T "fiscal.device.setup.record.no_screenshot" }}</p>
+  <h3>{{ T "fiscal.device.setup.step.confirm" }}</h3>
+  <form method="post" action="/api/fiscal/device/setup/confirm" autocomplete="off">
+    <input type="hidden" name="sid" value="{{ .sid }}">
+    <label>{{ T "fiscal.device.setup.confirm.admin_puk_last4" }} <input type="password" name="admin_last4" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" required></label>
+    <label>{{ T "fiscal.device.setup.confirm.time_admin_puk_last4" }} <input type="password" name="time_admin_last4" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" required></label>
+    <p class="muted">{{ T "fiscal.device.setup.confirm.lost" }}</p>
+    <button type="submit" class="btn primary">{{ T "fiscal.device.setup.next" }}</button>
+  </form>
+</div>
+
+{{ else if eq .step "confirm" }}
+<div class="card">
+  <h3>{{ T "fiscal.device.setup.step.confirm" }}</h3>
+  <form method="post" action="/api/fiscal/device/setup/confirm" autocomplete="off">
+    <input type="hidden" name="sid" value="{{ .sid }}">
+    <label>{{ T "fiscal.device.setup.confirm.admin_puk_last4" }} <input type="password" name="admin_last4" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" required></label>
+    <label>{{ T "fiscal.device.setup.confirm.time_admin_puk_last4" }} <input type="password" name="time_admin_last4" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" required></label>
+    <p class="muted">{{ T "fiscal.device.setup.confirm.lost" }}</p>
+    <button type="submit" class="btn primary">{{ T "fiscal.device.setup.next" }}</button>
+  </form>
+  <form method="post" action="/api/fiscal/device/setup/cancel"><input type="hidden" name="sid" value="{{ .sid }}"><button type="submit" class="btn secondary">{{ T "fiscal.device.setup.cancel" }}</button></form>
+</div>
+
+{{ else if or (eq .step "existing") (eq .step "resume") }}
+<div class="card">
+  {{ if eq .step "existing" }}
+  <h3>{{ T "fiscal.device.setup.existing.title" }}</h3>
+  <p class="muted">{{ T "fiscal.device.setup.existing.intro" }}</p>
+  {{ else }}
+  <h3>{{ T "fiscal.device.setup.resume.title" }}</h3>
+  <p class="muted">{{ T "fiscal.device.setup.resume.enter_puk" }}</p>
+  {{ end }}
+  <form method="post" action="/api/fiscal/device/setup/resume" autocomplete="off">
+    <label>{{ T "fiscal.device.setup.existing.time_admin_pin" }} <input type="password" name="time_admin_pin" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" required></label>
+    <label>{{ T "fiscal.device.setup.existing.admin_pin" }} <input type="password" name="admin_pin" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" required></label>
+    <p class="muted">{{ T "fiscal.device.setup.existing.admin_pin_why" }}</p>
+    <label>{{ T "fiscal.device.setup.record.admin_puk" }} <input type="password" name="admin_puk" inputmode="numeric" pattern="[0-9]*" maxlength="10" autocomplete="off"></label>
+    <label>{{ T "fiscal.device.setup.record.time_admin_puk" }} <input type="password" name="time_admin_puk" inputmode="numeric" pattern="[0-9]*" maxlength="10" autocomplete="off"></label>
+    <p class="muted">{{ T "fiscal.device.setup.existing.puk_note" }}</p>
+    {{ if .needsSure }}<input type="hidden" name="sure" value="1"><button type="submit" class="btn secondary">{{ T "fiscal.device.setup.error.third_try_confirm" }}</button>
+    {{ else }}<button type="submit" class="btn primary">{{ T "fiscal.device.setup.next" }}</button>{{ end }}
+  </form>
+  {{ if .blocked }}<p><a class="btn primary" href="/ui/fiscal/device/unblock">{{ T "fiscal.device.fix.unblock_pin" }}</a></p>{{ end }}
+</div>
+
+{{ else if eq .step "done" }}
+<div class="card">
+  <h3 role="status">{{ T "fiscal.device.setup.done.title" }}</h3>
+  <table class="table"><tbody>
+    <tr><th>{{ T "fiscal.device.field.serial" }}</th><td style="font-family:monospace">{{ .cardSerial }}</td></tr>
+    <tr><th>{{ T "fiscal.device.field.client_id" }}</th><td style="font-family:monospace">{{ .clientID }}</td></tr>
+  </tbody></table>
+  {{ if .selfTestUnavailable }}<p class="muted">{{ T "fiscal.device.setup.done.self_test_unavailable" }}</p>{{ end }}
+  <p class="muted">{{ T "fiscal.device.setup.done.shadow_only" }}</p>
+  <p><a class="btn primary" href="/ui/fiscal/device">{{ T "fiscal.device.title" }}</a></p>
+</div>
+{{ end }}
+</div>
+{{ end }}

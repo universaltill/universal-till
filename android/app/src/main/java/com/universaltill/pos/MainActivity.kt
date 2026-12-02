@@ -1635,6 +1635,20 @@ class MainActivity : SelfUpdateActivity() {
         }
     }
 
+    /**
+     * ADR-0229 / TSE setup screens: FLAG_SECURE while a route that shows card
+     * PIN/PUK secrets is on screen (see [TseSecureRoutes]); cleared on any
+     * other route. Set at page start so the secret is never captured.
+     */
+    private fun applyTseSecure(url: String?) {
+        val secure = TseSecureRoutes.isSecure(url?.let { Uri.parse(it).path })
+        if (secure) {
+            window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // ut-docs#2788: a recreated Activity builds a fresh WebView that
@@ -1890,6 +1904,7 @@ class MainActivity : SelfUpdateActivity() {
                 ) {
                     super.onPageStarted(view, url, favicon)
                     hideErrorBar()
+                    applyTseSecure(url)
                 }
 
                 /**

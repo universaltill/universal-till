@@ -308,3 +308,63 @@ func TestPairingStreamNeverExtendsTheSessionAndIsNotExempt(t *testing.T) {
 		t.Fatal("a narrowed board session must not reach the pairing stream")
 	}
 }
+
+// ut-docs#6988 review B1: a kitchen display narrowed to the boards keeps its
+// delivery rows working. The shell's delivery strip, a Preparing/Ready tap
+// and a ticket reprint from the board page are board requests; the same
+// POSTs from anywhere else still revoke the narrowed session.
+func TestNarrowedKitchenDisplayTapsDeliveryReady(t *testing.T) {
+	db := openAuthTestDB(t)
+	seedOperator(t, db, "op1", "cashier", "1234")
+	svc := NewService(db)
+	svc.SetIdleLockMinutes(10)
+	token := loginFor(t, svc, "1234")
+	h := Middleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}), svc)
+	setLastSeen(t, db, 11*time.Minute)
+	const board = "/kitchen-display/st-1"
+	for _, c := range []struct{ method, path string }{
+		{http.MethodGet, "/ui/kitchen-display/st-1"}, // narrows
+		{http.MethodGet, "/ui/delivery/strip"},
+		{http.MethodPost, "/ui/delivery/orders/42/actions"},
+		{http.MethodPost, "/ui/delivery/orders/42/reprint"},
+	} {
+		if rec := boardReq(h, c.method, c.path, board, token); rec.Code != http.StatusOK {
+			t.Fatalf("%s %s from the kitchen display on a narrowed session: got %d, want 200", c.method, c.path, rec.Code)
+		}
+	}
+	if ago := lastSeenAgo(t, db); ago < 11*time.Minute-5*time.Second {
+		t.Errorf("delivery traffic extended a narrowed session: last_seen %v ago", ago)
+	}
+	for _, c := range []struct{ path, referer string }{
+		{"/ui/delivery/orders/42/actions", "/channel-orders"},
+		{"/ui/delivery/orders/42/reprint", ""},
+		{"/ui/delivery/orders/42/actions/x", board},
+		{"/ui/delivery/sound", board},
+	} {
+		req := httptest.NewRequest(http.MethodPost, c.path, nil)
+		if c.referer != "" {
+			req.Header.Set("Referer", "http://till.local:8080"+c.referer)
+		}
+		if displayBoardRequest(req) {
+			t.Errorf("POST %s from %q must not be a board request", c.path, c.referer)
+		}
+	}
+}
+
+// TestDeliveryPollsNeverExtendTheSession: the strip (every base.html page)
+// and the board fragment poll on a timer; they must not keep an untouched
+// till signed in.
+func TestDeliveryPollsNeverExtendTheSession(t *testing.T) {
+	for _, p := range []string{"/ui/delivery/strip", "/ui/delivery/board"} {
+		db, h, token := pollRig(t)
+		setLastSeen(t, db, 9*time.Minute)
+		if rec := boardReq(h, http.MethodGet, p, "/", token); rec.Code != http.StatusOK {
+			t.Fatalf("%s: got %d", p, rec.Code)
+		}
+		if ago := lastSeenAgo(t, db); ago < 9*time.Minute-5*time.Second {
+			t.Errorf("%s extended the session: last_seen %v ago, want ~9m", p, ago)
+		}
+	}
+}

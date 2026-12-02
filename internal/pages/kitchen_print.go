@@ -322,55 +322,9 @@ func buildKitchenTargets(ctx context.Context, d *common.Deps, receiptNo, station
 		return nil, err
 	}
 
-	type group struct {
-		station data.KitchenStation
-		lines   []data.SaleDetailLine
-	}
-	groups := map[string]*group{}
-	var defaultLines []data.SaleDetailLine
-	for _, l := range detail.Lines {
-		routed := false
-		for _, s := range routes[l.ItemID] {
-			if !s.PrintsTickets() {
-				continue // display-only station: on-screen, never a ticket (ut-docs#544)
-			}
-			// A station with no configured address can't be sent to — fall
-			// back to the default bucket instead of silently dropping the
-			// line (code review, ut-docs#516: creation/edit now requires an
-			// address, but this stays defense-in-depth against pre-existing
-			// or otherwise-blank data).
-			if strings.TrimSpace(s.PrinterAddress) == "" {
-				continue
-			}
-			routed = true // a real destination exists, whether or not it matches the filter below — keeps this line out of the default bucket even when filtered out here (the default bucket itself is also unconditionally excluded under any filter, by stationID=="" in the check below, so this is defense-in-depth rather than load-bearing on its own)
-			if stationID != "" && s.ID != stationID {
-				continue // routed elsewhere, not to the station this call is scoped to (ut-docs#2098)
-			}
-			g, ok := groups[s.ID]
-			if !ok {
-				g = &group{station: s}
-				groups[s.ID] = g
-			}
-			g.lines = append(g.lines, l)
-		}
-		if !routed && stationID == "" {
-			defaultLines = append(defaultLines, l)
-		}
-	}
-
-	ordered := make([]*group, 0, len(groups))
-	for _, g := range groups {
-		ordered = append(ordered, g)
-	}
-	sort.Slice(ordered, func(i, j int) bool {
-		if ordered[i].station.Name != ordered[j].station.Name {
-			return ordered[i].station.Name < ordered[j].station.Name
-		}
-		return ordered[i].station.ID < ordered[j].station.ID
-	})
-
+	groups, defaultLines := routeKitchenLines(detail.Lines, func(l data.SaleDetailLine) string { return l.ItemID }, routes, stationID)
 	var targets []kitchenTarget
-	for _, g := range ordered {
+	for _, g := range groups {
 		targets = append(targets, kitchenTarget{
 			station: g.station.Name,
 			address: g.station.PrinterAddress,
@@ -638,4 +592,59 @@ func registerKitchenPrintAPI(mux *http.ServeMux, d *common.Deps) {
 			fail(http.StatusBadGateway, "kitchen.print.failed")
 		}
 	})
+}
+
+// kitchenGroup is one real station's share of an order's lines.
+type kitchenGroup[L any] struct {
+	station data.KitchenStation
+	lines   []L
+}
+
+// routeKitchenLines is buildKitchenTargets' station routing (ut-docs#516,
+// #544, #2098), shared with the delivery ticket (ut-docs#6988 T2) so a sale
+// and a delivery order route the same way: a line goes to every printing
+// station with an address its item resolves to; a line with none falls into
+// the default bucket (never returned under a stationID filter). Station groups
+// come back sorted by name, then id.
+func routeKitchenLines[L any](lines []L, itemID func(L) string, routes map[string][]data.KitchenStation, stationID string) ([]kitchenGroup[L], []L) {
+	groups := map[string]*kitchenGroup[L]{}
+	var defaultLines []L
+	for _, l := range lines {
+		routed := false
+		for _, s := range routes[itemID(l)] {
+			if !s.PrintsTickets() {
+				continue // display-only station: on-screen, never a ticket (ut-docs#544)
+			}
+			// A station with no configured address can't be sent to — fall
+			// back to the default bucket instead of silently dropping the
+			// line (code review, ut-docs#516).
+			if strings.TrimSpace(s.PrinterAddress) == "" {
+				continue
+			}
+			routed = true // a real destination exists, whether or not it matches the filter below
+			if stationID != "" && s.ID != stationID {
+				continue // routed elsewhere, not to the station this call is scoped to (ut-docs#2098)
+			}
+			g, ok := groups[s.ID]
+			if !ok {
+				g = &kitchenGroup[L]{station: s}
+				groups[s.ID] = g
+			}
+			g.lines = append(g.lines, l)
+		}
+		if !routed && stationID == "" {
+			defaultLines = append(defaultLines, l)
+		}
+	}
+	ordered := make([]kitchenGroup[L], 0, len(groups))
+	for _, g := range groups {
+		ordered = append(ordered, *g)
+	}
+	sort.Slice(ordered, func(i, j int) bool {
+		if ordered[i].station.Name != ordered[j].station.Name {
+			return ordered[i].station.Name < ordered[j].station.Name
+		}
+		return ordered[i].station.ID < ordered[j].station.ID
+	})
+	return ordered, defaultLines
 }

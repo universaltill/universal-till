@@ -1,8 +1,12 @@
 package tse
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 )
 
 // Secret holds a PIN or PUK. It never formats, logs, marshals or stringifies
@@ -70,3 +74,44 @@ func (Secret) LogValue() slog.Value           { return slog.StringValue(redacted
 func (Secret) MarshalText() ([]byte, error)   { return []byte(redacted), nil }
 func (Secret) MarshalJSON() ([]byte, error)   { return []byte(`"` + redacted + `"`), nil }
 func (Secret) MarshalBinary() ([]byte, error) { return []byte(redacted), nil }
+
+// CheckRedaction formats a canary Secret (and a TimeSync that holds one)
+// through every path a log line, an audit payload or an error could take, and
+// fails when any of it shows the canary bytes. The signing device service runs
+// it before it starts, so a later change that breaks the redaction contract
+// above (ADR-0229 Decision 4 rule 4) leaves the card unused instead of
+// printing a PIN. It touches no card.
+func CheckRedaction() error {
+	const canary = "7f3a9c1e"
+	s := SecretFromString(canary)
+	ts := NewTimeSync(nil, TimeSyncOptions{TimeAdminPIN: s})
+	var logged bytes.Buffer
+	slog.New(slog.NewTextHandler(&logged, nil)).Info("check", "secret", s)
+	slog.New(slog.NewJSONHandler(&logged, nil)).Info("check", "secret", s)
+	js, err := json.Marshal(struct{ S Secret }{s})
+	if err != nil {
+		return err
+	}
+	txt, err := s.MarshalText()
+	if err != nil {
+		return err
+	}
+	bin, err := s.MarshalBinary()
+	if err != nil {
+		return err
+	}
+	out := []string{
+		fmt.Sprintf("%v|%+v|%#v|%s|%q|%x|%d", s, s, s, s, s, s, s),
+		fmt.Sprintf("%v|%+v|%#v|%s", s.p, s.p, s.p, ts),
+		fmt.Sprintf("%v|%+v|%#v", ts, &ts, ts),
+		s.String(), s.GoString(), ts.String(), ts.GoString(),
+		logged.String(), string(js), string(txt), string(bin),
+	}
+	hexed := fmt.Sprintf("%x", []byte(canary))
+	for _, o := range out {
+		if strings.Contains(o, canary) || strings.Contains(o, hexed) {
+			return errors.New("tse: a Secret prints its value; refusing to use the signing device")
+		}
+	}
+	return nil
+}

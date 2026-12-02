@@ -1,0 +1,210 @@
+package pages
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/universaltill/universal-till/internal/auth"
+	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/fiscal"
+	"github.com/universaltill/universal-till/internal/fiscal/signingdevice"
+	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/pages/common"
+)
+
+// Settings > Fiscal / TSE provider (ADR-0226, till slice of #7294/#7298). The
+// page and its POST exist only with DE_TSE_PROVIDER_CHOICE_ENABLED on and in
+// a market that chooses a provider; otherwise both answer 404.
+
+// fiscalProviderAction is the permission a provider change needs. It reuses
+// the owner-only (admin/super_admin) fiscal_tse_override action rather than a
+// new migration-seeded one: same people, same ADR-0048 Decision 3 mapping.
+const fiscalProviderAction = "fiscal_tse_override"
+
+// providerBoundaryBlockers lists why the provider cannot change right now, as
+// i18n keys. Empty = a clean boundary (ADR-0226 Decision 5).
+func providerBoundaryBlockers(ctx context.Context, d *common.Deps, from, to string) ([]string, error) {
+	var out []string
+	if sh, ok, err := data.NewPOSRepo(d.Db).CurrentOpenShift(ctx); err != nil {
+		return nil, err
+	} else if ok && sh.ID != "" {
+		out = append(out, "settings.fiscal_provider.blocked.open_shift")
+	}
+	held, err := data.NewPOSRepo(d.Db).CountHeldSales(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if held > 0 || (d.Engine != nil && d.Engine.HasItems()) {
+		out = append(out, "settings.fiscal_provider.blocked.open_sale")
+	}
+	if from == fiscal.ProviderHardware {
+		svc := signingdevice.Default()
+		c, cerr := svc.Counters(ctx)
+		switch {
+		case cerr != nil:
+			// The card cannot be read: nothing proves the boundary is clean.
+			out = append(out, "settings.fiscal_provider.blocked.open_transaction", "settings.fiscal_provider.blocked.export_first")
+		default:
+			if len(c.OpenTransactions) > 0 {
+				out = append(out, "settings.fiscal_provider.blocked.open_transaction")
+			}
+			// Leaving the hardware provider needs a verified closing export
+			// that covers every signature the card has made.
+			last := sdGet(ctx, d, keySDLastExportCtr)
+			if last == "" || last != uitoa(c.SignatureMax) {
+				out = append(out, "settings.fiscal_provider.blocked.export_first")
+			}
+		}
+	}
+	return out, nil
+}
+
+func uitoa(n uint64) string {
+	if n == 0 {
+		return "0"
+	}
+	var b [20]byte
+	i := len(b)
+	for n > 0 {
+		i--
+		b[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(b[i:])
+}
+
+func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
+	available := func(w http.ResponseWriter, r *http.Request) bool {
+		if !signingProviderFlagOn(d) || !signingProviderMarket(d) {
+			httpx.RenderError(w, r, http.StatusNotFound, "fiscaldevice.error.not_found", nil)
+			return false
+		}
+		return true
+	}
+
+	mux.HandleFunc("GET /ui/settings/fiscal-provider", func(w http.ResponseWriter, r *http.Request) {
+		if !available(w, r) || !requirePage(d, w, r, "settings") {
+			return
+		}
+		ctx := r.Context()
+		cur, _ := fiscal.ActiveProvider(ctx, fiscalSettingsReader(d), d.CurrentState().Country)
+		drivers := signingdevice.Drivers()
+		st := signingdevice.Default().Status()
+		httpx.Render("ui/pages/fiscal_provider.html", map[string]any{
+			"title":       httpx.T(httpx.RequestLocale(r), "settings.fiscal_provider.title"),
+			"theme":       d.ResolvedTheme(r),
+			"menuItems":   d.MenuSnapshot(),
+			"current":     cur,
+			"hardwareOK":  fiscal.Selectable(fiscal.ProviderHardware, drivers),
+			"satellite":   tillFollowsMain(ctx, d),
+			"canChange":   canPerform(d, r, fiscalProviderAction) && !tillFollowsMain(ctx, d),
+			"deviceState": string(st.State),
+			"msgKey":      httpx.QueryMsgKey(r),
+			"blockers":    r.URL.Query()["blocked"],
+		})(w, r)
+	})
+
+	mux.HandleFunc("POST /api/settings/fiscal-provider", func(w http.ResponseWriter, r *http.Request) {
+		if !available(w, r) {
+			return
+		}
+		ctx := r.Context()
+		// A satellite never writes it: the key is shop-wide and the main
+		// till is authoritative (ADR-0226).
+		if tillFollowsMain(ctx, d) {
+			httpx.RenderError(w, r, http.StatusConflict, "settings.fiscal_provider.satellite_readonly", nil)
+			return
+		}
+		if !canPerform(d, r, fiscalProviderAction) {
+			httpx.RenderError(w, r, http.StatusForbidden, "fiscaldevice.error.owner_required", nil)
+			return
+		}
+		to := strings.TrimSpace(r.FormValue("provider"))
+		pin := r.FormValue("owner_pin")
+		delete(r.PostForm, "owner_pin")
+		delete(r.Form, "owner_pin")
+		actor, ok := sdOwnerPIN(d, w, r, pin)
+		if !ok {
+			return
+		}
+		if !fiscal.Selectable(to, signingdevice.Drivers()) {
+			httpx.RenderError(w, r, http.StatusConflict, "settings.fiscal_provider.not_available", nil)
+			return
+		}
+		country := d.CurrentState().Country
+		from, err := fiscal.ActiveProvider(ctx, fiscalSettingsReader(d), country)
+		if err != nil {
+			httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", err)
+			return
+		}
+		if from == to {
+			http.Redirect(w, r, "/ui/settings/fiscal-provider", http.StatusSeeOther)
+			return
+		}
+		blockers, err := providerBoundaryBlockers(ctx, d, from, to)
+		if err != nil {
+			httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", err)
+			return
+		}
+		if len(blockers) > 0 {
+			q := ""
+			for _, b := range blockers {
+				q += "&blocked=" + b
+			}
+			http.Redirect(w, r, "/ui/settings/fiscal-provider?msg=settings.fiscal_provider.confirm.title"+q, http.StatusSeeOther)
+			return
+		}
+		payload := map[string]any{
+			"from": from, "to": to, "actor": actor,
+			"serial":                 sdGet(ctx, d, keySDSerial),
+			"last_signature_counter": sdGet(ctx, d, keySDLastExportCtr),
+			"export_file_sha256":     sdGet(ctx, d, keySDLastExportSum),
+		}
+		if from == fiscal.ProviderHardware {
+			if c, err := signingdevice.Default().Counters(ctx); err == nil {
+				payload["last_tx"], payload["last_signature_counter"] = c.Tx, c.SignatureMax
+			}
+		}
+		// Selecting hardware does NOT set the configured key: only the wizard does.
+		if err := sdSet(ctx, d, map[string]string{fiscal.SigningProviderKey(country): to}); err != nil {
+			httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", err)
+			return
+		}
+		sdAudit(ctx, d, actor, "provider", "changed", payload)
+		ensureSigningDevice(ctx, d)
+		http.Redirect(w, r, "/ui/settings/fiscal-provider?msg=settings.fiscal_provider.changed", http.StatusSeeOther)
+	})
+}
+
+// sdOwnerPIN verifies an owner (admin/super_admin) PIN and returns that
+// owner's id. The shared login lockout applies, so this is no brute-force
+// oracle. Renders the refusal itself.
+func sdOwnerPIN(d *common.Deps, w http.ResponseWriter, r *http.Request, pin string) (string, bool) {
+	if strings.TrimSpace(pin) == "" {
+		httpx.RenderError(w, r, http.StatusForbidden, "fiscaldevice.error.owner_required", nil)
+		return "", false
+	}
+	svc := d.AuthSvc
+	if svc == nil {
+		svc = auth.NewService(d.Db)
+	}
+	approver, err := svc.AuthorizeManager(r.Context(), pin)
+	switch {
+	case errors.Is(err, auth.ErrLockedOut):
+		httpx.RenderError(w, r, http.StatusForbidden, "fiscaldevice.error.owner_required", err)
+		return "", false
+	case errors.Is(err, auth.ErrInvalidPIN):
+		httpx.RenderError(w, r, http.StatusForbidden, "fiscaldevice.error.owner_required", err)
+		return "", false
+	case err != nil:
+		httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", err)
+		return "", false
+	}
+	if approver.Role != "admin" && approver.Role != "super_admin" {
+		httpx.RenderError(w, r, http.StatusForbidden, "fiscaldevice.error.owner_required", nil)
+		return "", false
+	}
+	return approver.ID, true
+}

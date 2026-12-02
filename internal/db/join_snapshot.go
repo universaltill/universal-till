@@ -264,7 +264,9 @@ func SweepOrphanedJoinSnapshots(dbPath string) (int, error) {
 			continue
 		}
 		name := e.Name()
-		if ok, _ := filepath.Match("join-snapshot-*.db", name); !ok {
+		jm, _ := filepath.Match("join-snapshot-*.db", name)
+		wm, _ := filepath.Match(snapshotWIPPrefix+"*.db", name) // a backup copy whose notes were never blanked (crash)
+		if !jm && !wm {
 			continue
 		}
 		info, err := e.Info()

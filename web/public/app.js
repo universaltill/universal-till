@@ -1408,6 +1408,15 @@ document.addEventListener('htmx:afterSwap', function (evt) {
   if (msg && msg.textContent.trim() !== '') msg.focus();
 });
 
+// ut-docs#126 (L3): after "Allow card taps" replaces the Tap to Pay card, the pressed button is gone;
+// move focus to the new title. Only the grant answer carries the marker, so the 2 s poll never takes focus.
+document.addEventListener('htmx:afterSwap', function () {
+  var h = document.querySelector('#tap-settings-title[data-focus-after-action]');
+  if (!h) return;
+  h.removeAttribute('data-focus-after-action');
+  h.focus();
+});
+
 // ADR-0098: app.js loads once per document (defer) -- the readyState guard
 // covers the deferred-script case; boosted arrivals come through afterSwap.
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scheduleToastDismiss);
@@ -2276,6 +2285,7 @@ document.addEventListener('click', function(e){
                             '/api/pos/tender', '/api/refund', '/api/self-order/checkout',
                             '/api/sync/join', '/api/setup/join',
                             '/api/pay/legs/resolve',
+                            '/api/fiscal/device/export',
                             '/manager/pay/tap/resolve',
                             '/pay/tap/check',
                             '/api/pay/attempts/attention/resolve'];

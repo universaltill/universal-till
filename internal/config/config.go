@@ -258,6 +258,11 @@ type Config struct {
 	// never-register guards, never demo/stopped/notice/country. See
 	// e2e/run-till-diagnostics.sh, the only launcher that sets it.
 	E2EAutoRegister bool
+	// DETSEProviderChoice is DE_TSE_PROVIDER_CHOICE_ENABLED (default false): the
+	// second of the three switches (build tag, this flag, the shop's
+	// fiscal.signing_provider.de) that must all be on before a hardware TSE is
+	// touched (ADR-0226 Decision 10, ADR-0229 Decision 2).
+	DETSEProviderChoice bool
 	// add more fields as needed (DB, SB, etc.)
 }
 
@@ -294,9 +299,13 @@ func Init() (*Config, error) {
 	healthCheckTimeout, _ := strconv.Atoi(getenv("UT_MARKETPLACE_HEALTH_CHECK_TIMEOUT_SEC", "5"))
 	fallbackTimeout, _ := strconv.Atoi(getenv("UT_MARKETPLACE_FALLBACK_TIMEOUT_SEC", "30"))
 
+	// Unparseable means off: this flag only ever turns something ON.
+	deChoice, _ := strconv.ParseBool(strings.TrimSpace(os.Getenv("DE_TSE_PROVIDER_CHOICE_ENABLED")))
+
 	cfg := &Config{
-		StoreName:  getenv("UT_STORE_NAME", DefaultStoreName),
-		ListenAddr: getenv("UT_LISTEN_ADDR", ":8080"),
+		DETSEProviderChoice: deChoice,
+		StoreName:           getenv("UT_STORE_NAME", DefaultStoreName),
+		ListenAddr:          getenv("UT_LISTEN_ADDR", ":8080"),
 		// Env:        getenv("UT_ENV", "local"),
 		DataDir:         dataDir,
 		DBPath:          getenv("UT_DB_PATH", filepath.Join(dataDir, "unitill-pos.db")),

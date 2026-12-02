@@ -305,7 +305,11 @@ android {
         getByName("universal").java.srcDir("src/ttpStub/java")
         getByName("play").java.srcDir("src/ttpStub/java")
         getByName("arm64").java.srcDir(if (tapToPay) "src/ttpReal/java" else "src/ttpStub/java")
-        if (tapToPay) getByName("arm64").manifest.srcFile("src/ttpReal/AndroidManifest.xml")
+        if (tapToPay) {
+            // The overlay merges ON TOP of src/sideload (a source set has one manifest file; putting it on
+            // the arm64 flavor replaced the sideload manifest, ut-docs#126).
+            for (v in listOf("arm64Debug", "arm64Release")) maybeCreate(v).manifest.srcFile("src/ttpReal/AndroidManifest.xml")
+        }
     }
 
     // ut-docs#1541: compress libgojni.so inside the APK (74.5 MB -> ~35 MB per

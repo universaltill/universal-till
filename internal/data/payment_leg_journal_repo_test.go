@@ -424,6 +424,48 @@ func TestLegJournal_TapReasonRefusedOffCaptured_7028(t *testing.T) {
 	}
 }
 
+// tap_approved_no_sale is for unknown/asked -> warned only (ut-docs#7391).
+func TestLegJournal_TapApprovedReasonOnlyUnknownOrAskedToWarned_7391(t *testing.T) {
+	r := NewPaymentLegJournalRepo(newLegJournalDB(t))
+	ctx := context.Background()
+	approvedWarn := func(id string) LegEntry {
+		e := legEntry(id, LegWarned)
+		e.Reason = LegReasonTapApprovedNoSale
+		return e
+	}
+	_ = r.Append(ctx, legEntry("a1", LegAsked))
+	if err := r.Append(ctx, approvedWarn("a1")); err != nil {
+		t.Fatalf("asked -> warned/tap_approved_no_sale: %v", err)
+	}
+	_ = r.Append(ctx, legEntry("u1", LegAsked))
+	_ = r.Append(ctx, legEntry("u1", LegUnknown))
+	if err := r.Append(ctx, approvedWarn("u1")); err != nil {
+		t.Fatalf("unknown -> warned/tap_approved_no_sale: %v", err)
+	}
+	_ = r.Append(ctx, legEntry("c1", LegAsked))
+	_ = r.Append(ctx, legEntry("c1", LegCaptured))
+	if err := r.Append(ctx, approvedWarn("c1")); !errors.Is(err, ErrLegJournalTransition) {
+		t.Fatalf("captured -> warned: %v, want refused", err)
+	}
+	_ = r.Append(ctx, legEntry("r1", LegAsked))
+	_ = r.Append(ctx, legEntry("r1", LegCaptured))
+	_ = r.Append(ctx, legEntry("r1", LegReversing))
+	if err := r.Append(ctx, approvedWarn("r1")); !errors.Is(err, ErrLegJournalTransition) {
+		t.Fatalf("reversing -> warned: %v, want refused", err)
+	}
+	w := approvedWarn("a1")
+	w.State = LegResolved
+	if err := r.Append(ctx, w); !errors.Is(err, ErrLegJournalTransition) {
+		t.Fatalf("warned -> resolved/tap_approved_no_sale: %v, want refused", err)
+	}
+	_ = r.Append(ctx, legEntry("a2", LegAsked))
+	c := approvedWarn("a2")
+	c.State = LegCaptured
+	if err := r.Append(ctx, c); !errors.Is(err, ErrLegJournalTransition) {
+		t.Fatalf("asked -> captured/tap_approved_no_sale: %v, want refused", err)
+	}
+}
+
 // --- ut-docs#7027: AppendChain and the attempt_settled reason ---
 
 func legRows(t *testing.T, db *sql.DB, id string) int {
@@ -550,5 +592,237 @@ func TestRefundLegKey_RoundTrip(t *testing.T) {
 		if _, ok := RefundLegOriginalSale(bad); ok {
 			t.Fatalf("%q reported as a refund key", bad)
 		}
+	}
+}
+
+// ut-docs#7104 (ADR-0136 D9.8): the open refund legs of one sale.
+
+func openKeys(t *testing.T, r *PaymentLegJournalRepo, sale string) []string {
+	t.Helper()
+	legs, err := r.OpenRefundLegs(context.Background(), sale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, l := range legs {
+		out = append(out, l.RequestID)
+	}
+	return out
+}
+
+func TestOpenRefundLegs_NewestStatePerKey_7104(t *testing.T) {
+	r := NewPaymentLegJournalRepo(newLegJournalDB(t))
+	k := func(n string) string { return RefundLegKey("S", "card", n) }
+	seedLegChain(t, r, k("asked"), LegAsked)
+	seedLegChain(t, r, k("captured"), LegAsked, LegCaptured)
+	seedLegChain(t, r, k("unknown"), LegAsked, LegUnknown)
+	seedLegChain(t, r, k("warned"), LegAsked, LegUnknown, LegWarned)
+	seedLegChain(t, r, k("declined"), LegAsked, LegDeclined)
+	seedLegChain(t, r, k("settled"), LegAsked, LegCaptured, LegSettled)
+	seedLegChain(t, r, k("resolved"), LegAsked, LegUnknown, LegWarned, LegResolved)
+	seedLegChain(t, r, k("recovered"), LegAsked, LegUnknown, LegAsked, LegCaptured, LegSettled)
+	got := openKeys(t, r, "S")
+	want := []string{k("asked"), k("captured"), k("unknown"), k("warned")}
+	if len(got) != len(want) {
+		t.Fatalf("open = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("open = %v, want %v (oldest first)", got, want)
+		}
+	}
+	legs, _ := r.OpenRefundLegs(context.Background(), "S")
+	if legs[2].State != LegUnknown || legs[3].State != LegWarned {
+		t.Fatalf("states = %s,%s, want the newest row of each key", legs[2].State, legs[3].State)
+	}
+}
+
+func TestOpenRefundLegs_ExactSale_7104(t *testing.T) {
+	r := NewPaymentLegJournalRepo(newLegJournalDB(t))
+	seedLegChain(t, r, RefundLegKey("S10", "card", "a:0123456789abcdef"), LegAsked, LegUnknown)
+	seedLegChain(t, r, "authorize-S1", LegAsked, LegUnknown)
+	seedLegChain(t, r, RefundLegKey("S1", "card", "b:0123456789abcdef"), LegAsked, LegUnknown)
+	if got := openKeys(t, r, "S1"); len(got) != 1 || got[0] != RefundLegKey("S1", "card", "b:0123456789abcdef") {
+		t.Fatalf("S1 open = %v, want only its own refund key", got)
+	}
+	if got := openKeys(t, r, "S10"); len(got) != 1 {
+		t.Fatalf("S10 open = %v", got)
+	}
+	if got := openKeys(t, r, ""); len(got) != 0 {
+		t.Fatalf("empty sale id returned %v", got)
+	}
+}
+
+func TestRefundLegAttemptID_7104(t *testing.T) {
+	const dig = "0123456789abcdef"
+	k := RefundLegKey("S1", "card", "att-1:"+dig)
+	if id, ok := RefundLegAttemptID(k, "S1", "card"); !ok || id != "att-1" {
+		t.Fatalf("got %q,%v, want att-1,true", id, ok)
+	}
+	for name, c := range map[string][3]string{
+		"minted uuid tail": {RefundLegKey("S1", "card", "9b2f6a1e-1111-4222-8333-444455556666"), "S1", "card"},
+		"wrong sale":       {k, "S2", "card"},
+		"wrong method":     {k, "S1", "cash"},
+		"short digest":     {RefundLegKey("S1", "card", "att-1:0123"), "S1", "card"},
+		"non-hex digest":   {RefundLegKey("S1", "card", "att-1:0123456789abcdeg"), "S1", "card"},
+		"upper-hex digest": {RefundLegKey("S1", "card", "att-1:0123456789ABCDEF"), "S1", "card"},
+		"empty id":         {RefundLegKey("S1", "card", ":"+dig), "S1", "card"},
+		"extra colon":      {RefundLegKey("S1", "card", "a:b:"+dig), "S1", "card"},
+	} {
+		if id, ok := RefundLegAttemptID(c[0], c[1], c[2]); ok {
+			t.Errorf("%s: got %q,true, want false", name, id)
+		}
+	}
+}
+
+// ut-docs#7390 (ADR-0136 Decision 9.2/9.6): a settled tap leg closes live.
+
+func legRowCount(t *testing.T, db *sql.DB, id, state string) int {
+	t.Helper()
+	var n int
+	q := `SELECT COUNT(*) FROM payment_leg_journal WHERE request_id=?`
+	args := []any{id}
+	if state != "" {
+		q += ` AND state=?`
+		args = append(args, state)
+	}
+	if err := db.QueryRow(q, args...).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestLegJournal_UnknownOrAskedToResolvedOnlyLiveReason_7390(t *testing.T) {
+	for name, chain := range map[string][]string{
+		"asked":   {LegAsked},
+		"unknown": {LegAsked, LegUnknown},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := NewPaymentLegJournalRepo(newLegJournalDB(t))
+			ctx := context.Background()
+			for _, reason := range []string{"", LegReasonManagerResolved, LegReasonAttemptSettled} {
+				seedLegChain(t, r, "k"+reason, chain...)
+				e := legEntry("k"+reason, LegResolved)
+				e.Reason = reason
+				if err := r.Append(ctx, e); !errors.Is(err, ErrLegJournalTransition) {
+					t.Errorf("reason %q: err = %v, want ErrLegJournalTransition", reason, err)
+				}
+			}
+			seedLegChain(t, r, "ok", chain...)
+			e := legEntry("ok", LegResolved)
+			e.Reason = LegReasonAttemptSettledLive
+			if err := r.Append(ctx, e); err != nil {
+				t.Fatalf("live close: %v", err)
+			}
+			if got, _, _ := r.Latest(ctx, "ok"); got.State != LegResolved || got.Reason != LegReasonAttemptSettledLive {
+				t.Fatalf("Latest = %+v", got)
+			}
+		})
+	}
+	// the live reason is written on no other move
+	r := NewPaymentLegJournalRepo(newLegJournalDB(t))
+	ctx := context.Background()
+	seedLegChain(t, r, "w", LegAsked, LegUnknown, LegWarned)
+	e := legEntry("w", LegResolved)
+	e.Reason = LegReasonAttemptSettledLive
+	if err := r.Append(ctx, e); !errors.Is(err, ErrLegJournalTransition) {
+		t.Errorf("warned->resolved: err = %v", err)
+	}
+	seedLegChain(t, r, "u", LegAsked, LegUnknown)
+	e = legEntry("u", LegWarned)
+	e.Reason = LegReasonAttemptSettledLive
+	if err := r.Append(ctx, e); !errors.Is(err, ErrLegJournalTransition) {
+		t.Errorf("unknown->warned: err = %v", err)
+	}
+}
+
+func TestLegJournal_LiveCloseRefusedOnRefundKey_7390(t *testing.T) {
+	db := newLegJournalDB(t)
+	r := NewPaymentLegJournalRepo(db)
+	ctx := context.Background()
+	key := RefundLegKey("s1", "card", "r1")
+	seedLegChain(t, r, key, LegAsked, LegUnknown)
+	e := legEntry(key, LegResolved)
+	e.Reason = LegReasonAttemptSettledLive
+	if err := r.Append(ctx, e); !errors.Is(err, ErrLegJournalTransition) {
+		t.Errorf("Append err = %v, want ErrLegJournalTransition", err)
+	}
+	if _, err := r.CloseSettledTapLeg(ctx, key); !errors.Is(err, ErrLegJournalTransition) {
+		t.Errorf("CloseSettledTapLeg err = %v, want ErrLegJournalTransition", err)
+	}
+	if n := legRowCount(t, db, key, ""); n != 2 {
+		t.Errorf("rows = %d, want 2 (unchanged)", n)
+	}
+}
+
+func TestCloseSettledTapLeg_CopiesRowStampsNowOneRow_7390(t *testing.T) {
+	db := newLegJournalDB(t)
+	r := NewPaymentLegJournalRepo(db)
+	ctx := context.Background()
+	for _, s := range []string{LegAsked, LegUnknown} {
+		e := legEntry("a", s)
+		e.TipMinor, e.ReaderRef, e.TransactionRef = 50, "rdr_1", "pi_FULLREF9876"
+		e.At = time.Now().Add(-100 * 24 * time.Hour)
+		if err := r.Append(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := time.Now().Add(-time.Second)
+	closed, err := r.CloseSettledTapLeg(ctx, "a")
+	if err != nil || !closed {
+		t.Fatalf("close = %v, %v", closed, err)
+	}
+	got, _, _ := r.Latest(ctx, "a")
+	if got.State != LegResolved || got.Reason != LegReasonAttemptSettledLive || got.AmountMinor != 1250 ||
+		got.MethodID != "card" || got.Currency != "GBP" || got.TipMinor != 50 || got.ReaderRef != "rdr_1" ||
+		got.TransactionRef != "pi_FULLREF9876" || got.Ask != 1 || got.SaleID != "" {
+		t.Fatalf("Latest = %+v", got)
+	}
+	if got.At.Before(start) {
+		t.Errorf("At = %v, want stamped now (>= %v)", got.At, start)
+	}
+	closed, err = r.CloseSettledTapLeg(ctx, "a")
+	if err != nil || closed {
+		t.Fatalf("second close = %v, %v, want false, nil", closed, err)
+	}
+	if n := legRowCount(t, db, "a", LegResolved); n != 1 {
+		t.Errorf("resolved rows = %d, want 1", n)
+	}
+	// a re-asked leg keeps its ask
+	seedLegChain(t, r, "b", LegAsked, LegUnknown, LegAsked)
+	if closed, err := r.CloseSettledTapLeg(ctx, "b"); err != nil || !closed {
+		t.Fatalf("close b = %v, %v", closed, err)
+	}
+	if got, _, _ := r.Latest(ctx, "b"); got.Ask != 2 || got.State != LegResolved {
+		t.Errorf("b Latest = %+v, want ask 2 resolved", got)
+	}
+	if _, err := r.CloseSettledTapLeg(ctx, ""); !errors.Is(err, ErrLegJournalInvalid) {
+		t.Errorf("empty id err = %v", err)
+	}
+}
+
+func TestCloseSettledTapLeg_OtherStatesUntouched_7390(t *testing.T) {
+	for name, chain := range map[string][]string{
+		"captured":       {LegAsked, LegCaptured},
+		"warned":         {LegAsked, LegUnknown, LegWarned},
+		"reverse_failed": {LegAsked, LegCaptured, LegReversing, LegReverseFailed},
+		"declined":       {LegAsked, LegDeclined},
+		"settled":        {LegAsked, LegCaptured, LegSettled},
+		"reversing":      {LegAsked, LegCaptured, LegReversing},
+		"resolved":       {LegAsked, LegUnknown, LegWarned, LegResolved},
+		"none":           nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := newLegJournalDB(t)
+			r := NewPaymentLegJournalRepo(db)
+			seedLegChain(t, r, "x", chain...)
+			closed, err := r.CloseSettledTapLeg(context.Background(), "x")
+			if err != nil || closed {
+				t.Fatalf("close = %v, %v, want false, nil", closed, err)
+			}
+			if n := legRowCount(t, db, "x", ""); n != len(chain) {
+				t.Errorf("rows = %d, want %d", n, len(chain))
+			}
+		})
 	}
 }

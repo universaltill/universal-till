@@ -19,15 +19,22 @@ import (
 //
 // Optional env: TSE_CONFORMANCE_FRESH=1 (card in transport state),
 // TSE_CONFORMANCE_ADMIN_PIN / _TIMEADMIN_PIN (8 chars) for a card that is
-// already set up, TSE_CONFORMANCE_IOMODE=create for the Android workaround.
+// already set up, TSE_CONFORMANCE_IOMODE=create|create+7680 for the Android workaround.
 func TestConformance_RealDeveloperTSE(t *testing.T) {
 	path := os.Getenv("TSE_CONFORMANCE_PATH")
 	if path == "" {
 		t.Skip("TSE_CONFORMANCE_PATH not set: no real developer TSE")
 	}
 	cfg := cv.Config{}
-	if os.Getenv("TSE_CONFORMANCE_IOMODE") == "create" {
+	// TSE_CONFORMANCE_IOMODE: direct (default) | create | create+7680.
+	switch m := os.Getenv("TSE_CONFORMANCE_IOMODE"); m {
+	case "", "direct":
+	case "create":
 		cfg.IOMode = cv.IOCreate
+	case "create+7680":
+		cfg.IOMode, cfg.IOSize = cv.IOCreate, 7680
+	default:
+		t.Fatalf("TSE_CONFORMANCE_IOMODE=%q: want direct, create or create+7680", m)
 	}
 	drv := cv.New(cfg)
 	conformance.RunDevice(t, func(t *testing.T) *conformance.Subject {

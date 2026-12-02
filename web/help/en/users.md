@@ -76,3 +76,7 @@ An admin or super admin can also give someone a custom role from my.universaltil
 ## Users on a second till
 
 On a till that follows a main till, everything you change under Users — adding someone, setting a PIN, activating or deactivating an account, changing a role — and changing your own PIN is saved on the main till, then shows here straight away and reaches every other till too. That needs the main till switched on and reachable: if it isn't, the till tells you and nothing is changed, so make the change on the main till or try again once it's back. Role permissions (Users → Permissions) are changed on the main till only.
+
+## Signing people out on other tills
+
+By default, when someone's PIN, role or active state changes on the main till, their sign-in on another till stays open until it ends on its own. Turn on **Settings → Sign-out on user changes** (needs a manager or admin) and the main till tells the other tills straight away to catch up; each of them then signs that person out, so their next sign-in uses the new PIN or role. A person who was removed or deactivated is signed out the same way. Only the people whose PIN, role or active state changed are signed out; renaming someone changes nothing. If a till is offline when the change is made, it catches up and signs them out the next time it syncs, so a missed message never loses the change. The setting is off until you turn it on, and it is set per till: turn it on on the main till (so it tells the others) and on each other till (so that till signs people out).

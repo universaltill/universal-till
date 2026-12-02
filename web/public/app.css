@@ -8694,9 +8694,12 @@ body.osk-padded .stocktake-bar { inset-block-end: var(--osk-reserved-height, 17r
 /* ut-docs#6981: the status block's one button is full width; "Details for
    support" meets the 44px touch floor (no display:flex on summary: WebKit
    drops the disclosure marker). */
-.tap-settings #tap-status .tap-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block-start: .75rem; }
-.tap-settings #tap-status .tap-actions > p { flex: 1 1 100%; margin: 0; }
-.tap-settings #tap-status .tap-btn { inline-size: 100%; }
+.tap-settings > .tap-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block-start: .75rem; }
+.tap-settings > .tap-actions > p { flex: 1 1 100%; margin: 0; }
+.tap-settings > .tap-actions .tap-btn { inline-size: 100%; }
+/* ut-docs#126 (L3): the title takes focus after "Allow card taps"; themed ring, not the UA one. */
+.tap-settings #tap-settings-title:focus { outline: none; }
+.tap-settings #tap-settings-title:focus-visible { outline: 2px solid var(--focus-border); outline-offset: 2px; }
 .tap-settings .tap-details { flex: 1 1 100%; margin-block-start: .25rem; }
 .tap-settings .tap-details > summary { min-block-size: 44px; padding-block: .6rem; cursor: pointer; }
 .tap-settings .tap-details > summary:focus-visible { outline: 2px solid var(--focus-border); outline-offset: 2px; }
@@ -8913,6 +8916,125 @@ input[data-scanned] { direction: ltr; text-overflow: ellipsis; }
   .payee-manage-correct .btn, .payee-manage-remove .btn { flex: 1 1 100%; }
 }
 
+/* Hardware signing card pages (ut-docs#7349): wrap long values (a SHA-256, a
+   serial) so a phone-width screen never scrolls sideways, and keep every
+   field and button a 48 px touch target. */
+.fiscal-hw { max-inline-size: 100%; min-inline-size: 0; }
+.fiscal-hw .table { inline-size: 100%; table-layout: fixed; }
+.fiscal-hw .table :is(td, th) { overflow-wrap: anywhere; word-break: break-word; }
+.fiscal-hw .card { min-inline-size: 0; overflow-wrap: anywhere; }
+.fiscal-hw input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]) {
+  box-sizing: border-box; min-block-size: 48px; inline-size: 100%; max-inline-size: 24rem;
+}
+.fiscal-hw .btn, .fiscal-hw button { min-block-size: 48px; }
+.fiscal-hw .table { margin-block-end: 1rem; }
+
+
+/* ut-docs#7486 (ux.md 2026-11-30): the till delivery UI. The strip (every
+   screen), the board (/channel-orders?view=delivery) and the kitchen rows.
+   Touch sizes are set on the components, not under body.kiosk, so windowed
+   mode gets the same: actions 56 px tall and 7rem wide, text buttons 48 px,
+   8 px between targets; labels may wrap (min-block-size, never a fixed
+   height). Colour is never the only signal (the markup always has icon +
+   words). Logical properties only (RTL). */
+.delivery-strip-mount:empty { display: none; }
+.delivery-strip { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-block-end: .5rem;
+  padding-block: .5rem; padding-inline: .75rem; background: var(--warning-tint); color: var(--text);
+  border: 2px solid var(--warning); border-radius: var(--radius); font-size: 1rem; }
+.delivery-strip.is-urgent { background: var(--danger-tint); border-color: var(--danger); }
+.delivery-strip.is-silent:not(.is-urgent) { border-style: dashed; }
+.delivery-strip-title { font-weight: 700; font-size: 1.125rem; }
+.delivery-strip-icon, .delivery-countdown-icon { font-size: 1.25rem; }
+.delivery-btn { min-block-size: 3.5rem; min-inline-size: 7rem; padding-inline: .9rem; font-size: 1rem;
+  white-space: normal; text-align: center; justify-content: center; display: inline-flex; align-items: center;
+  touch-action: manipulation; }
+.delivery-btn-text { min-block-size: 3rem; padding-inline: .75rem; font-size: 1rem; white-space: normal;
+  display: inline-flex; align-items: center; touch-action: manipulation; }
+.delivery-accept-short { display: none; }
+@media (max-width: 359px) {
+  .delivery-accept-long { display: none; }
+  .delivery-accept-short { display: inline; }
+}
+.delivery-switch { display: flex; gap: .5rem; margin-block-end: .75rem; }
+.delivery-switch [aria-current="page"] { font-weight: 700; text-decoration: underline; text-underline-offset: .25em; }
+.delivery-banner { margin-block-end: .75rem; }
+.delivery-board-tools { display: flex; justify-content: flex-end; margin-block-end: .5rem; }
+.delivery-board-tools [aria-pressed="false"] { text-decoration: line-through; }
+.delivery-columns { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; align-items: start; }
+.delivery-col { border: 1px solid var(--border); border-radius: var(--radius); background: var(--card, transparent);
+  min-inline-size: 0; }
+.delivery-col-head { display: flex; justify-content: space-between; gap: .5rem; padding-block: .5rem;
+  padding-inline: .75rem; font-weight: 700; min-block-size: 3rem; align-items: center; cursor: pointer; }
+.delivery-col-count { font-variant-numeric: tabular-nums; }
+.delivery-col-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; padding: .5rem;
+  max-block-size: 70vh; overflow-y: auto; overscroll-behavior: contain; }
+@media (max-width: 759px) {
+  .delivery-columns { grid-template-columns: 1fr; }
+  .delivery-col-body { max-block-size: none; }
+}
+.delivery-card { display: grid; gap: .4rem; padding: .6rem; border: 1px solid var(--border);
+  border-radius: var(--radius); background: var(--bg, transparent); font-size: 1rem; text-align: start;
+  min-inline-size: 0; }
+/* ut-docs#6988 D1: a long unbroken platform name or order number must wrap,
+   never widen the card past its column. */
+.delivery-platform, .delivery-card-title { overflow-wrap: anywhere; }
+.delivery-card.is-new { border-inline-start: 4px solid var(--warning); }
+.delivery-card.is-urgent { border-color: var(--danger); border-inline-start-color: var(--danger); }
+@media (prefers-reduced-motion: no-preference) {
+  .delivery-card.is-new.is-urgent { animation: delivery-pulse 1.6s ease-in-out infinite; }
+}
+@keyframes delivery-pulse { 50% { box-shadow: 0 0 0 4px var(--danger-tint); } }
+.delivery-card-head { display: grid; gap: .3rem; }
+.delivery-card-title { margin: 0; font-size: 1.125rem; }
+.delivery-card-title:focus-visible { outline: 3px solid var(--accent, currentColor); outline-offset: 2px; }
+.delivery-pills { display: flex; flex-wrap: wrap; gap: .3rem; }
+.delivery-has-note { border-color: var(--danger); font-weight: 600; }
+.delivery-countdown { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin: 0; font-weight: 600; }
+.delivery-countdown.is-urgent { color: var(--text); background: var(--danger-tint); border-radius: var(--radius);
+  padding-inline: .4rem; }
+.delivery-countdown-time { font-variant-numeric: tabular-nums; font-size: 1.125rem; }
+.delivery-note { border: 2px solid var(--danger); background: var(--danger-tint); border-radius: var(--radius);
+  padding-block: .4rem; padding-inline: .6rem; max-block-size: 10.5em; overflow-y: auto; }
+.delivery-note-heading { margin: 0; font-size: 1rem; font-weight: 700; }
+.delivery-note-body { margin: 0; font-size: 1.25rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.delivery-line-note { margin-block-start: .25rem; max-block-size: none; }
+.delivery-line-note .delivery-note-body { font-size: 1.05rem; }
+.delivery-no-auto, .delivery-note-erased { margin: 0; font-size: .95rem; }
+.delivery-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: .25rem; }
+.delivery-mods { list-style: none; margin: 0; padding-inline-start: 1.5rem; font-size: .95rem; }
+.delivery-qty { font-weight: 700; font-variant-numeric: tabular-nums; }
+.delivery-more > summary { min-block-size: 3rem; display: flex; align-items: center; cursor: pointer; }
+.delivery-pickup { margin: 0; display: flex; align-items: baseline; gap: .5rem; }
+.delivery-pickup-code { font-size: 2rem; letter-spacing: .05em; }
+.delivery-scheduled, .delivery-ready-by { margin: 0; }
+.delivery-alert { margin: 0; padding-block: .3rem; padding-inline: .5rem; border: 2px solid var(--danger);
+  border-radius: var(--radius); background: var(--danger-tint); font-weight: 600; }
+.delivery-sending { margin: 0; display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.delivery-not-answering { font-weight: 600; }
+.delivery-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-start; }
+.delivery-btn-reject { background: transparent; border: 2px solid var(--border); }
+.delivery-panel { flex-basis: 100%; }
+.delivery-panel > summary { list-style: none; }
+.delivery-panel > summary::-webkit-details-marker { display: none; }
+.delivery-panel-reject > summary { display: inline-flex; }
+.delivery-panel[open] > .delivery-panel-body { display: grid; gap: .5rem; margin-block-start: .5rem; padding: .5rem;
+  border: 1px solid var(--border); border-radius: var(--radius); }
+.delivery-panel-title { margin: 0; font-weight: 700; }
+.delivery-chips { display: flex; flex-wrap: wrap; gap: .5rem; }
+.delivery-chips [aria-pressed="true"] { outline: 3px solid var(--accent, currentColor); outline-offset: 1px; }
+.delivery-stepper { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: 0; }
+.delivery-msg:empty { display: none; }
+.delivery-err { font-weight: 600; }
+.delivery-ended { margin-block-start: 1rem; }
+.delivery-ended-title { font-size: 1.05rem; margin-block: 0 .5rem; }
+.delivery-ended-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }
+.delivery-ended-item { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding-block: .3rem;
+  border-block-end: 1px solid var(--border); }
+.delivery-kds-row .delivery-btn { min-inline-size: 7rem; }
+.delivery-kds-row.is-cancelled td:first-child { text-decoration: line-through; }
+a[data-delivery-waiting] { position: relative; }
+a[data-delivery-waiting]::after { content: ""; position: absolute; inset-block-start: .2rem; inset-inline-end: .2rem;
+  inline-size: .6rem; block-size: .6rem; border-radius: 50%; background: var(--danger); }
 /* ut-docs#7469: optional premises address in the Locations edit dialog. */
 .location-address-fields { border: 0; border-block-start: 1px solid var(--border); margin: .75rem 0 0; padding: .5rem 0 0; display: flex; flex-direction: column; gap: .75rem; }
 .location-address-fields legend { padding-inline: 0; font-weight: 600; }

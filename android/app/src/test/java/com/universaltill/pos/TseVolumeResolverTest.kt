@@ -34,4 +34,23 @@ class TseVolumeResolverTest {
         assertEquals("/mnt/x", TseVolumeResolver.volumeId("/mnt/x"))
         assertEquals("", TseVolumeResolver.volumeId(null))
     }
+
+    @Test fun choicesListedOnlyWhenAmbiguous() {
+        assertEquals(listOf("ABCD-1234", "EF01-5678"), TseVolumeResolver.choices(listOf(internal, sd, usb)))
+        assertEquals(emptyList<String>(), TseVolumeResolver.choices(listOf(internal, sd)))
+        assertEquals(emptyList<String>(), TseVolumeResolver.choices(listOf(sd, usb), "EF01-5678"))
+    }
+
+    @Test fun storageVolumeUuidWinsOverThePathForTheId() {
+        val withUuid = sd.copy(uuid = "1234-ABCD")
+        assertEquals("1234-ABCD", withUuid.id)
+        assertEquals("1234-ABCD", TseVolumeResolver.foundId(listOf(internal, withUuid)))
+        assertEquals(Result.Found(withUuid.path!!), TseVolumeResolver.resolve(listOf(withUuid, usb), "1234-ABCD"))
+        assertEquals("ABCD-1234", sd.copy(uuid = "").id) // an empty uuid falls back to the path
+    }
+
+    @Test fun foundIdIsEmptyWithoutACard() {
+        assertEquals("", TseVolumeResolver.foundId(listOf(internal)))
+        assertEquals("", TseVolumeResolver.foundId(listOf(sd, usb))) // ambiguous: never guessed
+    }
 }

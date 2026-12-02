@@ -72,6 +72,17 @@ func cloudApplyChannelOrder(ctx context.Context, d *common.Deps, o cloudsync.Cha
 		default:
 		}
 	}
+	if in.Delivery != nil && in.Delivery.Writeback == data.DeliveryWritebackFailed {
+		// ADR-0215 amendment item 5: the platform refused our accept; the
+		// kitchen ticket is not printed (if not printed yet) and a manager
+		// must look at the order. Order number only.
+		log.Warnf("delivery order %s (%s): the platform did not confirm the accept; the order needs attention", in.OrderNumber, in.PluginKey)
+	}
+	if in.Delivery != nil || res.AutoRejected {
+		// An accepted (or confirmed) order prints its kitchen ticket now, not
+		// at the next timer tick (non-blocking, nil-safe).
+		d.DeliveryTickets.Nudge()
+	}
 	if res.LateCancel {
 		log.Warnf("delivery order %s (%s): late cancel, the platform cancelled it after preparing started; the food may already be made", in.OrderNumber, in.PluginKey)
 	}
