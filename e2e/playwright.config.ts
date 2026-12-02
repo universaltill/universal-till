@@ -95,9 +95,11 @@ export const TEMPLATES_SATELLITE_ONLY_SPECS = /template-satellite-6332\.spec\.ts
 // ut-docs#7429 (ADR-0190 amendment 6): the Items row demotion ships dark
 // behind shop.items_demotion. Its spec needs a till with the switch ON
 // (seeded, never set by the product), so it gets its own server on
-// TEMPLATES_PORT + 2; the two template tills above keep it off.
+// TEMPLATES_ITEMS_PORT; the two template tills above keep it off. Not
+// TEMPLATES_PORT + 2: that is 8108, the delivery till's port.
 export const TEMPLATES_ITEMS_ONLY_SPECS = /template-items-6332\.spec\.ts$/;
 export const TEMPLATES_PORT = Number(process.env.UT_E2E_TEMPLATES_PORT) || 8106;
+export const TEMPLATES_ITEMS_PORT = Number(process.env.UT_E2E_TEMPLATES_ITEMS_PORT) || 8109;
 
 // ut-docs#2169 / ADR-0092: the diagnostic-mode spec REGISTERS its till
 // against an in-process fake ut-cloud (run-till-diagnostics.sh points
@@ -263,8 +265,8 @@ export default defineConfig<{}, WorkerOptions>({
     },
     {
       gracefulShutdown: TILL_SHUTDOWN,
-      command: `bash ./run-till-templates.sh ${TEMPLATES_PORT + 2} retail`,
-      url: `http://127.0.0.1:${TEMPLATES_PORT + 2}/healthz`,
+      command: `bash ./run-till-templates.sh ${TEMPLATES_ITEMS_PORT} retail`,
+      url: `http://127.0.0.1:${TEMPLATES_ITEMS_PORT}/healthz`,
       env: { UT_E2E_ITEMS_DEMOTION: '1' },
       timeout: 120_000,
       reuseExistingServer: !process.env.CI,
@@ -382,7 +384,7 @@ export default defineConfig<{}, WorkerOptions>({
       testMatch: TEMPLATES_ITEMS_ONLY_SPECS,
       workers: STATIC_SERVER_WORKERS,
       use: {
-        baseURL: `http://127.0.0.1:${TEMPLATES_PORT + 2}`,
+        baseURL: `http://127.0.0.1:${TEMPLATES_ITEMS_PORT}`,
         trace: 'retain-on-failure',
         screenshot: 'only-on-failure',
         launchOptions,
