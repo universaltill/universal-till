@@ -5796,7 +5796,10 @@ body.login-screen {
   .setup-card .login-logo { block-size: 3rem; height: 3rem; margin-block-end: 0; }
 }
 .setup-card h1 { font-size: 1.3rem; margin: 0; }
-.setup-card input[type="text"], .setup-card input[type="password"], .setup-card select {
+/* ut-docs#7720: the shop-details step adds tel, email and url fields, which
+   the original text/password rule left unstyled and under the 46px floor. */
+.setup-card input[type="text"], .setup-card input[type="password"], .setup-card input[type="tel"],
+.setup-card input[type="email"], .setup-card input[type="url"], .setup-card select {
   inline-size: 100%; padding: .6rem .7rem; font-size: 1.05rem;
 }
 .setup-card label { display: block; text-align: start; margin-block-end: .6rem; }
@@ -5870,7 +5873,8 @@ body.login-screen {
 }
 body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-height, 0px); }
 .setup-card .setup-nav .btn { min-block-size: 48px; }
-.setup-card input[type="text"], .setup-card input[type="password"] { min-block-size: 48px; box-sizing: border-box; }
+.setup-card input[type="text"], .setup-card input[type="password"], .setup-card input[type="tel"],
+.setup-card input[type="email"], .setup-card input[type="url"] { min-block-size: 48px; box-sizing: border-box; }
 .setup-card .setup-secondary-row { display: flex; justify-content: center; }
 .setup-card .setup-secondary-row .btn { min-block-size: 48px; }
 .setup-card [aria-invalid="true"] { border-width: 2px; border-color: var(--danger); outline: 2px solid var(--danger); outline-offset: 1px; }
@@ -5879,6 +5883,31 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
 .setup-card .login-error { overflow-wrap: anywhere; }
 .setup-card .login-error:focus { outline: 2px solid var(--danger); outline-offset: 2px; }
 @media (max-width: 480px) { .setup-card .setup-nav .btn { flex: 1 1 0; } }
+/* ut-docs#7717 / #7720 (ADR-0238, UX notes l-notes/ux.md): the town or city
+   under the country tiles, and the shop-details step: a wider card with two
+   columns from 40rem, the share tick and its notice ABOVE the fields so they
+   are on screen at 1024x600 before anything is typed. Logical properties
+   only. .setup-share and .setup-details-grid are reused by the Settings
+   "Shop details" card. */
+.setup-city { margin-block-start: .4rem; }
+.setup-card .field-error-msg { text-align: start; margin-block: -.3rem .4rem; }
+.setup-card.is-wide { inline-size: min(44rem, 94vw); }
+@media (max-height: 800px) { .setup-card.is-wide .login-logo { display: none; } }
+.setup-card.is-wide h1 { margin-block-end: 0; }
+.setup-intro { margin-block: 0; }
+.setup-details-fieldset { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
+.setup-details-grid { display: grid; grid-template-columns: 1fr; column-gap: .9rem; text-align: start; }
+@media (min-width: 40rem) { .setup-details-grid { grid-template-columns: 1fr 1fr; } }
+.setup-details-grid label { margin-block-end: .5rem; }
+.setup-details-grid .field-error-msg { display: block; margin-block: .2rem 0; }
+.setup-share { text-align: start; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding-block: .6rem; padding-inline: .8rem; margin-block-end: .3rem; }
+.setup-share .setup-share-heading { font-weight: 600; margin-block: 0 .2rem; }
+.setup-share label.setup-share-tick { display: flex; align-items: center; gap: .7rem; min-block-size: 3rem; margin: 0; font-weight: 600; cursor: pointer; }
+.setup-share input[type="checkbox"] { inline-size: 1.5rem; block-size: 1.5rem; flex: none; }
+.setup-share p { margin-block: .2rem 0; font-size: .9rem; }
+.setup-place { text-align: start; margin-block-end: .5rem; }
+.setup-place .setup-place-value { display: flex; align-items: center; min-block-size: 3rem; font-size: 1.05rem; }
+.setup-details-grid input[dir="ltr"] { text-align: start; }
 
 /* Touch-first tile picker (setup wizard country/shop-type, ut-docs#1095) —
    replaces a native <select> with large tappable tiles. Borrows the

@@ -28,6 +28,7 @@ import (
 
 type regReq struct {
 	StoreName     string `json:"store_name"`
+	DeviceName    string `json:"device_name"`
 	DeviceID      string `json:"device_id"`
 	ExpectStoreID string `json:"expect_store_id"`
 	ApprovalKey   *struct {

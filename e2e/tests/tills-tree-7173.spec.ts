@@ -407,7 +407,7 @@ test.describe.serial('Other tills banner, Old entries and removal (ut-docs#7173)
     // Finish setup and set the manager PIN the inline panel asks for (the same
     // POST the wizard's Finish button sends; helpers.ensureRegisteredAutomatically).
     const setup = await api.post('/api/setup', {
-      form: { store_name: 'Tree 7173 Shop', till_name: 'Tree till', country: 'GB', pin: ADMIN_PIN, pin_confirm: ADMIN_PIN },
+      form: { store_name: 'Tree 7173 Shop', till_name: 'Tree till', country: 'GB', city: 'Leeds', pin: ADMIN_PIN, pin_confirm: ADMIN_PIN },
       maxRedirects: 0,
     });
     expect([200, 204, 302, 303], `finish setup (status ${setup.status()})`).toContain(setup.status());

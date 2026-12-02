@@ -110,7 +110,7 @@ func TestSetupWizardHappyPath(t *testing.T) {
 		"currency":     {"GBP"},
 		"tax_rate_pct": {"20"},
 		"store_name":   {"Corner Shop"},
-		"till_name":    {"Till 1"},
+		"till_name":    {"Till 1"}, "city": {"Leeds"},
 	}, nil)
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/import?welcome=1" {
 		t.Fatalf("wizard setup: code=%d loc=%q body=%s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
@@ -156,7 +156,7 @@ func TestSetupWizardDrivesDisplayedSymbolFromCurrencyCodeAlone(t *testing.T) {
 	rec := postForm(mux, "/api/setup", url.Values{
 		"pin": {"2468"}, "pin_confirm": {"2468"},
 		"country": {"DE"}, "currency": {"EUR"}, "currency_touched": {"1"},
-		"tax_rate_pct": {"19"}, "store_name": {"Bäckerei Berlin"}, "till_name": {"Till 1"},
+		"tax_rate_pct": {"19"}, "store_name": {"Bäckerei Berlin"}, "till_name": {"Till 1"}, "city": {"Leeds"},
 	}, nil)
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("wizard setup: code=%d body=%s", rec.Code, rec.Body.String())
@@ -180,7 +180,7 @@ func TestSetupWizardCurrencyConfirmedOnlyWhenOperatorTouchedCountrySelect(t *tes
 	t.Run("no currency_touched field (operator never opened the country step)", func(t *testing.T) {
 		mux, _, d := newFullAuthDeps(t)
 		rec := postForm(mux, "/api/setup", url.Values{
-			"pin": {"2468"}, "pin_confirm": {"2468"}, "store_name": {"Test Shop"}, "till_name": {"Till 1"},
+			"pin": {"2468"}, "pin_confirm": {"2468"}, "store_name": {"Test Shop"}, "till_name": {"Till 1"}, "city": {"Leeds"},
 			"country": {"GB"}, "currency": {"GBP"}, "tax_rate_pct": {"20"},
 		}, nil)
 		if rec.Code != http.StatusSeeOther {
@@ -193,7 +193,7 @@ func TestSetupWizardCurrencyConfirmedOnlyWhenOperatorTouchedCountrySelect(t *tes
 	t.Run("currency_touched=1 (operator actually used the country select)", func(t *testing.T) {
 		mux, _, d := newFullAuthDeps(t)
 		rec := postForm(mux, "/api/setup", url.Values{
-			"pin": {"2468"}, "pin_confirm": {"2468"}, "store_name": {"Test Shop"}, "till_name": {"Till 1"},
+			"pin": {"2468"}, "pin_confirm": {"2468"}, "store_name": {"Test Shop"}, "till_name": {"Till 1"}, "city": {"Leeds"},
 			"country": {"GB"}, "currency": {"GBP"}, "tax_rate_pct": {"20"}, "currency_touched": {"1"},
 		}, nil)
 		if rec.Code != http.StatusSeeOther {
@@ -206,7 +206,7 @@ func TestSetupWizardCurrencyConfirmedOnlyWhenOperatorTouchedCountrySelect(t *tes
 	t.Run("currency_touched=1 but an unrecognised currency code is rejected, not confirmed", func(t *testing.T) {
 		mux, _, d := newFullAuthDeps(t)
 		rec := postForm(mux, "/api/setup", url.Values{
-			"pin": {"2468"}, "pin_confirm": {"2468"}, "store_name": {"Test Shop"}, "till_name": {"Till 1"},
+			"pin": {"2468"}, "pin_confirm": {"2468"}, "store_name": {"Test Shop"}, "till_name": {"Till 1"}, "city": {"Leeds"},
 			"country": {"GB"}, "currency": {"NOTREAL"}, "tax_rate_pct": {"20"}, "currency_touched": {"1"},
 		}, nil)
 		if rec.Code != http.StatusSeeOther {
@@ -229,7 +229,7 @@ func TestSetupWizardDerivesLocaleFromCountry(t *testing.T) {
 	t.Run("DE derives de-DE (non-RTL, safe even with no language pack installed)", func(t *testing.T) {
 		mux, _, d := newFullAuthDeps(t)
 		rec := postForm(mux, "/api/setup", url.Values{
-			"pin": {"2468"}, "pin_confirm": {"2468"}, "store_name": {"Test Shop"}, "till_name": {"Till 1"},
+			"pin": {"2468"}, "pin_confirm": {"2468"}, "store_name": {"Test Shop"}, "till_name": {"Till 1"}, "city": {"Leeds"},
 			"country": {"DE"}, "currency": {"EUR"}, "tax_rate_pct": {"19"},
 		}, nil)
 		if rec.Code != http.StatusSeeOther {
@@ -242,7 +242,7 @@ func TestSetupWizardDerivesLocaleFromCountry(t *testing.T) {
 	t.Run("GB derives en-GB", func(t *testing.T) {
 		mux, _, d := newFullAuthDeps(t)
 		rec := postForm(mux, "/api/setup", url.Values{
-			"pin": {"2468"}, "pin_confirm": {"2468"}, "store_name": {"Test Shop"}, "till_name": {"Till 1"},
+			"pin": {"2468"}, "pin_confirm": {"2468"}, "store_name": {"Test Shop"}, "till_name": {"Till 1"}, "city": {"Leeds"},
 			"country": {"GB"}, "currency": {"GBP"}, "tax_rate_pct": {"20"},
 		}, nil)
 		if rec.Code != http.StatusSeeOther {
@@ -255,7 +255,7 @@ func TestSetupWizardDerivesLocaleFromCountry(t *testing.T) {
 	t.Run("AE derives ar-AE (RTL, but ar ships bundled — safe)", func(t *testing.T) {
 		mux, _, d := newFullAuthDeps(t)
 		rec := postForm(mux, "/api/setup", url.Values{
-			"pin": {"2468"}, "pin_confirm": {"2468"}, "store_name": {"Test Shop"}, "till_name": {"Till 1"},
+			"pin": {"2468"}, "pin_confirm": {"2468"}, "store_name": {"Test Shop"}, "till_name": {"Till 1"}, "city": {"Leeds"},
 			"country": {"AE"}, "currency": {"AED"}, "tax_rate_pct": {"5"},
 		}, nil)
 		if rec.Code != http.StatusSeeOther {
@@ -268,7 +268,7 @@ func TestSetupWizardDerivesLocaleFromCountry(t *testing.T) {
 	t.Run("a posted locale field is ignored — server derives from country, not client text", func(t *testing.T) {
 		mux, _, d := newFullAuthDeps(t)
 		rec := postForm(mux, "/api/setup", url.Values{
-			"pin": {"2468"}, "pin_confirm": {"2468"}, "store_name": {"Test Shop"}, "till_name": {"Till 1"},
+			"pin": {"2468"}, "pin_confirm": {"2468"}, "store_name": {"Test Shop"}, "till_name": {"Till 1"}, "city": {"Leeds"},
 			"country": {"DE"}, "currency": {"EUR"}, "tax_rate_pct": {"19"}, "locale": {"xx-NOTREAL"},
 		}, nil)
 		if rec.Code != http.StatusSeeOther {
@@ -285,7 +285,7 @@ func TestSetupWizardDerivesLocaleFromCountry(t *testing.T) {
 		// makes this pass even with the guard deleted).
 		d.UpdateState(func(s *common.RuntimeState) { s.Locale = "tr" })
 		rec := postForm(mux, "/api/setup", url.Values{
-			"pin": {"2468"}, "pin_confirm": {"2468"}, "store_name": {"Test Shop"}, "till_name": {"Till 1"},
+			"pin": {"2468"}, "pin_confirm": {"2468"}, "store_name": {"Test Shop"}, "till_name": {"Till 1"}, "city": {"Leeds"},
 			"country": {"PK"}, "currency": {"PKR"}, "tax_rate_pct": {"18"},
 		}, nil)
 		if rec.Code != http.StatusSeeOther {
@@ -299,7 +299,7 @@ func TestSetupWizardDerivesLocaleFromCountry(t *testing.T) {
 		mux, _, d := newFullAuthDeps(t)
 		d.UpdateState(func(s *common.RuntimeState) { s.Locale = "tr" })
 		rec := postForm(mux, "/api/setup", url.Values{
-			"pin": {"2468"}, "pin_confirm": {"2468"}, "store_name": {"Test Shop"}, "till_name": {"Till 1"},
+			"pin": {"2468"}, "pin_confirm": {"2468"}, "store_name": {"Test Shop"}, "till_name": {"Till 1"}, "city": {"Leeds"},
 			"country": {"OTHER"}, "currency": {"USD"}, "tax_rate_pct": {"0"},
 		}, nil)
 		if rec.Code != http.StatusSeeOther {
@@ -329,7 +329,7 @@ func TestSetupWizardCreatesDefaultRegister(t *testing.T) {
 		"currency":     {"GBP"},
 		"tax_rate_pct": {"20"},
 		"store_name":   {"Corner Shop"},
-		"till_name":    {"Till 1"},
+		"till_name":    {"Till 1"}, "city": {"Leeds"},
 	}, nil)
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/import?welcome=1" {
 		t.Fatalf("wizard setup: code=%d loc=%q body=%s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
@@ -358,7 +358,7 @@ func TestSetupWizardTillName(t *testing.T) {
 		"currency":     {"GBP"},
 		"tax_rate_pct": {"20"},
 		"store_name":   {"Corner Shop"},
-		"till_name":    {"  Front Register  "},
+		"till_name":    {"  Front Register  "}, "city": {"Leeds"},
 	}, nil)
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/import?welcome=1" {
 		t.Fatalf("wizard setup with till_name: code=%d loc=%q body=%s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
@@ -447,7 +447,7 @@ func TestSetupWizardRerenderKeepsTillName(t *testing.T) {
 	rec := postForm(mux, "/api/setup", url.Values{
 		"pin": {"2468"}, "pin_confirm": {"1357"},
 		"country": {"GB"}, "currency": {"GBP"}, "tax_rate_pct": {"20"},
-		"store_name": {"Corner Shop"}, "till_name": {"Front Register"},
+		"store_name": {"Corner Shop"}, "till_name": {"Front Register"}, "city": {"Leeds"},
 	}, nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PIN mismatch: code=%d, want a 200 wizard re-render", rec.Code)
@@ -479,10 +479,10 @@ func TestSetupWizardIgnoresRetiredRestoreFields(t *testing.T) {
 		t.Run(choice, func(t *testing.T) {
 			mux, _, d := newFullAuthDeps(t)
 			rec := postForm(mux, "/api/setup", url.Values{
-				"pin":              {"2468"},
-				"pin_confirm":      {"2468"},
-				"store_name":       {"Test Shop"},
-				"till_name":        {"Till 1"},
+				"pin":         {"2468"},
+				"pin_confirm": {"2468"},
+				"store_name":  {"Test Shop"},
+				"till_name":   {"Till 1"}, "city": {"Leeds"},
 				"country":          {"GB"},
 				"currency":         {"GBP"},
 				"tax_rate_pct":     {"20"},
@@ -1097,7 +1097,7 @@ func TestSetupWizardRefusesBlankOrPlaceholderStoreName(t *testing.T) {
 			rec := postForm(mux, "/api/setup", url.Values{
 				"pin": {"2468"}, "pin_confirm": {"2468"},
 				"country": {"GB"}, "currency": {"GBP"}, "tax_rate_pct": {"20"},
-				"store_name": {name}, "till_name": {"Front counter"},
+				"store_name": {name}, "till_name": {"Front counter"}, "city": {"Leeds"},
 			}, nil)
 			if rec.Code != http.StatusOK {
 				t.Fatalf("code=%d loc=%q, want a 200 wizard re-render", rec.Code, rec.Header().Get("Location"))
@@ -1138,7 +1138,7 @@ func TestSetupWizardPINErrorRerenderKeepsStoreName(t *testing.T) {
 	mux, _, _ := newFullAuthDeps(t)
 	rec := postForm(mux, "/api/setup", url.Values{
 		"pin": {"2468"}, "pin_confirm": {"8642"},
-		"store_name": {"Corner Café"}, "till_name": {"Bar"},
+		"store_name": {"Corner Café"}, "till_name": {"Bar"}, "city": {"Leeds"},
 	}, nil)
 	body := rec.Body.String()
 	for _, want := range []string{`value="Corner Café"`, `value="Bar"`} {
@@ -1179,7 +1179,7 @@ func TestSetupWizardFractionalTaxRate(t *testing.T) {
 		"pin": {"2468"}, "pin_confirm": {"2468"},
 		"country": {"GB"}, "currency": {"GBP"}, "tax_rate_pct": {"8.1"},
 		"store_name": {"Corner Shop"},
-		"till_name":  {"Till 1"},
+		"till_name":  {"Till 1"}, "city": {"Leeds"},
 	}, nil)
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("wizard setup: code=%d body=%s", rec.Code, rec.Body.String())
@@ -1219,7 +1219,7 @@ func TestSetupWizardSeedsGiftVoucherItemInShopLanguage(t *testing.T) {
 		t.Run(c.country, func(t *testing.T) {
 			mux, _, d := newFullAuthDeps(t)
 			rec := postForm(mux, "/api/setup", url.Values{
-				"pin": {"2468"}, "pin_confirm": {"2468"}, "store_name": {"Test Shop"}, "till_name": {"Till 1"},
+				"pin": {"2468"}, "pin_confirm": {"2468"}, "store_name": {"Test Shop"}, "till_name": {"Till 1"}, "city": {"Leeds"},
 				"country": {c.country}, "currency": {c.currency}, "tax_rate_pct": {c.rate},
 			}, nil)
 			if rec.Code != http.StatusSeeOther {
@@ -1233,7 +1233,7 @@ func TestSetupWizardSeedsGiftVoucherItemInShopLanguage(t *testing.T) {
 	t.Run("a refused submission seeds nothing", func(t *testing.T) {
 		mux, _, d := newFullAuthDeps(t)
 		rec := postForm(mux, "/api/setup", url.Values{
-			"pin": {"2468"}, "pin_confirm": {"1357"}, "store_name": {"Test Shop"}, "till_name": {"Till 1"},
+			"pin": {"2468"}, "pin_confirm": {"1357"}, "store_name": {"Test Shop"}, "till_name": {"Till 1"}, "city": {"Leeds"},
 			"country": {"GB"}, "currency": {"GBP"}, "tax_rate_pct": {"20"},
 		}, nil)
 		if rec.Code != http.StatusOK {
@@ -1265,7 +1265,7 @@ func TestSetupWizardShopNameLimitMatchesConfig(t *testing.T) {
 			rec := postForm(mux, "/api/setup", url.Values{
 				"pin": {"2468"}, "pin_confirm": {"2468"},
 				"country": {"GB"}, "currency": {"GBP"}, "tax_rate_pct": {"20"},
-				"store_name": {tc.store}, "till_name": {"Front"},
+				"store_name": {tc.store}, "till_name": {"Front"}, "city": {"Leeds"},
 			}, nil)
 			fb, _ := svc.NeedsFirstBoot(t.Context())
 			sn, _, _ := d.Settings.Get(t.Context(), "store.name")
@@ -1400,7 +1400,7 @@ func TestSetupWizardSaveFailureRendersWizardBannerOnStep7ForEveryPersistPath(t *
 		f := url.Values{
 			"pin": {"482913"}, "pin_confirm": {"482913"},
 			"country": {"GB"}, "currency": {"GBP"}, "tax_rate_pct": {"20"},
-			"store_name": {"Corner Shop"}, "till_name": {"Till 1"},
+			"store_name": {"Corner Shop"}, "till_name": {"Till 1"}, "city": {"Leeds"},
 			"shop_type": {setupShopTypes[0]},
 		}
 		for k, v := range extra {

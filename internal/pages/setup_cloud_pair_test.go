@@ -285,7 +285,7 @@ func finalCloudPost(mux *http.ServeMux, nonce string, mut func(url.Values)) *htt
 	form := url.Values{
 		"pin": {"2468"}, "pin_confirm": {"2468"}, "cloud_paired": {"1"}, "setup_nonce": {nonce},
 		// tampered values the server must ignore on the cloud path:
-		"country": {"GB"}, "currency": {"GBP"}, "tax_rate_pct": {"20"}, "store_name": {"Attacker Shop"}, "till_name": {"Till 1"},
+		"country": {"GB"}, "currency": {"GBP"}, "tax_rate_pct": {"20"}, "store_name": {"Attacker Shop"}, "till_name": {"Till 1"}, "city": {"Leeds"},
 		"currency_touched": {"1"},
 	}
 	if mut != nil {

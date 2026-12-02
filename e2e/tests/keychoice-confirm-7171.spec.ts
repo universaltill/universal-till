@@ -75,7 +75,7 @@ function bootTill(port: number, cloudPort: number) {
 async function signIn(context: import('@playwright/test').BrowserContext, base: string) {
   const res = await fetch(`${base}/api/auth/setup`, {
     method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ pin: PIN, pin_confirm: PIN, store_name: 'E2E Shop', till_name: 'E2E Till' }),
+    body: new URLSearchParams({ pin: PIN, pin_confirm: PIN, store_name: 'E2E Shop', till_name: 'E2E Till', city: 'Leeds' }),
   });
   const c = res.headers.getSetCookie().find((h) => h.startsWith('ut_session='));
   expect(c, `first boot ${res.status}`).toBeTruthy();
