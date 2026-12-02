@@ -297,6 +297,7 @@ func applyCloudUserDirective(ctx context.Context, d *common.Deps, keys *directiv
 	if err := tx.Commit(); err != nil {
 		return "", err
 	}
+	d.NudgeUserChange(ctx) // after the commit only (ut-docs#2758)
 	logging.L().Infof("cloudsync: %s applied to user %s (%s)", u.Type, u.UserID, strings.Join(changed, ","))
 	return result, nil
 }
