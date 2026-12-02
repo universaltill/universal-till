@@ -123,7 +123,15 @@ read it stays `captured` and the next boot decides), and warns
 `asked`/`unknown` tap leg whose `payment_attempts` row is already decided
 (`resolved_not_charged`, `cancelled`, `declined`, or `approved` with reason
 `charged_no_sale`): that leg gets `warned` and `resolved` (reason `attempt_settled`) in
-one transaction and is not listed (ut-docs#7027). An `asked`/`unknown` tap leg whose attempt is `approved` with any other
+one transaction and is not listed (ut-docs#7027). This boot close is the fallback: a live check or settle that decides a tap
+attempt (`/pay/tap/check` not paid, `/manager/pay/tap/resolve` `not_charged` with the
+broker or as an override, and `.../attention/resolve`) appends `resolved` with reason
+`attempt_settled_live` to the key's `unknown`/`asked` leg at once, under
+`tapLegInFlight`, after re-reading the attempt with the same decided test; there is
+no `warned` row, nothing is sent, and a failed write is logged and left to boot. It is
+skipped for a key a self-order or table-QR basket still holds locked (that basket's
+retry re-asks the same request id; boot closes it) and never applies to a `refund:`
+key; approving a payment does not close the leg (ut-docs#7390). An `asked`/`unknown` tap leg whose attempt is `approved` with any other
 reason (a late broker approval or a manager's override) is appended `warned` with
 reason `tap_approved_no_sale` (never on a `reversing` or captured leg) and listed
 as charged, no sale, with no refund or broker call (ut-docs#7391). A captured tap leg whose
@@ -238,7 +246,8 @@ except a retry of the register's own locked leg. A manager (permission
 key with `POST /api/pay/attempts/attention/resolve` (`decision`
 `not_charged` | `charged_refund_at_provider`, fresh PIN, broker asked first,
 audited as `tap_resolve` with `context: needs_attention`; success also appends
-`resolved` to the key's `warned`/`reverse_failed` journal leg and the answer
+`resolved` to the key's `warned`/`reverse_failed` journal leg (or `resolved` with
+`attempt_settled_live` to an `unknown`/`asked` one, ut-docs#7390) and the answer
 gains `leg_resolved`, a journal failure being logged and leaving the leg listed
 without undoing the settle, ut-docs#7025). A key whose journal leg is
 `warned` / `tap_charged_no_sale` or `tap_approved_no_sale` (ut-docs#7391) is
