@@ -328,6 +328,18 @@ func registerTapAttention(mux *http.ServeMux, d *common.Deps) {
 		if legErr == nil && legFound {
 			extra["leg_state"] = cur.State
 		}
+		if legErr == nil && legFound && isChargedNoSaleLeg(cur) {
+			// ut-docs#126: the same no-broker rules as the settings card (#7028).
+			cn := settleChargedNoSale(r, d, elev, cur, decision, "api", "")
+			if cn.Status != 0 {
+				fail(cn.Status, cn.Code, cn.MsgKey)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
+				"key": key, "state": cn.AttemptState, "outcome": "charged_no_sale", "broker_status": "", "leg_resolved": !cn.JournalFailed,
+			}, "error": nil})
+			return
+		}
 		res := settleAttentionAttempt(r, d, elev, key, decision, reason, extra)
 		if res.Status != 0 {
 			fail(res.Status, res.Code, res.MsgKey)

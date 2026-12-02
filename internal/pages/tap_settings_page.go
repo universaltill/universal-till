@@ -123,8 +123,10 @@ type tapSettingsView struct {
 	NoticeDetail string
 	DoneNotice   bool // the last Setup finished
 	AlreadyMsg   bool
-	StoreBuild   bool
-	Connect      tapConnect
+	// FocusTitle marks the title for focus: set only on the grant's 200 (ut-docs#126).
+	FocusTitle bool
+	StoreBuild bool
+	Connect    tapConnect
 }
 
 // tapSetupRun is the one Setup in flight (or the last one that finished).
@@ -634,6 +636,8 @@ func registerTapSettings(mux *http.ServeMux, d *common.Deps) {
 		}
 		plugins.SharedBus(d.Db).BumpGeneration()
 		c.audit(settingsActorID(r), "tap_to_pay.permissions_granted", map[string]any{"plugin_id": pluginID, "permissions": tapGrantPermissions})
-		c.renderBody(w, r, http.StatusOK, c.build(r.Context(), false, canPerform(d, r, "plugin_management")))
+		v := c.build(r.Context(), false, canPerform(d, r, "plugin_management"))
+		v.FocusTitle = true
+		c.renderBody(w, r, http.StatusOK, v)
 	})
 }

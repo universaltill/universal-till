@@ -78,7 +78,7 @@ class DevicepayBridgeCore(
     fun setup(provider: String?): String {
         if (provider != DevicepayCodec.PROVIDER) return DevicepayCodec.setup("unsupported_provider")
         val cell = ResultCell<String>()
-        main.post { engine.setup { cell.set(DevicepayCodec.setup(it)) } }
+        main.post { engine.setupDetailed { r, d -> cell.set(DevicepayCodec.setup(r, d)) } }
         return cell.await(setupBackstopMs) ?: DevicepayCodec.setup("timeout")
     }
 
