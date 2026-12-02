@@ -1015,3 +1015,179 @@ func TestUsersPage_BusinessRuleRefusal_IsHtmxSwappable(t *testing.T) {
 		assertSwappableRefusal(t, "role invalid", rec)
 	})
 }
+
+// usersRowTag returns the opening <tr ...> tag of the user row with the
+// given id, or "" when the page renders no such row.
+func usersRowTag(body, id string) string {
+	i := strings.Index(body, `<tr class="user-row" data-id="`+id+`"`)
+	if i < 0 {
+		return ""
+	}
+	return body[i : i+strings.Index(body[i:], ">")+1]
+}
+
+// ut-docs#7495: the users screen follows the list/edit dialog standard. The
+// dialog lives INSIDE the refresh region (the screen answers 200 +
+// X-UT-Response, not HX-Redirect), every form targets the dialog's own
+// message region, and the PIN hash never reaches the page.
+func TestUsersPage_RendersListHeaderAndRecordDialog(t *testing.T) {
+	mux, dp, _ := newUsersTestDeps(t)
+	insertTestUserWithPIN(t, dp.Db, "u-cash", "cash1", "Cash One", "cashier", "SECRETHASH-XYZ")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, auth.WithUser(httptest.NewRequest(http.MethodGet, "/users", nil), auth.User{ID: "m1", Role: "manager"}))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /users: %d", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{
+		`id="users-search"`, `data-list-filter="#users-table .user-row"`, `id="users-new"`,
+		`data-record-dialog-open="user-dialog"`, `id="users-region"`, `data-ut-refresh="#users-region"`,
+		`<dialog id="user-dialog"`, `data-record-form="user-form"`, `id="user-form"`,
+		`name="username"`, `name="display_name"`, `name="role"`, `data-user-op="pin"`,
+		`data-user-op="role"`, `data-user-op="active"`,
+		`hx-target="#user-dialog-msg"`, `data-record-save-create-only`, `id="users-no-results"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page missing %q", want)
+		}
+	}
+	for _, gone := range []string{`id="new-user-msg"`, `id="user-msg-`, `class="users-inline"`, `class="card users-form"`, "SECRETHASH-XYZ", "pin_hash"} {
+		if strings.Contains(body, gone) {
+			t.Errorf("page must not contain %q", gone)
+		}
+	}
+	// The dialog sits inside the refresh region so a successful write
+	// replaces the list and closes the dialog in one swap.
+	region := body[strings.Index(body, `id="users-region"`):]
+	if !strings.Contains(region[:strings.Index(region, `<dialog id="user-dialog"`)+1], `id="users-table"`) {
+		t.Error("list must be inside #users-region before the dialog")
+	}
+	if strings.Index(body, `id="users-search"`) > strings.Index(body, `id="users-region"`) {
+		t.Error("list_header must stay outside the refresh region so the search text survives")
+	}
+}
+
+// The per-row control matrix of the old inline forms is now carried by the
+// row's flags; they must equal what the old template decided per actor.
+func TestUsersPage_RowFlagsMatchActorMatrix(t *testing.T) {
+	mux, dp, _ := newUsersTestDeps(t)
+	insertTestUserWithPIN(t, dp.Db, "r-cash", "rcash", "R Cash", "cashier", "h")
+	insertTestUserWithPIN(t, dp.Db, "r-mgr", "rmgr", "R Mgr", "manager", "h")
+	insertTestUserWithPIN(t, dp.Db, "r-adm", "radm", "R Adm", "admin", "h")
+	insertTestUserWithPIN(t, dp.Db, "r-sup", "rsup", "R Sup", "super_admin", "h")
+
+	// canedit canrole canpromote per target, per actor role.
+	type flags struct{ edit, role, promote string }
+	want := map[string]map[string]flags{
+		"manager": {
+			"r-cash": {"1", "0", "0"}, "r-mgr": {"0", "0", "0"}, "r-adm": {"0", "0", "0"},
+			"r-sup": {"0", "0", "0"}, "kiosk": {"1", "0", "0"},
+		},
+		"admin": {
+			"r-cash": {"1", "1", "0"}, "r-mgr": {"1", "1", "0"}, "r-adm": {"1", "1", "0"},
+			"r-sup": {"1", "0", "0"}, "kiosk": {"1", "0", "0"},
+		},
+		"super_admin": {
+			"r-cash": {"1", "1", "1"}, "r-mgr": {"1", "1", "1"}, "r-adm": {"1", "1", "1"},
+			"r-sup": {"1", "1", "0"}, "kiosk": {"1", "0", "0"},
+		},
+	}
+	for actor, rows := range want {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, auth.WithUser(httptest.NewRequest(http.MethodGet, "/users", nil), auth.User{ID: "act-" + actor, Role: actor}))
+		body := rec.Body.String()
+		for id, f := range rows {
+			tag := usersRowTag(body, id)
+			if tag == "" {
+				t.Errorf("%s: no row for %s", actor, id)
+				continue
+			}
+			openable := f.edit == "1" || f.promote == "1"
+			if got := strings.Contains(tag, `data-record-open="user-dialog"`); got != openable {
+				t.Errorf("%s/%s: data-record-open present=%v, want %v: %s", actor, id, got, openable, tag)
+			}
+			if !openable {
+				continue
+			}
+			for name, v := range map[string]string{"canedit": f.edit, "canrole": f.role, "canpromote": f.promote} {
+				if !strings.Contains(tag, `data-field-`+name+`="`+v+`"`) {
+					t.Errorf("%s/%s: want data-field-%s=%q: %s", actor, id, name, v, tag)
+				}
+			}
+		}
+	}
+}
+
+// ut-docs#7495: the elevation hint (and the prompt's retry) now lands in the
+// dialog's message region at all four write sites.
+func TestUsersPage_ElevationPromptTargetsDialogMsg(t *testing.T) {
+	mux, dp, svc := newUsersTestDeps(t)
+	_, blockedID := newUsersElevationPrincipals(t, svc, "manager", "mgr-tgt", "blocked-tgt", "135790")
+	insertTestUser(t, dp.Db, "tgt-1", "tgt-1", "Tgt One", "cashier")
+	blocked := &auth.User{ID: blockedID, Role: "cashier"}
+	for path, form := range map[string]url.Values{
+		"/api/users":              {"username": {"nu"}, "display_name": {"New U"}, "role": {"cashier"}},
+		"/api/users/tgt-1/pin":    {"pin": {"2468"}},
+		"/api/users/tgt-1/role":   {"role": {"manager"}},
+		"/api/users/tgt-1/active": {"active": {"0"}},
+	} {
+		rec := postForm(mux, path, form, blocked)
+		b := rec.Body.String()
+		if !strings.Contains(b, "elevation-dialog") {
+			t.Fatalf("%s: want the elevation prompt: %s", path, b)
+		}
+		if !strings.Contains(b, `hx-target="#user-dialog-msg"`) {
+			t.Errorf("%s: prompt retry must target #user-dialog-msg: %s", path, b)
+		}
+		if strings.Contains(b, "#user-msg-") || strings.Contains(b, "#new-user-msg") {
+			t.Errorf("%s: stale per-row target in the prompt", path)
+		}
+	}
+}
+
+// ut-docs#7495 (CI locale-render-audit, German): the seeded 'kiosk' service
+// user carries the English display_name 'Self-order kiosk' (001_init.sql). The
+// row's name button is a line of its own in the rendered text, so the raw
+// DisplayName leaked English into every non-English locale. The row, its
+// data-user-label (copied into the dialog title) must use the translated name.
+func TestUsersPage_KioskRowNameIsTranslated(t *testing.T) {
+	mux, _, _ := newUsersTestDeps(t)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, auth.WithUser(httptest.NewRequest(http.MethodGet, "/users?lang=tr", nil), auth.User{ID: "m1", Role: "manager"}))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /users?lang=tr: %d", rec.Code)
+	}
+	body := rec.Body.String()
+	row := body[strings.Index(body, `<tr class="user-row" data-id="kiosk"`):]
+	row = row[:strings.Index(row, "</tr>")]
+	if strings.Contains(row, "Self-order kiosk") {
+		t.Errorf("kiosk row leaks the English display name:\n%s", row)
+	}
+	if !strings.Contains(row, `data-user-label="Self-servis kiosk (kiosk)"`) || !strings.Contains(row, ">Self-servis kiosk<") && !strings.Contains(row, "Self-servis kiosk</td>") {
+		t.Errorf("kiosk row must show the translated name in label and text:\n%s", row)
+	}
+}
+
+// ut-docs#7495 review: the elevation prompt for the kiosk row (set PIN,
+// (de)activate) names the target too, so it must show the same translated
+// name as the row, not the seeded English display_name.
+func TestUsersPage_KioskElevationSummaryIsTranslated(t *testing.T) {
+	mux, _, svc := newUsersTestDeps(t)
+	_, blockedID := newUsersElevationPrincipals(t, svc, "manager", "mgr-kiosk", "blocked-kiosk", "334455")
+	for _, c := range []struct {
+		path string
+		form url.Values
+	}{
+		{"/api/users/kiosk/pin?lang=tr", url.Values{"pin": {"135791"}}},
+		{"/api/users/kiosk/active?lang=tr", url.Values{"active": {"0"}}},
+	} {
+		rec := postForm(mux, c.path, c.form, &auth.User{ID: blockedID, Role: "cashier"})
+		body := rec.Body.String()
+		if rec.Code != http.StatusOK || !strings.Contains(body, "elevation-dialog") {
+			t.Fatalf("%s = %d, want the elevation prompt: %s", c.path, rec.Code, body)
+		}
+		if strings.Contains(body, "Self-order kiosk") || !strings.Contains(body, "Self-servis kiosk") {
+			t.Errorf("%s: elevation summary must name the kiosk in Turkish (Self-servis kiosk), got:\n%s", c.path, body)
+		}
+	}
+}

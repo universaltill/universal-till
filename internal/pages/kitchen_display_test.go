@@ -161,7 +161,7 @@ func TestKitchenDisplayFragment_ListsOnlyThisStationsOrders(t *testing.T) {
 	if !strings.Contains(body, `hx-post="/api/orders/R-steak/status"`) {
 		t.Fatalf("rows must carry the shared one-tap buttons, got %q", body)
 	}
-	if !strings.Contains(body, `hx-get="/ui/kitchen-display/`+grill+`"`) || !strings.Contains(body, `hx-trigger="every 15s, orders-push from:body"`) {
+	if !strings.Contains(body, `hx-get="/ui/kitchen-display/`+grill+`"`) || !strings.Contains(body, `hx-trigger="every 15s, orders-push from:body, delivery-changed from:body"`) {
 		t.Fatalf("fragment root must re-arm the poll and SSE nudge on its own URL, got %q", body)
 	}
 	if !strings.Contains(body, `<a href="/journal/R-steak">`) {

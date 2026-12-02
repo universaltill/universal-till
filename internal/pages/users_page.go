@@ -132,6 +132,9 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			HasPIN    bool
 			CanEdit   bool
 			RoleLabel string
+			// ShownName is what the row displays: the seeded 'kiosk' service
+			// user's stored display_name is English, so it is translated.
+			ShownName string
 		}
 		rows := make([]row, 0, len(users))
 		for _, u := range users {
@@ -139,7 +142,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 				continue // service identity / payout-only worker, not an operator
 			}
 			rows = append(rows, row{UserRow: u, HasPIN: u.PinHash != "", CanEdit: canManage(actor, u),
-				RoleLabel: userRoleLabel(locale, u.Role, customRoles)})
+				RoleLabel: userRoleLabel(locale, u.Role, customRoles), ShownName: userShownName(locale, u)})
 		}
 		httpx.Render("ui/pages/users.html", map[string]any{
 			"title":       httpx.T(locale, "page.title.users"),
@@ -165,6 +168,29 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		renderUsers(w, r, actor, httpx.QueryErrKey(r))
 	})
 
+	// The per-till switch for the user-change nudge and the pull-time session
+	// revoke (ut-docs#2758, ADR-0115 §3 amendment), default off. Manager-gated
+	// like the rest of Settings; a security behaviour, so a human click only
+	// (tier sensitive, not remote-writable).
+	mux.HandleFunc("POST /api/settings/user-change-nudge", func(w http.ResponseWriter, r *http.Request) {
+		if !canPerform(d, r, "settings") {
+			common.LocalizedError(w, r, http.StatusForbidden, "common.error.manager_or_admin_required")
+			return
+		}
+		_ = r.ParseForm()
+		on := r.Form.Get("enabled") == "on" || r.Form.Get("enabled") == "1"
+		val := "false"
+		if on {
+			val = "true"
+		}
+		if err := data.NewSettingsRepo(d.Db).SetMany(r.Context(), map[string]string{common.KeyUserChangeNudge: val}); err != nil {
+			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "settings.error.save_failed", "settings_user_change_nudge", err)
+			return
+		}
+		settingsAudit(r, posRepo, elevationCheck{ActorID: settingsActorID(r)}, "settings", common.KeyUserChangeNudge, "user_change_nudge_changed", map[string]any{"enabled": on})
+		w.WriteHeader(http.StatusNoContent)
+	})
+
 	mux.HandleFunc("POST /api/users", func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		username, display, role := r.PostFormValue("username"), r.PostFormValue("display_name"), r.PostFormValue("role")
@@ -188,7 +214,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		elev := checkOrElevate(d, r, "user_management", r.PostFormValue("override_pin"))
 		if elev.Outcome == needsElevation {
 			locale := httpx.ResolveLocale(w, r)
-			renderElevationPrompt(w, r, "/api/users", "#new-user-msg",
+			renderElevationPrompt(w, r, "/api/users", "#user-dialog-msg",
 				fmt.Sprintf(httpx.T(locale, "elevation.summary.user_create"), display, userRoleLabel(locale, role, customRolesForLabels(r.Context(), repo, role))),
 				[]elevationHiddenField{
 					{Name: "username", Value: username},
@@ -236,6 +262,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 				respondUserSyncError(w, r, err)
 				return
 			}
+			d.NudgeUserChange(r.Context())
 			if elev.Outcome == elevated {
 				auditElevated(r, actorID, elev.ActorID, u.ID, "user_create")
 				usersRespondOK(w, r, "elevation.approved")
@@ -258,6 +285,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			usersRespondError(w, r, "users.error.create")
 			return
 		}
+		d.NudgeUserChange(r.Context())
 		if elev.Outcome == elevated {
 			auditElevated(r, actorID, elev.ActorID, id, "user_create")
 			usersRespondOK(w, r, "elevation.approved")
@@ -291,8 +319,8 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		elev := checkOrElevate(d, r, "user_management", r.PostFormValue("override_pin"))
 		if elev.Outcome == needsElevation {
 			locale := httpx.ResolveLocale(w, r)
-			renderElevationPrompt(w, r, r.URL.Path, "#user-msg-"+target.ID,
-				fmt.Sprintf(httpx.T(locale, "elevation.summary.user_pin_set"), target.DisplayName),
+			renderElevationPrompt(w, r, r.URL.Path, "#user-dialog-msg",
+				fmt.Sprintf(httpx.T(locale, "elevation.summary.user_pin_set"), userShownName(locale, target)),
 				[]elevationHiddenField{{Name: "pin", Value: pin}}, elev)
 			return
 		}
@@ -340,6 +368,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		}
 		// A changed credential invalidates existing sessions.
 		_ = repo.RevokeUserSessions(r.Context(), target.ID)
+		d.NudgeUserChange(r.Context())
 		if elev.Outcome == elevated {
 			auditElevated(r, actorID, elev.ActorID, target.ID, "user_pin_set")
 			usersRespondOK(w, r, "elevation.approved")
@@ -368,8 +397,8 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			if activate {
 				summaryKey = "elevation.summary.user_activate"
 			}
-			renderElevationPrompt(w, r, r.URL.Path, "#user-msg-"+target.ID,
-				fmt.Sprintf(httpx.T(locale, summaryKey), target.DisplayName),
+			renderElevationPrompt(w, r, r.URL.Path, "#user-dialog-msg",
+				fmt.Sprintf(httpx.T(locale, summaryKey), userShownName(locale, target)),
 				[]elevationHiddenField{{Name: "active", Value: activateRaw}}, elev)
 			return
 		}
@@ -402,6 +431,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		if !activate {
 			_ = repo.RevokeUserSessions(r.Context(), target.ID)
 		}
+		d.NudgeUserChange(r.Context())
 		action := "user_deactivate"
 		if activate {
 			action = "user_activate"
@@ -474,6 +504,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 				logging.L().Errorf("promote user %s: local audit write after main-till write-through: %v", target.ID, err)
 			}
 			_ = repo.RevokeUserSessions(r.Context(), target.ID)
+			d.NudgeUserChange(r.Context())
 			http.Redirect(w, r, "/users", http.StatusSeeOther)
 			return
 		}
@@ -507,6 +538,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		// already follow, so the new role takes effect on next login
 		// rather than silently applying mid-session.
 		_ = repo.RevokeUserSessions(r.Context(), target.ID)
+		d.NudgeUserChange(r.Context())
 		http.Redirect(w, r, "/users", http.StatusSeeOther)
 	})
 
@@ -563,7 +595,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		if elev.Outcome == needsElevation {
 			locale := httpx.ResolveLocale(w, r)
 			custom := customRolesForLabels(r.Context(), repo, target.Role, newRole)
-			renderElevationPrompt(w, r, r.URL.Path, "#user-msg-"+target.ID,
+			renderElevationPrompt(w, r, r.URL.Path, "#user-dialog-msg",
 				fmt.Sprintf(httpx.T(locale, "elevation.summary.user_role_change"), target.DisplayName,
 					userRoleLabel(locale, target.Role, custom), userRoleLabel(locale, newRole, custom)),
 				[]elevationHiddenField{{Name: "role", Value: newRole}}, elev)
@@ -632,6 +664,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 				logging.L().Errorf("role change %s->%s for user %s: local audit write after main-till write-through: %v", target.Role, newRole, target.ID, auditErr)
 			}
 			_ = repo.RevokeUserSessions(r.Context(), target.ID)
+			d.NudgeUserChange(r.Context())
 			if elev.Outcome == elevated {
 				usersRespondOK(w, r, "elevation.approved")
 				return
@@ -682,6 +715,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		// Same "a changed privilege boundary invalidates sessions"
 		// convention as promote-super-admin/deactivate.
 		_ = repo.RevokeUserSessions(r.Context(), target.ID)
+		d.NudgeUserChange(r.Context())
 		if elev.Outcome == elevated {
 			usersRespondOK(w, r, "elevation.approved")
 			return
@@ -776,4 +810,15 @@ func usersRespondOK(w http.ResponseWriter, r *http.Request, key string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("X-UT-Response", "ok")
 	fmt.Fprintf(w, `<span>✓ %s</span>`, httpx.T(locale, key))
+}
+
+// userShownName is the name the users page shows for u: the seeded 'kiosk'
+// service user's stored display_name is English (001_init.sql) and cannot be
+// renamed (cloud directives skip built-in users), so it is translated; every
+// other user shows its own display_name (ut-docs#7495).
+func userShownName(locale string, u data.UserRow) string {
+	if u.ID == "kiosk" {
+		return httpx.T(locale, "settings.display.mode_self_order")
+	}
+	return u.DisplayName
 }

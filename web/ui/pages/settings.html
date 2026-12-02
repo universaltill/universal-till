@@ -103,8 +103,10 @@
          the texts the script shows for them ride on the list. No template =
          none of these attributes, byte-identical to before. */}}
     <ul id="settings-nav-index" hidden aria-hidden="true"{{ if .settingsTmpl.Active }} data-tag-recommended="{{ .settingsTmpl.TagRec }}" data-tag-tucked="{{ .settingsTmpl.TagTucked }}" data-chip="{{ .settingsTmpl.ChipText }}" data-intro="{{ .settingsTmpl.TagIntro }}"{{ end }}>
-      {{ range .settingsNav }}<li data-key="{{ .Key }}"{{ if .Group }} data-group="{{ .Group }}"{{ end }} data-cat="{{ .Cat }}"{{ if .Sub }} data-sub="1"{{ end }}{{ if .Badge }} data-badge="{{ .Badge }}"{{ end }}{{ if .Tag }} data-tag="{{ .Tag }}"{{ end }}{{ if .HomeCat }} data-home="{{ .HomeCat }}"{{ end }}>{{ .Label }}</li>{{ end }}
+      {{ range .settingsNav }}<li data-key="{{ .Key }}"{{ if .Group }} data-group="{{ .Group }}"{{ end }} data-cat="{{ .Cat }}"{{ if .Sub }} data-sub="1"{{ end }}{{ if .Badge }} data-badge="{{ .Badge }}"{{ end }}{{ if .Tag }} data-tag="{{ .Tag }}"{{ end }}{{ if .HomeCat }} data-home="{{ .HomeCat }}"{{ end }}{{ if .Icon }} data-icon="{{ .Icon }}"{{ end }}>{{ .Label }}</li>{{ end }}
     </ul>
+    {{/* ut-docs#7646: the drawn tree-row icons, cloned by the script below. */}}
+    <template id="settings-tree-icons">{{ range .settingsNavIcons }}{{ . }}{{ end }}</template>
     {{ if .settingsTmpl.Active }}
     <p class="settings-more-hint muted" id="settings-more-hint" data-testid="settings-more-hint" hidden>{{ .settingsTmpl.MissingText }} <a class="settings-more-hint-link" href="#cat-advanced">{{ .settingsTmpl.MissingLink }}</a></p>
     {{ end }}
@@ -1501,7 +1503,7 @@
      elevation-wired sub-features actually has something to show". -->
 {{ if or .isManager (gt .sampleCount 0) .pendingBasePlugins }}
 <div class="card" id="settings-data">
-  <h2>🧹 {{ T "settings.data.title" }} {{ helpLink "data-management" }}</h2>
+  <h2>{{ T "settings.data.title" }} {{ helpLink "data-management" }}</h2>
   <!-- ut-docs#867: the elevation-wired actions in this card
        (remove-demo-catalogue, dismiss-pending-base-plugin) render
        unconditionally, each behind its
@@ -1972,7 +1974,9 @@
   var entryKey = document.getElementById('export-entry-key');
   var T = {
     pickDatesRequired: "{{ T "settings.data.export.pick_dates_required" }}",
-    downloaded: "{{ T "settings.data.export.downloaded" }}"
+    downloaded: "{{ T "settings.data.export.downloaded" }}",
+    unavailableHere: "{{ T "common.export.unavailable_here" }}",
+    shareFailed: "{{ T "common.export.share_failed" }}"
   };
   btn.addEventListener('click', function () {
     if (!from.value || !to.value) { renderNotice(msg, 'error', T.pickDatesRequired); return; }
@@ -1994,13 +1998,15 @@
       if (cd.indexOf('attachment') !== -1) {
         var m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/.exec(cd);
         var filename = m ? m[1] : 'export.bin';
+        // ut-docs#7446: UT.saveFile starts the download, or hands the file to
+        // the iOS share sheet; the button stays busy until it resolves.
         return r.blob().then(function (blob) {
-          btn.disabled = false; renderNotice(msg, 'success', T.downloaded + ' ' + filename);
-          var url = URL.createObjectURL(blob);
-          var a = document.createElement('a');
-          a.href = url; a.download = filename;
-          document.body.appendChild(a); a.click(); a.remove();
-          URL.revokeObjectURL(url);
+          return UT.saveFile(blob, filename).then(function (res) {
+            btn.disabled = false;
+            if (res === 'saved') renderNotice(msg, 'success', T.downloaded + ' ' + filename);
+            else if (res === 'shared') msg.textContent = '';
+            else renderNotice(msg, 'error', res === 'unavailable' ? T.unavailableHere : T.shareFailed);
+          });
         });
       }
       return r.json().catch(function () { return {}; }).then(function (j) {
@@ -2013,7 +2019,7 @@
 </script>
 {{ end }}
 <div class="card" id="settings-retention">
-  <h2>🗄️ {{ T "settings.retention.title" }} {{ helpLink "reports" }}</h2>
+  <h2>{{ T "settings.retention.title" }} {{ helpLink "reports" }}</h2>
   <p class="muted">{{ T "settings.retention.help" }}</p>
   <!-- ut-docs#867: the mode form is elevation-wired and renders for every
        session; the coverage summary and the export block below stay
@@ -2115,7 +2121,9 @@
   var format = document.getElementById('retention-export-format');
   var T = {
     pickDatesRequired: "{{ T "settings.retention.export_pick_dates_required" }}",
-    downloaded: "{{ T "settings.retention.export_downloaded" }}"
+    downloaded: "{{ T "settings.retention.export_downloaded" }}",
+    unavailableHere: "{{ T "common.export.unavailable_here" }}",
+    shareFailed: "{{ T "common.export.share_failed" }}"
   };
   btn.addEventListener('click', function () {
     if (!from.value || !to.value) { renderNotice(msg, 'error', T.pickDatesRequired); return; }
@@ -2140,12 +2148,12 @@
           var m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/.exec(cd);
           var filename = m ? m[1] : 'report-archive.bin';
           return r.blob().then(function (blob) {
-            btn.disabled = false; renderNotice(msg, 'success', T.downloaded + ' ' + filename);
-            var url = URL.createObjectURL(blob);
-            var a = document.createElement('a');
-            a.href = url; a.download = filename;
-            document.body.appendChild(a); a.click(); a.remove();
-            URL.revokeObjectURL(url);
+            return UT.saveFile(blob, filename).then(function (res) {
+              btn.disabled = false;
+              if (res === 'saved') renderNotice(msg, 'success', T.downloaded + ' ' + filename);
+              else if (res === 'shared') msg.textContent = '';
+              else renderNotice(msg, 'error', res === 'unavailable' ? T.unavailableHere : T.shareFailed);
+            });
           });
         }
         return r.text().then(function (t) {
@@ -2434,7 +2442,7 @@
      renders for every session (server-side checkOrElevate is the real
      gate). -->
 <div class="card" id="settings-invoice">
-  <h2>🧾 {{ T "settings.invoice.title" }}</h2>
+  <h2>{{ T "settings.invoice.title" }}</h2>
   <p class="muted">{{ T "settings.invoice.help" }}</p>
   <!-- ut-docs#794 review finding: same Content-Type reload guard as the
        report-retention form above — the elevation prompt is itself a 2xx
@@ -2501,6 +2509,20 @@
   </div>
 </div>
 {{ end }}
+<!-- ut-docs#2758 (ADR-0115 §3 amendment): signs a user out on an additional
+     till soon after their PIN, role or active state changed on the main till.
+     Off by default; a missed message never loses the change (the next pull
+     applies it). -->
+<div class="card" id="settings-user-sync">
+  <h2>{{ T "settings.user_sync.title" }} {{ helpLink "users" }}</h2>
+  <p class="muted">{{ T "settings.user_sync.help" }}</p>
+  <form hx-post="/api/settings/user-change-nudge" hx-swap="none" data-after-request="ok reload:settings-user-sync; fail save-error:settings-save-error">
+    <label><input type="checkbox" name="enabled" data-testid="user-change-nudge-enabled" {{ if eq (index .settingsMap "sync.user_change_nudge") "true" }}checked{{ end }}> {{ T "settings.user_sync.enable" }}</label>
+    <div class="set-gap-s">
+      <button class="btn" type="submit">{{ T "settings.user_sync.save" }}</button>
+    </div>
+  </form>
+</div>
 {{/* ut-docs#7173: Kiosk = the two kiosk cards as one section (self-order kiosk). Each part keeps
      its old id as an anchor (#settings-kiosk-idle-reset, #settings-kiosk-payment-mode), its
      form, endpoint, lock region and message span. ut-docs#867: both are
@@ -2908,7 +2930,8 @@
         sub: li.getAttribute('data-sub') === '1',
         badge: li.getAttribute('data-badge') || '',
         tag: li.getAttribute('data-tag') || '',
-        home: li.getAttribute('data-home') || ''
+        home: li.getAttribute('data-home') || '',
+        icon: li.getAttribute('data-icon') || ''
       });
     });
   }
@@ -2937,7 +2960,21 @@
     a.href = '#' + card.id;
     a.className = 'settings-tree-link';
     a.setAttribute('data-section', card.id);
-    a.textContent = row.label;
+    // ut-docs#7646: a drawn line icon (cloned from the server's sprite,
+    // aria-hidden, no text) before the label; textContent stays the label.
+    var iconTpl = document.getElementById('settings-tree-icons');
+    var iconSrc = iconTpl && iconTpl.content && (iconTpl.content.querySelector('svg[data-icon="' + row.icon + '"]') || iconTpl.content.querySelector('svg[data-icon="puzzle"]'));
+    if (iconSrc) {
+      var ico = document.createElement('span');
+      ico.className = 'settings-tree-ico';
+      ico.setAttribute('aria-hidden', 'true');
+      ico.appendChild(iconSrc.cloneNode(true));
+      a.appendChild(ico);
+    }
+    var lbl = document.createElement('span');
+    lbl.className = 'settings-tree-label';
+    lbl.textContent = row.label;
+    a.appendChild(lbl);
     // ut-docs#7173: a count tag (Old entries): the digit is decoration, the
     // words after it are what a screen reader hears. tills-tree.js keeps it
     // in step after a removal.
@@ -3129,6 +3166,34 @@
     if (t && (t.id === 'backup-cloud-slot' || (t.closest && t.closest('#backup-cloud-slot')))) scrollToKeyAsk();
   });
 
+  // ut-docs#7449 (ADR-0122 §4): while display.effects_zoom_extended is on, a
+  // tap on a tree item grows #settings-panel, and a tap on a category tile
+  // grows #settings-shell, from the tapped element (app.js's one zoomPane,
+  // origin recorded on pointerdown). Search typing, the initial load, hash
+  // restore, the back links and browser Back never zoom. A tile is a hash
+  // link, so its zoom runs from the hashchange it causes: the tap stamps
+  // zoomArmed, and a stamp older than 1 s is stale. Off (the default): the
+  // gate below is false and nothing else here runs.
+  var zoomArmed = 0;
+  function zoomGrow(elId) {
+    try {
+      if (!window.UT || !UT.zoomExtOn || !UT.zoomExtOn() || !UT.zoomPane) return;
+      UT.finishZooms();
+      UT.zoomPane(document.getElementById(elId));
+    } catch (e) { /* motion only */ }
+  }
+  function zoomIfArmed(elId) {
+    var fresh = zoomArmed && Date.now() - zoomArmed < 1000;
+    zoomArmed = 0;
+    if (fresh) zoomGrow(elId);
+  }
+  var homeEl = document.getElementById('settings-home');
+  if (homeEl) {
+    homeEl.addEventListener('click', function (ev) {
+      if (ev.target.closest && ev.target.closest('.settings-cat-tile')) zoomArmed = Date.now();
+    }, true);
+  }
+
   function resolveHash() {
     var hash = (location.hash || '').slice(1);
     wantKeyAsk = hash === 'cloud-key-ask';
@@ -3162,10 +3227,12 @@
       var hash = (location.hash || '').slice(1);
       if (hash.indexOf('cat-') === 0 && catLabels[hash.slice(4)] !== undefined) {
         enterView(hash.slice(4), fromEvent);
+        zoomIfArmed('settings-shell');
         return;
       }
       if (hash === 'settings-advanced') {
         enterView(ADVANCED, fromEvent);
+        zoomIfArmed('settings-shell');
         return;
       }
       shell.classList.remove('has-selection');
@@ -3214,6 +3281,7 @@
     // clearing the search shows the list the section belongs to.
     if (hasCategories && !inMode(catForSection(id))) setMode(catForSection(id));
     showSection(id, { updateHash: true, focusPanel: true });
+    zoomGrow('settings-panel');
     var hitIndex = a.getAttribute('data-hit');
     if (hitIndex !== null) revealHit(index[Number(hitIndex)]);
   });

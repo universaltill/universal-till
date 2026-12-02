@@ -362,6 +362,25 @@ func (f *ImportFile) Read(p []byte) (int, error) {
 // Close releases the handle and deletes the staged file.
 func (f *ImportFile) Close() error { return codeErr("import_file_close", rawImportFileClose(f.h)) }
 
+// OpenMember opens one member of this staged ZIP as its own import handle
+// (ut-docs#7470): Size, Read, Close and OpenImportDB work on it, and a
+// member that is itself a ZIP can be opened again (two levels deep). The
+// name is exact and case-sensitive, a "/"-separated relative path.
+// ErrNotFound: no such member (or an unknown handle); ErrInvalid: a bad
+// name, a parent that is not a ZIP, or a member the host refuses (directory,
+// symlink, encrypted, corrupt); ErrQuota: a size, count or depth limit;
+// ErrBusy: the plugin's four open handles are in use; ErrDenied: inside the
+// file-rows import sandbox. Closing a handle closes the members opened from
+// it. Needs a till that has the function (a plugin importing it fails to
+// load on an older one).
+func (f *ImportFile) OpenMember(name string) (*ImportFile, error) {
+	h := rawImportFileOpenMember(f.h, []byte(name))
+	if h < 0 {
+		return nil, codeErr("import_file_open_member", h)
+	}
+	return &ImportFile{h: h}, nil
+}
+
 // Upload is an operator-chosen file from a plugin view `file` field.
 type Upload struct{ h int32 }
 
@@ -553,6 +572,25 @@ func PaymentProviderCall(provider, op string, body any) (json.RawMessage, error)
 	}
 	p, o := []byte(provider), []byte(op)
 	out, err := bufCall("payment_provider_call", defaultBuf, func(dst []byte) int32 { return rawPaymentProviderCall(p, o, b, dst) })
+	return json.RawMessage(out), err
+}
+
+// DeviceCall sends one request to the till's hardware signing device
+// (device "signing"; permission "device:signing"; only the active
+// fiscal.sign.ask plugin may call it, and only while the shop's provider is
+// the hardware TSE). The request is JSON {"op": "status|start|update|finish|
+// cancel|open_transactions", "tx", "process_type", "process_data" (base64)};
+// the client id is never a parameter. The answer is JSON with "class" ok,
+// refused, outage or not_ready: a card fault is an answer, never an error, and
+// "refused" is the only class that may become a cannot-sign. ErrDenied means
+// the grant, the ownership or the provider setting is missing.
+func DeviceCall(device string, req any) (json.RawMessage, error) {
+	b, err := json.Marshal(req)
+	if err != nil {
+		return nil, err
+	}
+	d := []byte(device)
+	out, err := bufCall("device_call", defaultBuf, func(dst []byte) int32 { return rawDeviceCall(d, b, dst) })
 	return json.RawMessage(out), err
 }
 

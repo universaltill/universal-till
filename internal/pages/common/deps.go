@@ -14,9 +14,11 @@ import (
 	"github.com/universaltill/universal-till/internal/bgremove"
 	"github.com/universaltill/universal-till/internal/cloudlink"
 	"github.com/universaltill/universal-till/internal/config"
+	"github.com/universaltill/universal-till/internal/deliverytimer"
 	"github.com/universaltill/universal-till/internal/discovery"
 	"github.com/universaltill/universal-till/internal/fleetlink"
 	"github.com/universaltill/universal-till/internal/netreach"
+	"github.com/universaltill/universal-till/internal/notify"
 	"github.com/universaltill/universal-till/internal/pairingpush"
 	"github.com/universaltill/universal-till/internal/plugins"
 	"github.com/universaltill/universal-till/internal/plugins/marketplace"
@@ -212,6 +214,11 @@ type Deps struct {
 	// pages.Init; nil in bare-Deps tests, and every user nil-checks it.
 	PendingLinks *fleetlink.PendingHub
 
+	// Notify is the notification centre's API (ADR-0193, ut-docs#6384):
+	// producers raise through it and the centre's routes read it. Set once in
+	// pages.Init; nil in bare-Deps tests, and every user nil-checks it.
+	Notify notify.Notifier
+
 	// LinkClient is this till's side of the main-till link when it is an
 	// additional till (ADR-0114 §2–§4, ut-docs#2735): it dials the main
 	// till only when advertised, kicks SyncPullNow on every `sync` nudge
@@ -243,6 +250,12 @@ type Deps struct {
 	// arrives during a check-in runs exactly one more. Set once in
 	// pages.Init.
 	CloudSyncNow chan struct{}
+
+	// DeliveryTickets is the delivery kitchen-ticket timer (ut-docs#6988 T2):
+	// an applied channel order nudges it so an accepted order prints at once.
+	// Set once in pages.Init before cloud sync starts; nil-safe (Nudge on nil
+	// does nothing) in bare-Deps tests.
+	DeliveryTickets *deliverytimer.Runner
 
 	// heldGen counts held-sale (open order) changes this process has seen
 	// or been told about (ut-docs#2858): every NudgeLink naming

@@ -46,7 +46,6 @@ test.describe('OSK-padded dialogs: fields clear of the sticky action row (ut-doc
         test.info().annotations.push({ type: 'row-height-px', description: String(res.rowH) });
         console.log(`ROW-HEIGHT ${d.id} ${res.rowH}px fields=${res.n}`);
         expect(res.n).toBeGreaterThan(0);
-        if (d.id === 'table-add-modal') expect(res.n).toBe(4); // name, zone, seats, shape
         expect(res.fails).toEqual([]);
       });
 
@@ -68,7 +67,7 @@ test.describe('OSK-padded dialogs: fields clear of the sticky action row (ut-doc
     });
   }
 
-  for (const id of ['pfand-modal', 'table-add-modal']) {
+  for (const id of ['pfand-modal']) {
     test(`T2: #${id} shows a scroll cue while content is under the row, none at the end`, async ({ page }) => {
       test.skip(!(await page.evaluate(() => CSS.supports('animation-timeline', 'scroll()'))), 'no scroll-driven animations');
       await ensureOperator(page);

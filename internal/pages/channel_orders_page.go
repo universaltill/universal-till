@@ -24,6 +24,30 @@ func registerChannelOrdersPage(mux *http.ServeMux, d *common.Deps) {
 	repo := data.NewChannelOrdersRepo(d.Db)
 
 	mux.HandleFunc("GET /channel-orders", func(w http.ResponseWriter, r *http.Request) {
+		hasDelivery, _ := repo.HasDeliveryOrders(r.Context())
+		canSeeAll := canPerform(d, r, "reports")
+		// ut-docs#7486: the delivery board is floor work like the delivery
+		// API's taps (every signed-in role; the auth middleware has already
+		// required a session). The list of all orders keeps its gate.
+		if r.URL.Query().Get("view") == "delivery" {
+			locale := httpx.ResolveLocale(w, r)
+			board, err := buildDeliveryBoard(r.Context(), d, r, locale)
+			deliveryNoStore(w)
+			if err != nil {
+				httpx.RenderError(w, r, http.StatusInternalServerError, "channel_orders.error.load_failed", err)
+				return
+			}
+			httpx.Render("ui/pages/channel_orders.html", map[string]any{
+				"title":      httpx.T(locale, "page.title.delivery_board"),
+				"theme":      d.ResolvedTheme(r),
+				"menuItems":  d.MenuSnapshot(),
+				"View":       "delivery",
+				"ShowSwitch": true,
+				"CanSeeAll":  canSeeAll,
+				"Board":      board,
+			})(w, r)
+			return
+		}
 		if !requirePage(d, w, r, "reports") {
 			return
 		}
@@ -33,10 +57,13 @@ func registerChannelOrdersPage(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		httpx.Render("ui/pages/channel_orders.html", map[string]any{
-			"title":     httpx.T(httpx.RequestLocale(r), "page.title.channel_orders"),
-			"theme":     d.ResolvedTheme(r),
-			"menuItems": d.MenuSnapshot(),
-			"Orders":    orders,
+			"title":      httpx.T(httpx.RequestLocale(r), "page.title.channel_orders"),
+			"theme":      d.ResolvedTheme(r),
+			"menuItems":  d.MenuSnapshot(),
+			"View":       "",
+			"ShowSwitch": hasDelivery,
+			"CanSeeAll":  canSeeAll,
+			"Orders":     orders,
 		})(w, r)
 	})
 

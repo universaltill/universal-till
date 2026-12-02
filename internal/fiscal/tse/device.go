@@ -5,8 +5,8 @@
 //
 // Nothing here says a till is compliant, certified or "TSE-ready"
 // (ADR-0040). The package is not wired into the sale path: the ADR-0226
-// provider adapter is the SigningProvider interface in provider.go and
-// nothing implements it yet.
+// provider adapter is the SigningProvider interface in provider.go,
+// implemented by DeviceProvider and reached only through signingdevice.
 package tse
 
 import (

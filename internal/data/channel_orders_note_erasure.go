@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -64,12 +65,50 @@ func DeliveryNoteRetention(raw string) time.Duration {
 	return time.Duration(h) * time.Hour
 }
 
+// ErrSettingValueRefused is a settings write the till refuses whatever its
+// source (a screen, an API, a cloud directive): today only a delivery note
+// retention outside 1..72 whole hours (ADR-0215 Decision 9, #7308). The
+// read-side clamp in DeliveryNoteRetention stays, because a value can predate
+// this check.
+var ErrSettingValueRefused = errors.New("setting value refused")
+
+// checkSettingValue is the write-time check of the settings repository.
+func checkSettingValue(key, value string) error {
+	if key != DeliveryNoteRetentionKey {
+		return nil
+	}
+	v := strings.TrimSpace(value)
+	if v == "" {
+		return nil // unset: the 24 h default
+	}
+	h, err := strconv.Atoi(v)
+	if err != nil || h < 1 || time.Duration(h)*time.Hour > DeliveryNoteMaxRetention {
+		return fmt.Errorf("%s must be a whole number of hours from 1 to 72: %w", key, ErrSettingValueRefused)
+	}
+	return nil
+}
+
 // IsDeliveryTerminal reports a delivery status that ends the order (R2): the
 // note's retention clock starts there. A partial refund is not terminal.
 func IsDeliveryTerminal(status string) bool {
 	switch status {
 	case "collected", "rejected", "cancelled", "refunded", "expired", "failed":
 		return true
+	}
+	return false
+}
+
+// DeliveryOrderEnded reports whether a delivery order has ended for the note
+// erasure clock (ADR-0215 amendment 2026-11-30 item 7, #7308): a terminal
+// status, the platform's own expiry (expired_by_platform), or a partial
+// refund after the order was collected (rank 4: the food went out; a partial
+// refund while still preparing leaves the order live).
+func DeliveryOrderEnded(status string, rank int, expiredByPlatform bool) bool {
+	switch {
+	case IsDeliveryTerminal(status), expiredByPlatform:
+		return true
+	case status == "partially_refunded":
+		return rank >= deliveryRank["collected"]
 	}
 	return false
 }

@@ -889,3 +889,204 @@ func TestTapGate_CancelRacingACompletedTapIsApproved(t *testing.T) {
 		t.Fatalf("the broker says it was charged: the sale must complete (sales=%d)", e.sales(t))
 	}
 }
+
+// --- ut-docs#7390: a settled tap leg is closed at settle time ---
+
+// legChain is the journal states of key, oldest first.
+func (e *tapEnv) legChain(t *testing.T, key string) []string {
+	t.Helper()
+	rows, err := e.dp.Db.Query(`SELECT state FROM payment_leg_journal WHERE request_id = ? ORDER BY seq`, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var s string
+		_ = rows.Scan(&s)
+		out = append(out, s)
+	}
+	return out
+}
+
+func (e *tapEnv) wantLiveClosed(t *testing.T, key string, wantChain ...string) {
+	t.Helper()
+	got, ok, err := legRepo(e.dp).Latest(context.Background(), key)
+	if err != nil || !ok || got.State != data.LegResolved || got.Reason != data.LegReasonAttemptSettledLive {
+		t.Fatalf("leg = %+v %v %v, want resolved/attempt_settled_live", got, ok, err)
+	}
+	if c := strings.Join(e.legChain(t, key), ","); c != strings.Join(wantChain, ",") {
+		t.Fatalf("chain = %s, want %s", c, strings.Join(wantChain, ","))
+	}
+	// AC8: a later boot pass writes nothing and counts nothing.
+	before := len(e.legChain(t, key))
+	if res := ReconcilePaymentLegs(context.Background(), e.dp, time.Now().Add(time.Minute)); res != (LegReconcileResult{}) {
+		t.Fatalf("boot after the live close = %+v, want the zero value", res)
+	}
+	if n := len(e.legChain(t, key)); n != before {
+		t.Fatalf("boot wrote rows: %d -> %d", before, n)
+	}
+}
+
+// AC3 (E1), AC7, AC8, AC10.
+func TestTapCheck_NotPaidClosesJournalLeg_7390(t *testing.T) {
+	e := tapRig(t)
+	e.pending(t)
+	key := e.lastBinding(t).AttemptKey
+	if got, ok, _ := legRepo(e.dp).Latest(context.Background(), key); !ok || got.State != data.LegUnknown {
+		t.Fatalf("before the check the leg = %+v, want unknown", got)
+	}
+	e.broker.setStatus(piStatus("requires_payment_method", 0))
+	rec := e.do(t, e.cashier, http.MethodPost, "/pay/tap/check", url.Values{"leg": {"0"}})
+	e.wantText(t, rec, "tap.not_paid")
+	if a := e.attempt(t); a.State != data.AttemptCancelled {
+		t.Fatalf("attempt = %+v", a)
+	}
+	e.wantLiveClosed(t, key, data.LegAsked, data.LegUnknown, data.LegResolved)
+	// AC10: a repeat answers as before and adds no row.
+	if rec := e.do(t, e.cashier, http.MethodPost, "/pay/tap/check", url.Values{"leg": {"0"}}); rec.Code != http.StatusConflict {
+		t.Fatalf("repeat check = %d, want 409", rec.Code)
+	}
+	if n := len(e.legChain(t, key)); n != 3 {
+		t.Fatalf("rows after repeat = %d, want 3", n)
+	}
+}
+
+// AC4 (E2 and E3).
+func TestTapResolve_NotChargedClosesJournalLeg_7390(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status, reason string
+	}{
+		"broker":   {piStatus("requires_payment_method", 0), ""},
+		"override": {"", "card_not_charged"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := tapRig(t)
+			e.pending(t)
+			key := e.lastBinding(t).AttemptKey
+			e.broker.setStatus(tc.status)
+			form := url.Values{"decision": {"not_charged"}, "override_pin": {dataAPITestManagerPIN}}
+			if tc.reason != "" {
+				form.Set("reason", tc.reason)
+			}
+			e.wantText(t, e.resolve(t, e.manager, form), "tap.not_paid")
+			if a := e.attempt(t); a.State != data.AttemptResolvedNotCharged {
+				t.Fatalf("attempt = %+v", a)
+			}
+			e.wantLiveClosed(t, key, data.LegAsked, data.LegUnknown, data.LegResolved)
+		})
+	}
+}
+
+// AC12: approving is not a settle in this sense.
+func TestTapResolve_ApproveDoesNotCloseLeg_7390(t *testing.T) {
+	e := tapRig(t)
+	e.pending(t)
+	key := e.lastBinding(t).AttemptKey
+	e.broker.setStatus(piStatus("succeeded", 120))
+	e.resolve(t, e.manager, url.Values{"decision": {"approve"}, "override_pin": {dataAPITestManagerPIN}})
+	if got := e.attempt(t); got.State != data.AttemptApproved {
+		t.Fatalf("attempt = %+v", got)
+	}
+	got, _, _ := legRepo(e.dp).Latest(context.Background(), key)
+	if got.State == data.LegResolved {
+		t.Fatalf("an approve closed the leg: %+v", got)
+	}
+}
+
+// AC6: the leg's unknown write failed earlier, so it is still asked.
+func TestTapCheck_LiveCloseAskedLeg_7390(t *testing.T) {
+	e := tapRig(t)
+	if _, err := e.dp.Db.Exec(`CREATE TRIGGER no_unknown BEFORE INSERT ON payment_leg_journal WHEN NEW.state = 'unknown' BEGIN SELECT RAISE(ABORT, 'x'); END`); err != nil {
+		t.Fatal(err)
+	}
+	e.pending(t)
+	key := e.lastBinding(t).AttemptKey
+	if _, err := e.dp.Db.Exec(`DROP TRIGGER no_unknown`); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := legRepo(e.dp).Latest(context.Background(), key); got.State != data.LegAsked {
+		t.Fatalf("before the check the leg = %s, want asked", got.State)
+	}
+	e.broker.setStatus(piStatus("requires_payment_method", 0))
+	e.wantText(t, e.do(t, e.cashier, http.MethodPost, "/pay/tap/check", url.Values{"leg": {"0"}}), "tap.not_paid")
+	e.wantLiveClosed(t, key, data.LegAsked, data.LegResolved)
+}
+
+// AC16: a failing journal never changes the settle; boot closes the leg.
+func TestTapCheck_JournalFailureStillUnlocks_7390(t *testing.T) {
+	e := tapRig(t)
+	e.pending(t)
+	key := e.lastBinding(t).AttemptKey
+	if _, err := e.dp.Db.Exec(`CREATE TRIGGER no_resolved BEFORE INSERT ON payment_leg_journal WHEN NEW.state = 'resolved' BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	e.broker.setStatus(piStatus("requires_payment_method", 0))
+	rec := e.do(t, e.cashier, http.MethodPost, "/pay/tap/check", url.Values{"leg": {"0"}})
+	e.wantText(t, rec, "tap.not_paid")
+	if e.dp.Engine.TenderLock() != "" {
+		t.Fatal("the tender must unlock")
+	}
+	if a := e.attempt(t); a.State != data.AttemptCancelled {
+		t.Fatalf("attempt = %+v", a)
+	}
+	if got, _, _ := legRepo(e.dp).Latest(context.Background(), key); got.State != data.LegUnknown {
+		t.Fatalf("leg = %s, want still unknown", got.State)
+	}
+	if _, err := e.dp.Db.Exec(`DROP TRIGGER no_resolved`); err != nil {
+		t.Fatal(err)
+	}
+	if res := ReconcilePaymentLegs(context.Background(), e.dp, time.Now().Add(time.Minute)); res.Closed != 1 {
+		t.Fatalf("boot fallback = %+v, want Closed=1", res)
+	}
+}
+
+// AC9: the key is held from the attempt write to the journal append.
+func TestTapSettle_KeyHeldAtJournalClose_7390(t *testing.T) {
+	probe := func(t *testing.T) *int {
+		calls := new(int)
+		liveLegCloseHook = func(id string) {
+			*calls++
+			if tapLegInFlight.acquire(id) {
+				tapLegInFlight.release(id)
+				t.Errorf("guard for %s was free at the journal close", id)
+			}
+		}
+		t.Cleanup(func() { liveLegCloseHook = nil })
+		return calls
+	}
+	t.Run("check", func(t *testing.T) {
+		e := tapRig(t)
+		e.pending(t)
+		calls := probe(t)
+		e.broker.setStatus(piStatus("requires_payment_method", 0))
+		e.do(t, e.cashier, http.MethodPost, "/pay/tap/check", url.Values{"leg": {"0"}})
+		if *calls != 1 {
+			t.Fatalf("hook calls = %d, want 1", *calls)
+		}
+		wantKeyFree(t, e.lastBinding(t).AttemptKey)
+	})
+	t.Run("resolve", func(t *testing.T) {
+		e := tapRig(t)
+		e.pending(t)
+		calls := probe(t)
+		e.broker.setStatus(piStatus("requires_payment_method", 0))
+		e.resolve(t, e.manager, url.Values{"decision": {"not_charged"}, "override_pin": {dataAPITestManagerPIN}})
+		if *calls != 1 {
+			t.Fatalf("hook calls = %d, want 1", *calls)
+		}
+		wantKeyFree(t, e.lastBinding(t).AttemptKey)
+	})
+	t.Run("attention", func(t *testing.T) {
+		e := legRig(t)
+		e.orphan(t, "att-1", "stripe")
+		e.seed(t, "att-1", "tapstripe", data.LegAsked, data.LegUnknown)
+		calls := probe(t)
+		e.broker.setStatus(piStatus("requires_payment_method", 0))
+		e.resolveAttn(t, e.manager, "att-1", "not_charged", "", dataAPITestManagerPIN)
+		if *calls != 1 {
+			t.Fatalf("hook calls = %d, want 1", *calls)
+		}
+		wantKeyFree(t, "att-1")
+	})
+}

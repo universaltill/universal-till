@@ -170,7 +170,8 @@ linked ut-docs issue; full pre-2026-09-23 wording: `git log -p CLAUDE.md`.
     Merge the ut-docs ADR-0002 PR first. Historical counts in an ADR:
     `<!-- taxonomy-count:historical -->` (#2134, #2159).
   - `webkit-phone` job in `e2e.yml`: runs `playwright.webkit.config.ts`
-    (phone-named specs in WebKit) when a PR touches `web/**`/`e2e/**`/`e2e.yml`, always
+    (phone-named specs and the `*-zoom-<n>.spec.ts` ADR-0122 zoom contract
+    specs, ut-docs#7451, in WebKit) when a PR touches `web/**`/`e2e/**`/`e2e.yml`, always
     on push to main; skips green otherwise via in-job git diff, never a
     required check (ut-docs#3734).
   - `docs-shots-determinism.yml` for docs-shots harness changes (paths in

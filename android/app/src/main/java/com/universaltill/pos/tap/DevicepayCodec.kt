@@ -111,7 +111,14 @@ object DevicepayCodec {
         return o.toString()
     }
 
-    fun setup(reason: String?): String = JSONObject().put("ok", reason == null).also { if (reason != null) it.put("reason", reason(reason)) }.toString()
+    /** [detail] (a failed Setup's raw code) is sent only with a reason and only when it is code-shaped. */
+    fun setup(reason: String?, detail: String? = null): String =
+        JSONObject().put("ok", reason == null).also {
+            if (reason != null) {
+                it.put("reason", reason(reason))
+                DetailCode.shaped(detail)?.let { d -> it.put("detail", d) }
+            }
+        }.toString()
 
     private val setupNeeds = setOf("location_permission", "education_required")
 

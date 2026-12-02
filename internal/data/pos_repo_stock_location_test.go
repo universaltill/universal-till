@@ -266,3 +266,45 @@ func TestStockLocationInUse_FractionalStockClearedToZero(t *testing.T) {
 		t.Fatalf("stock is %g — it reads 0.00 to the manager, so the location must be deactivatable", stored)
 	}
 }
+
+// ut-docs#7469: the address setter is a neutral stock-location method (it
+// moved out of the German fiscal repo). It sets the triple, touches nothing
+// else, and errors for an unknown id.
+func TestSetStockLocationAddress(t *testing.T) {
+	_, repo := openLocTestDB(t)
+	ctx := context.Background()
+
+	id, err := repo.CreateStockLocation(ctx, "Branch")
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if err := repo.SetStockLocationAddress(ctx, id, "Bahnhofstr. 5", "80331", "München"); err != nil {
+		t.Fatalf("SetStockLocationAddress: %v", err)
+	}
+	locs, err := repo.ListStockLocationsForAdmin(ctx)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	found := false
+	for _, l := range locs {
+		if l.ID != id {
+			if l.Street != "" || l.Postcode != "" || l.City != "" {
+				t.Errorf("a NULL address must read as empty strings, got %+v", l)
+			}
+			continue
+		}
+		found = true
+		if l.Street != "Bahnhofstr. 5" || l.Postcode != "80331" || l.City != "München" {
+			t.Errorf("address = %q/%q/%q", l.Street, l.Postcode, l.City)
+		}
+		if l.Name != "Branch" || !l.IsActive {
+			t.Errorf("name/is_active must be untouched, got %q active=%v", l.Name, l.IsActive)
+		}
+	}
+	if !found {
+		t.Fatal("location missing from the admin list")
+	}
+	if err := repo.SetStockLocationAddress(ctx, "no-such-location", "x", "y", "z"); err == nil {
+		t.Fatal("an unknown location id must error")
+	}
+}

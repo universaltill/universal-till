@@ -47,7 +47,7 @@ class TillService : Service() {
      * (see [setLanMode]); the ut-docs#2722 MulticastLock is held for the service's life. */
     private lateinit var keepAwake: KeepAwakeController
 
-    /** ADR-0229 Decision 3 shell; inert while [TseShell.ENABLED] is false. */
+    /** ADR-0229 Decision 3 shell; inert until Go pushes Mobile.tseShellWanted(). */
     private lateinit var tseShell: TseShellController
 
     /** Registers a listener for the (address, error) Start eventually
@@ -145,8 +145,9 @@ class TillService : Service() {
                 // every start and restart (in-process flips included).
                 Mobile.setKeepAwakeBridge(KeepAwakeBridgeImpl(this))
                 // ADR-0229 Decision 3 (Proposed, flag OFF): nothing is registered
-                // while TseShell.ENABLED is false.
-                tseShell.register()
+                // until Go says the shell is wanted (setting on, hardware provider,
+                // driver in this build).
+                tseShell.start()
                 val addr = Mobile.start(filesDir.absolutePath)
                 address = addr
                 // Start() is idempotent: a service restart while Go kept running
@@ -199,7 +200,7 @@ class TillService : Service() {
         // must not reach this destroyed service (it also pins it in memory).
         Mobile.setKeepAwakeBridge(null)
         if (::keepAwake.isInitialized) keepAwake.releaseAll()
-        if (::tseShell.isInitialized) tseShell.unregister()
+        if (::tseShell.isInitialized) tseShell.stop()
         KeepAwake.lanModeOn = false
         // Mobile.stop() blocks until the server has fully torn down
         // (internal/app.Run's deferred database.Close() included) —

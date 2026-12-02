@@ -156,6 +156,33 @@ func (m *SessionBasketManager) Get(token string) (*Service, bool) {
 	return sb.svc, true
 }
 
+// HoldsLockedLeg reports whether any live session basket holds requestID as an
+// unknown leg of its locked tender (ut-docs#7390: such a key is re-asked by that
+// basket's retry, so its journal leg must stay open). It snapshots the sessions
+// under m.mu and asks each one after releasing it.
+func (m *SessionBasketManager) HoldsLockedLeg(requestID string) bool {
+	if m == nil || requestID == "" {
+		return false
+	}
+	m.mu.Lock()
+	svcs := make([]*Service, 0, len(m.sessions))
+	for _, sb := range m.sessions {
+		svcs = append(svcs, sb.svc)
+	}
+	m.mu.Unlock()
+	for _, svc := range svcs {
+		if svc.TenderLock() == "" {
+			continue
+		}
+		for _, l := range svc.PendingTender().Unknown {
+			if l.RequestID == requestID {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // Remove evicts the session for token (a completed checkout, or a browser
 // that just minted a replacement session). Unknown tokens are a no-op.
 func (m *SessionBasketManager) Remove(token string) {

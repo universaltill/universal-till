@@ -692,22 +692,3 @@ func (s *FiscalRegisterDEStore) Decommission(ctx context.Context, id, decommissi
 	}
 	return nil
 }
-
-// SetStockLocationAddressDE sets a stock location's street/postcode/city —
-// added specifically for the §146a Abs. 4 AO register (ELSTER's form asks
-// for the till's place of business), independent of everything else a
-// stock location already does (inventory, movements, register assignment).
-// All three are accepted as given, including empty — no field is
-// individually required.
-func (r *POSRepo) SetStockLocationAddressDE(ctx context.Context, locationID, street, postcode, city string) error {
-	res, err := r.db.ExecContext(ctx,
-		`UPDATE stock_locations SET address_street = ?, address_postcode = ?, address_city = ? WHERE id = ?`,
-		street, postcode, city, locationID)
-	if err != nil {
-		return fmt.Errorf("set stock location address de: %w", err)
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return fmt.Errorf("set stock location address de: %s not found", locationID)
-	}
-	return nil
-}

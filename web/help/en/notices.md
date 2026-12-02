@@ -38,4 +38,4 @@ None of these ever blocks, covers or delays a sale, a payment or a refund. The t
 
 ## Who can see them
 
-Managers and admins see the bell and the inbox. A cashier does not, unless an admin gives the role the Notices permission under Users, Permissions. A cashier without it still sees a critical notice from Universal Till as a read-only strip that says a manager has been told and selling continues.
+Managers and admins see the bell and the inbox. A cashier does not, unless an admin gives the role the Notifications permission under Users, Permissions. A cashier without it still sees a critical notice from Universal Till as a read-only strip that says a manager has been told and selling continues.

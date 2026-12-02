@@ -109,11 +109,24 @@ func (m *Manifest) RunsOnTill() bool {
 // IsCloudHosted reports whether the plugin runs in the ut-cloud channel host.
 func (m *Manifest) IsCloudHosted() bool { return slices.Contains(m.Hosts, HostCloud) }
 
+// ErrTestOnlyPlugin is returned when a release till is asked to install or
+// run a plugin whose signed manifest says `test_only` (ADR-0215 amendment
+// 2026-11-30 item 10): it is built against a fake or uncertified platform.
+var ErrTestOnlyPlugin = errors.New("plugin is for testing only and cannot be installed on a till")
+
 // RefuseOnTill returns ErrCloudHostedPlugin (wrapped with the plugin id)
-// when the plugin does not run on a till. Every install and load path calls
-// it; a nil manifest is not refused here (the caller has other checks).
+// when the plugin does not run on a till, and ErrTestOnlyPlugin when its
+// verified manifest is `test_only` (every till is a release till: there is
+// no override). Every install and load path calls it; a nil manifest is not
+// refused here (the caller has other checks).
 func (m *Manifest) RefuseOnTill() error {
-	if m == nil || m.RunsOnTill() {
+	if m == nil {
+		return nil
+	}
+	if m.TestOnly {
+		return fmt.Errorf("%w: %s", ErrTestOnlyPlugin, m.ID)
+	}
+	if m.RunsOnTill() {
 		return nil
 	}
 	return fmt.Errorf("%w: %s declares hosts %v (ADR-0169)", ErrCloudHostedPlugin, m.ID, m.Hosts)

@@ -98,6 +98,11 @@ func exempt(path string) bool {
 		// unlisted /api/sync/orders/<x> route is ever exempted by accident).
 		// TestSyncPullPathsAreExempt pins this entry.
 		"/api/sync/orders/stream",
+		// ut-docs#3707: a replica's GET of the main till's today receipts
+		// (the phone-link picker), syncTill-authed in the handler and behind
+		// sync.receipts_to_replicas. An exact entry: omitting it would 401 the
+		// replica here exactly like the /api/sync/stock incident above.
+		"/api/sync/receipts",
 		// ADR-0114 (ut-docs#2734): the main-till link WebSocket upgrade,
 		// syncTill-authed in the handler like every entry here. Missing,
 		// every replica's link would be 401'd before its bearer was read.
@@ -392,6 +397,9 @@ var backgroundPollPaths = map[string]bool{
 	"/notices/bell":                   true, // ADR-0176 (ut-docs#5366): the bell's local unread count, every 30 s
 	"/notices/strip":                  true, // the critical strip, every 30 s
 	"/notices/toast":                  true, // the one important-toast slot, every 15 s
+	"/notifications/bell":             true, // ADR-0193 (ut-docs#6385): the centre's bell, every 30 s (204 when unchanged)
+	"/notifications/strip":            true,
+	"/notifications/toast":            true,
 	"/ui/join-sync":                   true, // import.html: the joined till's "Syncing your shop" state, every 3 s (ut-docs#5098)
 	"/ui/main-till-status":            true,
 	"/settings/tap-to-pay/status":     true, // tap settings: the Set up progress poll (ut-docs#6458)
@@ -416,6 +424,8 @@ var backgroundPollPaths = map[string]bool{
 	"/ui/move-approval-notice":        true, // a move into another shop waits for approval, every 30 s (ut-docs#5127)
 	"/ui/shop-currency-chip":          true, // shop currency differs, every 60 s (ut-docs#4539)
 	"/ui/backup-cloud-restore/status": true, // cloud restore progress poll (ut-docs#5066)
+	"/ui/delivery/strip":              true, // delivery alert strip, every base.html page, 5 s / 30 s (ut-docs#7486)
+	"/ui/delivery/board":              true, // delivery board fragment, 5 s / 15 s (ut-docs#7486)
 	// Settings → Language download chip, every 3 s (ut-docs#4477).
 	"/ui/settings/language-install": true,
 	// Sale screen watchers (#2765, #2858).
@@ -525,7 +535,7 @@ func displayBoardRequest(r *http.Request) bool {
 		}
 		return shellGetPaths[p] && displayBoardPage(refererPath(r))
 	case http.MethodPost:
-		if p == "/api/print/kitchen" || shellPostPaths[p] || orderStatusPost(p) {
+		if p == "/api/print/kitchen" || shellPostPaths[p] || orderStatusPost(p) || deliveryBoardPost(p) {
 			return displayBoardPage(refererPath(r))
 		}
 	}
@@ -556,6 +566,9 @@ var shellGetPaths = map[string]bool{
 	"/notices/bell":            true, // ADR-0176, ut-docs#5366
 	"/notices/strip":           true,
 	"/notices/toast":           true,
+	"/notifications/bell":      true, // ADR-0193, ut-docs#6385
+	"/notifications/strip":     true,
+	"/notifications/toast":     true,
 	"/ui/cloud-auth-chip":      true,
 	"/ui/cloud-sync-chip":      true,
 	"/ui/move-pending-chip":    true,
@@ -565,11 +578,28 @@ var shellGetPaths = map[string]bool{
 	"/ui/replaced-banner":      true, // ut-docs#5058
 	"/ui/move-approval-notice": true, // ut-docs#5127
 	"/ui/shop-currency-chip":   true, // ut-docs#4539
+	"/ui/delivery/strip":       true, // delivery alert strip (ut-docs#7486)
 }
 
 var shellPostPaths = map[string]bool{
 	"/api/window/input-heartbeat": true,
 	"/api/diag/reload-reason":     true,
+}
+
+// deliveryBoardPost matches the kitchen display's delivery row taps
+// (ut-docs#7486, #6988 review B1): POST /ui/delivery/orders/{id}/actions
+// (Preparing, Ready) and POST /ui/delivery/orders/{id}/reprint.
+func deliveryBoardPost(path string) bool {
+	rest, ok := strings.CutPrefix(path, "/ui/delivery/orders/")
+	if !ok {
+		return false
+	}
+	for _, suffix := range []string{"/actions", "/reprint"} {
+		if id, ok := strings.CutSuffix(rest, suffix); ok && id != "" && !strings.Contains(id, "/") {
+			return true
+		}
+	}
+	return false
 }
 
 // orderStatusPost matches POST /api/orders/{receipt_no}/status.

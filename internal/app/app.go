@@ -494,6 +494,12 @@ func Run(ctx context.Context) error {
 		log.Warnf("boot: bundled plugins: %v", err)
 	}
 
+	// ut-docs#7238: after an applied backup restore, bring each plugin's own
+	// database to the schema its installed code expects (a plugin whose data
+	// cannot be migrated is held as broken, data untouched). No marker, no
+	// work; never stops the boot.
+	plugins.MigrateDataAfterRestore(ctx, database.DB, db.PluginDataMigratePendingPath(cfg.DBPath))
+
 	pluginManager, err = plugins.Init(ctx, cfg, database.DB)
 	if err != nil {
 		return err

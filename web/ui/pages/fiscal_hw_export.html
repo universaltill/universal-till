@@ -1,0 +1,31 @@
+{{ define "content" }}
+<div class="fiscal-hw">
+<div class="page-head"><h1>{{ T "fiscal.device.export.title" }}</h1></div>
+<p class="muted">{{ T "fiscal.device.export.intro" }}</p>
+{{ if .errorKey }}<p class="error" role="alert">{{ T .errorKey }}</p>{{ end }}
+{{ if .done }}
+<p class="login-ok" role="status">{{ T "fiscal.device.export.done" }}</p>
+<p>{{ TM "fiscal.device.export.file" "file" .file }}</p>
+<p>{{ T "fiscal.device.export.checksum_ok" }}</p>
+<p><a class="btn secondary" hx-boost="false" href="/api/fiscal/device/export/{{ .file }}" download>{{ T "fiscal.device.export.download" }}</a></p>
+<p class="muted">{{ T "fiscal.device.export.second_copy_reminder" }}</p>
+{{ end }}
+<div class="card">
+  <form method="post" action="/api/fiscal/device/export" autocomplete="off">
+    {{ if .needPIN }}
+    <label>{{ T "fiscal.device.export.admin_pin.label" }} <input type="password" name="admin_pin" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off"></label>
+    {{ end }}
+    {{ if .needsSure }}<input type="hidden" name="sure" value="1">{{ end }}
+    <button type="submit" class="btn primary">{{ T "fiscal.device.export.start" }}</button>
+  </form>
+</div>
+{{ if .history }}
+<div class="card">
+  <h3>{{ T "fiscal.device.export.history" }}</h3>
+  <table class="table"><tbody>
+  {{ range .history }}<tr><td><a hx-boost="false" href="/api/fiscal/device/export/{{ .File }}" download>{{ .File }}</a></td><td style="font-family:monospace">{{ .SHA256 }}</td></tr>{{ end }}
+  </tbody></table>
+</div>
+{{ end }}
+</div>
+{{ end }}

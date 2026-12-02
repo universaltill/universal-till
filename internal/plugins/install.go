@@ -134,7 +134,14 @@ func UninstallPluginTree(ctx context.Context, db *sql.DB, pluginBaseDir, pluginI
 	// for the soft-delete window and the manifest's retention.keep_years, and
 	// is read from the manifest before the code tree goes. A failure stops the
 	// uninstall with the rows and files untouched.
-	years, reason := retentionFromTree(pluginBaseDir, pluginID)
+	// The shop's country at this moment picks the period from a
+	// keep_years_by_country map; unreadable or unset means the longest.
+	country, _, cerr := data.NewSettingsRepo(db).Get(ctx, data.StoreCountrySettingsKey)
+	if cerr != nil {
+		logging.L().Warnf("uninstall %s: shop country unreadable, keeping data for the longest retention period: %v", pluginID, cerr)
+		country = ""
+	}
+	years, reason := retentionFromTree(pluginBaseDir, pluginID, country)
 	if _, err := DataManager().UninstallRetained(pluginID, years, reason); err != nil {
 		return fmt.Errorf("keep plugin data: %w", err)
 	}

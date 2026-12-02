@@ -4224,6 +4224,46 @@ func (r *POSRepo) MarkSalesPushed(ctx context.Context, ids []string, at time.Tim
 	return tx.Commit()
 }
 
+// MarkSalesPushedIfReplica is MarkSalesPushed plus a settings upsert (kv:
+// the push cursor, contact stamps, held-sale marker), all in ONE transaction
+// that first checks sync.primary_url is still set. A promote that cleared it
+// first wins: ErrNotReplica, nothing marked, nothing written (ut-docs#5922).
+// The DB is _txlock=immediate, so a concurrent ClearReplicaIdentity is
+// serialised against this tx. Keys must not be the file-backed sync bearer.
+func (r *POSRepo) MarkSalesPushedIfReplica(ctx context.Context, ids []string, at time.Time, kv map[string]string) error {
+	// No early return on an empty write: the guard must still report a
+	// promote so the caller stops sending later sub-batches (ut-docs#5922).
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("mark sales pushed: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := requireReplica(ctx, tx); err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	ts := at.UTC().Format(time.RFC3339)
+	for _, id := range ids {
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO sales_pushed (sale_id, pushed_at) VALUES (?, ?)`, id, ts); err != nil {
+			return fmt.Errorf("mark sales pushed: %w", err)
+		}
+	}
+	for k, v := range kv {
+		if _, err := tx.ExecContext(ctx, `
+INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, k, v, now); err != nil {
+			return fmt.Errorf("mark sales pushed: set %s: %w", k, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("mark sales pushed: %w", err)
+	}
+	for k := range kv {
+		invalidateCachedSetting(r.db, k)
+	}
+	return nil
+}
+
 // HasCompletedSales reports whether this till holds any finished sale —
 // completed or later voided (a void is fiscal history too), rung up here or
 // journaled in from a replica. Open baskets don't count. The ambient join notice
@@ -7840,13 +7880,32 @@ type StockLocationAdmin struct {
 	ID       string
 	Name     string
 	IsActive bool
+	// Street/Postcode/City are the optional premises address (ut-docs#7469),
+	// "" when the columns are NULL or empty.
+	Street   string
+	Postcode string
+	City     string
+}
+
+// AddressLine joins the address as "street, postcode city", leaving empty
+// parts out ("" when all are empty).
+func (l StockLocationAdmin) AddressLine() string {
+	pc := strings.TrimSpace(l.Postcode + " " + l.City)
+	var parts []string
+	if l.Street != "" {
+		parts = append(parts, l.Street)
+	}
+	if pc != "" {
+		parts = append(parts, pc)
+	}
+	return strings.Join(parts, ", ")
 }
 
 // ListStockLocationsForAdmin returns every location (active and inactive)
 // for the locations management page. ListStockLocations stays unfiltered
 // and IsActive-agnostic for existing pickers/callers.
 func (r *POSRepo) ListStockLocationsForAdmin(ctx context.Context) ([]StockLocationAdmin, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT id, name, is_active FROM stock_locations ORDER BY name`)
+	rows, err := r.db.QueryContext(ctx, `SELECT id, name, is_active, COALESCE(address_street, ''), COALESCE(address_postcode, ''), COALESCE(address_city, '') FROM stock_locations ORDER BY name`)
 	if err != nil {
 		return nil, fmt.Errorf("list stock locations for admin: %w", err)
 	}
@@ -7855,7 +7914,7 @@ func (r *POSRepo) ListStockLocationsForAdmin(ctx context.Context) ([]StockLocati
 	for rows.Next() {
 		var l StockLocationAdmin
 		var active int
-		if err := rows.Scan(&l.ID, &l.Name, &active); err != nil {
+		if err := rows.Scan(&l.ID, &l.Name, &active, &l.Street, &l.Postcode, &l.City); err != nil {
 			return nil, fmt.Errorf("scan stock location admin: %w", err)
 		}
 		l.IsActive = active == 1
@@ -7866,6 +7925,23 @@ func (r *POSRepo) ListStockLocationsForAdmin(ctx context.Context) ([]StockLocati
 		return nil, fmt.Errorf("iterate stock locations for admin: %w", err)
 	}
 	return out, nil
+}
+
+// SetStockLocationAddress sets a stock location's street/postcode/city
+// (ut-docs#7469; formerly the German-register-only SetStockLocationAddressDE).
+// All three are accepted as given, including empty: no field is individually
+// required, and nothing else on the row is touched.
+func (r *POSRepo) SetStockLocationAddress(ctx context.Context, locationID, street, postcode, city string) error {
+	res, err := r.db.ExecContext(ctx,
+		`UPDATE stock_locations SET address_street = ?, address_postcode = ?, address_city = ? WHERE id = ?`,
+		street, postcode, city, locationID)
+	if err != nil {
+		return fmt.Errorf("set stock location address: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("set stock location address: %s not found", locationID)
+	}
+	return nil
 }
 
 // EnsurePaymentMethod upserts a minimal payment method to satisfy FK.

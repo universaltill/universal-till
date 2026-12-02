@@ -107,7 +107,7 @@ func TestCatalogPage_EmptyStateUsesItsOwnKeyNotBasketEmpty(t *testing.T) {
 		t.Fatalf("GET /catalog = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
 	body := rec.Body.String()
-	if !strings.Contains(body, "No items yet") {
+	if !strings.Contains(body, "Nothing here yet. Tap &#43; to add the first one.") {
 		t.Fatalf("expected the catalog's own empty-state copy; got:\n%s", body)
 	}
 }

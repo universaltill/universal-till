@@ -166,6 +166,13 @@ var AgentSettings = []AgentSetting{
 	{Key: "notices.enabled", Region: "settings-notices",
 		LabelKey: "settings.notices.enable", HintKey: "settings.notices.help", Kind: AgentSettingBool, On: "true", Off: "false",
 		Type: SettingTypeBool, Tier: SettingTierSensitive},
+	// ut-docs#2758 (ADR-0115 §3 amendment): off by default. On, the main till
+	// nudges linked tills after a user, PIN or role change and an additional
+	// till signs a changed user out on the pull. A security behaviour: a
+	// human click only.
+	{Key: "sync.user_change_nudge", Region: "settings-user-sync",
+		LabelKey: "settings.user_sync.enable", HintKey: "settings.user_sync.help", Kind: AgentSettingBool, On: "true", Off: "false", Default: "false",
+		Type: SettingTypeBool, Tier: SettingTierSensitive},
 	{Key: "invoice.seller_name", Region: "settings-invoice",
 		LabelKey: "settings.invoice.title", HintKey: "settings.invoice.help", Kind: AgentSettingText,
 		Type: SettingTypeText, Tier: SettingTierSensitive, RemoteWritable: true}, // seller identity

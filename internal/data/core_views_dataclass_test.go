@@ -39,6 +39,8 @@ func TestCoreViews_DataClassPerView(t *testing.T) {
 		"shop.context.v2":  DataClassShop,
 		// ut-docs#4129: shop facts and setting explanations, no secrets.
 		"settings.describe.v1": DataClassShop,
+		// ut-docs#3707: the main till's receipts, same data as sales.receipts.v1.
+		"sales.receipts.main.v1": DataClassSales,
 	}
 	if len(want) != len(coreViews) {
 		t.Fatalf("%d views registered, %d classified here: classify the new view", len(coreViews), len(want))

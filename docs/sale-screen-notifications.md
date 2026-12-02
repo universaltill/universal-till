@@ -122,12 +122,28 @@ A 400 response whose body is a rendered basket fragment (contains
 specific server-rendered notice wins over the generic alert
 (`htmx:beforeSwap` handler in `app.js`).
 
+## Notification centre (ADR-0193, ut-docs#6382, behind `notifications.enabled`)
+
+One page, `/notifications`, replaces the `/notices` slice when the per-till
+setting `notifications.enabled` is on (default off: the till is then exactly
+as before; `POST /api/settings/notifications` is the switch). The bell,
+strip and toast mounts become `#notifications-bell`, `#notifications-strip`
+and `#notifications-toast`; they are the same `.pos-notice` components and
+the same placement, never an overlay. The bell carries a change token
+(`data-g`, sent back as `?g=`): an unchanged store answers 204 and nothing is
+swapped. Rows come from the `notifications` table (cloud notices plus local
+producers: update available, release notes); a row's button opens only a
+registered target (`internal/notify/targets.go`), a dismiss shows an inline
+8 second undo bar, and a cashier (no `notifications.view`) gets no bell, no
+Menu tile and a 403 on every route. The release-notes chip is not rendered
+while the centre is on. Help: `web/help/en/notifications.md`.
+
 ## Notices from Universal Till and partners (ADR-0176, ut-docs#5366)
 
-A fifth and sixth slot, same component, fed from the local `cloud_notices`
-table (never the network, never the sale path). Off unless the per-till
+A fifth and sixth slot, same component, fed from the local notifications table (rows with source `cloud_notice`;
+never the network, never the sale path). Off unless the per-till
 setting `notices.enabled` is on; all of it needs the permission
-`notices.view` except the critical strip.
+`notifications.view` except the critical strip.
 
 - **Two new modifiers:** `.pos-notice.important` (warning tint) and
   `.pos-notice.critical` (danger tint, 2 px border). Severity is also a glyph
@@ -144,7 +160,7 @@ setting `notices.enabled` is on; all of it needs the permission
   outside `<main>`): one line, sticky until a manager or admin presses
   Acknowledge (`acked_at`, reported to the cloud; the notice stays unread until
   opened). `.critical` is excluded from auto-expiry. A cashier without
-  `notices.view` sees the strip read-only ("A manager has been told. You can
+  `notifications.view` sees the strip read-only ("A manager has been told. You can
   keep selling."): no link, no button, no history. A partner can never send a
   critical, and the till refuses one.
 - **Live region:** the two mounts are persistent `aria-live="polite"`

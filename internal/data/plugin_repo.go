@@ -1605,6 +1605,9 @@ type MenuEntryRow struct {
 	// "content_slot", ut-docs#3982), "" for none or malformed JSON -- the
 	// same parse as ListPageEntries.
 	Slot string
+	// OverlayOnly (ut-docs#7487): config_json "overlay_only" is true, so the
+	// entry gets no menu tile. Same lenient parse as ListPageEntries.
+	OverlayOnly bool
 }
 
 // ReceiptTemplateRow represents receipt template metadata stored in plugin entries.
@@ -1869,10 +1872,12 @@ ORDER BY pe.sort_order, pe.label
 		if configJSON != "" {
 			// ut-docs#3982: malformed JSON just means no slot.
 			var cfg struct {
-				Slot string `json:"content_slot"`
+				Slot        string          `json:"content_slot"`
+				OverlayOnly json.RawMessage `json:"overlay_only"`
 			}
 			if json.Unmarshal([]byte(configJSON), &cfg) == nil {
 				row.Slot = cfg.Slot
+				row.OverlayOnly = rawBoolTrue(cfg.OverlayOnly)
 			}
 		}
 		res = append(res, row)
@@ -2641,6 +2646,21 @@ type PageEntryRow struct {
 	// §7, ut-docs#3872), unpacked from config_json's "content_slot" key;
 	// "" when the entry is a page only.
 	Slot string
+	// OverlayOnly is config_json's "overlay_only" (ut-docs#7487): the page
+	// is reachable only through its opens_view button in the sell-screen
+	// overlay. A non-bool or absent value reads as false.
+	OverlayOnly bool
+	// IconName is plugin_entries.icon_path: the entry's declared icon name
+	// (ut-docs#1734); a row from before it may hold a file path instead,
+	// so callers check uislot.IsKnownIconName.
+	IconName string
+}
+
+// rawBoolTrue reports whether a raw JSON value is exactly the boolean true;
+// absent, false or any other type reads as false.
+func rawBoolTrue(raw json.RawMessage) bool {
+	var b bool
+	return len(raw) > 0 && json.Unmarshal(raw, &b) == nil && b
 }
 
 // pageEntryUploadMaxMB is plugins.MaxUploadMaxMB (validated at install);
@@ -2657,7 +2677,8 @@ SELECT
     pe.key,
     pe.label,
     COALESCE(pe.route, ''),
-    COALESCE(pe.config_json, '')
+    COALESCE(pe.config_json, ''),
+    COALESCE(pe.icon_path, '')
 FROM plugin_entries pe
 JOIN plugins p ON p.id = pe.plugin_id
 WHERE pe.type = 'page' AND pe.is_active = 1 AND p.is_active = 1
@@ -2670,7 +2691,7 @@ ORDER BY pe.sort_order, pe.plugin_id, pe.key
 	var res []PageEntryRow
 	for rows.Next() {
 		var row PageEntryRow
-		if err := rows.Scan(&row.PluginID, &row.PluginName, &row.PluginVersion, &row.EntryKey, &row.Label, &row.Route, &row.ConfigJSON); err != nil {
+		if err := rows.Scan(&row.PluginID, &row.PluginName, &row.PluginVersion, &row.EntryKey, &row.Label, &row.Route, &row.ConfigJSON, &row.IconName); err != nil {
 			return nil, pluginObs.wrap("list_page_entries", err)
 		}
 		if row.ConfigJSON != "" {
@@ -2680,10 +2701,12 @@ ORDER BY pe.sort_order, pe.plugin_id, pe.key
 				View        string          `json:"view"`
 				UploadMaxMB json.RawMessage `json:"upload_max_mb"`
 				Slot        string          `json:"content_slot"`
+				OverlayOnly json.RawMessage `json:"overlay_only"`
 			}
 			if json.Unmarshal([]byte(row.ConfigJSON), &cfg) == nil {
 				row.View = cfg.View
 				row.Slot = cfg.Slot
+				row.OverlayOnly = rawBoolTrue(cfg.OverlayOnly)
 				var mb float64
 				if len(cfg.UploadMaxMB) > 0 && json.Unmarshal(cfg.UploadMaxMB, &mb) == nil && mb == math.Trunc(mb) && mb >= 1 && mb <= pageEntryUploadMaxMB {
 					row.UploadMaxMB = int(mb)

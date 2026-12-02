@@ -84,6 +84,26 @@ class DevicepayCodecTest {
         assertFalse(o.getBoolean("ok")); assertEquals("location_denied", o.getString("reason"))
     }
 
+    @Test fun setupFailureWithStripe2900EncodesDetail() {
+        val o = JSONObject(DevicepayCodec.setup("other", "stripe 2900"))
+        assertFalse(o.getBoolean("ok")); assertEquals("other", o.getString("reason")); assertEquals("stripe 2900", o.getString("detail"))
+    }
+
+    @Test fun setupSuccessHasNoDetailKey() {
+        assertEquals("""{"ok":true}""", DevicepayCodec.setup(null, "stripe 2900"))
+    }
+
+    @Test fun setupFailureWithoutCodeHasNoDetailKey() {
+        assertFalse(JSONObject(DevicepayCodec.setup("location_denied")).has("detail"))
+        assertFalse(JSONObject(DevicepayCodec.setup("location_denied", null)).has("detail"))
+    }
+
+    @Test fun setupDetailNotCodeShapedIsDropped() {
+        val o = JSONObject(DevicepayCodec.setup("other", "card 4242 declined: insufficient funds!"))
+        assertEquals("other", o.getString("reason")); assertFalse(o.has("detail"))
+        assertFalse(JSONObject(DevicepayCodec.setup("other", "x".repeat(65))).has("detail"))
+    }
+
     private fun cap(c: Capability, preparing: Boolean = false) =
         JSONObject(DevicepayCodec.capabilities(c, preparing)).getJSONObject("tap_to_pay").getJSONObject("stripe")
 
