@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+
+	"github.com/universaltill/universal-till/internal/buildinfo"
 )
 
 // The AI-agent settings catalogue (ADR-0153 Decision 3 and Decision 1,
@@ -90,6 +92,17 @@ type AgentSetting struct {
 	// A short English reason for the maintainers; my. shows its own wording
 	// ("set on the till"). Never set on a remote-writable entry.
 	NotRestorableReason string
+	// NeedsAccountLinkOut marks a setting whose Settings card is hidden on
+	// the store channels (account link-out is not allowed there, ADR-0194):
+	// the assistant's describe tool omits it on those channels
+	// (AvailableOnChannel). The registry itself stays channel-independent.
+	NeedsAccountLinkOut bool
+}
+
+// AvailableOnChannel reports whether the Settings screen shows this setting
+// on ch; same predicate as the screen's own card gate (ut-docs#7481).
+func (s AgentSetting) AvailableOnChannel(ch buildinfo.InstallChannel) bool {
+	return !s.NeedsAccountLinkOut || ch.AccountLinkOutAllowed()
 }
 
 // AgentSettings is the catalogue, in Settings-screen order. It is also the
@@ -165,7 +178,7 @@ var AgentSettings = []AgentSetting{
 	// means an extra cloud request, so sensitive and a human click only.
 	{Key: "notices.enabled", Region: "settings-notices",
 		LabelKey: "settings.notices.enable", HintKey: "settings.notices.help", Kind: AgentSettingBool, On: "true", Off: "false",
-		Type: SettingTypeBool, Tier: SettingTierSensitive},
+		Type: SettingTypeBool, Tier: SettingTierSensitive, NeedsAccountLinkOut: true},
 	// ut-docs#2758 (ADR-0115 §3 amendment): off by default. On, the main till
 	// nudges linked tills after a user, PIN or role change and an additional
 	// till signs a changed user out on the pull. A security behaviour: a
@@ -359,7 +372,11 @@ func runSettingsDescribe(ctx context.Context, db *sql.DB, _ map[string]int) (any
 		tr = *f
 	}
 	rows := make([]AgentSettingViewRow, 0, len(AgentSettings))
+	ch := buildinfo.CurrentChannel()
 	for _, s := range AgentSettings {
+		if !s.AvailableOnChannel(ch) {
+			continue
+		}
 		link := "/settings#" + s.Region
 		if s.Page != "" {
 			link = s.Page

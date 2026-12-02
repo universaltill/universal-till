@@ -61,6 +61,22 @@ func run(check bool) error {
 		return err
 	}
 	text += other
+	gradle, err := os.ReadFile(gradleFile)
+	if err != nil {
+		return err
+	}
+	resolved, err := os.ReadFile(resolvedFile)
+	if err != nil {
+		return err
+	}
+	if err := CheckMobile(string(gradle), string(resolved), MobileComponents, readRepoFile); err != nil {
+		return err
+	}
+	mobile, err := RenderMobile(MobileComponents, readRepoFile)
+	if err != nil {
+		return err
+	}
+	text += mobile
 	if check {
 		have, err := os.ReadFile(outFile)
 		if err != nil {

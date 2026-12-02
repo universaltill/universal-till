@@ -163,6 +163,8 @@ jobs:
           bash scripts/ci/msstore-verify_test.sh
           bash scripts/ci/msstore-submit_test.sh
           bash scripts/ci/msstore-workflow_test.sh
+          bash scripts/ci/silent-install-check_test.sh
+          bash scripts/ci/store-health_test.sh
           bash scripts/ci/release-msstore-verify_test.sh
       - name: Store promote-release scripts and workflow (ut-docs#6407)
         run: |

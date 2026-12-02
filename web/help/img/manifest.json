@@ -1610,7 +1610,7 @@
       "sha256": "57407a00df51976dcc278dfb99ee924a1f2941b9438991f91100134ca9892004"
     },
     "web/public/licenses.txt": {
-      "sha256": "f6da2e0564c835773c1db5fc969d4e080a43b6c8d363ea27eddaf86251c2783b"
+      "sha256": "a288186e839d8080db0d43c5c42eb3b598c87ffa7bf179f45f2737e03eaa0ab4"
     },
     "web/public/list-reorder.js": {
       "sha256": "92a74d1d9a1d51a70698bfb9506d7def4f031c386a29dc3351c8de85fe9d58c3"
@@ -1901,7 +1901,7 @@
       "sha256": "d1452683c1e44e26750477e00d34f9ec66409c5d0d09400f30a361ee5afe1b97"
     },
     "web/ui/pages/plugins_store.html": {
-      "sha256": "eac6faa9e5e3d1d25c7d30915f2d2e24a49c447e16b451864774d709119da012"
+      "sha256": "c077f64d5bdf109ab3aecdaf97bc910c2e6daa971745486064c2fca4762e657f"
     },
     "web/ui/pages/plugins_store_detail.html": {
       "sha256": "595dcb87b15608aeb09e1ad2e77b4f3aa25b91f159d47fc0cc327c02d2814606"
