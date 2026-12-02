@@ -2501,6 +2501,8 @@
   "reports.tips.payee_confirm": "Create a payout-only worker named %s? They cannot sign in. The name is kept with the tip records. If a payee with this name already exists, that payee is used instead of a new one.",
   "reports.tips.payee_reused": "Existing payee %s reused. If you meant a different person, add a word to the name to tell them apart.",
   "reports.tips.payee_name_held": "A till user with this name exists. Choose them in the worker list, or add something to tell the two apart.",
+  "reports.tips.payee_key_held": "A till user already uses this name. Add a word to the name, for example a surname initial.",
+  "reports.tips.payee_forbidden": "You do not have permission to record tip payouts.",
   "reports.tips.payee_name_invalid": "The name is empty or longer than 80 characters.",
   "reports.tips.payee_cross_origin": "This request did not come from the till's own page. Reload the page and try again.",
   "reports.tips.payee_failed": "The payee was not created. Try again.",
