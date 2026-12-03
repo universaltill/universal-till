@@ -431,7 +431,7 @@
       "sha256": "cb69d7c9f167dcb8ecc74aa66f0bd023433cfe80d518ae544b9f82e27d91315c"
     },
     "internal/pages/common/pending_updates.go": {
-      "sha256": "66c9ab7d713c39249be513e0dbb0d6259293dff1f6a3bfa8682837720e4ef389"
+      "sha256": "4ce72fc3e55f8ca6fefc7e20496164254d2b8bf1f69a2577cd6ccc28eb9220f3"
     },
     "internal/pages/common/personal_display.go": {
       "sha256": "a854d20cc2d001e17e7d15a6c05df64a148d8b83293a3cc5af8e98c0f46260e1"
@@ -716,7 +716,7 @@
       "sha256": "9cfa3c1f92d32e7b54b9ddd59a7e054c868ddc3eebc9675fb0306c4a13680ce0"
     },
     "internal/pages/plugin_update_scheduler.go": {
-      "sha256": "93c26c154e694a3dd8cfb3ad48a2bb43ee58b66f592a964e8d92d250df05bd86"
+      "sha256": "07ada2b6e5fd72d570ecb5e8fed8977f489503af2671e70d3d3c6ed2494123d8"
     },
     "internal/pages/plugin_view.go": {
       "sha256": "e783318991d7c25f97c30e1011efc9c0f17228490efca82a99ccbc87a2571880"
@@ -1733,7 +1733,7 @@
       "sha256": "d285b1538e9b0808756b7c3be69e7b7fc79d11341b330ddbcc7dcf1c57765289"
     },
     "web/ui/layouts/base.html": {
-      "sha256": "9e4e88ddb7059dd6626506f509972859aff43d318e4af53ae1e73484b9f114ab"
+      "sha256": "b239836e56f81cc8f7262657f9859c4b1253c440dbbf1d5e6e2b8ac894a0d909"
     },
     "web/ui/pages/about.html": {
       "sha256": "445d92b016b4043f1b32eefeca34d9c677b28108662407afc2c90ac3ddac81e2"

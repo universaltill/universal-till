@@ -5,9 +5,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -270,5 +273,74 @@ func TestStartPluginUpdateScheduler_RunsOnFirstStart(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("scheduler goroutine did not join wg within 2s of context cancel")
+	}
+}
+
+// coldCacheMarketplaceRepo returns a CatalogRepository with an EMPTY cache
+// dir whose client points at handler, plus a request counter for the catalog.
+func coldCacheMarketplaceRepo(t *testing.T, handler func(w http.ResponseWriter, r *http.Request)) (*marketplace.CatalogRepository, *atomic.Int32) {
+	t.Helper()
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/catalog/plugins" {
+			hits.Add(1)
+			handler(w, r)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	client := marketplace.NewClient(&config.MarketplaceConfig{EndpointURL: srv.URL})
+	repo, err := marketplace.NewCatalogRepository(client, t.TempDir())
+	if err != nil {
+		t.Fatalf("NewCatalogRepository: %v", err)
+	}
+	return repo, &hits
+}
+
+// ut-docs#7793: a cold catalog is fetched once by the scheduler tick.
+func TestPluginUpdateCheckTick_ColdCacheFetches_7793(t *testing.T) {
+	resetPendingUpdatesAfterTest(t)
+	db := openRealSchemaPagesDB(t)
+	seedInstalledPluginManifest(t, db, "com.test.theme", "Theme", "dev-1", "1.0.0", "theme")
+	repo, hits := coldCacheMarketplaceRepo(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"plugins":[{"id":"l1","name":"Theme","developer_id":"dev-1","version":"1.1.0","canonical_type":"theme"}]}`))
+	})
+	plugins.PublishPendingUpdates(plugins.PendingUpdateStatus{Count: 0})
+	d := &common.Deps{Db: db, Settings: settings.NewStore(db), CatalogRepo: repo, Cfg: schedulerTestCfg}
+
+	pluginUpdateCheckTick(t.Context(), d)
+
+	if got := plugins.CurrentPendingUpdates().Count; got != 1 {
+		t.Fatalf("pending count = %d, want 1 after the cold fetch", got)
+	}
+	if n := hits.Load(); n != 1 {
+		t.Fatalf("catalog requests = %d, want 1", n)
+	}
+}
+
+// ut-docs#7793 AC4: ReloadPlugins stays cache-only; it must not wait on a
+// network fetch for a cold cache.
+func TestReloadPlugins_ColdCacheDoesNotWaitOnFetch_7793(t *testing.T) {
+	resetPendingUpdatesAfterTest(t)
+	db := openRealSchemaPagesDB(t)
+	seedInstalledPluginManifest(t, db, "com.test.theme", "Theme", "dev-1", "1.0.0", "theme")
+	release := make(chan struct{})
+	repo, hits := coldCacheMarketplaceRepo(t, func(w http.ResponseWriter, r *http.Request) {
+		<-release
+	})
+	t.Cleanup(func() { close(release) })
+	d := &common.Deps{Db: db, Settings: settings.NewStore(db), CatalogRepo: repo, Cfg: schedulerTestCfg}
+
+	start := time.Now()
+	if err := d.ReloadPlugins(t.Context()); err != nil {
+		t.Fatalf("ReloadPlugins: %v", err)
+	}
+	if el := time.Since(start); el > time.Second {
+		t.Fatalf("ReloadPlugins took %s, want < 1s", el)
+	}
+	if n := hits.Load(); n != 0 {
+		t.Fatalf("catalog requests = %d, want 0", n)
 	}
 }
