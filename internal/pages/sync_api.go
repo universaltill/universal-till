@@ -825,7 +825,20 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 				replaceID, existing, sameName, approvedReplace = byID.ID, byID, false, true
 			}
 		}
-		if replaceID == "" && sameName && !strings.EqualFold(name, primaryName) && !existing.SeenWithin(time.Now(), replaceLiveWindow) {
+		// ut-docs#7087: the same device retrying a replace that failed after it
+		// enrolled. Its own first attempt stamped last_seen_at, so the row now
+		// looks live; the in-memory marker says that stamp is the failed
+		// join's. It changes only the liveness test: the manager's approval of
+		// this name (below) is still the proof.
+		retryDevice := strings.TrimSpace(in.DeviceID)
+		pendingRetry := false
+		var pendingEntry replacePendingEntry
+		if sameName && retryDevice != "" && validRequesterDeviceID(retryDevice) {
+			if e, ok := replacePending.get(existing.ID, time.Now()); ok && e.deviceID == retryDevice {
+				pendingRetry, pendingEntry = true, e
+			}
+		}
+		if replaceID == "" && sameName && !strings.EqualFold(name, primaryName) && (pendingRetry || !existing.SeenWithin(time.Now(), replaceLiveWindow)) {
 			// Only a manager's approval of THIS name unlocks a replace: a typed
 			// code, or a token approved for another device name, never does.
 			approvedName, approved, aerr := pairingRepo.NameForToken(r.Context(), presented)
@@ -897,7 +910,16 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 			// The role stays the enrolled till's own (a satellite keeps its
 			// TLS-only rule); a role change is the Change role action.
 			role = existing.Role
-			if err = repo.ReplaceEnrolment(r.Context(), replaceID, hashBearer(bearer), role, time.Now().Add(-replaceLiveWindow)); err == nil {
+			liveSince := time.Now().Add(-replaceLiveWindow)
+			prevLastSeen, prevDeviceID := existing.LastSeenAt, existing.DeviceID
+			if pendingRetry && replaceID == existing.ID {
+				liveSince = time.Now().Add(time.Minute) // the "seen since" stamp is the failed join's own
+				prevLastSeen, prevDeviceID = pendingEntry.prevLastSeen, pendingEntry.prevDeviceID
+			}
+			if err = repo.ReplaceEnrolment(r.Context(), replaceID, hashBearer(bearer), role, liveSince); err == nil {
+				if validRequesterDeviceID(retryDevice) && retryDevice != "" {
+					replacePending.put(replaceID, retryDevice, prevLastSeen, prevDeviceID, time.Now())
+				}
 				tillPrefix, err = repo.ReceiptPrefixOf(r.Context(), replaceID)
 				tillNo = data.TillNumberOfPrefix(tillPrefix)
 			}
@@ -1033,6 +1055,30 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 		}
 		if isReader {
 			withdrawReader(w, r, d, reader)
+			return
+		}
+		// ut-docs#7087: a till whose row was just REPLACED withdraws by undoing
+		// the replace, never by deleting the row (it keeps its name, receipt
+		// prefix and register). Without a marker this is today's path.
+		if e, replaced := replacePending.get(till.ID, time.Now()); replaced {
+			if time.Since(e.at) > joinWithdrawWindow {
+				http.Error(w, "enrolment is too old to withdraw; revoke it on the main till", http.StatusConflict)
+				return
+			}
+			dead := make([]byte, 32)
+			_, _ = rand.Read(dead)
+			if err := repo.WithdrawReplace(r.Context(), till.ID, e.prevLastSeen, e.prevDeviceID, hashBearer(hex.EncodeToString(dead))); err != nil {
+				common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "sync.error.server", "sync_api", err)
+				return
+			}
+			replacePending.del(till.ID)
+			if d.Link != nil {
+				d.Link.Disconnect(till.ID)
+			}
+			_ = posRepo.InsertAudit(r.Context(), nil, "system", "till", till.ID, "till_replace_withdrawn",
+				map[string]any{"name": till.Name}, time.Now().UTC().Format(time.RFC3339), "")
+			w.Header().Set("HX-Trigger", "tills-changed")
+			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		if !withinJoinWithdrawWindow(till.EnrolledAt, time.Now()) {

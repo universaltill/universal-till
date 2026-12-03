@@ -65,6 +65,12 @@ Every plugin declares a `runtime` in its manifest:
 - **`"go"`** — a separately supervised OS process. Reserved for hardware/
   device plugins that need raw USB/serial access; the minority case.
 
+On the iPhone/iPad App Store build (`appstore` channel, Apple 2.5.2) the
+Plugin Store lists only the asset types (`theme`, `language`; `layout` stays hidden);
+code listings are hidden, and opening one by URL gives a 404. The list uses
+the same type gate as the Download action (`plugins.RefuseCodeCanonicalType`),
+so the two cannot disagree. Other channels list everything (ut-docs#3433).
+
 All three talk to the rest of the system the same way once loaded: through
 event hooks declared in the manifest (see below), not a direct function-call
 API.

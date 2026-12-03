@@ -8681,6 +8681,12 @@ body.osk-padded .stocktake-bar { inset-block-end: var(--osk-reserved-height, 17r
 /* O3: the whole row is the target (>=48px) and the control itself is bigger than the browser's 13px box */
 .card-reader-settings-actions label { display: flex; align-items: center; gap: .6rem; min-block-size: 48px; flex: 1 1 100%; cursor: pointer; }
 .card-reader-settings-actions label input[type="checkbox"] { inline-size: 1.75rem; block-size: 1.75rem; flex: none; margin: 0; }
+.reader-id-details summary { min-block-size: 44px; display: flex; align-items: center; gap: .4rem; cursor: pointer; }
+/* display:flex drops the browser's disclosure triangle; draw it (as .backoffice-support does). */
+.reader-id-details summary::before { content: "\25B8"; }
+.reader-id-details[open] summary::before { content: "\25BE"; }
+html[dir="rtl"] .reader-id-details:not([open]) summary::before { content: "\25C2"; }
+.reader-id-details summary::-webkit-details-marker { display: none; }
 .card-reader-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
 .card-reader-tag { font-size: .8rem; padding-block: .1rem; padding-inline: .45rem; border: 1px solid var(--control-border); border-radius: 999px; }
 .card-reader-add-form { display: grid; gap: .6rem; max-inline-size: 32rem; margin-block-start: 1rem; }
