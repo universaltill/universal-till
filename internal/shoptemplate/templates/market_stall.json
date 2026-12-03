@@ -34,5 +34,9 @@
     "/vouchers": "advanced",
     "/locations": "advanced",
     "/registers": "advanced"
+  },
+  "items": {
+    "/modifiers": "advanced",
+    "/catalog/option-sets": "advanced"
   }
 }

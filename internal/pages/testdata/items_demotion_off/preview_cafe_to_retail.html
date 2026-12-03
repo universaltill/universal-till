@@ -1,0 +1,39 @@
+
+<div class="shop-type-preview" data-testid="shop-type-preview">
+
+  <form hx-post="/api/settings/shop-type" hx-target="#shop-type-msg" hx-swap="innerHTML show:#settings-shop-type:top" hx-disabled-elt="#shop-type-confirm">
+    <input type="hidden" name="to" value="retail">
+    <div class="shop-type-preview-body" tabindex="0" role="region" aria-labelledby="shop-type-preview-title">
+      <h3 id="shop-type-preview-title" tabindex="-1">Change shop type: Cafe or takeaway counter to Retail shop</h3>
+      <p class="muted">Review what changes. Nothing happens until you confirm.</p>
+      
+      
+      <h4>Will appear in your menu</h4>
+      <ul class="shop-type-list"><li>Gift vouchers</li></ul>
+      
+      
+      <h4>Will move out of More settings (easier to find)</h4>
+      <ul class="shop-type-list"><li>Invoices</li></ul>
+      
+      
+      <h4>Will be tucked away: hidden from the Menu (restore under Hidden menu tiles) or moved to More settings</h4>
+      <ul class="shop-type-list"><li>Open orders</li><li>Order numbers</li><li>Dine-in/takeaway prompt</li></ul>
+      
+      
+      <fieldset class="shop-type-values">
+        <legend>Values you could also change (nothing changes unless you tick it)</legend>
+        
+        <label class="shop-type-value"><input type="checkbox" name="apply_values[]" value="sale.order_type_prompt"> <span><strong>Dine-in/takeaway prompt</strong><br><span class="muted">Now: —. Suggested: off.</span></span></label>
+        
+      </fieldset>
+      
+      
+    </div>
+    <p class="muted">Nothing about payments, tax, staff or PINs is ever changed by a shop type.</p>
+    <div class="shop-type-bar">
+      <button type="button" class="btn secondary" hx-get="/api/settings/shop-type/panel" hx-target="#shop-type-panel" hx-swap="innerHTML show:#settings-shop-type:top">Cancel</button>
+      <button type="submit" class="btn primary" id="shop-type-confirm">Change shop type</button>
+    </div>
+  </form>
+
+</div>

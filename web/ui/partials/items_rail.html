@@ -53,5 +53,22 @@
     </div>
     {{ end }}
   {{ end }}
+  {{- if .More }}
+  <details class="items-more"{{ if .MoreOpen }} open{{ end }}>
+    <summary class="items-more-summary"><span class="items-more-label">{{ .MoreLabel }}</span></summary>
+    <p class="items-more-hint">{{ T "items.more.hint" }}</p>
+    {{ range .More }}
+    <a class="items-row{{ if eq .Href $.CurrentHref }} is-current{{ end }}"
+       href="{{ .Href }}"
+       hx-get="{{ .Href }}" hx-target="#items-panel" hx-push-url="true"
+       {{ if eq .Href $.CurrentHref }}aria-current="page"{{ end }}>
+      <span class="items-text">
+        <span class="items-name">{{ T .NameKey }}</span>
+        <span class="items-subtitle">{{ T .SubtitleKey }}</span>
+      </span>
+    </a>
+    {{ end }}
+  </details>
+  {{- end }}
 </nav>
 {{ end }}

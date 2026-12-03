@@ -20,13 +20,14 @@ var FixedMenu = []string{
 	"/settings", "/plugins", "/help", "/report-issue",
 }
 
-// FixedRail: the rail is not demotable in v1, so every rail row is fixed.
+// FixedRail: the rail is not demotable, so every rail row is fixed.
 var FixedRail = []string{"/", "/menu", "/inventory", "/orders"}
 
-// FixedItems: the Items rows are not demotable in v1, so every row is fixed.
-var FixedItems = []string{
-	"/catalog", "/categories", "/inventory", "/modifiers", "/catalog/option-sets",
-}
+// FixedItems: the Items rows a template can never class. The two rows not
+// listed (/modifiers, /catalog/option-sets) may be classed advanced by a
+// template (ADR-0190 amendment 6, ut-docs#7429): the Items page then lists
+// them under its "More item tools" fold-out, never while they are in use.
+var FixedItems = []string{"/catalog", "/categories", "/inventory"}
 
 // FixedSettings: the protected data cards plus the cards that must stay
 // reachable for every shop type.

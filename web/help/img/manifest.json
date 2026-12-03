@@ -335,7 +335,7 @@
       "sha256": "7dc5231e82233d2922c0b52a0e01aee2a2150e0d2d14a8b06cba6cb4db5faaad"
     },
     "internal/pages/catalog/handlers.go": {
-      "sha256": "1f5aab827479dde91f50bc9d74bc4447e22afa377f779aecc5218ca8c1033064"
+      "sha256": "9356957794c7642dcb9edd921677c2b5b0162eb8a6026ae818cec72e36060421"
     },
     "internal/pages/catalog/row_oob.go": {
       "sha256": "b2f7a5c6a3b1bf0c12e9eb0d6c3d19a6accf8102b9c72ea866f7926d2b72b0cc"
@@ -350,7 +350,7 @@
       "sha256": "49346c71fcad741046e6190217d442ff97e00d3e3668f7a8f5c5b19229184117"
     },
     "internal/pages/categories_page.go": {
-      "sha256": "9c463068f11ff0c8a21439a65053732af7b7012554a0c3087bee14a50c7ea668"
+      "sha256": "b79420ac519c37152f5072f7bbfede8088db03191332001c361d14bf1cbb4119"
     },
     "internal/pages/channel_orders_page.go": {
       "sha256": "6b0494c43aa1bd8fea912e1919bd85479b178b7fba51122df76405645981acfc"
@@ -423,6 +423,9 @@
     },
     "internal/pages/common/icon_matcher.go": {
       "sha256": "b624bfeaf4725514d284cb94638d97e17c67f6cfdc606c9254d3d47b061b4d80"
+    },
+    "internal/pages/common/items_demotion.go": {
+      "sha256": "13e2f5514619ecfa3d02dad49e1ccd27fa75382dcdbf176de9f3d88aa10f94db"
     },
     "internal/pages/common/kiosk_window_controller.go": {
       "sha256": "cb69d7c9f167dcb8ecc74aa66f0bd023433cfe80d518ae544b9f82e27d91315c"
@@ -593,7 +596,7 @@
       "sha256": "be34af4a3ef986ee2d40915215e6464fe96d47e79f42382fa718ada07c4eed68"
     },
     "internal/pages/inventory_page.go": {
-      "sha256": "3e1e6887f25ea2a5a9827c27a15ff7a772551aaadf3e72082a02e6a83cf8bf48"
+      "sha256": "437d427ce295bffa1fe5c1b13a372431f59b9c2b2a7c71645b8ef9a9a1b6a37c"
     },
     "internal/pages/invoice_page.go": {
       "sha256": "cac0c06bb148b94084d9455b9dda8ca7dbbd341fb7abba451b4f9a6099b4d826"
@@ -602,10 +605,10 @@
       "sha256": "ec9f782f9e64f651083b250f9aa84c9790ea7b5e3897be413ad27fef06562cbf"
     },
     "internal/pages/itemsnav/itemsnav.go": {
-      "sha256": "6936333eb602b5877c44abd88ace9d9233f5a63eb5e5b48b800eef9b41a78d1f"
+      "sha256": "c9d11f8fe1462e1dbb1d94c6de1bf4609560c0e1fe6bff6b01bb96c8bdb768d9"
     },
     "internal/pages/itemsnav/render.go": {
-      "sha256": "5a2c27292a1ce7ddc58bf176d2b586f59191e8ee683740a0b6cfe87ef94213f7"
+      "sha256": "f2b602771bb103aa2fbb63ddcf7b9113ef38eb404755bed5d143499faf4f6d52"
     },
     "internal/pages/keyed_inflight.go": {
       "sha256": "b6965103dceaae5cff2f9bdca57c1c990219c5699d470b36257e3a569b8abde0"
@@ -956,7 +959,7 @@
       "sha256": "7e1408016415485e7eec35810d9144eb10bc988ea0094000f8dfbb1ca5a0d002"
     },
     "web/public/app.css": {
-      "sha256": "4d1a51d1aa151234e4d873e708b0e5a05169ab9124ac12ef2a9c07a28e620a60"
+      "sha256": "12662233601b27d8af1a7fc0e0f95a0092fe8c74d69e4fceb4dd4f69941b2039"
     },
     "web/public/app.js": {
       "sha256": "4dff097822e97a5fec39333094d5bd49d0e3bbbea83de71b8057bd44da4cc5e7"
@@ -2093,7 +2096,7 @@
       "sha256": "3e25428f95d44acef39725cf38457830463e201445f52d84ef8a9f6a45affdf8"
     },
     "web/ui/partials/items_rail.html": {
-      "sha256": "f235faa283ecd41e9ab9380743e90f24cff2bc0d655e23b70c0990612fced47b"
+      "sha256": "3c78db734b148a61de554ef45b0bbe337a8b0f20f86029d48d0f69db29621518"
     },
     "web/ui/partials/join_notice.html": {
       "sha256": "e5b71e6e4ba5a91dd22773b88199c431140df88cc922730bc052637c3e86cba3"
@@ -2297,7 +2300,7 @@
       "sha256": "2ab639863d401ad68e8bc35b67baab886f7c37dfb787443a95517786d7ee09a8"
     },
     "web/ui/partials/shop_type_preview.html": {
-      "sha256": "c860088a30e23d4dec25021d75b189ec8d32d8dc467495f4f2b7a95c089a137b"
+      "sha256": "c8bd9b6ab557b42fac318a680eb531d22113aed3bef28d40300eb6a0e6bad86f"
     },
     "web/ui/partials/shop_type_tiles.html": {
       "sha256": "255ccbe92d974e9061c0a9f645ca2b4414a62bf86272d97e323fcef5bda4df1c"

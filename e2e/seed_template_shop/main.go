@@ -10,8 +10,12 @@
 //	                   ("satellite") till that follows a main till, so the
 //	                   shop type is locked here. The URL is never contacted by
 //	                   the specs; point it at a closed local port.
+//	UT_E2E_ITEMS_DEMOTION shop.items_demotion, the dark switch of the Items
+//	                   row demotion (ADR-0190 amendment 6, ut-docs#7429).
+//	                   "1" = on. The product never writes this key; only
+//	                   the template-items-6332 project's till sets it.
 //
-// Both are optional. shop.type and sync.primary_url are the values of
+// All are optional. shop.type and sync.primary_url are the values of
 // common.KeyShopType and the key Deps.SyncPrimaryURL reads; internal/pages is
 // not imported so the footprint matches seed_demo's.
 package main
@@ -39,7 +43,7 @@ func main() {
 		fatalf("open db: %v", err)
 	}
 	defer conn.Close()
-	for key, env := range map[string]string{"shop.type": "UT_E2E_SHOP_TYPE", "sync.primary_url": "UT_E2E_PRIMARY_URL"} {
+	for key, env := range map[string]string{"shop.type": "UT_E2E_SHOP_TYPE", "sync.primary_url": "UT_E2E_PRIMARY_URL", "shop.items_demotion": "UT_E2E_ITEMS_DEMOTION"} {
 		v := os.Getenv(env)
 		if v == "" {
 			continue
