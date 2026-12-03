@@ -17,6 +17,7 @@ import (
 	"github.com/universaltill/universal-till/internal/issuereport"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/settings"
+	"github.com/universaltill/universal-till/internal/shopdetails"
 )
 
 func withTempIssueReportDir(t *testing.T) {
@@ -27,6 +28,12 @@ func withTempIssueReportDir(t *testing.T) {
 }
 
 func newIssueReportTestMux(t *testing.T) *http.ServeMux {
+	t.Helper()
+	mux, _ := newIssueReportTestMuxDeps(t)
+	return mux
+}
+
+func newIssueReportTestMuxDeps(t *testing.T) (*http.ServeMux, *common.Deps) {
 	t.Helper()
 	chdirRoot(t)
 	db := openPagesTestDB(t)
@@ -49,7 +56,7 @@ func newIssueReportTestMux(t *testing.T) *http.ServeMux {
 		Menu: []common.MenuItem{}, Settings: settings.NewStore(db), AuthSvc: auth.NewService(db)}
 	mux := http.NewServeMux()
 	registerIssueReportPage(mux, dp)
-	return mux
+	return mux, dp
 }
 
 func TestReportIssuePage_ManagerOnly(t *testing.T) {
@@ -599,5 +606,155 @@ func TestIssueReportAPI_SaveErrorIsLocalized(t *testing.T) {
 	}
 	if strings.Contains(rec.Body.String(), "not-a-dir") || strings.Contains(rec.Body.String(), "issuereport:") {
 		t.Fatalf("save error body leaked raw filesystem error text: %q", rec.Body.String())
+	}
+}
+
+// ut-docs#7815: optional contact email on the bug report.
+func postIssueReportWithEmail(t *testing.T, mux *http.ServeMux, email string, withEmail bool) *httptest.ResponseRecorder {
+	t.Helper()
+	body := &bytes.Buffer{}
+	w := multipart.NewWriter(body)
+	_ = w.WriteField("note", "printer jammed")
+	if withEmail {
+		_ = w.WriteField("contact_email", email)
+	}
+	_ = w.Close()
+	req := httptest.NewRequest(http.MethodPost, "/api/issue-reports", body)
+	req.Header.Set("Content-Type", w.FormDataContentType())
+	req = auth.WithUser(req, auth.User{ID: "mgr-1", Role: "manager"})
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestIssueReportAPI_SavesContactEmail(t *testing.T) {
+	withTempIssueReportDir(t)
+	mux := newIssueReportTestMux(t)
+	if rec := postIssueReportWithEmail(t, mux, "owner@shop.example", true); rec.Code != http.StatusOK {
+		t.Fatalf("save = %d: %s", rec.Code, rec.Body.String())
+	}
+	bundles, _ := issuereport.Pending()
+	if len(bundles) != 1 || bundles[0].Meta.ContactEmail != "owner@shop.example" {
+		t.Fatalf("bundles = %+v", bundles)
+	}
+}
+
+func TestIssueReportAPI_BlankContactEmailSavesWithout(t *testing.T) {
+	withTempIssueReportDir(t)
+	mux := newIssueReportTestMux(t)
+	for _, v := range []string{"", "   "} {
+		if rec := postIssueReportWithEmail(t, mux, v, true); rec.Code != http.StatusOK {
+			t.Fatalf("blank %q = %d: %s", v, rec.Code, rec.Body.String())
+		}
+	}
+	bundles, _ := issuereport.Pending()
+	if len(bundles) != 2 {
+		t.Fatalf("bundles = %d", len(bundles))
+	}
+	for _, b := range bundles {
+		if b.Meta.ContactEmail != "" {
+			t.Fatalf("ContactEmail = %q, want empty", b.Meta.ContactEmail)
+		}
+	}
+}
+
+func TestIssueReportAPI_TrimsContactEmail(t *testing.T) {
+	withTempIssueReportDir(t)
+	mux := newIssueReportTestMux(t)
+	if rec := postIssueReportWithEmail(t, mux, "  owner@shop.example \n", true); rec.Code != http.StatusOK {
+		t.Fatalf("save = %d: %s", rec.Code, rec.Body.String())
+	}
+	bundles, _ := issuereport.Pending()
+	if len(bundles) != 1 || bundles[0].Meta.ContactEmail != "owner@shop.example" {
+		t.Fatalf("bundles = %+v", bundles)
+	}
+}
+
+func TestIssueReportAPI_InvalidContactEmailRejectsAndSavesNothing(t *testing.T) {
+	withTempIssueReportDir(t)
+	mux := newIssueReportTestMux(t)
+	bad := []string{"a@b, c@d", "Bob <a@b.example>", "a‮@b.example", strings.Repeat("a", 250) + "@b.example", "not-an-email"}
+	for _, v := range bad {
+		rec := postIssueReportWithEmail(t, mux, v, true)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("%q = %d, want 400: %s", v, rec.Code, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), "Check the email address") {
+			t.Fatalf("%q: body not the localized message: %q", v, rec.Body.String())
+		}
+	}
+	if bundles, _ := issuereport.Pending(); len(bundles) != 0 {
+		t.Fatalf("invalid email saved %d bundle(s), want none", len(bundles))
+	}
+}
+
+func getBugReportContact(mux *http.ServeMux, u *auth.User) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodGet, "/ui/bugreport-contact", nil)
+	if u != nil {
+		req = auth.WithUser(req, *u)
+	}
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestBugReportContact_PrefillsShopEmail(t *testing.T) {
+	mux, d := newIssueReportTestMuxDeps(t)
+	if err := d.Settings.Set(t.Context(), shopdetails.KeyEmail, "hello@shop.example"); err != nil {
+		t.Fatal(err)
+	}
+	rec := getBugReportContact(mux, &auth.User{ID: "m1", Role: "manager"})
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(body, `id="ir-contact-email"`) ||
+		!strings.Contains(body, `value="hello@shop.example"`) {
+		t.Fatalf("code=%d body=%s", rec.Code, body)
+	}
+	for _, want := range []string{`type="email"`, `autocomplete="off"`, `maxlength="254"`, `dir="ltr"`,
+		`for="ir-contact-email"`, `id="ir-contact-hint"`, `id="ir-contact-error"`, "Email for questions (optional)"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("partial lacks %s", want)
+		}
+	}
+	if strings.Contains(body, "autofocus") || strings.Contains(body, `inputmode="none"`) {
+		t.Error("partial must not set autofocus or inputmode=none (osk.js owns it)")
+	}
+}
+
+func TestBugReportContact_EmptyWhenNoShopEmail(t *testing.T) {
+	mux := newIssueReportTestMux(t)
+	rec := getBugReportContact(mux, &auth.User{ID: "m1", Role: "manager"})
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(body, `id="ir-contact-email"`) || !strings.Contains(body, `value=""`) {
+		t.Fatalf("field must render empty: code=%d body=%s", rec.Code, body)
+	}
+}
+
+func TestBugReportContact_EmptyForCashier(t *testing.T) {
+	mux, d := newIssueReportTestMuxDeps(t)
+	_ = d.Settings.Set(t.Context(), shopdetails.KeyEmail, "hello@shop.example")
+	for _, u := range []*auth.User{nil, {ID: "c1", Role: "cashier"}} {
+		rec := getBugReportContact(mux, u)
+		if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "" {
+			t.Fatalf("user %v: code=%d body=%q", u, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+// The panel loads the field once, on open — never on page load.
+func TestBugReportPanel_ContactPlaceholderTriggersOnOpen(t *testing.T) {
+	_ = newIssueReportTestMux(t)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	httpx.Render("ui/pages/report_issue.html", map[string]any{"title": "x", "theme": "default"})(rec, req)
+	body := rec.Body.String()
+	i := strings.Index(body, `id="ir-contact"`)
+	if i < 0 {
+		t.Fatal("panel lacks the #ir-contact placeholder")
+	}
+	tag := body[i:]
+	tag = tag[:strings.Index(tag, ">")]
+	if !strings.Contains(tag, `hx-get="/ui/bugreport-contact"`) || strings.Contains(tag, `hx-trigger="load"`) ||
+		!strings.Contains(tag, "ut-bugreport-open") {
+		t.Fatalf("placeholder = %s", tag)
 	}
 }

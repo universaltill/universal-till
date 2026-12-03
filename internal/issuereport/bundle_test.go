@@ -745,3 +745,52 @@ func TestSaveRecordsAppVersion(t *testing.T) {
 		t.Errorf("Meta.AppVersion = %q, want %q", bundles[0].Meta.AppVersion, "0.31.2")
 	}
 }
+
+// ut-docs#7815: the optional contact email rides in meta.json only.
+func TestSaveReport_PersistsContactEmailInMeta(t *testing.T) {
+	withTempPendingDir(t)
+	if _, err := SaveReport(SaveInput{Note: "printer jammed", ContactEmail: "owner@shop.example"}); err != nil {
+		t.Fatalf("SaveReport: %v", err)
+	}
+	bundles, err := Pending()
+	if err != nil || len(bundles) != 1 {
+		t.Fatalf("Pending: %v (%d)", err, len(bundles))
+	}
+	if got := bundles[0].Meta.ContactEmail; got != "owner@shop.example" {
+		t.Fatalf("ContactEmail = %q", got)
+	}
+}
+
+func TestSave_WrapperLeavesContactEmailEmpty(t *testing.T) {
+	withTempPendingDir(t)
+	if _, err := Save("printer jammed", "", nil, nil, nil); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	bundles, _ := Pending()
+	if len(bundles) != 1 || bundles[0].Meta.ContactEmail != "" {
+		t.Fatalf("bundles = %+v", bundles)
+	}
+	raw, err := os.ReadFile(filepath.Join(bundles[0].Dir, "meta.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "contact_email") {
+		t.Fatalf("empty contact_email must be omitted from meta.json: %s", raw)
+	}
+}
+
+func TestMeta_OldBundleWithoutContactEmailLoads(t *testing.T) {
+	withTempPendingDir(t)
+	dir := filepath.Join(PendingDir, "old-1")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	meta := `{"id":"old-1","note":"n","locale":"","created_at":"2026-01-01T00:00:00Z","logs":[]}`
+	if err := os.WriteFile(filepath.Join(dir, "meta.json"), []byte(meta), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bundles, err := Pending()
+	if err != nil || len(bundles) != 1 || bundles[0].Meta.ContactEmail != "" {
+		t.Fatalf("Pending: %v %+v", err, bundles)
+	}
+}

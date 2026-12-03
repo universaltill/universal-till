@@ -50,9 +50,15 @@ type Meta struct {
 	// upload time: a till can self-update while a report waits offline
 	// (ut-docs#2605). Empty for bundles saved before this field existed;
 	// never back-filled.
-	AppVersion string            `json:"app_version,omitempty"`
-	CreatedAt  time.Time         `json:"created_at"`
-	Logs       []logging.Problem `json:"logs"`
+	AppVersion string `json:"app_version,omitempty"`
+	// ContactEmail is the optional address the operator gave for questions
+	// about this report (ut-docs#7815), already validated by the handler
+	// (shopdetails.Normalize). Empty when none was given. Lives only in
+	// this bundle's meta.json until upload: never in issue_reports_sent,
+	// never logged.
+	ContactEmail string            `json:"contact_email,omitempty"`
+	CreatedAt    time.Time         `json:"created_at"`
+	Logs         []logging.Problem `json:"logs"`
 	// SentFailCount counts how many times this bundle uploaded to the cloud
 	// successfully but its local issue_reports_sent retention record
 	// (ut-docs#348) failed to save — e.g. disk full, DB briefly read-only.
@@ -154,7 +160,22 @@ type Bundle struct {
 // written as image-0.png, image-1.png, … in call order (screenshot capture
 // order, ut-docs#347).
 func Save(note, locale string, audio, video []byte, images [][]byte) (string, error) {
-	if strings.TrimSpace(note) == "" && len(audio) == 0 {
+	return SaveReport(SaveInput{Note: note, Locale: locale, Audio: audio, Video: video, Images: images})
+}
+
+// SaveInput is everything SaveReport persists. ContactEmail (ut-docs#7815)
+// is stored as given: validation is the caller's job (the HTTP handler),
+// which keeps this package dependency-free.
+type SaveInput struct {
+	Note, Locale string
+	Audio, Video []byte
+	Images       [][]byte
+	ContactEmail string
+}
+
+// SaveReport is Save with the optional contact email; see Save.
+func SaveReport(in SaveInput) (string, error) {
+	if strings.TrimSpace(in.Note) == "" && len(in.Audio) == 0 {
 		return "", fmt.Errorf("issuereport: a description (typed note or voice recording) is required")
 	}
 	id := newBundleID()
@@ -165,7 +186,7 @@ func Save(note, locale string, audio, video []byte, images [][]byte) (string, er
 	// Any failure past this point leaves a directory with no meta.json —
 	// invisible to Pending() and so never reachable by Discard() either.
 	// Clean it up here instead of leaking it permanently.
-	if err := saveBundleFiles(dir, id, note, locale, audio, video, images); err != nil {
+	if err := saveBundleFiles(dir, id, in); err != nil {
 		_ = os.RemoveAll(dir)
 		return "", err
 	}
@@ -191,7 +212,8 @@ func AudioFileName(b []byte) string {
 	return audioWebM
 }
 
-func saveBundleFiles(dir, id, note, locale string, audio, video []byte, images [][]byte) error {
+func saveBundleFiles(dir, id string, in SaveInput) error {
+	note, locale, audio, video, images := in.Note, in.Locale, in.Audio, in.Video, in.Images
 	if len(audio) > 0 {
 		if err := os.WriteFile(filepath.Join(dir, AudioFileName(audio)), audio, 0o644); err != nil {
 			return fmt.Errorf("issuereport: write audio: %w", err)
@@ -208,7 +230,7 @@ func saveBundleFiles(dir, id, note, locale string, audio, video []byte, images [
 			return fmt.Errorf("issuereport: write %s: %w", name, err)
 		}
 	}
-	meta := Meta{ID: id, Note: note, Locale: locale, AppVersion: buildinfo.Version, CreatedAt: time.Now().UTC(), Logs: logging.Recent()}
+	meta := Meta{ID: id, Note: note, Locale: locale, AppVersion: buildinfo.Version, ContactEmail: in.ContactEmail, CreatedAt: time.Now().UTC(), Logs: logging.Recent()}
 	// The ring already holds redacted text; redacting again (a no-op on it)
 	// keeps meta.json clean whatever reached the ring (ut-docs#3145).
 	for i := range meta.Logs {

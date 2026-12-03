@@ -1421,3 +1421,76 @@ func TestUploadIssueReportOmitsAppVersionForOldBundle(t *testing.T) {
 		t.Fatal("app_version part sent for a bundle with no recorded version")
 	}
 }
+
+// ut-docs#7815: the operator's optional contact email rides as one
+// contact_email part, only when given.
+func TestUploadIssueReport_SendsContactEmail(t *testing.T) {
+	withTempPendingDir(t)
+	if _, err := issuereport.SaveReport(issuereport.SaveInput{Note: "n", Audio: []byte("fake-audio"), ContactEmail: "owner@shop.example"}); err != nil {
+		t.Fatalf("SaveReport: %v", err)
+	}
+	bundles, err := issuereport.Pending()
+	if err != nil || len(bundles) != 1 {
+		t.Fatalf("Pending: %v (%d)", err, len(bundles))
+	}
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseMultipartForm(10 << 20)
+		got = append([]string(nil), r.MultipartForm.Value["contact_email"]...)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	if err := uploadIssueReport(context.Background(), registeredCfg(srv.URL), bundles[0]); err != nil {
+		t.Fatalf("uploadIssueReport: %v", err)
+	}
+	if len(got) != 1 || got[0] != "owner@shop.example" {
+		t.Fatalf("contact_email values = %q", got)
+	}
+}
+
+func TestUploadIssueReport_OmitsEmptyContactEmail(t *testing.T) {
+	withTempPendingDir(t)
+	if _, err := issuereport.Save("n", "", []byte("fake-audio"), nil, nil); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	bundles, _ := issuereport.Pending()
+	var present bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseMultipartForm(10 << 20)
+		_, present = r.MultipartForm.Value["contact_email"]
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	if err := uploadIssueReport(context.Background(), registeredCfg(srv.URL), bundles[0]); err != nil {
+		t.Fatalf("uploadIssueReport: %v", err)
+	}
+	if present {
+		t.Fatal("contact_email part sent for a report without one")
+	}
+}
+
+// ut-docs#7815: the email leaves with the upload and is never retained in the
+// local issue_reports_sent record.
+func TestUploadIssueReport_SentRecordHasNoContactEmail(t *testing.T) {
+	withTempPendingDir(t)
+	d := openMigratedDB(t, "issue_reports_contact.db")
+	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "n", Audio: []byte("a"), ContactEmail: "owner@shop.example"})
+	if err != nil {
+		t.Fatalf("SaveReport: %v", err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	uploadPendingIssueReports(context.Background(), registeredCfg(srv.URL), d.DB)
+	sent, err := data.NewIssueReportsRepo(d.DB).ListSent(context.Background(), 10)
+	if err != nil || len(sent) != 1 || sent[0].ID != id {
+		t.Fatalf("ListSent: %v %+v", err, sent)
+	}
+	if s := fmt.Sprintf("%+v", sent[0]); strings.Contains(s, "owner@shop.example") {
+		t.Fatalf("sent record carries the contact email: %s", s)
+	}
+	if left, _ := issuereport.Pending(); len(left) != 0 {
+		t.Fatalf("bundle (with the email in meta.json) must be discarded after upload: %d left", len(left))
+	}
+}
