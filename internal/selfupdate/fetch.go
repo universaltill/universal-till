@@ -130,6 +130,9 @@ var (
 	errRangeRejected    = errors.New("server did not honour the resume range")
 	errArtifactTooLarge = errors.New("update file is larger than the allowed size")
 	errProtocol         = errors.New("unexpected answer from the update server")
+	// errLocalWrite tags a failure writing the downloaded file (a full disk):
+	// the network is fine, so retrying for minutes helps nobody (ut-docs#7793).
+	errLocalWrite = errors.New("write update file")
 )
 
 // artifactLimit caps one artifact (a test seam).
@@ -145,7 +148,8 @@ func isTransient(ctx context.Context, err error) bool {
 		errors.Is(err, releasesource.ErrUntrustedAsset),
 		errors.Is(err, ErrSignature),
 		errors.Is(err, errArtifactTooLarge),
-		errors.Is(err, errProtocol):
+		errors.Is(err, errProtocol),
+		errors.Is(err, errLocalWrite):
 		return false
 	}
 	var hs *httpStatusError
@@ -379,12 +383,31 @@ func downloadTry(ctx context.Context, rawURL, dst string) (n int64, resumed bool
 	}
 	defer f.Close()
 
-	n, err = io.Copy(f, io.LimitReader(resp.Body, artifactLimit-have+1))
+	n, err = io.Copy(localWriter{f}, io.LimitReader(resp.Body, artifactLimit-have+1))
 	if err == nil && have+n > artifactLimit {
 		return n, have > 0, errArtifactTooLarge
 	}
 	return n, have > 0, err
 }
+
+// localWriter tags write errors so isTransient can tell them from body reads.
+type localWriter struct{ w io.Writer }
+
+func (l localWriter) Write(p []byte) (int, error) {
+	n, err := l.w.Write(p)
+	if err != nil {
+		err = &localWriteError{err}
+	}
+	return n, err
+}
+
+// localWriteError keeps the original error text and chain, and matches
+// errLocalWrite.
+type localWriteError struct{ err error }
+
+func (e *localWriteError) Error() string        { return e.err.Error() }
+func (e *localWriteError) Unwrap() error        { return e.err }
+func (e *localWriteError) Is(target error) bool { return target == errLocalWrite }
 
 // downloadVerified downloads rawURL to dst with retries, Range resume and a
 // stall timeout, then checks its SHA-256 against want (from the verified

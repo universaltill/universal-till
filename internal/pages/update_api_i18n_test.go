@@ -41,6 +41,7 @@ func TestUpdateApplyErrorKey(t *testing.T) {
 		{"checksums unreachable", &selfupdate.StepError{Step: selfupdate.StepChecksums, Tries: 6, Transient: true, Err: &url.Error{Op: "Get", URL: "https://x", Err: errors.New("TLS handshake timeout")}}, "settings.update.error.checksums_unreachable_plural"},
 		{"download unreachable", fmt.Errorf("download: %w", &selfupdate.StepError{Step: selfupdate.StepDownload, Tries: 6, Transient: true, Err: &url.Error{Op: "Get", URL: "https://x", Err: errors.New("TLS handshake timeout")}}), "settings.update.error.download_unreachable_plural"},
 		{"download 404 is not an outage", fmt.Errorf("download: %w", &selfupdate.StepError{Step: selfupdate.StepDownload, Tries: 1, Err: errors.New("HTTP 404")}), "settings.update.error.failed"},
+		{"download local write failure is not an outage", fmt.Errorf("download: %w", &selfupdate.StepError{Step: selfupdate.StepDownload, Tries: 1, Err: errors.New("write /x: no space left on device")}), "settings.update.error.failed"},
 		{"release 403 stays check_failed", &selfupdate.StepError{Step: selfupdate.StepRelease, Tries: 1, Err: errors.New("releases API: HTTP 403")}, "settings.update.check_failed"},
 		{"verify step keeps verify_failed", &selfupdate.StepError{Step: selfupdate.StepVerify, Err: errors.New("checksum mismatch: got a want b")}, "settings.update.error.verify_failed"},
 		{"install step keeps failed", &selfupdate.StepError{Step: selfupdate.StepInstall, Err: errors.New("back up current binary: permission denied")}, "settings.update.error.failed"},

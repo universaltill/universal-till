@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -429,6 +430,27 @@ func TestDownloadVerified_MismatchWithoutResumeNotRetried(t *testing.T) {
 	}
 	err := downloadVerified(context.Background(), rs.url(), filepath.Join(t.TempDir(), "f"), sha256hex(body))
 	requireStep(t, err, StepVerify)
+	if n := len(rs.requests()); n != 1 {
+		t.Fatalf("requests = %d, want 1", n)
+	}
+}
+
+// ut-docs#7793 R1: a failure writing the local file (a full disk) is not a
+// network outage: one try, no retry, the underlying error kept.
+func TestDownloadVerified_LocalWriteFailureNotRetried(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("needs /dev/full")
+	}
+	body := testBody(20000)
+	rs := newRangeServer(t, body)
+	err := downloadVerified(context.Background(), rs.url(), "/dev/full", sha256hex(body))
+	se := requireStep(t, err, StepDownload)
+	if se.Transient || se.Tries != 1 {
+		t.Fatalf("transient=%v tries=%d, want a non-transient single try (err %v)", se.Transient, se.Tries, err)
+	}
+	if !strings.Contains(err.Error(), "no space left on device") {
+		t.Fatalf("err = %v, want the underlying write error", err)
+	}
 	if n := len(rs.requests()); n != 1 {
 		t.Fatalf("requests = %d, want 1", n)
 	}
