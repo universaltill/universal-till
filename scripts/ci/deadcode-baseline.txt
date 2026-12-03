@@ -78,7 +78,6 @@ internal/diagnostics/events.go: unreachable func: EnumValues
 internal/directivekey/directivekey.go: unreachable func: Store.Path
 internal/discovery/native.go: unreachable func: SetNativeBridge
 internal/discovery/sweep.go: unreachable func: SweepPrinters
-internal/fiscal/tse_credential_store.go: unreachable func: NewSigningDeviceCredentialStoreAt
 internal/fiscal/tse_credential_store.go: unreachable func: SigningDeviceCredentialStore.Path
 internal/hpke/hpke.go: unreachable func: SealDeterministic
 internal/hpke/hpke.go: unreachable func: SetupBaseS

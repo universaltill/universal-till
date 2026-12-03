@@ -60,6 +60,11 @@ var exactPermissions = map[string]bool{
 	// use it, and only while the shop's provider is hardware_tse.
 	SigningDevicePermission: true,
 
+	// ADR-0226 amendment 2026-12-03 (ut-docs#7296): the active signer reads
+	// the cloud-account credential through fiscal_credential_get
+	// (wasm_fiscalcred.go). Bare name: it names no host and grants no egress.
+	FiscalCredentialPermission: true,
+
 	// ADR-0140 (ut-docs#3862): ★ review-gated, read-only device identity —
 	// wasm_device_info.go device_id_get / device_local_ips_get /
 	// device_timezone_get. Bare: no wildcard or parameter form.
