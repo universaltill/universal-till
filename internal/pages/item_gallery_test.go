@@ -32,7 +32,7 @@ func newGalleryMux(t *testing.T) (*http.ServeMux, *common.Deps) {
 		t.Fatal(err)
 	}
 	registerItemGallery(mux, d)
-	registerGalleryChip(mux, d)
+	registerCatalogSyncChip(mux, d)
 	return mux, d
 }
 
@@ -207,7 +207,7 @@ func TestGalleryChip_StatesAndGating(t *testing.T) {
 	f := galleryfetch.New(repo, nil, nil)
 	d.GalleryFetcher = f
 	// nothing pending: empty 200
-	if rec := getAs(mux, "/ui/gallery-chip", &mgrUser); rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != "" {
+	if rec := getAs(mux, "/ui/catalog-sync-chip", &mgrUser); rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != "" {
 		t.Fatalf("idle: %d %q, want empty 200", rec.Code, rec.Body.String())
 	}
 	seedGallery(t, d, "a", "b", "c", "d") // 3 pending
@@ -216,7 +216,7 @@ func TestGalleryChip_StatesAndGating(t *testing.T) {
 	// a failing fetch leaves them pending (3 pending, 0 done); Tick refreshes the status
 	f.Fetch = func(_ context.Context, _ string) ([]byte, error) { return nil, errors.New("status 502") }
 	f.Tick(t.Context())
-	mgr := getAs(mux, "/ui/gallery-chip", &mgrUser).Body.String()
+	mgr := getAs(mux, "/ui/catalog-sync-chip", &mgrUser).Body.String()
 	if !strings.Contains(mgr, "Syncing photos: 0 of 3") || !strings.Contains(mgr, `data-testid="sb-gallery"`) || !strings.Contains(mgr, `href="/settings#settings-diagnostics"`) {
 		t.Fatalf("manager chip: %s", mgr)
 	}
@@ -225,12 +225,12 @@ func TestGalleryChip_StatesAndGating(t *testing.T) {
 			t.Errorf("the chip must not carry %q", bad)
 		}
 	}
-	if rec := getAs(mux, "/ui/gallery-chip", &cashUser); rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != "" {
+	if rec := getAs(mux, "/ui/catalog-sync-chip", &cashUser); rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != "" {
 		t.Fatalf("cashier: %d %q, want empty 200", rec.Code, rec.Body.String())
 	}
 	f.MemAvailable = func() (uint64, bool) { return 10 << 20, true }
 	f.Tick(t.Context())
-	if body := getAs(mux, "/ui/gallery-chip", &mgrUser).Body.String(); !strings.Contains(body, "Photos paused: low memory") {
+	if body := getAs(mux, "/ui/catalog-sync-chip", &mgrUser).Body.String(); !strings.Contains(body, "Photos paused: low memory") {
 		t.Fatalf("low memory: %s", body)
 	}
 }

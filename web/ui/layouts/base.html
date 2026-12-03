@@ -1106,13 +1106,6 @@
            clean-up changes it); empty body otherwise. Same hx-preserve +
            default innerHTML swap as #sb-report-archive-mount. -->
       <span id="sb-disk-space-mount" hx-preserve hx-get="/ui/disk-space-chip" hx-trigger="load, every 60s"></span>
-      <!-- ut-docs#7101 (ADR-0218): the extra pictures of item galleries are
-           downloading / waiting / paused / failed — "Syncing photos: 3 of 12"
-           (web/ui/partials/gallery_chip.html), for a viewer who may open
-           Settings only. A status chip, never a modal, no aria-live. Filled by
-           GET /ui/gallery-chip on load and every 10 s; empty body otherwise.
-           Same hx-preserve + default innerHTML swap as #sb-disk-space-mount. -->
-      <span id="sb-gallery-mount" hx-preserve hx-get="/ui/gallery-chip" hx-trigger="load, every 10s"></span>
       <!-- ut-docs#5071: no backup was copied off this till (downloaded or
            saved to Downloads) in 7 days — "No backup copied off this till
            in 7 days" (web/ui/partials/backup_copy_chip.html), for a viewer

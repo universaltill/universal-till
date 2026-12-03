@@ -631,7 +631,6 @@ var demoAllowedRoutes = map[string]bool{
 	"/healthz": true,
 	"/public/": true,
 	// ut-docs#7101: viewing an item's pictures is read-only.
-	"GET /ui/gallery-chip":                           true,
 	"GET /ui/item-gallery":                           true,
 	"GET /ui/item-gallery/slide":                     true,
 	"GET /plugin-icons/{plugin}/{version}/{file...}": true,

@@ -51,7 +51,7 @@ nothing grows with the catalogue. Memory is only the fetcher's one decode.
   touch or a state flip never bumps `sell_screen_version`.
 - **Visibility**: log lines `gallery cache: on (budget N MiB, used N MiB)` /
   `off (low_disk|low_memory)` on a change, the status-bar chip
-  (`/ui/gallery-chip`, managers) and Settings > Diagnostics > Pictures.
+  (a pill of the catalog sync chip, `/ui/catalog-sync-chip`, managers) and Settings > Diagnostics > Pictures.
 
 ## Sell-screen tile cache (ut-docs#2501)
 The cashier sell screen's tile fragments — `GET /ui/buttons` (outside the

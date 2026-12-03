@@ -420,7 +420,6 @@ var backgroundPollPaths = map[string]bool{
 	"/ui/move-pending-chip":           true, // status-bar chip, every 60 s (ut-docs#5287)
 	"/ui/report-archive-chip":         true, // refused report upload (ADR-0147, ut-docs#574)
 	"/ui/disk-space-chip":             true, // low-disk chip, every 60 s (ut-docs#3121)
-	"/ui/gallery-chip":                true, // gallery pictures chip, every 10 s (ut-docs#7101)
 	"/ui/item-gallery/slide":          true, // a gallery slide polling while its picture downloads, every 4 s (ut-docs#7101)
 	"/ui/backup-copy-chip":            true, // copy-a-backup-off reminder, every 10 min (ut-docs#5071)
 	"/ui/replaced-banner":             true, // this till was replaced as main till (ut-docs#5058)
@@ -578,7 +577,6 @@ var shellGetPaths = map[string]bool{
 	"/ui/move-pending-chip":    true,
 	"/ui/report-archive-chip":  true,
 	"/ui/disk-space-chip":      true,
-	"/ui/gallery-chip":         true, // ut-docs#7101
 	"/ui/backup-copy-chip":     true, // ut-docs#5071
 	"/ui/replaced-banner":      true, // ut-docs#5058
 	"/ui/move-approval-notice": true, // ut-docs#5127

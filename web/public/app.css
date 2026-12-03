@@ -6419,7 +6419,7 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
 .statusbar a.sb-disk-low:hover { filter: brightness(0.92); }
 #sb-disk-space-mount:empty { display: none; }
 /* ut-docs#7101: extra gallery pictures downloading / waiting / paused / failed
-   (gallery_chip.html). Same pill shape as sb-disk-low but the neutral surface:
+   (a pill of catalog_sync_chip.html). Same pill shape as sb-disk-low but the neutral surface:
    nothing is wrong, the pictures just arrive later. Wraps (long in some locales). */
 .statusbar .sb-gallery {
   color: var(--text); background: var(--surface-2, #e5e7eb);
@@ -6431,7 +6431,6 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
   color: #451a03; background: var(--warning, #d97706);
 }
 .statusbar a.sb-gallery:hover { filter: brightness(0.92); }
-#sb-gallery-mount:empty { display: none; }
 /* ut-docs#4539: the till's currency differs from the shop's on my.
    (shop_currency_chip.html). Same amber pill as sb-disk-low: selling
    carries on; a manager decides when to change the currency. Wraps for
@@ -9211,7 +9210,13 @@ a[data-delivery-waiting]::after { content: ""; position: absolute; inset-block-s
   .ig-stage { block-size: calc(100vh - 14rem); block-size: calc(100dvh - 14rem); min-block-size: 9rem; }
 }
 /* Basket line photo: a button that opens the viewer (sell screen). */
-.line-thumb-btn { padding: 0; border: 0; background: none; cursor: pointer; border-radius: var(--radius); min-inline-size: 46px; min-block-size: 46px; display: inline-flex; align-items: center; justify-content: center; }
+/* Same box as the thumbnail it wraps (2rem) so the item name keeps its width
+   (ut-docs#1314 basket-item-name-width); the finger target reaches 6px past it
+   through ::after. At the phone tier the thumbnail is hidden, so the button is
+   too (the tile's Photos button is the phone's way in). */
+.line-thumb-btn { flex: 0 0 auto; position: relative; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; }
+.line-thumb-btn::after { content: ""; position: absolute; inset: -6px; }
+@media (max-width: 480px) { .line-thumb-btn { display: none; } }
 .line-thumb-btn:focus-visible { outline: 2px solid var(--focus, #2563eb); outline-offset: 2px; }
 /* Item screen (manager): the read-only gallery under the current picture. */
 .item-gallery-panel { margin-block-start: .75rem; }

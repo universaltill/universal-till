@@ -622,7 +622,6 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerCloudSyncChip(mux, dp)      // last cloud sync chip + Sync now (ut-docs#6977)
 	registerTaxAutoInstallChip(mux, dp) // automatic tax plugin install status (ADR-0172 §5, ut-docs#6287)
 	registerDiskSpaceChip(mux, dp)      // low-disk chip for managers (ut-docs#3121)
-	registerGalleryChip(mux, dp)        // extra gallery pictures downloading/paused/failed chip for managers (ut-docs#7101)
 	registerItemGallery(mux, dp)        // read-only picture gallery viewer, any signed-in operator (ut-docs#7101)
 	registerBackupCopyChip(mux, dp)     // copy-a-backup-off reminder (ut-docs#5071)
 	registerShopCurrencyChip(mux, dp)   // shop currency differs, for managers (ut-docs#4539)

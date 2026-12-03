@@ -417,7 +417,7 @@
       "sha256": "53a7fd7d2129d96db8d453e69462de1cbfbe9ecf6c39c33b6899b1fc47046f6a"
     },
     "internal/pages/common/deps.go": {
-      "sha256": "7a3eb1cbe51440cb40718ed7f6afe587b3d539e277fa2f6bf64d8f399e191c96"
+      "sha256": "958d1dc9e1a884fe0a828f954449326bc7b34c03c93c9a383beefaf8d22d82fb"
     },
     "internal/pages/common/errors.go": {
       "sha256": "14dd81a543422807ab6c8ed53b5d3fddad0a94a08a0368901b34f745dfb01f86"
@@ -566,6 +566,9 @@
     "internal/pages/fiscal_simulator_marker_off.go": {
       "sha256": "3eb289b4560c71d26adaaf342835bd6c8dbe3290e2c9a1be84c10cd6fc9c080f"
     },
+    "internal/pages/gallery_chip.go": {
+      "sha256": "f700d6e647ebda3f540d9b7ce0b10cba5977c8a7eb78332dac531bc1a3e5c757"
+    },
     "internal/pages/gallery_fetch_start.go": {
       "sha256": "0e13e16ab441f1f390fced31bde533fb0bf15d54aa5a66931799ed20b01aec43"
     },
@@ -597,7 +600,7 @@
       "sha256": "6513af8fb077b43d75b08e4e20fa46b6c592b16a408a43c9c3d9ebbab50bf6dd"
     },
     "internal/pages/init.go": {
-      "sha256": "8e8e8a66ee0322b3374337163e4c178add532b9be106a56f254685e4cd577191"
+      "sha256": "d1f85faa9013b660862b02902011647c7822a1b53ac073708da81a83fe9d267e"
     },
     "internal/pages/init_kiosk_detect.go": {
       "sha256": "be34af4a3ef986ee2d40915215e6464fe96d47e79f42382fa718ada07c4eed68"
@@ -966,7 +969,7 @@
       "sha256": "7e1408016415485e7eec35810d9144eb10bc988ea0094000f8dfbb1ca5a0d002"
     },
     "web/public/app.css": {
-      "sha256": "00ac03eefbc6b14562a6115ddaacffdc9ff4176a8f20e4311987dcdb49b7990b"
+      "sha256": "ffeff5da0b8d1290bb5482fe9c71a4d53a54dcfb522d433f43e29bfe112cd5e5"
     },
     "web/public/app.js": {
       "sha256": "4dff097822e97a5fec39333094d5bd49d0e3bbbea83de71b8057bd44da4cc5e7"
@@ -1743,7 +1746,7 @@
       "sha256": "d285b1538e9b0808756b7c3be69e7b7fc79d11341b330ddbcc7dcf1c57765289"
     },
     "web/ui/layouts/base.html": {
-      "sha256": "5d0c4f26ea2c4285dfc1c2f1b0cfdabda9f51b6fe8a861dc9b7454a27981ccea"
+      "sha256": "7ed8ce594c65c855db4e154077e1d5bef7425482ff904d4e16729cd1e7e00bf4"
     },
     "web/ui/pages/about.html": {
       "sha256": "445d92b016b4043f1b32eefeca34d9c677b28108662407afc2c90ac3ddac81e2"
@@ -2028,7 +2031,7 @@
       "sha256": "ef2b83aec4baa07c5969c6759dfbd3b92e535be9ccca53e262d257ae4d743211"
     },
     "web/ui/partials/catalog_sync_chip.html": {
-      "sha256": "1a5ade920058ff0cc94531e88abac2cd26bf52ca4e18a8456a33f63b5ea9a3f1"
+      "sha256": "4edd653ac959d872be3034af1c68777d1637053967746092abe2bfd350df1260"
     },
     "web/ui/partials/catalog_table.html": {
       "sha256": "0f30e10ed5c379ccb66620313eafa0501a9f0cefdffd8bc312e710da84050992"
@@ -2070,7 +2073,7 @@
       "sha256": "5377541406f7fdcf7d8b4b49ed656ba1443ebfbf4102a8ada4d5229efe0e980c"
     },
     "web/ui/partials/diagnostics_block.html": {
-      "sha256": "6d6b3a483ebfc85c2997dbd069791e863131cb4c0b7b017219600f599b1b303b"
+      "sha256": "9ef7edcfed22a38524a8fd6834659a030e1e87b755b252e8f7fb273eaf754e44"
     },
     "web/ui/partials/diagnostics_chip.html": {
       "sha256": "e2bae18c59cfa44a67b967c4cb72fe098dd41ecb2f7683ec2891e3ae7a4e7578"
@@ -2086,9 +2089,6 @@
     },
     "web/ui/partials/fiscal_chip.html": {
       "sha256": "dfad865ab39d9c96c4ccce872ccf0987cf2ed8cb8c7c4b83ee38c5a7361482b7"
-    },
-    "web/ui/partials/gallery_chip.html": {
-      "sha256": "b169d4322edde557b75e78e2a82b88b68591380812ceb99c8a384437dab2a9d3"
     },
     "web/ui/partials/gift_voucher_popup.html": {
       "sha256": "e3a5a5de533e904debdfe702bd904e32ef3136d852847a61513380b2a5b2f294"

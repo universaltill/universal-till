@@ -1,10 +1,7 @@
 package pages
 
 import (
-	"net/http"
-
 	"github.com/universaltill/universal-till/internal/galleryfetch"
-	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
 
@@ -26,25 +23,22 @@ func galleryChipState(st galleryfetch.Status) string {
 	return ""
 }
 
-// registerGalleryChip: GET /ui/gallery-chip, polled from the status bar on
-// every page (base.html). Empty 200 unless there is something to say and the
-// viewer may open Settings (admin/manager): a cashier learns the state only
-// from a picture's own placeholder tile. A status chip, never a modal and
-// never an alert: selling carries on, extra pictures simply arrive later.
-func registerGalleryChip(mux *http.ServeMux, d *common.Deps) {
-	mux.HandleFunc("GET /ui/gallery-chip", func(w http.ResponseWriter, r *http.Request) {
-		if d.GalleryFetcher == nil || !canPerform(d, r, "settings") {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		st := d.GalleryFetcher.Status()
-		state := galleryChipState(st)
-		if state == "" {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		httpx.RenderPartial("ui/partials/gallery_chip.html", map[string]any{
-			"state": state, "done": st.Done, "total": st.Total, "failed": st.Failed,
-		})(w, r)
-	})
+// galleryChipData is the gallery pill's data for the status bar's catalog
+// sync chip (GET /ui/catalog-sync-chip, catalog_sync_chip.go), or nil when
+// there is nothing to say. It is a pill inside that existing state chip, not a
+// footer chip of its own (guard-notification-footer-chips.sh, ADR-0193: the
+// footer chip list only shrinks). The caller has already limited the chip to a
+// viewer who may open Settings (admin/manager): a cashier learns the state only
+// from a picture's own placeholder tile. A status chip, never a modal and never
+// an alert: selling carries on, extra pictures simply arrive later.
+func galleryChipData(d *common.Deps) map[string]any {
+	if d.GalleryFetcher == nil {
+		return nil
+	}
+	st := d.GalleryFetcher.Status()
+	state := galleryChipState(st)
+	if state == "" {
+		return nil
+	}
+	return map[string]any{"state": state, "done": st.Done, "total": st.Total, "failed": st.Failed}
 }
