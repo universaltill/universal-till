@@ -4008,8 +4008,11 @@ body.osk-padded #pfand-modal .modifier-actions {
    same extreme corner "PRICE"/"TOTAL" are single unbreakable words that
    would otherwise overflow their th into each other, unreadable in a
    different way than the data cells' amounts but the same root cause. */
-.basket td:nth-child(3), .basket td:nth-child(4),
-.basket th:nth-child(3), .basket th:nth-child(4) { overflow-wrap: anywhere; }
+.basket td:nth-child(3), .basket td:nth-child(4) { overflow-wrap: anywhere; }
+/* ut-docs#7790: header words are never broken mid-word (German "GESAMT" left a
+   lone "T" on a second line). Instead the price/total headers drop the letter
+   spacing and a notch of size so the longest header fits its column. */
+.basket th:nth-child(3), .basket th:nth-child(4) { letter-spacing: 0; font-size: .7rem; overflow-wrap: normal; }
 
 /* ut-docs#1338, phone tier (<=480px): a genuinely different row layout
    instead of a 5th column-budget shave (".basket table"'s own comment
