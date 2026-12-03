@@ -16,6 +16,7 @@ import (
 	"github.com/universaltill/universal-till/internal/languard"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/settings"
+	"github.com/universaltill/universal-till/internal/shellguard"
 	"github.com/universaltill/universal-till/web/locales"
 )
 
@@ -161,5 +162,7 @@ func newHandler(cfg *config.Config, failure Failure, safeModeUsable bool, safeMo
 		logging.L().Errorf("%v — ignoring UT_UI_ALLOW_CIDRS; only this machine can open the till", err)
 		allow = nil
 	}
-	return languard.New(mux, allow)
+	// ADR-0235: on the on-reader app the recovery/safe-mode routes need the
+	// shell cookie too (pass-through elsewhere).
+	return shellguard.Middleware(languard.New(mux, allow))
 }

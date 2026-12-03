@@ -60,8 +60,8 @@
        rather than two, keeping the scroll to reach them short. -->
   <div class="set-gap bugreport-capture">
     <div>
-      <p><strong>{{ T "issuereport.voice_label" }}</strong></p>
-      <button type="button" class="btn secondary" id="ir-voice-btn">{{ T "issuereport.voice_record" }}</button>
+      <p{{ if onreader }} hidden{{ end }}><strong>{{ T "issuereport.voice_label" }}</strong></p>
+      <button type="button" class="btn secondary" id="ir-voice-btn"{{ if onreader }} hidden disabled{{ end }}>{{ T "issuereport.voice_record" }}</button>
       <audio id="ir-voice-preview" controls style="display:none; margin-top:.5rem; width:100%"></audio>
     </div>
     <div>

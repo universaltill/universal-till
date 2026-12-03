@@ -23,6 +23,12 @@ data class DeviceFacts(
     val locationServicesOn: Boolean,
     val online: Boolean,
     val educationAccepted: Boolean,
+    /**
+     * ut-docs#7093 / ADR-0235 D7: the on-reader app. The phone-only gates (NFC, GMS, arm, patch age, developer options,
+     * location, education) are not consulted; readiness is SDK present + Android >= 29 + online, NOT "connected"
+     * (the engine connects lazily). Default false: every existing caller and test is unchanged.
+     */
+    val onReader: Boolean = false,
 )
 
 /** `supported=false` hides the entry; `ready=false` with `supported=true` lists `needs`. */
@@ -35,11 +41,13 @@ data class Capability(
 
 object TapToPayCapability {
     const val MIN_SDK_INT = 33
+    const val MIN_READER_SDK_INT = 29
     const val MIN_KEYSTORE_VERSION = 100
     const val MAX_PATCH_AGE_DAYS = 365L
 
     /** First failing check wins; the order is part of the contract (see design section 4). */
     fun evaluate(f: DeviceFacts): Capability {
+        if (f.onReader) return evaluateOnReader(f)
         val permanent: String? =
             when {
                 !f.flagOn -> "flag_off"
@@ -63,6 +71,20 @@ object TapToPayCapability {
         if (!f.educationAccepted) needs += "education_required"
         return Capability(supported = true, ready = needs.isEmpty(), reason = needs.firstOrNull(), needs = needs)
     }
+}
+
+/** Readiness of the on-reader app: the Stripe Reader app owns the NFC, the location and the education screens. */
+private fun evaluateOnReader(f: DeviceFacts): Capability {
+    val permanent: String? =
+        when {
+            !f.flagOn -> "flag_off"
+            !f.sdkPresent -> "sdk_missing"
+            f.sdkInt < TapToPayCapability.MIN_READER_SDK_INT -> "unsupported_android"
+            else -> null
+        }
+    if (permanent != null) return Capability(supported = false, ready = false, reason = permanent, needs = emptyList())
+    val needs = if (f.online) emptyList() else listOf("offline")
+    return Capability(supported = true, ready = needs.isEmpty(), reason = needs.firstOrNull(), needs = needs)
 }
 
 /** Epoch-day helpers without java.time (minSdk 24). */

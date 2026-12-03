@@ -40,12 +40,28 @@
 </div>
 {{ end }}
 {{ end }}
+{{/* ut-docs#7093 (ux round 2 R2.4): the reader's own settings rows (manager),
+     shared by the ready and the no-bridge reader pages. */}}
+{{ define "reader_settings_rows" }}
+  <div class="reader-settings-rows" data-testid="reader-settings-rows">
+    <p class="muted" data-testid="reader-setup-hint">{{ T "reader.setup.hint" }}</p>
+    {{ range .ReaderRows }}<a class="btn secondary tap-btn reader-row" hx-boost="false" href="/reader/open/{{ .Name }}" data-testid="reader-open-{{ .Name }}" data-reader-open="{{ .Name }}">{{ T .LabelKey }}</a>
+    {{ end }}<p class="muted" data-testid="reader-passcode-note">{{ T "reader.setup.passcode_note" }}</p>
+  </div>{{ end }}
 {{ define "tap_settings_body.html" }}
-{{ if not .Available }}
+{{ if not .Available }}{{ if .OnReader }}
+<section id="tap-settings" class="card tap-settings" data-testid="reader-unavailable" data-state="unavailable">
+  <div id="tap-status" role="status" data-testid="tap-status">
+    <h2 id="tap-settings-title"><span aria-hidden="true">&#9888;</span> {{ T "tap.settings.state.unavailable" }} <span class="tag warn">{{ T "tap.settings.state.unavailable" }}</span></h2>
+    <p id="tap-reason" data-testid="tap-reason">{{ T "reader.settings.unavailable" }}</p>
+  </div>
+  {{ if .ReaderRows }}{{ template "reader_settings_rows" . }}{{ else }}<p class="muted" data-testid="reader-ask-manager">{{ T "tap.ask_manager" }}</p>{{ end }}
+</section>
+{{ else }}
 <section id="tap-settings" class="card tap-settings" data-testid="tap-unavailable">
   <p>{{ T "tap.settings.unavailable" }}</p>
 </section>
-{{ else }}
+{{ end }}{{ else }}
 <section id="tap-settings" class="card tap-settings" aria-labelledby="tap-settings-title" data-testid="tap-settings" data-state="{{ .State }}"
          {{ if eq .State "preparing" }}hx-get="/settings/tap-to-pay/status" hx-trigger="every 2s" hx-swap="outerHTML"{{ else if .Connect.Show }}hx-get="/settings/tap-to-pay/status?check=1" hx-trigger="focus from:window throttle:5s" hx-swap="outerHTML"{{ end }}>
   <div id="tap-status" role="status" aria-live="polite" aria-atomic="true" data-testid="tap-status">
@@ -63,10 +79,10 @@
     {{ if .DoneNotice }}<p data-testid="tap-setup-done">{{ T "tap.settings.setup_done" }}</p>{{ end }}
     {{ if .NoticeKey }}<div class="notice-block-warn" data-testid="tap-setup-failed"><p>{{ T .NoticeKey }}</p><p class="muted">{{ T .NoticeWhy }}</p>
       {{ if .NoticeDetail }}<details class="tap-details" data-testid="tap-setup-detail"><summary>{{ T "tap.settings.details" }}</summary><code dir="ltr">{{ .NoticeDetail }}</code></details>{{ end }}</div>{{ end }}
-  </div>
+  </div>{{ if .OnReader }}{{ template "reader_settings_rows" . }}{{ end }}
   <ol class="tap-steps">
     {{ range $i, $s := .Steps }}
-    <li data-testid="tap-step-{{ $s.ID }}">
+    {{ if and $.OnReader (eq $s.ID "device") }}{{ else }}<li data-testid="tap-step-{{ $s.ID }}">
       <strong>{{ T (printf "tap.settings.step.%s" $s.ID) }}</strong>
       {{ if $s.Done }}<span class="tag ok">{{ T "tap.settings.step.done" }}</span>
       {{ else if $s.IsNext }}<span class="tag warn">{{ T "tap.settings.step.next" }}</span>
@@ -77,12 +93,12 @@
       {{ if $s.Detail }}<details class="tap-details" data-testid="tap-account-detail"><summary>{{ T "tap.settings.details" }}</summary><code dir="ltr">{{ $s.Detail }}</code></details>{{ end }}
       {{ if not $s.IsNext }}{{ template "tap_settings_action" $s }}{{ end }}
       {{ if eq $s.ID "account" }}{{ template "tap_settings_connect" $ }}{{ end }}
-    </li>
+    </li>{{ end }}
     {{ end }}
   </ol>
-  <button type="button" class="btn secondary tap-btn" data-testid="tap-education"
+  {{ if not .OnReader }}<button type="button" class="btn secondary tap-btn" data-testid="tap-education"
           hx-post="/settings/tap-to-pay/education" hx-swap="none" hx-disabled-elt="this"
-          {{ if eq .State "unavailable" }}disabled{{ end }}>{{ T "tap.settings.btn.education" }}</button>
+          {{ if eq .State "unavailable" }}disabled{{ end }}>{{ T "tap.settings.btn.education" }}</button>{{ end }}
   <p class="muted">{{ if .StoreBuild }}{{ T "tap.settings.fee_store" }}{{ else }}{{ T "tap.settings.fee" }}{{ end }}</p>
 </section>
 {{ end }}

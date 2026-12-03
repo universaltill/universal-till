@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ut-docs#7093 / ADR-0235 D6: overlay merged ONLY for the `reader` flavor (the on-reader app for the Stripe S710,
+     Apps on Devices). Least privilege: the merged RELEASE manifest must be a subset of Stripe's documented permission
+     allowlist (android/app/reader-permission-allowlist.txt) and free of the forbidden list;
+     scripts/ci/check-android-reader-manifest.sh enforces it. Nothing here has run on a real reader: blocked:env. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Removed from the shared main manifest (all allowlisted; removed for least privilege, and camera/microphone are
+         "present but not supported" on the device). Every code path that used one is guarded by ReaderPolicy, because
+         calling a protected API without its permission throws SecurityException. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" tools:node="remove" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" tools:node="remove" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" tools:node="remove" />
+    <uses-permission android:name="android.permission.CAMERA" tools:node="remove" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" tools:node="remove" />
+
+    <!-- Forbidden outright, removed even if a library merges them in (belt and braces, as the play flavor does). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" tools:node="remove" />
+
+    <!-- The Stripe SDK manifests imply NFC / telephony / Bluetooth / location hardware: keep every implied feature
+         optional so no feature filter excludes another reader. -->
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+
+    <application
+        android:name=".onreader.ReaderApplication"
+        tools:replace="android:name">
+        <!-- Stamped channel, same as the play flavor's marker. -->
+        <meta-data
+            android:name="com.universaltill.pos.install_channel"
+            android:value="reader" />
+
+        <!-- v1: portrait lock (ADR-0235 D7). singleTask and configChanges (uiMode included) come from the main manifest. -->
+        <activity
+            android:name=".MainActivity"
+            android:screenOrientation="portrait"
+            tools:node="merge" />
+
+        <!-- No phone-as-reader activity, no Device Owner receiver, no photo FileProvider on this flavor. -->
+        <activity android:name=".reader.ReaderActivity" tools:node="remove" />
+        <receiver android:name=".TillDeviceAdminReceiver" tools:node="remove" />
+        <provider android:name=".CaptureFileProvider" tools:node="remove" />
+
+        <service
+            android:name=".TillService"
+            android:foregroundServiceType="specialUse"
+            tools:node="merge">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the app's own on-device till server alive while the Stripe Reader app is in front during a payment"
+                tools:replace="android:value" />
+        </service>
+    </application>
+</manifest>

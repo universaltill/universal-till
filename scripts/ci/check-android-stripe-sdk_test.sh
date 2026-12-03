@@ -48,6 +48,14 @@ expect "zip with no dex fails absent" 1 absent "${TMP}/nodex.apk"
 LC_ALL=C sed -i.bak 's/padding padding/padding paddinX/' "${TMP}/crc.apk"
 expect "crc-damaged dex fails absent" 1 absent "${TMP}/crc.apk"
 expect "bad mode is a usage error" 1 maybe "${TMP}/clean.apk"
+# ut-docs#7093: the on-reader app carries Apps on Devices, never the phone Tap to Pay SDK.
+mkzip aod 'Lcom/stripe/stripeterminal/Terminal; Lcom/stripe/stripeterminal/appsondevices/X;'
+mkzip aodttp 'Lcom/stripe/stripeterminal/appsondevices/X; Lcom/stripe/stripeterminal/taptopay/Y;'
+expect "reader apk passes present-reader" 0 present-reader "${TMP}/aod.apk"
+expect "reader apk with the Tap to Pay SDK fails present-reader" 1 present-reader "${TMP}/aodttp.apk"
+expect "phone sdk apk fails present-reader" 1 present-reader "${TMP}/stripe.apk"
+expect "clean apk fails present-reader" 1 present-reader "${TMP}/clean.apk"
+expect "reader apk fails absent" 1 absent "${TMP}/aod.apk"
 
 [ "${FAIL}" -eq 0 ] || { echo "${FAIL} case(s) failed" >&2; exit 1; }
 echo "check-android-stripe-sdk_test: all cases passed"

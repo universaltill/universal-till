@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/fiscal"
 	"github.com/universaltill/universal-till/internal/httpx"
@@ -119,6 +120,18 @@ func registerIndex(mux *http.ServeMux, d *common.Deps) {
 			gridMethods = withoutUnreadyTapEntries(r.Context(), d, gridMethods) // ut-docs#6458: ADR-0198 2 capability
 		}
 		gridMethods, cardReaders := cardReaderGrid(r.Context(), d, gridMethods, prefMethod)
+		// ut-docs#7093 (ux round 2 R2.1/R2.2): on the reader app no card
+		// tender that bypasses the built-in reader, in the grid or the Split
+		// list. AFTER cardReaderGrid, so the reader button is still decided on
+		// the full list. No-ops on every other build.
+		readerCardUnavailable, readerCanOpenSettings := false, false
+		if buildinfo.OnReaderApp() {
+			gridMethods = withoutReaderRecordOnlyCards(r.Context(), d, gridMethods)
+			methods = withoutReaderRecordOnlyCards(r.Context(), d, methods)
+			cardReaders.LegacyCard = false
+			readerCardUnavailable = !cardReaders.Show && !readerOffersTapMethod(r.Context(), d, gridMethods)
+			readerCanOpenSettings = canPerform(d, r, "settings")
+		}
 		// Per-provider fee rules (B4 cost-rules): manager-entered percent
 		// (basis points) + fixed (minor units); the tender UI shows a live
 		// "≈ fee" hint so the cashier picks the cheaper provider (ADR-0016
@@ -144,6 +157,9 @@ func registerIndex(mux *http.ServeMux, d *common.Deps) {
 			methods = []data.PaymentMethod{
 				{ID: "cash", Name: "tender.cash"},
 				{ID: "card", Name: "tender.card"},
+			}
+			if buildinfo.OnReaderApp() {
+				methods = methods[:1] // ut-docs#7093: no record-only Card on the reader
 			}
 		}
 		// Cashier tip entry: the row shows only when the shop turned it on
@@ -241,6 +257,9 @@ func registerIndex(mux *http.ServeMux, d *common.Deps) {
 			"tipsEnabled":          tipsEnabled,
 			"tipPresets":           tipPresets,
 			"cardReaders":          cardReaders,
+			// ut-docs#7093: reader app only (false elsewhere).
+			"readerCardUnavailable": readerCardUnavailable,
+			"readerCanOpenSettings": readerCanOpenSettings,
 			// ut-docs#3873: a plugin (the AI Assistant, ut-docs#2851)
 			// answers catalog.identify — the sell screen shows core's one
 			// camera-identify button.

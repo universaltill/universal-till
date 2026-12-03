@@ -43,12 +43,36 @@ class TapToPayEngine(
 
         /** Declined intents kept for a same-key retry (#3048 R3). */
         const val MAX_LIVE_INTENTS = 64
+
+        /** ADR-0235 D7 (3): after a flow ends while the Activity is stopped, a follow-up collect is still accepted this long. */
+        const val HANDOFF_GRACE_MS = 15_000L
     }
 
     private class Live(val intentId: String, val amountMinor: Long, val currency: String)
 
     private var foreground = false
     private var flow: TapToPayFlow? = null
+
+    /** The Activity is stopped right now (set by [onBackground], cleared by [onForeground]). */
+    private var stopped = false
+    private var graceTimer: Cancelable? = null
+
+    /**
+     * ADR-0235 D7: on a reader whose card UI is another app ([Reader.handsOffUi]) the Go-facing bridge and resolver stay
+     * registered for the process lifetime, so Capabilities, Resolve, Cancel and a same-key retry work during and after
+     * the handoff. false for every phone reader (the shell unregisters on stop, as before).
+     */
+    fun keepBridgeWhileBackground(): Boolean = reader.handsOffUi
+
+    /** Called whenever the live flow ends. A stopped hands-off Activity keeps the gate open for [HANDOFF_GRACE_MS], then closes it. */
+    private fun flowEnded() {
+        if (!reader.handsOffUi || !stopped) return
+        graceTimer?.cancel()
+        graceTimer = scheduler.postDelayed(HANDOFF_GRACE_MS) {
+            graceTimer = null
+            if (stopped && flow?.isLive != true) foreground = false
+        }
+    }
 
     /** Read from Go's threads (capabilities); written on main. */
     @Volatile
@@ -113,7 +137,10 @@ class TapToPayEngine(
                     TapStatus.CANCELLED -> liveIntents.remove(key)
                 }
             }
-            if (!r.late && flow?.requestId == r.requestId) flow = null
+            if (!r.late && flow?.requestId == r.requestId) {
+                flow = null
+                flowEnded()
+            }
             deadlineTimer?.cancel()
             deliver(CollectEnd.Verdict(r))
         }
@@ -121,15 +148,25 @@ class TapToPayEngine(
 
     fun onForeground() {
         foreground = true
+        stopped = false
+        graceTimer?.cancel()
+        graceTimer = null
     }
 
-    /** Backgrounding never cancels an in-flight payment (the Stripe screen pauses our Activity). */
+    /**
+     * Backgrounding never cancels an in-flight payment (the Stripe screen pauses our Activity). On a hands-off reader a stop
+     * during a LIVE flow also keeps the gate open (handoff, screen off, dock: all harmless, the Reader app drives the tap);
+     * a stop with no live flow closes it at once, as on a phone (ADR-0235 D7 rules 2 and 4).
+     */
     fun onBackground() {
+        stopped = true
+        if (reader.handsOffUi && flow?.isLive == true) return
         foreground = false
     }
 
+    /** The OS destroying the Activity never aborts a live flow on a hands-off reader (engine and bridge are process-scoped, D7 rule 5). */
     fun onDestroy(isFinishing: Boolean) {
-        if (isFinishing) flow?.destroy()
+        if (isFinishing && !(reader.handsOffUi && flow?.isLive == true)) flow?.destroy()
     }
 
     /** Safe from any thread: it only reads the OS. */
@@ -289,7 +326,10 @@ class TapToPayEngine(
         }
         f.start { err ->
             if (err != null) {
-                if (flow === f) flow = null
+                if (flow === f) {
+                    flow = null
+                    flowEnded()
+                }
                 refuse(startError(err))
             }
         }

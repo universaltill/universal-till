@@ -16,6 +16,7 @@ import (
 	"github.com/universaltill/universal-till/internal/androidupdate"
 	"github.com/universaltill/universal-till/internal/androidupdate/apkprefetch"
 	"github.com/universaltill/universal-till/internal/bluetooth"
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/credheal"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/db"
@@ -1302,5 +1303,44 @@ func TestRestartReady_FalseUntilTheServerIsUp(t *testing.T) {
 	mu.Unlock()
 	if !restartReady() {
 		t.Fatal("a live instance: the restart can run")
+	}
+}
+
+// ADR-0235: the reader channel binds loopback whatever the marker says, and
+// removes a stale marker (a restored backup must not open the device).
+func TestListenHost_ReaderChannelForcesLoopbackAndDropsMarker(t *testing.T) {
+	dir := t.TempDir()
+	if err := lanandroid.SetMarker(dir, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := listenHost(dir); got != "0.0.0.0" {
+		t.Fatalf("precondition: non-reader with marker = %q", got)
+	}
+	defer buildinfo.OverrideChannelForTest(buildinfo.ChannelReader)()
+	if got := listenHost(dir); got != "127.0.0.1" {
+		t.Fatalf("reader + marker: %q, want loopback", got)
+	}
+	if lanandroid.MarkerOn(dir) {
+		t.Fatal("reader must remove the stale marker")
+	}
+	old := androidRules
+	androidRules = func() bool { return false }
+	defer func() { androidRules = old }()
+	if got := listenHost(dir); got != "127.0.0.1" {
+		t.Fatalf("reader on a non-android embedding: %q, want loopback", got)
+	}
+}
+
+func TestShellCookie_OnlyOnTheReaderChannel(t *testing.T) {
+	if got := ShellCookie(); got != "" {
+		t.Fatalf("non-reader cookie = %q, want empty", got)
+	}
+	defer buildinfo.OverrideChannelForTest(buildinfo.ChannelReader)()
+	a := ShellCookie()
+	if len(a) != 64 || a != ShellCookie() {
+		t.Fatalf("reader cookie must be a stable 64-char value, got %q", a)
+	}
+	if ReportedInstallChannel() != "reader" {
+		t.Fatalf("channel readback = %q", ReportedInstallChannel())
 	}
 }
