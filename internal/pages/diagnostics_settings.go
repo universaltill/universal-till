@@ -44,10 +44,32 @@ type diagnosticsView struct {
 	// — what "Copy diagnostics" puts on the clipboard for a support call.
 	LogFolder string
 	Summary   string
+	// Gallery is the extra-pictures cache (ut-docs#7101, ADR-0218): shown to a
+	// manager even with no diagnostic session. Nil when this till has no fetcher.
+	Gallery *galleryDiag
+}
+
+// galleryDiag is the Pictures row of the Diagnostics card: whether downloading
+// is on and why not, what is stored, the size limit, what waits and what failed.
+type galleryDiag struct {
+	On                  bool
+	Reason              string // galleryfetch.Reason*, "" when On
+	Files, MB, BudgetMB int64
+	Pending, Failed     int64
+	UpToDate            bool
+}
+
+func galleryDiagFor(d *common.Deps) *galleryDiag {
+	if d.GalleryFetcher == nil {
+		return nil
+	}
+	st := d.GalleryFetcher.Status()
+	return &galleryDiag{On: st.On || st.Reason == "", Reason: st.Reason, Files: st.Files, MB: st.Bytes >> 20, BudgetMB: st.Budget >> 20,
+		Pending: st.Pending, Failed: st.Failed, UpToDate: st.On && st.Pending == 0 && st.Failed == 0}
 }
 
 func diagnosticsViewFor(ctx context.Context, d *common.Deps, locale string) diagnosticsView {
-	v := diagnosticsView{}
+	v := diagnosticsView{Gallery: galleryDiagFor(d)}
 	if p := logging.FilePath(); p != "" {
 		v.LogFolder = filepath.Dir(p)
 	}

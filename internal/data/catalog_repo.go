@@ -796,6 +796,9 @@ type VariantEditView struct {
 	// UpdatedAt is the variant's updated_at as read (ut-docs#3606): the
 	// variant form sends it back as the write-through's base_updated_at.
 	UpdatedAt string
+	// GalleryCount is how many pictures of its own the variant has
+	// (item_images role 'variant', ut-docs#7101); 0 = none.
+	GalleryCount int
 }
 
 // VariantLabel is what a shelf/product label needs for ONE variant: the
@@ -892,6 +895,25 @@ FROM item_variants v WHERE v.item_id = ? ORDER BY v.is_active DESC, v.name`, ite
 		out = append(out, v)
 	}
 	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	grows, err := r.db.QueryContext(ctx,
+		`SELECT variant_id, COUNT(*) FROM item_images WHERE item_id = ? AND role = 'variant' GROUP BY variant_id`, itemID)
+	if err != nil {
+		return nil, err
+	}
+	defer grows.Close()
+	for grows.Next() {
+		var vid string
+		var n int
+		if err := grows.Scan(&vid, &n); err != nil {
+			return nil, err
+		}
+		if i, ok := byID[vid]; ok {
+			out[i].GalleryCount = n
+		}
+	}
+	if err := grows.Err(); err != nil {
 		return nil, err
 	}
 	brows, err := r.db.QueryContext(ctx, `

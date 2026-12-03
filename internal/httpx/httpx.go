@@ -1777,6 +1777,8 @@ var partialDeps = map[string][]string{
 	"ui/partials/shop_type_panel.html": {"ui/partials/shop_type_undo_slot.html"},
 	// ut-docs#7486: the kitchen display's rows include delivery orders.
 	"ui/partials/orders_list.html": {"ui/partials/delivery_card.html"},
+	// ut-docs#7101: the gallery viewer includes its slide template.
+	"ui/partials/item_gallery.html": {"ui/partials/item_gallery_slide.html"},
 }
 
 // RenderContentFragment renders just the "content" define block of a full

@@ -622,6 +622,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerCloudSyncChip(mux, dp)      // last cloud sync chip + Sync now (ut-docs#6977)
 	registerTaxAutoInstallChip(mux, dp) // automatic tax plugin install status (ADR-0172 §5, ut-docs#6287)
 	registerDiskSpaceChip(mux, dp)      // low-disk chip for managers (ut-docs#3121)
+	registerItemGallery(mux, dp)        // read-only picture gallery viewer, any signed-in operator (ut-docs#7101)
 	registerBackupCopyChip(mux, dp)     // copy-a-backup-off reminder (ut-docs#5071)
 	registerShopCurrencyChip(mux, dp)   // shop currency differs, for managers (ut-docs#4539)
 	registerReportArchiveChip(mux, dp)  // refused report upload chip (ADR-0147, ut-docs#574)
@@ -685,6 +686,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	StartTemplateStateReconcile(bgCtx, dp, wg)                                                                        // template layout follows a pulled/remote shop_type or ledger (ut-docs#2793, ADR-0190); joined by app.Run's drain
 	netaccess.StartService("cloud credential self-heal", func() { StartCredHeal(bgCtx, dp, wg) })                     // ADR-0222: a dead cloud credential is recovered by proving the approval key; joined by app.Run's drain
 	StartDeliveryTickets(bgCtx, dp, wg)                                                                               // ut-docs#6988 T2: delivery kitchen tickets on accept/confirm and at a scheduled start, on the till's own clock; before cloud sync, whose hook nudges it; joined by app.Run's drain
+	StartGalleryFetch(bgCtx, dp, wg)                                                                                  // ut-docs#7101: extra gallery pictures downloaded in the background, bounded; joined by app.Run's drain
 	netaccess.StartService("cloud sync", func() { StartCloudSync(bgCtx, dp, rederiveSettings, wg) })                  // ADR-0018 cloud heartbeat + directives; joined by app.Run's drain
 	netaccess.StartService("cloud link", func() { StartCloudLink(bgCtx, dp, wg) })                                    // ADR-0117 main-till cloud link on the realtime tier; joined by app.Run's drain
 	netaccess.StartService("stock upload", func() { cloudsync.StartStockUpload(bgCtx, dp.Cfg, dp.Db, wg) })           // ADR-0169 §8 main-till on-hand upload to the cloud's stock mirror, realtime tier (ut-docs#4763); joined by app.Run's drain

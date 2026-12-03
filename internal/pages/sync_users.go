@@ -2,6 +2,7 @@ package pages
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -60,6 +61,13 @@ type syncUserApplyRequest struct {
 
 // syncUserRow is the answered user row -- deliberately without pin_hash;
 // has_pin says whether one is set.
+// syncPayeeAnswer is the ensure_payee answer: the payee row plus whether
+// this call created it (false = reused, nothing audited).
+type syncPayeeAnswer struct {
+	syncUserRow
+	Created bool `json:"created"`
+}
+
 type syncUserRow struct {
 	ID          string `json:"id"`
 	Username    string `json:"username"`
@@ -134,7 +142,7 @@ func registerSyncUsers(mux *http.ServeMux, d *common.Deps) {
 		in.ActorID = strings.TrimSpace(in.ActorID)
 
 		switch in.Op {
-		case "create", "set_pin", "set_active", "set_role":
+		case "create", "set_pin", "set_active", "set_role", "ensure_payee":
 		default:
 			writeSyncUserError(w, http.StatusBadRequest, "invalid_op", "unknown op")
 			return
@@ -155,6 +163,55 @@ func registerSyncUsers(mux *http.ServeMux, d *common.Deps) {
 		}
 		if !found {
 			writeSyncUserError(w, http.StatusBadRequest, "unknown_actor", "unknown actor")
+			return
+		}
+		// ensure_payee (ut-docs#7310, ADR-0063 amendment 1): an additional
+		// till's payee create. Its own permission rule (worker_allocation,
+		// not user_management), re-checked on THIS till's row for the actor.
+		if in.Op == "ensure_payee" {
+			if in.DisplayName == "" {
+				writeSyncUserError(w, http.StatusBadRequest, "payee_name_invalid", "display_name required")
+				return
+			}
+			allowed, err := authorizePayeeCreate(ctx, repo, actor)
+			if err != nil {
+				logging.L().Errorf("sync users ensure_payee from %s: permission check: %v", till.Name, err)
+				writeSyncUserError(w, http.StatusInternalServerError, "server_error", "server error")
+				return
+			}
+			if !allowed {
+				logging.L().Infof("sync users: ensure_payee by %s (%s) refused as forbidden, from %s", actor.ID, actor.Role, till.Name)
+				writeSyncUserForbidden(w)
+				return
+			}
+			id, created, err := repo.EnsurePayeeFromTill(ctx, in.DisplayName, actor.ID, till.Name, time.Now().UTC().Format(time.RFC3339))
+			switch {
+			case errors.Is(err, data.ErrPayeeNameHeldByUser):
+				writeSyncUserError(w, http.StatusConflict, "payee_name_held", "a till user already has this name")
+				return
+			case errors.Is(err, data.ErrPayeeKeyHeldByLogin):
+				writeSyncUserError(w, http.StatusConflict, "payee_key_held", "a till login already holds this payee key")
+				return
+			case errors.Is(err, data.ErrPayeeNameInvalid):
+				writeSyncUserError(w, http.StatusBadRequest, "payee_name_invalid", "invalid payee name")
+				return
+			case err != nil:
+				// Never the label: ids and the till only.
+				logging.L().Errorf("sync users ensure_payee from %s by %s: %v", till.Name, actor.ID, err)
+				writeSyncUserError(w, http.StatusInternalServerError, "server_error", "server error")
+				return
+			}
+			u, found, err := repo.GetUser(ctx, id)
+			if err != nil || !found {
+				logging.L().Errorf("sync users ensure_payee from %s: read back %s: %v", till.Name, id, err)
+				writeSyncUserError(w, http.StatusInternalServerError, "server_error", "server error")
+				return
+			}
+			if created {
+				d.NudgeUserChange(ctx)
+				logging.L().Infof("sync users: payee %s created from %s (ut-docs#7310)", id, till.Name)
+			}
+			writeSyncOrdersJSON(w, http.StatusOK, syncPayeeAnswer{syncUserRow: userToSyncRow(u), Created: created}, nil)
 			return
 		}
 		if in.PinHash != "" && auth.ValidatePINHash(in.PinHash) != nil {
