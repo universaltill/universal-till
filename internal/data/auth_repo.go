@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -1205,7 +1206,17 @@ var ErrPayeeKeyHeldByLogin = errors.New("a till login user already holds this pa
 // username key. The key is the identity: one name, one person (ADR-0063
 // amendment 1).
 func payeeNameOK(name string) bool {
-	return name != "" && utf8.RuneCountInString(name) <= maxPayeeNameRunes && !strings.HasPrefix(name, "~")
+	if name == "" || utf8.RuneCountInString(name) > maxPayeeNameRunes || strings.HasPrefix(name, "~") || !utf8.ValidString(name) {
+		return false
+	}
+	// Control and format characters (bidi overrides, zero-width) can spoof
+	// the label a manager sees; same rule as the local suggest endpoint.
+	for _, r := range name {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return false
+		}
+	}
+	return true
 }
 
 func payeeKey(label string) (name, username string) {
@@ -1239,7 +1250,7 @@ func (r *AuthRepo) FindPayee(ctx context.Context, label string) (id string, foun
 // when absent (created=true), without an audit row. Production callers use
 // EnsurePayeeAudited; this stays for repo-level tests and seeding.
 func (r *AuthRepo) EnsurePayee(ctx context.Context, label string) (id string, created bool, err error) {
-	return r.ensurePayee(ctx, label, "", "")
+	return r.ensurePayee(ctx, label, "", "", nil)
 }
 
 // EnsurePayeeAudited is EnsurePayee for the manager's confirmation: the row
@@ -1248,10 +1259,57 @@ func (r *AuthRepo) EnsurePayee(ctx context.Context, label string) (id string, cr
 // empty: the entity id is the payee, and the name is never copied into the
 // append-only audit log (UK GDPR Art. 5(1)(e), 17). A reuse writes nothing.
 func (r *AuthRepo) EnsurePayeeAudited(ctx context.Context, label, actorID, nowRFC3339 string) (id string, created bool, err error) {
-	return r.ensurePayee(ctx, label, actorID, nowRFC3339)
+	return r.ensurePayee(ctx, label, actorID, nowRFC3339, nil)
 }
 
-func (r *AuthRepo) ensurePayee(ctx context.Context, label, actorID, now string) (string, bool, error) {
+// EnsurePayeeFromTill is EnsurePayeeAudited for a create an additional till
+// forwarded (ut-docs#7310, ADR-0115 §1): actorID is that till's operator and
+// the audit payload carries only the provenance (till name), never the
+// payee's name.
+func (r *AuthRepo) EnsurePayeeFromTill(ctx context.Context, label, actorID, tillName, nowRFC3339 string) (id string, created bool, err error) {
+	return r.ensurePayee(ctx, label, actorID, nowRFC3339, map[string]any{"via": "till-sync", "till": tillName})
+}
+
+// MirrorPayee stores a payee the main till created, under the main till's
+// id, on an additional till (ut-docs#7310): inactive, PIN-less, role payee.
+// Idempotent. Never turns an existing non-payee row into a payee; a local
+// login holding the payee key (UNIQUE username) returns the DB error.
+func (r *AuthRepo) MirrorPayee(ctx context.Context, id, displayName string) error {
+	name, username := payeeKey(displayName)
+	if id == "" || !payeeNameOK(name) {
+		return ErrPayeeNameInvalid
+	}
+	if cur, found, err := r.GetUser(ctx, id); err != nil {
+		return err
+	} else if found && cur.Role != PayeeRole {
+		return errPayeeReserved
+	}
+	return r.mirrorPayeeUpsert(ctx, id, username, name)
+}
+
+// mirrorPayeeUpsert is the write half of MirrorPayee. The role check above is
+// a separate statement, so a row that turned non-payee in between makes the
+// guarded upsert touch nothing: that is a refusal, not success.
+func (r *AuthRepo) mirrorPayeeUpsert(ctx context.Context, id, username, name string) error {
+	res, err := r.db.ExecContext(ctx,
+		`INSERT INTO users (id, username, display_name, role, is_active)
+		 VALUES (?, ?, ?, 'payee', 0)
+		 ON CONFLICT(id) DO UPDATE SET
+		   display_name = excluded.display_name,
+		   username = excluded.username
+		 WHERE users.role = 'payee'`, id, username, name)
+	if err != nil {
+		return fmt.Errorf("mirror payee: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return fmt.Errorf("mirror payee: %w", err)
+	} else if n == 0 {
+		return errPayeeReserved
+	}
+	return nil
+}
+
+func (r *AuthRepo) ensurePayee(ctx context.Context, label, actorID, now string, payload map[string]any) (string, bool, error) {
 	id, found, err := r.FindPayee(ctx, label)
 	if err != nil || found {
 		return id, false, err
@@ -1300,8 +1358,11 @@ func (r *AuthRepo) ensurePayee(ctx context.Context, label, actorID, now string) 
 		}
 		return id, false, nil
 	}
+	if payload == nil {
+		payload = map[string]any{}
+	}
 	if now != "" {
-		if err := NewPOSRepo(r.db).InsertAudit(ctx, tx, actorID, "user", id, "tips_payee_created", map[string]any{}, now, ""); err != nil {
+		if err := NewPOSRepo(r.db).InsertAudit(ctx, tx, actorID, "user", id, "tips_payee_created", payload, now, ""); err != nil {
 			return "", false, fmt.Errorf("ensure payee audit: %w", err)
 		}
 	}

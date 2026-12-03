@@ -652,9 +652,12 @@ its own.
   so: add a word to the name, for example a surname initial. Only the name is
   stored for a payout-only worker (no address, bank or tax detail);
   keep it to the name. The name stays with the tip records; the till's audit
-  log never stores it. On a till that follows a main till, create the payee on
-  the main till; it reaches the other tills by itself, and a payee that a payout
-  on that till names is never deleted by that sync (it is kept there, see below). **Tell your staff** that their name and
+  log never stores it. On a till that follows a main till, Create payee works
+  while the main till is reachable: the payee is created on the main till and
+  reaches the other tills by itself. If the main till can't be reached, the till
+  says so and saves nothing; try again when it is back. A payee that a payout
+  on that till names is never deleted by that sync (it is kept there, see
+  below). **Tell your staff** that their name and
   tip amounts are recorded on the till, and use the Worker filter and the CSV
   export to answer a worker who asks for their tip record. In Germany, involve
   the works council, where there is one, before recording tips per person.

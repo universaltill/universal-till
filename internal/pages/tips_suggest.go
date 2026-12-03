@@ -93,21 +93,36 @@ func registerTipsSuggestAPI(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		// users is a shop-wide table the main till owns (ADR-0115): a payee
-		// created on a till that follows one would be pruned by the next
-		// admin-bundle pull while this till's own payout rows still name it.
-		// Such a till only reuses a payee the main till already has.
+		// created only here would be pruned by the next admin-bundle pull
+		// while this till's own payout rows still name it. A till that
+		// follows one reuses a payee it holds; otherwise the create is
+		// written through to the main till (ensure_payee, ut-docs#7310) and
+		// the answered row stored here. Main till unreachable: refused, no
+		// local write.
 		if tillFollowsMain(r.Context(), d) {
 			id, found, err := authRepo.FindPayee(r.Context(), label)
 			if err != nil {
 				payeeLabelError(w, r, err, "tips_payee_find")
 				return
 			}
-			if !found {
-				common.LocalizedError(w, r, http.StatusConflict, "reports.tips.payee_replica_use_primary")
-				return
+			name, created := "", false
+			if found {
+				name = storedPayeeName(r, authRepo, id, label)
+			} else {
+				id, name, created, err = payeeWriteThrough(r.Context(), d, authRepo, label, getSessionUserID(r))
+				var me *payeeMirrorError
+				if errors.As(err, &me) {
+					common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "reports.tips.error.save", "tips_payee_mirror", err)
+					return
+				}
+				if err != nil {
+					status, key := payeeSyncRefusal(err)
+					common.LocalizedError(w, r, status, key)
+					return
+				}
 			}
 			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": id, "name": storedPayeeName(r, authRepo, id, label), "created": false}, "error": nil})
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": id, "name": name, "created": created}, "error": nil})
 			return
 		}
 		now := time.Now().UTC().Format(time.RFC3339)
