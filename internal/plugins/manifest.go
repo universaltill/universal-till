@@ -1222,11 +1222,22 @@ const FiscalOrderStartEvent = "fiscal.order.start"
 // "in the same change that first dispatches it".
 const FiscalOrderCancelEvent = "fiscal.order.cancel"
 
+// FiscalProviderStatusAskEvent is the owner-fired test/recovery seam of the
+// connect screen (ADR-0226 amendment 2026-12-03, ut-docs#7296; contract
+// fiscal-sign-ask.md section fiscal.provider.status.ask): blocking, 5000 ms,
+// to the active signer only. One member of the FiscalSignExclusiveEvents
+// group so only the one verified signer can answer it. The ".ask" suffix keeps
+// the answer out of the response log.
+const FiscalProviderStatusAskEvent = "fiscal.provider.status.ask"
+
 // FiscalSignExclusiveEvents is the ONE exclusivity group ADR-0077 D3 fixes
 // for the fiscal signing extension points: fiscal.sign.ask (the tender-time
 // "finish"), fiscal.sign.start (D1) and fiscal.sign.reconcile.ask (D3) —
 // joined by fiscal.order.start (ADR-0138 D2, ut-docs#3310) and
 // fiscal.order.cancel (ADR-0138 D2, ut-docs#3582).
+// fiscal.provider.status.ask is the sixth member (ADR-0226 amendment of
+// 2026-12-03, ut-docs#7296): same rules, so only the one verified signer can
+// answer the connect screen's test and recovery.
 // Declaring ANY one of the group while a DIFFERENT active plugin holds ANY
 // one of the group is refused — at persist time by
 // validateExclusiveHookOwnership below, at enable time by
@@ -1238,7 +1249,7 @@ const FiscalOrderCancelEvent = "fiscal.order.cancel"
 // (the gap ADR-0077 D3 records as found on independent review). Exported so
 // the enable-time check and this package share one definition; a test pins
 // the exact membership.
-var FiscalSignExclusiveEvents = []string{FiscalSignAskEvent, FiscalSignStartEvent, FiscalSignReconcileAskEvent, FiscalOrderStartEvent, FiscalOrderCancelEvent}
+var FiscalSignExclusiveEvents = []string{FiscalSignAskEvent, FiscalSignStartEvent, FiscalSignReconcileAskEvent, FiscalOrderStartEvent, FiscalOrderCancelEvent, FiscalProviderStatusAskEvent}
 
 // DeclaredFiscalSignExclusiveEvent reports the first FiscalSignExclusiveEvents
 // member among hooks (group order), or ("", false) when the manifest declares

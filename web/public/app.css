@@ -9025,6 +9025,14 @@ input[data-scanned] { direction: ltr; text-overflow: ellipsis; }
 }
 .fiscal-hw .btn, .fiscal-hw button { min-block-size: 48px; }
 .fiscal-hw .table { margin-block-end: 1rem; }
+/* ut-docs#7296: cloud signing connect screen. Labels wrap, actions stack on a phone. */
+.fiscal-connect label { display: block; margin-block-start: .75rem; }
+.fiscal-connect fieldset { border: 0; padding: 0; margin: .75rem 0 0; min-inline-size: 0; }
+.fiscal-connect .connect-env { display: flex; align-items: center; gap: .5rem; min-block-size: 48px; }
+.fiscal-connect .connect-env input { inline-size: auto; min-block-size: 0; }
+.fiscal-connect .connect-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block-start: .75rem; }
+.fiscal-connect .connect-warning { color: var(--warning-text); font-weight: 600; }
+@media (max-width: 480px) { .fiscal-connect .connect-actions .btn { flex: 1 1 100%; } }
 
 
 /* ut-docs#7486 (ux.md 2026-11-30): the till delivery UI. The strip (every

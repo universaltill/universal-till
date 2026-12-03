@@ -321,7 +321,7 @@ func validateChannelBlock(pluginID string, c *ManifestChannel) error {
 }
 
 // channelPushFields are the values channel.push_fields may list (ut-docs#4911).
-var channelPushFields = []string{"name", "description", "sku", "barcodes", "price", "compare_at", "category_path"}
+var channelPushFields = []string{"name", "description", "sku", "barcodes", "price", "compare_at", "category_path", "image"}
 
 // validateChannelPushFields: every value known, none twice. Empty = every field.
 func validateChannelPushFields(fields []string) error {

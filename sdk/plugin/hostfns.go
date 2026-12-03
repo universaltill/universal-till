@@ -594,6 +594,19 @@ func DeviceCall(device string, req any) (json.RawMessage, error) {
 	return json.RawMessage(out), err
 }
 
+// FiscalCredentialGet returns the cloud-account credential the shop typed at
+// the main till for the active signing provider (permission
+// "fiscal:credential"): JSON {"kind":"cloud_account","provider","account_id",
+// "access_token","environment"}. Only the active owner of fiscal.sign.ask on
+// the main till, while the shop's provider is the record's provider, may read
+// it. ErrNotFound means nothing is stored; ErrDenied the grant, the ownership,
+// the till role or the provider is wrong. Read it once per dispatch, keep it
+// in memory for that dispatch only; never store, log or return it.
+func FiscalCredentialGet() (json.RawMessage, error) {
+	out, err := bufCall("fiscal_credential_get", defaultBuf, rawFiscalCredentialGet)
+	return json.RawMessage(out), err
+}
+
 // TapToPayRequest starts the phone's tap sheet for the payment being
 // authorized (permission "device:tap_to_pay", inside payment.<key>.authorize
 // only). The till uses ITS amount, currency and key, not the plugin's, and
