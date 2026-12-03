@@ -536,13 +536,13 @@
       "sha256": "1139757ca8670347818916f7fbddca1ccf17e343f1c59d6c9dd4f91d41c3e8d5"
     },
     "internal/pages/fiscal_provider_connect.go": {
-      "sha256": "1ffe39e2c3231f2ca74da886e4c1224274da1b1571a4bb1ac8d59889bafe40af"
+      "sha256": "868c895e30dc70809a7ed73c5a3904982724518fd947844fc512a5b386477411"
     },
     "internal/pages/fiscal_provider_page.go": {
       "sha256": "eba2ab9a916c1dfb80f6eaf23e12fc8795dc1a5bd1f0e9eecf6d3be6882d0ee1"
     },
     "internal/pages/fiscal_provider_status.go": {
-      "sha256": "1a6dfd78f8df655fdbe59f5692313ff8fb2c235d76fbd8f309ea91e843330452"
+      "sha256": "8bbce85732e13e943e2dffff965f5f056fe104492ad37364b99ce3680ffecaf0"
     },
     "internal/pages/fiscal_register_page.go": {
       "sha256": "b6bff936dc3e2db16b2cc93d57288acfb0a565f1c2d9a7db262da6efde18c67c"
