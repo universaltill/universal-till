@@ -376,6 +376,7 @@ func TestShiftXReport_JSONShape(t *testing.T) {
 	rep, _ := data.NewPOSRepo(f.dp.Db).ShiftXReport(t.Context(), "sh1", time.Now())
 	sales := env.Data["sales"].(map[string]any)
 	cash := env.Data["cash"].(map[string]any)
+	// #7774: net_minor stays gross-returns; the display uses DisplayNet.
 	if int64(sales["gross_minor"].(float64)) != rep.SalesGross.Minor() || int64(env.Data["net_minor"].(float64)) != rep.Net.Minor() ||
 		int64(env.Data["tax_minor"].(float64)) != rep.Tax.Minor() || int64(cash["expected_minor"].(float64)) != rep.Cash.Expected.Minor() {
 		t.Errorf("minor figures differ from repo: %v", env.Data)
@@ -530,5 +531,24 @@ func TestShiftXReport_TenderNamesTranslated(t *testing.T) {
 	}
 	if !strings.Contains(body, "<td>Cash</td>") {
 		t.Errorf("tender table missing the translated Cash label: %s", body)
+	}
+}
+
+// ut-docs#7774 AC8: the on-screen Net row is sales - returns - tax; the
+// per-tender Net column keeps received - refunded.
+func TestShiftXReport_NetRowExcludesTax_7774(t *testing.T) {
+	f := xpFixture(t) // sale 98765/tax 1000, return 500/tax 50
+	rec := f.post(t, "/shifts/x-report", url.Values{"register": {"reg1"}}, nil, nil)
+	if rec.Code != 200 {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	// Net row: 98765 - 500 - (1000 - 50) = 97315.
+	if !strings.Contains(body, "<td>—</td><td>£973.15</td>") {
+		t.Errorf("Net row should be £973.15: %s", body)
+	}
+	// Tender Net column: 98765 received - 500 refunded = 98265.
+	if !strings.Contains(body, "£982.65") {
+		t.Errorf("tender Net column should still be £982.65: %s", body)
 	}
 }

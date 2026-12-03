@@ -1612,19 +1612,20 @@ GROUP BY day ORDER BY day DESC`, hourMod, minMod, fromStr, toStr)
 // RefundsByWindow sums completed returns over [from, to) — the counterpart
 // SalesByDay excludes (SalesByDay's own doc comment), so callers that show
 // gross-of-returns revenue can still surface refunds alongside it (e.g.
-// /reports' Refunds/Net KPIs).
-func (r *POSRepo) RefundsByWindow(ctx context.Context, from, to time.Time) (total int64, count int, err error) {
+// /reports' Refunds/Net KPIs). tax is the tax those returns carried (stored
+// positive) so the Net KPI can exclude it (ut-docs#7774).
+func (r *POSRepo) RefundsByWindow(ctx context.Context, from, to time.Time) (total, tax int64, count int, err error) {
 	fromStr, toStr := windowArgs(from, to)
 	err = r.db.QueryRowContext(ctx, `
-SELECT COALESCE(SUM(total), 0), COUNT(*)
+SELECT COALESCE(SUM(total), 0), COALESCE(SUM(tax_total), 0), COUNT(*)
 FROM sales
 WHERE status = 'completed' AND sale_type = 'return'
   AND datetime(created_at) >= datetime(?) AND datetime(created_at) < datetime(?)`,
-		fromStr, toStr).Scan(&total, &count)
+		fromStr, toStr).Scan(&total, &tax, &count)
 	if err != nil {
-		return 0, 0, fmt.Errorf("refunds by window: %w", err)
+		return 0, 0, 0, fmt.Errorf("refunds by window: %w", err)
 	}
-	return total, count, nil
+	return total, tax, count, nil
 }
 
 // DiscountsByWindow (ut-docs#1975) sums every discount applied to a

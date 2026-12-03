@@ -19,6 +19,8 @@ Sales totals by day, department and payment type; best and slow sellers; dead st
 2. Pick a tab below it — Sales trend, Items, Tax, Forecast, Payments & channels, Tips, Day-end (EOD), (for a manager/admin) Shrinkage & Loss, or Online channels (once this till has recorded an online order) — and that report loads when you open it.
 3. Want to see how the day stands before you close? Tap **Show day so far** in the same tab (see "Day so far" below). Run End of day (in the Day-end tab) when you close: it totals everything **since your last close** — not the calendar day — and can print for your records. A café that closed at 19:19 yesterday and closes at 19:19 today gets every sale in between on today's report, including last night's after-19:19 sales that a calendar-day report would have left stranded; anything rung up after tonight's close belongs to the next one. The close ends on the next full second, so a sale or shift closed in the same second you start the close is still on it. Each close records the exact moment it runs from and to, so you can always see precisely what a report covers: the printed report carries a **Zeitraum** line, and the archive list shows the same two moments side by side (from – to, date and time to the minute), in your own local time and your language's date format and digits. Your very first close has no earlier close to start from, so it covers everything up to the moment you closed and shows just that one end timestamp.
 
+**Net** is your sales after refunds, excluding tax: revenue minus refunds, minus the tax on your sales (less the tax given back on refunds). Discounts are already taken off revenue, so they are not taken off again. On the **Day-end (EOD)** list and on the printed end-of-day (Z) report, **NET** is worked out the same way — Sales minus Refunds minus Tax (net) — so the slip adds up from top to bottom. Reports you closed before this change show the same figure.
+
 ## Ask your till
 
 The question panel comes from the **AI Assistant** plugin (Plugins → Store),
@@ -382,6 +384,8 @@ from the list for the rare case a shift needs opening on one.
 
 The **X report** shows where the open shift stands right now, without closing anything: the shift's sales, returns, tax, voided sales, baskets cleared before payment, payments by method, the cash in the drawer, no-sale drawer opens, and the first and last receipt — from when the shift opened until the moment you ask. It is for one register at a time.
 
+The **Net** line is sales minus returns minus tax; the **Net** column under payments is what each payment method took in minus what it paid back.
+
 It is not an end-of-day (Z) report. Nothing is closed or reset, it does not change the end-of-day report or its numbering, and it is not stored or exported.
 
 1. Open **Menu → Shifts**. The **X report** section is in the Current Shift card.
@@ -398,7 +402,7 @@ The **Expected** line in the cash section is the same figure the shift close cou
 
 The **day so far** report shows what the next end-of-day (Z) report would contain if you ran it right now: every sale, return, void, cleared basket and no-sale on every register since your last day close, with the same layout as the end-of-day report, including the VAT-rate breakdown. It is for the whole till, not one register; for one register's open shift use the X report on Shifts above.
 
-It is not a day close. Nothing is closed, reset or archived, it has no end-of-day number, it takes no fiscal-device action and it does not open the cash drawer. Your next end-of-day report covers exactly the same period as if you had never looked, and the day-so-far report is never archived and is not part of the end-of-day or report exports. Only printing it leaves an audit entry (who, when, the number of sales and the net total), and that entry appears in the audit log export. The printed report is titled "X REPORT - DAY SO FAR" and says it is not a day close.
+It is not a day close. Nothing is closed, reset or archived, it has no end-of-day number, it takes no fiscal-device action and it does not open the cash drawer. Your next end-of-day report covers exactly the same period as if you had never looked, and the day-so-far report is never archived and is not part of the end-of-day or report exports. Only printing it leaves an audit entry (who, when, the number of sales and the sales total after refunds), and that entry appears in the audit log export. The printed report is titled "X REPORT - DAY SO FAR" and says it is not a day close.
 
 1. Open **Reports → Day-end (EOD)**. The **Day so far (X report)** section is above Run End of day.
 2. Tap **Show day so far**. The report appears as it would print, with the time the figures are "as of" and the moment of the last day close they start from (or a note that this till has no day close yet). Tap the button again to read fresh figures. If nothing has been sold since the last close you see a note saying so.

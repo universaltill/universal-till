@@ -52,7 +52,7 @@ func TestBuildEODDoc(t *testing.T) {
 	out := string(print.Render(buildEODDoc(rep, "Test Shop", "utf8", eodArticlePrintAll, 0)))
 	for _, want := range []string{
 		"END OF DAY 2026-07-14", "Sales (12)", "Refunds (1)", "NET",
-		"£145.00", "Cash", "£85.00", // 9000 in − 500 out
+		"£121.00", "Cash", "£85.00", // NET 15000-500-2400; 9000 in − 500 out
 		// ut-docs#1007: tips print separately, held out of revenue —
 		// "4x Card" + total £3.20, never folded into the Cash/Card
 		// payment-method rows above.
@@ -102,10 +102,10 @@ func TestBuildEODDoc_Cancellations(t *testing.T) {
 			t.Errorf("Z-report missing %q in:\n%s", want, out)
 		}
 	}
-	// Never folded into the Totals block — NET must still read 195.00
-	// (200.00 gross - 5.00 refund; cancellations play no part), and the
-	// visible Totals lines must sum to that on their own.
-	if !strings.Contains(out, "£195.00") {
+	// Never folded into the Totals block — NET must still read 165.00
+	// (Sales 200.00 - Refunds 5.00 - Tax 30.00 = NET; cancellations play no
+	// part), and the visible Totals lines must sum to that on their own.
+	if !strings.Contains(out, "£165.00") {
 		t.Errorf("NET must be unaffected by CancelTotal, got:\n%s", out)
 	}
 }
@@ -671,5 +671,35 @@ func TestBuildEODDoc_VoucherAdjustedLine(t *testing.T) {
 	out = string(print.Render(buildEODDoc(rep, "Test Shop", "utf8", eodArticlePrintAll, 0)))
 	if strings.Contains(out, "Adjusted") {
 		t.Errorf("Adjusted line printed with no corrections\n%s", out)
+	}
+}
+
+// ut-docs#7774 AC4/AC5: the NET line is Sales - Refunds - Tax (net); payments
+// are untouched.
+func TestBuildEODDoc_NetLineExcludesTax_7774(t *testing.T) {
+	cases := []struct {
+		name string
+		rep  data.EODReport
+		net  string
+	}{
+		{"AC4", data.EODReport{Day: "2026-07-14", SalesCount: 3, Gross: 19500, Net: 19500, TaxNet: 3254,
+			Methods: []data.EODMethod{{Method: "cash", In: 19500}}}, "£162.46"},
+		{"AC5", data.EODReport{Day: "2026-07-14", SalesCount: 3, Gross: 12000, RefundCount: 1, RefundTotal: 1200, Net: 10800, TaxNet: 1800,
+			Methods: []data.EODMethod{{Method: "cash", In: 12000, Out: 1200}}}, "£90.00"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			doc := buildEODDoc(c.rep, "Test Shop", "utf8", eodArticlePrintAll, 0)
+			if len(doc.Totals) != 4 {
+				t.Fatalf("totals = %+v", doc.Totals)
+			}
+			last := doc.Totals[3]
+			if last.Label != "NET" || !last.Strong || last.Amount != c.net {
+				t.Fatalf("NET line = %+v, want %s", last, c.net)
+			}
+			if len(doc.Payments) != 1 || doc.Payments[0].Amount != "£"+fmt.Sprintf("%d.%02d", (c.rep.Methods[0].In-c.rep.Methods[0].Out)/100, (c.rep.Methods[0].In-c.rep.Methods[0].Out)%100) {
+				t.Fatalf("payments changed: %+v", doc.Payments)
+			}
+		})
 	}
 }

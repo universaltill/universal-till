@@ -341,7 +341,7 @@ func buildEODDoc(rep data.EODReport, storeName, charset string, articleMode stri
 		{Label: fmt.Sprintf(T("reports.zpaper.sales"), rep.SalesCount), Amount: money(rep.Gross)},
 		{Label: fmt.Sprintf(T("reports.zpaper.refunds"), rep.RefundCount), Amount: "-" + money(rep.RefundTotal)},
 		{Label: T("reports.zpaper.tax_net"), Amount: money(rep.TaxNet)},
-		{Label: T("reports.zpaper.net"), Amount: money(rep.Net), Strong: true},
+		{Label: T("reports.zpaper.net"), Amount: money(rep.DisplayNet().Minor()), Strong: true},
 	}
 	for _, m := range rep.Methods {
 		doc.Payments = append(doc.Payments, print.KV{Label: method(m.Method), Amount: money(m.In - m.Out)})
@@ -1261,7 +1261,7 @@ func registerEODAPI(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		fmt.Fprintf(w, `<span>✓ %s — %s %s</span>`, httpx.T(locale, "reports.eod.done"),
-			httpx.T(locale, "reports.eod.net"), httpx.FormatMoneyDisplay(rep.Net, locale))
+			httpx.T(locale, "reports.eod.net"), httpx.FormatMoneyDisplay(rep.DisplayNet().Minor(), locale))
 	})
 
 	// Reprint an archived report.

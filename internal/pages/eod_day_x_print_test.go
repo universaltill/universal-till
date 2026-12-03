@@ -63,6 +63,11 @@ func TestDayXPrint_PrintsOneJobAndAudits(t *testing.T) {
 			t.Errorf("payload lacks %s: %s", k, r[4].String)
 		}
 	}
+	// ut-docs#7774: the audited net stays gross - refunds (98765 + 1200 - 500),
+	// not the ex-tax display figure.
+	if !strings.Contains(r[4].String, `"net":99465`) {
+		t.Errorf("audit net must stay gross - refunds (99465): %s", r[4].String)
+	}
 	if f.count(t, "report_archive") != 0 {
 		t.Error("printing must not archive")
 	}
