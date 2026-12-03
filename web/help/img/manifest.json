@@ -189,7 +189,7 @@
       "tr": "642c006fb8c2dcf164255f91514a93e61d7e40b1168cce193b7c841a3ba18448"
     },
     "reports": {
-      "en": "12b59fc4f85d0b53c0e2ac2eb42d4b6a5cdc26d7ed1b6e21c906b8c9b96ea517",
+      "en": "9d18d962a702976630ecc4ef8aafb8b8a5c1bb3d1ce77c7489a985e8c43d4fba",
       "fa": "73ded3efebe1ae9cc9c225985ff0891ddb7f05bb5f9806ccaf28863d32c4f08f",
       "ar": "5dc64edc4e8827d5206147d70c40ffd0861c8b3a1a56ee30b15da34f5500bea6",
       "tr": "86848964271c4b93b410f710458692be5a659bb2f709281800f32fb7a1bea21b"
@@ -929,10 +929,10 @@
       "sha256": "b8b6c17d9f66fe05cbfa92512c616ae00be5779900a8d4df9d8f25a85b832540"
     },
     "internal/pages/user_rules.go": {
-      "sha256": "826509ca4f1711c9939b270dd649843a24faf18d661ceef15c3c9b585d096224"
+      "sha256": "192f16174fae30322c0afbeee43c3b6225c22f281666a43aa1c7550278c0e33c"
     },
     "internal/pages/user_sync_proxy.go": {
-      "sha256": "b33a72136f0b09fff9ff7a5c87e95fa463a7b684b12bd80248ee171b79a9bc00"
+      "sha256": "de614c5a5007c591505639d8d41f6403db17dca426409f357a9b245b1452fd0e"
     },
     "internal/pages/users_page.go": {
       "sha256": "10d2ccc8f61aa49bad1fac13056742b64a8b53dc27e36dc388d5515edff6f025"
@@ -2243,7 +2243,7 @@
       "sha256": "ba43907e1fbcac72c60163886a0747ac13f6e1a7e145202b47886f9cb706f56d"
     },
     "web/ui/partials/reports_tips_suggest.html": {
-      "sha256": "dbdb026815df187f60c03dd3934131e6d5aa63485bc56378557e447d7f8c311e"
+      "sha256": "2a918c7cc63be45d037ee01a7591df66a530a9e3ca3b2e3720ac5c2dea403c66"
     },
     "web/ui/partials/restored_secrets_banner.html": {
       "sha256": "bdef734b6caada0f24b079bc3a6f65d99e57a06a67f4c3d8c251a491cca07a05"

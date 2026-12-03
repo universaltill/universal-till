@@ -60,7 +60,7 @@
           .then(function (r) {
             if (r.ok) return r.json();
             // A refusal carries the till's own translated sentence (for
-            // example "create the payee on the main till").
+            // example "can't create the payee on the main till right now").
             return r.text().then(function (t) { payeeError(pb, r.status < 500 ? t : ''); return null; });
           })
           .then(function (j) {

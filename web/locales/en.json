@@ -2499,7 +2499,7 @@
   "reports.tips.suggest_unmapped": "No till login",
   "reports.tips.payee_create": "Create payee and use",
   "reports.tips.payee_create_ok": "Create payee",
-  "reports.tips.payee_replica_use_primary": "This till follows a main till. Create the payee on the main till; it arrives here automatically.",
+  "reports.tips.payee_main_till_unreachable": "Can't create the payee on the main till right now — nothing was saved. Try again when the main till is reachable and up to date.",
   "reports.tips.payee_confirm": "Create a payout-only worker named %s? They cannot sign in. The name is kept with the tip records. If a payee with this name already exists, that payee is used instead of a new one.",
   "reports.tips.payee_reused": "Existing payee %s reused. If you meant a different person, add a word to the name to tell them apart.",
   "reports.tips.payee_name_held": "A till user with this name exists. Choose them in the worker list, or add something to tell the two apart.",
