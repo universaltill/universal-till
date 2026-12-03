@@ -1131,7 +1131,7 @@ func handleCheckUpdates(d *common.Deps) http.HandlerFunc {
 		}
 
 		locale, deviceArch := marketplace.TillCatalogKey(d.Cfg.DefaultLocale)
-		updateChecker := plugins.NewUpdateChecker(d.Db, d.CatalogRepo, locale, deviceArch)
+		updateChecker := plugins.NewUpdateChecker(d.Db, d.CatalogRepo, locale, deviceArch).FetchingWhenCold()
 		updates, err := updateChecker.CheckForUpdates(ctx)
 		if err != nil {
 			http.Error(w, fmt.Sprintf("Failed to check for updates: %v", err), http.StatusInternalServerError)

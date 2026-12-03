@@ -58,6 +58,11 @@ var (
 	autoUpdateBuildVersion = func() string { return buildinfo.Version }
 	// updateApplyCheckNow is POST /api/update/apply's freshness re-check.
 	updateApplyCheckNow = updates.CheckNow
+	// updateApplyFn and updateApplySupported are POST /api/update/apply's
+	// install call and its support gate (ut-docs#7793): seams so a test can
+	// fake each step's failure without a real install.
+	updateApplyFn        = selfupdate.Apply
+	updateApplySupported = selfupdate.Supported
 	// updateCheckNow backs Settings' POST /api/update/check.
 	updateCheckNow = updates.CheckNow
 	// autoUpdateGOOS is runtime.GOOS for the stuck decision (ut-docs#2733).
@@ -533,6 +538,20 @@ func respondUpdateApplyInstalled(w http.ResponseWriter, locale, version string) 
 // classifier; anything unrecognised — including errors from other packages —
 // gets the generic message, never its own text.
 func updateApplyErrorKey(err error) string {
+	// ut-docs#7793: a step that gave up on a slow or blocked network says
+	// which step it was. A refusal (403, bad tag) is not transient and keeps
+	// the generic keys below.
+	var se *selfupdate.StepError
+	if errors.As(err, &se) && se.Transient {
+		switch se.Step {
+		case selfupdate.StepRelease:
+			return "settings.update.error.release_unreachable_plural"
+		case selfupdate.StepChecksums:
+			return "settings.update.error.checksums_unreachable_plural"
+		case selfupdate.StepDownload:
+			return "settings.update.error.download_unreachable_plural"
+		}
+	}
 	switch followErrorCode(err) {
 	case "unsupported":
 		return "settings.update.unavailable_here"
@@ -546,6 +565,54 @@ func updateApplyErrorKey(err error) string {
 		return "settings.update.error.newer_data"
 	}
 	return "settings.update.error.failed"
+}
+
+// updateRetryHint says which "what happens next" sentence is true for this
+// till (ut-docs#7793): the nightly retry only when the nightly path will run.
+type updateRetryHint struct {
+	nightly  bool
+	from, to string
+}
+
+// updateApplyRetryHint decides the hint exactly as autoUpdateTick decides to
+// run: a replica never runs the nightly path, a disabled schedule or a dev
+// build is skipped by it, and the window includes this till's own jitter.
+func updateApplyRetryHint(ctx context.Context, d *common.Deps) updateRetryHint {
+	if d == nil || d.Settings == nil {
+		return updateRetryHint{}
+	}
+	get := func(key string) string {
+		v, _, _ := d.Settings.Get(ctx, key)
+		return strings.TrimSpace(v)
+	}
+	if get("sync.primary_url") != "" {
+		return updateRetryHint{}
+	}
+	enabled, hhmm := autoUpdateSchedule(get)
+	if !enabled || autoUpdateBuildVersion() == "dev" {
+		return updateRetryHint{}
+	}
+	from, to, ok := followNightlyWindow(hhmm, autoUpdateJitter(ctx, d))
+	if !ok {
+		return updateRetryHint{}
+	}
+	return updateRetryHint{nightly: true, from: from, to: to}
+}
+
+// updateApplyErrorText is the operator's message for an apply error: the key
+// from updateApplyErrorKey, and for the three unreachable-step keys the try
+// count plus the truthful retry sentence.
+func updateApplyErrorText(locale string, err error, hint updateRetryHint) string {
+	key := updateApplyErrorKey(err)
+	var se *selfupdate.StepError
+	if !strings.HasSuffix(key, "_unreachable_plural") || !errors.As(err, &se) {
+		return httpx.T(locale, key)
+	}
+	text := httpx.TM(locale, key, map[string]any{"count": se.Tries})
+	if hint.nightly {
+		return text + " " + fmt.Sprintf(httpx.T(locale, "settings.update.error.retry_nightly"), hint.from, hint.to)
+	}
+	return text + " " + httpx.T(locale, "settings.update.error.retry_manual")
 }
 
 // updateApplyErrorStatus is the HTTP status for a failed apply: 409 when
@@ -569,15 +636,27 @@ func updateApplyAlreadyCurrent(err error) bool {
 // respondUpdateApplyError logs the raw error once and answers with the
 // translated message only (ut-docs#5274). 4xx logs at Info, 5xx at Error.
 func respondUpdateApplyError(w http.ResponseWriter, r *http.Request, status int, key, logTag string, err error) {
-	if err != nil {
-		if status >= http.StatusInternalServerError {
-			logging.L().Errorf("[%s] %v", logTag, err)
-		} else {
-			logging.L().Infof("[%s] %v", logTag, err)
-		}
-	}
+	logUpdateApplyError(status, logTag, err)
 	locale := httpx.ResolveLocale(w, r) // before WriteHeader: may set a cookie
 	respondUpdateApply(w, status, false, httpx.T(locale, key))
+}
+
+// respondUpdateApplyErrorText is respondUpdateApplyError for a message the
+// caller already built (ut-docs#7793: step messages carry a try count).
+func respondUpdateApplyErrorText(w http.ResponseWriter, status int, text, logTag string, err error) {
+	logUpdateApplyError(status, logTag, err)
+	respondUpdateApply(w, status, false, text)
+}
+
+func logUpdateApplyError(status int, logTag string, err error) {
+	if err == nil {
+		return
+	}
+	if status >= http.StatusInternalServerError {
+		logging.L().Errorf("[%s] %v", logTag, err)
+	} else {
+		logging.L().Infof("[%s] %v", logTag, err)
+	}
 }
 
 // updateHeldBackHTML is the check result for a till on a test build whose
@@ -599,7 +678,7 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		locale := httpx.ResolveLocale(w, r)
-		if !selfupdate.Supported() {
+		if !updateApplySupported() {
 			respondUpdateApplyError(w, r, http.StatusBadRequest, updateApplyErrorKey(selfupdate.ErrUnsupported), "update_apply", selfupdate.ErrUnsupported)
 			return
 		}
@@ -627,12 +706,13 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 		}
 		// Apply stages the swap and schedules the re-exec; the response flushes
 		// before the process restarts.
-		if err := selfupdate.Apply(r.Context()); err != nil {
+		if err := updateApplyFn(r.Context()); err != nil {
 			if updateApplyAlreadyCurrent(err) {
 				respondUpdateApplyCurrent(w, locale)
 				return
 			}
-			respondUpdateApplyError(w, r, updateApplyErrorStatus(err), updateApplyErrorKey(err), "update_apply", err)
+			hint := updateApplyRetryHint(r.Context(), d)
+			respondUpdateApplyErrorText(w, updateApplyErrorStatus(err), updateApplyErrorText(locale, err, hint), "update_apply", err)
 			return
 		}
 		respondUpdateApplyInstalled(w, locale, st.Latest)

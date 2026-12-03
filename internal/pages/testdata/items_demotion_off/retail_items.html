@@ -4104,7 +4104,7 @@
           confirm: "Confirm update to v",
           downloading: "Downloading update…",
           uptodate: "Already up to date",
-          failed: "Update failed — see logs",
+          notFinished: "Update not finished — tap to retry",
           restarting: "Restarting…",
           installedReload: "Update installed — click to reload",
           restartPending: "Update installed — restart pending. Restart the till to finish"
@@ -4145,7 +4145,7 @@
                 return;
               }
               var failed = !!(res && res.error);
-              btn.textContent = failed ? T.failed : T.restarting;
+              btn.textContent = failed ? T.notFinished : T.restarting;
               
               
               

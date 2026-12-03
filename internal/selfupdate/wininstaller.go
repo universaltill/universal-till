@@ -124,20 +124,17 @@ func applyWindowsInstaller(ctx context.Context, exe, version string, idle func()
 	setupPath := filepath.Join(work, setupName)
 	discard := func(e error) error { _ = os.RemoveAll(work); return e }
 
-	if err := download(ctx, setupURL, setupPath); err != nil {
-		return discard(fmt.Errorf("download: %w", err))
-	}
 	want, err := checksums.lookup(setupName)
 	if err != nil {
 		return discard(err)
 	}
-	if err := verifySHA256(setupPath, want); err != nil {
-		return discard(err)
+	if err := downloadVerified(ctx, setupURL, setupPath, want); err != nil {
+		return discard(wrapDownload("download", err))
 	}
 	// The checksum proves this is the file the release lists; the signature
 	// proves the release itself came from us.
 	if err := verifyAuthenticodeFn(ctx, setupPath, windowsPublisher); err != nil {
-		return discard(fmt.Errorf("installer signature check failed: %w", err))
+		return discard(installErr(fmt.Errorf("installer signature check failed: %w", err)))
 	}
 
 	// Verified, nothing changed yet. An unattended caller holds here until
@@ -148,7 +145,7 @@ func applyWindowsInstaller(ctx context.Context, exe, version string, idle func()
 
 	script := filepath.Join(work, "ut-updater.ps1")
 	if err := os.WriteFile(script, []byte(windowsUpdaterScript), 0o600); err != nil {
-		return discard(fmt.Errorf("write update helper: %w", err))
+		return discard(installErr(fmt.Errorf("write update helper: %w", err)))
 	}
 	installDir := filepath.Dir(exe)
 	// The new build clears this marker when it starts. The helper deletes

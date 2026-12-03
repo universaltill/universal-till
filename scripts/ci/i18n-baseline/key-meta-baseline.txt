@@ -2737,7 +2737,6 @@ status.update_auto_blocked
 status.update_available
 status.update_confirm
 status.update_downloading
-status.update_failed
 status.update_installed_reload
 status.update_now
 status.update_restart_pending

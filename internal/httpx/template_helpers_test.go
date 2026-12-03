@@ -1090,3 +1090,38 @@ func TestBaseLayoutAndroidUpdateChipFollowsViewer(t *testing.T) {
 		t.Errorf("manager lost the Android install chip")
 	}
 }
+
+// ut-docs#7793: after a failed apply the status-bar button must not read
+// "Update failed — see logs". Its script carries the retry label; the banner
+// holds the reason.
+func TestBaseLayout_UpdateButtonNotFinishedLabel_7793(t *testing.T) {
+	InitI18n(realI18n(t), "en")
+	funcs := FuncsFor("en")
+	funcs["updateavailable"] = func() bool { return true }
+	funcs["canselfupdate"] = func() bool { return true }
+	funcs["updatedownloadlink"] = func() bool { return false }
+	funcs["latestversion"] = func() string { return "9.9.9" }
+	r, err := NewRenderer(
+		filepath.Join("web", "ui", "layouts", "base.html"),
+		filepath.Join("web", "ui", "pages", "pin.html"),
+		funcs,
+	)
+	if err != nil {
+		t.Fatalf("NewRenderer: %v", err)
+	}
+	w := httptest.NewRecorder()
+	data := map[string]any{"title": "Change PIN", "theme": "", "menuItems": nil, "errKey": ""}
+	if err := r.Render(w, "base", data); err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	body := w.Body.String()
+	if !strings.Contains(body, `id="sb-update-btn"`) {
+		t.Fatalf("expected the self-apply button, got %.300s", body)
+	}
+	if !strings.Contains(body, T("en", "status.update_not_finished")) {
+		t.Errorf("update button script lacks the %q label", T("en", "status.update_not_finished"))
+	}
+	if strings.Contains(body, "Update failed — see logs") {
+		t.Error("the bare \"Update failed — see logs\" label is back")
+	}
+}
