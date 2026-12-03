@@ -7,6 +7,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -1123,5 +1124,32 @@ func TestBaseLayout_UpdateButtonNotFinishedLabel_7793(t *testing.T) {
 	}
 	if strings.Contains(body, "Update failed — see logs") {
 		t.Error("the bare \"Update failed — see logs\" label is back")
+	}
+}
+
+// ut-docs#7793: the update-apply failure banner reuses the shared #pos-alert,
+// which app.js's htmx:afterRequest handler hides after any successful request
+// (the status bar polls every 5 s) unless data-sticky="1". The failed branch
+// must therefore set sticky right after un-hiding the banner.
+func TestBaseLayout_UpdateFailureBannerIsSticky_7793(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "web", "ui", "layouts", "base.html"))
+	if err != nil {
+		t.Fatalf("read base.html: %v", err)
+	}
+	src := string(raw)
+	start := strings.Index(src, "var failed = !!(res && res.error);")
+	if start < 0 {
+		t.Fatal("update-apply failed branch not found in base.html")
+	}
+	end := strings.Index(src[start:], "// Archive installs re-exec in place")
+	if end < 0 {
+		t.Fatal("end of the update-apply failed branch not found in base.html")
+	}
+	branch := src[start : start+end]
+	if !strings.Contains(branch, "pa.hidden = false;") {
+		t.Fatal("failed branch no longer shows the #pos-alert banner")
+	}
+	if !strings.Contains(branch, "pa.dataset.sticky = '1';") {
+		t.Error("update failure banner is not sticky: the 5 s status poll hides #pos-alert (app.js htmx:afterRequest)")
 	}
 }

@@ -1365,6 +1365,7 @@
                   var pa = document.getElementById('pos-alert');
                   if (pa) {
                     pa.hidden = false;
+                    pa.dataset.sticky = '1';
                     var pt = pa.querySelector('.notice-text');
                     if (pt) pt.textContent = res.error;
                   }
