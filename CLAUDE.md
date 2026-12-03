@@ -216,7 +216,9 @@ linked ut-docs issue; full pre-2026-09-23 wording: `git log -p CLAUDE.md`.
   inside a claimed page uses `{{ helpLink "topic-id" }}`.
   `guard-help-topics.sh` checks route coverage and topic consistency;
   `guard-help-drift.sh` only warns when a translation drifts from English
-  (English-only help topics merge; translations come via Weblate, ADR-0160).
+  (English-only help topics merge; translated topics are committed under
+  `web/help/<locale>/` — Weblate has no help component yet,
+  `ut-docs/reference/translation.md`).
   `guard-help-breadcrumbs.sh`: a translated `Settings → X` breadcrumb must use
   the locale's own label for that section; shrink-only baseline
   `scripts/ci/i18n-baseline/help-breadcrumb-baseline.txt` (#4696). It also

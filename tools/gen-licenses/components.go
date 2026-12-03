@@ -132,7 +132,6 @@ func RenderComponents(comps []Component, read func(path string) (string, error))
 	b.WriteString("\n" + strings.Repeat("#", 72) + "\n")
 	fmt.Fprintf(&b, "Other components (not Go modules): %d\n", len(comps))
 	b.WriteString("Maintained in tools/gen-licenses/components.go and checked against web/public/vendor by `make licenses-check`.\n")
-	b.WriteString("Not yet listed here: the Android (Gradle/AndroidX) and iOS native libraries of the mobile apps.\n")
 	for _, c := range comps {
 		b.WriteString("\n" + strings.Repeat("=", 72) + "\n")
 		fmt.Fprintf(&b, "%s | %s | %s\n", c.Name, c.Version, c.Licence)

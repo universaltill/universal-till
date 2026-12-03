@@ -10,6 +10,14 @@ import (
 	"github.com/google/uuid"
 )
 
+// MaxPendingPairings is the most pending pair requests the main till keeps
+// (ut-docs#7461, ADR-0033 amended). A request beyond it is refused with
+// ErrPairQueueFull and nothing is stored.
+const MaxPendingPairings = 20
+
+// ErrPairQueueFull: the pending-request queue is at MaxPendingPairings.
+var ErrPairQueueFull = errors.New("too many pending pairing requests")
+
 // ErrNotPending means the row is gone, already approved/denied, or expired
 // by the time Approve ran — a concurrent approve/deny/expiry race, not a
 // server fault. Handlers map this to 409, not 500.
@@ -75,7 +83,9 @@ func (r *PairingRepo) CreatePendingRequestWithRole(ctx context.Context, deviceNa
 // another requester's request, review 2026-11-27), so a retry
 // (or a restarted phone app) replaces its request instead of piling up. A
 // blank requesterDeviceID (an older till) replaces nothing. Approved and
-// denied rows are never touched.
+// denied rows are never touched unless expired (every expired row is deleted
+// first, as ListPending does). At MaxPendingPairings pending rows the answer
+// is ErrPairQueueFull and nothing changes (ut-docs#7461).
 func (r *PairingRepo) CreatePendingRequestForDevice(ctx context.Context, deviceName, commitment, role, servedPin, requesterDeviceID string, ttl time.Duration) (string, error) {
 	if !ValidPairingRole(role) {
 		return "", fmt.Errorf("create pending pairing: invalid role %q", role)
@@ -87,11 +97,24 @@ func (r *PairingRepo) CreatePendingRequestForDevice(ctx context.Context, deviceN
 		return "", fmt.Errorf("create pending pairing: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	// Bound the queue (ut-docs#7461): expired rows first, then the requester's
+	// own older row, then count what is left. At the cap the rollback keeps
+	// the requester's old row.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM pending_pairings WHERE expires_at < ?`, now.Format(time.RFC3339)); err != nil {
+		return "", fmt.Errorf("expire pending pairings: %w", err)
+	}
 	if requesterDeviceID != "" {
 		if _, err := tx.ExecContext(ctx,
 			`DELETE FROM pending_pairings WHERE requester_device_id = ? AND device_name = ? AND status = 'pending'`, requesterDeviceID, deviceName); err != nil {
 			return "", fmt.Errorf("replace older pending pairings: %w", err)
 		}
+	}
+	var pending int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM pending_pairings WHERE status = 'pending'`).Scan(&pending); err != nil {
+		return "", fmt.Errorf("count pending pairings: %w", err)
+	}
+	if pending >= MaxPendingPairings {
+		return "", ErrPairQueueFull
 	}
 	if _, err := tx.ExecContext(ctx, `
 INSERT INTO pending_pairings (id, device_name, commitment, requested_at, expires_at, status, requested_role, served_pin, requester_device_id)

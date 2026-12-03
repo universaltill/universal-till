@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -491,7 +492,9 @@ func pairStartHandler(d *common.Deps, rp *replicaPairing, client *http.Client, g
 		}
 		if resp.StatusCode != http.StatusOK {
 			msg := httpx.T(locale, "tills.pairing.error.refused")
-			if k, ok := plainRefusalKind(resp); ok {
+			if pairQueueFull(resp) {
+				msg = httpx.T(locale, "tills.pairing.error.queue_full") // ut-docs#7461
+			} else if k, ok := plainRefusalKind(resp); ok {
 				msg = httpx.T(locale, joinErrLocaleKey[k])
 			}
 			pairWaitView(w, r, statusURL, "error", "", "", msg)
@@ -692,4 +695,18 @@ func pairStatusHandler(d *common.Deps, rp *replicaPairing, client *http.Client, 
 		rp.finish(&next)
 		pairWaitView(w, r, statusURL, "joined", "", shopName, "")
 	}
+}
+
+// pairQueueFull reports whether the main till refused the pair request because
+// its queue of pending requests is full (ut-docs#7461: 429 pair_queue_full).
+// An older main till answers its generic 429 and gets the generic text.
+func pairQueueFull(resp *http.Response) bool {
+	if resp.StatusCode != http.StatusTooManyRequests {
+		return false
+	}
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+	var env struct {
+		Error string `json:"error"`
+	}
+	return json.Unmarshal(raw, &env) == nil && env.Error == "pair_queue_full"
 }
