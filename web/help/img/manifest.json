@@ -401,7 +401,7 @@
       "sha256": "e0fccc2cb6fdeacbcf86b803b3e550e757e651370ccaf8fc325dd2d9d3797954"
     },
     "internal/pages/cloudsync_print_report.go": {
-      "sha256": "d97e4e725168098fe17cb2796197c4b59fe023a0d61c7b6af366326a101b283e"
+      "sha256": "9e9608d0e988641752c5d9fbd9f91a621c59b537538902873e255659e97f80c7"
     },
     "internal/pages/cloudsync_wire.go": {
       "sha256": "4b22e9fc89ec31b28e0d5a535332b508c5beb705abab56721711cbb7bce67556"
