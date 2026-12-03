@@ -4,23 +4,23 @@
 {{ if or .Rows .Unmapped }}
 <div class="card" id="tips-suggest-card">
   <p class="muted">{{ T "reports.tips.suggest_title" }} ({{ .From }} – {{ .To }})</p>
-  <table class="table">
+  <table class="table tips-suggest-table" data-cards="off">
     <tbody>
       {{ range .Rows }}
       <tr>
-        <td>{{ .Name }}</td>
+        <td class="tips-suggest-name">{{ .Name }}</td>
         <td style="text-align:end">{{ money .AmountMinor }}</td>
-        <td><button type="button" class="btn secondary" data-tips-use data-cashier="{{ .CashierID }}" data-minor="{{ .AmountMinor }}" data-plain="{{ .Plain }}">{{ T "reports.tips.suggest_use" }}</button></td>
+        <td class="tips-suggest-act"><button type="button" class="btn secondary" data-tips-use data-cashier="{{ .CashierID }}" data-minor="{{ .AmountMinor }}" data-plain="{{ .Plain }}">{{ T "reports.tips.suggest_use" }}</button></td>
       </tr>
       {{ end }}
       {{ range .Unmapped }}
       <tr>
-        <td>{{ .Label }}</td>
+        <td class="tips-suggest-name">{{ .Label }}</td>
         <td style="text-align:end">{{ money .AmountMinor }}</td>
-        <td class="muted">{{ T "reports.tips.suggest_unmapped" }}
+        <td class="muted tips-suggest-act">{{ T "reports.tips.suggest_unmapped" }}
           <button type="button" class="btn secondary" data-tips-payee data-label="{{ .Label }}" data-minor="{{ .AmountMinor }}" data-plain="{{ .Plain }}" data-confirm-q="{{ T "reports.tips.payee_confirm" }}" data-reused="{{ T "reports.tips.payee_reused" }}" data-confirm-ok="{{ T "reports.tips.payee_create_ok" }}" data-failed="{{ T "reports.tips.payee_failed" }}">{{ T "reports.tips.payee_create" }}</button>
           <span class="error tips-payee-error" role="alert" data-tips-payee-error hidden></span>
-          <span class="muted" role="status" data-tips-payee-note hidden></span></td>
+          <span class="muted tips-payee-note" role="status" data-tips-payee-note hidden></span></td>
       </tr>
       {{ end }}
     </tbody>

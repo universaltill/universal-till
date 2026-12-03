@@ -1070,6 +1070,33 @@ label:has(> textarea[name="voucher_slip_text"]) textarea { resize: vertical; }
 .tips-payee-error { color: var(--danger); font-weight: 600; }
 .tips-payee-error:not([hidden]) { display: block; margin-block-start: .3rem; }
 .tips-payee-error::before { content: "⚠ "; }
+/* ut-docs#7313: the tips suggestion card on a narrow card width (phone, or a
+   small window beside the nav rail). Its table has no <thead>, so the phone
+   card rules (table.t-cards) never applied: the 3-column table outgrew the
+   card and squeezed the action column to ~100px. Below 32rem of card width
+   each row is a block: name + amount on one line, the action cell (hint,
+   full-width button, note or refusal) on full-width lines below. Wider cards
+   keep the table. */
+#tips-suggest-card { container: tips-suggest / inline-size; }
+.tips-suggest-name,
+.tips-suggest-act { overflow-wrap: anywhere; }
+@container tips-suggest (max-width: 32rem) {
+  #tips-suggest-card .tips-suggest-table,
+  #tips-suggest-card .tips-suggest-table > tbody { display: block; inline-size: 100%; }
+  /* the generic .card table rule clips (overflow: hidden): it would cut the
+     full-width button's focus ring */
+  #tips-suggest-card .tips-suggest-table { overflow: visible; }
+  #tips-suggest-card .tips-suggest-table tr {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: .75rem; align-items: baseline;
+    padding-block: .6rem; border-block-end: 1px solid var(--border);
+  }
+  #tips-suggest-card .tips-suggest-table tr:last-child { border-block-end: 0; }
+  #tips-suggest-card .tips-suggest-table td { display: block; padding: 0; border: 0; min-inline-size: 0; }
+  #tips-suggest-card .tips-suggest-act { grid-column: 1 / -1; padding-block-start: .4rem; }
+  #tips-suggest-card .tips-suggest-act .btn { display: flex; inline-size: 100%; margin-block-start: .4rem; }
+  #tips-suggest-card .tips-payee-note:not([hidden]) { display: block; margin-block-start: .3rem; }
+}
 /* ut-docs#5877: Print slip on a /shifts History row (logical properties only). */
 .shift-slip-row { text-align: end; }
 .shift-slip-row .btn { min-block-size: 44px; min-inline-size: 44px; }
