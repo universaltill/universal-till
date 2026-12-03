@@ -1,0 +1,377 @@
+package pages
+
+import (
+	"context"
+	"net/http"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/fiscal"
+	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/logging"
+	"github.com/universaltill/universal-till/internal/pages/common"
+)
+
+// Settings > Fiscal / TSE provider > Connect (ADR-0226 amendment 2026-12-03,
+// ut-docs#7296; UX spec ux-notes.md). The shop types the account id and the
+// access token of its cloud signing account at the MAIN till; the token is
+// kept only in the cloud-account credential store on this till (never in
+// settings, our cloud, a log, an audit row, a URL or any page). Germany is
+// shadow/test only (ADR-0040): nothing here claims compliance. This screen
+// does NOT set fiscal.signing_device_configured (ADR-0226 D4: that needs a
+// registration and a self-test, held).
+
+const (
+	connectPath   = "/ui/settings/fiscal-provider/connect"
+	connectAPI    = "/api/settings/fiscal-provider/connect"
+	connectKeyPfx = "settings.fiscal_connect."
+
+	// entity type of the audit rows; none carries a secret or the account id.
+	fiscalProviderAuditEntity = "fiscal_provider"
+)
+
+var accountIDRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+// maxTokenLen bounds the posted token (the UX spec: never below 512).
+const maxTokenLen = 4096
+
+// connectStepKeys maps a result step to its sentence. Literal keys so the
+// i18n guards see them.
+var connectStepKeys = map[string]string{
+	"no_credential":     "settings.fiscal_connect.step.no_credential",
+	"provider_inactive": "settings.fiscal_connect.step.provider_inactive",
+	"dns":               "settings.fiscal_connect.step.dns",
+	"connect":           "settings.fiscal_connect.step.connect",
+	"tls":               "settings.fiscal_connect.step.tls",
+	"timeout":           "settings.fiscal_connect.step.timeout",
+	"transport":         "settings.fiscal_connect.step.transport",
+	"http_status":       "settings.fiscal_connect.step.http_status",
+	"auth":              "settings.fiscal_connect.step.auth",
+	"parse":             "settings.fiscal_connect.step.parse",
+	"not_permitted":     "settings.fiscal_connect.step.not_permitted",
+	"busy":              "settings.fiscal_connect.step.busy",
+}
+
+func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
+	available := func(w http.ResponseWriter, r *http.Request) bool {
+		if !signingProviderFlagOn(d) || !signingProviderMarket(d) {
+			httpx.RenderError(w, r, http.StatusNotFound, "fiscaldevice.error.not_found", nil)
+			return false
+		}
+		return true
+	}
+	// writable gates every POST: not a satellite (the token lives on the main
+	// till only), the owner role, a signer that can answer.
+	writable := func(w http.ResponseWriter, r *http.Request) bool {
+		if !available(w, r) {
+			return false
+		}
+		if tillFollowsMain(r.Context(), d) {
+			httpx.RenderError(w, r, http.StatusConflict, connectKeyPfx+"satellite_readonly", nil)
+			return false
+		}
+		if !canPerform(d, r, fiscalProviderAction) {
+			httpx.RenderError(w, r, http.StatusForbidden, connectKeyPfx+"owner_required", nil)
+			return false
+		}
+		return true
+	}
+	flat := func(r *http.Request, name string) string {
+		v := r.FormValue(name)
+		delete(r.PostForm, name)
+		delete(r.Form, name)
+		return v
+	}
+
+	mux.HandleFunc("GET /ui/settings/fiscal-provider/connect", func(w http.ResponseWriter, r *http.Request) {
+		if !available(w, r) || !requirePage(d, w, r, "settings") {
+			return
+		}
+		renderConnect(w, r, d, http.StatusOK, connectView{})
+	})
+	redirect := func(w http.ResponseWriter, r *http.Request, msgKey string) {
+		to := connectPath
+		if msgKey != "" {
+			to += "?msg=" + msgKey
+		}
+		http.Redirect(w, r, to, http.StatusSeeOther)
+	}
+
+	mux.HandleFunc("POST /api/settings/fiscal-provider/connect/save", func(w http.ResponseWriter, r *http.Request) {
+		if !writable(w, r) {
+			return
+		}
+		ctx := r.Context()
+		pin, token := flat(r, "owner_pin"), flat(r, "access_token")
+		accountID, env := strings.TrimSpace(r.FormValue("account_id")), strings.TrimSpace(r.FormValue("environment"))
+		view := connectView{accountID: accountID, environment: env}
+		if !fiscalStatusAvailable(ctx, d) {
+			renderConnect(w, r, d, http.StatusConflict, view.fail("unavailable", ""))
+			return
+		}
+		store := fiscal.NewCloudAccountCredentialStore()
+		old, stored, err := store.Load()
+		if err != nil {
+			logging.L().Errorf("fiscal connect: credential store unreadable")
+			httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", nil)
+			return
+		}
+		switch {
+		case !accountIDRe.MatchString(accountID):
+			renderConnect(w, r, d, http.StatusUnprocessableEntity, view.fail("account_id.invalid", "account_id"))
+			return
+		case !slices.Contains(offeredEnvironments(ctx, d), env):
+			renderConnect(w, r, d, http.StatusUnprocessableEntity, view.fail("environment.invalid", "environment"))
+			return
+		case len(token) > maxTokenLen:
+			renderConnect(w, r, d, http.StatusUnprocessableEntity, view.fail("token.too_long", "access_token"))
+			return
+		}
+		replaced := strings.TrimSpace(token) != ""
+		if !replaced {
+			if !stored {
+				renderConnect(w, r, d, http.StatusUnprocessableEntity, view.fail("token.required", "access_token"))
+				return
+			}
+			token = old.AccessToken // empty with a stored token keeps it
+		}
+		actor, code, key, perr := ownerPINCheck(d, r, pin)
+		if code != 0 {
+			if code == http.StatusForbidden {
+				renderConnect(w, r, d, code, view.fail("pin_wrong", "owner_pin"))
+				return
+			}
+			httpx.RenderError(w, r, code, key, perr)
+			return
+		}
+		rec := fiscal.CloudAccount{Provider: fiscal.ProviderFiskaltrust, AccountID: accountID, AccessToken: strings.TrimSpace(token), Environment: env}
+		if err := store.Save(rec); err != nil {
+			logging.L().Errorf("fiscal connect: save failed")
+			httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", nil)
+			return
+		}
+		country := d.CurrentState().Country
+		if err := sdSet(ctx, d, map[string]string{fiscal.SigningProviderEnvKey(country): env}); err != nil {
+			logging.L().Warnf("fiscal connect: store environment: %v", err)
+		}
+		connectAudit(ctx, d, actor, "credential_saved", map[string]any{"provider": rec.Provider, "environment": env, "token_replaced": replaced})
+		redirect(w, r, connectKeyPfx+"saved")
+	})
+
+	mux.HandleFunc("POST /api/settings/fiscal-provider/connect/remove", func(w http.ResponseWriter, r *http.Request) {
+		if !writable(w, r) {
+			return
+		}
+		ctx := r.Context()
+		pin := flat(r, "owner_pin")
+		actor, code, key, perr := ownerPINCheck(d, r, pin)
+		if code != 0 {
+			if code == http.StatusForbidden {
+				renderConnect(w, r, d, code, connectView{}.fail("pin_wrong", "owner_pin"))
+				return
+			}
+			httpx.RenderError(w, r, code, key, perr)
+			return
+		}
+		if err := fiscal.NewCloudAccountCredentialStore().Delete(); err != nil {
+			logging.L().Errorf("fiscal connect: remove failed")
+			httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", nil)
+			return
+		}
+		country := d.CurrentState().Country
+		if err := sdSet(ctx, d, map[string]string{fiscal.SigningProviderEnvKey(country): ""}); err != nil {
+			logging.L().Warnf("fiscal connect: clear environment: %v", err)
+		}
+		connectAudit(ctx, d, actor, "credential_removed", map[string]any{"provider": fiscal.ProviderFiskaltrust})
+		redirect(w, r, connectKeyPfx+"removed")
+	})
+
+	mux.HandleFunc("POST /api/settings/fiscal-provider/connect/test", func(w http.ResponseWriter, r *http.Request) {
+		if !writable(w, r) {
+			return
+		}
+		ctx := r.Context()
+		if !fiscalStatusCanTest(ctx, d) {
+			renderConnect(w, r, d, http.StatusConflict, connectView{}.fail("unavailable", ""))
+			return
+		}
+		// The outcome is stored (recordFiscalStatus / recordConnectStep) and shown
+		// by the GET after the redirect, so a reload never asks the signer again.
+		switch {
+		case !fiscal.NewCloudAccountCredentialStore().Exists():
+			recordConnectStep(ctx, d, "no_credential")
+		case !activeProviderIs(ctx, d, fiscal.ProviderFiskaltrust):
+			recordConnectStep(ctx, d, "provider_inactive")
+		default:
+			if ans := askFiscalProviderStatus(ctx, d, fiscalStatusOpTest); ans.Busy {
+				renderConnect(w, r, d, http.StatusConflict, connectView{}.fail("step.busy", ""))
+				return
+			}
+		}
+		redirect(w, r, "")
+	})
+
+	mux.HandleFunc("POST /api/settings/fiscal-provider/connect/recover", func(w http.ResponseWriter, r *http.Request) {
+		if !writable(w, r) {
+			return
+		}
+		ctx := r.Context()
+		pin := flat(r, "owner_pin")
+		// One recovery at a time across check, ask and write: two overlapping
+		// presses must not send two recovery receipts.
+		if !fiscalRecoverBusy.TryLock() {
+			renderConnect(w, r, d, http.StatusConflict, connectView{}.fail("step.busy", ""))
+			return
+		}
+		defer fiscalRecoverBusy.Unlock()
+		last, _ := fiscalStatusLast(ctx, d)
+		if !last.FailedMode || !fiscalStatusAvailable(ctx, d) {
+			// The button exists only while the signer reported a failure state.
+			renderConnect(w, r, d, http.StatusConflict, connectView{}.fail("unavailable", ""))
+			return
+		}
+		actor, code, key, perr := ownerPINCheck(d, r, pin)
+		if code != 0 {
+			if code == http.StatusForbidden {
+				renderConnect(w, r, d, code, connectView{}.fail("pin_wrong", "owner_pin"))
+				return
+			}
+			httpx.RenderError(w, r, code, key, perr)
+			return
+		}
+		connectAudit(ctx, d, actor, "recovery_requested", map[string]any{"provider": fiscal.ProviderFiskaltrust})
+		ans := askFiscalProviderStatus(ctx, d, fiscalStatusOpRecover)
+		connectAudit(ctx, d, actor, "recovery_result", map[string]any{"provider": fiscal.ProviderFiskaltrust, "ok": ans.OK, "step": recoverStep(ans)})
+		if ans.Busy {
+			renderConnect(w, r, d, http.StatusConflict, connectView{}.fail("step.busy", ""))
+			return
+		}
+		last, _ = fiscalStatusLast(ctx, d)
+		last.At = time.Now().UTC()
+		last.Recover, last.RecoverStep = "failed", recoverStep(ans)
+		if ans.OK {
+			last.FailedMode, last.Recover, last.RecoverStep = false, "ok", ""
+		}
+		writeFiscalStatusLast(ctx, d, last)
+		redirect(w, r, "")
+	})
+}
+
+// fiscalRecoverBusy serialises the recovery handler (check, ask, write).
+var fiscalRecoverBusy sync.Mutex
+
+// recoverStep is the step to report for a recovery answer ("" when it worked).
+func recoverStep(ans providerStatusResult) string {
+	switch {
+	case ans.OK:
+		return ""
+	case ans.Busy:
+		return "busy"
+	case ans.Step == "":
+		return "parse"
+	}
+	return ans.Step
+}
+
+// recordConnectStep stores a failed test that never reached the signer
+// (nothing to ask), so the page after the redirect can show it.
+func recordConnectStep(ctx context.Context, d *common.Deps, step string) {
+	writeFiscalStatusLast(ctx, d, providerStatusLast{At: time.Now().UTC(), Status: "failed", Step: step})
+}
+
+func activeProviderIs(ctx context.Context, d *common.Deps, provider string) bool {
+	p, err := fiscal.ActiveProvider(ctx, fiscalSettingsReader(d), d.CurrentState().Country)
+	return err == nil && p == provider
+}
+
+// offeredEnvironments are the environments the signer reported at the last
+// test; before any test (or when it reported none) only the test environment
+// is offered. Production is never offered unless the plugin reported it.
+func offeredEnvironments(ctx context.Context, d *common.Deps) []string {
+	if last, ok := fiscalStatusLast(ctx, d); ok && len(last.Environments) > 0 {
+		return last.Environments
+	}
+	return []string{fiscal.CloudEnvSandbox}
+}
+
+func connectAudit(ctx context.Context, d *common.Deps, actor, action string, payload map[string]any) {
+	if d.Db == nil {
+		return
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	if err := data.NewPOSRepo(d.Db).InsertAudit(ctx, nil, actor, fiscalProviderAuditEntity, fiscal.ProviderFiskaltrust, action, payload, now, ""); err != nil {
+		logging.L().Errorf("fiscal connect: audit %s: %v", action, err)
+	}
+}
+
+// connectView carries one render's transient state. It never holds a token or
+// a PIN: those are dropped from the request before anything else runs.
+type connectView struct {
+	accountID, environment string
+	errKey, errField       string
+}
+
+func (v connectView) fail(keySuffix, field string) connectView {
+	v.errKey, v.errField = keySuffix, field
+	return v
+}
+
+func renderConnect(w http.ResponseWriter, r *http.Request, d *common.Deps, status int, v connectView) {
+	ctx := r.Context()
+	loc := httpx.RequestLocale(r)
+	satellite := tillFollowsMain(ctx, d)
+	owner := canPerform(d, r, fiscalProviderAction)
+	rec, stored, _ := fiscal.NewCloudAccountCredentialStore().Load()
+	accountID, env := v.accountID, v.environment
+	if accountID == "" {
+		accountID = rec.AccountID
+	}
+	if env == "" {
+		env = rec.Environment
+	}
+	envs := offeredEnvironments(ctx, d)
+	if env == "" || !slices.Contains(envs, env) {
+		env = envs[0]
+	}
+	last, hasLast := fiscalStatusLast(ctx, d)
+	view := map[string]any{
+		"title":       httpx.T(loc, connectKeyPfx+"title"),
+		"theme":       d.ResolvedTheme(r),
+		"menuItems":   d.MenuSnapshot(),
+		"satellite":   satellite,
+		"ownerOK":     owner,
+		"readOnly":    satellite || !owner,
+		"unavailable": !fiscalStatusAvailable(ctx, d),
+		"canTest":     fiscalStatusCanTest(ctx, d),
+		"stored":      stored,
+		"accountID":   accountID,
+		"environment": env,
+		"envs":        envs,
+		"hasLast":     hasLast,
+		"lastTime":    httpx.FormatDateTime(last.At.Local(), loc),
+		"lastHost":    last.Host,
+		"lastOK":      last.Status == "ok",
+		"failedMode":  last.FailedMode,
+		"recover":     last.Recover,
+		"errField":    v.errField,
+	}
+	// The success banner comes from the redirect (?msg=, known keys only).
+	view["msgKey"] = httpx.QueryMsgKey(r)
+	if v.errKey != "" {
+		view["errKey"] = connectKeyPfx + v.errKey
+	}
+	if hasLast && !last.OK() {
+		view["lastStepKey"] = connectStepKeys[last.Step]
+	}
+	if last.Recover == "failed" {
+		view["recoverStepKey"] = connectStepKeys[last.RecoverStep]
+	}
+	// The page holds account details: never cached. The status is written on
+	// the first byte so the locale cookie ResolveLocale may set still goes out.
+	w.Header().Set("Cache-Control", "no-store")
+	httpx.Render("ui/pages/fiscal_provider_connect.html", view)(&statusWriter{ResponseWriter: w, code: status}, r)
+}
