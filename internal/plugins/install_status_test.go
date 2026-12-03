@@ -144,6 +144,7 @@ func TestClassifyInstallError_KeysResolveInLocales(t *testing.T) {
 	keys := []string{
 		"plugins.install.error.retryable",
 		"plugins.install.error.incompatible",
+		"plugins.install.error.cloud_only",
 		"plugins.install.error.configuration",
 		"plugins.install.error.invalid_package",
 		"plugins.install.error.payment_conflict",

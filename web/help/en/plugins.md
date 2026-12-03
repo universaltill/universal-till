@@ -31,7 +31,7 @@ You use this page when you want to add a feature, check what an installed plugin
 ## Browse and install from the Plugin Store
 
 1. On the **Plugins** page, press **Open Plugin Store**. The store shows each plugin as a small tile: its logo (or its first letter), name, type and badges. Use the category chips (**All** and one per type) and the search box to narrow the list.
-2. The store only lists plugins that run on this till: a plugin that needs a newer version of Universal Till, or a different kind of device, is not shown until the till is updated.
+2. The store lists plugins that run on this till, and plugins that run in the Universal Till cloud (see [Cloud plugins](#cloud-plugins)). A plugin that needs a newer version of Universal Till, or a different kind of device, is not shown until the till is updated.
 
    ![The Plugin Store, showing sample listings](img/plugins-store.png)
 
@@ -47,6 +47,18 @@ You use this page when you want to add a feature, check what an installed plugin
 
 **Report a plugin.** A plugin's page has a **Report this listing** link. It opens the marketplace's report page in your browser, where you pick a reason and describe what is wrong; you need no account and the till does not have to be online for the page to show the link. The foot of the store pages links the **Marketplace publisher terms** and the **Marketplace content guidelines**, which say who may publish and what a plugin may not do.
 7. To get back to your installed plugins, press **Manage installed plugins** at the top of the store. On a plugin's page, it takes the place of **Download** once the plugin is installed.
+
+## Cloud plugins
+
+Some plugins, such as the connectors for your online shop and marketplaces, run in the Universal Till cloud and never on this till. In the store they carry a **Cloud** badge, and the **Cloud** chip next to **All** shows only them. Nothing is wrong with them: they are not downloaded or installed here, so their page has no **Download** button.
+
+A cloud plugin's page says "Runs in the Universal Till cloud, not on this till. Paid shops add it in my. (Plugins > Add to my shop)". What you see under that text depends on the till:
+
+- **This till is paired with your shop and your plan includes the plugin:** an **Open in my.** link opens your shop's Plugins page, where you add it to your shop.
+- **Your plan does not include it:** the page says so and, where the app may show plans, offers a **See plans and billing** link.
+- **The till is not paired with a shop, is offline, or runs as the iPhone, iPad or Google Play app:** the page shows the text only, with no links.
+
+Online orders from a connected channel appear under [Online orders](/help/channel-orders).
 
 What the store shows for a plugin you have already started with:
 

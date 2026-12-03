@@ -2543,5 +2543,18 @@
   "settings.shop_details.unshare_confirm": {"description": "Says what unticking does, on the Shop details card. shop-details-notice-v1 (ADR-0238, legal record #7716 s.6a); legal text beside the opt-out tick, translate faithfully. Never translate as consent or \"I agree\".", "review": "legal"},
   "elevation.summary.shop_details": {"description": "Manager PIN prompt summary when a cashier saves the Settings Shop details card.", "review": "standard"},
   "shop_details_notice.title": {"description": "The one dismissible reminder banner (managers, not on the sale screen) asking for the optional contact details.", "review": "standard"},
-  "shop_details_notice.cta": {"description": "Link in the reminder banner to Settings > Shop details.", "review": "standard", "max_length": 24}
+  "shop_details_notice.cta": {"description": "Link in the reminder banner to Settings > Shop details.", "review": "standard", "max_length": 24},
+  "plugins.type.channel": {"description": "Type label of a cloud-hosted sales channel plugin (online shop or marketplace) on the Plugin Store tile, detail page and filter.", "review": "standard", "max_length": 20},
+  "plugins.type.layout": {"description": "Type label of a layout plugin (rail and screen arrangement) on the Plugin Store tile, detail page and filter.", "review": "standard", "max_length": 20},
+  "plugins.type.other": {"description": "Type label shown on the Plugin Store for a plugin whose type this version of the till does not know yet.", "review": "standard", "max_length": 20},
+  "plugins.install.error.cloud_only": {"description": "Reason recorded when a till is asked to install a plugin that runs in the Universal Till cloud. Neutral: nothing failed and nothing is wrong with the till. Never say 'compatible'.", "review": "standard", "max_length": 100},
+  "plugins.store.cloud_badge": {"description": "Neutral badge on a Plugin Store listing that runs in the Universal Till cloud and not on this till. Not a warning.", "review": "standard", "max_length": 20},
+  "plugins.store.cloud_badge_label": {"description": "Screen-reader name of the Cloud badge on a Plugin Store listing.", "review": "standard", "max_length": 30},
+  "plugins.store.cloud_filter": {"description": "Label of the Plugin Store filter chip that shows only listings that run in the Universal Till cloud.", "review": "standard", "max_length": 20},
+  "plugins.store.cloud_only_text": {"description": "Detail page text of a cloud-hosted listing: where it runs and where a paid shop adds it. 'my.' is the name of the shop's online account area; 'Plugins > Add to my shop' is its menu path.", "review": "standard", "max_length": 160},
+  "plugins.store.cloud_open_my": {"description": "Link button on a cloud-hosted listing (paired till, plan includes it) that opens the Plugins page of the shop's online account area (my.).", "review": "standard", "max_length": 30},
+  "plugins.store.cloud_plan_missing": {"description": "Shown on a cloud-hosted listing when the shop's plan does not include the plugin.", "review": "standard", "max_length": 60},
+  "plugins.store.cloud_subscribe": {"description": "Link button on a cloud-hosted listing that opens the plans and billing page when the shop's plan does not include the plugin.", "review": "standard", "max_length": 32},
+  "plugins.store.cloud_scan": {"description": "Caption above the QR code on a cloud-hosted listing: the same link as the button, for a phone.", "review": "standard", "max_length": 50},
+  "plugins.store.cloud_neutral": {"description": "The only text on a cloud-hosted listing when this till is not paired with a shop, is offline, or may not link out; also the answer of the store download/install API for such a listing (HTTP 409). Neutral: nothing failed. No link is offered. 'my.' is the name of the shop's online account area.", "review": "standard", "max_length": 160}
 }
