@@ -36,7 +36,7 @@ func TestBasketHeaderCellsNeverBreakMidWord(t *testing.T) {
 	}
 	// The fallback for a translation that still doesn't fit: clipped inside
 	// its own cell, never wrapped and never painted over the next header.
-	for _, want := range []string{"white-space: nowrap", "overflow: hidden", "text-overflow: ellipsis"} {
+	for _, want := range []string{"overflow-wrap: normal", "white-space: nowrap", "overflow: hidden", "text-overflow: ellipsis"} {
 		if !strings.Contains(guard, want) {
 			t.Errorf("price/total header rule lacks %q (got %q)", want, guard)
 		}

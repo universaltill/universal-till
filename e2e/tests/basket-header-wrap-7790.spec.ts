@@ -28,10 +28,8 @@ async function measure(page: Page, scale: string, dir: string, lang: string, pri
     ths[2].textContent = price;
     ths[3].textContent = total;
     const cell = (th: HTMLElement) => {
-      const cs = getComputedStyle(th);
       const r = th.getBoundingClientRect();
-      // Lines the text occupies, read from a probe that may wrap at word
-      // boundaries only would hide the bug; read the cell's own line boxes.
+      // The cell's own line boxes: a mid-word break shows up as a second top.
       const range = document.createRange();
       range.selectNodeContents(th);
       const tops = new Set([...range.getClientRects()].map((x) => Math.round(x.top)));
@@ -39,7 +37,6 @@ async function measure(page: Page, scale: string, dir: string, lang: string, pri
         text: th.textContent || '',
         lines: tops.size,
         clipped: th.scrollWidth > th.clientWidth,
-        wraps: cs.whiteSpace !== 'nowrap',
         rect: { l: r.left, r: r.right, t: r.top, b: r.bottom },
       };
     };
