@@ -1888,6 +1888,8 @@ func pushSync(ctx context.Context, cfg *config.Config, settings *data.SettingsRe
 			// ut-docs#5127: a till-born shop is usually unpaid, so the
 			// moves waiting for this till ride the 402 as well.
 			applySyncMoves(body)
+			// ut-docs#7738: the cloud's answer to this POST's shop_details.
+			recordShopDetailsAnswer(ctx, settings, req, planRequiredShopDetails(body), time.Now())
 		}
 		cachePlanRequired(ctx, settings, err)
 		return nil, err
@@ -1915,6 +1917,10 @@ func pushSync(ctx context.Context, cfg *config.Config, settings *data.SettingsRe
 			// Notices is ADR-0176's optional block; raw so a malformed one
 			// can never fail the decode of the directives beside it.
 			Notices json.RawMessage `json:"notices"`
+			// ShopDetails is the optional answer to this POST's shop_details
+			// block (ut-docs#7738); raw, so a malformed one never fails the
+			// decode of the directives beside it.
+			ShopDetails json.RawMessage `json:"shop_details"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(body, &resp); err != nil {
@@ -1924,6 +1930,7 @@ func pushSync(ctx context.Context, cfg *config.Config, settings *data.SettingsRe
 		req.onNotices(resp.Data.Notices)
 	}
 	cacheEntitlement(ctx, settings, resp.Data.Entitlement, time.Now())
+	recordShopDetailsAnswer(ctx, settings, req, resp.Data.ShopDetails, time.Now())
 	if st, err := time.Parse(time.RFC3339, resp.Data.ServerTime); err == nil {
 		received := time.Now()
 		for i := range resp.Data.Directives {
@@ -2023,6 +2030,49 @@ func planRequiredEntitlement(body []byte) json.RawMessage {
 		return nil
 	}
 	return env.Data.Entitlement
+}
+
+// planRequiredShopDetails is planRequiredEntitlement's twin for the answer's
+// data.shop_details (ut-docs#7738); nil when the body is not the envelope.
+func planRequiredShopDetails(body []byte) json.RawMessage {
+	if len(body) > cloudErrorMaxBytes {
+		body = body[:cloudErrorMaxBytes]
+	}
+	var env struct {
+		Data struct {
+			ShopDetails json.RawMessage `json:"shop_details"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(body, &env) != nil {
+		return nil
+	}
+	return env.Data.ShopDetails
+}
+
+// recordShopDetailsAnswer stores the cloud's answer to this POST's
+// shop_details (ut-docs#7738, till-shop-details-v1 §Answer), only when the
+// request carried the block (the main till; never a joined till, a stopped
+// till without a withdrawal, or a report without one). The three keys bind
+// the answer to the digest of the block it answers. Best-effort: a failed
+// write is logged at debug and the next answer replaces it; never fails the
+// tick.
+func recordShopDetailsAnswer(ctx context.Context, settings *data.SettingsRepo, req syncRequest, raw json.RawMessage, now time.Time) {
+	if settings == nil || len(req.devices) == 0 {
+		return
+	}
+	block, ok := req.devices[0][shopDetailsField].(map[string]any)
+	if !ok {
+		return
+	}
+	sharing, _ := block["sharing"].(string)
+	state, at := shopdetails.ClassifyAnswer(raw, sharing, now)
+	if err := settings.SetMany(ctx, map[string]string{
+		shopdetails.KeyCloudState:  state,
+		shopdetails.KeyCloudAt:     at,
+		shopdetails.KeyCloudReport: shopdetails.Digest(block),
+	}); err != nil {
+		logging.L().Debugf("cloudsync: shop details answer not recorded: %v", err)
+	}
 }
 
 // applyPlanRequiredCredential keeps ADR-0116 D4's one-time rotated
