@@ -21,6 +21,8 @@
   "reports.tips.payee_confirm": {"description": "Question in the Create payee dialog; %s is the worker's name. Core wording, not the plugin's.", "review": "standard", "placeholders": ["the worker name"]},
   "reports.tips.payee_reused": {"description": "Shown after Create payee when a payee with this name already existed and was reused; %s is the name.", "review": "standard", "placeholders": ["the worker name"]},
   "reports.tips.payee_name_held": {"description": "Refusal when the name of a new payee equals a till user's display name.", "review": "standard"},
+  "reports.tips.payee_key_held": {"description": "Refusal when a till login user already holds the payee key for the name of a new payee.", "review": "standard"},
+  "reports.tips.payee_forbidden": {"description": "Refusal when the user lacks the worker allocation permission for the tips payee or suggestion request.", "review": "standard"},
   "reports.tips.payee_name_invalid": {"description": "Refusal when the payee name is empty or longer than 80 characters.", "review": "standard"},
   "reports.tips.payee_cross_origin": {"description": "Refusal when the create-payee request is not same-origin.", "review": "standard"},
   "reports.tips.payee_failed": {"description": "Shown next to the Create payee button when the till could not create the payout-only worker (no more specific reason is known).", "review": "standard"},

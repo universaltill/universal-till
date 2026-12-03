@@ -2,6 +2,7 @@ package data
 
 import (
 	"context"
+	"errors"
 	"testing"
 )
 
@@ -143,5 +144,21 @@ func TestAuthRepo_FindPayee(t *testing.T) {
 	_ = repo.db.QueryRowContext(ctx, `SELECT count(*) FROM users WHERE role = 'payee'`).Scan(&n)
 	if n != 1 {
 		t.Fatalf("FindPayee must not create: %d payee rows", n)
+	}
+}
+
+// ut-docs#7312: a login user holding the key payee:<name> is a typed refusal,
+// from both Find and Ensure (fail closed: nothing is reused or created).
+func TestAuthRepo_PayeeKeyHeldByLogin_7312(t *testing.T) {
+	ctx := context.Background()
+	repo, _ := newAuthTestRepo(t)
+	if _, err := repo.db.ExecContext(ctx, `INSERT INTO users (id, username, display_name, role, is_active) VALUES ('w2', 'payee:sam jones', 'Other', 'cashier', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := repo.FindPayee(ctx, "Sam Jones"); found || !errors.Is(err, ErrPayeeKeyHeldByLogin) {
+		t.Fatalf("FindPayee: found=%v err=%v, want ErrPayeeKeyHeldByLogin", found, err)
+	}
+	if _, created, err := repo.EnsurePayee(ctx, "Sam Jones"); created || !errors.Is(err, ErrPayeeKeyHeldByLogin) {
+		t.Fatalf("EnsurePayee: created=%v err=%v, want ErrPayeeKeyHeldByLogin", created, err)
 	}
 }

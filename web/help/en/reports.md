@@ -643,8 +643,10 @@ its own.
   fills the form with it. The same name always reuses the same worker, and the
   till tells you when it reused one, so if you meant a different person with
   the same name, add a word to the name to tell them apart. A name that a till
-  user already has is refused: pick that user in the worker list instead. Only
-  the name is stored for a payout-only worker (no address, bank or tax detail);
+  user already has is refused: pick that user in the worker list instead. If an
+  older till login already holds this name as its sign-in name, the till says
+  so: add a word to the name, for example a surname initial. Only the name is
+  stored for a payout-only worker (no address, bank or tax detail);
   keep it to the name. The name stays with the tip records; the till's audit
   log never stores it. On a till that follows a main till, create the payee on
   the main till; it reaches the other tills by itself, and a payee that a payout
