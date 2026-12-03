@@ -95,7 +95,7 @@ func (eb *EventBus) shouldWarnChannelFull(pluginID string) bool {
 	if eb.dropWarnedAt == nil {
 		eb.dropWarnedAt = make(map[string]time.Time)
 	}
-	now := time.Now()
+	now := eb.clock()
 	if last, ok := eb.dropWarnedAt[pluginID]; ok && now.Sub(last) < channelFullWarnInterval {
 		return false
 	}
