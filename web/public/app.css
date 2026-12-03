@@ -4004,12 +4004,23 @@ body.osk-padded #pfand-modal .modifier-actions {
    amount, the column can still be narrower than the text. table-layout:
    fixed can't grow a column to fit, so without somewhere to give it
    would overflow into its neighbour instead; let it wrap onto a second
-   line there rather than that. Covers the header cells too -- at that
-   same extreme corner "PRICE"/"TOTAL" are single unbreakable words that
-   would otherwise overflow their th into each other, unreadable in a
-   different way than the data cells' amounts but the same root cause. */
-.basket td:nth-child(3), .basket td:nth-child(4),
-.basket th:nth-child(3), .basket th:nth-child(4) { overflow-wrap: anywhere; }
+   line there rather than that. Data cells only: the header cells never
+   break mid-word (ut-docs#7790, rule below). */
+.basket td:nth-child(3), .basket td:nth-child(4) { overflow-wrap: anywhere; }
+/* ut-docs#7790: header words are never broken mid-word (German "GESAMT" left a
+   lone "T" on a second line). The price/total headers drop the letter spacing
+   and a notch of size, and give up most of their start padding (the end
+   padding stays, so they still line up with the amounts below) -- "GESAMT" /
+   "TOPLAM" measure ~52px on DejaVu Sans (the Pi fallback font) and need real
+   headroom, not the bare 52.8px the symmetric padding left. Should a longer
+   translation still not fit, it is clipped with an ellipsis inside its own
+   cell (full text in the th's title) -- never wrapped, never overlapping the
+   neighbouring header. */
+.basket th:nth-child(3), .basket th:nth-child(4) {
+  letter-spacing: 0; font-size: .7rem; padding-inline-start: .1rem;
+  overflow-wrap: normal; word-break: normal; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
 
 /* ut-docs#1338, phone tier (<=480px): a genuinely different row layout
    instead of a 5th column-budget shave (".basket table"'s own comment

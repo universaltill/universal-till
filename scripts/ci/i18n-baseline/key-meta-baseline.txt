@@ -121,9 +121,7 @@ barcode.symbology.INTERNAL_PLU
 barcode.symbology.UPCA
 barcode.symbology.UPCE
 basket.col.item
-basket.col.price
 basket.col.qty
-basket.col.total
 basket.count_label
 basket.customer
 basket.discount

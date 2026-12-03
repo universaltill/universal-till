@@ -60,6 +60,11 @@ import (
 // just to name pages.Init's return type.
 var pagesInit = pages.Init
 
+// recoveryServe is a seam over recovery.Serve (same idiom as pagesInit): a
+// test can swap it to observe that boot-failure recovery mode was entered
+// without binding a real listener (ut-docs#7673).
+var recoveryServe = recovery.Serve
+
 // Run boots the till and blocks serving HTTP until ctx is cancelled (or a
 // fatal startup error occurs). Every env var config.Init and its callees
 // read (UT_DATA_DIR, UT_LISTEN_ADDR, UT_AUTH, UT_OPEN_BROWSER, ...) must be
@@ -232,7 +237,7 @@ func Run(ctx context.Context) error {
 		if !recoverable {
 			return attemptErr
 		}
-		result, recErr := recovery.Serve(ctx, cfg, failure)
+		result, recErr := recoveryServe(ctx, cfg, failure)
 		if recErr != nil {
 			return fmt.Errorf("boot-failure recovery mode: %w", recErr)
 		}

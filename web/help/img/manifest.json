@@ -959,7 +959,7 @@
       "sha256": "7e1408016415485e7eec35810d9144eb10bc988ea0094000f8dfbb1ca5a0d002"
     },
     "web/public/app.css": {
-      "sha256": "2c7148ba956c3368eca3c58eae81aa7edefa3a7d02b1685b90097581990aaddb"
+      "sha256": "d35abc7a4f389072ba11f1eb77c8a34ec4d3e193852ae95f4ac45b70025b165e"
     },
     "web/public/app.js": {
       "sha256": "4dff097822e97a5fec39333094d5bd49d0e3bbbea83de71b8057bd44da4cc5e7"
@@ -1988,7 +1988,7 @@
       "sha256": "767e08cd2aa7ad7d29da115da7dde0b9723344e68a54b0a5c9e78ab9eedd1443"
     },
     "web/ui/partials/basket.html": {
-      "sha256": "416284618f5151cd6a0c6bc0395ff56fc962e17046f30da6c38dfc9147e5e3b0"
+      "sha256": "aa54df12d944323fa3bc54e0d58f435acd816771cd1c492c790ad3b542cebd2b"
     },
     "web/ui/partials/bugreport_chip.html": {
       "sha256": "94f0b8986f6afb094cb3547ef3781c1bc5e80b7aaeb89e3f242b993ea1fd4314"
