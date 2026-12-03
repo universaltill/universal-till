@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	"errors"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -408,5 +409,87 @@ func TestTillsRepo_DeviceIDLookup(t *testing.T) {
 	}
 	if _, ok, _ := repo.TillByDeviceID(ctx, ""); ok {
 		t.Fatal("an empty device id must never match a row")
+	}
+}
+
+// ut-docs#7461: the pending queue is bounded at MaxPendingPairings.
+func fillPending(t *testing.T, repo *PairingRepo, n int) {
+	t.Helper()
+	for i := 0; i < n; i++ {
+		if _, err := repo.CreatePendingRequestForDevice(context.Background(), "Till "+strconv.Itoa(i), "c"+strconv.Itoa(i), TillRoleAdditional, "", "", 10*time.Minute); err != nil {
+			t.Fatalf("request %d: %v", i, err)
+		}
+	}
+}
+
+func pendingCount(t *testing.T, repo *PairingRepo) int {
+	t.Helper()
+	var n int
+	if err := repo.db.QueryRow(`SELECT COUNT(*) FROM pending_pairings WHERE status = 'pending'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestCreatePending_QueueFullAt20(t *testing.T) {
+	repo := newPairingTestRepo(t)
+	fillPending(t, repo, MaxPendingPairings)
+	_, err := repo.CreatePendingRequestForDevice(context.Background(), "One too many", "cx", TillRoleAdditional, "", "", 10*time.Minute)
+	if !errors.Is(err, ErrPairQueueFull) {
+		t.Fatalf("21st request: err = %v, want ErrPairQueueFull", err)
+	}
+	if n := pendingCount(t, repo); n != MaxPendingPairings {
+		t.Fatalf("stored = %d, want %d", n, MaxPendingPairings)
+	}
+}
+
+func TestCreatePending_ExpiredRowsDoNotCount(t *testing.T) {
+	repo := newPairingTestRepo(t)
+	for i := 0; i < MaxPendingPairings; i++ {
+		if _, err := repo.CreatePendingRequestForDevice(context.Background(), "Old "+strconv.Itoa(i), "o"+strconv.Itoa(i), TillRoleAdditional, "", "", -time.Minute); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := repo.CreatePendingRequestForDevice(context.Background(), "Fresh", "f", TillRoleAdditional, "", "", 10*time.Minute); err != nil {
+		t.Fatalf("a queue of expired rows refused a fresh request: %v", err)
+	}
+	if n := pendingCount(t, repo); n != 1 {
+		t.Fatalf("pending = %d, want 1 (expired rows removed)", n)
+	}
+}
+
+func TestCreatePending_OwnRetryReplacesWhenFull(t *testing.T) {
+	repo := newPairingTestRepo(t)
+	const dev = "till-11111111-1111-4111-8111-111111111111"
+	if _, err := repo.CreatePendingRequestForDevice(context.Background(), "Phone", "p0", TillRoleAdditional, "", dev, 10*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	fillPending(t, repo, MaxPendingPairings-1)
+	if n := pendingCount(t, repo); n != MaxPendingPairings {
+		t.Fatalf("setup: %d pending, want %d", n, MaxPendingPairings)
+	}
+	if _, err := repo.CreatePendingRequestForDevice(context.Background(), "Phone", "p1", TillRoleAdditional, "", dev, 10*time.Minute); err != nil {
+		t.Fatalf("the device's own retry was refused: %v", err)
+	}
+	if n := pendingCount(t, repo); n != MaxPendingPairings {
+		t.Fatalf("pending = %d, want %d", n, MaxPendingPairings)
+	}
+}
+
+func TestCreatePending_FullQueueKeepsRequestersOldRow(t *testing.T) {
+	repo := newPairingTestRepo(t)
+	const dev = "till-22222222-2222-4222-8222-222222222222"
+	fillPending(t, repo, MaxPendingPairings-1)
+	if _, err := repo.CreatePendingRequestForDevice(context.Background(), "Phone", "p0", TillRoleAdditional, "", dev, 10*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	// Another name from the same device is a new row, so it hits the cap and
+	// the rollback keeps the older "Phone" row.
+	_, err := repo.CreatePendingRequestForDevice(context.Background(), "Phone B", "p1", TillRoleAdditional, "", dev, 10*time.Minute)
+	if !errors.Is(err, ErrPairQueueFull) {
+		t.Fatalf("err = %v, want ErrPairQueueFull", err)
+	}
+	if n := pendingCount(t, repo); n != MaxPendingPairings {
+		t.Fatalf("pending = %d, want %d", n, MaxPendingPairings)
 	}
 }

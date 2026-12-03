@@ -34,11 +34,11 @@
 </style>
 <h1>{{ T "plugins.store.title" }}</h1>
 
-<div class="card" style="margin-bottom:1rem; display:flex; justify-content:space-between; align-items:center">
-  <div>
+<div class="card" style="margin-bottom:1rem; display:flex; justify-content:space-between; align-items:center{{ if .AssetOnlyStore }}; flex-wrap:wrap; gap:.5rem{{ end }}">
+  <div{{ if .AssetOnlyStore }} style="min-width:0; flex:1 1 14rem"{{ end }}>
     {{ if .EntitledFiltered }}
     <span class="muted">{{ T "plugins.store.filtered_note" }}</span>
-    {{ end }}
+    {{ end }}{{ if .AssetOnlyStore }}<span class="muted store-appstore-note">{{ T "plugins.store.appstore_note" }}</span>{{ end }}
     {{ if .CatalogError }}
     <span style="color:#b91c1c"> — {{ T "plugins.store.catalog_error" }}</span>
     {{ end }}

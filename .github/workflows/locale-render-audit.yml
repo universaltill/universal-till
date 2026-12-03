@@ -49,6 +49,8 @@ on:
     paths:
       - 'scripts/ci/audit-locale-render.sh'
       - 'scripts/ci/build-locale-overlay.sh'
+      - 'scripts/ci/audit-locale-length.sh'
+      - 'web/i18n-meta/**'
       - 'e2e/tests-i18n-audit/**'
       - 'e2e/playwright.locale-audit.config.ts'
       - 'internal/pages/init.go'
@@ -77,7 +79,7 @@ concurrency:
 jobs:
   locale-render-audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
@@ -132,6 +134,10 @@ jobs:
       - name: New-key filter unit tests
         run: node --test e2e/tests-i18n-audit/lib/new-keys_test.js
 
+      # Length check (ut-docs#4475): the static max_length rule, unit-tested.
+      - name: max_length unit tests
+        run: node --test e2e/tests-i18n-audit/lib/max-length_test.js
+
       - name: German (de) render audit
         # ADR-0160 section 2: code merges with English only, so after merge the
         # German lags until Weblate catches up. Push/dispatch runs report
@@ -154,6 +160,29 @@ jobs:
           # scripts/ci/audit-locale-render.sh's UT_LOCALE_AUDIT_STRICT branch.
           UT_LOCALE_AUDIT_STRICT: "1"
         run: bash scripts/ci/audit-locale-render.sh
+
+      # Length check at 1024x600 (ut-docs#4475): no string over its
+      # max_length (web/i18n-meta/en.meta.json) and none overflowing a
+      # help-topic page. de hard-fails on PRs, like the render audit; push and
+      # dispatch only report (ADR-0160 section 2: translation lags).
+      # Promoting es/pt/tr is a one-word change to the de list below.
+      - name: Length check (de) at 1024x600
+        continue-on-error: ${{ github.event_name != 'pull_request' }}
+        env:
+          UT_TRANSLATIONS_DIR: .ut-translations
+          UT_LOCALE_AUDIT_STRICT: "1"
+          UT_LENGTH_AUDIT_LOCALES: de
+        run: bash scripts/ci/audit-locale-length.sh
+
+      # Report only until a locale has passed once: findings go to the step
+      # summary. ar and fa stay out (RTL is #4375).
+      - name: Length check (es, pt, tr), report only
+        continue-on-error: true
+        env:
+          UT_TRANSLATIONS_DIR: .ut-translations
+          UT_LOCALE_AUDIT_STRICT: "1"
+          UT_LENGTH_AUDIT_LOCALES: es,pt,tr
+        run: bash scripts/ci/audit-locale-length.sh
 
       - uses: actions/upload-artifact@v7
         if: failure()
