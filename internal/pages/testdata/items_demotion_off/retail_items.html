@@ -4343,6 +4343,9 @@
       ce.setAttribute('aria-invalid', 'true');
       ce.setAttribute('aria-describedby', 'ir-contact-hint ir-contact-error');
       ce.focus();
+      
+      
+      if (er.scrollIntoView) er.scrollIntoView({ block: 'nearest' });
     }
     
     

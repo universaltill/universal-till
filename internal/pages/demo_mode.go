@@ -691,7 +691,13 @@ var demoAllowedRoutes = map[string]bool{
 	"POST /open-orders/counter/open":    true,
 	// Status chips every page loads (local reads only; denying them would
 	// stamp the demo message into the nav).
-	"GET /ui/bugreport-chip":       true,
+	"GET /ui/bugreport-chip": true,
+	// ut-docs#7815: the bug-report panel's contact-email field. A local read
+	// of the shop email (demo data only). Allowed rather than denied: a denied
+	// HX GET answers a text/html 403 that app.js force-swaps, which would
+	// stamp the demo message into #ir-contact in the panel. Sending a report
+	// stays denied (POST /api/issue-reports), so the field is inert.
+	"GET /ui/bugreport-contact":    true,
 	"GET /ui/cloud-auth-chip":      true,
 	"GET /ui/cloud-sync-chip":      true, // ut-docs#6977: local read, empty on a demo till
 	"GET /ui/delivery/strip":       true, // ut-docs#7486: local read, empty on a demo till (no delivery orders)

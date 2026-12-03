@@ -758,3 +758,21 @@ func TestBugReportPanel_ContactPlaceholderTriggersOnOpen(t *testing.T) {
 		t.Fatalf("placeholder = %s", tag)
 	}
 }
+
+// ut-docs#7815 review: the prefill is a stored setting rendered into an
+// attribute; a hostile value must stay inside value="…" (html/template
+// attribute escaping), never break out into markup.
+func TestBugReportContact_PrefillIsAttributeEscaped(t *testing.T) {
+	mux, d := newIssueReportTestMuxDeps(t)
+	hostile := `"><script>alert(1)</script><x a="`
+	if err := d.Settings.Set(t.Context(), shopdetails.KeyEmail, hostile); err != nil {
+		t.Fatal(err)
+	}
+	body := getBugReportContact(mux, &auth.User{ID: "m1", Role: "manager"}).Body.String()
+	if strings.Contains(body, "<script>") || strings.Contains(body, `"><`) {
+		t.Fatalf("prefill broke out of the attribute: %s", body)
+	}
+	if !strings.Contains(body, `value="&#34;&gt;&lt;script&gt;`) {
+		t.Fatalf("prefill not attribute-escaped: %s", body)
+	}
+}

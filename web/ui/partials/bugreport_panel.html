@@ -170,6 +170,9 @@
       ce.setAttribute('aria-invalid', 'true');
       ce.setAttribute('aria-describedby', 'ir-contact-hint ir-contact-error');
       ce.focus();
+      // The panel is short and scrolls: bring the message itself into view
+      // (focus() only scrolls the input), nearest so nothing jumps if visible.
+      if (er.scrollIntoView) er.scrollIntoView({ block: 'nearest' });
     }
     // Fire the one-shot load of the field. Deferred to window load so htmx
     // has bound the placeholder's listener even when a restored draft opens
