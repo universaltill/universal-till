@@ -273,3 +273,22 @@ func TestCachedRelayValuesValidation(t *testing.T) {
 		t.Fatalf("unparsable expires_at: kv=%v err=%v, want it stored empty", kv, err)
 	}
 }
+
+// ut-docs#7769: PlanAtLeast backs the cloud channel gate (Shop for a web
+// shop, Pro for a marketplace or delivery channel, mirroring ut-cloud).
+func TestPlanAtLeast(t *testing.T) {
+	cases := []struct {
+		plan, floor Plan
+		want        bool
+	}{
+		{PlanLocal, PlanShop, false}, {PlanLocalPlus, PlanShop, false},
+		{PlanShop, PlanShop, true}, {PlanPro, PlanShop, true}, {PlanChain, PlanShop, true},
+		{PlanShop, PlanPro, false}, {PlanPro, PlanPro, true}, {PlanChain, PlanPro, true},
+		{Plan("bogus"), PlanShop, false}, {PlanChain, Plan("bogus"), false},
+	}
+	for _, c := range cases {
+		if got := PlanAtLeast(c.plan, c.floor); got != c.want {
+			t.Errorf("PlanAtLeast(%s, %s) = %v, want %v", c.plan, c.floor, got, c.want)
+		}
+	}
+}

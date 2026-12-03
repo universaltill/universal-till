@@ -271,6 +271,19 @@ func Allows(plan Plan, c Capability) bool {
 	return pr >= rank[floor]
 }
 
+// PlanAtLeast reports whether plan ranks at or above floor. It is for a
+// plan gate that is not a till capability (the cloud-hosted channel plugins,
+// ADR-0169 s12.1, ut-docs#7769): a capability would list it among the paused
+// features of a lapsed till. An unknown plan is never at least anything.
+func PlanAtLeast(plan, floor Plan) bool {
+	pr, ok := rank[plan]
+	if !ok {
+		return false
+	}
+	fr, ok := rank[floor]
+	return ok && pr >= fr
+}
+
 // Reader is the slice of the settings store EffectivePlan needs;
 // *data.SettingsRepo satisfies it.
 type Reader interface {
