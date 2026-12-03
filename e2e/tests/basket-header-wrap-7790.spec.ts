@@ -16,7 +16,7 @@ const FITS = [
   { dir: 'rtl', lang: 'ar', price: 'السعر', total: 'الإجمالي' },
 ];
 
-type Cell = { text: string; lines: number; clipped: boolean; rect: { l: number; r: number; t: number; b: number } };
+type Cell = { text: string; shown: boolean; lines: number; clipped: boolean; rect: { l: number; r: number; t: number; b: number } };
 
 async function measure(page: Page, scale: string, dir: string, lang: string, price: string, total: string) {
   return page.evaluate(({ scale, dir, lang, price, total }) => {
@@ -35,6 +35,7 @@ async function measure(page: Page, scale: string, dir: string, lang: string, pri
       const tops = new Set([...range.getClientRects()].map((x) => Math.round(x.top)));
       return {
         text: th.textContent || '',
+        shown: r.width > 0 && r.height > 0,
         lines: tops.size,
         clipped: th.scrollWidth > th.clientWidth,
         rect: { l: r.left, r: r.right, t: r.top, b: r.bottom },
@@ -53,12 +54,17 @@ test('basket Price/Total headers never break mid-word (ut-docs#7790)', async ({ 
   const assertClean = watchConsole(page);
   await page.goto('/');
   await page.waitForSelector('.basket thead th');
+  let measured = 0;
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: 800 });
     for (const scale of SCALES) {
       for (const f of FITS) {
         const ctx = `${width}px scale ${scale} ${f.lang}`;
         const [p, t] = await measure(page, scale, f.dir, f.lang, f.price, f.total);
+        // The phone sale screen keeps the basket in a closed sheet: no header
+        // is laid out to measure there.
+        if (!p.shown && !t.shown) continue;
+        measured++;
         for (const c of [p, t]) {
           expect(c.lines, `${ctx}: "${c.text}" on one line`).toBe(1);
           expect(c.clipped, `${ctx}: "${c.text}" fits its column`).toBe(false);
@@ -68,10 +74,13 @@ test('basket Price/Total headers never break mid-word (ut-docs#7790)', async ({ 
       // A translation longer than the column: clipped in its own cell,
       // still one line, never painted over the neighbouring header.
       const [p, t] = await measure(page, scale, 'ltr', 'de', 'EINZELPREIS', 'ZWISCHENSUMME');
+      if (!p.shown && !t.shown) continue;
       expect(p.lines, `${width}px scale ${scale}: overlong price stays one line`).toBe(1);
       expect(t.lines, `${width}px scale ${scale}: overlong total stays one line`).toBe(1);
       expect(overlap(p.rect, t.rect), `${width}px scale ${scale}: overlong headers do not overlap`).toBe(false);
     }
   }
+  // Every table/grid tier down to 481px lays the headers out.
+  expect(measured, 'header combinations actually measured').toBeGreaterThanOrEqual(5 * SCALES.length * FITS.length);
   assertClean();
 });
