@@ -90,3 +90,30 @@ Fix: `time.RFC3339Nano`; do not re-stamp when already stopped; and clear `regist
 - Start-up allowance for an auto-registered till: dev build / demo refuse (tested); never/setup/notice/country/replica refuse by construction.
 - Repo rules: no raw SQL outside internal/data; no migration; no new file write or path (no MkdirAll / paths.Data issue); no showModal, no modal blocker, switch response never waits on the network; only en.json + en.meta.json touched, placeholders unchanged, `review: legal` kept; no fixed dates in the new tests (stamps are opaque strings); test data generic ("Front Counter", "Corner Shop"); no secrets.
 - Registry: `registration.stopped_at` tier never, not writable/remote-writable, `docs/till-settings-registry.json` regenerated (data registry tests pass). ut-cloud must re-pin `internal/claims/tillsettingsregistry.json` byte-identically in the same session (manifest-contract-guard).
+
+## Round-1 fixes (lane:cloud-41, 2026-12-03 16:30 UTC) — NOT YET REVIEWED
+
+Author: Sonnet subagent. Round 2 (scoped to these fixes) still to run before merge.
+
+Tests: internal/cloudsync/usage_facts_stopped_7740_bounds_test.go (new), usage_facts_stopped_7740_test.go (stamps now real timestamps), internal/pages/registration_card_test.go.
+
+- H1: cloudsync.go buildSyncRequest `minimal := (Auto && (!paid||stopped)) || (stopped && !paid && StopReportPending)`.
+  Test TestBuildSyncRequest_StoppedUnpaidNotAutoRegisteredPending_NoNames (mutant of the new clause killed). Covers the operator-kick path too (same builder).
+- M1 (exact bound for the ADR note):
+  (i) a pending, unacked stop forces a POST over a 304 at most ONCE per process start per registration.stopped_at stamp
+      (in-memory `stopForcedStamp`, sync_gate.go; reset by armStartupCheckin). After that the 10-minute checkinFloor POST carries the marker.
+      Test TestTick_StopNeverAcked_ForcesOver304OncePerStamp (6 ticks -> 2 POSTs; floor -> 3; new stamp -> one more forced).
+  (ii) the start-up "stop delivery" allowance (startupCheckinAllowed -> objectionAllowance) ends 30 days (stopAllowanceWindow) after
+      registration.stopped_at; unparseable/empty stamp = expired (no forced start-up). A pending tier-2 withdrawal keeps its own allowance (unbounded, unchanged).
+      Tests TestStartupCheckinAllowed_StopAllowanceExpires, TestTick_StopPending_ExpiredAllowance_NoStartupCheckin.
+  L2a: writer now time.RFC3339Nano (registration_card.go); reader parses RFC3339Nano (accepts whole-second stamps too).
+- M2: cloudsync.go tick: if the forced start-up check-in (startupDue && pending) fails without an HTTP answer (not a statusError), the armed time is restored
+  (CompareAndSwap(nil, startupArmed)); same startupCheckinWindow (1 h from Start) and scheduler backoff. Test TestTick_StopPending_TransportErrorRearmsStartup.
+- M3: pages/registration_card.go: kick only if ReportingAllowedIgnoringStop ok || !AutoRegistered. Test TestRegistrationStop_AutoRegisteredUnderRefusingGuard_NoKick (dev build).
+- L1: TestPushSync_StampChangedMeanwhileKeeps asserts last_stop_ack unchanged.
+- L2c: repeated stop keeps stamp. Test TestRegistrationStop_WhileStopped_KeepsStamp. (L2a done; the "clear ack when !Stopped" part of L2 skipped: not asked.)
+- L3: applyUsageFactsStopAck no longer skips bodies > cloudErrorMaxBytes (postBody already holds the whole body; only the one field is decoded). Test TestPushSync_AckInLargeBodyStillCounts.
+- Help: web/help/en/claim.md "tells the cloud once ... at the latest the next time it starts" -> "keeps trying when it starts (for up to 30 days) until the cloud confirms; that notice, with no names, ...". en.json stop_hint unchanged (does not over-promise). No registry change.
+- Skipped: L4, L5, L6 (follow-ups).
+
+Gate run by Dev: gofmt clean; go build ok; go vet clean (cloudsync, pages, enroll); `go test -race` cloudsync/enroll/shopdetails pass; pages and data pass without -race (both hit the 600 s timeout under -race on a 4-CPU box; data untouched); guards i18n, i18n-meta, fixed-dates, data-access, help-topics, compliance-claims, core-neutral rc=0. Not run: full `go test ./...`, golangci-lint, the other ci.yml guards, e2e. TDD: tests written first and seen failing; only H1 mutation-checked.

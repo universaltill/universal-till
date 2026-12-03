@@ -106,7 +106,7 @@ var startupClock = time.Now
 // claimed or paired, or registered before ADR-0200, keeps today's rule.
 func startupCheckinAllowed(ctx context.Context, cfg *config.Config, settings *data.SettingsRepo) bool {
 	stopped := enroll.Stopped(ctx, settings)
-	if stopped && !objectionPending(ctx, settings) {
+	if stopped && !objectionAllowance(ctx, settings) {
 		return false
 	}
 	if enroll.AutoRegistered(ctx, settings) {
@@ -120,8 +120,40 @@ func startupCheckinAllowed(ctx context.Context, cfg *config.Config, settings *da
 	return true
 }
 
+// stopAllowanceWindow bounds the start-up delivery of a pending stop: 30 days
+// after registration.stopped_at the till stops checking in at start for it
+// (a cloud that never acks, e.g. a legacy shared-token caller, must not make
+// every start of an unpaid till check in forever; ut-docs#7740 M1).
+const stopAllowanceWindow = 30 * 24 * time.Hour
+
+// stopStampFresh is whether the stop stamp parses and is within
+// stopAllowanceWindow. An unparseable or empty stamp is expired. The stamp is
+// wall-clock text written by the switch, so it is aged on time.Now.
+func stopStampFresh(ctx context.Context, settings *data.SettingsRepo) bool {
+	v, _, err := settings.Get(ctx, enroll.KeyStoppedAt)
+	if err != nil {
+		return false
+	}
+	at, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(v))
+	if err != nil {
+		return false
+	}
+	return time.Since(at) < stopAllowanceWindow
+}
+
+// objectionAllowance is whether a stopped till still has an objection to
+// deliver at start-up: a tier-2 withdrawal pending, or an unacknowledged stop
+// inside stopAllowanceWindow.
+func objectionAllowance(ctx context.Context, settings *data.SettingsRepo) bool {
+	if enroll.StopReportPending(ctx, settings) && stopStampFresh(ctx, settings) {
+		return true
+	}
+	return withdrawalPending(ctx, settings)
+}
+
 // armStartupCheckin arms the start-up check-in (Start, before its goroutine).
 func armStartupCheckin() {
+	stopForcedStamp.Store(nil)
 	at := startupClock()
 	startupCheckinArmedAt.Store(&at)
 }
@@ -279,3 +311,7 @@ func renewalWatchMarkers(ctx context.Context, settings *data.SettingsRepo, kv ma
 		}
 	}
 }
+
+// stopForcedStamp is the registration.stopped_at stamp whose unacknowledged
+// stop already forced a POST over a 304 in this process (nil = none yet).
+var stopForcedStamp atomic.Pointer[string]

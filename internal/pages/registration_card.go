@@ -89,7 +89,12 @@ func registerRegistrationStop(mux *http.ServeMux, d *common.Deps, posRepo *data.
 		// next admin pull); the main till stores it itself.
 		kv := map[string]string{enroll.KeyStopped: "false", enroll.KeyStoppedAt: ""}
 		if stop {
-			kv = map[string]string{enroll.KeyStopped: "true", enroll.KeyStoppedAt: time.Now().UTC().Format(time.RFC3339)}
+			// A repeated stop keeps its stamp (no new pending stop per tap);
+			// nanosecond resolution keeps a stop, resume, stop apart.
+			kv = map[string]string{enroll.KeyStopped: "true"}
+			if !enroll.Stopped(r.Context(), d.Settings) {
+				kv[enroll.KeyStoppedAt] = time.Now().UTC().Format(time.RFC3339Nano)
+			}
 		}
 		if err := saveShopSettings(r.Context(), d, elev, kv); err != nil {
 			if respondSettingsSyncError(w, r, err) {
@@ -101,7 +106,12 @@ func registerRegistrationStop(mux *http.ServeMux, d *common.Deps, posRepo *data.
 		if stop {
 			// The shop's objection goes out now, never waiting on the network
 			// for this response (offline: the next start delivers it).
-			requestOperatorCheckin(d, operatorCheckinWindow)
+			// Only where the start-up route would also report: a till the
+			// register made must still pass every honesty guard (dev build,
+			// demo, country, notice, replica), else the next start delivers it.
+			if ok, _ := enroll.ReportingAllowedIgnoringStop(r.Context(), d.Cfg, d.Settings); ok || !enroll.AutoRegistered(r.Context(), d.Settings) {
+				requestOperatorCheckin(d, operatorCheckinWindow)
+			}
 		} else {
 			enroll.KickAutoRegister()
 		}

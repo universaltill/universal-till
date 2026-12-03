@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/enroll"
@@ -16,9 +17,11 @@ import (
 // ut-docs#7740: a shop that switched "Send usage facts" off marks every report
 // with usage_facts_stopped, and the marker is delivered until the cloud acks.
 
-const (
-	stampA = "stamp-a"
-	stampB = "stamp-b"
+// The stamps are real, recent timestamps (derived from the clock, never fixed
+// dates): the start-up allowance parses and ages them (M1).
+var (
+	stampA = time.Now().UTC().Add(-time.Hour).Format(time.RFC3339Nano)
+	stampB = time.Now().UTC().Add(-time.Minute).Format(time.RFC3339Nano)
 )
 
 func stoppedSettings(extra map[string]string) map[string]string {
@@ -192,6 +195,9 @@ func TestPushSync_StampChangedMeanwhileKeeps(t *testing.T) {
 	if !enroll.StopReportPending(context.Background(), s) {
 		t.Fatal("an ack for the old stop cleared the new stop")
 	}
+	if v, _, _ := s.Get(context.Background(), enroll.KeyLastStopAck); v != "" {
+		t.Fatalf("registration.last_stop_ack = %q, want unchanged (empty)", v)
+	}
 }
 
 func TestPushSync_AckIgnoredWhenReportCarriedNoMarker(t *testing.T) {
@@ -227,7 +233,7 @@ func TestPushDeviceReportIfChanged_AckClears(t *testing.T) {
 func TestStartupCheckinAllowed_StopPending(t *testing.T) {
 	useRealSyncGate(t)
 	pinVersion(t, "0.30.20")
-	ready := map[string]string{"setup.completed": "true", enroll.KeyAutoRegistered: "true", enroll.KeyStopped: "true"}
+	ready := map[string]string{"setup.completed": "true", enroll.KeyAutoRegistered: "true", enroll.KeyStopped: "true", enroll.KeyStoppedAt: stampA}
 	for k, v := range noticeAt(enroll.NoticeVersion) {
 		ready[k] = v
 	}
@@ -238,10 +244,10 @@ func TestStartupCheckinAllowed_StopPending(t *testing.T) {
 		want  bool
 	}{
 		{"pending", nil, "0.30.20", true},
-		{"acked", map[string]string{enroll.KeyLastStopAck: "acked:"}, "0.30.20", false},
+		{"acked", map[string]string{enroll.KeyLastStopAck: "acked:" + stampA}, "0.30.20", false},
 		{"pending but dev build", nil, "dev", false},
 		{"pending but demo", nil, "demo", false},
-		{"withdrawal pending, acked stop", map[string]string{enroll.KeyLastStopAck: "acked:", shopdetails.KeyWithdrawPending: "true"}, "0.30.20", true},
+		{"withdrawal pending, acked stop", map[string]string{enroll.KeyLastStopAck: "acked:" + stampA, shopdetails.KeyWithdrawPending: "true"}, "0.30.20", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.pin == "demo" {

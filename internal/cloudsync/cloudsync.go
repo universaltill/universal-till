@@ -594,6 +594,7 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 	// ut-docs#7740: an unacknowledged objection (the stop itself, or a
 	// tier-2 withdrawal) still earns this start's check-in.
 	pending := objectionPending(ctx, settings)
+	startupArmed := startupCheckinArmedAt.Load()
 	startupDue := startupCheckinAllowed(ctx, cfg, settings) && takeStartupCheckin(ctx, settings, now, pending)
 	if unpaid && !startupDue && !operatorWindowOpen(now) && !renewalWatchDue(ctx, settings, now) {
 		return false, nil
@@ -627,8 +628,11 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 	if events.pending() {
 		plan.post = true // a waiting event is never lost behind a 304
 	}
-	if req.stopMarked && enroll.StopReportPending(ctx, settings) {
-		plan.post = true // an unacknowledged stop never sits behind a 304
+	if !plan.post && req.stopMarked && enroll.StopReportPending(ctx, settings) && forceStopPostOnce(req.stopStamp) {
+		// An unacknowledged stop does not sit behind a 304: one forced POST
+		// per process start per stamp; after that the 10-minute floor carries
+		// the marker (a cloud that never acks must not get a POST per tick).
+		plan.post = true
 	}
 	if !plan.post {
 		recordLastCheckin(ctx, settings, now) // a 304: the cloud answered
@@ -649,6 +653,12 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 			recordUnpaidCheckin(ctx, settings, now)
 		}
 		if err != nil {
+			if startupDue && pending && !refused && !answeredByCloud(err) {
+				// A forced start-up delivery that got no HTTP answer did not
+				// happen: re-arm it (same window, scheduler backoff) so a later
+				// tick of this start retries (ut-docs#7740 M2).
+				startupCheckinArmedAt.CompareAndSwap(nil, startupArmed)
+			}
 			if refused {
 				// No retry until the next trigger (§4).
 				closeOperatorWindow(windowSeen)
@@ -1774,7 +1784,12 @@ func buildSyncRequest(ctx context.Context, cfg *config.Config, settings *data.Se
 	// no staff, settings, items or LAN address leave the till. Applied after
 	// the isReplica/diagnostics steps below so nothing later can add a key.
 	stopped := enroll.Stopped(ctx, settings)
-	minimal := enroll.AutoRegistered(ctx, settings) && (!syncAllowedFn(ctx, settings) || stopped)
+	paid := syncAllowedFn(ctx, settings)
+	// ut-docs#7740 H1: a stopped, unpaid till whose stop is still pending sends
+	// the allow-list whether or not the register was automatic: that check-in
+	// exists only to deliver the objection, and carries no names.
+	minimal := (enroll.AutoRegistered(ctx, settings) && (!paid || stopped)) ||
+		(stopped && !paid && enroll.StopReportPending(ctx, settings))
 	// ADR-0238 d4 (legal #7716 H1/H3): no shop name, till name, city or shop
 	// detail leaves the till in ANY report type, the full report of a claimed
 	// or paid till included, before checkin-notice-v3 was shown. A v2 till
@@ -1966,6 +1981,27 @@ func pushSync(ctx context.Context, cfg *config.Config, settings *data.SettingsRe
 	return resp.Data.Directives, nil
 }
 
+// forceStopPostOnce says yes the first time it sees stamp in this process (the
+// one POST forced over a 304 for that stop), no after.
+func forceStopPostOnce(stamp string) bool {
+	for {
+		cur := stopForcedStamp.Load()
+		if cur != nil && *cur == stamp {
+			return false
+		}
+		if stopForcedStamp.CompareAndSwap(cur, &stamp) {
+			return true
+		}
+	}
+}
+
+// answeredByCloud is whether err came with an HTTP answer (any status), as
+// opposed to a transport failure.
+func answeredByCloud(err error) bool {
+	var se *statusError
+	return errors.As(err, &se)
+}
+
 // applyUsageFactsStopAck records the cloud's acknowledgement of the shop's
 // "Send usage facts" stop (ut-docs#7740). The 402 is written before the
 // cloud's side effects, so only the explicit data.usage_facts_stopped_ack
@@ -1974,7 +2010,7 @@ func pushSync(ctx context.Context, cfg *config.Config, settings *data.SettingsRe
 // resume and re-stop during the POST stays pending). An older cloud never
 // sends the field: nothing is written. A failed write retries next time.
 func applyUsageFactsStopAck(ctx context.Context, settings *data.SettingsRepo, req syncRequest, body []byte) {
-	if !req.stopMarked || len(body) > cloudErrorMaxBytes {
+	if !req.stopMarked {
 		return
 	}
 	var env struct {
@@ -2004,6 +2040,12 @@ func objectionPending(ctx context.Context, settings *data.SettingsRepo) bool {
 	if enroll.StopReportPending(ctx, settings) {
 		return true
 	}
+	return withdrawalPending(ctx, settings)
+}
+
+// withdrawalPending is whether a tier-2 withdrawal of the shared shop details
+// has not been acknowledged.
+func withdrawalPending(ctx context.Context, settings *data.SettingsRepo) bool {
 	return shopdetails.WithdrawPending(func(k string) string {
 		v, _, err := settings.Get(ctx, k)
 		if err != nil {
