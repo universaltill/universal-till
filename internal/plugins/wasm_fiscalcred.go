@@ -31,8 +31,8 @@ const FiscalCredentialPermission = "fiscal:credential"
 //     holds a provider credential (ADR-0226 D7);
 //  4. the shop's provider is neither none, hardware_tse nor unset.
 //
-// Then -1 when nothing is stored, and -2 again when the record belongs to
-// another provider than the active one. -3 internal (a lookup or the store
+// Before gates 3 and 4: -1 with no audit row when nothing is stored. After
+// them, -2 again when the record belongs to another provider than the active one. -3 internal (a lookup or the store
 // failed), -4 bad buffer; a too-small dstCap returns the full length (the
 // Buffer ABI). The value and the account id are never logged and never
 // cached by the host.
@@ -63,6 +63,17 @@ func hostFiscalCredentialGet(ctx context.Context, m api.Module, dstPtr, dstCap u
 	if !owner {
 		return deny("fiscal_credential_get: not the active fiscal.sign.ask owner")
 	}
+	// Nothing stored: answer -1 first, with no audit row. Every German till not
+	// using a cloud provider asks once per sale; the later gates guard a stored
+	// record, so there is nothing to refuse (and no row to write) before one exists.
+	rec, found, err := fiscal.NewCloudAccountCredentialStore().Load()
+	if err != nil {
+		logging.L().Errorf("[wasm:%s] fiscal_credential_get: credential store unreadable", s.pluginID)
+		return hostErrInternal
+	}
+	if !found {
+		return hostErrNotFound
+	}
 	settings := data.NewSettingsRepo(s.db)
 	primary, _, err := settings.Get(ctx, "sync.primary_url")
 	if err != nil {
@@ -84,14 +95,6 @@ func hostFiscalCredentialGet(ctx context.Context, m api.Module, dstPtr, dstCap u
 	}
 	if active == fiscal.ProviderNone || active == fiscal.ProviderHardware {
 		return deny("fiscal_credential_get: the active provider keeps no cloud credential")
-	}
-	rec, found, err := fiscal.NewCloudAccountCredentialStore().Load()
-	if err != nil {
-		logging.L().Errorf("[wasm:%s] fiscal_credential_get: credential store unreadable", s.pluginID)
-		return hostErrInternal
-	}
-	if !found {
-		return hostErrNotFound
 	}
 	if rec.Provider != active {
 		return deny("fiscal_credential_get: the record belongs to another provider than the active one")

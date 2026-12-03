@@ -226,3 +226,31 @@ func TestFiscalCredentialPermissionIsKnownAndNamesNoHost(t *testing.T) {
 		t.Fatalf("fiscal:credential must need no network: %+v %v", n, err)
 	}
 }
+
+// A till with no cloud credential stored (every shop not using a cloud
+// provider) asks once per sale: the answer is -1 and no audit row is written,
+// whether the till is a satellite or the provider is none or hardware.
+func TestFiscalCredential_NothingStoredWritesNoAuditRowWhateverTheRoleOrProvider(t *testing.T) {
+	cases := map[string]func(t *testing.T, f *fcFixture){
+		"satellite":     func(t *testing.T, f *fcFixture) { f.setting(t, "sync.primary_url", "https://main.example.test") },
+		"provider none": func(t *testing.T, f *fcFixture) { f.setting(t, fiscal.SigningProviderKey("DE"), fiscal.ProviderNone) },
+		"hardware": func(t *testing.T, f *fcFixture) {
+			f.setting(t, fiscal.SigningProviderKey("DE"), fiscal.ProviderHardware)
+		},
+	}
+	for name, setup := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newFiscalCredFixture(t, true, true)
+			if err := fiscal.NewCloudAccountCredentialStore().Delete(); err != nil {
+				t.Fatal(err)
+			}
+			setup(t, f)
+			if code, _ := f.call(t); code != int(hostErrNotFound) {
+				t.Fatalf("code %d, want -1", code)
+			}
+			if rows := auditRows(t, f.d, f.id, "permission_denied"); len(rows) != 0 {
+				t.Fatalf("audit rows %+v, want none", rows)
+			}
+		})
+	}
+}
