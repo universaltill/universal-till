@@ -1,4 +1,6 @@
 {
+  "basket.col.price": {"description": "Column heading above the unit prices in the sell-screen basket. Shown in capitals in a narrow column (about 4rem); keep it one short word. A longer word is cut off with an ellipsis.", "review": "standard", "max_length": 8},
+  "basket.col.total": {"description": "Column heading above the line totals in the sell-screen basket. Shown in capitals in a narrow column (about 4rem); keep it one short word. A longer word is cut off with an ellipsis.", "review": "standard", "max_length": 8},
   "auth.setup.pin_rule": {"description": "One-line rule under the admin PIN heading of the first-run wizard (step 6), read before typing: the PIN is 4 to 8 digits, numbers only. Written with words ('4 to 8') because screen readers speak it; the error text uses the en dash form.", "review": "standard", "max_length": 80},
   "elevation.summary.cloud_sync_now": {"description": "Manager PIN prompt summary: what approving does — the till asks the cloud for changes right away.", "review": "standard"},
   "locations.address.city": {"description": "Label of the city/town field in the Locations edit dialog.", "review": "standard", "max_length": 24},
