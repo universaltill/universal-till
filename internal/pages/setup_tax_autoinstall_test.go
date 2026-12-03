@@ -138,7 +138,7 @@ func TestSetupGBJoin_TwoEligibleTaxListingsInstallNothing(t *testing.T) {
 	mux, d, stub, nonce := cloudWizard(t)
 	stub.set(200, gbCloudStoreAnswer)
 	mkt := newFakeMarketplace(t, map[string]string{})
-	publishGBTaxWarm(t, mkt, d.Db)
+	publishGBTax(t, mkt) // loads no guest: no compile warm-up
 	second := gbTaxCatalogEntry()
 	second.ID, second.ListingID, second.Name = "listing-tax-gb-2", "listing-tax-gb-2", "Other UK VAT"
 	mkt.setCatalog(gbTaxCatalogEntry(), second)
@@ -280,7 +280,7 @@ func TestWizardTaxStepFollowsTheCatalog(t *testing.T) {
 	resetTaxCatalogForTest(t)
 	dp := newBasePluginTestDeps(t)
 	mkt := newFakeMarketplace(t, map[string]string{})
-	publishGBTaxWarm(t, mkt, dp.Db)
+	publishGBTax(t, mkt) // loads no guest: no compile warm-up
 	dp.Cfg.Marketplace = mkt.config()
 
 	if tile, _ := setupInstallableTaxPlugin(t.Context(), dp, "GB"); tile != nil {

@@ -154,6 +154,12 @@ func runGateCase(t *testing.T, dataDir, want string) {
 		}
 	case what := <-served:
 		cancel()
+		// Let Run unwind before t.TempDir cleanup, so a red run reports only
+		// this failure (event wait, bounded only as a safety net).
+		select {
+		case <-done:
+		case <-time.After(30 * time.Second):
+		}
 		t.Fatalf("%s reached — the demo gate must refuse before serving", what)
 	}
 }
@@ -162,9 +168,11 @@ func TestRun_DemoOnWithoutMarkerRefusesToStart(t *testing.T) {
 	t.Setenv("UT_DEMO", "1")
 	t.Setenv("UT_DEMO_TOKEN", "tok")
 	dataDir := t.TempDir()
-	// ut-docs#7673: a fresh db.Open (all migrations) took ~15 s under -race;
-	// the gate, not the migration, is under test here. Fresh migration stays
-	// covered by buildMigratedTemplate, internal/db and e2e.
+	// ut-docs#7673: the gate, not the migration, is under test here. The
+	// shared template (built once per binary) saves later cases the fresh
+	// migration; what removes the flake is that runGateCase waits on an
+	// event, not a 30 s timer. Fresh migration stays covered by
+	// buildMigratedTemplate, internal/db and e2e.
 	seedMigratedDB(t, dataDir)
 	runGateCase(t, dataDir, "marker")
 }
