@@ -773,6 +773,7 @@
     <script defer src="/public/join-scan.js?v={{ assetv "public/join-scan.js" }}"></script>
     <script defer src="/public/card-reader-picker.js?v={{ assetv "public/card-reader-picker.js" }}"></script>
     <script defer src="/public/till-confirm.js?v={{ assetv "public/till-confirm.js" }}"></script>
+    <script defer src="/public/item-gallery.js?v={{ assetv "public/item-gallery.js" }}"></script>
     <script defer src="/public/pairing-stream.js?v={{ assetv "public/pairing-stream.js" }}"></script>
     <script defer src="/public/osk.js?v={{ assetv "public/osk.js" }}"></script>
     <script defer src="/public/cursor.js?v={{ assetv "public/cursor.js" }}"></script>
@@ -1105,6 +1106,13 @@
            clean-up changes it); empty body otherwise. Same hx-preserve +
            default innerHTML swap as #sb-report-archive-mount. -->
       <span id="sb-disk-space-mount" hx-preserve hx-get="/ui/disk-space-chip" hx-trigger="load, every 60s"></span>
+      <!-- ut-docs#7101 (ADR-0218): the extra pictures of item galleries are
+           downloading / waiting / paused / failed — "Syncing photos: 3 of 12"
+           (web/ui/partials/gallery_chip.html), for a viewer who may open
+           Settings only. A status chip, never a modal, no aria-live. Filled by
+           GET /ui/gallery-chip on load and every 10 s; empty body otherwise.
+           Same hx-preserve + default innerHTML swap as #sb-disk-space-mount. -->
+      <span id="sb-gallery-mount" hx-preserve hx-get="/ui/gallery-chip" hx-trigger="load, every 10s"></span>
       <!-- ut-docs#5071: no backup was copied off this till (downloaded or
            saved to Downloads) in 7 days — "No backup copied off this till
            in 7 days" (web/ui/partials/backup_copy_chip.html), for a viewer
@@ -1904,6 +1912,18 @@
       <template id="translate-panel-loading"><p class="muted" role="status">{{ T "common.loading" }}</p></template>
     </dialog>
     {{ end }}
+    {{/* ut-docs#7101 (ADR-0218): the picture gallery viewer's frame for the sell
+         screen (a basket line's photo opens it). Non-modal: .show() in a fixed
+         frame over #ut-scrim (app.css #gallery-frame), never showModal(), so the
+         status bar and Lock stay reachable (guard-no-showmodal.sh). Openers carry
+         data-ig-open plus an hx-get of /ui/item-gallery?frame=1 into
+         #gallery-frame-body; web/public/item-gallery.js opens the dialog on the
+         swap, empties the body on close (which ends a slide's download polling)
+         and gives focus back to the opener. Read-only, any signed-in operator. */}}
+    <dialog id="gallery-frame" class="modifier-modal gallery-frame" aria-label="{{ T "gallery.frame_label" }}"
+            data-ut-escape-close data-testid="gallery-frame">
+      <div id="gallery-frame-body" class="gallery-frame-body"></div>
+    </dialog>
     <div id="ut-scrim" hidden aria-hidden="true"></div>
   </body>
 </html>

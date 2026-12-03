@@ -415,6 +415,7 @@ var nonAdminTables = map[string]string{
 	"register_devices":        "which device each register belongs to (ut-docs#7098): this till's own link table, rebuilt by enrolment on each till, never synced",
 	"notifications":           "this till's own notification centre rows (ADR-0193): local producers and the cloud notices this device pulled (ADR-0176); per-till read state, never synced",
 	"sessions":                "till-local login sessions — meaningless off the issuing till",
+	"gallery_file_state":      "which gallery picture files are on THIS till's disk (migration 141, ut-docs#7101): download and cache bookkeeping, per-till, never synced; a replica gets the files over /api/sync/assets and checks the disk",
 	"item_images":             "item photos — files don't travel over this bundle (D2 limit)",
 	"payment_attempts":        "this till's own record of one card-present payment attempt (ut-docs#6455, ADR-0198 §2.3): written before the tap, settled against the provider; till-local, so no journal, snapshot, bundle or roster — it travels in a full backup only",
 	"payment_leg_journal":     "this till's own append-only journal of every electronic payment leg (ut-docs#6653, ADR-0136 Decision 9): written before the provider is asked, closed in the sale's own transaction, read at boot to return a capture that never became a sale; till-local, so no journal, snapshot, bundle or roster — it travels in a full backup only",

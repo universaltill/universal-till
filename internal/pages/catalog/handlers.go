@@ -2332,12 +2332,20 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 				}
 			}
 		}
+		// ut-docs#7101: how many pictures the item has (primary included); the
+		// Item image tab shows the read-only gallery under the current picture
+		// when it is more than one.
+		galleryCount := 0
+		if g, err := repo.ItemGallery(r.Context(), itemID); err == nil {
+			galleryCount = len(g)
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"selected_key":  selectedKey,
 			"is_custom":     isCustom,
 			"suggested_key": suggestedKey,
 			"thumbnail_url": thumbnailURL,
 			"fallback_key":  fallbackKey,
+			"gallery_count": galleryCount,
 		}, "")
 	})
 

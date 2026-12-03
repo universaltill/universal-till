@@ -156,6 +156,9 @@ func writeDemoRefusal(w http.ResponseWriter, r *http.Request, status int) {
 // demoDeniedRoutes are refused in the demo whatever the allow-list says
 // (ADR-0113 §1.5). Exact mux patterns, grouped by why.
 var demoDeniedRoutes = map[string]bool{
+	// ut-docs#7101: the picture viewer's cache refill talks to the cloud
+	// asset host; a demo till never reports or syncs.
+	"POST /ui/item-gallery/fetch": true,
 	// ut-docs#7720 (ADR-0238): the shop's contact details (a name, phone,
 	// email, address) are personal data a visitor must not type into a public
 	// demo till, whose card would also tell them "we keep these in our cloud"
@@ -627,6 +630,10 @@ var demoAllowedRoutes = map[string]bool{
 	// Static assets, health, theme and icons.
 	"/healthz": true,
 	"/public/": true,
+	// ut-docs#7101: viewing an item's pictures is read-only.
+	"GET /ui/gallery-chip":                           true,
+	"GET /ui/item-gallery":                           true,
+	"GET /ui/item-gallery/slide":                     true,
 	"GET /plugin-icons/{plugin}/{version}/{file...}": true,
 	"GET /plugin-fonts/bundle-fonts.css":             true,
 	"GET /plugin-fonts/{plugin}/{version}/{file}":    true,

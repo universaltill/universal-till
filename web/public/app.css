@@ -6418,6 +6418,20 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
 }
 .statusbar a.sb-disk-low:hover { filter: brightness(0.92); }
 #sb-disk-space-mount:empty { display: none; }
+/* ut-docs#7101: extra gallery pictures downloading / waiting / paused / failed
+   (gallery_chip.html). Same pill shape as sb-disk-low but the neutral surface:
+   nothing is wrong, the pictures just arrive later. Wraps (long in some locales). */
+.statusbar .sb-gallery {
+  color: var(--text); background: var(--surface-2, #e5e7eb);
+  text-decoration: none; white-space: normal;
+  padding: .05rem .5rem; border-radius: 999px; font-weight: 600;
+  margin-inline-start: .5rem;
+}
+.statusbar .sb-gallery[data-state="failed"], .statusbar .sb-gallery[data-state^="paused"] {
+  color: #451a03; background: var(--warning, #d97706);
+}
+.statusbar a.sb-gallery:hover { filter: brightness(0.92); }
+#sb-gallery-mount:empty { display: none; }
 /* ut-docs#4539: the till's currency differs from the shop's on my.
    (shop_currency_chip.html). Same amber pill as sb-disk-low: selling
    carries on; a manager decides when to change the currency. Wraps for
@@ -9128,3 +9142,95 @@ a[data-delivery-waiting]::after { content: ""; position: absolute; inset-block-s
   .location-address-row { grid-template-columns: 1fr; }
   .location-address-col { display: none; }
 }
+
+/* ---------- Picture gallery viewer (ut-docs#7101, ADR-0218) ----------
+   item_gallery.html / item_gallery_slide.html. Base CSS, not kiosk-only: the
+   same sizes in windowed mode. Logical properties only (RTL); native
+   scroll-snap strip (touch swipe needs no script); 46 px floor on every
+   control; no hover-only control. */
+.ig { display: flex; flex-direction: column; gap: .4rem; inline-size: 100%; min-block-size: 0; }
+.ig:focus-visible { outline: 2px solid var(--focus, #2563eb); outline-offset: 2px; }
+.ig-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex: none; }
+.ig-title { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.ig-head-actions { display: inline-flex; gap: .5rem; }
+.ig-note, .ig-empty { margin: 0; }
+.ig-stage { position: relative; flex: 1 1 auto; min-block-size: 0; block-size: min(70vh, 28rem); block-size: min(70dvh, 28rem); }
+.ig-strip {
+  display: flex; inline-size: 100%; block-size: 100%;
+  overflow-x: auto; overflow-y: hidden;
+  scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none;
+  touch-action: pan-x pan-y; background: var(--surface-2, #f1f5f9); border-radius: var(--radius);
+}
+.ig-strip::-webkit-scrollbar { display: none; }
+.ig-slide {
+  flex: 0 0 100%; inline-size: 100%; block-size: 100%;
+  scroll-snap-align: start; scroll-snap-stop: always;
+  display: flex; align-items: center; justify-content: center;
+}
+.ig-img { inline-size: 100%; block-size: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; }
+.ig-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .5rem; padding: 1rem; text-align: center; }
+.ig-tile-text { margin: 0; font-weight: 600; }
+.ig-tile-alt { margin: 0; overflow-wrap: anywhere; }
+.ig-nav {
+  position: absolute; inset-block-start: 50%; transform: translateY(-50%);
+  min-inline-size: 56px; min-block-size: 56px; padding: 0; border: 0; border-radius: 999px;
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+  color: #fff; background: rgba(15, 23, 42, .55);
+}
+.ig-nav:active { background: rgba(15, 23, 42, .8); }
+.ig-nav:focus-visible { outline: 2px solid var(--focus, #2563eb); outline-offset: 2px; box-shadow: 0 0 0 4px #fff; }
+.ig-nav[hidden] { display: flex; visibility: hidden; }
+.ig-prev { inset-inline-start: .5rem; }
+.ig-next { inset-inline-end: .5rem; }
+.ig-glyph { display: inline-flex; inline-size: 1.6rem; block-size: 1.6rem; }
+.ig-glyph svg { inline-size: 100%; block-size: 100%; }
+[dir="rtl"] .ig-glyph { transform: scaleX(-1); }
+.ig-foot { display: flex; align-items: center; justify-content: center; gap: .75rem; flex: none; }
+.ig-counter { font-variant-numeric: tabular-nums; min-inline-size: 4rem; text-align: center; }
+.ig-dots { display: inline-flex; }
+.ig-dot { min-inline-size: 28px; min-block-size: 46px; padding: 0; border: 0; background: none; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.ig-dot span { inline-size: 12px; block-size: 12px; border-radius: 50%; border: 2px solid var(--text-muted, #64748b); box-sizing: border-box; }
+.ig-dot.is-active span { inline-size: 16px; block-size: 16px; background: var(--text, #0f172a); border-color: var(--text, #0f172a); }
+/* "Open larger": the same viewer over the whole viewport, still non-modal. */
+.ig.ig-large { position: fixed; inset: 0; z-index: 520; padding: .5rem; background: var(--surface, #fff); }
+.ig.ig-large .ig-stage { block-size: auto; }
+/* The sell screen's frame: fixed, centred, short of the status bar (z 460 is
+   reachable), the head stays put. */
+#gallery-frame {
+  /* A definite size, not fit-content: before the first picture decodes the
+     frame would open small and then jump (ut-docs#7101 tester D6). */
+  position: fixed; inset: 0; margin: auto;
+  block-size: min(calc(100vh - 6rem), 38rem); block-size: min(calc(100dvh - 6rem), 38rem); z-index: 500;
+  max-inline-size: 40rem; inline-size: calc(100vw - 1rem); padding: .75rem;
+  background: var(--surface, #fff); color: var(--text, inherit);
+}
+#gallery-frame[open] { display: flex; flex-direction: column; overflow: hidden; }
+.gallery-frame-body { flex: 1 1 auto; min-block-size: 0; display: flex; }
+/* At 1024x600 the whole viewer (header, picture, counter) fits without a page scroll. */
+@media (max-height: 640px) {
+  .ig-stage { block-size: calc(100vh - 14rem); block-size: calc(100dvh - 14rem); min-block-size: 9rem; }
+}
+/* Basket line photo: a button that opens the viewer (sell screen). */
+.line-thumb-btn { padding: 0; border: 0; background: none; cursor: pointer; border-radius: var(--radius); min-inline-size: 46px; min-block-size: 46px; display: inline-flex; align-items: center; justify-content: center; }
+.line-thumb-btn:focus-visible { outline: 2px solid var(--focus, #2563eb); outline-offset: 2px; }
+/* Item screen (manager): the read-only gallery under the current picture. */
+.item-gallery-panel { margin-block-start: .75rem; }
+.item-gallery-hint { margin: .25rem 0 0; }
+/* ut-docs#7101: the cashier's view-only "Photos" button on a sell-screen tile
+   whose item has more than one picture. Only those tiles get a real
+   positioned cell (the rest stay display: contents, pixel-identical); the
+   46px hit area (the .btn-touch floor) sits at the inline-end/top corner, logical properties only,
+   and it is hidden in edit mode (the badges own the corners there). */
+.tile-cell--photos { display: block; position: relative; min-inline-size: 0; }
+.tile-cell--photos > .btn-tile { inline-size: 100%; block-size: 100%; }
+.tile-photos {
+  position: absolute; inset-block-start: 0; inset-inline-end: 0; z-index: 2;
+  inline-size: 46px; block-size: 46px; padding: 0; margin: 0; border: 0;
+  background: transparent; display: flex; align-items: center; justify-content: center;
+  color: var(--text); cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.tile-photos .btn-ico { inline-size: 26px; block-size: 26px; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; background: var(--surface, #fff); box-shadow: 0 0 0 1px var(--border, rgba(15, 23, 42, .25)); }
+.tile-photos .btn-ico svg { inline-size: 16px; block-size: 16px; }
+.tile-photos:focus-visible { outline: 2px solid var(--focus, #2563eb); outline-offset: -2px; }
+.jiggle-mode .tile-photos { display: none; }
+.jiggle-mode .tile-cell--photos { display: block; }

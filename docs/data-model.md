@@ -1393,3 +1393,19 @@ data/plugins/
 - Unit tests: Download resume, version comparison, revocation logic
 - Integration tests: End-to-end install, update with rollback, manual import
 - Edge cases: Network interruption, signature failure, disk full, concurrent updates
+
+### Gallery pictures (ut-docs#7101, ADR-0218)
+- `item_images` (migration 119): `role` `thumbnail` (position 1, one per item,
+  `items/<id>/thumb.png`), `gallery` (positions 2.., one row per `sort_order`),
+  `variant` (one variant's pictures, `variant_id`); `alt` is the picture's alt
+  text. Partial unique indexes enforce one thumbnail per item and one row per
+  position. Extras are files `g-<n>-<sha16>.jpg` (variants
+  `v-<variant>-<n>-<sha16>.jpg`) beside `thumb.png`.
+- `gallery_file_state` (migration 141): `path` (the picture's public path, PK),
+  `sha256`, `bytes`, `state` (`pending|ready|evicted|failed`), `attempts`,
+  `last_used_at`. Download/cache bookkeeping of the extras: no trigger (it must
+  not bump `sell_screen_version`), till-local, never synced (`nonAdminTables`).
+- `items/<id>/gallery.json` (`{"v":1,"images":[{"file","alt","sha16"}],"variants":{...}}`):
+  written by the main till after a directive's rows commit. `item_images` rows
+  do not travel to a replica; the files do (`/api/sync/assets`), and the manifest
+  carries their order and alt text. Missing or invalid = the primary only.

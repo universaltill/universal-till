@@ -658,6 +658,7 @@
     <script defer src="/public/join-scan.js?v=X"></script>
     <script defer src="/public/card-reader-picker.js?v=X"></script>
     <script defer src="/public/till-confirm.js?v=X"></script>
+    <script defer src="/public/item-gallery.js?v=X"></script>
     <script defer src="/public/pairing-stream.js?v=X"></script>
     <script defer src="/public/osk.js?v=X"></script>
     <script defer src="/public/cursor.js?v=X"></script>
@@ -1272,6 +1273,11 @@
             <input type="hidden" name="item_id" id="image-item-id">
             
             <img id="image-current" class="item-image-current" alt="" hidden>
+            
+            <div id="item-gallery-panel" class="item-gallery-panel" data-testid="item-gallery-panel" hidden>
+              <div id="item-gallery-body"></div>
+              <p class="muted item-gallery-hint">Add and order pictures on my.universaltill.com.</p>
+            </div>
             
             
             <div class="muted">Image (PNG/JPEG)</div>
@@ -3045,6 +3051,18 @@
     var pending = !!(imageFileInput.files && imageFileInput.files.length);
     existingCutoutBtn.hidden = !existingPhotoURL || pending;
   }
+  
+  
+  var galleryPanel = document.getElementById('item-gallery-panel');
+  var galleryBody = document.getElementById('item-gallery-body');
+  function paintItemGallery(itemId, count) {
+    if (!galleryPanel || !galleryBody) return;
+    galleryBody.innerHTML = '';
+    galleryPanel.hidden = !(itemId && count > 1);
+    if (!galleryPanel.hidden && window.htmx) {
+      window.htmx.ajax('GET', '/ui/item-gallery?item=' + encodeURIComponent(itemId), { target: '#item-gallery-body', swap: 'innerHTML' });
+    }
+  }
   function showImagePreview(src) {
     if (pendingPreviewURL && pendingPreviewURL !== src) { URL.revokeObjectURL(pendingPreviewURL); pendingPreviewURL = null; }
     if (!imageCurrent) return;
@@ -3416,7 +3434,7 @@
     if (!preserveMsg && window.clearIconFilter) window.clearIconFilter('builtin-icon-grid');
     existingPhotoURL = '';
     paintExistingCutout();
-    if (!itemId) { setBuiltinIconTiles('', '', false, preserveMsg); clearPendingImage(); showImagePreview(''); return; }
+    if (!itemId) { setBuiltinIconTiles('', '', false, preserveMsg); clearPendingImage(); showImagePreview(''); paintItemGallery('', 0); return; }
     
     
     
@@ -3428,6 +3446,7 @@
         var d = (r && r.data) || {};
         setBuiltinIconTiles(d.selected_key || '', d.suggested_key || '', !!d.is_custom, preserveMsg, d.fallback_key || '');
         showImagePreview(d.thumbnail_url || '');
+        paintItemGallery(itemId, d.gallery_count || 0);
         existingPhotoURL = d.is_custom && d.thumbnail_url ? d.thumbnail_url : '';
         paintExistingCutout();
       })
@@ -3437,6 +3456,7 @@
         if (!stillCurrent()) return;
         setBuiltinIconTiles('', '', false, preserveMsg);
         showImagePreview('');
+        paintItemGallery('', 0);
         existingPhotoURL = '';
         paintExistingCutout();
       });
@@ -3813,6 +3833,8 @@
       <span id="sb-report-archive-mount" hx-preserve hx-get="/ui/report-archive-chip" hx-trigger="load, every 60s"></span>
       
       <span id="sb-disk-space-mount" hx-preserve hx-get="/ui/disk-space-chip" hx-trigger="load, every 60s"></span>
+      
+      <span id="sb-gallery-mount" hx-preserve hx-get="/ui/gallery-chip" hx-trigger="load, every 10s"></span>
       
       <span id="sb-backup-copy-mount" hx-preserve hx-get="/ui/backup-copy-chip" hx-trigger="load, every 600s, backup-copied from:body"></span>
       
@@ -5184,6 +5206,11 @@
     </dialog>
     
     
+    
+    <dialog id="gallery-frame" class="modifier-modal gallery-frame" aria-label="Pictures"
+            data-ut-escape-close data-testid="gallery-frame">
+      <div id="gallery-frame-body" class="gallery-frame-body"></div>
+    </dialog>
     <div id="ut-scrim" hidden aria-hidden="true"></div>
   </body>
 </html>

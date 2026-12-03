@@ -658,6 +658,7 @@
     <script defer src="/public/join-scan.js?v=X"></script>
     <script defer src="/public/card-reader-picker.js?v=X"></script>
     <script defer src="/public/till-confirm.js?v=X"></script>
+    <script defer src="/public/item-gallery.js?v=X"></script>
     <script defer src="/public/pairing-stream.js?v=X"></script>
     <script defer src="/public/osk.js?v=X"></script>
     <script defer src="/public/cursor.js?v=X"></script>
@@ -1020,6 +1021,8 @@
       <span id="sb-report-archive-mount" hx-preserve hx-get="/ui/report-archive-chip" hx-trigger="load, every 60s"></span>
       
       <span id="sb-disk-space-mount" hx-preserve hx-get="/ui/disk-space-chip" hx-trigger="load, every 60s"></span>
+      
+      <span id="sb-gallery-mount" hx-preserve hx-get="/ui/gallery-chip" hx-trigger="load, every 10s"></span>
       
       <span id="sb-backup-copy-mount" hx-preserve hx-get="/ui/backup-copy-chip" hx-trigger="load, every 600s, backup-copied from:body"></span>
       
@@ -2391,6 +2394,11 @@
     </dialog>
     
     
+    
+    <dialog id="gallery-frame" class="modifier-modal gallery-frame" aria-label="Pictures"
+            data-ut-escape-close data-testid="gallery-frame">
+      <div id="gallery-frame-body" class="gallery-frame-body"></div>
+    </dialog>
     <div id="ut-scrim" hidden aria-hidden="true"></div>
   </body>
 </html>

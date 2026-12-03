@@ -37,7 +37,7 @@ var knownIconNames = map[string]bool{
 	"chevron-up": true, "chevron-down": true, "check": true, "camera": true,
 	"arrow-up": true, "sparkles": true, "upload": true, "download": true,
 	"landmark": true, "scan-barcode": true, "log-out": true, "filter": true,
-	"arrow-left": true, "chevron-left": true, "chevron-right": true,
+	"arrow-left": true, "chevron-left": true, "chevron-right": true, "maximize": true, "image": true,
 	"pause": true, "keyboard": true, // ut-docs#2702 compact tender row
 	"rotate-ccw": true, "eye": true, "ellipsis": true, "eye-off": true,
 	"banknote": true, "languages": true, "shapes": true, "hash": true, // ut-docs#7646: Settings tree rows
