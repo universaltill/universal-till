@@ -96,16 +96,24 @@ var startupCheckinArmedAt atomic.Pointer[time.Time]
 var startupClock = time.Now
 
 // startupCheckinAllowed is whether this start may make its start-up check-in.
-// Stopped always says no. A till whose identity came from the automatic
+// Stopped says no, except while the stop (or a tier-2 withdrawal) is not yet
+// acknowledged by the cloud: the shop's objection must reach it (ut-docs#7740,
+// amends ADR-0200 d6 for that purpose only; every honesty guard below still
+// applies). A till whose identity came from the automatic
 // register (enroll.AutoRegistered) must also pass every honesty guard of the
 // register itself (dev build, demo, never-register, country, notice, replica),
 // so it never reports before it would have registered. A till the operator
 // claimed or paired, or registered before ADR-0200, keeps today's rule.
 func startupCheckinAllowed(ctx context.Context, cfg *config.Config, settings *data.SettingsRepo) bool {
-	if enroll.Stopped(ctx, settings) {
+	stopped := enroll.Stopped(ctx, settings)
+	if stopped && !objectionPending(ctx, settings) {
 		return false
 	}
 	if enroll.AutoRegistered(ctx, settings) {
+		if stopped {
+			ok, _ := enroll.ReportingAllowedIgnoringStop(ctx, cfg, settings)
+			return ok
+		}
 		ok, _ := enroll.ReportingAllowed(ctx, cfg, settings)
 		return ok
 	}
@@ -126,7 +134,11 @@ func disarmStartupCheckin() { startupCheckinArmedAt.Store(nil) }
 // every gated tick; the first time it is due it disarms and says yes, so
 // the till makes exactly one attempt per start whatever the outcome. Past
 // the hour it disarms with no call.
-func takeStartupCheckin(ctx context.Context, settings *data.SettingsRepo, now time.Time) bool {
+//
+// force (an unacknowledged objection, ut-docs#7740) skips the version/date
+// test: the one attempt of this start goes out even on the same day and
+// version.
+func takeStartupCheckin(ctx context.Context, settings *data.SettingsRepo, now time.Time, force bool) bool {
 	armed := startupCheckinArmedAt.Load()
 	if armed == nil {
 		return false
@@ -135,7 +147,7 @@ func takeStartupCheckin(ctx context.Context, settings *data.SettingsRepo, now ti
 		startupCheckinArmedAt.CompareAndSwap(armed, nil)
 		return false
 	}
-	if !unpaidCheckinDue(ctx, settings, now) {
+	if !force && !unpaidCheckinDue(ctx, settings, now) {
 		return false
 	}
 	return startupCheckinArmedAt.CompareAndSwap(armed, nil)

@@ -1,6 +1,9 @@
 package pages
 
 import (
+	"time"
+
+	"github.com/universaltill/universal-till/internal/data"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -188,5 +191,67 @@ func TestRegistrationStopRefusesAMissingOrGarbledStop(t *testing.T) {
 				t.Errorf("stopped=%v form=%v: a refused request wrote an audit row", startStopped, form)
 			}
 		}
+	}
+}
+
+// ut-docs#7740: switching off stamps the stop (shop-wide) and requests a
+// check-in so the cloud learns the shop's objection now; the response is the
+// same as before and never waits on the network.
+func TestRegistrationStop_WritesStampAndKicksCheckin(t *testing.T) {
+	windows := recordWindows(t)
+	mux, _, d := newFullAuthDeps(t)
+	d.CloudSyncNow = make(chan struct{}, 1)
+	rec := postForm(mux, "/api/settings/registration-stop", url.Values{"stop": {"1"}}, &mgrUser)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("stop: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	stamp := settingVal(t, d, enroll.KeyStoppedAt)
+	if _, err := time.Parse(time.RFC3339, stamp); err != nil {
+		t.Fatalf("registration.stopped_at = %q, want an RFC 3339 stamp", stamp)
+	}
+	if !enroll.StopReportPending(t.Context(), d.Settings) {
+		t.Error("a fresh stop is not pending")
+	}
+	if !kicked(d.CloudSyncNow) {
+		t.Error("stop did not kick a check-in")
+	}
+	if w := windows(); len(w) != 1 {
+		t.Errorf("operator windows opened = %v, want 1", w)
+	}
+}
+
+func TestRegistrationResume_ClearsStamp(t *testing.T) {
+	mux, _, d := newFullAuthDeps(t)
+	_ = postForm(mux, "/api/settings/registration-stop", url.Values{"stop": {"1"}}, &mgrUser)
+	_ = d.Settings.Set(t.Context(), enroll.KeyLastStopAck, "acked:"+settingVal(t, d, enroll.KeyStoppedAt))
+	if rec := postForm(mux, "/api/settings/registration-stop", url.Values{"stop": {"0"}}, &mgrUser); rec.Code != http.StatusNoContent {
+		t.Fatalf("resume: code=%d", rec.Code)
+	}
+	if v := settingVal(t, d, enroll.KeyStoppedAt); v != "" {
+		t.Errorf("resume left stopped_at = %q", v)
+	}
+	if enroll.StopReportPending(t.Context(), d.Settings) {
+		t.Error("a resumed shop reports a pending stop")
+	}
+}
+
+// The stamp is shop-wide (an additional till writes it through to the main
+// till, which names the store); the ack is per till and never leaves it.
+func TestRegistrationStop_KeyScopes(t *testing.T) {
+	if got := data.SettingScope(enroll.KeyStoppedAt); got == data.SettingPerTill {
+		t.Errorf("%s is per-till: an additional till's stop would not reach the main till", enroll.KeyStoppedAt)
+	}
+	if got := data.SettingScope(enroll.KeyLastStopAck); got != data.SettingPerTill {
+		t.Errorf("%s scope = %v, want per-till", enroll.KeyLastStopAck, got)
+	}
+}
+
+func TestRegistrationStop_OfflineResponseUnchanged(t *testing.T) {
+	recordWindows(t)
+	mux, _, d := newFullAuthDeps(t)
+	d.CloudSyncNow = nil // no loop / no network: still the same answer
+	rec := postForm(mux, "/api/settings/registration-stop", url.Values{"stop": {"1"}}, &mgrUser)
+	if rec.Code != http.StatusNoContent || rec.Body.Len() != 0 {
+		t.Fatalf("offline stop: code=%d body=%q, want an empty 204", rec.Code, rec.Body.String())
 	}
 }

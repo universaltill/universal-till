@@ -146,6 +146,12 @@ func (d Details) Filled() []string {
 	return out
 }
 
+// WithdrawPending is true while a withdrawal of the shared details waits for
+// the cloud's acknowledgement (KeyWithdrawPending).
+func WithdrawPending(get func(string) string) bool {
+	return strings.TrimSpace(get(KeyWithdrawPending)) == "true"
+}
+
 // Load reads the stored details through get.
 func Load(get func(string) string) Details {
 	var d Details

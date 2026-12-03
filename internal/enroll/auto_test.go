@@ -674,3 +674,30 @@ func TestEnsureRegistered_RestoredMakesNoRegisterCall(t *testing.T) {
 		t.Fatalf("control (not restored) made %d register calls, want 1 (test would pass falsely)", n)
 	}
 }
+
+// ut-docs#7740: a stop is pending until the cloud acknowledged this stamp.
+func TestStopReportPending(t *testing.T) {
+	ctx := t.Context()
+	cases := []struct {
+		name string
+		kv   map[string]string
+		want bool
+	}{
+		{"not stopped", map[string]string{}, false},
+		{"stopped no stamp no ack", map[string]string{KeyStopped: "true"}, true},
+		{"stopped stamp no ack", map[string]string{KeyStopped: "true", KeyStoppedAt: "stamp-a"}, true},
+		{"stopped stamp acked", map[string]string{KeyStopped: "true", KeyStoppedAt: "stamp-a", KeyLastStopAck: "acked:stamp-a"}, false},
+		{"legacy empty stamp acked", map[string]string{KeyStopped: "true", KeyLastStopAck: "acked:"}, false},
+		{"new stamp after ack", map[string]string{KeyStopped: "true", KeyStoppedAt: "stamp-b", KeyLastStopAck: "acked:stamp-a"}, true},
+		{"resumed keeps old ack", map[string]string{KeyStopped: "false", KeyLastStopAck: "acked:x"}, false},
+	}
+	for _, c := range cases {
+		kv := newFakeKV()
+		for k, v := range c.kv {
+			_ = kv.Set(ctx, k, v)
+		}
+		if got := StopReportPending(ctx, kv); got != c.want {
+			t.Errorf("%s: got %v want %v", c.name, got, c.want)
+		}
+	}
+}
