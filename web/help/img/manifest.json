@@ -533,7 +533,7 @@
       "sha256": "15d61737ddd036678a31e5062903e82a0d46cdf814055ada3d60c73a3c1a2353"
     },
     "internal/pages/fiscal_register_page.go": {
-      "sha256": "b6bff936dc3e2db16b2cc93d57288acfb0a565f1c2d9a7db262da6efde18c67c"
+      "sha256": "c7679211316dd39dc043be2c8f98c9afa300998947e7b7f49fa3bb5d006ebdda"
     },
     "internal/pages/fiscal_sign_hook.go": {
       "sha256": "79a7fe770b209ba8ae6a064175bbde8534d4ab0b82201410583acc3821d987dc"
@@ -590,7 +590,7 @@
       "sha256": "6513af8fb077b43d75b08e4e20fa46b6c592b16a408a43c9c3d9ebbab50bf6dd"
     },
     "internal/pages/init.go": {
-      "sha256": "b23df90e1289bf450caaea9ee96592e2dd1105c7e0556663d0792e28057d5257"
+      "sha256": "0fea8137de302044b618ba2ccf96c82e5051bdab328dcdfc846e8a92c6277c7e"
     },
     "internal/pages/init_kiosk_detect.go": {
       "sha256": "be34af4a3ef986ee2d40915215e6464fe96d47e79f42382fa718ada07c4eed68"
@@ -635,7 +635,7 @@
       "sha256": "54001aaaaec9c5e275a6d15c4a57b782f7f82a2fc916a7f87b476aecc2c4493f"
     },
     "internal/pages/menu_page.go": {
-      "sha256": "e0dc2d4df96aa0ceba29ef5e7ec3d081dc7adc7f6869cc3d4f6ab947519500d9"
+      "sha256": "6281cad3fb02d80bc876a90b16d51afb5873fd24c19d3b7f0d2e23b698123052"
     },
     "internal/pages/move_approval.go": {
       "sha256": "90bb7658b78c71dd3e5e089700b7cae31ae9d417e9930b3b9be5eb633b8673e5"
@@ -707,7 +707,7 @@
       "sha256": "89ba7b93144a82fa9e9440b885ec187fce49be12ddd15e9111606bd648586470"
     },
     "internal/pages/plugin_permission_view.go": {
-      "sha256": "91fd22e4fd7924038a02a3de711d275542f161846a507a7ce23bafa8ed78f840"
+      "sha256": "d39424c0e83bf9ffafd4e862bf80636c4205ea6b0b9660207478e8f8689c71b3"
     },
     "internal/pages/plugin_settings_fields.go": {
       "sha256": "b50b1bee1248f67d8674f0cdd9b4f6e9d3f5d95a928d4ef08fb6bd77fc168bb3"
@@ -782,7 +782,7 @@
       "sha256": "aa9f2ac586ad40ce444b85aac4a1403cf9edbae3201673afc076daa8821145f1"
     },
     "internal/pages/retired_layout_plugin.go": {
-      "sha256": "cb2df85d9175bdddb84246c95c2de6a7f728ec19984790619632032ef8720c46"
+      "sha256": "b2c208076b678cf28b8632676b695659c326ee9656bf66f7f6127eef66d30676"
     },
     "internal/pages/scan_resolve.go": {
       "sha256": "ab74239dfa7ac36c41b5a146fdca4abc01f1b1e920c5da23ee5fc4d18321e20d"
@@ -806,7 +806,7 @@
       "sha256": "90a813d597c374ffe3130c438e5831becab7fad14f38818105848fd577c0f18e"
     },
     "internal/pages/settingsnav/settingsnav.go": {
-      "sha256": "5868c820b61b5f8b994c9f93e705665b58f49e8c331582c4517891511bdecbf2"
+      "sha256": "a5c8ad4e097bd6b4e8c02d801f0ced6edbc830d0887ba4d4ad715b89fe8f5d08"
     },
     "internal/pages/setup_base_plugins.go": {
       "sha256": "c972465061d321eb93ddf69cc4617fc323d2b3ad7f49413a05ca996ba3a8f583"

@@ -886,7 +886,7 @@ func ParseSettingsAmendments(pluginID string, config map[string]any) ([]Amendmen
 //
 //	{"slot": "menu", "amendments": [
 //	   {"key": "/tables", "hide": true},
-//	   {"key": "/items", "label_key": "layout.salon.services", "icon": "scissors", "order": 50, "group": "layout.salon.group"}
+//	   {"key": "/items", "label_key": "template.service.services", "icon": "scissors", "order": 50, "group": "template.service.group"}
 //	]}
 //
 // Refused, each with an error naming what is wrong: an unsupported slot,

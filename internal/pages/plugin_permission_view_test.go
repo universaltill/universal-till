@@ -34,6 +34,8 @@ func TestDescribePermission_ADR0121DescKeys(t *testing.T) {
 		"view:inventory": "plugins.permissions.desc.view",
 		// ut-docs#4045: the non-★ shop facts class says what it never reads.
 		"view:shop": "plugins.permissions.desc.view_shop",
+		// ut-docs#7467: the shop's tills and their location.
+		"view:registers": "plugins.permissions.desc.view_registers",
 		// ut-docs#3515: plain, unencrypted HTTP to one host must not look
 		// like an ordinary https net:<host> grant.
 		"net:validation:crl.example-ca.eu": "plugins.permissions.desc.net_validation",

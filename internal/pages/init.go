@@ -153,6 +153,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	if err != nil {
 		log.Fatalf("failed to load locales: %v", err)
 	}
+	i18n.SetKeyAliases(retiredLayoutKeyAliases())
 	httpx.InitI18n(i18n, state.Locale)
 	// UT_TEST_I18N_OVERLAY_DIR (test/e2e harness only -- never a production
 	// plugin-install path, never signature-verified, never documented to a

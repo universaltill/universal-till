@@ -52,7 +52,7 @@ const (
 	FormatLoyverse   = "loyverse" // core-neutral:allow ADR-0164 §1 grandfathered CSV dialect (#2850 class a)
 	FormatSquare     = "square"   // core-neutral:allow ADR-0164 §1 grandfathered CSV dialect (#2850 class a)
 	FormatSumUp      = "sumup"    // core-neutral:allow ADR-0164 §1 grandfathered CSV dialect (#2850 class a)
-	FormatShopify    = "shopify"
+	FormatShopify    = "shopify"  // core-neutral:allow ADR-0164 §1 grandfathered CSV dialect (#2850 class a)
 	FormatGenericERP = "generic-erp"
 	FormatGeneric    = "generic"
 )
@@ -398,7 +398,7 @@ var columnSynonyms = map[string][]string{
 	"variant_price":   {"variant price"},
 	"variant_barcode": {"variant barcode"},
 	"variant_stock":   {"variant inventory qty"},
-	"shopify_type":    {"type"},
+	"shopify_type":    {"type"}, // core-neutral:allow Shopify CSV column alias, grandfathered dialect (#2850 class a)
 	// SumUp's per-row ids, read only for ExternalID (ADR-0164 §1) — the
 	// exact headers its sumup fallback detection already keys on.
 	"item_id":    {"item id"},
@@ -749,7 +749,7 @@ func ParseMapped(r io.Reader, m Mapping, currencyDecimals int, enabledSymbologyI
 			return res, fmt.Errorf("row %d: %w", len(res.Items)+2, err)
 		}
 		name := StripCSVDefuse(get(rec, "name"))
-		category := StripCSVDefuse(shopifyFallback(rec, "category", "shopify_type"))
+		category := StripCSVDefuse(shopifyFallback(rec, "category", "shopify_type")) // core-neutral:allow Shopify CSV column alias, grandfathered dialect (#2850 class a)
 		rawPrice := shopifyFallback(rec, "price", "variant_price")
 		if res.Format == FormatShopify {
 			handle := get(rec, "handle")

@@ -49,6 +49,8 @@ var permissionDescKeys = map[string]string{
 	// ut-docs#4045: the non-★ shop facts class (shop.context.v2) says it
 	// never reads sales, staff or customers.
 	"view:shop": "plugins.permissions.desc.view_shop",
+	// ut-docs#7467: the shop's tills and where they stand.
+	"view:registers": "plugins.permissions.desc.view_registers",
 	// ADR-0153 (ut-docs#2837): the AI agent permissions. Each ai.send.<class>
 	// says which data the AI model is given; the six classes are
 	// data.AIDataClasses (TestDescribePermission_AIAgentDescKeys pins them).

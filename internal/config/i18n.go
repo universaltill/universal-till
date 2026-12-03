@@ -31,6 +31,10 @@ type I18n struct {
 	stale    map[string]map[string]string
 	overlays map[string]map[string]string // locale -> key -> message (third-party plugins)
 	shop     map[string]map[string]string // locale -> key -> message (manager edits; win over everything)
+	// aliases maps a renamed key to its old name (ut-docs#7663): in each
+	// locale the new key is tried first, then the old one, so a language
+	// bundle installed before the rename keeps its translation.
+	aliases  map[string]string
 	fallback string
 	// gen (ut-docs#2501) moves on every SetShopOverrides/SetPluginLocales — the
 	// two ways translated text changes after boot — so a cache of rendered
@@ -127,6 +131,21 @@ func (i *I18n) T(locale, key string) string {
 	return key
 }
 
+// SetKeyAliases records renamed keys (new -> old) so a translation kept under
+// the old key — typically in a language bundle installed before the rename —
+// still renders until the bundle is regenerated (ut-docs#7663). Keep an alias
+// for one release only. The map is copied.
+func (i *I18n) SetKeyAliases(newToOld map[string]string) {
+	cp := make(map[string]string, len(newToOld))
+	for n, o := range newToOld {
+		cp[n] = o
+	}
+	i.mu.Lock()
+	i.aliases = cp
+	i.gen++
+	i.mu.Unlock()
+}
+
 // Lookup returns key's translation in exactly locale (or its base language),
 // through every layer including shop overrides, with no fallback to the
 // default or English and no key echo — ok is false when that language has no
@@ -142,9 +161,25 @@ func (i *I18n) Lookup(locale, key string) (string, bool) {
 // and the locale it came from, trying each locale's layers in T's order
 // (layerLookupLocked).
 func (i *I18n) resolveLocked(locales []string, key string) (string, string, bool) {
+	old, aliased := i.aliases[key]
 	for _, loc := range locales {
+		if aliased {
+			// A shop's own wording saved under the old key still wins over
+			// every built-in or bundle text for the new key (ut-docs#7663).
+			if v, ok := i.shop[loc][key]; ok {
+				return v, loc, true
+			}
+			if v, ok := i.shop[loc][old]; ok {
+				return v, loc, true
+			}
+		}
 		if v, _, ok := i.layerLookupLocked(loc, key); ok {
 			return v, loc, true
+		}
+		if aliased {
+			if v, _, ok := i.layerLookupLocked(loc, old); ok {
+				return v, loc, true
+			}
 		}
 	}
 	return "", "", false

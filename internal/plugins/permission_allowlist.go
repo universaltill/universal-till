@@ -101,7 +101,7 @@ var (
 	legacyStorageQuotaRe = regexp.MustCompile(`^storage\.local\.\d+[KMG]B$`)
 	// view:<class> (ADR-0121 §5): the permission names a class of core read
 	// views — view:sales, view:inventory, view:audit, view:users (ADR-0149
-	// §6), view:shop (ut-docs#4045) — not one view (sales.by_day.v1 goes in
+	// §6), view:shop (ut-docs#4045), view:registers (ut-docs#7467) — not one view (sales.by_day.v1 goes in
 	// views_used).
 	viewPermissionRe = regexp.MustCompile(`^view:[a-z][a-z0-9_]*$`)
 	// grantHostnameRe: a DNS name after normGrantHost (IDNA-mapped,

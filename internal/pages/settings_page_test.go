@@ -2315,10 +2315,10 @@ func TestSettingsPage_NavIndexReflectsServiceLayoutAmendment(t *testing.T) {
 	}
 	// The salon's own group is a category of its own (ut-docs#3090 AC 8):
 	// a tile on the landing grid, and Printer/Tills are listed in it.
-	if !strings.Contains(indexHTML[printerIdx:printerIdx+200], `data-cat="g-layout-salon-settings_group"`) {
+	if !strings.Contains(indexHTML[printerIdx:printerIdx+200], `data-cat="g-template-service-settings_group"`) {
 		t.Errorf("settings-printer must sit in the salon group's category, got:\n%s", indexHTML[printerIdx:printerIdx+200])
 	}
-	if !strings.Contains(body, `href="#cat-g-layout-salon-settings_group"`) {
+	if !strings.Contains(body, `href="#cat-g-template-service-settings_group"`) {
 		t.Errorf("the salon group must render as a landing tile")
 	}
 }

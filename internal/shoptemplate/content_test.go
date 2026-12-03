@@ -304,18 +304,18 @@ var salonLegacy = map[string][]LegacyEntryWant{
 	uislot.MenuSlot: {
 		{Key: "/tables", Hide: true},
 		{Key: "/kitchen-stations", Hide: true},
-		{Key: "/items", LabelKey: "layout.salon.services", Icon: "scissors", Order: ip(50)},
+		{Key: "/items", LabelKey: "template.service.services", Icon: "scissors", Order: ip(50)},
 	},
 	uislot.ItemsSlot: {
-		{Key: "/catalog", LabelKey: "layout.salon.services", Order: ip(50)},
+		{Key: "/catalog", LabelKey: "template.service.services", Order: ip(50)},
 	},
 	uislot.RailSlot: {
 		{Key: "/orders", Order: ip(250)},
 	},
 	uislot.SettingsSlot: {
 		{Key: "settings-theme", Order: ip(50)},
-		{Key: "settings-printer", Group: "layout.salon.settings_group"},
-		{Key: "settings-tills-this", Group: "layout.salon.settings_group"},
+		{Key: "settings-printer", Group: "template.service.settings_group"},
+		{Key: "settings-tills-this", Group: "template.service.settings_group"},
 	},
 }
 
