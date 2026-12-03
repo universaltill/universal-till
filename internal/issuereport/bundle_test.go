@@ -24,14 +24,14 @@ func withTempPendingDir(t *testing.T) {
 
 func TestSaveRequiresNoteOrAudio(t *testing.T) {
 	withTempPendingDir(t)
-	if _, err := Save("", "", nil, nil, nil); err == nil {
+	if _, err := SaveReport(SaveInput{Note: "", Locale: "", Audio: nil, Video: nil, Images: nil}); err == nil {
 		t.Fatal("expected error when both note and audio are empty")
 	}
 }
 
 func TestSaveAcceptsNoteOnly(t *testing.T) {
 	withTempPendingDir(t)
-	id, err := Save("printer jammed, no voice note", "", nil, nil, nil)
+	id, err := SaveReport(SaveInput{Note: "printer jammed, no voice note", Locale: "", Audio: nil, Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save with note only: %v", err)
 	}
@@ -52,7 +52,7 @@ func TestSaveAcceptsNoteOnly(t *testing.T) {
 
 func TestSaveAcceptsAudioOnly(t *testing.T) {
 	withTempPendingDir(t)
-	if _, err := Save("", "", []byte("fake-audio"), nil, nil); err != nil {
+	if _, err := SaveReport(SaveInput{Note: "", Locale: "", Audio: []byte("fake-audio"), Video: nil, Images: nil}); err != nil {
 		t.Fatalf("Save with audio only: %v", err)
 	}
 }
@@ -62,7 +62,7 @@ func TestSaveAcceptsAudioOnly(t *testing.T) {
 // bundle by Pending(), so cloud-side transcription can hand it to Whisper.
 func TestSaveLocaleRoundTrips(t *testing.T) {
 	withTempPendingDir(t)
-	id, err := Save("", "fa", []byte("fake-audio"), nil, nil)
+	id, err := SaveReport(SaveInput{Note: "", Locale: "fa", Audio: []byte("fake-audio"), Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save with locale: %v", err)
 	}
@@ -93,7 +93,7 @@ func TestSaveLocaleRoundTrips(t *testing.T) {
 // bundle saves exactly as before and the field just round-trips empty.
 func TestSaveEmptyLocaleStillSaves(t *testing.T) {
 	withTempPendingDir(t)
-	if _, err := Save("printer jammed", "", []byte("fake-audio"), nil, nil); err != nil {
+	if _, err := SaveReport(SaveInput{Note: "printer jammed", Locale: "", Audio: []byte("fake-audio"), Video: nil, Images: nil}); err != nil {
 		t.Fatalf("Save with empty locale: %v", err)
 	}
 	bundles, err := Pending()
@@ -110,7 +110,7 @@ func TestSaveEmptyLocaleStillSaves(t *testing.T) {
 
 func TestSaveThenPendingRoundTrip(t *testing.T) {
 	withTempPendingDir(t)
-	id, err := Save("printer jammed", "", []byte("fake-audio"), []byte("fake-video"), nil)
+	id, err := SaveReport(SaveInput{Note: "printer jammed", Locale: "", Audio: []byte("fake-audio"), Video: []byte("fake-video"), Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -142,7 +142,7 @@ func TestSaveThenPendingRoundTrip(t *testing.T) {
 
 func TestSaveWithoutVideoLeavesVideoPathEmpty(t *testing.T) {
 	withTempPendingDir(t)
-	if _, err := Save("", "", []byte("fake-audio"), nil, nil); err != nil {
+	if _, err := SaveReport(SaveInput{Note: "", Locale: "", Audio: []byte("fake-audio"), Video: nil, Images: nil}); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 	bundles, err := Pending()
@@ -159,14 +159,14 @@ func TestSaveWithoutVideoLeavesVideoPathEmpty(t *testing.T) {
 
 func TestPendingOrdersOldestFirst(t *testing.T) {
 	withTempPendingDir(t)
-	first, err := Save("first", "", []byte("a"), nil, nil)
+	first, err := SaveReport(SaveInput{Note: "first", Locale: "", Audio: []byte("a"), Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 	// Force a distinguishable timestamp — two Saves in the same test can
 	// land in the same nanosecond-resolution instant on a fast machine.
 	time.Sleep(2 * time.Millisecond)
-	second, err := Save("second", "", []byte("a"), nil, nil)
+	second, err := SaveReport(SaveInput{Note: "second", Locale: "", Audio: []byte("a"), Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -186,7 +186,7 @@ func TestPendingOrdersOldestFirst(t *testing.T) {
 
 func TestDiscardRemovesBundle(t *testing.T) {
 	withTempPendingDir(t)
-	id, err := Save("note", "", []byte("a"), nil, nil)
+	id, err := SaveReport(SaveInput{Note: "note", Locale: "", Audio: []byte("a"), Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -227,7 +227,7 @@ func TestSaveCleansUpDirectoryOnWriteFailure(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
 
-	if _, err := Save("note", "", []byte("audio"), nil, nil); err == nil {
+	if _, err := SaveReport(SaveInput{Note: "note", Locale: "", Audio: []byte("audio"), Video: nil, Images: nil}); err == nil {
 		t.Fatal("expected Save to fail on a read-only bundle directory")
 	}
 
@@ -239,7 +239,7 @@ func TestSaveCleansUpDirectoryOnWriteFailure(t *testing.T) {
 func TestSaveWithImagesRoundTrip(t *testing.T) {
 	withTempPendingDir(t)
 	images := [][]byte{[]byte("fake-png-0"), []byte("fake-png-1"), []byte("fake-png-2")}
-	id, err := Save("printer jammed", "", nil, nil, images)
+	id, err := SaveReport(SaveInput{Note: "printer jammed", Locale: "", Audio: nil, Video: nil, Images: images})
 	if err != nil {
 		t.Fatalf("Save with images: %v", err)
 	}
@@ -291,7 +291,7 @@ func TestPendingOrdersImagesNumericallyNotLexically(t *testing.T) {
 	for i := range images {
 		images[i] = []byte("fake-png-" + strconv.Itoa(i))
 	}
-	if _, err := Save("twelve screenshots", "", nil, nil, images); err != nil {
+	if _, err := SaveReport(SaveInput{Note: "twelve screenshots", Locale: "", Audio: nil, Video: nil, Images: images}); err != nil {
 		t.Fatalf("Save with %d images: %v", n, err)
 	}
 
@@ -323,7 +323,7 @@ func TestPendingOrdersImagesNumericallyNotLexically(t *testing.T) {
 
 func TestSaveWithoutImagesLeavesImagePathsEmpty(t *testing.T) {
 	withTempPendingDir(t)
-	if _, err := Save("printer jammed", "", nil, nil, nil); err != nil {
+	if _, err := SaveReport(SaveInput{Note: "printer jammed", Locale: "", Audio: nil, Video: nil, Images: nil}); err != nil {
 		t.Fatalf("Save without images: %v", err)
 	}
 	bundles, err := Pending()
@@ -355,7 +355,7 @@ func TestPendingOnMissingDirReturnsEmpty(t *testing.T) {
 // returns the new count each time.
 func TestRecordSentFailureIncrementsAndPersists(t *testing.T) {
 	withTempPendingDir(t)
-	id, err := Save("printer jammed", "", nil, nil, nil)
+	id, err := SaveReport(SaveInput{Note: "printer jammed", Locale: "", Audio: nil, Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -398,7 +398,7 @@ func TestRecordSentFailureUnknownIDErrors(t *testing.T) {
 // in-memory fallback, not silently stop counting forever.
 func TestRecordSentFailureFallsBackToMemoryWhenWriteFails(t *testing.T) {
 	withTempPendingDir(t)
-	id, err := Save("disk is full", "", nil, nil, nil)
+	id, err := SaveReport(SaveInput{Note: "disk is full", Locale: "", Audio: nil, Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -453,7 +453,7 @@ func TestRecordSentFailureFallsBackToMemoryWhenWriteFails(t *testing.T) {
 // RecordSentFailure, but a distinct counter and no cap.
 func TestRecordUploadFailureIncrementsAndPersistsReason(t *testing.T) {
 	withTempPendingDir(t)
-	id, err := Save("cloud unreachable", "", nil, nil, nil)
+	id, err := SaveReport(SaveInput{Note: "cloud unreachable", Locale: "", Audio: nil, Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -489,7 +489,7 @@ func TestRecordUploadFailureIncrementsAndPersistsReason(t *testing.T) {
 // the most recent classification matters for how /my-reports presents it.
 func TestRecordUploadFailureReasonReflectsMostRecentCall(t *testing.T) {
 	withTempPendingDir(t)
-	id, err := Save("reason changes", "", nil, nil, nil)
+	id, err := SaveReport(SaveInput{Note: "reason changes", Locale: "", Audio: nil, Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -526,7 +526,7 @@ func TestRecordUploadFailureUnknownIDErrors(t *testing.T) {
 // so a since-recovered bundle doesn't keep presenting a stale reason.
 func TestClearUploadFailureResetsState(t *testing.T) {
 	withTempPendingDir(t)
-	id, err := Save("cloud comes back eventually", "", nil, nil, nil)
+	id, err := SaveReport(SaveInput{Note: "cloud comes back eventually", Locale: "", Audio: nil, Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -571,7 +571,7 @@ func TestClearUploadFailureOnMissingBundleIsNoop(t *testing.T) {
 // leftover temp file behind.
 func TestWriteMetaAtomicLeavesNoTempFileBehind(t *testing.T) {
 	withTempPendingDir(t)
-	id, err := Save("printer jammed", "", nil, nil, nil)
+	id, err := SaveReport(SaveInput{Note: "printer jammed", Locale: "", Audio: nil, Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -610,7 +610,7 @@ func TestSaveWritesRedactedLogsToMeta(t *testing.T) {
 	t.Cleanup(logging.ResetRecent)
 	const line = "card 4111 1111 1111 1111 Authorization: Bearer abc123def456ghi789 jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"
 	logging.L().Errorf("%s", line)
-	id, err := Save("printer jammed", "", nil, nil, nil)
+	id, err := SaveReport(SaveInput{Note: "printer jammed", Locale: "", Audio: nil, Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -659,7 +659,7 @@ func TestAudioFileNameSniffsContainer(t *testing.T) {
 // any client-supplied name) and Pending() finds it.
 func TestSaveMP4AudioWritesM4AAndPendingFindsIt(t *testing.T) {
 	withTempPendingDir(t)
-	id, err := Save("", "", mp4Audio, nil, nil)
+	id, err := SaveReport(SaveInput{Note: "", Locale: "", Audio: mp4Audio, Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -681,7 +681,7 @@ func TestSaveMP4AudioWritesM4AAndPendingFindsIt(t *testing.T) {
 
 func TestSaveWebMAudioStillWritesWebM(t *testing.T) {
 	withTempPendingDir(t)
-	id, err := Save("", "", webmAudio, nil, nil)
+	id, err := SaveReport(SaveInput{Note: "", Locale: "", Audio: webmAudio, Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -701,7 +701,7 @@ func TestSaveWebMAudioStillWritesWebM(t *testing.T) {
 // If both somehow exist, Pending() is deterministic: audio.webm wins.
 func TestPendingPrefersWebMWhenBothAudioFilesExist(t *testing.T) {
 	withTempPendingDir(t)
-	id, err := Save("", "", webmAudio, nil, nil)
+	id, err := SaveReport(SaveInput{Note: "", Locale: "", Audio: webmAudio, Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -726,7 +726,7 @@ func TestSaveRecordsAppVersion(t *testing.T) {
 	buildinfo.Version = "0.31.2"
 	t.Cleanup(func() { buildinfo.Version = orig })
 
-	id, err := Save("printer jammed", "", nil, nil, nil)
+	id, err := SaveReport(SaveInput{Note: "printer jammed", Locale: "", Audio: nil, Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -763,7 +763,7 @@ func TestSaveReport_PersistsContactEmailInMeta(t *testing.T) {
 
 func TestSave_WrapperLeavesContactEmailEmpty(t *testing.T) {
 	withTempPendingDir(t)
-	if _, err := Save("printer jammed", "", nil, nil, nil); err != nil {
+	if _, err := SaveReport(SaveInput{Note: "printer jammed", Locale: "", Audio: nil, Video: nil, Images: nil}); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 	bundles, _ := Pending()

@@ -226,7 +226,7 @@ func TestMyReportsPage_RealSessionGatesByRole(t *testing.T) {
 func TestMyReportsPage_PendingBundleShowsAsPending(t *testing.T) {
 	t.Setenv("UT_AUTH", "off")
 	mux, _ := newMyReportsTestMux(t)
-	if _, err := issuereport.Save("still waiting to upload", "", []byte("a"), nil, nil); err != nil {
+	if _, err := issuereport.SaveReport(issuereport.SaveInput{Note: "still waiting to upload", Locale: "", Audio: []byte("a"), Video: nil, Images: nil}); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 
@@ -253,7 +253,7 @@ func TestMyReportsPage_PendingBundleShowsAsPending(t *testing.T) {
 func TestMyReportsPage_FailingBundleShowsReasonAfterThreshold(t *testing.T) {
 	t.Setenv("UT_AUTH", "off")
 	mux, _ := newMyReportsTestMux(t)
-	id, err := issuereport.Save("cloud unreachable for a while", "", []byte("a"), nil, nil)
+	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "cloud unreachable for a while", Locale: "", Audio: []byte("a"), Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -282,7 +282,7 @@ func TestMyReportsPage_FailingBundleShowsReasonAfterThreshold(t *testing.T) {
 func TestMyReportsPage_BelowThresholdStaysPending(t *testing.T) {
 	t.Setenv("UT_AUTH", "off")
 	mux, _ := newMyReportsTestMux(t)
-	id, err := issuereport.Save("just offline for a bit", "", []byte("a"), nil, nil)
+	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "just offline for a bit", Locale: "", Audio: []byte("a"), Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -308,7 +308,7 @@ func TestMyReportsPage_BelowThresholdStaysPending(t *testing.T) {
 func TestMyReportsPage_NotRegisteredFailsImmediately(t *testing.T) {
 	t.Setenv("UT_AUTH", "off")
 	mux, _ := newMyReportsTestMux(t)
-	id, err := issuereport.Save("till was never enrolled", "", []byte("a"), nil, nil)
+	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "till was never enrolled", Locale: "", Audio: []byte("a"), Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -335,7 +335,7 @@ func TestMyReportsPage_SentAndPendingRowsSortedTogether(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO issue_reports_sent (id, note, captured_at, status) VALUES ('rep-old', 'oldest, already sent', '2026-08-01T10:00:00Z', 'sent')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := issuereport.Save("newest, still pending", "", []byte("a"), nil, nil); err != nil {
+	if _, err := issuereport.SaveReport(issuereport.SaveInput{Note: "newest, still pending", Locale: "", Audio: []byte("a"), Video: nil, Images: nil}); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 
@@ -374,7 +374,7 @@ func TestMyReportsPage_FailingRowSurvivesCapOverOldestSentRow(t *testing.T) {
 		}
 	}
 
-	id, err := issuereport.Save("old bundle that keeps failing to upload", "", []byte("a"), nil, nil)
+	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "old bundle that keeps failing to upload", Locale: "", Audio: []byte("a"), Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -572,7 +572,7 @@ func TestMyReportsPage_JoinedDeviceNotRegisteredStaysPending(t *testing.T) {
 	if err := settings.NewStore(db).Set(t.Context(), "sync.primary_url", "http://192.168.1.10:8080"); err != nil {
 		t.Fatalf("set primary_url: %v", err)
 	}
-	id, err := issuereport.Save("sent from the phone", "", []byte("a"), nil, nil)
+	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "sent from the phone", Locale: "", Audio: []byte("a"), Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -599,7 +599,7 @@ func TestMyReportsPage_JoinedDeviceNotRegisteredFailsPastThreshold(t *testing.T)
 	if err := settings.NewStore(db).Set(t.Context(), "sync.primary_url", "http://192.168.1.10:8080"); err != nil {
 		t.Fatalf("set primary_url: %v", err)
 	}
-	id, err := issuereport.Save("phone stuck without access", "", []byte("a"), nil, nil)
+	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "phone stuck without access", Locale: "", Audio: []byte("a"), Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}

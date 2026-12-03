@@ -15,11 +15,11 @@ func TestPruneOlderThan(t *testing.T) {
 	now := time.Date(2026, 9, 28, 12, 0, 0, 0, time.UTC)
 	cutoff := now.Add(-7 * 24 * time.Hour)
 
-	oldID, err := Save("old report", "en", nil, []byte("video-bytes"), nil)
+	oldID, err := SaveReport(SaveInput{Note: "old report", Locale: "en", Audio: nil, Video: []byte("video-bytes"), Images: nil})
 	if err != nil {
 		t.Fatal(err)
 	}
-	newID, err := Save("new report", "en", nil, nil, nil)
+	newID, err := SaveReport(SaveInput{Note: "new report", Locale: "en", Audio: nil, Video: nil, Images: nil})
 	if err != nil {
 		t.Fatal(err)
 	}

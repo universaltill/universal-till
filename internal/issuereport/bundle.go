@@ -153,16 +153,6 @@ type Bundle struct {
 	ImagePaths []string // empty when no screenshots were captured, else sorted capture order
 }
 
-// Save writes a new bundle to the pending queue. A description is required —
-// either typed (note) or spoken (audio) — but not both; video and images are
-// always optional. locale is the operator's UI locale at capture time
-// (ut-docs#397) — empty is valid (never captured / JS-less path). images is
-// written as image-0.png, image-1.png, … in call order (screenshot capture
-// order, ut-docs#347).
-func Save(note, locale string, audio, video []byte, images [][]byte) (string, error) {
-	return SaveReport(SaveInput{Note: note, Locale: locale, Audio: audio, Video: video, Images: images})
-}
-
 // SaveInput is everything SaveReport persists. ContactEmail (ut-docs#7815)
 // is stored as given: validation is the caller's job (the HTTP handler),
 // which keeps this package dependency-free.
@@ -173,7 +163,12 @@ type SaveInput struct {
 	ContactEmail string
 }
 
-// SaveReport is Save with the optional contact email; see Save.
+// SaveReport writes a new bundle to the pending queue. A description is
+// required — typed (Note) or spoken (Audio); Video and Images are optional.
+// Locale is the operator's UI locale at capture time (ut-docs#397), empty
+// when never captured. Images are written as image-0.png, image-1.png, … in
+// capture order (ut-docs#347). ContactEmail (ut-docs#7815) is optional and
+// omitted from meta.json when empty.
 func SaveReport(in SaveInput) (string, error) {
 	if strings.TrimSpace(in.Note) == "" && len(in.Audio) == 0 {
 		return "", fmt.Errorf("issuereport: a description (typed note or voice recording) is required")
