@@ -244,7 +244,7 @@ func TestParseManifest_ChannelRefusals(t *testing.T) {
 }
 
 func TestParseManifest_ChannelPushFields(t *testing.T) {
-	all := []string{"name", "description", "sku", "barcodes", "price", "compare_at", "category_path"}
+	all := []string{"name", "description", "sku", "barcodes", "price", "compare_at", "category_path", "image"}
 	for _, c := range []struct {
 		name string
 		set  any
