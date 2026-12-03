@@ -27,7 +27,7 @@
       "tr": "dd0d7bf36f8550b36beb76d6b2525a4cc7c6e93b77aa1bc646f4f0b7f43412f7"
     },
     "bug-reporting": {
-      "en": "2451519a9463d26689829935c6cb5b2906a90d2703d05b4132d568119d81e014",
+      "en": "95b216ed1b967538d6f91cb1c8275261cfd1f71692c8ffd20f48ef7c553f155f",
       "fa": "47b7d1af2bc6ad8962f9fcdb9f1d086211b69b0bf9279d79ead80048d423751a",
       "ar": "d497fa73ef0ae1054008eff8b29c5cf34462701a37db27ba297fa28a29d9af74",
       "tr": "2f6fbc07f6741833179091fbfb5933d9720760612edd5e0b723fde0d96fa5f86"
@@ -482,7 +482,7 @@
       "sha256": "d0da3fd569b7b60ccbeac49fd01f9da70b1cdcd481008aab0b3ec66aadd03962"
     },
     "internal/pages/demo_mode.go": {
-      "sha256": "a7abc8b44deb76778961d884a6e11e3209e4c3a84761303747215fb0f6104d5f"
+      "sha256": "553300995ff12c24eaf7bc6d0c4dd8d6449c2fd862049144bbd3e70a72f1c31b"
     },
     "internal/pages/designer_page.go": {
       "sha256": "3275d2a44c5109d9991216de00ecf8f9a28b99482bb6c8ab756183f90e834b2a"
@@ -602,7 +602,7 @@
       "sha256": "cac0c06bb148b94084d9455b9dda8ca7dbbd341fb7abba451b4f9a6099b4d826"
     },
     "internal/pages/issue_report_page.go": {
-      "sha256": "ec9f782f9e64f651083b250f9aa84c9790ea7b5e3897be413ad27fef06562cbf"
+      "sha256": "a1af2d663656c827ce3fd0a79959e23dbf252d8550ba31df7e12f24ed38836f4"
     },
     "internal/pages/itemsnav/itemsnav.go": {
       "sha256": "c9d11f8fe1462e1dbb1d94c6de1bf4609560c0e1fe6bff6b01bb96c8bdb768d9"
@@ -959,7 +959,7 @@
       "sha256": "7e1408016415485e7eec35810d9144eb10bc988ea0094000f8dfbb1ca5a0d002"
     },
     "web/public/app.css": {
-      "sha256": "d35abc7a4f389072ba11f1eb77c8a34ec4d3e193852ae95f4ac45b70025b165e"
+      "sha256": "9624f698d58614d60a73b4748c545697a98c60cf1cc16ffab0ca2614ad75956a"
     },
     "web/public/app.js": {
       "sha256": "4dff097822e97a5fec39333094d5bd49d0e3bbbea83de71b8057bd44da4cc5e7"
@@ -1993,8 +1993,11 @@
     "web/ui/partials/bugreport_chip.html": {
       "sha256": "94f0b8986f6afb094cb3547ef3781c1bc5e80b7aaeb89e3f242b993ea1fd4314"
     },
+    "web/ui/partials/bugreport_contact.html": {
+      "sha256": "bd9fdc00ef9f83e657a569c5bfd72f2bdc78d25ae33a272f4d2ea39f01288261"
+    },
     "web/ui/partials/bugreport_panel.html": {
-      "sha256": "1ee36cacea5908345288ce17c3e304789f4dba9df21fbdedf1bf01431736a21e"
+      "sha256": "72dc55fccafafc74e2fc2f6ef50b9ccbe51ebbc444e9d16da8788e44adcfebab"
     },
     "web/ui/partials/buttons.html": {
       "sha256": "a0a739c7df9b2d69ea4233a4515d6279919e64f2330fb5c94c9259b79823304a"
