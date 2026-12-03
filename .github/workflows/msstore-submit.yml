@@ -228,3 +228,34 @@ jobs:
       - name: Drop the token
         if: always()
         run: rm -f "$RUNNER_TEMP/msstore-token"
+
+  silent-install:
+    # ut-docs#6407 AC2: really install the published installer silently on a
+    # clean Windows runner, check the install, uninstall it. No environment,
+    # no secret, no OIDC: it only downloads the public blob and runs it.
+    # `submit` does NOT wait for it yet (a release and a Microsoft case are in
+    # flight); making submit need this job is the follow-up once AC1 unblocks.
+    needs: verify
+    if: ${{ needs.verify.outputs.ready == 'true' }}
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAG: ${{ needs.verify.outputs.tag }}
+      EXPECT_SHA256: ${{ needs.verify.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Download the installer the Store will fetch (the versioned blob)
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bad tag"; exit 1; }
+          ver="${TAG#v}"
+          base="$(sed -n 's/^INSTALLER_BASE=//p' scripts/ci/msstore-submit.endpoints | sed -n 1p)"
+          curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o "$RUNNER_TEMP/setup.exe" \
+            "${base}/windows/${TAG}/unitill-pos-setup-${ver}.exe"
+      - name: Silent install, check, silent uninstall
+        run: bash scripts/ci/silent-install-check.sh "$RUNNER_TEMP/setup.exe" "$EXPECT_SHA256" "${TAG#v}"

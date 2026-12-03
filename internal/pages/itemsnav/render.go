@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/ui"
 )
 
@@ -42,8 +43,10 @@ func IsEmbed(r *http.Request) bool {
 // into the DOM, which is worse than just skipping the refresh. Best-effort:
 // silently does nothing on error, same as help_page.go's version.
 //
-// sections is the caller's already-RESOLVED rail (Resolve(locale,
-// amendments), ut-docs#1911) — this package cannot resolve it itself
+// rail is the caller's already-RESOLVED rail (ResolveRail(locale,
+// amendments, demoted), ut-docs#1911, ut-docs#7429): the same split the
+// full page drew, so a tucked row that is current renders inside an open
+// fold-out and keeps its highlight. This package cannot resolve it itself
 // without importing internal/pages/common for the active layout
 // amendments, which internal/pages/catalog (one of this rail's five
 // callers) cannot reach without a cycle; every call site already has both
@@ -53,7 +56,7 @@ func IsEmbed(r *http.Request) bool {
 // No-ops for an inlined embed (see EmbedHeader) — that caller's page draws
 // the rail itself, so a second copy here would be a duplicate DOM id and a
 // visibly doubled section list.
-func WriteRailOOB(w io.Writer, r *http.Request, funcs template.FuncMap, currentHref string, sections []Section) {
+func WriteRailOOB(w io.Writer, r *http.Request, funcs template.FuncMap, currentHref string, rail Rail) {
 	if IsEmbed(r) {
 		return
 	}
@@ -61,12 +64,10 @@ func WriteRailOOB(w io.Writer, r *http.Request, funcs template.FuncMap, currentH
 	if err != nil {
 		return
 	}
+	data := map[string]any{"OOB": true}
+	rail.Fill(data, httpx.RequestLocale(r), currentHref)
 	var buf bytes.Buffer
-	if view.Render(&buf, map[string]any{
-		"Sections":    sections,
-		"CurrentHref": currentHref,
-		"OOB":         true,
-	}) != nil {
+	if view.Render(&buf, data) != nil {
 		return
 	}
 	_, _ = w.Write(buf.Bytes())

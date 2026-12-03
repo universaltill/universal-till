@@ -243,9 +243,13 @@ var nativeResolveTimeout = 15 * time.Second
 
 // tapUnlock settles a leg the broker says was not paid: its attempt row is
 // closed, earlier captured legs are returned, and the next try mints a new
-// attempt key. Reports whether it unlocked.
+// attempt key. The caller holds tapLegInFlight(leg.RequestID); the journal leg
+// is closed live in the same guarded decision (ut-docs#7390).
 func tapUnlock(ctx context.Context, d *common.Deps, leg pos.UnknownLeg, state, reason string) {
 	settleAttempt(ctx, data.NewPaymentAttemptRepo(d.Db), leg.RequestID, state, reason)
+	// ut-docs#7390: close the journal leg while the guard is still held, before
+	// any provider call. Best effort; it never changes the settle.
+	closeSettledTapLeg(ctx, d, leg.RequestID)
 	stash := d.Engine.PendingTender()
 	attemptID := d.Engine.TenderAttemptID()
 	if len(stash.Captured) > 0 {

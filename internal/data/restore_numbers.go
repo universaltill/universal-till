@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/restorenum"
 )
@@ -219,8 +220,10 @@ SELECT MAX(t) FROM (
 	}
 	days := int64(1)
 	lastActivityAt := ""
+	var lastActivity time.Time
 	if lastActivityRaw.Valid {
 		if la := parseStoredTime(lastActivityRaw.String); !la.IsZero() {
+			lastActivity = la
 			lastActivityAt = la.UTC().Format(time.RFC3339)
 			// now.Sub saturates at ~292 years for a corrupt, far-past
 			// timestamp; dividing before adding the spare days cannot
@@ -350,6 +353,22 @@ SELECT COALESCE(MAX(n), 0) FROM (
 	}
 	if err := setSetting(RestoreMarkerKey, string(raw)); err != nil {
 		return out, fmt.Errorf("restore jump: save marker: %w", err)
+	}
+	// ut-docs#7598, ADR-0239: a new journal epoch with the cut (the last
+	// activity the backup holds, never after the restore time), in the same
+	// transaction. The additional tills re-send what they pushed since.
+	cut := JournalEpochCutNoActivity
+	if !lastActivity.IsZero() {
+		if lastActivity.After(now) {
+			lastActivity = now
+		}
+		cut = lastActivity.UTC().Format(time.RFC3339)
+	}
+	if err := setSetting(JournalEpochKey, uuid.NewString()); err != nil {
+		return out, fmt.Errorf("restore jump: save journal epoch: %w", err)
+	}
+	if err := setSetting(JournalEpochCutKey, cut); err != nil {
+		return out, fmt.Errorf("restore jump: save journal epoch cut: %w", err)
 	}
 	if token != "" {
 		if err := setSetting(RestoreJumpTokenKey, token); err != nil {

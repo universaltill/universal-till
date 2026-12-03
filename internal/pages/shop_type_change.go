@@ -199,6 +199,8 @@ func baseClassFor(kind shoptemplate.Kind, key string) uislot.Class {
 		e, ok = uislot.CoreMenuEntry(key)
 	case shoptemplate.KindSettings:
 		e, ok = uislot.CoreSettingsEntry(key)
+	case shoptemplate.KindItems:
+		e, ok = uislot.CoreItemsEntry(key)
 	}
 	if !ok {
 		return uislot.ClassCommon
@@ -247,7 +249,12 @@ func planShopTypeChange(ctx context.Context, d *common.Deps, to string) (shopTyp
 		}
 		p.current[k] = v
 	}
-	p.preview = shoptemplate.Diff(p.state.Effective(), p.newT, p.ledger, p.current, baseClassFor)
+	// ut-docs#7429: Items rows join the preview only with the dark switch on.
+	var items *shoptemplate.ItemsDiff
+	if v, _, gerr := d.Settings.Get(ctx, shoptemplate.ItemsDemotionKey); gerr == nil && shoptemplate.ItemsDemotionOn(v) {
+		items = &shoptemplate.ItemsDiff{InUse: d.ItemsStayInMain(ctx)}
+	}
+	p.preview = shoptemplate.Diff(p.state.Effective(), p.newT, p.ledger, p.current, baseClassFor, items)
 	p.noChange = p.oldType == to && (p.state.Mode == common.TemplateActive || p.newT == nil)
 	return p, nil
 }
@@ -265,6 +272,8 @@ func previewLabel(locale string, it shoptemplate.PreviewItem) string {
 		e, ok = uislot.CoreMenuEntry(it.Key)
 	case shoptemplate.KindSettings:
 		e, ok = uislot.CoreSettingsEntry(it.Key)
+	case shoptemplate.KindItems:
+		e, ok = uislot.CoreItemsEntry(it.Key)
 	}
 	if !ok || e.LabelKey == "" {
 		return it.Key
@@ -289,6 +298,22 @@ func kindOf(items []shoptemplate.PreviewItem, k shoptemplate.Kind) []shoptemplat
 		}
 	}
 	return out
+}
+
+// itemsInCoreOrder lists Items rows the way the Items rail does
+// (uislot.CoreItems order, Modifiers before Option sets; UX notes for
+// ut-docs#7429), not in the diff's key order. Sorts in place.
+func itemsInCoreOrder(items []shoptemplate.PreviewItem) []shoptemplate.PreviewItem {
+	pos := func(key string) int {
+		for i, e := range uislot.CoreItems {
+			if e.Key == key {
+				return i
+			}
+		}
+		return len(uislot.CoreItems)
+	}
+	sort.SliceStable(items, func(a, b int) bool { return pos(items[a].Key) < pos(items[b].Key) })
+	return items
 }
 
 func previewRows(locale string, items []shoptemplate.PreviewItem) []previewRow {
@@ -323,7 +348,9 @@ func shopTypePreviewData(locale, from, to string, p shoptemplate.Preview) map[st
 	title := strings.NewReplacer("{from}", orDash(shopTypeLabel(locale, from)), "{to}", orDash(shopTypeLabel(locale, to))).Replace(httpx.T(locale, titleKey))
 	return map[string]any{
 		"To": to, "Title": title,
-		"ShownMenu": previewRows(locale, kindOf(p.Shown, shoptemplate.KindMenu)), "ShownSettings": previewRows(locale, kindOf(p.Shown, shoptemplate.KindSettings)), "Hidden": previewRows(locale, p.Hidden),
+		"ShownMenu": previewRows(locale, kindOf(p.Shown, shoptemplate.KindMenu)), "ShownSettings": previewRows(locale, kindOf(p.Shown, shoptemplate.KindSettings)),
+		"Hidden":     previewRows(locale, append(kindOf(p.Hidden, shoptemplate.KindMenu), kindOf(p.Hidden, shoptemplate.KindSettings)...)),
+		"ShownItems": previewRows(locale, itemsInCoreOrder(kindOf(p.Shown, shoptemplate.KindItems))), "HiddenItems": previewRows(locale, itemsInCoreOrder(kindOf(p.Hidden, shoptemplate.KindItems))),
 		"Values": vals, "Kept": kept, "KeptHead": firstN(kept, 3), "KeptRest": restAfter(kept, 3),
 		"KeptMore":  strings.ReplaceAll(httpx.T(locale, "settings.template.preview.kept_count"), "{count}", strconv.Itoa(len(restAfter(kept, 3)))),
 		"LabelOnly": p.LabelOnly(),

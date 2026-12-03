@@ -526,6 +526,9 @@ func TestSetup_DetailSanitised(t *testing.T) {
 	}{
 		{"kept", `{"ok":false,"reason":"other","detail":"stripe 2900"}`, SetupResult{Reason: "other", Detail: "stripe 2900"}},
 		{"domain code kept", `{"ok":false,"reason":"other","detail":"NSURLErrorDomain -1009"}`, SetupResult{Reason: "other", Detail: "NSURLErrorDomain -1009"}},
+		{"android stripe error name kept", `{"ok":false,"reason":"other","detail":"stripe TAP_TO_PAY_INSECURE_ENVIRONMENT"}`, SetupResult{Reason: "other", Detail: "stripe TAP_TO_PAY_INSECURE_ENVIRONMENT"}},
+		{"android cloud code kept", `{"ok":false,"reason":"other","detail":"device_role_unconfirmed"}`, SetupResult{Reason: "other", Detail: "device_role_unconfirmed"}},
+		{"sentence dropped reason kept", `{"ok":false,"reason":"other","detail":"card 4242 declined: insufficient funds!"}`, SetupResult{Reason: "other"}},
 		{"too long dropped", `{"ok":false,"reason":"other","detail":"` + strings.Repeat("a", 65) + `"}`, SetupResult{Reason: "other"}},
 		{"newline dropped", `{"ok":false,"reason":"other","detail":"x\ny"}`, SetupResult{Reason: "other"}},
 		{"markup dropped", `{"ok":false,"reason":"other","detail":"<b>"}`, SetupResult{Reason: "other"}},

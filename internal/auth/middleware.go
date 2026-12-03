@@ -413,6 +413,7 @@ var backgroundPollPaths = map[string]bool{
 	"/ui/pairing-notice":              true,
 	"/ui/join-notice":                 true, // ambient join-discovery notice (ut-docs#2721)
 	"/ui/shop-name-notice":            true, // "Name your shop" banner, every 60 s (ut-docs#3114)
+	"/ui/shop-details-notice":         true, // "Add your shop's details" reminder, every 300 s (ut-docs#7720)
 	"/ui/theme-sync":                  true,
 	"/ui/cloud-auth-chip":             true, // refused cloud credential (ADR-0116 D6, ut-docs#3524)
 	"/ui/cloud-sync-chip":             true, // last cloud sync chip, every 30 s (ut-docs#6977)
@@ -424,6 +425,8 @@ var backgroundPollPaths = map[string]bool{
 	"/ui/move-approval-notice":        true, // a move into another shop waits for approval, every 30 s (ut-docs#5127)
 	"/ui/shop-currency-chip":          true, // shop currency differs, every 60 s (ut-docs#4539)
 	"/ui/backup-cloud-restore/status": true, // cloud restore progress poll (ut-docs#5066)
+	"/ui/delivery/strip":              true, // delivery alert strip, every base.html page, 5 s / 30 s (ut-docs#7486)
+	"/ui/delivery/board":              true, // delivery board fragment, 5 s / 15 s (ut-docs#7486)
 	// Settings → Language download chip, every 3 s (ut-docs#4477).
 	"/ui/settings/language-install": true,
 	// Sale screen watchers (#2765, #2858).
@@ -533,7 +536,7 @@ func displayBoardRequest(r *http.Request) bool {
 		}
 		return shellGetPaths[p] && displayBoardPage(refererPath(r))
 	case http.MethodPost:
-		if p == "/api/print/kitchen" || shellPostPaths[p] || orderStatusPost(p) {
+		if p == "/api/print/kitchen" || shellPostPaths[p] || orderStatusPost(p) || deliveryBoardPost(p) {
 			return displayBoardPage(refererPath(r))
 		}
 	}
@@ -558,6 +561,7 @@ var shellGetPaths = map[string]bool{
 	"/ui/pairing-notice":       true,
 	"/ui/join-notice":          true, // ut-docs#2721
 	"/ui/shop-name-notice":     true, // "Name your shop" banner, every 60 s (ut-docs#3114)
+	"/ui/shop-details-notice":  true, // ut-docs#7720
 	"/ui/theme-sync":           true,
 	"/ui/session-chip":         true,
 	"/ui/bugreport-chip":       true,
@@ -576,11 +580,28 @@ var shellGetPaths = map[string]bool{
 	"/ui/replaced-banner":      true, // ut-docs#5058
 	"/ui/move-approval-notice": true, // ut-docs#5127
 	"/ui/shop-currency-chip":   true, // ut-docs#4539
+	"/ui/delivery/strip":       true, // delivery alert strip (ut-docs#7486)
 }
 
 var shellPostPaths = map[string]bool{
 	"/api/window/input-heartbeat": true,
 	"/api/diag/reload-reason":     true,
+}
+
+// deliveryBoardPost matches the kitchen display's delivery row taps
+// (ut-docs#7486, #6988 review B1): POST /ui/delivery/orders/{id}/actions
+// (Preparing, Ready) and POST /ui/delivery/orders/{id}/reprint.
+func deliveryBoardPost(path string) bool {
+	rest, ok := strings.CutPrefix(path, "/ui/delivery/orders/")
+	if !ok {
+		return false
+	}
+	for _, suffix := range []string{"/actions", "/reprint"} {
+		if id, ok := strings.CutSuffix(rest, suffix); ok && id != "" && !strings.Contains(id, "/") {
+			return true
+		}
+	}
+	return false
 }
 
 // orderStatusPost matches POST /api/orders/{receipt_no}/status.

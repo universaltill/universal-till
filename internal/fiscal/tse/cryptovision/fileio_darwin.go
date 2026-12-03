@@ -49,6 +49,11 @@ type directFile struct {
 func openFile(path string, fc FileConfig) (BlockIO, error) {
 	flags := syscall.O_RDWR | syscall.O_SYNC
 	if fc.Mode == IOCreate {
+		// Probe the lock on the existing file first so a card held by another
+		// process is never removed from under it.
+		if err := probeLock(path); err != nil {
+			return nil, err
+		}
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			return nil, err
 		}
@@ -57,6 +62,22 @@ func openFile(path string, fc FileConfig) (BlockIO, error) {
 	fd, err := syscall.Open(path, flags|syscall.O_CLOEXEC, 0o600)
 	if err != nil {
 		return nil, &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	// Layer 2 of the one-process-at-a-time rule: an exclusive, non-blocking
+	// advisory lock on the handle. Writes nothing to the card. flock on msdos
+	// is UNVERIFIED on a real card: where the filesystem does not support it
+	// the lock is skipped (layer 1, the data-dir lock, still holds).
+	if err := syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		switch err {
+		case syscall.EWOULDBLOCK:
+			_ = syscall.Close(fd)
+			return nil, &os.PathError{Op: "flock", Path: path, Err: ErrCardInUse}
+		case syscall.ENOTSUP, syscall.ENOLCK, syscall.ENODEV:
+			// unsupported here: continue without the lock
+		default:
+			_ = syscall.Close(fd)
+			return nil, &os.PathError{Op: "flock", Path: path, Err: err}
+		}
 	}
 	if _, _, e := syscall.Syscall(syscall.SYS_FCNTL, uintptr(fd), fNoCache, 1); e != 0 {
 		_ = syscall.Close(fd)
@@ -105,3 +126,17 @@ func (f *directFile) ReadBlock(p []byte) error {
 }
 
 func (f *directFile) Close() error { return syscall.Close(f.fd) }
+
+// probeLock fails with ErrCardInUse when another process holds path's lock;
+// a missing file or an unsupported lock is not an error.
+func probeLock(path string) error {
+	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return nil
+	}
+	defer syscall.Close(fd)
+	if err := syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB); err == syscall.EWOULDBLOCK {
+		return &os.PathError{Op: "flock", Path: path, Err: ErrCardInUse}
+	}
+	return nil
+}

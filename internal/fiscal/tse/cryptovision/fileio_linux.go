@@ -33,31 +33,84 @@
 package cryptovision
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"syscall"
 )
 
 type directFile struct {
 	fd   int
-	mode IOMode
 	wbuf []byte // 4 KiB aligned, BlockSize
 	rbuf []byte
 }
 
 func openFile(path string, fc FileConfig) (BlockIO, error) {
-	flags := syscall.O_RDWR | syscall.O_DIRECT
 	if fc.Mode == IOCreate {
-		// Android 11+ workaround: remove and re-create the file.
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-			return nil, err
-		}
-		flags |= syscall.O_CREAT | syscall.O_EXCL
+		return openCreate(path, fc)
 	}
+	f, err := openDirect(path, syscall.O_RDWR|syscall.O_DIRECT)
+	if err != nil {
+		return nil, err
+	}
+	// One process at a time (design 2.5): an advisory exclusive lock, taken
+	// without blocking. The lock goes with the descriptor on Close or exit.
+	// UNVERIFIED on vfat/exFAT with a real reader (gate H9).
+	if err := lockHandle(f.fd, path); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+// lockHandle takes the exclusive lock on an open working file. Held by
+// someone else = ErrCardInUse. A storage layer that has no flock at all
+// (ENOLCK, ENOTSUP, ENOSYS: possible behind Android's storage layer,
+// UNVERIFIED) is not an error: the data-dir lock (layer 1) still holds.
+func lockHandle(fd int, path string) error {
+	err := flockExclusive(fd)
+	switch {
+	case err == nil, errors.Is(err, syscall.ENOLCK), errors.Is(err, syscall.ENOTSUP), errors.Is(err, syscall.ENOSYS):
+		return nil
+	case errors.Is(err, syscall.EWOULDBLOCK):
+		return fmt.Errorf("%w: %s", ErrCardInUse, path)
+	}
+	return &os.PathError{Op: "flock", Path: path, Err: err}
+}
+
+// probeHeld opens the existing working file read-only and takes its lock. It
+// returns ErrCardInUse when another process holds it. The returned descriptor
+// (-1 when there is no file, or no lock support) keeps the lock until the
+// caller closes it, so a second create-mode opener cannot pass the same probe
+// while the first is re-creating the file.
+func probeHeld(path string) (int, error) {
+	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return -1, nil // no file yet (or unreadable): the create decides
+	}
+	if err := lockHandle(fd, path); err != nil {
+		_ = syscall.Close(fd)
+		return -1, err
+	}
+	return fd, nil
+}
+
+func flockExclusive(fd int) error {
+	for {
+		err := syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB)
+		if err != syscall.EINTR {
+			return err
+		}
+	}
+}
+
+// openDirect opens path with the given flags (O_CLOEXEC is added).
+func openDirect(path string, flags int) (*directFile, error) {
 	fd, err := syscall.Open(path, flags|syscall.O_CLOEXEC, 0o600)
 	if err != nil {
 		return nil, &os.PathError{Op: "open", Path: path, Err: err}
 	}
-	return &directFile{fd: fd, mode: fc.Mode, wbuf: alignedBuf(BlockSize, 4096), rbuf: alignedBuf(BlockSize, 4096)}, nil
+	return &directFile{fd: fd, wbuf: alignedBuf(BlockSize, 4096), rbuf: alignedBuf(BlockSize, 4096)}, nil
 }
 
 func (f *directFile) WriteBlock(p []byte) error {
@@ -66,14 +119,10 @@ func (f *directFile) WriteBlock(p []byte) error {
 	}
 	n := len(p)
 	copy(f.wbuf, p)
-	if f.mode == IOCreate {
-		// truncate to 0, seek to 0, write the block zero-padded to 8 KiB.
-		if err := syscall.Ftruncate(f.fd, 0); err != nil {
-			return err
-		}
-		clear(f.wbuf[n:])
-		n = BlockSize
-	}
+	return f.pwrite(n)
+}
+
+func (f *directFile) pwrite(n int) error {
 	w, err := syscall.Pwrite(f.fd, f.wbuf[:n], 0)
 	if err != nil {
 		return err

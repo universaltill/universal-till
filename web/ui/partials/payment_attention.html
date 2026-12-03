@@ -19,7 +19,9 @@
      Enter can never pick "Not charged".
      A .ChargedNoSale row (ut-docs#7028: a captured card tap whose sale never
      saved; the customer WAS charged) has one action: record it as charged, so
-     the manager refunds at the provider. No Not charged, no reasons, no plain
+     the manager refunds at the provider. .ApprovedNoSale (ut-docs#7391: boot
+     found an unknown/asked tap whose attempt was approved) is the same row with
+     its own explain line. No Not charged, no reasons, no plain
      Mark as handled; nothing is sent to the payment service. Card taps are not
      paused while it is listed.
      A .Refund row (ut-docs#7041: a provider refund journaled under a refund:
@@ -44,7 +46,7 @@
         <p class="pay-attn-head"><strong class="pay-attn-amount">{{ .Amount }}</strong>
           <span class="chip chip-warn"><span aria-hidden="true">&#9888;</span> {{ if .RefundNoReturn }}{{ T "pay.attention.state.refund_no_return" }}{{ else if .ChargedNoSale }}{{ T "pay.attention.state.charged_no_sale" }}{{ else if .Retryable }}{{ T "pay.attention.state.reverse_failed" }}{{ else }}{{ T "pay.attention.state.warned" }}{{ end }}</span></p>
         <p class="muted">{{ .Method }} &middot; {{ shortdatetime .At }}</p>
-        <p>{{ if .RefundNoReturn }}{{ T "pay.attention.explain.refund_no_return" }}{{ else if .Refund }}{{ T "pay.attention.explain.refund_unconfirmed" }}{{ else if .ChargedNoSale }}{{ T "pay.attention.explain.charged_no_sale" }}{{ else if .Tap }}{{ T "pay.attention.explain.tap" }}{{ else if .Retryable }}{{ T "pay.attention.explain.reverse_failed" }}{{ else }}{{ T "pay.attention.explain.warned" }}{{ end }}</p>
+        <p>{{ if .RefundNoReturn }}{{ T "pay.attention.explain.refund_no_return" }}{{ else if .Refund }}{{ T "pay.attention.explain.refund_unconfirmed" }}{{ else if .ApprovedNoSale }}{{ T "pay.attention.explain.approved_no_sale" }}{{ else if .ChargedNoSale }}{{ T "pay.attention.explain.charged_no_sale" }}{{ else if .Tap }}{{ T "pay.attention.explain.tap" }}{{ else if .Retryable }}{{ T "pay.attention.explain.reverse_failed" }}{{ else }}{{ T "pay.attention.explain.warned" }}{{ end }}</p>
         {{ if .Reason }}<p class="muted">{{ .Reason }}</p>{{ end }}
         {{ if .OriginalReceipt }}<p class="muted">{{ printf (T "pay.attention.original_receipt") .OriginalReceipt }}</p>{{ end }}
         {{ if .RefTail }}<p class="muted">{{ printf (T "pay.attention.reference") .RefTail }}</p>{{ end }}

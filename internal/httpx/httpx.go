@@ -1572,6 +1572,9 @@ var renderFiles = []string{
 	// ut-docs#4720: the cloud-terms accept step (the registered card's
 	// Accept terms, and the plugin store's Download).
 	"ui/partials/enrol_terms.html",
+	// ADR-0238 (ut-docs#7717): the checkin-notice-v3 text, included by the
+	// Settings Privacy and Shop details cards and the "Name your shop" page.
+	"ui/partials/checkin_notice.html",
 	// ADR-0172 §5 (ut-docs#6287): the automatic tax plugin install's status
 	// chip is included by import.html (the setup landing) and settings.html
 	// and polled standalone by GET /ui/tax-autoinstall-chip.
@@ -1668,6 +1671,11 @@ var renderFiles = []string{
 	// ut-docs#4180: the store grid and a listing's own page share the
 	// logo/lettermark, badges and state chip by their define names.
 	"ui/partials/plugin_store_bits.html",
+	// ut-docs#7486: the delivery board (channel_orders.html?view=delivery,
+	// and its own re-fetch through RenderBlock "delivery_board") and the
+	// card it shares with the kitchen display.
+	"ui/partials/delivery_board.html",
+	"ui/partials/delivery_card.html",
 }
 
 // ut-docs#2020: web/ui/partials/record_dialog_msg.html is deliberately NOT
@@ -1767,6 +1775,8 @@ func RenderPartial(tplPath string, data any) http.HandlerFunc {
 var partialDeps = map[string][]string{
 	"ui/partials/tills_roster.html":    {"ui/partials/tills_pin_panel.html"},
 	"ui/partials/shop_type_panel.html": {"ui/partials/shop_type_undo_slot.html"},
+	// ut-docs#7486: the kitchen display's rows include delivery orders.
+	"ui/partials/orders_list.html": {"ui/partials/delivery_card.html"},
 }
 
 // RenderContentFragment renders just the "content" define block of a full

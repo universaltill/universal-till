@@ -835,6 +835,8 @@
          pull (polls GET /ui/buttons/version while visible) — a no-op on any
          page without the sale-screen grid, same pattern as above. -->
     <script defer src="/public/sell-screen-watch.js?v={{ assetv "public/sell-screen-watch.js" }}"></script>
+    <!-- ut-docs#7486: delivery strip/board countdown, chime and inline panels. -->
+    <script defer src="/public/delivery.js?v={{ assetv "public/delivery.js" }}"></script>
     <!-- ut-docs#3710: the sale screen's guided tour. Runs only when the page
          carries web/ui/partials/tour.html's #ut-tour-steps with data-start="1"
          — a no-op everywhere else, same pattern as above. -->
@@ -890,6 +892,18 @@
          as they are the first thing on screen (the rail is position: fixed,
          so the visual placement is the same either way). */}}
     {{ if notificationcenter }}<div id="notifications-strip" class="notices-strip-mount" aria-live="polite" hx-preserve hx-swap="innerHTML" hx-get="/notifications/strip" hx-trigger="load, every 30s, notifications-changed from:body"></div>{{ else }}<div id="notices-strip" class="notices-strip-mount" aria-live="polite" hx-preserve hx-swap="innerHTML" hx-get="/notices/strip" hx-trigger="load, every 30s, notices-changed from:body"></div>{{ end }}
+    {{/* ut-docs#7486 (ux.md Q1): the delivery alert strip, the same in-flow
+         pattern as #notices-strip right above: never an overlay, never a
+         modal, never blocks checkout; empty unless a delivery order waits or
+         this delivery till went silent. GET /ui/delivery/strip reads local
+         data only and returns a root that re-arms its own poll (5 s while an
+         order waits, 30 s otherwise). It never carries note text. The mount
+         is not itself a live region (it re-renders every 5 s): delivery.js
+         announces only a new order and the 2:00/1:00/0:30/0:00 thresholds
+         through #delivery-announce. Self-order customer pages do not use
+         this layout, so they never show it. */}}
+    <div id="delivery-strip" class="delivery-strip-mount" hx-preserve hx-swap="innerHTML" hx-get="/ui/delivery/strip" hx-trigger="load"></div>
+    <div id="delivery-announce" class="visually-hidden" role="status" aria-live="polite" hx-preserve></div>
     {{ template "nav" . }}
     <!-- ut-docs#1551: nav-level dismissible notice for a pending pairing
          request -- a sibling of <nav>/<main>, not squeezed into the icon
@@ -943,6 +957,10 @@
          navigation keeps it (and its poll) instead of re-creating it. A
          rename changes rarely, so 60s is plenty. -->
     <div id="shop-name-notice-mount" hx-get="/ui/shop-name-notice" hx-trigger="load, every 60s" hx-preserve></div>
+    {{/* ut-docs#7720: the one dismissible "add your shop's details" reminder
+         (GET /ui/shop-details-notice; empty unless every condition of
+         shopDetailsReminderDue holds, never next to a tier-1 nudge). */}}
+    <div id="shop-details-notice-mount" hx-get="/ui/shop-details-notice" hx-trigger="load, every 300s" hx-preserve></div>
     <!-- ut-docs#5058: "Replaced by <name>: sales here are not reported" —
          GET /ui/replaced-banner (replaced_till.go, replaced_banner.html),
          empty unless the shop's owner replaced this till as main till. Same
@@ -1563,7 +1581,7 @@
           confirm: "{{ T "status.update_confirm" }}",
           downloading: "{{ T "status.update_downloading" }}",
           uptodate: "{{ T "status.update_uptodate" }}",
-          failed: "{{ T "status.update_failed" }}",
+          notFinished: "{{ T "status.update_not_finished" }}",
           restarting: "{{ T "status.update_restarting" }}",
           installedReload: "{{ T "status.update_installed_reload" }}",
           restartPending: "{{ T "status.update_restart_pending" }}"
@@ -1604,7 +1622,7 @@
                 return;
               }
               var failed = !!(res && res.error);
-              btn.textContent = failed ? T.failed : T.restarting;
+              btn.textContent = failed ? T.notFinished : T.restarting;
               // A failed apply never left the server mid-restart — nothing to
               // poll for, and polling anyway just leaves the failure message
               // sitting there for 3 minutes before silently going stale.
@@ -1617,6 +1635,7 @@
                   var pa = document.getElementById('pos-alert');
                   if (pa) {
                     pa.hidden = false;
+                    pa.dataset.sticky = '1';
                     var pt = pa.querySelector('.notice-text');
                     if (pt) pt.textContent = res.error;
                   }

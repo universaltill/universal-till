@@ -3,6 +3,7 @@ package pages
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
@@ -147,4 +148,56 @@ func warnRefundNoReturn(ctx context.Context, d *common.Deps, e data.LegEntry, ca
 		return false
 	}
 	return true
+}
+
+// liveLegCloseHook is a test seam, nil in production. It is called while the
+// settle's guard is held, after the attempt re-read and before the journal
+// append (ut-docs#7390, as reconcileDecisionHook does for boot).
+var liveLegCloseHook func(requestID string)
+
+// unattendedLockedLeg: a self-order kiosk or table-QR basket holds the key as
+// its live locked leg, so its retry re-asks the same request id (ut-docs#7390).
+func unattendedLockedLeg(d *common.Deps, requestID string) bool {
+	return liveLockedKeys(d.KioskEngine)[requestID] || d.SelfOrderSessions.HoldsLockedLeg(requestID)
+}
+
+// closeSettledTapLeg closes the journal leg of a tap attempt a live check or
+// settle has just decided (ADR-0136 Decision 9.6, ut-docs#7390). The caller holds
+// tapLegInFlight(requestID) from the attempt write to here. The attempt is read
+// again and must pass attemptDecided, the boot predicate. The close is best
+// effort: every failure is logged and leaves the leg for boot's attempt_settled
+// fallback. It never changes the settle. It reports whether a resolved row was
+// appended.
+func closeSettledTapLeg(ctx context.Context, d *common.Deps, requestID string) bool {
+	if d == nil || d.Db == nil || strings.HasPrefix(requestID, data.LegRefundKeyPrefix) {
+		return false
+	}
+	a, found, err := data.NewPaymentAttemptRepo(d.Db).Get(ctx, requestID)
+	if err != nil {
+		logging.L().Warnf("payment legs: tap payment %s settled, but it could not be read again: %v; its journal leg is closed at the next start (ut-docs#7390)", requestID, err)
+		return false
+	}
+	if !found || !attemptDecided(a) {
+		return false
+	}
+	if unattendedLockedLeg(d, requestID) {
+		logging.L().Infof("payment legs: tap payment %s is held by a self-order basket; its journal leg is closed at the next start (ut-docs#7390)", requestID)
+		return false
+	}
+	if liveLegCloseHook != nil {
+		liveLegCloseHook(requestID)
+	}
+	closed, err := data.NewPaymentLegJournalRepo(d.Db).CloseSettledTapLeg(ctx, requestID)
+	switch {
+	case err == nil && closed:
+		logging.L().Infof("payment leg %s closed: its tap payment was decided live (attempt %s, reason %q) (ADR-0136 Decision 9.6, ut-docs#7390)", requestID, a.State, data.LegReasonAttemptSettledLive)
+		return true
+	case err == nil:
+		return false
+	case errors.Is(err, data.ErrLegJournalTransition):
+		logging.L().Infof("payment leg %s changed while its tap payment was settled; left as it is (ut-docs#7390)", requestID)
+	default:
+		logging.L().Warnf("payment legs: could not close journal leg %s: %v; the next start closes it (ADR-0136 9.5 attempt_settled, ut-docs#7390)", requestID, err)
+	}
+	return false
 }

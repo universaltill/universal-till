@@ -1196,6 +1196,11 @@ var ErrPayeeNameInvalid = errors.New("payee name is empty or too long")
 // manager picks that user in the worker list or tells the two apart.
 var ErrPayeeNameHeldByUser = errors.New("a till user already has this name")
 
+// ErrPayeeKeyHeldByLogin: a till login user (typically from before the
+// upgrade) already holds the username key payee:<name>. Fail closed: it is
+// never reused or changed; the manager adds a word to the name (ut-docs#7312).
+var ErrPayeeKeyHeldByLogin = errors.New("a till login user already holds this payee key")
+
 // payeeKey returns the normalised label (NFC, whitespace-folded) and its
 // username key. The key is the identity: one name, one person (ADR-0063
 // amendment 1).
@@ -1225,7 +1230,7 @@ func (r *AuthRepo) FindPayee(ctx context.Context, label string) (id string, foun
 	case err != nil:
 		return "", false, fmt.Errorf("find payee: %w", err)
 	case role != PayeeRole:
-		return "", false, fmt.Errorf("find payee: username %q is held by a non-payee user", username)
+		return "", false, fmt.Errorf("find payee: username %q: %w", username, ErrPayeeKeyHeldByLogin)
 	}
 	return id, true, nil
 }
@@ -1285,8 +1290,13 @@ func (r *AuthRepo) ensurePayee(ctx context.Context, label, actorID, now string) 
 	if n, _ := res.RowsAffected(); n == 0 {
 		_ = tx.Rollback()
 		id, found, err := r.FindPayee(ctx, label)
-		if err != nil || !found {
-			return "", false, fmt.Errorf("ensure payee: conflict without a row: %v", err)
+		if err != nil {
+			// Keep the chain: a login user that took the key in the race
+			// is ErrPayeeKeyHeldByLogin (409), not a 500 (ut-docs#7312).
+			return "", false, fmt.Errorf("ensure payee: conflict: %w", err)
+		}
+		if !found {
+			return "", false, errors.New("ensure payee: conflict without a row")
 		}
 		return id, false, nil
 	}

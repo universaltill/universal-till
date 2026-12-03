@@ -1612,19 +1612,20 @@ GROUP BY day ORDER BY day DESC`, hourMod, minMod, fromStr, toStr)
 // RefundsByWindow sums completed returns over [from, to) — the counterpart
 // SalesByDay excludes (SalesByDay's own doc comment), so callers that show
 // gross-of-returns revenue can still surface refunds alongside it (e.g.
-// /reports' Refunds/Net KPIs).
-func (r *POSRepo) RefundsByWindow(ctx context.Context, from, to time.Time) (total int64, count int, err error) {
+// /reports' Refunds/Net KPIs). tax is the tax those returns carried (stored
+// positive) so the Net KPI can exclude it (ut-docs#7774).
+func (r *POSRepo) RefundsByWindow(ctx context.Context, from, to time.Time) (total, tax int64, count int, err error) {
 	fromStr, toStr := windowArgs(from, to)
 	err = r.db.QueryRowContext(ctx, `
-SELECT COALESCE(SUM(total), 0), COUNT(*)
+SELECT COALESCE(SUM(total), 0), COALESCE(SUM(tax_total), 0), COUNT(*)
 FROM sales
 WHERE status = 'completed' AND sale_type = 'return'
   AND datetime(created_at) >= datetime(?) AND datetime(created_at) < datetime(?)`,
-		fromStr, toStr).Scan(&total, &count)
+		fromStr, toStr).Scan(&total, &tax, &count)
 	if err != nil {
-		return 0, 0, fmt.Errorf("refunds by window: %w", err)
+		return 0, 0, 0, fmt.Errorf("refunds by window: %w", err)
 	}
-	return total, count, nil
+	return total, tax, count, nil
 }
 
 // DiscountsByWindow (ut-docs#1975) sums every discount applied to a
@@ -4222,6 +4223,46 @@ func (r *POSRepo) MarkSalesPushed(ctx context.Context, ids []string, at time.Tim
 		}
 	}
 	return tx.Commit()
+}
+
+// MarkSalesPushedIfReplica is MarkSalesPushed plus a settings upsert (kv:
+// the push cursor, contact stamps, held-sale marker), all in ONE transaction
+// that first checks sync.primary_url is still set. A promote that cleared it
+// first wins: ErrNotReplica, nothing marked, nothing written (ut-docs#5922).
+// The DB is _txlock=immediate, so a concurrent ClearReplicaIdentity is
+// serialised against this tx. Keys must not be the file-backed sync bearer.
+func (r *POSRepo) MarkSalesPushedIfReplica(ctx context.Context, ids []string, at time.Time, kv map[string]string) error {
+	// No early return on an empty write: the guard must still report a
+	// promote so the caller stops sending later sub-batches (ut-docs#5922).
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("mark sales pushed: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := requireReplica(ctx, tx); err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	ts := at.UTC().Format(time.RFC3339)
+	for _, id := range ids {
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO sales_pushed (sale_id, pushed_at) VALUES (?, ?)`, id, ts); err != nil {
+			return fmt.Errorf("mark sales pushed: %w", err)
+		}
+	}
+	for k, v := range kv {
+		if _, err := tx.ExecContext(ctx, `
+INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, k, v, now); err != nil {
+			return fmt.Errorf("mark sales pushed: set %s: %w", k, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("mark sales pushed: %w", err)
+	}
+	for k := range kv {
+		invalidateCachedSetting(r.db, k)
+	}
+	return nil
 }
 
 // HasCompletedSales reports whether this till holds any finished sale —

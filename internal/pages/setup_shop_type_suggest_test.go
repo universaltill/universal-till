@@ -159,7 +159,7 @@ func TestSetupPage_ShowsOptionalSuggestionOnShopTypeStep(t *testing.T) {
 func setupForm(extra url.Values) url.Values {
 	f := url.Values{
 		"pin": {"2468"}, "pin_confirm": {"2468"}, "country": {"GB"}, "currency": {"GBP"},
-		"store_name": {"Corner Cafe"}, "till_name": {"Till 1"}, "shop_type": {"service"},
+		"store_name": {"Corner Cafe"}, "till_name": {"Till 1"}, "city": {"Leeds"}, "shop_type": {"service"},
 	}
 	for k, v := range extra {
 		f[k] = v

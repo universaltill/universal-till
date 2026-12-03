@@ -90,6 +90,19 @@ func TestBuildXReportDoc_NegativeAdjustmentSignFirst(t *testing.T) {
 	}
 }
 
+// ut-docs#7774 AC8: NET = sales - returns - tax; payment lines stay per-method Net.
+func TestBuildXReportDoc_NetExcludesTax_7774(t *testing.T) {
+	xdocSetup(t)
+	doc := buildXReportDoc(xdocReport(), "Corner Shop", "utf8")
+	// 29500 - 4900 = 24600
+	if last := doc.Totals[3]; last.Label != "NET" || !last.Strong || last.Amount != "£246.00" {
+		t.Fatalf("NET line = %+v, want £246.00", last)
+	}
+	if doc.Payments[0].Amount != "£200.00" || doc.Payments[1].Amount != "£95.00" {
+		t.Fatalf("payments changed: %+v", doc.Payments)
+	}
+}
+
 func TestBuildXReportDoc_ZeroDecimalCurrency(t *testing.T) {
 	newShiftsPageTestDeps(t)
 	pinDefaultLocale(t, "en")

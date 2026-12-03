@@ -218,7 +218,7 @@ func TestSetupWizardOnlyGB_AutoInstallsTaxPlugin(t *testing.T) {
 
 	rec := postForm(mux, "/api/setup", url.Values{
 		"pin": {"2468"}, "pin_confirm": {"2468"}, "country": {"GB"}, "currency": {"GBP"},
-		"store_name": {"Corner Cafe"}, "till_name": {"Till 1"},
+		"store_name": {"Corner Cafe"}, "till_name": {"Till 1"}, "city": {"Leeds"},
 	}, nil)
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("wizard setup: code=%d body=%s", rec.Code, rec.Body.String())

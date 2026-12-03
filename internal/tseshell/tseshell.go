@@ -45,13 +45,20 @@ var (
 	provider PathProvider
 	device   CardDevice
 	path     string
+	id       string
 	st       state
+
+	extras   VolumeExtras
+	wanted   bool
+	wantedFn func(bool)
+	onDevice []func(CardDevice)
 )
 
 // Reset returns the package to its default (OFF, nothing registered); tests.
 func Reset() {
 	mu.Lock()
-	enabled, provider, device, path, st = false, nil, nil, "", none
+	enabled, provider, device, path, id, st = false, nil, nil, "", "", none
+	extras, wanted, wantedFn, onDevice = nil, false, nil, nil
 	mu.Unlock()
 }
 
@@ -60,7 +67,7 @@ func SetEnabled(on bool) {
 	mu.Lock()
 	enabled = on
 	if !on {
-		path, st = "", none
+		path, id, st = "", "", none
 	}
 	mu.Unlock()
 }
@@ -84,6 +91,17 @@ func CardPath() (string, bool) {
 	return path, true
 }
 
+// CardID is the storage volume UUID of the present card ("" when unknown or
+// not present). It identifies the card in the owner's choice; it is not a path.
+func CardID() string {
+	mu.Lock()
+	defer mu.Unlock()
+	if !enabled || st != present {
+		return ""
+	}
+	return id
+}
+
 // valid: absolute, already clean, no NUL. The shell supplies the path; Go
 // does the I/O, so a path that is not exactly itself cleaned is refused.
 func valid(p string) bool {
@@ -101,12 +119,14 @@ func VolumeChanged() {
 	}
 	p := provider
 	mu.Unlock()
-	next := ""
+	next, nextID := "", ""
 	if p != nil {
 		next = safeResolve(p)
 	}
 	if !valid(next) {
 		next = ""
+	} else {
+		nextID = safeID()
 	}
 	mu.Lock()
 	if !enabled {
@@ -119,9 +139,9 @@ func VolumeChanged() {
 	}
 	switch {
 	case next != "":
-		path, st = next, present
+		path, id, st = next, nextID, present
 	case st == present:
-		path, st = "", removed
+		path, id, st = "", "", removed
 	}
 	mu.Unlock()
 	if notify != nil {
@@ -146,7 +166,7 @@ func CardRemoved() {
 		return
 	}
 	d := device
-	path, st = "", removed
+	path, id, st = "", "", removed
 	mu.Unlock()
 	if d != nil {
 		d.NotifyCardRemoved()
@@ -170,3 +190,133 @@ func DiagnosticsLine() string {
 	}
 	return "tseshell enabled=true card=" + s
 }
+
+// VolumeExtras is the optional second half of the Kotlin bridge (mobile
+// TseVolumeBridge): the storage volume UUID of the resolved directory and the
+// owner's pick between two removable volumes. Kept separate from PathProvider
+// so a provider without it (older shell, tests) still works.
+type VolumeExtras interface {
+	// ResolveTseVolumeId is the storage volume UUID of what ResolveTseVolume
+	// last returned, or "".
+	ResolveTseVolumeId() string
+	// TseVolumeChoices lists the ids of removable volumes when the shell
+	// cannot decide (two or more and no stored pick), newline-separated;
+	// "" when nothing needs choosing.
+	TseVolumeChoices() string
+	// ChooseTseVolume stores the owner's pick (persisted by the shell,
+	// device-local, never synced to the shop).
+	ChooseTseVolume(id string)
+}
+
+// SetVolumeExtras registers the optional extras (nil clears).
+func SetVolumeExtras(e VolumeExtras) { mu.Lock(); extras = e; mu.Unlock() }
+
+func currentExtras() VolumeExtras { mu.Lock(); defer mu.Unlock(); return extras }
+
+func safeID() (s string) {
+	e := currentExtras()
+	if e == nil {
+		return ""
+	}
+	defer func() {
+		if recover() != nil {
+			s = ""
+		}
+	}()
+	return e.ResolveTseVolumeId()
+}
+
+// Choices returns the volume ids the owner has to choose between, empty when
+// nothing needs choosing. The owner picks; the shell never guesses.
+func Choices() []string {
+	e := currentExtras()
+	if e == nil || !Enabled() {
+		return nil
+	}
+	var raw string
+	func() {
+		defer func() { _ = recover() }()
+		raw = e.TseVolumeChoices()
+	}()
+	var out []string
+	for _, f := range strings.Split(raw, "\n") {
+		if f = strings.TrimSpace(f); f != "" {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// Choose stores the owner's pick, which must be one of Choices(), then
+// re-resolves. It returns false for an id that was not offered.
+func Choose(pick string) bool {
+	e := currentExtras()
+	if e == nil {
+		return false
+	}
+	ok := false
+	for _, c := range Choices() {
+		if c == pick {
+			ok = true
+		}
+	}
+	if !ok {
+		return false
+	}
+	func() {
+		defer func() { _ = recover() }()
+		e.ChooseTseVolume(pick)
+	}()
+	VolumeChanged()
+	return true
+}
+
+// OnDevice registers an observer of announced devices. The neutral hook
+// between the cryptovision registration (core) and this shell: core calls
+// Announce(driver) once it has built the driver; the shell binds it for
+// card-removal events and tells every observer. Observers run in
+// registration order, outside the package lock.
+func OnDevice(fn func(CardDevice)) {
+	if fn == nil {
+		return
+	}
+	mu.Lock()
+	onDevice = append(onDevice, fn)
+	mu.Unlock()
+}
+
+// Announce is called by whoever creates the card driver: it Binds d and
+// notifies the OnDevice observers. Announce(nil) unbinds.
+func Announce(d CardDevice) {
+	mu.Lock()
+	device = d
+	obs := append([]func(CardDevice){}, onDevice...)
+	mu.Unlock()
+	if d == nil {
+		return
+	}
+	for _, fn := range obs {
+		fn(d)
+	}
+}
+
+// SetWanted is the runtime wish pushed from Go: the setting is on AND the
+// provider is the hardware card AND this build has a driver. Default false.
+// The shell reads it (mobile TseShellWanted) to register or drop its receivers
+// and the wake lock; a change is pushed to the listener at once.
+func SetWanted(on bool) {
+	mu.Lock()
+	changed := wanted != on
+	wanted = on
+	fn := wantedFn
+	mu.Unlock()
+	if changed && fn != nil {
+		fn(on)
+	}
+}
+
+// Wanted reports the wish.
+func Wanted() bool { mu.Lock(); defer mu.Unlock(); return wanted }
+
+// OnWantedChange registers the single listener of Wanted changes (nil clears).
+func OnWantedChange(fn func(bool)) { mu.Lock(); wantedFn = fn; mu.Unlock() }

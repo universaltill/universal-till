@@ -7,6 +7,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -1088,5 +1089,67 @@ func TestBaseLayoutAndroidUpdateChipFollowsViewer(t *testing.T) {
 	}
 	if body := render("manager"); !strings.Contains(body, `id="sb-android-update-btn"`) {
 		t.Errorf("manager lost the Android install chip")
+	}
+}
+
+// ut-docs#7793: after a failed apply the status-bar button must not read
+// "Update failed — see logs". Its script carries the retry label; the banner
+// holds the reason.
+func TestBaseLayout_UpdateButtonNotFinishedLabel_7793(t *testing.T) {
+	InitI18n(realI18n(t), "en")
+	funcs := FuncsFor("en")
+	funcs["updateavailable"] = func() bool { return true }
+	funcs["canselfupdate"] = func() bool { return true }
+	funcs["updatedownloadlink"] = func() bool { return false }
+	funcs["latestversion"] = func() string { return "9.9.9" }
+	r, err := NewRenderer(
+		filepath.Join("web", "ui", "layouts", "base.html"),
+		filepath.Join("web", "ui", "pages", "pin.html"),
+		funcs,
+	)
+	if err != nil {
+		t.Fatalf("NewRenderer: %v", err)
+	}
+	w := httptest.NewRecorder()
+	data := map[string]any{"title": "Change PIN", "theme": "", "menuItems": nil, "errKey": ""}
+	if err := r.Render(w, "base", data); err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	body := w.Body.String()
+	if !strings.Contains(body, `id="sb-update-btn"`) {
+		t.Fatalf("expected the self-apply button, got %.300s", body)
+	}
+	if !strings.Contains(body, T("en", "status.update_not_finished")) {
+		t.Errorf("update button script lacks the %q label", T("en", "status.update_not_finished"))
+	}
+	if strings.Contains(body, "Update failed — see logs") {
+		t.Error("the bare \"Update failed — see logs\" label is back")
+	}
+}
+
+// ut-docs#7793: the update-apply failure banner reuses the shared #pos-alert,
+// which app.js's htmx:afterRequest handler hides after any successful request
+// (the status bar polls every 5 s) unless data-sticky="1". The failed branch
+// must therefore set sticky right after un-hiding the banner.
+func TestBaseLayout_UpdateFailureBannerIsSticky_7793(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "web", "ui", "layouts", "base.html"))
+	if err != nil {
+		t.Fatalf("read base.html: %v", err)
+	}
+	src := string(raw)
+	start := strings.Index(src, "var failed = !!(res && res.error);")
+	if start < 0 {
+		t.Fatal("update-apply failed branch not found in base.html")
+	}
+	end := strings.Index(src[start:], "// Archive installs re-exec in place")
+	if end < 0 {
+		t.Fatal("end of the update-apply failed branch not found in base.html")
+	}
+	branch := src[start : start+end]
+	if !strings.Contains(branch, "pa.hidden = false;") {
+		t.Fatal("failed branch no longer shows the #pos-alert banner")
+	}
+	if !strings.Contains(branch, "pa.dataset.sticky = '1';") {
+		t.Error("update failure banner is not sticky: the 5 s status poll hides #pos-alert (app.js htmx:afterRequest)")
 	}
 }

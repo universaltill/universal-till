@@ -21,7 +21,7 @@ func TestRemovalEventFailsTheRealDriverClosed(t *testing.T) {
 	tseshell.Reset()
 	t.Cleanup(tseshell.Reset)
 	clk := sim.NewClock()
-	card, err := sim.New(sim.Options{Clock: clk})
+	card, err := sim.New(sim.Options{Clock: clk, LiveMode: func() bool { return false }})
 	if err != nil {
 		t.Fatal(err)
 	}

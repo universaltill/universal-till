@@ -612,6 +612,10 @@ var CoreSettings = []Entry{
 	{Key: "settings-idle-lock", Icon: "lock", Class: ClassCommon, Href: "#settings-idle-lock", LabelKey: "settings.idle_lock.title", Order: 1800, Group: "settings.cat.staff.label"},
 	// ut-docs#3208: links to the Users (PINs) and Permissions pages.
 	{Key: "settings-staff-links", Icon: "users", Class: ClassCommon, Href: "#settings-staff-links", LabelKey: "settings.staff_links.title", Order: 1850, Group: "settings.cat.staff.label"},
+	// ut-docs#2758: sign-out of changed users on other tills (off by default). Common, not Advanced: an
+	// Advanced row outside the advanced category is tucked even for the "other"
+	// template (e2e template-matrix-6332 expects none tucked there).
+	{Key: "settings-user-sync", Icon: "sync", Class: ClassCommon, Href: "#settings-user-sync", LabelKey: "settings.user_sync.title", Order: 1860, Group: "settings.cat.staff.label"},
 	// ut-docs#7173: the two kiosk cards are one Kiosk section (the old ids stay as anchors inside it).
 	{Key: "settings-kiosk", Icon: "tablet", Class: ClassCommon, Href: "#settings-kiosk", LabelKey: "settings.tills_tree.kiosk", Order: 1900, Group: "settings.cat.devices.label"},
 	{Key: "settings-telemetry", Icon: "puzzle", Class: ClassAdvanced, Href: "#settings-telemetry", LabelKey: "settings.telemetry.title", Order: 2100, Group: "settings.cat.advanced.label"},
@@ -619,6 +623,9 @@ var CoreSettings = []Entry{
 	// ut-docs#3115: Shop name, first in My shop (the template declares it
 	// right before the Currency card).
 	{Key: "settings-store-name", Icon: "store", Class: ClassEssential, Href: "#settings-store-name", LabelKey: "settings.store_name.title", Order: 2150, Group: "settings.cat.shop.label"},
+	// ut-docs#7720 (ADR-0238): Shop details (town or city, contact details,
+	// the share tick), right after Shop name.
+	{Key: "settings-shop-details", Icon: "store", Class: ClassEssential, Href: "#settings-shop-details", LabelKey: "settings.shop_details.title", Order: 2160, Group: "settings.cat.shop.label"},
 	{Key: "settings-currency", Icon: "banknote", Class: ClassEssential, Href: "#settings-currency", LabelKey: "settings.currency.title", Order: 2200, Group: "settings.cat.shop.label"},
 	{Key: "settings-language", Icon: "globe", Class: ClassEssential, Href: "#settings-language", LabelKey: "settings.language.title", Order: 2300, Group: "settings.cat.shop.label"},
 	// ut-docs#3086: Languages shown to staff, right after the Language card.

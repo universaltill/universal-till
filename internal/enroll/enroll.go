@@ -45,6 +45,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -626,9 +627,11 @@ func registerLocked(ctx context.Context, cfg *config.Config, kv Settings, expect
 		if isReplica(ctx, kv) {
 			registerFn = func() error { return registerOnReplica(ctx, m, kv) }
 		} else if isAnonymousRegister(ctx) {
-			// ADR-0200 / #6559: the automatic register carries no shop name
-			// (owner-approved, legal R4); the cloud stores a blank name.
-			registerFn = func() error { return register(ctx, m, "", kv, expectStoreID) }
+			// ADR-0238 d1 (supersedes ADR-0200 s1): the automatic register
+			// carries the shop name too; registerSend leaves it out until
+			// checkin-notice-v3 was shown, or when the name is refused.
+			name := shopName(ctx, cfg, kv)
+			registerFn = func() error { return register(ctx, m, name, kv, expectStoreID) }
 		} else if name := shopName(ctx, cfg, kv); name != "" {
 			registerFn = func() error { return register(ctx, m, name, kv, expectStoreID) }
 		} else {
@@ -1144,6 +1147,21 @@ func shopName(ctx context.Context, cfg *config.Config, kv Settings) string {
 	return ""
 }
 
+// MaxTillNameRunes is the longest till name (ut-docs#396), the same limit the
+// Settings field, the wizard and the cloud's rename_till use.
+const MaxTillNameRunes = 60
+
+// CleanTillName is the till name a till sends to the cloud (ut-docs#7717):
+// config.NormalizePlaceName (no control, bidi-control or invisible format
+// characters; ZWNJ/ZWJ allowed) and at most MaxTillNameRunes runes, else "".
+func CleanTillName(name string) string {
+	n, err := config.NormalizePlaceName(name)
+	if err != nil || utf8.RuneCountInString(n) > MaxTillNameRunes {
+		return ""
+	}
+	return n
+}
+
 // countryCode normalises a stored country setting to an upper-case ISO
 // 3166-1 alpha-2 code, or "" when it is not exactly two ASCII letters A-Z.
 // It validates shape only; deciding which countries are served is the
@@ -1208,11 +1226,26 @@ func registerSend(ctx context.Context, m config.MarketplaceConfig, storeName str
 		"device_id": deviceID,
 		"version":   buildinfo.Version,
 	}
-	if !isAnonymousRegister(ctx) {
-		// The automatic register sends neither the shop name nor the till
-		// name (ADR-0200, legal R4); every operator-initiated one does.
-		fields["store_name"] = storeName
-		fields["device_name"] = DeviceName(ctx, kv)
+	// ADR-0238 d1/d4 (ut-docs#7717, legal #7716 H1: "no name leaves before
+	// v3 in ANY register"): every register, automatic or operator-initiated
+	// (Reconnect, Register as a new shop), carries the shop name and till name
+	// only after checkin-notice-v3 was shown on this till, and only values the
+	// till's own rules accept; a refused one is left out and the register goes
+	// on. Before v3 the cloud keeps (or creates) the store unnamed and the
+	// first check-in after the notice names it.
+	//
+	// ADR-0238 d5: "Send usage facts" off is the shop's objection, and the
+	// notice says a stopped till stops sending its names. The automatic and
+	// lazy registers never run while stopped; an operator-initiated one still
+	// does, without the names (a shop with an account gets them from the full
+	// report of its cloud features).
+	if NoticeShown(ctx, kv) && !Stopped(ctx, kv) {
+		if n, err := config.NormalizeStoreName(storeName); err == nil {
+			fields["store_name"] = n
+		}
+		if tn := CleanTillName(DeviceName(ctx, kv)); tn != "" {
+			fields["device_name"] = tn
+		}
 	}
 	if region != "" {
 		fields["region"] = region
@@ -1598,6 +1631,11 @@ func registerDevice(ctx context.Context, m config.MarketplaceConfig, deviceName 
 	deviceID := cur.DeviceID
 	mu.RUnlock()
 	tillID, _ := discovery.ReportedTillID(ctx, kv) // best-effort: "" on error
+	// ADR-0238 d4 (legal #7716 H1): no till name before checkin-notice-v3 on
+	// this register either; registerDeviceID then sends its "Till" fallback.
+	if !NoticeShown(ctx, kv) {
+		deviceName = ""
+	}
 	// A till registering its own device never gets a redeem code (the cloud
 	// only mints one for another device with no credential yet).
 	if _, err := registerDeviceID(ctx, m, deviceID, deviceName, buildinfo.Version, tillID, devicePlatform(), ""); err != nil {
@@ -1626,6 +1664,13 @@ func registerDevice(ctx context.Context, m config.MarketplaceConfig, deviceName 
 // another device that has no credential yet. An empty or undecodable body
 // means no code. The caller validates it; it is never logged here.
 func registerDeviceID(ctx context.Context, m config.MarketplaceConfig, deviceID, deviceName, version, tillID, platform, role string) (string, error) {
+	return registerDeviceIDOpts(ctx, m, deviceID, deviceName, version, tillID, platform, role, false)
+}
+
+// registerDeviceIDOpts is registerDeviceID; recover adds "recover": true so the
+// cloud mints a recover code for an existing device (ut-docs#7460). Without it
+// the request body is unchanged.
+func registerDeviceIDOpts(ctx context.Context, m config.MarketplaceConfig, deviceID, deviceName, version, tillID, platform, role string, recover bool) (string, error) {
 	storeID, token := m.StoreID, m.MerchantToken
 	if storeID == "" || token == "" {
 		return "", fmt.Errorf("no store identity yet")
@@ -1633,8 +1678,11 @@ func registerDeviceID(ctx context.Context, m config.MarketplaceConfig, deviceID,
 	if deviceName == "" {
 		deviceName = "Till"
 	}
-	body := map[string]string{
+	body := map[string]any{
 		"store_id": storeID, "device_id": deviceID, "device_name": deviceName, "version": version,
+	}
+	if recover {
+		body["recover"] = true
 	}
 	if tillID = strings.TrimSpace(tillID); tillID != "" {
 		body["till_id"] = tillID

@@ -686,6 +686,8 @@
     
     <script defer src="/public/sell-screen-watch.js?v=X"></script>
     
+    <script defer src="/public/delivery.js?v=X"></script>
+    
     <script defer src="/public/tour.js?v=X"></script>
     
     <script defer src="/public/android-update.js?v=X"></script>
@@ -709,6 +711,9 @@
     <div id="ut-page" hx-boost="true" hx-history-elt hx-history="false">
     
     <div id="notices-strip" class="notices-strip-mount" aria-live="polite" hx-preserve hx-swap="innerHTML" hx-get="/notices/strip" hx-trigger="load, every 30s, notices-changed from:body"></div>
+    
+    <div id="delivery-strip" class="delivery-strip-mount" hx-preserve hx-swap="innerHTML" hx-get="/ui/delivery/strip" hx-trigger="load"></div>
+    <div id="delivery-announce" class="visually-hidden" role="status" aria-live="polite" hx-preserve></div>
     <nav class="nav">
   
   <div class="logo">
@@ -781,6 +786,8 @@
     <div id="join-notice-status" class="join-notice-status" aria-live="polite"></div>
     
     <div id="shop-name-notice-mount" hx-get="/ui/shop-name-notice" hx-trigger="load, every 60s" hx-preserve></div>
+    
+    <div id="shop-details-notice-mount" hx-get="/ui/shop-details-notice" hx-trigger="load, every 300s" hx-preserve></div>
     
     <div id="replaced-banner-mount" hx-get="/ui/replaced-banner" hx-trigger="load, every 60s" hx-preserve></div>
     
@@ -1234,7 +1241,7 @@
           confirm: "Confirm update to v",
           downloading: "Downloading update…",
           uptodate: "Already up to date",
-          failed: "Update failed — see logs",
+          notFinished: "Update not finished — tap to retry",
           restarting: "Restarting…",
           installedReload: "Update installed — click to reload",
           restartPending: "Update installed — restart pending. Restart the till to finish"
@@ -1275,7 +1282,7 @@
                 return;
               }
               var failed = !!(res && res.error);
-              btn.textContent = failed ? T.failed : T.restarting;
+              btn.textContent = failed ? T.notFinished : T.restarting;
               
               
               
@@ -1288,6 +1295,7 @@
                   var pa = document.getElementById('pos-alert');
                   if (pa) {
                     pa.hidden = false;
+                    pa.dataset.sticky = '1';
                     var pt = pa.querySelector('.notice-text');
                     if (pt) pt.textContent = res.error;
                   }

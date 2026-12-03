@@ -27,5 +27,9 @@
     "/kitchen-stations": "advanced",
     "/bluetooth-devices": "advanced",
     "/open-orders": "advanced"
+  },
+  "items": {
+    "/modifiers": "advanced",
+    "/catalog/option-sets": "advanced"
   }
 }

@@ -45,6 +45,7 @@ func TestResolve_ZeroAmendmentsGroupsCoreSettingsByCategory(t *testing.T) {
 	)
 	want := []Row{
 		{Key: "settings-store-name", Icon: "store", Label: "Shop name", Group: shop, Cat: "shop"},
+		{Key: "settings-shop-details", Icon: "store", Label: "Shop details", Group: shop, Cat: "shop"},
 		{Key: "settings-currency", Icon: "banknote", Label: "Currency", Group: shop, Cat: "shop"},
 		{Key: "settings-language", Icon: "globe", Label: "Language", Group: shop, Cat: "shop"},
 		{Key: "settings-staff-languages", Icon: "languages", Label: "Languages shown to staff", Group: shop, Cat: "shop"},
@@ -59,6 +60,7 @@ func TestResolve_ZeroAmendmentsGroupsCoreSettingsByCategory(t *testing.T) {
 		{Key: "settings-privacy", Icon: "shield", Label: "Privacy", Group: staff, Cat: "staff"},
 		{Key: "settings-idle-lock", Icon: "lock", Label: "Auto-lock", Group: staff, Cat: "staff"},
 		{Key: "settings-staff-links", Icon: "users", Label: "Users and permissions", Group: staff, Cat: "staff"},
+		{Key: "settings-user-sync", Icon: "sync", Label: "Sign-out on user changes", Group: staff, Cat: "staff"},
 		{Key: "settings-tills-this", Icon: "monitor", Label: "This till", Group: devices, Cat: "devices"},
 		{Key: "settings-tills-shop", Icon: "sync", Label: "Shop and sync", Group: devices, Cat: "devices"},
 		{Key: "settings-tills-others", Icon: "network", Label: "Other tills", Group: devices, Cat: "devices"},

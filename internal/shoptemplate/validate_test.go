@@ -101,11 +101,9 @@ func TestLoadRejectsLegacyHideOfAFixedKey(t *testing.T) {
 	wantErrContains(t, err, "fixed")
 }
 
-func TestLoadRejectsDemotingRailAndItems(t *testing.T) {
-	for _, extra := range []string{`"rail":{"/orders":"advanced"}`, `"items":{"/catalog":"advanced"}`} {
-		err := loadErr(t, map[string]string{"retail": tmpl("retail", []string{"retail"}, extra)})
-		wantErrContains(t, err, "cannot be demoted")
-	}
+func TestLoadRejectsDemotingRail(t *testing.T) {
+	err := loadErr(t, map[string]string{"retail": tmpl("retail", []string{"retail"}, `"rail":{"/orders":"advanced"}`)})
+	wantErrContains(t, err, "cannot be demoted")
 }
 
 func TestLoadRejectsSuggestOutsideCapabilitySet(t *testing.T) {

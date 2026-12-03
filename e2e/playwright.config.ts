@@ -92,7 +92,14 @@ export const LAYOUT_ONLY_SPECS = /template-menu-service-legacy-6332\.spec\.ts$/;
 // local runs beside other sessions: UT_E2E_TEMPLATES_PORT (satellite = +1).
 export const TEMPLATES_ONLY_SPECS = /template-matrix(-flows|-ui)?-6332\.spec\.ts$/;
 export const TEMPLATES_SATELLITE_ONLY_SPECS = /template-satellite-6332\.spec\.ts$/;
+// ut-docs#7429 (ADR-0190 amendment 6): the Items row demotion ships dark
+// behind shop.items_demotion. Its spec needs a till with the switch ON
+// (seeded, never set by the product), so it gets its own server on
+// TEMPLATES_ITEMS_PORT; the two template tills above keep it off. Not
+// TEMPLATES_PORT + 2: that is 8108, the delivery till's port.
+export const TEMPLATES_ITEMS_ONLY_SPECS = /template-items-6332\.spec\.ts$/;
 export const TEMPLATES_PORT = Number(process.env.UT_E2E_TEMPLATES_PORT) || 8106;
+export const TEMPLATES_ITEMS_PORT = Number(process.env.UT_E2E_TEMPLATES_ITEMS_PORT) || 8109;
 
 // ut-docs#2169 / ADR-0092: the diagnostic-mode spec REGISTERS its till
 // against an in-process fake ut-cloud (run-till-diagnostics.sh points
@@ -150,10 +157,15 @@ export const CUTOUT_ONLY_SPECS = /photo-cutout-3127\.spec\.ts$/;
 // it gets its own server + project.
 export const NOTICES_ONLY_SPECS = /notices-5366\.spec\.ts$/;
 
+// ut-docs#6988 (Tester D1): the delivery board geometry spec needs a till with
+// delivery orders (run-till-delivery.sh, port 8108). Those show the delivery
+// strip on every screen of that till, so it gets its own server + project.
+export const DELIVERY_ONLY_SPECS = /delivery-board-geometry-6988\.spec\.ts$/;
+
 // Every spec set that needs its own till; the `default` project ignores all
 // of them (and playwright.webkit.config.ts reuses the list). Order is the
 // order the project used before it was extracted.
-export const EXCLUSIVE_SPECS = [AUTH_ONLY_SPECS, LAYOUT_ONLY_SPECS, TEMPLATES_ONLY_SPECS, TEMPLATES_SATELLITE_ONLY_SPECS, DIAGNOSTICS_ONLY_SPECS, RELEASE_NOTES_ONLY_SPECS, INCOMING_NOTES_ONLY_SPECS, CSP_ONLY_SPECS, CUTOUT_ONLY_SPECS, NOTICES_ONLY_SPECS];
+export const EXCLUSIVE_SPECS = [AUTH_ONLY_SPECS, LAYOUT_ONLY_SPECS, TEMPLATES_ONLY_SPECS, TEMPLATES_SATELLITE_ONLY_SPECS, TEMPLATES_ITEMS_ONLY_SPECS, DIAGNOSTICS_ONLY_SPECS, RELEASE_NOTES_ONLY_SPECS, INCOMING_NOTES_ONLY_SPECS, CSP_ONLY_SPECS, CUTOUT_ONLY_SPECS, NOTICES_ONLY_SPECS, DELIVERY_ONLY_SPECS];
 
 // ut-docs#2345: the `default` project's till is NOT in the `webServer`
 // list below. Its ~134 spec files run in parallel, and `internal/pos.Engine`
@@ -253,6 +265,14 @@ export default defineConfig<{}, WorkerOptions>({
     },
     {
       gracefulShutdown: TILL_SHUTDOWN,
+      command: `bash ./run-till-templates.sh ${TEMPLATES_ITEMS_PORT} retail`,
+      url: `http://127.0.0.1:${TEMPLATES_ITEMS_PORT}/healthz`,
+      env: { UT_E2E_ITEMS_DEMOTION: '1' },
+      timeout: 120_000,
+      reuseExistingServer: !process.env.CI,
+    },
+    {
+      gracefulShutdown: TILL_SHUTDOWN,
       command: 'bash ./run-till-diagnostics.sh',
       url: 'http://127.0.0.1:8095/healthz',
       timeout: 120_000,
@@ -290,6 +310,13 @@ export default defineConfig<{}, WorkerOptions>({
       gracefulShutdown: TILL_SHUTDOWN,
       command: 'bash ./run-till-notices.sh',
       url: 'http://127.0.0.1:8103/healthz',
+      timeout: 120_000,
+      reuseExistingServer: !process.env.CI,
+    },
+    {
+      gracefulShutdown: TILL_SHUTDOWN,
+      command: 'bash ./run-till-delivery.sh',
+      url: 'http://127.0.0.1:8108/healthz',
       timeout: 120_000,
       reuseExistingServer: !process.env.CI,
     },
@@ -347,6 +374,17 @@ export default defineConfig<{}, WorkerOptions>({
       workers: STATIC_SERVER_WORKERS,
       use: {
         baseURL: `http://127.0.0.1:${TEMPLATES_PORT + 1}`,
+        trace: 'retain-on-failure',
+        screenshot: 'only-on-failure',
+        launchOptions,
+      },
+    },
+    {
+      name: 'templates-items',
+      testMatch: TEMPLATES_ITEMS_ONLY_SPECS,
+      workers: STATIC_SERVER_WORKERS,
+      use: {
+        baseURL: `http://127.0.0.1:${TEMPLATES_ITEMS_PORT}`,
         trace: 'retain-on-failure',
         screenshot: 'only-on-failure',
         launchOptions,
@@ -413,6 +451,17 @@ export default defineConfig<{}, WorkerOptions>({
       workers: STATIC_SERVER_WORKERS,
       use: {
         baseURL: 'http://127.0.0.1:8103',
+        trace: 'retain-on-failure',
+        screenshot: 'only-on-failure',
+        launchOptions,
+      },
+    },
+    {
+      name: 'delivery',
+      testMatch: DELIVERY_ONLY_SPECS,
+      workers: STATIC_SERVER_WORKERS,
+      use: {
+        baseURL: 'http://127.0.0.1:8108',
         trace: 'retain-on-failure',
         screenshot: 'only-on-failure',
         launchOptions,

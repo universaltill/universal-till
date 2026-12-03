@@ -156,6 +156,15 @@ func writeDemoRefusal(w http.ResponseWriter, r *http.Request, status int) {
 // demoDeniedRoutes are refused in the demo whatever the allow-list says
 // (ADR-0113 §1.5). Exact mux patterns, grouped by why.
 var demoDeniedRoutes = map[string]bool{
+	// ut-docs#7720 (ADR-0238): the shop's contact details (a name, phone,
+	// email, address) are personal data a visitor must not type into a public
+	// demo till, whose card would also tell them "we keep these in our cloud"
+	// although a demo till never reports. The reminder is never shown in the
+	// demo (shopDetailsReminderDue), so its dismissal is not needed either.
+	"POST /api/settings/shop-details":                  true,
+	"POST /api/settings/shop-details/dismiss-reminder": true,
+	// ut-docs#2758: a staff sign-out policy switch, not part of the try-it demo.
+	"POST /api/settings/user-change-nudge": true,
 	// ut-docs#7452: clears the till-local catalogue-conflict tally; a demo till
 	// never uploads, so there is nothing to dismiss.
 	"POST /api/catalog-sync-chip/dismiss": true,
@@ -190,7 +199,12 @@ var demoDeniedRoutes = map[string]bool{
 	// has no platform connection; deny, GET included.
 	"GET /api/delivery/orders":               true,
 	"GET /api/delivery/summary":              true,
+	"GET /ui/delivery/board":                 true,
+	"POST /ui/delivery/orders/{id}/actions":  true,
+	"POST /ui/delivery/sound":                true,
 	"POST /api/delivery/orders/{id}/actions": true,
+	"POST /api/delivery/orders/{id}/reprint": true,
+	"POST /ui/delivery/orders/{id}/reprint":  true,
 	"GET /api/delivery/service":              true,
 	"POST /api/delivery/service":             true,
 	"GET /api/delivery/availability":         true,
@@ -551,8 +565,26 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/fiscal-register":                        true,
 	"POST /api/fiscal-register/locations/{id}/address": true,
 	"POST /api/fiscal-register/{id}/decommission":      true,
-	"POST /api/fiscal/signing-override":                true,
-	"POST /api/settings/retry-tse-provisioning":        true,
+	// ADR-0226 / ADR-0229 (ut-docs#7349): the hardware signing card, provider
+	// choice and wizard: never in the demo.
+	"POST /api/dev/tse-sim/{action}":            true, // dev build only (tsesim)
+	"GET /ui/settings/fiscal-provider":          true,
+	"POST /api/settings/fiscal-provider":        true,
+	"GET /ui/fiscal/device":                     true,
+	"POST /api/fiscal/device/check":             true,
+	"GET /ui/fiscal/device/setup":               true,
+	"POST /api/fiscal/device/setup/start":       true,
+	"POST /api/fiscal/device/setup/pin":         true,
+	"POST /api/fiscal/device/setup/confirm":     true,
+	"POST /api/fiscal/device/setup/cancel":      true,
+	"POST /api/fiscal/device/setup/resume":      true,
+	"GET /ui/fiscal/device/unblock":             true,
+	"POST /api/fiscal/device/unblock":           true,
+	"GET /ui/fiscal/device/export":              true,
+	"POST /api/fiscal/device/export":            true,
+	"GET /api/fiscal/device/export/{name}":      true,
+	"POST /api/fiscal/signing-override":         true,
+	"POST /api/settings/retry-tse-provisioning": true,
 	// Bluetooth device pairing.
 	"GET /api/bluetooth-devices":         true,
 	"GET /bluetooth-devices":             true,
@@ -662,6 +694,7 @@ var demoAllowedRoutes = map[string]bool{
 	"GET /ui/bugreport-chip":       true,
 	"GET /ui/cloud-auth-chip":      true,
 	"GET /ui/cloud-sync-chip":      true, // ut-docs#6977: local read, empty on a demo till
+	"GET /ui/delivery/strip":       true, // ut-docs#7486: local read, empty on a demo till (no delivery orders)
 	"GET /ui/tax-autoinstall-chip": true, // ADR-0172 §5; local settings read only
 	"GET /ui/move-pending-chip":    true, // ut-docs#5287: read-only chip, empty unless a move waits
 	"GET /ui/disk-space-chip":      true, // ut-docs#3121; local statfs only
@@ -681,6 +714,7 @@ var demoAllowedRoutes = map[string]bool{
 	"GET /ui/join-notice":                  true, // ut-docs#2721; always empty in the demo (no LAN browse)
 	"GET /ui/pairing-notice":               true,
 	"GET /ui/shop-name-notice":             true, // ut-docs#3114
+	"GET /ui/shop-details-notice":          true, // ut-docs#7720
 	"GET /ui/replaced-banner":              true, // ut-docs#5058: read-only banner, empty unless replaced
 	"GET /ui/move-approval-notice":         true, // ut-docs#5127: read-only banner, empty unless a move waits
 	"GET /ui/plugin-buttons":               true,

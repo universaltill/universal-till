@@ -70,24 +70,23 @@ func applyMacApp(ctx context.Context, appPath, version string, idle func() bool)
 	cleanupOnErr := func(e error) error { _ = os.RemoveAll(work); return e }
 
 	dmgPath := filepath.Join(work, dmgName)
-	if err := download(ctx, dmgURL, dmgPath); err != nil {
-		return cleanupOnErr(fmt.Errorf("download .dmg: %w", err))
-	}
 
-	// Integrity gate #1: verify the downloaded .dmg against the release's
-	// checksums.txt before ever mounting it — codesign below only proves
-	// internal signature consistency (a tampered ad-hoc-signed bundle still
-	// passes it), so this is the only check that catches a swapped-out
-	// download. Fail closed exactly like the archive path (selfupdate.go's
-	// Apply): every real release ships checksums.txt with the dmg's line
-	// appended by the macos-app release job, so a missing entry only ever
-	// means a broken or tampered release.
+	// Integrity gate #1: the .dmg's SHA-256 must be the one the verified
+	// checksums.txt lists, checked on the finished file before it is ever
+	// mounted — codesign below only proves internal signature consistency (a
+	// tampered ad-hoc-signed bundle still passes it), so this is the only
+	// check that catches a swapped-out download. Fail closed exactly like the
+	// archive path (selfupdate.go's Apply): every real release ships
+	// checksums.txt with the dmg's line appended by the macos-app release job,
+	// so a missing entry only ever means a broken or tampered release. The
+	// lookup runs before the download; downloadVerified resumes, retries and
+	// then checks the hash (ut-docs#7793).
 	want, err := checksums.lookup(dmgName)
 	if err != nil {
 		return cleanupOnErr(err)
 	}
-	if err := verifySHA256(dmgPath, want); err != nil {
-		return cleanupOnErr(err)
+	if err := downloadVerified(ctx, dmgURL, dmgPath, want); err != nil {
+		return cleanupOnErr(wrapDownload("download .dmg", err))
 	}
 
 	// Mount, copy the app out, detach.
@@ -96,13 +95,13 @@ func applyMacApp(ctx context.Context, appPath, version string, idle func() bool)
 		return cleanupOnErr(err)
 	}
 	if out, err := exec.CommandContext(ctx, "hdiutil", "attach", "-nobrowse", "-quiet", "-mountpoint", mnt, dmgPath).CombinedOutput(); err != nil {
-		return cleanupOnErr(fmt.Errorf("mount .dmg: %v: %s", err, strings.TrimSpace(string(out))))
+		return cleanupOnErr(installErr(fmt.Errorf("mount .dmg: %v: %s", err, strings.TrimSpace(string(out)))))
 	}
 	staged := filepath.Join(work, "Universal Till.app")
 	dittoErr := exec.CommandContext(ctx, "ditto", filepath.Join(mnt, "Universal Till.app"), staged).Run()
 	_ = exec.Command("hdiutil", "detach", "-quiet", "-force", mnt).Run()
 	if dittoErr != nil {
-		return cleanupOnErr(fmt.Errorf("copy app out of .dmg: %w", dittoErr))
+		return cleanupOnErr(installErr(fmt.Errorf("copy app out of .dmg: %w", dittoErr)))
 	}
 
 	// Integrity gate #2: the staged app must have a valid (ad-hoc) signature.
@@ -111,7 +110,7 @@ func applyMacApp(ctx context.Context, appPath, version string, idle func() bool)
 	// bundle would still pass it; the checksum gate is what actually catches
 	// a swapped-out download.
 	if out, err := exec.Command("codesign", "--verify", "--deep", "--strict", staged).CombinedOutput(); err != nil {
-		return cleanupOnErr(fmt.Errorf("downloaded app failed signature check: %v: %s", err, strings.TrimSpace(string(out))))
+		return cleanupOnErr(installErr(fmt.Errorf("downloaded app failed signature check: %v: %s", err, strings.TrimSpace(string(out)))))
 	}
 
 	// The helper quits and relaunches the app: hold it while a sale is open
@@ -129,7 +128,7 @@ func applyMacApp(ctx context.Context, appPath, version string, idle func() bool)
 	cmd := exec.Command("/bin/bash", helper, staged, appPath, logPath, work)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // survive our exit
 	if err := cmd.Start(); err != nil {
-		return cleanupOnErr(fmt.Errorf("launch updater: %w", err))
+		return cleanupOnErr(installErr(fmt.Errorf("launch updater: %w", err)))
 	}
 	_ = cmd.Process.Release()
 	log.Infof("[selfupdate] mac update to v%s staged; the app will restart", version)

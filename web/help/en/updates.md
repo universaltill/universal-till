@@ -26,6 +26,17 @@ The till checks for new versions and tells you when one is available; on most pl
 
 4. A till that runs a test build (a pre-release or nightly build) isn't offered releases from here, because a release can be older than the data the test build has already written, and installing it could stop the till opening its data. **Check now** says "This till runs a test build, so new releases aren't installed from here", the update chip stays hidden, and nightly automatic updates skip it. The till keeps working as it is. To move it to a release, install a newer build by hand.
 
+## If the download is slow or stops
+
+On a slow, unreliable or filtered connection, the till keeps trying by itself instead of giving up at the first problem. Selling is not affected while it does.
+
+1. For each part of the update (the update information, the safety check file, the update file) the till keeps retrying, waiting a little longer between tries. It gives up on that part only after about 10 minutes without any progress.
+2. A download that is interrupted continues where it stopped, so what has already arrived isn't downloaded again. A download that is slow but still moving is never cut off.
+3. Before anything is installed, the till checks the finished download against the update's signed safety check file. If it doesn't match, the update isn't installed.
+4. If the till gives up, a message at the top of the screen says which part failed and how many tries it made: "Couldn't read the update information", "Couldn't download the update's safety check file" or "Couldn't download the update". The button in the status bar then reads "Update not finished — tap to retry".
+5. The message also says when the till tries again. With automatic updates on, it tries again at the next nightly update, in the window it names. Otherwise (automatic updates off, an additional till, or a development build), tap the update button in the status bar to try again.
+6. If it keeps failing, check that this till can reach the internet and that the network doesn't block downloads from the update servers, then try again.
+
 <!-- /plan-purchase -->
 
 The Google Play and App Store versions of the app are updated by the store, not by the till: Settings → Software update shows "Updates for this app come from Google Play" (or "the App Store"), and the till has no update check or install button there. What's new, below, still works.

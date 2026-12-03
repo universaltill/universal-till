@@ -121,9 +121,7 @@ barcode.symbology.INTERNAL_PLU
 barcode.symbology.UPCA
 barcode.symbology.UPCE
 basket.col.item
-basket.col.price
 basket.col.qty
-basket.col.total
 basket.count_label
 basket.customer
 basket.discount
@@ -2737,7 +2735,6 @@ status.update_auto_blocked
 status.update_available
 status.update_confirm
 status.update_downloading
-status.update_failed
 status.update_installed_reload
 status.update_now
 status.update_restart_pending

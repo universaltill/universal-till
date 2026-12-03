@@ -8,10 +8,12 @@ import (
 	"time"
 
 	"github.com/universaltill/universal-till/internal/auth"
+	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/shopdetails"
 )
 
 // registerAuth wires the PIN login flow (docs: architecture/pos-auth.md):
@@ -348,6 +350,19 @@ func registerAuth(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			}
 			tillName = tn
 		}
+		// ut-docs#7717 (ADR-0238 d1): an optional town or city, the
+		// wizard's rule (config.NormalizePlaceName). Absent: unchanged (the
+		// name-shop gate asks a manager later); present but refused: the
+		// whole setup is refused, nothing saved.
+		city := ""
+		if _, sent := r.PostForm["city"]; sent {
+			c, err := config.NormalizePlaceName(r.PostFormValue("city"))
+			if err != nil {
+				renderLogin(w, r, cityErrKey(err), "")
+				return
+			}
+			city = c
+		}
 		hash, err := auth.HashPIN(pin)
 		if err != nil {
 			renderLogin(w, r, "auth.error.pin_format", "")
@@ -380,6 +395,13 @@ func registerAuth(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		if tillName != "" {
 			// settings-write:allow first boot runs before this till follows a main till (as setup_page.go)
 			if err := d.Settings.Set(r.Context(), "till.name", tillName); err != nil {
+				loginUnavailable(w, r, "", err)
+				return
+			}
+		}
+		if city != "" {
+			// settings-write:allow first boot runs before this till follows a main till (as setup_page.go)
+			if err := d.Settings.Set(r.Context(), shopdetails.KeyCity, city); err != nil {
 				loginUnavailable(w, r, "", err)
 				return
 			}
@@ -514,6 +536,7 @@ func registerAuth(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			return
 		}
 		_ = posRepo.InsertAudit(r.Context(), nil, u.ID, "user", u.ID, "pin_changed", nil, now, "")
+		d.NudgeUserChange(r.Context())
 		setSessionCookie(w, "", -1)
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 	})

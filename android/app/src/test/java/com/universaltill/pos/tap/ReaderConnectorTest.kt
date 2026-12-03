@@ -63,6 +63,55 @@ class ReaderConnectorTest {
     }
 }
 
+class ReaderConnectorDetailTest {
+    private class Cloud(var err: String? = null) : CloudApi {
+        override fun connectionToken(): String = "tok"
+        override fun onboardingStatus(): String {
+            err?.let { throw CloudException(it) }
+            return """{"onboarded":true,"charges_enabled":true,"location_id":"tml_1"}"""
+        }
+        override fun sessionCreate(amountMinor: Long, currency: String, key: String): String = "{}"
+    }
+
+    @Test fun sdkFailureSetsLastDetailStripeName() {
+        val c = ReaderConnector(Cloud()) { _, cb -> cb("TAP_TO_PAY_INSECURE_ENVIRONMENT") }
+        c.connect { }
+        assertEquals("stripe TAP_TO_PAY_INSECURE_ENVIRONMENT", c.lastDetail)
+    }
+
+    @Test fun cloudFailureSetsLastDetailRawCode() {
+        val c = ReaderConnector(Cloud("device_role_unconfirmed: the till is not the main till")) { _, cb -> cb(null) }
+        var r: String? = null
+        c.connect { r = it }
+        assertEquals("not_ready", r)
+        assertEquals("device_role_unconfirmed", c.lastDetail)
+    }
+
+    @Test fun successClearsLastDetail() {
+        val cloud = Cloud()
+        var fail = true
+        val c = ReaderConnector(cloud) { _, cb -> cb(if (fail) "NETWORK_ERROR" else null) }
+        c.connect { }
+        assertEquals("stripe NETWORK_ERROR", c.lastDetail)
+        fail = false
+        c.connect { }
+        assertNull(c.lastDetail)
+    }
+
+    @Test fun localReaderErrorTokenCarriesNoDetail() {
+        val c = ReaderConnector(Cloud()) { _, cb -> cb("reader_error") }
+        c.connect { }
+        assertNull(c.lastDetail)
+    }
+
+    @Test fun detailCodeKeepsOnlyCodeShapedText() {
+        assertEquals("stripe 2900", DetailCode.shaped("stripe 2900"))
+        assertNull(DetailCode.shaped("card 4242 declined: nope!"))
+        assertNull(DetailCode.shaped(""))
+        assertNull(DetailCode.shaped(null))
+    }
+}
+
 class CloudParsingTest {
     @Test fun connectionTokenFields() {
         assertEquals("s1", parseConnectionToken("""{"secret":"s1"}"""))

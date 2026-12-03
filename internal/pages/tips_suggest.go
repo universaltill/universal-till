@@ -84,12 +84,12 @@ func registerTipsSuggestAPI(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		if !canPerform(d, r, "worker_allocation") {
-			http.Error(w, "worker_allocation permission required", http.StatusForbidden)
+			common.LocalizedError(w, r, http.StatusForbidden, "reports.tips.payee_forbidden")
 			return
 		}
 		label := tipsSuggestLabel(r.FormValue("label"))
 		if label == "" {
-			http.Error(w, "label is required", http.StatusBadRequest)
+			common.LocalizedError(w, r, http.StatusBadRequest, "reports.tips.payee_name_invalid")
 			return
 		}
 		// users is a shop-wide table the main till owns (ADR-0115): a payee
@@ -121,7 +121,7 @@ func registerTipsSuggestAPI(mux *http.ServeMux, d *common.Deps) {
 	})
 	mux.HandleFunc("GET /api/reports/tips-suggestions", func(w http.ResponseWriter, r *http.Request) {
 		if !canPerform(d, r, "worker_allocation") {
-			http.Error(w, "worker_allocation permission required", http.StatusForbidden)
+			common.LocalizedError(w, r, http.StatusForbidden, "reports.tips.payee_forbidden")
 			return
 		}
 		from := strings.TrimSpace(r.URL.Query().Get("from"))
@@ -214,6 +214,8 @@ func payeeLabelError(w http.ResponseWriter, r *http.Request, err error, op strin
 	switch {
 	case errors.Is(err, data.ErrPayeeNameHeldByUser):
 		common.LocalizedError(w, r, http.StatusConflict, "reports.tips.payee_name_held")
+	case errors.Is(err, data.ErrPayeeKeyHeldByLogin):
+		common.LocalizedError(w, r, http.StatusConflict, "reports.tips.payee_key_held")
 	case errors.Is(err, data.ErrPayeeNameInvalid):
 		common.LocalizedError(w, r, http.StatusBadRequest, "reports.tips.payee_name_invalid")
 	default:

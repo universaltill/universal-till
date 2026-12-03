@@ -87,7 +87,7 @@ func TestSetupWizardRefusesInvalidCharStoreName(t *testing.T) {
 			rec := postForm(mux, "/api/setup", url.Values{
 				"pin": {"2468"}, "pin_confirm": {"2468"},
 				"country": {"GB"}, "currency": {"GBP"}, "tax_rate_pct": {"20"},
-				"store_name": {bad}, "till_name": {"Front counter"},
+				"store_name": {bad}, "till_name": {"Front counter"}, "city": {"Leeds"},
 			}, nil)
 			if rec.Code != http.StatusOK {
 				t.Fatalf("code=%d, want a 200 wizard re-render", rec.Code)

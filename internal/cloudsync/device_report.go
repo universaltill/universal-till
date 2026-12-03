@@ -40,6 +40,7 @@ func pushDeviceReportIfChanged(ctx context.Context, cfg *config.Config, settings
 	if _, err := pushSync(ctx, cfg, settings, req); err != nil {
 		return err
 	}
+	ackShopDetailsWithdrawal(ctx, settings, req)
 	checkinPlan{post: true, sum: sum}.done(cfg) // no version: records time + hash only
 	if hooks.ReportPosted != nil {
 		hooks.ReportPosted()

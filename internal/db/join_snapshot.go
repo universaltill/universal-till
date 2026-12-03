@@ -147,6 +147,11 @@ func RedactedJoinSnapshot(db *sql.DB, dbPath string) (string, func(), error) {
 		execErr = deleteSettingsPrefixes(cdb, []string{"restore."})
 	}
 	if execErr == nil {
+		// ut-docs#7598, ADR-0239: the joiner has this snapshot's data, so it
+		// has already seen the main till's journal epoch.
+		execErr = carryJournalEpochAsSeen(cdb)
+	}
+	if execErr == nil {
 		// ut-docs#6347: nor the main till's look (theme and its seeded marker).
 		execErr = DeletePerTillLook(cdb)
 	}
@@ -158,6 +163,22 @@ func RedactedJoinSnapshot(db *sql.DB, dbPath string) (string, func(), error) {
 		return "", nil, fmt.Errorf("redact tills in join snapshot: %w", execErr)
 	}
 	return copyPath, cleanup, nil
+}
+
+// carryJournalEpochAsSeen turns the main till's journal epoch into the
+// joiner's seen epoch (data.SeenJournalEpochKey) and drops the main till's own
+// epoch, cut and flag (data.JournalEpoch* keys, spelled out: this package
+// cannot import data). The main till's own seen epoch, from its days as an
+// additional till, goes too. Without this, a till joining soon after a main
+// restore would take the snapshot's join-time sales markers for a re-send.
+func carryJournalEpochAsSeen(cdb *sql.DB) error {
+	if _, err := cdb.Exec(`DELETE FROM settings WHERE key = 'sync.seen_journal_epoch'`); err != nil {
+		return fmt.Errorf("clear seen journal epoch: %w", err)
+	}
+	if _, err := cdb.Exec(`INSERT INTO settings (key, value) SELECT 'sync.seen_journal_epoch', value FROM settings WHERE key = 'sync.journal_epoch' AND TRIM(value) <> ''`); err != nil {
+		return fmt.Errorf("carry journal epoch as seen: %w", err)
+	}
+	return deleteSettingsPrefixes(cdb, []string{"sync.journal_epoch"})
 }
 
 // TillCloudIdentityPrefixes are the settings that make up ONE till's cloud
@@ -264,7 +285,9 @@ func SweepOrphanedJoinSnapshots(dbPath string) (int, error) {
 			continue
 		}
 		name := e.Name()
-		if ok, _ := filepath.Match("join-snapshot-*.db", name); !ok {
+		jm, _ := filepath.Match("join-snapshot-*.db", name)
+		wm, _ := filepath.Match(snapshotWIPPrefix+"*.db", name) // a backup copy whose notes were never blanked (crash)
+		if !jm && !wm {
 			continue
 		}
 		info, err := e.Info()

@@ -427,12 +427,14 @@ func TestBuildEODDoc_VATRateBandWideAmountsNotClipped(t *testing.T) {
 	// ut-docs#1004).
 	bandRow := ""
 	for _, l := range strings.Split(out, "\n") {
-		if strings.Contains(l, "£840,336.13") {
+		// The NET line also reads £840,336.13 since ut-docs#7774 (NET =
+		// gross - tax), so pick the line that carries the gross as well.
+		if strings.Contains(l, "£840,336.13") && strings.Contains(l, "£1,000,000.00") {
 			bandRow = l
 			break
 		}
 	}
-	if bandRow == "" || !strings.Contains(bandRow, "£1,000,000.00") {
+	if bandRow == "" {
 		t.Errorf("VAT band row lost its gross column: %q\n%s", bandRow, out)
 	}
 }

@@ -58,6 +58,9 @@ sealed class ConfirmOutcome {
  * on ONE thread (the adapter posts to main), so the flow has no locks.
  */
 interface Reader {
+    /** Code-shaped detail of the last failed [ensureConnected] (see DetailCode); null when none. */
+    val lastConnectDetail: String? get() = null
+
     /** null = connected, else a start-error or reason token. */
     fun ensureConnected(cb: (String?) -> Unit)
 
