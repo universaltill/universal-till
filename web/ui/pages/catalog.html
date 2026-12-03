@@ -493,6 +493,16 @@
             <!-- ut-docs#3133: the item's current picture (from icon-state's
                  thumbnail_url), or the photo just taken/chosen. -->
             <img id="image-current" class="item-image-current" alt="" hidden>
+            {{/* ut-docs#7101 (ADR-0218): the item's other pictures, read-only
+                 (the read-only viewer, item_gallery.html), filled by the script
+                 below when icon-state says the item has more than one. The
+                 pictures are added, ordered and removed on
+                 my.universaltill.com; the controls below still replace the
+                 primary only. */}}
+            <div id="item-gallery-panel" class="item-gallery-panel" data-testid="item-gallery-panel" hidden>
+              <div id="item-gallery-body"></div>
+              <p class="muted item-gallery-hint">{{ T "catalog.image.gallery_hint" }}</p>
+            </div>
             {{/* ut-docs#4839: "Remove background" for the uploaded photo the
                  item already has; shown by the script below only for a custom
                  photo with nothing pending (never for a built-in icon). */}}
@@ -1652,6 +1662,18 @@
     var pending = !!(imageFileInput.files && imageFileInput.files.length);
     existingCutoutBtn.hidden = !existingPhotoURL || pending;
   }
+  // ut-docs#7101: the read-only gallery under the current picture, only for an
+  // item with more than one (a lone picture is already the preview above).
+  var galleryPanel = document.getElementById('item-gallery-panel');
+  var galleryBody = document.getElementById('item-gallery-body');
+  function paintItemGallery(itemId, count) {
+    if (!galleryPanel || !galleryBody) return;
+    galleryBody.innerHTML = '';
+    galleryPanel.hidden = !(itemId && count > 1);
+    if (!galleryPanel.hidden && window.htmx) {
+      window.htmx.ajax('GET', '/ui/item-gallery?item=' + encodeURIComponent(itemId), { target: '#item-gallery-body', swap: 'innerHTML' });
+    }
+  }
   function showImagePreview(src) {
     if (pendingPreviewURL && pendingPreviewURL !== src) { URL.revokeObjectURL(pendingPreviewURL); pendingPreviewURL = null; }
     if (!imageCurrent) return;
@@ -2023,7 +2045,7 @@
     if (!preserveMsg && window.clearIconFilter) window.clearIconFilter('builtin-icon-grid');
     existingPhotoURL = '';
     paintExistingCutout();
-    if (!itemId) { setBuiltinIconTiles('', '', false, preserveMsg); clearPendingImage(); showImagePreview(''); return; }
+    if (!itemId) { setBuiltinIconTiles('', '', false, preserveMsg); clearPendingImage(); showImagePreview(''); paintItemGallery('', 0); return; }
     // ut-docs#3133 review: a response for an item the operator has since
     // left (an upload finishing late, out-of-order reads) must not paint
     // that item's picture or tiles under the current item's name.
@@ -2035,6 +2057,7 @@
         var d = (r && r.data) || {};
         setBuiltinIconTiles(d.selected_key || '', d.suggested_key || '', !!d.is_custom, preserveMsg, d.fallback_key || '');
         showImagePreview(d.thumbnail_url || '');
+        paintItemGallery(itemId, d.gallery_count || 0);
         existingPhotoURL = d.is_custom && d.thumbnail_url ? d.thumbnail_url : '';
         paintExistingCutout();
       })
@@ -2044,6 +2067,7 @@
         if (!stillCurrent()) return;
         setBuiltinIconTiles('', '', false, preserveMsg);
         showImagePreview('');
+        paintItemGallery('', 0);
         existingPhotoURL = '';
         paintExistingCutout();
       });

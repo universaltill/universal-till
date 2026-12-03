@@ -585,6 +585,7 @@ func cloudSetCatalogImage(ctx context.Context, d *common.Deps, img cloudsync.Cat
 			if err == nil { // the gallery goes with the picture (ADR-0218)
 				err = repo.ReplaceItemGallery(ctx, img.ID, nil)
 				removeGalleryFiles(img.ID, "g-", nil)
+				finishGallery(ctx, repo, img.ID, galleryScope(img.ID, ""), nil)
 			}
 		} else {
 			err = clearCategoryPicture(ctx, repo, img.ID)

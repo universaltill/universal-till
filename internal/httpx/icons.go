@@ -238,6 +238,12 @@ var railIcons = map[string]string{
 	// "chevron-down" already in this set.
 	"chevron-left":  `<path d="m15 18-6-6 6-6"/>`,
 	"chevron-right": `<path d="m9 18 6-6-6-6"/>`,
+	// ut-docs#7101: the picture gallery viewer's Previous / Next
+	// (item_gallery.html) render this pair, mirrored under RTL by the
+	// viewer's own .ig-glyph rule, its "Open larger" is Lucide's
+	// "maximize" and the status chip's glyph Lucide's "image", unmodified.
+	"image":    `<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>`,
+	"maximize": `<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>`,
 	// Restore defaults (ut-docs#2187) — /country-settings' record-dialog
 	// destructive slot, the builtin-country branch of
 	// countrysettings.reset ("Restore defaults"). "trash-2" (never-erase,

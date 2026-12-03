@@ -33,7 +33,7 @@ func NewCatalogTestDB(t *testing.T) *sql.DB {
 		`CREATE TABLE item_variants (id TEXT PRIMARY KEY, item_id TEXT NOT NULL, sku TEXT UNIQUE, name TEXT NOT NULL, price INTEGER NOT NULL, cost_price INTEGER, is_active INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL DEFAULT '', retired_with_item INTEGER NOT NULL DEFAULT 0);`,
 		`CREATE TABLE item_barcodes (barcode TEXT PRIMARY KEY, item_id TEXT NOT NULL, barcode_type TEXT, is_primary INTEGER NOT NULL DEFAULT 0);`,
 		`CREATE TABLE variant_barcodes (barcode TEXT PRIMARY KEY, variant_id TEXT NOT NULL, barcode_type TEXT, is_primary INTEGER NOT NULL DEFAULT 0);`,
-		`CREATE TABLE item_images (id TEXT PRIMARY KEY, item_id TEXT NOT NULL, path TEXT NOT NULL, role TEXT DEFAULT 'thumbnail', sort_order INTEGER NOT NULL DEFAULT 0);`,
+		`CREATE TABLE item_images (id TEXT PRIMARY KEY, item_id TEXT NOT NULL, path TEXT NOT NULL, role TEXT DEFAULT 'thumbnail', sort_order INTEGER NOT NULL DEFAULT 0, alt TEXT NOT NULL DEFAULT '', variant_id TEXT NOT NULL DEFAULT '');`, // alt/variant_id: migration 119 (ut-docs#7101)
 		// Mirrors migration 016 (ux_item_images_thumbnail_once, ut-docs#1871):
 		// SetItemThumbnail/EnsureDefaultThumbnail's ON CONFLICT(item_id, role)
 		// upserts need this constraint to actually exist, or SQLite rejects
