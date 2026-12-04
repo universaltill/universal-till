@@ -6931,6 +6931,13 @@ fieldset[data-main-till-lock]:disabled :is(input, textarea, select) { opacity: .
 .bugreport-send { display: flex; align-items: flex-start; gap: .6rem; }
 .bugreport-send textarea { flex: 1 1 auto; min-inline-size: 0; }
 .bugreport-send .btn { flex: 0 0 auto; }
+/* ut-docs#7815: optional contact email, swapped in below the status line
+   (#ir-contact). 16px so iOS does not zoom on focus; logical margins only. */
+.bugreport-contact { margin-block-start: .5rem; }
+.bugreport-contact label { display: block; font-weight: 600; margin-block-end: .2rem; }
+.bugreport-contact input { inline-size: 100%; min-block-size: 44px; font-size: 1rem; box-sizing: border-box; }
+.bugreport-contact input[aria-invalid="true"] { border: 1px solid var(--danger); }
+.bugreport-contact p { margin-block: .25rem 0; }
 /* The two optional recorders share a row instead of stacking, halving what
    the operator has to scroll past to reach them. Collapses to one column
    where the panel itself is near its narrow floor. */
@@ -6993,6 +7000,7 @@ fieldset[data-main-till-lock]:disabled :is(input, textarea, select) { opacity: .
   .bugreport-panel > .set-gap-s { margin-block-start: .75rem; }
   .bugreport-send { flex-direction: column; align-items: stretch; }
   .bugreport-send textarea { min-block-size: 6rem; }
+  .bugreport-contact input { min-block-size: 48px; }
   .bugreport-panel .btn:not(.bugreport-discard) { inline-size: 100%; min-block-size: 48px; justify-content: center; }
   .bugreport-thumb { inline-size: 5.5rem; block-size: 5.5rem; }
   .bugreport-thumb-remove { inline-size: 2.75rem; block-size: 2.75rem; font-size: .9rem;

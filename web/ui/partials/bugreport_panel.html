@@ -54,6 +54,11 @@
     </div>
     <!-- Empty inline span costs no line box until a message lands in it. -->
     <div><span id="ir-status" aria-live="polite" class="muted"></span></div>
+    <!-- ut-docs#7815: optional contact email, prefilled with the shop email.
+         Loaded once, the first time the panel opens (initCapture fires
+         ut-bugreport-open), so it costs no request per page view and sits
+         below Send: a late or failed load never moves the button. -->
+    <div id="ir-contact" hx-get="/ui/bugreport-contact" hx-trigger="ut-bugreport-open once from:body"></div>
   </div>
 
   <!-- Optional extras: two columns so the pair costs one block of height
@@ -131,7 +136,8 @@
     discardKeep: "{{ T "issuereport.discard_keep" }}",
     saving: "{{ T "issuereport.saving" }}",
     saved: "{{ T "issuereport.saved" }}",
-    saveError: "{{ T "issuereport.save_error" }}"
+    saveError: "{{ T "issuereport.save_error" }}",
+    contactInvalid: "{{ T "issuereport.contact_email_invalid" }}"
   };
 
   // Lazy init (ut-docs#346): the MediaRecorder wiring below runs once, the
@@ -144,6 +150,52 @@
 
     var noteEl = document.getElementById('ir-note');
     var statusEl = document.getElementById('ir-status');
+
+    // ut-docs#7815: contact-email field (swapped in below #ir-status on the
+    // first open). Looked up at call time: it does not exist until htmx has
+    // swapped it in, and a failed load simply leaves it absent.
+    var contactBox = document.getElementById('ir-contact');
+    function contactEl() { return document.getElementById('ir-contact-email'); }
+    function contactErrEl() { return document.getElementById('ir-contact-error'); }
+    function clearContactError() {
+      var ce = contactEl(), er = contactErrEl();
+      if (ce) { ce.removeAttribute('aria-invalid'); ce.setAttribute('aria-describedby', 'ir-contact-hint'); }
+      if (er) { er.hidden = true; er.textContent = ''; }
+    }
+    function showContactError() {
+      var ce = contactEl(), er = contactErrEl();
+      if (!ce || !er) return;
+      er.textContent = T.contactInvalid;
+      er.hidden = false;
+      ce.setAttribute('aria-invalid', 'true');
+      ce.setAttribute('aria-describedby', 'ir-contact-hint ir-contact-error');
+      ce.focus();
+      // The panel is short and scrolls: bring the message itself into view
+      // (focus() only scrolls the input), nearest so nothing jumps if visible.
+      if (er.scrollIntoView) er.scrollIntoView({ block: 'nearest' });
+    }
+    // Fire the one-shot load of the field. Deferred to window load so htmx
+    // has bound the placeholder's listener even when a restored draft opens
+    // the panel during page start-up.
+    function loadContactField() {
+      document.body.dispatchEvent(new CustomEvent('ut-bugreport-open'));
+    }
+    if (document.readyState === 'complete') loadContactField();
+    else window.addEventListener('load', loadContactField);
+    if (contactBox) {
+      // An address the operator typed (or cleared) earlier in this session
+      // wins over the server prefill, so clearing it and navigating does
+      // not silently bring the prefill back.
+      contactBox.addEventListener('htmx:afterSwap', function () {
+        var ce = contactEl(), m = draft && draft.meta();
+        if (ce && m && typeof m.contact_email === 'string') ce.value = m.contact_email;
+      });
+      contactBox.addEventListener('input', function (e) {
+        if (!e.target || e.target.id !== 'ir-contact-email') return;
+        clearContactError();
+        if (draft) draft.set({ contact_email: e.target.value });
+      });
+    }
 
     var VOICE_MAX_MS = 120000; // 2 min, matches spec 012's client-side cap
     var SCREEN_MAX_MS = 60000; // 60s
@@ -395,7 +447,12 @@
       if (voiceURL) { URL.revokeObjectURL(voiceURL); voiceURL = null; }
       if (screenURL) { URL.revokeObjectURL(screenURL); screenURL = null; }
       syncScreenshotCap();
-      if (draft) { draft.clearBlobs(); draft.set({ note: '' }); }
+      // The contact email goes back to the server prefill (the input's
+      // default value), and the stored override is dropped.
+      var ceReset = contactEl();
+      if (ceReset) ceReset.value = ceReset.defaultValue;
+      clearContactError();
+      if (draft) { draft.clearBlobs(); draft.set({ note: '', contact_email: undefined }); }
     }
 
     // ut-docs#2342: restore what the previous document left in the draft
@@ -600,24 +657,42 @@
         statusEl.textContent = T.descriptionRequired;
         return;
       }
+      // Optional contact email (ut-docs#7815): blank sends no part; a
+      // non-blank invalid address stops here with the draft intact.
+      var ce = contactEl(), email = ce ? ce.value.trim() : '';
+      clearContactError();
+      if (email && !ce.checkValidity()) {
+        statusEl.textContent = T.saveError;
+        showContactError();
+        return;
+      }
       saveBtn.disabled = true;
       statusEl.textContent = T.saving;
       var fd = new FormData();
       fd.append('note', note);
+      if (email) fd.append('contact_email', email);
       if (voiceBlob) fd.append('audio', voiceBlob, /^audio\/mp4/.test(voiceBlob.type) ? 'audio.m4a' : 'audio.webm');
       if (screenBlob) fd.append('video', screenBlob, 'video.webm');
       screenshots.forEach(function (s, i) {
         fd.append('image', s.blob, 'image-' + i + '.png');
       });
       fetch('/api/issue-reports', { method: 'POST', body: fd })
-        .then(function (r) { if (!r.ok) throw new Error('save failed'); return r.json(); })
+        .then(function (r) {
+          if (!r.ok) {
+            var e = new Error('save failed');
+            e.contactInvalid = r.status === 400 && r.headers.get('X-UT-Field') === 'contact_email';
+            throw e;
+          }
+          return r.json();
+        })
         .then(function () {
           resetDraft(); // ut-docs#2342: sent = gone; the panel stays open
           statusEl.textContent = T.saved;
           saveBtn.disabled = false;
         })
-        .catch(function () {
+        .catch(function (err) {
           statusEl.textContent = T.saveError;
+          if (err && err.contactInvalid) showContactError();
           saveBtn.disabled = false;
         });
     });

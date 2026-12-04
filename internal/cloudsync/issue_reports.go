@@ -357,6 +357,11 @@ func uploadIssueReport(ctx context.Context, cfg *config.Config, b issuereport.Bu
 	if b.Meta.AppVersion != "" {
 		_ = w.WriteField("app_version", b.Meta.AppVersion)
 	}
+	// Operator-given optional contact email (ut-docs#7815): omitted when
+	// none was given, so an old cloud and a report without one see no part.
+	if b.Meta.ContactEmail != "" {
+		_ = w.WriteField("contact_email", b.Meta.ContactEmail)
+	}
 	_ = w.WriteField("created_at", b.Meta.CreatedAt.Format("2006-01-02T15:04:05.000000000Z07:00"))
 	if b.AudioPath != "" {
 		// audio.webm or audio.m4a (iOS MP4, ut-docs#3416) — the stored

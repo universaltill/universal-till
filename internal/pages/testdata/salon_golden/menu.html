@@ -1457,6 +1457,8 @@
     </div>
     
     <div><span id="ir-status" aria-live="polite" class="muted"></span></div>
+    
+    <div id="ir-contact" hx-get="/ui/bugreport-contact" hx-trigger="ut-bugreport-open once from:body"></div>
   </div>
 
   
@@ -1515,7 +1517,8 @@
     discardKeep: "Keep report",
     saving: "Saving…",
     saved: "Saved. It will upload automatically once this shop is online.",
-    saveError: "Couldn\u0027t save the report — try again."
+    saveError: "Couldn\u0027t save the report — try again.",
+    contactInvalid: "Check the email address, for example name@example.com, or leave it empty."
   };
 
   
@@ -1528,6 +1531,52 @@
 
     var noteEl = document.getElementById('ir-note');
     var statusEl = document.getElementById('ir-status');
+
+    
+    
+    
+    var contactBox = document.getElementById('ir-contact');
+    function contactEl() { return document.getElementById('ir-contact-email'); }
+    function contactErrEl() { return document.getElementById('ir-contact-error'); }
+    function clearContactError() {
+      var ce = contactEl(), er = contactErrEl();
+      if (ce) { ce.removeAttribute('aria-invalid'); ce.setAttribute('aria-describedby', 'ir-contact-hint'); }
+      if (er) { er.hidden = true; er.textContent = ''; }
+    }
+    function showContactError() {
+      var ce = contactEl(), er = contactErrEl();
+      if (!ce || !er) return;
+      er.textContent = T.contactInvalid;
+      er.hidden = false;
+      ce.setAttribute('aria-invalid', 'true');
+      ce.setAttribute('aria-describedby', 'ir-contact-hint ir-contact-error');
+      ce.focus();
+      
+      
+      if (er.scrollIntoView) er.scrollIntoView({ block: 'nearest' });
+    }
+    
+    
+    
+    function loadContactField() {
+      document.body.dispatchEvent(new CustomEvent('ut-bugreport-open'));
+    }
+    if (document.readyState === 'complete') loadContactField();
+    else window.addEventListener('load', loadContactField);
+    if (contactBox) {
+      
+      
+      
+      contactBox.addEventListener('htmx:afterSwap', function () {
+        var ce = contactEl(), m = draft && draft.meta();
+        if (ce && m && typeof m.contact_email === 'string') ce.value = m.contact_email;
+      });
+      contactBox.addEventListener('input', function (e) {
+        if (!e.target || e.target.id !== 'ir-contact-email') return;
+        clearContactError();
+        if (draft) draft.set({ contact_email: e.target.value });
+      });
+    }
 
     var VOICE_MAX_MS = 120000; 
     var SCREEN_MAX_MS = 60000; 
@@ -1779,7 +1828,12 @@
       if (voiceURL) { URL.revokeObjectURL(voiceURL); voiceURL = null; }
       if (screenURL) { URL.revokeObjectURL(screenURL); screenURL = null; }
       syncScreenshotCap();
-      if (draft) { draft.clearBlobs(); draft.set({ note: '' }); }
+      
+      
+      var ceReset = contactEl();
+      if (ceReset) ceReset.value = ceReset.defaultValue;
+      clearContactError();
+      if (draft) { draft.clearBlobs(); draft.set({ note: '', contact_email: undefined }); }
     }
 
     
@@ -1984,24 +2038,42 @@
         statusEl.textContent = T.descriptionRequired;
         return;
       }
+      
+      
+      var ce = contactEl(), email = ce ? ce.value.trim() : '';
+      clearContactError();
+      if (email && !ce.checkValidity()) {
+        statusEl.textContent = T.saveError;
+        showContactError();
+        return;
+      }
       saveBtn.disabled = true;
       statusEl.textContent = T.saving;
       var fd = new FormData();
       fd.append('note', note);
+      if (email) fd.append('contact_email', email);
       if (voiceBlob) fd.append('audio', voiceBlob, /^audio\/mp4/.test(voiceBlob.type) ? 'audio.m4a' : 'audio.webm');
       if (screenBlob) fd.append('video', screenBlob, 'video.webm');
       screenshots.forEach(function (s, i) {
         fd.append('image', s.blob, 'image-' + i + '.png');
       });
       fetch('/api/issue-reports', { method: 'POST', body: fd })
-        .then(function (r) { if (!r.ok) throw new Error('save failed'); return r.json(); })
+        .then(function (r) {
+          if (!r.ok) {
+            var e = new Error('save failed');
+            e.contactInvalid = r.status === 400 && r.headers.get('X-UT-Field') === 'contact_email';
+            throw e;
+          }
+          return r.json();
+        })
         .then(function () {
           resetDraft(); 
           statusEl.textContent = T.saved;
           saveBtn.disabled = false;
         })
-        .catch(function () {
+        .catch(function (err) {
           statusEl.textContent = T.saveError;
+          if (err && err.contactInvalid) showContactError();
           saveBtn.disabled = false;
         });
     });

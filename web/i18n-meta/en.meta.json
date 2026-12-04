@@ -2630,5 +2630,8 @@
   "settings.diagnostics.gallery_up_to_date": {"description": "Settings, Diagnostics, Pictures: nothing is waiting to download and nothing failed.", "review": "standard"},
   "elevation.summary.shop_details": {"description": "Manager PIN prompt summary when a cashier saves the Settings Shop details card.", "review": "standard"},
   "shop_details_notice.title": {"description": "The one dismissible reminder banner (managers, not on the sale screen) asking for the optional contact details.", "review": "standard"},
-  "shop_details_notice.cta": {"description": "Link in the reminder banner to Settings > Shop details.", "review": "standard", "max_length": 24}
+  "shop_details_notice.cta": {"description": "Link in the reminder banner to Settings > Shop details.", "review": "standard", "max_length": 24},
+  "issuereport.contact_email_hint": {"description": "Privacy line under the optional email field of the bug-report panel: why the address is asked for, that it is kept only with the report, never used for marketing, and deleted when the shop's cloud data is deleted. Legal record ut-docs legal-reviews/2026-12-03-bug-report-contact-email-7815.md.", "review": "legal", "max_length": 200},
+  "issuereport.contact_email_invalid": {"description": "Inline error under the bug-report email field when the address is not valid; says how to fix it or skip the field.", "review": "standard", "max_length": 100},
+  "issuereport.contact_email_label": {"description": "Label of the optional email field in the bug-report panel; the field is prefilled with the shop email.", "review": "standard", "max_length": 40}
 }
