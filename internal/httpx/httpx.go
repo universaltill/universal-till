@@ -91,6 +91,8 @@ var baseFuncs = template.FuncMap{
 	"windowtoggle": func() bool { return false },
 	// ut-docs#6154: request-bound by withHelpHref / WithBrowserPrint; false elsewhere.
 	"browserprintoff": func() bool { return false },
+	// ut-docs#7831: request-bound by withHelpHref; the signed-out marker elsewhere.
+	"operatormarker": func() string { return operatorAnon },
 	// ut-docs#7449: the extended zoom switch; process-wide, see InitZoomExtended.
 	"zoomext": func() bool { return zoomExtended.Load() },
 	// runelen: a field's `size` attribute must track how many CHARACTERS
@@ -401,6 +403,9 @@ func withHelpHref(funcs template.FuncMap, r *http.Request) template.FuncMap {
 	// receipt's no-printer affordance.
 	browserPrintOff := BrowserPrintOff(r)
 	out["browserprintoff"] = func() bool { return browserPrintOff }
+	// ut-docs#7831: base.html's <body data-ut-operator>.
+	operator := OperatorMarker(r)
+	out["operatormarker"] = func() string { return operator }
 	return withTranslateMode(out, r)
 }
 

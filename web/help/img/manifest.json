@@ -27,7 +27,7 @@
       "tr": "dd0d7bf36f8550b36beb76d6b2525a4cc7c6e93b77aa1bc646f4f0b7f43412f7"
     },
     "bug-reporting": {
-      "en": "2fbbd7a0456df7c8a3711779be55596220a6e9fb9d12ee93a1ed355a55c7932b",
+      "en": "87316f732627e6e9908edbdb38acbf1014f91cae864b58d118dc9c40919deb42",
       "fa": "eca733faa6162fa6382e9238b92265249ac1d1b12faa1e089639a795da1d3f41",
       "ar": "03f872c82c6ce59338df9c97d36acc0755c7938381f45d696bc2bde9a70bd2e5",
       "tr": "1146c040ad465adabfd68bb411d1d4493e95843926fa4ef451f858409f2af2aa"
@@ -1611,7 +1611,7 @@
       "sha256": "5871215cb4fb3b47743d19ceeefeda595e04ba8d7b8bcda55694bd9881c592d4"
     },
     "web/public/bugreport-draft.js": {
-      "sha256": "f8fb9011320dc7acf0c76fe708e2927b75585f97a823eb39f0733d8cf127a443"
+      "sha256": "e6599d9c88bba9aee5053ae534bb80e87807a590e1b7afc0ae50805c03a8fe73"
     },
     "web/public/card-reader-picker.js": {
       "sha256": "ee1323d81b30f10a3ce8980b911fea95590431df6d8ffb0a6898fe489f83832d"
@@ -1758,7 +1758,7 @@
       "sha256": "d285b1538e9b0808756b7c3be69e7b7fc79d11341b330ddbcc7dcf1c57765289"
     },
     "web/ui/layouts/base.html": {
-      "sha256": "7ed8ce594c65c855db4e154077e1d5bef7425482ff904d4e16729cd1e7e00bf4"
+      "sha256": "1bdb4d485a21f3597890fa76d0bace9ab8538e1fe399a364afc5166c6cdb0692"
     },
     "web/ui/pages/about.html": {
       "sha256": "445d92b016b4043f1b32eefeca34d9c677b28108662407afc2c90ac3ddac81e2"
