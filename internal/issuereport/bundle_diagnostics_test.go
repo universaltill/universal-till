@@ -59,7 +59,7 @@ func TestSaveAttachesDiagnosticSnapshotWhenActive(t *testing.T) {
 	withDiagnosticsSession(t, true)
 	diagnostics.Emit(diagnostics.Gap{DroppedCount: 3})
 
-	id, err := SaveReport(SaveInput{Note: "printer jammed", Locale: "en", Audio: nil, Video: nil, Images: nil})
+	id, err := SaveReport(SaveInput{Note: "printer jammed", Locale: "en", Video: nil, Images: nil})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestSaveAttachesDiagnosticSnapshotWhenActive(t *testing.T) {
 func TestSaveOmitsDiagnosticSnapshotWhenInactive(t *testing.T) {
 	withTempPendingDir(t)
 	withDiagnosticsSession(t, false)
-	id, err := SaveReport(SaveInput{Note: "printer jammed", Locale: "en", Audio: nil, Video: nil, Images: nil})
+	id, err := SaveReport(SaveInput{Note: "printer jammed", Locale: "en", Video: nil, Images: nil})
 	if err != nil {
 		t.Fatal(err)
 	}

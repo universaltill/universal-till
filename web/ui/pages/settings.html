@@ -2658,7 +2658,7 @@
       </label>
       {{ end }}
     </div>
-    <p class="muted" aria-live="polite" data-testid="shop-details-status">{{ if .sharedSince }}{{ printf (T "settings.shop_details.status_shared") (datetime .sharedSince) }}{{ else }}{{ T .status }}{{ end }}</p>
+    <p class="muted" aria-live="polite" data-testid="shop-details-status" data-status="{{ .status }}">{{ if .statusAt }}{{ printf (T .status) (datetime .statusAt) }}{{ else }}{{ T .status }}{{ end }}</p>
     {{ if .stopped }}<p class="muted" data-testid="shop-details-stopped">{{ T "settings.shop_details.status_stopped" }}</p>{{ end }}
     <p class="muted">{{ T "settings.shop_details.remove_hint" }}</p>
     <details class="set-gap-s" open><summary>{{ T "registration.notice.v3.title" }}</summary>{{ template "checkin_notice.html" }}</details>

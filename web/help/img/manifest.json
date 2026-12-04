@@ -27,10 +27,10 @@
       "tr": "dd0d7bf36f8550b36beb76d6b2525a4cc7c6e93b77aa1bc646f4f0b7f43412f7"
     },
     "bug-reporting": {
-      "en": "95b216ed1b967538d6f91cb1c8275261cfd1f71692c8ffd20f48ef7c553f155f",
-      "fa": "47b7d1af2bc6ad8962f9fcdb9f1d086211b69b0bf9279d79ead80048d423751a",
-      "ar": "d497fa73ef0ae1054008eff8b29c5cf34462701a37db27ba297fa28a29d9af74",
-      "tr": "2f6fbc07f6741833179091fbfb5933d9720760612edd5e0b723fde0d96fa5f86"
+      "en": "2fbbd7a0456df7c8a3711779be55596220a6e9fb9d12ee93a1ed355a55c7932b",
+      "fa": "eca733faa6162fa6382e9238b92265249ac1d1b12faa1e089639a795da1d3f41",
+      "ar": "03f872c82c6ce59338df9c97d36acc0755c7938381f45d696bc2bde9a70bd2e5",
+      "tr": "1146c040ad465adabfd68bb411d1d4493e95843926fa4ef451f858409f2af2aa"
     },
     "card-readers": {
       "en": "ce7298c2bb4c02a7c62a5dfdfb514c029d33df489c1a780c115a546341fb52ba",
@@ -147,7 +147,7 @@
       "tr": "a8970db9b05565981333c317aee3e5129128f35541a3756e6af75af81d7c2014"
     },
     "my-reports": {
-      "en": "08cbe04473663a67580e831c06f7aa2206c35942f4766b22cdf1e50efb643995",
+      "en": "bdfb7f075f0ecd43ffbef0af2175ab36e6756f6965a102538641a8bfd59cff7b",
       "fa": "42e55bd10c5ef2b60f33c0be9cbc24b9f0c11fe7ebfc6caa6bb2ebf54204da6d",
       "ar": "b3a02236258716a9c0168d90e1f423e4ccdb3f632f15bb2e3a8ecd9b7dab6619",
       "tr": "650716c9d06d29547b9c8814d9f978bf0178f34940e748cf8b855c93d4c45869"
@@ -624,7 +624,7 @@
       "sha256": "cac0c06bb148b94084d9455b9dda8ca7dbbd341fb7abba451b4f9a6099b4d826"
     },
     "internal/pages/issue_report_page.go": {
-      "sha256": "a1af2d663656c827ce3fd0a79959e23dbf252d8550ba31df7e12f24ed38836f4"
+      "sha256": "01fea8ef9e3de5ae591e4704aea55d7076f07c7c004df2fcaa0fd059bb8ef602"
     },
     "internal/pages/itemsnav/itemsnav.go": {
       "sha256": "c9d11f8fe1462e1dbb1d94c6de1bf4609560c0e1fe6bff6b01bb96c8bdb768d9"
@@ -666,7 +666,7 @@
       "sha256": "eb104d5a4fe8d8ada77cc68c6f5e668883f14a9ba141e7d1b8dd39071a59c378"
     },
     "internal/pages/my_reports_page.go": {
-      "sha256": "ef3e314992b1ba9048ca79501eb40b4da60bcb0d972e0d3a3a0c665e666f597e"
+      "sha256": "27bd4259852cbafb98b0717d25a019b76e7e882a6025b3f46ab682937c05246e"
     },
     "internal/pages/notices_page.go": {
       "sha256": "d81dc5dfbe79f65d804cbfca3da7799c93abb02de47860ab73f79e33a573bdac"
@@ -981,7 +981,7 @@
       "sha256": "7e1408016415485e7eec35810d9144eb10bc988ea0094000f8dfbb1ca5a0d002"
     },
     "web/public/app.css": {
-      "sha256": "f1c6f4932548fdf5e03130e3bbe6f1c3bebb5677b6a4844a587a1510c13e2f9d"
+      "sha256": "fd76f2edcf5bc3180b3f84202e013d6bcb2261ba7a8f9fec2ced8642d3087157"
     },
     "web/public/app.js": {
       "sha256": "4dff097822e97a5fec39333094d5bd49d0e3bbbea83de71b8057bd44da4cc5e7"
@@ -1611,7 +1611,7 @@
       "sha256": "5871215cb4fb3b47743d19ceeefeda595e04ba8d7b8bcda55694bd9881c592d4"
     },
     "web/public/bugreport-draft.js": {
-      "sha256": "e924d5e0bee9fae90aace86655aa1e8f41480ecda485ee49750b21cdd13231ff"
+      "sha256": "f8fb9011320dc7acf0c76fe708e2927b75585f97a823eb39f0733d8cf127a443"
     },
     "web/public/card-reader-picker.js": {
       "sha256": "ee1323d81b30f10a3ce8980b911fea95590431df6d8ffb0a6898fe489f83832d"
@@ -1887,7 +1887,7 @@
       "sha256": "77a6586aa54f80594e8637ce0bf8f9209a64f03809d9b98ec278cebb8562939b"
     },
     "web/ui/pages/my_reports.html": {
-      "sha256": "307690ab419288eb9c3e534a1c7cf9b45828ffc89d5c42965b50a5e326a4b975"
+      "sha256": "4ba44c9179d00d785b06b98df2ff1f4ade003b8d667dc3c56f4cef3fef450285"
     },
     "web/ui/pages/name_shop.html": {
       "sha256": "5bb8655bb118da0c354c94085735acef788674c7467913a445daddbb55b82be1"
@@ -1965,7 +1965,7 @@
       "sha256": "201f47fb9135eb173ce6aee03e1d7e3ca13283cacc471b926c0a24a2a6db3575"
     },
     "web/ui/pages/settings.html": {
-      "sha256": "91db89f0e97d8ab7c3db6cfbd234796e78b82c33908cb382c5267ad995260ffc"
+      "sha256": "6702691588fa6bc3723cc04922be41dacee630ddab0c71af9a5f0499182fcb40"
     },
     "web/ui/pages/setup.html": {
       "sha256": "e662c2c53cb66985ff29b3429c94c5e38a205ed0046988271366b2aeb4051165"
@@ -2025,7 +2025,7 @@
       "sha256": "bd9fdc00ef9f83e657a569c5bfd72f2bdc78d25ae33a272f4d2ea39f01288261"
     },
     "web/ui/partials/bugreport_panel.html": {
-      "sha256": "72dc55fccafafc74e2fc2f6ef50b9ccbe51ebbc444e9d16da8788e44adcfebab"
+      "sha256": "8d81f23959d41d4e1a748abe77f4031121813c263bcff1fd8091dcf2246fd862"
     },
     "web/ui/partials/buttons.html": {
       "sha256": "83af64a310081cb1887342d95bbc7d70d2874272ad99592e64e03a2fb0502042"

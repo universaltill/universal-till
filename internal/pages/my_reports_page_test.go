@@ -122,8 +122,13 @@ func TestMyReportsPage_RowsWithTranslatedStatuses(t *testing.T) {
 	if !strings.Contains(body, "printer jammed") {
 		t.Fatalf("expected the note text, got: %s", body)
 	}
-	if !strings.Contains(body, "Voice note") || !strings.Contains(body, "Screen recording") {
+	if !strings.Contains(body, "Screen recording") {
 		t.Fatalf("expected translated attachment labels, got: %s", body)
+	}
+	// ut-docs#7817: rep-filed is a legacy row that had a voice note; the tag
+	// is gone with the feature (no label that links to nothing).
+	if strings.Contains(body, "Voice note") {
+		t.Fatalf("legacy voice-note tag must not render any more: %s", body)
 	}
 	// Newest-captured first.
 	if strings.Index(body, "rep-filed") > strings.Index(body, "rep-sent") {
@@ -226,7 +231,7 @@ func TestMyReportsPage_RealSessionGatesByRole(t *testing.T) {
 func TestMyReportsPage_PendingBundleShowsAsPending(t *testing.T) {
 	t.Setenv("UT_AUTH", "off")
 	mux, _ := newMyReportsTestMux(t)
-	if _, err := issuereport.SaveReport(issuereport.SaveInput{Note: "still waiting to upload", Locale: "", Audio: []byte("a"), Video: nil, Images: nil}); err != nil {
+	if _, err := issuereport.SaveReport(issuereport.SaveInput{Note: "still waiting to upload", Locale: "", Video: nil, Images: nil}); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 
@@ -253,7 +258,7 @@ func TestMyReportsPage_PendingBundleShowsAsPending(t *testing.T) {
 func TestMyReportsPage_FailingBundleShowsReasonAfterThreshold(t *testing.T) {
 	t.Setenv("UT_AUTH", "off")
 	mux, _ := newMyReportsTestMux(t)
-	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "cloud unreachable for a while", Locale: "", Audio: []byte("a"), Video: nil, Images: nil})
+	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "cloud unreachable for a while", Locale: "", Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -282,7 +287,7 @@ func TestMyReportsPage_FailingBundleShowsReasonAfterThreshold(t *testing.T) {
 func TestMyReportsPage_BelowThresholdStaysPending(t *testing.T) {
 	t.Setenv("UT_AUTH", "off")
 	mux, _ := newMyReportsTestMux(t)
-	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "just offline for a bit", Locale: "", Audio: []byte("a"), Video: nil, Images: nil})
+	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "just offline for a bit", Locale: "", Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -308,7 +313,7 @@ func TestMyReportsPage_BelowThresholdStaysPending(t *testing.T) {
 func TestMyReportsPage_NotRegisteredFailsImmediately(t *testing.T) {
 	t.Setenv("UT_AUTH", "off")
 	mux, _ := newMyReportsTestMux(t)
-	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "till was never enrolled", Locale: "", Audio: []byte("a"), Video: nil, Images: nil})
+	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "till was never enrolled", Locale: "", Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -335,7 +340,7 @@ func TestMyReportsPage_SentAndPendingRowsSortedTogether(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO issue_reports_sent (id, note, captured_at, status) VALUES ('rep-old', 'oldest, already sent', '2026-08-01T10:00:00Z', 'sent')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := issuereport.SaveReport(issuereport.SaveInput{Note: "newest, still pending", Locale: "", Audio: []byte("a"), Video: nil, Images: nil}); err != nil {
+	if _, err := issuereport.SaveReport(issuereport.SaveInput{Note: "newest, still pending", Locale: "", Video: nil, Images: nil}); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 
@@ -374,7 +379,7 @@ func TestMyReportsPage_FailingRowSurvivesCapOverOldestSentRow(t *testing.T) {
 		}
 	}
 
-	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "old bundle that keeps failing to upload", Locale: "", Audio: []byte("a"), Video: nil, Images: nil})
+	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "old bundle that keeps failing to upload", Locale: "", Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -552,6 +557,8 @@ func TestIssueReportDisplayStatusKey(t *testing.T) {
 		{"filed", "", "issuereport.status.filed"},
 		{"filed", "reopened", "issuereport.status.filed"},
 		{"sent", "", "issuereport.status.sent"},
+		// An older cloud may still report this for a former voice report.
+		{"transcribing", "", "issuereport.status.received"},
 		// Both unknown: the delivery status's own guard still applies, so
 		// this is the translated "unknown", never a raw key.
 		{"some-future-status", "some-future-state", "issuereport.status.unknown"},
@@ -572,7 +579,7 @@ func TestMyReportsPage_JoinedDeviceNotRegisteredStaysPending(t *testing.T) {
 	if err := settings.NewStore(db).Set(t.Context(), "sync.primary_url", "http://192.168.1.10:8080"); err != nil {
 		t.Fatalf("set primary_url: %v", err)
 	}
-	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "sent from the phone", Locale: "", Audio: []byte("a"), Video: nil, Images: nil})
+	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "sent from the phone", Locale: "", Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -599,7 +606,7 @@ func TestMyReportsPage_JoinedDeviceNotRegisteredFailsPastThreshold(t *testing.T)
 	if err := settings.NewStore(db).Set(t.Context(), "sync.primary_url", "http://192.168.1.10:8080"); err != nil {
 		t.Fatalf("set primary_url: %v", err)
 	}
-	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "phone stuck without access", Locale: "", Audio: []byte("a"), Video: nil, Images: nil})
+	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "phone stuck without access", Locale: "", Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -615,5 +622,27 @@ func TestMyReportsPage_JoinedDeviceNotRegisteredFailsPastThreshold(t *testing.T)
 	}
 	if !strings.Contains(body, "Couldn&#39;t send") || !strings.Contains(body, "registered with the cloud and up to date") {
 		t.Fatalf("expected failing with the joined-device reason, got: %s", body)
+	}
+}
+
+// ut-docs#7817: a bundle the cloud refused for good shows as failing right
+// away, with its own reason, not "waiting to send".
+func TestMyReportsPage_RejectedBundleShowsAsFailing(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	mux, _ := newMyReportsTestMux(t)
+	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "refused by the cloud", Locale: "", Video: nil, Images: nil})
+	if err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	if _, err := issuereport.RecordUploadFailure(id, issuereport.UploadFailReasonRejected); err != nil {
+		t.Fatalf("RecordUploadFailure: %v", err)
+	}
+	rec := getMyReports(t, mux)
+	body := rec.Body.String()
+	if !strings.Contains(body, "Couldn&#39;t send") && !strings.Contains(body, "Couldn't send") {
+		t.Fatalf("rejected bundle must show as failing: %s", body)
+	}
+	if !strings.Contains(body, "will not be sent again") {
+		t.Fatalf("rejected bundle must say it will not be retried: %s", body)
 	}
 }

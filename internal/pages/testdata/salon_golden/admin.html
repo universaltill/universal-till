@@ -1382,7 +1382,7 @@
     
     <div class="bugreport-send">
       <textarea id="ir-note" rows="2"
-        placeholder="Describe what happened, e.g. which screen, what you tapped… (or use voice below)"></textarea>
+        placeholder="Describe what happened, e.g. which screen, what you tapped…"></textarea>
       <button type="button" class="btn" id="ir-save-btn">Save report</button>
     </div>
     
@@ -1392,17 +1392,10 @@
   </div>
 
   
-  <div class="set-gap bugreport-capture">
-    <div>
-      <p><strong>Voice note</strong></p>
-      <button type="button" class="btn secondary" id="ir-voice-btn">● Record</button>
-      <audio id="ir-voice-preview" controls style="display:none; margin-top:.5rem; width:100%"></audio>
-    </div>
-    <div>
-      <p><strong>Screen recording (optional)</strong></p>
-      <button type="button" class="btn secondary" id="ir-screen-btn">● Record screen</button>
-      <video id="ir-screen-preview" controls style="display:none; margin-top:.5rem; width:100%; max-height:240px"></video>
-    </div>
+  <div class="set-gap">
+    <p><strong>Screen recording (optional)</strong></p>
+    <button type="button" class="btn secondary" id="ir-screen-btn">● Record screen</button>
+    <video id="ir-screen-preview" controls style="display:none; margin-top:.5rem; width:100%; max-height:240px"></video>
   </div>
 
   
@@ -1427,11 +1420,7 @@
   if (!panel) return;
 
   var T = {
-    voiceRecord: "● Record",
-    voiceStop: "■ Stop",
-    descriptionRequired: "Type a description or record a voice note.",
-    voiceUnsupported: "This browser can\u0027t record audio.",
-    micError: "Couldn\u0027t access the microphone.",
+    descriptionRequired: "Type a description of the problem.",
     screenRecord: "● Record screen",
     screenStop: "■ Stop",
     screenUnsupported: "Screen recording isn\u0027t available here.",
@@ -1508,7 +1497,6 @@
       });
     }
 
-    var VOICE_MAX_MS = 120000; 
     var SCREEN_MAX_MS = 60000; 
     var SCREENSHOT_MAX = 12;   
     
@@ -1521,9 +1509,12 @@
     var draft = window.UT && window.UT.bugreportDraft;
     var discardPending = false;
 
-    var voiceBtn = document.getElementById('ir-voice-btn');
-    var voicePreview = document.getElementById('ir-voice-preview');
-    var voiceRecorder = null, voiceChunks = [], voiceBlob = null, voiceRecording = false, voiceStarting = false, voiceTimer = null;
+    
+    
+    if (draft) {
+      draft.del(draft.key('voice'));
+      draft.keys('voice-chunk').then(function (ks) { ks.forEach(draft.del); });
+    }
 
     var screenBtn = document.getElementById('ir-screen-btn');
     var screenPreview = document.getElementById('ir-screen-preview');
@@ -1538,73 +1529,6 @@
         if (MediaRecorder.isTypeSupported(candidates[i])) return candidates[i];
       }
       return null;
-    }
-
-    
-    
-    
-    
-    
-    var VOICE_TYPES = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg', 'audio/mp4'];
-    if (typeof MediaRecorder === 'undefined' || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !pickMimeType(VOICE_TYPES)) {
-      voiceBtn.disabled = true;
-      voiceBtn.textContent = T.voiceUnsupported;
-    } else {
-      voiceBtn.addEventListener('click', function () {
-        if (voiceRecording) {
-          voiceRecorder.stop();
-          return;
-        }
-        if (voiceStarting) return; 
-        voiceStarting = true;
-        voiceBtn.disabled = true;
-        navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
-          voiceStarting = false;
-          var mime = pickMimeType(VOICE_TYPES);
-          try {
-            voiceRecorder = new MediaRecorder(stream, { mimeType: mime });
-          } catch (e) {
-            stream.getTracks().forEach(function (t) { t.stop(); });
-            voiceBtn.disabled = false;
-            statusEl.textContent = T.micError;
-            return;
-          }
-          voiceChunks = [];
-          var voiceSeq = 0;
-          
-          
-          
-          voiceRecorder.addEventListener('dataavailable', function (e) {
-            if (!(e.data && e.data.size > 0)) return;
-            voiceChunks.push(e.data);
-            if (draft) draft.put(draft.key('voice-chunk', voiceSeq++), e.data);
-          });
-          voiceRecorder.addEventListener('stop', function () {
-            clearTimeout(voiceTimer);
-            setVoiceBlob(new Blob(voiceChunks, { type: mime }), true);
-            stream.getTracks().forEach(function (t) { t.stop(); });
-            voiceRecording = false;
-            voiceBtn.disabled = false;
-            voiceBtn.textContent = T.voiceRecord;
-            if (discardPending) finishDiscard();
-          });
-          
-          
-          
-          if (draft) draft.del(draft.key('voice'));
-          voiceRecorder.start(CHUNK_MS);
-          voiceRecording = true;
-          voiceBtn.disabled = false;
-          voiceBtn.textContent = T.voiceStop;
-          voiceTimer = setTimeout(function () {
-            if (voiceRecording) voiceRecorder.stop();
-          }, VOICE_MAX_MS);
-        }).catch(function () {
-          voiceStarting = false;
-          voiceBtn.disabled = false;
-          statusEl.textContent = T.micError;
-        });
-      });
     }
 
     if (typeof MediaRecorder === 'undefined' || !navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
@@ -1654,7 +1578,10 @@
           stream.getVideoTracks()[0].addEventListener('ended', function () {
             if (screenRecording) screenRecorder.stop();
           });
-          if (draft) draft.del(draft.key('screen')); 
+          
+          
+          
+          if (draft) draft.del(draft.key('screen'));
           screenRecorder.start(CHUNK_MS);
           screenRecording = true;
           screenBtn.disabled = false;
@@ -1687,15 +1614,7 @@
     
     
     
-    var voiceURL = null, screenURL = null;
-    function setVoiceBlob(blob, persist) {
-      voiceBlob = blob;
-      if (voiceURL) URL.revokeObjectURL(voiceURL);
-      voiceURL = URL.createObjectURL(blob);
-      voicePreview.src = voiceURL;
-      voicePreview.style.display = '';
-      if (persist && draft && !discardPending) draft.keys('voice-chunk').then(function (ks) { ks.forEach(draft.del); }).then(function () { draft.put(draft.key('voice'), blob); });
-    }
+    var screenURL = null;
     function setScreenBlob(blob, persist) {
       screenBlob = blob;
       if (screenURL) URL.revokeObjectURL(screenURL);
@@ -1753,9 +1672,7 @@
       noteEl.value = '';
       screenshots.slice().forEach(function (s) { s.thumbnailEl.remove(); URL.revokeObjectURL(s.url); });
       screenshots = [];
-      voiceBlob = null; voicePreview.removeAttribute('src'); voicePreview.style.display = 'none';
       screenBlob = null; screenPreview.removeAttribute('src'); screenPreview.style.display = 'none';
-      if (voiceURL) { URL.revokeObjectURL(voiceURL); voiceURL = null; }
       if (screenURL) { URL.revokeObjectURL(screenURL); screenURL = null; }
       syncScreenshotCap();
       
@@ -1777,8 +1694,8 @@
       draft.entries('shot').then(function (es) {
         es.forEach(function (e) { addScreenshotThumb(e.blob, e.key); });
       });
-      ['voice', 'screen'].forEach(function (kind) {
-        var set = kind === 'voice' ? setVoiceBlob : setScreenBlob;
+      ['screen'].forEach(function (kind) {
+        var set = setScreenBlob;
         
         
         
@@ -1803,7 +1720,7 @@
     
     
     function finishDiscard() {
-      if (voiceRecording || screenRecording) return;
+      if (screenRecording) return;
       discardPending = false;
       resetDraft();
       statusEl.textContent = '';
@@ -1831,7 +1748,6 @@
       ask.then(function (ok) {
         if (ok !== true) return;            
         discardPending = true;
-        if (voiceRecording) voiceRecorder.stop();
         if (screenRecording) screenRecorder.stop();
         finishDiscard();
       });
@@ -1964,7 +1880,8 @@
     
     saveBtn.addEventListener('click', function () {
       var note = noteEl.value.trim();
-      if (!note && !voiceBlob) {
+      if (!note) {
+        noteEl.focus();
         statusEl.textContent = T.descriptionRequired;
         return;
       }
@@ -1982,7 +1899,6 @@
       var fd = new FormData();
       fd.append('note', note);
       if (email) fd.append('contact_email', email);
-      if (voiceBlob) fd.append('audio', voiceBlob, /^audio\/mp4/.test(voiceBlob.type) ? 'audio.m4a' : 'audio.webm');
       if (screenBlob) fd.append('video', screenBlob, 'video.webm');
       screenshots.forEach(function (s, i) {
         fd.append('image', s.blob, 'image-' + i + '.png');

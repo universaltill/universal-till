@@ -13,11 +13,11 @@ import (
 	"github.com/universaltill/universal-till/internal/shopdetails"
 )
 
-// issueReportMaxBytes caps the combined multipart upload (audio + optional
-// screen recording + note). A 60s screen recording at modest bitrate plus a
-// short voice note comfortably fits well under this; generous enough that a
-// manager isn't fighting the tool, small enough to bound one till's local
-// disk use per report.
+// issueReportMaxBytes caps the combined multipart upload (optional screen
+// recording + screenshots + note). A 60s screen recording at modest bitrate
+// comfortably fits well under this; generous enough that a manager isn't
+// fighting the tool, small enough to bound one till's local disk use per
+// report.
 const issueReportMaxBytes = 32 << 20
 
 // isAvailableLocale reports whether locale is one of the shipped translation
@@ -61,9 +61,9 @@ func readCappedOrReject(r io.Reader, limit int64) ([]byte, error) {
 const issueReportingAction = "issue_reporting"
 
 // registerIssueReportPage serves the manager-gated "report an issue" panel
-// (ADR-0022, spec 012): capture a typed and/or spoken description + optional
-// screen recording, save locally regardless of connectivity, queue for cloud
-// upload. Not reachable from the self-order kiosk surface — staff-operated
+// (ADR-0022, spec 012; voice removed by ut-docs#7817): capture a typed
+// description + optional screen recording and screenshots, save locally
+// regardless of connectivity, queue for cloud upload. Not reachable from the self-order kiosk surface — staff-operated
 // tills and back-office only.
 func registerIssueReportPage(mux *http.ServeMux, d *common.Deps) {
 	mux.HandleFunc("/report-issue", func(w http.ResponseWriter, r *http.Request) {
@@ -134,18 +134,10 @@ func registerIssueReportPage(mux *http.ServeMux, d *common.Deps) {
 		}
 		note := strings.TrimSpace(r.Form.Get("note"))
 
-		var audio []byte
-		if audioFile, _, err := r.FormFile("audio"); err == nil {
-			defer audioFile.Close()
-			audio, err = readCappedOrReject(audioFile, issueReportMaxBytes)
-			if err != nil {
-				http.Error(w, "voice recording too large", http.StatusBadRequest)
-				return
-			}
-		}
-
-		if note == "" && len(audio) == 0 {
-			http.Error(w, "a description (typed or spoken) is required", http.StatusBadRequest)
+		// Voice notes are gone (ut-docs#7817). A stale client may still send
+		// an "audio" part: it is ignored, never read or stored.
+		if note == "" {
+			http.Error(w, "a typed description is required", http.StatusBadRequest)
 			return
 		}
 
@@ -196,21 +188,19 @@ func registerIssueReportPage(mux *http.ServeMux, d *common.Deps) {
 		}
 
 		// Capture the operator's UI locale (ut-docs#397) exactly the way
-		// every page render resolves it, so the cloud side can hand it to
-		// Whisper instead of defaulting the transcript to English. Clamped
-		// to the shipped locale set: ResolveLocale trusts a raw `?lang=` or
-		// cookie value for template rendering (an unrecognized value there
-		// just misses translations, harmless), but this value goes on to a
-		// downstream service call — a hand-edited or stale value shouldn't
-		// reach Whisper's language param unchecked, so fall back to ""
-		// (auto-detect) for anything not in the switcher's own list.
+		// every page render resolves it. Clamped to the shipped locale set:
+		// ResolveLocale trusts a raw `?lang=` or cookie value for template
+		// rendering (an unrecognized value there just misses translations,
+		// harmless), but this value goes on to the cloud — a hand-edited or
+		// stale value shouldn't reach it unchecked, so fall back to "" for
+		// anything not in the switcher's own list.
 		locale := httpx.ResolveLocale(w, r)
 		if !isAvailableLocale(locale) {
 			locale = ""
 		}
 
 		id, err := issuereport.SaveReport(issuereport.SaveInput{
-			Note: note, Locale: locale, Audio: audio, Video: video, Images: images,
+			Note: note, Locale: locale, Video: video, Images: images,
 			ContactEmail: contactEmail.Email,
 		})
 		if err != nil {

@@ -12,7 +12,7 @@
 //     session, so yesterday's half-written report never pops open on a
 //     shared till the next morning.
 //   - IndexedDB `ut-bugreport` / store `blobs`: the screenshots, a finished
-//     voice/screen recording, and the in-progress recording's timeslice
+//     screen recording, and the in-progress recording's timeslice
 //     chunks. Keyed `<draft id>:<kind>[:<seq>]`, so blobs from a draft that
 //     no longer exists (a previous session's) are purged on the next boot —
 //     IndexedDB is per-origin and would otherwise keep them forever.
