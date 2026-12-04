@@ -414,6 +414,7 @@ var backgroundPollPaths = map[string]bool{
 	"/ui/join-notice":                 true, // ambient join-discovery notice (ut-docs#2721)
 	"/ui/shop-name-notice":            true, // "Name your shop" banner, every 60 s (ut-docs#3114)
 	"/ui/shop-details-notice":         true, // "Add your shop's details" reminder, every 300 s (ut-docs#7720)
+	"/ui/notice-read-banner":          true, // "Read the notice" reminder between prompts, every 300 s (ut-docs#7716)
 	"/ui/theme-sync":                  true,
 	"/ui/cloud-auth-chip":             true, // refused cloud credential (ADR-0116 D6, ut-docs#3524)
 	"/ui/cloud-sync-chip":             true, // last cloud sync chip, every 30 s (ut-docs#6977)
@@ -563,6 +564,7 @@ var shellGetPaths = map[string]bool{
 	"/ui/join-notice":          true, // ut-docs#2721
 	"/ui/shop-name-notice":     true, // "Name your shop" banner, every 60 s (ut-docs#3114)
 	"/ui/shop-details-notice":  true, // ut-docs#7720
+	"/ui/notice-read-banner":   true, // ut-docs#7716
 	"/ui/theme-sync":           true,
 	"/ui/session-chip":         true,
 	"/ui/bugreport-chip":       true,

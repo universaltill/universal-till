@@ -380,6 +380,25 @@
     </p>
     <p class="muted" data-testid="cloud-record-last-checkin">{{ if .lastCheckin }}{{ printf (T "settings.registration.last_checkin") (datetime .lastCheckin) }}{{ else }}{{ T "settings.registration.no_checkin" }}{{ end }}</p>
     {{ template "checkin_notice.html" }}
+    {{/* ut-docs#7716: the statement-of-fact button. Never required; what the
+         notice describes happens whether or not it is pressed. Posts to the
+         same endpoint as the notice-read screen (surface settings). */}}
+    <div class="set-gap-s" data-testid="notice-read-privacy">
+      {{ if .noticeReadReceipt }}
+      <p role="status" data-testid="notice-read-done">{{ T "notice.read.done" }}</p>
+      {{ else }}
+      <p class="muted">{{ T "notice.read.effect" }}</p>
+      <p class="muted">{{ T "notice.read.receipt" }}</p>
+      <form id="notice-read-privacy-form" hx-boost="false">
+        <input type="hidden" name="checkin_version" value="checkin-notice-v4">
+        <input type="hidden" name="details_version" value="shop-details-notice-v1">
+        <input type="hidden" name="surface" value="settings">
+        <input type="hidden" name="next" value="/settings#settings-privacy">
+        <button type="button" class="btn secondary btn-touch" hx-post="/api/notice-read/confirm" hx-include="#notice-read-privacy-form" hx-target="#notice-read-msg" hx-swap="innerHTML" data-testid="notice-read-confirm">{{ T "notice.read.confirm" }}</button>
+      </form>
+      <span id="notice-read-msg" aria-live="polite"></span>
+      {{ end }}
+    </div>
     {{/* The switch posts on change, like launch-on-startup below: ON = the till
          sends (stop=0), OFF = stop=1. hx-vals reads the checkbox by id (see the
          launch-on-startup note on why not event.target). A cashier gets the
@@ -2632,6 +2651,15 @@
   <form class="shop-details-form" hx-post="/api/settings/shop-details" hx-target="#shop-details-msg" hx-swap="innerHTML" data-after-request="ok not-html refresh-region; fail save-error:settings-save-error" novalidate>
     <input type="hidden" name="share_details_shown" value="1">
     {{ if .country }}<p class="muted" data-testid="shop-details-country">{{ printf (T "name_shop.country_line") .country }}</p>{{ end }}
+    {{/* ut-docs#7722 (ADR-0238 d6): hidden until shop-locate.js finds the browser able (Geolocation, secure context) and the till online; the address is always typeable. */}}
+    {{ if .locate }}
+    <div id="shop-locate" class="set-gap-s" hidden data-endpoint="/api/settings/shop-details/locate" data-testid="shop-details-locate">
+      <p class="muted" id="shop-locate-explain">{{ T "settings.shop_details.locate_explain" }}</p>
+      <button class="btn" type="button" data-locate-button aria-describedby="shop-locate-explain" data-testid="shop-details-locate-button">{{ T "settings.shop_details.locate" }}</button>
+      <p class="muted" role="status" aria-live="polite" hidden data-locate-unavailable data-testid="shop-details-locate-unavailable">{{ T "settings.shop_details.locate_unavailable" }}</p>
+    </div>
+    <script src="/public/shop-locate.js?v={{ assetv "public/shop-locate.js" }}" defer></script>
+    {{ end }}
     <label>{{ T "setup.country.city_label" }}
       <input type="text" name="city" value="{{ .city }}" maxlength="80" dir="auto" autocomplete="address-level2"
              autocapitalize="words" spellcheck="false" aria-required="true" data-testid="shop-details-city">

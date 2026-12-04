@@ -604,9 +604,29 @@
           {{ if .cloudShop }}
           {{ if .cloudShop.HasName }}<p data-testid="setup-joined-shop">{{ T "setup.cloud.shop_name" }}: <strong>{{ .cloudShop.Name }}</strong></p>{{ end }}
           {{ end }}
-          <div class="registration-notice set-gap-s" data-testid="registration-notice">
+          {{/* ut-docs#7716 (notice-read-v1, legal record 2026-12-04): the summary
+               (setup variants of "sent" and "stop"), the full text open, and
+               a secondary toggle "I have read this". The toggle never
+               submits and is never Finish; Finish stays the one primary and
+               works pressed or not. Not pressing is a postponement, nothing
+               more. No tick here (it lives on the details step) and no
+               "Remind me later" button. */}}
+          <div class="notice-read-wizard set-gap-s" data-testid="notice-read-wizard" x-data="{ read: false }">
+            <h2 class="h5 set-gap-s">{{ T "notice.read.title" }}</h2>
+            <p class="muted">{{ T "notice.read.lead" }}</p>
+            <h3 class="h6">{{ T "notice.read.sent_heading" }}</h3>
+            <p class="muted">{{ T "notice.read.sent_wizard" }}</p>
+            <h3 class="h6">{{ T "notice.read.why_heading" }}</h3>
+            <p class="muted">{{ T "notice.read.why" }}</p>
+            <h3 class="h6">{{ T "notice.read.never_heading" }}</h3>
+            <p class="muted">{{ T "notice.read.never" }}</p>
+            <h3 class="h6">{{ T "notice.read.stop_heading" }}</h3>
+            <p class="muted">{{ T "notice.read.stop_wizard" }}</p>
+            <h3 class="h6">{{ T "notice.read.full_heading" }}</h3>
+          <div class="registration-notice set-gap-s" data-testid="registration-notice" data-notice-version="checkin-notice-v4">
             <h2 class="h5 set-gap-s">{{ T "registration.notice.v3.title" }}</h2>
             <p class="muted">{{ T "registration.notice.v3.body" }}</p>
+            <p class="muted">{{ T "registration.notice.v4.receipt" }}</p>
             <p class="muted">{{ T "registration.notice.v3.fields" }}</p>
             <p class="muted">{{ T "registration.notice.v3.required" }}</p>
             <p class="muted">{{ T "registration.notice.v3.purpose" }}</p>
@@ -614,6 +634,11 @@
             <p class="muted">{{ T "registration.notice.v3.availability" }}</p>
             <p class="muted">{{ T "registration.notice.v3.stop_hint" }}</p>
             <p class="muted">{{ T "registration.notice.v3.controller" }}</p>
+          </div>
+            <p class="muted" data-testid="notice-read-effect">{{ T "notice.read.effect" }}</p>
+            <p class="muted" data-testid="notice-read-receipt-line">{{ T "notice.read.receipt_setup" }}</p>
+            <input type="hidden" name="notice_read" value="0" x-bind:value="read ? '1' : '0'">
+            <button type="button" class="btn secondary btn-touch" x-bind:aria-pressed="read ? 'true' : 'false'" @click="read = !read" data-testid="notice-read-toggle">{{ T "notice.read.confirm" }}</button>
           </div>
           {{/* ADR-0121 §7 (ut-docs#3872): plugin panels (setup.wizard.steps),
                rendered inline by the handler (renderSetupSlot) and

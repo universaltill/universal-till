@@ -1625,12 +1625,15 @@ var minimalKeysV3 = append(append([]string(nil), minimalKeysV2...), "role", "nam
 // shopdetails.Report).
 const shopDetailsField = "shop_details"
 
-// minimalDeviceReport copies only the allow-listed keys of device (V3 when
-// checkin-notice-v3 was shown, else V2); "health" is cut to uptime_min (when
-// the till last started).
-func minimalDeviceReport(device map[string]any, v3 bool) map[string]any {
+// minimalDeviceReport copies only the allow-listed keys of device (V4 once
+// checkin-notice-v4 was shown, V3 after v3, else V2); "health" is cut to
+// uptime_min (when the till last started).
+func minimalDeviceReport(device map[string]any, level noticeLevel) map[string]any {
 	keys := minimalKeysV2
-	if v3 {
+	switch level {
+	case noticeV4:
+		keys = minimalKeysV4
+	case noticeV3:
 		keys = minimalKeysV3
 	}
 	out := make(map[string]any, len(keys)+1)
@@ -1806,6 +1809,7 @@ func buildSyncRequest(ctx context.Context, cfg *config.Config, settings *data.Se
 	// till that is both an actual replica (primary_url set) and in
 	// backoffice display mode must still never report (it is not the
 	// source of truth, whatever it's labelled for the cloud UI).
+	addNoticeRead(ctx, device, settings, noticeLevelOf(ctx, settings), stopped, isReplica)
 	if isReplica {
 		delete(device, LANAddressKey)
 		// ADR-0159 §1 (ut-docs#4337): same rule for the guest tables —
@@ -1833,7 +1837,7 @@ func buildSyncRequest(ctx context.Context, cfg *config.Config, settings *data.Se
 		if !realName {
 			delete(device, "name")
 		}
-		device = minimalDeviceReport(device, v3)
+		device = minimalDeviceReport(device, noticeLevelOf(ctx, settings))
 		if stopped {
 			delete(device, "name")
 			delete(device, "store_name")
