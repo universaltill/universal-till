@@ -48,7 +48,7 @@ func TestExportResponseSchema_PinnedFields(t *testing.T) {
 
 func TestExportSaleRowSchema_PinnedFields(t *testing.T) {
 	assertJSONFields(t, "data.ExportSaleRow", reflect.TypeOf(data.ExportSaleRow{}), []string{
-		"receipt_no", "created_at", "total", "tax_lines", "payments",
+		"receipt_no", "created_at", "total", "tax_lines", "payments", "not_signed",
 	})
 	assertJSONFields(t, "data.ExportSaleTaxLine", reflect.TypeOf(data.ExportSaleTaxLine{}), []string{
 		"rate_bp", "net", "tax",

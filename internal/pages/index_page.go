@@ -185,6 +185,14 @@ func registerIndex(mux *http.ServeMux, d *common.Deps) {
 			fiscalOverrideActive = true
 			fiscalOverrideUntil = g.OverrideUntil.Local().Format("2006-01-02 15:04")
 		}
+		// ADR-0241 Decision 4.3 (ut-docs#7874): persistent staff banner while
+		// the provider's failed mode still needs reporting (stored by the
+		// connect screen's test, cleared only by a successful recovery).
+		fiscalFailedMode := false
+		// Only where recover is reachable (flag on, fiskaltrust active, main till).
+		if last, ok := fiscalStatusLast(r.Context(), d); ok && last.needsRecover() && fiscalRecoverReachable(r.Context(), d) {
+			fiscalFailedMode = true
+		}
 		// ut-docs#1174 item D: the setup wizard's completion redirect carries
 		// ?tse_setup=rejected when its own synchronous TSE kickoff attempt
 		// got a fast definitive rejection, so the operator sees the failure
@@ -246,6 +254,7 @@ func registerIndex(mux *http.ServeMux, d *common.Deps) {
 			// camera-identify button.
 			"pluginIdentify":       identifyPluginID(r.Context(), d) != "",
 			"fiscalOverrideActive": fiscalOverrideActive,
+			"fiscalFailedMode":     fiscalFailedMode,
 			"fiscalOverrideUntil":  fiscalOverrideUntil,
 			// ADR-0124 §4: staff always see why no receipt appears.
 			"shadowDocumentsSuppressed": customerDocumentsSuppressed(r.Context(), d),

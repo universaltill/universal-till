@@ -511,8 +511,10 @@ func buildReceiptDocIn(ctx context.Context, d *common.Deps, receiptNo, printLoca
 	// settings — printing (and especially a reprint) can happen well after
 	// the override window that was active when the sale completed, so
 	// re-reading current settings here would give a stale or wrong answer.
+	notSigned := false
 	if hasOverride, auditErr := data.NewPOSRepo(d.Db).HasAuditEntry(ctx, "sale", detail.ID, "unsigned_override"); auditErr == nil && hasOverride {
 		doc.Meta = append(doc.Meta, T("receipt.fiscal.unsigned_override"))
+		notSigned = true // the override line is this sale's one notice
 	}
 	// ADR-0044 proceed-and-declare (ut-docs#675): same audit-row derivation
 	// as the override line above — the sale's own unsigned_fiscal_signing /
@@ -525,11 +527,19 @@ func buildReceiptDocIn(ctx context.Context, d *common.Deps, receiptNo, printLoca
 	// of later signing. The two notices are worded differently on purpose
 	// (ut-docs#835): a genuine outage vs. a signer's deterministic "cannot
 	// sign this one" must never look like the same thing.
-	switch saleFiscalSigningGapKind(ctx, data.NewPOSRepo(d.Db), detail.ID) {
+	gapKind := saleFiscalSigningGapKind(ctx, data.NewPOSRepo(d.Db), detail.ID)
+	switch gapKind {
 	case fiscalSignGapActionSigning:
-		doc.Meta = append(doc.Meta, T("receipt.fiscal.unsigned_signing"))
+		// Outage kind: only the ADR-0241 not-signed notice below prints
+		// (legal review N7: one notice, no promise about the future).
 	case fiscalSignGapActionCannotSign:
 		doc.Meta = append(doc.Meta, T("receipt.fiscal.unsigned_cannot_sign"))
+	}
+	// ADR-0241 Decision 4.2: ONE notice per unsigned sale. Override and
+	// cannot-sign sales already printed their own line above; the generic
+	// not-signed line is the outage kind's notice only.
+	if !notSigned && gapKind == fiscalSignGapActionSigning {
+		doc.Meta = append(doc.Meta, T("receipt.fiscal.not_signed_notice"))
 	}
 	// ut-docs#585: the sale's recorded §6 KassenSichV TSE evidence, when any
 	// — same per-sale derivation as the two notices above (the sale's own

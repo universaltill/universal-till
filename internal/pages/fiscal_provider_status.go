@@ -211,22 +211,52 @@ type providerStatusLast struct {
 	Host         string    `json:"host,omitempty"`
 	Environments []string  `json:"environments,omitempty"`
 	FailedMode   bool      `json:"failed_mode,omitempty"`
+	// NeedsRecover is the staff "report the outage, then recover" flag
+	// (ADR-0241 4.3): raised by an unsigned sale or by a test that reported a
+	// failed mode; NEVER cleared by a test, only by an accepted recovery. It is
+	// separate from the last-test fields so raising it neither invents nor
+	// re-dates a test result (At is zero when no test was ever pressed).
+	NeedsRecover   bool      `json:"needs_recover,omitempty"`
+	NeedsRecoverAt time.Time `json:"needs_recover_at,omitempty"`
 	// Recover is the outcome of the last recovery press ("ok" or "failed"),
 	// RecoverStep its step; both cleared by the next test.
 	Recover     string `json:"recover,omitempty"`
 	RecoverStep string `json:"recover_step,omitempty"`
 }
 
+// fiscalStatusLastMu serialises every read-modify-write of the stored record
+// (a test result, a raise by an unsigned sale, the recovery result), so a
+// raise made while a test is finishing is never lost. Never held across an ask.
+var fiscalStatusLastMu sync.Mutex
+
 func recordFiscalStatus(ctx context.Context, d *common.Deps, res providerStatusResult) {
 	if d.Settings == nil {
 		return
 	}
+	fiscalStatusLastMu.Lock()
+	defer fiscalStatusLastMu.Unlock()
 	last := providerStatusLast{At: time.Now().UTC(), Status: "failed", Step: res.Step, Host: res.Host, Environments: res.Environments, FailedMode: res.FailedMode}
+	last = keepNeedsRecover(ctx, d, last, res.FailedMode)
 	if res.OK {
 		last.Status, last.Step = "ok", ""
 	}
 	writeFiscalStatusLast(ctx, d, last)
 }
+
+// keepNeedsRecover carries the stored "needs recover" flag into a freshly
+// built test record: a test never clears it (only an accepted recovery does),
+// and a test that saw the provider's failed mode raises it.
+func keepNeedsRecover(ctx context.Context, d *common.Deps, next providerStatusLast, providerFailed bool) providerStatusLast {
+	prev, _ := fiscalStatusLast(ctx, d)
+	next.NeedsRecover, next.NeedsRecoverAt = prev.NeedsRecover, prev.NeedsRecoverAt
+	if providerFailed && !next.NeedsRecover {
+		next.NeedsRecover, next.NeedsRecoverAt = true, time.Now().UTC()
+	}
+	return next
+}
+
+// needsRecover: staff still have to report the outage and recover.
+func (l providerStatusLast) needsRecover() bool { return l.NeedsRecover || l.FailedMode }
 
 func writeFiscalStatusLast(ctx context.Context, d *common.Deps, last providerStatusLast) {
 	b, _ := json.Marshal(last)
@@ -242,7 +272,7 @@ func fiscalStatusLast(ctx context.Context, d *common.Deps) (providerStatusLast, 
 		return last, false
 	}
 	v, ok, err := d.Settings.Get(ctx, fiscal.SigningProviderStatusKey(d.CurrentState().Country))
-	if err != nil || !ok || json.Unmarshal([]byte(v), &last) != nil || last.At.IsZero() {
+	if err != nil || !ok || json.Unmarshal([]byte(v), &last) != nil || (last.At.IsZero() && !last.NeedsRecover && last.Recover == "") {
 		return providerStatusLast{}, false
 	}
 	return last, true
@@ -250,3 +280,35 @@ func fiscalStatusLast(ctx context.Context, d *common.Deps) (providerStatusLast, 
 
 // OK reports whether the stored last test passed.
 func (l providerStatusLast) OK() bool { return l.Status == "ok" }
+
+// fiscalRecoverReachable: the recover action can actually be reached and
+// answered on this till: provider choice on, DE market, fiskaltrust is the
+// active provider, this is the main till (not a satellite) and a status-ask
+// signer exists. The banner and the flag are gated on exactly this, so a
+// banner never shows where it could not be cleared (fiskaly, no provider,
+// satellite, flag off): the receipt notice is the only signal there.
+func fiscalRecoverReachable(ctx context.Context, d *common.Deps) bool {
+	return d != nil && d.Db != nil && signingProviderFlagOn(d) && signingProviderMarket(d) &&
+		activeProviderIs(ctx, d, fiscal.ProviderFiskaltrust) && !tillFollowsMain(ctx, d) &&
+		fiscalStatusAvailable(ctx, d)
+}
+
+// noteFiscalSigningFailed raises the stored "needs recover" flag after a sale
+// or refund completed unsigned (ADR-0241 Decision 4.3, ut-docs#7874), so the
+// staff banner shows and the owner's recover button is offered. Only where
+// recover is reachable (fiscalRecoverReachable). It never asks the provider:
+// recover stays a human action and signing is never retried (ADR-0056). It
+// touches no last-test field.
+func noteFiscalSigningFailed(ctx context.Context, d *common.Deps) {
+	if d == nil || d.Settings == nil || !fiscalRecoverReachable(ctx, d) {
+		return
+	}
+	fiscalStatusLastMu.Lock()
+	defer fiscalStatusLastMu.Unlock()
+	last, _ := fiscalStatusLast(ctx, d)
+	if last.NeedsRecover {
+		return
+	}
+	last.NeedsRecover, last.NeedsRecoverAt = true, time.Now().UTC()
+	writeFiscalStatusLast(ctx, d, last)
+}

@@ -1491,6 +1491,11 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// unsigned_override block above.
 		if signRes.Outcome.isFailure() || signRes.Outcome == fiscalSignSkippedOffline {
 			declareUnsignedFiscalSale(recordCtx, repo, saleID, actorID, signRes)
+			// A cannot-sign answer is a property of the refund's own data, not a
+			// connection fault: no outage banner, no Recover prompt.
+			if signRes.Outcome != fiscalSignCannotSign {
+				noteFiscalSigningFailed(recordCtx, d)
+			}
 		}
 		// ut-docs#585 (contract v1.1.0): an approved answer that carried the
 		// §6 KassenSichV evidence gets it persisted against the refund's own

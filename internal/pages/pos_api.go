@@ -1147,6 +1147,9 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	// block above.
 	if signRes.Outcome.isFailure() || signRes.Outcome == fiscalSignSkippedOffline {
 		declareUnsignedFiscalSale(ctx, repo, saleID, actorID, signRes)
+		if signRes.Outcome != fiscalSignCannotSign {
+			noteFiscalSigningFailed(ctx, d)
+		}
 	}
 	// ut-docs#585 (contract v1.1.0): an approved answer that carried the §6
 	// KassenSichV evidence gets it persisted against the sale so both
