@@ -92,6 +92,7 @@ internal/logging/capture.go: unreachable func: CaptureForTest
 internal/logging/file.go: unreachable func: Stderr
 internal/logging/file.go: unreachable func: timestampWriter.Write
 internal/logging/logging.go: unreachable func: ResetRecent
+internal/logging/ring.go: unreachable func: ResetRing
 internal/manual/manual.go: unreachable func: Library.IDs
 internal/manual/manual.go: unreachable func: Library.Locales
 internal/manual/manual.go: unreachable func: Library.MissingTranslations
