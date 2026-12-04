@@ -967,6 +967,7 @@
     {{/* ut-docs#7720: the one dismissible "add your shop's details" reminder
          (GET /ui/shop-details-notice; empty unless every condition of
          shopDetailsReminderDue holds, never next to a tier-1 nudge). */}}
+    {{/* ut-docs#7716: reminder between notice-read prompts (GET /ui/notice-read-banner; empty unless noticeReadBannerDue; beats the shop-details reminder, loses to the name-shop banner). */}}<div id="notice-read-banner-mount" hx-get="/ui/notice-read-banner" hx-trigger="load, every 300s" hx-preserve></div>
     <div id="shop-details-notice-mount" hx-get="/ui/shop-details-notice" hx-trigger="load, every 300s" hx-preserve></div>
     <!-- ut-docs#5058: "Replaced by <name>: sales here are not reported" —
          GET /ui/replaced-banner (replaced_till.go, replaced_banner.html),
@@ -1295,11 +1296,11 @@
            specifically the language pack, not some other plugin type. -->
       <a class="sb-item sb-language-pack-update" href="/plugins" data-testid="sb-language-pack-update"><span class="btn-ico" aria-hidden="true">{{ icon "arrow-up" }}</span> {{ T "status.language_pack_update_available" }}</a>
       {{ end }}
-      {{ if registrationnoticepending }}{{ if allowed "settings" }}
+      {{ if or registrationnoticepending noticereadpending }}{{ if allowed "settings" }}
       <!-- ADR-0200 (ut-docs#6559): a till set up before the notice existed
            shows it once, in Settings > Privacy. A link, never a modal;
            the till registers only after the notice was shown. -->
-      <a class="sb-item sb-registration-notice" href="/settings#settings-privacy" data-testid="sb-registration-notice"><span class="btn-ico" aria-hidden="true">{{ icon "notice-info" }}</span> {{ T "registration.notice.prompt" }}</a>
+      <a class="sb-item sb-registration-notice" href="/notice-read" data-testid="sb-registration-notice"><span class="btn-ico" aria-hidden="true">{{ icon "notice-info" }}</span> {{ T "registration.notice.prompt" }}</a>
       {{ end }}{{ end }}
       {{ with releasenoticeversion }}{{ if and (allowed "settings") (not notificationcenter) }}
       <!-- ut-docs#3091: once after an update — a non-blocking notice, never a

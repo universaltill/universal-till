@@ -34,6 +34,7 @@ import (
 	"github.com/universaltill/universal-till/internal/lantls"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/netaccess"
+	"github.com/universaltill/universal-till/internal/noticeread"
 	"github.com/universaltill/universal-till/internal/pages"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/paths"
@@ -471,6 +472,9 @@ func Run(ctx context.Context) error {
 	// are local; nothing here touches the network or blocks the start.
 	data.SetChangeEventPolicy(enroll.ReportingPolicy(cfg))
 	enroll.PublishNoticePending(ctx, settingsStore)
+	if !cfg.Demo {
+		noticeread.PublishPending(ctx, settingsStore) // ut-docs#7716: the quiet status-bar item (never in the demo)
+	}
 	enroll.ReportVersionChange(ctx, cfg, settingsStore, data.NewChangeEventsRepo(database.DB).RecordVersionChangeNow)
 
 	// The one line that makes a field report diagnosable (ut-docs#2720):

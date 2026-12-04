@@ -181,6 +181,10 @@ func shopDetailsCardView(r *http.Request, d *common.Deps, all map[string]string)
 		"share":   sharing != shopdetails.SharingOff,
 		"stopped": get(enroll.KeyStopped) == "true",
 	}
+	// ut-docs#7722: the "Use my current location" button exists only for a
+	// registered till that is not stopped; the page script hides it further
+	// where the browser cannot or the network is down.
+	v["locate"] = tillCanLocate(d, v["stopped"] == true)
 	switch {
 	case sharing == shopdetails.SharingOff && get(shopdetails.KeyWithdrawPending) == "true":
 		v["status"] = "settings.shop_details.status_withdrawing"
@@ -241,6 +245,7 @@ func clearCloudAnswer(kv map[string]string) {
 // poll and its dismissal (ut-docs#7720, ut-docs#7717).
 func registerShopDetails(mux *http.ServeMux, d *common.Deps) {
 	posRepo := data.NewPOSRepo(d.Db)
+	registerShopDetailsLocate(mux, d) // ut-docs#7722
 
 	mux.HandleFunc("POST /api/settings/shop-details", func(w http.ResponseWriter, r *http.Request) {
 		// Validate BEFORE the elevation gate (ut-docs#557 convention).
@@ -379,7 +384,7 @@ const keySetupCompletedAt = "setup.completed_at"
 // shop-name banner or the name gate wins: at most one banner); and never on
 // a public demo till.
 func shopDetailsReminderDue(r *http.Request, d *common.Deps) bool {
-	if onSaleScreen(r) || onNameShopPage(r) || onPagePath(r, "/settings") || !canPerform(d, r, "settings") {
+	if onSaleScreen(r) || onNameShopPage(r) || onPagePath(r, "/settings") || !canPerform(d, r, "settings") || noticeReadBannerDue(r, d) {
 		return false
 	}
 	// A public demo till (ADR-0113) never reports and refuses the card's

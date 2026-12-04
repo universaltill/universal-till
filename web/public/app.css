@@ -9319,3 +9319,23 @@ a[data-delivery-waiting]::after { content: ""; position: absolute; inset-block-s
 .tile-photos:focus-visible { outline: 2px solid var(--focus, #2563eb); outline-offset: -2px; }
 .jiggle-mode .tile-photos { display: none; }
 .jiggle-mode .tile-cell--photos { display: block; }
+
+/* ut-docs#7716: the notice-read screen. A normal scrolling page (no dialog);
+   the two buttons sit in a sticky bar so both are reachable at 1024x600
+   without scrolling to the end. Logical properties only (RTL). */
+.notice-read { max-inline-size: 46rem; }
+.notice-read .card h2 { margin-block: .8rem .2rem; font-size: 1.05rem; }
+.notice-read .card h2:first-child { margin-block-start: 0; }
+.notice-read-choice { margin-block: .8rem; }
+.notice-read-tick { display: flex; align-items: center; gap: .6rem; min-block-size: 46px; cursor: pointer; }
+.notice-read-details { display: grid; grid-template-columns: max-content 1fr; gap: .2rem .8rem; margin-block: .4rem; }
+.notice-read-details dt { color: var(--muted, inherit); }
+.notice-read-details dd { margin: 0; overflow-wrap: anywhere; }
+.notice-read-actions { position: sticky; inset-block-end: 0; display: flex; flex-wrap: wrap; gap: .6rem; align-items: center;
+  padding-block: .7rem calc(.7rem + env(safe-area-inset-bottom, 0px)); padding-inline: .6rem; background: var(--bg, #fff);
+  border-block-start: 1px solid var(--border, rgba(128, 128, 128, .35)); }
+.notice-read-actions .notice-read-later-hint { flex: 1 1 100%; margin: 0; }
+.notice-read-actions .btn { flex: 0 1 auto; }
+@media (max-width: 480px) {
+  .notice-read-actions .btn { flex: 1 1 100%; }
+}

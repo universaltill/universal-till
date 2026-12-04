@@ -40,7 +40,10 @@ rows := catimport.ToRows(res) // []catimport.Row, money in minor units
 - **Packages:** `catimport` (CSV/XLSX parsing, detection, `Row`/`ToRows`),
   `catimport/barcode` (the ADR-0059 symbology registry), and
   `catimport/catalogrules` (item types, the net-quantity rule, the tag
-  rules, `CheckSingleLineName`; `catalogrules/namecases` is its shared case table).
+  rules, `CheckSingleLineName`; `catalogrules/namecases` is its shared case table),
+  and `catimport/businessid` (ADR-0240: business type, legal name, VAT and
+  company number rules from the embedded `rules.json`; `Validate`, `Complete`,
+  `PlaceOfRegistration`, `Rules`; offline format and check-digit checks only).
 - **Pure.** No database, no files, no network. It never imports a till
   package (`internal/...`): `scripts/ci/guard-catimport-module.sh`.
 - **Few vendor formats.** A vendor's export is parsed by its

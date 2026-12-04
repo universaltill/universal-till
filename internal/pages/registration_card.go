@@ -9,6 +9,7 @@ import (
 	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
+	"github.com/universaltill/universal-till/internal/noticeread"
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
 
@@ -44,6 +45,8 @@ func registrationCardView(r *http.Request, d *common.Deps, allowed bool) map[str
 	v := map[string]any{
 		"state":  string(cs.State),
 		"paused": cs.State == enroll.StatePaused,
+		// ut-docs#7716: the "I have read this" line under the notice.
+		"noticeReadReceipt": noticeread.Load(ctx, d.Settings).HasReceipt(),
 	}
 	if !cs.LastCheckin.IsZero() {
 		v["lastCheckin"] = cs.LastCheckin.UTC().Format(time.RFC3339)
