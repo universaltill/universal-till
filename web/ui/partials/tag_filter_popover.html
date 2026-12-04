@@ -1,0 +1,49 @@
+{{/* ut-docs#7870 (ADR-0245): the catalogue list's tag filter. The twin of
+     category_filter_popover.html: an icon-only trigger with a badge that
+     shows by SHAPE (not colour) while a tag is chosen, and a non-modal
+     <dialog> opened with .show(), never .showModal(), so the on-screen
+     keyboard stays reachable and the page is not made inert.
+
+       {{ template "tag_filter_popover" (dict "controlID" "catalog-tag-filter") }}
+
+     The tag rows are not rendered here. item-tags.js (ItemTags.bindFilter)
+     builds them when the popover opens, from the data-tags of the cards on
+     the page, so the list always offers what the page can be narrowed to,
+     also after an item was saved without a reload. One tag at a time; the
+     first row takes the filter off. The search box shows only on a shop
+     with many tags. The chosen tag is repeated as a chip with its own
+     clear button beside the trigger, so the filter is never on unseen. */}}
+{{ define "tag_filter_popover" }}
+{{ $_ := req . "controlID" }}
+<div class="category-filter-control tag-filter-control" data-tag-filter-control>
+  <button type="button" class="btn secondary btn-icon category-filter-trigger" id="{{ .controlID }}-trigger"
+          aria-haspopup="dialog" aria-controls="{{ .controlID }}-dialog" aria-expanded="false"
+          aria-label="{{ T "catalog.tags.filter_label" }}" title="{{ T "catalog.tags.filter_label" }}"
+          data-label-idle="{{ T "catalog.tags.filter_label" }}" data-label-active="{{ T "catalog.tags.filter_active" }}"
+          data-tag-filter-trigger>
+    <span class="btn-ico" aria-hidden="true">{{ icon "tag" }}<span class="category-filter-badge" aria-hidden="true" hidden></span></span>
+  </button>
+  <span class="item-tag-chip tag-filter-chip" data-tag-filter-chip hidden>
+    <span class="item-tag-name" dir="auto" data-tag-filter-chip-label></span>
+    <button type="button" class="item-tag-remove" data-tag-filter-clear
+            aria-label="{{ T "catalog.tags.filter_clear" }}" title="{{ T "catalog.tags.filter_clear" }}"><span aria-hidden="true">&times;</span></button>
+  </span>
+  <div id="{{ .controlID }}-status" class="visually-hidden" aria-live="polite" aria-atomic="true" data-tag-filter-status></div>
+  <dialog id="{{ .controlID }}-dialog" class="modifier-modal category-filter-dialog tag-filter-dialog"
+          aria-labelledby="{{ .controlID }}-dialog-title" data-tag-filter-dialog data-ut-scrim-dismiss data-ut-focus-trap>
+    <div class="category-filter-dialog-head">
+      <h3 id="{{ .controlID }}-dialog-title">{{ T "catalog.tags.filter_label" }}</h3>
+      <button type="button" class="btn secondary btn-icon category-filter-close"
+              aria-label="{{ T "common.close" }}" title="{{ T "common.close" }}" data-tag-filter-close>
+        <span class="btn-ico" aria-hidden="true">{{ icon "x" }}</span>
+      </button>
+    </div>
+    <input type="search" class="tag-filter-search" id="{{ .controlID }}-search" autocomplete="off"
+           placeholder="{{ T "catalog.tags.filter_search" }}" aria-label="{{ T "catalog.tags.filter_search" }}"
+           data-tag-filter-search hidden>
+    <div class="tag-filter-list" role="group" aria-labelledby="{{ .controlID }}-dialog-title"
+         data-label-any="{{ T "catalog.tags.filter_any" }}" data-tag-filter-list></div>
+    <p class="muted tag-filter-empty" data-tag-filter-empty hidden>{{ T "catalog.tags.vocab_empty" }}</p>
+  </dialog>
+</div>
+{{ end }}

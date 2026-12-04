@@ -48,6 +48,12 @@ type Row struct {
 	// Additive under ADR-0051 §3.
 	NetQuantityValue *int64  `json:"net_quantity_value,omitempty"`
 	NetQuantityUnit  *string `json:"net_quantity_unit,omitempty"`
+	// Tags are item tags to ADD to the item (ADR-0245, ut-docs#7870): free
+	// text, at most catalogrules.MaxTagsPerItem of catalogrules.MaxTagRunes
+	// runes each. A row never removes a tag: absent, null and [] all leave
+	// the item's tags as they are. A tag the rules refuse is skipped and
+	// reported on the row; the row still lands. Additive under ADR-0051 §3.
+	Tags []string `json:"tags,omitempty"`
 }
 
 // ExternalIDMaxRunes is ADR-0161 §3's bound on external_id; a longer
@@ -111,6 +117,9 @@ func RowFor(it ImportItem) (Row, bool) {
 	if it.NetQuantityValue != nil && it.NetQuantityUnit != nil {
 		v, u := *it.NetQuantityValue, *it.NetQuantityUnit
 		r.NetQuantityValue, r.NetQuantityUnit = &v, &u
+	}
+	if len(it.Tags) > 0 {
+		r.Tags = append([]string(nil), it.Tags...)
 	}
 	// Department is the axis categories nest under (an ERP master), so it
 	// is the path's first level.

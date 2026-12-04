@@ -255,6 +255,20 @@ var adminTables = []adminTable{
 	// gate already covering item_modifier_groups/options. Its three
 	// sync_admin_version triggers ship in migration 025.
 	{name: "item_modifier_group_links", pk: []string{"item_id", "group_id"}},
+	// ut-docs#7870 (ADR-0245): the shop's tag vocabulary and which item
+	// carries which tag — catalogue structure of the same shop-wide kind as
+	// the link tables around it; a replica without them would show every
+	// item untagged and its tag filter empty. tags sits before item_tags
+	// (item_tags FKs onto tags(id) and items(id), items is applied above).
+	// tags.id is derived from tag_key (tagID), so a tag removed as unused
+	// and written again arrives under the id the replica already knows and
+	// the upsert never meets the UNIQUE tag_key under another id; tag_key
+	// is still listed as unique for the FK-blocked-prune mangle, though
+	// nothing but item_tags (ON DELETE CASCADE) references a tag. Mutation
+	// is primary-only through the catalogue's requirePrimary gate. Their
+	// sync_admin_version triggers ship in migration 143.
+	{name: "tags", pk: []string{"id"}, unique: []string{"tag_key"}},
+	{name: "item_tags", pk: []string{"item_id", "tag_id"}},
 	// ADR-0094 / ut-docs#1915: which CATEGORIES offer which modifier group,
 	// so every item in the category inherits it at sale time — catalog
 	// structure of exactly the same shop-wide kind as

@@ -32,6 +32,7 @@ var HeadAssets = []string{
 	"public/list-reorder.js", // ut-docs#2699: long-press drag reorder for admin lists
 	"public/table-cards.js",  // ut-docs#3359: tables become card lists at the phone tier
 	"public/category-filter.js",
+	"public/item-tags.js",          // ut-docs#7870: item tag editor and list filter
 	"public/icon-picker-filter.js", // ut-docs#2506: built-in icon picker search
 	"public/photo-cutout.js",       // ut-docs#3127: "Remove background" in the photo pickers
 	"public/radiogroup.js",         // ut-docs#5553: radiogroup arrow keys

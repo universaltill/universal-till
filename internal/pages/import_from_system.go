@@ -124,6 +124,7 @@ var importSystemChangeKeys = map[string]string{
 	"active": "import.system.change.active", "barcode": "import.system.change.barcode",
 	"stock": "import.system.change.stock", "description": "import.system.change.description",
 	"age_restricted": "import.system.change.age_restricted", "net_quantity": "import.system.change.net_quantity",
+	"tags": "import.system.change.tags",
 }
 
 // importSystemActionKeys maps catsync's sample actions to locale keys.

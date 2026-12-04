@@ -244,7 +244,8 @@ func TestParseManifest_ChannelRefusals(t *testing.T) {
 }
 
 func TestParseManifest_ChannelPushFields(t *testing.T) {
-	all := []string{"name", "description", "sku", "barcodes", "price", "compare_at", "category_path", "image"}
+	// "tags": ADR-0245, ut-docs#7870 (the Shopify adapter 0.11.0 declares it).
+	all := []string{"name", "description", "sku", "barcodes", "price", "compare_at", "category_path", "image", "tags"}
 	for _, c := range []struct {
 		name string
 		set  any

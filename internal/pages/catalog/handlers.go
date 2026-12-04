@@ -223,6 +223,68 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": data, "error": errField})
 	}
 
+	// checkFormTags reads and checks the item form's tags (ut-docs#7870)
+	// before the item itself is written. hasTags is false when the form
+	// carries none (the item's tags then stay as they are). ok is false
+	// once a refusal was written: the handler returns.
+	checkFormTags := func(w http.ResponseWriter, r *http.Request, itemID string) (tags []string, hasTags, ok bool) {
+		labels, hasTags, err := formTags(r)
+		if err == nil && hasTags {
+			tags, err = repo.CheckItemTags(r.Context(), itemID, labels)
+		}
+		if err != nil {
+			var te *data.TagError
+			if !errors.As(err, &te) && !errors.Is(err, data.ErrItemNotFound) {
+				log.Printf("[catalog] check tags for item %q: %v", itemID, err)
+			}
+			http.Error(w, tagErrorText(httpx.ResolveLocale(w, r), err), http.StatusBadRequest)
+			return nil, false, false
+		}
+		return tags, hasTags, true
+	}
+	// saveFormTags writes the checked tags after the item write. A failure
+	// here is rare (the check passed a moment ago): the item is saved, the
+	// tags are not, and the operator is told so.
+	saveFormTags := func(w http.ResponseWriter, r *http.Request, itemID string, tags []string) bool {
+		if err := repo.SetItemTags(r.Context(), itemID, tags); err != nil {
+			locale := httpx.ResolveLocale(w, r)
+			var te *data.TagError
+			if errors.As(err, &te) {
+				http.Error(w, tagErrorText(locale, err), http.StatusBadRequest)
+				return false
+			}
+			log.Printf("[catalog] save tags for item %s: %v", itemID, err)
+			http.Error(w, httpx.T(locale, "catalog.tags.save_failed"), http.StatusInternalServerError)
+			return false
+		}
+		return true
+	}
+
+	// The shop's tag vocabulary for the item form's type-ahead
+	// (ut-docs#7870): labels containing ?q=, prefix matches first, at most
+	// ?limit= (default 20, never more than the vocabulary limit). Managers
+	// only, like every catalogue route; read-only, so it is answered on
+	// every till from its own copy.
+	mux.HandleFunc("GET /api/catalog/tags", func(w http.ResponseWriter, r *http.Request) {
+		if !requireCatalogManagement(w, r) {
+			return
+		}
+		q := r.URL.Query().Get("q")
+		if len(q) > 4*catalogrules.MaxTagRunes {
+			q = ""
+		}
+		tags, err := repo.ListTagVocabulary(r.Context(), q, tagSuggestLimit(r.URL.Query().Get("limit")))
+		if err != nil {
+			log.Printf("[catalog] tag vocabulary: %v", err)
+			writeJSON(w, http.StatusInternalServerError, nil, httpx.T(httpx.ResolveLocale(w, r), "catalog.error.server"))
+			return
+		}
+		if tags == nil {
+			tags = []string{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"tags": tags}, "")
+	})
+
 	// Barcode → open product databases; pre-fills the new-item form
 	// (G15 increment 1). Back-office convenience only, fails soft offline.
 	mux.HandleFunc("GET /api/catalog/lookup", func(w http.ResponseWriter, r *http.Request) {
@@ -869,6 +931,15 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 		// the /items rail's own label key for this same destination.
 		// ut-docs#7203: the panel heading follows the shop type's relabel of
 		// this rail section (service: "Services"), like the rail itself.
+		// ut-docs#7870: every card carries its item's tags (one read for
+		// the shop). A failed read shows the list without tags.
+		if itemTags, err := repo.ListItemTags(r.Context()); err != nil {
+			log.Printf("[catalog] item tags: %v", err)
+		} else {
+			for i := range items {
+				items[i].Tags = itemTags[items[i].ID]
+			}
+		}
 		headingKey := "nav.catalog"
 		for _, sec := range itemsnav.Resolve(httpx.RequestLocale(r), d.ItemsAmendmentsSnapshot()) {
 			if sec.Href == "/catalog" {
@@ -894,6 +965,8 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 			"MissingFilterKey":      missingKey,
 			"BuiltinIconGroups":     common.ShopPickerIconGroups(r.Context(), data.NewSettingsRepo(d.Db)),
 			"ItemColors":            catalogtypes.ItemColors(),
+			"MaxTagsPerItem":        catalogrules.MaxTagsPerItem,
+			"MaxTagRunes":           catalogrules.MaxTagRunes,
 			"InItemsShell":          httpx.IsFragmentSwap(w, r),
 			"AICutout":              aiCutoutOffered(r),
 		}
@@ -913,6 +986,8 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 			filepath.Join("web", "ui", "partials", "photo_cutout.html"),
 			filepath.Join("web", "ui", "partials", "category_filter.html"),
 			filepath.Join("web", "ui", "partials", "category_filter_popover.html"),
+			// ut-docs#7870: the list's tag filter, beside the category filter.
+			filepath.Join("web", "ui", "partials", "tag_filter_popover.html"),
 			// ut-docs#6125: catalog.html's #item-form-modal title line includes
 			// the in-title Lock + exit-to-OS by its "dialog_status_inline" name.
 			filepath.Join("web", "ui", "partials", "record_dialog.html"),
@@ -1394,9 +1469,19 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+		// ut-docs#7870: the form's tags are checked BEFORE the item is
+		// written, so a refused tag never leaves an item saved without
+		// the operator knowing; they are written right after it.
+		tags, hasTags, ok := checkFormTags(w, r, "")
+		if !ok {
+			return
+		}
 		itemID, err := pos.CreateItem(r.Context(), d.Db, itemInput)
 		if err != nil {
 			skuAwareError(w, r, http.StatusBadRequest, err)
+			return
+		}
+		if hasTags && !saveFormTags(w, r, itemID, tags) {
 			return
 		}
 		// Auto-fill flow: attach the looked-up barcode so the new item is
@@ -1463,6 +1548,11 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+		// ut-docs#7870: see the matching comment in /api/catalog/item.
+		tags, hasTags, ok := checkFormTags(w, r, itemInput.ID)
+		if !ok {
+			return
+		}
 		// Previous active state decides the OOB mode: an item that was
 		// INACTIVE before this update has no row in the table (inactive
 		// items are never rendered), so a reactivating save must APPEND its
@@ -1476,6 +1566,9 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 		wasActive, err := pos.UpdateItemReturningWasActive(r.Context(), d.Db, itemInput)
 		if err != nil {
 			skuAwareError(w, r, http.StatusBadRequest, err)
+			return
+		}
+		if hasTags && !saveFormTags(w, r, itemInput.ID, tags) {
 			return
 		}
 		writeRowOOB(w, r, itemInput.ID, !wasActive)

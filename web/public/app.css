@@ -1392,6 +1392,77 @@ body.kiosk .modifier-assign-cat,
 body.kiosk .modifier-assign-item { min-block-size: 2.75rem; }
 body.kiosk .modifier-chip-remove { inline-size: 2.75rem; block-size: 2.75rem; }
 body.kiosk .modifier-assign-add-item .btn { min-block-size: 2.75rem; }
+/* ---------- Item tags (ut-docs#7870, ADR-0245) ---------- */
+/* The item form's tag editor and the list's tag filter. Logical properties
+   only. Every control a finger meets (a chip, its remove button, Add, a
+   suggestion row, a filter row) is at least 2.75rem (44px) outside AND
+   inside kiosk mode: the sizes are set once, with no kiosk-only rule, so
+   kiosk can never come out smaller than desktop. */
+.item-tags { margin-block-end: .55rem; }
+.item-tags-label { font-size: .82rem; margin-block-end: .25rem; }
+.item-tags-list { list-style: none; margin: 0; margin-block-end: .4rem; padding: 0;
+                  display: flex; flex-wrap: wrap; gap: .4rem; }
+.item-tags-list[hidden] { display: none; }
+.item-tag-chip { display: inline-flex; flex-direction: row; align-items: center; gap: .25rem;
+                 min-block-size: 2.75rem; max-inline-size: 100%; box-sizing: border-box;
+                 padding-block: 0; padding-inline: .75rem .15rem;
+                 border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2);
+                 font-size: .85rem; font-weight: 500; color: var(--text); }
+.item-tag-chip[hidden] { display: none; }
+/* A 40-character tag stays inside its chip and the chip inside the form,
+   down to a 360px phone. */
+.item-tag-name { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* "This tag is already here": an outline, never colour alone. */
+.item-tag-chip.is-dup { outline: 3px solid var(--focus-border); outline-offset: 2px; }
+.item-tag-remove { flex: none; border: 0; background: transparent; color: var(--muted);
+                   font-size: 1.25rem; line-height: 1; padding: 0; cursor: pointer;
+                   inline-size: 2.75rem; block-size: 2.75rem; border-radius: 999px;
+                   display: inline-flex; align-items: center; justify-content: center; }
+.item-tag-remove:hover { background: var(--surface); color: var(--text); }
+.item-tag-remove:focus-visible { outline: 2px solid var(--focus-border); outline-offset: -2px; color: var(--text); }
+.item-tags-add { display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-start; }
+.item-tags-input-wrap { position: relative; flex: 1 1 12rem; min-inline-size: 8rem; }
+.item-tags-input-wrap > input { inline-size: 100%; box-sizing: border-box; min-block-size: 2.75rem; }
+.item-tags-add > .btn { min-block-size: 2.75rem; }
+/* The type-ahead list hangs under the input; .is-up (item-tags.js) flips
+   it above when the on-screen keyboard leaves no room below. */
+.item-tags-suggest { list-style: none; margin: 0; padding: .25rem; position: absolute; z-index: 20;
+                     inset-inline: 0; inset-block-start: calc(100% + .2rem);
+                     max-block-size: 12rem; overflow-y: auto;
+                     background: var(--surface); border: 1px solid var(--border);
+                     border-radius: var(--radius); box-shadow: var(--shadow); }
+.item-tags-suggest[hidden] { display: none; }
+.item-tags-suggest.is-up { inset-block-start: auto; inset-block-end: calc(100% + .2rem); }
+.item-tags-option { display: flex; align-items: center; min-block-size: 2.75rem; padding-inline: .6rem;
+                    border-radius: calc(var(--radius) - 4px); cursor: pointer; overflow-wrap: anywhere; }
+.item-tags-option:hover { background: var(--surface-2); }
+/* The keyboard's current row: an outline as well as the tint. */
+.item-tags-option[aria-selected="true"] { background: var(--surface-2);
+                                          outline: 2px solid var(--focus-border); outline-offset: -2px; }
+.item-tags-count { font-size: .82rem; margin-block-start: .25rem; }
+.item-tags-msg { min-block-size: 1.2rem; font-size: .82rem; margin-block-start: .25rem; color: var(--danger); }
+/* The list's tag filter (tag_filter_popover.html): the chosen tag as a
+   chip beside the trigger, and the popover's rows. */
+.tag-filter-control { align-items: center; gap: .4rem; flex-wrap: wrap; min-inline-size: 0; }
+.tag-filter-chip { max-inline-size: 14rem; }
+.tag-filter-search { inline-size: 100%; box-sizing: border-box; min-block-size: 2.75rem; margin-block-end: .5rem; }
+.tag-filter-search[hidden] { display: none; }
+.tag-filter-list { display: flex; flex-direction: column; gap: .25rem; max-block-size: 50vh; overflow-y: auto; }
+.tag-filter-list[hidden] { display: none; }
+.tag-filter-option { display: flex; align-items: center; gap: .5rem; min-block-size: 2.75rem; flex: none;
+                     padding-block: .25rem; padding-inline: .75rem; text-align: start; overflow-wrap: anywhere;
+                     font: inherit; color: var(--text); cursor: pointer;
+                     background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.tag-filter-option:focus-visible { outline: 2px solid var(--focus-border); outline-offset: 2px; }
+/* The chosen row: a thicker border and a check mark, not colour alone. */
+.tag-filter-option[aria-pressed="true"] { border-width: 2px; border-color: var(--focus-border); font-weight: 600; }
+.tag-filter-option[aria-pressed="true"]::before { content: "\2713"; flex: none; }
+.tag-filter-empty { margin: 0; }
+/* The tag line of the list's "nothing matches" message: its own line under
+   the general one, with the way out beside it. */
+#catalog-no-matches-tag { display: block; margin-block-start: .5rem; }
+#catalog-no-matches-tag[hidden] { display: none; }
+#catalog-no-matches-tag .btn { min-block-size: 2.75rem; margin-inline-start: .5rem; }
 /* ---------- Option sets (ut-docs#1900) ---------- */
 /* The item panel's apply/generate block, above the variant grid. Flex-wrap
    so the checkbox row folds cleanly at 360px; logical properties only. */

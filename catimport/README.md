@@ -27,10 +27,20 @@ rows := catimport.ToRows(res) // []catimport.Row, money in minor units
   stable `MappingIssue*` code. A mapped column feeds only its mapped
   field. A known export (Loyverse, Square, SumUp, Shopify) refuses a
   mapping (`not_generic`). A nil mapping is `Parse` / `ParseXLSX`.
+- **Item tags (ADR-0245, ut-docs#7870):** a `tags` column (also `tag`,
+  `labels`) holds an item's tags in one cell joined by `|`
+  (`Summer sale|Gifts`); `ImportItem.Tags` and `Row.Tags` carry them. An
+  import only ever ADDS tags: a blank cell or a file without the column
+  states nothing. `catalogrules` owns the rules every side shares
+  (`NormalizeTagLabel`, `TagKey`, `NormalizeTagSet`, `MergeTagSets`;
+  20 tags an item, 40 runes a tag, 500 tags a shop; no `,` or `|`, no
+  leading `ut:`). A refused tag is a `TagIssue` on the item and never
+  blocks its row. A Shopify products file's own comma-separated `Tags`
+  column is not read.
 - **Packages:** `catimport` (CSV/XLSX parsing, detection, `Row`/`ToRows`),
   `catimport/barcode` (the ADR-0059 symbology registry), and
-  `catimport/catalogrules` (item types, the net-quantity rule,
-  `CheckSingleLineName`; `catalogrules/namecases` is its shared case table).
+  `catimport/catalogrules` (item types, the net-quantity rule, the tag
+  rules, `CheckSingleLineName`; `catalogrules/namecases` is its shared case table).
 - **Pure.** No database, no files, no network. It never imports a till
   package (`internal/...`): `scripts/ci/guard-catimport-module.sh`.
 - **Few vendor formats.** A vendor's export is parsed by its

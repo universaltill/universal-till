@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/universaltill/universal-till/catimport/catalogrules"
 	"github.com/universaltill/universal-till/internal/data"
 )
 
@@ -195,6 +196,12 @@ func (c *fakeCloud) value(kind, id, field string) string {
 	return norm(rawJSON(r.Data[field]))
 }
 
+// anyTags reads a feed row's tags value (a []string a test set, or the
+// []any a JSON round trip left).
+func anyTags(v any) []string {
+	return tagsOf(rawJSON(v))
+}
+
 func codesKey(codes []string) string {
 	if len(codes) == 0 {
 		return "[]"
@@ -300,6 +307,23 @@ func (c *fakeCloud) decide(ch Change) Answer {
 	}
 	var apply []string
 	for _, f := range ch.ChangedFields {
+		if f == tagsField {
+			// As the cloud (ADR-0245 decision 5, ut-docs#7870): tags are a
+			// set merged three ways, never a value conflict. The till is
+			// the writer, the cloud's stored set is "mine".
+			cur := anyTags(row.Data[tagsField])
+			merged := catalogrules.MergeTagSets(tagsOf(ch.Before[f]), tagsOf(ch.After[f]), cur)
+			if !catalogrules.SameTagSet(cur, merged) {
+				after := map[string]json.RawMessage{}
+				for k, v := range ch.After {
+					after[k] = v
+				}
+				after[f] = rawJSON(merged)
+				ch.After = after
+				apply = append(apply, f)
+			}
+			continue
+		}
 		cur := c.value(ch.Kind, ch.CloudID, f)
 		switch cur {
 		case changeValue(f, ch.After[f]):

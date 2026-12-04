@@ -1378,6 +1378,10 @@ type ExportRow struct {
 	// ReorderLevel is items.reorder_level (0 = unset), additive to the
 	// export.requested payload (ut-docs#2084).
 	ReorderLevel int `json:"reorder_level"`
+	// Tags are the item's tags in attach order (ADR-0245, ut-docs#7870),
+	// additive to the export.requested payload. Never null: an item
+	// without tags has [].
+	Tags []string `json:"tags"`
 }
 
 // ExportRows reads the whole catalog for export, active items first.
@@ -1397,7 +1401,7 @@ SELECT i.name, COALESCE(i.sku, ''),
        i.is_active,
        t.rate_basis_points, t.takeaway_rate_basis_points,
        i.net_quantity_value, i.net_quantity_unit, i.age_restricted, i.item_type,
-       i.reorder_level
+       i.reorder_level, i.id
 FROM items i LEFT JOIN categories c ON c.id = i.category_id
              LEFT JOIN tax_codes t ON t.id = i.tax_code_id
 ORDER BY i.is_active DESC, i.name`)
@@ -1406,15 +1410,18 @@ ORDER BY i.is_active DESC, i.name`)
 	}
 	defer rows.Close()
 	out := make([]ExportRow, 0)
+	var ids []string
 	for rows.Next() {
 		var e ExportRow
+		var id string
 		var rate, takeaway, nqValue sql.NullInt64
 		var nqUnit sql.NullString
 		if err := rows.Scan(&e.Name, &e.SKU, &e.Barcode, &e.PriceMinor, &e.Category,
 			&e.Description, &e.IsWeighed, &e.Stock, &e.IsActive, &rate, &takeaway,
-			&nqValue, &nqUnit, &e.AgeRestricted, &e.ItemType, &e.ReorderLevel); err != nil {
+			&nqValue, &nqUnit, &e.AgeRestricted, &e.ItemType, &e.ReorderLevel, &id); err != nil {
 			return nil, err
 		}
+		ids = append(ids, id)
 		if nqValue.Valid {
 			n := nqValue.Int64
 			e.NetQuantityValue = &n
@@ -1431,7 +1438,22 @@ ORDER BY i.is_active DESC, i.name`)
 		}
 		out = append(out, e)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// Tags (ut-docs#7870): one read for the whole shop, after the item
+	// cursor is done. Always an array, so a consumer never meets null.
+	tags, err := r.ListItemTags(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for n := range out {
+		out[n].Tags = tags[ids[n]]
+		if out[n].Tags == nil {
+			out[n].Tags = []string{}
+		}
+	}
+	return out, nil
 }
 
 type Lookup struct {

@@ -779,6 +779,7 @@ var demoAllowedRoutes = map[string]bool{
 	"/ui/inventory/stock-table":                     true,
 	"GET /api/catalog/barcode-backfill":             true,
 	"GET /api/catalog/sku-backfill":                 true,
+	"GET /api/catalog/tags":                         true, // ut-docs#7870: a read of the till's own tag list
 	"GET /api/catalog/export":                       true,
 	"GET /api/catalog/item-variants":                true,
 	"GET /api/catalog/item/icon-state":              true,
