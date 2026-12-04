@@ -27,6 +27,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/universaltill/universal-till/catimport/catalogrules"
 	"github.com/universaltill/universal-till/internal/catalogtypes"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/logging"
@@ -147,6 +148,9 @@ type plan struct {
 	state   data.SyncItemState
 	addBC   []catalogtypes.BarcodeInput
 	delta   float64 // stock movement quantity, when "stock" is a change
+	// addTags are the row's tags the item does not carry yet (ut-docs#7870):
+	// a row adds tags and never removes one.
+	addTags []string
 }
 
 // runner carries one run's repositories, executor and per-run caches.
@@ -567,6 +571,7 @@ func (rn *runner) planNew(ctx context.Context, r *row, p *plan) (plan, error) {
 	}
 	p.action = ActionNew
 	p.addBC = r.barcodes
+	p.addTags = r.tags
 	if rn.opt.Stock && r.hasStock && math.Abs(r.stock) > stockEpsilon {
 		p.delta = r.stock
 	}
@@ -630,6 +635,28 @@ func (rn *runner) planUpdate(ctx context.Context, r *row, p *plan) (plan, error)
 	}
 	if len(p.addBC) > 0 {
 		p.changes = append(p.changes, "barcode")
+	}
+	if len(r.tags) > 0 {
+		cur, err := rn.cat.ItemTags(ctx, rn.q, p.target)
+		if err != nil {
+			return plan{}, err
+		}
+		have := make(map[string]bool, len(cur))
+		for _, l := range cur {
+			have[catalogrules.TagKey(l)] = true
+		}
+		for _, l := range r.tags {
+			if !have[catalogrules.TagKey(l)] {
+				p.addTags = append(p.addTags, l)
+			}
+		}
+		// An item already at its limit takes no more: not a change, so a
+		// re-run of the same file settles to "unchanged".
+		if len(p.addTags) > 0 && len(cur) < catalogrules.MaxTagsPerItem {
+			p.changes = append(p.changes, "tags")
+		} else {
+			p.addTags = nil
+		}
 	}
 	if rn.opt.Stock && r.hasStock && !st.StockUntracked {
 		cur, _, err := rn.inv.CurrentQty(ctx, rn.tx, rn.opt.LocationID, p.target, "")
@@ -773,6 +800,17 @@ func (rn *runner) apply(ctx context.Context, r *row, p *plan) error {
 			Quantity: p.delta, Reason: StockReason, ActorID: rn.opt.ActorID,
 		}); err != nil {
 			return fmt.Errorf("stock movement: %w", err)
+		}
+	}
+	if len(p.addTags) > 0 {
+		// Add-only. A tag that does not fit (the item or the shop's
+		// vocabulary is at its limit) is left out; the row still lands.
+		skipped, err := rn.cat.AddItemTagsTx(ctx, rn.tx, itemID, p.addTags)
+		if err != nil {
+			return fmt.Errorf("tags: %w", err)
+		}
+		if len(skipped) > 0 {
+			logging.L().Warnf("[catsync] source %s (external_id %q): %d tag(s) not added (%s)", rn.opt.Source, r.ext, len(skipped), skipped[0].Code)
 		}
 	}
 	return rn.links.Upsert(ctx, rn.tx, rn.opt.Source, EntityItems, r.ext, itemID)

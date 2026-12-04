@@ -47,6 +47,9 @@ and subsequent migrations.
 ### 2. Catalog
 
 - `items`
+- `tags`, `item_tags` (item tags, ADR-0245, migration 143: the shop's tag
+  vocabulary, one row per `tag_key` = the case-folded label, at most 500;
+  and which item carries which tag, in attach order, at most 20 an item)
 - `item_barcodes`
 - `item_images`
 - `item_variants`
@@ -443,6 +446,19 @@ erDiagram
         boolean is_primary
     }
 
+    tags {
+        string id
+        string label
+        string tag_key
+        string created_at
+    }
+
+    item_tags {
+        string item_id
+        string tag_id
+        int    position
+    }
+
     item_images {
         string id
         string item_id
@@ -513,6 +529,8 @@ erDiagram
     categories ||--o{ categories    : "parent_of"
 
     items         ||--o{ item_barcodes    : "has_barcode"
+    items         ||--o{ item_tags        : "carries"
+    tags          ||--o{ item_tags        : "attached_as"
     items         ||--o{ item_images      : "has_image"
     items         ||--o{ item_variants    : "has_variant"
     item_variants ||--o{ variant_barcodes : "has_barcode"

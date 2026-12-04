@@ -2010,7 +2010,7 @@ func cacheEntitlement(ctx context.Context, settings *data.SettingsRepo, raw json
 	}
 	logging.ResolveProblems(problemKeyCatalogModeMarks)
 	if n > 0 {
-		logging.L().Infof("cloudsync: catalogue mode entered %s: marked %d promoted field(s) for upload", kv[entitlement.KeyCatalogMaster], n)
+		logging.L().Infof("cloudsync: catalogue mode %s: marked %d row(s) the cloud has not received (promoted fields, item tags) for upload", kv[entitlement.KeyCatalogMaster], n)
 	}
 }
 
@@ -2246,6 +2246,12 @@ type snapshotItemRow struct {
 	// categories report's icon_stored (ut-docs#3585). A lone library tile
 	// reports its id in Icon and "" here, as for categories.
 	IconStored string `json:"icon_stored"`
+	// Tags (ut-docs#7870, ADR-0245) are the item's tags as display labels in
+	// attach order: always an array from this build, [] for none. A pointer
+	// so a failed read leaves the key out altogether: the cloud reads a row
+	// without it (an older till, or this) as "no news, keep what you have",
+	// never as "clear".
+	Tags *[]string `json:"tags,omitempty"`
 	// EverSold (ut-docs#3317) is true once the item or one of its variants
 	// has a sale line here (live or archived). my. offers Delete only while
 	// it is false; the cloud keeps it true once any till reported it.
@@ -2391,6 +2397,12 @@ func pushSnapshotIfChanged(ctx context.Context, cfg *config.Config, db *sql.DB, 
 			tilePos = nil
 		}
 	}
+	// tags (ut-docs#7870): a read error only costs the field, as for
+	// photos above; the key is then left out, which the cloud reads as "keep".
+	itemTags, tagsErr := data.NewCatalogRepo(db).ListItemTags(ctx)
+	if tagsErr != nil {
+		logging.L().Warnf("cloudsync: snapshot item tags: %v", tagsErr)
+	}
 	rows := make([]snapshotItemRow, 0, len(items))
 	for _, it := range items {
 		row := snapshotItemRow{
@@ -2409,6 +2421,13 @@ func pushSnapshotIfChanged(ctx context.Context, cfg *config.Config, db *sql.DB, 
 		}
 		if len(it.Barcodes) > 0 {
 			row.Barcode = it.Barcodes[0]
+		}
+		if tagsErr == nil {
+			tags := itemTags[it.ID]
+			if tags == nil {
+				tags = []string{} // "tags": [], never null
+			}
+			row.Tags = &tags
 		}
 		if p, ok := tilePos[it.ID]; ok {
 			row.TilePos = &p

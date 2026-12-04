@@ -677,6 +677,8 @@
     
     <script defer src="/public/category-filter.js?v=X"></script>
     
+    <script defer src="/public/item-tags.js?v=X"></script>
+    
     <script defer src="/public/icon-picker-filter.js?v=X"></script>
     
     <script defer src="/public/photo-cutout.js?v=X"></script>
@@ -996,6 +998,41 @@
   </dialog>
 </div>
 
+    
+    
+
+<div class="category-filter-control tag-filter-control" data-tag-filter-control>
+  <button type="button" class="btn secondary btn-icon category-filter-trigger" id="catalog-tag-filter-trigger"
+          aria-haspopup="dialog" aria-controls="catalog-tag-filter-dialog" aria-expanded="false"
+          aria-label="Filter by tag" title="Filter by tag"
+          data-label-idle="Filter by tag" data-label-active="Filter by tag: %s"
+          data-tag-filter-trigger>
+    <span class="btn-ico" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" data-icon="tag"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/></svg><span class="category-filter-badge" aria-hidden="true" hidden></span></span>
+  </button>
+  <span class="item-tag-chip tag-filter-chip" data-tag-filter-chip hidden>
+    <span class="item-tag-name" dir="auto" data-tag-filter-chip-label></span>
+    <button type="button" class="item-tag-remove" data-tag-filter-clear
+            aria-label="Clear tag filter" title="Clear tag filter"><span aria-hidden="true">&times;</span></button>
+  </span>
+  <div id="catalog-tag-filter-status" class="visually-hidden" aria-live="polite" aria-atomic="true" data-tag-filter-status></div>
+  <dialog id="catalog-tag-filter-dialog" class="modifier-modal category-filter-dialog tag-filter-dialog"
+          aria-labelledby="catalog-tag-filter-dialog-title" data-tag-filter-dialog data-ut-scrim-dismiss data-ut-focus-trap>
+    <div class="category-filter-dialog-head">
+      <h3 id="catalog-tag-filter-dialog-title">Filter by tag</h3>
+      <button type="button" class="btn secondary btn-icon category-filter-close"
+              aria-label="Close" title="Close" data-tag-filter-close>
+        <span class="btn-ico" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" data-icon="x"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></span>
+      </button>
+    </div>
+    <input type="search" class="tag-filter-search" id="catalog-tag-filter-search" autocomplete="off"
+           placeholder="Search tags" aria-label="Search tags"
+           data-tag-filter-search hidden>
+    <div class="tag-filter-list" role="group" aria-labelledby="catalog-tag-filter-dialog-title"
+         data-label-any="Any tag" data-tag-filter-list></div>
+    <p class="muted tag-filter-empty" data-tag-filter-empty hidden>No tags yet. Add tags to items to filter by them.</p>
+  </dialog>
+</div>
+
   </div>
 </div>
 
@@ -1020,6 +1057,7 @@
     id="catalog-row-itm1"
     data-id="itm1" data-name="Apple" data-sku="ABC"
     data-updated-at="X"
+    data-tags="[]"
     data-description="" data-unit="each"
     data-weighed="0"
     data-net-qty=""
@@ -1036,7 +1074,7 @@
 
     
     
-    <div id="catalog-no-matches" class="empty catalog-empty" hidden>No items match your filter</div>
+    <div id="catalog-no-matches" class="empty catalog-empty" hidden>No items match your filter<span id="catalog-no-matches-tag" hidden> No items with this tag match. <button type="button" class="btn secondary" data-tag-filter-clear>Clear tag filter</button></span></div>
   </div>
 </div>
 
@@ -1178,6 +1216,34 @@
           <div class="field-pair">
             <label>Category <select name="categoryId" id="item-category"><option value="">— none —</option></select></label>
             <label>Brand <select name="brandId" id="item-brand"><option value="">— none —</option></select></label>
+          </div>
+          
+          <div class="item-tags" id="item-tags" data-item-tags
+               data-max="20" data-max-runes="40"
+               data-suggest-url="/api/catalog/tags"
+               data-msg-remove="Remove tag %s"
+               data-msg-create="Create tag: %s"
+               data-msg-limit="%s tags at most"
+               data-msg-count="%s of %s tags"
+               data-msg-too-long="A tag can be 40 characters at most."
+               data-msg-bad-char="Tags cannot contain commas or vertical bars."
+               data-msg-reserved="Tags cannot start with &#34;ut:&#34;.">
+            <div class="item-tags-label" id="item-tags-label">Tags</div>
+            <ul class="item-tags-list" aria-labelledby="item-tags-label" data-item-tags-list hidden></ul>
+            <div class="item-tags-add">
+              <div class="item-tags-input-wrap">
+                <input type="text" id="item-tag-input" autocomplete="off" autocapitalize="off"
+                       placeholder="Type a tag, e.g. Summer sale"
+                       role="combobox" aria-labelledby="item-tags-label" aria-autocomplete="list" aria-expanded="false" aria-controls="item-tag-suggest"
+                       aria-describedby="item-tags-msg item-tags-count" data-item-tags-input>
+                <ul id="item-tag-suggest" class="item-tags-suggest" role="listbox"
+                    aria-label="Tag suggestions" data-item-tags-suggest hidden></ul>
+              </div>
+              <button type="button" class="btn secondary" data-item-tags-add>Add</button>
+            </div>
+            <div id="item-tags-count" class="muted item-tags-count" data-item-tags-count hidden></div>
+            <div id="item-tags-msg" class="item-tags-msg" aria-live="polite" data-item-tags-msg></div>
+            <input type="hidden" name="tags" id="item-tags-value" value="[]" data-item-tags-value disabled>
           </div>
           
           <div style="margin-bottom:.55rem">
@@ -2494,6 +2560,14 @@
   }
   document.getElementById('item-type').addEventListener('change', syncItemType);
 
+  
+  
+  
+  
+  function setItemTags(tags) {
+    var editor = window.ItemTags && window.ItemTags.bindEditor(document.getElementById('item-tags'));
+    if (editor) editor.set(tags);
+  }
   function clearForm() {
     form.reset();
     syncNetQuantity();
@@ -2502,6 +2576,7 @@
     document.getElementById('item-base-updated-at').value = '';
     document.getElementById('item-image-url').value = '';
     setColorTiles('');
+    setItemTags([]);
     setMode(false);
     msg.textContent = '';
     document.getElementById('autofill-msg').textContent = '';
@@ -2703,6 +2778,7 @@
     document.getElementById('item-description').value = row.dataset.description;
     document.getElementById('item-unit').value = row.dataset.unit || 'each';
     document.getElementById('item-category').value = row.dataset.category;
+    setItemTags(window.ItemTags ? window.ItemTags.parse(row.dataset.tags) : []);
     document.getElementById('item-brand').value = row.dataset.brand;
     document.getElementById('item-tax').value = row.dataset.tax;
     document.getElementById('item-weighed').checked = row.dataset.weighed === '1';
@@ -3578,6 +3654,7 @@
   var search = document.getElementById('catalog-search');
   var categoryNodes = [];
   var expandedCategories = new Set();
+  var tagFilter = null; 
   function filterRows() {
     var q = (search.value || '').toLowerCase();
     var total = 0, visible = 0;
@@ -3590,7 +3667,10 @@
       
       
       var catMatch = !window.CategoryFilter || window.CategoryFilter.matches(row.dataset.category, expandedCategories);
-      var show = textMatch && catMatch;
+      
+      
+      var tagMatch = !tagFilter || tagFilter.matches(row);
+      var show = textMatch && catMatch && tagMatch;
       row.hidden = !show;
       if (show) visible++;
     });
@@ -3598,6 +3678,8 @@
     
     var noMatches = document.getElementById('catalog-no-matches');
     if (noMatches) noMatches.hidden = !(total > 0 && visible === 0);
+    var noTagMatches = document.getElementById('catalog-no-matches-tag');
+    if (noTagMatches) noTagMatches.hidden = !(tagFilter && tagFilter.selected() !== null);
   }
   search.addEventListener('input', filterRows);
   document.body.addEventListener('htmx:afterSwap', function (ev) {
@@ -3680,6 +3762,22 @@
     document.addEventListener('DOMContentLoaded', bindCategoryFilter);
   } else {
     bindCategoryFilter();
+  }
+  
+  
+  
+  function bindTagFilter() {
+    if (!window.ItemTags) return;
+    window.ItemTags.bindEditor(document.getElementById('item-tags'));
+    tagFilter = window.ItemTags.bindFilter(document.querySelector('[data-tag-filter-control]'), {
+      rows: function () { return document.querySelectorAll('.catalog-row'); },
+      onChange: filterRows
+    }) || null;
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bindTagFilter);
+  } else {
+    bindTagFilter();
   }
   
   

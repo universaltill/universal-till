@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"regexp"
 	"strconv"
@@ -67,6 +68,9 @@ type row struct {
 	// both nil = leave the item's net quantity as it is.
 	nqValue *int64
 	nqUnit  *string
+	// tags are item tags to add (ut-docs#7870), normalised and without
+	// repeats; a row never removes a tag, so nil = nothing to add.
+	tags []string
 }
 
 // cleanText trims s and refuses empty, over-long, invalid UTF-8, control
@@ -195,6 +199,27 @@ func parseRow(raw json.RawMessage) (row, string, rowIssue) {
 			return row{}, ext, newIssue(IssueNetQuantityInvalid)
 		}
 		r.nqValue, r.nqUnit = w.NetQuantityValue, w.NetQuantityUnit
+	}
+	if len(w.Tags) > 0 {
+		// The shared rules (ADR-0245): a label they refuse, or more than
+		// one item may carry, is this row's issue. Blank entries say
+		// nothing and are dropped.
+		labels := make([]string, 0, len(w.Tags))
+		for _, l := range w.Tags {
+			if strings.TrimSpace(l) != "" {
+				labels = append(labels, l)
+			}
+		}
+		tags, bad := catalogrules.NormalizeTagSet(labels)
+		if len(bad) > 0 {
+			if errors.Is(bad[0].Err, catalogrules.ErrTagsTooMany) {
+				return row{}, ext, newIssue(IssueTooManyTags, strconv.Itoa(catalogrules.MaxTagsPerItem))
+			}
+			return row{}, ext, newIssue(IssueTagInvalid, catalogrules.TagLabelForDisplay(bad[0].Label))
+		}
+		if len(tags) > 0 {
+			r.tags = tags
+		}
 	}
 	codes := w.Barcodes
 	b := strings.TrimSpace(w.Barcode)

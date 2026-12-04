@@ -105,8 +105,12 @@ import (
 // 4: every uploadable row's base, which the change upload diffs against
 // (ut-docs#4464); the re-pull also forgets every echo version. 5: an item's
 // is_weighed, age_restricted and net quantity in that base (ut-docs#6082/
-// #6202; migration 102 backfills the bases of an applier-4 till).
-const ApplierVersion = 5
+// #6202; migration 102 backfills the bases of an applier-4 till). 6: an
+// item's tags (ut-docs#7870, ADR-0245): a till that upgrades after the cloud
+// already holds tags picks them up with one re-pull. The re-pull is safe for
+// tags made on the till meanwhile: they merge with the cloud's set, three
+// ways (applyItemTags), and are never reset to it.
+const ApplierVersion = 6
 
 // Settings keys of the pull state. "cloudsync." is a per-till settings
 // family (data.PerTillSettingPrefixes): never LAN-synced, so the main
@@ -587,6 +591,10 @@ type runner struct {
 	// refGen, when set, is the adoption upload's link generation: readLocal
 	// resolves a reference only through a link stamped with it (adopt.go).
 	refGen int64
+	// tagsUpload is whether the cloud accepts an item's tags in an upload
+	// (entitlement.CatalogTagsUpload, read once by newRunner). False keeps
+	// the field out of readLocal's values, which withholds it everywhere.
+	tagsUpload bool
 }
 
 type deferredRow struct {

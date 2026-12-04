@@ -321,7 +321,11 @@ func validateChannelBlock(pluginID string, c *ManifestChannel) error {
 }
 
 // channelPushFields are the values channel.push_fields may list (ut-docs#4911).
-var channelPushFields = []string{"name", "description", "sku", "barcodes", "price", "compare_at", "category_path", "image"}
+// "tags" is ADR-0245 (ut-docs#7870: the item's tags in listing.upsert). The
+// list equals ut-cloud pkg/manifest.channelPushFields; a till rejects the
+// WHOLE manifest for a token it does not know (ut-docs#6975), so a channel
+// plugin may declare a new token only after a till release that lists it.
+var channelPushFields = []string{"name", "description", "sku", "barcodes", "price", "compare_at", "category_path", "image", "tags"}
 
 // validateChannelPushFields: every value known, none twice. Empty = every field.
 func validateChannelPushFields(fields []string) error {

@@ -36,6 +36,14 @@ type Listing struct {
 	// VariantImageIndex is the 0-based index into Images of the variant's own
 	// image of a single-variant listing (ut-docs#7101); nil = none.
 	VariantImageIndex *int `json:"variant_image_index,omitempty"`
+	// Collections are the titles of EVERY collection the product is in on
+	// the channel, in the channel's order (ut-docs#7870, ADR-0245; contract
+	// section 2). CategoryPath stays the one primary category; the cloud
+	// turns the other collections into item tags. At most 50 titles of at
+	// most 100 runes each; the cloud drops what is over and never refuses
+	// the listing for it. Optional: an adapter that does not send it, and a
+	// cloud that does not know it, behave as before.
+	Collections []string `json:"collections,omitempty"`
 }
 
 // Variant is one sellable variant of a Listing.

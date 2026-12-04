@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/universaltill/universal-till/catimport/catalogrules"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/iconid"
 	"github.com/universaltill/universal-till/internal/logging"
@@ -33,9 +34,23 @@ import (
 // net_quantity_value and net_quantity_unit always travel together
 // (changedFields, ut-docs#6082/#6202). icon (item and category, 1.2.0,
 // ut-docs#6071) is the raw stored icon id, "" for none.
+//
+// tags (item, ut-docs#7870, ADR-0245) is the item's tag set as display
+// labels. It is the one multi-valued field and it differs from the rest in
+// four ways, each handled where the field is read:
+//   - it uploads only to a cloud that says it accepts it
+//     (entitlement.CatalogTagsUpload, runner.tagsUpload): otherwise
+//     readLocal leaves it out of the local values and every reader below
+//     skips a field with no local value, so the edit stays on the till;
+//   - it compares as a set of tag keys (catalogrules.SameTagSet), never by
+//     spelling or order;
+//   - a base without it reads as the empty set, the value every cloud held
+//     before it knew tags (cloudDefault), so no base needs seeding;
+//   - a pulled value is merged three-way against the base (applyItemTags),
+//     not overwritten and not held back by a pending local edit.
 var uploadFields = map[string][]string{
 	kindItem: {"name", "description", "sku", "price_minor", "category_cloud_id", "tax_code_cloud_id", "active", "barcodes",
-		"is_weighed", "age_restricted", "net_quantity_value", "net_quantity_unit", "icon"},
+		"is_weighed", "age_restricted", "net_quantity_value", "net_quantity_unit", "icon", "tags"},
 	kindCategory: {"name", "parent_cloud_id", "sort_order", "active", "icon"},
 	kindTaxCode:  {"name", "rate_basis_points", "takeaway_rate_basis_points", "active"},
 }
@@ -120,6 +135,19 @@ func norm(raw json.RawMessage) string {
 // barcodesOf decodes a base's barcodes value ([] when absent).
 func barcodesOf(raw json.RawMessage) []baseBarcode {
 	var out []baseBarcode
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &out)
+	}
+	return out
+}
+
+// tagsField is the item's tag set (uploadFields' comment).
+const tagsField = "tags"
+
+// tagsOf decodes a tags value (a JSON array of labels); nil when absent,
+// null or not an array of strings.
+func tagsOf(raw json.RawMessage) []string {
+	var out []string
 	if len(raw) > 0 {
 		_ = json.Unmarshal(raw, &out)
 	}
@@ -226,6 +254,13 @@ func (r *runner) readLocal(ctx context.Context, q data.SyncQuerier, kind, localI
 			"net_quantity_value": rawJSON(it.NetQuantityValue), "net_quantity_unit": rawJSON(it.NetQuantityUnit),
 			"icon": rawJSON(iconOut(it.Icon)),
 		}
+		if r.tagsUpload {
+			tags, err := r.cat.ItemTags(ctx, q, localID)
+			if err != nil {
+				return l, err
+			}
+			l.vals[tagsField] = rawJSON(tags)
+		}
 	case kindCategory:
 		c, ok, err := r.outbox.OutboxCategoryValues(ctx, q, localID)
 		if err != nil || !ok {
@@ -260,6 +295,14 @@ func (r *runner) readLocal(ctx context.Context, q data.SyncQuerier, kind, localI
 func changedFields(kind string, l local, base values) []string {
 	var out []string
 	for _, f := range uploadFields[kind] {
+		if f == tagsField {
+			// Withheld (no local value) while the cloud does not accept
+			// the field; a base without it is the empty set.
+			if l.vals[f] != nil && !catalogrules.SameTagSet(tagsOf(l.vals[f]), tagsOf(base[f])) {
+				out = append(out, f)
+			}
+			continue
+		}
 		b, ok := base[f]
 		if !ok {
 			continue
@@ -340,6 +383,9 @@ func baseFromRow(kind string, f fields, old values) values {
 		raw, present, null := f.get(name)
 		if !present {
 			continue
+		}
+		if name == tagsField && null {
+			continue // null tags are "not told", like an absent key
 		}
 		switch {
 		case (name == "description" || name == "icon") && null:
@@ -585,6 +631,9 @@ func (r *runner) seedChunk(ctx context.Context, kind, after string) (seeded int,
 				}
 				base[f] = rawJSON(list)
 				continue
+			}
+			if f == tagsField {
+				continue // no base entry: it reads as the cloud's empty set
 			}
 			base[f] = loc.vals[f]
 		}

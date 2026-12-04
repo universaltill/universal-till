@@ -65,6 +65,9 @@ func NewCatalogTestDB(t *testing.T) *sql.DB {
 		// so a fixture that inserts a group row directly must add its link
 		// row too (SeedModifierGroup does both).
 		`CREATE TABLE item_modifier_group_links (item_id TEXT NOT NULL, group_id TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0, FOREIGN KEY (item_id) REFERENCES items (id) ON DELETE CASCADE, FOREIGN KEY (group_id) REFERENCES item_modifier_groups (id) ON DELETE CASCADE, PRIMARY KEY (item_id, group_id));`,
+		// ut-docs#7870 (migration 143): the tag vocabulary and item links.
+		`CREATE TABLE tags (id TEXT PRIMARY KEY, label TEXT NOT NULL, tag_key TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL);`,
+		`CREATE TABLE item_tags (item_id TEXT NOT NULL, tag_id TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY (item_id, tag_id), FOREIGN KEY (item_id) REFERENCES items (id) ON DELETE CASCADE, FOREIGN KEY (tag_id) REFERENCES tags (id) ON DELETE CASCADE);`,
 		// Mirrors migration 031 (ADR-0094, ut-docs#1915): category-level
 		// modifier-group inheritance + per-item opt-out. ItemIDsWithModifiers'
 		// UNION references both tables unconditionally, so any fixture built

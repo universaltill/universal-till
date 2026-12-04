@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/universaltill/universal-till/catimport/catalogrules"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/logging"
 )
@@ -237,6 +238,11 @@ func (r *runner) apply(ctx context.Context, tx *sql.Tx, row Row, gen int64) ([]r
 				return nil, err
 			}
 			for name := range pending {
+				if name == tagsField {
+					// A set merges (applyItemTags): the cloud's changes
+					// apply beside the pending local ones.
+					continue
+				}
 				delete(f, name)
 			}
 		}
@@ -273,6 +279,13 @@ func (r *runner) apply(ctx context.Context, tx *sql.Tx, row Row, gen int64) ([]r
 		created, changed = res.Created, res.Changed
 		if res.ClearedImagePath != "" {
 			photos = append(photos, replacedPhoto{itemID: local, path: res.ClearedImagePath})
+		}
+		tagged, err := r.applyItemTags(ctx, tx, local, f, parseBase(link.Base), linked && !res.Created)
+		if err != nil {
+			return nil, err
+		}
+		if tagged {
+			changed = append(changed, tagsField)
 		}
 	case kindModifierGroup:
 		res, err := r.applyModifierGroup(ctx, tx, local, f)
@@ -1412,4 +1425,66 @@ func (r *runner) pruneExempt(ctx context.Context, tx *sql.Tx, l data.CloudLink) 
 		}
 	}
 	return false, nil
+}
+
+// applyItemTags applies a pulled (or answered) item row's tags (ut-docs#7870,
+// ADR-0245) and reports whether the item's tags changed.
+//
+//   - No tags key, or null: the cloud did not tell us (an older cloud).
+//     Nothing changes and the base keeps what it had.
+//   - A new item, or a conflict answer (forced): the cloud's set is the
+//     item's set.
+//   - Otherwise a three-way set merge (catalogrules.MergeTagSets) with the
+//     link base as the common ancestor: what the cloud added or removed
+//     since the base is applied onto the till's set, and what the till
+//     added or removed since stays (it uploads as the till's own change).
+//     A base without tags is the empty set, so the first row a cloud that
+//     has just learnt tags serves removes nothing here.
+//
+// The row's value is first cleaned with the till's own rules (a label the
+// till would refuse is dropped, repeats folded, at most MaxTagsPerItem) and
+// written back into f, so the base records exactly the set the till can
+// hold and a dropped label never reads as a till edit. A merge that would
+// pass the per-item limit drops the till's own unsent additions from the
+// end; the cloud's tags all fit (it enforces the same limit).
+func (r *runner) applyItemTags(ctx context.Context, tx *sql.Tx, itemID string, f fields, base values, merge bool) (bool, error) {
+	raw, present, null := f.get(tagsField)
+	if !present || null {
+		return false, nil
+	}
+	var served []string
+	if err := json.Unmarshal(raw, &served); err != nil {
+		return false, errors.New("tags must be a list of text values")
+	}
+	cloud, _ := catalogrules.NormalizeTagSet(served)
+	f[tagsField] = rawJSON(cloud)
+	mine, err := r.cat.ItemTags(ctx, tx, itemID)
+	if err != nil {
+		return false, err
+	}
+	want := cloud
+	if merge && !r.forced {
+		want = catalogrules.MergeTagSets(tagsOf(base[tagsField]), cloud, mine)
+		if over := len(want) - catalogrules.MaxTagsPerItem; over > 0 {
+			inCloud := map[string]bool{}
+			for _, l := range cloud {
+				inCloud[catalogrules.TagKey(l)] = true
+			}
+			drop := map[int]bool{}
+			for i := len(want) - 1; i >= 0 && over > 0; i-- {
+				if !inCloud[catalogrules.TagKey(want[i])] {
+					drop[i] = true
+					over--
+				}
+			}
+			kept := make([]string, 0, catalogrules.MaxTagsPerItem)
+			for i, l := range want {
+				if !drop[i] {
+					kept = append(kept, l)
+				}
+			}
+			want = kept
+		}
+	}
+	return r.cat.SetItemTagsTx(ctx, tx, itemID, want, data.TagWriteSynced)
 }

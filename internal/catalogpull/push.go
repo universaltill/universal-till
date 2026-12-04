@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/entitlement"
 	"github.com/universaltill/universal-till/internal/logging"
 )
 
@@ -213,11 +214,17 @@ func Push(ctx context.Context, db *sql.DB, post Poster, opt Options) (res PushRe
 }
 
 func newRunner(db *sql.DB, opt Options) *runner {
-	return &runner{
+	r := &runner{
 		db: db, settings: data.NewSettingsRepo(db), opt: opt,
 		cat: data.NewCatalogRepo(db), pos: data.NewPOSRepo(db), links: data.NewCloudLinkRepo(),
 		mods: data.NewModifierRepo(db), sets: data.NewOptionSetRepo(db), outbox: data.NewCloudOutboxRepo(),
 	}
+	// Read once, through the pool, before any transaction of the run opens
+	// (a settings read inside a held write transaction is resolveBarcodes'
+	// forbidden case). The check-in caches the cloud's answer on the same
+	// tick, before the upload and the pull run.
+	r.tagsUpload = entitlement.CatalogTagsUpload(context.Background(), r.settings)
+	return r
 }
 
 // loadGen reads the link generation a new link is stamped with.
@@ -377,6 +384,9 @@ func (r *runner) sealMark(ctx context.Context, tx *sql.Tx, m data.OutboxMark, ge
 		_, haveV := base[netQuantityPair[0]]
 		_, haveU := base[netQuantityPair[1]]
 		for _, f := range uploadFields[m.Entity] {
+			if f == tagsField && !r.tagsUpload {
+				continue // withheld: the cloud does not accept the field
+			}
 			if (f == netQuantityPair[0] || f == netQuantityPair[1]) && !(haveV && haveU) {
 				// The cloud refuses one net-quantity half alone (400 for
 				// the whole call, contract 1.1.0): send both or neither
@@ -406,6 +416,9 @@ func (r *runner) sealMark(ctx context.Context, tx *sql.Tx, m data.OutboxMark, ge
 		for _, f := range uploadFields[m.Entity] {
 			if f == "barcodes" && len(l.keys) == 0 {
 				continue
+			}
+			if f == tagsField && l.vals[f] == nil {
+				continue // withheld: the cloud does not accept the field
 			}
 			ch.After[f] = l.vals[f]
 			ch.ChangedFields = append(ch.ChangedFields, f)
@@ -469,6 +482,10 @@ func (r *runner) openMarkOf(ctx context.Context, tx *sql.Tx, entity, localID str
 // beforeValue is a base value as the upload sends it: a barcodes base
 // carries the cloud's codes.
 func beforeValue(field string, v json.RawMessage) json.RawMessage {
+	if field == tagsField && len(v) == 0 {
+		// A base from before the cloud knew tags: it held the empty set.
+		return json.RawMessage("[]")
+	}
 	if field != "barcodes" {
 		return v
 	}

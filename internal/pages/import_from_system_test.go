@@ -359,6 +359,20 @@ func TestImportSystemIssueText_UnknownCodeIsGeneric(t *testing.T) {
 	}
 }
 
+// englishOnlyIssueCodes are the catsync issue codes added since ADR-0160:
+// a code change adds the English text only and the other languages come
+// from Weblate, so the per-locale half of the test below cannot hold for
+// them at merge time. English is still required, and a translation that
+// has arrived must keep the English placeholders. A code leaves this list
+// never: the list only records which keys Weblate, not a PR, fills.
+var englishOnlyIssueCodes = map[string]bool{
+	catsync.IssueTagInvalid:  true, // ut-docs#7870
+	catsync.IssueTooManyTags: true, // ut-docs#7870
+}
+
+// englishOnlyChangeNames is the same for the change names (ut-docs#7870).
+var englishOnlyChangeNames = map[string]bool{"tags": true}
+
 // Every catsync issue code has a translated text in every locale, with the
 // same placeholders as English.
 func TestCatsyncIssueCodes_HaveLocaleKeys(t *testing.T) {
@@ -379,7 +393,12 @@ func TestCatsyncIssueCodes_HaveLocaleKeys(t *testing.T) {
 		for _, loc := range []string{"ar", "fa", "tr"} {
 			got := httpx.T(loc, key)
 			if got == key || got == en {
-				t.Errorf("%s: %s missing or untranslated: %q", loc, key, got)
+				// Not translated yet is allowed only for a code Weblate
+				// fills; once its text arrives the placeholders are
+				// checked like every other code's.
+				if !englishOnlyIssueCodes[code] {
+					t.Errorf("%s: %s missing or untranslated: %q", loc, key, got)
+				}
 			} else if verbs(got) != verbs(en) {
 				t.Errorf("%s: %s has %d %%s, English has %d", loc, key, verbs(got), verbs(en))
 			}
@@ -396,7 +415,7 @@ func TestImportSystemChangeKeys_CoverCatsyncChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	httpx.InitI18n(i18n, "en")
-	for _, c := range []string{"name", "price", "category", "vat", "active", "barcode", "stock", "description", "age_restricted", "net_quantity"} {
+	for _, c := range []string{"name", "price", "category", "vat", "active", "barcode", "stock", "description", "age_restricted", "net_quantity", "tags"} {
 		key, ok := importSystemChangeKeys[c]
 		if !ok {
 			t.Errorf("change %q has no label key", c)
@@ -405,6 +424,9 @@ func TestImportSystemChangeKeys_CoverCatsyncChanges(t *testing.T) {
 		en := httpx.T("en", key)
 		if en == key {
 			t.Errorf("en.json has no %s", key)
+			continue
+		}
+		if englishOnlyChangeNames[c] {
 			continue
 		}
 		for _, loc := range []string{"ar", "fa", "tr"} {

@@ -26,6 +26,8 @@ const (
 	IssueBarcodeNotAccepted   = "barcode_not_accepted" // args: barcode
 	IssueDescriptionInvalid   = "description_invalid"
 	IssueNetQuantityInvalid   = "net_quantity_invalid"
+	IssueTagInvalid           = "tag_invalid"   // args: tag
+	IssueTooManyTags          = "too_many_tags" // args: max tags
 	IssueExternalIDDuplicate  = "external_id_duplicate"
 	IssueBarcodeDuplicate     = "barcode_duplicate" // args: barcode
 	IssueSKUDuplicate         = "sku_duplicate"
@@ -54,6 +56,8 @@ var issueText = map[string]string{
 	IssueBarcodeNotAccepted:   "barcode %s is not accepted by this till's barcode settings",
 	IssueDescriptionInvalid:   "description is too long or invalid",
 	IssueNetQuantityInvalid:   "net_quantity_value and net_quantity_unit are invalid",
+	IssueTagInvalid:           "tag %s is empty, too long or has characters that are not allowed",
+	IssueTooManyTags:          "more than %s tags",
 	IssueExternalIDDuplicate:  "external_id appears on more than one row",
 	IssueBarcodeDuplicate:     "barcode %s appears on more than one row",
 	IssueSKUDuplicate:         "sku appears on more than one row",
