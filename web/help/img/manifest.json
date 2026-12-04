@@ -63,10 +63,10 @@
       "tr": "1c48b1ccc64dc47d5517bfb60c1b220a82b5c0e20b768f3b1a0507792e0bfd98"
     },
     "cloud-signing-connect": {
-      "en": "ec1c72bb7568131e22413b472ebb0e64ccdcf9687c28b22c72cefab5a00bbc25",
-      "fa": "ec1c72bb7568131e22413b472ebb0e64ccdcf9687c28b22c72cefab5a00bbc25",
-      "ar": "ec1c72bb7568131e22413b472ebb0e64ccdcf9687c28b22c72cefab5a00bbc25",
-      "tr": "ec1c72bb7568131e22413b472ebb0e64ccdcf9687c28b22c72cefab5a00bbc25"
+      "en": "9223408f6d6890dacd99826720f39cd82f072da0cbecce5fa410838e7034e351",
+      "fa": "9223408f6d6890dacd99826720f39cd82f072da0cbecce5fa410838e7034e351",
+      "ar": "9223408f6d6890dacd99826720f39cd82f072da0cbecce5fa410838e7034e351",
+      "tr": "9223408f6d6890dacd99826720f39cd82f072da0cbecce5fa410838e7034e351"
     },
     "country-settings": {
       "en": "65818a236f9822c4dada7344f941c3fa81ebce33ab96dc2d1ebc8bd6e33896f8",
@@ -729,7 +729,7 @@
       "sha256": "89ba7b93144a82fa9e9440b885ec187fce49be12ddd15e9111606bd648586470"
     },
     "internal/pages/plugin_permission_view.go": {
-      "sha256": "91fd22e4fd7924038a02a3de711d275542f161846a507a7ce23bafa8ed78f840"
+      "sha256": "ddd37f43ff3b640e6d87f328fe367b7ed0bb2f878f8a422bab8c0a0e282631ec"
     },
     "internal/pages/plugin_settings_fields.go": {
       "sha256": "b50b1bee1248f67d8674f0cdd9b4f6e9d3f5d95a928d4ef08fb6bd77fc168bb3"
