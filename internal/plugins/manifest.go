@@ -57,6 +57,14 @@ type Manifest struct {
 	// Permissions: requested capabilities
 	Permissions []string `json:"permissions,omitempty"`
 
+	// ProviderPermissions (ut-docs#7838, ADR-0226 amendment 2026-12-03):
+	// {"<provider key>": ["net:<sandbox host>"]}, counting only while the
+	// shop's selected signing provider equals the key and its environment is
+	// sandbox (permission_provider.go). omitempty, so a manifest without it
+	// marshals byte-identically and old signatures verify; ut-cloud's
+	// signing.CanonicalManifest must mirror it right after permissions.
+	ProviderPermissions map[string][]string `json:"provider_permissions,omitempty"`
+
 	// Provides names what this plugin IS, from a closed set
 	// (manifest_provides.go, ADR-0129 §2), so core finds a plugin by
 	// capability instead of by hard-coded ID. Markets scopes where it is
@@ -1704,10 +1712,10 @@ func PersistManifest(ctx context.Context, db *sql.DB, m *Manifest, opts InstallO
 	// current manifest no longer declares (ut-docs#2419) — mirrors how
 	// ReconcilePluginSettings above reconciles settings to the latest
 	// manifest rather than just accumulating.
-	if err := repo.InsertPluginPermissions(ctx, tx, m.ID, m.Permissions); err != nil {
+	if err := repo.InsertPluginPermissions(ctx, tx, m.ID, m.declaredPermissionRows()); err != nil {
 		return fmt.Errorf("insert plugin permission: %w", err)
 	}
-	if err := repo.PrunePluginPermissions(ctx, tx, m.ID, m.Permissions); err != nil {
+	if err := repo.PrunePluginPermissions(ctx, tx, m.ID, m.declaredPermissionRows()); err != nil {
 		return fmt.Errorf("prune plugin permission: %w", err)
 	}
 
