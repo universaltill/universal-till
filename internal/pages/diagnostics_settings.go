@@ -44,6 +44,10 @@ type diagnosticsView struct {
 	// — what "Copy diagnostics" puts on the clipboard for a support call.
 	LogFolder string
 	Summary   string
+	// RecentEvents is the bounded, data-free warn/error ring (logging.RingText),
+	// filled only when there is no log file (Android, iOS) so the card is not a
+	// dead end there.
+	RecentEvents string
 	// Gallery is the extra-pictures cache (ut-docs#7101, ADR-0218): shown to a
 	// manager even with no diagnostic session. Nil when this till has no fetcher.
 	Gallery *galleryDiag
@@ -72,6 +76,8 @@ func diagnosticsViewFor(ctx context.Context, d *common.Deps, locale string) diag
 	v := diagnosticsView{Gallery: galleryDiagFor(d)}
 	if p := logging.FilePath(); p != "" {
 		v.LogFolder = filepath.Dir(p)
+	} else {
+		v.RecentEvents = logging.RingText()
 	}
 	if d.Cfg != nil && d.Settings != nil {
 		v.Summary = TillStartupInfo(ctx, d.Cfg, d.Settings, logging.RememberedStartup().EnvFile).Line()

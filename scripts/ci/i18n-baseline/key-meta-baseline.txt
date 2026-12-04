@@ -2279,7 +2279,6 @@ settings.diagnostics.err_unreachable
 settings.diagnostics.intro
 settings.diagnostics.log_heading
 settings.diagnostics.log_intro
-settings.diagnostics.log_off
 settings.diagnostics.off
 settings.diagnostics.on_explain
 settings.diagnostics.on_since

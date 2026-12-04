@@ -94,6 +94,17 @@
     </div>
     {{ else }}
     <p class="muted" data-testid="diagnostics-log-off">{{ T "settings.diagnostics.log_off" }}</p>
+    <h4>{{ T "settings.diagnostics.ring_heading" }}</h4>
+    {{ if .RecentEvents }}
+    <details open>
+      <summary>{{ T "settings.diagnostics.ring_heading" }}</summary>
+      <pre id="diagnostics-ring" data-testid="diagnostics-ring">{{ .RecentEvents }}</pre>
+    </details>
+    <button class="btn secondary" type="button" data-copy-target="#diagnostics-ring" data-copied-label="{{ T "settings.diagnostics.copied" }}" data-testid="diagnostics-copy-ring">{{ T "settings.diagnostics.ring_copy" }}</button>
+    {{ else }}
+    <p class="muted" data-testid="diagnostics-ring-empty">{{ T "settings.diagnostics.ring_empty" }}</p>
+    {{ end }}
+    <p class="muted">{{ T "settings.diagnostics.ring_note" }}</p>
     {{ end }}
     {{ if .Summary }}
     <details>

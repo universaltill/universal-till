@@ -421,7 +421,7 @@
      here would render its text to a cashier's page). */}}
 {{ if .isManager }}
 <div class="card" id="settings-diagnostics">
-  <h2>{{ T "settings.diagnostics.title" }} {{ helpLink "display" }}</h2>
+  <h2>{{ T "settings.diagnostics.title" }} {{ helpLink "diagnostic-mode" }}</h2>
   {{ template "diagnostics_block.html" . }}
 </div>
 {{ end }}
