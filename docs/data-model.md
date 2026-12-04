@@ -168,6 +168,18 @@ sale and `refund_attempt_id` while the first runs is refused with 409
 refunds write nothing. No migration: `refund_no_return` is a reason on the
 existing `captured -> warned` move.
 
+*Committed refund attempts (ut-docs#7846, migration 142).* `refund_attempts`
+(`original_sale_id`, `refund_attempt_id`, `return_sale_id`, `created_at`;
+PRIMARY KEY on the first two) is written inside the return sale's own
+`CompleteSale` transaction when the refund form carried an attempt id, so a row
+exists exactly when that return committed (a declined, unknown or rolled-back
+attempt leaves none and may be retried). `/api/refund` looks it up under the
+sale lock, before the guard state, the leg journal, the provider and the fiscal
+signer, and refuses a hit with 409 `refund.error.already_refunded` (plus
+`X-UT-Refund-Refresh: already_refunded`, which makes the refund page reload to
+`?notice=already_refunded` and show what is left). A lookup error answers 500
+and moves nothing. Till-local like `refund_leg_refunds`: never synced.
+
 *Attention list, Retry and Resolve (ut-docs#6653 slice 3, Decision 9.6; no
 migration, every move is an INSERT in the 9.2 set).* A manager (permission
 `refund`) sees the legs whose newest row is `reverse_failed` or `warned`, oldest

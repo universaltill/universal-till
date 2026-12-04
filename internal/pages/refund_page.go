@@ -599,6 +599,15 @@ func refundLegTime(paidAt string) string {
 	return ""
 }
 
+// refuseRefundAlreadyRecorded answers 409 already_refunded (ut-docs#7846). The
+// header tells the refund page to reload and show the committed return; the
+// header is set before the status is written.
+func refuseRefundAlreadyRecorded(w http.ResponseWriter, r *http.Request, saleID, attemptID string) {
+	w.Header().Set("X-UT-Refund-Refresh", "already_refunded")
+	common.LogAndLocalizedError(w, r, http.StatusConflict, "refund.error.already_refunded", "refund",
+		fmt.Errorf("refund attempt %s on sale %s already recorded", attemptID, saleID))
+}
+
 // refundAttemptIDFromForm is the client's per-render refund token, or "" when
 // missing, oversized or in the reversal id space (ut-docs#2415, #6601).
 //
@@ -701,11 +710,13 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			}
 		}
 		httpx.Render("ui/pages/refund.html", map[string]any{
-			"title":                httpx.T(httpx.RequestLocale(r), "page.title.refund"),
-			"theme":                d.ResolvedTheme(r),
-			"menuItems":            d.MenuSnapshot(),
-			"Sale":                 detail,
-			"Lines":                refundableLines(detail, returned, returnedByLine),
+			"title":     httpx.T(httpx.RequestLocale(r), "page.title.refund"),
+			"theme":     d.ResolvedTheme(r),
+			"menuItems": d.MenuSnapshot(),
+			"Sale":      detail,
+			"Lines":     refundableLines(detail, returned, returnedByLine),
+			// ut-docs#7846: exact-match whitelist; any other value is ignored.
+			"Notice":               refundNoticeFromQuery(r),
 			"Methods":              methods,
 			"LegGroups":            legGroups,
 			"AuthOff":              authOff,
@@ -873,6 +884,23 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		defer unlock()
+
+		// ut-docs#7846: this exact form already became a recorded return (a
+		// bfcache Back + resubmit, a re-tap after the first committed). Checked
+		// under the sale lock, so a first submit of the same attempt has
+		// finished. Nothing else runs: no leg key, no provider, no fiscal
+		// start. Fail closed on a lookup error: nothing has moved yet.
+		if refundAttemptID != "" {
+			_, done, cerr := repo.RefundAttemptCommitted(r.Context(), detail.ID, refundAttemptID)
+			if cerr != nil {
+				common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.server", "refund", cerr)
+				return
+			}
+			if done {
+				refuseRefundAlreadyRecorded(w, r, detail.ID, refundAttemptID)
+				return
+			}
+		}
 
 		// loadRefundGuardState/EnsureStockLocation extracted (ut-docs#1217)
 		// so POST /api/refund/preview below can compute from IDENTICAL
@@ -1335,6 +1363,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			Lines:                  lines,
 			Payments:               refundPayments(method, refundTotal, detail.Currency),
 			OriginalSaleID:         detail.ID,
+			RefundAttemptID:        refundAttemptID,
 			Note:                   "refund of " + detail.ReceiptNo,
 			AllowNegativeInventory: true, // returns only add stock back
 			// ut-docs#1493: mirrors completeTender's (pos_api.go) own
@@ -1406,6 +1435,17 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			// reads like nothing happened and invites a second refund).
 			warnRefundNoReturn(context.WithoutCancel(recordCtx), d, legEntry, err)
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.refunded_not_recorded", "refund", err)
+			return
+		}
+		if errors.Is(err, data.ErrRefundAttemptCommitted) {
+			// Last line of defence (the pre-check above makes it unreachable
+			// within one till process: it runs under the per-sale lock, so
+			// only a second process on the same DB could land here). The
+			// return tx rolled back, and no money moved (a hooked method took
+			// the refundDelivered path above). This branch runs AFTER the
+			// fiscal sign, so a signature can exist for a return that rolled
+			// back.
+			refuseRefundAlreadyRecorded(w, r, detail.ID, refundAttemptID)
 			return
 		}
 		if err != nil {
@@ -1832,3 +1872,12 @@ func refundDeclineKey(err error) string {
 // before the pre-ask recordCtx.Err() check, so a test can make the client
 // leave at exactly that instant.
 var refundBeforeFiscalSignHook func()
+
+// refundNoticeFromQuery returns the one notice the refund page may show after
+// a refused resubmit (ut-docs#7846); anything else is "" and never reflected.
+func refundNoticeFromQuery(r *http.Request) string {
+	if r.URL.Query().Get("notice") == "already_refunded" {
+		return "already_refunded"
+	}
+	return ""
+}

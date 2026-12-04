@@ -87,7 +87,7 @@
       "tr": "c61225d2aac91d349f1c1434d7cc08122e29528b50ea8eda5c96cf5130aab4bf"
     },
     "display": {
-      "en": "62c8bb50d5fdd7f13973c9ad6d0a4782501de4e8395f501a82a6908e78af1b94",
+      "en": "b077246f50ea32de8e75535677fdbca6361a2875705f3d3ad6985519c3a1eae0",
       "fa": "ef1e520d4e2494e7c88abb6f416df6c900f026243c2090d43a030f388b96c89c",
       "ar": "2dbfe8fc7883699c5a123da99a41b3a01e6423645b311081f1635395acfcee84",
       "tr": "c20220a5fe885de6f3158093143bca2b2ed2a7187085d91c3a6660d2985b3035"
@@ -207,7 +207,7 @@
       "tr": "f843876b5ca0c604d8172354629f0929f808a56304a1f9d86d24a7e5fad1c301"
     },
     "sell": {
-      "en": "f2ca2d1814623dc16ffd91a804b585fab6c9f2ab9ccda3f34af31adc8f16dedb",
+      "en": "686866e0335c5425221dc6a297e4f02269d836d5976441d74042e8cca8e66670",
       "fa": "53dd70986b76939362353a23341e030225abe6adb52c857f7c34f728b395133e",
       "ar": "1fa5c2aefdb11a47a2c530d9ebaebc48b8ed17ac8ab295b482bea1b149e8b0ee",
       "tr": "b12548cb86a39eb7b2e8cc05d0c1949a3600edb91918f8beb7f3bcc5361e491e"
@@ -1947,7 +1947,7 @@
       "sha256": "eda361ae30692f72f533ea55707f21687743a720145f6788af4dffbef37d0ec1"
     },
     "web/ui/pages/refund.html": {
-      "sha256": "25fae09ad448673ace6f7b4240b1f33b8d5d5bb14a97d87d87f83850a455334c"
+      "sha256": "2a007b65fb1bd5ab81bf04f8b5d30fffdc64747a7c249c9e8bbffe72bf660c36"
     },
     "web/ui/pages/registers.html": {
       "sha256": "5d0b4c89e4e94fa57bf85add20785b314542adfec71bedce7590950eea344fa2"
@@ -1965,7 +1965,7 @@
       "sha256": "201f47fb9135eb173ce6aee03e1d7e3ca13283cacc471b926c0a24a2a6db3575"
     },
     "web/ui/pages/settings.html": {
-      "sha256": "6702691588fa6bc3723cc04922be41dacee630ddab0c71af9a5f0499182fcb40"
+      "sha256": "6e166003e8714e2ea7cf94db0e8ff722d0d49209e2a842fe99634dc6bb614b28"
     },
     "web/ui/pages/setup.html": {
       "sha256": "e662c2c53cb66985ff29b3429c94c5e38a205ed0046988271366b2aeb4051165"
@@ -2091,7 +2091,7 @@
       "sha256": "5377541406f7fdcf7d8b4b49ed656ba1443ebfbf4102a8ada4d5229efe0e980c"
     },
     "web/ui/partials/diagnostics_block.html": {
-      "sha256": "9ef7edcfed22a38524a8fd6834659a030e1e87b755b252e8f7fb273eaf754e44"
+      "sha256": "d208822433a537b7d532ce02a91888593cd96496786a4f38e4adf7bf97ae935a"
     },
     "web/ui/partials/diagnostics_chip.html": {
       "sha256": "e2bae18c59cfa44a67b967c4cb72fe098dd41ecb2f7683ec2891e3ae7a4e7578"
