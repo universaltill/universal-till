@@ -229,6 +229,14 @@ func (m *Manager) CloseIdle(maxIdle time.Duration) {
 	closeVictims(victims)
 }
 
+// OpenCount reports how many stores are currently open, without touching
+// any of them (a probe through Open would reset the idle clock).
+func (m *Manager) OpenCount() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.open)
+}
+
 // Close closes one plugin's Store (unload/disable); the data stays.
 func (m *Manager) Close(id string) error {
 	m.mu.Lock()
