@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/fiscal"
 	"github.com/universaltill/universal-till/internal/netreach"
@@ -280,5 +281,135 @@ func TestFiscalProviderStatus_AnswerJustUnderTheCapIsParsed(t *testing.T) {
 	})
 	if res := askFiscalProviderStatus(context.Background(), dp, "test"); !res.OK {
 		t.Fatalf("a 4015-byte answer gave %+v, want ok", res)
+	}
+}
+
+// unsignedSigner subscribes ONE handler as both the fiscal.sign.ask answerer
+// (always "unreachable") and the fiscal.provider.status.ask answerer, counting
+// status asks. It makes recover reachable: flag on, DE, fiskaltrust chosen.
+func unsignedSigner(t *testing.T, dp *common.Deps, id string) *atomic.Int64 {
+	t.Helper()
+	return signerAnswering(t, dp, id, `{"status":"unreachable"}`)
+}
+
+// signerAnswering is unsignedSigner with a chosen fiscal.sign.ask answer.
+func signerAnswering(t *testing.T, dp *common.Deps, id, signAnswer string) *atomic.Int64 {
+	t.Helper()
+	seedFiscalSignPluginRows(t, dp, id, true)
+	if _, err := dp.Db.Exec(`INSERT INTO plugin_hooks (id, plugin_id, event, action, is_active) VALUES (?, ?, ?, 'status', 1)`, "hook-status-"+id, id, fiscalProviderStatusAskEvent); err != nil {
+		t.Fatal(err)
+	}
+	var statusAsks atomic.Int64
+	h := func(_ context.Context, ev plugins.Event) (json.RawMessage, error) {
+		if ev.Type == fiscalProviderStatusAskEvent {
+			statusAsks.Add(1)
+			return json.RawMessage(`{"status":"ok"}`), nil
+		}
+		return json.RawMessage(signAnswer), nil
+	}
+	if _, err := plugins.SharedBus(dp.Db).SubscribeWithHandler(context.Background(), id, []string{fiscalSignAskEvent, fiscalProviderStatusAskEvent}, h); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { plugins.SharedBus(dp.Db).ResetSubscribers() })
+	return &statusAsks
+}
+
+func makeRecoverReachable(t *testing.T, dp *common.Deps) {
+	t.Helper()
+	dp.Cfg.DETSEProviderChoice = true
+	dp.UpdateState(func(s *common.RuntimeState) { s.Country = "DE" })
+	if err := dp.Settings.SetMany(context.Background(), map[string]string{fiscal.SigningProviderKey("DE"): fiscal.ProviderFiskaltrust}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// ADR-0241 Decision 4.3 (ut-docs#7874, review H2/M2): the "needs recover" flag
+// is raised only where recover can be reached and answered, never invents a
+// test result, never asks the provider.
+func TestNoteFiscalSigningFailed_OnlyWhereRecoverIsReachable(t *testing.T) {
+	ctx := context.Background()
+	raised := func(dp *common.Deps) bool { l, ok := fiscalStatusLast(ctx, dp); return ok && l.NeedsRecover }
+
+	dp := statusDeps(t)
+	asks := unsignedSigner(t, dp, "com.test.signer")
+	noteFiscalSigningFailed(ctx, dp) // flag off, provider not chosen
+	if raised(dp) {
+		t.Fatal("raised with the provider-choice flag off")
+	}
+	makeRecoverReachable(t, dp)
+	if err := dp.Settings.SetMany(ctx, map[string]string{fiscal.SigningProviderKey("DE"): fiscal.ProviderNone}); err != nil {
+		t.Fatal(err)
+	}
+	noteFiscalSigningFailed(ctx, dp)
+	if raised(dp) {
+		t.Fatal("raised for a non-fiskaltrust provider (recover could never clear it)")
+	}
+	makeRecoverReachable(t, dp)
+	noteFiscalSigningFailed(ctx, dp)
+	last, ok := fiscalStatusLast(ctx, dp)
+	if !ok || !last.NeedsRecover || last.NeedsRecoverAt.IsZero() {
+		t.Fatalf("flag not raised where recover is reachable: %+v", last)
+	}
+	// M2: no test result invented.
+	if !last.At.IsZero() || last.Status != "" || last.Step != "" {
+		t.Fatalf("raising must not invent a test result: %+v", last)
+	}
+	if asks.Load() != 0 {
+		t.Fatal("raising must not ask the provider")
+	}
+	// M2: a stored passing test keeps its time and status.
+	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	writeFiscalStatusLast(ctx, dp, providerStatusLast{At: at, Status: "ok", Host: statusHost})
+	noteFiscalSigningFailed(ctx, dp)
+	if l, _ := fiscalStatusLast(ctx, dp); !l.NeedsRecover || !l.At.Equal(at) || !l.OK() || l.Host != statusHost {
+		t.Fatalf("raise must leave the stored test untouched: %+v", l)
+	}
+}
+
+// M1: pressing Test (any result, including no credential) never clears the
+// flag; only the accepted recovery does.
+func TestTestResultNeverClearsNeedsRecover(t *testing.T) {
+	ctx := context.Background()
+	dp := statusDeps(t)
+	unsignedSigner(t, dp, "com.test.signer")
+	makeRecoverReachable(t, dp)
+	noteFiscalSigningFailed(ctx, dp)
+	recordFiscalStatus(ctx, dp, providerStatusResult{Available: true, OK: true})
+	if l, _ := fiscalStatusLast(ctx, dp); !l.NeedsRecover || !l.OK() {
+		t.Fatalf("a passing test cleared the flag or was not stored: %+v", l)
+	}
+	recordConnectStep(ctx, dp, "no_credential")
+	if l, _ := fiscalStatusLast(ctx, dp); !l.NeedsRecover {
+		t.Fatalf("a no-credential test cleared the flag: %+v", l)
+	}
+	// A test that sees the provider's failed mode raises it on its own.
+	dp2 := statusDeps(t)
+	recordFiscalStatus(ctx, dp2, providerStatusResult{Available: true, OK: true, FailedMode: true})
+	recordFiscalStatus(ctx, dp2, providerStatusResult{Available: true, OK: true})
+	if l, _ := fiscalStatusLast(ctx, dp2); !l.needsRecover() {
+		t.Fatalf("second clean test cleared a provider-reported failed mode: %+v", l)
+	}
+}
+
+// Review L3 (ut-docs#7874): a satellite till (it follows a main till) never
+// raises the flag and never shows the banner: its token and Recover live on
+// the main till only.
+func TestNoteFiscalSigningFailed_NeverOnASatellite(t *testing.T) {
+	ctx := context.Background()
+	dp := statusDeps(t)
+	unsignedSigner(t, dp, "com.test.signer")
+	makeRecoverReachable(t, dp)
+	if err := dp.Settings.SetMany(ctx, map[string]string{"sync.primary_url": "https://main.example.test"}); err != nil {
+		t.Fatal(err)
+	}
+	if !tillFollowsMain(ctx, dp) {
+		t.Fatal("test setup did not make this till a satellite")
+	}
+	noteFiscalSigningFailed(ctx, dp)
+	if l, ok := fiscalStatusLast(ctx, dp); ok && l.NeedsRecover {
+		t.Fatalf("a satellite raised the flag: %+v", l)
+	}
+	if fiscalRecoverReachable(ctx, dp) {
+		t.Fatal("recover must not count as reachable on a satellite")
 	}
 }

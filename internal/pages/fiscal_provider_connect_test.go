@@ -611,3 +611,75 @@ func TestConnect_OverlappingRecoverSendsOneRecoveryReceipt(t *testing.T) {
 		t.Fatalf("signer asked %d times for recovery, want 1", got)
 	}
 }
+
+// ADR-0241 Decision 4.5 (ut-docs#7874): the connection test may be repeated
+// by staff and every attempt and answer is journaled, like the recovery.
+func TestConnect_EveryTestAttemptIsJournaledWithItsAnswer(t *testing.T) {
+	answers := []string{`{"status":"failed","step":"auth"}`, `{"status":"ok"}`}
+	n := 0
+	e := newCNEnv(t, func() string { a := answers[n]; n++; return a })
+	e.save(t, cnAccountID, cnToken, "sandbox", cnOwnerPIN)
+	e.post(t, "test", "")
+	e.post(t, "test", "")
+	if rows := cnAudit(t, e.dp, "test_requested"); len(rows) != 2 {
+		t.Fatalf("test_requested rows: %v", rows)
+	}
+	res := cnAudit(t, e.dp, "test_result")
+	if len(res) != 2 {
+		t.Fatalf("test_result rows: %v", res)
+	}
+	joined := strings.Join(res, "\n")
+	if !strings.Contains(joined, `"ok":false`) || !strings.Contains(joined, `"step":"auth"`) || !strings.Contains(joined, `"ok":true`) {
+		t.Fatalf("test_result rows lack the answers: %v", res)
+	}
+	if strings.Contains(joined, cnToken) {
+		t.Fatal("the journal carries the token")
+	}
+}
+
+// Review M1 (ut-docs#7874): a raised needs-recover flag survives a Test and
+// is offered for recovery; only the accepted recovery clears it.
+func TestConnect_NeedsRecoverSurvivesTestAndIsClearedOnlyByRecover(t *testing.T) {
+	e := newCNEnv(t, func() string { return `{"status":"ok"}` })
+	e.save(t, cnAccountID, cnToken, "sandbox", cnOwnerPIN)
+	noteFiscalSigningFailed(context.Background(), e.dp)
+	if l, _ := fiscalStatusLast(context.Background(), e.dp); !l.NeedsRecover {
+		t.Fatal("flag not raised")
+	}
+	e.post(t, "test", "")
+	if l, _ := fiscalStatusLast(context.Background(), e.dp); !l.NeedsRecover || !l.OK() {
+		t.Fatalf("a passing test must keep the flag: %+v", l)
+	}
+	if rec := e.post(t, "recover", cnOwnerPIN); rec.Code != http.StatusSeeOther {
+		t.Fatalf("recover must be offered while the flag is set, got %d", rec.Code)
+	}
+	if l, _ := fiscalStatusLast(context.Background(), e.dp); l.NeedsRecover || l.FailedMode {
+		t.Fatalf("an accepted recovery must clear the flag: %+v", l)
+	}
+}
+
+// Review N1 (ut-docs#7874): a Recover pressed with no Test ever pressed shows
+// the recovery result only, never a made-up "the test did not pass" line, on
+// success and on failure.
+func TestConnect_RecoverWithoutAnyTestShowsNoTestResult(t *testing.T) {
+	for _, tc := range []struct {
+		name, answer, want string
+	}{
+		{"ok", `{"status":"ok"}`, en("settings.fiscal_connect.recover.ok")},
+		{"failed", `{"status":"failed","step":"http_status"}`, en("settings.fiscal_connect.recover.failed")},
+	} {
+		e := newCNEnv(t, func() string { return tc.answer })
+		e.save(t, cnAccountID, cnToken, "sandbox", cnOwnerPIN)
+		noteFiscalSigningFailed(context.Background(), e.dp)
+		body := e.follow(t, e.post(t, "recover", cnOwnerPIN))
+		if !strings.Contains(body, tc.want) {
+			t.Fatalf("%s: recovery result not shown: %s", tc.name, body)
+		}
+		if strings.Contains(body, en("settings.fiscal_connect.test.failed")) || strings.Contains(body, en("settings.fiscal_connect.test.ok")) {
+			t.Fatalf("%s: page shows a test result although no test was pressed", tc.name)
+		}
+		if !strings.Contains(body, en("settings.fiscal_connect.test.never")) {
+			t.Fatalf("%s: page should still say no test was run", tc.name)
+		}
+	}
+}

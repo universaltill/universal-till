@@ -258,17 +258,6 @@
   <div class="receipt-legal-line">{{ T "receipt.fiscal.unsigned_override" }}</div>
 </div>
 {{ end }}
-{{ if .UnsignedFiscalSigning }}
-<!-- ADR-0044 proceed-and-declare (ut-docs#675): the fiscal.sign.ask
-     dispatch failed or was skipped known-offline, so this sale went
-     out unsigned — stated factually on the receipt, never silently
-     (ADR-0041 Decision E), and never as a compliance outcome claim
-     (ADR-0040). The gap is permanent: signing is never re-attempted
-     for a completed sale (ADR-0056, ut-docs#839). -->
-<div class="receipt-legal">
-  <div class="receipt-legal-line">{{ T "receipt.fiscal.unsigned_signing" }}</div>
-</div>
-{{ end }}
 {{ if .UnsignedCannotSign }}
 <!-- ut-docs#835: the signer explicitly declared this sale cannot be
      signed as presented — a property of the sale's own data (never a
@@ -277,6 +266,16 @@
      notice above. -->
 <div class="receipt-legal">
   <div class="receipt-legal-line">{{ T "receipt.fiscal.unsigned_cannot_sign" }}</div>
+</div>
+{{ end }}
+{{ if and .UnsignedFiscalSigning (not .UnsignedOverride) (not .UnsignedCannotSign) }}
+<!-- ADR-0241 Decision 4.2 (ut-docs#7874): ONE notice per unsigned sale. The
+     override and cannot-sign sales print their own, more specific line above
+     (an override sale's TSE may have been reachable); this generic line is
+     the outage kind's only notice. States what happened; makes no
+     compliance claim (ADR-0040). -->
+<div class="receipt-legal">
+  <div class="receipt-legal-line" data-testid="receipt-not-signed-notice">{{ T "receipt.fiscal.not_signed_notice" }}</div>
 </div>
 {{ end }}
 {{ if .TSESignature }}

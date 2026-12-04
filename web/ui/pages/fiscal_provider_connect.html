@@ -71,13 +71,15 @@
   {{ if .hasLast }}
     <p>{{ if .lastOK }}&#10003; {{ T "settings.fiscal_connect.test.ok" }}{{ else }}&#9888; {{ T "settings.fiscal_connect.test.failed" }}{{ end }}</p>
     {{ if .lastStepKey }}<p>{{ T .lastStepKey }}{{ if .lastHost }} <bdi dir="ltr">{{ .lastHost }}</bdi>{{ end }}</p>{{ end }}
-    {{ if eq .recover "ok" }}<p class="login-ok">&#10003; {{ T "settings.fiscal_connect.recover.ok" }}</p>
-    {{ else if eq .recover "failed" }}<p class="error" role="alert">&#9888; {{ T "settings.fiscal_connect.recover.failed" }}</p>
-    {{ if .recoverStepKey }}<p>{{ T .recoverStepKey }}</p>{{ end }}{{ end }}
     <p class="muted">{{ T "settings.fiscal_connect.test.last" }}: {{ .lastTime }}</p>
   {{ else }}
     <p class="muted">{{ T "settings.fiscal_connect.test.never" }}</p>
   {{ end }}
+  {{/* The recovery result stands on its own: it may be the first record ever
+       written (no test pressed), so it is not tied to a test result. */}}
+  {{ if eq .recover "ok" }}<p class="login-ok">&#10003; {{ T "settings.fiscal_connect.recover.ok" }}</p>
+  {{ else if eq .recover "failed" }}<p class="error" role="alert">&#9888; {{ T "settings.fiscal_connect.recover.failed" }}</p>
+  {{ if .recoverStepKey }}<p>{{ T .recoverStepKey }}</p>{{ end }}{{ end }}
 </div>
 
 {{ if and .failedMode (not .readOnly) (not .unavailable) }}

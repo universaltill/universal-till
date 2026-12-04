@@ -201,13 +201,24 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 		}
 		// The outcome is stored (recordFiscalStatus / recordConnectStep) and shown
 		// by the GET after the redirect, so a reload never asks the signer again.
+		// ADR-0241 Decision 4.5: every attempt and its answer is journaled; the
+		// journal never holds a token (only ok/step).
+		actor := actorIDFor(r)
+		connectAudit(ctx, d, actor, "test_requested", map[string]any{"provider": fiscal.ProviderFiskaltrust})
+		result := func(ok bool, step string) {
+			connectAudit(ctx, d, actor, "test_result", map[string]any{"provider": fiscal.ProviderFiskaltrust, "ok": ok, "step": step})
+		}
 		switch {
 		case !fiscal.NewCloudAccountCredentialStore().Exists():
 			recordConnectStep(ctx, d, "no_credential")
+			result(false, "no_credential")
 		case !activeProviderIs(ctx, d, fiscal.ProviderFiskaltrust):
 			recordConnectStep(ctx, d, "provider_inactive")
+			result(false, "provider_inactive")
 		default:
-			if ans := askFiscalProviderStatus(ctx, d, fiscalStatusOpTest); ans.Busy {
+			ans := askFiscalProviderStatus(ctx, d, fiscalStatusOpTest)
+			result(ans.OK, recoverStep(ans))
+			if ans.Busy {
 				renderConnect(w, r, d, http.StatusConflict, connectView{}.fail("step.busy", ""))
 				return
 			}
@@ -229,7 +240,7 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 		}
 		defer fiscalRecoverBusy.Unlock()
 		last, _ := fiscalStatusLast(ctx, d)
-		if !last.FailedMode || !fiscalStatusAvailable(ctx, d) {
+		if !last.needsRecover() || !fiscalStatusAvailable(ctx, d) {
 			// The button exists only while the signer reported a failure state.
 			renderConnect(w, r, d, http.StatusConflict, connectView{}.fail("unavailable", ""))
 			return
@@ -250,11 +261,14 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 			renderConnect(w, r, d, http.StatusConflict, connectView{}.fail("step.busy", ""))
 			return
 		}
+		fiscalStatusLastMu.Lock()
+		defer fiscalStatusLastMu.Unlock()
 		last, _ = fiscalStatusLast(ctx, d)
-		last.At = time.Now().UTC()
+		// last.At stays as it was: a recovery is not a test, and with no test
+		// ever pressed the screen must not show a made-up test result.
 		last.Recover, last.RecoverStep = "failed", recoverStep(ans)
 		if ans.OK {
-			last.FailedMode, last.Recover, last.RecoverStep = false, "ok", ""
+			last.FailedMode, last.NeedsRecover, last.NeedsRecoverAt, last.Recover, last.RecoverStep = false, false, time.Time{}, "ok", ""
 		}
 		writeFiscalStatusLast(ctx, d, last)
 		redirect(w, r, "")
@@ -280,7 +294,9 @@ func recoverStep(ans providerStatusResult) string {
 // recordConnectStep stores a failed test that never reached the signer
 // (nothing to ask), so the page after the redirect can show it.
 func recordConnectStep(ctx context.Context, d *common.Deps, step string) {
-	writeFiscalStatusLast(ctx, d, providerStatusLast{At: time.Now().UTC(), Status: "failed", Step: step})
+	fiscalStatusLastMu.Lock()
+	defer fiscalStatusLastMu.Unlock()
+	writeFiscalStatusLast(ctx, d, keepNeedsRecover(ctx, d, providerStatusLast{At: time.Now().UTC(), Status: "failed", Step: step}, false))
 }
 
 func activeProviderIs(ctx context.Context, d *common.Deps, provider string) bool {
@@ -338,6 +354,7 @@ func renderConnect(w http.ResponseWriter, r *http.Request, d *common.Deps, statu
 		env = envs[0]
 	}
 	last, hasLast := fiscalStatusLast(ctx, d)
+	hasLast = hasLast && !last.At.IsZero() // a raised flag alone is not a test result
 	view := map[string]any{
 		"title":       httpx.T(loc, connectKeyPfx+"title"),
 		"theme":       d.ResolvedTheme(r),
@@ -355,7 +372,7 @@ func renderConnect(w http.ResponseWriter, r *http.Request, d *common.Deps, statu
 		"lastTime":    httpx.FormatDateTime(last.At.Local(), loc),
 		"lastHost":    last.Host,
 		"lastOK":      last.Status == "ok",
-		"failedMode":  last.FailedMode,
+		"failedMode":  last.needsRecover(),
 		"recover":     last.Recover,
 		"errField":    v.errField,
 	}
