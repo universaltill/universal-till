@@ -600,12 +600,12 @@ func logEgressDenied(pluginID string, err error) {
 // pluginHasNetPermission reports whether any granted permission is net:*,
 // which widens the module's event deadline for network round-trips.
 func pluginHasNetPermission(ctx context.Context, db *sql.DB, pluginID string) bool {
-	perms, err := data.NewPluginRepo(db).ListPermissions(ctx, pluginID)
+	perms, err := grantedPermissions(ctx, db, pluginID)
 	if err != nil {
 		return false
 	}
 	for _, p := range perms {
-		if p.Granted && p.Permission != BrokerNetPermission && strings.HasPrefix(p.Permission, "net:") {
+		if p != BrokerNetPermission && strings.HasPrefix(p, "net:") {
 			return true
 		}
 	}
