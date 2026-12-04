@@ -75,7 +75,7 @@ func TestBuildXReportDoc_ContentNoZMarkers(t *testing.T) {
 		t.Errorf("Z-only fields set: %+v", doc)
 	}
 	txt := print.RenderText(doc)
-	if strings.Contains(txt, "END OF DAY") || strings.Contains(txt, "Zeitraum") {
+	if strings.Contains(txt, "END OF DAY") || strings.Contains(txt, "Period") {
 		t.Errorf("Z marker in:\n%s", txt)
 	}
 }
