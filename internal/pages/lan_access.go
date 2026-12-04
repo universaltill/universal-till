@@ -82,10 +82,6 @@ func lanMode(ctx context.Context, d *common.Deps) string {
 	return lanModeAuto
 }
 
-func lanDecide(ctx context.Context, d *common.Deps, repo *data.TillsRepo) bool {
-	return lanDecideMode(ctx, lanMode(ctx, d), repo)
-}
-
 func lanDecideMode(ctx context.Context, mode string, repo *data.TillsRepo) bool {
 	switch mode {
 	case lanModeOn:

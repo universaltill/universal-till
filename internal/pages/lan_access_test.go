@@ -55,7 +55,7 @@ func TestLANPolicy_AutoOnOffAndWindow(t *testing.T) {
 	if _, err := data.NewTillsRepo(d.Db).InsertTill(ctx, "Till 2", "hash"); err != nil {
 		t.Fatal(err)
 	}
-	if !lanDecide(ctx, d, data.NewTillsRepo(d.Db)) {
+	if !lanDecideMode(ctx, lanMode(ctx, d), data.NewTillsRepo(d.Db)) {
 		t.Fatal("auto + a second till: open")
 	}
 }
