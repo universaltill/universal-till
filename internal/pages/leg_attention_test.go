@@ -2741,3 +2741,28 @@ func TestLegReconcile_StaleBootPassAfterLiveCloseAppendsNothing_7390(t *testing.
 		})
 	}
 }
+
+// ut-docs#7398: a till_restarted refund leg lists the honest "does not know"
+// wording, never the refund_no_return "was refunded" one.
+func TestLegAttention_RestartRefundLegIsUnconfirmed_7398(t *testing.T) {
+	e := legRig(t)
+	saleID, _ := seedCompletedSaleForRefund(t, e.dp)
+	key := data.RefundLegKey(saleID, "cardpay", "att-7398:abcd")
+	for _, s := range []string{data.LegAsked, data.LegUnknown, data.LegWarned} {
+		le := data.LegEntry{RequestID: key, State: s, MethodID: "cardpay", AmountMinor: 120, Currency: "EUR"}
+		if s == data.LegWarned {
+			le.Reason = data.LegReasonRestart
+		}
+		if err := legRepo(e.dp).Append(context.Background(), le); err != nil {
+			t.Fatal(err)
+		}
+	}
+	frag := e.fragment(t, e.manager)
+	body := bodyText(frag)
+	if !strings.Contains(body, enText(t, "pay.attention.explain.refund_unconfirmed")) {
+		t.Errorf("fragment lacks refund_unconfirmed wording: %s", body)
+	}
+	if strings.Contains(body, enText(t, "pay.attention.explain.refund_no_return")) {
+		t.Errorf("fragment claims the money was refunded: %s", body)
+	}
+}
