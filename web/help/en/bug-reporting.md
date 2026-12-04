@@ -29,7 +29,7 @@ On the Android till app, "Take screenshot" captures what the app is showing dire
 
 On the iPhone and iPad app, "Take screenshot" captures the till screen itself, without a share prompt — the panel steps aside for a moment so it isn't in the picture. Screen recording isn't available in the iPhone and iPad app yet.
 
-Closing the panel with ✕ hides it — with your draft kept — until you press **Report an issue** again: it stays shut as you move between screens, and the Report an issue page no longer forces it back open. Discard is the button that actually throws a draft away (it asks first). A draft lasts for the current till session only; up to 12 screenshots fit in one report.
+Closing the panel with ✕ hides it — with your draft kept — until you press **Report an issue** again: it stays shut as you move between screens, and the Report an issue page no longer forces it back open. Discard is the button that actually throws a draft away (it asks first). A draft lasts for the current till session only: locking the till or signing out — including the automatic lock after a while with no use — throws the draft away (note, contact email, screenshots and recordings), so the next person to sign in never sees it. Up to 12 screenshots fit in one report.
 
 Wondering what happened to a report after you sent it? See [My reports](/help/my-reports) — every report this till has sent, with its current status. Managers and admins can open it; ask one if you're a cashier.
 
