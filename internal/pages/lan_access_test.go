@@ -120,3 +120,94 @@ func TestLANAccessSettingEndpoints_CashierRefused(t *testing.T) {
 		t.Fatal("an unauthenticated caller changed the mode")
 	}
 }
+
+// ut-docs#7347: "Never" beats a pairing window, in the policy itself.
+func TestLANPolicy_NeverBeatsPairingWindow(t *testing.T) {
+	prevTTL := lanPolicyTTL
+	lanPolicyTTL = 30 * time.Millisecond
+	t.Cleanup(func() { lanPolicyTTL = prevTTL })
+	_, d, _ := newPairingAPITestDeps(t)
+	t.Cleanup(func() { lanaccess.SetPolicy(nil); lanaccess.CloseWindow() })
+	lanaccess.CloseWindow()
+	lanaccess.SetPolicy(lanAllowed(d, data.NewTillsRepo(d.Db)))
+	ctx := t.Context()
+
+	if err := d.Settings.Set(ctx, keyLANAccess, lanModeOff); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(lanPolicyTTL + 50*time.Millisecond)
+	lanaccess.OpenWindow(time.Minute)
+	if lanaccess.Allowed() {
+		t.Fatal("never + open pairing window: must stay closed")
+	}
+	// Switching to auto: the window counts again once the cache refreshes.
+	if err := d.Settings.Set(ctx, keyLANAccess, lanModeAuto); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(lanPolicyTTL + 50*time.Millisecond)
+	if !lanaccess.Allowed() {
+		t.Fatal("auto + open pairing window: open")
+	}
+}
+
+// ut-docs#7347: Show pairing code with "Never" mints no code, opens no window.
+func TestEnrollToken_NeverMintsNoCodeAndOpensNoWindow(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	t.Setenv("UT_LAN_GATE", "1") // the desktop shell; see the Pi test below
+	mux, d, _ := newPairingAPITestDeps(t)
+	t.Cleanup(func() { lanaccess.SetPolicy(nil); lanaccess.CloseWindow() })
+	lanaccess.CloseWindow()
+	if err := d.Settings.Set(t.Context(), keyLANAccess, lanModeOff); err != nil {
+		t.Fatal(err)
+	}
+	post := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/sync/enroll-token",
+			strings.NewReader("url="+url.QueryEscape("http://192.168.1.10:8080")))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+	rec := post()
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK {
+		t.Fatalf("code %d (htmx swaps only 2xx): %s", rec.Code, body)
+	}
+	if !strings.Contains(body, `role="alert"`) || !strings.Contains(body, "Allow other tills on this network") {
+		t.Fatalf("want the never message, got: %s", body)
+	}
+	if strings.Contains(body, "pairing-short-code") {
+		t.Fatalf("a code was minted under Never: %s", body)
+	}
+	if lanaccess.WindowOpen() {
+		t.Fatal("Never: the pairing window must not open")
+	}
+	// Auto: unchanged, shows a code and opens the window.
+	if err := d.Settings.Set(t.Context(), keyLANAccess, lanModeAuto); err != nil {
+		t.Fatal(err)
+	}
+	rec = post()
+	if !strings.Contains(rec.Body.String(), "pairing-short-code") || !lanaccess.WindowOpen() {
+		t.Fatalf("auto must still show a code and open the window: %s", rec.Body.String())
+	}
+}
+
+// ut-docs#7347 review F1: a Pi/Linux till has no gate, so a stored Never
+// decides nothing there and must not refuse a pairing code.
+func TestEnrollToken_NeverWithoutGateStillMintsCode(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	t.Setenv("UT_LAN_GATE", "")
+	mux, d, _ := newPairingAPITestDeps(t)
+	t.Cleanup(func() { lanaccess.SetPolicy(nil); lanaccess.CloseWindow() })
+	if err := d.Settings.Set(t.Context(), keyLANAccess, lanModeOff); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/sync/enroll-token",
+		strings.NewReader("url="+url.QueryEscape("http://192.168.1.10:8080")))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if !strings.Contains(rec.Body.String(), "pairing-short-code") {
+		t.Fatalf("no gate (Pi): Never must not refuse a code: %s", rec.Body.String())
+	}
+}
