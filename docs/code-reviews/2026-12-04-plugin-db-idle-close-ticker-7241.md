@@ -12,12 +12,13 @@ kept a store used once open for good (connection and file descriptors).
 generation on `schedCtx` (stopped by the next Sync and by `Close`, counted in
 `w.wg` like the schedule tickers). Every `pluginDBIdleSweep` (60 s) it calls
 `DataManager().CloseIdle(pluginDBMaxIdle)` (60 s, unchanged). Sync's own
-immediate `CloseIdle` stays. `plugindb.Manager.OpenCount` is a read-only
-accessor for the test (an `Open` probe would reset the idle clock). No
+immediate `CloseIdle` stays. No
 guest-visible change, no ABI or contract change, so no docs-first PR.
 
 **Test first:** `TestIdleSweepClosesIdleStoreWithoutReload_7241`: one Sync,
-a store opened after it, closed by the sweeper with no second Sync; after a
+a store opened after it, closed by the sweeper (probed with
+`Store.Checkpoint` → `ErrClosed`, spaced 200 ms apart because a probe marks
+the store used) with no second Sync; after a
 bounded `Close`, a newly opened store stays open. Red before the fix ("idle
 store still open 1 after the sweep interval, no reload needed"), green after.
 
@@ -40,5 +41,10 @@ store under the manager lock.
 | 3 | low | The `Open` fast path now meets `CloseIdle` every 60 s, not only on reload. R4's mitigation holds (`acquire` returns `ErrClosed` before the statement; `retryClosedStore` reopens once). A plugin used every 60–120 s pays a reopen each time. | Accepted; measure on a Pi before changing `pluginDBMaxIdle`. |
 | 4 | low | `WaitGroup` reuse after a timed-out `Close` then a `Sync` could panic. | Pre-existing pattern (drainers); not a regression. |
 | 5 | nit | A panic in `CloseIdle` stops the sweeper until the next Sync. | Accepted (logged via `RecoverAndLog`). |
+
+**CI round 1:** `desktop-shell`'s deadcode guard failed on a test-only
+`plugindb.Manager.OpenCount`. Removed; the test probes through the exported
+`Store.Checkpoint` instead. Re-verified: `-race -count=3` green; with the
+`startIdleSweep` call removed the test fails at the close wait.
 
 No CLAUDE.md rule touched (no SQL outside data/db, no fixed dates, no UI).

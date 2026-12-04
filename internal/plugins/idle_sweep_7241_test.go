@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -17,19 +18,27 @@ func TestIdleSweepClosesIdleStoreWithoutReload_7241(t *testing.T) {
 	restore := SetDataManagerForTest(mgr)
 	defer func() { mgr.CloseAll(); restore() }()
 
-	open := func(id string) {
+	open := func(id string) *plugindb.Store {
 		t.Helper()
-		if _, err := mgr.Open(ctx, id, plugindb.Options{NoMigrate: true}); err != nil {
+		s, err := mgr.Open(ctx, id, plugindb.Options{NoMigrate: true})
+		if err != nil {
 			t.Fatal(err)
 		}
+		return s
 	}
-	waitCount := func(want int) bool {
+	// Checkpoint reports ErrClosed once the store is closed. It also marks
+	// the store used, so probes are spaced well past idleMaxAge: each gap
+	// leaves the sweeper a full idle window.
+	isClosed := func(s *plugindb.Store) bool {
+		return errors.Is(s.Checkpoint(ctx), plugindb.ErrClosed)
+	}
+	waitClosed := func(s *plugindb.Store) bool {
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
-			if mgr.OpenCount() == want {
+			if isClosed(s) {
 				return true
 			}
-			time.Sleep(5 * time.Millisecond)
+			time.Sleep(200 * time.Millisecond)
 		}
 		return false
 	}
@@ -41,22 +50,22 @@ func TestIdleSweepClosesIdleStoreWithoutReload_7241(t *testing.T) {
 
 	w.Sync(ctx, d) // the only Sync: no reload follows
 	// Opened after Sync, so Sync's own CloseIdle cannot be what closes it.
-	open("com.t.idle")
-	if n := mgr.OpenCount(); n != 1 {
-		t.Fatalf("open stores = %d, want 1", n)
+	idle := open("com.t.idle")
+	if isClosed(idle) {
+		t.Fatal("store closed straight after open")
 	}
-	if !waitCount(0) {
-		t.Fatalf("idle store still open %d after the sweep interval, no reload needed", mgr.OpenCount())
+	if !waitClosed(idle) {
+		t.Fatal("idle store still open after the sweep interval, no reload needed")
 	}
 
-	// After Close the sweeper is gone: a store opened now stays open.
 	// Bounded: a sweeper that ignores cancellation fails here, not by hanging.
 	closeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	w.Close(closeCtx)
-	open("com.t.after")
+	// After Close the sweeper is gone: a store opened now stays open.
+	after := open("com.t.after")
 	time.Sleep(15 * w.idleSweep)
-	if n := mgr.OpenCount(); n != 1 {
-		t.Fatalf("sweeper still running after Close: %d open, want 1", n)
+	if isClosed(after) {
+		t.Fatal("sweeper still running after Close: the store was closed")
 	}
 }
