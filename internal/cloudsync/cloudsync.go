@@ -2246,7 +2246,7 @@ type snapshotItemRow struct {
 	// categories report's icon_stored (ut-docs#3585). A lone library tile
 	// reports its id in Icon and "" here, as for categories.
 	IconStored string `json:"icon_stored"`
-	// Tags (ut-docs#7870, ADR-0245) are the item's tags as display labels in
+	// Tags (ut-docs#7870, ADR-0246) are the item's tags as display labels in
 	// attach order: always an array from this build, [] for none. A pointer
 	// so a failed read leaves the key out altogether: the cloud reads a row
 	// without it (an older till, or this) as "no news, keep what you have",

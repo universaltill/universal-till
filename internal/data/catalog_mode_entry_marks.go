@@ -39,7 +39,7 @@ func catalogModeLive(v string) bool { return v == "cloud" || v == "adopting" }
 // the marks opened. Any error rolls the whole write back, so a till never
 // caches cloud without its marks.
 //
-// Item tags (ut-docs#7870, ADR-0245) catch up here too: when the store is
+// Item tags (ut-docs#7870, ADR-0246) catch up here too: when the store is
 // (now) cloud-mastered and the cloud accepts tags, and either the mode was
 // just entered or the cloud just began to accept them, every linked item
 // whose tags may differ from the cloud's is marked (MarkItemsForTagUpload).

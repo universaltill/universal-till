@@ -184,7 +184,7 @@ func (p payload) optIDs(k string) (*[]string, bool) {
 // owner's mistake.
 const maxDirectiveTags = 100
 
-// optTags decodes an item's FULL tag set (ut-docs#7870, ADR-0245): a JSON
+// optTags decodes an item's FULL tag set (ut-docs#7870, ADR-0246): a JSON
 // array of labels riding inside a string field, as optIDs. Absent = keep
 // (nil), "[]" = clear. The labels are not trimmed or checked here:
 // data.PrepareTags normalises them and names a refused one in its error.

@@ -27,7 +27,7 @@ rows := catimport.ToRows(res) // []catimport.Row, money in minor units
   stable `MappingIssue*` code. A mapped column feeds only its mapped
   field. A known export (Loyverse, Square, SumUp, Shopify) refuses a
   mapping (`not_generic`). A nil mapping is `Parse` / `ParseXLSX`.
-- **Item tags (ADR-0245, ut-docs#7870):** a `tags` column (also `tag`,
+- **Item tags (ADR-0246, ut-docs#7870):** a `tags` column (also `tag`,
   `labels`) holds an item's tags in one cell joined by `|`
   (`Summer sale|Gifts`); `ImportItem.Tags` and `Row.Tags` carry them. An
   import only ever ADDS tags: a blank cell or a file without the column

@@ -10,7 +10,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// Item tags (ADR-0245, ut-docs#7870): an item keeps its one category and
+// Item tags (ADR-0246, ut-docs#7870): an item keeps its one category and
 // carries a set of free-text labels besides. The till, the cloud importer
 // and every plugin-facing reader use the rules below, so the numbers and
 // the spelling rule are the same on every side.
@@ -119,7 +119,7 @@ func NormalizeTagSet(labels []string) (out []string, issues []TagIssue) {
 }
 
 // MergeTagSets is the three-way set merge every catalogue sync path uses
-// for tags (ADR-0245 decision 5). base is the set both sides last agreed
+// for tags (ADR-0246 decision 5). base is the set both sides last agreed
 // on, incoming the writer's set now, mine the set held here. The writer's
 // changes since base are applied onto mine:
 //

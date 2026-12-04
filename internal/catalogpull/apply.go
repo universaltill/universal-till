@@ -1428,7 +1428,7 @@ func (r *runner) pruneExempt(ctx context.Context, tx *sql.Tx, l data.CloudLink) 
 }
 
 // applyItemTags applies a pulled (or answered) item row's tags (ut-docs#7870,
-// ADR-0245) and reports whether the item's tags changed.
+// ADR-0246) and reports whether the item's tags changed.
 //
 //   - No tags key, or null: the cloud did not tell us (an older cloud).
 //     Nothing changes and the base keeps what it had.
