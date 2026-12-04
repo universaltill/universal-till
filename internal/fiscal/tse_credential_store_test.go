@@ -166,7 +166,7 @@ func TestSigningDeviceCredentialExcludedFromSupportBundle(t *testing.T) {
 		t.Fatalf("Save: %v", err)
 	}
 
-	id, err := issuereport.Save("printer jams on long receipts", "en", nil, nil)
+	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "printer jams on long receipts", Locale: "en", Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("issuereport.Save: %v", err)
 	}

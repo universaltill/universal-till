@@ -191,7 +191,7 @@ func TestUploadIssueReportSendsMultipleImageParts(t *testing.T) {
 // absent).
 func TestUploadIssueReportSendsEmptyLocaleWhenUnknown(t *testing.T) {
 	withTempPendingDir(t)
-	if _, err := issuereport.Save("no locale captured", "", nil, nil); err != nil {
+	if _, err := issuereport.SaveReport(issuereport.SaveInput{Note: "no locale captured", Locale: "", Video: nil, Images: nil}); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 	bundles, err := issuereport.Pending()
@@ -222,7 +222,7 @@ func TestUploadIssueReportSendsEmptyLocaleWhenUnknown(t *testing.T) {
 // an empty one — attachFile's "only if VideoPath != ”" guard.
 func TestUploadIssueReportOmitsVideoWhenAbsent(t *testing.T) {
 	withTempPendingDir(t)
-	if _, err := issuereport.Save("no video", "", nil, nil); err != nil {
+	if _, err := issuereport.SaveReport(issuereport.SaveInput{Note: "no video", Locale: "", Video: nil, Images: nil}); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 	bundles, err := issuereport.Pending()
@@ -253,7 +253,7 @@ func TestUploadIssueReportOmitsVideoWhenAbsent(t *testing.T) {
 // file. It is never read and never sent: the typed note uploads alone.
 func TestUploadIssueReportNeverSendsLegacyAudio(t *testing.T) {
 	withTempPendingDir(t)
-	id, err := issuereport.Save("typed note", "", nil, nil)
+	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "typed note", Locale: "", Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -292,7 +292,7 @@ func TestUploadIssueReportNeverSendsLegacyAudio(t *testing.T) {
 func TestUploadPendingStopsRetryingFinalRejection(t *testing.T) {
 	for _, status := range []int{http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity} {
 		withTempPendingDir(t)
-		if _, err := issuereport.Save("will be refused", "", nil, nil); err != nil {
+		if _, err := issuereport.SaveReport(issuereport.SaveInput{Note: "will be refused", Locale: "", Video: nil, Images: nil}); err != nil {
 			t.Fatalf("Save: %v", err)
 		}
 		var posts atomic.Int32
@@ -319,7 +319,7 @@ func TestUploadPendingStopsRetryingFinalRejection(t *testing.T) {
 func TestUploadPendingKeepsRetryingTransientAndAuthStatuses(t *testing.T) {
 	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusTooManyRequests, http.StatusInternalServerError, http.StatusBadGateway} {
 		withTempPendingDir(t)
-		if _, err := issuereport.Save("will retry", "", nil, nil); err != nil {
+		if _, err := issuereport.SaveReport(issuereport.SaveInput{Note: "will retry", Locale: "", Video: nil, Images: nil}); err != nil {
 			t.Fatalf("Save: %v", err)
 		}
 		var posts atomic.Int32
@@ -341,7 +341,7 @@ func TestUploadPendingKeepsRetryingTransientAndAuthStatuses(t *testing.T) {
 
 func TestUploadIssueReportUnregistered(t *testing.T) {
 	withTempPendingDir(t)
-	if _, err := issuereport.Save("note", "", nil, nil); err != nil {
+	if _, err := issuereport.SaveReport(issuereport.SaveInput{Note: "note", Locale: "", Video: nil, Images: nil}); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 	bundles, _ := issuereport.Pending()
@@ -353,7 +353,7 @@ func TestUploadIssueReportUnregistered(t *testing.T) {
 
 func TestUploadIssueReportNon200Fails(t *testing.T) {
 	withTempPendingDir(t)
-	if _, err := issuereport.Save("note", "", nil, nil); err != nil {
+	if _, err := issuereport.SaveReport(issuereport.SaveInput{Note: "note", Locale: "", Video: nil, Images: nil}); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 	bundles, _ := issuereport.Pending()
@@ -370,7 +370,7 @@ func TestUploadIssueReportNon200Fails(t *testing.T) {
 // disk between Pending() listing it and upload actually being attempted.
 func TestUploadIssueReportMissingVideoFileErrors(t *testing.T) {
 	withTempPendingDir(t)
-	if _, err := issuereport.Save("note", "", []byte("v"), nil); err != nil {
+	if _, err := issuereport.SaveReport(issuereport.SaveInput{Note: "note", Locale: "", Video: []byte("v"), Images: nil}); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 	bundles, _ := issuereport.Pending()
@@ -393,11 +393,11 @@ func TestUploadIssueReportMissingVideoFileErrors(t *testing.T) {
 func TestUploadPendingIssueReportsFullCycle(t *testing.T) {
 	withTempPendingDir(t)
 	d := openMigratedDB(t, "issue_reports_cycle.db")
-	okID, err := issuereport.Save("this one uploads", "", []byte("video-ok"), [][]byte{[]byte("png-0"), []byte("png-1")})
+	okID, err := issuereport.SaveReport(issuereport.SaveInput{Note: "this one uploads", Locale: "", Video: []byte("video-ok"), Images: [][]byte{[]byte("png-0"), []byte("png-1")}})
 	if err != nil {
 		t.Fatalf("Save ok bundle: %v", err)
 	}
-	failID, err := issuereport.Save("this one fails", "", nil, nil)
+	failID, err := issuereport.SaveReport(issuereport.SaveInput{Note: "this one fails", Locale: "", Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save failing bundle: %v", err)
 	}
@@ -454,7 +454,7 @@ func TestUploadPendingIssueReportsFullCycle(t *testing.T) {
 func TestUploadPendingIssueReportsKeepsBundleWhenSaveSentFails(t *testing.T) {
 	withTempPendingDir(t)
 	brokenDB := testDB(t) // settings table only — SaveSent must fail
-	id, err := issuereport.Save("record must not be lost", "", nil, nil)
+	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "record must not be lost", Locale: "", Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -483,7 +483,7 @@ func TestUploadPendingIssueReportsKeepsBundleWhenSaveSentFails(t *testing.T) {
 func TestUploadPendingIssueReportsClearsUploadFailStateOnceUploadSucceeds(t *testing.T) {
 	withTempPendingDir(t)
 	brokenDB := testDB(t) // settings table only — SaveSent must fail
-	id, err := issuereport.Save("flaky then fine, but SaveSent fails", "", nil, nil)
+	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "flaky then fine, but SaveSent fails", Locale: "", Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -521,7 +521,7 @@ func TestUploadPendingIssueReportsClearsUploadFailStateOnceUploadSucceeds(t *tes
 func TestUploadPendingIssueReportsDiscardsAfterSaveSentFailureCap(t *testing.T) {
 	withTempPendingDir(t)
 	brokenDB := testDB(t) // settings table only — SaveSent always fails
-	id, err := issuereport.Save("record must not loop forever", "", nil, nil)
+	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "record must not loop forever", Locale: "", Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -563,7 +563,7 @@ func TestUploadPendingIssueReportsDiscardsAfterSaveSentFailureCap(t *testing.T) 
 func TestUploadPendingIssueReportsUploadFailureIsNeverCapped(t *testing.T) {
 	withTempPendingDir(t)
 	d := openMigratedDB(t, "issue_reports_uncapped.db")
-	id, err := issuereport.Save("cloud is unreachable", "", nil, nil)
+	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "cloud is unreachable", Locale: "", Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -596,7 +596,7 @@ func TestUploadPendingIssueReportsUploadFailureIsNeverCapped(t *testing.T) {
 func TestUploadPendingIssueReportsClassifiesNotRegistered(t *testing.T) {
 	withTempPendingDir(t)
 	d := openMigratedDB(t, "issue_reports_unregistered.db")
-	id, err := issuereport.Save("till never enrolled", "", nil, nil)
+	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "till never enrolled", Locale: "", Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -623,7 +623,7 @@ func TestUploadPendingIssueReportsClassifiesNotRegistered(t *testing.T) {
 func TestUploadPendingIssueReportsClassifiesOtherAndAccumulates(t *testing.T) {
 	withTempPendingDir(t)
 	d := openMigratedDB(t, "issue_reports_other_fail.db")
-	id, err := issuereport.Save("cloud keeps 500ing", "", nil, nil)
+	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "cloud keeps 500ing", Locale: "", Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -658,7 +658,7 @@ func TestUploadPendingIssueReportsClassifiesOtherAndAccumulates(t *testing.T) {
 func TestUploadPendingIssueReportsUnregisteredSkipsWriteAfterFirstFailure(t *testing.T) {
 	withTempPendingDir(t)
 	d := openMigratedDB(t, "issue_reports_unregistered_skip.db")
-	id, err := issuereport.Save("till never enrolled, ticking forever", "", nil, nil)
+	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "till never enrolled, ticking forever", Locale: "", Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -688,7 +688,7 @@ func TestUploadPendingIssueReportsUnregisteredSkipsWriteAfterFirstFailure(t *tes
 func TestUploadPendingIssueReportsOtherFreezesCountAtThreshold(t *testing.T) {
 	withTempPendingDir(t)
 	d := openMigratedDB(t, "issue_reports_other_freeze.db")
-	id, err := issuereport.Save("cloud keeps 500ing forever", "", nil, nil)
+	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "cloud keeps 500ing forever", Locale: "", Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -719,7 +719,7 @@ func TestUploadPendingIssueReportsOtherFreezesCountAtThreshold(t *testing.T) {
 func TestUploadPendingIssueReportsSuccessAfterFailuresLeavesNoUploadFailCount(t *testing.T) {
 	withTempPendingDir(t)
 	d := openMigratedDB(t, "issue_reports_recovers.db")
-	id, err := issuereport.Save("flaky then fine", "", nil, nil)
+	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "flaky then fine", Locale: "", Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -1231,7 +1231,7 @@ func TestPullIssueReportStatusesDifferentFailureAlwaysWarns(t *testing.T) {
 
 func TestAttachFileMultipartFormWritesRealBytes(t *testing.T) {
 	withTempPendingDir(t)
-	if _, err := issuereport.Save("note", "", []byte("hello-bytes"), nil); err != nil {
+	if _, err := issuereport.SaveReport(issuereport.SaveInput{Note: "note", Locale: "", Video: []byte("hello-bytes"), Images: nil}); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 	bundles, _ := issuereport.Pending()
@@ -1372,7 +1372,7 @@ func TestUploadIssueReportSendsAppVersion(t *testing.T) {
 	orig := buildinfo.Version
 	buildinfo.Version = "0.31.2"
 	t.Cleanup(func() { buildinfo.Version = orig })
-	if _, err := issuereport.Save("versioned", "", nil, nil); err != nil {
+	if _, err := issuereport.SaveReport(issuereport.SaveInput{Note: "versioned", Locale: "", Video: nil, Images: nil}); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 	bundles, err := issuereport.Pending()
@@ -1404,7 +1404,7 @@ func TestUploadIssueReportOmitsAppVersionForOldBundle(t *testing.T) {
 	orig := buildinfo.Version
 	buildinfo.Version = ""
 	t.Cleanup(func() { buildinfo.Version = orig })
-	if _, err := issuereport.Save("old bundle", "", nil, nil); err != nil {
+	if _, err := issuereport.SaveReport(issuereport.SaveInput{Note: "old bundle", Locale: "", Video: nil, Images: nil}); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 	bundles, err := issuereport.Pending()
@@ -1426,5 +1426,78 @@ func TestUploadIssueReportOmitsAppVersionForOldBundle(t *testing.T) {
 	}
 	if present {
 		t.Fatal("app_version part sent for a bundle with no recorded version")
+	}
+}
+
+// ut-docs#7815: the operator's optional contact email rides as one
+// contact_email part, only when given.
+func TestUploadIssueReport_SendsContactEmail(t *testing.T) {
+	withTempPendingDir(t)
+	if _, err := issuereport.SaveReport(issuereport.SaveInput{Note: "n", ContactEmail: "owner@shop.example"}); err != nil {
+		t.Fatalf("SaveReport: %v", err)
+	}
+	bundles, err := issuereport.Pending()
+	if err != nil || len(bundles) != 1 {
+		t.Fatalf("Pending: %v (%d)", err, len(bundles))
+	}
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseMultipartForm(10 << 20)
+		got = append([]string(nil), r.MultipartForm.Value["contact_email"]...)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	if err := uploadIssueReport(context.Background(), registeredCfg(srv.URL), bundles[0]); err != nil {
+		t.Fatalf("uploadIssueReport: %v", err)
+	}
+	if len(got) != 1 || got[0] != "owner@shop.example" {
+		t.Fatalf("contact_email values = %q", got)
+	}
+}
+
+func TestUploadIssueReport_OmitsEmptyContactEmail(t *testing.T) {
+	withTempPendingDir(t)
+	if _, err := issuereport.SaveReport(issuereport.SaveInput{Note: "n", Locale: "", Video: nil, Images: nil}); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	bundles, _ := issuereport.Pending()
+	var present bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseMultipartForm(10 << 20)
+		_, present = r.MultipartForm.Value["contact_email"]
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	if err := uploadIssueReport(context.Background(), registeredCfg(srv.URL), bundles[0]); err != nil {
+		t.Fatalf("uploadIssueReport: %v", err)
+	}
+	if present {
+		t.Fatal("contact_email part sent for a report without one")
+	}
+}
+
+// ut-docs#7815: the email leaves with the upload and is never retained in the
+// local issue_reports_sent record.
+func TestUploadIssueReport_SentRecordHasNoContactEmail(t *testing.T) {
+	withTempPendingDir(t)
+	d := openMigratedDB(t, "issue_reports_contact.db")
+	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "n", ContactEmail: "owner@shop.example"})
+	if err != nil {
+		t.Fatalf("SaveReport: %v", err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	uploadPendingIssueReports(context.Background(), registeredCfg(srv.URL), d.DB)
+	sent, err := data.NewIssueReportsRepo(d.DB).ListSent(context.Background(), 10)
+	if err != nil || len(sent) != 1 || sent[0].ID != id {
+		t.Fatalf("ListSent: %v %+v", err, sent)
+	}
+	if s := fmt.Sprintf("%+v", sent[0]); strings.Contains(s, "owner@shop.example") {
+		t.Fatalf("sent record carries the contact email: %s", s)
+	}
+	if left, _ := issuereport.Pending(); len(left) != 0 {
+		t.Fatalf("bundle (with the email in meta.json) must be discarded after upload: %d left", len(left))
 	}
 }

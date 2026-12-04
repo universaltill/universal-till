@@ -10,6 +10,7 @@ import (
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/issuereport"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/shopdetails"
 )
 
 // issueReportMaxBytes caps the combined multipart upload (optional screen
@@ -95,6 +96,26 @@ func registerIssueReportPage(mux *http.ServeMux, d *common.Deps) {
 		httpx.RenderPartial("ui/partials/bugreport_chip.html", nil)(w, r)
 	})
 
+	// Optional contact-email field of the panel (ut-docs#7815), prefilled
+	// from the shop's own email. The panel loads it once, on first open
+	// (hx-trigger="ut-bugreport-open once"), so it costs no request per page
+	// view. Local SQLite read: works offline. Same gate as the chip: empty
+	// 200 when the operator may not report issues. A read error is an empty
+	// field, never a 500 -- Send works without an email.
+	mux.HandleFunc("GET /ui/bugreport-contact", func(w http.ResponseWriter, r *http.Request) {
+		if !canPerform(d, r, issueReportingAction) {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		email := ""
+		if d.Settings != nil {
+			if v, _, err := d.Settings.Get(r.Context(), shopdetails.KeyEmail); err == nil {
+				email = v
+			}
+		}
+		httpx.RenderPartial("ui/partials/bugreport_contact.html", map[string]any{"Email": email})(w, r)
+	})
+
 	mux.HandleFunc("POST /api/issue-reports", func(w http.ResponseWriter, r *http.Request) {
 		if !canPerform(d, r, issueReportingAction) {
 			common.LocalizedError(w, r, http.StatusForbidden, "common.error.manager_or_admin_required")
@@ -117,6 +138,17 @@ func registerIssueReportPage(mux *http.ServeMux, d *common.Deps) {
 		// an "audio" part: it is ignored, never read or stored.
 		if note == "" {
 			http.Error(w, "a typed description is required", http.StatusBadRequest)
+			return
+		}
+
+		// Optional contact email (ut-docs#7815): the same validation as the
+		// Shop details email, so one rule. Blank is fine; invalid is a
+		// localized 400 with nothing saved. The header lets the panel show
+		// the message under the field rather than in the status line.
+		contactEmail, _, err := shopdetails.Normalize(shopdetails.Details{Email: r.Form.Get("contact_email")})
+		if err != nil {
+			w.Header().Set("X-UT-Field", "contact_email")
+			common.LocalizedError(w, r, http.StatusBadRequest, "issuereport.contact_email_invalid")
 			return
 		}
 
@@ -167,7 +199,10 @@ func registerIssueReportPage(mux *http.ServeMux, d *common.Deps) {
 			locale = ""
 		}
 
-		id, err := issuereport.Save(note, locale, video, images)
+		id, err := issuereport.SaveReport(issuereport.SaveInput{
+			Note: note, Locale: locale, Video: video, Images: images,
+			ContactEmail: contactEmail.Email,
+		})
 		if err != nil {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "issuereport.save_error", "issuereport", err)
 			return

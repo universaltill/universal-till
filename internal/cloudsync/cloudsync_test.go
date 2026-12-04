@@ -1211,7 +1211,7 @@ func TestTickPropagatesSyncFailure(t *testing.T) {
 // just a narrower unit test that bypasses the guard.
 func TestTickUploadsIssueReportsEvenWhenUnregistered(t *testing.T) {
 	withTempPendingDir(t)
-	id, err := issuereport.Save("till was never enrolled", "", nil, nil)
+	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "till was never enrolled", Locale: "", Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -1240,7 +1240,7 @@ func TestTickUploadsIssueReportsEvenWhenUnregistered(t *testing.T) {
 func TestTickUploadsIssueReportsEvenWhenSyncFails(t *testing.T) {
 	withTempPendingDir(t)
 	d := openMigratedDB(t, "issue_reports_sync_fails.db")
-	id, err := issuereport.Save("sync is down but reports still go", "", nil, nil)
+	id, err := issuereport.SaveReport(issuereport.SaveInput{Note: "sync is down but reports still go", Locale: "", Video: nil, Images: nil})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
