@@ -422,6 +422,7 @@ var nonAdminTables = map[string]string{
 	"card_readers":            "this till's own card reader registry (ut-docs#6566): provider reader ids are device specific, so it never leaves the till — no journal, snapshot, bundle or roster; it travels in a full backup only",
 	"card_reader_credentials": "the identity of a paired phone card reader (ut-docs#6538, ADR-0198 §6.3): the SHA-256 of its bearer and the TLS pin it was approved on; a credential of THIS till's own readers, so it never leaves the till — no journal, snapshot, bundle or roster; it travels in a full backup only",
 	"setting_meta":            "the version (ver, origin, time) of each typed-registry core setting on THIS till, the base of the cloud's conditional remote edit (shop-config design, migration 118); only the main till reports it and a replica never originates a shop-wide value, so the value syncs in `settings` and its version stays till-local; it travels in a full backup only",
+	"refund_attempts":         "which refund_attempt_id already became a recorded return (ut-docs#7846): till-local dedupe, written in the return's own transaction; never synced, travels in a full backup only",
 	"refund_leg_refunds":      "what each refund sent back to each original payment leg (ut-docs#6649): till-local netting state, written after the provider approved; a sale without rows falls back to netting the method's earlier refunds, so nothing needs to leave the till",
 
 	// Migration runner's own bookkeeping (created by internal/db's migrator,

@@ -9394,6 +9394,52 @@ VALUES (?, ?, ?, ?, ?)`, uuid.NewString(), originalSaleID, l.OriginalPaymentID, 
 	return tx.Commit()
 }
 
+// ErrRefundAttemptCommitted: this (original sale, refund_attempt_id) already
+// became a recorded return (ut-docs#7846).
+var ErrRefundAttemptCommitted = errors.New("refund attempt already committed")
+
+// InsertRefundAttemptTx records, inside the return sale's transaction, that
+// attemptID of originalSaleID became returnSaleID. A row for the pair with a
+// different return sale -> ErrRefundAttemptCommitted (the tx must roll back).
+// Deliberately no ON CONFLICT DO NOTHING: that would silently commit a second
+// return. An empty attemptID writes nothing.
+func (r *POSRepo) InsertRefundAttemptTx(ctx context.Context, tx *sql.Tx, originalSaleID, attemptID, returnSaleID string) error {
+	if attemptID == "" {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, `
+INSERT INTO refund_attempts (original_sale_id, refund_attempt_id, return_sale_id)
+VALUES (?, ?, ?)`, originalSaleID, attemptID, returnSaleID)
+	if err == nil {
+		return nil
+	}
+	if isUniqueViolation(err) {
+		var existing string
+		qerr := tx.QueryRowContext(ctx, `SELECT return_sale_id FROM refund_attempts
+WHERE original_sale_id = ? AND refund_attempt_id = ?`, originalSaleID, attemptID).Scan(&existing)
+		if qerr == nil && existing == returnSaleID {
+			return nil // same pair, same return: idempotent re-run
+		}
+		return fmt.Errorf("%w: attempt %s of sale %s", ErrRefundAttemptCommitted, attemptID, originalSaleID)
+	}
+	return fmt.Errorf("record refund attempt: %w", err)
+}
+
+// RefundAttemptCommitted reports whether attemptID of originalSaleID already
+// became a recorded return, and which one.
+func (r *POSRepo) RefundAttemptCommitted(ctx context.Context, originalSaleID, attemptID string) (string, bool, error) {
+	var id string
+	err := r.db.QueryRowContext(ctx, `SELECT return_sale_id FROM refund_attempts
+WHERE original_sale_id = ? AND refund_attempt_id = ?`, originalSaleID, attemptID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("refund attempt lookup: %w", err)
+	}
+	return id, true, nil
+}
+
 // nullToBoolPtr maps a nullable 0/1 column to *bool (NULL -> nil).
 func nullToBoolPtr(n sql.NullInt64) *bool {
 	if !n.Valid {
