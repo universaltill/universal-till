@@ -6931,17 +6931,10 @@ fieldset[data-main-till-lock]:disabled :is(input, textarea, select) { opacity: .
 .bugreport-send { display: flex; align-items: flex-start; gap: .6rem; }
 .bugreport-send textarea { flex: 1 1 auto; min-inline-size: 0; }
 .bugreport-send .btn { flex: 0 0 auto; }
-/* The two optional recorders share a row instead of stacking, halving what
-   the operator has to scroll past to reach them. Collapses to one column
-   where the panel itself is near its narrow floor. */
-.bugreport-capture { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; align-items: start; }
-.bugreport-capture p { margin: 0 0 .35rem; }
-@media (max-width: 30rem) { .bugreport-capture { grid-template-columns: 1fr; } }
 /* Screenshot thumbnails (ut-docs#347): a wrapping strip so any number of
    captures stays inside the panel's own scroll rather than growing the
    fixed-position band. Own full-width row (see the comment on the markup
-   above) — not a third .bugreport-capture column — because the panel's
-   26rem inline-size leaves no room for a third column's label + button. */
+   above): the panel's 26rem inline-size leaves no room for columns. */
 .bugreport-thumbs { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .5rem; }
 .bugreport-thumb { position: relative; display: inline-block; inline-size: 4.5rem; block-size: 4.5rem; }
 .bugreport-thumb img { inline-size: 100%; block-size: 100%; object-fit: cover; border-radius: .3rem; border: 1px solid var(--border, #e2e8f0); }

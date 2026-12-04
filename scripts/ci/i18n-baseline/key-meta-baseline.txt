@@ -1021,8 +1021,6 @@ issuereport.discard
 issuereport.discard_confirm
 issuereport.intro
 issuereport.logs_note
-issuereport.mic_error
-issuereport.my_reports.attached_audio
 issuereport.my_reports.attached_images
 issuereport.my_reports.attached_note
 issuereport.my_reports.attached_video
@@ -1067,17 +1065,12 @@ issuereport.status.pending_reason.joined_awaiting_credential
 issuereport.status.ready
 issuereport.status.received
 issuereport.status.sent
-issuereport.status.transcribing
 issuereport.status.unknown
 issuereport.ticket.closed_completed
 issuereport.ticket.closed_not_planned
 issuereport.ticket.open
 issuereport.title
 issuereport.view_my_reports
-issuereport.voice_label
-issuereport.voice_record
-issuereport.voice_stop
-issuereport.voice_unsupported
 items.categories.name
 items.categories.subtitle
 items.coming_soon

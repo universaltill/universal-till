@@ -263,7 +263,7 @@ func TestIssueReportAPI_ManagerOnly(t *testing.T) {
 	}
 }
 
-func TestIssueReportAPI_RequiresNoteOrAudio(t *testing.T) {
+func TestIssueReportAPI_RequiresNote(t *testing.T) {
 	withTempIssueReportDir(t)
 	mux := newIssueReportTestMux(t)
 
@@ -274,11 +274,11 @@ func TestIssueReportAPI_RequiresNoteOrAudio(t *testing.T) {
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("missing note and audio = %d, want 400: %s", rec.Code, rec.Body.String())
+		t.Fatalf("missing note = %d, want 400: %s", rec.Code, rec.Body.String())
 	}
 }
 
-func TestIssueReportAPI_AcceptsNoteWithoutAudio(t *testing.T) {
+func TestIssueReportAPI_AcceptsTypedNoteOnly(t *testing.T) {
 	withTempIssueReportDir(t)
 	mux := newIssueReportTestMux(t)
 
@@ -299,9 +299,6 @@ func TestIssueReportAPI_AcceptsNoteWithoutAudio(t *testing.T) {
 	if len(bundles) != 1 {
 		t.Fatalf("expected 1 saved bundle, got %d", len(bundles))
 	}
-	if bundles[0].AudioPath != "" {
-		t.Errorf("AudioPath = %q, want empty (note-only report)", bundles[0].AudioPath)
-	}
 }
 
 // A note wrapped in whitespace (trailing newline from some client, stray
@@ -309,6 +306,38 @@ func TestIssueReportAPI_AcceptsNoteWithoutAudio(t *testing.T) {
 // whether a description was actually provided — otherwise "   " would pass
 // the required-description check as non-empty while saving useless
 // whitespace as the report's note.
+// ut-docs#7817: voice notes are gone. A stale client that still sends an
+// "audio" part is ignored: a note + audio report saves the note only and
+// writes no audio file; an audio-only report (no note) is refused.
+func TestIssueReportAPI_IgnoresStaleAudioPart(t *testing.T) {
+	withTempIssueReportDir(t)
+	mux := newIssueReportTestMux(t)
+	post := func(note string) *httptest.ResponseRecorder {
+		body, ctype := multipartIssueReport(t, note, true, false)
+		req := httptest.NewRequest(http.MethodPost, "/api/issue-reports", body)
+		req.Header.Set("Content-Type", ctype)
+		req = auth.WithUser(req, auth.User{ID: "mgr-1", Role: "manager"})
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := post(""); rec.Code != http.StatusBadRequest {
+		t.Fatalf("audio only = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+	if rec := post("typed note"); rec.Code != http.StatusOK {
+		t.Fatalf("note + stale audio = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	bundles, _ := issuereport.Pending()
+	if len(bundles) != 1 {
+		t.Fatalf("want exactly 1 bundle, got %d", len(bundles))
+	}
+	for _, name := range []string{"audio.webm", "audio.m4a"} {
+		if _, err := os.Stat(filepath.Join(bundles[0].Dir, name)); !os.IsNotExist(err) {
+			t.Fatalf("%s written for a stale audio part (stat err %v)", name, err)
+		}
+	}
+}
+
 func TestIssueReportAPI_TrimsNoteBeforeStoring(t *testing.T) {
 	withTempIssueReportDir(t)
 	mux := newIssueReportTestMux(t)
@@ -386,7 +415,7 @@ func TestIssueReportAPI_CapturesOperatorLocale(t *testing.T) {
 	withTempIssueReportDir(t)
 	mux := newIssueReportTestMux(t)
 
-	body, ctype := multipartIssueReport(t, "", true, false)
+	body, ctype := multipartIssueReport(t, "locale note", true, false)
 	req := httptest.NewRequest(http.MethodPost, "/api/issue-reports", body)
 	req.Header.Set("Content-Type", ctype)
 	// ut-docs#2135: an override records the shop context it was chosen
@@ -422,7 +451,7 @@ func TestIssueReportAPI_UnknownLocaleFallsBackToEmpty(t *testing.T) {
 	withTempIssueReportDir(t)
 	mux := newIssueReportTestMux(t)
 
-	body, ctype := multipartIssueReport(t, "", true, false)
+	body, ctype := multipartIssueReport(t, "locale note", true, false)
 	req := httptest.NewRequest(http.MethodPost, "/api/issue-reports", body)
 	req.Header.Set("Content-Type", ctype)
 	req.AddCookie(&http.Cookie{Name: "ut_lang", Value: httpx.LocaleOverrideValue("klingon")})

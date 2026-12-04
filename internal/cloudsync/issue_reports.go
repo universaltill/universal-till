@@ -116,6 +116,12 @@ func uploadPendingIssueReports(ctx context.Context, cfg *config.Config, db *sql.
 	}
 	repo := data.NewIssueReportsRepo(db)
 	for _, b := range bundles {
+		// ut-docs#7817: a bundle the cloud already refused for good is kept
+		// (My reports shows it as failing until the retention prune) but is
+		// never posted again.
+		if b.Meta.UploadFailReason == issuereport.UploadFailReasonRejected {
+			continue
+		}
 		if err := uploadIssueReport(ctx, cfg, b); err != nil {
 			// ut-docs#637: classify and persist the failure so /my-reports can
 			// eventually present this bundle as failing rather than merely
@@ -125,6 +131,9 @@ func uploadPendingIssueReports(ctx context.Context, cfg *config.Config, db *sql.
 			reason := issuereport.UploadFailReasonOther
 			if errors.Is(err, errNotRegistered) {
 				reason = issuereport.UploadFailReasonNotRegistered
+			}
+			if errors.Is(err, errRejected) {
+				reason = issuereport.UploadFailReasonRejected
 			}
 			// ut-docs#642: once /my-reports is already presenting this bundle
 			// as failing — not_registered flags it from the very first
@@ -144,6 +153,10 @@ func uploadPendingIssueReports(ctx context.Context, cfg *config.Config, db *sql.
 					logging.L().Warnf("cloudsync: issue report %s upload-fail count not recorded: %v", b.Meta.ID, rerr)
 				}
 			}
+			if reason == issuereport.UploadFailReasonRejected {
+				logging.L().Warnf("cloudsync: issue report %s refused by the cloud, not retrying: %v", b.Meta.ID, err)
+				continue
+			}
 			logging.L().Warnf("cloudsync: issue report %s not uploaded (will retry): %v", b.Meta.ID, err)
 			continue
 		}
@@ -159,7 +172,6 @@ func uploadPendingIssueReports(ctx context.Context, cfg *config.Config, db *sql.
 			ID:         b.Meta.ID,
 			Note:       b.Meta.Note,
 			CapturedAt: b.Meta.CreatedAt,
-			HadAudio:   b.AudioPath != "",
 			HadVideo:   b.VideoPath != "",
 			ImageCount: len(b.ImagePaths),
 			Status:     "sent",
@@ -347,9 +359,8 @@ func uploadIssueReport(ctx context.Context, cfg *config.Config, b issuereport.Bu
 	_ = w.WriteField("device_id", enroll.CurrentStatus().DeviceID)
 	_ = w.WriteField("report_id", b.Meta.ID)
 	_ = w.WriteField("note", b.Meta.Note)
-	// Capture-time UI locale (ut-docs#397) so cloud-side transcription can
-	// hand it to Whisper. Always sent — an empty string means "no locale
-	// known, auto-detect" on the cloud side, so don't skip the field.
+	// Capture-time UI locale (ut-docs#397). Always sent — an empty string
+	// means "no locale known" on the cloud side, so don't skip the field.
 	_ = w.WriteField("locale", b.Meta.Locale)
 	// Capture-time till build (ut-docs#2605). Omitted — never sent empty or
 	// back-filled with the current build — for bundles saved before the field
@@ -358,13 +369,6 @@ func uploadIssueReport(ctx context.Context, cfg *config.Config, b issuereport.Bu
 		_ = w.WriteField("app_version", b.Meta.AppVersion)
 	}
 	_ = w.WriteField("created_at", b.Meta.CreatedAt.Format("2006-01-02T15:04:05.000000000Z07:00"))
-	if b.AudioPath != "" {
-		// audio.webm or audio.m4a (iOS MP4, ut-docs#3416) — the stored
-		// name already reflects the sniffed container.
-		if err := attachFile(w, "audio", filepath.Base(b.AudioPath), b.AudioPath); err != nil {
-			return err
-		}
-	}
 	if b.VideoPath != "" {
 		if err := attachFile(w, "video", "video.webm", b.VideoPath); err != nil {
 			return err
@@ -429,9 +433,29 @@ func uploadIssueReport(ctx context.Context, cfg *config.Config, b issuereport.Bu
 	// to return (see drainBody's own doc comment).
 	drainBody(resp)
 	if resp.StatusCode != http.StatusOK {
+		if isFinalRejection(resp.StatusCode) {
+			return fmt.Errorf("issue-reports upload returned %d: %w", resp.StatusCode, errRejected)
+		}
 		return fmt.Errorf("issue-reports upload returned %d", resp.StatusCode)
 	}
 	return nil
+}
+
+// errRejected marks an upload the cloud refused for a reason that resending
+// the same bytes cannot fix (ut-docs#7817: e.g. an old audio-only report now
+// answered 400 "note is required"). uploadPendingIssueReports stops retrying
+// such a bundle instead of re-posting it every tick forever.
+var errRejected = errors.New("rejected by the cloud")
+
+// isFinalRejection says whether an HTTP status is a permanent refusal of this
+// exact request. Only 400, 413 and 422 are: 401/403/404/408/409/429 can heal
+// (credentials, rollout order, rate limit), so those keep retrying.
+func isFinalRejection(status int) bool {
+	switch status {
+	case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity:
+		return true
+	}
+	return false
 }
 
 func attachFile(w *multipart.Writer, field, filename, path string) error {

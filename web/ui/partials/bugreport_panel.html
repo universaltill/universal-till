@@ -56,28 +56,16 @@
     <div><span id="ir-status" aria-live="polite" class="muted"></span></div>
   </div>
 
-  <!-- Optional extras: two columns so the pair costs one block of height
-       rather than two, keeping the scroll to reach them short. -->
-  <div class="set-gap bugreport-capture">
-    <div>
-      <p><strong>{{ T "issuereport.voice_label" }}</strong></p>
-      <button type="button" class="btn secondary" id="ir-voice-btn">{{ T "issuereport.voice_record" }}</button>
-      <audio id="ir-voice-preview" controls style="display:none; margin-top:.5rem; width:100%"></audio>
-    </div>
-    <div>
-      <p><strong>{{ T "issuereport.screen_label" }}</strong></p>
-      <button type="button" class="btn secondary" id="ir-screen-btn">{{ T "issuereport.screen_record" }}</button>
-      <video id="ir-screen-preview" controls style="display:none; margin-top:.5rem; width:100%; max-height:240px"></video>
-    </div>
+  <!-- Screen recording (voice notes were removed, ut-docs#7817): a full-width
+       row like the screenshot row below, not a half-empty two-column grid. -->
+  <div class="set-gap">
+    <p><strong>{{ T "issuereport.screen_label" }}</strong></p>
+    <button type="button" class="btn secondary" id="ir-screen-btn">{{ T "issuereport.screen_record" }}</button>
+    <video id="ir-screen-preview" controls style="display:none; margin-top:.5rem; width:100%; max-height:240px"></video>
   </div>
 
-  <!-- Screenshots (ut-docs#347) get their own full-width row below the two-
-       column grid rather than a third column in it: the panel's own
-       inline-size is capped at 26rem (app.css .bugreport-panel), so a third
-       column there would squeeze "Take screenshot" + a thumbnail strip into
-       ~8rem — exactly the kind of measured-band overflow an earlier review
-       already caught on this file (see the comment above). A new row costs
-       one more block of height, same as the voice/screen row above it. -->
+  <!-- Screenshots (ut-docs#347): own full-width row, same as the screen
+       recording row above (the panel is capped at 26rem, app.css). -->
   <div class="set-gap">
     <p><strong>{{ T "issuereport.screenshot_label" }}</strong></p>
     <!-- ut-docs#1859: the camera glyph used to live inside the locale
@@ -111,11 +99,7 @@
   if (!panel) return;
 
   var T = {
-    voiceRecord: "{{ T "issuereport.voice_record" }}",
-    voiceStop: "{{ T "issuereport.voice_stop" }}",
     descriptionRequired: "{{ T "issuereport.description_required" }}",
-    voiceUnsupported: "{{ T "issuereport.voice_unsupported" }}",
-    micError: "{{ T "issuereport.mic_error" }}",
     screenRecord: "{{ T "issuereport.screen_record" }}",
     screenStop: "{{ T "issuereport.screen_stop" }}",
     screenUnsupported: "{{ T "issuereport.screen_unsupported" }}",
@@ -145,7 +129,6 @@
     var noteEl = document.getElementById('ir-note');
     var statusEl = document.getElementById('ir-status');
 
-    var VOICE_MAX_MS = 120000; // 2 min, matches spec 012's client-side cap
     var SCREEN_MAX_MS = 60000; // 60s
     var SCREENSHOT_MAX = 12;   // ut-docs#2342: a draft now persists, so bound it
     // ut-docs#2342: a recorder emits a chunk every CHUNK_MS and each chunk is
@@ -158,9 +141,12 @@
     var draft = window.UT && window.UT.bugreportDraft;
     var discardPending = false;
 
-    var voiceBtn = document.getElementById('ir-voice-btn');
-    var voicePreview = document.getElementById('ir-voice-preview');
-    var voiceRecorder = null, voiceChunks = [], voiceBlob = null, voiceRecording = false, voiceStarting = false, voiceTimer = null;
+    // Pre-upgrade drafts may hold a voice recording in IndexedDB (voice notes
+    // were removed, ut-docs#7817): drop it once, silently.
+    if (draft) {
+      draft.del(draft.key('voice'));
+      draft.keys('voice-chunk').then(function (ks) { ks.forEach(draft.del); });
+    }
 
     var screenBtn = document.getElementById('ir-screen-btn');
     var screenPreview = document.getElementById('ir-screen-preview');
@@ -175,73 +161,6 @@
         if (MediaRecorder.isTypeSupported(candidates[i])) return candidates[i];
       }
       return null;
-    }
-
-    // The bundle sniffs the bytes and stores audio.webm or audio.m4a
-    // (internal/issuereport.AudioFileName). WebM/Ogg stay first so devices
-    // that have them keep recording WebM; audio/mp4 is last, for iOS before
-    // 26, which records MP4 only (ut-docs#3416; was "not available",
-    // ut-docs#3354). A browser with none of these still says so up front.
-    var VOICE_TYPES = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg', 'audio/mp4'];
-    if (typeof MediaRecorder === 'undefined' || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !pickMimeType(VOICE_TYPES)) {
-      voiceBtn.disabled = true;
-      voiceBtn.textContent = T.voiceUnsupported;
-    } else {
-      voiceBtn.addEventListener('click', function () {
-        if (voiceRecording) {
-          voiceRecorder.stop();
-          return;
-        }
-        if (voiceStarting) return; // guard the async gap below against a double-click
-        voiceStarting = true;
-        voiceBtn.disabled = true;
-        navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
-          voiceStarting = false;
-          var mime = pickMimeType(VOICE_TYPES);
-          try {
-            voiceRecorder = new MediaRecorder(stream, { mimeType: mime });
-          } catch (e) {
-            stream.getTracks().forEach(function (t) { t.stop(); });
-            voiceBtn.disabled = false;
-            statusEl.textContent = T.micError;
-            return;
-          }
-          voiceChunks = [];
-          var voiceSeq = 0;
-          // MP4 chunks are persisted like WebM ones: the upload is these
-          // same chunks joined, so a rebuilt draft is the same file
-          // (ut-docs#3416).
-          voiceRecorder.addEventListener('dataavailable', function (e) {
-            if (!(e.data && e.data.size > 0)) return;
-            voiceChunks.push(e.data);
-            if (draft) draft.put(draft.key('voice-chunk', voiceSeq++), e.data);
-          });
-          voiceRecorder.addEventListener('stop', function () {
-            clearTimeout(voiceTimer);
-            setVoiceBlob(new Blob(voiceChunks, { type: mime }), true);
-            stream.getTracks().forEach(function (t) { t.stop(); });
-            voiceRecording = false;
-            voiceBtn.disabled = false;
-            voiceBtn.textContent = T.voiceRecord;
-            if (discardPending) finishDiscard();
-          });
-          // The store never holds a finished recording AND a newer one's
-          // chunks: drop the old blob now, so a full load mid-recording
-          // restores the recording that was actually running.
-          if (draft) draft.del(draft.key('voice'));
-          voiceRecorder.start(CHUNK_MS);
-          voiceRecording = true;
-          voiceBtn.disabled = false;
-          voiceBtn.textContent = T.voiceStop;
-          voiceTimer = setTimeout(function () {
-            if (voiceRecording) voiceRecorder.stop();
-          }, VOICE_MAX_MS);
-        }).catch(function () {
-          voiceStarting = false;
-          voiceBtn.disabled = false;
-          statusEl.textContent = T.micError;
-        });
-      });
     }
 
     if (typeof MediaRecorder === 'undefined' || !navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
@@ -291,7 +210,10 @@
           stream.getVideoTracks()[0].addEventListener('ended', function () {
             if (screenRecording) screenRecorder.stop();
           });
-          if (draft) draft.del(draft.key('screen')); // see the voice recorder
+          // The store never holds a finished recording AND a newer one's
+          // chunks: drop the old blob now, so a full load mid-recording
+          // restores the recording that was actually running.
+          if (draft) draft.del(draft.key('screen'));
           screenRecorder.start(CHUNK_MS);
           screenRecording = true;
           screenBtn.disabled = false;
@@ -324,15 +246,7 @@
     // preview's object URL is revoked before it is overwritten: the document
     // now lives for the whole till session (ADR-0098), so every leaked URL
     // pins a full recording in memory until the till is restarted.
-    var voiceURL = null, screenURL = null;
-    function setVoiceBlob(blob, persist) {
-      voiceBlob = blob;
-      if (voiceURL) URL.revokeObjectURL(voiceURL);
-      voiceURL = URL.createObjectURL(blob);
-      voicePreview.src = voiceURL;
-      voicePreview.style.display = '';
-      if (persist && draft && !discardPending) draft.keys('voice-chunk').then(function (ks) { ks.forEach(draft.del); }).then(function () { draft.put(draft.key('voice'), blob); });
-    }
+    var screenURL = null;
     function setScreenBlob(blob, persist) {
       screenBlob = blob;
       if (screenURL) URL.revokeObjectURL(screenURL);
@@ -376,8 +290,8 @@
         if (key && draft) draft.del(key);
         syncScreenshotCap();
         // Revoke, or the discarded full-resolution PNG stays pinned in memory
-        // for the life of the document. Unlike the voice/screen previews —
-        // one each, overwritten on re-record — screenshots are explicitly
+        // for the life of the document. Unlike the screen preview —
+        // one, overwritten on re-record — screenshots are explicitly
         // add-and-remove, so a manager retaking a shot several times over a
         // long till session accumulates every rejected capture.
         URL.revokeObjectURL(objectURL);
@@ -390,9 +304,7 @@
       noteEl.value = '';
       screenshots.slice().forEach(function (s) { s.thumbnailEl.remove(); URL.revokeObjectURL(s.url); });
       screenshots = [];
-      voiceBlob = null; voicePreview.removeAttribute('src'); voicePreview.style.display = 'none';
       screenBlob = null; screenPreview.removeAttribute('src'); screenPreview.style.display = 'none';
-      if (voiceURL) { URL.revokeObjectURL(voiceURL); voiceURL = null; }
       if (screenURL) { URL.revokeObjectURL(screenURL); screenURL = null; }
       syncScreenshotCap();
       if (draft) { draft.clearBlobs(); draft.set({ note: '' }); }
@@ -409,8 +321,8 @@
       draft.entries('shot').then(function (es) {
         es.forEach(function (e) { addScreenshotThumb(e.blob, e.key); });
       });
-      ['voice', 'screen'].forEach(function (kind) {
-        var set = kind === 'voice' ? setVoiceBlob : setScreenBlob;
+      ['screen'].forEach(function (kind) {
+        var set = setScreenBlob;
         // Chunks first: they belong to the recording that was RUNNING when
         // the previous document went away, which always supersedes an
         // older finished one (the recorder deletes that on start anyway).
@@ -430,12 +342,12 @@
     });
 
     // MediaRecorder.stop() is asynchronous (the `stop` event lands after the
-    // final chunk), so a discard with a recorder still running finishes from
-    // that recorder's stop handler, and the blob setters skip persisting
+    // final chunk), so a discard with a recording still running finishes from
+    // the recorder's stop handler, and the blob setters skip persisting
     // while a discard is pending — otherwise the just-cleared store would be
     // repopulated by the stop that was already in flight.
     function finishDiscard() {
-      if (voiceRecording || screenRecording) return;
+      if (screenRecording) return;
       discardPending = false;
       resetDraft();
       statusEl.textContent = '';
@@ -463,7 +375,6 @@
       ask.then(function (ok) {
         if (ok !== true) return;            // Cancel: recording, draft and panel untouched
         discardPending = true;
-        if (voiceRecording) voiceRecorder.stop();
         if (screenRecording) screenRecorder.stop();
         finishDiscard();
       });
@@ -596,7 +507,8 @@
     // send, report the outcome inline — no navigation.
     saveBtn.addEventListener('click', function () {
       var note = noteEl.value.trim();
-      if (!note && !voiceBlob) {
+      if (!note) {
+        noteEl.focus();
         statusEl.textContent = T.descriptionRequired;
         return;
       }
@@ -604,7 +516,6 @@
       statusEl.textContent = T.saving;
       var fd = new FormData();
       fd.append('note', note);
-      if (voiceBlob) fd.append('audio', voiceBlob, /^audio\/mp4/.test(voiceBlob.type) ? 'audio.m4a' : 'audio.webm');
       if (screenBlob) fd.append('video', screenBlob, 'video.webm');
       screenshots.forEach(function (s, i) {
         fd.append('image', s.blob, 'image-' + i + '.png');

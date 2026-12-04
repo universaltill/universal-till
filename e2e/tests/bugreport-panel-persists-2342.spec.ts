@@ -5,7 +5,7 @@ import { watchConsole, answerTillConfirm, noNativeDialogs } from './helpers';
 // session, not to the page. It survives a boosted rail navigation (the DOM
 // itself persists — ADR-0098), AND a full document load (a form POST, a
 // language/theme change, a self-update, the panel's own /my-reports link):
-// text, screenshots, a finished voice/screen recording, the dragged
+// text, screenshots, a finished screen recording, the dragged
 // position and the open/closed state are restored on the next page. A
 // recording in progress across a FULL load cannot keep running — what was
 // captured up to the reload is kept and the panel says so; it is never

@@ -125,13 +125,14 @@ func setupDetails(r *http.Request) (shopdetails.Details, string, string) {
 // with det on screen: every field (blank clears it), the state, the notice
 // version shown beside the tick, and the local time.
 func shopDetailsSettings(det shopdetails.Details, sharing string, now time.Time) map[string]string {
-	kv := make(map[string]string, len(shopdetails.Fields)+3)
+	kv := make(map[string]string, len(shopdetails.Fields)+6)
 	for _, f := range shopdetails.Fields {
 		kv[shopdetails.SettingKey(f)] = det.Get(f)
 	}
 	kv[shopdetails.KeySharing] = sharing
 	kv[shopdetails.KeyNoticeVersion] = shopdetails.NoticeVersion
 	kv[shopdetails.KeyChangedAt] = now.UTC().Format(time.RFC3339)
+	clearCloudAnswer(kv)
 	return kv
 }
 
@@ -184,18 +185,56 @@ func shopDetailsCardView(r *http.Request, d *common.Deps, all map[string]string)
 	case sharing == shopdetails.SharingOff && get(shopdetails.KeyWithdrawPending) == "true":
 		v["status"] = "settings.shop_details.status_withdrawing"
 	case sharing == shopdetails.SharingOn && !det.Empty():
-		changed, _ := time.Parse(time.RFC3339, get(shopdetails.KeyChangedAt))
-		last, err := time.Parse(time.RFC3339, get(enroll.KeyLastCheckinAt))
-		if err != nil || last.Before(changed) {
-			v["status"] = "settings.shop_details.status_pending"
-		} else {
-			v["status"] = "settings.shop_details.status_shared"
-			v["sharedSince"] = changed.UTC().Format(time.RFC3339)
+		status, at := shopDetailsCloudStatus(get)
+		v["status"] = status
+		if at != "" {
+			v["statusAt"] = at
 		}
 	default:
 		v["status"] = "settings.shop_details.status_off"
 	}
 	return v
+}
+
+// shopDetailsCloudStatus words a sharing-on card from the cloud's last
+// answer (ut-docs#7738). The answer counts only while it is bound to the
+// block the till would send now (digest of shopdetails.Report, the same
+// function the check-in uses); otherwise, or when the answer is missing or
+// needs a date it lacks, the line is "pending". The returned time (RFC 3339)
+// is non-empty exactly for the statuses whose English takes one %s.
+func shopDetailsCloudStatus(get func(string) string) (status, at string) {
+	const p = "settings.shop_details."
+	block, _ := shopdetails.Report(get)
+	if block == nil || shopdetails.Digest(block) != get(shopdetails.KeyCloudReport) {
+		return p + "status_pending", ""
+	}
+	dated := func(key string) (string, string) {
+		t, err := time.Parse(time.RFC3339, get(shopdetails.KeyCloudAt))
+		if err != nil {
+			return p + "status_pending", ""
+		}
+		return key, t.UTC().Format(time.RFC3339)
+	}
+	switch get(shopdetails.KeyCloudState) {
+	case shopdetails.CloudStored:
+		return dated(p + "status_shared")
+	case shopdetails.CloudHeldOlder:
+		return dated(p + "status_held_older")
+	case shopdetails.CloudUnconfirmed:
+		return dated(p + "status_sent")
+	case shopdetails.CloudNotCollected:
+		return p + "status_not_collected", ""
+	}
+	return p + "status_pending", ""
+}
+
+// clearCloudAnswer adds the "no answer yet" marks to kv: a new sharing
+// decision or edit starts a fresh question, so an older answer must not be
+// reused when the same values come round again (ut-docs#7738).
+func clearCloudAnswer(kv map[string]string) {
+	kv[shopdetails.KeyCloudState] = ""
+	kv[shopdetails.KeyCloudAt] = ""
+	kv[shopdetails.KeyCloudReport] = ""
 }
 
 // registerShopDetails wires the Settings card's save, the reminder banner
@@ -267,6 +306,7 @@ func registerShopDetails(mux *http.ServeMux, d *common.Deps) {
 			kv[shopdetails.KeySharing] = sharing
 			kv[shopdetails.KeyNoticeVersion] = shopdetails.NoticeVersion
 			kv[shopdetails.KeyChangedAt] = time.Now().UTC().Format(time.RFC3339)
+			clearCloudAnswer(kv)
 		}
 		withdraw := prevSharing == shopdetails.SharingOn && sharing == shopdetails.SharingOff
 		if withdraw {

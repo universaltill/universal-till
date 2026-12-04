@@ -123,7 +123,7 @@ func TestCloudAccountCredentialExcludedFromSupportBundleAndPlugins(t *testing.T)
 	if rel, err := filepath.Rel(paths.Plugins(), s.Path()); err == nil && !strings.HasPrefix(rel, "..") {
 		t.Fatalf("credential %q is inside the plugins tree", s.Path())
 	}
-	id, err := issuereport.Save("printer jams on long receipts", "en", nil, nil, nil)
+	id, err := issuereport.Save("printer jams on long receipts", "en", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

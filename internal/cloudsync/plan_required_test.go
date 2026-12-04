@@ -304,7 +304,7 @@ func TestTickGated402UploadsAnIssueReportWithinOneNormalTick(t *testing.T) {
 		t.Fatalf("wait after the gated 402 = %v, want the normal 2m tick (rng 0.5)", w)
 	}
 
-	if _, err := issuereport.Save("sent after the 402", "", []byte("audio"), nil, nil); err != nil {
+	if _, err := issuereport.Save("sent after the 402", "", nil, nil); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 	before := syncCalls.Load()
