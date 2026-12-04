@@ -193,7 +193,7 @@ func TestRefundInFlight_AskedBeforeRestartRefusedAfterReconcile(t *testing.T) {
 	ReconcilePaymentLegs(context.Background(), rig.dp, time.Now().Add(time.Minute))
 	rec := rig.postRefund(t, receipt, "att-s")
 	if rec.Code != http.StatusConflict || !strings.Contains(bodyText(rec), enText(t, "refund.error.restart_unconfirmed")) {
-		t.Fatalf("resubmit = %d %s, want 409 refunded_not_recorded", rec.Code, rec.Body.String())
+		t.Fatalf("resubmit = %d %s, want 409 restart_unconfirmed", rec.Code, rec.Body.String())
 	}
 	if n := len(rig.refunds()); n != before {
 		t.Fatalf("provider calls %d -> %d, want unchanged", before, n)

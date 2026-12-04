@@ -984,7 +984,7 @@
       "sha256": "fd76f2edcf5bc3180b3f84202e013d6bcb2261ba7a8f9fec2ced8642d3087157"
     },
     "web/public/app.js": {
-      "sha256": "4dff097822e97a5fec39333094d5bd49d0e3bbbea83de71b8057bd44da4cc5e7"
+      "sha256": "18ec954c5a641fd26ac015053df5bed11817bfd7b57753377d380efbefac4aa0"
     },
     "web/public/assets/category-icons/aftershave.svg": {
       "sha256": "3d0fb2f186b2512eddf01566e9a4f8de21a1e35ad507daca86480204232f09d7"
@@ -1947,7 +1947,7 @@
       "sha256": "eda361ae30692f72f533ea55707f21687743a720145f6788af4dffbef37d0ec1"
     },
     "web/ui/pages/refund.html": {
-      "sha256": "3c4b3bb78d131b48bb35e24514b2bea33e5d4f15584e539c855fb5e08542af18"
+      "sha256": "25fae09ad448673ace6f7b4240b1f33b8d5d5bb14a97d87d87f83850a455334c"
     },
     "web/ui/pages/registers.html": {
       "sha256": "5d0b4c89e4e94fa57bf85add20785b314542adfec71bedce7590950eea344fa2"

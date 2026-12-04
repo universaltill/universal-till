@@ -101,7 +101,7 @@
 
     <button id="refund-submit" class="btn primary" type="submit" style="margin-top:.6rem">{{ T "refund.submit" }}</button>
     {{/* ut-docs#7398: shown by htmx while the POST runs (hx-indicator), cleared when it ends. */}}
-    <span role="status"><span id="refund-sending" class="htmx-indicator muted" data-testid="refund-sending" style="margin-inline-start:.6rem">{{ T "refund.sending" }}</span></span>
+    <span role="status"><span id="refund-sending" class="htmx-indicator" data-testid="refund-sending" style="margin-inline-start:.6rem">{{ T "refund.sending" }}</span></span>
     <div id="refund-msg" class="muted" aria-live="polite" style="min-height:1.3rem; margin-top:.4rem"></div>
   </form>
 </div>
@@ -129,11 +129,6 @@ document.body.addEventListener('htmx:responseError', function (ev) {
   var msg = document.getElementById('refund-msg');
   if (msg) { msg.textContent = '✗ ' + (ev.detail.xhr.responseText || 'error'); msg.scrollIntoView({ block: 'nearest' }); }
 });
-// ut-docs#1287: a network-level failure (e.g. dropping off the shop LAN
-// mid-tap) never reaches htmx:responseError — there's no response at all,
-// so htmx fires htmx:sendError instead. Without this the Refund button is
-// a dead tap: nothing here, nothing from the server, no visible sign the
-// refund didn't go through.
 // ut-docs#7398: a new real submit clears the previous attempt's message so a
 // stale refusal is not read as the result of this one.
 document.body.addEventListener('htmx:beforeRequest', function (ev) {
@@ -142,6 +137,11 @@ document.body.addEventListener('htmx:beforeRequest', function (ev) {
   var msg = document.getElementById('refund-msg');
   if (msg) msg.textContent = '';
 });
+// ut-docs#1287: a network-level failure (e.g. dropping off the shop LAN
+// mid-tap) never reaches htmx:responseError — there's no response at all,
+// so htmx fires htmx:sendError instead. Without this the Refund button is
+// a dead tap: nothing here, nothing from the server, no visible sign the
+// refund didn't go through.
 document.body.addEventListener('htmx:sendError', function (ev) {
   // The live-total preview is a background request on every quantity
   // edit -- a dropped connection there is a stale total, not a failed

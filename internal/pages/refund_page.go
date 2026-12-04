@@ -1109,8 +1109,12 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 				// unknown, so never say the money was refunded.
 				key = "refund.error.restart_unconfirmed"
 			}
+			logMsg := "was already sent back by the provider"
+			if key == "refund.error.restart_unconfirmed" {
+				logMsg = "has an unknown outcome after a restart"
+			}
 			common.LogAndLocalizedError(w, r, http.StatusConflict, key, "refund",
-				fmt.Errorf("refund %s was already sent back by the provider (journal %s): not asked again", legKey, cur.State))
+				fmt.Errorf("refund %s %s (journal %s): not asked again", legKey, logMsg, cur.State))
 			return
 		}
 		// ut-docs#7104 (ADR-0136 D9.8): while another refund of this sale is still

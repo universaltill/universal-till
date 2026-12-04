@@ -1,6 +1,6 @@
 # Refund follow-ups (a): 409 banner, sending text, restart wording — ut-docs#7398
 
-**Status: independent review NOT yet run** (card budget stop, lane:cloud-41, 2026-12-04). The next run does the Opus review (author: Sonnet), fixes, and fills in the verdict and Pre-flight line before merging.
+**Status: reviewed (Opus 5.5, fresh context; author Sonnet), fixes applied — APPROVE WITH FIXES.** Review + fixes by the next lane:cloud-41 run, 2026-12-04, via the PR sweep (#5153 budget-stop exception).
 
 ## Phase notes: ba
 
@@ -108,3 +108,29 @@ Not checked: real touch hardware, live app, dark theme, kiosk body class, German
 - /tmp/claude-0/-home-user/db25a935-48e4-5f0e-a401-3a8ca07b357d/scratchpad/7398/refund-409.png : message only under the button, no top banner, button re-enabled.
 Not looked at: dark, RTL, German, kiosk sizes (UX agent has ux-*.png).
 
+
+## Independent review (Opus 5.5, fresh context) — verdict APPROVE WITH FIXES
+
+Reviewer ran: gofmt, go vet ./internal/pages, `go test ./internal/pages -run 'Refund|LegAttention|7398'`, guard-i18n, i18n-meta, rtl-logical-css, help-topics, fixed-dates, no-showmodal, no-native-confirm (all pass). TDD re-verified: with the `LegReasonRestart` branch removed, `TestRefund_RetryAfterRestartWarned_SaysUnconfirmed_7398` and `TestRefundInFlight_AskedBeforeRestartRefusedAfterReconcile` fail ("want 409 restart_unconfirmed"); restored, both pass.
+
+Checked and fine: `till_restarted` is only ever set on asked/unknown legs (a captured leg can only be warned as `refund_no_return` / `tap_charged_no_sale`), so "does not know" never shows for a confirmed refund; a same-key re-tap is refused before the provider is asked, a new key is blocked by `OpenRefundLegs` — no double-refund path. `/api/refund` is unbounded (`UT_UNBOUNDED_PATHS`), so skipping the global timeout handler loses nothing.
+
+| # | Sev | Finding | Outcome |
+|---|---|---|---|
+| R1 | should-fix | `data-own-error` covered only requests sent from `#refund-form`. A refund needing a manager PIN is re-posted by the elevation dialog's own form (`elevation_prompt.html`), outside the marker, so a 409 after approval showed both `#refund-msg` and the global `#pos-alert`. | **Fixed** generically in `web/public/app.js`: new `utOwnsError(d)` — an element inside `[data-own-error]`, **or** a request whose path equals the `hx-post` of a `form[data-own-error]` on the page; used by the global responseError / sendError / timeout skips (3 sites, replacing the inline check). New Playwright case `a re-POST from another form (manager-PIN dialog) still shows no #pos-alert`: red without the app.js change (`__alertShown` true), green with it. |
+| R2 | minor | Log line still said "was already sent back by the provider" for the `till_restarted` case. | Fixed: log wording follows the key ("has an unknown outcome after a restart"). |
+| R3 | minor | `refund_inflight_test.go` failure message named the old key. | Fixed. |
+| R4 | minor | "Sending refund…" was `.muted` beside a greyed button (also UX finding 4). | Fixed: `muted` dropped. |
+| R5 | note | `data-own-error` on the whole form makes a failed qty preview request silent (UX finding 5). | Accepted: only a stale live total; the submit re-validates server-side. |
+| R6 | note | `TestLegAttention_RestartRefundLegIsUnconfirmed_7398` pins behaviour that was already honest. | Accepted as a regression guard, not a TDD claim. |
+| — | cosmetic (orchestrator) | The new `htmx:beforeRequest` handler sat between the #1287 comment and its `htmx:sendError` listener. | Moved above that comment. |
+
+Not covered: "Sending refund…" does not show during the elevated retry (the dialog form has its own disabled-button feedback); accepted.
+
+## Verification after fixes
+- Playwright (default project, `--trace off`): refund-7398 (5) + refund-inflight-7045 + htmx-senderror-1287: **7 passed**. Mutation: app.js reverted → the new case fails; restored.
+- `go vet` + `go test ./internal/pages -run 'Refund|LegAttention|7398|Elevat|HxConfirm|UTConfirm'` ok; `node --check web/public/app.js`; e2e unit node tests 76/76.
+- Guards: i18n, i18n-meta, rtl-logical-css, help-topics, no-showmodal, no-native-confirm, fixed-dates, docs-shots: all exit 0.
+- Docs-shots: surface record refreshed for `app.js` and `refund.html` only (`update-docs-shots-surface-hash.sh`): the changes are error-path JS, a class on an indicator hidden at rest, and a log string — no rendered pixel changes.
+
+Pre-flight: help topic `web/help/en/payments.md` updated (Dev); docs-shots n/a (no pixel change, surface record refreshed); `reference/` n/a (no reference page describes refund error wording); README n/a; en.json keys + en.meta.json updated (English only); follow-ups: item 2 → ut-docs#7846; pre-existing untranslated `'✗ error'` fallback (UX note 6) recorded on the card's close-out as a follow-up line.

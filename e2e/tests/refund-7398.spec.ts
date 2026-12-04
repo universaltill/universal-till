@@ -74,3 +74,30 @@ test('refund: a new submit clears the previous refusal while sending (ut-docs#73
   release();
   await expect(page.locator('#refund-msg')).toContainText('refused 2');
 });
+
+test('refund: a re-POST from another form (manager-PIN dialog) still shows no #pos-alert (ut-docs#7398)', async ({ page }) => {
+  await openRefund(page);
+  await page.route('**/api/refund', (route) =>
+    route.fulfill({ status: 409, contentType: 'text/plain', body: 'refused after approval' }));
+  // The elevation dialog re-posts the approved action from its own form,
+  // outside #refund-form[data-own-error]; stand one in for it.
+  await page.evaluate(() => {
+    const w = window as any;
+    const f = document.createElement('form');
+    f.id = 'stand-in-elevation';
+    f.setAttribute('hx-post', '/api/refund');
+    f.setAttribute('hx-swap', 'none');
+    f.innerHTML = '<button type="submit" id="stand-in-approve">Approve</button>';
+    document.body.appendChild(f);
+    w.htmx.process(f);
+    w.__alertShown = false;
+    const a = document.getElementById('pos-alert')!;
+    new MutationObserver(() => { if (!a.hidden) w.__alertShown = true; })
+      .observe(a, { attributes: true, attributeFilter: ['hidden'] });
+  });
+  await page.locator('#stand-in-approve').click();
+  await expect(page.locator('#refund-msg')).toContainText('refused after approval');
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => (window as any).__alertShown)).toBe(false);
+  await expect(page.locator('#pos-alert')).toBeHidden();
+});
