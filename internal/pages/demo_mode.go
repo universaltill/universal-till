@@ -164,7 +164,14 @@ var demoDeniedRoutes = map[string]bool{
 	// demo till, whose card would also tell them "we keep these in our cloud"
 	// although a demo till never reports. The reminder is never shown in the
 	// demo (shopDetailsReminderDue), so its dismissal is not needed either.
-	"POST /api/settings/shop-details":                  true,
+	"POST /api/settings/shop-details": true,
+	// ut-docs#7716: the notice-read screen. A public demo till never reports
+	// and never asks; its tick and receipt would store a visitor's choice.
+	"GET /notice-read":                                 true,
+	"POST /api/notice-read/confirm":                    true,
+	"POST /api/notice-read/later":                      true,
+	"POST /api/notice-read/sharing":                    true,
+	"POST /api/settings/shop-details/locate":           true, // ut-docs#7722: a position would leave a demo till
 	"POST /api/settings/shop-details/dismiss-reminder": true,
 	// ut-docs#2758: a staff sign-out policy switch, not part of the try-it demo.
 	"POST /api/settings/user-change-nudge": true,
@@ -734,6 +741,7 @@ var demoAllowedRoutes = map[string]bool{
 	"GET /ui/pairing-notice":               true,
 	"GET /ui/shop-name-notice":             true, // ut-docs#3114
 	"GET /ui/shop-details-notice":          true, // ut-docs#7720
+	"GET /ui/notice-read-banner":           true, // ut-docs#7716: answers empty in the demo (never asks)
 	"GET /ui/replaced-banner":              true, // ut-docs#5058: read-only banner, empty unless replaced
 	"GET /ui/move-approval-notice":         true, // ut-docs#5127: read-only banner, empty unless a move waits
 	"GET /ui/plugin-buttons":               true,

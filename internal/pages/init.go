@@ -3,6 +3,7 @@ package pages
 import (
 	"context"
 	"database/sql"
+	"github.com/universaltill/universal-till/internal/noticeread"
 	"net/http"
 	"os"
 	"runtime"
@@ -561,6 +562,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerJoinNoticeUI(mux, dp)                     // ADR-0033 amendment: standalone till offers to join a found main till (ut-docs#2721)
 	registerShopNameNoticeUI(mux, dp)                 // ut-docs#3114: "Name your shop" banner while store.name is a placeholder
 	registerNameShop(mux, dp)                         // ut-docs#4391: ask a manager on an unnamed main till for the shop/till name
+	registerNoticeRead(mux, dp)                       // ut-docs#7716: the "notice read" screen, its tick and reminder banner
 	registerReplacedBanner(mux, dp)                   // ut-docs#5058: "Replaced by <name>" banner on a replaced main till
 	registerNextStepsUI(mux, dp)                      // ut-docs#5058 UT-3: dismiss the "Next steps" card after a cloud setup
 	registerMoveApproval(mux, dp)                     // ut-docs#5127 UT-1b: approve or decline a move into another shop
@@ -835,7 +837,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// mux, so a panic anywhere in the chain gets a clean response. The CSP
 	// header wrap sits just inside it so login/setup pages, auth redirects
 	// and recovered 500s all carry the header too.
-	return recoverMiddleware(cspWrap(lanWrap(demoWrap(auth.Middleware(nameShopGate(boosted, dp), authSvc))))), dp
+	return recoverMiddleware(cspWrap(lanWrap(demoWrap(auth.Middleware(nameShopGate(noticeReadGate(boosted, dp), dp), authSvc))))), dp
 }
 
 // newRederiveSettings builds the shared settings re-derive: everything
@@ -865,6 +867,12 @@ func newRederiveSettings(dp *common.Deps, authDisabled bool, i18n *config.I18n) 
 		// must reach them all, not just the ones someone remembered to add
 		// here (sale.order_type_prompt and the default locale were missed).
 		publishCachedSettings(c, dp.Settings, applied, authDisabled)
+		// ut-docs#7716: a receipt written on another till arrives with the
+		// settings; the quiet status-bar item must follow (one receipt stops
+		// the reminder shop-wide). Never in the public demo.
+		if dp.Cfg != nil && !dp.Cfg.Demo {
+			noticeread.PublishPending(c, dp.Settings)
+		}
 		// In-place tax swap: replacing the engine (as the settings
 		// handlers do) would empty the basket of a sale in progress.
 		// Both engines: the kiosk's separate instance (ut-docs#449) must
