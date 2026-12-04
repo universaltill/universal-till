@@ -75,9 +75,12 @@ var codeRules = []struct{ sub, code string }{
 	{"failed", "failed"},
 }
 
-func classify(msg string) (component, code string) {
+// classify takes the component from the FORMAT string (a source-code literal),
+// never from the formatted message: "%s: cannot read" with a product name as
+// the argument would otherwise put that name in the ring as the component.
+func classify(format, msg string) (component, code string) {
 	component = "app"
-	if m := componentRe.FindStringSubmatch(msg); m != nil {
+	if m := componentRe.FindStringSubmatch(format); m != nil {
 		component = strings.ToLower(m[1])
 	}
 	code = "other"
@@ -91,11 +94,11 @@ func classify(msg string) (component, code string) {
 	return component, code
 }
 
-func (r *eventRing) add(at time.Time, level Level, msg string) {
+func (r *eventRing) add(at time.Time, level Level, format, msg string) {
 	if level < Warn {
 		return
 	}
-	c, code := classify(msg)
+	c, code := classify(format, msg)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.buf = append(r.buf, ringEntry{At: at.UTC(), Level: level, Component: c, Code: code})

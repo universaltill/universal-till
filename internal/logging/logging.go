@@ -284,7 +284,7 @@ func (l *Logger) logKeyf(level Level, key, format string, args ...any) {
 	// (ut-docs#3145); the writers redact again, a no-op on this text.
 	msg := Redact(fmt.Sprintf(format, args...))
 	remember(level, key, msg)
-	globalRing.add(time.Now(), level, msg)
+	globalRing.add(time.Now(), level, format, msg)
 	l.log.Printf("%s [%s] %s", ts, level.String(), msg)
 }
 

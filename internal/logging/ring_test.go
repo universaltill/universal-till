@@ -10,7 +10,7 @@ func TestRing_EvictsOldestAtEntryCap(t *testing.T) {
 	r := newEventRing(5)
 	base := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC) // fixed-date:ok far past, no real-clock check
 	for i := 0; i < 12; i++ {
-		r.add(base.Add(time.Duration(i)*time.Second), Warn, "cloudsync: push failed: timeout")
+		r.add(base.Add(time.Duration(i)*time.Second), Warn, "cloudsync: push failed: %v", "cloudsync: push failed: timeout")
 	}
 	got := r.snapshot()
 	if len(got) != 5 {
@@ -25,7 +25,7 @@ func TestRing_TextIsBoundedInBytes(t *testing.T) {
 	r := newEventRing(ringMaxEntries)
 	long := strings.Repeat("x", 5000)
 	for i := 0; i < ringMaxEntries*3; i++ {
-		r.add(time.Now(), Error, long+": "+long)
+		r.add(time.Now(), Error, "%s: %s", long+": "+long)
 	}
 	if n := len(r.snapshot()); n != ringMaxEntries {
 		t.Fatalf("entries = %d, want cap %d", n, ringMaxEntries)
@@ -37,8 +37,8 @@ func TestRing_TextIsBoundedInBytes(t *testing.T) {
 
 func TestRing_IgnoresBelowWarn(t *testing.T) {
 	r := newEventRing(5)
-	r.add(time.Now(), Info, "cloudsync: ok")
-	r.add(time.Now(), Debug, "cloudsync: ok")
+	r.add(time.Now(), Info, "cloudsync: ok", "cloudsync: ok")
+	r.add(time.Now(), Debug, "cloudsync: ok", "cloudsync: ok")
 	if len(r.snapshot()) != 0 {
 		t.Fatal("info/debug must not be kept")
 	}
@@ -54,7 +54,7 @@ func TestRing_NeverHoldsFreeText(t *testing.T) {
 		"[Backup] disk full while saving Mocha Special 4.99",
 	}
 	for _, m := range msgs {
-		r.add(time.Now(), Warn, m)
+		r.add(time.Now(), Warn, m, m)
 	}
 	out := r.text()
 	for _, bad := range []string{"4711", "12.50", "Flat", "White", "jane", "example", "Latte", "3.20", "Jane", "Doe", "07700", "Mocha", "4.99", "£", "customer", "receipt"} {
@@ -66,6 +66,21 @@ func TestRing_NeverHoldsFreeText(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("ring text missing %q:\n%s", want, out)
 		}
+	}
+}
+
+// A one-word product name before a colon must not become the component: the
+// component comes from the source format, not from the formatted text.
+func TestRing_ComponentNeverFromArguments(t *testing.T) {
+	ResetRing()
+	L().Warnf("%s: cannot read the stock row", "Latte")
+	L().Warnf("%s: sync failed: timeout", "jane")
+	out := RingText()
+	if strings.Contains(out, "latte") || strings.Contains(out, "jane") || strings.Contains(out, "Latte") {
+		t.Fatalf("argument text reached the ring: %q", out)
+	}
+	if !strings.Contains(out, "WARN app other") || !strings.Contains(out, "WARN app timeout") {
+		t.Fatalf("unexpected ring text: %q", out)
 	}
 }
 
