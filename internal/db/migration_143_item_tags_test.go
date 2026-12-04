@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// Migration 143 (ut-docs#7870, ADR-0245): replay-safe (the fiscal
+// Migration 143 (ut-docs#7870, ADR-0246): replay-safe (the fiscal
 // signing-key tests rewind the ledger and re-run every later migration), a
 // replay keeps the rows already there, and deleting an item takes its tag
 // links with it while the vocabulary row stays for the data layer's sweep.

@@ -56,7 +56,7 @@ type ItemInput struct {
 	NetQuantityValue *int64
 	NetQuantityUnit  *string
 	// Tags are the item's tags as display labels in attach order
-	// (ut-docs#7870, ADR-0245, migration 143). Read-only here: no insert or
+	// (ut-docs#7870, ADR-0246, migration 143). Read-only here: no insert or
 	// update path reads this field (tags are written through
 	// data.ItemPatch.Tags / CatalogRepo.SetItemTags), and only the readers
 	// that say so fill it — the catalog list's rows do, ListItems does not.

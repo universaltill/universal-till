@@ -13,7 +13,7 @@ import (
 	"github.com/universaltill/universal-till/catimport/catalogrules"
 )
 
-// Item tags (ut-docs#7870, ADR-0245; migration 143). An item keeps its one
+// Item tags (ut-docs#7870, ADR-0246; migration 143). An item keeps its one
 // category and carries a set of free-text tags besides. The shop holds one
 // vocabulary (tags, identified by tag_key); item_tags records which item
 // carries which tag, in attach order.
@@ -398,7 +398,7 @@ ON CONFLICT (item_id, tag_id) DO UPDATE SET position = excluded.position
 }
 
 // AddItemTagsTx adds labels to the item's tags and never removes one: the
-// import rule (ADR-0245: an import adds tags, as it adds barcodes). labels
+// import rule (ADR-0246: an import adds tags, as it adds barcodes). labels
 // must already be normalised. A label the item has is skipped silently;
 // one that does not fit — the item is at its limit, or the shop's
 // vocabulary is full — is returned in skipped with its *TagError and the

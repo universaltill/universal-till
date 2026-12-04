@@ -1,6 +1,6 @@
 package catalog
 
-// ut-docs#7870 (ADR-0245): item tags on the item form, the catalogue card
+// ut-docs#7870 (ADR-0246): item tags on the item form, the catalogue card
 // and the vocabulary endpoint, over the real migrated schema.
 
 import (

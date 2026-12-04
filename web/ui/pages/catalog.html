@@ -402,7 +402,7 @@
             <label>{{ T "catalog.category" }} <select name="categoryId" id="item-category"><option value="">{{ T "catalog.category.none" }}</option>{{ range .Categories }}<option value="{{ .ID }}">{{ .Name }}</option>{{ end }}</select></label>
             <label>{{ T "catalog.brand" }} <select name="brandId" id="item-brand"><option value="">{{ T "catalog.brand.none" }}</option>{{ range .Brands }}<option value="{{ .ID }}">{{ .Name }}</option>{{ end }}</select></label>
           </div>
-          <!-- ut-docs#7870 (ADR-0245): item tags. Free-text labels besides
+          <!-- ut-docs#7870 (ADR-0246): item tags. Free-text labels besides
                the one category: chips with a remove button each, an add
                row with type-ahead from the shop's own tags, a counter
                near the limit and one polite live line for refusals.

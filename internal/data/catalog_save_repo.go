@@ -62,7 +62,7 @@ type ItemPatch struct {
 	ModifierGroupIDs  *[]string
 	ModifierOptOutIDs *[]string
 	// Tags is the item's FULL tag set as display labels (ut-docs#7870,
-	// ADR-0245): nil keeps the stored tags, an empty list clears them. The
+	// ADR-0246): nil keeps the stored tags, an empty list clears them. The
 	// set goes through PrepareTags; a refused label or a set over the limit
 	// refuses the patch with a *TagError.
 	Tags *[]string

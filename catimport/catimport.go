@@ -288,7 +288,7 @@ type ImportItem struct {
 	ReorderLevelIssue    string
 	ReorderLevelIssueRaw string
 
-	// Tags are the row's item tags (ADR-0245, ut-docs#7870) from the file's
+	// Tags are the row's item tags (ADR-0246, ut-docs#7870) from the file's
 	// "tags" column: one cell, several tags joined by
 	// catalogrules.TagSeparator ("Summer|Gifts"), normalised and with repeats
 	// dropped. nil = the file has no such column or the cell is blank, which
