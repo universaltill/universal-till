@@ -135,7 +135,7 @@
       "tr": "9a722300e0306185dd96169c801d5d674e2fe5941139781f1467b136574e38e5"
     },
     "multitill": {
-      "en": "0df69dcd1a725a442b5a4254466557c0f076538e818ea1cae2c8189869008986",
+      "en": "675c2294352a3fbffd3b0858ad274749f73450d4d1c076efd8598caae848d9d9",
       "fa": "268fe26a9cef33ac32276707b3a7b8cc848dedb14e945162d0da7d59c43047a8",
       "ar": "57c2dc97d3fb535c17c0f23900f5a398ba10b0f54b9dc66c7a2f8a9dafa6689c",
       "tr": "b6c50a109b42607b1afd80944976ba0ad0f1898b3403d38d31313113983ec51c"
@@ -885,7 +885,7 @@
       "sha256": "c51814cd20d1762d1ee20defff533c80ddf4f45bae418a53c79344d3f03845b1"
     },
     "internal/pages/sync_api.go": {
-      "sha256": "079541c24c86a1a52771dcfef91993cfb4cc652ff0b3879055247e6627bb9ff0"
+      "sha256": "e7ad7eac8212279dbd321dc1840bef241119e971835d3b65db269d0b5ac06b41"
     },
     "internal/pages/sync_assets_prune.go": {
       "sha256": "49f7de83ca376d15ff1a59cb8d9d2b166de7e7c3cac5e93f3879021c7dee7b28"
