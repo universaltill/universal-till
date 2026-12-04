@@ -198,6 +198,9 @@ func validatePermissions(m *Manifest) error {
 	if err := validateTapFields(m); err != nil {
 		return err
 	}
+	if err := validateProviderPermissions(m); err != nil {
+		return err
+	}
 	for _, p := range m.Permissions {
 		// net:{account} (ADR-0169): a channel plugin's one permission, bound
 		// by the cloud channel host to the connection's verified account.

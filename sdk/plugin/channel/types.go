@@ -17,12 +17,20 @@ type Identity struct {
 // Listing is a product with its variants (record kind "listing").
 type Listing struct {
 	Identity
-	Title        string    `json:"title"`
-	Description  string    `json:"description,omitempty"`
-	Status       string    `json:"status,omitempty"` // active | draft | archived
-	CategoryPath []string  `json:"category_path,omitempty"`
-	Variants     []Variant `json:"variants,omitempty"`
-	Images       []Image   `json:"images,omitempty"`
+	Title        string   `json:"title"`
+	Description  string   `json:"description,omitempty"`
+	Status       string   `json:"status,omitempty"` // active | draft | archived
+	CategoryPath []string `json:"category_path,omitempty"`
+	// ut-docs#7848 (ADR-0244), additive: where CategoryPath came from
+	// (metafield | standard | product_type | collection), the channel's other
+	// categories, the path the pre-0.11 rule would give (only when it differs),
+	// and stateless notes (code "not_in_collection").
+	CategorySource string    `json:"category_source,omitempty"`
+	AlsoIn         []string  `json:"also_in,omitempty"`
+	CategoryLegacy []string  `json:"category_legacy,omitempty"`
+	CategoryNotes  []string  `json:"category_notes,omitempty"`
+	Variants       []Variant `json:"variants,omitempty"`
+	Images         []Image   `json:"images,omitempty"`
 	// Kind is "product" (or empty) or "gift_card" (ut-docs#7099, ADR-0220).
 	Kind string `json:"kind,omitempty"`
 	// VariantImageIndex is the 0-based index into Images of the variant's own

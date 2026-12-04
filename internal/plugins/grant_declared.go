@@ -28,7 +28,7 @@ func DeclaredPermissionNames(ctx context.Context, db *sql.DB, pluginID string) (
 // Used by the marketplace installer and by the bundled first-party loader
 // (ut-docs#6627), whose bytes are lock-verified instead of signature-verified.
 func GrantDeclaredPermissions(ctx context.Context, db *sql.DB, m *Manifest, previouslyDeclared map[string]bool, prevErr error) {
-	for _, perm := range m.Permissions {
+	for _, perm := range m.declaredPermissionRows() {
 		if !installGrantsPermission(m, perm, prevErr != nil || previouslyDeclared[perm]) {
 			continue
 		}
