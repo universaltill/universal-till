@@ -281,8 +281,9 @@ func TestPendingPairingsFragment_TriggersGuardedPollAndPush(t *testing.T) {
 	}
 	b := string(raw)
 	// ut-docs#7173: the poll also pauses while its section is hidden in Settings.
-	want := `hx-trigger="every 30s [!utPairingBusy() && !document.querySelector('.settings-section-hidden #pending-pairings')], tills-changed[!utPairingBusy()] from:body"`
-	if !strings.Contains(b, want) {
+	// ut-docs#7345: while a request waits for its reveal the card polls every 3 s.
+	want := `every 30s [!utPairingBusy() && !document.querySelector('.settings-section-hidden #pending-pairings')], tills-changed[!utPairingBusy()] from:body`
+	if !strings.Contains(b, want) || !strings.Contains(b, `every 3s [!utPairingBusy()], tills-changed[!utPairingBusy()] from:body`) {
 		t.Fatalf("pending_pairings.html missing guarded triggers %s", want)
 	}
 	if strings.Contains(b, "aria-live") {

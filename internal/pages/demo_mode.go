@@ -481,6 +481,7 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/sync/plugin-records":             true, // ut-docs#3697: replica plugin-records push
 	"POST /api/sync/orders/{receipt_no}/status": true,
 	"POST /api/sync/pair-request":               true,
+	"POST /api/sync/pair-requests/{id}/reveal":  true, // ut-docs#7345
 	"POST /api/sync/pair-requests/{id}/approve": true,
 	"POST /api/sync/pair-requests/{id}/deny":    true,
 	"POST /api/sync/pair-start":                 true,

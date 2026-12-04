@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -491,5 +492,68 @@ func TestCreatePending_FullQueueKeepsRequestersOldRow(t *testing.T) {
 	}
 	if n := pendingCount(t, repo); n != MaxPendingPairings {
 		t.Fatalf("pending = %d, want %d", n, MaxPendingPairings)
+	}
+}
+
+// ut-docs#7345: commit-then-reveal columns.
+func TestPairingRepo_RecordRevealCAS(t *testing.T) {
+	ctx := context.Background()
+	repo := newPairingTestRepo(t)
+	nj := "a1" + strings.Repeat("0", 62)
+	id, err := repo.CreatePendingRequestV2(ctx, "Till", "c1", TillRoleAdditional, "", "", "cc", "mm", 10*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, _, _ := repo.GetByID(ctx, id)
+	if row.NonceCommitment != "cc" || row.MainNonce != "mm" || row.JoinerNonce != "" {
+		t.Fatalf("row after create: %+v", row)
+	}
+	if ok, err := repo.RecordReveal(ctx, id, nj); err != nil || !ok {
+		t.Fatalf("first reveal: %v %v", ok, err)
+	}
+	if ok, _ := repo.RecordReveal(ctx, id, "other"); ok {
+		t.Fatal("a second reveal must not overwrite the first")
+	}
+	row, _, _ = repo.GetByID(ctx, id)
+	if row.JoinerNonce != nj {
+		t.Fatalf("joiner nonce %q", row.JoinerNonce)
+	}
+	// Legacy row: nothing to reveal.
+	lid, _ := repo.CreatePendingRequest(ctx, "Old", "c2", 10*time.Minute)
+	if ok, _ := repo.RecordReveal(ctx, lid, nj); ok {
+		t.Fatal("a legacy row takes no reveal")
+	}
+}
+
+func TestPairingRepo_DeleteUnrevealed(t *testing.T) {
+	ctx := context.Background()
+	repo := newPairingTestRepo(t)
+	a, _ := repo.CreatePendingRequestV2(ctx, "A", "c1", TillRoleAdditional, "", "", "cc", "mm", 10*time.Minute)
+	b, _ := repo.CreatePendingRequestV2(ctx, "B", "c2", TillRoleAdditional, "", "", "cc", "mm", 10*time.Minute)
+	_, _ = repo.RecordReveal(ctx, b, "nn")
+	if err := repo.DeleteUnrevealed(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.DeleteUnrevealed(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := repo.GetByID(ctx, a); ok {
+		t.Fatal("unrevealed row must be gone")
+	}
+	if _, ok, _ := repo.GetByID(ctx, b); !ok {
+		t.Fatal("a revealed row is never deleted by DeleteUnrevealed")
+	}
+}
+
+func TestPairingRepo_ApproveRefusesUnrevealed(t *testing.T) {
+	ctx := context.Background()
+	repo := newPairingTestRepo(t)
+	id, _ := repo.CreatePendingRequestV2(ctx, "A", "c1", TillRoleAdditional, "", "", "cc", "mm", 10*time.Minute)
+	if err := repo.Approve(ctx, id, "tok", time.Minute); !errors.Is(err, ErrNotPending) {
+		t.Fatalf("approve before reveal: %v", err)
+	}
+	_, _ = repo.RecordReveal(ctx, id, "nn")
+	if err := repo.Approve(ctx, id, "tok", time.Minute); err != nil {
+		t.Fatalf("approve after reveal: %v", err)
 	}
 }

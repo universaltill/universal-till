@@ -1,4 +1,4 @@
-<div id="pending-pairings" hx-get="/ui/tills/pending-pairings" hx-trigger="every 30s [!utPairingBusy() && !document.querySelector('.settings-section-hidden #pending-pairings')], tills-changed[!utPairingBusy()] from:body" hx-target="this" hx-swap="outerHTML">
+<div id="pending-pairings" hx-get="/ui/tills/pending-pairings" hx-trigger="{{ if .AnyWaiting }}every 3s [!utPairingBusy()], tills-changed[!utPairingBusy()] from:body{{ else }}every 30s [!utPairingBusy() && !document.querySelector('.settings-section-hidden #pending-pairings')], tills-changed[!utPairingBusy()] from:body{{ end }}" hx-target="this" hx-swap="outerHTML">
 {{ if .Pending }}
 <!-- ut-docs#1548: display:block + overflow-x:auto is the same escape-hatch
      pattern .users-list .table / .settings-grid .card .table already use
@@ -14,7 +14,7 @@
       <td>{{ .DeviceName }}
         {{/* ut-docs#7057: never hidden, always explained. */}}
         {{ if .AlreadyEnrolled }}<br><span class="tag warn" data-testid="pending-already-enrolled">{{ T "tills.pending.already_enrolled" }}</span>
-        <br><small class="muted">{{ printf (T "tills.pending.already_enrolled_hint") .VerificationCode }}</small>{{ end }}
+        {{ if .VerificationCode }}<br><small class="muted">{{ printf (T "tills.pending.already_enrolled_hint") .VerificationCode }}</small>{{ end }}{{ end }}
         {{ if .NameInUse }}<br><span class="tag warn" data-testid="pending-name-in-use">{{ T "tills.pending.name_in_use" }}</span>{{ end }}
         {{/* ut-docs#7098: the same device coming back under a new name. The
              strong prompt (a device-id match) or, without one, a select of old
@@ -27,7 +27,13 @@
             <option value="" selected>{{ T "tills.pending.replace_none" }}</option>
             {{ range .Candidates }}<option value="{{ .ID }}">{{ .Label }}</option>{{ end }}
           </select></p>{{ end }}</td>
-      <td style="font-weight:bold; letter-spacing:.15em">{{ .VerificationCode }}</td>
+      {{/* ut-docs#7345: no digits until the joining till revealed its nonce;
+           the digits keep the bold/spaced style, the waiting text does not. */}}
+      <td class="pairing-code-cell">
+        {{ if .CodeWaiting }}<span class="muted" data-testid="pairing-code-waiting" role="status">{{ T "tills.pairing.code_waiting" }}</span>
+        {{ else }}<span style="font-weight:bold; letter-spacing:.15em">{{ .VerificationCode }}</span>
+        {{ if .CodeLegacy }}<br><small class="muted" data-testid="pairing-legacy-method">{{ T "tills.pairing.legacy_method" }}</small>{{ end }}{{ end }}
+      </td>
       {{/* ut-docs#2781: the role the till asked to join as, which the
            manager can change before approving. Outside both forms like the
            PIN box below, so Approve pulls it in via hx-include. */}}
@@ -76,7 +82,9 @@
         <input type="password" name="manager_pin" id="pin-{{ .ID }}" inputmode="numeric" autocomplete="off"
                aria-label="{{ T "tills.pairing.manager_pin" }} — {{ .DeviceName }}"
                placeholder="{{ T "tills.pairing.manager_pin" }} — {{ .DeviceName }}">
-        {{ if .NameInUse }}
+        {{ if .CodeWaiting }}
+        <span class="muted" data-testid="pending-approve-waiting"><button class="btn primary" type="button" disabled aria-disabled="true">{{ T "tills.pairing.approve_btn" }}</button> {{ T "tills.pairing.code_waiting" }}</span>
+        {{ else if .NameInUse }}
         <span class="muted" data-testid="pending-approve-disabled"><button class="btn primary" type="button" disabled>{{ T "tills.pairing.approve_btn" }}</button> {{ T "tills.pending.name_in_use_hint" }}</span>
         {{ else if .SamePhoneID }}
         <form style="display:inline" hx-post="/api/sync/pair-requests/{{ .ID }}/approve" hx-include="#pin-{{ .ID }}, #role-{{ .ID }}" hx-swap="none"

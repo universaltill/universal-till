@@ -165,4 +165,10 @@ func (s *pendingJoinState) pollEvery() string {
 // poll interval. The browser echoes it back (hx-vals "have"), and a poll
 // whose key still matches gets 204 and no swap — an aria-live region must
 // not re-announce an identical screen every second (UX gate, ut-docs#5330).
-func (s *pendingJoinState) renderKey() string { return s.code() + "/" + s.pollEvery() }
+func (s *pendingJoinState) renderKey() string {
+	key := s.code() + "/" + s.pollEvery()
+	if !s.codeV2 {
+		key = "legacy-" + key // the legacy note shows or hides with the mode (ut-docs#7345)
+	}
+	return key
+}

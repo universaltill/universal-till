@@ -50,6 +50,8 @@ func registerPendingPairingsUI(mux *http.ServeMux, d *common.Deps) {
 			ID               string
 			DeviceName       string
 			VerificationCode string
+			CodeWaiting      bool   // ut-docs#7345: committed, not revealed: no code, no approval
+			CodeLegacy       bool   // ut-docs#7345: the original code, labelled "less protected"
 			RequestedRole    string // ut-docs#2781: preselects the card's role select
 			// ut-docs#7057: the name is already enrolled here. Approving
 			// replaces that enrolment, unless the enrolled till of that
@@ -68,16 +70,21 @@ func registerPendingPairingsUI(mux *http.ServeMux, d *common.Deps) {
 		tillsRepo := tillsRepo0
 		now := time.Now()
 		rows := make([]row, 0, len(list))
+		anyWaiting := false
 		for _, p := range list {
 			if p.RequestedRole == data.TillRoleCardReader {
 				continue // ut-docs#6538: reader requests have their own card
 			}
+			code, state := pairingCodeFor(p, primaryTillID)
 			rw := row{
 				ID:               p.ID,
 				DeviceName:       p.DeviceName,
-				VerificationCode: derivedVerificationCode(p.Commitment, primaryTillID, p.ServedPin),
+				VerificationCode: code,
+				CodeWaiting:      state == codeStateWaiting,
+				CodeLegacy:       state == codeStateLegacy,
 				RequestedRole:    p.RequestedRole,
 			}
+			anyWaiting = anyWaiting || rw.CodeWaiting
 			if existing, same, terr := tillsRepo.TillByName(r.Context(), p.DeviceName); terr == nil && same {
 				if existing.SeenWithin(now, replaceLiveWindow) {
 					rw.NameInUse = true
@@ -88,7 +95,7 @@ func registerPendingPairingsUI(mux *http.ServeMux, d *common.Deps) {
 			rw.SamePhoneID, rw.SamePhoneOf, rw.Candidates = replacePrompt(allTills, p, now, httpx.RequestLocale(r))
 			rows = append(rows, rw)
 		}
-		httpx.RenderPartial("ui/partials/pending_pairings.html", map[string]any{"Pending": rows})(w, r)
+		httpx.RenderPartial("ui/partials/pending_pairings.html", map[string]any{"Pending": rows, "AnyWaiting": anyWaiting})(w, r)
 	})
 
 	// GET /ui/pairing-notice (ut-docs#1551): a manager anywhere in the app

@@ -40,6 +40,7 @@ var readerNoBearerRoutes = map[string]bool{
 	"POST /api/sync/pair-requests/{id}/approve": true, // manager session + PIN
 	"POST /api/sync/pair-requests/{id}/deny":    true,
 	"GET /api/sync/pair-requests/{id}":          true, // request secret
+	"POST /api/sync/pair-requests/{id}/reveal":  true, // nonce preimage (ut-docs#7345)
 	"POST /api/sync/enroll":                     true, // one-time token
 	"POST /api/sync/enroll-token":               true, // manager session
 	"POST /api/sync/tills/{id}/revoke":          true,

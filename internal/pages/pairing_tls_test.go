@@ -122,7 +122,11 @@ func TestPairing_TLSMainTillBindsThePinAndStagesIt(t *testing.T) {
 	if rows[0].ServedPin != cert.Pin() {
 		t.Fatalf("main till stored served pin %q, want its own %q (request went over TLS)", rows[0].ServedPin, cert.Pin())
 	}
-	pinned := derivedVerificationCode(rows[0].Commitment, primaryTillID, cert.Pin())
+	// ut-docs#7345: the joining till revealed its nonce over the pinned link.
+	pinned := derivedVerificationCodeV2(rows[0].Commitment, primaryTillID, cert.Pin(), rows[0].JoinerNonce, rows[0].MainNonce)
+	if rows[0].JoinerNonce == "" {
+		t.Fatalf("the joining till never revealed its nonce: %+v", rows[0])
+	}
 	if legacy := derivedVerificationCode(rows[0].Commitment, primaryTillID, ""); legacy == pinned {
 		t.Skip("pinned and legacy codes collide for this commitment (1 in 10^6) — nothing to tell apart")
 	}
@@ -206,7 +210,7 @@ func TestPairing_MITMCertificateChangesTheCode(t *testing.T) {
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("relay did not reach the main till: rows %+v err %v body %s", rows, err, rec.Body.String())
 	}
-	joinerCode := derivedVerificationCode(rows[0].Commitment, primaryTillID, relayCert.Pin())
+	joinerCode := derivedVerificationCodeV2(rows[0].Commitment, primaryTillID, relayCert.Pin(), rows[0].JoinerNonce, rows[0].MainNonce)
 	if !strings.Contains(rec.Body.String(), joinerCode) {
 		t.Fatalf("joining till's code is not over the pin it saw: %s", rec.Body.String())
 	}
@@ -214,7 +218,7 @@ func TestPairing_MITMCertificateChangesTheCode(t *testing.T) {
 	if len(codes) != 1 {
 		t.Fatalf("manager's card: %+v", codes)
 	}
-	if want := derivedVerificationCode(rows[0].Commitment, primaryTillID, cert.Pin()); codes[0].Code != want {
+	if want := derivedVerificationCodeV2(rows[0].Commitment, primaryTillID, cert.Pin(), rows[0].JoinerNonce, rows[0].MainNonce); codes[0].Code != want {
 		t.Fatalf("manager's code %s, want the code over the main till's own pin %s", codes[0].Code, want)
 	}
 	if codes[0].Code == joinerCode {

@@ -3,6 +3,7 @@ package pages
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/binary"
@@ -169,6 +170,86 @@ func derivedVerificationCode(commitment, primaryTillID, pin string) string {
 	return fmt.Sprintf("%06d", code)
 }
 
+// Commit-then-reveal pairing code (ut-docs#7345, ADR-0228 S-1, ADR-0033
+// amended 2026-12-04). The v1 code above is a function of values an active
+// relay can pick (its own commitment), so it can grind until both screens
+// match. v2 adds a nonce from each side: the joining till sends only a
+// commitment to its nonce N_j, the main till answers with its own N_m (fixed
+// with the row), and the joining till then reveals N_j. A relay must fix one
+// leg's value before it learns the other's, so each request it makes matches
+// with chance 1e-6. Nonces and codes are never logged.
+
+// pairNonceDomain / pairCodeDomain separate the v2 hashes from each other and
+// from the v1 formula.
+const (
+	pairNonceDomain = "ut-pair-nonce/v2"
+	pairCodeDomain  = "ut-pair-code/v2"
+)
+
+// pairGlobalMax is the most pair requests the main till accepts per
+// pairingRequestTTL in total (ut-docs#7345): it bounds a relay's tries per
+// joining attempt at 20, so P(match) <= 20 x 1e-6.
+const pairGlobalMax = 20
+
+// pairGlobalNow is the global creation limiter's clock; a var so tests move it.
+var pairGlobalNow = time.Now
+
+// newPairNonce is 32 random bytes as 64 lowercase hex characters.
+func newPairNonce() string {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// validNonceHex reports whether s is exactly 64 lowercase hex characters.
+func validNonceHex(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// nonceCommitment is hex SHA-256(domain || 0x00 || nonceHex).
+func nonceCommitment(nonceHex string) string {
+	sum := sha256.Sum256([]byte(pairNonceDomain + "\x00" + nonceHex))
+	return hex.EncodeToString(sum[:])
+}
+
+// derivedVerificationCodeV2 is the six-digit code over both nonces: first 8
+// bytes of SHA-256(domain, commitment, till id, pin, N_j, N_m), NUL-separated,
+// mod 1e6. The same on both screens when no relay sits between the tills.
+func derivedVerificationCodeV2(commitment, primaryTillID, pin, joinerNonce, mainNonce string) string {
+	sum := sha256.Sum256([]byte(pairCodeDomain + "\x00" + commitment + "\x00" + primaryTillID + "\x00" + pin +
+		"\x00" + joinerNonce + "\x00" + mainNonce))
+	return fmt.Sprintf("%06d", binary.BigEndian.Uint64(sum[:8])%1000000)
+}
+
+// Code states of a pending row (ut-docs#7345).
+const (
+	codeStateLegacy  = "legacy"  // no nonce commitment: the original code
+	codeStateWaiting = "waiting" // committed, not yet revealed: no code, no approval
+	codeStateReady   = "ready"   // revealed: the v2 code
+)
+
+// pairingCodeFor is the code a main till shows for a pending row and its
+// state. "" while waiting.
+func pairingCodeFor(p data.PendingPairingRow, primaryTillID string) (code, state string) {
+	switch {
+	case p.NonceCommitment == "":
+		return derivedVerificationCode(p.Commitment, primaryTillID, p.ServedPin), codeStateLegacy
+	case p.JoinerNonce == "":
+		return "", codeStateWaiting
+	default:
+		return derivedVerificationCodeV2(p.Commitment, primaryTillID, p.ServedPin, p.JoinerNonce, p.MainNonce), codeStateReady
+	}
+}
+
 // The phone's approval poll (GET pair-requests/{id}) is not a pair request: it
 // repeats every ~2 s for as long as the manager takes to type a PIN
 // (ut-docs#6538 F1). It has its own limits, never counted against the
@@ -205,6 +286,10 @@ func registerPairingAPI(mux *http.ServeMux, d *common.Deps, svc *auth.Service, t
 	posRepo := data.NewPOSRepo(d.Db)
 	tillsRepo := data.NewTillsRepo(d.Db)
 	limiter := newPairRateLimiter(time.Minute, 5)
+	// ut-docs#7345: every accepted request counts in one window, whatever its source.
+	globalLimiter := &pairRateLimiter{window: pairingRequestTTL, max: pairGlobalMax, hits: map[string][]time.Time{},
+		clock: func() time.Time { return pairGlobalNow() }}
+	revealLimiter := newPairRateLimiter(time.Minute, 10)
 	// The approval poll's own limiters (see pairPollGap); never the request one.
 	pollClock := func() time.Time { return pairPollNow() }
 	pollEach := &pairRateLimiter{window: pairPollGap, max: 1, hits: map[string][]time.Time{}, clock: pollClock}
@@ -253,6 +338,8 @@ func registerPairingAPI(mux *http.ServeMux, d *common.Deps, svc *auth.Service, t
 			// the same device replaces its older pending request. Absent on an
 			// older till: nothing is replaced.
 			DeviceID string `json:"device_id"`
+			// ut-docs#7345: hex SHA-256 of the joiner's nonce; absent = legacy.
+			NonceCommitment string `json:"nonce_commitment"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			http.Error(w, "invalid request body", http.StatusBadRequest)
@@ -267,6 +354,12 @@ func registerPairingAPI(mux *http.ServeMux, d *common.Deps, svc *auth.Service, t
 		}
 		if in.DeviceName == "" || len(in.Commitment) != 64 {
 			http.Error(w, "device_name and a valid sha256 commitment are required", http.StatusBadRequest)
+			return
+		}
+		// Present but malformed is refused, never silently downgraded.
+		in.NonceCommitment = strings.TrimSpace(in.NonceCommitment)
+		if in.NonceCommitment != "" && !validNonceHex(in.NonceCommitment) {
+			http.Error(w, "nonce_commitment is not valid", http.StatusBadRequest)
 			return
 		}
 		role, ok := tillRoleFromForm(in.Role)
@@ -295,8 +388,23 @@ func registerPairingAPI(mux *http.ServeMux, d *common.Deps, svc *auth.Service, t
 		// The pin this till served on THIS connection ("" over plain
 		// HTTP) — what the joining till saw, unless something in between
 		// presented its own certificate (ut-docs#4091).
-		id, err := repo.CreatePendingRequestForDevice(r.Context(), in.DeviceName, in.Commitment, role,
-			lantls.ServedPin(r.Context()), in.DeviceID, pairingRequestTTL)
+		// ut-docs#7345: card readers keep the original code until their own
+		// follow-up (their card shows it), so a reader's commitment is ignored.
+		mainNonce := ""
+		if wantsReader {
+			in.NonceCommitment = ""
+		}
+		if in.NonceCommitment != "" {
+			mainNonce = newPairNonce()
+		}
+		if !globalLimiter.allow("*") {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": nil, "error": "pair_queue_full"})
+			return
+		}
+		id, err := repo.CreatePendingRequestV2(r.Context(), in.DeviceName, in.Commitment, role,
+			lantls.ServedPin(r.Context()), in.DeviceID, in.NonceCommitment, mainNonce, pairingRequestTTL)
 		if errors.Is(err, data.ErrPairQueueFull) {
 			// ut-docs#7461: the queue is bounded; nothing was stored.
 			w.Header().Set("Content-Type", "application/json")
@@ -311,7 +419,91 @@ func registerPairingAPI(mux *http.ServeMux, d *common.Deps, svc *auth.Service, t
 		publishPairingChange(d)
 		schedulePairingExpiryNudge(d, pairingRequestTTL)
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": id, "pending_link": true}, "error": nil})
+		answer := map[string]any{"id": id, "pending_link": true}
+		if mainNonce != "" {
+			answer["main_nonce"] = mainNonce
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": answer, "error": nil})
+	})
+
+	// The joining till reveals its nonce (ut-docs#7345). Unauthenticated like
+	// pair-request: the nonce preimage is the proof, ids are UUIDv4.
+	mux.HandleFunc("POST /api/sync/pair-requests/{id}/reveal", func(w http.ResponseWriter, r *http.Request) {
+		if refusePlainLANOnTablet(w, r) {
+			return
+		}
+		if refusePlainSyncWhenClosed(w, r, tillsRepo) {
+			return
+		}
+		writeErr := func(status int, code string) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": nil, "error": code})
+		}
+		if !revealLimiter.allow(sourceOf(r)) {
+			writeErr(http.StatusTooManyRequests, "too many requests")
+			return
+		}
+		var in struct {
+			Nonce string `json:"nonce"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&in); err != nil || !validNonceHex(in.Nonce) {
+			http.Error(w, "nonce is not valid", http.StatusBadRequest)
+			return
+		}
+		id := r.PathValue("id")
+		row, expired, found, err := repo.GetByIDForPoll(r.Context(), id)
+		if err != nil {
+			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "pairings.error.server", "pairing_api", err)
+			return
+		}
+		if !found || expired || row.Status != "pending" {
+			http.NotFound(w, r)
+			return
+		}
+		if row.NonceCommitment == "" {
+			writeErr(http.StatusConflict, "pair_reveal_not_expected")
+			return
+		}
+		same := func(row data.PendingPairingRow) bool {
+			return subtle.ConstantTimeCompare([]byte(row.JoinerNonce), []byte(in.Nonce)) == 1
+		}
+		done := func() {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]string{"status": "revealed"}, "error": nil})
+		}
+		if row.JoinerNonce != "" { // already revealed: fixed for the row's life
+			if same(row) {
+				done()
+			} else {
+				writeErr(http.StatusConflict, "pair_reveal_mismatch")
+			}
+			return
+		}
+		if subtle.ConstantTimeCompare([]byte(nonceCommitment(in.Nonce)), []byte(row.NonceCommitment)) != 1 {
+			if err := repo.DeleteUnrevealed(r.Context(), id); err != nil {
+				common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "pairings.error.server", "pairing_api", err)
+				return
+			}
+			publishPairingChange(d)
+			resolvePendingLink(d, id, fleetlink.PairingDenied)
+			writeErr(http.StatusConflict, "pair_reveal_mismatch")
+			return
+		}
+		stored, err := repo.RecordReveal(r.Context(), id, in.Nonce)
+		if err != nil {
+			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "pairings.error.server", "pairing_api", err)
+			return
+		}
+		if !stored { // lost a race: re-read and apply the fixed-nonce rule
+			cur, _, ok, gerr := repo.GetByIDForPoll(r.Context(), id)
+			if gerr != nil || !ok || cur.JoinerNonce == "" || !same(cur) {
+				writeErr(http.StatusConflict, "pair_reveal_mismatch")
+				return
+			}
+		}
+		publishPairingChange(d)
+		done()
 	})
 
 	// Manager-gated (session role, same as the Tills page itself) list of
@@ -338,15 +530,19 @@ func registerPairingAPI(mux *http.ServeMux, d *common.Deps, svc *auth.Service, t
 			RequestedAt      string `json:"requested_at"`
 			VerificationCode string `json:"verification_code"`
 			RequestedRole    string `json:"requested_role"` // ut-docs#2781
+			// ut-docs#7345: "ready" | "waiting" (verification_code is "") | "legacy".
+			CodeState string `json:"code_state"`
 		}
 		out := make([]pendingOut, 0, len(list))
 		for _, p := range list {
+			code, state := pairingCodeFor(p, primaryTillID)
 			out = append(out, pendingOut{
 				ID:               p.ID,
 				DeviceName:       p.DeviceName,
 				RequestedAt:      p.RequestedAt,
-				VerificationCode: derivedVerificationCode(p.Commitment, primaryTillID, p.ServedPin),
+				VerificationCode: code,
 				RequestedRole:    p.RequestedRole,
+				CodeState:        state,
 			})
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -389,6 +585,13 @@ func registerPairingAPI(mux *http.ServeMux, d *common.Deps, svc *auth.Service, t
 		}
 		if pending.Status != "pending" { // a denied tombstone (ut-docs#6796)
 			http.Error(w, "pending pairing already resolved", http.StatusConflict)
+			return
+		}
+		// ut-docs#7345: no approval before the joining till revealed its nonce.
+		if pending.NonceCommitment != "" && pending.JoinerNonce == "" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": nil, "error": "pair_reveal_pending"})
 			return
 		}
 		// ut-docs#6538: the role is fixed by the request, both ways.

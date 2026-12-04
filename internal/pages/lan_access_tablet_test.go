@@ -517,13 +517,14 @@ func everyRegisteredRoute(t *testing.T) map[string][]string {
 // surface (ADR-0228 Decision 3 table); every other /api/sync/* route must
 // refuse an unauthenticated LAN caller.
 var lanSurfaceOpen = map[string]bool{
-	"GET /api/sync/ping":            true,
-	"POST /api/sync/pair-request":   true,
-	"GET /api/sync/pair-requests/x": true,
-	"POST /api/sync/primary-proof":  true,
-	"GET /api/sync/primary-proof":   true,
-	"POST /api/sync/enroll":         true, // one-time enrolment token / short code, rate limited
-	"GET /api/sync/enroll":          true,
+	"GET /api/sync/ping":                    true,
+	"POST /api/sync/pair-request":           true,
+	"GET /api/sync/pair-requests/x":         true,
+	"POST /api/sync/pair-requests/x/reveal": true, // ut-docs#7345: nonce preimage, rate limited
+	"POST /api/sync/primary-proof":          true,
+	"GET /api/sync/primary-proof":           true,
+	"POST /api/sync/enroll":                 true, // one-time enrolment token / short code, rate limited
+	"GET /api/sync/enroll":                  true,
 }
 
 func TestInit_EveryRegisteredRouteOutsideTheSyncSurfaceIs403ForALANCaller(t *testing.T) {

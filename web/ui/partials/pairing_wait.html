@@ -17,6 +17,7 @@
 {{ if eq .status "waiting" }}
   <p>{{ T "tills.pairing.waiting_title" }}</p>
   <p class="pairing-code" style="font-size:1.5rem; letter-spacing:.2em; font-weight:bold">{{ .code }}</p>
+  {{ if .legacy }}<p class="muted" data-testid="pairing-legacy-method"><small>{{ T "tills.pairing.legacy_method" }}</small></p>{{ end }}
   <p class="muted">{{ T "tills.pairing.waiting_help" }}</p>
 {{ else if eq .status "joined" }}
   <p>✓ {{ T "tills.joined" }}{{ with .shopName }}: {{ . }}{{ end }}</p>

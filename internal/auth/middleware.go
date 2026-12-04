@@ -328,6 +328,16 @@ func exempt(path string) bool {
 	if rest, ok := strings.CutPrefix(path, "/api/sync/pair-requests/"); ok && rest != "" && !strings.Contains(rest, "/") {
 		return true
 	}
+	// ut-docs#7345: the joining till's nonce reveal, POST
+	// /api/sync/pair-requests/{id}/reveal — unauthenticated like pair-request
+	// (a stranger LAN device has no session); the handler is rate-limited and
+	// gated by the nonce preimage. Exactly one id segment then "/reveal": the
+	// approve/deny siblings stay session- and PIN-gated.
+	if rest, ok := strings.CutPrefix(path, "/api/sync/pair-requests/"); ok {
+		if id, ok := strings.CutSuffix(rest, "/reveal"); ok && id != "" && !strings.Contains(id, "/") {
+			return true
+		}
+	}
 	// ut-docs#1350: the one-tap status write a replica proxies to the primary,
 	// POST /api/sync/orders/{receipt_no}/status — bearer-authed in the
 	// handler (syncTill), same shape as pair-requests/{id} above. Bounded to

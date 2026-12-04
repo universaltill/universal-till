@@ -59,6 +59,12 @@ type PendingPairingRow struct {
 	// till). Filled by ListPending and GetByID only (ut-docs#7098: the
 	// "same device?" prompt on the approval card).
 	RequesterDeviceID string
+	// ut-docs#7345 (migration 144): the commit-then-reveal pairing code.
+	// NonceCommitment is "" for a legacy request; JoinerNonce is "" until the
+	// joining till revealed it. Protocol values, never logged.
+	NonceCommitment string
+	MainNonce       string
+	JoinerNonce     string
 }
 
 // CreatePendingRequest records a new pair request for an additional till;
@@ -87,6 +93,13 @@ func (r *PairingRepo) CreatePendingRequestWithRole(ctx context.Context, deviceNa
 // first, as ListPending does). At MaxPendingPairings pending rows the answer
 // is ErrPairQueueFull and nothing changes (ut-docs#7461).
 func (r *PairingRepo) CreatePendingRequestForDevice(ctx context.Context, deviceName, commitment, role, servedPin, requesterDeviceID string, ttl time.Duration) (string, error) {
+	return r.CreatePendingRequestV2(ctx, deviceName, commitment, role, servedPin, requesterDeviceID, "", "", ttl)
+}
+
+// CreatePendingRequestV2 is CreatePendingRequestForDevice for a request that
+// carries a nonce commitment (ut-docs#7345): nonceCommitment and mainNonce are
+// stored with the row and fixed for its life; both "" is a legacy request.
+func (r *PairingRepo) CreatePendingRequestV2(ctx context.Context, deviceName, commitment, role, servedPin, requesterDeviceID, nonceCommitment, mainNonce string, ttl time.Duration) (string, error) {
 	if !ValidPairingRole(role) {
 		return "", fmt.Errorf("create pending pairing: invalid role %q", role)
 	}
@@ -117,9 +130,9 @@ func (r *PairingRepo) CreatePendingRequestForDevice(ctx context.Context, deviceN
 		return "", ErrPairQueueFull
 	}
 	if _, err := tx.ExecContext(ctx, `
-INSERT INTO pending_pairings (id, device_name, commitment, requested_at, expires_at, status, requested_role, served_pin, requester_device_id)
-VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
-		id, deviceName, commitment, now.Format(time.RFC3339), now.Add(ttl).Format(time.RFC3339), role, servedPin, requesterDeviceID); err != nil {
+INSERT INTO pending_pairings (id, device_name, commitment, requested_at, expires_at, status, requested_role, served_pin, requester_device_id, nonce_commitment, main_nonce)
+VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)`,
+		id, deviceName, commitment, now.Format(time.RFC3339), now.Add(ttl).Format(time.RFC3339), role, servedPin, requesterDeviceID, nonceCommitment, mainNonce); err != nil {
 		return "", fmt.Errorf("create pending pairing: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -138,7 +151,7 @@ func (r *PairingRepo) ListPending(ctx context.Context) ([]PendingPairingRow, err
 		return nil, fmt.Errorf("expire pending pairings: %w", err)
 	}
 	rows, err := r.db.QueryContext(ctx, `
-SELECT id, device_name, commitment, token, requested_at, expires_at, status, requested_role, served_pin, COALESCE(requester_device_id, '')
+SELECT id, device_name, commitment, token, requested_at, expires_at, status, requested_role, served_pin, COALESCE(requester_device_id, ''), nonce_commitment, main_nonce, joiner_nonce
 FROM pending_pairings WHERE status = 'pending' ORDER BY requested_at ASC, id ASC`)
 	if err != nil {
 		return nil, fmt.Errorf("list pending pairings: %w", err)
@@ -147,7 +160,7 @@ FROM pending_pairings WHERE status = 'pending' ORDER BY requested_at ASC, id ASC
 	var out []PendingPairingRow
 	for rows.Next() {
 		var p PendingPairingRow
-		if err := rows.Scan(&p.ID, &p.DeviceName, &p.Commitment, &p.Token, &p.RequestedAt, &p.ExpiresAt, &p.Status, &p.RequestedRole, &p.ServedPin, &p.RequesterDeviceID); err != nil {
+		if err := rows.Scan(&p.ID, &p.DeviceName, &p.Commitment, &p.Token, &p.RequestedAt, &p.ExpiresAt, &p.Status, &p.RequestedRole, &p.ServedPin, &p.RequesterDeviceID, &p.NonceCommitment, &p.MainNonce, &p.JoinerNonce); err != nil {
 			return nil, fmt.Errorf("scan pending pairing: %w", err)
 		}
 		out = append(out, p)
@@ -173,7 +186,7 @@ FROM pending_pairings WHERE status = 'pending' ORDER BY requested_at ASC, id ASC
 func (r *PairingRepo) ListPendingReadOnly(ctx context.Context) ([]PendingPairingRow, error) {
 	now := r.now().UTC().Format(time.RFC3339)
 	rows, err := r.db.QueryContext(ctx, `
-SELECT id, device_name, commitment, token, requested_at, expires_at, status, requested_role, served_pin
+SELECT id, device_name, commitment, token, requested_at, expires_at, status, requested_role, served_pin, nonce_commitment, main_nonce, joiner_nonce
 FROM pending_pairings WHERE status = 'pending' AND expires_at >= ?
 ORDER BY requested_at ASC, id ASC`, now)
 	if err != nil {
@@ -183,7 +196,7 @@ ORDER BY requested_at ASC, id ASC`, now)
 	var out []PendingPairingRow
 	for rows.Next() {
 		var p PendingPairingRow
-		if err := rows.Scan(&p.ID, &p.DeviceName, &p.Commitment, &p.Token, &p.RequestedAt, &p.ExpiresAt, &p.Status, &p.RequestedRole, &p.ServedPin); err != nil {
+		if err := rows.Scan(&p.ID, &p.DeviceName, &p.Commitment, &p.Token, &p.RequestedAt, &p.ExpiresAt, &p.Status, &p.RequestedRole, &p.ServedPin, &p.NonceCommitment, &p.MainNonce, &p.JoinerNonce); err != nil {
 			return nil, fmt.Errorf("scan pending pairing: %w", err)
 		}
 		out = append(out, p)
@@ -197,10 +210,10 @@ ORDER BY requested_at ASC, id ASC`, now)
 func (r *PairingRepo) GetByID(ctx context.Context, id string) (PendingPairingRow, bool, error) {
 	var p PendingPairingRow
 	err := r.db.QueryRowContext(ctx, `
-SELECT id, device_name, commitment, token, requested_at, expires_at, status, requested_role, served_pin, COALESCE(requester_device_id, '')
+SELECT id, device_name, commitment, token, requested_at, expires_at, status, requested_role, served_pin, COALESCE(requester_device_id, ''), nonce_commitment, main_nonce, joiner_nonce
 FROM pending_pairings WHERE id = ? AND expires_at >= ?`,
 		id, r.now().UTC().Format(time.RFC3339)).
-		Scan(&p.ID, &p.DeviceName, &p.Commitment, &p.Token, &p.RequestedAt, &p.ExpiresAt, &p.Status, &p.RequestedRole, &p.ServedPin, &p.RequesterDeviceID)
+		Scan(&p.ID, &p.DeviceName, &p.Commitment, &p.Token, &p.RequestedAt, &p.ExpiresAt, &p.Status, &p.RequestedRole, &p.ServedPin, &p.RequesterDeviceID, &p.NonceCommitment, &p.MainNonce, &p.JoinerNonce)
 	if err == sql.ErrNoRows {
 		return PendingPairingRow{}, false, nil
 	}
@@ -216,9 +229,9 @@ FROM pending_pairings WHERE id = ? AND expires_at >= ?`,
 // denied row is never revealed to a non-holder.
 func (r *PairingRepo) GetByIDForPoll(ctx context.Context, id string) (row PendingPairingRow, expired, ok bool, err error) {
 	err = r.db.QueryRowContext(ctx, `
-SELECT id, device_name, commitment, token, requested_at, expires_at, status, requested_role, served_pin
+SELECT id, device_name, commitment, token, requested_at, expires_at, status, requested_role, served_pin, nonce_commitment, main_nonce, joiner_nonce
 FROM pending_pairings WHERE id = ?`, id).
-		Scan(&row.ID, &row.DeviceName, &row.Commitment, &row.Token, &row.RequestedAt, &row.ExpiresAt, &row.Status, &row.RequestedRole, &row.ServedPin)
+		Scan(&row.ID, &row.DeviceName, &row.Commitment, &row.Token, &row.RequestedAt, &row.ExpiresAt, &row.Status, &row.RequestedRole, &row.ServedPin, &row.NonceCommitment, &row.MainNonce, &row.JoinerNonce)
 	if err == sql.ErrNoRows {
 		return PendingPairingRow{}, false, false, nil
 	}
@@ -263,6 +276,7 @@ func (r *PairingRepo) ApproveWithReplace(ctx context.Context, id, token, role, r
 UPDATE pending_pairings SET status = 'approved', token = ?, expires_at = ?,
 	requested_role = COALESCE(NULLIF(?, ''), requested_role), replace_till_id = ?
 WHERE id = ? AND status = 'pending' AND expires_at >= ?
+  AND (nonce_commitment = '' OR joiner_nonce <> '')
   AND (? = '' OR (? = 'card_reader') = (requested_role = 'card_reader'))`,
 		token, now.Add(extendTTL).Format(time.RFC3339), role, replaceTillID, id, now.Format(time.RFC3339), role, role)
 	if err != nil {
@@ -399,6 +413,33 @@ WHERE id = ? AND requested_role = 'card_reader' AND status IN ('pending', 'appro
 	if _, err := r.db.ExecContext(ctx,
 		`DELETE FROM pending_pairings WHERE id = ? AND requested_role <> 'card_reader'`, id); err != nil {
 		return fmt.Errorf("deny pending pairing: %w", err)
+	}
+	return nil
+}
+
+// RecordReveal stores the joining till's revealed nonce (ut-docs#7345). The
+// compare-and-swap only takes a still-pending row that has a commitment and no
+// revealed nonce yet, so a nonce is fixed once and a legacy row takes none. It
+// reports whether this call stored it; the caller re-reads on false.
+func (r *PairingRepo) RecordReveal(ctx context.Context, id, nonce string) (bool, error) {
+	res, err := r.db.ExecContext(ctx, `
+UPDATE pending_pairings SET joiner_nonce = ?
+WHERE id = ? AND status = 'pending' AND joiner_nonce = '' AND nonce_commitment <> '' AND expires_at >= ?`,
+		nonce, id, r.now().UTC().Format(time.RFC3339))
+	if err != nil {
+		return false, fmt.Errorf("record pairing reveal: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n == 1, nil
+}
+
+// DeleteUnrevealed removes a pending request whose reveal has not arrived
+// (ut-docs#7345): a reveal that did not match its commitment fails the request
+// for good. A revealed row is never touched.
+func (r *PairingRepo) DeleteUnrevealed(ctx context.Context, id string) error {
+	if _, err := r.db.ExecContext(ctx,
+		`DELETE FROM pending_pairings WHERE id = ? AND status = 'pending' AND joiner_nonce = '' AND nonce_commitment <> ''`, id); err != nil {
+		return fmt.Errorf("delete unrevealed pairing: %w", err)
 	}
 	return nil
 }

@@ -9339,3 +9339,7 @@ a[data-delivery-waiting]::after { content: ""; position: absolute; inset-block-s
 @media (max-width: 480px) {
   .notice-read-actions .btn { flex: 1 1 100%; }
 }
+
+/* ut-docs#7345: the pairing code cell may carry a "less protected" note; it
+   wraps inside the cell rather than widening the table (#1548, 1024px). */
+.pairing-code-cell { max-width: 28ch; overflow-wrap: anywhere; text-align: start; }

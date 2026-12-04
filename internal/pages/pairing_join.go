@@ -93,10 +93,17 @@ type pendingJoinState struct {
 	role          string // ut-docs#2781: the role this till asked to join as
 	requestSecret string
 	commitment    string
-	requestedAt   time.Time
-	status        string // "waiting" | "joined" | "expired" | "error"
-	shopName      string
-	errMsg        string
+	// ut-docs#7345: commit-then-reveal. joinerNonce is ours; mainNonce is the
+	// main till's answer ("" = an older main till: the original code, labelled).
+	// revealed: the main till accepted our nonce. Never logged.
+	joinerNonce string
+	mainNonce   string
+	codeV2      bool
+	revealed    bool
+	requestedAt time.Time
+	status      string // "waiting" | "joined" | "expired" | "error"
+	shopName    string
+	errMsg      string
 	// replaceLocalData: the manager confirmed at pair-start that joining
 	// replaces this till's sales (ut-docs#4507). Without it, pair-status
 	// re-checks for sales before completeJoin — the first sale can land
@@ -114,7 +121,48 @@ type pendingJoinState struct {
 // joining till saw, so a MITM's certificate makes it differ from the main
 // till's (ADR-0114 §7, ut-docs#4091).
 func (s *pendingJoinState) code() string {
+	if s.codeV2 {
+		return derivedVerificationCodeV2(s.commitment, s.primaryTillID, s.pin, s.joinerNonce, s.mainNonce)
+	}
 	return derivedVerificationCode(s.commitment, s.primaryTillID, s.pin)
+}
+
+// revealOutcome is how the main till answered the nonce reveal.
+type revealOutcome int
+
+const (
+	revealOK       revealOutcome = iota // 200: the main till holds our nonce
+	revealRetry                         // not answered yet or a transient refusal: ask again on the next poll
+	revealMismatch                      // 409: the main till failed the request for good
+)
+
+// sendReveal reveals our nonce to the main till over the attempt's pinned link
+// (plain when the attempt has no pin), ut-docs#7345.
+func sendReveal(ctx context.Context, state *pendingJoinState, plain *http.Client) revealOutcome {
+	body, _ := json.Marshal(map[string]string{"nonce": state.joinerNonce})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		state.dialURL+"/api/sync/pair-requests/"+url.PathEscape(state.id)+"/reveal", bytes.NewReader(body))
+	if err != nil {
+		return revealRetry
+	}
+	req.Header.Set("Content-Type", "application/json")
+	c := plain
+	if state.pin != "" {
+		c = newPairPinnedClient(state.pin).Client
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		return revealRetry
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	switch resp.StatusCode {
+	case http.StatusOK:
+		return revealOK
+	case http.StatusConflict:
+		return revealMismatch
+	}
+	return revealRetry // 404/429/5xx: the request's TTL ends it
 }
 
 // pairRequestDeviceID is this till's own device id, sent with the pair request
@@ -226,7 +274,7 @@ func pairWaitView(w http.ResponseWriter, r *http.Request, statusURL, status, cod
 //     new "waiting"/"joined" state started from another tab or device
 //     against this till's single replicaPairing.
 func pairWaitViewPolling(w http.ResponseWriter, r *http.Request, statusURL, status, code, shopName, errMsg string, polling bool) {
-	pairWaitRender(w, r, statusURL, status, code, shopName, errMsg, polling, pairPollSlow, "")
+	pairWaitRender(w, r, statusURL, status, code, shopName, errMsg, polling, pairPollSlow, "", false)
 }
 
 // pairWaitWaiting renders a state's waiting screen with its poll interval.
@@ -238,12 +286,12 @@ func pairWaitWaiting(w http.ResponseWriter, r *http.Request, statusURL string, s
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	pairWaitRender(w, r, statusURL, "waiting", s.code(), "", "", true, s.pollEvery(), key)
+	pairWaitRender(w, r, statusURL, "waiting", s.code(), "", "", true, s.pollEvery(), key, !s.codeV2)
 }
 
 // pairWaitRender: pollEvery is only ever pairPollFast or pairPollSlow, never
 // input; have is the render key echoed back by the poll ("" = none).
-func pairWaitRender(w http.ResponseWriter, r *http.Request, statusURL, status, code, shopName, errMsg string, polling bool, pollEvery, have string) {
+func pairWaitRender(w http.ResponseWriter, r *http.Request, statusURL, status, code, shopName, errMsg string, polling bool, pollEvery, have string, legacy bool) {
 	httpx.RenderPartial("ui/partials/pairing_wait.html", map[string]any{
 		"pollEvery": pollEvery,
 		"have":      have,
@@ -253,6 +301,7 @@ func pairWaitRender(w http.ResponseWriter, r *http.Request, statusURL, status, c
 		"shopName":  shopName,
 		"errMsg":    errMsg,
 		"polling":   polling,
+		"legacy":    legacy, // ut-docs#7345: the original, less protected code
 		// ut-docs#1550: the "joined" branch either restarts the till itself
 		// (restartURL, where an in-place re-exec is possible) or tells the
 		// operator to close and reopen the app (Windows — ut-docs#1614).
@@ -457,7 +506,9 @@ func pairStartHandler(d *common.Deps, rp *replicaPairing, client *http.Client, g
 		sum := sha256.Sum256([]byte(secret))
 		commitment := hex.EncodeToString(sum[:])
 
-		reqBody := map[string]string{"device_name": name, "commitment": commitment, "role": role}
+		joinerNonce := newPairNonce()
+		reqBody := map[string]string{"device_name": name, "commitment": commitment, "role": role,
+			"nonce_commitment": nonceCommitment(joinerNonce)} // ut-docs#7345
 		if id := pairRequestDeviceID(); id != "" {
 			reqBody["device_id"] = id // ut-docs#7097: one pending request per device
 		}
@@ -504,9 +555,11 @@ func pairStartHandler(d *common.Deps, rp *replicaPairing, client *http.Client, g
 			Data struct {
 				ID          string `json:"id"`
 				PendingLink bool   `json:"pending_link"`
+				MainNonce   string `json:"main_nonce"`
 			} `json:"data"`
 		}
-		if json.NewDecoder(resp.Body).Decode(&out) != nil || !validPairRequestID(out.Data.ID) {
+		if json.NewDecoder(resp.Body).Decode(&out) != nil || !validPairRequestID(out.Data.ID) ||
+			(out.Data.MainNonce != "" && !validNonceHex(out.Data.MainNonce)) {
 			pairWaitView(w, r, statusURL, "error", "", "", httpx.T(locale, "tills.pairing.error.unexpected_response"))
 			return
 		}
@@ -525,8 +578,22 @@ func pairStartHandler(d *common.Deps, rp *replicaPairing, client *http.Client, g
 			status:           "waiting",
 			replaceLocalData: replaceConfirmed,
 			secretHeader:     out.Data.PendingLink,
+			joinerNonce:      joinerNonce,
+			mainNonce:        out.Data.MainNonce,
+			codeV2:           out.Data.MainNonce != "",
 		}
 		state.lastUpstream = state.requestedAt
+		// ut-docs#7345: an answer without main_nonce is an older main till: nothing
+		// more is sent to it and the original code shows, labelled.
+		if state.codeV2 {
+			switch sendReveal(r.Context(), state, client) {
+			case revealOK:
+				state.revealed = true
+			case revealMismatch:
+				pairWaitView(w, r, statusURL, "error", "", "", httpx.T(locale, "tills.pairing.error.check_failed"))
+				return
+			}
+		}
 		if out.Data.PendingLink && pin != "" {
 			state.link = rp.links.start(attemptOf(state)) // nil after shutdown: plain polling
 		}
@@ -588,6 +655,20 @@ func pairStatusHandler(d *common.Deps, rp *replicaPairing, client *http.Client, 
 			rp.finish(&next)
 			pairWaitView(w, r, statusURL, "expired", "", "", "")
 			return
+		}
+		// ut-docs#7345: a reveal the main till has not confirmed yet is asked
+		// again on every poll, until it answers or the request's TTL ends it.
+		if state.codeV2 && !state.revealed {
+			switch sendReveal(r.Context(), state, client) {
+			case revealOK:
+				state.revealed = true
+			case revealMismatch:
+				next := *state
+				next.status, next.errMsg = "error", httpx.T(locale, "tills.pairing.error.check_failed")
+				rp.finish(&next)
+				pairWaitViewPolling(w, r, statusURL, "error", "", "", next.errMsg, true)
+				return
+			}
 		}
 		if !state.upstreamDue(now) {
 			pairWaitWaiting(w, r, statusURL, state, true)

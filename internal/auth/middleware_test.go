@@ -187,6 +187,7 @@ func TestSyncPullPathsAreExempt(t *testing.T) {
 		// 0033 pairing surface instead of the sync-pull loop.
 		"/api/sync/pair-request",
 		"/api/sync/pair-requests/some-request-id",
+		"/api/sync/pair-requests/some-request-id/reveal", // ut-docs#7345: the nonce reveal
 		// ut-docs#2722: a replica re-finding its moved main till challenges
 		// it BEFORE sending any bearer — no session, no bearer by design.
 		"/api/sync/primary-proof",
@@ -350,6 +351,8 @@ func TestSyncPullPathsAreExempt(t *testing.T) {
 		// boundary above.
 		"/api/sync/pair-requests/some-request-id/approve",
 		"/api/sync/pair-requests/some-request-id/deny",
+		"/api/sync/pair-requests/a/b/reveal", // one id segment only (ut-docs#7345)
+		"/api/sync/pair-requests//reveal",
 		// ut-docs#1350 review: same segment-boundary concern as
 		// pair-requests above, for the new /api/sync/orders/{id}/status
 		// exemption — a bare HasPrefix("/api/sync/orders/") would also
