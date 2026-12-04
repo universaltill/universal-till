@@ -80,6 +80,7 @@ func setupSaleDBAtPath(t *testing.T, path string) *sql.DB {
 		// InsertPayment always writes it now.
 		`CREATE TABLE payments (id TEXT PRIMARY KEY, sale_id TEXT NOT NULL, method_id TEXT NOT NULL, amount INTEGER NOT NULL, currency TEXT NOT NULL, reference TEXT, change_given INTEGER NOT NULL DEFAULT 0, tip_amount INTEGER NOT NULL DEFAULT 0, tip_recipient TEXT NOT NULL DEFAULT 'employee', masked_pan TEXT, auth_code TEXT, terminal_id TEXT, trace_id TEXT, voucher_id TEXT, paid_at TEXT NOT NULL, local_date TEXT NOT NULL DEFAULT '', FOREIGN KEY (sale_id) REFERENCES sales(id));`,
 		`CREATE TABLE sale_links (id TEXT PRIMARY KEY, sale_id TEXT NOT NULL, original_sale_id TEXT NOT NULL, reason TEXT);`,
+		`CREATE TABLE refund_attempts (original_sale_id TEXT NOT NULL, refund_attempt_id TEXT NOT NULL, return_sale_id TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (original_sale_id, refund_attempt_id));`,
 		// ut-docs#1347 item 4: sale_line_id's FK to sale_lines(id), same gap
 		// and same check as sale_discounts.line_id above.
 		`CREATE TABLE stock_movements (id TEXT PRIMARY KEY, item_id TEXT, variant_id TEXT, location_id TEXT NOT NULL, sale_line_id TEXT, type TEXT NOT NULL, quantity REAL NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY (sale_line_id) REFERENCES sale_lines(id));`,
