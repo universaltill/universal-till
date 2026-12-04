@@ -62,7 +62,7 @@ func TestXReportPrint_PrintsOneJobAndAudits(t *testing.T) {
 		}
 	}
 	endOfDay := strings.TrimSpace(strings.ReplaceAll(httpx.T("en", "reports.zpaper.end_of_day"), "%s", ""))
-	for _, bad := range []string{"END OF DAY", "Zeitraum", endOfDay, "\x1dk", string(print.DrawerKickBytes(2)), string(print.DrawerKickBytes(5))} {
+	for _, bad := range []string{"END OF DAY", "Period", endOfDay, "\x1dk", string(print.DrawerKickBytes(2)), string(print.DrawerKickBytes(5))} {
 		if bad != "" && strings.Contains(job, bad) {
 			t.Errorf("job must not contain %q", bad)
 		}
