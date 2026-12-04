@@ -17,7 +17,7 @@ Sales totals by day, department and payment type; best and slow sellers; dead st
 
 1. Open Reports: the row at the top always shows your key numbers for the chosen period (revenue, sales, average sale, tax, discounts, refunds, net, last year) and a low-stock warning. Choose the period with the chips above it — Today, Yesterday, This week or This month; Custom keeps the older controls for a rolling number of days, a whole year, or any other date. The chips follow your business-day start, so after a late close "Today" is still the shift you are trading in. Inside Custom, "Last 24 hours" is the rolling 24 hours up to now, not the business day — use the Today chip for that.
 2. Pick a tab below it — Sales trend, Items, Tax, Forecast, Payments & channels, Tips, Day-end (EOD), (for a manager/admin) Shrinkage & Loss, or Online channels (once this till has recorded an online order) — and that report loads when you open it.
-3. Want to see how the day stands before you close? Tap **Show day so far** in the same tab (see "Day so far" below). Run End of day (in the Day-end tab) when you close: it totals everything **since your last close** — not the calendar day — and can print for your records. A café that closed at 19:19 yesterday and closes at 19:19 today gets every sale in between on today's report, including last night's after-19:19 sales that a calendar-day report would have left stranded; anything rung up after tonight's close belongs to the next one. The close ends on the next full second, so a sale or shift closed in the same second you start the close is still on it. Each close records the exact moment it runs from and to, so you can always see precisely what a report covers: the printed report carries a **Zeitraum** line, and the archive list shows the same two moments side by side (from – to, date and time to the minute), in your own local time and your language's date format and digits. Your very first close has no earlier close to start from, so it covers everything up to the moment you closed and shows just that one end timestamp.
+3. Want to see how the day stands before you close? Tap **Show day so far** in the same tab (see "Day so far" below). Run End of day (in the Day-end tab) when you close: it totals everything **since your last close** — not the calendar day — and can print for your records. A café that closed at 19:19 yesterday and closes at 19:19 today gets every sale in between on today's report, including last night's after-19:19 sales that a calendar-day report would have left stranded; anything rung up after tonight's close belongs to the next one. The close ends on the next full second, so a sale or shift closed in the same second you start the close is still on it. Each close records the exact moment it runs from and to, so you can always see precisely what a report covers: the printed report carries a **Period** line, and the archive list shows the same two moments side by side (from – to, date and time to the minute), in your own local time and your language's date format and digits. Your very first close has no earlier close to start from, so it covers everything up to the moment you closed and shows just that one end timestamp.
 
 **Net** is your sales after refunds, excluding tax: revenue minus refunds, minus the tax on your sales (less the tax given back on refunds). Discounts are already taken off revenue, so they are not taken off again. On the **Day-end (EOD)** list and on the printed end-of-day (Z) report, **NET** is worked out the same way — Sales minus Refunds minus Tax (net) — so the slip adds up from top to bottom. Reports you closed before this change show the same figure.
 
@@ -120,7 +120,7 @@ already counting that sale as part of the previous business day.
 ## Gift vouchers on the day-end (Z) report
 
 When your shop sells or accepts multi-purpose gift vouchers, the printed
-day-end report shows a separate **GUTSCHEINE** section: how many vouchers
+day-end report shows a separate **GIFT VOUCHERS** section: how many vouchers
 were issued and redeemed that day, and for how much. Selling a voucher is
 recorded as money owed to the voucher's future bearer, not as product
 revenue — so the amount appears in the day's overall takings but never in
@@ -137,7 +137,7 @@ customer first.
 
 ## Cancellations, and who ran the close
 
-The printed day-end (Z) report shows a **STORNOS** section, separate from
+The printed day-end (Z) report shows a **VOIDS** section, separate from
 Refunds, on any day at least one sale was voided: a cancellation here
 means a completed sale that was voided/reversed afterwards (e.g. a
 same-day correction), while a refund is a formal return processed
@@ -155,7 +155,7 @@ headed **CLEARED BEFORE PAYMENT** with how many baskets were cleared and
 what they added up to at the moment they were cleared. On a shop with
 several tills, the main till's report includes baskets cleared on every
 till, once they have synced. No sale happened, so this never changes Gross,
-Net, Refunds or the STORNOS figure. The section is absent on a day with
+Net, Refunds or the VOIDS figure. The section is absent on a day with
 none.
 
 If the cash drawer was opened without a sale (a "no sale"), the printed
@@ -164,17 +164,17 @@ the total number of opens and, for a single day, one line per cashier
 ("Unattributed" when no cashier was recorded). On a shop with several tills,
 the main till's report includes the opens on every till, once they have
 synced. No money moved, so this never changes Gross, Net, Refunds, the
-STORNOS figure or the cash count. The section is absent on a day with none,
+VOIDS figure or the cash count. The section is absent on a day with none,
 and a report over several days shows the total only. The same figures
 appear in that day's detail on the **Day-end (EOD)** tab of Reports.
 
-The report also always prints **Erstellt von** (who ran the close) — the
+The report also always prints **Generated by** (who ran the close) — the
 person's display name, or "System" for the automatic scheduled close — so
 there's a record of who closed the day even without checking the Audit
 page. An optional note can currently be attached to a close by whatever
 sends the request an `annotation` value; there's no on-screen field for it
 yet, so this is mainly useful to an integration or a future till update —
-it prints as **Anmerkung** immediately under Erstellt von when present.
+it prints as **Note** immediately under Generated by when present.
 
 ## Rows recorded late from other tills
 
