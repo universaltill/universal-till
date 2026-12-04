@@ -29,7 +29,7 @@ Above the fields is a box, **Share these details with Universal Till**, ticked w
 - **Ticked:** your main till sends the details you filled in to our cloud at its next connection (straight away when it is online). We use your address and website to see where Universal Till is used and to improve it; your contact details only to contact you about your shop and your service. They are never sold or used for advertising.
 - **Unticked:** the details stay on this till only. Nothing is sent.
 
-The line under the fields always says where things stand: shared with Universal Till (with the date it started holding them); not collected yet, when Universal Till is not collecting shop details yet and holds none of yours; an earlier copy held, with your latest changes not collected yet; sent but not confirmed; waiting for your main till's next connection; not shared; or "Sharing stopped" while the cloud's copy is being deleted.
+The line under the fields always says where things stand: shared with Universal Till (with the date it started holding them); not collected yet, when Universal Till is not collecting these details yet, so it does not keep what your main till sends until collecting starts; an earlier copy held, with your latest changes not collected yet; sent but not confirmed; waiting for your main till's next connection; not shared; or "Sharing stopped" while the cloud's copy is being deleted.
 
 ## Stopping
 
