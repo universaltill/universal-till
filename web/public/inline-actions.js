@@ -621,6 +621,7 @@
     },
     'dismiss-pairing-notice': function () { if (window.utPairingNoticeDismiss) window.utPairingNoticeDismiss(); },
     'dismiss-shop-name-notice': function () { if (window.utShopNameNoticeDismiss) window.utShopNameNoticeDismiss(); }, // ut-docs#3114
+    'dismiss-notice-read-banner': function () { if (window.utNoticeReadBannerDismiss) window.utNoticeReadBannerDismiss(); }, // ut-docs#7716
     'dismiss-move-approval-notice': function () { if (window.utMoveApprovalNoticeDismiss) window.utMoveApprovalNoticeDismiss(); }, // ut-docs#5127
     // receipt.html's "ask" prompt: Print hides the prompt BEFORE any
     // print fallback, so the question never lands on paper.

@@ -38,6 +38,8 @@ A satellite till holds no token and shows no account details: it shows only a no
 - **Answer not as expected**: check the account id and the environment.
 - **Add-on not allowed to use the token**: update the add-on.
 
+The add-on may reach the service's test address only while this service is the signing provider selected for your shop and the environment is set to the test environment. With another provider, with no provider, or with a live environment it has no permission to reach it, and the button is not shown. The add-on settings page lists this permission with a note saying it counts only while that provider is the selected one and its connection is set to sandbox (test).
+
 The button is only there when the add-on can be tested. A test never blocks a sale and never changes anything at the service. You can repeat it as often as you like; each test and its result (passed or the failed step) is recorded in the audit trail.
 
 ## Recovery receipt

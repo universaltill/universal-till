@@ -108,7 +108,7 @@ func (s AgentSetting) AvailableOnChannel(ch buildinfo.InstallChannel) bool {
 // AgentSettings is the catalogue, in Settings-screen order. It is also the
 // typed registry (settings_registry.go): add a key here, with a tier, or it
 // does not exist for any remote caller.
-var AgentSettings = []AgentSetting{
+var AgentSettings = withNoticeRead([]AgentSetting{
 	{Key: KeyAllowNegativeInventory, Region: "settings-stock-tracking",
 		LabelKey: "settings.stock_tracking.label", HintKey: "settings.stock_tracking.hint",
 		Kind: AgentSettingBool, ReadValue: true, Writable: true,
@@ -275,7 +275,7 @@ var AgentSettings = []AgentSetting{
 	{Key: "receipt.footer", Region: "receipt-designer", Page: "/receipt-designer",
 		LabelKey: "designer.receipt.footer", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeText, Tier: SettingTierSensitive, RemoteWritable: true},
-}
+})
 
 // AssistantVisible reports whether an assistant (the on-till agent or the
 // connector) may be shown or told about this entry's value at all: tier

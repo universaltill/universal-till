@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/noticeread"
 )
 
 // ut-docs#4129 guard: the assistant knows ALL settings. A Settings region
@@ -36,6 +37,11 @@ func TestAgentSettingsCatalogue_CoversEverySettingsRegion_4129(t *testing.T) {
 		// these are its sharing decision and bookkeeping, tier never.
 		"shop.details.sharing": true, "shop.details.notice_version": true, "shop.details.changed_at": true,
 		"shop.details.withdraw_pending": true, "shop.details.reminder_dismissed_at": true,
+	}
+	// ut-docs#7716: the notice-read screen's receipt and cadence keys (all
+	// tier never, shown on /notice-read and the Privacy card, no lock key).
+	for _, k := range noticeread.AllKeys() {
+		registryOnly[k] = true
 	}
 	for _, s := range data.AgentSettings {
 		if !covered[s.Key] && !registryOnly[s.Key] {
