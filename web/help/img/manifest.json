@@ -57,7 +57,7 @@
       "tr": "992123d36e434056277c803997866daac7304a1bcaeb84a496e354faaa3fcff9"
     },
     "claim": {
-      "en": "25c3a9e43455523f3fb3f80e4a9889d0dc6074ecad2218ce6022834b3b46c076",
+      "en": "41e6296069cfe68c50f996fbea2223a698294fbdc3f4cb66d92708e0e3ac943e",
       "fa": "1e5f2405e342747468f46399562da85c84e7fbeafa43cf11d4c3c0f6c0bfa041",
       "ar": "65c9357fbc4c6463e0ac73fd7c6446f9a3b2110d00594adf66dcbfdf7361d554",
       "tr": "1c48b1ccc64dc47d5517bfb60c1b220a82b5c0e20b768f3b1a0507792e0bfd98"
@@ -1923,7 +1923,7 @@
       "sha256": "5bb8655bb118da0c354c94085735acef788674c7467913a445daddbb55b82be1"
     },
     "web/ui/pages/notice_read.html": {
-      "sha256": "eec9feb7fa6d5ff1f4ddfaa7247ab7067b7cc7ea8407ad1bdcc72c8ba81ef868"
+      "sha256": "d6518141089cf6d2b92d960f12f3c52340ccc912cd532f01fb11a61e22b065ac"
     },
     "web/ui/pages/notices.html": {
       "sha256": "62c4b53f1c8c03fddd5da794e26f359aa52357636dfeb04ce4148ecb7a8df1ec"
@@ -2001,7 +2001,7 @@
       "sha256": "72cd4ecbc4b6cc14538cfc90563aeb526df9eb2f1c33d63ab7f80a28393e8427"
     },
     "web/ui/pages/setup.html": {
-      "sha256": "b1d67ff773f6c65cf2c83ab93778dc85d68ab5a6a6777901ebde795a8cf73100"
+      "sha256": "0cd79186ccd3482e5396519a4dc08a065f3be23886f748dd02df30320142193e"
     },
     "web/ui/pages/shifts.html": {
       "sha256": "a235f99409566dfb432e53b15c647f696296ebbcd27ffbcd971e0644b96aa91a"
@@ -2097,7 +2097,7 @@
       "sha256": "1368c81af793162a852e2fb9afda8b333e6c8498bafb837b1d5686a8b76107d7"
     },
     "web/ui/partials/checkin_notice.html": {
-      "sha256": "82706dd2589d0b4fbc49c1d3946cd5be8bb28dfb14d47345204a7d534b23f96d"
+      "sha256": "4bae21d32f808649d82835d0bb4311ae18700e08767ad700a4c023128ad6ec0f"
     },
     "web/ui/partials/cloud_auth_chip.html": {
       "sha256": "ad57fa21171b74a1d015d395ad52a305eca01f6b3e8ebea0d1dc2b612938421b"
