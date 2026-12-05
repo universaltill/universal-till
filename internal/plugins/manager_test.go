@@ -72,6 +72,7 @@ func TestManagerInitAndReload(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Init: %v", err)
 	}
+	t.Cleanup(func() { m.Close(context.Background()) })
 
 	if got := m.InstalledIDs(); len(got) != 2 || got[0] != "com.test.a" || got[1] != "com.test.b" {
 		t.Fatalf("InstalledIDs = %v", got)
@@ -110,6 +111,7 @@ func TestLoadMenuEntriesCarriesSlot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Init: %v", err)
 	}
+	t.Cleanup(func() { m.Close(context.Background()) })
 	if got := m.MenuPlugins["panel"].Slot; got != "reports.panels" {
 		t.Fatalf("panel Slot = %q, want reports.panels", got)
 	}
@@ -133,6 +135,7 @@ func TestLoadMenuEntriesExcludesDocsEntry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Init: %v", err)
 	}
+	t.Cleanup(func() { m.Close(context.Background()) })
 	if _, ok := m.MenuPlugins[DocsEntryKey]; ok {
 		t.Fatalf("docs entry surfaced as a menu tile: %+v", m.MenuPlugins)
 	}
@@ -157,6 +160,7 @@ func TestLoadMenuEntries_ToleratesNullRouteAndGroup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Init must survive a NULL route/menu_group entry, got: %v", err)
 	}
+	t.Cleanup(func() { m.Close(context.Background()) })
 	mp, ok := m.MenuPlugins["null-page"]
 	if !ok {
 		t.Fatalf("NULL-route entry not loaded: %+v", m.MenuPlugins)
@@ -190,6 +194,7 @@ func TestLoadMenuEntries_LogsShadowedPageKeyCollision(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Init: %v", err)
 	}
+	t.Cleanup(func() { m.Close(context.Background()) })
 	if _, ok := m.MenuPlugins["clash"]; !ok {
 		t.Fatalf("colliding key vanished entirely instead of one entry winning: %+v", m.MenuPlugins)
 	}
@@ -221,6 +226,7 @@ func TestLoadMenuEntriesPermissionGating(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Init: %v", err)
 	}
+	t.Cleanup(func() { m.Close(context.Background()) })
 	if _, ok := m.MenuPlugins["page-granted"]; !ok {
 		t.Fatalf("granted plugin's entry hidden")
 	}
@@ -276,6 +282,7 @@ func TestSetLocalizerSyncsPluginLocales(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Init: %v", err)
 	}
+	t.Cleanup(func() { m.Close(context.Background()) })
 
 	loc := &captureLocalizer{}
 	m.SetLocalizer(loc)
@@ -342,6 +349,7 @@ func TestSyncLocales_LogsShadowedKeyCollisionDeterministically(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Init: %v", err)
 	}
+	t.Cleanup(func() { m.Close(context.Background()) })
 	loc := &captureLocalizer{}
 	m.SetLocalizer(loc)
 
@@ -370,9 +378,11 @@ func TestManagerInit_ToleratesOrphanedPaymentMethod(t *testing.T) {
 		t.Fatalf("seed orphaned payment method: %v", err)
 	}
 
-	if _, err := Init(ctx, &config.Config{Env: "test"}, db); err != nil {
+	m, err := Init(ctx, &config.Config{Env: "test"}, db)
+	if err != nil {
 		t.Fatalf("Init must tolerate an orphaned payment method (log-only warning), got: %v", err)
 	}
+	t.Cleanup(func() { m.Close(context.Background()) })
 }
 
 // ut-docs#170: the orphan warning's old wording told the operator to
@@ -448,6 +458,7 @@ func TestLoadMenuEntriesExcludesOverlayOnlyEntry_7487(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Init: %v", err)
 	}
+	t.Cleanup(func() { m.Close(context.Background()) })
 	if _, ok := m.MenuPlugins["pick"]; ok {
 		t.Fatalf("overlay-only entry surfaced as a menu tile: %+v", m.MenuPlugins)
 	}

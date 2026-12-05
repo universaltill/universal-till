@@ -38,6 +38,7 @@ func TestStorePageShowsLifecycleStatusAndInstalledSplit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("init plugins: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	state := common.LoadState(t.Context(), settings.NewStore(db), cfg)
 
 	repo := newCatalogRepoWithSnapshot(t, marketplace.CatalogSnapshot{
@@ -156,6 +157,7 @@ func TestInstallFromMarketplaceFailurePersistsOperatorVisibleStatus(t *testing.T
 	if err != nil {
 		t.Fatalf("init plugins: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	state := common.LoadState(t.Context(), settings.NewStore(db), cfg)
 
 	repo := newCatalogRepoWithSnapshot(t, marketplace.CatalogSnapshot{

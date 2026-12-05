@@ -59,6 +59,7 @@ func TestBasketRow_ShowsItemEditorPhoto_4838(t *testing.T) {
 			if err != nil {
 				t.Fatalf("init plugins: %v", err)
 			}
+			t.Cleanup(func() { pm.Close(context.Background()) })
 			setStore := settings.NewStore(db)
 			dp := &common.Deps{
 				Cfg: cfg, Db: db, State: common.LoadState(t.Context(), setStore, cfg),
@@ -116,6 +117,7 @@ func TestBasketRow_PhotoChangedMidSale_4838(t *testing.T) {
 	if err != nil {
 		t.Fatalf("init plugins: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	setStore := settings.NewStore(db)
 	dp := &common.Deps{
 		Cfg: cfg, Db: db, State: common.LoadState(t.Context(), setStore, cfg),

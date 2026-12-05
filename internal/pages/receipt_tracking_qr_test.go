@@ -288,6 +288,7 @@ func TestTender_OnScreenReceiptHasNoLANTrackingQR(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			t.Cleanup(func() { pm.Close(context.Background()) })
 			dp := &common.Deps{Cfg: cfg, Db: db, State: common.LoadState(t.Context(), setStore, cfg), Engine: engine, Pm: pm, Settings: setStore}
 			defer dp.WaitForAsyncWork()
 			if shop {

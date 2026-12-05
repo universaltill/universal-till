@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -117,6 +118,7 @@ func TestPayTab_PaymentEntryLabelResolvesPluginLocaleOverlay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("plugins.Init: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	pm.SetLocalizer(i18n) // production chain: syncLocales -> i18n.SetOverlays
 
 	engine := pos.NewServiceWithResolver(pos.Config{TaxRateBasisPoints: 2000, TaxInclusive: false}, stubResolver{
@@ -170,6 +172,7 @@ func TestThemePicker_LabelResolvesPluginLocaleOverlay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("plugins.Init: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	pm.SetLocalizer(i18n)
 	d.Pm = pm
 
@@ -209,6 +212,7 @@ func TestPluginButtons_LabelResolvesPluginLocaleOverlay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("plugins.Init: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	pm.SetLocalizer(i18n)
 
 	mux := http.NewServeMux()

@@ -46,6 +46,7 @@ func newPrintAPITestDeps(t *testing.T) (*http.ServeMux, *common.Deps) {
 	if err != nil {
 		t.Fatalf("init plugins: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	state := common.LoadState(t.Context(), settings.NewStore(db), cfg)
 	dp := &common.Deps{
 		Cfg:      cfg,
@@ -289,6 +290,7 @@ func TestInit_ReturnedDepsIsTheSameInstanceAsyncPrintGoroutinesTrack(t *testing.
 	if err != nil {
 		t.Fatalf("init plugins: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	var wg sync.WaitGroup
 	mux, dp := Init(ctx, ctx, cfg, pm, dbase.DB, nil, &wg)
 	t.Cleanup(func() { httpx.InitRailVisibility(nil) }) // ut-docs#3079: Init wires a process-global checker bound to this test's DB

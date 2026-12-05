@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -83,6 +84,7 @@ func newPayButtonLocaleDigitsTestDeps(t *testing.T) (*http.ServeMux, *common.Dep
 	if err != nil {
 		t.Fatalf("init plugins: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	setStore := settings.NewStore(db)
 	state := common.LoadState(t.Context(), setStore, cfg)
 	dp := &common.Deps{

@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"context"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -88,6 +89,7 @@ func salonSurfaces(t *testing.T, setup func(t *testing.T, d *common.Deps)) map[s
 	if err != nil {
 		t.Fatalf("plugins.Init: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	d2.Pm = pm
 	if err := d2.Settings.Set(t.Context(), common.KeyShopType, "service"); err != nil {
 		t.Fatal(err)

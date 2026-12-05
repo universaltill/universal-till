@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -33,6 +34,7 @@ func TestOfflineTenderUpdatesJournal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("init plugins: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	dp := &common.Deps{
 		Db:       db,
 		State:    state,

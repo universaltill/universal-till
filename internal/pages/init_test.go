@@ -49,6 +49,7 @@ func TestInit_IdleAndKioskDefaultsSurviveTwoConsecutiveBoots(t *testing.T) {
 		if err != nil {
 			t.Fatalf("boot %d: plugins.Init: %v", n, err)
 		}
+		t.Cleanup(func() { pm.Close(context.Background()) })
 		var wg sync.WaitGroup
 		Init(ctx, ctx, cfg, pm, d.DB, nil, &wg)
 		t.Cleanup(func() { httpx.InitRailVisibility(nil) }) // ut-docs#3079: Init wires a process-global checker bound to this test's DB
@@ -119,6 +120,7 @@ func TestInit_ClearsStaleTableClaimLeftByUncleanShutdown(t *testing.T) {
 	if err != nil {
 		t.Fatalf("plugins.Init: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	var wg sync.WaitGroup
 	Init(pctx, pctx, cfg, pm, d.DB, nil, &wg)           // the restart
 	t.Cleanup(func() { httpx.InitRailVisibility(nil) }) // ut-docs#3079: Init wires a process-global checker bound to this test's DB
@@ -175,6 +177,7 @@ func TestInit_ReclaimsHeldOrdersTableClaimOnBoot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("plugins.Init: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	var wg sync.WaitGroup
 	Init(pctx, pctx, cfg, pm, d.DB, nil, &wg)           // the restart
 	t.Cleanup(func() { httpx.InitRailVisibility(nil) }) // ut-docs#3079: Init wires a process-global checker bound to this test's DB
@@ -251,6 +254,7 @@ func TestInit_ReleasesOrphanedLiveClaimOnPrimaryAtBootEvenWhenTillStaysOnline(t 
 	if err != nil {
 		t.Fatalf("plugins.Init: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	var wg sync.WaitGroup
 	Init(pctx, pctx, cfg, pm, d.DB, nil, &wg)           // the restart -- till_id is now "seen" again
 	t.Cleanup(func() { httpx.InitRailVisibility(nil) }) // ut-docs#3079: Init wires a process-global checker bound to this test's DB
@@ -357,6 +361,7 @@ func TestInit_HeldOrderClaimSurvivesReleaseAllEvenWhenBootReclaimFails(t *testin
 	if err != nil {
 		t.Fatalf("plugins.Init: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	var wg sync.WaitGroup
 	Init(pctx, pctx, cfg, pm, d.DB, nil, &wg)           // the restart -- re-claim's /claim call fails throughout
 	t.Cleanup(func() { httpx.InitRailVisibility(nil) }) // ut-docs#3079: Init wires a process-global checker bound to this test's DB
@@ -377,6 +382,7 @@ func bootInitForTest(t *testing.T, d *db.DB, cfg *config.Config) *common.Deps {
 	if err != nil {
 		t.Fatalf("plugins.Init: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	var wg sync.WaitGroup
 	_, dp := Init(pctx, pctx, cfg, pm, d.DB, nil, &wg)
 	t.Cleanup(func() { httpx.InitRailVisibility(nil) })

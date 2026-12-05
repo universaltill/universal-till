@@ -40,6 +40,7 @@ func TestOwnLocaleKeys_PerPlugin_3160(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Init: %v", err)
 	}
+	t.Cleanup(func() { m.Close(context.Background()) })
 	m.SetLocalizer(&captureLocalizer{})
 
 	a := m.OwnLocaleKeys("com.test.a")

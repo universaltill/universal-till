@@ -49,6 +49,7 @@ func TestImport_CategoryAndTaxCodeLookupsAreCachedPerRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("init plugins: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	seedStore := settings.NewStore(seedDB.DB)
 	if err := seedStore.Set(t.Context(), common.KeyCurrencyConfirmed, "true"); err != nil {
 		t.Fatalf("seed currency confirmed: %v", err)

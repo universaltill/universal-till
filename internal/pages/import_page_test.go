@@ -2,6 +2,7 @@ package pages
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -72,6 +73,7 @@ func newImportTestDepsWithCurrencyState(t *testing.T, confirmed bool) *common.De
 	if err != nil {
 		t.Fatalf("init plugins: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	state := common.LoadState(t.Context(), settings.NewStore(d), cfg)
 	store := settings.NewStore(d)
 	if confirmed {

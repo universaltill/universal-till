@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -38,6 +39,7 @@ func newVoucherTenderDeps(t *testing.T) (*http.ServeMux, *common.Deps) {
 	if err != nil {
 		t.Fatalf("init plugins: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	dp := &common.Deps{
 		Db:       db,
 		State:    state,

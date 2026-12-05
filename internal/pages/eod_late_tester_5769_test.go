@@ -49,6 +49,7 @@ func newFileBackedEODDeps(t *testing.T) (*http.ServeMux, *common.Deps) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	dp := &common.Deps{
 		Cfg: cfg, Db: sqlDB, Pm: pm,
 		State:    common.LoadState(t.Context(), settings.NewStore(sqlDB), cfg),

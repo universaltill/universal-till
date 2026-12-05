@@ -114,6 +114,7 @@ func TestReload_SurvivesRealisticPublisherContention(t *testing.T) {
 	if err != nil {
 		t.Fatalf("init: %v", err)
 	}
+	t.Cleanup(func() { m.Close(context.Background()) })
 
 	bus := SharedBus(db)
 	if _, err := bus.Subscribe(ctx, pid, []string{"busy.event"}); err != nil {

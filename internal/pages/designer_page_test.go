@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -28,6 +29,7 @@ func newDesignerTestDeps(t *testing.T) *common.Deps {
 	if err != nil {
 		t.Fatalf("init plugins: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	// ut-docs#2499: this file's plain-sale-screen assertions (a live scan
 	// tile next to the Designer's inert replica) are about the quick-button
 	// strip, so the till under test browses in strip mode explicitly —

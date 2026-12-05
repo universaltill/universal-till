@@ -43,6 +43,7 @@ func newFiscalTestDeps(t *testing.T) (*http.ServeMux, *common.Deps) {
 	if err != nil {
 		t.Fatalf("init plugins: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	setStore := settings.NewStore(db)
 	state := common.LoadState(t.Context(), setStore, cfg)
 	dp := &common.Deps{

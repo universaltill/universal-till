@@ -62,6 +62,7 @@ func TestSyncLocales_RoutesFirstPartyBundlesByIDAndBuildDate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Init: %v", err)
 	}
+	t.Cleanup(func() { m.Close(context.Background()) })
 	loc := &captureLocalizer{}
 	m.SetLocalizer(loc)
 
@@ -103,6 +104,7 @@ func TestSyncLocales_SourceBuildTreatsDatedBundlesAsFresh(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Init: %v", err)
 	}
+	t.Cleanup(func() { m.Close(context.Background()) })
 	loc := &captureLocalizer{}
 	m.SetLocalizer(loc)
 	if got := loc.layers.FirstPartyFresh["de"]["k"]; got != "v" {

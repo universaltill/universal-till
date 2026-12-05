@@ -53,6 +53,7 @@ func newCloudSyncTestDeps(t *testing.T) *common.Deps {
 	if err != nil {
 		t.Fatalf("init plugins: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	state := common.LoadState(t.Context(), settings.NewStore(db), cfg)
 	return &common.Deps{
 		Cfg:      cfg,

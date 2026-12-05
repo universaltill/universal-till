@@ -24,6 +24,7 @@ func newExternalProxyDeps(t *testing.T, route string) *common.Deps {
 	if err != nil {
 		t.Fatalf("init plugins: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	pm.MenuPlugins = map[string]plugins.MenuPlugin{
 		"good": {PluginID: "good", Key: "good", Route: route, Label: "Ext"},
 		// A registered plugin with no route must not be proxied.

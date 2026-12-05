@@ -121,6 +121,7 @@ func TestNotifyTargets_EveryTargetRouteExists(t *testing.T) {
 	if err != nil {
 		t.Fatalf("plugins.Init: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	var wg sync.WaitGroup
 	h, _ := Init(ctx, ctx, cfg, pm, d.DB, nil, &wg)
 	t.Cleanup(func() { httpx.InitRailVisibility(nil) })

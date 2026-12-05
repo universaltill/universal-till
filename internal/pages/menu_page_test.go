@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -33,6 +34,7 @@ func newMenuPageTestDeps(t *testing.T, menu []common.MenuItem) (*http.ServeMux, 
 	if err != nil {
 		t.Fatalf("init plugins: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	// Mirrors internal/pages/init.go's real wiring: without this, a test
 	// that installs a plugin shipping its own locale overlay (a `layout` or
 	// `language` plugin's re-label) can never observe it resolve — T would

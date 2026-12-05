@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"context"
 	"html"
 	"net/http"
 	"net/http/httptest"
@@ -33,6 +34,7 @@ func newTranslationsTestDeps(t *testing.T) (*http.ServeMux, *common.Deps, *confi
 	if err != nil {
 		t.Fatalf("init plugins: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	i18n, err := config.NewI18n(filepath.Join("web", "locales"), "en")
 	if err != nil {
 		t.Fatalf("load i18n: %v", err)

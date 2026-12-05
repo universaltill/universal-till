@@ -28,6 +28,7 @@ func TestInit_SlidingLockoutReadsSetting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	var wg sync.WaitGroup
 	_, dp := Init(ctx, ctx, cfg, pm, d.DB, nil, &wg)
 	t.Cleanup(func() { httpx.InitRailVisibility(nil) })

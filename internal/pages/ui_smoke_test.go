@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"context"
 	"database/sql"
 	"net/http"
 	"net/http/httptest"
@@ -198,6 +199,7 @@ func TestIndexAndBasketRender(t *testing.T) {
 	if err != nil {
 		t.Fatalf("init plugins: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	state := common.LoadState(t.Context(), settings.NewStore(db), cfg)
 	dp := &common.Deps{
 		Cfg:      cfg,
@@ -299,6 +301,7 @@ func TestPOSTenderSplitPayments(t *testing.T) {
 	if err != nil {
 		t.Fatalf("init plugins: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	dp := &common.Deps{
 		Db:       db,
 		State:    state,
@@ -385,6 +388,7 @@ VALUES ('com.tax.plugin', 'receipt_legal', '', 'Receipt Legal', '', 'receipt_tem
 	if err != nil {
 		t.Fatalf("init plugins: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	dp := &common.Deps{
 		Db:       db,
 		State:    state,
@@ -521,6 +525,7 @@ func TestInventoryFormRender(t *testing.T) {
 	if err != nil {
 		t.Fatalf("init plugins: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	state := common.LoadState(t.Context(), settings.NewStore(db), cfg)
 	dp := &common.Deps{
 		Cfg:      cfg,
@@ -601,6 +606,7 @@ func TestInventoryReceiptTriggersStockTableRefresh(t *testing.T) {
 	if err != nil {
 		t.Fatalf("init plugins: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	state := common.LoadState(t.Context(), settings.NewStore(db), cfg)
 	dp := &common.Deps{
 		Cfg:      cfg,
@@ -667,6 +673,7 @@ func TestLowStockBadge(t *testing.T) {
 	if err != nil {
 		t.Fatalf("init plugins: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	state := common.LoadState(t.Context(), settings.NewStore(db), &config.Config{Theme: "default", Locales: config.Locales{Currency: "GBP", TaxRateBP: 2000}})
 	dp := &common.Deps{
 		Db:       db,

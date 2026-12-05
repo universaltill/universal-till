@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"context"
 	"database/sql"
 	"path/filepath"
 	"testing"
@@ -33,6 +34,7 @@ func newSeededPagesDeps(t *testing.T) (*common.Deps, *sql.DB) {
 	if err != nil {
 		t.Fatalf("init plugins: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	state := common.LoadState(t.Context(), settings.NewStore(db), cfg)
 	return &common.Deps{
 		Cfg:      cfg,

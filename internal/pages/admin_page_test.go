@@ -9,6 +9,7 @@ package pages
 // access, and visibleAdminEntries/the "administration" predicate directly.
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -72,6 +73,7 @@ func newAdminPageTestDeps(t *testing.T) (*http.ServeMux, *common.Deps) {
 	if err != nil {
 		t.Fatalf("init plugins: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	state := common.LoadState(t.Context(), settings.NewStore(db), cfg)
 	dp := &common.Deps{
 		Cfg:      cfg,

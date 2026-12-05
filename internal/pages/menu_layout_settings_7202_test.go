@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -21,6 +22,7 @@ func TestMenuLayoutSettings_SkipsHiddenRowsTheViewerCannotSee_7202(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	d.Pm = pm
 	registerMenuLayoutSettings(mux, d)
 	m := &plugins.Manifest{

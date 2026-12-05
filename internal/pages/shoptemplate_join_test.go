@@ -172,6 +172,7 @@ func TestInitBootSeedsJoinedTillTheme(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			t.Cleanup(func() { pm.Close(context.Background()) })
 			var wg sync.WaitGroup
 			Init(ctx, ctx, cfg, pm, d.DB, nil, &wg)
 			t.Cleanup(func() { httpx.InitRailVisibility(nil) })
@@ -226,6 +227,7 @@ func TestInitBootJoinedTillFromMainSnapshotEndsWithTemplateTheme(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	var wg sync.WaitGroup
 	_, deps := Init(ctx, ctx, cfg, pm, d.DB, nil, &wg)
 	t.Cleanup(func() { httpx.InitRailVisibility(nil) })

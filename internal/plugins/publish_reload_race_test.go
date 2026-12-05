@@ -69,6 +69,7 @@ func TestPublish_NeverPanicsRacingManagerReload(t *testing.T) {
 	if err != nil {
 		t.Fatalf("init: %v", err)
 	}
+	t.Cleanup(func() { m.Close(context.Background()) })
 
 	bus := SharedBus(db)
 	if _, err := bus.Subscribe(ctx, pid, []string{"race.event"}); err != nil {

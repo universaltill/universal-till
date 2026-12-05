@@ -63,6 +63,7 @@ func TestBundleFonts_ActiveLanguagePluginsOnly_4374(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Init: %v", err)
 	}
+	t.Cleanup(func() { m.Close(context.Background()) })
 
 	want := []BundleFont{
 		{PluginID: "com.test.lang-ja", Version: "1.0.0", File: "NotoSansJP-Subset.woff2"},

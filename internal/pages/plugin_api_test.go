@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"database/sql"
@@ -70,6 +71,7 @@ func newPluginAPIDeps(t *testing.T, db *sql.DB, cfg *config.Config) *common.Deps
 	if err != nil {
 		t.Fatalf("init plugins: %v", err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	return &common.Deps{
 		Cfg:      cfg,
 		Db:       db,

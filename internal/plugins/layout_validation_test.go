@@ -190,6 +190,7 @@ func TestManagerReload_LoadsLayoutAmendmentsFromActivePluginsOnly(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	if err := pm.Reload(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -294,6 +295,7 @@ func TestFrozenSalonLayoutManifest_InstallsAndDeclaresItsAmendments(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { pm.Close(context.Background()) })
 	if err := pm.Reload(ctx); err != nil {
 		t.Fatal(err)
 	}
