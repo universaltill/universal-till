@@ -9,6 +9,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/enroll"
+	"github.com/universaltill/universal-till/internal/shopdetails"
 )
 
 // ut-docs#7740 round 2: H1 (no names from a stopped, unpaid, non-auto till),
@@ -88,7 +89,7 @@ func TestStartupCheckinAllowed_StopAllowanceExpires(t *testing.T) {
 		{"29 days, whole seconds", ago(29*24*time.Hour, time.RFC3339), true},
 		{"31 days", ago(31*24*time.Hour, time.RFC3339Nano), false},
 		{"unparseable", "stamp-a", false},
-		{"legacy, no stamp", "", false},
+		{"legacy, no stamp (first seen now)", "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db := testDB(t)
@@ -173,4 +174,54 @@ func resetStopForced(t *testing.T) {
 	t.Helper()
 	stopForcedStamp.Store(nil)
 	t.Cleanup(func() { stopForcedStamp.Store(nil) })
+}
+
+// Round 2 M-A: a stopped, unpaid, NOT auto-registered till whose stop is
+// already acknowledged but whose tier-2 withdrawal is pending checks in at
+// start under the objection allowance; that report is the allow-list too.
+func TestBuildSyncRequest_StoppedUnpaidAckedStopWithdrawalPending_NoNames(t *testing.T) {
+	withUnpaid(t, true)
+	db := testDB(t)
+	s := data.NewSettingsRepo(db)
+	seedSettings(t, s, noticeAt(enroll.NoticeVersion))
+	seedSettings(t, s, stoppedSettings(map[string]string{
+		enroll.KeyAutoRegistered: "", enroll.KeyLastStopAck: "acked:" + stampA,
+		shopdetails.KeySharing: shopdetails.SharingOff, shopdetails.KeyWithdrawPending: "true",
+	}))
+	req := buildSyncRequest(context.Background(), testCfg(""), s, v3Hooks(sharedBlock))
+	dev := req.devices[0]
+	for _, k := range []string{"name", "store_name", "users", "lan_address", "till_settings", "city"} {
+		if _, has := dev[k]; has {
+			t.Errorf("report carries %q", k)
+		}
+	}
+}
+
+// Round 2 M-B: a stop with no stamp (written before the stamp existed, or by
+// an older additional till) is stamped with the first-seen time at start-up,
+// so the 30-day bound runs from then; the ack compares that same stamp.
+func TestStartupCheckinAllowed_LegacyStopBackfillsStamp(t *testing.T) {
+	useRealSyncGate(t)
+	pinVersion(t, "0.30.20")
+	db := testDB(t)
+	s := data.NewSettingsRepo(db)
+	seedSettings(t, s, noticeAt(enroll.NoticeVersion))
+	seedSettings(t, s, map[string]string{enroll.KeyAutoRegistered: "true", enroll.KeyStopped: "true", enroll.KeyStoppedAt: ""})
+	if !startupCheckinAllowed(context.Background(), testCfg("http://x"), s) {
+		t.Fatal("legacy stop not allowed a start-up check-in")
+	}
+	v, _, _ := s.Get(context.Background(), enroll.KeyStoppedAt)
+	at, err := time.Parse(time.RFC3339Nano, v)
+	if err != nil || time.Since(at) > time.Minute {
+		t.Fatalf("stamp not backfilled with now: %q (%v)", v, err)
+	}
+	// once acked against the stamp that was sent, the stop is settled and no
+	// later evaluation re-stamps or re-opens it.
+	seedSettings(t, s, map[string]string{enroll.KeyLastStopAck: "acked:" + v})
+	if startupCheckinAllowed(context.Background(), testCfg("http://x"), s) {
+		t.Fatal("acked stop still allowed")
+	}
+	if v2, _, _ := s.Get(context.Background(), enroll.KeyStoppedAt); v2 != v {
+		t.Fatalf("stamp rewritten: %q -> %q", v, v2)
+	}
 }

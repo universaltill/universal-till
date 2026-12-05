@@ -117,3 +117,30 @@ Tests: internal/cloudsync/usage_facts_stopped_7740_bounds_test.go (new), usage_f
 - Skipped: L4, L5, L6 (follow-ups).
 
 Gate run by Dev: gofmt clean; go build ok; go vet clean (cloudsync, pages, enroll); `go test -race` cloudsync/enroll/shopdetails pass; pages and data pass without -race (both hit the 600 s timeout under -race on a 4-CPU box; data untouched); guards i18n, i18n-meta, fixed-dates, data-access, help-topics, compliance-claims, core-neutral rc=0. Not run: full `go test ./...`, golangci-lint, the other ci.yml guards, e2e. TDD: tests written first and seen failing; only H1 mutation-checked.
+
+## Round-2 fixes (lane:cloud-41, 2026-12-05)
+
+**M-A (H1 on the withdrawal route).** `objectionAllowance` lets a stopped till
+check in at start for a pending tier-2 withdrawal, but `minimal` in
+`buildSyncRequest` only covered `StopReportPending`: an unpaid, not
+auto-registered till with an acked stop and a failed withdrawal kick sent the
+full report (name, store_name, users, LAN address, till_settings). Fix:
+`minimal` now uses `stopped && !paid && objectionPending(...)` (stop or
+withdrawal). Test: `TestBuildSyncRequest_StoppedUnpaidAckedStopWithdrawalPending_NoNames`
+(seen failing first: report carried name, store_name, users, lan_address,
+till_settings; passes after).
+
+**M-B (empty `registration.stopped_at`).** The 30-day start-up bound treated an
+empty stamp as expired, dropping delivery for tills stopped before this
+release, stops written by an older additional till, and repeated stops (L2c).
+Fix: `backfillStopStamp` (sync_gate.go, called from `startupCheckinAllowed`
+while stopped) writes now into `registration.stopped_at` once when the stop is
+unacknowledged and the stamp is empty. The report sends and the ack compares
+that same stored stamp (cloudsync.go ack re-reads it), so they stay
+consistent; an already-acked stop is not re-stamped. The `enroll/auto.go`
+`StopReportPending` comment was updated and stays true. Tests:
+`TestStartupCheckinAllowed_StopAllowanceExpires/legacy,_no_stamp_(first_seen_now)`
+(case changed from false to true) and
+`TestStartupCheckinAllowed_LegacyStopBackfillsStamp` (stamp backfilled with
+now, ack against it settles, no rewrite). Both seen failing first
+(`startupCheckinAllowed = false, want true`; passing after).

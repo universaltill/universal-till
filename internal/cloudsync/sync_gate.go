@@ -106,6 +106,9 @@ var startupClock = time.Now
 // claimed or paired, or registered before ADR-0200, keeps today's rule.
 func startupCheckinAllowed(ctx context.Context, cfg *config.Config, settings *data.SettingsRepo) bool {
 	stopped := enroll.Stopped(ctx, settings)
+	if stopped {
+		backfillStopStamp(ctx, settings)
+	}
 	if stopped && !objectionAllowance(ctx, settings) {
 		return false
 	}
@@ -125,6 +128,25 @@ func startupCheckinAllowed(ctx context.Context, cfg *config.Config, settings *da
 // (a cloud that never acks, e.g. a legacy shared-token caller, must not make
 // every start of an unpaid till check in forever; ut-docs#7740 M1).
 const stopAllowanceWindow = 30 * 24 * time.Hour
+
+// backfillStopStamp gives an unacknowledged stop that has no stamp (written
+// before the stamp existed, by an older additional till, or a repeated stop)
+// the first-seen time, so stopAllowanceWindow runs from now instead of
+// dropping its delivery (ut-docs#7740 M-B). The report sends this stamp and
+// the ack compares it, so the two stay consistent. An acknowledged stop is
+// left alone (its ack names the empty stamp).
+func backfillStopStamp(ctx context.Context, settings *data.SettingsRepo) {
+	if !enroll.StopReportPending(ctx, settings) {
+		return
+	}
+	v, _, err := settings.Get(ctx, enroll.KeyStoppedAt)
+	if err != nil || strings.TrimSpace(v) != "" {
+		return
+	}
+	if err := settings.Set(ctx, enroll.KeyStoppedAt, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+		logging.L().Debugf("cloudsync: stop stamp not backfilled: %v", err)
+	}
+}
 
 // stopStampFresh is whether the stop stamp parses and is within
 // stopAllowanceWindow. An unparseable or empty stamp is expired. The stamp is

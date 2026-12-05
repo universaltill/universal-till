@@ -1788,11 +1788,12 @@ func buildSyncRequest(ctx context.Context, cfg *config.Config, settings *data.Se
 	// the isReplica/diagnostics steps below so nothing later can add a key.
 	stopped := enroll.Stopped(ctx, settings)
 	paid := syncAllowedFn(ctx, settings)
-	// ut-docs#7740 H1: a stopped, unpaid till whose stop is still pending sends
-	// the allow-list whether or not the register was automatic: that check-in
-	// exists only to deliver the objection, and carries no names.
+	// ut-docs#7740 H1: a stopped, unpaid till with an objection pending (the
+	// stop, or a tier-2 withdrawal behind an acked stop) sends the allow-list
+	// whether or not the register was automatic: that check-in exists only to
+	// deliver the objection, and carries no names.
 	minimal := (enroll.AutoRegistered(ctx, settings) && (!paid || stopped)) ||
-		(stopped && !paid && enroll.StopReportPending(ctx, settings))
+		(stopped && !paid && objectionPending(ctx, settings))
 	// ADR-0238 d4 (legal #7716 H1/H3): no shop name, till name, city or shop
 	// detail leaves the till in ANY report type, the full report of a claimed
 	// or paid till included, before checkin-notice-v3 was shown. A v2 till

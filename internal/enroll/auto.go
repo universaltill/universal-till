@@ -339,7 +339,8 @@ func Stopped(ctx context.Context, kv Settings) bool { return kvGetter(ctx, kv)(K
 // StopReportPending is true while the shop has switched "Send usage facts"
 // off and the cloud has not yet acknowledged this stop to this till
 // (ut-docs#7740). A stop from before the stamp existed has stamp "" and is
-// pending until acked once. A re-stop after a resume is a new stamp.
+// pending until acked once (cloudsync stamps it first-seen at start-up, so the
+// ack then compares that stamp). A re-stop after a resume is a new stamp.
 func StopReportPending(ctx context.Context, kv Settings) bool {
 	get := kvGetter(ctx, kv)
 	return get(KeyStopped) == "true" && get(KeyLastStopAck) != "acked:"+get(KeyStoppedAt)
