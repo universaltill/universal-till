@@ -1535,7 +1535,6 @@ plugins.manage.action.update
 plugins.manage.action.versions
 plugins.manage.broken
 plugins.manage.confirm_rollback
-plugins.manage.confirm_uninstall
 plugins.manage.currently_installed
 plugins.manage.disabled
 plugins.manage.empty
