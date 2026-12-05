@@ -360,48 +360,36 @@ func registerSyncUsers(mux *http.ServeMux, d *common.Deps) {
 				writeSyncUserError(w, http.StatusBadRequest, "invalid_pin_hash", "pin_hash required")
 				return
 			}
-			// ut-docs#7417: with the switch on, check and write are one step
-			// under the PIN-write lock (also for a hash-only apply, so it
-			// cannot slip between a sealed check and its write). No
-			// transaction is open while the uniqueness loop runs.
-			unlock := func() {}
-			if recheck {
-				unlock = auth.LockPINWrite()
-				if in.PinSealed == "" {
-					if _, seen := pinRecheckSkipped.LoadOrStore(till.ID, true); !seen {
-						logging.L().Infof("sync users: set_pin from %s arrived without pin_sealed while users.apply_pin_recheck is on: uniqueness not re-checked (ut-docs#7417)", till.Name)
-					}
-				} else {
-					code, err := recheckSealedPIN(ctx, directiveKeyStore(), repo, till.ID, target, in)
-					in.PinSealed = ""
-					if err != nil {
-						unlock()
-						serverError("pin recheck", err)
-						return
-					}
-					if code != "" {
-						unlock()
-						// Ids and the code only, never the PIN.
-						logging.L().Infof("sync users: set_pin for %s by %s from %s refused (%s)", target.ID, in.ActorID, till.Name, code)
-						switch code {
-						case pinCodeTaken:
-							_ = posRepo.InsertAudit(ctx, nil, in.ActorID, "user", target.ID, "user_pin_set_taken", provenance(nil), now, "")
-							writeSyncUserError(w, http.StatusConflict, code, "that PIN is already in use")
-						case pinCodeKeyUnknown:
-							writeSyncUserError(w, http.StatusConflict, code, "pin_sealed does not open for this till, op and user")
-						case pinCodeSealedInvalid:
-							writeSyncUserError(w, http.StatusBadRequest, code, "pin_sealed is not a sealed PIN")
-						default:
-							writeSyncUserError(w, http.StatusBadRequest, code, "pin_sealed does not match pin_hash")
-						}
-						return
-					}
-				}
+			if recheck && in.PinSealed != "" && r.TLS == nil {
+				// Same rule as actor_pin (#7416): a sealed PIN is only
+				// accepted over TLS (review r1 L8).
+				writeSyncUserError(w, http.StatusForbidden, proofCodeTLSRequired, "pin_sealed requires TLS")
+				return
 			}
-			err := repo.SetUserPIN(ctx, target.ID, in.PinHash)
-			unlock()
+			// ut-docs#7417: with the switch on, check and write are one step
+			// under the PIN-write lock (see setPINLocked).
+			code, stage, err := setPINLocked(ctx, recheck, repo, till, target, in)
 			if err != nil {
-				serverError("set pin", err)
+				serverError(stage, err)
+				return
+			}
+			if code != "" {
+				// Ids and the code only, never the PIN.
+				logging.L().Infof("sync users: set_pin for %s by %s from %s refused (%s)", target.ID, in.ActorID, till.Name, code)
+				switch code {
+				case pinCodeBusy:
+					w.Header().Set("Retry-After", "5")
+					writeSyncUserError(w, http.StatusServiceUnavailable, code, "another PIN write is in progress, retry")
+				case pinCodeTaken:
+					_ = posRepo.InsertAudit(ctx, nil, in.ActorID, "user", target.ID, "user_pin_set_taken", provenance(nil), now, "")
+					writeSyncUserError(w, http.StatusConflict, code, "that PIN is already in use")
+				case pinCodeKeyUnknown:
+					writeSyncUserError(w, http.StatusConflict, code, "pin_sealed does not open for this till, op and user")
+				case pinCodeSealedInvalid:
+					writeSyncUserError(w, http.StatusBadRequest, code, "pin_sealed is not a sealed PIN")
+				default:
+					writeSyncUserError(w, http.StatusBadRequest, code, "pin_sealed does not match pin_hash")
+				}
 				return
 			}
 			// A changed credential invalidates existing sessions.

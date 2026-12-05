@@ -341,38 +341,67 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			return
 		}
 		follows := tillFollowsMain(r.Context(), d)
-		if !follows {
-			// ut-docs#7417: this is the main till; the uniqueness check and
-			// the write below are one step against a sealed apply from an
-			// additional till.
-			// Released when the handler returns (after the write, the
-			// session revoke and the audit row: all short local writes).
-			defer auth.LockPINWrite()()
-		}
-		// PIN-only login: the PIN must identify exactly one operator.
-		if owner, taken, err := svc.FindUserByPIN(r.Context(), pin); err == nil && taken && owner.ID != target.ID {
+		// ut-docs#7417: on the main till the uniqueness check and the write
+		// are one step against a sealed apply from an additional till. The
+		// lock covers only that step (review r1 L2), not the session revoke,
+		// nudge, audit or the response.
+		var (
+			pinTaken bool
+			pinErr   string // "" ok; else the http.Error text
+		)
+		func() {
+			if !follows {
+				wctx, cancel := context.WithTimeout(r.Context(), pinWriteWait)
+				unlock, lerr := auth.LockPINWriteCtx(wctx)
+				cancel()
+				if lerr != nil {
+					pinErr = "busy"
+					return
+				}
+				defer unlock()
+			}
+			// PIN-only login: the PIN must identify exactly one operator.
+			if owner, taken, err := svc.FindUserByPIN(r.Context(), pin); err == nil && taken && owner.ID != target.ID {
+				pinTaken = true
+				return
+			} else if err != nil {
+				pinErr = "pin check failed"
+				return
+			}
+			hash, err := auth.HashPIN(pin)
+			if err != nil {
+				pinErr = "format"
+				return
+			}
+			// ADR-0115 §1: on a till that follows a main till only the hash
+			// goes to the main till, and the local row is mirrored from its
+			// answer. Any failure refuses with no local write.
+			if follows {
+				if _, err := userWriteThroughPIN(r.Context(), d, repo, syncUserApplyRequest{Op: "set_pin", UserID: target.ID, PinHash: hash, ActorID: actorID, ActorPIN: elevationProofPIN(elev, r.PostFormValue("override_pin"))}, pin); err != nil {
+					respondUserSyncError(w, r, err)
+					pinErr = "responded"
+					return
+				}
+			} else if err := repo.SetUserPIN(r.Context(), target.ID, hash); err != nil {
+				pinErr = "failed to set pin"
+			}
+		}()
+		switch {
+		case pinTaken:
 			audit(r, actorID, target.ID, "user_pin_set_taken")
 			usersRespondError(w, r, "users.error.pin_taken")
 			return
-		} else if err != nil {
-			http.Error(w, "pin check failed", http.StatusInternalServerError)
+		case pinErr == "responded":
 			return
-		}
-		hash, err := auth.HashPIN(pin)
-		if err != nil {
+		case pinErr == "busy":
+			w.Header().Set("Retry-After", "5")
+			http.Error(w, "another PIN write is in progress, retry", http.StatusServiceUnavailable)
+			return
+		case pinErr == "format":
 			usersRespondError(w, r, "auth.error.pin_format")
 			return
-		}
-		// ADR-0115 §1: on a till that follows a main till only the hash
-		// goes to the main till, and the local row is mirrored from its
-		// answer. Any failure refuses with no local write.
-		if follows {
-			if _, err := userWriteThroughPIN(r.Context(), d, repo, syncUserApplyRequest{Op: "set_pin", UserID: target.ID, PinHash: hash, ActorID: actorID, ActorPIN: elevationProofPIN(elev, r.PostFormValue("override_pin"))}, pin); err != nil {
-				respondUserSyncError(w, r, err)
-				return
-			}
-		} else if err := repo.SetUserPIN(r.Context(), target.ID, hash); err != nil {
-			http.Error(w, "failed to set pin", http.StatusInternalServerError)
+		case pinErr != "":
+			http.Error(w, pinErr, http.StatusInternalServerError)
 			return
 		}
 		// A changed credential invalidates existing sessions.
