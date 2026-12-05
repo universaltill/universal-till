@@ -54,6 +54,14 @@ type Row struct {
 	// the item's tags as they are. A tag the rules refuse is skipped and
 	// reported on the row; the row still lands. Additive under ADR-0051 §3.
 	Tags []string `json:"tags,omitempty"`
+	// ItemType is the item's type (ut-docs#4214, ut-docs#7472):
+	// catalogrules.ItemTypeStandard or catalogrules.ItemTypeGiftVoucher. "" =
+	// standard on a new item and "leave the type as it is" on an existing one:
+	// an import never changes an item's type (a row naming a different type
+	// than the item has is a per-row issue). A gift voucher row's stock,
+	// weight, ID check and net quantity are ignored. ToRows/RowFor never set
+	// it (they still skip gift vouchers). Additive under ADR-0051 §3.
+	ItemType string `json:"item_type,omitempty"`
 }
 
 // ExternalIDMaxRunes is ADR-0161 §3's bound on external_id; a longer
@@ -76,8 +84,10 @@ func ToRows(res Result) []Row {
 // RowFor maps one item to its row. ok is false for an item that can't be a
 // row:
 //   - it carries a blocking Issue (missing name, bad price, ...);
-//   - it isn't a standard item (a gift voucher): ADR-0051 rows have no item
-//     type, and a voucher must never land as an ordinary 0-priced product.
+//   - it isn't a standard item (a gift voucher): a file-parsed voucher is
+//     never a row, because ut-cloud's catalogue import consumes these rows
+//     and has no gift-voucher apply for them; a plugin may still submit
+//     `item_type: gift_voucher` rows to a till (ut-docs#7472).
 //
 // The non-blocking issues (a dropped barcode, an unparseable tax rate, a
 // de-duplicated SKU) don't stop a row — the field is simply absent, as the

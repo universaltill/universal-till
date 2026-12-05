@@ -35,6 +35,8 @@ const (
 	IssueItemAlreadyMatched   = "item_already_matched"
 	IssueBarcodeTaken         = "barcode_taken" // args: barcode
 	IssueSKUTaken             = "sku_taken"
+	IssueItemTypeInvalid      = "item_type_invalid"
+	IssueItemTypeMismatch     = "item_type_mismatch"
 	IssueApplyFailed          = "apply_failed"
 )
 
@@ -65,6 +67,8 @@ var issueText = map[string]string{
 	IssueItemAlreadyMatched:   "another row in this run already matched the same item",
 	IssueBarcodeTaken:         "barcode %s belongs to another item",
 	IssueSKUTaken:             "sku belongs to another item",
+	IssueItemTypeInvalid:      "item_type is not standard or gift_voucher",
+	IssueItemTypeMismatch:     "item_type differs from the existing item's type; the item was not changed",
 	IssueApplyFailed:          "could not apply this row",
 }
 
