@@ -23,7 +23,7 @@ import (
 //
 //   - POST /api/sync/users/apply -- {op, user_id, username, display_name,
 //     role, pin_hash, active, actor_id}; op is create | set_pin |
-//     set_active | set_role. Every invariant the main till can check
+//     set_active | set_role | ensure_payee (+ actor_pin, below). Every invariant the main till can check
 //     without the plaintext PIN is re-checked here against its own state:
 //     the actor's permission for the change (authorizeUserChange in
 //     user_rules.go: the users page's rules, evaluated against the actor
@@ -41,6 +41,16 @@ import (
 //     on success, { "data": null, "error": {code, message} } with a 4xx on
 //     a refusal. For create, the main till assigns the id.
 //
+// Operator proof (ut-docs#7416, ADR-0115 §1 amendment 2026-12-04): with the
+// till setting users.apply_elevation_required on, every op but ensure_payee
+// also needs "actor_pin", the acting operator's PIN, verified here against
+// the actor's row. Refused with 403 tls_required (not over TLS: the PIN is
+// never looked at), 403 operator_proof_required (none sent), 429
+// operator_proof_locked (+ Retry-After; too many wrong PINs from this till)
+// or 403 operator_proof_invalid. With the setting off the field is ignored.
+// The PIN is only ever received over pinned TLS (additional tills send it
+// nowhere else) and is never logged, audited or stored.
+//
 // Bearer-authed via syncTill and on internal/auth/middleware.go's exempt
 // list (TestSyncPullPathsAreExempt pins it), like every /api/sync/*
 // endpoint. The PIN never travels (only its hash) and neither is ever
@@ -57,6 +67,10 @@ type syncUserApplyRequest struct {
 	PinHash     string `json:"pin_hash"`
 	Active      *bool  `json:"active"`
 	ActorID     string `json:"actor_id"`
+	// ActorPIN is the acting operator's PIN, checked only while
+	// users.apply_elevation_required is on (ut-docs#7416); never logged,
+	// audited or stored.
+	ActorPIN string `json:"actor_pin,omitempty"`
 }
 
 // syncUserRow is the answered user row -- deliberately without pin_hash;
@@ -165,6 +179,15 @@ func registerSyncUsers(mux *http.ServeMux, d *common.Deps) {
 			writeSyncUserError(w, http.StatusBadRequest, "unknown_actor", "unknown actor")
 			return
 		}
+		// ut-docs#7416: operator proof. Flag off => actor_pin is never
+		// inspected (today's behaviour byte for byte). ensure_payee is a
+		// payout-label helper with no PIN step and stays ungated.
+		if in.Op != "ensure_payee" && d.UserApplyProofRequired(ctx) {
+			if !enforceOperatorProof(w, r, d, posRepo, till, actor, in) {
+				return
+			}
+		}
+		in.ActorPIN = "" // never used past this point
 		// ensure_payee (ut-docs#7310, ADR-0063 amendment 1): an additional
 		// till's payee create. Its own permission rule (worker_allocation,
 		// not user_management), re-checked on THIS till's row for the actor.

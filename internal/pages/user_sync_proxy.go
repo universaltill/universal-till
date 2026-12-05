@@ -63,6 +63,20 @@ var userSyncRefusalKeys = map[string]string{
 	"last_super_admin": "users.error.last_super_admin",
 	"invalid_role":     "users.error.role",
 	"required":         "users.error.required",
+	// ut-docs#7416: the main till wants the operator's PIN as proof.
+	"operator_proof_required": "users.error.main_till_proof_required",
+	"operator_proof_invalid":  "users.error.main_till_proof_invalid",
+	"operator_proof_locked":   "users.error.main_till_proof_locked",
+	"tls_required":            "users.error.main_till_tls_required",
+}
+
+// elevationProofPIN is the PIN to send as actor_pin: the override PIN of an
+// elevated request (the approver is the actor), nothing otherwise.
+func elevationProofPIN(elev elevationCheck, overridePIN string) string {
+	if elev.Outcome == elevated {
+		return overridePIN
+	}
+	return ""
 }
 
 // userSyncForbidden reports whether the main till refused the change
@@ -116,6 +130,15 @@ func postUsersApply(ctx context.Context, d *common.Deps, client *http.Client, in
 		logging.L().Infof("user sync: %s refused — this till has no sync bearer for its main till yet", in.Op)
 		return unreachable
 	}
+	if in.ActorPIN != "" {
+		if !lantls.PeerPinned(ctx) {
+			// ut-docs#7416: a PIN never goes over a link that is not pinned TLS.
+			in.ActorPIN = ""
+			logging.L().Infof("user sync: %s sent without an operator PIN — the link to the main till is not pinned TLS", in.Op)
+		} else {
+			ctx = lantls.WithTLSRequired(ctx)
+		}
+	}
 	payload, err := json.Marshal(in)
 	if err != nil {
 		return unreachable
@@ -128,6 +151,10 @@ func postUsersApply(ctx context.Context, d *common.Deps, client *http.Client, in
 	req.Header.Set("Authorization", "Bearer "+bearer)
 	resp, err := client.Do(req)
 	if err != nil {
+		if errors.Is(err, lantls.ErrTLSRequired) {
+			logging.L().Infof("user sync: %s not sent — the link to the main till is not pinned TLS", in.Op)
+			return &errUserSync{Code: "tls_required"}
+		}
 		logging.L().Infof("user sync: main till unreachable on %s (%v) — change refused", in.Op, err)
 		return unreachable
 	}
