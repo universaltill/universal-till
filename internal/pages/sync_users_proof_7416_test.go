@@ -358,8 +358,9 @@ func TestProofLimiter_InflightCountsAgainstTheCap_7416(t *testing.T) {
 
 func TestSyncUsersProof_LockoutLeavesLoginAlone_7416(t *testing.T) {
 	mux, dp := proofFixture(t)
-	// The device's real login service, shared with the handler's Deps: a
-	// proof lockout must not feed its failure counter.
+	// A login service on the handler's Deps: a proof lockout must not feed
+	// its failure counter. This catches a proof routed through d.AuthSvc;
+	// the handler reads no auth.Service today (review round 2, N1).
 	dp.AuthSvc = auth.NewService(dp.Db)
 	for i := 0; i < proofMaxFailures; i++ {
 		in := syncUserApplyRequest{Op: "set_active", UserID: "c-1", Active: boolPtr(false), ActorID: "adm-1", ActorPIN: "000000"}
