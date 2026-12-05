@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 )
@@ -13,7 +14,11 @@ func TestChangeOwnPIN_LocalTakesPINWriteLock(t *testing.T) {
 	seedOperator(t, db, "op1", "cashier", "1234")
 	svc := NewService(db)
 
-	unlock := LockPINWrite()
+	// Released on Fatal too, or a regression would hang every later test.
+	release := LockPINWrite()
+	var once sync.Once
+	unlock := func() { once.Do(release) }
+	t.Cleanup(unlock)
 	done := make(chan error, 1)
 	go func() { done <- svc.ChangeOwnPIN(context.Background(), "op1", "1234", "4321") }()
 	select {

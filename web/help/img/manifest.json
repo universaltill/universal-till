@@ -405,7 +405,7 @@
       "sha256": "aed9a4c493464f114e3839f94901cbb28c20bfa880ff8d11ebf08af490760b70"
     },
     "internal/pages/cloud_user_directives.go": {
-      "sha256": "f5c913bd81d2cdf070c310e320c4994737288c8580b90f7c57668345730ab316"
+      "sha256": "5ae699fbe6415fdf3b691be602c10fe560415be9f4cc5531a66fdfec2320d497"
     },
     "internal/pages/cloudsync_catalog_gallery.go": {
       "sha256": "3c5e09f140c86ce96c299c763e12a465f4eda8fab0b286a45b5216ce54bdf1d6"
@@ -423,7 +423,7 @@
       "sha256": "9e9608d0e988641752c5d9fbd9f91a621c59b537538902873e255659e97f80c7"
     },
     "internal/pages/cloudsync_wire.go": {
-      "sha256": "4b22e9fc89ec31b28e0d5a535332b508c5beb705abab56721711cbb7bce67556"
+      "sha256": "b1d71695722884815ae2cd8e49a35fe594ccab152b2bee0eef83d036dc0c9d4f"
     },
     "internal/pages/common/android_native_window_controller.go": {
       "sha256": "d13878cafa18acd2dd20fe474986238e55e734eaee849242e193d7e6d567d8d2"
@@ -471,7 +471,7 @@
       "sha256": "68b8e79f0163badb554acbccda3c036cd661aaa47a50ba808c511b3a7539d52f"
     },
     "internal/pages/common/user_apply_proof.go": {
-      "sha256": "448a50b4813e71bb997353e1a19d4feaf1f092454ad7f2a684fbf1df432a2e9d"
+      "sha256": "d33056a7e2119aa8521abe9dcd485ed9f65bc790ae9f9eb376ec2048ec63479c"
     },
     "internal/pages/common/user_change_nudge.go": {
       "sha256": "e532fabc6c196a825863f523ecccb20c76514edb3af06491c92627124bb4ae9e"
@@ -504,7 +504,7 @@
       "sha256": "d0da3fd569b7b60ccbeac49fd01f9da70b1cdcd481008aab0b3ec66aadd03962"
     },
     "internal/pages/demo_mode.go": {
-      "sha256": "1c930674c5c3bbda8f8b24e4722c975909bae76b95ca150c4c6bbcb6173f2d9f"
+      "sha256": "bd48523c2702bedbaea95172d746d354e937b024717f0ccb63c3c118743a2ba0"
     },
     "internal/pages/designer_page.go": {
       "sha256": "3275d2a44c5109d9991216de00ecf8f9a28b99482bb6c8ab756183f90e834b2a"
@@ -624,7 +624,7 @@
       "sha256": "520c37df37023136971efa787a59e719983b21c491e27f7179afb3718936f9e8"
     },
     "internal/pages/init.go": {
-      "sha256": "7fbdc3a06fc3f231f602605da64f2bdac5ff72e59a54f9fc4112532b7beb4d85"
+      "sha256": "133df9844f7e1a0ace38a589ec145e84337f1872d9ffb39d78b7d45f0643e3c2"
     },
     "internal/pages/init_kiosk_detect.go": {
       "sha256": "be34af4a3ef986ee2d40915215e6464fe96d47e79f42382fa718ada07c4eed68"
@@ -917,6 +917,9 @@
     "internal/pages/sync_sales_mirror_pull.go": {
       "sha256": "86b1fc039964f4f3b49a1c6d759ab108ea3336e71224364a9aaebc2f4d74278a"
     },
+    "internal/pages/sync_users_pin_recheck.go": {
+      "sha256": "0ed1256a1a1c7411202d20c20cb5251a5a6fe9f9663c98109af6b31a0bfe9bc7"
+    },
     "internal/pages/sync_users_proof.go": {
       "sha256": "3ac5c6888737b2c4738cf9609c51422dd75f9863bffd80a4f41c79b504415fc2"
     },
@@ -977,11 +980,14 @@
     "internal/pages/user_rules.go": {
       "sha256": "192f16174fae30322c0afbeee43c3b6225c22f281666a43aa1c7550278c0e33c"
     },
+    "internal/pages/user_sync_pin_seal.go": {
+      "sha256": "497c9a2a8831283feaec774441c5df824234aa5140c70404b7def8d7921782b0"
+    },
     "internal/pages/user_sync_proxy.go": {
-      "sha256": "60043b44d0f340136c82f6ebc7854a2e65174d8647d5106580b5fadbdc0c5993"
+      "sha256": "d628e97a94b2da8ab10adc60998890b841d62c24c3e491b1c4ef062bd624cf59"
     },
     "internal/pages/users_page.go": {
-      "sha256": "f4a726c67b986636e704436fa58c03c083cd30a804b71912325d2de743ea4c0f"
+      "sha256": "a972a1d1ecc8671ab2d4e1f3f035a9631f6b6353d86d30c9d5ac7a052e287c6a"
     },
     "internal/pages/voucher_slip_browser.go": {
       "sha256": "7d619732810e1a2e12b126a0f187e5a44c90fc15d4ce41151667c01f3faf5dc6"

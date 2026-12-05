@@ -323,7 +323,11 @@ func TestPINWriteLock_ConcurrentSealedApplies_OnlyOneWins(t *testing.T) {
 // slip between a sealed check and its write.
 func TestPINWriteLock_HeldHashOnlyApplyWaits(t *testing.T) {
 	f := newRecheckFixture(t, "true")
-	unlock := auth.LockPINWrite()
+	// Released on Fatal too, or a regression would hang every later test.
+	release := auth.LockPINWrite()
+	var once sync.Once
+	unlock := func() { once.Do(release) }
+	t.Cleanup(unlock)
 	done := make(chan int, 1)
 	go func() { done <- f.setPIN(t, "b-1", "8642", "").Code }()
 	select {
@@ -348,7 +352,11 @@ func TestUsersPageSetPIN_LocalTakesPINWriteLock(t *testing.T) {
 	insertTestUserWithPIN(t, dp.Db, "adm-1", "adm1", "Admin One", "admin", mustHashPIN("7391"))
 	insertTestUserWithPIN(t, dp.Db, "c-1", "cara", "Cara", "cashier", mustHashPIN("1357"))
 
-	unlock := auth.LockPINWrite()
+	// Released on Fatal too, or a regression would hang every later test.
+	release := auth.LockPINWrite()
+	var once sync.Once
+	unlock := func() { once.Do(release) }
+	t.Cleanup(unlock)
 	done := make(chan int, 1)
 	go func() {
 		done <- postForm(mux, "/api/users/c-1/pin", url.Values{"pin": {"8642"}}, &admin1).Code
