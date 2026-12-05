@@ -167,6 +167,8 @@ func cloudPairErrorKey(err error) string {
 	switch {
 	case errors.Is(err, enroll.ErrNotConfigured), errors.Is(err, enroll.ErrPairIdentityPinned):
 		return "setup.cloud.error.unavailable"
+	case errors.Is(err, enroll.ErrRejoinNoKey):
+		return "setup.cloud.error.rejoin_no_key"
 	case errors.As(err, &he):
 		switch {
 		case he.Status == http.StatusTooManyRequests:
@@ -182,6 +184,20 @@ func cloudPairErrorKey(err error) string {
 				return "setup.cloud.error.replace_needs_owner"
 			case "replace_code_main_till_only":
 				return "setup.cloud.error.replace_main_till_only"
+			case "rejoin_target_changed":
+				return "setup.cloud.error.rejoin_target_changed"
+			case "rejoin_till_online":
+				return "setup.cloud.error.rejoin_till_online"
+			case "rejoin_role_conflict":
+				return "setup.cloud.error.rejoin_role_conflict"
+			case "rejoin_needs_key":
+				return "setup.cloud.error.rejoin_needs_key"
+			case "rejoin_needs_owner":
+				return "setup.cloud.error.rejoin_needs_owner"
+			case "start_over_till_online":
+				return "setup.cloud.error.start_over_till_online"
+			case "start_over_code_first_till_only":
+				return "setup.cloud.error.start_over_code_first_till_only"
 			case "device_exists":
 				return "setup.cloud.error.device_exists"
 			case "device_revoked":
@@ -267,6 +283,33 @@ func renderReplaceConfirm(w http.ResponseWriter, r *http.Request, locale string,
 	})(w, r)
 }
 
+// rejoinRoleText is the role word of a rejoin confirmation: slice 1 offers
+// main tills only (ADR-0247), anything else reads as plain "till".
+func rejoinRoleText(locale string, t enroll.RejoinedTill) string {
+	if t.MainTill {
+		return httpx.T(locale, "setup.cloud.rejoin.role_main")
+	}
+	return httpx.T(locale, "setup.cloud.rejoin.role_other")
+}
+
+// renderRejoinConfirm answers 409 rejoin_confirm_required with the "Rejoin as
+// <till>?" panel (ADR-0247). Nothing is held.
+func renderRejoinConfirm(w http.ResponseWriter, r *http.Request, locale string, rc *enroll.RejoinConfirmError) {
+	shop := ""
+	if rc.Store != nil {
+		shop = strings.TrimSpace(rc.Store.Name)
+	}
+	if shop == "" {
+		shop = httpx.T(locale, "setup.cloud.rejoin.shop_unnamed")
+	}
+	httpx.RenderPartial("ui/partials/setup_cloud_rejoin.html", map[string]any{
+		"Name":     bidiIsolate(cloudTillName(locale, stripBidiControls(rc.Till.Name))),
+		"Role":     rejoinRoleText(locale, rc.Till),
+		"Shop":     bidiIsolate(stripBidiControls(shop)),
+		"DeviceID": rc.Till.DeviceID,
+	})(w, r)
+}
+
 func registerSetupCloudPair(mux *http.ServeMux, d *common.Deps, cs *setupCloudState, allow []*net.IPNet) {
 	gate := rateLimited(setupCloudPairLimiter, firstBootGate(d))
 
@@ -296,6 +339,17 @@ func registerSetupCloudPair(mux *http.ServeMux, d *common.Deps, cs *setupCloudSt
 				return
 			}
 		}
+		// ADR-0247: only the rejoin panel's Rejoin button sends confirm_rejoin=1;
+		// only then does the cloud's rejoin target travel.
+		rejoinID := ""
+		rejoining := r.PostFormValue("confirm_rejoin") == "1"
+		if rejoining {
+			rejoinID = strings.TrimSpace(r.PostFormValue("rejoin_device_id"))
+			if rejoinID == "" || len(rejoinID) > maxReplaceTargetLen {
+				cloudPairMessage(w, httpx.T(locale, "setup.cloud.error.failed"))
+				return
+			}
+		}
 		// ut-docs#6954: a main till's own 6-character code belongs to the
 		// Additional till / Satellite choice; say so instead of spending a
 		// cloud call on "isn't right".
@@ -306,7 +360,7 @@ func registerSetupCloudPair(mux *http.ServeMux, d *common.Deps, cs *setupCloudSt
 		ctx, cancel := context.WithTimeout(r.Context(), cloudPairTimeout)
 		defer cancel()
 		// The code is a credential: never logged.
-		p, err := enroll.PairFirstTill(ctx, d.Cfg, r.PostFormValue("code"), tillName, replaceID)
+		p, err := enroll.PairFirstTillRejoin(ctx, d.Cfg, r.PostFormValue("code"), tillName, replaceID, rejoinID)
 		if err != nil {
 			var has *enroll.StoreHasTillError
 			if errors.As(err, &has) {
@@ -325,6 +379,16 @@ func registerSetupCloudPair(mux *http.ServeMux, d *common.Deps, cs *setupCloudSt
 				renderReplaceConfirm(w, r, locale, rc)
 				return
 			}
+			var rj *enroll.RejoinConfirmError
+			if errors.As(err, &rj) {
+				if rejoining {
+					// The cloud ignored the confirmation: never loop on the panel.
+					cloudPairMessage(w, httpx.T(locale, "setup.cloud.error.rejoin_unsupported"))
+					return
+				}
+				renderRejoinConfirm(w, r, locale, rj)
+				return
+			}
 			var online *enroll.MainTillOnlineError
 			if errors.As(err, &online) {
 				cloudPairMessage(w, fmt.Sprintf(httpx.T(locale, "setup.cloud.error.main_till_online"), lastSeenText(online.LastSeen)))
@@ -333,6 +397,9 @@ func registerSetupCloudPair(mux *http.ServeMux, d *common.Deps, cs *setupCloudSt
 			// Already Warn-logged once by enroll.PairFirstTill.
 			cloudPairMessage(w, httpx.T(locale, cloudPairErrorKey(err)))
 			return
+		}
+		if p.Rejoined != nil && strings.TrimSpace(p.Rejoined.Name) != "" {
+			tillName = p.Rejoined.Name // the cloud's row name wins (ADR-0247)
 		}
 		cs.hold(p, tillName)
 		// A full load: GET /setup with a held pairing opens "Your shop".
@@ -441,6 +508,10 @@ func applyCloudShop(r *http.Request, d *common.Deps, h *heldCloudPairing) {
 	set := func(k, v string) {
 		r.Form.Set(k, v)
 		r.PostForm.Set(k, v)
+	}
+	// ADR-0247: a rejoined till keeps the cloud row's name, whatever was posted.
+	if rj := h.p.Rejoined; rj != nil && strings.TrimSpace(rj.Name) != "" {
+		set("till_name", rj.Name)
 	}
 	if shop.HasName {
 		set("store_name", shop.Name)

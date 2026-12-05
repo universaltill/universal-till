@@ -116,6 +116,19 @@ Use this when the shop already exists in the Universal Till cloud and this till 
 3. The till replaces only its own cloud connection: it gets a credential of its own and keeps its device ID when the shop still knows this till and its key; otherwise it joins as a new device. Sales, products and settings stay on the till, and selling keeps working offline the whole time.
 4. On a joined till, the code must come from the same shop as its main till; a code for another shop is refused and nothing changes. A refused, expired or wrong-shop code changes nothing: the till stays connected as it was, and you can try again with a fresh code. A joined till is registered again through its main till.
 
+## Rejoin as the same till (reinstalled or new device)
+
+Use this when this device (or a reinstall of it) is a till the shop already lists, for example after the till was wiped or its data folder was lost. Reinstalling alone never makes it the same till again: the shop owner has to say so.
+
+1. On my.universaltill.com, sign in again if asked, open Tills, click the till (it must be switched off, not seen for 15 minutes), choose **Rejoin** and read out the code (single use, about 15 minutes).
+2. On a fresh install, type the code on the setup page **I already set up my shop online**. On a till that is already set up, open Settings → Tills & devices → Pair with a shop and type it there.
+3. The till shows "This makes this device the till *name* (main till) of *shop*" with **Rejoin as *name*** and **Cancel**. On an installed till it also names the identity it gives up, and asks for a manager's PIN. Nothing changes before you confirm and the cloud has answered.
+4. After that this device has the same Till ID, name and role as before, and my.universaltill.com keeps one row for it, not two. The old installation stops working for good. Products, staff names and settings of a shop that keeps them in the cloud come back by themselves; sales history, customers and PINs come only from a backup file. Receipts take a new number prefix, so no receipt number repeats.
+
+Never automatic: no code, no takeover, and a till that is still switched on and connected is never taken over. A satellite or additional till cannot rejoin as a main till here.
+
+If every till of the shop is gone, the owner chooses **Start over with a new till** on my.universaltill.com (Tills): it lists the tills it retires for good, then gives a code that works on the setup page's Main till choice and makes the new installation the shop's main till. To put a new device in place of a dead main till instead, the owner uses **Replace this till** on that till's row.
+
 ## Moving this till into another shop
 
 Where the Universal Till cloud offers it, pairing a till that already belongs to a shop with a code from another shop you own **moves** the till into that shop instead of adding it as a second till. The till keeps its identity, and its sales history, products and settings go with it: the two shops become one. Nothing moves until a manager or admin approves it on the till itself.

@@ -1695,7 +1695,18 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			writePairError(w, locale, err)
 			return
 		}
-		confirmed := r.Form.Get("confirm_replace") == "1"
+		// ADR-0247: only the rejoin confirmation's button sends confirm_rejoin=1
+		// with the device id the cloud named; a stale field alone does nothing.
+		rejoinID := ""
+		rejoinConfirmed := r.Form.Get("confirm_rejoin") == "1"
+		if rejoinConfirmed {
+			rejoinID = strings.TrimSpace(r.Form.Get("rejoin_device_id"))
+			if rejoinID == "" || len(rejoinID) > maxReplaceTargetLen {
+				writePairError(w, locale, errors.New("rejoin target missing"))
+				return
+			}
+		}
+		confirmed := r.Form.Get("confirm_replace") == "1" || rejoinConfirmed
 		// ut-docs#3557: Pair clears this till's identity before the cloud
 		// judges the code, so on a till with a working connection a wrong
 		// code leaves it disconnected. Ask first (confirm, then elevate:
@@ -1737,14 +1748,38 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			// The dialog's form is the retry, so it carries the code (and
 			// the confirmation, when it was given).
 			hidden := []elevationHiddenField{{Name: "code", Value: code}}
-			if confirmed {
+			if r.Form.Get("confirm_replace") == "1" {
 				hidden = append(hidden, elevationHiddenField{Name: "confirm_replace", Value: "1"})
+			}
+			if rejoinConfirmed {
+				hidden = append(hidden, elevationHiddenField{Name: "confirm_rejoin", Value: "1"}, elevationHiddenField{Name: "rejoin_device_id", Value: rejoinID})
 			}
 			renderElevationPrompt(w, r, "/api/enrol/pair", "#pair-msg",
 				httpx.T(locale, "elevation.summary.enrol_pair"), hidden, elev)
 			return
 		}
-		status, err := enroll.Pair(r.Context(), d.Cfg, d.Settings, code)
+		var status enroll.Status
+		var err error
+		if rejoinID != "" {
+			status, err = enroll.PairRejoin(r.Context(), d.Cfg, d.Settings, code, rejoinID)
+		} else {
+			status, err = enroll.Pair(r.Context(), d.Cfg, d.Settings, code)
+		}
+		var rjConfirm *enroll.RejoinConfirmError
+		if errors.As(err, &rjConfirm) {
+			if rejoinID != "" || enroll.IsReplicaTill(r.Context(), d.Settings) {
+				// Confirmed but the cloud answered "confirm" again, or a replica
+				// cannot take a main identity: never loop on the prompt.
+				key := "setup.cloud.error.rejoin_unsupported"
+				if rejoinID == "" {
+					key = "tills.pair.rejoin.error_replica"
+				}
+				fmt.Fprintf(w, `<span class="error">❌ %s</span>`, html.EscapeString(httpx.T(locale, key)))
+				return
+			}
+			renderRejoinSettingsConfirm(w, r, d, locale, code, rjConfirm)
+			return
+		}
 		var pendingMove *enroll.MovePendingError
 		if errors.As(err, &pendingMove) {
 			// ut-docs#5127 UT-1b: the cloud recorded the move; it waits for
@@ -1766,6 +1801,14 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			fmt.Fprintf(w, `<span class="error">❌ %s: %s</span>`,
 				html.EscapeString(httpx.T(locale, "settings.enrol.pair_failed")),
 				html.EscapeString(httpx.T(locale, "settings.enrol.not_registered")))
+			return
+		}
+		if rejoinID != "" {
+			// ADR-0247: audited by device and store only, never the code.
+			settingsAudit(r, posRepo, elev, "enrollment", rejoinID, "rejoined", map[string]any{"store_id": status.StoreID, "device_id": rejoinID})
+			promoteDeferredNextSteps(r.Context(), d)
+			requestOperatorCheckin(d, operatorCheckinWindow)
+			fmt.Fprintf(w, `<span>✅ %s</span>`, html.EscapeString(fmt.Sprintf(httpx.T(locale, "tills.pair.rejoin.done"), enroll.DeviceName(r.Context(), d.Settings))))
 			return
 		}
 		settingsAudit(r, posRepo, elev, "enrollment", status.StoreID, "paired", map[string]any{"store_id": status.StoreID})
@@ -4219,6 +4262,18 @@ func resolveFiscalPostureKey(d *common.Deps, key string) (logical, storage strin
 // The refusals an operator can act on get their own translated message;
 // everything else is the generic failure (the raw reason is only logged).
 func writePairError(w http.ResponseWriter, locale string, err error) {
+	var rj *enroll.RegisterHTTPError
+	switch {
+	case errors.Is(err, enroll.ErrRejoinNoKey):
+		fmt.Fprintf(w, `<span class="error">❌ %s</span>`, html.EscapeString(httpx.T(locale, "tills.pair.rejoin.error_no_key")))
+		return
+	case errors.Is(err, enroll.ErrRejoinReplica):
+		fmt.Fprintf(w, `<span class="error">❌ %s</span>`, html.EscapeString(httpx.T(locale, "tills.pair.rejoin.error_replica")))
+		return
+	case errors.As(err, &rj) && rj.Status == http.StatusConflict && rejoinRefusalKey(rj.Code) != "":
+		fmt.Fprintf(w, `<span class="error">❌ %s</span>`, html.EscapeString(httpx.T(locale, rejoinRefusalKey(rj.Code))))
+		return
+	}
 	switch {
 	case errors.Is(err, enroll.ErrPairStoreMismatch):
 		fmt.Fprintf(w, `<span class="error">❌ %s</span>`,
@@ -4254,6 +4309,52 @@ func writePairError(w http.ResponseWriter, locale string, err error) {
 		msg = httpx.T(locale, key)
 	}
 	fmt.Fprintf(w, `<span class="error">❌ %s</span>`, html.EscapeString(msg))
+}
+
+// rejoinRefusalKey names the text for a cloud refusal of an owner rejoin
+// (ADR-0247), or "": the same wording as the setup wizard's.
+func rejoinRefusalKey(code string) string {
+	switch code {
+	case "rejoin_target_changed", "rejoin_till_online", "rejoin_role_conflict", "rejoin_needs_key", "rejoin_needs_owner":
+		return "setup.cloud.error." + code
+	}
+	return ""
+}
+
+// renderRejoinSettingsConfirm is the Settings > Tills & devices confirmation
+// of an owner rejoin code (ADR-0247 §4.3): it names the identity this till
+// gives up and the one it takes. No manager PIN is spent before it; its
+// button posts confirm_rejoin=1 and the elevation prompt follows.
+func renderRejoinSettingsConfirm(w http.ResponseWriter, r *http.Request, d *common.Deps, locale, code string, rc *enroll.RejoinConfirmError) {
+	curName := enroll.DeviceName(r.Context(), d.Settings)
+	curShop := kioskShopName(r.Context(), d)
+	if curShop == "" || config.IsPlaceholderStoreName(curShop) {
+		curShop = enroll.CurrentStatus().StoreID
+	}
+	shop := ""
+	if rc.Store != nil {
+		shop = strings.TrimSpace(rc.Store.Name)
+	}
+	if shop == "" {
+		shop = httpx.T(locale, "setup.cloud.rejoin.shop_unnamed")
+	}
+	iso := func(s string) string { return bidiIsolate(stripBidiControls(s)) }
+	name := iso(cloudTillName(locale, rc.Till.Name))
+	renderConfirmPrompt(w, r, confirmPrompt{
+		Action:   "/api/enrol/pair",
+		HxTarget: "#pair-msg",
+		Title:    fmt.Sprintf(httpx.T(locale, "tills.pair.rejoin.title"), name),
+		Body: fmt.Sprintf(httpx.T(locale, "tills.pair.rejoin.body_enrolled"),
+			name, rejoinRoleText(locale, rc.Till), iso(shop), iso(cloudTillName(locale, curName)), iso(curShop)),
+		Confirm:   fmt.Sprintf(httpx.T(locale, "tills.pair.rejoin.confirm_btn"), name),
+		HelpTopic: "claim",
+		Danger:    true,
+		Hidden: []elevationHiddenField{
+			{Name: "code", Value: code},
+			{Name: "confirm_rejoin", Value: "1"},
+			{Name: "rejoin_device_id", Value: rc.Till.DeviceID},
+		},
+	})
 }
 
 // pairReplacesWorkingConnection (ut-docs#3557): this till has a working
