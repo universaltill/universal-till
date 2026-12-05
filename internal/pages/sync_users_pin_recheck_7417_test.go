@@ -324,7 +324,7 @@ func TestPINWriteLock_ConcurrentSealedApplies_OnlyOneWins(t *testing.T) {
 func TestPINWriteLock_HeldHashOnlyApplyWaits(t *testing.T) {
 	f := newRecheckFixture(t, "true")
 	// Released on Fatal too, or a regression would hang every later test.
-	release := auth.LockPINWrite()
+	release := mustLockPINWrite(t)
 	var once sync.Once
 	unlock := func() { once.Do(release) }
 	t.Cleanup(unlock)
@@ -353,7 +353,7 @@ func TestUsersPageSetPIN_LocalTakesPINWriteLock(t *testing.T) {
 	insertTestUserWithPIN(t, dp.Db, "c-1", "cara", "Cara", "cashier", mustHashPIN("1357"))
 
 	// Released on Fatal too, or a regression would hang every later test.
-	release := auth.LockPINWrite()
+	release := mustLockPINWrite(t)
 	var once sync.Once
 	unlock := func() { once.Do(release) }
 	t.Cleanup(unlock)
@@ -378,4 +378,14 @@ func TestUsersPageSetPIN_LocalTakesPINWriteLock(t *testing.T) {
 	if !auth.VerifyPIN("8642", mustGetUser(t, dp, "c-1").PinHash) {
 		t.Fatal("PIN not stored")
 	}
+}
+
+// mustLockPINWrite takes the PIN-write lock, blocking (test helper).
+func mustLockPINWrite(t *testing.T) func() {
+	t.Helper()
+	u, err := auth.LockPINWriteCtx(context.Background())
+	if err != nil {
+		t.Fatalf("LockPINWriteCtx: %v", err)
+	}
+	return u
 }

@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"context"
 	"errors"
 	"github.com/universaltill/universal-till/internal/cloudsync"
 	"net/http"
@@ -17,7 +18,7 @@ func TestApply_SwitchOn_LockWaitBounded_503(t *testing.T) {
 	prev := pinWriteWait
 	pinWriteWait = 80 * time.Millisecond
 	t.Cleanup(func() { pinWriteWait = prev })
-	release := auth.LockPINWrite()
+	release := mustLockPINWrite(t)
 	defer release()
 	start := time.Now()
 	rec := f.setPIN(t, "b-1", "8642", f.seal(t, f.tillID, "set_pin", "b-1", "8642"))
@@ -39,7 +40,7 @@ func TestApply_SwitchOn_PanicInLockedSection_LockFree(t *testing.T) {
 	}()
 	pinRecheckVerify = prev
 	done := make(chan struct{})
-	go func() { auth.LockPINWrite()(); close(done) }()
+	go func() { u, _ := auth.LockPINWriteCtx(context.Background()); u(); close(done) }()
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
@@ -65,7 +66,7 @@ func TestCloudUserDirective_LockBusy_IsRetrySentinel(t *testing.T) {
 	prev := pinWriteWait
 	pinWriteWait = 50 * time.Millisecond
 	t.Cleanup(func() { pinWriteWait = prev })
-	release := auth.LockPINWrite()
+	release := mustLockPINWrite(t)
 	defer release()
 	_, err := e.hooks.SetUserPIN(t.Context(), setPIN(e, e.vec.DirectiveID, e.vec.UserID, e.vec.PINSealed))
 	if !errors.Is(err, cloudsync.ErrUserDirectiveRetry) {

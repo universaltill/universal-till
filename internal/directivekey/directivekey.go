@@ -78,10 +78,6 @@ type Store struct {
 	reportWarned atomic.Bool // a load/create failure in Report was logged once
 }
 
-// New returns the store at the production path,
-// paths.Data("secrets", "directive-x25519.key"), resolved now.
-func New() *Store { return NewAt(paths.Data(relPath...)) }
-
 // NewAt returns a store at an explicit path (tests).
 func NewAt(path string) *Store { return &Store{path: path} }
 
