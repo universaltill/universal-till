@@ -99,7 +99,7 @@ func runRowsImport(w http.ResponseWriter, r *http.Request, d *common.Deps, entry
 		dataAPIRespond(w, aerr.status, false, aerr.msg)
 		return
 	}
-	counts := map[string]int{"new": out.res.New, "updated": out.res.Updated, "unchanged": out.res.Unchanged, "issues": out.res.Issues}
+	counts := map[string]int{"new": out.res.New, "updated": out.res.Updated, "unchanged": out.res.Unchanged, "issues": out.res.Issues, "gift_vouchers": out.res.GiftVouchers}
 	samples := out.res.Samples
 	if samples == nil {
 		samples = []catsync.Sample{}
@@ -263,7 +263,7 @@ func executeRowsImport(r *http.Request, d *common.Deps, entry data.ImportEntryRo
 		// name or credentials. A file run names the file by its SHA-256.
 		auditData := map[string]any{"plugin": entry.PluginID, "entry_key": entry.Key, "source": importLinkSource(entry.PluginID, entry.Key),
 			"entity": catsync.EntityItems, "rows": sink.Len(), "stock": stock, "partial": partial,
-			"new": res.New, "updated": res.Updated, "unchanged": res.Unchanged, "issues": res.Issues, "kind": plugins.ImportSourceAPI}
+			"new": res.New, "updated": res.Updated, "unchanged": res.Unchanged, "issues": res.Issues, "gift_vouchers": res.GiftVouchers, "kind": plugins.ImportSourceAPI}
 		if file != nil {
 			auditData["kind"] = plugins.ImportSourceFile
 			auditData["file_sha256"] = file.sha256

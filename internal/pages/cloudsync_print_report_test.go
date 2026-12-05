@@ -18,7 +18,7 @@ import (
 func samplePrintReport(truncated int) cloudsync.PrintReport {
 	return cloudsync.PrintReport{
 		DeviceID: "dev-self", ReportKind: "overview", PeriodLabel: "2026-09-01 to 2026-09-07",
-		KPIs: []cloudsync.PrintReportKPI{{Label: "Net sales", Value: "£130.00"}, {Label: "Sales", Value: "5"}},
+		KPIs: []cloudsync.PrintReportKPI{{Label: "Gross sales", Value: "£130.00"}, {Label: "Sales", Value: "5"}},
 		Rows: []cloudsync.PrintReportRow{
 			{Label: "09:00", Values: []string{"4", "£128.40"}},
 			{Label: "A very long item name that cannot fit on one receipt row", Values: []string{"1", "£1.60"}},
@@ -35,7 +35,7 @@ func TestBuildPrintReportDoc(t *testing.T) {
 	if len(doc.Meta) < 2 || doc.Meta[0] != "SALES OVERVIEW" || doc.Meta[1] != "2026-09-01 to 2026-09-07" {
 		t.Fatalf("meta = %q", doc.Meta)
 	}
-	if len(doc.Totals) != 2 || doc.Totals[0] != (print.KV{Label: "Net sales", Amount: "£130.00"}) || doc.Totals[1].Amount != "5" {
+	if len(doc.Totals) != 2 || doc.Totals[0] != (print.KV{Label: "Gross sales", Amount: "£130.00"}) || doc.Totals[1].Amount != "5" {
 		t.Fatalf("totals = %+v", doc.Totals)
 	}
 	footer := strings.Join(doc.Footer, "\n")
@@ -90,7 +90,7 @@ func TestCloudPrintReport_PrintsOnConfiguredPrinter(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("printed %d jobs, want 1", len(got))
 	}
-	for _, want := range []string{"Corner Shop", "SALES OVERVIEW", "2026-09-01 to 2026-09-07", "Net sales", "£128.40", "+3 more (see cloud manager)"} {
+	for _, want := range []string{"Corner Shop", "SALES OVERVIEW", "2026-09-01 to 2026-09-07", "Gross sales", "£128.40", "+3 more (see cloud manager)"} {
 		if !strings.Contains(got[0], want) {
 			t.Fatalf("printout lacks %q:\n%s", want, got[0])
 		}
@@ -127,5 +127,39 @@ func TestBuildCloudHooks_WiresPrintReport(t *testing.T) {
 	}
 	if got := printer.Settle(1); len(got) != 1 {
 		t.Fatalf("printed %d jobs", len(got))
+	}
+}
+
+// ut-docs#7800: the cloud's per-hour/till/cashier figure is the VAT-inclusive
+// gross (returns not netted), so its column is headed "Gross"; only the VAT
+// report's ex-VAT column is "Net".
+func TestBuildPrintReportDoc_ColumnHeads(t *testing.T) {
+	cases := []struct {
+		kind      string
+		want, not []string
+	}{
+		{"overview", []string{"Gross"}, []string{"Net"}},
+		{"tills", []string{"Gross"}, []string{"Net"}},
+		{"cashiers", []string{"Gross"}, []string{"Net"}},
+		{"vat", []string{"Net", "VAT"}, []string{"Gross"}},
+	}
+	for _, tc := range cases {
+		rep := samplePrintReport(0)
+		rep.ReportKind = tc.kind
+		doc := buildPrintReportDoc(rep, "Corner Shop", "cp858")
+		if len(doc.Footer) == 0 {
+			t.Fatalf("%s: empty footer", tc.kind)
+		}
+		head := doc.Footer[0]
+		for _, w := range tc.want {
+			if !strings.Contains(head, w) {
+				t.Errorf("%s: head %q lacks %q", tc.kind, head, w)
+			}
+		}
+		for _, n := range tc.not {
+			if strings.Contains(head, n) {
+				t.Errorf("%s: head %q must not contain %q", tc.kind, head, n)
+			}
+		}
 	}
 }

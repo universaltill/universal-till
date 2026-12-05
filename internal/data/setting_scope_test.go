@@ -421,6 +421,8 @@ func TestSettingScope_Classification(t *testing.T) {
 		{"fiscal.tse_provisioning_state", SettingShopWide},
 		{"till.name", SettingShopWide},
 		{"menu.restored_keys", SettingShopWide},
+		// ut-docs#7416: the shop's security posture; the main till reads it.
+		{"users.apply_elevation_required", SettingShopWide},
 		// ut-docs#3710: a user finished the guided tour — users are
 		// shop-wide, so is whether each one has seen it.
 		{TourDoneSettingsKey("u1"), SettingShopWide},

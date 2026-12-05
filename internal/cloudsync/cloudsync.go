@@ -1649,12 +1649,15 @@ var minimalKeysV3 = append(append([]string(nil), minimalKeysV2...), "role", "nam
 // shopdetails.Report).
 const shopDetailsField = "shop_details"
 
-// minimalDeviceReport copies only the allow-listed keys of device (V3 when
-// checkin-notice-v3 was shown, else V2); "health" is cut to uptime_min (when
-// the till last started).
-func minimalDeviceReport(device map[string]any, v3 bool) map[string]any {
+// minimalDeviceReport copies only the allow-listed keys of device (V4 once
+// checkin-notice-v4 was shown, V3 after v3, else V2); "health" is cut to
+// uptime_min (when the till last started).
+func minimalDeviceReport(device map[string]any, level noticeLevel) map[string]any {
 	keys := minimalKeysV2
-	if v3 {
+	switch level {
+	case noticeV4:
+		keys = minimalKeysV4
+	case noticeV3:
 		keys = minimalKeysV3
 	}
 	out := make(map[string]any, len(keys)+1)
@@ -1843,6 +1846,7 @@ func buildSyncRequest(ctx context.Context, cfg *config.Config, settings *data.Se
 	// till that is both an actual replica (primary_url set) and in
 	// backoffice display mode must still never report (it is not the
 	// source of truth, whatever it's labelled for the cloud UI).
+	addNoticeRead(ctx, device, settings, noticeLevelOf(ctx, settings), stopped, isReplica)
 	if isReplica {
 		delete(device, LANAddressKey)
 		// ADR-0159 §1 (ut-docs#4337): same rule for the guest tables —
@@ -1870,7 +1874,7 @@ func buildSyncRequest(ctx context.Context, cfg *config.Config, settings *data.Se
 		if !realName {
 			delete(device, "name")
 		}
-		device = minimalDeviceReport(device, v3)
+		device = minimalDeviceReport(device, noticeLevelOf(ctx, settings))
 		if stopped {
 			delete(device, "name")
 			delete(device, "store_name")
@@ -1929,6 +1933,8 @@ func pushSync(ctx context.Context, cfg *config.Config, settings *data.SettingsRe
 			// moves waiting for this till ride the 402 as well.
 			applySyncMoves(body)
 			applyUsageFactsStopAck(ctx, settings, req, body)
+			// ut-docs#7738: the cloud's answer to this POST's shop_details.
+			recordShopDetailsAnswer(ctx, settings, req, planRequiredShopDetails(body), time.Now())
 		}
 		cachePlanRequired(ctx, settings, err)
 		return nil, err
@@ -1956,6 +1962,10 @@ func pushSync(ctx context.Context, cfg *config.Config, settings *data.SettingsRe
 			// Notices is ADR-0176's optional block; raw so a malformed one
 			// can never fail the decode of the directives beside it.
 			Notices json.RawMessage `json:"notices"`
+			// ShopDetails is the optional answer to this POST's shop_details
+			// block (ut-docs#7738); raw, so a malformed one never fails the
+			// decode of the directives beside it.
+			ShopDetails json.RawMessage `json:"shop_details"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(body, &resp); err != nil {
@@ -1965,6 +1975,7 @@ func pushSync(ctx context.Context, cfg *config.Config, settings *data.SettingsRe
 		req.onNotices(resp.Data.Notices)
 	}
 	cacheEntitlement(ctx, settings, resp.Data.Entitlement, time.Now())
+	recordShopDetailsAnswer(ctx, settings, req, resp.Data.ShopDetails, time.Now())
 	if st, err := time.Parse(time.RFC3339, resp.Data.ServerTime); err == nil {
 		received := time.Now()
 		for i := range resp.Data.Directives {
@@ -2115,7 +2126,7 @@ func cacheEntitlement(ctx context.Context, settings *data.SettingsRepo, raw json
 	}
 	logging.ResolveProblems(problemKeyCatalogModeMarks)
 	if n > 0 {
-		logging.L().Infof("cloudsync: catalogue mode entered %s: marked %d promoted field(s) for upload", kv[entitlement.KeyCatalogMaster], n)
+		logging.L().Infof("cloudsync: catalogue mode %s: marked %d row(s) the cloud has not received (promoted fields, item tags) for upload", kv[entitlement.KeyCatalogMaster], n)
 	}
 }
 
@@ -2139,6 +2150,49 @@ func planRequiredEntitlement(body []byte) json.RawMessage {
 		return nil
 	}
 	return env.Data.Entitlement
+}
+
+// planRequiredShopDetails is planRequiredEntitlement's twin for the answer's
+// data.shop_details (ut-docs#7738); nil when the body is not the envelope.
+func planRequiredShopDetails(body []byte) json.RawMessage {
+	if len(body) > cloudErrorMaxBytes {
+		body = body[:cloudErrorMaxBytes]
+	}
+	var env struct {
+		Data struct {
+			ShopDetails json.RawMessage `json:"shop_details"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(body, &env) != nil {
+		return nil
+	}
+	return env.Data.ShopDetails
+}
+
+// recordShopDetailsAnswer stores the cloud's answer to this POST's
+// shop_details (ut-docs#7738, till-shop-details-v1 §Answer), only when the
+// request carried the block (the main till; never a joined till, a stopped
+// till without a withdrawal, or a report without one). The three keys bind
+// the answer to the digest of the block it answers. Best-effort: a failed
+// write is logged at debug and the next answer replaces it; never fails the
+// tick.
+func recordShopDetailsAnswer(ctx context.Context, settings *data.SettingsRepo, req syncRequest, raw json.RawMessage, now time.Time) {
+	if settings == nil || len(req.devices) == 0 {
+		return
+	}
+	block, ok := req.devices[0][shopDetailsField].(map[string]any)
+	if !ok {
+		return
+	}
+	sharing, _ := block["sharing"].(string)
+	state, at := shopdetails.ClassifyAnswer(raw, sharing, now)
+	if err := settings.SetMany(ctx, map[string]string{
+		shopdetails.KeyCloudState:  state,
+		shopdetails.KeyCloudAt:     at,
+		shopdetails.KeyCloudReport: shopdetails.Digest(block),
+	}); err != nil {
+		logging.L().Debugf("cloudsync: shop details answer not recorded: %v", err)
+	}
 }
 
 // applyPlanRequiredCredential keeps ADR-0116 D4's one-time rotated
@@ -2308,6 +2362,12 @@ type snapshotItemRow struct {
 	// categories report's icon_stored (ut-docs#3585). A lone library tile
 	// reports its id in Icon and "" here, as for categories.
 	IconStored string `json:"icon_stored"`
+	// Tags (ut-docs#7870, ADR-0246) are the item's tags as display labels in
+	// attach order: always an array from this build, [] for none. A pointer
+	// so a failed read leaves the key out altogether: the cloud reads a row
+	// without it (an older till, or this) as "no news, keep what you have",
+	// never as "clear".
+	Tags *[]string `json:"tags,omitempty"`
 	// EverSold (ut-docs#3317) is true once the item or one of its variants
 	// has a sale line here (live or archived). my. offers Delete only while
 	// it is false; the cloud keeps it true once any till reported it.
@@ -2453,6 +2513,12 @@ func pushSnapshotIfChanged(ctx context.Context, cfg *config.Config, db *sql.DB, 
 			tilePos = nil
 		}
 	}
+	// tags (ut-docs#7870): a read error only costs the field, as for
+	// photos above; the key is then left out, which the cloud reads as "keep".
+	itemTags, tagsErr := data.NewCatalogRepo(db).ListItemTags(ctx)
+	if tagsErr != nil {
+		logging.L().Warnf("cloudsync: snapshot item tags: %v", tagsErr)
+	}
 	rows := make([]snapshotItemRow, 0, len(items))
 	for _, it := range items {
 		row := snapshotItemRow{
@@ -2471,6 +2537,13 @@ func pushSnapshotIfChanged(ctx context.Context, cfg *config.Config, db *sql.DB, 
 		}
 		if len(it.Barcodes) > 0 {
 			row.Barcode = it.Barcodes[0]
+		}
+		if tagsErr == nil {
+			tags := itemTags[it.ID]
+			if tags == nil {
+				tags = []string{} // "tags": [], never null
+			}
+			row.Tags = &tags
 		}
 		if p, ok := tilePos[it.ID]; ok {
 			row.TilePos = &p

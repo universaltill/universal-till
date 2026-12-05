@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 )
 
 // Own database (permission "db:own", manifest `db` block; ADR-0121 §4).
@@ -32,14 +33,26 @@ func (b DBBlob) MarshalJSON() ([]byte, error) {
 
 // encodeDBArgs is the JSON array the host decodes: nil, bool, string,
 // integers, floats and DBBlob only (nothing nested). No args is no bytes.
+// An unsigned value above math.MaxInt64 is refused (ErrInvalid): store it
+// as TEXT or BLOB instead.
 func encodeDBArgs(args []any) ([]byte, error) {
 	if len(args) == 0 {
 		return nil, nil
 	}
 	for _, a := range args {
-		switch a.(type) {
+		switch v := a.(type) {
 		case nil, bool, string, DBBlob, int, int8, int16, int32, int64,
-			uint, uint8, uint16, uint32, uint64, float32, float64:
+			uint8, uint16, uint32, float32, float64:
+		case uint:
+			if uint64(v) > math.MaxInt64 {
+				return nil, fmt.Errorf("ut db: argument %d above the int64 range: %w", v, ErrInvalid)
+			}
+		case uint64:
+			// SQLite stores INTEGER as int64; the host would read a larger
+			// number as a REAL and store it rounded (ut-docs#7241).
+			if v > math.MaxInt64 {
+				return nil, fmt.Errorf("ut db: argument %d above the int64 range: %w", v, ErrInvalid)
+			}
 		default:
 			return nil, fmt.Errorf("ut db: argument type %T: %w", a, ErrInvalid)
 		}

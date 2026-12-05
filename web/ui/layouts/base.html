@@ -773,6 +773,7 @@
     <script defer src="/public/join-scan.js?v={{ assetv "public/join-scan.js" }}"></script>
     <script defer src="/public/card-reader-picker.js?v={{ assetv "public/card-reader-picker.js" }}"></script>
     <script defer src="/public/till-confirm.js?v={{ assetv "public/till-confirm.js" }}"></script>
+    <script defer src="/public/item-gallery.js?v={{ assetv "public/item-gallery.js" }}"></script>
     <script defer src="/public/pairing-stream.js?v={{ assetv "public/pairing-stream.js" }}"></script>
     <script defer src="/public/osk.js?v={{ assetv "public/osk.js" }}"></script>
     <script defer src="/public/cursor.js?v={{ assetv "public/cursor.js" }}"></script>
@@ -812,6 +813,11 @@
          a no-op on any page without that markup, same pattern as
          record-dialog.js above. -->
     <script defer src="/public/category-filter.js?v={{ assetv "public/category-filter.js" }}"></script>
+    <!-- ut-docs#7870: item tags, the item form's tag editor and the
+         catalogue list's tag filter. Attribute-driven off data-item-tags /
+         data-tag-filter-control, a no-op on any page without that markup,
+         same pattern as above. -->
+    <script defer src="/public/item-tags.js?v={{ assetv "public/item-tags.js" }}"></script>
     <!-- ut-docs#2506: the built-in icon pickers' search box (catalog item
          image, category editor) — attribute-driven off data-icon-filter, a
          no-op on any page without that markup, same pattern as above. -->
@@ -857,6 +863,7 @@
   </head>
   <body class="{{ if kiosk }}kiosk{{ end }}{{ if .saleScreen }} sale-screen{{ end }}{{ if .menuScreen }} menu-screen{{ end }}"
         data-shell-classes="{{ if kiosk }}kiosk{{ end }}{{ if .saleScreen }} sale-screen{{ end }}{{ if .menuScreen }} menu-screen{{ end }}"
+        data-ut-operator="{{ operatormarker }}"
         data-currency="{{ currency.Code }}" data-currency-decimals="{{ currency.Decimals }}"
         data-currency-display="{{ currency.Display }}" data-currency-suffix="{{ if currency.Suffix }}1{{ end }}"
         data-number-thousands="{{ thousandssep }}" data-number-decimal="{{ decimalsep }}" data-number-digits="{{ digitset }}" data-number-grouping="{{ numbergrouping }}"
@@ -960,6 +967,7 @@
     {{/* ut-docs#7720: the one dismissible "add your shop's details" reminder
          (GET /ui/shop-details-notice; empty unless every condition of
          shopDetailsReminderDue holds, never next to a tier-1 nudge). */}}
+    {{/* ut-docs#7716: reminder between notice-read prompts (GET /ui/notice-read-banner; empty unless noticeReadBannerDue; beats the shop-details reminder, loses to the name-shop banner). */}}<div id="notice-read-banner-mount" hx-get="/ui/notice-read-banner" hx-trigger="load, every 300s" hx-preserve></div>
     <div id="shop-details-notice-mount" hx-get="/ui/shop-details-notice" hx-trigger="load, every 300s" hx-preserve></div>
     <!-- ut-docs#5058: "Replaced by <name>: sales here are not reported" —
          GET /ui/replaced-banner (replaced_till.go, replaced_banner.html),
@@ -1288,11 +1296,11 @@
            specifically the language pack, not some other plugin type. -->
       <a class="sb-item sb-language-pack-update" href="/plugins" data-testid="sb-language-pack-update"><span class="btn-ico" aria-hidden="true">{{ icon "arrow-up" }}</span> {{ T "status.language_pack_update_available" }}</a>
       {{ end }}
-      {{ if registrationnoticepending }}{{ if allowed "settings" }}
+      {{ if or registrationnoticepending noticereadpending }}{{ if allowed "settings" }}
       <!-- ADR-0200 (ut-docs#6559): a till set up before the notice existed
            shows it once, in Settings > Privacy. A link, never a modal;
            the till registers only after the notice was shown. -->
-      <a class="sb-item sb-registration-notice" href="/settings#settings-privacy" data-testid="sb-registration-notice"><span class="btn-ico" aria-hidden="true">{{ icon "notice-info" }}</span> {{ T "registration.notice.prompt" }}</a>
+      <a class="sb-item sb-registration-notice" href="/notice-read" data-testid="sb-registration-notice"><span class="btn-ico" aria-hidden="true">{{ icon "notice-info" }}</span> {{ T "registration.notice.prompt" }}</a>
       {{ end }}{{ end }}
       {{ with releasenoticeversion }}{{ if and (allowed "settings") (not notificationcenter) }}
       <!-- ut-docs#3091: once after an update — a non-blocking notice, never a
@@ -1904,6 +1912,18 @@
       <template id="translate-panel-loading"><p class="muted" role="status">{{ T "common.loading" }}</p></template>
     </dialog>
     {{ end }}
+    {{/* ut-docs#7101 (ADR-0218): the picture gallery viewer's frame for the sell
+         screen (a basket line's photo opens it). Non-modal: .show() in a fixed
+         frame over #ut-scrim (app.css #gallery-frame), never showModal(), so the
+         status bar and Lock stay reachable (guard-no-showmodal.sh). Openers carry
+         data-ig-open plus an hx-get of /ui/item-gallery?frame=1 into
+         #gallery-frame-body; web/public/item-gallery.js opens the dialog on the
+         swap, empties the body on close (which ends a slide's download polling)
+         and gives focus back to the opener. Read-only, any signed-in operator. */}}
+    <dialog id="gallery-frame" class="modifier-modal gallery-frame" aria-label="{{ T "gallery.frame_label" }}"
+            data-ut-escape-close data-testid="gallery-frame">
+      <div id="gallery-frame-body" class="gallery-frame-body"></div>
+    </dialog>
     <div id="ut-scrim" hidden aria-hidden="true"></div>
   </body>
 </html>

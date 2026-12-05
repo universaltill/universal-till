@@ -144,8 +144,11 @@ type SaleInput struct {
 	Lines          []SaleLineInput
 	Payments       []PaymentInput
 	OriginalSaleID string // for returns; creates sale_links entry when set
-	Note           string
-	ReceiptNo      string
+	// RefundAttemptID (ut-docs#7846): for a return, the refund form's attempt
+	// id; recorded in this sale's tx so a resubmit is refused. "" = none.
+	RefundAttemptID string
+	Note            string
+	ReceiptNo       string
 	// DisplayNo (ut-docs#1817) is the short, customer-facing order number --
 	// an ADDITIONAL identity, never a substitute for ReceiptNo above. Same
 	// pre-allocated-vs-empty convention as ReceiptNo: "" (the live checkout
@@ -1503,6 +1506,11 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 			if in.SaleType == "return" && in.OriginalSaleID != "" {
 				if err := repo.InsertSaleLink(ctx, tx, uuid.NewString(), saleID, in.OriginalSaleID, "return"); err != nil {
 					return err
+				}
+				if in.RefundAttemptID != "" {
+					if err := repo.InsertRefundAttemptTx(ctx, tx, in.OriginalSaleID, in.RefundAttemptID, saleID); err != nil {
+						return err
+					}
 				}
 			}
 

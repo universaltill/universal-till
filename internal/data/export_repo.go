@@ -20,6 +20,13 @@ type ExportSaleRow struct {
 	Total     money.Money         `json:"total"`
 	TaxLines  []ExportSaleTaxLine `json:"tax_lines"` // one per distinct tax_rate_bp on the sale
 	Payments  []ExportSalePayment `json:"payments"`  // one per payment method used
+	// NotSigned is the explicit "not signed" marker (ADR-0241 Decision 4.2,
+	// ut-docs#7874): true when the sale completed without a signature
+	// (outage, failed mode, cannot-sign, or an owner override window). It is
+	// read from the sale's own audit rows, always present on the wire, and
+	// a sale is never presented as signed when this is true. An export
+	// plugin must carry it into its file.
+	NotSigned bool `json:"not_signed"`
 }
 
 // ExportSaleTaxLine is one tax band's net/tax totals within a single sale.
@@ -303,11 +310,46 @@ ORDER BY created_at ASC, receipt_no ASC`, from, to)
 	if err != nil {
 		return nil, err
 	}
+	unsigned, err := r.exportNotSignedSales(ctx, from, to)
+	if err != nil {
+		return nil, err
+	}
 	for _, k := range keys {
 		out[k.idx].TaxLines = taxLinesBySale[k.id]
 		out[k.idx].Payments = paymentsBySale[k.id]
+		out[k.idx].NotSigned = unsigned[k.id]
 	}
 	return out, nil
+}
+
+// exportNotSignedSales returns the ids of the in-range sales that carry an
+// unsigned gap marker: unsigned_fiscal_signing / unsigned_fiscal_cannot_sign
+// (unless a historical fiscal_signing_resolved row says a pre-1.4.0 build
+// signed it later, same rule as the receipt notice) or unsigned_override.
+// One range-scoped query, same bounds as the sale query.
+func (r *POSRepo) exportNotSignedSales(ctx context.Context, from, to string) (map[string]bool, error) {
+	rows, err := r.db.QueryContext(ctx, `
+SELECT DISTINCT s.id
+FROM sales s
+JOIN audit_log a ON a.entity_type = 'sale' AND a.entity_id = s.id
+WHERE s.status = 'completed' AND s.sale_type = 'sale'
+  AND s.created_at >= ? AND s.created_at <= ?
+  AND ( a.action = 'unsigned_override'
+     OR ( a.action IN ('unsigned_fiscal_signing', 'unsigned_fiscal_cannot_sign')
+          AND NOT EXISTS (SELECT 1 FROM audit_log r WHERE r.entity_type = 'sale' AND r.entity_id = s.id AND r.action = 'fiscal_signing_resolved') ) )`, from, to)
+	if err != nil {
+		return nil, fmt.Errorf("export not-signed sales: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan not-signed sale: %w", err)
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
 }
 
 // exportSaleTaxLinesBatch returns every completed sale's tax-band breakdown

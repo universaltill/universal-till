@@ -255,6 +255,20 @@ var adminTables = []adminTable{
 	// gate already covering item_modifier_groups/options. Its three
 	// sync_admin_version triggers ship in migration 025.
 	{name: "item_modifier_group_links", pk: []string{"item_id", "group_id"}},
+	// ut-docs#7870 (ADR-0246): the shop's tag vocabulary and which item
+	// carries which tag — catalogue structure of the same shop-wide kind as
+	// the link tables around it; a replica without them would show every
+	// item untagged and its tag filter empty. tags sits before item_tags
+	// (item_tags FKs onto tags(id) and items(id), items is applied above).
+	// tags.id is derived from tag_key (tagID), so a tag removed as unused
+	// and written again arrives under the id the replica already knows and
+	// the upsert never meets the UNIQUE tag_key under another id; tag_key
+	// is still listed as unique for the FK-blocked-prune mangle, though
+	// nothing but item_tags (ON DELETE CASCADE) references a tag. Mutation
+	// is primary-only through the catalogue's requirePrimary gate. Their
+	// sync_admin_version triggers ship in migration 143.
+	{name: "tags", pk: []string{"id"}, unique: []string{"tag_key"}},
+	{name: "item_tags", pk: []string{"item_id", "tag_id"}},
 	// ADR-0094 / ut-docs#1915: which CATEGORIES offer which modifier group,
 	// so every item in the category inherits it at sale time — catalog
 	// structure of exactly the same shop-wide kind as
@@ -415,12 +429,14 @@ var nonAdminTables = map[string]string{
 	"register_devices":        "which device each register belongs to (ut-docs#7098): this till's own link table, rebuilt by enrolment on each till, never synced",
 	"notifications":           "this till's own notification centre rows (ADR-0193): local producers and the cloud notices this device pulled (ADR-0176); per-till read state, never synced",
 	"sessions":                "till-local login sessions — meaningless off the issuing till",
+	"gallery_file_state":      "which gallery picture files are on THIS till's disk (migration 141, ut-docs#7101): download and cache bookkeeping, per-till, never synced; a replica gets the files over /api/sync/assets and checks the disk",
 	"item_images":             "item photos — files don't travel over this bundle (D2 limit)",
 	"payment_attempts":        "this till's own record of one card-present payment attempt (ut-docs#6455, ADR-0198 §2.3): written before the tap, settled against the provider; till-local, so no journal, snapshot, bundle or roster — it travels in a full backup only",
 	"payment_leg_journal":     "this till's own append-only journal of every electronic payment leg (ut-docs#6653, ADR-0136 Decision 9): written before the provider is asked, closed in the sale's own transaction, read at boot to return a capture that never became a sale; till-local, so no journal, snapshot, bundle or roster — it travels in a full backup only",
 	"card_readers":            "this till's own card reader registry (ut-docs#6566): provider reader ids are device specific, so it never leaves the till — no journal, snapshot, bundle or roster; it travels in a full backup only",
 	"card_reader_credentials": "the identity of a paired phone card reader (ut-docs#6538, ADR-0198 §6.3): the SHA-256 of its bearer and the TLS pin it was approved on; a credential of THIS till's own readers, so it never leaves the till — no journal, snapshot, bundle or roster; it travels in a full backup only",
 	"setting_meta":            "the version (ver, origin, time) of each typed-registry core setting on THIS till, the base of the cloud's conditional remote edit (shop-config design, migration 118); only the main till reports it and a replica never originates a shop-wide value, so the value syncs in `settings` and its version stays till-local; it travels in a full backup only",
+	"refund_attempts":         "which refund_attempt_id already became a recorded return (ut-docs#7846): till-local dedupe, written in the return's own transaction; never synced, travels in a full backup only",
 	"refund_leg_refunds":      "what each refund sent back to each original payment leg (ut-docs#6649): till-local netting state, written after the provider approved; a sale without rows falls back to netting the method's earlier refunds, so nothing needs to leave the till",
 
 	// Migration runner's own bookkeeping (created by internal/db's migrator,
@@ -2432,6 +2448,11 @@ var ShopWideSettingPrefixes = []string{
 	// ut-docs#3707: the main till's receipts-to-replicas switch (exact key,
 	// carved out of the per-till "sync." family in perTillSetting).
 	SyncReceiptsToReplicasKey,
+	// ut-docs#7416: whether the main till wants the acting operator's PIN
+	// on /api/sync/users/apply -- the shop's security posture. It travels
+	// in the admin bundle so a promoted till keeps it; only the main till
+	// reads it.
+	"users.apply_elevation_required",
 	// Kiosk behaviour, the idle-lock policy, shop-wide report options
 	// (reports.eod_* is per-till), auto-update schedule, setup state.
 	"kiosk.", "auth.", "reports.", "update.", "setup.",

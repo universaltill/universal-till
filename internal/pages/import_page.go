@@ -1312,6 +1312,23 @@ func registerImport(mux *http.ServeMux, d *common.Deps) {
 						continue
 					}
 				}
+				// Item tags (ut-docs#7870): the file's "tags" cell, added in
+				// this same transaction. A tag that does not fit (the
+				// shop's vocabulary is full) is left out and warned about
+				// below; a database failure fails the row like any other
+				// item column.
+				var tagsSkipped []*data.TagError
+				if len(it.Tags) > 0 {
+					tagsSkipped, err = repo.AddItemTagsTx(r.Context(), tx, itemID, it.Tags)
+					if err != nil {
+						_ = tx.Rollback()
+						log.Printf("[import] add tags for %q: %v", it.Name, err)
+						rows[i].Status = T("import.status.item_failed")
+						rows[i].Failed = true
+						failed++
+						continue
+					}
+				}
 				// stockWarning/stockRecorded are decided now (inside the
 				// transaction) but only turned into row status / a published
 				// event once tx.Commit() below actually lands them — same
@@ -1488,6 +1505,9 @@ func registerImport(mux *http.ServeMux, d *common.Deps) {
 				// The parse-time issues — the same composer the Preview
 				// uses, so the two can't drift (ut-docs#4520).
 				warnings = append(warnings, parseTimeImportWarnings(T, locale, it)...)
+				for _, sk := range tagsSkipped {
+					warnings = append(warnings, tagSkippedWarning(T, locale, sk.Label, sk.Code))
+				}
 				if takeawayOnlyNoDineIn {
 					warnings = append(warnings, T("import.status.tax_takeaway_only"))
 				}
@@ -2019,10 +2039,13 @@ func writeCatalogCSV(out io.Writer, rows []data.ExportRow, decimals int) {
 	// item's net content (ut-docs#3403): a whole number and its g/ml/ea
 	// unit, both blank when the item has none — system-formatted (the
 	// unit is CHECK-constrained by migration 060), so no csvSafe either.
+	// "Tags" (ut-docs#7870): the item's tags in one cell joined by "|",
+	// which no tag can contain, so the cell reads back as the same tags.
+	// Owner-typed text, so csvSafe.
 	_ = cw.Write([]string{"Name", "SKU", "Barcode", "Price", "Category",
 		"Description", "Sold by weight", "In stock", "Active", "Tax rate", "Takeaway tax",
 		"Net quantity", "Net quantity unit", "Age restricted", "Item type",
-		"Reorder level"})
+		"Reorder level", "Tags"})
 	yn := func(b bool) string {
 		if b {
 			return "Y"
@@ -2051,7 +2074,7 @@ func writeCatalogCSV(out io.Writer, rows []data.ExportRow, decimals int) {
 			csvSafe(e.Category), csvSafe(e.Description), yn(e.IsWeighed),
 			strconv.FormatFloat(e.Stock, 'f', -1, 64), yn(e.IsActive),
 			tax, takeaway, nqValue, nqUnit, yn(e.AgeRestricted), exportItemType(e.ItemType),
-			reorder,
+			reorder, csvSafe(strings.Join(e.Tags, catalogrules.TagSeparator)),
 		})
 	}
 	cw.Flush()
@@ -2420,6 +2443,11 @@ func parseTimeImportWarnings(T func(string) string, locale string, it catimport.
 	if it.ReorderLevelIssue != "" && it.ItemType != catalogtypes.ItemTypeGiftVoucher {
 		warnings = append(warnings, translateReorderLevelIssue(T, locale, it.ReorderLevelIssue, it.ReorderLevelIssueRaw))
 	}
+	// A tag the shared rules refuse is left out; the row and its other
+	// tags still import (ut-docs#7870).
+	for _, ti := range it.TagIssues {
+		warnings = append(warnings, tagSkippedWarning(T, locale, ti.Label, data.TagErrorCode(ti.Err)))
+	}
 	return warnings
 }
 
@@ -2595,4 +2623,25 @@ func taxAutoInstallWelcomeChip(r *http.Request, d *common.Deps, welcome bool) *t
 		return nil
 	}
 	return taxAutoInstallChipView(r.Context(), d, httpx.RequestLocale(r))
+}
+
+// tagSkippedWarning is the row warning for one tag an import left out
+// (ut-docs#7870): the tag as the file wrote it, made safe to show, and why.
+// code is a data.TagCode*. The reason is the item form's own sentence, so
+// the import and the form never say different things about one rule.
+func tagSkippedWarning(T func(string) string, locale, label, code string) string {
+	var reason string
+	switch code {
+	case data.TagCodeTooMany:
+		reason = fmt.Sprintf(T("catalog.tags.limit_items"), httpx.LocalizeDigits(strconv.Itoa(catalogrules.MaxTagsPerItem), locale))
+	case data.TagCodeTooLong:
+		reason = T("catalog.tags.too_long")
+	case data.TagCodeReserved:
+		reason = T("catalog.tags.reserved")
+	case data.TagCodeVocabFull:
+		reason = T("catalog.tags.vocab_full")
+	default:
+		reason = T("catalog.tags.bad_char")
+	}
+	return fmt.Sprintf(T("import.status.tag_skipped"), catalogrules.TagLabelForDisplay(label), reason)
 }

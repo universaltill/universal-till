@@ -72,7 +72,7 @@ const (
 // s.6b; v2 was the owner-approved text of ADR-0200). A material change of
 // what is sent bumps it, which re-shows the notice before anything more is
 // sent.
-const NoticeVersion = "checkin-notice-v3"
+const NoticeVersion = "checkin-notice-v4"
 
 // NoticeVersionV2 is the previous notice. A till that showed it keeps
 // registering and sending exactly the v2 facts (no fleet blackout on update);
@@ -82,7 +82,9 @@ const NoticeVersionV2 = "checkin-notice-v2"
 
 // noticeVersionReports reports whether v is a notice version under which the
 // till may register and report at all (v2 or v3).
-func noticeVersionReports(v string) bool { return v == NoticeVersion || v == NoticeVersionV2 }
+func noticeVersionReports(v string) bool {
+	return v == NoticeVersion || v == NoticeVersionV3 || v == NoticeVersionV2
+}
 
 // DenyCountries are the shop countries a till never registers or reports for.
 // It must equal ut-cloud's default CLOUD_REFUSED_COUNTRIES (IR): a test pins
@@ -291,22 +293,30 @@ func CurrentCardStatus(ctx context.Context, kv Settings) CardStatus {
 	return cs
 }
 
-// NoticeShown reports whether the current notice version (v3) was shown on
-// this till. Only then may the shop name, till name, city and shop details
-// leave the till, in any report type (ADR-0238 d4).
+// NoticeShown reports whether v3 or v4 was shown on this till (v4 has the
+// same text as v3 plus the receipt sentence, so a v3 till keeps sending the
+// names: the v3 fallback). Only then may the shop name, till name, city and
+// shop details leave the till, in any report type (ADR-0238 d4).
+// NoticeShownCurrent is the exact-v4 test.
 func NoticeShown(ctx context.Context, kv Settings) bool {
 	get := kvGetter(ctx, kv)
-	return get(KeyNoticeShownAt) != "" && get(KeyNoticeVersion) == NoticeVersion
+	v := get(KeyNoticeVersion)
+	return get(KeyNoticeShownAt) != "" && (v == NoticeVersion || v == NoticeVersionV3)
 }
 
 // MarkNoticeShown stores that the notice was shown now (idempotent for the
 // current version: the first time is the one kept). A till moving from v2
 // keeps its v2 time under KeyNoticeShownV2At.
 func MarkNoticeShown(ctx context.Context, kv Settings, now time.Time) error {
-	if NoticeShown(ctx, kv) {
+	if NoticeShownCurrent(ctx, kv) {
 		return nil
 	}
 	get := kvGetter(ctx, kv)
+	if get(KeyNoticeVersion) == NoticeVersionV3 && get(KeyNoticeShownAt) != "" {
+		if err := kv.Set(ctx, KeyNoticeShownV3At, get(KeyNoticeShownAt)); err != nil {
+			return err
+		}
+	}
 	if get(KeyNoticeVersion) == NoticeVersionV2 && get(KeyNoticeShownAt) != "" {
 		if err := kv.Set(ctx, KeyNoticeShownV2At, get(KeyNoticeShownAt)); err != nil {
 			return err

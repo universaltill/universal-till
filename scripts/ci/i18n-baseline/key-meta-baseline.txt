@@ -121,9 +121,7 @@ barcode.symbology.INTERNAL_PLU
 barcode.symbology.UPCA
 barcode.symbology.UPCE
 basket.col.item
-basket.col.price
 basket.col.qty
-basket.col.total
 basket.count_label
 basket.customer
 basket.discount
@@ -1023,8 +1021,6 @@ issuereport.discard
 issuereport.discard_confirm
 issuereport.intro
 issuereport.logs_note
-issuereport.mic_error
-issuereport.my_reports.attached_audio
 issuereport.my_reports.attached_images
 issuereport.my_reports.attached_note
 issuereport.my_reports.attached_video
@@ -1069,17 +1065,12 @@ issuereport.status.pending_reason.joined_awaiting_credential
 issuereport.status.ready
 issuereport.status.received
 issuereport.status.sent
-issuereport.status.transcribing
 issuereport.status.unknown
 issuereport.ticket.closed_completed
 issuereport.ticket.closed_not_planned
 issuereport.ticket.open
 issuereport.title
 issuereport.view_my_reports
-issuereport.voice_label
-issuereport.voice_record
-issuereport.voice_stop
-issuereport.voice_unsupported
 items.categories.name
 items.categories.subtitle
 items.coming_soon
@@ -1804,7 +1795,6 @@ receipt.fiscal.tse.title
 receipt.fiscal.tse.transaction_number
 receipt.fiscal.unsigned_cannot_sign
 receipt.fiscal.unsigned_override
-receipt.fiscal.unsigned_signing
 receipt.legal.plugin_label
 receipt.new_customer
 receipt.paper.device.issued_at
@@ -2288,7 +2278,6 @@ settings.diagnostics.err_unreachable
 settings.diagnostics.intro
 settings.diagnostics.log_heading
 settings.diagnostics.log_intro
-settings.diagnostics.log_off
 settings.diagnostics.off
 settings.diagnostics.on_explain
 settings.diagnostics.on_since

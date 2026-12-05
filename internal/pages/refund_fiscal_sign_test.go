@@ -211,3 +211,54 @@ func TestRefundFiscalSignStart_SharesSaleIDWithFinish(t *testing.T) {
 		t.Fatalf("unexpected fiscal_sign_starts row: sale_id=%q tx_id=%q tx_revision=%d", startSaleID, startTxID, startTxRevision)
 	}
 }
+
+// Review H3 (ut-docs#7874): an unsigned REFUND raises the "needs recover" flag
+// too, so a shop that only takes refunds in an outage window still sees the
+// banner. Removing the call in the refund path fails this test.
+func TestRefundFiscalSignAsk_UnsignedRefundRaisesNeedsRecover(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	mux, dp, _ := newRefundTestDeps(t)
+	unsignedSigner(t, dp, "com.test.signer")
+	makeRecoverReachable(t, dp)
+	_, receiptNo := seedCompletedSaleForRefund(t, dp)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/refund", strings.NewReader("receipt="+receiptNo+"&qty_0=2"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("refund must complete, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if n := countAuditRows(t, dp, "unsigned_fiscal_signing"); n != 1 {
+		t.Fatalf("expected the refund declared unsigned, got %d markers", n)
+	}
+	if last, ok := fiscalStatusLast(context.Background(), dp); !ok || !last.NeedsRecover {
+		t.Fatalf("unsigned refund did not raise the needs-recover flag: %+v", last)
+	}
+}
+
+// Review N2 (ut-docs#7874): a provider-backed refund that proceeds with a
+// cannot-sign answer is declared (its own marker) but is NOT a connection
+// fault: it must not raise the outage banner / Recover prompt.
+func TestRefundFiscalSignAsk_CannotSignRefundDoesNotRaiseNeedsRecover(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	mux, dp, _ := newRefundTestDeps(t)
+	signerAnswering(t, dp, "com.test.signer", `{"status":"cannot-sign"}`)
+	makeRecoverReachable(t, dp)
+	refunds, _ := seedCannotSignCardPlugin(t, dp, nil)
+	_, receiptNo := seedCompletedSaleForRefund(t, dp)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/refund", strings.NewReader("receipt="+receiptNo+"&qty_0=2&method=demopay"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || len(refunds()) != 1 {
+		t.Fatalf("the provider-backed refund must complete once, got %d refunds=%d: %s", rec.Code, len(refunds()), rec.Body.String())
+	}
+	if n := countAuditRows(t, dp, fiscalSignGapActionCannotSign); n != 1 {
+		t.Fatalf("expected the cannot-sign marker, got %d", n)
+	}
+	if last, ok := fiscalStatusLast(context.Background(), dp); ok && last.NeedsRecover {
+		t.Fatalf("a cannot-sign refund raised the outage flag: %+v", last)
+	}
+}

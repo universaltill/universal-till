@@ -304,7 +304,7 @@ func Start(ctx context.Context, cfg *config.Config, handler http.Handler, catalo
 	// pair with a Mac/Windows main till, but lets only this machine in unless
 	// the shop allows other tills (internal/lanaccess). Gate first, so a
 	// refused peer never reaches the TLS handshake.
-	if os.Getenv("UT_LAN_GATE") == "1" {
+	if lanaccess.Gated() {
 		ln = lanaccess.Wrap(ln)
 	}
 	// Same port, TLS as well as plain HTTP (ADR-0114 §7, ut-docs#2736).

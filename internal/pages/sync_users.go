@@ -2,6 +2,7 @@ package pages
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -22,7 +23,7 @@ import (
 //
 //   - POST /api/sync/users/apply -- {op, user_id, username, display_name,
 //     role, pin_hash, active, actor_id}; op is create | set_pin |
-//     set_active | set_role. Every invariant the main till can check
+//     set_active | set_role | ensure_payee (+ actor_pin, below). Every invariant the main till can check
 //     without the plaintext PIN is re-checked here against its own state:
 //     the actor's permission for the change (authorizeUserChange in
 //     user_rules.go: the users page's rules, evaluated against the actor
@@ -40,6 +41,16 @@ import (
 //     on success, { "data": null, "error": {code, message} } with a 4xx on
 //     a refusal. For create, the main till assigns the id.
 //
+// Operator proof (ut-docs#7416, ADR-0115 §1 amendment 2026-12-04): with the
+// till setting users.apply_elevation_required on, every op but ensure_payee
+// also needs "actor_pin", the acting operator's PIN, verified here against
+// the actor's row. Refused with 403 tls_required (not over TLS: the PIN is
+// never looked at), 403 operator_proof_required (none sent), 429
+// operator_proof_locked (+ Retry-After; too many wrong PINs from this till)
+// or 403 operator_proof_invalid. With the setting off the field is ignored.
+// The PIN is only ever received over pinned TLS (additional tills send it
+// nowhere else) and is never logged, audited or stored.
+//
 // Bearer-authed via syncTill and on internal/auth/middleware.go's exempt
 // list (TestSyncPullPathsAreExempt pins it), like every /api/sync/*
 // endpoint. The PIN never travels (only its hash) and neither is ever
@@ -56,10 +67,21 @@ type syncUserApplyRequest struct {
 	PinHash     string `json:"pin_hash"`
 	Active      *bool  `json:"active"`
 	ActorID     string `json:"actor_id"`
+	// ActorPIN is the acting operator's PIN, checked only while
+	// users.apply_elevation_required is on (ut-docs#7416); never logged,
+	// audited or stored.
+	ActorPIN string `json:"actor_pin,omitempty"`
 }
 
 // syncUserRow is the answered user row -- deliberately without pin_hash;
 // has_pin says whether one is set.
+// syncPayeeAnswer is the ensure_payee answer: the payee row plus whether
+// this call created it (false = reused, nothing audited).
+type syncPayeeAnswer struct {
+	syncUserRow
+	Created bool `json:"created"`
+}
+
 type syncUserRow struct {
 	ID          string `json:"id"`
 	Username    string `json:"username"`
@@ -134,7 +156,7 @@ func registerSyncUsers(mux *http.ServeMux, d *common.Deps) {
 		in.ActorID = strings.TrimSpace(in.ActorID)
 
 		switch in.Op {
-		case "create", "set_pin", "set_active", "set_role":
+		case "create", "set_pin", "set_active", "set_role", "ensure_payee":
 		default:
 			writeSyncUserError(w, http.StatusBadRequest, "invalid_op", "unknown op")
 			return
@@ -155,6 +177,64 @@ func registerSyncUsers(mux *http.ServeMux, d *common.Deps) {
 		}
 		if !found {
 			writeSyncUserError(w, http.StatusBadRequest, "unknown_actor", "unknown actor")
+			return
+		}
+		// ut-docs#7416: operator proof. Flag off => actor_pin is never
+		// inspected (today's behaviour byte for byte). ensure_payee is a
+		// payout-label helper with no PIN step and stays ungated.
+		if in.Op != "ensure_payee" && d.UserApplyProofRequired(ctx) {
+			if !enforceOperatorProof(w, r, d, posRepo, till, actor, in) {
+				return
+			}
+		}
+		in.ActorPIN = "" // never used past this point
+		// ensure_payee (ut-docs#7310, ADR-0063 amendment 1): an additional
+		// till's payee create. Its own permission rule (worker_allocation,
+		// not user_management), re-checked on THIS till's row for the actor.
+		if in.Op == "ensure_payee" {
+			if in.DisplayName == "" {
+				writeSyncUserError(w, http.StatusBadRequest, "payee_name_invalid", "display_name required")
+				return
+			}
+			allowed, err := authorizePayeeCreate(ctx, repo, actor)
+			if err != nil {
+				logging.L().Errorf("sync users ensure_payee from %s: permission check: %v", till.Name, err)
+				writeSyncUserError(w, http.StatusInternalServerError, "server_error", "server error")
+				return
+			}
+			if !allowed {
+				logging.L().Infof("sync users: ensure_payee by %s (%s) refused as forbidden, from %s", actor.ID, actor.Role, till.Name)
+				writeSyncUserForbidden(w)
+				return
+			}
+			id, created, err := repo.EnsurePayeeFromTill(ctx, in.DisplayName, actor.ID, till.Name, time.Now().UTC().Format(time.RFC3339))
+			switch {
+			case errors.Is(err, data.ErrPayeeNameHeldByUser):
+				writeSyncUserError(w, http.StatusConflict, "payee_name_held", "a till user already has this name")
+				return
+			case errors.Is(err, data.ErrPayeeKeyHeldByLogin):
+				writeSyncUserError(w, http.StatusConflict, "payee_key_held", "a till login already holds this payee key")
+				return
+			case errors.Is(err, data.ErrPayeeNameInvalid):
+				writeSyncUserError(w, http.StatusBadRequest, "payee_name_invalid", "invalid payee name")
+				return
+			case err != nil:
+				// Never the label: ids and the till only.
+				logging.L().Errorf("sync users ensure_payee from %s by %s: %v", till.Name, actor.ID, err)
+				writeSyncUserError(w, http.StatusInternalServerError, "server_error", "server error")
+				return
+			}
+			u, found, err := repo.GetUser(ctx, id)
+			if err != nil || !found {
+				logging.L().Errorf("sync users ensure_payee from %s: read back %s: %v", till.Name, id, err)
+				writeSyncUserError(w, http.StatusInternalServerError, "server_error", "server error")
+				return
+			}
+			if created {
+				d.NudgeUserChange(ctx)
+				logging.L().Infof("sync users: payee %s created from %s (ut-docs#7310)", id, till.Name)
+			}
+			writeSyncOrdersJSON(w, http.StatusOK, syncPayeeAnswer{syncUserRow: userToSyncRow(u), Created: created}, nil)
 			return
 		}
 		if in.PinHash != "" && auth.ValidatePINHash(in.PinHash) != nil {

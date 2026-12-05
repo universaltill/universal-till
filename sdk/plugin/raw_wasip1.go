@@ -136,6 +136,9 @@ func utPaymentProviderCall(pPtr, pLen, oPtr, oLen, rPtr, rLen, dstPtr, dstCap ui
 //go:wasmimport ut device_call
 func utDeviceCall(dPtr, dLen, rPtr, rLen, dstPtr, dstCap uint32) int32
 
+//go:wasmimport ut fiscal_credential_get
+func utFiscalCredentialGet(dstPtr, dstCap uint32) int32
+
 //go:wasmimport ut tap_to_pay_request
 func utTapToPayRequest(rPtr, rLen, dstPtr, dstCap uint32) int32
 
@@ -462,6 +465,13 @@ func rawDeviceCall(device, body, dst []byte) int32 {
 	r := utDeviceCall(dp, dl, rp, rl, op, oc)
 	runtime.KeepAlive(device)
 	runtime.KeepAlive(body)
+	runtime.KeepAlive(dst)
+	return r
+}
+
+func rawFiscalCredentialGet(dst []byte) int32 {
+	dp, dc := ptr(dst)
+	r := utFiscalCredentialGet(dp, dc)
 	runtime.KeepAlive(dst)
 	return r
 }

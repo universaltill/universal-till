@@ -47,6 +47,9 @@ and subsequent migrations.
 ### 2. Catalog
 
 - `items`
+- `tags`, `item_tags` (item tags, ADR-0246, migration 143: the shop's tag
+  vocabulary, one row per `tag_key` = the case-folded label, at most 500;
+  and which item carries which tag, in attach order, at most 20 an item)
 - `item_barcodes`
 - `item_images`
 - `item_variants`
@@ -167,6 +170,18 @@ sale and `refund_attempt_id` while the first runs is refused with 409
 `refund.error.in_progress` (in-memory, ut-docs#7045). Cash and hookless
 refunds write nothing. No migration: `refund_no_return` is a reason on the
 existing `captured -> warned` move.
+
+*Committed refund attempts (ut-docs#7846, migration 142).* `refund_attempts`
+(`original_sale_id`, `refund_attempt_id`, `return_sale_id`, `created_at`;
+PRIMARY KEY on the first two) is written inside the return sale's own
+`CompleteSale` transaction when the refund form carried an attempt id, so a row
+exists exactly when that return committed (a declined, unknown or rolled-back
+attempt leaves none and may be retried). `/api/refund` looks it up under the
+sale lock, before the guard state, the leg journal, the provider and the fiscal
+signer, and refuses a hit with 409 `refund.error.already_refunded` (plus
+`X-UT-Refund-Refresh: already_refunded`, which makes the refund page reload to
+`?notice=already_refunded` and show what is left). A lookup error answers 500
+and moves nothing. Till-local like `refund_leg_refunds`: never synced.
 
 *Attention list, Retry and Resolve (ut-docs#6653 slice 3, Decision 9.6; no
 migration, every move is an INSERT in the 9.2 set).* A manager (permission
@@ -431,6 +446,19 @@ erDiagram
         boolean is_primary
     }
 
+    tags {
+        string id
+        string label
+        string tag_key
+        string created_at
+    }
+
+    item_tags {
+        string item_id
+        string tag_id
+        int    position
+    }
+
     item_images {
         string id
         string item_id
@@ -501,6 +529,8 @@ erDiagram
     categories ||--o{ categories    : "parent_of"
 
     items         ||--o{ item_barcodes    : "has_barcode"
+    items         ||--o{ item_tags        : "carries"
+    tags          ||--o{ item_tags        : "attached_as"
     items         ||--o{ item_images      : "has_image"
     items         ||--o{ item_variants    : "has_variant"
     item_variants ||--o{ variant_barcodes : "has_barcode"
@@ -1393,3 +1423,19 @@ data/plugins/
 - Unit tests: Download resume, version comparison, revocation logic
 - Integration tests: End-to-end install, update with rollback, manual import
 - Edge cases: Network interruption, signature failure, disk full, concurrent updates
+
+### Gallery pictures (ut-docs#7101, ADR-0218)
+- `item_images` (migration 119): `role` `thumbnail` (position 1, one per item,
+  `items/<id>/thumb.png`), `gallery` (positions 2.., one row per `sort_order`),
+  `variant` (one variant's pictures, `variant_id`); `alt` is the picture's alt
+  text. Partial unique indexes enforce one thumbnail per item and one row per
+  position. Extras are files `g-<n>-<sha16>.jpg` (variants
+  `v-<variant>-<n>-<sha16>.jpg`) beside `thumb.png`.
+- `gallery_file_state` (migration 141): `path` (the picture's public path, PK),
+  `sha256`, `bytes`, `state` (`pending|ready|evicted|failed`), `attempts`,
+  `last_used_at`. Download/cache bookkeeping of the extras: no trigger (it must
+  not bump `sell_screen_version`), till-local, never synced (`nonAdminTables`).
+- `items/<id>/gallery.json` (`{"v":1,"images":[{"file","alt","sha16"}],"variants":{...}}`):
+  written by the main till after a directive's rows commit. `item_images` rows
+  do not travel to a replica; the files do (`/api/sync/assets`), and the manifest
+  carries their order and alt text. Missing or invalid = the primary only.

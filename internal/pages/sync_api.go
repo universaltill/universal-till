@@ -28,6 +28,7 @@ import (
 	"github.com/universaltill/universal-till/internal/handover"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/lanaccess"
+	"github.com/universaltill/universal-till/internal/lanandroid"
 	"github.com/universaltill/universal-till/internal/lanip"
 	"github.com/universaltill/universal-till/internal/lantls"
 	"github.com/universaltill/universal-till/internal/logging"
@@ -593,6 +594,17 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 		// ut-docs#5058: a replaced main till shows no pairing code.
 		if _, replaced := tillReplaced(r, d); replaced {
 			common.LocalizedError(w, r, http.StatusConflict, "tills.pairing.error.this_till_replaced")
+			return
+		}
+		// ut-docs#7347: "Never" (this computer only) beats a pairing code:
+		// show no code and open no window. 200, not 409, so htmx swaps it
+		// (ut-docs#1499). Only where the gate exists (desktop shell): a Pi
+		// serves every peer whatever the setting says. Android has its own
+		// policy (ADR-0228).
+		if lanaccess.Gated() && !lanandroid.Enabled() && lanMode(r.Context(), d) == lanModeOff {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			fmt.Fprintf(w, `<p class="error" role="alert">%s</p>`,
+				html.EscapeString(httpx.T(httpx.ResolveLocale(w, r), "sync.error.lan_access_never")))
 			return
 		}
 		_ = r.ParseForm()

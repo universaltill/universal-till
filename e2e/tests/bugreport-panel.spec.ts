@@ -146,6 +146,48 @@ test('a typed report sends inline — success reported without navigating', asyn
   assertClean();
 });
 
+// ut-docs#7815: the optional contact-email field. Driven against the real
+// till; the prefill value depends on the worker's shop settings, so these
+// cases only assert what holds either way.
+test('contact email: field loads on open, empty is fine, an invalid address blocks inline', async ({ page }) => {
+  const assertClean = watchConsole(page);
+  // Short till screen: the panel is capped to ~210px here and scrolls (D1).
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await page.goto('/');
+  await page.getByTestId('bugreport-toggle').click();
+
+  const email = page.locator('#ir-contact-email');
+  await expect(email).toBeVisible();
+  await expect(email).toHaveAttribute('type', 'email');
+  // Opening the panel never focuses the field (no keyboard pops unasked).
+  await expect(email).not.toBeFocused();
+
+  // Invalid address: inline error, field focused, draft (note) kept, nothing sent.
+  await page.locator('#ir-note').fill('e2e: report with a bad contact email');
+  await email.fill('a@b, c@d');
+  await page.locator('#ir-save-btn').click();
+  await expect(page.locator('#ir-contact-error')).toBeVisible();
+  // toBeVisible() does not count clipping by a scroll container, and the
+  // panel is short (~210px) and scrolls: assert the message really lies
+  // inside the panel's box, i.e. the operator can see it (D1).
+  await expect.poll(async () => {
+    const er = await page.locator('#ir-contact-error').boundingBox();
+    const pb = await page.getByTestId('bugreport-panel').boundingBox();
+    if (!er || !pb) return false;
+    return er.y >= pb.y - 0.5 && er.y + er.height <= pb.y + pb.height + 0.5;
+  }).toBe(true);
+  await expect(email).toHaveAttribute('aria-invalid', 'true');
+  await expect(email).toBeFocused();
+  await expect(page.locator('#ir-note')).toHaveValue('e2e: report with a bad contact email');
+
+  // Editing clears the error; a blank field sends fine.
+  await email.fill('');
+  await expect(page.locator('#ir-contact-error')).toBeHidden();
+  await page.locator('#ir-save-btn').click();
+  await expect(page.locator('#ir-status')).toContainText('Saved');
+  assertClean();
+});
+
 test('/report-issue still works and lands with the panel already open', async ({ page }) => {
   const assertClean = watchConsole(page);
   const resp = await page.goto('/report-issue');

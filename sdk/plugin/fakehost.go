@@ -59,6 +59,11 @@ type FakeHost struct {
 	// DeviceCall answers device_call (the hardware signing device); nil →
 	// ErrDenied, as without the device:signing grant.
 	DeviceCall func(device string, body json.RawMessage) (json.RawMessage, error)
+	// FiscalCredential answers fiscal_credential_get (the cloud-account record
+	// the shop typed at the main till, ADR-0226); nil → ErrNotFound (nothing
+	// stored), Deny["fiscal_credential_get"] → ErrDenied, as without the
+	// "fiscal:credential" grant or outside the active signer.
+	FiscalCredential json.RawMessage
 	// DBExec and DBQuery stand in for the plugin's own SQLite database
 	// (db_exec / db_query; the fake has no SQL engine). They receive one
 	// statement that already passed the host's refusals (single statement,
@@ -1121,6 +1126,18 @@ func rawDeviceCall(device, body, dst []byte) int32 {
 		return hookCode(err)
 	}
 	return fill(dst, out)
+}
+
+func rawFiscalCredentialGet(dst []byte) int32 {
+	h, denied := enter("fiscal_credential_get")
+	defer h.mu.Unlock()
+	switch {
+	case denied:
+		return ErrDenied.Code
+	case h.FiscalCredential == nil:
+		return ErrNotFound.Code
+	}
+	return fill(dst, h.FiscalCredential)
 }
 
 func rawTapToPayRequest(body, dst []byte) int32 {

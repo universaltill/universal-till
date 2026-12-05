@@ -257,7 +257,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		// creates the user (and assigns its id); the answered row is
 		// mirrored locally. Any failure refuses with no local write.
 		if tillFollowsMain(r.Context(), d) {
-			u, err := userWriteThrough(r.Context(), d, repo, syncUserApplyRequest{Op: "create", Username: username, DisplayName: display, Role: role, ActorID: actorID})
+			u, err := userWriteThrough(r.Context(), d, repo, syncUserApplyRequest{Op: "create", Username: username, DisplayName: display, Role: role, ActorID: actorID, ActorPIN: elevationProofPIN(elev, r.PostFormValue("override_pin"))})
 			if err != nil {
 				respondUserSyncError(w, r, err)
 				return
@@ -358,7 +358,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		// goes to the main till, and the local row is mirrored from its
 		// answer. Any failure refuses with no local write.
 		if tillFollowsMain(r.Context(), d) {
-			if _, err := userWriteThrough(r.Context(), d, repo, syncUserApplyRequest{Op: "set_pin", UserID: target.ID, PinHash: hash, ActorID: actorID}); err != nil {
+			if _, err := userWriteThrough(r.Context(), d, repo, syncUserApplyRequest{Op: "set_pin", UserID: target.ID, PinHash: hash, ActorID: actorID, ActorPIN: elevationProofPIN(elev, r.PostFormValue("override_pin"))}); err != nil {
 				respondUserSyncError(w, r, err)
 				return
 			}
@@ -420,7 +420,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		// ADR-0115 §1: write through to the main till when this till
 		// follows one; any failure refuses with no local write.
 		if tillFollowsMain(r.Context(), d) {
-			if _, err := userWriteThrough(r.Context(), d, repo, syncUserApplyRequest{Op: "set_active", UserID: target.ID, Active: &activate, ActorID: actorID}); err != nil {
+			if _, err := userWriteThrough(r.Context(), d, repo, syncUserApplyRequest{Op: "set_active", UserID: target.ID, Active: &activate, ActorID: actorID, ActorPIN: elevationProofPIN(elev, r.PostFormValue("override_pin"))}); err != nil {
 				respondUserSyncError(w, r, err)
 				return
 			}
@@ -648,7 +648,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		// the local audit row follows. Any failure refuses with no local
 		// write.
 		if tillFollowsMain(r.Context(), d) {
-			if _, err := userWriteThrough(r.Context(), d, repo, syncUserApplyRequest{Op: "set_role", UserID: target.ID, Role: newRole, ActorID: actorID}); err != nil {
+			if _, err := userWriteThrough(r.Context(), d, repo, syncUserApplyRequest{Op: "set_role", UserID: target.ID, Role: newRole, ActorID: actorID, ActorPIN: elevationProofPIN(elev, r.PostFormValue("override_pin"))}); err != nil {
 				respondUserSyncError(w, r, err)
 				return
 			}

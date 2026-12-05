@@ -7,12 +7,14 @@
 // this covers the loads that are not boosted.
 //
 // Two stores, each for what it is good at:
-//   - sessionStorage `ut-bugreport-draft`: the small meta — {id, open, note,
+//   - sessionStorage `ut-bugreport-draft`: the small meta — {id, owner, open, note,
 //     pos}. Tab-scoped on purpose: a draft dies with the till's browser
 //     session, so yesterday's half-written report never pops open on a
-//     shared till the next morning.
+//     shared till the next morning. Operator-scoped too (ut-docs#7831):
+//     a draft is bound to the signed-in session's marker, so a lock,
+//     sign-out or operator switch starts the next person on an empty panel.
 //   - IndexedDB `ut-bugreport` / store `blobs`: the screenshots, a finished
-//     voice/screen recording, and the in-progress recording's timeslice
+//     screen recording, and the in-progress recording's timeslice
 //     chunks. Keyed `<draft id>:<kind>[:<seq>]`, so blobs from a draft that
 //     no longer exists (a previous session's) are purged on the next boot —
 //     IndexedDB is per-origin and would otherwise keep them forever.
@@ -32,8 +34,35 @@
   var STORE = 'blobs';
   var dbPromise = null;
 
+  // ut-docs#7831: the draft belongs to the signed-in OPERATOR, not to the
+  // tab. base.html stamps <body data-ut-operator> with an opaque, non-PII
+  // marker (a one-way session key; the constant "anon" when nobody is signed
+  // in or sign-in is off). A draft whose `owner` is not the current marker is
+  // another operator's (a logout, a switch, an expired session): it is
+  // dropped here, meta and blobs, so it can never be shown to the next one.
+  // Compared on every read, so it needs no hook on any logout path. A draft
+  // saved before this change has no owner and is dropped once.
+  function operator() {
+    var b = document.body;
+    return (b && b.getAttribute('data-ut-operator')) || 'anon';
+  }
   function readMeta() {
-    try { return JSON.parse(sessionStorage.getItem(META_KEY) || 'null'); } catch (e) { return null; }
+    var m = null;
+    try { m = JSON.parse(sessionStorage.getItem(META_KEY) || 'null'); } catch (e) { return null; }
+    if (m && m.owner !== operator()) {
+      dropDraft(m);
+      return null;
+    }
+    return m;
+  }
+  // Removes a foreign draft: its meta now, its IndexedDB blobs best-effort.
+  function dropDraft(m) {
+    try { sessionStorage.removeItem(META_KEY); } catch (e) { /* storage blocked: nothing was kept either */ }
+    if (m && m.id) {
+      quiet(withStore('readwrite', function (s) {
+        return s.delete(IDBKeyRange.bound(m.id + ':', m.id + ':\uffff'));
+      }));
+    }
   }
   function writeMeta(m) {
     try {
@@ -84,7 +113,7 @@
     // Ensures a draft exists and returns its meta. `open` etc. default off.
     ensure: function () {
       var m = readMeta();
-      if (!m || !m.id) { m = { id: newId(), open: false, note: '', pos: null }; writeMeta(m); }
+      if (!m || !m.id) { m = { id: newId(), owner: operator(), open: false, note: '', pos: null }; writeMeta(m); }
       return m;
     },
     set: function (patch) {

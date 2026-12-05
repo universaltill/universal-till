@@ -365,8 +365,9 @@
      AND words, never colour alone), when the cloud last answered, the
      notice, and the one switch. Managers only (the caller passes nil
      otherwise; the sidebar row is filtered the same way in
-     filterSettingsNavForRender). Rendering it is what "the notice was shown"
-     means for a till set up before the notice existed. */}}
+     filterSettingsNavForRender). Rendering it marks nothing (#7862): the
+     page's script marks the notice shown once its text is on screen
+     (POST /api/settings/privacy/notice-shown). */}}
 {{ if .registrationCard }}
 <div class="card" id="settings-privacy">
   <h2>{{ T "settings.privacy.title" }} {{ helpLink "claim" }}</h2>
@@ -380,6 +381,25 @@
     </p>
     <p class="muted" data-testid="cloud-record-last-checkin">{{ if .lastCheckin }}{{ printf (T "settings.registration.last_checkin") (datetime .lastCheckin) }}{{ else }}{{ T "settings.registration.no_checkin" }}{{ end }}</p>
     {{ template "checkin_notice.html" }}
+    {{/* ut-docs#7716: the statement-of-fact button. Never required; what the
+         notice describes happens whether or not it is pressed. Posts to the
+         same endpoint as the notice-read screen (surface settings). */}}
+    <div class="set-gap-s" data-testid="notice-read-privacy">
+      {{ if .noticeReadReceipt }}
+      <p role="status" data-testid="notice-read-done">{{ T "notice.read.done" }}</p>
+      {{ else }}
+      <p class="muted">{{ T "notice.read.effect" }}</p>
+      <p class="muted">{{ T "notice.read.receipt" }}</p>
+      <form id="notice-read-privacy-form" hx-boost="false">
+        <input type="hidden" name="checkin_version" value="checkin-notice-v4">
+        <input type="hidden" name="details_version" value="shop-details-notice-v1">
+        <input type="hidden" name="surface" value="settings">
+        <input type="hidden" name="next" value="/settings#settings-privacy">
+        <button type="button" class="btn secondary btn-touch" hx-post="/api/notice-read/confirm" hx-include="#notice-read-privacy-form" hx-target="#notice-read-msg" hx-swap="innerHTML" data-testid="notice-read-confirm">{{ T "notice.read.confirm" }}</button>
+      </form>
+      <span id="notice-read-msg" aria-live="polite"></span>
+      {{ end }}
+    </div>
     {{/* The switch posts on change, like launch-on-startup below: ON = the till
          sends (stop=0), OFF = stop=1. hx-vals reads the checkbox by id (see the
          launch-on-startup note on why not event.target). A cashier gets the
@@ -421,7 +441,7 @@
      here would render its text to a cashier's page). */}}
 {{ if .isManager }}
 <div class="card" id="settings-diagnostics">
-  <h2>{{ T "settings.diagnostics.title" }} {{ helpLink "display" }}</h2>
+  <h2>{{ T "settings.diagnostics.title" }} {{ helpLink "diagnostic-mode" }}</h2>
   {{ template "diagnostics_block.html" . }}
 </div>
 {{ end }}
@@ -2632,6 +2652,15 @@
   <form class="shop-details-form" hx-post="/api/settings/shop-details" hx-target="#shop-details-msg" hx-swap="innerHTML" data-after-request="ok not-html refresh-region; fail save-error:settings-save-error" novalidate>
     <input type="hidden" name="share_details_shown" value="1">
     {{ if .country }}<p class="muted" data-testid="shop-details-country">{{ printf (T "name_shop.country_line") .country }}</p>{{ end }}
+    {{/* ut-docs#7722 (ADR-0238 d6): hidden until shop-locate.js finds the browser able (Geolocation, secure context) and the till online; the address is always typeable. */}}
+    {{ if .locate }}
+    <div id="shop-locate" class="set-gap-s" hidden data-endpoint="/api/settings/shop-details/locate" data-testid="shop-details-locate">
+      <p class="muted" id="shop-locate-explain">{{ T "settings.shop_details.locate_explain" }}</p>
+      <button class="btn" type="button" data-locate-button aria-describedby="shop-locate-explain" data-testid="shop-details-locate-button">{{ T "settings.shop_details.locate" }}</button>
+      <p class="muted" role="status" aria-live="polite" hidden data-locate-unavailable data-testid="shop-details-locate-unavailable">{{ T "settings.shop_details.locate_unavailable" }}</p>
+    </div>
+    <script src="/public/shop-locate.js?v={{ assetv "public/shop-locate.js" }}" defer></script>
+    {{ end }}
     <label>{{ T "setup.country.city_label" }}
       <input type="text" name="city" value="{{ .city }}" maxlength="80" dir="auto" autocomplete="address-level2"
              autocapitalize="words" spellcheck="false" aria-required="true" data-testid="shop-details-city">
@@ -2658,7 +2687,7 @@
       </label>
       {{ end }}
     </div>
-    <p class="muted" aria-live="polite" data-testid="shop-details-status">{{ if .sharedSince }}{{ printf (T "settings.shop_details.status_shared") (datetime .sharedSince) }}{{ else }}{{ T .status }}{{ end }}</p>
+    <p class="muted" aria-live="polite" data-testid="shop-details-status" data-status="{{ .status }}">{{ if .statusAt }}{{ printf (T .status) (datetime .statusAt) }}{{ else }}{{ T .status }}{{ end }}</p>
     {{ if .stopped }}<p class="muted" data-testid="shop-details-stopped">{{ T "settings.shop_details.status_stopped" }}</p>{{ end }}
     <p class="muted">{{ T "settings.shop_details.remove_hint" }}</p>
     <details class="set-gap-s" open><summary>{{ T "registration.notice.v3.title" }}</summary>{{ template "checkin_notice.html" }}</details>
@@ -3312,6 +3341,48 @@
   }
 
   applyHash(false);
+
+  // ut-docs#7862 (ADR-0238 amendment 2026-12-04, legal M8): the Privacy card
+  // marks the check-in notice shown only when its text is on screen, not on
+  // every render of /settings. Observing the notice block covers every way in
+  // (deep link, hashchange, nav tap, search hit, category tile): a hidden
+  // section, the landing grid and the list-first narrow view have no box, so
+  // they never intersect. Once per page load; the server is idempotent.
+  (function () {
+    var sent = false;
+    var io = null;
+    var SEL = '#settings-privacy [data-testid="registration-notice"]';
+    function mark(el) {
+      if (sent) return;
+      sent = true;
+      var body = new URLSearchParams({ version: el.getAttribute('data-notice-version') || '' });
+      try {
+        fetch('/api/settings/privacy/notice-shown', { method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() })
+          // A 4xx (stale version, no permission) will not change on retry:
+          // stay sent. A 5xx or lost request tries again after the next htmx
+          // settle (not a tight loop while offline).
+          .then(function (res) { if (res.status >= 500) sent = false; })
+          .catch(function () { sent = false; });
+      } catch (e) { sent = false; }
+    }
+    function watch() {
+      var el = document.querySelector(SEL);
+      if (!el || sent || !('IntersectionObserver' in window)) return;
+      if (io) io.disconnect();
+      // Watch the notice's heading, not the whole block: the block can be
+      // several screens tall on a phone, and a one-pixel sliver of it at the
+      // viewport edge is not "on screen". Half the heading visible is.
+      var target = el.querySelector('h4') || el;
+      io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (e) { if (e.isIntersecting) { mark(el); io.disconnect(); } });
+      }, { threshold: 0.5 });
+      io.observe(target);
+    }
+    watch();
+    // registration-refresh swaps #settings-privacy out of band: observe the new node.
+    document.body.addEventListener('htmx:afterSettle', function () { if (!sent) watch(); });
+  })();
 
   // A same-page hash change (e.g. tapping the status bar's #registration
   // link while already on /settings) is not a reload — follow it.

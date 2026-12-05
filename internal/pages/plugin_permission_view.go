@@ -88,6 +88,11 @@ func permissionDescKey(name string) string {
 	if _, isValidation, err := plugins.ParseValidationPermission(name); isValidation && err == nil {
 		return "plugins.permissions.desc.net_validation"
 	}
+	// provider:<key>:net:<host> (ut-docs#7838): counts only while that signing
+	// provider is selected and in sandbox; it says so in words.
+	if plugins.IsProviderPermission(name) {
+		return "plugins.permissions.desc.provider_sandbox"
+	}
 	return ""
 }
 

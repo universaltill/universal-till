@@ -1403,7 +1403,7 @@ func TestBuildReceiptDoc_ResolvedSigningGapPrintsClean(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(strings.Join(doc.Meta, "\n"), "TSE unreachable") {
+	if !strings.Contains(strings.Join(doc.Meta, "\n"), "not reachable or failed") {
 		t.Fatalf("unresolved signing gap must print the outage notice, got %+v", doc.Meta)
 	}
 
@@ -1418,7 +1418,7 @@ func TestBuildReceiptDoc_ResolvedSigningGapPrintsClean(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(strings.Join(doc.Meta, "\n"), "TSE unreachable") {
+	if strings.Contains(strings.Join(doc.Meta, "\n"), "not reachable or failed") {
 		t.Fatalf("a resolved sale must reprint clean (no outage notice), got %+v", doc.Meta)
 	}
 }
@@ -1470,7 +1470,7 @@ func TestBuildReceiptDoc_CannotSignPrintsDistinctNoticeAndResolvesClean(t *testi
 		t.Fatal(err)
 	}
 	meta = strings.Join(doc.Meta, "\n")
-	if strings.Contains(meta, "could not be signed as presented") || strings.Contains(meta, "TSE unreachable") {
+	if strings.Contains(meta, "could not be signed as presented") || strings.Contains(meta, "not reachable or failed") {
 		t.Fatalf("a resolved cannot-sign sale must reprint clean (no notice), got %+v", doc.Meta)
 	}
 }
@@ -1730,5 +1730,48 @@ func TestCustomerReceiptDoc_BareEnKeepsShopOrder_5748(t *testing.T) {
 	}
 	if joined := strings.Join(doc.Meta, "\n"); !strings.Contains(joined, "11/06/2025 21:33") {
 		t.Errorf("customer en receipt on en-US shop not month-first: %+v", doc.Meta)
+	}
+}
+
+// ADR-0241 4.2 / 5.3 (ut-docs#7874): exactly ONE signing notice line per
+// unsigned sale on the ESC/POS path, whatever the cause.
+func TestBuildReceiptDoc_OneSigningNoticePerUnsignedSale(t *testing.T) {
+	_, dp := newPrintAPITestDeps(t)
+	ctx := context.Background()
+	repo := data.NewPOSRepo(dp.Db)
+	now := "2026-08-15T10:00:00Z"
+	cases := []struct {
+		receipt, sale string
+		actions       []string
+		want          int
+	}{
+		{"R101", "s-out", []string{"unsigned_fiscal_signing"}, 1},
+		{"R102", "s-cant", []string{"unsigned_fiscal_cannot_sign"}, 1},
+		{"R103", "s-ovr", []string{"unsigned_override"}, 1},
+		{"R104", "s-ovr-out", []string{"unsigned_override", "unsigned_fiscal_signing"}, 1},
+		{"R105", "s-signed", nil, 0},
+	}
+	for _, c := range cases {
+		seedReceiptSale(t, dp, c.sale, c.receipt, "sale", "", 120, 0, 0)
+		for _, a := range c.actions {
+			if err := repo.InsertAudit(ctx, nil, "", "sale", c.sale, a, map[string]any{"reason": "x"}, now, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		doc, err := buildReceiptDoc(ctx, dp, c.receipt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, m := range doc.Meta {
+			for _, key := range []string{"This receipt was not signed", "owner override", "could not be signed as presented"} {
+				if strings.Contains(m, key) {
+					n++
+				}
+			}
+		}
+		if n != c.want {
+			t.Errorf("%s: %d signing notice lines, want %d: %+v", c.receipt, n, c.want, doc.Meta)
+		}
 	}
 }

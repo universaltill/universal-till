@@ -33,7 +33,8 @@
         "filter",
         "ai",
         "notices",
-        "notifications"
+        "notifications",
+        "gallery"
       ]
     },
     "catalog": {

@@ -182,7 +182,7 @@ func TestMinimalDeviceKeysMatchGolden(t *testing.T) {
 	out := minimalDeviceReport(map[string]any{
 		"device_id": "d", "users": 1,
 		"health": map[string]any{"uptime_min": 3, "db_mb": 9},
-	}, false)
+	}, noticeV2)
 	h, _ := out["health"].(map[string]any)
 	if len(out) != 2 || len(h) != 1 || h["uptime_min"] != 3 {
 		t.Fatalf("minimal report = %v", out)

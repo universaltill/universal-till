@@ -1,0 +1,149 @@
+{{ define "content" }}
+<div class="fiscal-hw fiscal-connect">
+<div class="page-head">
+  <h1>{{ T "settings.fiscal_connect.title" }} {{ helpLink "cloud-signing-connect" }}</h1>
+</div>
+<p><a class="btn secondary" href="/ui/settings/fiscal-provider">{{ T "settings.fiscal_provider.title" }}</a></p>
+<p class="muted">{{ T "settings.fiscal_connect.intro" }}</p>
+<p class="muted">{{ T "settings.fiscal_provider.shadow_notice" }}</p>
+{{ if .satellite }}<p class="muted" role="status">{{ T "settings.fiscal_connect.satellite_readonly" }}</p>
+{{ else if not .ownerOK }}<p class="muted" role="status">{{ T "settings.fiscal_connect.owner_required" }}</p>{{ end }}
+{{ if .msgKey }}<p class="login-ok" role="status">{{ T .msgKey }}</p>{{ end }}
+{{ if .errKey }}<p class="error" role="alert" id="connect-error">{{ T .errKey }}</p>{{ end }}
+
+{{ if not .satellite }}
+<div class="card">
+  <p>{{ T "settings.fiscal_connect.disclosure" }}</p>
+</div>
+
+{{ if .unavailable }}
+<div class="card">
+  <p class="muted">{{ T "settings.fiscal_connect.unavailable" }}</p>
+</div>
+{{ else if .readOnly }}
+<div class="card">
+  <h3>{{ T "settings.fiscal_connect.account" }}</h3>
+  {{ if .stored }}
+  <p>{{ T "settings.fiscal_connect.account_id.label" }}: <span dir="ltr">{{ .accountID }}</span></p>
+  <p>{{ T "settings.fiscal_connect.environment.label" }}: {{ if eq .environment "production" }}{{ T "settings.fiscal_connect.environment.production" }}{{ else }}{{ T "settings.fiscal_connect.environment.sandbox" }}{{ end }}</p>
+  <p><span class="chip tone-ok">&#10003; {{ T "settings.fiscal_connect.token.stored" }}</span></p>
+  {{ else }}
+  <p class="muted">{{ T "settings.fiscal_connect.step.no_credential" }}</p>
+  {{ end }}
+</div>
+{{ else }}
+<form method="post" action="/api/settings/fiscal-provider/connect/save" autocomplete="off" class="card" id="connect-form">
+  <h3>{{ T "settings.fiscal_connect.account" }}</h3>
+  <label for="connect-account-id">{{ T "settings.fiscal_connect.account_id.label" }}</label>
+  <input id="connect-account-id" type="text" name="account_id" dir="ltr" value="{{ .accountID }}" minlength="36" maxlength="36" autocomplete="off" autocapitalize="none" spellcheck="false"{{ if eq .errField "account_id" }} aria-invalid="true" aria-describedby="connect-error"{{ end }}>
+
+  <label for="connect-token">{{ T "settings.fiscal_connect.token.label" }}
+    {{ if .stored }}<span class="chip tone-ok">&#10003; {{ T "settings.fiscal_connect.token.stored" }}</span>{{ end }}</label>
+  <input id="connect-token" type="password" name="access_token" dir="ltr" autocomplete="new-password" autocapitalize="none" spellcheck="false" maxlength="4096" aria-describedby="connect-token-help">
+  <p class="muted" id="connect-token-help">{{ T "settings.fiscal_connect.token.help" }}</p>
+
+  <fieldset>
+    <legend>{{ T "settings.fiscal_connect.environment.label" }}</legend>
+    {{ range .envs }}
+    <label class="connect-env"><input type="radio" name="environment" value="{{ . }}"{{ if eq . $.environment }} checked{{ end }}> {{ if eq . "production" }}{{ T "settings.fiscal_connect.environment.production" }}{{ else }}{{ T "settings.fiscal_connect.environment.sandbox" }}{{ end }}</label>
+    {{ end }}
+  </fieldset>
+
+  <label for="connect-pin">{{ T "settings.fiscal_provider.confirm.pin" }}</label>
+  <input id="connect-pin" type="password" name="owner_pin" inputmode="numeric" autocomplete="off" required>
+  <div class="connect-actions">
+    <button type="submit" class="btn primary">{{ T "settings.fiscal_connect.save" }}</button>
+    {{ if .stored }}<button type="submit" class="btn secondary" id="connect-remove" formaction="/api/settings/fiscal-provider/connect/remove" formnovalidate>{{ T "settings.fiscal_connect.remove" }}</button>{{ end }}
+  </div>
+</form>
+
+{{ if .canTest }}
+<form method="post" action="/api/settings/fiscal-provider/connect/test" class="card" id="connect-test-form">
+  <div class="connect-actions">
+    <button type="submit" class="btn secondary" id="connect-test">{{ T "settings.fiscal_connect.test" }}</button>
+  </div>
+</form>
+{{ end }}
+{{ end }}
+
+<div class="card" id="connect-result" aria-live="polite">
+  <h3>{{ T "settings.fiscal_connect.result" }}</h3>
+  {{ if .hasLast }}
+    <p>{{ if .lastOK }}&#10003; {{ T "settings.fiscal_connect.test.ok" }}{{ else }}&#9888; {{ T "settings.fiscal_connect.test.failed" }}{{ end }}</p>
+    {{ if .lastStepKey }}<p>{{ T .lastStepKey }}{{ if .lastHost }} <bdi dir="ltr">{{ .lastHost }}</bdi>{{ end }}</p>{{ end }}
+    <p class="muted">{{ T "settings.fiscal_connect.test.last" }}: {{ .lastTime }}</p>
+  {{ else }}
+    <p class="muted">{{ T "settings.fiscal_connect.test.never" }}</p>
+  {{ end }}
+  {{/* The recovery result stands on its own: it may be the first record ever
+       written (no test pressed), so it is not tied to a test result. */}}
+  {{ if eq .recover "ok" }}<p class="login-ok">&#10003; {{ T "settings.fiscal_connect.recover.ok" }}</p>
+  {{ else if eq .recover "failed" }}<p class="error" role="alert">&#9888; {{ T "settings.fiscal_connect.recover.failed" }}</p>
+  {{ if .recoverStepKey }}<p>{{ T .recoverStepKey }}</p>{{ end }}{{ end }}
+</div>
+
+{{ if and .failedMode (not .readOnly) (not .unavailable) }}
+<form method="post" action="/api/settings/fiscal-provider/connect/recover" class="card" id="connect-recover-form">
+  <h3>{{ T "settings.fiscal_connect.recover" }}</h3>
+  <p class="connect-warning">&#9888; {{ T "settings.fiscal_connect.failed_mode" }}</p>
+  <label for="connect-recover-pin">{{ T "settings.fiscal_provider.confirm.pin" }}</label>
+  <input id="connect-recover-pin" type="password" name="owner_pin" inputmode="numeric" autocomplete="off" required>
+  <div class="connect-actions">
+    <button type="submit" class="btn secondary" id="connect-recover">{{ T "settings.fiscal_connect.recover" }}</button>
+  </div>
+</form>
+{{ end }}
+{{ end }}
+</div>
+
+<script>
+(function () {
+  var T = {
+    running: "{{ T "settings.fiscal_connect.test.running" }}",
+    removeBody: "{{ T "settings.fiscal_connect.remove.confirm_body" }}",
+    removeOk: "{{ T "settings.fiscal_connect.remove.confirm_ok" }}",
+    removeDismiss: "{{ T "settings.fiscal_connect.remove.confirm_dismiss" }}",
+    recoverBody: "{{ T "settings.fiscal_connect.recover.confirm_body" }}",
+    recoverOk: "{{ T "settings.fiscal_connect.recover.confirm_ok" }}",
+    recoverDismiss: "{{ T "settings.fiscal_connect.recover.confirm_dismiss" }}"
+  };
+  // Enter in a text field moves on; Save is only ever the button (no PIN-less post).
+  var form = document.getElementById('connect-form');
+  if (form) {
+    form.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter' || e.target.tagName !== 'INPUT' || e.target.type === 'radio') return;
+      e.preventDefault();
+      var f = Array.prototype.slice.call(form.querySelectorAll('input:not([type=hidden])'));
+      var i = f.indexOf(e.target);
+      if (i >= 0 && i + 1 < f.length) f[i + 1].focus();
+    });
+  }
+  // Ask first (UT.confirm, never a native dialog); the PIN must be typed before.
+  function askThenSubmit(btn, body, ok, dismiss, pinInput) {
+    if (!btn) return;
+    btn.addEventListener('click', function (e) {
+      e.preventDefault();
+      if (!pinInput.value) { pinInput.focus(); pinInput.reportValidity(); return; }
+      if (!window.UT || typeof window.UT.confirm !== 'function') return;
+      window.UT.confirm(body, { opener: btn, ok: ok, dismiss: dismiss }).then(function (yes) {
+        if (yes === true) btn.form.requestSubmit(btn);
+      });
+    });
+  }
+  askThenSubmit(document.getElementById('connect-remove'), T.removeBody, T.removeOk, T.removeDismiss, document.getElementById('connect-pin'));
+  askThenSubmit(document.getElementById('connect-recover'), T.recoverBody, T.recoverOk, T.recoverDismiss, document.getElementById('connect-recover-pin'));
+  // Test: busy while it runs, a second press is ignored.
+  var testForm = document.getElementById('connect-test-form');
+  if (testForm) {
+    testForm.addEventListener('submit', function (e) {
+      var b = document.getElementById('connect-test');
+      if (b.getAttribute('aria-busy') === 'true') { e.preventDefault(); return; }
+      b.setAttribute('aria-busy', 'true');
+      var r = document.getElementById('connect-result');
+      if (r) r.insertAdjacentHTML('beforeend', '<p class="muted"></p>');
+      if (r) r.lastChild.textContent = T.running;
+    });
+  }
+})();
+</script>
+{{ end }}

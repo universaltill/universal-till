@@ -5,11 +5,13 @@ import (
 
 	"github.com/universaltill/universal-till/internal/data"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/enroll"
 )
 
@@ -103,8 +105,116 @@ func TestSettingsCloudRecordCardIsStatusOnlyWithNotice(t *testing.T) {
 			t.Error("the Privacy card carries an opt-in checkbox")
 		}
 	}
-	if !enroll.NoticeShown(t.Context(), d.Settings) {
-		t.Error("showing the Privacy card did not store that the notice was shown")
+	if enroll.NoticeShown(t.Context(), d.Settings) {
+		t.Error("a render of /settings must not mark the notice shown; only the on-screen POST does (#7862)")
+	}
+}
+
+// ut-docs#7862: neither a full page render nor the registration-refresh
+// re-render (an HX-Request GET /settings) marks the notice shown.
+func TestSettingsRegistrationRefreshDoesNotMarkNoticeShown_7862(t *testing.T) {
+	mux, _, d := newFullAuthDeps(t)
+	req := httptest.NewRequest(http.MethodGet, "/settings", nil)
+	req.Header.Set("HX-Request", "true")
+	req = auth.WithUser(req, mgrUser)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("refresh GET /settings = %d", rec.Code)
+	}
+	if enroll.NoticeShown(t.Context(), d.Settings) {
+		t.Error("the registration-refresh re-render marked the notice shown")
+	}
+	if v := settingVal(t, d, enroll.KeyNoticeShownAt); v != "" {
+		t.Errorf("notice_shown_at = %q after a render, want empty", v)
+	}
+}
+
+func TestPrivacyNoticeShownMarksForAManager_7862(t *testing.T) {
+	mux, _, d := newFullAuthDeps(t)
+	form := url.Values{"version": {enroll.NoticeVersion}}
+	rec := postForm(mux, "/api/settings/privacy/notice-shown", form, &mgrUser)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("manager POST = %d body=%s, want 204", rec.Code, rec.Body.String())
+	}
+	if !enroll.NoticeShownCurrent(t.Context(), d.Settings) {
+		t.Fatal("notice not marked shown")
+	}
+	if v := settingVal(t, d, enroll.KeyNoticeVersion); v != enroll.NoticeVersion {
+		t.Errorf("notice version = %q, want %q", v, enroll.NoticeVersion)
+	}
+	first := settingVal(t, d, enroll.KeyNoticeShownAt)
+	if first == "" {
+		t.Fatal("notice_shown_at empty")
+	}
+	if rec := postForm(mux, "/api/settings/privacy/notice-shown", form, &mgrUser); rec.Code != http.StatusNoContent {
+		t.Fatalf("second POST = %d, want 204", rec.Code)
+	}
+	if again := settingVal(t, d, enroll.KeyNoticeShownAt); again != first {
+		t.Errorf("notice_shown_at changed %q -> %q; marking must be idempotent", first, again)
+	}
+}
+
+func TestPrivacyNoticeShownRefusesACashier_7862(t *testing.T) {
+	mux, _, d := newFullAuthDeps(t)
+	rec := postForm(mux, "/api/settings/privacy/notice-shown", url.Values{"version": {enroll.NoticeVersion}}, &cashUser)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("cashier POST = %d, want 403", rec.Code)
+	}
+	if strings.Contains(rec.Body.String(), "elevation-dialog") {
+		t.Error("a PIN prompt was offered for a notice mark")
+	}
+	if enroll.NoticeShown(t.Context(), d.Settings) {
+		t.Error("a cashier marked the notice shown")
+	}
+}
+
+func TestPrivacyNoticeShownRefusesCrossSiteAndStaleVersion_7862(t *testing.T) {
+	cases := []struct {
+		name    string
+		version string
+		headers map[string]string
+		want    int
+	}{
+		{"cross-site fetch metadata", enroll.NoticeVersion, map[string]string{"Sec-Fetch-Site": "cross-site"}, http.StatusForbidden},
+		{"foreign origin", enroll.NoticeVersion, map[string]string{"Origin": "http://evil.example"}, http.StatusForbidden},
+		{"missing version", "", nil, http.StatusBadRequest},
+		{"stale version", "checkin-notice-v3", nil, http.StatusBadRequest},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			mux, _, d := newFullAuthDeps(t)
+			form := url.Values{}
+			if c.version != "" {
+				form.Set("version", c.version)
+			}
+			req := httptest.NewRequest(http.MethodPost, "/api/settings/privacy/notice-shown", strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			for k, v := range c.headers {
+				req.Header.Set(k, v)
+			}
+			req = auth.WithUser(req, mgrUser)
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			if rec.Code != c.want {
+				t.Fatalf("code = %d, want %d", rec.Code, c.want)
+			}
+			if enroll.NoticeShown(t.Context(), d.Settings) {
+				t.Error("a refused request marked the notice shown")
+			}
+		})
+	}
+}
+
+// Template pin: the page, not the render, reports the notice as shown, and
+// only for the Privacy card's own notice block.
+func TestPrivacyCardObservesItsOwnNotice_7862(t *testing.T) {
+	mux, _, _ := newFullAuthDeps(t)
+	body := getAs(mux, "/settings", &mgrUser).Body.String()
+	for _, want := range []string{"/api/settings/privacy/notice-shown", "IntersectionObserver", `#settings-privacy [data-testid="registration-notice"]`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("Settings lacks %q", want)
+		}
 	}
 }
 

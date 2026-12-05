@@ -156,12 +156,22 @@ func writeDemoRefusal(w http.ResponseWriter, r *http.Request, status int) {
 // demoDeniedRoutes are refused in the demo whatever the allow-list says
 // (ADR-0113 §1.5). Exact mux patterns, grouped by why.
 var demoDeniedRoutes = map[string]bool{
+	// ut-docs#7101: the picture viewer's cache refill talks to the cloud
+	// asset host; a demo till never reports or syncs.
+	"POST /ui/item-gallery/fetch": true,
 	// ut-docs#7720 (ADR-0238): the shop's contact details (a name, phone,
 	// email, address) are personal data a visitor must not type into a public
 	// demo till, whose card would also tell them "we keep these in our cloud"
 	// although a demo till never reports. The reminder is never shown in the
 	// demo (shopDetailsReminderDue), so its dismissal is not needed either.
-	"POST /api/settings/shop-details":                  true,
+	"POST /api/settings/shop-details": true,
+	// ut-docs#7716: the notice-read screen. A public demo till never reports
+	// and never asks; its tick and receipt would store a visitor's choice.
+	"GET /notice-read":                                 true,
+	"POST /api/notice-read/confirm":                    true,
+	"POST /api/notice-read/later":                      true,
+	"POST /api/notice-read/sharing":                    true,
+	"POST /api/settings/shop-details/locate":           true, // ut-docs#7722: a position would leave a demo till
 	"POST /api/settings/shop-details/dismiss-reminder": true,
 	// ut-docs#2758: a staff sign-out policy switch, not part of the try-it demo.
 	"POST /api/settings/user-change-nudge": true,
@@ -445,6 +455,7 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/cloud/move/{id}":                 true,
 	"POST /api/enrol/terms":                     true, // ut-docs#4792: a demo till never contacts the cloud
 	"POST /api/settings/registration-stop":      true, // ADR-0200: a demo till never registers or reports
+	"POST /api/settings/privacy/notice-shown":   true, // ADR-0200: a demo till never registers or reports
 	"POST /api/settings/telemetry":              true,
 	"POST /api/settings/cloud-staff-breakdown":  true, // ut-docs#2557
 	"POST /api/setup/join":                      true,
@@ -567,24 +578,31 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/fiscal-register/{id}/decommission":      true,
 	// ADR-0226 / ADR-0229 (ut-docs#7349): the hardware signing card, provider
 	// choice and wizard: never in the demo.
-	"POST /api/dev/tse-sim/{action}":            true, // dev build only (tsesim)
-	"GET /ui/settings/fiscal-provider":          true,
-	"POST /api/settings/fiscal-provider":        true,
-	"GET /ui/fiscal/device":                     true,
-	"POST /api/fiscal/device/check":             true,
-	"GET /ui/fiscal/device/setup":               true,
-	"POST /api/fiscal/device/setup/start":       true,
-	"POST /api/fiscal/device/setup/pin":         true,
-	"POST /api/fiscal/device/setup/confirm":     true,
-	"POST /api/fiscal/device/setup/cancel":      true,
-	"POST /api/fiscal/device/setup/resume":      true,
-	"GET /ui/fiscal/device/unblock":             true,
-	"POST /api/fiscal/device/unblock":           true,
-	"GET /ui/fiscal/device/export":              true,
-	"POST /api/fiscal/device/export":            true,
-	"GET /api/fiscal/device/export/{name}":      true,
-	"POST /api/fiscal/signing-override":         true,
-	"POST /api/settings/retry-tse-provisioning": true,
+	"POST /api/dev/tse-sim/{action}":     true, // dev build only (tsesim)
+	"GET /ui/settings/fiscal-provider":   true,
+	"POST /api/settings/fiscal-provider": true,
+	// ADR-0226 amendment 2026-12-03 (ut-docs#7296): the cloud signing connect
+	// screen holds an account token: never in the demo.
+	"GET /ui/settings/fiscal-provider/connect":           true,
+	"POST /api/settings/fiscal-provider/connect/save":    true,
+	"POST /api/settings/fiscal-provider/connect/remove":  true,
+	"POST /api/settings/fiscal-provider/connect/test":    true,
+	"POST /api/settings/fiscal-provider/connect/recover": true,
+	"GET /ui/fiscal/device":                              true,
+	"POST /api/fiscal/device/check":                      true,
+	"GET /ui/fiscal/device/setup":                        true,
+	"POST /api/fiscal/device/setup/start":                true,
+	"POST /api/fiscal/device/setup/pin":                  true,
+	"POST /api/fiscal/device/setup/confirm":              true,
+	"POST /api/fiscal/device/setup/cancel":               true,
+	"POST /api/fiscal/device/setup/resume":               true,
+	"GET /ui/fiscal/device/unblock":                      true,
+	"POST /api/fiscal/device/unblock":                    true,
+	"GET /ui/fiscal/device/export":                       true,
+	"POST /api/fiscal/device/export":                     true,
+	"GET /api/fiscal/device/export/{name}":               true,
+	"POST /api/fiscal/signing-override":                  true,
+	"POST /api/settings/retry-tse-provisioning":          true,
 	// Bluetooth device pairing.
 	"GET /api/bluetooth-devices":         true,
 	"GET /bluetooth-devices":             true,
@@ -627,6 +645,9 @@ var demoAllowedRoutes = map[string]bool{
 	// Static assets, health, theme and icons.
 	"/healthz": true,
 	"/public/": true,
+	// ut-docs#7101: viewing an item's pictures is read-only.
+	"GET /ui/item-gallery":                           true,
+	"GET /ui/item-gallery/slide":                     true,
 	"GET /plugin-icons/{plugin}/{version}/{file...}": true,
 	"GET /plugin-fonts/bundle-fonts.css":             true,
 	"GET /plugin-fonts/{plugin}/{version}/{file}":    true,
@@ -691,7 +712,13 @@ var demoAllowedRoutes = map[string]bool{
 	"POST /open-orders/counter/open":    true,
 	// Status chips every page loads (local reads only; denying them would
 	// stamp the demo message into the nav).
-	"GET /ui/bugreport-chip":       true,
+	"GET /ui/bugreport-chip": true,
+	// ut-docs#7815: the bug-report panel's contact-email field. A local read
+	// of the shop email (demo data only). Allowed rather than denied: a denied
+	// HX GET answers a text/html 403 that app.js force-swaps, which would
+	// stamp the demo message into #ir-contact in the panel. Sending a report
+	// stays denied (POST /api/issue-reports), so the field is inert.
+	"GET /ui/bugreport-contact":    true,
 	"GET /ui/cloud-auth-chip":      true,
 	"GET /ui/cloud-sync-chip":      true, // ut-docs#6977: local read, empty on a demo till
 	"GET /ui/delivery/strip":       true, // ut-docs#7486: local read, empty on a demo till (no delivery orders)
@@ -715,6 +742,7 @@ var demoAllowedRoutes = map[string]bool{
 	"GET /ui/pairing-notice":               true,
 	"GET /ui/shop-name-notice":             true, // ut-docs#3114
 	"GET /ui/shop-details-notice":          true, // ut-docs#7720
+	"GET /ui/notice-read-banner":           true, // ut-docs#7716: answers empty in the demo (never asks)
 	"GET /ui/replaced-banner":              true, // ut-docs#5058: read-only banner, empty unless replaced
 	"GET /ui/move-approval-notice":         true, // ut-docs#5127: read-only banner, empty unless a move waits
 	"GET /ui/plugin-buttons":               true,
@@ -760,6 +788,7 @@ var demoAllowedRoutes = map[string]bool{
 	"/ui/inventory/stock-table":                     true,
 	"GET /api/catalog/barcode-backfill":             true,
 	"GET /api/catalog/sku-backfill":                 true,
+	"GET /api/catalog/tags":                         true, // ut-docs#7870: a read of the till's own tag list
 	"GET /api/catalog/export":                       true,
 	"GET /api/catalog/item-variants":                true,
 	"GET /api/catalog/item/icon-state":              true,

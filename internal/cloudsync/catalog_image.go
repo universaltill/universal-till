@@ -336,3 +336,21 @@ func ServedImageSHA256(publicPath string) string {
 	servedImageCache.Store(file, servedImageEntry{size: fi.Size(), mod: fi.ModTime(), sum: sum})
 	return sum
 }
+
+// FetchGalleryImage downloads one catalogue image by its SHA-256 for the
+// till's background gallery fetcher (ut-docs#7101): the same route,
+// credential, size cap and checksum as a directive's own fetch.
+func FetchGalleryImage(ctx context.Context, cfg *config.Config, sum string) ([]byte, error) {
+	// A till with no cloud link has nothing to wait for but a link, not a
+	// picture that went wrong: report it like an unreachable cloud so the
+	// chip says "waiting for connection" and no attempt is counted.
+	if !enroll.CredentialsComplete(enroll.Effective(cfg).Marketplace) {
+		return nil, fmt.Errorf("%w (this till is not connected to the cloud)", errImageFetchUnreachable)
+	}
+	return fetchCatalogImage(ctx, cfg, sum)
+}
+
+// IsImageUnreachable reports a transport-level fetch failure (no network, a
+// stalled cloud) as opposed to an answer from the cloud: the background
+// fetcher waits instead of counting an attempt.
+func IsImageUnreachable(err error) bool { return errors.Is(err, errImageFetchUnreachable) }

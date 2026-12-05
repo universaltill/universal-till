@@ -16,6 +16,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/diagnostics"
 	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/plugins"
 	"github.com/universaltill/universal-till/internal/pos"
@@ -882,5 +883,29 @@ func TestMergeTakeawayOverridesEmitsTaxProvenance(t *testing.T) {
 	evs := ringEventsOfType(t, "tax_provenance")
 	if len(evs) != 1 || evs[0]["tax_code_id"] != "tax_std" || evs[0]["from"] != diagnostics.ProvenanceCatalogSuggestion || evs[0]["to"] != diagnostics.ProvenanceActiveOverride {
 		t.Fatalf("events = %v", evs)
+	}
+}
+
+// A till with no log file (Android/iOS) must not show a dead end: the card
+// renders the recent-events ring with a Copy button, and the ring holds no
+// message text (only level, component and a short problem type).
+func TestSettingsPage_NoLogFileShowsRecentEventsNotADeadEnd(t *testing.T) {
+	mux, _ := newDiagnosticsDeps(t, "http://127.0.0.1:1")
+	logging.DetachFile()
+	logging.ResetRing()
+	logging.L().Warnf("cloudsync: push for Flat White 3.20 failed: timeout")
+	html := getAs(mux, "/settings", &mgrUser).Body.String()
+	for _, want := range []string{`data-testid="diagnostics-ring"`, `data-testid="diagnostics-copy-ring"`, "WARN cloudsync timeout"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("card lacks %q", want)
+		}
+	}
+	if strings.Contains(html, "Flat White") || strings.Contains(html, "3.20") {
+		t.Error("recent events leak message text")
+	}
+	logging.ResetRing()
+	html = getAs(mux, "/settings", &mgrUser).Body.String()
+	if !strings.Contains(html, `data-testid="diagnostics-ring-empty"`) {
+		t.Error("empty ring shows no explanation")
 	}
 }
