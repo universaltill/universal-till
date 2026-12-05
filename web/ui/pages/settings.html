@@ -3359,18 +3359,25 @@
       try {
         fetch('/api/settings/privacy/notice-shown', { method: 'POST', credentials: 'same-origin',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() })
-          .then(function (res) { if (!res.ok) sent = false; })
-          .catch(function () { sent = false; }); // a lost request may try again on the next sighting
+          // A 4xx (stale version, no permission) will not change on retry:
+          // stay sent. A 5xx or lost request tries again after the next htmx
+          // settle (not a tight loop while offline).
+          .then(function (res) { if (res.status >= 500) sent = false; })
+          .catch(function () { sent = false; });
       } catch (e) { sent = false; }
     }
     function watch() {
       var el = document.querySelector(SEL);
       if (!el || sent || !('IntersectionObserver' in window)) return;
       if (io) io.disconnect();
+      // Watch the notice's heading, not the whole block: the block can be
+      // several screens tall on a phone, and a one-pixel sliver of it at the
+      // viewport edge is not "on screen". Half the heading visible is.
+      var target = el.querySelector('h4') || el;
       io = new IntersectionObserver(function (entries) {
-        entries.forEach(function (e) { if (e.isIntersecting) { mark(e.target); io.disconnect(); } });
-      });
-      io.observe(el);
+        entries.forEach(function (e) { if (e.isIntersecting) { mark(el); io.disconnect(); } });
+      }, { threshold: 0.5 });
+      io.observe(target);
     }
     watch();
     // registration-refresh swaps #settings-privacy out of band: observe the new node.

@@ -57,7 +57,7 @@
       "tr": "992123d36e434056277c803997866daac7304a1bcaeb84a496e354faaa3fcff9"
     },
     "claim": {
-      "en": "65fbd1ea07d69f44ea51dde3bf9ad4b1bea96a376cf102bdce7d6369d260e6e1",
+      "en": "25c3a9e43455523f3fb3f80e4a9889d0dc6074ecad2218ce6022834b3b46c076",
       "fa": "1e5f2405e342747468f46399562da85c84e7fbeafa43cf11d4c3c0f6c0bfa041",
       "ar": "65c9357fbc4c6463e0ac73fd7c6446f9a3b2110d00594adf66dcbfdf7361d554",
       "tr": "1c48b1ccc64dc47d5517bfb60c1b220a82b5c0e20b768f3b1a0507792e0bfd98"
@@ -501,7 +501,7 @@
       "sha256": "d0da3fd569b7b60ccbeac49fd01f9da70b1cdcd481008aab0b3ec66aadd03962"
     },
     "internal/pages/demo_mode.go": {
-      "sha256": "1924aa0f97ecb613e2f41c97070158bea3a4ed0cb5f11bdfd5160254dd0994b4"
+      "sha256": "1c930674c5c3bbda8f8b24e4722c975909bae76b95ca150c4c6bbcb6173f2d9f"
     },
     "internal/pages/designer_page.go": {
       "sha256": "3275d2a44c5109d9991216de00ecf8f9a28b99482bb6c8ab756183f90e834b2a"
@@ -831,7 +831,7 @@
       "sha256": "8fc63aa9acc57b167c81f053448fe13c4a6a8be95f0559d8d8902f973300e07f"
     },
     "internal/pages/settings_page.go": {
-      "sha256": "d4fb7609c03cd379bed8f9c0d7fd3d0139c3b54b8b3da33fe9ec28eceeaa0fd7"
+      "sha256": "ae5ccaa190e5ab885a88289609a4d445f9417bc5c6beca3fe053dadcbc4e4ea0"
     },
     "internal/pages/settings_shopwide_lock.go": {
       "sha256": "960b96e573b0bc2a1b1e13a999641161b2fab3e68398445e3a921fcb8f1a3e86"
@@ -1992,7 +1992,7 @@
       "sha256": "201f47fb9135eb173ce6aee03e1d7e3ca13283cacc471b926c0a24a2a6db3575"
     },
     "web/ui/pages/settings.html": {
-      "sha256": "2843c6cd93fe9a5bf59ba9eafe3c4f76d94854b351dcc2de0b860af4274b7009"
+      "sha256": "72cd4ecbc4b6cc14538cfc90563aeb526df9eb2f1c33d63ab7f80a28393e8427"
     },
     "web/ui/pages/setup.html": {
       "sha256": "b1d67ff773f6c65cf2c83ab93778dc85d68ab5a6a6777901ebde795a8cf73100"
@@ -2091,7 +2091,7 @@
       "sha256": "1368c81af793162a852e2fb9afda8b333e6c8498bafb837b1d5686a8b76107d7"
     },
     "web/ui/partials/checkin_notice.html": {
-      "sha256": "ae59fc2cbd32e77f3da2e35873cc1729d8cb27a60a6b04c221f610547fc196ec"
+      "sha256": "82706dd2589d0b4fbc49c1d3946cd5be8bb28dfb14d47345204a7d534b23f96d"
     },
     "web/ui/partials/cloud_auth_chip.html": {
       "sha256": "ad57fa21171b74a1d015d395ad52a305eca01f6b3e8ebea0d1dc2b612938421b"
