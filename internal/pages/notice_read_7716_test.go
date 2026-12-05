@@ -64,7 +64,7 @@ func TestNoticeReadPage_CashierRefusedManagerSeesTheNinePartsAndItMarksShown(t *
 	body := html.UnescapeString(rec.Body.String())
 	en := readEN(t)
 	for _, k := range []string{"notice.read.title", "notice.read.lead", "notice.read.sent_heading", "notice.read.sent", "notice.read.why_heading",
-		"notice.read.why", "notice.read.never_heading", "notice.read.never", "notice.read.stop_heading", "notice.read.stop",
+		"notice.read.why", "notice.read.never_heading", "notice.read.never", "notice.read.stop_heading", "notice.read.stop_v2",
 		"notice.read.choice_heading", "notice.read.full_heading", "notice.read.effect", "notice.read.receipt", "notice.read.confirm",
 		"notice.read.later", "notice.read.later_hint", "notice.read.no_details", "notice.read.edit_details",
 		"registration.notice.v4.receipt", "registration.notice.v3.controller", "registration.notice.v3.body",
@@ -533,7 +533,7 @@ func TestWizardTemplate_Step7HasNoticeNoTickNoLaterButton(t *testing.T) {
 		t.Fatal("cannot find step 7 in setup.html")
 	}
 	step := s[start:end]
-	for _, want := range []string{"registration.notice.v4.receipt", "notice.read.receipt_setup", "notice.read.effect", "notice.read.sent_wizard", "notice.read.stop_wizard", `data-testid="notice-read-toggle"`, `type="button"`} {
+	for _, want := range []string{"registration.notice.v4.receipt", "notice.read.receipt_setup", "notice.read.effect", "notice.read.sent_wizard", "notice.read.stop_wizard_v2", `data-testid="notice-read-toggle"`, `type="button"`} {
 		if !strings.Contains(step, want) {
 			t.Errorf("step 7 lacks %s", want)
 		}
@@ -578,9 +578,12 @@ func TestEveryTemplateWithTheV3BodyHasTheV4Sentence(t *testing.T) {
 // wording; this fails when one side is edited (for example by #2883).
 func TestStopWordingParity(t *testing.T) {
 	en := readEN(t)
-	screen, hint := en["notice.read.stop"], en["registration.notice.v3.stop_hint"]
+	screen, hint := en["notice.read.stop_v2"], en["registration.notice.v4.stop_hint"]
 	for _, must := range []string{
-		"Send usage facts", "Settings > Privacy", "support@universaltill.com", "we will delete it",
+		"Send usage facts", "Settings > Privacy",
+		// ut-docs#7740 round 2 (legal 2026-12-05): the stop asks for deletion, the email route stays.
+		"also asks us to delete your shop name, till name and city from our cloud",
+		"email support@universaltill.com and we will delete it",
 	} {
 		if !strings.Contains(screen, must) || !strings.Contains(hint, must) {
 			t.Errorf("stop wording %q missing on one side (screen=%v hint=%v)", must, strings.Contains(screen, must), strings.Contains(hint, must))

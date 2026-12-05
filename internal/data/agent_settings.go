@@ -134,6 +134,9 @@ var AgentSettings = withNoticeRead([]AgentSetting{
 		LabelKey: "settings.registration.send_usage_facts", HintKey: "settings.registration.stop_help",
 		Kind: AgentSettingBool, On: "true", Off: "false",
 		Type: SettingTypeBool, Tier: SettingTierSensitive}, // cloud usage facts: a destination decision, shop-wide (ADR-0200 decision 6)
+	{Key: "registration.stopped_at", Region: "settings-privacy",
+		LabelKey: "settings.registration.send_usage_facts", Kind: AgentSettingText,
+		Type: SettingTypeText, Tier: SettingTierNever}, // stamp written with registration.stopped: delivery bookkeeping, not a choice (ut-docs#7740)
 	{Key: "update.auto_enabled", Region: "settings-update",
 		LabelKey: "settings.update.auto_enable", Kind: AgentSettingBool, On: "true", Off: "false", // no value: unset means ON on a main till, which only the screen's own reader knows
 		Type: SettingTypeBool, Tier: SettingTierSensitive}, // changes what code the till runs

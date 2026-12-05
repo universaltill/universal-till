@@ -1,6 +1,9 @@
 package pages
 
 import (
+	"time"
+
+	"github.com/universaltill/universal-till/internal/data"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -298,5 +301,116 @@ func TestRegistrationStopRefusesAMissingOrGarbledStop(t *testing.T) {
 				t.Errorf("stopped=%v form=%v: a refused request wrote an audit row", startStopped, form)
 			}
 		}
+	}
+}
+
+// ut-docs#7740: switching off stamps the stop (shop-wide) and requests a
+// check-in so the cloud learns the shop's objection now; the response is the
+// same as before and never waits on the network.
+func TestRegistrationStop_WritesStampAndKicksCheckin(t *testing.T) {
+	windows := recordWindows(t)
+	mux, _, d := newFullAuthDeps(t)
+	d.CloudSyncNow = make(chan struct{}, 1)
+	rec := postForm(mux, "/api/settings/registration-stop", url.Values{"stop": {"1"}}, &mgrUser)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("stop: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	stamp := settingVal(t, d, enroll.KeyStoppedAt)
+	if _, err := time.Parse(time.RFC3339, stamp); err != nil {
+		t.Fatalf("registration.stopped_at = %q, want an RFC 3339 stamp", stamp)
+	}
+	if !strings.Contains(stamp, ".") {
+		t.Errorf("registration.stopped_at = %q, want sub-second resolution (L2a)", stamp)
+	}
+	if !enroll.StopReportPending(t.Context(), d.Settings) {
+		t.Error("a fresh stop is not pending")
+	}
+	if !kicked(d.CloudSyncNow) {
+		t.Error("stop did not kick a check-in")
+	}
+	if w := windows(); len(w) != 1 {
+		t.Errorf("operator windows opened = %v, want 1", w)
+	}
+}
+
+func TestRegistrationResume_ClearsStamp(t *testing.T) {
+	mux, _, d := newFullAuthDeps(t)
+	_ = postForm(mux, "/api/settings/registration-stop", url.Values{"stop": {"1"}}, &mgrUser)
+	_ = d.Settings.Set(t.Context(), enroll.KeyLastStopAck, "acked:"+settingVal(t, d, enroll.KeyStoppedAt))
+	if rec := postForm(mux, "/api/settings/registration-stop", url.Values{"stop": {"0"}}, &mgrUser); rec.Code != http.StatusNoContent {
+		t.Fatalf("resume: code=%d", rec.Code)
+	}
+	if v := settingVal(t, d, enroll.KeyStoppedAt); v != "" {
+		t.Errorf("resume left stopped_at = %q", v)
+	}
+	if enroll.StopReportPending(t.Context(), d.Settings) {
+		t.Error("a resumed shop reports a pending stop")
+	}
+}
+
+// The stamp is shop-wide (an additional till writes it through to the main
+// till, which names the store); the ack is per till and never leaves it.
+func TestRegistrationStop_KeyScopes(t *testing.T) {
+	if got := data.SettingScope(enroll.KeyStoppedAt); got == data.SettingPerTill {
+		t.Errorf("%s is per-till: an additional till's stop would not reach the main till", enroll.KeyStoppedAt)
+	}
+	if got := data.SettingScope(enroll.KeyLastStopAck); got != data.SettingPerTill {
+		t.Errorf("%s scope = %v, want per-till", enroll.KeyLastStopAck, got)
+	}
+}
+
+func TestRegistrationStop_OfflineResponseUnchanged(t *testing.T) {
+	recordWindows(t)
+	mux, _, d := newFullAuthDeps(t)
+	d.CloudSyncNow = nil // no loop / no network: still the same answer
+	rec := postForm(mux, "/api/settings/registration-stop", url.Values{"stop": {"1"}}, &mgrUser)
+	if rec.Code != http.StatusNoContent || rec.Body.Len() != 0 {
+		t.Fatalf("offline stop: code=%d body=%q, want an empty 204", rec.Code, rec.Body.String())
+	}
+}
+
+// ut-docs#7740 M3: the stop kick keeps the honesty guards. An automatically
+// registered till that the guards refuse (a dev build here) does not open the
+// operator window when the shop switches off; a till that is not auto-registered
+// (claimed, paired, registered before ADR-0200) still does.
+func TestRegistrationStop_AutoRegisteredUnderRefusingGuard_NoKick(t *testing.T) {
+	windows := recordWindows(t)
+	mux, _, d := newFullAuthDeps(t)
+	d.CloudSyncNow = make(chan struct{}, 1)
+	if err := d.Settings.Set(t.Context(), enroll.KeyAutoRegistered, "true"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := enroll.ReportingAllowedIgnoringStop(t.Context(), d.Cfg, d.Settings); ok {
+		t.Skip("the test build is not refused by the guards")
+	}
+	rec := postForm(mux, "/api/settings/registration-stop", url.Values{"stop": {"1"}}, &mgrUser)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("stop: code=%d", rec.Code)
+	}
+	if !enroll.Stopped(t.Context(), d.Settings) {
+		t.Fatal("stop not persisted")
+	}
+	if w := windows(); len(w) != 0 {
+		t.Errorf("operator windows opened under a refusing guard = %v", w)
+	}
+	if kicked(d.CloudSyncNow) {
+		t.Error("a refused auto-registered till was kicked into a check-in")
+	}
+}
+
+// L2c: a stop while already stopped keeps the stamp (no new pending stop).
+func TestRegistrationStop_WhileStopped_KeepsStamp(t *testing.T) {
+	recordWindows(t)
+	mux, _, d := newFullAuthDeps(t)
+	_ = postForm(mux, "/api/settings/registration-stop", url.Values{"stop": {"1"}}, &mgrUser)
+	first := settingVal(t, d, enroll.KeyStoppedAt)
+	_ = d.Settings.Set(t.Context(), enroll.KeyLastStopAck, "acked:"+first)
+	time.Sleep(2 * time.Millisecond)
+	_ = postForm(mux, "/api/settings/registration-stop", url.Values{"stop": {"1"}}, &mgrUser)
+	if got := settingVal(t, d, enroll.KeyStoppedAt); got != first {
+		t.Errorf("stamp changed on a repeated stop: %q -> %q", first, got)
+	}
+	if enroll.StopReportPending(t.Context(), d.Settings) {
+		t.Error("a repeated stop re-opened a pending stop")
 	}
 }

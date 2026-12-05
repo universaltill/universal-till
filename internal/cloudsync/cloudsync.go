@@ -591,7 +591,11 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 	// ADR-0200: a shop that switched "Send usage facts" off gets no start-up
 	// check-in (its operator window and renewal watch are cloud features it
 	// asked for, and stay).
-	startupDue := startupCheckinAllowed(ctx, cfg, settings) && takeStartupCheckin(ctx, settings, now)
+	// ut-docs#7740: an unacknowledged objection (the stop itself, or a
+	// tier-2 withdrawal) still earns this start's check-in.
+	pending := objectionPending(ctx, settings)
+	startupArmed := startupCheckinArmedAt.Load()
+	startupDue := startupCheckinAllowed(ctx, cfg, settings) && takeStartupCheckin(ctx, settings, now, pending)
 	if unpaid && !startupDue && !operatorWindowOpen(now) && !renewalWatchDue(ctx, settings, now) {
 		return false, nil
 	}
@@ -624,6 +628,12 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 	if events.pending() {
 		plan.post = true // a waiting event is never lost behind a 304
 	}
+	if !plan.post && req.stopMarked && enroll.StopReportPending(ctx, settings) && forceStopPostOnce(req.stopStamp) {
+		// An unacknowledged stop does not sit behind a 304: one forced POST
+		// per process start per stamp; after that the 10-minute floor carries
+		// the marker (a cloud that never acks must not get a POST per tick).
+		plan.post = true
+	}
 	if !plan.post {
 		recordLastCheckin(ctx, settings, now) // a 304: the cloud answered
 	}
@@ -643,6 +653,12 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 			recordUnpaidCheckin(ctx, settings, now)
 		}
 		if err != nil {
+			if startupDue && pending && !refused && !answeredByCloud(err) {
+				// A forced start-up delivery that got no HTTP answer did not
+				// happen: re-arm it (same window, scheduler backoff) so a later
+				// tick of this start retries (ut-docs#7740 M2).
+				startupCheckinArmedAt.CompareAndSwap(nil, startupArmed)
+			}
 			if refused {
 				// No retry until the next trigger (§4).
 				closeOperatorWindow(windowSeen)
@@ -1616,7 +1632,15 @@ const LANAddressKey = "lan_address"
 // golden test pins this list (approval_kid is an opaque key id the cloud
 // needs to keep a pinned approval key from being cancelled, not shop data);
 // adding a key means a notice review and a NoticeVersion bump.
-var minimalKeysV2 = []string{"device_id", "version", "platform", "channel", "country", "locale", "approval_kid"}
+//
+// usage_facts_stopped (ut-docs#7740) is a flag about the shop's choice, not
+// shop data: present (true) only while "Send usage facts" is off.
+var minimalKeysV2 = []string{"device_id", "version", "platform", "channel", "country", "locale", "approval_kid", usageFactsStoppedField}
+
+// usageFactsStoppedField is the device-report marker of a shop that switched
+// "Send usage facts" off (ut-docs#7740): true while stopped, never sent as
+// false. The cloud answers usage_facts_stopped_ack in the sync data.
+const usageFactsStoppedField = "usage_facts_stopped"
 
 // minimalKeysV3 is the allow-list under checkin-notice-v3 (ADR-0238 d1, d4):
 // v2 plus the till's role (the cloud adopts a name only from a reported main
@@ -1659,6 +1683,11 @@ type syncRequest struct {
 	storeID string
 	devices []map[string]any
 	hasStop bool // a diagnostics stop report rides the device record
+	// stopMarked / stopStamp: the report carries the usage_facts_stopped
+	// marker, and the registration.stopped_at stamp it was built under
+	// (ut-docs#7740); the cloud's ack clears the pending stop only for it.
+	stopMarked bool
+	stopStamp  string
 	// notices is the optional ADR-0176 request object (nil = feature off) and
 	// onNotices receives the response's raw notices block when it has one.
 	notices   map[string]any
@@ -1760,7 +1789,13 @@ func buildSyncRequest(ctx context.Context, cfg *config.Config, settings *data.Se
 	// no staff, settings, items or LAN address leave the till. Applied after
 	// the isReplica/diagnostics steps below so nothing later can add a key.
 	stopped := enroll.Stopped(ctx, settings)
-	minimal := enroll.AutoRegistered(ctx, settings) && (!syncAllowedFn(ctx, settings) || stopped)
+	paid := syncAllowedFn(ctx, settings)
+	// ut-docs#7740 H1: a stopped, unpaid till with an objection pending (the
+	// stop, or a tier-2 withdrawal behind an acked stop) sends the allow-list
+	// whether or not the register was automatic: that check-in exists only to
+	// deliver the objection, and carries no names.
+	minimal := (enroll.AutoRegistered(ctx, settings) && (!paid || stopped)) ||
+		(stopped && !paid && objectionPending(ctx, settings))
 	// ADR-0238 d4 (legal #7716 H1/H3): no shop name, till name, city or shop
 	// detail leaves the till in ANY report type, the full report of a claimed
 	// or paid till included, before checkin-notice-v3 was shown. A v2 till
@@ -1789,7 +1824,10 @@ func buildSyncRequest(ctx context.Context, cfg *config.Config, settings *data.Se
 	// shop's objection must reach the cloud). A claimed shop's names stay on
 	// its full report (its cloud features need them); the minimal report
 	// drops them below.
+	stopStamp := ""
 	if stopped {
+		device[usageFactsStoppedField] = true
+		stopStamp = strings.TrimSpace(get(enroll.KeyStoppedAt))
 		delete(device, "city")
 		if b, ok := device[shopDetailsField].(map[string]any); ok {
 			if kept := shopdetails.StripValues(b); kept != nil {
@@ -1850,6 +1888,9 @@ func buildSyncRequest(ctx context.Context, cfg *config.Config, settings *data.Se
 		devices:   []map[string]any{device},
 		hasStop:   hasStop,
 		stateSalt: salt,
+
+		stopMarked: stopped,
+		stopStamp:  stopStamp,
 	}
 }
 
@@ -1894,6 +1935,7 @@ func pushSync(ctx context.Context, cfg *config.Config, settings *data.SettingsRe
 			// ut-docs#5127: a till-born shop is usually unpaid, so the
 			// moves waiting for this till ride the 402 as well.
 			applySyncMoves(body)
+			applyUsageFactsStopAck(ctx, settings, req, body)
 			// ut-docs#7738: the cloud's answer to this POST's shop_details.
 			recordShopDetailsAnswer(ctx, settings, req, planRequiredShopDetails(body), time.Now())
 		}
@@ -1949,7 +1991,82 @@ func pushSync(ctx context.Context, cfg *config.Config, settings *data.SettingsRe
 	// request (enroll.Effective). Never fails the sync.
 	enroll.ApplyRotatedCredential(ctx, settings, resp.Data.DeviceID, resp.Data.DeviceToken)
 	applySyncMoves(body)
+	applyUsageFactsStopAck(ctx, settings, req, body)
 	return resp.Data.Directives, nil
+}
+
+// forceStopPostOnce says yes the first time it sees stamp in this process (the
+// one POST forced over a 304 for that stop), no after.
+func forceStopPostOnce(stamp string) bool {
+	for {
+		cur := stopForcedStamp.Load()
+		if cur != nil && *cur == stamp {
+			return false
+		}
+		if stopForcedStamp.CompareAndSwap(cur, &stamp) {
+			return true
+		}
+	}
+}
+
+// answeredByCloud is whether err came with an HTTP answer (any status), as
+// opposed to a transport failure.
+func answeredByCloud(err error) bool {
+	var se *statusError
+	return errors.As(err, &se)
+}
+
+// applyUsageFactsStopAck records the cloud's acknowledgement of the shop's
+// "Send usage facts" stop (ut-docs#7740). The 402 is written before the
+// cloud's side effects, so only the explicit data.usage_facts_stopped_ack
+// counts, on a 200 or a 402. It clears the pending stop only when this POST
+// carried the marker and the till is still stopped under the same stamp (a
+// resume and re-stop during the POST stays pending). An older cloud never
+// sends the field: nothing is written. A failed write retries next time.
+func applyUsageFactsStopAck(ctx context.Context, settings *data.SettingsRepo, req syncRequest, body []byte) {
+	if !req.stopMarked {
+		return
+	}
+	var env struct {
+		Data struct {
+			Ack bool `json:"usage_facts_stopped_ack"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(body, &env) != nil || !env.Data.Ack {
+		return
+	}
+	if !enroll.Stopped(ctx, settings) {
+		return
+	}
+	if v, _, err := settings.Get(ctx, enroll.KeyStoppedAt); err != nil || strings.TrimSpace(v) != req.stopStamp {
+		return
+	}
+	if err := settings.Set(ctx, enroll.KeyLastStopAck, "acked:"+req.stopStamp); err != nil {
+		logging.L().Debugf("cloudsync: usage facts stop ack not recorded: %v", err)
+	}
+}
+
+// objectionPending is true while the shop's objection (the usage-facts stop,
+// or a withdrawal of the shared details) has not been acknowledged by the
+// cloud: it earns a start-up check-in and a full POST even for a stopped
+// or unpaid till (ut-docs#7740; amends ADR-0200 d6 for this purpose only).
+func objectionPending(ctx context.Context, settings *data.SettingsRepo) bool {
+	if enroll.StopReportPending(ctx, settings) {
+		return true
+	}
+	return withdrawalPending(ctx, settings)
+}
+
+// withdrawalPending is whether a tier-2 withdrawal of the shared shop details
+// has not been acknowledged.
+func withdrawalPending(ctx context.Context, settings *data.SettingsRepo) bool {
+	return shopdetails.WithdrawPending(func(k string) string {
+		v, _, err := settings.Get(ctx, k)
+		if err != nil {
+			return ""
+		}
+		return v
+	})
 }
 
 // applySyncMoves hands a sync answer's pending_moves / ended_moves (the 200

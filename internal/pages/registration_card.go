@@ -84,9 +84,12 @@ func registerPrivacyNoticeShown(mux *http.ServeMux, d *common.Deps) {
 // registerRegistrationStop wires POST /api/settings/registration-stop: the
 // shop-wide "Send usage facts" switch (off posts stop=1, on stop=0). Elevation-gated like
 // the other shop settings (a cashier gets the in-place PIN prompt), audited,
-// persisted per till under registration.stopped. Stopping halts registration,
-// change reports and the start-up refresh of an unpaid till; it deletes
-// nothing in the cloud (the erasure route does).
+// persisted under registration.stopped. Stopping halts registration, change
+// reports and the start-up refresh of an unpaid till; for an unclaimed shop
+// without an account the cloud then blanks the names and city it holds
+// (ut-docs#7740). The stop is stamped (registration.stopped_at, shop-wide) and
+// an operator check-in is requested so the objection goes out now; if the
+// till is offline it is delivered at the next start (enroll.StopReportPending).
 func registerRegistrationStop(mux *http.ServeMux, d *common.Deps, posRepo *data.POSRepo) {
 	mux.HandleFunc("POST /api/settings/registration-stop", func(w http.ResponseWriter, r *http.Request) {
 		locale := httpx.ResolveLocale(w, r)
@@ -114,18 +117,32 @@ func registerRegistrationStop(mux *http.ServeMux, d *common.Deps, posRepo *data.
 		// ut-docs#6618: the switch is shop-wide, so an additional till writes it
 		// through to the main till (a local write would be overwritten by the
 		// next admin pull); the main till stores it itself.
-		v := "false"
+		kv := map[string]string{enroll.KeyStopped: "false", enroll.KeyStoppedAt: ""}
 		if stop {
-			v = "true"
+			// A repeated stop keeps its stamp (no new pending stop per tap);
+			// nanosecond resolution keeps a stop, resume, stop apart.
+			kv = map[string]string{enroll.KeyStopped: "true"}
+			if !enroll.Stopped(r.Context(), d.Settings) {
+				kv[enroll.KeyStoppedAt] = time.Now().UTC().Format(time.RFC3339Nano)
+			}
 		}
-		if err := saveShopSettings(r.Context(), d, elev, map[string]string{enroll.KeyStopped: v}); err != nil {
+		if err := saveShopSettings(r.Context(), d, elev, kv); err != nil {
 			if respondSettingsSyncError(w, r, err) {
 				return
 			}
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "settings.error.save_failed", "settings_registration_stop", err)
 			return
 		}
-		if !stop {
+		if stop {
+			// The shop's objection goes out now, never waiting on the network
+			// for this response (offline: the next start delivers it).
+			// Only where the start-up route would also report: a till the
+			// register made must still pass every honesty guard (dev build,
+			// demo, country, notice, replica), else the next start delivers it.
+			if ok, _ := enroll.ReportingAllowedIgnoringStop(r.Context(), d.Cfg, d.Settings); ok || !enroll.AutoRegistered(r.Context(), d.Settings) {
+				requestOperatorCheckin(d, operatorCheckinWindow)
+			}
+		} else {
 			enroll.KickAutoRegister()
 		}
 		action := "registration_resumed"

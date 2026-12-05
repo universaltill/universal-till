@@ -21,7 +21,7 @@ import (
 // record besides `events`; a new key fails this test and forces a review of
 // the notice text and enroll.NoticeVersion.
 var goldenMinimalDeviceKeys = []string{
-	"approval_kid", "channel", "country", "device_id", "health", "locale", "platform", "version",
+	"approval_kid", "channel", "country", "device_id", "health", "locale", "platform", "usage_facts_stopped", "version",
 }
 
 // fatHooks is the shape pages.buildCloudHooks really returns (the real hook is
@@ -143,6 +143,7 @@ func TestStoppedTillOperatorWindowSendsMinimalReport(t *testing.T) {
 		enroll.KeyNoticeVersion:  enroll.NoticeVersionV2, // the V2 allow-list; V3 is checkin_v3_7717_test.go
 		enroll.KeyAutoRegistered: "true",
 		enroll.KeyStopped:        "true",
+		enroll.KeyLastStopAck:    "acked:", // the cloud acknowledged this stop (ut-docs#7740)
 	}); err != nil {
 		t.Fatal(err)
 	}
