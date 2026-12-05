@@ -2448,6 +2448,11 @@ var ShopWideSettingPrefixes = []string{
 	// ut-docs#3707: the main till's receipts-to-replicas switch (exact key,
 	// carved out of the per-till "sync." family in perTillSetting).
 	SyncReceiptsToReplicasKey,
+	// ut-docs#7416: whether the main till wants the acting operator's PIN
+	// on /api/sync/users/apply -- the shop's security posture. It travels
+	// in the admin bundle so a promoted till keeps it; only the main till
+	// reads it.
+	"users.apply_elevation_required",
 	// Kiosk behaviour, the idle-lock policy, shop-wide report options
 	// (reports.eod_* is per-till), auto-update schedule, setup state.
 	"kiosk.", "auth.", "reports.", "update.", "setup.",

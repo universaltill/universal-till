@@ -501,14 +501,15 @@ func registerAuth(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		// new hash is written through to the main till and mirrored from
 		// its answer instead of the local SetUserPIN. Any failure refuses
 		// with no local write.
+		currentPIN := r.PostFormValue("current_pin")
 		var persist func(ctx context.Context, hash string) error
 		if tillFollowsMain(r.Context(), d) {
 			persist = func(ctx context.Context, hash string) error {
-				_, err := userWriteThrough(ctx, d, svc.Repo(), syncUserApplyRequest{Op: "set_pin", UserID: u.ID, PinHash: hash, ActorID: u.ID})
+				_, err := userWriteThrough(ctx, d, svc.Repo(), syncUserApplyRequest{Op: "set_pin", UserID: u.ID, PinHash: hash, ActorID: u.ID, ActorPIN: currentPIN})
 				return err
 			}
 		}
-		err := svc.ChangeOwnPINVia(r.Context(), u.ID, r.PostFormValue("current_pin"), newPIN, persist)
+		err := svc.ChangeOwnPINVia(r.Context(), u.ID, currentPIN, newPIN, persist)
 		now := time.Now().UTC().Format(time.RFC3339)
 		var syncErr *errUserSync
 		switch {

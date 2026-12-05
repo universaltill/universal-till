@@ -280,6 +280,25 @@ func SetBearerFallback(fn BearerFallback) (restore func()) {
 	return func() { bearerFallback.Store(prev) }
 }
 
+// ErrTLSRequired: a request marked WithTLSRequired would not have gone over
+// pinned TLS to the main till; nothing was sent (ut-docs#7416).
+var ErrTLSRequired = errors.New("lantls: request requires pinned TLS to the main till")
+
+type tlsRequiredKey struct{}
+
+// WithTLSRequired marks ctx so the peer transport sends the request only
+// over pinned TLS to the main till, and fails closed with ErrTLSRequired
+// otherwise (a secret in the body, e.g. an operator PIN, must never travel
+// in the clear).
+func WithTLSRequired(ctx context.Context) context.Context {
+	return context.WithValue(ctx, tlsRequiredKey{}, true)
+}
+
+func tlsRequired(ctx context.Context) bool {
+	v, _ := ctx.Value(tlsRequiredKey{}).(bool)
+	return v
+}
+
 // PeerPinned reports whether this till holds a pin for its main till, i.e.
 // whether its traffic to the main till is pinned TLS (fleetlink's report).
 func PeerPinned(ctx context.Context) bool {
@@ -372,6 +391,12 @@ func (p *peerTransport) retryWithPreviousBearer(r *http.Request, t PeerTarget, f
 // is held, and as it is otherwise.
 func (p *peerTransport) route(r *http.Request, t PeerTarget) (*http.Response, error) {
 	if t.Pin == "" || !samePeerHost(r.URL, t.PrimaryURL) {
+		if tlsRequired(r.Context()) {
+			// ut-docs#7416: nothing marked as needing pinned TLS ever goes
+			// out as it is.
+			closeBody(r)
+			return nil, ErrTLSRequired
+		}
 		return http.DefaultTransport.RoundTrip(r)
 	}
 	resp, err := p.tls.roundTrip(upgradeToPeerTLS(r), pinSet{t.Pin, t.NextPin})
