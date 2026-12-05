@@ -1695,7 +1695,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			writePairError(w, locale, err)
 			return
 		}
-		// ADR-0247: only the rejoin confirmation's button sends confirm_rejoin=1
+		// ADR-0248: only the rejoin confirmation's button sends confirm_rejoin=1
 		// with the device id the cloud named; a stale field alone does nothing.
 		rejoinID := ""
 		rejoinConfirmed := r.Form.Get("confirm_rejoin") == "1"
@@ -1804,7 +1804,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		if rejoinID != "" {
-			// ADR-0247: audited by device and store only, never the code.
+			// ADR-0248: audited by device and store only, never the code.
 			settingsAudit(r, posRepo, elev, "enrollment", rejoinID, "rejoined", map[string]any{"store_id": status.StoreID, "device_id": rejoinID})
 			promoteDeferredNextSteps(r.Context(), d)
 			requestOperatorCheckin(d, operatorCheckinWindow)
@@ -4312,7 +4312,7 @@ func writePairError(w http.ResponseWriter, locale string, err error) {
 }
 
 // rejoinRefusalKey names the text for a cloud refusal of an owner rejoin
-// (ADR-0247), or "": the same wording as the setup wizard's.
+// (ADR-0248), or "": the same wording as the setup wizard's.
 func rejoinRefusalKey(code string) string {
 	switch code {
 	case "rejoin_target_changed", "rejoin_till_online", "rejoin_role_conflict", "rejoin_needs_key", "rejoin_needs_owner":
@@ -4322,7 +4322,7 @@ func rejoinRefusalKey(code string) string {
 }
 
 // renderRejoinSettingsConfirm is the Settings > Tills & devices confirmation
-// of an owner rejoin code (ADR-0247 §4.3): it names the identity this till
+// of an owner rejoin code (ADR-0248 §4.3): it names the identity this till
 // gives up and the one it takes. No manager PIN is spent before it; its
 // button posts confirm_rejoin=1 and the elevation prompt follows.
 func renderRejoinSettingsConfirm(w http.ResponseWriter, r *http.Request, d *common.Deps, locale, code string, rc *enroll.RejoinConfirmError) {

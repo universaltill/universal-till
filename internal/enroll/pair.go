@@ -76,7 +76,7 @@ func Pair(ctx context.Context, cfg *config.Config, kv Settings, code string) (St
 }
 
 // PairRejoin is Pair after the operator confirmed an owner rejoin code
-// (ADR-0247, ut-docs#7913): rejoinDeviceID is the device id the cloud's
+// (ADR-0248, ut-docs#7913): rejoinDeviceID is the device id the cloud's
 // RejoinConfirmError named. This till then takes that identity over (same
 // device id, the cloud's name) and gives its own up. Nothing is written
 // before the cloud's 200; a replica, or a till with no approval key, refuses
@@ -136,7 +136,7 @@ func pair(ctx context.Context, cfg *config.Config, kv Settings, code, rejoinID s
 	var a pairAnswer
 	id := ""
 	if rejoinID != "" {
-		// ADR-0247: an owner-confirmed takeover. One request under a fresh id
+		// ADR-0248: an owner-confirmed takeover. One request under a fresh id
 		// (the proof of the old id travels as release_old), never the
 		// same-device attempt above.
 		newID := "till-" + uuid.NewString()
@@ -144,7 +144,7 @@ func pair(ctx context.Context, cfg *config.Config, kv Settings, code, rejoinID s
 			pairOpts{releaseOld: rejoinProof(curID, code), rejoinDeviceID: rejoinID, bearer: m.MerchantToken})
 		if err != nil {
 			if !errors.Is(err, ErrRejoinNoKey) {
-				log.WarnProblemf(ProblemKeyPairFailed, "enrolment: rejoining as the shop's till failed: %v (ADR-0247)", err)
+				log.WarnProblemf(ProblemKeyPairFailed, "enrolment: rejoining as the shop's till failed: %v (ADR-0248)", err)
 			}
 			return CurrentStatus(), err
 		}
@@ -186,7 +186,7 @@ func pair(ctx context.Context, cfg *config.Config, kv Settings, code, rejoinID s
 		return CurrentStatus(), err
 	}
 	if rejoinID != "" {
-		id = a.rejoined.DeviceID // the adopted identity (ADR-0247)
+		id = a.rejoined.DeviceID // the adopted identity (ADR-0248)
 	}
 	storeID, merchantID, token := a.storeID, a.merchantID, a.token
 	if replica && storeID != own {
@@ -387,7 +387,7 @@ type pairAnswer struct {
 	deviceID                   string // data.device_id, "" from a cloud that names none
 	store                      *PairProfile
 	replaced                   *ReplacedTill // a confirmed replace's old till (ut-docs#5058)
-	rejoined                   *RejoinedTill // a confirmed takeover's identity (ADR-0247)
+	rejoined                   *RejoinedTill // a confirmed takeover's identity (ADR-0248)
 }
 
 // PairProfile is the cloud's data.store block (ADR-0166 §3). Empty strings
@@ -485,7 +485,7 @@ type MainTillOnlineError struct{ LastSeen string }
 
 func (e *MainTillOnlineError) Error() string { return "pair: the main till is still online" }
 
-// ADR-0247 (ut-docs#7913): an owner rejoin code, minted on my. from a dead
+// ADR-0248 (ut-docs#7913): an owner rejoin code, minted on my. from a dead
 // till's row, makes the installing device that same till again. The wire names
 // mirror ut-cloud's internal/paircontract.
 const (
@@ -498,7 +498,7 @@ const (
 var ErrRejoinNoKey = errors.New("this install has no approval key yet; restart and try again")
 
 // ErrRejoinReplica: a replica (additional or satellite till) cannot take a
-// main till's identity (ADR-0247 slice 1).
+// main till's identity (ADR-0248 slice 1).
 var ErrRejoinReplica = errors.New("a satellite or additional till cannot take over a main till's identity")
 
 // RejoinedTill is the identity a takeover gives this install: the cloud's
@@ -522,7 +522,7 @@ type RejoinConfirmError struct {
 
 func (e *RejoinConfirmError) Error() string { return "pair: confirm rejoining as the shop's till" }
 
-// answerDeviceOK is ADR-0222 §5 as relaxed by ADR-0247 §5: an answer naming
+// answerDeviceOK is ADR-0222 §5 as relaxed by ADR-0248 §5: an answer naming
 // another device than the one asked for is refused, except a confirmed
 // takeover whose answer names, three times and identically, the device the
 // operator confirmed (rejoin_device_id, data.device_id, data.rejoined). A
@@ -562,7 +562,7 @@ type pairOpts struct {
 	// (ut-cloud paircontract.ReleaseOldField): the rejoin proof for that old
 	// id. Sent only when the pairing itself uses another id.
 	releaseOld *rejoinBlock
-	// rejoinDeviceID confirms an owner rejoin code (ADR-0247); needs the key.
+	// rejoinDeviceID confirms an owner rejoin code (ADR-0248); needs the key.
 	rejoinDeviceID string
 	// bearer is this install's current device token, the cloud's proof of the
 	// old identity for a takeover's release_old (ut-cloud rejoin_code.go,
@@ -800,7 +800,7 @@ type FirstTillPairing struct {
 	// code, ut-docs#5058); nil for an ordinary pairing.
 	Replaced *ReplacedTill
 	// Rejoined is the identity an owner rejoin code gave this install
-	// (ADR-0247); DeviceID is then the cloud's, not a fresh one. Nil otherwise.
+	// (ADR-0248); DeviceID is then the cloud's, not a fresh one. Nil otherwise.
 	Rejoined *RejoinedTill
 }
 
@@ -819,7 +819,7 @@ func PairFirstTill(ctx context.Context, cfg *config.Config, code, tillName, repl
 }
 
 // PairFirstTillRejoin is PairFirstTill with the optional owner-rejoin
-// confirmation (ADR-0247): rejoinDeviceID is the device id the till showed
+// confirmation (ADR-0248): rejoinDeviceID is the device id the till showed
 // the operator. The held pairing then carries the cloud's device id and
 // identity; Commit persists it instead of a fresh one.
 func PairFirstTillRejoin(ctx context.Context, cfg *config.Config, code, tillName, replaceDeviceID, rejoinDeviceID string) (*FirstTillPairing, error) {

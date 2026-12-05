@@ -9,7 +9,7 @@ import (
 	"github.com/universaltill/universal-till/internal/logging"
 )
 
-// ADR-0247 (ut-docs#7913): an owner rejoin code makes the installing device
+// ADR-0248 (ut-docs#7913): an owner rejoin code makes the installing device
 // the same till again. The cloud stub follows the cross-repo CONTRACT
 // (design 3.4): 409 rejoin_confirm_required first, then, with
 // rejoin_device_id, a 200 whose data.device_id and data.rejoined name the

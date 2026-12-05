@@ -1,4 +1,4 @@
-# Code review 2026-12-05: Rejoin / Start over / dead-till removal / one main per shop (ut-docs#7913, ADR-0247)
+# Code review 2026-12-05: Rejoin / Start over / dead-till removal / one main per shop (ut-docs#7913, ADR-0248)
 
 Reviewer: combined independent Reviewer (not the Dev, not the Tester). Branch `fast-1205-startover-7913`, uncommitted worktrees ut-cloud, universal-till, ut-my-shop, ut-docs. Same record in each repo.
 
@@ -11,7 +11,7 @@ ut-my-shop: only skimmed through the API contract; React components were NOT lin
 
 ## Findings
 1. [MEDIUM, confirmed, FIXED] ut-cloud `merchantauth/stale_main.go` staleMainCandidates: with no designation among the listed rows and two or more stale main-role rows, every one counted as a "duplicate" of the other, so the sweep retired ALL main rows (non-final, but then Rejoin/Start over find nothing to offer: both skip tombstoned rows, leaving the owner with no recovery path from my.). Fix: when every main row is a candidate and no designated holder is listed, the most recently seen one is kept. Test `TestStaleMainKeepsOneMainWhenNoneIsDesignated` (fails with n=2 without the fix, passes with it).
-2. [LOW, accepted, per ADR-0247 s6a] `retireOtherMainsInTx` (confirm-main, replace, choose-main, rejoin, replace-code redeem) retires other main-role rows even when one was seen recently; ConfirmDesignatedMain has no liveness guard on those rows. Retirement is non-final and the till heals through recover, but a live non-designated main till stops syncing until it heals and may re-create the two-main state (the repair prompt then shows). Matches the owner decision; keep it visible in the ADR consequences.
+2. [LOW, accepted, per ADR-0248 s6a] `retireOtherMainsInTx` (confirm-main, replace, choose-main, rejoin, replace-code redeem) retires other main-role rows even when one was seen recently; ConfirmDesignatedMain has no liveness guard on those rows. Retirement is non-final and the till heals through recover, but a live non-designated main till stops syncing until it heals and may re-create the two-main state (the repair prompt then shows). Matches the owner decision; keep it visible in the ADR consequences.
 3. [LOW, accepted] StartOver retire set and its hash cover only fleet rows; a live credential with no fleet row is not retired, but the redeem re-check (`checkStartOverRedeem`) refuses while it was used within 15 minutes. An offline credential-only row survives and stays as a live credential of an unlisted device; harmless to the new main.
 4. [INFO] Start over redeem does not call retireOtherMainsInTx (only the replace branch does). Safe now because the mint tombstones every listed till; a till added between mint and redeem that is offline would remain a second main row only if it reports main role; the manage main_conflict repair state covers it.
 

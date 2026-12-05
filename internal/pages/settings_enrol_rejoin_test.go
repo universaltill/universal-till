@@ -15,7 +15,7 @@ import (
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
 
-// ADR-0247 (ut-docs#7913), entry point 2: Settings > Tills & devices > Pair
+// ADR-0248 (ut-docs#7913), entry point 2: Settings > Tills & devices > Pair
 // with a shop on an installed, enrolled till. The stub cloud follows the
 // CONTRACT in its own handler: no rejoin_device_id -> 409
 // rejoin_confirm_required; with it -> 200 naming the target.

@@ -11,7 +11,7 @@ import (
 	"github.com/universaltill/universal-till/internal/enroll"
 )
 
-// ADR-0247 (ut-docs#7913), entry point 1: a rejoin code typed on the wizard's
+// ADR-0248 (ut-docs#7913), entry point 1: a rejoin code typed on the wizard's
 // "I already set up my shop online" (Main till) field. The stub cloud follows
 // the CONTRACT: 409 rejoin_confirm_required first, then with rejoin_device_id
 // a 200 naming the target in data.device_id and data.rejoined.

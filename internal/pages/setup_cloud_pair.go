@@ -284,7 +284,7 @@ func renderReplaceConfirm(w http.ResponseWriter, r *http.Request, locale string,
 }
 
 // rejoinRoleText is the role word of a rejoin confirmation: slice 1 offers
-// main tills only (ADR-0247), anything else reads as plain "till".
+// main tills only (ADR-0248), anything else reads as plain "till".
 func rejoinRoleText(locale string, t enroll.RejoinedTill) string {
 	if t.MainTill {
 		return httpx.T(locale, "setup.cloud.rejoin.role_main")
@@ -293,7 +293,7 @@ func rejoinRoleText(locale string, t enroll.RejoinedTill) string {
 }
 
 // renderRejoinConfirm answers 409 rejoin_confirm_required with the "Rejoin as
-// <till>?" panel (ADR-0247). Nothing is held.
+// <till>?" panel (ADR-0248). Nothing is held.
 func renderRejoinConfirm(w http.ResponseWriter, r *http.Request, locale string, rc *enroll.RejoinConfirmError) {
 	shop := ""
 	if rc.Store != nil {
@@ -339,7 +339,7 @@ func registerSetupCloudPair(mux *http.ServeMux, d *common.Deps, cs *setupCloudSt
 				return
 			}
 		}
-		// ADR-0247: only the rejoin panel's Rejoin button sends confirm_rejoin=1;
+		// ADR-0248: only the rejoin panel's Rejoin button sends confirm_rejoin=1;
 		// only then does the cloud's rejoin target travel.
 		rejoinID := ""
 		rejoining := r.PostFormValue("confirm_rejoin") == "1"
@@ -399,7 +399,7 @@ func registerSetupCloudPair(mux *http.ServeMux, d *common.Deps, cs *setupCloudSt
 			return
 		}
 		if p.Rejoined != nil && strings.TrimSpace(p.Rejoined.Name) != "" {
-			tillName = p.Rejoined.Name // the cloud's row name wins (ADR-0247)
+			tillName = p.Rejoined.Name // the cloud's row name wins (ADR-0248)
 		}
 		cs.hold(p, tillName)
 		// A full load: GET /setup with a held pairing opens "Your shop".
@@ -509,7 +509,7 @@ func applyCloudShop(r *http.Request, d *common.Deps, h *heldCloudPairing) {
 		r.Form.Set(k, v)
 		r.PostForm.Set(k, v)
 	}
-	// ADR-0247: a rejoined till keeps the cloud row's name, whatever was posted.
+	// ADR-0248: a rejoined till keeps the cloud row's name, whatever was posted.
 	if rj := h.p.Rejoined; rj != nil && strings.TrimSpace(rj.Name) != "" {
 		set("till_name", rj.Name)
 	}
