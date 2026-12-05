@@ -804,7 +804,7 @@ type FirstTillPairing struct {
 	Rejoined *RejoinedTill
 }
 
-// PairFirstTill posts the owner's code with first_till:true under a fresh
+// PairFirstTillRejoin posts the owner's code with first_till:true under a fresh
 // device id and returns the answer. It writes no setting and adopts nothing.
 // The refusals match Pair's: no endpoint (ErrNotConfigured) and an
 // environment-pinned identity (ErrPairIdentityPinned) before the code is
@@ -814,14 +814,10 @@ type FirstTillPairing struct {
 // replaceDeviceID confirms a replace code (ut-docs#5058): the device id from
 // the ReplaceConfirmError an unconfirmed attempt returned; "" for an
 // ordinary pairing.
-func PairFirstTill(ctx context.Context, cfg *config.Config, code, tillName, replaceDeviceID string) (*FirstTillPairing, error) {
-	return PairFirstTillRejoin(ctx, cfg, code, tillName, replaceDeviceID, "")
-}
-
-// PairFirstTillRejoin is PairFirstTill with the optional owner-rejoin
-// confirmation (ADR-0248): rejoinDeviceID is the device id the till showed
-// the operator. The held pairing then carries the cloud's device id and
-// identity; Commit persists it instead of a fresh one.
+//
+// rejoinDeviceID, when set, is the owner-rejoin confirmation (ADR-0248): the
+// device id the till showed the operator. The held pairing then carries the
+// cloud's device id and identity; Commit persists it instead of a fresh one.
 func PairFirstTillRejoin(ctx context.Context, cfg *config.Config, code, tillName, replaceDeviceID, rejoinDeviceID string) (*FirstTillPairing, error) {
 	replaceDeviceID = strings.TrimSpace(replaceDeviceID)
 	rejoinDeviceID = strings.TrimSpace(rejoinDeviceID)
