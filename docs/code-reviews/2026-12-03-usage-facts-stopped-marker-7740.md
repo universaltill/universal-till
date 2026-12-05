@@ -178,3 +178,7 @@ now, ack against it settles, no rewrite). Both seen failing first
 ## Round-3 review (Opus, 2026-12-05) — outcome
 
 Medium (additional till backfilled a shop-scope stamp locally → unbounded re-delivery) and two Lows fixed in 4c476e12; re-verified, no new findings.
+
+## New keys for the changed legal texts (2026-12-05)
+
+CI `locale-render-audit` failed: a changed English value on an existing key is never "lagging" (ut-docs#5583 rule), and a stale German translation of an older legal text must not show anyway. The changed texts move to new keys: `registration.notice.v4.stop_hint` (was `registration.notice.v3.stop_hint`), `notice.read.stop_v2`, `notice.read.stop_wizard_v2`; meta carried over (`review: legal`), templates and tests renamed. Text unchanged from the legal ruling.
