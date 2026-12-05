@@ -39,7 +39,7 @@
       "tr": "ce7298c2bb4c02a7c62a5dfdfb514c029d33df489c1a780c115a546341fb52ba"
     },
     "catalog": {
-      "en": "eb1a0606442d1fdc2ee2919168aa9bb81020825283cad039033947eddb4b12e3",
+      "en": "9349889beff95d755573e9f9788bfe62d9f48e4b85cdc309bf4d37e2a448f03c",
       "fa": "de527f9cd946a663de1bf099ba8e311051bc053bccec9bd7e5a4c880af95dd2d",
       "ar": "03ac2d56d08b5e8ccde1caf16fbc360e325361f132c35ea91c865bd61590d060",
       "tr": "5ccba0860eac76cbf1d5b506508502cb734dbba2dc152314f761d6aeece0a517"
@@ -351,7 +351,7 @@
       "sha256": "7dc5231e82233d2922c0b52a0e01aee2a2150e0d2d14a8b06cba6cb4db5faaad"
     },
     "internal/pages/catalog/handlers.go": {
-      "sha256": "b2bfa5203c07323bbc3d43c1f18c0d9eb6bc82bf7c2d088687d7dc6e04698e76"
+      "sha256": "eb840228949739cec6051a250eeef28c33ec1ae8795a85c99b973c1a67df0d6e"
     },
     "internal/pages/catalog/row_oob.go": {
       "sha256": "7ce0912f9175d42a7be37efa4cd9209e195cb073e2b856256aa90874607be9fb"
@@ -612,7 +612,7 @@
       "sha256": "9c2bf0f26fa6051a2d31bc792664e8d895efe3a26571dc7d7afc0f5f91a903ec"
     },
     "internal/pages/import_api_source.go": {
-      "sha256": "2a043abfd9245b03e4bddc718e64a6b06b4370e2d2cfa99be20fa0651eb8da56"
+      "sha256": "4788dcda3ec19ccb204aefc57a3065934deff6f9bec23161f49bfa12777e06f9"
     },
     "internal/pages/import_stage.go": {
       "sha256": "d13c44afd30f7548130f13c603e58e9de35a6d17e992226cfa5a801694597092"
@@ -2151,7 +2151,7 @@
       "sha256": "06e36d0f306305641a1675f8771704b8b06c7032f04ac680db9bcb4b2f09d0f0"
     },
     "web/ui/partials/import_system_result.html": {
-      "sha256": "3e25428f95d44acef39725cf38457830463e201445f52d84ef8a9f6a45affdf8"
+      "sha256": "109728c93c158fd2c4b5b015a8cce51b0725433744321d878d4edc73e108692e"
     },
     "web/ui/partials/item_gallery.html": {
       "sha256": "263a98d8092f4c7dab7e9e54370515038b771bfa581820502d0926735a991b81"

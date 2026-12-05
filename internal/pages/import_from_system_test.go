@@ -275,8 +275,11 @@ func TestImportSystemResult_GiftVoucherSampleShowsTypeChip(t *testing.T) {
 	if n := strings.Count(body, `class="tag import-item-type"`); n != 1 {
 		t.Fatalf("chip count = %d, want 1:\n%s", n, body)
 	}
-	if !strings.Contains(body, "Gutschein</td>") && !strings.Contains(body, "Gutschein <span") {
-		t.Errorf("chip not next to the voucher name:\n%s", body)
+	if !strings.Contains(body, `Gutschein <span class="tag import-item-type">`) {
+		t.Errorf("chip not on the voucher row:\n%s", body)
+	}
+	if !strings.Contains(body, "Mug</td>") {
+		t.Errorf("Mug row should end its name cell without a chip:\n%s", body)
 	}
 }
 
