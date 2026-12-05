@@ -211,7 +211,7 @@ func parseRow(raw json.RawMessage) (row, string, rowIssue) {
 		r.nqValue, r.nqUnit = w.NetQuantityValue, w.NetQuantityUnit
 	}
 	if len(w.Tags) > 0 {
-		// The shared rules (ADR-0245): a label they refuse, or more than
+		// The shared rules (ADR-0246): a label they refuse, or more than
 		// one item may carry, is this row's issue. Blank entries say
 		// nothing and are dropped.
 		labels := make([]string, 0, len(w.Tags))

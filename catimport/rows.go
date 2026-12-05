@@ -48,7 +48,7 @@ type Row struct {
 	// Additive under ADR-0051 §3.
 	NetQuantityValue *int64  `json:"net_quantity_value,omitempty"`
 	NetQuantityUnit  *string `json:"net_quantity_unit,omitempty"`
-	// Tags are item tags to ADD to the item (ADR-0245, ut-docs#7870): free
+	// Tags are item tags to ADD to the item (ADR-0246, ut-docs#7870): free
 	// text, at most catalogrules.MaxTagsPerItem of catalogrules.MaxTagRunes
 	// runes each. A row never removes a tag: absent, null and [] all leave
 	// the item's tags as they are. A tag the rules refuse is skipped and

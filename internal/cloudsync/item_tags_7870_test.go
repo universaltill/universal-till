@@ -11,7 +11,7 @@ import (
 	"github.com/universaltill/universal-till/internal/testsupport"
 )
 
-// ut-docs#7870 (ADR-0245): item tags in the two till-master paths — the
+// ut-docs#7870 (ADR-0246): item tags in the two till-master paths — the
 // snapshot the till reports and the save_item directive my. sends.
 
 // Every reported item carries "tags" as an array: the labels in attach

@@ -1,4 +1,4 @@
-// Item tags (ut-docs#7870, ADR-0245): the item form's tag editor and the
+// Item tags (ut-docs#7870, ADR-0246): the item form's tag editor and the
 // catalogue list's tag filter. Attribute-driven off the markup in
 // web/ui/pages/catalog.html and web/ui/partials/tag_filter_popover.html; a
 // no-op on any page without it. No text lives here: every message comes

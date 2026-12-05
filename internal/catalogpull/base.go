@@ -35,7 +35,7 @@ import (
 // (changedFields, ut-docs#6082/#6202). icon (item and category, 1.2.0,
 // ut-docs#6071) is the raw stored icon id, "" for none.
 //
-// tags (item, ut-docs#7870, ADR-0245) is the item's tag set as display
+// tags (item, ut-docs#7870, ADR-0246) is the item's tag set as display
 // labels. It is the one multi-valued field and it differs from the rest in
 // four ways, each handled where the field is read:
 //   - it uploads only to a cloud that says it accepts it

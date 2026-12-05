@@ -47,7 +47,7 @@ and subsequent migrations.
 ### 2. Catalog
 
 - `items`
-- `tags`, `item_tags` (item tags, ADR-0245, migration 143: the shop's tag
+- `tags`, `item_tags` (item tags, ADR-0246, migration 143: the shop's tag
   vocabulary, one row per `tag_key` = the case-folded label, at most 500;
   and which item carries which tag, in attach order, at most 20 an item)
 - `item_barcodes`

@@ -72,7 +72,7 @@ func TestExportItemRowSchema_PinnedFields(t *testing.T) {
 		"takeaway_rate_bp", "has_takeaway",
 		"net_quantity_value", "net_quantity_unit", "age_restricted", "item_type",
 		"reorder_level",
-		// ut-docs#7870 (ADR-0245): additive, always an array.
+		// ut-docs#7870 (ADR-0246): additive, always an array.
 		"tags",
 	})
 }

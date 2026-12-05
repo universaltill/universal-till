@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// ut-docs#7870 (ADR-0245, ADR-0086): a replica mirrors the main till's item
+// ut-docs#7870 (ADR-0246, ADR-0086): a replica mirrors the main till's item
 // tags — the vocabulary and the links — and follows a removal and a tag that
 // was dropped as unused and written again.
 func TestAdminDumpApplyRoundTrip_ItemTags(t *testing.T) {

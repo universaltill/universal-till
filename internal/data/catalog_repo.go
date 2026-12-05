@@ -1378,7 +1378,7 @@ type ExportRow struct {
 	// ReorderLevel is items.reorder_level (0 = unset), additive to the
 	// export.requested payload (ut-docs#2084).
 	ReorderLevel int `json:"reorder_level"`
-	// Tags are the item's tags in attach order (ADR-0245, ut-docs#7870),
+	// Tags are the item's tags in attach order (ADR-0246, ut-docs#7870),
 	// additive to the export.requested payload. Never null: an item
 	// without tags has [].
 	Tags []string `json:"tags"`

@@ -1392,7 +1392,7 @@ body.kiosk .modifier-assign-cat,
 body.kiosk .modifier-assign-item { min-block-size: 2.75rem; }
 body.kiosk .modifier-chip-remove { inline-size: 2.75rem; block-size: 2.75rem; }
 body.kiosk .modifier-assign-add-item .btn { min-block-size: 2.75rem; }
-/* ---------- Item tags (ut-docs#7870, ADR-0245) ---------- */
+/* ---------- Item tags (ut-docs#7870, ADR-0246) ---------- */
 /* The item form's tag editor and the list's tag filter. Logical properties
    only. Every control a finger meets (a chip, its remove button, Add, a
    suggestion row, a filter row) is at least 2.75rem (44px) outside AND

@@ -14,7 +14,7 @@ import (
 	"github.com/universaltill/universal-till/internal/entitlement"
 )
 
-// ut-docs#7870 (ADR-0245): item tags through the cloud-master pull and the
+// ut-docs#7870 (ADR-0246): item tags through the cloud-master pull and the
 // change upload. Tags are a set, merged three ways against the link base;
 // a row without the key says nothing about them; the till uploads them only
 // to a cloud that says it accepts the field.
