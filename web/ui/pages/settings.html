@@ -3075,19 +3075,20 @@
   // ut-docs#6332: the one label slot above a card's title when a shop-type
   // template promoted it (Recommended) or tucked it into More settings. Text
   // only, never colour alone; a card never carries both.
-  if (navIndexEl) {
-    navItems.forEach(function (item) {
-      if (!item.tag) return;
-      var txt = navIndexEl.getAttribute(item.tag === 'tucked' ? 'data-tag-tucked' : 'data-tag-recommended');
-      var h = item.card.querySelector('h2, h3');
-      if (!txt || !h) return;
-      var p = document.createElement('p');
-      p.className = 'settings-card-tag settings-card-tag-' + item.tag;
-      p.setAttribute('data-testid', 'settings-card-tag');
-      p.textContent = txt;
-      h.parentNode.insertBefore(p, h);
-    });
+  // ut-docs#7900: factored out so a card an htmx swap replaced gets its label
+  // back (rebindSwappedCards below).
+  function applyCardTag(item) {
+    if (!navIndexEl || !item.tag) return;
+    var txt = navIndexEl.getAttribute(item.tag === 'tucked' ? 'data-tag-tucked' : 'data-tag-recommended');
+    var h = item.card.querySelector('h2, h3');
+    if (!txt || !h) return;
+    var p = document.createElement('p');
+    p.className = 'settings-card-tag settings-card-tag-' + item.tag;
+    p.setAttribute('data-testid', 'settings-card-tag');
+    p.textContent = txt;
+    h.parentNode.insertBefore(p, h);
   }
+  navItems.forEach(applyCardTag);
   // Snapshot of the fully-built tree (nav-item <li>s AND group-heading
   // <li>s) so a search restores the exact same markup afterwards — restoreNav
   // below replays these same nodes rather than reconstructing from navItems
@@ -3400,7 +3401,13 @@
     showSection(id, { updateHash: true, focusPanel: true });
     zoomGrow('settings-panel');
     var hitIndex = a.getAttribute('data-hit');
-    if (hitIndex !== null) revealHit(index[Number(hitIndex)]);
+    if (hitIndex !== null) {
+      // The index is dropped when a swap replaces cards (rebindSwappedCards,
+      // ut:region-refreshed) while results are on screen: rebuild it (same
+      // order for the same DOM) so the hit lands in the live card.
+      if (!index) buildIndex();
+      revealHit(index[Number(hitIndex)]);
+    }
   });
 
   if (homeLink) {
@@ -3463,6 +3470,51 @@
     var m = sel ? r.querySelector(sel) : null;
     if (m && typeof renderNotice === 'function') renderNotice(m, 'success', savedText);
   });
+  // ut-docs#7900: an htmx swap can replace a top-level card (the hidden
+  // registration-refresh span swaps #settings-privacy out of band). The fresh
+  // node has none of the state this script put on the old one: not
+  // settings-section-hidden, not the template tag, and navItems/cardById/cards
+  // still point at the detached node. Re-bind each detached card to the
+  // connected node of the same id and re-apply the hidden state from
+  // `current` (null on the landing grid, whose shell is hidden: nothing to do,
+  // the next showSection toggles every card). showSection is NOT called: it
+  // would fire ut:section-shown, add has-selection and move focus. htmx copies
+  // the old node's attributes onto the new one and sets the server's back
+  // after a short settle, so afterSettle is the listener that matters: it
+  // re-applies the hidden state after that reset. oobAfterSwap only closes
+  // the ~20 ms window before the settle (a nav tap there); it is idempotent.
+  function rebindSwappedCards() {
+    var changed = false;
+    navItems.forEach(function (item) {
+      if (item.card.isConnected) return;
+      var fresh = document.getElementById(item.id);
+      if (!fresh || fresh.parentNode !== grid || !fresh.classList.contains('card')) return;
+      var at = cards.indexOf(item.card);
+      if (at >= 0) cards[at] = fresh;
+      cardById[item.id] = fresh;
+      item.card = fresh;
+      applyCardTag(item);
+      changed = true;
+    });
+    if (changed) {
+      index = null;
+      // Results on screen carry indexes into the dropped index: redraw them
+      // from a fresh one so a tapped hit reveals inside the live card.
+      var q = search ? (search.value || '').trim() : '';
+      if (showingResults && q) renderResults(q);
+    }
+    // Also on a settle after the rebind: the settle step resets the class.
+    if (!current) return;
+    navItems.forEach(function (item) {
+      if (!item.card.isConnected) return;
+      var hide = current.id !== item.id;
+      if (item.card.classList.contains('settings-section-hidden') !== hide) {
+        item.card.classList.toggle('settings-section-hidden', hide);
+      }
+    });
+  }
+  document.body.addEventListener('htmx:oobAfterSwap', rebindSwappedCards);
+  document.body.addEventListener('htmx:afterSettle', rebindSwappedCards);
   function buildIndex() {
     index = [];
     navItems.forEach(function (item) {
