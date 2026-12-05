@@ -2,6 +2,8 @@ package pages
 
 import (
 	"context"
+	"strconv"
+	"strings"
 
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
@@ -68,6 +70,22 @@ func applyShopTemplate(ctx context.Context, d *common.Deps, shopType string) {
 	// Republish the live order-type mode when the template seeded it.
 	if v, _, err := d.Settings.Get(ctx, data.OrderTypePromptModeKey); err == nil && v != "" {
 		httpx.InitOrderTypePromptMode(v)
+	}
+	republishSeededState(ctx, d)
+}
+
+// republishSeededState copies the state-backed keys a template may seed
+// (stock tracking, browsing mode) from the store into the live state, so live
+// state equals the seeded rows. Without it the next unrelated SaveState would
+// write the stale in-memory defaults over them (ut-docs#7908).
+func republishSeededState(ctx context.Context, d *common.Deps) {
+	if v, ok, err := d.Settings.Get(ctx, common.KeyAllowNegativeInventory); err == nil && ok {
+		if b, perr := strconv.ParseBool(v); perr == nil {
+			d.UpdateState(func(s *common.RuntimeState) { s.AllowNegativeInventory = b })
+		}
+	}
+	if v, ok, err := d.Settings.Get(ctx, common.KeyBrowsingMode); err == nil && ok && strings.TrimSpace(v) != "" {
+		d.UpdateState(func(s *common.RuntimeState) { s.BrowsingMode = common.ClampBrowsingMode(v) })
 	}
 }
 

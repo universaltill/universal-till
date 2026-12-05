@@ -645,6 +645,24 @@ func StateKV(ctx context.Context, store *settings.Store, st RuntimeState) map[st
 		KeyKioskIdleReset:         strconv.Itoa(st.KioskIdleResetSeconds),
 		KeyKioskPaymentMode:       ClampKioskPaymentMode(st.KioskPaymentMode),
 	}
+	// ut-docs#7908: a code default is not a choice. Persisting
+	// pos.allow_negative_inventory=false / sale.browsing_mode=category_tabs
+	// when no row exists (boot, or any unrelated save) made them look set, so a
+	// new shop's shop-type seed skipped them. Every reader falls back to the
+	// same default when the row is absent (LoadState, ShopStockUntracked), so
+	// leaving it unwritten changes nothing but lets the seed apply. A row that
+	// exists (an explicit choice, or any existing shop's) is always written.
+	for k, def := range map[string]string{
+		KeyAllowNegativeInventory: "false",
+		KeyBrowsingMode:           DefaultBrowsingMode,
+	} {
+		if kv[k] != def {
+			continue
+		}
+		if _, ok, err := store.Get(ctx, k); err == nil && !ok {
+			delete(kv, k)
+		}
+	}
 	if writeWindowMode {
 		kv[KeyWindowMode] = ClampWindowMode(st.WindowMode)
 	}

@@ -142,7 +142,7 @@ var contentCases = []struct {
 			"settings-notices": adv, "settings-stock-tracking": ess, "settings-printer": ess,
 		}),
 		hidden: []string{"/bluetooth-devices", "/kitchen-stations", "/open-orders", "/tables"},
-		seeds:  []Seed{{Key: "sale.order_type_prompt", Value: "off"}},
+		seeds:  []Seed{{Key: "sale.order_type_prompt", Value: "off"}, {Key: "sale.browsing_mode", Value: "strip_overflow"}},
 	},
 	{
 		id: "cafe",
@@ -151,6 +151,7 @@ var contentCases = []struct {
 			"settings-invoice": adv, "settings-about": adv, "settings-notices": adv,
 		}),
 		hidden: []string{"/bluetooth-devices", "/kitchen-stations", "/tables", "/vouchers"},
+		seeds:  []Seed{{Key: "sale.browsing_mode", Value: "strip_overflow"}},
 	},
 	{
 		// extends cafe: same settings, Tables and Kitchen stations promoted.
@@ -161,6 +162,7 @@ var contentCases = []struct {
 		}),
 		hidden:  []string{"/bluetooth-devices", "/vouchers"},
 		menuEss: []string{"/kitchen-stations", "/tables"},
+		seeds:   []Seed{{Key: "sale.browsing_mode", Value: "strip_overflow"}},
 	},
 	{
 		id: "service",
@@ -169,7 +171,9 @@ var contentCases = []struct {
 			"settings-stock-tracking": adv, "settings-about": adv, "settings-notices": adv,
 		}),
 		hidden: []string{"/bluetooth-devices", "/kitchen-stations", "/tables"},
-		seeds:  []Seed{{Key: "sale.order_type_prompt", Value: "off"}},
+		// #7908: a service shop sells without tracking stock and browses by
+		// the category strip.
+		seeds: []Seed{{Key: "sale.order_type_prompt", Value: "off"}, {Key: "pos.allow_negative_inventory", Value: "true"}, {Key: "sale.browsing_mode", Value: "strip_overflow"}},
 	},
 	{
 		id: "market_stall",
@@ -181,10 +185,12 @@ var contentCases = []struct {
 			"settings-staff-languages": adv, "settings-about": adv, "settings-notices": adv,
 		}),
 		hidden: []string{"/bluetooth-devices", "/kitchen-stations", "/locations", "/open-orders", "/registers", "/tables", "/vouchers"},
+		seeds:  []Seed{{Key: "sale.browsing_mode", Value: "strip_overflow"}},
 	},
 	{
 		id:     "other",
 		hidden: []string{"/kitchen-stations", "/tables"},
+		seeds:  []Seed{{Key: "sale.browsing_mode", Value: "strip_overflow"}},
 	},
 }
 
