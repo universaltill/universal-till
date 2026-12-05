@@ -111,8 +111,8 @@
                       return res.json().then(function (j) { vLoading = false; versions = (j.data && j.data.versions) || []; });
                     }).catch(function (e) { vLoading = false; versions = null; vError = String(e); });
                   }">{{ T "plugins.manage.action.versions" }}</button>
-          <button class="btn danger" x-show="!p.bundled"
-                  @click="actAfterConfirm(p.uninstallConfirm || ('{{ T "plugins.manage.confirm_uninstall" }} ' + p.name + '?'), $event.currentTarget, '/api/plugins/' + p.id + '/uninstall', 'POST', undefined, '{{ T "plugins.manage.action.uninstall" }}')">{{ T "plugins.manage.action.uninstall" }}</button>
+          <button class="btn danger" x-show="!p.bundled" data-testid="plugin-uninstall"
+                  @click="openUninstall(p, $event.currentTarget)">{{ T "plugins.manage.action.uninstall" }}</button>
         </div>
         {{/* ut-docs#2239: version history is fetched lazily on first open per
              card (not eagerly with the rest of pluginsJSON at page load) so a
@@ -166,6 +166,30 @@
   </form>
 </div>
 
+{{/* #70: the uninstall dialog. Generic: it knows only what the server says per
+     plugin (hasData, hasExports), never a plugin's name or kind. Non-modal
+     (.show(), shared #ut-scrim) like every till dialog. The data tick is off by
+     default: an accidental uninstall stays recoverable for the recovery period. */}}
+<dialog id="plugin-uninstall-dialog" class="modifier-modal" data-ut-escape-close data-ut-focus-trap
+        aria-labelledby="plugin-uninstall-title" data-testid="plugin-uninstall-dialog">
+  <h3 id="plugin-uninstall-title" style="margin-top:0">{{ T "plugins.uninstall.dialog.title" }}</h3>
+  <p style="margin:.2rem 0; font-weight:600; overflow-wrap:anywhere" data-uninstall="name"></p>
+  <p class="muted" style="overflow-wrap:anywhere" data-uninstall="warning"></p>
+  <p data-uninstall="export" hidden><a href="/settings#settings-data" data-testid="plugin-uninstall-export-link" style="display:inline-flex; align-items:center; min-height:44px">{{ T "plugins.uninstall.dialog.export_first" }}</a></p>
+  <p class="muted" data-uninstall="retained" data-testid="plugin-uninstall-retained" style="overflow-wrap:anywhere" hidden></p>
+  <div data-uninstall="data" hidden>
+  <label style="display:flex; gap:.6rem; padding:.4rem 0; min-height:44px; align-items:center; cursor:pointer">
+    <input type="checkbox" data-uninstall="delete" data-testid="plugin-uninstall-delete-data" style="width:1.5rem; height:1.5rem; flex:none; margin:0">
+    <span>{{ T "plugins.uninstall.dialog.delete_now" }}</span>
+  </label>
+  </div>
+  <p class="muted" data-uninstall="error" role="alert" hidden></p>
+  <div class="modifier-actions">
+    <button type="button" class="btn secondary" data-uninstall="cancel" data-action="close:plugin-uninstall-dialog">{{ T "common.cancel" }}</button>
+    <button type="button" class="btn danger" data-uninstall="ok" data-testid="plugin-uninstall-ok">{{ T "plugins.manage.action.uninstall" }}</button>
+  </div>
+</dialog>
+
 <script>
 (function () {
   var msg = document.getElementById('manage-msg');
@@ -182,6 +206,14 @@
     'plugins.manage.error.bundled_no_uninstall': '{{ T "plugins.manage.error.bundled_no_uninstall" }}',
     'plugins.install.error.code_refused_appstore': '{{ T "plugins.install.error.code_refused_appstore" }}'
   };
+  var KEPT_NOTE = '{{ T "plugins.data.delete_now.removed_kept_days" }}';
+  var NOTE_KEY = 'ut-plugin-uninstall-note';
+  // A note left by the uninstall just before the page reloaded (a reload would
+  // otherwise wipe it): shown once, then forgotten.
+  try {
+    var note = sessionStorage.getItem(NOTE_KEY);
+    if (note) { msg.textContent = note; sessionStorage.removeItem(NOTE_KEY); }
+  } catch (_) {}
   // Uninstall / roll back ask first, in the till's own dialog (ut-docs#6116).
   // act() runs only on an explicit Confirm.
   window.actAfterConfirm = function (question, opener, url, method, body, okLabel) {
@@ -190,6 +222,78 @@
       : Promise.resolve(window.confirm(question)); // native-confirm:allow till-confirm.js not loaded: still ask, never act unconfirmed
     ask.then(function (ok) { if (ok === true) window.act(url, method, body); });
   };
+  // #70: the uninstall dialog. Uninstall first; when the shop ticked "delete
+  // its saved data now", then POST /api/plugins/{id}/data/delete. A retained
+  // plugin (legal keep period) answers 409 with the reason: shown, data kept.
+  var dlg = document.getElementById('plugin-uninstall-dialog');
+  function part(n) { return dlg.querySelector('[data-uninstall="' + n + '"]'); }
+  var current = null, openerEl = null;
+  window.openUninstall = function (p, opener) {
+    current = p;
+    openerEl = opener || null;
+    part('name').textContent = p.name;
+    part('warning').textContent = p.uninstallConfirm || '{{ T "plugins.uninstall.dialog.warning" }}';
+    part('export').hidden = !p.hasExports;
+    // Data under a legal keep period cannot be deleted: say why, no tick.
+    part('data').hidden = !p.hasData || !!p.retained;
+    part('retained').textContent = p.retained ? p.retainedReason : '';
+    part('retained').hidden = !p.retained;
+    part('delete').checked = false;
+    part('error').hidden = true;
+    part('ok').disabled = false;
+    dlg.show();
+    part('cancel').focus();
+  };
+  // Cancel returns focus to the Uninstall button that opened the dialog.
+  part('cancel').addEventListener('click', function () {
+    if (openerEl && openerEl.focus) openerEl.focus();
+  });
+  // Escape (closed by data-ut-escape-close) returns focus to the opener too.
+  dlg.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && openerEl && openerEl.focus) openerEl.focus();
+  });
+  part('ok').addEventListener('click', function () {
+    var p = current;
+    if (!p) return;
+    var wantDelete = p.hasData && !p.retained && part('delete').checked;
+    part('ok').disabled = true;
+    fetch('/api/plugins/' + encodeURIComponent(p.id) + '/uninstall', { method: 'POST' }).then(function (res) {
+      if (res.status === 401) { window.location.href = '/login'; return; }
+      return res.json().catch(function () { return {}; }).then(function (j) {
+        if (!res.ok || j.error) {
+          part('ok').disabled = false;
+          part('error').textContent = '✗ ' + (T[j.error] || j.error || ('HTTP ' + res.status));
+          part('error').hidden = false;
+          return;
+        }
+        // Data under a legal keep period is not on a recovery clock: say why it is kept.
+        var after = p.hasData ? (p.retained ? p.retainedReason : KEPT_NOTE) : '';
+        var step = Promise.resolve();
+        if (wantDelete) {
+          step = fetch('/api/plugins/' + encodeURIComponent(p.id) + '/data/delete', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: 'confirm=yes'
+          }).then(function (r2) {
+            return r2.json().catch(function () { return {}; }).then(function (j2) {
+              if (r2.ok && !j2.error) { after = ''; return; }
+              // 409: kept for a legal period, the reason is the server's words.
+              if (j2.error) after = '✗ ' + j2.error;
+            });
+          }).catch(function (e) { after = '✗ ' + e; });
+        }
+        step.then(function () {
+          try { if (after) sessionStorage.setItem(NOTE_KEY, after); } catch (_) {}
+          dlg.close();
+          UT.reload('plugin-action:uninstall');
+        });
+      });
+    }).catch(function (e) {
+      part('ok').disabled = false;
+      part('error').textContent = '✗ ' + e;
+      part('error').hidden = false;
+    });
+  });
   window.act = function (url, method, body) {
     msg.textContent = '⏳ …';
     var opts = { method: method };

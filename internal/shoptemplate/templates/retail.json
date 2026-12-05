@@ -11,6 +11,10 @@
     {
       "key": "sale.order_type_prompt",
       "value": "off"
+    },
+    {
+      "key": "sale.browsing_mode",
+      "value": "strip_overflow"
     }
   ],
   "settings": {

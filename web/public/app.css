@@ -3555,6 +3555,17 @@ body.osk-padded #pfand-modal .modifier-actions {
   #ut-confirm .modifier-actions .btn { flex: 1 1 7.5rem; min-block-size: 44px;
     white-space: normal; overflow-wrap: anywhere; text-align: center; }
 }
+/* #70: the plugin uninstall dialog. Same frame as #ut-confirm (fixed, centred,
+   above the scrim, below the OSK); below the top bar on a phone so the menu
+   stays tappable; its buttons keep a 44px target and wrap long labels. */
+#plugin-uninstall-dialog { position: fixed; inset-block-start: 8vh; inset-inline: 0; margin-inline: auto; z-index: 590;
+  max-block-size: calc(100vh - 8vh - 1rem); max-block-size: calc(100dvh - 8vh - 1rem); overflow-y: auto; }
+#plugin-uninstall-dialog .modifier-actions .btn { flex: 1 1 7.5rem; min-block-size: 44px;
+  white-space: normal; overflow-wrap: anywhere; text-align: center; }
+@media (max-width: 480px) {
+  #plugin-uninstall-dialog { inset-block-start: calc(var(--topbar-h) + .5rem);
+    max-block-size: calc(100vh - var(--topbar-h) - 1.5rem); max-block-size: calc(100dvh - var(--topbar-h) - 1.5rem); }
+}
 /* ut-docs#6149: the dialog always moves focus to exactly one button (the safe
    one; OK when neutral) so Enter's target is known. A pointer/touch open gets
    no UA :focus-visible ring, hence :focus (not :focus-visible) here: the ring
@@ -8172,6 +8183,12 @@ body.osk-padded .record-dialog { block-size: calc(100% - var(--osk-reserved-heig
 .plugin-view-notice.error { background: var(--danger-tint); color: var(--danger);
   border-color: var(--danger-tint-border); }
 .plugin-view-table-wrap { overflow-x: auto; }
+/* A view's blocks keep their natural height: in a height-capped host (the sell
+   screen's plugin overlay) the flex column would otherwise squeeze a
+   scrolling child (table wrap, overflow-x:auto => min-height 0) to a sliver
+   and hide its rows and the Save button below; the host scrolls the whole
+   view instead. */
+.plugin-view > * { flex-shrink: 0; }
 /* ut-docs#2838: the AI-agent confirm card's buttons (core-rendered). */
 .agent-confirm-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block-start: .75rem; }
 /* ut-docs#4128: the catalog's ?missing= banner spans the action row. */
