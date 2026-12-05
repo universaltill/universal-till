@@ -134,9 +134,18 @@ const stopAllowanceWindow = 30 * 24 * time.Hour
 // the first-seen time, so stopAllowanceWindow runs from now instead of
 // dropping its delivery (ut-docs#7740 M-B). The report sends this stamp and
 // the ack compares it, so the two stay consistent. An acknowledged stop is
-// left alone (its ack names the empty stamp).
+// left alone (its ack names the empty stamp). startupCheckinAllowed calls it
+// on every tick, but it writes at most once: only while the stamp is empty,
+// and only on the main till. registration.stopped_at is a shop-scope key (the
+// stop handler writes it through to the main till and admin pulls overwrite it
+// on an additional till), so an additional till never stamps: a local stamp
+// would be overwritten, its ack lost and the 30-day window restarted without
+// bound (round 3). The stamp reaches it by sync.
 func backfillStopStamp(ctx context.Context, settings *data.SettingsRepo) {
 	if !enroll.StopReportPending(ctx, settings) {
+		return
+	}
+	if p, _, _ := settings.Get(ctx, "sync.primary_url"); strings.TrimSpace(p) != "" {
 		return
 	}
 	v, _, err := settings.Get(ctx, enroll.KeyStoppedAt)

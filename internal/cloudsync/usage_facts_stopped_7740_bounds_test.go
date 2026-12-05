@@ -188,17 +188,20 @@ func TestBuildSyncRequest_StoppedUnpaidAckedStopWithdrawalPending_NoNames(t *tes
 		enroll.KeyAutoRegistered: "", enroll.KeyLastStopAck: "acked:" + stampA,
 		shopdetails.KeySharing: shopdetails.SharingOff, shopdetails.KeyWithdrawPending: "true",
 	}))
-	req := buildSyncRequest(context.Background(), testCfg(""), s, v3Hooks(sharedBlock))
+	req := buildSyncRequest(context.Background(), testCfg(""), s, v3Hooks(withdrawBlock))
 	dev := req.devices[0]
 	for _, k := range []string{"name", "store_name", "users", "lan_address", "till_settings", "city"} {
 		if _, has := dev[k]; has {
 			t.Errorf("report carries %q", k)
 		}
 	}
+	if !shopdetails.IsWithdrawal(dev[shopDetailsField]) {
+		t.Errorf("the pending withdrawal did not go out: %v", dev[shopDetailsField])
+	}
 }
 
 // Round 2 M-B: a stop with no stamp (written before the stamp existed, or by
-// an older additional till) is stamped with the first-seen time at start-up,
+// an older additional till) is stamped with the first-seen time (main till only, while the stamp is empty),
 // so the 30-day bound runs from then; the ack compares that same stamp.
 func TestStartupCheckinAllowed_LegacyStopBackfillsStamp(t *testing.T) {
 	useRealSyncGate(t)
@@ -223,5 +226,24 @@ func TestStartupCheckinAllowed_LegacyStopBackfillsStamp(t *testing.T) {
 	}
 	if v2, _, _ := s.Get(context.Background(), enroll.KeyStoppedAt); v2 != v {
 		t.Fatalf("stamp rewritten: %q -> %q", v, v2)
+	}
+}
+
+// Round 3 M: registration.stopped_at is a shop-scope key the main till writes
+// through and admin pulls overwrite on an additional till, so only the main
+// till backfills it (the stamp reaches the others by sync).
+func TestStartupCheckinAllowed_AdditionalTillDoesNotBackfillStamp(t *testing.T) {
+	useRealSyncGate(t)
+	pinVersion(t, "0.30.20")
+	db := testDB(t)
+	s := data.NewSettingsRepo(db)
+	seedSettings(t, s, noticeAt(enroll.NoticeVersion))
+	seedSettings(t, s, map[string]string{
+		enroll.KeyAutoRegistered: "true", enroll.KeyStopped: "true", enroll.KeyStoppedAt: "",
+		"sync.primary_url": "http://main.local:8080",
+	})
+	_ = startupCheckinAllowed(context.Background(), testCfg("http://x"), s)
+	if v, _, _ := s.Get(context.Background(), enroll.KeyStoppedAt); v != "" {
+		t.Fatalf("an additional till wrote registration.stopped_at = %q", v)
 	}
 }

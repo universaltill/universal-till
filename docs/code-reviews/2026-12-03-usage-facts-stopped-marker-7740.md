@@ -134,8 +134,9 @@ till_settings; passes after).
 empty stamp as expired, dropping delivery for tills stopped before this
 release, stops written by an older additional till, and repeated stops (L2c).
 Fix: `backfillStopStamp` (sync_gate.go, called from `startupCheckinAllowed`
-while stopped) writes now into `registration.stopped_at` once when the stop is
-unacknowledged and the stamp is empty. The report sends and the ack compares
+while stopped, i.e. every tick) writes now into `registration.stopped_at` at
+most once: only while the stop is unacknowledged and the stamp is empty, and
+only on the main till (round 3). The report sends and the ack compares
 that same stored stamp (cloudsync.go ack re-reads it), so they stay
 consistent; an already-acked stop is not re-stamped. The `enroll/auto.go`
 `StopReportPending` comment was updated and stays true. Tests:
@@ -144,3 +145,20 @@ consistent; an already-acked stop is not re-stamped. The `enroll/auto.go`
 `TestStartupCheckinAllowed_LegacyStopBackfillsStamp` (stamp backfilled with
 now, ack against it settles, no rewrite). Both seen failing first
 (`startupCheckinAllowed = false, want true`; passing after).
+
+## Round-3 fixes (2026-12-05)
+
+- **M (additional till backfill).** `registration.stopped_at` is a shop-scope
+  key: the stop handler writes it through to the main till and admin pulls
+  overwrite it on additional tills. A local backfill on an additional till
+  could be overwritten after its ack, restarting the 30-day window and
+  forcing repeated POSTs without bound. `backfillStopStamp` now returns when
+  `sync.primary_url` is set; only the main till stamps, the stamp reaches the
+  others by sync. Test: `TestStartupCheckinAllowed_AdditionalTillDoesNotBackfillStamp`
+  (seen failing first: the additional till wrote a stamp).
+- **L (wording).** "Once at start-up" was wrong: the check runs every tick;
+  the write happens at most once (empty stamp, main till). Comments and the
+  M-B text corrected.
+- **L (test).** `TestBuildSyncRequest_StoppedUnpaidAckedStopWithdrawalPending_NoNames`
+  now asserts the withdrawal still goes out (`shopdetails.IsWithdrawal`), with
+  the `withdrawBlock` hook (the old `sharedBlock` hook never produced one).
