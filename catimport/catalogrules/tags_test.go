@@ -150,7 +150,7 @@ func TestSameTagSet(t *testing.T) {
 
 func TestTagLimitsAreTheDecidedNumbers(t *testing.T) {
 	if MaxTagsPerItem != 20 || MaxTagRunes != 40 || MaxTagsPerShop != 500 {
-		t.Errorf("limits = %d/%d/%d, want 20/40/500 (ADR-0245)", MaxTagsPerItem, MaxTagRunes, MaxTagsPerShop)
+		t.Errorf("limits = %d/%d/%d, want 20/40/500 (ADR-0246)", MaxTagsPerItem, MaxTagRunes, MaxTagsPerShop)
 	}
 	if TagSeparator != "|" {
 		t.Errorf("TagSeparator = %q, want |", TagSeparator)

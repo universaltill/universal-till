@@ -255,7 +255,7 @@ var adminTables = []adminTable{
 	// gate already covering item_modifier_groups/options. Its three
 	// sync_admin_version triggers ship in migration 025.
 	{name: "item_modifier_group_links", pk: []string{"item_id", "group_id"}},
-	// ut-docs#7870 (ADR-0245): the shop's tag vocabulary and which item
+	// ut-docs#7870 (ADR-0246): the shop's tag vocabulary and which item
 	// carries which tag — catalogue structure of the same shop-wide kind as
 	// the link tables around it; a replica without them would show every
 	// item untagged and its tag filter empty. tags sits before item_tags

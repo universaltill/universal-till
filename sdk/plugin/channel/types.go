@@ -37,7 +37,7 @@ type Listing struct {
 	// image of a single-variant listing (ut-docs#7101); nil = none.
 	VariantImageIndex *int `json:"variant_image_index,omitempty"`
 	// Collections are the titles of EVERY collection the product is in on
-	// the channel, in the channel's order (ut-docs#7870, ADR-0245; contract
+	// the channel, in the channel's order (ut-docs#7870, ADR-0246; contract
 	// section 2). CategoryPath stays the one primary category; the cloud
 	// turns the other collections into item tags. At most 50 titles of at
 	// most 100 runes each; the cloud drops what is over and never refuses

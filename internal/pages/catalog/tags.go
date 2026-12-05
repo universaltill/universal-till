@@ -13,7 +13,7 @@ import (
 	"github.com/universaltill/universal-till/internal/httpx"
 )
 
-// Item tags on the item form (ut-docs#7870, ADR-0245).
+// Item tags on the item form (ut-docs#7870, ADR-0246).
 
 const (
 	// tagSuggestDefault is how many vocabulary matches the tag editor's

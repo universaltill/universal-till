@@ -56,7 +56,7 @@ type ItemInput struct {
 	NetQuantityValue *int64
 	NetQuantityUnit  *string
 	// Tags are the item's tags as display labels in attach order
-	// (ut-docs#7870, ADR-0245, migration 143). Read-only here: no insert or
+	// (ut-docs#7870, ADR-0246, migration 143). Read-only here: no insert or
 	// update path reads this field (tags are written through
 	// data.ItemPatch.Tags / CatalogRepo.SetItemTags), and only the readers
 	// that say so fill it — the catalog list's rows do, ListItems does not.
@@ -82,6 +82,20 @@ func NormalizeItemType(t string) (string, bool) {
 		return ItemTypeGiftVoucher, true
 	}
 	return t, false
+}
+
+// ApplyItemTypeRules makes in consistent with its type: a gift voucher item
+// is never goods — no stock, no weight, no ID check, no net quantity
+// (ut-docs#4214). Every write path that sets ItemType calls it (the item
+// editor, the catalogue sync of import rows, ut-docs#7472).
+func ApplyItemTypeRules(in *ItemInput) {
+	if in.ItemType != ItemTypeGiftVoucher {
+		return
+	}
+	in.StockUntracked = true
+	in.IsWeighed = false
+	in.AgeRestricted = false
+	in.NetQuantityValue, in.NetQuantityUnit = nil, nil
 }
 
 // Net-quantity units (items.net_quantity_unit, migration 060's CHECK),

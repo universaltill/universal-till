@@ -102,7 +102,7 @@ const (
 	// KeyCatalogTagsUpload: "true" | "false" — whether the cloud accepts an
 	// item's `tags` in a catalogue change upload (contract
 	// cloud-catalog-changes.md "Accepted fields": the block's
-	// catalog_changes.fields.item lists it; ut-docs#7870, ADR-0245). Always
+	// catalog_changes.fields.item lists it; ut-docs#7870, ADR-0246). Always
 	// written: a block without the list, or with a list lacking "tags" (an
 	// older or rolled-back cloud), writes "false", so the till never sends
 	// the field ahead of the cloud. Per-till like the rest of

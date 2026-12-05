@@ -11,7 +11,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 )
 
-// Item tags (ut-docs#7870, ADR-0245): the repository behind the item
+// Item tags (ut-docs#7870, ADR-0246): the repository behind the item
 // screen, the import, the directives and the catalogue pull. The fixture is
 // newSaveFixture's: cat1 Drinks; itm1 (cat1), itm-nocat, itm-anchor.
 

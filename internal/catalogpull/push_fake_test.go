@@ -308,7 +308,7 @@ func (c *fakeCloud) decide(ch Change) Answer {
 	var apply []string
 	for _, f := range ch.ChangedFields {
 		if f == tagsField {
-			// As the cloud (ADR-0245 decision 5, ut-docs#7870): tags are a
+			// As the cloud (ADR-0246 decision 5, ut-docs#7870): tags are a
 			// set merged three ways, never a value conflict. The till is
 			// the writer, the cloud's stored set is "mine".
 			cur := anyTags(row.Data[tagsField])

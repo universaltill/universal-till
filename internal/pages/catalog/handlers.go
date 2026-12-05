@@ -3217,15 +3217,9 @@ func parseItemInput(r *http.Request) (pos.ItemInput, error) {
 		NetQuantityUnit:  nqUnit,
 		ItemType:         itemType,
 	}
-	if giftVoucher {
-		// A gift voucher is never goods: no stock, no weight, no net
-		// quantity, no ID check — the editor hides those fields, and the
-		// server makes it so whatever the form sent.
-		in.StockUntracked = true
-		in.IsWeighed = false
-		in.AgeRestricted = false
-		in.NetQuantityValue, in.NetQuantityUnit = nil, nil
-	}
+	// A gift voucher is never goods — the editor hides those fields, and the
+	// server makes it so whatever the form sent.
+	catalogtypes.ApplyItemTypeRules(&in)
 	return in, nil
 }
 

@@ -6015,5 +6015,7 @@
   "import.status.tag_skipped": "tag “%s” skipped: %s",
   "import.issue.tag_invalid": "Tag “%s” is empty, too long or has characters that aren't allowed.",
   "import.issue.too_many_tags": "More than %s tags on one item.",
+  "import.issue.item_type_invalid": "The item type isn't one this till knows (standard or gift voucher).",
+  "import.issue.item_type_mismatch": "This item is already in your catalog as a different type. Imports never change an item's type: change it on the item itself if you need to.",
   "import.system.change.tags": "tags"
 }

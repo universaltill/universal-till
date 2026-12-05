@@ -71,6 +71,9 @@ type row struct {
 	// tags are item tags to add (ut-docs#7870), normalised and without
 	// repeats; a row never removes a tag, so nil = nothing to add.
 	tags []string
+	// itemType: "" = leave as is (standard on create); else a
+	// catalogtypes.NormalizeItemType value (ut-docs#7472).
+	itemType string
 }
 
 // cleanText trims s and refuses empty, over-long, invalid UTF-8, control
@@ -154,6 +157,13 @@ func parseRow(raw json.RawMessage) (row, string, rowIssue) {
 		return row{}, ext, newIssue(IssuePriceInvalid)
 	}
 	r.price = money.FromMinor(*w.PriceMinor)
+	if t := strings.TrimSpace(w.ItemType); t != "" {
+		norm, ok := catalogtypes.NormalizeItemType(t)
+		if !ok {
+			return row{}, ext, newIssue(IssueItemTypeInvalid)
+		}
+		r.itemType = norm
+	}
 	if strings.TrimSpace(w.SKU) != "" {
 		if r.sku, ok = cleanText(w.SKU, skuMax); !ok {
 			return row{}, ext, newIssue(IssueSKUInvalid)
@@ -201,7 +211,7 @@ func parseRow(raw json.RawMessage) (row, string, rowIssue) {
 		r.nqValue, r.nqUnit = w.NetQuantityValue, w.NetQuantityUnit
 	}
 	if len(w.Tags) > 0 {
-		// The shared rules (ADR-0245): a label they refuse, or more than
+		// The shared rules (ADR-0246): a label they refuse, or more than
 		// one item may carry, is this row's issue. Blank entries say
 		// nothing and are dropped.
 		labels := make([]string, 0, len(w.Tags))
@@ -280,4 +290,13 @@ func normalizeBarcodes(ctx context.Context, cat *data.CatalogRepo, r *row) rowIs
 	}
 	r.barcodes = out
 	return rowIssue{}
+}
+
+// dropGoodsFields is catalogtypes.ApplyItemTypeRules at plan time for a
+// gift voucher row: stock, weight, ID check and net quantity are not
+// planned at all, so a voucher is never reported as changing them and a
+// re-run settles to "unchanged". The write path applies the helper too.
+func (r *row) dropGoodsFields() {
+	r.weighed, r.age, r.nqValue, r.nqUnit = false, nil, nil, nil
+	r.stock, r.hasStock = 0, false
 }

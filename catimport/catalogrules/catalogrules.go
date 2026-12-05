@@ -1,7 +1,7 @@
 // Package catalogrules holds the few catalogue value rules the shared
 // catimport parser and the till's catalog types must agree on: the item
 // types, the net-quantity rule, the single-line name rule (ADR-0164 §1,
-// ut-docs#4525, #5860) and the item tag rules (tags.go, ADR-0245,
+// ut-docs#4525, #5860) and the item tag rules (tags.go, ADR-0246,
 // ut-docs#7870). It uses the standard library plus golang.org/x/text (NFC
 // and case folding for tags). internal/catalogtypes re-exports the item
 // types and the net-quantity rule, and internal/data delegates

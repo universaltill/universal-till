@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// ut-docs#7870 (ADR-0245; contract cloud-catalog-changes.md "Accepted
+// ut-docs#7870 (ADR-0246; contract cloud-catalog-changes.md "Accepted
 // fields"): the till uploads an item's tags only to a cloud whose
 // catalog_changes.fields.item lists "tags". Anything else — no block, an
 // older list, a malformed value — caches "false".
