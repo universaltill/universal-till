@@ -470,6 +470,9 @@
     "internal/pages/common/tips.go": {
       "sha256": "68b8e79f0163badb554acbccda3c036cd661aaa47a50ba808c511b3a7539d52f"
     },
+    "internal/pages/common/user_apply_proof.go": {
+      "sha256": "448a50b4813e71bb997353e1a19d4feaf1f092454ad7f2a684fbf1df432a2e9d"
+    },
     "internal/pages/common/user_change_nudge.go": {
       "sha256": "e532fabc6c196a825863f523ecccb20c76514edb3af06491c92627124bb4ae9e"
     },
@@ -914,6 +917,9 @@
     "internal/pages/sync_sales_mirror_pull.go": {
       "sha256": "86b1fc039964f4f3b49a1c6d759ab108ea3336e71224364a9aaebc2f4d74278a"
     },
+    "internal/pages/sync_users_proof.go": {
+      "sha256": "6e131516baeed553693fcc79999c07503c70688ede4e9f0fa9325ce11f14bd7d"
+    },
     "internal/pages/tables_claim_proxy.go": {
       "sha256": "e3f9d5af9b41565c4a2503cc33c02e04ee118e11790ba26e452c7e8bec1b49e8"
     },
@@ -972,10 +978,10 @@
       "sha256": "192f16174fae30322c0afbeee43c3b6225c22f281666a43aa1c7550278c0e33c"
     },
     "internal/pages/user_sync_proxy.go": {
-      "sha256": "de614c5a5007c591505639d8d41f6403db17dca426409f357a9b245b1452fd0e"
+      "sha256": "60043b44d0f340136c82f6ebc7854a2e65174d8647d5106580b5fadbdc0c5993"
     },
     "internal/pages/users_page.go": {
-      "sha256": "10d2ccc8f61aa49bad1fac13056742b64a8b53dc27e36dc388d5515edff6f025"
+      "sha256": "f4a726c67b986636e704436fa58c03c083cd30a804b71912325d2de743ea4c0f"
     },
     "internal/pages/voucher_slip_browser.go": {
       "sha256": "7d619732810e1a2e12b126a0f187e5a44c90fc15d4ce41151667c01f3faf5dc6"
