@@ -128,6 +128,9 @@ func (l *proofLimiter) end(tillID string, success bool) (lockedNow bool) {
 	return true
 }
 
+// maxAuditEntityIDLen caps a caller-supplied user id used as audit entity.
+const maxAuditEntityIDLen = 64
+
 // proofRefusal is a refused operator proof; nil = proven.
 type proofRefusal struct {
 	Status     int
@@ -186,7 +189,10 @@ func enforceOperatorProof(w http.ResponseWriter, r *http.Request, d *common.Deps
 	now := time.Now().UTC().Format(time.RFC3339)
 	if ref.Counted {
 		entity := in.UserID
-		if in.Op == "create" || entity == "" {
+		// User ids are UUIDs (36 chars) or short seeded ids; the id is
+		// caller-supplied and unvalidated here, so cap it at 64 and fall back
+		// to the actor rather than store up to 16 KB as the entity.
+		if in.Op == "create" || entity == "" || len(entity) > maxAuditEntityIDLen {
 			entity = actor.ID
 		}
 		_ = posRepo.InsertAudit(ctx, nil, actor.ID, "user", entity, "user_apply_proof_refused",

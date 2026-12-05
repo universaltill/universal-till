@@ -283,34 +283,35 @@ func TestProofLimiter_LocksPerTillNotDevice_7416(t *testing.T) {
 	if !fail("A") {
 		t.Fatal("fifth failure did not lock")
 	}
-	if ok, ra := l.begin("A"); ok || ra <= 0 || ra > proofLockBase {
-		t.Fatalf("begin after lock = %v retry %v; want refused within %v", ok, ra, proofLockBase)
+	if ok, ra := l.begin("A"); ok || ra != proofLockBase {
+		t.Fatalf("begin after lock = %v retry %v; want refused for exactly %v", ok, ra, proofLockBase)
 	}
 	if ok, _ := l.begin("B"); !ok {
 		t.Fatal("till B was locked by till A's failures")
 	}
 	l.end("B", true)
 
-	// Escalation: base, 2x, ... capped.
-	want := proofLockBase
+	// Escalation: 30s, 60s, 2, 4, 8 min, then the 15 min cap, exactly.
 	clk.advance(proofLockBase)
-	for round := 1; round <= 12; round++ {
+	for round, want := range []time.Duration{
+		time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute,
+		proofLockMax, proofLockMax, proofLockMax,
+	} {
 		for i := 0; i < proofMaxFailures; i++ {
-			l.begin("A")
+			if ok, _ := l.begin("A"); !ok {
+				t.Fatalf("round %d: begin refused before the window filled", round+1)
+			}
 			l.end("A", false)
 		}
-		_, ra := l.begin("A")
-		want *= 2
-		if want > proofLockMax {
-			want = proofLockMax
+		ok, ra := l.begin("A")
+		if ok || ra != want {
+			t.Fatalf("round %d: begin ok=%v retry %v, want refused for exactly %v", round+1, ok, ra, want)
 		}
-		if ra > want || ra <= 0 {
-			t.Fatalf("round %d: retry %v, want <= %v", round, ra, want)
+		clk.advance(ra)
+		if ok, _ := l.begin("A"); !ok {
+			t.Fatalf("round %d: still locked once the lock elapsed", round+1)
 		}
-		clk.advance(ra + time.Second)
-	}
-	if _, ra := l.begin("A"); ra > proofLockMax {
-		t.Fatalf("lock exceeded the cap: %v", ra)
+		l.end("A", true)
 	}
 }
 
@@ -357,6 +358,9 @@ func TestProofLimiter_InflightCountsAgainstTheCap_7416(t *testing.T) {
 
 func TestSyncUsersProof_LockoutLeavesLoginAlone_7416(t *testing.T) {
 	mux, dp := proofFixture(t)
+	// The device's real login service, shared with the handler's Deps: a
+	// proof lockout must not feed its failure counter.
+	dp.AuthSvc = auth.NewService(dp.Db)
 	for i := 0; i < proofMaxFailures; i++ {
 		in := syncUserApplyRequest{Op: "set_active", UserID: "c-1", Active: boolPtr(false), ActorID: "adm-1", ActorPIN: "000000"}
 		wantSyncUserError(t, postSyncUserApplyTLS(mux, applyBody(t, in), syncUsersBearer), http.StatusForbidden, "operator_proof_invalid")
@@ -373,9 +377,8 @@ func TestSyncUsersProof_LockoutLeavesLoginAlone_7416(t *testing.T) {
 	if n := proofAuditCount(t, dp, "user_apply_proof_locked_out"); n != 1 {
 		t.Fatalf("lockout audit rows = %d, want 1", n)
 	}
-	// The device-wide login lockout is untouched: a fresh service logs in.
-	svc := auth.NewService(dp.Db)
-	if _, _, err := svc.Login(t.Context(), proofAdminPIN); err != nil {
+	// The device-wide login lockout is untouched: the shared service logs in.
+	if _, _, err := dp.AuthSvc.Login(t.Context(), proofAdminPIN); err != nil {
 		t.Fatalf("login after a proof lockout: %v", err)
 	}
 }

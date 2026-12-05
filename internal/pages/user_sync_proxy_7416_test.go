@@ -2,7 +2,6 @@ package pages
 
 import (
 	"context"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +14,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/lantls"
 	"github.com/universaltill/universal-till/internal/logging"
+	"github.com/universaltill/universal-till/internal/pages/common"
 )
 
 // Additional-till side of ut-docs#7416: actor_pin is attached only where
@@ -75,20 +75,50 @@ func elevatedCreateForm() url.Values {
 }
 
 func TestUserWriteThrough_ElevatedSendsApproverPINOverPinnedTLS_7416(t *testing.T) {
-	main, rec, plain := pinnedProofMain(t)
-	mux, dp := newUserSyncReplica(t, main, plain)
-	insertTestUserWithPIN(t, dp.Db, "c-9", "c9", "Cashier Nine", "cashier", "")
-	resp := postForm(mux, "/api/users", elevatedCreateForm(), &auth.User{ID: "c-9", Role: "cashier"})
-	wantUsersOK(t, resp)
-	body, wasTLS := rec.last(t)
-	if !wasTLS {
-		t.Fatal("the operator PIN travelled over plain HTTP")
+	// Every write-through op that can be elevated with override_pin must
+	// carry the approver's actor_pin, over pinned TLS, and land on the main.
+	cases := []struct {
+		name    string
+		path    string
+		form    url.Values
+		applied func(t *testing.T, dp *common.Deps) bool
+	}{
+		{"create", "/api/users", elevatedCreateForm(), func(t *testing.T, dp *common.Deps) bool {
+			taken, _ := data.NewAuthRepo(dp.Db).UsernameTaken(t.Context(), "rana")
+			return taken
+		}},
+		{"set_pin", "/api/users/c-1/pin", url.Values{"pin": {"4455"}, "override_pin": {"7391"}}, func(t *testing.T, dp *common.Deps) bool {
+			return auth.VerifyPIN("4455", mustGetUser(t, dp, "c-1").PinHash)
+		}},
+		{"set_active", "/api/users/c-1/active", url.Values{"active": {"0"}, "override_pin": {"7391"}}, func(t *testing.T, dp *common.Deps) bool {
+			return !mustGetUser(t, dp, "c-1").IsActive
+		}},
+		{"set_role", "/api/users/c-1/role", url.Values{"role": {"manager"}, "override_pin": {"7391"}}, func(t *testing.T, dp *common.Deps) bool {
+			return mustGetUser(t, dp, "c-1").Role == "manager"
+		}},
 	}
-	if !strings.Contains(body, `"actor_pin":"7391"`) || !strings.Contains(body, `"actor_id":"adm-1"`) {
-		t.Fatal("the elevated request did not carry the approver's actor_id and actor_pin")
-	}
-	if taken, _ := data.NewAuthRepo(main.dp.Db).UsernameTaken(t.Context(), "rana"); !taken {
-		t.Fatal("proven create did not land on the main till")
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			main, rec, plain := pinnedProofMain(t)
+			mux, dp := newUserSyncReplica(t, main, plain)
+			insertTestUserWithPIN(t, dp.Db, "c-9", "c9", "Cashier Nine", "cashier", "")
+			seedBoth(t, main, dp, "c-1", "cara", "Cara", "cashier", "")
+			resp := postForm(mux, tc.path, tc.form, &auth.User{ID: "c-9", Role: "cashier"})
+			wantUsersOK(t, resp)
+			if resp.Code != http.StatusOK {
+				t.Fatalf("status %d, want 200", resp.Code)
+			}
+			body, wasTLS := rec.last(t)
+			if !wasTLS {
+				t.Fatal("the operator PIN travelled over plain HTTP")
+			}
+			if !strings.Contains(body, `"actor_pin":"7391"`) || !strings.Contains(body, `"actor_id":"adm-1"`) {
+				t.Fatalf("the elevated %s request did not carry the approver's actor_id and actor_pin", tc.name)
+			}
+			if !tc.applied(t, main.dp) {
+				t.Fatalf("proven %s did not land on the main till", tc.name)
+			}
+		})
 	}
 }
 
@@ -136,15 +166,35 @@ func TestUserWriteThrough_ProofRefusalsMapToKeys_7416(t *testing.T) {
 	}
 }
 
-// A request marked tls-required that cannot go over pinned TLS surfaces as
-// the tls_required message, not "unreachable".
+// A PIN-bearing request that the transport would send as plain HTTP is
+// refused client-side as tls_required (not "unreachable") and never reaches
+// the main till. The peer source holds a pin but names the main till by a
+// different host than sync.primary_url (localhost vs 127.0.0.1), so the
+// link counts as pinned yet the request routes plain.
 func TestUserWriteThrough_TLSRequiredErrorMapsToCode_7416(t *testing.T) {
-	err := &errUserSync{Code: "tls_required"}
-	if userSyncErrorKey(err) != "users.error.main_till_tls_required" {
-		t.Fatal("tls_required code not mapped")
+	main := &userSyncMain{}
+	main.mux, main.dp = newSyncUsersTestDeps(t)
+	setProofFlag(t, main.dp, "true")
+	useProofLimiter(t)
+	rec := &bodyRecorder{}
+	main.srv = httptest.NewServer(rec.wrap(main.mux))
+	t.Cleanup(main.srv.Close)
+	other := strings.Replace(main.srv.URL, "127.0.0.1", "localhost", 1)
+	if other == main.srv.URL {
+		t.Fatalf("test server URL %q is not on 127.0.0.1", main.srv.URL)
 	}
-	if !errors.Is(lantls.ErrTLSRequired, lantls.ErrTLSRequired) {
-		t.Fatal("unreachable")
+	t.Cleanup(lantls.SetPeerSource(func(context.Context) (lantls.PeerTarget, error) {
+		return lantls.PeerTarget{PrimaryURL: other, Pin: "sha256:held-but-not-for-this-host"}, nil
+	}))
+	mux, dp := newUserSyncReplica(t, main, main.srv.URL)
+	insertTestUserWithPIN(t, dp.Db, "c-9", "c9", "Cashier Nine", "cashier", "")
+	resp := postForm(mux, "/api/users", elevatedCreateForm(), &auth.User{ID: "c-9", Role: "cashier"})
+	wantUsersRefused(t, resp, "users.error.main_till_tls_required")
+	rec.mu.Lock()
+	n := len(rec.bodies)
+	rec.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("%d request(s) reached the main till, want none", n)
 	}
 }
 
