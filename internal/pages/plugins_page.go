@@ -13,6 +13,7 @@ import (
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/paths"
 	"github.com/universaltill/universal-till/internal/plugins"
 	"github.com/universaltill/universal-till/internal/plugins/marketplace"
 )
@@ -107,6 +108,15 @@ func registerPluginsPage(mux *http.ServeMux, d *common.Deps) {
 			}
 		}
 
+		// #70: which plugins offer an export (the Data page's export picker is
+		// fed from the same list), for the uninstall dialog's "export first" link.
+		exportsByPlugin := map[string]bool{}
+		if exp, err := data.NewPluginRepo(d.Db).ListExportEntries(r.Context()); err == nil {
+			for _, e := range exp {
+				exportsByPlugin[e.PluginID] = true
+			}
+		}
+
 		search := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
 		items := make([]map[string]any, 0, len(rows))
 		for _, row := range rows {
@@ -145,6 +155,16 @@ func registerPluginsPage(mux *http.ServeMux, d *common.Deps) {
 				hasUpdate, versionUnknown, latest = false, false, ""
 			}
 			trustLabelKey, trustHintKey := installedTrustKeys(row.TrustLevel)
+			// #70: data under a legal keep period cannot be deleted (data/delete
+			// answers 409 with this same reason), so the dialog shows the reason
+			// instead of a delete tick.
+			hasData := plugins.PluginHasData(row.ID)
+			retained, retainedReason := false, ""
+			if hasData {
+				if years, reasonKey := plugins.PluginRetention(ctx, d.Db, paths.Plugins(), row.ID); years > 0 {
+					retained, retainedReason = true, pluginDataReason(loc, reasonKey)
+				}
+			}
 			item := map[string]any{
 				"bundled":          isBundled,
 				"mainControlled":   isBundled && d.SyncPrimaryURL(ctx) != "", // ADR-0194: on a satellite the main till switches it
@@ -163,6 +183,11 @@ func registerPluginsPage(mux *http.ServeMux, d *common.Deps) {
 				"versionUnknown":   versionUnknown,
 				"docsRoute":        docsRouteByPlugin[row.ID],
 				"revoked":          false,
+				// #70: the uninstall dialog offers these only when they apply.
+				"hasData":        hasData,
+				"retained":       retained,
+				"retainedReason": retainedReason,
+				"hasExports":     exportsByPlugin[row.ID],
 				// ut-docs#7017: broken code plugin the channel will never reinstall.
 				"codeRefused": row.InstallState == data.PluginStateBroken && !isBundled && plugins.CodeRuntimeRefused(row.Runtime),
 			}

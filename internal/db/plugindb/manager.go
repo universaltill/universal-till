@@ -544,3 +544,21 @@ func (m *Manager) Prune() ([]string, error) {
 }
 
 var removedSuffixed = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*-[0-9]{8}\.[0-9]+$`)
+
+// HasData reports whether plugin id has a live data directory (it has stored
+// something and has not been uninstalled). A missing directory is false, not an
+// error; the id is validated like every other join.
+func (m *Manager) HasData(id string) (bool, error) {
+	if err := validID(id); err != nil {
+		return false, err
+	}
+	dir, err := m.safeDir(id, false)
+	if err != nil {
+		return false, err
+	}
+	ok, err := realDir(dir)
+	if err != nil {
+		return false, err
+	}
+	return ok, nil
+}

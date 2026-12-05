@@ -70,7 +70,7 @@ The buttons on a card:
 - **Update**: installs the newer version (see [Updates and rolling back](#updates-and-rolling-back)).
 - **Export**: saves a signed copy of the plugin as a file (see [Import from a file and export](#import-from-a-file-and-export)).
 - **Versions**: shows the versions kept on this till and lets you roll back.
-- **Uninstall**: removes the plugin. The till asks you to confirm first.
+- **Uninstall**: removes the plugin. The till opens a dialog first. It warns that the plugin stops working and that anything it saved is kept for a recovery period, so installing it again brings that data back. If the plugin offers an export, the dialog has an **Export its data first** link to Settings → Data management. If the plugin has saved data, the dialog also has a **Delete its saved data now** tick box, off by default; tick it to delete that data right away. It can't be brought back. Some plugins must keep their data for a legal period; then the till says why, uninstalls the plugin anyway and keeps the data.
 
 ## Plugin settings and permissions
 
