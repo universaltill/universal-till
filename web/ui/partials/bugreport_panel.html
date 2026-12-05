@@ -175,6 +175,10 @@
       contactBox.addEventListener('htmx:afterSwap', function () {
         var ce = contactEl(), m = draft && draft.meta();
         if (ce && m && typeof m.contact_email === 'string' && m.contact_email.trim() !== '') ce.value = m.contact_email;
+        // A Send that found no field left T.contactRequired in the status
+        // line and re-requested the field; once it is here the field itself
+        // carries any error, so that line is stale (#7914 review M1).
+        if (ce && statusEl.textContent === T.contactRequired) statusEl.textContent = '';
       });
       contactBox.addEventListener('input', function (e) {
         if (!e.target || e.target.id !== 'ir-contact-email') return;

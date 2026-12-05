@@ -4473,6 +4473,10 @@
       contactBox.addEventListener('htmx:afterSwap', function () {
         var ce = contactEl(), m = draft && draft.meta();
         if (ce && m && typeof m.contact_email === 'string' && m.contact_email.trim() !== '') ce.value = m.contact_email;
+        
+        
+        
+        if (ce && statusEl.textContent === T.contactRequired) statusEl.textContent = '';
       });
       contactBox.addEventListener('input', function (e) {
         if (!e.target || e.target.id !== 'ir-contact-email') return;
