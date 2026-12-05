@@ -5889,7 +5889,10 @@ html[dir="rtl"] .items-more:not([open]) > .items-more-summary::before { content:
 .translations-grid { width: 100%; border-collapse: collapse; }
 .translations-grid th { font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); text-align: start; padding: .4rem .5rem; border-bottom: 1px solid var(--border); }
 .translations-grid td { padding: .4rem .5rem; border-bottom: 1px solid var(--border); vertical-align: top; }
-.translations-key code { font-size: .8rem; }
+/* ut-docs#7605: a long key (about.addresses_help...) is one unbreakable
+   word, so with the wider German edit/source columns the table outgrew the
+   1024px kiosk by 73px. Let the key wrap; its column then shrinks to fit. */
+.translations-key code { font-size: .8rem; overflow-wrap: anywhere; }
 .translations-ref { color: var(--muted); max-inline-size: 18rem; }
 .translations-edit { display: flex; gap: .4rem; }
 .translations-edit input[type="text"] { min-inline-size: 16rem; }

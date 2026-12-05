@@ -154,5 +154,23 @@ for (const tag of LOCALES) {
       reportToSummary(findings.map((f) => `- overflow: ${fmt(f)}`));
       expect(findings.map(fmt)).toEqual([]);
     });
+
+    // ut-docs#7605 (ADR-0160 section 8): the longest locale must fit the
+    // 1024x600 kiosk. In de the wider edit/source columns plus a long,
+    // unbreakable key pushed the htmx-loaded table 73px past 1024. Measures
+    // the first page of rows only (later pages load on scroll).
+    test('render: /translations has no horizontal scroll', async ({ page }) => {
+      await page.route('**/api/orders/stream', (r) => r.fulfill({ status: 204 }));
+      await page.route('**/api/pairings/stream', (r) => r.fulfill({ status: 204 }));
+      await page.goto(`/translations?lang=${tag}`, { waitUntil: 'networkidle' });
+      await page.waitForSelector('.translations-grid tbody tr[id^="translations-row-"]');
+      const w = await page.evaluate(() => ({
+        doc: document.documentElement.scrollWidth,
+        body: document.body.scrollWidth,
+        inner: window.innerWidth,
+      }));
+      expect(w.doc, `documentElement.scrollWidth (${JSON.stringify(w)})`).toBeLessThanOrEqual(1024);
+      expect(w.body, `body.scrollWidth (${JSON.stringify(w)})`).toBeLessThanOrEqual(1024);
+    });
   });
 }
