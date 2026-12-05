@@ -462,7 +462,7 @@
       "sha256": "84e31102cb0aa1ba779b95b5212e8b5794e8f5a7deb03c637554b95c09f8ea4d"
     },
     "internal/pages/common/state.go": {
-      "sha256": "2037bb5979da163ebb560d96fa65f5053aae33e2a3e49d60ba2b882b8dcf0b9d"
+      "sha256": "0df68f76bb9b13302c793a7f58b5f6d944733c3dabe7cb3a056bd4f36bc44a58"
     },
     "internal/pages/common/template_state.go": {
       "sha256": "28a0a872e2b79a7ff0772efe075ae57728b7af52f2e8256e4ef80226ed77df03"
@@ -882,7 +882,7 @@
       "sha256": "7bbe8ab602f8a17a47e10b7b05e134c65b532129eb3c508286951d4d6484927a"
     },
     "internal/pages/shoptemplate_apply.go": {
-      "sha256": "336f3ca4fb651e43029dd7319918fdf23ce983cccedb0e8bcc88be4b4d50bb58"
+      "sha256": "2622f152131c72c6e7726be017f52b99db147ff3913c7c946106a930e0a6d2f4"
     },
     "internal/pages/shoptemplate_catalog.go": {
       "sha256": "b57d11f7b01f64a8ffdbcb4138527d043676824ed24fd8f418967adb63bf8506"
