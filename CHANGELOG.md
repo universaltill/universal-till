@@ -7,6 +7,17 @@ Release notes for the till. Versions come from the release tag
 
 ### Added
 
+- **The main till re-checks PIN uniqueness from a sealed PIN (ut-docs#7417).**
+  New shop-wide switch `users.apply_pin_recheck` (off by default, changed on
+  the main till only, no Settings screen yet). On, an additional till with a
+  pinned link to the main till seals a new PIN to the main till's directive
+  key and sends it next to the hash; the main till refuses a PIN another
+  active user already holds (`409 pin_taken`, "That PIN is already in use")
+  even when the additional till's copy of the users is stale. New
+  `GET /api/sync/directive-key` serves the key (created on first request).
+  An older till, an unpinned link or the switch off sends the hash only, as
+  before. The main till's own PIN changes and cloud PIN directives now share
+  one lock with the check.
 - **Item picture galleries on the till (ut-docs#7101).** An item (and a
   variant) with several pictures now shows them all: a read-only gallery under
   the picture on the catalog Item image tab, a **Photos** button on a variant

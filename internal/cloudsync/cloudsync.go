@@ -1516,7 +1516,9 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 		if bad != "" {
 			return "failed", bad
 		}
-		msg, err = hook(ctx, u)
+		if msg, err = hook(ctx, u); errors.Is(err, ErrUserDirectiveRetry) {
+			return statusRetry, err.Error()
+		}
 	case "set_plugin_secret":
 		if hooks.SetPluginSecret == nil {
 			return "failed", d.Type + " is not supported on this till"

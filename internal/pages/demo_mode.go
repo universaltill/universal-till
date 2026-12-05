@@ -408,6 +408,7 @@ var demoDeniedRoutes = map[string]bool{
 	"GET /api/sync/assets/categories":              true,
 	"GET /api/sync/assets/categories/file":         true,
 	"GET /api/sync/assets/file":                    true,
+	"GET /api/sync/directive-key":                  true, // ut-docs#7417: creates the main till's key file on first use
 	"GET /api/sync/discover-primaries":             true,
 	"GET /api/sync/held-sales":                     true,
 	"GET /api/sync/link":                           true,

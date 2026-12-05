@@ -1391,7 +1391,7 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 	// The main till's directive key (reference/till-user-directives.md §1):
 	// created lazily by DeviceExtra at the first check-in as main till,
 	// opened by the user directive hooks.
-	directiveKeys := directivekey.New()
+	directiveKeys := directivekey.Shared()
 	return cloudsync.Hooks{
 		// ADR-0176: the notices pull asks for the till's default UI language.
 		NoticeLang: httpx.DefaultLocale,

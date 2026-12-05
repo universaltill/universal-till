@@ -68,6 +68,10 @@ var userSyncRefusalKeys = map[string]string{
 	"operator_proof_invalid":  "users.error.main_till_proof_invalid",
 	"operator_proof_locked":   "users.error.main_till_proof_locked",
 	"tls_required":            "users.error.main_till_tls_required",
+	// ut-docs#7417: the main till re-checked the sealed PIN and another
+	// active user holds it (the replica's own mirror was stale). Nothing
+	// else of the sealed-PIN refusals is mapped: they read as unreachable.
+	"pin_taken": "users.error.pin_taken",
 }
 
 // elevationProofPIN is the PIN to send as actor_pin: the override PIN of an
@@ -201,7 +205,12 @@ func applyUserOnMain(ctx context.Context, d *common.Deps, client *http.Client, i
 // failure is logged; the main till holds the change and the next pull
 // lands it) -- the main till's answer is what makes the change real.
 func userWriteThrough(ctx context.Context, d *common.Deps, repo *data.AuthRepo, in syncUserApplyRequest) (data.UserRow, error) {
-	row, err := applyUserOnMain(ctx, d, userSyncProxyClient, in)
+	return userWriteThroughWith(ctx, d, repo, userSyncProxyClient, in)
+}
+
+// userWriteThroughWith is userWriteThrough with the client to use.
+func userWriteThroughWith(ctx context.Context, d *common.Deps, repo *data.AuthRepo, client *http.Client, in syncUserApplyRequest) (data.UserRow, error) {
+	row, err := applyUserOnMain(ctx, d, client, in)
 	if err != nil {
 		return data.UserRow{}, err
 	}

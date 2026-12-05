@@ -505,7 +505,7 @@ func registerAuth(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		var persist func(ctx context.Context, hash string) error
 		if tillFollowsMain(r.Context(), d) {
 			persist = func(ctx context.Context, hash string) error {
-				_, err := userWriteThrough(ctx, d, svc.Repo(), syncUserApplyRequest{Op: "set_pin", UserID: u.ID, PinHash: hash, ActorID: u.ID, ActorPIN: currentPIN})
+				_, err := userWriteThroughPIN(ctx, d, svc.Repo(), syncUserApplyRequest{Op: "set_pin", UserID: u.ID, PinHash: hash, ActorID: u.ID, ActorPIN: currentPIN}, newPIN)
 				return err
 			}
 		}

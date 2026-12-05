@@ -164,6 +164,10 @@ func exempt(path string) bool {
 		// the main till" -- the /api/sync/stock failure class again.
 		// TestSyncPullPathsAreExempt pins it.
 		"/api/sync/users/apply",
+		// ut-docs#7417: the main till's directive public key an additional
+		// till seals a new PIN to. syncTill-authed in the handler. Missing
+		// here, every fetch 401s and PINs silently fall back to hash-only.
+		"/api/sync/directive-key",
 		// ut-docs#2791: the main-till shop-wide settings write-through an
 		// additional till's Settings handlers call
 		// (internal/pages/settings_sync_proxy.go). syncTill-authed in the

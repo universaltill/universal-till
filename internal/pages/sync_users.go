@@ -35,8 +35,9 @@ import (
 //     well-formed HashPIN string
 //     (auth.ValidatePINHash) -- it is stored exactly as received. PIN
 //     uniqueness across users cannot be re-checked from a salted hash; the
-//     additional till checks it against its mirror (the ADR's accepted
-//     residual).
+//     additional till checks it against its mirror, and with
+//     users.apply_pin_recheck on (ut-docs#7417) also seals the new PIN to
+//     this till's directive key (pin_sealed) so it is re-checked here.
 //   - The answer is { "data": {user row WITHOUT pin_hash}, "error": null }
 //     on success, { "data": null, "error": {code, message} } with a 4xx on
 //     a refusal. For create, the main till assigns the id.
@@ -71,6 +72,10 @@ type syncUserApplyRequest struct {
 	// users.apply_elevation_required is on (ut-docs#7416); never logged,
 	// audited or stored.
 	ActorPIN string `json:"actor_pin,omitempty"`
+	// PinSealed is the new PIN sealed to this main till's directive key
+	// (set_pin only, ut-docs#7417; contract §9). Opened only while
+	// users.apply_pin_recheck is on; never logged, audited or stored.
+	PinSealed string `json:"pin_sealed,omitempty"`
 }
 
 // syncUserRow is the answered user row -- deliberately without pin_hash;
@@ -153,6 +158,7 @@ func registerSyncUsers(mux *http.ServeMux, d *common.Deps) {
 		in.DisplayName = strings.TrimSpace(in.DisplayName)
 		in.Role = strings.TrimSpace(in.Role)
 		in.PinHash = strings.TrimSpace(in.PinHash)
+		in.PinSealed = strings.TrimSpace(in.PinSealed)
 		in.ActorID = strings.TrimSpace(in.ActorID)
 
 		switch in.Op {
@@ -188,6 +194,12 @@ func registerSyncUsers(mux *http.ServeMux, d *common.Deps) {
 			}
 		}
 		in.ActorPIN = "" // never used past this point
+		// ut-docs#7417: switch off, or any op but set_pin => pin_sealed is
+		// never opened (today's behaviour byte for byte).
+		recheck := d.UserApplyPINRecheck(ctx)
+		if !recheck || in.Op != "set_pin" {
+			in.PinSealed = ""
+		}
 		// ensure_payee (ut-docs#7310, ADR-0063 amendment 1): an additional
 		// till's payee create. Its own permission rule (worker_allocation,
 		// not user_management), re-checked on THIS till's row for the actor.
@@ -348,8 +360,36 @@ func registerSyncUsers(mux *http.ServeMux, d *common.Deps) {
 				writeSyncUserError(w, http.StatusBadRequest, "invalid_pin_hash", "pin_hash required")
 				return
 			}
-			if err := repo.SetUserPIN(ctx, target.ID, in.PinHash); err != nil {
-				serverError("set pin", err)
+			if recheck && in.PinSealed != "" && r.TLS == nil {
+				// Same rule as actor_pin (#7416): a sealed PIN is only
+				// accepted over TLS (review r1 L8).
+				writeSyncUserError(w, http.StatusForbidden, proofCodeTLSRequired, "pin_sealed requires TLS")
+				return
+			}
+			// ut-docs#7417: with the switch on, check and write are one step
+			// under the PIN-write lock (see setPINLocked).
+			code, stage, err := setPINLocked(ctx, recheck, repo, till, target, in)
+			if err != nil {
+				serverError(stage, err)
+				return
+			}
+			if code != "" {
+				// Ids and the code only, never the PIN.
+				logging.L().Infof("sync users: set_pin for %s by %s from %s refused (%s)", target.ID, in.ActorID, till.Name, code)
+				switch code {
+				case pinCodeBusy:
+					w.Header().Set("Retry-After", "5")
+					writeSyncUserError(w, http.StatusServiceUnavailable, code, "another PIN write is in progress, retry")
+				case pinCodeTaken:
+					_ = posRepo.InsertAudit(ctx, nil, in.ActorID, "user", target.ID, "user_pin_set_taken", provenance(nil), now, "")
+					writeSyncUserError(w, http.StatusConflict, code, "that PIN is already in use")
+				case pinCodeKeyUnknown:
+					writeSyncUserError(w, http.StatusConflict, code, "pin_sealed does not open for this till, op and user")
+				case pinCodeSealedInvalid:
+					writeSyncUserError(w, http.StatusBadRequest, code, "pin_sealed is not a sealed PIN")
+				default:
+					writeSyncUserError(w, http.StatusBadRequest, code, "pin_sealed does not match pin_hash")
+				}
 				return
 			}
 			// A changed credential invalidates existing sessions.
