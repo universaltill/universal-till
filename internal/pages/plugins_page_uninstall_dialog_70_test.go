@@ -2,6 +2,7 @@ package pages
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -69,8 +70,10 @@ func TestPluginsPage_UninstallDialogMarkup_70(t *testing.T) {
 		`data-testid="plugin-uninstall-dialog"`,
 		`Uninstall this plugin?`,
 		`Export its data first`,
-		`Delete its saved data now (this cannot be undone)`,
+		`Delete its saved data now. This cannot be undone.`,
 		`/settings#settings-data`,
+		// The warning's day count must be the real recovery period (ut-docs#70 legal wording).
+		fmt.Sprintf("kept for %d days", plugindb.SoftDeleteDays),
 		`/data/delete`,
 		`data-testid="plugin-uninstall-delete-data"`,
 		`data-testid="plugin-uninstall-retained"`,
