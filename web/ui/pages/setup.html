@@ -909,7 +909,7 @@
       // it and the code stays valid until it expires.
       document.body.addEventListener('htmx:afterSwap', function (ev) {
         if (ev.detail.target && ev.detail.target.id === 'setup-cloud-msg') {
-          var h = document.getElementById('setup-cloud-replace-title');
+          var h = document.getElementById('setup-cloud-replace-title') || document.getElementById('setup-cloud-rejoin-title');
           if (h) { h.focus(); }
         }
       });
