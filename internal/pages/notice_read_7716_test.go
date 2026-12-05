@@ -581,8 +581,9 @@ func TestStopWordingParity(t *testing.T) {
 	screen, hint := en["notice.read.stop"], en["registration.notice.v3.stop_hint"]
 	for _, must := range []string{
 		"Send usage facts", "Settings > Privacy",
-		// ut-docs#7740: the stop marker deletes names and city for a shop with no account.
-		"from our cloud, unless your shop has an account",
+		// ut-docs#7740 round 2 (legal 2026-12-05): the stop asks for deletion, the email route stays.
+		"also asks us to delete your shop name, till name and city from our cloud",
+		"email support@universaltill.com and we will delete it",
 	} {
 		if !strings.Contains(screen, must) || !strings.Contains(hint, must) {
 			t.Errorf("stop wording %q missing on one side (screen=%v hint=%v)", must, strings.Contains(screen, must), strings.Contains(hint, must))
