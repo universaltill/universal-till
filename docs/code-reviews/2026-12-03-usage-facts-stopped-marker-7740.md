@@ -1,4 +1,6 @@
-# Review (round 1, CHANGES REQUESTED) — usage facts stopped marker, till side (ut-docs#7740)
+# Review (rounds 1–3; APPROVED 2026-12-05) — usage facts stopped marker, till side (ut-docs#7740)
+
+> **Final status (2026-12-05, lane:cloud-41):** round 2 (Fable, scoped to c795e0d6 + merge cc9b5fd4) found M-A, M-B, M-C, L-A, L-B; round 3 (Opus, scoped to the round-2 fixes) found one Medium (additional-till backfill) and two Lows, all fixed and re-verified (no findings). Mergeable once CI is green. The status lines below are historical.
 
 Date: 2026-12-03 · Lane: lane:cloud-41 · Author model: Sonnet · Reviewer model: Fable
 Status: **not mergeable yet.** Round-1 findings below are open; the next cycle fixes H1 and
@@ -91,7 +93,7 @@ Fix: `time.RFC3339Nano`; do not re-stamp when already stopped; and clear `regist
 - Repo rules: no raw SQL outside internal/data; no migration; no new file write or path (no MkdirAll / paths.Data issue); no showModal, no modal blocker, switch response never waits on the network; only en.json + en.meta.json touched, placeholders unchanged, `review: legal` kept; no fixed dates in the new tests (stamps are opaque strings); test data generic ("Front Counter", "Corner Shop"); no secrets.
 - Registry: `registration.stopped_at` tier never, not writable/remote-writable, `docs/till-settings-registry.json` regenerated (data registry tests pass). ut-cloud must re-pin `internal/claims/tillsettingsregistry.json` byte-identically in the same session (manifest-contract-guard).
 
-## Round-1 fixes (lane:cloud-41, 2026-12-03 16:30 UTC) — NOT YET REVIEWED
+## Round-1 fixes (lane:cloud-41, 2026-12-03 16:30 UTC) — reviewed in round 2 (below)
 
 Author: Sonnet subagent. Round 2 (scoped to these fixes) still to run before merge.
 
@@ -162,3 +164,17 @@ now, ack against it settles, no rewrite). Both seen failing first
 - **L (test).** `TestBuildSyncRequest_StoppedUnpaidAckedStopWithdrawalPending_NoNames`
   now asserts the withdrawal still goes out (`shopdetails.IsWithdrawal`), with
   the `withdrawBlock` hook (the old `sharedBlock` hook never produced one).
+
+## Round-2 review (Fable, 2026-12-05) — outcome
+
+- Round-1 items: H1 partly fixed (withdrawal route open → M-A), M1, M2, M3, L1, L2a, L2c, L3 fixed; L4–L6 stay follow-ups.
+- **M-A** (withdrawal check-in from a stopped unpaid till sent names): fixed in 7e2d2f41.
+- **M-B** (empty stamp counted as expired): fixed in 7e2d2f41 (first-seen stamp, main till only after round 3).
+- **M-C / L-B** (stop wording over-promised, dropped the email route; "stops reporting on its own"): legal ruling 2026-12-05 in ut-docs `legal-reviews/2026-12-02-shop-names-location-contact-7716.md` s.6b — new wording keeps the email route, non-material, `checkin-notice-v4` kept; applied in e911820f to `registration.notice.v3.stop_hint`, `notice.read.stop`, `notice.read.stop_wizard`, help `claim.md`.
+- **L-A** (30-day bound trusts the wall clock): accepted residual — a wrong clock can only lengthen or shorten a bounded, name-free delivery.
+- Merge cc9b5fd4: resolution correct (402 path keeps both answers).
+- TDD re-verified by the orchestrator: reverting the M-A line fails `TestBuildSyncRequest_StoppedUnpaidAckedStopWithdrawalPending_NoNames`; restored, passes.
+
+## Round-3 review (Opus, 2026-12-05) — outcome
+
+Medium (additional till backfilled a shop-scope stamp locally → unbounded re-delivery) and two Lows fixed in 4c476e12; re-verified, no new findings.
