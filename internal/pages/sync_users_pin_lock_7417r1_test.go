@@ -1,6 +1,8 @@
 package pages
 
 import (
+	"errors"
+	"github.com/universaltill/universal-till/internal/cloudsync"
 	"net/http"
 	"testing"
 	"time"
@@ -53,4 +55,20 @@ func TestApply_SwitchOn_SealedWithoutTLS_Refused(t *testing.T) {
 	}), syncUsersBearer)
 	wantSyncUserError(t, rec, http.StatusForbidden, "tls_required")
 	f.unchanged(t, "b-1", rcPinB)
+}
+
+// Review r2 N1: a directive hitting a held PIN-write lock reports the retry
+// sentinel, so cloudsync leaves it pending instead of failing it for good.
+func TestCloudUserDirective_LockBusy_IsRetrySentinel(t *testing.T) {
+	e := newUserDirectiveEnv(t)
+	e.addUser(t, e.vec.UserID, "anna", "cashier", "", true)
+	prev := pinWriteWait
+	pinWriteWait = 50 * time.Millisecond
+	t.Cleanup(func() { pinWriteWait = prev })
+	release := auth.LockPINWrite()
+	defer release()
+	_, err := e.hooks.SetUserPIN(t.Context(), setPIN(e, e.vec.DirectiveID, e.vec.UserID, e.vec.PINSealed))
+	if !errors.Is(err, cloudsync.ErrUserDirectiveRetry) {
+		t.Fatalf("err = %v, want errors.Is ErrUserDirectiveRetry", err)
+	}
 }

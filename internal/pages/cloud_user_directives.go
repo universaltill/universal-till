@@ -106,7 +106,7 @@ func applyCloudUserDirective(ctx context.Context, d *common.Deps, keys *directiv
 		unlock, lerr := auth.LockPINWriteCtx(wctx)
 		cancel()
 		if lerr != nil {
-			return "", fmt.Errorf("PIN write lock busy: %w", lerr)
+			return "", fmt.Errorf("PIN write lock busy (%v): %w", lerr, cloudsync.ErrUserDirectiveRetry)
 		}
 		defer unlock()
 	}

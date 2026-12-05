@@ -4203,6 +4203,7 @@
   "users.error.create": "Could not create user (username taken?)",
   "users.error.last_admin": "Cannot deactivate the last admin",
   "users.error.last_super_admin": "Cannot deactivate the last super admin",
+  "users.error.pin_write_busy": "Another PIN change is being saved. Try again in a few seconds.",
   "users.error.main_till_proof_required": "The main till wants a PIN to confirm this change. For now, make this change on the main till.",
   "users.error.main_till_proof_invalid": "The main till didn't accept that PIN. Check it and try again.",
   "users.error.main_till_proof_locked": "Too many wrong PINs from this till. Wait a few minutes, or make this change on the main till.",

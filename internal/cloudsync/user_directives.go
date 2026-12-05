@@ -6,6 +6,8 @@ package cloudsync
 // as pin_sealed, HPKE-sealed to the main till's directive key
 // (internal/directivekey); this package never opens it.
 
+import "errors"
+
 // UserDirective is a decoded user directive. Pointer fields are nil when
 // the key was absent (keep); Active is only ever nil or true. DirectiveID,
 // Type and the store's external id make up the seal's AAD; CreatedBy is the
@@ -77,3 +79,9 @@ func decodeUserDirective(d directive) (UserDirective, string) {
 	}
 	return out, ""
 }
+
+// ErrUserDirectiveRetry is what a user-directive hook wraps for a failure that
+// is the till's state, not the payload's (the PIN-write lock stayed busy,
+// ut-docs#7417 r2 N1): the directive stays pending and is retried on the next
+// pull instead of being failed for good.
+var ErrUserDirectiveRetry = errors.New("till busy, retry")

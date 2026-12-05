@@ -395,7 +395,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			return
 		case pinErr == "busy":
 			w.Header().Set("Retry-After", "5")
-			http.Error(w, "another PIN write is in progress, retry", http.StatusServiceUnavailable)
+			http.Error(w, httpx.T(httpx.ResolveLocale(w, r), "users.error.pin_write_busy"), http.StatusServiceUnavailable)
 			return
 		case pinErr == "format":
 			usersRespondError(w, r, "auth.error.pin_format")
