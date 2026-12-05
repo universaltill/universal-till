@@ -97,6 +97,11 @@ func applyCloudUserDirective(ctx context.Context, d *common.Deps, keys *directiv
 		return "", err
 	}
 	repo := data.NewAuthRepo(d.Db)
+	if u.PINSealed != nil {
+		// ut-docs#7417: the uniqueness loop in phase 1 and the write in phase
+		// 2 are one step against a sealed apply from an additional till.
+		defer auth.LockPINWrite()()
+	}
 
 	// ---- Phase 1: no write transaction open. ----
 	if isBuiltInUser(u.UserID) {

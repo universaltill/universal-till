@@ -521,6 +521,7 @@ func (s *Service) ChangeOwnPIN(ctx context.Context, userID, currentPIN, newPIN s
 // unchanged, and sessions are revoked only after it succeeded. A nil
 // persist is the local SetUserPIN.
 func (s *Service) ChangeOwnPINVia(ctx context.Context, userID, currentPIN, newPIN string, persist func(ctx context.Context, hash string) error) error {
+	local := persist == nil
 	if persist == nil {
 		persist = func(ctx context.Context, hash string) error { return s.repo.SetUserPIN(ctx, userID, hash) }
 	}
@@ -544,6 +545,19 @@ func (s *Service) ChangeOwnPINVia(ctx context.Context, userID, currentPIN, newPI
 		s.endAttempt(true) // a format error reveals nothing about other PINs
 		return err
 	}
+	// ut-docs#7417: a local write (this till is the main till) holds the
+	// PIN-write lock from the uniqueness check to the write, so a sealed
+	// apply from an additional till cannot slip between them. A write
+	// through to a main till (persist != nil) never takes it.
+	var unlockWrite func()
+	if local {
+		unlockWrite = LockPINWrite()
+	}
+	defer func() {
+		if unlockWrite != nil {
+			unlockWrite()
+		}
+	}()
 	owner, taken, err := s.FindUserByPIN(ctx, newPIN)
 	if err != nil {
 		s.endAttempt(false)
@@ -558,7 +572,12 @@ func (s *Service) ChangeOwnPINVia(ctx context.Context, userID, currentPIN, newPI
 	if err != nil {
 		return err
 	}
-	if err := persist(ctx, hash); err != nil {
+	err = persist(ctx, hash)
+	if unlockWrite != nil {
+		unlockWrite()
+		unlockWrite = nil
+	}
+	if err != nil {
 		return err
 	}
 	return s.repo.RevokeUserSessions(ctx, userID)

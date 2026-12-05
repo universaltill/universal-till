@@ -581,6 +581,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerSyncVouchers(mux, dp)       // cross-till voucher lookup + redemption write-through, primary side (ut-docs#1668)
 	registerSyncHeldSales(mux, dp)      // cross-till held-sale (open order) write-through + list, primary side (ADR-0093, ut-docs#1920)
 	registerSyncUsers(mux, dp)          // additional-till user/PIN write-through, main-till side (ADR-0115 §1, ut-docs#2755)
+	registerSyncDirectiveKey(mux, dp)   // main till's directive public key for sealed PINs (ut-docs#7417)
 	// ut-docs#2791: built here (it only closes over dp/i18n) so the
 	// settings write-through re-derives this till's cached globals exactly
 	// like a LAN pull or cloud directive does; StartSyncPull/StartCloudSync
