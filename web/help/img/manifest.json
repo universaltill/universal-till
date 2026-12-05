@@ -57,7 +57,7 @@
       "tr": "992123d36e434056277c803997866daac7304a1bcaeb84a496e354faaa3fcff9"
     },
     "claim": {
-      "en": "41e6296069cfe68c50f996fbea2223a698294fbdc3f4cb66d92708e0e3ac943e",
+      "en": "7a8993d56003c0cb966cb74383d80cf321dab9bbff08408e9de29a9d83592376",
       "fa": "1e5f2405e342747468f46399562da85c84e7fbeafa43cf11d4c3c0f6c0bfa041",
       "ar": "65c9357fbc4c6463e0ac73fd7c6446f9a3b2110d00594adf66dcbfdf7361d554",
       "tr": "1c48b1ccc64dc47d5517bfb60c1b220a82b5c0e20b768f3b1a0507792e0bfd98"
@@ -135,7 +135,7 @@
       "tr": "9a722300e0306185dd96169c801d5d674e2fe5941139781f1467b136574e38e5"
     },
     "multitill": {
-      "en": "675c2294352a3fbffd3b0858ad274749f73450d4d1c076efd8598caae848d9d9",
+      "en": "7c1bb8bf1f30ee1dda4ae3b810d8516a4542a6d6bfc8fadc8532b9935215599e",
       "fa": "268fe26a9cef33ac32276707b3a7b8cc848dedb14e945162d0da7d59c43047a8",
       "ar": "57c2dc97d3fb535c17c0f23900f5a398ba10b0f54b9dc66c7a2f8a9dafa6689c",
       "tr": "b6c50a109b42607b1afd80944976ba0ad0f1898b3403d38d31313113983ec51c"
@@ -834,7 +834,7 @@
       "sha256": "8fc63aa9acc57b167c81f053448fe13c4a6a8be95f0559d8d8902f973300e07f"
     },
     "internal/pages/settings_page.go": {
-      "sha256": "ae5ccaa190e5ab885a88289609a4d445f9417bc5c6beca3fe053dadcbc4e4ea0"
+      "sha256": "a9d913b25b7d70db3befcdfac6fcbef07a187b3c83293d1cc81c707faece323d"
     },
     "internal/pages/settings_shopwide_lock.go": {
       "sha256": "960b96e573b0bc2a1b1e13a999641161b2fab3e68398445e3a921fcb8f1a3e86"
@@ -2007,7 +2007,7 @@
       "sha256": "4a6d45f4af7a15dcec405f5ad30e9e0720010014b2690e5992d64e3ae1a7c3d9"
     },
     "web/ui/pages/setup.html": {
-      "sha256": "0cd79186ccd3482e5396519a4dc08a065f3be23886f748dd02df30320142193e"
+      "sha256": "981216927739e53744592d426c9168c4b6affddd42bec587846631c5a1f6b910"
     },
     "web/ui/pages/shifts.html": {
       "sha256": "a235f99409566dfb432e53b15c647f696296ebbcd27ffbcd971e0644b96aa91a"
@@ -2356,6 +2356,9 @@
     },
     "web/ui/partials/settings_language_install.html": {
       "sha256": "d20bc462a26cda0d90b9e3f49b86466dbd3d7eeb6eda54d76b1c9afcdcc1b10b"
+    },
+    "web/ui/partials/setup_cloud_rejoin.html": {
+      "sha256": "6749770c35ae16b33b4e30d8445a1b6018530b3176076d2a98b1a2c7a70fd39c"
     },
     "web/ui/partials/setup_cloud_replace.html": {
       "sha256": "392fa64097b0fb5aff98dccc17b098043eb97e1002cc48b81638694a16513c42"
