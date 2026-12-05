@@ -2449,6 +2449,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 
 	// ADR-0200: the Privacy card's Send usage facts switch.
 	registerRegistrationStop(mux, d, posRepo)
+	registerPrivacyNoticeShown(mux, d)
 	registerCloudStaffBreakdownSetting(mux, d, posRepo) // ut-docs#2557
 
 	// ADR-0119: this till's visual effects level, beside the interface scale.
