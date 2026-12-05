@@ -37,6 +37,10 @@ rows := catimport.ToRows(res) // []catimport.Row, money in minor units
   leading `ut:`). A refused tag is a `TagIssue` on the item and never
   blocks its row. A Shopify products file's own comma-separated `Tags`
   column is not read.
+- **Item type (ADR-0051 amendment, ut-docs#7472):** `Row.ItemType`
+  (`item_type`: `standard` or `gift_voucher`) lets a till-side plugin submit
+  a gift voucher row; `ToRows` never emits one (a file-parsed voucher is
+  skipped, as ut-cloud's file import has no gift-voucher apply).
 - **Packages:** `catimport` (CSV/XLSX parsing, detection, `Row`/`ToRows`),
   `catimport/barcode` (the ADR-0059 symbology registry), and
   `catimport/catalogrules` (item types, the net-quantity rule, the tag

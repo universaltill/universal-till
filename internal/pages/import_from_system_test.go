@@ -253,6 +253,33 @@ func TestImportSystem_PartialCommitRendersRunAgain(t *testing.T) {
 	}
 }
 
+// ut-docs#7472: a gift voucher sample carries the #4262 type chip, a
+// standard one does not.
+func TestImportSystemResult_GiftVoucherSampleShowsTypeChip(t *testing.T) {
+	chdirRoot(t)
+	i18n, err := config.NewI18n("web/locales", "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	httpx.InitI18n(i18n, "en")
+	req := httptest.NewRequest(http.MethodPost, "/api/import/from-system", nil)
+	rec := httptest.NewRecorder()
+	renderImportSystemResult(rec, req, importSystemView{
+		PluginID: apiImportPluginID, EntryKey: "api", Mode: "commit",
+		Counts: catsync.Result{New: 2, GiftVouchers: 1, Samples: []catsync.Sample{
+			{Row: 1, ExternalID: "v1", Name: "Gutschein", Action: catsync.ActionNew, ItemType: "gift_voucher"},
+			{Row: 2, ExternalID: "s1", Name: "Mug", Action: catsync.ActionNew},
+		}},
+	})
+	body := rec.Body.String()
+	if n := strings.Count(body, `class="tag import-item-type"`); n != 1 {
+		t.Fatalf("chip count = %d, want 1:\n%s", n, body)
+	}
+	if !strings.Contains(body, "Gutschein</td>") && !strings.Contains(body, "Gutschein <span") {
+		t.Errorf("chip not next to the voucher name:\n%s", body)
+	}
+}
+
 // A key can have a shop-wide row and a per-till row; like the settings
 // editor, the shop-wide one decides set / not set.
 func TestImportSystem_SecretStatePrefersTheShopWideRow(t *testing.T) {
@@ -368,6 +395,9 @@ func TestImportSystemIssueText_UnknownCodeIsGeneric(t *testing.T) {
 var englishOnlyIssueCodes = map[string]bool{
 	catsync.IssueTagInvalid:  true, // ut-docs#7870
 	catsync.IssueTooManyTags: true, // ut-docs#7870
+
+	catsync.IssueItemTypeInvalid:  true, // ut-docs#7472
+	catsync.IssueItemTypeMismatch: true, // ut-docs#7472
 }
 
 // englishOnlyChangeNames is the same for the change names (ut-docs#7870).

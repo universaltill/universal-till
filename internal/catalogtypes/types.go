@@ -84,6 +84,20 @@ func NormalizeItemType(t string) (string, bool) {
 	return t, false
 }
 
+// ApplyItemTypeRules makes in consistent with its type: a gift voucher item
+// is never goods — no stock, no weight, no ID check, no net quantity
+// (ut-docs#4214). Every write path that sets ItemType calls it (the item
+// editor, the catalogue sync of import rows, ut-docs#7472).
+func ApplyItemTypeRules(in *ItemInput) {
+	if in.ItemType != ItemTypeGiftVoucher {
+		return
+	}
+	in.StockUntracked = true
+	in.IsWeighed = false
+	in.AgeRestricted = false
+	in.NetQuantityValue, in.NetQuantityUnit = nil, nil
+}
+
 // Net-quantity units (items.net_quantity_unit, migration 060's CHECK),
 // defined once in catalogrules (ADR-0164 §1, ut-docs#4525).
 const (
