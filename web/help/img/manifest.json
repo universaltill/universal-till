@@ -918,7 +918,7 @@
       "sha256": "86b1fc039964f4f3b49a1c6d759ab108ea3336e71224364a9aaebc2f4d74278a"
     },
     "internal/pages/sync_users_proof.go": {
-      "sha256": "6e131516baeed553693fcc79999c07503c70688ede4e9f0fa9325ce11f14bd7d"
+      "sha256": "3ac5c6888737b2c4738cf9609c51422dd75f9863bffd80a4f41c79b504415fc2"
     },
     "internal/pages/tables_claim_proxy.go": {
       "sha256": "e3f9d5af9b41565c4a2503cc33c02e04ee118e11790ba26e452c7e8bec1b49e8"
