@@ -14,7 +14,11 @@ var seedValues = map[string]map[string]bool{
 	"sale.order_type_prompt": {"top": true, "before_item": true, "at_pay": true, "off": true},
 	"sale.display_no_scheme": {"trading_period_reset": true, "lifetime_no_reset": true},
 	"sale.browsing_mode":     {"category_tabs": true, "all_filter_chips": true, "strip_overflow": true},
-	"theme":                  nil,
+	// ut-docs#7908: "sell items without tracking stock". Only the spelling
+	// "true" (the one both settings parsers read, #4287); a new service shop
+	// starts with it ON.
+	"pos.allow_negative_inventory": {"true": true},
+	"theme":                        nil,
 }
 
 // perTillSeedKeys are seeded per till, not shop-wide (ADR-0190 amendment 1:

@@ -11,6 +11,14 @@
     {
       "key": "sale.order_type_prompt",
       "value": "off"
+    },
+    {
+      "key": "pos.allow_negative_inventory",
+      "value": "true"
+    },
+    {
+      "key": "sale.browsing_mode",
+      "value": "strip_overflow"
     }
   ],
   "settings": {

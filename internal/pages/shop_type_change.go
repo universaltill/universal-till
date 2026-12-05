@@ -531,6 +531,7 @@ func registerShopTypeChange(mux *http.ServeMux, d *common.Deps, posRepo *data.PO
 			return
 		}
 		d.ReloadTemplate(r.Context())
+		republishSeededState(r.Context(), d) // ticked stock/strip values reach live state (ut-docs#7908)
 		if val, ok := applied[data.OrderTypePromptModeKey]; ok {
 			httpx.InitOrderTypePromptMode(val)
 		}
@@ -587,6 +588,15 @@ func registerShopTypeChange(mux *http.ServeMux, d *common.Deps, posRepo *data.PO
 			return
 		}
 		d.ReloadTemplate(r.Context())
+		republishSeededState(r.Context(), d) // restored stock/strip values reach live state (ut-docs#7908)
+		// A key restored to its pre-change "unset" value falls back to the
+		// default in live state (republishSeededState skips an empty row).
+		if v, ok := writes[common.KeyAllowNegativeInventory]; ok && v == "" {
+			d.UpdateState(func(st *common.RuntimeState) { st.AllowNegativeInventory = false })
+		}
+		if v, ok := writes[common.KeyBrowsingMode]; ok && strings.TrimSpace(v) == "" {
+			d.UpdateState(func(st *common.RuntimeState) { st.BrowsingMode = common.DefaultBrowsingMode })
+		}
 		if val, ok := writes[data.OrderTypePromptModeKey]; ok {
 			httpx.InitOrderTypePromptMode(val) // "" (the pre-change unset value) falls back to "top", as at boot
 		}
