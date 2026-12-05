@@ -27,7 +27,7 @@
       "tr": "dd0d7bf36f8550b36beb76d6b2525a4cc7c6e93b77aa1bc646f4f0b7f43412f7"
     },
     "bug-reporting": {
-      "en": "87316f732627e6e9908edbdb38acbf1014f91cae864b58d118dc9c40919deb42",
+      "en": "b3d0cfa0f2f660ba7baa8cb6f955046ae55935022c878569971abab44a65d969",
       "fa": "eca733faa6162fa6382e9238b92265249ac1d1b12faa1e089639a795da1d3f41",
       "ar": "03f872c82c6ce59338df9c97d36acc0755c7938381f45d696bc2bde9a70bd2e5",
       "tr": "1146c040ad465adabfd68bb411d1d4493e95843926fa4ef451f858409f2af2aa"
@@ -636,7 +636,7 @@
       "sha256": "cac0c06bb148b94084d9455b9dda8ca7dbbd341fb7abba451b4f9a6099b4d826"
     },
     "internal/pages/issue_report_page.go": {
-      "sha256": "01fea8ef9e3de5ae591e4704aea55d7076f07c7c004df2fcaa0fd059bb8ef602"
+      "sha256": "a29621a80a8e9d1abb533e799a7e03f763da7bfa906532cb65e4563bfeda0e4b"
     },
     "internal/pages/itemsnav/itemsnav.go": {
       "sha256": "c9d11f8fe1462e1dbb1d94c6de1bf4609560c0e1fe6bff6b01bb96c8bdb768d9"
@@ -2061,10 +2061,10 @@
       "sha256": "94f0b8986f6afb094cb3547ef3781c1bc5e80b7aaeb89e3f242b993ea1fd4314"
     },
     "web/ui/partials/bugreport_contact.html": {
-      "sha256": "bd9fdc00ef9f83e657a569c5bfd72f2bdc78d25ae33a272f4d2ea39f01288261"
+      "sha256": "7176337f1f1ea1c1a02ca4104c68da837d8163dfb26d4587bce099114b5c3afb"
     },
     "web/ui/partials/bugreport_panel.html": {
-      "sha256": "8d81f23959d41d4e1a748abe77f4031121813c263bcff1fd8091dcf2246fd862"
+      "sha256": "212d8e8031f3f4b8f8b304ed2287ce5998ea2739939b1204f9ab968cbf31f8da"
     },
     "web/ui/partials/buttons.html": {
       "sha256": "83af64a310081cb1887342d95bbc7d70d2874272ad99592e64e03a2fb0502042"

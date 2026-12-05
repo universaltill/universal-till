@@ -50,7 +50,9 @@ type Meta struct {
 	// (ut-docs#2605). Empty for bundles saved before this field existed;
 	// never back-filled.
 	AppVersion string `json:"app_version,omitempty"`
-	// ContactEmail is the optional address the operator gave for questions
+	// ContactEmail is the address the operator gave (required by the panel
+	// and the HTTP route since ut-docs#7914, though SaveReport itself stays
+	// lenient for crash/diagnostic reports and bundles saved by older tills) for questions
 	// about this report (ut-docs#7815), already validated by the handler
 	// (shopdetails.Normalize). Empty when none was given. Lives only in
 	// this bundle's meta.json until upload: never in issue_reports_sent,
@@ -174,7 +176,7 @@ type SaveInput struct {
 // Images are optional. Locale is the operator's UI locale at capture time
 // (ut-docs#397), empty when never captured. Images are written as
 // image-0.png, image-1.png, … in capture order (ut-docs#347). ContactEmail
-// (ut-docs#7815) is optional and omitted from meta.json when empty.
+// (ut-docs#7815) is required by the HTTP route (ut-docs#7914), not here, and omitted from meta.json when empty.
 func SaveReport(in SaveInput) (string, error) {
 	if strings.TrimSpace(in.Note) == "" {
 		return "", fmt.Errorf("issuereport: a typed description is required")

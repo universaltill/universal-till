@@ -169,10 +169,16 @@ test.describe('bug-report panel persists across pages (ut-docs#2342)', () => {
     // with the confirmation (it never closes on its own).
     await page.locator('#ir-note').fill('e2e: sent report');
     await page.locator('#ir-screenshot-btn').click();
+    // ut-docs#7914: the email is required; after Send it returns to the
+    // server prefill (AC10), not the address typed for this report.
+    const emailField = page.locator('#ir-contact-email');
+    const prefill = await emailField.evaluate((el) => (el as HTMLInputElement).defaultValue);
+    await emailField.fill('sent.report@example.com');
     await page.locator('#ir-save-btn').click();
     await expect(page.locator('#ir-status')).toContainText('Saved');
     await expect(panel).toBeVisible();
     await expect(page.locator('#ir-note')).toHaveValue('');
+    await expect(emailField).toHaveValue(prefill);
     await expect(page.locator('#ir-screenshot-thumbs .bugreport-thumb')).toHaveCount(0);
     await page.reload();
     await expect(panel).toBeVisible();

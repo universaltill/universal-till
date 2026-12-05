@@ -20,6 +20,7 @@ const MANAGER_B_PIN = '735186'; // differs from the admin PIN: the pad identifie
 const MANAGER_B = 'manager7831' + RUN;
 const NOTE = 'e2e 7831: note typed by manager A';
 const EMAIL = 'manager.a@example.com';
+const SHOP_EMAIL = 'shop@example.com';
 
 let till: WorkerTill;
 let context: BrowserContext;
@@ -156,5 +157,41 @@ test('AC4: a discarded draft leaves no blobs in IndexedDB', async () => {
   await pinLogin(page, MANAGER_B_PIN);
   await page.goto('/');
   await expect.poll(blobCount).toBe(0);
+  assertClean();
+});
+
+// ut-docs#7914 (AC11): the email is required now, so a draft whose address was
+// cleared (the old "cleared on purpose" state of ut-docs#7815) restores the
+// shop prefill after a reload instead of an unsendable blank.
+test('a draft with a cleared email restores the prefill; a typed one is kept', async () => {
+  const assertClean = watchConsole(page);
+  await lock(page); // the previous test left a session open
+  await pinLogin(page, till.adminPin!);
+  // Seed a shop email: with none, the prefill is '' and the old #7815 code
+  // restored '' too, so this test would pass without the fix (review I3).
+  const seeded = await page.request.post('/api/settings/shop-details', {
+    form: { city: 'Leeds', details_email: SHOP_EMAIL, share_details_shown: '1' },
+  });
+  expect(seeded.ok()).toBe(true);
+  await openPanel(page);
+  const email = page.locator('#ir-contact-email');
+  const prefill = await email.evaluate((el) => (el as HTMLInputElement).defaultValue);
+  expect(prefill).toBe(SHOP_EMAIL);
+
+  await email.fill('');
+  await page.reload();
+  await expect(page.getByTestId('bugreport-panel')).toBeVisible();
+  await expect(email).toBeVisible();
+  await expect(email).toHaveValue(prefill);
+
+  await email.fill('   ');
+  await page.reload();
+  await expect(email).toBeVisible();
+  await expect(email).toHaveValue(prefill);
+
+  await email.fill(EMAIL);
+  await page.reload();
+  await expect(email).toBeVisible();
+  await expect(email).toHaveValue(EMAIL);
   assertClean();
 });
