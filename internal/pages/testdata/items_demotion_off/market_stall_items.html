@@ -4419,7 +4419,8 @@
     saving: "Saving…",
     saved: "Saved. It will upload automatically once this shop is online.",
     saveError: "Couldn\u0027t save the report — try again.",
-    contactInvalid: "Check the email address, for example name@example.com, or leave it empty."
+    contactRequired: "Enter an email address so we can ask you about this report.",
+    contactCheck: "Check the email address, for example name@example.com."
   };
 
   
@@ -4444,10 +4445,10 @@
       if (ce) { ce.removeAttribute('aria-invalid'); ce.setAttribute('aria-describedby', 'ir-contact-hint'); }
       if (er) { er.hidden = true; er.textContent = ''; }
     }
-    function showContactError() {
+    function showContactError(msg) {
       var ce = contactEl(), er = contactErrEl();
       if (!ce || !er) return;
-      er.textContent = T.contactInvalid;
+      er.textContent = msg || T.contactCheck;
       er.hidden = false;
       ce.setAttribute('aria-invalid', 'true');
       ce.setAttribute('aria-describedby', 'ir-contact-hint ir-contact-error');
@@ -4468,9 +4469,10 @@
       
       
       
+      
       contactBox.addEventListener('htmx:afterSwap', function () {
         var ce = contactEl(), m = draft && draft.meta();
-        if (ce && m && typeof m.contact_email === 'string') ce.value = m.contact_email;
+        if (ce && m && typeof m.contact_email === 'string' && m.contact_email.trim() !== '') ce.value = m.contact_email;
       });
       contactBox.addEventListener('input', function (e) {
         if (!e.target || e.target.id !== 'ir-contact-email') return;
@@ -4869,18 +4871,33 @@
       }
       
       
+      
+      
+      
       var ce = contactEl(), email = ce ? ce.value.trim() : '';
       clearContactError();
-      if (email && !ce.checkValidity()) {
-        statusEl.textContent = T.saveError;
-        showContactError();
+      if (!ce) {
+        
+        
+        statusEl.textContent = T.contactRequired;
+        if (window.htmx) htmx.ajax('GET', '/ui/bugreport-contact', { target: '#ir-contact', swap: 'innerHTML' });
+        return;
+      }
+      if (!email) {
+        statusEl.textContent = '';
+        showContactError(T.contactRequired);
+        return;
+      }
+      if (!ce.checkValidity()) {
+        statusEl.textContent = '';
+        showContactError(T.contactCheck);
         return;
       }
       saveBtn.disabled = true;
       statusEl.textContent = T.saving;
       var fd = new FormData();
       fd.append('note', note);
-      if (email) fd.append('contact_email', email);
+      fd.append('contact_email', email);
       if (screenBlob) fd.append('video', screenBlob, 'video.webm');
       screenshots.forEach(function (s, i) {
         fd.append('image', s.blob, 'image-' + i + '.png');
@@ -4889,7 +4906,13 @@
         .then(function (r) {
           if (!r.ok) {
             var e = new Error('save failed');
-            e.contactInvalid = r.status === 400 && r.headers.get('X-UT-Field') === 'contact_email';
+            e.contactField = r.status === 400 && r.headers.get('X-UT-Field') === 'contact_email';
+            
+            
+            if (e.contactField) {
+              return r.text().then(function (t) { e.contactMsg = (t || '').trim(); throw e; },
+                function () { throw e; });
+            }
             throw e;
           }
           return r.json();
@@ -4900,8 +4923,12 @@
           saveBtn.disabled = false;
         })
         .catch(function (err) {
-          statusEl.textContent = T.saveError;
-          if (err && err.contactInvalid) showContactError();
+          if (err && err.contactField) {
+            statusEl.textContent = '';
+            showContactError(err.contactMsg || T.contactCheck);
+          } else {
+            statusEl.textContent = T.saveError;
+          }
           saveBtn.disabled = false;
         });
     });

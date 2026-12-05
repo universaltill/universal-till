@@ -96,12 +96,12 @@ func registerIssueReportPage(mux *http.ServeMux, d *common.Deps) {
 		httpx.RenderPartial("ui/partials/bugreport_chip.html", nil)(w, r)
 	})
 
-	// Optional contact-email field of the panel (ut-docs#7815), prefilled
+	// Required contact-email field of the panel (ut-docs#7815, #7914), prefilled
 	// from the shop's own email. The panel loads it once, on first open
 	// (hx-trigger="ut-bugreport-open once"), so it costs no request per page
 	// view. Local SQLite read: works offline. Same gate as the chip: empty
 	// 200 when the operator may not report issues. A read error is an empty
-	// field, never a 500 -- Send works without an email.
+	// field, never a 500 -- the operator types the address.
 	mux.HandleFunc("GET /ui/bugreport-contact", func(w http.ResponseWriter, r *http.Request) {
 		if !canPerform(d, r, issueReportingAction) {
 			w.WriteHeader(http.StatusOK)
@@ -141,14 +141,23 @@ func registerIssueReportPage(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 
-		// Optional contact email (ut-docs#7815): the same validation as the
-		// Shop details email, so one rule. Blank is fine; invalid is a
-		// localized 400 with nothing saved. The header lets the panel show
-		// the message under the field rather than in the status line.
-		contactEmail, _, err := shopdetails.Normalize(shopdetails.Details{Email: r.Form.Get("contact_email")})
+		// Required contact email (ut-docs#7815, #7914): the same validation
+		// as the Shop details email, so one rule. Checked after the note so
+		// a missing note keeps its own 400. Blank or invalid is a localized
+		// 400 with nothing saved; the header lets the panel show the message
+		// under the field rather than in the status line. Only this HTTP
+		// route requires it: issuereport.SaveReport stays lenient for the
+		// crash/diagnostic paths that have no operator to ask.
+		rawEmail := strings.TrimSpace(r.Form.Get("contact_email"))
+		if rawEmail == "" {
+			w.Header().Set("X-UT-Field", "contact_email")
+			common.LocalizedError(w, r, http.StatusBadRequest, "issuereport.contact_email_required")
+			return
+		}
+		contactEmail, _, err := shopdetails.Normalize(shopdetails.Details{Email: rawEmail})
 		if err != nil {
 			w.Header().Set("X-UT-Field", "contact_email")
-			common.LocalizedError(w, r, http.StatusBadRequest, "issuereport.contact_email_invalid")
+			common.LocalizedError(w, r, http.StatusBadRequest, "issuereport.contact_email_check")
 			return
 		}
 

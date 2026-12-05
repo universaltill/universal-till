@@ -45,6 +45,7 @@ test('a typed report sends inline without a page navigation', async ({ page }) =
   await openPanel(page);
 
   await page.locator('#ir-note').fill('e2e(:8080): typed report via the panel');
+  await page.locator('#ir-contact-email').fill('owner@shop.example'); // required (ut-docs#7914)
   await Promise.all([
     page.waitForResponse((r) => r.url().includes('/api/issue-reports')),
     page.locator('#ir-save-btn').click(),
@@ -104,6 +105,7 @@ test('closing the panel sticks across a navigation, even back to /report-issue',
   await expect(panel).toBeVisible();
 
   await page.locator('#ir-note').fill('e2e(:8080): re-opened after a dismissal');
+  await page.locator('#ir-contact-email').fill('owner@shop.example'); // required (ut-docs#7914)
   await Promise.all([
     page.waitForResponse((r) => r.url().includes('/api/issue-reports')),
     page.locator('#ir-save-btn').click(),

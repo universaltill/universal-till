@@ -197,6 +197,9 @@ func multipartIssueReportWithImages(t *testing.T, note string, includeAudio, inc
 	if note != "" {
 		_ = w.WriteField("note", note)
 	}
+	// ut-docs#7914: the contact email is required, so every helper-built
+	// report carries one; the missing/blank cases build their own body.
+	_ = w.WriteField("contact_email", "owner@shop.example")
 	if includeAudio {
 		fw, err := w.CreateFormFile("audio", "audio.webm")
 		if err != nil {
@@ -638,7 +641,7 @@ func TestIssueReportAPI_SaveErrorIsLocalized(t *testing.T) {
 	}
 }
 
-// ut-docs#7815: optional contact email on the bug report.
+// ut-docs#7815/#7914: contact email on the bug report (required).
 func postIssueReportWithEmail(t *testing.T, mux *http.ServeMux, email string, withEmail bool) *httptest.ResponseRecorder {
 	t.Helper()
 	body := &bytes.Buffer{}
@@ -668,22 +671,42 @@ func TestIssueReportAPI_SavesContactEmail(t *testing.T) {
 	}
 }
 
-func TestIssueReportAPI_BlankContactEmailSavesWithout(t *testing.T) {
+func TestIssueReportAPI_MissingOrBlankContactEmailRejects(t *testing.T) {
 	withTempIssueReportDir(t)
 	mux := newIssueReportTestMux(t)
-	for _, v := range []string{"", "   "} {
-		if rec := postIssueReportWithEmail(t, mux, v, true); rec.Code != http.StatusOK {
-			t.Fatalf("blank %q = %d: %s", v, rec.Code, rec.Body.String())
+	for _, c := range []struct {
+		name, v string
+		with    bool
+	}{{"no part", "", false}, {"empty", "", true}, {"whitespace", "  \n", true}} {
+		rec := postIssueReportWithEmail(t, mux, c.v, c.with)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s = %d, want 400: %s", c.name, rec.Code, rec.Body.String())
 		}
+		if got := rec.Header().Get("X-UT-Field"); got != "contact_email" {
+			t.Fatalf("%s: X-UT-Field = %q", c.name, got)
+		}
+		if !strings.Contains(rec.Body.String(), "Enter an email address") {
+			t.Fatalf("%s: body = %q", c.name, rec.Body.String())
+		}
+	}
+	if bundles, _ := issuereport.Pending(); len(bundles) != 0 {
+		t.Fatalf("blank email saved %d bundle(s), want none", len(bundles))
+	}
+}
+
+// An edited address (not the shop's) is the one stored.
+func TestIssueReportAPI_EditedContactEmailIsStored(t *testing.T) {
+	withTempIssueReportDir(t)
+	mux, d := newIssueReportTestMuxDeps(t)
+	if err := d.Settings.Set(t.Context(), shopdetails.KeyEmail, "shop@shop.example"); err != nil {
+		t.Fatal(err)
+	}
+	if rec := postIssueReportWithEmail(t, mux, "cashier@other.example", true); rec.Code != http.StatusOK {
+		t.Fatalf("save = %d: %s", rec.Code, rec.Body.String())
 	}
 	bundles, _ := issuereport.Pending()
-	if len(bundles) != 2 {
-		t.Fatalf("bundles = %d", len(bundles))
-	}
-	for _, b := range bundles {
-		if b.Meta.ContactEmail != "" {
-			t.Fatalf("ContactEmail = %q, want empty", b.Meta.ContactEmail)
-		}
+	if len(bundles) != 1 || bundles[0].Meta.ContactEmail != "cashier@other.example" {
+		t.Fatalf("bundles = %+v", bundles)
 	}
 }
 
@@ -707,6 +730,9 @@ func TestIssueReportAPI_InvalidContactEmailRejectsAndSavesNothing(t *testing.T) 
 		rec := postIssueReportWithEmail(t, mux, v, true)
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("%q = %d, want 400: %s", v, rec.Code, rec.Body.String())
+		}
+		if got := rec.Header().Get("X-UT-Field"); got != "contact_email" {
+			t.Fatalf("%q: X-UT-Field = %q", v, got)
 		}
 		if !strings.Contains(rec.Body.String(), "Check the email address") {
 			t.Fatalf("%q: body not the localized message: %q", v, rec.Body.String())
@@ -739,10 +765,13 @@ func TestBugReportContact_PrefillsShopEmail(t *testing.T) {
 		t.Fatalf("code=%d body=%s", rec.Code, body)
 	}
 	for _, want := range []string{`type="email"`, `autocomplete="off"`, `maxlength="254"`, `dir="ltr"`,
-		`for="ir-contact-email"`, `id="ir-contact-hint"`, `id="ir-contact-error"`, "Email for questions (optional)"} {
+		`for="ir-contact-email"`, `id="ir-contact-hint"`, `id="ir-contact-error"`, "Email for questions", `required`, `aria-required="true"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("partial lacks %s", want)
 		}
+	}
+	if strings.Contains(body, "(optional)") {
+		t.Error("label must not say optional (ut-docs#7914)")
 	}
 	if strings.Contains(body, "autofocus") || strings.Contains(body, `inputmode="none"`) {
 		t.Error("partial must not set autofocus or inputmode=none (osk.js owns it)")
@@ -755,6 +784,18 @@ func TestBugReportContact_EmptyWhenNoShopEmail(t *testing.T) {
 	body := rec.Body.String()
 	if rec.Code != http.StatusOK || !strings.Contains(body, `id="ir-contact-email"`) || !strings.Contains(body, `value=""`) {
 		t.Fatalf("field must render empty: code=%d body=%s", rec.Code, body)
+	}
+}
+
+// A settings read error is an empty field, never a 500 (AC6).
+func TestBugReportContact_EmptyOnSettingsReadError(t *testing.T) {
+	mux, d := newIssueReportTestMuxDeps(t)
+	broken := openPagesTestDB(t)
+	broken.Close()
+	d.Settings = settings.NewStore(broken)
+	rec := getBugReportContact(mux, &auth.User{ID: "m1", Role: "manager"})
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `value=""`) {
+		t.Fatalf("code=%d body=%s", rec.Code, rec.Body.String())
 	}
 }
 

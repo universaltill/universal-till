@@ -368,8 +368,9 @@ func uploadIssueReport(ctx context.Context, cfg *config.Config, b issuereport.Bu
 	if b.Meta.AppVersion != "" {
 		_ = w.WriteField("app_version", b.Meta.AppVersion)
 	}
-	// Operator-given optional contact email (ut-docs#7815): omitted when
-	// none was given, so an old cloud and a report without one see no part.
+	// Operator-given contact email (ut-docs#7815; required for reports from
+	// the panel since ut-docs#7914): omitted when none was given (an older
+	// till's or a crash report), so an old cloud sees no part.
 	if b.Meta.ContactEmail != "" {
 		_ = w.WriteField("contact_email", b.Meta.ContactEmail)
 	}

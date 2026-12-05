@@ -54,7 +54,7 @@
     </div>
     <!-- Empty inline span costs no line box until a message lands in it. -->
     <div><span id="ir-status" aria-live="polite" class="muted"></span></div>
-    <!-- ut-docs#7815: optional contact email, prefilled with the shop email.
+    <!-- ut-docs#7815/#7914: required contact email, prefilled with the shop email.
          Loaded once, the first time the panel opens (initCapture fires
          ut-bugreport-open), so it costs no request per page view and sits
          below Send: a late or failed load never moves the button. -->
@@ -121,7 +121,8 @@
     saving: "{{ T "issuereport.saving" }}",
     saved: "{{ T "issuereport.saved" }}",
     saveError: "{{ T "issuereport.save_error" }}",
-    contactInvalid: "{{ T "issuereport.contact_email_invalid" }}"
+    contactRequired: "{{ T "issuereport.contact_email_required" }}",
+    contactCheck: "{{ T "issuereport.contact_email_check" }}"
   };
 
   // Lazy init (ut-docs#346): the MediaRecorder wiring below runs once, the
@@ -135,7 +136,7 @@
     var noteEl = document.getElementById('ir-note');
     var statusEl = document.getElementById('ir-status');
 
-    // ut-docs#7815: contact-email field (swapped in below #ir-status on the
+    // ut-docs#7815/#7914: required contact-email field (swapped in below #ir-status on the
     // first open). Looked up at call time: it does not exist until htmx has
     // swapped it in, and a failed load simply leaves it absent.
     var contactBox = document.getElementById('ir-contact');
@@ -146,10 +147,10 @@
       if (ce) { ce.removeAttribute('aria-invalid'); ce.setAttribute('aria-describedby', 'ir-contact-hint'); }
       if (er) { er.hidden = true; er.textContent = ''; }
     }
-    function showContactError() {
+    function showContactError(msg) {
       var ce = contactEl(), er = contactErrEl();
       if (!ce || !er) return;
-      er.textContent = T.contactInvalid;
+      er.textContent = msg || T.contactCheck;
       er.hidden = false;
       ce.setAttribute('aria-invalid', 'true');
       ce.setAttribute('aria-describedby', 'ir-contact-hint ir-contact-error');
@@ -167,12 +168,13 @@
     if (document.readyState === 'complete') loadContactField();
     else window.addEventListener('load', loadContactField);
     if (contactBox) {
-      // An address the operator typed (or cleared) earlier in this session
-      // wins over the server prefill, so clearing it and navigating does
-      // not silently bring the prefill back.
+      // An address the operator typed earlier in this session wins over the
+      // server prefill. A blank or whitespace-only draft value does not
+      // (ut-docs#7914: the field is required, so a draft cleared under
+      // #7815 restores the prefill rather than an unsendable blank).
       contactBox.addEventListener('htmx:afterSwap', function () {
         var ce = contactEl(), m = draft && draft.meta();
-        if (ce && m && typeof m.contact_email === 'string') ce.value = m.contact_email;
+        if (ce && m && typeof m.contact_email === 'string' && m.contact_email.trim() !== '') ce.value = m.contact_email;
       });
       contactBox.addEventListener('input', function (e) {
         if (!e.target || e.target.id !== 'ir-contact-email') return;
@@ -569,20 +571,35 @@
         statusEl.textContent = T.descriptionRequired;
         return;
       }
-      // Optional contact email (ut-docs#7815): blank sends no part; a
-      // non-blank invalid address stops here with the draft intact.
+      // Required contact email (ut-docs#7815, #7914): a blank or invalid
+      // address stops here with no request and the draft intact. The field
+      // error carries the message (the status line is cleared so two live
+      // regions never disagree); blank is checked first because a required
+      // input is also !checkValidity() when empty.
       var ce = contactEl(), email = ce ? ce.value.trim() : '';
       clearContactError();
-      if (email && !ce.checkValidity()) {
-        statusEl.textContent = T.saveError;
-        showContactError();
+      if (!ce) {
+        // The field failed to load (or has not yet): reload it and tell the
+        // operator what to do; Send stays retryable.
+        statusEl.textContent = T.contactRequired;
+        if (window.htmx) htmx.ajax('GET', '/ui/bugreport-contact', { target: '#ir-contact', swap: 'innerHTML' });
+        return;
+      }
+      if (!email) {
+        statusEl.textContent = '';
+        showContactError(T.contactRequired);
+        return;
+      }
+      if (!ce.checkValidity()) {
+        statusEl.textContent = '';
+        showContactError(T.contactCheck);
         return;
       }
       saveBtn.disabled = true;
       statusEl.textContent = T.saving;
       var fd = new FormData();
       fd.append('note', note);
-      if (email) fd.append('contact_email', email);
+      fd.append('contact_email', email);
       if (screenBlob) fd.append('video', screenBlob, 'video.webm');
       screenshots.forEach(function (s, i) {
         fd.append('image', s.blob, 'image-' + i + '.png');
@@ -591,7 +608,13 @@
         .then(function (r) {
           if (!r.ok) {
             var e = new Error('save failed');
-            e.contactInvalid = r.status === 400 && r.headers.get('X-UT-Field') === 'contact_email';
+            e.contactField = r.status === 400 && r.headers.get('X-UT-Field') === 'contact_email';
+            // The server's localized text keeps "required" and "check"
+            // distinct (and covers a stale client); fall back to the local one.
+            if (e.contactField) {
+              return r.text().then(function (t) { e.contactMsg = (t || '').trim(); throw e; },
+                function () { throw e; });
+            }
             throw e;
           }
           return r.json();
@@ -602,8 +625,12 @@
           saveBtn.disabled = false;
         })
         .catch(function (err) {
-          statusEl.textContent = T.saveError;
-          if (err && err.contactInvalid) showContactError();
+          if (err && err.contactField) {
+            statusEl.textContent = '';
+            showContactError(err.contactMsg || T.contactCheck);
+          } else {
+            statusEl.textContent = T.saveError;
+          }
           saveBtn.disabled = false;
         });
     });
