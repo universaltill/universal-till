@@ -21,23 +21,25 @@ import (
 // ut-docs#7793: POST /api/update/apply names the step that gave up and says
 // truthfully what happens next.
 
-type applyAnswer struct {
-	Code  int
-	Data  any    `json:"data"`
-	Error string `json:"error"`
+// statusAnswer is GET /api/update/status after a failed apply.
+type statusAnswer struct {
+	Code int
+	Data struct {
+		Step  string `json:"step"`
+		Error string `json:"error"`
+	} `json:"data"`
 }
 
-// postApplyWith runs POST /api/update/apply with the apply call faking err.
-func postApplyWith(t *testing.T, dp *common.Deps, err error, tweak ...func()) applyAnswer {
+// harness fakes the update seams (restored on cleanup) and returns a mux.
+func updateHarness(t *testing.T, dp *common.Deps, tweak ...func()) *http.ServeMux {
 	t.Helper()
 	t.Setenv("UT_AUTH", "off")
 	chdirRoot(t)
 	initAuthTestI18n(t)
-	origApply, origSupported, origCheck, origVer := updateApplyFn, updateApplySupported, updateApplyCheckNow, autoUpdateBuildVersion
+	origPrep, origProg, origSupported, origCheck, origVer := updateApplyPrepare, updateProgressFn, updateApplySupported, updateApplyCheckNow, autoUpdateBuildVersion
 	t.Cleanup(func() {
-		updateApplyFn, updateApplySupported, updateApplyCheckNow, autoUpdateBuildVersion = origApply, origSupported, origCheck, origVer
+		updateApplyPrepare, updateProgressFn, updateApplySupported, updateApplyCheckNow, autoUpdateBuildVersion = origPrep, origProg, origSupported, origCheck, origVer
 	})
-	updateApplyFn = func(context.Context) error { return err }
 	updateApplySupported = func() bool { return true }
 	updateApplyCheckNow = func(context.Context) updates.Status { return updates.Status{Available: true, Latest: "9.9.9"} }
 	autoUpdateBuildVersion = func() string { return "1.4.0" }
@@ -48,11 +50,27 @@ func postApplyWith(t *testing.T, dp *common.Deps, err error, tweak ...func()) ap
 	}
 	mux := http.NewServeMux()
 	registerUpdateAPI(mux, dp)
+	return mux
+}
+
+// statusAfterFailure reports what GET /api/update/status says when the last
+// apply failed with err (the error text moved from the POST answer to the
+// status record in ut-docs#7799).
+func statusAfterFailure(t *testing.T, dp *common.Deps, err error, tweak ...func()) statusAnswer {
+	t.Helper()
+	mux := updateHarness(t, dp, tweak...)
+	updateProgressFn = func() selfupdate.Progress { return selfupdate.Progress{Step: selfupdate.PhaseFailed, Err: err} }
 	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/update/apply?lang=en", nil))
-	a := applyAnswer{Code: rec.Code}
-	if e := json.Unmarshal(rec.Body.Bytes(), &a); e != nil {
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/update/status?lang=en", nil))
+	a := statusAnswer{Code: rec.Code}
+	var env struct {
+		Data json.RawMessage `json:"data"`
+	}
+	if e := json.Unmarshal(rec.Body.Bytes(), &env); e != nil {
 		t.Fatalf("decode %q: %v", rec.Body.String(), e)
+	}
+	if e := json.Unmarshal(env.Data, &a.Data); e != nil {
+		t.Fatalf("decode data %q: %v", rec.Body.String(), e)
 	}
 	return a
 }
@@ -70,12 +88,10 @@ func TestUpdateApply_StepMessages_7793(t *testing.T) {
 	seen := map[string]string{}
 	for _, step := range []selfupdate.Step{selfupdate.StepRelease, selfupdate.StepChecksums, selfupdate.StepDownload} {
 		dp := newAutoUpdateTestDeps(t)
-		a := postApplyWith(t, dp, stepErr(step, 6, true, timeout))
-		if a.Code != http.StatusBadGateway {
-			t.Errorf("%s: status = %d, want 502", step, a.Code)
-		}
-		if a.Data != nil || a.Error == "" {
-			t.Errorf("%s: envelope data=%v error=%q, want data:null and a message", step, a.Data, a.Error)
+		st := statusAfterFailure(t, dp, stepErr(step, 6, true, timeout))
+		a := st.Data
+		if st.Code != http.StatusOK || a.Step != "failed" || a.Error == "" {
+			t.Errorf("%s: status = %d step=%q error=%q, want 200, failed and a message", step, st.Code, a.Step, a.Error)
 		}
 		if a.Error == httpx.T("en", "settings.update.check_failed") {
 			t.Errorf("%s: shows the generic check_failed text", step)
@@ -93,12 +109,12 @@ func TestUpdateApply_StepMessages_7793(t *testing.T) {
 	}
 	// Raw error text never reaches the operator.
 	dp := newAutoUpdateTestDeps(t)
-	a := postApplyWith(t, dp, stepErr(selfupdate.StepDownload, 1, true, errors.New("secret-path-xyz")))
+	a := statusAfterFailure(t, dp, stepErr(selfupdate.StepDownload, 1, true, errors.New("secret-path-xyz"))).Data
 	if strings.Contains(a.Error, "secret-path-xyz") {
 		t.Errorf("raw error leaked: %q", a.Error)
 	}
 	// One try uses the singular form.
-	a = postApplyWith(t, dp, stepErr(selfupdate.StepRelease, 1, true, timeout))
+	a = statusAfterFailure(t, dp, stepErr(selfupdate.StepRelease, 1, true, timeout)).Data
 	if !strings.Contains(a.Error, "after 1 try ") {
 		t.Errorf("singular form missing: %q", a.Error)
 	}
@@ -106,10 +122,14 @@ func TestUpdateApply_StepMessages_7793(t *testing.T) {
 
 func TestUpdateApply_StatusMappingUnchanged_7793(t *testing.T) {
 	dp := newAutoUpdateTestDeps(t)
-	if a := postApplyWith(t, dp, selfupdate.ErrApplyInProgress); a.Code != http.StatusConflict {
-		t.Errorf("busy status = %d, want 409", a.Code)
+	mux := updateHarness(t, dp)
+	updateApplyPrepare = func(context.Context) (func() error, error) { return nil, selfupdate.ErrApplyInProgress }
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/update/apply?lang=en", nil))
+	if rec.Code != http.StatusConflict {
+		t.Errorf("busy status = %d, want 409", rec.Code)
 	}
-	if a := postApplyWith(t, dp, stepErr(selfupdate.StepVerify, 0, false, errors.New("checksum mismatch: got a want b"))); a.Code != http.StatusBadGateway || a.Error != httpx.T("en", "settings.update.error.verify_failed") {
+	if a := statusAfterFailure(t, dp, stepErr(selfupdate.StepVerify, 0, false, errors.New("checksum mismatch: got a want b"))).Data; a.Error != httpx.T("en", "settings.update.error.verify_failed") {
 		t.Errorf("verify answer = %+v", a)
 	}
 }
@@ -148,7 +168,7 @@ func TestUpdateApply_RetryHintTruthful_7793(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			dp := newAutoUpdateTestDeps(t)
 			c.setup(t, dp)
-			a := postApplyWith(t, dp, stepErr(selfupdate.StepDownload, 6, true, inner), c.tweak)
+			a := statusAfterFailure(t, dp, stepErr(selfupdate.StepDownload, 6, true, inner), c.tweak).Data
 			if !strings.HasSuffix(a.Error, " "+c.want) {
 				t.Fatalf("message %q does not end with %q", a.Error, c.want)
 			}

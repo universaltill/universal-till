@@ -172,6 +172,7 @@ func withRetry(ctx context.Context, step Step, what string, try func(ctx context
 	var total int64
 	for {
 		tries++
+		progressAttempt(tries, tries > 1)
 		n, err := try(ctx)
 		total += n
 		if err == nil {
@@ -372,6 +373,20 @@ func downloadTry(ctx context.Context, rawURL, dst string) (n int64, resumed bool
 		return 0, false, &httpStatusError{resp.StatusCode}
 	}
 
+	var total int64
+	switch resp.StatusCode {
+	case http.StatusPartialContent:
+		total = parseContentRangeTotal(resp.Header.Get("Content-Range"))
+		if total == 0 && resp.ContentLength > 0 {
+			total = have + resp.ContentLength
+		}
+	default:
+		if resp.ContentLength > 0 {
+			total = resp.ContentLength
+		}
+	}
+	progressBytes(have, total)
+
 	var f *os.File
 	if have > 0 {
 		f, err = os.OpenFile(dst, os.O_WRONLY|os.O_APPEND, 0o600)
@@ -383,11 +398,38 @@ func downloadTry(ctx context.Context, rawURL, dst string) (n int64, resumed bool
 	}
 	defer f.Close()
 
-	n, err = io.Copy(localWriter{f}, io.LimitReader(resp.Body, artifactLimit-have+1))
+	n, err = io.Copy(&progressWriter{w: localWriter{f}, done: have}, io.LimitReader(resp.Body, artifactLimit-have+1))
 	if err == nil && have+n > artifactLimit {
 		return n, have > 0, errArtifactTooLarge
 	}
 	return n, have > 0, err
+}
+
+// parseContentRangeTotal returns the complete length of a "bytes a-b/c"
+// header; 0 when it is "*" or malformed.
+func parseContentRangeTotal(h string) int64 {
+	i := strings.LastIndexByte(h, '/')
+	if i < 0 {
+		return 0
+	}
+	t, err := strconv.ParseInt(strings.TrimSpace(h[i+1:]), 10, 64)
+	if err != nil || t < 0 {
+		return 0
+	}
+	return t
+}
+
+// progressWriter reports the bytes stored so far (ut-docs#7799).
+type progressWriter struct {
+	w    io.Writer
+	done int64
+}
+
+func (c *progressWriter) Write(p []byte) (int, error) {
+	n, err := c.w.Write(p)
+	c.done += int64(n)
+	progressBytes(c.done, -1)
+	return n, err
 }
 
 // localWriter tags write errors so isTransient can tell them from body reads.
@@ -418,6 +460,7 @@ func downloadVerified(ctx context.Context, rawURL, dst, want string) error {
 	restarted := false
 	for {
 		resumed := false
+		progressStep(PhaseDownloading)
 		err := withRetry(ctx, StepDownload, assetLabel(rawURL), func(ctx context.Context) (int64, error) {
 			n, r, err := downloadTry(ctx, rawURL, dst)
 			if n > 0 {
@@ -428,8 +471,10 @@ func downloadVerified(ctx context.Context, rawURL, dst, want string) error {
 		if err != nil {
 			return err
 		}
+		progressStep(PhaseVerifying)
 		verr := verifySHA256(dst, want)
 		if verr == nil {
+			progressStep(PhaseInstalling)
 			return nil
 		}
 		var mm *checksumMismatchError
