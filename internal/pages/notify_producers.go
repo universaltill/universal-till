@@ -10,6 +10,7 @@ package pages
 
 import (
 	"context"
+	"strconv"
 	"sync"
 
 	"github.com/universaltill/universal-till/internal/buildinfo"
@@ -17,6 +18,7 @@ import (
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/notify"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/plugins"
 	"github.com/universaltill/universal-till/internal/releasenotes"
 	"github.com/universaltill/universal-till/internal/updates"
 )
@@ -92,6 +94,34 @@ func reconcileReleaseNotesNotification(ctx context.Context, n notify.Notifier, t
 	}
 }
 
+// reconcilePluginUpdateNotification keeps the update.plugins row in step with
+// the published pending-plugin-update state (ut-docs#7578). The key is the
+// pending set's fingerprint, so the same set is a no-op and a changed one
+// supersedes. Count 0 resolves; an unknown state never reaches here (a failed
+// check publishes nothing, and reconcileAll gates on PendingUpdatesKnown).
+func reconcilePluginUpdateNotification(ctx context.Context, n notify.Notifier, s plugins.PendingUpdateStatus) {
+	if !notify.CenterOn() || n == nil {
+		return
+	}
+	log := logging.L()
+	if s.Count <= 0 {
+		if err := n.Resolve(ctx, notify.KindUpdatePlugins, ""); err != nil {
+			log.Warnf("notifications: resolve plugin-update row: %v", err)
+		}
+		return
+	}
+	it := notify.Item{
+		Kind: notify.KindUpdatePlugins, Key: s.Key, Variant: "install",
+		Params: map[string]string{"count": strconv.Itoa(s.Count)},
+	}
+	if s.MainTillURL != "" {
+		it.Variant, it.Target = "from_main", "settings.tills_others"
+	}
+	if _, err := n.Raise(ctx, it); err != nil {
+		log.Warnf("notifications: raise plugin-update row: %v", err)
+	}
+}
+
 // reconcileAllNotifications is the whole set, used at boot and when the centre
 // is switched on so rows appear at once.
 func reconcileAllNotifications(ctx context.Context, d *common.Deps) {
@@ -101,6 +131,9 @@ func reconcileAllNotifications(ctx context.Context, d *common.Deps) {
 	st, latest := httpx.CurrentUpdateState()
 	reconcileUpdateNotification(ctx, d.Notify, st, latest, buildinfo.Version)
 	reconcileReleaseNotesNotification(ctx, d.Notify, releasenotes.NoticeVersion())
+	if plugins.PendingUpdatesKnown() {
+		reconcilePluginUpdateNotification(ctx, d.Notify, plugins.CurrentPendingUpdates())
+	}
 }
 
 var (

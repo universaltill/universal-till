@@ -1261,7 +1261,9 @@
            has to be the way in (independent review finding). -->
       <a class="sb-item sb-power" href="/help/power-supply" title="{{ T "status.psu_underpowered_hint" }}">⚡&nbsp;{{ T "status.psu_underpowered" }}</a>
       {{ end }}
-      {{ if and pluginupdatesavailable (allowed "plugin_management") }}
+      {{ if and pluginupdatesavailable (allowed "plugin_management") (not notificationcenter) }}
+      <!-- ut-docs#7578: with the centre on the update.plugins row replaces
+           this chip; deleted with it in #7577. -->
       <!-- ut-docs#1953: StartPluginUpdateScheduler already auto-applies
            every language-pack update silently — this chip is only what it
            deliberately left pending (anything that isn't "content, not

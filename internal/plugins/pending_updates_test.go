@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"regexp"
 	"testing"
 )
 
@@ -28,5 +29,55 @@ func TestPublishPendingUpdatesClampsLanguagePendingAtZeroCount(t *testing.T) {
 	PublishPendingUpdates(PendingUpdateStatus{Count: -1, LanguagePending: true})
 	if got := CurrentPendingUpdates(); got.Count != 0 || got.LanguagePending {
 		t.Fatalf("status = %+v, want {0 false} — a negative count clamp must also clear languagePending", got)
+	}
+}
+
+func TestPendingSetKey_StableUnderOrderAndChangesWithVersion(t *testing.T) {
+	a := PendingSetKey([]string{"x@1.0.0", "y@2.0.0"})
+	if b := PendingSetKey([]string{"y@2.0.0", "x@1.0.0"}); a != b {
+		t.Fatalf("order must not matter: %q vs %q", a, b)
+	}
+	if c := PendingSetKey([]string{"x@1.1.0", "y@2.0.0"}); a == c {
+		t.Fatal("a new available version must change the key")
+	}
+	if len(a) > 64 || a[0] != 'p' || !regexp.MustCompile(`^[a-z0-9]+$`).MatchString(a) {
+		t.Fatalf("key %q must be lowercase alphanumerics, <= 64", a)
+	}
+}
+
+func TestPublishPendingUpdates_ObserverOnlyOnChange(t *testing.T) {
+	restorePendingUpdates(t)
+	var calls []PendingUpdateStatus
+	SetPendingUpdatesObserver(func(s PendingUpdateStatus) { calls = append(calls, s) })
+	t.Cleanup(func() { SetPendingUpdatesObserver(nil) })
+
+	s := PendingUpdateStatus{Count: 2, Key: "pa"}
+	PublishPendingUpdates(PendingUpdateStatus{Count: 5, Key: "pzz"}) // establish a known previous value
+	n0 := len(calls)
+	PublishPendingUpdates(s)
+	PublishPendingUpdates(s)
+	if got := len(calls) - n0; got != 1 {
+		t.Fatalf("same status twice = %d observer calls, want 1", got)
+	}
+	PublishPendingUpdates(PendingUpdateStatus{Count: 2, Key: "pb"})
+	if got := len(calls) - n0; got != 2 {
+		t.Fatalf("key change: %d calls, want 2", got)
+	}
+	PublishPendingUpdates(PendingUpdateStatus{})
+	if got := len(calls) - n0; got != 3 {
+		t.Fatalf("count to zero: %d calls, want 3", got)
+	}
+}
+
+func TestPendingUpdatesKnown_FalseBeforeFirstPublish(t *testing.T) {
+	restorePendingUpdates(t)
+	ResetPendingUpdatesForTest()
+	t.Cleanup(ResetPendingUpdatesForTest)
+	if PendingUpdatesKnown() {
+		t.Fatal("no publish yet: must be unknown")
+	}
+	PublishPendingUpdates(PendingUpdateStatus{})
+	if !PendingUpdatesKnown() {
+		t.Fatal("after a publish it must be known")
 	}
 }

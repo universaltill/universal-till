@@ -26,6 +26,7 @@ var (
 		"settings.update":       {Path: "/settings", Anchor: "settings-update", Permission: "settings", LabelKey: "notifications.action.open_settings"},
 		"settings.about":        {Path: "/settings", Anchor: "settings-about", Permission: "settings", LabelKey: "notifications.action.open_settings"},
 		"settings.registration": {Path: "/settings", Anchor: "registration", Permission: "settings", LabelKey: "notifications.action.open_settings"},
+		"settings.tills_others": {Path: "/settings", Anchor: "settings-tills-others", Permission: "settings", LabelKey: "notifications.action.open_settings"},
 		"plugins.updates":       {Path: "/plugins", Permission: "plugin_management", LabelKey: "notifications.action.open_plugins"},
 		"help.updates":          {Path: "/help/updates", Permission: ViewPermission, LabelKey: "notifications.action.open_help"},
 	}

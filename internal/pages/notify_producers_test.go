@@ -12,6 +12,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/notify"
+	"github.com/universaltill/universal-till/internal/plugins"
 	"github.com/universaltill/universal-till/internal/releasenotes"
 	"github.com/universaltill/universal-till/internal/updates"
 )
@@ -271,5 +272,113 @@ func TestUpdateRows_CashierSeesNothing(t *testing.T) {
 	}
 	if body := r.do("GET", "/notifications/bell", nCash, nil).Body.String(); strings.TrimSpace(body) != "" {
 		t.Fatalf("cashier bell must be empty: %s", body)
+	}
+}
+
+// ut-docs#7578: the sb-plugin-update chip becomes the update.plugins row.
+
+var pluginMgrViewer = notify.Viewer{Allowed: []string{notify.ViewPermission, "settings", "plugin_management"}}
+
+func (r *centreRig) pluginRows(t *testing.T, v notify.Viewer) []notify.Row {
+	t.Helper()
+	rows, err := r.svc.List(context.Background(), v, notify.Inbox)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []notify.Row
+	for _, row := range rows {
+		if row.Kind == notify.KindUpdatePlugins {
+			out = append(out, row)
+		}
+	}
+	return out
+}
+
+func TestPluginUpdateRow_RaisedOnceResolvedAtZero(t *testing.T) {
+	r := newNotifRig(t, true)
+	ctx := context.Background()
+	st := plugins.PendingUpdateStatus{Count: 3, Key: "paaaa"}
+	reconcilePluginUpdateNotification(ctx, r.svc, st)
+	rows := r.pluginRows(t, pluginMgrViewer)
+	if len(rows) != 1 || rows[0].Variant != "install" || rows[0].Target != "plugins.updates" || rows[0].Params["count"] != "3" {
+		t.Fatalf("rows = %+v, want one install row, count 3, target plugins.updates", rows)
+	}
+	if err := r.svc.MarkRead(ctx, rows[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 10; i++ {
+		reconcilePluginUpdateNotification(ctx, r.svc, st)
+	}
+	rows = r.pluginRows(t, pluginMgrViewer)
+	if len(rows) != 1 || rows[0].ReadAt == nil {
+		t.Fatalf("10 identical reconciles must keep one read row, got %+v", rows)
+	}
+	reconcilePluginUpdateNotification(ctx, r.svc, plugins.PendingUpdateStatus{})
+	if rows := r.pluginRows(t, pluginMgrViewer); len(rows) != 0 {
+		t.Fatalf("count 0 must resolve the row, got %+v", rows)
+	}
+}
+
+func TestPluginUpdateRow_NewSetSupersedes(t *testing.T) {
+	r := newNotifRig(t, true)
+	ctx := context.Background()
+	reconcilePluginUpdateNotification(ctx, r.svc, plugins.PendingUpdateStatus{Count: 1, Key: "pkeya"})
+	rows := r.pluginRows(t, pluginMgrViewer)
+	if err := r.svc.MarkRead(ctx, rows[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	reconcilePluginUpdateNotification(ctx, r.svc, plugins.PendingUpdateStatus{Count: 2, Key: "pkeyb"})
+	rows = r.pluginRows(t, pluginMgrViewer)
+	if len(rows) != 1 || rows[0].Key != "pkeyb" || !rows[0].Unread() {
+		t.Fatalf("a new set must leave one unread row with the new key, got %+v", rows)
+	}
+}
+
+func TestPluginUpdateRow_JoinedTillTargetsSettingsNotMainTill(t *testing.T) {
+	r := newNotifRig(t, true)
+	reconcilePluginUpdateNotification(context.Background(), r.svc,
+		plugins.PendingUpdateStatus{Count: 2, Key: "pjoin", MainTillURL: "http://192.168.1.136:8080"})
+	rows := r.pluginRows(t, pluginMgrViewer)
+	if len(rows) != 1 || rows[0].Variant != "from_main" || rows[0].Target != "settings.tills_others" {
+		t.Fatalf("rows = %+v, want from_main -> settings.tills_others", rows)
+	}
+	body := r.do("GET", "/notifications", nMgr, nil).Body.String()
+	if !strings.Contains(body, `href="/settings#settings-tills-others"`) {
+		t.Fatalf("page must link Open Settings: %s", body)
+	}
+	if strings.Contains(body, "192.168.1.136") {
+		t.Fatal("the main till's address must never reach the row")
+	}
+	if !strings.Contains(body, "Install plugin updates there.") {
+		t.Fatalf("missing joined-till body: %s", body)
+	}
+}
+
+func TestPluginUpdateRow_CentreOffRaisesNothing(t *testing.T) {
+	r := newNotifRig(t, false)
+	reconcilePluginUpdateNotification(context.Background(), r.svc, plugins.PendingUpdateStatus{Count: 3, Key: "poff"})
+	notify.SetCenterOn(true)
+	if rows := r.pluginRows(t, pluginMgrViewer); len(rows) != 0 {
+		t.Fatalf("centre off must raise nothing, got %+v", rows)
+	}
+}
+
+func TestPluginUpdateRow_CashierSeesNothing(t *testing.T) {
+	r := newNotifRig(t, true)
+	reconcilePluginUpdateNotification(context.Background(), r.svc, plugins.PendingUpdateStatus{Count: 3, Key: "pcash"})
+	if rows := r.pluginRows(t, notify.Viewer{Allowed: []string{notify.ViewPermission}}); len(rows) != 0 {
+		t.Fatalf("a viewer without plugin_management must see no row, got %+v", rows)
+	}
+}
+
+func TestReconcileAll_UnknownPendingStateKeepsRow(t *testing.T) {
+	r := newNotifRig(t, true)
+	ctx := context.Background()
+	reconcilePluginUpdateNotification(ctx, r.svc, plugins.PendingUpdateStatus{Count: 3, Key: "pkeep"})
+	plugins.ResetPendingUpdatesForTest()
+	t.Cleanup(plugins.ResetPendingUpdatesForTest)
+	reconcileAllNotifications(ctx, r.dp)
+	if rows := r.pluginRows(t, pluginMgrViewer); len(rows) != 1 {
+		t.Fatalf("unknown pending state must keep the row, got %+v", rows)
 	}
 }

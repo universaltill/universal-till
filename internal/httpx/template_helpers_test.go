@@ -14,6 +14,7 @@ import (
 
 	config "github.com/universaltill/universal-till/internal/config"
 	moneypkg "github.com/universaltill/universal-till/internal/money"
+	"github.com/universaltill/universal-till/internal/notify"
 	"github.com/universaltill/universal-till/internal/plugins"
 )
 
@@ -1156,5 +1157,68 @@ func TestBaseLayout_UpdateFailureBannerIsSticky_7793(t *testing.T) {
 	}
 	if !strings.Contains(branch, "pa.dataset.sticky = '1';") {
 		t.Error("update failure banner is not sticky: the 5 s status poll hides #pos-alert (app.js htmx:afterRequest)")
+	}
+}
+
+// ut-docs#7578: the chip is hidden while the notification centre is on (the
+// update.plugins row replaces it) and unchanged while it is off.
+func pluginChipBody(t *testing.T, st plugins.PendingUpdateStatus, centre, actionable bool) string {
+	t.Helper()
+	before := plugins.CurrentPendingUpdates()
+	t.Cleanup(func() { plugins.PublishPendingUpdates(before) })
+	plugins.PublishPendingUpdates(st)
+	origLink := CrossDeviceLinkActionable
+	t.Cleanup(func() { CrossDeviceLinkActionable = origLink })
+	CrossDeviceLinkActionable = func() bool { return actionable }
+	notify.SetCenterOn(centre)
+	t.Cleanup(func() { notify.SetCenterOn(false) })
+	InitI18n(realI18n(t), "en")
+	r, err := NewRenderer(
+		filepath.Join("web", "ui", "layouts", "base.html"),
+		filepath.Join("web", "ui", "pages", "pin.html"),
+		FuncsFor("en"),
+	)
+	if err != nil {
+		t.Fatalf("NewRenderer: %v", err)
+	}
+	w := httptest.NewRecorder()
+	if err := r.Render(w, "base", map[string]any{"title": "Change PIN", "theme": "", "menuItems": nil, "errKey": ""}); err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	return w.Body.String()
+}
+
+func TestPluginUpdateChip_HiddenWhileCentreOn(t *testing.T) {
+	for name, c := range map[string]struct {
+		st         plugins.PendingUpdateStatus
+		actionable bool
+	}{
+		"main":               {plugins.PendingUpdateStatus{Count: 3}, true},
+		"joined actionable":  {plugins.PendingUpdateStatus{Count: 3, MainTillURL: "http://192.168.1.136:8080"}, true},
+		"joined not actable": {plugins.PendingUpdateStatus{Count: 3, MainTillURL: "http://192.168.1.136:8080"}, false},
+	} {
+		if body := pluginChipBody(t, c.st, true, c.actionable); strings.Contains(body, "sb-plugin-update") {
+			t.Errorf("%s: chip must be absent while the centre is on", name)
+		}
+	}
+}
+
+func TestPluginUpdateChip_UnchangedWhileCentreOff(t *testing.T) {
+	cases := []struct {
+		name       string
+		st         plugins.PendingUpdateStatus
+		actionable bool
+		href       string
+	}{
+		{"main", plugins.PendingUpdateStatus{Count: 3}, true, `href="/plugins"`},
+		{"joined actionable", plugins.PendingUpdateStatus{Count: 3, MainTillURL: "http://192.168.1.136:8080"}, true, `href="http://192.168.1.136:8080/plugins" target="_blank" rel="noopener" hx-boost="false"`},
+		{"joined not actionable", plugins.PendingUpdateStatus{Count: 3, MainTillURL: "http://192.168.1.136:8080"}, false, `href="/settings#settings-tills-others"`},
+	}
+	for _, c := range cases {
+		body := pluginChipBody(t, c.st, false, c.actionable)
+		want := `<a class="sb-item sb-plugin-update" ` + c.href + ` data-testid="sb-plugin-update">`
+		if !strings.Contains(body, want) {
+			t.Errorf("%s: centre-off chip changed, want %q", c.name, want)
+		}
 	}
 }

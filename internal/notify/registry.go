@@ -35,6 +35,10 @@ const (
 	KindCloudNotice        = "cloud.notice"
 	KindUpdateAvailable    = "update.available"
 	KindUpdateReleaseNotes = "update.release_notes"
+	// KindUpdatePlugins replaces the sb-plugin-update status chip while the
+	// centre is on (ut-docs#7578). update.*, not plugin.*: the latter is for
+	// kinds a plugin raises (ADR-0193).
+	KindUpdatePlugins = "update.plugins"
 )
 
 // ViewPermission is the action every role that may open the centre holds.
@@ -65,6 +69,15 @@ var (
 			Targets:    []string{"settings.about"},
 			Permission: "settings", Dismissible: true, CountsInBadge: true, Supersedes: true,
 			TTL: 30 * 24 * time.Hour,
+		},
+		KindUpdatePlugins: {
+			Name: KindUpdatePlugins, Source: SourceSystem,
+			Severity: SevInfo, MaxSeverity: SevInfo,
+			TitleKey:   "notifications.kind.update_plugins.title",
+			BodyKey:    "notifications.kind.update_plugins.body",
+			Variants:   []string{"install", "from_main"},
+			Targets:    []string{"plugins.updates", "settings.tills_others"},
+			Permission: "plugin_management", Dismissible: true, CountsInBadge: true, Supersedes: true,
 		},
 	}
 )

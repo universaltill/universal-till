@@ -117,7 +117,7 @@ func TestRegistry_EveryKindIsComplete(t *testing.T) {
 	if problems := checkKinds(Kinds(), locale, meta, Targets(), migratedActions(t)); len(problems) > 0 {
 		t.Fatalf("registry problems:\n%s", strings.Join(problems, "\n"))
 	}
-	for _, want := range []string{KindCloudNotice, KindUpdateAvailable, KindUpdateReleaseNotes} {
+	for _, want := range []string{KindCloudNotice, KindUpdateAvailable, KindUpdateReleaseNotes, KindUpdatePlugins} {
 		if _, ok := Lookup(want); !ok {
 			t.Fatalf("batch-1 kind %s is not registered", want)
 		}
@@ -158,6 +158,10 @@ func TestValidate_TargetsAndSeverity(t *testing.T) {
 		{"pin not allowed", Item{Kind: KindUpdateAvailable, Key: "1.0.0", Pinned: true}, false},
 		{"target params without pattern", Item{Kind: KindUpdateAvailable, Key: "1.0.0", TargetParams: map[string]string{"a": "b"}}, false},
 		{"key too long", Item{Kind: KindUpdateAvailable, Key: strings.Repeat("a", 65)}, false},
+		{"plugins default", Item{Kind: KindUpdatePlugins, Key: "p0123456789abcdef", Variant: "install"}, true},
+		{"plugins joined target", Item{Kind: KindUpdatePlugins, Key: "p0123456789abcdef", Variant: "from_main", Target: "settings.tills_others"}, true},
+		{"plugins foreign target", Item{Kind: KindUpdatePlugins, Key: "p0123456789abcdef", Target: "settings.update"}, false},
+		{"plugins bad variant", Item{Kind: KindUpdatePlugins, Key: "p0123456789abcdef", Variant: "nope"}, false},
 	}
 	for _, c := range cases {
 		_, err := Validate(c.it)
@@ -170,6 +174,9 @@ func TestValidate_TargetsAndSeverity(t *testing.T) {
 func TestHref_HostileInputsAreRefused(t *testing.T) {
 	if h, ok := Href("settings.update", nil); !ok || h != "/settings#settings-update" {
 		t.Fatalf("Href(settings.update) = %q,%v, want /settings#settings-update", h, ok)
+	}
+	if h, ok := Href("settings.tills_others", nil); !ok || h != "/settings#settings-tills-others" {
+		t.Fatalf("Href(settings.tills_others) = %q,%v", h, ok)
 	}
 	if h, ok := Href("help.updates", nil); !ok || h != "/help/updates" {
 		t.Fatalf("Href(help.updates) = %q,%v", h, ok)

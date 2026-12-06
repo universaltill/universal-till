@@ -16,6 +16,7 @@ import (
 	"github.com/universaltill/universal-till/internal/memavail"
 	"github.com/universaltill/universal-till/internal/notify"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/plugins"
 	"github.com/universaltill/universal-till/internal/updates"
 )
 
@@ -44,6 +45,13 @@ func initNotifications(ctx context.Context, d *common.Deps) {
 	}
 	setUpdateReconcile(reconcile)
 	updates.SetStatusHook("notifications", func(updates.Status) { runUpdateReconcile() })
+	// ut-docs#7578: the pending-plugin-update row follows every publish that
+	// changes the pending set; a failed check publishes nothing.
+	plugins.SetPendingUpdatesObserver(func(s plugins.PendingUpdateStatus) {
+		c, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		reconcilePluginUpdateNotification(c, d.Notify, s)
+	})
 	reconcileAllNotifications(ctx, d)
 }
 

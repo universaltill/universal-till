@@ -6,7 +6,7 @@ order: 366
 public: true
 summary: "One place on the till for updates and messages. A bell in the left-hand menu shows what is unread. Nothing here ever gets in the way of a sale."
 routes: [/notifications, /notifications/bell, /notifications/strip, /notifications/toast, "/notifications/{id}/row", "/notifications/{id}/detail"]
-keywords: [notifications, bell, inbox, archive, update available, release notes, dismiss, undo, critical, acknowledge]
+keywords: [notifications, bell, inbox, archive, update available, release notes, plugin updates, dismiss, undo, critical, acknowledge]
 ---
 
 # Notifications
@@ -33,8 +33,10 @@ The notification centre is being introduced step by step. Until it is switched o
 
 When a newer version of Universal Till is available, the Inbox shows "Update available" with the version. Its button opens the Update card in Settings; nothing is installed until you choose to. After the till has been updated, a second notification, "Updated to", points to Settings, About for what is new.
 
+When installed plugins have updates waiting, the Inbox shows "Plugin updates available" with how many. On a till that installs plugins itself, its button opens the Plugins page, where you choose what to install. On a till that follows a main till, plugins are installed from the main till; the button opens Settings, which shows which till that is. The notification disappears once nothing is waiting. While the notification centre is on, it replaces the plugin-updates item in the status bar.
+
 ## Who can see them
 
-Managers and admins see the bell and the page. A role sees a notification only if it also holds the permission that notification needs: update notifications need Settings. A cashier does not see the bell or the page unless an admin gives the role the Notifications permission under Users, Permissions. A critical notice from Universal Till still shows a read-only strip that says a manager has been told and selling continues.
+Managers and admins see the bell and the page. A role sees a notification only if it also holds the permission that notification needs: update notifications need Settings, and plugin update notifications need Plugin management. A cashier does not see the bell or the page unless an admin gives the role the Notifications permission under Users, Permissions. A critical notice from Universal Till still shows a read-only strip that says a manager has been told and selling continues.
 
 None of this ever blocks, covers or delays a sale, a payment or a refund. The till keeps working offline.

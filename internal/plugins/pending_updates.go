@@ -1,6 +1,13 @@
 package plugins
 
-import "sync/atomic"
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+)
 
 // CanonicalTypeLanguage is the "language" canonical type (ADR-0002's plugin
 // taxonomy) — the one type StartPluginUpdateScheduler's tick auto-applies
@@ -36,6 +43,51 @@ type PendingUpdateStatus struct {
 	// instead of offering updates the owner can't act on. Empty on a main or
 	// standalone till.
 	MainTillURL string
+	// Key fingerprints the counted set (PendingSetKey): the notification
+	// centre's update.plugins row keeps one row per set (ut-docs#7578). The
+	// status chips never read it.
+	Key string
+}
+
+// PendingSetKey returns a stable key ("p" + 16 hex) for a set of
+// "plugin_id@available_version" strings, independent of their order.
+func PendingSetKey(ids []string) string {
+	sorted := append([]string(nil), ids...)
+	sort.Strings(sorted)
+	sum := sha256.Sum256([]byte(strings.Join(sorted, "\n")))
+	return "p" + hex.EncodeToString(sum[:8])
+}
+
+var (
+	pendingObserverMu sync.Mutex
+	pendingObserver   func(PendingUpdateStatus)
+	pendingPublished  bool
+)
+
+// SetPendingUpdatesObserver registers fn to be called (synchronously) when a
+// publish changes the count, main-till URL or set key, or on the first
+// publish since boot. nil removes it.
+func SetPendingUpdatesObserver(fn func(PendingUpdateStatus)) {
+	pendingObserverMu.Lock()
+	pendingObserver = fn
+	pendingObserverMu.Unlock()
+}
+
+// PendingUpdatesKnown reports whether a check has published since boot; before
+// that the state is unknown and a consumer must not treat it as "nothing
+// pending".
+func PendingUpdatesKnown() bool {
+	pendingObserverMu.Lock()
+	defer pendingObserverMu.Unlock()
+	return pendingPublished
+}
+
+// ResetPendingUpdatesForTest returns the package to its boot state.
+func ResetPendingUpdatesForTest() {
+	pendingObserverMu.Lock()
+	pendingPublished = false
+	pendingObserverMu.Unlock()
+	pendingUpdateState = atomic.Value{}
 }
 
 var pendingUpdateState atomic.Value // PendingUpdateStatus
@@ -66,5 +118,14 @@ func PublishPendingUpdates(s PendingUpdateStatus) {
 	if s.Count == 0 {
 		s.LanguagePending = false
 	}
+	pendingObserverMu.Lock()
+	prev, hadPrev := pendingUpdateState.Load().(PendingUpdateStatus)
+	first := !pendingPublished
 	pendingUpdateState.Store(s)
+	pendingPublished = true
+	fn := pendingObserver
+	pendingObserverMu.Unlock()
+	if fn != nil && (first || !hadPrev || prev.Count != s.Count || prev.MainTillURL != s.MainTillURL || prev.Key != s.Key) {
+		fn(s)
+	}
 }

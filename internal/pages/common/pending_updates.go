@@ -56,11 +56,13 @@ func (d *Deps) RefreshPendingUpdates(ctx context.Context) {
 	}
 
 	pending := 0
+	var pendingIDs []string
 	languagePending := false
 	for _, u := range found {
 		isLanguage := u.CanonicalType == plugins.CanonicalTypeLanguage
 		if isReplica || !isLanguage {
 			pending++
+			pendingIDs = append(pendingIDs, u.PluginID+"@"+u.AvailableVersion)
 			if isLanguage {
 				languagePending = true
 			}
@@ -78,5 +80,6 @@ func (d *Deps) RefreshPendingUpdates(ctx context.Context) {
 		Count:           pending,
 		LanguagePending: languagePending,
 		MainTillURL:     mainTillURL,
+		Key:             plugins.PendingSetKey(pendingIDs),
 	})
 }

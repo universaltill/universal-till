@@ -128,11 +128,13 @@ func pluginUpdateCheckTick(ctx context.Context, d *common.Deps) {
 	}
 
 	pending := 0
+	var pendingIDs []string
 	languagePending := false
 	for _, u := range found {
 		isLanguage := u.CanonicalType == pluginUpdateCanonicalTypeLanguage
 		if isReplica || !isLanguage {
 			pending++
+			pendingIDs = append(pendingIDs, u.PluginID+"@"+u.AvailableVersion)
 			if isLanguage {
 				// A joined till never applies a language-pack update itself
 				// (ut-docs#460) — it waits for the main till, so this is
@@ -145,7 +147,9 @@ func pluginUpdateCheckTick(ctx context.Context, d *common.Deps) {
 		}
 		if _, _, err := pluginApplyUpdateFn(ctx, d, u.PluginID); err != nil {
 			log.Warnf("[PluginUpdateScheduler] auto-update of %s failed: %v", u.PluginID, err)
-			pending++ // surface it rather than silently dropping a failed language-pack update
+			pending++
+			pendingIDs = append(pendingIDs, u.PluginID+"@"+u.AvailableVersion)
+			// surface it rather than silently dropping a failed language-pack update
 			languagePending = true
 			continue
 		}
@@ -154,5 +158,5 @@ func pluginUpdateCheckTick(ctx context.Context, d *common.Deps) {
 	// ut-docs#2783: a joined till publishes the main till's address with
 	// the count, so the status-bar chip says updates come from the main till
 	// (and links there) instead of offering updates it can't install.
-	plugins.PublishPendingUpdates(plugins.PendingUpdateStatus{Count: pending, LanguagePending: languagePending, MainTillURL: mainTillURL})
+	plugins.PublishPendingUpdates(plugins.PendingUpdateStatus{Count: pending, LanguagePending: languagePending, MainTillURL: mainTillURL, Key: plugins.PendingSetKey(pendingIDs)})
 }
