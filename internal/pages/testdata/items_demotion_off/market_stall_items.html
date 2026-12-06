@@ -4380,12 +4380,15 @@
         
         
         function waitForRestart() {
+          
+          
+          if (window.__utUpdateWait) { clearInterval(window.__utUpdateWait); window.__utUpdateWait = null; }
           setBusy(true);
           btn.textContent = T.restarting;
           btn.removeAttribute('title');
           say(T.restarting);
           var tries = 0, pending = false;
-          var iv = setInterval(function () {
+          var iv = window.__utUpdateWait = setInterval(function () {
             tries++;
             fetch('/api/update/status', { cache: 'no-store' }).then(function (r) {
               if (r.redirected || (r.status >= 400 && r.status < 500)) {
