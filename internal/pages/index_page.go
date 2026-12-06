@@ -278,7 +278,7 @@ func registerIndex(mux *http.ServeMux, d *common.Deps) {
 			// ut-docs#3079: the phone-width Stock button leads to the
 			// stock_management-gated /inventory — a cashier (sale-only)
 			// doesn't get it, same as the rail's Stock entry.
-			"canManageStock": canPerform(d, r, "stock_management"),
+			"canManageStock": canPerform(d, r, "stock_management") && !railIconHidden(d, "/inventory"),
 			// ut-docs#3710: start the guided tour (web/ui/partials/tour.html)
 			// — a signed-in operator who hasn't finished it, or ?tour=1.
 			"tourStart": tourShouldStart(r.Context(), d, r),
@@ -371,4 +371,16 @@ var saleGridFirstPaint = func(d *common.Deps, w http.ResponseWriter, r *http.Req
 		return ""
 	}
 	return template.HTML(body) //nolint:gosec // our own html/template output (buttons.html), already escaped
+}
+
+// railIconHidden reports whether the shop-type template (or a layout plugin)
+// hides the left-rail icon for key and the shop has not restored it. The phone
+// fallback link for the same destination follows it (ut-docs#7941).
+func railIconHidden(d *common.Deps, key string) bool {
+	for _, a := range d.RailAmendmentsSnapshot() {
+		if a.Key == key && a.Hide {
+			return true
+		}
+	}
+	return false
 }

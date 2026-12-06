@@ -344,6 +344,10 @@ type SaleLineInput struct {
 	// an ordinary line. Stored on the sale line and echoed on sale.completed.
 	PluginRef   string
 	PluginRefBy string
+	// StaffID / StaffName (ut-docs#7941): who did this line, id plus a name
+	// snapshot. Stored on the sale line; a refund line copies them.
+	StaffID   string
+	StaffName string
 }
 
 // json tags (independent review, ut-docs#543): PaymentInput is never
@@ -1317,6 +1321,8 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 					RefundOfLineID: l.RefundOfLineID,
 					PluginRef:      l.PluginRef,
 					PluginRefBy:    l.PluginRefBy,
+					StaffID:        l.StaffID,
+					StaffName:      l.StaffName,
 				})
 
 				for _, m := range l.Modifiers {

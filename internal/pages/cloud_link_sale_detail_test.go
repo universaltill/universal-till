@@ -35,6 +35,7 @@ var (
 		"Name": "name", "SKU": "sku", "ItemID": "item_id", "VariantID": "variant_id", "Qty": "qty",
 		"UnitPrice": "unit_price_minor", "LineDiscount": "line_discount_minor", "TaxRateBP": "tax_rate_bp",
 		"TaxAmount": "tax_minor", "LineTotal": "line_total_minor", "Modifiers": "modifiers", "OrderType": "order_type",
+		"StaffID": "staff_id", "StaffName": "staff_name", // ut-docs#7941, ADR-0249: owner order, so the assistant can report by staff
 	}
 	saleDetailLineNever      = []string{"ID", "PluginRef", "PluginRefBy"} // PluginRef*: never reaches the cloud; held-sale payloads carry it across LAN tills (ut-docs#7206)
 	saleDetailPaymentAllowed = map[string]string{

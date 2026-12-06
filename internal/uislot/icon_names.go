@@ -35,7 +35,7 @@ var knownIconNames = map[string]bool{
 	"clipboard-list": true, "recycle": true, "shopping-cart": true,
 	"trash-2": true, "plus": true, "pencil": true, "x": true, "search": true,
 	"chevron-up": true, "chevron-down": true, "check": true, "camera": true,
-	"arrow-up": true, "sparkles": true, "upload": true, "download": true,
+	"arrow-up": true, "sparkles": true, "contact": true, "upload": true, "download": true,
 	"landmark": true, "scan-barcode": true, "log-out": true, "filter": true,
 	"arrow-left": true, "chevron-left": true, "chevron-right": true, "maximize": true, "image": true,
 	"pause": true, "keyboard": true, // ut-docs#2702 compact tender row

@@ -348,15 +348,6 @@
   </div>
 </div>
 {{ end }}
-{{ if .canTills }}
-<div class="card" id="settings-tills-readers">
-  <h2>{{ T "tills.tab.readers" }}</h2>
-  <p class="muted" data-tills-live role="status" aria-live="polite" data-failed="{{ T "tills.tree.old.remove_failed" }}"></p>
-  <div id="tills-readers-body" class="tills-lazy" data-tills-body hx-get="/ui/tills/section/readers" hx-trigger="ut:load-section" hx-swap="innerHTML">
-    <p class="muted">{{ T "tills.tree.checking" }}</p>
-  </div>
-</div>
-{{ end }}
 {{/* ADR-0200 (ut-docs#6559): Settings > Privacy. The registration notice
      (checkin-notice-v3, ADR-0238) tells a shop to "switch off
      "Send usage facts"" in Settings > Privacy, so this card and that switch
@@ -1126,6 +1117,15 @@
      manager, so most tills show nothing. Outside the set-lock fieldset: Retry
      and Resolve are payment actions, not shop-wide setting writes. */}}
 <div id="pay-attention" hx-get="/ui/settings/payment-attention" hx-trigger="load" hx-swap="innerHTML"></div>
+{{ if .canTills }}
+<div class="card" id="settings-tills-readers">
+  <h2>{{ T "tills.tab.readers" }}</h2>
+  <p class="muted" data-tills-live role="status" aria-live="polite" data-failed="{{ T "tills.tree.old.remove_failed" }}"></p>
+  <div id="tills-readers-body" class="tills-lazy" data-tills-body hx-get="/ui/tills/section/readers" hx-trigger="ut:load-section" hx-swap="innerHTML">
+    <p class="muted">{{ T "tills.tree.checking" }}</p>
+  </div>
+</div>
+{{ end }}
 <!-- ut-docs#1817: the short customer-facing order number scheme -- a sale
      keeps its permanent receipt_no unchanged (refunds/reports/fiscal
      record); this only picks how the SEPARATE, additional display number
@@ -2464,6 +2464,14 @@
 })();
 </script>
 {{ end }}
+<!-- ut-docs#7941: the receipt designer (header, footer, logo, item codes, staff
+     names, barcode) listed under Receipts & printers; manager-only like the
+     link it replaces in the printer card. -->
+<div class="card" id="settings-receipt-designer">
+  <h2>{{ T "settings.receipt_designer.title" }}</h2>
+  <p class="muted">{{ T "settings.receipt_designer.help" }}</p>
+  {{ if .isManager }}<p class="set-row"><a class="btn" href="/receipt-designer" data-testid="receipt-designer-link">{{ T "settings.receipt_designer.open" }}</a></p>{{ else }}<p class="muted">{{ T "settings.receipt_designer.manager_only" }}</p>{{ end }}
+</div>
 <!-- ut-docs#866: invoice seller identity is elevation-wired — the card
      renders for every session (server-side checkOrElevate is the real
      gate). -->

@@ -468,10 +468,11 @@ VALUES (?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?,?)`,
 	for _, l := range s.Lines {
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO mirror_sale_lines (id, sale_id, line_no, item_id, variant_id, name_snapshot, sku_snapshot, barcode_snapshot,
-  quantity, unit_price, line_discount, tax_rate_bp, tax_amount, total_before_tax, total_after_tax, order_type, refund_of_line_id)
-VALUES (?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?,?)`,
+  quantity, unit_price, line_discount, tax_rate_bp, tax_amount, total_before_tax, total_after_tax, order_type, refund_of_line_id,
+  staff_id, staff_name)
+VALUES (?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?,?, ?,?)`,
 			l.ID, s.ID, l.LineNo, l.ItemID, l.VariantID, l.NameSnapshot, l.SKUSnapshot, l.BarcodeSnapshot,
-			l.Quantity, l.UnitPrice, l.LineDiscount, l.TaxRateBP, l.TaxAmount, l.TotalBeforeTax, l.TotalAfterTax, l.OrderType, l.RefundOfLineID); err != nil {
+			l.Quantity, l.UnitPrice, l.LineDiscount, l.TaxRateBP, l.TaxAmount, l.TotalBeforeTax, l.TotalAfterTax, l.OrderType, l.RefundOfLineID, l.StaffID, l.StaffName); err != nil {
 			return false, fmt.Errorf("mirror sale %s: line %s: %w", s.ID, l.ID, err)
 		}
 		for _, m := range l.Modifiers {
@@ -699,9 +700,11 @@ SELECT id, receipt_no, display_no, status, sale_type, tender_type, order_type, o
   local_date, voided_local_date
 FROM mirror_sales WHERE id = ?`,
 	`INSERT INTO sale_lines (id, sale_id, line_no, item_id, variant_id, name_snapshot, sku_snapshot, barcode_snapshot,
-  quantity, unit_price, line_discount, tax_rate_bp, tax_amount, total_before_tax, total_after_tax, order_type, refund_of_line_id)
+  quantity, unit_price, line_discount, tax_rate_bp, tax_amount, total_before_tax, total_after_tax, order_type, refund_of_line_id,
+  staff_id, staff_name)
 SELECT id, sale_id, line_no, item_id, variant_id, name_snapshot, sku_snapshot, barcode_snapshot,
-  quantity, unit_price, line_discount, tax_rate_bp, tax_amount, total_before_tax, total_after_tax, order_type, refund_of_line_id
+  quantity, unit_price, line_discount, tax_rate_bp, tax_amount, total_before_tax, total_after_tax, order_type, refund_of_line_id,
+  staff_id, staff_name
 FROM mirror_sale_lines WHERE sale_id = ? ORDER BY line_no`,
 	`INSERT INTO sale_line_modifiers (id, sale_line_id, group_id, option_id, group_name_snapshot, option_name_snapshot, price_delta_minor)
 SELECT m.id, m.sale_line_id, m.group_id, m.option_id, m.group_name_snapshot, m.option_name_snapshot, m.price_delta_minor

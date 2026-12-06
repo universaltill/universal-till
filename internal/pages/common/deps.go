@@ -657,7 +657,7 @@ func (d *Deps) rebuildLayoutLocked(ctx context.Context) {
 	t := d.templateAmends
 	d.MenuAmendments = withTemplate(t[uislot.MenuSlot], BuildMenuAmendments(d.Pm, restored), restored)
 	d.ItemsAmendments = withTemplate(t[uislot.ItemsSlot], BuildItemsAmendments(d.Pm), nil)
-	d.RailAmendments = withTemplate(t[uislot.RailSlot], BuildRailAmendments(d.Pm), nil)
+	d.RailAmendments = withTemplate(t[uislot.RailSlot], BuildRailAmendments(d.Pm), RailRestored(restored))
 	d.SettingsAmendments = withTemplate(t[uislot.SettingsSlot], BuildSettingsAmendments(d.Pm), nil)
 }
 
@@ -670,6 +670,7 @@ func (d *Deps) ReloadMenuAmendments(ctx context.Context) {
 	defer d.PluginMu.Unlock()
 	restored := RestoredMenuKeys(ctx, d.Settings)
 	d.MenuAmendments = withTemplate(d.templateAmends[uislot.MenuSlot], BuildMenuAmendments(d.Pm, restored), restored)
+	d.RailAmendments = withTemplate(d.templateAmends[uislot.RailSlot], BuildRailAmendments(d.Pm), RailRestored(restored))
 }
 
 // MenuAmendmentsSnapshot returns the Menu-slot amendments in force under

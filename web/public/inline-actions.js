@@ -368,7 +368,14 @@
         if (!trapped && prev && prev !== document.body && prev.focus) prev.focus();
       }
     },
-    'close': function (ctx, id) { closeDialog(byId(id)); },
+    // A response that put a NEW popup into this dialog (the "who did it?" ask
+    // after the options picker's Add, ut-docs#7941) says so with
+    // X-UT-Keep-Dialog: <id>; the request's own close-on-success must not shut it.
+    'close': function (ctx, id) {
+      var xhr = ctx && ctx.detail && ctx.detail.xhr;
+      if (xhr && xhr.getResponseHeader && xhr.getResponseHeader('X-UT-Keep-Dialog') === id) return;
+      closeDialog(byId(id));
+    },
     // Close (self-order kiosk). Dropping the markup is the dialog's own
     // data-ut-clear-on-close, done by ut-motion.js AFTER the closing shrink
     // (ut-docs#2972): emptying it here handed the shrink a blank element.

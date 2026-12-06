@@ -5760,6 +5760,9 @@ type SaleLineRow struct {
 	// plugin attached from the sell-screen overlay and that plugin's id;
 	// both "" for an ordinary line (stored NULL).
 	PluginRef, PluginRefBy string
+	// StaffID / StaffName (ut-docs#7941): who did this line (id + name
+	// snapshot); both "" = nobody picked (stored NULL).
+	StaffID, StaffName string
 }
 
 // InsertSaleLinesBatch writes many sale_lines rows via chunked multi-row
@@ -5768,7 +5771,7 @@ func (r *POSRepo) InsertSaleLinesBatch(ctx context.Context, tx *sql.Tx, rows []S
 	if len(rows) == 0 {
 		return nil
 	}
-	const cols = 19
+	const cols = 21
 	exec := r.exec(tx)
 	chunk := batchChunkSize(cols)
 	for start := 0; start < len(rows); start += chunk {
@@ -5780,14 +5783,15 @@ func (r *POSRepo) InsertSaleLinesBatch(ctx context.Context, tx *sql.Tx, rows []S
 		placeholders := make([]string, 0, len(part))
 		args := make([]any, 0, len(part)*cols)
 		for _, row := range part {
-			placeholders = append(placeholders, "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+			placeholders = append(placeholders, "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
 			args = append(args, row.ID, row.SaleID, row.LineNo, nullIfEmpty(row.ItemID), nullIfEmpty(row.VariantID),
 				row.Name, row.SKU, row.Barcode, row.Qty, row.UnitPrice, row.LineDiscount,
 				row.TaxRateBP, row.TaxAmount, row.TotalBeforeTax, row.TotalAfterTax, row.OrderType,
-				nullIfEmpty(row.RefundOfLineID), nullIfEmpty(row.PluginRef), nullIfEmpty(row.PluginRefBy))
+				nullIfEmpty(row.RefundOfLineID), nullIfEmpty(row.PluginRef), nullIfEmpty(row.PluginRefBy),
+				nullIfEmpty(row.StaffID), nullIfEmpty(row.StaffName))
 		}
 		if _, err := exec.ExecContext(ctx, `
-INSERT INTO sale_lines (id, sale_id, line_no, item_id, variant_id, name_snapshot, sku_snapshot, barcode_snapshot, quantity, unit_price, line_discount, tax_rate_bp, tax_amount, total_before_tax, total_after_tax, order_type, refund_of_line_id, plugin_ref, plugin_ref_by)
+INSERT INTO sale_lines (id, sale_id, line_no, item_id, variant_id, name_snapshot, sku_snapshot, barcode_snapshot, quantity, unit_price, line_discount, tax_rate_bp, tax_amount, total_before_tax, total_after_tax, order_type, refund_of_line_id, plugin_ref, plugin_ref_by, staff_id, staff_name)
 VALUES `+strings.Join(placeholders, ", "), args...); err != nil {
 			return fmt.Errorf("insert sale lines batch: %w", err)
 		}
@@ -8227,6 +8231,12 @@ type SaleDetailLine struct {
 	// completes the sale only.
 	PluginRef   string `json:"-"`
 	PluginRefBy string `json:"-"`
+	// StaffID / StaffName (ut-docs#7941): who did this line. Unlike the
+	// plugin ref this IS shop data every till shows (receipt, refund, the
+	// replica's copy), so it travels; omitempty keeps a payload for a
+	// staffless line byte-identical to the old wire.
+	StaffID   string `json:"staff_id,omitempty"`
+	StaffName string `json:"staff_name,omitempty"`
 }
 
 type SaleDetailPayment struct {
@@ -8334,7 +8344,8 @@ WHERE s.receipt_no = ?`, receiptNo).Scan(
 SELECT id, name_snapshot, COALESCE(sku_snapshot, ''), COALESCE(item_id, ''),
        COALESCE(variant_id, ''), COALESCE(tax_rate_bp, 0), quantity, unit_price,
        line_discount, tax_amount, total_after_tax, COALESCE(order_type, ''),
-       COALESCE(plugin_ref, ''), COALESCE(plugin_ref_by, '')
+       COALESCE(plugin_ref, ''), COALESCE(plugin_ref_by, ''),
+       COALESCE(staff_id, ''), COALESCE(staff_name, '')
 FROM sale_lines WHERE sale_id = ? ORDER BY line_no`, d.ID)
 	if err != nil {
 		return SaleDetail{}, false, fmt.Errorf("get sale lines: %w", err)
@@ -8343,7 +8354,7 @@ FROM sale_lines WHERE sale_id = ? ORDER BY line_no`, d.ID)
 	for lineRows.Next() {
 		var id string
 		var l SaleDetailLine
-		if err := lineRows.Scan(&id, &l.Name, &l.SKU, &l.ItemID, &l.VariantID, &l.TaxRateBP, &l.Qty, &l.UnitPrice, &l.LineDiscount, &l.TaxAmount, &l.LineTotal, &l.OrderType, &l.PluginRef, &l.PluginRefBy); err != nil {
+		if err := lineRows.Scan(&id, &l.Name, &l.SKU, &l.ItemID, &l.VariantID, &l.TaxRateBP, &l.Qty, &l.UnitPrice, &l.LineDiscount, &l.TaxAmount, &l.LineTotal, &l.OrderType, &l.PluginRef, &l.PluginRefBy, &l.StaffID, &l.StaffName); err != nil {
 			lineRows.Close()
 			return SaleDetail{}, false, fmt.Errorf("scan sale line: %w", err)
 		}

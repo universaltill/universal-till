@@ -852,3 +852,20 @@ func InitCurrencyFromState(st RuntimeState) {
 	httpx.InitCurrency(st.Currency)
 	httpx.InitCurrencyDisplay(st.CurrencyDisplay)
 }
+
+// RailRestoredPrefix marks a rail icon's key in the restored-keys setting, so
+// restoring Order status on the rail does not also restore the Menu tile of the
+// same path (ADR-0088 amendment, ut-docs#7941).
+const RailRestoredPrefix = "rail:"
+
+// RailRestored is the restored rail keys (prefix stripped) out of the shared
+// restored-keys set.
+func RailRestored(restored map[string]bool) map[string]bool {
+	out := map[string]bool{}
+	for k, on := range restored {
+		if on && strings.HasPrefix(k, RailRestoredPrefix) {
+			out[strings.TrimPrefix(k, RailRestoredPrefix)] = true
+		}
+	}
+	return out
+}

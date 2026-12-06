@@ -477,6 +477,8 @@ func registerMenu(mux *http.ServeMux, d *common.Deps) {
 			// ADR-0190: a manager sees one quiet line when the shop-type
 			// template tucks tiles away, with the way to restore them.
 			"templateTucked": menuTemplateTucked(d, r),
+			// ut-docs#7941: bottle-deposit payouts have no place in a barber / salon / service shop.
+			"showPfand": menuShowsPfand(d, r),
 			// S7: the 7 day "shop type changed" undo strip (manager, main till).
 			"shopTypeBanner": shopTypeUndoBannerFor(d, r, locale),
 			"backToSaleURL":  saleScreenReturnURL(mode),
@@ -504,4 +506,11 @@ func menuTemplateTucked(d *common.Deps, r *http.Request) bool {
 		}
 	}
 	return false
+}
+
+// menuShowsPfand reports whether the Menu shows the Deposit refund tile: every
+// shop type except service (barber, salon), which never takes bottle deposits.
+func menuShowsPfand(d *common.Deps, r *http.Request) bool {
+	t, _, _ := d.Settings.Get(r.Context(), "shop.type")
+	return strings.TrimSpace(t) != "service"
 }

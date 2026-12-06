@@ -76,8 +76,10 @@ func TestFitSaleDetailTrimsLinesToTheFrameBudget(t *testing.T) {
 	more := got
 	more.Lines = d.Lines[:len(got.Lines)+1]
 	more.LinesOmitted = got.LinesOmitted - 1
-	if frameLen(t, more) <= maxSaleDetailFrame {
-		t.Fatalf("kept %d lines but %d still fit", len(got.Lines), len(more.Lines))
+	// Measured the way fitSaleDetail measures (the id allowance over-counts
+	// on purpose), so a line's size changing never opens a gap between them.
+	if n, err := saleDetailFrameLen(more); err != nil || n <= maxSaleDetailFrame {
+		t.Fatalf("kept %d lines but %d still fit (%d bytes, err %v)", len(got.Lines), len(more.Lines), n, err)
 	}
 	if len(got.Payments) != 2 || got.TotalMinor != 1200 || got.CashierName != "Sam" {
 		t.Fatalf("header/payments changed by the trim: %+v", got)

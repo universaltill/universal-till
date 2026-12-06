@@ -1484,6 +1484,7 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 		if hasTags && !saveFormTags(w, r, itemID, tags) {
 			return
 		}
+		saveItemAskStaff(r, d, itemID)
 		// Auto-fill flow: attach the looked-up barcode so the new item is
 		// instantly scannable, and save the source image as the tile thumb.
 		if code := strings.TrimSpace(r.Form.Get("barcode")); code != "" {
@@ -1571,6 +1572,7 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 		if hasTags && !saveFormTags(w, r, itemInput.ID, tags) {
 			return
 		}
+		saveItemAskStaff(r, d, itemInput.ID)
 		writeRowOOB(w, r, itemInput.ID, !wasActive)
 	})
 
@@ -3491,4 +3493,27 @@ func addBtnNeutral(locale string) bool {
 	_, hasNeutral := httpx.TExact(locale, "catalog.add_btn")
 	_, hasLegacy := httpx.TExact(locale, "catalog.add_item_btn")
 	return useNeutralAddBtn(hasNeutral, hasLegacy)
+}
+
+// saveItemAskStaff stores the item form's "ask who did it" choice (ut-docs#7941):
+// "" follows the shop setting, "1" always asks, "0" never asks. A form that does
+// not carry the field (an older client, another caller) leaves the stored value
+// alone. A failed write is logged, never fails the item save.
+func saveItemAskStaff(r *http.Request, d *common.Deps, itemID string) {
+	vals, ok := r.Form["askStaff"]
+	if !ok || len(vals) == 0 || itemID == "" {
+		return
+	}
+	var v *bool
+	switch strings.TrimSpace(vals[0]) {
+	case "1":
+		t := true
+		v = &t
+	case "0":
+		f := false
+		v = &f
+	}
+	if err := data.NewStaffRepo(d.Db).SetItemAskStaff(r.Context(), itemID, v); err != nil {
+		log.Printf("[catalog] ask_staff for item %s not saved: %v", itemID, err)
+	}
 }

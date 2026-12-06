@@ -37,6 +37,9 @@ type refundLineView struct {
 	UnitPrice int64
 	Sold      float64
 	Remaining float64
+	// Prefill is the quantity the box starts with: Remaining, or 0 on the
+	// other lines when the sale page sent ?line=N ("Refund this line").
+	Prefill float64
 	// OrderType (ut-docs#1181, ADR-0073): the line's own mode, so two rows
 	// of the same product at the same price but different modes/tax rates
 	// are distinguishable on the refund screen.
@@ -98,7 +101,7 @@ func refundableLines(detail data.SaleDetail, returned map[string]float64, return
 		}
 		out = append(out, refundLineView{
 			Index: i, Name: l.Name, SKU: l.SKU, UnitPrice: l.UnitPrice,
-			Sold: l.Qty, Remaining: remaining, OrderType: l.OrderType,
+			Sold: l.Qty, Remaining: remaining, Prefill: remaining, OrderType: l.OrderType,
 		})
 		// Multiple original lines sharing a key split the same remaining
 		// pool; charge this line's view against it so the page never
@@ -453,6 +456,11 @@ func refundLinesFromForm(detail data.SaleDetail, guard refundGuardState, locatio
 			// answer "how much has THIS line already given back" on a
 			// future request, instead of only the shared key pool.
 			RefundOfLineID: l.ID,
+			// ut-docs#7941: the return line keeps who did the original
+			// line, so whatever reads the staff on lines (a plugin's log, a
+			// per-staff report) can take back exactly that person's line.
+			StaffID:   l.StaffID,
+			StaffName: l.StaffName,
 		})
 		refundGross += int64(float64(l.UnitPrice) * qty)
 		// Same true-net basis as origNetWeight above, this time over just
@@ -714,7 +722,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			"theme":     d.ResolvedTheme(r),
 			"menuItems": d.MenuSnapshot(),
 			"Sale":      detail,
-			"Lines":     refundableLines(detail, returned, returnedByLine),
+			"Lines":     refundLinesForQuery(r, refundableLines(detail, returned, returnedByLine)),
 			// ut-docs#7846: exact-match whitelist; any other value is ignored.
 			"Notice":               refundNoticeFromQuery(r),
 			"Methods":              methods,
@@ -1885,4 +1893,21 @@ func refundNoticeFromQuery(r *http.Request) string {
 		return "already_refunded"
 	}
 	return ""
+}
+
+// refundLinesForQuery narrows the starting quantities to one line when the
+// sale page's "Refund this line" button sent ?line=N: that line keeps its full
+// remaining quantity, every other line starts at 0. A missing or bad value
+// changes nothing (every line starts at its remaining quantity).
+func refundLinesForQuery(r *http.Request, lines []refundLineView) []refundLineView {
+	n, err := strconv.Atoi(r.URL.Query().Get("line"))
+	if err != nil || n < 0 || n >= len(lines) {
+		return lines
+	}
+	for i := range lines {
+		if i != n {
+			lines[i].Prefill = 0
+		}
+	}
+	return lines
 }

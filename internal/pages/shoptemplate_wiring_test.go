@@ -70,8 +70,10 @@ func TestNoTemplateHidesProtectedKey(t *testing.T) {
 				if uislot.IsProtectedMenuKey(a.Key) || uislot.IsProtectedRailKey(a.Key) || uislot.IsProtectedSettingsKey(a.Key) || uislot.FixedClassFor(slot, a.Key) {
 					t.Errorf("%s template hides protected %s key %q", st, slot, a.Key)
 				}
-				if slot != uislot.MenuSlot {
-					t.Errorf("%s template hides a %s row %q; only Menu tiles may be hidden", st, slot, a.Key)
+				// ADR-0088 (amended, ut-docs#7941): a template may also hide
+				// left-rail icons other than the fixed Sell and Menu ones.
+				if slot != uislot.MenuSlot && slot != uislot.RailSlot {
+					t.Errorf("%s template hides a %s row %q; only Menu tiles and Rail icons may be hidden", st, slot, a.Key)
 				}
 			}
 		}
