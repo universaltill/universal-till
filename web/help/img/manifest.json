@@ -504,7 +504,7 @@
       "sha256": "d0da3fd569b7b60ccbeac49fd01f9da70b1cdcd481008aab0b3ec66aadd03962"
     },
     "internal/pages/demo_mode.go": {
-      "sha256": "bd48523c2702bedbaea95172d746d354e937b024717f0ccb63c3c118743a2ba0"
+      "sha256": "98ee68f25d26724dcdeddc05fa964a1984552b4d46169565cb8e09aa25fb585d"
     },
     "internal/pages/designer_page.go": {
       "sha256": "3275d2a44c5109d9991216de00ecf8f9a28b99482bb6c8ab756183f90e834b2a"
@@ -624,7 +624,7 @@
       "sha256": "520c37df37023136971efa787a59e719983b21c491e27f7179afb3718936f9e8"
     },
     "internal/pages/init.go": {
-      "sha256": "133df9844f7e1a0ace38a589ec145e84337f1872d9ffb39d78b7d45f0643e3c2"
+      "sha256": "594acb5515924ddcff616a35815278ea00e15295c52753045f0aae64dfed3058"
     },
     "internal/pages/init_kiosk_detect.go": {
       "sha256": "be34af4a3ef986ee2d40915215e6464fe96d47e79f42382fa718ada07c4eed68"
@@ -970,6 +970,9 @@
     },
     "internal/pages/till_startup_info.go": {
       "sha256": "d3b5e1e97c1bbcf427923978e7b3d821f4b814ca9c14113ea8e5bd7a128d044a"
+    },
+    "internal/pages/tills_roster.go": {
+      "sha256": "7237bed9f3219c5c7c5f3cfb905100f479bc9abea3e8914c70575e5fa2def134"
     },
     "internal/pages/translations_page.go": {
       "sha256": "f8ff7b166a7f64be4d0bc12a117ba180b79a8072b6240d53a9aedda582e4668c"
@@ -1733,9 +1736,6 @@
     "web/public/till-confirm.js": {
       "sha256": "d424d67894d2bfdcd3b8b2b8db373793574641f787309ac76e263cd0eb76f973"
     },
-    "web/public/tills-live.js": {
-      "sha256": "02c956614d2be4e648a0f026f38e445569b12f8991ae569b076f804e7263f1b3"
-    },
     "web/public/tills-tree.js": {
       "sha256": "51d4ecb84c2c21d38a43c6f70201de67506498523105a74a6c388e346e022e6c"
     },
@@ -2004,7 +2004,7 @@
       "sha256": "201f47fb9135eb173ce6aee03e1d7e3ca13283cacc471b926c0a24a2a6db3575"
     },
     "web/ui/pages/settings.html": {
-      "sha256": "4a6d45f4af7a15dcec405f5ad30e9e0720010014b2690e5992d64e3ae1a7c3d9"
+      "sha256": "ef5a94dba2ca07e1d78bc72efa21ac900cb629d1734fe437761db48787f40c5b"
     },
     "web/ui/pages/setup.html": {
       "sha256": "981216927739e53744592d426c9168c4b6affddd42bec587846631c5a1f6b910"
@@ -2472,7 +2472,7 @@
       "sha256": "c3f7c1f3a689c1214c44f8d7226f0d77fea6546736bf90d62703dda5cca03daa"
     },
     "web/ui/partials/tills_roster.html": {
-      "sha256": "0b8166e678038d96a90f509e05c3cd1514f1e34673a035284c25c593ed5ea9c5"
+      "sha256": "55b2e0a1f10593ef7a3bbf80e8490508305dd890b67d136b2c2331c5d6c37e37"
     },
     "web/ui/partials/tills_sales_mirror.html": {
       "sha256": "d157c79e5ddf66d7c8c0b7171c0914f6b358df390dca7a7d8628538d99655101"

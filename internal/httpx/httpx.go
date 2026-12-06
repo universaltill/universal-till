@@ -1609,8 +1609,8 @@ var renderFiles = []string{
 	// own htmx poll response AND settings.html's page render both need this
 	// exact markup, so it's a partial riding along here too.
 	"ui/partials/window_mode_status.html",
-	// ut-docs#2742: same reasoning — GET /ui/tills/roster's 10 s poll and
-	// the Other tills section's own render both need this exact roster markup.
+	// ut-docs#2742: the Other tills section renders this roster markup
+	// (GET /ui/tills/section/others, which tills-tree.js also polls).
 	"ui/partials/tills_roster.html",
 	"ui/partials/tills_network_key.html",
 	"ui/partials/tills_tab_add.html",
