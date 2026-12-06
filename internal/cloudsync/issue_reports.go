@@ -12,10 +12,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/actiontrail"
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/enroll"
@@ -391,12 +393,14 @@ func uploadIssueReport(ctx context.Context, cfg *config.Config, b issuereport.Bu
 	}
 	// Redacted on the way out (ut-docs#3145): a bundle saved by an older
 	// till, whose Problems ring held raw lines, may still be pending.
-	for _, p := range b.Meta.Logs {
+	// Warn/error lines and the action trail (ut-docs#7792) ride the same
+	// repeated `logs` field, merged by time, oldest first.
+	for _, line := range mergedLogLines(b.Meta.Logs, b.Meta.ActionTrail) {
 		fw, err := w.CreateFormField("logs")
 		if err != nil {
 			return err
 		}
-		if _, err := fw.Write([]byte(p.At.Format("2006-01-02T15:04:05Z07:00") + "\t" + p.Level + "\t" + logging.Redact(p.Msg))); err != nil {
+		if _, err := fw.Write([]byte(line)); err != nil {
 			return err
 		}
 	}
@@ -475,4 +479,31 @@ func attachFile(w *multipart.Writer, field, filename, path string) error {
 	}
 	_, err = fw.Write(data)
 	return err
+}
+
+// mergedLogLines turns a bundle's warn/error logs (newest first, as
+// logging.Recent returns them) and its action trail (oldest first) into the
+// `logs` wire lines "RFC3339<TAB>level<TAB>msg", merged by time oldest first.
+// Ties keep capture order (logs, then trail). Every message is redacted; trail
+// lines carry level "action".
+func mergedLogLines(logs []logging.Problem, trail []actiontrail.Entry) []string {
+	type row struct {
+		at   time.Time
+		line string
+	}
+	const layout = "2006-01-02T15:04:05Z07:00"
+	rows := make([]row, 0, len(logs)+len(trail))
+	for i := len(logs) - 1; i >= 0; i-- {
+		p := logs[i]
+		rows = append(rows, row{p.At, p.At.Format(layout) + "\t" + p.Level + "\t" + logging.Redact(p.Msg)})
+	}
+	for _, e := range trail {
+		rows = append(rows, row{e.At, e.At.Format(layout) + "\taction\t" + logging.Redact(e.Line())})
+	}
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].at.Before(rows[j].at) })
+	out := make([]string, len(rows))
+	for i, r := range rows {
+		out[i] = r.line
+	}
+	return out
 }

@@ -453,6 +453,14 @@ var backgroundPollPaths = map[string]bool{
 
 func backgroundPoll(path string) bool { return backgroundPollPaths[path] }
 
+// IsBackgroundRequest reports whether r is a timer-driven poll or stream that
+// must not count as operator input. It is the one classifier behind the
+// session touch above and the bug report action trail (ut-docs#7792).
+func IsBackgroundRequest(r *http.Request) bool {
+	p := r.URL.Path
+	return backgroundPoll(p) || pluginJobPoll(r) || cardReaderRefreshPoll(r) || tillsSectionPoll(r) || displayBoardPoll(p) || sseStream(p)
+}
+
 // pluginJobPoll reports whether r is a plugin job's poll (ADR-0121 §8,
 // ut-docs#3908): a GET/HEAD of a plugin page route carrying _job, sent by
 // core's poll component about every second. Its path is the plugin's own
@@ -674,8 +682,7 @@ func Middleware(next http.Handler, svc *Service) http.Handler {
 			return
 		}
 		if c, err := r.Cookie(CookieName); err == nil {
-			p := r.URL.Path
-			touch := !backgroundPoll(p) && !pluginJobPoll(r) && !cardReaderRefreshPoll(r) && !tillsSectionPoll(r) && !displayBoardPoll(p) && !sseStream(p)
+			touch := !IsBackgroundRequest(r)
 			if u, ok := svc.ResolveFor(r.Context(), c.Value, touch, displayBoardRequest(r)); ok {
 				// ut-docs#3935: a request-scoped permission snapshot, so
 				// the ~10 Can checks a page render makes read the
