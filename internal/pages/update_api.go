@@ -732,10 +732,10 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 			updateApplyWG.Add(1)
 		}
 		go func() {
+			defer logging.RecoverAndLog("pages.updateApply")
 			if updateApplyWG != nil {
 				defer updateApplyWG.Done()
 			}
-			defer logging.RecoverAndLog("pages.updateApply")
 			if err := run(); err != nil && !updateApplyAlreadyCurrent(err) {
 				logUpdateApplyError(updateApplyErrorStatus(err), "update_apply", err)
 			}
