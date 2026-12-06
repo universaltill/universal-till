@@ -79,6 +79,9 @@ func exempt(path string) bool {
 		// syncTill-authed and pinned-TLS-only in the handler.
 		"/api/sync/closes",
 		"/api/sync/stock", "/api/sync/plugins", "/api/sync/assets", "/api/sync/assets/file",
+		// ut-docs#7579: the main till's cloud notice rows for a satellite,
+		// syncTill-authed in the handler.
+		"/api/sync/notices",
 		// ut-docs#2566: uploaded category photos, the categories scope of
 		// the same bearer-authed asset surface (sync_assets.go).
 		"/api/sync/assets/categories", "/api/sync/assets/categories/file",

@@ -135,7 +135,7 @@
       "tr": "9a722300e0306185dd96169c801d5d674e2fe5941139781f1467b136574e38e5"
     },
     "multitill": {
-      "en": "7c1bb8bf1f30ee1dda4ae3b810d8516a4542a6d6bfc8fadc8532b9935215599e",
+      "en": "b681d0c9a96b78404d37d1f530fca8e3dd49ae86b4a1c32a4b89cd4bfe4108ac",
       "fa": "268fe26a9cef33ac32276707b3a7b8cc848dedb14e945162d0da7d59c43047a8",
       "ar": "57c2dc97d3fb535c17c0f23900f5a398ba10b0f54b9dc66c7a2f8a9dafa6689c",
       "tr": "b6c50a109b42607b1afd80944976ba0ad0f1898b3403d38d31313113983ec51c"
@@ -159,10 +159,10 @@
       "tr": "5b9bc4d889192e6e4e583544f9e9cb7bc69a59a498e3892f62b3ba767c68a9a0"
     },
     "notifications": {
-      "en": "83ac06ea62d421d73c7bb689c61b8a1fc6d3d2e87b98c407ff92bbbb04be963b",
-      "fa": "83ac06ea62d421d73c7bb689c61b8a1fc6d3d2e87b98c407ff92bbbb04be963b",
-      "ar": "83ac06ea62d421d73c7bb689c61b8a1fc6d3d2e87b98c407ff92bbbb04be963b",
-      "tr": "83ac06ea62d421d73c7bb689c61b8a1fc6d3d2e87b98c407ff92bbbb04be963b"
+      "en": "8a2c983adfdf5f54f4bde003b0498f3564be1b50a477248209380f510cf4c30b",
+      "fa": "8a2c983adfdf5f54f4bde003b0498f3564be1b50a477248209380f510cf4c30b",
+      "ar": "8a2c983adfdf5f54f4bde003b0498f3564be1b50a477248209380f510cf4c30b",
+      "tr": "8a2c983adfdf5f54f4bde003b0498f3564be1b50a477248209380f510cf4c30b"
     },
     "open-orders": {
       "en": "e759654b8fd3dd1f98db856ba11b2ea2eaa50ead5e0d4d516ed7d82d2713da66",
@@ -507,7 +507,7 @@
       "sha256": "d0da3fd569b7b60ccbeac49fd01f9da70b1cdcd481008aab0b3ec66aadd03962"
     },
     "internal/pages/demo_mode.go": {
-      "sha256": "daf90c06b01a6c406a46e9bf1432a348b8ca21232aafa9790dab84d588ec7018"
+      "sha256": "351581e506fbcde1f25a02ce935963d95e0c307d473c30b7ac04d43d4405d186"
     },
     "internal/pages/designer_page.go": {
       "sha256": "3275d2a44c5109d9991216de00ecf8f9a28b99482bb6c8ab756183f90e834b2a"
@@ -907,6 +907,9 @@
     },
     "internal/pages/sync_link_client.go": {
       "sha256": "461ddb4436589068581718780b9cad12295e571a9c2d957312ba70ef8867deed"
+    },
+    "internal/pages/sync_notices.go": {
+      "sha256": "6afc6a16990141a95960d2b72530b2ff5dabeac841cf04480467a33d7fe413e9"
     },
     "internal/pages/sync_push_halving.go": {
       "sha256": "f7a756160aaa7adb6992961214b228971c2efd942f1c5c1d9ce8353673bd72a8"
