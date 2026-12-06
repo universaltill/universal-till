@@ -26,26 +26,26 @@ func readMetaRaw(t *testing.T, id string) map[string]json.RawMessage {
 
 func TestSaveIncludeActivityWritesTrail(t *testing.T) {
 	withTempPendingDir(t)
-	actiontrail.ResetForTest()
-	actiontrail.Record(actiontrail.Entry{At: time.Now().UTC(), Method: "GET", Route: "/ui/x", Kind: "page", Status: 200})
+	// The ring is process-wide; a unique route proves this entry reached the bundle.
+	route := "/ui/x-" + t.Name()
+	actiontrail.Record(actiontrail.Entry{At: time.Now().UTC(), Method: "GET", Route: route, Kind: "page", Status: 200})
 	id, err := SaveReport(SaveInput{Note: "n", IncludeActivity: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	m := readMetaRaw(t, id)
 	raw, ok := m["action_trail"]
-	if !ok || !strings.Contains(string(raw), "/ui/x") {
+	if !ok || !strings.Contains(string(raw), route) {
 		t.Fatalf("action_trail missing: %v", m)
 	}
 	bs, _ := Pending()
-	if len(bs[0].Meta.ActionTrail) != 1 {
-		t.Fatalf("meta trail = %d", len(bs[0].Meta.ActionTrail))
+	if n := len(bs[0].Meta.ActionTrail); n == 0 || bs[0].Meta.ActionTrail[n-1].Route != route {
+		t.Fatalf("meta trail = %+v", bs[0].Meta.ActionTrail)
 	}
 }
 
 func TestSaveWithoutActivityOmitsKey(t *testing.T) {
 	withTempPendingDir(t)
-	actiontrail.ResetForTest()
 	actiontrail.Record(actiontrail.Entry{Route: "/ui/x"})
 	id, err := SaveReport(SaveInput{Note: "n"})
 	if err != nil {

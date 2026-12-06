@@ -72,23 +72,3 @@ func Record(e Entry) { current().Record(e) }
 
 // Snapshot copies the default ring, oldest first.
 func Snapshot() []Entry { return current().Snapshot() }
-
-// ResetForTest empties the default ring.
-func ResetForTest() {
-	defMu.Lock()
-	def = &Ring{}
-	defMu.Unlock()
-}
-
-// SwapDefaultForTest installs r as the default ring and returns a restore func.
-func SwapDefaultForTest(r *Ring) (restore func()) {
-	defMu.Lock()
-	prev := def
-	def = r
-	defMu.Unlock()
-	return func() {
-		defMu.Lock()
-		def = prev
-		defMu.Unlock()
-	}
-}
