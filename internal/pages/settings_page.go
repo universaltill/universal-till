@@ -2184,6 +2184,43 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		settingsRespondSaved(w, r, elev)
 	})
 
+	// ut-docs#7639: shop-wide opt-in for the optional street address on each
+	// stock location (read by the Locations page, ut-docs#7469). Same shape as
+	// catalog-pre-pack-unit-price above, but stores exactly "true"/"false"
+	// because the reader compares against "true".
+	mux.HandleFunc("POST /api/settings/locations-address", func(w http.ResponseWriter, r *http.Request) {
+		locale := httpx.ResolveLocale(w, r)
+		_ = r.ParseForm()
+		b, err := strconv.ParseBool(strings.TrimSpace(r.Form.Get("enabled")))
+		if err != nil {
+			http.Error(w, "enabled must be a boolean", http.StatusBadRequest)
+			return
+		}
+		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		if elev.Outcome == needsElevation {
+			summaryKey := "elevation.summary.locations_address_off"
+			if b {
+				summaryKey = "elevation.summary.locations_address_on"
+			}
+			renderElevationPrompt(w, r, "/api/settings/locations-address", "#locations-address-msg",
+				httpx.T(locale, summaryKey),
+				[]elevationHiddenField{{Name: "enabled", Value: r.Form.Get("enabled")}}, elev)
+			return
+		}
+		val := "false"
+		if b {
+			val = "true"
+		}
+		if err := saveShopSettings(r.Context(), d, elev, map[string]string{data.LocationsAddressEnabledKey: val}); err != nil {
+			if !respondSettingsSyncError(w, r, err) {
+				http.Error(w, "could not save", http.StatusInternalServerError)
+			}
+			return
+		}
+		settingsAudit(r, posRepo, elev, "settings", data.LocationsAddressEnabledKey, "locations_address_changed", map[string]any{"enabled": b})
+		settingsRespondSaved(w, r, elev)
+	})
+
 	// "Sell items without tracking stock" (ut-docs#1843). Same manager-
 	// gated, elevation-wired, persist-a-bool shape as launch-on-startup
 	// above, but this one changes what the till DOES, not just what it

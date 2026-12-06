@@ -1387,17 +1387,32 @@
   </label>
   <p class="muted">{{ T "settings.stock_tracking.hint" }}</p>
   <div id="allow-negative-inventory-msg" aria-live="polite" class="muted" style="min-height:1.2rem"></div>
+  {{/* ut-docs#7639: locations.address_enabled is shop-wide too, so the one
+       fieldset lock above (KeyAllowNegativeInventory) covers both. */}}
+  <label class="set-block">
+    <input type="checkbox" id="locations-address-cb" name="enabled"
+           hx-post="/api/settings/locations-address" hx-trigger="change" hx-swap="none"
+           hx-vals="js:{enabled: document.getElementById('locations-address-cb').checked}"
+           data-before-request="clear-text:locations-address-msg"
+           data-after-request="fail toggle-checked save-error:settings-save-error"
+           {{ if eq (index .settingsMap "locations.address_enabled") "true" }}checked{{ end }}>
+    {{ T "settings.locations_address.label" }}
+  </label>
+  <p class="muted">{{ T "settings.locations_address.hint" }}</p>
+  <div id="locations-address-msg" aria-live="polite" class="muted" style="min-height:1.2rem"></div>
   </fieldset>
 </div>
 <script>
 (function () {
-  var cb = document.getElementById('allow-negative-inventory-cb');
-  if (!cb) return;
-  var msg = document.getElementById('allow-negative-inventory-msg');
   var T = { saved: "{{ T "settings.display.change_saved" }}" };
-  cb.addEventListener('htmx:afterRequest', function (ev) {
-    var ct = ev.detail.xhr.getResponseHeader('Content-Type') || '';
-    if (ev.detail.successful && ct.indexOf('text/html') === -1) { renderNotice(msg, 'success', T.saved); }
+  [['allow-negative-inventory-cb', 'allow-negative-inventory-msg'], ['locations-address-cb', 'locations-address-msg']].forEach(function (p) {
+    var cb = document.getElementById(p[0]);
+    if (!cb) return;
+    var msg = document.getElementById(p[1]);
+    cb.addEventListener('htmx:afterRequest', function (ev) {
+      var ct = ev.detail.xhr.getResponseHeader('Content-Type') || '';
+      if (ev.detail.successful && ct.indexOf('text/html') === -1) { renderNotice(msg, 'success', T.saved); }
+    });
   });
 })();
 </script>

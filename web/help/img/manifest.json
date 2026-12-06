@@ -111,7 +111,7 @@
       "tr": "ce01e234f642a24722d44f97b2ad862057457aeddbe768c29683c320fa76cdd4"
     },
     "inventory": {
-      "en": "cf0dcc804cf529e2dc38c84755bb2407f35d2c3792fcaf7d0c0feb38c2fb56b2",
+      "en": "979ae41b95c9b90e0cf27c999410149631c83f8b7867eb8b002e849af5fe3589",
       "fa": "f255474cc5446533279045f4346f54c484ed2b2f2619f802527e35f36e7dfc91",
       "ar": "d65f16d89c0255dc3f37a18493bdc52e188ca5dcfce932b60ba45e7c841e2697",
       "tr": "27e2c7cf0a1ba453de249446e2f468f6eea727f7ea36d1c2d3c4caeeaa410f0e"
@@ -504,7 +504,7 @@
       "sha256": "d0da3fd569b7b60ccbeac49fd01f9da70b1cdcd481008aab0b3ec66aadd03962"
     },
     "internal/pages/demo_mode.go": {
-      "sha256": "98ee68f25d26724dcdeddc05fa964a1984552b4d46169565cb8e09aa25fb585d"
+      "sha256": "daf90c06b01a6c406a46e9bf1432a348b8ca21232aafa9790dab84d588ec7018"
     },
     "internal/pages/designer_page.go": {
       "sha256": "3275d2a44c5109d9991216de00ecf8f9a28b99482bb6c8ab756183f90e834b2a"
@@ -834,10 +834,10 @@
       "sha256": "8fc63aa9acc57b167c81f053448fe13c4a6a8be95f0559d8d8902f973300e07f"
     },
     "internal/pages/settings_page.go": {
-      "sha256": "a9d913b25b7d70db3befcdfac6fcbef07a187b3c83293d1cc81c707faece323d"
+      "sha256": "61e59571df89d7663bac5898cabff5d49b652eeedf54ef8832ebe109b0bf490d"
     },
     "internal/pages/settings_shopwide_lock.go": {
-      "sha256": "960b96e573b0bc2a1b1e13a999641161b2fab3e68398445e3a921fcb8f1a3e86"
+      "sha256": "afbb4ac17034c744e356f20356008d56c922d04cd39c04837b3586fb76ed6a08"
     },
     "internal/pages/settings_sync_proxy.go": {
       "sha256": "b3e07cbee05ef22345f408bd1d0796af60c6e31f4ad623fb91d14d4678595a47"
@@ -2004,7 +2004,7 @@
       "sha256": "201f47fb9135eb173ce6aee03e1d7e3ca13283cacc471b926c0a24a2a6db3575"
     },
     "web/ui/pages/settings.html": {
-      "sha256": "ef5a94dba2ca07e1d78bc72efa21ac900cb629d1734fe437761db48787f40c5b"
+      "sha256": "8dc5ce3fb80aeed0e33efbe938e0e7bd27c9a8d5e34d319917e95a7d55e34d17"
     },
     "web/ui/pages/setup.html": {
       "sha256": "981216927739e53744592d426c9168c4b6affddd42bec587846631c5a1f6b910"
