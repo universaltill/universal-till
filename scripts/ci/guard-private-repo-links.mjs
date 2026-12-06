@@ -48,8 +48,8 @@ export const ALLOWED_PUBLIC_REPOS = new Set([
 
 const EXT = /\.(md|mdx|markdown|html|htm|tmpl|json|txt|yml|yaml|xml|toml|js|mjs|cjs|ts|css)$/i;
 // github.com/<org>/<repo> and the raw/api hosts that name the same repo.
-const LINK = /(?:github\.com|raw\.githubusercontent\.com|api\.github\.com\/repos)\/universaltill\/([A-Za-z0-9._-]+)/gi;
-const MARKER = /private-repo-link:allow(.*)$/;
+const LINK = /(?:github\.com[/:]|raw\.githubusercontent\.com\/|api\.github\.com\/repos\/)universaltill\/([A-Za-z0-9._-]+)/gi;
+const MARKER = /private-repo-link:allow\s+(\S.*)$/;
 
 function allowedByMarker(lineText) {
   const m = MARKER.exec(lineText);
@@ -61,7 +61,7 @@ export function findings(text, file, allowed = ALLOWED_PUBLIC_REPOS) {
   const out = [];
   const lines = text.split("\n");
   for (const m of text.matchAll(LINK)) {
-    const repo = m[1].replace(/\.git$/, "");
+    const repo = m[1].replace(/\.+$/, "").replace(/\.git$/i, "").toLowerCase();
     if (allowed.has(repo)) continue;
     const line = text.slice(0, m.index).split("\n").length;
     if (allowedByMarker(lines[line - 1])) continue;
@@ -86,8 +86,13 @@ function excluded(rel, exclude) {
 }
 
 export function scan(root, exclude = []) {
+  const top = execFileSync("git", ["-C", root, "rev-parse", "--show-toplevel"]).toString().trim();
+  if (fs.realpathSync(root) !== fs.realpathSync(top)) {
+    throw new Error(`root ${root} is not the git top level (${top}); fix "root" in private-repo-links.config.json`);
+  }
   const files = execFileSync("git", ["-C", root, "ls-files", "-z", "--cached"], { maxBuffer: 1 << 28 })
     .toString().split("\0").filter(Boolean);
+  if (!files.length) throw new Error(`no tracked files under ${root}; fix "root" in private-repo-links.config.json`);
   const bad = [];
   for (const rel of files) {
     if (!EXT.test(rel) || excluded(rel, exclude)) continue;
@@ -107,16 +112,23 @@ if (fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.me
     console.error("guard-private-repo-links: ERROR " + e.message);
     process.exit(2);
   }
+  let unverified = false;
   if (process.argv.includes("--verify")) {
     for (const r of ALLOWED_PUBLIC_REPOS) {
-      const v = execFileSync("gh", ["api", `repos/universaltill/${r}`, "--jq", ".visibility"]).toString().trim();
-      if (v !== "public") bad.push(`allow-list: universaltill/${r} is ${v}, not public`);
+      try {
+        const v = execFileSync("gh", ["api", `repos/universaltill/${r}`, "--jq", ".visibility"], { stdio: ["ignore", "pipe", "pipe"] }).toString().trim();
+        if (v !== "public") bad.push(`allow-list: universaltill/${r} is ${v}, not public`);
+      } catch (e) {
+        unverified = true;
+        console.error(`guard-private-repo-links: could not verify universaltill/${r}: ${String(e.message).split("\n")[0]}`);
+      }
     }
   }
   if (bad.length) {
     console.error("guard-private-repo-links: FAIL\n" + bad.join("\n") +
       "\nA public repo must not link a private repo (404 for visitors). Write the record as plain text (ADR-0047, ut-docs#3046), or add a reviewed same-line `private-repo-link:allow <reason>`.");
-    process.exit(1);
+    process.exit(unverified ? 2 : 1);
   }
+  if (unverified) process.exit(2);
   console.log("guard-private-repo-links: ok");
 }
