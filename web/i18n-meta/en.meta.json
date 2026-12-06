@@ -2787,7 +2787,6 @@
   "staffroster.activate": {"description": "Button that puts a deactivated staff member back on the 'who did it' picker.", "review": "standard", "max_length": 16},
   "staffroster.inactive": {"description": "Chip on a staff member who is taken off the 'who did it' picker.", "review": "standard", "max_length": 14},
   "staffroster.add.label": {"description": "Label above the field for the name of a new staff member.", "review": "standard"},
-  "staffroster.add.button": {"description": "Button that adds a new staff member to the list.", "review": "standard", "max_length": 12},
   "staffroster.error.name_empty": {"description": "Error on the Staff page when the name field was empty.", "review": "standard"},
   "staffroster.error.name_too_long": {"description": "Error on the Staff page when a staff name is longer than 40 characters.", "review": "standard"},
   "staffroster.error.name_taken": {"description": "Error on the Staff page when a staff name already exists (letters are compared without case).", "review": "standard"},

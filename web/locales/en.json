@@ -6089,7 +6089,6 @@
   "staffroster.activate": "Add back",
   "staffroster.inactive": "Not shown",
   "staffroster.add.label": "Add a staff member",
-  "staffroster.add.button": "Add",
   "staffroster.error.name_empty": "Type a name first.",
   "staffroster.error.name_too_long": "That name is too long (40 characters at most).",
   "staffroster.error.name_taken": "A staff member with that name is already on the list.",
