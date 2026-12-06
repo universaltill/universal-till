@@ -94,3 +94,16 @@ Minor notes (non-blocking, new):
 - R2 (nit): `sync_notices.go:17-23`: the `relayMaxBody` doc comment now sits above `relayRefusedKey`. Move it back above `const relayMaxBody`.
 - R3 (nit): `sync_notices.go:85`: the "answer without a version" Warn is not rate-limited. A broken main logs it every tick. It could reuse `warnPluginSyncOnce(relayRefusedKey, ...)`.
 - R4 (test gap): no committed test pins the steady state (a second tick gets `unchanged`). `TestSyncPullTick_RelayMarksStayPerTill` would pass even on a full re-send, because Mirror keeps the marks. Consider asserting `RelayHave == NoticeRelaySet().Version` after one tick, including a `de` row.
+
+## CI fix after review (PR sweep, routine `:41`)
+
+`desktop-shell`'s `guard-deadcode-baseline.sh` flagged `cloudnotice.Validate`
+as unreachable: `Clean` now validates through a closure, so `Validate` had
+only test callers. Fixed by folding both into one unexported
+`validate(it, now, requireFallback)` used by `clean` and the tests; the
+checks themselves are unchanged (strict path still requires en-gb). The
+`cloudsync/notices.go` header now names `cloudnotice.Clean`. Verified:
+`go build ./...`, `go test ./internal/cloudnotice/ ./internal/cloudsync/
+./internal/pages/ -run 'Notice|Clean|Relay|Valid'`, and `deadcode` over the
+guard's non-desktop roots reports nothing in `cloudnotice`/`cloudsync`.
+Mechanical refactor, no behaviour change: no second review round.

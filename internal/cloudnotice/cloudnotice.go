@@ -100,11 +100,12 @@ var RouteAllowList = map[string]bool{
 
 var idRe = regexp.MustCompile(`^[0-9A-Za-z-]{1,64}$`)
 
-// Validate re-checks an item in full, link included. A non-nil error means the
-// item is unusable as sent. The till itself calls Clean, which treats a bad
-// link as droppable rather than fatal.
-func Validate(it Item, now time.Time) error {
-	if err := validateCore(it, now, true); err != nil {
+// validate re-checks an item in full, link included; requireFallback demands
+// the en-gb text. A non-nil error means the item is unusable as sent. The till
+// itself applies Clean / CleanRelayed, which treat a bad link as droppable
+// rather than fatal.
+func validate(it Item, now time.Time, requireFallback bool) error {
+	if err := validateCore(it, now, requireFallback); err != nil {
 		return err
 	}
 	return validateLink(it)
@@ -124,20 +125,14 @@ func Clean(it Item, now time.Time) (Item, error) { return clean(it, now, true) }
 func CleanRelayed(it Item, now time.Time) (Item, error) { return clean(it, now, false) }
 
 func clean(it Item, now time.Time, requireFallback bool) (Item, error) {
-	validate := func(it Item) error {
-		if err := validateCore(it, now, requireFallback); err != nil {
-			return err
-		}
-		return validateLink(it)
-	}
-	err := validate(it)
+	err := validate(it, now, requireFallback)
 	if err == nil || it.Link == nil {
 		return it, err
 	}
 	// Retry without the link: if the notice is fine then, the link was the
 	// only defect and only it goes.
 	it.Link = nil
-	if err := validate(it); err != nil {
+	if err := validate(it, now, requireFallback); err != nil {
 		return it, err
 	}
 	return it, nil

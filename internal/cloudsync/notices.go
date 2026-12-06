@@ -2,7 +2,7 @@ package cloudsync
 
 // ADR-0176 (ut-docs#5366): the till's half of notices pulled on the check-in.
 // Everything here runs on Start's goroutine, never on the sale path; the
-// cloud's answer is re-validated (cloudnotice.Validate) and mirrored into the
+// cloud's answer is re-validated (cloudnotice.Clean) and mirrored into the
 // bounded notifications table (source cloud_notice). Flag off (notices.enabled, default off) = no
 // notices object in the request, no extra GET parameter, no extra request.
 
