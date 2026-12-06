@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -236,9 +237,17 @@ func (c *Client) doRequestAs(ctx context.Context, method, path string, body io.R
 	})
 }
 
+// ErrForeignBundleOrigin: a bundle URL names an origin other than the
+// marketplace's. Plugin artifacts come only from our cloud (ut-docs#7798), so
+// a filtered network that allows the marketplace can always update plugins.
+var ErrForeignBundleOrigin = errors.New("bundle url is not on the marketplace origin")
+
 // ResolveURL turns a possibly-relative marketplace URL (e.g. the bundle_url
 // "/api/v1/downloads/artifact/...") into an absolute URL against the configured
-// endpoint origin. Absolute inputs are returned unchanged.
+// endpoint origin. An absolute input is returned unchanged only when its origin
+// (scheme, host, port) is the endpoint's; with a dev override active the
+// configured real endpoint is accepted too (requests fall back to it). Any
+// other origin is refused with ErrForeignBundleOrigin.
 func (c *Client) ResolveURL(ref string) (string, error) {
 	endpoint := c.endpoint()
 	base, err := url.Parse(endpoint)
@@ -249,7 +258,37 @@ func (c *Client) ResolveURL(ref string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("invalid bundle url %q: %w", ref, err)
 	}
-	return base.ResolveReference(r).String(), nil
+	resolved := base.ResolveReference(r)
+	if sameOrigin(resolved, base) {
+		return resolved.String(), nil
+	}
+	if c.devOverrideActive {
+		if real, err := url.Parse(c.cfg.EndpointURL); err == nil && sameOrigin(resolved, real) {
+			return resolved.String(), nil
+		}
+	}
+	return "", fmt.Errorf("%w: %s", ErrForeignBundleOrigin, resolved.Host)
+}
+
+// sameOrigin compares lower-cased scheme, hostname and effective port
+// (default 80/443).
+func sameOrigin(a, b *url.URL) bool {
+	return strings.EqualFold(a.Scheme, b.Scheme) &&
+		strings.EqualFold(a.Hostname(), b.Hostname()) &&
+		effectivePort(a) == effectivePort(b)
+}
+
+func effectivePort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https":
+		return "443"
+	case "http":
+		return "80"
+	}
+	return ""
 }
 
 func DeviceIDFromConfig(cfg *config.MarketplaceConfig) string {
