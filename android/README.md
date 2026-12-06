@@ -931,6 +931,27 @@ unresolved record, which unblocks other baskets (until then they are declined
 the stored approval and never charges again; the same key with another amount is
 `key_mismatch`. No card data is in any message; amounts are 1..9,999,999 minor units.
 
+### Local signed flag-on APK for a device test (owner only)
+
+For a sideload test on an NFC Android 13+ phone (the TECLAST P50T has no NFC),
+`android/scripts/build-tap-to-pay-apk.sh [versionName]` builds a signed `arm64` release APK
+with `-PtapToPay=true`. Set `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD` and
+`ANDROID_KEY_ALIAS` (the release key; the keystore stays outside the repo, nothing is
+written or echoed). It exits 2 before building if one is missing, then:
+
+```sh
+android/scripts/build-tap-to-pay-apk.sh 0.0.0-ttp    # optional UT_TTP_OUT=<dir> copies the APK
+```
+
+It runs `guard-android-tap-to-pay-flag.sh`, builds, checks the manifest (`REQUEST_INSTALL_PACKAGES`,
+`NFC`, the update FileProvider), runs `apksigner verify` and requires exactly one signer whose
+SHA-256 is in `app/apk-signer-sha256.txt`, then prints the APK path and its SHA-256. Its test is
+`android/scripts/build-tap-to-pay-apk_test.sh` (stubs, no SDK or keystore).
+
+This is **not a release**: `release.yml` stays flag-off, the approval marker is owner-only
+(ADR-0125 Amendment 1), there is no store path (ADR-0198), and the script never uploads or
+tags. Whether Stripe's attestation accepts a sideloaded build is still unverified (D12 above).
+
 ## Reader mode: this phone as the card reader for a main till (ut-docs#6538, ADR-0198 §6, dark)
 
 `-PreaderMode=true` (default OFF, and it needs `-PtapToPay=true`: the collect runs on the Tap to Pay engine) enables
