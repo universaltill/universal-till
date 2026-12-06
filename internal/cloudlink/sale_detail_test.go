@@ -76,10 +76,8 @@ func TestFitSaleDetailTrimsLinesToTheFrameBudget(t *testing.T) {
 	more := got
 	more.Lines = d.Lines[:len(got.Lines)+1]
 	more.LinesOmitted = got.LinesOmitted - 1
-	// Measured the way fitSaleDetail measures (the id allowance over-counts
-	// on purpose), so a line's size changing never opens a gap between them.
-	if n, err := saleDetailFrameLen(more); err != nil || n <= maxSaleDetailFrame {
-		t.Fatalf("kept %d lines but %d still fit (%d bytes, err %v)", len(got.Lines), len(more.Lines), n, err)
+	if frameLen(t, more) <= maxSaleDetailFrame {
+		t.Fatalf("kept %d lines but %d still fit", len(got.Lines), len(more.Lines))
 	}
 	if len(got.Payments) != 2 || got.TotalMinor != 1200 || got.CashierName != "Sam" {
 		t.Fatalf("header/payments changed by the trim: %+v", got)
@@ -285,5 +283,24 @@ func TestNoSaleDetailCapWithoutLookup(t *testing.T) {
 	c.request("c-q1", "sale_detail_request", map[string]string{"sale_id": "sale-1"})
 	if rep := c.reply(t, "c-q1"); rep.Type != "error" || !strings.Contains(string(rep.Payload), "unknown_type") {
 		t.Fatalf("reply = %s %s, want unknown_type", rep.Type, rep.Payload)
+	}
+}
+
+// ADR-0249 §5: live sale detail never carries staff names or ids (ut-cloud
+// tilllink drops them; by-person reporting is the owner-gated by_staff
+// rollup only). The line wire frame has no staff fields.
+func TestSaleDetailLineCarriesNoStaffFields(t *testing.T) {
+	raw, err := json.Marshal(SaleDetailLine{Name: "Cut"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	for k := range m {
+		if strings.Contains(k, "staff") {
+			t.Errorf("sale-detail line frame carries %q; staff must not go on the live frame (ADR-0249 §5)", k)
+		}
 	}
 }

@@ -95,10 +95,6 @@ type SaleDetailLine struct {
 	LineTotalMinor    int64    `json:"line_total_minor"`
 	Modifiers         []string `json:"modifiers"`
 	OrderType         string   `json:"order_type"`
-	// StaffID / StaffName: who did the line (ut-docs#7941, ADR-0249), names
-	// only; empty when nobody was chosen.
-	StaffID   string `json:"staff_id"`
-	StaffName string `json:"staff_name"`
 }
 
 // SaleDetailPayment is one payment of a SaleDetail.

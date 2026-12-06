@@ -322,8 +322,6 @@ func cloudLinkSaleDetailOf(s data.SaleDetail, p data.SaleProvenance) cloudlink.S
 			LineTotalMinor:    l.LineTotal,
 			Modifiers:         append([]string{}, l.Modifiers...),
 			OrderType:         l.OrderType,
-			StaffID:           l.StaffID,   // ut-docs#7941 (ADR-0249): who did the line
-			StaffName:         l.StaffName, // so the assistant can report by staff
 		})
 	}
 	for _, pm := range s.Payments {
