@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/actiontrail"
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/bgremove"
 	"github.com/universaltill/universal-till/internal/buildinfo"
@@ -812,7 +813,8 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	}
 	// Boosted navigation (ADR-0098) is addressed per response, innermost so
 	// auth's own HX-Redirect for an expired session is untouched.
-	boosted := httpx.BoostedNavigation(catalogKickWrap(mux, dp))
+	// The action trail (ut-docs#7792) wraps mux directly: only there is r.Pattern set.
+	boosted := httpx.BoostedNavigation(catalogKickWrap(actiontrail.Middleware(mux, trailSkip), dp))
 	// Public demo mode (ADR-0113, ut-docs#2687): the demo middleware is the
 	// outermost handler inside recoverMiddleware, installed only in demo
 	// mode — with demo off the chain is exactly what it always was.

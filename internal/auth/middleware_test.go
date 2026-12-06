@@ -163,6 +163,8 @@ func TestSyncPullPathsAreExempt(t *testing.T) {
 		// ut-docs#3707: the replica's GET of the main till's today receipts.
 		"/api/sync/receipts",
 		"/api/sync/stock",
+		// ut-docs#7579: a satellite's relay of the main till's cloud notices.
+		"/api/sync/notices",
 		// ut-docs#460: the replica pull tick's plugin-set poll. Missing at
 		// first — the exact /api/sync/stock failure class again: the till
 		// authenticated perfectly and was still 401'd here, so plugin

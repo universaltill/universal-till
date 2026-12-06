@@ -433,6 +433,7 @@ var demoDeniedRoutes = map[string]bool{
 	"GET /api/sync/secrets-key":                    true,
 	"GET /api/sync/snapshot":                       true,
 	"GET /api/sync/stock":                          true,
+	"GET /api/sync/notices":                        true, // ut-docs#7579
 	"GET /api/sync/tables":                         true,
 	"GET /api/sync/vouchers/{id}":                  true,
 	"GET /sync-quarantine":                         true,

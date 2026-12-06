@@ -149,6 +149,36 @@ test('a typed report sends inline — success reported without navigating', asyn
   assertClean();
 });
 
+// ut-docs#7792: the activity-trail tick box. Ticked sends include_activity=1,
+// unticked sends 0, an untick survives a full reload, and a sent report
+// re-ticks the box for the next one.
+for (const [label, untick, want] of [['ticked', false, '1'], ['unticked', true, '0']] as const) {
+  test(`activity trail: ${label} box sends include_activity=${want}`, async ({ page }) => {
+    await page.goto('/');
+    await page.getByTestId('bugreport-toggle').click();
+    await page.locator('#ir-note').fill('e2e: activity trail checkbox');
+    await page.locator('#ir-contact-email').fill('owner@shop.example');
+    if (untick) await page.locator('#ir-include-activity').uncheck();
+    const req = page.waitForRequest((r) => r.url().includes('/api/issue-reports') && r.method() === 'POST');
+    await page.locator('#ir-save-btn').click();
+    const body = (await req).postData() ?? '';
+    expect(body).toContain('name="include_activity"');
+    expect(body).toMatch(new RegExp(`name="include_activity"\\r?\\n\\r?\\n${want}\\r?\\n`));
+    await expect(page.locator('#ir-status')).toContainText('Saved');
+    // resetDraft re-ticks the box for the next report.
+    await expect(page.locator('#ir-include-activity')).toBeChecked();
+  });
+}
+
+test('activity trail: an untick survives a full page load', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('bugreport-toggle').click();
+  await page.locator('#ir-include-activity').uncheck();
+  await page.reload();
+  await page.getByTestId('bugreport-toggle').click();
+  await expect(page.locator('#ir-include-activity')).not.toBeChecked();
+});
+
 // ut-docs#7815/#7914: the required contact-email field. Driven against the
 // real till; the prefill value depends on the worker's shop settings, so these
 // cases only assert what holds either way.

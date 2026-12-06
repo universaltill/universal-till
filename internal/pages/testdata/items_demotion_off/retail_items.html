@@ -4550,6 +4550,8 @@
   
   <p class="set-gap muted bugreport-nav-note">Recording keeps running while you move between pages. If the page fully reloads, what was captured so far is kept.</p>
   <p class="muted">The till&#39;s recent warning/error logs are attached automatically.</p>
+  <label class="bugreport-activity"><input type="checkbox" id="ir-include-activity" checked> <span>Attach recent steps on this till</span></label>
+  <p class="muted">The last 50 pages and buttons used on this till (by anyone), with their results. Never typed text, card or customer details.</p>
   
   <p><a href="/my-reports">View my reports</a></p>
 </section>
@@ -4826,7 +4828,9 @@
       var ceReset = contactEl();
       if (ceReset) ceReset.value = ceReset.defaultValue;
       clearContactError();
-      if (draft) { draft.clearBlobs(); draft.set({ note: '', contact_email: undefined }); }
+      var inclReset = document.getElementById('ir-include-activity');
+      if (inclReset) inclReset.checked = true; 
+      if (draft) { draft.clearBlobs(); draft.set({ note: '', contact_email: undefined, include_activity: undefined }); }
     }
 
     
@@ -4837,6 +4841,8 @@
       if (!draft) return;
       var m = draft.meta();
       if (m && typeof m.note === 'string' && !noteEl.value) noteEl.value = m.note;
+      var inclRestore = document.getElementById('ir-include-activity');
+      if (m && m.include_activity === false && inclRestore) inclRestore.checked = false;
       draft.entries('shot').then(function (es) {
         es.forEach(function (e) { addScreenshotThumb(e.blob, e.key); });
       });
@@ -4858,6 +4864,11 @@
 
     noteEl.addEventListener('input', function () {
       if (draft) draft.set({ note: noteEl.value });
+    });
+    var inclEl = document.getElementById('ir-include-activity');
+    if (inclEl) inclEl.addEventListener('change', function () {
+      
+      if (draft) draft.set({ include_activity: inclEl.checked ? undefined : false });
     });
 
     
@@ -5060,6 +5071,8 @@
       var fd = new FormData();
       fd.append('note', note);
       fd.append('contact_email', email);
+      var incl = document.getElementById('ir-include-activity');
+      fd.append('include_activity', (incl && !incl.checked) ? '0' : '1');
       if (screenBlob) fd.append('video', screenBlob, 'video.webm');
       screenshots.forEach(function (s, i) {
         fd.append('image', s.blob, 'image-' + i + '.png');

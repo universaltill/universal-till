@@ -2803,5 +2803,7 @@
   "staffroster.item.label": {"description": "Label of the select in the item edit form that sets whether adding this item asks which staff member did it.", "review": "standard", "max_length": 30},
   "staffroster.item.follow": {"description": "Option in the item form: this item asks or not according to the shop-wide 'ask who did it' setting.", "review": "standard", "max_length": 30},
   "staffroster.item.always": {"description": "Option in the item form: this item always asks which staff member did it.", "review": "standard", "max_length": 20},
-  "staffroster.item.never": {"description": "Option in the item form: this item never asks which staff member did it.", "review": "standard", "max_length": 20}
+  "staffroster.item.never": {"description": "Option in the item form: this item never asks which staff member did it.", "review": "standard", "max_length": 20},
+  "issuereport.include_activity": {"description": "Label of the tick box in the Report an issue panel that attaches the till's recent steps (from everyone using it) (pages opened, buttons pressed, their results) to the report. Ticked by default; sits on one line beside the box.", "review": "standard", "max_length": 50},
+  "issuereport.include_activity_hint": {"description": "Small print under the activity tick box: says what the trail holds (last 50 pages and buttons used on this till by anyone, with results) and that it never holds typed text, card or customer details.", "review": "standard", "max_length": 160}
 }

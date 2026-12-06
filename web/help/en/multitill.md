@@ -48,6 +48,7 @@ Shared across the shop (the main till decides, and every till follows):
 - plugins installed from the plugin store;
 - photos uploaded on the main till;
 - gift vouchers;
+- notifications from Universal Till, which a satellite shows from the main till (each till keeps its own read and dismissed state);
 - sales, which flow from every till back to the main till.
 
 Stays on one till only:
@@ -55,6 +56,7 @@ Stays on one till only:
 - photos uploaded directly on a joined till;
 - plugins imported from a file;
 - settings that belong to one till (its printer, its screen and display mode, its own register);
+- notifications this till raised itself, and which notifications were read or dismissed on it;
 - a joining till's own sales from before it joined (they stay only in a copy in that till's backups folder).
 
 ## How to use it

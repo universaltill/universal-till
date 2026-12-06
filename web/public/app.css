@@ -7018,6 +7018,9 @@ fieldset[data-main-till-lock]:disabled :is(input, textarea, select) { opacity: .
   touch-action: auto; user-select: auto; }
 .bugreport-close:hover, .bugreport-close:focus-visible { background: var(--surface-2, #f8fafc); color: inherit; }
 .bugreport-nav-note { font-weight: 600; }
+/* ut-docs#7792: "attach my recent steps" tick; 44px touch row, logical only. */
+.bugreport-activity { display: flex; align-items: center; gap: .6rem; min-block-size: 44px; margin-block-start: .5rem; }
+.bugreport-activity input { inline-size: 1.4rem; block-size: 1.4rem; flex: none; }
 /* Send row: the note field and its Send button share one line. Measured,
    not guessed (independent review, 2026-08-06) — clearing both the basket
    column and the tender panel leaves ~13rem of band on a 1280x720 /

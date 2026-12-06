@@ -1,0 +1,245 @@
+{
+  "app_name": {
+    "description": "Product name shown under the launcher icon and in the Android app list. Also used as the title of the foreground-service notification, the prefix of print-job names and the title of the self-update dialog. Usually kept as 'Universal Till'; translate only if your market knows the app by a local name.",
+    "review": "standard",
+    "max_length": 30
+  },
+  "bluetooth_settings_blocked_in_lockdown": {
+    "description": "Brief message (toast) shown when the page asks to open Bluetooth settings, or to turn Bluetooth on, while the till is locked in lockdown (screen pinning), because Android blocks opening its settings then. Tells the operator to exit lockdown first.",
+    "review": "standard"
+  },
+  "error_bar_action": {
+    "description": "Button label in the load-error bar: returns to the till's main screen and retries loading it.",
+    "review": "standard"
+  },
+  "error_bar_message": {
+    "description": "Message in the bar at the bottom of the till screen when the page inside the app fails to load (server not up yet, a network blip). Shown before the till's own translated error page can appear.",
+    "review": "standard"
+  },
+  "external_link_failed": {
+    "description": "Brief message (toast) when tapping a link that should open in the phone's browser fails, typically because the device has no browser app installed.",
+    "review": "standard"
+  },
+  "kiosk_pin_not_engaged": {
+    "description": "Warning banner on the self-order kiosk screen when Android's screen-pinning confirmation was never granted (unanswered or declined): the kiosk looks locked but is not, so the operator must know the device is not secured.",
+    "review": "standard"
+  },
+  "notification_channel_name": {
+    "description": "Name of the till's notification channel, listed in the phone's Settings under the app's notifications (the foreground service that keeps the till running).",
+    "review": "standard",
+    "max_length": 40
+  },
+  "notification_running": {
+    "description": "Text of the persistent notification Android requires while the till runs in the background. Says the till is running without showing the internal local address.",
+    "review": "standard"
+  },
+  "reader_app_name": {
+    "description": "Launcher label of the separate card-reader entry: the phone used as a card reader for a main till. Shown under its own icon on the home screen.",
+    "review": "standard",
+    "max_length": 30
+  },
+  "reader_cancel": {
+    "description": "Button that cancels the pairing request, or an in-progress card tap, and goes back.",
+    "review": "standard"
+  },
+  "reader_cancelled": {
+    "description": "Result shown on the reader phone when the payment request was cancelled. Short; makes no statement about charging.",
+    "review": "standard"
+  },
+  "reader_card_refused": {
+    "description": "Result shown when the card was not accepted; the customer may try another card. Makes no statement about charging.",
+    "review": "standard"
+  },
+  "reader_code_label": {
+    "description": "Small label above the pairing code shown on the phone while waiting for approval.",
+    "review": "standard"
+  },
+  "reader_denied_request": {
+    "description": "Message shown when a manager turned down the pairing request; tells the operator to ask a manager and try again.",
+    "review": "standard"
+  },
+  "reader_done": {
+    "description": "Result shown on the reader phone when the card tap finished successfully. Short; says the tap is done, not that money was charged.",
+    "review": "standard"
+  },
+  "reader_err_needs_tls": {
+    "description": "Error shown when pairing is refused because the main till can only be reached over an insecure link; a secure (TLS) connection is required.",
+    "review": "standard"
+  },
+  "reader_err_not_found": {
+    "description": "Error shown when the reader app could not find the main till on the network.",
+    "review": "standard"
+  },
+  "reader_err_refused": {
+    "description": "Error shown when the main till did not accept the pairing request (also the fallback for unexpected pairing failures).",
+    "review": "standard"
+  },
+  "reader_expired_request": {
+    "description": "Message shown when the pairing request timed out before a manager approved it.",
+    "review": "standard"
+  },
+  "reader_finding_main": {
+    "description": "Status line while the reader app searches the local network for the main till (setup screen).",
+    "review": "standard"
+  },
+  "reader_hold": {
+    "description": "Instruction shown while waiting for the customer's card: where to hold the card or phone against this phone.",
+    "review": "standard"
+  },
+  "reader_idle": {
+    "description": "Main screen of a paired reader phone: it is connected and ready for the till to request a payment.",
+    "review": "standard"
+  },
+  "reader_incoming": {
+    "description": "Line shown on the reader phone when the main till asks it to take a payment. Wording rule: only state the request, never say the customer was or was not charged.",
+    "review": "standard",
+    "placeholders": [
+      "the payment amount, already formatted for the phone's language with its currency symbol, e.g. €12.50 or 12,50 €"
+    ]
+  },
+  "reader_link_lost": {
+    "description": "Result shown when the reader phone lost contact with the main till during a payment. Makes no statement about charging.",
+    "review": "standard"
+  },
+  "reader_lock_required": {
+    "description": "Message shown when the phone has no screen lock set; a screen lock is required before it can be used as a card reader.",
+    "review": "standard"
+  },
+  "reader_name_label": {
+    "description": "Hint text of the field where the operator names this phone, so a manager can recognise it when approving the pairing.",
+    "review": "standard"
+  },
+  "reader_needs_setup": {
+    "description": "Message shown when this phone still needs a one-time card-reading setup before it can take cards.",
+    "review": "standard"
+  },
+  "reader_offer_body": {
+    "description": "Explanatory line on the card-reader setup screen: the phone only takes card taps and holds no shop data.",
+    "review": "standard"
+  },
+  "reader_offer_title": {
+    "description": "Heading of the card-reader setup screen, offering to use this phone as a card reader for a main till.",
+    "review": "standard"
+  },
+  "reader_offline": {
+    "description": "Status shown on a paired reader phone while it is connecting or has lost the main till and is searching for it again.",
+    "review": "standard"
+  },
+  "reader_paused": {
+    "description": "Status shown when the reader app is in the background and cannot take payments; the operator must open the app again.",
+    "review": "standard"
+  },
+  "reader_pick_main": {
+    "description": "Heading above the list of main tills found on the network; the operator chooses which till to pair with.",
+    "review": "standard"
+  },
+  "reader_request_btn": {
+    "description": "Button next to a found main till that sends the pairing request to it. One tap, one request. The app shows it as '<this text>: <shop name>'.",
+    "review": "standard"
+  },
+  "reader_revoked": {
+    "description": "Message shown when a manager removed this phone as a card reader; the operator can pair it again.",
+    "review": "standard"
+  },
+  "reader_setup_btn": {
+    "description": "Button next to the setup-needed message that starts the phone's card-reading setup.",
+    "review": "standard"
+  },
+  "reader_time_left": {
+    "description": "Countdown shown during a card tap: seconds left before the request times out. Wording rule: no statement about charging.",
+    "review": "standard",
+    "placeholders": [
+      "whole number of seconds left"
+    ]
+  },
+  "reader_time_up": {
+    "description": "Result shown when the payment request timed out; tells the customer to ask the cashier. Makes no statement about charging.",
+    "review": "standard"
+  },
+  "reader_try_again": {
+    "description": "Button shown after a failed, denied or revoked pairing: starts the pairing again.",
+    "review": "standard"
+  },
+  "reader_unsupported": {
+    "description": "Message shown when this phone cannot be used as a card reader (for example no NFC or an unsupported device).",
+    "review": "standard"
+  },
+  "reader_waiting": {
+    "description": "Heading shown after a pairing request is sent: waiting for a manager to approve it on the main till.",
+    "review": "standard"
+  },
+  "reader_waiting_hint": {
+    "description": "Instruction under the pairing code: the operator shows the code to a manager, who checks it matches the one on the till.",
+    "review": "standard"
+  },
+  "status_failed": {
+    "description": "Shown on screen in every build (the status bar at the bottom of the app is forced visible) and as the notification text when the till server inside the app fails to start; followed by the technical error. Must be clear to a shop worker: it may be the only thing visible on a blank till.",
+    "review": "standard",
+    "placeholders": [
+      "the error message from the server (English, technical)"
+    ]
+  },
+  "status_running": {
+    "description": "Debug-only status bar at the bottom of the app (never in release builds): the till server has started. Plain technical status.",
+    "review": "standard",
+    "placeholders": [
+      "the till's local address, e.g. http://127.0.0.1:8080"
+    ]
+  },
+  "status_starting": {
+    "description": "Status text while the till server inside the app is still starting: shown in the debug-only status bar at the bottom of the app (never in release builds) and as the foreground-service notification text. Plain technical status.",
+    "review": "standard"
+  },
+  "tap_edu_accept": {
+    "description": "Button in the Tap to Pay explanation dialog that turns the feature on.",
+    "review": "standard"
+  },
+  "tap_edu_body": {
+    "description": "Body of the Tap to Pay explanation dialog, shown before the feature is turned on: what it needs (NFC phone, internet, a connected Stripe account), that the payment provider's own fees apply and Universal Till adds none, and that Universal Till does not see or store card details. Fee and data-handling statements: keep their meaning exact.",
+    "review": "legal"
+  },
+  "tap_edu_decline": {
+    "description": "Button in the Tap to Pay explanation dialog that declines for now; the feature stays off.",
+    "review": "standard"
+  },
+  "tap_edu_title": {
+    "description": "Title of the one-time explanation dialog shown before Tap to Pay on this phone is turned on (only in builds with Tap to Pay enabled).",
+    "review": "standard"
+  },
+  "tap_enable_location_body": {
+    "description": "Body of the dialog shown when location is switched off: tells the operator to turn it on in Android Settings to take tap payments.",
+    "review": "standard"
+  },
+  "tap_enable_location_title": {
+    "description": "Title of the dialog shown when a tap payment needs location but location is switched off on the phone.",
+    "review": "standard"
+  },
+  "tap_enable_nfc_body": {
+    "description": "Body of the dialog shown when NFC is switched off: tells the operator to turn it on in Android Settings to take tap payments.",
+    "review": "standard"
+  },
+  "tap_enable_nfc_title": {
+    "description": "Title of the dialog shown when a tap payment needs NFC but NFC is switched off on the phone.",
+    "review": "standard"
+  },
+  "tap_loc_rationale_body": {
+    "description": "Body of the location-permission explanation dialog: the payment provider requires the device's location for every tap payment to reduce fraud, and location is not used for anything else. A purpose-limitation statement about personal data: keep its meaning exact.",
+    "review": "legal"
+  },
+  "tap_loc_rationale_cancel": {
+    "description": "Button that cancels the location explanation dialog or the 'turn on NFC / location' dialog without changing anything.",
+    "review": "standard"
+  },
+  "tap_loc_rationale_ok": {
+    "description": "Button in the location explanation dialog that continues to Android's permission prompt.",
+    "review": "standard"
+  },
+  "tap_loc_rationale_title": {
+    "description": "Title of the dialog explaining why the phone's location permission is needed before the first tap payment.",
+    "review": "standard"
+  },
+  "tap_settings_open": {
+    "description": "Button in the 'turn on NFC / location' dialogs that opens the matching Android Settings screen.",
+    "review": "standard"
+  }
+}
