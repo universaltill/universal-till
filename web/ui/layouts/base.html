@@ -1190,6 +1190,7 @@
              .sb-enrol above. -->
         <button type="button" class="sb-item sb-update" id="sb-update-btn"
                 data-latest="{{ latestversion }}"><span class="btn-ico" aria-hidden="true">{{ icon "arrow-up" }}</span> {{ T "status.update_now" }}&nbsp;v{{ latestversion }}</button>
+        <span id="sb-update-live" class="visually-hidden" role="status" aria-live="polite"></span>
         {{ else if and updateinstallbridge (allowed "settings") }}
         <!-- ut-docs#1246: Android. canselfupdate is false because the Go core
              ships inside the APK and only the package installer may replace an
@@ -1592,8 +1593,18 @@
           notFinished: "{{ T "status.update_not_finished" }}",
           restarting: "{{ T "status.update_restarting" }}",
           installedReload: "{{ T "status.update_installed_reload" }}",
-          restartPending: "{{ T "status.update_restart_pending" }}"
+          restartPending: "{{ T "status.update_restart_pending" }}",
+          checking: "{{ T "status.update_checking" }}",
+          downloadingProgress: "{{ T "status.update_downloading_progress" }}",
+          megabytes: "{{ T "status.update_megabytes" }}",
+          retrying: "{{ T "status.update_retrying" }}",
+          retryingProgress: "{{ T "status.update_retrying_progress" }}",
+          retryingLong: "{{ T "status.update_retrying_long" }}",
+          verifying: "{{ T "status.update_verifying" }}",
+          installing: "{{ T "status.update_installing" }}"
         };
+        var live = document.getElementById('sb-update-live');
+        var lang = document.documentElement.lang || undefined;
         // Two-click confirm — the desktop WebView doesn't support window.confirm.
         var latest = btn.getAttribute('data-latest');
         // ut-docs#1859: was label = btn.textContent, restored via
@@ -1605,7 +1616,179 @@
         // stay plain text (no icon), same simplification as dropping the
         // decorative ⚡ prefix elsewhere in this change.
         var label = btn.innerHTML, armed = false, armTimer = null;
+        // ut-docs#7799: the apply runs in the background; this page polls
+        // /api/update/status and shows the step. target = the version being
+        // installed; wasActive = this page has seen (or started) an apply.
+        var target = latest, wasActive = false, lastLive = '';
+
+        // Busy, not disabled: a disabled button drops keyboard focus and
+        // leaves the tab order, so the person loses the progress.
+        function setBusy(on) {
+          if (on) { btn.setAttribute('aria-disabled', 'true'); btn.setAttribute('aria-busy', 'true'); }
+          else { btn.removeAttribute('aria-disabled'); btn.removeAttribute('aria-busy'); }
+        }
+        function isBusy() { return btn.getAttribute('aria-disabled') === 'true'; }
+        function say(text) {
+          if (live && text !== lastLive) { lastLive = text; live.textContent = text; }
+        }
+        function fill(tpl) {
+          var args = Array.prototype.slice.call(arguments, 1), i = 0;
+          return tpl.replace(/%s/g, function () { return String(args[i++]); });
+        }
+        function nf(opts) {
+          try { return new Intl.NumberFormat(lang, opts); } catch (e) { return new Intl.NumberFormat(undefined, opts); }
+        }
+        // The amount arrived: a percentage when the total is known (never
+        // above 100), else megabytes; '' before any byte.
+        function amount(st) {
+          if (st.bytes_total > 0) {
+            var pct = Math.min(100, Math.floor(st.bytes_done * 100 / st.bytes_total));
+            return nf({ style: 'percent' }).format(pct / 100);
+          }
+          if (st.bytes_done > 0) {
+            return fill(T.megabytes, nf({ maximumFractionDigits: 1, minimumFractionDigits: 1 }).format(st.bytes_done / 1e6));
+          }
+          return '';
+        }
+        function showAlert(text) {
+          // ut-docs#5274: the server already translated the reason (never raw
+          // error text); show it in the shared, non-modal #pos-alert banner.
+          // textContent only.
+          var pa = document.getElementById('pos-alert');
+          if (!pa) return;
+          pa.hidden = false;
+          pa.dataset.sticky = '1';
+          var pt = pa.querySelector('.notice-text');
+          if (pt) pt.textContent = text;
+        }
+        // render shows an active step: the chip text is short, the long form
+        // goes to the title and the live region (step changes only, never the
+        // ticking amount).
+        function render(st, quiet) {
+          var chip = '', long = '', amt = amount(st);
+          if (st.retrying && (st.step === 'checking' || st.step === 'downloading')) {
+            chip = amt && st.step === 'downloading' ? fill(T.retryingProgress, st.attempt, amt) : fill(T.retrying, st.attempt);
+            long = fill(T.retryingLong, st.attempt);
+          } else if (st.step === 'checking') {
+            chip = long = T.checking;
+          } else if (st.step === 'downloading') {
+            chip = amt ? fill(T.downloadingProgress, amt) : T.downloading;
+            long = T.downloading;
+          } else if (st.step === 'verifying') {
+            chip = long = T.verifying;
+          } else if (st.step === 'installing') {
+            chip = long = T.installing;
+          } else { return; }
+          wasActive = true;
+          setBusy(true);
+          if (btn.textContent !== chip) btn.textContent = chip;
+          if (long !== chip) btn.title = long; else btn.removeAttribute('title');
+          if (!quiet) say(long);
+        }
+        function stopPoll() {
+          if (window.__utUpdatePoll) { clearInterval(window.__utUpdatePoll); window.__utUpdatePoll = null; }
+        }
+        function failedChip(st, quiet) {
+          stopPoll();
+          setBusy(false);
+          btn.textContent = T.notFinished;
+          if (st && st.error) btn.title = st.error;
+          label = btn.innerHTML;
+          if (!quiet && st && st.error) showAlert(st.error);
+        }
+        function startPoll() {
+          stopPoll();
+          var fails = 0;
+          window.__utUpdatePoll = setInterval(function () {
+            fetch('/api/update/status', { cache: 'no-store' }).then(function (r) {
+              return r.ok ? r.json() : null;
+            }).then(function (res) {
+              var st = res && res.data;
+              if (!st) { onPollError(++fails); return; }
+              fails = 0;
+              // The new build already answers (the re-exec can land before
+              // "restarting" is seen): same rule as waitForRestart.
+              if (wasActive && st.running_version === target && st.step === 'idle') {
+                stopPoll(); UT.reload('update-restarted'); return;
+              }
+              if (st.step === 'restarting') { stopPoll(); waitForRestart(); return; }
+              if (st.step === 'failed') { failedChip(st, false); return; }
+              if (st.step === 'idle') {
+                if (!wasActive) return;
+                stopPoll(); setBusy(false); btn.textContent = T.uptodate; btn.removeAttribute('title');
+                return;
+              }
+              render(st, false);
+            }).catch(function () { onPollError(++fails); });
+          }, 1000);
+        }
+        function onPollError(fails) {
+          // 5xx / network: the till may be restarting — keep polling. After
+          // ~15 minutes of nothing, offer a manual reload instead.
+          if (fails < 900) return;
+          stopPoll();
+          setBusy(false);
+          btn.textContent = T.installedReload;
+          btn.onclick = function () { UT.reload('update-manual-retry'); };
+        }
+        // Archive installs re-exec in place (reconnect + reload). The mac
+        // .app quits and relaunches itself, so the window just closes and
+        // reopens on the new version.
+        //
+        // ut-docs#2759: poll /api/update/status, not /healthz — the OLD
+        // process answers /healthz too, so a restart that never happened
+        // used to "succeed" with a reload onto the old build. Reload
+        // only once running_version IS the version being installed
+        // (named by the apply response, else the button's data-latest):
+        // restart_pending=false alone is also what the old process says
+        // if its marker write failed. A 4xx or a redirect (signed out
+        // across the restart, or a server without this endpoint) falls
+        // back to the old "it answers" rule; 5xx/network errors mean
+        // "still restarting".
+        function waitForRestart() {
+          // One restart-wait per window: an htmx page change re-runs this
+          // script, and an older timer would reload a second time.
+          if (window.__utUpdateWait) { clearInterval(window.__utUpdateWait); window.__utUpdateWait = null; }
+          setBusy(true);
+          btn.textContent = T.restarting;
+          btn.removeAttribute('title');
+          say(T.restarting);
+          var tries = 0, pending = false;
+          var iv = window.__utUpdateWait = setInterval(function () {
+            tries++;
+            fetch('/api/update/status', { cache: 'no-store' }).then(function (r) {
+              if (r.redirected || (r.status >= 400 && r.status < 500)) {
+                clearInterval(iv); UT.reload('update-restarted');
+                return null;
+              }
+              return r.ok ? r.json() : null;
+            }).then(function (res) {
+              var st = res && res.data;
+              if (!st) return;
+              if (st.running_version === target) { clearInterval(iv); UT.reload('update-restarted'); return; }
+              pending = true;
+            }).catch(function () {});
+            if (tries > 90) {
+              clearInterval(iv);
+              // The swap itself already happened server-side before this
+              // loop started (Apply() returns after staging it, not after
+              // it's live) — a timeout here means the reconnect/reload
+              // never observed it come back (a slow restart, a background
+              // tab throttled by the browser, or a one-off blip), not that
+              // the update failed. Leaving the button stuck on
+              // "Restarting…" forever with no way out is what previously
+              // read as "the update doesn't work" — offer a manual retry
+              // instead of a silent, permanent dead end.
+              setBusy(false);
+              // Still the old version after ~3 minutes: say so plainly
+              // (the server has also raised a Problem), don't imply done.
+              btn.textContent = pending ? T.restartPending : T.installedReload;
+              btn.onclick = function () { UT.reload('update-manual-retry'); };
+            }
+          }, 2000);
+        }
         btn.addEventListener('click', function () {
+          if (isBusy()) return;
           if (!armed) {
             armed = true;
             btn.textContent = T.confirm + latest;
@@ -1613,7 +1796,7 @@
             return;
           }
           armed = false; clearTimeout(armTimer);
-          btn.disabled = true; btn.textContent = T.downloading;
+          setBusy(true); btn.removeAttribute('title'); btn.textContent = T.checking; say(T.checking);
           fetch('/api/update/apply', { method: 'POST' })
             .then(function (r) { return r.json().catch(function () { return {}; }); })
             .then(function (res) {
@@ -1626,80 +1809,40 @@
               var data = res && res.data;
               if (data && data.already_current) {
                 btn.textContent = T.uptodate;
-                btn.disabled = false;
+                setBusy(false);
                 return;
               }
-              var failed = !!(res && res.error);
-              btn.textContent = failed ? T.notFinished : T.restarting;
-              // A failed apply never left the server mid-restart — nothing to
-              // poll for, and polling anyway just leaves the failure message
-              // sitting there for 3 minutes before silently going stale.
-              if (failed) {
-                btn.disabled = false;
-                // ut-docs#5274: the server already translated the reason
-                // (never raw error text); show it in the shared, non-modal
-                // #pos-alert banner. textContent only.
-                if (typeof res.error === 'string') {
-                  var pa = document.getElementById('pos-alert');
-                  if (pa) {
-                    pa.hidden = false;
-                    pa.dataset.sticky = '1';
-                    var pt = pa.querySelector('.notice-text');
-                    if (pt) pt.textContent = res.error;
-                  }
-                }
+              if (res && res.error) {
+                failedChip(null, false);
+                if (typeof res.error === 'string') { showAlert(res.error); btn.title = res.error; }
                 return;
               }
-              // Archive installs re-exec in place (reconnect + reload). The mac
-              // .app quits and relaunches itself, so the window just closes and
-              // reopens on the new version.
-              //
-              // ut-docs#2759: poll /api/update/status, not /healthz — the OLD
-              // process answers /healthz too, so a restart that never happened
-              // used to "succeed" with a reload onto the old build. Reload
-              // only once running_version IS the version being installed
-              // (named by the apply response, else the button's data-latest):
-              // restart_pending=false alone is also what the old process says
-              // if its marker write failed. A 4xx or a redirect (signed out
-              // across the restart, or a server without this endpoint) falls
-              // back to the old "it answers" rule; 5xx/network errors mean
-              // "still restarting".
-              var target = (data && data.version) || latest;
-              var tries = 0, pending = false;
-              var iv = setInterval(function () {
-                tries++;
-                fetch('/api/update/status', { cache: 'no-store' }).then(function (r) {
-                  if (r.redirected || (r.status >= 400 && r.status < 500)) {
-                    clearInterval(iv); UT.reload('update-restarted');
-                    return null;
-                  }
-                  return r.ok ? r.json() : null;
-                }).then(function (res) {
-                  var st = res && res.data;
-                  if (!st) return;
-                  if (st.running_version === target) { clearInterval(iv); UT.reload('update-restarted'); return; }
-                  pending = true;
-                }).catch(function () {});
-                if (tries > 90) {
-                  clearInterval(iv);
-                  // The swap itself already happened server-side before this
-                  // loop started (Apply() returns after staging it, not after
-                  // it's live) — a timeout here means the reconnect/reload
-                  // never observed it come back (a slow restart, a background
-                  // tab throttled by the browser, or a one-off blip), not that
-                  // the update failed. Leaving the button stuck on
-                  // "Restarting…" forever with no way out is what previously
-                  // read as "the update doesn't work" — offer a manual retry
-                  // instead of a silent, permanent dead end.
-                  btn.disabled = false;
-                  // Still the old version after ~3 minutes: say so plainly
-                  // (the server has also raised a Problem), don't imply done.
-                  btn.textContent = pending ? T.restartPending : T.installedReload;
-                  btn.onclick = function () { UT.reload('update-manual-retry'); };
-                }
-              }, 2000);
-            });
+              if (data && data.started) {
+                target = data.version || latest;
+                wasActive = true;
+                startPoll();
+                return;
+              }
+              // Any other answer (a plain-text 403, …): nothing started.
+              failedChip(null, true);
+            })
+            .catch(function () { failedChip(null, true); });
         });
+        // Resume after a reload or an htmx navigation (ut-docs#7799): one
+        // read, never a POST. An apply in progress (also a nightly one)
+        // shows its step and keeps polling; a failure only relabels.
+        fetch('/api/update/status', { cache: 'no-store' }).then(function (r) {
+          return r.ok ? r.json() : null;
+        }).then(function (res) {
+          var st = res && res.data;
+          if (!st || isBusy() || armed) return;
+          if (st.step === 'restarting') { wasActive = true; waitForRestart(); return; }
+          if (st.step === 'failed') { failedChip(st, true); return; }
+          if (st.step === 'checking' || st.step === 'downloading' || st.step === 'verifying' || st.step === 'installing') {
+            render(st, true);
+            startPoll();
+          }
+        }).catch(function () {});
       })();
     </script>
     </div><!-- /ut-page -->

@@ -4227,8 +4227,18 @@
           notFinished: "Update not finished — tap to retry",
           restarting: "Restarting…",
           installedReload: "Update installed — click to reload",
-          restartPending: "Update installed — restart pending. Restart the till to finish"
+          restartPending: "Update installed — restart pending. Restart the till to finish",
+          checking: "Checking for the update…",
+          downloadingProgress: "Downloading update… %s",
+          megabytes: "%s MB",
+          retrying: "Retrying (try %s)…",
+          retryingProgress: "Retrying (try %s)… %s",
+          retryingLong: "Slow connection — retrying (try %s). Selling is not affected.",
+          verifying: "Checking the download…",
+          installing: "Installing…"
         };
+        var live = document.getElementById('sb-update-live');
+        var lang = document.documentElement.lang || undefined;
         
         var latest = btn.getAttribute('data-latest');
         
@@ -4240,7 +4250,179 @@
         
         
         var label = btn.innerHTML, armed = false, armTimer = null;
+        
+        
+        
+        var target = latest, wasActive = false, lastLive = '';
+
+        
+        
+        function setBusy(on) {
+          if (on) { btn.setAttribute('aria-disabled', 'true'); btn.setAttribute('aria-busy', 'true'); }
+          else { btn.removeAttribute('aria-disabled'); btn.removeAttribute('aria-busy'); }
+        }
+        function isBusy() { return btn.getAttribute('aria-disabled') === 'true'; }
+        function say(text) {
+          if (live && text !== lastLive) { lastLive = text; live.textContent = text; }
+        }
+        function fill(tpl) {
+          var args = Array.prototype.slice.call(arguments, 1), i = 0;
+          return tpl.replace(/%s/g, function () { return String(args[i++]); });
+        }
+        function nf(opts) {
+          try { return new Intl.NumberFormat(lang, opts); } catch (e) { return new Intl.NumberFormat(undefined, opts); }
+        }
+        
+        
+        function amount(st) {
+          if (st.bytes_total > 0) {
+            var pct = Math.min(100, Math.floor(st.bytes_done * 100 / st.bytes_total));
+            return nf({ style: 'percent' }).format(pct / 100);
+          }
+          if (st.bytes_done > 0) {
+            return fill(T.megabytes, nf({ maximumFractionDigits: 1, minimumFractionDigits: 1 }).format(st.bytes_done / 1e6));
+          }
+          return '';
+        }
+        function showAlert(text) {
+          
+          
+          
+          var pa = document.getElementById('pos-alert');
+          if (!pa) return;
+          pa.hidden = false;
+          pa.dataset.sticky = '1';
+          var pt = pa.querySelector('.notice-text');
+          if (pt) pt.textContent = text;
+        }
+        
+        
+        
+        function render(st, quiet) {
+          var chip = '', long = '', amt = amount(st);
+          if (st.retrying && (st.step === 'checking' || st.step === 'downloading')) {
+            chip = amt && st.step === 'downloading' ? fill(T.retryingProgress, st.attempt, amt) : fill(T.retrying, st.attempt);
+            long = fill(T.retryingLong, st.attempt);
+          } else if (st.step === 'checking') {
+            chip = long = T.checking;
+          } else if (st.step === 'downloading') {
+            chip = amt ? fill(T.downloadingProgress, amt) : T.downloading;
+            long = T.downloading;
+          } else if (st.step === 'verifying') {
+            chip = long = T.verifying;
+          } else if (st.step === 'installing') {
+            chip = long = T.installing;
+          } else { return; }
+          wasActive = true;
+          setBusy(true);
+          if (btn.textContent !== chip) btn.textContent = chip;
+          if (long !== chip) btn.title = long; else btn.removeAttribute('title');
+          if (!quiet) say(long);
+        }
+        function stopPoll() {
+          if (window.__utUpdatePoll) { clearInterval(window.__utUpdatePoll); window.__utUpdatePoll = null; }
+        }
+        function failedChip(st, quiet) {
+          stopPoll();
+          setBusy(false);
+          btn.textContent = T.notFinished;
+          if (st && st.error) btn.title = st.error;
+          label = btn.innerHTML;
+          if (!quiet && st && st.error) showAlert(st.error);
+        }
+        function startPoll() {
+          stopPoll();
+          var fails = 0;
+          window.__utUpdatePoll = setInterval(function () {
+            fetch('/api/update/status', { cache: 'no-store' }).then(function (r) {
+              return r.ok ? r.json() : null;
+            }).then(function (res) {
+              var st = res && res.data;
+              if (!st) { onPollError(++fails); return; }
+              fails = 0;
+              
+              
+              if (wasActive && st.running_version === target && st.step === 'idle') {
+                stopPoll(); UT.reload('update-restarted'); return;
+              }
+              if (st.step === 'restarting') { stopPoll(); waitForRestart(); return; }
+              if (st.step === 'failed') { failedChip(st, false); return; }
+              if (st.step === 'idle') {
+                if (!wasActive) return;
+                stopPoll(); setBusy(false); btn.textContent = T.uptodate; btn.removeAttribute('title');
+                return;
+              }
+              render(st, false);
+            }).catch(function () { onPollError(++fails); });
+          }, 1000);
+        }
+        function onPollError(fails) {
+          
+          
+          if (fails < 900) return;
+          stopPoll();
+          setBusy(false);
+          btn.textContent = T.installedReload;
+          btn.onclick = function () { UT.reload('update-manual-retry'); };
+        }
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        function waitForRestart() {
+          
+          
+          if (window.__utUpdateWait) { clearInterval(window.__utUpdateWait); window.__utUpdateWait = null; }
+          setBusy(true);
+          btn.textContent = T.restarting;
+          btn.removeAttribute('title');
+          say(T.restarting);
+          var tries = 0, pending = false;
+          var iv = window.__utUpdateWait = setInterval(function () {
+            tries++;
+            fetch('/api/update/status', { cache: 'no-store' }).then(function (r) {
+              if (r.redirected || (r.status >= 400 && r.status < 500)) {
+                clearInterval(iv); UT.reload('update-restarted');
+                return null;
+              }
+              return r.ok ? r.json() : null;
+            }).then(function (res) {
+              var st = res && res.data;
+              if (!st) return;
+              if (st.running_version === target) { clearInterval(iv); UT.reload('update-restarted'); return; }
+              pending = true;
+            }).catch(function () {});
+            if (tries > 90) {
+              clearInterval(iv);
+              
+              
+              
+              
+              
+              
+              
+              
+              
+              setBusy(false);
+              
+              
+              btn.textContent = pending ? T.restartPending : T.installedReload;
+              btn.onclick = function () { UT.reload('update-manual-retry'); };
+            }
+          }, 2000);
+        }
         btn.addEventListener('click', function () {
+          if (isBusy()) return;
           if (!armed) {
             armed = true;
             btn.textContent = T.confirm + latest;
@@ -4248,7 +4430,7 @@
             return;
           }
           armed = false; clearTimeout(armTimer);
-          btn.disabled = true; btn.textContent = T.downloading;
+          setBusy(true); btn.removeAttribute('title'); btn.textContent = T.checking; say(T.checking);
           fetch('/api/update/apply', { method: 'POST' })
             .then(function (r) { return r.json().catch(function () { return {}; }); })
             .then(function (res) {
@@ -4261,80 +4443,40 @@
               var data = res && res.data;
               if (data && data.already_current) {
                 btn.textContent = T.uptodate;
-                btn.disabled = false;
+                setBusy(false);
                 return;
               }
-              var failed = !!(res && res.error);
-              btn.textContent = failed ? T.notFinished : T.restarting;
-              
-              
-              
-              if (failed) {
-                btn.disabled = false;
-                
-                
-                
-                if (typeof res.error === 'string') {
-                  var pa = document.getElementById('pos-alert');
-                  if (pa) {
-                    pa.hidden = false;
-                    pa.dataset.sticky = '1';
-                    var pt = pa.querySelector('.notice-text');
-                    if (pt) pt.textContent = res.error;
-                  }
-                }
+              if (res && res.error) {
+                failedChip(null, false);
+                if (typeof res.error === 'string') { showAlert(res.error); btn.title = res.error; }
+                return;
+              }
+              if (data && data.started) {
+                target = data.version || latest;
+                wasActive = true;
+                startPoll();
                 return;
               }
               
-              
-              
-              
-              
-              
-              
-              
-              
-              
-              
-              
-              
-              
-              var target = (data && data.version) || latest;
-              var tries = 0, pending = false;
-              var iv = setInterval(function () {
-                tries++;
-                fetch('/api/update/status', { cache: 'no-store' }).then(function (r) {
-                  if (r.redirected || (r.status >= 400 && r.status < 500)) {
-                    clearInterval(iv); UT.reload('update-restarted');
-                    return null;
-                  }
-                  return r.ok ? r.json() : null;
-                }).then(function (res) {
-                  var st = res && res.data;
-                  if (!st) return;
-                  if (st.running_version === target) { clearInterval(iv); UT.reload('update-restarted'); return; }
-                  pending = true;
-                }).catch(function () {});
-                if (tries > 90) {
-                  clearInterval(iv);
-                  
-                  
-                  
-                  
-                  
-                  
-                  
-                  
-                  
-                  btn.disabled = false;
-                  
-                  
-                  btn.textContent = pending ? T.restartPending : T.installedReload;
-                  btn.onclick = function () { UT.reload('update-manual-retry'); };
-                }
-              }, 2000);
-            });
+              failedChip(null, true);
+            })
+            .catch(function () { failedChip(null, true); });
         });
+        
+        
+        
+        fetch('/api/update/status', { cache: 'no-store' }).then(function (r) {
+          return r.ok ? r.json() : null;
+        }).then(function (res) {
+          var st = res && res.data;
+          if (!st || isBusy() || armed) return;
+          if (st.step === 'restarting') { wasActive = true; waitForRestart(); return; }
+          if (st.step === 'failed') { failedChip(st, true); return; }
+          if (st.step === 'checking' || st.step === 'downloading' || st.step === 'verifying' || st.step === 'installing') {
+            render(st, true);
+            startPoll();
+          }
+        }).catch(function () {});
       })();
     </script>
     </div>

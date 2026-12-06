@@ -6256,12 +6256,16 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
   color: #052e16; background: #4ade80; text-decoration: none;
   padding: .05rem .5rem; border-radius: 999px; font-weight: 700;
   margin-inline-start: .5rem;
+  font-variant-numeric: tabular-nums; /* a ticking percent must not jiggle the chips after it (ut-docs#7799) */
 }
 /* Only the actionable pill (the <a>/<button> variants) hovers — the plain
    <span> fallback shown when no self-update path is available (ut-docs#159,
    a unix kiosk with no browser to send a link to) isn't clickable, and
    shouldn't invite a click it can't act on. */
-.statusbar :is(a, button).sb-update:hover { background: #22c55e; }
+.statusbar :is(a, button).sb-update:not([aria-disabled="true"]):hover { background: #22c55e; }
+/* An update is running (ut-docs#7799): busy, not disabled, so keyboard focus
+   stays; the colours are kept (never greyed out). */
+.statusbar .sb-update[aria-disabled="true"] { cursor: progress; }
 /* ut-docs#2733: the stuck-auto-update chip is a <span> whose remedy text is
    the link (arrow-up already leads to /plugins) — keep the chip's own dark
    ink instead of the status bar's link colour (green on green). */

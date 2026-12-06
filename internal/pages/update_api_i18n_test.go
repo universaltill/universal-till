@@ -143,9 +143,9 @@ func TestUpdateApplySuccessHelpersAreLocalized(t *testing.T) {
 		t.Errorf("current message not localized: %s", rec.Body.String())
 	}
 	rec = httptest.NewRecorder()
-	respondUpdateApplyInstalled(rec, "tr", "1.2.3")
-	if !strings.Contains(rec.Body.String(), httpx.T("tr", "status.update_restarting")) || !strings.Contains(rec.Body.String(), `"version":"1.2.3"`) {
-		t.Errorf("installed message not localized / version missing: %s", rec.Body.String())
+	respondUpdateApplyStarted(rec, "tr", "1.2.3")
+	if rec.Code != http.StatusAccepted || !strings.Contains(rec.Body.String(), httpx.T("tr", "status.update_checking")) || !strings.Contains(rec.Body.String(), `"version":"1.2.3"`) || !strings.Contains(rec.Body.String(), `"started":true`) {
+		t.Errorf("started message not localized / version missing: %d %s", rec.Code, rec.Body.String())
 	}
 }
 

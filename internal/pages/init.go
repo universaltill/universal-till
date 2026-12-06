@@ -749,7 +749,8 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerDiagnosticsSettings(mux, dp)   // diagnostic mode: nav chip, code redemption, local stop (ADR-0092, ut-docs#2169)
 	emitDiagnosticsInventory(ctx, dp)      // no-op unless a session was restored above
 	registerHelp(mux, dp)
-	registerAbout(mux, dp) // About screen: privacy, terms, licences, delete-account links on every channel (ut-docs#6402)
+	registerAbout(mux, dp)              // About screen: privacy, terms, licences, delete-account links on every channel (ut-docs#6402)
+	setUpdateApplyBackground(bgCtx, wg) // the manual apply runs on the background context and drain (ut-docs#7799)
 	registerUpdateAPI(mux, dp)
 	registerMenu(mux, dp)
 	registerMenuLayoutSettings(mux, dp) // ADR-0088 Decision D: the hidden-tiles findability surface

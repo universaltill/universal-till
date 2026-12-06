@@ -1137,15 +1137,20 @@ func TestBaseLayout_UpdateFailureBannerIsSticky_7793(t *testing.T) {
 		t.Fatalf("read base.html: %v", err)
 	}
 	src := string(raw)
-	start := strings.Index(src, "var failed = !!(res && res.error);")
+	// Since ut-docs#7799 every update failure (the POST refusal and the
+	// polled status error) goes through one showAlert helper.
+	start := strings.Index(src, "function showAlert(text) {")
 	if start < 0 {
-		t.Fatal("update-apply failed branch not found in base.html")
+		t.Fatal("update-apply showAlert helper not found in base.html")
 	}
-	end := strings.Index(src[start:], "// Archive installs re-exec in place")
+	end := strings.Index(src[start:], "\n        }\n")
 	if end < 0 {
-		t.Fatal("end of the update-apply failed branch not found in base.html")
+		t.Fatal("end of the update-apply showAlert helper not found in base.html")
 	}
 	branch := src[start : start+end]
+	if !strings.Contains(src, "showAlert(st.error)") || !strings.Contains(src, "showAlert(res.error)") {
+		t.Error("update failures (status error, POST refusal) no longer go through showAlert")
+	}
 	if !strings.Contains(branch, "pa.hidden = false;") {
 		t.Fatal("failed branch no longer shows the #pos-alert banner")
 	}

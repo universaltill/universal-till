@@ -392,7 +392,47 @@ func applyVersion(ctx context.Context, version string, idle func() bool) error {
 		return ErrApplyInProgress
 	}
 	defer applyMu.Unlock()
+	progressBegin()
+	return runApplyLocked(ctx, version, idle)
+}
 
+// applyLockedFn is a test seam (nil-free in production) for applyLocked.
+var applyLockedFn = applyLocked
+
+// runApplyLocked runs the apply and always ends the progress record, also on
+// a panic (recorded as a generic failure, then re-raised unchanged).
+func runApplyLocked(ctx context.Context, version string, idle func() bool) (err error) {
+	done := false
+	defer func() {
+		if !done {
+			progressEnd(errors.New("update failed unexpectedly"))
+			return
+		}
+		progressEnd(err)
+	}()
+	err = applyLockedFn(ctx, version, idle)
+	done = true
+	return err
+}
+
+// PrepareApply is the manual caller's two-step Apply (ut-docs#7799): it
+// refuses at once with ErrApplyInProgress, else takes the apply lock and
+// resets the progress record before returning, so the first status poll
+// sees "checking", not an old failure. run performs the apply and releases
+// the lock; call it exactly once.
+func PrepareApply(ctx context.Context) (run func() error, err error) {
+	if windowsHandover.Load() || !applyMu.TryLock() {
+		return nil, ErrApplyInProgress
+	}
+	progressBegin()
+	return func() error {
+		defer applyMu.Unlock()
+		return runApplyLocked(ctx, "", nil)
+	}, nil
+}
+
+// applyLocked is the apply proper; the caller holds applyMu.
+func applyLocked(ctx context.Context, version string, idle func() bool) error {
 	log := logging.L()
 	if !Supported() {
 		return ErrUnsupported
