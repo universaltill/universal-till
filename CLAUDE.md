@@ -90,6 +90,10 @@ linked ut-docs issue; full pre-2026-09-23 wording: `git log -p CLAUDE.md`.
   `"review_exception"`. Pre-existing keys sit in the shrink-only
   `i18n-baseline/key-meta-baseline.txt` — describe one, delete its line
   (`scripts/ci/guard-i18n-meta.sh`, ADR-0160, #4362).
+- Android `values/strings.xml` keys need an entry in
+  `android/i18n/strings.meta.json` (a subset of `en.meta.json`'s fields: `description`, `review`,
+  `placeholders`, `max_length`;
+  `scripts/ci/guard-android-i18n.sh`, ut-docs#7501).
 - Inline `<script>` text is user-facing too: use a page-local
   `var T = { key: "{{ T "some.key" }}" }` (see
   `web/ui/partials/bugreport_panel.html`). The guard also scans
