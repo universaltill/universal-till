@@ -371,6 +371,8 @@ jobs:
         run: bash scripts/ci/guard-catimport-version_test.sh
       - name: catimport tag script regression test
         run: bash scripts/ci/catimport-tag_test.sh
+      - name: cloud mirror link guard (ut-docs#7869)
+        run: bash scripts/ci/guard-cloud-mirror-link.sh --check-list && bash scripts/ci/guard-cloud-mirror-link_test.sh
       - name: i18n coverage guard
         run: bash scripts/ci/guard-i18n.sh
       - name: i18n coverage guard regression test

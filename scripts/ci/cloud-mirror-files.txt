@@ -1,0 +1,33 @@
+# Till files that ut-cloud mirrors (ut-docs#7869). A PR changing one of them
+# links its ut-cloud PR or says why not: scripts/ci/guard-cloud-mirror-link.sh.
+# Pinned to ut-cloud internal/mirrorhint (TestTillMirrorListMatchesCatalogue):
+# a new mirror adds its path here first. Format: <path> <id>[,<id>...], sorted
+# by path, ids sorted. Mirror ids: ut-docs reference/till-cloud-mirrors.md.
+docs/shop-template-classes.json shop-template-classes
+docs/till-settings-registry.json till-settings-registry
+internal/catalogpull/base.go catalogue-upload-fields
+internal/catalogtypes/types.go category-palette
+internal/cloudsync/cloudsync.go stock-receipt
+internal/data/catalog_save_repo.go catalogue-write-rules,price-ceilings
+internal/data/item_sku.go catalogue-write-rules
+internal/data/item_sku_plan.go catalogue-write-rules
+internal/data/modifier_save_repo.go price-ceilings
+internal/data/plugin_records_repo.go records-forward-rule
+internal/data/singleline_name.go catalogue-write-rules,single-line-name
+internal/diagnostics/events.go diagnostics-events
+internal/enroll/pair.go pair-contract
+internal/iconid/library.go icon-library
+internal/logging/redact.go log-redaction
+internal/pages/inventory_api.go stock-receipt
+internal/plugins/manifest.go signing-canonical-manifest
+internal/plugins/manifest_abi3.go core-event-roots,records-forward-rule
+internal/plugins/manifest_provides.go provides-closed-set
+internal/plugins/manifest_verifier.go canonical-types
+internal/plugins/plugin_id.go windows-unsafe
+internal/plugins/revocation.go revocation-feed
+internal/plugins/testdata/settings_v2_full_manifest.json manifest-settings-v2-fixture,signing-settings-v2-fixture
+internal/plugins/wasm_hostfns.go wasm-host-abi
+internal/plugins/wasm_records.go records-forward-rule
+internal/shoptype/shoptype.go provides-closed-set
+internal/taxrate/taxrate.go catalogue-write-rules
+sdk/plugin/channel/raw_wasip1.go channel-host-abi

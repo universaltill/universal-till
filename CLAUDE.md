@@ -21,6 +21,13 @@ linked ut-docs issue; full pre-2026-09-23 wording: `git log -p CLAUDE.md`.
   `catimport/VERSION` (patch fix, minor new name); `catimport-tag.yml` tags
   `catimport/vX.Y.Z` on merge — never push that tag by hand (#5882).
 
+## Cloud mirrors (ut-docs#7869, `scripts/ci/guard-cloud-mirror-link.sh`)
+- A PR changing a file in `scripts/ci/cloud-mirror-files.txt` links its
+  ut-cloud PR in the description (`ut-cloud#N`, `universaltill/ut-cloud#N` or
+  the PR URL) or carries a line `cloud-mirror:none <reason>`; ut-cloud pins the
+  list (a new mirror: add the path here first). Workflow
+  `cloud-mirror-link.yml` re-runs on description edits.
+
 ## Card data (ADR-0127, `scripts/ci/guard-card-data-schema.sh`)
 - Card data lives only in the PSP's vault: no migration names a card
   number, BIN/IIN, CVV/CVC, track data or PIN block (last4, brand, expiry,
