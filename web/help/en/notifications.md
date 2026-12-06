@@ -37,4 +37,6 @@ When a newer version of Universal Till is available, the Inbox shows "Update ava
 
 Managers and admins see the bell and the page. A role sees a notification only if it also holds the permission that notification needs: update notifications need Settings. A cashier does not see the bell or the page unless an admin gives the role the Notifications permission under Users, Permissions. A critical notice from Universal Till still shows a read-only strip that says a manager has been told and selling continues.
 
+On a satellite till, the notifications from Universal Till are the ones the main till receives: the satellite gets them from the main till, in the main till's language. What you read or dismiss on one till does not change the other.
+
 None of this ever blocks, covers or delays a sale, a payment or a refund. The till keeps working offline.
