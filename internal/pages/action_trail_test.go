@@ -69,15 +69,23 @@ func TestIssueReportAPI_IncludeActivity(t *testing.T) {
 	}{{"0", 0}, {"1", 1}, {"", 1}} {
 		withTempIssueReportDir(t)
 		mux := newIssueReportTestMux(t)
-		actiontrail.ResetForTest()
-		actiontrail.Record(actiontrail.Entry{At: time.Now().UTC(), Route: "/ui/x", Kind: "page", Method: "GET", Status: 200})
+		// The ring is process-wide (other requests in this test add to it); a
+		// unique route proves the trail reached, or stayed out of, the bundle.
+		route := "/ui/x-include-" + c.field
+		actiontrail.Record(actiontrail.Entry{At: time.Now().UTC(), Route: route, Kind: "page", Method: "GET", Status: 200})
 		postReport(t, mux, c.field)
 		bs, err := issuereport.Pending()
 		if err != nil || len(bs) != 1 {
 			t.Fatalf("pending: %v %d", err, len(bs))
 		}
-		if got := len(bs[0].Meta.ActionTrail); got != c.want {
-			t.Errorf("include_activity=%q: trail len %d, want %d", c.field, got, c.want)
+		got := 0
+		for _, e := range bs[0].Meta.ActionTrail {
+			if e.Route == route {
+				got++
+			}
+		}
+		if got != c.want || (c.want == 0 && len(bs[0].Meta.ActionTrail) != 0) {
+			t.Errorf("include_activity=%q: %d entries for %s (trail len %d), want %d", c.field, got, route, len(bs[0].Meta.ActionTrail), c.want)
 		}
 	}
 }
