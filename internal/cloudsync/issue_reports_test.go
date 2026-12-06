@@ -116,9 +116,11 @@ func TestUploadIssueReportSendsMultipartBundle(t *testing.T) {
 	if string(gotVideo) != "fake-video" {
 		t.Fatalf("video = %q", gotVideo)
 	}
+	// Meta.Logs is newest first; the wire order is oldest first
+	// (ut-docs#7792), so the same-second pair comes out reversed.
 	wantLogs := []string{
-		createdAt.Format("2006-01-02T15:04:05Z07:00") + "\tWARN\tprinter offline",
 		createdAt.Format("2006-01-02T15:04:05Z07:00") + "\tERROR\tpaper jam sensor tripped",
+		createdAt.Format("2006-01-02T15:04:05Z07:00") + "\tWARN\tprinter offline",
 	}
 	if len(gotLogs) != len(wantLogs) || gotLogs[0] != wantLogs[0] || gotLogs[1] != wantLogs[1] {
 		t.Fatalf("logs = %v, want %v", gotLogs, wantLogs)

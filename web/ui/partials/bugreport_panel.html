@@ -90,6 +90,8 @@
        bugreport-draft.js) — say that instead, next to the recorders. -->
   <p class="set-gap muted bugreport-nav-note">{{ T "issuereport.recording_across_pages" }}</p>
   <p class="muted">{{ T "issuereport.logs_note" }}</p>
+  <label class="bugreport-activity"><input type="checkbox" id="ir-include-activity" checked> <span>{{ T "issuereport.include_activity" }}</span></label>
+  <p class="muted">{{ T "issuereport.include_activity_hint" }}</p>
   <!-- "My reports" (ut-docs#348): where sent reports and their statuses
        live. A plain link, not htmx — it's a full page; the draft (and what a
        running recording has captured so far) survives it (ut-docs#2342).
@@ -604,6 +606,8 @@
       var fd = new FormData();
       fd.append('note', note);
       fd.append('contact_email', email);
+      var incl = document.getElementById('ir-include-activity');
+      fd.append('include_activity', (incl && !incl.checked) ? '0' : '1');
       if (screenBlob) fd.append('video', screenBlob, 'video.webm');
       screenshots.forEach(function (s, i) {
         fd.append('image', s.blob, 'image-' + i + '.png');

@@ -2756,5 +2756,7 @@
   "elevation.summary.locations_address_off": {"description": "Sentence in the manager-PIN prompt shown when a cashier turns off the per-location street address setting; says what the PIN will approve.", "review": "standard"},
   "elevation.summary.locations_address_on": {"description": "Sentence in the manager-PIN prompt shown when a cashier turns on the per-location street address setting; says what the PIN will approve.", "review": "standard"},
   "settings.locations_address.hint": {"description": "Help text under the Settings > Stock checkbox for recording a street address per stock location: what fields appear, that turning it off hides the fields but keeps entered addresses, and that it applies to the whole shop.", "review": "standard"},
-  "settings.locations_address.label": {"description": "Label of the Settings > Stock checkbox that adds optional street, postcode and city fields to each stock location.", "review": "standard"}
+  "settings.locations_address.label": {"description": "Label of the Settings > Stock checkbox that adds optional street, postcode and city fields to each stock location.", "review": "standard"},
+  "issuereport.include_activity": {"description": "Label of the tick box in the Report an issue panel that attaches the till's recent steps (pages opened, buttons pressed, their results) to the report. Ticked by default; sits on one line beside the box.", "review": "standard", "max_length": 50},
+  "issuereport.include_activity_hint": {"description": "Small print under the activity tick box: says what the trail holds (last 50 pages, buttons and results) and that it never holds typed text, card or customer details.", "review": "standard", "max_length": 160}
 }
