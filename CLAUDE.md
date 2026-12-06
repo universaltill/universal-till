@@ -118,6 +118,9 @@ linked ut-docs issue; full pre-2026-09-23 wording: `git log -p CLAUDE.md`.
   byte-identical in four repos — see ut-docs `reference/mail-addresses.md`.
   Reviewed exception: same-line `mail-address:allow <reason>`.
 
+## Public docs never link private repos (ut-docs#7841, `scripts/ci/guard-private-repo-links.mjs`)
+- This repo is public: no tracked doc/page/string links a `github.com/universaltill/<repo>` that is not on the guard's inline public allow-list (ut-docs, ut-cloud, ut-infra … are private — a visitor gets a 404). Name the record as plain text (`ADR-0047`, `ut-docs#3046`, ut-docs `reference/x.md`); never copy private docs in. A repo joins the list only after `--verify` shows it PUBLIC; the script and its test are byte-identical in ut-translations (ut-docs `reference/public-repo-links.md`). Per-repo excludes (with reason) in `scripts/ci/private-repo-links.config.json` (`docs/code-reviews/` is excluded — new records still write plain text); reviewed exception: same-line `private-repo-link:allow <reason>`.
+
 ## Core neutrality (#2848, ADR-0121 §11; `scripts/ci/guard-core-neutral.sh`)
 - Country, vendor, vertical and integration code ships in its ut-plugin-* repo; core Go never tests a curated list of country codes, vendor names or plugin IDs (#2888).
 - Shrink-only allow-list `scripts/ci/core-neutral-allowlist.txt` (each entry cites its move card); reviewed exception: same-line `// core-neutral:allow <reason>`.

@@ -74,6 +74,10 @@ jobs:
         run: bash scripts/ci/guard-mail-addresses.sh
       - name: Mail-address allow-list guard regression test
         run: bash scripts/ci/guard-mail-addresses_test.sh
+      - name: Public docs never link private repos (ut-docs#7841)
+        run: node scripts/ci/guard-private-repo-links.mjs
+      - name: Private-repo-link guard regression test
+        run: node --test scripts/ci/guard-private-repo-links_test.mjs
       - name: Shellcheck version guard
         run: bash scripts/ci/guard-shellcheck-version.sh
       - name: Shellcheck version guard regression test

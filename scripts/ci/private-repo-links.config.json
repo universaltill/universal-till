@@ -1,0 +1,6 @@
+{
+  "root": "../..",
+  "exclude": [
+    { "path": "docs/code-reviews/", "reason": "historical review records are an immutable audit trail (BA R2); new records write ut-docs#N as plain text" }
+  ]
+}
