@@ -1604,6 +1604,8 @@
   "orders.title": "Order status",
   "orders.view.refund_link": "Refund instead",
   "orders.view.title": "Order",
+  "osk.backspace": "Backspace",
+  "osk.clear": "Clear",
   "osk.toggle": "Keyboard",
   "page.title.admin": "Administration",
   "page.title.audit_trail": "Audit trail",

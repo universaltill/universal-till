@@ -37,28 +37,28 @@
       ['q','w','e','r','t','y','u','i','o','p'],
       ['a','s','d','f','g','h','j','k','l'],
       ['⇧','z','x','c','v','b','n','m','⌫'],
-      ['?123',',','SPACE','.','↵']
+      ['?123','CLEAR',',','SPACE','.','↵']
     ],
     tr: [
       ['1','2','3','4','5','6','7','8','9','0'],
       ['q','w','e','r','t','y','u','ı','o','p','ğ','ü'],
       ['a','s','d','f','g','h','j','k','l','ş','i'],
       ['⇧','z','x','c','v','b','n','m','ö','ç','⌫'],
-      ['?123',',','SPACE','.','↵']
+      ['?123','CLEAR',',','SPACE','.','↵']
     ],
     fa: [
       ['۱','۲','۳','۴','۵','۶','۷','۸','۹','۰'],
       ['ض','ص','ث','ق','ف','غ','ع','ه','خ','ح','ج','چ'],
       ['ش','س','ی','ب','ل','ا','ت','ن','م','ک','گ'],
       ['ظ','ط','ز','ر','ذ','د','پ','و','⌫'],
-      ['?123','،','SPACE','.','↵']
+      ['?123','CLEAR','،','SPACE','.','↵']
     ],
     ar: [
       ['١','٢','٣','٤','٥','٦','٧','٨','٩','٠'],
       ['ض','ص','ث','ق','ف','غ','ع','ه','خ','ح','ج','د'],
       ['ش','س','ي','ب','ل','ا','ت','ن','م','ك','ط'],
       ['ئ','ء','ؤ','ر','لا','ى','ة','و','ز','ظ','⌫'],
-      ['?123','،','SPACE','.','↵']
+      ['?123','CLEAR','،','SPACE','.','↵']
     ],
     // QWERTZ, not QWERTY — z and y are swapped vs `en` (real German physical
     // keyboards), plus ü/ö/ä/ß where the real keyboard has them (ut-docs#1047).
@@ -73,7 +73,7 @@
       ['q','w','e','r','t','z','u','i','o','p','ü'],
       ['a','s','d','f','g','h','j','k','l','ö','ä'],
       ['⇧','y','x','c','v','b','n','m','ß','⌫'],
-      ['?123',',','SPACE','.','↵']
+      ['?123','CLEAR',',','SPACE','.','↵']
     ],
     // QWERTY base + the accented vowels and ñ needed for real Spanish words
     // (ut-docs#1047) — same "append the extra glyphs to the ends of the
@@ -94,7 +94,7 @@
       ['q','w','e','r','t','y','u','i','o','p','á','é','ü'],
       ['a','s','d','f','g','h','j','k','l','ñ','í'],
       ['⇧','z','x','c','v','b','n','m','ó','ú','⌫'],
-      ['?123',',','SPACE','.','↵']
+      ['?123','CLEAR',',','SPACE','.','↵']
     ],
     sym: [
       ['1','2','3','4','5','6','7','8','9','0'],
@@ -104,9 +104,9 @@
       // every locale benefits from inverted punctuation on ?123
       // (ut-docs#1148), placed next to their non-inverted counterparts.
       ['!','¡','?','¿','~','<','>','[',']','⌫'],
-      ['ABC',',','SPACE','.','↵']
+      ['ABC','CLEAR',',','SPACE','.','↵']
     ],
-    num: NUM_ROWS.concat([['↵']]),
+    num: NUM_ROWS.concat([['CLEAR','↵']]),
     // Same digits/decimal/backspace rows as `num` (NUM_ROWS, above), plus a
     // literal '-' key (ut-docs#1276) for the subset of numeric fields whose
     // own HTML `pattern` declares they accept a leading minus (see
@@ -118,7 +118,7 @@
     // '-' isn't a special key in press() — it falls through to the same
     // default insert() every digit/`.` already uses, so no press() change
     // is needed to wire it up.
-    numSigned: NUM_ROWS.concat([['-','↵']])
+    numSigned: NUM_ROWS.concat([['CLEAR','-','↵']])
   };
 
   var mode = (document.body.dataset.osk || 'auto');
@@ -408,7 +408,19 @@
     osk.addEventListener('pointerdown', function (ev) {
       ev.preventDefault();
       lastKeyTapAt = Date.now();
+      // A second finger on any key stops a running repeat (its own key still
+      // acts on its pointerup).
+      // Its release must then do nothing (it neither repeats nor deletes once
+      // more): remember the pointer until its own pointerup/pointercancel.
+      if (bsHold) { stopRepeat(); swallowed[bsHold.id] = true; bsHold = null; }
+      var bsBtn = ev.target.closest && ev.target.closest('button[data-k="⌫"]');
+      if (bsBtn && current) {
+        bsHold = { id: ev.pointerId, field: current, btn: bsBtn, fired: false, timer: 0, interval: 0 };
+        bsHold.timer = setTimeout(beginRepeat, BS_HOLD_DELAY_MS);
+      }
     });
+    // Long-press must not open a context menu / callout on touch WebViews.
+    osk.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
     // ut-docs#3274: iOS WebKit ignores the cancelled pointerdown for focus.
     // Its tap gesture moves focus AFTER pointerup, via the synthetic
     // mousedown, so cancel that too; the focusout keep-focus path below
@@ -416,10 +428,47 @@
     osk.addEventListener('mousedown', function (ev) { ev.preventDefault(); });
     osk.addEventListener('pointerup', function (ev) {
       lastKeyTapAt = Date.now();
+      if (swallowed[ev.pointerId]) { delete swallowed[ev.pointerId]; return; }
+      var h = bsHold;
+      if (h && ev.pointerId === h.id) {
+        bsHold = null;
+        stopTimers(h);
+        if (h.fired) return; // the hold already deleted; release adds nothing
+      }
       var btn = ev.target.closest('button[data-k]');
       if (btn) press(btn.dataset.k);
     });
     document.body.appendChild(osk);
+    // Release/cancel anywhere (a mouse released outside #osk never reaches
+    // osk's own listener), a slide off the key, or the page going away all
+    // end the repeat. No setPointerCapture: a slide to another key must keep
+    // typing that key on release as before (#1219).
+    function endHold(ev) {
+      if (bsHold && ev.pointerId === bsHold.id) { stopRepeat(); if (ev.type === 'pointercancel') bsHold = null; }
+    }
+    document.addEventListener('pointerup', function (ev) {
+      if (!bsHold || ev.pointerId !== bsHold.id) return;
+      // Inside #osk its own listener (after this capture one) decides tap vs
+      // hold; a release anywhere else just ends the hold for good.
+      if (osk.contains(ev.target)) { stopRepeat(); return; }
+      stopRepeat();
+      bsHold = null;
+    }, true);
+    document.addEventListener('pointercancel', endHold, true);
+    // Bubble phase: runs after #osk's own pointerup; drops the marker when
+    // the cancelled finger lifts anywhere, or the browser cancels it.
+    function forgetSwallowed(ev) { delete swallowed[ev.pointerId]; }
+    document.addEventListener('pointerup', forgetSwallowed);
+    document.addEventListener('pointercancel', forgetSwallowed);
+    document.addEventListener('pointermove', function (ev) {
+      if (!bsHold || ev.pointerId !== bsHold.id) return;
+      var under = document.elementFromPoint(ev.clientX, ev.clientY);
+      if (!under || under.closest('button') !== bsHold.btn) stopRepeat();
+    }, true);
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState !== 'visible') stopRepeat();
+    });
+    window.addEventListener('blur', stopRepeat);
   }
 
   // ut-docs#2971: the numeric pad's decimal key types the shop language's
@@ -450,20 +499,35 @@
     var rows = LAYOUTS[layer];
     var numPad = layer === 'num' || layer === 'numSigned';
     var dec = numPad ? decimalKey() : '.';
+    var ds = document.body.dataset;
+    stopRepeat(); // a re-render replaces the held button (ut-docs#7828)
     osk.innerHTML = '';
     rows.forEach(function (row) {
       var r = document.createElement('div');
       r.className = 'osk-row';
       row.forEach(function (k) {
         if (numPad && k === '.') k = dec;
+        // ut-docs#7828: no Clear on a textarea (one mis-tap would wipe a
+        // multi-line note with no undo); the row keeps its other keys.
+        if (k === CLEAR_KEY && current && current.tagName === 'TEXTAREA') return;
         var b = document.createElement('button');
         b.type = 'button';
         b.dataset.k = k;
         b.className = 'osk-key' +
           (k === 'SPACE' ? ' osk-space' : '') +
           (k.length > 1 && k !== 'SPACE' && k !== 'لا' ? ' osk-fn' : '') +
+          (k === CLEAR_KEY ? ' osk-clear' : '') +
           (k === '⇧' && shiftLatched ? ' osk-caps' : (k === '⇧' && shift ? ' osk-on' : ''));
-        b.textContent = k === 'SPACE' ? '' : (shift && k.length === 1 ? k.toLocaleUpperCase(baseLayout()) : k);
+        var label = k === 'SPACE' ? '' : (shift && k.length === 1 ? k.toLocaleUpperCase(baseLayout()) : k);
+        if (k === CLEAR_KEY) {
+          // Localized word from <body data-osk-clear>; glyph only if absent.
+          label = ds.oskClear || '\u2327';
+          b.dir = 'auto';
+        } else if (k === '⌫' && ds.oskBackspace) {
+          b.setAttribute('aria-label', ds.oskBackspace);
+          b.title = ds.oskBackspace;
+        }
+        b.textContent = label;
         r.appendChild(b);
       });
       osk.appendChild(r);
@@ -514,6 +578,57 @@
     current.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
+  // ut-docs#7828: hold-to-repeat backspace + Clear key. Activation stays on
+  // pointerup (ut-docs#1219); a hold fires one deletion at BS_HOLD_DELAY_MS,
+  // then one every BS_REPEAT_MS, and its release is swallowed.
+  var CLEAR_KEY = 'CLEAR';
+  var BS_HOLD_DELAY_MS = 500;
+  var BS_REPEAT_MS = 75;
+  var swallowed = {}; // pointerIds whose hold a second finger cancelled
+  var bsHold = null; // { id, field, btn, fired, timer, interval }
+
+  function stopTimers(h) {
+    if (h.timer) { clearTimeout(h.timer); h.timer = 0; }
+    if (h.interval) { clearInterval(h.interval); h.interval = 0; }
+    if (h.btn) h.btn.classList.remove('osk-held');
+  }
+  // Stops the repeat but keeps bsHold (fired stays true) so the later
+  // release is still swallowed instead of deleting once more.
+  function stopRepeat() {
+    if (bsHold) stopTimers(bsHold);
+  }
+  function holdValid() {
+    return !!bsHold && current === bsHold.field && current.isConnected &&
+      osk && osk.classList.contains('osk-open') && document.visibilityState === 'visible';
+  }
+  function repeatStep() {
+    if (!holdValid()) { stopRepeat(); return; }
+    backspace();
+    lastKeyTapAt = Date.now(); // iOS focus-reclaim window (#3274) over a long hold
+    if (current.value === '') stopRepeat();
+  }
+  function beginRepeat() {
+    if (!bsHold) return;
+    bsHold.timer = 0;
+    if (!holdValid()) { stopRepeat(); return; }
+    bsHold.fired = true;
+    bsHold.btn.classList.add('osk-held');
+    repeatStep();
+    if (bsHold && bsHold.fired && holdValid() && current.value !== '' && !bsHold.interval) {
+      bsHold.interval = setInterval(repeatStep, BS_REPEAT_MS);
+    }
+  }
+  function clearField() {
+    if (!current) return;
+    var bad = current.validity && current.validity.badInput; // type=number: text shown, value===''
+    if (current.value === '' && !bad) return;
+    current.value = '';
+    try {
+      if (current.type !== 'number' && current.type !== 'email') current.setSelectionRange(0, 0);
+    } catch (e) { /* not selectable */ }
+    current.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
   function backspace() {
     if (!current) return;
     if (typeof current.setRangeText === 'function' && current.type !== 'number' && current.type !== 'email') {
@@ -529,6 +644,7 @@
   function press(k) {
     switch (k) {
       case '⌫': backspace(); return;
+      case CLEAR_KEY: clearField(); return;
       case '⇧':
         var nowTap = Date.now();
         if (shiftLatched) {
@@ -597,6 +713,7 @@
     // Re-tapping the field the OSK is already open for (caret placement)
     // must not reset the layer/shift or re-trigger the smooth scroll.
     if (current === el && osk && osk.classList.contains('osk-open')) return;
+    stopRepeat();
     current = el;
     // ut-docs#2815: the first tap on a filled numeric field selects it, so
     // the first key REPLACES the amount. Inserting at the tap's caret made
@@ -708,6 +825,7 @@
     // settings.html), which re-renders from scratch and never applies
     // this override in the first place when the new mode is "off" —
     // nothing left to restore there.
+    stopRepeat();
     current = null;
     // Belt-and-braces alongside show()'s own reset above: show() already
     // clears the latch on the next open, but a latch left set across a

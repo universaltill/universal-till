@@ -22,7 +22,7 @@
     <!-- ut-docs#3325: data-action / data-* hooks (see base.html). -->
     <script defer src="/public/inline-actions.js?v={{ assetv "public/inline-actions.js" }}"></script>
   </head>
-  <body class="login-screen{{ if kiosk }} kiosk{{ end }}" data-osk="{{ oskmode }}">
+  <body class="login-screen{{ if kiosk }} kiosk{{ end }}" data-osk="{{ oskmode }}" data-osk-backspace="{{ T "osk.backspace" }}" data-osk-clear="{{ T "osk.clear" }}">
     <main class="login-card">
       <img class="login-logo" src="/public/assets/logo/unitill-logo.svg" alt="Universal Till" />
       <p class="login-tagline">{{ T "auth.tagline" }}</p>

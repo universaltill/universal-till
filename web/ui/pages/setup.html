@@ -39,7 +39,7 @@
     <script defer src="/public/qr-scan.js?v={{ assetv "public/qr-scan.js" }}"></script>
     <script defer src="/public/join-scan.js?v={{ assetv "public/join-scan.js" }}"></script>
   </head>
-  <body class="login-screen{{ if kiosk }} kiosk{{ end }}" data-osk="{{ oskmode }}">
+  <body class="login-screen{{ if kiosk }} kiosk{{ end }}" data-osk="{{ oskmode }}" data-osk-backspace="{{ T "osk.backspace" }}" data-osk-clear="{{ T "osk.clear" }}">
     <!-- ut-docs#590: country/currency/tax start pre-filled from the OS locale
          + timezone (Go side, setup_detect.go) instead of blank — still freely
          changeable via the select below, detection is a default, never a
