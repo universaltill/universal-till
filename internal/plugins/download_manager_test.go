@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -455,5 +456,64 @@ func TestDownloadRetryResumesFromCurrentPartSize(t *testing.T) {
 	}
 	if res.ResumedFrom != 70 {
 		t.Fatalf("ResumedFrom = %d, want 70", res.ResumedFrom)
+	}
+}
+
+// ut-docs#7798: a redirect to another origin is refused so the marketplace
+// origin rule cannot be bypassed by a 302; same-origin redirects still work.
+func TestDownloadRefusesCrossOriginRedirect(t *testing.T) {
+	var foreignHits, originHits atomic.Int32
+	foreign := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		foreignHits.Add(1)
+		_, _ = w.Write([]byte("evil"))
+	}))
+	defer foreign.Close()
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		originHits.Add(1)
+		http.Redirect(w, r, foreign.URL+"/p.tar.gz?sig=secret-sas-value", http.StatusFound)
+	}))
+	defer origin.Close()
+
+	dm := NewDownloadManager(t.TempDir())
+	dm.maxRetries = 3
+	dm.retryBackoff = time.Millisecond
+	_, err := dm.Download(context.Background(), &DownloadRequest{
+		URL: origin.URL, PluginID: "com.test.xorigin", ExpectedChecksum: sha256Hex([]byte("evil")),
+	})
+	if !errors.Is(err, errForeignRedirect) {
+		t.Fatalf("cross-origin redirect: err = %v, want errForeignRedirect", err)
+	}
+	if foreignHits.Load() != 0 {
+		t.Fatalf("foreign origin was contacted %d times", foreignHits.Load())
+	}
+	// Permanent, not retried: one request to the origin only.
+	if n := originHits.Load(); n != 1 {
+		t.Fatalf("origin requested %d times, want 1 (a refused redirect is not retryable)", n)
+	}
+	// The error is logged and reported: it names the host, never the
+	// redirect target's path or query (a signed URL's signature).
+	if msg := err.Error(); strings.Contains(msg, "secret-sas-value") || strings.Contains(msg, "/p.tar.gz") {
+		t.Fatalf("error leaks the redirect target: %q", msg)
+	}
+}
+
+func TestDownloadFollowsSameOriginRedirect(t *testing.T) {
+	content := []byte("plugin bundle bytes")
+	mux := http.NewServeMux()
+	mux.HandleFunc("/start", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/final", http.StatusFound)
+	})
+	mux.HandleFunc("/final", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(content)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	dm := NewDownloadManager(t.TempDir())
+	res, err := dm.Download(context.Background(), &DownloadRequest{
+		URL: srv.URL + "/start", PluginID: "com.test.sameorigin", ExpectedChecksum: sha256Hex(content),
+	})
+	if err != nil || !res.Verified {
+		t.Fatalf("same-origin redirect: %+v, %v", res, err)
 	}
 }

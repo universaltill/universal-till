@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -48,9 +49,11 @@ type DownloadResult struct {
 
 // NewDownloadManager creates a new download manager
 func NewDownloadManager(tmpDir string) *DownloadManager {
+	client := netaccess.NewClient(30 * time.Minute) // long timeout for large plugins
+	client.CheckRedirect = refuseForeignRedirect
 	return &DownloadManager{
 		tmpDir:         tmpDir,
-		httpClient:     netaccess.NewClient(30 * time.Minute), // long timeout for large plugins
+		httpClient:     client,
 		maxRetries:     5,
 		retryBackoff:   2 * time.Second,
 		downloadBudget: 500 * 1024 * 1024, // 500 MB default
@@ -191,6 +194,14 @@ func (dm *DownloadManager) downloadOnce(ctx context.Context, req *DownloadReques
 
 	resp, err := dm.httpClient.Do(httpReq)
 	if err != nil {
+		// A refused cross-origin redirect: drop the *url.Error wrapper, whose
+		// text is the full redirect target (path and query, e.g. a signed
+		// URL's signature) — this error is logged and reported to the
+		// marketplace intent; the host alone says enough (ut-docs#7798).
+		var uerr *url.Error
+		if errors.As(err, &uerr) && errors.Is(err, errForeignRedirect) {
+			err = uerr.Err
+		}
 		return nil, fmt.Errorf("HTTP request failed: %w", err)
 	}
 	defer resp.Body.Close()
@@ -342,7 +353,7 @@ func (dm *DownloadManager) isRetryable(err error) bool {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return false
 	}
-	if errors.Is(err, errChecksumMismatch) {
+	if errors.Is(err, errChecksumMismatch) || errors.Is(err, errForeignRedirect) {
 		return false
 	}
 	return true
@@ -353,4 +364,33 @@ func (dm *DownloadManager) isRetryable(err error) bool {
 // "../../x" must never write outside tmpDir (ut-docs#2891 review M2 sweep).
 func (dm *DownloadManager) partFilePath(pluginID string) string {
 	return filepath.Join(dm.tmpDir, sanitizePathSegment(pluginID)+".part")
+}
+
+// errForeignRedirect: the artifact URL redirected to another origin. Refused
+// so the marketplace-origin rule (ut-docs#7798) cannot be bypassed by a 302.
+var errForeignRedirect = errors.New("download redirected to a different origin")
+
+// refuseForeignRedirect keeps Go's 10-hop cap and only follows redirects that
+// stay on the origin of the request the manager was given.
+func refuseForeignRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	first := via[0].URL
+	if !strings.EqualFold(req.URL.Scheme, first.Scheme) ||
+		!strings.EqualFold(req.URL.Hostname(), first.Hostname()) ||
+		redirectPort(req.URL) != redirectPort(first) {
+		return fmt.Errorf("%w: %s", errForeignRedirect, req.URL.Host)
+	}
+	return nil
+}
+
+func redirectPort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	if strings.EqualFold(u.Scheme, "https") {
+		return "443"
+	}
+	return "80"
 }
