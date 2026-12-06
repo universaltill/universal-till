@@ -22,6 +22,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/universaltill/universal-till/internal/actiontrail"
 	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/diagnostics"
 	"github.com/universaltill/universal-till/internal/logging"
@@ -104,6 +105,10 @@ type Meta struct {
 	// everything else here (uploadIssueReport), never a separate channel.
 	DiagnosticSessionID string            `json:"diagnostic_session_id,omitempty"`
 	DiagnosticEvents    []json.RawMessage `json:"diagnostic_events,omitempty"`
+	// ActionTrail is the till's last served requests (route patterns only,
+	// ut-docs#7792) when the operator left "attach my recent steps" ticked.
+	// Absent otherwise, so an old bundle round-trips unchanged.
+	ActionTrail []actiontrail.Entry `json:"action_trail,omitempty"`
 }
 
 // UploadFailingThreshold is how many consecutive cloud-upload failures (of
@@ -169,6 +174,9 @@ type SaveInput struct {
 	Video        []byte
 	Images       [][]byte
 	ContactEmail string
+	// IncludeActivity attaches the action trail snapshot (ut-docs#7792).
+	// Crash/diagnostic callers leave it false.
+	IncludeActivity bool
 }
 
 // SaveReport writes a new bundle to the pending queue. A typed description
@@ -218,6 +226,9 @@ func saveBundleFiles(dir, id string, in SaveInput) error {
 	// ADR-0092 §6: attach the active diagnostic session's recent events,
 	// if any. A read-only snapshot — nothing is consumed from the queue.
 	meta.DiagnosticSessionID, meta.DiagnosticEvents = diagnostics.RecentForIssueReport()
+	if in.IncludeActivity {
+		meta.ActionTrail = actiontrail.Snapshot()
+	}
 	mb, err := json.MarshalIndent(meta, "", "  ")
 	if err != nil {
 		return fmt.Errorf("issuereport: encode meta: %w", err)

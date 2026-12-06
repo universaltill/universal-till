@@ -1289,6 +1289,8 @@
   "issuereport.contact_email_required": "Enter an email address so we can ask you about this report.",
   "issuereport.contact_email_required_label": "Email for questions",
   "issuereport.description_required": "Type a description of the problem.",
+  "issuereport.include_activity": "Attach recent steps on this till",
+  "issuereport.include_activity_hint": "The last 50 pages and buttons used on this till (by anyone), with their results. Never typed text, card or customer details.",
   "issuereport.intro": "Describe what happened by typing (and optionally record your screen or add screenshots), plus the till's recent logs. Saved on this till immediately — it's queued to upload once this shop is online.",
   "issuereport.logs_note": "The till's recent warning/error logs are attached automatically.",
   "issuereport.my_reports.attached_images": "screenshot(s)",

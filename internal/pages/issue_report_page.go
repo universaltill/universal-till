@@ -211,6 +211,8 @@ func registerIssueReportPage(mux *http.ServeMux, d *common.Deps) {
 		id, err := issuereport.SaveReport(issuereport.SaveInput{
 			Note: note, Locale: locale, Video: video, Images: images,
 			ContactEmail: contactEmail.Email,
+			// A missing field (a cached old panel) means include (ut-docs#7792).
+			IncludeActivity: r.FormValue("include_activity") != "0",
 		})
 		if err != nil {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "issuereport.save_error", "issuereport", err)
