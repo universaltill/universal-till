@@ -125,7 +125,10 @@ func CleanRelayed(it Item, now time.Time) (Item, error) { return clean(it, now, 
 
 func clean(it Item, now time.Time, requireFallback bool) (Item, error) {
 	validate := func(it Item) error {
-		if err := validateCore(it, now, requireFallback); err != nil {
+		if requireFallback {
+			return Validate(it, now)
+		}
+		if err := validateCore(it, now, false); err != nil {
 			return err
 		}
 		return validateLink(it)
