@@ -131,6 +131,7 @@
       "rarely_needed_keys": [
         "kiosk.idle_reset_seconds",
         "kiosk.payment_mode",
+        "locations.address_enabled",
         "notices.enabled",
         "pos.allow_negative_inventory",
         "sale.browsing_mode",
