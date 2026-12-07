@@ -2,14 +2,17 @@ package pages
 
 import (
 	"os"
+	"reflect"
 	"testing"
 
 	"github.com/universaltill/universal-till/internal/paths"
 )
 
-// ut-docs#7436 slice 2 (review H1): a back-office replica reports no
-// directive key (and creates none), a back-office main till still does.
-func TestDeviceExtra_DirectiveKey_BackofficeReplicaOmitted(t *testing.T) {
+// ut-docs#7970 slice 2: a back-office replica reports its directive key
+// (and creates it) like every other till. ut-cloud keeps a replica-joined
+// device out of main-till seal-target selection (claims.SealExcluded), so
+// the interim that hid this key (ut-docs#7436 slice 2, review H1) is gone.
+func TestDeviceExtra_DirectiveKey_BackofficeReplicaReports(t *testing.T) {
 	dp := newCloudSyncTestDeps(t)
 	orig := paths.DataDir()
 	paths.Init(t.TempDir())
@@ -20,19 +23,24 @@ func TestDeviceExtra_DirectiveKey_BackofficeReplicaOmitted(t *testing.T) {
 	}
 	setReplica(t, dp)
 	hooks := buildCloudHooks(dp, nil)
-	if _, ok := hooks.DeviceExtra(t.Context())["directive_key"]; ok {
-		t.Fatal("a back-office replica reported a directive_key")
+	rep, ok := hooks.DeviceExtra(t.Context())["directive_key"]
+	if !ok || rep == nil {
+		t.Fatal("a back-office replica reports no directive_key")
 	}
-	if _, err := os.Stat(keyFile); err == nil {
-		t.Fatal("a back-office replica created a directive key")
+	if _, err := os.Stat(keyFile); err != nil {
+		t.Fatalf("a back-office replica created no directive key: %v", err)
 	}
 
-	// A register-mode replica still reports.
+	// Switching to register mode keeps the same key (no rotation).
 	if err := dp.Settings.Set(t.Context(), "display.mode", "register"); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := hooks.DeviceExtra(t.Context())["directive_key"]; !ok {
+	again, ok := hooks.DeviceExtra(t.Context())["directive_key"]
+	if !ok {
 		t.Fatal("a register replica reports no directive_key")
+	}
+	if !reflect.DeepEqual(rep, again) {
+		t.Fatalf("directive_key changed with display.mode: %v -> %v", rep, again)
 	}
 }
 

@@ -648,17 +648,6 @@ func cloudSetQuickButtonLayout(ctx context.Context, d *common.Deps, barcodes []s
 	return fmt.Sprintf("layout applied to %d buttons", n), nil
 }
 
-// backofficeReplica is true for a replica (a primary_url is set) whose
-// display.mode is backoffice: it reports no directive_key (ut-docs#7436
-// slice 2, review H1; interim until ut-docs#7970).
-func backofficeReplica(ctx context.Context, d *common.Deps) bool {
-	if d.SyncPrimaryURL(ctx) == "" {
-		return false
-	}
-	mode, _, _ := d.Settings.Get(ctx, "display.mode")
-	return mode == "backoffice"
-}
-
 // remoteStoreNameReport is the read side for DeviceExtra's `store_name`
 // (ut-docs#3246): the main till's store.name setting, normalised the way
 // Settings → My shop saves it, so a name edited on the till shows up in my.
@@ -1825,15 +1814,13 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 			// refused by requirePrimaryDirective before any open.
 			// ut-docs#7436 slice 2.
 			//
-			// Exception (interim until ut-docs#7970): a replica in
-			// back-office mode reports no key and creates none. ut-cloud
-			// picks main-till seal targets by reported role and a
-			// back-office replica reports role=backoffice, so it could be
-			// chosen as the main till and sealed secrets sent to it.
-			if !backofficeReplica(ctx, d) {
-				if rep := directiveKeys.Report(); rep != nil {
-					extra["directive_key"] = rep
-				}
+			// A back-office replica reports its key too (ut-docs#7970):
+			// although it reports role=backoffice, ut-cloud never picks a
+			// replica-joined device as a main-till seal target
+			// (claims.SealExcluded, till-user-directives.md §1a), so it
+			// only receives the device-targeted types.
+			if rep := directiveKeys.Report(); rep != nil {
+				extra["directive_key"] = rep
 			}
 			if d.SyncPrimaryURL(ctx) == "" {
 				// ut-docs#3246: the shop name, so a rename saved under
