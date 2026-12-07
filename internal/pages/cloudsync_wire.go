@@ -648,6 +648,22 @@ func cloudSetQuickButtonLayout(ctx context.Context, d *common.Deps, barcodes []s
 	return fmt.Sprintf("layout applied to %d buttons", n), nil
 }
 
+// unrecognisedBackofficeReplica is true for a replica (a primary_url is
+// set) in display.mode backoffice that has no valid sync.till_role yet, so
+// its check-in carries no till_role for ut-cloud's seal-target exclusion
+// (ut-docs#7970; till-user-directives.md §1a rule (b)). Such a till reports
+// no directive_key.
+func unrecognisedBackofficeReplica(ctx context.Context, d *common.Deps) bool {
+	if d.SyncPrimaryURL(ctx) == "" {
+		return false
+	}
+	if mode, _, _ := d.Settings.Get(ctx, "display.mode"); mode != "backoffice" {
+		return false
+	}
+	role, _, _ := d.Settings.Get(ctx, tillRoleSettingsKey)
+	return !data.ValidTillRole(strings.TrimSpace(role))
+}
+
 // remoteStoreNameReport is the read side for DeviceExtra's `store_name`
 // (ut-docs#3246): the main till's store.name setting, normalised the way
 // Settings → My shop saves it, so a name edited on the till shows up in my.
@@ -1814,13 +1830,18 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 			// refused by requirePrimaryDirective before any open.
 			// ut-docs#7436 slice 2.
 			//
-			// A back-office replica reports its key too (ut-docs#7970):
-			// although it reports role=backoffice, ut-cloud never picks a
-			// replica-joined device as a main-till seal target
-			// (claims.SealExcluded, till-user-directives.md §1a), so it
-			// only receives the device-targeted types.
-			if rep := directiveKeys.Report(); rep != nil {
-				extra["directive_key"] = rep
+			// A back-office replica reports role=backoffice, a main-till
+			// role. It reports its key once it sends a valid till_role:
+			// ut-cloud then excludes it from main-till seal targets
+			// (claims.SealExcluded rule (b), till-user-directives.md §1a)
+			// whatever credential it holds (ut-docs#7970). Until then (a
+			// replica that joined an older main till, before its first
+			// admin pull records sync.till_role) it reports and creates no
+			// key, so the cloud can't seal main-till directives to it.
+			if !unrecognisedBackofficeReplica(ctx, d) {
+				if rep := directiveKeys.Report(); rep != nil {
+					extra["directive_key"] = rep
+				}
 			}
 			if d.SyncPrimaryURL(ctx) == "" {
 				// ut-docs#3246: the shop name, so a rename saved under
