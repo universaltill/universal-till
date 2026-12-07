@@ -34,6 +34,7 @@
   },
   "menu": {
     "/tables": "advanced",
+    "/customers": "advanced",
     "/kitchen-stations": "advanced",
     "/bluetooth-devices": "advanced",
     "/open-orders": "advanced",

@@ -278,6 +278,11 @@ var CoreMenu = []Entry{
 	// Launcher tile only, not the rail (sell-screen space wins); the same
 	// "reports" gate as the page (a cashier is sale-only, ut-docs#3079).
 	{Key: "/channel-orders", Class: ClassCommon, Href: "/channel-orders", LabelKey: "channel_orders.title", Icon: "download", Order: 1950, VisibleIf: "reports"},
+	// ut-docs#7946: the Customers page (list, visits, notes). Launcher tile only.
+	// Gated on "data_management", the action that already guards customer PII
+	// with email (the settings picker is email-free on purpose); a cashier is
+	// sale-only. Shop templates re-class it (service: common, others: More).
+	{Key: "/customers", Class: ClassCommon, Href: "/customers", LabelKey: "nav.customers", Icon: "archive", Order: 1960, VisibleIf: "data_management"},
 	{Key: "/help", Class: ClassCommon, Href: "/help", LabelKey: "nav.help", Icon: "help", Order: 2000},
 	// ADR-0193 (ut-docs#6385): the notification centre's Menu tile. Shown only
 	// while notifications.enabled is on and the viewer holds notifications.view

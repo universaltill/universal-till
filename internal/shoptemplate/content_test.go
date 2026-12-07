@@ -141,7 +141,7 @@ var contentCases = []struct {
 			"settings-order-no": adv, "settings-order-type-prompt": adv, "settings-about": adv,
 			"settings-notices": adv, "settings-stock-tracking": ess, "settings-printer": ess,
 		}),
-		hidden: []string{"/bluetooth-devices", "/kitchen-stations", "/open-orders", "/tables"},
+		hidden: []string{"/bluetooth-devices", "/customers", "/kitchen-stations", "/open-orders", "/tables"},
 		seeds:  []Seed{{Key: "sale.order_type_prompt", Value: "off"}, {Key: "sale.browsing_mode", Value: "strip_overflow"}},
 	},
 	{
@@ -150,7 +150,7 @@ var contentCases = []struct {
 			"settings-order-no": ess, "settings-order-type-prompt": ess, "settings-printer": ess,
 			"settings-invoice": adv, "settings-about": adv, "settings-notices": adv,
 		}),
-		hidden: []string{"/bluetooth-devices", "/kitchen-stations", "/tables", "/vouchers"},
+		hidden: []string{"/bluetooth-devices", "/customers", "/kitchen-stations", "/tables", "/vouchers"},
 		seeds:  []Seed{{Key: "sale.browsing_mode", Value: "strip_overflow"}},
 	},
 	{
@@ -160,7 +160,7 @@ var contentCases = []struct {
 			"settings-order-no": ess, "settings-order-type-prompt": ess, "settings-printer": ess,
 			"settings-invoice": adv, "settings-about": adv, "settings-notices": adv,
 		}),
-		hidden:  []string{"/bluetooth-devices", "/vouchers"},
+		hidden:  []string{"/bluetooth-devices", "/customers", "/vouchers"},
 		menuEss: []string{"/kitchen-stations", "/tables"},
 		seeds:   []Seed{{Key: "sale.browsing_mode", Value: "strip_overflow"}},
 	},
@@ -185,12 +185,12 @@ var contentCases = []struct {
 			"settings-invoice": adv, "settings-idle-lock": adv, "settings-staff-links": adv,
 			"settings-staff-languages": adv, "settings-about": adv, "settings-notices": adv,
 		}),
-		hidden: []string{"/bluetooth-devices", "/kitchen-stations", "/locations", "/open-orders", "/registers", "/tables", "/vouchers"},
+		hidden: []string{"/bluetooth-devices", "/customers", "/kitchen-stations", "/locations", "/open-orders", "/registers", "/tables", "/vouchers"},
 		seeds:  []Seed{{Key: "sale.browsing_mode", Value: "strip_overflow"}},
 	},
 	{
 		id:     "other",
-		hidden: []string{"/kitchen-stations", "/tables"},
+		hidden: []string{"/customers", "/kitchen-stations", "/tables"},
 		seeds:  []Seed{{Key: "sale.browsing_mode", Value: "strip_overflow"}},
 	},
 }

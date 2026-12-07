@@ -88,6 +88,7 @@ Owners manage the shop from any browser at
 - Fast checkout and sales processing
 - Inventory management
 - Customer management
+- Customers page (`/customers`, Data management permission): search by name or phone, visit history across archived sales with items and staff, staff notes (ut-docs#7946)
 - Receipt printing (thermal and regular)
 - Order status tracking (new → preparing → ready → collected, one-tap for kitchen staff; on linked tills every till sees and updates the whole shop's orders, with silent local fallback when the main till is unreachable)
 - Customer order tracking via QR (Shop plan and up: the self-order kiosk confirmation shows a QR, for orders paid at the kiosk and pay-at-counter orders alike; the customer follows their order's status — and nothing else — live on their own phone over the shop's network, a pay-at-counter order showing "waiting for payment" until it is paid; paid on a different till than the kiosk, the link can't follow it yet — ut-docs#4238; counter sales carry the same QR on the printed and on-screen receipt, switchable in the receipt designer — ut-docs#908)
@@ -806,6 +807,7 @@ _Checked against real code and the ut-docs ADRs as of 2026-07-28, not just aspir
 
 ### Confirmed not built yet (verified against the code, not guessed)
 - [ ] **Tip ledger-account posting/export** — the end-of-day (Z) report now breaks tips out by payment method and holds them out of revenue (see Tips above), but nothing here posts them to their own ledger account (e.g. German SKR03/04's 1363) or exports that to accounting software — that's DATEV/fiscal-export territory, which lives in [ut-plugin-tax-de](https://github.com/universaltill/ut-plugin-tax-de), not this repo, and needs an accountant-verified spike, not guessed at
+- [ ] **Customer entry by hand and attach-to-sale** — the Customers page (ut-docs#7946) lists, searches and annotates customers, but customers still arrive only by import or the caller-ID flow: there is no create/edit form and no way to attach a customer to a sale from the sell screen yet
 - [ ] **Per-staff sale/commission attribution** — needed for e.g. a barber shop splitting one payment's revenue across the different staff who each served that customer
 - [ ] **Booking / calendar / reservation** — needed for both restaurant table bookings and appointment-based shops (barbers, salons); one underlying feature, not two
 - [x] **Table-side ordering** (customer's own phone, QR-per-table) — each enabled table's row on the Tables page has a QR button (ut-docs#815, reworked by ut-docs#4338). The code opens the cloud's guest page `<cloud>/t/<table token>` (ADR-0159); it needs the Shop plan or above and a till connected to the cloud, and the guest's order comes back to the till as a held order on that table (it lands on the Pay-at-counter board; a guest's phone has no card terminal). The till no longer serves table ordering on the LAN: `/self-order` is the till's own screen only, so **every table QR printed before this change must be reprinted**.

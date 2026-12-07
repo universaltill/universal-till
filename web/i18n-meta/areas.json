@@ -24,6 +24,7 @@
         "age_check",
         "pfand",
         "open_orders",
+        "customers",
         "tile_sheet",
         "card_reader",
         "tap",
