@@ -648,11 +648,22 @@ func cloudSetQuickButtonLayout(ctx context.Context, d *common.Deps, barcodes []s
 	return fmt.Sprintf("layout applied to %d buttons", n), nil
 }
 
+// backofficeReplica is true for a replica (a primary_url is set) whose
+// display.mode is backoffice: it reports no directive_key (ut-docs#7436
+// slice 2, review H1; interim until ut-docs#7970).
+func backofficeReplica(ctx context.Context, d *common.Deps) bool {
+	if d.SyncPrimaryURL(ctx) == "" {
+		return false
+	}
+	mode, _, _ := d.Settings.Get(ctx, "display.mode")
+	return mode == "backoffice"
+}
+
 // remoteStoreNameReport is the read side for DeviceExtra's `store_name`
 // (ut-docs#3246): the main till's store.name setting, normalised the way
 // Settings → My shop saves it, so a name edited on the till shows up in my.
 // Only the main till calls it (the caller gates on SyncPrimaryURL, like
-// directive_key and users): it is the one place the shop decides.
+// users): it is the one place the shop decides.
 //
 // The cloud adopts the reported name only while no cloud rename
 // (a set_setting store.name directive) is still pending for the shop, so a
@@ -1388,9 +1399,10 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 	configGate := &configReportGate{}
 	rolesGate := &rolesReportGate{}
 	qbGate := &quickButtonsReportGate{}
-	// The main till's directive key (reference/till-user-directives.md §1):
-	// created lazily by DeviceExtra at the first check-in as main till,
-	// opened by the user directive hooks.
+	// This till's directive key (till-user-directives.md §1): created
+	// lazily by DeviceExtra at the first check-in on any till; opened only
+	// by main-till hooks behind requirePrimaryDirective (user directives,
+	// set_plugin_secret, import_customers).
 	directiveKeys := directivekey.Shared()
 	return cloudsync.Hooks{
 		// ADR-0176: the notices pull asks for the till's default UI language.
@@ -1803,14 +1815,27 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 			if kid, ok := approvalkey.Shared().KeyID(); ok {
 				extra["approval_kid"] = kid
 			}
-			// The main till's directive key, on every check-in (contract
-			// §1): created here at the first one. A satellite never
-			// creates or reports one, so the cloud clears a key a
-			// demoted till reported before.
-			if d.SyncPrimaryURL(ctx) == "" {
+			// Every till's own directive key, on every check-in
+			// (till-user-directives.md §1, shop-config-v1 §4.4 "Who
+			// receives"): main, additional, satellite and self-order kiosk
+			// alike, whatever credential it syncs with. Created here at
+			// the first check-in; never rotated (demote/promote keeps the
+			// file and kid). Holding it grants a replica nothing:
+			// main-till types are skipped by Tick (mainTillOnlyTypes) and
+			// refused by requirePrimaryDirective before any open.
+			// ut-docs#7436 slice 2.
+			//
+			// Exception (interim until ut-docs#7970): a replica in
+			// back-office mode reports no key and creates none. ut-cloud
+			// picks main-till seal targets by reported role and a
+			// back-office replica reports role=backoffice, so it could be
+			// chosen as the main till and sealed secrets sent to it.
+			if !backofficeReplica(ctx, d) {
 				if rep := directiveKeys.Report(); rep != nil {
 					extra["directive_key"] = rep
 				}
+			}
+			if d.SyncPrimaryURL(ctx) == "" {
 				// ut-docs#3246: the shop name, so a rename saved under
 				// Settings → My shop reaches my. See remoteStoreNameReport.
 				if name, ok := remoteStoreNameReport(ctx, d); ok {
