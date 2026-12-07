@@ -56,12 +56,14 @@ If you copy the whole till folder, or its SD card, onto other hardware, the copy
 
 ## Cloud backups
 
-On a plan that includes cloud backup, the main till copies its newest daily backup to the cloud every day, in the background, so a lost or broken till does not take your shop's history with it. The copy is encrypted on the till before it leaves it, with a key your till makes for your shop and keeps on the till (outside the database, so it is never inside a backup). Keeping a protected copy of that key in our cloud is **your choice**, and you can change it at any time:
+On a plan that includes cloud backup, the main till copies its newest daily backup to the cloud every day, in the background, so a lost or broken till does not take your shop's history with it. The copy is encrypted on the till before it leaves it, with a key your till makes for your shop and keeps on the till (outside the database, so it is never inside a backup). Keeping a protected copy of that key in our cloud is **the shop's choice**. A manager can change it on the till, unless the owner has switched the cloud copy off on my.universaltill.com or the plan no longer includes cloud backups:
 
-- **Yes, keep a copy in the cloud:** you can restore after losing this till by signing in on my.universaltill.com. We hold a wrapped copy of the key, so we could technically decrypt your backups, and anyone who gets into your account could approve a restore.
-- **No, keep it only on this till:** only this till and the copy you save hold the key. If you lose this till and your saved key, your backups cannot be read by anyone, including us.
+- **Yes, keep a copy in the cloud:** you can restore after losing this till by signing in on my.universaltill.com. We hold a wrapped copy of the key, so we could technically decrypt your backups, and anyone who gets into your account could approve a restore and a key release.
+- **No, do not send a copy:** this till does not send a copy of the key to the cloud. If the cloud already holds a copy, it stays there until the shop owner deletes it on my.universaltill.com. With no cloud copy, only this till and the copy you save hold the key: if you lose both, nobody can read your backups, including us.
 
-Until you choose, the card (and a **Backup key choice** chip in the status bar) asks, and copies to the cloud run anyway. Either way a restore needs a fresh sign-in with your second factor on my.universaltill.com, is logged, and you get an email every time. Staff have no way to approve it for you. Choosing No on the till only stops the till keeping a copy; a copy already in the cloud is removed by the owner on my.universaltill.com, with a fresh sign-in. When the owner removes it there, the till shows that it was turned off by the owner.
+Until you choose, the card (and a **Backup key choice** chip in the status bar) asks, and copies to the cloud run anyway. Either way, restoring a cloud backup needs the shop owner to approve it on my.universaltill.com with a fresh sign-in and second factor. Every cloud restore is logged, and the shop owner is sent an email about it. Staff cannot approve it for the owner. Choosing No on the till only stops the till sending a copy; a copy already in the cloud is removed by the owner on my.universaltill.com, with a fresh sign-in. When the owner removes it there, the card says the owner switched off the cloud copy, and it neither asks nor offers the switch until the owner allows a copy again on my.universaltill.com.
+
+If you chose Yes but the till has no confirmation yet that the cloud holds the copy (for example the till is offline), the card says so, and the till sends the copy with its next cloud backup. When the shop's plan no longer includes cloud backups and the cloud may hold a copy of the key (a copy was confirmed, or you chose Yes), the card says it may still hold it, and the shop owner can delete it on my.universaltill.com.
 
 - Settings → Backups → **Cloud backups** shows when the last copy was made. Selling is never slowed down or blocked by a copy.
 - **Copy to the cloud now** starts one straight away (it asks for the manager PIN, like Back up now).
@@ -73,7 +75,7 @@ Until you choose, the card (and a **Backup key choice** chip in the status bar) 
 - On a restored or new phone, link the key, enter your saved key, or start a new one, as described above.
 - If the till shows a receipt-signing notice in Settings after a restore: where receipt signing (TSE) is set up, its credential stays on the old phone and is not copied to a new one, so the till cannot sign receipts until signing is set up again. First connect the till to your shop again (see above). Then open Settings → Receipt signing (TSE), enter your business details and press **Retry**. The old phone's signing access stops working once the new one is set up. If **Retry** is not offered (for example the backup was made on an older version), contact support.
 - Changing your password or second factor changes nothing about the key. Rotating the key is not available yet. If you lose access to your account, regain it through account recovery first; the key and your backups wait for you. Until then a working till keeps backing up, but a destroyed till cannot be restored from the cloud.
-- If the plan ends, the backups are kept for 30 days and then deleted. Reconnecting a plan within that time keeps them.
+- If the plan ends, the backups are kept for about 30 days and then deleted. Reconnecting a plan within that time keeps them.
 
 ## Restore a cloud backup on a new till
 
