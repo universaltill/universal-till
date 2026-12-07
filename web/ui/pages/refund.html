@@ -53,7 +53,7 @@
           <td>{{ money .UnitPrice }}</td>
           <td>
             {{ if gt .Remaining 0.0 }}
-            <input type="number" name="qty_{{ .Index }}" value="{{ .Remaining }}"
+            <input type="number" name="qty_{{ .Index }}" value="{{ .Prefill }}"
                    min="0" max="{{ .Remaining }}" step="any" style="width:6rem"
                    hx-post="/api/refund/preview" hx-trigger="input delay:200ms, change"
                    hx-include="[name='receipt'], [name^='qty_']"

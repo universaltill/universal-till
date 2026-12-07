@@ -75,13 +75,13 @@ func precompute(t *Template) *Resolved {
 		kind Kind
 		slot string
 		vals map[string]Value
-		hide bool // a class of advanced hides the tile (menu only)
+		hide bool // a class of advanced hides the tile (menu and rail)
 	}{
 		{KindSettings, "", t.Settings, false},
 		{KindSettings, slotSettings, t.SettingsLayout, false},
 		{KindMenu, slotMenu, t.Menu, true},
 		{KindItems, slotItems, t.Items, false},
-		{KindRail, slotRail, t.Rail, false},
+		{KindRail, slotRail, t.Rail, true},
 	}
 	for _, f := range families {
 		if len(f.vals) == 0 {

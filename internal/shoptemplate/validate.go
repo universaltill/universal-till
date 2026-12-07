@@ -177,11 +177,6 @@ func validateValue(t *Template, member string, kind Kind, key string, v Value, c
 		if cat.FixedClass(kind, key) {
 			return bad("%s: %q is a fixed-class row (protected or statutory) and cannot be given a class", member, key)
 		}
-		// Defence: every rail row is fixed today, so the check above already
-		// refused it.
-		if kind == KindRail && v.Class == uislot.ClassAdvanced {
-			return bad("%s: %q cannot be demoted (rail rows are not demotable)", member, key)
-		}
 		// ADR-0190 amendment 6: a non-fixed Items row is in the main list
 		// (common) or under the fold-out (advanced); the Items page has no
 		// "essential" rendering. common stays legal so a child template can

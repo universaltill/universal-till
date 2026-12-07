@@ -18,7 +18,10 @@ var seedValues = map[string]map[string]bool{
 	// "true" (the one both settings parsers read, #4287); a new service shop
 	// starts with it ON.
 	"pos.allow_negative_inventory": {"true": true},
-	"theme":                        nil,
+	// ut-docs#7941: "ask who did it when an item is added" (Settings > Staff).
+	// A service shop starts with it ON; it still asks nothing until staff exist.
+	"sell.ask_staff": {"true": true},
+	"theme":          nil,
 }
 
 // perTillSeedKeys are seeded per till, not shop-wide (ADR-0190 amendment 1:

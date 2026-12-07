@@ -25,7 +25,7 @@ func TestClassValid(t *testing.T) {
 }
 
 func TestEveryCoreRowDeclaresValidClass(t *testing.T) {
-	want := map[string]int{KindSettings: 41, KindMenu: 25, KindItems: 5, KindRail: 4}
+	want := map[string]int{KindSettings: 42, KindMenu: 26, KindItems: 5, KindRail: 4}
 	for kind, rows := range allRows() {
 		if len(rows) != want[kind] {
 			t.Errorf("%s has %d rows, want %d: update the class tables with the new row", kind, len(rows), want[kind])
@@ -47,8 +47,10 @@ func TestRailRowsAreCommonAndFixed(t *testing.T) {
 		if e.Class != ClassCommon {
 			t.Errorf("rail %q class = %q, want common", e.Key, e.Class)
 		}
-		if !FixedClassFor(KindRail, e.Key) {
-			t.Errorf("rail %q must be fixed (the rail is never demotable)", e.Key)
+		// ADR-0088 amendment (ut-docs#7941): only Sell and Menu are fixed; a
+		// template may demote the other rail icons (which hides them).
+		if want := IsProtectedRailKey(e.Key); FixedClassFor(KindRail, e.Key) != want {
+			t.Errorf("rail %q fixed = %v, want %v", e.Key, !want, want)
 		}
 	}
 }
@@ -143,7 +145,7 @@ func TestCoreSettingsBaseClasses(t *testing.T) {
 		"settings-catalog-pre-pack-unit-price": ClassAdvanced, "settings-sell-screen": ClassCommon,
 		"settings-stock-tracking": ClassCommon, "settings-backup": ClassEssential,
 		"settings-data": ClassAdvanced, "settings-retention": ClassAdvanced, "settings-cloud-staff": ClassAdvanced,
-		"settings-printer": ClassCommon, "settings-invoice": ClassCommon,
+		"settings-printer": ClassCommon, "settings-receipt-designer": ClassCommon, "settings-invoice": ClassCommon,
 		"settings-idle-lock": ClassCommon, "settings-staff-links": ClassCommon, "settings-user-sync": ClassCommon,
 		"settings-kiosk":     ClassCommon,
 		"settings-telemetry": ClassAdvanced, "settings-notices": ClassCommon,

@@ -157,7 +157,9 @@
      screen's language and, for a self-order customer's pick, again in theirs
      (the browser-print copy). Keep ids out of here: both copies are in the page. */}}
 {{ define "receipt_body" }}
-{{ if .StoreName }}<h2 class="receipt-store">{{ .StoreName }}</h2>{{ end }}
+{{ if and .LogoURL .StoreName (ne .LogoAlign "center") }}<div class="receipt-brand receipt-brand--{{ .LogoAlign }}"><img class="receipt-brand-logo" src="{{ .LogoURL }}" alt=""><h2 class="receipt-store">{{ .StoreName }}</h2></div>
+{{ else }}{{ if .LogoURL }}<img class="receipt-logo receipt-logo--{{ .LogoAlign }}" src="{{ .LogoURL }}" alt="">{{ end }}
+{{ if .StoreName }}<h2 class="receipt-store">{{ .StoreName }}</h2>{{ end }}{{ end }}
 {{ range .DesignHeader }}<div class="receipt-design-line"><small>{{ . }}</small></div>{{ end }}
 {{/* ut-docs#6663: the order number is what the customer waits for: large,
      digits only, always left-to-right. The receipt number below stays the
@@ -173,7 +175,7 @@
 {{ if .ShowBarcode }}<div class="barcode">{{ barcodesvg .ReceiptNo }}<small>{{ .ReceiptNo }}</small></div>{{ end }}
 <ul class="receipt-lines">
   {{ range .Lines }}
-  <li><span>{{ .Name }}{{ if .SKU }} <small class="muted">{{ .SKU }}</small>{{ end }} x{{ qty .Qty }}{{ if .Mixed }} <small class="muted receipt-line-mode">{{ if eq .OrderType "takeaway" }}🥡 {{ T "basket.order_type.takeaway" }}{{ else }}🍽️ {{ T "basket.order_type.dine_in" }}{{ end }}</small>{{ end }}</span><span>{{ money .TotalAfterTax }}</span></li>
+  <li><span>{{ .Name }}{{ if .SKU }} <small class="muted">{{ .SKU }}</small>{{ end }} x{{ qty .Qty }}{{ if .StaffName }} <small class="muted receipt-line-staff">{{ .StaffName }}</small>{{ end }}{{ if .Mixed }} <small class="muted receipt-line-mode">{{ if eq .OrderType "takeaway" }}🥡 {{ T "basket.order_type.takeaway" }}{{ else }}🍽️ {{ T "basket.order_type.dine_in" }}{{ end }}</small>{{ end }}</span><span>{{ money .TotalAfterTax }}</span></li>
   {{ end }}
 </ul>
 <div class="totals">
@@ -336,4 +338,5 @@
 </div>
 {{ end }}
 {{ if .DesignFooter }}<div class="receipt-design-line" style="margin-top:.5rem"><small>{{ .DesignFooter }}</small></div>{{ end }}
+{{ if .DesignVAT }}<div class="receipt-design-line" data-testid="receipt-vat"><small>{{ .DesignVAT }}</small></div>{{ end }}
 {{ end }}

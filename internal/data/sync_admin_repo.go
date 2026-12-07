@@ -418,6 +418,11 @@ var adminTables = []adminTable{
 // Grouped by why, not alphabetically — the reason is what matters to a
 // reviewer of a future migration, and several tables share one.
 var nonAdminTables = map[string]string{
+	// ut-docs#7941: the staff roster (names only, "who did it?"). OPEN: it
+	// should reach every till of the shop (a roster slice with its own bundle
+	// section and ADR-0155 §3 decision for the cloud); until then each till
+	// keeps its own list, so it is classified here, not guessed as synced.
+	"staff": "the staff roster (names only) for the sale screen's who-did-it picker (ut-docs#7941) — per-till for now, NOT yet synced to other tills; the roster-sync slice moves it to adminTables",
 	// ut-docs#7306 (ADR-0063 Amendment 1): which payee rows this till kept because the main till's bundle lacks them.
 	"payee_kept_local": "ids of payout-only worker rows this till kept locally because the main till's bundle does not carry them (ut-docs#7306) — per-till marker, never synced",
 	// ut-docs#3697 (ADR-0149 §3): the plugin-records channel.
@@ -2432,6 +2437,9 @@ var ShopWideSettingPrefixes = []string{
 	// (ut-docs#7469): stock_locations sync whole-row from the main till, so
 	// the switch is the shop's, the same on every till.
 	"locations.address_enabled",
+	// ut-docs#7941: whether the till asks "who did it?" when an item is
+	// added is the shop's choice, the same on every till.
+	"sell.ask_staff",
 	// Delivery service state and unmapped-line policy are the shop's
 	// choice, the same on every till (ut-docs#6988).
 	"delivery.",

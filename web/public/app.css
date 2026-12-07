@@ -3071,6 +3071,12 @@ body.osk-padded .modifier-modal.category-items-modal { inset-block-end: var(--os
 .line-item small { font-size: .68rem; overflow-wrap: anywhere; }
 .line-modifiers { list-style: none; margin: .15rem 0 0; padding: 0; }
 .line-modifiers li { font-size: .72rem; line-height: 1.3; }
+/* ut-docs#7941: the staff chip on a basket line (who did it); a button so a
+   tap changes it, sized as a touch target without growing the row's text. */
+.staff-chip { display: inline-flex; align-items: center; min-block-size: 2.75rem; margin-block-start: .2rem;
+  padding-inline: .7rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2);
+  color: var(--text); font: inherit; font-size: .8rem; cursor: pointer; }
+.staff-chip:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; }
 /* ut-docs#1314, phone tier (ut-docs#413's breakpoint): at 360px the whole
    basket table is ~288px while the declared qty/price/total/remove
    columns take ~257px, leaving the ITEM column ~32px — which the 2rem
@@ -9366,3 +9372,22 @@ a[data-delivery-waiting]::after { content: ""; position: absolute; inset-block-s
 @media (max-width: 480px) {
   .notice-read-actions .btn { flex: 1 1 100%; }
 }
+
+/* ut-docs#7941: the shop's own logo above the name on the on-screen receipt. */
+.receipt-logo { display: block; max-width: 60%; max-height: 90px; margin-inline: auto; margin-block-end: 8px; object-fit: contain; }
+.receipt-logo--left { margin-inline: 0 auto; }
+.receipt-logo--right { margin-inline: auto 0; }
+/* Logo beside the shop name: "left" = logo left and name at the right edge,
+   "right" = logo right and name at the left edge (ut-docs#7941). */
+.receipt-brand { display: flex; align-items: center; justify-content: space-between; gap: .8rem; margin-block-end: 8px; }
+.receipt-brand--right { flex-direction: row-reverse; }
+.receipt-brand-logo { max-width: 35%; max-height: 64px; object-fit: contain; }
+.receipt-brand .receipt-store { margin: 0; }
+.receipt-brand--left .receipt-store { text-align: end; }
+.receipt-brand--right .receipt-store { text-align: start; }
+
+/* Receipt designer tick boxes: thumb-sized rows (ut-docs#7941, phone test). */
+#rd-form .field-checks label { display: flex; align-items: center; gap: .6rem; min-block-size: 2.75rem; }
+#rd-form .field-checks input[type="checkbox"] { inline-size: 1.4rem; block-size: 1.4rem; flex: none; }
+#rd-form .field-checks label.rd-logo-align { flex-direction: column; align-items: stretch; gap: .25rem; padding-block: .4rem; }
+#rd-form .field-checks label.rd-logo-align select { inline-size: 100%; }

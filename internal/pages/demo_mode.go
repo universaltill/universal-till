@@ -165,6 +165,15 @@ var demoDeniedRoutes = map[string]bool{
 	// although a demo till never reports. The reminder is never shown in the
 	// demo (shopDetailsReminderDue), so its dismissal is not needed either.
 	"POST /api/settings/shop-details": true,
+	// ut-docs#7941: the staff roster holds people's names, which a visitor
+	// must not type into a public demo till. The page and its writes are
+	// refused; the sale screen's "who did it?" picker then simply has no
+	// names to show.
+	"GET /settings/staff":              true,
+	"POST /settings/staff":             true,
+	"POST /settings/staff/ask":         true,
+	"POST /settings/staff/{id}/active": true,
+	"POST /settings/staff/{id}/rename": true,
 	// ut-docs#7716: the notice-read screen. A public demo till never reports
 	// and never asks; its tick and receipt would store a visitor's choice.
 	"GET /notice-read":                                 true,
@@ -698,6 +707,13 @@ var demoAllowedRoutes = map[string]bool{
 	"GET /ui/open-orders-badge/watch": true,
 	"GET /ui/parked-orders":           true,
 	"GET /ui/pos/modifiers":           true,
+	// ut-docs#7941: reading the "who did it" settings and the shop logo, and
+	// setting who did a line already in the basket (a basket edit like the
+	// other line edits the demo allows).
+	"GET /api/catalog/item/ask-staff": true,
+	"GET /api/receipt-logo":           true,
+	"GET /ui/pos/line-staff":          true,
+	"POST /api/pos/line-staff":        true,
 	"GET /ui/pos/table-picker":        true,
 	"GET /ui/suggestions":             true,
 	// ut-docs#3582: cancelling a held order is part of the open-orders

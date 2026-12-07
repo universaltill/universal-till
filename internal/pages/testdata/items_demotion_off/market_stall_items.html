@@ -1294,6 +1294,14 @@
             </div>
             <input type="hidden" name="color" id="item-color">
           </div>
+          
+          <label class="item-standard-only item-ask-staff">Ask who did it
+            <select name="askStaff" id="item-ask-staff">
+              <option value="">Follow the shop setting</option>
+              <option value="1">Always ask</option>
+              <option value="0">Never ask</option>
+            </select>
+          </label>
           <div class="field-checks">
             <label class="item-standard-only"><input type="checkbox" name="isWeighed" id="item-weighed" value="1"> Sold by weight</label>
             <label class="item-standard-only"><input type="checkbox" name="stockUntracked" id="item-stock-untracked" value="1"> Not stock-tracked</label>
@@ -2786,6 +2794,14 @@
     document.getElementById('item-net-qty-unit').value = row.dataset.netQtyUnit || 'g';
     syncNetQuantity();
     document.getElementById('item-stock-untracked').checked = row.dataset.stockUntracked === '1';
+    (function () {
+      var sel = document.getElementById('item-ask-staff');
+      sel.value = '';
+      fetch('/api/catalog/item/ask-staff?id=' + encodeURIComponent(row.dataset.id), { credentials: 'same-origin' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (j) { if (j && document.getElementById('item-id').value === row.dataset.id) sel.value = j.value || ''; })
+        .catch(function () {});
+    })();
     document.getElementById('item-age-restricted').checked = row.dataset.ageRestricted === '1';
     document.getElementById('item-type').value = row.dataset.itemType === 'gift_voucher' ? 'gift_voucher' : 'standard';
     syncItemType();

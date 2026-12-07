@@ -20,8 +20,10 @@ var FixedMenu = []string{
 	"/settings", "/plugins", "/help", "/report-issue",
 }
 
-// FixedRail: the rail is not demotable, so every rail row is fixed.
-var FixedRail = []string{"/", "/menu", "/inventory", "/orders"}
+// FixedRail: the two protected rail rows (Sell and Menu). A template may demote
+// the others to advanced, which hides the icon; the shop restores it under
+// Settings > Hidden menu tiles (ADR-0088 amendment, ut-docs#7941, owner 2026-12-06).
+var FixedRail = []string{"/", "/menu"}
 
 // FixedItems: the Items rows a template can never class. The two rows not
 // listed (/modifiers, /catalog/option-sets) may be classed advanced by a

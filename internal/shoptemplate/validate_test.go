@@ -101,9 +101,19 @@ func TestLoadRejectsLegacyHideOfAFixedKey(t *testing.T) {
 	wantErrContains(t, err, "fixed")
 }
 
-func TestLoadRejectsDemotingRail(t *testing.T) {
-	err := loadErr(t, map[string]string{"retail": tmpl("retail", []string{"retail"}, `"rail":{"/orders":"advanced"}`)})
-	wantErrContains(t, err, "cannot be demoted")
+func TestLoadRejectsDemotingProtectedRailRow(t *testing.T) {
+	err := loadErr(t, map[string]string{"retail": tmpl("retail", []string{"retail"}, `"rail":{"/menu":"advanced"}`)})
+	wantErrContains(t, err, "fixed")
+}
+
+// ADR-0088 amendment (ut-docs#7941): a template may demote a non-protected rail
+// icon; it becomes a hide the shop can restore.
+func TestLoadAllowsDemotingARailIcon(t *testing.T) {
+	s := mustLoad(t, map[string]string{"retail": tmpl("retail", []string{"retail"}, `"rail":{"/orders":"advanced"}`)})
+	am := s.ForType("retail").Amendments("rail")
+	if len(am) != 1 || am[0].Key != "/orders" || !am[0].Hide {
+		t.Fatalf("amendments = %+v, want one hide of /orders", am)
+	}
 }
 
 func TestLoadRejectsSuggestOutsideCapabilitySet(t *testing.T) {

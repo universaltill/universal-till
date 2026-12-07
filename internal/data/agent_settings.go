@@ -173,6 +173,12 @@ var AgentSettings = withNoticeRead([]AgentSetting{
 		LabelKey: "settings.sell_screen.browsing_mode_label", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeEnum, Tier: SettingTierNormal, RemoteWritable: true, Default: "category_tabs",
 		Options: []string{"category_tabs", "all_filter_chips", "strip_overflow"}},
+	// ut-docs#7941: ask which staff member did an item when it is added.
+	// Owned by Settings > Staff; registered so a shop template can seed it.
+	{Key: KeyAskStaff, Region: "settings-sell-screen",
+		LabelKey: "staffroster.ask.title", HintKey: "staffroster.ask.help", Kind: AgentSettingBool,
+		On: "true", Off: "false", Default: "false",
+		Type: SettingTypeBool, Tier: SettingTierNormal}, // a local shop decision, not remote-writable
 	{Key: ReportRetentionModeKey, Region: "settings-retention",
 		LabelKey: "settings.retention.title", HintKey: "settings.retention.help", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeEnum, Tier: SettingTierSensitive, NotRestorableReason: "shortening it deletes records"}, // shortening it deletes records (ut-docs#3390)

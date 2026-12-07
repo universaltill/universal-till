@@ -280,6 +280,14 @@
                     {{ else }}
                     <small class="muted">{{ .SKU }}</small>
                     {{ end }}
+                    {{/* ut-docs#7941: who did this line. Tapping the chip opens
+                         the same staff picker to change it. */}}
+                    {{ if .StaffName }}
+                    <button type="button" class="staff-chip" data-testid="line-staff-chip"
+                            hx-get="/ui/pos/line-staff" hx-vals='{{ jsonVals "key" .LineKey }}'
+                            hx-target="#modifier-modal" hx-swap="innerHTML"
+                            aria-label="{{ TM "staffroster.chip.aria" "name" .StaffName }}">{{ .StaffName }}</button>
+                    {{ end }}
                     {{ if .Modifiers }}
                     <ul class="line-modifiers">
                       {{ range .Modifiers }}
