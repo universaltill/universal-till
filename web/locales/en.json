@@ -4682,6 +4682,7 @@
   "delivery.silent.title": "Delivery orders may not reach this till.",
   "delivery.silent.since": "Last heard from the platform {time}.",
   "delivery.platform.not_answering": "The platform is not answering.",
+  "delivery.platform.unknown": "Delivery platform",
   "delivery.contact_platform": "Contact the platform",
   "delivery.main_only": "Answer delivery orders on the main till.",
   "delivery.err.window_expired": "The platform no longer accepts this order.",

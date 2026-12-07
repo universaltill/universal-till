@@ -7702,6 +7702,13 @@ body.osk-padded .record-dialog { block-size: calc(100% - var(--osk-reserved-heig
   html:has(.nav) { scroll-padding-block-start: calc(var(--phone-top-h) + .5rem); }
 
   /* Top bar: ☰ + logo, one row. */
+  /* ut-docs#7486 D1: #delivery-strip and #notices-strip precede the nav in
+     #ut-page's flex column; on a phone the bar must be first so it sits at
+     y=0 where the lifted Search/Edit icons, the sticky offsets and the
+     dialog insets assume it. The DOM order is unchanged (the strips' Open
+     and Acknowledge stay the first keyboard stops). Tablet+ the nav is the
+     fixed rail, where order has no effect. */
+  #ut-page > .nav { order: -1; }
   .nav {
     flex-wrap: nowrap; justify-content: flex-start; align-items: center;
     gap: .35rem; row-gap: 0; padding: 0 .4rem;
@@ -9160,6 +9167,29 @@ input[data-scanned] { direction: ltr; text-overflow: ellipsis; }
   touch-action: manipulation; }
 .delivery-btn-text { min-block-size: 3rem; padding-inline: .75rem; font-size: 1rem; white-space: normal;
   display: inline-flex; align-items: center; touch-action: manipulation; }
+/* ut-docs#7486 D1: the small controls (Mute, sound, main-till-only text) are
+   one group; on tablet+ it adds no box so the flex row is unchanged. */
+.delivery-strip-secondary { display: contents; }
+/* Phone: a compact grid, row 1 icon + title + countdown, row 2 platform
+   number + Has note + Open, an optional small row of secondary buttons. */
+@media (max-width: 480px) {
+  .delivery-strip { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto;
+    column-gap: .4rem; row-gap: .3rem; padding-block: .35rem; padding-inline: .5rem;
+    margin-block-end: 0; border-radius: 0; border-inline-width: 0; font-size: .95rem; }
+  .delivery-strip-icon { grid-area: 1 / 1; }
+  .delivery-strip-title { grid-area: 1 / 2 / auto / 4; font-size: 1rem; min-inline-size: 0;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .delivery-strip > .delivery-countdown { grid-area: 1 / 4; white-space: nowrap; max-inline-size: 10rem; }
+  .delivery-strip > .delivery-countdown .delivery-countdown-urgent { display: none; }
+  .delivery-strip-from { grid-area: 2 / 1 / auto / 3; min-inline-size: 0; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; }
+  .delivery-strip > .delivery-has-note { grid-area: 2 / 3; }
+  .delivery-strip > .delivery-btn { grid-area: 2 / 4; min-block-size: 44px; min-inline-size: 5.5rem; }
+  .delivery-strip-secondary { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .4rem; }
+  .delivery-strip-secondary:empty { display: none; }
+  .delivery-strip-secondary .delivery-btn-text { min-block-size: 44px; padding-inline: .6rem; font-size: .875rem; }
+  .delivery-strip-silent { grid-column: 1 / -1; }
+}
 .delivery-accept-short { display: none; }
 @media (max-width: 359px) {
   .delivery-accept-long { display: none; }
