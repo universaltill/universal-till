@@ -51,6 +51,25 @@ for (const viewport of SIZES) {
   }
 }
 
+// The delivery till never hears from a cloud (dummy credentials, closed port),
+// so ten minutes after it boots (cloudSyncStaleAfter) the strip grows its
+// "Delivery orders may not reach this till" row and the strip is ~60px taller.
+// CI boots every till up front and reaches this project last, so the compact
+// height budget below would depend on the run's wall-clock. These geometry
+// tests measure the normal strip: serve it without the silent row (the same
+// route-swap the no-deadline test uses). The silent row itself is covered by
+// the Go template tests.
+async function withoutSilentRow(page: import('@playwright/test').Page) {
+  await page.route('**/ui/delivery/strip', async (route) => {
+    const res = await route.fetch();
+    const body = await res.text();
+    await route.fulfill({
+      response: res,
+      body: body.replace(/<span class="delivery-strip-silent"[^>]*>(?:<span[^>]*>[^<]*<\/span>|[^<])*<\/span>/, '').replace(' is-silent', ''),
+    });
+  });
+}
+
 // ut-docs#7486 D1/D2: on a phone the delivery strip rendered ABOVE the top bar
 // (it precedes the nav in #ut-page), pushing the bar down ~285px while the
 // sale toolbar's fixed Search/Edit icons stayed at y=4..52 over the strip
@@ -59,6 +78,7 @@ for (const viewport of SIZES) {
 for (const lang of ['en', 'fa']) {
   test(`phone 360x740 sale screen: strip sits under the bar, compact, no overlap (${lang})`, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 });
+    await withoutSilentRow(page);
     await page.goto(`/?lang=${lang}`);
     const strip = page.locator('#delivery-strip [data-testid="delivery-strip"]');
     await expect(strip).toBeVisible();
@@ -113,10 +133,12 @@ for (const lang of ['en', 'fa']) {
         '<span class="delivery-countdown"><span>Accept as soon as you can</span></span>',
       );
     let swapped = 0;
+    const noSilent = (html: string) =>
+      html.replace(/<span class="delivery-strip-silent"[^>]*>(?:<span[^>]*>[^<]*<\/span>|[^<])*<\/span>/, '').replace(' is-silent', '');
     await page.route('**/ui/delivery/strip', async (route) => {
       const res = await route.fetch();
       const body = await res.text();
-      const out = noDeadline(body);
+      const out = noSilent(noDeadline(body));
       if (out !== body) swapped++;
       await route.fulfill({ response: res, body: out });
     });
