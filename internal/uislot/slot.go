@@ -282,7 +282,7 @@ var CoreMenu = []Entry{
 	// Gated on "data_management", the action that already guards customer PII
 	// with email (the settings picker is email-free on purpose); a cashier is
 	// sale-only. Shop templates re-class it (service: common, others: More).
-	{Key: "/customers", Class: ClassCommon, Href: "/customers", LabelKey: "nav.customers", Icon: "archive", Order: 1960, VisibleIf: "data_management"},
+	{Key: "/customers", Class: ClassCommon, Href: "/customers", LabelKey: "nav.customers", Icon: "user-round", Order: 1960, VisibleIf: "data_management"},
 	{Key: "/help", Class: ClassCommon, Href: "/help", LabelKey: "nav.help", Icon: "help", Order: 2000},
 	// ADR-0193 (ut-docs#6385): the notification centre's Menu tile. Shown only
 	// while notifications.enabled is on and the viewer holds notifications.view

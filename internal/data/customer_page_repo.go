@@ -20,6 +20,8 @@ import (
 var (
 	// ErrCustomerNotFound: no such customer, or an erased shell (name '').
 	ErrCustomerNotFound = errors.New("customer not found")
+	// ErrCustomerNotesInvalid: notes that are not valid UTF-8.
+	ErrCustomerNotesInvalid = errors.New("customer notes: invalid UTF-8")
 	// ErrCustomerNotesTooLong: notes longer than MaxCustomerNotesRunes.
 	ErrCustomerNotesTooLong = errors.New("customer notes too long")
 )
@@ -47,7 +49,7 @@ type CustomerListRow struct {
 }
 
 // ListCustomersPage lists customers by name. The search matches the name
-// (accent- and case-folded) or the phone (literal text, or digits against
+// (case-folded via SearchFold, which keeps accents) or the phone (literal text, or digits against
 // phone_e164). Erased shells (name ”) are never listed.
 func (r *POSRepo) ListCustomersPage(ctx context.Context, f CustomerListFilter) ([]CustomerListRow, error) {
 	if f.Limit <= 0 {
@@ -143,21 +145,32 @@ type CustomerVisit struct {
 }
 
 // CustomerVisits returns the customer's newest visits (completed or voided
-// sales and returns, live and archived), with their lines. more reports
+// sales and returns, live and archived; a return is the customer's when its
+// original sale is), with their lines. more reports
 // that older visits exist beyond limit. It never reads the LAN sales mirror.
 func (r *POSRepo) CustomerVisits(ctx context.Context, customerID string, limit int) ([]CustomerVisit, bool, error) {
 	if limit <= 0 {
 		limit = CustomerVisitsLimit
 	}
+	// A return made through the refund page carries no customer_id (the
+	// refund SaleInput has none); it is the customer's through its sale_links
+	// row to an original sale that is. Both link tables and both sale tables
+	// are read, so a reset that archived only part of the chain still shows it.
+	const ownReturn = `(customer_id = ? OR (sale_type = 'return' AND id IN (
+  SELECT k.sale_id FROM sale_links k WHERE k.original_sale_id IN (SELECT id FROM sales WHERE customer_id = ? UNION SELECT id FROM sales_archive WHERE customer_id = ?)
+  UNION
+  SELECT k.sale_id FROM sale_links_archive k WHERE k.original_sale_id IN (SELECT id FROM sales WHERE customer_id = ? UNION SELECT id FROM sales_archive WHERE customer_id = ?))))`
 	rows, err := r.db.QueryContext(ctx, `
 SELECT id, receipt_no, COALESCE(display_no,''), status, sale_type, total,
        COALESCE(completed_at, created_at) AS at, 0 AS archived
-  FROM sales WHERE customer_id = ? AND status IN ('completed','voided') AND sale_type IN ('sale','return')
+  FROM sales WHERE `+ownReturn+` AND status IN ('completed','voided') AND sale_type IN ('sale','return')
 UNION ALL
 SELECT id, receipt_no, COALESCE(display_no,''), status, sale_type, total,
        COALESCE(completed_at, created_at), 1
-  FROM sales_archive WHERE customer_id = ? AND status IN ('completed','voided') AND sale_type IN ('sale','return')
-ORDER BY at DESC, id DESC LIMIT ?`, customerID, customerID, limit+1)
+  FROM sales_archive WHERE `+ownReturn+` AND status IN ('completed','voided') AND sale_type IN ('sale','return')
+ORDER BY at DESC, id DESC LIMIT ?`,
+		customerID, customerID, customerID, customerID, customerID,
+		customerID, customerID, customerID, customerID, customerID, limit+1)
 	if err != nil {
 		return nil, false, fmt.Errorf("customer visits: %w", err)
 	}
@@ -222,7 +235,7 @@ ORDER BY 1, 2`, args...)
 // The migration-023 trigger bumps sync_admin_version, so replicas follow.
 func (r *POSRepo) UpdateCustomerNotes(ctx context.Context, id, notes string) error {
 	if !utf8.ValidString(notes) {
-		return errors.New("customer notes: invalid UTF-8")
+		return ErrCustomerNotesInvalid
 	}
 	notes = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(notes, "\r\n", "\n"), "\r", ""))
 	if utf8.RuneCountInString(notes) > MaxCustomerNotesRunes {

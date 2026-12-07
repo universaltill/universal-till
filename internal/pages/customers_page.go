@@ -87,6 +87,9 @@ func registerCustomers(mux *http.ServeMux, d *common.Deps) {
 			views = append(views, customerRowView{CustomerListRow: row, Href: "/customers/" + url.PathEscape(row.ID)})
 		}
 		out := map[string]any{"customers": views, "q": q, "filtered": q != "", "more": more}
+		if q == "" && offset == 0 && len(views) == 0 {
+			out["none"] = true // no customers at all: hide the search box
+		}
 		if more {
 			params := url.Values{}
 			if q != "" {
@@ -131,6 +134,14 @@ func registerCustomers(mux *http.ServeMux, d *common.Deps) {
 		block := "customers_list"
 		if offset > 0 {
 			block = "customers_more"
+		} else if r.Header.Get("HX-Request") == "true" {
+			// The search stays in the page address (Back restores it), as the
+			// Gift vouchers search does (ut-docs#4257). Replace, not push.
+			href := "/customers"
+			if q != "" {
+				href += "?" + url.Values{"q": {q}}.Encode()
+			}
+			w.Header().Set("HX-Replace-Url", href)
 		}
 		httpx.RenderBlock("ui/pages/customers.html", block, map[string]any{"list": list})(w, r)
 	})
@@ -139,6 +150,7 @@ func registerCustomers(mux *http.ServeMux, d *common.Deps) {
 	notesData := func(r *http.Request, id, notes, errKey string, saved bool) map[string]any {
 		return map[string]any{
 			"id":        id,
+			"idPath":    url.PathEscape(id),
 			"notes":     notes,
 			"replica":   d.SyncPrimaryURL(r.Context()) != "",
 			"errKey":    errKey,
@@ -204,7 +216,15 @@ func registerCustomers(mux *http.ServeMux, d *common.Deps) {
 		}
 		if d.SyncPrimaryURL(r.Context()) != "" {
 			// Replica: the row is primary-wins, a local write would be reverted.
-			block(http.StatusConflict, "", "customers.error.replica_use_primary", false)
+			// Show the stored notes, not an empty block.
+			stored := ""
+			if c, err := repo.GetCustomerDetail(r.Context(), id); err == nil {
+				stored = c.Notes
+			} else if errors.Is(err, data.ErrCustomerNotFound) {
+				httpx.RenderError(w, r, http.StatusNotFound, "customers.error.not_found", nil)
+				return
+			}
+			block(http.StatusConflict, stored, "customers.error.replica_use_primary", false)
 			return
 		}
 		if err := r.ParseForm(); err != nil {
@@ -214,7 +234,15 @@ func registerCustomers(mux *http.ServeMux, d *common.Deps) {
 		notes := r.PostFormValue("notes")
 		switch err := repo.UpdateCustomerNotes(r.Context(), id, notes); {
 		case errors.Is(err, data.ErrCustomerNotesTooLong):
-			block(http.StatusBadRequest, notes, "customers.notes.error.too_long", false)
+			block(http.StatusBadRequest, notes, "customers.notes.error.max_length", false)
+			return
+		case errors.Is(err, data.ErrCustomerNotesInvalid):
+			// Invalid UTF-8 cannot be echoed back into the page: keep the stored notes.
+			stored := ""
+			if c, gerr := repo.GetCustomerDetail(r.Context(), id); gerr == nil {
+				stored = c.Notes
+			}
+			block(http.StatusBadRequest, stored, "customers.notes.error.invalid", false)
 			return
 		case errors.Is(err, data.ErrCustomerNotFound):
 			httpx.RenderError(w, r, http.StatusNotFound, "customers.error.not_found", nil)

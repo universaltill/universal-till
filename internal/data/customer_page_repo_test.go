@@ -262,8 +262,8 @@ func TestUpdateCustomerNotes(t *testing.T) {
 	if c.Notes != "keep" {
 		t.Fatalf("row changed on too-long: %q", c.Notes)
 	}
-	if err := repo.UpdateCustomerNotes(ctx, "c1", "bad\xff"); err == nil {
-		t.Fatal("invalid UTF-8 accepted")
+	if err := repo.UpdateCustomerNotes(ctx, "c1", "bad\xff"); !errors.Is(err, ErrCustomerNotesInvalid) {
+		t.Fatalf("invalid UTF-8 err = %v", err)
 	}
 	if err := repo.UpdateCustomerNotes(ctx, "nope", "x"); !errors.Is(err, ErrCustomerNotFound) {
 		t.Fatalf("unknown id err = %v", err)
@@ -290,5 +290,66 @@ func TestCustomerPage_AfterEraseCustomer(t *testing.T) {
 	_ = d.QueryRow(`SELECT COUNT(*), MAX(customer_id) FROM sales WHERE id='s1'`).Scan(&n, &cid)
 	if n != 1 || cid != nil {
 		t.Fatalf("sale n=%d customer_id=%v", n, cid)
+	}
+}
+
+// ut-docs#7946: the real refund path (refund_page.go) creates the return
+// with NO customer_id and a sale_links row to the original sale, so the
+// visit history reaches it through the link — live and archived.
+func TestCustomerVisits_IncludesReturnsLinkedToCustomersSales(t *testing.T) {
+	d, repo := cpOpen(t)
+	mustExec(t, d, `INSERT INTO customers (id, name) VALUES ('c1','Pat'), ('c2','Other')`)
+	cpSale(t, d, "sales", "orig-live", "c1", "completed", "sale", 4000, cpAt(30))
+	cpSale(t, d, "sales", "ret-live", "", "completed", "return", 4000, cpAt(29))
+	mustExec(t, d, `INSERT INTO sale_links (id, sale_id, original_sale_id, reason) VALUES ('k1','ret-live','orig-live','refund')`)
+	// A return of another customer's sale must not leak in.
+	cpSale(t, d, "sales", "orig-other", "c2", "completed", "sale", 900, cpAt(28))
+	cpSale(t, d, "sales", "ret-other", "", "completed", "return", 900, cpAt(27))
+	mustExec(t, d, `INSERT INTO sale_links (id, sale_id, original_sale_id, reason) VALUES ('k2','ret-other','orig-other','refund')`)
+	// Archived original, archived return and archived link.
+	cpSale(t, d, "sales_archive", "orig-arch", "c1", "completed", "sale", 2000, cpAt(20))
+	cpSale(t, d, "sales_archive", "ret-arch", "", "completed", "return", 2000, cpAt(19))
+	mustExec(t, d, `INSERT INTO sale_links_archive (id, sale_id, original_sale_id, reason, reset_batch_id) VALUES ('k3','ret-arch','orig-arch','refund','rb-cp')`)
+	// Live return of an archived original (link still live).
+	cpSale(t, d, "sales", "ret-mixed", "", "completed", "return", 500, cpAt(10))
+	mustExec(t, d, `INSERT INTO sale_links (id, sale_id, original_sale_id, reason) VALUES ('k4','ret-mixed','orig-arch','refund')`)
+	cpLine(t, d, "sale_lines", "ret-live", 1, "Colour", 1, "")
+
+	visits, _, err := repo.CustomerVisits(context.Background(), "c1", 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, v := range visits {
+		ids = append(ids, v.SaleID)
+	}
+	if got := strings.Join(ids, ","); got != "ret-mixed,ret-arch,orig-arch,ret-live,orig-live" {
+		t.Fatalf("visits = %s", got)
+	}
+	for _, v := range visits {
+		if strings.HasPrefix(v.SaleID, "ret-") && v.SaleType != "return" {
+			t.Fatalf("%s type %q", v.SaleID, v.SaleType)
+		}
+	}
+	if len(visits[3].Lines) != 1 || visits[3].Lines[0].Name != "Colour" {
+		t.Fatalf("return lines = %+v", visits[3].Lines)
+	}
+	// Last visit stays the customer's latest sale, never a return.
+	rows, _ := repo.ListCustomersPage(context.Background(), CustomerListFilter{Query: "Pat", Limit: 5})
+	if len(rows) != 1 || rows[0].LastVisit != cpAt(20) {
+		t.Fatalf("last visit = %+v", rows)
+	}
+}
+
+// The phone_e164 / trailing-key branch: the stored literal phone cannot match
+// these queries through c.phone LIKE, only the normalised column can.
+func TestListCustomersPage_SearchPhoneE164Only(t *testing.T) {
+	d, repo := cpOpen(t)
+	mustExec(t, d, `INSERT INTO customers (id, name, phone, phone_e164) VALUES ('c1','Pat','07700900123','+447700900123'), ('c2','Nope','01132000000','+441132000000')`)
+	for _, q := range []string{"07700 900123", "+44 7700 900123", "7700 900"} {
+		rows, err := repo.ListCustomersPage(context.Background(), CustomerListFilter{Query: q, Limit: 50})
+		if err != nil || len(rows) != 1 || rows[0].ID != "c1" {
+			t.Fatalf("%q: rows=%+v err=%v", q, rows, err)
+		}
 	}
 }

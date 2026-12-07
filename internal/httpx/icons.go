@@ -66,6 +66,9 @@ var railIcons = map[string]string{
 	// ut-docs#7941: Settings > Staff (who did it); distinct from Users/PIN glyphs.
 	"contact": `<path d="M16 2v2"/><path d="M17.915 22a6 6 0 0 0-12 0"/><path d="M8 2v2"/><circle cx="12" cy="12" r="4"/><rect x="3" y="4" width="18" height="18" rx="2"/>`,
 	"user":    `<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>`,
+	// ut-docs#7946: the Customers tile; Lucide "user-round", a person with a
+	// round head and shoulders, distinct from "user" (the PIN chip) and "users".
+	"user-round": `<circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/>`,
 	// Lock (auth.lock)
 	// Lucide "key", unmodified: the backup-key question chip (ut-docs#5066)
 	// needs its own glyph apart from the backup-settings hard-drive.

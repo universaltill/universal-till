@@ -155,8 +155,13 @@ func TestCustomerNotes_PostRules(t *testing.T) {
 	}
 	// too long
 	rec = custDo(mux, http.MethodPost, "/ui/customers/c-pat/notes", url.Values{"notes": {strings.Repeat("a", 2001)}}, nil)
-	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "Notes can be at most 2000 characters.") || notesOf() != "Prefers a #2 fade" {
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "Not saved. Notes can be at most 2000 characters.") || notesOf() != "Prefers a #2 fade" {
 		t.Fatalf("too long: %d notes=%q body=%.200s", rec.Code, notesOf(), rec.Body.String())
+	}
+	// invalid UTF-8: 400 (not 500), stored notes untouched and still shown
+	rec = custDo(mux, http.MethodPost, "/ui/customers/c-pat/notes", url.Values{"notes": {"bad\xff"}}, nil)
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "Not saved. The notes contain characters") || !strings.Contains(rec.Body.String(), "Prefers a #2 fade") || notesOf() != "Prefers a #2 fade" {
+		t.Fatalf("invalid utf-8: %d notes=%q body=%.300s", rec.Code, notesOf(), rec.Body.String())
 	}
 	// ok
 	rec = custDo(mux, http.MethodPost, "/ui/customers/c-pat/notes", url.Values{"notes": {secret}}, nil)
@@ -189,7 +194,7 @@ func TestCustomers_ReplicaIsReadOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := custDo(mux, http.MethodPost, "/ui/customers/c-pat/notes", url.Values{"notes": {"changed"}}, nil)
-	if rec.Code != 409 || !strings.Contains(rec.Body.String(), "change customer notes on the main till") {
+	if rec.Code != 409 || !strings.Contains(rec.Body.String(), "Not saved. This till follows a main till") || !strings.Contains(rec.Body.String(), "Prefers a #2 fade") {
 		t.Fatalf("replica POST: %d %.300s", rec.Code, rec.Body.String())
 	}
 	var n string
@@ -215,5 +220,44 @@ func TestCustomerPages_NoExternalURLs(t *testing.T) {
 		if m := externalURL.FindStringSubmatch(body); m != nil {
 			t.Errorf("%s references external host %q", p, m[1])
 		}
+	}
+}
+
+// ut-docs#7946 fix round: detail-page markup and formats.
+func TestCustomerDetail_FormatsAndNotesField(t *testing.T) {
+	mux, _ := customersRig(t)
+	body := custDo(mux, http.MethodGet, "/customers/c-pat", nil, nil).Body.String()
+	// created_at is SQLite's datetime('now') default: rendered as a locale date, never raw.
+	if regexp.MustCompile(`\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}`).MatchString(body) {
+		t.Fatal("Customer since rendered the raw stored timestamp")
+	}
+	for _, want := range []string{`data-osk-enter="newline"`, `dir="auto"`, `page-head-wrap`, `<bdi>1 High Street</bdi>`, `min-block-size:44px`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("detail page lacks %q", want)
+		}
+	}
+}
+
+func TestCustomersList_SearchKeptInURLAndEmptyHidesSearch(t *testing.T) {
+	mux, dp := customersRig(t)
+	req := httptest.NewRequest(http.MethodGet, "/ui/customers/list?q=lee", nil)
+	req.Header.Set("HX-Request", "true")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, auth.WithUser(req, custManager))
+	if got := rec.Header().Get("HX-Replace-Url"); got != "/customers?q=lee" {
+		t.Fatalf("HX-Replace-Url = %q", got)
+	}
+	if body := custDo(mux, http.MethodGet, "/customers", nil, nil).Body.String(); !strings.Contains(body, `name="q"`) || !strings.Contains(body, "Search") {
+		t.Fatal("search box missing with customers present")
+	}
+	if _, err := dp.Db.Exec(`DELETE FROM customers`); err != nil {
+		t.Fatal(err)
+	}
+	body := custDo(mux, http.MethodGet, "/customers", nil, nil).Body.String()
+	if strings.Contains(body, `name="q"`) || !strings.Contains(body, "imported into your shop") {
+		t.Fatalf("empty state: search box must be hidden and say where customers come from: %.400s", body)
+	}
+	if !strings.Contains(custDo(mux, http.MethodGet, "/customers?q=zz", nil, nil).Body.String(), `name="q"`) {
+		t.Fatal("a filtered empty list keeps the search box")
 	}
 }

@@ -1,7 +1,7 @@
 {{ define "content" }}
 {{ $c := .customer }}
-<div class="page-head">
-  <h1>{{ $c.Name }} {{ helpLink "customers" }}</h1>
+<div class="page-head page-head-wrap">
+  <h1 style="overflow-wrap:anywhere; min-inline-size:0">{{ $c.Name }} {{ helpLink "customers" }}</h1>
   <a class="btn secondary" href="/customers">{{ T "customers.detail.back" }}</a>
 </div>
 
@@ -14,8 +14,8 @@
   <dl style="display:grid; grid-template-columns:auto 1fr; gap:.3rem 1rem; margin:0">
     {{ if $c.Phone }}<dt class="muted">{{ T "customers.field.phone" }}</dt><dd style="margin:0"><bdi dir="ltr">{{ $c.Phone }}</bdi></dd>{{ end }}
     {{ if $c.Email }}<dt class="muted">{{ T "customers.field.email" }}</dt><dd style="margin:0"><bdi dir="ltr">{{ $c.Email }}</bdi></dd>{{ end }}
-    {{ if $c.Address }}<dt class="muted">{{ T "customers.field.address" }}</dt><dd style="margin:0">{{ $c.Address }}</dd>{{ end }}
-    {{ if $c.Postcode }}<dt class="muted">{{ T "customers.field.postcode" }}</dt><dd style="margin:0">{{ $c.Postcode }}</dd>{{ end }}
+    {{ if $c.Address }}<dt class="muted">{{ T "customers.field.address" }}</dt><dd style="margin:0"><bdi>{{ $c.Address }}</bdi></dd>{{ end }}
+    {{ if $c.Postcode }}<dt class="muted">{{ T "customers.field.postcode" }}</dt><dd style="margin:0"><bdi>{{ $c.Postcode }}</bdi></dd>{{ end }}
     {{ if $c.CreatedAt }}<dt class="muted">{{ T "customers.field.created" }}</dt><dd style="margin:0">{{ date $c.CreatedAt }}</dd>{{ end }}
   </dl>
 </div>
@@ -34,7 +34,7 @@
       <div style="display:flex; flex-wrap:wrap; gap:.3rem .8rem; align-items:baseline; justify-content:space-between">
         <span>
           <strong>{{ datetime .At }}</strong>
-          {{ if .JournalHref }}<a href="{{ .JournalHref }}">{{ if .DisplayNo }}{{ .DisplayNo }}{{ else }}{{ .ReceiptNo }}{{ end }}</a>{{ else }}<span class="muted">{{ if .DisplayNo }}{{ .DisplayNo }}{{ else }}{{ .ReceiptNo }}{{ end }}</span>{{ end }}
+          {{ if .JournalHref }}<a href="{{ .JournalHref }}" style="display:inline-block; min-block-size:44px; line-height:44px; padding-inline:.4rem">{{ if .DisplayNo }}{{ .DisplayNo }}{{ else }}{{ .ReceiptNo }}{{ end }}</a>{{ else }}<span class="muted">{{ if .DisplayNo }}{{ .DisplayNo }}{{ else }}{{ .ReceiptNo }}{{ end }}</span>{{ end }}
           {{ if eq .Status "voided" }}<span class="tag warn">{{ T "customers.visits.voided" }}</span>{{ end }}
           {{ if eq .SaleType "return" }}<span class="tag">{{ T "customers.visits.return" }}</span>{{ end }}
         </span>
@@ -64,19 +64,22 @@
 <div id="customer-notes">
   {{ if $n.replica }}
   <p style="white-space:pre-wrap; margin:0">{{ $n.notes }}</p>
-  {{ if $n.errKey }}<p class="tag warn" role="status">{{ T $n.errKey }}</p>{{ end }}
+  {{ if $n.errKey }}<p class="tag warn" role="status">{{ template "customer_notes_err" $n }}</p>{{ end }}
   {{ else }}
-  <form hx-post="/ui/customers/{{ $n.id }}/notes" hx-target="#customer-notes" hx-swap="outerHTML" action="/ui/customers/{{ $n.id }}/notes" method="post">
+  <form hx-post="/ui/customers/{{ $n.idPath }}/notes" hx-target="#customer-notes" hx-swap="outerHTML" action="/ui/customers/{{ $n.idPath }}/notes" method="post">
     <p class="muted" style="margin-block-start:0">{{ T "customers.notes.help" }}</p>
-    <textarea name="notes" rows="5" maxlength="{{ $n.maxLength }}" aria-label="{{ T "customers.notes.title" }}" style="inline-size:100%; box-sizing:border-box">{{ $n.notes }}</textarea>
+    <textarea name="notes" rows="5" dir="auto" data-osk-enter="newline" maxlength="{{ $n.maxLength }}" aria-label="{{ T "customers.notes.title" }}" style="inline-size:100%; box-sizing:border-box">{{ $n.notes }}</textarea>
     <p style="margin-block:.6rem 0">
       <button class="btn primary" type="submit">{{ T "customers.notes.save" }}</button>
     </p>
     <p aria-live="polite" style="margin-block:.4rem 0">
       {{ if $n.saved }}<span class="tag ok" role="status">{{ T "customers.notes.saved" }}</span>{{ end }}
-      {{ if $n.errKey }}<span class="tag warn" role="alert">{{ T $n.errKey }}</span>{{ end }}
+      {{ if $n.errKey }}<span class="tag warn" role="alert">{{ template "customer_notes_err" $n }}</span>{{ end }}
     </p>
   </form>
   {{ end }}
 </div>
 {{ end }}
+
+{{/* The status text: only the length error carries the limit (%d). */}}
+{{ define "customer_notes_err" }}{{ if eq .errKey "customers.notes.error.max_length" }}{{ printf (T .errKey) .maxLength }}{{ else }}{{ T .errKey }}{{ end }}{{ end }}

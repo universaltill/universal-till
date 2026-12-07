@@ -19,13 +19,15 @@
   <p class="muted" id="customers-intro">{{ T "customers.intro" }}</p>
   {{/* type="search" gets the on-screen keyboard (osk.js); Enter submits.
        No "change" trigger (ut-docs#4257: it swapped the tapped link away). */}}
+  {{ if or .q (not .list.none) }}
   <form id="customers-filter" role="search" style="display:flex; flex-wrap:wrap; gap:.35rem .8rem; align-items:end"
         hx-get="/ui/customers/list" hx-target="#customers-list" hx-swap="outerHTML"
         hx-trigger="input delay:300ms, submit">
-    <label>{{ T "translations.search" }}
+    <label>{{ T "customers.search" }}
       <input type="search" name="q" value="{{ .q }}" autocomplete="off" maxlength="100" placeholder="{{ T "customers.search_ph" }}" style="inline-size:15rem; max-inline-size:100%">
     </label>
   </form>
+  {{ end }}
 
   {{ template "customers_list" . }}
 </div>
