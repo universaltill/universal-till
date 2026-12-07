@@ -223,6 +223,11 @@ func init() {
 		"reports": func(v *menuVisibility) bool {
 			return canPerform(v.d, v.r, "reports")
 		},
+		// ut-docs#7946: the /customers tile; the page and its routes 403 on
+		// the same action (customer PII incl. email, like /api/data/customers).
+		"data_management": func(v *menuVisibility) bool {
+			return canPerform(v.d, v.r, "data_management")
+		},
 		// ADR-0193 (ut-docs#6385): the Notifications tile exists only while the
 		// centre is switched on, and only for a viewer the page itself admits
 		// (a cashier is sale-only: no tile, 403 on the route).

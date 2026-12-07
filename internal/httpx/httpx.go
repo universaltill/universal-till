@@ -1259,8 +1259,9 @@ func FuncsFor(locale string) template.FuncMap {
 	// {{ date .IssuedAt }}: date-ordering convention follows DateLocale of the request
 	// locale (de-DE renders 06.09.2026, en-US renders 09/06/2026), digit
 	// shape follows locale too, same as money above (ut-docs#1130). Accepts
-	// either a time.Time or an RFC3339 string (the storage format for
-	// stamped-at-write timestamps like invoices.IssuedAt), both rendered in
+	// either a time.Time or a stored-time string: RFC3339 (the storage format
+	// for stamped-at-write timestamps like invoices.IssuedAt) or SQLite's
+	// datetime('now') layout, which is UTC (a column DEFAULT; ut-docs#7946), both rendered in
 	// LOCAL time — right for a wall-clock event like "when this was issued
 	// at the till". An unparseable string is returned unchanged (not "") so
 	// a caller accidentally handed a non-RFC3339 string (e.g. an already
@@ -1271,8 +1272,8 @@ func FuncsFor(locale string) template.FuncMap {
 		case time.Time:
 			return FormatDate(t.Local(), locale)
 		case string:
-			parsed, err := time.Parse(time.RFC3339, t)
-			if err != nil {
+			parsed, ok := ParseStoredTime(t)
+			if !ok {
 				return t
 			}
 			return FormatDate(parsed.Local(), locale)

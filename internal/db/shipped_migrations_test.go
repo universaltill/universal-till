@@ -171,6 +171,7 @@ var shippedMigrationChecksums = map[int]string{
 	142: "9ec7a91ff99b89ceef85b4b2af149763105f923c9ae5058133023d1cd27af032",
 	143: "45c9a18032f282b6465e5867edce1c69cd42c4b32a52c495e80584ec91fd5f57",
 	144: "1000ba3c2bffd21ce6c89ebfe39a76ad0eecba4460485d529161287c54cec025",
+	145: "2d0a54f6a361b1670d8f08c81361b1c2f118717e647675b0a3fc07e909433a73",
 }
 
 // shippedMigrationProblems is the check behind TestShippedMigrationsUnchanged,

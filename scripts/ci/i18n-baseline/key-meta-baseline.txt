@@ -1395,7 +1395,6 @@ permissions.action.worker_allocation
 permissions.action_desc.audit
 permissions.action_desc.cash_adjustment
 permissions.action_desc.catalog_management
-permissions.action_desc.data_management
 permissions.action_desc.eod_report
 permissions.action_desc.fiscal_tse_override
 permissions.action_desc.import_export

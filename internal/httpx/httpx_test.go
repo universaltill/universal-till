@@ -179,6 +179,19 @@ func TestFuncsForExposesQty(t *testing.T) {
 // verified here by temporarily moving the process's local zone away from
 // UTC, since in a UTC test runner (the common case) the two would be
 // indistinguishable by output alone.
+// ut-docs#7946: a SQLite datetime('now') value ("2006-01-02 15:04:05", UTC,
+// what a column DEFAULT writes) renders in the locale's date format, not raw.
+func TestFuncsForDate_SQLiteDatetimeNow(t *testing.T) {
+	InitI18n(realI18n(t), "en")
+	orig := time.Local
+	time.Local = time.UTC
+	t.Cleanup(func() { time.Local = orig })
+	dateFn := FuncsFor("de-DE")["date"].(func(any) string)
+	if got := dateFn("2026-03-09 07:24:39"); got != "09.03.2026" {
+		t.Errorf("date(datetime('now') value) = %q, want 09.03.2026", got)
+	}
+}
+
 func TestFuncsForExposesDate(t *testing.T) {
 	InitI18n(realI18n(t), "en")
 	funcs := FuncsFor("de-DE")
