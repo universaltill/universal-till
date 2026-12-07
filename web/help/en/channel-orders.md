@@ -44,7 +44,7 @@ When this till has delivery orders, **Online orders** shows two links at the top
 
 ### The alert at the top of every screen
 
-When a delivery order waits for an answer, a strip appears at the top of every till screen, including the sale screen: **New delivery order** (or how many are waiting), the platform and order number of the one closest to its deadline, the countdown, **Has note** if the customer left a note, and **Open**, which takes you to that order on the board. It never covers the screen and never stops a sale. The note itself is never shown in the strip.
+When a delivery order waits for an answer, a strip appears at the top of every till screen, including the sale screen: **New delivery order** (or how many are waiting), the platform and order number of the one closest to its deadline, the countdown, **Has note** if the customer left a note, and **Open**, which takes you to that order on the board. It never covers the screen and never stops a sale. The note itself is never shown in the strip. On a phone the strip is a short block under the top bar: the title and countdown, then the platform, order number and **Open**; **Mute** and **Tap to turn on sound** sit on a small row under it.
 
 - The till chimes when a new order arrives and again every 20 seconds while one waits (every 8 seconds under a minute). **Mute** silences it until the next new order. **Sound for new orders** on the board turns the chime off or on for this till (managers). If the screen has not been touched since it started, the browser may block sound: tap **Tap to turn on sound**.
 - If this till has not heard from the cloud for about 10 minutes, the strip says **Delivery orders may not reach this till** with when it last heard, even when no order waits, and the board says the till is offline. Orders cannot arrive and your answers wait until it reconnects; the platform can still expire an order meanwhile, so check the platform's own app.
@@ -58,7 +58,7 @@ When a delivery order waits for an answer, a strip appears at the top of every t
 
 ### Kitchen ticket
 
-When an order is accepted, the kitchen ticket prints by itself: **Delivery** or **Collection**, the platform, the order number, the time, each item with its options, and the customer's note in a box. It has no prices. If the platform has to confirm the accept first, the order says **Sending…** until it does, and the ticket prints once it is confirmed; if the platform does not confirm, the order says **Needs attention** and no ticket prints. A scheduled order prints at its start time, also when the till is offline. Each order prints once; if the printer fails, the order goes on as normal, says **Kitchen ticket not printed**, and you can use **Reprint kitchen ticket**.
+When an order is accepted, the kitchen ticket prints by itself: **Delivery** or **Collection**, the platform, the order number, the time, each item with its options, and the customer's note in a box. It has no prices. If the platform has to confirm the accept first, the order says **Sending…** until it does, and the ticket prints once it is confirmed; if the platform does not confirm, the order says **Needs attention** and no ticket prints. A scheduled order prints at its start time, also when the till is offline. If the platform did not send its name, the till shows **Delivery platform**. Each order prints once; if the printer fails, the order goes on as normal, says **Kitchen ticket not printed**, and you can use **Reprint kitchen ticket**.
 
 ### Kitchen display
 

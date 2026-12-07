@@ -2597,6 +2597,7 @@
   "delivery.silent.title": {"description": "Alert strip when this till has not heard from the cloud for a while, even with no order waiting.", "review": "standard"},
   "delivery.silent.since": {"description": "Follows the silent-till alert; {time} is a clock time or date and time.", "review": "standard"},
   "delivery.platform.not_answering": {"description": "Shown when the till's answer on a delivery order has waited more than a minute.", "review": "standard"},
+  "delivery.platform.unknown": {"description": "Shown as an order's platform on the delivery strip, board, kitchen display and printed kitchen ticket when the platform sent no name of its own. Printed in capitals on the ticket.", "review": "standard", "max_length": 24},
   "delivery.contact_platform": {"description": "Advice to contact the delivery platform directly (its own app or support).", "review": "standard"},
   "delivery.main_only": {"description": "Shown on an additional till, which can see delivery orders but not answer them.", "review": "standard"},
   "delivery.err.window_expired": {"description": "Shown when the platform refused an answer because its deadline passed.", "review": "standard"},

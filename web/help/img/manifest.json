@@ -51,7 +51,7 @@
       "tr": "5daf126e70908a4d3ffbc9b5c4e628a4760d59a2d690ab7b511ae9eb9ec096aa"
     },
     "channel-orders": {
-      "en": "d56dfc0ded72e1ca590689ea8b2c066d02e7d7eb58cd55c9244af6a24ef3a460",
+      "en": "f1c3eae0cb71a086d2990b00d86fbe828ffd3b2a8cbce7fd7455fe144c35caef",
       "fa": "da11fe5647ad32546e7a9c622409a13f37d31b9668b76b906cd3d0c229d4df4f",
       "ar": "85895691062fe4424e9b4ef5eb6cec1b57fc949abc77dc7c19a4acf841959767",
       "tr": "992123d36e434056277c803997866daac7304a1bcaeb84a496e354faaa3fcff9"
@@ -510,7 +510,7 @@
       "sha256": "dc0246f01147f97d3b7098edf0f615e7ac44f4ba42d10065a3058a188b1045c4"
     },
     "internal/pages/delivery_ticket.go": {
-      "sha256": "d0da3fd569b7b60ccbeac49fd01f9da70b1cdcd481008aab0b3ec66aadd03962"
+      "sha256": "61f548e15ab2633f1c2dfef3df8d91df0c6853c97df1fa1ddbeb7eee651e6cf3"
     },
     "internal/pages/demo_mode.go": {
       "sha256": "81554cf3f93e3236dd17299cec201174d7f8c8b2ed850f823617e47c00113832"
@@ -1029,7 +1029,7 @@
       "sha256": "7e1408016415485e7eec35810d9144eb10bc988ea0094000f8dfbb1ca5a0d002"
     },
     "web/public/app.css": {
-      "sha256": "39520fe613e61897e7028dd69dd09c51d982b04a2ad35ff50d9f689774145bd7"
+      "sha256": "4be4bfa57eb2c8ea92901dbd264669e0ce58da5aae3ecaf40c86fed2358cdcf5"
     },
     "web/public/app.js": {
       "sha256": "18ec954c5a641fd26ac015053df5bed11817bfd7b57753377d380efbefac4aa0"
@@ -1809,7 +1809,7 @@
       "sha256": "d285b1538e9b0808756b7c3be69e7b7fc79d11341b330ddbcc7dcf1c57765289"
     },
     "web/ui/layouts/base.html": {
-      "sha256": "499748d3ec15de64b01b63f4badf160b4619179d9c790fa8d359dd11bd0db9cf"
+      "sha256": "04091e64008f7465a61a9af7620b83f9cc16baf5f0e41d493b7bca20f7ec54f6"
     },
     "web/ui/pages/about.html": {
       "sha256": "445d92b016b4043f1b32eefeca34d9c677b28108662407afc2c90ac3ddac81e2"
@@ -2145,7 +2145,7 @@
       "sha256": "291d1d810f22f208040621ce481cce01c9df05981a1d4565a7bf7f9e200db9db"
     },
     "web/ui/partials/delivery_strip.html": {
-      "sha256": "5377541406f7fdcf7d8b4b49ed656ba1443ebfbf4102a8ada4d5229efe0e980c"
+      "sha256": "d2c0d7f30dfcbed5dc9c88af3a07a142319acd68e481a2993b1f918e24840770"
     },
     "web/ui/partials/diagnostics_block.html": {
       "sha256": "d208822433a537b7d532ce02a91888593cd96496786a4f38e4adf7bf97ae935a"
