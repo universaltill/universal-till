@@ -783,7 +783,8 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 		}
 		if reason := deviceTargetSkipReason(d); reason != "" {
 			// A device-targeted directive (rename_till ut-docs#3272,
-			// print_report ut-docs#2537, kiosk_unlock ut-docs#3466 —
+			// print_report ut-docs#2537, kiosk_unlock ut-docs#3466,
+			// set_till_plugin_setting / run_plugin_action ut-docs#7436 —
 			// deviceTargetedTypes) addressed to another till (or to none)
 			// stays pending for its target — no apply, no result post.
 			// Logged once per directive id; an own id not known yet is not
@@ -1575,6 +1576,13 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 		if msg, err = hooks.ApplyChannelOrder(ctx, o); err != nil {
 			return statusRetry, err.Error()
 		}
+	case "set_till_plugin_setting", "run_plugin_action":
+		// shop-config-v1 §4.4 (ut-docs#7436): any-till, device-targeted
+		// (deviceTargetedTypes). Not wired in this build: terminal failed,
+		// nothing decoded, opened or applied — the outcome §4.4 "Old till"
+		// names. The cloud never serves either below
+		// PluginPerTillMinTillVersion; slices 3/4 add decoders and hooks.
+		return "failed", d.Type + " is not supported on this till"
 	default:
 		return "failed", "unknown directive type " + d.Type
 	}
