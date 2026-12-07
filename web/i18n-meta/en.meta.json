@@ -2772,6 +2772,7 @@
   "receipt.paper.vat_number": {"description": "Last line of a receipt: the shop's VAT number. %s is the number. Printed only when the shop has entered one. Use the local name of the tax and the local order of words.", "review": "legal", "placeholders": ["the shop's VAT number, such as GB123456789"]},
   "journal.detail.refund_line": {"description": "Button at the end of each item row on a sale's detail page: opens the refund screen with only that item set to be refunded.", "review": "standard", "max_length": 20},
   "staffroster.title": {"description": "Page title and menu entry for the shop's list of staff (the people who do the work, not till users).", "review": "standard", "max_length": 20},
+  "staffroster.add.button": {"description": "Label of the submit button that adds a new person to the staff list on the Staff settings page.", "review": "standard", "max_length": 20},
   "staffroster.intro": {"description": "Intro text on the Staff settings page explaining that staff are not till users.", "review": "standard"},
   "staffroster.ask.title": {"description": "Heading of the shop-wide switch on the Staff page.", "review": "standard"},
   "staffroster.ask.on": {"description": "Status chip next to the shop-wide 'ask who did it' switch when it is on.", "review": "standard", "max_length": 8},

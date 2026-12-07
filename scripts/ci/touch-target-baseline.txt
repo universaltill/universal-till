@@ -61,16 +61,6 @@
 /orders	till	#orders > a	7x20
 /promotions	phone	#ut-page > a.help-hint[data-testid=help-hint]	27x27
 /promotions	till	#ut-page > a.help-hint[data-testid=help-hint]	27x27
-/receipt-designer	phone	#rd-form > input[type=checkbox][name=show_barcode] (label)	365x42
-/receipt-designer	phone	#rd-form > input[type=checkbox][name=show_logo] (label)	187x21
-/receipt-designer	phone	#rd-form > input[type=checkbox][name=show_sku] (label)	188x21
-/receipt-designer	phone	#rd-form > input[type=checkbox][name=show_tax] (label)	214x21
-/receipt-designer	phone	#rd-form > input[type=checkbox][name=show_tracking_qr] (label)	234x21
-/receipt-designer	till	#rd-form > input[type=checkbox][name=show_barcode] (label)	400x21
-/receipt-designer	till	#rd-form > input[type=checkbox][name=show_logo] (label)	187x21
-/receipt-designer	till	#rd-form > input[type=checkbox][name=show_sku] (label)	188x21
-/receipt-designer	till	#rd-form > input[type=checkbox][name=show_tax] (label)	214x21
-/receipt-designer	till	#rd-form > input[type=checkbox][name=show_tracking_qr] (label)	234x21
 /registers	phone	#ut-page > a.help-hint[data-testid=help-hint]	27x27
 /registers	till	#ut-page > a.help-hint[data-testid=help-hint]	27x27
 /settings/menu	phone	#ut-page > a.help-hint[data-testid=help-hint]	27x27

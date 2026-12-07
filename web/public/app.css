@@ -9387,7 +9387,7 @@ a[data-delivery-waiting]::after { content: ""; position: absolute; inset-block-s
 .receipt-brand--right .receipt-store { text-align: start; }
 
 /* Receipt designer tick boxes: thumb-sized rows (ut-docs#7941, phone test). */
-.field-checks label { display: flex; align-items: center; gap: .6rem; min-block-size: 2.75rem; }
-.field-checks input[type="checkbox"] { inline-size: 1.4rem; block-size: 1.4rem; flex: none; }
-.field-checks label.rd-logo-align { flex-direction: column; align-items: stretch; gap: .25rem; padding-block: .4rem; }
-.field-checks label.rd-logo-align select { inline-size: 100%; }
+#rd-form .field-checks label { display: flex; align-items: center; gap: .6rem; min-block-size: 2.75rem; }
+#rd-form .field-checks input[type="checkbox"] { inline-size: 1.4rem; block-size: 1.4rem; flex: none; }
+#rd-form .field-checks label.rd-logo-align { flex-direction: column; align-items: stretch; gap: .25rem; padding-block: .4rem; }
+#rd-form .field-checks label.rd-logo-align select { inline-size: 100%; }

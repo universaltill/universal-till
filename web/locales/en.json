@@ -6074,6 +6074,7 @@
   "import.issue.item_type_mismatch": "This item is already in your catalog as a different type. Imports never change an item's type: change it on the item itself if you need to.",
   "import.system.change.tags": "tags",
   "staffroster.title": "Staff (who did it)",
+  "staffroster.add.button": "Add staff member",
   "staffroster.intro": "Staff are the people who do the work in your shop. They are not till users: no PIN, no login. When a service or item is added to a sale, the till can ask who did it and keeps their name on that line.",
   "staffroster.ask.title": "Ask who did it when an item is added",
   "staffroster.ask.on": "On",

@@ -462,20 +462,20 @@
             </div>
             <input type="hidden" name="color" id="item-color">
           </div>
+          <!-- ut-docs#7941: ask which staff member did it when this item is
+               added to a sale. "" follows the shop setting (Settings >
+               Staff); 1 always asks; 0 never asks. Loaded on open from
+               /api/catalog/item/ask-staff, saved with the item. -->
+          <label class="item-standard-only item-ask-staff">{{ T "staffroster.item.label" }}
+            <select name="askStaff" id="item-ask-staff">
+              <option value="">{{ T "staffroster.item.follow" }}</option>
+              <option value="1">{{ T "staffroster.item.always" }}</option>
+              <option value="0">{{ T "staffroster.item.never" }}</option>
+            </select>
+          </label>
           <div class="field-checks">
             <label class="item-standard-only"><input type="checkbox" name="isWeighed" id="item-weighed" value="1"> {{ T "catalog.sold_by_weight" }}</label>
             <label class="item-standard-only"><input type="checkbox" name="stockUntracked" id="item-stock-untracked" value="1"> {{ T "catalog.stock_untracked" }}</label>
-            <!-- ut-docs#7941: ask which staff member did it when this item is
-                 added to a sale. "" follows the shop setting (Settings >
-                 Staff); 1 always asks; 0 never asks. Loaded on open from
-                 /api/catalog/item/ask-staff, saved with the item. -->
-            <label class="item-standard-only item-ask-staff">{{ T "staffroster.item.label" }}
-              <select name="askStaff" id="item-ask-staff">
-                <option value="">{{ T "staffroster.item.follow" }}</option>
-                <option value="1">{{ T "staffroster.item.always" }}</option>
-                <option value="0">{{ T "staffroster.item.never" }}</option>
-              </select>
-            </label>
             <!-- ut-docs#3340: the till asks the cashier for an ID check before
                  a flagged item can be paid for; the self-order kiosk sends
                  the customer to the counter instead. Same unchecked-submits-
