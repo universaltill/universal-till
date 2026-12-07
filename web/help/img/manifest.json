@@ -1029,7 +1029,7 @@
       "sha256": "7e1408016415485e7eec35810d9144eb10bc988ea0094000f8dfbb1ca5a0d002"
     },
     "web/public/app.css": {
-      "sha256": "59042de12f1e4ec6503471465d664d9eb51df48bc93064402240f0414a724175"
+      "sha256": "4be4bfa57eb2c8ea92901dbd264669e0ce58da5aae3ecaf40c86fed2358cdcf5"
     },
     "web/public/app.js": {
       "sha256": "18ec954c5a641fd26ac015053df5bed11817bfd7b57753377d380efbefac4aa0"
@@ -1809,7 +1809,7 @@
       "sha256": "d285b1538e9b0808756b7c3be69e7b7fc79d11341b330ddbcc7dcf1c57765289"
     },
     "web/ui/layouts/base.html": {
-      "sha256": "499748d3ec15de64b01b63f4badf160b4619179d9c790fa8d359dd11bd0db9cf"
+      "sha256": "04091e64008f7465a61a9af7620b83f9cc16baf5f0e41d493b7bca20f7ec54f6"
     },
     "web/ui/pages/about.html": {
       "sha256": "445d92b016b4043f1b32eefeca34d9c677b28108662407afc2c90ac3ddac81e2"

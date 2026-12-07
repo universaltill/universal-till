@@ -9179,13 +9179,17 @@ input[data-scanned] { direction: ltr; text-overflow: ellipsis; }
   .delivery-strip-icon { grid-area: 1 / 1; }
   .delivery-strip-title { grid-area: 1 / 2 / auto / 4; font-size: 1rem; min-inline-size: 0;
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .delivery-strip > .delivery-countdown { grid-area: 1 / 4; white-space: nowrap; max-inline-size: 10rem; }
+  /* The cell may wrap ("Accept as soon as you can"); only the time is nowrap. */
+  .delivery-strip > .delivery-countdown { grid-area: 1 / 4; white-space: normal; max-inline-size: 9rem; min-inline-size: 0; }
+  .delivery-strip > .delivery-countdown .delivery-countdown-time { white-space: nowrap; }
   .delivery-strip > .delivery-countdown .delivery-countdown-urgent { display: none; }
-  .delivery-strip-from { grid-area: 2 / 1 / auto / 3; min-inline-size: 0; white-space: nowrap;
-    overflow: hidden; text-overflow: ellipsis; }
-  .delivery-strip > .delivery-has-note { grid-area: 2 / 3; }
+  /* Platform + order number: every column but Open's, wraps to two lines at most
+     (an unbreakable slug breaks anywhere), so the number is always readable. */
+  .delivery-strip-from { grid-area: 2 / 1 / auto / 4; min-inline-size: 0; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .delivery-strip > .delivery-has-note { grid-area: 3 / 1 / auto / 3; align-self: center; justify-self: start; }
   .delivery-strip > .delivery-btn { grid-area: 2 / 4; min-block-size: 44px; min-inline-size: 5.5rem; }
-  .delivery-strip-secondary { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .4rem; }
+  .delivery-strip-secondary { grid-area: 3 / 3 / auto / -1; display: flex; flex-wrap: wrap; gap: .4rem; }
   .delivery-strip-secondary:empty { display: none; }
   .delivery-strip-secondary .delivery-btn-text { min-block-size: 44px; padding-inline: .6rem; font-size: .875rem; }
   .delivery-strip-silent { grid-column: 1 / -1; }

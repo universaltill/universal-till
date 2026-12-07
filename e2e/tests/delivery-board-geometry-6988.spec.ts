@@ -99,6 +99,60 @@ for (const lang of ['en', 'fa']) {
   });
 }
 
+// ut-docs#7486 review #1/#2. The strip's head is the order with the NEAREST
+// deadline and an order without one sorts last, so a no-deadline head cannot be
+// seeded next to the other orders: the test serves the real strip with the
+// countdown swapped for the exact no-deadline markup (template
+// delivery_strip.html, `.NoDeadline` branch, real en text).
+for (const lang of ['en', 'fa']) {
+  test(`phone 360x740: an order with no accept deadline does not scroll the sale screen sideways (${lang})`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    const noDeadline = (html: string) =>
+      html.replace(
+        /<span class="delivery-countdown[^"]*"[^>]*>[\s\S]*?<\/span>\s*<span class="delivery-countdown-urgent"[\s\S]*?<\/span>\s*<\/span>/,
+        '<span class="delivery-countdown"><span>Accept as soon as you can</span></span>',
+      );
+    let swapped = 0;
+    await page.route('**/ui/delivery/strip', async (route) => {
+      const res = await route.fetch();
+      const body = await res.text();
+      const out = noDeadline(body);
+      if (out !== body) swapped++;
+      await route.fulfill({ response: res, body: out });
+    });
+    await page.goto(`/?lang=${lang}`);
+    await expect(page.locator('#delivery-strip [data-testid="delivery-strip"]')).toBeVisible();
+    await page.waitForResponse((r) => r.url().includes('/ui/delivery/strip'), { timeout: 15000 }).catch(() => {});
+    await expect(page.locator('#delivery-strip .delivery-countdown', { hasText: 'Accept as soon as you can' })).toBeVisible();
+    expect(swapped).toBeGreaterThan(0);
+    const m = await page.evaluate(() => ({
+      scrollW: document.documentElement.scrollWidth, clientW: document.documentElement.clientWidth,
+      h: document.querySelector('#delivery-strip [data-testid="delivery-strip"]')!.getBoundingClientRect().height,
+    }));
+    expect(m.scrollW).toBeLessThanOrEqual(m.clientW);
+    expect(m.h).toBeLessThanOrEqual(185);
+  });
+}
+
+// ut-docs#7486 review #2: at 360 the platform cell was one ellipsised line
+// ("Delivery pl...") and the order number never showed.
+for (const lang of ['en', 'fa']) {
+  test(`phone 360x740: the strip shows the order number, not clipped (${lang})`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.goto(`/?lang=${lang}`);
+    const from = page.locator('#delivery-strip [data-testid="delivery-strip"] .delivery-strip-from');
+    await expect(from).toBeVisible();
+    await expect(from).toContainText('E2E-D101');
+    const m = await from.evaluate((el: HTMLElement) => ({
+      sw: el.scrollWidth, cw: el.clientWidth, sh: el.scrollHeight, ch: el.clientHeight,
+      lineH: parseFloat(getComputedStyle(el).lineHeight) || 20,
+    }));
+    expect(m.sw).toBeLessThanOrEqual(m.cw);
+    expect(m.sh).toBeLessThanOrEqual(m.ch + 1);
+    expect(m.ch).toBeLessThanOrEqual(m.lineH * 2 + 2); // at most two lines
+  });
+}
+
 test('1024x600: the strip stays a short row beside the rail, not over it', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 600 });
   await page.goto('/');
@@ -110,7 +164,7 @@ test('1024x600: the strip stays a short row beside the rail, not over it', async
     const n = r('.nav');
     return { height: s.height, overlap: s.left < n.right && s.right > n.left && s.top < n.bottom && s.bottom > n.top };
   });
-  // Wrapping flex row, unchanged by 7486: 120px on main, 140px now (the shorter
+  // Wrapping flex row, unchanged by 7486: 128px on main, 140px now (the shorter
   // generic platform label lets Open fit on row 1, leaving Mute alone on row 2).
   expect(m.height).toBeLessThanOrEqual(150);
   expect(m.overlap).toBe(false);
