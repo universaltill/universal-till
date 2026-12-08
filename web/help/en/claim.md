@@ -69,7 +69,7 @@ Registering and claiming are free, and so is the plugin store. Keeping the till 
 On a till with cloud sync, the status bar at the bottom of the screen shows when the till last heard from the cloud: "Synced just now", "Synced 5 min ago", "Synced at 14:05", or "Not synced yet". After 10 minutes without an answer it turns amber. Selling carries on either way, and every sale works offline.
 
 1. Changes made on my.universaltill.com reach the till at its next sync. On some plans they arrive within seconds; otherwise within about 2 minutes.
-2. Not willing to wait? A manager or admin presses **Sync now** in the status bar. The till asks the cloud straight away and the time updates within a few seconds. If the till is offline, it says "Still trying — sales keep working offline" and syncs once the connection is back. Pressed again while that sync is still under way, it says "Syncing…" and the time updates when the answer arrives.
+2. Not willing to wait? A manager or admin presses **Sync now** in the status bar. The till asks the cloud straight away and the time updates within a few seconds. If the till is offline, it says "Still trying — sales keep working offline" and syncs once the connection is back. Pressed again within a few seconds, it waits for the sync already under way instead of asking twice.
 3. On a phone, open ☰: the status row is at the bottom of the menu.
 4. On an iPhone the app syncs only while it is open. Open it to pick up changes.
 5. An additional till does not show this. It gets the shop's changes from the main till (see the main-till light in its status bar).

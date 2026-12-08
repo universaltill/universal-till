@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/universaltill/universal-till/internal/enroll"
@@ -137,7 +138,37 @@ func registerCloudSyncChip(mux *http.ServeMux, d *common.Deps) {
 			w.Header().Set("HX-Trigger", "ut-cloud-synced")
 		case checkinTimedOut:
 			result = httpx.T(locale, "status.cloud_sync.still_trying")
-		} // checkinThrottled: show the chip as it is, no line
+		case checkinThrottled:
+			// A check-in was kicked under 5 s ago (a press right after the
+			// last answer, another tab, or Check now). If the chip already
+			// says "Synced just now" that is the answer; otherwise wait for
+			// the check-in under way like a fresh press would, rather than
+			// answer at once with an unchanged chip (ut-docs#6977 review
+			// minor 3).
+			result = cloudSyncRideInFlight(w, r, d, locale)
+		}
 		renderCloudSyncChip(w, r, d, result)
 	})
+}
+
+// cloudSyncRideInFlight answers a throttled Sync now: no line when the last
+// check-in is under a minute old (the chip says "Synced just now"), else the
+// outcome of waiting for the check-in already kicked.
+func cloudSyncRideInFlight(w http.ResponseWriter, r *http.Request, d *common.Deps, locale string) string {
+	before, _, err := d.Settings.Get(r.Context(), enroll.KeyLastCheckinAt)
+	if err != nil {
+		return httpx.T(locale, "status.cloud_sync.still_trying")
+	}
+	if last, perr := time.Parse(time.RFC3339, strings.TrimSpace(before)); perr == nil && cloudSyncChipNow().Sub(last) < time.Minute {
+		return ""
+	}
+	res, err := waitCheckinChange(r.Context(), d, enroll.KeyLastCheckinAt, before, refreshEntitlementWait)
+	if err != nil && !errors.Is(err, context.Canceled) {
+		logging.L().Warnf("cloud sync-now (in flight): %v", err)
+	}
+	if res == checkinAnswered {
+		w.Header().Set("HX-Trigger", "ut-cloud-synced")
+		return ""
+	}
+	return httpx.T(locale, "status.cloud_sync.still_trying")
 }
