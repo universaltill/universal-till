@@ -2,6 +2,9 @@ package enroll
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,35 +17,49 @@ func TestEnsureRegistered_AppliesEveryHonestyGuard_7657(t *testing.T) {
 	cases := []struct {
 		name     string
 		version  string
-		mutate   func(cfg *config.Config, kv *fakeKV)
+		mutate   func(cfg *config.Config, kv *fakeKV, mainURL string)
 		wantHits int32
 	}{
-		{"all guards pass", "0.37.0", func(*config.Config, *fakeKV) {}, 1},
-		{"dev build", "dev", func(*config.Config, *fakeKV) {}, 0},
-		{"demo", "0.37.0", func(c *config.Config, _ *fakeKV) { c.Demo = true }, 0},
-		{"never register", "0.37.0", func(c *config.Config, _ *fakeKV) { c.NeverRegister = true }, 0},
-		{"stopped", "0.37.0", func(_ *config.Config, kv *fakeKV) { _ = kv.Set(context.Background(), KeyStopped, "true") }, 0},
-		{"setup incomplete", "0.37.0", func(_ *config.Config, kv *fakeKV) { _ = kv.Set(context.Background(), keySetupCompleted, "") }, 0},
-		{"notice never shown", "0.37.0", func(_ *config.Config, kv *fakeKV) { _ = kv.Set(context.Background(), KeyNoticeShownAt, "") }, 0},
-		{"old notice version", "0.37.0", func(_ *config.Config, kv *fakeKV) {
+		{"all guards pass", "0.37.0", func(*config.Config, *fakeKV, string) {}, 1},
+		{"dev build", "dev", func(*config.Config, *fakeKV, string) {}, 0},
+		{"demo", "0.37.0", func(c *config.Config, _ *fakeKV, _ string) { c.Demo = true }, 0},
+		{"never register", "0.37.0", func(c *config.Config, _ *fakeKV, _ string) { c.NeverRegister = true }, 0},
+		{"stopped", "0.37.0", func(_ *config.Config, kv *fakeKV, _ string) { _ = kv.Set(context.Background(), KeyStopped, "true") }, 0},
+		{"setup incomplete", "0.37.0", func(_ *config.Config, kv *fakeKV, _ string) { _ = kv.Set(context.Background(), keySetupCompleted, "") }, 0},
+		{"notice never shown", "0.37.0", func(_ *config.Config, kv *fakeKV, _ string) { _ = kv.Set(context.Background(), KeyNoticeShownAt, "") }, 0},
+		{"old notice version", "0.37.0", func(_ *config.Config, kv *fakeKV, _ string) {
 			_ = kv.Set(context.Background(), KeyNoticeVersion, "checkin-notice-v1")
 		}, 0},
-		{"denied country", "0.37.0", func(_ *config.Config, kv *fakeKV) { _ = kv.Set(context.Background(), StoreCountrySettingsKey, "IR") }, 0},
-		{"replica", "0.37.0", func(_ *config.Config, kv *fakeKV) {
-			_ = kv.Set(context.Background(), keySyncPrimaryURL, "http://main.local")
+		{"denied country", "0.37.0", func(_ *config.Config, kv *fakeKV, _ string) {
+			_ = kv.Set(context.Background(), StoreCountrySettingsKey, "IR")
 		}, 0},
-		{"e2e seam on a source build", "dev", func(c *config.Config, _ *fakeKV) { c.E2EAutoRegister = true; c.NeverRegister = true }, 1},
+		// A paired replica (primary URL + sync bearer) would otherwise take the
+		// registerOnReplica path to its main till; the main server counts that.
+		{"replica", "0.37.0", func(_ *config.Config, kv *fakeKV, mainURL string) {
+			_ = kv.Set(context.Background(), keySyncPrimaryURL, mainURL)
+			_ = kv.Set(context.Background(), keySyncBearer, "b")
+		}, 0},
+		{"e2e seam on a source build", "dev", func(c *config.Config, _ *fakeKV, _ string) { c.E2EAutoRegister = true; c.NeverRegister = true }, 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			rs := newRegisterServer(t, nil)
+			var mainHits atomic.Int32
+			mainSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				mainHits.Add(1)
+				w.WriteHeader(http.StatusServiceUnavailable)
+			}))
+			t.Cleanup(mainSrv.Close)
 			kv := readyKV(t)
 			cfg := loopFixture(t, rs, kv)
 			setReleaseVersion(t, tc.version)
-			tc.mutate(cfg, kv)
+			tc.mutate(cfg, kv, mainSrv.URL)
 			EnsureRegistered(t.Context(), cfg, kv)
 			if got := rs.hits.Load(); got != tc.wantHits {
 				t.Fatalf("register hits = %d, want %d", got, tc.wantHits)
+			}
+			if tc.wantHits == 0 && mainHits.Load() != 0 {
+				t.Fatalf("main till hit %d times, want 0", mainHits.Load())
 			}
 		})
 	}

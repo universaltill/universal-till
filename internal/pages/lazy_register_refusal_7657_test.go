@@ -78,3 +78,34 @@ func TestStoreDownload_UsageFactsOffSaysSo_7657(t *testing.T) {
 		t.Fatalf("cloud hit %d times while usage facts are off", hits.Load())
 	}
 }
+
+// Stop switch off and setup done, but the "What this till tells us" notice was
+// never shown: the operator is sent to read it (409 notice_pending), and the
+// cloud is never called.
+func TestInstallFromMarketplace_NoticePendingSaysSo_7657(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	asRelease(t)
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	mux, d := newStoreAPIMux(t, config.MarketplaceConfig{EndpointURL: srv.URL})
+	registerPluginAPI(mux, d)
+	if err := d.Settings.Set(t.Context(), "setup.completed", "true"); err != nil {
+		t.Fatal(err)
+	}
+
+	body, _ := json.Marshal(map[string]any{"listing_id": "lst-notice", "accept_terms": true})
+	req := httptest.NewRequest(http.MethodPost, "/api/plugins/install-from-marketplace", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"plugins.install.error.notice_pending"`) {
+		t.Fatalf("install = %d %s, want 409 notice_pending", rec.Code, rec.Body.String())
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("cloud hit %d times before the notice was shown", hits.Load())
+	}
+}
