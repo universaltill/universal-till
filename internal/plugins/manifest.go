@@ -891,6 +891,8 @@ var reservedPageRoutePrefixes = []string{
 	// manager's resolve (POST /manager/pay/tap/resolve) are literal-child
 	// routes with no catch-all of their own.
 	"/pay", "/manager",
+	// ut-docs#7093: on-reader shell intercept targets (GET /reader/open/{name}).
+	"/reader",
 }
 
 // ReservedPageRoutePrefix returns the core-reserved prefix route falls under

@@ -412,7 +412,7 @@
            just below .pos-container's fold, and autofocus scrolled the
            sale screen to it (or didn't, depending on whether layout had
            settled), hiding the top of the screen on load. -->
-      <script>(function (f) { if (f) f.focus({ preventScroll: true }); })(document.currentScript.parentNode.querySelector('input[name=code]'));</script>
+      {{ if not onreader }}<script>(function (f) { if (f) f.focus({ preventScroll: true }); })(document.currentScript.parentNode.querySelector('input[name=code]'));</script>{{ end }}
       <!-- ut-docs#4342: app.js sets "scanner"/"camera" for a device read,
            which resolves items by exact code only; empty = typed entry. -->
       <input type="hidden" name="src" value="">
@@ -429,10 +429,10 @@
            catalog.identify. Never steals focus from, or disables, the wedge/HID scanner
            path (ut-docs#76/#423) — purely additive. Was a 🔳 emoji until
            ut-docs#2702 (emoji-font risk, same class as ut-docs#1859). -->
-      <button class="btn secondary tender-icon-btn" type="button" id="barcode-scan-open" hidden
+      {{ if not onreader }}<button class="btn secondary tender-icon-btn" type="button" id="barcode-scan-open" hidden
               title="{{ T "scan.camera.button" }}" aria-label="{{ T "scan.camera.button" }}">
-        <span class="btn-ico" aria-hidden="true">{{ icon "scan-barcode" }}</span></button>
-      {{ if .pluginIdentify }}
+        <span class="btn-ico" aria-hidden="true">{{ icon "scan-barcode" }}</span></button>{{ end }}
+      {{ if and .pluginIdentify (not onreader) }}
       <!-- ut-docs#3873: a plugin answers catalog.identify (ADR-0121 §7
            seam) — core's one camera-identify button (the built-in AI one
            was removed in ut-docs#2851; the AI Assistant plugin answers this
@@ -574,7 +574,14 @@
           <button type="button" class="notice-dismiss" aria-label="{{ T "notice.dismiss" }}">✕</button>
         </div>
 
-        <div class="tab-panel" id="panel-pay" role="tabpanel" aria-labelledby="tab-pay" x-show="tab === 'pay'">
+        {{ if onreader }}<div id="reader-paying" class="tap-panel reader-paying" role="status" aria-live="assertive" data-testid="reader-paying"
+             data-msg-slow="{{ T "reader.paying.slow" }}" hidden>
+          <h3 class="reader-paying-title">{{ T "reader.paying.title" }}</h3>
+          <p class="tap-amount reader-paying-amount" data-testid="reader-paying-amount"></p>
+          <p class="reader-paying-hint">{{ T "reader.paying.hint" }}</p>
+          <p class="reader-paying-slow muted" data-testid="reader-paying-slow" hidden>{{ T "reader.paying.slow" }}</p>
+          <button type="button" class="btn secondary tap-btn" id="reader-paying-cancel" data-testid="reader-paying-cancel">{{ T "reader.paying.cancel" }}</button>
+        </div>{{ end }}<div class="tab-panel" id="panel-pay" role="tabpanel" aria-labelledby="tab-pay" x-show="tab === 'pay'">
           <input type="hidden" id="offline-flag" name="offline" value="0">
           <!-- ut-docs#2702: the sale screen's standalone quick-pay button is
                gone; its job (one tap on the shop's preferred method,
@@ -618,7 +625,7 @@
             <button class="btn pay-btn pay-default" type="button" id="pay-card-readers" data-testid="pay-card-readers"
                     hx-get="/api/pos/card-readers?source=pos" hx-target="#card-reader-mount" hx-swap="innerHTML" hx-sync="this:replace"
                     data-checking="{{ T "card_reader.pick.checking" }}" data-back="{{ T "card_reader.pick.back" }}"
-                    aria-controls="card-reader-mount">{{ if .cardReaders.LegacyCard }}{{ T "tender.card_reader" }}{{ else }}{{ T "tender.card" }}{{ end }}{{ if .cardReaders.DefaultName }}<span class="pay-btn-sub muted" data-testid="pay-card-reader-default">{{ .cardReaders.DefaultName }}</span>{{ end }}</button>
+                    aria-controls="card-reader-mount">{{ if .cardReaders.LegacyCard }}{{ T "tender.card_reader" }}{{ else if onreader }}{{ T "tender.card_reader_builtin" }}{{ else }}{{ T "tender.card" }}{{ end }}{{ if .cardReaders.DefaultName }}<span class="pay-btn-sub muted" data-testid="pay-card-reader-default">{{ .cardReaders.DefaultName }}</span>{{ end }}</button>
             {{ end }}
             {{ range $i, $m := .payMethods }}
             <button class="btn pay-btn{{ if .PluginID }} pay-plugin{{ end }}{{ if and (eq $i 0) (not $.cardReaders.First) }} pay-default{{ end }}"{{ if and (eq $i 0) (not $.cardReaders.First) }} data-testid="pay-default"{{ end }} data-method="{{ .ID }}" hx-post="/api/pos/tender"
@@ -628,17 +635,18 @@
             {{ else }}
             {{ if not .cardReaders.Show }}
             <button class="btn pay-btn pay-default" data-testid="pay-default" data-method="cash" hx-post="/api/pos/tender" hx-vals='{"amount":0,"method":"cash"}' hx-include="#offline-flag, #tip-bp, #tip-minor" hx-target="#basket" hx-swap="outerHTML" hx-sync="#basket:replace"
-                    data-after-request="ok no-error-toast close:payment-overlay">{{ T "tender.cash" }}</button>
+                    data-after-request="ok no-error-toast close:payment-overlay">{{ T "tender.cash" }}</button>{{ if not onreader }}
             <button class="btn pay-btn" hx-post="/api/pos/tender" hx-vals='{"amount":0,"method":"card"}' hx-include="#offline-flag, #tip-bp, #tip-minor" hx-target="#basket" hx-swap="outerHTML" hx-sync="#basket:replace"
-                    data-after-request="ok no-error-toast close:payment-overlay">{{ T "tender.card" }}</button>
+                    data-after-request="ok no-error-toast close:payment-overlay">{{ T "tender.card" }}</button>{{ end }}
             {{ end }}
             {{ end }}
             {{ if and .cardReaders.Show (not .cardReaders.First) }}
             <button class="btn pay-btn" type="button" id="pay-card-readers" data-testid="pay-card-readers"
                     hx-get="/api/pos/card-readers?source=pos" hx-target="#card-reader-mount" hx-swap="innerHTML" hx-sync="this:replace"
                     data-checking="{{ T "card_reader.pick.checking" }}" data-back="{{ T "card_reader.pick.back" }}"
-                    aria-controls="card-reader-mount">{{ if .cardReaders.LegacyCard }}{{ T "tender.card_reader" }}{{ else }}{{ T "tender.card" }}{{ end }}{{ if .cardReaders.DefaultName }}<span class="pay-btn-sub muted" data-testid="pay-card-reader-default">{{ .cardReaders.DefaultName }}</span>{{ end }}</button>
-            {{ end }}
+                    aria-controls="card-reader-mount">{{ if .cardReaders.LegacyCard }}{{ T "tender.card_reader" }}{{ else if onreader }}{{ T "tender.card_reader_builtin" }}{{ else }}{{ T "tender.card" }}{{ end }}{{ if .cardReaders.DefaultName }}<span class="pay-btn-sub muted" data-testid="pay-card-reader-default">{{ .cardReaders.DefaultName }}</span>{{ end }}</button>
+            {{ end }}{{ if .readerCardUnavailable }}
+            <button type="button" class="btn pay-btn" id="pay-card-unavailable" data-testid="pay-card-unavailable" disabled aria-describedby="reader-card-unavailable-reason">{{ T "tender.card_reader_builtin" }}<span class="pay-btn-sub muted">{{ T "tap.settings.state.unavailable" }}</span></button>{{ end }}
             <!-- Pay with the scanned Gutschein (ut-docs#1833): this button is
                  static markup (present on every page load, like the pay
                  methods above) but starts `hidden` -- the basket fragment
@@ -661,7 +669,11 @@
                     hx-post="/api/pos/tender" hx-vals='{"amount":0,"method":"voucher","voucher_id":""}' hx-include="#offline-flag"
                     hx-target="#basket" hx-swap="outerHTML" hx-sync="#basket:replace"
                     data-after-request="ok no-error-toast close:payment-overlay"></button>
-          </div>
+          </div>{{ if .readerCardUnavailable }}
+          <div id="reader-card-unavailable" class="notice-block-warn" data-testid="reader-card-unavailable">
+            <p id="reader-card-unavailable-reason">{{ T "reader.card_unavailable" }}</p>
+            {{ if .readerCanOpenSettings }}<a class="btn secondary tap-btn" hx-boost="false" href="/reader/open/reader_settings" data-reader-open="reader_settings" data-testid="reader-card-open-settings">{{ T "reader.settings.open_reader" }}</a>{{ else }}<p class="muted" data-testid="reader-card-ask-manager">{{ T "tap.ask_manager" }}</p>{{ end }}
+          </div>{{ end }}
           <div id="pay-live" class="pos-notice info" role="status" aria-live="polite" hidden data-testid="pay-live"></div>
           <div id="card-reader-mount" class="card-reader-mount" data-testid="card-reader-mount" hidden></div>
           <label class="offline-toggle">
@@ -1161,7 +1173,7 @@
      content-versions the lazy-loaded decoder files so they cache. Purely additive, never touches the wedge/HID scanner path
      (ut-docs#76/#423). No frame ever leaves the device: decode is local,
      the result feeds the same /api/pos/scan submit as any other scan. -->
-<div id="barcode-scan-overlay" class="ai-identify-overlay" hidden data-ut-overlay data-ut-no-scrim
+{{ if not onreader }}<div id="barcode-scan-overlay" class="ai-identify-overlay" hidden data-ut-overlay data-ut-no-scrim
      data-decoder-v="{{ assetv "public/vendor/barcode-detector/ponyfill.js" }}"
      data-msg-camera-error="{{ T "scan.camera.camera_error" }}"
      data-msg-camera-busy="{{ T "scan.camera.camera_busy" }}"
@@ -1176,12 +1188,12 @@
       <button type="button" class="btn secondary" id="barcode-scan-close">{{ T "scan.camera.close" }}</button>
     </div>
   </div>
-</div>
+</div>{{ end }}
 
 {{/* ut-docs#3710: the guided tour's steps (web/ui/partials/tour.html). */}}
 {{ template "tour" . }}
 
-{{ if .pluginIdentify }}
+{{ if and .pluginIdentify (not onreader) }}
 <!-- Plugin camera identify (ADR-0121 §7 catalog.identify seam,
      ut-docs#3873): a plain fixed overlay, never a modal, so the status bar
      stays live. The photo runs as a plugin job; the poll and the plugin's

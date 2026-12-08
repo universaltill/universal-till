@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"net/http"
 	"regexp"
 	"strings"
@@ -387,6 +388,12 @@ func registerCardReaderSettings(mux *http.ServeMux, d *common.Deps) {
 
 	mux.HandleFunc("POST /settings/card-readers", func(w http.ResponseWriter, r *http.Request) {
 		if readerSettingsDenied(d, w, r) {
+			return
+		}
+		if buildinfo.OnReaderApp() {
+			// ADR-0235: the built-in reader is the only one; no second row of
+			// any kind (cloud, phone, sdk, external) can be added.
+			renderBody(w, r, http.StatusConflict, "card_reader.settings.err_ref", "error", "")
 			return
 		}
 		if err := r.ParseForm(); err != nil {

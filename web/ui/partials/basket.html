@@ -76,8 +76,8 @@
       <p class="tap-amount">{{ money $p.Amount }}</p>
       <p>{{ T "tap.result.pin_fallback_hint" }}</p>
       {{ else if eq $p.State "start_failed" }}
-      <h3 id="tap-title" class="tap-title"><span class="tap-icon" aria-hidden="true">&#9888;</span> {{ if eq $p.Reason "reader_busy" }}{{ T "tap.reader.busy_result" }}{{ else if eq $p.Reason "needs_attention" }}{{ T "tap.attention.start_refused" }}{{ else if eq $p.Reason "not_ready" }}{{ T "tap.start_failed.not_ready" }}{{ else if eq $p.Reason "setup_again" }}{{ T "tap.start_failed.setup_again" }}{{ else }}{{ T "tap.start_failed" }}{{ end }}</h3>
-      {{ if eq $p.Reason "not_ready" }}<p>{{ T "tap.start_failed.not_ready_hint" }}</p>{{ else if eq $p.Reason "setup_again" }}<p>{{ T "tap.start_failed.setup_again_hint" }}</p>{{ end }}
+      <h3 id="tap-title" class="tap-title"><span class="tap-icon" aria-hidden="true">&#9888;</span> {{ if eq $p.Reason "reader_busy" }}{{ T "tap.reader.busy_result" }}{{ else if eq $p.Reason "needs_attention" }}{{ T "tap.attention.start_refused" }}{{ else if eq $p.Reason "not_ready" }}{{ if onreader }}{{ T "reader.start_failed.not_ready" }}{{ else }}{{ T "tap.start_failed.not_ready" }}{{ end }}{{ else if eq $p.Reason "setup_again" }}{{ T "tap.start_failed.setup_again" }}{{ else }}{{ T "tap.start_failed" }}{{ end }}</h3>
+      {{ if eq $p.Reason "not_ready" }}<p>{{ if onreader }}{{ T "reader.start_failed.not_ready_hint" }}{{ else }}{{ T "tap.start_failed.not_ready_hint" }}{{ end }}</p>{{ else if eq $p.Reason "setup_again" }}<p>{{ T "tap.start_failed.setup_again_hint" }}</p>{{ end }}
       {{ end }}
     </div>
     <div class="tap-actions">

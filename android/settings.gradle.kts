@@ -4,9 +4,17 @@ pluginManagement {
     // metadata. The bump is applied ONLY to a -PtapToPay=true build, so every
     // shipped build keeps compiling with 2.0.21 exactly as before.
     val tapToPayBuild = providers.gradleProperty("tapToPay").orNull == "true"
+    // ut-docs#7093 / ADR-0235: the on-reader app (`reader` flavor) needs the same SDK, so the same bump. It applies
+    // only to an invocation that names a reader task (assembleReaderDebug, testReaderDebugUnitTest, ...) or passes
+    // -PreaderApp=true (IDE sync); app/build.gradle.kts creates the flavor under the SAME condition, so a shipped
+    // build (assembleArm64Release, bundlePlayRelease, even a bare assembleDebug) never sees the flavor and keeps 2.0.21.
+    val readerTask = Regex("Reader(Debug|Release)")
+    val readerBuild =
+        providers.gradleProperty("readerApp").orNull == "true" ||
+            gradle.startParameter.taskNames.any { readerTask.containsMatchIn(it) }
     resolutionStrategy {
         eachPlugin {
-            if (tapToPayBuild && requested.id.id == "org.jetbrains.kotlin.android") useVersion("2.3.21")
+            if ((tapToPayBuild || readerBuild) && requested.id.id == "org.jetbrains.kotlin.android") useVersion("2.3.21")
         }
     }
     repositories {

@@ -25,6 +25,7 @@ import (
 	"github.com/joho/godotenv"
 	"github.com/universaltill/universal-till/internal/alerts"
 	"github.com/universaltill/universal-till/internal/auth"
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/db"
@@ -637,7 +638,7 @@ func Run(ctx context.Context) error {
 	if deps != nil {
 		onRevoked = deps.ReloadPlugins
 	}
-	if lanandroid.Enabled() {
+	if lanandroid.Enabled() && !buildinfo.OnReaderApp() { // ADR-0235: no LAN role, no lock sync
 		// ADR-0228 Decision 4: tell the Kotlin shell Go's LAN answer so it
 		// holds (or releases) its locks; on every start, including the
 		// in-process restart a flip causes. A missing shell is a no-op.

@@ -28,6 +28,7 @@
         "tile_sheet",
         "card_reader",
         "tap",
+        "reader",
         "buttons",
         "osk",
         "suggest",

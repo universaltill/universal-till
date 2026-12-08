@@ -8667,6 +8667,21 @@ FROM payment_methods WHERE is_active = 1 ORDER BY sort_order, id`)
 	return out, rows.Err()
 }
 
+// PaymentMethodType returns a payment method's type column whatever its
+// is_active state; ok is false when no such row exists. The on-reader app's
+// tender gate (ut-docs#7093) uses it so an inactive record-only card is
+// still recognised as a card.
+func (r *POSRepo) PaymentMethodType(ctx context.Context, id string) (typ string, ok bool, err error) {
+	err = r.db.QueryRowContext(ctx, `SELECT type FROM payment_methods WHERE id = ?`, id).Scan(&typ)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("payment method type %q: %w", id, err)
+	}
+	return typ, true, nil
+}
+
 // ListActiveNonCashPaymentMethods returns active tender methods excluding
 // type='cash' (no drawer) and type='unknown' (placeholder rows made by
 // EnsurePaymentMethod, ut-docs#5804), for surfaces with no cash drawer

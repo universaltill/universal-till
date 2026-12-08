@@ -39,6 +39,8 @@ var HeadAssets = []string{
 	"public/bugreport-draft.js",    // ut-docs#2342: the bug-report draft store
 	"public/sell-screen-watch.js",  // ut-docs#2765: open sale screen live catalog refresh
 	"public/tour.js",               // ut-docs#3710: sale-screen guided tour
+	"public/reader.css",            // ut-docs#7093: on-reader app layout (channel reader only)
+	"public/reader.js",             // ut-docs#7093: on-reader app behaviour (channel reader only)
 	"public/android-update.js",     // ut-docs#4312: the shared Android in-app update flow
 	"public/inline-actions.js",     // ut-docs#3325: delegated data-action/data-* hooks (no inline handlers, CSP)
 	"public/translate-mode.js",     // ut-docs#4370: translate mode only (the shell signature also marks the mode)

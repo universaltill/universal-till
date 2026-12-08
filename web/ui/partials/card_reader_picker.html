@@ -15,7 +15,7 @@
   <h3 id="card-reader-picker-title">{{ T "tap.reader.pick" }}</h3>
   {{ if .Pinned }}<p id="card-reader-pinned" class="notice-block-warn" data-testid="card-reader-pinned">{{ T "card_reader.pinned" }}</p>{{ end }}
   {{ if eq .Selectable 0 }}<p id="card-reader-none-ready" class="notice-block-warn" data-testid="card-reader-none-ready">{{ T "card_reader.none_ready" }}</p>{{ end }}
-  <div id="card-reader-list" class="card-reader-list" role="radiogroup" aria-labelledby="card-reader-picker-title">
+  <div id="card-reader-list" class="card-reader-list" role="radiogroup" aria-labelledby="card-reader-picker-title"{{ if onreader }} hidden{{ end }}>
     {{ range .Rows }}
     <button type="button" role="radio" class="card-reader-option" data-testid="card-reader-option"
             data-reader-id="{{ .ID }}" data-kind="{{ .Kind }}" data-method="{{ .Method }}" data-name="{{ .Name }}" data-state="{{ .State }}"
@@ -52,7 +52,7 @@
     <input type="hidden" name="reader" value="{{ $def }}">
     {{/* ut-docs#6755: the shop's own terminal. Shown (and its inputs enabled)
          only while an external row is selected; Paid is the Confirm button. */}}
-    <div id="card-reader-external" class="card-reader-external" data-testid="card-reader-external" hidden>
+    {{ if not onreader }}<div id="card-reader-external" class="card-reader-external" data-testid="card-reader-external" hidden>
       <p class="card-reader-external-prompt">{{ printfBDI (T "card_reader.external.prompt") (money .Total) }}</p>
       <label>{{ T "card_reader.external.auth_code" }}
         <input type="text" name="auth_code" aria-describedby="card-reader-external-error" maxlength="12" pattern="[A-Za-z0-9]{0,12}" autocomplete="off" spellcheck="false" dir="ltr" disabled
@@ -63,7 +63,7 @@
       </label>
       <p id="card-reader-external-error" class="error" role="alert" data-testid="card-reader-external-error" hidden></p>
       <button type="button" id="card-reader-external-declined" class="btn danger" data-testid="card-reader-external-declined">{{ T "card_reader.external.declined" }}</button>
-    </div>
+    </div>{{ end }}
     <button type="submit" id="card-reader-confirm" class="btn pay-btn card-reader-confirm" data-testid="card-reader-confirm"
             data-label="{{ T "card_reader.pick.confirm" }}" data-label-external="{{ T "card_reader.external.paid" }}" data-amount="{{ money .Total }}"{{ if not $def }} disabled{{ end }}>
       {{ range .Rows }}{{ if .Default }}{{ printf (T "card_reader.pick.confirm") (money $.Total) .Name }}{{ end }}{{ end }}

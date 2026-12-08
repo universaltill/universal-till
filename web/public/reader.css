@@ -1,0 +1,109 @@
+/* On-reader app (ADR-0235, ux.md section 4): loaded ONLY when the server's
+   `onreader` template func is true (install channel "reader"), and every rule
+   is scoped to body.on-reader, so no other build sees a byte of it.
+   Surface: 5.5in 1080x1920, finger only, no camera, no hardware back, WebView
+   of unknown vintage (assume Chromium 74-83): vh not dvh, no :has(), no
+   container queries, no inset shorthand, no aspect-ratio. Logical properties
+   only (RTL). Targets are >= 48dp (3rem = 51px at the 17px phone root);
+   money controls >= 56px. */
+
+body.on-reader {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Touch targets. */
+body.on-reader .btn,
+body.on-reader .pay-btn,
+body.on-reader .tender-icon-btn,
+body.on-reader .nav-drawer a,
+body.on-reader .nav-drawer button,
+body.on-reader .tap-btn,
+body.on-reader .qty-stepper button,
+body.on-reader .modifier-option {
+  min-block-size: 3rem;
+}
+body.on-reader .btn.compact,
+body.on-reader input,
+body.on-reader select,
+body.on-reader .line-inputs input {
+  min-block-size: 48px;
+}
+body.on-reader .tender-icon-btn {
+  inline-size: 3rem;
+  min-inline-size: 48px;
+}
+/* Money controls. */
+body.on-reader .payment-trigger,
+body.on-reader .pay-btn,
+body.on-reader .card-reader-confirm,
+body.on-reader .tap-btn {
+  min-block-size: 56px;
+  min-inline-size: 48px;
+}
+
+/* Amounts must be readable at arm's length (>= 28px at the 17px root). */
+body.on-reader .basket .total,
+body.on-reader .tap-panel .tap-amount {
+  font-size: max(28px, 1.65rem);
+}
+body.on-reader .statusbar { font-size: .9rem; }
+body.on-reader .statusbar a,
+body.on-reader .statusbar button { min-block-size: 48px; }
+
+/* Sell screen space: with the dvh caps unsupported on an old WebView, restate
+   them in vh; products get what the basket does not use. */
+body.on-reader .pos-container > .basket { max-block-size: 40vh; }
+body.on-reader .pos-container > .products { max-block-size: none; min-block-size: 12rem; }
+
+/* The payment panel is the whole screen on a handheld. */
+body.on-reader .payment-overlay {
+  inline-size: 100vw;
+  max-inline-size: 100vw;
+  block-size: 100vh;
+  max-block-size: 100vh;
+  border-radius: 0;
+}
+body.on-reader.osk-padded .payment-overlay {
+  block-size: calc(100vh - var(--osk-reserved-height, 17rem));
+}
+
+/* "Customer paying on the reader". */
+body.on-reader .reader-paying { padding-block: 1rem; padding-inline: 1rem; }
+body.on-reader .reader-paying[hidden] { display: none; }
+body.on-reader .reader-paying .reader-paying-title { font-size: 1.25rem; }
+body.on-reader .reader-paying .tap-btn { inline-size: 100%; }
+
+/* Reader settings rows: full-width, >= 56px. */
+body.on-reader .reader-settings-rows { display: flex; flex-direction: column; gap: .75rem; }
+body.on-reader .reader-settings-rows .reader-row {
+  inline-size: 100%;
+  min-block-size: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* No camera on the reader: belt and braces if any markup remains. */
+body.on-reader .scan-camera,
+body.on-reader #barcode-scan-open,
+body.on-reader #plugin-identify-open,
+body.on-reader .osk-toggle-camera { display: none !important; }
+
+/* While a card payment is in flight only #reader-paying shows. */
+body.on-reader.reader-busy #panel-pay,
+body.on-reader.reader-busy .payment-overlay .tab-bar { display: none !important; }
+
+/* The disabled "Card reader / Not available" tender (ux.md R2.2, review R7):
+   it reads as unavailable in words, never as a faded primary. A neutral
+   button at full opacity: --text on --surface, the sub-label in --muted, a
+   dashed --muted edge. Both text pairs are >= 4.5:1 in every shipped theme,
+   light and dark (TestReaderCSS_UnavailableCardButtonIsReadable). */
+body.on-reader #pay-card-unavailable:disabled {
+  opacity: 1;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px dashed var(--muted);
+  box-shadow: none;
+}
+body.on-reader #pay-card-unavailable:disabled .pay-btn-sub { color: var(--muted); }

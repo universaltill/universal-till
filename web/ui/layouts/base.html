@@ -746,7 +746,7 @@
     </script>
     <title>{{ .title }}</title>
     <link rel="icon" type="image/x-icon" href="/public/assets/logo/ut-logo.ico">
-    <link rel="stylesheet" href="/public/app.css?v={{ assetv "public/app.css" }}" />
+    <link rel="stylesheet" href="/public/app.css?v={{ assetv "public/app.css" }}" />{{ if onreader }}<link rel="stylesheet" href="/public/reader.css?v={{ assetv "public/reader.css" }}" />{{ end }}
     <link rel="stylesheet" href="/plugin-fonts/bundle-fonts.css" />
     <!-- ut-docs#2343: id="theme-css" is ALWAYS rendered, even for the
          "default" theme (which has no override CSS of its own, hence no
@@ -768,9 +768,9 @@
     {{ if translatemode }}<script defer src="/public/translate-mode.js?v={{ assetv "public/translate-mode.js" }}"></script>{{ end }}
     <script defer src="/public/vendor/htmx.min.js?v={{ assetv "public/vendor/htmx.min.js" }}"></script>
     <script defer src="/public/vendor/alpine.min.js?v={{ assetv "public/vendor/alpine.min.js" }}"></script>
-    <script defer src="/public/qr-scan.js?v={{ assetv "public/qr-scan.js" }}"></script>
+    {{ if not onreader }}<script defer src="/public/qr-scan.js?v={{ assetv "public/qr-scan.js" }}"></script>{{ end }}
     <script defer src="/public/app.js?v={{ assetv "public/app.js" }}"></script>
-    <script defer src="/public/join-scan.js?v={{ assetv "public/join-scan.js" }}"></script>
+    {{ if not onreader }}<script defer src="/public/join-scan.js?v={{ assetv "public/join-scan.js" }}"></script>{{ end }}{{ if onreader }}<script defer src="/public/reader.js?v={{ assetv "public/reader.js" }}"></script>{{ end }}
     <script defer src="/public/card-reader-picker.js?v={{ assetv "public/card-reader-picker.js" }}"></script>
     <script defer src="/public/till-confirm.js?v={{ assetv "public/till-confirm.js" }}"></script>
     <script defer src="/public/item-gallery.js?v={{ assetv "public/item-gallery.js" }}"></script>
@@ -861,8 +861,8 @@
          scripts/ci/guard-no-inline-handlers.sh). -->
     <script defer src="/public/inline-actions.js?v={{ assetv "public/inline-actions.js" }}"></script>
   </head>
-  <body class="{{ if kiosk }}kiosk{{ end }}{{ if .saleScreen }} sale-screen{{ end }}{{ if .menuScreen }} menu-screen{{ end }}"
-        data-shell-classes="{{ if kiosk }}kiosk{{ end }}{{ if .saleScreen }} sale-screen{{ end }}{{ if .menuScreen }} menu-screen{{ end }}"
+  <body class="{{ if kiosk }}kiosk{{ end }}{{ if .saleScreen }} sale-screen{{ end }}{{ if .menuScreen }} menu-screen{{ end }}{{ if onreader }} on-reader{{ end }}"
+        data-shell-classes="{{ if kiosk }}kiosk{{ end }}{{ if .saleScreen }} sale-screen{{ end }}{{ if .menuScreen }} menu-screen{{ end }}{{ if onreader }} on-reader{{ end }}"
         data-ut-operator="{{ operatormarker }}"
         data-currency="{{ currency.Code }}" data-currency-decimals="{{ currency.Decimals }}"
         data-currency-display="{{ currency.Display }}" data-currency-suffix="{{ if currency.Suffix }}1{{ end }}"

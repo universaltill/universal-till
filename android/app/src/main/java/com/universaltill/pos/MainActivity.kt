@@ -65,6 +65,8 @@ import androidx.core.os.LocaleListCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.universaltill.pos.onreader.OnReaderShell
+import com.universaltill.pos.onreader.ReaderPolicy
 import com.universaltill.pos.tap.TapToPayShell
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -188,6 +190,24 @@ class MainActivity : SelfUpdateActivity() {
     // -PtapToPay=true (all shipped builds): no listener, no engine, no code runs.
     private var tapShell: TapToPayShell? = null
 
+    // ut-docs#7093 / ADR-0235: the on-reader app's WebView wiring (shell cookie, reader settings links, resume ping).
+    // null on every other flavor: none of it runs there.
+    private var onReaderShell: OnReaderShell? = null
+
+    /**
+     * ADR-0235 D7 boot safety: on the on-reader app a start failure is a full error with Retry, never a blank page or
+     * a crash loop (there is no other launcher of ours on the device to fall back to).
+     */
+    private fun showReaderStartFailure(error: String) {
+        statusView.visibility = View.VISIBLE
+        statusView.text = getString(R.string.reader_start_failed, error)
+        statusView.isClickable = true
+        statusView.setOnClickListener {
+            statusView.text = getString(R.string.status_starting)
+            till?.retryStart()
+        }
+    }
+
     private val listener: (String?, String?) -> Unit = { address, error ->
         runOnUiThread {
             when {
@@ -214,7 +234,17 @@ class MainActivity : SelfUpdateActivity() {
                         // Path only (never the query) of what the WebView showed.
                         val was = webView.url?.let { Uri.parse(it).path } ?: "none"
                         Log.i(TAG, "reload: till service ready, loading root (first load or server restarted; was $was)")
-                        webView.loadUrl("http://$address")
+                        val reader = onReaderShell
+                        if (reader == null) {
+                            webView.loadUrl("http://$address")
+                        } else {
+                            // ut-docs#7093 / ADR-0235 D5: the shell cookie goes in BEFORE the first load.
+                            reader.installCookie(
+                                address,
+                                then = { webView.loadUrl("http://$address") },
+                                onRefused = { showReaderStartFailure(TillService.READER_CHANNEL_MISMATCH) },
+                            )
+                        }
                     }
                 }
                 error != null -> {
@@ -226,6 +256,7 @@ class MainActivity : SelfUpdateActivity() {
                     // moment the message must be on screen in every build.
                     statusView.visibility = View.VISIBLE
                     statusView.text = getString(R.string.status_failed, error)
+                    if (onReaderShell != null) showReaderStartFailure(error)
                 }
             }
         }
@@ -979,7 +1010,7 @@ class MainActivity : SelfUpdateActivity() {
          * control that does nothing is worse than no control.
          */
         @JavascriptInterface
-        fun hasBluetoothControls(): Boolean = true
+        fun hasBluetoothControls(): Boolean = ReaderPolicy.registersBluetoothBridge()
 
         /**
          * Asks Android to switch the radio on. An ordinary app **cannot** do
@@ -993,6 +1024,7 @@ class MainActivity : SelfUpdateActivity() {
          */
         @JavascriptInterface
         fun requestBluetoothEnable() {
+            if (!ReaderPolicy.registersBluetoothBridge()) return
             runOnUiThread {
                 val adapter = BluetoothAdapter.getDefaultAdapter()
                 if (adapter == null) {
@@ -1063,6 +1095,7 @@ class MainActivity : SelfUpdateActivity() {
         /** Raises the runtime permission prompt the scan actually needs. */
         @JavascriptInterface
         fun requestBluetoothPermissions() {
+            if (!ReaderPolicy.registersBluetoothBridge()) return
             runOnUiThread {
                 runCatching { bluetoothPermissionLauncher.launch(bluetoothPermissionsToRequest()) }
             }
@@ -1076,6 +1109,7 @@ class MainActivity : SelfUpdateActivity() {
          */
         @JavascriptInterface
         fun openBluetoothSettings() {
+            if (!ReaderPolicy.registersBluetoothBridge()) return
             runOnUiThread {
                 if (bluetoothActionBlockedByLockdown()) return@runOnUiThread
                 runCatching { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
@@ -1373,6 +1407,8 @@ class MainActivity : SelfUpdateActivity() {
      * navigation) is safe.
      */
     private fun engageKioskLock(reassert: Boolean = false) {
+        // ut-docs#7093 / ADR-0235 D7: no screen pinning / lock task on the on-reader app (it could trap the handoff).
+        if (!ReaderPolicy.allowsKioskLock()) return
         if (reassert) {
             // ut-docs#8000: a confirmed pin re-asserted on resume: only the
             // idempotent call, never a reset of [pinConfirmed].
@@ -1747,6 +1783,7 @@ class MainActivity : SelfUpdateActivity() {
         setContentView(R.layout.activity_main)
         // #3048: must be created here (it registers an activity-result launcher).
         tapShell = TapToPayShell.create(this)
+        if (BuildConfig.ON_READER_APP) onReaderShell = OnReaderShell(this)
         selfUpdateOnCreate()
 
         webView = findViewById(R.id.webview)
@@ -1816,6 +1853,14 @@ class MainActivity : SelfUpdateActivity() {
                     request: WebResourceRequest?,
                 ): Boolean {
                     val target = request?.url ?: return true
+                    // ut-docs#7093 / ADR-0235 D7: `/reader/open/<name>` on our own origin is handled natively (Go
+                    // checks the manager permission, then one of four fixed constants opens); nothing else changes.
+                    val host = allowedHost
+                    if (host != null && target.authority == host && request.isForMainFrame &&
+                        onReaderShell?.interceptNavigation(target, host) == true
+                    ) {
+                        return true
+                    }
                     if (target.authority != allowedHost) {
                         // ut-docs#1647: blocking is only HALF the answer, and
                         // shipping only that half is what the product owner
@@ -2118,6 +2163,11 @@ class MainActivity : SelfUpdateActivity() {
                 // capture feature is actually used" is satisfied by simply
                 // not requesting these anywhere else in this file.
                 override fun onPermissionRequest(request: PermissionRequest) {
+                    // ut-docs#7093 / ADR-0235 D6: the on-reader app declares neither CAMERA nor RECORD_AUDIO.
+                    if (!ReaderPolicy.allowsCamera() || !ReaderPolicy.allowsMicrophone()) {
+                        request.deny()
+                        return
+                    }
                     // Origin scoping, failing closed: exactly the host
                     // comparison shouldOverrideUrlLoading uses (authority ==
                     // allowedHost — TillService reports host:port, so it's
@@ -2188,6 +2238,10 @@ class MainActivity : SelfUpdateActivity() {
                 override fun handleOnBackPressed() {
                     if (webView.canGoBack()) {
                         webView.goBack()
+                    } else if (onReaderShell != null) {
+                        // ut-docs#7093 / ADR-0235 D7: on the on-reader app Back never leaves the till (the OS would
+                        // drop back to the Stripe Reader launcher mid-shift).
+                        return
                     } else {
                         isEnabled = false
                         onBackPressedDispatcher.onBackPressed()
@@ -2200,7 +2254,7 @@ class MainActivity : SelfUpdateActivity() {
         // are requested lazily — only from webChromeClient's
         // onPermissionRequest above, i.e. only when a page actually starts
         // a capture — never at boot.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && ReaderPolicy.allowsNotificationPermissionRequest()) {
             requestNotificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         }
 
@@ -2252,7 +2306,7 @@ class MainActivity : SelfUpdateActivity() {
         startKeepAwake()
         // ut-docs#3466 (ADR-0142 D3): only the foreground Activity answers
         // a remote kiosk_unlock; cleared again in onPause.
-        Mobile.setKioskBridge(remoteUnlockBridge)
+        if (ReaderPolicy.registersKioskBridge()) Mobile.setKioskBridge(remoteUnlockBridge)
         // ut-docs#1254/#1508: re-assert the OS-bar-hidden state on every
         // resume unconditionally — the FIRST call on a cold launch and
         // every later one, even if exitLockdown() granted an unlock
@@ -2379,6 +2433,8 @@ class MainActivity : SelfUpdateActivity() {
     override fun onStart() {
         super.onStart()
         tapShell?.onStart()
+        // ut-docs#7093 / ADR-0235 D7: back from the Stripe Reader app (or the screen): show the verdict now.
+        onReaderShell?.resumePing(webView)
     }
 
     override fun onStop() {

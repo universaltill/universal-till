@@ -93,6 +93,7 @@ import (
 	"github.com/universaltill/universal-till/internal/procrestart"
 	"github.com/universaltill/universal-till/internal/recovery"
 	"github.com/universaltill/universal-till/internal/server"
+	"github.com/universaltill/universal-till/internal/shellguard"
 	"github.com/universaltill/universal-till/internal/tseshell"
 )
 
@@ -617,6 +618,24 @@ func SetInstallChannel(channel string) {
 	buildinfo.SetChannelOnce(channel)
 }
 
+// ReportedInstallChannel is the channel Go resolved (after SetInstallChannel).
+// The on-reader shell asserts it equals "reader" before it starts the server:
+// if it resolved to the fail-closed "appstore" the loopback force, the shell
+// cookie and the LAN refusal would silently switch off (ADR-0235 Decision 3).
+func ReportedInstallChannel() string { return string(buildinfo.CurrentChannel()) }
+
+// ShellCookie is the per-process secret the on-reader shell installs in its
+// WebView's CookieManager as ut_shell for http://127.0.0.1:<port> (HttpOnly,
+// SameSite=Strict). Without it every loopback request except GET /healthz is
+// refused (ADR-0235 Decision 5). It is "" on every other channel: those
+// builds do not use a cookie. Never log it or put it in a URL.
+func ShellCookie() string {
+	if !buildinfo.OnReaderApp() {
+		return ""
+	}
+	return shellguard.Value()
+}
+
 // SetDeviceModel registers the on-device hardware model string (Android's
 // Build.MODEL) with internal/diagnostics (ut-docs#2235), mirroring
 // SetBluetoothBridge's shape above. Kotlin calls it exactly once, from
@@ -839,6 +858,14 @@ func chooseListenPort(dataDir string) (string, error) {
 // disagreement closes (internal/pages lanAndroidStartup). An absent or
 // unreadable marker is loopback.
 func listenHost(dataDir string) string {
+	// ADR-0235: the on-reader app has no LAN role. Loopback before the marker
+	// is even read; a stale marker (a restored backup) is removed, never obeyed.
+	if buildinfo.OnReaderApp() {
+		if lanandroid.MarkerOn(dataDir) {
+			_ = lanandroid.SetMarker(dataDir, false)
+		}
+		return "127.0.0.1"
+	}
 	if !androidRules() {
 		return "0.0.0.0" // iOS and any other embedding: the bind it always had
 	}
