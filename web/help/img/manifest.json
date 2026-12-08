@@ -207,7 +207,7 @@
       "tr": "86848964271c4b93b410f710458692be5a659bb2f709281800f32fb7a1bea21b"
     },
     "self-order": {
-      "en": "f38e79aed9b56fe5dc97e51a57d14bb24ad4a93e288182ad0256b77eac3671a5",
+      "en": "755b236facddce1695dfb762eeeac8c95a92930b658097f7f4cba316037047e6",
       "fa": "0f2d93e7c6fe041856ca69fc768c87d0d0f4b3fb237b61ebf52cffd0cf7ec70c",
       "ar": "71ef07b31cde41520cfd0d30ec68735013d3f00ab302414bad4396e835af6d18",
       "tr": "f843876b5ca0c604d8172354629f0929f808a56304a1f9d86d24a7e5fad1c301"
@@ -642,7 +642,7 @@
       "sha256": "e9da78f5b74b0e4b8c8007fec6a3b7b70732f61d298d87da18598278aae79036"
     },
     "internal/pages/init.go": {
-      "sha256": "29bc256550d5b91752b730a713bab86c284b5042ea316b06ef8553bf7005e06a"
+      "sha256": "24314f9e61fee61f035fd6f33afdf9854b8a6e9c78b9c619ac05c71e98c2a8c9"
     },
     "internal/pages/init_kiosk_detect.go": {
       "sha256": "be34af4a3ef986ee2d40915215e6464fe96d47e79f42382fa718ada07c4eed68"
@@ -664,6 +664,9 @@
     },
     "internal/pages/keyed_inflight.go": {
       "sha256": "b6965103dceaae5cff2f9bdca57c1c990219c5699d470b36257e3a569b8abde0"
+    },
+    "internal/pages/kiosk_pin_ready.go": {
+      "sha256": "76137ed88036c67b08a58390c6125df454e83e67c8e502fb82c80e54e32f6e4f"
     },
     "internal/pages/kitchen_stations_page.go": {
       "sha256": "12e63ec04f6ff17c91af6dbbdd056ead3b592499c2b1ddb5989944c1dbd610b4"

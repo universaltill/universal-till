@@ -56,6 +56,10 @@ With **Pay at counter**, the cart button reads **Place order**, and the dialog "
 
 ## Getting out of kiosk mode (staff)
 
+On an Android tablet the screen is pinned only after setup is finished and a manager has a PIN, and Android asks once each time the kiosk starts. If you answer "No thanks", a red banner appears; tap it to be asked again. After the screen is pinned, a short message repeats how to leave.
+
+If 🔒 cannot be reached (for example on an error page), touch and hold the top-right corner of the screen for 3 seconds to open the sign-in screen.
+
 1. Tap 🔒. It is on the start screen, the shop screen and inside every kiosk dialog. Enter a PIN.
 2. Another user's PIN puts the till back to Register and opens the sale screen.
 3. On a satellite, a manager's PIN opens Settings and the kiosk stays (tap 🔒 to hand it back to customers). Other PINs are refused with a message saying the till is a satellite.
