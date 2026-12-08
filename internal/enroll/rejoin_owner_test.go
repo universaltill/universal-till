@@ -5,8 +5,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-
-	"github.com/universaltill/universal-till/internal/logging"
 )
 
 // ADR-0248 (ut-docs#7913): an owner rejoin code makes the installing device
@@ -180,9 +178,9 @@ func TestPairRejoinRefusesAReplicaBeforeSending(t *testing.T) {
 }
 
 func TestPairRejoinNeverLogsTheCodeOrToken(t *testing.T) {
-	var logged strings.Builder
-	restore := logging.CaptureForTest(&logged)
-	defer restore()
+	// PairRejoin kicks the approval-key report in the background, which logs
+	// into the capture while this test reads it: use the locked buffer.
+	logged := captureLog(t)
 	c := newRejoinCloud(t, rejoinAnswer(rejoinTarget, tabletIdentity()))
 	kv, cfg := bootRejoin(t, c, false, pairOldStore)
 	if _, err := PairRejoin(context.Background(), cfg, kv, pairCode, rejoinTarget); err != nil {
