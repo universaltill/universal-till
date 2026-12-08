@@ -23,6 +23,7 @@ import (
 // downloading and installing new plugins happens on /plugins/store.
 func registerPluginsPage(mux *http.ServeMux, d *common.Deps) {
 	registerRestoredSecrets(mux, d)
+	registerPluginChangeNotice(mux, d)
 	mux.HandleFunc("/plugins", func(w http.ResponseWriter, r *http.Request) {
 		// ut-docs#3079: every lifecycle action here was already
 		// plugin_management-gated; now the page itself is too.
@@ -219,6 +220,8 @@ func registerPluginsPage(mux *http.ServeMux, d *common.Deps) {
 			"pluginsJSON": template.JS(raw),
 			// design-B S7: plugin secrets still to enter again after a restore.
 			"restoredSecrets": restoredSecretsBanner(d, r),
+			// ADR-0214 D3: important plugin settings that changed.
+			"changeNotice": changeNoticeBanner(d, r, ""),
 		})(w, r)
 	})
 }

@@ -389,6 +389,10 @@ type ManifestSetting struct {
 	// mirrors them. The report never carries a secret value.
 	SecretLast4 bool  `json:"secret_last4,omitempty"`
 	Report      *bool `json:"report,omitempty"`
+	// ADR-0214 D3 (ut-docs#7435): a change to this setting raises a notice on
+	// the till and an email to the shop owner. Top-level, global-scope,
+	// scalar settings only. ut-cloud's CanonicalSetting mirrors it.
+	NotifyOnChange bool `json:"notify_on_change,omitempty"`
 }
 
 // ManifestSettingOption is one allowed value of a `type: "choice"` setting:

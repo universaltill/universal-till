@@ -1623,6 +1623,9 @@ var renderFiles = []string{
 	"ui/partials/backup_restore_staged.html",
 	// design-B S7: the Plugins page banner for secrets to enter again after a restore.
 	"ui/partials/restored_secrets_banner.html",
+	// ADR-0214 D3: the important-plugin-setting-changed notice (Plugins page
+	// and a plugin's settings page).
+	"ui/partials/plugin_change_notice.html",
 	// ut-docs#6332 S7: the shop-type tile group (setup step 5 + Settings pick
 	// step) and the Settings/Menu undo banner are included by file name.
 	"ui/partials/shop_type_tiles.html",

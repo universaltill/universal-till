@@ -4,6 +4,8 @@
   <a class="btn secondary" href="/plugins"><span class="back-arrow" aria-hidden="true">←</span> {{ T "nav.plugins" }}</a>
 </div>
 
+{{ template "plugin_change_notice.html" . }}
+
 <div class="card" style="max-width:32rem">
   <p class="muted" style="font-family:monospace">{{ .PluginID }}</p>
   {{ if .Settings }}
