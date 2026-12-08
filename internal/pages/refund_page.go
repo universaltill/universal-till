@@ -1169,7 +1169,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		}
 		for _, o := range open {
 			if o.RequestID != legKey {
-				common.LogAndLocalizedError(w, r, http.StatusConflict, "refund.error.other_refund_open", "refund",
+				common.LogAndLocalizedError(w, r, http.StatusConflict, "refund.error.other_refund_unsettled", "refund",
 					fmt.Errorf("refund of sale %s refused: refund %s is still %s (ADR-0136 D9.8, ut-docs#7104)", detail.ID, o.RequestID, o.State))
 				return
 			}

@@ -29,7 +29,7 @@
   {{ else }}<span class="chip chip-note"><span aria-hidden="true">&#9680;</span> {{ T "journal.refund_status.partly" }}</span>{{ end }}
   {{ if and (ne .Status "pending") .Refunded.IsPositive }}<span class="muted"><bdi>{{ printf (T "journal.refunded_amount") (money .Refunded) (money .Total) }}</bdi></span>{{ end }}
 </div>
-{{ if eq .Status "pending" }}<p>{{ T "journal.refund_status.pending_explain" }}</p>{{ end }}{{ end }}{{ end }}
+{{ if eq .Status "pending" }}<p>{{ T "journal.refund_status.unconfirmed_explain" }}</p>{{ end }}{{ end }}{{ end }}
 <p class="muted" style="margin-bottom:.6rem">
   {{ if .Original }}{{ T "refund.original_ref" }}: <a href="/journal/{{ .Original }}">#{{ .Original }}</a>{{ end }}
   {{ if .Returns }}{{ T "refund.returns_ref" }}:

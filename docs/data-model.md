@@ -171,6 +171,18 @@ sale and `refund_attempt_id` while the first runs is refused with 409
 refunds write nothing. No migration: `refund_no_return` is a reason on the
 existing `captured -> warned` move.
 
+An `unknown` **refund** leg is listed under Settings -> Payments -> Payments
+needing attention at once, with no restart (`PaymentLegJournalRepo.ListAttention`;
+ut-docs#7691): the refund request writes `unknown` only after the provider
+answered, immediately before it returns and releases the sale's refund lock, and
+the only way out is a same-key re-ask under that same lock. A sale-side `unknown`
+leg is not listed live (a running tender may still own it). A manager's Resolve
+writes `warned` (reason `refund_unknown`, on an `unknown` refund key only) and
+`resolved` in ONE transaction (`ResolveUnknownRefundLeg`), taking
+`tapLegInFlight` and a non-blocking `refundSaleLocks.tryLock` on the sale
+(busy -> 409 `pay.attention.in_progress`), re-reading the leg under both and
+refusing if it moved. Nothing is sent to the provider. No migration.
+
 *Committed refund attempts (ut-docs#7846, migration 142).* `refund_attempts`
 (`original_sale_id`, `refund_attempt_id`, `return_sale_id`, `created_at`;
 PRIMARY KEY on the first two) is written inside the return sale's own

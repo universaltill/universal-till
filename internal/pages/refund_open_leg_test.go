@@ -79,7 +79,7 @@ func (r *refCardRig) journalRows(t *testing.T) int {
 
 func assertOtherRefundRefused(t *testing.T, rig *refCardRig, rec *httptest.ResponseRecorder, starts *atomic.Int32, asks, rows int) {
 	t.Helper()
-	if rec.Code != http.StatusConflict || !strings.Contains(bodyText(rec), enText(t, "refund.error.other_refund_open")) {
+	if rec.Code != http.StatusConflict || !strings.Contains(bodyText(rec), enText(t, "refund.error.other_refund_unsettled")) {
 		t.Fatalf("refund = %d %s, want 409 other_refund_open", rec.Code, rec.Body.String())
 	}
 	rig.dp.WaitForAsyncWork()
@@ -212,7 +212,7 @@ func TestRefund_EachOpenStateBlocks_7104(t *testing.T) {
 			}
 			rec := rig.postRefundForm(t, receipt, "att-B", 1, ids[1], "demopay")
 			if c.blocks {
-				if rec.Code != http.StatusConflict || !strings.Contains(bodyText(rec), enText(t, "refund.error.other_refund_open")) {
+				if rec.Code != http.StatusConflict || !strings.Contains(bodyText(rec), enText(t, "refund.error.other_refund_unsettled")) {
 					t.Fatalf("refund = %d %s, want 409 other_refund_open", rec.Code, rec.Body.String())
 				}
 				if n := len(rig.refunds()); n != 0 {

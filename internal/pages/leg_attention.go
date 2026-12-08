@@ -19,14 +19,19 @@ import (
 
 // ut-docs#6653 slice 3 (ADR-0136 Decision 9.6): payment legs needing attention.
 // A leg whose newest journal row is reverse_failed (the till could not send
-// the money back) or warned (a restart left it unsettled) is listed for a
-// manager on Settings -> Payments. From there a manager can
+// the money back) or warned (a restart left it unsettled), or a REFUND leg
+// that is unknown (the provider did not confirm it, ut-docs#7691; listed at
+// once, no restart needed), is listed for a manager on Settings -> Payments. From there a manager can
 //
 //   - Retry a reverse_failed leg: ONE more reversal, sent from the row's own
 //     exact amount, tip, reference and reader. Never for a warned leg: money
 //     may already have moved, and only the provider knows.
 //   - Resolve a warned or reverse_failed leg once it is refunded or checked at
-//     the provider. Nothing is sent; the leg just leaves the list.
+//     the provider. Nothing is sent; the leg just leaves the list. An unknown
+//     refund leg is settled unknown -> warned(refund_unknown) -> resolved in one
+//     transaction, under tapLegInFlight AND a non-blocking refundSaleLocks hold
+//     on its sale, so a refund request still running can never be settled under
+//     it (lock order: tapLegInFlight, then tryLock; never a blocking lock).
 //   - A tap leg whose payment_attempts row still needs attention (a restart
 //     left both records open, ut-docs#7025) is ONE row here: its Resolve asks
 //     what happened (Not charged / Charged, refund at the provider) and settles
@@ -42,9 +47,6 @@ import (
 // literal, so the permission page guard can see it): the
 // same one the tap attention list uses.
 const legAttentionAction = "refund"
-
-// legAttentionStates are the newest-row states the list shows.
-var legAttentionStates = []string{data.LegReverseFailed, data.LegWarned}
 
 const (
 	legAttentionTarget  = "#pay-attention"
@@ -91,7 +93,7 @@ func legRefTail(ref string) string {
 }
 
 func legAttentionDTOs(ctx context.Context, d *common.Deps) ([]legAttentionDTO, error) {
-	rows, err := data.NewPaymentLegJournalRepo(d.Db).ListCurrent(ctx, legAttentionStates, attentionListMax)
+	rows, err := data.NewPaymentLegJournalRepo(d.Db).ListAttention(ctx, attentionListMax)
 	if err != nil {
 		return nil, err
 	}
@@ -119,6 +121,7 @@ type legRow struct {
 	ChargedNoSale          bool // a charged tap with no sale (ut-docs#7028): one action, record it
 	ApprovedNoSale         bool // ...found at boot with an approved attempt (ut-docs#7391): its own explain line
 	Refund                 bool // a refund leg (ut-docs#7041)
+	RefundUnknown          bool // a refund leg the provider did not confirm, listed live (ut-docs#7691)
 	RefundNoReturn         bool // the provider refunded, the return was not recorded (ut-docs#7041)
 	OriginalReceipt        string
 }
@@ -219,7 +222,7 @@ func legRows(ctx context.Context, d *common.Deps, locale string, entries []data.
 			receipt = refundLegReceipt(ctx, d, e.RequestID)
 		}
 		rows = append(rows, legRow{
-			Refund: isRefund, RefundNoReturn: isRefundNoReturnLeg(e), OriginalReceipt: receipt,
+			Refund: isRefund, RefundUnknown: isRefund && e.State == data.LegUnknown, RefundNoReturn: isRefundNoReturnLeg(e), OriginalReceipt: receipt,
 			N: i + 1, RequestID: e.RequestID, Amount: legAmount(e, locale), Method: method, Reason: reason,
 			RefTail: legRefTail(e.TransactionRef), State: e.State, At: e.At, Retryable: e.State == data.LegReverseFailed,
 			Tap: open[e.RequestID], ChargedNoSale: isChargedNoSaleLeg(e), ApprovedNoSale: e.State == data.LegWarned && e.Reason == data.LegReasonTapApprovedNoSale,
@@ -271,7 +274,7 @@ func writeLegCard(w http.ResponseWriter, r *http.Request, d *common.Deps, status
 	locale := httpx.ResolveLocale(w, r)
 	view := legCardView{Flash: flash, FlashWarn: warn, ShowList: showList}
 	if showList {
-		entries, err := data.NewPaymentLegJournalRepo(d.Db).ListCurrent(r.Context(), legAttentionStates, attentionListMax)
+		entries, err := data.NewPaymentLegJournalRepo(d.Db).ListAttention(r.Context(), attentionListMax)
 		if err != nil {
 			logging.L().Errorf("payment legs attention list: %v", err)
 			view.Flash, view.FlashWarn = httpx.T(locale, "common.error.server"), true
@@ -313,7 +316,7 @@ func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
 		if !canPerform(d, r, legAttentionAction) {
 			return
 		}
-		entries, err := data.NewPaymentLegJournalRepo(d.Db).ListCurrent(r.Context(), legAttentionStates, attentionListMax)
+		entries, err := data.NewPaymentLegJournalRepo(d.Db).ListAttention(r.Context(), attentionListMax)
 		if err != nil {
 			logging.L().Errorf("payment legs attention list: %v", err)
 			return
@@ -361,6 +364,9 @@ func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
 		}
 		if action == "resolve" && isRefundNoReturnLeg(cur) {
 			summaryKey = "pay.attention.refund.summary" // money already went back: never invite a second refund (ut-docs#7041)
+		}
+		if _, isRefund := data.RefundLegOriginalSale(id); action == "resolve" && isRefund && (cur.State == data.LegUnknown || cur.Reason == data.LegReasonRestart) {
+			summaryKey = "pay.attention.refund_unconfirmed.summary" // check the provider first; nothing is sent (ut-docs#7691)
 		}
 		hidden := []elevationHiddenField{{Name: "request_id", Value: id}}
 		if extra != nil {
@@ -512,6 +518,21 @@ func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
 		defer tapLegInFlight.release(id)
 		repo := data.NewPaymentLegJournalRepo(d.Db)
 		cur, found, err := repo.Latest(r.Context(), id)
+		saleID, isRefundKey := data.RefundLegOriginalSale(id)
+		if err == nil && found && cur.State == data.LegUnknown && isRefundKey {
+			// An unknown refund leg is owned by a running refund request only until
+			// that request returns, and that request holds the sale's refund lock.
+			// tryLock never waits: a blocking lock here, under tapLegInFlight, could
+			// deadlock with a refund request that holds the sale lock and then wants
+			// this key (ut-docs#7691). Re-read under both guards.
+			unlock, ok := refundSaleLocks.tryLock(saleID)
+			if !ok {
+				fail(http.StatusConflict, "pay.attention.in_progress")
+				return
+			}
+			defer unlock()
+			cur, found, err = repo.Latest(r.Context(), id)
+		}
 		switch {
 		case err != nil:
 			logging.L().Errorf("payment legs resolve: %v", err)
@@ -519,6 +540,9 @@ func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
 			return
 		case !found:
 			fail(http.StatusNotFound, "pay.attention.gone")
+			return
+		case cur.State == data.LegUnknown && isRefundKey && decision == "":
+			resolveUnknownRefund(w, r, d, elev, repo, cur, note)
 			return
 		case cur.State != data.LegWarned && cur.State != data.LegReverseFailed:
 			fail(http.StatusConflict, "pay.attention.not_resolvable")
@@ -586,6 +610,35 @@ func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
 		settingsAudit(r.WithContext(ctx), data.NewPOSRepo(d.Db), elev, "payment_leg", id, "payment_leg_resolve", p)
 		writeLegCard(w, r, d, http.StatusOK, httpx.T(locale, "pay.attention.resolved"), false, true)
 	})
+}
+
+// resolveUnknownRefund settles an unknown refund leg a manager has checked at
+// the provider (ut-docs#7691). The caller holds tapLegInFlight for the key and
+// the sale's refund lock, and cur was read under both and is still unknown.
+// Nothing is sent. The journal move is one transaction that also refuses if the
+// leg moved since cur was read.
+func resolveUnknownRefund(w http.ResponseWriter, r *http.Request, d *common.Deps, elev elevationCheck, repo *data.PaymentLegJournalRepo, cur data.LegEntry, note string) {
+	locale := httpx.ResolveLocale(w, r)
+	ctx := context.WithoutCancel(r.Context())
+	switch err := repo.ResolveUnknownRefundLeg(ctx, cur); {
+	case errors.Is(err, data.ErrLegJournalTransition):
+		writeLegCard(w, r, d, http.StatusConflict, httpx.T(locale, "pay.attention.not_resolvable"), true, true)
+		return
+	case err != nil:
+		logging.L().Errorf("payment legs resolve: unknown refund %s: %v", cur.RequestID, err)
+		writeLegCard(w, r, d, http.StatusInternalServerError, httpx.T(locale, "common.error.server"), true, true)
+		return
+	}
+	p := map[string]any{
+		"prior_state": cur.State, "method": cur.MethodID, "amount_minor": cur.AmountMinor, "currency": cur.Currency,
+		"manager_id": elev.ApproverID, "transaction_ref": maskedLegRef(cur.TransactionRef),
+		"reason_text": httpx.T("en", "pay.attention.audit_resolve"),
+	}
+	if note != "" {
+		p["note"] = note
+	}
+	settingsAudit(r.WithContext(ctx), data.NewPOSRepo(d.Db), elev, "payment_leg", cur.RequestID, "payment_leg_resolve", p)
+	writeLegCard(w, r, d, http.StatusOK, httpx.T(locale, "pay.attention.resolved"), false, true)
 }
 
 // chargedNoSaleSettle is settleChargedNoSale's answer: Status 0 = settled (or stamped with the

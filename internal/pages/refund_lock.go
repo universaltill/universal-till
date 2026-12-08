@@ -60,6 +60,36 @@ func (l *keyedLocks) lock(ctx context.Context, key string) (func(), error) {
 	}, nil
 }
 
+// tryLock takes key only if it is free right now: it never waits and never
+// leaves a reference behind on failure. Lock order (ut-docs#7691): a caller
+// that holds another guard (tapLegInFlight) and needs a sale lock takes it with
+// tryLock, never lock(), so it cannot deadlock with a refund request that holds
+// the sale lock and then waits for that other guard.
+func (l *keyedLocks) tryLock(key string) (unlock func(), ok bool) {
+	l.mu.Lock()
+	e := l.m[key]
+	if e == nil {
+		e = &keyedLockEntry{ch: make(chan struct{}, 1)}
+		l.m[key] = e
+	}
+	e.refs++
+	l.mu.Unlock()
+
+	select {
+	case e.ch <- struct{}{}:
+	default:
+		l.drop(key, e)
+		return nil, false
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			<-e.ch
+			l.drop(key, e)
+		})
+	}, true
+}
+
 // drop releases one reference and deletes the entry when none are left.
 func (l *keyedLocks) drop(key string, e *keyedLockEntry) {
 	l.mu.Lock()

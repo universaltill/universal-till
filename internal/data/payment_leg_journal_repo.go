@@ -52,6 +52,10 @@ const (
 	// LegReasonRefundNoReturn: a provider refund was sent back to the customer
 	// but the return sale is not recorded (ADR-0136 Decision 9.8, ut-docs#7041).
 	LegReasonRefundNoReturn = "refund_no_return"
+	// LegReasonRefundUnknown: a manager settled an unknown refund leg live; the
+	// leg passes warned(refund_unknown) -> resolved in one transaction, on a
+	// refund key only (ADR-0136 Decision 9.6/9.8, ut-docs#7691).
+	LegReasonRefundUnknown = "refund_unknown"
 	// LegRefundKeyPrefix starts the journal key of a refund leg.
 	LegRefundKeyPrefix = "refund:"
 	// ut-docs#6653 slice 3: why a leg is reverse_failed or resolved.
@@ -226,6 +230,10 @@ func appendTx(ctx context.Context, tx *sql.Tx, cur, e LegEntry, now time.Time) (
 	// ...and refund_no_return is written on no other move.
 	if e.Reason == LegReasonRefundNoReturn && !(cur.State == LegCaptured && e.State == LegWarned) {
 		return cur, fmt.Errorf("%w: reason %q is only for %q -> %q (not %q -> %q)", ErrLegJournalTransition, e.Reason, LegCaptured, LegWarned, cur.State, e.State)
+	}
+	// ...and refund_unknown is unknown -> warned on a refund key, nothing else (ut-docs#7691).
+	if e.Reason == LegReasonRefundUnknown && !(cur.State == LegUnknown && e.State == LegWarned && strings.HasPrefix(e.RequestID, LegRefundKeyPrefix)) {
+		return cur, fmt.Errorf("%w: reason %q is only for %q -> %q on a refund key (not %q -> %q)", ErrLegJournalTransition, e.Reason, LegUnknown, LegWarned, cur.State, e.State)
 	}
 	// ...and the tap reason is written on no other move.
 	if e.Reason == LegReasonTapChargedNoSale && !(cur.State == LegCaptured && e.State == LegWarned) {
@@ -543,6 +551,56 @@ func (r *PaymentLegJournalRepo) ListCurrent(ctx context.Context, states []string
 		rows = rows[:limit]
 	}
 	return rows, nil
+}
+
+// ListAttention returns the legs a manager must look at, oldest first, at most
+// limit rows (capped at legJournalScanMax): the newest row is reverse_failed or
+// warned, or unknown on a REFUND key (ut-docs#7691). A refund leg is unknown only
+// after its request returned (the POST holds the sale's refund lock until then),
+// so it can be listed live; a sale-side unknown leg may still be a running
+// tender in memory and stays out (boot reconcile warns it, ut-docs#6653).
+func (r *PaymentLegJournalRepo) ListAttention(ctx context.Context, limit int) ([]LegEntry, error) {
+	if limit <= 0 || limit > legJournalScanMax {
+		limit = legJournalScanMax
+	}
+	// ';' is ':' + 1: [refund:, refund;) is exactly the refund keys.
+	upper := strings.TrimSuffix(LegRefundKeyPrefix, ":") + ";"
+	rows, err := r.db.QueryContext(ctx, `
+SELECT `+legCols+` FROM payment_leg_journal j
+WHERE j.seq = (SELECT MAX(seq) FROM payment_leg_journal WHERE request_id = j.request_id)
+  AND (j.state IN (?, ?) OR (j.state = ? AND j.request_id >= ? AND j.request_id < ?))
+ORDER BY j.seq LIMIT ?`, LegReverseFailed, LegWarned, LegUnknown, LegRefundKeyPrefix, upper, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list payment leg attention: %w", err)
+	}
+	defer rows.Close()
+	var out []LegEntry
+	for rows.Next() {
+		e, err := scanLeg(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan payment leg attention: %w", err)
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// ResolveUnknownRefundLeg settles an unknown refund leg a manager has checked at
+// the provider: unknown -> warned(refund_unknown) -> resolved(manager_resolved)
+// in ONE transaction, so a lone warned row is never left behind (it would make a
+// same-key repeat answer "restart unconfirmed"). from must be the leg's newest
+// row as the caller read it; if the leg moved since (a re-ask), nothing is
+// written and the error is ErrLegJournalTransition. Not a refund key, or not
+// unknown, is ErrLegJournalInvalid. Nothing is sent to the provider
+// (ut-docs#7691).
+func (r *PaymentLegJournalRepo) ResolveUnknownRefundLeg(ctx context.Context, from LegEntry) error {
+	if !strings.HasPrefix(from.RequestID, LegRefundKeyPrefix) || from.State != LegUnknown {
+		return ErrLegJournalInvalid
+	}
+	warned, resolved := from, from
+	warned.State, warned.Reason, warned.SaleID = LegWarned, LegReasonRefundUnknown, ""
+	resolved.State, resolved.Reason, resolved.SaleID = LegResolved, LegReasonManagerResolved, ""
+	return r.AppendChain(ctx, from, warned, resolved)
 }
 
 // BeginRetry opens a manager's Retry of a reverse_failed leg, in one

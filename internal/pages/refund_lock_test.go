@@ -141,3 +141,41 @@ func (l *keyedLocks) size() int {
 	defer l.mu.Unlock()
 	return len(l.m)
 }
+
+// ut-docs#7691: tryLock never waits: Resolve of an unknown refund leg must not
+// park behind (or deadlock with) a refund request holding the sale.
+func TestKeyedLocks_TryLock_7691(t *testing.T) {
+	l := &keyedLocks{m: map[string]*keyedLockEntry{}}
+	unlock, ok := l.tryLock("sale-1")
+	if !ok || unlock == nil {
+		t.Fatal("tryLock on a free key must succeed")
+	}
+	if u2, ok := l.tryLock("sale-1"); ok || u2 != nil {
+		t.Fatal("tryLock on a held key must fail without waiting")
+	}
+	if _, ok := l.tryLock("sale-2"); !ok {
+		t.Fatal("another key is independent")
+	}
+	// A blocking lock() holder also makes tryLock fail.
+	unlock()
+	unlock() // idempotent
+	held, err := l.lock(context.Background(), "sale-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := l.tryLock("sale-1"); ok {
+		t.Fatal("tryLock must fail while lock() holds the key")
+	}
+	held()
+	u3, ok := l.tryLock("sale-1")
+	if !ok {
+		t.Fatal("tryLock must succeed after release")
+	}
+	u3()
+	l.mu.Lock()
+	n := len(l.m)
+	l.mu.Unlock()
+	if n != 1 { // only sale-2, never released above
+		t.Fatalf("map entries = %d, want 1 (released keys are dropped)", n)
+	}
+}
