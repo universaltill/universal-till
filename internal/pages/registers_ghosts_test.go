@@ -287,7 +287,17 @@ func TestAutoRetireToggleRoute(t *testing.T) {
 	if autoRetireSettings(t.Context(), d) {
 		t.Fatal("auto-retire must default to off")
 	}
-	if body := getRegisters(t, mux, m); !strings.Contains(body, `action="/registers/auto-retire"`) || strings.Contains(body, "checked") {
+	body := getRegisters(t, mux, m)
+	// Scope to the auto-retire form: every page also carries the bug-report
+	// panel, whose own checkbox is ticked by default (ut-docs#7792).
+	form := body
+	if i := strings.Index(body, `action="/registers/auto-retire"`); i >= 0 {
+		form = body[i:]
+		if j := strings.Index(form, "</form>"); j >= 0 {
+			form = form[:j]
+		}
+	}
+	if !strings.Contains(body, `action="/registers/auto-retire"`) || strings.Contains(form, "checked") {
 		t.Fatal("the control must be shown unchecked on the main till")
 	}
 	if rec := postForm(mux, "/registers/auto-retire", url.Values{"enabled": {"1"}}, &m); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Saved.") {

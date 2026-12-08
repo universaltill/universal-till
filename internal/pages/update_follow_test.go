@@ -262,6 +262,37 @@ func TestFollowErrorCode(t *testing.T) {
 	}
 }
 
+// ut-docs#7793: tagging an error with its step must not change its code —
+// the stored failed:<code> values stay as they were.
+func TestFollowErrorCode_StepErrorsKeepCodes(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want string
+	}{
+		{errors.New("releases API: HTTP 502"), "release"},
+		{&url.Error{Op: "Get", URL: "https://api.github.com/x", Err: errors.New("dial tcp: i/o timeout")}, "network"},
+		{errors.New("checksum not found for v1.4.0: checksums.txt answered HTTP 404"), "checksum"},
+		{fmt.Errorf("download release signature: %w", errors.New("HTTP 503")), "download"},
+		{errors.New("checksum mismatch: got a want b"), "checksum"},
+		{fmt.Errorf("%w: no sig", selfupdate.ErrSignature), "signature"},
+		{errors.New("back up current binary: permission denied"), "install"},
+	} {
+		want := followErrorCode(c.err)
+		if want != c.want {
+			t.Fatalf("baseline followErrorCode(%q) = %q, want %q", c.err, want, c.want)
+		}
+		for _, step := range []selfupdate.Step{selfupdate.StepRelease, selfupdate.StepChecksums, selfupdate.StepDownload, selfupdate.StepVerify, selfupdate.StepInstall} {
+			wrapped := &selfupdate.StepError{Step: step, Tries: 3, Transient: true, Err: c.err}
+			if got := followErrorCode(wrapped); got != want {
+				t.Errorf("followErrorCode(StepError{%s}(%q)) = %q, want %q", step, c.err, got, want)
+			}
+			if got := followErrorCode(fmt.Errorf("download: %w", wrapped)); got != followErrorCode(fmt.Errorf("download: %w", c.err)) {
+				t.Errorf("download-prefixed StepError{%s}(%q) = %q", step, c.err, got)
+			}
+		}
+	}
+}
+
 // The chip's two states: following (this till will install it by itself)
 // and manual (it can't: Windows/Android/unwritable, switched off, or the
 // attempt failed or didn't take).

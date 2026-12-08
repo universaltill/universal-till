@@ -79,6 +79,9 @@ func exempt(path string) bool {
 		// syncTill-authed and pinned-TLS-only in the handler.
 		"/api/sync/closes",
 		"/api/sync/stock", "/api/sync/plugins", "/api/sync/assets", "/api/sync/assets/file",
+		// ut-docs#7579: the main till's cloud notice rows for a satellite,
+		// syncTill-authed in the handler.
+		"/api/sync/notices",
 		// ut-docs#2566: uploaded category photos, the categories scope of
 		// the same bearer-authed asset surface (sync_assets.go).
 		"/api/sync/assets/categories", "/api/sync/assets/categories/file",
@@ -164,6 +167,10 @@ func exempt(path string) bool {
 		// the main till" -- the /api/sync/stock failure class again.
 		// TestSyncPullPathsAreExempt pins it.
 		"/api/sync/users/apply",
+		// ut-docs#7417: the main till's directive public key an additional
+		// till seals a new PIN to. syncTill-authed in the handler. Missing
+		// here, every fetch 401s and PINs silently fall back to hash-only.
+		"/api/sync/directive-key",
 		// ut-docs#2791: the main-till shop-wide settings write-through an
 		// additional till's Settings handlers call
 		// (internal/pages/settings_sync_proxy.go). syncTill-authed in the
@@ -414,12 +421,14 @@ var backgroundPollPaths = map[string]bool{
 	"/ui/join-notice":                 true, // ambient join-discovery notice (ut-docs#2721)
 	"/ui/shop-name-notice":            true, // "Name your shop" banner, every 60 s (ut-docs#3114)
 	"/ui/shop-details-notice":         true, // "Add your shop's details" reminder, every 300 s (ut-docs#7720)
+	"/ui/notice-read-banner":          true, // "Read the notice" reminder between prompts, every 300 s (ut-docs#7716)
 	"/ui/theme-sync":                  true,
 	"/ui/cloud-auth-chip":             true, // refused cloud credential (ADR-0116 D6, ut-docs#3524)
 	"/ui/cloud-sync-chip":             true, // last cloud sync chip, every 30 s (ut-docs#6977)
 	"/ui/move-pending-chip":           true, // status-bar chip, every 60 s (ut-docs#5287)
 	"/ui/report-archive-chip":         true, // refused report upload (ADR-0147, ut-docs#574)
 	"/ui/disk-space-chip":             true, // low-disk chip, every 60 s (ut-docs#3121)
+	"/ui/item-gallery/slide":          true, // a gallery slide polling while its picture downloads, every 4 s (ut-docs#7101)
 	"/ui/backup-copy-chip":            true, // copy-a-backup-off reminder, every 10 min (ut-docs#5071)
 	"/ui/replaced-banner":             true, // this till was replaced as main till (ut-docs#5058)
 	"/ui/move-approval-notice":        true, // a move into another shop waits for approval, every 30 s (ut-docs#5127)
@@ -446,6 +455,14 @@ var backgroundPollPaths = map[string]bool{
 }
 
 func backgroundPoll(path string) bool { return backgroundPollPaths[path] }
+
+// IsBackgroundRequest reports whether r is a timer-driven poll or stream that
+// must not count as operator input. It is the one classifier behind the
+// session touch above and the bug report action trail (ut-docs#7792).
+func IsBackgroundRequest(r *http.Request) bool {
+	p := r.URL.Path
+	return backgroundPoll(p) || pluginJobPoll(r) || cardReaderRefreshPoll(r) || tillsSectionPoll(r) || displayBoardPoll(p) || sseStream(p)
+}
 
 // pluginJobPoll reports whether r is a plugin job's poll (ADR-0121 §8,
 // ut-docs#3908): a GET/HEAD of a plugin page route carrying _job, sent by
@@ -562,6 +579,7 @@ var shellGetPaths = map[string]bool{
 	"/ui/join-notice":          true, // ut-docs#2721
 	"/ui/shop-name-notice":     true, // "Name your shop" banner, every 60 s (ut-docs#3114)
 	"/ui/shop-details-notice":  true, // ut-docs#7720
+	"/ui/notice-read-banner":   true, // ut-docs#7716
 	"/ui/theme-sync":           true,
 	"/ui/session-chip":         true,
 	"/ui/bugreport-chip":       true,
@@ -667,8 +685,7 @@ func Middleware(next http.Handler, svc *Service) http.Handler {
 			return
 		}
 		if c, err := r.Cookie(CookieName); err == nil {
-			p := r.URL.Path
-			touch := !backgroundPoll(p) && !pluginJobPoll(r) && !cardReaderRefreshPoll(r) && !tillsSectionPoll(r) && !displayBoardPoll(p) && !sseStream(p)
+			touch := !IsBackgroundRequest(r)
 			if u, ok := svc.ResolveFor(r.Context(), c.Value, touch, displayBoardRequest(r)); ok {
 				// ut-docs#3935: a request-scoped permission snapshot, so
 				// the ~10 Can checks a page render makes read the

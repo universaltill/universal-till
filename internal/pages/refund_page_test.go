@@ -2305,6 +2305,12 @@ func TestPostRefund_TwoCommittedRefundsOnSameAttemptGetDifferentIdempotencyKeys(
 	// or simply never re-fetched a fresh one), each one a genuinely
 	// distinct return the operator intends to actually happen.
 	for i := 0; i < 2; i++ {
+		// ut-docs#7846 now refuses a committed attempt id at the handler; clear
+		// the dedupe row so this still exercises the idempotency-key digest
+		// (defence in depth, e.g. a row lost by a restore).
+		if _, err := dp.Db.Exec(`DELETE FROM refund_attempts`); err != nil {
+			t.Fatal(err)
+		}
 		body := "receipt=" + receiptNo + "&qty_0=1&method=demopay&refund_attempt_id=fixed-attempt-1"
 		req := httptest.NewRequest(http.MethodPost, "/api/refund", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")

@@ -165,6 +165,7 @@ func TestRegisterSecondKeyRequiredIsRefusedAndQuietsTheLazyPath(t *testing.T) {
 	kv := newFakeKV()
 	cfg := freshConfig(cloud.srv.URL)
 	initForTest(t, cfg, kv)
+	allowLazyRegister(t, kv, "")
 	_, err := RegisterNow(context.Background(), cfg, kv)
 	if !IsKeyRefused(err) {
 		t.Fatalf("err = %v, want key refused", err)

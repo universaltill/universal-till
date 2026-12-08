@@ -89,7 +89,8 @@
         "receipt.header3",
         "sale.browsing_mode",
         "sale.display_no_scheme",
-        "sale.order_type_prompt"
+        "sale.order_type_prompt",
+        "sell.ask_staff"
       ]
     },
     "other": {
@@ -131,11 +132,13 @@
       "rarely_needed_keys": [
         "kiosk.idle_reset_seconds",
         "kiosk.payment_mode",
+        "locations.address_enabled",
         "notices.enabled",
         "pos.allow_negative_inventory",
         "sale.browsing_mode",
         "sale.display_no_scheme",
-        "sale.order_type_prompt"
+        "sale.order_type_prompt",
+        "sell.ask_staff"
       ]
     }
   }

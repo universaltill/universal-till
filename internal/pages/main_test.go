@@ -10,6 +10,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/noticeread"
 	"github.com/universaltill/universal-till/internal/paths"
 	"github.com/universaltill/universal-till/internal/plugins"
 	"github.com/universaltill/universal-till/internal/secrets"
@@ -49,6 +50,8 @@ func resetProcessGlobals(t *testing.T) {
 	resetBearerFailures(nil) // ut-docs#6538: a test's bad-bearer probes must not lock out the next test
 	t.Cleanup(pagesGlobalsBaseline)
 	t.Cleanup(resetShopCurrencyMemo)
+	noticeread.SetPending(false) // ut-docs#7716: the wizard's Finish (not pressed) sets the status-bar flag
+	t.Cleanup(func() { noticeread.SetPending(false) })
 }
 
 // TestMain wires real i18n once for this package's whole test binary, and

@@ -16,6 +16,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
+	"github.com/universaltill/universal-till/internal/money"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/taxrate"
 )
@@ -265,9 +266,11 @@ func registerReportsPage(mux *http.ServeMux, d *common.Deps) {
 			grandTax += dd.TaxTotal
 			grandCount += dd.Count
 		}
-		grandRefunds, _, _ := repo.RefundsByWindow(r.Context(), window.From, window.To)
+		grandRefunds, refundTax, _, _ := repo.RefundsByWindow(r.Context(), window.From, window.To)
 		grandDiscount, _ := repo.DiscountsByWindow(r.Context(), window.From, window.To)
-		grandNet := grandTotal - grandRefunds
+		// Net excludes tax (ut-docs#7774): sales after refunds, minus the tax
+		// on sales net of the tax on refunds. GrandTax stays sales-only.
+		grandNet := data.DisplayNet(money.FromMinor(grandTotal-grandRefunds), money.FromMinor(grandTax-refundTax)).Minor()
 		// Avg sale (ut-docs#1974, SumUp Insights parity): a derived display
 		// value from the two grand totals already computed above, not a new
 		// query. Zero-sale-safe — an empty window must render £0.00, not
@@ -588,7 +591,7 @@ func registerReportsPage(mux *http.ServeMux, d *common.Deps) {
 					if canRunEOD {
 						var rep data.EODReport
 						if json.Unmarshal([]byte(a.Content), &rep) == nil {
-							row.Net = rep.Net
+							row.Net = rep.DisplayNet().Minor() // ex-tax display figure, ut-docs#7774
 							row.Sales = rep.SalesCount
 							row.HasVariance = rep.CashReconciliation != nil && rep.CashReconciliation.Variance != 0
 							for _, tp := range rep.Tips {

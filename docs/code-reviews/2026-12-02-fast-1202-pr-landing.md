@@ -161,3 +161,23 @@ ut-admin-app #94. CHANGES: universal-till #2844 (F2).
   real conflict.
 - F5: card for the unprotected live `app-store-upload` environment and the
   apply of `github-universal-till` (plan first, owner PAT root).
+
+## Addendum (orchestrator, second main merge)
+
+Main moved again (universal-till#2875, ADR-0238). Its `base.html` now renders
+`<div id="shop-details-notice-mount" ...>` on every page, so
+`TestItemsRail_SwitchOffIsByteIdenticalToMain` failed on all 4 subtests. The
+diff from the committed goldens was exactly those 2 added lines in both
+files, and that mount exists once in `origin/main:web/ui/layouts/base.html`.
+Goldens were refreshed from the test's own output; same method as the
+reviewed fix above. The test passes again and `guard-docs-shots` is rc=0.
+
+## Addendum 2 (orchestrator): e2e port clash after the main merge
+
+CI `playwright` failed: "http://127.0.0.1:8108/healthz is already used". The
+branch's items-demotion till ran on `TEMPLATES_PORT + 2` = 8108, and main's
+delivery till (`run-till-delivery.sh`, ut-docs#6988) now uses 8108 too. Fix:
+`TEMPLATES_ITEMS_PORT` (env `UT_E2E_TEMPLATES_ITEMS_PORT`, default 8109, used
+by no other launcher or fake). Verified: `npx playwright test --list
+--project templates-items` lists the 15 tests, and every webServer url port in
+the config is now unique. CONFIRMED finding, fixed.

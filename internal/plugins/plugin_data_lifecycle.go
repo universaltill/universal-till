@@ -2,11 +2,14 @@ package plugins
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/universaltill/universal-till/internal/data"
 )
 
 // Plugin data lifecycle (ut-docs#3157 P5). Uninstalling a plugin touches the
@@ -99,4 +102,30 @@ func DeletePluginDataNow(ctx context.Context, id string) error {
 // retention period have both passed. The daily housekeeping job calls it.
 func PrunePluginData() ([]string, error) {
 	return DataManager().Prune()
+}
+
+// PluginHasData reports whether plugin id holds saved data of its own, which
+// the uninstall dialog offers to delete along with the plugin. A failure to
+// tell reads as "no data", so the dialog never promises a delete it cannot do.
+func PluginHasData(id string) bool {
+	ok, err := DataManager().HasData(id)
+	return err == nil && ok
+}
+
+// PluginRetention reports the legal keep period (years, 0 = none) and its reason
+// key that uninstalling plugin id would put on its data: the same rule
+// UninstallPluginTree applies (manifest retention.keep_years, resolved for the
+// shop's country, longest when the country is unreadable). The uninstall dialog
+// uses it to not offer a delete that data/delete would refuse with a 409.
+func PluginRetention(ctx context.Context, db *sql.DB, pluginBaseDir, id string) (years int, reasonKey string) {
+	if validatePluginID(id) != nil {
+		return 0, ""
+	}
+	country := ""
+	if db != nil {
+		if c, _, err := data.NewSettingsRepo(db).Get(ctx, data.StoreCountrySettingsKey); err == nil {
+			country = c
+		}
+	}
+	return retentionFromTree(pluginBaseDir, id, country)
 }

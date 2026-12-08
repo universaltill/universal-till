@@ -1,0 +1,23 @@
+{{/* ut-docs#7716: the reminder line between full prompts (GET
+     /ui/notice-read-banner; empty unless noticeReadBannerDue). A status
+     banner, never a modal. Dismissal is per browser session, client-side
+     (sessionStorage, no server write), like shop_name_notice.html. */}}
+<div id="notice-read-banner" class="pairing-notice shop-name-notice" role="status" data-testid="notice-read-banner">
+  <span class="pairing-notice-text">{{ T "notice.read.banner" }}</span>
+  <a href="/notice-read">{{ T "notice.read.banner_cta" }}</a>
+  <button type="button" class="notice-dismiss" aria-label="{{ T "notice.dismiss" }}" data-action="dismiss-notice-read-banner">✕</button>
+</div>
+<script>
+(function () {
+  var KEY = 'ut-notice-read-banner-dismissed';
+  var el = document.getElementById('notice-read-banner');
+  if (!el) return;
+  var dismissed;
+  try { dismissed = sessionStorage.getItem(KEY); } catch (e) { dismissed = null; }
+  if (dismissed) { el.hidden = true; }
+  window.utNoticeReadBannerDismiss = function () {
+    try { sessionStorage.setItem(KEY, '1'); } catch (e) {}
+    el.hidden = true;
+  };
+})();
+</script>

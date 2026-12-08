@@ -1,7 +1,7 @@
 {{ define "content" }}
 <div class="page-head">
   <h1>{{ T "menulayout.title" }} {{ helpLink "menu" }}</h1>
-  <a class="btn secondary" href="/settings"><span class="back-arrow" aria-hidden="true">←</span> {{ T "nav.settings" }}</a>
+  <a class="btn secondary" href="/menu"><span class="back-arrow" aria-hidden="true">←</span> {{ T "nav.menu" }}</a>
 </div>
 
 {{ if .errKey }}<p class="login-error" role="alert">{{ T .errKey }}</p>{{ end }}
@@ -32,7 +32,7 @@
       {{ range .rows }}
       <tr>
         <td>
-          <span class="menulayout-dest">{{ T .LabelKey }}</span>
+          <span class="menulayout-dest">{{ T .LabelKey }}</span>{{ if .Rail }} <small class="muted">{{ T "menulayout.rail_icon" }}</small>{{ end }}
           {{/* Decision D: hidden from the Menu, never from the router — the
                destination is one tap away from here regardless.
 
@@ -47,12 +47,12 @@
         <td class="users-actions">
           {{ if .Restored }}
           <form method="post" action="/api/settings/menu/rehide">
-            <input type="hidden" name="key" value="{{ .Key }}">
+            <input type="hidden" name="key" value="{{ .FormKey }}">
             <button class="btn secondary" type="submit">{{ T "menulayout.rehide" }}</button>
           </form>
           {{ else }}
           <form method="post" action="/api/settings/menu/restore">
-            <input type="hidden" name="key" value="{{ .Key }}">
+            <input type="hidden" name="key" value="{{ .FormKey }}">
             <button class="btn primary" type="submit">{{ T "menulayout.restore" }}</button>
           </form>
           {{ end }}

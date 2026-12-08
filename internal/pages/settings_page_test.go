@@ -2261,7 +2261,9 @@ func TestSettingsPage_NoTileForAnEmptyCategory(t *testing.T) {
 	if strings.Contains(body, `id="settings-payments"`) {
 		t.Fatalf("premise: with no active payment method there is no Payments card")
 	}
-	if strings.Contains(body, `href="#cat-payments"`) {
+	// ut-docs#7941: Card readers moved into Payments, so the category keeps
+	// its tile while that card renders; the empty-category rule is the same.
+	if !strings.Contains(body, `id="settings-tills-readers"`) && strings.Contains(body, `href="#cat-payments"`) {
 		t.Fatalf("a category with no rendered section must have no tile")
 	}
 	if !strings.Contains(body, `href="#cat-shop"`) || !strings.Contains(body, `href="#cat-advanced"`) {
@@ -2315,8 +2317,13 @@ func TestSettingsPage_NavIndexReflectsServiceLayoutAmendment(t *testing.T) {
 	}
 	// The salon's own group is a category of its own (ut-docs#3090 AC 8):
 	// a tile on the landing grid, and Printer/Tills are listed in it.
-	if !strings.Contains(indexHTML[printerIdx:printerIdx+200], `data-cat="g-layout-salon-settings_group"`) {
-		t.Errorf("settings-printer must sit in the salon group's category, got:\n%s", indexHTML[printerIdx:printerIdx+200])
+	// ut-docs#7941: Printer now stays in Receipts & printers (with the Receipt
+	// designer); the salon group keeps the Tills row.
+	if !strings.Contains(indexHTML[printerIdx:printerIdx+200], `data-cat="receipts"`) {
+		t.Errorf("settings-printer must sit in the Receipts & printers category, got:\n%s", indexHTML[printerIdx:printerIdx+200])
+	}
+	if !strings.Contains(indexHTML[tillsIdx:tillsIdx+200], `data-cat="g-layout-salon-settings_group"`) {
+		t.Errorf("settings-tills-this must sit in the salon group's category, got:\n%s", indexHTML[tillsIdx:tillsIdx+200])
 	}
 	if !strings.Contains(body, `href="#cat-g-layout-salon-settings_group"`) {
 		t.Errorf("the salon group must render as a landing tile")

@@ -121,6 +121,8 @@ func registerJournal(mux *http.ServeMux, d *common.Deps) {
 			}
 		}
 		httpx.Render("ui/pages/journal_detail.html", map[string]any{
+			// ut-docs#7941: per line, whether "Refund this line" shows.
+			"RefundLine":  journalRefundableLines(r.Context(), repo, sale),
 			"ReaderNames": readerNames,
 			"title":       fmt.Sprintf(httpx.T(httpx.RequestLocale(r), "page.title.receipt_detail"), sale.ReceiptNo),
 			"theme":       d.ResolvedTheme(r),
@@ -255,4 +257,37 @@ func registerJournal(mux *http.ServeMux, d *common.Deps) {
 			Refunds:                    journalRefunds(r.Context(), d, entries),
 		})
 	})
+}
+
+// journalRefundableLines is, per line of the sale, whether the sale page
+// offers "Refund this line" (ut-docs#7941): only on a completed sale (the
+// refund page refuses anything else) and only where something is left to
+// give back, on the refund page's own basis (refundableLines). nil = no
+// column at all (a return, a voided sale, or a lookup failure). Gift vouchers
+// are never sale lines, so they never get a button.
+func journalRefundableLines(ctx context.Context, repo *data.POSRepo, sale data.SaleDetail) []bool {
+	if sale.SaleType != "sale" || sale.Status != "completed" || len(sale.Lines) == 0 {
+		return nil
+	}
+	returned, err := repo.ReturnedQuantities(ctx, sale.ID)
+	if err != nil {
+		return nil
+	}
+	returnedByLine, err := repo.ReturnedQuantitiesByOriginalLine(ctx, sale.ID)
+	if err != nil {
+		return nil
+	}
+	views := refundableLines(sale, returned, returnedByLine)
+	out := make([]bool, len(sale.Lines))
+	some := false
+	for _, v := range views {
+		if v.Index >= 0 && v.Index < len(out) && v.Remaining > 0 {
+			out[v.Index] = true
+			some = true
+		}
+	}
+	if !some {
+		return nil
+	}
+	return out
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
 
@@ -78,6 +79,9 @@ func (r pd3438Rig) set(t *testing.T, user, key, val string) {
 
 func (r pd3438Rig) get(t *testing.T, path, user string) string {
 	t.Helper()
+	// /settings lists recent warnings on a till with no log file; a warning
+	// logged between two loads is not a theme difference, so start clean.
+	logging.ResetRing()
 	req := httptest.NewRequest(http.MethodGet, path, nil)
 	req = auth.WithUser(req, auth.User{ID: user, Role: "manager"})
 	rec := httptest.NewRecorder()

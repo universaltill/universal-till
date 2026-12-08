@@ -16,6 +16,7 @@ Your shop type tells the till what kind of business you run, so the Menu and Set
 
 - **Hidden means tucked away, never disabled.** A Menu tile or a setting a shop of your kind rarely uses is moved out of the way: the Menu tile goes behind **Settings → Hidden menu tiles**, and the setting moves to **More settings** (the last tile on the Settings home), marked "Usually tucked away for this shop type". It works exactly the same, every page is still at its own address, and searching Settings finds it either way.
 - **It may suggest a few starting values**, for example the dine-in/takeaway prompt for a cafe. You choose which, if any, to apply. Anything you have already set yourself is kept and never overwritten.
+- **New shops start with the sell screen set to the category strip** (a row of category buttons with quick buttons for the items under it) for every shop type, and a **barber, salon or service** shop also starts with **Sell items without tracking stock** switched on, because a haircut has no stock to count. Both are ordinary settings: change them any time under **Settings → Sell screen** and **Settings → Stock tracking**. An existing shop is never switched: it keeps the values it has, and changing its shop type does not offer these two. If you want them, change them yourself under **Settings → Stock tracking** and **Settings → Sell screen**.
 - **It never touches payments, tax, staff or PINs.** Those are never changed by a shop type.
 - **A cashier sees none of this.** It is for managers.
 

@@ -93,7 +93,7 @@ func TestTillsRosterRendersMainTillDiscoveryID(t *testing.T) {
 	const id = "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d"
 	render := func(m map[string]any) string {
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequest("GET", "/ui/tills/roster", nil)
+		req := httptest.NewRequest("GET", "/ui/tills/section/others", nil)
 		httpx.RenderPartial("ui/partials/tills_roster.html", m)(rec, req)
 		return rec.Body.String()
 	}
@@ -119,7 +119,7 @@ func TestTillsRosterRendersMainTillDiscoveryID(t *testing.T) {
 	}
 }
 
-// Tester (ut-docs#1294): the real /ui/tills/roster handler on a real
+// Tester (ut-docs#1294): the real /ui/tills/section/others handler on a real
 // migrated DB wires the helper into the page — the template test above
 // feeds the map by hand, so it can't catch tillsRosterData dropping the key.
 func TestTillsRosterHandler_ShowsMainTillDiscoveryID(t *testing.T) {
@@ -128,7 +128,7 @@ func TestTillsRosterHandler_ShowsMainTillDiscoveryID(t *testing.T) {
 	// Main till: the row shows exactly the id the advertiser broadcasts.
 	d := newDiscoveryAPITestDeps(t)
 	mux := http.NewServeMux()
-	registerTillsRoster(mux, d)
+	registerTillsTabs(mux, d)
 	rec := getRoster(t, mux, "manager")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("roster = %d %s", rec.Code, rec.Body)
@@ -154,7 +154,7 @@ func TestTillsRosterHandler_ShowsMainTillDiscoveryID(t *testing.T) {
 		}
 	}
 	jmux := http.NewServeMux()
-	registerTillsRoster(jmux, j)
+	registerTillsTabs(jmux, j)
 	body := getRoster(t, jmux, "manager").Body.String()
 	if !strings.Contains(body, "11111111-2222-4333-8444-555555555555") || strings.Contains(body, "99999999-8888-4777-8666-555555555555") {
 		t.Fatalf("joined roster: want primary_till_id and not lan_discovery; body=%s", body)

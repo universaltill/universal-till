@@ -47,6 +47,9 @@ and subsequent migrations.
 ### 2. Catalog
 
 - `items`
+- `tags`, `item_tags` (item tags, ADR-0246, migration 143: the shop's tag
+  vocabulary, one row per `tag_key` = the case-folded label, at most 500;
+  and which item carries which tag, in attach order, at most 20 an item)
 - `item_barcodes`
 - `item_images`
 - `item_variants`
@@ -167,6 +170,18 @@ sale and `refund_attempt_id` while the first runs is refused with 409
 `refund.error.in_progress` (in-memory, ut-docs#7045). Cash and hookless
 refunds write nothing. No migration: `refund_no_return` is a reason on the
 existing `captured -> warned` move.
+
+*Committed refund attempts (ut-docs#7846, migration 142).* `refund_attempts`
+(`original_sale_id`, `refund_attempt_id`, `return_sale_id`, `created_at`;
+PRIMARY KEY on the first two) is written inside the return sale's own
+`CompleteSale` transaction when the refund form carried an attempt id, so a row
+exists exactly when that return committed (a declined, unknown or rolled-back
+attempt leaves none and may be retried). `/api/refund` looks it up under the
+sale lock, before the guard state, the leg journal, the provider and the fiscal
+signer, and refuses a hit with 409 `refund.error.already_refunded` (plus
+`X-UT-Refund-Refresh: already_refunded`, which makes the refund page reload to
+`?notice=already_refunded` and show what is left). A lookup error answers 500
+and moves nothing. Till-local like `refund_leg_refunds`: never synced.
 
 *Attention list, Retry and Resolve (ut-docs#6653 slice 3, Decision 9.6; no
 migration, every move is an INSERT in the 9.2 set).* A manager (permission
@@ -431,6 +446,19 @@ erDiagram
         boolean is_primary
     }
 
+    tags {
+        string id
+        string label
+        string tag_key
+        string created_at
+    }
+
+    item_tags {
+        string item_id
+        string tag_id
+        int    position
+    }
+
     item_images {
         string id
         string item_id
@@ -501,6 +529,8 @@ erDiagram
     categories ||--o{ categories    : "parent_of"
 
     items         ||--o{ item_barcodes    : "has_barcode"
+    items         ||--o{ item_tags        : "carries"
+    tags          ||--o{ item_tags        : "attached_as"
     items         ||--o{ item_images      : "has_image"
     items         ||--o{ item_variants    : "has_variant"
     item_variants ||--o{ variant_barcodes : "has_barcode"
@@ -835,6 +865,7 @@ erDiagram
 - `phone_e164` is `internal/phonenumber.Normalise(phone, store.country)`: `'+<digits>'` (E.164); the bare digits when the phone can't be normalised; `''` when there is no phone; `NULL` = not computed yet. A trigger resets it to `NULL` when `phone` changes on its own.
 - `POSRepo.BackfillCustomerPhoneE164` fills `NULL` rows in chunks, in the background after start-up on every till (main and replica); when `store.country` differs from the per-till marker `customers.phone_e164_region` it recomputes every row first. Idempotent.
 - `POSRepo.LookupCustomersByPhone` (caller ID): every non-erased customer whose `phone_e164` equals the caller's normalised number, else matches on the trailing 9 digits; at most 10, by name, each with its last 5 completed sales (date, total, line count). Rows still `NULL` are normalised in Go, so the lookup is right before the back-fill finishes. Migration 069 also adds `idx_sales_customer_id` for the last-5-sales query.
+- The Customers page (`/customers`, ut-docs#7946) reads customers, their visits (`sales` UNION `sales_archive`, with lines from `sale_lines` and `sale_lines_archive`) and writes `notes` on the main or a standalone till only (the 023 trigger bumps `sync_admin_version`; an additional till refuses with 409). A return (refund page, no `customer_id` of its own) is shown through its `sale_links`/`sale_links_archive` row to one of the customer's sales. Migration 145 adds `idx_sales_archive_customer_id`, `idx_sale_lines_archive_sale` and `idx_sale_links_archive_original`, which the page's last-visit and history reads need (the archive twins had neither; it also speeds `EraseCustomer`'s archive unlink). The notes text is never logged or put in the audit payload.
 
 ## Customers — sealed import (ut-docs#4748, ADR-0168 §5)
 
@@ -842,6 +873,7 @@ erDiagram
 - `internal/customerimport.Apply` applies one sealed `import_customers` chunk (at most 200 rows, 64 KiB) in one transaction: tombstoned link, then link, folded email, `phone_e164`, name + postcode only when exactly one customer fits; two candidates are `ambiguous_match`, an email and a phone naming different people `conflicting_match`; empty fields are filled, a differing field is kept and reported as row number + field name only; `force_fields` overwrites exactly the fields it names; each link stores a salted hash of the fields last imported, so the same rows again change nothing. A row's name is held to `data.CheckSingleLineName`, the till's admin rule (no line break, tab, control, U+2028/2029 or invisible format character except the RTL marks, ZWNJ/ZWJ and balanced isolates); such a row comes back `invalid_fields` naming `name` (ut-docs#5861).
 - `POSRepo.EraseCustomer` writes the suppression hashes and turns the customer's import links into tombstones in its own transaction; a later import skips that person and counts `erased_on_till`. A customer erased with neither an email, a phone nor an import link leaves nothing to match on.
 - The directive (`import_customers`: `job_id`, `chunk_index`, `sealed`) is main-till only; the seal is HPKE to the directive key with info `universaltill/import-customers/v1` and AAD store, directive id, type, job id and chunk index (`directivekey.CustomersAAD`). No customer value is logged or audited: audit rows and the result carry ids, counts and field names.
+- Every till creates and reports its own directive key, except a back-office-mode replica, which reports none until ut-docs#7970 (`directive_key` in the check-in carries the public half only; the private key stays in `secrets/directive-x25519.key`, never rotated by demote or promote). Only the main till opens main-till seals; a replica holding a key still skips and refuses those types. `set_till_plugin_setting` and `run_plugin_action` are any-till, device-targeted directive types (like `rename_till`, `print_report`, `kiosk_unlock`); this build does not apply them and answers `failed` (ut-docs#7436 slice 2).
 
 ## Store claimed signal from the cloud (ut-docs#3532, ADR-0060 amendment 2026-11)
 
@@ -1393,3 +1425,19 @@ data/plugins/
 - Unit tests: Download resume, version comparison, revocation logic
 - Integration tests: End-to-end install, update with rollback, manual import
 - Edge cases: Network interruption, signature failure, disk full, concurrent updates
+
+### Gallery pictures (ut-docs#7101, ADR-0218)
+- `item_images` (migration 119): `role` `thumbnail` (position 1, one per item,
+  `items/<id>/thumb.png`), `gallery` (positions 2.., one row per `sort_order`),
+  `variant` (one variant's pictures, `variant_id`); `alt` is the picture's alt
+  text. Partial unique indexes enforce one thumbnail per item and one row per
+  position. Extras are files `g-<n>-<sha16>.jpg` (variants
+  `v-<variant>-<n>-<sha16>.jpg`) beside `thumb.png`.
+- `gallery_file_state` (migration 141): `path` (the picture's public path, PK),
+  `sha256`, `bytes`, `state` (`pending|ready|evicted|failed`), `attempts`,
+  `last_used_at`. Download/cache bookkeeping of the extras: no trigger (it must
+  not bump `sell_screen_version`), till-local, never synced (`nonAdminTables`).
+- `items/<id>/gallery.json` (`{"v":1,"images":[{"file","alt","sha16"}],"variants":{...}}`):
+  written by the main till after a directive's rows commit. `item_images` rows
+  do not travel to a replica; the files do (`/api/sync/assets`), and the manifest
+  carries their order and alt text. Missing or invalid = the primary only.

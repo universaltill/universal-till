@@ -105,7 +105,7 @@ func registerLocations(mux *http.ServeMux, d *common.Deps) {
 	// absent or anything else (including "TRUE", "1") means off. Checked on
 	// every request, so a page cached before a flip to off cannot write.
 	addressEnabled := func(r *http.Request) bool {
-		v, _, err := data.NewSettingsRepo(d.Db).Get(r.Context(), "locations.address_enabled")
+		v, _, err := data.NewSettingsRepo(d.Db).Get(r.Context(), data.LocationsAddressEnabledKey)
 		return err == nil && v == "true"
 	}
 

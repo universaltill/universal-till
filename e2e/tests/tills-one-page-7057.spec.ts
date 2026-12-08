@@ -21,8 +21,9 @@ test.describe('tills & devices page (ut-docs#7057)', () => {
     await page.goto('/settings#settings-tills-this');
     const rows = page.locator('#settings-tree a[data-section^="settings-tills-"]');
     await expect(rows).toHaveCount(6); // this, shop, others, old, add, readers
-    await expect(rows.nth(0)).toHaveAttribute('data-section', 'settings-tills-this');
-    await expect(rows.nth(0)).toHaveAttribute('aria-current', 'page');
+    // ut-docs#7941: Card readers sits in Payments now, so it is not in this group's order.
+    const thisRow = page.locator('#settings-tree a[data-section="settings-tills-this"]');
+    await expect(thisRow).toHaveAttribute('aria-current', 'page');
     await page.locator('#settings-tree a[data-section="settings-tills-others"]').click();
     await expect(page).toHaveURL(/#settings-tills-others$/);
     await expect(page.locator('#settings-tills-others')).toBeVisible();

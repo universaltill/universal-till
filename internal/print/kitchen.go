@@ -208,8 +208,8 @@ type ChannelTicketLine struct {
 // ChannelTicketOrder is the neutral input of KitchenTicketFromChannelOrder:
 // what a cook needs from a delivery or collection order and nothing else (no
 // prices, fees, tip or customer data exist on it). Service is "delivery" or
-// "collection"; Platform is the marketplace slug (or the connection's plugin
-// when there is no marketplace) and Aggregator the relaying aggregator's slug
+// "collection"; Platform is the origin slug, else the aggregator slug, else the
+// translated generic label (deliveryPlatformLabel), never a plugin key, and Aggregator the relaying aggregator's slug
 // ("" for a direct adapter). Time is pre-formatted (scheduled start, else
 // when the order was placed). Note is the order note, "" once erased.
 type ChannelTicketOrder struct {

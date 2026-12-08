@@ -58,6 +58,11 @@ on:
       # the audit actually renders against (reviewer, 2026-09-18).
       - 'internal/pages/i18n_test_overlay.go'
       - 'web/locales/en.json'
+      # The /translations no-horizontal-scroll check (ut-docs#7605). The shared
+      # web/public/app.css is left out on purpose: it would run this job on
+      # nearly every UI PR (follow-up on epic ut-docs#4354).
+      - 'web/ui/pages/translations.html'
+      - 'web/ui/partials/translations_table.html'
       - '.github/workflows/locale-render-audit.yml'
   push:
     branches: [main]

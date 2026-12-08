@@ -536,6 +536,7 @@ func TestStopped_EnsureRegisteredRegistersNothing(t *testing.T) {
 	kv := newFakeKV()
 	initForTest(t, cfg, kv)
 	_ = kv.Set(t.Context(), StoreNameSettingsKey, "Cloud Cafe")
+	allowLazyRegister(t, kv, "")
 	_ = kv.Set(t.Context(), KeyStopped, "true")
 
 	EnsureRegistered(t.Context(), cfg, kv)
@@ -559,6 +560,8 @@ func TestEnsureRegistered_IsAnonymous(t *testing.T) {
 	kv := newFakeKV()
 	initForTest(t, cfg, kv)
 	_ = kv.Set(t.Context(), StoreNameSettingsKey, "Cloud Cafe")
+	// The guards need a reporting notice; v2 is the pre-v3 one, so no names.
+	allowLazyRegister(t, kv, NoticeVersionV2)
 	EnsureRegistered(t.Context(), cfg, kv)
 	if len(rs.bodys) != 1 {
 		t.Fatalf("register bodies = %d, want 1", len(rs.bodys))
@@ -672,5 +675,32 @@ func TestEnsureRegistered_RestoredMakesNoRegisterCall(t *testing.T) {
 	EnsureRegistered(ctx, cfg, kv)
 	if n := rs.hits.Load(); n != 1 {
 		t.Fatalf("control (not restored) made %d register calls, want 1 (test would pass falsely)", n)
+	}
+}
+
+// ut-docs#7740: a stop is pending until the cloud acknowledged this stamp.
+func TestStopReportPending(t *testing.T) {
+	ctx := t.Context()
+	cases := []struct {
+		name string
+		kv   map[string]string
+		want bool
+	}{
+		{"not stopped", map[string]string{}, false},
+		{"stopped no stamp no ack", map[string]string{KeyStopped: "true"}, true},
+		{"stopped stamp no ack", map[string]string{KeyStopped: "true", KeyStoppedAt: "stamp-a"}, true},
+		{"stopped stamp acked", map[string]string{KeyStopped: "true", KeyStoppedAt: "stamp-a", KeyLastStopAck: "acked:stamp-a"}, false},
+		{"legacy empty stamp acked", map[string]string{KeyStopped: "true", KeyLastStopAck: "acked:"}, false},
+		{"new stamp after ack", map[string]string{KeyStopped: "true", KeyStoppedAt: "stamp-b", KeyLastStopAck: "acked:stamp-a"}, true},
+		{"resumed keeps old ack", map[string]string{KeyStopped: "false", KeyLastStopAck: "acked:x"}, false},
+	}
+	for _, c := range cases {
+		kv := newFakeKV()
+		for k, v := range c.kv {
+			_ = kv.Set(ctx, k, v)
+		}
+		if got := StopReportPending(ctx, kv); got != c.want {
+			t.Errorf("%s: got %v want %v", c.name, got, c.want)
+		}
 	}
 }

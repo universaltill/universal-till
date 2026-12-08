@@ -15,16 +15,16 @@ See the problem reports this till has captured — sent, or still waiting to sen
 
 ## What the page shows
 
-Each row is one report this till has captured — sent or not — with when it was captured, what it contained (your typed note, plus tags for a voice note, screen recording, or screenshots), and its current status.
+Each row is one report this till has captured — sent or not — with when it was captured, what it contained (your typed note, plus tags for a screen recording or screenshots), and its current status.
 
 If this till has sent more than 100 reports, a line under the intro tells you how many aren't shown — they come back into view as older ones get filed or discarded.
 
 The statuses mean:
 
 - **Saved here, waiting to send** — captured on this till, not uploaded yet (normal while the shop is offline). On a phone or tablet joined to the shop, a short note underneath can say it is waiting for its own cloud access from the main till — the report sends by itself once that arrives.
-- **Couldn't send** — this report has been failing to upload for a while; a short reason appears underneath it (for example, finishing this till's enrolment, or — on a joined phone or tablet — checking that the main till is on, online, registered and up to date). It's still saved and the till keeps retrying automatically — nothing is lost.
+- **Couldn't send** — this report has been failing to upload for a while; a short reason appears underneath it (for example, finishing this till's enrolment, or — on a joined phone or tablet — checking that the main till is on, online, registered and up to date). It's still saved and the till keeps retrying automatically — nothing is lost. If the line says the cloud could not accept the report, it will not be sent again (for example an older report that held only a voice note, which is no longer supported).
 - **Sent, awaiting review** — uploaded from this till; the cloud hasn't reported anything further yet.
-- **Received / Transcribing / Ready for review** — the report is being processed (voice notes are transcribed automatically).
+- **Received / Ready for review** — the report has reached us and is being looked at.
 - **Filed on GitHub** — it became a tracked issue, and we don't yet know what has happened to it. This status updates automatically to one of the three below once we do.
 - **Open — being worked on** / **Fixed** / **Closed — not planned** — the tracked issue's own state, refreshed automatically. "Not planned" means it was looked at and deliberately not taken on; the issue itself says why.
 - **Discarded** — it was reviewed and closed without filing an issue.
