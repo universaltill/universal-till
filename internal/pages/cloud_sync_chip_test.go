@@ -213,8 +213,15 @@ func TestCloudSyncNow_SecondPressWithinFloorDoesNotKick(t *testing.T) {
 	if time.Since(start) >= refreshEntitlementWait || rec.Code != http.StatusOK {
 		t.Fatalf("throttled press waited %v (code %d)", time.Since(start), rec.Code)
 	}
-	if strings.Contains(rec.Body.String(), "Still trying") {
-		t.Fatalf("throttled press shows a result line: %s", rec.Body.String())
+	body := rec.Body.String()
+	if strings.Contains(body, "Still trying") {
+		t.Fatalf("throttled press says Still trying: %s", body)
+	}
+	// ut-docs#6977 review minor 3: a press inside the floor rides the
+	// check-in already under way, so it says so instead of answering with
+	// an unchanged chip and no line.
+	if !strings.Contains(body, `data-testid="sb-cloud-sync-result"`) || !strings.Contains(body, "Syncing…") {
+		t.Fatalf("throttled press has no Syncing… line: %s", body)
 	}
 }
 
