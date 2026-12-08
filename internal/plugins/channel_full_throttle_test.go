@@ -25,7 +25,8 @@ import (
 // calls within the window collapse to one, and a call after the window
 // elapses fires again.
 func TestShouldWarnChannelFull_Throttles(t *testing.T) {
-	eb := &EventBus{}
+	clock := &fakeClock{now: time.Unix(1_700_000_000, 0)}
+	eb := &EventBus{now: clock.Now}
 
 	if !eb.shouldWarnChannelFull("com.test.throttle") {
 		t.Fatal("first call should warn")
@@ -36,7 +37,7 @@ func TestShouldWarnChannelFull_Throttles(t *testing.T) {
 		}
 	}
 
-	time.Sleep(channelFullWarnInterval + 20*time.Millisecond)
+	clock.Advance(channelFullWarnInterval)
 	if !eb.shouldWarnChannelFull("com.test.throttle") {
 		t.Fatal("call after the throttle window elapsed should warn again")
 	}
@@ -78,6 +79,10 @@ func TestEventBus_Publish_ChannelFullDiagnosticThrottled(t *testing.T) {
 	}
 
 	bus := NewEventBus(db)
+	// Fake clock (ut-docs#7673): the throttle window must not depend on how
+	// fast the burst below runs on a loaded -race CI runner.
+	clock := &fakeClock{now: time.Unix(1_700_000_000, 0)}
+	bus.now = clock.Now
 	if _, err := bus.Subscribe(ctx, pid, []string{"race.event"}); err != nil {
 		t.Fatalf("subscribe: %v", err)
 	}
@@ -111,11 +116,20 @@ WHERE action = 'event_dispatch' AND entity_id = ? AND data_json LIKE '%status=dr
 		t.Fatalf("expected exactly 1 throttled 'dropped' audit row for a burst of %d publishes within one window, got %d", publishes, dropped)
 	}
 
+	// Just inside the window (one nanosecond short): still throttled.
+	clock.Advance(channelFullWarnInterval - time.Nanosecond)
+	if _, err := bus.Publish(ctx, "race.event", map[string]any{"i": publishes}); err != nil {
+		t.Fatalf("publish just inside window: %v", err)
+	}
+	if dropped := countDropped(); dropped != 1 {
+		t.Fatalf("expected still 1 'dropped' audit row just inside the throttle window, got %d", dropped)
+	}
+
 	// After the window elapses, a fresh drop must fire a new diagnostic —
 	// proving the throttle resets rather than permanently silencing a
 	// plugin after its first drop.
-	time.Sleep(channelFullWarnInterval + 20*time.Millisecond)
-	if _, err := bus.Publish(ctx, "race.event", map[string]any{"i": publishes}); err != nil {
+	clock.Advance(time.Nanosecond)
+	if _, err := bus.Publish(ctx, "race.event", map[string]any{"i": publishes + 1}); err != nil {
 		t.Fatalf("publish after window: %v", err)
 	}
 	if dropped := countDropped(); dropped != 2 {

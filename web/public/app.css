@@ -1070,6 +1070,33 @@ label:has(> textarea[name="voucher_slip_text"]) textarea { resize: vertical; }
 .tips-payee-error { color: var(--danger); font-weight: 600; }
 .tips-payee-error:not([hidden]) { display: block; margin-block-start: .3rem; }
 .tips-payee-error::before { content: "⚠ "; }
+/* ut-docs#7313: the tips suggestion card on a narrow card width (phone, or a
+   small window beside the nav rail). Its table has no <thead>, so the phone
+   card rules (table.t-cards) never applied: the 3-column table outgrew the
+   card and squeezed the action column to ~100px. Below 32rem of card width
+   each row is a block: name + amount on one line, the action cell (hint,
+   full-width button, note or refusal) on full-width lines below. Wider cards
+   keep the table. */
+#tips-suggest-card { container: tips-suggest / inline-size; }
+.tips-suggest-name,
+.tips-suggest-act { overflow-wrap: anywhere; }
+@container tips-suggest (max-width: 32rem) {
+  #tips-suggest-card .tips-suggest-table,
+  #tips-suggest-card .tips-suggest-table > tbody { display: block; inline-size: 100%; }
+  /* the generic .card table rule clips (overflow: hidden): it would cut the
+     full-width button's focus ring */
+  #tips-suggest-card .tips-suggest-table { overflow: visible; }
+  #tips-suggest-card .tips-suggest-table tr {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: .75rem; align-items: baseline;
+    padding-block: .6rem; border-block-end: 1px solid var(--border);
+  }
+  #tips-suggest-card .tips-suggest-table tr:last-child { border-block-end: 0; }
+  #tips-suggest-card .tips-suggest-table td { display: block; padding: 0; border: 0; min-inline-size: 0; }
+  #tips-suggest-card .tips-suggest-act { grid-column: 1 / -1; padding-block-start: .4rem; }
+  #tips-suggest-card .tips-suggest-act .btn { display: flex; inline-size: 100%; margin-block-start: .4rem; }
+  #tips-suggest-card .tips-payee-note:not([hidden]) { display: block; margin-block-start: .3rem; }
+}
 /* ut-docs#5877: Print slip on a /shifts History row (logical properties only). */
 .shift-slip-row { text-align: end; }
 .shift-slip-row .btn { min-block-size: 44px; min-inline-size: 44px; }
@@ -1365,6 +1392,77 @@ body.kiosk .modifier-assign-cat,
 body.kiosk .modifier-assign-item { min-block-size: 2.75rem; }
 body.kiosk .modifier-chip-remove { inline-size: 2.75rem; block-size: 2.75rem; }
 body.kiosk .modifier-assign-add-item .btn { min-block-size: 2.75rem; }
+/* ---------- Item tags (ut-docs#7870, ADR-0246) ---------- */
+/* The item form's tag editor and the list's tag filter. Logical properties
+   only. Every control a finger meets (a chip, its remove button, Add, a
+   suggestion row, a filter row) is at least 2.75rem (44px) outside AND
+   inside kiosk mode: the sizes are set once, with no kiosk-only rule, so
+   kiosk can never come out smaller than desktop. */
+.item-tags { margin-block-end: .55rem; }
+.item-tags-label { font-size: .82rem; margin-block-end: .25rem; }
+.item-tags-list { list-style: none; margin: 0; margin-block-end: .4rem; padding: 0;
+                  display: flex; flex-wrap: wrap; gap: .4rem; }
+.item-tags-list[hidden] { display: none; }
+.item-tag-chip { display: inline-flex; flex-direction: row; align-items: center; gap: .25rem;
+                 min-block-size: 2.75rem; max-inline-size: 100%; box-sizing: border-box;
+                 padding-block: 0; padding-inline: .75rem .15rem;
+                 border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2);
+                 font-size: .85rem; font-weight: 500; color: var(--text); }
+.item-tag-chip[hidden] { display: none; }
+/* A 40-character tag stays inside its chip and the chip inside the form,
+   down to a 360px phone. */
+.item-tag-name { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* "This tag is already here": an outline, never colour alone. */
+.item-tag-chip.is-dup { outline: 3px solid var(--focus-border); outline-offset: 2px; }
+.item-tag-remove { flex: none; border: 0; background: transparent; color: var(--muted);
+                   font-size: 1.25rem; line-height: 1; padding: 0; cursor: pointer;
+                   inline-size: 2.75rem; block-size: 2.75rem; border-radius: 999px;
+                   display: inline-flex; align-items: center; justify-content: center; }
+.item-tag-remove:hover { background: var(--surface); color: var(--text); }
+.item-tag-remove:focus-visible { outline: 2px solid var(--focus-border); outline-offset: -2px; color: var(--text); }
+.item-tags-add { display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-start; }
+.item-tags-input-wrap { position: relative; flex: 1 1 12rem; min-inline-size: 8rem; }
+.item-tags-input-wrap > input { inline-size: 100%; box-sizing: border-box; min-block-size: 2.75rem; }
+.item-tags-add > .btn { min-block-size: 2.75rem; }
+/* The type-ahead list hangs under the input; .is-up (item-tags.js) flips
+   it above when the on-screen keyboard leaves no room below. */
+.item-tags-suggest { list-style: none; margin: 0; padding: .25rem; position: absolute; z-index: 20;
+                     inset-inline: 0; inset-block-start: calc(100% + .2rem);
+                     max-block-size: 12rem; overflow-y: auto;
+                     background: var(--surface); border: 1px solid var(--border);
+                     border-radius: var(--radius); box-shadow: var(--shadow); }
+.item-tags-suggest[hidden] { display: none; }
+.item-tags-suggest.is-up { inset-block-start: auto; inset-block-end: calc(100% + .2rem); }
+.item-tags-option { display: flex; align-items: center; min-block-size: 2.75rem; padding-inline: .6rem;
+                    border-radius: calc(var(--radius) - 4px); cursor: pointer; overflow-wrap: anywhere; }
+.item-tags-option:hover { background: var(--surface-2); }
+/* The keyboard's current row: an outline as well as the tint. */
+.item-tags-option[aria-selected="true"] { background: var(--surface-2);
+                                          outline: 2px solid var(--focus-border); outline-offset: -2px; }
+.item-tags-count { font-size: .82rem; margin-block-start: .25rem; }
+.item-tags-msg { min-block-size: 1.2rem; font-size: .82rem; margin-block-start: .25rem; color: var(--danger); }
+/* The list's tag filter (tag_filter_popover.html): the chosen tag as a
+   chip beside the trigger, and the popover's rows. */
+.tag-filter-control { align-items: center; gap: .4rem; flex-wrap: wrap; min-inline-size: 0; }
+.tag-filter-chip { max-inline-size: 14rem; }
+.tag-filter-search { inline-size: 100%; box-sizing: border-box; min-block-size: 2.75rem; margin-block-end: .5rem; }
+.tag-filter-search[hidden] { display: none; }
+.tag-filter-list { display: flex; flex-direction: column; gap: .25rem; max-block-size: 50vh; overflow-y: auto; }
+.tag-filter-list[hidden] { display: none; }
+.tag-filter-option { display: flex; align-items: center; gap: .5rem; min-block-size: 2.75rem; flex: none;
+                     padding-block: .25rem; padding-inline: .75rem; text-align: start; overflow-wrap: anywhere;
+                     font: inherit; color: var(--text); cursor: pointer;
+                     background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.tag-filter-option:focus-visible { outline: 2px solid var(--focus-border); outline-offset: 2px; }
+/* The chosen row: a thicker border and a check mark, not colour alone. */
+.tag-filter-option[aria-pressed="true"] { border-width: 2px; border-color: var(--focus-border); font-weight: 600; }
+.tag-filter-option[aria-pressed="true"]::before { content: "\2713"; flex: none; }
+.tag-filter-empty { margin: 0; }
+/* The tag line of the list's "nothing matches" message: its own line under
+   the general one, with the way out beside it. */
+#catalog-no-matches-tag { display: block; margin-block-start: .5rem; }
+#catalog-no-matches-tag[hidden] { display: none; }
+#catalog-no-matches-tag .btn { min-block-size: 2.75rem; margin-inline-start: .5rem; }
 /* ---------- Option sets (ut-docs#1900) ---------- */
 /* The item panel's apply/generate block, above the variant grid. Flex-wrap
    so the checkbox row folds cleanly at 360px; logical properties only. */
@@ -2973,6 +3071,12 @@ body.osk-padded .modifier-modal.category-items-modal { inset-block-end: var(--os
 .line-item small { font-size: .68rem; overflow-wrap: anywhere; }
 .line-modifiers { list-style: none; margin: .15rem 0 0; padding: 0; }
 .line-modifiers li { font-size: .72rem; line-height: 1.3; }
+/* ut-docs#7941: the staff chip on a basket line (who did it); a button so a
+   tap changes it, sized as a touch target without growing the row's text. */
+.staff-chip { display: inline-flex; align-items: center; min-block-size: 2.75rem; margin-block-start: .2rem;
+  padding-inline: .7rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2);
+  color: var(--text); font: inherit; font-size: .8rem; cursor: pointer; }
+.staff-chip:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; }
 /* ut-docs#1314, phone tier (ut-docs#413's breakpoint): at 360px the whole
    basket table is ~288px while the declared qty/price/total/remove
    columns take ~257px, leaving the ITEM column ~32px — which the 2rem
@@ -3456,6 +3560,17 @@ body.osk-padded #pfand-modal .modifier-actions {
      wraps inside its button and the target never drops below 44px. */
   #ut-confirm .modifier-actions .btn { flex: 1 1 7.5rem; min-block-size: 44px;
     white-space: normal; overflow-wrap: anywhere; text-align: center; }
+}
+/* #70: the plugin uninstall dialog. Same frame as #ut-confirm (fixed, centred,
+   above the scrim, below the OSK); below the top bar on a phone so the menu
+   stays tappable; its buttons keep a 44px target and wrap long labels. */
+#plugin-uninstall-dialog { position: fixed; inset-block-start: 8vh; inset-inline: 0; margin-inline: auto; z-index: 590;
+  max-block-size: calc(100vh - 8vh - 1rem); max-block-size: calc(100dvh - 8vh - 1rem); overflow-y: auto; }
+#plugin-uninstall-dialog .modifier-actions .btn { flex: 1 1 7.5rem; min-block-size: 44px;
+  white-space: normal; overflow-wrap: anywhere; text-align: center; }
+@media (max-width: 480px) {
+  #plugin-uninstall-dialog { inset-block-start: calc(var(--topbar-h) + .5rem);
+    max-block-size: calc(100vh - var(--topbar-h) - 1.5rem); max-block-size: calc(100dvh - var(--topbar-h) - 1.5rem); }
 }
 /* ut-docs#6149: the dialog always moves focus to exactly one button (the safe
    one; OK when neutral) so Enter's target is known. A pointer/touch open gets
@@ -3977,12 +4092,23 @@ body.osk-padded #pfand-modal .modifier-actions {
    amount, the column can still be narrower than the text. table-layout:
    fixed can't grow a column to fit, so without somewhere to give it
    would overflow into its neighbour instead; let it wrap onto a second
-   line there rather than that. Covers the header cells too -- at that
-   same extreme corner "PRICE"/"TOTAL" are single unbreakable words that
-   would otherwise overflow their th into each other, unreadable in a
-   different way than the data cells' amounts but the same root cause. */
-.basket td:nth-child(3), .basket td:nth-child(4),
-.basket th:nth-child(3), .basket th:nth-child(4) { overflow-wrap: anywhere; }
+   line there rather than that. Data cells only: the header cells never
+   break mid-word (ut-docs#7790, rule below). */
+.basket td:nth-child(3), .basket td:nth-child(4) { overflow-wrap: anywhere; }
+/* ut-docs#7790: header words are never broken mid-word (German "GESAMT" left a
+   lone "T" on a second line). The price/total headers drop the letter spacing
+   and a notch of size, and give up most of their start padding (the end
+   padding stays, so they still line up with the amounts below) -- "GESAMT" /
+   "TOPLAM" measure ~52px on DejaVu Sans (the Pi fallback font) and need real
+   headroom, not the bare 52.8px the symmetric padding left. Should a longer
+   translation still not fit, it is clipped with an ellipsis inside its own
+   cell (full text in the th's title) -- never wrapped, never overlapping the
+   neighbouring header. */
+.basket th:nth-child(3), .basket th:nth-child(4) {
+  letter-spacing: 0; font-size: .7rem; padding-inline-start: .1rem;
+  overflow-wrap: normal; word-break: normal; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
 
 /* ut-docs#1338, phone tier (<=480px): a genuinely different row layout
    instead of a 5th column-budget shave (".basket table"'s own comment
@@ -5725,6 +5851,17 @@ body.login-screen {
 .items-row:hover { background: var(--surface-2); }
 .items-row.is-current { background: var(--accent); color: var(--accent-contrast); font-weight: 600; }
 .items-row.is-disabled { color: var(--muted); justify-content: space-between; }
+/* ut-docs#7429: the "More item tools" fold-out (native <details>, no JS, no
+   animation). Logical properties only. */
+.items-more { border-block-start: 1px solid var(--border); margin-block-start: .4rem; padding-block-start: .4rem; display: flex; flex-direction: column; gap: .2rem; }
+.items-more-summary { min-block-size: 44px; display: flex; align-items: center; gap: .4rem; padding-inline: .7rem; cursor: pointer; }
+.items-more-summary::before { content: "\25B8"; margin-inline-end: .2rem; }
+.items-more[open] > .items-more-summary::before { content: "\25BE"; }
+html[dir="rtl"] .items-more:not([open]) > .items-more-summary::before { content: "\25C2"; }
+.items-more-summary::-webkit-details-marker { display: none; }
+.items-more-label { white-space: normal; overflow-wrap: anywhere; min-inline-size: 0; }
+.items-more-summary:focus-visible { outline: 2px solid var(--focus-border); outline-offset: 2px; }
+.items-more-hint { font-size: .82rem; color: var(--muted); line-height: 1.35; padding-inline: .7rem; margin-block: 0 .2rem; }
 .items-panel { min-inline-size: 0; }
 
 /* /admin tree (ut-docs#2008): reuses .items-row/.items-text/.items-name
@@ -5758,7 +5895,10 @@ body.login-screen {
 .translations-grid { width: 100%; border-collapse: collapse; }
 .translations-grid th { font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); text-align: start; padding: .4rem .5rem; border-bottom: 1px solid var(--border); }
 .translations-grid td { padding: .4rem .5rem; border-bottom: 1px solid var(--border); vertical-align: top; }
-.translations-key code { font-size: .8rem; }
+/* ut-docs#7605: a long key (about.addresses_help...) is one unbreakable
+   word, so with the wider German edit/source columns the table outgrew the
+   1024px kiosk by 73px. Let the key wrap; its column then shrinks to fit. */
+.translations-key code { font-size: .8rem; overflow-wrap: anywhere; }
 .translations-ref { color: var(--muted); max-inline-size: 18rem; }
 .translations-edit { display: flex; gap: .4rem; }
 .translations-edit input[type="text"] { min-inline-size: 16rem; }
@@ -5796,7 +5936,10 @@ body.login-screen {
   .setup-card .login-logo { block-size: 3rem; height: 3rem; margin-block-end: 0; }
 }
 .setup-card h1 { font-size: 1.3rem; margin: 0; }
-.setup-card input[type="text"], .setup-card input[type="password"], .setup-card select {
+/* ut-docs#7720: the shop-details step adds tel, email and url fields, which
+   the original text/password rule left unstyled and under the 46px floor. */
+.setup-card input[type="text"], .setup-card input[type="password"], .setup-card input[type="tel"],
+.setup-card input[type="email"], .setup-card input[type="url"], .setup-card select {
   inline-size: 100%; padding: .6rem .7rem; font-size: 1.05rem;
 }
 .setup-card label { display: block; text-align: start; margin-block-end: .6rem; }
@@ -5870,7 +6013,8 @@ body.login-screen {
 }
 body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-height, 0px); }
 .setup-card .setup-nav .btn { min-block-size: 48px; }
-.setup-card input[type="text"], .setup-card input[type="password"] { min-block-size: 48px; box-sizing: border-box; }
+.setup-card input[type="text"], .setup-card input[type="password"], .setup-card input[type="tel"],
+.setup-card input[type="email"], .setup-card input[type="url"] { min-block-size: 48px; box-sizing: border-box; }
 .setup-card .setup-secondary-row { display: flex; justify-content: center; }
 .setup-card .setup-secondary-row .btn { min-block-size: 48px; }
 .setup-card [aria-invalid="true"] { border-width: 2px; border-color: var(--danger); outline: 2px solid var(--danger); outline-offset: 1px; }
@@ -5879,6 +6023,31 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
 .setup-card .login-error { overflow-wrap: anywhere; }
 .setup-card .login-error:focus { outline: 2px solid var(--danger); outline-offset: 2px; }
 @media (max-width: 480px) { .setup-card .setup-nav .btn { flex: 1 1 0; } }
+/* ut-docs#7717 / #7720 (ADR-0238, UX notes l-notes/ux.md): the town or city
+   under the country tiles, and the shop-details step: a wider card with two
+   columns from 40rem, the share tick and its notice ABOVE the fields so they
+   are on screen at 1024x600 before anything is typed. Logical properties
+   only. .setup-share and .setup-details-grid are reused by the Settings
+   "Shop details" card. */
+.setup-city { margin-block-start: .4rem; }
+.setup-card .field-error-msg { text-align: start; margin-block: -.3rem .4rem; }
+.setup-card.is-wide { inline-size: min(44rem, 94vw); }
+@media (max-height: 800px) { .setup-card.is-wide .login-logo { display: none; } }
+.setup-card.is-wide h1 { margin-block-end: 0; }
+.setup-intro { margin-block: 0; }
+.setup-details-fieldset { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
+.setup-details-grid { display: grid; grid-template-columns: 1fr; column-gap: .9rem; text-align: start; }
+@media (min-width: 40rem) { .setup-details-grid { grid-template-columns: 1fr 1fr; } }
+.setup-details-grid label { margin-block-end: .5rem; }
+.setup-details-grid .field-error-msg { display: block; margin-block: .2rem 0; }
+.setup-share { text-align: start; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding-block: .6rem; padding-inline: .8rem; margin-block-end: .3rem; }
+.setup-share .setup-share-heading { font-weight: 600; margin-block: 0 .2rem; }
+.setup-share label.setup-share-tick { display: flex; align-items: center; gap: .7rem; min-block-size: 3rem; margin: 0; font-weight: 600; cursor: pointer; }
+.setup-share input[type="checkbox"] { inline-size: 1.5rem; block-size: 1.5rem; flex: none; }
+.setup-share p { margin-block: .2rem 0; font-size: .9rem; }
+.setup-place { text-align: start; margin-block-end: .5rem; }
+.setup-place .setup-place-value { display: flex; align-items: center; min-block-size: 3rem; font-size: 1.05rem; }
+.setup-details-grid input[dir="ltr"] { text-align: start; }
 
 /* Touch-first tile picker (setup wizard country/shop-type, ut-docs#1095) —
    replaces a native <select> with large tappable tiles. Borrows the
@@ -6093,12 +6262,16 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
   color: #052e16; background: #4ade80; text-decoration: none;
   padding: .05rem .5rem; border-radius: 999px; font-weight: 700;
   margin-inline-start: .5rem;
+  font-variant-numeric: tabular-nums; /* a ticking percent must not jiggle the chips after it (ut-docs#7799) */
 }
 /* Only the actionable pill (the <a>/<button> variants) hovers — the plain
    <span> fallback shown when no self-update path is available (ut-docs#159,
    a unix kiosk with no browser to send a link to) isn't clickable, and
    shouldn't invite a click it can't act on. */
-.statusbar :is(a, button).sb-update:hover { background: #22c55e; }
+.statusbar :is(a, button).sb-update:not([aria-disabled="true"]):hover { background: #22c55e; }
+/* An update is running (ut-docs#7799): busy, not disabled, so keyboard focus
+   stays; the colours are kept (never greyed out). */
+.statusbar .sb-update[aria-disabled="true"] { cursor: progress; }
 /* ut-docs#2733: the stuck-auto-update chip is a <span> whose remedy text is
    the link (arrow-up already leads to /plugins) — keep the chip's own dark
    ink instead of the status bar's link colour (green on green). */
@@ -6340,6 +6513,19 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
 }
 .statusbar a.sb-disk-low:hover { filter: brightness(0.92); }
 #sb-disk-space-mount:empty { display: none; }
+/* ut-docs#7101: extra gallery pictures downloading / waiting / paused / failed
+   (a pill of catalog_sync_chip.html). Same pill shape as sb-disk-low but the neutral surface:
+   nothing is wrong, the pictures just arrive later. Wraps (long in some locales). */
+.statusbar .sb-gallery {
+  color: var(--text); background: var(--surface-2, #e5e7eb);
+  text-decoration: none; white-space: normal;
+  padding: .05rem .5rem; border-radius: 999px; font-weight: 600;
+  margin-inline-start: .5rem;
+}
+.statusbar .sb-gallery[data-state="failed"], .statusbar .sb-gallery[data-state^="paused"] {
+  color: #451a03; background: var(--warning, #d97706);
+}
+.statusbar a.sb-gallery:hover { filter: brightness(0.92); }
 /* ut-docs#4539: the till's currency differs from the shop's on my.
    (shop_currency_chip.html). Same amber pill as sb-disk-low: selling
    carries on; a manager decides when to change the currency. Wraps for
@@ -6832,6 +7018,9 @@ fieldset[data-main-till-lock]:disabled :is(input, textarea, select) { opacity: .
   touch-action: auto; user-select: auto; }
 .bugreport-close:hover, .bugreport-close:focus-visible { background: var(--surface-2, #f8fafc); color: inherit; }
 .bugreport-nav-note { font-weight: 600; }
+/* ut-docs#7792: "attach my recent steps" tick; 44px touch row, logical only. */
+.bugreport-activity { display: flex; align-items: center; gap: .6rem; min-block-size: 44px; margin-block-start: .5rem; }
+.bugreport-activity input { inline-size: 1.4rem; block-size: 1.4rem; flex: none; }
 /* Send row: the note field and its Send button share one line. Measured,
    not guessed (independent review, 2026-08-06) — clearing both the basket
    column and the tender panel leaves ~13rem of band on a 1280x720 /
@@ -6840,17 +7029,17 @@ fieldset[data-main-till-lock]:disabled :is(input, textarea, select) { opacity: .
 .bugreport-send { display: flex; align-items: flex-start; gap: .6rem; }
 .bugreport-send textarea { flex: 1 1 auto; min-inline-size: 0; }
 .bugreport-send .btn { flex: 0 0 auto; }
-/* The two optional recorders share a row instead of stacking, halving what
-   the operator has to scroll past to reach them. Collapses to one column
-   where the panel itself is near its narrow floor. */
-.bugreport-capture { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; align-items: start; }
-.bugreport-capture p { margin: 0 0 .35rem; }
-@media (max-width: 30rem) { .bugreport-capture { grid-template-columns: 1fr; } }
+/* ut-docs#7815: optional contact email, swapped in below the status line
+   (#ir-contact). 16px so iOS does not zoom on focus; logical margins only. */
+.bugreport-contact { margin-block-start: .5rem; }
+.bugreport-contact label { display: block; font-weight: 600; margin-block-end: .2rem; }
+.bugreport-contact input { inline-size: 100%; min-block-size: 44px; font-size: 1rem; box-sizing: border-box; }
+.bugreport-contact input[aria-invalid="true"] { border: 1px solid var(--danger); }
+.bugreport-contact p { margin-block: .25rem 0; }
 /* Screenshot thumbnails (ut-docs#347): a wrapping strip so any number of
    captures stays inside the panel's own scroll rather than growing the
    fixed-position band. Own full-width row (see the comment on the markup
-   above) — not a third .bugreport-capture column — because the panel's
-   26rem inline-size leaves no room for a third column's label + button. */
+   above): the panel's 26rem inline-size leaves no room for columns. */
 .bugreport-thumbs { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .5rem; }
 .bugreport-thumb { position: relative; display: inline-block; inline-size: 4.5rem; block-size: 4.5rem; }
 .bugreport-thumb img { inline-size: 100%; block-size: 100%; object-fit: cover; border-radius: .3rem; border: 1px solid var(--border, #e2e8f0); }
@@ -6902,6 +7091,7 @@ fieldset[data-main-till-lock]:disabled :is(input, textarea, select) { opacity: .
   .bugreport-panel > .set-gap-s { margin-block-start: .75rem; }
   .bugreport-send { flex-direction: column; align-items: stretch; }
   .bugreport-send textarea { min-block-size: 6rem; }
+  .bugreport-contact input { min-block-size: 48px; }
   .bugreport-panel .btn:not(.bugreport-discard) { inline-size: 100%; min-block-size: 48px; justify-content: center; }
   .bugreport-thumb { inline-size: 5.5rem; block-size: 5.5rem; }
   .bugreport-thumb-remove { inline-size: 2.75rem; block-size: 2.75rem; font-size: .9rem;
@@ -7512,6 +7702,13 @@ body.osk-padded .record-dialog { block-size: calc(100% - var(--osk-reserved-heig
   html:has(.nav) { scroll-padding-block-start: calc(var(--phone-top-h) + .5rem); }
 
   /* Top bar: ☰ + logo, one row. */
+  /* ut-docs#7486 D1: #delivery-strip and #notices-strip precede the nav in
+     #ut-page's flex column; on a phone the bar must be first so it sits at
+     y=0 where the lifted Search/Edit icons, the sticky offsets and the
+     dialog insets assume it. The DOM order is unchanged (the strips' Open
+     and Acknowledge stay the first keyboard stops). Tablet+ the nav is the
+     fixed rail, where order has no effect. */
+  #ut-page > .nav { order: -1; }
   .nav {
     flex-wrap: nowrap; justify-content: flex-start; align-items: center;
     gap: .35rem; row-gap: 0; padding: 0 .4rem;
@@ -8009,6 +8206,12 @@ body.osk-padded .record-dialog { block-size: calc(100% - var(--osk-reserved-heig
 .plugin-view-notice.error { background: var(--danger-tint); color: var(--danger);
   border-color: var(--danger-tint-border); }
 .plugin-view-table-wrap { overflow-x: auto; }
+/* A view's blocks keep their natural height: in a height-capped host (the sell
+   screen's plugin overlay) the flex column would otherwise squeeze a
+   scrolling child (table wrap, overflow-x:auto => min-height 0) to a sliver
+   and hide its rows and the Save button below; the host scrolls the whole
+   view instead. */
+.plugin-view > * { flex-shrink: 0; }
 /* ut-docs#2838: the AI-agent confirm card's buttons (core-rendered). */
 .agent-confirm-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block-start: .75rem; }
 /* ut-docs#4128: the catalog's ?missing= banner spans the action row. */
@@ -8641,6 +8844,12 @@ body.osk-padded .stocktake-bar { inset-block-end: var(--osk-reserved-height, 17r
 /* O3: the whole row is the target (>=48px) and the control itself is bigger than the browser's 13px box */
 .card-reader-settings-actions label { display: flex; align-items: center; gap: .6rem; min-block-size: 48px; flex: 1 1 100%; cursor: pointer; }
 .card-reader-settings-actions label input[type="checkbox"] { inline-size: 1.75rem; block-size: 1.75rem; flex: none; margin: 0; }
+.reader-id-details summary { min-block-size: 44px; display: flex; align-items: center; gap: .4rem; cursor: pointer; }
+/* display:flex drops the browser's disclosure triangle; draw it (as .backoffice-support does). */
+.reader-id-details summary::before { content: "\25B8"; }
+.reader-id-details[open] summary::before { content: "\25BE"; }
+html[dir="rtl"] .reader-id-details:not([open]) summary::before { content: "\25C2"; }
+.reader-id-details summary::-webkit-details-marker { display: none; }
 .card-reader-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
 .card-reader-tag { font-size: .8rem; padding-block: .1rem; padding-inline: .45rem; border: 1px solid var(--control-border); border-radius: 999px; }
 .card-reader-add-form { display: grid; gap: .6rem; max-inline-size: 32rem; margin-block-start: 1rem; }
@@ -8928,6 +9137,14 @@ input[data-scanned] { direction: ltr; text-overflow: ellipsis; }
 }
 .fiscal-hw .btn, .fiscal-hw button { min-block-size: 48px; }
 .fiscal-hw .table { margin-block-end: 1rem; }
+/* ut-docs#7296: cloud signing connect screen. Labels wrap, actions stack on a phone. */
+.fiscal-connect label { display: block; margin-block-start: .75rem; }
+.fiscal-connect fieldset { border: 0; padding: 0; margin: .75rem 0 0; min-inline-size: 0; }
+.fiscal-connect .connect-env { display: flex; align-items: center; gap: .5rem; min-block-size: 48px; }
+.fiscal-connect .connect-env input { inline-size: auto; min-block-size: 0; }
+.fiscal-connect .connect-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block-start: .75rem; }
+.fiscal-connect .connect-warning { color: var(--warning-text); font-weight: 600; }
+@media (max-width: 480px) { .fiscal-connect .connect-actions .btn { flex: 1 1 100%; } }
 
 
 /* ut-docs#7486 (ux.md 2026-11-30): the till delivery UI. The strip (every
@@ -8950,6 +9167,33 @@ input[data-scanned] { direction: ltr; text-overflow: ellipsis; }
   touch-action: manipulation; }
 .delivery-btn-text { min-block-size: 3rem; padding-inline: .75rem; font-size: 1rem; white-space: normal;
   display: inline-flex; align-items: center; touch-action: manipulation; }
+/* ut-docs#7486 D1: the small controls (Mute, sound, main-till-only text) are
+   one group; on tablet+ it adds no box so the flex row is unchanged. */
+.delivery-strip-secondary { display: contents; }
+/* Phone: a compact grid, row 1 icon + title + countdown, row 2 platform
+   number + Has note + Open, an optional small row of secondary buttons. */
+@media (max-width: 480px) {
+  .delivery-strip { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto;
+    column-gap: .4rem; row-gap: .3rem; padding-block: .35rem; padding-inline: .5rem;
+    margin-block-end: 0; border-radius: 0; border-inline-width: 0; font-size: .95rem; }
+  .delivery-strip-icon { grid-area: 1 / 1; }
+  .delivery-strip-title { grid-area: 1 / 2 / auto / 4; font-size: 1rem; min-inline-size: 0;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  /* The cell may wrap ("Accept as soon as you can"); only the time is nowrap. */
+  .delivery-strip > .delivery-countdown { grid-area: 1 / 4; white-space: normal; max-inline-size: 9rem; min-inline-size: 0; }
+  .delivery-strip > .delivery-countdown .delivery-countdown-time { white-space: nowrap; }
+  .delivery-strip > .delivery-countdown .delivery-countdown-urgent { display: none; }
+  /* Platform + order number: every column but Open's, wraps to two lines at most
+     (an unbreakable slug breaks anywhere), so the number is always readable. */
+  .delivery-strip-from { grid-area: 2 / 1 / auto / 4; min-inline-size: 0; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .delivery-strip > .delivery-has-note { grid-area: 3 / 1 / auto / 3; align-self: center; justify-self: start; }
+  .delivery-strip > .delivery-btn { grid-area: 2 / 4; min-block-size: 44px; min-inline-size: 5.5rem; }
+  .delivery-strip-secondary { grid-area: 3 / 3 / auto / -1; display: flex; flex-wrap: wrap; gap: .4rem; }
+  .delivery-strip-secondary:empty { display: none; }
+  .delivery-strip-secondary .delivery-btn-text { min-block-size: 44px; padding-inline: .6rem; font-size: .875rem; }
+  .delivery-strip-silent { grid-column: 1 / -1; }
+}
 .delivery-accept-short { display: none; }
 @media (max-width: 359px) {
   .delivery-accept-long { display: none; }
@@ -9044,3 +9288,140 @@ a[data-delivery-waiting]::after { content: ""; position: absolute; inset-block-s
   .location-address-row { grid-template-columns: 1fr; }
   .location-address-col { display: none; }
 }
+
+/* ---------- Picture gallery viewer (ut-docs#7101, ADR-0218) ----------
+   item_gallery.html / item_gallery_slide.html. Base CSS, not kiosk-only: the
+   same sizes in windowed mode. Logical properties only (RTL); native
+   scroll-snap strip (touch swipe needs no script); 46 px floor on every
+   control; no hover-only control. */
+.ig { display: flex; flex-direction: column; gap: .4rem; inline-size: 100%; min-block-size: 0; }
+.ig:focus-visible { outline: 2px solid var(--focus, #2563eb); outline-offset: 2px; }
+.ig-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex: none; }
+.ig-title { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.ig-head-actions { display: inline-flex; gap: .5rem; }
+.ig-note, .ig-empty { margin: 0; }
+.ig-stage { position: relative; flex: 1 1 auto; min-block-size: 0; block-size: min(70vh, 28rem); block-size: min(70dvh, 28rem); }
+.ig-strip {
+  display: flex; inline-size: 100%; block-size: 100%;
+  overflow-x: auto; overflow-y: hidden;
+  scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none;
+  touch-action: pan-x pan-y; background: var(--surface-2, #f1f5f9); border-radius: var(--radius);
+}
+.ig-strip::-webkit-scrollbar { display: none; }
+.ig-slide {
+  flex: 0 0 100%; inline-size: 100%; block-size: 100%;
+  scroll-snap-align: start; scroll-snap-stop: always;
+  display: flex; align-items: center; justify-content: center;
+}
+.ig-img { inline-size: 100%; block-size: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; }
+.ig-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .5rem; padding: 1rem; text-align: center; }
+.ig-tile-text { margin: 0; font-weight: 600; }
+.ig-tile-alt { margin: 0; overflow-wrap: anywhere; }
+.ig-nav {
+  position: absolute; inset-block-start: 50%; transform: translateY(-50%);
+  min-inline-size: 56px; min-block-size: 56px; padding: 0; border: 0; border-radius: 999px;
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+  color: #fff; background: rgba(15, 23, 42, .55);
+}
+.ig-nav:active { background: rgba(15, 23, 42, .8); }
+.ig-nav:focus-visible { outline: 2px solid var(--focus, #2563eb); outline-offset: 2px; box-shadow: 0 0 0 4px #fff; }
+.ig-nav[hidden] { display: flex; visibility: hidden; }
+.ig-prev { inset-inline-start: .5rem; }
+.ig-next { inset-inline-end: .5rem; }
+.ig-glyph { display: inline-flex; inline-size: 1.6rem; block-size: 1.6rem; }
+.ig-glyph svg { inline-size: 100%; block-size: 100%; }
+[dir="rtl"] .ig-glyph { transform: scaleX(-1); }
+.ig-foot { display: flex; align-items: center; justify-content: center; gap: .75rem; flex: none; }
+.ig-counter { font-variant-numeric: tabular-nums; min-inline-size: 4rem; text-align: center; }
+.ig-dots { display: inline-flex; }
+.ig-dot { min-inline-size: 28px; min-block-size: 46px; padding: 0; border: 0; background: none; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.ig-dot span { inline-size: 12px; block-size: 12px; border-radius: 50%; border: 2px solid var(--text-muted, #64748b); box-sizing: border-box; }
+.ig-dot.is-active span { inline-size: 16px; block-size: 16px; background: var(--text, #0f172a); border-color: var(--text, #0f172a); }
+/* "Open larger": the same viewer over the whole viewport, still non-modal. */
+.ig.ig-large { position: fixed; inset: 0; z-index: 520; padding: .5rem; background: var(--surface, #fff); }
+.ig.ig-large .ig-stage { block-size: auto; }
+/* The sell screen's frame: fixed, centred, short of the status bar (z 460 is
+   reachable), the head stays put. */
+#gallery-frame {
+  /* A definite size, not fit-content: before the first picture decodes the
+     frame would open small and then jump (ut-docs#7101 tester D6). */
+  position: fixed; inset: 0; margin: auto;
+  block-size: min(calc(100vh - 6rem), 38rem); block-size: min(calc(100dvh - 6rem), 38rem); z-index: 500;
+  max-inline-size: 40rem; inline-size: calc(100vw - 1rem); padding: .75rem;
+  background: var(--surface, #fff); color: var(--text, inherit);
+}
+#gallery-frame[open] { display: flex; flex-direction: column; overflow: hidden; }
+.gallery-frame-body { flex: 1 1 auto; min-block-size: 0; display: flex; }
+/* At 1024x600 the whole viewer (header, picture, counter) fits without a page scroll. */
+@media (max-height: 640px) {
+  .ig-stage { block-size: calc(100vh - 14rem); block-size: calc(100dvh - 14rem); min-block-size: 9rem; }
+}
+/* Basket line photo: a button that opens the viewer (sell screen). */
+/* Same box as the thumbnail it wraps (2rem) so the item name keeps its width
+   (ut-docs#1314 basket-item-name-width); the finger target reaches 6px past it
+   through ::after. At the phone tier the thumbnail is hidden, so the button is
+   too (the tile's Photos button is the phone's way in). */
+.line-thumb-btn { flex: 0 0 auto; position: relative; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; }
+.line-thumb-btn::after { content: ""; position: absolute; inset: -6px; }
+@media (max-width: 480px) { .line-thumb-btn { display: none; } }
+.line-thumb-btn:focus-visible { outline: 2px solid var(--focus, #2563eb); outline-offset: 2px; }
+/* Item screen (manager): the read-only gallery under the current picture. */
+.item-gallery-panel { margin-block-start: .75rem; }
+.item-gallery-hint { margin: .25rem 0 0; }
+/* ut-docs#7101: the cashier's view-only "Photos" button on a sell-screen tile
+   whose item has more than one picture. Only those tiles get a real
+   positioned cell (the rest stay display: contents, pixel-identical); the
+   46px hit area (the .btn-touch floor) sits at the inline-end/top corner, logical properties only,
+   and it is hidden in edit mode (the badges own the corners there). */
+.tile-cell--photos { display: block; position: relative; min-inline-size: 0; }
+.tile-cell--photos > .btn-tile { inline-size: 100%; block-size: 100%; }
+.tile-photos {
+  position: absolute; inset-block-start: 0; inset-inline-end: 0; z-index: 2;
+  inline-size: 46px; block-size: 46px; padding: 0; margin: 0; border: 0;
+  background: transparent; display: flex; align-items: center; justify-content: center;
+  color: var(--text); cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.tile-photos .btn-ico { inline-size: 26px; block-size: 26px; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; background: var(--surface, #fff); box-shadow: 0 0 0 1px var(--border, rgba(15, 23, 42, .25)); }
+.tile-photos .btn-ico svg { inline-size: 16px; block-size: 16px; }
+.tile-photos:focus-visible { outline: 2px solid var(--focus, #2563eb); outline-offset: -2px; }
+.jiggle-mode .tile-photos { display: none; }
+.jiggle-mode .tile-cell--photos { display: block; }
+
+/* ut-docs#7716: the notice-read screen. A normal scrolling page (no dialog);
+   the two buttons sit in a sticky bar so both are reachable at 1024x600
+   without scrolling to the end. Logical properties only (RTL). */
+.notice-read { max-inline-size: 46rem; }
+.notice-read .card h2 { margin-block: .8rem .2rem; font-size: 1.05rem; }
+.notice-read .card h2:first-child { margin-block-start: 0; }
+.notice-read-choice { margin-block: .8rem; }
+.notice-read-tick { display: flex; align-items: center; gap: .6rem; min-block-size: 46px; cursor: pointer; }
+.notice-read-details { display: grid; grid-template-columns: max-content 1fr; gap: .2rem .8rem; margin-block: .4rem; }
+.notice-read-details dt { color: var(--muted, inherit); }
+.notice-read-details dd { margin: 0; overflow-wrap: anywhere; }
+.notice-read-actions { position: sticky; inset-block-end: 0; display: flex; flex-wrap: wrap; gap: .6rem; align-items: center;
+  padding-block: .7rem calc(.7rem + env(safe-area-inset-bottom, 0px)); padding-inline: .6rem; background: var(--bg, #fff);
+  border-block-start: 1px solid var(--border, rgba(128, 128, 128, .35)); }
+.notice-read-actions .notice-read-later-hint { flex: 1 1 100%; margin: 0; }
+.notice-read-actions .btn { flex: 0 1 auto; }
+@media (max-width: 480px) {
+  .notice-read-actions .btn { flex: 1 1 100%; }
+}
+
+/* ut-docs#7941: the shop's own logo above the name on the on-screen receipt. */
+.receipt-logo { display: block; max-width: 60%; max-height: 90px; margin-inline: auto; margin-block-end: 8px; object-fit: contain; }
+.receipt-logo--left { margin-inline: 0 auto; }
+.receipt-logo--right { margin-inline: auto 0; }
+/* Logo beside the shop name: "left" = logo left and name at the right edge,
+   "right" = logo right and name at the left edge (ut-docs#7941). */
+.receipt-brand { display: flex; align-items: center; justify-content: space-between; gap: .8rem; margin-block-end: 8px; }
+.receipt-brand--right { flex-direction: row-reverse; }
+.receipt-brand-logo { max-width: 35%; max-height: 64px; object-fit: contain; }
+.receipt-brand .receipt-store { margin: 0; }
+.receipt-brand--left .receipt-store { text-align: end; }
+.receipt-brand--right .receipt-store { text-align: start; }
+
+/* Receipt designer tick boxes: thumb-sized rows (ut-docs#7941, phone test). */
+#rd-form .field-checks label { display: flex; align-items: center; gap: .6rem; min-block-size: 2.75rem; }
+#rd-form .field-checks input[type="checkbox"] { inline-size: 1.4rem; block-size: 1.4rem; flex: none; }
+#rd-form .field-checks label.rd-logo-align { flex-direction: column; align-items: stretch; gap: .25rem; padding-block: .4rem; }
+#rd-form .field-checks label.rd-logo-align select { inline-size: 100%; }

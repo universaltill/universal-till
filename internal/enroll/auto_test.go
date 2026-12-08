@@ -16,7 +16,7 @@ import (
 )
 
 // ADR-0200 (ut-docs#6559): automatic registration. The notice text behind
-// NoticeVersion is the owner-approved checkin-notice-v2 id.
+// NoticeVersion is checkin-notice-v3 (ADR-0238).
 
 func setReleaseVersion(t *testing.T, v string) {
 	t.Helper()
@@ -431,10 +431,10 @@ func TestRegisterPayloadMatchesTheNotice(t *testing.T) {
 			t.Errorf("register payload key %q is not covered by notice %s: review the notice text and bump NoticeVersion", k, NoticeVersion)
 		}
 	}
-	for _, k := range []string{"store_name", "device_name"} {
-		if _, has := rs.bodys[0][k]; has {
-			t.Errorf("automatic registration sent %q (owner-approved: no shop or till name in the automatic POST)", k)
-		}
+	// ADR-0238 d1 (supersedes ADR-0200 s1): after checkin-notice-v3 the
+	// automatic register carries the shop name (and the till name when set).
+	if rs.bodys[0]["store_name"] != "Corner Shop" {
+		t.Errorf("automatic registration store_name = %v, want the shop name (ADR-0238)", rs.bodys[0]["store_name"])
 	}
 	if _, has := rs.bodys[0]["terms_version"]; has {
 		t.Error("automatic registration sent terms_version (ADR-0200: no terms acceptance on the auto path)")
@@ -536,6 +536,7 @@ func TestStopped_EnsureRegisteredRegistersNothing(t *testing.T) {
 	kv := newFakeKV()
 	initForTest(t, cfg, kv)
 	_ = kv.Set(t.Context(), StoreNameSettingsKey, "Cloud Cafe")
+	allowLazyRegister(t, kv, "")
 	_ = kv.Set(t.Context(), KeyStopped, "true")
 
 	EnsureRegistered(t.Context(), cfg, kv)
@@ -549,8 +550,9 @@ func TestStopped_EnsureRegisteredRegistersNothing(t *testing.T) {
 	}
 }
 
-// The lazy fallback is an automatic path: no shop name, no till name (owner
-// decision, ADR-0200).
+// The lazy fallback is an automatic path: before checkin-notice-v3 was shown
+// it sends no shop name and no till name (legal #7716 H1; the v3 case is in
+// register_names_7717_test.go).
 func TestEnsureRegistered_IsAnonymous(t *testing.T) {
 	rs := newRegisterServer(t, nil)
 	cfg := &config.Config{}
@@ -558,6 +560,8 @@ func TestEnsureRegistered_IsAnonymous(t *testing.T) {
 	kv := newFakeKV()
 	initForTest(t, cfg, kv)
 	_ = kv.Set(t.Context(), StoreNameSettingsKey, "Cloud Cafe")
+	// The guards need a reporting notice; v2 is the pre-v3 one, so no names.
+	allowLazyRegister(t, kv, NoticeVersionV2)
 	EnsureRegistered(t.Context(), cfg, kv)
 	if len(rs.bodys) != 1 {
 		t.Fatalf("register bodies = %d, want 1", len(rs.bodys))
@@ -671,5 +675,32 @@ func TestEnsureRegistered_RestoredMakesNoRegisterCall(t *testing.T) {
 	EnsureRegistered(ctx, cfg, kv)
 	if n := rs.hits.Load(); n != 1 {
 		t.Fatalf("control (not restored) made %d register calls, want 1 (test would pass falsely)", n)
+	}
+}
+
+// ut-docs#7740: a stop is pending until the cloud acknowledged this stamp.
+func TestStopReportPending(t *testing.T) {
+	ctx := t.Context()
+	cases := []struct {
+		name string
+		kv   map[string]string
+		want bool
+	}{
+		{"not stopped", map[string]string{}, false},
+		{"stopped no stamp no ack", map[string]string{KeyStopped: "true"}, true},
+		{"stopped stamp no ack", map[string]string{KeyStopped: "true", KeyStoppedAt: "stamp-a"}, true},
+		{"stopped stamp acked", map[string]string{KeyStopped: "true", KeyStoppedAt: "stamp-a", KeyLastStopAck: "acked:stamp-a"}, false},
+		{"legacy empty stamp acked", map[string]string{KeyStopped: "true", KeyLastStopAck: "acked:"}, false},
+		{"new stamp after ack", map[string]string{KeyStopped: "true", KeyStoppedAt: "stamp-b", KeyLastStopAck: "acked:stamp-a"}, true},
+		{"resumed keeps old ack", map[string]string{KeyStopped: "false", KeyLastStopAck: "acked:x"}, false},
+	}
+	for _, c := range cases {
+		kv := newFakeKV()
+		for k, v := range c.kv {
+			_ = kv.Set(ctx, k, v)
+		}
+		if got := StopReportPending(ctx, kv); got != c.want {
+			t.Errorf("%s: got %v want %v", c.name, got, c.want)
+		}
 	}
 }

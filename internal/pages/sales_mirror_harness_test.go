@@ -47,6 +47,8 @@ type mirrorShop struct {
 	client *http.Client
 	tills  map[string]*mirrorTill
 	feed   *salesMirrorServer
+	// pingMounted: registerSyncAPI is on M's mux (ut-docs#7598 tests).
+	pingMounted bool
 	// copyRequests counts every request to the sales-copy routes on M.
 	copyRequests atomic.Int64
 }

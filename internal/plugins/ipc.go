@@ -95,7 +95,7 @@ func (eb *EventBus) shouldWarnChannelFull(pluginID string) bool {
 	if eb.dropWarnedAt == nil {
 		eb.dropWarnedAt = make(map[string]time.Time)
 	}
-	now := time.Now()
+	now := eb.clock()
 	if last, ok := eb.dropWarnedAt[pluginID]; ok && now.Sub(last) < channelFullWarnInterval {
 		return false
 	}
@@ -261,6 +261,13 @@ type SaleLineItem struct {
 	// data; a plugin matches only the refs whose RefPlugin is its own.
 	Ref       string `json:"ref,omitempty"`
 	RefPlugin string `json:"ref_plugin,omitempty"`
+	// LineID / StaffID / StaffName (ut-docs#7941): the sale line's own id and
+	// who did it (id + name snapshot). Additive, omitted when empty. Shop
+	// data like the line's name: a plugin that logs work per staff member
+	// reads it here and needs no second source.
+	LineID    string `json:"line_id,omitempty"`
+	StaffID   string `json:"staff_id,omitempty"`
+	StaffName string `json:"staff_name,omitempty"`
 }
 
 // SalePayment is one tender applied to a sale (ERP contract).

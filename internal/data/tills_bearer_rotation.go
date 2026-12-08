@@ -32,11 +32,11 @@ func (r *TillsRepo) TillByBearerHashAt(ctx context.Context, bearerHash string, n
 	var t TillRow
 	var cur, prev, issued, prevExp sql.NullString
 	err := r.db.QueryRowContext(ctx, `
-SELECT t.id, t.name, t.enrolled_at, COALESCE(t.last_seen_at, ''), t.role, p.till_id IS NOT NULL,
+SELECT t.id, t.name, t.enrolled_at, COALESCE(t.last_seen_at, ''), t.role, p.till_id IS NOT NULL, COALESCE(t.device_id, ''),
   t.bearer_hash, t.bearer_prev_hash, t.bearer_issued_at, t.bearer_prev_expires_at
 FROM tills t LEFT JOIN till_tls_pinned p ON p.till_id = t.id
 WHERE t.bearer_hash = ? OR t.bearer_prev_hash = ?`, bearerHash, bearerHash).
-		Scan(&t.ID, &t.Name, &t.EnrolledAt, &t.LastSeenAt, &t.Role, &t.TLSPinned, &cur, &prev, &issued, &prevExp)
+		Scan(&t.ID, &t.Name, &t.EnrolledAt, &t.LastSeenAt, &t.Role, &t.TLSPinned, &t.DeviceID, &cur, &prev, &issued, &prevExp)
 	if err == sql.ErrNoRows {
 		return TillRow{}, false, nil
 	}

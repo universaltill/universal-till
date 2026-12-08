@@ -27,6 +27,9 @@ type ExactResolver interface {
 }
 
 type Service struct {
+	// addStaff is the staff member of the add in progress (ScanQtyStaff);
+	// set and cleared under mu, read only by scanQty.
+	addStaff LineStaff
 	// mu guards all mutable state below (ut-docs#449): a Service instance is
 	// shared by every request handler (one goroutine per request, net/http's
 	// normal model), so exported methods must serialize access themselves.
@@ -404,6 +407,15 @@ type BasketLine struct {
 	// wire.
 	PluginRef   string `json:"-"`
 	PluginRefBy string `json:"-"`
+	// StaffID / StaffName (ut-docs#7941, owner 2026-12-06): which staff
+	// member did (or sold) this line, picked on the sell screen when the
+	// shop or the item asks. A line field like any other: carried through
+	// hold/resume, stored on the sale line (id + name snapshot) and copied by
+	// a refund. NOT a till user (no PIN, no login). "" = nobody picked.
+	// Part of merge identity (mergeResolved): two lines of one item done by
+	// different staff stay two lines.
+	StaffID   string `json:"staffId,omitempty"`
+	StaffName string `json:"staffName,omitempty"`
 	// OrderType (ut-docs#1181, ADR-0073) is THIS line's consumption mode:
 	// "" (dine-in) or OrderTypeTakeaway, never OrderTypeMixed. Set from the
 	// Service's default when the line is added, changed per line by
@@ -774,6 +786,37 @@ func (s *Service) ScanQtyWithResult(code string, qty float64) (*Basket, bool, er
 	return s.basketCopyLocked(), found, nil
 }
 
+// LineStaff is the staff member picked for a line being added (ut-docs#7941).
+// The zero value means nobody.
+type LineStaff struct{ ID, Name string }
+
+// ScanQtyStaff is ScanQtyWithResult for a line done by a picked staff member:
+// the new line carries the staff, and only merges into a line with the same
+// one.
+func (s *Service) ScanQtyStaff(code string, qty float64, st LineStaff) (*Basket, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.addStaff = st
+	defer func() { s.addStaff = LineStaff{} }()
+	_, found := s.scanQty(code, qty)
+	return s.basketCopyLocked(), found, nil
+}
+
+// SetLineStaff changes (or, with an empty id, clears) the staff on the line
+// with this key. false = no such line.
+func (s *Service) SetLineStaff(key string, st LineStaff) (*Basket, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.lines {
+		if s.lines[i].LineKey == key {
+			s.lines[i].StaffID, s.lines[i].StaffName = st.ID, st.Name
+			s.recomputeTotals()
+			return s.basketCopyLocked(), true
+		}
+	}
+	return s.basketCopyLocked(), false
+}
+
 // SetItemImage points every open-sale line (and cached scan) of itemID at
 // imageURL — "" clears it — so a photo added, replaced or removed in the
 // item editor mid-sale shows on that sale's basket row without a re-ring
@@ -824,6 +867,7 @@ func (s *Service) scanQty(code string, qty float64) (*Basket, bool) {
 				cached.Qty = qty
 			}
 			cached.OrderType = s.orderType
+			cached.StaffID, cached.StaffName = s.addStaff.ID, s.addStaff.Name
 			s.mergeResolved(cached)
 			return &s.basket, true
 		}
@@ -846,7 +890,11 @@ func (s *Service) scanQty(code string, qty float64) (*Basket, bool) {
 		// ADR-0073: a new line inherits the current default mode. Stamped
 		// BEFORE merge so same-mode rescans merge and cross-mode ones don't.
 		resolved.OrderType = s.orderType
-		s.mergeResolved(resolved)
+		// The scan cache keeps the line WITHOUT staff: the staff belongs to
+		// this add, never to the next scan of the same code.
+		withStaff := resolved
+		withStaff.StaffID, withStaff.StaffName = s.addStaff.ID, s.addStaff.Name
+		s.mergeResolved(withStaff)
 		s.cacheScan(code, resolved)
 		return &s.basket, true
 	}
@@ -856,7 +904,7 @@ func (s *Service) scanQty(code string, qty float64) (*Basket, bool) {
 		// code already in the basket. Never bump a NoMerge (price-embedded)
 		// line this way: its Qty is fixed at 1 for one specific label, and
 		// qty+1 would double an absolute price (ADR-0059 §3).
-		if idx := s.findLineIndexForMode(code, s.orderType); idx >= 0 && !s.lines[idx].NoMerge && s.lines[idx].GiftVoucher == nil {
+		if idx := s.findLineIndexForMode(code, s.orderType); idx >= 0 && !s.lines[idx].NoMerge && s.lines[idx].GiftVoucher == nil && s.lines[idx].StaffID == s.addStaff.ID {
 			s.lines[idx].Qty += qty
 			s.recomputeTotals()
 			return &s.basket, true
@@ -910,6 +958,13 @@ func (s *Service) ScanRefLine(code string, qty float64, pluginID, ref string) (*
 // persistence snapshot. base must already be resolved (via PriceResolver or
 // equivalent catalog lookup) with its plain, pre-modifier PriceCents.
 func (s *Service) AddLineWithModifiers(base BasketLine, qty float64, mods []data.SelectedModifier) *Basket {
+	return s.AddLineWithModifiersStaff(base, qty, mods, LineStaff{})
+}
+
+// AddLineWithModifiersStaff is AddLineWithModifiers for a line done by a
+// picked staff member (ut-docs#7941): the new line carries the staff and only
+// merges into a line with the same one. The zero LineStaff means nobody.
+func (s *Service) AddLineWithModifiersStaff(base BasketLine, qty float64, mods []data.SelectedModifier, st LineStaff) *Basket {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if base.IsGiftVoucherItem() {
@@ -937,6 +992,7 @@ func (s *Service) AddLineWithModifiers(base BasketLine, qty float64, mods []data
 		line.PriceCents = line.PriceCents.Add(money.FromMinor(m.PriceDeltaMinor))
 	}
 	line.OrderType = s.orderType // ADR-0073: inherit the default, same as scanQty
+	line.StaffID, line.StaffName = st.ID, st.Name
 	s.mergeResolved(line)
 	return s.basketCopyLocked()
 }
@@ -1028,6 +1084,11 @@ func (s *Service) mergeResolved(line BasketLine) {
 			// consumption mode is TWO lines -- merging would collapse one
 			// VAT context into the other (a real money/tax bug), silently
 			// and depending on scan order.
+			continue
+		}
+		if s.lines[i].StaffID != line.StaffID {
+			// ut-docs#7941: the same item done by a different staff member
+			// (or by none) is its own line, so each line names one person.
 			continue
 		}
 		if s.lines[i].NoMerge {

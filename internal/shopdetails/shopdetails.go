@@ -1,0 +1,292 @@
+// Package shopdetails holds the shop's optional contact details (tier 2 of
+// ADR-0238, ut-docs#7720): the settings keys, the validation the cloud
+// mirrors (ut-cloud claims.NormalizeShopProfile bounds plus the till's
+// bidi/invisible-character refusal) and the shop_details block of the
+// check-in. Pure: no database, no network. Settings are read through a
+// getter and written by the caller through SettingsRepo.
+package shopdetails
+
+import (
+	"errors"
+	"net/mail"
+	"net/url"
+	"strings"
+	"unicode"
+
+	"github.com/universaltill/universal-till/internal/config"
+)
+
+// NoticeVersion is the tier-2 notice text shown beside the share tick
+// (legal-reviews/2026-12-02-shop-names-location-contact-7716.md s.6a). A
+// material change of the text bumps it; the sharing record stores it.
+const NoticeVersion = "shop-details-notice-v1"
+
+// Sharing states stored under KeySharing. "" means never decided (the tick is
+// shown ticked, nothing is sent).
+const (
+	SharingOn  = "on"
+	SharingOff = "off"
+)
+
+// Settings keys. All are shop-wide ("store." and "shop." families,
+// data.ShopWideSettingPrefixes): a joined till writes them through to its
+// main till, and only the main till reports them.
+const (
+	// KeyCity is the shop's town or city: tier 1, sent by every till.
+	KeyCity = "store.city"
+
+	KeyStreet      = "shop.details.street"
+	KeyNumber      = "shop.details.number"
+	KeyPostcode    = "shop.details.postcode"
+	KeyContactName = "shop.details.contact_name"
+	KeyPhone       = "shop.details.phone"
+	KeyEmail       = "shop.details.email"
+	KeyWebsite     = "shop.details.website"
+
+	// KeySharing is SharingOn, SharingOff or "".
+	KeySharing = "shop.details.sharing"
+	// KeyNoticeVersion is the notice text the sharing decision was made under.
+	KeyNoticeVersion = "shop.details.notice_version"
+	// KeyChangedAt (RFC 3339, the till's clock) is when sharing last changed.
+	KeyChangedAt = "shop.details.changed_at"
+	// KeyWithdrawPending is "true" from an untick until the cloud acked a
+	// check-in that carried the withdrawal (a 2xx or 402 answer).
+	KeyWithdrawPending = "shop.details.withdraw_pending"
+	// KeyReminderDismissedAt is set once the one reminder banner was
+	// dismissed; it never comes back.
+	KeyReminderDismissedAt = "shop.details.reminder_dismissed_at"
+)
+
+// Fields are the tier-2 wire keys, in display order.
+var Fields = []string{"street", "number", "postcode", "contact_name", "phone", "email", "website"}
+
+// SettingKey is the settings key of one wire field.
+func SettingKey(field string) string { return "shop.details." + field }
+
+// Bounds, the same as ut-cloud's ShopProfile validation.
+const (
+	MaxAddressRunes     = 200
+	MaxContactNameRunes = config.MaxStoreNameRunes // 80, the place-name rule
+	MaxPhoneLen         = 32
+	MaxEmailLen         = 254
+	MaxWebsiteLen       = 2048
+)
+
+// Why a value is refused (errors.Is).
+var (
+	ErrTooLong    = errors.New("too long")
+	ErrCharacters = errors.New("hidden formatting or control characters")
+	ErrPhone      = errors.New("not a phone number")
+	ErrEmail      = errors.New("not an email address")
+	ErrWebsite    = errors.New("not a web address")
+)
+
+// Details are the seven tier-2 values.
+type Details struct {
+	Street, Number, Postcode, ContactName, Phone, Email, Website string
+}
+
+func (d *Details) ptr(field string) *string {
+	switch field {
+	case "street":
+		return &d.Street
+	case "number":
+		return &d.Number
+	case "postcode":
+		return &d.Postcode
+	case "contact_name":
+		return &d.ContactName
+	case "phone":
+		return &d.Phone
+	case "email":
+		return &d.Email
+	case "website":
+		return &d.Website
+	}
+	return nil
+}
+
+// Set stores v under the wire field name; false for an unknown field.
+func (d *Details) Set(field, v string) bool {
+	p := d.ptr(field)
+	if p == nil {
+		return false
+	}
+	*p = v
+	return true
+}
+
+// Get reads one wire field ("" for an unknown one).
+func (d Details) Get(field string) string {
+	if p := d.ptr(field); p != nil {
+		return *p
+	}
+	return ""
+}
+
+// Empty reports whether every field is blank.
+func (d Details) Empty() bool {
+	for _, f := range Fields {
+		if strings.TrimSpace(d.Get(f)) != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// Filled lists the names of the non-blank fields, in Fields order (audit
+// payloads carry names, never values).
+func (d Details) Filled() []string {
+	out := []string{}
+	for _, f := range Fields {
+		if strings.TrimSpace(d.Get(f)) != "" {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// WithdrawPending is true while a withdrawal of the shared details waits for
+// the cloud's acknowledgement (KeyWithdrawPending).
+func WithdrawPending(get func(string) string) bool {
+	return strings.TrimSpace(get(KeyWithdrawPending)) == "true"
+}
+
+// Load reads the stored details through get.
+func Load(get func(string) string) Details {
+	var d Details
+	for _, f := range Fields {
+		d.Set(f, get(SettingKey(f)))
+	}
+	return d
+}
+
+// Normalize validates d and returns its stored form (every value trimmed, a
+// website without a scheme given https://). On a refusal it returns the wire
+// name of the first bad field, in Fields order, and an error wrapping one of
+// ErrTooLong, ErrCharacters, ErrPhone, ErrEmail or ErrWebsite. A blank field
+// is always fine.
+func Normalize(d Details) (Details, string, error) {
+	var out Details
+	for _, f := range Fields {
+		v, err := normalizeField(f, d.Get(f))
+		if err != nil {
+			return Details{}, f, err
+		}
+		out.Set(f, v)
+	}
+	return out, "", nil
+}
+
+func normalizeField(field, v string) (string, error) {
+	if strings.TrimSpace(v) == "" {
+		return "", nil
+	}
+	max := MaxAddressRunes
+	switch field {
+	case "contact_name":
+		max = MaxContactNameRunes
+	case "phone":
+		max = MaxPhoneLen
+	case "email":
+		max = MaxEmailLen
+	case "website":
+		max = MaxWebsiteLen
+	}
+	s, err := config.NormalizeLine(v, max)
+	switch {
+	case errors.Is(err, config.ErrStoreNameTooLong):
+		return "", ErrTooLong
+	case err != nil:
+		return "", ErrCharacters
+	}
+	switch field {
+	case "phone":
+		if len(s) > MaxPhoneLen || !validPhone(s) {
+			return "", ErrPhone
+		}
+	case "email":
+		if len(s) > MaxEmailLen {
+			return "", ErrTooLong
+		}
+		addr, err := mail.ParseAddress(s)
+		if err != nil || addr.Name != "" || addr.Address != s {
+			return "", ErrEmail
+		}
+	case "website":
+		if !strings.Contains(s, "://") {
+			s = "https://" + s
+		}
+		if len(s) > MaxWebsiteLen {
+			return "", ErrTooLong
+		}
+		u, err := url.Parse(s)
+		if err != nil || (!strings.EqualFold(u.Scheme, "http") && !strings.EqualFold(u.Scheme, "https")) ||
+			u.Host == "" || u.User != nil || u.Opaque != "" {
+			return "", ErrWebsite
+		}
+	}
+	return s, nil
+}
+
+// validPhone: digits, spaces and + ( ) - . only, with at least one digit
+// (ut-cloud's validProfilePhone).
+func validPhone(s string) bool {
+	return strings.ContainsFunc(s, unicode.IsDigit) && !strings.ContainsFunc(s, func(r rune) bool {
+		return (r < '0' || r > '9') && !strings.ContainsRune("+()-. ", r)
+	})
+}
+
+// Report builds the check-in's shop_details block from the stored settings
+// (architect §2.4, wire contract till-shop-details-v1):
+//   - sharing on and at least one valid filled field:
+//     {"sharing":"on","notice_version":..,"values":{field: value}};
+//   - sharing off while a withdrawal is pending: {"sharing":"off",
+//     "notice_version":..} and withdraw=true;
+//   - anything else: nil (the key is omitted).
+//
+// A stored value that no longer validates is left out, never sent.
+func Report(get func(string) string) (block map[string]any, withdraw bool) {
+	nv := strings.TrimSpace(get(KeyNoticeVersion))
+	if nv == "" {
+		nv = NoticeVersion
+	}
+	switch strings.TrimSpace(get(KeySharing)) {
+	case SharingOn:
+		values := map[string]string{}
+		for _, f := range Fields {
+			if v, err := normalizeField(f, get(SettingKey(f))); err == nil && v != "" {
+				values[f] = v
+			}
+		}
+		if len(values) == 0 {
+			return nil, false
+		}
+		return map[string]any{"sharing": SharingOn, "notice_version": nv, "values": values}, false
+	case SharingOff:
+		if strings.TrimSpace(get(KeyWithdrawPending)) == "true" {
+			return map[string]any{"sharing": SharingOff, "notice_version": nv}, true
+		}
+	}
+	return nil, false
+}
+
+// StripValues is the stop switch's rule (ADR-0238 d5): no tier-2 value
+// leaves the till, but a pending withdrawal still does. nil when nothing is
+// left to send.
+func StripValues(block map[string]any) map[string]any {
+	if block == nil || block["sharing"] != SharingOff {
+		return nil
+	}
+	out := map[string]any{"sharing": SharingOff}
+	if nv, ok := block["notice_version"]; ok {
+		out["notice_version"] = nv
+	}
+	return out
+}
+
+// IsWithdrawal reports whether a device-report value is a withdrawal block.
+func IsWithdrawal(v any) bool {
+	m, ok := v.(map[string]any)
+	return ok && m["sharing"] == SharingOff
+}

@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+
+	"github.com/universaltill/universal-till/internal/buildinfo"
 )
 
 // The AI-agent settings catalogue (ADR-0153 Decision 3 and Decision 1,
@@ -90,12 +92,23 @@ type AgentSetting struct {
 	// A short English reason for the maintainers; my. shows its own wording
 	// ("set on the till"). Never set on a remote-writable entry.
 	NotRestorableReason string
+	// NeedsAccountLinkOut marks a setting whose Settings card is hidden on
+	// the store channels (account link-out is not allowed there, ADR-0194):
+	// the assistant's describe tool omits it on those channels
+	// (AvailableOnChannel). The registry itself stays channel-independent.
+	NeedsAccountLinkOut bool
+}
+
+// AvailableOnChannel reports whether the Settings screen shows this setting
+// on ch; same predicate as the screen's own card gate (ut-docs#7481).
+func (s AgentSetting) AvailableOnChannel(ch buildinfo.InstallChannel) bool {
+	return !s.NeedsAccountLinkOut || ch.AccountLinkOutAllowed()
 }
 
 // AgentSettings is the catalogue, in Settings-screen order. It is also the
 // typed registry (settings_registry.go): add a key here, with a tier, or it
 // does not exist for any remote caller.
-var AgentSettings = []AgentSetting{
+var AgentSettings = withNoticeRead([]AgentSetting{
 	{Key: KeyAllowNegativeInventory, Region: "settings-stock-tracking",
 		LabelKey: "settings.stock_tracking.label", HintKey: "settings.stock_tracking.hint",
 		Kind: AgentSettingBool, ReadValue: true, Writable: true,
@@ -121,6 +134,13 @@ var AgentSettings = []AgentSetting{
 		LabelKey: "settings.registration.send_usage_facts", HintKey: "settings.registration.stop_help",
 		Kind: AgentSettingBool, On: "true", Off: "false",
 		Type: SettingTypeBool, Tier: SettingTierSensitive}, // cloud usage facts: a destination decision, shop-wide (ADR-0200 decision 6)
+	{Key: "registration.stopped_at", Region: "settings-privacy",
+		LabelKey: "settings.registration.send_usage_facts", Kind: AgentSettingText,
+		Type: SettingTypeText, Tier: SettingTierNever}, // stamp written with registration.stopped: delivery bookkeeping, not a choice (ut-docs#7740)
+	{Key: LocationsAddressEnabledKey, Region: "settings-stock-tracking",
+		LabelKey: "settings.locations_address.label", HintKey: "settings.locations_address.hint",
+		Kind: AgentSettingBool, On: "true", Off: "false",
+		Type: SettingTypeBool, Tier: SettingTierNever}, // shop-wide display switch for the stock-location address (ut-docs#7469, #7639); not remote-writable until a validation rule exists
 	{Key: "update.auto_enabled", Region: "settings-update",
 		LabelKey: "settings.update.auto_enable", Kind: AgentSettingBool, On: "true", Off: "false", // no value: unset means ON on a main till, which only the screen's own reader knows
 		Type: SettingTypeBool, Tier: SettingTierSensitive}, // changes what code the till runs
@@ -153,6 +173,12 @@ var AgentSettings = []AgentSetting{
 		LabelKey: "settings.sell_screen.browsing_mode_label", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeEnum, Tier: SettingTierNormal, RemoteWritable: true, Default: "category_tabs",
 		Options: []string{"category_tabs", "all_filter_chips", "strip_overflow"}},
+	// ut-docs#7941: ask which staff member did an item when it is added.
+	// Owned by Settings > Staff; registered so a shop template can seed it.
+	{Key: KeyAskStaff, Region: "settings-sell-screen",
+		LabelKey: "staffroster.ask.title", HintKey: "staffroster.ask.help", Kind: AgentSettingBool,
+		On: "true", Off: "false", Default: "false",
+		Type: SettingTypeBool, Tier: SettingTierNormal}, // a local shop decision, not remote-writable
 	{Key: ReportRetentionModeKey, Region: "settings-retention",
 		LabelKey: "settings.retention.title", HintKey: "settings.retention.help", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeEnum, Tier: SettingTierSensitive, NotRestorableReason: "shortening it deletes records"}, // shortening it deletes records (ut-docs#3390)
@@ -165,7 +191,7 @@ var AgentSettings = []AgentSetting{
 	// means an extra cloud request, so sensitive and a human click only.
 	{Key: "notices.enabled", Region: "settings-notices",
 		LabelKey: "settings.notices.enable", HintKey: "settings.notices.help", Kind: AgentSettingBool, On: "true", Off: "false",
-		Type: SettingTypeBool, Tier: SettingTierSensitive},
+		Type: SettingTypeBool, Tier: SettingTierSensitive, NeedsAccountLinkOut: true},
 	// ut-docs#2758 (ADR-0115 §3 amendment): off by default. On, the main till
 	// nudges linked tills after a user, PIN or role change and an additional
 	// till signs a changed user out on the pull. A security behaviour: a
@@ -200,6 +226,32 @@ var AgentSettings = []AgentSetting{
 	{Key: "store.name", Region: "settings-store-name",
 		LabelKey: "settings.store_name.title", HintKey: "settings.store_name.help", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeText, Tier: SettingTierNormal},
+	// ADR-0238 (ut-docs#7717, #7720): Settings > Shop details. The town or
+	// city is tier 1 (sent with the shop name). The sharing decision and its
+	// bookkeeping are tier never: an opt-out is a manager's click on a page
+	// that shows the notice, never an agent's or the cloud's write. The seven
+	// contact fields are written as one set with that decision
+	// (shop_details.go) and are not registry keys.
+	// No ReadValue: the city rides the check-in as its own notice-gated
+	// `city` key (ADR-0238 d4), never in till_settings.
+	{Key: "store.city", Region: "settings-shop-details",
+		LabelKey: "setup.country.city_label", HintKey: "settings.shop_details.help", Kind: AgentSettingText,
+		Type: SettingTypeText, Tier: SettingTierNormal},
+	{Key: "shop.details.sharing", Region: "settings-shop-details",
+		LabelKey: "setup.details.share_label", HintKey: "setup.details.share_notice", Kind: AgentSettingText,
+		Type: SettingTypeEnum, Tier: SettingTierNever, Options: []string{"on", "off"}},
+	{Key: "shop.details.notice_version", Region: "settings-shop-details",
+		LabelKey: "setup.details.share_label", Kind: AgentSettingText,
+		Type: SettingTypeText, Tier: SettingTierNever},
+	{Key: "shop.details.changed_at", Region: "settings-shop-details",
+		LabelKey: "setup.details.share_label", Kind: AgentSettingText,
+		Type: SettingTypeText, Tier: SettingTierNever},
+	{Key: "shop.details.withdraw_pending", Region: "settings-shop-details",
+		LabelKey: "setup.details.share_label", Kind: AgentSettingText,
+		Type: SettingTypeText, Tier: SettingTierNever},
+	{Key: "shop.details.reminder_dismissed_at", Region: "settings-shop-details",
+		LabelKey: "shop_details_notice.title", Kind: AgentSettingText,
+		Type: SettingTypeText, Tier: SettingTierNever},
 	{Key: "store.currency", Region: "settings-currency",
 		LabelKey: "settings.currency.title", HintKey: "settings.currency.help", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeText, Tier: SettingTierSensitive, NotRestorableReason: "changes the meaning of every price and report"}, // changes the meaning of every price (ut-docs#3390)
@@ -236,7 +288,7 @@ var AgentSettings = []AgentSetting{
 	{Key: "receipt.footer", Region: "receipt-designer", Page: "/receipt-designer",
 		LabelKey: "designer.receipt.footer", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeText, Tier: SettingTierSensitive, RemoteWritable: true},
-}
+})
 
 // AssistantVisible reports whether an assistant (the on-till agent or the
 // connector) may be shown or told about this entry's value at all: tier
@@ -333,7 +385,11 @@ func runSettingsDescribe(ctx context.Context, db *sql.DB, _ map[string]int) (any
 		tr = *f
 	}
 	rows := make([]AgentSettingViewRow, 0, len(AgentSettings))
+	ch := buildinfo.CurrentChannel()
 	for _, s := range AgentSettings {
+		if !s.AvailableOnChannel(ch) {
+			continue
+		}
 		link := "/settings#" + s.Region
 		if s.Page != "" {
 			link = s.Page

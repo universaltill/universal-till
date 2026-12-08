@@ -326,7 +326,7 @@ func TestLinkChip_EmptyOnAMainTill(t *testing.T) {
 
 func getRoster(t *testing.T, mux *http.ServeMux, role string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := auth.WithUser(httptest.NewRequest(http.MethodGet, "/ui/tills/roster", nil), auth.User{ID: "u1", Role: role})
+	req := auth.WithUser(httptest.NewRequest(http.MethodGet, "/ui/tills/section/others", nil), auth.User{ID: "u1", Role: role})
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	return rec
@@ -336,7 +336,6 @@ func getRoster(t *testing.T, mux *http.ServeMux, role string) *httptest.Response
 // version against the main till's, update state, queue, TLS pin.
 func TestTillsRoster_ShowsEachPeerLive(t *testing.T) {
 	f := newSyncLinkFixture(t)
-	registerTillsRoster(f.mux, f.dp)
 	linkedID := f.enrol(t, "Counter", "token-abc")
 	f.enrol(t, "Back room", "token-def")
 

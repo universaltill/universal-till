@@ -115,3 +115,23 @@ for (const type of TYPES) {
     assertClean();
   });
 }
+
+// ut-docs#7429 AC26 (architect 3.10): the undo banner after a type change has
+// no endless animation when the operator has NOT asked for reduced motion
+// (the fixture forces `reduce`, so opt back in here), and it can be captured.
+test('undo banner has no endless animation without reduced motion', async ({ page, request }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await setType(request, 'cafe');
+  await setType(request, 'retail');
+  await page.goto('/settings');
+  const banner = page.locator('#shop-type-undo');
+  await expect(banner).toBeVisible({ timeout: 2000 });
+  const endless = await page.evaluate(() =>
+    document.getAnimations().filter((a) => {
+      const t = (a.effect as KeyframeEffect | null)?.target as Element | null;
+      if (!t || !t.closest('#shop-type-undo, #shop-type-panel')) return false;
+      return a.effect!.getComputedTiming().iterations === Infinity;
+    }).map((a) => (a as CSSAnimation).animationName || 'animation'));
+  expect(endless, 'endless animations on the undo banner / shop type panel').toEqual([]);
+  await banner.screenshot({ path: test.info().outputPath('undo-banner-motion.png') });
+});

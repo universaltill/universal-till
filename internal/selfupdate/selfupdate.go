@@ -23,7 +23,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -34,7 +33,6 @@ import (
 
 	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/logging"
-	"github.com/universaltill/universal-till/internal/netaccess"
 	"github.com/universaltill/universal-till/internal/releasesig"
 	"github.com/universaltill/universal-till/internal/releasesource"
 	"github.com/universaltill/universal-till/internal/updates"
@@ -86,11 +84,6 @@ var (
 // parent (ut-docs#1616). No-op by default: a caller with nothing to clean up
 // (e.g. every test in this package) never needs to set it.
 var beforeRestart = func(context.Context) {}
-
-// outboundClient replaces http.DefaultClient (same zero timeout, same
-// default transport) so the public demo till refuses these requests
-// (ADR-0113 §1.6, ut-docs#2795).
-var outboundClient = netaccess.NewClient(0)
 
 // SetBeforeRestart registers the hook above. Call once at startup — from
 // internal/app.Run, the only place that holds the plugin Supervisor —
@@ -399,7 +392,47 @@ func applyVersion(ctx context.Context, version string, idle func() bool) error {
 		return ErrApplyInProgress
 	}
 	defer applyMu.Unlock()
+	progressBegin()
+	return runApplyLocked(ctx, version, idle)
+}
 
+// applyLockedFn is a test seam (nil-free in production) for applyLocked.
+var applyLockedFn = applyLocked
+
+// runApplyLocked runs the apply and always ends the progress record, also on
+// a panic (recorded as a generic failure, then re-raised unchanged).
+func runApplyLocked(ctx context.Context, version string, idle func() bool) (err error) {
+	done := false
+	defer func() {
+		if !done {
+			progressEnd(errors.New("update failed unexpectedly"))
+			return
+		}
+		progressEnd(err)
+	}()
+	err = applyLockedFn(ctx, version, idle)
+	done = true
+	return err
+}
+
+// PrepareApply is the manual caller's two-step Apply (ut-docs#7799): it
+// refuses at once with ErrApplyInProgress, else takes the apply lock and
+// resets the progress record before returning, so the first status poll
+// sees "checking", not an old failure. run performs the apply and releases
+// the lock; call it exactly once.
+func PrepareApply(ctx context.Context) (run func() error, err error) {
+	if windowsHandover.Load() || !applyMu.TryLock() {
+		return nil, ErrApplyInProgress
+	}
+	progressBegin()
+	return func() error {
+		defer applyMu.Unlock()
+		return runApplyLocked(ctx, "", nil)
+	}, nil
+}
+
+// applyLocked is the apply proper; the caller holds applyMu.
+func applyLocked(ctx context.Context, version string, idle func() bool) error {
 	log := logging.L()
 	if !Supported() {
 		return ErrUnsupported
@@ -465,27 +498,26 @@ func applyVersion(ctx context.Context, version string, idle func() bool) error {
 	}
 	defer os.RemoveAll(tmp)
 
-	archivePath := filepath.Join(tmp, archiveName)
-	if err := download(ctx, archiveURL, archivePath); err != nil {
-		return fmt.Errorf("download: %w", err)
-	}
+	// The expected hash comes from the verified checksums: look it up before
+	// the download, so a missing entry fails closed without any transfer.
 	want, err := checksums.lookup(archiveName)
 	if err != nil {
 		return err
 	}
-	if err := verifySHA256(archivePath, want); err != nil {
-		return err
+	archivePath := filepath.Join(tmp, archiveName)
+	if err := downloadVerified(ctx, archiveURL, archivePath, want); err != nil {
+		return wrapDownload("download", err)
 	}
 
 	// Extract to a staging dir (contains the new binary + web/).
 	stage := filepath.Join(tmp, "stage")
 	if err := extractTarGz(archivePath, stage); err != nil {
-		return fmt.Errorf("extract: %w", err)
+		return installErr(fmt.Errorf("extract: %w", err))
 	}
 	newBin := filepath.Join(stage, filepath.Base(exe))
 	newWeb := filepath.Join(stage, "web")
 	if _, err := os.Stat(newBin); err != nil {
-		return fmt.Errorf("update archive missing %s", filepath.Base(exe))
+		return installErr(fmt.Errorf("update archive missing %s", filepath.Base(exe)))
 	}
 
 	// An unattended caller (ApplyVersionWhenIdle) waits here, verified and
@@ -501,11 +533,11 @@ func applyVersion(ctx context.Context, version string, idle func() bool) error {
 	bak := exe + ".bak"
 	_ = os.Remove(bak)
 	if err := os.Rename(exe, bak); err != nil {
-		return fmt.Errorf("back up current binary: %w", err)
+		return installErr(fmt.Errorf("back up current binary: %w", err))
 	}
 	if err := moveFile(newBin, exe); err != nil {
 		_ = os.Rename(bak, exe) // rollback
-		return fmt.Errorf("install new binary: %w", err)
+		return installErr(fmt.Errorf("install new binary: %w", err))
 	}
 	_ = os.Chmod(exe, 0o755)
 
@@ -525,7 +557,7 @@ func applyVersion(ctx context.Context, version string, idle func() bool) error {
 			_ = os.Rename(webBak, curWeb)
 			_ = os.Remove(exe)
 			_ = os.Rename(bak, exe)
-			return fmt.Errorf("install new web assets: %w", err)
+			return installErr(fmt.Errorf("install new web assets: %w", err))
 		}
 	}
 
@@ -539,7 +571,7 @@ func applyVersion(ctx context.Context, version string, idle func() bool) error {
 		}
 		msg := cannotStartMsg(version, buildinfo.Version, serr)
 		log.WarnProblemf(ProblemKeyUpdateFailed, "%s", msg)
-		return fmt.Errorf("update v%s could not start on this till; kept version v%s: %w", version, buildinfo.Version, serr)
+		return installErr(fmt.Errorf("update v%s could not start on this till; kept version v%s: %w", version, buildinfo.Version, serr))
 	}
 
 	// Record what was swapped in, so the new image can confirm it is running
@@ -585,20 +617,18 @@ func fetchRelease(ctx context.Context, version string) (*ghRelease, error) {
 	if version != "" {
 		url = src.TagURL(version)
 	}
-	reqCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	req, _ := http.NewRequestWithContext(reqCtx, http.MethodGet, url, nil)
-	req.Header.Set("Accept", "application/vnd.github+json")
-	resp, err := outboundClient.Do(req)
+	body, err := fetchSmall(ctx, StepRelease, url, "application/vnd.github+json", 1<<20)
 	if err != nil {
+		// Keep the text followErrorCode classifies by ("releases API" prefix).
+		var se *StepError
+		var hs *httpStatusError
+		if errors.As(err, &se) && errors.As(se.Err, &hs) {
+			se.Err = fmt.Errorf("releases API: HTTP %d", hs.code)
+		}
 		return nil, err
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("releases API: HTTP %d", resp.StatusCode)
-	}
 	var rel ghRelease
-	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
+	if err := json.Unmarshal(body, &rel); err != nil {
 		return nil, err
 	}
 	// On "latest", never move to an older release (a rolled-back or
@@ -629,27 +659,6 @@ func fetchRelease(ctx context.Context, version string) (*ghRelease, error) {
 	return &rel, nil
 }
 
-func download(ctx context.Context, url, dst string) error {
-	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-	defer cancel()
-	req, _ := http.NewRequestWithContext(reqCtx, http.MethodGet, url, nil)
-	resp, err := outboundClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("HTTP %d", resp.StatusCode)
-	}
-	f, err := os.Create(dst)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	_, err = io.Copy(f, resp.Body)
-	return err
-}
-
 func verifySHA256(path, want string) error {
 	f, err := os.Open(path)
 	if err != nil {
@@ -662,9 +671,17 @@ func verifySHA256(path, want string) error {
 	}
 	got := hex.EncodeToString(h.Sum(nil))
 	if got != want {
-		return fmt.Errorf("checksum mismatch: got %s want %s", got, want)
+		return &checksumMismatchError{got: got, want: want}
 	}
 	return nil
+}
+
+// checksumMismatchError is a finished file whose SHA-256 is not the one the
+// signed checksums.txt lists.
+type checksumMismatchError struct{ got, want string }
+
+func (e *checksumMismatchError) Error() string {
+	return fmt.Sprintf("checksum mismatch: got %s want %s", e.got, e.want)
 }
 
 // extractLimit caps how many bytes a single archive entry may extract to

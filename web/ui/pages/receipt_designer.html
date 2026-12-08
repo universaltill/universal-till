@@ -1,7 +1,7 @@
 {{ define "content" }}
 <div class="page-head">
   <h1>{{ T "designer.receipt.title" }}</h1>
-  <a class="btn secondary" href="/settings"><span class="back-arrow" aria-hidden="true">←</span> {{ T "settings.title" }}</a>
+  <a class="btn secondary" href="/settings#cat-receipts"><span class="back-arrow" aria-hidden="true">←</span> {{ T "settings.cat.receipts.label" }}</a>
 </div>
 
 <div class="catalog-layout">
@@ -20,9 +20,17 @@
       <small id="rd-slip-text-hint" class="muted rd-hint">{{ .SlipTextHint }}</small>
       <div class="field-checks">
         <label><input type="checkbox" name="show_sku" {{ if .D.ShowSKU }}checked{{ end }}> {{ T "designer.receipt.show_sku" }}</label>
+        <label><input type="checkbox" name="show_staff" {{ if .D.ShowStaff }}checked{{ end }}> {{ T "designer.receipt.show_staff" }}</label>
         <label><input type="checkbox" name="show_tax" {{ if .D.ShowTax }}checked{{ end }}> {{ T "designer.receipt.show_tax" }}</label>
+        <label><input type="checkbox" name="show_vat" {{ if .D.ShowVAT }}checked{{ end }}> {{ T "designer.receipt.show_vat" }}</label>
         <label><input type="checkbox" name="show_barcode" {{ if .D.ShowBarcode }}checked{{ end }}> {{ T "designer.receipt.show_barcode" }}</label>
         <label><input type="checkbox" name="show_logo" {{ if .D.ShowLogo }}checked{{ end }}> {{ T "designer.receipt.show_logo" }}</label>
+        <label class="rd-logo-align">{{ T "designer.receipt.logo_align" }}
+          <select name="logo_align" id="rd-logo-align">
+            <option value="left"{{ if eq .D.LogoAlign "left" }} selected{{ end }}>{{ T "designer.receipt.logo_left" }}</option>
+            <option value="center"{{ if eq .D.LogoAlign "center" }} selected{{ end }}>{{ T "designer.receipt.logo_center" }}</option>
+            <option value="right"{{ if eq .D.LogoAlign "right" }} selected{{ end }}>{{ T "designer.receipt.logo_right" }}</option>
+          </select></label>
         <label><input type="checkbox" name="show_tracking_qr" {{ if .D.ShowTrackingQR }}checked{{ end }}{{ if not .TrackingAvailable }} disabled aria-describedby="rd-tracking-note"{{ end }}> {{ T "designer.receipt.show_tracking_qr" }}</label>
         {{ if not .TrackingAvailable }}<small id="rd-tracking-note" class="muted">{{ T "designer.receipt.tracking_qr_needs_cloud" }}</small>{{ end }}
       </div>
@@ -45,6 +53,49 @@
       {{ if .HasLogo }}<button class="btn secondary" type="submit" name="remove" value="1">{{ T "designer.receipt.logo_remove" }}</button>{{ end }}
       <span id="logo-msg" aria-live="polite"></span>
     </form>
+    <script>
+    // ut-docs#7941: shrink a big logo in the browser before it is sent, so any
+    // picture size works (the server also scales down what it accepts, up to
+    // 4096x4096). Falls back to sending the original file if the browser
+    // cannot draw it. The Remove button is left to the normal form post.
+    (function () {
+      var form = document.currentScript.previousElementSibling;
+      var msg = document.getElementById('logo-msg');
+      var MAX = 1024;
+      function send(blob, name) {
+        var fd = new FormData();
+        fd.append('logo', blob, name);
+        return fetch('/api/receipt-designer/logo', { method: 'POST', body: fd, credentials: 'same-origin' })
+          .then(function (r) { return r.text().then(function (t) { return { ok: r.ok, html: t }; }); });
+      }
+      function shrink(file) {
+        return new Promise(function (resolve) {
+          var url = URL.createObjectURL(file), img = new Image();
+          img.onload = function () {
+            URL.revokeObjectURL(url);
+            var w = img.naturalWidth, h = img.naturalHeight;
+            if (!w || !h || (w <= MAX && h <= MAX)) { resolve(file); return; }
+            var k = MAX / Math.max(w, h), c = document.createElement('canvas');
+            c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+            c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+            c.toBlob(function (b) { resolve(b || file); }, 'image/png');
+          };
+          img.onerror = function () { URL.revokeObjectURL(url); resolve(file); };
+          img.src = url;
+        });
+      }
+      form.addEventListener('submit', function (ev) {
+        var file = form.elements.logo && form.elements.logo.files[0];
+        if (!file || (ev.submitter && ev.submitter.name === 'remove')) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        shrink(file).then(function (blob) { return send(blob, 'logo.png'); }).then(function (res) {
+          msg.innerHTML = res.html;
+          if (res.ok) { setTimeout(function () { UT.reload('receipt-logo'); }, 700); }
+        });
+      }, true);
+    })();
+    </script>
   </div>
 
   <div class="card">
@@ -52,7 +103,36 @@
     {{/* ut-docs#3359: min(.78rem, 2.4vw) shrinks the fixed-width receipt
          (up to 48 columns) to fit a phone instead of scrolling sideways;
          from ~460px up it is .78rem as before. */}}
-    <pre id="rd-preview" style="background:#fff; color:#111; border:1px dashed #d1d5db; padding:.8rem; font-size:min(.78rem, 2.4vw); line-height:1.25; overflow-x:auto">{{ .Preview }}</pre>
+    <div id="rd-preview-box" style="background:#fff; color:#111; border:1px dashed #d1d5db; padding:.8rem; width:max-content; max-width:100%; box-sizing:border-box">
+    {{ if .HasLogo }}<div id="rd-preview-head" style="display:flex; min-width:0; align-items:center; justify-content:space-between; gap:.8rem; margin-bottom:.4rem">
+      <img id="rd-preview-logo" src="/public/assets/logo/receipt-logo.png?v={{ .LogoV }}" alt="" style="max-width:9rem; max-height:4.5rem; background:#fff">
+      <strong id="rd-preview-name" style="font-size:1.2rem">{{ .ShopName }}</strong>
+    </div>
+    <script>
+    (function () {
+      var head = document.getElementById('rd-preview-head');
+      var name = document.getElementById('rd-preview-name');
+      var box = document.querySelector('input[name="show_logo"]');
+      var pos = document.getElementById('rd-logo-align');
+      var form = document.getElementById('rd-form');
+      var pre = document.getElementById('rd-preview');
+      function apply() {
+        if (!head) return;
+        var on = box && box.checked, a = pos ? pos.value : 'center';
+        head.style.display = on ? 'flex' : 'none';
+        var side = a !== 'center' && name && name.textContent.trim() !== '';
+        name.style.display = side ? 'block' : 'none';
+        head.style.flexDirection = a === 'right' ? 'row-reverse' : 'row';
+        head.style.justifyContent = side ? 'space-between' : 'center';
+        name.style.textAlign = a === 'left' ? 'end' : 'start';
+      }
+      if (box) box.addEventListener('change', apply);
+      if (pos) pos.addEventListener('change', apply);
+      apply();
+    })();
+    </script>{{ end }}
+    <pre id="rd-preview" style="margin:0; font-size:min(.78rem, 2.4vw); line-height:1.25; overflow-x:auto">{{ .Preview }}</pre>
+    </div>
   </div>
 </div>
 {{ end }}

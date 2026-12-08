@@ -218,7 +218,7 @@ func TestLocalSetupWritesNoNextSteps(t *testing.T) {
 	mux, _, d := newFullAuthDeps(t)
 	rec := postForm(mux, "/api/setup", url.Values{
 		"pin": {"2468"}, "pin_confirm": {"2468"}, "country": {"GB"}, "currency": {"GBP"},
-		"tax_rate_pct": {"20"}, "store_name": {"Corner Shop"}, "till_name": {"Till 1"},
+		"tax_rate_pct": {"20"}, "store_name": {"Corner Shop"}, "till_name": {"Till 1"}, "city": {"Leeds"},
 	}, nil)
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("local setup: %d %.300s", rec.Code, rec.Body.String())

@@ -658,6 +658,7 @@
     <script defer src="/public/join-scan.js?v=X"></script>
     <script defer src="/public/card-reader-picker.js?v=X"></script>
     <script defer src="/public/till-confirm.js?v=X"></script>
+    <script defer src="/public/item-gallery.js?v=X"></script>
     <script defer src="/public/pairing-stream.js?v=X"></script>
     <script defer src="/public/osk.js?v=X"></script>
     <script defer src="/public/cursor.js?v=X"></script>
@@ -675,6 +676,8 @@
     <script defer src="/public/table-cards.js?v=X"></script>
     
     <script defer src="/public/category-filter.js?v=X"></script>
+    
+    <script defer src="/public/item-tags.js?v=X"></script>
     
     <script defer src="/public/icon-picker-filter.js?v=X"></script>
     
@@ -696,6 +699,7 @@
   </head>
   <body class=" menu-screen"
         data-shell-classes=" menu-screen"
+        data-ut-operator="anon"
         data-currency="GBP" data-currency-decimals="2"
         data-currency-display="£" data-currency-suffix=""
         data-number-thousands="," data-number-decimal="." data-number-digits="" data-number-grouping=""
@@ -786,6 +790,9 @@
     <div id="join-notice-status" class="join-notice-status" aria-live="polite"></div>
     
     <div id="shop-name-notice-mount" hx-get="/ui/shop-name-notice" hx-trigger="load, every 60s" hx-preserve></div>
+    
+    <div id="notice-read-banner-mount" hx-get="/ui/notice-read-banner" hx-trigger="load, every 300s" hx-preserve></div>
+    <div id="shop-details-notice-mount" hx-get="/ui/shop-details-notice" hx-trigger="load, every 300s" hx-preserve></div>
     
     <div id="replaced-banner-mount" hx-get="/ui/replaced-banner" hx-trigger="load, every 60s" hx-preserve></div>
     
@@ -925,6 +932,13 @@
   
   
   
+  <a class="menu-tile" href="/customers">
+    <span class="menu-ico" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" data-icon="user-round"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg></span>
+    <span class="menu-label">Customers</span>
+  </a>
+  
+  
+  
   <a class="menu-tile" href="/help">
     <span class="menu-ico" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" data-icon="help"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg></span>
     <span class="menu-label">Help/Support</span>
@@ -934,7 +948,7 @@
   
   <a class="menu-tile" href="/users">
     <span class="menu-ico" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" data-icon="users"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
-    <span class="menu-label">Users</span>
+    <span class="menu-label">Logins &amp; PINs</span>
   </a>
   
   
@@ -966,11 +980,14 @@
   </a>
   
   
-  <button type="button" class="menu-tile" data-testid="menu-pfand-open"
-          data-action="clear-text:pfand-result show-keep-focus:pfand-modal">
-    <span class="menu-ico" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" data-icon="recycle"><path d="M7 19H4.815a1.83 1.83 0 0 1-1.57-.881 1.785 1.785 0 0 1-.004-1.784L7.196 9.5"/><path d="M11 19h8.203a1.83 1.83 0 0 0 1.556-.89 1.784 1.784 0 0 0 0-1.775l-1.226-2.12"/><path d="m14 16-3 3 3 3"/><path d="M8.293 13.596 7.196 9.5 3.1 10.598"/><path d="m9.344 5.811 1.093-1.892A1.83 1.83 0 0 1 11.985 3a1.784 1.784 0 0 1 1.546.888l3.943 6.843"/><path d="m13.378 9.633 4.096 1.098 1.097-4.096"/></svg></span>
-    <span class="menu-label">Deposit refund</span>
-  </button>
+  
+  <a class="menu-tile" href="/settings/staff">
+    <span class="menu-ico" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" data-icon="contact"><path d="M16 2v2"/><path d="M17.915 22a6 6 0 0 0-12 0"/><path d="M8 2v2"/><circle cx="12" cy="12" r="4"/><rect x="3" y="4" width="18" height="18" rx="2"/></svg></span>
+    <span class="menu-label">Staff (who did it)</span>
+  </a>
+  
+  
+  
 </div>
 
 
@@ -1309,11 +1326,21 @@
           confirm: "Confirm update to v",
           downloading: "Downloading update…",
           uptodate: "Already up to date",
-          failed: "Update failed — see logs",
+          notFinished: "Update not finished — tap to retry",
           restarting: "Restarting…",
           installedReload: "Update installed — click to reload",
-          restartPending: "Update installed — restart pending. Restart the till to finish"
+          restartPending: "Update installed — restart pending. Restart the till to finish",
+          checking: "Checking for the update…",
+          downloadingProgress: "Downloading update… %s",
+          megabytes: "%s MB",
+          retrying: "Retrying (try %s)…",
+          retryingProgress: "Retrying (try %s)… %s",
+          retryingLong: "Slow connection — retrying (try %s). Selling is not affected.",
+          verifying: "Checking the download…",
+          installing: "Installing…"
         };
+        var live = document.getElementById('sb-update-live');
+        var lang = document.documentElement.lang || undefined;
         
         var latest = btn.getAttribute('data-latest');
         
@@ -1325,7 +1352,179 @@
         
         
         var label = btn.innerHTML, armed = false, armTimer = null;
+        
+        
+        
+        var target = latest, wasActive = false, lastLive = '';
+
+        
+        
+        function setBusy(on) {
+          if (on) { btn.setAttribute('aria-disabled', 'true'); btn.setAttribute('aria-busy', 'true'); }
+          else { btn.removeAttribute('aria-disabled'); btn.removeAttribute('aria-busy'); }
+        }
+        function isBusy() { return btn.getAttribute('aria-disabled') === 'true'; }
+        function say(text) {
+          if (live && text !== lastLive) { lastLive = text; live.textContent = text; }
+        }
+        function fill(tpl) {
+          var args = Array.prototype.slice.call(arguments, 1), i = 0;
+          return tpl.replace(/%s/g, function () { return String(args[i++]); });
+        }
+        function nf(opts) {
+          try { return new Intl.NumberFormat(lang, opts); } catch (e) { return new Intl.NumberFormat(undefined, opts); }
+        }
+        
+        
+        function amount(st) {
+          if (st.bytes_total > 0) {
+            var pct = Math.min(100, Math.floor(st.bytes_done * 100 / st.bytes_total));
+            return nf({ style: 'percent' }).format(pct / 100);
+          }
+          if (st.bytes_done > 0) {
+            return fill(T.megabytes, nf({ maximumFractionDigits: 1, minimumFractionDigits: 1 }).format(st.bytes_done / 1e6));
+          }
+          return '';
+        }
+        function showAlert(text) {
+          
+          
+          
+          var pa = document.getElementById('pos-alert');
+          if (!pa) return;
+          pa.hidden = false;
+          pa.dataset.sticky = '1';
+          var pt = pa.querySelector('.notice-text');
+          if (pt) pt.textContent = text;
+        }
+        
+        
+        
+        function render(st, quiet) {
+          var chip = '', long = '', amt = amount(st);
+          if (st.retrying && (st.step === 'checking' || st.step === 'downloading')) {
+            chip = amt && st.step === 'downloading' ? fill(T.retryingProgress, st.attempt, amt) : fill(T.retrying, st.attempt);
+            long = fill(T.retryingLong, st.attempt);
+          } else if (st.step === 'checking') {
+            chip = long = T.checking;
+          } else if (st.step === 'downloading') {
+            chip = amt ? fill(T.downloadingProgress, amt) : T.downloading;
+            long = T.downloading;
+          } else if (st.step === 'verifying') {
+            chip = long = T.verifying;
+          } else if (st.step === 'installing') {
+            chip = long = T.installing;
+          } else { return; }
+          wasActive = true;
+          setBusy(true);
+          if (btn.textContent !== chip) btn.textContent = chip;
+          if (long !== chip) btn.title = long; else btn.removeAttribute('title');
+          if (!quiet) say(long);
+        }
+        function stopPoll() {
+          if (window.__utUpdatePoll) { clearInterval(window.__utUpdatePoll); window.__utUpdatePoll = null; }
+        }
+        function failedChip(st, quiet) {
+          stopPoll();
+          setBusy(false);
+          btn.textContent = T.notFinished;
+          if (st && st.error) btn.title = st.error;
+          label = btn.innerHTML;
+          if (!quiet && st && st.error) showAlert(st.error);
+        }
+        function startPoll() {
+          stopPoll();
+          var fails = 0;
+          window.__utUpdatePoll = setInterval(function () {
+            fetch('/api/update/status', { cache: 'no-store' }).then(function (r) {
+              return r.ok ? r.json() : null;
+            }).then(function (res) {
+              var st = res && res.data;
+              if (!st) { onPollError(++fails); return; }
+              fails = 0;
+              
+              
+              if (wasActive && st.running_version === target && st.step === 'idle') {
+                stopPoll(); UT.reload('update-restarted'); return;
+              }
+              if (st.step === 'restarting') { stopPoll(); waitForRestart(); return; }
+              if (st.step === 'failed') { failedChip(st, false); return; }
+              if (st.step === 'idle') {
+                if (!wasActive) return;
+                stopPoll(); setBusy(false); btn.textContent = T.uptodate; btn.removeAttribute('title');
+                return;
+              }
+              render(st, false);
+            }).catch(function () { onPollError(++fails); });
+          }, 1000);
+        }
+        function onPollError(fails) {
+          
+          
+          if (fails < 900) return;
+          stopPoll();
+          setBusy(false);
+          btn.textContent = T.installedReload;
+          btn.onclick = function () { UT.reload('update-manual-retry'); };
+        }
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        function waitForRestart() {
+          
+          
+          if (window.__utUpdateWait) { clearInterval(window.__utUpdateWait); window.__utUpdateWait = null; }
+          setBusy(true);
+          btn.textContent = T.restarting;
+          btn.removeAttribute('title');
+          say(T.restarting);
+          var tries = 0, pending = false;
+          var iv = window.__utUpdateWait = setInterval(function () {
+            tries++;
+            fetch('/api/update/status', { cache: 'no-store' }).then(function (r) {
+              if (r.redirected || (r.status >= 400 && r.status < 500)) {
+                clearInterval(iv); UT.reload('update-restarted');
+                return null;
+              }
+              return r.ok ? r.json() : null;
+            }).then(function (res) {
+              var st = res && res.data;
+              if (!st) return;
+              if (st.running_version === target) { clearInterval(iv); UT.reload('update-restarted'); return; }
+              pending = true;
+            }).catch(function () {});
+            if (tries > 90) {
+              clearInterval(iv);
+              
+              
+              
+              
+              
+              
+              
+              
+              
+              setBusy(false);
+              
+              
+              btn.textContent = pending ? T.restartPending : T.installedReload;
+              btn.onclick = function () { UT.reload('update-manual-retry'); };
+            }
+          }, 2000);
+        }
         btn.addEventListener('click', function () {
+          if (isBusy()) return;
           if (!armed) {
             armed = true;
             btn.textContent = T.confirm + latest;
@@ -1333,7 +1532,7 @@
             return;
           }
           armed = false; clearTimeout(armTimer);
-          btn.disabled = true; btn.textContent = T.downloading;
+          setBusy(true); btn.removeAttribute('title'); btn.textContent = T.checking; say(T.checking);
           fetch('/api/update/apply', { method: 'POST' })
             .then(function (r) { return r.json().catch(function () { return {}; }); })
             .then(function (res) {
@@ -1346,79 +1545,40 @@
               var data = res && res.data;
               if (data && data.already_current) {
                 btn.textContent = T.uptodate;
-                btn.disabled = false;
+                setBusy(false);
                 return;
               }
-              var failed = !!(res && res.error);
-              btn.textContent = failed ? T.failed : T.restarting;
-              
-              
-              
-              if (failed) {
-                btn.disabled = false;
-                
-                
-                
-                if (typeof res.error === 'string') {
-                  var pa = document.getElementById('pos-alert');
-                  if (pa) {
-                    pa.hidden = false;
-                    var pt = pa.querySelector('.notice-text');
-                    if (pt) pt.textContent = res.error;
-                  }
-                }
+              if (res && res.error) {
+                failedChip(null, false);
+                if (typeof res.error === 'string') { showAlert(res.error); btn.title = res.error; }
+                return;
+              }
+              if (data && data.started) {
+                target = data.version || latest;
+                wasActive = true;
+                startPoll();
                 return;
               }
               
-              
-              
-              
-              
-              
-              
-              
-              
-              
-              
-              
-              
-              
-              var target = (data && data.version) || latest;
-              var tries = 0, pending = false;
-              var iv = setInterval(function () {
-                tries++;
-                fetch('/api/update/status', { cache: 'no-store' }).then(function (r) {
-                  if (r.redirected || (r.status >= 400 && r.status < 500)) {
-                    clearInterval(iv); UT.reload('update-restarted');
-                    return null;
-                  }
-                  return r.ok ? r.json() : null;
-                }).then(function (res) {
-                  var st = res && res.data;
-                  if (!st) return;
-                  if (st.running_version === target) { clearInterval(iv); UT.reload('update-restarted'); return; }
-                  pending = true;
-                }).catch(function () {});
-                if (tries > 90) {
-                  clearInterval(iv);
-                  
-                  
-                  
-                  
-                  
-                  
-                  
-                  
-                  
-                  btn.disabled = false;
-                  
-                  
-                  btn.textContent = pending ? T.restartPending : T.installedReload;
-                  btn.onclick = function () { UT.reload('update-manual-retry'); };
-                }
-              }, 2000);
-            });
+              failedChip(null, true);
+            })
+            .catch(function () { failedChip(null, true); });
         });
+        
+        
+        
+        fetch('/api/update/status', { cache: 'no-store' }).then(function (r) {
+          return r.ok ? r.json() : null;
+        }).then(function (res) {
+          var st = res && res.data;
+          if (!st || isBusy() || armed) return;
+          if (st.step === 'restarting') { wasActive = true; waitForRestart(); return; }
+          if (st.step === 'failed') { failedChip(st, true); return; }
+          if (st.step === 'checking' || st.step === 'downloading' || st.step === 'verifying' || st.step === 'installing') {
+            render(st, true);
+            startPoll();
+          }
+        }).catch(function () {});
       })();
     </script>
     </div>
@@ -1448,25 +1608,20 @@
     
     <div class="bugreport-send">
       <textarea id="ir-note" rows="2"
-        placeholder="Describe what happened, e.g. which screen, what you tapped… (or use voice below)"></textarea>
+        placeholder="Describe what happened, e.g. which screen, what you tapped…"></textarea>
       <button type="button" class="btn" id="ir-save-btn">Save report</button>
     </div>
     
     <div><span id="ir-status" aria-live="polite" class="muted"></span></div>
+    
+    <div id="ir-contact" hx-get="/ui/bugreport-contact" hx-trigger="ut-bugreport-open once from:body"></div>
   </div>
 
   
-  <div class="set-gap bugreport-capture">
-    <div>
-      <p><strong>Voice note</strong></p>
-      <button type="button" class="btn secondary" id="ir-voice-btn">● Record</button>
-      <audio id="ir-voice-preview" controls style="display:none; margin-top:.5rem; width:100%"></audio>
-    </div>
-    <div>
-      <p><strong>Screen recording (optional)</strong></p>
-      <button type="button" class="btn secondary" id="ir-screen-btn">● Record screen</button>
-      <video id="ir-screen-preview" controls style="display:none; margin-top:.5rem; width:100%; max-height:240px"></video>
-    </div>
+  <div class="set-gap">
+    <p><strong>Screen recording (optional)</strong></p>
+    <button type="button" class="btn secondary" id="ir-screen-btn">● Record screen</button>
+    <video id="ir-screen-preview" controls style="display:none; margin-top:.5rem; width:100%; max-height:240px"></video>
   </div>
 
   
@@ -1481,6 +1636,8 @@
   
   <p class="set-gap muted bugreport-nav-note">Recording keeps running while you move between pages. If the page fully reloads, what was captured so far is kept.</p>
   <p class="muted">The till&#39;s recent warning/error logs are attached automatically.</p>
+  <label class="bugreport-activity"><input type="checkbox" id="ir-include-activity" checked> <span>Attach recent steps on this till</span></label>
+  <p class="muted">The last 50 pages and buttons used on this till (by anyone), with their results. Never typed text, card or customer details.</p>
   
   <p><a href="/my-reports">View my reports</a></p>
 </section>
@@ -1491,11 +1648,7 @@
   if (!panel) return;
 
   var T = {
-    voiceRecord: "● Record",
-    voiceStop: "■ Stop",
-    descriptionRequired: "Type a description or record a voice note.",
-    voiceUnsupported: "This browser can\u0027t record audio.",
-    micError: "Couldn\u0027t access the microphone.",
+    descriptionRequired: "Type a description of the problem.",
     screenRecord: "● Record screen",
     screenStop: "■ Stop",
     screenUnsupported: "Screen recording isn\u0027t available here.",
@@ -1511,7 +1664,9 @@
     discardKeep: "Keep report",
     saving: "Saving…",
     saved: "Saved. It will upload automatically once this shop is online.",
-    saveError: "Couldn\u0027t save the report — try again."
+    saveError: "Couldn\u0027t save the report — try again.",
+    contactRequired: "Enter an email address so we can ask you about this report.",
+    contactCheck: "Check the email address, for example name@example.com."
   };
 
   
@@ -1525,7 +1680,57 @@
     var noteEl = document.getElementById('ir-note');
     var statusEl = document.getElementById('ir-status');
 
-    var VOICE_MAX_MS = 120000; 
+    
+    
+    
+    var contactBox = document.getElementById('ir-contact');
+    function contactEl() { return document.getElementById('ir-contact-email'); }
+    function contactErrEl() { return document.getElementById('ir-contact-error'); }
+    function clearContactError() {
+      var ce = contactEl(), er = contactErrEl();
+      if (ce) { ce.removeAttribute('aria-invalid'); ce.setAttribute('aria-describedby', 'ir-contact-hint'); }
+      if (er) { er.hidden = true; er.textContent = ''; }
+    }
+    function showContactError(msg) {
+      var ce = contactEl(), er = contactErrEl();
+      if (!ce || !er) return;
+      er.textContent = msg || T.contactCheck;
+      er.hidden = false;
+      ce.setAttribute('aria-invalid', 'true');
+      ce.setAttribute('aria-describedby', 'ir-contact-hint ir-contact-error');
+      ce.focus();
+      
+      
+      if (er.scrollIntoView) er.scrollIntoView({ block: 'nearest' });
+    }
+    
+    
+    
+    function loadContactField() {
+      document.body.dispatchEvent(new CustomEvent('ut-bugreport-open'));
+    }
+    if (document.readyState === 'complete') loadContactField();
+    else window.addEventListener('load', loadContactField);
+    if (contactBox) {
+      
+      
+      
+      
+      contactBox.addEventListener('htmx:afterSwap', function () {
+        var ce = contactEl(), m = draft && draft.meta();
+        if (ce && m && typeof m.contact_email === 'string' && m.contact_email.trim() !== '') ce.value = m.contact_email;
+        
+        
+        
+        if (ce && statusEl.textContent === T.contactRequired) statusEl.textContent = '';
+      });
+      contactBox.addEventListener('input', function (e) {
+        if (!e.target || e.target.id !== 'ir-contact-email') return;
+        clearContactError();
+        if (draft) draft.set({ contact_email: e.target.value });
+      });
+    }
+
     var SCREEN_MAX_MS = 60000; 
     var SCREENSHOT_MAX = 12;   
     
@@ -1538,9 +1743,12 @@
     var draft = window.UT && window.UT.bugreportDraft;
     var discardPending = false;
 
-    var voiceBtn = document.getElementById('ir-voice-btn');
-    var voicePreview = document.getElementById('ir-voice-preview');
-    var voiceRecorder = null, voiceChunks = [], voiceBlob = null, voiceRecording = false, voiceStarting = false, voiceTimer = null;
+    
+    
+    if (draft) {
+      draft.del(draft.key('voice'));
+      draft.keys('voice-chunk').then(function (ks) { ks.forEach(draft.del); });
+    }
 
     var screenBtn = document.getElementById('ir-screen-btn');
     var screenPreview = document.getElementById('ir-screen-preview');
@@ -1555,73 +1763,6 @@
         if (MediaRecorder.isTypeSupported(candidates[i])) return candidates[i];
       }
       return null;
-    }
-
-    
-    
-    
-    
-    
-    var VOICE_TYPES = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg', 'audio/mp4'];
-    if (typeof MediaRecorder === 'undefined' || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !pickMimeType(VOICE_TYPES)) {
-      voiceBtn.disabled = true;
-      voiceBtn.textContent = T.voiceUnsupported;
-    } else {
-      voiceBtn.addEventListener('click', function () {
-        if (voiceRecording) {
-          voiceRecorder.stop();
-          return;
-        }
-        if (voiceStarting) return; 
-        voiceStarting = true;
-        voiceBtn.disabled = true;
-        navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
-          voiceStarting = false;
-          var mime = pickMimeType(VOICE_TYPES);
-          try {
-            voiceRecorder = new MediaRecorder(stream, { mimeType: mime });
-          } catch (e) {
-            stream.getTracks().forEach(function (t) { t.stop(); });
-            voiceBtn.disabled = false;
-            statusEl.textContent = T.micError;
-            return;
-          }
-          voiceChunks = [];
-          var voiceSeq = 0;
-          
-          
-          
-          voiceRecorder.addEventListener('dataavailable', function (e) {
-            if (!(e.data && e.data.size > 0)) return;
-            voiceChunks.push(e.data);
-            if (draft) draft.put(draft.key('voice-chunk', voiceSeq++), e.data);
-          });
-          voiceRecorder.addEventListener('stop', function () {
-            clearTimeout(voiceTimer);
-            setVoiceBlob(new Blob(voiceChunks, { type: mime }), true);
-            stream.getTracks().forEach(function (t) { t.stop(); });
-            voiceRecording = false;
-            voiceBtn.disabled = false;
-            voiceBtn.textContent = T.voiceRecord;
-            if (discardPending) finishDiscard();
-          });
-          
-          
-          
-          if (draft) draft.del(draft.key('voice'));
-          voiceRecorder.start(CHUNK_MS);
-          voiceRecording = true;
-          voiceBtn.disabled = false;
-          voiceBtn.textContent = T.voiceStop;
-          voiceTimer = setTimeout(function () {
-            if (voiceRecording) voiceRecorder.stop();
-          }, VOICE_MAX_MS);
-        }).catch(function () {
-          voiceStarting = false;
-          voiceBtn.disabled = false;
-          statusEl.textContent = T.micError;
-        });
-      });
     }
 
     if (typeof MediaRecorder === 'undefined' || !navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
@@ -1671,7 +1812,10 @@
           stream.getVideoTracks()[0].addEventListener('ended', function () {
             if (screenRecording) screenRecorder.stop();
           });
-          if (draft) draft.del(draft.key('screen')); 
+          
+          
+          
+          if (draft) draft.del(draft.key('screen'));
           screenRecorder.start(CHUNK_MS);
           screenRecording = true;
           screenBtn.disabled = false;
@@ -1704,15 +1848,7 @@
     
     
     
-    var voiceURL = null, screenURL = null;
-    function setVoiceBlob(blob, persist) {
-      voiceBlob = blob;
-      if (voiceURL) URL.revokeObjectURL(voiceURL);
-      voiceURL = URL.createObjectURL(blob);
-      voicePreview.src = voiceURL;
-      voicePreview.style.display = '';
-      if (persist && draft && !discardPending) draft.keys('voice-chunk').then(function (ks) { ks.forEach(draft.del); }).then(function () { draft.put(draft.key('voice'), blob); });
-    }
+    var screenURL = null;
     function setScreenBlob(blob, persist) {
       screenBlob = blob;
       if (screenURL) URL.revokeObjectURL(screenURL);
@@ -1770,12 +1906,17 @@
       noteEl.value = '';
       screenshots.slice().forEach(function (s) { s.thumbnailEl.remove(); URL.revokeObjectURL(s.url); });
       screenshots = [];
-      voiceBlob = null; voicePreview.removeAttribute('src'); voicePreview.style.display = 'none';
       screenBlob = null; screenPreview.removeAttribute('src'); screenPreview.style.display = 'none';
-      if (voiceURL) { URL.revokeObjectURL(voiceURL); voiceURL = null; }
       if (screenURL) { URL.revokeObjectURL(screenURL); screenURL = null; }
       syncScreenshotCap();
-      if (draft) { draft.clearBlobs(); draft.set({ note: '' }); }
+      
+      
+      var ceReset = contactEl();
+      if (ceReset) ceReset.value = ceReset.defaultValue;
+      clearContactError();
+      var inclReset = document.getElementById('ir-include-activity');
+      if (inclReset) inclReset.checked = true; 
+      if (draft) { draft.clearBlobs(); draft.set({ note: '', contact_email: undefined, include_activity: undefined }); }
     }
 
     
@@ -1786,11 +1927,13 @@
       if (!draft) return;
       var m = draft.meta();
       if (m && typeof m.note === 'string' && !noteEl.value) noteEl.value = m.note;
+      var inclRestore = document.getElementById('ir-include-activity');
+      if (m && m.include_activity === false && inclRestore) inclRestore.checked = false;
       draft.entries('shot').then(function (es) {
         es.forEach(function (e) { addScreenshotThumb(e.blob, e.key); });
       });
-      ['voice', 'screen'].forEach(function (kind) {
-        var set = kind === 'voice' ? setVoiceBlob : setScreenBlob;
+      ['screen'].forEach(function (kind) {
+        var set = setScreenBlob;
         
         
         
@@ -1808,6 +1951,11 @@
     noteEl.addEventListener('input', function () {
       if (draft) draft.set({ note: noteEl.value });
     });
+    var inclEl = document.getElementById('ir-include-activity');
+    if (inclEl) inclEl.addEventListener('change', function () {
+      
+      if (draft) draft.set({ include_activity: inclEl.checked ? undefined : false });
+    });
 
     
     
@@ -1815,7 +1963,7 @@
     
     
     function finishDiscard() {
-      if (voiceRecording || screenRecording) return;
+      if (screenRecording) return;
       discardPending = false;
       resetDraft();
       statusEl.textContent = '';
@@ -1843,7 +1991,6 @@
       ask.then(function (ok) {
         if (ok !== true) return;            
         discardPending = true;
-        if (voiceRecording) voiceRecorder.stop();
         if (screenRecording) screenRecorder.stop();
         finishDiscard();
       });
@@ -1976,28 +2123,73 @@
     
     saveBtn.addEventListener('click', function () {
       var note = noteEl.value.trim();
-      if (!note && !voiceBlob) {
+      if (!note) {
+        noteEl.focus();
         statusEl.textContent = T.descriptionRequired;
+        return;
+      }
+      
+      
+      
+      
+      
+      var ce = contactEl(), email = ce ? ce.value.trim() : '';
+      clearContactError();
+      if (!ce) {
+        
+        
+        statusEl.textContent = T.contactRequired;
+        if (window.htmx) htmx.ajax('GET', '/ui/bugreport-contact', { target: '#ir-contact', swap: 'innerHTML' });
+        return;
+      }
+      if (!email) {
+        statusEl.textContent = '';
+        showContactError(T.contactRequired);
+        return;
+      }
+      if (!ce.checkValidity()) {
+        statusEl.textContent = '';
+        showContactError(T.contactCheck);
         return;
       }
       saveBtn.disabled = true;
       statusEl.textContent = T.saving;
       var fd = new FormData();
       fd.append('note', note);
-      if (voiceBlob) fd.append('audio', voiceBlob, /^audio\/mp4/.test(voiceBlob.type) ? 'audio.m4a' : 'audio.webm');
+      fd.append('contact_email', email);
+      var incl = document.getElementById('ir-include-activity');
+      fd.append('include_activity', (incl && !incl.checked) ? '0' : '1');
       if (screenBlob) fd.append('video', screenBlob, 'video.webm');
       screenshots.forEach(function (s, i) {
         fd.append('image', s.blob, 'image-' + i + '.png');
       });
       fetch('/api/issue-reports', { method: 'POST', body: fd })
-        .then(function (r) { if (!r.ok) throw new Error('save failed'); return r.json(); })
+        .then(function (r) {
+          if (!r.ok) {
+            var e = new Error('save failed');
+            e.contactField = r.status === 400 && r.headers.get('X-UT-Field') === 'contact_email';
+            
+            
+            if (e.contactField) {
+              return r.text().then(function (t) { e.contactMsg = (t || '').trim(); throw e; },
+                function () { throw e; });
+            }
+            throw e;
+          }
+          return r.json();
+        })
         .then(function () {
           resetDraft(); 
           statusEl.textContent = T.saved;
           saveBtn.disabled = false;
         })
-        .catch(function () {
-          statusEl.textContent = T.saveError;
+        .catch(function (err) {
+          if (err && err.contactField) {
+            statusEl.textContent = '';
+            showContactError(err.contactMsg || T.contactCheck);
+          } else {
+            statusEl.textContent = T.saveError;
+          }
           saveBtn.disabled = false;
         });
     });
@@ -2388,6 +2580,11 @@
     </dialog>
     
     
+    
+    <dialog id="gallery-frame" class="modifier-modal gallery-frame" aria-label="Pictures"
+            data-ut-escape-close data-testid="gallery-frame">
+      <div id="gallery-frame-body" class="gallery-frame-body"></div>
+    </dialog>
     <div id="ut-scrim" hidden aria-hidden="true"></div>
   </body>
 </html>

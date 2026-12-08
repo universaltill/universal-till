@@ -37,8 +37,18 @@ const (
 	// KeyNoticeVersion is the NoticeVersion it showed.
 	KeyNoticeShownAt = "registration.notice_shown_at"
 	KeyNoticeVersion = "registration.notice_version"
+	// KeyNoticeShownV2At keeps when this till showed checkin-notice-v2 once it
+	// moved to v3 (KeyNoticeShownAt then holds the v3 time; ADR-0238 d4).
+	KeyNoticeShownV2At = "registration.notice_shown_v2_at"
 	// KeyStopped is "true" while the shop has switched "Send usage facts" off.
 	KeyStopped = "registration.stopped"
+	// KeyStoppedAt (RFC 3339 UTC) stamps the moment the shop switched off; it
+	// is written in the same save as KeyStopped (shop-wide: the prefix
+	// "registration.stopped") and emptied on resume (ut-docs#7740).
+	KeyStoppedAt = "registration.stopped_at"
+	// KeyLastStopAck is per till (the "registration.last_" prefix): "acked:" +
+	// the KeyStoppedAt value of the stop the cloud acknowledged for this till.
+	KeyLastStopAck = "registration.last_stop_ack"
 	// KeyLastReportedVersion is the software version last compared for a
 	// version event (first ever start: stored, no event).
 	KeyLastReportedVersion = "registration.last_reported_version"
@@ -49,18 +59,32 @@ const (
 	// KeyAutoRegistered is "true" while this till's cloud identity was made by
 	// the automatic (anonymous) register and no operator action (claim code,
 	// pairing, a named register) has happened since. While it is set, an
-	// unpaid till's check-ins carry no shop name and no till name, and its
-	// start-up check-in obeys the same honesty guards as register (owner
-	// decision, ADR-0200).
+	// unpaid till's check-ins are the minimal allow-list (since ADR-0238 it
+	// includes the names and city once notice v3 was shown), and its start-up
+	// check-in obeys the same honesty guards as register (ADR-0200).
 	KeyAutoRegistered = "registration.auto_registered"
 
 	keySetupCompleted = "setup.completed"
 )
 
 // NoticeVersion is the version of the registration notice text the till shows
-// (owner-approved text checkin-notice-v2; the legal draft v1 was a different text). A material change of what
-// is sent bumps it, which re-shows the notice before anything more is sent.
-const NoticeVersion = "checkin-notice-v2"
+// (checkin-notice-v3, ADR-0238 d4, legal-reviews/2026-12-02-shop-names-location-contact-7716.md
+// s.6b; v2 was the owner-approved text of ADR-0200). A material change of
+// what is sent bumps it, which re-shows the notice before anything more is
+// sent.
+const NoticeVersion = "checkin-notice-v4"
+
+// NoticeVersionV2 is the previous notice. A till that showed it keeps
+// registering and sending exactly the v2 facts (no fleet blackout on update);
+// the shop name, till name, city and shop details wait for v3 (legal #7716 H1,
+// H3).
+const NoticeVersionV2 = "checkin-notice-v2"
+
+// noticeVersionReports reports whether v is a notice version under which the
+// till may register and report at all (v2 or v3).
+func noticeVersionReports(v string) bool {
+	return v == NoticeVersion || v == NoticeVersionV3 || v == NoticeVersionV2
+}
 
 // DenyCountries are the shop countries a till never registers or reports for.
 // It must equal ut-cloud's default CLOUD_REFUSED_COUNTRIES (IR): a test pins
@@ -120,7 +144,7 @@ func reportingAllowedWith(cfg *config.Config, get func(string) string) (bool, st
 	if get(keySetupCompleted) != "true" {
 		return false, ReasonSetup
 	}
-	if get(KeyNoticeShownAt) == "" || get(KeyNoticeVersion) != NoticeVersion {
+	if get(KeyNoticeShownAt) == "" || !noticeVersionReports(get(KeyNoticeVersion)) {
 		return false, ReasonNotice
 	}
 	if DenyCountries[countryCode(get(StoreCountrySettingsKey))] {
@@ -183,6 +207,20 @@ func registrationStopped(ctx context.Context, kv Settings) bool {
 // ReportingAllowed is reportingAllowedWith over kv.
 func ReportingAllowed(ctx context.Context, cfg *config.Config, kv Settings) (bool, string) {
 	return reportingAllowedWith(cfg, kvGetter(ctx, kv))
+}
+
+// ReportingAllowedIgnoringStop is ReportingAllowed with the "Send usage facts"
+// stop set aside: every other honesty guard (dev build, demo, never-register,
+// setup, notice, country, replica) still applies. It is the gate of the one
+// check-in that delivers the shop's stop to the cloud (ut-docs#7740).
+func ReportingAllowedIgnoringStop(ctx context.Context, cfg *config.Config, kv Settings) (bool, string) {
+	get := kvGetter(ctx, kv)
+	return reportingAllowedWith(cfg, func(k string) string {
+		if k == KeyStopped {
+			return ""
+		}
+		return get(k)
+	})
 }
 
 // AutoRegisterAllowed reports whether the background loop may register this
@@ -255,17 +293,34 @@ func CurrentCardStatus(ctx context.Context, kv Settings) CardStatus {
 	return cs
 }
 
-// NoticeShown reports whether the current notice version was shown on this till.
+// NoticeShown reports whether v3 or v4 was shown on this till (v4 has the
+// same text as v3 plus the receipt sentence, so a v3 till keeps sending the
+// names: the v3 fallback). Only then may the shop name, till name, city and
+// shop details leave the till, in any report type (ADR-0238 d4).
+// NoticeShownCurrent is the exact-v4 test.
 func NoticeShown(ctx context.Context, kv Settings) bool {
 	get := kvGetter(ctx, kv)
-	return get(KeyNoticeShownAt) != "" && get(KeyNoticeVersion) == NoticeVersion
+	v := get(KeyNoticeVersion)
+	return get(KeyNoticeShownAt) != "" && (v == NoticeVersion || v == NoticeVersionV3)
 }
 
 // MarkNoticeShown stores that the notice was shown now (idempotent for the
-// current version: the first time is the one kept).
+// current version: the first time is the one kept). A till moving from v2
+// keeps its v2 time under KeyNoticeShownV2At.
 func MarkNoticeShown(ctx context.Context, kv Settings, now time.Time) error {
-	if NoticeShown(ctx, kv) {
+	if NoticeShownCurrent(ctx, kv) {
 		return nil
+	}
+	get := kvGetter(ctx, kv)
+	if get(KeyNoticeVersion) == NoticeVersionV3 && get(KeyNoticeShownAt) != "" {
+		if err := kv.Set(ctx, KeyNoticeShownV3At, get(KeyNoticeShownAt)); err != nil {
+			return err
+		}
+	}
+	if get(KeyNoticeVersion) == NoticeVersionV2 && get(KeyNoticeShownAt) != "" {
+		if err := kv.Set(ctx, KeyNoticeShownV2At, get(KeyNoticeShownAt)); err != nil {
+			return err
+		}
 	}
 	if err := kv.Set(ctx, KeyNoticeVersion, NoticeVersion); err != nil {
 		return err
@@ -280,6 +335,16 @@ func MarkNoticeShown(ctx context.Context, kv Settings, now time.Time) error {
 
 // Stopped reports the stop switch.
 func Stopped(ctx context.Context, kv Settings) bool { return kvGetter(ctx, kv)(KeyStopped) == "true" }
+
+// StopReportPending is true while the shop has switched "Send usage facts"
+// off and the cloud has not yet acknowledged this stop to this till
+// (ut-docs#7740). A stop from before the stamp existed has stamp "" and is
+// pending until acked once (cloudsync stamps it first-seen at start-up, so the
+// ack then compares that stamp). A re-stop after a resume is a new stamp.
+func StopReportPending(ctx context.Context, kv Settings) bool {
+	get := kvGetter(ctx, kv)
+	return get(KeyStopped) == "true" && get(KeyLastStopAck) != "acked:"+get(KeyStoppedAt)
+}
 
 // noticePending drives the status-bar prompt on a till set up before the
 // notice existed (published at start by PublishNoticePending).
@@ -486,8 +551,10 @@ func ReportVersionChange(ctx context.Context, cfg *config.Config, kv Settings, r
 
 type anonymousRegisterKey struct{}
 
-// withAnonymousRegister marks a register attempt as the automatic one: no shop
-// name and no till name in the request (ADR-0200, owner-approved).
+// withAnonymousRegister marks a register attempt as the automatic one. Since
+// ADR-0238 it carries the shop name and till name like any other register,
+// but only once checkin-notice-v3 was shown (registerSend), and still no
+// terms acceptance of its own.
 func withAnonymousRegister(ctx context.Context) context.Context {
 	return context.WithValue(ctx, anonymousRegisterKey{}, true)
 }

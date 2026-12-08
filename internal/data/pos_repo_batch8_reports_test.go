@@ -281,21 +281,22 @@ func TestPOSRepo_RefundsByWindow_SumsReturnsFiltersOthers(t *testing.T) {
 	old := b8At(time.Now().Add(-9 * 24 * time.Hour))
 
 	// Two completed returns inside the 7-day window: count 2, total 300+150.
-	b8Sale(t, d, "r1", now, "completed", "return", 0, 300)
-	b8Sale(t, d, "r2", now, "completed", "return", 0, 150)
+	// tax (#7774) 50+25 = 75; the excluded rows' tax must not leak in.
+	b8Sale(t, d, "r1", now, "completed", "return", 50, 300)
+	b8Sale(t, d, "r2", now, "completed", "return", 25, 150)
 	// A completed sale (not a return): must not count.
-	b8Sale(t, d, "s1", now, "completed", "sale", 0, 9999)
+	b8Sale(t, d, "s1", now, "completed", "sale", 1111, 9999)
 	// A voided return: excluded by status.
-	b8Sale(t, d, "r3", now, "voided", "return", 0, 8888)
+	b8Sale(t, d, "r3", now, "voided", "return", 2222, 8888)
 	// A completed return outside the 7-day window: must not count.
-	b8Sale(t, d, "r4", old, "completed", "return", 0, 7777)
+	b8Sale(t, d, "r4", old, "completed", "return", 3333, 7777)
 
-	total, count, err := repo.RefundsByWindow(ctx, winFrom(7), winTo())
+	total, tax, count, err := repo.RefundsByWindow(ctx, winFrom(7), winTo())
 	if err != nil {
 		t.Fatalf("RefundsByWindow: %v", err)
 	}
-	if total != 450 || count != 2 {
-		t.Fatalf("RefundsByWindow = (total=%d, count=%d), want (450, 2)", total, count)
+	if total != 450 || tax != 75 || count != 2 {
+		t.Fatalf("RefundsByWindow = (total=%d, tax=%d, count=%d), want (450, 75, 2)", total, tax, count)
 	}
 }
 
@@ -1183,8 +1184,8 @@ func TestPOSRepo_Reports_EmptyDB(t *testing.T) {
 	if rates, err := repo.ItemDailySellRates(ctx, winFrom(7), winTo()); err != nil || len(rates) != 0 {
 		t.Fatalf("ItemDailySellRates empty = (%#v, %v)", rates, err)
 	}
-	if total, count, err := repo.RefundsByWindow(ctx, winFrom(7), winTo()); err != nil || total != 0 || count != 0 {
-		t.Fatalf("RefundsByWindow empty = (%d, %d, %v)", total, count, err)
+	if total, tax, count, err := repo.RefundsByWindow(ctx, winFrom(7), winTo()); err != nil || total != 0 || tax != 0 || count != 0 {
+		t.Fatalf("RefundsByWindow empty = (%d, %d, %d, %v)", total, tax, count, err)
 	}
 
 	// A closed DB must surface an error from every report, never a silent
@@ -1220,7 +1221,7 @@ func TestPOSRepo_Reports_EmptyDB(t *testing.T) {
 	if _, err := repo.ItemDailySellRates(ctx, winFrom(7), winTo()); err == nil {
 		t.Fatal("ItemDailySellRates on a closed DB must error")
 	}
-	if _, _, err := repo.RefundsByWindow(ctx, winFrom(7), winTo()); err == nil {
+	if _, _, _, err := repo.RefundsByWindow(ctx, winFrom(7), winTo()); err == nil {
 		t.Fatal("RefundsByWindow on a closed DB must error")
 	}
 }

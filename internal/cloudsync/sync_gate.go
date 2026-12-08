@@ -96,24 +96,95 @@ var startupCheckinArmedAt atomic.Pointer[time.Time]
 var startupClock = time.Now
 
 // startupCheckinAllowed is whether this start may make its start-up check-in.
-// Stopped always says no. A till whose identity came from the automatic
+// Stopped says no, except while the stop (or a tier-2 withdrawal) is not yet
+// acknowledged by the cloud: the shop's objection must reach it (ut-docs#7740,
+// amends ADR-0200 d6 for that purpose only; every honesty guard below still
+// applies). A till whose identity came from the automatic
 // register (enroll.AutoRegistered) must also pass every honesty guard of the
 // register itself (dev build, demo, never-register, country, notice, replica),
 // so it never reports before it would have registered. A till the operator
 // claimed or paired, or registered before ADR-0200, keeps today's rule.
 func startupCheckinAllowed(ctx context.Context, cfg *config.Config, settings *data.SettingsRepo) bool {
-	if enroll.Stopped(ctx, settings) {
+	stopped := enroll.Stopped(ctx, settings)
+	if stopped {
+		backfillStopStamp(ctx, settings)
+	}
+	if stopped && !objectionAllowance(ctx, settings) {
 		return false
 	}
 	if enroll.AutoRegistered(ctx, settings) {
+		if stopped {
+			ok, _ := enroll.ReportingAllowedIgnoringStop(ctx, cfg, settings)
+			return ok
+		}
 		ok, _ := enroll.ReportingAllowed(ctx, cfg, settings)
 		return ok
 	}
 	return true
 }
 
+// stopAllowanceWindow bounds the start-up delivery of a pending stop: 30 days
+// after registration.stopped_at the till stops checking in at start for it
+// (a cloud that never acks, e.g. a legacy shared-token caller, must not make
+// every start of an unpaid till check in forever; ut-docs#7740 M1).
+const stopAllowanceWindow = 30 * 24 * time.Hour
+
+// backfillStopStamp gives an unacknowledged stop that has no stamp (written
+// before the stamp existed, by an older additional till, or a repeated stop)
+// the first-seen time, so stopAllowanceWindow runs from now instead of
+// dropping its delivery (ut-docs#7740 M-B). The report sends this stamp and
+// the ack compares it, so the two stay consistent. An acknowledged stop is
+// left alone (its ack names the empty stamp). startupCheckinAllowed calls it
+// on every tick, but it writes at most once: only while the stamp is empty,
+// and only on the main till. registration.stopped_at is a shop-scope key (the
+// stop handler writes it through to the main till and admin pulls overwrite it
+// on an additional till), so an additional till never stamps: a local stamp
+// would be overwritten, its ack lost and the 30-day window restarted without
+// bound (round 3). The stamp reaches it by sync.
+func backfillStopStamp(ctx context.Context, settings *data.SettingsRepo) {
+	if !enroll.StopReportPending(ctx, settings) {
+		return
+	}
+	if p, _, _ := settings.Get(ctx, "sync.primary_url"); strings.TrimSpace(p) != "" {
+		return
+	}
+	v, _, err := settings.Get(ctx, enroll.KeyStoppedAt)
+	if err != nil || strings.TrimSpace(v) != "" {
+		return
+	}
+	if err := settings.Set(ctx, enroll.KeyStoppedAt, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+		logging.L().Debugf("cloudsync: stop stamp not backfilled: %v", err)
+	}
+}
+
+// stopStampFresh is whether the stop stamp parses and is within
+// stopAllowanceWindow. An unparseable or empty stamp is expired. The stamp is
+// wall-clock text written by the switch, so it is aged on time.Now.
+func stopStampFresh(ctx context.Context, settings *data.SettingsRepo) bool {
+	v, _, err := settings.Get(ctx, enroll.KeyStoppedAt)
+	if err != nil {
+		return false
+	}
+	at, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(v))
+	if err != nil {
+		return false
+	}
+	return time.Since(at) < stopAllowanceWindow
+}
+
+// objectionAllowance is whether a stopped till still has an objection to
+// deliver at start-up: a tier-2 withdrawal pending, or an unacknowledged stop
+// inside stopAllowanceWindow.
+func objectionAllowance(ctx context.Context, settings *data.SettingsRepo) bool {
+	if enroll.StopReportPending(ctx, settings) && stopStampFresh(ctx, settings) {
+		return true
+	}
+	return withdrawalPending(ctx, settings)
+}
+
 // armStartupCheckin arms the start-up check-in (Start, before its goroutine).
 func armStartupCheckin() {
+	stopForcedStamp.Store(nil)
 	at := startupClock()
 	startupCheckinArmedAt.Store(&at)
 }
@@ -126,7 +197,11 @@ func disarmStartupCheckin() { startupCheckinArmedAt.Store(nil) }
 // every gated tick; the first time it is due it disarms and says yes, so
 // the till makes exactly one attempt per start whatever the outcome. Past
 // the hour it disarms with no call.
-func takeStartupCheckin(ctx context.Context, settings *data.SettingsRepo, now time.Time) bool {
+//
+// force (an unacknowledged objection, ut-docs#7740) skips the version/date
+// test: the one attempt of this start goes out even on the same day and
+// version.
+func takeStartupCheckin(ctx context.Context, settings *data.SettingsRepo, now time.Time, force bool) bool {
 	armed := startupCheckinArmedAt.Load()
 	if armed == nil {
 		return false
@@ -135,7 +210,7 @@ func takeStartupCheckin(ctx context.Context, settings *data.SettingsRepo, now ti
 		startupCheckinArmedAt.CompareAndSwap(armed, nil)
 		return false
 	}
-	if !unpaidCheckinDue(ctx, settings, now) {
+	if !force && !unpaidCheckinDue(ctx, settings, now) {
 		return false
 	}
 	return startupCheckinArmedAt.CompareAndSwap(armed, nil)
@@ -267,3 +342,7 @@ func renewalWatchMarkers(ctx context.Context, settings *data.SettingsRepo, kv ma
 		}
 	}
 }
+
+// stopForcedStamp is the registration.stopped_at stamp whose unacknowledged
+// stop already forced a POST over a 304 in this process (nil = none yet).
+var stopForcedStamp atomic.Pointer[string]

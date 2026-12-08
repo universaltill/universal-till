@@ -37,6 +37,10 @@ const (
 	// LegReasonAttemptSettled: boot closed an unknown/asked tap leg whose
 	// payment attempt was already settled (ADR-0136 Decision 9.5, ut-docs#7027).
 	LegReasonAttemptSettled = "attempt_settled"
+	// LegReasonAttemptSettledLive: a live check or settle decided the tap attempt
+	// while its leg was unknown/asked, and closed the leg at once
+	// (ADR-0136 Decision 9.2/9.6, ut-docs#7390).
+	LegReasonAttemptSettledLive = "attempt_settled_live"
 	// LegReasonTapChargedNoSale: boot found a captured tap/phone leg with no
 	// sale; the customer was charged (ADR-0136 Decision 9.2, ut-docs#7028).
 	LegReasonTapChargedNoSale = "tap_charged_no_sale"
@@ -75,7 +79,8 @@ var (
 )
 
 // legFrom lists, per target state, the states it may follow ("" = no row
-// yet): the allowed moves of Decision 9.2.
+// yet): the allowed moves of Decision 9.2. unknown|asked -> resolved is the
+// live close of a settled tap leg (ut-docs#7390); appendTx pins its reason.
 var legFrom = map[string][]string{
 	LegAsked:         {"", LegUnknown, LegDeclined},
 	LegCaptured:      {LegAsked},
@@ -86,7 +91,7 @@ var legFrom = map[string][]string{
 	LegReversed:      {LegReversing},
 	LegReverseFailed: {LegReversing},
 	LegWarned:        {LegUnknown, LegAsked, LegReversing, LegCaptured},
-	LegResolved:      {LegWarned, LegReverseFailed},
+	LegResolved:      {LegWarned, LegReverseFailed, LegUnknown, LegAsked},
 }
 
 // legTerminal: chains whose newest state is one of these are swept after
@@ -234,6 +239,16 @@ func appendTx(ctx context.Context, tx *sql.Tx, cur, e LegEntry, now time.Time) (
 	if e.Reason == LegReasonAttemptSettled && !(cur.State == LegWarned && e.State == LegResolved) {
 		return cur, fmt.Errorf("%w: reason %q is only for %q -> %q (not %q -> %q)", ErrLegJournalTransition, e.Reason, LegWarned, LegResolved, cur.State, e.State)
 	}
+	// unknown|asked -> resolved is the live close of a settled tap leg only: its own
+	// reason, never a refund key (ut-docs#7390).
+	if e.State == LegResolved && (cur.State == LegUnknown || cur.State == LegAsked) &&
+		(e.Reason != LegReasonAttemptSettledLive || strings.HasPrefix(e.RequestID, LegRefundKeyPrefix)) {
+		return cur, fmt.Errorf("%w: %q -> %q needs reason %q on a tap key", ErrLegJournalTransition, cur.State, e.State, LegReasonAttemptSettledLive)
+	}
+	// ...and attempt_settled_live is written on no other move.
+	if e.Reason == LegReasonAttemptSettledLive && !((cur.State == LegUnknown || cur.State == LegAsked) && e.State == LegResolved) {
+		return cur, fmt.Errorf("%w: reason %q is only for %q|%q -> %q (not %q -> %q)", ErrLegJournalTransition, e.Reason, LegUnknown, LegAsked, LegResolved, cur.State, e.State)
+	}
 	e.Ask = max(cur.Ask, 1)
 	if e.State == LegAsked {
 		e.Ask = cur.Ask + 1
@@ -252,6 +267,102 @@ DELETE FROM payment_leg_journal WHERE request_id IN (
 	}
 	e.Seq = 0
 	return e, nil
+}
+
+// CloseSettledTapLeg appends resolved/attempt_settled_live to a tap leg whose
+// newest row is unknown or asked, read and written in one transaction
+// (ADR-0136 Decision 9.6, ut-docs#7390). Amount, method, currency, tip,
+// references and ask are copied from that row, and the row is stamped now. A leg
+// with no row, or in any other state (already resolved, warned, captured, ...),
+// is left as it is: closed=false, err=nil. A refund key is ErrLegJournalTransition.
+// Any write failure is ErrJournalWrite. The caller decides that the attempt is
+// settled; this method does not read payment_attempts.
+func (r *PaymentLegJournalRepo) CloseSettledTapLeg(ctx context.Context, requestID string) (closed bool, err error) {
+	if requestID == "" {
+		return false, ErrLegJournalInvalid
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("%w: begin: %v", ErrJournalWrite, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	cur, err := latestLeg(ctx, tx, requestID)
+	if err != nil {
+		return false, fmt.Errorf("%w: read: %v", ErrJournalWrite, err)
+	}
+	if cur.State != LegUnknown && cur.State != LegAsked {
+		return false, nil
+	}
+	next := cur
+	next.State, next.Reason, next.SaleID = LegResolved, LegReasonAttemptSettledLive, ""
+	if _, err := appendTx(ctx, tx, cur, next, time.Now()); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("%w: commit: %v", ErrJournalWrite, err)
+	}
+	return true, nil
+}
+
+// AppendReversing records that a live reversal of the leg is starting
+// (ADR-0136 Decision 9.3, ut-docs#7698). The move set is unchanged (9.2); this
+// only writes, late and in one transaction, rows whose events already happened.
+// The leg's newest row is read in the transaction and decides what is written:
+//   - captured or reverse_failed: reversing (as Append);
+//   - reversing: nothing (same-state no-op);
+//   - asked: captured (from e: amount with tip, tip, full reference, reader),
+//     then reversing: the leg was approved but its captured write failed;
+//   - unknown: asked (ask+1, the re-ask that really happened), captured, reversing;
+//   - a refund key, or any other state (no row, settled, reversed, declined,
+//     warned, resolved): nothing, ErrLegJournalTransition.
+//
+// It returns the state the leg was in. All rows or none; every step is checked
+// as Append checks it; every row is stamped with the time of the call. e is the
+// reversing entry (State is ignored). Any write failure is ErrJournalWrite.
+func (r *PaymentLegJournalRepo) AppendReversing(ctx context.Context, e LegEntry) (from string, err error) {
+	if e.RequestID == "" || e.MethodID == "" || e.AmountMinor < 0 || e.TipMinor < 0 {
+		return "", ErrLegJournalInvalid
+	}
+	now := time.Now()
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", fmt.Errorf("%w: begin: %v", ErrJournalWrite, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	cur, err := latestLeg(ctx, tx, e.RequestID)
+	if err != nil {
+		return "", fmt.Errorf("%w: read: %v", ErrJournalWrite, err)
+	}
+	from = cur.State
+	reversing := e
+	reversing.State = LegReversing
+	steps := []LegEntry{reversing}
+	switch cur.State {
+	case LegCaptured, LegReverseFailed, LegReversing:
+	case LegAsked, LegUnknown:
+		if strings.HasPrefix(e.RequestID, LegRefundKeyPrefix) {
+			return from, fmt.Errorf("%w: %q -> %q for a refund leg", ErrLegJournalTransition, cur.State, LegReversing)
+		}
+		captured := e
+		captured.State, captured.Reason, captured.SaleID = LegCaptured, "", ""
+		steps = []LegEntry{captured, reversing}
+		if cur.State == LegUnknown {
+			ask := cur
+			ask.State, ask.Reason, ask.SaleID = LegAsked, "", ""
+			steps = append([]LegEntry{ask}, steps...)
+		}
+	default:
+		return from, fmt.Errorf("%w: %q -> %q", ErrLegJournalTransition, cur.State, LegReversing)
+	}
+	for _, st := range steps {
+		if cur, err = appendTx(ctx, tx, cur, st, now); err != nil {
+			return from, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return from, fmt.Errorf("%w: commit: %v", ErrJournalWrite, err)
+	}
+	return from, nil
 }
 
 // AppendChain appends next in order, in one transaction, after the leg's

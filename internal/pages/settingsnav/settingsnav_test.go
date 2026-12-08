@@ -45,6 +45,7 @@ func TestResolve_ZeroAmendmentsGroupsCoreSettingsByCategory(t *testing.T) {
 	)
 	want := []Row{
 		{Key: "settings-store-name", Icon: "store", Label: "Shop name", Group: shop, Cat: "shop"},
+		{Key: "settings-shop-details", Icon: "store", Label: "Shop details", Group: shop, Cat: "shop"},
 		{Key: "settings-currency", Icon: "banknote", Label: "Currency", Group: shop, Cat: "shop"},
 		{Key: "settings-language", Icon: "globe", Label: "Language", Group: shop, Cat: "shop"},
 		{Key: "settings-staff-languages", Icon: "languages", Label: "Languages shown to staff", Group: shop, Cat: "shop"},
@@ -54,7 +55,9 @@ func TestResolve_ZeroAmendmentsGroupsCoreSettingsByCategory(t *testing.T) {
 		{Key: "settings-sell-screen", Icon: "shopping-cart", Label: "Sell screen", Group: selling, Cat: "selling"},
 		{Key: "settings-stock-tracking", Icon: "package", Label: "Stock", Group: selling, Cat: "selling"},
 		{Key: "settings-payments", Icon: "credit-card", Label: "Payments", Group: payments, Cat: "payments"},
+		{Key: "settings-tills-readers", Icon: "nfc", Label: "Card readers", Group: payments, Cat: "payments"},
 		{Key: "settings-printer", Icon: "printer", Label: "Receipt printer", Group: receipts, Cat: "receipts"},
+		{Key: "settings-receipt-designer", Icon: "receipt", Label: "Receipt designer", Group: receipts, Cat: "receipts"},
 		{Key: "settings-invoice", Icon: "receipt", Label: "Invoices", Group: receipts, Cat: "receipts"},
 		{Key: "settings-privacy", Icon: "shield", Label: "Privacy", Group: staff, Cat: "staff"},
 		{Key: "settings-idle-lock", Icon: "lock", Label: "Auto-lock", Group: staff, Cat: "staff"},
@@ -65,7 +68,6 @@ func TestResolve_ZeroAmendmentsGroupsCoreSettingsByCategory(t *testing.T) {
 		{Key: "settings-tills-others", Icon: "network", Label: "Other tills", Group: devices, Cat: "devices"},
 		{Key: "settings-tills-old", Icon: "clock", Label: "Old entries", Group: devices, Cat: "devices", Sub: true},
 		{Key: "settings-tills-add", Icon: "plus", Label: "Add a till", Group: devices, Cat: "devices"},
-		{Key: "settings-tills-readers", Icon: "nfc", Label: "Card readers", Group: devices, Cat: "devices"},
 		{Key: "settings-kiosk", Icon: "tablet", Label: "Kiosk", Group: devices, Cat: "devices"},
 		{Key: "settings-notices", Icon: "notice-bell", Label: "Notices", Group: devices, Cat: "devices"},
 		{Key: "settings-menulayout", Icon: "eye-off", Label: "Hidden menu tiles", Group: look, Cat: "look"},

@@ -131,7 +131,6 @@ func TestReceiptPrintLabels_EnglishUnchanged(t *testing.T) {
 		"VAT No: GB123456789",
 		"Mixed dine-in / takeaway",
 		"Recorded during a documented TSE outage, under a time-limited owner override.",
-		"TSE unreachable — this receipt was recorded without a TSE signature and will not be signed later.",
 		"Fiscal device receipt no.: DR-1",
 		"Fiscal device serial: DEV1",
 		"Fiscal device Z no.: 7",

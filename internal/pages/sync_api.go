@@ -28,6 +28,7 @@ import (
 	"github.com/universaltill/universal-till/internal/handover"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/lanaccess"
+	"github.com/universaltill/universal-till/internal/lanandroid"
 	"github.com/universaltill/universal-till/internal/lanip"
 	"github.com/universaltill/universal-till/internal/lantls"
 	"github.com/universaltill/universal-till/internal/logging"
@@ -595,6 +596,17 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 			common.LocalizedError(w, r, http.StatusConflict, "tills.pairing.error.this_till_replaced")
 			return
 		}
+		// ut-docs#7347: "Never" (this computer only) beats a pairing code:
+		// show no code and open no window. 200, not 409, so htmx swaps it
+		// (ut-docs#1499). Only where the gate exists (desktop shell): a Pi
+		// serves every peer whatever the setting says. Android has its own
+		// policy (ADR-0228).
+		if lanaccess.Gated() && !lanandroid.Enabled() && lanMode(r.Context(), d) == lanModeOff {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			fmt.Fprintf(w, `<p class="error" role="alert">%s</p>`,
+				html.EscapeString(httpx.T(httpx.ResolveLocale(w, r), "sync.error.lan_access_never")))
+			return
+		}
 		_ = r.ParseForm()
 		tok, short := tokens.issueWithShort()
 		// ut-docs#6955: a desktop main till only lets other devices on the
@@ -825,7 +837,20 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 				replaceID, existing, sameName, approvedReplace = byID.ID, byID, false, true
 			}
 		}
-		if replaceID == "" && sameName && !strings.EqualFold(name, primaryName) && !existing.SeenWithin(time.Now(), replaceLiveWindow) {
+		// ut-docs#7087: the same device retrying a replace that failed after it
+		// enrolled. Its own first attempt stamped last_seen_at, so the row now
+		// looks live; the in-memory marker says that stamp is the failed
+		// join's. It changes only the liveness test: the manager's approval of
+		// this name (below) is still the proof.
+		retryDevice := strings.TrimSpace(in.DeviceID)
+		pendingRetry := false
+		var pendingEntry replacePendingEntry
+		if sameName && retryDevice != "" && validRequesterDeviceID(retryDevice) {
+			if e, ok := replacePending.get(existing.ID, time.Now()); ok && e.deviceID == retryDevice {
+				pendingRetry, pendingEntry = true, e
+			}
+		}
+		if replaceID == "" && sameName && !strings.EqualFold(name, primaryName) && (pendingRetry || !existing.SeenWithin(time.Now(), replaceLiveWindow)) {
 			// Only a manager's approval of THIS name unlocks a replace: a typed
 			// code, or a token approved for another device name, never does.
 			approvedName, approved, aerr := pairingRepo.NameForToken(r.Context(), presented)
@@ -842,6 +867,13 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 		// not a second till. Only when that row has been quiet (a live row is a
 		// live device, as for the name rule above) and the new name is free.
 		in.DeviceID = strings.TrimSpace(in.DeviceID)
+		// ut-docs#7654: the device id this enrolment may record is the one the
+		// manager's approval NAMED (proof), never the body's claim.
+		approvedDev, approvedOK, perr := pairingRepo.RequesterDeviceForToken(r.Context(), presented)
+		if perr != nil {
+			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "sync.error.server", "sync_api", perr)
+			return
+		}
 		if replaceID == "" && validRequesterDeviceID(in.DeviceID) && in.DeviceID != "" {
 			byDev, found, derr := repo.TillByDeviceID(r.Context(), in.DeviceID)
 			if derr != nil {
@@ -852,11 +884,6 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 			// a manager approved a request that NAMED this device. A typed code,
 			// a QR token, or a self-asserted device id never unlocks it (review
 			// 2026-11-27, finding 1).
-			approvedDev, approvedOK, perr := pairingRepo.RequesterDeviceForToken(r.Context(), presented)
-			if perr != nil {
-				common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "sync.error.server", "sync_api", perr)
-				return
-			}
 			if found && approvedOK && approvedDev == in.DeviceID && !byDev.SeenWithin(time.Now(), replaceLiveWindow) && !strings.EqualFold(name, primaryName) {
 				taken, terr := repo.NameTakenExcept(r.Context(), name, byDev.ID)
 				if terr != nil {
@@ -897,7 +924,16 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 			// The role stays the enrolled till's own (a satellite keeps its
 			// TLS-only rule); a role change is the Change role action.
 			role = existing.Role
-			if err = repo.ReplaceEnrolment(r.Context(), replaceID, hashBearer(bearer), role, time.Now().Add(-replaceLiveWindow)); err == nil {
+			liveSince := time.Now().Add(-replaceLiveWindow)
+			prevLastSeen, prevDeviceID := existing.LastSeenAt, existing.DeviceID
+			if pendingRetry && replaceID == existing.ID {
+				liveSince = time.Now().Add(time.Minute) // the "seen since" stamp is the failed join's own
+				prevLastSeen, prevDeviceID = pendingEntry.prevLastSeen, pendingEntry.prevDeviceID
+			}
+			if err = repo.ReplaceEnrolment(r.Context(), replaceID, hashBearer(bearer), role, liveSince); err == nil {
+				if validRequesterDeviceID(retryDevice) && retryDevice != "" {
+					replacePending.put(replaceID, retryDevice, prevLastSeen, prevDeviceID, time.Now())
+				}
 				tillPrefix, err = repo.ReceiptPrefixOf(r.Context(), replaceID)
 				tillNo = data.TillNumberOfPrefix(tillPrefix)
 			}
@@ -931,9 +967,14 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 					_ = posRepo.InsertAudit(r.Context(), nil, "system", "till", tillID, "till_device_move_failed",
 						map[string]any{"name": name}, time.Now().UTC().Format(time.RFC3339), "")
 				}
-			} else if err := repo.SetDeviceID(r.Context(), tillID, in.DeviceID); err != nil {
-				logging.L().Warnf("sync: remember device id of enrolled till %s: %v", tillID, err)
+			} else if approvedOK && approvedDev == in.DeviceID {
+				if err := repo.SetDeviceID(r.Context(), tillID, in.DeviceID); err != nil {
+					logging.L().Warnf("sync: remember device id of enrolled till %s: %v", tillID, err)
+				}
 			}
+			// Otherwise (a QR/typed token, or a body naming a device the approval
+			// did not) nothing is recorded: the row's device id stays empty until
+			// the cloud fleet list proves it (BackfillDeviceIDs, ut-docs#7654).
 		}
 		// A satellite (only ever enrolled over TLS, above) is pinned from
 		// enrolment: its bearer is refused on plain HTTP at once, not from
@@ -1035,6 +1076,30 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 			withdrawReader(w, r, d, reader)
 			return
 		}
+		// ut-docs#7087: a till whose row was just REPLACED withdraws by undoing
+		// the replace, never by deleting the row (it keeps its name, receipt
+		// prefix and register). Without a marker this is today's path.
+		if e, replaced := replacePending.get(till.ID, time.Now()); replaced {
+			if time.Since(e.at) > joinWithdrawWindow {
+				http.Error(w, "enrolment is too old to withdraw; revoke it on the main till", http.StatusConflict)
+				return
+			}
+			dead := make([]byte, 32)
+			_, _ = rand.Read(dead)
+			if err := repo.WithdrawReplace(r.Context(), till.ID, e.prevLastSeen, e.prevDeviceID, hashBearer(hex.EncodeToString(dead))); err != nil {
+				common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "sync.error.server", "sync_api", err)
+				return
+			}
+			replacePending.del(till.ID)
+			if d.Link != nil {
+				d.Link.Disconnect(till.ID)
+			}
+			_ = posRepo.InsertAudit(r.Context(), nil, "system", "till", till.ID, "till_replace_withdrawn",
+				map[string]any{"name": till.Name}, time.Now().UTC().Format(time.RFC3339), "")
+			w.Header().Set("HX-Trigger", "tills-changed")
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		if !withinJoinWithdrawWindow(till.EnrolledAt, time.Now()) {
 			http.Error(w, "enrolment is too old to withdraw; revoke it on the main till", http.StatusConflict)
 			return
@@ -1104,14 +1169,15 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 		if _, replaced := tillReplaced(r, d); replaced {
 			link = 0
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			// link: this main till serves GET /api/sync/link at this level
-			// (ADR-0114 §11) — a replica dials only when advertised.
-			// version: what a replica without the link follows (ut-docs#2738).
-			"data": map[string]any{"till_id": till.ID, "shop_name": shopNameOrEmpty(r.Context(), d), "link": link,
-				"version": buildinfo.Version},
-			"error": nil,
-		})
+		// link: this main till serves GET /api/sync/link at this level
+		// (ADR-0114 §11) — a replica dials only when advertised.
+		// version: what a replica without the link follows (ut-docs#2738).
+		// journal_epoch(+_cut): ut-docs#7598, only with the flag on.
+		pingData := map[string]any{"till_id": till.ID, "shop_name": shopNameOrEmpty(r.Context(), d), "link": link,
+			"version": buildinfo.Version}
+		epoch, cut := mainJournalEpochAdvert(r.Context(), d)
+		putJournalEpoch(pingData, epoch, cut)
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": pingData, "error": nil})
 	})
 
 	// Revoke a replica (manager, primary only).

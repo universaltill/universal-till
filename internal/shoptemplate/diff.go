@@ -41,15 +41,33 @@ func (p Preview) LabelOnly() bool {
 // class). nil means "common" for every row.
 type BaseClass func(kind Kind, key string) uislot.Class
 
+// ItemsDiff switches the Items rows into a preview (ADR-0190 amendment 6,
+// ut-docs#7429). InUse names the Items rows the shop already uses (key = the
+// row key): such a row stays in the main list whatever the template says, so
+// it is not listed as moving. The caller reads the facts; Diff stays pure.
+type ItemsDiff struct {
+	InUse map[string]bool
+}
+
 // Diff is pure: old and new are the templates in effect before and after
 // (nil = none), ledger is what the old template recorded as seeded and
 // current the shop's present value for each seed key. Only the menu and the
 // settings cards change visibility (advanced = tucked into More settings);
-// essential vs common is ordering only and is not a change.
-func Diff(oldT, newT *Resolved, ledger Ledger, current map[string]string, base BaseClass) Preview {
+// essential vs common is ordering only and is not a change. items nil (the
+// Items demotion switch is off) leaves the Items rows out entirely, which is
+// the output this function always had; non-nil appends the Items rows that
+// move, after the menu and settings ones.
+func Diff(oldT, newT *Resolved, ledger Ledger, current map[string]string, base BaseClass, items *ItemsDiff) Preview {
 	var p Preview
-	for _, kind := range []Kind{KindMenu, KindSettings} {
+	kinds := []Kind{KindMenu, KindSettings}
+	if items != nil {
+		kinds = append(kinds, KindItems)
+	}
+	for _, kind := range kinds {
 		for _, key := range classKeys(oldT, newT, kind) {
+			if kind == KindItems && items.InUse[key] {
+				continue // in use: it stays in the main list, nothing to announce
+			}
 			b := uislot.ClassCommon
 			if base != nil {
 				if c := base(kind, key); c != "" {

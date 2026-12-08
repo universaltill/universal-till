@@ -17,8 +17,8 @@
 </p>
 {{ end }}
 {{ end }}
-{{/* The Tills page's roster (tills.html includes it; GET /ui/tills/roster
-     re-renders it standalone every 10 s on a main till — tills_roster.go).
+{{/* The Tills page's roster (tills_section_others.html includes it; on a main
+     till tills-tree.js re-renders the whole section every 10 s).
      ut-docs#2742 (ADR-0114 §10): on a main till each enrolled till shows
      its live link — Linked / Not linked as words (never colour alone), its
      role, version against this till's, update state, sales waiting to
@@ -77,14 +77,14 @@
         {{ end }}
       </td>
       {{ with .Link }}
-      <td data-live-cell>
+      <td>
         {{ if .Linked }}<span class="tag ok">{{ T "tills.link.up" }}</span>{{ else }}<span class="tag">{{ T "tills.link.down" }}</span>{{ end }}
         {{ if .HasReport }}
         <br><small class="muted">{{ if eq .QueueDepth 1 }}{{ printf (T "tills.queue_one") .QueueDepth }}{{ else }}{{ printf (T "tills.queue_other") .QueueDepth }}{{ end }}
           · {{ if .TLSPinned }}{{ T "tills.tls.pinned" }}{{ else }}{{ T "tills.tls.not_pinned" }}{{ end }}</small>
         {{ end }}
       </td>
-      <td data-live-cell>
+      <td>
         {{ if .Version }}<bdi>{{ .Version }}</bdi>{{ else }}—{{ end }}
         {{ if eq .VersionCmp "older" }}<br><small class="muted">{{ T "tills.version.older" }}</small>
         {{ else if eq .VersionCmp "newer" }}<br><small class="muted">{{ T "tills.version.newer" }}</small>
@@ -110,7 +110,7 @@
       </td>
       {{ end }}
       <td>{{ datetime .EnrolledAt }}</td>
-      <td data-live-cell>{{ if .LastSeenAt }}{{ datetime .LastSeenAt }}{{ else }}—{{ end }}</td>
+      <td>{{ if .LastSeenAt }}{{ datetime .LastSeenAt }}{{ else }}—{{ end }}</td>
       <td>
       {{/* ut-docs#405: revoke is a primary-authoritative write (ADR-0011
            §2) — .Tills syncs to every replica too, so this button must not

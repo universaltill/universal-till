@@ -283,3 +283,22 @@ func TestToRows_TillExportColumns(t *testing.T) {
 		t.Errorf("water row = %+v, want no description/age/net quantity", v)
 	}
 }
+
+// ut-docs#7472: item_type is an additive ADR-0051 row field; absent stays
+// off the wire so a row without it is byte-identical to before.
+func TestRow_JSONItemType(t *testing.T) {
+	b, err := json.Marshal(Row{ExternalID: "e", Name: "n", ItemType: "gift_voucher"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"item_type":"gift_voucher"`) {
+		t.Errorf("json = %s, want item_type gift_voucher", b)
+	}
+	b, err = json.Marshal(Row{ExternalID: "e", Name: "n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "item_type") {
+		t.Errorf("json = %s, want no item_type key when empty", b)
+	}
+}

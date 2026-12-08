@@ -19,8 +19,8 @@ import (
 // The main till's Tills page, live (ADR-0114 §10, ut-docs#2742): each
 // enrolled till's link up/down, role, version against the main till's,
 // update state, push-queue depth and TLS pin, from the link hub's in-memory
-// hellos and reports. The roster re-renders itself every 10 s through GET
-// /ui/tills/roster — only that table is swapped, never the page. Bounded:
+// hellos and reports. On a main till tills-tree.js reloads the whole tills
+// tree every 10 s through GET /ui/tills/section/{id}. Bounded:
 // one row per enrolled till, link data for at most MaxConns live links.
 
 // tillPeerView is one till's link as the roster shows it.
@@ -132,8 +132,7 @@ func mainTillDiscoveryID(ctx context.Context, d *common.Deps, primaryURL string)
 	return strings.TrimSpace(id)
 }
 
-// tillsRosterData is what tills_roster.html renders, for both the page and
-// the poll.
+// tillsRosterData is what tills_roster.html renders (the Other tills section).
 func tillsRosterData(ctx context.Context, d *common.Deps, w http.ResponseWriter, r *http.Request) (map[string]any, error) {
 	list, err := data.NewTillsRepo(d.Db).ListTills(ctx)
 	if err != nil {
@@ -187,28 +186,6 @@ func tillsRosterData(ctx context.Context, d *common.Deps, w http.ResponseWriter,
 		// and the LAN port serves TLS.
 		"NetworkKey": networkKeyView(linkInfo),
 	}, nil
-}
-
-// registerTillsRoster: GET /ui/tills/roster, the Tills page's roster table,
-// polled every 10 s on a main till. Same gate as the page.
-func registerTillsRoster(mux *http.ServeMux, d *common.Deps) {
-	mux.HandleFunc("GET /ui/tills/roster", func(w http.ResponseWriter, r *http.Request) {
-		if !canPerform(d, r, "sync_management") {
-			w.WriteHeader(http.StatusForbidden)
-			return
-		}
-		m, err := tillsRosterData(r.Context(), d, w, r)
-		if err != nil {
-			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "sync.error.server", "tills_roster", err)
-			return
-		}
-		// ut-docs#7097: the same rule as the Other tills section: a till Old
-		// entries lists is not repeated here. Cached read, never a fetch.
-		if o, oerr := tillsOthersView(r.Context(), d, m, false, false); oerr == nil && o.CloudOK {
-			m["Tills"] = withoutOldEntries(asTills(m["Tills"]), oldEntriesFrom(o))
-		}
-		httpx.RenderPartial("ui/partials/tills_roster.html", m)(w, r)
-	})
 }
 
 // networkKeyRow is the Tills page's network key line (ut-docs#4423).

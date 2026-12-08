@@ -122,6 +122,49 @@ refused too — use the nightly pre-release for test builds.
    signing is armed, see below — `checksums.txt` against its `checksums.txt.sig`
    signature first; then swaps the binary, restarts). `.deb` installs update via `apt` instead.
 
+## Promote a release to a store, and halt one
+
+Stores are never part of tagging: a release is published first, then promoted
+by hand (ADR-0194, ut-docs#6406). **Only the Microsoft Store has a promote path
+today. Google Play and the App Store have none yet**: nothing in this repo
+promotes to them, so there is nothing to approve and nothing to halt from CI.
+
+### Promote (Microsoft Store)
+
+1. Run the `promote-release` workflow from `main` (Actions, "Run workflow"):
+   - `version`: the published latest release, `X.Y.Z`;
+   - `dry_run`: leave `true` first. `true` never changes the Store;
+   - `probe_store`: with `dry_run=true`, also runs a read-only probe of the
+     Store API (needs the approval below);
+   - `commit`: real run only, submit after setting the package.
+2. The run verifies the release (digest, signed checksums, Authenticode, silent
+   installer, a soak) and, for a probe or a real run, waits for the owner's
+   required-reviewer approval of the `msstore-submit` environment, on that
+   run's page. That approval is the only manual act.
+3. The run summary and the standing issue "Store release log" record the result.
+   The marker file `store-release/microsoft.opened` is the owner's opening of
+   the Microsoft Store: do not remove it to stop a release (use the halt below).
+
+### Halt
+
+| Store | How to stop or pull a release |
+|-------|-------------------------------|
+| Microsoft | Partner Center: swap the package for the previous version by hand while the submission API answers 403; or remove the app from sale there. Cancel a waiting `promote-release` run in Actions (nothing has reached the Store before the approval). |
+| Google Play | Play Console, Release > the track: halt the rollout. No CI path. |
+| App Store | App Store Connect: pause the phased release, or remove the app from sale. No CI path. |
+
+### Health watch
+
+`store-health.yml` runs daily (06:15 UTC) and checks, with no identity, that the
+public Microsoft listing answers HTTP 200 and that the latest release has its
+installer and checksum assets. A breach opens one `store-health` / `p1` issue in
+this repo (or comments on the open one); it never halts anything. It is **off**
+until the repository variable `STORE_HEALTH_ENABLED` is set to `true`. Play
+vitals and App Store Connect sources are not wired (they need an identity).
+
+The full per-store checklist is `ut-docs/reference/store-release-checklist.md`
+(lands with ut-docs#6937).
+
 ## Release signing (ADR-0178)
 
 The till's self-updater trusts `checksums.txt` only if `checksums.txt.sig` is a

@@ -36,6 +36,15 @@ func TestUpdateApplyErrorKey(t *testing.T) {
 		{"bad signature (ADR-0178)", fmt.Errorf("v1 checksums.txt: %w", selfupdate.ErrSignature), "settings.update.error.verify_failed"},
 		{"untrusted asset (stand-in for #2285)", errors.New("release asset is not on the trusted release host"), "settings.update.error.failed"},
 		{"unknown", errors.New("disk full"), "settings.update.error.failed"},
+		// ut-docs#7793: a transient give-up names its own step.
+		{"release unreachable", &selfupdate.StepError{Step: selfupdate.StepRelease, Tries: 6, Transient: true, Err: errors.New("releases API: HTTP 502")}, "settings.update.error.release_unreachable_plural"},
+		{"checksums unreachable", &selfupdate.StepError{Step: selfupdate.StepChecksums, Tries: 6, Transient: true, Err: &url.Error{Op: "Get", URL: "https://x", Err: errors.New("TLS handshake timeout")}}, "settings.update.error.checksums_unreachable_plural"},
+		{"download unreachable", fmt.Errorf("download: %w", &selfupdate.StepError{Step: selfupdate.StepDownload, Tries: 6, Transient: true, Err: &url.Error{Op: "Get", URL: "https://x", Err: errors.New("TLS handshake timeout")}}), "settings.update.error.download_unreachable_plural"},
+		{"download 404 is not an outage", fmt.Errorf("download: %w", &selfupdate.StepError{Step: selfupdate.StepDownload, Tries: 1, Err: errors.New("HTTP 404")}), "settings.update.error.failed"},
+		{"download local write failure is not an outage", fmt.Errorf("download: %w", &selfupdate.StepError{Step: selfupdate.StepDownload, Tries: 1, Err: errors.New("write /x: no space left on device")}), "settings.update.error.failed"},
+		{"release 403 stays check_failed", &selfupdate.StepError{Step: selfupdate.StepRelease, Tries: 1, Err: errors.New("releases API: HTTP 403")}, "settings.update.check_failed"},
+		{"verify step keeps verify_failed", &selfupdate.StepError{Step: selfupdate.StepVerify, Err: errors.New("checksum mismatch: got a want b")}, "settings.update.error.verify_failed"},
+		{"install step keeps failed", &selfupdate.StepError{Step: selfupdate.StepInstall, Err: errors.New("back up current binary: permission denied")}, "settings.update.error.failed"},
 	} {
 		if got := updateApplyErrorKey(c.err); got != c.want {
 			t.Errorf("%s: updateApplyErrorKey(%q) = %q, want %q", c.name, c.err, got, c.want)
@@ -134,9 +143,9 @@ func TestUpdateApplySuccessHelpersAreLocalized(t *testing.T) {
 		t.Errorf("current message not localized: %s", rec.Body.String())
 	}
 	rec = httptest.NewRecorder()
-	respondUpdateApplyInstalled(rec, "tr", "1.2.3")
-	if !strings.Contains(rec.Body.String(), httpx.T("tr", "status.update_restarting")) || !strings.Contains(rec.Body.String(), `"version":"1.2.3"`) {
-		t.Errorf("installed message not localized / version missing: %s", rec.Body.String())
+	respondUpdateApplyStarted(rec, "tr", "1.2.3")
+	if rec.Code != http.StatusAccepted || !strings.Contains(rec.Body.String(), httpx.T("tr", "status.update_checking")) || !strings.Contains(rec.Body.String(), `"version":"1.2.3"`) || !strings.Contains(rec.Body.String(), `"started":true`) {
+		t.Errorf("started message not localized / version missing: %d %s", rec.Code, rec.Body.String())
 	}
 }
 

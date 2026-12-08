@@ -43,6 +43,7 @@ import (
 	"github.com/universaltill/universal-till/internal/plugins/marketplace"
 	"github.com/universaltill/universal-till/internal/pluginsettingsreport"
 	"github.com/universaltill/universal-till/internal/pos"
+	"github.com/universaltill/universal-till/internal/shopdetails"
 	"github.com/universaltill/universal-till/internal/ui"
 )
 
@@ -647,11 +648,27 @@ func cloudSetQuickButtonLayout(ctx context.Context, d *common.Deps, barcodes []s
 	return fmt.Sprintf("layout applied to %d buttons", n), nil
 }
 
+// unrecognisedBackofficeReplica is true for a replica (a primary_url is
+// set) in display.mode backoffice that has no valid sync.till_role yet, so
+// its check-in carries no till_role for ut-cloud's seal-target exclusion
+// (ut-docs#7970; till-user-directives.md §1a rule (b)). Such a till reports
+// no directive_key.
+func unrecognisedBackofficeReplica(ctx context.Context, d *common.Deps) bool {
+	if d.SyncPrimaryURL(ctx) == "" {
+		return false
+	}
+	if mode, _, _ := d.Settings.Get(ctx, "display.mode"); mode != "backoffice" {
+		return false
+	}
+	role, _, _ := d.Settings.Get(ctx, tillRoleSettingsKey)
+	return !data.ValidTillRole(strings.TrimSpace(role))
+}
+
 // remoteStoreNameReport is the read side for DeviceExtra's `store_name`
 // (ut-docs#3246): the main till's store.name setting, normalised the way
 // Settings → My shop saves it, so a name edited on the till shows up in my.
 // Only the main till calls it (the caller gates on SyncPrimaryURL, like
-// directive_key and users): it is the one place the shop decides.
+// users): it is the one place the shop decides.
 //
 // The cloud adopts the reported name only while no cloud rename
 // (a set_setting store.name directive) is still pending for the shop, so a
@@ -677,6 +694,21 @@ func remoteStoreNameReport(ctx context.Context, d *common.Deps) (string, bool) {
 		return "", false
 	}
 	return name, true
+}
+
+// remoteCityReport is the read side for DeviceExtra's `city` (ADR-0238 d1,
+// ut-docs#7717): store.city through config.NormalizePlaceName. ok is false,
+// and the key is left out, on a read error, an unset city or a refused one.
+func remoteCityReport(ctx context.Context, d *common.Deps) (string, bool) {
+	raw, found, err := d.Settings.Get(ctx, shopdetails.KeyCity)
+	if err != nil || !found {
+		return "", false
+	}
+	city, err := config.NormalizePlaceName(raw)
+	if err != nil {
+		return "", false
+	}
+	return city, true
 }
 
 // remoteCountryReport is the read side for DeviceExtra's `country`
@@ -1372,10 +1404,11 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 	configGate := &configReportGate{}
 	rolesGate := &rolesReportGate{}
 	qbGate := &quickButtonsReportGate{}
-	// The main till's directive key (reference/till-user-directives.md §1):
-	// created lazily by DeviceExtra at the first check-in as main till,
-	// opened by the user directive hooks.
-	directiveKeys := directivekey.New()
+	// This till's directive key (till-user-directives.md §1): created
+	// lazily by DeviceExtra at the first check-in on any till; opened only
+	// by main-till hooks behind requirePrimaryDirective (user directives,
+	// set_plugin_secret, import_customers).
+	directiveKeys := directivekey.Shared()
 	return cloudsync.Hooks{
 		// ADR-0176: the notices pull asks for the till's default UI language.
 		NoticeLang: httpx.DefaultLocale,
@@ -1787,18 +1820,45 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 			if kid, ok := approvalkey.Shared().KeyID(); ok {
 				extra["approval_kid"] = kid
 			}
-			// The main till's directive key, on every check-in (contract
-			// §1): created here at the first one. A satellite never
-			// creates or reports one, so the cloud clears a key a
-			// demoted till reported before.
-			if d.SyncPrimaryURL(ctx) == "" {
+			// Every till's own directive key, on every check-in
+			// (till-user-directives.md §1, shop-config-v1 §4.4 "Who
+			// receives"): main, additional, satellite and self-order kiosk
+			// alike, whatever credential it syncs with. Created here at
+			// the first check-in; never rotated (demote/promote keeps the
+			// file and kid). Holding it grants a replica nothing:
+			// main-till types are skipped by Tick (mainTillOnlyTypes) and
+			// refused by requirePrimaryDirective before any open.
+			// ut-docs#7436 slice 2.
+			//
+			// A back-office replica reports role=backoffice, a main-till
+			// role. It reports its key once it sends a valid till_role:
+			// ut-cloud then excludes it from main-till seal targets
+			// (claims.SealExcluded rule (b), till-user-directives.md §1a)
+			// whatever credential it holds (ut-docs#7970). Until then (a
+			// replica that joined an older main till, before its first
+			// admin pull records sync.till_role) it reports and creates no
+			// key, so the cloud can't seal main-till directives to it.
+			if !unrecognisedBackofficeReplica(ctx, d) {
 				if rep := directiveKeys.Report(); rep != nil {
 					extra["directive_key"] = rep
 				}
+			}
+			if d.SyncPrimaryURL(ctx) == "" {
 				// ut-docs#3246: the shop name, so a rename saved under
 				// Settings → My shop reaches my. See remoteStoreNameReport.
 				if name, ok := remoteStoreNameReport(ctx, d); ok {
 					extra["store_name"] = name
+				}
+				// ADR-0238 d1/d2 (ut-docs#7717, #7720): the shop's town or
+				// city (tier 1) and the shared contact details (tier 2,
+				// only while sharing is on, or a pending withdrawal).
+				// cloudsync drops them before checkin-notice-v3 and strips
+				// them while "Send usage facts" is off.
+				if city, ok := remoteCityReport(ctx, d); ok {
+					extra["city"] = city
+				}
+				if block, _ := shopdetails.Report(func(k string) string { v, _, _ := d.Settings.Get(ctx, k); return v }); block != nil {
+					extra["shop_details"] = block
 				}
 				// ut-docs#2774: where replicas reach this main till on the
 				// LAN, for their cloud-assisted re-discovery. See

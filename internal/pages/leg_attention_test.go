@@ -1990,11 +1990,18 @@ func TestLegReconcile_BootDuringLiveSettleListsNothing_7039(t *testing.T) {
 		t.Fatalf("settle = %d %s", rec.Code, rec.Body.String())
 	}
 	e.wantNotListed(t, "live-1")
+	// ut-docs#7390: the settle closed the leg live (attempt_settled_live), so
+	// the next boot has nothing left to close.
 	res = ReconcilePaymentLegs(context.Background(), e.dp, time.Now().Add(time.Minute))
-	if res.Closed != 1 {
-		t.Fatalf("next boot result = %+v, want Closed=1", res)
+	if res != (LegReconcileResult{}) {
+		t.Fatalf("next boot result = %+v, want the zero value", res)
 	}
-	e.wantClosed(t, "live-1")
+	if got := e.last(t, "live-1"); got.State != data.LegResolved || got.Reason != data.LegReasonAttemptSettledLive {
+		t.Fatalf("leg = %+v, want resolved/attempt_settled_live", got)
+	}
+	if c := strings.Join(e.chain(t, "live-1"), ","); c != "asked,unknown,resolved" {
+		t.Fatalf("chain = %s", c)
+	}
 }
 
 // AC4: the guard is released on every return path of a pass.
@@ -2565,4 +2572,197 @@ func TestApprovedNoSale_JournalFailureStaysListedRetryAlreadyStamped_7391(t *tes
 		t.Fatalf("audits = %+v", audits)
 	}
 	e.wantNotListed(t, "tap-1")
+}
+
+// --- ut-docs#7390: the attention resolve closes an unknown/asked leg ---
+
+// AC5, AC6, AC7: E4.
+func TestTapAttentionResolve_ClosesUnknownOrAskedLeg_7390(t *testing.T) {
+	for _, chain := range [][]string{{data.LegAsked, data.LegUnknown}, {data.LegAsked}} {
+		for _, tc := range []struct {
+			decision, status, wantState, wantReason string
+			received                                int64
+		}{
+			{"not_charged", "requires_payment_method", data.AttemptResolvedNotCharged, "manager_resolved", 0},
+			{"charged_refund_at_provider", "succeeded", data.AttemptApproved, data.AttemptReasonChargedNoSale, 120},
+		} {
+			t.Run(strings.Join(chain, "+")+"/"+tc.decision, func(t *testing.T) {
+				e := legRig(t)
+				e.orphan(t, "tap-1", "stripe")
+				e.seed(t, "tap-1", "tapstripe", chain...)
+				e.broker.setStatus(piStatus(tc.status, tc.received))
+				rec := e.resolveAttn(t, e.manager, "tap-1", tc.decision, "", dataAPITestManagerPIN)
+				if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"leg_resolved":true`) {
+					t.Fatalf("= %d %s", rec.Code, rec.Body.String())
+				}
+				if a := e.attemptByKey(t, "tap-1"); a.State != tc.wantState || a.Reason != tc.wantReason {
+					t.Fatalf("attempt = %+v", a)
+				}
+				if got := e.last(t, "tap-1"); got.State != data.LegResolved || got.Reason != data.LegReasonAttemptSettledLive {
+					t.Fatalf("leg = %+v", got)
+				}
+				e.wantNotListed(t, "tap-1")
+				if res := ReconcilePaymentLegs(context.Background(), e.dp, time.Now().Add(time.Minute)); res != (LegReconcileResult{}) {
+					t.Fatalf("boot after = %+v", res)
+				}
+			})
+		}
+	}
+}
+
+// AC15: a key a kiosk basket still holds locked is never closed live.
+func TestTapAttentionResolve_KioskLockedLegNotClosedRetryReasks_7390(t *testing.T) {
+	for _, tc := range []struct{ decision, status string }{
+		{"not_charged", "requires_payment_method"},
+		{"charged_refund_at_provider", "succeeded"},
+	} {
+		t.Run(tc.decision, func(t *testing.T) {
+			e := legRig(t)
+			e.dp.KioskEngine = pos.NewServiceWithResolver(pos.Config{}, nil)
+			e.orphan(t, "kiosk-leg", "stripe")
+			e.seed(t, "kiosk-leg", "tapstripe", data.LegAsked, data.LegUnknown)
+			e.dp.KioskEngine.LockTender("kiosk-sig", pos.PendingTender{Unknown: []pos.UnknownLeg{{MethodID: "tapstripe", Currency: "gbp", RequestID: "kiosk-leg", Amount: money.FromMinor(120), Tap: true}}})
+			e.broker.setStatus(piStatus(tc.status, 120))
+			rec := e.resolveAttn(t, e.manager, "kiosk-leg", tc.decision, "", dataAPITestManagerPIN)
+			if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"leg_resolved":false`) {
+				t.Fatalf("= %d %s", rec.Code, rec.Body.String())
+			}
+			if got := e.last(t, "kiosk-leg"); got.State != data.LegUnknown {
+				t.Fatalf("leg = %s, want still unknown", got.State)
+			}
+			if tc.decision != "not_charged" {
+				return
+			}
+			hook := newLegJournalTracker(e.dp).hook(legBase("kiosk-leg", "tapstripe", money.FromMinor(135), "EUR", ""))
+			if err := hook(context.Background()); err != nil {
+				t.Fatalf("the kiosk's retry was refused: %v", err)
+			}
+			if got := e.last(t, "kiosk-leg"); got.State != data.LegAsked || got.Ask != 2 {
+				t.Fatalf("leg = %+v, want asked, ask 2", got)
+			}
+		})
+	}
+}
+
+// AC15, table-QR half (review R1): a key a table-QR session basket holds as its
+// locked leg is not closed live either; boot closes it later.
+func TestTapAttentionResolve_TableQRLockedLegNotClosed_7390(t *testing.T) {
+	e := legRig(t)
+	e.dp.SelfOrderSessions = pos.NewSessionBasketManager(func() *pos.Service { return pos.NewServiceWithResolver(pos.Config{}, nil) })
+	_, sess, ok := e.dp.SelfOrderSessions.Create()
+	if !ok {
+		t.Fatal("no session basket")
+	}
+	e.orphan(t, "qr-leg", "stripe")
+	e.seed(t, "qr-leg", "tapstripe", data.LegAsked, data.LegUnknown)
+	sess.LockTender("qr-sig", pos.PendingTender{Unknown: []pos.UnknownLeg{{MethodID: "tapstripe", Currency: "gbp", RequestID: "qr-leg", Amount: money.FromMinor(120), Tap: true}}})
+	e.broker.setStatus(piStatus("requires_payment_method", 120))
+	rec := e.resolveAttn(t, e.manager, "qr-leg", "not_charged", "", dataAPITestManagerPIN)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"leg_resolved":false`) {
+		t.Fatalf("= %d %s", rec.Code, rec.Body.String())
+	}
+	if got := e.last(t, "qr-leg"); got.State != data.LegUnknown {
+		t.Fatalf("leg = %s, want still unknown", got.State)
+	}
+}
+
+// AC11: only a decided attempt closes its leg.
+func TestLiveClose_NotWhenAttemptUndecided_7390(t *testing.T) {
+	type tc struct {
+		name  string
+		setup func(e *legEnv, id string)
+		want  bool
+	}
+	cases := []tc{
+		{"pending", func(e *legEnv, id string) { e.seedAttempt(t, id, data.AttemptPending, "") }, false},
+		{"unknown", func(e *legEnv, id string) { e.seedAttempt(t, id, data.AttemptUnknown, "") }, false},
+		{"approved override", func(e *legEnv, id string) { e.seedAttempt(t, id, data.AttemptApproved, "") }, false},
+		{"no row", func(e *legEnv, id string) {}, false},
+		{"read failure", func(e *legEnv, id string) { e.dropTable(t, "payment_attempts") }, false},
+		{"cancelled control", func(e *legEnv, id string) { e.seedAttempt(t, id, data.AttemptCancelled, "") }, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := legRig(t)
+			c.setup(e, "lc-1")
+			e.seed(t, "lc-1", "tapstripe", data.LegAsked, data.LegUnknown)
+			release := holdKey(t, "lc-1")
+			got := closeSettledTapLeg(context.Background(), e.dp, "lc-1")
+			release()
+			if got != c.want {
+				t.Fatalf("closed = %v, want %v", got, c.want)
+			}
+			wantLast := data.LegUnknown
+			if c.want {
+				wantLast = data.LegResolved
+			}
+			if l := e.last(t, "lc-1"); l.State != wantLast {
+				t.Fatalf("leg = %s, want %s", l.State, wantLast)
+			}
+		})
+	}
+}
+
+// AC13: a refund key is never closed live, whatever its attempt says.
+func TestLiveClose_RefundKeyNeverClosed_7390(t *testing.T) {
+	e := legRig(t)
+	key := data.RefundLegKey("s1", "tapstripe", "r1")
+	e.seedAttempt(t, key, data.AttemptCancelled, "")
+	e.seed(t, key, "tapstripe", data.LegAsked, data.LegUnknown)
+	release := holdKey(t, key)
+	defer release()
+	if closeSettledTapLeg(context.Background(), e.dp, key) {
+		t.Fatal("a refund leg was closed live")
+	}
+	if c := strings.Join(e.chain(t, key), ","); c != "asked,unknown" {
+		t.Fatalf("chain = %s", c)
+	}
+}
+
+// AC9: a boot pass that read the leg before the live close appends nothing.
+func TestLegReconcile_StaleBootPassAfterLiveCloseAppendsNothing_7390(t *testing.T) {
+	for name, state := range map[string]string{"decided": data.AttemptCancelled, "undecided": data.AttemptUnknown} {
+		t.Run(name, func(t *testing.T) {
+			e := legRig(t)
+			e.seedAttempt(t, "race-1", state, "")
+			e.seed(t, "race-1", "tapstripe", data.LegAsked, data.LegUnknown)
+			stale := e.last(t, "race-1")
+			if err := legRepo(e.dp).Append(context.Background(), data.LegEntry{RequestID: "race-1", State: data.LegResolved, Reason: data.LegReasonAttemptSettledLive, MethodID: "tapstripe", AmountMinor: 135, Currency: "EUR"}); err != nil {
+				t.Fatalf("live close: %v", err)
+			}
+			var res LegReconcileResult
+			reconcileGuarded(context.Background(), e.dp, legRepo(e.dp), stale, &res)
+			if res != (LegReconcileResult{}) {
+				t.Fatalf("stale pass result = %+v", res)
+			}
+			if c := strings.Join(e.chain(t, "race-1"), ","); c != "asked,unknown,resolved" {
+				t.Fatalf("chain = %s", c)
+			}
+		})
+	}
+}
+
+// ut-docs#7398: a till_restarted refund leg lists the honest "does not know"
+// wording, never the refund_no_return "was refunded" one.
+func TestLegAttention_RestartRefundLegIsUnconfirmed_7398(t *testing.T) {
+	e := legRig(t)
+	saleID, _ := seedCompletedSaleForRefund(t, e.dp)
+	key := data.RefundLegKey(saleID, "cardpay", "att-7398:abcd")
+	for _, s := range []string{data.LegAsked, data.LegUnknown, data.LegWarned} {
+		le := data.LegEntry{RequestID: key, State: s, MethodID: "cardpay", AmountMinor: 120, Currency: "EUR"}
+		if s == data.LegWarned {
+			le.Reason = data.LegReasonRestart
+		}
+		if err := legRepo(e.dp).Append(context.Background(), le); err != nil {
+			t.Fatal(err)
+		}
+	}
+	frag := e.fragment(t, e.manager)
+	body := bodyText(frag)
+	if !strings.Contains(body, enText(t, "pay.attention.explain.refund_unconfirmed")) {
+		t.Errorf("fragment lacks refund_unconfirmed wording: %s", body)
+	}
+	if strings.Contains(body, enText(t, "pay.attention.explain.refund_no_return")) {
+		t.Errorf("fragment claims the money was refunded: %s", body)
+	}
 }

@@ -20,20 +20,23 @@ var FixedMenu = []string{
 	"/settings", "/plugins", "/help", "/report-issue",
 }
 
-// FixedRail: the rail is not demotable in v1, so every rail row is fixed.
-var FixedRail = []string{"/", "/menu", "/inventory", "/orders"}
+// FixedRail: the two protected rail rows (Sell and Menu). A template may demote
+// the others to advanced, which hides the icon; the shop restores it under
+// Settings > Hidden menu tiles (ADR-0088 amendment, ut-docs#7941, owner 2026-12-06).
+var FixedRail = []string{"/", "/menu"}
 
-// FixedItems: the Items rows are not demotable in v1, so every row is fixed.
-var FixedItems = []string{
-	"/catalog", "/categories", "/inventory", "/modifiers", "/catalog/option-sets",
-}
+// FixedItems: the Items rows a template can never class. The two rows not
+// listed (/modifiers, /catalog/option-sets) may be classed advanced by a
+// template (ADR-0190 amendment 6, ut-docs#7429): the Items page then lists
+// them under its "More item tools" fold-out, never while they are in use.
+var FixedItems = []string{"/catalog", "/categories", "/inventory"}
 
 // FixedSettings: the protected data cards plus the cards that must stay
 // reachable for every shop type.
 var FixedSettings = []string{
 	"settings-data", "settings-retention", "settings-all",
 	"settings-issuereport", "settings-menulayout", "settings-payments",
-	"settings-backup", "settings-store-name", "settings-currency",
+	"settings-backup", "settings-store-name", "settings-shop-details", "settings-currency",
 	"settings-language", "settings-shop-type",
 }
 

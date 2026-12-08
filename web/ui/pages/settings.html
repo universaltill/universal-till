@@ -348,25 +348,17 @@
   </div>
 </div>
 {{ end }}
-{{ if .canTills }}
-<div class="card" id="settings-tills-readers">
-  <h2>{{ T "tills.tab.readers" }}</h2>
-  <p class="muted" data-tills-live role="status" aria-live="polite" data-failed="{{ T "tills.tree.old.remove_failed" }}"></p>
-  <div id="tills-readers-body" class="tills-lazy" data-tills-body hx-get="/ui/tills/section/readers" hx-trigger="ut:load-section" hx-swap="innerHTML">
-    <p class="muted">{{ T "tills.tree.checking" }}</p>
-  </div>
-</div>
-{{ end }}
 {{/* ADR-0200 (ut-docs#6559): Settings > Privacy. The registration notice
-     (checkin-notice-v2, owner-approved) tells a shop to "switch off
+     (checkin-notice-v3, ADR-0238) tells a shop to "switch off
      "Send usage facts"" in Settings > Privacy, so this card and that switch
      carry exactly those names (internal/pages/privacy_card_test.go pins
      them to the notice text). Status only: where this till stands (an icon
      AND words, never colour alone), when the cloud last answered, the
      notice, and the one switch. Managers only (the caller passes nil
      otherwise; the sidebar row is filtered the same way in
-     filterSettingsNavForRender). Rendering it is what "the notice was shown"
-     means for a till set up before the notice existed. */}}
+     filterSettingsNavForRender). Rendering it marks nothing (#7862): the
+     page's script marks the notice shown once its text is on screen
+     (POST /api/settings/privacy/notice-shown). */}}
 {{ if .registrationCard }}
 <div class="card" id="settings-privacy">
   <h2>{{ T "settings.privacy.title" }} {{ helpLink "claim" }}</h2>
@@ -379,15 +371,25 @@
       {{ else }}⚠️ {{ T "settings.registration.status.not_registered" }}{{ end }}
     </p>
     <p class="muted" data-testid="cloud-record-last-checkin">{{ if .lastCheckin }}{{ printf (T "settings.registration.last_checkin") (datetime .lastCheckin) }}{{ else }}{{ T "settings.registration.no_checkin" }}{{ end }}</p>
-    <div class="registration-notice" data-testid="registration-notice">
-      <h4 style="margin:.6rem 0 .2rem">{{ T "registration.notice.title" }}</h4>
-      <p>{{ T "registration.notice.body" }}</p>
-      <p>{{ T "registration.notice.fields" }}</p>
-      <p>{{ T "registration.notice.purpose" }}</p>
-      <p>{{ T "registration.notice.retention" }}</p>
-      <p>{{ T "registration.notice.availability" }}</p>
-      <p>{{ T "registration.notice.stop_hint" }}</p>
-      <p>{{ T "registration.notice.controller" }}</p>
+    {{ template "checkin_notice.html" }}
+    {{/* ut-docs#7716: the statement-of-fact button. Never required; what the
+         notice describes happens whether or not it is pressed. Posts to the
+         same endpoint as the notice-read screen (surface settings). */}}
+    <div class="set-gap-s" data-testid="notice-read-privacy">
+      {{ if .noticeReadReceipt }}
+      <p role="status" data-testid="notice-read-done">{{ T "notice.read.done" }}</p>
+      {{ else }}
+      <p class="muted">{{ T "notice.read.effect" }}</p>
+      <p class="muted">{{ T "notice.read.receipt" }}</p>
+      <form id="notice-read-privacy-form" hx-boost="false">
+        <input type="hidden" name="checkin_version" value="checkin-notice-v4">
+        <input type="hidden" name="details_version" value="shop-details-notice-v1">
+        <input type="hidden" name="surface" value="settings">
+        <input type="hidden" name="next" value="/settings#settings-privacy">
+        <button type="button" class="btn secondary btn-touch" hx-post="/api/notice-read/confirm" hx-include="#notice-read-privacy-form" hx-target="#notice-read-msg" hx-swap="innerHTML" data-testid="notice-read-confirm">{{ T "notice.read.confirm" }}</button>
+      </form>
+      <span id="notice-read-msg" aria-live="polite"></span>
+      {{ end }}
     </div>
     {{/* The switch posts on change, like launch-on-startup below: ON = the till
          sends (stop=0), OFF = stop=1. hx-vals reads the checkbox by id (see the
@@ -430,7 +432,7 @@
      here would render its text to a cashier's page). */}}
 {{ if .isManager }}
 <div class="card" id="settings-diagnostics">
-  <h2>{{ T "settings.diagnostics.title" }} {{ helpLink "display" }}</h2>
+  <h2>{{ T "settings.diagnostics.title" }} {{ helpLink "diagnostic-mode" }}</h2>
   {{ template "diagnostics_block.html" . }}
 </div>
 {{ end }}
@@ -1115,6 +1117,15 @@
      manager, so most tills show nothing. Outside the set-lock fieldset: Retry
      and Resolve are payment actions, not shop-wide setting writes. */}}
 <div id="pay-attention" hx-get="/ui/settings/payment-attention" hx-trigger="load" hx-swap="innerHTML"></div>
+{{ if .canTills }}
+<div class="card" id="settings-tills-readers">
+  <h2>{{ T "tills.tab.readers" }}</h2>
+  <p class="muted" data-tills-live role="status" aria-live="polite" data-failed="{{ T "tills.tree.old.remove_failed" }}"></p>
+  <div id="tills-readers-body" class="tills-lazy" data-tills-body hx-get="/ui/tills/section/readers" hx-trigger="ut:load-section" hx-swap="innerHTML">
+    <p class="muted">{{ T "tills.tree.checking" }}</p>
+  </div>
+</div>
+{{ end }}
 <!-- ut-docs#1817: the short customer-facing order number scheme -- a sale
      keeps its permanent receipt_no unchanged (refunds/reports/fiscal
      record); this only picks how the SEPARATE, additional display number
@@ -1376,17 +1387,32 @@
   </label>
   <p class="muted">{{ T "settings.stock_tracking.hint" }}</p>
   <div id="allow-negative-inventory-msg" aria-live="polite" class="muted" style="min-height:1.2rem"></div>
+  {{/* ut-docs#7639: locations.address_enabled is shop-wide too, so the one
+       fieldset lock above (KeyAllowNegativeInventory) covers both. */}}
+  <label class="set-block">
+    <input type="checkbox" id="locations-address-cb" name="enabled"
+           hx-post="/api/settings/locations-address" hx-trigger="change" hx-swap="none"
+           hx-vals="js:{enabled: document.getElementById('locations-address-cb').checked}"
+           data-before-request="clear-text:locations-address-msg"
+           data-after-request="fail toggle-checked save-error:settings-save-error"
+           {{ if eq (index .settingsMap "locations.address_enabled") "true" }}checked{{ end }}>
+    {{ T "settings.locations_address.label" }}
+  </label>
+  <p class="muted">{{ T "settings.locations_address.hint" }}</p>
+  <div id="locations-address-msg" aria-live="polite" class="muted" style="min-height:1.2rem"></div>
   </fieldset>
 </div>
 <script>
 (function () {
-  var cb = document.getElementById('allow-negative-inventory-cb');
-  if (!cb) return;
-  var msg = document.getElementById('allow-negative-inventory-msg');
   var T = { saved: "{{ T "settings.display.change_saved" }}" };
-  cb.addEventListener('htmx:afterRequest', function (ev) {
-    var ct = ev.detail.xhr.getResponseHeader('Content-Type') || '';
-    if (ev.detail.successful && ct.indexOf('text/html') === -1) { renderNotice(msg, 'success', T.saved); }
+  [['allow-negative-inventory-cb', 'allow-negative-inventory-msg'], ['locations-address-cb', 'locations-address-msg']].forEach(function (p) {
+    var cb = document.getElementById(p[0]);
+    if (!cb) return;
+    var msg = document.getElementById(p[1]);
+    cb.addEventListener('htmx:afterRequest', function (ev) {
+      var ct = ev.detail.xhr.getResponseHeader('Content-Type') || '';
+      if (ev.detail.successful && ct.indexOf('text/html') === -1) { renderNotice(msg, 'success', T.saved); }
+    });
   });
 })();
 </script>
@@ -2438,6 +2464,14 @@
 })();
 </script>
 {{ end }}
+<!-- ut-docs#7941: the receipt designer (header, footer, logo, item codes, staff
+     names, barcode) listed under Receipts & printers; manager-only like the
+     link it replaces in the printer card. -->
+<div class="card" id="settings-receipt-designer">
+  <h2>{{ T "settings.receipt_designer.title" }}</h2>
+  <p class="muted">{{ T "settings.receipt_designer.help" }}</p>
+  {{ if .isManager }}<p class="set-row"><a class="btn" href="/receipt-designer" data-testid="receipt-designer-link">{{ T "settings.receipt_designer.open" }}</a></p>{{ else }}<p class="muted">{{ T "settings.receipt_designer.manager_only" }}</p>{{ end }}
+</div>
 <!-- ut-docs#866: invoice seller identity is elevation-wired — the card
      renders for every session (server-side checkOrElevate is the real
      gate). -->
@@ -2623,6 +2657,70 @@
   </fieldset>
   </div>
 </div>
+{{/* ut-docs#7720 / #7717 (ADR-0238): the shop's town or city (tier 1,
+     always sent with its name) and its contact details (tier 2, sent only
+     while "Share these details" is ticked; an opt-out under legitimate
+     interests, never called consent). Elevation-wired like the Shop name
+     card, so it renders for every session; one Save for the whole card, so
+     an untick and an edit never land half-done. Unticking withdraws: the
+     cloud deletes its copy when the main till next connects. The card shows
+     checkin-notice-v3 (legal #7716 H3) and a save marks it shown. */}}
+{{ with .shopDetails }}
+<div class="card" id="settings-shop-details">
+  <h2>{{ T "settings.shop_details.title" }} {{ helpLink "shop-details" }}</h2>
+  <p class="muted">{{ T "settings.shop_details.help" }}</p>
+  <div id="settings-shop-details-region" data-ut-refresh="#settings-shop-details-region" data-ut-saved-msg="#shop-details-msg">
+  <fieldset class="set-lock" data-lock-region="settings-shop-details"{{ if index $.lockedRegions "settings-shop-details" }} disabled{{ end }}>
+  {{ if index $.lockedRegions "settings-shop-details" }}{{ template "set-lock-note" }}{{ end }}
+  <form class="shop-details-form" hx-post="/api/settings/shop-details" hx-target="#shop-details-msg" hx-swap="innerHTML" data-after-request="ok not-html refresh-region; fail save-error:settings-save-error" novalidate>
+    <input type="hidden" name="share_details_shown" value="1">
+    {{ if .country }}<p class="muted" data-testid="shop-details-country">{{ printf (T "name_shop.country_line") .country }}</p>{{ end }}
+    {{/* ut-docs#7722 (ADR-0238 d6): hidden until shop-locate.js finds the browser able (Geolocation, secure context) and the till online; the address is always typeable. */}}
+    {{ if .locate }}
+    <div id="shop-locate" class="set-gap-s" hidden data-endpoint="/api/settings/shop-details/locate" data-testid="shop-details-locate">
+      <p class="muted" id="shop-locate-explain">{{ T "settings.shop_details.locate_explain" }}</p>
+      <button class="btn" type="button" data-locate-button aria-describedby="shop-locate-explain" data-testid="shop-details-locate-button">{{ T "settings.shop_details.locate" }}</button>
+      <p class="muted" role="status" aria-live="polite" hidden data-locate-unavailable data-testid="shop-details-locate-unavailable">{{ T "settings.shop_details.locate_unavailable" }}</p>
+    </div>
+    <script src="/public/shop-locate.js?v={{ assetv "public/shop-locate.js" }}" defer></script>
+    {{ end }}
+    <label>{{ T "setup.country.city_label" }}
+      <input type="text" name="city" value="{{ .city }}" maxlength="80" dir="auto" autocomplete="address-level2"
+             autocapitalize="words" spellcheck="false" aria-required="true" data-testid="shop-details-city">
+    </label>
+    <div class="setup-share">
+      <p class="setup-share-heading">{{ T "setup.details.share_heading" }}</p>
+      <label class="setup-share-tick">
+        <input type="checkbox" name="share_details" value="on"{{ if .share }} checked{{ end }} aria-describedby="shop-details-notice-text shop-details-stop" data-testid="shop-details-share">
+        {{ T "setup.details.share_label" }}
+      </label>
+      <p class="muted" id="shop-details-notice-text">{{ T "setup.details.share_notice" }}</p>
+      <p class="muted" id="shop-details-stop">{{ T "setup.details.share_stop" }}</p>
+      <p class="muted">{{ T "settings.shop_details.unshare_confirm" }}</p>
+      <p class="muted">{{ T "setup.details.share_more" }}</p>
+    </div>
+    <div class="setup-details-grid">
+      {{ $det := .details }}
+      {{ range .fields }}
+      <label>{{ T .LabelKey }}
+        <input type="{{ .Type }}" name="details_{{ .Name }}" value="{{ index $det .Name }}" maxlength="{{ .Max }}" dir="{{ .Dir }}"
+               autocomplete="{{ .Autocomplete }}"{{ if .Autocap }} autocapitalize="{{ .Autocap }}"{{ end }}{{ if .NoSpellcheck }} spellcheck="false"{{ end }}{{ if .Inputmode }} inputmode="{{ .Inputmode }}"{{ end }}
+               data-testid="shop-details-{{ .Name }}">
+        {{ if eq .Name "contact_name" }}<span class="muted">{{ T "setup.details.contact_name_hint" }}</span>{{ end }}
+      </label>
+      {{ end }}
+    </div>
+    <p class="muted" aria-live="polite" data-testid="shop-details-status" data-status="{{ .status }}">{{ if .statusAt }}{{ printf (T .status) (datetime .statusAt) }}{{ else }}{{ T .status }}{{ end }}</p>
+    {{ if .stopped }}<p class="muted" data-testid="shop-details-stopped">{{ T "settings.shop_details.status_stopped" }}</p>{{ end }}
+    <p class="muted">{{ T "settings.shop_details.remove_hint" }}</p>
+    <details class="set-gap-s" open><summary>{{ T "registration.notice.v3.title" }}</summary>{{ template "checkin_notice.html" }}</details>
+    <button class="btn" type="submit" data-testid="shop-details-save">{{ T "common.save" }}</button>
+    <span id="shop-details-msg" aria-live="polite" data-testid="shop-details-msg"></span>
+  </form>
+  </fieldset>
+  </div>
+</div>
+{{ end }}
 <!-- ut-docs#867: currency and shop-type post to elevation-wired endpoints —
      both cards render for every session. -->
 <div class="card" id="settings-currency">
@@ -3000,19 +3098,20 @@
   // ut-docs#6332: the one label slot above a card's title when a shop-type
   // template promoted it (Recommended) or tucked it into More settings. Text
   // only, never colour alone; a card never carries both.
-  if (navIndexEl) {
-    navItems.forEach(function (item) {
-      if (!item.tag) return;
-      var txt = navIndexEl.getAttribute(item.tag === 'tucked' ? 'data-tag-tucked' : 'data-tag-recommended');
-      var h = item.card.querySelector('h2, h3');
-      if (!txt || !h) return;
-      var p = document.createElement('p');
-      p.className = 'settings-card-tag settings-card-tag-' + item.tag;
-      p.setAttribute('data-testid', 'settings-card-tag');
-      p.textContent = txt;
-      h.parentNode.insertBefore(p, h);
-    });
+  // ut-docs#7900: factored out so a card an htmx swap replaced gets its label
+  // back (rebindSwappedCards below).
+  function applyCardTag(item) {
+    if (!navIndexEl || !item.tag) return;
+    var txt = navIndexEl.getAttribute(item.tag === 'tucked' ? 'data-tag-tucked' : 'data-tag-recommended');
+    var h = item.card.querySelector('h2, h3');
+    if (!txt || !h) return;
+    var p = document.createElement('p');
+    p.className = 'settings-card-tag settings-card-tag-' + item.tag;
+    p.setAttribute('data-testid', 'settings-card-tag');
+    p.textContent = txt;
+    h.parentNode.insertBefore(p, h);
   }
+  navItems.forEach(applyCardTag);
   // Snapshot of the fully-built tree (nav-item <li>s AND group-heading
   // <li>s) so a search restores the exact same markup afterwards — restoreNav
   // below replays these same nodes rather than reconstructing from navItems
@@ -3267,6 +3366,48 @@
 
   applyHash(false);
 
+  // ut-docs#7862 (ADR-0238 amendment 2026-12-04, legal M8): the Privacy card
+  // marks the check-in notice shown only when its text is on screen, not on
+  // every render of /settings. Observing the notice block covers every way in
+  // (deep link, hashchange, nav tap, search hit, category tile): a hidden
+  // section, the landing grid and the list-first narrow view have no box, so
+  // they never intersect. Once per page load; the server is idempotent.
+  (function () {
+    var sent = false;
+    var io = null;
+    var SEL = '#settings-privacy [data-testid="registration-notice"]';
+    function mark(el) {
+      if (sent) return;
+      sent = true;
+      var body = new URLSearchParams({ version: el.getAttribute('data-notice-version') || '' });
+      try {
+        fetch('/api/settings/privacy/notice-shown', { method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() })
+          // A 4xx (stale version, no permission) will not change on retry:
+          // stay sent. A 5xx or lost request tries again after the next htmx
+          // settle (not a tight loop while offline).
+          .then(function (res) { if (res.status >= 500) sent = false; })
+          .catch(function () { sent = false; });
+      } catch (e) { sent = false; }
+    }
+    function watch() {
+      var el = document.querySelector(SEL);
+      if (!el || sent || !('IntersectionObserver' in window)) return;
+      if (io) io.disconnect();
+      // Watch the notice's heading, not the whole block: the block can be
+      // several screens tall on a phone, and a one-pixel sliver of it at the
+      // viewport edge is not "on screen". Half the heading visible is.
+      var target = el.querySelector('h4') || el;
+      io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (e) { if (e.isIntersecting) { mark(el); io.disconnect(); } });
+      }, { threshold: 0.5 });
+      io.observe(target);
+    }
+    watch();
+    // registration-refresh swaps #settings-privacy out of band: observe the new node.
+    document.body.addEventListener('htmx:afterSettle', function () { if (!sent) watch(); });
+  })();
+
   // A same-page hash change (e.g. tapping the status bar's #registration
   // link while already on /settings) is not a reload — follow it.
   window.addEventListener('hashchange', function () { applyHash(true); });
@@ -3283,7 +3424,13 @@
     showSection(id, { updateHash: true, focusPanel: true });
     zoomGrow('settings-panel');
     var hitIndex = a.getAttribute('data-hit');
-    if (hitIndex !== null) revealHit(index[Number(hitIndex)]);
+    if (hitIndex !== null) {
+      // The index is dropped when a swap replaces cards (rebindSwappedCards,
+      // ut:region-refreshed) while results are on screen: rebuild it (same
+      // order for the same DOM) so the hit lands in the live card.
+      if (!index) buildIndex();
+      revealHit(index[Number(hitIndex)]);
+    }
   });
 
   if (homeLink) {
@@ -3346,6 +3493,51 @@
     var m = sel ? r.querySelector(sel) : null;
     if (m && typeof renderNotice === 'function') renderNotice(m, 'success', savedText);
   });
+  // ut-docs#7900: an htmx swap can replace a top-level card (the hidden
+  // registration-refresh span swaps #settings-privacy out of band). The fresh
+  // node has none of the state this script put on the old one: not
+  // settings-section-hidden, not the template tag, and navItems/cardById/cards
+  // still point at the detached node. Re-bind each detached card to the
+  // connected node of the same id and re-apply the hidden state from
+  // `current` (null on the landing grid, whose shell is hidden: nothing to do,
+  // the next showSection toggles every card). showSection is NOT called: it
+  // would fire ut:section-shown, add has-selection and move focus. htmx copies
+  // the old node's attributes onto the new one and sets the server's back
+  // after a short settle, so afterSettle is the listener that matters: it
+  // re-applies the hidden state after that reset. oobAfterSwap only closes
+  // the ~20 ms window before the settle (a nav tap there); it is idempotent.
+  function rebindSwappedCards() {
+    var changed = false;
+    navItems.forEach(function (item) {
+      if (item.card.isConnected) return;
+      var fresh = document.getElementById(item.id);
+      if (!fresh || fresh.parentNode !== grid || !fresh.classList.contains('card')) return;
+      var at = cards.indexOf(item.card);
+      if (at >= 0) cards[at] = fresh;
+      cardById[item.id] = fresh;
+      item.card = fresh;
+      applyCardTag(item);
+      changed = true;
+    });
+    if (changed) {
+      index = null;
+      // Results on screen carry indexes into the dropped index: redraw them
+      // from a fresh one so a tapped hit reveals inside the live card.
+      var q = search ? (search.value || '').trim() : '';
+      if (showingResults && q) renderResults(q);
+    }
+    // Also on a settle after the rebind: the settle step resets the class.
+    if (!current) return;
+    navItems.forEach(function (item) {
+      if (!item.card.isConnected) return;
+      var hide = current.id !== item.id;
+      if (item.card.classList.contains('settings-section-hidden') !== hide) {
+        item.card.classList.toggle('settings-section-hidden', hide);
+      }
+    });
+  }
+  document.body.addEventListener('htmx:oobAfterSwap', rebindSwappedCards);
+  document.body.addEventListener('htmx:afterSettle', rebindSwappedCards);
   function buildIndex() {
     index = [];
     navItems.forEach(function (item) {
@@ -3465,9 +3657,8 @@
 })();
 </script>
 {{/* ut-docs#7173: lazy Tills & devices sections, the one Save on This till,
-     "Remove all" for old entries, the tree's count tag; ut-docs#7097: the
-     roster's live cells. */}}
-<script defer src="/public/tills-live.js?v={{ assetv "public/tills-live.js" }}"></script>
+     "Remove all" for old entries, the tree's count tag, and (ut-docs#7304) the
+     one 10 s poll of Other tills + Old entries. */}}
 <script defer src="/public/tills-tree.js?v={{ assetv "public/tills-tree.js" }}"></script>
 {{ end }}
 {{/* ut-docs#2981: the note inside a set-lock fieldset (settings_shopwide_lock.go)

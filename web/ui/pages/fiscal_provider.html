@@ -47,8 +47,19 @@
     <p class="muted">{{ T "settings.fiscal_provider.not_available" }}</p>
   </div>
   <div class="card">
-    <h3>{{ T "settings.fiscal_provider.fiskaltrust.name" }}</h3>
+    <h3>{{ T "settings.fiscal_provider.fiskaltrust.name" }} {{ if eq .current .cloudProvider }}<span class="chip tone-ok">{{ T "settings.fiscal_provider.current" }}</span>{{ end }}</h3>
+    {{ if not .cloudOK }}
     <p class="muted">{{ T "settings.fiscal_provider.not_available" }}</p>
+    {{ else }}
+    {{ if and .canChange (ne .current .cloudProvider) }}
+    <form method="post" action="/api/settings/fiscal-provider">
+      <input type="hidden" name="provider" value="{{ .cloudProvider }}">
+      <label>{{ T "settings.fiscal_provider.confirm.pin" }} <input type="password" name="owner_pin" inputmode="numeric" autocomplete="off" required></label>
+      <button type="submit" class="btn primary">{{ T "settings.fiscal_provider.choose" }}</button>
+    </form>
+    {{ end }}
+    <p><a class="btn secondary" href="/ui/settings/fiscal-provider/connect">{{ T "settings.fiscal_connect.title" }}</a></p>
+    {{ end }}
   </div>
 </div>
 </div>

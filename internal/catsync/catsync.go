@@ -11,6 +11,8 @@
 // that name (ADR-0161 Amendment 2, ut-docs#4734); anything else is created with the repository
 // primitives the file importer uses (EnsureCategoryUnder,
 // FindOrCreateTaxCode, CreateItemTx's SKU rule, an opening stock movement).
+// A row may say it is a gift voucher (item_type); an existing item's type is
+// never changed (ut-docs#7472).
 // A link whose item is gone is recreated and re-pointed. Stock is set
 // through a stock movement (reason "import_sync"), never overwritten.
 //
@@ -27,6 +29,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/universaltill/universal-till/catimport/catalogrules"
 	"github.com/universaltill/universal-till/internal/catalogtypes"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/logging"
@@ -110,21 +113,30 @@ type Sample struct {
 	// text names (ut-docs#4485): the till translates them, a client may too.
 	IssueCode string   `json:"issue_code,omitempty"`
 	IssueArgs []string `json:"issue_args,omitempty"`
+	// ItemType is gift_voucher on a gift voucher's row (ut-docs#7472); empty
+	// for a standard item.
+	ItemType string `json:"item_type,omitempty"`
 }
 
 // Result counts what a run did (or, for a preview, would do).
 type Result struct {
-	New       int      `json:"new"`
-	Updated   int      `json:"updated"`
-	Unchanged int      `json:"unchanged"`
-	Issues    int      `json:"issues"`
-	Samples   []Sample `json:"samples"`
+	New       int `json:"new"`
+	Updated   int `json:"updated"`
+	Unchanged int `json:"unchanged"`
+	Issues    int `json:"issues"`
+	// GiftVouchers: of New, the gift vouchers created; a preview counts what
+	// a commit would create (ut-docs#7472).
+	GiftVouchers int      `json:"gift_vouchers"`
+	Samples      []Sample `json:"samples"`
 }
 
 func (r *Result) add(s Sample) {
 	switch s.Action {
 	case ActionNew:
 		r.New++
+		if s.ItemType == catalogtypes.ItemTypeGiftVoucher {
+			r.GiftVouchers++
+		}
 	case ActionUpdated:
 		r.Updated++
 	case ActionUnchanged:
@@ -147,6 +159,11 @@ type plan struct {
 	state   data.SyncItemState
 	addBC   []catalogtypes.BarcodeInput
 	delta   float64 // stock movement quantity, when "stock" is a change
+	// addTags are the row's tags the item does not carry yet (ut-docs#7870):
+	// a row adds tags and never removes one.
+	addTags []string
+	// giftVoucher: the row creates or updates a gift voucher (ut-docs#7472).
+	giftVoucher bool
 }
 
 // runner carries one run's repositories, executor and per-run caches.
@@ -305,6 +322,9 @@ func Run(ctx context.Context, db *sql.DB, rows []json.RawMessage, opt Options) (
 			}
 		}
 		s.Action, s.Changes = p.action, p.changes
+		if p.giftVoucher && p.action != ActionIssue {
+			s.ItemType = catalogtypes.ItemTypeGiftVoucher
+		}
 		s.setIssue(p.issue)
 		res.add(s)
 		if opt.Commit {
@@ -402,6 +422,20 @@ func (rn *runner) plan(ctx context.Context, r *row) (plan, error) {
 		if other, ok := rn.claimedItem[p.target]; ok && other != r.ext {
 			return issue(IssueItemAlreadyMatched), nil
 		}
+	}
+
+	// ut-docs#7472: an import never changes an item's type.
+	voucher := r.itemType == catalogtypes.ItemTypeGiftVoucher
+	if p.target != "" {
+		have, _ := catalogtypes.NormalizeItemType(p.state.ItemType)
+		if r.itemType != "" && r.itemType != have {
+			return issue(IssueItemTypeMismatch), nil
+		}
+		voucher = have == catalogtypes.ItemTypeGiftVoucher
+	}
+	if voucher {
+		r.dropGoodsFields()
+		p.giftVoucher = true
 	}
 
 	if p.target == "" {
@@ -567,6 +601,7 @@ func (rn *runner) planNew(ctx context.Context, r *row, p *plan) (plan, error) {
 	}
 	p.action = ActionNew
 	p.addBC = r.barcodes
+	p.addTags = r.tags
 	if rn.opt.Stock && r.hasStock && math.Abs(r.stock) > stockEpsilon {
 		p.delta = r.stock
 	}
@@ -630,6 +665,28 @@ func (rn *runner) planUpdate(ctx context.Context, r *row, p *plan) (plan, error)
 	}
 	if len(p.addBC) > 0 {
 		p.changes = append(p.changes, "barcode")
+	}
+	if len(r.tags) > 0 {
+		cur, err := rn.cat.ItemTags(ctx, rn.q, p.target)
+		if err != nil {
+			return plan{}, err
+		}
+		have := make(map[string]bool, len(cur))
+		for _, l := range cur {
+			have[catalogrules.TagKey(l)] = true
+		}
+		for _, l := range r.tags {
+			if !have[catalogrules.TagKey(l)] {
+				p.addTags = append(p.addTags, l)
+			}
+		}
+		// An item already at its limit takes no more: not a change, so a
+		// re-run of the same file settles to "unchanged".
+		if len(p.addTags) > 0 && len(cur) < catalogrules.MaxTagsPerItem {
+			p.changes = append(p.changes, "tags")
+		} else {
+			p.addTags = nil
+		}
 	}
 	if rn.opt.Stock && r.hasStock && !st.StockUntracked {
 		cur, _, err := rn.inv.CurrentQty(ctx, rn.tx, rn.opt.LocationID, p.target, "")
@@ -735,9 +792,10 @@ func (rn *runner) apply(ctx context.Context, r *row, p *plan) error {
 	if p.action == ActionNew {
 		in := catalogtypes.ItemInput{
 			Name: r.name, SKU: r.sku, BasePrice: r.price.Minor(), Unit: "each",
-			IsWeighed: r.weighed, IsActive: true,
+			IsWeighed: r.weighed, IsActive: true, ItemType: r.itemType,
 		}
 		setOptionalFields(&in, r)
+		catalogtypes.ApplyItemTypeRules(&in)
 		var err error
 		if in.CategoryID, err = rn.ensureCategory(ctx, r.catPath); err != nil {
 			return err
@@ -775,6 +833,17 @@ func (rn *runner) apply(ctx context.Context, r *row, p *plan) error {
 			return fmt.Errorf("stock movement: %w", err)
 		}
 	}
+	if len(p.addTags) > 0 {
+		// Add-only. A tag that does not fit (the item or the shop's
+		// vocabulary is at its limit) is left out; the row still lands.
+		skipped, err := rn.cat.AddItemTagsTx(ctx, rn.tx, itemID, p.addTags)
+		if err != nil {
+			return fmt.Errorf("tags: %w", err)
+		}
+		if len(skipped) > 0 {
+			logging.L().Warnf("[catsync] source %s (external_id %q): %d tag(s) not added (%s)", rn.opt.Source, r.ext, len(skipped), skipped[0].Code)
+		}
+	}
 	return rn.links.Upsert(ctx, rn.tx, rn.opt.Source, EntityItems, r.ext, itemID)
 }
 
@@ -798,6 +867,7 @@ func (rn *runner) applyUpdate(ctx context.Context, r *row, p *plan) error {
 		}
 		it.Name, it.BasePrice, it.IsActive = r.name, r.price.Minor(), r.active || tempActive
 		setOptionalFields(&it, r)
+		catalogtypes.ApplyItemTypeRules(&it)
 		if changed["category"] {
 			if it.CategoryID, err = rn.ensureCategory(ctx, r.catPath); err != nil {
 				return err
