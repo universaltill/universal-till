@@ -51,7 +51,7 @@
       "tr": "5daf126e70908a4d3ffbc9b5c4e628a4760d59a2d690ab7b511ae9eb9ec096aa"
     },
     "channel-orders": {
-      "en": "f1c3eae0cb71a086d2990b00d86fbe828ffd3b2a8cbce7fd7455fe144c35caef",
+      "en": "6e794d4a65a1f347b4654f24c032b3396650fc421352f5c8963cf27a517128c8",
       "fa": "da11fe5647ad32546e7a9c622409a13f37d31b9668b76b906cd3d0c229d4df4f",
       "ar": "85895691062fe4424e9b4ef5eb6cec1b57fc949abc77dc7c19a4acf841959767",
       "tr": "992123d36e434056277c803997866daac7304a1bcaeb84a496e354faaa3fcff9"
@@ -189,7 +189,7 @@
       "tr": "69c18ab2ea8b58b4bbebdd271210191dc26bdd7f7baeb130a9c802023678080d"
     },
     "plugins": {
-      "en": "553161fee6fcd0c44342d1a10bfc723546a4879fd53026d1da0ad952725b3697",
+      "en": "8a6d2d878f93b550a0b18c5ec14b1d5ddf5574b7a598cd91557123938fdf7fd2",
       "fa": "c4bc272c7fd3b59427fe680da5e51abfb94b2f1af0447674b7ff924d09c3bf88",
       "ar": "f18d5cc4e463edf3004efc95e3029a266b9c6b501add06a32f74f355731079e4",
       "tr": "878581bcf7ebc3cfbab6dd8fd7f03f9e901f87cddf397325a925f69f80d05e1d"
@@ -2007,10 +2007,10 @@
       "sha256": "8ba254b1ee2617cc84d830e11829174174211c18c7f920308497046290508a66"
     },
     "web/ui/pages/plugins_store.html": {
-      "sha256": "c077f64d5bdf109ab3aecdaf97bc910c2e6daa971745486064c2fca4762e657f"
+      "sha256": "983c1f5b262e3523e710718bf32a8899d0a1b00ee1c27bf046793d9e32b32963"
     },
     "web/ui/pages/plugins_store_detail.html": {
-      "sha256": "c72d194f2fed31ca8397ded943ccc166e067da597b442307a8f83d1c7e962390"
+      "sha256": "7dd6e0208e78c32485da565d17a043b28bc92e36ae4643ed439d37bf1905e543"
     },
     "web/ui/pages/promotions.html": {
       "sha256": "a78849e592abb959d07e45e1ebb73fedff4b203760649eb233335f305c54d9b3"
@@ -2292,7 +2292,7 @@
       "sha256": "cda925a6d2f575139aea50d1e232864bf8773d0ed645995c7ca688294ad8a832"
     },
     "web/ui/partials/plugin_store_bits.html": {
-      "sha256": "f6d67871dd6b06b315a5ef15bd578074489082ee259c10aee832474b3399f71e"
+      "sha256": "ce1c23525a738931f48b28c4b265703dea86e53cb6e6c90eeb2ad1cac3234a75"
     },
     "web/ui/partials/pluginview/controls.html": {
       "sha256": "8f0b553f69202df8474c5095e48157862f72cdc517608c5caa14c3f863c123aa"
