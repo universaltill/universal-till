@@ -149,6 +149,18 @@ func registerSyncSettings(mux *http.ServeMux, d *common.Deps, refresh func(conte
 				fail(http.StatusConflict, "main_till_only", "the shop type and its template are changed on the main till")
 				return
 			}
+			if storage == common.KeyUserApplyProofRequired {
+				// ut-docs#7416: shop-wide so the bundle carries it main ->
+				// replica, but a paired till's bearer alone must never switch
+				// the operator proof off (or on).
+				fail(http.StatusConflict, "main_till_only", "the operator-proof setting is changed on the main till")
+				return
+			}
+			if storage == common.KeyUserApplyPINRecheck {
+				// ut-docs#7417: same rule for the sealed-PIN re-check switch.
+				fail(http.StatusConflict, "main_till_only", "the PIN re-check setting is changed on the main till")
+				return
+			}
 			switch logical {
 			case common.KeyCountry:
 				// Trimmed as the local handlers trim it.

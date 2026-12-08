@@ -180,15 +180,25 @@ func buildDeliveryKitchenTargets(ctx context.Context, d *common.Deps, o data.Cha
 }
 
 // deliveryPlatformName is what the till shows as an order's platform: the
-// contract's origin_channel slug ("deliveroo"), else the plugin key. Channel
-// plugins run in the cloud, so the till has no display name of its own for
-// them (ut-docs#6988 Tester D3). The ticket, the board, the kitchen rows and
-// the strip all use it.
-func deliveryPlatformName(originChannel, pluginKey string) string {
-	if originChannel != "" {
-		return originChannel
+// contract's origin_channel slug ("deliveroo"), else the aggregator slug
+// ("deliverect"), else the translated generic label. Never the plugin key:
+// channel plugins run in the cloud, so the till has no display name for them
+// and a raw id ("com.vendor.channel-x") is noise to a cook (ut-docs#7486 D2).
+// The ticket, the board, the kitchen rows and the strip all use it.
+func deliveryPlatformName(locale, originChannel, aggregator string) string {
+	return deliveryPlatformLabel(originChannel, aggregator, httpx.T(locale, "delivery.platform.unknown"))
+}
+
+// deliveryPlatformLabel is the shared core: first non-blank of origin,
+// aggregator, unknown.
+func deliveryPlatformLabel(originChannel, aggregator, unknown string) string {
+	if v := strings.TrimSpace(originChannel); v != "" {
+		return v
 	}
-	return pluginKey
+	if v := strings.TrimSpace(aggregator); v != "" {
+		return v
+	}
+	return unknown
 }
 
 // deliveryKitchenTicket maps a stored order (a subset of its lines) onto the
@@ -201,7 +211,7 @@ func deliveryKitchenTicket(o data.ChannelOrder, lines []data.ChannelOrderLine, s
 	if t, err := time.Parse(time.RFC3339, when); err == nil {
 		when = t.Local().Format("2006-01-02 15:04")
 	}
-	in := print.ChannelTicketOrder{Service: o.Service, Platform: deliveryPlatformName(o.OriginChannel, o.PluginKey), Aggregator: o.Aggregator,
+	in := print.ChannelTicketOrder{Service: o.Service, Platform: deliveryPlatformLabel(o.OriginChannel, o.Aggregator, kitchenTicketText(locale, charset, "delivery.platform.unknown")), Aggregator: o.Aggregator,
 		OrderNo: o.OrderNumber, Time: when, Note: o.Note}
 	for _, l := range lines {
 		tl := print.ChannelTicketLine{Qty: l.Qty, Name: l.Name, Note: l.Note}

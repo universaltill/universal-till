@@ -1,6 +1,9 @@
 package uislot
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 func allRows() map[string][]Entry {
 	return map[string][]Entry{
@@ -22,7 +25,7 @@ func TestClassValid(t *testing.T) {
 }
 
 func TestEveryCoreRowDeclaresValidClass(t *testing.T) {
-	want := map[string]int{KindSettings: 41, KindMenu: 25, KindItems: 5, KindRail: 4}
+	want := map[string]int{KindSettings: 42, KindMenu: 27, KindItems: 5, KindRail: 4}
 	for kind, rows := range allRows() {
 		if len(rows) != want[kind] {
 			t.Errorf("%s has %d rows, want %d: update the class tables with the new row", kind, len(rows), want[kind])
@@ -35,16 +38,45 @@ func TestEveryCoreRowDeclaresValidClass(t *testing.T) {
 	}
 }
 
-func TestRailAndItemsRowsAreCommonAndFixed(t *testing.T) {
-	for kind, rows := range map[string][]Entry{KindRail: CoreRail, KindItems: CoreItems} {
-		for _, e := range rows {
-			if e.Class != ClassCommon {
-				t.Errorf("%s %q class = %q, want common", kind, e.Key, e.Class)
-			}
-			if !FixedClassFor(kind, e.Key) {
-				t.Errorf("%s %q must be fixed (not demotable in v1)", kind, e.Key)
-			}
+func TestRailRowsAreCommonAndFixed(t *testing.T) {
+	want := []string{"/", "/menu", "/inventory", "/orders"}
+	if len(CoreRail) != len(want) {
+		t.Fatalf("CoreRail has %d rows, want %d", len(CoreRail), len(want))
+	}
+	for _, e := range CoreRail {
+		if e.Class != ClassCommon {
+			t.Errorf("rail %q class = %q, want common", e.Key, e.Class)
 		}
+		// ADR-0088 amendment (ut-docs#7941): only Sell and Menu are fixed; a
+		// template may demote the other rail icons (which hides them).
+		if want := IsProtectedRailKey(e.Key); FixedClassFor(KindRail, e.Key) != want {
+			t.Errorf("rail %q fixed = %v, want %v", e.Key, !want, want)
+		}
+	}
+}
+
+// ADR-0190 amendment 6 (ut-docs#7429): every Items row is common by base;
+// three are fixed and exactly two may be classed advanced by a template. A
+// sixth row fails here and forces a decision: fixed or demotable.
+func TestItemsRowsBaseCommon_DemotableSetIsExact(t *testing.T) {
+	wantFixed := []string{"/catalog", "/categories", "/inventory"}
+	wantDemotable := []string{"/modifiers", "/catalog/option-sets"}
+	var fixed, demotable []string
+	for _, e := range CoreItems {
+		if e.Class != ClassCommon {
+			t.Errorf("items %q base class = %q, want common", e.Key, e.Class)
+		}
+		if FixedClassFor(KindItems, e.Key) {
+			fixed = append(fixed, e.Key)
+		} else {
+			demotable = append(demotable, e.Key)
+		}
+	}
+	if !reflect.DeepEqual(fixed, wantFixed) {
+		t.Errorf("fixed Items rows = %v, want %v", fixed, wantFixed)
+	}
+	if !reflect.DeepEqual(demotable, wantDemotable) {
+		t.Errorf("demotable Items rows = %v, want %v", demotable, wantDemotable)
 	}
 }
 
@@ -113,7 +145,7 @@ func TestCoreSettingsBaseClasses(t *testing.T) {
 		"settings-catalog-pre-pack-unit-price": ClassAdvanced, "settings-sell-screen": ClassCommon,
 		"settings-stock-tracking": ClassCommon, "settings-backup": ClassEssential,
 		"settings-data": ClassAdvanced, "settings-retention": ClassAdvanced, "settings-cloud-staff": ClassAdvanced,
-		"settings-printer": ClassCommon, "settings-invoice": ClassCommon,
+		"settings-printer": ClassCommon, "settings-receipt-designer": ClassCommon, "settings-invoice": ClassCommon,
 		"settings-idle-lock": ClassCommon, "settings-staff-links": ClassCommon, "settings-user-sync": ClassCommon,
 		"settings-kiosk":     ClassCommon,
 		"settings-telemetry": ClassAdvanced, "settings-notices": ClassCommon,

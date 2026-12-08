@@ -144,8 +144,11 @@ type SaleInput struct {
 	Lines          []SaleLineInput
 	Payments       []PaymentInput
 	OriginalSaleID string // for returns; creates sale_links entry when set
-	Note           string
-	ReceiptNo      string
+	// RefundAttemptID (ut-docs#7846): for a return, the refund form's attempt
+	// id; recorded in this sale's tx so a resubmit is refused. "" = none.
+	RefundAttemptID string
+	Note            string
+	ReceiptNo       string
 	// DisplayNo (ut-docs#1817) is the short, customer-facing order number --
 	// an ADDITIONAL identity, never a substitute for ReceiptNo above. Same
 	// pre-allocated-vs-empty convention as ReceiptNo: "" (the live checkout
@@ -341,6 +344,10 @@ type SaleLineInput struct {
 	// an ordinary line. Stored on the sale line and echoed on sale.completed.
 	PluginRef   string
 	PluginRefBy string
+	// StaffID / StaffName (ut-docs#7941): who did this line, id plus a name
+	// snapshot. Stored on the sale line; a refund line copies them.
+	StaffID   string
+	StaffName string
 }
 
 // json tags (independent review, ut-docs#543): PaymentInput is never
@@ -1314,6 +1321,8 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 					RefundOfLineID: l.RefundOfLineID,
 					PluginRef:      l.PluginRef,
 					PluginRefBy:    l.PluginRefBy,
+					StaffID:        l.StaffID,
+					StaffName:      l.StaffName,
 				})
 
 				for _, m := range l.Modifiers {
@@ -1503,6 +1512,11 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 			if in.SaleType == "return" && in.OriginalSaleID != "" {
 				if err := repo.InsertSaleLink(ctx, tx, uuid.NewString(), saleID, in.OriginalSaleID, "return"); err != nil {
 					return err
+				}
+				if in.RefundAttemptID != "" {
+					if err := repo.InsertRefundAttemptTx(ctx, tx, in.OriginalSaleID, in.RefundAttemptID, saleID); err != nil {
+						return err
+					}
 				}
 			}
 

@@ -40,6 +40,8 @@ func TestDescribePermission_ADR0121DescKeys(t *testing.T) {
 		// like an ordinary https net:<host> grant.
 		"net:validation:crl.example-ca.eu": "plugins.permissions.desc.net_validation",
 		"net:validation:[2001:db8::1]":     "plugins.permissions.desc.net_validation",
+		// ut-docs#7838: a provider-scoped sandbox grant says when it counts.
+		"provider:fiskaltrust:net:possystem-api-sandbox.fiskaltrust.eu": "plugins.permissions.desc.provider_sandbox",
 	}
 	for perm, key := range want {
 		b := describePermission(perm)
@@ -131,6 +133,20 @@ func TestPluginStoreRendersADR0121PermissionDescriptionsAsVisibleText(t *testing
 		}
 		if got := strings.Count(body, "perm-badge"); got != 4 {
 			t.Errorf("%s: want 4 permission badges, got %d", loc, got)
+		}
+	}
+}
+
+// ut-docs#7838: a production host, a wildcard or an unknown provider is no
+// provider grant and gets no description.
+func TestDescribePermission_ProviderRowsMustBeWellFormed(t *testing.T) {
+	for _, perm := range []string{
+		"provider:fiskaltrust:net:possystem-api.fiskaltrust.eu",
+		"provider:fiskaltrust:net:*",
+		"provider:bogus:net:possystem-api-sandbox.fiskaltrust.eu",
+	} {
+		if k := describePermission(perm).DescKey; k != "" {
+			t.Errorf("describePermission(%q).DescKey = %q, want none", perm, k)
 		}
 	}
 }

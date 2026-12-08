@@ -152,6 +152,8 @@ var dynamicPollURLs = map[string][]string{
 	"web/ui/partials/pairing_wait.html": {"/api/sync/pair-status", "/api/setup/pair-status"},
 	// The customer's own order-tracking page: no session at all.
 	"web/ui/partials/order_tracking_status.html": {"/o/tok/status"},
+	// ut-docs#7101: a gallery slide polls itself every 4 s while its picture downloads.
+	"web/ui/partials/item_gallery_slide.html": {"/ui/item-gallery/slide"},
 }
 
 // requestPollers are templated pollers whose path is a plugin's own route,

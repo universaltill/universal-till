@@ -70,9 +70,14 @@ type WasmRuntime struct {
 	warmed         map[string]bool
 	compileWorkers int
 	timeout        time.Duration
-	netTimeout     time.Duration   // wider deadline for plugins holding net:*
-	hasNet         map[string]bool // plugin id → granted net:* permission
-	hasTCP         map[string]bool // plugin id → granted tcp:* permission (raw device transport)
+	// idleSweep is how often the per-generation sweeper closes idle plugin
+	// databases, idleMaxAge how long a store may sit unused first
+	// (ut-docs#7241). Fields so a test can shorten them.
+	idleSweep  time.Duration
+	idleMaxAge time.Duration
+	netTimeout time.Duration   // wider deadline for plugins holding net:*
+	hasNet     map[string]bool // plugin id → granted net:* permission
+	hasTCP     map[string]bool // plugin id → granted tcp:* permission (raw device transport)
 	// tapEntries is plugin id → payment entry keys declaring tap: true
 	// (ut-docs#6455); their authorize/refund dispatches get TapGateTimeout.
 	tapEntries map[string]map[string]bool
@@ -290,6 +295,13 @@ func (w *WasmRuntime) timeoutForEvent(pluginID string, ev Event) time.Duration {
 // memory.grow past it returns -1 inside the guest; the till keeps running.
 const wasmMemoryLimitPages = 1024
 
+// Plugin database idle close (ut-docs#3157, #7241): a store unused for
+// pluginDBMaxIdle is closed; the sweeper checks every pluginDBIdleSweep.
+const (
+	pluginDBMaxIdle   = 60 * time.Second
+	pluginDBIdleSweep = 60 * time.Second
+)
+
 // NewWasmRuntime creates the runtime without a persistent compile cache;
 // baseDir is the plugin install root (e.g. ./data/plugins). Production uses
 // NewWasmRuntimeWithCache.
@@ -304,6 +316,8 @@ func NewWasmRuntime(baseDir string) *WasmRuntime {
 		lastLoad:    map[string]wasmLoadOutcome{},
 		warmed:      map[string]bool{},
 		timeout:     2 * time.Second,
+		idleSweep:   pluginDBIdleSweep,
+		idleMaxAge:  pluginDBMaxIdle,
 		netTimeout:  10 * time.Second,
 		hasNet:      map[string]bool{},
 		hasTCP:      map[string]bool{},
@@ -318,6 +332,33 @@ func NewWasmRuntime(baseDir string) *WasmRuntime {
 	}
 }
 
+// startIdleSweep starts this Sync generation's plugin-database sweeper on
+// schedCtx: Sync's own CloseIdle runs only on a reload, so a till that never
+// reloads would keep a once-used store open forever (ut-docs#7241). It is
+// counted in w.wg like the schedule tickers and ends with schedCtx (next Sync
+// or Close). Never on the sale path; no lock is held across the close I/O.
+func (w *WasmRuntime) startIdleSweep(ctx context.Context) {
+	every, maxIdle := w.idleSweep, w.idleMaxAge
+	if every <= 0 {
+		return
+	}
+	w.wg.Add(1)
+	go func() {
+		defer logging.RecoverAndLog("plugins.idleSweep")
+		defer w.wg.Done()
+		t := time.NewTicker(every)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				DataManager().CloseIdle(maxIdle)
+			}
+		}
+	}()
+}
+
 // Sync loads modules for the given active wasm plugins and subscribes each to
 // the trigger_events its own entries declare. Called from Manager.Reload;
 // failures are logged, never fatal — checkout must not depend on a plugin.
@@ -328,7 +369,7 @@ func (w *WasmRuntime) Sync(ctx context.Context, db *sql.DB) {
 	// Plugin databases: idle ones are closed, stale pre-upgrade copies and
 	// crash leftovers swept (ut-docs#3157). Never on the sale path.
 	dm := DataManager()
-	dm.CloseIdle(60 * time.Second)
+	dm.CloseIdle(w.idleMaxAge)
 	if err := dm.SweepPreUpgrade(30*24*time.Hour, 2); err != nil {
 		logging.L().Warnf("wasm sync: sweep pre-upgrade copies: %v", err)
 	}
@@ -355,6 +396,7 @@ func (w *WasmRuntime) Sync(ctx context.Context, db *sql.DB) {
 	}
 	schedCtx, schedStop := context.WithCancel(drainCtx)
 	w.schedStop = schedStop
+	w.startIdleSweep(schedCtx)
 	w.db = db // host functions resolve storage/permissions through this
 	// Drop compiled modules for plugins that are gone/disabled.
 	active := map[string]bool{}

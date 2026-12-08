@@ -229,17 +229,21 @@ test.describe('/plugins Uninstall and Roll back ask in the till dialog (ut-docs#
     return hits;
   }
 
-  test('Uninstall: Cancel posts nothing, Confirm posts once; the question names the plugin', async ({ page }) => {
+  test('Uninstall: Cancel posts nothing, Confirm posts once; the dialog names the plugin (#70 dialog)', async ({ page }) => {
     const none = noNativeDialogs(page);
     const hits = await setup(page);
     await page.goto('/plugins');
     const btn = page.getByRole('button', { name: 'Uninstall' });
+    const dlg = page.locator('#plugin-uninstall-dialog');
     await btn.click();
-    await answerTillConfirm(page, 'cancel', PLUGIN.name);
+    await expect(dlg).toBeVisible();
+    await expect(dlg).toContainText(PLUGIN.name);
+    await dlg.locator('[data-uninstall="cancel"]').click();
+    await expect(dlg).toBeHidden();
     await expect(btn).toBeFocused();
     expect(hits.uninstall).toHaveLength(0);
     await btn.click();
-    await answerTillConfirm(page, 'confirm', PLUGIN.name);
+    await dlg.getByTestId('plugin-uninstall-ok').click();
     await expect.poll(() => hits.uninstall.length).toBe(1);
     none();
   });

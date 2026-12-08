@@ -80,3 +80,33 @@ func TestDeviceCredential_RoundTripAndPermissions(t *testing.T) {
 		t.Fatal("no PUK field may exist in the credential file")
 	}
 }
+
+func TestSelectableCloud(t *testing.T) {
+	cases := []struct {
+		name     string
+		provider string
+		flag, ok bool
+		want     bool
+	}{
+		{"flag on and subscriber", ProviderFiskaltrust, true, true, true},
+		{"no subscriber", ProviderFiskaltrust, true, false, false},
+		{"flag off", ProviderFiskaltrust, false, true, false},
+		{"another provider", ProviderFiskalyManaged, true, true, false},
+		{"hardware is not a cloud account", ProviderHardware, true, true, false},
+	}
+	for _, c := range cases {
+		if got := SelectableCloud(c.provider, c.flag, c.ok); got != c.want {
+			t.Errorf("%s: SelectableCloud = %v, want %v", c.name, got, c.want)
+		}
+	}
+	// The plain Selectable still never offers it (the build-time seam is separate).
+	if Selectable(ProviderFiskaltrust, []string{"x"}) {
+		t.Error("Selectable must stay false for the cloud provider")
+	}
+	if got := SigningProviderEnvKey(" DE "); got != "fiscal.signing_provider_env.de" {
+		t.Errorf("env key %q", got)
+	}
+	if got := SigningProviderStatusKey("DE"); got != "fiscal.signing_provider_status.de" {
+		t.Errorf("status key %q", got)
+	}
+}

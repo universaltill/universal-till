@@ -1559,7 +1559,7 @@
        tier's app-icon tile (the item colour with its initials, app.css
        <= 480px); hidden on every wider layout. */}}
   {{ $colored := and (not .ImageURL) .Color }}
-  <div class="tile-cell{{ if .Hidden }} tile--hidden{{ if not .Editing }} tile--rest-hidden{{ end }}{{ end }}" data-name="{{ .Label }}" data-item-id="{{ .ItemID }}"{{ if .Hidden }} data-hidden{{ end }} x-show="matches($el)">
+  <div class="tile-cell{{ if and .HasGallery (not .Editing) }} tile-cell--photos{{ end }}{{ if .Hidden }} tile--hidden{{ if not .Editing }} tile--rest-hidden{{ end }}{{ end }}" data-name="{{ .Label }}" data-item-id="{{ .ItemID }}"{{ if .Hidden }} data-hidden{{ end }} x-show="matches($el)">
   {{/* ut-docs#2174: on the Designer's live replica (.Editing, see
        ui.ButtonVM.Editing) the tile is INERT -- same class, data-code/
        data-item-id/data-pos and body as a live tile (so utTileJiggle's
@@ -1630,6 +1630,14 @@
          data-hidden on the cell above fill it in). The Designer (.Editing)
          still renders them here, server-side. */}}
     {{ if .Editing }}{{ template "tile-badges" (dict "ItemID" .ItemID "Label" .Label "Locked" .Locked "Editing" true "Hidden" .Hidden "Both" false) }}{{ end }}
+    {{/* ut-docs#7101: the cashier's way to the item's pictures from the grid
+         (and from search results): a view-only "Photos (N)" button beside the
+         tile, only when the item has more than one picture. It opens the
+         read-only viewer (#gallery-frame) and never adds to the basket (it is
+         a sibling of the tile button, not inside it). Hidden in edit mode. */}}
+    {{ if and .HasGallery (not .Editing) }}<button type="button" class="tile-photos" data-ig-open data-testid="tile-photos"
+            hx-get="/ui/item-gallery?item={{ .ItemID | urlquery }}&frame=1" hx-target="#gallery-frame-body" hx-swap="innerHTML"
+            aria-label="{{ TM "gallery.title" "name" .Label }}" title="{{ TM "gallery.title" "name" .Label }}"><span class="btn-ico" aria-hidden="true">{{ icon "image" }}</span></button>{{ end }}
   </div>
 {{ end }}
 
@@ -1799,7 +1807,7 @@
      color swatch, and the same modifier/variant-vs-straight-to-basket
      branch), so a search result looks and behaves exactly like a
      quick-button/All-grid tile, per the card's own requirement. */}}
-{{ define "product-tile-result" }}
+{{ define "product-tile-result-body" }}
   {{ $colored := and (not .ImageURL) .Color }}
   {{ if or .HasModifiers .HasVariants }}
   <button
@@ -1829,3 +1837,14 @@
   </button>
   {{ end }}
 {{ end }}
+{{/* ut-docs#7101: the same view-only "Photos" button the grid tile carries
+     (see "product-tile"), for the category popup and the live search: an item
+     with more than one picture gets a positioned wrapper holding the tile and
+     the button as siblings, so a tap on the button never adds to the basket. */}}
+{{ define "product-tile-result" }}
+{{ if .HasGallery }}<div class="tile-cell--photos">{{ template "product-tile-result-body" . }}<button type="button" class="tile-photos" data-ig-open data-testid="tile-photos"
+        hx-get="/ui/item-gallery?item={{ .ItemID | urlquery }}&frame=1" hx-target="#gallery-frame-body" hx-swap="innerHTML"
+        aria-label="{{ TM "gallery.title" "name" .Label }}" title="{{ TM "gallery.title" "name" .Label }}"><span class="btn-ico" aria-hidden="true">{{ icon "image" }}</span></button></div>
+{{ else }}{{ template "product-tile-result-body" . }}{{ end }}
+{{ end }}
+

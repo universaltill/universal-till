@@ -1,0 +1,31 @@
+{{/* ut-docs#7716 (legal s.4.3): the choice block of the notice-read screen.
+     The tick acts on its own through POST /api/notice-read/sharing (no Save
+     button, no buttons below write it); it shows the stored state, then the
+     entered details read-only, then the Settings status line. The partial
+     is re-rendered standalone by that endpoint (swap #notice-read-choice). */}}
+<div id="notice-read-choice" class="card notice-read-choice" role="group" aria-labelledby="notice-read-choice-h" data-testid="notice-read-choice">
+  <h2 id="notice-read-choice-h">{{ T "notice.read.choice_heading" }}</h2>
+  <label class="setup-share-tick notice-read-tick">
+    <input type="checkbox" id="notice-read-share-cb" name="share_details" value="on"{{ if .share }} checked{{ end }}
+           aria-describedby="notice-read-share-notice notice-read-share-stop notice-read-share-status"
+           hx-post="/api/notice-read/sharing" hx-trigger="change" hx-target="#notice-read-choice" hx-swap="outerHTML" hx-sync="this:drop"
+           hx-vals="js:{share: document.getElementById('notice-read-share-cb').checked ? 'on' : 'off'}"
+           data-after-request="fail toggle-checked save-error:notice-read-msg"
+           data-testid="notice-read-share">
+    {{ T "setup.details.share_label" }}
+  </label>
+  <p class="muted" id="notice-read-share-notice">{{ T "setup.details.share_notice" }}</p>
+  <p class="muted" id="notice-read-share-stop">{{ T "setup.details.share_stop" }}</p>
+  <p class="muted">{{ T "settings.shop_details.unshare_confirm" }}</p>
+  {{ if .hasDetails }}
+  <dl class="notice-read-details" data-testid="notice-read-details">
+    {{ range .rows }}<dt>{{ T .label }}</dt><dd dir="auto"><bdi>{{ .value }}</bdi></dd>
+    {{ end }}
+  </dl>
+  {{ else }}
+  <p class="muted" data-testid="notice-read-no-details">{{ T "notice.read.no_details" }}</p>
+  {{ end }}
+  <p><a href="/settings#settings-shop-details" data-testid="notice-read-edit-details">{{ T "notice.read.edit_details" }}</a></p>
+  <p class="muted" id="notice-read-share-status" aria-live="polite" role="status" data-testid="notice-read-status" data-status="{{ .status }}">{{ if .statusAt }}{{ printf (T .status) (datetime .statusAt) }}{{ else }}{{ T .status }}{{ end }}</p>
+  {{ if .stopped }}<p class="muted">{{ T "settings.shop_details.status_stopped" }}</p>{{ end }}
+</div>

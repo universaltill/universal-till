@@ -47,7 +47,7 @@ const MATRIX: Record<string, { label: string; hidden: string[]; shown: string[] 
   },
   service: {
     label: 'Barber, salon or service',
-    hidden: ['/tables', '/kitchen-stations', '/bluetooth-devices'],
+    hidden: ['/tables', '/kitchen-stations', '/bluetooth-devices', '/open-orders', '/channel-orders', '/orders', '/designer'],
     shown: [],
   },
   market_stall: {

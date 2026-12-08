@@ -2,7 +2,9 @@ package data
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/universaltill/universal-till/internal/money"
@@ -417,5 +419,44 @@ func TestStockForExport_Empty(t *testing.T) {
 	}
 	if len(got) != 0 {
 		t.Fatalf("expected no stock rows, got %+v", got)
+	}
+}
+
+// ADR-0241 Decision 4.2 (ut-docs#7874): a sale that completed unsigned carries
+// an explicit not-signed marker in the export payload; a sale with no gap
+// marker never does. The marker is read from the sale's own audit rows.
+func TestSalesForExport_NotSignedMarker(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	ctx := context.Background()
+	seedExportTestItem(t, dbx)
+	seedExportSale(t, dbx, "s-ok", "N1", "sale", "2026-06-15T09:00:00Z", 1000, 200, 2000, "cash", 1200)
+	seedExportSale(t, dbx, "s-out", "N2", "sale", "2026-06-15T10:00:00Z", 1000, 200, 2000, "cash", 1200)
+	seedExportSale(t, dbx, "s-cant", "N3", "sale", "2026-06-15T11:00:00Z", 1000, 200, 2000, "cash", 1200)
+	seedExportSale(t, dbx, "s-ovr", "N4", "sale", "2026-06-15T12:00:00Z", 1000, 200, 2000, "cash", 1200)
+	for id, action := range map[string]string{"s-out": "unsigned_fiscal_signing", "s-cant": "unsigned_fiscal_cannot_sign", "s-ovr": "unsigned_override"} {
+		if err := dbx.repo.InsertAudit(ctx, nil, "", "sale", id, action, map[string]any{}, "2026-06-15T13:00:00Z", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := dbx.repo.SalesForExport(ctx, "2026-06-15", "2026-06-15")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{"N1": false, "N2": true, "N3": true, "N4": true}
+	if len(got) != 4 {
+		t.Fatalf("want 4 sales, got %d", len(got))
+	}
+	for _, g := range got {
+		if g.NotSigned != want[g.ReceiptNo] {
+			t.Errorf("%s: NotSigned = %v, want %v", g.ReceiptNo, g.NotSigned, want[g.ReceiptNo])
+		}
+	}
+	b, _ := json.Marshal(got[1])
+	if !strings.Contains(string(b), `"not_signed":true`) {
+		t.Errorf("wire form lacks the not_signed marker: %s", b)
+	}
+	b, _ = json.Marshal(got[0])
+	if strings.Contains(string(b), "not_signed\":true") {
+		t.Errorf("signed sale marked not signed: %s", b)
 	}
 }

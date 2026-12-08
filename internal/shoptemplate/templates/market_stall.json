@@ -7,6 +7,12 @@
   ],
   "label_key": "setup.shop_type.market_stall",
   "summary_key": "shoptemplate.market_stall.summary",
+  "seed": [
+    {
+      "key": "sale.browsing_mode",
+      "value": "strip_overflow"
+    }
+  ],
   "settings": {
     "settings-kiosk": "advanced",
     "settings-order-no": "advanced",
@@ -28,11 +34,16 @@
   },
   "menu": {
     "/tables": "advanced",
+    "/customers": "advanced",
     "/kitchen-stations": "advanced",
     "/bluetooth-devices": "advanced",
     "/open-orders": "advanced",
     "/vouchers": "advanced",
     "/locations": "advanced",
     "/registers": "advanced"
+  },
+  "items": {
+    "/modifiers": "advanced",
+    "/catalog/option-sets": "advanced"
   }
 }

@@ -4,6 +4,7 @@ package plugin
 
 import (
 	"errors"
+	"math"
 	"strings"
 	"testing"
 )
@@ -88,6 +89,54 @@ func TestDB_BadArgs(t *testing.T) {
 	}
 	if _, err := DBExec("DELETE FROM t", strings.Repeat("x", 300<<10)); !errors.Is(err, ErrInvalid) {
 		t.Errorf("300 KiB args: %v; want ErrInvalid", err)
+	}
+}
+
+// An unsigned value above the int64 range has no SQLite INTEGER form; the
+// host would read it as a REAL and store a rounded number (ut-docs#7241).
+// The SDK refuses it before the host sees it; values in range still pass.
+func TestDB_UnsignedAboveInt64Refused_7241(t *testing.T) {
+	h := dbHost(t)
+	var calls int
+	var got []any
+	h.DBExec = func(_ string, args []any) (int64, error) { calls++; got = args; return 1, nil }
+	h.DBQuery = func(string, []any) ([]byte, error) { calls++; return []byte(`[]`), nil }
+	h.ImportFiles[42] = []byte("SQLite format 3\x00")
+	h.ImportDBQuery = func([]byte, string, []any) ([]byte, error) { calls++; return []byte(`[]`), nil }
+	big := uint64(math.MaxInt64) + 1
+	if _, err := DBExec("INSERT INTO t(a) VALUES(?)", big); !errors.Is(err, ErrInvalid) {
+		t.Errorf("uint64 2^63: %v; want ErrInvalid", err)
+	}
+	if _, err := DBExec("INSERT INTO t(a) VALUES(?)", uint64(math.MaxUint64)); !errors.Is(err, ErrInvalid) {
+		t.Errorf("uint64 max: %v; want ErrInvalid", err)
+	}
+	if _, err := DBQuery("SELECT a FROM t WHERE a=?", big); !errors.Is(err, ErrInvalid) {
+		t.Errorf("DBQuery uint64 2^63: %v; want ErrInvalid", err)
+	}
+	var rows []map[string]any
+	if err := DBQueryInto(&rows, "SELECT a FROM t WHERE a=?", big); !errors.Is(err, ErrInvalid) {
+		t.Errorf("DBQueryInto uint64 2^63: %v; want ErrInvalid", err)
+	}
+	d, err := OpenImportDB(ImportFileHandle(42))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Query("SELECT a FROM items WHERE a=?", big); !errors.Is(err, ErrInvalid) {
+		t.Errorf("ImportDB.Query uint64 2^63: %v; want ErrInvalid", err)
+	}
+	if math.MaxUint == math.MaxUint64 {
+		if _, err := DBExec("INSERT INTO t(a) VALUES(?)", uint(big)); !errors.Is(err, ErrInvalid) {
+			t.Errorf("uint 2^63: %v; want ErrInvalid", err)
+		}
+	}
+	if calls != 0 {
+		t.Fatalf("host saw %d refused calls", calls)
+	}
+	if _, err := DBExec("INSERT INTO t(a,b,c) VALUES(?,?,?)", uint64(math.MaxInt64), uint(7), uint32(math.MaxUint32)); err != nil {
+		t.Fatalf("in-range unsigned: %v", err)
+	}
+	if calls != 1 || got[0] != int64(math.MaxInt64) || got[1] != int64(7) || got[2] != int64(math.MaxUint32) {
+		t.Fatalf("in-range unsigned decoded as %#v", got)
 	}
 }
 

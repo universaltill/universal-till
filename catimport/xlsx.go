@@ -485,6 +485,7 @@ func ParseXLSXMapped(r io.ReaderAt, size int64, m Mapping, currencyDecimals int,
 				item.TakeawayTaxIssue, item.TakeawayTaxIssueRaw = TaxIssueUnparseable, raw
 			}
 		}
+		item.Tags, item.TagIssues = ParseTagsCell(get(rec, "tags"))
 		// Net quantity (ut-docs#3473, same optional, non-blocking shape as
 		// Parse's own handling in catimport.go — see parseNetQuantity):
 		// both cells blank means "none", anything else must validate as a

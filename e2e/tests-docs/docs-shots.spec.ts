@@ -432,6 +432,36 @@ const extraShots: Record<string, ExtraShot> = {
       await expect(page.locator('#settings-home .settings-cat-tile[data-cat="advanced"]')).toHaveCount(1);
     },
   },
+  // ut-docs#7101: itm001 (Coca-Cola) carries the four-picture gallery written by
+  // e2e/seed_docs_gallery (fixed generated files, so the PNG is byte-stable).
+  // The catalog item editor on its Item image tab: the read-only gallery under
+  // the current picture.
+  'catalog-item-gallery': {
+    route: '/catalog?item=itm001&tab=image',
+    interact: async (page) => {
+      await expect(page.locator('#item-gallery-panel [data-testid="item-gallery"]')).toBeVisible();
+      await waitForPictures(page);
+      await settleGalleryShot(page);
+    },
+    ready: async (page) => {
+      await expect(page.locator('#item-gallery-panel [data-testid="ig-counter"]')).toHaveText(/[1\u06F1\u0661].+[4\u06F4\u0664]/);
+      expect(await page.locator('#item-gallery-panel .ig-slide').count()).toBe(4);
+    },
+  },
+  // The sale screen with the viewer open from the basket line's photo.
+  'sell-gallery': {
+    route: '/',
+    setup: ensureBasketLines,
+    interact: async (page) => {
+      await page.locator('#basket [data-testid="line-photos"]').first().click();
+      await expect(page.locator('#gallery-frame[open] [data-testid="item-gallery"]')).toBeVisible();
+      await waitForPictures(page);
+      await settleGalleryShot(page);
+    },
+    ready: async (page) => {
+      await expect(page.locator('#gallery-frame[open] [data-testid="ig-counter"]')).toHaveText(/[1\u06F1\u0661].+[4\u06F4\u0664]/);
+    },
+  },
   'sell-browse-tiles': browseShot('category_tabs', assertTilesLayout),
   'sell-browse-filters': browseShot('all_filter_chips', assertFiltersLayout),
   'sell-browse-strip': browseShot('strip_overflow', assertStripLayout),
@@ -712,6 +742,24 @@ async function capture(page: Page, id: string, locale: string, route: string, in
 // itm006/itm007/itm008 in demo_catalogue.sql specifically so this and the
 // dozens of other e2e/tests specs that scan these two barcodes expecting a
 // direct, ungated add (unrelated to variant behavior) keep working unchanged.
+// Nothing in flight and no focus ring before the gallery shots are taken
+// (ut-docs#338: no hover, focus or running animation in a screenshot).
+async function settleGalleryShot(page: Page) {
+  await page.waitForFunction(() => !document.querySelector('.htmx-request, .htmx-swapping, .htmx-settling'), null, { timeout: 10_000 }).catch(() => {});
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+}
+
+// Waits until every picture of the open gallery viewer has decoded, so the
+// shot never catches a half-loaded image.
+async function waitForPictures(page: Page) {
+  await page.waitForFunction(() => {
+    // Only the first slide is on screen; the others are loading="lazy" and
+    // never load while scrolled out of view.
+    const first = document.querySelector('.ig-img') as HTMLImageElement | null;
+    return !!first && first.complete && first.naturalWidth > 0;
+  });
+}
+
 async function ensureBasketLines(page: Page) {
   await page.goto('/');
   const basket = page.locator('#basket');

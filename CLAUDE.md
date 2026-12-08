@@ -21,6 +21,13 @@ linked ut-docs issue; full pre-2026-09-23 wording: `git log -p CLAUDE.md`.
   `catimport/VERSION` (patch fix, minor new name); `catimport-tag.yml` tags
   `catimport/vX.Y.Z` on merge — never push that tag by hand (#5882).
 
+## Cloud mirrors (ut-docs#7869, `scripts/ci/guard-cloud-mirror-link.sh`)
+- A PR changing a file in `scripts/ci/cloud-mirror-files.txt` links its
+  ut-cloud PR in the description (`ut-cloud#N`, `universaltill/ut-cloud#N` or
+  the PR URL) or carries a line `cloud-mirror:none <reason>`; ut-cloud pins the
+  list (a new mirror: add the path here first). Workflow
+  `cloud-mirror-link.yml` re-runs on description edits.
+
 ## Card data (ADR-0127, `scripts/ci/guard-card-data-schema.sh`)
 - Card data lives only in the PSP's vault: no migration names a card
   number, BIN/IIN, CVV/CVC, track data or PIN block (last4, brand, expiry,
@@ -83,6 +90,10 @@ linked ut-docs issue; full pre-2026-09-23 wording: `git log -p CLAUDE.md`.
   `"review_exception"`. Pre-existing keys sit in the shrink-only
   `i18n-baseline/key-meta-baseline.txt` — describe one, delete its line
   (`scripts/ci/guard-i18n-meta.sh`, ADR-0160, #4362).
+- Android `values/strings.xml` keys need an entry in
+  `android/i18n/strings.meta.json` (a subset of `en.meta.json`'s fields: `description`, `review`,
+  `placeholders`, `max_length`;
+  `scripts/ci/guard-android-i18n.sh`, ut-docs#7501).
 - Inline `<script>` text is user-facing too: use a page-local
   `var T = { key: "{{ T "some.key" }}" }` (see
   `web/ui/partials/bugreport_panel.html`). The guard also scans
@@ -117,6 +128,9 @@ linked ut-docs issue; full pre-2026-09-23 wording: `git log -p CLAUDE.md`.
   senders, test data) in tracked files; the list is inline in the guard,
   byte-identical in four repos — see ut-docs `reference/mail-addresses.md`.
   Reviewed exception: same-line `mail-address:allow <reason>`.
+
+## Public docs never link private repos (ut-docs#7841, `scripts/ci/guard-private-repo-links.mjs`)
+- This repo is public: no tracked doc/page/string links a `github.com/universaltill/<repo>` that is not on the guard's inline public allow-list (ut-docs, ut-cloud, ut-infra … are private — a visitor gets a 404). Name the record as plain text (`ADR-0047`, `ut-docs#3046`, ut-docs `reference/x.md`); never copy private docs in. A repo joins the list only after `--verify` shows it PUBLIC; the script and its test are byte-identical in ut-translations (ut-docs `reference/public-repo-links.md`). Per-repo excludes (with reason) in `scripts/ci/private-repo-links.config.json` (`docs/code-reviews/` is excluded — new records still write plain text); reviewed exception: same-line `private-repo-link:allow <reason>`.
 
 ## Core neutrality (#2848, ADR-0121 §11; `scripts/ci/guard-core-neutral.sh`)
 - Country, vendor, vertical and integration code ships in its ut-plugin-* repo; core Go never tests a curated list of country codes, vendor names or plugin IDs (#2888).

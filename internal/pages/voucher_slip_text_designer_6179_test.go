@@ -183,12 +183,12 @@ func TestSettingsUpsert_VoucherSlipTextValidated(t *testing.T) {
 
 func TestDesignerPreview_SlipOnlyWithText(t *testing.T) {
 	initPagesI18n(t)
-	base := print.RenderText(sampleReceiptDoc("Shop", receiptDesign{}, "en"))
+	base := keepLeadingSpaces(print.RenderText(sampleReceiptDoc("Shop", receiptDesign{}, "en")))
 	if got := designerPreview("Shop", receiptDesign{}, "en"); got != base {
 		t.Fatalf("empty text must leave the preview unchanged:\n%s", got)
 	}
 	got := designerPreview("Shop", receiptDesign{Header: []string{"H1"}, VoucherSlipText: "Valid in store."}, "en")
-	if !strings.HasPrefix(got, print.RenderText(sampleReceiptDoc("Shop", receiptDesign{Header: []string{"H1"}}, "en"))) {
+	if !strings.HasPrefix(got, keepLeadingSpaces(print.RenderText(sampleReceiptDoc("Shop", receiptDesign{Header: []string{"H1"}}, "en")))) {
 		t.Error("receipt must come first")
 	}
 	rest := got[len(print.RenderText(sampleReceiptDoc("Shop", receiptDesign{Header: []string{"H1"}}, "en"))):]

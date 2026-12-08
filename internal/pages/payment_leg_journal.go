@@ -106,19 +106,52 @@ func (t *legJournalTracker) captured(ctx context.Context, e data.LegEntry) {
 	t.note(ctx, e, data.LegCaptured)
 }
 
-// journalReversal appends one reversal state, with its reason, for a captured
-// leg. Best effort: the send goes ahead whatever the journal says.
+// journalReversal appends one reversal state, with its reason, for a leg being
+// reversed. Best effort: the send goes ahead whatever the journal says, but no
+// refused or failed write is dropped silently: each is logged, which lands in
+// the Problems ring (ADR-0136 Decision 9.3, ut-docs#7698). Reversing goes
+// through AppendReversing, which first catches up a leg whose captured write
+// failed (still asked, or unknown) in one transaction.
 func journalReversal(ctx context.Context, d *common.Deps, leg pos.CapturedLeg, state, reason string) {
 	if d == nil || d.Db == nil {
 		return
 	}
-	err := data.NewPaymentLegJournalRepo(d.Db).Append(ctx, data.LegEntry{
+	repo := data.NewPaymentLegJournalRepo(d.Db)
+	e := data.LegEntry{
 		RequestID: leg.RequestID, State: state, MethodID: leg.MethodID, AmountMinor: leg.Amount.Minor(), Currency: leg.Currency,
 		TipMinor: leg.TipAmount.Minor(), ReaderRef: leg.ReaderRef, TransactionRef: leg.TransactionRef, Reason: reason,
-	})
-	if err != nil && !errors.Is(err, data.ErrLegJournalTransition) {
-		logging.L().Warnf("payment leg journal: could not record %s for authorize_request_id %s: %v (ut-docs#6653)", state, leg.RequestID, err)
 	}
+	if state == data.LegReversing {
+		from, err := repo.AppendReversing(ctx, e)
+		switch {
+		case err == nil && (from == data.LegAsked || from == data.LegUnknown):
+			logging.L().Infof("payment leg journal: authorize_request_id %s was %s (its captured write had failed); recorded captured before reversing (ADR-0136 9.3, ut-docs#7698)", leg.RequestID, from)
+		case err == nil:
+			// captured, reverse_failed or already reversing: nothing to say.
+		case errors.Is(err, data.ErrLegJournalTransition):
+			logging.L().Warnf("payment leg journal: reversal of authorize_request_id %s (method %q, %d %s, transaction_ref %s) is NOT journaled: the leg is %s and %q cannot follow it; the reversal is still sent (ADR-0136 9.3, ut-docs#7698)",
+				leg.RequestID, leg.MethodID, leg.Amount.Minor(), leg.Currency, maskedLegRef(leg.TransactionRef), legStateOrNone(from), state)
+		default:
+			logging.L().Warnf("payment leg journal: could not record reversing for authorize_request_id %s (method %q, transaction_ref %s): %v; the reversal is NOT journaled and is still sent (ADR-0136 9.3, ut-docs#7698)",
+				leg.RequestID, leg.MethodID, maskedLegRef(leg.TransactionRef), err)
+		}
+		return
+	}
+	// reversed / reverse_failed: a plain Append. The outcome never retries the
+	// catch-up: writing reversed after an unjournaled reversing would claim more
+	// than was recorded, so the leg stays as it was and boot handles it.
+	if err := repo.Append(ctx, e); err != nil {
+		logging.L().Warnf("payment leg journal: could not record %s (reason %q) for authorize_request_id %s (method %q, transaction_ref %s): %v (ut-docs#6653, ut-docs#7698)",
+			state, reason, leg.RequestID, leg.MethodID, maskedLegRef(leg.TransactionRef), err)
+	}
+}
+
+// legStateOrNone names a leg state for a log line; the empty state is no row.
+func legStateOrNone(s string) string {
+	if s == "" {
+		return "no row"
+	}
+	return `"` + s + `"`
 }
 
 // legFromRow is the captured leg a journal row describes, for a reversal send

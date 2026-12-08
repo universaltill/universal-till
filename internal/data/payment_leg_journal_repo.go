@@ -304,6 +304,67 @@ func (r *PaymentLegJournalRepo) CloseSettledTapLeg(ctx context.Context, requestI
 	return true, nil
 }
 
+// AppendReversing records that a live reversal of the leg is starting
+// (ADR-0136 Decision 9.3, ut-docs#7698). The move set is unchanged (9.2); this
+// only writes, late and in one transaction, rows whose events already happened.
+// The leg's newest row is read in the transaction and decides what is written:
+//   - captured or reverse_failed: reversing (as Append);
+//   - reversing: nothing (same-state no-op);
+//   - asked: captured (from e: amount with tip, tip, full reference, reader),
+//     then reversing: the leg was approved but its captured write failed;
+//   - unknown: asked (ask+1, the re-ask that really happened), captured, reversing;
+//   - a refund key, or any other state (no row, settled, reversed, declined,
+//     warned, resolved): nothing, ErrLegJournalTransition.
+//
+// It returns the state the leg was in. All rows or none; every step is checked
+// as Append checks it; every row is stamped with the time of the call. e is the
+// reversing entry (State is ignored). Any write failure is ErrJournalWrite.
+func (r *PaymentLegJournalRepo) AppendReversing(ctx context.Context, e LegEntry) (from string, err error) {
+	if e.RequestID == "" || e.MethodID == "" || e.AmountMinor < 0 || e.TipMinor < 0 {
+		return "", ErrLegJournalInvalid
+	}
+	now := time.Now()
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", fmt.Errorf("%w: begin: %v", ErrJournalWrite, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	cur, err := latestLeg(ctx, tx, e.RequestID)
+	if err != nil {
+		return "", fmt.Errorf("%w: read: %v", ErrJournalWrite, err)
+	}
+	from = cur.State
+	reversing := e
+	reversing.State = LegReversing
+	steps := []LegEntry{reversing}
+	switch cur.State {
+	case LegCaptured, LegReverseFailed, LegReversing:
+	case LegAsked, LegUnknown:
+		if strings.HasPrefix(e.RequestID, LegRefundKeyPrefix) {
+			return from, fmt.Errorf("%w: %q -> %q for a refund leg", ErrLegJournalTransition, cur.State, LegReversing)
+		}
+		captured := e
+		captured.State, captured.Reason, captured.SaleID = LegCaptured, "", ""
+		steps = []LegEntry{captured, reversing}
+		if cur.State == LegUnknown {
+			ask := cur
+			ask.State, ask.Reason, ask.SaleID = LegAsked, "", ""
+			steps = append([]LegEntry{ask}, steps...)
+		}
+	default:
+		return from, fmt.Errorf("%w: %q -> %q", ErrLegJournalTransition, cur.State, LegReversing)
+	}
+	for _, st := range steps {
+		if cur, err = appendTx(ctx, tx, cur, st, now); err != nil {
+			return from, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return from, fmt.Errorf("%w: commit: %v", ErrJournalWrite, err)
+	}
+	return from, nil
+}
+
 // AppendChain appends next in order, in one transaction, after the leg's
 // newest row, which must still be from (same Seq), else
 // ErrLegJournalTransition and nothing is written. Every step is checked as

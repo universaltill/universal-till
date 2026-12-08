@@ -17,6 +17,7 @@ import (
 	"crypto/cipher"
 	"crypto/ecdh"
 	"crypto/hkdf"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
@@ -202,4 +203,14 @@ func Open(skR *ecdh.PrivateKey, enc, info, aad, ct []byte) ([]byte, error) {
 		return nil, ErrOpen
 	}
 	return pt, nil
+}
+
+// Seal is single-shot SealBase with a fresh random ephemeral key (the
+// till-side sealer, ut-docs#7417).
+func Seal(pkR *ecdh.PublicKey, info, aad, pt []byte) (enc, ct []byte, err error) {
+	skE, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, nil, err
+	}
+	return SealDeterministic(pkR, skE, info, aad, pt)
 }
