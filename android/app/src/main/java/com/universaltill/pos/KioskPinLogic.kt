@@ -1,0 +1,88 @@
+package com.universaltill.pos
+
+/**
+ * Pure decisions for the self-order screen pin (ut-docs#8000). No android.*
+ * imports so it runs as a plain JVM unit test. A class, not an object: it
+ * holds per-Activity state.
+ *
+ * The rules: the pin is requested only when Go says a manager can unpin
+ * ([ready], Mobile.kioskPinReady), at most once per kiosk entry, and the
+ * entry ends on every release.
+ */
+class KioskPinLogic {
+    enum class Page { SELF_ORDER, MANAGER, OTHER }
+    enum class Action { NONE, ENGAGE, RELEASE }
+    enum class ResumeAction { REASSERT, WATCH, RELEASE }
+
+    /** One startLockTask() per kiosk entry; reset by [onRelease]. */
+    var requestedThisEntry = false
+        private set
+    var lastPage = Page.OTHER
+        private set
+    private var handoffShown = false
+
+    companion object {
+        const val ESCAPE_HOLD_MS = 3000L
+        const val ESCAPE_CORNER_DP = 96
+
+        fun classify(path: String): Page = when {
+            path == "/self-order" || path.startsWith("/self-order/") -> Page.SELF_ORDER
+            path == "/login" || path == "/settings" || path.startsWith("/settings/") -> Page.MANAGER
+            else -> Page.OTHER
+        }
+
+        /** The PIN-gated sign-in route; null host means no-op. */
+        fun escapeUrl(host: String?): String? =
+            host?.takeIf { it.isNotBlank() }?.let { "http://$it/login?next=kiosk" }
+
+        /** Physical top-right square, whatever the layout direction. */
+        fun inEscapeCorner(x: Float, y: Float, width: Int, cornerPx: Int): Boolean =
+            x >= width - cornerPx && y <= cornerPx
+    }
+
+    fun onPageFinished(page: Page, ready: Boolean, remoteUnlockOpen: Boolean): Action {
+        lastPage = page
+        return when (page) {
+            Page.MANAGER -> Action.NONE
+            Page.OTHER -> Action.RELEASE
+            Page.SELF_ORDER -> when {
+                remoteUnlockOpen -> Action.NONE
+                // Already asked this entry: keep the pin. One failed
+                // readiness read must not unpin a live kiosk (review M1).
+                requestedThisEntry -> Action.NONE
+                !ready -> Action.RELEASE
+                else -> {
+                    requestedThisEntry = true
+                    Action.ENGAGE
+                }
+            }
+        }
+    }
+
+    fun onResume(intended: Boolean, confirmed: Boolean): ResumeAction = when {
+        !intended -> ResumeAction.RELEASE
+        confirmed -> ResumeAction.REASSERT
+        else -> ResumeAction.WATCH
+    }
+
+    /** Banner tap = one explicit request, even when already asked this entry. */
+    fun onBannerTap(ready: Boolean, intended: Boolean): Boolean {
+        if (!ready || !intended) return false
+        requestedThisEntry = true
+        return true
+    }
+
+    /** True once per entry: show the how-to-leave hand-off. */
+    fun onPinConfirmed(): Boolean {
+        if (handoffShown) return false
+        handoffShown = true
+        return true
+    }
+
+    fun onRelease() {
+        requestedThisEntry = false
+        handoffShown = false
+    }
+
+    fun escapeArmed(intended: Boolean): Boolean = intended || lastPage == Page.SELF_ORDER
+}

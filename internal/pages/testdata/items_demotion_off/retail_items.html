@@ -658,6 +658,7 @@
     <script defer src="/public/join-scan.js?v=X"></script>
     <script defer src="/public/card-reader-picker.js?v=X"></script>
     <script defer src="/public/till-confirm.js?v=X"></script>
+    <script defer src="/public/item-gallery.js?v=X"></script>
     <script defer src="/public/pairing-stream.js?v=X"></script>
     <script defer src="/public/osk.js?v=X"></script>
     <script defer src="/public/cursor.js?v=X"></script>
@@ -675,6 +676,8 @@
     <script defer src="/public/table-cards.js?v=X"></script>
     
     <script defer src="/public/category-filter.js?v=X"></script>
+    
+    <script defer src="/public/item-tags.js?v=X"></script>
     
     <script defer src="/public/icon-picker-filter.js?v=X"></script>
     
@@ -696,6 +699,7 @@
   </head>
   <body class=""
         data-shell-classes=""
+        data-ut-operator="anon"
         data-currency="GBP" data-currency-decimals="2"
         data-currency-display="£" data-currency-suffix=""
         data-number-thousands="," data-number-decimal="." data-number-digits="" data-number-grouping=""
@@ -787,6 +791,7 @@
     
     <div id="shop-name-notice-mount" hx-get="/ui/shop-name-notice" hx-trigger="load, every 60s" hx-preserve></div>
     
+    <div id="notice-read-banner-mount" hx-get="/ui/notice-read-banner" hx-trigger="load, every 300s" hx-preserve></div>
     <div id="shop-details-notice-mount" hx-get="/ui/shop-details-notice" hx-trigger="load, every 300s" hx-preserve></div>
     
     <div id="replaced-banner-mount" hx-get="/ui/replaced-banner" hx-trigger="load, every 60s" hx-preserve></div>
@@ -993,6 +998,41 @@
   </dialog>
 </div>
 
+    
+    
+
+<div class="category-filter-control tag-filter-control" data-tag-filter-control>
+  <button type="button" class="btn secondary btn-icon category-filter-trigger" id="catalog-tag-filter-trigger"
+          aria-haspopup="dialog" aria-controls="catalog-tag-filter-dialog" aria-expanded="false"
+          aria-label="Filter by tag" title="Filter by tag"
+          data-label-idle="Filter by tag" data-label-active="Filter by tag: %s"
+          data-tag-filter-trigger>
+    <span class="btn-ico" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" data-icon="tag"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/></svg><span class="category-filter-badge" aria-hidden="true" hidden></span></span>
+  </button>
+  <span class="item-tag-chip tag-filter-chip" data-tag-filter-chip hidden>
+    <span class="item-tag-name" dir="auto" data-tag-filter-chip-label></span>
+    <button type="button" class="item-tag-remove" data-tag-filter-clear
+            aria-label="Clear tag filter" title="Clear tag filter"><span aria-hidden="true">&times;</span></button>
+  </span>
+  <div id="catalog-tag-filter-status" class="visually-hidden" aria-live="polite" aria-atomic="true" data-tag-filter-status></div>
+  <dialog id="catalog-tag-filter-dialog" class="modifier-modal category-filter-dialog tag-filter-dialog"
+          aria-labelledby="catalog-tag-filter-dialog-title" data-tag-filter-dialog data-ut-scrim-dismiss data-ut-focus-trap>
+    <div class="category-filter-dialog-head">
+      <h3 id="catalog-tag-filter-dialog-title">Filter by tag</h3>
+      <button type="button" class="btn secondary btn-icon category-filter-close"
+              aria-label="Close" title="Close" data-tag-filter-close>
+        <span class="btn-ico" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" data-icon="x"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></span>
+      </button>
+    </div>
+    <input type="search" class="tag-filter-search" id="catalog-tag-filter-search" autocomplete="off"
+           placeholder="Search tags" aria-label="Search tags"
+           data-tag-filter-search hidden>
+    <div class="tag-filter-list" role="group" aria-labelledby="catalog-tag-filter-dialog-title"
+         data-label-any="Any tag" data-tag-filter-list></div>
+    <p class="muted tag-filter-empty" data-tag-filter-empty hidden>No tags yet. Add tags to items to filter by them.</p>
+  </dialog>
+</div>
+
   </div>
 </div>
 
@@ -1017,6 +1057,7 @@
     id="catalog-row-itm1"
     data-id="itm1" data-name="Apple" data-sku="ABC"
     data-updated-at="X"
+    data-tags="[]"
     data-description="" data-unit="each"
     data-weighed="0"
     data-net-qty=""
@@ -1033,7 +1074,7 @@
 
     
     
-    <div id="catalog-no-matches" class="empty catalog-empty" hidden>No items match your filter</div>
+    <div id="catalog-no-matches" class="empty catalog-empty" hidden>No items match your filter<span id="catalog-no-matches-tag" hidden> No items with this tag match. <button type="button" class="btn secondary" data-tag-filter-clear>Clear tag filter</button></span></div>
   </div>
 </div>
 
@@ -1177,6 +1218,34 @@
             <label>Brand <select name="brandId" id="item-brand"><option value="">— none —</option></select></label>
           </div>
           
+          <div class="item-tags" id="item-tags" data-item-tags
+               data-max="20" data-max-runes="40"
+               data-suggest-url="/api/catalog/tags"
+               data-msg-remove="Remove tag %s"
+               data-msg-create="Create tag: %s"
+               data-msg-limit="%s tags at most"
+               data-msg-count="%s of %s tags"
+               data-msg-too-long="A tag can be 40 characters at most."
+               data-msg-bad-char="Tags cannot contain commas or vertical bars."
+               data-msg-reserved="Tags cannot start with &#34;ut:&#34;.">
+            <div class="item-tags-label" id="item-tags-label">Tags</div>
+            <ul class="item-tags-list" aria-labelledby="item-tags-label" data-item-tags-list hidden></ul>
+            <div class="item-tags-add">
+              <div class="item-tags-input-wrap">
+                <input type="text" id="item-tag-input" autocomplete="off" autocapitalize="off"
+                       placeholder="Type a tag, e.g. Summer sale"
+                       role="combobox" aria-labelledby="item-tags-label" aria-autocomplete="list" aria-expanded="false" aria-controls="item-tag-suggest"
+                       aria-describedby="item-tags-msg item-tags-count" data-item-tags-input>
+                <ul id="item-tag-suggest" class="item-tags-suggest" role="listbox"
+                    aria-label="Tag suggestions" data-item-tags-suggest hidden></ul>
+              </div>
+              <button type="button" class="btn secondary" data-item-tags-add>Add</button>
+            </div>
+            <div id="item-tags-count" class="muted item-tags-count" data-item-tags-count hidden></div>
+            <div id="item-tags-msg" class="item-tags-msg" aria-live="polite" data-item-tags-msg></div>
+            <input type="hidden" name="tags" id="item-tags-value" value="[]" data-item-tags-value disabled>
+          </div>
+          
           <div style="margin-bottom:.55rem">
             <div style="font-size:.82rem; margin-bottom:.25rem">Color</div>
             <div id="item-color-grid" class="picker-grid item-color-grid" role="radiogroup" data-roving-radiogroup aria-label="Color">
@@ -1225,6 +1294,14 @@
             </div>
             <input type="hidden" name="color" id="item-color">
           </div>
+          
+          <label class="item-standard-only item-ask-staff">Ask who did it
+            <select name="askStaff" id="item-ask-staff">
+              <option value="">Follow the shop setting</option>
+              <option value="1">Always ask</option>
+              <option value="0">Never ask</option>
+            </select>
+          </label>
           <div class="field-checks">
             <label class="item-standard-only"><input type="checkbox" name="isWeighed" id="item-weighed" value="1"> Sold by weight</label>
             <label class="item-standard-only"><input type="checkbox" name="stockUntracked" id="item-stock-untracked" value="1"> Not stock-tracked</label>
@@ -1272,6 +1349,11 @@
             <input type="hidden" name="item_id" id="image-item-id">
             
             <img id="image-current" class="item-image-current" alt="" hidden>
+            
+            <div id="item-gallery-panel" class="item-gallery-panel" data-testid="item-gallery-panel" hidden>
+              <div id="item-gallery-body"></div>
+              <p class="muted item-gallery-hint">Add and order pictures on my.universaltill.com.</p>
+            </div>
             
             
             <div class="muted">Image (PNG/JPEG)</div>
@@ -2486,6 +2568,14 @@
   }
   document.getElementById('item-type').addEventListener('change', syncItemType);
 
+  
+  
+  
+  
+  function setItemTags(tags) {
+    var editor = window.ItemTags && window.ItemTags.bindEditor(document.getElementById('item-tags'));
+    if (editor) editor.set(tags);
+  }
   function clearForm() {
     form.reset();
     syncNetQuantity();
@@ -2494,6 +2584,7 @@
     document.getElementById('item-base-updated-at').value = '';
     document.getElementById('item-image-url').value = '';
     setColorTiles('');
+    setItemTags([]);
     setMode(false);
     msg.textContent = '';
     document.getElementById('autofill-msg').textContent = '';
@@ -2695,6 +2786,7 @@
     document.getElementById('item-description').value = row.dataset.description;
     document.getElementById('item-unit').value = row.dataset.unit || 'each';
     document.getElementById('item-category').value = row.dataset.category;
+    setItemTags(window.ItemTags ? window.ItemTags.parse(row.dataset.tags) : []);
     document.getElementById('item-brand').value = row.dataset.brand;
     document.getElementById('item-tax').value = row.dataset.tax;
     document.getElementById('item-weighed').checked = row.dataset.weighed === '1';
@@ -2702,6 +2794,14 @@
     document.getElementById('item-net-qty-unit').value = row.dataset.netQtyUnit || 'g';
     syncNetQuantity();
     document.getElementById('item-stock-untracked').checked = row.dataset.stockUntracked === '1';
+    (function () {
+      var sel = document.getElementById('item-ask-staff');
+      sel.value = '';
+      fetch('/api/catalog/item/ask-staff?id=' + encodeURIComponent(row.dataset.id), { credentials: 'same-origin' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (j) { if (j && document.getElementById('item-id').value === row.dataset.id) sel.value = j.value || ''; })
+        .catch(function () {});
+    })();
     document.getElementById('item-age-restricted').checked = row.dataset.ageRestricted === '1';
     document.getElementById('item-type').value = row.dataset.itemType === 'gift_voucher' ? 'gift_voucher' : 'standard';
     syncItemType();
@@ -3044,6 +3144,18 @@
     if (!existingCutoutBtn) return;
     var pending = !!(imageFileInput.files && imageFileInput.files.length);
     existingCutoutBtn.hidden = !existingPhotoURL || pending;
+  }
+  
+  
+  var galleryPanel = document.getElementById('item-gallery-panel');
+  var galleryBody = document.getElementById('item-gallery-body');
+  function paintItemGallery(itemId, count) {
+    if (!galleryPanel || !galleryBody) return;
+    galleryBody.innerHTML = '';
+    galleryPanel.hidden = !(itemId && count > 1);
+    if (!galleryPanel.hidden && window.htmx) {
+      window.htmx.ajax('GET', '/ui/item-gallery?item=' + encodeURIComponent(itemId), { target: '#item-gallery-body', swap: 'innerHTML' });
+    }
   }
   function showImagePreview(src) {
     if (pendingPreviewURL && pendingPreviewURL !== src) { URL.revokeObjectURL(pendingPreviewURL); pendingPreviewURL = null; }
@@ -3416,7 +3528,7 @@
     if (!preserveMsg && window.clearIconFilter) window.clearIconFilter('builtin-icon-grid');
     existingPhotoURL = '';
     paintExistingCutout();
-    if (!itemId) { setBuiltinIconTiles('', '', false, preserveMsg); clearPendingImage(); showImagePreview(''); return; }
+    if (!itemId) { setBuiltinIconTiles('', '', false, preserveMsg); clearPendingImage(); showImagePreview(''); paintItemGallery('', 0); return; }
     
     
     
@@ -3428,6 +3540,7 @@
         var d = (r && r.data) || {};
         setBuiltinIconTiles(d.selected_key || '', d.suggested_key || '', !!d.is_custom, preserveMsg, d.fallback_key || '');
         showImagePreview(d.thumbnail_url || '');
+        paintItemGallery(itemId, d.gallery_count || 0);
         existingPhotoURL = d.is_custom && d.thumbnail_url ? d.thumbnail_url : '';
         paintExistingCutout();
       })
@@ -3437,6 +3550,7 @@
         if (!stillCurrent()) return;
         setBuiltinIconTiles('', '', false, preserveMsg);
         showImagePreview('');
+        paintItemGallery('', 0);
         existingPhotoURL = '';
         paintExistingCutout();
       });
@@ -3556,6 +3670,7 @@
   var search = document.getElementById('catalog-search');
   var categoryNodes = [];
   var expandedCategories = new Set();
+  var tagFilter = null; 
   function filterRows() {
     var q = (search.value || '').toLowerCase();
     var total = 0, visible = 0;
@@ -3568,7 +3683,10 @@
       
       
       var catMatch = !window.CategoryFilter || window.CategoryFilter.matches(row.dataset.category, expandedCategories);
-      var show = textMatch && catMatch;
+      
+      
+      var tagMatch = !tagFilter || tagFilter.matches(row);
+      var show = textMatch && catMatch && tagMatch;
       row.hidden = !show;
       if (show) visible++;
     });
@@ -3576,6 +3694,8 @@
     
     var noMatches = document.getElementById('catalog-no-matches');
     if (noMatches) noMatches.hidden = !(total > 0 && visible === 0);
+    var noTagMatches = document.getElementById('catalog-no-matches-tag');
+    if (noTagMatches) noTagMatches.hidden = !(tagFilter && tagFilter.selected() !== null);
   }
   search.addEventListener('input', filterRows);
   document.body.addEventListener('htmx:afterSwap', function (ev) {
@@ -3658,6 +3778,22 @@
     document.addEventListener('DOMContentLoaded', bindCategoryFilter);
   } else {
     bindCategoryFilter();
+  }
+  
+  
+  
+  function bindTagFilter() {
+    if (!window.ItemTags) return;
+    window.ItemTags.bindEditor(document.getElementById('item-tags'));
+    tagFilter = window.ItemTags.bindFilter(document.querySelector('[data-tag-filter-control]'), {
+      rows: function () { return document.querySelectorAll('.catalog-row'); },
+      onChange: filterRows
+    }) || null;
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bindTagFilter);
+  } else {
+    bindTagFilter();
   }
   
   
@@ -4107,8 +4243,18 @@
           notFinished: "Update not finished — tap to retry",
           restarting: "Restarting…",
           installedReload: "Update installed — click to reload",
-          restartPending: "Update installed — restart pending. Restart the till to finish"
+          restartPending: "Update installed — restart pending. Restart the till to finish",
+          checking: "Checking for the update…",
+          downloadingProgress: "Downloading update… %s",
+          megabytes: "%s MB",
+          retrying: "Retrying (try %s)…",
+          retryingProgress: "Retrying (try %s)… %s",
+          retryingLong: "Slow connection — retrying (try %s). Selling is not affected.",
+          verifying: "Checking the download…",
+          installing: "Installing…"
         };
+        var live = document.getElementById('sb-update-live');
+        var lang = document.documentElement.lang || undefined;
         
         var latest = btn.getAttribute('data-latest');
         
@@ -4120,7 +4266,179 @@
         
         
         var label = btn.innerHTML, armed = false, armTimer = null;
+        
+        
+        
+        var target = latest, wasActive = false, lastLive = '';
+
+        
+        
+        function setBusy(on) {
+          if (on) { btn.setAttribute('aria-disabled', 'true'); btn.setAttribute('aria-busy', 'true'); }
+          else { btn.removeAttribute('aria-disabled'); btn.removeAttribute('aria-busy'); }
+        }
+        function isBusy() { return btn.getAttribute('aria-disabled') === 'true'; }
+        function say(text) {
+          if (live && text !== lastLive) { lastLive = text; live.textContent = text; }
+        }
+        function fill(tpl) {
+          var args = Array.prototype.slice.call(arguments, 1), i = 0;
+          return tpl.replace(/%s/g, function () { return String(args[i++]); });
+        }
+        function nf(opts) {
+          try { return new Intl.NumberFormat(lang, opts); } catch (e) { return new Intl.NumberFormat(undefined, opts); }
+        }
+        
+        
+        function amount(st) {
+          if (st.bytes_total > 0) {
+            var pct = Math.min(100, Math.floor(st.bytes_done * 100 / st.bytes_total));
+            return nf({ style: 'percent' }).format(pct / 100);
+          }
+          if (st.bytes_done > 0) {
+            return fill(T.megabytes, nf({ maximumFractionDigits: 1, minimumFractionDigits: 1 }).format(st.bytes_done / 1e6));
+          }
+          return '';
+        }
+        function showAlert(text) {
+          
+          
+          
+          var pa = document.getElementById('pos-alert');
+          if (!pa) return;
+          pa.hidden = false;
+          pa.dataset.sticky = '1';
+          var pt = pa.querySelector('.notice-text');
+          if (pt) pt.textContent = text;
+        }
+        
+        
+        
+        function render(st, quiet) {
+          var chip = '', long = '', amt = amount(st);
+          if (st.retrying && (st.step === 'checking' || st.step === 'downloading')) {
+            chip = amt && st.step === 'downloading' ? fill(T.retryingProgress, st.attempt, amt) : fill(T.retrying, st.attempt);
+            long = fill(T.retryingLong, st.attempt);
+          } else if (st.step === 'checking') {
+            chip = long = T.checking;
+          } else if (st.step === 'downloading') {
+            chip = amt ? fill(T.downloadingProgress, amt) : T.downloading;
+            long = T.downloading;
+          } else if (st.step === 'verifying') {
+            chip = long = T.verifying;
+          } else if (st.step === 'installing') {
+            chip = long = T.installing;
+          } else { return; }
+          wasActive = true;
+          setBusy(true);
+          if (btn.textContent !== chip) btn.textContent = chip;
+          if (long !== chip) btn.title = long; else btn.removeAttribute('title');
+          if (!quiet) say(long);
+        }
+        function stopPoll() {
+          if (window.__utUpdatePoll) { clearInterval(window.__utUpdatePoll); window.__utUpdatePoll = null; }
+        }
+        function failedChip(st, quiet) {
+          stopPoll();
+          setBusy(false);
+          btn.textContent = T.notFinished;
+          if (st && st.error) btn.title = st.error;
+          label = btn.innerHTML;
+          if (!quiet && st && st.error) showAlert(st.error);
+        }
+        function startPoll() {
+          stopPoll();
+          var fails = 0;
+          window.__utUpdatePoll = setInterval(function () {
+            fetch('/api/update/status', { cache: 'no-store' }).then(function (r) {
+              return r.ok ? r.json() : null;
+            }).then(function (res) {
+              var st = res && res.data;
+              if (!st) { onPollError(++fails); return; }
+              fails = 0;
+              
+              
+              if (wasActive && st.running_version === target && st.step === 'idle') {
+                stopPoll(); UT.reload('update-restarted'); return;
+              }
+              if (st.step === 'restarting') { stopPoll(); waitForRestart(); return; }
+              if (st.step === 'failed') { failedChip(st, false); return; }
+              if (st.step === 'idle') {
+                if (!wasActive) return;
+                stopPoll(); setBusy(false); btn.textContent = T.uptodate; btn.removeAttribute('title');
+                return;
+              }
+              render(st, false);
+            }).catch(function () { onPollError(++fails); });
+          }, 1000);
+        }
+        function onPollError(fails) {
+          
+          
+          if (fails < 900) return;
+          stopPoll();
+          setBusy(false);
+          btn.textContent = T.installedReload;
+          btn.onclick = function () { UT.reload('update-manual-retry'); };
+        }
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        function waitForRestart() {
+          
+          
+          if (window.__utUpdateWait) { clearInterval(window.__utUpdateWait); window.__utUpdateWait = null; }
+          setBusy(true);
+          btn.textContent = T.restarting;
+          btn.removeAttribute('title');
+          say(T.restarting);
+          var tries = 0, pending = false;
+          var iv = window.__utUpdateWait = setInterval(function () {
+            tries++;
+            fetch('/api/update/status', { cache: 'no-store' }).then(function (r) {
+              if (r.redirected || (r.status >= 400 && r.status < 500)) {
+                clearInterval(iv); UT.reload('update-restarted');
+                return null;
+              }
+              return r.ok ? r.json() : null;
+            }).then(function (res) {
+              var st = res && res.data;
+              if (!st) return;
+              if (st.running_version === target) { clearInterval(iv); UT.reload('update-restarted'); return; }
+              pending = true;
+            }).catch(function () {});
+            if (tries > 90) {
+              clearInterval(iv);
+              
+              
+              
+              
+              
+              
+              
+              
+              
+              setBusy(false);
+              
+              
+              btn.textContent = pending ? T.restartPending : T.installedReload;
+              btn.onclick = function () { UT.reload('update-manual-retry'); };
+            }
+          }, 2000);
+        }
         btn.addEventListener('click', function () {
+          if (isBusy()) return;
           if (!armed) {
             armed = true;
             btn.textContent = T.confirm + latest;
@@ -4128,7 +4446,7 @@
             return;
           }
           armed = false; clearTimeout(armTimer);
-          btn.disabled = true; btn.textContent = T.downloading;
+          setBusy(true); btn.removeAttribute('title'); btn.textContent = T.checking; say(T.checking);
           fetch('/api/update/apply', { method: 'POST' })
             .then(function (r) { return r.json().catch(function () { return {}; }); })
             .then(function (res) {
@@ -4141,80 +4459,40 @@
               var data = res && res.data;
               if (data && data.already_current) {
                 btn.textContent = T.uptodate;
-                btn.disabled = false;
+                setBusy(false);
                 return;
               }
-              var failed = !!(res && res.error);
-              btn.textContent = failed ? T.notFinished : T.restarting;
-              
-              
-              
-              if (failed) {
-                btn.disabled = false;
-                
-                
-                
-                if (typeof res.error === 'string') {
-                  var pa = document.getElementById('pos-alert');
-                  if (pa) {
-                    pa.hidden = false;
-                    pa.dataset.sticky = '1';
-                    var pt = pa.querySelector('.notice-text');
-                    if (pt) pt.textContent = res.error;
-                  }
-                }
+              if (res && res.error) {
+                failedChip(null, false);
+                if (typeof res.error === 'string') { showAlert(res.error); btn.title = res.error; }
+                return;
+              }
+              if (data && data.started) {
+                target = data.version || latest;
+                wasActive = true;
+                startPoll();
                 return;
               }
               
-              
-              
-              
-              
-              
-              
-              
-              
-              
-              
-              
-              
-              
-              var target = (data && data.version) || latest;
-              var tries = 0, pending = false;
-              var iv = setInterval(function () {
-                tries++;
-                fetch('/api/update/status', { cache: 'no-store' }).then(function (r) {
-                  if (r.redirected || (r.status >= 400 && r.status < 500)) {
-                    clearInterval(iv); UT.reload('update-restarted');
-                    return null;
-                  }
-                  return r.ok ? r.json() : null;
-                }).then(function (res) {
-                  var st = res && res.data;
-                  if (!st) return;
-                  if (st.running_version === target) { clearInterval(iv); UT.reload('update-restarted'); return; }
-                  pending = true;
-                }).catch(function () {});
-                if (tries > 90) {
-                  clearInterval(iv);
-                  
-                  
-                  
-                  
-                  
-                  
-                  
-                  
-                  
-                  btn.disabled = false;
-                  
-                  
-                  btn.textContent = pending ? T.restartPending : T.installedReload;
-                  btn.onclick = function () { UT.reload('update-manual-retry'); };
-                }
-              }, 2000);
-            });
+              failedChip(null, true);
+            })
+            .catch(function () { failedChip(null, true); });
         });
+        
+        
+        
+        fetch('/api/update/status', { cache: 'no-store' }).then(function (r) {
+          return r.ok ? r.json() : null;
+        }).then(function (res) {
+          var st = res && res.data;
+          if (!st || isBusy() || armed) return;
+          if (st.step === 'restarting') { wasActive = true; waitForRestart(); return; }
+          if (st.step === 'failed') { failedChip(st, true); return; }
+          if (st.step === 'checking' || st.step === 'downloading' || st.step === 'verifying' || st.step === 'installing') {
+            render(st, true);
+            startPoll();
+          }
+        }).catch(function () {});
       })();
     </script>
     </div>
@@ -4244,25 +4522,20 @@
     
     <div class="bugreport-send">
       <textarea id="ir-note" rows="2"
-        placeholder="Describe what happened, e.g. which screen, what you tapped… (or use voice below)"></textarea>
+        placeholder="Describe what happened, e.g. which screen, what you tapped…"></textarea>
       <button type="button" class="btn" id="ir-save-btn">Save report</button>
     </div>
     
     <div><span id="ir-status" aria-live="polite" class="muted"></span></div>
+    
+    <div id="ir-contact" hx-get="/ui/bugreport-contact" hx-trigger="ut-bugreport-open once from:body"></div>
   </div>
 
   
-  <div class="set-gap bugreport-capture">
-    <div>
-      <p><strong>Voice note</strong></p>
-      <button type="button" class="btn secondary" id="ir-voice-btn">● Record</button>
-      <audio id="ir-voice-preview" controls style="display:none; margin-top:.5rem; width:100%"></audio>
-    </div>
-    <div>
-      <p><strong>Screen recording (optional)</strong></p>
-      <button type="button" class="btn secondary" id="ir-screen-btn">● Record screen</button>
-      <video id="ir-screen-preview" controls style="display:none; margin-top:.5rem; width:100%; max-height:240px"></video>
-    </div>
+  <div class="set-gap">
+    <p><strong>Screen recording (optional)</strong></p>
+    <button type="button" class="btn secondary" id="ir-screen-btn">● Record screen</button>
+    <video id="ir-screen-preview" controls style="display:none; margin-top:.5rem; width:100%; max-height:240px"></video>
   </div>
 
   
@@ -4277,6 +4550,8 @@
   
   <p class="set-gap muted bugreport-nav-note">Recording keeps running while you move between pages. If the page fully reloads, what was captured so far is kept.</p>
   <p class="muted">The till&#39;s recent warning/error logs are attached automatically.</p>
+  <label class="bugreport-activity"><input type="checkbox" id="ir-include-activity" checked> <span>Attach recent steps on this till</span></label>
+  <p class="muted">The last 50 pages and buttons used on this till (by anyone), with their results. Never typed text, card or customer details.</p>
   
   <p><a href="/my-reports">View my reports</a></p>
 </section>
@@ -4287,11 +4562,7 @@
   if (!panel) return;
 
   var T = {
-    voiceRecord: "● Record",
-    voiceStop: "■ Stop",
-    descriptionRequired: "Type a description or record a voice note.",
-    voiceUnsupported: "This browser can\u0027t record audio.",
-    micError: "Couldn\u0027t access the microphone.",
+    descriptionRequired: "Type a description of the problem.",
     screenRecord: "● Record screen",
     screenStop: "■ Stop",
     screenUnsupported: "Screen recording isn\u0027t available here.",
@@ -4307,7 +4578,9 @@
     discardKeep: "Keep report",
     saving: "Saving…",
     saved: "Saved. It will upload automatically once this shop is online.",
-    saveError: "Couldn\u0027t save the report — try again."
+    saveError: "Couldn\u0027t save the report — try again.",
+    contactRequired: "Enter an email address so we can ask you about this report.",
+    contactCheck: "Check the email address, for example name@example.com."
   };
 
   
@@ -4321,7 +4594,57 @@
     var noteEl = document.getElementById('ir-note');
     var statusEl = document.getElementById('ir-status');
 
-    var VOICE_MAX_MS = 120000; 
+    
+    
+    
+    var contactBox = document.getElementById('ir-contact');
+    function contactEl() { return document.getElementById('ir-contact-email'); }
+    function contactErrEl() { return document.getElementById('ir-contact-error'); }
+    function clearContactError() {
+      var ce = contactEl(), er = contactErrEl();
+      if (ce) { ce.removeAttribute('aria-invalid'); ce.setAttribute('aria-describedby', 'ir-contact-hint'); }
+      if (er) { er.hidden = true; er.textContent = ''; }
+    }
+    function showContactError(msg) {
+      var ce = contactEl(), er = contactErrEl();
+      if (!ce || !er) return;
+      er.textContent = msg || T.contactCheck;
+      er.hidden = false;
+      ce.setAttribute('aria-invalid', 'true');
+      ce.setAttribute('aria-describedby', 'ir-contact-hint ir-contact-error');
+      ce.focus();
+      
+      
+      if (er.scrollIntoView) er.scrollIntoView({ block: 'nearest' });
+    }
+    
+    
+    
+    function loadContactField() {
+      document.body.dispatchEvent(new CustomEvent('ut-bugreport-open'));
+    }
+    if (document.readyState === 'complete') loadContactField();
+    else window.addEventListener('load', loadContactField);
+    if (contactBox) {
+      
+      
+      
+      
+      contactBox.addEventListener('htmx:afterSwap', function () {
+        var ce = contactEl(), m = draft && draft.meta();
+        if (ce && m && typeof m.contact_email === 'string' && m.contact_email.trim() !== '') ce.value = m.contact_email;
+        
+        
+        
+        if (ce && statusEl.textContent === T.contactRequired) statusEl.textContent = '';
+      });
+      contactBox.addEventListener('input', function (e) {
+        if (!e.target || e.target.id !== 'ir-contact-email') return;
+        clearContactError();
+        if (draft) draft.set({ contact_email: e.target.value });
+      });
+    }
+
     var SCREEN_MAX_MS = 60000; 
     var SCREENSHOT_MAX = 12;   
     
@@ -4334,9 +4657,12 @@
     var draft = window.UT && window.UT.bugreportDraft;
     var discardPending = false;
 
-    var voiceBtn = document.getElementById('ir-voice-btn');
-    var voicePreview = document.getElementById('ir-voice-preview');
-    var voiceRecorder = null, voiceChunks = [], voiceBlob = null, voiceRecording = false, voiceStarting = false, voiceTimer = null;
+    
+    
+    if (draft) {
+      draft.del(draft.key('voice'));
+      draft.keys('voice-chunk').then(function (ks) { ks.forEach(draft.del); });
+    }
 
     var screenBtn = document.getElementById('ir-screen-btn');
     var screenPreview = document.getElementById('ir-screen-preview');
@@ -4351,73 +4677,6 @@
         if (MediaRecorder.isTypeSupported(candidates[i])) return candidates[i];
       }
       return null;
-    }
-
-    
-    
-    
-    
-    
-    var VOICE_TYPES = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg', 'audio/mp4'];
-    if (typeof MediaRecorder === 'undefined' || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !pickMimeType(VOICE_TYPES)) {
-      voiceBtn.disabled = true;
-      voiceBtn.textContent = T.voiceUnsupported;
-    } else {
-      voiceBtn.addEventListener('click', function () {
-        if (voiceRecording) {
-          voiceRecorder.stop();
-          return;
-        }
-        if (voiceStarting) return; 
-        voiceStarting = true;
-        voiceBtn.disabled = true;
-        navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
-          voiceStarting = false;
-          var mime = pickMimeType(VOICE_TYPES);
-          try {
-            voiceRecorder = new MediaRecorder(stream, { mimeType: mime });
-          } catch (e) {
-            stream.getTracks().forEach(function (t) { t.stop(); });
-            voiceBtn.disabled = false;
-            statusEl.textContent = T.micError;
-            return;
-          }
-          voiceChunks = [];
-          var voiceSeq = 0;
-          
-          
-          
-          voiceRecorder.addEventListener('dataavailable', function (e) {
-            if (!(e.data && e.data.size > 0)) return;
-            voiceChunks.push(e.data);
-            if (draft) draft.put(draft.key('voice-chunk', voiceSeq++), e.data);
-          });
-          voiceRecorder.addEventListener('stop', function () {
-            clearTimeout(voiceTimer);
-            setVoiceBlob(new Blob(voiceChunks, { type: mime }), true);
-            stream.getTracks().forEach(function (t) { t.stop(); });
-            voiceRecording = false;
-            voiceBtn.disabled = false;
-            voiceBtn.textContent = T.voiceRecord;
-            if (discardPending) finishDiscard();
-          });
-          
-          
-          
-          if (draft) draft.del(draft.key('voice'));
-          voiceRecorder.start(CHUNK_MS);
-          voiceRecording = true;
-          voiceBtn.disabled = false;
-          voiceBtn.textContent = T.voiceStop;
-          voiceTimer = setTimeout(function () {
-            if (voiceRecording) voiceRecorder.stop();
-          }, VOICE_MAX_MS);
-        }).catch(function () {
-          voiceStarting = false;
-          voiceBtn.disabled = false;
-          statusEl.textContent = T.micError;
-        });
-      });
     }
 
     if (typeof MediaRecorder === 'undefined' || !navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
@@ -4467,7 +4726,10 @@
           stream.getVideoTracks()[0].addEventListener('ended', function () {
             if (screenRecording) screenRecorder.stop();
           });
-          if (draft) draft.del(draft.key('screen')); 
+          
+          
+          
+          if (draft) draft.del(draft.key('screen'));
           screenRecorder.start(CHUNK_MS);
           screenRecording = true;
           screenBtn.disabled = false;
@@ -4500,15 +4762,7 @@
     
     
     
-    var voiceURL = null, screenURL = null;
-    function setVoiceBlob(blob, persist) {
-      voiceBlob = blob;
-      if (voiceURL) URL.revokeObjectURL(voiceURL);
-      voiceURL = URL.createObjectURL(blob);
-      voicePreview.src = voiceURL;
-      voicePreview.style.display = '';
-      if (persist && draft && !discardPending) draft.keys('voice-chunk').then(function (ks) { ks.forEach(draft.del); }).then(function () { draft.put(draft.key('voice'), blob); });
-    }
+    var screenURL = null;
     function setScreenBlob(blob, persist) {
       screenBlob = blob;
       if (screenURL) URL.revokeObjectURL(screenURL);
@@ -4566,12 +4820,17 @@
       noteEl.value = '';
       screenshots.slice().forEach(function (s) { s.thumbnailEl.remove(); URL.revokeObjectURL(s.url); });
       screenshots = [];
-      voiceBlob = null; voicePreview.removeAttribute('src'); voicePreview.style.display = 'none';
       screenBlob = null; screenPreview.removeAttribute('src'); screenPreview.style.display = 'none';
-      if (voiceURL) { URL.revokeObjectURL(voiceURL); voiceURL = null; }
       if (screenURL) { URL.revokeObjectURL(screenURL); screenURL = null; }
       syncScreenshotCap();
-      if (draft) { draft.clearBlobs(); draft.set({ note: '' }); }
+      
+      
+      var ceReset = contactEl();
+      if (ceReset) ceReset.value = ceReset.defaultValue;
+      clearContactError();
+      var inclReset = document.getElementById('ir-include-activity');
+      if (inclReset) inclReset.checked = true; 
+      if (draft) { draft.clearBlobs(); draft.set({ note: '', contact_email: undefined, include_activity: undefined }); }
     }
 
     
@@ -4582,11 +4841,13 @@
       if (!draft) return;
       var m = draft.meta();
       if (m && typeof m.note === 'string' && !noteEl.value) noteEl.value = m.note;
+      var inclRestore = document.getElementById('ir-include-activity');
+      if (m && m.include_activity === false && inclRestore) inclRestore.checked = false;
       draft.entries('shot').then(function (es) {
         es.forEach(function (e) { addScreenshotThumb(e.blob, e.key); });
       });
-      ['voice', 'screen'].forEach(function (kind) {
-        var set = kind === 'voice' ? setVoiceBlob : setScreenBlob;
+      ['screen'].forEach(function (kind) {
+        var set = setScreenBlob;
         
         
         
@@ -4604,6 +4865,11 @@
     noteEl.addEventListener('input', function () {
       if (draft) draft.set({ note: noteEl.value });
     });
+    var inclEl = document.getElementById('ir-include-activity');
+    if (inclEl) inclEl.addEventListener('change', function () {
+      
+      if (draft) draft.set({ include_activity: inclEl.checked ? undefined : false });
+    });
 
     
     
@@ -4611,7 +4877,7 @@
     
     
     function finishDiscard() {
-      if (voiceRecording || screenRecording) return;
+      if (screenRecording) return;
       discardPending = false;
       resetDraft();
       statusEl.textContent = '';
@@ -4639,7 +4905,6 @@
       ask.then(function (ok) {
         if (ok !== true) return;            
         discardPending = true;
-        if (voiceRecording) voiceRecorder.stop();
         if (screenRecording) screenRecorder.stop();
         finishDiscard();
       });
@@ -4772,28 +5037,73 @@
     
     saveBtn.addEventListener('click', function () {
       var note = noteEl.value.trim();
-      if (!note && !voiceBlob) {
+      if (!note) {
+        noteEl.focus();
         statusEl.textContent = T.descriptionRequired;
+        return;
+      }
+      
+      
+      
+      
+      
+      var ce = contactEl(), email = ce ? ce.value.trim() : '';
+      clearContactError();
+      if (!ce) {
+        
+        
+        statusEl.textContent = T.contactRequired;
+        if (window.htmx) htmx.ajax('GET', '/ui/bugreport-contact', { target: '#ir-contact', swap: 'innerHTML' });
+        return;
+      }
+      if (!email) {
+        statusEl.textContent = '';
+        showContactError(T.contactRequired);
+        return;
+      }
+      if (!ce.checkValidity()) {
+        statusEl.textContent = '';
+        showContactError(T.contactCheck);
         return;
       }
       saveBtn.disabled = true;
       statusEl.textContent = T.saving;
       var fd = new FormData();
       fd.append('note', note);
-      if (voiceBlob) fd.append('audio', voiceBlob, /^audio\/mp4/.test(voiceBlob.type) ? 'audio.m4a' : 'audio.webm');
+      fd.append('contact_email', email);
+      var incl = document.getElementById('ir-include-activity');
+      fd.append('include_activity', (incl && !incl.checked) ? '0' : '1');
       if (screenBlob) fd.append('video', screenBlob, 'video.webm');
       screenshots.forEach(function (s, i) {
         fd.append('image', s.blob, 'image-' + i + '.png');
       });
       fetch('/api/issue-reports', { method: 'POST', body: fd })
-        .then(function (r) { if (!r.ok) throw new Error('save failed'); return r.json(); })
+        .then(function (r) {
+          if (!r.ok) {
+            var e = new Error('save failed');
+            e.contactField = r.status === 400 && r.headers.get('X-UT-Field') === 'contact_email';
+            
+            
+            if (e.contactField) {
+              return r.text().then(function (t) { e.contactMsg = (t || '').trim(); throw e; },
+                function () { throw e; });
+            }
+            throw e;
+          }
+          return r.json();
+        })
         .then(function () {
           resetDraft(); 
           statusEl.textContent = T.saved;
           saveBtn.disabled = false;
         })
-        .catch(function () {
-          statusEl.textContent = T.saveError;
+        .catch(function (err) {
+          if (err && err.contactField) {
+            statusEl.textContent = '';
+            showContactError(err.contactMsg || T.contactCheck);
+          } else {
+            statusEl.textContent = T.saveError;
+          }
           saveBtn.disabled = false;
         });
     });
@@ -5184,6 +5494,11 @@
     </dialog>
     
     
+    
+    <dialog id="gallery-frame" class="modifier-modal gallery-frame" aria-label="Pictures"
+            data-ut-escape-close data-testid="gallery-frame">
+      <div id="gallery-frame-body" class="gallery-frame-body"></div>
+    </dialog>
     <div id="ut-scrim" hidden aria-hidden="true"></div>
   </body>
 </html>

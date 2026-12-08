@@ -152,6 +152,12 @@ from `/v1/auth/merchant-token`) was retired by the cloud under ADR-0120 and
 removed from the till in ut-docs#3577. `UT_MARKETPLACE_CLIENT_ID` stays: it
 is the merchant id the till names in its requests.
 
+## Plugin downloads
+
+Plugin bundles are fetched only from the marketplace origin: the till refuses a
+bundle URL, or a redirect, that names any other scheme, host or port
+(ut-docs#7798), so a network that allows the marketplace can always update plugins.
+
 ## Troubleshooting
 
 ### "Connection Refused" Errors

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/netaccess"
+	"github.com/universaltill/universal-till/internal/plugins/marketplace"
 )
 
 // DownloadManager handles resumable plugin artifact downloads with checksum verification
@@ -48,9 +50,11 @@ type DownloadResult struct {
 
 // NewDownloadManager creates a new download manager
 func NewDownloadManager(tmpDir string) *DownloadManager {
+	client := netaccess.NewClient(30 * time.Minute) // long timeout for large plugins
+	client.CheckRedirect = refuseForeignRedirect
 	return &DownloadManager{
 		tmpDir:         tmpDir,
-		httpClient:     netaccess.NewClient(30 * time.Minute), // long timeout for large plugins
+		httpClient:     client,
 		maxRetries:     5,
 		retryBackoff:   2 * time.Second,
 		downloadBudget: 500 * 1024 * 1024, // 500 MB default
@@ -94,6 +98,7 @@ func (dm *DownloadManager) Download(ctx context.Context, req *DownloadRequest) (
 	var lastErr error
 	scratchRetryUsed := false
 	forceScratch := false
+	attempts := 0
 	for attempt := 0; attempt <= dm.maxRetries; attempt++ {
 		if attempt > 0 && !forceScratch {
 			backoff := dm.retryBackoff * time.Duration(attempt)
@@ -117,6 +122,7 @@ func (dm *DownloadManager) Download(ctx context.Context, req *DownloadRequest) (
 			}
 		}
 
+		attempts++
 		result, err := dm.downloadOnce(ctx, req, partFile, resumeFrom, maxSize)
 		if err == nil {
 			return result, nil
@@ -151,7 +157,22 @@ func (dm *DownloadManager) Download(ctx context.Context, req *DownloadRequest) (
 		}
 	}
 
-	return nil, fmt.Errorf("download failed after %d retries: %w", dm.maxRetries+1, lastErr)
+	return nil, fmt.Errorf("download failed after %d attempt(s): %w", attempts, lastErr)
+}
+
+// ArtifactHTTPError is a non-2xx answer from the artifact GET (ut-docs#7996).
+// Code is the cloud error envelope's code, "" when the body had none. Error()
+// never carries the URL, token, query string or body.
+type ArtifactHTTPError struct {
+	Status int
+	Code   string
+}
+
+func (e *ArtifactHTTPError) Error() string {
+	if e.Code == "" {
+		return fmt.Sprintf("artifact download: status %d", e.Status)
+	}
+	return fmt.Sprintf("artifact download: status %d (%s)", e.Status, e.Code)
 }
 
 // errRangeRejected: the server answered a Range request with something other
@@ -191,6 +212,18 @@ func (dm *DownloadManager) downloadOnce(ctx context.Context, req *DownloadReques
 
 	resp, err := dm.httpClient.Do(httpReq)
 	if err != nil {
+		// A refused cross-origin redirect: drop the *url.Error wrapper, whose
+		// text is the full redirect target (path and query, e.g. a signed
+		// URL's signature) — this error is logged and reported to the
+		// marketplace intent; the host alone says enough (ut-docs#7798).
+		// Every transport error is unwrapped, not only the redirect one: the
+		// *url.Error text is the token-bearing artifact URL (ut-docs#7996).
+		// uerr.Err keeps *net.OpError / *net.DNSError / timeouts, so
+		// marketplaceUnreachable still matches.
+		var uerr *url.Error
+		if errors.As(err, &uerr) && uerr.Err != nil {
+			err = uerr.Err
+		}
 		return nil, fmt.Errorf("HTTP request failed: %w", err)
 	}
 	defer resp.Body.Close()
@@ -213,12 +246,12 @@ func (dm *DownloadManager) downloadOnce(ctx context.Context, req *DownloadReques
 			_ = os.Remove(partFile)
 			return nil, fmt.Errorf("%w: status 416", errRangeRejected)
 		default:
-			return nil, fmt.Errorf("unexpected status code: %d", resp.StatusCode)
+			return nil, &ArtifactHTTPError{Status: resp.StatusCode, Code: marketplace.ReadErrorCode(resp.Body)}
 		}
 	}
 
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
-		return nil, fmt.Errorf("unexpected status code: %d", resp.StatusCode)
+		return nil, &ArtifactHTTPError{Status: resp.StatusCode, Code: marketplace.ReadErrorCode(resp.Body)}
 	}
 	if resumeFrom == 0 && resp.StatusCode == http.StatusPartialContent {
 		return nil, fmt.Errorf("unexpected status code: %d without a Range request", resp.StatusCode)
@@ -342,8 +375,14 @@ func (dm *DownloadManager) isRetryable(err error) bool {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return false
 	}
-	if errors.Is(err, errChecksumMismatch) {
+	if errors.Is(err, errChecksumMismatch) || errors.Is(err, errForeignRedirect) {
 		return false
+	}
+	// ut-docs#7996: only a server-side or throttling answer can change on a
+	// retry; a 404/422/403/400 with the same token never will.
+	var he *ArtifactHTTPError
+	if errors.As(err, &he) {
+		return he.Status >= 500 || he.Status == http.StatusTooManyRequests || he.Status == http.StatusRequestTimeout
 	}
 	return true
 }
@@ -353,4 +392,33 @@ func (dm *DownloadManager) isRetryable(err error) bool {
 // "../../x" must never write outside tmpDir (ut-docs#2891 review M2 sweep).
 func (dm *DownloadManager) partFilePath(pluginID string) string {
 	return filepath.Join(dm.tmpDir, sanitizePathSegment(pluginID)+".part")
+}
+
+// errForeignRedirect: the artifact URL redirected to another origin. Refused
+// so the marketplace-origin rule (ut-docs#7798) cannot be bypassed by a 302.
+var errForeignRedirect = errors.New("download redirected to a different origin")
+
+// refuseForeignRedirect keeps Go's 10-hop cap and only follows redirects that
+// stay on the origin of the request the manager was given.
+func refuseForeignRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	first := via[0].URL
+	if !strings.EqualFold(req.URL.Scheme, first.Scheme) ||
+		!strings.EqualFold(req.URL.Hostname(), first.Hostname()) ||
+		redirectPort(req.URL) != redirectPort(first) {
+		return fmt.Errorf("%w: %s", errForeignRedirect, req.URL.Host)
+	}
+	return nil
+}
+
+func redirectPort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	if strings.EqualFold(u.Scheme, "https") {
+		return "443"
+	}
+	return "80"
 }

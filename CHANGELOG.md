@@ -7,6 +7,29 @@ Release notes for the till. Versions come from the release tag
 
 ### Added
 
+- **The main till re-checks PIN uniqueness from a sealed PIN (ut-docs#7417).**
+  New shop-wide switch `users.apply_pin_recheck` (off by default, changed on
+  the main till only, no Settings screen yet). On, an additional till with a
+  pinned link to the main till seals a new PIN to the main till's directive
+  key and sends it next to the hash; the main till refuses a PIN another
+  active user already holds (`409 pin_taken`, "That PIN is already in use")
+  even when the additional till's copy of the users is stale. New
+  `GET /api/sync/directive-key` serves the key (created on first request).
+  An older till, an unpinned link or the switch off sends the hash only, as
+  before. The main till's own PIN changes and cloud PIN directives now share
+  one lock with the check.
+- **Item picture galleries on the till (ut-docs#7101).** An item (and a
+  variant) with several pictures now shows them all: a read-only gallery under
+  the picture on the catalog Item image tab, a **Photos** button on a variant
+  with pictures of its own, and a viewer that opens from a photo button on the item's tile or the basket line's photo
+  on the sale screen (cashiers can look, nobody edits there). Swipe, arrows,
+  arrow keys, a counter, **Open larger**. The first picture arrives with the
+  item; the others download in the background (1024 px JPEG), within a disk
+  budget of the smaller of 512 MB and a tenth of the free space, least recently
+  viewed removed first, paused below a disk or memory floor, shown by a
+  status-bar chip for managers and under Settings > Diagnostics > Pictures.
+  A joined till shows the same pictures. Migration 141 adds
+  `gallery_file_state`.
 - **Sign people out on other tills when their PIN or role changes
   (ut-docs#2758).** New switch under Settings > Sign-out on user changes
   (off by default). On, the main till nudges its other tills after any user,

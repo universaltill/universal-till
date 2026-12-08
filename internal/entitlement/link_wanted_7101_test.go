@@ -67,7 +67,7 @@ func TestBlockValues_LinkWantedForS(t *testing.T) {
 		t.Fatalf("0 must clear the deadline, got %q", m[KeyCloudLinkWantedUntil])
 	}
 	b.LinkWantedForS = nil
-	if m, _ = b.Values(now); len(m) != 9 {
+	if m, _ = b.Values(now); len(m) != 10 {
 		t.Fatalf("absent field must add no key: %v", m)
 	}
 }

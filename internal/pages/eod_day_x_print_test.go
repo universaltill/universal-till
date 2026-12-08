@@ -40,12 +40,12 @@ func TestDayXPrint_PrintsOneJobAndAudits(t *testing.T) {
 	if len(jobs) != 1 {
 		t.Fatalf("jobs = %d", len(jobs))
 	}
-	for _, want := range []string{"Corner Shop", "X REPORT - DAY SO FAR", "Not a day close. Nothing is closed.", "Zeitraum bis "} {
+	for _, want := range []string{"Corner Shop", "X REPORT - DAY SO FAR", "Not a day close. Nothing is closed.", "Period to "} {
 		if !strings.Contains(jobs[0], want) {
 			t.Errorf("job lacks %q:\n%s", want, jobs[0])
 		}
 	}
-	for _, bad := range []string{"END OF DAY", "Z no.", "Anmerkung", string(print.DrawerKickBytes(2)), string(print.DrawerKickBytes(5))} {
+	for _, bad := range []string{"END OF DAY", "Z no.", "Note:", string(print.DrawerKickBytes(2)), string(print.DrawerKickBytes(5))} {
 		if strings.Contains(jobs[0], bad) {
 			t.Errorf("job must not contain %q", bad)
 		}

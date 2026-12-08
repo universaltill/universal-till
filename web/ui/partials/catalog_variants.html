@@ -193,6 +193,13 @@
             {{ else }}
             <div class="thumb-ph" aria-hidden="true"></div>
             {{ end }}
+            {{/* ut-docs#7101: a variant with pictures of its own opens them in the
+                 read-only gallery viewer (item_gallery.html, #gallery-frame). */}}
+            {{ if gt .GalleryCount 0 }}
+            <button type="button" class="btn secondary btn-touch" data-ig-open data-testid="variant-gallery-open"
+                    hx-get="/ui/item-gallery?item={{ $.ItemID | urlquery }}&variant={{ .ID | urlquery }}&frame=1"
+                    hx-target="#gallery-frame-body" hx-swap="innerHTML">{{ TM "gallery.photos_n" "count" .GalleryCount }}</button>
+            {{ end }}
             <form hx-post="/api/catalog/variant/image" hx-encoding="multipart/form-data"
                   hx-target="#catalog-variants" hx-swap="outerHTML" class="vg-img-upload">
               <input type="hidden" name="panelItem" value="{{ $.ItemID }}">

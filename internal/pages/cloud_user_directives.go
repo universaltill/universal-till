@@ -97,6 +97,19 @@ func applyCloudUserDirective(ctx context.Context, d *common.Deps, keys *directiv
 		return "", err
 	}
 	repo := data.NewAuthRepo(d.Db)
+	if u.PINSealed != nil {
+		// ut-docs#7417: the uniqueness loop in phase 1 and the write in phase
+		// 2 are one step against a sealed apply from an additional till.
+		// Bounded and ctx-cancellable (review r1 M2): a busy lock is a
+		// transient error, retried on the next sync.
+		wctx, cancel := context.WithTimeout(ctx, pinWriteWait)
+		unlock, lerr := auth.LockPINWriteCtx(wctx)
+		cancel()
+		if lerr != nil {
+			return "", fmt.Errorf("PIN write lock busy (%v): %w", lerr, cloudsync.ErrUserDirectiveRetry)
+		}
+		defer unlock()
+	}
 
 	// ---- Phase 1: no write transaction open. ----
 	if isBuiltInUser(u.UserID) {

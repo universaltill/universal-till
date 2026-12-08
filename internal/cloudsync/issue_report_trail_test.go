@@ -1,0 +1,55 @@
+package cloudsync
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/universaltill/universal-till/internal/actiontrail"
+	"github.com/universaltill/universal-till/internal/logging"
+)
+
+func TestMergedLogLinesInterleavesOldestFirst(t *testing.T) {
+	base := time.Now().UTC().Truncate(time.Second)
+	at := func(s int) time.Time { return base.Add(time.Duration(s) * time.Second) }
+	logs := []logging.Problem{ // newest first, as logging.Recent returns
+		{At: at(5), Level: "ERROR", Msg: "e5"},
+		{At: at(2), Level: "WARN", Msg: "w2"},
+	}
+	trail := []actiontrail.Entry{
+		{At: at(1), Method: "GET", Route: "/a", Kind: "page", Status: 200},
+		{At: at(2), Method: "POST", Route: "/b", Kind: "call", Status: 500},
+		{At: at(9), Method: "GET", Route: "/c", Kind: "page", Status: 200},
+	}
+	got := mergedLogLines(logs, trail)
+	if len(got) != 5 {
+		t.Fatalf("len %d: %v", len(got), got)
+	}
+	wantLevels := []string{"action", "WARN", "action", "ERROR", "action"}
+	for i, l := range got {
+		parts := strings.SplitN(l, "\t", 3)
+		if len(parts) != 3 || parts[1] != wantLevels[i] {
+			t.Errorf("line %d = %q, want level %s", i, l, wantLevels[i])
+		}
+	}
+}
+
+func TestMergedLogLinesNoTrailSameLinesOldestFirst(t *testing.T) {
+	base := time.Now().UTC().Truncate(time.Second)
+	logs := []logging.Problem{
+		{At: base.Add(2 * time.Second), Level: "ERROR", Msg: "b"},
+		{At: base, Level: "WARN", Msg: "a"},
+	}
+	got := mergedLogLines(logs, nil)
+	if len(got) != 2 || !strings.HasSuffix(got[0], "\tWARN\ta") || !strings.HasSuffix(got[1], "\tERROR\tb") {
+		t.Fatalf("%v", got)
+	}
+}
+
+func TestMergedLogLinesRedactsActionLines(t *testing.T) {
+	e := actiontrail.Entry{At: time.Now().UTC(), Method: "GET", Route: "/x Bearer abcdefghijklmnopqrstuvwx", Kind: "page", Status: 200}
+	got := mergedLogLines(nil, []actiontrail.Entry{e})
+	if len(got) != 1 || strings.Contains(got[0], "abcdefghijklmnopqrstuvwx") {
+		t.Fatalf("not redacted: %v", got)
+	}
+}

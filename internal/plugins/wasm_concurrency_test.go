@@ -39,7 +39,10 @@ func TestIsSalePathEvent(t *testing.T) {
 		"catalog.identify", "catalog.identify.confirmed",
 		// ut-docs#7108 (contracts/tips-suggest.md): a non-reserved ask from
 		// the reports payout form, never the sale-path slot.
-		"tips.suggest.ask"} {
+		"tips.suggest.ask",
+		// ut-docs#7296: the owner-fired Test/Recover ask runs up to 5 s with
+		// network I/O, so it never holds the signer's sale-path slot.
+		FiscalProviderStatusAskEvent} {
 		if isSalePathEvent(ev) {
 			t.Errorf("isSalePathEvent(%q) = true, want false", ev)
 		}

@@ -7,8 +7,15 @@
   ],
   "label_key": "setup.shop_type.other",
   "summary_key": "shoptemplate.other.summary",
+  "seed": [
+    {
+      "key": "sale.browsing_mode",
+      "value": "strip_overflow"
+    }
+  ],
   "menu": {
     "/tables": "advanced",
+    "/customers": "advanced",
     "/kitchen-stations": "advanced"
   }
 }

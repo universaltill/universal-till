@@ -127,6 +127,7 @@ func TestRegisterNowRefusesUnnamedShop(t *testing.T) {
 			}
 			cfg := freshConfig(srv.URL)
 			cfg.StoreName = c.cfgName
+			allowLazyRegister(t, kv, "")
 
 			if !AwaitingShopName(context.Background(), cfg, kv) {
 				t.Fatal("AwaitingShopName = false for an unnamed, unregistered till")

@@ -1,0 +1,25 @@
+{{/* ADR-0248 (ut-docs#7913): the wizard's "Rejoin as <till>?" confirmation.
+     POST /api/setup/cloud-pair renders it into #setup-cloud-msg, inside the
+     Main till form, when the cloud answers 409 rejoin_confirm_required for an
+     owner rejoin code (made on my. from the till's row). Nothing is held and
+     the code stays usable. In place, never a modal; setup.html's script moves
+     focus to the heading (tabindex=-1), never a field, so no keyboard pops up,
+     and wires Cancel (data-replace-cancel, shared with the replace panel).
+       Rejoin — a submit of the same form: the code and till name travel again,
+                plus confirm_rejoin=1 (only from this button) and the hidden
+                rejoin_device_id the cloud named.
+       Cancel — clears the panel; the code stays valid until it expires.
+     Every value is the cloud's, so html/template escapes it; names arrive
+     wrapped in bidi isolates for the RTL locales. */}}
+<section class="setup-replace-panel" data-testid="setup-cloud-rejoin" aria-labelledby="setup-cloud-rejoin-title">
+  <h2 id="setup-cloud-rejoin-title" tabindex="-1">{{ printf (T "setup.cloud.rejoin.title") .Name }}</h2>
+  <p>{{ printf (T "setup.cloud.rejoin.body") .Name .Role .Shop }}</p>
+  <input type="hidden" name="rejoin_device_id" value="{{ .DeviceID }}">
+  <div class="setup-replace-actions">
+    <button type="button" class="btn secondary" data-replace-cancel data-testid="setup-cloud-rejoin-cancel">{{ T "setup.cloud.rejoin.cancel_btn" }}</button>
+    <button type="submit" class="btn primary" name="confirm_rejoin" value="1" data-testid="setup-cloud-rejoin-confirm">
+      <span class="btn-ico" aria-hidden="true">{{ icon "rotate-ccw" }}</span>
+      <span>{{ printf (T "setup.cloud.rejoin.confirm_btn") .Name }}</span>
+    </button>
+  </div>
+</section>

@@ -63,6 +63,8 @@ func PluginNetworkNeeds(ctx context.Context, db *sql.DB, pluginID string) (Netwo
 			n.Any, n.Unprobeable = true, true
 		case p == BrokerNetPermission:
 			// net:payment_broker is a name, not a host: no egress (ut-docs#6455).
+		case p == FiscalCredentialPermission:
+			// fiscal:credential is a name, not a host: a local read, no egress.
 		case p == SigningDevicePermission:
 			// device:signing is a name, not a host: a local card, no egress.
 		case strings.HasPrefix(p, "net:"):

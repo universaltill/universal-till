@@ -270,7 +270,7 @@ func deliveryCardOf(ctx context.Context, d *common.Deps, env deliveryUIEnv, o da
 		HasNote: o.Note != "" || hasLineNote(o), Can: map[string]bool{}, Presets: deliveryPrepPresets,
 		Writeback: cs.Writeback, ExpiredByPlatform: cs.ExpiredByPlatform, Redacted: cs.Redacted,
 		ReadOnly: !env.mainTill, Blocked: env.blocked, RejectReasons: data.DeliveryRejectReasons,
-		MaxMinutes: data.DeliveryMaxPrepMinutes, Platform: deliveryPlatformName(o.OriginChannel, o.PluginKey),
+		MaxMinutes: data.DeliveryMaxPrepMinutes, Platform: deliveryPlatformName(env.locale, o.OriginChannel, o.Aggregator),
 	}
 	if data.ValidDeliveryRejectReason(o.RejectReason) {
 		c.RejectReasonKey = "delivery.reject." + o.RejectReason
@@ -442,7 +442,7 @@ func buildDeliveryStrip(ctx context.Context, d *common.Deps, locale string) (del
 	}
 	if ok {
 		s.Show, s.Busy, s.Count, s.Head = true, true, n, head
-		s.Platform = deliveryPlatformName(head.OriginChannel, head.PluginKey)
+		s.Platform = deliveryPlatformName(locale, head.OriginChannel, head.Aggregator)
 		s.AcceptByMS, s.RemainingText, s.Urgent, s.TimeUp, s.NoDeadline = deliveryCountdown(locale, head.AcceptBy, now)
 		s.BoardURL += "#delivery-order-" + head.ID
 	}

@@ -263,7 +263,9 @@
             <tr>
               <td>
                 <div class="line-item">
-                  {{ if .ImageURL }}<img class="line-thumb" src="{{ imgv .ImageURL }}" alt="" loading="lazy" />{{ else }}<span class="line-thumb line-thumb-empty"></span>{{ end }}
+                  {{ if .ImageURL }}{{/* ut-docs#7101: the cashier's way to see an item's pictures: tapping a line's photo opens the read-only gallery viewer (#gallery-frame, base.html). Viewing only; nothing here edits. */}}{{ if .ItemID }}<button type="button" class="line-thumb-btn" data-ig-open data-testid="line-photos"
+                        hx-get="/ui/item-gallery?item={{ .ItemID | urlquery }}&frame=1" hx-target="#gallery-frame-body" hx-swap="innerHTML"
+                        aria-label="{{ TM "gallery.title" "name" .Name }}"><img class="line-thumb" src="{{ imgv .ImageURL }}" alt="" loading="lazy" /></button>{{ else }}<img class="line-thumb" src="{{ imgv .ImageURL }}" alt="" loading="lazy" />{{ end }}{{ else }}<span class="line-thumb line-thumb-empty"></span>{{ end }}
                   <span class="line-text">
                     <span class="line-name">{{ .Name }}</span>
                     {{/* ut-docs#4214: a gift voucher being sold shows its
@@ -277,6 +279,14 @@
                     {{ if .TopUp }}<small class="muted" data-testid="gift-voucher-top-up">{{ T "basket.gift_voucher.top_up" }}</small>{{ end }}
                     {{ else }}
                     <small class="muted">{{ .SKU }}</small>
+                    {{ end }}
+                    {{/* ut-docs#7941: who did this line. Tapping the chip opens
+                         the same staff picker to change it. */}}
+                    {{ if .StaffName }}
+                    <button type="button" class="staff-chip" data-testid="line-staff-chip"
+                            hx-get="/ui/pos/line-staff" hx-vals='{{ jsonVals "key" .LineKey }}'
+                            hx-target="#modifier-modal" hx-swap="innerHTML"
+                            aria-label="{{ TM "staffroster.chip.aria" "name" .StaffName }}">{{ .StaffName }}</button>
                     {{ end }}
                     {{ if .Modifiers }}
                     <ul class="line-modifiers">

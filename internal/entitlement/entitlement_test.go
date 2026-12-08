@@ -152,14 +152,16 @@ func TestBlockValues(t *testing.T) {
 		KeyCloudLinkMode: "",
 		// No catalog_master either: ADR-0162 §1's fail-safe "till".
 		KeyCatalogMaster: "till",
+		// No catalog_changes: the cloud is not known to accept item tags.
+		KeyCatalogTagsUpload: "false",
 	}
 	for k, v := range want {
 		if got[k] != v {
 			t.Errorf("%s = %q, want %q", k, got[k], v)
 		}
 	}
-	if len(got) != 9 {
-		t.Errorf("Values returned %d keys, want exactly 9: %v", len(got), got)
+	if len(got) != 10 {
+		t.Errorf("Values returned %d keys, want exactly 10: %v", len(got), got)
 	}
 
 	// null expiry → empty string.

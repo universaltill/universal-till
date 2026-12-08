@@ -1,0 +1,32 @@
+{{/* ut-docs#7101 (ADR-0218): one picture of the gallery viewer
+     (item_gallery.html), also rendered alone by GET /ui/item-gallery/slide
+     and POST /ui/item-gallery/fetch (item_gallery.go) so a slide swaps itself
+     when its picture arrives, without moving the scroll position.
+     A file that is not on this till yet is a TEXT tile (never a blank frame or
+     a broken-image icon): "Downloading..." while it is pending (polled every
+     4 s), "Not on this till yet" when evicted or not synced (an evicted one is
+     asked for once as it is looked at, online only), "could not be downloaded"
+     with Try again when it failed. The alt text is the picture's own, else the
+     item's name (never empty, never a file name). */}}
+{{ define "ig_slide" }}
+<div class="ig-slide" role="group" aria-roledescription="slide" data-ig-slide data-n="{{ .N }}" data-state="{{ .State }}"
+     aria-label="{{ TM "gallery.slide_label" "position" .N "total" .Total }}"
+     {{ if .Wait }}hx-get="/ui/item-gallery/slide?item={{ .Item | urlquery }}&variant={{ .Variant | urlquery }}&n={{ .N }}" hx-trigger="every 4s" hx-swap="outerHTML"
+     {{ else if .CanFetch }}hx-post="/ui/item-gallery/fetch?item={{ .Item | urlquery }}&variant={{ .Variant | urlquery }}&n={{ .N }}" hx-trigger="load[navigator.onLine]" hx-swap="outerHTML"{{ end }}>
+  {{ if .Ready }}
+  <img class="ig-img" src="{{ imgv .URL }}" alt="{{ .Alt }}" decoding="async" draggable="false"{{ if gt .N 2 }} loading="lazy"{{ end }}
+       data-failed="{{ T "gallery.failed_tile" }}">
+  {{ else }}
+  <div class="ig-tile" data-testid="ig-tile-{{ .State }}">
+    <p class="ig-tile-text">{{ if .Paused }}{{ T "gallery.paused_tile" }}{{ else if .Wait }}{{ T "gallery.downloading_tile" }}{{ else if eq .State "failed" }}{{ T "gallery.failed_tile" }}{{ else }}{{ T "gallery.not_here_tile" }}{{ end }}</p>
+    {{ if .Alt }}<p class="ig-tile-alt muted">{{ .Alt }}</p>{{ end }}
+    {{ if .CanRetry }}
+    <button type="button" class="btn secondary btn-touch" data-testid="ig-retry"
+            hx-post="/ui/item-gallery/fetch?item={{ .Item | urlquery }}&variant={{ .Variant | urlquery }}&n={{ .N }}"
+            hx-target="closest .ig-slide" hx-swap="outerHTML">{{ T "gallery.retry" }}</button>
+    {{ end }}
+  </div>
+  {{ end }}
+</div>
+{{ end }}
+{{ template "ig_slide" . }}

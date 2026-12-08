@@ -268,6 +268,8 @@ func TestMarketplaceCodeFailure(t *testing.T) {
 		{"token_retired, unclaimed", "token_retired", "", false, "plugins.install.error.register_new", 403},
 		{"device_mismatch, unclaimed", "device_mismatch", "", false, "plugins.install.error.pair_again", 403},
 		{"service_unavailable", "service_unavailable", "", true, "plugins.install.error.service_unavailable", 403},
+		{"bundle_unavailable", "bundle_unavailable", "", true, "plugins.install.error.bundle_unavailable", 404},
+		{"bundle_invalid", "bundle_invalid", "", true, "plugins.install.error.bundle_invalid", 422},
 	}
 	for _, tc := range cases {
 		for _, wrapped := range []bool{false, true} {
@@ -314,6 +316,9 @@ func TestClassifyInstallError_NewKeysResolveInLocales(t *testing.T) {
 		"plugins.install.error.service_unavailable",
 		"plugins.install.error.unreachable",
 		"plugins.install.error.download_failed",
+		"plugins.install.error.bundle_unavailable",
+		"plugins.install.error.bundle_invalid",
+		"plugins.install.error.download_unavailable",
 	} {
 		if got := i18n.T("en", key); got == key {
 			t.Errorf("locale key %q missing in en.json", key)
@@ -346,5 +351,51 @@ func TestClassifyInstallError_Unreachable(t *testing.T) {
 				t.Fatalf("got %+v, want key %q retryable %v", f, tc.key, tc.retryable)
 			}
 		})
+	}
+}
+
+// TestClassifyInstallError_ArtifactAnswers pins ut-docs#7996: what the cloud
+// answered to the artifact GET (and to token issuance) decides the message
+// and whether retrying can help.
+func TestClassifyInstallError_ArtifactAnswers(t *testing.T) {
+	cases := []struct {
+		name      string
+		err       error
+		key       string
+		retryable bool
+		status    int
+	}{
+		{"404 bundle_unavailable", &ArtifactHTTPError{Status: 404, Code: "bundle_unavailable"}, "plugins.install.error.bundle_unavailable", false, 404},
+		{"410 bundle_unavailable", &ArtifactHTTPError{Status: 410, Code: "bundle_unavailable"}, "plugins.install.error.bundle_unavailable", false, 404},
+		{"422 bundle_invalid", &ArtifactHTTPError{Status: 422, Code: "bundle_invalid"}, "plugins.install.error.bundle_invalid", false, 422},
+		{"503 artifact_unavailable", &ArtifactHTTPError{Status: 503, Code: "artifact_unavailable"}, "plugins.install.error.download_unavailable", true, 503},
+		{"500 no code", &ArtifactHTTPError{Status: 500}, "plugins.install.error.download_unavailable", true, 503},
+		{"408", &ArtifactHTTPError{Status: 408}, "plugins.install.error.download_unavailable", true, 503},
+		{"429", &ArtifactHTTPError{Status: 429}, "plugins.install.error.download_unavailable", true, 503},
+		{"403 invalid_token", &ArtifactHTTPError{Status: 403, Code: "invalid_token"}, "plugins.install.error.download_failed", true, 0},
+		{"400 invalid_request", &ArtifactHTTPError{Status: 400, Code: "invalid_request"}, "plugins.install.error.download_failed", true, 0},
+		{"404 no code", &ArtifactHTTPError{Status: 404}, "plugins.install.error.download_failed", true, 0},
+		{"418 unknown code", &ArtifactHTTPError{Status: 418, Code: "teapot"}, "plugins.install.error.download_failed", true, 0},
+		{"token 404 bundle_unavailable", &marketplace.APIError{Code: "bundle_unavailable"}, "plugins.install.error.bundle_unavailable", false, 404},
+		{"token 422 bundle_invalid", &marketplace.APIError{Code: "bundle_invalid", Message: "release integrity metadata is missing or invalid"}, "plugins.install.error.bundle_invalid", false, 422},
+		{"token 422 bundle_invalid arch", &marketplace.APIError{Code: "bundle_invalid", Message: "downloadsvc: plugin is not compatible with the requested device architecture"}, "plugins.install.error.incompatible", false, 422},
+	}
+	for _, tc := range cases {
+		err := fmt.Errorf("outer: %w", fmt.Errorf("download failed after 1 attempt(s): %w", tc.err))
+		f := ClassifyInstallError(err, true)
+		if f.MessageKey != tc.key || f.Retryable != tc.retryable || f.Status != tc.status {
+			t.Errorf("%s: got {%s retry=%v status=%d}, want {%s retry=%v status=%d}",
+				tc.name, f.MessageKey, f.Retryable, f.Status, tc.key, tc.retryable, tc.status)
+		}
+		if f.Message == "" {
+			t.Errorf("%s: empty English fallback message", tc.name)
+		}
+	}
+}
+
+func TestAckFailureReason_ArtifactHTTPErrorStaysDownloadFailed(t *testing.T) {
+	err := fmt.Errorf("download: %w", &ArtifactHTTPError{Status: 404, Code: "bundle_unavailable"})
+	if got := ackFailureReason(err); got != "download_failed" {
+		t.Fatalf("ackFailureReason = %q, want download_failed (ut-cloud's known set)", got)
 	}
 }

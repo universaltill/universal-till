@@ -3,6 +3,7 @@ package cloudsync
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 )
 
@@ -79,5 +80,17 @@ func TestApplySetPluginSecret_HookErrors(t *testing.T) {
 	status, msg = apply(context.Background(), directive{ID: "d", Type: "set_plugin_secret", Payload: p}, mk(ErrPluginSecretRetry))
 	if status != statusRetry || msg != "write_failed" {
 		t.Fatalf("retry: %q %q (stays pending, nothing posted)", status, msg)
+	}
+}
+
+// ut-docs#7417 r2 N1: a busy PIN-write lock is the till's state, not the
+// payload's: the user directive stays pending (retry), never "failed".
+func TestApplyUserDirective_BusyIsRetryNotFailed(t *testing.T) {
+	busy := fmt.Errorf("PIN write lock busy: %w", ErrUserDirectiveRetry)
+	h := Hooks{SetUserPIN: func(context.Context, UserDirective) (string, error) { return "", busy }}
+	p := map[string]any{"user_id": "u-1", "pin_sealed": "v1.a.b.c"}
+	status, _ := apply(context.Background(), directive{ID: "d", Type: "set_user_pin", Payload: p}, h)
+	if status != statusRetry {
+		t.Fatalf("status %q, want %q", status, statusRetry)
 	}
 }

@@ -58,13 +58,14 @@ func TestUpdateStatus_ManagerGate(t *testing.T) {
 	}
 }
 
-// The success answer names the version being installed, so the status bar
-// can wait for exactly that version to answer (ut-docs#2759 review).
-func TestUpdateApplyInstalledResponseNamesVersion(t *testing.T) {
+// The accepted answer names the version being installed, so the status bar
+// can wait for exactly that version to answer (ut-docs#2759 review, #7799).
+func TestUpdateApplyStartedResponseNamesVersion(t *testing.T) {
 	rec := httptest.NewRecorder()
-	respondUpdateApplyInstalled(rec, "en", "0.22.2")
+	respondUpdateApplyStarted(rec, "en", "0.22.2")
 	var env struct {
 		Data struct {
+			Started bool   `json:"started"`
 			Message string `json:"message"`
 			Version string `json:"version"`
 		} `json:"data"`
@@ -73,8 +74,8 @@ func TestUpdateApplyInstalledResponseNamesVersion(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
 		t.Fatalf("not the JSON envelope: %v (%s)", err, rec.Body.String())
 	}
-	if rec.Code != http.StatusOK || env.Error != nil || env.Data.Version != "0.22.2" || env.Data.Message == "" {
-		t.Fatalf("apply success = %d %+v", rec.Code, env)
+	if rec.Code != http.StatusAccepted || env.Error != nil || !env.Data.Started || env.Data.Version != "0.22.2" || env.Data.Message == "" {
+		t.Fatalf("apply accepted = %d %+v", rec.Code, env)
 	}
 }
 

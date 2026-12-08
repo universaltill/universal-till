@@ -48,6 +48,9 @@ type Doc struct {
 	// Logo is a pre-encoded GS v 0 raster block (RasterLogo), printed
 	// centered above the store name when present.
 	Logo []byte
+	// Brand is the logo and the shop name drawn side by side as one raster
+	// block (RasterBrand); when set it replaces Logo and the store name row.
+	Brand []byte
 	// TSEQR is a pre-encoded GS v 0 raster block (RasterLogo) of the fiscal
 	// receipt QR (ut-docs#585/#1245) — since ut-docs#2880 encoding the
 	// signer's own stored receipt.qr_payload (fiscal-sign-ask.md 1.10.0),
@@ -299,11 +302,18 @@ func Render(d Doc) []byte {
 	}
 
 	b.Write(cmdAlignMid)
-	if len(d.Logo) > 0 {
+	switch {
+	case len(d.Brand) > 0:
+		// Logo and shop name side by side, drawn as one raster (RasterBrand).
+		b.Write(cmdAlignLeft)
+		b.Write(d.Brand)
+		b.WriteByte('\n')
+		b.Write(cmdAlignMid)
+	case len(d.Logo) > 0:
 		b.Write(d.Logo) // pre-encoded GS v 0 raster (RasterLogo)
 		b.WriteByte('\n')
 	}
-	if strings.TrimSpace(d.StoreName) != "" { // unnamed shop: no row, no gap (ut-docs#5773)
+	if strings.TrimSpace(d.StoreName) != "" && len(d.Brand) == 0 { // unnamed shop: no row, no gap (ut-docs#5773)
 		b.Write(cmdDoubleOn)
 		line(clip(d.StoreName, Width/2)) // double-width font halves the columns
 		b.Write(cmdDoubleOff)

@@ -226,6 +226,14 @@
   </div>
   {{ end }}
 
+  {{/* ADR-0241 Decision 4.3: persistent, not dismissible, a status surface
+       (never a modal). Disappears when a recovery clears the stored flag. */}}
+  {{ if .fiscalFailedMode }}
+  <div class="pos-notice error" role="status" data-testid="fiscal-failed-mode-banner">
+    <span class="notice-text">{{ T "fiscal.banner.failed_mode_report" }}</span>
+  </div>
+  {{ end }}
+
   {{/* ADR-0124 (ut-docs#3169): the shop's market forbids customer documents
        from a shadow till, so this till records sales but prints and shows
        no receipts. Persistent (no dismiss), a status surface, never a

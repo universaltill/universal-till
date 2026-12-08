@@ -108,7 +108,7 @@ func (s AgentSetting) AvailableOnChannel(ch buildinfo.InstallChannel) bool {
 // AgentSettings is the catalogue, in Settings-screen order. It is also the
 // typed registry (settings_registry.go): add a key here, with a tier, or it
 // does not exist for any remote caller.
-var AgentSettings = []AgentSetting{
+var AgentSettings = withNoticeRead([]AgentSetting{
 	{Key: KeyAllowNegativeInventory, Region: "settings-stock-tracking",
 		LabelKey: "settings.stock_tracking.label", HintKey: "settings.stock_tracking.hint",
 		Kind: AgentSettingBool, ReadValue: true, Writable: true,
@@ -134,6 +134,13 @@ var AgentSettings = []AgentSetting{
 		LabelKey: "settings.registration.send_usage_facts", HintKey: "settings.registration.stop_help",
 		Kind: AgentSettingBool, On: "true", Off: "false",
 		Type: SettingTypeBool, Tier: SettingTierSensitive}, // cloud usage facts: a destination decision, shop-wide (ADR-0200 decision 6)
+	{Key: "registration.stopped_at", Region: "settings-privacy",
+		LabelKey: "settings.registration.send_usage_facts", Kind: AgentSettingText,
+		Type: SettingTypeText, Tier: SettingTierNever}, // stamp written with registration.stopped: delivery bookkeeping, not a choice (ut-docs#7740)
+	{Key: LocationsAddressEnabledKey, Region: "settings-stock-tracking",
+		LabelKey: "settings.locations_address.label", HintKey: "settings.locations_address.hint",
+		Kind: AgentSettingBool, On: "true", Off: "false",
+		Type: SettingTypeBool, Tier: SettingTierNever}, // shop-wide display switch for the stock-location address (ut-docs#7469, #7639); not remote-writable until a validation rule exists
 	{Key: "update.auto_enabled", Region: "settings-update",
 		LabelKey: "settings.update.auto_enable", Kind: AgentSettingBool, On: "true", Off: "false", // no value: unset means ON on a main till, which only the screen's own reader knows
 		Type: SettingTypeBool, Tier: SettingTierSensitive}, // changes what code the till runs
@@ -166,6 +173,12 @@ var AgentSettings = []AgentSetting{
 		LabelKey: "settings.sell_screen.browsing_mode_label", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeEnum, Tier: SettingTierNormal, RemoteWritable: true, Default: "category_tabs",
 		Options: []string{"category_tabs", "all_filter_chips", "strip_overflow"}},
+	// ut-docs#7941: ask which staff member did an item when it is added.
+	// Owned by Settings > Staff; registered so a shop template can seed it.
+	{Key: KeyAskStaff, Region: "settings-sell-screen",
+		LabelKey: "staffroster.ask.title", HintKey: "staffroster.ask.help", Kind: AgentSettingBool,
+		On: "true", Off: "false", Default: "false",
+		Type: SettingTypeBool, Tier: SettingTierNormal}, // a local shop decision, not remote-writable
 	{Key: ReportRetentionModeKey, Region: "settings-retention",
 		LabelKey: "settings.retention.title", HintKey: "settings.retention.help", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeEnum, Tier: SettingTierSensitive, NotRestorableReason: "shortening it deletes records"}, // shortening it deletes records (ut-docs#3390)
@@ -275,7 +288,7 @@ var AgentSettings = []AgentSetting{
 	{Key: "receipt.footer", Region: "receipt-designer", Page: "/receipt-designer",
 		LabelKey: "designer.receipt.footer", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeText, Tier: SettingTierSensitive, RemoteWritable: true},
-}
+})
 
 // AssistantVisible reports whether an assistant (the on-till agent or the
 // connector) may be shown or told about this entry's value at all: tier

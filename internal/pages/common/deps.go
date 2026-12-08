@@ -3,6 +3,7 @@ package common
 import (
 	"context"
 	"database/sql"
+	"github.com/universaltill/universal-till/internal/galleryfetch"
 	"net/http"
 	"strconv"
 	"strings"
@@ -239,6 +240,12 @@ type Deps struct {
 	// loopback/empty endpoint; nil in bare-Deps tests — its methods are
 	// nil-safe.
 	NetReach *netreach.Monitor
+
+	// GalleryFetcher downloads the extra pictures of item galleries in the
+	// background and keeps them in a disk budget (ut-docs#7101, ADR-0218).
+	// Set on every till by StartGalleryFetch (a replica's loop idles: its files
+	// arrive over the asset sync); nil in tests and before start-up.
+	GalleryFetcher *galleryfetch.Fetcher
 
 	// SignerReach probes each fiscal signer's backend host for the per-signer
 	// known-offline check (ut-docs#3137): background, cached, never waited
@@ -650,7 +657,7 @@ func (d *Deps) rebuildLayoutLocked(ctx context.Context) {
 	t := d.templateAmends
 	d.MenuAmendments = withTemplate(t[uislot.MenuSlot], BuildMenuAmendments(d.Pm, restored), restored)
 	d.ItemsAmendments = withTemplate(t[uislot.ItemsSlot], BuildItemsAmendments(d.Pm), nil)
-	d.RailAmendments = withTemplate(t[uislot.RailSlot], BuildRailAmendments(d.Pm), nil)
+	d.RailAmendments = withTemplate(t[uislot.RailSlot], BuildRailAmendments(d.Pm), RailRestored(restored))
 	d.SettingsAmendments = withTemplate(t[uislot.SettingsSlot], BuildSettingsAmendments(d.Pm), nil)
 }
 
@@ -663,6 +670,7 @@ func (d *Deps) ReloadMenuAmendments(ctx context.Context) {
 	defer d.PluginMu.Unlock()
 	restored := RestoredMenuKeys(ctx, d.Settings)
 	d.MenuAmendments = withTemplate(d.templateAmends[uislot.MenuSlot], BuildMenuAmendments(d.Pm, restored), restored)
+	d.RailAmendments = withTemplate(d.templateAmends[uislot.RailSlot], BuildRailAmendments(d.Pm), RailRestored(restored))
 }
 
 // MenuAmendmentsSnapshot returns the Menu-slot amendments in force under

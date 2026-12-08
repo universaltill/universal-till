@@ -57,6 +57,11 @@ type hiddenMenuRow struct {
 	LabelKey string   // the CORE label — what the tile would say
 	Plugins  []string // display names of every plugin hiding it (hide is idempotent, Decision F)
 	Restored bool     // the merchant restored it; the plugin still declares the hide
+	// FormKey is what the restore form posts: the bare key for a Menu tile,
+	// "rail:"+key for a left-rail icon (ut-docs#7941).
+	FormKey string
+	// Rail marks a left-rail icon row.
+	Rail bool
 }
 
 // hiddenMenuRows lists every core key some active layout plugin hides,
@@ -76,18 +81,25 @@ func hiddenMenuRows(r *http.Request, d *common.Deps) []hiddenMenuRow {
 		// `hide` outright — see uislot's itemsSpec), but that's the OTHER
 		// half of the guarantee, not a reason to skip this one (independent
 		// review of ut-docs#1911, finding 3).
-		if a.Slot != uislot.MenuSlot {
+		if a.Slot != uislot.MenuSlot && a.Slot != uislot.RailSlot {
 			continue
 		}
 		if !a.Hide {
 			continue
 		}
+		isRail := a.Slot == uislot.RailSlot
+		formKey := a.Key
+		lookup := uislot.CoreMenuEntry
+		if isRail {
+			formKey = common.RailRestoredPrefix + a.Key
+			lookup = uislot.CoreRailEntry
+		}
 		name := menuLayoutSourceName(r, d, a.PluginID)
-		if i, seen := index[a.Key]; seen {
+		if i, seen := index[formKey]; seen {
 			rows[i].Plugins = append(rows[i].Plugins, name)
 			continue
 		}
-		e, ok := uislot.CoreMenuEntry(a.Key)
+		e, ok := lookup(a.Key)
 		if !ok {
 			continue // cannot happen post-validation; never show a row for a key that has no tile
 		}
@@ -97,8 +109,8 @@ func hiddenMenuRows(r *http.Request, d *common.Deps) []hiddenMenuRow {
 		if !vis.visible(e.VisibleIf) {
 			continue
 		}
-		index[a.Key] = len(rows)
-		rows = append(rows, hiddenMenuRow{Key: a.Key, Href: e.Href, LabelKey: e.LabelKey, Plugins: []string{name}, Restored: restored[a.Key]})
+		index[formKey] = len(rows)
+		rows = append(rows, hiddenMenuRow{Key: a.Key, Href: e.Href, LabelKey: e.LabelKey, Plugins: []string{name}, Restored: restored[formKey], FormKey: formKey, Rail: isRail})
 	}
 	return rows
 }
@@ -237,15 +249,19 @@ func registerMenuLayoutSettings(mux *http.ServeMux, d *common.Deps) {
 				return
 			}
 			key := strings.TrimSpace(r.FormValue("key"))
+			slot, bare := uislot.MenuSlot, key
+			if strings.HasPrefix(key, common.RailRestoredPrefix) {
+				slot, bare = uislot.RailSlot, strings.TrimPrefix(key, common.RailRestoredPrefix)
+			}
 			hidden := false
 			for _, a := range menuLayoutPool(d) {
 				// Same Menu-slot filter as hiddenMenuRows above, and for
 				// the same reason: this page/form only ever means the Menu
 				// slot, and the amendment pool is no longer Menu-only.
-				if a.Slot != uislot.MenuSlot {
+				if a.Slot != slot {
 					continue
 				}
-				if a.Hide && a.Key == key {
+				if a.Hide && a.Key == bare {
 					hidden = true
 					break
 				}

@@ -591,7 +591,13 @@ func registerPluginStoreAPI(mux *http.ServeMux, d *common.Deps) {
 		}
 		// Store registration is lazy — a download is the first interaction
 		// that needs a store identity, so enrol before building the request.
-		checkinAfterRegistration(d, enroll.EnsureRegistered(r.Context(), d.Cfg, d.Settings)) // ADR-0148 §2
+		effReg := enroll.EnsureRegistered(r.Context(), d.Cfg, d.Settings)
+		// ut-docs#7657: an ADR-0200 honesty guard kept the till unregistered.
+		if key, refused := lazyRegisterRefusalKey(r.Context(), d, effReg); refused {
+			respond(w, http.StatusConflict, key)
+			return
+		}
+		checkinAfterRegistration(d, effReg) // ADR-0148 §2
 		installer, effCfg, err := storeInstaller(d)
 		if err != nil {
 			respond(w, http.StatusInternalServerError, "plugins.install.error.configuration")
@@ -605,7 +611,7 @@ func registerPluginStoreAPI(mux *http.ServeMux, d *common.Deps) {
 			DeviceID:      marketplace.DeviceIDFromConfig(&effCfg.Marketplace),
 		})
 		if err != nil {
-			// ut-docs#673/#703/#704/#3541/#6548: one classification path —
+			// ut-docs#673/#703/#704/#3541/#6548/#7996: one classification path —
 			// marketplace codes keep their key+status, a transport failure
 			// is "unreachable", anything else a translated key. The raw
 			// error is logged, never sent to the browser.

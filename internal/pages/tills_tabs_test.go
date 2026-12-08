@@ -282,3 +282,56 @@ func TestTillsRoster_MainOwnRowSaysMain(t *testing.T) {
 		t.Fatalf("main's own roster row must say Main: %s", row)
 	}
 }
+
+// ut-docs#7204: "Other tills" used to show the merged account table AND an
+// "Enrolled tills" table, so every till was listed twice. Since the one-tree
+// page (ut-docs#7173, #7097) the section renders one roster table, with the
+// Link and Version columns inside it, and an old entry moves to Old entries
+// instead of staying in the roster; a till only the account knows is listed
+// in Old entries only. Each till appears in exactly one row.
+func TestTillsOthers_EveryTillIsListedOnce(t *testing.T) {
+	mux, dp := tillsTabsMux(t, nil, nil)
+	ctx := context.Background()
+	repo := data.NewTillsRepo(dp.Db)
+	liveID, err := repo.InsertTill(ctx, "Bar tablet", hashBearer("b"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ghostID, err := repo.InsertTill(ctx, "Ghost tablet", hashBearer("g"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dp.Db.Exec(`UPDATE tills SET last_seen_at = ? WHERE id = ?`, time.Now().Add(-31*24*time.Hour).UTC().Format(time.RFC3339), ghostID); err != nil {
+		t.Fatal(err)
+	}
+	// The account knows the live till too (same till id), so both sources
+	// hold it: it must still be one row.
+	tillsFleetFetch = func(context.Context, *common.Deps) ([]enroll.Device, error) {
+		return []enroll.Device{
+			{DeviceID: "dev-" + liveID, TillID: liveID, Name: "Bar tablet"},
+			{DeviceID: "dev-cloud-only-9", TillID: "cloud-only-9", Name: "Cloud only"},
+		}, nil
+	}
+
+	body := tabsGet(mux, "/ui/tills/section/others?refresh=1").Body.String()
+	if n := strings.Count(body, "<table"); n != 1 {
+		t.Fatalf("Other tills must render one table, got %d: %s", n, body)
+	}
+	if n := strings.Count(body, `data-till-id="`+liveID+`"`); n != 1 {
+		t.Fatalf("the live till must have exactly one roster row, got %d: %s", n, body)
+	}
+	for _, id := range []string{ghostID, "cloud-only-9"} {
+		if strings.Contains(body, `data-till-id="`+id+`"`) {
+			t.Fatalf("old entry %s must be listed in Old entries, not the roster: %s", id, body)
+		}
+	}
+	oldBody := tabsGet(mux, "/ui/tills/section/old").Body.String()
+	for _, id := range []string{ghostID, "cloud-only-9"} {
+		if n := strings.Count(oldBody, `id="till-row-`+id+`"`); n != 1 {
+			t.Fatalf("old entry %s must be listed once in Old entries, got %d: %s", id, n, oldBody)
+		}
+	}
+	if strings.Contains(oldBody, `id="till-row-`+liveID+`"`) {
+		t.Fatalf("a live till must not also be listed in Old entries: %s", oldBody)
+	}
+}
