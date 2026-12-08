@@ -22,6 +22,9 @@ import (
 // by the channel. Callers match it with errors.Is.
 var ErrCodePluginRefused = errors.New("code plugins cannot be installed on this build")
 
+// CloudOnlyMsgID is the neutral reason for ErrCloudHostedPlugin (ut-docs#7769).
+const CloudOnlyMsgID = "plugins.install.error.cloud_only"
+
 // CodeInstallRefusedMsgID is the translated message shown for ErrCodePluginRefused.
 const CodeInstallRefusedMsgID = "plugins.install.error.code_refused_appstore"
 

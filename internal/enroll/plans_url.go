@@ -91,3 +91,16 @@ func PartnerURL(endpointURL, storeID, tillLocale string) string {
 	q.Set("lang", CloudLocale(tillLocale))
 	return WebBase(endpointURL) + "/partner?" + q.Encode()
 }
+
+// MyShopPluginsURL is the cloud's public Plugins redirect for this store
+// (ut-cloud's GET /plugins, ut-docs#7769): <web base>/plugins?store=…&lang=…,
+// which 302s to my.'s Plugins page for that store, where a paid shop adds a
+// cloud-hosted plugin. It carries no secret — my. still asks the owner to
+// sign in and checks ownership. The host comes from the configured endpoint,
+// never hard-coded.
+func MyShopPluginsURL(endpointURL, storeID, tillLocale string) string {
+	q := url.Values{}
+	q.Set("store", storeID)
+	q.Set("lang", CloudLocale(tillLocale))
+	return WebBase(endpointURL) + "/plugins?" + q.Encode()
+}

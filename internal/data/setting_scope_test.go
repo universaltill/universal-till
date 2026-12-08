@@ -75,6 +75,7 @@ var keyConstName = regexp.MustCompile(`^(Key|key)[A-Z]|Key$`)
 var notSettingsKeyConsts = map[string]string{
 	"httpx.genericErrKey":            "an i18n message key",
 	"pages.buttonsErrorKey":          "an i18n message key",
+	"pages.storeCloudRefusalKey":     "an i18n message key",
 	"pages.keyTillNameRequired":      "an i18n message key (the wizard's till-name error, ut-docs#4146)",
 	"pages.keyNameInvalidCharacters": "an i18n message key (the shared single-line name refusal, ut-docs#5862)",
 	"plugins.DocsEntryKey":           "a plugin manifest entry key",
