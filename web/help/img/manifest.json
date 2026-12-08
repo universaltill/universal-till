@@ -189,7 +189,7 @@
       "tr": "69c18ab2ea8b58b4bbebdd271210191dc26bdd7f7baeb130a9c802023678080d"
     },
     "plugins": {
-      "en": "7123f51fa7787b0bb9dbdf9f0045224e7bbea965f626772fa3948657a861fd88",
+      "en": "6b4c891c93b1faacd5e8c5f8d650826171a4c44a29b6f43e231ea1a105d135b6",
       "fa": "c4bc272c7fd3b59427fe680da5e51abfb94b2f1af0447674b7ff924d09c3bf88",
       "ar": "f18d5cc4e463edf3004efc95e3029a266b9c6b501add06a32f74f355731079e4",
       "tr": "878581bcf7ebc3cfbab6dd8fd7f03f9e901f87cddf397325a925f69f80d05e1d"
@@ -2007,7 +2007,7 @@
       "sha256": "c077f64d5bdf109ab3aecdaf97bc910c2e6daa971745486064c2fca4762e657f"
     },
     "web/ui/pages/plugins_store_detail.html": {
-      "sha256": "595dcb87b15608aeb09e1ad2e77b4f3aa25b91f159d47fc0cc327c02d2814606"
+      "sha256": "d40762913f927448d79c582fe32db882f4d9d3a1a172ee4b8025e8af27eb472a"
     },
     "web/ui/pages/promotions.html": {
       "sha256": "a78849e592abb959d07e45e1ebb73fedff4b203760649eb233335f305c54d9b3"
