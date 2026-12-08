@@ -157,6 +157,7 @@ func registerCloudSyncChip(mux *http.ServeMux, d *common.Deps) {
 func cloudSyncRideInFlight(w http.ResponseWriter, r *http.Request, d *common.Deps, locale string) string {
 	before, _, err := d.Settings.Get(r.Context(), enroll.KeyLastCheckinAt)
 	if err != nil {
+		logging.L().Warnf("cloud sync-now (in flight): %v", err)
 		return httpx.T(locale, "status.cloud_sync.still_trying")
 	}
 	if last, perr := time.Parse(time.RFC3339, strings.TrimSpace(before)); perr == nil && cloudSyncChipNow().Sub(last) < time.Minute {
