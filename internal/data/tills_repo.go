@@ -279,7 +279,9 @@ func (r *TillsRepo) TillByDeviceID(ctx context.Context, deviceID string) (TillRo
 	return TillRow{}, false, nil
 }
 
-// SetDeviceID records the device id a till joined with. One device id belongs to
+// SetDeviceID records the device id a till joined with. CALLERS MUST HOLD PROOF
+// (a manager's approval naming the device, or a cloud answer): never pass a
+// device id read from a till's own request body (ut-docs#7654). One device id belongs to
 // one till row, the first to claim it: a later row asserting the same id gets
 // none, so a lookup by device id is never ambiguous and a self-asserted id never
 // moves a device id off the till that really holds it (ut-docs#7097 review).
@@ -290,6 +292,32 @@ UPDATE tills SET device_id = ? WHERE id = ?
 		return fmt.Errorf("set till device id: %w", err)
 	}
 	return nil
+}
+
+// BackfillDeviceIDs fills EMPTY tills.device_id values from the cloud's fleet
+// list (till id -> device id as the account recorded it; ut-docs#7654). It is
+// the proof for rows enrolled before the id was recorded (migration 118) or
+// without an approval that named the device. Never overwrites a held id, never
+// gives one device id to two rows (first claim wins), ignores unknown till ids.
+// It returns how many rows it filled.
+func (r *TillsRepo) BackfillDeviceIDs(ctx context.Context, tillToDevice map[string]string) (int, error) {
+	filled := 0
+	for tillID, dev := range tillToDevice {
+		dev = strings.TrimSpace(dev)
+		if tillID == "" || dev == "" || len(dev) > 64 {
+			continue
+		}
+		res, err := r.db.ExecContext(ctx, `
+UPDATE tills SET device_id = ? WHERE id = ? AND COALESCE(device_id, '') = ''
+  AND NOT EXISTS (SELECT 1 FROM tills WHERE device_id = ? AND id <> ?)`, dev, tillID, dev, tillID)
+		if err != nil {
+			return filled, fmt.Errorf("backfill till device id: %w", err)
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			filled += int(n)
+		}
+	}
+	return filled, nil
 }
 
 // ReplaceEnrolmentDevice moves a till row's device id to the new device after a
