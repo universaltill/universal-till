@@ -189,7 +189,7 @@
       "tr": "69c18ab2ea8b58b4bbebdd271210191dc26bdd7f7baeb130a9c802023678080d"
     },
     "plugins": {
-      "en": "7123f51fa7787b0bb9dbdf9f0045224e7bbea965f626772fa3948657a861fd88",
+      "en": "6b4c891c93b1faacd5e8c5f8d650826171a4c44a29b6f43e231ea1a105d135b6",
       "fa": "c4bc272c7fd3b59427fe680da5e51abfb94b2f1af0447674b7ff924d09c3bf88",
       "ar": "f18d5cc4e463edf3004efc95e3029a266b9c6b501add06a32f74f355731079e4",
       "tr": "878581bcf7ebc3cfbab6dd8fd7f03f9e901f87cddf397325a925f69f80d05e1d"
@@ -207,7 +207,7 @@
       "tr": "86848964271c4b93b410f710458692be5a659bb2f709281800f32fb7a1bea21b"
     },
     "self-order": {
-      "en": "f38e79aed9b56fe5dc97e51a57d14bb24ad4a93e288182ad0256b77eac3671a5",
+      "en": "755b236facddce1695dfb762eeeac8c95a92930b658097f7f4cba316037047e6",
       "fa": "0f2d93e7c6fe041856ca69fc768c87d0d0f4b3fb237b61ebf52cffd0cf7ec70c",
       "ar": "71ef07b31cde41520cfd0d30ec68735013d3f00ab302414bad4396e835af6d18",
       "tr": "f843876b5ca0c604d8172354629f0929f808a56304a1f9d86d24a7e5fad1c301"
@@ -642,7 +642,7 @@
       "sha256": "e9da78f5b74b0e4b8c8007fec6a3b7b70732f61d298d87da18598278aae79036"
     },
     "internal/pages/init.go": {
-      "sha256": "29bc256550d5b91752b730a713bab86c284b5042ea316b06ef8553bf7005e06a"
+      "sha256": "24314f9e61fee61f035fd6f33afdf9854b8a6e9c78b9c619ac05c71e98c2a8c9"
     },
     "internal/pages/init_kiosk_detect.go": {
       "sha256": "be34af4a3ef986ee2d40915215e6464fe96d47e79f42382fa718ada07c4eed68"
@@ -664,6 +664,9 @@
     },
     "internal/pages/keyed_inflight.go": {
       "sha256": "b6965103dceaae5cff2f9bdca57c1c990219c5699d470b36257e3a569b8abde0"
+    },
+    "internal/pages/kiosk_pin_ready.go": {
+      "sha256": "76137ed88036c67b08a58390c6125df454e83e67c8e502fb82c80e54e32f6e4f"
     },
     "internal/pages/kitchen_stations_page.go": {
       "sha256": "12e63ec04f6ff17c91af6dbbdd056ead3b592499c2b1ddb5989944c1dbd610b4"
@@ -2007,7 +2010,7 @@
       "sha256": "c077f64d5bdf109ab3aecdaf97bc910c2e6daa971745486064c2fca4762e657f"
     },
     "web/ui/pages/plugins_store_detail.html": {
-      "sha256": "595dcb87b15608aeb09e1ad2e77b4f3aa25b91f159d47fc0cc327c02d2814606"
+      "sha256": "c72d194f2fed31ca8397ded943ccc166e067da597b442307a8f83d1c7e962390"
     },
     "web/ui/pages/promotions.html": {
       "sha256": "a78849e592abb959d07e45e1ebb73fedff4b203760649eb233335f305c54d9b3"

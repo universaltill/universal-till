@@ -20,6 +20,15 @@
     "description": "Brief message (toast) when tapping a link that should open in the phone's browser fails, typically because the device has no browser app installed.",
     "review": "standard"
   },
+  "kiosk_pin_banner_action": {
+    "description": "Second line of the red warning banner on the self-order kiosk when screen pinning is not active. Tapping the banner asks Android to pin the screen again; the text also tells staff how to leave kiosk mode (hold the top-right screen corner, then sign in with a staff PIN). Keep 'top-right' physical, even in right-to-left languages.",
+    "review": "standard"
+  },
+  "kiosk_pin_handoff": {
+    "description": "Brief message (toast) shown right after the self-order kiosk screen is pinned. Tells staff how to leave kiosk mode later: hold the top-right screen corner for 3 seconds, then sign in with a staff PIN. Keep 'top-right' physical, even in right-to-left languages.",
+    "max_length": 90,
+    "review": "standard"
+  },
   "kiosk_pin_not_engaged": {
     "description": "Warning banner on the self-order kiosk screen when Android's screen-pinning confirmation was never granted (unanswered or declined): the kiosk looks locked but is not, so the operator must know the device is not secured.",
     "review": "standard"

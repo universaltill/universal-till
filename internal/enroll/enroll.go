@@ -20,7 +20,8 @@
 // till registers itself from one background loop (auto.go: capped backoff,
 // honesty guards, notice shown first, a stop switch in Settings) and
 // refreshes its cloud record on every start. EnsureRegistered stays as the
-// fallback a plugin download or install uses; the signing key is still
+// fallback a plugin download or install uses (it applies the same honesty
+// guards, auto.go); the signing key is still
 // fetched lazily. Setup's automatic base-plugin install for a country whose
 // language core doesn't bundle (basePluginsForCountry in
 // internal/pages/setup_base_plugins.go) calls EnsureRegistered as part of
@@ -979,6 +980,18 @@ func RegistrationHeld() bool {
 	return until != 0 && time.Now().UnixNano() < until
 }
 
+// lazySkipLast is the last reason logLazySkip logged, so a till that cannot
+// register logs each distinct reason once, not once per plugin click.
+var lazySkipLast atomic.Value
+
+func logLazySkip(reason string) {
+	if prev, _ := lazySkipLast.Load().(string); prev == reason {
+		return
+	}
+	lazySkipLast.Store(reason)
+	logging.L().Infof("enrolment: plugin-download registration skipped (%s): automatic registration is off on this till", reason)
+}
+
 // EnsureRegistered returns the effective config, first enrolling the till
 // when it isn't registered yet: store registration is lazy, and a plugin
 // download/install is the first interaction that actually needs a store
@@ -994,11 +1007,14 @@ func EnsureRegistered(ctx context.Context, cfg *config.Config, kv Settings) conf
 		return Effective(cfg)
 	}
 	if s := CurrentStatus(); !s.Registered {
-		// ADR-0200 (ut-docs#6559): "Send usage facts" off means this till
-		// registers nothing AUTOMATICALLY, and this lazy fallback is automatic.
-		// Explicit operator actions (claim code, pair, new shop, move) never
-		// pass through here and stay allowed.
-		if registrationStopped(ctx, kv) {
+		// ADR-0200 §5/§6 (ut-docs#6559, #7657): this lazy fallback is
+		// automatic, so it passes every honesty guard of the auto loop, the
+		// stop switch included (release build, not demo/never-register, set
+		// up, notice shown, served country, not a replica). Explicit operator
+		// actions (claim code, pair, new shop, move) never pass through here
+		// and stay allowed.
+		if ok, why := ReportingAllowed(ctx, cfg, kv); !ok {
+			logLazySkip(why)
 			return Effective(cfg)
 		}
 		// ut-docs#7097 (AC9): a restored till never auto-registers as a new shop.

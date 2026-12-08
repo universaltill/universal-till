@@ -737,6 +737,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerReportsPage(mux, dp)
 	registerBackofficePage(mux, dp)        // manager dashboard (ADR-0018 back-office home)
 	registerSelfOrder(mux, dp)             // self-order kiosk shell, auth-exempt (ADR-0020)
+	wireKioskPinReady(dp)                  // ut-docs#8000: Android pins only when a manager PIN can unpin
 	registerSelfOrderShop(mux, dp)         // kiosk browse/search/customize/cart, auth-exempt (ADR-0020 Phase 3)
 	registerAuditPage(mux, dp)             // manager-only audit-trail browse/filter page
 	registerChannelOrdersPage(mux, dp)     // manager-only read-only Online orders list (ADR-0169 §9, ut-docs#4768)

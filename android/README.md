@@ -260,7 +260,22 @@ What's implemented now, all in `MainActivity`:
   release the pin; the resulting intent is recorded in `kioskPinned`, and
   `onResume` only ever RE-ASSERTS that state on a foreground return —
   never decides one of its own (defense in depth — all calls are
-  idempotent). That split matters both ways: a resume can't pin a till
+  idempotent). **ut-docs#8000 tightens this:** the pin is requested only
+  when the Go side says a manager can unpin it (`Mobile.kioskPinReady()`:
+  setup finished and an active manager/admin has a PIN; any read error
+  means "not ready"), so a fresh or half-set-up till shows `/self-order`
+  unpinned. It is requested once per kiosk entry (`KioskPinLogic`): moving
+  between self-order pages or resuming never re-prompts an unanswered or
+  declined request, and `onResume` re-asserts only a pin that was
+  confirmed. A release (any other page, `exitLockdown`, remote unlock)
+  ends the entry, so the next self-order landing asks again. The red
+  "not active" banner is tappable (one explicit retry per tap) and says
+  how to leave. Once the pin is confirmed a toast says the same, once per
+  entry. Staff can always leave through the native escape: touch and hold
+  the physical top-right corner (96 dp) for 3 seconds. It opens
+  `/login?next=kiosk`, so a staff PIN is still required and a customer
+  gets no exit; it works over a broken page because it lives in
+  `dispatchTouchEvent`. That split matters both ways: a resume can't pin a till
   that wasn't pinned (the ut-docs#1508 bug), and it can't drop a genuine
   self-order pin that no manager PIN has released (independent review:
   deriving the resume decision from the *current URL* instead would have
@@ -509,6 +524,13 @@ Manual checklist for whoever does it:
    both must be no-ops; the notification shade must not open (a swipe
    from the top may transiently show the status bar, which then
    auto-hides — expected immersive behavior, not a failure).
+   (ut-docs#8000, owner device step, not run in CI) Before setup is
+   finished or a manager PIN exists, opening `/self-order` must show no
+   pin dialog. After both exist: entering kiosk shows ONE system dialog,
+   then the hand-off toast; answer "Got it", and separately "No thanks",
+   and navigate start, shop, back: no repeat dialog; tap the red banner
+   and the dialog returns. Change language, reboot, and leave via the
+   3-second top-right hold, via 🔒, and via Back+Overview.
 5. Perform the documented unpin gesture (long-press Back + Overview on
    3-button nav, or swipe-up-and-hold on gesture nav — check which
    navigation mode the device is actually using) — confirm it *does*

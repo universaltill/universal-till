@@ -386,6 +386,7 @@ func TestSetupTaxPluginInstallUnnamedShopQueuesInsteadOfInstalling(t *testing.T)
 func TestSetupWizardInstallsQueuedTaxPluginOnceShopIsNamed(t *testing.T) {
 	for _, country := range []string{"DE", "GB"} {
 		t.Run(country, func(t *testing.T) {
+			asRelease(t) // ut-docs#7657: the lazy register applies the ADR-0200 guards
 			resetTaxCatalogForTest(t)
 			mux, dp := newRealDBDeps(t)
 			initTestPaths(t)

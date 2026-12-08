@@ -67,6 +67,7 @@ func TestDeviceLiveBlocksTheLazyRetryUntilUsableFromButNotRegisterNow(t *testing
 	srv := countingMarketplace(t, usable.Format(time.RFC3339), &hits)
 	cfg := freshConfig(srv.URL)
 	kv := newFakeKV()
+	allowLazyRegister(t, kv, "")
 
 	_, err := RegisterNow(context.Background(), cfg, kv)
 	if _, ok := IsDeviceLive(err); !ok {
