@@ -575,7 +575,7 @@ func registerImport(mux *http.ServeMux, d *common.Deps) {
 				http.Error(w, T("import.error.xlsx_merged_cells"), http.StatusBadRequest)
 				return
 			case errors.Is(err, catimport.ErrXLSXShopifyUnsupported):
-				http.Error(w, T("import.error.xlsx_shopify_unsupported"), http.StatusBadRequest)
+				http.Error(w, T("import.error.xlsx_shopify_unsupported"), http.StatusBadRequest) // core-neutral:allow grandfathered Shopify CSV dialect message (#2850 class a)
 				return
 			case errors.Is(err, tillimport.ErrBkpMissingFiles), errors.Is(err, tillimport.ErrBkpInvalidMeta), errors.Is(err, tillimport.ErrBkpTooLarge):
 				// The upload looked like a ZIP but isn't a recognisable
@@ -1558,19 +1558,11 @@ func registerImport(mux *http.ServeMux, d *common.Deps) {
 			// error. Merge-not-clobber: a key already present in the setting
 			// (a merchant's hand-set override) is never overwritten.
 			if len(takeawayOverrides) > 0 {
-				pluginRepo := data.NewPluginRepo(d.Db)
-				if active, err := pluginRepo.PluginActive(r.Context(), taxDePluginID); err != nil {
-					log.Printf("[import] check %s installed: %v", taxDePluginID, err)
+				if _, active, found, err := takeawayRateOwner(r.Context(), d.Db); err != nil {
+					log.Printf("[import] resolve the %s owner: %v", taxRateAskEvent, err)
 					overridesFailed = true
-				} else if active {
+				} else if found && active {
 					overridesSet, overridesFailed = mergeTakeawayOverrides(r.Context(), d.Db, takeawayOverrides)
-				} else if _, found, err := pluginRepo.GetPlugin(r.Context(), taxDePluginID, ""); err != nil {
-					// Existence check itself failed — same best-effort
-					// treatment as the PluginActive error branch above: a
-					// plugin-setting hiccup never fails the (already
-					// committed) catalog rows, only the summary line.
-					log.Printf("[import] check %s existence: %v", taxDePluginID, err)
-					overridesFailed = true
 				} else if found {
 					// Installed but disabled (ut-docs#531): distinguish this
 					// from "not installed at all" — a merchant importing
@@ -2090,15 +2082,17 @@ func exportItemType(t string) string {
 	return t
 }
 
-// taxDePluginID is the one plugin whose takeaway_rate_overrides setting the
-// import can populate — Germany's §12 UStG switch (ut-docs#512). Other
-// jurisdictions' plugins have their own setting shapes and are explicitly
-// out of this card's scope. Aliases data.FiscalRegisterDEPluginID
-// (ut-docs#1670) rather than redeclaring the literal — sync_admin_repo.go's
-// scoped fiscal-register sync needs this same id and now shares one
-// source of truth with this package instead of two independently
-// maintained copies.
-const taxDePluginID = data.FiscalRegisterDEPluginID
+// takeawayRateOwner resolves the plugin that owns the order-type rate switch
+// — the holder of the tax.rate.ask hook (ADR-0129 §2, ut-docs#7473), found
+// by hook, never by a plugin id or a country. Its takeaway_rate_overrides
+// setting is what the import populates (Germany's §12 UStG switch,
+// ut-docs#512); other jurisdictions' plugins have their own setting shapes.
+// An enabled holder wins over a disabled one. found=false: no installed
+// plugin holds the hook (nothing to configure); active=false: installed but
+// disabled (ut-docs#531).
+func takeawayRateOwner(ctx context.Context, db *sql.DB) (id string, active, found bool, err error) {
+	return data.NewPluginRepo(db).HookOwnerAnyState(ctx, taxRateAskEvent)
+}
 
 // mergeTakeawayOverrides folds the override pairs discovered by one import
 // commit into ut-plugin-tax-de's takeaway_rate_overrides setting (a JSON
@@ -2124,11 +2118,22 @@ func mergeTakeawayOverrides(ctx context.Context, db *sql.DB, discovered map[stri
 	// merge ADDS moves that tax code from catalog_suggestion (pinned on the
 	// tax code, no override yet) to active_override. Read the before-set
 	// only while a session is active — an ordinary till never pays it.
+	ownerID, _, found, err := takeawayRateOwner(ctx, db)
+	if err != nil {
+		log.Printf("[import] resolve the %s owner: %v", taxRateAskEvent, err)
+		return 0, true
+	}
+	if !found {
+		// No plugin owns the switch (uninstalled since the caller looked):
+		// a hiccup the summary line surfaces, never a panic.
+		log.Printf("[import] merge takeaway_rate_overrides: no plugin holds %s", taxRateAskEvent)
+		return 0, true
+	}
 	var before map[string]int
 	if diagnostics.Active() {
-		before = currentTakeawayOverrides(ctx, repo)
+		before = currentTakeawayOverrides(ctx, repo, ownerID)
 	}
-	added, err := repo.MergeAdditiveJSONMapSetting(ctx, taxDePluginID, "takeaway_rate_overrides", discovered)
+	added, err = repo.MergeAdditiveJSONMapSetting(ctx, ownerID, "takeaway_rate_overrides", discovered)
 	if err != nil {
 		log.Printf("[import] merge takeaway_rate_overrides: %v", err)
 		return 0, true
@@ -2143,12 +2148,12 @@ func mergeTakeawayOverrides(ctx context.Context, db *sql.DB, discovered map[stri
 	return added, false
 }
 
-// currentTakeawayOverrides reads ut-plugin-tax-de's takeaway_rate_overrides
+// currentTakeawayOverrides reads the rate-switch owner's takeaway_rate_overrides
 // map as it stands (nil/empty on any failure) — only for the provenance
 // diff above, never for a decision about the rates themselves.
-func currentTakeawayOverrides(ctx context.Context, repo *data.PluginRepo) map[string]int {
+func currentTakeawayOverrides(ctx context.Context, repo *data.PluginRepo, ownerID string) map[string]int {
 	out := map[string]int{}
-	raw, ok, err := repo.GetPluginSetting(ctx, taxDePluginID, "takeaway_rate_overrides")
+	raw, ok, err := repo.GetPluginSetting(ctx, ownerID, "takeaway_rate_overrides")
 	if err != nil || !ok {
 		return out
 	}
@@ -2167,7 +2172,7 @@ func currentTakeawayOverrides(ctx context.Context, repo *data.PluginRepo) map[st
 // "the catalog was imported after the plugin already existed". Add-only
 // via the same MergeAdditiveJSONMapSetting — a manual override is never
 // touched. Safe to call after every activation (install, enable, upgrade)
-// of taxDePluginID: idempotent, a shop with nothing new to reconcile is a
+// of the rate-switch owner: idempotent, a shop with nothing new to reconcile is a
 // clean no-op (no write, no generation bump).
 //
 // Product decision (2026-09-01, ut-docs#1370): a successful country-plugin
@@ -2204,7 +2209,12 @@ func reconcileTaxDeTakeawayOverridesOnActivate(ctx context.Context, db *sql.DB) 
 // site instead of centralized; a future new activation path now only
 // needs to call this one function to be covered.
 func reconcileTaxDeTakeawayOverridesIfActivated(ctx context.Context, db *sql.DB, pluginID string) {
-	if pluginID != taxDePluginID {
+	ownerID, _, found, err := takeawayRateOwner(ctx, db)
+	if err != nil {
+		log.Printf("[plugins] resolve the %s owner for takeaway_rate_overrides reconcile: %v", taxRateAskEvent, err)
+		return
+	}
+	if !found || pluginID != ownerID {
 		return
 	}
 	if _, failed := reconcileTaxDeTakeawayOverridesOnActivate(ctx, db); failed {
@@ -2285,16 +2295,16 @@ func writeSampleDataError(w io.Writer, T func(string) string) {
 // activation reconcile covers the code when the plugin is enabled or
 // installed later. Best-effort: logs, never fails the caller.
 func reconcileTaxDeTakeawayOverridesIfActive(ctx context.Context, db *sql.DB) {
-	active, err := data.NewPluginRepo(db).PluginActive(ctx, taxDePluginID)
+	ownerID, active, found, err := takeawayRateOwner(ctx, db)
 	if err != nil {
-		log.Printf("[plugins] check %s active for takeaway_rate_overrides reconcile: %v", taxDePluginID, err)
+		log.Printf("[plugins] resolve the %s owner for takeaway_rate_overrides reconcile: %v", taxRateAskEvent, err)
 		return
 	}
-	if !active {
+	if !found || !active {
 		return
 	}
 	if _, failed := reconcileTaxDeTakeawayOverridesOnActivate(ctx, db); failed {
-		log.Printf("[plugins] reconcile takeaway_rate_overrides for %s: failed, see prior log line", taxDePluginID)
+		log.Printf("[plugins] reconcile takeaway_rate_overrides for %s: failed, see prior log line", ownerID)
 	}
 }
 

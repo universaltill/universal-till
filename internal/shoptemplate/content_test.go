@@ -311,10 +311,10 @@ var salonLegacy = map[string][]LegacyEntryWant{
 	uislot.MenuSlot: {
 		{Key: "/tables", Hide: true},
 		{Key: "/kitchen-stations", Hide: true},
-		{Key: "/items", LabelKey: "layout.salon.services", Icon: "scissors", Order: ip(50)},
+		{Key: "/items", LabelKey: "template.service.services", Icon: "scissors", Order: ip(50)},
 	},
 	uislot.ItemsSlot: {
-		{Key: "/catalog", LabelKey: "layout.salon.services", Order: ip(50)},
+		{Key: "/catalog", LabelKey: "template.service.services", Order: ip(50)},
 	},
 	uislot.RailSlot: {
 		{Key: "/orders", Order: ip(250)},
@@ -322,7 +322,7 @@ var salonLegacy = map[string][]LegacyEntryWant{
 	uislot.SettingsSlot: {
 		{Key: "settings-theme", Order: ip(50)},
 		// ut-docs#7941 (owner 2026-12-06): the receipt printer stays under Receipts & printers for service shops; it is no longer moved into the salon group.
-		{Key: "settings-tills-this", Group: "layout.salon.settings_group"},
+		{Key: "settings-tills-this", Group: "template.service.settings_group"},
 	},
 }
 

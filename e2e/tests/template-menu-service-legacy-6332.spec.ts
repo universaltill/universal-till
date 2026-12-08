@@ -52,7 +52,7 @@ test('the re-labelled tile shows the plugin string and its icon, and is a real t
   const items = page.locator('a.menu-tile[href="/items"]');
   await expect(items).toHaveCount(1);
 
-  // The core string layout.salon.services supplies this — not the core
+  // The core string template.service.services supplies this — not the core
   // "Items" label, and not the raw key (a broken lookup would render the key).
   await expect(items.locator('.menu-label')).toHaveText('Services');
 
