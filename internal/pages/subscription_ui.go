@@ -207,6 +207,13 @@ func operatorCheckinAndWait(ctx context.Context, d *common.Deps, key string, wai
 		}
 	}
 	requestOperatorCheckin(d, operatorCheckinWindow)
+	return waitCheckinChange(ctx, d, key, before, wait)
+}
+
+// waitCheckinChange polls key until it differs from before (answered) or
+// wait runs out (timed out). Shared by a fresh kick and by a press that
+// rides a check-in kicked inside the floor (ut-docs#6977).
+func waitCheckinChange(ctx context.Context, d *common.Deps, key, before string, wait time.Duration) (checkinResult, error) {
 	deadline := time.NewTimer(wait)
 	defer deadline.Stop()
 	poll := time.NewTicker(refreshEntitlementPoll)

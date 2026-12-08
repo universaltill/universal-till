@@ -325,14 +325,60 @@ Swift port of Android's `reader/` package (`UniversalTill/Reader/`, pure parts i
 - Not verifiable without the iPhone: a real tap from a `reader.collect`, Apple's sheet
   making the app inactive, Local Network discovery, the socket on a locked screen.
 
+## Share sheet and print sheet (development, ut-docs#7446, #7453)
+
+Default **off** (`UT_NATIVE_SHEETS` / Info.plist `UTNativeSheetsEnabled`), and
+pinned off in Release, so TestFlight never carries it: a build that wants it
+is a local Debug build, on a device or a simulator, with the setting on the
+`xcodebuild` command line (or `UT_NATIVE_SHEETS` = `YES` in Xcode: target
+UniversalTill, Build Settings, User-Defined). There is no entitlement and no
+usage-description key. `scripts/ci/guard-ios-tap-to-pay-default-off.sh`
+pins the switch the same way as `UT_TAP_TO_PAY`, and
+`scripts/ci/ios-native-sheets_test.sh` pins the wiring.
+
+With the switch off no message handler is registered and no navigation
+policy is touched: the web view behaves exactly as before, except that a
+blob export (Settings data export, report archive export, Reports > End of
+day range) now says "Files can't be saved from this app yet" instead of
+claiming a download that never happened. Link exports (Audit, Invoices,
+Vouchers) still replace the till page with the raw CSV, as before.
+
+With it on, the till's own main-frame page (never another origin, never a
+sub-frame) can:
+
+- **Share a file.** `window.webkit.messageHandlers.utShare.postMessage({name,
+  data: <base64>})` resolves `true` once the iOS share sheet is presented
+  (`Shell/ShareBridge.swift`); `UT.saveFile(blob, filename)` in
+  `web/public/inline-actions.js` is the page-side caller. The payload is
+  decoded off the main thread (50 MiB cap), written to `tmp/ut-share/` (never
+  backed up, purged at launch) and removed when the sheet closes. Link
+  exports and attachment responses become a `WKDownload` into the same place
+  (`Shell/DownloadCoordinator.swift`) and then the same sheet; a failed one
+  calls `UT.shareFailed()`. The operator picks the destination; nothing
+  leaves the app without that tap. iPad shows a popover at the centre of the
+  web view.
+- **Print the current page.** `utPrint.postMessage('print')` resolves `true`
+  once the system print sheet is presented for the page shown
+  (`Shell/PrintBridge.swift`). It carries no argument that is read, the job
+  name is a constant, and it is refused on `/self-order*` pages.
+
+Simulator smoke probe (Debug simulator builds only, compiled out of every
+other build; `scripts/ci/ios-start-path-guard_test.sh` pins that):
+`simctl launch <udid> com.universaltill.pos -UTStartPath <page> -UTSmokeProbe 1
+[-UTProbeClick '<css selector>']` writes `Library/Caches/ut-smoke-probe.json`
+(path, sale-screen marker, widths) in the app container and clicks the
+selector once; `scripts/ci/ios-sim-smoke.sh` uses it to assert the sell screen
+on four simulators (iPhone, iPad, iPhone SE 3rd generation at 375 pt, base iPad).
+
 ## What doesn't port (and what isn't built yet)
 
 - **`runtime:"go"` process plugins don't run** — iOS never lets an app
   spawn another process (same limit as Android, ADR-0023 §2). WASM plugins
   run unchanged (wazero's interpreter).
-- **Android-only bridges have no iOS counterpart yet** — file downloads
-  (exports), the self-order kiosk lock (Guided Access) and a BLE
-  receipt-printer bridge: ut-docs#3071.
+- **Android-only bridges with no iOS counterpart yet** — the self-order
+  kiosk lock (Guided Access, ut-docs#7455) and a BLE receipt-printer bridge.
+  File exports and printing exist behind the `UT_NATIVE_SHEETS` switch above
+  (ut-docs#7446, #7453).
 - **No in-app Bluetooth pairing, by design** (ut-docs#3261): iOS keeps
   scanners and keyboards (HID) for the system and never exposes them to an
   app through Core Bluetooth, so they pair in **Settings → Bluetooth** and

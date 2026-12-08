@@ -367,7 +367,8 @@ func setupOfflineDB(t *testing.T) *sql.DB {
 			voided_at TEXT,
 			local_date TEXT NOT NULL DEFAULT '',
 			voided_local_date TEXT,
-			display_no TEXT
+			display_no TEXT,
+			tax_inclusive INTEGER
 		)`,
 		`CREATE TABLE sale_lines (
 			id TEXT PRIMARY KEY, 
@@ -388,7 +389,7 @@ func setupOfflineDB(t *testing.T) *sql.DB {
 			order_type TEXT NOT NULL DEFAULT '',
 			refund_of_line_id TEXT,
 			plugin_ref TEXT,
-			plugin_ref_by TEXT,
+			plugin_ref_by TEXT, staff_id TEXT, staff_name TEXT,
 			FOREIGN KEY (sale_id) REFERENCES sales(id)
 		)`,
 		`CREATE TABLE payments (

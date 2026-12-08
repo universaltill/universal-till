@@ -74,19 +74,30 @@ func registerOffsiteBackup(mux *http.ServeMux, d *common.Deps) {
 	card := func(w http.ResponseWriter, r *http.Request, msg string) {
 		locale := httpx.ResolveLocale(w, r)
 		s := svc()
+		// A till that changed shop must not show the old shop's answers (ut-docs#7211 B).
+		s.Uploader.ForgetOtherStore(r.Context())
 		gate := s.Gate(r.Context())
 		if gate == offsitebackup.GateUnpaired || gate == offsitebackup.GateNotMain {
 			w.WriteHeader(http.StatusOK) // not this till's job
 			return
 		}
 		get := func(k string) string { v, _, _ := s.Settings.Get(r.Context(), k); return strings.TrimSpace(v) }
-		view := map[string]any{"entitled": gate == offsitebackup.GateOpen, "msg": msg}
-		if gate == offsitebackup.GateOpen {
-			view["choice"] = get(data.OffsiteKeyInCloudKey)
-			view["blocked"] = get(data.OffsiteEscrowBlockedKey) == "1"
-			view["held"] = get(data.OffsiteCopyHeldKey) == "1"
+		entitled := gate == offsitebackup.GateOpen
+		held := get(data.OffsiteCopyHeldKey) == "1"
+		// choice is read outside the gate only for the lapsed disclosure (R2): an
+		// unconfirmed On may still have put a copy in the cloud.
+		choice := get(data.OffsiteKeyInCloudKey)
+		view := map[string]any{"entitled": entitled, "msg": msg, "held": held, "hasKey": s.HasKey(), "choice": choice}
+		// held and hasKey are read on every main-till card, entitled or not: after
+		// a plan lapse the cloud keeps the key rows 30 days (ADR-0199 D8), so the
+		// disclosure must not vanish with the plan (ut-docs#7607 F6).
+		if entitled {
+			blocked := get(data.OffsiteEscrowBlockedKey) == "1"
+			view["blocked"] = blocked
 			view["linkCopy"] = get(data.OffsiteLinkCopyKey)
-			view["hasKey"] = s.HasKey()
+			// F4: the owner said Yes, but neither the cloud nor a successful send
+			// has confirmed a copy yet.
+			view["pending"] = choice == data.OffsiteKeyInCloudOn && !blocked && !held
 		}
 		state := "waiting"
 		switch {
@@ -174,6 +185,7 @@ func registerOffsiteBackup(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		s := svc()
+		s.Uploader.ForgetOtherStore(r.Context()) // else the next round would wipe this fresh choice
 		prev, _, _ := s.Settings.Get(r.Context(), data.OffsiteKeyInCloudKey)
 		if err := s.Settings.Set(r.Context(), data.OffsiteKeyInCloudKey, choice); err != nil {
 			http.Error(w, "could not save", http.StatusInternalServerError)

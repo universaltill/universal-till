@@ -8,6 +8,7 @@ import (
 	"html"
 	"html/template"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -90,8 +91,15 @@ type shopTypePanelView struct {
 	Label         string
 	Satellite     bool
 	SatelliteText string
-	Tidy          *templateTidyView   // legacy shop: "Tidy my menu for {type}" (S8)
-	Undo          *shopTypeBannerView // a dismissed (banner-less) but live undo record
+	Tidy          *templateTidyView    // legacy shop: "Tidy my menu for {type}" (S8)
+	UndoSlot      shopTypeUndoSlotView // a dismissed (banner-less) but live undo record
+}
+
+// shopTypeUndoSlotView is the Shop type card's Undo slot (ut-docs#7211 A). OOB
+// marks the copy the Dismiss answer sends to fill the slot without a reload.
+type shopTypeUndoSlotView struct {
+	Undo *shopTypeBannerView
+	OOB  bool
 }
 
 func shopTypePanelFor(ctx context.Context, d *common.Deps, r *http.Request, locale string) shopTypePanelView {
@@ -104,7 +112,7 @@ func shopTypePanelFor(ctx context.Context, d *common.Deps, r *http.Request, loca
 	v.Tidy = templateTidyFor(r, d, locale)
 	if !v.Satellite && canPerform(d, r, "settings") {
 		if u, ok := shopTypeLiveUndo(d, r); ok && u.Dismissed {
-			v.Undo = shopTypeUndoView(locale, u)
+			v.UndoSlot.Undo = shopTypeUndoCardView(locale, u)
 		}
 	}
 	return v
@@ -133,6 +141,16 @@ func shopTypeUndoBannerFor(d *common.Deps, r *http.Request, locale string) *shop
 
 func shopTypeUndoView(locale string, u shoptemplate.Undo) *shopTypeBannerView {
 	return &shopTypeBannerView{Text: strings.ReplaceAll(httpx.T(locale, "settings.template.undo.banner"), "{type}", shopTypeLabel(locale, u.ToType))}
+}
+
+// shopTypeUndoCardView is the Shop type card's own note: it names the last day
+// Undo works, not the banner's "changed to X" sentence (ut-docs#7211 A).
+func shopTypeUndoCardView(locale string, u shoptemplate.Undo) *shopTypeBannerView {
+	exp, err := time.Parse(time.RFC3339, u.ExpiresAt)
+	if err != nil {
+		return shopTypeUndoView(locale, u)
+	}
+	return &shopTypeBannerView{Text: strings.ReplaceAll(httpx.T(locale, "settings.template.undo.card_note"), "{date}", httpx.FormatDate(exp.Local(), locale))}
 }
 
 // shopTypeLiveUndo is the stored undo record while it is unexpired and still
@@ -181,6 +199,8 @@ func baseClassFor(kind shoptemplate.Kind, key string) uislot.Class {
 		e, ok = uislot.CoreMenuEntry(key)
 	case shoptemplate.KindSettings:
 		e, ok = uislot.CoreSettingsEntry(key)
+	case shoptemplate.KindItems:
+		e, ok = uislot.CoreItemsEntry(key)
 	}
 	if !ok {
 		return uislot.ClassCommon
@@ -229,7 +249,12 @@ func planShopTypeChange(ctx context.Context, d *common.Deps, to string) (shopTyp
 		}
 		p.current[k] = v
 	}
-	p.preview = shoptemplate.Diff(p.state.Effective(), p.newT, p.ledger, p.current, baseClassFor)
+	// ut-docs#7429: Items rows join the preview only with the dark switch on.
+	var items *shoptemplate.ItemsDiff
+	if v, _, gerr := d.Settings.Get(ctx, shoptemplate.ItemsDemotionKey); gerr == nil && shoptemplate.ItemsDemotionOn(v) {
+		items = &shoptemplate.ItemsDiff{InUse: d.ItemsStayInMain(ctx)}
+	}
+	p.preview = shoptemplate.Diff(p.state.Effective(), p.newT, p.ledger, p.current, baseClassFor, items)
 	p.noChange = p.oldType == to && (p.state.Mode == common.TemplateActive || p.newT == nil)
 	return p, nil
 }
@@ -247,6 +272,8 @@ func previewLabel(locale string, it shoptemplate.PreviewItem) string {
 		e, ok = uislot.CoreMenuEntry(it.Key)
 	case shoptemplate.KindSettings:
 		e, ok = uislot.CoreSettingsEntry(it.Key)
+	case shoptemplate.KindItems:
+		e, ok = uislot.CoreItemsEntry(it.Key)
 	}
 	if !ok || e.LabelKey == "" {
 		return it.Key
@@ -271,6 +298,22 @@ func kindOf(items []shoptemplate.PreviewItem, k shoptemplate.Kind) []shoptemplat
 		}
 	}
 	return out
+}
+
+// itemsInCoreOrder lists Items rows the way the Items rail does
+// (uislot.CoreItems order, Modifiers before Option sets; UX notes for
+// ut-docs#7429), not in the diff's key order. Sorts in place.
+func itemsInCoreOrder(items []shoptemplate.PreviewItem) []shoptemplate.PreviewItem {
+	pos := func(key string) int {
+		for i, e := range uislot.CoreItems {
+			if e.Key == key {
+				return i
+			}
+		}
+		return len(uislot.CoreItems)
+	}
+	sort.SliceStable(items, func(a, b int) bool { return pos(items[a].Key) < pos(items[b].Key) })
+	return items
 }
 
 func previewRows(locale string, items []shoptemplate.PreviewItem) []previewRow {
@@ -305,7 +348,9 @@ func shopTypePreviewData(locale, from, to string, p shoptemplate.Preview) map[st
 	title := strings.NewReplacer("{from}", orDash(shopTypeLabel(locale, from)), "{to}", orDash(shopTypeLabel(locale, to))).Replace(httpx.T(locale, titleKey))
 	return map[string]any{
 		"To": to, "Title": title,
-		"ShownMenu": previewRows(locale, kindOf(p.Shown, shoptemplate.KindMenu)), "ShownSettings": previewRows(locale, kindOf(p.Shown, shoptemplate.KindSettings)), "Hidden": previewRows(locale, p.Hidden),
+		"ShownMenu": previewRows(locale, kindOf(p.Shown, shoptemplate.KindMenu)), "ShownSettings": previewRows(locale, kindOf(p.Shown, shoptemplate.KindSettings)),
+		"Hidden":     previewRows(locale, append(kindOf(p.Hidden, shoptemplate.KindMenu), kindOf(p.Hidden, shoptemplate.KindSettings)...)),
+		"ShownItems": previewRows(locale, itemsInCoreOrder(kindOf(p.Shown, shoptemplate.KindItems))), "HiddenItems": previewRows(locale, itemsInCoreOrder(kindOf(p.Hidden, shoptemplate.KindItems))),
 		"Values": vals, "Kept": kept, "KeptHead": firstN(kept, 3), "KeptRest": restAfter(kept, 3),
 		"KeptMore":  strings.ReplaceAll(httpx.T(locale, "settings.template.preview.kept_count"), "{count}", strconv.Itoa(len(restAfter(kept, 3)))),
 		"LabelOnly": p.LabelOnly(),
@@ -486,6 +531,7 @@ func registerShopTypeChange(mux *http.ServeMux, d *common.Deps, posRepo *data.PO
 			return
 		}
 		d.ReloadTemplate(r.Context())
+		republishSeededState(r.Context(), d) // ticked stock/strip values reach live state (ut-docs#7908)
 		if val, ok := applied[data.OrderTypePromptModeKey]; ok {
 			httpx.InitOrderTypePromptMode(val)
 		}
@@ -542,6 +588,15 @@ func registerShopTypeChange(mux *http.ServeMux, d *common.Deps, posRepo *data.PO
 			return
 		}
 		d.ReloadTemplate(r.Context())
+		republishSeededState(r.Context(), d) // restored stock/strip values reach live state (ut-docs#7908)
+		// A key restored to its pre-change "unset" value falls back to the
+		// default in live state (republishSeededState skips an empty row).
+		if v, ok := writes[common.KeyAllowNegativeInventory]; ok && v == "" {
+			d.UpdateState(func(st *common.RuntimeState) { st.AllowNegativeInventory = false })
+		}
+		if v, ok := writes[common.KeyBrowsingMode]; ok && strings.TrimSpace(v) == "" {
+			d.UpdateState(func(st *common.RuntimeState) { st.BrowsingMode = common.DefaultBrowsingMode })
+		}
 		if val, ok := writes[data.OrderTypePromptModeKey]; ok {
 			httpx.InitOrderTypePromptMode(val) // "" (the pre-change unset value) falls back to "top", as at boot
 		}
@@ -563,7 +618,23 @@ func registerShopTypeChange(mux *http.ServeMux, d *common.Deps, posRepo *data.PO
 				return
 			}
 		}
+		// The strip is swapped away (nothing in the main content); the Shop type
+		// card's Undo slot is filled out of band so Undo shows without a reload.
+		// htmx 1.9.12 logs a console error for an out-of-band target that is not in
+		// the page, and /menu has no card: send the slot only from the Settings page
+		// (no HX-Current-URL, e.g. a plain post, keeps it).
+		if cur := r.Header.Get("HX-Current-URL"); cur != "" {
+			if cu, err := url.Parse(cur); err != nil || cu.Path != shopTypeSettingsPath {
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				w.WriteHeader(http.StatusOK) // empty body: htmx swaps the strip away
+				return
+			}
+		}
+		slot := shopTypeUndoSlotView{OOB: true}
+		if u, ok := shopTypeLiveUndo(d, r); ok && u.Dismissed {
+			slot.Undo = shopTypeUndoCardView(httpx.RequestLocale(r), u)
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(http.StatusOK) // empty body: htmx swaps the banner away
+		httpx.RenderPartial("ui/partials/shop_type_undo_slot.html", slot)(w, r)
 	})
 }

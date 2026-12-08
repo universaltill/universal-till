@@ -178,6 +178,32 @@ func (p payload) optIDs(k string) (*[]string, bool) {
 	return &arr, true
 }
 
+// maxDirectiveTags bounds a save_item tags list before the repository's own
+// check words the refusal (an item can have at most
+// catalogrules.MaxTagsPerItem tags): a list this long is malformed, not an
+// owner's mistake.
+const maxDirectiveTags = 100
+
+// optTags decodes an item's FULL tag set (ut-docs#7870, ADR-0246): a JSON
+// array of labels riding inside a string field, as optIDs. Absent = keep
+// (nil), "[]" = clear. The labels are not trimmed or checked here:
+// data.PrepareTags normalises them and names a refused one in its error.
+func (p payload) optTags(k string) (*[]string, bool) {
+	v, present := p[k]
+	if !present {
+		return nil, true
+	}
+	raw, ok := v.(string)
+	if !ok {
+		return nil, false
+	}
+	var arr []string
+	if err := json.Unmarshal([]byte(raw), &arr); err != nil || arr == nil || len(arr) > maxDirectiveTags {
+		return nil, false
+	}
+	return &arr, true
+}
+
 func (p payload) id() string {
 	s, _ := p["id"].(string)
 	return strings.TrimSpace(s)
@@ -231,6 +257,11 @@ func decodeSaveItem(p payload) (data.ItemPatch, string) {
 		if *f.dst, ok = p.optIDs(f.k); !ok {
 			return out, "bad " + f.k
 		}
+	}
+	// ut-docs#7870: the full tag set; a payload without the key (an older
+	// cloud) keeps the item's tags.
+	if out.Tags, ok = p.optTags("tags"); !ok {
+		return out, "bad tags"
 	}
 	return out, ""
 }

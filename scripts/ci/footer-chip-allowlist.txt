@@ -1,0 +1,24 @@
+# Status-bar footer chips (class token after "sb-item", and sb-*-mount ids) in
+# web/ui/layouts/base.html. State chips stay; event notices move to the
+# notification centre (ADR-0193 decision 11, ut-docs#6386). This list may only
+# shrink: delete a line in the same change that removes its chip.
+sb-backup-copy-mount
+sb-catalog-sync-mount
+sb-cloud-auth-mount
+sb-cloud-sync-mount
+sb-conn
+sb-disk-space-mount
+sb-enrol
+sb-language-pack-update
+sb-main-till-mount
+sb-move-pending-mount
+sb-plugin-update
+sb-power
+sb-registration-notice
+sb-release-notes
+sb-report-archive-mount
+sb-shop-currency-mount
+sb-subscription-mount
+sb-translate
+sb-update
+sb-ver

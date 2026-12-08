@@ -28,14 +28,15 @@ var (
 	saleDetailNever = []string{
 		"CashierID", "TableID", "SyncStatus", "Offline", "Charges", "VoucherIssueTotal",
 		"ServiceChargeTaxBasisBP", "VoucherIssues",
-		"TenderType", // not on §3's list: my. reads tender kind from the live summary
+		"TaxInclusive", // ut-docs#7593: LAN-journal replay hint; not sent to the cloud (follow-up: mirror_sales.tax_inclusive)
+		"TenderType",   // not on §3's list: my. reads tender kind from the live summary
 	}
 	saleDetailLineAllowed = map[string]string{
 		"Name": "name", "SKU": "sku", "ItemID": "item_id", "VariantID": "variant_id", "Qty": "qty",
 		"UnitPrice": "unit_price_minor", "LineDiscount": "line_discount_minor", "TaxRateBP": "tax_rate_bp",
 		"TaxAmount": "tax_minor", "LineTotal": "line_total_minor", "Modifiers": "modifiers", "OrderType": "order_type",
 	}
-	saleDetailLineNever      = []string{"ID", "PluginRef", "PluginRefBy"} // PluginRef*: never reaches the cloud; held-sale payloads carry it across LAN tills (ut-docs#7206)
+	saleDetailLineNever      = []string{"ID", "PluginRef", "PluginRefBy", "StaffID", "StaffName"} // StaffID/StaffName: never on the live frame (ADR-0249 §5; names only via the owner-gated by_staff rollup). PluginRef*: never reaches the cloud; held-sale payloads carry it across LAN tills (ut-docs#7206)
 	saleDetailPaymentAllowed = map[string]string{
 		"Method": "method", "Amount": "amount_minor", "ChangeGiven": "change_given_minor", "TipAmount": "tip_minor",
 	}

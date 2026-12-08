@@ -70,7 +70,7 @@ The buttons on a card:
 - **Update**: installs the newer version (see [Updates and rolling back](#updates-and-rolling-back)).
 - **Export**: saves a signed copy of the plugin as a file (see [Import from a file and export](#import-from-a-file-and-export)).
 - **Versions**: shows the versions kept on this till and lets you roll back.
-- **Uninstall**: removes the plugin. The till asks you to confirm first.
+- **Uninstall**: removes the plugin. The till opens a dialog first. It warns that the plugin stops working and that anything it saved is kept for 30 days, so installing it again brings that data back, and after that it is deleted for good unless the law requires it to be kept longer. It also reminds you to export any records you must keep by law (staff, tips, pay or tax records) first. If the plugin offers an export, the dialog has an **Export its data first** link to Settings → Data management. If the plugin has saved data, the dialog also has a **Delete its saved data now** tick box, off by default; tick it to delete that data right away. It can't be brought back, and keeping the records the law requires is your responsibility. Some plugins must keep their data for a legal period; then the till says why, uninstalls the plugin anyway and keeps the data.
 
 ## Plugin settings and permissions
 
@@ -238,6 +238,9 @@ When you finish first-time setup, the till installs your country's free tax plug
 | "Install failed. You can retry." | The install did not finish, often a passing network problem. | Try the install again. |
 | "Can't reach the plugin marketplace right now — check this till's internet connection. …" | The till could not connect to the marketplace. | Check the connection and press the button again. Selling is not affected. |
 | "The download didn't finish. Press Download again; …" | The download stopped part-way. | Press **Download** again. |
+| "The marketplace has no file to download for this plugin version …" | The marketplace is missing the file for this version. | Pressing Download again won't help. Contact support. Selling is not affected. |
+| "The marketplace's copy of this plugin version is damaged …" | The marketplace's stored copy of this version is broken. | Pressing Download again won't help. Contact support. |
+| "The marketplace can't send downloads right now. …" | The marketplace's download service is having a temporary problem. | Press **Download** again later. Selling is not affected. |
 | **Broken ⚠** badge on a card | The plugin's files are missing or unreadable on this till (this can happen right after a till joins the shop). | A plugin installed from the store is reinstalled automatically within about half a minute, so no action is needed. A plugin imported from a file is **not** repaired automatically: import the plugin file again on that till. Until it recovers, items whose tax rate it decides can't be sold on that till. When only one item in the basket is affected, the sale screen names it and removing it lets the rest of the sale complete. When every item is affected (for example when the broken plugin is the till's only tax plugin), checkout on that till is unavailable until the plugin recovers: wait a moment and try again. |
 | "This plugin bundle is unsigned and can't be installed. Install it from the Plugin Store instead, or use Export on another till to create a bundle this till can import." | The file is not signed by the marketplace (for example a GitHub release download). | Use a bundle from the store or from **Export**. |
 | "Import failed. Check that the file is a valid plugin bundle and try again." | The file is not a plugin bundle, or a file in it was changed. | Get a fresh bundle. |

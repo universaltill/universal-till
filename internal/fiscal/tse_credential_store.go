@@ -9,8 +9,11 @@
 // different data class).
 //
 // Custody boundaries (binding, ADR-0045 Decision 2/3 + ADR-0053):
-//   - Only the OPERATIONAL credential ever lands here. The admin PUK lives
-//     exclusively in the cloud secret store and must never reach a till.
+//   - Only OPERATIONAL credentials ever land here: the fiskaly operational
+//     credential, or (ADR-0225 Decision 2, tse_device_credential.go) the
+//     hardware card's TimeAdmin PIN. One provider is active at a time, so one
+//     file. An admin PUK, a card PUK or the card Admin PIN must never reach a
+//     till's disk, this file included.
 //   - Never logged, never included in a diagnostics/support bundle
 //     (ADR-0034/ADR-0022 — there is no filesystem-walking support-bundle
 //     collector in this repo today, so this path is excluded by absence
@@ -83,23 +86,16 @@ func NewSigningDeviceCredentialStore() *SigningDeviceCredentialStore {
 }
 
 // NewSigningDeviceCredentialStoreAt returns a store rooted at an explicit
-// path — the test seam (same convention as issuereport.PendingDir).
-// Test-only-reachable by design, kept deliberately (ut-docs#1566 — on
-// scripts/ci/deadcode-baseline.txt, not a deletion candidate): production
-// only ever constructs the store through NewSigningDeviceCredentialStore,
-// at the stable paths.Data location; this package's own tests use this to
-// point a store at a t.TempDir() file instead.
+// path: used for the cloud account credential file next to the signing-device
+// one, and as the test seam (same convention as issuereport.PendingDir).
 func NewSigningDeviceCredentialStoreAt(path string) *SigningDeviceCredentialStore {
 	return &SigningDeviceCredentialStore{path: path}
 }
 
-// Path returns where the credential lives on disk. Test-only-reachable,
-// kept deliberately (ut-docs#1566 — on scripts/ci/deadcode-baseline.txt,
-// not a deletion candidate): production never needs the path back out of
-// the store (Save/Load/Exists all work on s.path internally), so its
-// callers are the custody tests — this package's (under <data>/fiscal/,
-// never under the plugins tree, never inside a support-bundle dir) and
-// internal/pages' setup_tse_test.go (file mode; the zero-length-file case).
+// Path returns where the credential lives on disk: used by the cloud account
+// store and by the custody tests (under <data>/fiscal/, never under the
+// plugins tree, never inside a support-bundle dir) and internal/pages'
+// setup_tse_test.go (file mode; the zero-length-file case).
 func (s *SigningDeviceCredentialStore) Path() string { return s.path }
 
 // Exists reports whether a credential is stored locally.

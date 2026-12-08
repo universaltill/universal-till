@@ -37,6 +37,9 @@ var settingsHandlerKeysWithoutRegistryEntry = map[string]string{
 	"receipt.show_tax":                      "slice 3: receipt layout toggle (normal tier bool)",
 	"receipt.show_barcode":                  "slice 3: receipt layout toggle (normal tier bool)",
 	"receipt.show_logo":                     "slice 3: receipt layout toggle (normal tier bool)",
+	"receipt.show_staff":                    "ut-docs#7941: receipt layout toggle (normal tier bool)",
+	"receipt.show_vat":                      "ut-docs#7941: receipt layout toggle (normal tier bool)",
+	"receipt.logo_align":                    "ut-docs#7941: receipt layout choice left|center|right (normal tier enum)",
 	"receipt.show_tracking_qr":              "slice 3: receipt layout toggle (normal tier bool)",
 	"fiscal.signing_device_credential_held": "ut-docs#7050: restore-detection bookkeeping row on the main till, never remote (cloudsync_wire.go), not a choice; tier never",
 	"receipt.voucher_slip_text":             "slice 3: gift voucher slip text (sensitive: free text printed for customers)",
@@ -49,6 +52,9 @@ var dynamicSettingsHandlerWrites = map[string]string{
 	"fiscal_device_page.go":  "fiscal.<country>.signing_device_configured: fiscal posture, tier never (ADR-0175 s15.3)",
 	"settings_page.go":       "the generic save path: each caller's key is a registered constant above; the till name key is till.name or sync.till_name (identity, tier never)",
 	"settings_sync_proxy.go": "the write-through helper itself: forwards the caller's key set",
+	"shop_details.go":        "ADR-0238 tier-2 contact fields shop.details.<field> (shopdetails.SettingKey), written as one set with the sharing decision; personal/contact data, tier never, not registry material",
+	"notice_read.go":         "ut-docs#7716: the notice-read receipt and cadence keys, all constants in internal/noticeread (registered, tier never), built by its pure functions",
+	"name_shop.go":           "the one-time city prompt writes store.city (a registered constant) through the shared helper",
 }
 
 func TestEveryHandlerSettingsKeyHasARegistryEntry_6823(t *testing.T) {

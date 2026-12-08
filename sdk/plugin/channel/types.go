@@ -17,17 +17,33 @@ type Identity struct {
 // Listing is a product with its variants (record kind "listing").
 type Listing struct {
 	Identity
-	Title        string    `json:"title"`
-	Description  string    `json:"description,omitempty"`
-	Status       string    `json:"status,omitempty"` // active | draft | archived
-	CategoryPath []string  `json:"category_path,omitempty"`
-	Variants     []Variant `json:"variants,omitempty"`
-	Images       []Image   `json:"images,omitempty"`
+	Title        string   `json:"title"`
+	Description  string   `json:"description,omitempty"`
+	Status       string   `json:"status,omitempty"` // active | draft | archived
+	CategoryPath []string `json:"category_path,omitempty"`
+	// ut-docs#7848 (ADR-0244), additive: where CategoryPath came from
+	// (metafield | standard | product_type | collection), the channel's other
+	// categories, the path the pre-0.11 rule would give (only when it differs),
+	// and stateless notes (code "not_in_collection").
+	CategorySource string    `json:"category_source,omitempty"`
+	AlsoIn         []string  `json:"also_in,omitempty"`
+	CategoryLegacy []string  `json:"category_legacy,omitempty"`
+	CategoryNotes  []string  `json:"category_notes,omitempty"`
+	Variants       []Variant `json:"variants,omitempty"`
+	Images         []Image   `json:"images,omitempty"`
 	// Kind is "product" (or empty) or "gift_card" (ut-docs#7099, ADR-0220).
 	Kind string `json:"kind,omitempty"`
 	// VariantImageIndex is the 0-based index into Images of the variant's own
 	// image of a single-variant listing (ut-docs#7101); nil = none.
 	VariantImageIndex *int `json:"variant_image_index,omitempty"`
+	// Collections are the titles of EVERY collection the product is in on
+	// the channel, in the channel's order (ut-docs#7870, ADR-0246; contract
+	// section 2). CategoryPath stays the one primary category; the cloud
+	// turns the other collections into item tags. At most 50 titles of at
+	// most 100 runes each; the cloud drops what is over and never refuses
+	// the listing for it. Optional: an adapter that does not send it, and a
+	// cloud that does not know it, behave as before.
+	Collections []string `json:"collections,omitempty"`
 }
 
 // Variant is one sellable variant of a Listing.
@@ -180,7 +196,17 @@ type Ack struct {
 type AckError struct {
 	Code      string `json:"code"`
 	Retryable bool   `json:"retryable"`
+	// RetryAfterS is the channel's Retry-After in seconds for a rate_limited
+	// answer (sales-channel-v1 section 14.8, ut-docs#6988): the host does not
+	// offer the operation again before it. Optional, 0..MaxAckRetryAfterS.
+	// Send it only to a host that lists it: an older host refuses an ack
+	// object with an unknown field (-4).
+	RetryAfterS int `json:"retry_after_s,omitempty"`
 }
+
+// MaxAckRetryAfterS bounds AckError.RetryAfterS (an hour), as the cloud host
+// does.
+const MaxAckRetryAfterS = 3600
 
 // HTTPRequest is a request the host sends on the guest's behalf. URL must be
 // https on the connection's own account host; a guest is never told its
@@ -281,6 +307,25 @@ type WebhookResult struct {
 	// more than the host's 10,000 order ids; OrderIDs holds the first 10,000
 	// distinct ones (ut-docs#5002).
 	OrderIDsTruncated bool `json:"order_ids_truncated,omitempty"`
+
+	// Delivery fields (ADR-0215 amendment, ut-docs#6988); all additive and
+	// used only with EventOrderMapped. Order is the platform's order mapped to
+	// the contract Order (the host re-validates it; the tenant stays
+	// host-derived). Refused is the alternative: the order was refused at
+	// intake (never both). StoreRef is the platform's location id, REQUIRED
+	// and non-empty on EventOrderMapped: the host compares it with the pinned
+	// value and a mismatch is the identical 401. NeverAutoAccept marks an
+	// order that must wait for a person (a note is present).
+	// ExternalOrderID names the order for a refusal record.
+	Order           json.RawMessage `json:"order,omitempty"`
+	StoreRef        string          `json:"store_ref,omitempty"`
+	NeverAutoAccept bool            `json:"never_auto_accept,omitempty"`
+	Refused         *Refusal        `json:"refused,omitempty"`
+	ExternalOrderID string          `json:"external_order_id,omitempty"`
+	// OccurredAt (optional, any event): the event's own RFC 3339 UTC time, so
+	// the host can drop an event older than its dedupe window (a captured
+	// request replayed later; ADR-0215 Decision 5). Additive, ut-docs#6988.
+	OccurredAt string `json:"occurred_at,omitempty"`
 }
 
 // WebhookRegisterInput is the AskWebhookRegister payload. CallbackURL is the

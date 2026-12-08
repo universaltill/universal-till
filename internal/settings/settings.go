@@ -37,6 +37,12 @@ func (s *Store) ClearCatalogConflictsIfLastAt(ctx context.Context, seenLastAt st
 	return s.repo.ClearCatalogConflictsIfLastAt(ctx, seenLastAt)
 }
 
+// DismissCatalogNotice hides the handover / not-copied chip notice whose stamp
+// the chip was drawn with (ut-docs#7444); false when the stamp moved on.
+func (s *Store) DismissCatalogNotice(ctx context.Context, dismissedKey, stampKey, seen string) (bool, error) {
+	return s.repo.DismissCatalogNotice(ctx, dismissedKey, stampKey, seen)
+}
+
 func (s *Store) ClearCatalogConflicts(ctx context.Context) error {
 	return s.repo.ClearCatalogConflicts(ctx)
 }

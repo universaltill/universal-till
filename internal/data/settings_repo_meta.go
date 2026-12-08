@@ -152,6 +152,9 @@ func (r *SettingsRepo) SetFromCloud(ctx context.Context, key, value string, ver,
 		err = r.Set(ctx, key, value) // not a registry key: no version to check
 		return err
 	}
+	if err = checkSettingValue(key, value); err != nil {
+		return err
+	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return settingsObs.wrap("set_from_cloud", err)

@@ -17,7 +17,9 @@ test.describe('Bluetooth devices panel (ut-docs#76)', () => {
     await page.goto('/bluetooth-devices');
     await expect(page.locator('h1')).toBeVisible();
     await expect(page.locator('[data-testid=bt-paired-list]')).toBeVisible();
-    await expect(page.locator('#bt-scan-btn')).toBeAttached();
+    // ut-docs#7497: pairing lives in the dialog opened by +.
+    await expect(page.locator('#bt-new')).toBeAttached();
+    await expect(page.locator('#bt-dialog #bt-scan-btn')).toBeAttached();
     assertClean();
   });
 });

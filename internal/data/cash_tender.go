@@ -13,10 +13,10 @@ const (
 	paymentTypeUnknown = "unknown" // placeholder made by EnsurePaymentMethod (ut-docs#5804)
 )
 
-// cashMethodIDs returns the id of every payment_methods row of type 'cash',
+// CashMethodIDs returns the id of every payment_methods row of type 'cash',
 // active or not — the one definition of a cash payment (ut-docs#5804).
 // shiftCashWindow's `pm.type = 'cash'` join applies the same rule in SQL.
-func (r *POSRepo) cashMethodIDs(ctx context.Context) (map[string]bool, error) {
+func (r *POSRepo) CashMethodIDs(ctx context.Context) (map[string]bool, error) {
 	rows, err := r.db.QueryContext(ctx, `SELECT id FROM payment_methods WHERE type = ?`, paymentTypeCash)
 	if err != nil {
 		return nil, fmt.Errorf("list cash payment methods: %w", err)
@@ -38,7 +38,7 @@ func (r *POSRepo) cashMethodIDs(ctx context.Context) (map[string]bool, error) {
 // CashSales net of the tips (ut-docs#1046). On error the caller omits the
 // section rather than print a wrong drawer figure.
 func (r *POSRepo) applyCashSales(ctx context.Context, rc *CashReconciliation, methods []EODMethod, tips []EODTip) error {
-	cash, err := r.cashMethodIDs(ctx)
+	cash, err := r.CashMethodIDs(ctx)
 	if err != nil {
 		return err
 	}

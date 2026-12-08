@@ -32,6 +32,7 @@ var HeadAssets = []string{
 	"public/list-reorder.js", // ut-docs#2699: long-press drag reorder for admin lists
 	"public/table-cards.js",  // ut-docs#3359: tables become card lists at the phone tier
 	"public/category-filter.js",
+	"public/item-tags.js",          // ut-docs#7870: item tag editor and list filter
 	"public/icon-picker-filter.js", // ut-docs#2506: built-in icon picker search
 	"public/photo-cutout.js",       // ut-docs#3127: "Remove background" in the photo pickers
 	"public/radiogroup.js",         // ut-docs#5553: radiogroup arrow keys
@@ -42,6 +43,8 @@ var HeadAssets = []string{
 	"public/inline-actions.js",     // ut-docs#3325: delegated data-action/data-* hooks (no inline handlers, CSP)
 	"public/translate-mode.js",     // ut-docs#4370: translate mode only (the shell signature also marks the mode)
 	"public/pairing-stream.js",     // ut-docs#2743: pairing-queue push (one EventSource, opened by a server-rendered marker)
+	"public/item-gallery.js",       // ut-docs#7101: the item/variant picture viewer
+	"public/delivery.js",           // ut-docs#7486: delivery strip/board countdown, chime and panels
 }
 
 // headAssetVersion is assetVersion, indirected so a test can prove the
@@ -84,6 +87,11 @@ func ShellSignature(locale, theme string) string {
 	// opt-in in <head> both follow the effects level.
 	b.WriteString("|fx=")
 	b.WriteString(effectsLevelVal())
+	// ut-docs#7449: <html data-zoom-ext> follows the switch; appended only
+	// while on so the signature is unchanged while it is off.
+	if zoomExtended.Load() {
+		b.WriteString("|zx=1")
+	}
 	b.WriteString("|idle=")
 	b.WriteString(strconv.FormatInt(idleLockSecs.Load(), 10))
 	b.WriteString("|lang=")

@@ -605,10 +605,10 @@ func TestFiscalSignReconcile_ReceiptsAreByteIdenticalAfterReconcile(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(htmlBefore, "receipt.fiscal.unsigned_signing") {
+	if !strings.Contains(htmlBefore, "receipt.fiscal.not_signed_notice") {
 		t.Fatalf("precondition: the HTML receipt must carry the outage notice before reconcile: %s", htmlBefore)
 	}
-	if !strings.Contains(strings.Join(docBefore.Meta, "\n"), "TSE unreachable") {
+	if !strings.Contains(strings.Join(docBefore.Meta, "\n"), "not reachable or failed") {
 		t.Fatalf("precondition: the ESC/POS receipt must carry the outage notice before reconcile: %v", docBefore.Meta)
 	}
 

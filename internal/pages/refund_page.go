@@ -37,6 +37,9 @@ type refundLineView struct {
 	UnitPrice int64
 	Sold      float64
 	Remaining float64
+	// Prefill is the quantity the box starts with: Remaining, or 0 on the
+	// other lines when the sale page sent ?line=N ("Refund this line").
+	Prefill float64
 	// OrderType (ut-docs#1181, ADR-0073): the line's own mode, so two rows
 	// of the same product at the same price but different modes/tax rates
 	// are distinguishable on the refund screen.
@@ -52,7 +55,7 @@ type refundLineView struct {
 // its doc comment for why the service charge and the voucher issue total
 // (ut-docs#1008 review F1) participate.
 func saleIsTaxInclusive(d data.SaleDetail) bool {
-	return pos.InferTaxInclusive(d.Subtotal, d.DiscountTotal, d.TaxTotal, d.Total, d.ServiceCharge, d.VoucherIssueTotal)
+	return pos.SaleTaxInclusive(d.TaxInclusive, d.Subtotal, d.DiscountTotal, d.TaxTotal, d.Total, d.ServiceCharge, d.VoucherIssueTotal)
 }
 
 // refundLinePool computes, per refund-line key, the TRUE quantity still
@@ -98,7 +101,7 @@ func refundableLines(detail data.SaleDetail, returned map[string]float64, return
 		}
 		out = append(out, refundLineView{
 			Index: i, Name: l.Name, SKU: l.SKU, UnitPrice: l.UnitPrice,
-			Sold: l.Qty, Remaining: remaining, OrderType: l.OrderType,
+			Sold: l.Qty, Remaining: remaining, Prefill: remaining, OrderType: l.OrderType,
 		})
 		// Multiple original lines sharing a key split the same remaining
 		// pool; charge this line's view against it so the page never
@@ -453,6 +456,11 @@ func refundLinesFromForm(detail data.SaleDetail, guard refundGuardState, locatio
 			// answer "how much has THIS line already given back" on a
 			// future request, instead of only the shared key pool.
 			RefundOfLineID: l.ID,
+			// ut-docs#7941: the return line keeps who did the original
+			// line, so whatever reads the staff on lines (a plugin's log, a
+			// per-staff report) can take back exactly that person's line.
+			StaffID:   l.StaffID,
+			StaffName: l.StaffName,
 		})
 		refundGross += int64(float64(l.UnitPrice) * qty)
 		// Same true-net basis as origNetWeight above, this time over just
@@ -599,6 +607,15 @@ func refundLegTime(paidAt string) string {
 	return ""
 }
 
+// refuseRefundAlreadyRecorded answers 409 already_refunded (ut-docs#7846). The
+// header tells the refund page to reload and show the committed return; the
+// header is set before the status is written.
+func refuseRefundAlreadyRecorded(w http.ResponseWriter, r *http.Request, saleID, attemptID string) {
+	w.Header().Set("X-UT-Refund-Refresh", "already_refunded")
+	common.LogAndLocalizedError(w, r, http.StatusConflict, "refund.error.already_refunded", "refund",
+		fmt.Errorf("refund attempt %s on sale %s already recorded", attemptID, saleID))
+}
+
 // refundAttemptIDFromForm is the client's per-render refund token, or "" when
 // missing, oversized or in the reversal id space (ut-docs#2415, #6601).
 //
@@ -686,12 +703,28 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			fiscalOverrideActive = true
 			fiscalOverrideUntil = g.OverrideUntil.Local().Format("2006-01-02 15:04")
 		}
+		// ut-docs#7104 (ADR-0136 D9.8): a sale with an open refund keeps that
+		// refund's attempt id, so repeating the same refund on a reloaded screen
+		// is the same journal key (re-asked), not a "different refund" the open
+		// leg refuses. Oldest open leg wins. Fail soft: a read error mints a
+		// fresh id and the POST fails closed.
+		attemptID := uuid.NewString()
+		if open, oerr := data.NewPaymentLegJournalRepo(d.Db).OpenRefundLegs(r.Context(), detail.ID); oerr == nil {
+			for _, o := range open {
+				if id, ok := data.RefundLegAttemptID(o.RequestID, detail.ID, o.MethodID); ok {
+					attemptID = id
+					break
+				}
+			}
+		}
 		httpx.Render("ui/pages/refund.html", map[string]any{
-			"title":                httpx.T(httpx.RequestLocale(r), "page.title.refund"),
-			"theme":                d.ResolvedTheme(r),
-			"menuItems":            d.MenuSnapshot(),
-			"Sale":                 detail,
-			"Lines":                refundableLines(detail, returned, returnedByLine),
+			"title":     httpx.T(httpx.RequestLocale(r), "page.title.refund"),
+			"theme":     d.ResolvedTheme(r),
+			"menuItems": d.MenuSnapshot(),
+			"Sale":      detail,
+			"Lines":     refundLinesForQuery(r, refundableLines(detail, returned, returnedByLine)),
+			// ut-docs#7846: exact-match whitelist; any other value is ignored.
+			"Notice":               refundNoticeFromQuery(r),
 			"Methods":              methods,
 			"LegGroups":            legGroups,
 			"AuthOff":              authOff,
@@ -712,7 +745,9 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			// guard.returnedQtyByLine into the requestID's hash, which
 			// changes the instant ANY refund against this sale commits --
 			// see that handler's own comment for the full reasoning.
-			"RefundAttemptID": uuid.NewString(),
+			// Exception (ut-docs#7104): a reload of a sale with an open refund
+			// keeps that refund's id (see attemptID above).
+			"RefundAttemptID": attemptID,
 		})(w, r)
 	})
 
@@ -858,6 +893,23 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		}
 		defer unlock()
 
+		// ut-docs#7846: this exact form already became a recorded return (a
+		// bfcache Back + resubmit, a re-tap after the first committed). Checked
+		// under the sale lock, so a first submit of the same attempt has
+		// finished. Nothing else runs: no leg key, no provider, no fiscal
+		// start. Fail closed on a lookup error: nothing has moved yet.
+		if refundAttemptID != "" {
+			_, done, cerr := repo.RefundAttemptCommitted(r.Context(), detail.ID, refundAttemptID)
+			if cerr != nil {
+				common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.server", "refund", cerr)
+				return
+			}
+			if done {
+				refuseRefundAlreadyRecorded(w, r, detail.ID, refundAttemptID)
+				return
+			}
+		}
+
 		// loadRefundGuardState/EnsureStockLocation extracted (ut-docs#1217)
 		// so POST /api/refund/preview below can compute from IDENTICAL
 		// guard state without duplicating these repo reads -- no behavior
@@ -943,8 +995,14 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		var originalPayments []map[string]any
 		var legRefunds []data.RefundLegRefund
 		if len(legs) < 2 {
-			// 0 or 1 legs: no choice to make, refund_leg is ignored.
+			// 0 or 1 legs: no choice to make, refund_leg is ignored. ut-docs#7591:
+			// the one leg can only take back what it has left.
 			for _, l := range legs {
+				if refundTotal.Minor() > l.Remaining {
+					common.LogAndLocalizedError(w, r, http.StatusConflict, "refund.error.payment_exhausted", "refund",
+						fmt.Errorf("refund %d exceeds what is left on payment %s (%d)", refundTotal.Minor(), l.PaymentID, l.Remaining))
+					return
+				}
 				originalPayments = append(originalPayments, refundLegEntry(l))
 			}
 		} else {
@@ -995,71 +1053,6 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 				}
 			}
 		}
-
-		// The bound manager approval (ut-docs#7134). Everything that can
-		// refuse the refund has run, nothing state-changing has. PIN checked
-		// under refundSaleLocks on purpose: the binding covers state only
-		// stable under the lock; the lock is already held across the provider
-		// call. A cashier without the permission gets the prompt (HTTP 200,
-		// also for a lockout, so htmx swaps it); the retry is only honoured
-		// if every bound value is unchanged.
-		actorID := getSessionUserID(r)
-		blockedActorID := ""
-		if !authOff {
-			locale := httpx.ResolveLocale(w, r)
-			hidden := refundApprovalFields(detail, method, r.Form)
-			// The summary names the method as the screen does (UX M1); the
-			// hidden field and the binding keep the raw id.
-			methodName := legMethodLabels(r.Context(), d, locale)[method]
-			if methodName == "" {
-				methodName = receiptMethodLabel(locale, method)
-			}
-			elev, tok := checkOrElevateBound(d, r, approvalBinding("/api/refund", actorID,
-				[]string{"refund"}, hidden, refundApprovalExtras(detail, guard, refundTotal, legs, legRefunds)...), "refund")
-			switch elev.Outcome {
-			case needsElevation:
-				hidden = append(hidden, elevationHiddenField{Name: "approval", Value: tok})
-				w.Header().Set("HX-Retarget", "#refund-msg")
-				w.Header().Set("HX-Reswap", "innerHTML")
-				renderElevationPrompt(w, r, "/api/refund", "#refund-msg",
-					fmt.Sprintf(httpx.T(locale, "elevation.summary.refund"),
-						httpx.FormatMoneyDisplay(refundTotal.Minor(), locale), detail.ReceiptNo, methodName),
-					hidden, elev)
-				return // deferred unlock releases the sale lock
-			case elevated:
-				actorID = elev.ApproverID
-				blockedActorID = elev.ActorID
-			}
-		}
-
-		if err := repo.EnsurePaymentMethod(r.Context(), method); err != nil {
-			// Same reasoning as EnsureStockLocation above: generic internal DB
-			// failure on the refund path, so the refund-flow key, not
-			// pos_api.go's sale-worded pos.toast.tender_failed.
-			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.server", "refund", err)
-			return
-		}
-
-		// fiscal.sign.start (ADR-0077 Decision 1, ut-docs#1519): fires HERE,
-		// immediately before the payment.<key>.refund webhook below —
-		// mirroring completeTender's ordering (pos_api.go): after every
-		// earlier check capable of refusing the refund outright (quantity/
-		// discount/service-charge validation above), before the provider
-		// webhook. A later cannot-sign refusal (ADR-0146) leaves this start
-		// unfinished, the same accepted outcome as a provider decline.
-		// Firing any earlier (e.g. right after the ADR-0048 gate, before
-		// this request's own line/quantity/discount validation) would start
-		// a TSE-side transaction for a refund a plain input mistake was
-		// always going to refuse — review finding, ut-docs#1519. The real
-		// saleInput isn't built until after the webhook resolves (below), so
-		// this carries only what the point actually needs (sale_type,
-		// offline) plus whatever SaleID gets minted here, threaded into the
-		// real saleInput once it exists so the two dispatches share an id.
-		fiscalStartCarrier := &pos.SaleInput{
-			SaleType: "return",
-			Offline:  formFlagTruthy(r.Form.Get("offline")),
-		}
-		dispatchFiscalSignStart(r.Context(), d, fiscalStartCarrier)
 
 		// Payment-provider refund (payment-provider contract): if the refund
 		// method belongs to a payment plugin that hooks `payment.<key>.refund`,
@@ -1130,6 +1123,122 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			digest := sha256.Sum256(digestBytes)
 			requestID = fmt.Sprintf("%s:%x", refundAttemptID, digest[:8])
 		}
+		refundCtx := context.WithoutCancel(r.Context())
+		// ut-docs#7041 (ADR-0136 Decision 9.8): a provider refund is a journaled
+		// leg under refund:<original sale>:<method>:<request id>. A refund with no
+		// request id gets a minted one so it is still recorded.
+		legKey := data.RefundLegKey(detail.ID, method, cmp.Or(requestID, uuid.NewString()))
+		legRepo := data.NewPaymentLegJournalRepo(d.Db)
+		if cur, ok, lerr := legRepo.Latest(refundCtx, legKey); lerr != nil {
+			common.LogAndLocalizedError(w, r, http.StatusServiceUnavailable, "refund.error.journal_unavailable", "refund", lerr)
+			return
+		} else if ok && (cur.State == data.LegWarned || cur.State == data.LegResolved || cur.State == data.LegCaptured) {
+			// The provider already refunded this exact refund: never ask it again.
+			// captured too (review, ut-docs#7041): AskLeg would let a captured key
+			// through, so a re-submit while the first is still recording, or after
+			// its warned write failed, would re-send it (9.8: never re-sent).
+			key := "refund.error.refunded_not_recorded"
+			if cur.State != data.LegWarned {
+				key = "refund.error.already_sent" // still recording, or a manager already handled it
+			} else if cur.Reason == data.LegReasonRestart {
+				// ut-docs#7398: boot warned a leg it could not settle: the outcome is
+				// unknown, so never say the money was refunded.
+				key = "refund.error.restart_unconfirmed"
+			}
+			logMsg := "was already sent back by the provider"
+			if key == "refund.error.restart_unconfirmed" {
+				logMsg = "has an unknown outcome after a restart"
+			}
+			common.LogAndLocalizedError(w, r, http.StatusConflict, key, "refund",
+				fmt.Errorf("refund %s %s (journal %s): not asked again", legKey, logMsg, cur.State))
+			return
+		}
+		// ut-docs#7104 (ADR-0136 D9.8): while another refund of this sale is still
+		// open (asked, captured, unknown or warned under a different key), refuse
+		// this one: the customer may already have been paid back by the open one.
+		// Same key = the same refund being repeated, handled above. Runs under
+		// refundSaleLocks.lock(detail.ID) (held to the end of this handler), and a
+		// till process is the only writer, so check and AskLeg cannot interleave
+		// for one sale. Above any method branch: cash and hookless methods are
+		// refused too (they write no journal row, so only provider legs block).
+		// Placed before the fiscal start so no TSE transaction opens for it.
+		open, oerr := legRepo.OpenRefundLegs(refundCtx, detail.ID)
+		if oerr != nil {
+			common.LogAndLocalizedError(w, r, http.StatusServiceUnavailable, "refund.error.journal_unavailable", "refund", oerr)
+			return
+		}
+		for _, o := range open {
+			if o.RequestID != legKey {
+				common.LogAndLocalizedError(w, r, http.StatusConflict, "refund.error.other_refund_open", "refund",
+					fmt.Errorf("refund of sale %s refused: refund %s is still %s (ADR-0136 D9.8, ut-docs#7104)", detail.ID, o.RequestID, o.State))
+				return
+			}
+		}
+		// The bound manager approval (ut-docs#7134). Everything that can
+		// refuse the refund has run, nothing state-changing has. PIN checked
+		// under refundSaleLocks on purpose: the binding covers state only
+		// stable under the lock; the lock is already held across the provider
+		// call. A cashier without the permission gets the prompt (HTTP 200,
+		// also for a lockout, so htmx swaps it); the retry is only honoured
+		// if every bound value is unchanged.
+		actorID := getSessionUserID(r)
+		blockedActorID := ""
+		if !authOff {
+			locale := httpx.ResolveLocale(w, r)
+			hidden := refundApprovalFields(detail, method, r.Form)
+			// The summary names the method as the screen does (UX M1); the
+			// hidden field and the binding keep the raw id.
+			methodName := legMethodLabels(r.Context(), d, locale)[method]
+			if methodName == "" {
+				methodName = receiptMethodLabel(locale, method)
+			}
+			elev, tok := checkOrElevateBound(d, r, approvalBinding("/api/refund", actorID,
+				[]string{"refund"}, hidden, refundApprovalExtras(detail, guard, refundTotal, legs, legRefunds)...), "refund")
+			switch elev.Outcome {
+			case needsElevation:
+				hidden = append(hidden, elevationHiddenField{Name: "approval", Value: tok})
+				w.Header().Set("HX-Retarget", "#refund-msg")
+				w.Header().Set("HX-Reswap", "innerHTML")
+				renderElevationPrompt(w, r, "/api/refund", "#refund-msg",
+					fmt.Sprintf(httpx.T(locale, "elevation.summary.refund"),
+						httpx.FormatMoneyDisplay(refundTotal.Minor(), locale), detail.ReceiptNo, methodName),
+					hidden, elev)
+				return // deferred unlock releases the sale lock
+			case elevated:
+				actorID = elev.ApproverID
+				blockedActorID = elev.ActorID
+			}
+		}
+
+		if err := repo.EnsurePaymentMethod(r.Context(), method); err != nil {
+			// Same reasoning as EnsureStockLocation above: generic internal DB
+			// failure on the refund path, so the refund-flow key, not
+			// pos_api.go's sale-worded pos.toast.tender_failed.
+			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.server", "refund", err)
+			return
+		}
+
+		// fiscal.sign.start (ADR-0077 Decision 1, ut-docs#1519): fires HERE,
+		// immediately before the payment.<key>.refund webhook below —
+		// mirroring completeTender's ordering (pos_api.go): after every
+		// earlier check capable of refusing the refund outright (quantity/
+		// discount/service-charge validation above), before the provider
+		// webhook. A later cannot-sign refusal (ADR-0146) leaves this start
+		// unfinished, the same accepted outcome as a provider decline.
+		// Firing any earlier (e.g. right after the ADR-0048 gate, before
+		// this request's own line/quantity/discount validation) would start
+		// a TSE-side transaction for a refund a plain input mistake was
+		// always going to refuse — review finding, ut-docs#1519. The real
+		// saleInput isn't built until after the webhook resolves (below), so
+		// this carries only what the point actually needs (sale_type,
+		// offline) plus whatever SaleID gets minted here, threaded into the
+		// real saleInput once it exists so the two dispatches share an id.
+		fiscalStartCarrier := &pos.SaleInput{
+			SaleType: "return",
+			Offline:  formFlagTruthy(r.Form.Get("offline")),
+		}
+		dispatchFiscalSignStart(r.Context(), d, fiscalStartCarrier)
+
 		// refundDelivered (ADR-0146, ut-docs#3408): whether a
 		// payment.<key>.refund subscriber really ran, i.e. whether money has
 		// already moved electronically by the time fiscal.sign.ask answers
@@ -1148,28 +1257,6 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			// ADR-0198 Amendment 2026-11-23: an additional till never sends a
 			// card-tap refund; nothing is sent, nothing was refunded.
 			common.LogAndLocalizedError(w, r, http.StatusConflict, "tap.refund.main_only", "refund", errors.New("tap refund refused on an additional till"))
-			return
-		}
-		refundCtx := context.WithoutCancel(r.Context())
-		// ut-docs#7041 (ADR-0136 Decision 9.8): a provider refund is a journaled
-		// leg under refund:<original sale>:<method>:<request id>. A refund with no
-		// request id gets a minted one so it is still recorded.
-		legKey := data.RefundLegKey(detail.ID, method, cmp.Or(requestID, uuid.NewString()))
-		legRepo := data.NewPaymentLegJournalRepo(d.Db)
-		if cur, ok, lerr := legRepo.Latest(refundCtx, legKey); lerr != nil {
-			common.LogAndLocalizedError(w, r, http.StatusServiceUnavailable, "refund.error.journal_unavailable", "refund", lerr)
-			return
-		} else if ok && (cur.State == data.LegWarned || cur.State == data.LegResolved || cur.State == data.LegCaptured) {
-			// The provider already refunded this exact refund: never ask it again.
-			// captured too (review, ut-docs#7041): AskLeg would let a captured key
-			// through, so a re-submit while the first is still recording, or after
-			// its warned write failed, would re-send it (9.8: never re-sent).
-			key := "refund.error.refunded_not_recorded"
-			if cur.State != data.LegWarned {
-				key = "refund.error.already_sent" // still recording, or a manager already handled it
-			}
-			common.LogAndLocalizedError(w, r, http.StatusConflict, key, "refund",
-				fmt.Errorf("refund %s was already sent back by the provider (journal %s): not asked again", legKey, cur.State))
 			return
 		}
 		legEntry := legBase(legKey, method, refundTotal, detail.Currency, "")
@@ -1284,6 +1371,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			Lines:                  lines,
 			Payments:               refundPayments(method, refundTotal, detail.Currency),
 			OriginalSaleID:         detail.ID,
+			RefundAttemptID:        refundAttemptID,
 			Note:                   "refund of " + detail.ReceiptNo,
 			AllowNegativeInventory: true, // returns only add stock back
 			// ut-docs#1493: mirrors completeTender's (pos_api.go) own
@@ -1357,6 +1445,17 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.refunded_not_recorded", "refund", err)
 			return
 		}
+		if errors.Is(err, data.ErrRefundAttemptCommitted) {
+			// Last line of defence (the pre-check above makes it unreachable
+			// within one till process: it runs under the per-sale lock, so
+			// only a second process on the same DB could land here). The
+			// return tx rolled back, and no money moved (a hooked method took
+			// the refundDelivered path above). This branch runs AFTER the
+			// fiscal sign, so a signature can exist for a return that rolled
+			// back.
+			refuseRefundAlreadyRecorded(w, r, detail.ID, refundAttemptID)
+			return
+		}
 		if err != nil {
 			// Same underlying call pos_api.go's completeTender wraps --
 			// classifyTenderError already maps its failure modes (insufficient
@@ -1400,6 +1499,11 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// unsigned_override block above.
 		if signRes.Outcome.isFailure() || signRes.Outcome == fiscalSignSkippedOffline {
 			declareUnsignedFiscalSale(recordCtx, repo, saleID, actorID, signRes)
+			// A cannot-sign answer is a property of the refund's own data, not a
+			// connection fault: no outage banner, no Recover prompt.
+			if signRes.Outcome != fiscalSignCannotSign {
+				noteFiscalSigningFailed(recordCtx, d)
+			}
 		}
 		// ut-docs#585 (contract v1.1.0): an approved answer that carried the
 		// §6 KassenSichV evidence gets it persisted against the refund's own
@@ -1643,8 +1747,8 @@ type refundLeg struct {
 
 // refundLegsFor returns the sale's legs of method in payment order with what
 // each has left. GET and POST both use it so the screen never offers what the
-// POST refuses (ut-docs#6648). With <2 legs it does no reads and
-// Remaining = Amount (the single-leg path is unchanged).
+// POST refuses (ut-docs#6648). With no legs it does no reads; a single leg is
+// netted like several (ut-docs#7591), so its Remaining is what it has left.
 func refundLegsFor(ctx context.Context, repo *data.POSRepo, detail data.SaleDetail, method string) ([]refundLeg, error) {
 	var legs []refundLeg
 	for _, op := range detail.Payments {
@@ -1656,7 +1760,7 @@ func refundLegsFor(ctx context.Context, repo *data.POSRepo, detail data.SaleDeta
 			})
 		}
 	}
-	if len(legs) < 2 {
+	if len(legs) == 0 {
 		return legs, nil
 	}
 	recordedByLeg, lerr := repo.RefundedByLeg(ctx, detail.ID)
@@ -1781,3 +1885,29 @@ func refundDeclineKey(err error) string {
 // before the pre-ask recordCtx.Err() check, so a test can make the client
 // leave at exactly that instant.
 var refundBeforeFiscalSignHook func()
+
+// refundNoticeFromQuery returns the one notice the refund page may show after
+// a refused resubmit (ut-docs#7846); anything else is "" and never reflected.
+func refundNoticeFromQuery(r *http.Request) string {
+	if r.URL.Query().Get("notice") == "already_refunded" {
+		return "already_refunded"
+	}
+	return ""
+}
+
+// refundLinesForQuery narrows the starting quantities to one line when the
+// sale page's "Refund this line" button sent ?line=N: that line keeps its full
+// remaining quantity, every other line starts at 0. A missing or bad value
+// changes nothing (every line starts at its remaining quantity).
+func refundLinesForQuery(r *http.Request, lines []refundLineView) []refundLineView {
+	n, err := strconv.Atoi(r.URL.Query().Get("line"))
+	if err != nil || n < 0 || n >= len(lines) {
+		return lines
+	}
+	for i := range lines {
+		if i != n {
+			lines[i].Prefill = 0
+		}
+	}
+	return lines
+}

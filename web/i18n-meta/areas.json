@@ -24,6 +24,7 @@
         "age_check",
         "pfand",
         "open_orders",
+        "customers",
         "tile_sheet",
         "card_reader",
         "tap",
@@ -32,7 +33,9 @@
         "suggest",
         "filter",
         "ai",
-        "notices"
+        "notices",
+        "notifications",
+        "gallery"
       ]
     },
     "catalog": {
@@ -86,7 +89,8 @@
         "permissions",
         "auth",
         "elevation",
-        "shifts"
+        "shifts",
+        "staffroster"
       ]
     },
     "settings": {
@@ -131,6 +135,7 @@
         "tour",
         "demo",
         "shop_name_notice",
+        "shop_details_notice",
         "name_shop"
       ]
     },

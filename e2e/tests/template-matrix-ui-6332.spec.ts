@@ -66,6 +66,7 @@ for (const lang of LANGS) {
       await expect(gb.or(showAll).first()).toBeVisible();
       if (!(await gb.isVisible())) await showAll.click();
       await gb.click();
+      await country.locator('input[name=city]').fill('Leeds'); // ut-docs#7717: required town or city
       await country.locator('[data-next]').click();
       await page.locator('input[name=store_name]').fill('Template Test Shop');
       await page.locator('input[name=till_name]').fill('Front till');
@@ -178,6 +179,28 @@ for (const lang of LANGS) {
         await expect(banner.locator('.btn').nth(1), 'Tab goes Undo -> Dismiss').toBeFocused();
       }
       await page.screenshot({ path: test.info().outputPath(`undo-banner-${lang}-360.png`) });
+      assertClean();
+    });
+
+    // ut-docs#7211 A: Dismiss on the settings hub (the Shop type card is in
+    // the hidden shell there) leaves focus on the page h1; the card still got
+    // the Undo, so opening it (no reload) shows it with the card note.
+    test('dismiss: focus lands on the h1 and Undo is on the Shop type card in place', async ({ page, request }) => {
+      const assertClean = watchConsole(page);
+      await setType(request, 'other');
+      await setType(request, 'hospitality');
+      await page.goto(`/settings?lang=${lang}`);
+      const before = page.url();
+      await page.locator('[data-testid="shop-type-undo"] .btn').nth(1).click();
+      await expect(page.locator('#shop-type-undo'), 'the strip is gone').toHaveCount(0);
+      await expect(page.locator('h1').first(), 'focus falls back to the h1, not body').toBeFocused();
+      await expect(page.locator('#shop-type-undo-msg'), 'one undo message slot').toHaveCount(1);
+      await page.locator('.settings-cat-tile[data-cat="shop"]').click();
+      await page.locator('a.settings-tree-link[data-section="settings-shop-type"]').click();
+      const undo = page.locator('#shop-type-undo-btn');
+      await expect(undo, 'Undo is on the card, no reload').toBeVisible();
+      await expect(page.locator('[data-testid="shop-type-undo-note"]'), 'card note text').not.toBeEmpty();
+      expect(page.url().split('#')[0], 'no navigation').toBe(before.split('#')[0]);
       assertClean();
     });
   });

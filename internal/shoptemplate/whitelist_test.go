@@ -3,7 +3,7 @@ package shoptemplate
 import "testing"
 
 func TestSeedWhitelistIsClosed(t *testing.T) {
-	for _, k := range []string{"sale.order_type_prompt", "sale.display_no_scheme", "sale.browsing_mode", "theme"} {
+	for _, k := range []string{"sale.order_type_prompt", "sale.display_no_scheme", "sale.browsing_mode", "pos.allow_negative_inventory", "theme"} {
 		if !IsSeedable(k) {
 			t.Errorf("IsSeedable(%q) = false, want true", k)
 		}
@@ -40,6 +40,9 @@ func TestSeedValueValidation(t *testing.T) {
 	}
 	if !SeedValueValid("sale.browsing_mode", "strip_overflow") || SeedValueValid("sale.browsing_mode", "off") {
 		t.Error("browsing_mode accepts strip_overflow, not off")
+	}
+	if !SeedValueValid("pos.allow_negative_inventory", "true") || SeedValueValid("pos.allow_negative_inventory", "on") || SeedValueValid("pos.allow_negative_inventory", "false") {
+		t.Error("allow_negative_inventory seeds only the spelling \"true\" (both parsers accept it, #4287)")
 	}
 	if !SeedValueValid("theme", "classic") || SeedValueValid("theme", "") {
 		t.Error("theme accepts any non-empty name, never empty")

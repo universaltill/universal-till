@@ -1316,7 +1316,7 @@ function utPausableDismiss(toast, ms) {
 // is count-aware while something is unread.
 document.addEventListener('htmx:beforeRequest', function (evt) {
   var el = evt.detail && evt.detail.elt;
-  if (!el || el.id !== 'notices-toast') return;
+  if (!el || (el.id !== 'notices-toast' && el.id !== 'notifications-toast')) return; // ADR-0193: both mount ids until the legacy slice is deleted
   var po = document.getElementById('payment-overlay');
   if (po && po.open) evt.preventDefault();
 });
@@ -1324,7 +1324,7 @@ document.addEventListener('close', function (evt) {
   if (evt.target && evt.target.id === 'payment-overlay' && window.htmx) htmx.trigger(document.body, 'notices-check');
 }, true);
 function utNoticesBurgerLabel() {
-  var badge = document.getElementById('notices-burger-badge');
+  var badge = document.getElementById('notifications-burger-badge') || document.getElementById('notices-burger-badge');
   var btn = document.querySelector('.nav-drawer-toggle');
   if (!badge || !btn) return;
   if (!btn.dataset.labelOpenBase) btn.dataset.labelOpenBase = btn.getAttribute('data-label-open') || '';
@@ -1334,11 +1334,66 @@ function utNoticesBurgerLabel() {
 }
 document.addEventListener('htmx:oobAfterSwap', function (evt) {
   var t = evt.detail && evt.detail.target;
-  if (t && t.id === 'notices-burger-badge') utNoticesBurgerLabel();
+  if (t && (t.id === 'notices-burger-badge' || t.id === 'notifications-burger-badge')) utNoticesBurgerLabel();
 });
 document.addEventListener('htmx:afterSwap', function (evt) {
   var t = evt.detail && evt.detail.target;
-  if (t && t.id === 'notices-bell') utNoticesBurgerLabel();
+  if (t && (t.id === 'notices-bell' || t.id === 'notifications-bell')) utNoticesBurgerLabel();
+});
+
+// ADR-0193 (ut-docs#6385) notification centre glue. (1) The bell sends the
+// change token its last answer carried (data-g) so an unchanged store answers
+// 204 and htmx swaps nothing. (2) A refused dismiss (409: pinned or critical)
+// answers the unchanged row, which htmx would otherwise drop as an error.
+// (3) The undo bar collapses after data-undo-ms, paused while it has focus or
+// a pointer is down on it. (4) Focus never falls to <body> after Dismiss, Undo
+// or Mark all read.
+document.addEventListener('htmx:configRequest', function (evt) {
+  var el = evt.detail && evt.detail.elt;
+  if (!el || el.id !== 'notifications-bell') return;
+  var g = el.querySelector('[data-g]');
+  if (g && g.getAttribute('data-g')) evt.detail.parameters.g = g.getAttribute('data-g');
+});
+document.addEventListener('htmx:beforeSwap', function (evt) {
+  var d = evt.detail || {};
+  if (d.xhr && d.xhr.status === 409 && d.requestConfig && String(d.requestConfig.path || '').indexOf('/notifications/') === 0) {
+    d.shouldSwap = true;
+    d.isError = false;
+  }
+});
+function utNotifArmUndo(bar) {
+  if (bar.dataset.armed) return;
+  bar.dataset.armed = '1';
+  var li = bar.closest('li') || bar;
+  var ms = parseInt(bar.getAttribute('data-undo-ms'), 10) || 8000;
+  var timer = null, held = false;
+  function run() { if (timer) clearTimeout(timer); timer = setTimeout(function () { if (!held) li.classList.add('is-collapsing'); }, ms); }
+  function hold() { held = true; if (timer) { clearTimeout(timer); timer = null; } }
+  function release() { held = false; run(); }
+  // Hold only for keyboard focus: after a tap app.js moves focus to Undo
+  // programmatically (not :focus-visible), which must not freeze the timer.
+  li.addEventListener('focusin', function (e) {
+    var kb = true;
+    try { kb = e.target.matches(':focus-visible'); } catch (err) { kb = true; }
+    if (kb) hold();
+  });
+  li.addEventListener('pointerdown', hold);
+  li.addEventListener('focusout', release);
+  li.addEventListener('pointerup', release);
+  li.addEventListener('pointercancel', release);
+  run();
+}
+document.addEventListener('htmx:afterSettle', function (evt) {
+  var cfg = (evt.detail && evt.detail.requestConfig) || {};
+  var path = String(cfg.path || '');
+  if (path.indexOf('/notifications/') !== 0) return;
+  document.querySelectorAll('[data-undo-ms]').forEach(utNotifArmUndo);
+  if (document.activeElement && document.activeElement !== document.body) return;
+  var f = null;
+  if (/\/dismiss(\?|$)/.test(path)) f = document.querySelector('.notif-undo [data-testid="notification-undo-btn"]');
+  else if (/\/undo(\?|$)/.test(path)) f = document.querySelector('.notif-row [data-testid="notification-dismiss"]');
+  else if (path.indexOf('/notifications/read-all') === 0) f = document.getElementById('notif-readall') || document.getElementById('notif-tab-inbox');
+  if (f) f.focus();
 });
 
 // ut-docs#6653 slice 3: after a Retry / Resolve answer replaces the "Payments
@@ -1351,6 +1406,15 @@ document.addEventListener('htmx:afterSwap', function (evt) {
   if (!t || t.id !== 'pay-attention') return;
   var msg = t.querySelector('#pay-attention-msg[data-focus-after-action]');
   if (msg && msg.textContent.trim() !== '') msg.focus();
+});
+
+// ut-docs#126 (L3): after "Allow card taps" replaces the Tap to Pay card, the pressed button is gone;
+// move focus to the new title. Only the grant answer carries the marker, so the 2 s poll never takes focus.
+document.addEventListener('htmx:afterSwap', function () {
+  var h = document.querySelector('#tap-settings-title[data-focus-after-action]');
+  if (!h) return;
+  h.removeAttribute('data-focus-after-action');
+  h.focus();
 });
 
 // ADR-0098: app.js loads once per document (defer) -- the readyState guard
@@ -1711,6 +1775,22 @@ document.addEventListener('ut-basket-resync', function(){
 var utBasketGen = 0, utResyncGen = -1;
 function utIsResync(d) {
   return !!(d && d.requestConfig && d.requestConfig.headers && d.requestConfig.headers['X-UT-Resync']);
+}
+// ut-docs#5961/#7398: an element marked data-own-error shows its own failure
+// notice, so the global banner stays quiet. A form[data-own-error] also owns
+// any request to its own hx-post path sent from elsewhere on the page: the
+// manager-PIN dialog re-posts the approved action from its own form.
+function utOwnsError(d) {
+  if (!d) return false;
+  if (d.elt && d.elt.closest && d.elt.closest('[data-own-error]')) return true;
+  var path = String((d.requestConfig && d.requestConfig.path) ||
+    (d.pathInfo && (d.pathInfo.finalRequestPath || d.pathInfo.requestPath)) || '').split('?')[0];
+  if (!path) return false;
+  var forms = document.querySelectorAll('form[data-own-error][hx-post]');
+  for (var i = 0; i < forms.length; i++) {
+    if (forms[i].getAttribute('hx-post') === path) return true;
+  }
+  return false;
 }
 // Returns htmx.ajax's promise (null when there is no #basket), so a caller can
 // act once the fresh basket has settled (ut-docs#5417's hint carry-over).
@@ -2157,7 +2237,7 @@ document.addEventListener('click', function(e){
     if (utIsResync(ev.detail)) return; // #5458: background re-sync fails quietly
     // ut-docs#5961: an element marked data-own-error shows its own inline
     // failure notice (plugin settings Test connection); no global banner too.
-    if (ev.detail && ev.detail.elt && ev.detail.elt.closest && ev.detail.elt.closest('[data-own-error]')) return;
+    if (utOwnsError(ev.detail)) return;
     // ut-docs#6919: a basket edit refused while a payment runs answers 409
     // with the tender-in-flight trigger, which shows the basket's own
     // "Payment in progress" notice; no generic server-error banner on top.
@@ -2221,6 +2301,7 @@ document.addEventListener('click', function(e){
                             '/api/pos/tender', '/api/refund', '/api/self-order/checkout',
                             '/api/sync/join', '/api/setup/join',
                             '/api/pay/legs/resolve',
+                            '/api/fiscal/device/export',
                             '/manager/pay/tap/resolve',
                             '/pay/tap/check',
                             '/api/pay/attempts/attention/resolve'];
@@ -2257,7 +2338,7 @@ document.addEventListener('click', function(e){
     if (utIsPromptElt(el) || utIsTimedRequest(d, el)) d.timeout = window.utRequestTimeoutMs();
   });
   document.body.addEventListener('htmx:sendError', function(ev){
-    if (ev.detail && ev.detail.elt && ev.detail.elt.closest && ev.detail.elt.closest('[data-own-error]')) return; // ut-docs#5961
+    if (utOwnsError(ev.detail)) return; // ut-docs#5961
     if (utIsResync(ev.detail)) return; // #5458: background re-sync fails quietly
     var sd = ev.detail || {};
     var spath = (sd.pathInfo && (sd.pathInfo.finalRequestPath || sd.pathInfo.requestPath)) || '';
@@ -2271,7 +2352,7 @@ document.addEventListener('click', function(e){
   // repeat (network text); anything else may have applied (sticky timeout text,
   // ut-docs#5463: the till was slow, the link was fine).
   document.body.addEventListener('htmx:timeout', function(ev){
-    if (ev.detail && ev.detail.elt && ev.detail.elt.closest && ev.detail.elt.closest('[data-own-error]')) return; // ut-docs#5961
+    if (utOwnsError(ev.detail)) return; // ut-docs#5961
     var d = ev.detail || {};
     var rc = d.requestConfig || {};
     var verb = String(rc.verb || '').toLowerCase();
@@ -4199,6 +4280,11 @@ window.utTabBarFade = function (el) {
       UT.trackZoom(anim);
     } catch (e) { el.utZoomAnim = null; el.style.transformOrigin = ''; /* motion only -- the pane is already in place */ }
   }
+  // ut-docs#7449: the Settings tree and category tiles (settings.html) grow
+  // their pane with this same function while display.effects_zoom_extended
+  // is on -- one implementation, never a second.
+  window.UT = window.UT || {};
+  UT.zoomPane = function (el) { if (el && !motionOff()) zoomPane(el); };
 })();
 
 // ut-docs#2282: WHEN/WHERE the sale screen asks the cashier dine-in or

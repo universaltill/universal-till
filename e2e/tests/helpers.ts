@@ -125,9 +125,37 @@ export function expectStacked(fields: FieldGeometry[], where: string) {
 // a blanket exemption — every other console error still fails it.
 export function watchConsole(page: Page, extraExempt?: RegExp): () => void {
   const errors: string[] = [];
+  // An XHR (the status bar's 5 s polls) still in flight when the page
+  // navigates is aborted by the browser; WebKit reports that as a failed
+  // XHR and htmx logs its own afterRequest/sendError lines. That is the old
+  // page being torn down, not a page bug, and which spec hits it depends
+  // only on timing against the poll tick. Ignore exactly those three
+  // messages for a short window after a document navigation starts.
+  let lastNavAt = 0;
+  page.on('request', (r) => {
+    if (r.isNavigationRequest() && r.frame() === page.mainFrame()) lastNavAt = Date.now();
+  });
+  const htmxAbort = /^(htmx:afterRequest|htmx:sendError)$/;
+  // The browser's abort line is only ignored for a same-origin URL: a real
+  // cross-origin CORS failure also says "access control checks" and must fail.
+  const xhrAbort = /^XMLHttpRequest cannot load (\S+?):? ?(\/\/)?(\S*) due to access control checks\.$/;
+  const isNavAbort = (text: string): boolean => {
+    if (htmxAbort.test(text)) return true;
+    const m = xhrAbort.exec(text);
+    if (!m) return false;
+    // WebKit has been seen to print "http: /127.0.0.1:9092/..." (slashes
+    // mangled); normalise to scheme://host before comparing origins.
+    const url = text.replace(/^XMLHttpRequest cannot load /, '').replace(/ due to access control checks\.$/, '').replace(/^(https?:) ?\/+/, '$1//');
+    try {
+      return new URL(url).origin === new URL(page.url()).origin;
+    } catch {
+      return false;
+    }
+  };
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => {
     if (m.type() !== 'error') return;
+    if (Date.now() - lastNavAt < 3000 && isNavAbort(m.text())) return;
     if (/^Failed to load resource:.*404/.test(m.text())) return;
     if (extraExempt && extraExempt.test(m.text())) return;
     errors.push(m.text());
@@ -315,7 +343,7 @@ export async function ensureRegisteredAutomatically(page: Page) {
   // A till registers only once its setup is finished (ADR-0200 guard), so the
   // helper finishes the wizard through the same POST the Finish button sends.
   const setup = await page.request.post('/api/setup', {
-    form: { store_name: 'E2E Test Shop', till_name: 'Till 1', country: 'GB', pin: '482913', pin_confirm: '482913' },
+    form: { store_name: 'E2E Test Shop', till_name: 'Till 1', country: 'GB', city: 'Leeds', pin: '482913', pin_confirm: '482913' },
     maxRedirects: 0,
   });
   expect([200, 204, 302, 303], `finish setup (status ${setup.status()})`).toContain(setup.status());
@@ -336,7 +364,7 @@ export async function ensureRegisteredAutomatically(page: Page) {
 // harmless.
 export async function ensureManagerPin(page: Page) {
   const setup = await page.request.post('/api/setup', {
-    form: { store_name: 'E2E Test Shop', till_name: 'Till 1', country: 'GB', pin: ADMIN_PIN, pin_confirm: ADMIN_PIN },
+    form: { store_name: 'E2E Test Shop', till_name: 'Till 1', country: 'GB', city: 'Leeds', pin: ADMIN_PIN, pin_confirm: ADMIN_PIN },
     maxRedirects: 0,
   });
   expect([200, 204, 302, 303, 409], `set the manager PIN (status ${setup.status()})`).toContain(setup.status());
@@ -384,6 +412,7 @@ export async function ensureOperator(page: Page) {
     const showAllBtn = step(2).locator('button', { hasText: 'Show all countries' });
     if (await showAllBtn.isVisible()) await showAllBtn.click();
     await step(2).locator('button.picker-tile[value="GB"]').click();
+    await step(2).locator('input[name=city]').fill('Leeds'); // ut-docs#7717: required town or city
     await step(2).locator('.setup-nav button', { hasText: 'Next' }).click(); // country
     await page.locator('input[name=store_name]').fill('Demo Shop');
     await page.locator('input[name=till_name]').fill('Front till'); // required, no default (ut-docs#4146)
@@ -398,6 +427,7 @@ export async function ensureOperator(page: Page) {
     await step(6).locator('input[name=pin]').fill(ADMIN_PIN);
     await step(6).locator('input[name=pin_confirm]').fill(ADMIN_PIN);
     await step(6).locator('.setup-nav button', { hasText: 'Next' }).click(); // PIN
+    await step(9).locator('.setup-nav button', { hasText: 'Skip for now' }).click(); // ut-docs#7720: optional shop details
     await Promise.all([
       page.waitForURL((u) => !u.pathname.includes('/setup')),
       step(7).locator('button[type=submit]', { hasText: 'Start selling' }).click(),
@@ -451,16 +481,32 @@ export async function markTourDone(page: Page) {
 export async function deactivateAllTables(page: Page) {
   await ensureOperator(page); // fresh Playwright context per test -> log in each time
   await page.goto('/tables');
-  const buttons = page.locator('form[action$="/active"] button', { hasText: 'Deactivate' });
-  let before = await buttons.count();
+  // ut-docs#7496: the Deactivate control moved into the table's record
+  // dialog (behind a confirm), so a row's active state is read off its
+  // data-field-active and the deactivation is a plain non-htmx form POST made
+  // from the page: same 303 navigation (and the same page.route interception
+  // point) as the per-row form it replaces.
+  const active = page.locator('tr.table-row[data-field-active="1"]');
+  let before = await active.count();
   while (before > 0) {
-    // Same-URL 303: wait for the new document, not the old one (ut-docs#4440).
-    await clickThenReload(page, () => buttons.first().click());
+    const id = await active.first().getAttribute('data-id');
+    await clickThenReload(page, () =>
+      page.evaluate((tableId) => {
+        const f = document.createElement('form');
+        f.method = 'post';
+        f.action = '/api/tables/' + encodeURIComponent(tableId as string) + '/active';
+        const i = document.createElement('input');
+        i.type = 'hidden'; i.name = 'active'; i.value = '0';
+        f.appendChild(i);
+        document.body.appendChild(f);
+        f.submit();
+      }, id),
+    );
     const url = new URL(page.url());
     if (url.pathname !== '/tables') {
       throw new Error(`deactivateAllTables: Deactivate landed on ${url.pathname}, not /tables`);
     }
-    const after = await buttons.count();
+    const after = await active.count();
     if (after >= before) {
       const err = url.searchParams.get('err') ?? '(no ?err= in the URL)';
       throw new Error(`deactivateAllTables: Deactivate made no progress (${after} still active): ${err}`);
@@ -492,16 +538,14 @@ export async function clearAllHeldSales(page: Page) {
   await drainParkedOrders(page.request);
 }
 
-// The bottom-of-page card form — the pre-#1025 add path. Scoped to it
-// specifically: since ut-docs#1025 the tap-to-add dialog is a second
-// form[action="/api/tables"], so the bare selector would be a strict-mode
-// violation.
+// ut-docs#7496: the single create path is the record dialog (#table-dialog),
+// opened by the list header's + (#tables-new); its Save answers HX-Redirect,
+// a real navigation back to /tables. Expects /tables to be loaded.
 export async function createTable(page: Page, label: string) {
-  await page.locator('.users-form form[action="/api/tables"] input[name="label"]').fill(label);
-  // Same-URL 303: wait for the new document, not the old one (ut-docs#4440).
-  await clickThenReload(page, () =>
-    page.locator('.users-form form[action="/api/tables"] button[type=submit]').click(),
-  );
+  await page.locator('#tables-new').click();
+  await expect(page.locator('#table-dialog')).toHaveAttribute('open', '');
+  await page.locator('#table-form input[name="label"]').fill(label);
+  await clickThenReload(page, () => page.locator('#table-dialog .record-dialog-save').click());
 }
 
 // ut-docs#1901: the catalog add/edit-item form moved from an always-visible
@@ -831,20 +875,6 @@ export const DIALOGS: Dlg[] = [
     },
   },
   {
-    id: 'table-add-modal',
-    field: '#table-add-label',
-    open: async (page) => {
-      await deactivateAllTables(page);
-      await createTable(page, 'E2E 5309');
-      await page.goto('/tables');
-      await page.locator('#tables-edit-toggle').click();
-      const bg = page.locator('.floorplan-bg');
-      const box = await bg.boundingBox();
-      await bg.click({ position: { x: box!.width * 0.15, y: box!.height * 0.2 } });
-      await expect(page.locator('#table-add-modal')).toHaveAttribute('open', '');
-    },
-  },
-  {
     // The auth-off till never raises a real elevation prompt (that needs the
     // auth project, see pin-dialog-above-osk-5304.spec.ts), so mount a copy of
     // the elevation_prompt.html dialog body (same classes/fields/actions) into
@@ -975,4 +1005,15 @@ export async function answerPinPanel(scope: Locator | Page, pin: string = ADMIN_
   await expect(panel).toBeVisible();
   await panel.locator('input[name="override_pin"]').fill(pin);
   await panel.locator('[data-pin-confirm]').click();
+}
+
+// ut-docs#7495: the Users screen no longer renders per-row PIN forms (they
+// moved into the record dialog), so a spec that needs a user's id reads the
+// server-rendered data-id off the user's row. Expects /users to be loaded.
+export async function userIdByUsername(page: Page, username: string): Promise<string> {
+  const row = page.locator('#users-table tr.user-row', { hasText: username });
+  await expect(row, `row for ${username} on /users`).toHaveCount(1);
+  const id = await row.getAttribute('data-id');
+  if (!id) throw new Error(`userIdByUsername: no data-id on the row for ${username}`);
+  return id;
 }

@@ -112,3 +112,39 @@ func (r *SettingsRepo) ClearCatalogConflictsIfLastAt(ctx context.Context, seenLa
 	invalidateCachedSetting(r.db, CatalogConflictLastAtKey)
 	return true, nil
 }
+
+// DismissCatalogNotice is the chip's dismiss for the handover and refused
+// notices (ut-docs#7444): in ONE transaction it writes dismissedKey = seen
+// only when the stored stamp at stampKey equals seen, the value the chip was
+// drawn with. A newer stamp, a blank seen or nothing stored writes nothing
+// and returns false, so a manager never hides a notice they did not see.
+func (r *SettingsRepo) DismissCatalogNotice(ctx context.Context, dismissedKey, stampKey, seen string) (bool, error) {
+	seen = strings.TrimSpace(seen)
+	if seen == "" {
+		return false, nil
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, settingsObs.wrapf("dismiss_catalog_notice", "begin", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var stored string
+	err = tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, stampKey).Scan(&stored)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, settingsObs.wrapf("dismiss_catalog_notice", "read stamp", err)
+	}
+	if strings.TrimSpace(stored) != seen {
+		return false, nil
+	}
+	if err := upsertSettingTx(ctx, tx, dismissedKey, seen); err != nil {
+		return false, settingsObs.wrapf("dismiss_catalog_notice", "write dismissed", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return false, settingsObs.wrapf("dismiss_catalog_notice", "commit", err)
+	}
+	invalidateCachedSetting(r.db, dismissedKey)
+	return true, nil
+}

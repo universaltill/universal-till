@@ -5,12 +5,14 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -236,9 +238,17 @@ func (c *Client) doRequestAs(ctx context.Context, method, path string, body io.R
 	})
 }
 
+// ErrForeignBundleOrigin: a bundle URL names an origin other than the
+// marketplace's. Plugin artifacts come only from our cloud (ut-docs#7798), so
+// a filtered network that allows the marketplace can always update plugins.
+var ErrForeignBundleOrigin = errors.New("bundle url is not on the marketplace origin")
+
 // ResolveURL turns a possibly-relative marketplace URL (e.g. the bundle_url
 // "/api/v1/downloads/artifact/...") into an absolute URL against the configured
-// endpoint origin. Absolute inputs are returned unchanged.
+// endpoint origin. An absolute input is returned unchanged only when its origin
+// (scheme, host, port) is the endpoint's; with a dev override active the
+// configured real endpoint is accepted too (requests fall back to it). Any
+// other origin is refused with ErrForeignBundleOrigin.
 func (c *Client) ResolveURL(ref string) (string, error) {
 	endpoint := c.endpoint()
 	base, err := url.Parse(endpoint)
@@ -249,7 +259,37 @@ func (c *Client) ResolveURL(ref string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("invalid bundle url %q: %w", ref, err)
 	}
-	return base.ResolveReference(r).String(), nil
+	resolved := base.ResolveReference(r)
+	if sameOrigin(resolved, base) {
+		return resolved.String(), nil
+	}
+	if c.devOverrideActive {
+		if real, err := url.Parse(c.cfg.EndpointURL); err == nil && sameOrigin(resolved, real) {
+			return resolved.String(), nil
+		}
+	}
+	return "", fmt.Errorf("%w: %s", ErrForeignBundleOrigin, resolved.Host)
+}
+
+// sameOrigin compares lower-cased scheme, hostname and effective port
+// (default 80/443).
+func sameOrigin(a, b *url.URL) bool {
+	return strings.EqualFold(a.Scheme, b.Scheme) &&
+		strings.EqualFold(a.Hostname(), b.Hostname()) &&
+		effectivePort(a) == effectivePort(b)
+}
+
+func effectivePort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https":
+		return "443"
+	case "http":
+		return "80"
+	}
+	return ""
 }
 
 func DeviceIDFromConfig(cfg *config.MarketplaceConfig) string {
@@ -330,10 +370,13 @@ type PluginSummary struct {
 	// ShopTypes are the ADR-0026 shop types the listing is built for (wire
 	// key `shopTypes` on the REST gateway, `shop_types` in snapshots;
 	// ut-docs#7246). Empty = it names none. A hint for suggestions only.
-	ShopTypes  []string `json:"shop_types,omitempty"`
-	ApprovedAt string   `json:"approved_at,omitempty"`
-	CreatedAt  string   `json:"created_at,omitempty"`
-	UpdatedAt  string   `json:"updated_at,omitempty"`
+	ShopTypes []string `json:"shop_types,omitempty"`
+	// TestOnly marks a listing built against a fake platform (ADR-0215
+	// amendment item 10). The till never lists it (dropTestOnly).
+	TestOnly   bool   `json:"test_only,omitempty"`
+	ApprovedAt string `json:"approved_at,omitempty"`
+	CreatedAt  string `json:"created_at,omitempty"`
+	UpdatedAt  string `json:"updated_at,omitempty"`
 }
 
 // UnmarshalJSON maps the live catalog wire format onto PluginSummary. The
@@ -376,6 +419,8 @@ func (p *PluginSummary) UnmarshalJSON(data []byte) error {
 		Markets               []string `json:"markets"`
 		ShopTypesCamel        []string `json:"shopTypes"`
 		ShopTypes             []string `json:"shop_types"`
+		TestOnlyCamel         bool     `json:"testOnly"`
+		TestOnlySnake         bool     `json:"test_only"`
 		ApprovedAt            string   `json:"approved_at"`
 		CreatedAt             string   `json:"created_at"`
 		UpdatedAt             string   `json:"updated_at"`
@@ -418,6 +463,7 @@ func (p *PluginSummary) UnmarshalJSON(data []byte) error {
 	if len(p.ShopTypes) == 0 {
 		p.ShopTypes = w.ShopTypes
 	}
+	p.TestOnly = w.TestOnlyCamel || w.TestOnlySnake
 	p.ApprovedAt = w.ApprovedAt
 	p.CreatedAt = w.CreatedAt
 	p.UpdatedAt = w.UpdatedAt
@@ -614,6 +660,18 @@ func dropIncompatibleHost(plugins []PluginSummary, host string) []PluginSummary 
 	return kept
 }
 
+// dropTestOnly removes `test_only` listings: a release till never offers one
+// (ADR-0215 amendment item 10), whatever the cloud sent.
+func dropTestOnly(plugins []PluginSummary) []PluginSummary {
+	kept := plugins[:0]
+	for _, p := range plugins {
+		if !p.TestOnly {
+			kept = append(kept, p)
+		}
+	}
+	return kept
+}
+
 // hostVersion is the running till version sent as host_version; a var so
 // tests can pin it.
 var hostVersion = func() string { return buildinfo.Version }
@@ -694,6 +752,7 @@ func (c *Client) ListPlugins(ctx context.Context, req *ListPluginsRequest) (*Lis
 	// Defence in depth: an older cloud may ignore host_version, so drop
 	// listings that need a newer till here too.
 	result.Plugins = dropIncompatibleHost(result.Plugins, host)
+	result.Plugins = dropTestOnly(result.Plugins)
 
 	return &result, nil
 }
@@ -739,6 +798,31 @@ func errorDataReason(raw json.RawMessage) string {
 		r = r[:maxErrorReasonLen]
 	}
 	return r
+}
+
+// maxErrorEnvelopeBody bounds a non-2xx body read for its error code.
+const maxErrorEnvelopeBody = 4 << 10
+
+var errorCodeRe = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
+
+// ReadErrorCode reads at most 4 KiB of r and returns the cloud error
+// envelope's error.code, or "" for an empty, HTML, garbage or oversized body
+// or a code outside ^[a-z0-9_]{1,64}$ (so a hostile code never reaches a log).
+// It never returns or keeps the message or the body (ut-docs#7996).
+func ReadErrorCode(r io.Reader) string {
+	raw, err := io.ReadAll(io.LimitReader(r, maxErrorEnvelopeBody+1))
+	if err != nil || len(raw) > maxErrorEnvelopeBody {
+		return ""
+	}
+	var env struct {
+		Error *struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(raw, &env) != nil || env.Error == nil || !errorCodeRe.MatchString(env.Error.Code) {
+		return ""
+	}
+	return env.Error.Code
 }
 
 // APIError is a structured error decoded from a marketplace JSON envelope's

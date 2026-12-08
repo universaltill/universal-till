@@ -49,14 +49,16 @@
 <section id="tap-settings" class="card tap-settings" aria-labelledby="tap-settings-title" data-testid="tap-settings" data-state="{{ .State }}"
          {{ if eq .State "preparing" }}hx-get="/settings/tap-to-pay/status" hx-trigger="every 2s" hx-swap="outerHTML"{{ else if .Connect.Show }}hx-get="/settings/tap-to-pay/status?check=1" hx-trigger="focus from:window throttle:5s" hx-swap="outerHTML"{{ end }}>
   <div id="tap-status" role="status" aria-live="polite" aria-atomic="true" data-testid="tap-status">
-    <h2 id="tap-settings-title" tabindex="-1"><span aria-hidden="true">{{ .Icon }}</span> {{ T (printf "tap.settings.state.%s" .State) }}
+    <h2 id="tap-settings-title" tabindex="-1"{{ if .FocusTitle }} data-focus-after-action{{ end }}><span aria-hidden="true">{{ .Icon }}</span> {{ T (printf "tap.settings.state.%s" .State) }}
       <span class="tag{{ if eq .State "ready" }} ok{{ else if eq .State "needs_setup" }} warn{{ end }}">{{ T (printf "tap.settings.state.%s" .State) }}</span>
       {{ if .Test }}<span class="tag warn" data-testid="tap-test-mode">{{ T "tap.settings.mode.test" }}</span>{{ end }}
     </h2>
     <p id="tap-reason" data-testid="tap-reason">{{ T .ReasonKey }}</p>
     {{ if and .Additional (ne .State "unavailable") }}<p class="muted" data-testid="tap-additional-note">{{ T "tap.settings.note.additional" }}</p>{{ end }}
     {{ if eq .State "preparing" }}{{ if gt .Progress 0 }}<progress max="100" value="{{ .Progress }}"></progress>{{ else }}<progress></progress>{{ end }}{{ end }}
-    {{ with .Next }}<div class="tap-actions">{{ template "tap_settings_action" . }}</div>{{ end }}
+  </div>
+  {{ with .Next }}<div class="tap-actions" data-testid="tap-actions">{{ template "tap_settings_action" . }}</div>{{ end }}
+  <div id="tap-notices" role="status" aria-live="polite" data-testid="tap-notices">
     {{ if .AlreadyMsg }}<p data-testid="tap-already">{{ T "tap.settings.setup_already" }}</p>{{ end }}
     {{ if .DoneNotice }}<p data-testid="tap-setup-done">{{ T "tap.settings.setup_done" }}</p>{{ end }}
     {{ if .NoticeKey }}<div class="notice-block-warn" data-testid="tap-setup-failed"><p>{{ T .NoticeKey }}</p><p class="muted">{{ T .NoticeWhy }}</p>

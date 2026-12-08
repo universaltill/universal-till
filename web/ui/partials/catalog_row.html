@@ -31,6 +31,7 @@
     id="catalog-row-{{ .Item.ID }}"{{ if .OOB }} hx-swap-oob="true"{{ end }}
     data-id="{{ .Item.ID }}" data-name="{{ .Item.Name }}" data-sku="{{ .Item.SKU }}"
     data-updated-at="{{ .UpdatedAt }}"
+    data-tags="{{ .TagsJSON }}"
     data-description="{{ .Item.Description }}" data-unit="{{ .Item.Unit }}"
     data-weighed="{{ if .Item.IsWeighed }}1{{ else }}0{{ end }}"
     data-net-qty="{{ with .Item.NetQuantityValue }}{{ . }}{{ end }}"
@@ -46,26 +47,11 @@
     {{ if and .Item.Color (not .ImageURL) }}style="--tile-color: {{ .Item.Color }}"{{ end }}>{{ if .ImageURL }}<img class="thumb" src="{{ imgv .ImageURL }}" alt="" loading="lazy" data-fallback="hide">{{ end }}<span class="tile-name">{{ .Item.Name }}{{ if .Item.IsSampleData }} <span class="sample-badge">{{ T "catalog.sample_badge" }}</span>{{ end }}</span>{{ with .Barcodes }}<span class="muted" style="font-size:.75em">{{ T "catalog.barcodes" }}: {{ range $i, $b := . }}{{ if $i }}, {{ end }}{{ $b }}{{ end }}</span>{{ end }}{{ with .Variants }}<span class="muted" style="font-size:.75em">{{ T "catalog.variants" }}: {{ range $i, $v := . }}{{ if $i }}, {{ end }}{{ $v.Name }}{{ if $v.Barcode }} [{{ $v.Barcode }}]{{ end }}{{ end }}</span>{{ end }}<span class="tile-price">{{ money .Item.BasePrice }}</span></button>
 {{ end }}
 
-{{/* The "no items yet" placeholder card, shared by the grid's else-branch
-     and the OOB append fragment below. Spans every column (.catalog-empty,
-     app.css) so it reads as one message, not a lone grid cell the width of
-     a single card.
-
-     Review follow-up (ut-docs#1951): this key was a hand-translated
-     (model-invented) ar/fa/tr string, which violates this repo's
-     self-hosted-only translation rule (reference/translation.md — never
-     Claude's own inference, only the homelab NAS Ollama endpoint). That
-     endpoint is unreachable from this cloud sandbox (confirmed again
-     just now: connection timed out — the same wall PRs #982/#1010 hit).
-     Left as a plain, non-templated, English-only literal instead
-     (blocked:env) rather than ship a guessed translation or strand 3
-     locales in silent English. Do NOT write the real localization
-     helper call inside this comment as an example — guard-i18n.sh
-     regex-scans raw file text, comments included, and a literal call
-     here would itself fail CI. Whoever fixes this forward: add
-     catalog.empty (all locales, real NAS translation) and swap this
-     back to a real templated call. */}}
-{{ define "catalog_empty_row" }}<div id="catalog-empty-row" class="empty catalog-empty">No items yet — tap <strong>Add item</strong> to create one.</div>{{ end }}
+{{/* The empty-catalog placeholder card, shared by the grid's else-branch and
+     the OOB append fragment below. Spans every column (.catalog-empty,
+     app.css) so it reads as one message. Neutral wording for every shop type
+     (it names no "item", the add button is the icon-only "+"); ut-docs#7211. */}}
+{{ define "catalog_empty_row" }}<div id="catalog-empty-row" class="empty catalog-empty">{{ T "catalog.empty_state" }}</div>{{ end }}
 
 {{/* ut-docs#2119: the DISTINCT "search/category filter matched nothing"
      state — never shown at the same time as catalog_empty_row above (that
@@ -73,7 +59,7 @@
      ARE items, but the current filter hid every one of them). Hidden by
      default; filterRows() in catalog.html toggles it. Spans every column
      the same way catalog_empty_row does (.catalog-empty, app.css). */}}
-{{ define "catalog_no_matches_row" }}<div id="catalog-no-matches" class="empty catalog-empty" hidden>{{ T "filter.no_matches" }}</div>{{ end }}
+{{ define "catalog_no_matches_row" }}<div id="catalog-no-matches" class="empty catalog-empty" hidden>{{ T "filter.no_matches" }}{{/* ut-docs#7870: shown by filterRows() (catalog.html) only while a tag is chosen: says why the list is empty and offers the way out. */}}<span id="catalog-no-matches-tag" hidden> {{ T "catalog.tags.no_match" }} <button type="button" class="btn secondary" data-tag-filter-clear>{{ T "catalog.tags.filter_clear" }}</button></span></div>{{ end }}
 
 {{/* ------------------------------------------------------------------
      Out-of-band fragments. ut-docs#1951 simplification: the pre-card

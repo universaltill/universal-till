@@ -44,6 +44,11 @@ var saleOnlyRoutes = []saleOnlyRoute{
 	// ut-docs#4768: Online orders is a Reports-gated page (ADR-0169 §9).
 	{http.MethodGet, "/channel-orders", `channel-orders-intro`, []int{http.StatusOK}},
 	{http.MethodGet, "/channel-orders/some-order", "", []int{http.StatusNotFound}},
+	// ut-docs#7946: the Customers page holds customer PII; Data management gate.
+	{http.MethodGet, "/customers", `id="customers-intro"`, []int{http.StatusOK}},
+	{http.MethodGet, "/ui/customers/list", "", []int{http.StatusOK}},
+	{http.MethodGet, "/customers/nope", "", []int{http.StatusNotFound}},
+	{http.MethodPost, "/ui/customers/nope/notes", "", []int{http.StatusNotFound}},
 	{http.MethodPost, "/api/inventory/receipt", "", []int{http.StatusBadRequest}},
 	// ut-docs#5852: the till stock-take, same gate; a manager's empty
 	// request reaches validation (400).
@@ -66,6 +71,7 @@ func newSaleOnlyMux(t *testing.T) *http.ServeMux {
 	registerSettings(mux, dp)
 	registerReportsPage(mux, dp)
 	registerChannelOrdersPage(mux, dp)
+	registerCustomers(mux, dp)
 	registerInventoryPage(mux, dp)
 	registerInventoryAPI(mux, dp)
 	registerPluginsPage(mux, dp)

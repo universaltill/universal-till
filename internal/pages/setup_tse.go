@@ -299,6 +299,11 @@ func startTSEProvisioningForSetup(ctx context.Context, d *common.Deps, country s
 	if !strings.EqualFold(strings.TrimSpace(country), tseProvisionCountry) || !id.isComplete() {
 		return
 	}
+	// ADR-0226: with the flag on and the hardware provider chosen the
+	// reseller-provisioned flow stays idle. Flag off: today's behaviour.
+	if signingProviderSkipsFiskaly(ctx, d) {
+		return
+	}
 	st := &tseProvisioningState{Status: tseStatusPendingKickoff, Country: tseProvisionCountry, Identity: id}
 	if err := saveTSEProvisioningState(ctx, d, st); errors.Is(err, errTSENotMainTill) {
 		// The wizard runs before a till joins a main till, so this should
@@ -404,6 +409,9 @@ func tseProvisionRetryTick(ctx context.Context, d *common.Deps) {
 	// not POST its own kickoff for the store (ut-docs#2969, #3039).
 	if tseRequireMainTill(ctx, d) != nil {
 		return
+	}
+	if signingProviderSkipsFiskaly(ctx, d) {
+		return // ADR-0226: hardware provider chosen, no reseller kickoff retry
 	}
 	st, err := loadTSEProvisioningState(ctx, d)
 	if err != nil {

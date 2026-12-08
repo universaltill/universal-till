@@ -1,0 +1,66 @@
+{{ define "content" }}
+<div class="fiscal-hw">
+<div class="page-head">
+  <h1>{{ T "settings.fiscal_provider.title" }} {{ helpLink "hardware-tse" }}</h1>
+</div>
+<p class="muted">{{ T "settings.fiscal_provider.intro" }}</p>
+{{ if .msgKey }}<p class="login-ok">{{ T .msgKey }}</p>{{ end }}
+{{ range .blockers }}<p class="error" role="alert">
+  {{ if eq . "settings.fiscal_provider.blocked.open_shift" }}{{ T "settings.fiscal_provider.blocked.open_shift" }}
+  {{ else if eq . "settings.fiscal_provider.blocked.open_sale" }}{{ T "settings.fiscal_provider.blocked.open_sale" }}
+  {{ else if eq . "settings.fiscal_provider.blocked.open_transaction" }}{{ T "settings.fiscal_provider.blocked.open_transaction" }}
+  {{ else if eq . "settings.fiscal_provider.blocked.export_first" }}{{ T "settings.fiscal_provider.blocked.export_first" }}{{ end }}
+</p>{{ end }}
+{{ if .satellite }}<p class="muted">{{ T "settings.fiscal_provider.satellite_readonly" }}</p>{{ end }}
+<p class="muted">{{ T "settings.fiscal_provider.shadow_notice" }}</p>
+
+<div class="users-layout">
+  <div class="card">
+    <h3>{{ T "settings.fiscal_provider.none.name" }} {{ if eq .current "none" }}<span class="chip tone-info">{{ T "settings.fiscal_provider.current" }}</span>{{ end }}</h3>
+    <p class="muted">{{ T "settings.fiscal_provider.none.desc" }}</p>
+    {{ if and .canChange (ne .current "none") }}
+    <form method="post" action="/api/settings/fiscal-provider">
+      <input type="hidden" name="provider" value="none">
+      <label>{{ T "settings.fiscal_provider.confirm.pin" }} <input type="password" name="owner_pin" inputmode="numeric" autocomplete="off" required></label>
+      <button type="submit" class="btn secondary">{{ T "settings.fiscal_provider.confirm.submit" }}</button>
+    </form>
+    {{ end }}
+  </div>
+
+  <div class="card">
+    <h3>{{ T "settings.fiscal_provider.hardware.name" }} {{ if eq .current "hardware_tse" }}<span class="chip tone-ok">{{ T "settings.fiscal_provider.current" }}</span>{{ end }}</h3>
+    <p class="muted">{{ T "settings.fiscal_provider.hardware.desc" }}</p>
+    {{ if not .hardwareOK }}
+    <p class="muted">{{ T "settings.fiscal_provider.hardware.unavailable_build" }}</p>
+    {{ else if and .canChange (ne .current "hardware_tse") }}
+    <form method="post" action="/api/settings/fiscal-provider">
+      <input type="hidden" name="provider" value="hardware_tse">
+      <label>{{ T "settings.fiscal_provider.confirm.pin" }} <input type="password" name="owner_pin" inputmode="numeric" autocomplete="off" required></label>
+      <button type="submit" class="btn primary">{{ T "settings.fiscal_provider.choose" }}</button>
+    </form>
+    {{ end }}
+    {{ if eq .current "hardware_tse" }}<p><a class="btn secondary" href="/ui/fiscal/device">{{ T "fiscal.device.title" }}</a></p>{{ end }}
+  </div>
+
+  <div class="card">
+    <h3>{{ T "settings.fiscal_provider.fiskaly.name" }}</h3>
+    <p class="muted">{{ T "settings.fiscal_provider.not_available" }}</p>
+  </div>
+  <div class="card">
+    <h3>{{ T "settings.fiscal_provider.fiskaltrust.name" }} {{ if eq .current .cloudProvider }}<span class="chip tone-ok">{{ T "settings.fiscal_provider.current" }}</span>{{ end }}</h3>
+    {{ if not .cloudOK }}
+    <p class="muted">{{ T "settings.fiscal_provider.not_available" }}</p>
+    {{ else }}
+    {{ if and .canChange (ne .current .cloudProvider) }}
+    <form method="post" action="/api/settings/fiscal-provider">
+      <input type="hidden" name="provider" value="{{ .cloudProvider }}">
+      <label>{{ T "settings.fiscal_provider.confirm.pin" }} <input type="password" name="owner_pin" inputmode="numeric" autocomplete="off" required></label>
+      <button type="submit" class="btn primary">{{ T "settings.fiscal_provider.choose" }}</button>
+    </form>
+    {{ end }}
+    <p><a class="btn secondary" href="/ui/settings/fiscal-provider/connect">{{ T "settings.fiscal_connect.title" }}</a></p>
+    {{ end }}
+  </div>
+</div>
+</div>
+{{ end }}

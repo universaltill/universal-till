@@ -28,6 +28,7 @@ import (
 	"github.com/universaltill/universal-till/internal/lanaccess"
 	"github.com/universaltill/universal-till/internal/lantls"
 	"github.com/universaltill/universal-till/internal/logging"
+	"github.com/universaltill/universal-till/internal/notify"
 	"github.com/universaltill/universal-till/internal/offsitebackup"
 	"github.com/universaltill/universal-till/internal/paths"
 	"github.com/universaltill/universal-till/internal/plugins"
@@ -303,7 +304,7 @@ func Start(ctx context.Context, cfg *config.Config, handler http.Handler, catalo
 	// pair with a Mac/Windows main till, but lets only this machine in unless
 	// the shop allows other tills (internal/lanaccess). Gate first, so a
 	// refused peer never reaches the TLS handshake.
-	if os.Getenv("UT_LAN_GATE") == "1" {
+	if lanaccess.Gated() {
 		ln = lanaccess.Wrap(ln)
 	}
 	// Same port, TLS as well as plain HTTP (ADR-0114 §7, ut-docs#2736).
@@ -542,6 +543,13 @@ func runHousekeeping(s *housekeeping.Schedule, db *sql.DB, dbPath string, now ti
 	// whatever its role (ut-docs#3697 review M2): the replica push step
 	// only runs while sync.primary_url is set.
 	plugins.RecordsHousekeeping(context.Background(), db, now)
+	// ADR-0193 (ut-docs#6384): purge expired / long-read local notifications,
+	// whatever the notification centre flag says.
+	if db != nil {
+		if err := notify.NewService(data.NewNotificationRepo(db), nil).Housekeep(context.Background(), now); err != nil {
+			log.Printf("[Housekeeping] notifications: %v", err)
+		}
+	}
 	if probeErr != nil {
 		// Unknown free space: never cap or warn on a guess, and don't
 		// keep claiming a low disk nobody can measure any more.

@@ -121,11 +121,11 @@ func TestChangeEvents_StateHashIgnoresEvents(t *testing.T) {
 	base := map[string]any{"device_id": "d", "version": "1", "health": map[string]any{"db_mb": 1}}
 	withEvents := map[string]any{"device_id": "d", "version": "1", "health": map[string]any{"db_mb": 1},
 		"events": []map[string]any{{"id": "x", "kind": "version"}}}
-	a, err := stateHash([]map[string]any{base})
+	a, err := stateHash([]map[string]any{base}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, _ := stateHash([]map[string]any{withEvents})
+	b, _ := stateHash([]map[string]any{withEvents}, nil)
 	if a != b {
 		t.Fatal("events changed the state hash: a 304 would then never skip, or never see them")
 	}
@@ -242,7 +242,9 @@ func TestChangeEvents_LastCheckinRecordedOnAnswer(t *testing.T) {
 // Switching off "Send usage facts" halts the start-up refresh of an unpaid till (ADR-0200).
 func TestStoppedTillMakesNoStartupCheckin(t *testing.T) {
 	cloud, srv, db, _ := startupFixture(t, 0)
-	_ = data.NewSettingsRepo(db).Set(context.Background(), enroll.KeyStopped, "true")
+	_ = data.NewSettingsRepo(db).SetMany(context.Background(), map[string]string{
+		enroll.KeyStopped: "true", enroll.KeyLastStopAck: "acked:", // acknowledged by the cloud (ut-docs#7740)
+	})
 	armStartup()
 	contacted, err := tick(context.Background(), testCfg(srv.URL), db, Hooks{})
 	if contacted || err != nil {

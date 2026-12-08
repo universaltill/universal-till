@@ -351,7 +351,9 @@ func (m *Manager) UninstallRetained(id string, keepYears int, reasonKey string) 
 	}
 	mk := removedMarker{PluginID: id, RemovedAt: now, PurgeAfter: now.AddDate(0, 0, SoftDeleteDays), KeepYears: keepYears, ReasonKey: reasonKey}
 	if keepYears > 0 {
-		mk.RetainUntil = now.AddDate(keepYears, 0, 0)
+		// Statutory periods run to the end of the year of the record, so hold
+		// to 31 Dec of (uninstall year + keepYears): free from 1 Jan after it (UTC).
+		mk.RetainUntil = time.Date(now.Year()+keepYears+1, time.January, 1, 0, 0, 0, 0, time.UTC)
 	}
 	b, _ := json.Marshal(mk)
 	if err := os.WriteFile(filepath.Join(src, markerName), b, 0o600); err != nil {
@@ -542,3 +544,21 @@ func (m *Manager) Prune() ([]string, error) {
 }
 
 var removedSuffixed = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*-[0-9]{8}\.[0-9]+$`)
+
+// HasData reports whether plugin id has a live data directory (it has stored
+// something and has not been uninstalled). A missing directory is false, not an
+// error; the id is validated like every other join.
+func (m *Manager) HasData(id string) (bool, error) {
+	if err := validID(id); err != nil {
+		return false, err
+	}
+	dir, err := m.safeDir(id, false)
+	if err != nil {
+		return false, err
+	}
+	ok, err := realDir(dir)
+	if err != nil {
+		return false, err
+	}
+	return ok, nil
+}

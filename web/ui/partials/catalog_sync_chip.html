@@ -9,7 +9,31 @@
      chip: link + ✕. Own classes — never .sb-subscription (e2e selectors).
      No role="alert": the 60 s poll must not be re-announced. The link only
      opens help; only ✕ (POST, no confirm, no modal) clears the count, and only
-     if no newer conflict arrived since this chip was drawn (hx-vals last_at). */}}
+     if no newer conflict arrived since this chip was drawn (hx-vals last_at). 
+     ut-docs#7444 adds the catalog's adoption/handover pill IN FRONT of it
+     (state: adopting | waiting | handover | refused, one at most; see
+     catalog_sync_chip.go for when each shows): words first, a static glyph
+     (aria-hidden, no spinner, no animation; a SIBLING of the link, not inside
+     it: TestNoTwoNavDestinationsShareAnIcon gives one icon one destination,
+     and the link's hit area reaches over the glyph), a link to the help topic (a
+     tooltip has no hover on a touchscreen), and for handover/refused a ✕
+     (POST kind + the stamp drawn, no confirm, no modal). No role="alert" and
+     no aria-live: the 60 s poll swaps this innerHTML even when unchanged and
+     the progress number changes every minute. */}}
+{{ if .state }}
+<span class="sb-item sb-catalog-sync sb-catalog-sync--{{ .state }}" data-testid="sb-catalog-sync">
+  <span class="sb-catalog-sync-ico" aria-hidden="true">{{ if eq .state "adopting" }}{{ icon "upload" }}{{ else if eq .state "waiting" }}{{ icon "clock" }}{{ else if eq .state "handover" }}{{ icon "notice-info" }}{{ else }}⚠{{ end }}</span>
+  <a href="/help/catalog" title="{{ if eq .state "adopting" }}{{ T "status.catalog_sync.adopting_title" }}{{ else if eq .state "waiting" }}{{ T "status.catalog_sync.waiting_title" }}{{ else if eq .state "handover" }}{{ T "status.catalog_sync.handover_title" }}{{ else }}{{ T "status.catalog_sync.refused_title" }}{{ end }}">
+    <span class="sb-catalog-sync-text">{{ if eq .state "adopting" }}{{ if gt .total 0 }}{{ TM "status.catalog_sync.adopting_progress" "done" .done "total" .total }}{{ else }}{{ T "status.catalog_sync.adopting" }}{{ end }}{{ else if eq .state "waiting" }}{{ T "status.catalog_sync.waiting" }}{{ else if eq .state "handover" }}{{ T "status.catalog_sync.handover" }}{{ else }}{{ TM "status.catalog_sync.refused_plural" "count" .refused }}{{ end }}</span>
+  </a>
+  {{ if or (eq .state "handover") (eq .state "refused") }}
+  <button type="button" class="sb-catalog-sync-dismiss" data-testid="sb-catalog-sync-dismiss"
+          hx-post="/api/catalog-sync-chip/dismiss" hx-vals='{{ jsonVals "kind" .state "last_at" .stamp }}' hx-target="#sb-catalog-sync-mount" hx-swap="innerHTML"
+          title="{{ T "status.catalog_sync.dismiss" }}" aria-label="{{ T "status.catalog_sync.dismiss" }}"><span class="btn-ico" aria-hidden="true">{{ icon "x" }}</span></button>
+  {{ end }}
+</span>
+{{ end }}
+{{ if .count }}
 <span class="sb-item sb-catalog-conflicts" data-testid="sb-catalog-conflicts">
   <a href="/help/catalog" title="{{ T "status.catalog_conflicts.title" }}">
     <span class="sb-catalog-conflicts-ico" aria-hidden="true">⚠</span>
@@ -19,3 +43,20 @@
           hx-post="/api/catalog-sync-chip/dismiss" hx-vals='{{ jsonVals "last_at" .last_at }}' hx-target="#sb-catalog-sync-mount" hx-swap="innerHTML"
           title="{{ T "status.catalog_conflicts.dismiss" }}" aria-label="{{ T "status.catalog_conflicts.dismiss" }}"><span class="btn-ico" aria-hidden="true">{{ icon "x" }}</span></button>
 </span>
+{{ end }}
+{{/* ut-docs#7101 (ADR-0218): the extra pictures of item galleries are
+     downloading, waiting for the connection, paused (low disk space or low
+     memory: they resume by themselves) or some could not be downloaded.
+     A third pill of this chip (GET /ui/catalog-sync-chip, viewers who may open
+     Settings), not a footer chip of its own: the footer chip list only shrinks
+     (guard-notification-footer-chips.sh, ADR-0193). A status chip, never a
+     modal and never an alert (no role="alert", no aria-live): selling carries
+     on. Words first with a static glyph, never colour alone; it opens
+     Settings > Diagnostics, where the Pictures row spells out the numbers. */}}
+{{ if .gallery }}
+<a href="/settings#settings-diagnostics" class="sb-item sb-gallery" data-testid="sb-gallery" data-state="{{ .gallery.state }}"
+   title="{{ T "status.gallery.title" }}">
+  <span class="btn-ico" aria-hidden="true">{{ icon "image" }}</span>
+  <span class="sb-gallery-text">{{ if eq $.gallery.state "syncing" }}{{ TM "status.gallery.syncing" "done" $.gallery.done "total" $.gallery.total }}{{ else if eq $.gallery.state "waiting_offline" }}{{ T "status.gallery.waiting_offline" }}{{ else if eq $.gallery.state "paused_disk" }}{{ T "status.gallery.paused_disk" }}{{ else if eq $.gallery.state "paused_memory" }}{{ T "status.gallery.paused_memory" }}{{ else }}{{ TM "status.gallery.failed_plural" "count" $.gallery.failed }}{{ end }}</span>
+</a>
+{{ end }}

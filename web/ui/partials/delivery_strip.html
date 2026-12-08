@@ -1,0 +1,45 @@
+{{/* The delivery alert strip (ut-docs#7486, ux.md Q1/Q2), rendered into the
+     #delivery-strip mount of base.html on every screen. The root always
+     renders (even with nothing to show) because it carries the poll: an
+     innerHTML swap replaces it, so its trigger re-arms with the right pace
+     (5 s while an order waits, 30 s otherwise). Never a modal, never blocks
+     checkout. It never shows note text: only the "Has note" pill. Screen
+     readers hear the thresholds through #delivery-announce (base.html),
+     written by delivery.js, not this re-rendered content. */}}
+<div class="delivery-strip-root" data-testid="delivery-strip-root"
+     hx-get="/ui/delivery/strip" hx-trigger="every {{ if .Busy }}5s{{ else }}30s{{ end }}, delivery-changed from:body, orders-push from:body"
+     hx-target="#delivery-strip" hx-swap="innerHTML"
+     data-server-now-ms="{{ .ServerNowMS }}" data-count="{{ .Count }}" data-head-id="{{ .Head.ID }}" data-sound="{{ if .SoundOn }}on{{ else }}off{{ end }}"
+     data-t-remaining="{{ .JS.Remaining }}" data-t-urgent="{{ .JS.Urgent }}" data-t-expired="{{ .JS.Expired }}">
+{{ if .Show }}
+<div class="delivery-strip{{ if .Urgent }} is-urgent{{ end }}{{ if .Silent }} is-silent{{ end }}" data-testid="delivery-strip">
+  {{ if .Count }}
+  <span class="delivery-strip-icon" aria-hidden="true">🔔</span>
+  <span class="delivery-strip-title" data-strip-title>{{ if eq .Count 1 }}{{ T "delivery.strip.one" }}{{ else }}{{ TM "delivery.strip.many_plural" "count" .Count }}{{ end }}</span>
+  <span class="delivery-strip-from" dir="auto">{{ TM "delivery.strip.from" "platform" .Platform "number" .Head.OrderNumber }}</span>
+  <span class="delivery-countdown{{ if .Urgent }} is-urgent{{ end }}"{{ if not .NoDeadline }} data-accept-by-ms="{{ .AcceptByMS }}"{{ end }}>
+    {{ if .NoDeadline }}<span>{{ T "delivery.countdown.none" }}</span>
+    {{ else }}<span class="delivery-countdown-icon" aria-hidden="true" data-countdown-icon>{{ if .Urgent }}⚠{{ else }}⏱{{ end }}</span>
+    <span class="delivery-countdown-time" dir="ltr" data-countdown-text>{{ .RemainingText }}</span>
+    <span class="delivery-countdown-urgent" data-countdown-urgent{{ if or (not .Urgent) .TimeUp }} hidden{{ end }}>{{ T "delivery.countdown.urgent" }}</span>{{ end }}
+  </span>
+  {{ if .Head.HasNote }}<span class="channel-order-status delivery-has-note" data-testid="delivery-strip-has-note"><span aria-hidden="true">⚠</span> {{ T "delivery.note.has_note" }}</span>{{ end }}
+  <a class="btn primary delivery-btn" href="{{ .BoardURL }}" data-testid="delivery-strip-open">{{ T "delivery.strip.open" }}</a>
+  {{/* One group for the small controls: a phone lays it out as a row under
+       the order line (ut-docs#7486 D1). Absent, never empty-with-whitespace,
+       so the :empty rule holds. */}}
+  {{- if or (not .MainTill) .SoundOn }}<div class="delivery-strip-secondary">
+    {{- if not .MainTill }}<span class="muted">{{ T "delivery.main_only" }}</span>{{ end }}
+    {{- if .SoundOn }}
+    <button type="button" class="btn delivery-btn-text" data-delivery-mute aria-pressed="false">{{ T "delivery.sound.mute" }}</button>
+    <button type="button" class="btn delivery-btn-text" data-delivery-sound-enable hidden>{{ T "delivery.sound.enable" }}</button>
+    {{- end }}
+  </div>{{ end }}
+  {{ end }}
+  {{ if .Silent }}
+  <span class="delivery-strip-silent" data-testid="delivery-strip-silent"><span aria-hidden="true">⚠</span> {{ T "delivery.silent.title" }}{{ if .SilentSince }} {{ TM "delivery.silent.since" "time" .SilentSince }}{{ end }}</span>
+  {{ if not .Count }}<a class="btn delivery-btn-text" href="{{ .BoardURL }}">{{ T "delivery.strip.open" }}</a>{{ end }}
+  {{ end }}
+</div>
+{{ end }}
+</div>

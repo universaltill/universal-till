@@ -29,8 +29,10 @@
          additional till can't reach its main till, so the button that
          opens it is too. */}}
     <fieldset data-main-till-lock{{ if .SyncUnreachable }} disabled{{ end }}>
+    {{/* ut-docs#7606: neutral "Add" for every shop type; a locale with only the legacy key keeps it. */}}
+    {{ $add := T "catalog.add_item_btn" }}{{ if .AddBtnNeutral }}{{ $add = T "catalog.add_btn" }}{{ end }}
     <button id="item-form-add-btn" class="btn primary btn-icon" type="button"
-            aria-label="{{ T "catalog.add_item_btn" }}" title="{{ T "catalog.add_item_btn" }}">
+            aria-label="{{ $add }}" title="{{ $add }}">
       <span class="btn-ico" aria-hidden="true">{{ icon "plus" }}</span>
     </button>
     </fieldset>
@@ -115,7 +117,7 @@
       <span class="count-badge" aria-hidden="true">{{ .MissingSKUCount }}</span>
     </button>
     {{ end }}
-    <input type="search" id="catalog-search" placeholder="{{ T "catalog.search_placeholder" }}" autocomplete="off">
+    <input type="search" id="catalog-search" placeholder="{{ T "catalog.search_placeholder_any" }}" aria-label="{{ T "catalog.search_placeholder_any" }}" autocomplete="off">
     {{/* ut-docs#2165 (follow-up of ut-docs#2119): collapsed behind a
          filter-icon trigger + popover instead of an always-visible chip
          row — see category_filter_popover.html. It lives INSIDE this
@@ -130,6 +132,9 @@
          both narrow the same list (AND, not replace — see filterRows()
          in the script block below), unlike the action buttons above. */}}
     {{ template "category_filter_popover" (dict "categories" .CategoryFilterOptions "controlID" "catalog-category-filter") }}
+    {{/* ut-docs#7870: the tag filter, beside the category filter; the
+         three narrow the same list together (AND, see filterRows()). */}}
+    {{ template "tag_filter_popover" (dict "controlID" "catalog-tag-filter") }}
   </div>
 </div>
 
@@ -397,6 +402,45 @@
             <label>{{ T "catalog.category" }} <select name="categoryId" id="item-category"><option value="">{{ T "catalog.category.none" }}</option>{{ range .Categories }}<option value="{{ .ID }}">{{ .Name }}</option>{{ end }}</select></label>
             <label>{{ T "catalog.brand" }} <select name="brandId" id="item-brand"><option value="">{{ T "catalog.brand.none" }}</option>{{ range .Brands }}<option value="{{ .ID }}">{{ .Name }}</option>{{ end }}</select></label>
           </div>
+          <!-- ut-docs#7870 (ADR-0246): item tags. Free-text labels besides
+               the one category: chips with a remove button each, an add
+               row with type-ahead from the shop's own tags, a counter
+               near the limit and one polite live line for refusals.
+               item-tags.js (ItemTags.bindEditor) drives it and keeps the
+               hidden "tags" field (the FULL set, a JSON array) in step.
+               That field ships DISABLED and the script enables it: a page
+               whose script did not run submits no tags and the server
+               leaves the item's tags alone, instead of clearing them.
+               The text input has no name, so it is never submitted, and
+               no autofocus: the barcode field owns the first focus. The
+               on-screen keyboard sets inputmode itself (osk.js). -->
+          <div class="item-tags" id="item-tags" data-item-tags
+               data-max="{{ .MaxTagsPerItem }}" data-max-runes="{{ .MaxTagRunes }}"
+               data-suggest-url="/api/catalog/tags"
+               data-msg-remove="{{ T "catalog.tags.remove" }}"
+               data-msg-create="{{ T "catalog.tags.create" }}"
+               data-msg-limit="{{ T "catalog.tags.limit_items" }}"
+               data-msg-count="{{ T "catalog.tags.count" }}"
+               data-msg-too-long="{{ T "catalog.tags.too_long" }}"
+               data-msg-bad-char="{{ T "catalog.tags.bad_char" }}"
+               data-msg-reserved="{{ T "catalog.tags.reserved" }}">
+            <div class="item-tags-label" id="item-tags-label">{{ T "catalog.tags.label" }}</div>
+            <ul class="item-tags-list" aria-labelledby="item-tags-label" data-item-tags-list hidden></ul>
+            <div class="item-tags-add">
+              <div class="item-tags-input-wrap">
+                <input type="text" id="item-tag-input" autocomplete="off" autocapitalize="off"
+                       placeholder="{{ T "catalog.tags.placeholder" }}"
+                       role="combobox" aria-labelledby="item-tags-label" aria-autocomplete="list" aria-expanded="false" aria-controls="item-tag-suggest"
+                       aria-describedby="item-tags-msg item-tags-count" data-item-tags-input>
+                <ul id="item-tag-suggest" class="item-tags-suggest" role="listbox"
+                    aria-label="{{ T "catalog.tags.suggestions" }}" data-item-tags-suggest hidden></ul>
+              </div>
+              <button type="button" class="btn secondary" data-item-tags-add>{{ T "catalog.tags.add" }}</button>
+            </div>
+            <div id="item-tags-count" class="muted item-tags-count" data-item-tags-count hidden></div>
+            <div id="item-tags-msg" class="item-tags-msg" aria-live="polite" data-item-tags-msg></div>
+            <input type="hidden" name="tags" id="item-tags-value" value="[]" data-item-tags-value disabled>
+          </div>
           <!-- ut-docs#1901: fixed swatch palette for a photo-less item's
                sale-screen tile color — SAME .picker-grid/.picker-tile pattern
                as #builtin-icon-grid below but a radiogroup (ut-docs#5553),
@@ -418,6 +462,17 @@
             </div>
             <input type="hidden" name="color" id="item-color">
           </div>
+          <!-- ut-docs#7941: ask which staff member did it when this item is
+               added to a sale. "" follows the shop setting (Settings >
+               Staff); 1 always asks; 0 never asks. Loaded on open from
+               /api/catalog/item/ask-staff, saved with the item. -->
+          <label class="item-standard-only item-ask-staff">{{ T "staffroster.item.label" }}
+            <select name="askStaff" id="item-ask-staff">
+              <option value="">{{ T "staffroster.item.follow" }}</option>
+              <option value="1">{{ T "staffroster.item.always" }}</option>
+              <option value="0">{{ T "staffroster.item.never" }}</option>
+            </select>
+          </label>
           <div class="field-checks">
             <label class="item-standard-only"><input type="checkbox" name="isWeighed" id="item-weighed" value="1"> {{ T "catalog.sold_by_weight" }}</label>
             <label class="item-standard-only"><input type="checkbox" name="stockUntracked" id="item-stock-untracked" value="1"> {{ T "catalog.stock_untracked" }}</label>
@@ -491,6 +546,16 @@
             <!-- ut-docs#3133: the item's current picture (from icon-state's
                  thumbnail_url), or the photo just taken/chosen. -->
             <img id="image-current" class="item-image-current" alt="" hidden>
+            {{/* ut-docs#7101 (ADR-0218): the item's other pictures, read-only
+                 (the read-only viewer, item_gallery.html), filled by the script
+                 below when icon-state says the item has more than one. The
+                 pictures are added, ordered and removed on
+                 my.universaltill.com; the controls below still replace the
+                 primary only. */}}
+            <div id="item-gallery-panel" class="item-gallery-panel" data-testid="item-gallery-panel" hidden>
+              <div id="item-gallery-body"></div>
+              <p class="muted item-gallery-hint">{{ T "catalog.image.gallery_hint" }}</p>
+            </div>
             {{/* ut-docs#4839: "Remove background" for the uploaded photo the
                  item already has; shown by the script below only for a custom
                  photo with nothing pending (never for a built-in icon). */}}
@@ -1091,6 +1156,14 @@
   }
   document.getElementById('item-type').addEventListener('change', syncItemType);
 
+  // ut-docs#7870: the form's tag editor (item-tags.js). That script is
+  // deferred and this block runs at parse time, so the editor is bound on
+  // first use, and again for the fresh markup after an /items panel swap
+  // (bindEditor keeps one editor per element).
+  function setItemTags(tags) {
+    var editor = window.ItemTags && window.ItemTags.bindEditor(document.getElementById('item-tags'));
+    if (editor) editor.set(tags);
+  }
   function clearForm() {
     form.reset();
     syncNetQuantity();
@@ -1099,6 +1172,7 @@
     document.getElementById('item-base-updated-at').value = '';
     document.getElementById('item-image-url').value = '';
     setColorTiles('');
+    setItemTags([]);
     setMode(false);
     msg.textContent = '';
     document.getElementById('autofill-msg').textContent = '';
@@ -1300,6 +1374,7 @@
     document.getElementById('item-description').value = row.dataset.description;
     document.getElementById('item-unit').value = row.dataset.unit || 'each';
     document.getElementById('item-category').value = row.dataset.category;
+    setItemTags(window.ItemTags ? window.ItemTags.parse(row.dataset.tags) : []);
     document.getElementById('item-brand').value = row.dataset.brand;
     document.getElementById('item-tax').value = row.dataset.tax;
     document.getElementById('item-weighed').checked = row.dataset.weighed === '1';
@@ -1307,6 +1382,14 @@
     document.getElementById('item-net-qty-unit').value = row.dataset.netQtyUnit || 'g';
     syncNetQuantity();
     document.getElementById('item-stock-untracked').checked = row.dataset.stockUntracked === '1';
+    (function () {
+      var sel = document.getElementById('item-ask-staff');
+      sel.value = '';
+      fetch('/api/catalog/item/ask-staff?id=' + encodeURIComponent(row.dataset.id), { credentials: 'same-origin' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (j) { if (j && document.getElementById('item-id').value === row.dataset.id) sel.value = j.value || ''; })
+        .catch(function () {});
+    })();
     document.getElementById('item-age-restricted').checked = row.dataset.ageRestricted === '1';
     document.getElementById('item-type').value = row.dataset.itemType === 'gift_voucher' ? 'gift_voucher' : 'standard';
     syncItemType();
@@ -1649,6 +1732,18 @@
     if (!existingCutoutBtn) return;
     var pending = !!(imageFileInput.files && imageFileInput.files.length);
     existingCutoutBtn.hidden = !existingPhotoURL || pending;
+  }
+  // ut-docs#7101: the read-only gallery under the current picture, only for an
+  // item with more than one (a lone picture is already the preview above).
+  var galleryPanel = document.getElementById('item-gallery-panel');
+  var galleryBody = document.getElementById('item-gallery-body');
+  function paintItemGallery(itemId, count) {
+    if (!galleryPanel || !galleryBody) return;
+    galleryBody.innerHTML = '';
+    galleryPanel.hidden = !(itemId && count > 1);
+    if (!galleryPanel.hidden && window.htmx) {
+      window.htmx.ajax('GET', '/ui/item-gallery?item=' + encodeURIComponent(itemId), { target: '#item-gallery-body', swap: 'innerHTML' });
+    }
   }
   function showImagePreview(src) {
     if (pendingPreviewURL && pendingPreviewURL !== src) { URL.revokeObjectURL(pendingPreviewURL); pendingPreviewURL = null; }
@@ -2021,7 +2116,7 @@
     if (!preserveMsg && window.clearIconFilter) window.clearIconFilter('builtin-icon-grid');
     existingPhotoURL = '';
     paintExistingCutout();
-    if (!itemId) { setBuiltinIconTiles('', '', false, preserveMsg); clearPendingImage(); showImagePreview(''); return; }
+    if (!itemId) { setBuiltinIconTiles('', '', false, preserveMsg); clearPendingImage(); showImagePreview(''); paintItemGallery('', 0); return; }
     // ut-docs#3133 review: a response for an item the operator has since
     // left (an upload finishing late, out-of-order reads) must not paint
     // that item's picture or tiles under the current item's name.
@@ -2033,6 +2128,7 @@
         var d = (r && r.data) || {};
         setBuiltinIconTiles(d.selected_key || '', d.suggested_key || '', !!d.is_custom, preserveMsg, d.fallback_key || '');
         showImagePreview(d.thumbnail_url || '');
+        paintItemGallery(itemId, d.gallery_count || 0);
         existingPhotoURL = d.is_custom && d.thumbnail_url ? d.thumbnail_url : '';
         paintExistingCutout();
       })
@@ -2042,6 +2138,7 @@
         if (!stillCurrent()) return;
         setBuiltinIconTiles('', '', false, preserveMsg);
         showImagePreview('');
+        paintItemGallery('', 0);
         existingPhotoURL = '';
         paintExistingCutout();
       });
@@ -2161,6 +2258,7 @@
   var search = document.getElementById('catalog-search');
   var categoryNodes = {{ .CategoryNodesJSON }};
   var expandedCategories = new Set();
+  var tagFilter = null; // ut-docs#7870: set by bindTagFilter below
   function filterRows() {
     var q = (search.value || '').toLowerCase();
     var total = 0, visible = 0;
@@ -2173,7 +2271,10 @@
       // must keep working even if the category chips don't, never throw
       // and take out search too.
       var catMatch = !window.CategoryFilter || window.CategoryFilter.matches(row.dataset.category, expandedCategories);
-      var show = textMatch && catMatch;
+      // ut-docs#7870: and with the chosen tag. Fails open like the
+      // category filter when item-tags.js never loaded.
+      var tagMatch = !tagFilter || tagFilter.matches(row);
+      var show = textMatch && catMatch && tagMatch;
       row.hidden = !show;
       if (show) visible++;
     });
@@ -2181,6 +2282,8 @@
     // the current search/category filter narrowed them all out.
     var noMatches = document.getElementById('catalog-no-matches');
     if (noMatches) noMatches.hidden = !(total > 0 && visible === 0);
+    var noTagMatches = document.getElementById('catalog-no-matches-tag');
+    if (noTagMatches) noTagMatches.hidden = !(tagFilter && tagFilter.selected() !== null);
   }
   search.addEventListener('input', filterRows);
   document.body.addEventListener('htmx:afterSwap', function (ev) {
@@ -2263,6 +2366,22 @@
     document.addEventListener('DOMContentLoaded', bindCategoryFilter);
   } else {
     bindCategoryFilter();
+  }
+  // ut-docs#7870: the tag filter and the form's tag editor, bound the same
+  // way and for the same reason (item-tags.js is deferred; this block also
+  // re-runs after an /items panel swap, long after DOMContentLoaded).
+  function bindTagFilter() {
+    if (!window.ItemTags) return;
+    window.ItemTags.bindEditor(document.getElementById('item-tags'));
+    tagFilter = window.ItemTags.bindFilter(document.querySelector('[data-tag-filter-control]'), {
+      rows: function () { return document.querySelectorAll('.catalog-row'); },
+      onChange: filterRows
+    }) || null;
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bindTagFilter);
+  } else {
+    bindTagFilter();
   }
   // ut-docs#1363 review: the row-level OOB protocol inserts a new row at
   // the bottom of #catalog-tbody (beforeend) and swaps an edited row in

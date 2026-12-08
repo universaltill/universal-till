@@ -5,9 +5,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/db"
 )
 
@@ -107,17 +110,42 @@ func TestHandoverErrorCountsButNotLoadedDoesNot(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
 
-	f := &fakeHandover{err: errors.New("module not loaded: com.ho.err")}
+	// The runtime's typed error (ut-docs#7241): not the plugin's failure.
+	f := &fakeHandover{err: fmt.Errorf("%w: com.ho.err", ErrModuleNotLoaded)}
 	runHandoverPass(ctx, d.DB, f, now)
 	runHandoverPass(ctx, d.DB, f, now.Add(time.Second))
 	if len(f.ids) != 2 {
 		t.Fatalf("a not-yet-loaded runtime must be retried every pass, calls=%d", len(f.ids))
 	}
-	f = &fakeHandover{err: errors.New("boom")}
+	const wantAttemptsNotLoaded = 0
+	if _, got := handoverAttempts(t, d.DB, "com.ho.err"); got != wantAttemptsNotLoaded {
+		t.Fatalf("attempts after two not-loaded passes = %d, want %d", got, wantAttemptsNotLoaded)
+	}
+	// A plain error that merely carries the same words is the plugin's (or
+	// anyone's) own text: it is a real failure and counts.
+	f = &fakeHandover{err: errors.New("module not loaded: x")}
 	runHandoverPass(ctx, d.DB, f, now)
+	const wantAttemptsText = 1
+	if _, got := handoverAttempts(t, d.DB, "com.ho.err"); got != wantAttemptsText {
+		t.Fatalf("attempts after an untyped \"module not loaded\" text = %d, want %d", got, wantAttemptsText)
+	}
 	if n := runHandoverPass(ctx, d.DB, f, now.Add(time.Second)); n != 0 {
 		t.Fatal("a real failure must back off")
 	}
+}
+
+// handoverAttempts reads the plugin's handover row: whether one exists and
+// its attempts counter.
+func handoverAttempts(t *testing.T, d *sql.DB, id string) (exists bool, attempts int) {
+	t.Helper()
+	err := d.QueryRow(`SELECT attempts FROM plugin_handover WHERE plugin_id = ?`, id).Scan(&attempts)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, 0
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return true, attempts
 }
 
 func TestHandoverSkipsPluginsWithoutTheHookOrNotWasmOrInactive(t *testing.T) {
@@ -181,5 +209,68 @@ func TestHandoverProgressAnswersDoNotBurnTheFiveAttempts(t *testing.T) {
 	runHandoverPass(ctx, d.DB, f, now)
 	if done, _ := handoverDone(ctx, d.DB, "com.ho.big"); !done {
 		t.Fatal("final done answer not recorded")
+	}
+}
+
+// ut-docs#7241 line d: a handler that answers "progress" for ever is stopped
+// after handoverMaxProgress answers for that plugin version; nothing is
+// deleted and an upgraded version is asked again from zero.
+func TestHandoverProgressForEverStopsAtCap_7241(t *testing.T) {
+	d := handoverPlugin(t, "com.ho.loop", HandoverEvent, "wasm")
+	f := &fakeHandover{resp: `{"done":false,"progress":true}`}
+	ctx := context.Background()
+	now := time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
+	for i := 0; i < handoverMaxProgress+20; i++ {
+		runHandoverPass(ctx, d.DB, f, now)
+		now = now.Add(handoverProgressWait + time.Second)
+	}
+	const wantCalls = 240
+	if len(f.ids) != wantCalls {
+		t.Fatalf("calls = %d, want %d", len(f.ids), wantCalls)
+	}
+	var lastErr string
+	var doneNull bool
+	if err := d.DB.QueryRow(`SELECT COALESCE(last_error,''), done_at IS NULL FROM plugin_handover WHERE plugin_id='com.ho.loop'`).Scan(&lastErr, &doneNull); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(lastErr, "stopped:") || !doneNull {
+		t.Fatalf("last_error = %q, done_at null = %v", lastErr, doneNull)
+	}
+	// An upgrade starts a new count: the row now belongs to another version
+	// than the installed one.
+	mustExecSQL(t, d, `UPDATE plugin_handover SET asked_version='0.0.1' WHERE plugin_id='com.ho.loop'`)
+	repo := data.NewPluginHandoverRepo(d.DB)
+	due, err := repo.ListDue(ctx, HandoverEvent, now, handoverMaxAttempts)
+	if err != nil || len(due) != 1 {
+		t.Fatalf("due after upgrade = %v, %v", due, err)
+	}
+	if due[0].Attempts != 0 || due[0].Progress != 0 {
+		t.Fatalf("after upgrade attempts=%d progress=%d, want 0 and 0", due[0].Attempts, due[0].Progress)
+	}
+}
+
+type seqHandover struct {
+	fakeHandover
+	answers []string
+}
+
+func (s *seqHandover) HandleEvent(ctx context.Context, id string, ev Event) (json.RawMessage, error) {
+	i := len(s.ids)
+	s.resp = s.answers[i]
+	return s.fakeHandover.HandleEvent(ctx, id, ev)
+}
+
+func TestHandoverFinishingOnSecondAskStillWorks_7241(t *testing.T) {
+	d := handoverPlugin(t, "com.ho.two", HandoverEvent, "wasm")
+	f := &seqHandover{answers: []string{`{"done":false,"progress":true}`, `{"done":true}`}}
+	ctx := context.Background()
+	now := time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
+	runHandoverPass(ctx, d.DB, f, now)
+	runHandoverPass(ctx, d.DB, f, now.Add(handoverProgressWait+time.Second))
+	if len(f.ids) != 2 {
+		t.Fatalf("calls = %d, want 2", len(f.ids))
+	}
+	if done, _ := handoverDone(ctx, d.DB, "com.ho.two"); !done {
+		t.Fatal("done_at not set")
 	}
 }

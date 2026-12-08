@@ -542,7 +542,7 @@ func TestOrdersListFragment_RearmsPolling(t *testing.T) {
 	// board in ~1s instead of on the next 15s tick. Both triggers live on the
 	// one fragment root, for the same swap-replaces-the-trigger reason — the
 	// 15s poll is the offline-first fallback and stays exactly as it was.
-	if !strings.Contains(body, `hx-get="/ui/orders"`) || !strings.Contains(body, `hx-trigger="every 15s, orders-push from:body"`) {
+	if !strings.Contains(body, `hx-get="/ui/orders"`) || !strings.Contains(body, `hx-trigger="every 15s, orders-push from:body, delivery-changed from:body"`) {
 		t.Fatalf("fragment root must re-arm the 15s poll AND the orders-push SSE nudge after each swap, got %q", body)
 	}
 }

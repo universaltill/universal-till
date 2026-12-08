@@ -1,8 +1,11 @@
 package pages
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"html"
+	"image/png"
 	"io"
 	"net/http"
 	"os"
@@ -15,6 +18,7 @@ import (
 	"github.com/universaltill/universal-till/internal/clock"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/imaging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/print"
 )
@@ -26,9 +30,12 @@ func designFromForm(r *http.Request) receiptDesign {
 		// ut-docs#6179: lenient — the preview never refuses; only Save does.
 		VoucherSlipText: lenientVoucherSlipText(r.Form.Get("voucher_slip_text")),
 		ShowSKU:         r.Form.Get("show_sku") == "on",
+		ShowStaff:       r.Form.Get("show_staff") == "on",
 		ShowTax:         r.Form.Get("show_tax") == "on",
 		ShowBarcode:     r.Form.Get("show_barcode") == "on",
 		ShowLogo:        r.Form.Get("show_logo") == "on",
+		LogoAlign:       normaliseLogoAlign(r.Form.Get("logo_align")),
+		ShowVAT:         r.Form.Get("show_vat") == "on",
 		// ut-docs#908: explicit either way — the designer always shows the
 		// effective value (default included) and saves what is ticked.
 		ShowTrackingQR: r.Form.Get("show_tracking_qr") == "on",
@@ -68,7 +75,7 @@ func sampleReceiptDoc(storeName string, rd receiptDesign, locale string) print.D
 		Meta: []string{fmt.Sprintf(httpx.T(locale, "receipt.paper.receipt_no"), "000000123"), httpx.FormatDateTimeLatin(clock.Now(), httpx.DefaultLocale())},
 		Lines: []print.Line{
 			line("Apples", "SKU-001", "2", "£4.32"),
-			line("Orange Juice 1L", "SKU-002", "1", "£2.64"),
+			line("Orange Juice 1L"+sampleStaffSuffix(rd), "SKU-002", "1", "£2.64"),
 		},
 		Payments: []print.KV{{Label: receiptMethodLabel(locale, "cash"), Amount: "£10.00"}, {Label: httpx.T(locale, "receipt.change"), Amount: "£3.04"}},
 	}
@@ -95,6 +102,9 @@ func sampleReceiptDoc(storeName string, rd receiptDesign, locale string) print.D
 	if rd.Footer != "" {
 		doc.Footer = []string{rd.Footer}
 	}
+	if v := receiptVATLine(rd, locale); v != "" {
+		doc.Footer = append(doc.Footer, v)
+	}
 	return doc
 }
 
@@ -115,11 +125,22 @@ func sampleVoucherSlip(storeName string, rd receiptDesign, locale string) print.
 // shop has typed slip text, the sample gift voucher slip under it. With no
 // text it is the receipt alone, byte-identical to before ut-docs#6179.
 func designerPreview(storeName string, rd receiptDesign, locale string) string {
+	if rd.ShowLogo && rd.LogoAlign != "center" && rd.LogoAlign != "" && strings.TrimSpace(storeName) != "" && receiptLogoExists() {
+		storeName = "" // the name is drawn beside the logo above the preview
+	}
 	out := print.RenderText(sampleReceiptDoc(storeName, rd, locale))
 	if rd.VoucherSlipText != "" {
 		out += "\n" + print.RenderVoucherSlipText(sampleVoucherSlip(storeName, rd, locale))
 	}
-	return out
+	// A browser drops the leading spaces of the first line when htmx swaps
+	// the text in; non-breaking spaces keep that line centred like the rest.
+	return keepLeadingSpaces(out)
+}
+
+// keepLeadingSpaces turns the leading spaces of s into non-breaking spaces.
+func keepLeadingSpaces(s string) string {
+	trimmed := strings.TrimLeft(s, " ")
+	return strings.Repeat("\u00a0", len(s)-len(trimmed)) + trimmed
 }
 
 // registerReceiptDesigner mounts the designer page, live preview, save and
@@ -156,8 +177,9 @@ func registerReceiptDesigner(mux *http.ServeMux, d *common.Deps) {
 			"menuItems": d.MenuSnapshot(),
 			"D":         rd,
 			"H1":        header[0], "H2": header[1], "H3": header[2],
-			"HasLogo": logoErr == nil,
-			"LogoV":   logoV,
+			"HasLogo":  logoErr == nil,
+			"ShopName": shopNameOrEmpty(r.Context(), d),
+			"LogoV":    logoV,
 			// ut-docs#4260: the tracking box is greyed out until the cloud
 			// tracking page exists (#4238).
 			"TrackingAvailable": orderTrackingLinksAvailable(),
@@ -173,6 +195,7 @@ func registerReceiptDesigner(mux *http.ServeMux, d *common.Deps) {
 		}
 		_ = r.ParseForm()
 		rd := designFromForm(r)
+		rd.VATNumber = shopVATNumber(r.Context(), d)
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte(designerPreview(shopNameOrEmpty(r.Context(), d), rd, httpx.DefaultLocale())))
 	})
@@ -207,9 +230,12 @@ func registerReceiptDesigner(mux *http.ServeMux, d *common.Deps) {
 			keyReceiptHeader3:         strings.TrimSpace(r.Form.Get("header3")),
 			keyReceiptFooter:          strings.TrimSpace(r.Form.Get("footer")),
 			keyReceiptShowSKU:         fmt.Sprintf("%t", r.Form.Get("show_sku") == "on"),
+			keyReceiptShowStaff:       fmt.Sprintf("%t", r.Form.Get("show_staff") == "on"),
 			keyReceiptShowTax:         fmt.Sprintf("%t", r.Form.Get("show_tax") == "on"),
 			keyReceiptShowBarcode:     fmt.Sprintf("%t", r.Form.Get("show_barcode") == "on"),
 			keyReceiptShowLogo:        fmt.Sprintf("%t", r.Form.Get("show_logo") == "on"),
+			keyReceiptLogoAlign:       normaliseLogoAlign(r.Form.Get("logo_align")),
+			keyReceiptShowVAT:         fmt.Sprintf("%t", r.Form.Get("show_vat") == "on"),
 		}
 		// ut-docs#908: saved explicitly, so the default
 		// (receiptTrackingQRDefault) only applies until the first save —
@@ -231,6 +257,20 @@ func registerReceiptDesigner(mux *http.ServeMux, d *common.Deps) {
 		locale := httpx.ResolveLocale(w, r)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		fmt.Fprintf(w, `<span>✓ %s</span>`, httpx.T(locale, "designer.receipt.saved"))
+	})
+
+	// The uploaded logo as an image, for the on-screen receipt (ut-docs#7941
+	// debug round): the same file the printer rasterises. 404 when none.
+	mux.HandleFunc("GET /api/receipt-logo", func(w http.ResponseWriter, r *http.Request) {
+		raw, err := os.ReadFile(receiptLogoPath())
+		if err != nil || len(raw) == 0 {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", http.DetectContentType(raw))
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		_, _ = w.Write(raw)
 	})
 
 	// Logo upload (manager): PNG/JPEG/GIF, validated by actually encoding
@@ -259,10 +299,24 @@ func registerReceiptDesigner(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		defer file.Close()
-		raw, err := io.ReadAll(io.LimitReader(file, 4<<20))
-		if err != nil || print.RasterLogo(raw) == nil {
+		src, err := io.ReadAll(io.LimitReader(file, 4<<20))
+		if err != nil {
 			w.WriteHeader(http.StatusUnprocessableEntity)
 			fmt.Fprintf(w, `<span class="muted">✗ %s</span>`, httpx.T(locale, "designer.receipt.logo_invalid"))
+			return
+		}
+		// A shop's own artwork is often 4096x4096 (ut-docs#7941): accept up to
+		// that, scale it down to a receipt-sized PNG and store that, so print,
+		// screen and backup all handle a small file. Re-encoding also drops
+		// any metadata in the upload.
+		raw, lerr := receiptLogoNormalise(src)
+		if lerr != nil || print.RasterLogo(raw) == nil {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			key := "designer.receipt.logo_invalid"
+			if errors.Is(lerr, imaging.ErrTooManyPixels) {
+				key = "designer.receipt.logo_too_big"
+			}
+			fmt.Fprintf(w, `<span class="muted">✗ %s</span>`, httpx.T(locale, key))
 			return
 		}
 		// The logo dir is never pre-created on a fresh install (unlike
@@ -296,6 +350,7 @@ func registerReceiptDesigner(mux *http.ServeMux, d *common.Deps) {
 		}
 		_ = r.ParseForm()
 		rd := designFromForm(r)
+		rd.VATNumber = shopVATNumber(r.Context(), d)
 		cfg := printerConfig(r.Context(), d)
 		locale := httpx.ResolveLocale(w, r)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -323,4 +378,45 @@ func registerReceiptDesigner(mux *http.ServeMux, d *common.Deps) {
 		}
 		fmt.Fprintf(w, `<span>✓ %s</span>`, httpx.T(locale, "settings.printer.test_ok"))
 	})
+}
+
+// receiptLogoMaxPixels is the largest logo upload decoded (4096x4096); the
+// general decode cap (imaging.MaxPixels) stays as it is for every other path.
+const receiptLogoMaxPixels = 4096 * 4096
+
+// receiptLogoMaxEdge is the longer edge of the stored logo; a thermal printer
+// is at most ~576 dots wide, so 1024 is ample headroom for the screen receipt.
+const receiptLogoMaxEdge = 1024
+
+var receiptLogoFormats = map[string]bool{"png": true, "jpeg": true, "gif": true}
+
+// receiptLogoNormalise decodes an uploaded logo (bounded), scales it down to
+// receiptLogoMaxEdge and returns it re-encoded as PNG. A decode failure or an
+// oversized image returns the error (imaging.ErrTooManyPixels is wrapped).
+func receiptLogoNormalise(src []byte) ([]byte, error) {
+	img, _, err := imaging.DecodeBoundedFormats(src, receiptLogoMaxPixels, receiptLogoFormats)
+	if err != nil {
+		return nil, err
+	}
+	var out bytes.Buffer
+	if err := png.Encode(&out, imaging.DownscaleMaxEdge(img, receiptLogoMaxEdge)); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+// sampleStaffSuffix is the " (Alex)" the sample receipt shows on its second
+// line while "Show who did each item" is ticked, so the box visibly does
+// something in the preview (ut-docs#7941). Same format as a printed line.
+func sampleStaffSuffix(rd receiptDesign) string {
+	if rd.ShowStaff {
+		return " (Alex)"
+	}
+	return ""
+}
+
+// receiptLogoExists reports whether a logo file has been uploaded.
+func receiptLogoExists() bool {
+	st, err := os.Stat(receiptLogoPath())
+	return err == nil && !st.IsDir() && st.Size() > 0
 }

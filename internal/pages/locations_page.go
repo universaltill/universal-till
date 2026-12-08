@@ -100,6 +100,50 @@ func registerLocations(mux *http.ServeMux, d *common.Deps) {
 		return true
 	}
 
+	// addressEnabled: the optional premises address (ut-docs#7469) is shown
+	// and written only when locations.address_enabled is exactly "true";
+	// absent or anything else (including "TRUE", "1") means off. Checked on
+	// every request, so a page cached before a flip to off cannot write.
+	addressEnabled := func(r *http.Request) bool {
+		v, _, err := data.NewSettingsRepo(d.Db).Get(r.Context(), data.LocationsAddressEnabledKey)
+		return err == nil && v == "true"
+	}
+
+	// saveAddress stores the posted address when the feature is on and the
+	// form carries at least one address key (an old cached page that sends
+	// none never blanks a stored address). Audits only a real change.
+	// It reports false after it has rendered the dialog error.
+	saveAddress := func(w http.ResponseWriter, r *http.Request, actorID, id string) bool {
+		if !addressEnabled(r) {
+			return true
+		}
+		_, hasStreet := r.PostForm["street"]
+		_, hasPostcode := r.PostForm["postcode"]
+		_, hasCity := r.PostForm["city"]
+		if !hasStreet && !hasPostcode && !hasCity {
+			return true
+		}
+		street := strings.TrimSpace(r.PostFormValue("street"))
+		postcode := strings.TrimSpace(r.PostFormValue("postcode"))
+		city := strings.TrimSpace(r.PostFormValue("city"))
+		changed := true
+		if locs, err := posRepo.ListStockLocationsForAdmin(r.Context()); err == nil {
+			for _, l := range locs {
+				if l.ID == id {
+					changed = l.Street != street || l.Postcode != postcode || l.City != city
+				}
+			}
+		}
+		if err := posRepo.SetStockLocationAddress(r.Context(), id, street, postcode, city); err != nil {
+			renderLocationsDialogError(w, r, "locations.error.address")
+			return false
+		}
+		if changed {
+			audit(r, actorID, id, "stock_location_address_update")
+		}
+		return true
+	}
+
 	renderLocations := func(w http.ResponseWriter, r *http.Request, errKey string) {
 		locs, err := posRepo.ListStockLocationsForAdmin(r.Context())
 		if err != nil {
@@ -112,6 +156,8 @@ func registerLocations(mux *http.ServeMux, d *common.Deps) {
 			"menuItems": d.MenuSnapshot(),
 			"locations": locs,
 			"errKey":    errKey,
+			// ut-docs#7469: off = the page is byte-identical to before.
+			"addressEnabled": addressEnabled(r),
 		}
 		// ut-docs#2116: /locations is one of the /admin tree's six
 		// destinations -- an htmx request from that panel (NOT a stale
@@ -155,6 +201,9 @@ func registerLocations(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		audit(r, actor.ID, id, "stock_location_create")
+		if !saveAddress(w, r, actor.ID, id) {
+			return
+		}
 		redirectLocations(w, r, "/locations")
 	})
 
@@ -178,6 +227,9 @@ func registerLocations(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		audit(r, actor.ID, id, "stock_location_rename")
+		if !saveAddress(w, r, actor.ID, id) {
+			return
+		}
 		redirectLocations(w, r, "/locations")
 	})
 

@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/logging"
@@ -34,20 +32,10 @@ type httpStatusError struct{ code int }
 
 func (e *httpStatusError) Error() string { return fmt.Sprintf("HTTP %d", e.code) }
 
-// fetchAsset reads a release asset, capped at limit bytes.
+// fetchAsset reads a release asset, capped at limit bytes, with the
+// resilient retries of fetchSmall (ut-docs#7793).
 func fetchAsset(ctx context.Context, url string, limit int64) ([]byte, error) {
-	reqCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	req, _ := http.NewRequestWithContext(reqCtx, http.MethodGet, url, nil)
-	resp, err := outboundClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, &httpStatusError{resp.StatusCode}
-	}
-	return io.ReadAll(io.LimitReader(resp.Body, limit))
+	return fetchSmall(ctx, StepChecksums, url, "", limit)
 }
 
 // verifiedChecksums is the one integrity root for every install path: it
@@ -81,6 +69,12 @@ func verifiedChecksums(ctx context.Context, rel *ghRelease) (sums, error) {
 		// Transport errors stay as they were (*url.Error, failed:network).
 		var se *httpStatusError
 		if errors.As(err, &se) {
+			// Keep the StepError (step, tries, transient) and only its text.
+			var step *StepError
+			if errors.As(err, &step) {
+				step.Err = fmt.Errorf("checksum not found for v%s: checksums.txt answered %v", version, se)
+				return nil, step
+			}
 			return nil, fmt.Errorf("checksum not found for v%s: checksums.txt answered %v", version, err)
 		}
 		return nil, err

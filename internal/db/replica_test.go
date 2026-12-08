@@ -773,4 +773,14 @@ VALUES (?, ?, ?, 'sale', 'GBP', 100, 0, 20, 120, '2026-01-02T03:04:05Z', ?)`, id
 	if len(unmarked) != 1 || unmarked[0] != "after-join" {
 		t.Fatalf("unmarked own sales = %v, want only [after-join]", unmarked)
 	}
+	// ut-docs#7598: the snapshot's markers sort before any re-queue point,
+	// the no-activity cut minus a day included, so a main-till restore never
+	// sends the main till's own history back.
+	var requeueable int
+	if err := d.QueryRow(`SELECT COUNT(*) FROM sales_pushed WHERE pushed_at >= '1969-12-31T00:00:00Z'`).Scan(&requeueable); err != nil {
+		t.Fatal(err)
+	}
+	if requeueable != 0 {
+		t.Fatalf("%d join-snapshot markers a main-till restore would re-queue, want 0", requeueable)
+	}
 }

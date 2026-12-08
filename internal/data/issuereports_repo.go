@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// The had_audio column stays in the schema (migrations are append-only) but
+// nothing writes or reads it since voice notes were removed (ut-docs#7817).
+//
 // SentReport is one retained record of a bug report this till uploaded
 // (universaltill/ut-docs#348). The bulky media blobs are discarded after a
 // successful upload; this row is what the /my-reports page renders, with
@@ -15,7 +18,6 @@ type SentReport struct {
 	ID             string
 	Note           string
 	CapturedAt     time.Time
-	HadAudio       bool
 	HadVideo       bool
 	ImageCount     int
 	Status         string
@@ -64,17 +66,16 @@ func (r *IssueReportsRepo) SaveSent(ctx context.Context, rec SentReport) error {
 		status = "sent"
 	}
 	_, err = r.db.ExecContext(ctx, `
-INSERT INTO issue_reports_sent (id, note, captured_at, had_audio, had_video, image_count, status, github_issue_url)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO issue_reports_sent (id, note, captured_at, had_video, image_count, status, github_issue_url)
+VALUES (?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
 	note = excluded.note,
 	captured_at = excluded.captured_at,
-	had_audio = excluded.had_audio,
 	had_video = excluded.had_video,
 	image_count = excluded.image_count,
 	status = excluded.status,
 	github_issue_url = excluded.github_issue_url
-`, rec.ID, rec.Note, rec.CapturedAt.UTC().Format(time.RFC3339), rec.HadAudio, rec.HadVideo,
+`, rec.ID, rec.Note, rec.CapturedAt.UTC().Format(time.RFC3339), rec.HadVideo,
 		rec.ImageCount, status, rec.GithubIssueURL)
 	if err != nil {
 		return issueReportsObs.wrapf("save_sent", "save sent report %s", err, rec.ID)
@@ -88,7 +89,7 @@ func (r *IssueReportsRepo) ListSent(ctx context.Context, limit int) ([]SentRepor
 	done := issueReportsObs.trace("list_sent")
 	defer func() { done(err) }()
 	rows, err := r.db.QueryContext(ctx, `
-SELECT id, note, captured_at, had_audio, had_video, image_count, status, github_issue_url, github_issue_state, last_synced_at
+SELECT id, note, captured_at, had_video, image_count, status, github_issue_url, github_issue_state, last_synced_at
 FROM issue_reports_sent
 ORDER BY captured_at DESC
 LIMIT ?
@@ -102,7 +103,7 @@ LIMIT ?
 		var rec SentReport
 		var capturedAt string
 		var lastSynced sql.NullString
-		if err = rows.Scan(&rec.ID, &rec.Note, &capturedAt, &rec.HadAudio, &rec.HadVideo,
+		if err = rows.Scan(&rec.ID, &rec.Note, &capturedAt, &rec.HadVideo,
 			&rec.ImageCount, &rec.Status, &rec.GithubIssueURL, &rec.GithubIssueState, &lastSynced); err != nil {
 			return nil, issueReportsObs.wrap("list_sent", err)
 		}
@@ -184,4 +185,23 @@ func parseStoredTime(s string) time.Time {
 		}
 	}
 	return time.Time{}
+}
+
+// HasOpen reports whether any retained report can still change state on the
+// cloud (ut-docs#7617): a row is final once the cloud discarded it or its
+// ticket closed (closed_completed / closed_not_planned). The status pull
+// polls only while this is true (plus one daily sweep).
+func (r *IssueReportsRepo) HasOpen(ctx context.Context) (bool, error) {
+	var err error
+	done := issueReportsObs.trace("has_open")
+	defer func() { done(err) }()
+	var open bool
+	err = r.db.QueryRowContext(ctx, `
+SELECT EXISTS(SELECT 1 FROM issue_reports_sent
+	WHERE NOT (status = 'discarded' OR github_issue_state LIKE 'closed%'))
+`).Scan(&open)
+	if err != nil {
+		return false, issueReportsObs.wrap("has_open", err)
+	}
+	return open, nil
 }

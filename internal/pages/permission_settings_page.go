@@ -304,6 +304,7 @@ func registerPermissionSettings(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 
+		d.NudgeUserChange(r.Context()) // after the commit only (ut-docs#2758)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		fmt.Fprintf(w, `<span>✓ %s</span>`, httpx.T(locale, "permissions.saved"))
 	})

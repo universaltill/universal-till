@@ -11,6 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/httpx"
@@ -122,6 +123,10 @@ func storeInitial(name string) string {
 	return "?"
 }
 
+// storeAssetOnly is true on the App Store build, where the store shows asset
+// listings only (ut-docs#3433).
+func storeAssetOnly() bool { return buildinfo.CurrentChannel() == buildinfo.ChannelAppStore }
+
 // storeListings loads the catalog (the cached snapshot when offline —
 // GetOrFetch serves it) and maps every listing to its storeItem, in catalog
 // order. Shared by the store grid and each listing's page so the two can't
@@ -146,8 +151,19 @@ func storeListings(r *http.Request, d *common.Deps) ([]storeItem, error) {
 		// every plugin. Access is enforced at install/download time (free
 		// plugins self-serve; registered/paid need a claimed store), not by
 		// hiding listings here.
+		// ut-docs#3433 (ADR-0194, Apple 2.5.2): the App Store build lists
+		// asset types only. Same pre-network gate as the Download POST, so
+		// the list, the detail page (404 for a hidden listing) and the
+		// install path cannot disagree; an unknown type fails closed.
+		assetOnly := storeAssetOnly()
 		for _, p := range snapshot.Plugins {
+			if plugins.RefuseCodeCanonicalType(p.CanonicalType) != nil {
+				continue
+			}
 			it := storeItemFrom(d, p, webBase, downloads, statuses)
+			if assetOnly {
+				it.Paid = false // no paid badge on the App Store build (legal M3)
+			}
 			it.ReportHref = storeReportHref(reportBase, it.ListingID)
 			items = append(items, it)
 		}
@@ -244,7 +260,14 @@ func PluginStoreHandler(d *common.Deps) http.HandlerFunc {
 		}
 		items, err := storeListings(r, d)
 		cats := storeCategories(items)
+		assetOnly := storeAssetOnly()
+		if assetOnly && len(cats) < 2 {
+			// A row of "All 1 / Theme 1" is noise (UX #3433); decided here so
+			// the other channels keep their bytes.
+			cats = nil
+		}
 		httpx.Render("ui/pages/plugins_store.html", map[string]any{
+			"AssetOnlyStore":   assetOnly,
 			"title":            httpx.T(httpx.RequestLocale(r), "page.title.plugin_store"),
 			"theme":            d.ResolvedTheme(r),
 			"menuItems":        d.MenuSnapshot(),
@@ -406,7 +429,13 @@ func registerPluginStoreAPI(mux *http.ServeMux, d *common.Deps) {
 		}
 		// Store registration is lazy — a download is the first interaction
 		// that needs a store identity, so enrol before building the request.
-		checkinAfterRegistration(d, enroll.EnsureRegistered(r.Context(), d.Cfg, d.Settings)) // ADR-0148 §2
+		effReg := enroll.EnsureRegistered(r.Context(), d.Cfg, d.Settings)
+		// ut-docs#7657: an ADR-0200 honesty guard kept the till unregistered.
+		if key, refused := lazyRegisterRefusalKey(r.Context(), d, effReg); refused {
+			respond(w, http.StatusConflict, key)
+			return
+		}
+		checkinAfterRegistration(d, effReg) // ADR-0148 §2
 		installer, effCfg, err := storeInstaller(d)
 		if err != nil {
 			respond(w, http.StatusInternalServerError, "plugins.install.error.configuration")
@@ -420,7 +449,7 @@ func registerPluginStoreAPI(mux *http.ServeMux, d *common.Deps) {
 			DeviceID:      marketplace.DeviceIDFromConfig(&effCfg.Marketplace),
 		})
 		if err != nil {
-			// ut-docs#673/#703/#704/#3541/#6548: one classification path —
+			// ut-docs#673/#703/#704/#3541/#6548/#7996: one classification path —
 			// marketplace codes keep their key+status, a transport failure
 			// is "unreachable", anything else a translated key. The raw
 			// error is logged, never sent to the browser.

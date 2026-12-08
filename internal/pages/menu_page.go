@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/notify"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/uislot"
 )
@@ -222,6 +223,17 @@ func init() {
 		"reports": func(v *menuVisibility) bool {
 			return canPerform(v.d, v.r, "reports")
 		},
+		// ut-docs#7946: the /customers tile; the page and its routes 403 on
+		// the same action (customer PII incl. email, like /api/data/customers).
+		"data_management": func(v *menuVisibility) bool {
+			return canPerform(v.d, v.r, "data_management")
+		},
+		// ADR-0193 (ut-docs#6385): the Notifications tile exists only while the
+		// centre is switched on, and only for a viewer the page itself admits
+		// (a cashier is sale-only: no tile, 403 on the route).
+		"notifications.view": func(v *menuVisibility) bool {
+			return notify.CenterOn() && canPerform(v.d, v.r, noticesViewAction)
+		},
 		// ut-docs#3079: the /plugins tile and base.html's plugin/language-
 		// pack update links — /plugins and /plugins/store 403 on it too.
 		"plugin_management": func(v *menuVisibility) bool {
@@ -234,25 +246,17 @@ func init() {
 		"stock_management": func(v *menuVisibility) bool {
 			return canPerform(v.d, v.r, "stock_management")
 		},
-		// §146a Abs. 4 AO fiscal register (ut-docs#665): the nav TILE is
-		// Germany-only -- no other market has this obligation, so
-		// surfacing it elsewhere would just be clutter. Checked as an
-		// explicit country=="DE" comparison, not fiscal.RequiresHardGate
-		// (ut-docs#1208 widened that to also cover Turkey's unrelated YN
-		// ÖKC obligation -- reusing it here would wrongly surface this
-		// §146a-specific tile for a TR shop too). As of ut-docs#1084,
-		// country alone is no longer sufficient: the tile also requires
-		// the German tax plugin to be installed and active
-		// (fiscalRegisterPluginActive, fiscal_register_page.go) -- a shop
-		// with country=DE and zero plugins installed must not see this
-		// tile (the exact objection ut-docs#1026 raised). The page ROUTE
-		// itself is deliberately NOT gated the same way -- see
-		// fiscalRegisterPluginActive's own doc comment for why (a
-		// docs-shots screenshot-harness constraint) -- so this is a
-		// visibility-only fix, not a reachability one. Nested under the
-		// manager gate, as the tile always was.
+		// §146a Abs. 4 AO fiscal register (ut-docs#665): the nav TILE shows
+		// only when exactly one active plugin provides `fiscal.register` for
+		// the shop's country (ADR-0129 §3, ut-docs#3180 6a), so no other
+		// market sees it and a country-only shop with no plugin (the exact
+		// objection ut-docs#1026 raised) does not either. The page ROUTE
+		// itself stays ungated (a docs-shots constraint; see
+		// fiscalRegisterTileVisible), so this is visibility-only. The
+		// predicate NAME is renamed in 6b together with its uislot and
+		// permission_groups keys. Nested under the manager gate.
 		"fiscal_register_de": func(v *menuVisibility) bool {
-			return v.visible("settings") && v.d.CurrentState().Country == "DE" && fiscalRegisterPluginActive(v.r.Context(), v.d)
+			return v.visible("settings") && fiscalRegisterTileVisible(v.r.Context(), v.d, v.d.CurrentState().Country)
 		},
 		// Türkiye fiscal-device page (YN ÖKC, fiscal_device_page.go):
 		// same shape as the German tile — country AND the Turkish
@@ -478,6 +482,8 @@ func registerMenu(mux *http.ServeMux, d *common.Deps) {
 			// ADR-0190: a manager sees one quiet line when the shop-type
 			// template tucks tiles away, with the way to restore them.
 			"templateTucked": menuTemplateTucked(d, r),
+			// ut-docs#7941: bottle-deposit payouts have no place in a barber / salon / service shop.
+			"showPfand": menuShowsPfand(d, r),
 			// S7: the 7 day "shop type changed" undo strip (manager, main till).
 			"shopTypeBanner": shopTypeUndoBannerFor(d, r, locale),
 			"backToSaleURL":  saleScreenReturnURL(mode),
@@ -505,4 +511,11 @@ func menuTemplateTucked(d *common.Deps, r *http.Request) bool {
 		}
 	}
 	return false
+}
+
+// menuShowsPfand reports whether the Menu shows the Deposit refund tile: every
+// shop type except service (barber, salon), which never takes bottle deposits.
+func menuShowsPfand(d *common.Deps, r *http.Request) bool {
+	t, _, _ := d.Settings.Get(r.Context(), "shop.type")
+	return strings.TrimSpace(t) != "service"
 }

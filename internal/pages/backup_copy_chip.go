@@ -122,14 +122,19 @@ func offsiteFailingLong(ctx context.Context, d *common.Deps, now time.Time) bool
 }
 
 // offsiteKeyUnasked: this till is an entitled main till that already holds a
-// backup key and its shop has not been asked about a cloud copy of it.
+// backup key, its shop has not been asked about a cloud copy of it, and the
+// owner has not blocked the copy on my.
 func offsiteKeyUnasked(ctx context.Context, d *common.Deps) bool {
 	if d.Settings == nil || d.Db == nil || d.Cfg == nil {
 		return false
 	}
 	svc := offsitebackup.Shared(d.Cfg, d.Db)
+	svc.Uploader.ForgetOtherStore(ctx)
 	if svc.Gate(ctx) != offsitebackup.GateOpen || !svc.HasKey() {
 		return false
+	}
+	if b, _, _ := d.Settings.Get(ctx, data.OffsiteEscrowBlockedKey); strings.TrimSpace(b) == "1" {
+		return false // the owner removed and blocked the copy on my.: nothing to ask (ut-docs#7607 F8)
 	}
 	v, _, _ := d.Settings.Get(ctx, data.OffsiteKeyInCloudKey)
 	return strings.TrimSpace(v) == ""

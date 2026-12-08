@@ -181,15 +181,17 @@ func TestCatalogExport_ReorderLevelSurvivesExportWipeReimport(t *testing.T) {
 	}
 	exported := rec.Body.String()
 	lines := strings.Split(strings.TrimSpace(exported), "\n")
-	if !strings.HasSuffix(lines[0], ",Item type,Reorder level") {
+	// ut-docs#7870 added the Tags column after it.
+	if !strings.HasSuffix(lines[0], ",Item type,Reorder level,Tags") {
 		t.Fatalf("header missing Reorder level: %q", lines[0])
 	}
 	var sawBlank, sawTwelve bool
 	for _, l := range lines[1:] {
-		if strings.Contains(l, "RT-1") && strings.HasSuffix(l, ",12") {
+		// The Tags cell (empty here) follows the reorder level.
+		if strings.Contains(l, "RT-1") && strings.HasSuffix(l, ",12,") {
 			sawTwelve = true
 		}
-		if strings.Contains(l, "RT-2") && strings.HasSuffix(l, ",") {
+		if strings.Contains(l, "RT-2") && strings.HasSuffix(l, ",,") {
 			sawBlank = true
 		}
 	}

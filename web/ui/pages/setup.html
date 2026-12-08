@@ -1,7 +1,9 @@
 <!DOCTYPE html>
-<html lang="{{ locale }}" dir="{{ dir }}" class="fx-{{ fxlevel }}" style="--ui-scale: {{ uiscale }}">
+<html lang="{{ locale }}" dir="{{ dir }}" class="fx-{{ fxlevel }}" style="--ui-scale: {{ uiscale }}"{{ if zoomext }} data-zoom-ext="on"{{ end }}>
   <head>
-    <meta charset="utf-8" />
+    <meta charset="utf-8" />{{ if zoomext }}
+    {{- /* ut-docs#7449: the shared motion code loads first and only while the extended zoom is on, so the first-run page is byte-identical while dark. */}}
+    <script src="/public/ut-motion.js?v={{ assetv "public/ut-motion.js" }}"></script>{{ end }}
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <!-- ut-docs#239: see web/ui/layouts/base.html for why. -->
     <meta name="htmx-config" content='{"defaultSettleDelay":0}'>
@@ -55,12 +57,13 @@
          ut-docs#3709: no sample-data control and no restore step any more —
          finishing lands on /import?welcome=1, which offers importing a
          file, loading sample data, or skipping. Steps: 1 language,
-         2 country, 3 business identity (DE), 4 shop name, 5 shop type,
-         6 admin PIN, 7 done. Step 8 (ADR-0166, ut-docs#4610) is the pair-first
+         2 country + town or city (ut-docs#7717), 3 business identity (DE),
+         4 shop name, 5 shop type, 6 admin PIN, 9 shop contact details
+         (optional, ut-docs#7720), 7 done. Step 8 (ADR-0166, ut-docs#4610) is the pair-first
          path's "Your shop": a till paired with its my.universaltill.com shop
          opens on it, and nxt()/prv() skip the steps the cloud already
          answered (country, shop name, shop type - ADR-0171) and the Germany-only one. -->
-    <main class="setup-card" x-data="{ step: {{ .startStep }}, last: 7,
+    <main class="setup-card" :class="{ 'is-wide': step === 9 }" x-data="{ step: {{ .startStep }},
                                        country: '{{ .detectedCountry }}', currency: '{{ .detectedCurrency }}',
                                        tax: '{{ .detectedTaxRate }}', taxinc: '{{ if .detectedTaxInclusive }}on{{ else }}off{{ end }}',
                                        currencyTouched: false,
@@ -69,9 +72,10 @@
                                        cloudName: {{ if .cloudShop }}{{ if .cloudShop.HasName }}true{{ else }}false{{ end }}{{ else }}false{{ end }},
                                        cloudShopType: {{ if .cloudShop }}{{ if .cloudShop.ShopType }}true{{ else }}false{{ end }}{{ else }}false{{ end }},
                                        busy: false, errMsg: '', errStep: 0, errField: '',
+                                       city: '', share: true, detailsSkipped: false,
                                        srvErrStep: {{ if .errKey }}{{ .errStep }}{{ else }}0{{ end }},
                                        srvErrField: '{{ if eq .errKey "auth.error.pin_format" }}pin{{ else if eq .errKey "auth.error.pin_mismatch" }}pin_confirm{{ end }}',
-                                       seq: [2, 3, 4, 5, 6, 7],
+                                       seq: [2, 3, 4, 5, 6, 9, 7],
                                        stepCountries: [{{ range .taxStepCountries }}'{{ . }}',{{ end }}],
                                        tileCountries: [{{ range .installableTaxPlugins }}'{{ .Country }}',{{ end }}],
                                        tseCountry: '{{ .tseCountry }}',
@@ -79,18 +83,42 @@
                                        nxt(f) { let i = this.seq.indexOf(f); for (i++; i < this.seq.length; i++) { if (!this.skip(this.seq[i])) return this.seq[i]; } return 7; },
                                        prv(f) { let i = this.seq.indexOf(f); for (i--; i >= 0; i--) { if (!this.skip(this.seq[i])) return this.seq[i]; } return this.cloud ? 8 : 1; },
                                        frm() { return document.getElementById('setup-form'); },
+                                       srvOn(n) { return this.srvErrStep === n && this.step === n; },
+                                       dotSteps() { return [1].concat(this.seq.filter(s => !this.skip(s))); },
+                                       dotOn(s) { const d = this.dotSteps(), at = d.indexOf(this.step); return d.indexOf(s) <= (at < 0 ? 0 : at); },
+                                       countryLabel() { const c = this.country, t = c ? document.querySelector('.picker-tile[value=\'' + c + '\']') : null; return t ? t.textContent.trim() : ''; },
+                                       cityProblem() { if (this.skip(2)) return ''; const v = this.frm().elements['city'].value.trim(); if (v === '') return 'city_required'; if ([...v].length > 80 || /[\u0000-\u001f\u007f\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/.test(v)) return 'city_invalid'; return ''; },
+                                       leave2() { const c = this.cityProblem(); if (c) { this.fail(2, c, true, 'city'); return; } this.clearErr(); this.step = this.nxt(2); },
+                                       detailNames: ['street', 'number', 'postcode', 'contact_name', 'phone', 'email', 'website'],
+                                       detailsEmpty() { const e = this.frm().elements; return this.detailNames.every(n => e['details_' + n].value.trim() === ''); },
+                                       detailsProblem() {
+                                         if (this.detailsSkipped) return null;
+                                         const e = this.frm().elements, bad = /[\u0000-\u001f\u007f\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/;
+                                         for (const n of this.detailNames) {
+                                           const v = e['details_' + n].value.trim(); if (v === '') continue;
+                                           const max = n === 'contact_name' ? 80 : (n === 'phone' ? 32 : (n === 'email' ? 254 : (n === 'website' ? 2048 : 200)));
+                                           if (bad.test(v)) return [n, 'details_characters'];
+                                           if ([...v].length > max) return [n, 'details_too_long'];
+                                           if (n === 'phone' && (!/^[0-9+()\-. ]+$/.test(v) || !/[0-9]/.test(v))) return [n, 'details_phone'];
+                                           if (n === 'email' && !/^[^\s@<>,]+@[^\s@<>,]+$/.test(v)) return [n, 'details_email'];
+                                           if (n === 'website' && /\s/.test(v)) return [n, 'details_website'];
+                                         }
+                                         return null;
+                                       },
+                                       skip9() { const e = this.frm().elements; this.detailNames.forEach(n => { e['details_' + n].value = ''; }); this.detailsSkipped = true; this.clearErr(); this.step = this.nxt(9); },
+                                       leave9() { const p = this.detailsProblem(); if (p) { this.fail(9, p[1], true, 'details_' + p[0]); return; } if (this.detailsEmpty()) { this.skip9(); return; } this.clearErr(); this.step = this.nxt(9); },
                                        pinProblem() { const e = this.frm().elements, p = e['pin'].value; if (!/^[0-9]{4,8}$/.test(p)) return 'pin_format'; if (p !== e['pin_confirm'].value) return 'pin_mismatch'; return ''; },
                                        nameProblem() { if (this.skip(4)) return ''; const e = this.frm().elements; if (e['store_name'].value.trim() === '') return 'store_name'; if (e['till_name'].value.trim() === '') return 'till_name'; return ''; },
                                        clearErr() { this.errMsg = ''; this.errField = ''; this.srvErrStep = 0; this.srvErrField = ''; },
-                                       fail(step, key, toField) {
+                                       fail(step, key, toField, field) {
                                          this.errMsg = ''; this.errStep = step; this.srvErrStep = 0; this.srvErrField = '';
-                                         this.errField = key === 'pin_format' ? 'pin' : (key === 'pin_mismatch' ? 'pin_confirm' : '');
+                                         this.errField = field || (key === 'pin_format' ? 'pin' : (key === 'pin_mismatch' ? 'pin_confirm' : ''));
                                          this.step = step;
                                          this.$nextTick(() => {
                                            this.errMsg = this.frm().getAttribute('data-e-' + key);
                                            this.$nextTick(() => {
                                              const e = this.frm().elements;
-                                             if (toField && this.errField) { const el = e[this.errField]; if (key === 'pin_mismatch') el.value = ''; el.focus(); if (el.select) el.select(); return; }
+                                             if (toField && this.errField) { const el = e[this.errField]; if (key === 'pin_mismatch') el.value = ''; el.focus(); if (el.select) el.select(); if (el.scrollIntoView) el.scrollIntoView({ block: 'nearest' }); return; }
                                              const a = document.getElementById('setup-err-' + step);
                                              if (a) { a.focus(); a.scrollIntoView({ block: 'nearest' }); }
                                            });
@@ -108,26 +136,35 @@
                                        submit(ev) {
                                          if (this.busy) { ev.preventDefault(); return; }
                                          if (this.step !== 7) { ev.preventDefault(); this.enter(ev); return; }
+                                         const c = this.cityProblem(); if (c) { ev.preventDefault(); this.fail(2, c, true, 'city'); return; }
                                          const n = this.nameProblem(); if (n) { ev.preventDefault(); this.fail(4, n, false); return; }
+                                         const dp = this.detailsProblem(); if (dp) { ev.preventDefault(); this.fail(9, dp[1], true, 'details_' + dp[0]); return; }
                                          const p = this.pinProblem(); if (p) { ev.preventDefault(); this.fail(6, p, false); return; }
                                          this.busy = true;
                                        } }"
-                                     x-init="$watch('step', v => { if (v !== errStep) { errMsg = ''; errField = ''; } if (v !== srvErrStep) { srvErrStep = 0; srvErrField = ''; } }); $nextTick(() => { let n = 0; const go = () => { const a = srvErrStep ? document.querySelector('[data-server-error]') : null; if (!a) return; if (a.offsetParent === null) { if (++n < 30) requestAnimationFrame(go); return; } a.focus(); a.scrollIntoView({ block: 'nearest' }); }; go(); })"
+                                     x-init="$watch('step', v => { if (v !== errStep) { errMsg = ''; errField = ''; } if (v !== srvErrStep) { srvErrStep = 0; srvErrField = ''; } if (v === 9) { detailsSkipped = false; } }); $nextTick(() => { let n = 0; const go = () => { const a = srvErrStep ? document.querySelector('[data-server-error]') : null; if (!a) return; if (a.offsetParent === null) { if (++n < 30) requestAnimationFrame(go); return; } a.focus(); a.scrollIntoView({ block: 'nearest' }); }; go(); })"
                                      @pageshow.window="if ($event.persisted) busy = false">
       <img class="login-logo" src="/public/assets/logo/unitill-logo.svg" alt="Universal Till" />
       <div class="setup-dots" aria-hidden="true">
-        <template x-for="i in last"><span class="setup-dot" :class="{ active: i <= step }"></span></template>
+        {{/* ut-docs#7720: one dot per step actually shown (seq minus skipped
+             steps, plus step 1), lit up to the current one. Step 9 sits
+             before 7 in seq, so a numeric "i <= step" would light them all. */}}
+        <template x-for="s in dotSteps()" :key="s"><span class="setup-dot" :class="{ active: dotOn(s) }"></span></template>
       </div>
 
       {{/* Steps 6 and 7 carry their own in-step alert (next to the field /
            the button, ut-docs#6929); this top banner serves the other server
            keys (identity, names, cloud). Step-scoped: retired when the
            operator leaves the step the error belongs to. */}}
-      {{ if and .errKey (ne .errStep 6) (ne .errStep 7) }}<div tabindex="-1" data-server-error x-show="srvErrStep === step"><p class="login-error" role="alert">{{ T .errKey }}</p></div>{{ end }}
+      {{ if and .errKey (ne .errStep 6) (ne .errStep 7) (ne .errStep 2) (ne .errStep 9) }}<div tabindex="-1" data-server-error x-show="srvErrStep === step"><p class="login-error" role="alert">{{ T .errKey }}</p></div>{{ end }}
 
-      <form method="post" action="/api/setup" id="setup-form" @submit="submit($event)" :aria-busy="busy ? 'true' : 'false'"
+      <form method="post" action="/api/setup" id="setup-form" novalidate @submit="submit($event)" :aria-busy="busy ? 'true' : 'false'"
             data-e-pin_format="{{ T "auth.error.pin_format" }}" data-e-pin_mismatch="{{ T "auth.error.pin_mismatch" }}"
             data-e-store_name="{{ T "setup.error.store_name_required" }}" data-e-till_name="{{ T "tills.pairing.error.name_required_field" }}"
+            data-e-city_required="{{ T "setup.error.city_required" }}" data-e-city_invalid="{{ T "setup.error.city_invalid" }}"
+            data-e-details_email="{{ T "setup.details.error.email" }}" data-e-details_phone="{{ T "setup.details.error.phone" }}"
+            data-e-details_website="{{ T "setup.details.error.website" }}" data-e-details_too_long="{{ T "setup.details.error.too_long" }}"
+            data-e-details_characters="{{ T "setup.details.error.characters" }}"
             data-busy-hint="{{ T "setup.busy_hint" }}">
         <input type="hidden" name="setup_nonce" value="{{ .setupNonce }}">
         {{ if .cloudShop }}<input type="hidden" name="cloud_paired" value="1">{{ end }}
@@ -262,10 +299,23 @@
                currencyTouched only flips true on a genuine tile @click above
                (was @change on the native select). -->
           <input type="hidden" name="currency_touched" :value="currencyTouched ? '1' : '0'">
+          {{/* ut-docs#7717 (ADR-0238 d1): the town or city, required. Never
+               prefilled from IP, OS locale or timezone; a server re-render
+               keeps the typed value. No native required (#6929): Next stays
+               enabled and jumps to this field with the message (UX §1). */}}
+          <label class="setup-city">{{ T "setup.country.city_label" }}
+            <input type="text" name="city" value="{{ .city }}" maxlength="80" dir="auto" autocomplete="address-level2"
+                   autocapitalize="words" spellcheck="false" enterkeyhint="next" aria-required="true"
+                   aria-describedby="setup-err-2 setup-srv-err-2"
+                   :aria-invalid="(errStep === 2 && errMsg) || srvOn(2) ? 'true' : 'false'"
+                   x-init="city = $el.value" @input="city = $el.value; clearErr()" data-testid="setup-city">
+          </label>
+          {{ if and .errKey (eq .errStep 2) }}<p class="field-error-msg" id="setup-srv-err-2" role="alert" tabindex="-1" data-server-error x-show="srvErrStep === step">{{ T .errKey }}</p>{{ end }}
+          <template x-if="errMsg && errStep === 2"><p class="field-error-msg" role="alert" tabindex="-1" id="setup-err-2" x-text="errMsg"></p></template>
           <p class="muted" x-show="currency"><span x-text="currency"></span> · <span x-text="tax"></span>% </p>
           <div class="setup-nav">
             <button type="button" class="btn secondary" @click="step = prv(2)">{{ T "setup.back" }}</button>
-            <button type="button" class="btn primary" data-next @click="step = nxt(2)">{{ T "setup.next" }}</button>
+            <button type="button" class="btn primary" data-next @click="leave2()">{{ T "setup.next" }}</button>
           </div>
         </section>
 
@@ -488,6 +538,58 @@
           </div>
         </section>
 
+        <!-- Step 9 · the shop's contact details (ut-docs#7720, ADR-0238 d2):
+             optional, encouraged, the last step that asks anything. The
+             share tick and its notice sit ABOVE the fields (UX §2: at
+             1024x600 a notice below them falls under the fold). The tick is
+             an opt-out under legitimate interests, ticked by default, never
+             called consent. Skip for now disables the fieldset, so nothing
+             (not even the tick) is posted and no decision is recorded. -->
+        <section x-show="step === 9" x-cloak data-step="9" data-testid="setup-details">
+          <h1>{{ T "setup.details.title" }}</h1>
+          <p class="muted setup-intro">{{ T "setup.details.hint" }}</p>
+          <fieldset class="setup-details-fieldset" :disabled="detailsSkipped">
+            <input type="hidden" name="share_details_shown" value="1">
+            <div class="setup-share">
+              <p class="setup-share-heading">{{ T "setup.details.share_heading" }}</p>
+              <label class="setup-share-tick">
+                <input type="checkbox" name="share_details" value="on"{{ if .shareChecked }} checked{{ end }}
+                       aria-describedby="setup-share-notice setup-share-stop"
+                       x-init="share = $el.checked" @change="share = $el.checked" data-testid="setup-share-details">
+                {{ T "setup.details.share_label" }}
+              </label>
+              <p class="muted" x-show="!share" aria-live="polite" data-testid="setup-details-kept-local">{{ T "setup.details.kept_local" }}</p>
+              <p class="muted" id="setup-share-notice">{{ T "setup.details.share_notice" }}</p>
+              <p class="muted" id="setup-share-stop">{{ T "setup.details.share_stop" }}</p>
+              <p class="muted">{{ T "setup.details.share_more" }}</p>
+            </div>
+            <div class="setup-details-grid">
+              {{ range .detailFields }}
+              <label>{{ T .LabelKey }}
+                <input type="{{ .Type }}" name="details_{{ .Name }}" value="{{ index $.details .Name }}" maxlength="{{ .Max }}" dir="{{ .Dir }}"
+                       autocomplete="{{ .Autocomplete }}"{{ if .Autocap }} autocapitalize="{{ .Autocap }}"{{ end }}{{ if .NoSpellcheck }} spellcheck="false"{{ end }}{{ if .Inputmode }} inputmode="{{ .Inputmode }}"{{ end }}
+                       enterkeyhint="{{ .EnterKey }}" @input="clearErr()" data-testid="setup-details-{{ .Name }}"
+                       :aria-invalid="(errStep === 9 && errField === 'details_{{ .Name }}' && errMsg){{ if and $.errKey (eq $.errStep 9) (eq $.detailsErrField .Name) }} || srvOn(9){{ end }} ? 'true' : 'false'">
+                {{ if eq .Name "contact_name" }}<span class="muted">{{ T "setup.details.contact_name_hint" }}</span>{{ end }}
+                <template x-if="errMsg && errStep === 9 && errField === 'details_{{ .Name }}'"><span class="field-error-msg" role="alert" tabindex="-1" id="setup-err-9" x-text="errMsg"></span></template>
+                {{ if and $.errKey (eq $.errStep 9) (eq $.detailsErrField .Name) }}<span class="field-error-msg" role="alert" tabindex="-1" data-server-error x-show="srvErrStep === step">{{ T $.errKey }}</span>{{ end }}
+              </label>
+              {{ if eq .Name "postcode" }}
+              <div class="setup-place" x-show="city.trim() !== ''">
+                <span>{{ T "setup.details.place" }}</span>
+                <span class="setup-place-value"><bdi x-text="city.trim() + (countryLabel() ? ', ' + countryLabel() : '')"></bdi></span>
+              </div>
+              {{ end }}
+              {{ end }}
+            </div>
+          </fieldset>
+          <div class="setup-nav">
+            <button type="button" class="btn secondary" @click="step = prv(9)">{{ T "setup.back" }}</button>
+            <button type="button" class="btn secondary" @click="skip9()" data-testid="setup-details-skip">{{ T "setup.details.skip" }}</button>
+            <button type="button" class="btn primary" data-next @click="leave9()">{{ T "setup.details.save" }}</button>
+          </div>
+        </section>
+
         <!-- Step 7 · done -->
         <section x-show="step === 7" x-cloak data-step="7">
           <h1>{{ T "setup.done.title" }}</h1>
@@ -496,21 +598,47 @@
                itself in the background once setup is finished; this screen
                tells the owner plainly what it sends (information, not a
                checkbox) and Finish stores that it was shown. The wording is
-               the owner-approved checkin-notice-v2 text. The
+               checkin-notice-v3 text (ADR-0238, legal #7716). The
                cloud terms are no longer asked here: they stay at claim, on a
                paid feature and at a plugin download. */}}
           {{ if .cloudShop }}
           {{ if .cloudShop.HasName }}<p data-testid="setup-joined-shop">{{ T "setup.cloud.shop_name" }}: <strong>{{ .cloudShop.Name }}</strong></p>{{ end }}
           {{ end }}
-          <div class="registration-notice set-gap-s" data-testid="registration-notice">
-            <h2 class="h5 set-gap-s">{{ T "registration.notice.title" }}</h2>
-            <p class="muted">{{ T "registration.notice.body" }}</p>
-            <p class="muted">{{ T "registration.notice.fields" }}</p>
-            <p class="muted">{{ T "registration.notice.purpose" }}</p>
-            <p class="muted">{{ T "registration.notice.retention" }}</p>
-            <p class="muted">{{ T "registration.notice.availability" }}</p>
-            <p class="muted">{{ T "registration.notice.stop_hint" }}</p>
-            <p class="muted">{{ T "registration.notice.controller" }}</p>
+          {{/* ut-docs#7716 (notice-read-v1, legal record 2026-12-04): the summary
+               (setup variants of "sent" and "stop"), the full text open, and
+               a secondary toggle "I have read this". The toggle never
+               submits and is never Finish; Finish stays the one primary and
+               works pressed or not. Not pressing is a postponement, nothing
+               more. No tick here (it lives on the details step) and no
+               "Remind me later" button. */}}
+          <div class="notice-read-wizard set-gap-s" data-testid="notice-read-wizard" x-data="{ read: false }">
+            <h2 class="h5 set-gap-s">{{ T "notice.read.title" }}</h2>
+            <p class="muted">{{ T "notice.read.lead" }}</p>
+            <h3 class="h6">{{ T "notice.read.sent_heading" }}</h3>
+            <p class="muted">{{ T "notice.read.sent_wizard" }}</p>
+            <h3 class="h6">{{ T "notice.read.why_heading" }}</h3>
+            <p class="muted">{{ T "notice.read.why" }}</p>
+            <h3 class="h6">{{ T "notice.read.never_heading" }}</h3>
+            <p class="muted">{{ T "notice.read.never" }}</p>
+            <h3 class="h6">{{ T "notice.read.stop_heading" }}</h3>
+            <p class="muted">{{ T "notice.read.stop_wizard_v2" }}</p>
+            <h3 class="h6">{{ T "notice.read.full_heading" }}</h3>
+          <div class="registration-notice set-gap-s" data-testid="registration-notice" data-notice-version="checkin-notice-v4">
+            <h2 class="h5 set-gap-s">{{ T "registration.notice.v3.title" }}</h2>
+            <p class="muted">{{ T "registration.notice.v3.body" }}</p>
+            <p class="muted">{{ T "registration.notice.v4.receipt" }}</p>
+            <p class="muted">{{ T "registration.notice.v3.fields" }}</p>
+            <p class="muted">{{ T "registration.notice.v3.required" }}</p>
+            <p class="muted">{{ T "registration.notice.v3.purpose" }}</p>
+            <p class="muted">{{ T "registration.notice.v3.retention" }}</p>
+            <p class="muted">{{ T "registration.notice.v3.availability" }}</p>
+            <p class="muted">{{ T "registration.notice.v4.stop_hint" }}</p>
+            <p class="muted">{{ T "registration.notice.v3.controller" }}</p>
+          </div>
+            <p class="muted" data-testid="notice-read-effect">{{ T "notice.read.effect" }}</p>
+            <p class="muted" data-testid="notice-read-receipt-line">{{ T "notice.read.receipt_setup" }}</p>
+            <input type="hidden" name="notice_read" value="0" x-bind:value="read ? '1' : '0'">
+            <button type="button" class="btn secondary btn-touch" x-bind:aria-pressed="read ? 'true' : 'false'" @click="read = !read" data-testid="notice-read-toggle">{{ T "notice.read.confirm" }}</button>
           </div>
           {{/* ADR-0121 §7 (ut-docs#3872): plugin panels (setup.wizard.steps),
                rendered inline by the handler (renderSetupSlot) and
@@ -700,7 +828,7 @@
             {{/* ut-docs#3428: camera overlay for the pairing scan (same pattern as the
                  sell-screen scan overlay; strings ride on data-msg-* because the scripts
                  are static files). */}}
-            <div id="setup-join-scan-overlay" class="ai-identify-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="setup-join-scan-title"
+            <div id="setup-join-scan-overlay" class="ai-identify-overlay" hidden data-ut-overlay data-ut-no-scrim role="dialog" aria-modal="true" aria-labelledby="setup-join-scan-title"
                  data-decoder-v="{{ assetv "public/vendor/barcode-detector/ponyfill.js" }}"
                  data-msg-permission-denied="{{ T "scan.pair.permission_denied" }}"
                  data-msg-no-camera="{{ T "scan.pair.no_camera" }}"
@@ -781,7 +909,7 @@
       // it and the code stays valid until it expires.
       document.body.addEventListener('htmx:afterSwap', function (ev) {
         if (ev.detail.target && ev.detail.target.id === 'setup-cloud-msg') {
-          var h = document.getElementById('setup-cloud-replace-title');
+          var h = document.getElementById('setup-cloud-replace-title') || document.getElementById('setup-cloud-rejoin-title');
           if (h) { h.focus(); }
         }
       });

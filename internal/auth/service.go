@@ -31,6 +31,10 @@ const (
 	lockoutDuration    = 30 * time.Second
 	maxLockoutDuration = 15 * time.Minute
 
+	// lockoutWindow is the sliding window failed guesses are counted in when
+	// auth.lockout_sliding_window is on (ut-docs#7601).
+	lockoutWindow = 10 * time.Minute
+
 	// lockoutQuietReset is how long without a single failed guess drops the
 	// escalation back to lockoutDuration. It must stay >= maxLockoutDuration
 	// so waiting the level out is never cheaper than just sitting out the cap.
@@ -85,9 +89,17 @@ type Service struct {
 	// stay until that token is presented again: bounded by logins, 64 B each.
 	boardOnly sync.Map // token hash -> struct{}
 
+	// slidingLockout is the ut-docs#7601 seam (set by pages.Init; auth stays
+	// SQL-free): reports whether the auth.lockout_sliding_window flag is on.
+	// Not installed = off.
+	slidingLockout atomic.Value // func() bool
+
 	mu       sync.Mutex
 	failures int
-	lockedTo time.Time
+	// failTimes holds the in-window failed guesses while the sliding window
+	// is on (len <= maxFailedAttempts).
+	failTimes []time.Time
+	lockedTo  time.Time
 	// lockouts is the consecutive-lockout level (the next lockout lasts
 	// lockoutDuration<<lockouts). A successful PIN does not reset it, or an
 	// attacker could hand the 30 s rate back by letting a real login through
@@ -106,6 +118,20 @@ func NewService(db *sql.DB) *Service {
 
 func (s *Service) Repo() *data.AuthRepo { return s.repo }
 
+// SetSlidingLockoutCheck installs the reader of the dark flag
+// auth.lockout_sliding_window (ut-docs#7601).
+func (s *Service) SetSlidingLockoutCheck(fn func() bool) {
+	if fn != nil {
+		s.slidingLockout.Store(fn)
+	}
+}
+
+// SlidingLockoutEnabled reports whether the sliding lockout window is on.
+func (s *Service) SlidingLockoutEnabled() bool {
+	fn, _ := s.slidingLockout.Load().(func() bool)
+	return fn != nil && fn()
+}
+
 func hashToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
@@ -122,9 +148,10 @@ func (s *Service) clock() time.Time {
 // recordFailure counts a wrong PIN. The 5th in a row locks the device for
 // lockoutDuration<<lockouts, capped at maxLockoutDuration (ut-docs#5141).
 func (s *Service) recordFailure() {
+	sliding := s.SlidingLockoutEnabled() // read before s.mu: the check may touch the DB
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.failLocked()
+	s.failLocked(sliding)
 }
 
 // beginAttempt checks the lockout and reserves a slot for this guess in one
@@ -133,9 +160,15 @@ func (s *Service) recordFailure() {
 // check before any of them is recorded. false = locked out; true must be
 // followed by exactly one endAttempt (ut-docs#5141 review).
 func (s *Service) beginAttempt() bool {
+	sliding := s.SlidingLockoutEnabled()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.clock().Before(s.lockedTo) || s.failures+s.inFlight >= maxFailedAttempts {
+	failures := s.failures
+	if sliding {
+		s.pruneFailTimesLocked(s.clock())
+		failures = len(s.failTimes)
+	}
+	if s.clock().Before(s.lockedTo) || failures+s.inFlight >= maxFailedAttempts {
 		return false
 	}
 	s.inFlight++
@@ -145,26 +178,52 @@ func (s *Service) beginAttempt() bool {
 // endAttempt releases beginAttempt's slot and records the outcome. A guess
 // that errored before verifying counts as a failure (fail closed).
 func (s *Service) endAttempt(ok bool) {
+	sliding := s.SlidingLockoutEnabled()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.inFlight--
 	if ok {
+		if sliding {
+			// ut-docs#7601: a right PIN proves nothing about the guesses
+			// before it; the in-window failures (and any lock) stand.
+			return
+		}
 		s.failures = 0
 		s.lockedTo = time.Time{}
 		return
 	}
-	s.failLocked()
+	s.failLocked(sliding)
 }
 
-// failLocked is recordFailure's body; s.mu must be held.
-func (s *Service) failLocked() {
+// pruneFailTimesLocked drops failures older than lockoutWindow; s.mu held.
+func (s *Service) pruneFailTimesLocked(now time.Time) {
+	cutoff := now.Add(-lockoutWindow)
+	kept := s.failTimes[:0]
+	for _, t := range s.failTimes {
+		if t.After(cutoff) {
+			kept = append(kept, t)
+		}
+	}
+	s.failTimes = kept
+}
+
+// failLocked is recordFailure's body; s.mu must be held. sliding selects the
+// ut-docs#7601 window counting (failTimes) over the consecutive counter.
+func (s *Service) failLocked(sliding bool) {
 	now := s.clock()
 	if !s.lastFailure.IsZero() && now.Sub(s.lastFailure) > lockoutQuietReset {
 		s.lockouts = 0
 		s.failures = 0
+		s.failTimes = nil
 	}
 	s.lastFailure = now
-	s.failures++
+	if sliding {
+		s.pruneFailTimesLocked(now)
+		s.failTimes = append(s.failTimes, now)
+		s.failures = len(s.failTimes)
+	} else {
+		s.failures++
+	}
 	if s.failures >= maxFailedAttempts {
 		d := lockoutDuration << s.lockouts
 		if d < maxLockoutDuration {
@@ -175,6 +234,7 @@ func (s *Service) failLocked() {
 		}
 		s.lockedTo = now.Add(d)
 		s.failures = 0
+		s.failTimes = nil
 	}
 }
 
@@ -461,29 +521,52 @@ func (s *Service) ChangeOwnPIN(ctx context.Context, userID, currentPIN, newPIN s
 // unchanged, and sessions are revoked only after it succeeded. A nil
 // persist is the local SetUserPIN.
 func (s *Service) ChangeOwnPINVia(ctx context.Context, userID, currentPIN, newPIN string, persist func(ctx context.Context, hash string) error) error {
+	local := persist == nil
 	if persist == nil {
 		persist = func(ctx context.Context, hash string) error { return s.repo.SetUserPIN(ctx, userID, hash) }
 	}
+	// ut-docs#7417: a local write (this till is the main till) holds the
+	// PIN-write lock from the uniqueness check to the write, so a sealed
+	// apply from an additional till cannot slip between them. Taken BEFORE
+	// the attempt slot so a waiter never holds a lockout slot (review L3).
+	// A write through to a main till (persist != nil) never takes it.
+	if local {
+		unlockWrite, lerr := LockPINWriteCtx(ctx)
+		if lerr != nil {
+			return lerr
+		}
+		defer unlockWrite()
+	}
+	// ut-docs#7600: ONE attempt slot covers the current-PIN check AND the
+	// "taken" answer. "That PIN belongs to someone else" is an oracle for
+	// other users' PINs, so each such answer counts as a failed guess (a
+	// success resets the count, so the page layer also caps changes per day).
 	if !s.beginAttempt() {
 		return ErrLockedOut
 	}
 	u, found, err := s.repo.GetUser(ctx, userID)
 	verified := err == nil && found && VerifyPIN(currentPIN, u.PinHash)
-	s.endAttempt(verified)
-	if err != nil {
-		return err
-	}
-	if !verified {
+	if err != nil || !verified {
+		s.endAttempt(false)
+		if err != nil {
+			return err
+		}
 		return ErrInvalidPIN
 	}
 	if err := ValidatePINFormat(newPIN); err != nil {
+		s.endAttempt(true) // a format error reveals nothing about other PINs
 		return err
 	}
-	if owner, taken, err := s.FindUserByPIN(ctx, newPIN); err != nil {
+	owner, taken, err := s.FindUserByPIN(ctx, newPIN)
+	if err != nil {
+		s.endAttempt(false)
 		return err
-	} else if taken && owner.ID != userID {
+	}
+	if taken && owner.ID != userID {
+		s.endAttempt(false)
 		return ErrPINTaken
 	}
+	s.endAttempt(true)
 	hash, err := HashPIN(newPIN)
 	if err != nil {
 		return err

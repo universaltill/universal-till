@@ -77,7 +77,24 @@ type ChannelDeliveryInput struct {
 	PickupCode       string
 	Tip              money.Money
 	Fees             []ChannelDeliveryFee
+	// ExpiredByPlatform: the platform ended the order itself because nobody
+	// accepted in time (ADR-0215 amendment item 9); sticky once seen.
+	ExpiredByPlatform bool
+	// Writeback is DeliveryWriteback* or "" (no order_status push).
+	Writeback string
+	// OriginChannel and Aggregator are the contract's informational slugs,
+	// printed on the kitchen ticket header only.
+	OriginChannel string
+	Aggregator    string
 }
+
+// delivery.writeback values (ADR-0215 amendment item 5): the platform has
+// not answered our accept yet, confirmed it, or refused it.
+const (
+	DeliveryWritebackPending   = "pending"
+	DeliveryWritebackConfirmed = "confirmed"
+	DeliveryWritebackFailed    = "failed"
+)
 
 // ChannelOrderLineInput is one line of a channel_order(_update) directive
 // (reference/contracts/channel-order-v1.json). CloudItemID and CloudVariantID
@@ -141,6 +158,9 @@ type ChannelOrderInput struct {
 	Delivery       *ChannelDeliveryInput
 	Note           string
 	UnmappedPolicy string
+	// Redacted: the cloud erased the note on an erasure request (contract
+	// top-level `redacted: true`). Every note is blanked at once.
+	Redacted bool
 }
 
 // ChannelNegativeStock is a line whose sale movement left on-hand stock below zero.
@@ -247,6 +267,15 @@ type ChannelOrder struct {
 	LateCancel       bool
 	RejectReason     string
 	StatusChangedAt  string
+	// T2 (ut-docs#6988): the kitchen ticket's state, the erasure marker, the
+	// platform expiry, the write-back state and the header slugs.
+	TicketPrintedAt     string
+	TicketPrintFailedAt string
+	Redacted            bool
+	ExpiredByPlatform   bool
+	Writeback           string
+	OriginChannel       string
+	Aggregator          string
 }
 
 // LineDiscountTotal is the sum of the lines' discount_line_minor (each is for
@@ -315,9 +344,9 @@ func (r *ChannelOrdersRepo) Apply(ctx context.Context, in ChannelOrderInput) (Ch
 	}
 	var storedRev int64
 	var storedStatus, storedKind, storedReject, storedErased, storedNote string
-	var storedRank int
-	err = tx.QueryRowContext(ctx, `SELECT id, revision, order_kind, reject_reason, note_erased_at, note FROM channel_orders WHERE connection_id = ? AND external_order_id = ?`,
-		in.ConnectionID, in.ExternalOrderID).Scan(&res.OrderID, &storedRev, &storedKind, &storedReject, &storedErased, &storedNote)
+	var storedRank, storedExpired int
+	err = tx.QueryRowContext(ctx, `SELECT id, revision, order_kind, reject_reason, note_erased_at, note, expired_by_platform FROM channel_orders WHERE connection_id = ? AND external_order_id = ?`,
+		in.ConnectionID, in.ExternalOrderID).Scan(&res.OrderID, &storedRev, &storedKind, &storedReject, &storedErased, &storedNote, &storedExpired)
 	isNew := errors.Is(err, sql.ErrNoRows)
 	switch {
 	case err != nil && !isNew:
@@ -325,9 +354,10 @@ func (r *ChannelOrdersRepo) Apply(ctx context.Context, in ChannelOrderInput) (Ch
 	case !isNew && in.Revision <= storedRev:
 		return ChannelOrderResult{OrderID: res.OrderID, Duplicate: true}, nil
 	}
-	if storedErased != "" {
-		// The note was erased on this till (retention or redact): a later
-		// revision still carrying the text must never bring it back.
+	if storedErased != "" || in.Redacted {
+		// The note was erased on this till (retention or redact), or this
+		// revision is the cloud's erasure request: a revision still carrying
+		// the text must never bring it back.
 		in.Note = ""
 		lines := make([]ChannelOrderLineInput, len(in.Lines))
 		copy(lines, in.Lines)
@@ -337,6 +367,7 @@ func (r *ChannelOrdersRepo) Apply(ctx context.Context, in ChannelOrderInput) (Ch
 		in.Lines = lines
 	}
 	isDelivery := in.Delivery != nil || storedKind == ChannelKindDelivery
+	expired := storedExpired != 0 || (in.Delivery != nil && in.Delivery.ExpiredByPlatform)
 	// A note-free revision is NOT a redact by itself: the cloud queues every
 	// staff-action revision (Accept, Ready, Collected) with no note. For an order
 	// that is live before and after the update the kitchen keeps the notes it is
@@ -348,13 +379,14 @@ func (r *ChannelOrdersRepo) Apply(ctx context.Context, in ChannelOrderInput) (Ch
 			return res, fmt.Errorf("read stored line notes: %w", err)
 		}
 	}
-	if !isNew && isDelivery && storedErased == "" && in.Note == "" && (storedNote != "" || storedLineNotes > 0) &&
+	if !isNew && isDelivery && storedErased == "" && !in.Redacted && !expired && in.Note == "" && (storedNote != "" || storedLineNotes > 0) &&
 		!IsDeliveryTerminal(in.Status) && storedReject == "" {
 		var storedStatusNow string
-		if err := tx.QueryRowContext(ctx, `SELECT status FROM channel_orders WHERE id = ?`, res.OrderID).Scan(&storedStatusNow); err != nil {
+		var storedRankNow int
+		if err := tx.QueryRowContext(ctx, `SELECT status, fulfilment_rank FROM channel_orders WHERE id = ?`, res.OrderID).Scan(&storedStatusNow, &storedRankNow); err != nil {
 			return res, fmt.Errorf("read channel order status: %w", err)
 		}
-		if !IsDeliveryTerminal(storedStatusNow) {
+		if !DeliveryOrderEnded(storedStatusNow, storedRankNow, false) && !DeliveryOrderEnded(in.Status, storedRankNow, false) {
 			in.Note = storedNote
 			lines := make([]ChannelOrderLineInput, len(in.Lines))
 			copy(lines, in.Lines)
@@ -381,6 +413,13 @@ func (r *ChannelOrdersRepo) Apply(ctx context.Context, in ChannelOrderInput) (Ch
 	var d ChannelDeliveryInput
 	if in.Delivery != nil {
 		d = *in.Delivery
+	}
+	notePresent, noteChars := in.Note != "", len([]rune(in.Note))
+	for _, l := range in.Lines {
+		if l.Note != "" {
+			notePresent = true
+			noteChars += len([]rune(l.Note))
+		}
 	}
 	feesJSON := ""
 	if len(d.Fees) > 0 {
@@ -419,15 +458,17 @@ INSERT INTO channel_orders (id, connection_id, plugin_key, external_order_id, ex
   order_discount_minor, tax_added_minor, refund_total_minor, total_minor, customer_country, currency_mismatch, total_mismatch,
   fulfilment_rank, created_at, updated_at,
   order_kind, service, accept_by, scheduled_start_at, confirm_at, prep_minutes, courier_ref, pickup_code, tip_minor, fees_json,
-  note, reject_reason, status_changed_at, note_present, note_chars)
-VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+  note, reject_reason, status_changed_at, note_present, note_chars,
+  redacted, expired_by_platform, writeback, origin_channel, aggregator)
+VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			res.OrderID, in.ConnectionID, in.PluginKey, in.ExternalOrderID, in.ExternalVersion, in.Revision, in.DirectiveID,
 			in.OrderNumber, in.PlacedAt, in.Currency, status, in.PaymentState, in.Shipping.Minor(), in.ShippingTaxBP,
 			boolInt(in.ShippingTaxIncluded), in.OrderDiscount.Minor(), in.TaxAdded.Minor(), in.RefundTotal.Minor(),
 			in.Total.Minor(), in.CustomerCountry, boolInt(in.CurrencyMismatch), boolInt(in.TotalMismatch),
 			nextRank, now, now,
 			kind, d.Service, d.AcceptBy, d.ScheduledStartAt, d.ConfirmAt, d.PrepMinutes, d.CourierRef, d.PickupCode,
-			d.Tip.Minor(), feesJSON, in.Note, rejectReason, now, boolInt(in.Note != ""), len([]rune(in.Note))); err != nil {
+			d.Tip.Minor(), feesJSON, in.Note, rejectReason, now, boolInt(notePresent), noteChars,
+			boolInt(in.Redacted), boolInt(expired), d.Writeback, d.OriginChannel, d.Aggregator); err != nil {
 			return res, fmt.Errorf("insert channel order: %w", err)
 		}
 	} else {
@@ -451,21 +492,23 @@ VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,
 			in.TaxAdded.Minor(), in.RefundTotal.Minor(), in.Total.Minor(), in.CustomerCountry, boolInt(in.CurrencyMismatch),
 			boolInt(in.TotalMismatch), nextRank, now,
 			kind, d.Service, d.AcceptBy, d.ScheduledStartAt, d.ConfirmAt, d.PrepMinutes, d.CourierRef, d.PickupCode,
-			d.Tip.Minor(), feesJSON, in.Note, boolInt(res.LateCancel), boolInt(in.Note != ""), len([]rune(in.Note)), res.OrderID)
+			d.Tip.Minor(), feesJSON, in.Note, boolInt(res.LateCancel), boolInt(notePresent), noteChars,
+			boolInt(in.Redacted), boolInt(expired), d.Writeback, d.OriginChannel, d.Aggregator, res.OrderID)
 		if _, err := tx.ExecContext(ctx, `
 UPDATE channel_orders SET status_changed_at=`+changedAt+`, external_version=?, revision=?, last_directive_id=?, order_number=?, status=?, payment_state=?,
   shipping_minor=?, shipping_tax_bp=?, shipping_tax_included=?, order_discount_minor=?, tax_added_minor=?,
   refund_total_minor=?, total_minor=?, customer_country=?, currency_mismatch=?, total_mismatch=?, fulfilment_rank=?, updated_at=?,
   order_kind=?, service=?, accept_by=?, scheduled_start_at=?, confirm_at=?, prep_minutes=?, courier_ref=?, pickup_code=?,
   tip_minor=?, fees_json=?, note=?, late_cancel=MAX(late_cancel, ?),
-  note_present=MAX(note_present, ?), note_chars=MAX(note_chars, ?) WHERE id=?`, args...); err != nil {
+  note_present=MAX(note_present, ?), note_chars=MAX(note_chars, ?),
+  redacted=MAX(redacted, ?), expired_by_platform=MAX(expired_by_platform, ?), writeback=?, origin_channel=?, aggregator=? WHERE id=?`, args...); err != nil {
 			return res, fmt.Errorf("update channel order: %w", err)
 		}
 	}
 	// The retention clock starts once, when the order first reaches a terminal
 	// state (or the till rejected it at intake); a later refund fact never
 	// restarts it.
-	if isDelivery && (IsDeliveryTerminal(nextStatus) || rejectReason != "") {
+	if isDelivery && (DeliveryOrderEnded(nextStatus, nextRank, expired) || rejectReason != "") {
 		if _, err := tx.ExecContext(ctx, `UPDATE channel_orders SET terminal_at = ? WHERE id = ? AND terminal_at = ''`, now, res.OrderID); err != nil {
 			return res, fmt.Errorf("mark channel order terminal: %w", err)
 		}
@@ -475,8 +518,12 @@ UPDATE channel_orders SET status_changed_at=`+changedAt+`, external_version=?, r
 	// apart). The update above already blanked the order note and the lines are
 	// written with their own (empty) notes: stamp the audit columns. The order
 	// status is whatever Apply recorded; nothing here relabels it.
-	if !isNew && isDelivery && !keptNotes && (storedNote != "" || storedLineNotes > 0) && in.Note == "" {
-		if _, err := tx.ExecContext(ctx, `UPDATE channel_orders SET note_erased_at = ?, note_erased_by = ? WHERE id = ? AND note_erased_at = ''`, now, NoteErasedByCloudEnd, res.OrderID); err != nil {
+	if !isNew && isDelivery && !keptNotes && (storedNote != "" || storedLineNotes > 0 || in.Redacted) && in.Note == "" {
+		by := NoteErasedByCloudEnd
+		if in.Redacted {
+			by = NoteErasedByRedact // the contract marker says why (amendment item 9)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE channel_orders SET note_erased_at = ?, note_erased_by = ? WHERE id = ? AND note_erased_at = '' AND note_present = 1`, now, by, res.OrderID); err != nil {
 			return res, fmt.Errorf("mark note erased: %w", err)
 		}
 	}
@@ -849,7 +896,8 @@ SELECT o.id, o.connection_id, o.plugin_key, o.external_order_id, o.external_vers
   COALESCE((SELECT a.action FROM channel_order_actions a WHERE a.order_id = o.id AND a.state = 'pending' ORDER BY a.seq DESC LIMIT 1), ''),
   EXISTS(SELECT 1 FROM channel_order_actions a WHERE a.order_id = o.id AND a.state = 'refused'),
   o.order_kind, o.service, o.accept_by, o.scheduled_start_at, o.confirm_at, o.prep_minutes, o.courier_ref, o.pickup_code,
-  o.tip_minor, o.fees_json, o.note, o.late_cancel, o.reject_reason, o.status_changed_at
+  o.tip_minor, o.fees_json, o.note, o.late_cancel, o.reject_reason, o.status_changed_at,
+  o.ticket_printed_at, o.ticket_print_failed_at, o.redacted, o.expired_by_platform, o.writeback, o.origin_channel, o.aggregator
 FROM channel_orders o`
 
 // Get returns one order with its lines.
@@ -895,16 +943,18 @@ type rowScanner interface{ Scan(dest ...any) error }
 func scanChannelOrder(s rowScanner) (ChannelOrder, error) {
 	var o ChannelOrder
 	var ship, disc, tax, refund, total int64
-	var mismatch, totalMismatch, refused, late int
+	var mismatch, totalMismatch, refused, late, redacted, expired int
 	var tip int64
 	var fees string
 	if err := s.Scan(&o.ID, &o.ConnectionID, &o.PluginKey, &o.ExternalOrderID, &o.ExternalVersion, &o.Revision,
 		&o.OrderNumber, &o.PlacedAt, &o.Currency, &o.Status, &o.PaymentState, &ship, &disc, &tax, &refund, &total,
 		&o.CustomerCountry, &mismatch, &totalMismatch, &o.CreatedAt, &o.LineCount, &o.FulfilmentRank, &o.PendingAction, &refused,
 		&o.Kind, &o.Service, &o.AcceptBy, &o.ScheduledStartAt, &o.ConfirmAt, &o.PrepMinutes, &o.CourierRef, &o.PickupCode,
-		&tip, &fees, &o.Note, &late, &o.RejectReason, &o.StatusChangedAt); err != nil {
+		&tip, &fees, &o.Note, &late, &o.RejectReason, &o.StatusChangedAt,
+		&o.TicketPrintedAt, &o.TicketPrintFailedAt, &redacted, &expired, &o.Writeback, &o.OriginChannel, &o.Aggregator); err != nil {
 		return o, err
 	}
+	o.Redacted, o.ExpiredByPlatform = redacted != 0, expired != 0
 	o.Tip, o.LateCancel = money.FromMinor(tip), late != 0
 	if fees != "" {
 		if err := json.Unmarshal([]byte(fees), &o.Fees); err != nil {

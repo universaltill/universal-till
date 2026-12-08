@@ -57,6 +57,14 @@ type Manifest struct {
 	// Permissions: requested capabilities
 	Permissions []string `json:"permissions,omitempty"`
 
+	// ProviderPermissions (ut-docs#7838, ADR-0226 amendment 2026-12-03):
+	// {"<provider key>": ["net:<sandbox host>"]}, counting only while the
+	// shop's selected signing provider equals the key and its environment is
+	// sandbox (permission_provider.go). omitempty, so a manifest without it
+	// marshals byte-identically and old signatures verify; ut-cloud's
+	// signing.CanonicalManifest must mirror it right after permissions.
+	ProviderPermissions map[string][]string `json:"provider_permissions,omitempty"`
+
 	// Provides names what this plugin IS, from a closed set
 	// (manifest_provides.go, ADR-0129 §2), so core finds a plugin by
 	// capability instead of by hard-coded ID. Markets scopes where it is
@@ -116,6 +124,16 @@ type Manifest struct {
 	// tag). Values are checked by validateShopTypes. Contract:
 	// reference/contracts/plugin-shop-types.md.
 	ShopTypes []string `json:"shop_types,omitempty"`
+
+	// TestOnly (ADR-0215 amendment 2026-11-30 item 10, ut-docs#6988): the
+	// plugin is built against a fake or uncertified platform. It is never
+	// listed in the production marketplace and release tills refuse to
+	// install it (enforced in the install path, not here: this is only the
+	// signed field). Signed, omitempty, so a manifest without it marshals
+	// byte-identically to before and old signatures verify. ut-cloud's
+	// internal/signing.CanonicalManifest must mirror it (last field, same
+	// tag). It can only restrict, never grant.
+	TestOnly bool `json:"test_only,omitempty"`
 }
 
 // ManifestRecordsForward names the plugin-records collections (and snapshot
@@ -152,9 +170,21 @@ type ManifestDB struct {
 
 // ManifestRetention is how long the plugin's own data must be kept
 // (ADR-0121 §4), with a locale key explaining why.
+//
+// KeepYears is the longest period and the fallback. KeepYearsByCountry
+// (ut-docs#3708, ADR-0121 §8 amendment) optionally shortens it per shop
+// country: ISO 3166-1 alpha-2 upper-case keys, "*" for any other country,
+// every value at most KeepYears. A till that does not know the field ignores
+// it and holds for KeepYears (over-retains, never under-retains). ut-cloud's
+// signing mirror (signing.CanonicalRetention) must carry the field too, or the
+// signer drops it from the signed bytes.
 type ManifestRetention struct {
 	KeepYears int    `json:"keep_years"`
 	ReasonKey string `json:"reason_key,omitempty"`
+	// KeepYearsByCountry is LAST on purpose: ut-cloud's CanonicalRetention
+	// declares it last and the signed bytes follow field order
+	// (TestCanonicalManifestMirrorsPOS).
+	KeepYearsByCountry map[string]int `json:"keep_years_by_country,omitempty"`
 }
 
 // ManifestEntry represents a UI/integration entry
@@ -835,7 +865,7 @@ func validatePageEntryRoutes(ctx context.Context, repo *data.PluginRepo, tx *sql
 // their children reach the catch-all); /self-order, /o, /themes are auth-exempt (auth.exempt), so
 // a plugin page there would reach anonymous customers and the kiosk.
 // /help, /orders, /journal, /plugins, /refund, /invoice, /kitchen-display,
-// /vouchers (ut-docs#4251) have {wildcard} children (GET /help/{topic}), so a deeper path
+// /vouchers (ut-docs#4251), /customers (ut-docs#7946) have {wildcard} children (GET /help/{topic}), so a deeper path
 // (/help/a/b) is unclaimed and would fall through to the catch-all inside
 // core's namespace (ut-docs#3791).
 // /settings, /catalog, /users, /open-orders, /recovery, /shifts (POST
@@ -855,8 +885,8 @@ func validatePageEntryRoutes(ctx context.Context, repo *data.PluginRepo, tx *sql
 var reservedPageRoutePrefixes = []string{
 	"/api", "/ui", "/v1", "/public", "/ext", "/plugin-icons", "/plugin-fonts", "/self-order", "/o", "/themes",
 	"/help", "/orders", "/journal", "/plugins", "/refund", "/invoice", "/kitchen-display", "/vouchers",
-	"/settings", "/catalog", "/users", "/open-orders", "/recovery", "/channel-orders", "/notices",
-	"/shifts", "/reports", "/backups", "/about", "/registers",
+	"/settings", "/catalog", "/users", "/open-orders", "/recovery", "/channel-orders", "/notices", "/notifications",
+	"/shifts", "/reports", "/backups", "/about", "/registers", "/customers",
 	// ut-docs#6455: tap-to-pay "Check again" (POST /pay/tap/check) and the
 	// manager's resolve (POST /manager/pay/tap/resolve) are literal-child
 	// routes with no catch-all of their own.
@@ -1204,11 +1234,22 @@ const FiscalOrderStartEvent = "fiscal.order.start"
 // "in the same change that first dispatches it".
 const FiscalOrderCancelEvent = "fiscal.order.cancel"
 
+// FiscalProviderStatusAskEvent is the owner-fired test/recovery seam of the
+// connect screen (ADR-0226 amendment 2026-12-03, ut-docs#7296; contract
+// fiscal-sign-ask.md section fiscal.provider.status.ask): blocking, 5000 ms,
+// to the active signer only. One member of the FiscalSignExclusiveEvents
+// group so only the one verified signer can answer it. The ".ask" suffix keeps
+// the answer out of the response log.
+const FiscalProviderStatusAskEvent = "fiscal.provider.status.ask"
+
 // FiscalSignExclusiveEvents is the ONE exclusivity group ADR-0077 D3 fixes
 // for the fiscal signing extension points: fiscal.sign.ask (the tender-time
 // "finish"), fiscal.sign.start (D1) and fiscal.sign.reconcile.ask (D3) —
 // joined by fiscal.order.start (ADR-0138 D2, ut-docs#3310) and
 // fiscal.order.cancel (ADR-0138 D2, ut-docs#3582).
+// fiscal.provider.status.ask is the sixth member (ADR-0226 amendment of
+// 2026-12-03, ut-docs#7296): same rules, so only the one verified signer can
+// answer the connect screen's test and recovery.
 // Declaring ANY one of the group while a DIFFERENT active plugin holds ANY
 // one of the group is refused — at persist time by
 // validateExclusiveHookOwnership below, at enable time by
@@ -1220,7 +1261,7 @@ const FiscalOrderCancelEvent = "fiscal.order.cancel"
 // (the gap ADR-0077 D3 records as found on independent review). Exported so
 // the enable-time check and this package share one definition; a test pins
 // the exact membership.
-var FiscalSignExclusiveEvents = []string{FiscalSignAskEvent, FiscalSignStartEvent, FiscalSignReconcileAskEvent, FiscalOrderStartEvent, FiscalOrderCancelEvent}
+var FiscalSignExclusiveEvents = []string{FiscalSignAskEvent, FiscalSignStartEvent, FiscalSignReconcileAskEvent, FiscalOrderStartEvent, FiscalOrderCancelEvent, FiscalProviderStatusAskEvent}
 
 // DeclaredFiscalSignExclusiveEvent reports the first FiscalSignExclusiveEvents
 // member among hooks (group order), or ("", false) when the manifest declares
@@ -1456,6 +1497,12 @@ func PersistManifest(ctx context.Context, db *sql.DB, m *Manifest, opts InstallO
 		return err
 	}
 
+	// 0j2. A page entry's config.overlay_only (ut-docs#7487) is a bool and,
+	// when true, needs an opens_view button of the same manifest.
+	if err := validatePageEntryOverlayOnly(m.Entries); err != nil {
+		return err
+	}
+
 	// 0k. An import entry's source is "api" or absent (ADR-0161).
 	if err := validateImportEntrySource(m.Entries); err != nil {
 		return err
@@ -1669,10 +1716,10 @@ func PersistManifest(ctx context.Context, db *sql.DB, m *Manifest, opts InstallO
 	// current manifest no longer declares (ut-docs#2419) — mirrors how
 	// ReconcilePluginSettings above reconciles settings to the latest
 	// manifest rather than just accumulating.
-	if err := repo.InsertPluginPermissions(ctx, tx, m.ID, m.Permissions); err != nil {
+	if err := repo.InsertPluginPermissions(ctx, tx, m.ID, m.declaredPermissionRows()); err != nil {
 		return fmt.Errorf("insert plugin permission: %w", err)
 	}
-	if err := repo.PrunePluginPermissions(ctx, tx, m.ID, m.Permissions); err != nil {
+	if err := repo.PrunePluginPermissions(ctx, tx, m.ID, m.declaredPermissionRows()); err != nil {
 		return fmt.Errorf("prune plugin permission: %w", err)
 	}
 

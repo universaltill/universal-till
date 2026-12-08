@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/universaltill/universal-till/internal/auth"
@@ -27,7 +28,14 @@ import (
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/shopdetails"
 )
+
+// shopCountry is the shop's country for the read-only "Country:" line.
+func shopCountry(r *http.Request, d *common.Deps) string {
+	v, _, _ := d.Settings.Get(r.Context(), common.KeyCountry)
+	return countryDisplay(r, d, v)
+}
 
 const nameShopPath = "/name-shop"
 
@@ -44,13 +52,13 @@ func nameShopGate(next http.Handler, d *common.Deps) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		shop, till, err := missingShopNames(r.Context(), d)
+		shop, till, city, err := missingShopNames(r.Context(), d)
 		if err != nil {
 			logging.L().Errorf("name-shop gate: %v", err)
 			next.ServeHTTP(w, r)
 			return
 		}
-		if !shop && !till {
+		if !shop && !till && !city {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -104,7 +112,7 @@ var nameShopExactPaths = map[string]bool{
 }
 
 var nameShopExemptPrefixes = []string{
-	"/api/", "/ui/", "/v1/", "/notices/", // APIs, fragments, polls
+	"/api/", "/ui/", "/v1/", "/notices/", "/notifications/", // APIs, fragments, polls
 	"/setup/", "/help/", "/orders/", "/invoice/",
 	"/self-order/", "/kitchen-display/", "/o/", "/refund/", "/journal/", "/plugin/", // selling / customer-facing / plugin-owned (R2); /journal/ is the /orders → refund path (review M1)
 	"/public/", "/themes/", "/plugin-icons/", "/plugin-fonts/", "/ext/", // assets
@@ -123,20 +131,31 @@ func nameShopGateExempt(path string) bool {
 	return false
 }
 
-// missingShopNames reports which names a MAIN till still needs. A till that
-// follows a main till never asks (D3).
-func missingShopNames(ctx context.Context, d *common.Deps) (shop, till bool, err error) {
+// missingShopNames reports which tier-1 values a MAIN till still needs: the
+// shop name, this till's name and (ADR-0238 d1, ut-docs#7717) the town or
+// city. This is the legacy till's one-time city prompt: it repeats only
+// while a value is actually missing. A till that follows a main till never
+// asks (D3).
+func missingShopNames(ctx context.Context, d *common.Deps) (shop, till, city bool, err error) {
 	if tillFollowsMain(ctx, d) {
-		return false, false, nil
+		return false, false, false, nil
 	}
 	v, ok, err := d.Settings.Get(ctx, common.KeyStoreName)
 	if err != nil {
-		return false, false, err
+		return false, false, false, err
 	}
 	// Same "unset is not shown" rule as shop_name_notice.go.
 	shop = ok && config.IsPlaceholderStoreName(v)
 	till = enroll.DeviceName(ctx, d.Settings) == ""
-	return shop, till, nil
+	c, _, err := d.Settings.Get(ctx, shopdetails.KeyCity)
+	if err != nil {
+		return false, false, false, err
+	}
+	_, cerr := config.NormalizePlaceName(c)
+	// A public demo till (ADR-0113) never reports: its visitors are not
+	// asked where "their shop" is.
+	city = cerr != nil && !(d.Cfg != nil && d.Cfg.Demo)
+	return shop, till, city, nil
 }
 
 // safeNameShopNext keeps only a same-origin relative path (D5).
@@ -154,11 +173,24 @@ func safeNameShopNext(raw string) string {
 }
 
 type nameShopView struct {
-	AskShop, AskTill bool
-	Next             string
-	ShopValue        string
-	TillValue        string
-	ShopErr, TillErr string
+	AskShop, AskTill, AskCity bool
+	Next                      string
+	ShopValue                 string
+	TillValue                 string
+	CityValue                 string
+	Country                   string
+	ShopErr, TillErr, CityErr string
+}
+
+// several reports whether more than one value is asked (one heading, UX §3).
+func (v nameShopView) Several() bool {
+	n := 0
+	for _, b := range []bool{v.AskShop, v.AskTill, v.AskCity} {
+		if b {
+			n++
+		}
+	}
+	return n > 1
 }
 
 func renderNameShop(w http.ResponseWriter, r *http.Request, d *common.Deps, view nameShopView, status int) {
@@ -182,16 +214,16 @@ func registerNameShop(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		next := safeNameShopNext(r.URL.Query().Get("next"))
-		shop, till, err := missingShopNames(r.Context(), d)
+		shop, till, city, err := missingShopNames(r.Context(), d)
 		if err != nil {
 			httpx.RenderError(w, r, http.StatusInternalServerError, "common.error.server", err)
 			return
 		}
-		if !shop && !till {
+		if !shop && !till && !city {
 			nameShopRedirect(w, r, next)
 			return
 		}
-		renderNameShop(w, r, d, nameShopView{AskShop: shop, AskTill: till, Next: next}, http.StatusOK)
+		renderNameShop(w, r, d, nameShopView{AskShop: shop, AskTill: till, AskCity: city, Next: next, Country: shopCountry(r, d)}, http.StatusOK)
 	})
 
 	mux.HandleFunc("POST /name-shop", func(w http.ResponseWriter, r *http.Request) {
@@ -200,17 +232,17 @@ func registerNameShop(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		next := safeNameShopNext(r.PostForm.Get("next"))
-		shop, till, err := missingShopNames(r.Context(), d)
+		shop, till, city, err := missingShopNames(r.Context(), d)
 		if err != nil {
 			httpx.RenderError(w, r, http.StatusInternalServerError, "common.error.server", err)
 			return
 		}
-		if !shop && !till {
+		if !shop && !till && !city {
 			http.Redirect(w, r, next, http.StatusSeeOther)
 			return
 		}
-		view := nameShopView{AskShop: shop, AskTill: till, Next: next}
-		var name, tn string
+		view := nameShopView{AskShop: shop, AskTill: till, AskCity: city, Next: next, Country: shopCountry(r, d)}
+		var name, tn, cityName string
 		bad := false
 		if shop {
 			view.ShopValue = r.PostForm.Get("store_name")
@@ -238,6 +270,17 @@ func registerNameShop(mux *http.ServeMux, d *common.Deps) {
 				}
 			}
 		}
+		if city {
+			view.CityValue = r.PostForm.Get("city")
+			var cerr error
+			if cityName, cerr = config.NormalizePlaceName(view.CityValue); cerr != nil {
+				view.CityErr = "name_shop.error.city_required"
+				if cityErrKey(cerr) == keyCityInvalid {
+					view.CityErr = "name_shop.error.city_invalid"
+				}
+				bad = true
+			}
+		}
 		if bad {
 			renderNameShop(w, r, d, view, http.StatusUnprocessableEntity)
 			return
@@ -250,6 +293,19 @@ func registerNameShop(mux *http.ServeMux, d *common.Deps) {
 		}
 		if serr == nil && till {
 			serr = applyOwnTillName(r, d, posRepo, elev, tn)
+		}
+		if serr == nil && city {
+			if serr = saveShopSettings(r.Context(), d, elev, map[string]string{shopdetails.KeyCity: cityName}); serr == nil {
+				settingsAudit(r, posRepo, elev, "settings", "shop.details", "shop_details_changed",
+					map[string]any{"fields": []string{"city"}})
+				requestOperatorCheckin(d, operatorCheckinWindow)
+			}
+		}
+		if serr == nil {
+			// The page shows checkin-notice-v3 under the fields (ADR-0238 d4).
+			if err := enroll.MarkNoticeShown(r.Context(), d.Settings, time.Now()); err != nil {
+				logging.L().Warnf("name-shop: remember that the registration notice was shown: %v", err)
+			}
 		}
 		if serr != nil {
 			if !respondSettingsSyncPage(w, r, serr) {

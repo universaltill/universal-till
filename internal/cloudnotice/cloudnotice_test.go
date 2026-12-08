@@ -22,7 +22,7 @@ func validItem() Item {
 }
 
 func TestValidate_AcceptsAGoodItem(t *testing.T) {
-	if err := Validate(validItem(), time.Now()); err != nil {
+	if err := validate(validItem(), time.Now(), true); err != nil {
 		t.Fatalf("good item refused: %v", err)
 	}
 }
@@ -80,7 +80,7 @@ func TestValidate_RefusesBadItems(t *testing.T) {
 	for name, mut := range cases {
 		it := validItem()
 		mut(&it)
-		if err := Validate(it, time.Now()); err == nil {
+		if err := validate(it, time.Now(), true); err == nil {
 			t.Errorf("%s: accepted, want refused", name)
 		}
 	}
@@ -92,7 +92,7 @@ func TestValidate_KeepsTheJoinersAndMarksRealTextNeeds(t *testing.T) {
 	it := validItem()
 	it.Texts["fa-ir"] = Text{Title: "می‌خواهم ‏", Body: "خط اول\nخط دوم ؜ 👨‍👩‍👧 ‎"}
 	it.Texts["en-gb"] = Text{Title: "Plain", Body: "line one\nline two"}
-	if err := Validate(it, time.Now()); err != nil {
+	if err := validate(it, time.Now(), true); err != nil {
 		t.Fatalf("real text refused: %v", err)
 	}
 }
@@ -125,7 +125,7 @@ func TestValidate_AcceptsAllowedLinks(t *testing.T) {
 		it := validItem()
 		l := l
 		it.Link = &l
-		if err := Validate(it, time.Now()); err != nil {
+		if err := validate(it, time.Now(), true); err != nil {
 			t.Errorf("%+v refused: %v", l, err)
 		}
 	}

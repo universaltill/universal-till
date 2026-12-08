@@ -2,18 +2,14 @@ package cloudsync
 
 // ADR-0176 (ut-docs#5366): the till's half of notices pulled on the check-in.
 // Everything here runs on Start's goroutine, never on the sale path; the
-// cloud's answer is re-validated (cloudnotice.Validate) and mirrored into the
-// bounded cloud_notices table. Flag off (notices.enabled, default off) = no
+// cloud's answer is re-validated (cloudnotice.Clean) and mirrored into the
+// bounded notifications table (source cloud_notice). Flag off (notices.enabled, default off) = no
 // notices object in the request, no extra GET parameter, no extra request.
 
 import (
-	"bufio"
 	"context"
 	"database/sql"
 	"encoding/json"
-	"os"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/universaltill/universal-till/internal/buildinfo"
@@ -21,6 +17,8 @@ import (
 	"github.com/universaltill/universal-till/internal/cloudnotice"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/logging"
+	"github.com/universaltill/universal-till/internal/memavail"
+	"github.com/universaltill/universal-till/internal/notify"
 )
 
 const (
@@ -32,32 +30,14 @@ const (
 )
 
 // noticeMemAvailable reads MemAvailable in bytes; tests replace it.
-var noticeMemAvailable = func() (uint64, bool) {
-	f, err := os.Open("/proc/meminfo")
-	if err != nil {
-		return 0, false
-	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		if rest, ok := strings.CutPrefix(sc.Text(), "MemAvailable:"); ok {
-			fs := strings.Fields(rest)
-			if len(fs) >= 1 {
-				if kb, err := strconv.ParseUint(fs[0], 10, 64); err == nil {
-					return kb << 10, true
-				}
-			}
-		}
-	}
-	return 0, false
-}
+var noticeMemAvailable = memavail.Available
 
 // noticeNow is the client's clock (internal/clock: pinned by the docs-shots run
 // so the manual's screenshots are byte-stable); tests pin it.
 var noticeNow = clock.Now
 
 type noticeClient struct {
-	repo     *data.CloudNoticeRepo
+	repo     *data.NotificationRepo
 	settings *data.SettingsRepo
 	lang     func() string
 }
@@ -66,7 +46,7 @@ func newNoticeClient(db *sql.DB, settings *data.SettingsRepo, hooks Hooks) *noti
 	if db == nil || settings == nil {
 		return nil
 	}
-	return &noticeClient{repo: data.NewCloudNoticeRepo(db), settings: settings, lang: hooks.NoticeLang}
+	return &noticeClient{repo: data.NewNotificationRepo(db), settings: settings, lang: hooks.NoticeLang}
 }
 
 func (n *noticeClient) get(ctx context.Context, k string) string {
@@ -74,8 +54,17 @@ func (n *noticeClient) get(ctx context.Context, k string) string {
 	return v
 }
 
-// enabled: the flag is on, the channel allows it and memory is not below the floor.
+// enabled: this till pulls its own notices: the feature is on and the till is
+// not a satellite, which shows the main till's rows instead (ut-docs#7579).
 func (n *noticeClient) enabled(ctx context.Context) bool {
+	if !n.featureOn(ctx) {
+		return false
+	}
+	return !data.RelaysCloudNotices(n.get(ctx, "sync.primary_url"), n.get(ctx, "sync.till_role"))
+}
+
+// featureOn: the flag is on, the channel allows it and memory is not below the floor.
+func (n *noticeClient) featureOn(ctx context.Context) bool {
 	if n == nil || !cloudnotice.Truthy(n.get(ctx, cloudnotice.SettingEnabled)) {
 		return false
 	}
@@ -118,6 +107,20 @@ func (n *noticeClient) acksWaiting(ctx context.Context) bool {
 func (n *noticeClient) attach(ctx context.Context, req *syncRequest) {
 	if !n.enabled(ctx) {
 		return
+	}
+	// Leaving the satellite role (promote, unpair, additional): the held rows
+	// were relayed, so drop them and their never-sent acks and pull fresh
+	// (ut-docs#7579). Retried next tick on error.
+	if n.get(ctx, cloudnotice.SettingRelayed) == "1" {
+		if err := n.repo.ResetCloud(ctx); err != nil {
+			logging.L().Warnf("cloudsync: dropping relayed notices: %v", err)
+			return
+		}
+		if err := n.settings.SetMany(ctx, map[string]string{cloudnotice.SettingRelayed: "", cloudnotice.SettingRev: "", cloudnotice.SettingLang: ""}); err != nil {
+			logging.L().Warnf("cloudsync: clearing the relay flag: %v", err)
+			return
+		}
+		notify.Touch()
 	}
 	now := noticeNow()
 	if _, err := n.repo.PurgeExpired(ctx, now); err != nil {
@@ -179,10 +182,25 @@ func (n *noticeClient) apply(ctx context.Context, raw json.RawMessage, lang stri
 		n.remember(ctx, blk.Rev, lang)
 		return
 	}
+	keep := cleanNoticeItems(blk.Items, blk.More, lang, now, "cloud", false)
+	if err := n.repo.Mirror(ctx, keep, now); err != nil {
+		logging.L().Warnf("cloudsync: notices not stored (will retry next pull): %v", err)
+		return
+	}
+	notify.Touch() // the bell's generation token: a pull may have changed the set
+	n.remember(ctx, blk.Rev, lang)
+}
+
+// cleanNoticeItems turns a wire item list (the cloud's, or the main till's
+// relay) into the rows to mirror: each item is bounded and decoded alone,
+// re-validated, capped at cloudnotice.MaxItems severity-first and text-picked
+// in lang. src ("cloud" | "main till") only words the logs, which carry ids
+// and counts, never text.
+func cleanNoticeItems(raws []json.RawMessage, more bool, lang string, now time.Time, src string, relayed bool) []data.CloudNotice {
 	// Each item is bounded on its own (§4: ≤ 4 KiB serialised) and decoded
 	// alone, so one oversized or malformed item costs only itself.
-	items := make([]cloudnotice.Item, 0, len(blk.Items))
-	for _, rawItem := range blk.Items {
+	items := make([]cloudnotice.Item, 0, len(raws))
+	for _, rawItem := range raws {
 		if len(rawItem) > cloudnotice.MaxItemBytes {
 			logging.L().Warnf("cloudsync: dropped an oversized notice item (%d bytes)", len(rawItem))
 			continue
@@ -199,8 +217,8 @@ func (n *noticeClient) apply(ctx context.Context, raw json.RawMessage, lang stri
 	// fetch the rest, so it says so in the log (counts only) and, when a
 	// response overruns the cap, truncates severity-first so a critical is
 	// never the one dropped.
-	if blk.More || len(items) > cloudnotice.MaxItems {
-		logging.L().Warnf("cloudsync: cloud listed more notices than the cap (%d received, more=%v): keeping the %d most severe", len(items), blk.More, cloudnotice.MaxItems)
+	if more || len(items) > cloudnotice.MaxItems {
+		logging.L().Warnf("cloudsync: %s listed more notices than the cap (%d received, more=%v): keeping the %d most severe", src, len(items), more, cloudnotice.MaxItems)
 	}
 	if len(items) > cloudnotice.MaxItems {
 		cloudnotice.SortForCap(items)
@@ -208,7 +226,11 @@ func (n *noticeClient) apply(ctx context.Context, raw json.RawMessage, lang stri
 	}
 	var keep []data.CloudNotice
 	for _, it := range items {
-		clean, err := cloudnotice.Clean(it, now)
+		cleanFn := cloudnotice.Clean
+		if relayed {
+			cleanFn = cloudnotice.CleanRelayed // ut-docs#7579: one text, not necessarily en-gb
+		}
+		clean, err := cleanFn(it, now)
 		if err != nil {
 			logging.L().Warnf("cloudsync: dropped notice %s: %v", cloudnotice.Describe(it), err)
 			continue
@@ -233,11 +255,7 @@ func (n *noticeClient) apply(ctx context.Context, raw json.RawMessage, lang stri
 			StartsAt: it.StartsAt, ExpiresAt: it.ExpiresAt, CreatedAt: it.CreatedAt,
 		})
 	}
-	if err := n.repo.Mirror(ctx, keep, now); err != nil {
-		logging.L().Warnf("cloudsync: notices not stored (will retry next pull): %v", err)
-		return
-	}
-	n.remember(ctx, blk.Rev, lang)
+	return keep
 }
 
 func (n *noticeClient) remember(ctx context.Context, rev, lang string) {

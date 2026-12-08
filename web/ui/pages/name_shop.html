@@ -6,7 +6,7 @@
      shop's), no placeholder text (a placeholder that looks like a value reads as already
      answered, ut-docs#1548). */}}
 <div class="page-head page-head-wrap">
-  <h1>{{ if and .view.AskShop .view.AskTill }}{{ T "name_shop.heading_both" }}{{ else if .view.AskShop }}{{ T "name_shop.heading_shop" }}{{ else }}{{ T "name_shop.heading_till" }}{{ end }} {{ helpLink "display" }}</h1>
+  <h1>{{ if and .view.AskCity .view.Several }}{{ T "name_shop.heading_several" }}{{ else if .view.AskCity }}{{ T "name_shop.heading_city" }}{{ else if and .view.AskShop .view.AskTill }}{{ T "name_shop.heading_both" }}{{ else if .view.AskShop }}{{ T "name_shop.heading_shop" }}{{ else }}{{ T "name_shop.heading_till" }}{{ end }} {{ helpLink "display" }}</h1>
   <a class="btn secondary btn-touch" href="{{ backtosaleurl }}" data-testid="name-shop-back"><span class="back-arrow" aria-hidden="true">←</span> {{ T "menu.back_to_sale" }}</a>
 </div>
 <div class="card name-shop-card" data-testid="name-shop">
@@ -37,6 +37,23 @@
     </label>
     {{ if .view.TillErr }}<p class="field-error-msg" id="name-shop-till-error" data-testid="name-shop-till-error">{{ T .view.TillErr }}</p>{{ end }}
     {{ end }}
+    {{/* ADR-0238 d1 (ut-docs#7717): a till set up before the city step is
+         asked once for its town or city; the country is context only, it
+         changes on its own card. */}}
+    {{ if .view.AskCity }}
+    {{ if .view.Country }}<p class="muted" data-testid="name-shop-country">{{ printf (T "name_shop.country_line") .view.Country }}</p>{{ end }}
+    <label>{{ T "setup.country.city_label" }}
+      <span class="muted" id="name-shop-city-help">{{ T "name_shop.city_help" }}</span>
+      <input type="text" name="city" value="{{ .view.CityValue }}" maxlength="80"
+             dir="auto" autocomplete="address-level2" autocapitalize="words" spellcheck="false"
+             aria-required="true"
+             aria-describedby="name-shop-city-help{{ if .view.CityErr }} name-shop-city-error{{ end }}"
+             {{ if .view.CityErr }}class="field-invalid" aria-invalid="true"{{ end }}
+             data-testid="name-shop-city">
+    </label>
+    {{ if .view.CityErr }}<p class="field-error-msg" id="name-shop-city-error" data-testid="name-shop-city-error">{{ T .view.CityErr }}</p>{{ end }}
+    {{ end }}
+    {{ template "checkin_notice.html" }}
     <button class="btn primary btn-touch" type="submit" data-testid="name-shop-save">{{ T "name_shop.save" }}</button>
   </form>
 </div>

@@ -31,7 +31,6 @@ func TestIssueReportsSaveSentListSentRoundTrip(t *testing.T) {
 		ID:         "rep-older",
 		Note:       "printer jammed",
 		CapturedAt: time.Date(2026, 8, 1, 9, 0, 0, 0, time.UTC),
-		HadAudio:   true,
 		ImageCount: 2,
 		Status:     "sent",
 	}
@@ -59,13 +58,13 @@ func TestIssueReportsSaveSentListSentRoundTrip(t *testing.T) {
 	if got[0].ID != "rep-newer" || got[1].ID != "rep-older" {
 		t.Fatalf("order = [%s, %s], want newest-captured first [rep-newer, rep-older]", got[0].ID, got[1].ID)
 	}
-	if got[0].Note != "screen froze" || !got[0].HadVideo || got[0].HadAudio || got[0].ImageCount != 0 {
+	if got[0].Note != "screen froze" || !got[0].HadVideo || got[0].ImageCount != 0 {
 		t.Fatalf("newer row fields wrong: %+v", got[0])
 	}
 	if !got[0].CapturedAt.Equal(newer.CapturedAt) {
 		t.Fatalf("newer CapturedAt = %v, want %v", got[0].CapturedAt, newer.CapturedAt)
 	}
-	if got[1].Note != "printer jammed" || !got[1].HadAudio || got[1].HadVideo || got[1].ImageCount != 2 {
+	if got[1].Note != "printer jammed" || got[1].HadVideo || got[1].ImageCount != 2 {
 		t.Fatalf("older row fields wrong: %+v", got[1])
 	}
 	if got[0].Status != "sent" || got[1].Status != "sent" {
@@ -359,5 +358,56 @@ func TestIssueReportsUpdateStatusEmptyGithubIssueStateIsFine(t *testing.T) {
 	}
 	if rows[0].GithubIssueState != "" {
 		t.Fatalf("GithubIssueState = %q, want empty", rows[0].GithubIssueState)
+	}
+}
+
+// HasOpen (ut-docs#7617): true while any retained report can still change
+// state on the cloud; false for the three final shapes (cloud-discarded,
+// ticket closed_completed, ticket closed_not_planned) and for an empty table.
+func TestIssueReportsHasOpen(t *testing.T) {
+	d := openIssueReportsTestDB(t)
+	repo := NewIssueReportsRepo(d.DB)
+	ctx := context.Background()
+	at := time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)
+
+	if got, err := repo.HasOpen(ctx); err != nil || got {
+		t.Fatalf("empty table: HasOpen = %v, %v; want false, nil", got, err)
+	}
+	final := []struct{ id, status, state string }{
+		{"r-discarded", "discarded", ""},
+		{"r-done", "filed", "closed_completed"},
+		{"r-wontfix", "filed", "closed_not_planned"},
+	}
+	for _, f := range final {
+		if err := repo.SaveSent(ctx, SentReport{ID: f.id, CapturedAt: at}); err != nil {
+			t.Fatalf("save %s: %v", f.id, err)
+		}
+		if err := repo.UpdateStatus(ctx, f.id, f.status, "", f.state); err != nil {
+			t.Fatalf("update %s: %v", f.id, err)
+		}
+	}
+	if got, _ := repo.HasOpen(ctx); got {
+		t.Fatal("only final rows (discarded, closed_completed, closed_not_planned): HasOpen = true, want false")
+	}
+
+	// Open shape 1: freshly sent, status "sent", no cloud answer yet.
+	if err := repo.SaveSent(ctx, SentReport{ID: "r-sent", CapturedAt: at}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := repo.HasOpen(ctx); !got {
+		t.Fatal("a status-sent row: HasOpen = false, want true")
+	}
+	// Open shape 2: filed, ticket state open.
+	if err := repo.UpdateStatus(ctx, "r-sent", "filed", "", "open"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := repo.HasOpen(ctx); !got {
+		t.Fatal("a filed/open row: HasOpen = false, want true")
+	}
+	if err := repo.UpdateStatus(ctx, "r-sent", "filed", "", "closed_completed"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := repo.HasOpen(ctx); got {
+		t.Fatal("after the ticket closed: HasOpen = true, want false")
 	}
 }

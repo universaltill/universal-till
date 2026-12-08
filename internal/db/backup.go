@@ -54,15 +54,95 @@ func Snapshot(db *sql.DB, dbPath string) (string, error) {
 		// overwrite, so reuse the existing file.
 		return dest, nil
 	}
+	// The copy is written under a work-in-progress name and renamed once its
+	// delivery notes are blanked, so a crash in between never leaves a file
+	// with notes under a backup name (SweepOrphanedJoinSnapshots removes a
+	// stale wip file at start-up).
+	wip := filepath.Join(dir, snapshotWIPPrefix+name)
+	_ = os.Remove(wip)
 	// Load-bearing for ut-docs#636: VACUUM INTO rebuilds the entire logical
 	// database (every table in sqlite_schema), never a subset. Retained
 	// fiscal data (reset-archive tables, 040_reset_archive.sql) depends on
 	// that — a future rewrite of this copy toward a selective/per-table
 	// export must not silently drop them.
-	if _, err := db.Exec(`VACUUM INTO ?`, dest); err != nil {
+	if _, err := db.Exec(`VACUUM INTO ?`, wip); err != nil {
+		_ = os.Remove(wip)
 		return "", fmt.Errorf("vacuum into: %w", err)
 	}
+	// ut-docs#6988 T2 / #7308: a backup never carries a customer's delivery
+	// note (ADR-0215 Decision 9); the live database erases on its own clock.
+	if err := BlankDeliveryNotesInFile(wip, true); err != nil {
+		_ = os.Remove(wip)
+		return "", fmt.Errorf("blank delivery notes in the backup: %w", err)
+	}
+	if err := os.Rename(wip, dest); err != nil {
+		_ = os.Remove(wip)
+		return "", fmt.Errorf("name backup: %w", err)
+	}
 	return dest, nil
+}
+
+// snapshotWIPPrefix names a snapshot copy whose delivery notes are not blanked
+// yet. Not a backup name (ValidBackupName refuses it).
+const snapshotWIPPrefix = "snapshot-wip-"
+
+// BlankDeliveryNotesInFile erases every delivery order note and line note in
+// the SQLite file at path, which must not be open as the live database (a
+// backup copy, or a staged restore). It runs over its own connection with
+// secure_delete, so the text's bytes are zeroed, not just unlinked; the
+// order's audit gets note_erased_by = "backup" where it had none. A file from
+// before the delivery columns existed has nothing to blank. scratch: the file
+// is a throwaway copy, so the rollback journal stays in memory and the
+// original note pages are never written to a journal file on disk.
+func BlankDeliveryNotesInFile(path string, scratch bool) error {
+	dsn := fmt.Sprintf("file:%s?_pragma=secure_delete(1)&_pragma=temp_store(2)&_pragma=busy_timeout(5000)", escapeSQLiteURIPath(path))
+	if scratch {
+		dsn += "&_pragma=journal_mode(MEMORY)"
+	}
+	cdb, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return err
+	}
+	defer cdb.Close()
+	cols := map[string]bool{}
+	rows, err := cdb.Query(`SELECT name FROM pragma_table_info('channel_orders')`)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			rows.Close()
+			return err
+		}
+		cols[n] = true
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if !cols["note"] {
+		return nil // older than the delivery columns: no note can be in it
+	}
+	tx, err := cdb.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	const hasNote = `(note <> '' OR EXISTS (SELECT 1 FROM channel_order_lines l WHERE l.order_id = channel_orders.id AND l.note <> ''))`
+	if cols["note_erased_at"] {
+		stamp := time.Now().UTC().Format(time.RFC3339)
+		if _, err := tx.Exec(`UPDATE channel_orders SET note_erased_at = ?, note_erased_by = 'backup' WHERE note_erased_at = '' AND `+hasNote, stamp); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`UPDATE channel_orders SET note = '' WHERE note <> ''`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE channel_order_lines SET note = '' WHERE note <> ''`); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // backupClockSkew is how far past now a file's mtime may sit and still be
@@ -443,8 +523,9 @@ func ApplyPendingRestore(dbPath string) (bool, error) {
 			return false, fmt.Errorf("record the owed number jump: %w", err)
 		}
 	}
+	aside := ""
 	if _, err := os.Stat(dbPath); err == nil {
-		aside := filepath.Join(dir, preRestorePrefix+time.Now().UTC().Format(backupTimeLayout)+".db")
+		aside = filepath.Join(dir, preRestorePrefix+time.Now().UTC().Format(backupTimeLayout)+".db")
 		// Journal the swap before the first rename: a crash between the two
 		// renames leaves no db file, and RecoverInterruptedRestore finishes
 		// (or undoes) it at the next boot instead of opening an empty DB.
@@ -461,6 +542,13 @@ func ApplyPendingRestore(dbPath string) (bool, error) {
 		_ = os.Remove(dbPath + "-wal")
 		_ = os.Remove(dbPath + "-shm")
 	}
+	// ut-docs#6988 T2 / #7308: a backup taken before this release may still
+	// hold customer notes; they are blanked before the file goes live (the
+	// erasure job then runs at start-up as always). A failure is logged and the
+	// restore goes on: the start-up erasure still applies the deadlines.
+	if err := BlankDeliveryNotesInFile(pending, false); err != nil {
+		logging.L().Errorf("restore: blanking delivery notes in the restored file failed: %v", err)
+	}
 	if err := os.Rename(pending, dbPath); err != nil {
 		// The marker stays: with the live DB set aside, the journal makes
 		// RecoverInterruptedRestore finish this restore on the next attempt,
@@ -468,8 +556,24 @@ func ApplyPendingRestore(dbPath string) (bool, error) {
 		return false, fmt.Errorf("apply restore: %w", err)
 	}
 	clearRestoreSwap(dbPath)
+	blankPreRestoreCopy(aside)
 	noteRestoredSecrets(dbPath)
+	notePluginDataMigrate(dbPath)
 	return true, nil
+}
+
+// blankPreRestoreCopy erases the delivery notes the set-aside live database
+// still holds (ut-docs#6988 review I1): PrunePreRestore keeps that copy for
+// the retention floor, far past a note's 72 h bound, and no erasure job ever
+// opens it. Runs once the swap is final; a failure is logged, the restore
+// stands. path "" (no live database was set aside) does nothing.
+func blankPreRestoreCopy(path string) {
+	if path == "" {
+		return
+	}
+	if err := BlankDeliveryNotesInFile(path, false); err != nil {
+		logging.L().Errorf("restore: blanking delivery notes in the pre-restore copy failed: %v", err)
+	}
 }
 
 // noteRestoredSecrets owes the "these plugin secrets must be entered again"
@@ -556,7 +660,13 @@ func RecoverInterruptedRestore(dbPath string) (bool, error) {
 			return false, fmt.Errorf("finish interrupted restore: %w", err)
 		}
 		clearRestoreSwap(dbPath)
+		if name := strings.TrimSpace(string(raw)); name == filepath.Base(name) && strings.HasPrefix(name, preRestorePrefix) && strings.HasSuffix(name, ".db") {
+			if bdir, err := BackupDir(dbPath); err == nil {
+				blankPreRestoreCopy(filepath.Join(bdir, name))
+			}
+		}
 		noteRestoredSecrets(dbPath)
+		notePluginDataMigrate(dbPath)
 		logging.L().Warnf("restore: finished a restore interrupted between its two file moves")
 		return true, nil
 	}
@@ -769,8 +879,14 @@ var RestoreKeepsLivePrefixes = append(append([]string(nil), TillCloudIdentityPre
 // log's seqs may go backwards from what the additional tills already hold,
 // so the main till mints a new epoch on its next feed request or
 // maintenance tick and every additional till re-syncs by state.
+//
+// ut-docs#7598 (ADR-0239): the main till's journal epoch and cut
+// (data.JournalEpochKey, data.JournalEpochCutKey, spelled out: this package
+// cannot import data) are dropped; the boot number jump writes new ones.
+// data.JournalEpochEnabledKey is not: it stays the backup's value.
 var RestoreDropKeys = []string{"cloudsync.snapshot_hash", "cloudsync.order_tracking_hash",
 	"backup.last_copied_at", "backup.copy_reminder_since", "sales_mirror.epoch",
+	"sync.journal_epoch", "sync.journal_epoch_cut",
 	// ut-docs#5066: the off-site backup's per-till state (data.OffsiteBackup*
 	// keys, spelled out: this package cannot import data). Dropped like the
 	// copy reminder: an old backup's dates and a pending upload id mean
@@ -780,7 +896,7 @@ var RestoreDropKeys = []string{"cloudsync.snapshot_hash", "cloudsync.order_track
 	"backup.offsite.attempts", "backup.offsite.refused_reason", "backup.offsite.pending_id",
 	"backup.offsite.pending_file", "backup.offsite.pending_meta",
 	"backup.offsite.key_in_cloud", "backup.offsite.escrow_blocked", "backup.offsite.key_exported_at",
-	"backup.offsite.link_copy", "backup.offsite.copy_held"}
+	"backup.offsite.link_copy", "backup.offsite.copy_held", "backup.offsite.store_id"}
 
 // keepLiveCloudIdentity rewrites the staged restore so its
 // RestoreKeepsLivePrefixes rows are exactly the live DB's: the backup's are

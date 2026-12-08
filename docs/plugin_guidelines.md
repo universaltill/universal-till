@@ -65,6 +65,12 @@ Every plugin declares a `runtime` in its manifest:
 - **`"go"`** — a separately supervised OS process. Reserved for hardware/
   device plugins that need raw USB/serial access; the minority case.
 
+On the iPhone/iPad App Store build (`appstore` channel, Apple 2.5.2) the
+Plugin Store lists only the asset types (`theme`, `language`; `layout` stays hidden);
+code listings are hidden, and opening one by URL gives a 404. The list uses
+the same type gate as the Download action (`plugins.RefuseCodeCanonicalType`),
+so the two cannot disagree. Other channels list everything (ut-docs#3433).
+
 All three talk to the rest of the system the same way once loaded: through
 event hooks declared in the manifest (see below), not a direct function-call
 API.
@@ -148,7 +154,7 @@ manifest itself.
 
 ```bash
 # For Go
-go get github.com/universaltill/plugin-sdk
+go get github.com/universaltill/universal-till/sdk/plugin@latest
 
 # For Python
 pip install universaltill-plugin-sdk
@@ -176,7 +182,7 @@ cd my-awesome-plugin
 package main
 
 import (
-    "github.com/universaltill/plugin-sdk/go/plugin"
+    "github.com/universaltill/plugin-sdk/go/plugin" // private-repo-link:allow stale example path, rewrite tracked in ut-docs#7931
 )
 
 type MyPlugin struct {
@@ -485,7 +491,7 @@ func (p *MyPlugin) ProcessPayment(payment Payment) (*PaymentResult, error) {
 Use the SDK logger for debugging:
 
 ```go
-import "github.com/universaltill/plugin-sdk/go/logging"
+import "github.com/universaltill/plugin-sdk/go/logging" // private-repo-link:allow stale example path, rewrite tracked in ut-docs#7931
 
 func (p *MyPlugin) ProcessPayment(payment Payment) (*PaymentResult, error) {
     logging.Info("Processing payment", "amount", payment.Amount)
@@ -506,7 +512,7 @@ func (p *MyPlugin) ProcessPayment(payment Payment) (*PaymentResult, error) {
 Store plugin state using the SDK storage:
 
 ```go
-import "github.com/universaltill/plugin-sdk/go/storage"
+import "github.com/universaltill/plugin-sdk/go/storage" // private-repo-link:allow stale example path, rewrite tracked in ut-docs#7931
 
 func (p *MyPlugin) SaveToken(token string) error {
     return storage.Set("oauth_token", token)
@@ -566,7 +572,7 @@ plugin it was sent to. The file is deleted when the ask ends, or, if you
 answer with a job, when the job ends, even if you never close it.
 
 The format, limits and payloads are in
-[`ut-docs/reference/plugin-views.md`](https://github.com/universaltill/ut-docs/blob/main/reference/plugin-views.md).
+ut-docs `reference/plugin-views.md` (maintainers' reference).
 
 ### Content slots (ADR-0121 §7, ut-docs#3872)
 
@@ -592,7 +598,7 @@ so that entry's route is 403 for everyone. A slot entry's `/menu` tile
 follows the same gate: it shows only to staff who pass the host screen's
 permission, and a `setup.wizard.steps` entry gets no tile (ut-docs#3982).
 Details:
-[`plugin-views.md` → Content slots](https://github.com/universaltill/ut-docs/blob/main/reference/plugin-views.md#content-slots).
+ut-docs `reference/plugin-views.md` → Content slots.
 
 A `docs` page entry (the Plugins page's Docs button, ADR-0037) that
 names a slot gets its button only for staff who pass that slot's gate, and
@@ -609,7 +615,7 @@ refuses an `opens_view` that names no such page (ut-docs#3699). Every
 `ui.view.ask` / `ui.action.ask` also carries the signed-in `operator`
 (`user_id`, `role`, sorted core `permissions`), so a view can draw less
 for a role. Details:
-[`plugin-views.md` → The sell-screen overlay](https://github.com/universaltill/ut-docs/blob/main/reference/plugin-views.md#the-sell-screen-overlay).
+ut-docs `reference/plugin-views.md` → The sell-screen overlay.
 
 **AI-agent changes: `action_propose` + the `confirm` component**
 (ADR-0153 Decision 3, ut-docs#2838). An `ai.agent` plugin never writes
@@ -655,7 +661,7 @@ till tries to store the photo as the item's newest `ai_ref` and then sends
 `catalog.identify.confirmed` `{job_id, item_id, sku, stored}` to your
 plugin alone (hook it too, and hold `view:inventory`); the answer is
 ignored. Format and limits:
-[`ut-docs/reference/plugin-views.md`](https://github.com/universaltill/ut-docs/blob/main/reference/plugin-views.md).
+ut-docs `reference/plugin-views.md` (maintainers' reference).
 
 ### Scheduled work (ADR-0121 §8)
 
@@ -705,7 +711,7 @@ package main
 
 import (
     "testing"
-    "github.com/universaltill/plugin-sdk/go/plugin"
+    "github.com/universaltill/plugin-sdk/go/plugin" // private-repo-link:allow stale example path, rewrite tracked in ut-docs#7931
 )
 
 func TestProcessPayment(t *testing.T) {

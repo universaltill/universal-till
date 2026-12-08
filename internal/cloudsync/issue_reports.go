@@ -12,9 +12,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
+	"time"
 
+	"github.com/universaltill/universal-till/internal/actiontrail"
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/enroll"
@@ -115,6 +118,12 @@ func uploadPendingIssueReports(ctx context.Context, cfg *config.Config, db *sql.
 	}
 	repo := data.NewIssueReportsRepo(db)
 	for _, b := range bundles {
+		// ut-docs#7817: a bundle the cloud already refused for good is kept
+		// (My reports shows it as failing until the retention prune) but is
+		// never posted again.
+		if b.Meta.UploadFailReason == issuereport.UploadFailReasonRejected {
+			continue
+		}
 		if err := uploadIssueReport(ctx, cfg, b); err != nil {
 			// ut-docs#637: classify and persist the failure so /my-reports can
 			// eventually present this bundle as failing rather than merely
@@ -124,6 +133,9 @@ func uploadPendingIssueReports(ctx context.Context, cfg *config.Config, db *sql.
 			reason := issuereport.UploadFailReasonOther
 			if errors.Is(err, errNotRegistered) {
 				reason = issuereport.UploadFailReasonNotRegistered
+			}
+			if errors.Is(err, errRejected) {
+				reason = issuereport.UploadFailReasonRejected
 			}
 			// ut-docs#642: once /my-reports is already presenting this bundle
 			// as failing — not_registered flags it from the very first
@@ -143,6 +155,10 @@ func uploadPendingIssueReports(ctx context.Context, cfg *config.Config, db *sql.
 					logging.L().Warnf("cloudsync: issue report %s upload-fail count not recorded: %v", b.Meta.ID, rerr)
 				}
 			}
+			if reason == issuereport.UploadFailReasonRejected {
+				logging.L().Warnf("cloudsync: issue report %s refused by the cloud, not retrying: %v", b.Meta.ID, err)
+				continue
+			}
 			logging.L().Warnf("cloudsync: issue report %s not uploaded (will retry): %v", b.Meta.ID, err)
 			continue
 		}
@@ -158,7 +174,6 @@ func uploadPendingIssueReports(ctx context.Context, cfg *config.Config, db *sql.
 			ID:         b.Meta.ID,
 			Note:       b.Meta.Note,
 			CapturedAt: b.Meta.CreatedAt,
-			HadAudio:   b.AudioPath != "",
 			HadVideo:   b.VideoPath != "",
 			ImageCount: len(b.ImagePaths),
 			Status:     "sent",
@@ -191,9 +206,9 @@ func uploadPendingIssueReports(ctx context.Context, cfg *config.Config, db *sql.
 // everything else in this file: any failure logs a warning and returns, and
 // /my-reports simply keeps showing the last-known statuses (offline-first —
 // the page itself never touches the network).
-func pullIssueReportStatuses(ctx context.Context, cfg *config.Config, db *sql.DB) {
+func pullIssueReportStatuses(ctx context.Context, cfg *config.Config, db *sql.DB) bool {
 	if !enroll.HasCredentials(cfg) {
-		return // not registered — nothing to pull
+		return false // not registered — nothing to pull
 	}
 
 	// The cloud endpoint now caps a single response and reports the store's
@@ -212,15 +227,46 @@ func pullIssueReportStatuses(ctx context.Context, cfg *config.Config, db *sql.DB
 	for page := 0; page < pullStatusMaxPages; page++ {
 		fetched, total, err := pullIssueReportStatusesPage(ctx, cfg, db, pullStatusPageLimit, offset)
 		if err != nil {
-			return // already logged inside pullIssueReportStatusesPage
+			return false // already logged inside pullIssueReportStatusesPage
 		}
 		offset += fetched
 		if offset >= total {
-			return // covered every row the cloud reported — no more pages
+			return true // covered every row the cloud reported — no more pages
 		}
 		if page == pullStatusMaxPages-1 {
 			logging.L().Warnf("cloudsync: issue-report status pull hit the %d-page safety cap (%d/%d reports applied this tick) — status refresh incomplete, will continue next tick", pullStatusMaxPages, offset, total)
 		}
+	}
+	return false
+}
+
+// issueStatusSweptKey records the last status pull that completed (RFC 3339).
+const issueStatusSweptKey = "cloudsync.issue_status_swept_at"
+
+// issueStatusSweepEvery is the safety-net pull when no report is open: it
+// catches a staff "restore" of a report the cloud had discarded.
+const issueStatusSweepEvery = 24 * time.Hour
+
+// issueStatusPullDue says whether this POST tick should pull report statuses
+// (ut-docs#7617): while any retained report is still open, or once a day.
+// A read error pulls (the old behaviour) rather than silently stopping.
+func issueStatusPullDue(ctx context.Context, db *sql.DB, settings *data.SettingsRepo, now time.Time) bool {
+	open, err := data.NewIssueReportsRepo(db).HasOpen(ctx)
+	if err != nil || open {
+		return true
+	}
+	v, ok, err := settings.Get(ctx, issueStatusSweptKey)
+	if err != nil || !ok {
+		return true
+	}
+	at, perr := time.Parse(time.RFC3339, strings.TrimSpace(v))
+	return perr != nil || now.Sub(at) >= issueStatusSweepEvery
+}
+
+// markIssueStatusSwept records a completed pull for the daily sweep.
+func markIssueStatusSwept(ctx context.Context, settings *data.SettingsRepo, now time.Time) {
+	if err := settings.Set(ctx, issueStatusSweptKey, now.UTC().Format(time.RFC3339)); err != nil {
+		logging.L().Warnf("cloudsync: issue-report sweep time not recorded: %v", err)
 	}
 }
 
@@ -315,9 +361,8 @@ func uploadIssueReport(ctx context.Context, cfg *config.Config, b issuereport.Bu
 	_ = w.WriteField("device_id", enroll.CurrentStatus().DeviceID)
 	_ = w.WriteField("report_id", b.Meta.ID)
 	_ = w.WriteField("note", b.Meta.Note)
-	// Capture-time UI locale (ut-docs#397) so cloud-side transcription can
-	// hand it to Whisper. Always sent — an empty string means "no locale
-	// known, auto-detect" on the cloud side, so don't skip the field.
+	// Capture-time UI locale (ut-docs#397). Always sent — an empty string
+	// means "no locale known" on the cloud side, so don't skip the field.
 	_ = w.WriteField("locale", b.Meta.Locale)
 	// Capture-time till build (ut-docs#2605). Omitted — never sent empty or
 	// back-filled with the current build — for bundles saved before the field
@@ -325,14 +370,13 @@ func uploadIssueReport(ctx context.Context, cfg *config.Config, b issuereport.Bu
 	if b.Meta.AppVersion != "" {
 		_ = w.WriteField("app_version", b.Meta.AppVersion)
 	}
-	_ = w.WriteField("created_at", b.Meta.CreatedAt.Format("2006-01-02T15:04:05.000000000Z07:00"))
-	if b.AudioPath != "" {
-		// audio.webm or audio.m4a (iOS MP4, ut-docs#3416) — the stored
-		// name already reflects the sniffed container.
-		if err := attachFile(w, "audio", filepath.Base(b.AudioPath), b.AudioPath); err != nil {
-			return err
-		}
+	// Operator-given contact email (ut-docs#7815; required for reports from
+	// the panel since ut-docs#7914): omitted when none was given (an older
+	// till's or a crash report), so an old cloud sees no part.
+	if b.Meta.ContactEmail != "" {
+		_ = w.WriteField("contact_email", b.Meta.ContactEmail)
 	}
+	_ = w.WriteField("created_at", b.Meta.CreatedAt.Format("2006-01-02T15:04:05.000000000Z07:00"))
 	if b.VideoPath != "" {
 		if err := attachFile(w, "video", "video.webm", b.VideoPath); err != nil {
 			return err
@@ -349,12 +393,14 @@ func uploadIssueReport(ctx context.Context, cfg *config.Config, b issuereport.Bu
 	}
 	// Redacted on the way out (ut-docs#3145): a bundle saved by an older
 	// till, whose Problems ring held raw lines, may still be pending.
-	for _, p := range b.Meta.Logs {
+	// Warn/error lines and the action trail (ut-docs#7792) ride the same
+	// repeated `logs` field, merged by time, oldest first.
+	for _, line := range mergedLogLines(b.Meta.Logs, b.Meta.ActionTrail) {
 		fw, err := w.CreateFormField("logs")
 		if err != nil {
 			return err
 		}
-		if _, err := fw.Write([]byte(p.At.Format("2006-01-02T15:04:05Z07:00") + "\t" + p.Level + "\t" + logging.Redact(p.Msg))); err != nil {
+		if _, err := fw.Write([]byte(line)); err != nil {
 			return err
 		}
 	}
@@ -397,9 +443,29 @@ func uploadIssueReport(ctx context.Context, cfg *config.Config, b issuereport.Bu
 	// to return (see drainBody's own doc comment).
 	drainBody(resp)
 	if resp.StatusCode != http.StatusOK {
+		if isFinalRejection(resp.StatusCode) {
+			return fmt.Errorf("issue-reports upload returned %d: %w", resp.StatusCode, errRejected)
+		}
 		return fmt.Errorf("issue-reports upload returned %d", resp.StatusCode)
 	}
 	return nil
+}
+
+// errRejected marks an upload the cloud refused for a reason that resending
+// the same bytes cannot fix (ut-docs#7817: e.g. an old audio-only report now
+// answered 400 "note is required"). uploadPendingIssueReports stops retrying
+// such a bundle instead of re-posting it every tick forever.
+var errRejected = errors.New("rejected by the cloud")
+
+// isFinalRejection says whether an HTTP status is a permanent refusal of this
+// exact request. Only 400, 413 and 422 are: 401/403/404/408/409/429 can heal
+// (credentials, rollout order, rate limit), so those keep retrying.
+func isFinalRejection(status int) bool {
+	switch status {
+	case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity:
+		return true
+	}
+	return false
 }
 
 func attachFile(w *multipart.Writer, field, filename, path string) error {
@@ -413,4 +479,31 @@ func attachFile(w *multipart.Writer, field, filename, path string) error {
 	}
 	_, err = fw.Write(data)
 	return err
+}
+
+// mergedLogLines turns a bundle's warn/error logs (newest first, as
+// logging.Recent returns them) and its action trail (oldest first) into the
+// `logs` wire lines "RFC3339<TAB>level<TAB>msg", merged by time oldest first.
+// Ties keep capture order (logs, then trail). Every message is redacted; trail
+// lines carry level "action".
+func mergedLogLines(logs []logging.Problem, trail []actiontrail.Entry) []string {
+	type row struct {
+		at   time.Time
+		line string
+	}
+	const layout = "2006-01-02T15:04:05Z07:00"
+	rows := make([]row, 0, len(logs)+len(trail))
+	for i := len(logs) - 1; i >= 0; i-- {
+		p := logs[i]
+		rows = append(rows, row{p.At, p.At.Format(layout) + "\t" + p.Level + "\t" + logging.Redact(p.Msg)})
+	}
+	for _, e := range trail {
+		rows = append(rows, row{e.At, e.At.Format(layout) + "\taction\t" + logging.Redact(e.Line())})
+	}
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].at.Before(rows[j].at) })
+	out := make([]string, len(rows))
+	for i, r := range rows {
+		out[i] = r.line
+	}
+	return out
 }

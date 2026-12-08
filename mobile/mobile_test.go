@@ -1304,3 +1304,22 @@ func TestRestartReady_FalseUntilTheServerIsUp(t *testing.T) {
 		t.Fatal("a live instance: the restart can run")
 	}
 }
+
+// ut-docs#8000: Kotlin asks Go whether the self-order pin may be requested.
+func TestKioskPinReady_ReadsProvider(t *testing.T) {
+	t.Cleanup(func() { kiosk.PinReadyProvider.Store(nil) })
+	kiosk.PinReadyProvider.Store(nil)
+	if KioskPinReady() {
+		t.Fatal("KioskPinReady() = true with no provider")
+	}
+	yes := func() bool { return true }
+	kiosk.PinReadyProvider.Store(&yes)
+	if !KioskPinReady() {
+		t.Fatal("KioskPinReady() = false with a ready provider")
+	}
+	no := func() bool { return false }
+	kiosk.PinReadyProvider.Store(&no)
+	if KioskPinReady() {
+		t.Fatal("KioskPinReady() = true with a not-ready provider")
+	}
+}

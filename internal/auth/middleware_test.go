@@ -160,7 +160,11 @@ func TestSyncPullPathsAreExempt(t *testing.T) {
 		// ut-docs#5198: a replica swapping its LAN bearer, syncTill-authed.
 		"/api/sync/bearer/rotate",
 		"/api/sync/admin",
+		// ut-docs#3707: the replica's GET of the main till's today receipts.
+		"/api/sync/receipts",
 		"/api/sync/stock",
+		// ut-docs#7579: a satellite's relay of the main till's cloud notices.
+		"/api/sync/notices",
 		// ut-docs#460: the replica pull tick's plugin-set poll. Missing at
 		// first — the exact /api/sync/stock failure class again: the till
 		// authenticated perfectly and was still 401'd here, so plugin
@@ -256,6 +260,8 @@ func TestSyncPullPathsAreExempt(t *testing.T) {
 		// Missing here, every user edit on an additional till is refused
 		// as "can't reach the main till" while the main till is right there.
 		"/api/sync/users/apply",
+		// ut-docs#7417: the sealed-PIN key fetch.
+		"/api/sync/directive-key",
 		// ut-docs#2791: the main-till shop-wide settings write-through an
 		// additional till's Settings handlers call (settings_sync_proxy.go).
 		// Bearer-authed in the handler (syncTill). Missing here, every
@@ -525,5 +531,18 @@ func TestPluginRecordsPathIsExemptExactly_3697(t *testing.T) {
 	}
 	if got := ExemptBodyLimit("/api/sync/plugin-records"); got != 3<<19 {
 		t.Fatalf("body limit = %d, want 1.5 MiB (20 records of 64 KiB)", got)
+	}
+}
+
+// ut-docs#3707: GET /api/sync/receipts is bearer-authed in its handler, so the
+// cookie middleware must let exactly that path through: no prefix, no sibling.
+func TestSyncReceiptsPathIsExemptExactly_3707(t *testing.T) {
+	if !exempt("/api/sync/receipts") {
+		t.Fatal("/api/sync/receipts must be exempt: the replica sends only a bearer")
+	}
+	for _, p := range []string{"/api/sync/receipts/", "/api/sync/receipts/x", "/api/sync/receiptsx", "/api/receipts"} {
+		if exempt(p) {
+			t.Errorf("%s must NOT be exempt", p)
+		}
 	}
 }

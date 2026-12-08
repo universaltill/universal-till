@@ -8,10 +8,12 @@ import (
 	"time"
 
 	"github.com/universaltill/universal-till/internal/auth"
+	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/shopdetails"
 )
 
 // registerAuth wires the PIN login flow (docs: architecture/pos-auth.md):
@@ -348,6 +350,19 @@ func registerAuth(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			}
 			tillName = tn
 		}
+		// ut-docs#7717 (ADR-0238 d1): an optional town or city, the
+		// wizard's rule (config.NormalizePlaceName). Absent: unchanged (the
+		// name-shop gate asks a manager later); present but refused: the
+		// whole setup is refused, nothing saved.
+		city := ""
+		if _, sent := r.PostForm["city"]; sent {
+			c, err := config.NormalizePlaceName(r.PostFormValue("city"))
+			if err != nil {
+				renderLogin(w, r, cityErrKey(err), "")
+				return
+			}
+			city = c
+		}
 		hash, err := auth.HashPIN(pin)
 		if err != nil {
 			renderLogin(w, r, "auth.error.pin_format", "")
@@ -380,6 +395,13 @@ func registerAuth(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		if tillName != "" {
 			// settings-write:allow first boot runs before this till follows a main till (as setup_page.go)
 			if err := d.Settings.Set(r.Context(), "till.name", tillName); err != nil {
+				loginUnavailable(w, r, "", err)
+				return
+			}
+		}
+		if city != "" {
+			// settings-write:allow first boot runs before this till follows a main till (as setup_page.go)
+			if err := d.Settings.Set(r.Context(), shopdetails.KeyCity, city); err != nil {
 				loginUnavailable(w, r, "", err)
 				return
 			}
@@ -466,19 +488,28 @@ func registerAuth(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			http.Redirect(w, r, "/pin?err=auth.error.pin_mismatch", http.StatusSeeOther)
 			return
 		}
+		// ut-docs#7600: at most pinChangeDailyCap changes (or "taken"
+		// refusals) per user per rolling 24 hours, checked before the service
+		// so a refused request never learns whether a PIN is taken. A failed
+		// read refuses too.
+		if n, cerr := posRepo.CountPINChangesSince(r.Context(), u.ID, time.Now().Add(-24*time.Hour)); cerr != nil || n >= pinChangeDailyCap {
+			http.Redirect(w, r, "/pin?err=auth.error.pin_change_limit", http.StatusSeeOther)
+			return
+		}
 		// ADR-0115 §1: on a till that follows a main till the current PIN
 		// is still verified here (lockout accounting unchanged), but the
 		// new hash is written through to the main till and mirrored from
 		// its answer instead of the local SetUserPIN. Any failure refuses
 		// with no local write.
+		currentPIN := r.PostFormValue("current_pin")
 		var persist func(ctx context.Context, hash string) error
 		if tillFollowsMain(r.Context(), d) {
 			persist = func(ctx context.Context, hash string) error {
-				_, err := userWriteThrough(ctx, d, svc.Repo(), syncUserApplyRequest{Op: "set_pin", UserID: u.ID, PinHash: hash, ActorID: u.ID})
+				_, err := userWriteThroughPIN(ctx, d, svc.Repo(), syncUserApplyRequest{Op: "set_pin", UserID: u.ID, PinHash: hash, ActorID: u.ID, ActorPIN: currentPIN}, newPIN)
 				return err
 			}
 		}
-		err := svc.ChangeOwnPINVia(r.Context(), u.ID, r.PostFormValue("current_pin"), newPIN, persist)
+		err := svc.ChangeOwnPINVia(r.Context(), u.ID, currentPIN, newPIN, persist)
 		now := time.Now().UTC().Format(time.RFC3339)
 		var syncErr *errUserSync
 		switch {
@@ -498,6 +529,7 @@ func registerAuth(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			http.Redirect(w, r, "/pin?err=auth.error.invalid", http.StatusSeeOther)
 			return
 		case errors.Is(err, auth.ErrPINTaken):
+			_ = posRepo.InsertAudit(r.Context(), nil, u.ID, "user", u.ID, "pin_change_taken", nil, now, "")
 			http.Redirect(w, r, "/pin?err=users.error.pin_taken", http.StatusSeeOther)
 			return
 		case err != nil:
@@ -505,6 +537,7 @@ func registerAuth(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			return
 		}
 		_ = posRepo.InsertAudit(r.Context(), nil, u.ID, "user", u.ID, "pin_changed", nil, now, "")
+		d.NudgeUserChange(r.Context())
 		setSessionCookie(w, "", -1)
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 	})
@@ -548,3 +581,8 @@ func ensureFirstBootAdmin(r *http.Request, svc *auth.Service) (string, error) {
 	}
 	return svc.Repo().CreateUser(r.Context(), "admin", "Administrator", "admin")
 }
+
+// pinChangeDailyCap is how many PIN changes (processed or refused as "taken")
+// one user may have in a rolling 24 hours (ut-docs#7600). No real workflow
+// changes one person's PIN more than a couple of times a day.
+const pinChangeDailyCap = 5

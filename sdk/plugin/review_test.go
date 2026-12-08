@@ -204,3 +204,43 @@ func TestPaymentHostFunctions(t *testing.T) {
 		t.Fatalf("denied: err=%v", err)
 	}
 }
+
+// device_call (hardware signing device seam).
+func TestDeviceCallFake(t *testing.T) {
+	h := NewFakeHost()
+	UseFakeHost(t, h)
+	if _, err := DeviceCall("signing", map[string]string{"op": "status"}); !errors.Is(err, ErrDenied) {
+		t.Fatalf("no hook: %v", err)
+	}
+	h.DeviceCall = func(dev string, body json.RawMessage) (json.RawMessage, error) {
+		if dev != "signing" || string(body) != `{"op":"status"}` {
+			t.Errorf("got %q %s", dev, body)
+		}
+		return json.RawMessage(`{"class":"ok"}`), nil
+	}
+	if out, err := DeviceCall("signing", map[string]string{"op": "status"}); err != nil || string(out) != `{"class":"ok"}` {
+		t.Fatalf("out %s err %v", out, err)
+	}
+	h.Deny["device_call"] = true
+	if _, err := DeviceCall("signing", map[string]string{"op": "status"}); !errors.Is(err, ErrDenied) {
+		t.Fatalf("denied: %v", err)
+	}
+}
+
+// fiscal_credential_get (cloud-account credential seam, ADR-0226).
+func TestFiscalCredentialGetFake(t *testing.T) {
+	h := NewFakeHost()
+	UseFakeHost(t, h)
+	if _, err := FiscalCredentialGet(); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("nothing stored: %v", err)
+	}
+	h.FiscalCredential = json.RawMessage(`{"kind":"cloud_account","access_token":"test-token-placeholder"}`)
+	out, err := FiscalCredentialGet()
+	if err != nil || string(out) != `{"kind":"cloud_account","access_token":"test-token-placeholder"}` {
+		t.Fatalf("out %s err %v", out, err)
+	}
+	h.Deny["fiscal_credential_get"] = true
+	if _, err := FiscalCredentialGet(); !errors.Is(err, ErrDenied) {
+		t.Fatalf("denied: %v", err)
+	}
+}

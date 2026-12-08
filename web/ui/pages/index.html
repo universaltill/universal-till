@@ -226,6 +226,14 @@
   </div>
   {{ end }}
 
+  {{/* ADR-0241 Decision 4.3: persistent, not dismissible, a status surface
+       (never a modal). Disappears when a recovery clears the stored flag. */}}
+  {{ if .fiscalFailedMode }}
+  <div class="pos-notice error" role="status" data-testid="fiscal-failed-mode-banner">
+    <span class="notice-text">{{ T "fiscal.banner.failed_mode_report" }}</span>
+  </div>
+  {{ end }}
+
   {{/* ADR-0124 (ut-docs#3169): the shop's market forbids customer documents
        from a shadow till, so this till records sales but prints and shows
        no receipts. Persistent (no dismiss), a status surface, never a
@@ -1153,7 +1161,7 @@
      content-versions the lazy-loaded decoder files so they cache. Purely additive, never touches the wedge/HID scanner path
      (ut-docs#76/#423). No frame ever leaves the device: decode is local,
      the result feeds the same /api/pos/scan submit as any other scan. -->
-<div id="barcode-scan-overlay" class="ai-identify-overlay" hidden
+<div id="barcode-scan-overlay" class="ai-identify-overlay" hidden data-ut-overlay data-ut-no-scrim
      data-decoder-v="{{ assetv "public/vendor/barcode-detector/ponyfill.js" }}"
      data-msg-camera-error="{{ T "scan.camera.camera_error" }}"
      data-msg-camera-busy="{{ T "scan.camera.camera_busy" }}"
@@ -1180,7 +1188,7 @@
      suggestions (web/ui/partials/identify_suggestions.html) land in
      #plugin-identify-results. Closing it drops the job. Message strings
      ride on data-* so app.js stays locale-free. -->
-<div id="plugin-identify-overlay" class="ai-identify-overlay" hidden
+<div id="plugin-identify-overlay" class="ai-identify-overlay" hidden data-ut-overlay data-ut-no-scrim
      data-msg-error="{{ T "ai.identify.error" }}"
      data-msg-camera-error="{{ T "ai.identify.camera_error" }}"
      data-msg-camera-busy="{{ T "ai.identify.camera_busy" }}"

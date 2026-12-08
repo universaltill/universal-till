@@ -35,10 +35,12 @@ import (
 	"github.com/universaltill/universal-till/internal/discovery"
 	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/entitlement"
+	"github.com/universaltill/universal-till/internal/handover"
 	"github.com/universaltill/universal-till/internal/iconid"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/netaccess"
 	"github.com/universaltill/universal-till/internal/pos"
+	"github.com/universaltill/universal-till/internal/shopdetails"
 )
 
 var (
@@ -409,6 +411,18 @@ type Hooks struct {
 	// render a real design picker instead of a raw key/value form). Keys must
 	// not collide with the fixed report fields.
 	DeviceExtra func(ctx context.Context) map[string]any
+	// StateSalt, when non-nil, returns bytes folded into the check-in state
+	// hash only, never sent (ut-docs#7617). A report gate whose lists are
+	// skipped by the hash (GatedReportKeys) puts its content fingerprint
+	// here, so a content change forces the POST while a refresh-only re-send
+	// does not. It must not block.
+	StateSalt func(ctx context.Context) []byte
+	// ReportPosted, when non-nil, runs on the check-in goroutine right after
+	// a /v1/stores/sync POST of this tick's body got a 2xx (also after the
+	// same-tick follow-up report POST). Never on a 304 tick: the report gates
+	// mark a list "sent" only when a POST really carried it. It must not
+	// block.
+	ReportPosted func()
 	// Kick, when non-nil, asks Start's loop for a check-in now (ADR-0117
 	// §4, ut-docs#2824: a cloud-link nudge). Single-flight by
 	// construction: the loop reads it only between check-ins, so a kick
@@ -446,6 +460,11 @@ type Hooks struct {
 	// processed makes the next check-in POST without asking (checkin.go);
 	// the link records it before it kicks. Must not block.
 	LinkVersion func() int64
+	// MainDesignation, when non-nil, runs on the check-in goroutine with the
+	// main till the cloud vouched for in a 200 check-in answer (ADR-0234
+	// section 5, ut-docs#7374). The hook decides whether this till follows
+	// (tills.main_handover_enabled) and never blocks a sale (ADR-0003).
+	MainDesignation func(ctx context.Context, d handover.Designation)
 	// ShopCurrency, when non-nil, reconciles this till's currency with the
 	// shop currency the cloud set for a my.-born store (ADR-0163 amendment
 	// 2026-10-16, ut-docs#4539; pages.reconcileShopCurrency): adopt it
@@ -572,7 +591,11 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 	// ADR-0200: a shop that switched "Send usage facts" off gets no start-up
 	// check-in (its operator window and renewal watch are cloud features it
 	// asked for, and stay).
-	startupDue := startupCheckinAllowed(ctx, cfg, settings) && takeStartupCheckin(ctx, settings, now)
+	// ut-docs#7740: an unacknowledged objection (the stop itself, or a
+	// tier-2 withdrawal) still earns this start's check-in.
+	pending := objectionPending(ctx, settings)
+	startupArmed := startupCheckinArmedAt.Load()
+	startupDue := startupCheckinAllowed(ctx, cfg, settings) && takeStartupCheckin(ctx, settings, now, pending)
 	if unpaid && !startupDue && !operatorWindowOpen(now) && !renewalWatchDue(ctx, settings, now) {
 		return false, nil
 	}
@@ -586,11 +609,11 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 	nc.attach(ctx, &req)
 	// ADR-0200: waiting change events ride this POST (never in the state hash).
 	events := attachChangeEvents(ctx, cfg, db, settings, &req)
-	sum, hashErr := stateHash(req.devices)
+	sum, hashErr := stateHash(req.devices, req.stateSalt)
 	var plan checkinPlan
 	if unpaid {
 		plan = planUnpaidCheckin(ctx, settings, sum)
-	} else if plan, err = planCheckin(ctx, cfg, settings, sum, hashErr != nil, hooks.LinkVersion, nc); err != nil {
+	} else if plan, err = planCheckinWith(ctx, cfg, settings, sum, hashErr != nil, hooks.LinkVersion, nc, hooks.MainDesignation); err != nil {
 		if _, ok := planRequired(err); ok {
 			// A lapse learned from the GET is this start's contact: no
 			// start-up check-in follows it (amendment §4).
@@ -605,6 +628,12 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 	if events.pending() {
 		plan.post = true // a waiting event is never lost behind a 304
 	}
+	if !plan.post && req.stopMarked && enroll.StopReportPending(ctx, settings) && forceStopPostOnce(req.stopStamp) {
+		// An unacknowledged stop does not sit behind a 304: one forced POST
+		// per process start per stamp; after that the 10-minute floor carries
+		// the marker (a cloud that never acks must not get a POST per tick).
+		plan.post = true
+	}
 	if !plan.post {
 		recordLastCheckin(ctx, settings, now) // a 304: the cloud answered
 	}
@@ -615,6 +644,7 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 			// Only a 2xx or a 402 means the cloud has the events (ADR-0200).
 			events.ack(ctx)
 			recordLastCheckin(ctx, settings, now)
+			ackShopDetailsWithdrawal(ctx, settings, req)
 		}
 		if unpaid && (err == nil || refused) {
 			// Only a 2xx or a 402 records the unpaid check-in: the cloud saw
@@ -623,6 +653,12 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 			recordUnpaidCheckin(ctx, settings, now)
 		}
 		if err != nil {
+			if startupDue && pending && !refused && !answeredByCloud(err) {
+				// A forced start-up delivery that got no HTTP answer did not
+				// happen: re-arm it (same window, scheduler backoff) so a later
+				// tick of this start retries (ut-docs#7740 M2).
+				startupCheckinArmedAt.CompareAndSwap(nil, startupArmed)
+			}
 			if refused {
 				// No retry until the next trigger (§4).
 				closeOperatorWindow(windowSeen)
@@ -633,6 +669,9 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 			return false, err
 		}
 		plan.done(cfg)
+		if hooks.ReportPosted != nil {
+			hooks.ReportPosted()
+		}
 	}
 	// The cloud answered (a POST whose block is now cached, or a
 	// conditional check-in that found nothing changed and leaves the cache
@@ -744,7 +783,8 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 		}
 		if reason := deviceTargetSkipReason(d); reason != "" {
 			// A device-targeted directive (rename_till ut-docs#3272,
-			// print_report ut-docs#2537, kiosk_unlock ut-docs#3466 —
+			// print_report ut-docs#2537, kiosk_unlock ut-docs#3466,
+			// set_till_plugin_setting / run_plugin_action ut-docs#7436 —
 			// deviceTargetedTypes) addressed to another till (or to none)
 			// stays pending for its target — no apply, no result post.
 			// Logged once per directive id; an own id not known yet is not
@@ -833,8 +873,10 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 	// them. A 304 tick skips it too (ut-docs#2827): it is a network read
 	// every time, and the check-in's floor POST brings it back within
 	// checkinFloor.
-	if plan.post {
-		pullIssueReportStatuses(ctx, cfg, db)
+	if plan.post && issueStatusPullDue(ctx, db, settings, checkinNow()) {
+		if pullIssueReportStatuses(ctx, cfg, db) {
+			markIssueStatusSwept(ctx, settings, checkinNow())
+		}
 	}
 	return true, nil
 }
@@ -1491,7 +1533,9 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 		if bad != "" {
 			return "failed", bad
 		}
-		msg, err = hook(ctx, u)
+		if msg, err = hook(ctx, u); errors.Is(err, ErrUserDirectiveRetry) {
+			return statusRetry, err.Error()
+		}
 	case "set_plugin_secret":
 		if hooks.SetPluginSecret == nil {
 			return "failed", d.Type + " is not supported on this till"
@@ -1532,6 +1576,13 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 		if msg, err = hooks.ApplyChannelOrder(ctx, o); err != nil {
 			return statusRetry, err.Error()
 		}
+	case "set_till_plugin_setting", "run_plugin_action":
+		// shop-config-v1 §4.4 (ut-docs#7436): any-till, device-targeted
+		// (deviceTargetedTypes). Not wired in this build: terminal failed,
+		// nothing decoded, opened or applied — the outcome §4.4 "Old till"
+		// names. The cloud never serves either below
+		// PluginPerTillMinTillVersion; slices 3/4 add decoders and hooks.
+		return "failed", d.Type + " is not supported on this till"
 	default:
 		return "failed", "unknown directive type " + d.Type
 	}
@@ -1583,18 +1634,44 @@ func modifierGroupOptions(raw any) ([]ModifierGroupOption, error) {
 // buildSyncRequest keeps it only on a role "primary" report.
 const LANAddressKey = "lan_address"
 
-// minimalDeviceKeys is the allow-list of a minimal device report (ut-docs#6613,
-// ADR-0200): the facts the registration notice lists, and nothing else. The
-// change `events` are attached later by attachChangeEvents. A golden test
-// pins this list (approval_kid is an opaque key id the cloud needs to keep a
-// pinned approval key from being cancelled, not shop data); adding a key means a notice review and a NoticeVersion bump.
-var minimalDeviceKeys = []string{"device_id", "version", "platform", "channel", "country", "locale", "approval_kid"}
+// minimalKeysV2 is the allow-list of a minimal device report (ut-docs#6613,
+// ADR-0200) under checkin-notice-v2: the facts that notice lists, and nothing
+// else. The change `events` are attached later by attachChangeEvents. A
+// golden test pins this list (approval_kid is an opaque key id the cloud
+// needs to keep a pinned approval key from being cancelled, not shop data);
+// adding a key means a notice review and a NoticeVersion bump.
+//
+// usage_facts_stopped (ut-docs#7740) is a flag about the shop's choice, not
+// shop data: present (true) only while "Send usage facts" is off.
+var minimalKeysV2 = []string{"device_id", "version", "platform", "channel", "country", "locale", "approval_kid", usageFactsStoppedField}
 
-// minimalDeviceReport copies only the allow-listed keys of device; "health"
-// is cut to uptime_min (when the till last started).
-func minimalDeviceReport(device map[string]any) map[string]any {
-	out := make(map[string]any, len(minimalDeviceKeys)+1)
-	for _, k := range minimalDeviceKeys {
+// usageFactsStoppedField is the device-report marker of a shop that switched
+// "Send usage facts" off (ut-docs#7740): true while stopped, never sent as
+// false. The cloud answers usage_facts_stopped_ack in the sync data.
+const usageFactsStoppedField = "usage_facts_stopped"
+
+// minimalKeysV3 is the allow-list under checkin-notice-v3 (ADR-0238 d1, d4):
+// v2 plus the till's role (the cloud adopts a name only from a reported main
+// till), its name, the shop name, the city and the shop_details block.
+var minimalKeysV3 = append(append([]string(nil), minimalKeysV2...), "role", "name", "store_name", "city", shopDetailsField)
+
+// shopDetailsField is the device-report key of the tier-2 block (ADR-0238 d2,
+// shopdetails.Report).
+const shopDetailsField = "shop_details"
+
+// minimalDeviceReport copies only the allow-listed keys of device (V4 once
+// checkin-notice-v4 was shown, V3 after v3, else V2); "health" is cut to
+// uptime_min (when the till last started).
+func minimalDeviceReport(device map[string]any, level noticeLevel) map[string]any {
+	keys := minimalKeysV2
+	switch level {
+	case noticeV4:
+		keys = minimalKeysV4
+	case noticeV3:
+		keys = minimalKeysV3
+	}
+	out := make(map[string]any, len(keys)+1)
+	for _, k := range keys {
 		if v, ok := device[k]; ok {
 			out[k] = v
 		}
@@ -1614,10 +1691,18 @@ type syncRequest struct {
 	storeID string
 	devices []map[string]any
 	hasStop bool // a diagnostics stop report rides the device record
+	// stopMarked / stopStamp: the report carries the usage_facts_stopped
+	// marker, and the registration.stopped_at stamp it was built under
+	// (ut-docs#7740); the cloud's ack clears the pending stop only for it.
+	stopMarked bool
+	stopStamp  string
 	// notices is the optional ADR-0176 request object (nil = feature off) and
 	// onNotices receives the response's raw notices block when it has one.
 	notices   map[string]any
 	onNotices func(json.RawMessage)
+	// stateSalt is Hooks.StateSalt's answer for this build: part of the
+	// state hash, never marshalled (ut-docs#7617).
+	stateSalt []byte
 }
 
 // buildSyncRequest assembles this device's report for the sync POST.
@@ -1627,6 +1712,10 @@ func buildSyncRequest(ctx context.Context, cfg *config.Config, settings *data.Se
 		return v
 	}
 	name := enroll.DeviceName(ctx, settings)
+	// realName: the operator named this till. The "Till" fallback below keeps
+	// the full report's long-standing shape but is never sent as a real name
+	// in a minimal report (ADR-0238).
+	realName := name != ""
 	if name == "" {
 		name = "Till"
 	}
@@ -1638,8 +1727,13 @@ func buildSyncRequest(ctx context.Context, cfg *config.Config, settings *data.Se
 	if strings.TrimSpace(get("display.mode")) == "backoffice" {
 		role = "backoffice"
 	}
+	// started_at: wall clock minus the monotonic uptime, so a Pi that
+	// corrects its clock after boot (no RTC) still reports the right start.
+	// It may move by a second between reports; neither side hashes it.
+	up := time.Since(started)
 	health := map[string]any{
-		"uptime_min": int(time.Since(started).Minutes()),
+		"uptime_min": int(up.Minutes()),
+		"started_at": startedAt(time.Now(), up),
 	}
 	if fi, err := os.Stat(cfg.DBPath); err == nil {
 		health["db_mb"] = fi.Size() / (1 << 20)
@@ -1687,16 +1781,72 @@ func buildSyncRequest(ctx context.Context, cfg *config.Config, settings *data.Se
 			}
 		}
 	}
-	// ADR-0200 (owner decision): a till whose cloud identity was made by the
-	// automatic register, and that is still unpaid, tells the cloud neither
-	// the shop name nor the till name. A paid till, or one the operator
-	// claimed or paired (which clears the mark), keeps today's behaviour.
+	var salt []byte
+	if hooks.StateSalt != nil {
+		salt = hooks.StateSalt(ctx)
+	}
+	// ADR-0200, amended by ADR-0238: a till whose cloud identity was made by
+	// the automatic register, and that is still unpaid, sends the minimal
+	// report: the versioned allow-list (minimalKeysV3 once notice v3 was
+	// shown, which includes the names and city; V2 before). A paid till, or
+	// one the operator claimed or paired (which clears the mark), sends the
+	// full report.
 	// ut-docs#6613/#6618: such a till (and an auto-registered one whose shop
 	// switched off "Send usage facts", whatever opened the check-in window) sends an
 	// ALLOW-LIST, never "everything the pages hook knows": the notice says
 	// no staff, settings, items or LAN address leave the till. Applied after
 	// the isReplica/diagnostics steps below so nothing later can add a key.
-	minimal := enroll.AutoRegistered(ctx, settings) && (!syncAllowedFn(ctx, settings) || enroll.Stopped(ctx, settings))
+	stopped := enroll.Stopped(ctx, settings)
+	paid := syncAllowedFn(ctx, settings)
+	// ut-docs#7740 H1: a stopped, unpaid till with an objection pending (the
+	// stop, or a tier-2 withdrawal behind an acked stop) sends the allow-list
+	// whether or not the register was automatic: that check-in exists only to
+	// deliver the objection, and carries no names.
+	minimal := (enroll.AutoRegistered(ctx, settings) && (!paid || stopped)) ||
+		(stopped && !paid && objectionPending(ctx, settings))
+	// ADR-0238 d4 (legal #7716 H1/H3): no shop name, till name, city or shop
+	// detail leaves the till in ANY report type, the full report of a claimed
+	// or paid till included, before checkin-notice-v3 was shown. A v2 till
+	// keeps sending exactly what v2 listed.
+	v3 := enroll.NoticeShown(ctx, settings)
+	if !v3 {
+		for _, k := range []string{"name", "store_name", "city", shopDetailsField} {
+			delete(device, k)
+		}
+		// The shop name also rides the till_settings block (a read-only
+		// registry key): copied without it, never mutated in place.
+		if ts, ok := device["till_settings"].(map[string]string); ok {
+			if _, has := ts["store.name"]; has {
+				cp := make(map[string]string, len(ts))
+				for k, v := range ts {
+					if k != "store.name" {
+						cp[k] = v
+					}
+				}
+				device["till_settings"] = cp
+			}
+		}
+	}
+	// ADR-0238 d5: "Send usage facts" off stops the city and the shared
+	// details on every report; a pending withdrawal still goes out (the
+	// shop's objection must reach the cloud). A claimed shop's names stay on
+	// its full report (its cloud features need them); the minimal report
+	// drops them below.
+	stopStamp := ""
+	if stopped {
+		device[usageFactsStoppedField] = true
+		stopStamp = strings.TrimSpace(get(enroll.KeyStoppedAt))
+		delete(device, "city")
+		if b, ok := device[shopDetailsField].(map[string]any); ok {
+			if kept := shopdetails.StripValues(b); kept != nil {
+				device[shopDetailsField] = kept
+			} else {
+				delete(device, shopDetailsField)
+			}
+		} else {
+			delete(device, shopDetailsField)
+		}
+	}
 	// ut-docs#2774: only a main till (no sync.primary_url — ADR-0011's single
 	// source of truth, same rule as discovery.RoleCheckFromSettings) tells
 	// the cloud where it is on the LAN. Gated on isReplica, not the reported
@@ -1707,6 +1857,7 @@ func buildSyncRequest(ctx context.Context, cfg *config.Config, settings *data.Se
 	// till that is both an actual replica (primary_url set) and in
 	// backoffice display mode must still never report (it is not the
 	// source of truth, whatever it's labelled for the cloud UI).
+	addNoticeRead(ctx, device, settings, noticeLevelOf(ctx, settings), stopped, isReplica)
 	if isReplica {
 		delete(device, LANAddressKey)
 		// ADR-0159 §1 (ut-docs#4337): same rule for the guest tables —
@@ -1731,13 +1882,30 @@ func buildSyncRequest(ctx context.Context, cfg *config.Config, settings *data.Se
 		hasStop = false // not sent, so its marker must not clear
 	}
 	if minimal {
-		device = minimalDeviceReport(device)
+		if !realName {
+			delete(device, "name")
+		}
+		device = minimalDeviceReport(device, noticeLevelOf(ctx, settings))
+		if stopped {
+			delete(device, "name")
+			delete(device, "store_name")
+		}
 	}
 	return syncRequest{
-		storeID: enroll.Effective(cfg).Marketplace.StoreID,
-		devices: []map[string]any{device},
-		hasStop: hasStop,
+		storeID:   enroll.Effective(cfg).Marketplace.StoreID,
+		devices:   []map[string]any{device},
+		hasStop:   hasStop,
+		stateSalt: salt,
+
+		stopMarked: stopped,
+		stopStamp:  stopStamp,
 	}
+}
+
+// startedAt is the RFC 3339 UTC start time, to the second: now minus the
+// monotonic uptime.
+func startedAt(now time.Time, uptime time.Duration) string {
+	return now.Add(-uptime).UTC().Truncate(time.Second).Format(time.RFC3339)
 }
 
 // joinedTillRole is the role a joined till reports: kiosk for a self-order
@@ -1775,6 +1943,9 @@ func pushSync(ctx context.Context, cfg *config.Config, settings *data.SettingsRe
 			// ut-docs#5127: a till-born shop is usually unpaid, so the
 			// moves waiting for this till ride the 402 as well.
 			applySyncMoves(body)
+			applyUsageFactsStopAck(ctx, settings, req, body)
+			// ut-docs#7738: the cloud's answer to this POST's shop_details.
+			recordShopDetailsAnswer(ctx, settings, req, planRequiredShopDetails(body), time.Now())
 		}
 		cachePlanRequired(ctx, settings, err)
 		return nil, err
@@ -1802,6 +1973,10 @@ func pushSync(ctx context.Context, cfg *config.Config, settings *data.SettingsRe
 			// Notices is ADR-0176's optional block; raw so a malformed one
 			// can never fail the decode of the directives beside it.
 			Notices json.RawMessage `json:"notices"`
+			// ShopDetails is the optional answer to this POST's shop_details
+			// block (ut-docs#7738); raw, so a malformed one never fails the
+			// decode of the directives beside it.
+			ShopDetails json.RawMessage `json:"shop_details"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(body, &resp); err != nil {
@@ -1811,6 +1986,7 @@ func pushSync(ctx context.Context, cfg *config.Config, settings *data.SettingsRe
 		req.onNotices(resp.Data.Notices)
 	}
 	cacheEntitlement(ctx, settings, resp.Data.Entitlement, time.Now())
+	recordShopDetailsAnswer(ctx, settings, req, resp.Data.ShopDetails, time.Now())
 	if st, err := time.Parse(time.RFC3339, resp.Data.ServerTime); err == nil {
 		received := time.Now()
 		for i := range resp.Data.Directives {
@@ -1823,7 +1999,82 @@ func pushSync(ctx context.Context, cfg *config.Config, settings *data.SettingsRe
 	// request (enroll.Effective). Never fails the sync.
 	enroll.ApplyRotatedCredential(ctx, settings, resp.Data.DeviceID, resp.Data.DeviceToken)
 	applySyncMoves(body)
+	applyUsageFactsStopAck(ctx, settings, req, body)
 	return resp.Data.Directives, nil
+}
+
+// forceStopPostOnce says yes the first time it sees stamp in this process (the
+// one POST forced over a 304 for that stop), no after.
+func forceStopPostOnce(stamp string) bool {
+	for {
+		cur := stopForcedStamp.Load()
+		if cur != nil && *cur == stamp {
+			return false
+		}
+		if stopForcedStamp.CompareAndSwap(cur, &stamp) {
+			return true
+		}
+	}
+}
+
+// answeredByCloud is whether err came with an HTTP answer (any status), as
+// opposed to a transport failure.
+func answeredByCloud(err error) bool {
+	var se *statusError
+	return errors.As(err, &se)
+}
+
+// applyUsageFactsStopAck records the cloud's acknowledgement of the shop's
+// "Send usage facts" stop (ut-docs#7740). The 402 is written before the
+// cloud's side effects, so only the explicit data.usage_facts_stopped_ack
+// counts, on a 200 or a 402. It clears the pending stop only when this POST
+// carried the marker and the till is still stopped under the same stamp (a
+// resume and re-stop during the POST stays pending). An older cloud never
+// sends the field: nothing is written. A failed write retries next time.
+func applyUsageFactsStopAck(ctx context.Context, settings *data.SettingsRepo, req syncRequest, body []byte) {
+	if !req.stopMarked {
+		return
+	}
+	var env struct {
+		Data struct {
+			Ack bool `json:"usage_facts_stopped_ack"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(body, &env) != nil || !env.Data.Ack {
+		return
+	}
+	if !enroll.Stopped(ctx, settings) {
+		return
+	}
+	if v, _, err := settings.Get(ctx, enroll.KeyStoppedAt); err != nil || strings.TrimSpace(v) != req.stopStamp {
+		return
+	}
+	if err := settings.Set(ctx, enroll.KeyLastStopAck, "acked:"+req.stopStamp); err != nil {
+		logging.L().Debugf("cloudsync: usage facts stop ack not recorded: %v", err)
+	}
+}
+
+// objectionPending is true while the shop's objection (the usage-facts stop,
+// or a withdrawal of the shared details) has not been acknowledged by the
+// cloud: it earns a start-up check-in and a full POST even for a stopped
+// or unpaid till (ut-docs#7740; amends ADR-0200 d6 for this purpose only).
+func objectionPending(ctx context.Context, settings *data.SettingsRepo) bool {
+	if enroll.StopReportPending(ctx, settings) {
+		return true
+	}
+	return withdrawalPending(ctx, settings)
+}
+
+// withdrawalPending is whether a tier-2 withdrawal of the shared shop details
+// has not been acknowledged.
+func withdrawalPending(ctx context.Context, settings *data.SettingsRepo) bool {
+	return shopdetails.WithdrawPending(func(k string) string {
+		v, _, err := settings.Get(ctx, k)
+		if err != nil {
+			return ""
+		}
+		return v
+	})
 }
 
 // applySyncMoves hands a sync answer's pending_moves / ended_moves (the 200
@@ -1886,7 +2137,7 @@ func cacheEntitlement(ctx context.Context, settings *data.SettingsRepo, raw json
 	}
 	logging.ResolveProblems(problemKeyCatalogModeMarks)
 	if n > 0 {
-		logging.L().Infof("cloudsync: catalogue mode entered %s: marked %d promoted field(s) for upload", kv[entitlement.KeyCatalogMaster], n)
+		logging.L().Infof("cloudsync: catalogue mode %s: marked %d row(s) the cloud has not received (promoted fields, item tags) for upload", kv[entitlement.KeyCatalogMaster], n)
 	}
 }
 
@@ -1910,6 +2161,49 @@ func planRequiredEntitlement(body []byte) json.RawMessage {
 		return nil
 	}
 	return env.Data.Entitlement
+}
+
+// planRequiredShopDetails is planRequiredEntitlement's twin for the answer's
+// data.shop_details (ut-docs#7738); nil when the body is not the envelope.
+func planRequiredShopDetails(body []byte) json.RawMessage {
+	if len(body) > cloudErrorMaxBytes {
+		body = body[:cloudErrorMaxBytes]
+	}
+	var env struct {
+		Data struct {
+			ShopDetails json.RawMessage `json:"shop_details"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(body, &env) != nil {
+		return nil
+	}
+	return env.Data.ShopDetails
+}
+
+// recordShopDetailsAnswer stores the cloud's answer to this POST's
+// shop_details (ut-docs#7738, till-shop-details-v1 §Answer), only when the
+// request carried the block (the main till; never a joined till, a stopped
+// till without a withdrawal, or a report without one). The three keys bind
+// the answer to the digest of the block it answers. Best-effort: a failed
+// write is logged at debug and the next answer replaces it; never fails the
+// tick.
+func recordShopDetailsAnswer(ctx context.Context, settings *data.SettingsRepo, req syncRequest, raw json.RawMessage, now time.Time) {
+	if settings == nil || len(req.devices) == 0 {
+		return
+	}
+	block, ok := req.devices[0][shopDetailsField].(map[string]any)
+	if !ok {
+		return
+	}
+	sharing, _ := block["sharing"].(string)
+	state, at := shopdetails.ClassifyAnswer(raw, sharing, now)
+	if err := settings.SetMany(ctx, map[string]string{
+		shopdetails.KeyCloudState:  state,
+		shopdetails.KeyCloudAt:     at,
+		shopdetails.KeyCloudReport: shopdetails.Digest(block),
+	}); err != nil {
+		logging.L().Debugf("cloudsync: shop details answer not recorded: %v", err)
+	}
 }
 
 // applyPlanRequiredCredential keeps ADR-0116 D4's one-time rotated
@@ -2079,6 +2373,12 @@ type snapshotItemRow struct {
 	// categories report's icon_stored (ut-docs#3585). A lone library tile
 	// reports its id in Icon and "" here, as for categories.
 	IconStored string `json:"icon_stored"`
+	// Tags (ut-docs#7870, ADR-0246) are the item's tags as display labels in
+	// attach order: always an array from this build, [] for none. A pointer
+	// so a failed read leaves the key out altogether: the cloud reads a row
+	// without it (an older till, or this) as "no news, keep what you have",
+	// never as "clear".
+	Tags *[]string `json:"tags,omitempty"`
 	// EverSold (ut-docs#3317) is true once the item or one of its variants
 	// has a sale line here (live or archived). my. offers Delete only while
 	// it is false; the cloud keeps it true once any till reported it.
@@ -2224,6 +2524,12 @@ func pushSnapshotIfChanged(ctx context.Context, cfg *config.Config, db *sql.DB, 
 			tilePos = nil
 		}
 	}
+	// tags (ut-docs#7870): a read error only costs the field, as for
+	// photos above; the key is then left out, which the cloud reads as "keep".
+	itemTags, tagsErr := data.NewCatalogRepo(db).ListItemTags(ctx)
+	if tagsErr != nil {
+		logging.L().Warnf("cloudsync: snapshot item tags: %v", tagsErr)
+	}
 	rows := make([]snapshotItemRow, 0, len(items))
 	for _, it := range items {
 		row := snapshotItemRow{
@@ -2242,6 +2548,13 @@ func pushSnapshotIfChanged(ctx context.Context, cfg *config.Config, db *sql.DB, 
 		}
 		if len(it.Barcodes) > 0 {
 			row.Barcode = it.Barcodes[0]
+		}
+		if tagsErr == nil {
+			tags := itemTags[it.ID]
+			if tags == nil {
+				tags = []string{} // "tags": [], never null
+			}
+			row.Tags = &tags
 		}
 		if p, ok := tilePos[it.ID]; ok {
 			row.TilePos = &p
@@ -2690,4 +3003,21 @@ func logPushError(what string, err error) {
 		return
 	}
 	logging.L().Warnf("cloudsync: %s failed (will retry): %v", what, err)
+}
+
+// ackShopDetailsWithdrawal clears shopdetails.KeyWithdrawPending once the
+// cloud answered (2xx or 402) a POST that carried the withdrawal (ADR-0238
+// d2), unless the shop re-ticked sharing meanwhile. Best-effort: a failed
+// write sends the withdrawal again next time, which the cloud treats as a
+// no-op.
+func ackShopDetailsWithdrawal(ctx context.Context, settings *data.SettingsRepo, req syncRequest) {
+	if len(req.devices) == 0 || !shopdetails.IsWithdrawal(req.devices[0][shopDetailsField]) {
+		return
+	}
+	if v, _, err := settings.Get(ctx, shopdetails.KeySharing); err != nil || strings.TrimSpace(v) != shopdetails.SharingOff {
+		return
+	}
+	if err := settings.Set(ctx, shopdetails.KeyWithdrawPending, ""); err != nil {
+		logging.L().Debugf("cloudsync: shop details withdrawal ack not recorded: %v", err)
+	}
 }

@@ -3,6 +3,7 @@ package pages
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,6 +31,7 @@ import (
 	"github.com/universaltill/universal-till/internal/directivekey"
 	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/fleetlink"
+	"github.com/universaltill/universal-till/internal/handover"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/iconid"
 	"github.com/universaltill/universal-till/internal/kiosk"
@@ -41,6 +43,7 @@ import (
 	"github.com/universaltill/universal-till/internal/plugins/marketplace"
 	"github.com/universaltill/universal-till/internal/pluginsettingsreport"
 	"github.com/universaltill/universal-till/internal/pos"
+	"github.com/universaltill/universal-till/internal/shopdetails"
 	"github.com/universaltill/universal-till/internal/ui"
 )
 
@@ -645,11 +648,27 @@ func cloudSetQuickButtonLayout(ctx context.Context, d *common.Deps, barcodes []s
 	return fmt.Sprintf("layout applied to %d buttons", n), nil
 }
 
+// unrecognisedBackofficeReplica is true for a replica (a primary_url is
+// set) in display.mode backoffice that has no valid sync.till_role yet, so
+// its check-in carries no till_role for ut-cloud's seal-target exclusion
+// (ut-docs#7970; till-user-directives.md §1a rule (b)). Such a till reports
+// no directive_key.
+func unrecognisedBackofficeReplica(ctx context.Context, d *common.Deps) bool {
+	if d.SyncPrimaryURL(ctx) == "" {
+		return false
+	}
+	if mode, _, _ := d.Settings.Get(ctx, "display.mode"); mode != "backoffice" {
+		return false
+	}
+	role, _, _ := d.Settings.Get(ctx, tillRoleSettingsKey)
+	return !data.ValidTillRole(strings.TrimSpace(role))
+}
+
 // remoteStoreNameReport is the read side for DeviceExtra's `store_name`
 // (ut-docs#3246): the main till's store.name setting, normalised the way
 // Settings → My shop saves it, so a name edited on the till shows up in my.
 // Only the main till calls it (the caller gates on SyncPrimaryURL, like
-// directive_key and users): it is the one place the shop decides.
+// users): it is the one place the shop decides.
 //
 // The cloud adopts the reported name only while no cloud rename
 // (a set_setting store.name directive) is still pending for the shop, so a
@@ -675,6 +694,21 @@ func remoteStoreNameReport(ctx context.Context, d *common.Deps) (string, bool) {
 		return "", false
 	}
 	return name, true
+}
+
+// remoteCityReport is the read side for DeviceExtra's `city` (ADR-0238 d1,
+// ut-docs#7717): store.city through config.NormalizePlaceName. ok is false,
+// and the key is left out, on a read error, an unset city or a refused one.
+func remoteCityReport(ctx context.Context, d *common.Deps) (string, bool) {
+	raw, found, err := d.Settings.Get(ctx, shopdetails.KeyCity)
+	if err != nil || !found {
+		return "", false
+	}
+	city, err := config.NormalizePlaceName(raw)
+	if err != nil {
+		return "", false
+	}
+	return city, true
 }
 
 // remoteCountryReport is the read side for DeviceExtra's `country`
@@ -755,18 +789,37 @@ var quickButtonsReportRefresh = 30 * time.Minute
 // mean "keep what you have". add runs in DeviceExtra, commit in AfterTick,
 // both on the check-in goroutine (the mutex covers the rest).
 type quickButtonsReportGate struct {
-	mu         sync.Mutex
-	sent       bool
-	sentVer    ui.QuickButtonsReportVersion
-	sentAt     time.Time
-	pending    bool
-	pendingVer ui.QuickButtonsReportVersion
-	// pendingTracked: pendingVer is a real version (an untracked version
-	// sends on every check-in and records nothing).
-	pendingTracked bool
+	mu      sync.Mutex
+	sent    bool
+	sentSum string
+	sentAt  time.Time
+	pending bool
+	// pendingSum is the content fingerprint the pending report was built at.
+	pendingSum string
+	// salt is the newest fingerprint (cloudsync.Hooks.StateSalt): the report
+	// version when tracked, else a hash of the built list, so a changed sell
+	// screen moves the check-in state hash (the lists themselves are skipped
+	// by it, ut-docs#7617) and an unchanged untracked one never forces a POST.
+	salt string
+	// posted: a /v1/stores/sync POST of this tick's body got a 2xx
+	// (markPosted); only then may commit record the report as sent.
+	posted bool
 	// postFailed: this tick's same-tick follow-up report POST failed, so the
 	// rebuilt report (pending) never reached the cloud (markPostFailed).
 	postFailed bool
+}
+
+// markPosted is cloudsync.Hooks.ReportPosted's half (ut-docs#7617).
+func (g *quickButtonsReportGate) stateSalt() []byte {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return []byte(g.salt)
+}
+
+func (g *quickButtonsReportGate) markPosted() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.posted = true
 }
 
 // markPostFailed is cloudsync.Hooks.ReportPostFailed's half: the tick ends
@@ -780,36 +833,54 @@ func (g *quickButtonsReportGate) markPostFailed() {
 
 // add puts the report into extra when it should be sent. The version is read
 // BEFORE the build, so a change in between moves it past the one recorded and
-// the next check-in re-sends. An untracked version (no row, read error) sends
-// on every check-in, as before the gate existed.
+// the next check-in re-sends. An untracked version (no row, read error) is
+// fingerprinted by its built list instead. The report is attached when its
+// fingerprint differs from the last one a POST carried, or on the refresh
+// timer; a refresh-only attach does not move the state hash, so it rides the
+// next POST (ut-docs#7617).
 func (g *quickButtonsReportGate) add(ctx context.Context, d *common.Deps, extra map[string]any) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.pending, g.pendingTracked = false, false
+	g.pending = false
 	ver, tracked, err := cloudButtonStore(d).QuickButtonsReportVersion(ctx)
 	tracked = tracked && err == nil
-	if tracked && g.sent && ver == g.sentVer && time.Since(g.sentAt) < quickButtonsReportRefresh {
-		return
+	sum := ""
+	if tracked {
+		sum = fmt.Sprintf("v:%d|%s", ver.Sell, ver.Symbologies)
+		g.salt = sum
+		if g.sent && sum == g.sentSum && time.Since(g.sentAt) < quickButtonsReportRefresh {
+			return
+		}
 	}
 	list, total, ok := remoteQuickButtonsReport(ctx, d)
 	if !ok {
 		return
 	}
+	if !tracked {
+		raw, _ := json.Marshal(map[string]any{"l": list, "t": total})
+		h := sha256.Sum256(raw)
+		sum = "h:" + hex.EncodeToString(h[:])
+		g.salt = sum
+		if g.sent && sum == g.sentSum && time.Since(g.sentAt) < quickButtonsReportRefresh {
+			return
+		}
+	}
 	extra["quick_buttons"] = list
 	extra["quick_buttons_total"] = total
-	g.pending, g.pendingVer, g.pendingTracked = true, ver, tracked
+	g.pending, g.pendingSum = true, sum
 }
 
-// commit is AfterTick's half: a check-in that carried the report and got
-// through (see rolesReportGate.commit) records its version and time; any
-// other outcome leaves the gate as it was, so the next check-in re-sends.
-func (g *quickButtonsReportGate) commit(_ context.Context, contacted bool, err error) {
+// commit is AfterTick's half: a tick whose POST carried the report and got a
+// 2xx (markPosted) records its fingerprint and time. A 304 tick, a failed
+// POST or a failed follow-up leaves the gate as it was, so the report stays
+// pending for the next POST.
+func (g *quickButtonsReportGate) commit(_ context.Context, _ bool, err error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.pending && g.pendingTracked && contacted && err == nil && !g.postFailed {
-		g.sent, g.sentVer, g.sentAt = true, g.pendingVer, time.Now()
+	if g.pending && g.posted && err == nil && !g.postFailed {
+		g.sent, g.sentSum, g.sentAt = true, g.pendingSum, time.Now()
 	}
-	g.pending, g.postFailed = false, false
+	g.pending, g.posted, g.postFailed = false, false, false
 }
 
 // remoteReportMaxGroupItems caps the per-group `items` list in the
@@ -844,11 +915,56 @@ var configReportByteBudget = 1 << 20
 var configReportRefresh = 30 * time.Minute
 
 // configReportGate decides, per heartbeat, whether the config lists ride
-// along (content changed, or the refresh period passed). One per hooks set.
+// along (content changed since the last POST that carried them, or the
+// refresh period passed). One per hooks set. The lists are skipped by the
+// check-in state hash (cloudsync.GatedReportKeys); contentSum is folded in
+// through Hooks.StateSalt instead, so a content change forces a POST and a
+// refresh-only attach rides the next one (ut-docs#7617). add runs in
+// DeviceExtra, markPosted in ReportPosted, commit in AfterTick.
 type configReportGate struct {
-	mu       sync.Mutex
-	lastHash [sha256.Size]byte
-	lastSent time.Time
+	mu         sync.Mutex
+	contentSum [sha256.Size]byte // newest built content (the state salt)
+	hasContent bool
+	postedSum  [sha256.Size]byte // content of the last POST that carried the lists
+	postedAt   time.Time
+	hasPosted  bool
+	pending    bool
+	pendingSum [sha256.Size]byte
+	posted     bool
+	postFailed bool
+}
+
+func (g *configReportGate) markPosted() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.posted = true
+}
+
+func (g *configReportGate) markPostFailed() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.postFailed = true
+}
+
+// salt is the content fingerprint for the state hash (nil before the first
+// successful build).
+func (g *configReportGate) salt() []byte {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !g.hasContent {
+		return nil
+	}
+	return append([]byte(nil), g.contentSum[:]...)
+}
+
+// commit records the lists as sent only when this tick's POST carried them.
+func (g *configReportGate) commit(_ context.Context, _ bool, err error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.pending && g.posted && err == nil && !g.postFailed {
+		g.postedSum, g.postedAt, g.hasPosted = g.pendingSum, time.Now(), true
+	}
+	g.pending, g.posted, g.postFailed = false, false, false
 }
 
 // add puts categories / modifier_groups / kitchen_stations (and, on the
@@ -858,6 +974,9 @@ type configReportGate struct {
 // reads a missing key as "keep what you have", whereas an empty list would
 // wipe its copy.
 func (g *configReportGate) add(ctx context.Context, d *common.Deps, extra map[string]any) {
+	g.mu.Lock()
+	g.pending = false
+	g.mu.Unlock()
 	cats := remoteCategoriesReport(ctx, d)
 	groups := remoteModifierGroupsReport(ctx, d)
 	stations := remoteKitchenStationsReport(ctx, d)
@@ -888,10 +1007,11 @@ func (g *configReportGate) add(ctx context.Context, d *common.Deps, extra map[st
 	sum := sha256.Sum256(raw)
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if sum == g.lastHash && time.Since(g.lastSent) < configReportRefresh {
+	g.contentSum, g.hasContent = sum, true
+	if g.hasPosted && sum == g.postedSum && time.Since(g.postedAt) < configReportRefresh {
 		return
 	}
-	g.lastHash, g.lastSent = sum, time.Now()
+	g.pending, g.pendingSum = true, sum
 	for k, v := range lists {
 		extra[k] = v
 	}
@@ -1284,13 +1404,17 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 	configGate := &configReportGate{}
 	rolesGate := &rolesReportGate{}
 	qbGate := &quickButtonsReportGate{}
-	// The main till's directive key (reference/till-user-directives.md §1):
-	// created lazily by DeviceExtra at the first check-in as main till,
-	// opened by the user directive hooks.
-	directiveKeys := directivekey.New()
+	// This till's directive key (till-user-directives.md §1): created
+	// lazily by DeviceExtra at the first check-in on any till; opened only
+	// by main-till hooks behind requirePrimaryDirective (user directives,
+	// set_plugin_secret, import_customers).
+	directiveKeys := directivekey.Shared()
 	return cloudsync.Hooks{
 		// ADR-0176: the notices pull asks for the till's default UI language.
 		NoticeLang: httpx.DefaultLocale,
+		// ADR-0234 section 5: follow the main till the cloud vouches for
+		// (a no-op unless tills.main_handover_enabled is on).
+		MainDesignation: func(ctx context.Context, des handover.Designation) { applyMainDesignation(ctx, d, des) },
 		SetSetting: func(ctx context.Context, key, value string) (string, error) {
 			// First, so a refused store.country never reaches the fiscal
 			// posture reset below.
@@ -1696,18 +1820,45 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 			if kid, ok := approvalkey.Shared().KeyID(); ok {
 				extra["approval_kid"] = kid
 			}
-			// The main till's directive key, on every check-in (contract
-			// §1): created here at the first one. A satellite never
-			// creates or reports one, so the cloud clears a key a
-			// demoted till reported before.
-			if d.SyncPrimaryURL(ctx) == "" {
+			// Every till's own directive key, on every check-in
+			// (till-user-directives.md §1, shop-config-v1 §4.4 "Who
+			// receives"): main, additional, satellite and self-order kiosk
+			// alike, whatever credential it syncs with. Created here at
+			// the first check-in; never rotated (demote/promote keeps the
+			// file and kid). Holding it grants a replica nothing:
+			// main-till types are skipped by Tick (mainTillOnlyTypes) and
+			// refused by requirePrimaryDirective before any open.
+			// ut-docs#7436 slice 2.
+			//
+			// A back-office replica reports role=backoffice, a main-till
+			// role. It reports its key once it sends a valid till_role:
+			// ut-cloud then excludes it from main-till seal targets
+			// (claims.SealExcluded rule (b), till-user-directives.md §1a)
+			// whatever credential it holds (ut-docs#7970). Until then (a
+			// replica that joined an older main till, before its first
+			// admin pull records sync.till_role) it reports and creates no
+			// key, so the cloud can't seal main-till directives to it.
+			if !unrecognisedBackofficeReplica(ctx, d) {
 				if rep := directiveKeys.Report(); rep != nil {
 					extra["directive_key"] = rep
 				}
+			}
+			if d.SyncPrimaryURL(ctx) == "" {
 				// ut-docs#3246: the shop name, so a rename saved under
 				// Settings → My shop reaches my. See remoteStoreNameReport.
 				if name, ok := remoteStoreNameReport(ctx, d); ok {
 					extra["store_name"] = name
+				}
+				// ADR-0238 d1/d2 (ut-docs#7717, #7720): the shop's town or
+				// city (tier 1) and the shared contact details (tier 2,
+				// only while sharing is on, or a pending withdrawal).
+				// cloudsync drops them before checkin-notice-v3 and strips
+				// them while "Send usage facts" is off.
+				if city, ok := remoteCityReport(ctx, d); ok {
+					extra["city"] = city
+				}
+				if block, _ := shopdetails.Report(func(k string) string { v, _, _ := d.Settings.Get(ctx, k); return v }); block != nil {
+					extra["shop_details"] = block
 				}
 				// ut-docs#2774: where replicas reach this main till on the
 				// LAN, for their cloud-assisted re-discovery. See
@@ -1737,10 +1888,23 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 		ReportPostFailed: func() {
 			rolesGate.markPostFailed()
 			qbGate.markPostFailed()
+			configGate.markPostFailed()
+		},
+		// ut-docs#7617: a POST of this tick's body got a 2xx; the config and
+		// quick-button gates record "sent" only then (never on a 304 tick).
+		ReportPosted: func() {
+			configGate.markPosted()
+			qbGate.markPosted()
+		},
+		// The gated lists are skipped by the state hash; their content
+		// fingerprints ride it here, so a change forces a POST promptly.
+		StateSalt: func(context.Context) []byte {
+			return append(configGate.salt(), qbGate.stateSalt()...)
 		},
 		AfterTick: func(ctx context.Context, contacted bool, err error) {
 			rolesGate.commit(ctx, contacted, err)
 			qbGate.commit(ctx, contacted, err)
+			configGate.commit(ctx, contacted, err)
 		},
 		// ADR-0163 amendment 2026-10-16 (ut-docs#4539): adopt the shop's
 		// currency from my. before the first sale, else report it.

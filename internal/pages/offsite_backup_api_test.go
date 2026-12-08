@@ -152,7 +152,10 @@ func TestOffsite_UnentitledAndAdditionalTillShowNoUploadButton(t *testing.T) {
 	if !strings.Contains(b, `data-state="not_in_plan"`) || strings.Contains(b, "backup-cloud-now") {
 		t.Fatalf("unentitled card: %s", b)
 	}
-	// An additional till (sync.primary_url) has no card at all.
+	// An additional till (sync.primary_url) has no card at all, even with a
+	// held-copy row and a key file left over (ut-docs#7607 R4).
+	_ = d.Settings.Set(context.Background(), data.OffsiteCopyHeldKey, "1")
+	_, _, _ = offsitebackup.Shared(d.Cfg, d.Db).Uploader.Keys.Generate("st_1")
 	_ = d.Settings.Set(context.Background(), "sync.primary_url", "http://192.168.1.5:8080")
 	if b := getAs(mux, "/ui/backup-cloud-card", &mgrUser).Body.String(); strings.TrimSpace(b) != "" {
 		t.Fatalf("additional till shows a card: %s", b)
@@ -385,7 +388,7 @@ func TestOffsite_BlockedByOwnerShowsItAndHidesTheSwitch(t *testing.T) {
 	_ = d.Settings.Set(ctx, data.OffsiteKeyInCloudKey, "on")
 	_ = d.Settings.Set(ctx, data.OffsiteEscrowBlockedKey, "1")
 	b := getAs(mux, "/ui/backup-cloud-card", &mgrUser).Body.String()
-	if !strings.Contains(b, "The shop owner switched off the cloud copy of your backup key on my.universaltill.com.") || strings.Contains(b, "cloud-key-change") {
+	if !strings.Contains(b, "The shop owner switched off the cloud copy of your backup key on my.universaltill.com, so this till does not send one.") || strings.Contains(b, "cloud-key-change") {
 		t.Fatalf("blocked card: %s", b)
 	}
 }
@@ -697,8 +700,10 @@ func TestOffsite_CardWordingFollowsTheChoiceAndTheHeldCopy(t *testing.T) {
 	if !strings.Contains(b, "does not send") {
 		t.Errorf("off status should say the till does not send the key: %s", b)
 	}
-	// On: the copy and its consequence are stated.
+	// On and confirmed held: the copy and its consequence are stated (F4: an
+	// unconfirmed On says "pending" instead, see the pending test).
 	_ = d.Settings.Set(ctx, data.OffsiteKeyInCloudKey, "on")
+	_ = d.Settings.Set(ctx, data.OffsiteCopyHeldKey, "1")
 	if b := card(); !strings.Contains(b, wrapped) || !strings.Contains(b, "technically decrypt") {
 		t.Errorf("on: the card must state the wrapped copy: %s", b)
 	}
@@ -818,5 +823,176 @@ func TestOffsite_CardButtonsAndFirstCopyLineFollowTheState(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// ut-docs#7211 B: a till that moved to another shop shows the question, not the
+// previous shop's "On" / "the cloud still holds a copy".
+func TestOffsite_CardAfterShopChangeShowsTheQuestionNotHeld(t *testing.T) {
+	mux, d, _ := offsiteMux(t, true)
+	ctx := context.Background()
+	if _, _, err := offsitebackup.Shared(d.Cfg, d.Db).Uploader.Keys.Generate("st_1"); err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range map[string]string{data.OffsiteKeyInCloudKey: "on", data.OffsiteCopyHeldKey: "1",
+		data.OffsiteStoreIDKey: "st_A"} { // the live store is st_1
+		if err := d.Settings.Set(ctx, k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b := getAs(mux, "/ui/backup-cloud-card", &mgrUser).Body.String()
+	if !strings.Contains(b, "cloud-key-ask") {
+		t.Errorf("card after a shop change must ask the D17 question: %s", b)
+	}
+	if strings.Contains(b, "wrapped copy of your backup key") || strings.Contains(b, `data-held="true"`) {
+		t.Errorf("card after a shop change shows the old shop's held copy: %s", b)
+	}
+}
+
+func TestOffsite_ChoiceAfterShopChangeIsKept(t *testing.T) {
+	mux, d, _ := offsiteMux(t, true)
+	withManagerPIN(t, d)
+	ctx := context.Background()
+	svc := offsitebackup.Shared(d.Cfg, d.Db)
+	if _, _, err := svc.Uploader.Keys.Generate("st_1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Settings.Set(ctx, data.OffsiteStoreIDKey, "st_A"); err != nil {
+		t.Fatal(err)
+	}
+	postAs(mux, "/api/offsite/key/choice", url.Values{"choice": {"on"}, "override_pin": {offsitePIN}}, &mgrUser)
+	// The next scheduler tick must not wipe the fresh shop-B choice.
+	svc.Uploader.ForgetOtherStore(ctx)
+	if v, _, _ := d.Settings.Get(ctx, data.OffsiteKeyInCloudKey); v != "on" {
+		t.Errorf("key_in_cloud = %q after choosing on under the new shop, want on kept", v)
+	}
+	if v, _, _ := d.Settings.Get(ctx, data.OffsiteStoreIDKey); v != "st_1" {
+		t.Errorf("store marker = %q, want st_1", v)
+	}
+}
+
+// ut-docs#7607 F4: On without a confirmed copy must not claim one.
+func TestOffsite_OnWithoutConfirmedCopySaysPending(t *testing.T) {
+	mux, d, _ := offsiteMux(t, true)
+	_, _, _ = offsitebackup.Shared(d.Cfg, d.Db).Uploader.Keys.Generate("st_1")
+	ctx := context.Background()
+	card := func() string { return getAs(mux, "/ui/backup-cloud-card", &mgrUser).Body.String() }
+	_ = d.Settings.Set(ctx, data.OffsiteKeyInCloudKey, "on")
+	b := card()
+	if !strings.Contains(b, `data-pending="true"`) || !strings.Contains(b, "no confirmation yet") {
+		t.Errorf("pending card: %s", b)
+	}
+	if strings.Contains(b, "is kept in the cloud") || strings.Contains(b, "wrapped copy of your backup key") {
+		t.Errorf("pending card claims a copy: %s", b)
+	}
+	if !strings.Contains(b, "cloud-key-change") {
+		t.Errorf("pending card lost its switch: %s", b)
+	}
+	_ = d.Settings.Set(ctx, data.OffsiteCopyHeldKey, "1")
+	b = card()
+	if strings.Contains(b, "data-pending") || !strings.Contains(b, "is kept in the cloud") || !strings.Contains(b, "wrapped copy of your backup key") {
+		t.Errorf("held card: %s", b)
+	}
+}
+
+// ut-docs#7607 F6: the held disclosure outlives the plan.
+func TestOffsite_LapsedPlanStillDisclosesAHeldCopy(t *testing.T) {
+	mux, d, _ := offsiteMux(t, false)
+	ctx := context.Background()
+	card := func() string { return getAs(mux, "/ui/backup-cloud-card", &mgrUser).Body.String() }
+	_ = d.Settings.Set(ctx, data.OffsiteCopyHeldKey, "1")
+	b := card()
+	if !strings.Contains(b, `data-state="not_in_plan"`) || !strings.Contains(b, "may still hold") || !strings.Contains(b, "can delete the copy on my.universaltill.com") {
+		t.Errorf("lapsed card misses the disclosure: %s", b)
+	}
+	for _, w := range []string{"cloud-key-", "backup-cloud-now", "30 days"} {
+		if strings.Contains(b, w) {
+			t.Errorf("lapsed card shows %q", w)
+		}
+	}
+	_ = data.NewSettingsRepo(d.Db).Delete(ctx, data.OffsiteCopyHeldKey)
+	if b := card(); strings.Contains(b, "may still hold") {
+		t.Errorf("lapsed card without a held copy discloses one: %s", b)
+	}
+}
+
+// ut-docs#7607 F7: the owner gets the email; the key sentence only when held here.
+func TestOffsite_PrivacyNoteNamesTheOwnerAndClaimsTheKeyOnlyWhenHeld(t *testing.T) {
+	const keyHere = "also keeps the backup key"
+	for _, entitled := range []bool{true, false} {
+		mux, d, _ := offsiteMux(t, entitled)
+		card := func() string { return getAs(mux, "/ui/backup-cloud-card", &mgrUser).Body.String() }
+		b := card()
+		if strings.Contains(b, keyHere) || !strings.Contains(b, "the shop owner is sent an email") {
+			t.Errorf("entitled=%v no key: %s", entitled, b)
+		}
+		_, _, _ = offsitebackup.Shared(d.Cfg, d.Db).Uploader.Keys.Generate("st_1")
+		if b := card(); !strings.Contains(b, keyHere) {
+			t.Errorf("entitled=%v with key misses the sentence: %s", entitled, b)
+		}
+	}
+}
+
+// ut-docs#7607 F8: blocked and undecided shows the blocked line, not the ask.
+func TestOffsite_BlockedAndUndecidedShowsBlockedNotTheAsk(t *testing.T) {
+	mux, d, _ := offsiteMux(t, true)
+	_, _, _ = offsitebackup.Shared(d.Cfg, d.Db).Uploader.Keys.Generate("st_1")
+	_ = d.Settings.Set(context.Background(), data.OffsiteEscrowBlockedKey, "1")
+	b := getAs(mux, "/ui/backup-cloud-card", &mgrUser).Body.String()
+	if !strings.Contains(b, "switched off the cloud copy") {
+		t.Errorf("no blocked line: %s", b)
+	}
+	for _, w := range []string{"cloud-key-ask", "cloud-key-choose-on", "cloud-key-choose-off", "cloud-key-change"} {
+		if strings.Contains(b, w) {
+			t.Errorf("blocked card shows %q", w)
+		}
+	}
+}
+
+func TestOffsite_KeyChipQuietWhileBlocked(t *testing.T) {
+	mux, d, _ := offsiteMux(t, true)
+	_, _, _ = offsitebackup.Shared(d.Cfg, d.Db).Uploader.Keys.Generate("st_1")
+	ctx := context.Background()
+	chip := func() string { return getAs(mux, "/ui/backup-copy-chip", &mgrUser).Body.String() }
+	_ = d.Settings.Set(ctx, data.OffsiteEscrowBlockedKey, "1")
+	if strings.Contains(chip(), "sb-backup-key-ask") {
+		t.Fatal("chip asks while the owner blocked the copy")
+	}
+	_ = data.NewSettingsRepo(d.Db).Delete(ctx, data.OffsiteEscrowBlockedKey)
+	if !strings.Contains(chip(), "sb-backup-key-ask") {
+		t.Fatal("chip did not return after the block was lifted")
+	}
+}
+
+// Counsel C3/C6: the key-here and the uploads sentences need a key on the till
+// and a card that is not stuck in needs_link.
+func TestOffsite_KeySentencesNeedAKeyAndNoNeedsLink(t *testing.T) {
+	const keyHere = "also keeps the backup key"
+	const uploads = "Backups still go to the cloud, encrypted with the key on this till."
+	mux, d, _ := offsiteMux(t, true)
+	ctx := context.Background()
+	card := func() string { return getAs(mux, "/ui/backup-cloud-card", &mgrUser).Body.String() }
+	_ = d.Settings.Set(ctx, data.OffsiteEscrowBlockedKey, "1")
+	if b := card(); !strings.Contains(b, "so this till does not send one") || strings.Contains(b, uploads) || strings.Contains(b, keyHere) {
+		t.Errorf("blocked without a key: %s", b)
+	}
+	_, _, _ = offsitebackup.Shared(d.Cfg, d.Db).Uploader.Keys.Generate("st_1")
+	if b := card(); !strings.Contains(b, uploads) || !strings.Contains(b, keyHere) {
+		t.Errorf("blocked with a key misses a sentence: %s", b)
+	}
+	_ = d.Settings.Set(ctx, data.OffsiteRefusedReasonKey, offsitebackup.ReasonNeedsLink)
+	if b := card(); strings.Contains(b, uploads) || strings.Contains(b, keyHere) {
+		t.Errorf("needs_link card claims the till's key: %s", b)
+	}
+}
+
+// ut-docs#7607 R2: a lapsed plan with an unconfirmed On may still leave a copy
+// in the cloud (the send answer can be lost), so the card says so.
+func TestOffsite_LapsedPlanWithUnconfirmedOnDisclosesTheCopy(t *testing.T) {
+	mux, d, _ := offsiteMux(t, false)
+	_ = d.Settings.Set(context.Background(), data.OffsiteKeyInCloudKey, "on")
+	b := getAs(mux, "/ui/backup-cloud-card", &mgrUser).Body.String()
+	if !strings.Contains(b, "may still hold a wrapped copy") || strings.Contains(b, "cloud-key-") {
+		t.Errorf("lapsed card with an unconfirmed On: %s", b)
 	}
 }

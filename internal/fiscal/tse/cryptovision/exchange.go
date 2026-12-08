@@ -30,6 +30,9 @@ const (
 // FileConfig is what the file layer needs.
 type FileConfig struct {
 	Mode IOMode
+	// IOSize is the chunk size of the Android 11+ workaround (0 = whole
+	// block). Unused until the Android work implements it.
+	IOSize int
 }
 
 // BlockIO is the raw TSE-IO.bin: whole-block write, whole 8 KiB read, always
@@ -50,12 +53,17 @@ type BlockOpener func(path string, fc FileConfig) (BlockIO, error)
 // `io_blocked` (UNVERIFIED: hardware gate H3/H5). Everything else is
 // `transport_failure`.
 func classifyIO(op string, err error) *tse.Error {
+	if k, ok := osClassify(err); ok {
+		return &tse.Error{Kind: k, Op: op, RemainingTries: -1, Err: err}
+	}
 	k := tse.KindTransportFailure
 	switch {
 	case errors.Is(err, io.ErrClosedPipe), errors.Is(err, fs.ErrClosed), errors.Is(err, fs.ErrNotExist),
 		errors.Is(err, syscall.EIO), errors.Is(err, syscall.ENODEV), errors.Is(err, syscall.ENXIO),
 		errors.Is(err, syscall.ESTALE):
 		k = tse.KindDisconnected
+	case errors.Is(err, ErrCardInUse):
+		k = tse.KindBusy
 	case errors.Is(err, syscall.EBUSY):
 		k = tse.KindIOBlocked
 	}

@@ -20,7 +20,8 @@
 // till registers itself from one background loop (auto.go: capped backoff,
 // honesty guards, notice shown first, a stop switch in Settings) and
 // refreshes its cloud record on every start. EnsureRegistered stays as the
-// fallback a plugin download or install uses; the signing key is still
+// fallback a plugin download or install uses (it applies the same honesty
+// guards, auto.go); the signing key is still
 // fetched lazily. Setup's automatic base-plugin install for a country whose
 // language core doesn't bundle (basePluginsForCountry in
 // internal/pages/setup_base_plugins.go) calls EnsureRegistered as part of
@@ -45,6 +46,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -626,9 +628,11 @@ func registerLocked(ctx context.Context, cfg *config.Config, kv Settings, expect
 		if isReplica(ctx, kv) {
 			registerFn = func() error { return registerOnReplica(ctx, m, kv) }
 		} else if isAnonymousRegister(ctx) {
-			// ADR-0200 / #6559: the automatic register carries no shop name
-			// (owner-approved, legal R4); the cloud stores a blank name.
-			registerFn = func() error { return register(ctx, m, "", kv, expectStoreID) }
+			// ADR-0238 d1 (supersedes ADR-0200 s1): the automatic register
+			// carries the shop name too; registerSend leaves it out until
+			// checkin-notice-v3 was shown, or when the name is refused.
+			name := shopName(ctx, cfg, kv)
+			registerFn = func() error { return register(ctx, m, name, kv, expectStoreID) }
 		} else if name := shopName(ctx, cfg, kv); name != "" {
 			registerFn = func() error { return register(ctx, m, name, kv, expectStoreID) }
 		} else {
@@ -976,6 +980,18 @@ func RegistrationHeld() bool {
 	return until != 0 && time.Now().UnixNano() < until
 }
 
+// lazySkipLast is the last reason logLazySkip logged, so a till that cannot
+// register logs each distinct reason once, not once per plugin click.
+var lazySkipLast atomic.Value
+
+func logLazySkip(reason string) {
+	if prev, _ := lazySkipLast.Load().(string); prev == reason {
+		return
+	}
+	lazySkipLast.Store(reason)
+	logging.L().Infof("enrolment: plugin-download registration skipped (%s): automatic registration is off on this till", reason)
+}
+
 // EnsureRegistered returns the effective config, first enrolling the till
 // when it isn't registered yet: store registration is lazy, and a plugin
 // download/install is the first interaction that actually needs a store
@@ -991,11 +1007,14 @@ func EnsureRegistered(ctx context.Context, cfg *config.Config, kv Settings) conf
 		return Effective(cfg)
 	}
 	if s := CurrentStatus(); !s.Registered {
-		// ADR-0200 (ut-docs#6559): "Send usage facts" off means this till
-		// registers nothing AUTOMATICALLY, and this lazy fallback is automatic.
-		// Explicit operator actions (claim code, pair, new shop, move) never
-		// pass through here and stay allowed.
-		if registrationStopped(ctx, kv) {
+		// ADR-0200 §5/§6 (ut-docs#6559, #7657): this lazy fallback is
+		// automatic, so it passes every honesty guard of the auto loop, the
+		// stop switch included (release build, not demo/never-register, set
+		// up, notice shown, served country, not a replica). Explicit operator
+		// actions (claim code, pair, new shop, move) never pass through here
+		// and stay allowed.
+		if ok, why := ReportingAllowed(ctx, cfg, kv); !ok {
+			logLazySkip(why)
 			return Effective(cfg)
 		}
 		// ut-docs#7097 (AC9): a restored till never auto-registers as a new shop.
@@ -1144,6 +1163,21 @@ func shopName(ctx context.Context, cfg *config.Config, kv Settings) string {
 	return ""
 }
 
+// MaxTillNameRunes is the longest till name (ut-docs#396), the same limit the
+// Settings field, the wizard and the cloud's rename_till use.
+const MaxTillNameRunes = 60
+
+// CleanTillName is the till name a till sends to the cloud (ut-docs#7717):
+// config.NormalizePlaceName (no control, bidi-control or invisible format
+// characters; ZWNJ/ZWJ allowed) and at most MaxTillNameRunes runes, else "".
+func CleanTillName(name string) string {
+	n, err := config.NormalizePlaceName(name)
+	if err != nil || utf8.RuneCountInString(n) > MaxTillNameRunes {
+		return ""
+	}
+	return n
+}
+
 // countryCode normalises a stored country setting to an upper-case ISO
 // 3166-1 alpha-2 code, or "" when it is not exactly two ASCII letters A-Z.
 // It validates shape only; deciding which countries are served is the
@@ -1208,11 +1242,26 @@ func registerSend(ctx context.Context, m config.MarketplaceConfig, storeName str
 		"device_id": deviceID,
 		"version":   buildinfo.Version,
 	}
-	if !isAnonymousRegister(ctx) {
-		// The automatic register sends neither the shop name nor the till
-		// name (ADR-0200, legal R4); every operator-initiated one does.
-		fields["store_name"] = storeName
-		fields["device_name"] = DeviceName(ctx, kv)
+	// ADR-0238 d1/d4 (ut-docs#7717, legal #7716 H1: "no name leaves before
+	// v3 in ANY register"): every register, automatic or operator-initiated
+	// (Reconnect, Register as a new shop), carries the shop name and till name
+	// only after checkin-notice-v3 was shown on this till, and only values the
+	// till's own rules accept; a refused one is left out and the register goes
+	// on. Before v3 the cloud keeps (or creates) the store unnamed and the
+	// first check-in after the notice names it.
+	//
+	// ADR-0238 d5: "Send usage facts" off is the shop's objection, and the
+	// notice says a stopped till stops sending its names. The automatic and
+	// lazy registers never run while stopped; an operator-initiated one still
+	// does, without the names (a shop with an account gets them from the full
+	// report of its cloud features).
+	if NoticeShown(ctx, kv) && !Stopped(ctx, kv) {
+		if n, err := config.NormalizeStoreName(storeName); err == nil {
+			fields["store_name"] = n
+		}
+		if tn := CleanTillName(DeviceName(ctx, kv)); tn != "" {
+			fields["device_name"] = tn
+		}
 	}
 	if region != "" {
 		fields["region"] = region
@@ -1446,6 +1495,9 @@ func ClaimCode(ctx context.Context, cfg *config.Config) (ClaimInfo, error) {
 			Code      string `json:"code"`
 			ExpiresAt string `json:"expires_at"`
 			ClaimPath string `json:"claim_path"`
+			// ClaimURL is optional (ut-docs#6786): an absolute link to the
+			// claim page on my.; older clouds do not send it.
+			ClaimURL string `json:"claim_url"`
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&envelope); err != nil {
@@ -1454,11 +1506,10 @@ func ClaimCode(ctx context.Context, cfg *config.Config) (ClaimInfo, error) {
 	if envelope.Data.Code == "" {
 		return ClaimInfo{}, fmt.Errorf("claim-code response missing code")
 	}
-	webBase := WebBase(m.EndpointURL)
 	info := ClaimInfo{
 		Code:      envelope.Data.Code,
 		ExpiresAt: envelope.Data.ExpiresAt,
-		ClaimURL:  webBase + envelope.Data.ClaimPath,
+		ClaimURL:  chooseClaimURL(m.EndpointURL, envelope.Data.ClaimURL, envelope.Data.ClaimPath, envelope.Data.Code, storeID),
 	}
 	claimCodeCache.Lock()
 	claimCodeCache.storeID = storeID
@@ -1466,6 +1517,53 @@ func ClaimCode(ctx context.Context, cfg *config.Config) (ClaimInfo, error) {
 	claimCodeCache.until = time.Now().Add(claimCodeReuseWindow)
 	claimCodeCache.Unlock()
 	return info, nil
+}
+
+// chooseClaimURL picks the link shown (and put in the QR) for a claim code
+// (ut-docs#6786). The cloud's claim_url is used only when it is a plain claim
+// link: https (http only when the endpoint itself is http: dev/on-prem), a
+// host, no userinfo, no fragment, a path ending /claim, no query key but
+// one "store" equal to this till's store id, and it does not contain the
+// code (compared case-insensitively, raw and decoded). The host is deliberately not
+// pinned: my. is a different host from the API, and on-prem differs again.
+// Anything else falls back to WebBase(endpoint)+claimPath, the pre-6786
+// behaviour. Neither the code nor a rejected URL is ever logged.
+func chooseClaimURL(endpointURL, claimURL, claimPath, code, storeID string) string {
+	fallback := WebBase(endpointURL) + claimPath
+	if claimURL == "" {
+		return fallback
+	}
+	u, err := url.Parse(claimURL)
+	if err != nil || u.Host == "" || u.Hostname() == "" || u.User != nil || u.Fragment != "" || u.RawFragment != "" ||
+		u.Opaque != "" || !strings.HasSuffix(u.Path, "/claim") {
+		return fallback
+	}
+	switch u.Scheme {
+	case "https":
+	case "http":
+		if ep, err := url.Parse(endpointURL); err != nil || ep.Scheme != "http" {
+			return fallback
+		}
+	default:
+		return fallback
+	}
+	q, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return fallback
+	}
+	for k, v := range q {
+		if k != "store" || len(v) != 1 || v[0] != storeID {
+			return fallback
+		}
+	}
+	if code != "" {
+		c := strings.ToUpper(code)
+		decoded := u.Path + "?" + strings.Join(q["store"], "")
+		if strings.Contains(strings.ToUpper(claimURL), c) || strings.Contains(strings.ToUpper(decoded), c) {
+			return fallback
+		}
+	}
+	return claimURL
 }
 
 // Device is one till registered under this store (the fleet).
@@ -1549,6 +1647,11 @@ func registerDevice(ctx context.Context, m config.MarketplaceConfig, deviceName 
 	deviceID := cur.DeviceID
 	mu.RUnlock()
 	tillID, _ := discovery.ReportedTillID(ctx, kv) // best-effort: "" on error
+	// ADR-0238 d4 (legal #7716 H1): no till name before checkin-notice-v3 on
+	// this register either; registerDeviceID then sends its "Till" fallback.
+	if !NoticeShown(ctx, kv) {
+		deviceName = ""
+	}
 	// A till registering its own device never gets a redeem code (the cloud
 	// only mints one for another device with no credential yet).
 	if _, err := registerDeviceID(ctx, m, deviceID, deviceName, buildinfo.Version, tillID, devicePlatform(), ""); err != nil {
@@ -1577,6 +1680,13 @@ func registerDevice(ctx context.Context, m config.MarketplaceConfig, deviceName 
 // another device that has no credential yet. An empty or undecodable body
 // means no code. The caller validates it; it is never logged here.
 func registerDeviceID(ctx context.Context, m config.MarketplaceConfig, deviceID, deviceName, version, tillID, platform, role string) (string, error) {
+	return registerDeviceIDOpts(ctx, m, deviceID, deviceName, version, tillID, platform, role, false)
+}
+
+// registerDeviceIDOpts is registerDeviceID; recover adds "recover": true so the
+// cloud mints a recover code for an existing device (ut-docs#7460). Without it
+// the request body is unchanged.
+func registerDeviceIDOpts(ctx context.Context, m config.MarketplaceConfig, deviceID, deviceName, version, tillID, platform, role string, recover bool) (string, error) {
 	storeID, token := m.StoreID, m.MerchantToken
 	if storeID == "" || token == "" {
 		return "", fmt.Errorf("no store identity yet")
@@ -1584,8 +1694,11 @@ func registerDeviceID(ctx context.Context, m config.MarketplaceConfig, deviceID,
 	if deviceName == "" {
 		deviceName = "Till"
 	}
-	body := map[string]string{
+	body := map[string]any{
 		"store_id": storeID, "device_id": deviceID, "device_name": deviceName, "version": version,
+	}
+	if recover {
+		body["recover"] = true
 	}
 	if tillID = strings.TrimSpace(tillID); tillID != "" {
 		body["till_id"] = tillID

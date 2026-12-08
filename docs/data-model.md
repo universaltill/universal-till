@@ -47,6 +47,9 @@ and subsequent migrations.
 ### 2. Catalog
 
 - `items`
+- `tags`, `item_tags` (item tags, ADR-0246, migration 143: the shop's tag
+  vocabulary, one row per `tag_key` = the case-folded label, at most 500;
+  and which item carries which tag, in attach order, at most 20 an item)
 - `item_barcodes`
 - `item_images`
 - `item_variants`
@@ -89,8 +92,11 @@ as `CODE128` so internal PLU/keypad codes remain supported.
 - `sales_pushed` — which of a replica's own sales the main till has accepted
   (ut-docs#7596; migration 136): `sale_id` (PK, no FK on purpose), `pushed_at`.
   A replica's sales push queue is its own completed sales with no row here;
-  marked per accepted sub-batch, seeded for the snapshot at join, emptied in
-  the join snapshot. Replica-local bookkeeping, never synced
+  marked per accepted sub-batch, seeded for the snapshot at join (stamped
+  `0001-01-01T00:00:00Z`, so the re-queue after a main-till restore,
+  ut-docs#7598, never takes them), emptied in the join snapshot. A new
+  main-till journal epoch with a cut deletes the rows stamped from
+  `cut − 24 h` on (ADR-0239). Replica-local bookkeeping, never synced
 - `cleared_baskets` — live baskets cleared with New sale before any tender
   (ut-docs#1122; migration 086, with its `cleared_baskets_archive` reset
   twin); the Z report's CLEARED BEFORE PAYMENT count and total. A replica
@@ -123,7 +129,18 @@ read it stays `captured` and the next boot decides), and warns
 `asked`/`unknown` tap leg whose `payment_attempts` row is already decided
 (`resolved_not_charged`, `cancelled`, `declined`, or `approved` with reason
 `charged_no_sale`): that leg gets `warned` and `resolved` (reason `attempt_settled`) in
-one transaction and is not listed (ut-docs#7027). A captured tap leg whose
+one transaction and is not listed (ut-docs#7027). This boot close is the fallback: a live check or settle that decides a tap
+attempt (`/pay/tap/check` not paid, `/manager/pay/tap/resolve` `not_charged` with the
+broker or as an override, and `.../attention/resolve`) appends `resolved` with reason
+`attempt_settled_live` to the key's `unknown`/`asked` leg at once, under
+`tapLegInFlight`, after re-reading the attempt with the same decided test; there is
+no `warned` row, nothing is sent, and a failed write is logged and left to boot. It is
+skipped for a key a self-order or table-QR basket still holds locked (that basket's
+retry re-asks the same request id; boot closes it) and never applies to a `refund:`
+key; approving a payment does not close the leg (ut-docs#7390). An `asked`/`unknown` tap leg whose attempt is `approved` with any other
+reason (a late broker approval or a manager's override) is appended `warned` with
+reason `tap_approved_no_sale` (never on a `reversing` or captured leg) and listed
+as charged, no sale, with no refund or broker call (ut-docs#7391). A captured tap leg whose
 attempt a manager already recorded as charged, no sale (`approved` with reason
 `charged_no_sale`) is closed likewise (`warned` with reason `tap_charged_no_sale`,
 then `resolved` with `attempt_settled`) instead of listed; any other captured tap
@@ -154,6 +171,18 @@ sale and `refund_attempt_id` while the first runs is refused with 409
 refunds write nothing. No migration: `refund_no_return` is a reason on the
 existing `captured -> warned` move.
 
+*Committed refund attempts (ut-docs#7846, migration 142).* `refund_attempts`
+(`original_sale_id`, `refund_attempt_id`, `return_sale_id`, `created_at`;
+PRIMARY KEY on the first two) is written inside the return sale's own
+`CompleteSale` transaction when the refund form carried an attempt id, so a row
+exists exactly when that return committed (a declined, unknown or rolled-back
+attempt leaves none and may be retried). `/api/refund` looks it up under the
+sale lock, before the guard state, the leg journal, the provider and the fiscal
+signer, and refuses a hit with 409 `refund.error.already_refunded` (plus
+`X-UT-Refund-Refresh: already_refunded`, which makes the refund page reload to
+`?notice=already_refunded` and show what is left). A lookup error answers 500
+and moves nothing. Till-local like `refund_leg_refunds`: never synced.
+
 *Attention list, Retry and Resolve (ut-docs#6653 slice 3, Decision 9.6; no
 migration, every move is an INSERT in the 9.2 set).* A manager (permission
 `refund`) sees the legs whose newest row is `reverse_failed` or `warned`, oldest
@@ -182,9 +211,11 @@ the `approved` attempt's reason `charged_no_sale` (`PaymentAttemptRepo.
 MarkChargedNoSale`, state unchanged, idempotent; no attempt row = journal-only
 close), appends `resolved`/`manager_resolved`, then writes one `tap_resolve`
 audit (`outcome: charged_no_sale`, `mode: core_confirmed`, `context:
-captured_no_sale`, `source: settings_card`). `not_charged` and no decision are
+captured_no_sale`, `source: settings_card`). A `warned`/`tap_approved_no_sale` leg (ut-docs#7391) settles identically, with
+`context: approved_no_sale`, and `mode: manager_override` when the attempt's reason
+was a manager's override. `not_charged` and no decision are
 refused (409). The tap gate is not shut while it is listed. It appears once in
-the JSON under `legs` with `reason: tap_charged_no_sale`.
+the JSON under `legs` with `reason: tap_charged_no_sale` (or `tap_approved_no_sale`).
 **Retry** (`POST /api/pay/legs/retry`, `reverse_failed` only, fresh manager PIN,
 audited `payment_leg_retry`) appends a `reversing` row (`PaymentLegJournalRepo.
 BeginRetry`, which refuses every other state, so a second Retry while one is
@@ -233,9 +264,15 @@ except a retry of the register's own locked leg. A manager (permission
 key with `POST /api/pay/attempts/attention/resolve` (`decision`
 `not_charged` | `charged_refund_at_provider`, fresh PIN, broker asked first,
 audited as `tap_resolve` with `context: needs_attention`; success also appends
-`resolved` to the key's `warned`/`reverse_failed` journal leg and the answer
+`resolved` to the key's `warned`/`reverse_failed` journal leg (or `resolved` with
+`attempt_settled_live` to an `unknown`/`asked` one, ut-docs#7390) and the answer
 gains `leg_resolved`, a journal failure being logged and leaving the leg listed
-without undoing the settle, ut-docs#7025); the cashier
+without undoing the settle, ut-docs#7025). A key whose journal leg is
+`warned` / `tap_charged_no_sale` or `tap_approved_no_sale` (ut-docs#7391) is
+settled with no broker call by the #7028 rules (only `charged_refund_at_provider`; `not_charged` answers 409
+`charged_no_sale_not_charged_refused`): the answer carries `outcome:
+charged_no_sale`, `broker_status: ""` and `state` = the attempt's state, or `""`
+when there is no attempt row; the audit has `source: api` (ut-docs#126). The cashier
 register's live locked leg is excluded and not resolvable there (its sale
 screen owns it), while a self-order kiosk's or table-QR basket's locked leg is
 listed and resolvable (it gates the cashier and has no staff panel). No migration: `reason` is
@@ -409,6 +446,19 @@ erDiagram
         boolean is_primary
     }
 
+    tags {
+        string id
+        string label
+        string tag_key
+        string created_at
+    }
+
+    item_tags {
+        string item_id
+        string tag_id
+        int    position
+    }
+
     item_images {
         string id
         string item_id
@@ -479,6 +529,8 @@ erDiagram
     categories ||--o{ categories    : "parent_of"
 
     items         ||--o{ item_barcodes    : "has_barcode"
+    items         ||--o{ item_tags        : "carries"
+    tags          ||--o{ item_tags        : "attached_as"
     items         ||--o{ item_images      : "has_image"
     items         ||--o{ item_variants    : "has_variant"
     item_variants ||--o{ variant_barcodes : "has_barcode"
@@ -813,6 +865,7 @@ erDiagram
 - `phone_e164` is `internal/phonenumber.Normalise(phone, store.country)`: `'+<digits>'` (E.164); the bare digits when the phone can't be normalised; `''` when there is no phone; `NULL` = not computed yet. A trigger resets it to `NULL` when `phone` changes on its own.
 - `POSRepo.BackfillCustomerPhoneE164` fills `NULL` rows in chunks, in the background after start-up on every till (main and replica); when `store.country` differs from the per-till marker `customers.phone_e164_region` it recomputes every row first. Idempotent.
 - `POSRepo.LookupCustomersByPhone` (caller ID): every non-erased customer whose `phone_e164` equals the caller's normalised number, else matches on the trailing 9 digits; at most 10, by name, each with its last 5 completed sales (date, total, line count). Rows still `NULL` are normalised in Go, so the lookup is right before the back-fill finishes. Migration 069 also adds `idx_sales_customer_id` for the last-5-sales query.
+- The Customers page (`/customers`, ut-docs#7946) reads customers, their visits (`sales` UNION `sales_archive`, with lines from `sale_lines` and `sale_lines_archive`) and writes `notes` on the main or a standalone till only (the 023 trigger bumps `sync_admin_version`; an additional till refuses with 409). A return (refund page, no `customer_id` of its own) is shown through its `sale_links`/`sale_links_archive` row to one of the customer's sales. Migration 145 adds `idx_sales_archive_customer_id`, `idx_sale_lines_archive_sale` and `idx_sale_links_archive_original`, which the page's last-visit and history reads need (the archive twins had neither; it also speeds `EraseCustomer`'s archive unlink). The notes text is never logged or put in the audit payload.
 
 ## Customers — sealed import (ut-docs#4748, ADR-0168 §5)
 
@@ -820,6 +873,7 @@ erDiagram
 - `internal/customerimport.Apply` applies one sealed `import_customers` chunk (at most 200 rows, 64 KiB) in one transaction: tombstoned link, then link, folded email, `phone_e164`, name + postcode only when exactly one customer fits; two candidates are `ambiguous_match`, an email and a phone naming different people `conflicting_match`; empty fields are filled, a differing field is kept and reported as row number + field name only; `force_fields` overwrites exactly the fields it names; each link stores a salted hash of the fields last imported, so the same rows again change nothing. A row's name is held to `data.CheckSingleLineName`, the till's admin rule (no line break, tab, control, U+2028/2029 or invisible format character except the RTL marks, ZWNJ/ZWJ and balanced isolates); such a row comes back `invalid_fields` naming `name` (ut-docs#5861).
 - `POSRepo.EraseCustomer` writes the suppression hashes and turns the customer's import links into tombstones in its own transaction; a later import skips that person and counts `erased_on_till`. A customer erased with neither an email, a phone nor an import link leaves nothing to match on.
 - The directive (`import_customers`: `job_id`, `chunk_index`, `sealed`) is main-till only; the seal is HPKE to the directive key with info `universaltill/import-customers/v1` and AAD store, directive id, type, job id and chunk index (`directivekey.CustomersAAD`). No customer value is logged or audited: audit rows and the result carry ids, counts and field names.
+- Every till creates and reports its own directive key, a back-office-mode replica included once it holds a valid `sync.till_role` (ut-docs#7970: its check-in then sends `till_role`, and ut-cloud excludes it from main-till seal targets; until its first admin pull records the role it reports and creates none) (`directive_key` in the check-in carries the public half only; the private key stays in `secrets/directive-x25519.key`, never rotated by demote or promote). Only the main till opens main-till seals; a replica holding a key still skips and refuses those types. `set_till_plugin_setting` and `run_plugin_action` are any-till, device-targeted directive types (like `rename_till`, `print_report`, `kiosk_unlock`); this build does not apply them and answers `failed` (ut-docs#7436 slice 2).
 
 ## Store claimed signal from the cloud (ut-docs#3532, ADR-0060 amendment 2026-11)
 
@@ -1371,3 +1425,19 @@ data/plugins/
 - Unit tests: Download resume, version comparison, revocation logic
 - Integration tests: End-to-end install, update with rollback, manual import
 - Edge cases: Network interruption, signature failure, disk full, concurrent updates
+
+### Gallery pictures (ut-docs#7101, ADR-0218)
+- `item_images` (migration 119): `role` `thumbnail` (position 1, one per item,
+  `items/<id>/thumb.png`), `gallery` (positions 2.., one row per `sort_order`),
+  `variant` (one variant's pictures, `variant_id`); `alt` is the picture's alt
+  text. Partial unique indexes enforce one thumbnail per item and one row per
+  position. Extras are files `g-<n>-<sha16>.jpg` (variants
+  `v-<variant>-<n>-<sha16>.jpg`) beside `thumb.png`.
+- `gallery_file_state` (migration 141): `path` (the picture's public path, PK),
+  `sha256`, `bytes`, `state` (`pending|ready|evicted|failed`), `attempts`,
+  `last_used_at`. Download/cache bookkeeping of the extras: no trigger (it must
+  not bump `sell_screen_version`), till-local, never synced (`nonAdminTables`).
+- `items/<id>/gallery.json` (`{"v":1,"images":[{"file","alt","sha16"}],"variants":{...}}`):
+  written by the main till after a directive's rows commit. `item_images` rows
+  do not travel to a replica; the files do (`/api/sync/assets`), and the manifest
+  carries their order and alt text. Missing or invalid = the primary only.

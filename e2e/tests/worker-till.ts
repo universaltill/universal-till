@@ -21,6 +21,8 @@ import { execFileSync, spawn, type ChildProcess, type ExecFileSyncOptions } from
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { E2E_GOTMPDIR } = require('../sweep-stale.js'); // ut-docs#7498
 
 export const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
@@ -169,7 +171,7 @@ async function completeFirstBoot(baseURL: string): Promise<string> {
     method: 'POST',
     redirect: 'manual',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ pin: WORKER_TILL_ADMIN_PIN, pin_confirm: WORKER_TILL_ADMIN_PIN, store_name: 'E2E Agent Shop', till_name: 'E2E Agent Till' }),
+    body: new URLSearchParams({ pin: WORKER_TILL_ADMIN_PIN, pin_confirm: WORKER_TILL_ADMIN_PIN, store_name: 'E2E Agent Shop', till_name: 'E2E Agent Till', city: 'Leeds' }),
     signal: AbortSignal.timeout(10_000),
   });
   // 303 -> '/' is success; a refusal re-renders with 200 or redirects to /login.
@@ -223,6 +225,8 @@ export async function startWorkerTill(parallelIndex: number, opts: { fresh?: boo
     UT_LAN_DISCOVERY: process.env.UT_LAN_DISCOVERY ?? '0', // ut-docs#3814
     UT_UPDATE_CHECK: process.env.UT_UPDATE_CHECK ?? '0', // ut-docs#5237
     UT_NEVER_REGISTER: '1', // ADR-0200: a throwaway till never registers itself in the cloud
+    // ut-docs#7498: the seeds' `go run` work dirs land where global-setup sweeps.
+    GOTMPDIR: E2E_GOTMPDIR,
     UT_DATA_DIR: dataDir,
     UT_AUTH: 'off',
     UT_LISTEN_ADDR: `127.0.0.1:${port}`,

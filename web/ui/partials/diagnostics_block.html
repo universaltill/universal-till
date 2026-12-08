@@ -63,6 +63,24 @@
     <button class="btn" type="submit" data-testid="diagnostics-activate">{{ T "settings.diagnostics.activate_btn" }}</button>
   </form>
   {{ end }}
+  {{/* ut-docs#7101 (ADR-0218): the extra-pictures cache, visible to a manager
+       whether or not a diagnostic session is on: downloading on or paused (and
+       why), what is stored, the size limit, what waits and what failed. The
+       status-bar chip (the gallery pill of catalog_sync_chip.html) links here. */}}
+  {{ with .Gallery }}
+  <div class="set-gap" id="settings-gallery" data-testid="diagnostics-gallery">
+    <h3>{{ T "settings.diagnostics.gallery_heading" }}</h3>
+    <p class="muted">{{ T "settings.diagnostics.gallery_intro" }}</p>
+    <ul class="muted">
+      <li data-testid="diagnostics-gallery-state">{{ if .On }}{{ T "settings.diagnostics.gallery_state_on" }}{{ else if eq .Reason "low_disk" }}{{ T "settings.diagnostics.gallery_state_paused_disk" }}{{ else }}{{ T "settings.diagnostics.gallery_state_paused_memory" }}{{ end }}</li>
+      <li data-testid="diagnostics-gallery-files">{{ TM "settings.diagnostics.gallery_files" "files" .Files "megabytes" .MB }}</li>
+      <li data-testid="diagnostics-gallery-budget">{{ TM "settings.diagnostics.gallery_budget" "megabytes" .BudgetMB }}</li>
+      {{ if .Pending }}<li data-testid="diagnostics-gallery-pending">{{ TM "settings.diagnostics.gallery_pending" "count" .Pending }}</li>{{ end }}
+      {{ if .Failed }}<li data-testid="diagnostics-gallery-failed">{{ TM "settings.diagnostics.gallery_failed" "count" .Failed }}</li>{{ end }}
+      {{ if .UpToDate }}<li data-testid="diagnostics-gallery-up-to-date">{{ T "settings.diagnostics.gallery_up_to_date" }}</li>{{ end }}
+    </ul>
+  </div>
+  {{ end }}
   <!-- Log file (ut-docs#2720): where the till's rotating log lives, plus the
        startup summary support asks for first. Copy buttons are wired by
        app.js's [data-copy-target] handler; the path is also selectable. -->
@@ -76,6 +94,17 @@
     </div>
     {{ else }}
     <p class="muted" data-testid="diagnostics-log-off">{{ T "settings.diagnostics.log_off" }}</p>
+    <h4>{{ T "settings.diagnostics.ring_heading" }}</h4>
+    {{ if .RecentEvents }}
+    <details open>
+      <summary>{{ T "settings.diagnostics.ring_heading" }}</summary>
+      <pre id="diagnostics-ring" data-testid="diagnostics-ring">{{ .RecentEvents }}</pre>
+    </details>
+    <button class="btn secondary" type="button" data-copy-target="#diagnostics-ring" data-copied-label="{{ T "settings.diagnostics.copied" }}" data-testid="diagnostics-copy-ring">{{ T "settings.diagnostics.ring_copy" }}</button>
+    {{ else }}
+    <p class="muted" data-testid="diagnostics-ring-empty">{{ T "settings.diagnostics.ring_empty" }}</p>
+    {{ end }}
+    <p class="muted">{{ T "settings.diagnostics.ring_note" }}</p>
     {{ end }}
     {{ if .Summary }}
     <details>

@@ -31,7 +31,7 @@ var (
 type noticesRig struct {
 	mux  *http.ServeMux
 	db   *sql.DB
-	repo *data.CloudNoticeRepo
+	repo *data.NotificationRepo
 	now  time.Time
 }
 
@@ -52,7 +52,7 @@ func newNoticesRig(t *testing.T, on bool) *noticesRig {
 		Settings: settings.NewStore(db), AuthSvc: auth.NewService(db)}
 	mux := http.NewServeMux()
 	registerNoticesPages(mux, dp)
-	rig := &noticesRig{mux: mux, db: db, repo: data.NewCloudNoticeRepo(db), now: time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)}
+	rig := &noticesRig{mux: mux, db: db, repo: data.NewNotificationRepo(db), now: time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)}
 	orig := noticesNow
 	noticesNow = func() time.Time { return rig.now }
 	t.Cleanup(func() { noticesNow = orig })
@@ -150,7 +150,7 @@ func TestNotices_CashierHasNoBellNoInboxNoToast_ServerSide(t *testing.T) {
 			t.Errorf("cashier POST %s = %d, want 403", p, rec.Code)
 		}
 	}
-	if n, _, _ := r.repo.UnreadCount(context.Background(), r.now); n != 2 {
+	if n, _, _ := r.repo.CloudUnreadCount(context.Background(), r.now); n != 2 {
 		t.Fatalf("a refused write must change nothing, unread = %d", n)
 	}
 }
@@ -190,7 +190,7 @@ func TestNotices_ManagerAcknowledgesTheStrip(t *testing.T) {
 	if body := r.do("GET", "/notices/strip", nCash, nil).Body.String(); strings.TrimSpace(body) != "" {
 		t.Fatalf("acknowledged: the strip is gone for the cashier too: %s", body)
 	}
-	n, _, _ := r.repo.Get(context.Background(), "c")
+	n, _, _ := r.repo.CloudGet(context.Background(), "c")
 	if n.AckedAt == nil || n.ReadAt != nil {
 		t.Fatalf("ack sets acked_at only (stays unread until opened): %+v", n)
 	}
@@ -237,7 +237,7 @@ func TestNotices_InboxOpenMarksReadDismissKeepsInAll(t *testing.T) {
 	if !strings.Contains(open.Body.String(), "<strong>a</strong>") || open.Header().Get("HX-Trigger") != "notices-changed" {
 		t.Fatalf("opening shows the rendered body and tells the bell: %s / %v", open.Body.String(), open.Header())
 	}
-	if n, _, _ := r.repo.UnreadCount(context.Background(), r.now); n != 0 {
+	if n, _, _ := r.repo.CloudUnreadCount(context.Background(), r.now); n != 0 {
 		t.Fatalf("opened = read, unread = %d", n)
 	}
 	r.do("POST", "/notices/a/dismiss?tab=all", nMgr, nil)
@@ -252,7 +252,7 @@ func TestNotices_CriticalIsNeverDismissedOnlyAcknowledged(t *testing.T) {
 	r := newNoticesRig(t, true)
 	r.seed(t, r.n("c", "critical"))
 	r.do("POST", "/notices/c/dismiss", nMgr, nil)
-	n, _, _ := r.repo.Get(context.Background(), "c")
+	n, _, _ := r.repo.CloudGet(context.Background(), "c")
 	if n.DismissedAt != nil {
 		t.Fatal("a critical notice must not be dismissible")
 	}

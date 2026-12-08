@@ -3,6 +3,7 @@ package common
 import (
 	"context"
 	"database/sql"
+	"github.com/universaltill/universal-till/internal/galleryfetch"
 	"net/http"
 	"strconv"
 	"strings"
@@ -14,9 +15,11 @@ import (
 	"github.com/universaltill/universal-till/internal/bgremove"
 	"github.com/universaltill/universal-till/internal/cloudlink"
 	"github.com/universaltill/universal-till/internal/config"
+	"github.com/universaltill/universal-till/internal/deliverytimer"
 	"github.com/universaltill/universal-till/internal/discovery"
 	"github.com/universaltill/universal-till/internal/fleetlink"
 	"github.com/universaltill/universal-till/internal/netreach"
+	"github.com/universaltill/universal-till/internal/notify"
 	"github.com/universaltill/universal-till/internal/pairingpush"
 	"github.com/universaltill/universal-till/internal/plugins"
 	"github.com/universaltill/universal-till/internal/plugins/marketplace"
@@ -212,6 +215,11 @@ type Deps struct {
 	// pages.Init; nil in bare-Deps tests, and every user nil-checks it.
 	PendingLinks *fleetlink.PendingHub
 
+	// Notify is the notification centre's API (ADR-0193, ut-docs#6384):
+	// producers raise through it and the centre's routes read it. Set once in
+	// pages.Init; nil in bare-Deps tests, and every user nil-checks it.
+	Notify notify.Notifier
+
 	// LinkClient is this till's side of the main-till link when it is an
 	// additional till (ADR-0114 §2–§4, ut-docs#2735): it dials the main
 	// till only when advertised, kicks SyncPullNow on every `sync` nudge
@@ -233,6 +241,12 @@ type Deps struct {
 	// nil-safe.
 	NetReach *netreach.Monitor
 
+	// GalleryFetcher downloads the extra pictures of item galleries in the
+	// background and keeps them in a disk budget (ut-docs#7101, ADR-0218).
+	// Set on every till by StartGalleryFetch (a replica's loop idles: its files
+	// arrive over the asset sync); nil in tests and before start-up.
+	GalleryFetcher *galleryfetch.Fetcher
+
 	// SignerReach probes each fiscal signer's backend host for the per-signer
 	// known-offline check (ut-docs#3137): background, cached, never waited
 	// on. nil in bare-Deps tests — nil-safe (every host reads Unknown).
@@ -243,6 +257,12 @@ type Deps struct {
 	// arrives during a check-in runs exactly one more. Set once in
 	// pages.Init.
 	CloudSyncNow chan struct{}
+
+	// DeliveryTickets is the delivery kitchen-ticket timer (ut-docs#6988 T2):
+	// an applied channel order nudges it so an accepted order prints at once.
+	// Set once in pages.Init before cloud sync starts; nil-safe (Nudge on nil
+	// does nothing) in bare-Deps tests.
+	DeliveryTickets *deliverytimer.Runner
 
 	// heldGen counts held-sale (open order) changes this process has seen
 	// or been told about (ut-docs#2858): every NudgeLink naming
@@ -637,7 +657,7 @@ func (d *Deps) rebuildLayoutLocked(ctx context.Context) {
 	t := d.templateAmends
 	d.MenuAmendments = withTemplate(t[uislot.MenuSlot], BuildMenuAmendments(d.Pm, restored), restored)
 	d.ItemsAmendments = withTemplate(t[uislot.ItemsSlot], BuildItemsAmendments(d.Pm), nil)
-	d.RailAmendments = withTemplate(t[uislot.RailSlot], BuildRailAmendments(d.Pm), nil)
+	d.RailAmendments = withTemplate(t[uislot.RailSlot], BuildRailAmendments(d.Pm), RailRestored(restored))
 	d.SettingsAmendments = withTemplate(t[uislot.SettingsSlot], BuildSettingsAmendments(d.Pm), nil)
 }
 
@@ -650,6 +670,7 @@ func (d *Deps) ReloadMenuAmendments(ctx context.Context) {
 	defer d.PluginMu.Unlock()
 	restored := RestoredMenuKeys(ctx, d.Settings)
 	d.MenuAmendments = withTemplate(d.templateAmends[uislot.MenuSlot], BuildMenuAmendments(d.Pm, restored), restored)
+	d.RailAmendments = withTemplate(d.templateAmends[uislot.RailSlot], BuildRailAmendments(d.Pm), RailRestored(restored))
 }
 
 // MenuAmendmentsSnapshot returns the Menu-slot amendments in force under
