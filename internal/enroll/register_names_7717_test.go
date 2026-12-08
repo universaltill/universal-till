@@ -94,9 +94,14 @@ func TestEnsureRegistered_NamesOnlyAfterV3(t *testing.T) {
 		cfg := &config.Config{}
 		cfg.Marketplace.EndpointURL = rs.srv.URL + "/api"
 		kv := newFakeKV()
+		// Init without a loop of its own: the release version is set below.
+		cfg.NeverRegister = true
 		initForTest(t, cfg, kv)
+		cfg.NeverRegister = false
 		_ = kv.Set(t.Context(), StoreNameSettingsKey, "Cloud Cafe")
 		_ = kv.Set(t.Context(), keyTillName, "Front Counter")
+		// The guards need a reporting notice: v2 (pre-v3) or the current one.
+		allowLazyRegister(t, kv, NoticeVersionV2)
 		if v3 {
 			_ = MarkNoticeShown(t.Context(), kv, time.Now())
 		}

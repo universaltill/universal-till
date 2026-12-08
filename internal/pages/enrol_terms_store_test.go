@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/enroll"
@@ -224,6 +225,12 @@ func TestStoreDownload_TickSendsTermsVersionOnRegister(t *testing.T) {
 	t.Setenv("UT_AUTH", "off")
 	mux, d := newStoreAPIMux(t, config.MarketplaceConfig{})
 	c := newTermsCloud(t, d)
+	// ut-docs#7657: the lazy register applies the ADR-0200 guards.
+	asRelease(t)
+	_ = d.Settings.Set(t.Context(), "setup.completed", "true")
+	if err := enroll.MarkNoticeShown(t.Context(), d.Settings, time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	rec := postForm(mux, "/api/plugins/store/download", url.Values{"listing_id": {"lst-1"}, "accept_terms": {"on"}}, nil)
 	if rec.Code == http.StatusPreconditionRequired {
 		t.Fatalf("ticked download refused: %s", rec.Body.String())

@@ -536,6 +536,7 @@ func TestStopped_EnsureRegisteredRegistersNothing(t *testing.T) {
 	kv := newFakeKV()
 	initForTest(t, cfg, kv)
 	_ = kv.Set(t.Context(), StoreNameSettingsKey, "Cloud Cafe")
+	allowLazyRegister(t, kv, "")
 	_ = kv.Set(t.Context(), KeyStopped, "true")
 
 	EnsureRegistered(t.Context(), cfg, kv)
@@ -559,6 +560,8 @@ func TestEnsureRegistered_IsAnonymous(t *testing.T) {
 	kv := newFakeKV()
 	initForTest(t, cfg, kv)
 	_ = kv.Set(t.Context(), StoreNameSettingsKey, "Cloud Cafe")
+	// The guards need a reporting notice; v2 is the pre-v3 one, so no names.
+	allowLazyRegister(t, kv, NoticeVersionV2)
 	EnsureRegistered(t.Context(), cfg, kv)
 	if len(rs.bodys) != 1 {
 		t.Fatalf("register bodies = %d, want 1", len(rs.bodys))
