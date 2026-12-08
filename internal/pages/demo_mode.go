@@ -198,6 +198,9 @@ var demoDeniedRoutes = map[string]bool{
 	"GET /ui/settings/lan-access":      true,
 	"POST /api/settings/notifications": true, // ADR-0193: the notification centre's dark switch is a settings write
 	"POST /api/settings/lan-access":    true,
+	// ut-docs#2630 offboarding: asks the cloud about the shop's credential;
+	// a demo till has no cloud shop.
+	"POST /api/cloud/heal/check-again": true,
 	// ADR-0228 (ut-docs#7327): the Android switch's one-time notice, same.
 	"POST /api/settings/lan-access/notice-dismiss": true,
 	// ADR-0228 Decision 4: the keep-awake card and its battery-settings action.
