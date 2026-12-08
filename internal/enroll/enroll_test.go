@@ -210,6 +210,7 @@ func TestInitFreshTillDoesNotRegisterStore(t *testing.T) {
 	cfg := freshConfig(srv.URL)
 
 	initForTest(t, cfg, kv)
+	allowLazyRegister(t, kv, "")
 
 	deviceID := kv.get(keyDeviceID)
 	if !strings.HasPrefix(deviceID, "till-") {
@@ -473,6 +474,7 @@ func TestEnsureRegisteredRetriesAcrossAttempts(t *testing.T) {
 	kv := newFakeKV()
 	cfg := freshConfig(srv.URL)
 	initForTest(t, cfg, kv)
+	allowLazyRegister(t, kv, "")
 
 	for i := 1; i <= 3; i++ {
 		eff := EnsureRegistered(context.Background(), cfg, kv)
@@ -1342,6 +1344,7 @@ func TestEnsureRegisteredHonoursHoldRegistration(t *testing.T) {
 	kv := newFakeKV()
 	initForTest(t, cfg, kv)
 	_ = kv.Set(t.Context(), StoreNameSettingsKey, "Cloud Cafe")
+	allowLazyRegister(t, kv, "")
 
 	HoldRegistration()
 	t.Cleanup(ReleaseRegistration)

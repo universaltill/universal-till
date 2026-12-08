@@ -429,7 +429,13 @@ func registerPluginStoreAPI(mux *http.ServeMux, d *common.Deps) {
 		}
 		// Store registration is lazy — a download is the first interaction
 		// that needs a store identity, so enrol before building the request.
-		checkinAfterRegistration(d, enroll.EnsureRegistered(r.Context(), d.Cfg, d.Settings)) // ADR-0148 §2
+		effReg := enroll.EnsureRegistered(r.Context(), d.Cfg, d.Settings)
+		// ut-docs#7657: an ADR-0200 honesty guard kept the till unregistered.
+		if key, refused := lazyRegisterRefusalKey(r.Context(), d, effReg); refused {
+			respond(w, http.StatusConflict, key)
+			return
+		}
+		checkinAfterRegistration(d, effReg) // ADR-0148 §2
 		installer, effCfg, err := storeInstaller(d)
 		if err != nil {
 			respond(w, http.StatusInternalServerError, "plugins.install.error.configuration")
