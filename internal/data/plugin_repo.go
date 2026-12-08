@@ -691,6 +691,32 @@ LIMIT 1
 	return id, name, true, nil
 }
 
+// HookOwnerAnyState returns the plugin holding a manifest-registered hook
+// for event whether or not it is enabled right now, preferring an active
+// one (then the lowest id, so the answer is stable). found=false: no plugin
+// registered the hook. It is the lookup behind "which plugin owns this
+// extension point" for callers that must tell "installed but disabled" from
+// "not installed" (ut-docs#7473); ActiveHookOwner stays the enabled-only
+// exclusivity check.
+func (r *PluginRepo) HookOwnerAnyState(ctx context.Context, event string) (id string, active, found bool, err error) {
+	var on int
+	err = r.executor(nil).QueryRowContext(ctx, `
+SELECT p.id, p.is_active
+FROM plugins p
+JOIN plugin_hooks h ON h.plugin_id = p.id
+WHERE h.event = ?
+ORDER BY p.is_active DESC, p.id
+LIMIT 1
+`, event).Scan(&id, &on)
+	if err == sql.ErrNoRows {
+		return "", false, false, nil
+	}
+	if err != nil {
+		return "", false, false, pluginObs.wrap("hook_owner_any_state", err)
+	}
+	return id, on == 1, true, nil
+}
+
 // HasActiveLayoutRole reports whether pluginID's persisted registration has
 // an active `layout` entry whose config_json carries "role": role — the
 // enable-time analogue of HasActiveHook for ADR-0106's role:"preset"

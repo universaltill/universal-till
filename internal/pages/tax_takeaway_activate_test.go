@@ -256,6 +256,7 @@ func TestTakeawayOverride_ImportFromFileReconciles(t *testing.T) {
 	manifest, pubHex := signManifestWithTestKey(t, plugins.Manifest{
 		ID: taxDePluginID, Name: "Tax DE (sideloaded)", Version: "1.0.0",
 		Runtime: "none", CanonicalType: "theme", DeviceArch: "any",
+		Hooks: []plugins.ManifestHook{{Event: taxRateAskEvent, Action: "answer"}},
 	})
 	cfg := basePluginCfg()
 	cfg.Marketplace.PublicKey = pubHex
@@ -289,7 +290,7 @@ func TestTakeawayOverride_ImportFromFileReconciles(t *testing.T) {
 // it, then installed through the real handler.
 func TestTakeawayOverride_StoreInstallReconciles(t *testing.T) {
 	t.Setenv("UT_AUTH", "off")
-	m, pubHex := signedAssetOnlyManifest(t, taxDePluginID, "Tax DE (store)")
+	m, pubHex := signedAssetOnlyManifest(t, taxDePluginID, "Tax DE (store)", plugins.ManifestHook{Event: taxRateAskEvent, Action: "answer"})
 	// Never dialled: port 1 on loopback is refused at once (ut-docs#5080; port 0 is not dialable).
 	mux, d := newStoreAPIMux(t, config.MarketplaceConfig{
 		EndpointURL: "http://127.0.0.1:1",
@@ -408,6 +409,7 @@ func TestReconcileTaxDeTakeawayOverridesOnActivate_Unit(t *testing.T) {
 	// The plugin row the setting hangs off (FK), seeded through the real
 	// PersistManifest — the same code path a real install goes through.
 	seedInstalledPlugin(t, db, taxDePluginID, "1.0.0")
+	seedRateAskHook(t, db, taxDePluginID)
 	pluginRepo := data.NewPluginRepo(db)
 	catRepo := data.NewCatalogRepo(db)
 	bus := plugins.SharedBus(db)

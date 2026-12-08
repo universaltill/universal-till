@@ -606,3 +606,16 @@ func TestAfterRestorePublicEntryNeverPanics_7238(t *testing.T) {
 		t.Fatal("fixture marker name drifted from db.PluginDataMigratePendingPath")
 	}
 }
+
+func TestRestoreHeldNewer(t *testing.T) {
+	resetRestoreHolds()
+	t.Cleanup(resetRestoreHolds)
+	setRestoreHold("p.newer", restoreHoldNewer)
+	setRestoreHold("p.failed", restoreHoldFailed)
+	if !RestoreHeldNewer("p.newer") {
+		t.Error("a plugin held as newer must report true")
+	}
+	if RestoreHeldNewer("p.failed") || RestoreHeldNewer("p.free") {
+		t.Error("only a 'newer' hold reports true (failed holds retry at boot; free plugins are not held)")
+	}
+}

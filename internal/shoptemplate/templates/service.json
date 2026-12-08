@@ -39,7 +39,7 @@
       "order": 50
     },
     "settings-tills-this": {
-      "group": "layout.salon.settings_group"
+      "group": "template.service.settings_group"
     }
   },
   "menu": {
@@ -51,14 +51,14 @@
     "/orders": "advanced",
     "/designer": "advanced",
     "/items": {
-      "label_key": "layout.salon.services",
+      "label_key": "template.service.services",
       "icon": "scissors",
       "order": 50
     }
   },
   "items": {
     "/catalog": {
-      "label_key": "layout.salon.services",
+      "label_key": "template.service.services",
       "order": 50
     }
   },
@@ -78,7 +78,7 @@
       },
       {
         "key": "/items",
-        "label_key": "layout.salon.services",
+        "label_key": "template.service.services",
         "icon": "scissors",
         "order": 50
       }
@@ -86,7 +86,7 @@
     "items": [
       {
         "key": "/catalog",
-        "label_key": "layout.salon.services",
+        "label_key": "template.service.services",
         "order": 50
       }
     ],
@@ -103,7 +103,7 @@
       },
       {
         "key": "settings-tills-this",
-        "group": "layout.salon.settings_group"
+        "group": "template.service.settings_group"
       }
     ]
   }

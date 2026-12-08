@@ -56,7 +56,7 @@ var (
 	// re-save as .xlsx to hit this at all), so porting the full row logic
 	// isn't worth it yet; reject explicitly and point the operator at the
 	// CSV export instead.
-	ErrXLSXShopifyUnsupported = errors.New("shopify catalog exports as .xlsx are not supported — upload the .csv export instead")
+	ErrXLSXShopifyUnsupported = errors.New("shopify catalog exports as .xlsx are not supported — upload the .csv export instead") // core-neutral:allow grandfathered Shopify CSV dialect message (#2850 class a)
 )
 
 // xlsxMaxUnzipSize bounds the TOTAL uncompressed size of every member of

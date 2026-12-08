@@ -2322,10 +2322,10 @@ func TestSettingsPage_NavIndexReflectsServiceLayoutAmendment(t *testing.T) {
 	if !strings.Contains(indexHTML[printerIdx:printerIdx+200], `data-cat="receipts"`) {
 		t.Errorf("settings-printer must sit in the Receipts & printers category, got:\n%s", indexHTML[printerIdx:printerIdx+200])
 	}
-	if !strings.Contains(indexHTML[tillsIdx:tillsIdx+200], `data-cat="g-layout-salon-settings_group"`) {
+	if !strings.Contains(indexHTML[tillsIdx:tillsIdx+200], `data-cat="g-template-service-settings_group"`) {
 		t.Errorf("settings-tills-this must sit in the salon group's category, got:\n%s", indexHTML[tillsIdx:tillsIdx+200])
 	}
-	if !strings.Contains(body, `href="#cat-g-layout-salon-settings_group"`) {
+	if !strings.Contains(body, `href="#cat-g-template-service-settings_group"`) {
 		t.Errorf("the salon group must render as a landing tile")
 	}
 }

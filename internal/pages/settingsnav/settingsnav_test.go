@@ -176,8 +176,8 @@ func TestResolve_ReorderRelabelAndRegroupAmendment(t *testing.T) {
 	fifty := 50
 	got := Resolve("en", []uislot.Amendment{
 		{PluginID: "com.example.layout", Slot: uislot.SettingsSlot, Key: "settings-theme", Order: &fifty},
-		{PluginID: "com.example.layout", Slot: uislot.SettingsSlot, Key: "settings-printer", Group: "layout.salon.settings_group"},
-		{PluginID: "com.example.layout", Slot: uislot.SettingsSlot, Key: "settings-tills-this", Group: "layout.salon.settings_group"},
+		{PluginID: "com.example.layout", Slot: uislot.SettingsSlot, Key: "settings-printer", Group: "template.service.settings_group"},
+		{PluginID: "com.example.layout", Slot: uislot.SettingsSlot, Key: "settings-tills-this", Group: "template.service.settings_group"},
 	})
 	if len(got) != len(uislot.CoreSettings) {
 		t.Fatalf("reorder/regroup must not drop or add rows, got %d", len(got))
@@ -278,8 +278,8 @@ func TestResolve_PluginGroupIDsNeverCollide(t *testing.T) {
 func TestCategories_SalonHardwareTileHasDescAndIcon(t *testing.T) {
 	initRealI18n(t)
 	got := Resolve("en", []uislot.Amendment{
-		{PluginID: "p", Slot: uislot.SettingsSlot, Key: "settings-printer", Group: "layout.salon.settings_group"},
-		{PluginID: "p", Slot: uislot.SettingsSlot, Key: "settings-tills", Group: "layout.salon.settings_group"},
+		{PluginID: "p", Slot: uislot.SettingsSlot, Key: "settings-printer", Group: "template.service.settings_group"},
+		{PluginID: "p", Slot: uislot.SettingsSlot, Key: "settings-tills", Group: "template.service.settings_group"},
 	})
 	var found bool
 	for _, c := range Categories("en", got) {
@@ -304,7 +304,7 @@ func TestCategories_SalonHardwareTileHasDescAndIcon(t *testing.T) {
 func TestCategoriesLegacy_SalonHardwareTileStaysPlain(t *testing.T) {
 	initRealI18n(t)
 	got := Resolve("en", []uislot.Amendment{
-		{PluginID: "p", Slot: uislot.SettingsSlot, Key: "settings-printer", Group: "layout.salon.settings_group"},
+		{PluginID: "p", Slot: uislot.SettingsSlot, Key: "settings-printer", Group: "template.service.settings_group"},
 	})
 	for _, c := range CategoriesLegacy("en", got) {
 		if c.Label == "Hardware" && (c.Desc != "" || c.Icon != pluginGroupIcon) {

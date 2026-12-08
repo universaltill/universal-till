@@ -361,7 +361,7 @@ func validStorePublicKey(t *testing.T) string {
 // signedAssetOnlyManifest returns a signed, asset-only (runtime "none")
 // manifest for id/name — no executable needed to install it — plus the hex
 // public key that verifies it.
-func signedAssetOnlyManifest(t *testing.T, id, name string) (plugins.Manifest, string) {
+func signedAssetOnlyManifest(t *testing.T, id, name string, hooks ...plugins.ManifestHook) (plugins.Manifest, string) {
 	t.Helper()
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -374,6 +374,7 @@ func signedAssetOnlyManifest(t *testing.T, id, name string) (plugins.Manifest, s
 		Runtime:       "none",
 		CanonicalType: "theme",
 		DeviceArch:    "any",
+		Hooks:         hooks,
 	}
 	signPluginManifest(t, &m, priv, nil) // writePluginBundle packs manifest.json only
 	return m, hex.EncodeToString(pub)
