@@ -239,3 +239,11 @@ func registerSubscriptionPanel(mux *http.ServeMux, d *common.Deps, posRepo *data
 func subscriptionPanelPoll(n int, was string) map[string]any {
 	return map[string]any{"pollN": strconv.Itoa(n), "was": was, "pollEvery": subscriptionPanelPollEvery}
 }
+
+// plansLinkForStore is the plans-and-billing link of a cloud-hosted plugin's
+// store page when the shop's plan lacks it (ut-docs#7769). It lives here so
+// enroll.PlansURL stays evaluated in this one file (plan_purchase_3434_test);
+// the caller has already checked planPurchaseAllowed.
+func plansLinkForStore(endpointURL, storeID, locale string) string {
+	return enroll.PlansURL(endpointURL, storeID, "change", locale)
+}

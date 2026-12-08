@@ -1,12 +1,17 @@
 package pages
 
 import (
+	"time"
+
+	"github.com/universaltill/universal-till/internal/data"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/enroll"
 )
 
@@ -100,8 +105,116 @@ func TestSettingsCloudRecordCardIsStatusOnlyWithNotice(t *testing.T) {
 			t.Error("the Privacy card carries an opt-in checkbox")
 		}
 	}
-	if !enroll.NoticeShown(t.Context(), d.Settings) {
-		t.Error("showing the Privacy card did not store that the notice was shown")
+	if enroll.NoticeShown(t.Context(), d.Settings) {
+		t.Error("a render of /settings must not mark the notice shown; only the on-screen POST does (#7862)")
+	}
+}
+
+// ut-docs#7862: neither a full page render nor the registration-refresh
+// re-render (an HX-Request GET /settings) marks the notice shown.
+func TestSettingsRegistrationRefreshDoesNotMarkNoticeShown_7862(t *testing.T) {
+	mux, _, d := newFullAuthDeps(t)
+	req := httptest.NewRequest(http.MethodGet, "/settings", nil)
+	req.Header.Set("HX-Request", "true")
+	req = auth.WithUser(req, mgrUser)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("refresh GET /settings = %d", rec.Code)
+	}
+	if enroll.NoticeShown(t.Context(), d.Settings) {
+		t.Error("the registration-refresh re-render marked the notice shown")
+	}
+	if v := settingVal(t, d, enroll.KeyNoticeShownAt); v != "" {
+		t.Errorf("notice_shown_at = %q after a render, want empty", v)
+	}
+}
+
+func TestPrivacyNoticeShownMarksForAManager_7862(t *testing.T) {
+	mux, _, d := newFullAuthDeps(t)
+	form := url.Values{"version": {enroll.NoticeVersion}}
+	rec := postForm(mux, "/api/settings/privacy/notice-shown", form, &mgrUser)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("manager POST = %d body=%s, want 204", rec.Code, rec.Body.String())
+	}
+	if !enroll.NoticeShownCurrent(t.Context(), d.Settings) {
+		t.Fatal("notice not marked shown")
+	}
+	if v := settingVal(t, d, enroll.KeyNoticeVersion); v != enroll.NoticeVersion {
+		t.Errorf("notice version = %q, want %q", v, enroll.NoticeVersion)
+	}
+	first := settingVal(t, d, enroll.KeyNoticeShownAt)
+	if first == "" {
+		t.Fatal("notice_shown_at empty")
+	}
+	if rec := postForm(mux, "/api/settings/privacy/notice-shown", form, &mgrUser); rec.Code != http.StatusNoContent {
+		t.Fatalf("second POST = %d, want 204", rec.Code)
+	}
+	if again := settingVal(t, d, enroll.KeyNoticeShownAt); again != first {
+		t.Errorf("notice_shown_at changed %q -> %q; marking must be idempotent", first, again)
+	}
+}
+
+func TestPrivacyNoticeShownRefusesACashier_7862(t *testing.T) {
+	mux, _, d := newFullAuthDeps(t)
+	rec := postForm(mux, "/api/settings/privacy/notice-shown", url.Values{"version": {enroll.NoticeVersion}}, &cashUser)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("cashier POST = %d, want 403", rec.Code)
+	}
+	if strings.Contains(rec.Body.String(), "elevation-dialog") {
+		t.Error("a PIN prompt was offered for a notice mark")
+	}
+	if enroll.NoticeShown(t.Context(), d.Settings) {
+		t.Error("a cashier marked the notice shown")
+	}
+}
+
+func TestPrivacyNoticeShownRefusesCrossSiteAndStaleVersion_7862(t *testing.T) {
+	cases := []struct {
+		name    string
+		version string
+		headers map[string]string
+		want    int
+	}{
+		{"cross-site fetch metadata", enroll.NoticeVersion, map[string]string{"Sec-Fetch-Site": "cross-site"}, http.StatusForbidden},
+		{"foreign origin", enroll.NoticeVersion, map[string]string{"Origin": "http://evil.example"}, http.StatusForbidden},
+		{"missing version", "", nil, http.StatusBadRequest},
+		{"stale version", "checkin-notice-v3", nil, http.StatusBadRequest},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			mux, _, d := newFullAuthDeps(t)
+			form := url.Values{}
+			if c.version != "" {
+				form.Set("version", c.version)
+			}
+			req := httptest.NewRequest(http.MethodPost, "/api/settings/privacy/notice-shown", strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			for k, v := range c.headers {
+				req.Header.Set(k, v)
+			}
+			req = auth.WithUser(req, mgrUser)
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			if rec.Code != c.want {
+				t.Fatalf("code = %d, want %d", rec.Code, c.want)
+			}
+			if enroll.NoticeShown(t.Context(), d.Settings) {
+				t.Error("a refused request marked the notice shown")
+			}
+		})
+	}
+}
+
+// Template pin: the page, not the render, reports the notice as shown, and
+// only for the Privacy card's own notice block.
+func TestPrivacyCardObservesItsOwnNotice_7862(t *testing.T) {
+	mux, _, _ := newFullAuthDeps(t)
+	body := getAs(mux, "/settings", &mgrUser).Body.String()
+	for _, want := range []string{"/api/settings/privacy/notice-shown", "IntersectionObserver", `#settings-privacy [data-testid="registration-notice"]`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("Settings lacks %q", want)
+		}
 	}
 }
 
@@ -188,5 +301,116 @@ func TestRegistrationStopRefusesAMissingOrGarbledStop(t *testing.T) {
 				t.Errorf("stopped=%v form=%v: a refused request wrote an audit row", startStopped, form)
 			}
 		}
+	}
+}
+
+// ut-docs#7740: switching off stamps the stop (shop-wide) and requests a
+// check-in so the cloud learns the shop's objection now; the response is the
+// same as before and never waits on the network.
+func TestRegistrationStop_WritesStampAndKicksCheckin(t *testing.T) {
+	windows := recordWindows(t)
+	mux, _, d := newFullAuthDeps(t)
+	d.CloudSyncNow = make(chan struct{}, 1)
+	rec := postForm(mux, "/api/settings/registration-stop", url.Values{"stop": {"1"}}, &mgrUser)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("stop: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	stamp := settingVal(t, d, enroll.KeyStoppedAt)
+	if _, err := time.Parse(time.RFC3339, stamp); err != nil {
+		t.Fatalf("registration.stopped_at = %q, want an RFC 3339 stamp", stamp)
+	}
+	if !strings.Contains(stamp, ".") {
+		t.Errorf("registration.stopped_at = %q, want sub-second resolution (L2a)", stamp)
+	}
+	if !enroll.StopReportPending(t.Context(), d.Settings) {
+		t.Error("a fresh stop is not pending")
+	}
+	if !kicked(d.CloudSyncNow) {
+		t.Error("stop did not kick a check-in")
+	}
+	if w := windows(); len(w) != 1 {
+		t.Errorf("operator windows opened = %v, want 1", w)
+	}
+}
+
+func TestRegistrationResume_ClearsStamp(t *testing.T) {
+	mux, _, d := newFullAuthDeps(t)
+	_ = postForm(mux, "/api/settings/registration-stop", url.Values{"stop": {"1"}}, &mgrUser)
+	_ = d.Settings.Set(t.Context(), enroll.KeyLastStopAck, "acked:"+settingVal(t, d, enroll.KeyStoppedAt))
+	if rec := postForm(mux, "/api/settings/registration-stop", url.Values{"stop": {"0"}}, &mgrUser); rec.Code != http.StatusNoContent {
+		t.Fatalf("resume: code=%d", rec.Code)
+	}
+	if v := settingVal(t, d, enroll.KeyStoppedAt); v != "" {
+		t.Errorf("resume left stopped_at = %q", v)
+	}
+	if enroll.StopReportPending(t.Context(), d.Settings) {
+		t.Error("a resumed shop reports a pending stop")
+	}
+}
+
+// The stamp is shop-wide (an additional till writes it through to the main
+// till, which names the store); the ack is per till and never leaves it.
+func TestRegistrationStop_KeyScopes(t *testing.T) {
+	if got := data.SettingScope(enroll.KeyStoppedAt); got == data.SettingPerTill {
+		t.Errorf("%s is per-till: an additional till's stop would not reach the main till", enroll.KeyStoppedAt)
+	}
+	if got := data.SettingScope(enroll.KeyLastStopAck); got != data.SettingPerTill {
+		t.Errorf("%s scope = %v, want per-till", enroll.KeyLastStopAck, got)
+	}
+}
+
+func TestRegistrationStop_OfflineResponseUnchanged(t *testing.T) {
+	recordWindows(t)
+	mux, _, d := newFullAuthDeps(t)
+	d.CloudSyncNow = nil // no loop / no network: still the same answer
+	rec := postForm(mux, "/api/settings/registration-stop", url.Values{"stop": {"1"}}, &mgrUser)
+	if rec.Code != http.StatusNoContent || rec.Body.Len() != 0 {
+		t.Fatalf("offline stop: code=%d body=%q, want an empty 204", rec.Code, rec.Body.String())
+	}
+}
+
+// ut-docs#7740 M3: the stop kick keeps the honesty guards. An automatically
+// registered till that the guards refuse (a dev build here) does not open the
+// operator window when the shop switches off; a till that is not auto-registered
+// (claimed, paired, registered before ADR-0200) still does.
+func TestRegistrationStop_AutoRegisteredUnderRefusingGuard_NoKick(t *testing.T) {
+	windows := recordWindows(t)
+	mux, _, d := newFullAuthDeps(t)
+	d.CloudSyncNow = make(chan struct{}, 1)
+	if err := d.Settings.Set(t.Context(), enroll.KeyAutoRegistered, "true"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := enroll.ReportingAllowedIgnoringStop(t.Context(), d.Cfg, d.Settings); ok {
+		t.Skip("the test build is not refused by the guards")
+	}
+	rec := postForm(mux, "/api/settings/registration-stop", url.Values{"stop": {"1"}}, &mgrUser)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("stop: code=%d", rec.Code)
+	}
+	if !enroll.Stopped(t.Context(), d.Settings) {
+		t.Fatal("stop not persisted")
+	}
+	if w := windows(); len(w) != 0 {
+		t.Errorf("operator windows opened under a refusing guard = %v", w)
+	}
+	if kicked(d.CloudSyncNow) {
+		t.Error("a refused auto-registered till was kicked into a check-in")
+	}
+}
+
+// L2c: a stop while already stopped keeps the stamp (no new pending stop).
+func TestRegistrationStop_WhileStopped_KeepsStamp(t *testing.T) {
+	recordWindows(t)
+	mux, _, d := newFullAuthDeps(t)
+	_ = postForm(mux, "/api/settings/registration-stop", url.Values{"stop": {"1"}}, &mgrUser)
+	first := settingVal(t, d, enroll.KeyStoppedAt)
+	_ = d.Settings.Set(t.Context(), enroll.KeyLastStopAck, "acked:"+first)
+	time.Sleep(2 * time.Millisecond)
+	_ = postForm(mux, "/api/settings/registration-stop", url.Values{"stop": {"1"}}, &mgrUser)
+	if got := settingVal(t, d, enroll.KeyStoppedAt); got != first {
+		t.Errorf("stamp changed on a repeated stop: %q -> %q", first, got)
+	}
+	if enroll.StopReportPending(t.Context(), d.Settings) {
+		t.Error("a repeated stop re-opened a pending stop")
 	}
 }

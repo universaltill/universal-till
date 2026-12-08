@@ -38,7 +38,12 @@ func registerItemsPage(mux *http.ServeMux, d *common.Deps) {
 		// ?lang= cookie) itself below; resolving twice would emit the
 		// cookie twice (same reasoning as menu_page.go's registerMenu).
 		locale := httpx.RequestLocale(r)
-		sections := itemsnav.Resolve(locale, d.ItemsAmendmentsSnapshot())
+		// ut-docs#7429 (ADR-0190 amendment 6): the rows a shop-type template
+		// tucked away sit in rail.More (the fold-out at the end of the
+		// list); with the dark switch off there are none and this is the
+		// same five rows as before.
+		rail := itemsnav.ResolveRail(locale, d.ItemsAmendmentsSnapshot(), d.ItemsDemoted(r.Context()))
+		sections := rail.Sections
 		// Defensive, not reachable via any amendment a plugin can install
 		// today (the Items slot refuses `hide` at parse time — see
 		// itemsSpec's own comment — so uislot.CoreItems' five rows can
@@ -56,13 +61,14 @@ func registerItemsPage(mux *http.ServeMux, d *common.Deps) {
 		// the right panel is never empty on a bare /items load.
 		current := sections[0].Href
 		data := map[string]any{
-			"title":       httpx.T(locale, "page.title.items"),
-			"theme":       d.ResolvedTheme(r),
-			"menuItems":   d.MenuSnapshot(),
-			"Sections":    sections,
-			"CurrentHref": current,
-			"PanelHTML":   embedItemsSection(mux, r, current, locale),
+			"title":     httpx.T(locale, "page.title.items"),
+			"theme":     d.ResolvedTheme(r),
+			"menuItems": d.MenuSnapshot(),
+			"PanelHTML": embedItemsSection(mux, r, current, locale),
 		}
+		// Sections, CurrentHref and the fold-out (closed here: the default
+		// section is always a main row).
+		rail.Fill(data, locale, current)
 		httpx.Render("ui/pages/items.html", data)(w, r)
 	})
 }

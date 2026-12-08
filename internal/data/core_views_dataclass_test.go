@@ -41,6 +41,8 @@ func TestCoreViews_DataClassPerView(t *testing.T) {
 		"settings.describe.v1": DataClassShop,
 		// ut-docs#3707: the main till's receipts, same data as sales.receipts.v1.
 		"sales.receipts.main.v1": DataClassSales,
+		// ut-docs#7467: tills and their location are device facts.
+		"shop.registers.v1": DataClassTillHealth,
 	}
 	if len(want) != len(coreViews) {
 		t.Fatalf("%d views registered, %d classified here: classify the new view", len(coreViews), len(want))

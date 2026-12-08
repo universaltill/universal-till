@@ -60,6 +60,11 @@ var exactPermissions = map[string]bool{
 	// use it, and only while the shop's provider is hardware_tse.
 	SigningDevicePermission: true,
 
+	// ADR-0226 amendment 2026-12-03 (ut-docs#7296): the active signer reads
+	// the cloud-account credential through fiscal_credential_get
+	// (wasm_fiscalcred.go). Bare name: it names no host and grants no egress.
+	FiscalCredentialPermission: true,
+
 	// ADR-0140 (ut-docs#3862): ★ review-gated, read-only device identity —
 	// wasm_device_info.go device_id_get / device_local_ips_get /
 	// device_timezone_get. Bare: no wildcard or parameter form.
@@ -101,7 +106,7 @@ var (
 	legacyStorageQuotaRe = regexp.MustCompile(`^storage\.local\.\d+[KMG]B$`)
 	// view:<class> (ADR-0121 §5): the permission names a class of core read
 	// views — view:sales, view:inventory, view:audit, view:users (ADR-0149
-	// §6), view:shop (ut-docs#4045) — not one view (sales.by_day.v1 goes in
+	// §6), view:shop (ut-docs#4045), view:registers (ut-docs#7467) — not one view (sales.by_day.v1 goes in
 	// views_used).
 	viewPermissionRe = regexp.MustCompile(`^view:[a-z][a-z0-9_]*$`)
 	// grantHostnameRe: a DNS name after normGrantHost (IDNA-mapped,
@@ -191,6 +196,9 @@ func isKnownPermission(perm string) bool {
 // path that never goes through ParseManifest, ManifestVerifier.VerifyManifest.
 func validatePermissions(m *Manifest) error {
 	if err := validateTapFields(m); err != nil {
+		return err
+	}
+	if err := validateProviderPermissions(m); err != nil {
 		return err
 	}
 	for _, p := range m.Permissions {

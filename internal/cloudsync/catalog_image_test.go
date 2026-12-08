@@ -390,3 +390,10 @@ func TestTickStalledImageRouteLeavesDirectivesPending(t *testing.T) {
 		t.Fatalf("results = %v, want only d404 failed", cloud.results)
 	}
 }
+
+func TestFetchGalleryImage_NoCloudLinkIsUnreachableNotAFailedPicture(t *testing.T) {
+	_, err := FetchGalleryImage(context.Background(), testCfg(""), strings.Repeat("ab", 32))
+	if !IsImageUnreachable(err) {
+		t.Fatalf("a till with no cloud link must report unreachable (waiting for connection), got %v", err)
+	}
+}

@@ -278,6 +278,11 @@ var CoreMenu = []Entry{
 	// Launcher tile only, not the rail (sell-screen space wins); the same
 	// "reports" gate as the page (a cashier is sale-only, ut-docs#3079).
 	{Key: "/channel-orders", Class: ClassCommon, Href: "/channel-orders", LabelKey: "channel_orders.title", Icon: "download", Order: 1950, VisibleIf: "reports"},
+	// ut-docs#7946: the Customers page (list, visits, notes). Launcher tile only.
+	// Gated on "data_management", the action that already guards customer PII
+	// with email (the settings picker is email-free on purpose); a cashier is
+	// sale-only. Shop templates re-class it (service: common, others: More).
+	{Key: "/customers", Class: ClassCommon, Href: "/customers", LabelKey: "nav.customers", Icon: "user-round", Order: 1960, VisibleIf: "data_management"},
 	{Key: "/help", Class: ClassCommon, Href: "/help", LabelKey: "nav.help", Icon: "help", Order: 2000},
 	// ADR-0193 (ut-docs#6385): the notification centre's Menu tile. Shown only
 	// while notifications.enabled is on and the viewer holds notifications.view
@@ -335,6 +340,7 @@ var CoreMenu = []Entry{
 	{Key: "/fiscal-device", Class: ClassCommon, Href: "/fiscal-device", LabelKey: "fiscaldevice.title", Icon: "receipt", Order: 2900, VisibleIf: "fiscal_device_tr", Group: "menu.group.administration"},
 	{Key: "/locations", Class: ClassCommon, Href: "/locations", LabelKey: "locations.title", Icon: "map-pin", Order: 3000, VisibleIf: "stock_location_management", Group: "menu.group.administration"},
 	{Key: "/registers", Class: ClassCommon, Href: "/registers", LabelKey: "registers.title", Icon: "calculator", Order: 3100, VisibleIf: "stock_location_management", Group: "menu.group.administration"},
+	{Key: "/settings/staff", Class: ClassCommon, Href: "/settings/staff", LabelKey: "staffroster.title", Icon: "contact", Order: 3150, VisibleIf: "settings"},
 }
 
 var coreMenuIndex = func() map[string]int {
@@ -569,7 +575,6 @@ var CoreSettings = []Entry{
 	{Key: "settings-tills-others", Icon: "network", Class: ClassCommon, Href: "#settings-tills-others", LabelKey: "tills.tab.others", Order: 104, Group: "settings.cat.devices.label"},
 	{Key: "settings-tills-old", Icon: "clock", Class: ClassCommon, Href: "#settings-tills-old", LabelKey: "settings.tills_tree.old", Order: 106, Group: "settings.cat.devices.label"},
 	{Key: "settings-tills-add", Icon: "plus", Class: ClassCommon, Href: "#settings-tills-add", LabelKey: "tills.tab.add", Order: 108, Group: "settings.cat.devices.label"},
-	{Key: "settings-tills-readers", Icon: "nfc", Class: ClassCommon, Href: "#settings-tills-readers", LabelKey: "tills.tab.readers", Order: 110, Group: "settings.cat.devices.label"},
 	// ADR-0200: Privacy, manager-only, right after Till registration in
 	// settings.html. The registration notice names "Settings > Privacy" and
 	// the "Send usage facts" switch inside it; filtered from a cashier's
@@ -589,6 +594,7 @@ var CoreSettings = []Entry{
 	{Key: "settings-theme", Icon: "palette", Class: ClassEssential, Href: "#settings-theme", LabelKey: "settings.theme.title", Order: 500, Group: "settings.cat.look.label"},
 	{Key: "settings-display", Icon: "contrast", Class: ClassCommon, Href: "#settings-display", LabelKey: "settings.display.title", Order: 600, Group: "settings.cat.look.label"},
 	{Key: "settings-payments", Icon: "credit-card", Class: ClassEssential, Href: "#settings-payments", LabelKey: "settings.payments.title", Order: 700, Group: "settings.payments.title"},
+	{Key: "settings-tills-readers", Icon: "nfc", Class: ClassCommon, Href: "#settings-tills-readers", LabelKey: "tills.tab.readers", Order: 710, Group: "settings.payments.title"},
 	{Key: "settings-order-no", Icon: "hash", Class: ClassCommon, Href: "#settings-order-no", LabelKey: "settings.order_no.title", Order: 800, Group: "settings.cat.selling.label"},
 	// ut-docs#2282: added right after settings-order-no in both places (the
 	// template declares it immediately after that card too) — see this
@@ -608,6 +614,7 @@ var CoreSettings = []Entry{
 	{Key: "settings-retention", Icon: "archive", Class: ClassAdvanced, Href: "#settings-retention", LabelKey: "settings.retention.title", Order: 1400, Group: "settings.cat.advanced.label"},
 	{Key: "settings-cloud-staff", Icon: "chart-column", Class: ClassAdvanced, Href: "#settings-cloud-staff", LabelKey: "settings.cloud_staff.title", Order: 1450, Group: "settings.cat.advanced.label"},
 	{Key: "settings-printer", Icon: "printer", Class: ClassCommon, Href: "#settings-printer", LabelKey: "settings.printer.title", Order: 1500, Group: "settings.cat.receipts.label"},
+	{Key: "settings-receipt-designer", Icon: "receipt", Class: ClassCommon, Href: "#settings-receipt-designer", LabelKey: "settings.receipt_designer.title", Order: 1600, Group: "settings.cat.receipts.label"},
 	{Key: "settings-invoice", Icon: "receipt", Class: ClassCommon, Href: "#settings-invoice", LabelKey: "settings.invoice.title", Order: 1700, Group: "settings.cat.receipts.label"},
 	{Key: "settings-idle-lock", Icon: "lock", Class: ClassCommon, Href: "#settings-idle-lock", LabelKey: "settings.idle_lock.title", Order: 1800, Group: "settings.cat.staff.label"},
 	// ut-docs#3208: links to the Users (PINs) and Permissions pages.
@@ -886,7 +893,7 @@ func ParseSettingsAmendments(pluginID string, config map[string]any) ([]Amendmen
 //
 //	{"slot": "menu", "amendments": [
 //	   {"key": "/tables", "hide": true},
-//	   {"key": "/items", "label_key": "layout.salon.services", "icon": "scissors", "order": 50, "group": "layout.salon.group"}
+//	   {"key": "/items", "label_key": "template.service.services", "icon": "scissors", "order": 50, "group": "template.service.group"}
 //	]}
 //
 // Refused, each with an error naming what is wrong: an unsupported slot,

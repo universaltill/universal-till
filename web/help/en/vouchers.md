@@ -60,7 +60,7 @@ Selling one:
 
 1. In the **Gift voucher** popup, choose **Specific item (taxed now)** under **Can be spent on** (the default, **Any purchase**, is the everyday voucher described above).
 2. The voucher is taxed at the gift voucher item's own tax code — give that item the item's rate in the catalogue (e.g. a *Coffee voucher* item with the 7% code).
-3. Fill in the card number, value and holder as usual and **Add**. The basket line says *Specific item (taxed now)*. The sale records the VAT at that rate straight away, so the voucher shows in the day's VAT bands like a normal sale line — not in the **GUTSCHEINE** liability section.
+3. Fill in the card number, value and holder as usual and **Add**. The basket line says *Specific item (taxed now)*. The sale records the VAT at that rate straight away, so the voucher shows in the day's VAT bands like a normal sale line — not in the **GIFT VOUCHERS** liability section.
 
 Redeeming one:
 
@@ -97,7 +97,7 @@ When a voucher's balance is wrong — the value was keyed wrong when it was sold
 3. Type a **Reason** (required, up to 200 characters), e.g. *amount keyed wrong when sold*.
 4. Tap **Save correction**. The page reloads with **Balance corrected.**, the new balance, and an **Adjustment** line in the **History** showing the difference (+ or −), the reason and who made it.
 
-A correction to 0 marks the voucher **Used up**; raising the balance of a used-up voucher makes it **Active** again. The voucher's original value never changes. The day-end (Z) report lists the day's corrections on their own **Adjusted** line in **GUTSCHEINE** — never as sales, payments or VAT.
+A correction to 0 marks the voucher **Used up**; raising the balance of a used-up voucher makes it **Active** again. The voucher's original value never changes. The day-end (Z) report lists the day's corrections on their own **Adjusted** line in **GIFT VOUCHERS** — never as sales, payments or VAT.
 
 What can go wrong:
 
@@ -116,7 +116,7 @@ A customer can add value to a voucher they already have — the card keeps its n
 3. The sale screen opens with a gift voucher line for this card number, marked *Top-up*. Add anything else the customer is buying, then take the payment as usual.
 4. When the sale is paid, the voucher's balance goes up by the amount. The receipt lists it under **Vouchers issued** as a *Gift voucher top-up*, with the card number, the amount added and the new balance, and the voucher's **History** shows a **Top-up** line linked to the receipt. With **Print each gift voucher on its own slip** on, a top-up also prints on its own slip with the amount added, the new balance and **Topped up** with the day of the top-up — see [Receipts & printing](/help/printing).
 
-A used-up voucher becomes **Active** again; its original value never changes. Nothing is added to the voucher until the sale is paid — tap ✕ on the line to drop the top-up. The day-end (Z) report counts a top-up with the vouchers sold in **GUTSCHEINE**. Voiding the sale takes the amount back off the voucher, but only while the customer hasn't spent it.
+A used-up voucher becomes **Active** again; its original value never changes. Nothing is added to the voucher until the sale is paid — tap ✕ on the line to drop the top-up. The day-end (Z) report counts a top-up with the vouchers sold in **GIFT VOUCHERS**. Voiding the sale takes the amount back off the voucher, but only while the customer hasn't spent it.
 
 What can go wrong:
 
@@ -154,4 +154,4 @@ What can go wrong:
 
 ## Day-end reports and other tills
 
-The day-end (Z) report has its own **GUTSCHEINE** section for vouchers sold, spent and corrected that day, and voiding a sale that sold a voucher cancels the voucher with it (only while it's unused, and not on an additional till, which refuses that void) — see [Reports & end of day](/help/reports). A voucher sold on one till can be spent on any other till in the shop; how that works while a till is offline is covered in [Multiple tills (one shop)](/help/multitill).
+The day-end (Z) report has its own **GIFT VOUCHERS** section for vouchers sold, spent and corrected that day, and voiding a sale that sold a voucher cancels the voucher with it (only while it's unused, and not on an additional till, which refuses that void) — see [Reports & end of day](/help/reports). A voucher sold on one till can be spent on any other till in the shop; how that works while a till is offline is covered in [Multiple tills (one shop)](/help/multitill).

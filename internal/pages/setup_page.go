@@ -850,6 +850,7 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		now := time.Now().UTC().Format(time.RFC3339)
 		_ = posRepo.InsertAudit(r.Context(), nil, adminID, "user", adminID, "first_boot_setup",
 			map[string]string{"via": "wizard", "country": st.Country, "currency": st.Currency}, now, "")
+		recordSetupNoticeRead(r.Context(), d, posRepo, adminID, r.PostFormValue("notice_read") == "1", httpx.RequestLocale(r), time.Now(), now)
 		if sharing != "" {
 			// ADR-0238 d2: the till-side sharing record, field names only.
 			_ = posRepo.InsertAudit(r.Context(), nil, adminID, "settings", shopdetails.KeySharing, auditShopDetailsSharing,

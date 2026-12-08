@@ -104,6 +104,28 @@ func TestViewQuery_AIAgentCashierGetsNoSalesView_4143(t *testing.T) {
 	}
 }
 
+// ut-docs#7267: the operator-role rule is ai.agent only (ADR-0153). A page
+// plugin holding view:sales and sales.receipts.v1 in views_used reads the
+// receipts view in a cashier's ui ask; core does not role-gate it. The
+// same ask through an ai.agent plugin stays refused (test above).
+func TestViewQuery_PagePluginCashierReadsSalesView_7267(t *testing.T) {
+	const pluginID = "com.test.views.page7267"
+	guest := buildViewGuest(t)
+	withInstalledManifest(t, pluginID, aiAgentManifest(pluginID, []string{"view:sales"}, "sales.receipts.v1"))
+	w := newViewRuntime(t, guest, pluginID)
+	d := viewDB(t, pluginID, "view:sales")
+	before := countDenials(t, d, pluginID)
+	for _, role := range []string{"cashier", "manager"} {
+		res := runGuestEventCtx(askAs(role), t, w, d, pluginID, "ui.view.ask", map[string]any{"view": "sales.receipts.v1"})
+		if c := viewCode(t, res); c < 2 {
+			t.Fatalf("%s sales.receipts.v1 = %d, want a result (>= 2)", role, c)
+		}
+	}
+	if after := countDenials(t, d, pluginID); after != before {
+		t.Fatalf("a page plugin's read was refused/audited (%d -> %d)", before, after)
+	}
+}
+
 func TestViewQuery_AIAgentTurnCeiling_4143(t *testing.T) {
 	w, d := agentSalesFixture(t, agentSalesPlugin)
 	// A budget of the test's own: the till's one lives 6 minutes, so a

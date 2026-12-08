@@ -11,6 +11,10 @@
     {
       "key": "sale.order_type_prompt",
       "value": "off"
+    },
+    {
+      "key": "sale.browsing_mode",
+      "value": "strip_overflow"
     }
   ],
   "settings": {
@@ -24,8 +28,13 @@
   },
   "menu": {
     "/tables": "advanced",
+    "/customers": "advanced",
     "/kitchen-stations": "advanced",
     "/bluetooth-devices": "advanced",
     "/open-orders": "advanced"
+  },
+  "items": {
+    "/modifiers": "advanced",
+    "/catalog/option-sets": "advanced"
   }
 }

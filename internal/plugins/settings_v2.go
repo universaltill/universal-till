@@ -197,6 +197,16 @@ func validateSettingV2Decl(where string, s ManifestSetting, siblings map[string]
 	if len(s.Placeholder) > maxSettingI18nKey || len(s.Guide) > maxSettingI18nKey || len(s.Notice) > maxSettingI18nKey {
 		return fmt.Errorf("%s: placeholder/guide/notice longer than %d bytes", where, maxSettingI18nKey)
 	}
+	if s.NotifyOnChange {
+		switch {
+		case inRecord:
+			return fmt.Errorf("%s: notify_on_change is not allowed inside a list record", where)
+		case s.Scope != "" && s.Scope != "global":
+			return fmt.Errorf("%s: notify_on_change is only allowed on a global-scope setting", where)
+		case settingTypeIn(s.Type, SettingTypeList, SettingTypeMap):
+			return fmt.Errorf("%s: notify_on_change is not allowed on type %q", where, s.Type)
+		}
+	}
 	if s.Tab != "" {
 		if inRecord {
 			return fmt.Errorf("%s: a record field cannot name a tab", where)

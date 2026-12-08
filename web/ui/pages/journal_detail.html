@@ -72,16 +72,18 @@
       <span class="tag">{{ datetime .Sale.CreatedAt }}</span>
     </div>
     <table class="table">
-      <thead><tr><th>{{ T "journal.detail.item" }}</th><th>{{ T "journal.detail.sku" }}</th><th>{{ T "journal.detail.qty" }}</th><th>{{ T "journal.detail.price" }}</th><th>{{ T "journal.detail.discount" }}</th><th>{{ T "journal.detail.total" }}</th></tr></thead>
+      <thead><tr><th>{{ T "journal.detail.item" }}</th><th>{{ T "journal.detail.sku" }}</th><th>{{ T "journal.detail.qty" }}</th><th>{{ T "journal.detail.price" }}</th><th>{{ T "journal.detail.discount" }}</th><th>{{ T "journal.detail.total" }}</th>{{ if .RefundLine }}<th aria-label="{{ T "journal.detail.refund_line" }}"></th>{{ end }}</tr></thead>
       <tbody>
-        {{ range .Sale.Lines }}
+        {{ range $i, $line := .Sale.Lines }}
           <tr>
-            <td class="catalog-name">{{ .Name }}{{ if eq $.Sale.OrderType "mixed" }} <span class="muted line-mode">{{ if eq .OrderType "takeaway" }}🥡 {{ T "basket.order_type.takeaway" }}{{ else }}🍽️ {{ T "basket.order_type.dine_in" }}{{ end }}</span>{{ end }}</td>
+            <td class="catalog-name">{{ .Name }}{{ if .StaffName }} <small class="muted journal-line-staff" data-testid="journal-line-staff">{{ .StaffName }}</small>{{ end }}{{ if eq $.Sale.OrderType "mixed" }} <span class="muted line-mode">{{ if eq .OrderType "takeaway" }}🥡 {{ T "basket.order_type.takeaway" }}{{ else }}🍽️ {{ T "basket.order_type.dine_in" }}{{ end }}</span>{{ end }}</td>
             <td class="muted">{{ .SKU }}</td>
             <td>{{ qty .Qty }}</td>
             <td>{{ money .UnitPrice }}</td>
             <td>{{ if .LineDiscount }}-{{ money .LineDiscount }}{{ else }}—{{ end }}</td>
             <td>{{ money .LineTotal }}</td>
+            {{/* ut-docs#7941: only on a line with something left to refund (journalRefundableLines). */}}
+            {{ if $.RefundLine }}<td>{{ if index $.RefundLine $i }}<a class="btn" data-testid="refund-this-line" href="/refund/{{ $.Sale.ReceiptNo }}?line={{ $i }}">↩ {{ T "journal.detail.refund_line" }}</a>{{ end }}</td>{{ end }}
           </tr>
         {{ end }}
         {{/* ut-docs#4256: gift vouchers this sale issued, like the printed
@@ -101,6 +103,7 @@
             <td>{{ money .Amount }}</td>
             <td>—</td>
             <td>{{ money .Amount }}</td>
+            {{ if $.RefundLine }}<td></td>{{ end }}
           </tr>
         {{ end }}
       </tbody>

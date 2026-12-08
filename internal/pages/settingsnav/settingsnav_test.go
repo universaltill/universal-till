@@ -55,7 +55,9 @@ func TestResolve_ZeroAmendmentsGroupsCoreSettingsByCategory(t *testing.T) {
 		{Key: "settings-sell-screen", Icon: "shopping-cart", Label: "Sell screen", Group: selling, Cat: "selling"},
 		{Key: "settings-stock-tracking", Icon: "package", Label: "Stock", Group: selling, Cat: "selling"},
 		{Key: "settings-payments", Icon: "credit-card", Label: "Payments", Group: payments, Cat: "payments"},
+		{Key: "settings-tills-readers", Icon: "nfc", Label: "Card readers", Group: payments, Cat: "payments"},
 		{Key: "settings-printer", Icon: "printer", Label: "Receipt printer", Group: receipts, Cat: "receipts"},
+		{Key: "settings-receipt-designer", Icon: "receipt", Label: "Receipt designer", Group: receipts, Cat: "receipts"},
 		{Key: "settings-invoice", Icon: "receipt", Label: "Invoices", Group: receipts, Cat: "receipts"},
 		{Key: "settings-privacy", Icon: "shield", Label: "Privacy", Group: staff, Cat: "staff"},
 		{Key: "settings-idle-lock", Icon: "lock", Label: "Auto-lock", Group: staff, Cat: "staff"},
@@ -66,7 +68,6 @@ func TestResolve_ZeroAmendmentsGroupsCoreSettingsByCategory(t *testing.T) {
 		{Key: "settings-tills-others", Icon: "network", Label: "Other tills", Group: devices, Cat: "devices"},
 		{Key: "settings-tills-old", Icon: "clock", Label: "Old entries", Group: devices, Cat: "devices", Sub: true},
 		{Key: "settings-tills-add", Icon: "plus", Label: "Add a till", Group: devices, Cat: "devices"},
-		{Key: "settings-tills-readers", Icon: "nfc", Label: "Card readers", Group: devices, Cat: "devices"},
 		{Key: "settings-kiosk", Icon: "tablet", Label: "Kiosk", Group: devices, Cat: "devices"},
 		{Key: "settings-notices", Icon: "notice-bell", Label: "Notices", Group: devices, Cat: "devices"},
 		{Key: "settings-menulayout", Icon: "eye-off", Label: "Hidden menu tiles", Group: look, Cat: "look"},
@@ -175,8 +176,8 @@ func TestResolve_ReorderRelabelAndRegroupAmendment(t *testing.T) {
 	fifty := 50
 	got := Resolve("en", []uislot.Amendment{
 		{PluginID: "com.example.layout", Slot: uislot.SettingsSlot, Key: "settings-theme", Order: &fifty},
-		{PluginID: "com.example.layout", Slot: uislot.SettingsSlot, Key: "settings-printer", Group: "layout.salon.settings_group"},
-		{PluginID: "com.example.layout", Slot: uislot.SettingsSlot, Key: "settings-tills-this", Group: "layout.salon.settings_group"},
+		{PluginID: "com.example.layout", Slot: uislot.SettingsSlot, Key: "settings-printer", Group: "template.service.settings_group"},
+		{PluginID: "com.example.layout", Slot: uislot.SettingsSlot, Key: "settings-tills-this", Group: "template.service.settings_group"},
 	})
 	if len(got) != len(uislot.CoreSettings) {
 		t.Fatalf("reorder/regroup must not drop or add rows, got %d", len(got))
@@ -277,8 +278,8 @@ func TestResolve_PluginGroupIDsNeverCollide(t *testing.T) {
 func TestCategories_SalonHardwareTileHasDescAndIcon(t *testing.T) {
 	initRealI18n(t)
 	got := Resolve("en", []uislot.Amendment{
-		{PluginID: "p", Slot: uislot.SettingsSlot, Key: "settings-printer", Group: "layout.salon.settings_group"},
-		{PluginID: "p", Slot: uislot.SettingsSlot, Key: "settings-tills", Group: "layout.salon.settings_group"},
+		{PluginID: "p", Slot: uislot.SettingsSlot, Key: "settings-printer", Group: "template.service.settings_group"},
+		{PluginID: "p", Slot: uislot.SettingsSlot, Key: "settings-tills", Group: "template.service.settings_group"},
 	})
 	var found bool
 	for _, c := range Categories("en", got) {
@@ -303,7 +304,7 @@ func TestCategories_SalonHardwareTileHasDescAndIcon(t *testing.T) {
 func TestCategoriesLegacy_SalonHardwareTileStaysPlain(t *testing.T) {
 	initRealI18n(t)
 	got := Resolve("en", []uislot.Amendment{
-		{PluginID: "p", Slot: uislot.SettingsSlot, Key: "settings-printer", Group: "layout.salon.settings_group"},
+		{PluginID: "p", Slot: uislot.SettingsSlot, Key: "settings-printer", Group: "template.service.settings_group"},
 	})
 	for _, c := range CategoriesLegacy("en", got) {
 		if c.Label == "Hardware" && (c.Desc != "" || c.Icon != pluginGroupIcon) {

@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/db/plugindb"
 	"github.com/universaltill/universal-till/internal/enroll"
@@ -355,6 +356,19 @@ func handleInstallFromMarketplace(d *common.Deps) http.HandlerFunc {
 				Retryable:  true,
 			})
 			writeInstallResponse(w, http.StatusConflict, false, "", "plugins.install.error.device_live")
+			return
+		}
+		// ut-docs#7657: the lazy registration above applies the ADR-0200
+		// honesty guards; when one of them kept this till unregistered, say
+		// why instead of failing on the missing credential further down.
+		if key, refused := lazyRegisterRefusalKey(ctx, d, effCfg); refused {
+			_ = statusStore.Save(ctx, plugins.InstallStatusRecord{
+				ListingID:  req.ListingID,
+				State:      plugins.InstallStateFailed,
+				MessageKey: key,
+				Retryable:  false,
+			})
+			writeInstallResponse(w, http.StatusConflict, false, "", key)
 			return
 		}
 		checkinAfterRegistration(d, effCfg) // ADR-0148 §2: an operator's install
@@ -1131,7 +1145,7 @@ func handleCheckUpdates(d *common.Deps) http.HandlerFunc {
 		}
 
 		locale, deviceArch := marketplace.TillCatalogKey(d.Cfg.DefaultLocale)
-		updateChecker := plugins.NewUpdateChecker(d.Db, d.CatalogRepo, locale, deviceArch)
+		updateChecker := plugins.NewUpdateChecker(d.Db, d.CatalogRepo, locale, deviceArch).FetchingWhenCold()
 		updates, err := updateChecker.CheckForUpdates(ctx)
 		if err != nil {
 			http.Error(w, fmt.Sprintf("Failed to check for updates: %v", err), http.StatusInternalServerError)
@@ -1361,4 +1375,28 @@ func handleExportPlugin(d *common.Deps) http.HandlerFunc {
 			log.Printf("Warning: export stream interrupted for %s v%s: %v", pluginID, version, err)
 		}
 	}
+}
+
+// lazyRegisterRefusalKey names why EnsureRegistered left this till without a
+// store identity because an ADR-0200 honesty guard refused the automatic
+// registration (ut-docs#7657). ok=false when the till has its credentials, or
+// when no operator-actionable guard (stop switch, notice) refused it.
+func lazyRegisterRefusalKey(ctx context.Context, d *common.Deps, eff config.Config) (string, bool) {
+	if d == nil || d.Settings == nil || enroll.CredentialsComplete(eff.Marketplace) {
+		return "", false
+	}
+	allowed, why := enroll.ReportingAllowed(ctx, d.Cfg, d.Settings)
+	if allowed {
+		return "", false
+	}
+	switch why {
+	case enroll.ReasonStopped:
+		return "plugins.install.error.usage_facts_off", true
+	case enroll.ReasonNotice:
+		return "plugins.install.error.notice_pending", true
+	}
+	// Other guards (dev build, demo, never-register, country, replica, setup)
+	// are not something the operator can switch here; the normal path keeps
+	// surfacing its own error for them.
+	return "", false
 }

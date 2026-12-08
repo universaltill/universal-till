@@ -709,6 +709,19 @@ func SetKioskPinned(pinned bool) {
 	kiosk.SetKioskPinned(pinned)
 }
 
+// KioskPinReady reports whether the shell may request the self-order
+// screen pin: setup finished and an active manager/admin has a PIN
+// (ut-docs#8000). False before the server is up, and on any read error.
+// Kotlin: Mobile.kioskPinReady(). Cheap (two local SQLite reads); fine on
+// the UI thread.
+func KioskPinReady() bool {
+	f := kiosk.PinReadyProvider.Load()
+	if f == nil {
+		return false
+	}
+	return (*f)()
+}
+
 // ReportAndroidUpdateRefused tells the fleet roster that MainActivity refused
 // a downloaded update APK (ut-docs#5446, ADR-0179). Kotlin passes only the
 // closed reason class (UpdateLogic.RefuseClass.wire), never the detailed

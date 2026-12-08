@@ -24,7 +24,8 @@ var approvedNotice = []struct{ key, text string }{
 	{"registration.notice.v3.purpose", "We use this to run and support Universal Till, to recognise your shop when we help you, to see which versions are in use and fix problems, to keep the service secure, to count how many tills and shops use it, and to understand where it is used (for example, how many shops in each country and city) so we can keep improving it. We do this because we have a legitimate interest in running and improving our own service, and we have weighed it against your privacy. We never sell this data or use it for advertising."},
 	{"registration.notice.v3.retention", "If your shop has no account with us, we delete a till's details within about 13 months after it last checked in. If it has one, we keep your shop's details for as long as the account lasts. We keep a till's change history for 12 months, a record of your shop's name and name changes for up to 12 months, and the address a till connects from for 90 days."},
 	{"registration.notice.v3.availability", "Your till works whether or not it can reach us, and this never delays a sale."},
-	{"registration.notice.v3.stop_hint", "You have the right to object. In Settings > Privacy, switch off \"Send usage facts\": the till then stops sending your shop name, till name and city, and stops reporting on its own. A check-in you start yourself (for example by installing a plugin) still sends its version, country and till code, and if your shop has an account, cloud features still send its names. Switching off does not delete what we hold: email support@universaltill.com and we will delete it. You can also ask to see or correct what we hold. You can complain to your data protection authority; in the UK that is the Information Commission (ico.org.uk)."},
+	{"registration.notice.v4.stop_hint", "You have the right to object. In Settings > Privacy, switch off \"Send usage facts\": the till then stops sending your shop name, till name and city, and stops its regular reports. To pass on your choice, it may still check in when it starts, until we have it (at most 30 days). That check-in, and any check-in you start yourself (for example by installing a plugin), still sends the till's version, country and till code, and if your shop has an account, cloud features still send its names. Switching off also asks us to delete your shop name, till name and city from our cloud. If your shop has no account with us, we usually do this when the till next reaches us, but we keep a record of name changes for up to 12 months. In any case, to have everything we hold deleted, email support@universaltill.com and we will delete it. You can also ask to see or correct what we hold. You can complain to your data protection authority; in the UK that is the Information Commission (ico.org.uk)."},
+	{"registration.notice.v4.receipt", "If a manager presses \"I have read this\" on this notice, the till also tells us which version was read, when, and that a manager pressed it. It does not tell us who."},
 	{"registration.notice.v3.controller", "Task Runner Technology Ltd, England and Wales, company number 11442274, is responsible for this data. More: universaltill.com/privacy"},
 }
 
@@ -39,7 +40,7 @@ var approvedShopDetailsNotice = []struct{ key, text string }{
 	{"settings.shop_details.unshare_confirm", "We will delete these details from our cloud, and from my.universaltill.com, when your main till next connects. They stay on this till."},
 }
 
-const approvedNoticeVersion = "checkin-notice-v3"
+const approvedNoticeVersion = "checkin-notice-v4"
 
 func TestShippedNoticeEqualsApprovedText(t *testing.T) {
 	raw, err := os.ReadFile("../../web/locales/en.json")

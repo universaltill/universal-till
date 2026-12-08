@@ -197,7 +197,7 @@ func appendXFigures(doc *print.Doc, rep data.XReport, charset string) {
 		{Label: fmt.Sprintf(T("reports.zpaper.sales"), rep.SalesCount), Amount: amt(rep.SalesGross)},
 		{Label: fmt.Sprintf(T("reports.zpaper.refunds"), rep.ReturnsCount), Amount: "-" + amt(rep.ReturnsTotal)},
 		{Label: T("reports.zpaper.tax_net"), Amount: amt(rep.Tax)},
-		{Label: T("reports.zpaper.net"), Amount: amt(rep.Net), Strong: true},
+		{Label: T("reports.zpaper.net"), Amount: amt(rep.DisplayNet()), Strong: true},
 	}
 	for _, m := range rep.Methods {
 		doc.Payments = append(doc.Payments, print.KV{Label: xMethodLabel(loc, m), Amount: amt(m.Net)})

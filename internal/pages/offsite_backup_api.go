@@ -82,13 +82,22 @@ func registerOffsiteBackup(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		get := func(k string) string { v, _, _ := s.Settings.Get(r.Context(), k); return strings.TrimSpace(v) }
-		view := map[string]any{"entitled": gate == offsitebackup.GateOpen, "msg": msg}
-		if gate == offsitebackup.GateOpen {
-			view["choice"] = get(data.OffsiteKeyInCloudKey)
-			view["blocked"] = get(data.OffsiteEscrowBlockedKey) == "1"
-			view["held"] = get(data.OffsiteCopyHeldKey) == "1"
+		entitled := gate == offsitebackup.GateOpen
+		held := get(data.OffsiteCopyHeldKey) == "1"
+		// choice is read outside the gate only for the lapsed disclosure (R2): an
+		// unconfirmed On may still have put a copy in the cloud.
+		choice := get(data.OffsiteKeyInCloudKey)
+		view := map[string]any{"entitled": entitled, "msg": msg, "held": held, "hasKey": s.HasKey(), "choice": choice}
+		// held and hasKey are read on every main-till card, entitled or not: after
+		// a plan lapse the cloud keeps the key rows 30 days (ADR-0199 D8), so the
+		// disclosure must not vanish with the plan (ut-docs#7607 F6).
+		if entitled {
+			blocked := get(data.OffsiteEscrowBlockedKey) == "1"
+			view["blocked"] = blocked
 			view["linkCopy"] = get(data.OffsiteLinkCopyKey)
-			view["hasKey"] = s.HasKey()
+			// F4: the owner said Yes, but neither the cloud nor a successful send
+			// has confirmed a copy yet.
+			view["pending"] = choice == data.OffsiteKeyInCloudOn && !blocked && !held
 		}
 		state := "waiting"
 		switch {
@@ -613,7 +622,7 @@ func healBackupKey(st credheal.Status, hasOwner bool) (key string, link, ok bool
 		return "backup.cloud.err.till_replaced", false, true
 	case credheal.ReasonMoved:
 		return "backup.cloud.err.till_moved", true, true
-	case credheal.ReasonStoreDeleted:
+	case credheal.ReasonStoreDeleted, credheal.ReasonStorePurged:
 		return "backup.cloud.err.shop_deleted", false, true
 	case credheal.ReasonRoleConflict:
 		return "backup.cloud.err.not_main_till", false, true

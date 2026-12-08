@@ -49,7 +49,7 @@ var shopWideLockRegions = map[string]string{
 	"settings-catalog-import-barcode-default": data.CatalogImportBarcodeFromSKUDefaultKey, // POST /api/settings/catalog-import-barcode-default
 	"settings-catalog-pre-pack-unit-price":    data.CatalogPrePackUnitPriceEnabledKey,     // POST /api/settings/catalog-pre-pack-unit-price
 	"settings-sell-screen":                    common.KeyBrowsingMode,                     // POST /api/settings/browsing-mode
-	"settings-stock-tracking":                 common.KeyAllowNegativeInventory,           // POST /api/settings/allow-negative-inventory
+	"settings-stock-tracking":                 common.KeyAllowNegativeInventory,           // POST /api/settings/allow-negative-inventory (also locations-address, same shop-wide lock)
 	"settings-retention":                      common.KeyReportRetentionMode,              // POST /api/settings/report-retention
 	"settings-cloud-staff":                    data.CloudStaffBreakdownKey,                // POST /api/settings/cloud-staff-breakdown
 	"settings-invoice":                        keyInvoiceSellerName,                       // POST /api/settings/invoice (invoice.seller_*)

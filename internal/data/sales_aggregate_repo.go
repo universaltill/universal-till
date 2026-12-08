@@ -104,10 +104,13 @@ type SalesAggregateCashier struct {
 // unless the caller asked for it (the per-shop reports.cloud_staff_breakdown
 // toggle, ADR-0111 §4).
 type SalesAggregate struct {
-	Hourly        []SalesAggregateHour
-	Payments      []SalesAggregatePayment
-	Items         []SalesAggregateItem
-	Cashiers      []SalesAggregateCashier
+	Hourly   []SalesAggregateHour
+	Payments []SalesAggregatePayment
+	Items    []SalesAggregateItem
+	Cashiers []SalesAggregateCashier
+	// Staff is the by_staff breakdown (ut-docs#7954, ADR-0249): who did the
+	// lines, by name; independent of the by_cashier switch.
+	Staff         []SalesAggregateStaff
 	RefundCount   int
 	VoidCount     int
 	DiscountCount int
@@ -385,6 +388,9 @@ WHERE s.status = 'voided' AND `+voidDayExpr+` = date(?) AND `+tillKeyExpr+` = ?`
 		return agg, err
 	}
 
+	if agg.Staff, err = r.salesAggregateStaff(ctx, day, tillID, selfTill); err != nil {
+		return agg, err
+	}
 	if withCashiers {
 		cashiers, err := r.salesAggregateCashiers(ctx, day, tillID, selfTill)
 		if err != nil {
@@ -393,6 +399,54 @@ WHERE s.status = 'voided' AND `+voidDayExpr+` = date(?) AND `+tillKeyExpr+` = ?`
 		agg.Cashiers = mergeNoSaleOpens(cashiers, noSale.ByActor)
 	}
 	return agg, nil
+}
+
+// SalesAggregateStaff is one staff member's lines for the day (ADR-0249): the
+// person the sale line says did the work, not the login that rang it up.
+type SalesAggregateStaff struct {
+	StaffID string
+	Name    string
+	// Net is the VAT-inclusive total of the person's sale lines minus their
+	// refund lines, after line discounts only: a whole-basket (sale-level)
+	// discount is not apportioned to lines, so it is NOT deducted here and
+	// the staff nets can add up to more than the day's net sales.
+	Net      money.Money
+	Qty      float64 // quantity sold minus quantity refunded
+	Lines    int     // sale lines (refund lines are not counted)
+	Refunded money.Money
+}
+
+// salesAggregateStaff rolls the day's completed sale and refund lines up by
+// the staff each line carries. Lines with nobody are left out (they are in the
+// hourly and payment totals). The name is the one on the lines, so a renamed
+// person shows under one of their names (the alphabetically last).
+func (r *POSRepo) salesAggregateStaff(ctx context.Context, day, tillID, selfTill string) ([]SalesAggregateStaff, error) {
+	rows, err := r.db.QueryContext(ctx, `
+SELECT sl.staff_id, MAX(sl.staff_name),
+  COALESCE(SUM(CASE WHEN s.sale_type = 'sale' THEN sl.total_after_tax ELSE -sl.total_after_tax END), 0),
+  COALESCE(SUM(CASE WHEN s.sale_type = 'sale' THEN sl.quantity ELSE -sl.quantity END), 0),
+  COALESCE(SUM(CASE WHEN s.sale_type = 'sale' THEN 1 ELSE 0 END), 0),
+  COALESCE(SUM(CASE WHEN s.sale_type = 'return' THEN sl.total_after_tax ELSE 0 END), 0)
+FROM sale_lines sl
+JOIN sales s ON s.id = sl.sale_id
+WHERE s.status = 'completed' AND s.local_date = date(?) AND `+tillKeyExpr+` = ?
+  AND s.sale_type IN ('sale', 'return') AND COALESCE(sl.staff_id, '') != ''
+GROUP BY sl.staff_id ORDER BY sl.staff_id`, day, selfTill, tillID)
+	if err != nil {
+		return nil, fmt.Errorf("sales aggregate staff: %w", err)
+	}
+	defer rows.Close()
+	out := []SalesAggregateStaff{}
+	for rows.Next() {
+		var st SalesAggregateStaff
+		var net, refunded int64
+		if err := rows.Scan(&st.StaffID, &st.Name, &net, &st.Qty, &st.Lines, &refunded); err != nil {
+			return nil, fmt.Errorf("scan sales aggregate staff: %w", err)
+		}
+		st.Net, st.Refunded = money.FromMinor(net), money.FromMinor(refunded)
+		out = append(out, st)
+	}
+	return out, rows.Err()
 }
 
 // mergeNoSaleOpens sets each cashier's NoSaleOpens and appends a bucket for

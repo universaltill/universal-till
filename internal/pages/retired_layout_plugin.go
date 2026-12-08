@@ -3,6 +3,7 @@ package pages
 import (
 	"context"
 	"database/sql"
+	"strings"
 
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/logging"
@@ -60,4 +61,19 @@ func removeRetiredLayoutPlugins(ctx context.Context, db *sql.DB, st *settings.St
 		removed = true
 	}
 	return removed
+}
+
+// retiredLayoutKeyAliases maps the service template's core keys
+// (template.service.*) to the keys the retired layout plugin's language
+// bundles still carry (its id slug is its i18n namespace), so an installed
+// bundle keeps translating the Services label and the Hardware group until it
+// is regenerated (ut-docs#7663). Drop it one release after the bundles carry
+// the new keys.
+func retiredLayoutKeyAliases() map[string]string {
+	ns := strings.ReplaceAll(strings.TrimPrefix(retiredLayoutPluginIDs[0], "com.universaltill."), "-", ".") + "."
+	out := map[string]string{}
+	for _, k := range []string{"services", "settings_group", "settings_group_desc"} {
+		out["template.service."+k] = ns + k
+	}
+	return out
 }

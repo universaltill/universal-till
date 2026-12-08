@@ -94,9 +94,14 @@ func TestEnsureRegistered_NamesOnlyAfterV3(t *testing.T) {
 		cfg := &config.Config{}
 		cfg.Marketplace.EndpointURL = rs.srv.URL + "/api"
 		kv := newFakeKV()
+		// Init without a loop of its own: the release version is set below.
+		cfg.NeverRegister = true
 		initForTest(t, cfg, kv)
+		cfg.NeverRegister = false
 		_ = kv.Set(t.Context(), StoreNameSettingsKey, "Cloud Cafe")
 		_ = kv.Set(t.Context(), keyTillName, "Front Counter")
+		// The guards need a reporting notice: v2 (pre-v3) or the current one.
+		allowLazyRegister(t, kv, NoticeVersionV2)
 		if v3 {
 			_ = MarkNoticeShown(t.Context(), kv, time.Now())
 		}
@@ -116,7 +121,7 @@ func TestEnsureRegistered_NamesOnlyAfterV3(t *testing.T) {
 // sending the v2 facts), NoticeShown means v3, and marking v3 keeps the v2
 // evidence.
 func TestNoticeV3Bookkeeping(t *testing.T) {
-	if NoticeVersion != "checkin-notice-v3" {
+	if NoticeVersion != "checkin-notice-v4" {
 		t.Fatalf("NoticeVersion = %q", NoticeVersion)
 	}
 	get := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
@@ -124,7 +129,7 @@ func TestNoticeV3Bookkeeping(t *testing.T) {
 		return map[string]string{keySetupCompleted: "true", KeyNoticeShownAt: "2025-01-01T00:00:00Z", KeyNoticeVersion: v} // fixed-date:ok stored string, never compared with the clock
 	}
 	setReleaseVersion(t, "0.37.0")
-	for _, v := range []string{NoticeVersionV2, NoticeVersion} {
+	for _, v := range []string{NoticeVersionV2, NoticeVersionV3, NoticeVersion} {
 		if ok, why := reportingAllowedWith(&config.Config{}, get(base(v))); !ok {
 			t.Errorf("%s: reporting refused (%s)", v, why)
 		}
@@ -138,14 +143,14 @@ func TestNoticeV3Bookkeeping(t *testing.T) {
 	_ = kv.Set(ctx, KeyNoticeVersion, NoticeVersionV2)
 	_ = kv.Set(ctx, KeyNoticeShownAt, "2025-01-01T00:00:00Z") // fixed-date:ok stored string
 	if NoticeShown(ctx, kv) {
-		t.Fatal("a v2 till counts as having shown v3")
+		t.Fatal("a v2 till counts as having shown v3 or v4")
 	}
 	now := time.Now().UTC().Truncate(time.Second)
 	if err := MarkNoticeShown(ctx, kv, now); err != nil {
 		t.Fatal(err)
 	}
 	if !NoticeShown(ctx, kv) || kv.get(KeyNoticeVersion) != NoticeVersion {
-		t.Fatal("v3 not recorded")
+		t.Fatal("v4 not recorded")
 	}
 	if kv.get(KeyNoticeShownAt) != now.Format(time.RFC3339) {
 		t.Errorf("shown-at = %q, want the v3 time", kv.get(KeyNoticeShownAt))

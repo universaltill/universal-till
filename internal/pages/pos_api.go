@@ -1152,6 +1152,9 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	// block above.
 	if signRes.Outcome.isFailure() || signRes.Outcome == fiscalSignSkippedOffline {
 		declareUnsignedFiscalSale(ctx, repo, saleID, actorID, signRes)
+		if signRes.Outcome != fiscalSignCannotSign {
+			noteFiscalSigningFailed(ctx, d)
+		}
 	}
 	// ut-docs#585 (contract v1.1.0): an approved answer that carried the §6
 	// KassenSichV evidence gets it persisted against the sale so both
@@ -1508,6 +1511,10 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 			// "this code is more than one thing" chooser: only that kind is
 			// acted on. Empty = look the code up as every kind.
 			Kind string `json:"kind,omitempty"`
+			// StaffID / StaffSkip (ut-docs#7941): the staff member the
+			// "who did it?" popup picked for this add, or the popup's Skip.
+			StaffID   string `json:"staffId,omitempty"`
+			StaffSkip bool   `json:"staffSkip,omitempty"`
 		}{Qty: 1}
 
 		if strings.Contains(r.Header.Get("Content-Type"), "application/json") {
@@ -1518,6 +1525,8 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 			in.CustomerID = r.Form.Get("customerId")
 			in.Src = r.Form.Get("src")
 			in.Kind = r.Form.Get("kind")
+			in.StaffID = strings.TrimSpace(r.Form.Get("staff_id"))
+			in.StaffSkip = r.Form.Get("staff_skip") == "1"
 			if q := r.Form.Get("qty"); q != "" {
 				if v, err := strconv.ParseFloat(q, 64); err == nil && v > 0 {
 					in.Qty = v
@@ -1740,9 +1749,35 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 		// with its ref and never merged (pos.ScanRefLine), through the very
 		// same scan rules; every other scan adds as ever.
 		refIntent, hasRef := scanRefFrom(r.Context())
+
+		// ut-docs#7941: "who did it?". When the shop or the item asks and no
+		// staff member was chosen yet, show the picker instead of adding; the
+		// pick (or Skip) re-posts this same add. A plugin-added line, a
+		// scale-label line and a roster-less shop never ask, and a failed
+		// lookup fails OPEN: a sale is never blocked by this.
+		var lineStaff pos.LineStaff
+		if !hasRef && itemAllowed && baseOK && !base.QtyFromCode {
+			var asked bool
+			lineStaff, asked = resolveLineStaff(r.Context(), d, base, in.StaffID, in.StaffSkip)
+			if asked {
+				if staff, err := data.NewStaffRepo(d.Db).List(r.Context(), true); err == nil && len(staff) > 0 {
+					w.Header().Set("HX-Retarget", "#modifier-modal")
+					w.Header().Set("HX-Reswap", "innerHTML")
+					w.Header().Set("HX-Trigger-After-Swap", "open-modifier-modal")
+					httpx.RenderPartial("ui/partials/staff_picker.html", map[string]any{
+						"ItemName": base.Name, "Code": code, "Qty": in.Qty, "Src": in.Src, "Kind": in.Kind, "Staff": staff,
+					})(w, r)
+					return
+				}
+			}
+		}
 		addItem := func() (*pos.Basket, bool) {
 			if hasRef {
 				return d.Engine.ScanRefLine(code, in.Qty, refIntent.PluginID, refIntent.Ref)
+			}
+			if lineStaff.ID != "" {
+				b, found, _ := d.Engine.ScanQtyStaff(code, in.Qty, lineStaff)
+				return b, found
 			}
 			b, found, _ := d.Engine.ScanQtyWithResult(code, in.Qty)
 			return b, found
@@ -3101,6 +3136,9 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				// ut-docs#7206: the page plugin's opaque per-line ref.
 				PluginRef:   l.PluginRef,
 				PluginRefBy: l.PluginRefBy,
+				// ut-docs#7941: who did the line.
+				StaffID:   l.StaffID,
+				StaffName: l.StaffName,
 			})
 		}
 		blockedLines = append(blockedLines, gvTaxBlocked...)
@@ -4074,6 +4112,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 type receiptLine struct {
 	Name          string
 	SKU           string // only set when the receipt design shows SKUs
+	StaffName     string // only set when the receipt design shows staff (ut-docs#7941)
 	Qty           int
 	TotalAfterTax int64
 	// OrderType (ut-docs#1181, ADR-0073 Decision 7): set ONLY when the sale
@@ -4337,6 +4376,9 @@ func renderReceipt(funcs template.FuncMap, receiptNo string, lines []pos.SaleLin
 		if design.ShowSKU {
 			rl.SKU = l.SKU
 		}
+		if design.ShowStaff {
+			rl.StaffName = l.StaffName
+		}
 		rlines = append(rlines, rl)
 	}
 	var paymentViews []receiptPayment
@@ -4444,7 +4486,10 @@ func renderReceipt(funcs template.FuncMap, receiptNo string, lines []pos.SaleLin
 		// this renders, so neither answer can affect it.
 		"ReceiptPolicy": receiptPolicy,
 		"DesignHeader":  design.Header,
+		"LogoURL":       receiptLogoURL(design),
+		"LogoAlign":     design.LogoAlign,
 		"DesignFooter":  design.Footer,
+		"DesignVAT":     receiptVATLine(design, screenLocale),
 		"ShowTax":       design.ShowTax,
 		"ShowBarcode":   design.ShowBarcode,
 		// ut-docs#908: the customer order-tracking QR — nil means no block.
@@ -4606,6 +4651,9 @@ func saleCompletedEventFor(detail data.SaleDetail) plugins.SaleCompletedEvent {
 			OrderType:      l.OrderType,
 			Ref:            l.PluginRef,
 			RefPlugin:      l.PluginRefBy,
+			LineID:         l.ID,
+			StaffID:        l.StaffID,
+			StaffName:      l.StaffName,
 		})
 	}
 	for i, p := range detail.Payments {

@@ -7,6 +7,12 @@
   ],
   "label_key": "setup.shop_type.cafe",
   "summary_key": "shoptemplate.cafe.summary",
+  "seed": [
+    {
+      "key": "sale.browsing_mode",
+      "value": "strip_overflow"
+    }
+  ],
   "settings": {
     "settings-kiosk": "advanced",
     "settings-order-no": "essential",
@@ -18,6 +24,7 @@
   },
   "menu": {
     "/tables": "advanced",
+    "/customers": "advanced",
     "/kitchen-stations": "advanced",
     "/bluetooth-devices": "advanced",
     "/vouchers": "advanced"

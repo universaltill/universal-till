@@ -56,7 +56,7 @@ var (
 	// re-save as .xlsx to hit this at all), so porting the full row logic
 	// isn't worth it yet; reject explicitly and point the operator at the
 	// CSV export instead.
-	ErrXLSXShopifyUnsupported = errors.New("shopify catalog exports as .xlsx are not supported — upload the .csv export instead")
+	ErrXLSXShopifyUnsupported = errors.New("shopify catalog exports as .xlsx are not supported — upload the .csv export instead") // core-neutral:allow grandfathered Shopify CSV dialect message (#2850 class a)
 )
 
 // xlsxMaxUnzipSize bounds the TOTAL uncompressed size of every member of
@@ -485,6 +485,7 @@ func ParseXLSXMapped(r io.ReaderAt, size int64, m Mapping, currencyDecimals int,
 				item.TakeawayTaxIssue, item.TakeawayTaxIssueRaw = TaxIssueUnparseable, raw
 			}
 		}
+		item.Tags, item.TagIssues = ParseTagsCell(get(rec, "tags"))
 		// Net quantity (ut-docs#3473, same optional, non-blocking shape as
 		// Parse's own handling in catimport.go — see parseNetQuantity):
 		// both cells blank means "none", anything else must validate as a

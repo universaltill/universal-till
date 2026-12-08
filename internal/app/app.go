@@ -35,6 +35,7 @@ import (
 	"github.com/universaltill/universal-till/internal/lantls"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/netaccess"
+	"github.com/universaltill/universal-till/internal/noticeread"
 	"github.com/universaltill/universal-till/internal/pages"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/paths"
@@ -60,6 +61,11 @@ import (
 // spelling out the func type) so this file doesn't need to import net/http
 // just to name pages.Init's return type.
 var pagesInit = pages.Init
+
+// recoveryServe is a seam over recovery.Serve (same idiom as pagesInit): a
+// test can swap it to observe that boot-failure recovery mode was entered
+// without binding a real listener (ut-docs#7673).
+var recoveryServe = recovery.Serve
 
 // Run boots the till and blocks serving HTTP until ctx is cancelled (or a
 // fatal startup error occurs). Every env var config.Init and its callees
@@ -233,7 +239,7 @@ func Run(ctx context.Context) error {
 		if !recoverable {
 			return attemptErr
 		}
-		result, recErr := recovery.Serve(ctx, cfg, failure)
+		result, recErr := recoveryServe(ctx, cfg, failure)
 		if recErr != nil {
 			return fmt.Errorf("boot-failure recovery mode: %w", recErr)
 		}
@@ -467,6 +473,9 @@ func Run(ctx context.Context) error {
 	// are local; nothing here touches the network or blocks the start.
 	data.SetChangeEventPolicy(enroll.ReportingPolicy(cfg))
 	enroll.PublishNoticePending(ctx, settingsStore)
+	if !cfg.Demo {
+		noticeread.PublishPending(ctx, settingsStore) // ut-docs#7716: the quiet status-bar item (never in the demo)
+	}
 	enroll.ReportVersionChange(ctx, cfg, settingsStore, data.NewChangeEventsRepo(database.DB).RecordVersionChangeNow)
 
 	// The one line that makes a field report diagnosable (ut-docs#2720):

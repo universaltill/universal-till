@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/universaltill/universal-till/internal/cloudnotice"
@@ -29,6 +30,13 @@ const (
 // NotificationsEnabledSettingsKey is the per-till switch for the notification
 // centre (ADR-0193, default off; "notifications." is a PerTillSettingPrefix).
 const NotificationsEnabledSettingsKey = "notifications.enabled"
+
+// RelaysCloudNotices: a joined till whose roster role is satellite shows the
+// main till's cloud rows instead of pulling its own (ut-docs#7579). The inputs
+// are the settings sync.primary_url and sync.till_role.
+func RelaysCloudNotices(primaryURL, tillRole string) bool {
+	return strings.TrimSpace(primaryURL) != "" && strings.TrimSpace(tillRole) == TillRoleSatellite
+}
 
 // cloudOnly scopes a query to the cloud-sent rows.
 const cloudOnly = ` source = 'cloud_notice'`
@@ -249,6 +257,16 @@ func (r *NotificationRepo) CloudList(ctx context.Context, now time.Time, tab Not
 	q += ` ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'important' THEN 1 ELSE 2 END, created_at DESC, id`
 	ts := noticeFmt(now)
 	return r.query(ctx, q, ts, ts)
+}
+
+// RelaySet returns the cloud rows a satellite mirrors (ut-docs#7579): every
+// cloud_notice row not yet expired (future-start included, as Mirror stores
+// them), severity first then newest, at most limit. The caller uses content
+// fields only; marks are scanned but never leave this till.
+func (r *NotificationRepo) RelaySet(ctx context.Context, now time.Time, limit int) ([]CloudNotice, error) {
+	return r.query(ctx, `SELECT `+noticeCols+` FROM notifications WHERE`+cloudOnly+` AND expires_at > ?
+ ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'important' THEN 1 ELSE 2 END, created_at DESC, id LIMIT ?`,
+		noticeFmt(now), limit)
 }
 
 // CloudGet returns one cloud notice by id.

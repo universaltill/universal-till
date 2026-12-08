@@ -15,6 +15,10 @@
          screen-pinning confirmation was never granted (unanswered or
          declined), so the till looks locked but isn't. -->
     <string name="kiosk_pin_not_engaged">Kiosk lock is not active — this device is not secured</string>
+    <!-- ut-docs#8000: how staff leave kiosk mode. The toast follows a confirmed
+         pin; the banner line follows kiosk_pin_not_engaged and is tappable. -->
+    <string name="kiosk_pin_handoff">Kiosk locked. To leave, touch and hold the top-right corner for 3 seconds.</string>
+    <string name="kiosk_pin_banner_action">Tap here to lock the screen. To leave kiosk mode, touch and hold the top-right corner for 3 seconds.</string>
     <!-- ut-docs#1647: the external-link hand-off (MainActivity.openInSystemBrowser)
          can fail on a device with no browser app; the operator has to be told,
          otherwise the tap looks exactly like the silent no-op this ticket fixed. -->

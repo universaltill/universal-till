@@ -24,6 +24,7 @@ package lanaccess
 
 import (
 	"net"
+	"os"
 	"sync"
 	"time"
 
@@ -69,6 +70,11 @@ func SetPolicy(f func() bool) {
 	defer mu.Unlock()
 	policy = f
 }
+
+// Gated reports whether this process serves behind the gate at all
+// (UT_LAN_GATE=1: the desktop shell and Android set it; a Pi or Linux till
+// does not, so its "Allow other tills" setting decides nothing there).
+func Gated() bool { return os.Getenv("UT_LAN_GATE") == "1" }
 
 // OpenWindow keeps the gate open for d (a pairing code was just shown).
 func OpenWindow(d time.Duration) {

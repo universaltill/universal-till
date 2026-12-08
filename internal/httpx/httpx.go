@@ -26,6 +26,7 @@ import (
 	"github.com/universaltill/universal-till/internal/manual"
 	moneypkg "github.com/universaltill/universal-till/internal/money"
 	"github.com/universaltill/universal-till/internal/msgfmt"
+	"github.com/universaltill/universal-till/internal/noticeread"
 	"github.com/universaltill/universal-till/internal/notify"
 	"github.com/universaltill/universal-till/internal/paths"
 	"github.com/universaltill/universal-till/internal/pihealth"
@@ -91,6 +92,8 @@ var baseFuncs = template.FuncMap{
 	"windowtoggle": func() bool { return false },
 	// ut-docs#6154: request-bound by withHelpHref / WithBrowserPrint; false elsewhere.
 	"browserprintoff": func() bool { return false },
+	// ut-docs#7831: request-bound by withHelpHref; the signed-out marker elsewhere.
+	"operatormarker": func() string { return operatorAnon },
 	// ut-docs#7449: the extended zoom switch; process-wide, see InitZoomExtended.
 	"zoomext": func() bool { return zoomExtended.Load() },
 	// runelen: a field's `size` attribute must track how many CHARACTERS
@@ -146,6 +149,9 @@ var baseFuncs = template.FuncMap{
 	// offers a link to Settings > Privacy, where it is shown. Cleared the
 	// moment the notice is shown.
 	"registrationnoticepending": enroll.NoticePending,
+	// noticereadpending: a set-up till's shop has no "I have read this"
+	// receipt for the current notice (ut-docs#7716); the quiet status-bar item.
+	"noticereadpending": noticeread.Pending,
 	// updatedownloadlink: whether the status-bar chip's fallback (when
 	// canselfupdate is false) may show an actionable website link — false on
 	// a unix kiosk, where that link is a dead end (ut-docs#147/#159). Mirrors
@@ -412,6 +418,9 @@ func withHelpHref(funcs template.FuncMap, r *http.Request) template.FuncMap {
 	// receipt's no-printer affordance.
 	browserPrintOff := BrowserPrintOff(r)
 	out["browserprintoff"] = func() bool { return browserPrintOff }
+	// ut-docs#7831: base.html's <body data-ut-operator>.
+	operator := OperatorMarker(r)
+	out["operatormarker"] = func() string { return operator }
 	return withTranslateMode(out, r)
 }
 
@@ -802,6 +811,27 @@ func T(locale, key string) string {
 		return t.T(locale, key)
 	}
 	return key
+}
+
+// PluginTypeLabel is the display label of a plugin type: the
+// plugins.type.<type> string when the locale files carry it, otherwise
+// plugins.type.other ("Other"). A type the locale files do not know yet (a
+// newer catalogue than this till) must never show its raw key or its raw
+// identifier (ut-docs#7769); a guard test pins that every CanonicalType has a
+// key, so the fallback is only a safety net. "" stays "" (no label at all).
+func PluginTypeLabel(locale, pluginType string) string {
+	if pluginType == "" {
+		return ""
+	}
+	key := "plugins.type." + pluginType
+	if v := T(locale, key); v != "" && v != key {
+		return v
+	}
+	const otherKey = "plugins.type.other"
+	if v := T(locale, otherKey); v != "" && v != otherKey {
+		return v
+	}
+	return "Other"
 }
 
 // TExact is T without fallbacks: the value in exactly locale (or its base
@@ -1266,8 +1296,9 @@ func FuncsFor(locale string) template.FuncMap {
 	// {{ date .IssuedAt }}: date-ordering convention follows DateLocale of the request
 	// locale (de-DE renders 06.09.2026, en-US renders 09/06/2026), digit
 	// shape follows locale too, same as money above (ut-docs#1130). Accepts
-	// either a time.Time or an RFC3339 string (the storage format for
-	// stamped-at-write timestamps like invoices.IssuedAt), both rendered in
+	// either a time.Time or a stored-time string: RFC3339 (the storage format
+	// for stamped-at-write timestamps like invoices.IssuedAt) or SQLite's
+	// datetime('now') layout, which is UTC (a column DEFAULT; ut-docs#7946), both rendered in
 	// LOCAL time — right for a wall-clock event like "when this was issued
 	// at the till". An unparseable string is returned unchanged (not "") so
 	// a caller accidentally handed a non-RFC3339 string (e.g. an already
@@ -1278,8 +1309,8 @@ func FuncsFor(locale string) template.FuncMap {
 		case time.Time:
 			return FormatDate(t.Local(), locale)
 		case string:
-			parsed, err := time.Parse(time.RFC3339, t)
-			if err != nil {
+			parsed, ok := ParseStoredTime(t)
+			if !ok {
 				return t
 			}
 			return FormatDate(parsed.Local(), locale)
@@ -1496,6 +1527,9 @@ func FuncsFor(locale string) template.FuncMap {
 		}
 		return key
 	}
+	// {{ pluginTypeLabel .Type }}: the plugin type's label, never a raw key
+	// (ut-docs#7769).
+	funcs["pluginTypeLabel"] = func(t string) string { return PluginTypeLabel(locale, t) }
 	// {{ TM "cart.items" "count" .N }}: a MessageFormat key (plural/select,
 	// ADR-0160 §8, ut-docs#4373) with name/value argument pairs.
 	funcs["TM"] = func(key string, pairs ...any) string { return TM(locale, key, argPairs(pairs)) }
@@ -1595,6 +1629,9 @@ var renderFiles = []string{
 	// ADR-0238 (ut-docs#7717): the checkin-notice-v3 text, included by the
 	// Settings Privacy and Shop details cards and the "Name your shop" page.
 	"ui/partials/checkin_notice.html",
+	// ut-docs#7716: the notice-read screen's choice block (tick, details,
+	// status), also re-rendered standalone by POST /api/notice-read/sharing.
+	"ui/partials/notice_read_choice.html",
 	// ADR-0172 §5 (ut-docs#6287): the automatic tax plugin install's status
 	// chip is included by import.html (the setup landing) and settings.html
 	// and polled standalone by GET /ui/tax-autoinstall-chip.
@@ -1606,6 +1643,9 @@ var renderFiles = []string{
 	"ui/partials/backup_restore_staged.html",
 	// design-B S7: the Plugins page banner for secrets to enter again after a restore.
 	"ui/partials/restored_secrets_banner.html",
+	// ADR-0214 D3: the important-plugin-setting-changed notice (Plugins page
+	// and a plugin's settings page).
+	"ui/partials/plugin_change_notice.html",
 	// ut-docs#6332 S7: the shop-type tile group (setup step 5 + Settings pick
 	// step) and the Settings/Menu undo banner are included by file name.
 	"ui/partials/shop_type_tiles.html",
@@ -1617,8 +1657,8 @@ var renderFiles = []string{
 	// own htmx poll response AND settings.html's page render both need this
 	// exact markup, so it's a partial riding along here too.
 	"ui/partials/window_mode_status.html",
-	// ut-docs#2742: same reasoning — GET /ui/tills/roster's 10 s poll and
-	// the Other tills section's own render both need this exact roster markup.
+	// ut-docs#2742: the Other tills section renders this roster markup
+	// (GET /ui/tills/section/others, which tills-tree.js also polls).
 	"ui/partials/tills_roster.html",
 	"ui/partials/tills_network_key.html",
 	"ui/partials/tills_tab_add.html",
@@ -1797,6 +1837,8 @@ var partialDeps = map[string][]string{
 	"ui/partials/shop_type_panel.html": {"ui/partials/shop_type_undo_slot.html"},
 	// ut-docs#7486: the kitchen display's rows include delivery orders.
 	"ui/partials/orders_list.html": {"ui/partials/delivery_card.html"},
+	// ut-docs#7101: the gallery viewer includes its slide template.
+	"ui/partials/item_gallery.html": {"ui/partials/item_gallery_slide.html"},
 }
 
 // RenderContentFragment renders just the "content" define block of a full

@@ -1,8 +1,12 @@
 package plugins
 
 import (
+	"context"
 	"strings"
 	"testing"
+
+	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/secrets"
 )
 
 // ADR-0082 (ut-docs#1739): a manifest setting may declare `type: "secret"`
@@ -128,5 +132,56 @@ func TestParseManifest_RealPaymentPluginSecretSettings(t *testing.T) {
 		if m.SettingDeclaredSecret(k) {
 			t.Errorf("%s should not be declared secret", k)
 		}
+	}
+}
+
+// ut-plugin-tax-de 0.14.1 (ut-docs#7437) retypes fiskaly_api_key as
+// `type: "secret"`. Its key name already sealed it at rest, so an upgrade
+// must keep the stored sealed value untouched (not re-seed the default, not
+// re-seal, not blank it).
+func TestManifestUpgrade_TypedSecretKeepsStoredValue(t *testing.T) {
+	db := setupTestDB(t)
+	defer db.Close()
+	ctx := context.Background()
+	repo := data.NewPluginRepo(db)
+	const pluginID = "com.test.taxde"
+	const secretValue = `"fiskaly-live-key-canary-123"`
+
+	old := &Manifest{ID: pluginID, Name: "T", Version: "0.14.0", Entrypoint: "./t", Runtime: "go",
+		Settings: []ManifestSetting{{Key: "fiskaly_api_key", DefaultValue: ""}}}
+	if err := PersistManifest(ctx, db, old, InstallOptions{SHA256: "h1", TrustLevel: "verified"}); err != nil {
+		t.Fatalf("install 0.14.0: %v", err)
+	}
+	if err := repo.UpsertPluginSettingScoped(ctx, pluginID, "fiskaly_api_key", secretValue, "global", false); err != nil {
+		t.Fatalf("store key: %v", err)
+	}
+	var sealedBefore string
+	if err := db.QueryRowContext(ctx, `SELECT value_json FROM plugin_settings WHERE plugin_id = ? AND key = ?`, pluginID, "fiskaly_api_key").Scan(&sealedBefore); err != nil {
+		t.Fatal(err)
+	}
+	if !secrets.IsSealed(sealedBefore) || strings.Contains(sealedBefore, "canary") {
+		t.Fatalf("the key must be sealed by name before the upgrade, got %q", sealedBefore)
+	}
+
+	next := &Manifest{ID: pluginID, Name: "T", Version: "0.14.1", Entrypoint: "./t", Runtime: "go",
+		Settings: []ManifestSetting{{Key: "fiskaly_api_key", Type: SettingTypeSecret, DefaultValue: ""}}}
+	if err := PersistManifest(ctx, db, next, InstallOptions{SHA256: "h2", TrustLevel: "verified"}); err != nil {
+		t.Fatalf("upgrade 0.14.1: %v", err)
+	}
+
+	var sealedAfter string
+	var n int
+	if err := db.QueryRowContext(ctx, `SELECT value_json FROM plugin_settings WHERE plugin_id = ? AND key = ?`, pluginID, "fiskaly_api_key").Scan(&sealedAfter); err != nil {
+		t.Fatal(err)
+	}
+	if sealedAfter != sealedBefore {
+		t.Fatalf("upgrade must leave the stored sealed value byte-identical: before %q after %q", sealedBefore, sealedAfter)
+	}
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM plugin_settings WHERE plugin_id = ? AND key = ?`, pluginID, "fiskaly_api_key").Scan(&n); err != nil || n != 1 {
+		t.Fatalf("want exactly one row, got %d err %v", n, err)
+	}
+	got, ok, err := repo.GetPluginSetting(ctx, pluginID, "fiskaly_api_key")
+	if err != nil || !ok || got != secretValue {
+		t.Fatalf("stored value must still open to %s, got %q ok=%v err=%v", secretValue, got, ok, err)
 	}
 }

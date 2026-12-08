@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -824,5 +825,179 @@ func TestCloseSettledTapLeg_OtherStatesUntouched_7390(t *testing.T) {
 				t.Errorf("rows = %d, want %d", n, len(chain))
 			}
 		})
+	}
+}
+
+// ---- ut-docs#7698: AppendReversing catches a leg whose captured write failed up ----
+
+func legChainStates7698(t *testing.T, db *sql.DB, id string) []string {
+	t.Helper()
+	rows, err := db.Query(`SELECT state FROM payment_leg_journal WHERE request_id = ? ORDER BY seq`, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+func legAllRows(t *testing.T, db *sql.DB, id string) []LegEntry {
+	t.Helper()
+	rows, err := db.Query(`SELECT `+legCols+` FROM payment_leg_journal WHERE request_id = ? ORDER BY seq`, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []LegEntry
+	for rows.Next() {
+		e, err := scanLeg(rows)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+func reversingEntry(id string) LegEntry {
+	return LegEntry{RequestID: id, State: LegReversing, MethodID: "card", AmountMinor: 135, TipMinor: 15, Currency: "GBP", ReaderRef: "rdr_1", TransactionRef: "ch_FULLREF9876"}
+}
+
+func seedLegStates(t *testing.T, r *PaymentLegJournalRepo, id string, states ...string) {
+	t.Helper()
+	for _, s := range states {
+		if err := r.Append(context.Background(), legEntry(id, s)); err != nil {
+			t.Fatalf("seed %s: %v", s, err)
+		}
+	}
+}
+
+func TestAppendReversing_AskedLegCaughtUpThroughCaptured_7698(t *testing.T) {
+	db := newLegJournalDB(t)
+	r := NewPaymentLegJournalRepo(db)
+	e := legEntry("a", LegAsked)
+	e.AmountMinor = 120
+	if err := r.Append(context.Background(), e); err != nil {
+		t.Fatal(err)
+	}
+	from, err := r.AppendReversing(context.Background(), reversingEntry("a"))
+	if err != nil || from != LegAsked {
+		t.Fatalf("AppendReversing = %q, %v, want asked, nil", from, err)
+	}
+	if got := strings.Join(legChainStates7698(t, db, "a"), ","); got != "asked,captured,reversing" {
+		t.Fatalf("chain = %s", got)
+	}
+	c := legAllRows(t, db, "a")[1]
+	if c.AmountMinor != 135 || c.TipMinor != 15 || c.TransactionRef != "ch_FULLREF9876" || c.ReaderRef != "rdr_1" || c.Ask != 1 || c.Reason != "" || c.SaleID != "" {
+		t.Fatalf("captured row = %+v", c)
+	}
+}
+
+func TestAppendReversing_UnknownLegReAskedThenCaptured_7698(t *testing.T) {
+	db := newLegJournalDB(t)
+	r := NewPaymentLegJournalRepo(db)
+	seedLegStates(t, r, "a", LegAsked, LegUnknown)
+	from, err := r.AppendReversing(context.Background(), reversingEntry("a"))
+	if err != nil || from != LegUnknown {
+		t.Fatalf("AppendReversing = %q, %v, want unknown, nil", from, err)
+	}
+	if got := strings.Join(legChainStates7698(t, db, "a"), ","); got != "asked,unknown,asked,captured,reversing" {
+		t.Fatalf("chain = %s", got)
+	}
+	rows := legAllRows(t, db, "a")
+	if rows[2].Ask != 2 || rows[3].Ask != 2 || rows[4].Ask != 2 {
+		t.Fatalf("asks = %d %d %d, want 2 2 2", rows[2].Ask, rows[3].Ask, rows[4].Ask)
+	}
+}
+
+func TestAppendReversing_CapturedReverseFailedAndReversingUnchanged_7698(t *testing.T) {
+	db := newLegJournalDB(t)
+	r := NewPaymentLegJournalRepo(db)
+	ctx := context.Background()
+	seedLegStates(t, r, "c", LegAsked, LegCaptured)
+	if from, err := r.AppendReversing(ctx, reversingEntry("c")); err != nil || from != LegCaptured {
+		t.Fatalf("captured: %q %v", from, err)
+	}
+	if got := strings.Join(legChainStates7698(t, db, "c"), ","); got != "asked,captured,reversing" {
+		t.Fatalf("captured chain = %s", got)
+	}
+	seedLegStates(t, r, "f", LegAsked, LegCaptured, LegReversing, LegReverseFailed)
+	if from, err := r.AppendReversing(ctx, reversingEntry("f")); err != nil || from != LegReverseFailed {
+		t.Fatalf("reverse_failed: %q %v", from, err)
+	}
+	if got := strings.Join(legChainStates7698(t, db, "f"), ","); got != "asked,captured,reversing,reverse_failed,reversing" {
+		t.Fatalf("reverse_failed chain = %s", got)
+	}
+	before := len(legAllRows(t, db, "c"))
+	if from, err := r.AppendReversing(ctx, reversingEntry("c")); err != nil || from != LegReversing {
+		t.Fatalf("reversing: %q %v", from, err)
+	}
+	if n := len(legAllRows(t, db, "c")); n != before {
+		t.Fatalf("reversing no-op wrote rows: %d -> %d", before, n)
+	}
+}
+
+func TestAppendReversing_OtherStatesWriteNothing_7698(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		chain []string
+		want  string
+	}{
+		{"no row", nil, ""},
+		{"settled", []string{LegAsked, LegCaptured, LegSettled}, LegSettled},
+		{"reversed", []string{LegAsked, LegCaptured, LegReversing, LegReversed}, LegReversed},
+		{"declined", []string{LegAsked, LegDeclined}, LegDeclined},
+		{"warned", []string{LegAsked, LegUnknown, LegWarned}, LegWarned},
+		{"resolved", []string{LegAsked, LegUnknown, LegWarned, LegResolved}, LegResolved},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := newLegJournalDB(t)
+			r := NewPaymentLegJournalRepo(db)
+			seedLegStates(t, r, "a", tc.chain...)
+			before := len(legAllRows(t, db, "a"))
+			from, err := r.AppendReversing(context.Background(), reversingEntry("a"))
+			if !errors.Is(err, ErrLegJournalTransition) || from != tc.want {
+				t.Fatalf("AppendReversing = %q, %v, want %q + ErrLegJournalTransition", from, err, tc.want)
+			}
+			if n := len(legAllRows(t, db, "a")); n != before {
+				t.Fatalf("rows %d -> %d, want none written", before, n)
+			}
+		})
+	}
+}
+
+func TestAppendReversing_RefundKeyNeverCaughtUp_7698(t *testing.T) {
+	db := newLegJournalDB(t)
+	r := NewPaymentLegJournalRepo(db)
+	key := RefundLegKey("s1", "card", "r1")
+	seedLegStates(t, r, key, LegAsked)
+	from, err := r.AppendReversing(context.Background(), reversingEntry(key))
+	if !errors.Is(err, ErrLegJournalTransition) || from != LegAsked {
+		t.Fatalf("AppendReversing = %q, %v", from, err)
+	}
+	if got := strings.Join(legChainStates7698(t, db, key), ","); got != "asked" {
+		t.Fatalf("chain = %s", got)
+	}
+}
+
+func TestAppendReversing_AllOrNothing_7698(t *testing.T) {
+	db := newLegJournalDB(t)
+	r := NewPaymentLegJournalRepo(db)
+	seedLegStates(t, r, "a", LegAsked)
+	if _, err := db.Exec(`CREATE TRIGGER no_reversing BEFORE INSERT ON payment_leg_journal WHEN NEW.state = 'reversing' BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.AppendReversing(context.Background(), reversingEntry("a")); !errors.Is(err, ErrJournalWrite) {
+		t.Fatalf("err = %v, want ErrJournalWrite", err)
+	}
+	if got := strings.Join(legChainStates7698(t, db, "a"), ","); got != "asked" {
+		t.Fatalf("chain = %s, want asked only (no orphan captured)", got)
 	}
 }

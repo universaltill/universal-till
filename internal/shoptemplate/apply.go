@@ -17,6 +17,18 @@ const LedgerKey = "shop.template_applied"
 // template's legacy_layout does not apply. Shop-wide, so a satellite agrees.
 const LegacyLayoutOffKey = "shop.legacy_layout_off"
 
+// ItemsDemotionKey is the dark switch for Items row demotion (ADR-0190
+// amendment 6, ut-docs#7429). Shop-wide through the shop. prefix, so every
+// till of a shop agrees. Deliberately not a settings-registry key (the
+// connector can neither read nor write it) and it has no Settings control:
+// the product never writes it.
+const ItemsDemotionKey = "shop.items_demotion"
+
+// ItemsDemotionOn reports whether a stored ItemsDemotionKey value switches
+// the feature on: "1" only; absent or anything else is off. Go-live is a
+// change to this one function.
+func ItemsDemotionOn(v string) bool { return v == "1" }
+
 // ThemeSeededKey is the per-till marker that this till's theme was seeded.
 const ThemeSeededKey = "template.theme_seeded"
 

@@ -136,19 +136,27 @@ func TestSavePluginSettingsBatchChecked_GuardAbortsInsideTx(t *testing.T) {
 	writes := []PluginSettingWrite{{Key: "limit", Scope: "global", ValueJSON: `7`, Meta: &PluginSettingMeta{Ver: 2, Origin: PluginSettingOriginCloud}}}
 	errRefuse := context.Canceled
 	if _, err := repo.SavePluginSettingsBatchChecked(ctx, "com.example.pay", writes,
-		func(func(string) (int64, error)) error { return errRefuse }); err != errRefuse {
+		func(func(string) (int64, string, error)) error { return errRefuse }); err != errRefuse {
 		t.Fatalf("guard error = %v, want it returned unchanged", err)
 	}
 	if _, _, found, _ := repo.PluginSettingVer(ctx, "com.example.pay", "limit"); found {
 		t.Fatal("a refused guard must write nothing")
 	}
 	var seen int64 = -1
+	var seenOrigin string
 	if _, err := repo.SavePluginSettingsBatchChecked(ctx, "com.example.pay", writes,
-		func(local func(string) (int64, error)) error { var e error; seen, e = local("limit"); return e }); err != nil {
+		func(local func(string) (int64, string, error)) error {
+			var e error
+			seen, seenOrigin, e = local("limit")
+			return e
+		}); err != nil {
 		t.Fatal(err)
 	}
 	if seen != 0 {
 		t.Errorf("guard saw ver %d for an absent row, want 0", seen)
+	}
+	if seenOrigin != "" {
+		t.Errorf("guard saw origin %q for an absent row, want empty", seenOrigin)
 	}
 	if ver, _, found, _ := repo.PluginSettingVer(ctx, "com.example.pay", "limit"); !found || ver != 2 {
 		t.Errorf("after a passing guard ver=%d found=%v, want 2 true", ver, found)

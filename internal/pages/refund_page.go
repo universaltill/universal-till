@@ -37,6 +37,9 @@ type refundLineView struct {
 	UnitPrice int64
 	Sold      float64
 	Remaining float64
+	// Prefill is the quantity the box starts with: Remaining, or 0 on the
+	// other lines when the sale page sent ?line=N ("Refund this line").
+	Prefill float64
 	// OrderType (ut-docs#1181, ADR-0073): the line's own mode, so two rows
 	// of the same product at the same price but different modes/tax rates
 	// are distinguishable on the refund screen.
@@ -98,7 +101,7 @@ func refundableLines(detail data.SaleDetail, returned map[string]float64, return
 		}
 		out = append(out, refundLineView{
 			Index: i, Name: l.Name, SKU: l.SKU, UnitPrice: l.UnitPrice,
-			Sold: l.Qty, Remaining: remaining, OrderType: l.OrderType,
+			Sold: l.Qty, Remaining: remaining, Prefill: remaining, OrderType: l.OrderType,
 		})
 		// Multiple original lines sharing a key split the same remaining
 		// pool; charge this line's view against it so the page never
@@ -453,6 +456,11 @@ func refundLinesFromForm(detail data.SaleDetail, guard refundGuardState, locatio
 			// answer "how much has THIS line already given back" on a
 			// future request, instead of only the shared key pool.
 			RefundOfLineID: l.ID,
+			// ut-docs#7941: the return line keeps who did the original
+			// line, so whatever reads the staff on lines (a plugin's log, a
+			// per-staff report) can take back exactly that person's line.
+			StaffID:   l.StaffID,
+			StaffName: l.StaffName,
 		})
 		refundGross += int64(float64(l.UnitPrice) * qty)
 		// Same true-net basis as origNetWeight above, this time over just
@@ -599,6 +607,15 @@ func refundLegTime(paidAt string) string {
 	return ""
 }
 
+// refuseRefundAlreadyRecorded answers 409 already_refunded (ut-docs#7846). The
+// header tells the refund page to reload and show the committed return; the
+// header is set before the status is written.
+func refuseRefundAlreadyRecorded(w http.ResponseWriter, r *http.Request, saleID, attemptID string) {
+	w.Header().Set("X-UT-Refund-Refresh", "already_refunded")
+	common.LogAndLocalizedError(w, r, http.StatusConflict, "refund.error.already_refunded", "refund",
+		fmt.Errorf("refund attempt %s on sale %s already recorded", attemptID, saleID))
+}
+
 // refundAttemptIDFromForm is the client's per-render refund token, or "" when
 // missing, oversized or in the reversal id space (ut-docs#2415, #6601).
 //
@@ -701,11 +718,13 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			}
 		}
 		httpx.Render("ui/pages/refund.html", map[string]any{
-			"title":                httpx.T(httpx.RequestLocale(r), "page.title.refund"),
-			"theme":                d.ResolvedTheme(r),
-			"menuItems":            d.MenuSnapshot(),
-			"Sale":                 detail,
-			"Lines":                refundableLines(detail, returned, returnedByLine),
+			"title":     httpx.T(httpx.RequestLocale(r), "page.title.refund"),
+			"theme":     d.ResolvedTheme(r),
+			"menuItems": d.MenuSnapshot(),
+			"Sale":      detail,
+			"Lines":     refundLinesForQuery(r, refundableLines(detail, returned, returnedByLine)),
+			// ut-docs#7846: exact-match whitelist; any other value is ignored.
+			"Notice":               refundNoticeFromQuery(r),
 			"Methods":              methods,
 			"LegGroups":            legGroups,
 			"AuthOff":              authOff,
@@ -873,6 +892,23 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		defer unlock()
+
+		// ut-docs#7846: this exact form already became a recorded return (a
+		// bfcache Back + resubmit, a re-tap after the first committed). Checked
+		// under the sale lock, so a first submit of the same attempt has
+		// finished. Nothing else runs: no leg key, no provider, no fiscal
+		// start. Fail closed on a lookup error: nothing has moved yet.
+		if refundAttemptID != "" {
+			_, done, cerr := repo.RefundAttemptCommitted(r.Context(), detail.ID, refundAttemptID)
+			if cerr != nil {
+				common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.server", "refund", cerr)
+				return
+			}
+			if done {
+				refuseRefundAlreadyRecorded(w, r, detail.ID, refundAttemptID)
+				return
+			}
+		}
 
 		// loadRefundGuardState/EnsureStockLocation extracted (ut-docs#1217)
 		// so POST /api/refund/preview below can compute from IDENTICAL
@@ -1104,9 +1140,17 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			key := "refund.error.refunded_not_recorded"
 			if cur.State != data.LegWarned {
 				key = "refund.error.already_sent" // still recording, or a manager already handled it
+			} else if cur.Reason == data.LegReasonRestart {
+				// ut-docs#7398: boot warned a leg it could not settle: the outcome is
+				// unknown, so never say the money was refunded.
+				key = "refund.error.restart_unconfirmed"
+			}
+			logMsg := "was already sent back by the provider"
+			if key == "refund.error.restart_unconfirmed" {
+				logMsg = "has an unknown outcome after a restart"
 			}
 			common.LogAndLocalizedError(w, r, http.StatusConflict, key, "refund",
-				fmt.Errorf("refund %s was already sent back by the provider (journal %s): not asked again", legKey, cur.State))
+				fmt.Errorf("refund %s %s (journal %s): not asked again", legKey, logMsg, cur.State))
 			return
 		}
 		// ut-docs#7104 (ADR-0136 D9.8): while another refund of this sale is still
@@ -1327,6 +1371,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			Lines:                  lines,
 			Payments:               refundPayments(method, refundTotal, detail.Currency),
 			OriginalSaleID:         detail.ID,
+			RefundAttemptID:        refundAttemptID,
 			Note:                   "refund of " + detail.ReceiptNo,
 			AllowNegativeInventory: true, // returns only add stock back
 			// ut-docs#1493: mirrors completeTender's (pos_api.go) own
@@ -1400,6 +1445,17 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.refunded_not_recorded", "refund", err)
 			return
 		}
+		if errors.Is(err, data.ErrRefundAttemptCommitted) {
+			// Last line of defence (the pre-check above makes it unreachable
+			// within one till process: it runs under the per-sale lock, so
+			// only a second process on the same DB could land here). The
+			// return tx rolled back, and no money moved (a hooked method took
+			// the refundDelivered path above). This branch runs AFTER the
+			// fiscal sign, so a signature can exist for a return that rolled
+			// back.
+			refuseRefundAlreadyRecorded(w, r, detail.ID, refundAttemptID)
+			return
+		}
 		if err != nil {
 			// Same underlying call pos_api.go's completeTender wraps --
 			// classifyTenderError already maps its failure modes (insufficient
@@ -1443,6 +1499,11 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// unsigned_override block above.
 		if signRes.Outcome.isFailure() || signRes.Outcome == fiscalSignSkippedOffline {
 			declareUnsignedFiscalSale(recordCtx, repo, saleID, actorID, signRes)
+			// A cannot-sign answer is a property of the refund's own data, not a
+			// connection fault: no outage banner, no Recover prompt.
+			if signRes.Outcome != fiscalSignCannotSign {
+				noteFiscalSigningFailed(recordCtx, d)
+			}
 		}
 		// ut-docs#585 (contract v1.1.0): an approved answer that carried the
 		// §6 KassenSichV evidence gets it persisted against the refund's own
@@ -1824,3 +1885,29 @@ func refundDeclineKey(err error) string {
 // before the pre-ask recordCtx.Err() check, so a test can make the client
 // leave at exactly that instant.
 var refundBeforeFiscalSignHook func()
+
+// refundNoticeFromQuery returns the one notice the refund page may show after
+// a refused resubmit (ut-docs#7846); anything else is "" and never reflected.
+func refundNoticeFromQuery(r *http.Request) string {
+	if r.URL.Query().Get("notice") == "already_refunded" {
+		return "already_refunded"
+	}
+	return ""
+}
+
+// refundLinesForQuery narrows the starting quantities to one line when the
+// sale page's "Refund this line" button sent ?line=N: that line keeps its full
+// remaining quantity, every other line starts at 0. A missing or bad value
+// changes nothing (every line starts at its remaining quantity).
+func refundLinesForQuery(r *http.Request, lines []refundLineView) []refundLineView {
+	n, err := strconv.Atoi(r.URL.Query().Get("line"))
+	if err != nil || n < 0 || n >= len(lines) {
+		return lines
+	}
+	for i := range lines {
+		if i != n {
+			lines[i].Prefill = 0
+		}
+	}
+	return lines
+}

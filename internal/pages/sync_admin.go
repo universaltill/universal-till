@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/clock"
+	"github.com/universaltill/universal-till/internal/cloudsync"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/lantls"
@@ -217,6 +219,39 @@ func registerSyncAdmin(mux *http.ServeMux, d *common.Deps) *data.SyncAdminRepo {
 			resp.Unchanged = true
 		} else {
 			resp.Bundle = bundle
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": resp, "error": nil})
+	})
+
+	// Primary side: the cloud notice rows a satellite shows (ut-docs#7579,
+	// ADR-0193 amendment 2026-12-06). Content only, never marks or local rows.
+	// 403 to an additional till (it pulls its own; an empty 200 would wipe
+	// rows through Mirror), 409 from a till that is itself a replica.
+	mux.HandleFunc("GET /api/sync/notices", func(w http.ResponseWriter, r *http.Request) {
+		till, ok := syncTill(w, r, tills)
+		if !ok {
+			w.WriteHeader(http.StatusUnauthorized)
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": nil, "error": "unauthorized"})
+			return
+		}
+		if primary, _, _ := d.Settings.Get(r.Context(), "sync.primary_url"); strings.TrimSpace(primary) != "" {
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": nil, "error": "not_main"})
+			return
+		}
+		if till.Role != data.TillRoleSatellite {
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": nil, "error": "not_satellite"})
+			return
+		}
+		resp, err := cloudsync.NoticeRelaySet(r.Context(), d.Db, clock.Now())
+		if err != nil {
+			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "sync.error.server", "sync_admin", err)
+			return
+		}
+		if r.URL.Query().Get("have") == resp.Version {
+			resp.Unchanged, resp.Items = true, nil
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": resp, "error": nil})
@@ -499,6 +534,9 @@ func syncPullTick(ctx context.Context, d *common.Deps, client *http.Client, refr
 	if bearer == "" {
 		return
 	}
+	// ut-docs#7579: every exit, an unreachable main included, still deletes
+	// the satellite's expired relayed rows locally (no-op unless it relays).
+	defer func() { cloudsync.PurgeRelayed(ctx, d.Db, clock.Now()) }()
 	url := strings.TrimSuffix(primary, "/") + "/api/sync/admin?have=" + get("sync.pull_version")
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -622,6 +660,11 @@ func syncPullTick(ctx context.Context, d *common.Deps, client *http.Client, refr
 	// subsequent admin pull, once installed locally) and before the stock
 	// section (whose push-queue gate may legitimately end the tick).
 	syncPullPlugins(ctx, d, client, primary, bearer)
+
+	// ut-docs#7579: a satellite shows the main till's cloud notice rows.
+	// After rememberOwnTillRole (a role change applies this tick) and before
+	// the stock gate below, which may end the tick.
+	syncPullNotices(ctx, d, client, primary, bearer)
 
 	// D3b — stock levels follow the primary (it has every till's sale
 	// journal, so its aggregate is the shop truth). Runs AFTER the admin
@@ -854,6 +897,19 @@ const (
 	brokenRefetchMaxAttempts  = 5
 	brokenRefetchBackoffTicks = 10
 )
+
+// restoreHeldNewerFn is the hold lookup behind skipHeldNewerRefetch — a seam
+// so tests can hold a plugin without a restore (ut-docs#7612).
+var restoreHeldNewerFn = plugins.RestoreHeldNewer
+
+// skipHeldNewerRefetch reports whether a broken plugin must NOT be re-fetched
+// this tick: it is held as 'newer' after a restore (its database is newer than
+// its code) and the marketplace offers the version already installed, so the
+// download could never clear the hold (ut-docs#7612). A newer offered version
+// is the only thing that releases it, and re-fetches as before.
+func skipHeldNewerRefetch(pluginID, installedVersion, offeredVersion string) bool {
+	return restoreHeldNewerFn(pluginID) && !plugins.VersionNewer(offeredVersion, installedVersion)
+}
 
 // pluginSyncInstall is convergePluginSet's marketplace install call — a
 // package-level seam so tests can drive the follow path without the network
@@ -1281,6 +1337,15 @@ func convergePluginSet(ctx context.Context, d *common.Deps, rows []data.PluginSy
 			// brokenRefetchMaxAttempts consecutive attempts without an
 			// observed heal the loop degrades to one attempt every
 			// brokenRefetchBackoffTicks ticks instead of every tick.
+			if skipHeldNewerRefetch(row.PluginID, version, row.Version) {
+				// ut-docs#7612: held as 'newer' after a restore and the same
+				// version is offered: a download cannot clear it. Not a
+				// retry attempt (the backoff counter is untouched), logged once.
+				warnPluginSyncOnce(pluginSyncBrokenKeyPrefix+row.ListingID, "plugin sync: %s (%s@%s) is held after a restore — its data is newer than this version; waiting for a newer version instead of re-fetching",
+					row.PluginName, row.ListingID, row.Version)
+				converged = false
+				continue
+			}
 			if !shouldRefetchBroken(d, row.ListingID, row.Version) {
 				converged = false // still broken — just not retrying this tick
 				continue

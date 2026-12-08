@@ -143,6 +143,42 @@ class MainActivity : SelfUpdateActivity() {
     // Reset by [releaseKioskLock], which ends the intent entirely.
     private var pinConfirmed = false
 
+    // ut-docs#8000: pure pin decisions (ready gate, ask once per kiosk
+    // entry, hand-off once, escape geometry) live in KioskPinLogic so they
+    // are JVM-testable.
+    private val pinLogic = KioskPinLogic()
+    private val escapeHandler = Handler(Looper.getMainLooper())
+    private val escapeRunnable = Runnable {
+        KioskPinLogic.escapeUrl(allowedHost)?.let {
+            Log.i(TAG, "kiosk escape hold -> /login?next=kiosk")
+            window.decorView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            webView.loadUrl(it)
+            escapeFired = true
+        }
+    }
+
+    // Set when the escape hold fires; the rest of that gesture is cancelled
+    // for the views below, so lifting the finger is not also a tap (e.g. on
+    // the red banner, which would re-ask for the pin — review L1).
+    private var escapeFired = false
+
+    /** Records a pin confirmation; shows the how-to-leave toast once per kiosk entry (not for Device Owner). */
+    private fun markPinConfirmed() {
+        val first = !pinConfirmed
+        pinConfirmed = true
+        if (first && pinLogic.onPinConfirmed() && !isDeviceOwner()) {
+            Toast.makeText(this, R.string.kiosk_pin_handoff, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun isDeviceOwner(): Boolean = try {
+        (getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager)?.isDeviceOwnerApp(packageName) == true
+    } catch (e: Exception) {
+        false
+    }
+
+    private fun kioskPinReady(): Boolean = runCatching { Mobile.kioskPinReady() }.getOrDefault(false)
+
     // ut-docs#1254 (review should-fix 3): the loopback host:port
     // WebViewClient.shouldOverrideUrlLoading below allows navigation
     // within. Set once TillService reports its real address — before that,
@@ -1134,7 +1170,46 @@ class MainActivity : SelfUpdateActivity() {
                 evaluateKeepAwake()
             }
         }
+        trackEscapeHold(ev)
+        if (escapeFired) {
+            val end = ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL
+            if (end) {
+                escapeFired = false
+                val cancel = MotionEvent.obtain(ev)
+                cancel.action = MotionEvent.ACTION_CANCEL
+                super.dispatchTouchEvent(cancel)
+                cancel.recycle()
+            }
+            return true
+        }
         return super.dispatchTouchEvent(ev)
+    }
+
+    /**
+     * ut-docs#8000: native staff escape. A 3 s hold in the physical top-right
+     * corner opens the PIN-gated /login?next=kiosk, even when the WebView
+     * shows a broken page. Never consumes the event.
+     */
+    private fun trackEscapeHold(ev: MotionEvent) {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val cornerPx = (KioskPinLogic.ESCAPE_CORNER_DP * resources.displayMetrics.density).toInt()
+                if (pinLogic.escapeArmed(kioskPinned) &&
+                    KioskPinLogic.inEscapeCorner(ev.x, ev.y, window.decorView.width, cornerPx)
+                ) {
+                    escapeHandler.removeCallbacks(escapeRunnable)
+                    escapeHandler.postDelayed(escapeRunnable, KioskPinLogic.ESCAPE_HOLD_MS)
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val cornerPx = (KioskPinLogic.ESCAPE_CORNER_DP * resources.displayMetrics.density).toInt()
+                if (!KioskPinLogic.inEscapeCorner(ev.x, ev.y, window.decorView.width, cornerPx)) {
+                    escapeHandler.removeCallbacks(escapeRunnable)
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN ->
+                escapeHandler.removeCallbacks(escapeRunnable)
+        }
     }
 
     override fun onUserInteraction() {
@@ -1331,9 +1406,20 @@ class MainActivity : SelfUpdateActivity() {
      * Idempotent when already locked, so re-asserting it (onResume, page
      * navigation) is safe.
      */
-    private fun engageKioskLock() {
+    private fun engageKioskLock(reassert: Boolean = false) {
         // ut-docs#7093 / ADR-0235 D7: no screen pinning / lock task on the on-reader app (it could trap the handoff).
         if (!ReaderPolicy.allowsKioskLock()) return
+        if (reassert) {
+            // ut-docs#8000: a confirmed pin re-asserted on resume: only the
+            // idempotent call, never a reset of [pinConfirmed].
+            try {
+                startLockTask()
+            } catch (e: Exception) {
+                // same deliberately-broad posture as below
+            }
+            schedulePinCheck(PIN_RECHECK_INTERVAL_MS)
+            return
+        }
         kioskPinned = true
         // ut-docs#3466 (ADR-0142 D5): the check-in reports this as
         // kiosk_pinned.
@@ -1388,6 +1474,7 @@ class MainActivity : SelfUpdateActivity() {
 
     /** Releases Lock Task / screen-pinning. Same never-crash posture as [engageKioskLock]. */
     override fun releaseKioskLock() {
+        pinLogic.onRelease() // ut-docs#8000: a release ends the kiosk entry
         kioskPinned = false
         Mobile.setKioskPinned(false) // ut-docs#3466, see engageKioskLock
         pinConfirmed = false
@@ -1532,7 +1619,7 @@ class MainActivity : SelfUpdateActivity() {
             if (!pinConfirmed || warningUp) {
                 Log.i(TAG, "self-order kiosk lock confirmed engaged (lockTaskModeState=$state)")
             }
-            pinConfirmed = true
+            markPinConfirmed()
             hidePinWarning()
         }
     }
@@ -1548,7 +1635,7 @@ class MainActivity : SelfUpdateActivity() {
      */
     private fun showPinWarning() {
         if (pinWarning.visibility == View.VISIBLE) return
-        pinWarning.text = getString(R.string.kiosk_pin_not_engaged)
+        pinWarning.text = getString(R.string.kiosk_pin_not_engaged) + "\n" + getString(R.string.kiosk_pin_banner_action)
         pinWarning.visibility = View.VISIBLE
     }
 
@@ -1634,7 +1721,7 @@ class MainActivity : SelfUpdateActivity() {
                 if (!pinConfirmed || pinWarning.visibility == View.VISIBLE) {
                     Log.i(TAG, "self-order kiosk lock engaged (focus regained, lockTaskModeState=$state)")
                 }
-                pinConfirmed = true
+                markPinConfirmed()
                 // Deliberately does NOT cancel the pending check any more.
                 // The pin can still be lost later (the back+overview unpin
                 // gesture), and [verifyPinEngaged]'s repeating read is what
@@ -1702,6 +1789,11 @@ class MainActivity : SelfUpdateActivity() {
         webView = findViewById(R.id.webview)
         statusView = findViewById(R.id.status)
         pinWarning = findViewById(R.id.pin_warning)
+        // ut-docs#8000: tapping the red banner asks Android to pin again (one
+        // explicit request per tap).
+        pinWarning.setOnClickListener {
+            if (pinLogic.onBannerTap(kioskPinReady(), kioskPinned)) engageKioskLock()
+        }
         errorBar = findViewById(R.id.error_bar)
         // ut-docs#1457: the bar's own tap target. Deliberately does NOT
         // hideErrorBar() here (independent review caught the original
@@ -1879,32 +1971,41 @@ class MainActivity : SelfUpdateActivity() {
                     //    from a bricked till.
                     url?.let {
                         val path = Uri.parse(it).path ?: ""
-                        val managerFacing = path == "/login" || path == "/settings" || path.startsWith("/settings/")
-                        // Exact-or-subtree, the same shape as managerFacing
-                        // above and as the server's own auth exemption
-                        // (internal/auth/middleware.go): a bare
-                        // startsWith("/self-order") would also pin a future
-                        // "/self-orders"-style route that has nothing to do
-                        // with the customer-facing kiosk.
-                        val selfOrder = path == "/self-order" || path.startsWith("/self-order/")
+                        // ut-docs#8000: classification and the engage/release
+                        // decision live in KioskPinLogic. Exact-or-subtree
+                        // paths, the same shape as the server's own auth
+                        // exemption (internal/auth/middleware.go). The Go
+                        // readiness gate is read only for self-order pages.
+                        val page = KioskPinLogic.classify(path)
+                        val ready = page == KioskPinLogic.Page.SELF_ORDER && kioskPinReady()
                         // ut-docs#3466 (ADR-0142 D3): a remote kiosk_unlock's
                         // release window keeps /self-order* unpinned until
                         // it closes — see [remoteUnlockWindowUntil].
-                        when {
-                            managerFacing -> { /* lock state unchanged; exitLockdown() owns it */ }
-                            selfOrder && remoteUnlockWindowOpen() -> {
-                                Log.i(TAG, "self-order page left unpinned: remote unlock release window open")
-                                applyImmersiveMode()
-                            }
-                            selfOrder -> {
+                        when (pinLogic.onPageFinished(page, ready, remoteUnlockWindowOpen())) {
+                            KioskPinLogic.Action.ENGAGE -> {
                                 remoteUnlockWindowUntil = 0L
                                 engageKioskLock()
                                 applyImmersiveMode()
                             }
-                            else -> {
-                                remoteUnlockWindowUntil = 0L
+                            KioskPinLogic.Action.RELEASE -> {
+                                if (page == KioskPinLogic.Page.SELF_ORDER) {
+                                    Log.i(TAG, "self-order page left unpinned: no manager PIN or setup unfinished")
+                                } else {
+                                    remoteUnlockWindowUntil = 0L
+                                }
                                 releaseKioskLock()
                                 applyImmersiveMode()
+                            }
+                            KioskPinLogic.Action.NONE -> when (page) {
+                                KioskPinLogic.Page.MANAGER -> { /* lock state unchanged; exitLockdown() owns it */ }
+                                else -> {
+                                    if (remoteUnlockWindowOpen()) {
+                                        Log.i(TAG, "self-order page left unpinned: remote unlock release window open")
+                                    } else {
+                                        remoteUnlockWindowUntil = 0L
+                                    }
+                                    applyImmersiveMode()
+                                }
                             }
                         }
                     }
@@ -2184,6 +2285,7 @@ class MainActivity : SelfUpdateActivity() {
         activityResumed = false
         stopKeepAwake()
         cancelPendingPinCheck()
+        escapeHandler.removeCallbacks(escapeRunnable)
         // ut-docs#3466 (ADR-0142 D3): a backgrounded Activity cannot answer
         // a remote unlock; Go reports no_shell until onResume registers the
         // bridge again.
@@ -2232,10 +2334,13 @@ class MainActivity : SelfUpdateActivity() {
         // SetAnonymousRootRedirect), and onPageFinished pins on that
         // landing. Both calls are idempotent when already applied.
         applyImmersiveMode()
-        if (kioskPinned) {
-            engageKioskLock()
-        } else {
-            releaseKioskLock()
+        // ut-docs#8000: re-assert only a CONFIRMED pin (no dialog); an
+        // unanswered or declined request is never re-prompted, the banner
+        // (tap to retry) covers it.
+        when (pinLogic.onResume(kioskPinned, pinConfirmed)) {
+            KioskPinLogic.ResumeAction.REASSERT -> engageKioskLock(reassert = true)
+            KioskPinLogic.ResumeAction.WATCH -> schedulePinCheck(PIN_VERIFY_DELAY_MS)
+            KioskPinLogic.ResumeAction.RELEASE -> releaseKioskLock()
         }
         // Sideload only: resumes the update watch, permission-screen return and
         // installer-closed reporting. A no-op in the play flavor.

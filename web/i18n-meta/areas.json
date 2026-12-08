@@ -24,6 +24,7 @@
         "age_check",
         "pfand",
         "open_orders",
+        "customers",
         "tile_sheet",
         "card_reader",
         "tap",
@@ -34,7 +35,8 @@
         "filter",
         "ai",
         "notices",
-        "notifications"
+        "notifications",
+        "gallery"
       ]
     },
     "catalog": {
@@ -88,7 +90,8 @@
         "permissions",
         "auth",
         "elevation",
-        "shifts"
+        "shifts",
+        "staffroster"
       ]
     },
     "settings": {
@@ -97,6 +100,7 @@
         "about",
         "settings",
         "layout",
+        "template",
         "admin",
         "nav",
         "menu",

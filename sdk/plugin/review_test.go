@@ -226,3 +226,21 @@ func TestDeviceCallFake(t *testing.T) {
 		t.Fatalf("denied: %v", err)
 	}
 }
+
+// fiscal_credential_get (cloud-account credential seam, ADR-0226).
+func TestFiscalCredentialGetFake(t *testing.T) {
+	h := NewFakeHost()
+	UseFakeHost(t, h)
+	if _, err := FiscalCredentialGet(); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("nothing stored: %v", err)
+	}
+	h.FiscalCredential = json.RawMessage(`{"kind":"cloud_account","access_token":"test-token-placeholder"}`)
+	out, err := FiscalCredentialGet()
+	if err != nil || string(out) != `{"kind":"cloud_account","access_token":"test-token-placeholder"}` {
+		t.Fatalf("out %s err %v", out, err)
+	}
+	h.Deny["fiscal_credential_get"] = true
+	if _, err := FiscalCredentialGet(); !errors.Is(err, ErrDenied) {
+		t.Fatalf("denied: %v", err)
+	}
+}

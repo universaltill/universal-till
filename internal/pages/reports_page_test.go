@@ -226,12 +226,13 @@ func TestReportsPage_RefundsAndNetKPIs(t *testing.T) {
 	t.Setenv("UT_AUTH", "off")
 	mux, dp := newReportsPageTestDeps(t)
 	ctx := t.Context()
-	// A £3.60 sale and a £1.00 completed return within the default 14-day
-	// window: Refunds must show the return total, Net = Revenue - Refunds.
+	// A £3.60 sale (tax £0.60) and a £1.00 completed return (tax £0.17)
+	// within the default 14-day window: Refunds must show the return total,
+	// Net = Revenue - Refunds - (sale tax - refund tax), ut-docs#7774.
 	if _, err := dp.Db.ExecContext(ctx, `INSERT INTO sales(id,receipt_no,status,sale_type,currency,subtotal,discount_total,tax_total,total,created_at) VALUES('s1','R001','completed','sale','GBP',300,0,60,360,datetime('now'))`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := dp.Db.ExecContext(ctx, `INSERT INTO sales(id,receipt_no,status,sale_type,currency,subtotal,discount_total,tax_total,total,created_at) VALUES('r1','R002','completed','return','GBP',0,0,0,100,datetime('now'))`); err != nil {
+	if _, err := dp.Db.ExecContext(ctx, `INSERT INTO sales(id,receipt_no,status,sale_type,currency,subtotal,discount_total,tax_total,total,created_at) VALUES('r1','R002','completed','return','GBP',0,0,17,100,datetime('now'))`); err != nil {
 		t.Fatal(err)
 	}
 
@@ -246,9 +247,9 @@ func TestReportsPage_RefundsAndNetKPIs(t *testing.T) {
 	if !strings.Contains(body, "£1.00") {
 		t.Fatalf("expected the £1.00 refund total, got: %s", body)
 	}
-	// Net = 360 - 100 = 260 minor units = £2.60.
-	if !strings.Contains(body, "£2.60") {
-		t.Fatalf("expected net £2.60 (360 - 100), got: %s", body)
+	// Net = 360 - 100 - (60 - 17) = 217 minor units = £2.17.
+	if !strings.Contains(body, netTile("£2.17")) {
+		t.Fatalf("expected net £2.17 (360 - 100 - (60 - 17)), got: %s", body)
 	}
 }
 
@@ -296,7 +297,7 @@ func TestReportsPage_NetGoesNegativeWhenRefundsExceedSales(t *testing.T) {
 	// before the window started): Net must go negative rather than the
 	// handler crashing or the template garbling it, and the KPI must carry
 	// the same "stock-low" negative-value treatment as the YoY tile.
-	if _, err := dp.Db.ExecContext(ctx, `INSERT INTO sales(id,receipt_no,status,sale_type,currency,subtotal,discount_total,tax_total,total,created_at) VALUES('r1','R001','completed','return','GBP',0,0,0,100,datetime('now'))`); err != nil {
+	if _, err := dp.Db.ExecContext(ctx, `INSERT INTO sales(id,receipt_no,status,sale_type,currency,subtotal,discount_total,tax_total,total,created_at) VALUES('r1','R001','completed','return','GBP',0,0,17,100,datetime('now'))`); err != nil {
 		t.Fatal(err)
 	}
 
@@ -305,10 +306,11 @@ func TestReportsPage_NetGoesNegativeWhenRefundsExceedSales(t *testing.T) {
 		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
 	body := rec.Body.String()
-	if !strings.Contains(body, "-£1.00") {
-		t.Fatalf("expected the negative net -£1.00, got: %s", body)
+	// ex-tax: 0 - 100 - (0 - 17) = -83 (AC12, ut-docs#7774).
+	if !strings.Contains(body, "-£0.83") {
+		t.Fatalf("expected the negative net -£0.83, got: %s", body)
 	}
-	if !strings.Contains(body, `kpi-value stock-low">-£1.00`) {
+	if !strings.Contains(body, `kpi-value stock-low">-£0.83`) {
 		t.Fatalf("expected the negative net KPI to carry the stock-low treatment, got: %s", body)
 	}
 }
@@ -2475,5 +2477,104 @@ func TestReportsPage_LateNoteZeroGrossSale6691(t *testing.T) {
 	row := body[i : i+strings.Index(body[i:], "</tr>")]
 	if !strings.Contains(row, "0.00") {
 		t.Fatalf("a sale with zero gross shows 0.00: %s", row)
+	}
+}
+
+// netTile is the exact Net KPI markup for a rendered amount (ut-docs#7774).
+func netTile(amount string) string {
+	return `kpi-label">Net</div><div class="kpi-value ">` + amount + `</div>`
+}
+
+func reportsInsertSale(t *testing.T, dp *common.Deps, id, typ string, subtotal, discount, tax, total int64) {
+	t.Helper()
+	if _, err := dp.Db.ExecContext(t.Context(), `INSERT INTO sales(id,receipt_no,status,sale_type,currency,subtotal,discount_total,tax_total,total,created_at) VALUES(?,?,'completed',?,'GBP',?,?,?,?,datetime('now'))`,
+		id, "R-"+id, typ, subtotal, discount, tax, total); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// ut-docs#7774 AC1: Net excludes tax; Revenue and Tax tiles unchanged.
+func TestReportsPage_NetKPIExcludesTax_7774(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	mux, dp := newReportsPageTestDeps(t)
+	reportsInsertSale(t, dp, "s1", "sale", 16246, 0, 3254, 19500)
+	body := getReportsPage(t, mux, "").Body.String()
+	if !strings.Contains(body, netTile("£162.46")) {
+		t.Fatalf("Net tile should be £162.46: %s", body)
+	}
+	for _, want := range []string{"£195.00", "£32.54"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+}
+
+// AC5: refund tax is deducted too; Refunds tile unchanged.
+func TestReportsPage_NetKPIRefundTaxDeducted_7774(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	mux, dp := newReportsPageTestDeps(t)
+	reportsInsertSale(t, dp, "s1", "sale", 10000, 0, 2000, 12000)
+	reportsInsertSale(t, dp, "r1", "return", 0, 0, 200, 1200)
+	body := getReportsPage(t, mux, "").Body.String()
+	// 12000 - 1200 - (2000 - 200) = 9000
+	if !strings.Contains(body, netTile("£90.00")) {
+		t.Fatalf("Net tile should be £90.00: %s", body)
+	}
+	if !strings.Contains(body, `kpi-label">Refunds</div><div class="kpi-value">£12.00`) {
+		t.Fatalf("Refunds tile should stay £12.00")
+	}
+}
+
+// AC6: a tax-exclusive sale row (subtotal 10000 + 2000 tax = 12000).
+func TestReportsPage_NetKPITaxExclusiveSale_7774(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	mux, dp := newReportsPageTestDeps(t)
+	reportsInsertSale(t, dp, "s1", "sale", 10000, 0, 2000, 12000)
+	body := getReportsPage(t, mux, "").Body.String()
+	if !strings.Contains(body, netTile("£100.00")) {
+		t.Fatalf("Net tile should be £100.00: %s", body)
+	}
+}
+
+// AC7: the discount is already out of sales.total; not subtracted again.
+func TestReportsPage_NetKPIDiscountNotDoubleCounted_7774(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	mux, dp := newReportsPageTestDeps(t)
+	reportsInsertSale(t, dp, "s1", "sale", 5500, 500, 833, 5000)
+	if _, err := dp.Db.ExecContext(t.Context(), `INSERT INTO sale_discounts(id,sale_id,line_id,type,value,amount,reason) VALUES('d1','s1',NULL,'fixed',500,500,'sale_discount')`); err != nil {
+		t.Fatal(err)
+	}
+	body := getReportsPage(t, mux, "").Body.String()
+	if !strings.Contains(body, netTile("£41.67")) {
+		t.Fatalf("Net tile should be £41.67: %s", body)
+	}
+	if !strings.Contains(body, `kpi-label">Discounts</div><div class="kpi-value">£5.00`) {
+		t.Fatalf("Discounts tile should stay £5.00")
+	}
+}
+
+// AC2/AC9: an archived (pre-#7774) day row shows net - tax_net.
+func TestReportsPage_EODRowNetExcludesTax_7774(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	mux, dp := newReportsPageTestDeps(t)
+	if _, err := dp.Db.ExecContext(t.Context(), `INSERT INTO report_archive(id,kind,period,content_json) VALUES('r1','eod','2026-01-01','{"day":"2026-01-01","sales_count":3,"gross":19500,"refund_total":0,"net":19500,"tax_net":3254}')`); err != nil {
+		t.Fatal(err)
+	}
+	body := getReportsTab(t, mux, "eod", "").Body.String()
+	if !strings.Contains(body, "£162.46") || strings.Contains(body, "£195.00") {
+		t.Fatalf("EOD row should show £162.46 and not £195.00: %s", body)
+	}
+}
+
+// AC11: a range row follows the same rule.
+func TestReportsPage_EODRangeRowNetExcludesTax_7774(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	mux, dp := newReportsPageTestDeps(t)
+	if _, err := dp.Db.ExecContext(t.Context(), `INSERT INTO report_archive(id,kind,period,content_json) VALUES('r1','eod','2026-01-01_2026-01-03','{"from":"2026-01-01","to":"2026-01-03","sales_count":5,"gross":12000,"refund_total":1200,"net":10800,"tax_net":1800}')`); err != nil {
+		t.Fatal(err)
+	}
+	body := getReportsTab(t, mux, "eod", "").Body.String()
+	if !strings.Contains(body, "£90.00") || strings.Contains(body, "£108.00") {
+		t.Fatalf("range row should show £90.00 and not £108.00: %s", body)
 	}
 }

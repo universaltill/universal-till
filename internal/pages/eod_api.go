@@ -106,7 +106,7 @@ var eodDateRe = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 // validateEODAnnotation guards POST /api/reports/eod/run's optional
 // annotation field (ut-docs#1012, independent review finding): the raw
 // value reaches print.Render's ESC/POS output verbatim (buildEODDoc's
-// "Anmerkung: " footer line), and escpos.go's line-encoding does not
+// annotation footer line), and escpos.go's line-encoding does not
 // strip control bytes — an annotation containing one would be emitted as
 // a literal printer command, not text. Same bound/character-class
 // convention as internal/pos's validateVoucherID: a generous but bounded
@@ -245,23 +245,20 @@ func fmtRateBP(bp int) string {
 // eodPeriodMeta renders the report's period header line: "END OF DAY <day>"
 // (in the shop's locale, ut-docs#4397) for a legacy calendar-day report
 // (rep.Day set), or a close-to-close
-// "Zeitraum" line matching the reference document's own worked example
-// (ADR-0066 Decision 6, ut-docs#1141) when rep.Day is empty (the "eod"
-// kind's new path). The Zeitraum line is fixed vocabulary, not routed
-// through T() — same
-// convention as "Erstellt von"/"Anmerkung" below (a jurisdiction/
-// fiscal-format label an auditor reads regardless of the till's
-// operator-UI locale). rep.From is empty only on the till's first-ever
-// close (ADR-0066 Decision 3, unbounded lower bound) — "bis" (German
-// "until") rather than a bare leading " - " for that open-ended case.
+// "Period <from> - <to>" line (ADR-0066 Decision 6, ut-docs#1141) when
+// rep.Day is empty (the "eod" kind's new path). The label is a locale key
+// (ut-docs#7775), so German shops get "Zeitraum" back through Weblate.
+// rep.From is empty only on the till's first-ever close (ADR-0066 Decision
+// 3, unbounded lower bound) — "Period to <to>" rather than a bare leading
+// " - " for that open-ended case.
 func eodPeriodMeta(rep data.EODReport, locale string) string {
 	if rep.Day != "" {
 		return fmt.Sprintf(httpx.T(locale, "reports.zpaper.end_of_day"), rep.Day)
 	}
 	if rep.From == "" {
-		return "Zeitraum bis " + rep.To
+		return fmt.Sprintf(httpx.T(locale, "reports.zpaper.period_to"), rep.To)
 	}
-	return "Zeitraum " + rep.From + " - " + rep.To
+	return fmt.Sprintf(httpx.T(locale, "reports.zpaper.period"), rep.From, rep.To)
 }
 
 // footerRow right-aligns amount against label within print.Width columns,
@@ -316,9 +313,9 @@ func buildEODDoc(rep data.EODReport, storeName, charset string, articleMode stri
 	//
 	// Every label follows the store locale too (ut-docs#4330 and #4397, the
 	// sale receipt's ut-docs#4199 convention); the en values are the
-	// literals they replaced, so an en Z-report is unchanged. Only the
-	// fixed fiscal vocabulary stays as it is: Zeitraum, GUTSCHEINE,
-	// STORNOS, Erstellt von, Anmerkung and the ÖKC slip names.
+	// literals they replaced. The period line, vouchers and voids headings,
+	// generated-by and annotation are keys too (ut-docs#7775, ADR-0066
+	// Decision 6); only the ÖKC slip names stay as they are.
 	printLocale := httpx.DefaultLocale()
 	T := func(key string) string { return httpx.T(printLocale, key) }
 	money := func(minor int64) string { return httpx.FormatMoneyPrint(minor, printLocale, charset) }
@@ -341,7 +338,7 @@ func buildEODDoc(rep data.EODReport, storeName, charset string, articleMode stri
 		{Label: fmt.Sprintf(T("reports.zpaper.sales"), rep.SalesCount), Amount: money(rep.Gross)},
 		{Label: fmt.Sprintf(T("reports.zpaper.refunds"), rep.RefundCount), Amount: "-" + money(rep.RefundTotal)},
 		{Label: T("reports.zpaper.tax_net"), Amount: money(rep.TaxNet)},
-		{Label: T("reports.zpaper.net"), Amount: money(rep.Net), Strong: true},
+		{Label: T("reports.zpaper.net"), Amount: money(rep.DisplayNet().Minor()), Strong: true},
 	}
 	for _, m := range rep.Methods {
 		doc.Payments = append(doc.Payments, print.KV{Label: method(m.Method), Amount: money(m.In - m.Out)})
@@ -581,12 +578,11 @@ func buildEODDoc(rep data.EODReport, storeName, charset string, articleMode stri
 	// issue is a 0% liability (inside the day's overall total, outside
 	// Artikelumsatz and every per-rate VAT band), a redemption is a payment
 	// method. Same footer-line precedent as BY DEPARTMENT / BY TILL above;
-	// "GUTSCHEINE" matches the Germany-pilot Z-report vocabulary the card
-	// specifies, and stays German in every locale; its lines follow the
-	// shop's locale (ut-docs#4397). Omitted entirely on a day with no
+	// The heading and its lines follow the shop's locale (ut-docs#4397,
+	// #7775). Omitted entirely on a day with no
 	// voucher activity.
 	if rep.VouchersIssuedCount > 0 || rep.VouchersRedeemedCount > 0 || rep.VouchersImportedCount > 0 || rep.VouchersAdjustedCount > 0 {
-		doc.Footer = append(doc.Footer, "", "GUTSCHEINE")
+		doc.Footer = append(doc.Footer, "", T("reports.zpaper.vouchers_title"))
 		doc.Footer = append(doc.Footer, eodRow(fmt.Sprintf(T("reports.zpaper.vouchers_issued"), rep.VouchersIssuedCount), money(rep.VouchersIssued)))
 		doc.Footer = append(doc.Footer, eodRow(fmt.Sprintf(T("reports.zpaper.vouchers_redeemed"), rep.VouchersRedeemedCount), money(rep.VouchersRedeemed)))
 		// Imported (ut-docs#1834): a separate line, own condition — most
@@ -611,9 +607,8 @@ func buildEODDoc(rep data.EODReport, storeName, charset string, articleMode stri
 	// Cancellations (ut-docs#1012): a completed sale later VOIDED — e.g.
 	// a same-day correction — reported as its own STORNOS section,
 	// separate from Refunds (a formal return processed afterward).
-	// "STORNOS" is the reference day-close's own term for exactly this
-	// concept (a cancelled/reversed receipt), same fixed-vocabulary
-	// convention as GUTSCHEINE above; it is NOT a pre-tender abandoned-
+	// The heading is the locale's word for a cancelled/reversed receipt
+	// (ut-docs#7775); it is NOT a pre-tender abandoned-
 	// basket count — a basket cleared with New sale before tender is the
 	// separate cleared-baskets section below (cleared_baskets,
 	// ut-docs#1122), never a voided sale. A voided sale is already excluded from
@@ -623,7 +618,7 @@ func buildEODDoc(rep data.EODReport, storeName, charset string, articleMode stri
 	// none, same convention as GUTSCHEINE/TIPS: a permanent "-£0.00"
 	// line on every report would be worse than no line at all.
 	if rep.CancelCount > 0 {
-		doc.Footer = append(doc.Footer, "", "STORNOS ("+T("reports.zpaper.stornos_note")+")")
+		doc.Footer = append(doc.Footer, "", fmt.Sprintf(T("reports.zpaper.voids_title"), T("reports.zpaper.stornos_note")))
 		doc.Footer = append(doc.Footer, eodRow(fmt.Sprintf(T("reports.zpaper.voided"), rep.CancelCount), money(rep.CancelTotal)))
 	}
 	// Cleared baskets (ut-docs#1122): live baskets with lines cleared with
@@ -704,19 +699,16 @@ func buildEODDoc(rep data.EODReport, storeName, charset string, articleMode stri
 		doc.Footer = append(doc.Footer, "", fmt.Sprintf(T("reports.zpaper.receipts_range"), rep.FirstReceipt, rep.LastReceipt))
 	}
 	// Who generated the close, plus an optional annotation (ut-docs#1012),
-	// matching the reference Z-Bon's own "Anmerkung / Erstellt von" —
-	// fixed vocabulary on the printed document, same convention as
-	// "GUTSCHEINE" above: this is a jurisdiction/fiscal-format label, not
-	// UI copy, so it is not routed through T() (an auditor reads the
-	// printed report regardless of the till's operator-UI locale).
+	// matching the reference Z-Bon's own note / generated-by lines; both
+	// labels are locale keys (ut-docs#7775).
 	// GeneratedBy is always set (generateEOD resolves it, falling back to
 	// the raw actor id, e.g. "system" for the unattended scheduler tick);
 	// Annotation is optional and omitted entirely when blank.
 	if rep.GeneratedBy != "" {
-		doc.Footer = append(doc.Footer, "", "Erstellt von: "+rep.GeneratedBy)
+		doc.Footer = append(doc.Footer, "", fmt.Sprintf(T("reports.zpaper.generated_by"), rep.GeneratedBy))
 	}
 	if rep.Annotation != "" {
-		doc.Footer = append(doc.Footer, "Anmerkung: "+rep.Annotation)
+		doc.Footer = append(doc.Footer, fmt.Sprintf(T("reports.zpaper.annotation"), rep.Annotation))
 	}
 	return doc
 }
@@ -1261,7 +1253,7 @@ func registerEODAPI(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		fmt.Fprintf(w, `<span>✓ %s — %s %s</span>`, httpx.T(locale, "reports.eod.done"),
-			httpx.T(locale, "reports.eod.net"), httpx.FormatMoneyDisplay(rep.Net, locale))
+			httpx.T(locale, "reports.eod.net"), httpx.FormatMoneyDisplay(rep.DisplayNet().Minor(), locale))
 	})
 
 	// Reprint an archived report.

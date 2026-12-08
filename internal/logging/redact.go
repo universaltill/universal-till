@@ -66,11 +66,43 @@ var (
 	//   - "[?&]code": an OAuth authorization code in a query string
 	//     (?code=/&code=) — bare "code" elsewhere (status/exit/error code,
 	//     country_code, currency_code) is not a secret.
+	//   - "cookie": prefix- and suffix-tolerant ("cookies", "cookie_value",
+	//     "session_cookie"); a bare count ("cookie_count=3", "cookies=3") is
+	//     kept by redactSecretKV via cookieCountKeyRe (ut-docs#7533). A
+	//     Cookie/Set-Cookie header line is redacted whole by cookieHeaderRe
+	//     before this runs.
 	//   - the enumerated *_code keys: one-time/pairing/device/... codes.
-	secretKVRe = regexp.MustCompile(`(?i)((?:"|')?(?:[A-Za-z0-9_.-]*(?:token|secret|password|passwd|api[_-]?key|authorization|cookie|credential|private[_-]?key)[A-Za-z0-9_.-]*|(?:\bpin|[A-Za-z0-9.-]*[_-]pin)(?:[_-][A-Za-z0-9_.-]*)?|\bpwd|\b(?:otp|totp|hotp)(?:[_-][A-Za-z0-9_.-]*)?|\b(?:ut[_-])?session(?:[_-]?id)?|[?&]code|\b(?:auth|authorization|pairing|redeem|device|user|verification|recovery|reset)_code\b)(?:"|')?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;&"'}\]]+)`)
+	secretKVRe = regexp.MustCompile(`(?i)((?:"|')?(?:[A-Za-z0-9_.-]*(?:token|secret|password|passwd|passphrase|api[_-]?key|authorization|credential|private[_-]?key)[A-Za-z0-9_.-]*|[A-Za-z0-9_.-]*cookie[A-Za-z0-9_.-]*|(?:\bpin|[A-Za-z0-9.-]*[_-]pin)(?:[_-][A-Za-z0-9_.-]*)?|\bpwd|\b(?:otp|totp|hotp)(?:[_-][A-Za-z0-9_.-]*)?|\b(?:ut[_-])?session(?:[_-]?id)?|[?&]code|\b(?:auth|authorization|pairing|redeem|device|user|verification|recovery|reset)_code\b)(?:"|')?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;&"'}\]]+)`)
 
-	// scheme://user:password@host
-	urlUserinfoRe = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://)[^/\s:@]+:[^/\s@]+@`)
+	// scheme://[user]:password@host (ut-docs#7533): the user may be empty
+	// ("redis://:pw@host") and the password runs to the LAST '@' of the
+	// authority, so "p@ssw0rd" is not cut at its own '@'. The ':' is still
+	// required, so a bare "user@host" is untouched.
+	urlUserinfoRe = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://)[^/\s:@]*:[^/\s]*@`)
+
+	// Authorization / Proxy-Authorization header (ut-docs#7533): the whole
+	// "<scheme> <credential>" goes — Token, Digest, ApiKey, Bot, not just
+	// Bearer/Basic — plus Digest-style trailing k=v parameters, whose quoted
+	// values may hold spaces. Go's http.Header %v shape
+	// ("map[Authorization:[Token x]]") is covered too; redactHeaderValues
+	// leaves an already-redacted value alone, so a second pass is a no-op.
+	authHeaderRe = regexp.MustCompile(`(?i)((?:"|')?(?:proxy-)?authorization(?:"|')?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|\S+(?:[ \t]+[^\s=](?:"[^"]*"|[^\s"])*)?(?:[ \t]+[A-Za-z0-9_.-]+=(?:"[^"]*"|[^\s"])*)*)`)
+
+	// Cookie / Set-Cookie header (ut-docs#7533): everything after the key to
+	// end of line, so every cookie goes, not only the first — also a JSON or
+	// http.Header array ("Set-Cookie":["a=1","b=2"]). A quoted JSON string
+	// value is left to secretKVRe; "cookie_count=3" is not this key.
+	cookieHeaderRe = regexp.MustCompile(`(?i)((?:"|')?\b(?:set[_-])?cookie(?:"|')?\s*[:=]\s*)[^\s"'][^\r\n]*`)
+
+	// cookieCountKeyRe: a cookie-named key whose all-digit value is a count,
+	// not a cookie ("cookie_count=3", "cookies=3"; ut-docs#7533).
+	cookieCountKeyRe = regexp.MustCompile(`(?i)^(?:"|')?cookies?(?:[_.-]?(?:count|len|length|size|bytes|num|total))?(?:"|')?\s*[:=]\s*$`)
+	allDigitsRe      = regexp.MustCompile(`^[0-9]+$`)
+
+	// passwordKeyRe: keys whose unquoted value may be a multi-word
+	// passphrase (ut-docs#7533). nextKeyWordRe ends such a value.
+	passwordKeyRe = regexp.MustCompile(`(?i)password|passwd|passphrase|pwd`)
+	nextKeyWordRe = regexp.MustCompile(`^[A-Za-z0-9_.-]+[=:]`)
 
 	// JWTs.
 	jwtRe = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}`)
@@ -107,18 +139,11 @@ func Redact(line string) string {
 	}
 	secretsMu.RUnlock()
 	line = jwtRe.ReplaceAllString(line, redactedMark)
+	line = redactHeaderValues(authHeaderRe, line)
+	line = redactHeaderValues(cookieHeaderRe, line)
 	line = authSchemeRe.ReplaceAllString(line, "${1}${2}"+redactedMark)
 	line = urlUserinfoRe.ReplaceAllString(line, "${1}"+redactedMark+"@")
-	line = secretKVRe.ReplaceAllStringFunc(line, func(m string) string {
-		sub := secretKVRe.FindStringSubmatch(m)
-		// The unquoted value stops before ']', so an already-redacted value
-		// reads as "[REDACTED" — leave it be, so a second pass is a no-op
-		// (the ring, bundles and uploads each redact; ut-docs#3145).
-		if sub[2] == redactedMark || sub[2] == strings.TrimSuffix(redactedMark, "]") {
-			return m
-		}
-		return sub[1] + redactedMark
-	})
+	line = redactSecretKV(line)
 	line = longTokenRe.ReplaceAllStringFunc(line, func(m string) string {
 		if !looksLikeToken(m) {
 			return m
@@ -127,6 +152,92 @@ func Redact(line string) string {
 	})
 	line = redactPANs(line)
 	return line
+}
+
+// redactSecretKV replaces the value of every secretKVRe match. An unquoted
+// password-class value also swallows the following space-separated words up
+// to the next key=/key: word or a ',' ';' '&' (ut-docs#7533): RE2 has no
+// lookahead, so the extent is found here.
+func redactSecretKV(line string) string {
+	idx := secretKVRe.FindAllStringSubmatchIndex(line, -1)
+	if idx == nil {
+		return line
+	}
+	var b strings.Builder
+	last := 0
+	for _, m := range idx {
+		if m[0] < last {
+			// A passphrase swallowed the start of this match (its key):
+			// the rest of it goes too, so its value can't survive.
+			if m[1] > last {
+				last = m[1]
+			}
+			continue
+		}
+		val := line[m[4]:m[5]]
+		// The unquoted value stops before ']', so an already-redacted value
+		// reads as "[REDACTED" — leave it be, so a second pass is a no-op
+		// (the ring, bundles and uploads each redact; ut-docs#3145).
+		if val == redactedMark || val == strings.TrimSuffix(redactedMark, "]") {
+			continue
+		}
+		if allDigitsRe.MatchString(val) && cookieCountKeyRe.MatchString(line[m[2]:m[3]]) {
+			continue
+		}
+		end := m[1]
+		if val[0] != '"' && val[0] != '\'' && passwordKeyRe.MatchString(line[m[2]:m[3]]) {
+			end = extendPasswordValue(line, end)
+		}
+		b.WriteString(line[last:m[4]])
+		b.WriteString(redactedMark)
+		last = end
+	}
+	b.WriteString(line[last:])
+	return b.String()
+}
+
+// redactHeaderValues replaces the value (everything after group 1) of every
+// re match, except a value already starting with the redaction mark, so a
+// second pass is a no-op (ut-docs#7533, ut-docs#3145).
+func redactHeaderValues(re *regexp.Regexp, line string) string {
+	idx := re.FindAllStringSubmatchIndex(line, -1)
+	if idx == nil {
+		return line
+	}
+	var b strings.Builder
+	last := 0
+	for _, m := range idx {
+		if strings.HasPrefix(line[m[3]:m[1]], strings.TrimSuffix(redactedMark, "]")) {
+			continue
+		}
+		b.WriteString(line[last:m[3]])
+		b.WriteString(redactedMark)
+		last = m[1]
+	}
+	b.WriteString(line[last:])
+	return b.String()
+}
+
+// extendPasswordValue returns the end of a multi-word password value that
+// began before line[end:] (ut-docs#7533).
+func extendPasswordValue(line string, end int) int {
+	for {
+		i := end
+		for i < len(line) && (line[i] == ' ' || line[i] == '\t') {
+			i++
+		}
+		if i == end || i >= len(line) {
+			return end
+		}
+		j := i
+		for j < len(line) && !strings.ContainsRune(" \t\r\n,;&\"'}]", rune(line[j])) {
+			j++
+		}
+		if j == i || nextKeyWordRe.MatchString(line[i:j]) {
+			return end
+		}
+		end = j
+	}
 }
 
 // redactPANs replaces card numbers (ut-docs#2728): within each panRunRe

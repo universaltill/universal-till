@@ -38,8 +38,8 @@ const (
 )
 
 // ItemPatch is a save_item directive: a nil field is absent (keep), a
-// non-nil one is set. Barcodes, ModifierGroupIDs and ModifierOptOutIDs are
-// FULL sets (an empty list clears).
+// non-nil one is set. Barcodes, ModifierGroupIDs, ModifierOptOutIDs and
+// Tags are FULL sets (an empty list clears).
 type ItemPatch struct {
 	ID         string
 	Create     bool
@@ -61,6 +61,11 @@ type ItemPatch struct {
 	ItemType          *string
 	ModifierGroupIDs  *[]string
 	ModifierOptOutIDs *[]string
+	// Tags is the item's FULL tag set as display labels (ut-docs#7870,
+	// ADR-0246): nil keeps the stored tags, an empty list clears them. The
+	// set goes through PrepareTags; a refused label or a set over the limit
+	// refuses the patch with a *TagError.
+	Tags *[]string
 	// NetQuantityValue/NetQuantityUnit set a pre-packed item's net content
 	// (ut-docs#3402, the set_net_quantity directive). They travel as a
 	// pair: either non-nil means the patch sets BOTH, and the pair must
@@ -243,6 +248,13 @@ func (r *CatalogRepo) prepareItemPatch(ctx context.Context, p ItemPatch, resolve
 		if list != nil && len(*list) > maxItemModifierGroups {
 			return p, nil, fmt.Errorf("an item can have at most %d modifier groups", maxItemModifierGroups)
 		}
+	}
+	if p.Tags != nil {
+		tags, err := PrepareTags(*p.Tags)
+		if err != nil {
+			return p, nil, err
+		}
+		p.Tags = &tags
 	}
 	setNetQuantity := p.NetQuantityValue != nil || p.NetQuantityUnit != nil
 	if setNetQuantity && (p.ClearNetQuantity || !catalogtypes.ValidNetQuantity(p.NetQuantityValue, p.NetQuantityUnit)) {
@@ -487,6 +499,12 @@ func (r *CatalogRepo) saveItemTx(ctx context.Context, tx *sql.Tx, p ItemPatch, b
 			}
 		}
 		res.Changed = append(res.Changed, "modifier_opt_out_ids")
+	}
+	if p.Tags != nil {
+		if _, err := r.SetItemTagsTx(ctx, tx, p.ID, *p.Tags, TagWriteLocal); err != nil {
+			return res, err
+		}
+		res.Changed = append(res.Changed, "tags")
 	}
 	res.Name = cur.Name
 	return res, nil

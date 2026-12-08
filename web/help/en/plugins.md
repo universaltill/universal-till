@@ -31,7 +31,7 @@ You use this page when you want to add a feature, check what an installed plugin
 ## Browse and install from the Plugin Store
 
 1. On the **Plugins** page, press **Open Plugin Store**. The store shows each plugin as a small tile: its logo (or its first letter), name, type and badges. Use the category chips (**All** and one per type) and the search box to narrow the list.
-2. The store only lists plugins that run on this till: a plugin that needs a newer version of Universal Till, or a different kind of device, is not shown until the till is updated.
+2. The store lists plugins that run on this till, and plugins that run in the Universal Till cloud (see [Cloud plugins](#cloud-plugins)). A plugin that needs a newer version of Universal Till, or a different kind of device, is not shown until the till is updated.
 
    ![The Plugin Store, showing sample listings](img/plugins-store.png)
 
@@ -47,6 +47,18 @@ You use this page when you want to add a feature, check what an installed plugin
 
 **Report a plugin.** A plugin's page has a **Report this listing** link. It opens the marketplace's report page in your browser, where you pick a reason and describe what is wrong; you need no account and the till does not have to be online for the page to show the link. The foot of the store pages links the **Marketplace publisher terms** and the **Marketplace content guidelines**, which say who may publish and what a plugin may not do.
 7. To get back to your installed plugins, press **Manage installed plugins** at the top of the store. On a plugin's page, it takes the place of **Download** once the plugin is installed.
+
+## Cloud plugins
+
+Some plugins, such as the connectors for your online shop and marketplaces, run in the Universal Till cloud and never on this till. In the store they carry a **Cloud** badge, and the **Cloud** chip next to **All** shows only them. Nothing is wrong with them: they are not downloaded or installed here, so their page has no **Download** button.
+
+A cloud plugin's page says "Runs in the Universal Till cloud, not on this till. Paid shops add it in my. (Plugins > Add to my shop)". What you see under that text depends on the till:
+
+- **This till is paired with your shop and your plan includes the plugin:** an **Open in my.** link opens your shop's Plugins page, where you add it to your shop.
+- **Your plan does not include it:** the page says so and, where the app may show plans, offers a **See plans and billing** link.
+- **The till is not paired with a shop, is offline, or runs as the iPhone, iPad or Google Play app:** the page shows the text only, with no links.
+
+Online orders from a connected channel appear under [Online orders](/help/channel-orders).
 
 What the store shows for a plugin you have already started with:
 
@@ -70,7 +82,7 @@ The buttons on a card:
 - **Update**: installs the newer version (see [Updates and rolling back](#updates-and-rolling-back)).
 - **Export**: saves a signed copy of the plugin as a file (see [Import from a file and export](#import-from-a-file-and-export)).
 - **Versions**: shows the versions kept on this till and lets you roll back.
-- **Uninstall**: removes the plugin. The till asks you to confirm first.
+- **Uninstall**: removes the plugin. The till opens a dialog first. It warns that the plugin stops working and that anything it saved is kept for 30 days, so installing it again brings that data back, and after that it is deleted for good unless the law requires it to be kept longer. It also reminds you to export any records you must keep by law (staff, tips, pay or tax records) first. If the plugin offers an export, the dialog has an **Export its data first** link to Settings → Data management. If the plugin has saved data, the dialog also has a **Delete its saved data now** tick box, off by default; tick it to delete that data right away. It can't be brought back, and keeping the records the law requires is your responsibility. Some plugins must keep their data for a legal period; then the till says why, uninstalls the plugin anyway and keeps the data.
 
 ## Plugin settings and permissions
 
@@ -115,6 +127,15 @@ A tax plugin that supports takeaway rate overrides shows a dedicated editor on i
 - Its background-removal settings (image_provider, image_endpoint, image_model) are optional: background removal is built into the till and works without them. Fill them in only to use your own rembg service instead.
 - Only the models birefnet-general-lite and u2netp are allowed. Any other model shows a hint above the field, and the till keeps using its built-in background removal.
 - An image_endpoint that isn't a web address starting with http:// or https:// (for example `192.168.1.20:7000`, typed without http://) also shows a hint above the field, and the till keeps using its built-in background removal until you correct it.
+
+### When an important setting changes
+
+A plugin can mark a setting as important, for example the setting that decides where payments go. When that setting changes, whether from my.universaltill.com or on this till, a notice **An important plugin setting was changed** appears at the top of **Plugins** and at the top of that plugin's settings page.
+
+- The notice says which setting changed, where from (my.universaltill.com or this till) and when. It never shows the value, not even partly hidden.
+- Tap **Check settings** to open the plugin's settings and confirm the value is what you expect. If you did not expect the change, put the setting back and tell the shop owner.
+- Tap **Dismiss** to hide the notice. Nothing is lost: the change stays in the till's history. The notice list keeps the newest 20 changes.
+- Only people allowed to manage plugins see and dismiss it. Selling is never held up.
 
 ### Get a key from my. with a code
 
@@ -229,6 +250,9 @@ When you finish first-time setup, the till installs your country's free tax plug
 | "Install failed. You can retry." | The install did not finish, often a passing network problem. | Try the install again. |
 | "Can't reach the plugin marketplace right now — check this till's internet connection. …" | The till could not connect to the marketplace. | Check the connection and press the button again. Selling is not affected. |
 | "The download didn't finish. Press Download again; …" | The download stopped part-way. | Press **Download** again. |
+| "The marketplace has no file to download for this plugin version …" | The marketplace is missing the file for this version. | Pressing Download again won't help. Contact support. Selling is not affected. |
+| "The marketplace's copy of this plugin version is damaged …" | The marketplace's stored copy of this version is broken. | Pressing Download again won't help. Contact support. |
+| "The marketplace can't send downloads right now. …" | The marketplace's download service is having a temporary problem. | Press **Download** again later. Selling is not affected. |
 | **Broken ⚠** badge on a card | The plugin's files are missing or unreadable on this till (this can happen right after a till joins the shop). | A plugin installed from the store is reinstalled automatically within about half a minute, so no action is needed. A plugin imported from a file is **not** repaired automatically: import the plugin file again on that till. Until it recovers, items whose tax rate it decides can't be sold on that till. When only one item in the basket is affected, the sale screen names it and removing it lets the rest of the sale complete. When every item is affected (for example when the broken plugin is the till's only tax plugin), checkout on that till is unavailable until the plugin recovers: wait a moment and try again. |
 | "This plugin bundle is unsigned and can't be installed. Install it from the Plugin Store instead, or use Export on another till to create a bundle this till can import." | The file is not signed by the marketplace (for example a GitHub release download). | Use a bundle from the store or from **Export**. |
 | "Import failed. Check that the file is a valid plugin bundle and try again." | The file is not a plugin bundle, or a file in it was changed. | Get a fresh bundle. |

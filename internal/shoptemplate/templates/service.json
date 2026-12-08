@@ -11,6 +11,18 @@
     {
       "key": "sale.order_type_prompt",
       "value": "off"
+    },
+    {
+      "key": "pos.allow_negative_inventory",
+      "value": "true"
+    },
+    {
+      "key": "sale.browsing_mode",
+      "value": "strip_overflow"
+    },
+    {
+      "key": "sell.ask_staff",
+      "value": "true"
     }
   ],
   "settings": {
@@ -26,33 +38,33 @@
     "settings-theme": {
       "order": 50
     },
-    "settings-printer": {
-      "group": "layout.salon.settings_group"
-    },
     "settings-tills-this": {
-      "group": "layout.salon.settings_group"
+      "group": "template.service.settings_group"
     }
   },
   "menu": {
     "/tables": "advanced",
     "/kitchen-stations": "advanced",
     "/bluetooth-devices": "advanced",
+    "/open-orders": "advanced",
+    "/channel-orders": "advanced",
+    "/orders": "advanced",
+    "/designer": "advanced",
     "/items": {
-      "label_key": "layout.salon.services",
+      "label_key": "template.service.services",
       "icon": "scissors",
       "order": 50
     }
   },
   "items": {
     "/catalog": {
-      "label_key": "layout.salon.services",
+      "label_key": "template.service.services",
       "order": 50
     }
   },
   "rail": {
-    "/orders": {
-      "order": 250
-    }
+    "/orders": "advanced",
+    "/inventory": "advanced"
   },
   "legacy_layout": {
     "menu": [
@@ -66,7 +78,7 @@
       },
       {
         "key": "/items",
-        "label_key": "layout.salon.services",
+        "label_key": "template.service.services",
         "icon": "scissors",
         "order": 50
       }
@@ -74,7 +86,7 @@
     "items": [
       {
         "key": "/catalog",
-        "label_key": "layout.salon.services",
+        "label_key": "template.service.services",
         "order": 50
       }
     ],
@@ -90,12 +102,8 @@
         "order": 50
       },
       {
-        "key": "settings-printer",
-        "group": "layout.salon.settings_group"
-      },
-      {
         "key": "settings-tills-this",
-        "group": "layout.salon.settings_group"
+        "group": "template.service.settings_group"
       }
     ]
   }

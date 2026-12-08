@@ -40,12 +40,12 @@ func TestDayXPrint_PrintsOneJobAndAudits(t *testing.T) {
 	if len(jobs) != 1 {
 		t.Fatalf("jobs = %d", len(jobs))
 	}
-	for _, want := range []string{"Corner Shop", "X REPORT - DAY SO FAR", "Not a day close. Nothing is closed.", "Zeitraum bis "} {
+	for _, want := range []string{"Corner Shop", "X REPORT - DAY SO FAR", "Not a day close. Nothing is closed.", "Period to "} {
 		if !strings.Contains(jobs[0], want) {
 			t.Errorf("job lacks %q:\n%s", want, jobs[0])
 		}
 	}
-	for _, bad := range []string{"END OF DAY", "Z no.", "Anmerkung", string(print.DrawerKickBytes(2)), string(print.DrawerKickBytes(5))} {
+	for _, bad := range []string{"END OF DAY", "Z no.", "Note:", string(print.DrawerKickBytes(2)), string(print.DrawerKickBytes(5))} {
 		if strings.Contains(jobs[0], bad) {
 			t.Errorf("job must not contain %q", bad)
 		}
@@ -62,6 +62,11 @@ func TestDayXPrint_PrintsOneJobAndAudits(t *testing.T) {
 		if !strings.Contains(r[4].String, k) {
 			t.Errorf("payload lacks %s: %s", k, r[4].String)
 		}
+	}
+	// ut-docs#7774: the audited net stays gross - refunds (98765 + 1200 - 500),
+	// not the ex-tax display figure.
+	if !strings.Contains(r[4].String, `"net":99465`) {
+		t.Errorf("audit net must stay gross - refunds (99465): %s", r[4].String)
 	}
 	if f.count(t, "report_archive") != 0 {
 		t.Error("printing must not archive")

@@ -1776,6 +1776,22 @@ var utBasketGen = 0, utResyncGen = -1;
 function utIsResync(d) {
   return !!(d && d.requestConfig && d.requestConfig.headers && d.requestConfig.headers['X-UT-Resync']);
 }
+// ut-docs#5961/#7398: an element marked data-own-error shows its own failure
+// notice, so the global banner stays quiet. A form[data-own-error] also owns
+// any request to its own hx-post path sent from elsewhere on the page: the
+// manager-PIN dialog re-posts the approved action from its own form.
+function utOwnsError(d) {
+  if (!d) return false;
+  if (d.elt && d.elt.closest && d.elt.closest('[data-own-error]')) return true;
+  var path = String((d.requestConfig && d.requestConfig.path) ||
+    (d.pathInfo && (d.pathInfo.finalRequestPath || d.pathInfo.requestPath)) || '').split('?')[0];
+  if (!path) return false;
+  var forms = document.querySelectorAll('form[data-own-error][hx-post]');
+  for (var i = 0; i < forms.length; i++) {
+    if (forms[i].getAttribute('hx-post') === path) return true;
+  }
+  return false;
+}
 // Returns htmx.ajax's promise (null when there is no #basket), so a caller can
 // act once the fresh basket has settled (ut-docs#5417's hint carry-over).
 window.utBasketResync = function () {
@@ -2221,7 +2237,7 @@ document.addEventListener('click', function(e){
     if (utIsResync(ev.detail)) return; // #5458: background re-sync fails quietly
     // ut-docs#5961: an element marked data-own-error shows its own inline
     // failure notice (plugin settings Test connection); no global banner too.
-    if (ev.detail && ev.detail.elt && ev.detail.elt.closest && ev.detail.elt.closest('[data-own-error]')) return;
+    if (utOwnsError(ev.detail)) return;
     // ut-docs#6919: a basket edit refused while a payment runs answers 409
     // with the tender-in-flight trigger, which shows the basket's own
     // "Payment in progress" notice; no generic server-error banner on top.
@@ -2322,7 +2338,7 @@ document.addEventListener('click', function(e){
     if (utIsPromptElt(el) || utIsTimedRequest(d, el)) d.timeout = window.utRequestTimeoutMs();
   });
   document.body.addEventListener('htmx:sendError', function(ev){
-    if (ev.detail && ev.detail.elt && ev.detail.elt.closest && ev.detail.elt.closest('[data-own-error]')) return; // ut-docs#5961
+    if (utOwnsError(ev.detail)) return; // ut-docs#5961
     if (utIsResync(ev.detail)) return; // #5458: background re-sync fails quietly
     var sd = ev.detail || {};
     var spath = (sd.pathInfo && (sd.pathInfo.finalRequestPath || sd.pathInfo.requestPath)) || '';
@@ -2336,7 +2352,7 @@ document.addEventListener('click', function(e){
   // repeat (network text); anything else may have applied (sticky timeout text,
   // ut-docs#5463: the till was slow, the link was fine).
   document.body.addEventListener('htmx:timeout', function(ev){
-    if (ev.detail && ev.detail.elt && ev.detail.elt.closest && ev.detail.elt.closest('[data-own-error]')) return; // ut-docs#5961
+    if (utOwnsError(ev.detail)) return; // ut-docs#5961
     var d = ev.detail || {};
     var rc = d.requestConfig || {};
     var verb = String(rc.verb || '').toLowerCase();

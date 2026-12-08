@@ -38,7 +38,7 @@ Every till registers itself once setup is finished, with no question to answer a
 - When the till updates itself, or a plugin is installed, updated or removed: which version or plugin changed, and when. The till keeps these in a short queue and sends them with its next check-in; it never sends anything when it is switched off.
 - Never your sales, customers, staff or items.
 
-A till set up before this existed shows the same notice once, in Settings → Privacy; a link in the status bar points there, and the till registers only after the notice was shown. A till that showed the earlier version of the notice shows the new one once in the same way, and sends its shop name, till name and town or city only after that. A manager can switch off **Send usage facts** there: the till then stops sending your shop name, till name and town or city, registers nothing and reports nothing about itself on its own (cloud features you use still connect), and the card says **Paused** until you switch it on again. Stopping does not delete what the cloud already holds; ask us to delete it. The card also shows whether the till is registered and when the cloud last answered it.
+A till set up before this existed shows the same notice once: the link in the status bar opens it, and it also counts as shown when you open Settings → Privacy. The till registers only after the notice was shown. A till that showed the earlier version of the notice shows the new one once in the same way, and sends its shop name, till name and town or city only after that. A manager can switch off **Send usage facts** there: the till then stops sending your shop name, till name and town or city, registers nothing and reports nothing about itself on its own (cloud features you use still connect), and the card says **Paused** until you switch it on again. Switching it off also asks us to delete your shop name, till names and town or city from the Universal Till cloud: if your shop has no account with us, we usually do this when the till next reaches us, but keep a record of name changes for up to 12 months. In any case, email support@universaltill.com to have everything we hold deleted. The till tells the cloud that you switched it off as soon as it can reach it, and keeps trying when it starts (for up to 30 days) until the cloud confirms; that notice, with no names, is the only thing it sends on its own. The card also shows whether the till is registered and when the cloud last answered it.
 
 ## Subscription
 
@@ -90,7 +90,8 @@ A till that the cloud stops accepting **reconnects by itself**: you do not need 
 - **Removed from your shop** → **Enter a code**: the shop's owner removed this till from the account on purpose. Its sales are saved on the till and it can still sell. Ask the shop owner for a code to connect it again.
 - **Replaced by …** or **Another till is the main till** → **Join as an additional till**: another till is now the main till of your shop. This till can still sell, but its sales no longer reach your account until you join it to the main till as an additional till (see Multiple tills).
 - **Moved to …** → **Open Shop and sync**: this till now belongs to another shop. Enter a code from that shop there to connect it.
-- **Shop deleted from its account**: the shop was deleted online. Selling works and sales stay on the till. If the owner restores the shop on my.universaltill.com, the till reconnects by itself within a day. There is nothing to press.
+- **Shop deleted from its account**: the shop was deleted online. Selling works and sales stay on the till. The till says until when the owner can restore the shop on my.universaltill.com, and offers **Download your data** (a backup of this till's data) and **Check again**. If the owner restores the shop, the till reconnects by itself within a day, or straight away when you press **Check again**.
+- **Shop permanently deleted** → **Download your data** or **Register as a new shop**: the undo period is over and the shop cannot come back. Selling still works and sales stay on the till. Download your data first, then register this till as a new shop.
 - **In use on two devices** → **Open Shop and sync**: this till's data is in use on two devices and only one can stay connected. Keep using one, reconnect it with a code, and set the other up again as a new additional till.
 
 A cashier sees the same words without a button and is told to ask a manager to open Settings. Settings → Tills & devices → Shop and sync has the code field open when you arrive from a button. **Reconnect this till** and **Register as a new shop** there are for a shop with no online account.
@@ -115,6 +116,19 @@ Use this when the shop already exists in the Universal Till cloud and this till 
 2. On this till, open Settings → Tills & devices → Shop and sync → Reconnect this till to a shop, enter the code and press Pair. If this till is already connected to a shop, it first asks you to confirm that you want to replace that connection and shows the code you typed, so you can check it; Cancel changes nothing. A manager or admin approves it afterwards.
 3. The till replaces only its own cloud connection: it gets a credential of its own and keeps its device ID when the shop still knows this till and its key; otherwise it joins as a new device. Sales, products and settings stay on the till, and selling keeps working offline the whole time.
 4. On a joined till, the code must come from the same shop as its main till; a code for another shop is refused and nothing changes. A refused, expired or wrong-shop code changes nothing: the till stays connected as it was, and you can try again with a fresh code. A joined till is registered again through its main till.
+
+## Rejoin as the same till (reinstalled or new device)
+
+Use this when this device (or a reinstall of it) is a till the shop already lists, for example after the till was wiped or its data folder was lost. Reinstalling alone never makes it the same till again: the shop owner has to say so.
+
+1. On my.universaltill.com, sign in again if asked, open Tills, click the till (it must be switched off, not seen for 15 minutes), choose **Rejoin** and read out the code (single use, about 15 minutes).
+2. On a fresh install, type the code on the setup page **I already set up my shop online**. On a till that is already set up, open Settings → Tills & devices → Pair with a shop and type it there.
+3. The till shows "This makes this device the till *name* (main till) of *shop*" with **Rejoin as *name*** and **Cancel**. On an installed till it also names the identity it gives up, and asks for a manager's PIN. Nothing changes before you confirm and the cloud has answered.
+4. After that this device has the same Till ID, name and role as before, and my.universaltill.com keeps one row for it, not two. The old installation stops working for good. Products, staff names and settings of a shop that keeps them in the cloud come back by themselves; sales history, customers and PINs come only from a backup file. Receipts take a new number prefix, so no receipt number repeats.
+
+Never automatic: no code, no takeover, and a till that is still switched on and connected is never taken over. A satellite or additional till cannot rejoin as a main till here.
+
+If every till of the shop is gone, the owner chooses **Start over with a new till** on my.universaltill.com (Tills): it lists the tills it retires for good, then gives a code that works on the setup page's Main till choice and makes the new installation the shop's main till. To put a new device in place of a dead main till instead, the owner uses **Replace this till** on that till's row.
 
 ## Moving this till into another shop
 
