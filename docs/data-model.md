@@ -152,6 +152,7 @@ leg, whose request id a live check or settle holds at that moment
 whose newest state is `settled|reversed|declined|resolved` are deleted after 90
 days; `warned` and `reverse_failed` never are. Never in sync or the cloud
 roster.
+A live reversal of a leg whose `captured` write failed writes the missed `asked` (from `unknown`) and `captured` rows, then `reversing`, in one transaction (`PaymentLegJournalRepo.AppendReversing`); any other state gets no row and is logged (ut-docs#7698).
 
 A provider **refund** is a leg too (ADR-0136 Decision 9.8, ut-docs#7041): its
 `request_id` is `refund:<original sale id>:<method>:<refund request id>` (the
