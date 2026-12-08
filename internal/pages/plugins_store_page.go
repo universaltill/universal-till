@@ -443,7 +443,7 @@ func registerPluginStoreAPI(mux *http.ServeMux, d *common.Deps) {
 			DeviceID:      marketplace.DeviceIDFromConfig(&effCfg.Marketplace),
 		})
 		if err != nil {
-			// ut-docs#673/#703/#704/#3541/#6548: one classification path —
+			// ut-docs#673/#703/#704/#3541/#6548/#7996: one classification path —
 			// marketplace codes keep their key+status, a transport failure
 			// is "unreachable", anything else a translated key. The raw
 			// error is logged, never sent to the browser.

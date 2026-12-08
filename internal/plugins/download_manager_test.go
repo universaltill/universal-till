@@ -12,9 +12,12 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/universaltill/universal-till/internal/logging"
 )
 
 func sha256Hex(data []byte) string {
@@ -127,7 +130,7 @@ func TestDownloadRestartsWhenServerIgnoresRange(t *testing.T) {
 	}
 }
 
-func TestDownloadNonOKStatusRetriesThenFails(t *testing.T) {
+func TestDownloadNonOKStatusIsTypedAndNotRetried(t *testing.T) {
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
@@ -141,11 +144,253 @@ func TestDownloadNonOKStatusRetriesThenFails(t *testing.T) {
 	_, err := dm.Download(context.Background(), &DownloadRequest{
 		URL: srv.URL, PluginID: "com.test.404", ExpectedChecksum: strings.Repeat("0", 64),
 	})
-	if err == nil || !strings.Contains(err.Error(), "unexpected status code: 404") {
+	var he *ArtifactHTTPError
+	if !errors.As(err, &he) || he.Status != 404 || he.Code != "" {
 		t.Fatalf("404: %v", err)
 	}
-	if hits.Load() != 2 { // transient-class errors ARE retried
-		t.Fatalf("hits = %d, want 2", hits.Load())
+	if hits.Load() != 1 { // a 404 can never succeed on retry (ut-docs#7996)
+		t.Fatalf("hits = %d, want 1", hits.Load())
+	}
+}
+
+// artifactErrServer answers every GET with status and body and counts hits.
+func artifactErrServer(t *testing.T, status int, body string) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &hits
+}
+
+func envelope(code string) string {
+	return `{"data":null,"error":{"code":"` + code + `","message":"m"}}`
+}
+
+func TestDownloadPermanentArtifactErrorsAreNotRetried(t *testing.T) {
+	cases := []struct {
+		name   string
+		status int
+		body   string
+		code   string
+	}{
+		{"404 bundle_unavailable", 404, envelope("bundle_unavailable"), "bundle_unavailable"},
+		{"422 bundle_invalid", 422, envelope("bundle_invalid"), "bundle_invalid"},
+		{"403 invalid_token", 403, envelope("invalid_token"), "invalid_token"},
+		{"400 invalid_request", 400, envelope("invalid_request"), "invalid_request"},
+		{"404 html body", 404, "<html>nope</html>", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, hits := artifactErrServer(t, tc.status, tc.body)
+			dm := NewDownloadManager(t.TempDir())
+			dm.maxRetries = 2
+			dm.retryBackoff = time.Millisecond
+			_, err := dm.Download(context.Background(), &DownloadRequest{
+				URL: srv.URL, PluginID: "com.test.perm", ExpectedChecksum: strings.Repeat("0", 64),
+			})
+			var he *ArtifactHTTPError
+			if !errors.As(err, &he) {
+				t.Fatalf("err = %v, want *ArtifactHTTPError", err)
+			}
+			if he.Status != tc.status || he.Code != tc.code {
+				t.Fatalf("got status %d code %q, want %d %q", he.Status, he.Code, tc.status, tc.code)
+			}
+			if hits.Load() != 1 {
+				t.Fatalf("hits = %d, want 1", hits.Load())
+			}
+		})
+	}
+}
+
+func TestDownload5xxArtifactErrorIsRetriedWithCode(t *testing.T) {
+	t.Run("503 artifact_unavailable", func(t *testing.T) {
+		srv, hits := artifactErrServer(t, 503, envelope("artifact_unavailable"))
+		dm := NewDownloadManager(t.TempDir())
+		dm.maxRetries = 2
+		dm.retryBackoff = time.Millisecond
+		_, err := dm.Download(context.Background(), &DownloadRequest{
+			URL: srv.URL, PluginID: "com.test.503", ExpectedChecksum: strings.Repeat("0", 64),
+		})
+		var he *ArtifactHTTPError
+		if !errors.As(err, &he) || he.Status != 503 || he.Code != "artifact_unavailable" {
+			t.Fatalf("err = %v", err)
+		}
+		if hits.Load() != 3 {
+			t.Fatalf("hits = %d, want 3", hits.Load())
+		}
+	})
+	t.Run("500 garbage body", func(t *testing.T) {
+		srv, hits := artifactErrServer(t, 500, "\x00\x01 not json")
+		dm := NewDownloadManager(t.TempDir())
+		dm.maxRetries = 1
+		dm.retryBackoff = time.Millisecond
+		_, err := dm.Download(context.Background(), &DownloadRequest{
+			URL: srv.URL, PluginID: "com.test.500", ExpectedChecksum: strings.Repeat("0", 64),
+		})
+		var he *ArtifactHTTPError
+		if !errors.As(err, &he) || he.Status != 500 || he.Code != "" {
+			t.Fatalf("err = %v", err)
+		}
+		if hits.Load() != 2 {
+			t.Fatalf("hits = %d, want 2", hits.Load())
+		}
+	})
+}
+
+func TestDownloadArtifactErrorTextOmitsURLAndToken(t *testing.T) {
+	srv, _ := artifactErrServer(t, 404, envelope("bundle_unavailable"))
+	var logs strings.Builder
+	restore := logging.CaptureForTest(&logs)
+	defer restore()
+
+	dm := NewDownloadManager(t.TempDir())
+	dm.maxRetries = 1
+	dm.retryBackoff = time.Millisecond
+	_, err := dm.Download(context.Background(), &DownloadRequest{
+		URL:      srv.URL + "/api/v1/downloads/artifact/SECRETTOK?release_id=r1",
+		PluginID: "com.test.leak", ExpectedChecksum: strings.Repeat("0", 64),
+	})
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	for _, text := range []string{err.Error(), logs.String()} {
+		for _, bad := range []string{"SECRETTOK", "/downloads/artifact/", "release_id"} {
+			if strings.Contains(text, bad) {
+				t.Errorf("text leaks %q: %s", bad, text)
+			}
+		}
+	}
+	if !strings.Contains(logs.String(), "404") || !strings.Contains(logs.String(), "bundle_unavailable") {
+		t.Errorf("log should carry status and code: %s", logs.String())
+	}
+}
+
+func TestDownloadTransportErrorOmitsURL(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	base := srv.URL
+	srv.Close()
+	dm := NewDownloadManager(t.TempDir())
+	dm.maxRetries = 0
+	_, err := dm.Download(context.Background(), &DownloadRequest{
+		URL:      base + "/api/v1/downloads/artifact/SECRETTOK?release_id=r1",
+		PluginID: "com.test.transport", ExpectedChecksum: strings.Repeat("0", 64),
+	})
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	for _, bad := range []string{"SECRETTOK", "/downloads/artifact/", "release_id"} {
+		if strings.Contains(err.Error(), bad) {
+			t.Errorf("transport error leaks %q: %v", bad, err)
+		}
+	}
+	if f := ClassifyInstallError(err, true); f.MessageKey != "plugins.install.error.unreachable" {
+		t.Errorf("classified %q, want unreachable", f.MessageKey)
+	}
+}
+
+func TestDownloadResumeNonPartialStatusIsTyped(t *testing.T) {
+	var gotRange atomic.Value
+	hits := &atomic.Int32{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		gotRange.Store(r.Header.Get("Range"))
+		w.WriteHeader(404)
+		_, _ = w.Write([]byte(envelope("bundle_unavailable")))
+	}))
+	t.Cleanup(srv.Close)
+	root := t.TempDir()
+	dm := NewDownloadManager(root)
+	dm.maxRetries = 2
+	dm.retryBackoff = time.Millisecond
+	if err := os.WriteFile(dm.partFilePath("com.test.resume404"), []byte("part"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := dm.Download(context.Background(), &DownloadRequest{
+		URL: srv.URL, PluginID: "com.test.resume404", ExpectedChecksum: strings.Repeat("0", 64),
+	})
+	var he *ArtifactHTTPError
+	if !errors.As(err, &he) || he.Status != 404 || he.Code != "bundle_unavailable" {
+		t.Fatalf("err = %v", err)
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("hits = %d, want 1", hits.Load())
+	}
+	if got, _ := gotRange.Load().(string); got != "bytes=4-" {
+		t.Fatalf("Range = %q, want bytes=4- (resume branch not exercised)", got)
+	}
+}
+
+// L4 (ut-docs#7996 review): a 416 on a resume must stay errRangeRejected and
+// restart from byte zero, not become a typed non-retryable 416.
+func TestDownloadResume416RestartsFromScratch(t *testing.T) {
+	content := []byte("0123456789abcdef")
+	var ranges []string
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		ranges = append(ranges, r.Header.Get("Range"))
+		mu.Unlock()
+		if r.Header.Get("Range") != "" {
+			w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+			_, _ = w.Write([]byte(envelope("invalid_range")))
+			return
+		}
+		_, _ = w.Write(content)
+	}))
+	t.Cleanup(srv.Close)
+	dm := NewDownloadManager(t.TempDir())
+	dm.maxRetries = 2
+	dm.retryBackoff = time.Millisecond
+	if err := os.WriteFile(dm.partFilePath("com.test.r416"), []byte("part"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dm.Download(context.Background(), &DownloadRequest{
+		URL: srv.URL, PluginID: "com.test.r416", ExpectedChecksum: sha256Hex(content),
+	}); err != nil {
+		t.Fatalf("download: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(ranges) != 2 || ranges[0] != "bytes=4-" || ranges[1] != "" {
+		t.Fatalf("Range headers = %q, want [bytes=4- \"\"]", ranges)
+	}
+}
+
+// L1: the wrapper counts real attempts.
+func TestDownloadFailureTextCountsAttempts(t *testing.T) {
+	srv, hits := artifactErrServer(t, 404, envelope("bundle_unavailable"))
+	dm := NewDownloadManager(t.TempDir())
+	dm.maxRetries = 5
+	dm.retryBackoff = time.Millisecond
+	_, err := dm.Download(context.Background(), &DownloadRequest{
+		URL: srv.URL, PluginID: "com.test.attempts", ExpectedChecksum: strings.Repeat("0", 64),
+	})
+	if err == nil || !strings.Contains(err.Error(), "after 1 attempt(s)") || strings.Contains(err.Error(), "retries") {
+		t.Fatalf("err = %v, want 'after 1 attempt(s)'", err)
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("hits = %d", hits.Load())
+	}
+}
+
+// L2: 408 is retried and classified like 5xx/429.
+func TestDownload408IsRetried(t *testing.T) {
+	srv, hits := artifactErrServer(t, 408, "")
+	dm := NewDownloadManager(t.TempDir())
+	dm.maxRetries = 2
+	dm.retryBackoff = time.Millisecond
+	_, err := dm.Download(context.Background(), &DownloadRequest{
+		URL: srv.URL, PluginID: "com.test.r408", ExpectedChecksum: strings.Repeat("0", 64),
+	})
+	if hits.Load() != 3 {
+		t.Fatalf("hits = %d, want 3", hits.Load())
+	}
+	if f := ClassifyInstallError(err, true); f.MessageKey != "plugins.install.error.download_unavailable" {
+		t.Fatalf("classified %q", f.MessageKey)
 	}
 }
 
@@ -241,6 +486,15 @@ func TestIsRetryable(t *testing.T) {
 		{fmt.Errorf("wrapped: %w", context.Canceled), false},
 		{fmt.Errorf("%w: expected a, got b", errChecksumMismatch), false},
 		{fmt.Errorf("unexpected status code: 500"), true},
+		{&ArtifactHTTPError{Status: 500}, true},
+		{&ArtifactHTTPError{Status: 503, Code: "artifact_unavailable"}, true},
+		{fmt.Errorf("w: %w", &ArtifactHTTPError{Status: 429}), true},
+		{&ArtifactHTTPError{Status: 408}, true},
+		{&ArtifactHTTPError{Status: 404, Code: "bundle_unavailable"}, false},
+		{&ArtifactHTTPError{Status: 422, Code: "bundle_invalid"}, false},
+		{&ArtifactHTTPError{Status: 403, Code: "invalid_token"}, false},
+		{&ArtifactHTTPError{Status: 400}, false},
+		{&ArtifactHTTPError{Status: 418}, false},
 		{fmt.Errorf("HTTP request failed: connection refused"), true},
 	}
 	for _, c := range cases {

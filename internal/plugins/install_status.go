@@ -40,7 +40,7 @@ type InstallFailure struct {
 	Message    string
 	Retryable  bool
 	// Status is the HTTP status the store download handler answers with; set
-	// only by MarketplaceCodeFailure (zero elsewhere).
+	// only by MarketplaceCodeFailure and artifactFailure (zero elsewhere).
 	Status int
 }
 
@@ -170,6 +170,15 @@ func MarketplaceCodeFailure(err error, hasOwner bool) (InstallFailure, bool) {
 			return InstallFailure{MessageKey: "plugins.install.error.till_moved", Message: "This till was moved to another shop.", Status: http.StatusForbidden}, true
 		}
 		return InstallFailure{MessageKey: "plugins.install.error.till_removed", Message: "This till was removed from your shop.", Status: http.StatusForbidden}, true
+	case "bundle_unavailable": // ut-docs#7996: token issuance, no stored file
+		return InstallFailure{MessageKey: "plugins.install.error.bundle_unavailable", Message: msgBundleUnavailable, Status: http.StatusNotFound}, true
+	case "bundle_invalid": // ut-docs#7996: stored copy fails the cloud's own check
+		// The token endpoint also answers bundle_invalid for an architecture
+		// mismatch (ut-cloud ErrIncompatibleArch): not damage, not support.
+		if m := strings.ToLower(apiErr.Message); strings.Contains(m, "architecture") || strings.Contains(m, "incompatible") {
+			return InstallFailure{MessageKey: "plugins.install.error.incompatible", Message: "This plugin is not compatible with this till.", Status: http.StatusUnprocessableEntity}, true
+		}
+		return InstallFailure{MessageKey: "plugins.install.error.bundle_invalid", Message: msgBundleInvalid, Status: http.StatusUnprocessableEntity}, true
 	case "service_unavailable": // ut-cloud writeCountryRefused: country not served
 		return InstallFailure{MessageKey: "plugins.install.error.service_unavailable", Message: "Plugin downloads are not available for this shop.", Status: http.StatusForbidden}, true
 	case "unauthorized", "token_retired":
@@ -181,6 +190,32 @@ func MarketplaceCodeFailure(err error, hasOwner bool) (InstallFailure, bool) {
 		return InstallFailure{MessageKey: "plugins.install.error.pair_again", Message: "Pair this till with your shop again.", Status: http.StatusForbidden}, true
 	}
 	return InstallFailure{}, false
+}
+
+const (
+	msgBundleUnavailable   = "The marketplace has no file to download for this plugin version, so pressing Download again won't help. Contact support; selling is not affected."
+	msgBundleInvalid       = "The marketplace's copy of this plugin version is damaged, so pressing Download again won't help. Contact support; selling is not affected."
+	msgDownloadUnavailable = "The marketplace can't send downloads right now. Press Download again later; selling is not affected."
+	msgDownloadFailed      = "The download didn't finish. Press Download again; selling is not affected."
+)
+
+// artifactFailure classifies a non-2xx artifact GET (ut-docs#7996): a missing
+// or damaged stored file is permanent, a server-side answer is "unavailable",
+// anything else (bad token, bad request, unknown) a retryable failed download.
+func artifactFailure(err error) (InstallFailure, bool) {
+	var he *ArtifactHTTPError
+	if !errors.As(err, &he) || he == nil {
+		return InstallFailure{}, false
+	}
+	switch {
+	case he.Code == "bundle_unavailable":
+		return InstallFailure{MessageKey: "plugins.install.error.bundle_unavailable", Message: msgBundleUnavailable, Status: http.StatusNotFound}, true
+	case he.Code == "bundle_invalid":
+		return InstallFailure{MessageKey: "plugins.install.error.bundle_invalid", Message: msgBundleInvalid, Status: http.StatusUnprocessableEntity}, true
+	case he.Code == "artifact_unavailable", he.Status >= 500, he.Status == http.StatusTooManyRequests, he.Status == http.StatusRequestTimeout:
+		return InstallFailure{MessageKey: "plugins.install.error.download_unavailable", Message: msgDownloadUnavailable, Retryable: true, Status: http.StatusServiceUnavailable}, true
+	}
+	return InstallFailure{MessageKey: "plugins.install.error.download_failed", Message: msgDownloadFailed, Retryable: true}, true
 }
 
 // marketplaceUnreachable reports a transport-level failure reaching the
@@ -211,6 +246,11 @@ func ClassifyInstallError(err error, hasOwner bool) InstallFailure {
 	// ut-docs#673/#703/#3541: marketplace codes are typed errors (errors.As
 	// through any "%w" wrapper) and none can succeed on retry.
 	if f, ok := MarketplaceCodeFailure(err, hasOwner); ok {
+		return f
+	}
+
+	// ut-docs#7996: the artifact GET's own answer, before the transport check.
+	if f, ok := artifactFailure(err); ok {
 		return f
 	}
 

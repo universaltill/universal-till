@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -797,6 +798,31 @@ func errorDataReason(raw json.RawMessage) string {
 		r = r[:maxErrorReasonLen]
 	}
 	return r
+}
+
+// maxErrorEnvelopeBody bounds a non-2xx body read for its error code.
+const maxErrorEnvelopeBody = 4 << 10
+
+var errorCodeRe = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
+
+// ReadErrorCode reads at most 4 KiB of r and returns the cloud error
+// envelope's error.code, or "" for an empty, HTML, garbage or oversized body
+// or a code outside ^[a-z0-9_]{1,64}$ (so a hostile code never reaches a log).
+// It never returns or keeps the message or the body (ut-docs#7996).
+func ReadErrorCode(r io.Reader) string {
+	raw, err := io.ReadAll(io.LimitReader(r, maxErrorEnvelopeBody+1))
+	if err != nil || len(raw) > maxErrorEnvelopeBody {
+		return ""
+	}
+	var env struct {
+		Error *struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(raw, &env) != nil || env.Error == nil || !errorCodeRe.MatchString(env.Error.Code) {
+		return ""
+	}
+	return env.Error.Code
 }
 
 // APIError is a structured error decoded from a marketplace JSON envelope's
