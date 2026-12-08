@@ -52,7 +52,7 @@
 <div class="store-cats" role="group" aria-label="{{ T "plugins.store.browse" }}" data-active-cat="{{ .ActiveCat }}">
   <button type="button" class="cat-chip{{ if not .ActiveCat }} active{{ end }}" data-cat="">{{ T "plugins.store.all" }} <span class="cat-n">{{ len .Items }}</span></button>
   {{ range .Categories }}
-  <button type="button" class="cat-chip{{ if eq .Type $.ActiveCat }} active{{ end }}" data-cat="{{ .Type }}">{{ T (printf "plugins.type.%s" .Type) }} <span class="cat-n">{{ .Count }}</span></button>
+  <button type="button" class="cat-chip{{ if eq .Type $.ActiveCat }} active{{ end }}" data-cat="{{ .Type }}">{{ if eq .Type "cloud" }}{{ T "plugins.store.cloud_filter" }}{{ else }}{{ pluginTypeLabel .Type }}{{ end }} <span class="cat-n">{{ .Count }}</span></button>
   {{ end }}
 </div>
 {{ end }}
@@ -61,11 +61,11 @@
   {{/* One link per listing; its accessible name is the plugin name, the
        type/badges/state are its description. */}}
   <a class="store-tile" href="{{ $it.DetailHref }}" aria-labelledby="store-tile-name-{{ $i }}" aria-describedby="store-tile-meta-{{ $i }}"
-     data-listing-id="{{ $it.ListingID }}" data-type="{{ $it.Type }}" data-name="{{ $it.Name }}" data-desc="{{ $it.Description }}">
+     data-listing-id="{{ $it.ListingID }}" data-type="{{ $it.Type }}"{{ if $it.Cloud }} data-cloud="1"{{ end }} data-name="{{ $it.Name }}" data-desc="{{ $it.Description }}">
     {{ template "store_logo" (dict "Item" $it "Large" false) }}
     <span class="store-tile-name" dir="auto" id="store-tile-name-{{ $i }}">{{ $it.Name }}</span>
     <span id="store-tile-meta-{{ $i }}" style="display:contents">
-      {{ if $it.Type }}<span class="store-tile-type muted">{{ T (printf "plugins.type.%s" $it.Type) }}</span>{{ end }}
+      {{ if $it.Type }}<span class="store-tile-type muted">{{ pluginTypeLabel $it.Type }}</span>{{ end }}
       <span class="store-badges">{{ template "store_badges" $it }}{{ template "store_state" $it }}</span>
     </span>
   </a>
@@ -106,7 +106,7 @@
     var q = (search && search.value || '').trim().toLowerCase();
     var shown = 0;
     cards.forEach(function (card) {
-      var catOk = activeCat === '' || card.getAttribute('data-type') === activeCat;
+      var catOk = activeCat === '' || (activeCat === 'cloud' ? card.hasAttribute('data-cloud') : card.getAttribute('data-type') === activeCat);
       var hay = ((card.getAttribute('data-name') || '') + ' ' + (card.getAttribute('data-desc') || '')).toLowerCase();
       var textOk = q === '' || hay.indexOf(q) !== -1;
       var visible = catOk && textOk;

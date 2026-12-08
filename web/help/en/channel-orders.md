@@ -15,6 +15,8 @@ Orders taken on your web shop or marketplaces and recorded on this till: what wa
 
 ## How to use it
 
+Orders appear here only after your shop has added the channel's plugin in my. (Plugins > Add to my shop) and connected it. Nothing is added by default. See [Cloud plugins](/help/plugins#cloud-plugins).
+
 1. Open **Online orders** from the ☰ menu. The newest order is first. Each row shows the order number, when it was placed, the channel it came from, its status, how many lines it has and the total.
 2. Tap an order number to see its lines: item, SKU, quantity, unit price, the line discount (for all its units together; the column shows only when a line has a discount), how many units were refunded and how many of those went back into stock. Below the lines, **Items** is the lines added up before discounts, **Line discounts** adds up the line discounts and **Order discount** shows a discount the shop could not put on one line, so the items, discounts, shipping and tax add up to the total. These rows show only when the order has a discount. A line marked **Not matched to an item** has no item here, so your stock was not changed for it; the till also raises a problem you can see on the back-office page.
 3. Stock goes down by the quantity ordered when the order is recorded, even if that takes an item below zero (the till warns you). A refund that the channel marks as restocked puts those units back. Customer details are never stored: only the customer's country is shown.
