@@ -360,13 +360,25 @@ func TestStockUploadAtTwentyThousandRows_FastAndSaleNeverBlocked(t *testing.T) {
 	mustExec(t, f.d, `DELETE FROM inventory WHERE item_id IN ('bulk1','bulk2','bulk3')`) // three orphan marks
 	ctx := context.Background()
 
+	// Wall-clock bounds are for the plain build; -race slows SQLite roughly
+	// 40x, so they widen 20x under it (CI runs internal/data without -race;
+	// ut-docs#8065). The sale's bound stays under the 5 s busy timeout, so
+	// the test still means "nowhere near it" under -race.
+	bound := func(d time.Duration) time.Duration {
+		if raceEnabled {
+			return d * 20
+		}
+		return d
+	}
+	saleBound := min(bound(time.Second), 4*time.Second)
+
 	start := time.Now()
 	rows, err := f.repo.Pending(ctx, 0, time.Now(), 500)
 	if err != nil || len(rows) != 500 {
 		t.Fatalf("pending = %d, %v", len(rows), err)
 	}
-	if d := time.Since(start); d > 2*time.Second {
-		t.Fatalf("Pending took %v at 20,000 rows", d)
+	if d := time.Since(start); d > bound(2*time.Second) {
+		t.Fatalf("Pending took %v at 20,000 rows, want under %v", d, bound(2*time.Second))
 	}
 
 	var worst time.Duration
@@ -389,11 +401,11 @@ func TestStockUploadAtTwentyThousandRows_FastAndSaleNeverBlocked(t *testing.T) {
 	if err != nil || n != 3 {
 		t.Fatalf("purge = %d, %v", n, err)
 	}
-	if d := time.Since(start); d > 2*time.Second {
-		t.Fatalf("PurgeOrphans took %v at 20,000 rows", d)
+	if d := time.Since(start); d > bound(2*time.Second) {
+		t.Fatalf("PurgeOrphans took %v at 20,000 rows, want under %v", d, bound(2*time.Second))
 	}
-	if worst > time.Second {
-		t.Fatalf("a sale waited %v behind the purge's write lock", worst)
+	if worst > saleBound {
+		t.Fatalf("a sale waited %v behind the purge's write lock, want under %v", worst, saleBound)
 	}
 }
 
