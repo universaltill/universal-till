@@ -14,6 +14,9 @@ func TestSaleScreenHeightHasVhFallback(t *testing.T) {
 	for _, re := range []string{
 		`body\.sale-screen \{ height: 100vh; height: 100dvh;`,
 		`body \{[^}]*min-height: 100vh; min-height: 100dvh;`,
+		// The next-steps card sits on the sale screen and is capped so it does
+		// not push Pay off screen; without a vh line the cap is lost on the S710.
+		`max-block-size: 35vh; max-block-size: 35dvh;`,
 	} {
 		if !regexp.MustCompile(re).Match(b) {
 			t.Errorf("app.css lacks a vh fallback before dvh: %s", re)
