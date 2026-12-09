@@ -54,7 +54,7 @@ func ApplyIOProfile(c Config, p IOProfile) (Config, error) {
 	case ProfileCreate7680:
 		c.IOMode, c.IOSize = IOCreate, androidChunkedBytes
 	default:
-		return c, errors.New("cryptovision: unknown io_mode " + string(p))
+		return c, errors.New("cryptovision: unknown io_mode " + string(p)) // core-neutral:allow driver moves to the fiscal module repo with #7471
 	}
 	return c, nil
 }

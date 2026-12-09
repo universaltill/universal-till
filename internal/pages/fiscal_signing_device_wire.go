@@ -148,7 +148,7 @@ func sdDriverName(ctx context.Context, d *common.Deps) string {
 		}
 	}
 	for _, n := range names {
-		if n == "cryptovision" {
+		if n == "cryptovision" { // core-neutral:allow prefers the built-in vendor driver; the preference leaves core with #7471
 			return n
 		}
 	}

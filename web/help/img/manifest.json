@@ -57,7 +57,7 @@
       "tr": "992123d36e434056277c803997866daac7304a1bcaeb84a496e354faaa3fcff9"
     },
     "claim": {
-      "en": "7a8993d56003c0cb966cb74383d80cf321dab9bbff08408e9de29a9d83592376",
+      "en": "7a84dace5a23d13fbc7bf6cbd50a2d9722fb2d38662308fa7b241b0d40d2ed44",
       "fa": "1e5f2405e342747468f46399562da85c84e7fbeafa43cf11d4c3c0f6c0bfa041",
       "ar": "65c9357fbc4c6463e0ac73fd7c6446f9a3b2110d00594adf66dcbfdf7361d554",
       "tr": "1c48b1ccc64dc47d5517bfb60c1b220a82b5c0e20b768f3b1a0507792e0bfd98"
@@ -594,7 +594,7 @@
       "sha256": "64e3cf0795f5687d1a051591dd280d83088b5d95d11d10e8d026ed4b5374d803"
     },
     "internal/pages/fiscal_signing_device_wire.go": {
-      "sha256": "2cfc0f76435bef1b1971be4c326c39040eeea67b4500f5b73e5db49181a0799e"
+      "sha256": "9cc0a3a742487ebe4786011409713405dec6de5367546233d3810cba681b6bd5"
     },
     "internal/pages/fiscal_simulator_control_off.go": {
       "sha256": "16209ce2acab1b93d57e57d101328bd2c2d66054a3a473789569f0a4df553b5d"
@@ -1701,7 +1701,7 @@
       "sha256": "57407a00df51976dcc278dfb99ee924a1f2941b9438991f91100134ca9892004"
     },
     "web/public/licenses.txt": {
-      "sha256": "a288186e839d8080db0d43c5c42eb3b598c87ffa7bf179f45f2737e03eaa0ab4"
+      "sha256": "bfcb4ddd0394137a5f32014d4106a7d9aac4e5b645af0a831274869f59be5651"
     },
     "web/public/list-reorder.js": {
       "sha256": "92a74d1d9a1d51a70698bfb9506d7def4f031c386a29dc3351c8de85fe9d58c3"
