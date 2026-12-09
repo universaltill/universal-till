@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/db"
 	"github.com/universaltill/universal-till/internal/httpserver"
@@ -117,7 +118,7 @@ func Serve(ctx context.Context, cfg *config.Config, failure Failure) (Result, er
 		serveErr <- srv.Serve(ln)
 	}()
 
-	log.Warnf("boot failed (%s), serving recovery screen on %s — ref %s: %s", failure.Kind, cfg.ListenAddr, failure.RefCode, failure.Detail)
+	log.Warnf("%s", bootFailedLine(failure.Kind, cfg.ListenAddr, failure.RefCode, failure.Detail))
 
 	select {
 	case <-ctx.Done():
@@ -165,4 +166,11 @@ func newHandler(cfg *config.Config, failure Failure, safeModeUsable bool, safeMo
 	// ADR-0235: on the on-reader app the recovery/safe-mode routes need the
 	// shell cookie too (pass-through elsewhere).
 	return shellguard.Middleware(languard.New(mux, allow))
+}
+
+// bootFailedLine is the till.log line written when a boot fails into
+// recovery mode. It carries the running binary's version so a log alone says
+// which build produced the recovery screen (ut-docs#7911).
+func bootFailedLine(kind Kind, listenAddr, refCode, detail string) string {
+	return fmt.Sprintf("boot failed (%s), serving recovery screen on %s — ref %s: %s (version=%s)", kind, listenAddr, refCode, detail, buildinfo.Version)
 }

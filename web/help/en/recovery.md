@@ -63,7 +63,7 @@ The till writes a technical log that support may ask for:
 - **Linux desktop:** `~/.local/share/universal-till/logs`
 - **Linux till installed as a service:** `/opt/unitill/data/logs`
 
-`till.log` is the newest file, `till.log.1` to `till.log.4` are older ones, and `desktop.log` is the app window's own log. Passwords and tokens are removed before anything is written, and the folder never grows past about 25 MB. While the till is running, a manager can also find the folder under Settings → Diagnostic mode → **Log files**, with buttons to copy its path and a diagnostics summary to send to support. The Android app does not write these files.
+`till.log` is the newest file, `till.log.1` to `till.log.4` are older ones, and `desktop.log` is the app window's own log. Passwords and tokens are removed before anything is written, and the folder never grows past about 25 MB. While the till is running, a manager can also find the folder under Settings → Diagnostic mode → **Log files**, with buttons to copy its path and a diagnostics summary to send to support. The Android app does not write these files. When the till shows this screen, the log's first line for that start names the version, program path and data folder, so support can tell which build ran.
 
 ## If the app opens a "could not start" window
 
