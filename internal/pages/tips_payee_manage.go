@@ -3,12 +3,10 @@ package pages
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
-	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
 
@@ -102,12 +100,7 @@ func registerTipsPayeeManageAPI(mux *http.ServeMux, d *common.Deps) {
 		if !payeeManageGuard(d, w, r) || payeeManageFollowerRefusal(d, authRepo, w, r, id, true) {
 			return
 		}
-		short := id
-		if len(short) > 6 {
-			short = short[:6]
-		}
-		former := fmt.Sprintf(httpx.T(httpx.ResolveLocale(w, r), "reports.tips.payee_former_name"), short)
-		deleted, err := authRepo.RemovePayee(r.Context(), id, former, getSessionUserID(r), time.Now().UTC().Format(time.RFC3339))
+		deleted, err := authRepo.RemovePayee(r.Context(), id, getSessionUserID(r), time.Now().UTC().Format(time.RFC3339))
 		if err != nil {
 			payeeManageError(w, r, err, "tips_payee_remove")
 			return

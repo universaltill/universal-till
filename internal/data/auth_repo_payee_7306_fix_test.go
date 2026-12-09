@@ -33,7 +33,7 @@ func TestF1_MainRemovesFollowerHasPayouts_FollowerRetiresAndRemoves(t *testing.T
 	pullBundle(t, NewSyncAdminRepo(primary.DB), NewSyncAdminRepo(replica.DB))
 	mustExec(t, replica, `INSERT INTO worker_allocations(id,source_type,source_id,cashier_id,amount_minor,allocated_at,note) VALUES('wa1','tip','',?,500,'2026-01-05T10:00:00Z','')`, id)
 
-	if deleted, err := pa.RemovePayee(ctx, id, "Former worker", actor, t7306Now); err != nil || !deleted {
+	if deleted, err := pa.RemovePayee(ctx, id, actor, t7306Now); err != nil || !deleted {
 		t.Fatalf("main: deleted=%v err=%v", deleted, err)
 	}
 	pullBundle(t, NewSyncAdminRepo(primary.DB), NewSyncAdminRepo(replica.DB))
@@ -51,12 +51,12 @@ func TestF1_MainRemovesFollowerHasPayouts_FollowerRetiresAndRemoves(t *testing.T
 	if _, found, _ := ra.FindPayee(ctx, "Sam Jones"); found {
 		t.Fatal("the key must be free for reuse")
 	}
-	deleted, err := ra.RemovePayee(ctx, id, "Former worker "+id[:6], actor, t7306Now)
+	deleted, err := ra.RemovePayee(ctx, id, actor, t7306Now)
 	if err != nil || deleted {
 		t.Fatalf("follower remove: deleted=%v err=%v, want anonymised", deleted, err)
 	}
 	u, _, _ = ra.GetUser(ctx, id)
-	if u.DisplayName != "Former worker "+id[:6] || strings.Contains(strings.ToLower(u.Username), "sam") {
+	if u.DisplayName != "~"+id[:6] || strings.Contains(strings.ToLower(u.Username), "sam") {
 		t.Fatalf("name not anonymised on the follower: %+v", u)
 	}
 	// Pulled again: stays as it is, no error.
@@ -82,7 +82,7 @@ func TestF5_BundlePropagatesRemoveAndCorrect(t *testing.T) {
 	if _, err := pa.CorrectPayeeName(ctx, sam, "Sam Jones", actor, t7306Now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pa.RemovePayee(ctx, ann, "Former worker "+ann[:6], actor, t7306Now); err != nil {
+	if _, err := pa.RemovePayee(ctx, ann, actor, t7306Now); err != nil {
 		t.Fatal(err)
 	}
 	pullBundle(t, NewSyncAdminRepo(primary.DB), NewSyncAdminRepo(replica.DB))
@@ -90,7 +90,7 @@ func TestF5_BundlePropagatesRemoveAndCorrect(t *testing.T) {
 	if u, _, _ := ra.GetUser(ctx, sam); u.DisplayName != "Sam Jones" || u.Username != "payee:sam jones" {
 		t.Fatalf("correction did not reach the follower: %+v", u)
 	}
-	if u, _, _ := ra.GetUser(ctx, ann); u.DisplayName != "Former worker "+ann[:6] || !IsRetiredPayee(u) {
+	if u, _, _ := ra.GetUser(ctx, ann); u.DisplayName != "~"+ann[:6] || !IsRetiredPayee(u) {
 		t.Fatalf("anonymisation did not reach the follower: %+v", u)
 	}
 }
@@ -102,7 +102,7 @@ func TestM5b_CorrectPayeeNameRefusedOnRetiredRow(t *testing.T) {
 	actor := seedActor(t, ar)
 	id, _, _ := ar.EnsurePayee(ctx, "Sam Jones")
 	mustExec(t, d, `INSERT INTO worker_allocations(id,source_type,source_id,cashier_id,amount_minor,allocated_at,note) VALUES('wa1','tip','',?,500,'2026-01-05T10:00:00Z','')`, id)
-	if _, err := ar.RemovePayee(ctx, id, "Former worker", actor, t7306Now); err != nil {
+	if _, err := ar.RemovePayee(ctx, id, actor, t7306Now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ar.CorrectPayeeName(ctx, id, "Samuel Jones", actor, t7306Now); !errors.Is(err, ErrPayeeRetired) {
@@ -200,7 +200,7 @@ func TestN1_KeptLocalMarkSetClearedAndDropped(t *testing.T) {
 	}
 	// Unpaid kept row: Remove deletes it and the mark goes with it.
 	mustExec(t, replica, `DELETE FROM worker_allocations WHERE id='wa2'`)
-	if deleted, err := ra.RemovePayee(ctx, "old1", "Former worker old1", "system", t7306Now); err != nil || !deleted {
+	if deleted, err := ra.RemovePayee(ctx, "old1", "system", t7306Now); err != nil || !deleted {
 		t.Fatalf("remove: deleted=%v err=%v", deleted, err)
 	}
 	if kept, _ := ra.PayeeKeptLocal(ctx, "old1"); kept {

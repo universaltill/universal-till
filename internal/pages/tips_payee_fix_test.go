@@ -113,7 +113,7 @@ func TestF1_FollowerRemovesRetiredRowOnlyAndCardListsOnlyThose(t *testing.T) {
 		t.Fatalf("follower remove of a retired row: %d %s", rec.Code, rec.Body.String())
 	}
 	u, _, _ := ar.GetUser(t.Context(), "gone1")
-	if u.DisplayName != "Former worker gone1" || strings.Contains(strings.ToLower(u.Username), "sam") {
+	if u.DisplayName != "~gone1" || strings.Contains(strings.ToLower(u.Username), "sam") {
 		t.Fatalf("not anonymised: %+v", u)
 	}
 	if rec := postPayeeAction(mux, "gone1", "remove", url.Values{}, adminUser, nil); rec.Code != http.StatusConflict {

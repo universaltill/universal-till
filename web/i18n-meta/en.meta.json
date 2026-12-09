@@ -52,7 +52,7 @@
   "reports.tips.payee_remove": {"description": "Button that removes a payout-only worker. Names the action in its confirmation dialog.", "review": "standard"},
   "reports.tips.payee_remove_confirm": {"description": "Question in the Remove payee dialog for a worker with no payouts; %s is the worker's name.", "review": "standard", "placeholders": ["the worker name"]},
   "reports.tips.payee_remove_confirm_paid": {"description": "Question in the Remove payee dialog for a worker that payouts name; %s is the worker's name. Retention warning per ADR-0063 amendment 1: legal wording, no country figure except the Great Britain s.27J three years; the owner confirms the final sentence on ut-docs#7306.", "review": "legal", "placeholders": ["the worker name"]},
-  "reports.tips.payee_former_name": {"description": "Name stored in place of a removed payout-only worker's name; %s is a short code from its id.", "review": "standard", "placeholders": ["a short code"]},
+  "reports.tips.payee_former_name_code": {"description": "Shown in reports, the export and the Worker filter in place of a removed payout-only worker's name. {code} is the first six characters of its id.", "review": "standard"},
   "reports.tips.payee_retired_note": {"description": "Note beside a payout-only worker row that this till keeps because payouts name it and the main till does not have the record (removed there, or never created there).", "review": "standard"},
   "reports.tips.payee_manage_forbidden": {"description": "Refusal when the signed-in user may not correct or remove a payout-only worker.", "review": "standard"},
   "reports.tips.payee_manage_primary": {"description": "Refusal on a till that follows a main till.", "review": "standard"},

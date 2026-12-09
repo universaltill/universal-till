@@ -161,7 +161,7 @@ func registerTipsSuggestAPI(mux *http.ServeMux, d *common.Deps) {
 
 		cur := httpx.ActiveCurrency()
 		users, _ := authRepo.ListUsers(ctx)
-		names := workerAllocationDisplayNames(users)
+		names := workerAllocationDisplayNames(httpx.RequestLocale(r), users)
 		retired := map[string]bool{}
 		for _, u := range users {
 			if data.IsRetiredPayee(u) {
