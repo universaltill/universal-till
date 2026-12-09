@@ -154,6 +154,13 @@
     "description": "Button next to the setup-needed message that starts the phone's card-reading setup.",
     "review": "standard"
   },
+  "reader_start_failed": {
+    "description": "Status line on the on-reader app (Stripe reader) when the till inside it fails to start; tapping the line retries.",
+    "review": "standard",
+    "placeholders": [
+      "short technical error text from the till engine, untranslated"
+    ]
+  },
   "reader_time_left": {
     "description": "Countdown shown during a card tap: seconds left before the request times out. Wording rule: no statement about charging.",
     "review": "standard",

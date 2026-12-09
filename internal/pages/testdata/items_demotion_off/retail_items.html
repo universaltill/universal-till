@@ -1368,6 +1368,7 @@
               <video id="image-viewfinder-video" class="camera-overlay-video" autoplay playsinline muted></video>
               <div class="field-pair">
                 <button type="button" class="btn secondary" id="image-viewfinder-capture-btn">Capture</button>
+                <button type="button" class="btn secondary" id="image-viewfinder-switch-btn">Switch camera</button>
                 <button type="button" class="btn secondary" id="image-viewfinder-cancel-btn">Cancel</button>
               </div>
               <div id="image-viewfinder-msg" class="muted" aria-live="polite" style="min-height:1.2rem"></div>
@@ -3235,9 +3236,13 @@
   });
   modal.addEventListener('close', stopViewfinder);
 
+  
+  function viewfinderFacing() {
+    try { return localStorage.getItem('ut.scan.facing') === 'user' ? 'user' : 'environment'; } catch (e) { return 'environment'; }
+  }
   function openViewfinder() {
     viewfinderBusy = true;
-    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: viewfinderFacing() } })
       .then(function (stream) {
         viewfinderStream = stream;
         viewfinderVideo.srcObject = stream;
@@ -3277,13 +3282,19 @@
   }
   cameraBtn.addEventListener('click', function () {
     if (viewfinderBusy) return; 
-    if (!appleTouch && !window.AndroidKiosk && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+    if (!appleTouch && (!window.AndroidKiosk || document.body.classList.contains('on-reader')) && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
       openViewfinder();
     } else {
       imageFileCamera.click();
     }
   });
   viewfinderCancelBtn.addEventListener('click', stopViewfinder);
+  document.getElementById('image-viewfinder-switch-btn').addEventListener('click', function () {
+    try { localStorage.setItem('ut.scan.facing', viewfinderFacing() === 'user' ? 'environment' : 'user'); } catch (e) {   }
+    stopViewfinder();
+    viewfinderBusy = true;
+    openViewfinder();
+  });
   viewfinderCaptureBtn.addEventListener('click', function () {
     
     

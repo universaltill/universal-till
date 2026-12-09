@@ -1480,6 +1480,10 @@ class MainActivity : SelfUpdateActivity() {
         pinConfirmed = false
         cancelPendingPinCheck()
         hidePinWarning()
+        // ut-docs#7093 / ADR-0235 D7: the on-reader app never pins (see engageKioskLock), so there is nothing to
+        // release. On the S710 the OS closes the whole task (`clear-task-all`) when stopLockTask() is called on
+        // a never-pinned task, which made the Stripe launcher show "Launching Universal Till..." forever.
+        if (!ReaderPolicy.allowsKioskLock()) return
         try {
             stopLockTask()
         } catch (e: Exception) {
@@ -1787,6 +1791,9 @@ class MainActivity : SelfUpdateActivity() {
         selfUpdateOnCreate()
 
         webView = findViewById(R.id.webview)
+        // Debug builds only: lets chrome://inspect attach (adb forward) to see the real page on a device whose WebView
+        // is too old for some CSS (ut-docs#7093: color-mix on the S710). Never in a release build.
+        if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
         statusView = findViewById(R.id.status)
         pinWarning = findViewById(R.id.pin_warning)
         // ut-docs#8000: tapping the red banner asks Android to pin again (one
@@ -2122,6 +2129,12 @@ class MainActivity : SelfUpdateActivity() {
                     filePathCallback: ValueCallback<Array<Uri>>?,
                     fileChooserParams: FileChooserParams?,
                 ): Boolean {
+                    // ut-docs#7093 / ADR-0235: the S710 has no gallery; Android's picker there never gives the screen
+                    // back to the app. Answer "nothing chosen" and stay in the app.
+                    if (!ReaderPolicy.allowsFilePicker()) {
+                        filePathCallback?.onReceiveValue(null)
+                        return true
+                    }
                     // A second chooser opening while one is already pending
                     // (shouldn't happen from a single WebView, but the
                     // contract requires resolving any outstanding callback)
@@ -2163,8 +2176,11 @@ class MainActivity : SelfUpdateActivity() {
                 // capture feature is actually used" is satisfied by simply
                 // not requesting these anywhere else in this file.
                 override fun onPermissionRequest(request: PermissionRequest) {
-                    // ut-docs#7093 / ADR-0235 D6: the on-reader app declares neither CAMERA nor RECORD_AUDIO.
-                    if (!ReaderPolicy.allowsCamera() || !ReaderPolicy.allowsMicrophone()) {
+                    // ut-docs#7093 / ADR-0235 (amended 2026-12-09): the on-reader app may use the camera (barcodes)
+                    // but never the microphone: a request that includes audio, or video when the camera is off, is denied.
+                    val askedVideo = request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
+                    val askedAudio = request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+                    if ((askedVideo && !ReaderPolicy.allowsCamera()) || (askedAudio && !ReaderPolicy.allowsMicrophone())) {
                         request.deny()
                         return
                     }

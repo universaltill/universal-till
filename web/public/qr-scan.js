@@ -82,6 +82,10 @@
   // rejects. getSupportedFormats() resolves to [] there, so a native
   // detector is trusted only if it reads at least one wanted format.
   function usableNativeDetector(formats) {
+    // The on-reader app (Stripe S710, no Google Play services): the WebView's native detector needs
+    // Play services and probing it kills the app with an uncaught Java exception (ut-docs#7093), so
+    // it always uses the bundled decoder.
+    if (document.body && document.body.classList.contains('on-reader')) return Promise.resolve(null);
     var native = nativeDetector(formats);
     if (!native) return Promise.resolve(null);
     var probe = window.BarcodeDetector.getSupportedFormats;

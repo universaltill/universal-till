@@ -57,7 +57,7 @@
       "tr": "992123d36e434056277c803997866daac7304a1bcaeb84a496e354faaa3fcff9"
     },
     "claim": {
-      "en": "7a8993d56003c0cb966cb74383d80cf321dab9bbff08408e9de29a9d83592376",
+      "en": "7a84dace5a23d13fbc7bf6cbd50a2d9722fb2d38662308fa7b241b0d40d2ed44",
       "fa": "1e5f2405e342747468f46399562da85c84e7fbeafa43cf11d4c3c0f6c0bfa041",
       "ar": "65c9357fbc4c6463e0ac73fd7c6446f9a3b2110d00594adf66dcbfdf7361d554",
       "tr": "1c48b1ccc64dc47d5517bfb60c1b220a82b5c0e20b768f3b1a0507792e0bfd98"
@@ -594,7 +594,7 @@
       "sha256": "64e3cf0795f5687d1a051591dd280d83088b5d95d11d10e8d026ed4b5374d803"
     },
     "internal/pages/fiscal_signing_device_wire.go": {
-      "sha256": "2cfc0f76435bef1b1971be4c326c39040eeea67b4500f5b73e5db49181a0799e"
+      "sha256": "9cc0a3a742487ebe4786011409713405dec6de5367546233d3810cba681b6bd5"
     },
     "internal/pages/fiscal_simulator_control_off.go": {
       "sha256": "16209ce2acab1b93d57e57d101328bd2c2d66054a3a473789569f0a4df553b5d"
@@ -1038,10 +1038,10 @@
       "sha256": "7e1408016415485e7eec35810d9144eb10bc988ea0094000f8dfbb1ca5a0d002"
     },
     "web/public/app.css": {
-      "sha256": "6fa3906253ec4a5c724ccdd229efec0639176d0afa85bbf18baaa92e4c3178b2"
+      "sha256": "8c75f0eda50dfa29a6fc100fa9cb921ab7e9e95dae18a498c11d17a73da2823c"
     },
     "web/public/app.js": {
-      "sha256": "0473bf3971ecac0345ab7da5e11700b7f98288d08a1e7c4ea27d2c435c88bd1b"
+      "sha256": "047e327ec6b98a0128d7e6b5056e499b1c2d9e5f0fe01180712f6c6c049064b6"
     },
     "web/public/assets/category-icons/aftershave.svg": {
       "sha256": "3d0fb2f186b2512eddf01566e9a4f8de21a1e35ad507daca86480204232f09d7"
@@ -1701,7 +1701,7 @@
       "sha256": "57407a00df51976dcc278dfb99ee924a1f2941b9438991f91100134ca9892004"
     },
     "web/public/licenses.txt": {
-      "sha256": "a288186e839d8080db0d43c5c42eb3b598c87ffa7bf179f45f2737e03eaa0ab4"
+      "sha256": "fff79858ea5f02e74e85b54fe24d4e9c4489e96140c4405133d50ffceba33666"
     },
     "web/public/list-reorder.js": {
       "sha256": "92a74d1d9a1d51a70698bfb9506d7def4f031c386a29dc3351c8de85fe9d58c3"
@@ -1719,13 +1719,13 @@
       "sha256": "ca4e9491fe4e9fdac6183afccc459b1532a7de09e475ebecec9582a16849159b"
     },
     "web/public/qr-scan.js": {
-      "sha256": "1c9cb172be73678bed95ddb42a29e169b1c9f827a2208164341ba4d98c6482c2"
+      "sha256": "209e552b19e30e45dbd04db8e69d0a23d183bf742d2df5e6cc49c674bc276ca7"
     },
     "web/public/radiogroup.js": {
       "sha256": "8f5dd58a9c27af8c0f212debc0755aded500d61555599b16d8dc5b0e0d751778"
     },
     "web/public/reader.css": {
-      "sha256": "3dd78dd19a751d91b25db9005436e4aca3a2db5f5ab28c53a64a25960e13b7fd"
+      "sha256": "e6b12a4d1791886910eedef6bbdb3db06ef1824b8ce94d875fffa7a8670f0ddc"
     },
     "web/public/reader.js": {
       "sha256": "3c17105e958754dbf6cb4ff910116276dd7e83601067d4475c97c22ea64d56ec"
@@ -1824,7 +1824,7 @@
       "sha256": "d285b1538e9b0808756b7c3be69e7b7fc79d11341b330ddbcc7dcf1c57765289"
     },
     "web/ui/layouts/base.html": {
-      "sha256": "da0d499ba6dc8a20c5d9f73de9d01b0b608271a8154872fc842285b8112e5d25"
+      "sha256": "bf48b577f16315dbf16ffff73d585014e22f533c1fe1d2a6a540d6c7607f07dc"
     },
     "web/ui/pages/about.html": {
       "sha256": "445d92b016b4043f1b32eefeca34d9c677b28108662407afc2c90ac3ddac81e2"
@@ -1848,7 +1848,7 @@
       "sha256": "d689ff469982654ef163e0a00850475acbe4f4cac78eca7a567f1dfb0f2a1a82"
     },
     "web/ui/pages/catalog.html": {
-      "sha256": "3dd2eff9824bf462bc6818d65c0010cb2f65b4530c40405d9cf51a43c93b071a"
+      "sha256": "e47782f33660c4bc6aa39ed0cee835cc6f40b6d2e4792b1bf7e17d31667b91ac"
     },
     "web/ui/pages/categories.html": {
       "sha256": "c67c670cc85ff0a31726555314027d7015999d63cd73e38d594866ae3bbb6809"
@@ -1911,7 +1911,7 @@
       "sha256": "ad9c10f72169207128265e55cd24904251319e134f50480aac64661b3ae88a0a"
     },
     "web/ui/pages/index.html": {
-      "sha256": "e70fddfb7f99b31ac86747aecc61b51ba79dbc1a605bd11aba966dde6e2b940c"
+      "sha256": "6e9963a6b06c25e93f3a05846807e1942e8465fbbecd516c5593107d81460f6a"
     },
     "web/ui/pages/inventory.html": {
       "sha256": "4b7c2442334e0198a66bc6179992a366f78c4da535bc50661571592245284b50"
