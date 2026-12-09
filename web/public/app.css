@@ -149,7 +149,7 @@ h3 { font-size: 1rem; font-weight: 600; margin: .2rem 0; }
 a { color: var(--accent); }
 /* Column layout so the sale screen fills the viewport exactly below the
    nav, whatever height the nav ends up (one row or two). */
-body { display: flex; flex-direction: column; min-height: 100dvh; margin: 0; }
+body { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; margin: 0; }
 .container { max-width: 1500px; margin: 0 auto; padding: 1rem 1.25rem 2rem; width: 100%; }
 /* Sale screen fills the full viewport width — no dead side gutters on wide
    till displays (ut-docs#161). Admin/reports/settings pages keep the
@@ -165,7 +165,7 @@ body.sale-screen .container { max-width: none; }
 /* Sale screen gets a DEFINITE height (not just min-height) so the grid's
    1fr rows resolve and the basket scrolls internally instead of growing
    and pushing the tender panel off-screen. */
-body.sale-screen { height: 100dvh; overflow: hidden; }
+body.sale-screen { height: 100vh; height: 100dvh; overflow: hidden; }
 body.sale-screen #ut-page { flex: 1 1 auto; }
 body.sale-screen #ut-page > main.container { flex: 1 1 auto; min-height: 0; display: flex;
   flex-direction: column; padding-top: .6rem; padding-bottom: 0; }
@@ -958,7 +958,7 @@ html[dir="rtl"] .backoffice-problem > details:not([open]) > summary::before, htm
    it fills the viewport below the page title and scrolls inside. The frame
    document pads itself (plugin_page.go), so the card has no padding here. */
 .plugin-page-frame { display: block; inline-size: 100%; padding: 0;
-                     block-size: calc(100dvh - 9rem); min-block-size: 18rem;
+                     block-size: calc(100vh - 9rem); block-size: calc(100dvh - 9rem); min-block-size: 18rem;
                      margin-block-start: .6rem; }
 /* ut-docs#1901: the add/edit-item form moved into a full-screen <dialog>
    (#item-form-modal below), so the list no longer shares this row with a
@@ -2260,7 +2260,7 @@ body.osk-padded .item-form-modal { block-size: calc(100% - var(--osk-reserved-he
     grid-template-areas: "basket" "tender" "products";
     height: auto;
   }
-  .pos-container > .basket { max-height: 45dvh; }
+  .pos-container > .basket { max-height: 45vh; max-height: 45dvh; }
   /* ut-docs#2308 AC3: below the same breakpoint .pos-container itself
      stacks at, the divider is inactive -- not just visually hidden, never
      rendered as interactive. `display: none` alone is sufficient (a
@@ -2300,10 +2300,11 @@ body.osk-padded .item-form-modal { block-size: calc(100% - var(--osk-reserved-he
    e2e/tests/tablet-tier-totals-416.spec.ts. */
 @media (max-width: 480px) {
   .pos-container {
+    grid-template-rows: minmax(min-content, 45vh) minmax(min-content, 1fr) minmax(min-content, 26vh);
     grid-template-rows: minmax(min-content, 45dvh) minmax(min-content, 1fr) minmax(min-content, 26dvh);
     overflow-y: auto;
   }
-  .pos-container > .products { max-height: 26dvh; }
+  .pos-container > .products { max-height: 26vh; max-height: 26dvh; }
 }
 /* ut-docs#2918: a landscape phone (844x390, 896x414, 800x360) is inside the
    900px stacked tier but too short for it: basket (capped at 45dvh), tender
@@ -2433,7 +2434,7 @@ body.osk-padded .item-form-modal { block-size: calc(100% - var(--osk-reserved-he
     box-shadow: 0 -4px 16px rgba(15, 23, 42, .14);
   }
   .pos-container > .tender:has(dialog[open]) { position: static; z-index: auto; }
-  .pos-container > .products { max-height: 80dvh; }
+  .pos-container > .products { max-height: 80vh; max-height: 80dvh; }
 }
 
 /* ut-docs#5220: the stacked tier taller than 700px at UI scale > 1. The
@@ -3456,7 +3457,7 @@ body.osk-padded .modifier-modal.category-items-modal { inset-block-end: var(--os
    lock/exit) and keeps .modifier-modal::backdrop. */
 #modifier-modal, #order-type-prompt-modal, #table-modal, #barcode-backfill-modal, #sku-backfill-modal, #table-qr-modal {
   position: fixed; inset: 0; margin: auto; block-size: fit-content;
-  max-block-size: calc(100dvh - 8rem); overflow-y: auto; z-index: 500;
+  max-block-size: calc(100vh - 8rem); max-block-size: calc(100dvh - 8rem); overflow-y: auto; z-index: 500;
 }
 #modifier-modal { z-index: 560; }
 #order-type-prompt-modal { z-index: 570; }
@@ -3479,6 +3480,7 @@ body.osk-padded #elevation-modal[open],
 body.osk-padded #hold-modal[open],
 body.osk-padded #pfand-modal[open] {
   inset-block-start: .5rem;
+  max-block-size: calc(100vh - var(--osk-reserved-height, 17rem) - 1rem);
   max-block-size: calc(100dvh - var(--osk-reserved-height, 17rem) - 1rem);
   overflow-y: auto; overscroll-behavior: contain;
   /* ut-docs#5334: the sticky action row below covers the bottom ~5.05rem
@@ -3552,7 +3554,7 @@ body.osk-padded #pfand-modal .modifier-actions {
   html:has(:is(.record-dialog, .dialog-beside-chrome)[open]) #ut-confirm {
     inset-block: auto calc(var(--phone-sb-h, 4rem) + .5rem + env(safe-area-inset-bottom));
     max-block-size: calc(100vh - var(--phone-sb-h, 4rem) - 11rem);
-    max-block-size: calc(100dvh - var(--phone-sb-h, 4rem) - 11rem); }
+    max-block-size: calc(100vh - var(--phone-sb-h, 4rem) - 11rem); max-block-size: calc(100dvh - var(--phone-sb-h, 4rem) - 11rem); }
   /* With the keyboard band reserved the box ends higher, so re-cap it too
      (bottom offset + 11rem): otherwise a long question grows up over the
      head again (review of #6131: top -32px at 320x568). */
@@ -4234,7 +4236,7 @@ body.osk-padded #pfand-modal .modifier-actions {
    get the height back. A long basket scrolls inside .basket-scroll. */
 /* ut-docs#5220: the same 18.5rem floor as the 701px+ block's 45dvh cap. */
 @media (min-width: 481px) and (max-width: 900px) and (min-height: 900px) {
-  .pos-container > .basket { max-height: max(38dvh, 18.5rem); }
+  .pos-container > .basket { max-height: 38vh; max-height: max(38dvh, 18.5rem); }
 }
 /* Tier 1 -- room for everything on one row (800px at scale 1). Tier 2 --
    the name gets its own row above the controls (600px at scale 1, 800px at
@@ -4871,7 +4873,9 @@ body.osk-padded #pfand-modal .modifier-actions {
   margin: 0;
   width: min(26rem, 92vw);
   max-width: 92vw;
+  height: 100vh;
   height: 100dvh;
+  max-height: 100vh;
   max-height: 100dvh;
   border: none;
   border-start-start-radius: var(--radius-lg);
@@ -4909,7 +4913,9 @@ body.osk-padded #pfand-modal .modifier-actions {
    from #osk's own measured height) instead of a hardcoded 15.5rem that had
    drifted ~1.45rem short of the keyboard's real rendered height. */
 body.osk-padded .payment-overlay {
+  height: calc(100vh - var(--osk-reserved-height, 17rem));
   height: calc(100dvh - var(--osk-reserved-height, 17rem));
+  max-height: calc(100vh - var(--osk-reserved-height, 17rem));
   max-height: calc(100dvh - var(--osk-reserved-height, 17rem));
 }
 .payment-overlay-body {
@@ -7869,6 +7875,7 @@ body.osk-padded .record-dialog { block-size: calc(100% - var(--osk-reserved-heig
      over the 56px top bar and ☰; keep them below it (ut-docs#6118). */
   body.osk-padded :is(#elevation-modal, #hold-modal, #pfand-modal)[open] {
     inset-block-start: calc(var(--phone-top-h) + .5rem);
+    max-block-size: calc(100vh - var(--osk-reserved-height, 17rem) - var(--phone-top-h) - 1rem);
     max-block-size: calc(100dvh - var(--osk-reserved-height, 17rem) - var(--phone-top-h) - 1rem);
   }
   .pos-container {
