@@ -24,7 +24,7 @@ type fakeMainReceipts struct {
 	auth   atomic.Value
 	path   atomic.Value
 	status int
-	delay  time.Duration
+	delay  atomic.Int64 // nanoseconds; the handler goroutine reads it
 	body   string
 }
 
@@ -35,9 +35,9 @@ func newFakeMainReceipts(t *testing.T, status int, body string) *fakeMainReceipt
 		f.calls.Add(1)
 		f.auth.Store(r.Header.Get("Authorization"))
 		f.path.Store(r.URL.Path)
-		if f.delay > 0 {
+		if d := time.Duration(f.delay.Load()); d > 0 {
 			select {
-			case <-time.After(f.delay):
+			case <-time.After(d):
 			case <-r.Context().Done():
 				return
 			}
@@ -112,7 +112,7 @@ func TestMainReceiptsSource_CacheHoldsOneEntry(t *testing.T) {
 
 func TestMainReceiptsSource_TimesOutAndDoesNotCacheFailures(t *testing.T) {
 	main := newFakeMainReceipts(t, 200, mainReceiptsOK)
-	main.delay = 3 * time.Second
+	main.delay.Store(int64(3 * time.Second))
 	dbase := replicaDB(t, main.srv.URL)
 	src := newMainReceiptsSource(http.DefaultClient)
 	src.timeout = 80 * time.Millisecond
@@ -125,7 +125,7 @@ func TestMainReceiptsSource_TimesOutAndDoesNotCacheFailures(t *testing.T) {
 		t.Fatalf("took %s, want it to stop at the timeout", el)
 	}
 	// Not cached: once main answers, the next read gets it.
-	main.delay = 0
+	main.delay.Store(0)
 	if res, err := src.fetch(context.Background(), dbase); err != nil || len(res.Receipts) != 1 {
 		t.Fatalf("after recovery: %+v, %v", res, err)
 	}
