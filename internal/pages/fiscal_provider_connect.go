@@ -59,7 +59,7 @@ var connectStepKeys = map[string]string{
 func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 	available := func(w http.ResponseWriter, r *http.Request) bool {
 		if !signingProviderFlagOn(d) || !signingProviderMarket(d) {
-			httpx.RenderError(w, r, http.StatusNotFound, "fiscaldevice.error.not_found", nil)
+			httpx.RenderErrorTitled(w, r, http.StatusNotFound, "settings.fiscal_provider.title", "settings.fiscal_provider.unavailable_on_till", nil)
 			return false
 		}
 		return true

@@ -14,7 +14,7 @@ This feature is **off by default** and ships for **testing only**. Germany is no
 
 ## Choose the provider
 
-**Settings > Fiscal / TSE provider** lists the ways this shop can sign its sales. **None** is the default. **Hardware TSE** needs a signing card plugged into this main till. Changing the provider needs the owner's PIN, and only when nothing is open: no open shift, no sale on hold and no open transaction on the card. Leaving the hardware provider also needs a saved, checked export that covers everything the card signed. Satellite tills show the choice but cannot change it.
+**Settings > Fiscal / TSE provider** (also under **Menu > Administration**, shown once the choice is available on this till) lists the ways this shop can sign its sales. **None** is the default. **Hardware TSE** needs a signing card plugged into this main till. Changing the provider needs the owner's PIN, and only when nothing is open: no open shift, no sale on hold and no open transaction on the card. Leaving the hardware provider also needs a saved, checked export that covers everything the card signed. Satellite tills show the choice but cannot change it.
 
 A cloud signing service appears as its own card, with a **Connect** button, only when a signing add-on for it is installed. Choosing it works the same way (owner PIN, nothing open). See [Connect a cloud signing service](/help/cloud-signing-connect) for entering its account id and access token.
 

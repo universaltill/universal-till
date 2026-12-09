@@ -51,6 +51,9 @@ var adminFragmentCapableHrefs = func() map[string]bool {
 			m[k] = true
 		}
 	}
+	// ut-docs#7924: the provider page is a full Settings page with no
+	// admin-tree fragment handler, so its row stays a plain link.
+	delete(m, "/ui/settings/fiscal-provider")
 	return m
 }()
 
@@ -67,7 +70,7 @@ var adminGroupOrder = []struct {
 	headingKey string
 	keys       []string
 }{
-	{"admin.group.fiscal", []string{"/fiscal-register", "/fiscal-device"}},
+	{"admin.group.fiscal", []string{"/fiscal-register", "/ui/settings/fiscal-provider", "/fiscal-device"}},
 	{"admin.group.locations", []string{"/locations", "/registers"}},
 	{"admin.group.localization", []string{"/translations", "/country-settings"}},
 }

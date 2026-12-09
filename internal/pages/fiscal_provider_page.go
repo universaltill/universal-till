@@ -75,10 +75,21 @@ func uitoa(n uint64) string {
 	return string(b[i:])
 }
 
+// fiscalProviderEntryVisible: the provider page can work on this till, so its
+// Settings entry is offered (ut-docs#7924): flag on, a choosing market, and
+// something selectable (a hardware driver or an answering signer plugin).
+// The viewer's settings permission is checked by the caller.
+func fiscalProviderEntryVisible(ctx context.Context, d *common.Deps) bool {
+	if d == nil || !signingProviderFlagOn(d) || !signingProviderMarket(d) {
+		return false
+	}
+	return fiscal.Selectable(fiscal.ProviderHardware, signingdevice.Drivers()) || fiscalStatusAvailable(ctx, d)
+}
+
 func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 	available := func(w http.ResponseWriter, r *http.Request) bool {
 		if !signingProviderFlagOn(d) || !signingProviderMarket(d) {
-			httpx.RenderError(w, r, http.StatusNotFound, "fiscaldevice.error.not_found", nil)
+			httpx.RenderErrorTitled(w, r, http.StatusNotFound, "settings.fiscal_provider.title", "settings.fiscal_provider.unavailable_on_till", nil)
 			return false
 		}
 		return true
@@ -132,7 +143,7 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		if !fiscal.Selectable(to, signingdevice.Drivers()) && !fiscal.SelectableCloud(to, signingProviderFlagOn(d), fiscalStatusAvailable(ctx, d)) {
-			httpx.RenderError(w, r, http.StatusConflict, "settings.fiscal_provider.not_available", nil)
+			httpx.RenderError(w, r, http.StatusConflict, "settings.fiscal_provider.unavailable_on_till", nil)
 			return
 		}
 		country := d.CurrentState().Country

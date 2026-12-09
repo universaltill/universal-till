@@ -56,6 +56,7 @@ const permissionOtherGroup = "other"
 var menuCompositePredicates = map[string]string{
 	"fiscal_register_de": "settings", // settings AND the shop's country/plugin
 	"fiscal_device_tr":   "settings", // settings AND the shop's country/plugin
+	"fiscal_provider_de": "settings", // settings AND flag, market and a selectable signer
 	"administration":     "",         // derived from its children's gates
 }
 

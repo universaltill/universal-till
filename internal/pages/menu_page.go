@@ -270,6 +270,11 @@ func init() {
 		"fiscal_device_tr": func(v *menuVisibility) bool {
 			return v.visible("settings") && strings.EqualFold(strings.TrimSpace(v.d.CurrentState().Country), "TR") && fiscalDevicePluginActive(v.r.Context(), v.d)
 		},
+		// ut-docs#7924: the fiscal / TSE provider page (ADR-0226/0241) — the
+		// entry shows only when the page can work (fiscalProviderEntryVisible).
+		"fiscal_provider_de": func(v *menuVisibility) bool {
+			return v.visible("settings") && fiscalProviderEntryVisible(v.r.Context(), v.d)
+		},
 		// ut-docs#2008: gates the /admin tile itself -- visible only when the
 		// viewer can see at least one of the six destinations /admin would
 		// list, so the tile is never shown-then-refused (the same shape every

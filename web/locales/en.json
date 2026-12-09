@@ -5995,6 +5995,7 @@
   "settings.fiscal_provider.satellite_readonly": "This is a satellite till. The provider is set on the main till.",
   "settings.fiscal_provider.shadow_notice": "Test mode. Germany is not live yet, so signatures from this setup are for testing only.",
   "settings.fiscal_provider.title": "Fiscal / TSE provider",
+  "settings.fiscal_provider.unavailable_on_till": "The fiscal / TSE provider choice is not available on this till.",
   "settings.fiscal_provider.fiskaltrust.name": "fiskaltrust",
   "settings.fiscal_connect.title": "Connect the signing service",
   "settings.fiscal_connect.intro": "Enter the account details for the signing service you use. This till then asks it to sign each sale.",
