@@ -188,6 +188,14 @@ func TestEODClose_AtomicAgainstConcurrentApply(t *testing.T) {
 		done <- nil
 	}()
 
+	// Under -race a close holds the write lock ~40x longer and the applier's
+	// SQLite busy handler backs off in steps of up to 100 ms, so a 3 ms gap
+	// between closes can starve it to the 5 s busy timeout (ut-docs#8065).
+	// The plain build keeps the tight interleaving.
+	gap := 3 * time.Millisecond
+	if raceEnabled {
+		gap = 150 * time.Millisecond
+	}
 	total := 0
 	prev := time.Now().Add(-2000 * time.Hour)
 	closeOnce := func(final bool) {
@@ -216,7 +224,7 @@ func TestEODClose_AtomicAgainstConcurrentApply(t *testing.T) {
 			running = false
 		default:
 			closeOnce(false)
-			time.Sleep(3 * time.Millisecond)
+			time.Sleep(gap)
 		}
 	}
 	closeOnce(true)
