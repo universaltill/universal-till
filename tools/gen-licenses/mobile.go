@@ -45,9 +45,11 @@ func androidApache(coord, name, version, source string) MobileComponent {
 		Name: name, Version: version, Source: source, Licence: "Apache-2.0", LicenceFiles: []string{apacheLicence}}}
 }
 
-func stripeAndroid(artifact string) MobileComponent {
+// stripeAndroid lists one Stripe Terminal Android artifact; builds names the
+// app flavours that ship it (Tap to Pay arm64 builds, the on-reader app).
+func stripeAndroid(artifact, builds string) MobileComponent {
 	return MobileComponent{Section: sectionAndroid, Declared: "com.stripe:" + artifact + ":6.0.0", Component: Component{
-		Name: "Stripe Terminal Android SDK (" + artifact + ", Tap to Pay builds only)", Version: "6.0.0",
+		Name: "Stripe Terminal Android SDK (" + artifact + ", " + builds + ")", Version: "6.0.0",
 		Source: "https://github.com/stripe/stripe-terminal-android", Licence: "MIT, subject to the Stripe Terminal Terms",
 		LicenceFiles: []string{stripeLicence}}}
 }
@@ -60,8 +62,9 @@ var MobileComponents = []MobileComponent{
 	androidApache("androidx.core:core-ktx", "AndroidX Core KTX", "1.15.0", "https://developer.android.com/jetpack/androidx"),
 	androidApache("androidx.webkit:webkit", "AndroidX WebKit", "1.12.1", "https://developer.android.com/jetpack/androidx"),
 	androidApache("com.squareup.okhttp3:okhttp", "OkHttp", "4.12.0", "https://square.github.io/okhttp/"),
-	stripeAndroid("stripeterminal-core"),
-	stripeAndroid("stripeterminal-taptopay"),
+	stripeAndroid("stripeterminal-core", "Tap to Pay and on-reader builds"),
+	stripeAndroid("stripeterminal-taptopay", "Tap to Pay builds only"),
+	stripeAndroid("stripeterminal-appsondevices", "on-reader builds only"),
 	{Section: sectionIOS, Declared: "stripe-terminal-ios-spm@6.0.0", Component: Component{
 		Name: "Stripe Terminal iOS SDK (stripe-terminal-ios-spm)", Version: "6.0.0",
 		Source:  "https://github.com/stripe/stripe-terminal-ios-spm (licence text from https://github.com/stripe/stripe-terminal-ios, the SDK's source repository; the SwiftPM mirror carries no LICENSE file)",
