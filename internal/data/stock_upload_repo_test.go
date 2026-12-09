@@ -347,10 +347,6 @@ func TestStockUploadQueriesUseTheInventoryIndex(t *testing.T) {
 	}
 }
 
-// 20,000 inventory rows and marks is what the migration backfill creates on
-// upgrade. Pending and a purge chunk are fast, and a sale's UPDATE running
-// beside the purge never waits anywhere near the 5 s busy timeout (it was
-// 12.9 s of lock before).
 // raceBound widens a wall-clock bound for the plain build 20x under -race,
 // which slows modernc's SQLite roughly 40x (CI runs internal/data without
 // -race; ut-docs#7701, ut-docs#8065).
@@ -361,6 +357,10 @@ func raceBound(d time.Duration) time.Duration {
 	return d
 }
 
+// 20,000 inventory rows and marks is what the migration backfill creates on
+// upgrade. Pending and a purge chunk are fast, and a sale's UPDATE running
+// beside the purge never waits anywhere near the 5 s busy timeout (it was
+// 12.9 s of lock before).
 func TestStockUploadAtTwentyThousandRows_FastAndSaleNeverBlocked(t *testing.T) {
 	if testing.Short() {
 		t.Skip("20,000-row timing test")
