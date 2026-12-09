@@ -54,7 +54,7 @@ only show in local `-race` runs.
 ## Verification
 
 - Plain: `go test -count=1 -run 'TestStockUpload|TestEODClose_AtomicAgainstConcurrentApply' ./internal/data/` passes; `TestAuditPage_` passes with `TZ=UTC`, `America/Los_Angeles` and `Asia/Tokyo`.
-- `-race`: the stock-upload test failed before (card report) and passes 3/3; `TestEODClose_AtomicAgainstConcurrentApply` failed 1/4 before and passes 6/6 with the fix (a 10x run is pending; result added in the next commit).
+- `-race`: the stock-upload test failed before (card report) and passes 3/3 and 10/10; `TestEODClose_AtomicAgainstConcurrentApply` failed 1/4 before and passes 6/6 and then 10/10 with the fix.
 - Full `go test -race -count=1 ./internal/data/` before the EOD fix: only `TestEODClose_AtomicAgainstConcurrentApply` failed (873 s), and the stock-upload test passed.
 - `gofmt -l`, `go vet` on both packages: clean. `guard-fixed-dates.sh`: pass.
 
