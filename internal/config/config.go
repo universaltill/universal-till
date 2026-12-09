@@ -198,6 +198,19 @@ func CheckStoreName(s string) (string, error) {
 	return NormalizeStoreName(norm)
 }
 
+// CheckRemoteStoreName is CheckStoreName without the placeholder refusal
+// (ut-docs#6747): the cloud set_setting store.name directive. my.'s rename
+// accepts a placeholder ("My Store") and the till must not refuse what my.
+// accepted (#5860); a placeholder still shows the till's "Name your shop"
+// notice. Same errors as CheckStoreName (never the value).
+func CheckRemoteStoreName(s string) (string, error) {
+	norm, err := catalogrules.CheckSingleLineName(s)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrStoreNameInvalidChars, err)
+	}
+	return NormalizePlaceName(norm)
+}
+
 type Config struct {
 	StoreName     string
 	ListenAddr    string

@@ -1452,11 +1452,17 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 					return "", err
 				}
 			}
-			// ut-docs#5894 (follow-up F1): store.name is NOT run through
-			// config.CheckStoreName here - my.'s generic set_setting does not
-			// validate it, and refusing at directive time what my. accepted
-			// would split the till from my. (the #5860 policy). F1 tightens
-			// both sides together.
+			// ut-docs#6747 (was #5894 F1): the cloud checks store.name with the
+			// same rule before queueing; refuse here too (failed ack, nothing
+			// written) so an older or hostile directive cannot store a name no
+			// till writer accepts.
+			if key == common.KeyStoreName {
+				norm, err := config.CheckRemoteStoreName(value)
+				if err != nil {
+					return "", fmt.Errorf("store.name refused: %w", err)
+				}
+				value = norm
+			}
 			// settings-write:allow a cloud set_setting directive: a shop-wide key reaches this only on a main till (refuseShopWideDirectiveOnAdditionalTill, ut-docs#2998); a per-till key is local by definition
 			if err := d.Settings.Set(ctx, key, value); err != nil {
 				return "", err
