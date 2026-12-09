@@ -351,6 +351,16 @@ func TestStockUploadQueriesUseTheInventoryIndex(t *testing.T) {
 // upgrade. Pending and a purge chunk are fast, and a sale's UPDATE running
 // beside the purge never waits anywhere near the 5 s busy timeout (it was
 // 12.9 s of lock before).
+// raceBound widens a wall-clock bound for the plain build 20x under -race,
+// which slows modernc's SQLite roughly 40x (CI runs internal/data without
+// -race; ut-docs#7701, ut-docs#8065).
+func raceBound(d time.Duration) time.Duration {
+	if raceEnabled {
+		return d * 20
+	}
+	return d
+}
+
 func TestStockUploadAtTwentyThousandRows_FastAndSaleNeverBlocked(t *testing.T) {
 	if testing.Short() {
 		t.Skip("20,000-row timing test")
@@ -360,25 +370,17 @@ func TestStockUploadAtTwentyThousandRows_FastAndSaleNeverBlocked(t *testing.T) {
 	mustExec(t, f.d, `DELETE FROM inventory WHERE item_id IN ('bulk1','bulk2','bulk3')`) // three orphan marks
 	ctx := context.Background()
 
-	// Wall-clock bounds are for the plain build; -race slows SQLite roughly
-	// 40x, so they widen 20x under it (CI runs internal/data without -race;
-	// ut-docs#8065). The sale's bound stays under the 5 s busy timeout, so
-	// the test still means "nowhere near it" under -race.
-	bound := func(d time.Duration) time.Duration {
-		if raceEnabled {
-			return d * 20
-		}
-		return d
-	}
-	saleBound := min(bound(time.Second), 4*time.Second)
+	// The sale's bound stays under the 5 s busy timeout, so under -race the
+	// test still means "nowhere near it" (ut-docs#8065).
+	saleBound := min(raceBound(time.Second), 4*time.Second)
 
 	start := time.Now()
 	rows, err := f.repo.Pending(ctx, 0, time.Now(), 500)
 	if err != nil || len(rows) != 500 {
 		t.Fatalf("pending = %d, %v", len(rows), err)
 	}
-	if d := time.Since(start); d > bound(2*time.Second) {
-		t.Fatalf("Pending took %v at 20,000 rows, want under %v", d, bound(2*time.Second))
+	if d := time.Since(start); d > raceBound(2*time.Second) {
+		t.Fatalf("Pending took %v at 20,000 rows, want under %v", d, raceBound(2*time.Second))
 	}
 
 	var worst time.Duration
@@ -401,8 +403,8 @@ func TestStockUploadAtTwentyThousandRows_FastAndSaleNeverBlocked(t *testing.T) {
 	if err != nil || n != 3 {
 		t.Fatalf("purge = %d, %v", n, err)
 	}
-	if d := time.Since(start); d > bound(2*time.Second) {
-		t.Fatalf("PurgeOrphans took %v at 20,000 rows, want under %v", d, bound(2*time.Second))
+	if d := time.Since(start); d > raceBound(2*time.Second) {
+		t.Fatalf("PurgeOrphans took %v at 20,000 rows, want under %v", d, raceBound(2*time.Second))
 	}
 	if worst > saleBound {
 		t.Fatalf("a sale waited %v behind the purge's write lock, want under %v", worst, saleBound)
@@ -521,21 +523,13 @@ func TestStockUploadPendingAndHasSendable_FastWithRandomCloudIDsAndUnlinkedMarks
 	f.seedBulk(t, 20000, true)
 	ctx := context.Background()
 
-	// Wall-clock bounds are for the plain build; -race slows SQLite
-	// roughly 40x, so they widen 20x under it (CI runs without -race).
-	bound := func(d time.Duration) time.Duration {
-		if raceEnabled {
-			return d * 20
-		}
-		return d
-	}
 	start := time.Now()
 	rows, err := f.repo.Pending(ctx, 0, time.Now(), 500)
 	if err != nil || len(rows) != 500 {
 		t.Fatalf("pending = %d, %v", len(rows), err)
 	}
-	if d := time.Since(start); d > bound(100*time.Millisecond) {
-		t.Fatalf("Pending(500) took %v at 20,000 linked items, want under %v", d, bound(100*time.Millisecond))
+	if d := time.Since(start); d > raceBound(100*time.Millisecond) {
+		t.Fatalf("Pending(500) took %v at 20,000 linked items, want under %v", d, raceBound(100*time.Millisecond))
 	} else {
 		t.Logf("Pending(500): %v", d)
 	}
@@ -544,8 +538,8 @@ func TestStockUploadPendingAndHasSendable_FastWithRandomCloudIDsAndUnlinkedMarks
 	if err != nil || !ok {
 		t.Fatalf("HasSendable = %v, %v", ok, err)
 	}
-	if d := time.Since(start); d > bound(100*time.Millisecond) {
-		t.Fatalf("HasSendable took %v with 2,000 unlinked marks ahead, want under %v", d, bound(100*time.Millisecond))
+	if d := time.Since(start); d > raceBound(100*time.Millisecond) {
+		t.Fatalf("HasSendable took %v with 2,000 unlinked marks ahead, want under %v", d, raceBound(100*time.Millisecond))
 	} else {
 		t.Logf("HasSendable: %v", d)
 	}
@@ -567,8 +561,8 @@ func TestStockUploadPendingAndHasSendable_FastWithRandomCloudIDsAndUnlinkedMarks
 	if total != 20000 {
 		t.Fatalf("paged %d rows, want 20000", total)
 	}
-	if d := time.Since(start); d > bound(3*time.Second) {
-		t.Fatalf("paging all 40 pages took %v, want under %v", d, bound(3*time.Second))
+	if d := time.Since(start); d > raceBound(3*time.Second) {
+		t.Fatalf("paging all 40 pages took %v, want under %v", d, raceBound(3*time.Second))
 	} else {
 		t.Logf("paging all 40 pages: %v", d)
 	}
