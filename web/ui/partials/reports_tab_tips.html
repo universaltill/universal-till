@@ -23,7 +23,7 @@
         <option value="" {{ if not .CashierFilter }}selected{{ end }}>{{ T "reports.tips.filter_all_workers" }}</option>
         {{ $selected := .CashierFilter }}
         {{ range .FilterWorkers }}
-        <option value="{{ .ID }}" {{ if eq .ID $selected }}selected{{ end }}>{{ if .DisplayName }}{{ .DisplayName }}{{ else }}{{ .Username }}{{ end }}</option>
+        <option value="{{ .ID }}" {{ if eq .ID $selected }}selected{{ end }}>{{ .Name }}</option>
         {{ end }}
       </select>
     </label>

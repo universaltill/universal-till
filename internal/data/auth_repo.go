@@ -1391,9 +1391,25 @@ var (
 // not a payout target (PayoutWorkers) but stays in reports and the filter.
 func IsRetiredPayee(u UserRow) bool { return u.Role == PayeeRole && u.Retired }
 
-// isRemovedPayee: a retired payee whose key was released by Remove payee (the
+// IsRemovedPayee: a retired payee whose key was released by Remove payee (the
 // stored username is exactly "payee:~<id>"), as opposed to a join-kept row.
-func isRemovedPayee(u UserRow) bool { return IsRetiredPayee(u) && u.Username == payeeUsernamePrefix }
+// Readers decide by this marker, never by the stored display name
+// (ut-docs#7319).
+func IsRemovedPayee(u UserRow) bool { return IsRetiredPayee(u) && u.Username == payeeUsernamePrefix }
+
+// RemovedPayeeCode is the short code shown beside "Former worker": the first
+// six characters of the payee's id (the whole id when shorter).
+func RemovedPayeeCode(id string) string {
+	if len(id) > 6 {
+		return id[:6]
+	}
+	return id
+}
+
+// RemovedPayeeStoredName is the language-neutral display name Remove payee
+// stores: "~" plus RemovedPayeeCode. No locale text is ever written
+// (ut-docs#7319, ADR-0063 amendment 1); the label is rendered per viewer.
+func RemovedPayeeStoredName(id string) string { return "~" + RemovedPayeeCode(id) }
 
 // PayoutWorkers returns the users a new payout may name: everyone except a
 // retired payee row (ADR-0063 amendment 1, "A retired payee row is not a
@@ -1427,7 +1443,7 @@ func (r *AuthRepo) ManagedPayees(ctx context.Context) ([]ManagedPayee, error) {
 	}
 	var out []ManagedPayee
 	for _, u := range users {
-		if u.Role != PayeeRole || isRemovedPayee(u) {
+		if u.Role != PayeeRole || IsRemovedPayee(u) {
 			continue
 		}
 		named, err := payeeNamedByLedgerDB(ctx, r.db, u.ID)
@@ -1549,10 +1565,10 @@ func (r *AuthRepo) CorrectPayeeName(ctx context.Context, id, newName, actorID, n
 }
 
 // RemovePayee erases a payee. No allocation (live or archive) names it: the row
-// is deleted. Otherwise it is anonymised in place (display name = formerName,
+// is deleted. Otherwise it is anonymised in place (display name = RemovedPayeeStoredName,
 // the key released, id unchanged) so the ledger stays readable. One
 // transaction with the audit row (ids only). deleted reports which happened.
-func (r *AuthRepo) RemovePayee(ctx context.Context, id, formerName, actorID, nowRFC3339 string) (deleted bool, err error) {
+func (r *AuthRepo) RemovePayee(ctx context.Context, id, actorID, nowRFC3339 string) (deleted bool, err error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, fmt.Errorf("remove payee: %w", err)
@@ -1562,7 +1578,7 @@ func (r *AuthRepo) RemovePayee(ctx context.Context, id, formerName, actorID, now
 	if err != nil {
 		return false, err
 	}
-	if isRemovedPayee(cur) {
+	if IsRemovedPayee(cur) {
 		return false, ErrPayeeRetired
 	}
 	named, err := payeeNamedByLedgerDB(ctx, tx, id)
@@ -1571,7 +1587,7 @@ func (r *AuthRepo) RemovePayee(ctx context.Context, id, formerName, actorID, now
 	}
 	if named {
 		_, err = tx.ExecContext(ctx, `UPDATE users SET display_name = ?, username = ?, is_active = 0, pin_hash = NULL WHERE id = ? AND role = ?`,
-			formerName, removedPayeeUsername(id), id, PayeeRole)
+			RemovedPayeeStoredName(id), removedPayeeUsername(id), id, PayeeRole)
 	} else {
 		_, err = tx.ExecContext(ctx, `DELETE FROM users WHERE id = ? AND role = ?`, id, PayeeRole)
 		if err == nil {

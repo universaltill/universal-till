@@ -834,7 +834,7 @@
       "sha256": "cfcc84e916e5e2d598db181dd16aac6d52b7c756de0c52bf6aded18500bb63bb"
     },
     "internal/pages/reports_page.go": {
-      "sha256": "948de820310219f4c6b706571efc97019bdc7db437a00b605d8f41409d57f85b"
+      "sha256": "71d55483780d2b6574d759b05af218fd7b54f2189b6ef87adce22113b8829bc1"
     },
     "internal/pages/reports_tab_online_channels.go": {
       "sha256": "aa9f2ac586ad40ce444b85aac4a1403cf9edbae3201673afc076daa8821145f1"
@@ -2361,7 +2361,7 @@
       "sha256": "4d1a684419e087e4ca18a0d0d03322335a1931b11069374a4eed1ab172712849"
     },
     "web/ui/partials/reports_tab_tips.html": {
-      "sha256": "b5ebce787a5e1c57a032d718def453a5e02d3aea5039697c7df43992a4dc4990"
+      "sha256": "1da9cf2e67fe7c4a810c7aa32d6b7039ba9616dba439ed221226fe66e75d9f4b"
     },
     "web/ui/partials/reports_tab_yuzde_usulu.html": {
       "sha256": "ba43907e1fbcac72c60163886a0747ac13f6e1a7e145202b47886f9cb706f56d"
