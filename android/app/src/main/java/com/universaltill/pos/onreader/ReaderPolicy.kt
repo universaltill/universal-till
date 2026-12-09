@@ -22,7 +22,14 @@ object ReaderPolicy {
     /** The LAN role: never on a reader (loopback only, ADR-0235 D5); `setLanMode(true)` is refused. */
     fun allowsLanMode(on: Boolean = onReaderApp) = !on
 
-    fun allowsCamera(on: Boolean = onReaderApp) = !on
+    /** The S710 has no gallery: its GET_CONTENT picker opens a documents screen that never returns to the app. */
+    fun allowsFilePicker(on: Boolean = onReaderApp) = !on
+    /**
+     * The camera reads barcodes on the reader (ADR-0235 amendment, owner 2026-12-09): CAMERA is on Stripe's
+     * allowlist and the sell screen's scanner decodes locally. The microphone stays off.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun allowsCamera(on: Boolean = onReaderApp) = true
     fun allowsMicrophone(on: Boolean = onReaderApp) = !on
     fun allowsNotificationPermissionRequest(on: Boolean = onReaderApp) = !on
 
