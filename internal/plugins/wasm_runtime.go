@@ -308,6 +308,10 @@ const (
 func NewWasmRuntime(baseDir string) *WasmRuntime {
 	rt := newPluginRuntime(nil)
 	drainCtx, drainStop := context.WithCancel(context.Background())
+	idleSweep := pluginDBIdleSweep
+	if DisableIdleSweepForTest { // ut-docs#8065: no sweeper goroutine per Sync in test binaries
+		idleSweep = 0
+	}
 	return &WasmRuntime{
 		rt:          rt,
 		modules:     map[string]wazero.CompiledModule{},
@@ -316,7 +320,7 @@ func NewWasmRuntime(baseDir string) *WasmRuntime {
 		lastLoad:    map[string]wasmLoadOutcome{},
 		warmed:      map[string]bool{},
 		timeout:     2 * time.Second,
-		idleSweep:   pluginDBIdleSweep,
+		idleSweep:   idleSweep,
 		idleMaxAge:  pluginDBMaxIdle,
 		netTimeout:  10 * time.Second,
 		hasNet:      map[string]bool{},

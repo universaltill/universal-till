@@ -98,8 +98,10 @@ func TestMain(m *testing.M) {
 	}
 	paths.Init(dataDir)
 	plugins.SharedCompileCacheForTest = wazero.NewCompilationCache() // ut-docs#7091: compile each WASM guest once per binary
+	plugins.DisableIdleSweepForTest = true                           // ut-docs#8065: no idle-sweep goroutine leaked per unclosed plugins.Init
 	code := m.Run()
 	plugins.SharedCompileCacheForTest = nil
+	plugins.DisableIdleSweepForTest = false
 	_ = os.RemoveAll(secretsDir)
 	_ = os.RemoveAll(dataDir)
 	os.Exit(code)
