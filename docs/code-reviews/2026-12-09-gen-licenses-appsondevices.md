@@ -21,6 +21,9 @@ inherits the red `build`, so this was found while gating ut-docs#7911.
   - taptopay: "Tap to Pay builds only"
   - appsondevices (new entry): "on-reader builds only"
 - `web/public/licenses.txt` was regenerated.
+- `android/i18n/strings.meta.json`: an entry for `reader_start_failed`, also from #2852. It has a description, `review: standard`, and one placeholder (the engine's error text). `guard-android-i18n.sh` failed on `main` without it.
+
+Still red on `main` after this PR: `guard-core-neutral.sh`, five cryptovision lines after the #2869 vendor list. This needs an owner decision (move the code or reviewed exceptions), so it isn't changed here.
 
 ## Review findings (Sonnet)
 
@@ -35,6 +38,6 @@ No findings.
 
 ## Verification
 
-`go run ./tools/gen-licenses -check` passes (52 modules). `go test ./tools/gen-licenses` passes. `gofmt -l tools` is empty.
+`go run ./tools/gen-licenses -check` passes (52 modules). `go test ./tools/gen-licenses` passes. `gofmt -l tools` is empty. `guard-android-i18n.sh` passes with the meta entry.
 
 Pre-flight: help topic → n/a; `en.json` keys → n/a; reference/contract → n/a; README → n/a; mirrors → n/a; follow-ups → none.
