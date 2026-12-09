@@ -9,3 +9,5 @@ Fix: a `vh` line before each page-height `dvh` rule that had none (body, sale-sc
 Verified on the device with 0.1.6-dev: 2 items, basket tab scrolls, "Pay £8.00" and Back to sale reachable; item tiles four per row.
 
 Pre-flight: CSS only, no new strings, no SQL, no file writes. Verdict: ship. Deferred: other `dvh` uses inside already-guarded blocks were left alone.
+
+Also: Plugins page "Import from file" hidden on the reader (native file input text follows the device language; picker is declined). Test: TestReaderHidesPluginFileImport. Other file inputs (vouchers, catalogue import, backup, key file) not checked yet.

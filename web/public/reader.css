@@ -96,7 +96,11 @@ body.on-reader .osk-toggle-camera { display: none !important; }
    viewfinder only, a category keeps its built-in icons. */
 body.on-reader #image-choose-btn,
 body.on-reader #category-image-camera-btn,
-body.on-reader #category-image-choose-btn { display: none !important; }
+body.on-reader #category-image-choose-btn,
+/* Plugins page > Import from file: the native file input's "Choose file" text follows the device's own language
+   (Persian on the DevKit while the app is English), and the picker is declined here anyway. Plugins arrive
+   from the marketplace and the main till. */
+body.on-reader .plugin-file-import { display: none !important; }
 body.on-reader #image-camera-btn { grid-column: 1 / -1; }
 
 /* While a card payment is in flight only #reader-paying shows. */

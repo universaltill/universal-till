@@ -20,3 +20,16 @@ func TestSaleScreenHeightHasVhFallback(t *testing.T) {
 		}
 	}
 }
+
+// The Plugins page's "Import from file" card cannot work on the reader (no file
+// picker) and its native "Choose file" text uses the device language, not the
+// app's (Persian on an English app, owner 2026-12-09), so the reader hides it.
+func TestReaderHidesPluginFileImport(t *testing.T) {
+	root := repoRootForTest(t)
+	if !regexp.MustCompile(`class="card plugin-file-import"`).MatchString(readFileForTest(t, root+"/web/ui/pages/plugins.html")) {
+		t.Error("plugins.html import card lost the plugin-file-import class")
+	}
+	if !regexp.MustCompile(`body\.on-reader \.plugin-file-import \{ display: none !important; \}`).MatchString(readFileForTest(t, root+"/web/public/reader.css")) {
+		t.Error("reader.css does not hide .plugin-file-import")
+	}
+}
