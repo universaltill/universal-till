@@ -71,7 +71,6 @@ else:
         "android.permission.WAKE_LOCK",
         "android.permission.ACCESS_WIFI_STATE",
         "android.permission.MODIFY_AUDIO_SETTINGS",
-        "android.permission.CAMERA",
         "android.permission.RECORD_AUDIO",
         "android.permission.POST_NOTIFICATIONS",
     }

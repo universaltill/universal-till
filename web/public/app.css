@@ -556,7 +556,8 @@ html.fx-light .category-tile:active,
 html.fx-light .category-overflow-tile:active,
 html.fx-light .picker-tile:active { transform: none; background-color: var(--surface-2); }
 /* A coloured tile keeps its white label legible: darken its own colour. */
-html.fx-light .btn-tile.tile-colored:active { transform: none; background: color-mix(in srgb, var(--tile-color) 80%, #000); }
+html.fx-light .btn-tile.tile-colored:active { transform: none; background: var(--tile-color); }
+@supports (color: color-mix(in srgb, red, blue)) { html.fx-light .btn-tile.tile-colored:active { background: color-mix(in srgb, var(--tile-color) 80%, #000); } }
 html.fx-light .designer-cat.is-dragging { transform: none; }
 /* No lift on the dragged tile (the drag's own inline translate still wins). */
 html.fx-light .jiggle-mode .tile-cell > .btn-tile.dragging { transform: none; }
@@ -758,6 +759,10 @@ html[dir="rtl"] .back-arrow { transform: scaleX(-1); }
   }
   body { padding-inline-start: 0; }
   .statusbar { padding-inline-start: 1rem; }
+  /* ut-docs#7093: on a phone-width page that is not the sale screen the status chips wrapped into
+     one tall row each (three rows, ~190px) and covered the content. One row that scrolls sideways. */
+  body:not(.sale-screen) .statusbar { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; }
+  body:not(.sale-screen) .statusbar > * { flex: 0 0 auto; }
   .logo { flex-direction: row; gap: .55rem; padding: .15rem .35rem; }
   .logo img { height: 2.4rem; }
   .app-name { position: static; width: auto; height: auto; margin: 0;
@@ -3195,9 +3200,10 @@ body.osk-padded .modifier-modal.category-items-modal { inset-block-end: var(--os
    tab bar's own overflow. */
 .products-finder .tab-bar .tab.tile-drop-target {
   outline: 3px dashed var(--accent); outline-offset: -3px;
-  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  background: var(--surface-2);
   color: var(--text);
 }
+@supports (color: color-mix(in srgb, red, blue)) { .products-finder .tab-bar .tab.tile-drop-target { background: color-mix(in srgb, var(--accent) 14%, var(--surface)); } }
 /* The marker is a masked shape with empty content, so it never joins the
    tab's accessible name (a text glyph there would be read out). */
 .products-finder .tab-bar .tab.tile-drop-target::after {
@@ -7684,7 +7690,7 @@ body.osk-padded .record-dialog { block-size: calc(100% - var(--osk-reserved-heig
    utPhoneSheet. Spec: e2e/tests/phone-sell-3059.spec.ts. */
 .nav-drawer { display: contents; }
 .nav-drawer-toggle, .nav-drawer-backdrop, .basket-phonebar,
-.basket-sheet-close, .tile-initials { display: none; }
+.basket-sheet-close, .tile-initials, .tender-back { display: none; }
 /* ut-docs#3241: the in-basket count badge is phone-tier only (see below). */
 .tile-qty-badge, .tile-qty-sr { display: none; }
 /* nav.html's alert chips (fiscal, diagnostic mode): a column at the rail's
@@ -7815,6 +7821,8 @@ body.osk-padded .record-dialog { block-size: calc(100% - var(--osk-reserved-heig
   }
   body.sale-screen.pos-sheet-open .statusbar { bottom: 0; }
   html:not(.ut-scrim-on) body.sale-screen:not(.nav-drawer-open) .statusbar:not(:has(.sb-conn.is-offline, .sb-main-till, .sb-cloud-auth:not(.is-selfhealing), .sb-move-pending, .sb-report-archive, .sb-disk-low, .sb-shop-currency, .sb-power, .sb-update.is-stuck)) { display: none; }
+  /* The same rule without :has(), for a WebView older than Chromium 105 (the S710 reader): app.js sets .sb-quiet. */
+  html:not(.ut-scrim-on) body.sale-screen:not(.nav-drawer-open) .statusbar.sb-quiet { display: none; }
   /* In the open drawer: its foot, one item per line, above the backdrop
      (the nav's stacking context is z-index 60). The drawer pads its end by
      the row's height so the last link scrolls clear of it. */
@@ -7894,6 +7902,9 @@ body.osk-padded .record-dialog { block-size: calc(100% - var(--osk-reserved-heig
     align-items: stretch; column-gap: .5rem;
   }
   body:not(.pos-sheet-open) .pos-container > .basket:not(.receipt-view) > .pos-notice { grid-column: 1 / -1; }
+  /* Always the second column: with no order-type toggle the first column is empty (0 wide) and the bar
+     takes the whole row; auto-placement had put it in the narrow first column (ut-docs#7093). */
+  body:not(.pos-sheet-open) .pos-container > .basket:not(.receipt-view) > .basket-phonebar { grid-column: 2; }
   body:not(.pos-sheet-open) .pos-container > .basket > .order-type-row { display: contents; }
   body:not(.pos-sheet-open) .pos-container > .basket #table-picker,
   body:not(.pos-sheet-open) .pos-container > .basket .table-picker-trigger { display: none; }
@@ -7906,15 +7917,17 @@ body.osk-padded .record-dialog { block-size: calc(100% - var(--osk-reserved-heig
     font-size: .9rem; white-space: normal; overflow-wrap: break-word; hyphens: manual; text-align: center;
   }
   body:not(.pos-sheet-open) .basket .order-type-option.is-active {
-    background: color-mix(in srgb, var(--success) 72%, #000); color: #fff;
+    background: var(--success); color: #fff;
   }
+  @supports (color: color-mix(in srgb, red, blue)) { body:not(.pos-sheet-open) .basket .order-type-option.is-active { background: color-mix(in srgb, var(--success) 72%, #000); } }
   body:not(.pos-sheet-open) .basket .order-type-ico { display: none; }
   .basket-phonebar {
     display: flex; align-items: center; justify-content: space-between; gap: .75rem;
     inline-size: 100%; min-inline-size: 0; min-height: 56px; padding: .4rem .75rem .4rem .9rem;
     border: 0; border-radius: 12px; font: inherit; cursor: pointer;
-    background: color-mix(in srgb, var(--success) 72%, #000); color: #fff; text-align: start;
+    background: var(--success); color: #fff; text-align: start;
   }
+  @supports (color: color-mix(in srgb, red, blue)) { .basket-phonebar { background: color-mix(in srgb, var(--success) 72%, #000); } }
   .basket-phonebar.is-empty { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
   .basket-phonebar-text { display: flex; flex-direction: column; line-height: 1.2; min-inline-size: 0; overflow-wrap: anywhere; }
   .basket-phonebar-pay { font-size: 1.15rem; font-weight: 700; }
@@ -7995,6 +8008,11 @@ body.osk-padded .record-dialog { block-size: calc(100% - var(--osk-reserved-heig
     background: var(--surface); color: var(--text); cursor: pointer;
   }
   body.pos-sheet-open .basket-sheet-close .btn-ico svg { inline-size: 1.4rem; block-size: 1.4rem; }
+  body.pos-sheet-open .tender-back {
+    display: block; inline-size: 100%; min-block-size: 48px; margin-block-end: .5rem;
+    border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text);
+    font: inherit; font-weight: 650; cursor: pointer;
+  }
 
   /* Categories: one white bar of 40px pills under the top bar, scrolling
      sideways, never wrapping, and staying put while the tiles scroll
@@ -8033,9 +8051,10 @@ body.osk-padded .record-dialog { block-size: calc(100% - var(--osk-reserved-heig
     content: ""; position: absolute; inset-block: -2px; inset-inline: 0;
   }
   .pos-container .products .filter-chips .chip[aria-pressed="true"] {
-    background: color-mix(in srgb, var(--success) 72%, #000);
-    border-color: color-mix(in srgb, var(--success) 72%, #000); color: #fff;
+    background: var(--success);
+    border-color: var(--success); color: #fff;
   }
+  @supports (color: color-mix(in srgb, red, blue)) { .pos-container .products .filter-chips .chip[aria-pressed="true"] { background: color-mix(in srgb, var(--success) 72%, #000); border-color: color-mix(in srgb, var(--success) 72%, #000); } }
   .pos-container .products .filter-chips .chip-check { display: none; }
 
   /* Search and Edit sit in the top bar, at its end (the approved mock-up):
@@ -8107,6 +8126,18 @@ body.osk-padded .record-dialog { block-size: calc(100% - var(--osk-reserved-heig
   }
   .pos-container .btn-tile .tile-price,
   .pos-container .btn-tile.tile-colored .tile-price { color: var(--muted); font-size: .85rem; }
+  /* ut-docs#7093 (owner, 2026-12-09): on the S710 reader the item tiles were too big. Four per row, a
+     smaller picture and name; the on-reader app only (body.on-reader), other phones keep three. */
+  body.on-reader .pos-container .products .grid:not(.category-tile-grid):not(.category-overflow-grid) {
+    grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem .5rem;
+  }
+  body.on-reader .pos-container .btn-tile .thumb,
+  body.on-reader .pos-container .btn-tile .tile-initials { max-inline-size: 4.75rem; }
+  body.on-reader .pos-container .btn-tile .tile-initials { font-size: 1.5rem; }
+  body.on-reader .pos-container .btn-tile .tile-name,
+  body.on-reader .pos-container .btn-tile.tile-colored .tile-name { font-size: .72rem; }
+  body.on-reader .pos-container .btn-tile .tile-price,
+  body.on-reader .pos-container .btn-tile.tile-colored .tile-price { font-size: .75rem; }
   /* ut-docs#3241: "in basket" count on the icon's top inline-end corner (the
      icon is min(100%, 6.5rem), centred). Token colours only (--text on
      --surface passes 4.5:1 in every theme); no motion; no tap target
@@ -8681,7 +8712,8 @@ html[dir="rtl"] .pos-notice.important::after { transform-origin: right center; }
 .notif-ttl { margin: 0; font-size: 1rem; font-weight: 500; overflow-wrap: anywhere; }
 .notif-row.unread .notif-ttl { font-weight: 800; }
 .notif-chip { font-size: .8rem; font-weight: 700; border: 1px solid currentColor; border-radius: 10px; padding: 0 .45rem; }
-.notif-chip.unread-chip { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--text); }
+.notif-chip.unread-chip { background: var(--surface-2); color: var(--text); }
+@supports (color: color-mix(in srgb, red, blue)) { .notif-chip.unread-chip { background: color-mix(in srgb, var(--accent) 14%, transparent); } }
 .notif-body { margin: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3;
   -webkit-box-orient: vertical; overflow: hidden; }
 .notif-row.is-open .notif-body { display: block; -webkit-line-clamp: unset; overflow: visible; }

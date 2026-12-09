@@ -585,6 +585,7 @@
               <video id="image-viewfinder-video" class="camera-overlay-video" autoplay playsinline muted></video>
               <div class="field-pair">
                 <button type="button" class="btn secondary" id="image-viewfinder-capture-btn">{{ T "catalog.viewfinder.capture" }}</button>
+                <button type="button" class="btn secondary" id="image-viewfinder-switch-btn">{{ T "scan.camera.switch" }}</button>
                 <button type="button" class="btn secondary" id="image-viewfinder-cancel-btn">{{ T "common.cancel" }}</button>
               </div>
               <div id="image-viewfinder-msg" class="muted" aria-live="polite" style="min-height:1.2rem"></div>
@@ -1823,9 +1824,13 @@
   });
   modal.addEventListener('close', stopViewfinder);
 
+  // Same remembered back/front choice as the barcode scan overlay (app.js).
+  function viewfinderFacing() {
+    try { return localStorage.getItem('ut.scan.facing') === 'user' ? 'user' : 'environment'; } catch (e) { return 'environment'; }
+  }
   function openViewfinder() {
     viewfinderBusy = true;
-    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: viewfinderFacing() } })
       .then(function (stream) {
         viewfinderStream = stream;
         viewfinderVideo.srcObject = stream;
@@ -1865,13 +1870,19 @@
   }
   cameraBtn.addEventListener('click', function () {
     if (viewfinderBusy) return; // already open or a request is in flight
-    if (!appleTouch && !window.AndroidKiosk && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+    if (!appleTouch && (!window.AndroidKiosk || document.body.classList.contains('on-reader')) && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
       openViewfinder();
     } else {
       imageFileCamera.click();
     }
   });
   viewfinderCancelBtn.addEventListener('click', stopViewfinder);
+  document.getElementById('image-viewfinder-switch-btn').addEventListener('click', function () {
+    try { localStorage.setItem('ut.scan.facing', viewfinderFacing() === 'user' ? 'environment' : 'user'); } catch (e) { /* storage off */ }
+    stopViewfinder();
+    viewfinderBusy = true;
+    openViewfinder();
+  });
   viewfinderCaptureBtn.addEventListener('click', function () {
     // getUserMedia resolving is not the same as a decoded frame existing —
     // the video can still read 0x0 for a brief window right after start.

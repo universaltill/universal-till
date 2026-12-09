@@ -382,6 +382,9 @@
       next.click(); next.focus();
     }
   }">
+    {{/* ut-docs#7093: phone tier only. The payment sheet scrolls, so the chevron that closes it sits
+         out of view; this is the way back to the sale from the payment step. Hidden elsewhere. */}}
+    <button type="button" class="tender-back" data-testid="tender-back">{{ T "tender.back_to_sale" }}</button>
     <!-- ut-docs#2702 (product owner, 2026-09-25): compact tender panel —
          "barcode box can be thinner smaller with its belongings, one row
          buttons at the bottom of it is enough: one payment button which
@@ -429,9 +432,9 @@
            catalog.identify. Never steals focus from, or disables, the wedge/HID scanner
            path (ut-docs#76/#423) — purely additive. Was a 🔳 emoji until
            ut-docs#2702 (emoji-font risk, same class as ut-docs#1859). -->
-      {{ if not onreader }}<button class="btn secondary tender-icon-btn" type="button" id="barcode-scan-open" hidden
+      <button class="btn secondary tender-icon-btn" type="button" id="barcode-scan-open" hidden
               title="{{ T "scan.camera.button" }}" aria-label="{{ T "scan.camera.button" }}">
-        <span class="btn-ico" aria-hidden="true">{{ icon "scan-barcode" }}</span></button>{{ end }}
+        <span class="btn-ico" aria-hidden="true">{{ icon "scan-barcode" }}</span></button>
       {{ if and .pluginIdentify (not onreader) }}
       <!-- ut-docs#3873: a plugin answers catalog.identify (ADR-0121 §7
            seam) — core's one camera-identify button (the built-in AI one
@@ -1173,7 +1176,7 @@
      content-versions the lazy-loaded decoder files so they cache. Purely additive, never touches the wedge/HID scanner path
      (ut-docs#76/#423). No frame ever leaves the device: decode is local,
      the result feeds the same /api/pos/scan submit as any other scan. -->
-{{ if not onreader }}<div id="barcode-scan-overlay" class="ai-identify-overlay" hidden data-ut-overlay data-ut-no-scrim
+<div id="barcode-scan-overlay" class="ai-identify-overlay" hidden data-ut-overlay data-ut-no-scrim
      data-decoder-v="{{ assetv "public/vendor/barcode-detector/ponyfill.js" }}"
      data-msg-camera-error="{{ T "scan.camera.camera_error" }}"
      data-msg-camera-busy="{{ T "scan.camera.camera_busy" }}"
@@ -1185,10 +1188,11 @@
     <video id="barcode-scan-video" class="camera-overlay-video" autoplay playsinline muted></video>
     <div id="barcode-scan-status" class="ai-identify-status" aria-live="polite"></div>
     <div class="ai-identify-controls">
+      <button type="button" class="btn secondary" id="barcode-scan-switch">{{ T "scan.camera.switch" }}</button>
       <button type="button" class="btn secondary" id="barcode-scan-close">{{ T "scan.camera.close" }}</button>
     </div>
   </div>
-</div>{{ end }}
+</div>
 
 {{/* ut-docs#3710: the guided tour's steps (web/ui/partials/tour.html). */}}
 {{ template "tour" . }}

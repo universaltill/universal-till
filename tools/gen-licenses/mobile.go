@@ -62,6 +62,7 @@ var MobileComponents = []MobileComponent{
 	androidApache("com.squareup.okhttp3:okhttp", "OkHttp", "4.12.0", "https://square.github.io/okhttp/"),
 	stripeAndroid("stripeterminal-core"),
 	stripeAndroid("stripeterminal-taptopay"),
+	stripeAndroid("stripeterminal-appsondevices"),
 	{Section: sectionIOS, Declared: "stripe-terminal-ios-spm@6.0.0", Component: Component{
 		Name: "Stripe Terminal iOS SDK (stripe-terminal-ios-spm)", Version: "6.0.0",
 		Source:  "https://github.com/stripe/stripe-terminal-ios-spm (licence text from https://github.com/stripe/stripe-terminal-ios, the SDK's source repository; the SwiftPM mirror carries no LICENSE file)",

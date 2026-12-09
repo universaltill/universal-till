@@ -838,6 +838,10 @@ func tapToPayErrorCode(err error) string {
 // machine running them.
 var defaultListenPort = listenport.DefaultPort
 
+// readerListenPort is where the on-reader app starts looking (ADR-0235). Not 8080: Stripe's own
+// reader app on the S710 listens there.
+const readerListenPort = 18480
+
 // chooseListenPort picks a STABLE port (ut-docs#2722): the port this till
 // served on last launch, else the well-known default, moving up only when
 // that one is genuinely busy — and only letting the OS pick a random port
@@ -845,7 +849,16 @@ var defaultListenPort = listenport.DefaultPort
 // ephemeral port per launch, and every restart of an Android main till left
 // its paired replicas knocking on a dead port.
 func chooseListenPort(dataDir string) (string, error) {
-	if p := listenport.Choose(dataDir, defaultListenPort, listenport.Bindable); p != 0 {
+	def := defaultListenPort
+	if buildinfo.OnReaderApp() {
+		// ut-docs#7093: Stripe's reader app serves on 8080 of the S710; sharing it crashed
+		// that app in a loop. Stay in our own range, and move a port an earlier version saved.
+		def = readerListenPort
+		if saved := listenport.Saved(dataDir); saved != 0 && saved < readerListenPort {
+			_ = listenport.Save(dataDir, readerListenPort)
+		}
+	}
+	if p := listenport.Choose(dataDir, def, listenport.Bindable); p != 0 {
 		return strconv.Itoa(p), nil
 	}
 	return freePortOn(listenHost(dataDir))

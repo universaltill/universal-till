@@ -5193,6 +5193,11 @@ Stripe Terminal Android SDK (stripeterminal-taptopay, Tap to Pay builds only) | 
 Source: https://github.com/stripe/stripe-terminal-android
 Licence text: the same as printed under Stripe Terminal Android SDK (stripeterminal-core, Tap to Pay builds only)
 
+========================================================================
+Stripe Terminal Android SDK (stripeterminal-appsondevices, Tap to Pay builds only) | 6.0.0 | MIT, subject to the Stripe Terminal Terms
+Source: https://github.com/stripe/stripe-terminal-android
+Licence text: the same as printed under Stripe Terminal Android SDK (stripeterminal-core, Tap to Pay builds only)
+
 ########################################################################
 iPhone and iPad app
 

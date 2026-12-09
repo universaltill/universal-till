@@ -2510,9 +2510,8 @@ function initOfflineOverride(updateFn){
 // the page has none. A binding whose button left the document is closed
 // first, which releases a camera left open when the cashier navigates away.
 function utSellCamera(bind){
-  // ADR-0235: the on-reader app has no camera. The server omits the markup;
-  // this also stops any binding (never a camera error overlay on a reader).
-  if (document.body && document.body.classList.contains('on-reader')) return;
+  // ADR-0235 (amended 2026-12-09): the on-reader app has the camera for barcodes. A binding whose markup
+  // the server left out (the AI identify button on a reader) returns null from bind() and does nothing.
   var current = null;
   function sync(){
     if (current && current.btn.isConnected) return;
@@ -2723,6 +2722,19 @@ utSellCamera(function(){
 
     function setStatus(text){ status.textContent = text || ''; }
 
+    // Back camera by default; the switch button flips to the front one and the choice is remembered
+    // (a counter-top reader like the S710 may only have a usable front camera, ut-docs#7093).
+    function facingPref(){
+      try { return localStorage.getItem('ut.scan.facing') === 'user' ? 'user' : 'environment'; } catch (e) { return 'environment'; }
+    }
+    function switchCamera(){
+      try { localStorage.setItem('ut.scan.facing', facingPref() === 'user' ? 'environment' : 'user'); } catch (e) { /* storage off */ }
+      var wasOpen = !overlay.hidden;
+      if (!wasOpen) return;
+      close();
+      open();
+    }
+
     function open(){
       if (!overlay.hidden) return; // already open (button keeps focus; Space/Enter re-fires it)
       overlay.hidden = false;
@@ -2744,8 +2756,13 @@ utSellCamera(function(){
       // itself fails first; the .then() below still sees the rejection.
       var detectorReady = getDetector();
       detectorReady.catch(function(){});
-      navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
+      // 480x640 (the default) is too coarse for a 1D barcode: ask for full HD and continuous focus.
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: facingPref(), width: { ideal: 1920 }, height: { ideal: 1080 } } })
         .then(function(s){
+          try {
+            var vt = s.getVideoTracks()[0];
+            if (vt && vt.applyConstraints) vt.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(function(){});
+          } catch (e) { /* focus control is optional */ }
           // The cashier can close while the permission prompt / camera start is
           // still pending — never leave an orphaned live camera behind a hidden
           // overlay (nor let it scan and ring up a line the cashier can't see).
@@ -2828,6 +2845,8 @@ utSellCamera(function(){
 
     openBtn.addEventListener('click', open);
     closeBtn.addEventListener('click', close);
+    var switchBtn = document.getElementById('barcode-scan-switch');
+    if (switchBtn) switchBtn.addEventListener('click', switchCamera);
     return { btn: openBtn, close: close };
   });
 })();
@@ -4749,9 +4768,18 @@ window.utTabBarFade = function (el) {
   // The bottom bar's height, so the grid's last row scrolls clear of it.
   // The status row counts as 0 while it is hidden (on the phone sale
   // screen it lives in the ☰ drawer unless there is a problem to show).
+  // The chips that keep the status row on the phone sale screen (the same list as the
+  // `.statusbar:not(:has(...))` rule in app.css). `:has()` needs Chromium 105 and the
+  // Stripe S710 reader ships 95, where that rule is dropped and the row always covered the
+  // pay bar (ut-docs#7093); a class set here does the same on every WebView.
+  var SB_PROBLEMS = '.sb-conn.is-offline, .sb-main-till, .sb-cloud-auth:not(.is-selfhealing), .sb-move-pending, .sb-report-archive, .sb-disk-low, .sb-shop-currency, .sb-power, .sb-update.is-stuck';
+  function syncSbQuiet(sb) {
+    if (sb) sb.classList.toggle('sb-quiet', !sb.querySelector(SB_PROBLEMS));
+  }
   function measureBar() {
     watchSb();
     var sb = document.querySelector('.statusbar');
+    syncSbQuiet(sb);
     // While the drawer is open the row is its foot, not a bar over the
     // grid: keep the last at-rest value of --phone-sb-h.
     var sh = sb ? sb.getBoundingClientRect().height : 0;
@@ -4803,7 +4831,7 @@ window.utTabBarFade = function (el) {
     // taken its tap origin at pointerdown, before this click.
     if (t.closest('#nav-drawer a, #nav-drawer button, .statusbar a') && body.classList.contains('nav-drawer-open')) { setDrawer(false, false); return; }
     if (t.closest('.basket-phonebar')) { setSheet(true); return; }
-    if (t.closest('.basket-sheet-close')) { setSheet(false); }
+    if (t.closest('.basket-sheet-close, .tender-back')) { setSheet(false); }
   });
 
   document.addEventListener('keydown', function (e) {
@@ -4856,13 +4884,17 @@ window.utTabBarFade = function (el) {
   // offline, the polls that would settle fail, so online/offline measure too.
   var sbRO = window.ResizeObserver ? new ResizeObserver(function () { measureBar(); }) : null;
   var sbWatched = null;
+  var sbMO = window.MutationObserver ? new MutationObserver(function () { measureBar(); }) : null;
   function watchSb() {
-    if (!sbRO) return;
+    if (!sbRO && !window.MutationObserver) return;
     var sb = document.querySelector('.statusbar');
     if (sb === sbWatched) return;
-    if (sbWatched) sbRO.unobserve(sbWatched);
+    if (sbWatched && sbRO) sbRO.unobserve(sbWatched);
+    if (sbMO) sbMO.disconnect();
     sbWatched = sb;
-    if (sb) sbRO.observe(sb);
+    if (sb && sbRO) sbRO.observe(sb);
+    // A hidden row has no size, so the ResizeObserver cannot see a chip arrive in it.
+    if (sb && sbMO) sbMO.observe(sb, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
   }
   function measureNextFrame() { requestAnimationFrame(measureBar); }
   window.addEventListener('online', measureNextFrame);
