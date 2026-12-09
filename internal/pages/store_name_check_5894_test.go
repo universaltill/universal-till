@@ -286,17 +286,51 @@ func TestSettingsSyncMessageKey_StoreNameCodes(t *testing.T) {
 	}
 }
 
-// W7: a cloud set_setting is applied unchanged (the #5860 policy: never
-// refuse at directive time what my. accepted). Follow-up F1 flips this on
-// purpose, together with my.
-func TestCloudSetSetting_StoreNameAppliedUnchanged_5894(t *testing.T) {
+// ut-docs#6747 (was the #5894 F1 follow-up): a cloud set_setting store.name
+// gets the shop-name check; a refusal is a hook error (a failed ack) and
+// nothing is written.
+func TestCloudSetSetting_StoreNameRefused_6747(t *testing.T) {
 	_, _, d := newFullAuthDeps(t)
+	if err := d.Settings.Set(t.Context(), common.KeyStoreName, "Old Shop"); err != nil {
+		t.Fatal(err)
+	}
 	hooks := buildCloudHooks(d, nil)
-	const odd = "Shop\U000E0100"
-	if _, err := hooks.SetSetting(t.Context(), "store.name", odd); err != nil {
+	for _, v := range []string{"Shop\u202eX", "Shop\u2028X", "Shop\U000E0100", "Shop\nX", ""} {
+		_, err := hooks.SetSetting(t.Context(), "store.name", v)
+		if err == nil {
+			t.Fatalf("%q: want an error", v)
+		}
+		if v != "" && strings.Contains(err.Error(), v) {
+			t.Errorf("%q: error text contains the value: %v", v, err)
+		}
+		if got := storeNameSetting(t, d); got != "Old Shop" {
+			t.Fatalf("%q: store.name = %q, want it untouched", v, got)
+		}
+	}
+}
+
+func TestCloudSetSetting_StoreNameNormalised_6747(t *testing.T) {
+	_, _, d := newFullAuthDeps(t)
+	res, err := buildCloudHooks(d, nil).SetSetting(t.Context(), "store.name", "  New Shop  ")
+	if err != nil {
 		t.Fatalf("SetSetting: %v", err)
 	}
-	if got := storeNameSetting(t, d); got != odd {
-		t.Fatalf("store.name = %q, want %q byte-identical", got, odd)
+	if res != "store.name = New Shop" {
+		t.Fatalf("result = %q", res)
+	}
+	if got := storeNameSetting(t, d); got != "New Shop" {
+		t.Fatalf("store.name = %q", got)
+	}
+}
+
+// my.'s rename accepts a placeholder, so the directive path must too (the
+// #5860 policy); the till keeps showing its "Name your shop" notice.
+func TestCloudSetSetting_StoreNamePlaceholderApplied_6747(t *testing.T) {
+	_, _, d := newFullAuthDeps(t)
+	if _, err := buildCloudHooks(d, nil).SetSetting(t.Context(), "store.name", "My Store"); err != nil {
+		t.Fatalf("SetSetting: %v", err)
+	}
+	if got := storeNameSetting(t, d); got != "My Store" {
+		t.Fatalf("store.name = %q", got)
 	}
 }

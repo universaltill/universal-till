@@ -93,7 +93,7 @@
       "tr": "c61225d2aac91d349f1c1434d7cc08122e29528b50ea8eda5c96cf5130aab4bf"
     },
     "display": {
-      "en": "b077246f50ea32de8e75535677fdbca6361a2875705f3d3ad6985519c3a1eae0",
+      "en": "46e277e14d74168569ca821a0e6a9e42ad182336674312d9931e7f135b246af9",
       "fa": "ef1e520d4e2494e7c88abb6f416df6c900f026243c2090d43a030f388b96c89c",
       "ar": "2dbfe8fc7883699c5a123da99a41b3a01e6423645b311081f1635395acfcee84",
       "tr": "c20220a5fe885de6f3158093143bca2b2ed2a7187085d91c3a6660d2985b3035"
@@ -435,7 +435,7 @@
       "sha256": "9e9608d0e988641752c5d9fbd9f91a621c59b537538902873e255659e97f80c7"
     },
     "internal/pages/cloudsync_wire.go": {
-      "sha256": "d8683efa3ac340a8aa8b545eda0675495f02f4204ad168918a349c86938972cb"
+      "sha256": "7a27f6db875680d321ba197aab5ad6d5e57a91f5b67f5a59eddbd46e39b481cb"
     },
     "internal/pages/common/android_native_window_controller.go": {
       "sha256": "d13878cafa18acd2dd20fe474986238e55e734eaee849242e193d7e6d567d8d2"
