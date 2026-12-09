@@ -126,6 +126,10 @@ func Run(ctx context.Context) error {
 			defer logging.DetachFile()
 		}
 	}
+	// ut-docs#7911: name the running binary before anything can fail into
+	// recovery mode, so till.log always says which build booted.
+	exePath, _ := os.Executable()
+	log.Infof("%s", bootIdentityLine(buildinfo.Version, exePath, cfg.DataDir))
 
 	// Exclusive lock on the data directory (ut-docs#1097): must be acquired
 	// before ANYTHING below touches cfg.DBPath's directory — the legacy-data
@@ -139,9 +143,14 @@ func Run(ctx context.Context) error {
 	// after database.Close() below (declared first here so it unlocks last).
 	dataDirLock, err := db.AcquireDataDirLock(cfg.DBPath)
 	if err != nil {
+		// ut-docs#7911: main's Fatalf runs after the log file is detached, so
+		// without this till.log would show "starting" and no reason.
 		if errors.Is(err, db.ErrDataDirLocked) {
-			return fmt.Errorf("another Universal Till server is already running against %s — refusing to start a second instance against the same data (ut-docs#1097): %w", filepath.Dir(cfg.DBPath), err)
+			refusal := fmt.Errorf("another Universal Till server is already running against %s — refusing to start a second instance against the same data (ut-docs#1097): %w", filepath.Dir(cfg.DBPath), err)
+			log.Errorf("%v", refusal)
+			return refusal
 		}
+		log.Errorf("acquire data directory lock in %s: %v", filepath.Dir(cfg.DBPath), err)
 		return fmt.Errorf("acquire data directory lock: %w", err)
 	}
 	defer dataDirLock.Release()
@@ -791,4 +800,13 @@ func bootstrapPluginDirectories() error {
 	}
 
 	return nil
+}
+
+// bootIdentityLine is the first till.log line of a boot: version, program
+// path and data directory (ut-docs#7911). Paths only, no secrets.
+func bootIdentityLine(version, exe, dataDir string) string {
+	if exe == "" {
+		exe = "unknown"
+	}
+	return fmt.Sprintf("unitill-pos starting: version=%s exe=%s data_dir=%s", version, exe, dataDir)
 }
