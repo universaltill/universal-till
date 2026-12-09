@@ -58,9 +58,16 @@ func TestOnReader_FlagOnClassesCssNoCameraPayingPanelDrawerEntry(t *testing.T) {
 	if end := strings.Index(home[i+20:], `"`); !strings.Contains(home[i:i+20+end], "on-reader") {
 		t.Error("data-shell-classes lacks on-reader: the class would vanish after the first navigation")
 	}
-	for _, gone := range []string{"barcode-scan-open", "barcode-scan-overlay", "plugin-identify-overlay", "/public/qr-scan.js", "/public/join-scan.js", "document.currentScript.parentNode.querySelector('input[name=code]')"} {
+	// ADR-0235 amended 2026-12-09: the sell screen's barcode scan (back/front camera) runs on the reader;
+	// the AI identify overlay, the join QR scan and the focus-stealing script stay off.
+	for _, want := range []string{"barcode-scan-open", "barcode-scan-overlay", "barcode-scan-switch", "/public/qr-scan.js"} {
+		if !strings.Contains(home, want) {
+			t.Errorf("flag on: %q must be rendered (the reader scans barcodes with its camera)", want)
+		}
+	}
+	for _, gone := range []string{"plugin-identify-overlay", "/public/join-scan.js", "document.currentScript.parentNode.querySelector('input[name=code]')"} {
 		if strings.Contains(home, gone) {
-			t.Errorf("flag on: %q must not be rendered (no camera, no focus-steal)", gone)
+			t.Errorf("flag on: %q must not be rendered (no AI identify, no focus-steal)", gone)
 		}
 	}
 }

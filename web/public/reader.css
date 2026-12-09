@@ -53,7 +53,9 @@ body.on-reader .statusbar button { min-block-size: 48px; }
 
 /* Sell screen space: with the dvh caps unsupported on an old WebView, restate
    them in vh; products get what the basket does not use. */
-body.on-reader .pos-container > .basket { max-block-size: 40vh; }
+/* Not while the phone sheet is open: it has the whole screen, and a 40vh cap made the Total hide
+   behind the sticky payment card (ut-docs#7093). */
+body.on-reader:not(.pos-sheet-open) .pos-container > .basket { max-block-size: 40vh; }
 body.on-reader .pos-container > .products { max-block-size: none; min-block-size: 12rem; }
 
 /* The payment panel is the whole screen on a handheld. */
@@ -84,11 +86,18 @@ body.on-reader .reader-settings-rows .reader-row {
   justify-content: center;
 }
 
-/* No camera on the reader: belt and braces if any markup remains. */
+/* The sell screen's barcode scanner works on the reader (ADR-0235 amended, owner 2026-12-09); the AI
+   identify button and the keyboard camera toggle stay off. */
 body.on-reader .scan-camera,
-body.on-reader #barcode-scan-open,
 body.on-reader #plugin-identify-open,
 body.on-reader .osk-toggle-camera { display: none !important; }
+
+/* No file picker on the reader (it declines file choosers): an item photo is taken with the in-page
+   viewfinder only, a category keeps its built-in icons. */
+body.on-reader #image-choose-btn,
+body.on-reader #category-image-camera-btn,
+body.on-reader #category-image-choose-btn { display: none !important; }
+body.on-reader #image-camera-btn { grid-column: 1 / -1; }
 
 /* While a card payment is in flight only #reader-paying shows. */
 body.on-reader.reader-busy #panel-pay,
