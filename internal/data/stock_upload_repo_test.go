@@ -509,21 +509,33 @@ func TestStockUploadPendingAndHasSendable_FastWithRandomCloudIDsAndUnlinkedMarks
 	f.seedBulk(t, 20000, true)
 	ctx := context.Background()
 
+	// Wall-clock bounds are for the plain build; -race slows SQLite
+	// roughly 40x, so they widen 20x under it (CI runs without -race).
+	bound := func(d time.Duration) time.Duration {
+		if raceEnabled {
+			return d * 20
+		}
+		return d
+	}
 	start := time.Now()
 	rows, err := f.repo.Pending(ctx, 0, time.Now(), 500)
 	if err != nil || len(rows) != 500 {
 		t.Fatalf("pending = %d, %v", len(rows), err)
 	}
-	if d := time.Since(start); d > 100*time.Millisecond {
-		t.Fatalf("Pending(500) took %v at 20,000 linked items", d)
+	if d := time.Since(start); d > bound(100*time.Millisecond) {
+		t.Fatalf("Pending(500) took %v at 20,000 linked items, want under %v", d, bound(100*time.Millisecond))
+	} else {
+		t.Logf("Pending(500): %v", d)
 	}
 	start = time.Now()
 	ok, err := f.repo.HasSendable(ctx, time.Now())
 	if err != nil || !ok {
 		t.Fatalf("HasSendable = %v, %v", ok, err)
 	}
-	if d := time.Since(start); d > 100*time.Millisecond {
-		t.Fatalf("HasSendable took %v with 2,000 unlinked marks ahead", d)
+	if d := time.Since(start); d > bound(100*time.Millisecond) {
+		t.Fatalf("HasSendable took %v with 2,000 unlinked marks ahead, want under %v", d, bound(100*time.Millisecond))
+	} else {
+		t.Logf("HasSendable: %v", d)
 	}
 	// All 40 pages, as one Run does (with a cursor).
 	start = time.Now()
@@ -543,8 +555,10 @@ func TestStockUploadPendingAndHasSendable_FastWithRandomCloudIDsAndUnlinkedMarks
 	if total != 20000 {
 		t.Fatalf("paged %d rows, want 20000", total)
 	}
-	if d := time.Since(start); d > 3*time.Second {
-		t.Fatalf("paging all 40 pages took %v", d)
+	if d := time.Since(start); d > bound(3*time.Second) {
+		t.Fatalf("paging all 40 pages took %v, want under %v", d, bound(3*time.Second))
+	} else {
+		t.Logf("paging all 40 pages: %v", d)
 	}
 }
 
