@@ -56,3 +56,7 @@ PASS.
 
 - None from this review. Card design follow-ups (placeholder refusal on cloud rename, `NormalizePlaceName` tightening,
   `set_setting` key allow-list) stay with the card's notes.
+
+## PR sweep follow-up (2026-12-09, routine `:41`)
+
+CI `build` failed at `guard-docs-shots_test.sh`: the branch changed `web/help/en/display.md` and `internal/pages/cloudsync_wire.go` without refreshing `web/help/img/manifest.json`. Ran `make docs-shots`: the four `display` screenshots came out byte-identical, and the manifest changed in exactly two hashes (topic `display/en`, surface file `cloudsync_wire.go`). Committed only the manifest. Unrelated PNG drift from the run (alerts, plugins*) was discarded, not committed. `guard-docs-shots.sh` and its `_test.sh` pass locally.
