@@ -5159,10 +5159,10 @@ Source: https://square.github.io/okhttp/
 Licence text: the same as printed under AndroidX Activity KTX
 
 ========================================================================
-Stripe Terminal Android SDK (stripeterminal-core, Tap to Pay builds only) | 6.0.0 | MIT, subject to the Stripe Terminal Terms
+Stripe Terminal Android SDK (stripeterminal-core, Tap to Pay and on-reader builds) | 6.0.0 | MIT, subject to the Stripe Terminal Terms
 Source: https://github.com/stripe/stripe-terminal-android
 ------------------------------------------------------------------------
-Stripe Terminal Android SDK (stripeterminal-core, Tap to Pay builds only) [stripe-terminal.LICENSE]
+Stripe Terminal Android SDK (stripeterminal-core, Tap to Pay and on-reader builds) [stripe-terminal.LICENSE]
 ------------------------------------------------------------------------
 Use of this SDK is subject to the Stripe Terminal Terms: https://stripe.com/terminal/legal
 
@@ -5191,7 +5191,12 @@ THE SOFTWARE.
 ========================================================================
 Stripe Terminal Android SDK (stripeterminal-taptopay, Tap to Pay builds only) | 6.0.0 | MIT, subject to the Stripe Terminal Terms
 Source: https://github.com/stripe/stripe-terminal-android
-Licence text: the same as printed under Stripe Terminal Android SDK (stripeterminal-core, Tap to Pay builds only)
+Licence text: the same as printed under Stripe Terminal Android SDK (stripeterminal-core, Tap to Pay and on-reader builds)
+
+========================================================================
+Stripe Terminal Android SDK (stripeterminal-appsondevices, on-reader builds only) | 6.0.0 | MIT, subject to the Stripe Terminal Terms
+Source: https://github.com/stripe/stripe-terminal-android
+Licence text: the same as printed under Stripe Terminal Android SDK (stripeterminal-core, Tap to Pay and on-reader builds)
 
 ########################################################################
 iPhone and iPad app
@@ -5199,4 +5204,4 @@ iPhone and iPad app
 ========================================================================
 Stripe Terminal iOS SDK (stripe-terminal-ios-spm) | 6.0.0 | MIT, subject to the Stripe Terminal Terms
 Source: https://github.com/stripe/stripe-terminal-ios-spm (licence text from https://github.com/stripe/stripe-terminal-ios, the SDK's source repository; the SwiftPM mirror carries no LICENSE file)
-Licence text: the same as printed under Stripe Terminal Android SDK (stripeterminal-core, Tap to Pay builds only)
+Licence text: the same as printed under Stripe Terminal Android SDK (stripeterminal-core, Tap to Pay and on-reader builds)
