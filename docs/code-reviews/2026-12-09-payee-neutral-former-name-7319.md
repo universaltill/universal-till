@@ -45,3 +45,5 @@ Date: 2026-12-09 · Author model: Sonnet 5.5 · Reviewer: Opus 5.5 (independent)
 Pre-flight: ADR-0063 Am. 1 + tips-suggest contract updated first (ut-docs#8069); help `web/help/en/reports.md`
 already says "Former worker" plus a short code (unchanged); en.json + en.meta.json only (ADR-0160); no migration;
 review record this file.
+
+CI fix: `guard-docs-shots` flagged `reports_page.go` and `reports_tab_tips.html`. No screenshotted pixel changes: English text is unchanged, and the Worker filter renders the same name for every non-removed payee. The surface record (`web/help/img/manifest.json`) was refreshed with `update-docs-shots-surface-hash.sh`, as #7315 did.
