@@ -4,9 +4,9 @@ title: Connect a cloud signing service
 section: Setting up your shop
 order: 115
 public: false
-summary: "Enter the account id and access token of your cloud signing service on the main till, test the connection, and send a recovery receipt if the service reports a failure. Test mode only for now."
+summary: "Enter the CashBox id and access token of your cloud signing service on the main till, test the connection, and send a recovery receipt if the service reports a failure. Test mode only for now."
 routes: [/ui/settings/fiscal-provider/connect]
-keywords: [signing, cloud, account id, access token, test connection, recovery receipt, germany, fiscal, provider]
+keywords: [signing, cloud, cashbox id, account id, access token, test connection, recovery receipt, germany, fiscal, provider]
 ---
 # Connect a cloud signing service
 
@@ -14,15 +14,15 @@ This feature is **off by default** and ships for **testing only**. Germany is no
 
 ## Before you start
 
-The signing service is your shop's own account with its own contract and support. You need its **account id** (36 characters) and an **access token** from that account. Install or update the signing add-on first, then choose the service under **Settings > Fiscal / TSE provider**. Choosing a provider needs the owner's PIN and only works when nothing is open: no open shift and no sale on hold.
+The signing service is your shop's own account with its own contract and support. You need its **CashBox id** (36 characters, in the signing service portal under Configuration > CashBoxes) and an **access token** from that account. Install or update the signing add-on first, then choose the service under **Menu > Administration > Fiscal / TSE provider**. Choosing a provider needs the owner's PIN and only works when nothing is open: no open shift and no sale on hold.
 
 ## Connect
 
-1. Open **Settings > Fiscal / TSE provider** and choose **Connect the signing service** on the service's card.
+1. Open **Menu > Administration > Fiscal / TSE provider** and choose **Connect the signing service** on the service's card.
 2. Read what the till keeps: **only the access token, on this till only.** The till is built not to send it to Universal Till, not to write it to logs or support bundles, and not to copy it to other tills. If you replace the main till, enter the token again on the new one.
-3. Type the account id and the access token, pick the environment (the test environment is the only one offered until the add-on reports a live one), type the **owner PIN** and press **Save**.
+3. Type the CashBox id and the access token, pick the environment (the test environment is the only one offered until the add-on reports a live one), type the **owner PIN** and press **Save**.
 
-The token is never shown again. After saving you see "Token stored". To change only the account id, leave the token field empty: the stored token is kept. **Remove token** (owner PIN, then a question) makes this till forget it; signing then stops until you enter a token again, and sales are still finished. In Germany, do not take real sales on this till while no token is stored.
+The token is never shown again. After saving you see "Token stored". To change only the CashBox id, leave the token field empty: the stored token is kept. **Remove token** (owner PIN, then a question) makes this till forget it; signing then stops until you enter a token again, and sales are still finished. In Germany, do not take real sales on this till while no token is stored.
 
 A satellite till holds no token and shows no account details: it shows only a note that the signing service is set up at the main till. Only the owner can change or test the connection, and only on the main till.
 
@@ -34,8 +34,8 @@ A satellite till holds no token and shows no account details: it shows only a no
 - **Could not reach the service**: check the internet connection and any firewall.
 - **Secure connection could not be made**: check the date and time on the till and any filter in the network.
 - **No answer in time**: try again in a moment.
-- **Service refused the token**: check the account id and enter the token again.
-- **Answer not as expected**: check the account id and the environment.
+- **Service refused the token**: check the CashBox id and enter the token again.
+- **Answer not as expected**: check the CashBox id and the environment.
 - **Add-on not allowed to use the token**: update the add-on.
 
 The add-on may reach the service's test address only while this service is the signing provider selected for your shop and the environment is set to the test environment. With another provider, with no provider, or with a live environment it has no permission to reach it, and the button is not shown. The add-on settings page lists this permission with a note saying it counts only while that provider is the selected one and its connection is set to sandbox (test).
@@ -48,7 +48,7 @@ A **Recovery** card appears once a sale could not be signed or the service repor
 
 ## When a sale could not be signed
 
-If the service answers that it cannot sign the sale at all, the till refuses the payment and no sale is made (the one exception is a refund that a payment provider has already sent back: it goes through and is marked as not signed). Otherwise (the service cannot be reached, answers too slowly or is in a failed state) the sale still finishes. Its receipt carries the line "Security device (TSE) not reachable or failed. This receipt was not signed.", the sale is marked as not signed in the audit trail and in the data handed to export add-ons, and the till never asks again for a signature for that sale. While signing has failed, the main till's sell screen shows a banner (only while this signing service is the chosen provider) that stays until a recovery receipt was accepted: it asks you to fix the connection without delay, and once the service works again an owner (owner PIN) sends the recovery receipt here. A sale made while this till is offline is not queued for later signing either; the cloud service needs a working internet connection at the till.
+If the service answers that it cannot sign the sale at all, the till refuses the payment and no sale is made (the one exception is a refund that a payment provider has already sent back: it goes through and is marked as not signed). Otherwise (the service cannot be reached, answers too slowly or is in a failed state) the sale still finishes. Its receipt carries the line "Signing (TSE) not reachable or failed. This receipt was not signed.", the sale is marked as not signed in the audit trail and in the data handed to export add-ons, and the till never asks again for a signature for that sale. While signing has failed, the main till's sell screen shows a banner (only while this signing service is the chosen provider) that stays until a recovery receipt was accepted: it asks you to fix the connection without delay, and once the service works again an owner (owner PIN) sends the recovery receipt here. A sale made while this till is offline is not queued for later signing either; the cloud service needs a working internet connection at the till.
 
 ## Good to know
 

@@ -766,3 +766,28 @@ func TestAdminPage_BareGetDoesNotEmbedNonFragmentCapableEntry(t *testing.T) {
 		t.Errorf("expected /open-orders NOT marked is-current (nothing was embedded), got: %s", tree[tagStart:tagEnd])
 	}
 }
+
+// The Fiscal / TSE provider tile (the Connect screen's way in) shows only where
+// the page itself works: flag on AND a market that lets the shop choose. It
+// must never lead to the page's 404.
+func TestAdminPage_FiscalProviderTileFollowsFlagAndMarket(t *testing.T) {
+	mux, dp := newAdminPageTestDeps(t)
+	t.Setenv("UT_AUTH", "off")
+	const href = `href="/ui/settings/fiscal-provider"`
+
+	dp.Cfg.DETSEProviderChoice = false
+	dp.UpdateState(func(s *common.RuntimeState) { s.Country = "DE" })
+	if strings.Contains(getAdmin(t, mux, nil).Body.String(), href) {
+		t.Fatal("tile must be hidden while the provider-choice flag is off")
+	}
+
+	dp.Cfg.DETSEProviderChoice = true
+	if !strings.Contains(getAdmin(t, mux, nil).Body.String(), href) {
+		t.Fatal("tile must show with the flag on in Germany")
+	}
+
+	dp.UpdateState(func(s *common.RuntimeState) { s.Country = "GB" })
+	if strings.Contains(getAdmin(t, mux, nil).Body.String(), href) {
+		t.Fatal("tile must be hidden in a market without provider choice")
+	}
+}

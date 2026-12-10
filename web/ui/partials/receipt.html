@@ -47,7 +47,8 @@
   .receipt-vouchers .receipt-voucher-balance {text-align: end;}
   .receipt-legal {border-top: 1px dashed var(--border); margin-top: 0.75rem; padding-top: 0.75rem; font-size: 0.85rem; color: var(--text);}
   .receipt-legal-label {font-weight: 600; margin-bottom: 0.25rem;}
-  .receipt-legal-line {margin: 0.15rem 0;}
+  /* a 64-hex TSE serial has no break point: wrap anywhere so it never leaves the card */
+  .receipt-legal-line {margin: 0.15rem 0; overflow-wrap: anywhere;}
   .receipt-tse-signature {font-family: monospace; font-size: 0.75rem; overflow-wrap: anywhere;}
   .receipt-tse-qr {text-align: center; margin-block-start: 0.4rem;}
   .receipt-tse-qr img {max-width: 100%;}

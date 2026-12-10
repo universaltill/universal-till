@@ -570,7 +570,7 @@
       "sha256": "7b8a2dc01fab6cf77433a11dfe719e75adaf8bc53f399c81d9c4a1a45e9f1b6a"
     },
     "internal/pages/fiscal_provider_page.go": {
-      "sha256": "eba2ab9a916c1dfb80f6eaf23e12fc8795dc1a5bd1f0e9eecf6d3be6882d0ee1"
+      "sha256": "a552d90e04ee6ac5e1f51579a6032fc8c983d703bc63f5f6660141641a3efea4"
     },
     "internal/pages/fiscal_provider_status.go": {
       "sha256": "c84c0369c6a29b7a41526cee1d3f8e7041ed3e90d6c1bb0a6d605f348cf9fa7a"
@@ -687,7 +687,7 @@
       "sha256": "54001aaaaec9c5e275a6d15c4a57b782f7f82a2fc916a7f87b476aecc2c4493f"
     },
     "internal/pages/menu_page.go": {
-      "sha256": "2fc9ef3395db112d31829c54a1d50dc2cedd68d9af3fc37b7e84aca27ac58b4e"
+      "sha256": "8d6bd3abc5010eef4c321c61d0fcce7f513feac3d0ae85cc6eaa789a0f2d9fb2"
     },
     "internal/pages/move_approval.go": {
       "sha256": "90bb7658b78c71dd3e5e089700b7cae31ae9d417e9930b3b9be5eb633b8673e5"
@@ -750,7 +750,7 @@
       "sha256": "b4341cba22c2b2ace15f91fa345582677d4c5b3365c56e8a5f8f0a843be572fd"
     },
     "internal/pages/permission_groups.go": {
-      "sha256": "d277abc99dc9f0cbc92c59edd93be209fe0d707cf5ed0feb1e8a02b52cea29b0"
+      "sha256": "2eb69474a3346b6e0fe76825d941167a7f85c8820bf928bc4b26ff180c754c89"
     },
     "internal/pages/plan_purchase.go": {
       "sha256": "7df74c5a17301ad3e5f3d9d2bc7c73877962f5004fb46fa1184d054444d4615a"
@@ -2322,7 +2322,7 @@
       "sha256": "2c141146ede9a95386256f2da4bc30ccfc26b3495157312a1a680ce41dda4c79"
     },
     "web/ui/partials/receipt.html": {
-      "sha256": "87b802eddee59990b00b8f336454a4ebc8dca8f964defc6f5d72f1c08562d394"
+      "sha256": "2ad6bb2df64b22c94deea5d04eef8d2caa9a7cea9fe550d7175fab97312738de"
     },
     "web/ui/partials/receipt_auto_reset.html": {
       "sha256": "fd7927c49b5429d97a6c53cf8ec977d88cc57d4c56acc69ca647a17eee5ea461"

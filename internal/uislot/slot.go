@@ -337,6 +337,9 @@ var CoreMenu = []Entry{
 	// Locations/Registers below — structurally the twin of the entry the
 	// product owner named explicitly, so grouped alongside it.
 	{Key: "/fiscal-register", Class: ClassCommon, Href: "/fiscal-register", LabelKey: "fiscalregister.title", Icon: "clipboard-list", Order: 2800, VisibleIf: "fiscal_register_de", Group: "menu.group.administration"},
+	// Fiscal / TSE provider (ADR-0226): the shop picks its signing provider and enters its
+	// credential. Visible only where the page works (flag + market), so it is never a dead tile.
+	{Key: "/ui/settings/fiscal-provider", Class: ClassCommon, Href: "/ui/settings/fiscal-provider", LabelKey: "settings.fiscal_provider.title", Icon: "shield", Order: 2850, VisibleIf: "signing_provider_choice", Group: "menu.group.administration"},
 	{Key: "/fiscal-device", Class: ClassCommon, Href: "/fiscal-device", LabelKey: "fiscaldevice.title", Icon: "receipt", Order: 2900, VisibleIf: "fiscal_device_tr", Group: "menu.group.administration"},
 	{Key: "/locations", Class: ClassCommon, Href: "/locations", LabelKey: "locations.title", Icon: "map-pin", Order: 3000, VisibleIf: "stock_location_management", Group: "menu.group.administration"},
 	{Key: "/registers", Class: ClassCommon, Href: "/registers", LabelKey: "registers.title", Icon: "calculator", Order: 3100, VisibleIf: "stock_location_management", Group: "menu.group.administration"},
