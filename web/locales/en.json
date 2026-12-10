@@ -5327,6 +5327,7 @@
   "pos.tender.in_flight": "A payment is already in progress on this till. Wait for it to finish.",
   "pos.tender.busy": "Payment in progress. Scan or change items once it finishes.",
   "pos.tender.scan_refused": "Payment in progress: this item was not added. Scan it again once the payment finishes.",
+  "pos.tender.recovered_receipt": "This sale went through. The connection dropped before the receipt reached this screen.",
   "tap.resolve.in_progress": "This card payment is already being checked. Try again in a moment.",
   "page.title.tap_settings": "Tap to Pay on iPhone",
   "tap.settings.title": "Tap to Pay on iPhone",
