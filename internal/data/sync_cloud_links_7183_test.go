@@ -113,6 +113,11 @@ func TestCloudLinksBundle_GenerationMovesOnlyOnTravellingChange_7183(t *testing.
 		if move && after == before {
 			t.Errorf("%s: counter did not move", name)
 		}
+		// Tester (ut-docs#7183): the cached Dump must follow the counter, or
+		// a replica is served a stale bundle after a link change.
+		if move && fpAfter == fpBefore {
+			t.Errorf("%s: Dump served the cached fingerprint after a travelling change", name)
+		}
 		if !move && (after != before || fpAfter != fpBefore) {
 			t.Errorf("%s: counter moved %d -> %d or fingerprint changed", name, before, after)
 		}
