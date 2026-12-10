@@ -167,6 +167,9 @@ func pushReportArchives(ctx context.Context, cfg *config.Config, db *sql.DB) {
 					return
 				}
 				logging.L().Warnf("cloudsync: report archive %s/%s differs from the copy the cloud already holds (409 content_conflict): kept on this till, not re-sent", row.Kind, period)
+				// The cloud got past its main-till check to compare content,
+				// so this till is accepted in this slot now (review finding 1).
+				clearReportArchiveNotMain(ctx, settings)
 				continue
 			}
 			if errors.As(err, &se) && se.StatusCode == http.StatusForbidden && se.Code == reportArchiveCodeNotMain {

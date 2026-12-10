@@ -665,6 +665,28 @@ func TestPushReportArchives_NotMainClearsOn200AndOnSlotChange(t *testing.T) {
 			t.Fatalf("state=%q unacked=%d, want cleared and acked", notMainAt(t, f.db), unacked(t, f))
 		}
 	})
+	t.Run("409 content_conflict clears", func(t *testing.T) {
+		// A 409 on the main-till slot means the cloud now accepts this
+		// device as main (review finding 1, ut-docs#8072): the not-main
+		// chip must go even when every pending row parks.
+		noArchiveThrottle(t)
+		cloud := &archiveCloud{respond: func(map[string]any) (int, string) { return http.StatusForbidden, "not_main_till" }}
+		srv := httptest.NewServer(cloud.handler())
+		defer srv.Close()
+		f := seedArchiveFixture(t, "ra-403c.db", "cloud", 1)
+		pushReportArchives(context.Background(), testCfg(srv.URL), f.db)
+		if notMainAt(t, f.db) == "" {
+			t.Fatal("state not recorded")
+		}
+		cloud.mu.Lock()
+		cloud.respond = func(map[string]any) (int, string) { return http.StatusConflict, "content_conflict" }
+		cloud.mu.Unlock()
+		reportArchiveLastNS.Store(0)
+		pushReportArchives(context.Background(), testCfg(srv.URL), f.db)
+		if notMainAt(t, f.db) != "" || parkedCount(t, f) != 1 {
+			t.Fatalf("state=%q parked=%d, want cleared and 1 parked", notMainAt(t, f.db), parkedCount(t, f))
+		}
+	})
 	t.Run("slot change clears before the send", func(t *testing.T) {
 		noArchiveThrottle(t)
 		cloud := &archiveCloud{respond: func(map[string]any) (int, string) { return http.StatusForbidden, "not_main_till" }}
