@@ -100,6 +100,7 @@ func registerEODDayX(mux *http.ServeMux, d *common.Deps) {
 		cfg := printerConfig(ctx, d)
 		articleMode, articleCap := resolveEODArticlePrintSettings(ctx, d)
 		doc := buildEODDayXDoc(rep, shopNameOrEmpty(ctx, d), cfg.Charset, articleMode, articleCap)
+		doc.TestLine = testShopLine(ctx, d, httpx.DefaultLocale())
 		// ut-docs#7160: imported card-fee lines, screen only (nil when the
 		// cloud sent none or is unreachable).
 		var feeLines []settlementfee.Line
@@ -143,6 +144,7 @@ func registerEODDayX(mux *http.ServeMux, d *common.Deps) {
 		}
 		articleMode, articleCap := resolveEODArticlePrintSettings(ctx, d)
 		doc := buildEODDayXDoc(rep, shopNameOrEmpty(ctx, d), cfg.Charset, articleMode, articleCap)
+		doc.TestLine = testShopLine(ctx, d, httpx.DefaultLocale())
 		pctx, cancel := context.WithTimeout(ctx, xPrintTimeout)
 		defer cancel()
 		if perr := print.PrintDoc(pctx, cfg, doc); perr != nil {
