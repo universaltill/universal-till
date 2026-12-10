@@ -746,6 +746,7 @@ var demoAllowedRoutes = map[string]bool{
 	// stays denied (POST /api/issue-reports), so the field is inert.
 	"GET /ui/bugreport-contact":    true,
 	"GET /ui/cloud-auth-chip":      true,
+	"GET /ui/test-shop-chip":       true,
 	"GET /ui/cloud-sync-chip":      true, // ut-docs#6977: local read, empty on a demo till
 	"GET /ui/delivery/strip":       true, // ut-docs#7486: local read, empty on a demo till (no delivery orders)
 	"GET /ui/tax-autoinstall-chip": true, // ADR-0172 §5; local settings read only

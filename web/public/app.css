@@ -6487,6 +6487,13 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
 .statusbar .sb-cloud-sync-now.htmx-request .sb-cloud-sync-now-idle { display: none; }
 .statusbar .sb-cloud-sync-now.htmx-request .sb-cloud-sync-now-busy { display: inline; }
 #sb-cloud-sync-mount:empty { display: none; }
+/* ADR-0204: TEST shop banner. Solid bar, bold words + icon (never colour alone). */
+#test-shop-banner-mount:empty { display: none; }
+.test-shop-banner {
+  display: flex; align-items: center; justify-content: center; gap: .5rem;
+  color: #fff; background: #7c3aed; font-weight: 800; letter-spacing: .02em;
+  padding-block: .35rem; padding-inline: .75rem;
+}
 /* ut-docs#5145: Settings > Till registration, the device ID and key
    fingerprint support asks for. Selectable with one tap, wrapping at group
    (space) boundaries, logical properties only. */
