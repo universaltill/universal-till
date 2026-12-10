@@ -306,8 +306,11 @@ func TestCustomerVisits_IncludesReturnsLinkedToCustomersSales(t *testing.T) {
 	cpSale(t, d, "sales", "orig-other", "c2", "completed", "sale", 900, cpAt(28))
 	cpSale(t, d, "sales", "ret-other", "", "completed", "return", 900, cpAt(27))
 	mustExec(t, d, `INSERT INTO sale_links (id, sale_id, original_sale_id, reason) VALUES ('k2','ret-other','orig-other','refund')`)
-	// Archived original, archived return and archived link.
-	cpSale(t, d, "sales_archive", "orig-arch", "c1", "completed", "sale", 2000, cpAt(20))
+	// Archived original, archived return and archived link. origArchAt is read
+	// once: the last-visit check below compares against this exact stored
+	// value, and a second clock read can land in the next second (#8071).
+	origArchAt := cpAt(20)
+	cpSale(t, d, "sales_archive", "orig-arch", "c1", "completed", "sale", 2000, origArchAt)
 	cpSale(t, d, "sales_archive", "ret-arch", "", "completed", "return", 2000, cpAt(19))
 	mustExec(t, d, `INSERT INTO sale_links_archive (id, sale_id, original_sale_id, reason, reset_batch_id) VALUES ('k3','ret-arch','orig-arch','refund','rb-cp')`)
 	// Live return of an archived original (link still live).
@@ -336,7 +339,7 @@ func TestCustomerVisits_IncludesReturnsLinkedToCustomersSales(t *testing.T) {
 	}
 	// Last visit stays the customer's latest sale, never a return.
 	rows, _ := repo.ListCustomersPage(context.Background(), CustomerListFilter{Query: "Pat", Limit: 5})
-	if len(rows) != 1 || rows[0].LastVisit != cpAt(20) {
+	if len(rows) != 1 || rows[0].LastVisit != origArchAt {
 		t.Fatalf("last visit = %+v", rows)
 	}
 }
