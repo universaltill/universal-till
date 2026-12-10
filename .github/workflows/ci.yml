@@ -650,22 +650,6 @@ jobs:
           GOMODCACHE: ${{ runner.temp }}/gomodcache
           GOCACHE: ${{ runner.temp }}/gobuildcache
         run: go build ./...
-      - name: Test the TSE driver and simulator behind their build tags and prove a release build refuses them (ADR-0229 Decision 6)
-        env:
-          GOMODCACHE: ${{ runner.temp }}/gomodcache
-          GOCACHE: ${{ runner.temp }}/gobuildcache
-        run: |
-          go vet -tags 'tsecryptovision tsesim' ./internal/fiscal/tse/... ./internal/fiscal/signingdevice/... ./internal/tseshell/...
-          go test -count=1 -race -tags 'tsecryptovision tsesim' ./internal/fiscal/tse/... ./internal/fiscal/signingdevice/...
-          # The hardware signing seam and its screens (ut-docs#7349): the device_call host function, the sale path through the simulator, the wizard and the provider page.
-          go test -count=1 -race -tags 'tsecryptovision tsesim' ./internal/plugins/ -run 'SigningDevice'
-          go test -count=1 -race -tags 'tsecryptovision tsesim' ./internal/pages/ -run 'FiscalDevice|FiscalProvider|SigningDevice'
-          go build -tags release ./...
-          # The compile guards must bite: this type-check must FAIL.
-          if go vet -tags 'release tsesim tsecryptovision' ./internal/fiscal/tse/... 2>/dev/null || go vet -tags 'release tsesim tsecryptovision' ./internal/fiscal/signingdevice/drivers 2>/dev/null; then
-            echo "::error::a release build linked the TSE simulator or driver"
-            exit 1
-          fi
       - name: Build and test the devplugins variant (ADR-0158)
         # Unsigned plugins run only in a `-tags devplugins` build; nothing
         # else compiles devplugins_on.go or its tag-gated tests.
@@ -737,6 +721,31 @@ jobs:
           GOMODCACHE: ${{ runner.temp }}/gomodcache
           GOCACHE: ${{ runner.temp }}/gobuildcache
         run: go test -v ./internal/plugins/marketplace
+
+
+  # The TSE driver and simulator tests (ADR-0229 Decision 6) ran as a step of
+  # `build` and cost it about nine minutes of a 34-minute job. They need no
+  # output of `build`, so they run beside it: same commands, own job.
+  tse-build-tags:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - name: Test the TSE driver and simulator behind their build tags and prove a release build refuses them (ADR-0229 Decision 6)
+        run: |
+          go vet -tags 'tsecryptovision tsesim' ./internal/fiscal/tse/... ./internal/fiscal/signingdevice/... ./internal/tseshell/...
+          go test -count=1 -race -tags 'tsecryptovision tsesim' ./internal/fiscal/tse/... ./internal/fiscal/signingdevice/...
+          # The hardware signing seam and its screens (ut-docs#7349): the device_call host function, the sale path through the simulator, the wizard and the provider page.
+          go test -count=1 -race -tags 'tsecryptovision tsesim' ./internal/plugins/ -run 'SigningDevice'
+          go test -count=1 -race -tags 'tsecryptovision tsesim' ./internal/pages/ -run 'FiscalDevice|FiscalProvider|SigningDevice'
+          go build -tags release ./...
+          # The compile guards must bite: this type-check must FAIL.
+          if go vet -tags 'release tsesim tsecryptovision' ./internal/fiscal/tse/... 2>/dev/null || go vet -tags 'release tsesim tsecryptovision' ./internal/fiscal/signingdevice/drivers 2>/dev/null; then
+            echo "::error::a release build linked the TSE simulator or driver"
+            exit 1
+          fi
 
   test-heavy:
     # ut-docs#4581: the five heaviest test runs, one runner each, beside

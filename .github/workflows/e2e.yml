@@ -45,6 +45,17 @@ concurrency:
 jobs:
   playwright:
     runs-on: ubuntu-latest
+    # The single-job suite took about 40 minutes of wall clock and set the
+    # wait for every PR. Four shards, each on its own runner (its own till and
+    # fake servers), finish in roughly a quarter of that. Same tests, same
+    # command, split by `--shard`. Today every fixed-server project (auth,
+    # diagnostics, templates ...) lands in shard 4, so its file order holds;
+    # splitting one of them across shards would break that order (ut-docs#8082).
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    name: playwright (${{ matrix.shard }}/4)
     steps:
       - uses: actions/checkout@v7
         with:
@@ -79,14 +90,14 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Run UI suite
         working-directory: e2e
-        run: npx playwright test
+        run: npx playwright test --shard=${{ matrix.shard }}/4
         env:
           CI: "1"
           UT_E2E_I18N_OVERLAY_DIR: ${{ github.workspace }}/.i18n-overlay
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: e2e/playwright-report/
           retention-days: 7
 
