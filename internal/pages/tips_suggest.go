@@ -162,17 +162,17 @@ func registerTipsSuggestAPI(mux *http.ServeMux, d *common.Deps) {
 		cur := httpx.ActiveCurrency()
 		users, _ := authRepo.ListUsers(ctx)
 		names := workerAllocationDisplayNames(httpx.RequestLocale(r), users)
-		retired := map[string]bool{}
+		notTarget := map[string]bool{}
 		for _, u := range users {
-			if data.IsRetiredPayee(u) {
-				retired[u.ID] = true // not a payout target: a "Use" button would be dead
+			if !data.IsPayoutTarget(u) {
+				notTarget[u.ID] = true // not a payout target: a "Use" button would be dead
 			}
 		}
 		var rows []tipsSuggestRow
 		seen := map[string]bool{}
 		for _, s := range ans.Suggestions {
 			name, real := names[s.UserID]
-			if !real || retired[s.UserID] || s.AmountMinor <= 0 || s.AmountMinor > maxTipsSuggestAmountMinor || seen[s.UserID] || len(rows) >= maxTipsSuggestRows {
+			if !real || notTarget[s.UserID] || s.AmountMinor <= 0 || s.AmountMinor > maxTipsSuggestAmountMinor || seen[s.UserID] || len(rows) >= maxTipsSuggestRows {
 				continue
 			}
 			seen[s.UserID] = true

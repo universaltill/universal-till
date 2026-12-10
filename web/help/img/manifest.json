@@ -201,7 +201,7 @@
       "tr": "642c006fb8c2dcf164255f91514a93e61d7e40b1168cce193b7c841a3ba18448"
     },
     "reports": {
-      "en": "1251418c17b7d8d77a25cb4e8dcd3824b7af9daf3d2d4137feff6fb50d9abc24",
+      "en": "4b6719180bd53754d4f474d42467b245506b4f1ccef9580d6bf77bfc915c8f2f",
       "fa": "73ded3efebe1ae9cc9c225985ff0891ddb7f05bb5f9806ccaf28863d32c4f08f",
       "ar": "5dc64edc4e8827d5206147d70c40ffd0861c8b3a1a56ee30b15da34f5500bea6",
       "tr": "86848964271c4b93b410f710458692be5a659bb2f709281800f32fb7a1bea21b"
@@ -417,7 +417,7 @@
       "sha256": "aed9a4c493464f114e3839f94901cbb28c20bfa880ff8d11ebf08af490760b70"
     },
     "internal/pages/cloud_user_directives.go": {
-      "sha256": "0893a9ce7cd60cc17e9535665851c6b063bde4109c857fc3ed3c6ec6dad4fc77"
+      "sha256": "dfb2922bc65847d2c0759c9b456ba2099457ce5459b7d774d780135f5f0913a7"
     },
     "internal/pages/cloudsync_catalog_gallery.go": {
       "sha256": "3c5e09f140c86ce96c299c763e12a465f4eda8fab0b286a45b5216ce54bdf1d6"
@@ -726,7 +726,7 @@
       "sha256": "9cee09d289901ada1b54bd3e3df7f4ccf23e4d7795607c421d85ece728ede240"
     },
     "internal/pages/order_status.go": {
-      "sha256": "8c14fca40633ff746bc0c54df303e58c74f5f5fabf5bf56f0907137e5801b5da"
+      "sha256": "ff564b610906c3ae8b8b0a9f255d078dca7295f196ef5be3ac4b4811513a34fe"
     },
     "internal/pages/order_status_stream_bridge.go": {
       "sha256": "770539363411544ed362df3aa9550372b14049792e697bac59e5a2f67bc95424"
@@ -834,7 +834,7 @@
       "sha256": "cfcc84e916e5e2d598db181dd16aac6d52b7c756de0c52bf6aded18500bb63bb"
     },
     "internal/pages/reports_page.go": {
-      "sha256": "71d55483780d2b6574d759b05af218fd7b54f2189b6ef87adce22113b8829bc1"
+      "sha256": "efa25c1f0d87b31827d91ecfe5d7f963697d0557136bba5d5ef923f9f57e92ea"
     },
     "internal/pages/reports_tab_online_channels.go": {
       "sha256": "aa9f2ac586ad40ce444b85aac4a1403cf9edbae3201673afc076daa8821145f1"
@@ -2364,7 +2364,7 @@
       "sha256": "1da9cf2e67fe7c4a810c7aa32d6b7039ba9616dba439ed221226fe66e75d9f4b"
     },
     "web/ui/partials/reports_tab_yuzde_usulu.html": {
-      "sha256": "ba43907e1fbcac72c60163886a0747ac13f6e1a7e145202b47886f9cb706f56d"
+      "sha256": "cef2dc75ddabe05c431b97e20a14bc7d397a7ba0d1d82a51aecbaef1e748bdc7"
     },
     "web/ui/partials/reports_tips_suggest.html": {
       "sha256": "2a918c7cc63be45d037ee01a7591df66a530a9e3ca3b2e3720ac5c2dea403c66"

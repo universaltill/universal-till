@@ -300,7 +300,13 @@ func TestR4_YuzdeTabFormFiltersRetiredPayees(t *testing.T) {
 	if !strings.Contains(body, `value="`+live+`"`) {
 		t.Fatalf("live payee must be offered: %s", body)
 	}
-	if strings.Contains(body, `value="`+gone+`"`) {
+	// The payout form's select; the Worker filter (name="cashier") still
+	// lists everyone allocations name (ut-docs#7309).
+	form := body[strings.Index(body, `name="cashier_id"`):]
+	if j := strings.Index(form, "</select>"); j >= 0 {
+		form = form[:j]
+	}
+	if strings.Contains(form, `value="`+gone+`"`) {
 		t.Error("a retired payee must not be offered on the yuzde payout form")
 	}
 }

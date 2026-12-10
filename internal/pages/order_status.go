@@ -439,6 +439,13 @@ func applyOrderStatusOnPrimary(ctx context.Context, d *common.Deps, client *http
 		return orderStatusOutcome{}, false
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusBadRequest {
+		// A 400 is a refusal, not an outage — e.g. the main till no longer
+		// accepts this operator (deactivated there, ut-docs#7309) — so the
+		// tap stays local only: log it where it can be found.
+		logging.L().Warnf("orders proxy: primary refused the status write (%s) — applied locally only", resp.Status)
+		return orderStatusOutcome{}, false
+	}
 	if resp.StatusCode != http.StatusOK {
 		logging.L().Debugf("orders proxy: primary answered %s — applying status locally", resp.Status)
 		return orderStatusOutcome{}, false

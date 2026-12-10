@@ -633,7 +633,11 @@ its own.
 - **Recording a payout** — a manager (Worker payouts permission) picks the
   worker, the date the money was actually paid, tip or service charge, the
   amount, and an optional note, then submits. The date can't be in the
-  future — this records a payment that already happened.
+  future — this records a payment that already happened. The worker list
+  shows active till users and payout-only workers; the till's built-in
+  system and kiosk logins and deactivated users are not offered, and a
+  payout naming one is refused. Their past payouts stay in the records and
+  in the Worker filter.
 - **Suggest from staff logbook** — the button above the record form asks
   an installed plugin for per-worker tip amounts for the selected dates
   (for example from its own staff logbook) and lists them. It needs a
