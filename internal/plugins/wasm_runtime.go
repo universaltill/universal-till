@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"path/filepath"
 	goruntime "runtime"
 	"strings"
 	"sync"
@@ -503,8 +502,7 @@ func (w *WasmRuntime) Sync(ctx context.Context, db *sql.DB) {
 			}
 			continue
 		}
-		modPath := filepath.Join(w.baseDir, row.ID, row.Version,
-			strings.TrimPrefix(row.Entrypoint, "./"))
+		modPath := w.ModulePath(row.ID, row.Version, row.Entrypoint)
 		// Background, never Sync's ctx: a cancelled or expired Sync must not
 		// abort a compile and mark a healthy plugin broken (ut-docs#7682).
 		if err := w.load(context.Background(), row.ID, row.Version, modPath); err != nil {

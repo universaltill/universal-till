@@ -1954,6 +1954,15 @@ func cloudSyncInstallPluginVersion(ctx context.Context, d *common.Deps, listingI
 // anything is persisted. inactive lands the plugin switched off in the persist
 // transaction (ut-docs#6930).
 func cloudInstallPluginVersionChecked(ctx context.Context, d *common.Deps, listingID, version string, pre plugins.PreInstallCheck, inactive bool, adoptPaymentKeys []string) (string, error) {
+	return cloudInstallPluginVersionWith(ctx, d, listingID, version, pre, inactive, adoptPaymentKeys, true)
+}
+
+// cloudInstallPluginVersionWith is the body of cloudInstallPluginVersionChecked.
+// reload=false skips only the success tail's d.ReloadPlugins: the caller (the
+// setup tax auto-install, ut-docs#8087) loads the module itself, compiling it
+// outside PluginMu before it reloads. Every failure and rollback path is the
+// same either way.
+func cloudInstallPluginVersionWith(ctx context.Context, d *common.Deps, listingID, version string, pre plugins.PreInstallCheck, inactive bool, adoptPaymentKeys []string, reload bool) (string, error) {
 	statusStore := plugins.NewInstallStatusStore(d.Db)
 
 	// One read of the listing's existing record feeds two protections below:
@@ -2208,8 +2217,10 @@ func cloudInstallPluginVersionChecked(ctx context.Context, d *common.Deps, listi
 	// ReloadPlugins nil-checks d.Pm (this path used to dereference it bare
 	// while cloudRemovePlugin checked — now both are safe) and serializes
 	// the reload + menu rebuild against every other lifecycle call site.
-	if err := d.ReloadPlugins(ctx); err != nil {
-		log.Printf("Warning: failed to reload plugin manager: %v", err)
+	if reload {
+		if err := d.ReloadPlugins(ctx); err != nil {
+			log.Printf("Warning: failed to reload plugin manager: %v", err)
+		}
 	}
 	return "installed " + result.Name + " " + result.Version, nil
 }

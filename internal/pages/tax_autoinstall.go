@@ -224,6 +224,22 @@ func resolveAndInstallTaxForMarket(ctx context.Context, d *common.Deps, spec bas
 			}
 		}()
 	}
+	if auto {
+		// A previous attempt persisted the plugin but did not finish loading it
+		// (its budget ran out, or the till restarted): finish that load from
+		// local state, no catalogue, so an offline till converges too
+		// (ut-docs#8087).
+		if st := loadTaxAutoInstallStatus(ctx, d); st != nil && st.State == taxStateInstalling && st.ListingID != "" {
+			rec, had, gerr := plugins.NewInstallStatusStore(d.Db).Get(ctx, st.ListingID)
+			if gerr == nil && had && rec.State == plugins.InstallStateActive && rec.PluginID != "" {
+				if ferr := finishTaxPluginLoad(ctx, d, st.ListingID); ferr != nil {
+					return ferr
+				}
+				recordTaxAutoInstallDone(ctx, d, spec, st.ListingID, st.PluginName)
+				return nil
+			}
+		}
+	}
 	all, err := countryTaxListings(ctx, d, country)
 	if err != nil {
 		return err
@@ -278,6 +294,9 @@ func resolveAndInstallTaxForMarket(ctx context.Context, d *common.Deps, spec bas
 	// Idempotent: this exact listing is already installed and active.
 	if status, had, serr := plugins.NewInstallStatusStore(d.Db).Get(ctx, listingID); serr == nil && had && status.State == plugins.InstallStateActive && status.PluginID != "" {
 		if auto {
+			if ferr := finishTaxPluginLoad(ctx, d, listingID); ferr != nil {
+				return ferr
+			}
 			recordTaxAutoInstallDone(ctx, d, spec, listingID, best.Name)
 		}
 		return nil
@@ -285,13 +304,87 @@ func resolveAndInstallTaxForMarket(ctx context.Context, d *common.Deps, spec bas
 	if auto {
 		recordTaxAutoInstallInstalling(ctx, d, spec, best.Name)
 	}
-	if _, err := cloudInstallPluginVersionChecked(ctx, d, listingID, best.Version, pre, false, nil); err != nil {
+	// The automatic path persists without reloading and loads the module
+	// itself, compiled outside every lock and bounded by this attempt's ctx
+	// (ut-docs#8087); the operator's own install keeps the inline reload.
+	if _, err := cloudInstallPluginVersionWith(ctx, d, listingID, best.Version, pre, false, nil, !auto); err != nil {
 		return fmt.Errorf("install %s@%s: %w", listingID, best.Version, err)
 	}
 	if auto {
+		recordTaxAutoInstallLoading(ctx, d, spec, listingID, best.Name)
+		if ferr := finishTaxPluginLoad(ctx, d, listingID); ferr != nil {
+			return ferr
+		}
 		recordTaxAutoInstallDone(ctx, d, spec, listingID, best.Name)
 	}
 	return nil
+}
+
+// finishTaxPluginLoad loads the persisted tax plugin of listingID into the
+// shared runtime and returns nil only once it is loaded and not broken, so the
+// chip never says "Installed" for a plugin the runtime does not run
+// (ADR-0172 §5, ut-docs#8087). The slow part, the module's compile, runs in
+// Precompile, bounded by ctx and holding neither PluginMu nor the runtime's
+// lock; ReloadPlugins then loads from the warm cache under PluginMu in
+// milliseconds. A ctx that ends first returns a wrapped ctx error: pending,
+// never broken (taxErrorClass leaves the chip alone and the retry finishes
+// it). A genuinely failing load takes Sync's canonical broken path.
+func finishTaxPluginLoad(ctx context.Context, d *common.Deps, listingID string) error {
+	rec, had, err := plugins.NewInstallStatusStore(d.Db).Get(ctx, listingID)
+	if err != nil {
+		return err
+	}
+	if !had || rec.State != plugins.InstallStateActive || rec.PluginID == "" {
+		return fmt.Errorf("listing %s is not installed", listingID)
+	}
+	if d.Pm == nil || d.Pm.Wasm == nil {
+		return d.ReloadPlugins(ctx)
+	}
+	wasm := d.Pm.Wasm
+	row, found, err := installedPluginRow(ctx, d, rec.PluginID)
+	if err != nil {
+		return err
+	}
+	if !found || row.Runtime != "wasm" {
+		return nil // switched off, or not a module the runtime loads: nothing to wait for
+	}
+	if wasm.Loaded(row.ID, row.Version) && row.InstallState != data.PluginStateBroken {
+		return nil
+	}
+	path := wasm.ModulePath(row.ID, row.Version, row.Entrypoint)
+	if _, perr := wasm.Precompile(ctx, row.ID, row.Version, path); perr != nil {
+		if ctx.Err() != nil {
+			return fmt.Errorf("post-install load still compiling: %w", perr)
+		}
+		// Not a budget problem: let Sync's load report it (broken, ut-docs#368).
+		logging.L().Warnf("tax auto-install: precompile of %s@%s: %v", row.ID, row.Version, perr)
+	}
+	if rerr := d.ReloadPlugins(ctx); rerr != nil {
+		logging.L().Warnf("tax auto-install: reload after installing %s: %v", row.ID, rerr)
+	}
+	row, found, err = installedPluginRow(ctx, d, rec.PluginID)
+	if err == nil && found && wasm.Loaded(row.ID, row.Version) && row.InstallState != data.PluginStateBroken {
+		return nil
+	}
+	if ctx.Err() != nil {
+		return fmt.Errorf("post-install load still pending: %w", ctx.Err())
+	}
+	return fmt.Errorf("post-install load failed: plugin %s is not loaded", rec.PluginID)
+}
+
+// installedPluginRow is the active installed row of pluginID, from the
+// existing repository listing.
+func installedPluginRow(ctx context.Context, d *common.Deps, pluginID string) (data.InstalledPluginRow, bool, error) {
+	rows, err := data.NewPluginRepo(d.Db).ListInstalledPlugins(ctx)
+	if err != nil {
+		return data.InstalledPluginRow{}, false, err
+	}
+	for _, r := range rows {
+		if r.ID == pluginID {
+			return r, true, nil
+		}
+	}
+	return data.InstalledPluginRow{}, false, nil
 }
 
 // taxAutoInstallPreInstall is the gate the automatic tax install adds to the
