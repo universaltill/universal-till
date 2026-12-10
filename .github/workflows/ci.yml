@@ -602,6 +602,14 @@ jobs:
         # above. Without this, a regression in the retry/backoff logic
         # would go undetected until the next real apt-repo outage.
         run: bash scripts/ci/retry-with-backoff_test.sh
+      - name: Ubuntu apt sources (ut-docs#8089)
+        # ensure-ubuntu-apt-sources.sh repairs a runner image that ships with
+        # no Ubuntu archive configured; the guard fails a workflow job that runs
+        # apt before calling it. Both tests are hermetic (temp dirs only).
+        run: |
+          bash scripts/ci/ensure-ubuntu-apt-sources_test.sh
+          bash scripts/ci/guard-apt-ubuntu-sources.sh
+          bash scripts/ci/guard-apt-ubuntu-sources_test.sh
       - name: Nightly asset-prune script regression test
         # scripts/ci/prune-nightly-assets.sh itself is invoked by
         # nightly.yml's own publish step, not this job — but its test is
@@ -622,6 +630,7 @@ jobs:
         env:
           UT_REQUIRE_SIGNING_TOOLS: "1"
         run: |
+          sudo bash scripts/ci/ensure-ubuntu-apt-sources.sh
           bash scripts/ci/retry-with-backoff.sh 3 5 --clear-apt-lists -- sudo apt-get update
           sudo apt-get install -y nsis
           bash packaging/windows/install-osslsigncode.sh
@@ -1034,6 +1043,7 @@ jobs:
         # between attempts so a retry can't just re-serve the same stale
         # index (scripts/ci/retry-with-backoff.sh).
         run: |
+          sudo bash scripts/ci/ensure-ubuntu-apt-sources.sh
           bash scripts/ci/retry-with-backoff.sh 3 5 --clear-apt-lists -- sudo apt-get update
           sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
       - name: Build unitill-desktop (desktop build tag)
@@ -1075,6 +1085,7 @@ jobs:
         # release.yml. Same toolchain and EventToken.h fix as release.yml's
         # "Install mingw-w64 (Windows desktop shell)" step — keep them in sync.
         run: |
+          sudo bash scripts/ci/ensure-ubuntu-apt-sources.sh
           bash scripts/ci/retry-with-backoff.sh 3 5 --clear-apt-lists -- sudo apt-get update
           sudo apt-get install -y gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64
           INC=/usr/x86_64-w64-mingw32/include
@@ -1198,6 +1209,7 @@ jobs:
         # the local apt index cache between attempts.
         run: |
           npm install
+          sudo bash ../../scripts/ci/ensure-ubuntu-apt-sources.sh
           bash ../../scripts/ci/retry-with-backoff.sh 3 5 --clear-apt-lists -- npx playwright install --with-deps chromium
       - name: Run Playwright tests
         working-directory: tests/e2e
@@ -1373,7 +1385,9 @@ jobs:
       - uses: actions/setup-go@v7
         with: { go-version-file: go.mod }
       - name: Install qemu-user and qemu-system-arm
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends qemu-user qemu-system-arm
+        run: |
+          sudo bash scripts/ci/ensure-ubuntu-apt-sources.sh
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends qemu-user qemu-system-arm
       - name: libc fork pin
         run: bash scripts/ci/guard-libc-fork.sh
       - name: Fork == upstream + reviewed patch (only when the pin, patch or guard changed)

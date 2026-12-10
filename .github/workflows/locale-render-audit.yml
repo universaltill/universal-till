@@ -132,6 +132,7 @@ jobs:
           # Runner images don't ship a pre-installed Chromium the way this
           # repo's own sandbox does (no /opt/pw-browsers) — the real install
           # step, copied verbatim from e2e.yml.
+          sudo bash ../scripts/ci/ensure-ubuntu-apt-sources.sh
           npx playwright install --with-deps chromium
 
       # The PR carve-out's filter (ut-docs#2805), unit-tested with plain
