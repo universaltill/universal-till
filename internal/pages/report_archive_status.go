@@ -103,9 +103,8 @@ func registerReportArchiveChip(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		httpx.RenderPartial("ui/partials/report_archive_chip.html", map[string]any{
-			"canManage": true,
-			"state":     state,
-			"parked":    parked,
+			"state":  state,
+			"parked": parked,
 		})(w, r)
 	})
 }
