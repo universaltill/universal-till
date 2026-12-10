@@ -4541,7 +4541,9 @@ body.osk-padded #pfand-modal .modifier-actions {
              flex-direction: column; gap: .5rem; }
 
 .pay-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
-.pay-btn { min-height: 4.2rem; font-size: 1.15rem; font-weight: 700; }
+/* ut-docs#8075: a manager-set button name (up to 24 characters) wraps, never overflows. */
+.pay-btn { min-height: 4.2rem; font-size: 1.15rem; font-weight: 700;
+           overflow-wrap: anywhere; text-align: center; min-width: 0; }
 .pay-btn.pay-plugin { background: var(--surface); color: var(--accent);
                       border: 2px dashed var(--accent); }
 .pay-btn.pay-plugin:hover { background: var(--accent); color: #fff; }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/universaltill/universal-till/internal/httpx"
@@ -229,6 +230,11 @@ func validateNumberField(decl *plugins.ManifestSetting, raw string, decimals int
 func validateTextField(decl *plugins.ManifestSetting, val, locale string) (string, *fieldError) {
 	if decl != nil && decl.Required && val == "" {
 		return "", requiredError()
+	}
+	// A text setting is a one-line box: only a crafted POST can carry a line
+	// break or other control character (ut-docs#8075).
+	if strings.ContainsFunc(val, unicode.IsControl) {
+		return "", &fieldError{key: "plugins.settings.error.single_line"}
 	}
 	if decl != nil && decl.MaxLen > 0 && utf8.RuneCountInString(val) > decl.MaxLen {
 		return "", &fieldError{key: "plugins.settings.error.too_long", arg: httpx.FormatQty(float64(decl.MaxLen), locale)}

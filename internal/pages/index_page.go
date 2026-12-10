@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"html/template"
 	"net/http"
+	"runtime"
 	"strings"
 
 	"github.com/universaltill/universal-till/internal/buildinfo"
@@ -265,6 +266,9 @@ func registerIndex(mux *http.ServeMux, d *common.Deps) {
 			"tipsEnabled":          tipsEnabled,
 			"tipPresets":           tipPresets,
 			"cardReaders":          cardReaders,
+			// ut-docs#8075: per-surface button text / manager button name for
+			// plugin entries declaring config.button (nil entry = T .Name).
+			"payLabels": payButtonLabels(r.Context(), d, methods, runtime.GOOS),
 			// ut-docs#7093: reader app only (false elsewhere).
 			"readerCardUnavailable": readerCardUnavailable,
 			"readerCanOpenSettings": readerCanOpenSettings,

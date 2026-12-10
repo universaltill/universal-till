@@ -198,6 +198,9 @@ func validatePermissions(m *Manifest) error {
 	if err := validateTapFields(m); err != nil {
 		return err
 	}
+	if err := validateButtonFields(m); err != nil {
+		return err
+	}
 	if err := validateProviderPermissions(m); err != nil {
 		return err
 	}

@@ -1953,6 +1953,7 @@
   "plugins.settings.error.required": "Fill in this field.",
   "plugins.settings.error.stored_invalid": "The saved value isn't valid for this field, so the plugin may not use it. It stays as it is until you change it.",
   "plugins.settings.error.summary": "Nothing was saved. Fix the marked fields and save again.",
+  "plugins.settings.error.single_line": "Use one line. Remove the line break.",
   "plugins.settings.error.too_long": "Use at most %s characters.",
   "plugins.settings.error.url": "Enter a web address starting with http:// or https:// (for example https://192.168.1.20:8080/api).",
   "plugins.settings.tab.errors": "%d error(s) in this section",

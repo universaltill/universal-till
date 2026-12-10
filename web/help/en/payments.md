@@ -64,6 +64,18 @@ A plugin added with **Import from file** starts with none of its permissions gra
 
 Try it before real customers: install the plugin with a test key (Stripe) or in SumUp's sandbox, then take a small test payment and a test refund from the basket.
 
+### Rename a card button
+
+You can change the text on the card buttons in the Payment screen. This changes only the button. Receipts, reports and exports keep the normal name.
+
+1. Open **Plugins** and open the plugin's settings.
+2. Fill in **Tap to Pay button name** or **Card reader button name**. Plugins that offer this say so in their setting.
+3. Select **Save**. The new name shows the next time the Payment screen opens.
+
+Use one line, up to 24 characters. Leave the field empty to go back to the standard name ("Tap to Pay on phone" or "Card (Stripe)"). Only people with permission to change settings can do this.
+
+On an iPhone the Tap to Pay button always keeps Apple's name, "Tap to Pay on iPhone", and cannot be renamed. On the card reader app only the card button is shown.
+
 **Updating.** Payment plugins are not updated for you. A green **Plugin updates available** chip appears in the status bar when a newer version exists; open **Plugins**, update it on the main till, and try one small payment afterwards. If something goes wrong, **Versions** on the plugin's card rolls back to the earlier version (see [Plugins](/help/plugins)).
 
 **Refunds.** A card refund goes back through the same provider. With a bill split over several card payments, the refund screen asks which payment the refund goes back to. SumUp lists a refund as a separate entry in its dashboard, and the original payment still shows as paid there.
