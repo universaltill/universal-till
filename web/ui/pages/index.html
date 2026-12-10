@@ -634,7 +634,7 @@
             <button class="btn pay-btn{{ if .PluginID }} pay-plugin{{ end }}{{ if and (eq $i 0) (not $.cardReaders.First) }} pay-default{{ end }}"{{ if and (eq $i 0) (not $.cardReaders.First) }} data-testid="pay-default"{{ end }} data-method="{{ .ID }}" hx-post="/api/pos/tender"
                     hx-vals='{{ jsonVals "amount" 0 "method" .ID }}' hx-include="#offline-flag, #tip-bp, #tip-minor"
                     hx-target="#basket" hx-swap="outerHTML" hx-sync="#basket:replace"
-                    data-after-request="ok no-error-toast close:payment-overlay">{{ T .Name }}<span class="fee-hint" data-fee-for="{{ .ID }}"></span></button>
+                    data-after-request="ok no-error-toast close:payment-overlay">{{ with index $.payLabels .ID }}{{ if .Text }}{{ .Text }}{{ else }}{{ T .Key }}{{ end }}{{ else }}{{ T .Name }}{{ end }}<span class="fee-hint" data-fee-for="{{ .ID }}"></span></button>
             {{ else }}
             {{ if not .cardReaders.Show }}
             <button class="btn pay-btn pay-default" data-testid="pay-default" data-method="cash" hx-post="/api/pos/tender" hx-vals='{"amount":0,"method":"cash"}' hx-include="#offline-flag, #tip-bp, #tip-minor" hx-target="#basket" hx-swap="outerHTML" hx-sync="#basket:replace"
@@ -1002,7 +1002,7 @@
           <label>{{ T "tender.method" }}
             <select name="method" id="split-tender-method" data-default="{{ $default }}" required>
               {{ range .paymentMethods }}
-                <option value="{{ .ID }}" {{ if eq .ID $default }}selected{{ end }}>{{ T .Name }}</option>
+                <option value="{{ .ID }}" {{ if eq .ID $default }}selected{{ end }}>{{ with index $.payLabels .ID }}{{ if .Text }}{{ .Text }}{{ else }}{{ T .Key }}{{ end }}{{ else }}{{ T .Name }}{{ end }}</option>
               {{ end }}
             </select>
           </label>
