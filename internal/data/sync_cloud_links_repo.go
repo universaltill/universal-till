@@ -129,6 +129,20 @@ func (r *SyncCloudLinksRepo) Dump(ctx context.Context) (CloudLinksBundle, string
 	return b, fp, nil
 }
 
+// Generation reads the cheap change marker of the bundle (the counter
+// Dump caches on). tracked is false when the row is missing or unreadable —
+// callers then skip, never fail (a damaged counter must not take the watch
+// down; the replica's own poll still converges).
+func (r *SyncCloudLinksRepo) Generation(ctx context.Context) (gen int64, tracked bool) {
+	if err := r.db.QueryRowContext(ctx, `SELECT generation FROM cloud_links_sync_version WHERE id = 1`).Scan(&gen); err != nil {
+		if err != sql.ErrNoRows {
+			logging.L().Warnf("cloud links: read cloud_links_sync_version failed: %v", err)
+		}
+		return 0, false
+	}
+	return gen, true
+}
+
 type cloudLinkKey struct{ entity, cloudID string }
 
 type cloudLinkState struct {
@@ -236,12 +250,28 @@ func (r *SyncCloudLinksRepo) Apply(ctx context.Context, b CloudLinksBundle, vers
 		up  *CloudLinkRow
 		del *cloudLinkKey
 	}
-	ops := make([]op, 0, len(upserts)+len(deletes))
-	for i := range upserts {
-		ops = append(ops, op{up: &upserts[i]})
+	// Order: every delete first, then the upserts. A link that moves to a
+	// different local id is deleted and re-inserted (gen is per till and
+	// restarts at 0), so no committed intermediate state, e.g. after a chunk
+	// when a promote lands between chunks, holds two links for one local id
+	// (a swap of two rows included).
+	repoint := make([]cloudLinkKey, 0)
+	for _, l := range upserts {
+		k := cloudLinkKey{l.Entity, l.CloudID}
+		if cur, ok := current[k]; ok && cur.localID != l.LocalID {
+			repoint = append(repoint, k)
+		}
 	}
+	sortCloudLinkKeys(repoint)
+	ops := make([]op, 0, len(upserts)+len(deletes)+len(repoint))
 	for i := range deletes {
 		ops = append(ops, op{del: &deletes[i]})
+	}
+	for i := range repoint {
+		ops = append(ops, op{del: &repoint[i]})
+	}
+	for i := range upserts {
+		ops = append(ops, op{up: &upserts[i]})
 	}
 
 	var curVersion string

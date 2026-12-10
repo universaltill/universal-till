@@ -350,3 +350,39 @@ func TestStockUploadPending_PromotedReplicaFindsMirroredLink_7183(t *testing.T) 
 		t.Fatalf("Pending = %+v %v, want X's row with item_cloud_id K", rows, err)
 	}
 }
+
+// F7: no committed intermediate state of a chunked apply holds two links for
+// one local id of an entity (a promote between chunks would freeze it).
+func TestApplyCloudLinks_NoDuplicateLocalIDBetweenChunks_7183(t *testing.T) {
+	d := openReplicaDB(t, "cl-nodup.db")
+	repo := NewSyncCloudLinksRepo(d.DB)
+	// Start: a->X, b->Y, d->Z. Main now: a->Y, b->X (swap), d gone,
+	// e->Z (the freed local id re-linked under another cloud id).
+	if err := repo.Apply(context.Background(), CloudLinksBundle{Links: []CloudLinkRow{
+		clRow("item", "a", "X", 1, ""), clRow("item", "b", "Y", 1, ""), clRow("item", "d", "Z", 1, ""),
+	}}, "v1"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func(old int) func() { return func() { cloudLinksApplyChunk = old; cloudLinksAfterChunk = nil } }(cloudLinksApplyChunk))
+	cloudLinksApplyChunk = 1
+	steps := 0
+	cloudLinksAfterChunk = func(int) {
+		steps++
+		var dup int
+		if err := d.DB.QueryRow(`SELECT COUNT(*) FROM (SELECT 1 FROM cloud_links GROUP BY entity, local_id HAVING COUNT(*) > 1)`).Scan(&dup); err != nil {
+			t.Error(err)
+		}
+		if dup != 0 {
+			t.Errorf("after chunk %d: %d local id(s) linked twice: %v", steps, dup, linkSnapshot(t, d.DB))
+		}
+	}
+	if err := repo.Apply(context.Background(), CloudLinksBundle{Links: []CloudLinkRow{
+		clRow("item", "a", "Y", 1, ""), clRow("item", "b", "X", 1, ""), clRow("item", "e", "Z", 1, ""),
+	}}, "v2"); err != nil {
+		t.Fatal(err)
+	}
+	got := linkSnapshot(t, d.DB)
+	if len(got) != 3 || got["item/a"].local != "Y" || got["item/b"].local != "X" || got["item/e"].local != "Z" {
+		t.Fatalf("final state = %+v", got)
+	}
+}

@@ -185,28 +185,47 @@ func TestSyncPullTick_CloudLinksFetchedBeforeAdminAppliedAfter_7183(t *testing.T
 	})
 }
 
-// T13
+// T13: a main older than this change answers 401 (the auth middleware runs
+// before any mux 404) or 404 — both quiet, the replica keeps the links it
+// got from the join. Any other status (500) still logs an ERROR.
 func TestSyncPullTick_OldMainWithoutCloudLinks_7183(t *testing.T) {
-	m := newLinksMain(t, func(w http.ResponseWriter, r *http.Request) bool {
-		if r.URL.Path == "/api/sync/cloud-links" {
-			http.NotFound(w, r)
-			return true
-		}
-		return false
-	})
-	seedMainLinks(t, m.pullTestPrimary)
-	replica := newPullTestReplica(t, m.srv.URL)
-	if _, err := replica.Db.Exec(`INSERT INTO cloud_links (entity, cloud_id, local_id, version, updated_at) VALUES ('item', 'join-time', 'jl', 1, 'x')`); err != nil {
-		t.Fatal(err)
-	}
-	syncPullTick(t.Context(), replica, &http.Client{Timeout: 5 * time.Second}, func(context.Context) {})
-	if v, _, _ := replica.Settings.Get(t.Context(), "sync.pull_version"); v == "" {
-		t.Error("admin bundle not applied")
-	}
-	if v, _, _ := replica.Settings.Get(t.Context(), "sync.last_contact_at"); v == "" {
-		t.Error("main contact not stamped")
-	}
-	if got := replicaLinkIDs(t, replica); got != "item/join-time=jl" {
-		t.Errorf("join-time links changed: %q", got)
+	for _, tc := range []struct {
+		name      string
+		status    int
+		wantError bool
+	}{
+		{"401 older main", http.StatusUnauthorized, false},
+		{"404 older main", http.StatusNotFound, false},
+		{"500 still reported", http.StatusInternalServerError, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logs := captureLogs(t)
+			m := newLinksMain(t, func(w http.ResponseWriter, r *http.Request) bool {
+				if r.URL.Path == "/api/sync/cloud-links" {
+					http.Error(w, "x", tc.status)
+					return true
+				}
+				return false
+			})
+			seedMainLinks(t, m.pullTestPrimary)
+			replica := newPullTestReplica(t, m.srv.URL)
+			if _, err := replica.Db.Exec(`INSERT INTO cloud_links (entity, cloud_id, local_id, version, updated_at) VALUES ('item', 'join-time', 'jl', 1, 'x')`); err != nil {
+				t.Fatal(err)
+			}
+			syncPullTick(t.Context(), replica, &http.Client{Timeout: 5 * time.Second}, func(context.Context) {})
+			if v, _, _ := replica.Settings.Get(t.Context(), "sync.pull_version"); v == "" {
+				t.Error("admin bundle not applied")
+			}
+			if v, _, _ := replica.Settings.Get(t.Context(), "sync.last_contact_at"); v == "" {
+				t.Error("main contact not stamped")
+			}
+			if got := replicaLinkIDs(t, replica); got != "item/join-time=jl" {
+				t.Errorf("join-time links changed: %q", got)
+			}
+			logged := strings.Contains(logs.String(), "cloud links sync pull rejected")
+			if logged != tc.wantError {
+				t.Errorf("rejected-pull ERROR logged=%v, want %v; log:\n%s", logged, tc.wantError, logs.String())
+			}
+		})
 	}
 }

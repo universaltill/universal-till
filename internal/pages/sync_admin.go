@@ -930,7 +930,7 @@ func syncPullPlugins(ctx context.Context, d *common.Deps, client *http.Client, p
 }
 
 // fetchCloudLinks polls the main till's cloud-links bundle (ut-docs#7183).
-// nil on every non-answer: transport error, an older main's 404 (quiet, the
+// nil on every non-answer: transport error, an older main's 401/404 (quiet, the
 // replica keeps the links it got from the join), any other status (ERROR),
 // a bad body, or `unchanged`. Best-effort: never fails the tick.
 func fetchCloudLinks(ctx context.Context, d *common.Deps, client *http.Client, primary, bearer string) (out *cloudLinksBundleResponse) {
@@ -953,8 +953,11 @@ func fetchCloudLinks(ctx context.Context, d *common.Deps, client *http.Client, p
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		// A not-yet-upgraded main answers 404: quiet, today's behaviour.
-		if resp.StatusCode != http.StatusNotFound {
+		// A not-yet-upgraded main answers 401 (its auth middleware runs
+		// before any mux 404 and does not know the path) or 404: quiet,
+		// today's behaviour. A genuinely bad bearer is still reported by the
+		// admin poll that follows in the same tick.
+		if resp.StatusCode != http.StatusNotFound && resp.StatusCode != http.StatusUnauthorized {
 			logging.L().Errorf("cloud links sync pull rejected: %s", resp.Status)
 		}
 		return nil
