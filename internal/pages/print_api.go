@@ -348,7 +348,7 @@ func customerReceiptDoc(ctx context.Context, d *common.Deps, receiptNo, customer
 // survives its printer's charset (print.Encodable) — the same test the
 // kitchen ticket applies to its translated labels (kitchenTicketText).
 func receiptDocEncodable(doc print.Doc) bool {
-	texts := []string{doc.StoreName, doc.TrackingCaption, doc.VoucherHeading}
+	texts := []string{doc.StoreName, doc.TrackingCaption, doc.VoucherHeading, doc.TestLine}
 	texts = append(texts, doc.Header...)
 	texts = append(texts, doc.Meta...)
 	texts = append(texts, doc.Footer...)
@@ -427,6 +427,8 @@ func buildReceiptDocIn(ctx context.Context, d *common.Deps, receiptNo, printLoca
 		Charset:   cfg.Charset,
 		DrawerPin: cfg.DrawerPin,
 	}
+	// ADR-0204 (ut-docs#8080): a test shop's receipt says so, top and bottom.
+	doc.TestLine = testShopLine(ctx, d, printLocale)
 	// ut-docs#1817 / ut-docs#6663: the short order number is an ADDITIONAL
 	// identity, never a replacement for "Receipt " above (receipt_no stays
 	// the printed legal identity and the scan-to-refund barcode target).

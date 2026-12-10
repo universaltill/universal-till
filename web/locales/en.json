@@ -3659,6 +3659,7 @@
   "status.catalog_sync.refused_title": "Some items, categories or tax codes could not be copied to Manage shop (for example a SKU already used there). They stay on this till only. Manage shop (my.universaltill.com) lists which ones and why. Tap ✕ to hide this notice.",
   "status.catalog_sync.dismiss": "Hide this notice",
   "test_mode.banner": "TEST shop - no real money",
+  "test_mode.receipt_line": "TEST - not a real sale",
   "test_mode.banner_title": "This shop is a test shop. Cards, fiscal and channels use the sandbox, and nothing is real money.",
   "status.cloud_sync.never": "Not synced yet",
   "status.cloud_sync.stale_hint": "This till has not heard from the cloud for a while. Selling carries on offline; check the internet connection.",

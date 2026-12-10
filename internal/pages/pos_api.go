@@ -3995,7 +3995,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 			}
 		}
 		receiptHTML, renderErr := renderReceipt(funcs, receiptNo, saleLines, payments, dbSubtotal, dbTax, dbTotal, d.CurrentState().TaxInclusive, discount.Minor(), discountType, discountRaw, legalBlocks, printerUnavailable, unsignedOverride, unsignedFiscalSigning, unsignedCannotSign, tseSignature, deviceReceipt,
-			shopNameOrEmpty(r.Context(), d), design, tableLabelForReceipt, issuedVouchers, printerCfg.ReceiptPolicy, receiptEvidence, trackingView, customerLocale, locale, saleInput.ChargesTotal().Minor(), withDisplayNo(repo.DisplayNoByReceipt(r.Context(), receiptNo)))
+			shopNameOrEmpty(r.Context(), d), design, tableLabelForReceipt, issuedVouchers, printerCfg.ReceiptPolicy, receiptEvidence, trackingView, customerLocale, locale, saleInput.ChargesTotal().Minor(), withDisplayNo(repo.DisplayNoByReceipt(r.Context(), receiptNo)), withTestShop(isTestShop(r.Context(), d)))
 		if renderErr != nil {
 			printerUnavailable = true
 			receiptHTML = receiptPrinterWarningHTML(funcs["T"].(func(string) string), httpx.BrowserPrintOff(r), canPerform(d, r, "settings"))
@@ -4327,6 +4327,18 @@ func normalizeLegalLines(text string, lines []string) []string {
 // "always"/"never" (or "") render the receipt exactly as before.
 // receiptOpt adds an optional field to the receipt view model.
 type receiptOpt func(map[string]any)
+
+// withTestShop marks the receipt of a test (sandbox) shop (ADR-0204,
+// ut-docs#8080): the template prints the TEST line top and bottom, in the
+// screen copy and the browser-print copy. Off leaves the view model, and so
+// the HTML, exactly as before.
+func withTestShop(on bool) receiptOpt {
+	return func(m map[string]any) {
+		if on {
+			m["TestShop"] = true
+		}
+	}
+}
 
 // withDisplayNo sets the order number (ut-docs#6663): shown large above the
 // receipt number, in the screen copy and the browser-print copy alike.
