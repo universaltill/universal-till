@@ -91,13 +91,19 @@ func reportArchiveChipState(ctx context.Context, d *common.Deps) (state string, 
 // Settings.
 func registerReportArchiveChip(mux *http.ServeMux, d *common.Deps) {
 	mux.HandleFunc("GET /ui/report-archive-chip", func(w http.ResponseWriter, r *http.Request) {
+		// Like the catalogue sync chip: only a viewer who may open Settings
+		// sees it (a cashier can neither act on it nor follow its link).
+		if !canPerform(d, r, "settings") {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
 		state, parked := reportArchiveChipState(r.Context(), d)
 		if state == "" {
 			w.WriteHeader(http.StatusOK)
 			return
 		}
 		httpx.RenderPartial("ui/partials/report_archive_chip.html", map[string]any{
-			"canManage": canPerform(d, r, "settings"),
+			"canManage": true,
 			"state":     state,
 			"parked":    parked,
 		})(w, r)

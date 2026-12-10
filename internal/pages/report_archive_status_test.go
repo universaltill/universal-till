@@ -169,12 +169,11 @@ func TestReportArchiveChip(t *testing.T) {
 			t.Fatalf("a manager's chip must link to the retention card: %q", got)
 		}
 	})
-	t.Run("cashier: words, no link", func(t *testing.T) {
+	t.Run("cashier: no chip (settings permission only, ut-docs#8072)", func(t *testing.T) {
 		_, _, d := newFullAuthDeps(t)
 		setKV(t, d, refused)
-		got := getReportArchiveChip(t, d, auth.User{ID: "c1", Role: "cashier"})
-		if !strings.Contains(got, "Report upload refused") || strings.Contains(got, "href=") {
-			t.Fatalf("cashier chip = %q", got)
+		if got := getReportArchiveChip(t, d, auth.User{ID: "c1", Role: "cashier"}); got != "" {
+			t.Fatalf("cashier chip = %q, want empty", got)
 		}
 	})
 	t.Run("till mode: empty", func(t *testing.T) {
@@ -299,12 +298,18 @@ func TestReportArchiveChip_NotMainParkedAndOrder(t *testing.T) {
 	})
 }
 
-func TestReportArchiveChip_NoDialogCashierNoHref(t *testing.T) {
+func TestReportArchiveChip_NoDialogCashierHidden(t *testing.T) {
 	_, _, d := newFullAuthDeps(t)
 	setKV(t, d, map[string]string{common.KeyReportRetentionMode: "cloud", data.ReportArchiveNotMainAtKey: "2026-10-01T00:00:00Z"})
-	got := getReportArchiveChip(t, d, auth.User{ID: "c1", Role: "cashier"})
-	if !strings.Contains(got, "sb-item") || strings.Contains(got, "<dialog") || strings.Contains(got, "showModal") || strings.Contains(got, "href=") {
+	if got := getReportArchiveChip(t, d, auth.User{ID: "c1", Role: "cashier"}); got != "" {
+		t.Fatalf("cashier must get no chip: %q", got)
+	}
+	got := getReportArchiveChip(t, d, mgrUser)
+	if !strings.Contains(got, "sb-item") || strings.Contains(got, "<dialog") || strings.Contains(got, "showModal") {
 		t.Fatalf("chip = %q", got)
+	}
+	if strings.Contains(got, "Join this till") || !strings.Contains(got, "make this till the main till") {
+		t.Fatalf("not-main hint must say make main, not join: %q", got)
 	}
 }
 

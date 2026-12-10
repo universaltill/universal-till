@@ -317,8 +317,12 @@ If the cloud already holds a report for the same day with different content,
 the till keeps its own copy, does not send it again, and the status bar
 shows **N reports kept on this till**. If this till is not the shop's main
 till but uploads as one, the status bar shows **Reports not uploaded: not the
-main till**: join it to the main till or make it the main till. Nothing is
-deleted in either case.
+main till**. To upload them, make this till the main till on
+my.universaltill.com (Tills). Do not join this till to another till for
+this: joining replaces everything on this till with the other till's data, so
+reports not yet uploaded would no longer be on it. Nothing is deleted in
+either case, and you can export these reports from the export below. Reports
+kept on this till are still counted as waiting to upload in the count above.
 
 The same page shows **how far back your records go** (earliest to latest
 archived report, and how many) and an **export** button — pick a date
