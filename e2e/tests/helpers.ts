@@ -1017,3 +1017,19 @@ export async function userIdByUsername(page: Page, username: string): Promise<st
   if (!id) throw new Error(`userIdByUsername: no data-id on the row for ${username}`);
   return id;
 }
+
+// ut-docs#7309: the payout worker select (`select[name="cashier_id"]`) lists
+// only active non-built-in users and payout-only payees, so a fresh e2e till
+// (system + kiosk only) has nothing to pick. Create a payee through the API the
+// page itself uses (POST /api/reports/tips-payees; a repeated label returns the
+// same row) and return its id for `selectOption(id)`. Playwright's request
+// sends no Origin header, which sameOriginRequest accepts; page.request shares
+// the page's session cookies.
+export async function ensureTipsPayee(page: Page, label: string): Promise<string> {
+  const res = await page.request.post('/api/reports/tips-payees', { form: { label } });
+  expect(res.status(), `POST /api/reports/tips-payees for ${label}`).toBe(200);
+  const body = await res.json();
+  const id = body?.data?.id;
+  if (!id) throw new Error(`ensureTipsPayee: no id in response for ${label}`);
+  return String(id);
+}

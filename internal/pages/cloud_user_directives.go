@@ -73,10 +73,6 @@ func cloudAssignableUserRole(ctx context.Context, repo *data.AuthRepo, role stri
 	return isAssignableUserRole(ctx, repo, role)
 }
 
-// isBuiltInUser: 'system' is never an operator; 'kiosk' is the PIN-less
-// self-order identity. Both stay at a till.
-func isBuiltInUser(id string) bool { return id == "system" || id == "kiosk" }
-
 func cloudSaveUser(ctx context.Context, d *common.Deps, keys *directivekey.Store, u cloudsync.UserDirective) (string, error) {
 	return applyCloudUserDirective(ctx, d, keys, u)
 }
@@ -112,7 +108,7 @@ func applyCloudUserDirective(ctx context.Context, d *common.Deps, keys *directiv
 	}
 
 	// ---- Phase 1: no write transaction open. ----
-	if isBuiltInUser(u.UserID) {
+	if data.IsBuiltInUserID(u.UserID) {
 		return "", errors.New(msgUserProtected)
 	}
 	target, found, err := repo.GetUser(ctx, u.UserID)
@@ -368,7 +364,7 @@ func remoteUsersReport(ctx context.Context, d *common.Deps) []cloudUserReport {
 	}
 	out := make([]cloudUserReport, 0, len(users))
 	for _, u := range users {
-		if isBuiltInUser(u.ID) || data.IsPayeeRole(u.Role) {
+		if data.IsBuiltInUserID(u.ID) || data.IsPayeeRole(u.Role) {
 			continue // payout-only workers stay local (ut-docs#7247)
 		}
 		out = append(out, cloudUserReport{UserID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Role: u.Role, Active: u.IsActive, HasPIN: u.PinHash != ""})

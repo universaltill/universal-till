@@ -3790,6 +3790,11 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 
+		// ut-docs#6925: the sale is committed; finish rendering (and record the
+		// recovery view) even when the client already dropped, like #6805's
+		// detached context.
+		r = r.WithContext(context.WithoutCancel(r.Context()))
+
 		// ut-docs#5416: a permitted raise of the tender discount is audited
 		// once the sale is committed.
 		if in.Discount > engineDiscount {
@@ -3823,6 +3828,10 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 		// writeTenderView swaps the post-tender view into #basket, plus the
 		// recent-sales journal out of band.
 		writeTenderView := func(viewHTML string) {
+			// ut-docs#6925: keep the exact view so a client that lost this
+			// response can re-show it (cashier engine only, ADR-0020).
+			d.Engine.RecordCompletedSale(pos.CompletedSale{SaleID: saleID, ReceiptNo: receiptNo,
+				Actor: getSessionUserID(r), ViewHTML: viewHTML})
 			w.Header().Set("Content-Type", "text/html")
 			w.WriteHeader(http.StatusOK)
 			journalView, jErr := ui.NewJournalView(funcs)

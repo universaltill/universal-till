@@ -86,6 +86,19 @@ func OpenShift(dp *common.Deps) http.HandlerFunc {
 			respondShiftError(w, r, http.StatusBadRequest, "cashier_id required")
 			return
 		}
+		// The cashier must be an existing, active, non-payee user (ADR-0063
+		// amendment 1, ut-docs#7309); one message for unknown / deactivated /
+		// payee so the refusal reveals nothing. Checked before the open tx: a
+		// deactivation racing the open is harmless, no money moves.
+		cashier, found, err := data.NewAuthRepo(dp.Db).GetUser(ctx, req.CashierID)
+		if err != nil {
+			respondShiftError(w, r, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if !found || !data.IsActiveOperator(cashier) {
+			respondShiftError(w, r, http.StatusBadRequest, httpx.T(httpx.ResolveLocale(w, r), "shifts.error.cashier_not_operator"))
+			return
+		}
 		// Resolve the opening float: an omitted opening_cash carries the
 		// last close's new float forward (ut-docs#1006) — or 0 when the
 		// register has never closed a shift; a provided value (even 0) is
