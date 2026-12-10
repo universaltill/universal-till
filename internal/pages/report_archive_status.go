@@ -53,31 +53,53 @@ func reportArchiveUploadRefused(ctx context.Context, d *common.Deps) bool {
 	return strings.TrimSpace(v) != ""
 }
 
-// reportArchiveChipVisible: the chip shows in mode cloud or both while this
-// till's own refusal stands (ADR-0147 §1/§2) — on any till, since every
-// till uploads its own Z chain (ut-docs#4438).
-func reportArchiveChipVisible(ctx context.Context, d *common.Deps) bool {
+// reportArchiveChipState decides which state the status-bar chip shows, in
+// mode cloud or both only ("" = nothing), on any till since every till
+// uploads its own Z chain (ut-docs#4438). First match wins: "not_main" (the
+// cloud refused 403 not_main_till and this till is not joined, since a
+// joined till uploads under its own till_id, ut-docs#8072), "refused" (402
+// subscription_inactive), "parked" (rows the cloud holds a different copy of,
+// kept on this till; parked is their count).
+func reportArchiveChipState(ctx context.Context, d *common.Deps) (state string, parked int) {
 	mode, _, _ := d.Settings.Get(ctx, common.KeyReportRetentionMode)
 	if !data.UploadsReportArchives(strings.TrimSpace(mode)) {
-		return false
+		return "", 0
 	}
-	return reportArchiveUploadRefused(ctx, d)
+	if v, _, _ := d.Settings.Get(ctx, data.ReportArchiveNotMainAtKey); strings.TrimSpace(v) != "" && !isJoinedTill(ctx, d) {
+		return "not_main", 0
+	}
+	if reportArchiveUploadRefused(ctx, d) {
+		return "refused", 0
+	}
+	n, err := data.NewPOSRepo(d.Db).CountParkedReportArchives(ctx)
+	if err != nil {
+		logging.L().Errorf("report archive parked count: %v", err)
+		return "", 0
+	}
+	if n > 0 {
+		return "parked", n
+	}
+	return "", 0
 }
 
 // registerReportArchiveChip: GET /ui/report-archive-chip, polled from the
 // status bar on every page (base.html), same shape as /ui/cloud-auth-chip.
-// Empty 200 unless the cloud refused the report upload; then a status chip
-// — never a modal, the till keeps every report locally and retries —
+// Empty 200 unless the cloud refused the report upload (402, or 403 not the
+// main till) or holds a different copy of some reports (parked, 409); then a
+// status chip — never a modal, the till keeps every report locally —
 // linking to Settings → Report retention for a viewer who may open
 // Settings.
 func registerReportArchiveChip(mux *http.ServeMux, d *common.Deps) {
 	mux.HandleFunc("GET /ui/report-archive-chip", func(w http.ResponseWriter, r *http.Request) {
-		if !reportArchiveChipVisible(r.Context(), d) {
+		state, parked := reportArchiveChipState(r.Context(), d)
+		if state == "" {
 			w.WriteHeader(http.StatusOK)
 			return
 		}
 		httpx.RenderPartial("ui/partials/report_archive_chip.html", map[string]any{
 			"canManage": canPerform(d, r, "settings"),
+			"state":     state,
+			"parked":    parked,
 		})(w, r)
 	})
 }

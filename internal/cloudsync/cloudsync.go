@@ -2782,7 +2782,10 @@ func postBody(ctx context.Context, cfg *config.Config, path string, payload []by
 			}
 		case http.StatusForbidden:
 			code, _ := parseCloudErrorEnvelope(buf.Bytes())
+			se.Code = code
 			noteRefusal(path, resp.StatusCode, code, "")
+		case http.StatusConflict:
+			se.Code, _ = parseCloudErrorEnvelope(buf.Bytes())
 		case http.StatusPaymentRequired:
 			se.Entitlement = planRequiredEntitlement(buf.Bytes())
 		}
@@ -2817,10 +2820,10 @@ type statusError struct {
 	// 402/429/503 (see retryAfterHint), so a caller never has to guess whether
 	// parsing was worth doing for this particular status.
 	RetryAfter time.Duration
-	// Code is a 401's machine code from the {error:{code}} envelope
-	// (ADR-0116 D6: device_revoked, token_retired or unauthorized), ""
-	// when the body isn't the envelope. Decoded for 401 only — every other
-	// status leaves it empty, so no existing caller's view changes. Start's
+	// Code is the machine code from the {error:{code}} envelope (a 401's
+	// ADR-0116 D6 device_revoked, token_retired or unauthorized; a 403's or
+	// 409's, ut-docs#8072), "" when the body isn't the envelope. Decoded for
+	// 401, 403 and 409 — every other status leaves it empty. Start's
 	// scheduler counts consecutive 401s (schedule.go's authTracker).
 	Code string
 	// Entitlement is a 402 plan_required's ADR-0060 block, raw from the

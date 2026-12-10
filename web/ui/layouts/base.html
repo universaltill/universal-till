@@ -1097,11 +1097,12 @@
            last about a day); empty body otherwise. Same hx-preserve +
            default innerHTML swap as #sb-cloud-auth-mount above. -->
       <span id="sb-move-pending-mount" hx-preserve hx-get="/ui/move-pending-chip" hx-trigger="load, every 60s"></span>
-      <!-- ut-docs#574 (ADR-0147): the cloud refused the archived-report
-           upload (subscription not active) — "Report upload refused"
-           (web/ui/partials/report_archive_chip.html). Main till, retention
-           mode cloud/both only. A status chip, never a modal: reports stay
-           on this till and upload once the subscription is active again.
+      <!-- ut-docs#574 (ADR-0147), ut-docs#8072: the archived-report upload
+           is refused (subscription not active; this till is not the main
+           till) or some reports differ from the cloud's copy and stay on
+           this till (web/ui/partials/report_archive_chip.html). Every till,
+           retention mode cloud/both only. A status chip, never a modal:
+           reports stay on this till.
            Filled by GET /ui/report-archive-chip on load and every 60 s (the
            uploader retries every ~10 min); empty body otherwise. Same
            hx-preserve + default innerHTML swap as #sb-cloud-auth-mount. -->
