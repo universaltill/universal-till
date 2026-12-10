@@ -1038,10 +1038,10 @@
       "sha256": "7e1408016415485e7eec35810d9144eb10bc988ea0094000f8dfbb1ca5a0d002"
     },
     "web/public/app.css": {
-      "sha256": "4f16c696a13a619449e4dfd343dfd8f098813a3d6dcda721a950173301dc1535"
+      "sha256": "a64e15cb6192cf409bb12ff7a803c88c2876924543bbb8113b56acc682c7da12"
     },
     "web/public/app.js": {
-      "sha256": "047e327ec6b98a0128d7e6b5056e499b1c2d9e5f0fe01180712f6c6c049064b6"
+      "sha256": "c615d1c5f60abf841a5b1e760a710906fcc784046bc9b05f73f7789b8e01e019"
     },
     "web/public/assets/category-icons/aftershave.svg": {
       "sha256": "3d0fb2f186b2512eddf01566e9a4f8de21a1e35ad507daca86480204232f09d7"
