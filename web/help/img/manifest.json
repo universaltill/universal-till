@@ -990,7 +990,7 @@
       "sha256": "7e4b3e7cd104b89fe0e46334da2f294eb22f6800f10678313f1a4ac6703a492d"
     },
     "internal/pages/test_shop_print.go": {
-      "sha256": "68a2166ea093177cefe46f478d43f3712c8c1dcf0f7ee5ffc3083a00f90e05ab"
+      "sha256": "30b6ced2b8f426a9a9bc75a6a58b943b509d737a33e759e8bd2f430e45408454"
     },
     "internal/pages/till_name.go": {
       "sha256": "293351a4f5f1355c1d91ddc9f8f404e55331e6a08a95578c0616be2127a7fca1"

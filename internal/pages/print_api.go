@@ -428,7 +428,7 @@ func buildReceiptDocIn(ctx context.Context, d *common.Deps, receiptNo, printLoca
 		DrawerPin: cfg.DrawerPin,
 	}
 	// ADR-0204 (ut-docs#8080): a test shop's receipt says so, top and bottom.
-	doc.TestLine = testShopLine(ctx, d, printLocale)
+	doc.TestLine = testLineFor(ctx, d, detail.TestMode, printLocale)
 	// ut-docs#1817 / ut-docs#6663: the short order number is an ADDITIONAL
 	// identity, never a replacement for "Receipt " above (receipt_no stays
 	// the printed legal identity and the scan-to-refund barcode target).

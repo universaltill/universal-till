@@ -1329,7 +1329,7 @@ func registerEODAPI(mux *http.ServeMux, d *common.Deps) {
 		// marker that anything is missing, unlike "capped".
 		articleMode, articleCap := resolveEODArticlePrintSettings(r.Context(), d)
 		doc := buildEODDoc(rep, shopNameOrEmpty(r.Context(), d), cfg.Charset, articleMode, articleCap)
-		doc.TestLine = testShopLine(r.Context(), d, httpx.DefaultLocale())
+		doc.TestLine = testLineFor(r.Context(), d, a.TestMode, httpx.DefaultLocale())
 		if perr := print.PrintDoc(r.Context(), cfg, doc); perr != nil {
 			w.WriteHeader(http.StatusBadGateway)
 			fmt.Fprintf(w, `<span class="muted">✗ %s</span>`, httpx.T(locale, "settings.printer.test_failed"))

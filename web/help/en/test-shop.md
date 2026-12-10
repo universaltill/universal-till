@@ -27,6 +27,9 @@ mistakes a practice sale for a real one.
 
 Hover over the banner, or press and hold it, to read the same explanation.
 
+A receipt, refund slip or Z report printed while the shop was a test shop keeps
+its TEST line when you reprint it, even after the shop becomes a real shop.
+
 ## When the banner goes away
 
 The banner follows your shop's online account. It disappears once the account

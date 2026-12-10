@@ -275,7 +275,9 @@ func TestEODCloseAndArchivedReprint_TestShopLine(t *testing.T) {
 		if rec := post5773(mux, "/api/reports/eod/print/"+url.PathEscape(rep.To)); rec.Code != 200 {
 			t.Fatalf("reprint %d", rec.Code)
 		}
-		assertLines8080(t, "Z reprint "+flag, pr.Settle(1)[0], flag)
+		// Slice 2: the Z was closed (and stamped) as a test shop, so its reprint
+		// keeps the line whatever today's flag says.
+		assertLines8080(t, "Z reprint "+flag, pr.Settle(1)[0], "true")
 	}
 	var after string
 	if err := dp.Db.QueryRow(`SELECT content_json FROM report_archive ORDER BY rowid DESC LIMIT 1`).Scan(&after); err != nil || after != before {
@@ -432,5 +434,104 @@ func TestRenderReceipt_TestShopLineScreenAndPrintCopy(t *testing.T) {
 	}
 	if strings.Contains(render(""), marker) {
 		t.Error("normal shop HTML carries the line")
+	}
+}
+
+// ut-docs#8080 slice 2: a stored document's own stamp decides its TEST line;
+// only a NULL stamp (written before migration 148) follows the current flag.
+func TestTestLineFor_StampWinsNullFallsBack(t *testing.T) {
+	_, dp := newPrintAPITestDeps(t)
+	pinDefaultLocale(t, "en")
+	ctx := t.Context()
+	yes, no := true, false
+	for _, flag := range []string{"true", "false"} {
+		setTestShop8080(t, dp.Settings, flag)
+		if got := testLineFor(ctx, dp, &yes, "en"); got != testShopLine8080 {
+			t.Errorf("flag %s stamp=1: %q", flag, got)
+		}
+		if got := testLineFor(ctx, dp, &no, "en"); got != "" {
+			t.Errorf("flag %s stamp=0: %q", flag, got)
+		}
+		want := ""
+		if flag == "true" {
+			want = testShopLine8080
+		}
+		if got := testLineFor(ctx, dp, nil, "en"); got != want {
+			t.Errorf("flag %s stamp=nil: %q, want %q", flag, got, want)
+		}
+	}
+}
+
+func stampSale8080(t *testing.T, dp *common.Deps, id, v string) {
+	t.Helper()
+	if _, err := dp.Db.ExecContext(t.Context(), `UPDATE sales SET test_mode = `+v+` WHERE id = ?`, id); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A reprint reads the sale's stamp, not today's flag (and a refund slip is the
+// same builder). Stamp is set directly: the write side is pinned in
+// internal/data (TestInsertSale_StampsTestMode).
+func TestReceiptReprint_UsesSaleStamp(t *testing.T) {
+	_, dp := newPrintAPITestDeps(t)
+	pinDefaultLocale(t, "en")
+	seedReceiptSale(t, dp, "s1", "R-T", "sale", "", 120, 0, 0)
+	seedReceiptSale(t, dp, "s2", "R-F", "return", "s1", -120, 0, 0)
+	seedReceiptSale(t, dp, "s3", "R-N", "sale", "", 120, 0, 0)
+	stampSale8080(t, dp, "s1", "1")
+	stampSale8080(t, dp, "s2", "1") // refund slip of a test sale
+	for _, c := range []struct{ flag, receipt, want string }{
+		{"false", "R-T", testShopLine8080},
+		{"false", "R-F", testShopLine8080},
+		{"true", "R-N", testShopLine8080}, // NULL follows the flag
+		{"false", "R-N", ""},
+	} {
+		setTestShop8080(t, dp.Settings, c.flag)
+		doc, err := buildReceiptDoc(t.Context(), dp, c.receipt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if doc.TestLine != c.want {
+			t.Errorf("flag %s %s: TestLine %q, want %q", c.flag, c.receipt, doc.TestLine, c.want)
+		}
+	}
+	stampSale8080(t, dp, "s3", "0")
+	setTestShop8080(t, dp.Settings, "true")
+	if doc, _ := buildReceiptDoc(t.Context(), dp, "R-N"); doc.TestLine != "" {
+		t.Errorf("stamp 0 under flag true carries %q", doc.TestLine)
+	}
+}
+
+// Z closed as a test shop keeps its line on reprint after the flag flips, and
+// a Z closed as a real shop stays line-free after the shop becomes a test shop.
+func TestArchivedZReprint_UsesStamp(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	for _, c := range []struct{ closeFlag, reprintFlag, want string }{
+		{"true", "false", "true"},
+		{"false", "true", "false"},
+	} {
+		mux, dp := newEODAPITestMux(t)
+		printer := newFakeKitchenPrinter(t)
+		setPrinter5773(t, dp, printer.addr, "Corner Shop")
+		setTestShop8080(t, dp.Settings, c.closeFlag)
+		rep, _, err := generateEOD(t.Context(), dp, "system", "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		printer.Settle(1)
+		var tm int
+		if err := dp.Db.QueryRow(`SELECT test_mode FROM report_archive ORDER BY rowid DESC LIMIT 1`).Scan(&tm); err != nil {
+			t.Fatalf("stamp: %v", err)
+		}
+		if (tm == 1) != (c.closeFlag == "true") {
+			t.Fatalf("close under %s stamped %d", c.closeFlag, tm)
+		}
+		setTestShop8080(t, dp.Settings, c.reprintFlag)
+		pr := newFakeKitchenPrinter(t)
+		setPrinter5773(t, dp, pr.addr, "Corner Shop")
+		if rec := post5773(mux, "/api/reports/eod/print/"+url.PathEscape(rep.To)); rec.Code != 200 {
+			t.Fatalf("reprint %d", rec.Code)
+		}
+		assertLines8080(t, "Z reprint after "+c.closeFlag+"->"+c.reprintFlag, pr.Settle(1)[0], c.want)
 	}
 }
