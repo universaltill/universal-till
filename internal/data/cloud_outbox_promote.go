@@ -134,8 +134,10 @@ func (*CloudOutboxRepo) DropInheritedOpenMarks(ctx context.Context, q SyncQuerie
 // main already did), so the cloud may get one duplicate row; accepted.
 //
 // Deliberately kept: cloud_links (the only local-to-cloud id map for rows
-// the till made; the feed carries no local id; #6240 re-marks icons against
-// their bases), the stale link bases (re-basing is ut-docs#6241), and
+// the till made, which since ut-docs#7183 a replica mirrors from its main
+// till read-only (SyncCloudLinksRepo), so it holds the links of rows the main
+// created after the join too; the feed carries no local id; #6240 re-marks
+// icons against their bases), the stale link bases (re-basing is ut-docs#6241), and
 // cloudsync.catalog.cursor/gen/resync_gen (an old cursor cannot miss a
 // change: the feed serves each changed row at its latest version after it,
 // tombstones included, and answers 410 to resync; resetting it would make

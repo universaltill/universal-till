@@ -57,6 +57,15 @@ type pluginsBundleResponse struct {
 	Bundle    data.PluginsBundle `json:"bundle"`
 }
 
+// cloudLinksBundleResponse is the wire shape of GET /api/sync/cloud-links
+// (ut-docs#7183, ADR-0162 §4 amendment 2026-12-10): the main till's
+// cloud_links mapping, read-only.
+type cloudLinksBundleResponse struct {
+	Version   string                `json:"version"`
+	Unchanged bool                  `json:"unchanged"`
+	Bundle    data.CloudLinksBundle `json:"bundle"`
+}
+
 // secretsKeyResponse is the wire shape of GET /api/sync/secrets-key
 // (ADR-0082, ut-docs#1739): the primary's shop-scoped plugin-settings data
 // key, base64. No `?have=` fingerprint — a replica fetches this exactly once
@@ -216,6 +225,38 @@ func registerSyncAdmin(mux *http.ServeMux, d *common.Deps) *data.SyncAdminRepo {
 		}
 		resp := pluginsBundleResponse{Version: bundle.Fingerprint()}
 		if r.URL.Query().Get("have") == resp.Version {
+			resp.Unchanged = true
+		} else {
+			resp.Bundle = bundle
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": resp, "error": nil})
+	})
+
+	// ut-docs#7183 (ADR-0162 §4 amendment 2026-12-10): the main till's
+	// cloud_links, read-only, so a replica that is later promoted holds the
+	// link of every row the main created after the join. Same auth and
+	// `?have=` poll as /api/sync/plugins; served to every joined till (any
+	// of them may be promoted). 409 from a till that is itself a replica.
+	linksRepo := data.NewSyncCloudLinksRepo(d.Db)
+	mux.HandleFunc("GET /api/sync/cloud-links", func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := syncTill(w, r, tills); !ok {
+			w.WriteHeader(http.StatusUnauthorized)
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": nil, "error": "unauthorized"})
+			return
+		}
+		if primary, _, _ := d.Settings.Get(r.Context(), "sync.primary_url"); strings.TrimSpace(primary) != "" {
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": nil, "error": "replica"})
+			return
+		}
+		bundle, fp, err := linksRepo.Dump(r.Context())
+		if err != nil {
+			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "sync.error.server", "sync_admin", err)
+			return
+		}
+		resp := cloudLinksBundleResponse{Version: fp}
+		if r.URL.Query().Get("have") == fp {
 			resp.Unchanged = true
 		} else {
 			resp.Bundle = bundle
@@ -537,6 +578,12 @@ func syncPullTick(ctx context.Context, d *common.Deps, client *http.Client, refr
 	// ut-docs#7579: every exit, an unreachable main included, still deletes
 	// the satellite's expired relayed rows locally (no-op unless it relays).
 	defer func() { cloudsync.PurgeRelayed(ctx, d.Db, clock.Now()) }()
+	// ut-docs#7183: fetched BEFORE the admin GET and applied AFTER the admin
+	// apply (below), so a link or base may lag this till's catalogue rows
+	// but never lead them (ADR-0162 §4 amendment 2026-12-10, item 3). A base
+	// that led the rows would upload a stale value as a clean update. Do not
+	// reorder. On every early return the fetched links are dropped.
+	links := fetchCloudLinks(ctx, d, client, primary, bearer)
 	url := strings.TrimSuffix(primary, "/") + "/api/sync/admin?have=" + get("sync.pull_version")
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -651,6 +698,13 @@ func syncPullTick(ctx context.Context, d *common.Deps, client *http.Client, refr
 		return
 	}
 	primaryContactOK(ctx, d)
+
+	// ut-docs#7183: the admin answer was unchanged or its apply committed, so
+	// the links fetched before it can no longer lead the rows.
+	if links != nil && !applyCloudLinks(ctx, d, links) {
+		promotedMidPull()
+		return
+	}
 
 	// ut-docs#460 — the plugin set follows the primary. Best-effort like
 	// everything else in this tick: syncPullPlugins logs and returns on any
@@ -873,6 +927,63 @@ func syncPullPlugins(ctx context.Context, d *common.Deps, client *http.Client, p
 		}
 		_ = d.Settings.SetIfReplica(ctx, kv)
 	}
+}
+
+// fetchCloudLinks polls the main till's cloud-links bundle (ut-docs#7183).
+// nil on every non-answer: transport error, an older main's 404 (quiet, the
+// replica keeps the links it got from the join), any other status (ERROR),
+// a bad body, or `unchanged`. Best-effort: never fails the tick.
+func fetchCloudLinks(ctx context.Context, d *common.Deps, client *http.Client, primary, bearer string) (out *cloudLinksBundleResponse) {
+	defer func() {
+		if r := recover(); r != nil {
+			logging.L().Errorf("cloud links sync: recovered from panic (will retry next tick): %v", r)
+			out = nil
+		}
+	}()
+	have, _, _ := d.Settings.Get(ctx, data.SyncCloudLinksVersionKey)
+	url := strings.TrimSuffix(primary, "/") + "/api/sync/cloud-links?have=" + strings.TrimSpace(have)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil
+	}
+	req.Header.Set("Authorization", "Bearer "+bearer)
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil // the admin poll that follows reports an unreachable main
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		// A not-yet-upgraded main answers 404: quiet, today's behaviour.
+		if resp.StatusCode != http.StatusNotFound {
+			logging.L().Errorf("cloud links sync pull rejected: %s", resp.Status)
+		}
+		return nil
+	}
+	var body struct {
+		Data cloudLinksBundleResponse `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		logging.L().Errorf("cloud links sync pull: bad response: %v", err)
+		return nil
+	}
+	if body.Data.Unchanged {
+		return nil
+	}
+	return &body.Data
+}
+
+// applyCloudLinks mirrors a fetched bundle onto this replica. It returns
+// false only when this till was promoted meanwhile (the tick then ends); any
+// other error is logged and never aborts the tick.
+func applyCloudLinks(ctx context.Context, d *common.Deps, resp *cloudLinksBundleResponse) bool {
+	err := data.NewSyncCloudLinksRepo(d.Db).Apply(ctx, resp.Bundle, resp.Version)
+	if errors.Is(err, data.ErrNotReplica) {
+		return false
+	}
+	if err != nil {
+		logging.L().Errorf("cloud links sync: apply failed: %v", err)
+	}
+	return true
 }
 
 // stillReplica is the cheap re-check before the plugin converge (network

@@ -439,6 +439,7 @@ var demoDeniedRoutes = map[string]bool{
 	"GET /api/sync/pair-status":                    true,
 	"GET /api/sync/ping":                           true,
 	"GET /api/sync/plugins":                        true,
+	"GET /api/sync/cloud-links":                    true,
 	"GET /api/sync/secrets-key":                    true,
 	"GET /api/sync/snapshot":                       true,
 	"GET /api/sync/stock":                          true,
