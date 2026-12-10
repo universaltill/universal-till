@@ -2,6 +2,7 @@ package data
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"time"
 )
@@ -29,6 +30,13 @@ const (
 	// own Z chain and records its own refusal (ut-docs#4438), and a replica
 	// must never inherit the main till's.
 	ReportArchiveCloudRefusedAtKey = "cloudsync.report_archive_refused_at"
+	// ReportArchiveNotMainAtKey is set (UTC RFC3339) when the cloud refused
+	// a report upload with 403 not_main_till (ut-docs#8072): this till
+	// uploads under the main-till slot but is not the shop's main till. Cleared
+	// by the next accepted upload, when the till's upload slot changes (it
+	// joined a main till) or when the mode goes back to till. Per-till
+	// through the "cloudsync." prefix, like ReportArchiveCloudRefusedAtKey.
+	ReportArchiveNotMainAtKey = "cloudsync.report_archive_not_main_at"
 )
 
 // Retention modes (ReportRetentionModeKey values).
@@ -52,17 +60,24 @@ type PendingReportArchive struct {
 	Kind    string
 	Period  string
 	Content string
+	// ParkedSlot is Valid when the row was parked under another upload slot
+	// than the one asked for and is being released for one more try
+	// (ut-docs#8072).
+	ParkedSlot sql.NullString
 }
 
 // ListUnackedReportArchives returns up to limit rows the cloud has not yet
 // acknowledged, oldest close first (created_at, then insertion order for
-// legacy rows stamped in the same second).
-func (r *POSRepo) ListUnackedReportArchives(ctx context.Context, limit int) ([]PendingReportArchive, error) {
+// legacy rows stamped in the same second). A row parked under slot (the
+// till_id the upload goes out under, "" on the main till) is left out; one
+// parked under another slot is returned with ParkedSlot set (ut-docs#8072).
+func (r *POSRepo) ListUnackedReportArchives(ctx context.Context, slot string, limit int) ([]PendingReportArchive, error) {
 	rows, err := r.db.QueryContext(ctx, `
-SELECT id, kind, period, content_json FROM report_archive
+SELECT id, kind, period, content_json, cloud_parked_slot FROM report_archive
 WHERE cloud_acked_at IS NULL
+  AND (cloud_parked_at IS NULL OR cloud_parked_slot IS NOT ?)
 ORDER BY created_at, rowid
-LIMIT ?`, limit)
+LIMIT ?`, slot, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list unacked report archives: %w", err)
 	}
@@ -70,7 +85,7 @@ LIMIT ?`, limit)
 	var out []PendingReportArchive
 	for rows.Next() {
 		var p PendingReportArchive
-		if err := rows.Scan(&p.ID, &p.Kind, &p.Period, &p.Content); err != nil {
+		if err := rows.Scan(&p.ID, &p.Kind, &p.Period, &p.Content, &p.ParkedSlot); err != nil {
 			return nil, fmt.Errorf("scan unacked report archive: %w", err)
 		}
 		out = append(out, p)
@@ -84,6 +99,32 @@ func (r *POSRepo) CountUnackedReportArchives(ctx context.Context) (int, error) {
 	if err := r.db.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM report_archive WHERE cloud_acked_at IS NULL`).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count unacked report archives: %w", err)
+	}
+	return n, nil
+}
+
+// MarkReportArchiveParked records that the cloud refused un-acked row id
+// with 409 content_conflict while uploading under slot: the row stays local
+// and un-acked but is left out of ListUnackedReportArchives for that slot.
+// false means the row was already acked or is gone.
+func (r *POSRepo) MarkReportArchiveParked(ctx context.Context, id, slot string, at time.Time) (bool, error) {
+	res, err := r.db.ExecContext(ctx,
+		`UPDATE report_archive SET cloud_parked_at = ?, cloud_parked_slot = ? WHERE id = ? AND cloud_acked_at IS NULL`,
+		at.UTC().Format(time.RFC3339), slot, id)
+	if err != nil {
+		return false, fmt.Errorf("mark report archive parked: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+// CountParkedReportArchives counts un-acked rows parked after a 409
+// content_conflict, under any slot (the status chip has no slot).
+func (r *POSRepo) CountParkedReportArchives(ctx context.Context) (int, error) {
+	var n int
+	if err := r.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM report_archive WHERE cloud_acked_at IS NULL AND cloud_parked_at IS NOT NULL`).Scan(&n); err != nil {
+		return 0, fmt.Errorf("count parked report archives: %w", err)
 	}
 	return n, nil
 }
