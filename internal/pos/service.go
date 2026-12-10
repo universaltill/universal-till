@@ -153,6 +153,11 @@ type Service struct {
 	// never by Reset*, SettleTender, LockTender, rotation, park or resume: the
 	// completed sale's own Reset runs inside the guarded request. Guarded by mu.
 	tenderInFlight bool
+	// lastSale is the cashier's last completed sale, for recovery after a
+	// lost tender response (ut-docs#6925); lastSaleNow is the test clock
+	// (nil = time.Now). Guarded by mu.
+	lastSale    *CompletedSale
+	lastSaleNow func() time.Time
 	// basketEdits counts cashier basket mutations admitted by BeginBasketEdit
 	// and not yet ended; editsIdle is closed when it drops to 0 (nil while 0).
 	// Guarded by mu (ut-docs#6919).
@@ -2064,6 +2069,7 @@ func (s *Service) TryBeginTender() bool {
 		return false
 	}
 	s.tenderInFlight = true
+	s.lastSale = nil // ut-docs#6925: a new tender supersedes the last sale
 	idle := s.editsIdle
 	s.mu.Unlock()
 	if idle == nil {

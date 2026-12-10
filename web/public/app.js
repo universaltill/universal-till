@@ -815,6 +815,7 @@ window.utCurrency = (function(){
       // ut-docs#6909: the raw fetch is not an htmx xhr; the flag lets the
       // basket-request gate (utTenderGate) hold scans and taps while it runs.
       document.body.dataset.utTender = '1';
+      var lostResponse = false; // ut-docs#6925
       try {
         var response = await fetch('/api/pos/tender', {
           method: 'POST',
@@ -897,10 +898,26 @@ window.utCurrency = (function(){
         // console for diagnostics instead.
         console.error('split tender submit failed:', err);
         setStatus(msg.msgNetworkError, 'error');
+        lostResponse = true;
       } finally {
         submitBtn.disabled = false;
         delete document.body.dataset.utTender;
         if (window.utTenderGateRelease) window.utTenderGateRelease();
+        // ut-docs#6925: the request may have reached the till and committed
+        // the sale; ask for its receipt (after the gate released above).
+        if (lostResponse && window.utBasketResync) {
+          var resynced = window.utBasketResync({ tenderLost: true });
+          if (resynced && resynced.then) resynced.then(function () {
+            if (document.querySelector('#basket.receipt-view')) {
+              payments = [];
+              renderPayments();
+              clearForm();
+              setStatus(msg.msgSaleCompleted, 'success');
+              var ov = document.getElementById('payment-overlay');
+              if (ov && ov.open) { ov.close(); }
+            }
+          });
+        }
       }
     }
 
@@ -1794,11 +1811,15 @@ function utOwnsError(d) {
 }
 // Returns htmx.ajax's promise (null when there is no #basket), so a caller can
 // act once the fresh basket has settled (ut-docs#5417's hint carry-over).
-window.utBasketResync = function () {
+window.utBasketResync = function (opts) {
   var b = document.getElementById('basket');
   if (!b || !window.htmx) return null;
   utResyncGen = utBasketGen;
-  return window.htmx.ajax('GET', '/ui/basket', { source: b, target: b, swap: 'outerHTML', headers: { 'X-UT-Resync': '1' } });
+  var headers = { 'X-UT-Resync': '1' };
+  // ut-docs#6925: a client that lost a tender's response asks the till to
+  // re-show the sale's receipt if the sale went through.
+  if (opts && opts.tenderLost) headers['X-UT-Tender-Lost'] = '1';
+  return window.htmx.ajax('GET', '/ui/basket', { source: b, target: b, swap: 'outerHTML', headers: headers });
 };
 document.addEventListener('htmx:beforeRequest', function (ev) {
   var d = ev.detail;
@@ -1858,13 +1879,13 @@ document.addEventListener('htmx:beforeSwap', function (ev) {
   function lost() {
     // The tender's response may never arrive; re-read the till's own basket.
     xhr = null;
-    setTimeout(function () { window.utBasketResync(); }, 0);
+    setTimeout(function () { window.utBasketResync({ tenderLost: true }); }, 0);
   }
   function recheck() {
     timer = 0;
     if (!rechecking) return;
     if (++tries > MAX_TRIES) { rechecking = false; tries = 0; release(); return; }
-    window.utBasketResync();
+    window.utBasketResync({ tenderLost: true });
   }
   document.body.addEventListener('htmx:confirm', function (ev) {
     var d = ev.detail || {};
@@ -1908,6 +1929,14 @@ document.addEventListener('htmx:beforeSwap', function (ev) {
     document.body.addEventListener(n, done);
   });
   document.body.addEventListener('htmx:afterSettle', paint);
+  // ut-docs#6925: a lost tender whose sale went through swaps the receipt into
+  // #basket; the Pay overlay (and its network-error alert) must not stay over
+  // it. Same close the split-tender path does on a recovered receipt.
+  document.body.addEventListener('htmx:afterSettle', function () {
+    if (!document.querySelector('#basket.receipt-view [data-testid="receipt-recovered-notice"]')) return;
+    var ov = document.getElementById('payment-overlay');
+    if (ov && ov.open) ov.close();
+  });
   // The server refused a second tender (another tab / the picker form).
   document.body.addEventListener('tender-in-flight', function () { notice(true); });
 })();

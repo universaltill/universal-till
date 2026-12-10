@@ -155,6 +155,10 @@ If the card provider refuses a payment, a red message appears at the top of the 
 - **The card reader is busy with another payment:** wait a moment and try again.
 - **The card payment service refused this till's connection:** ask a manager to check the card payment settings for the plugin.
 
+## If the connection drops while paying
+
+If the screen loses the till's answer while a payment is being saved, it asks the till again. When the sale went through, the screen shows its receipt with **This sale went through. The connection dropped before the receipt reached this screen.** Print, **New customer** and **Refund** work as after any sale; the receipt is not printed a second time. If the sale did not go through, the basket is shown as it was, so you can pay again. The receipt can only be shown again for a few minutes, and only to the cashier who took the sale; you can always find it later in the **Journal**.
+
 ## Payments needing attention
 
 A manager sees this card under **Settings → Payments**. It lists card payments the till could not deal with by itself: a refund that **failed** (the customer may still be charged), a payment the till could not confirm because it restarted (**Please check**), a card tap that **was charged** but whose sale was lost in a restart (**Charged, no sale**), and a card refund that **went back to the customer** but whose return the till could not record (**Refunded, no return recorded**). Cashiers do not see it, and it is hidden while nothing needs attention. Each row shows the amount, the payment method, the time and the end of the provider's reference, so you can find the payment in your provider's dashboard.
