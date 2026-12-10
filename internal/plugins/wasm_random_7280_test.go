@@ -1,6 +1,9 @@
 package plugins
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
 
 // ut-docs#7280: WASI random_get must be seeded from the host's crypto/rand.
 // wazero's default is a deterministic source, so every fresh instance drew
@@ -13,7 +16,7 @@ func TestWasmGuestRandomIsNotDeterministic(t *testing.T) {
 	grantPerm(t, d, pluginID, "storage")
 
 	w := NewWasmRuntime(t.TempDir())
-	if err := w.load(pluginID, "1.0.0", guest); err != nil {
+	if err := w.load(context.Background(), pluginID, "1.0.0", guest); err != nil {
 		t.Fatalf("load: %v", err)
 	}
 	seen := map[string]bool{}

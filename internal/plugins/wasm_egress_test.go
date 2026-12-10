@@ -232,7 +232,7 @@ func TestHTTPEgress(t *testing.T) {
 			}
 			w := NewWasmRuntime(t.TempDir())
 			w.httpClient = env.client(pool)
-			if err := w.load(pluginID, "1.0.0", guest); err != nil {
+			if err := w.load(context.Background(), pluginID, "1.0.0", guest); err != nil {
 				t.Fatalf("load: %v", err)
 			}
 			w.hasNet[pluginID] = true
@@ -383,7 +383,7 @@ func TestHTTPEgressRedirectShapesAndLiteralForms(t *testing.T) {
 			}
 			w := NewWasmRuntime(t.TempDir())
 			w.httpClient = env.client(pool)
-			if err := w.load(pluginID, "1.0.0", guest); err != nil {
+			if err := w.load(context.Background(), pluginID, "1.0.0", guest); err != nil {
 				t.Fatalf("load: %v", err)
 			}
 			w.hasNet[pluginID] = true

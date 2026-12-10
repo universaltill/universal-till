@@ -969,7 +969,7 @@
       "sha256": "2a44dc04b7ecbb49f23089f3dfe281c2cc6a9c37d8ccd7b4bb3c54de21d51e70"
     },
     "internal/pages/tax_autoinstall.go": {
-      "sha256": "cca7cd0dd303c0a4c4e770c25f571ee6b6aae3e3cf3c85c3649cf872238404dc"
+      "sha256": "65ea85e39abcf5bbd2c94b247fcd2ce3c189b188d81b6d00d46526a29d226fdc"
     },
     "internal/pages/tax_codes_page.go": {
       "sha256": "5d8db3b030a2ffed5493ecc4d078de437aaeb8236cb09e91f4c621a05b87178f"

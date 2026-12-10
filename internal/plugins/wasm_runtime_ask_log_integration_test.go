@@ -138,7 +138,7 @@ func TestHandleEvent_AskResultRedactedInRealLog(t *testing.T) {
 	guest := buildBigAskGuest(t)
 	w := NewWasmRuntime(t.TempDir())
 	const pluginID = "com.test.bigask"
-	if err := w.load(pluginID, "1.0.0", guest); err != nil {
+	if err := w.load(context.Background(), pluginID, "1.0.0", guest); err != nil {
 		t.Fatalf("load guest module: %v", err)
 	}
 
@@ -198,7 +198,7 @@ func TestHandleEvent_AuthorizeResultRedactedInRealLog(t *testing.T) {
 	guest := buildBigAuthorizeGuest(t)
 	w := NewWasmRuntime(t.TempDir())
 	const pluginID = "com.test.bigauthorize"
-	if err := w.load(pluginID, "1.0.0", guest); err != nil {
+	if err := w.load(context.Background(), pluginID, "1.0.0", guest); err != nil {
 		t.Fatalf("load guest module: %v", err)
 	}
 
@@ -257,7 +257,7 @@ func TestHandleEvent_RefundResultRedactedInRealLog(t *testing.T) {
 	guest := buildBigRefundGuest(t)
 	w := NewWasmRuntime(t.TempDir())
 	const pluginID = "com.test.bigrefund"
-	if err := w.load(pluginID, "1.0.0", guest); err != nil {
+	if err := w.load(context.Background(), pluginID, "1.0.0", guest); err != nil {
 		t.Fatalf("load guest module: %v", err)
 	}
 
@@ -327,7 +327,7 @@ func TestHandleEvent_NestedAuthorizeTokenRedactedInRealLog(t *testing.T) {
 	guest := buildBigNestedAuthorizeGuest(t)
 	w := NewWasmRuntime(t.TempDir())
 	const pluginID = "com.test.bignestedauthorize"
-	if err := w.load(pluginID, "1.0.0", guest); err != nil {
+	if err := w.load(context.Background(), pluginID, "1.0.0", guest); err != nil {
 		t.Fatalf("load guest module: %v", err)
 	}
 
@@ -398,7 +398,7 @@ func TestHandleEvent_StringEmbeddedNestedAuthorizeTokenRedactedInRealLog(t *test
 	guest := buildStringNestedAuthorizeGuest(t)
 	w := NewWasmRuntime(t.TempDir())
 	const pluginID = "com.test.stringnestedauthorize"
-	if err := w.load(pluginID, "1.0.0", guest); err != nil {
+	if err := w.load(context.Background(), pluginID, "1.0.0", guest); err != nil {
 		t.Fatalf("load guest module: %v", err)
 	}
 

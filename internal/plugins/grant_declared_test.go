@@ -92,7 +92,7 @@ func TestGrantDeclaredPermissions_NetCallReachesFakeProviderOnlyWhenGranted(t *t
 		}
 		w := NewWasmRuntime(t.TempDir())
 		w.httpClient = env.client(pool)
-		if err := w.load(id, "1.0.0", guest); err != nil {
+		if err := w.load(context.Background(), id, "1.0.0", guest); err != nil {
 			t.Fatal(err)
 		}
 		w.hasNet[id] = true

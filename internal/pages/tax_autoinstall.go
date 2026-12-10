@@ -309,6 +309,14 @@ func taxAutoInstallPreInstall(d *common.Deps, country string) plugins.PreInstall
 			return fmt.Errorf("%w: %w", errBasePluginRefused, err)
 		}
 		if err := taxFirstLoadCheck(ctx, d, m, dir); err != nil {
+			if ctx.Err() != nil {
+				// The attempt's own budget ran out (a slow first compile): not a
+				// refusal, the retry picks it up (ut-docs#7682). A guest whose
+				// ask hangs past dryAskTimeout while the attempt is still live
+				// is refused below.
+				logging.L().Infof("tax auto-install: first-load check for %s@%s ran out of the attempt budget; left for the retry: %v", m.ID, m.Version, err)
+				return fmt.Errorf("first-load check: %w", err) // not a refusal
+			}
 			logging.L().Warnf("tax auto-install: first-load check failed for %s@%s: %v", m.ID, m.Version, err)
 			return fmt.Errorf("%w: first-load check: %w", errBasePluginRefused, err)
 		}
