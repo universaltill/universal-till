@@ -180,6 +180,7 @@
       "description": "Shared words and messages used across many screens.",
       "namespaces": [
         "common",
+        "test_mode",
         "app",
         "confirm",
         "error",

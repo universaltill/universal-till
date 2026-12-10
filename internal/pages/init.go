@@ -626,6 +626,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerSyncBearerRotate(mux, dp)   // a replica swaps its LAN sync bearer, main-till side (ut-docs#5198)
 	registerMainTillStatus(mux, dp)     // replica's main-till connectivity chip (ut-docs#2722, #2742)
 	registerCloudAuthChip(mux, dp)      // refused cloud credential chip (ADR-0116 D6, ut-docs#3524)
+	registerTestShopChip(mux, dp)       // TEST shop chip (ADR-0204)
 	registerCloudSyncChip(mux, dp)      // last cloud sync chip + Sync now (ut-docs#6977)
 	registerHealCheckAgain(mux, dp)     // deleted-shop "Check again" (ut-docs#2630)
 	registerTaxAutoInstallChip(mux, dp) // automatic tax plugin install status (ADR-0172 §5, ut-docs#6287)

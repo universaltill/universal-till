@@ -1,0 +1,9 @@
+{{/* ADR-0204 (ut-docs#6739): this shop is a TEST (sandbox) shop. Rendered by
+     GET /ui/test-shop-chip (test_shop_chip.go) into the banner mount
+     #test-shop-banner-mount above the page, the sale screen included. Words and
+     an icon carry the state, never colour alone. Not dismissible. Display only,
+     never a sale gate. */}}
+<div class="test-shop-banner" data-testid="test-shop-banner" role="status" title="{{ .title }}">
+  <span class="btn-ico" aria-hidden="true">{{ icon "notice-important" }}</span>
+  <span class="test-shop-banner-text">{{ .text }}</span>
+</div>

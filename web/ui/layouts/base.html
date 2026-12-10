@@ -957,6 +957,12 @@
          request to expire unseen. Nothing swaps this element but the form
          itself. -->
     <div id="join-notice-status" class="join-notice-status" aria-live="polite"></div>
+    {{/* ADR-0204 (ut-docs#6739): persistent, non-dismissible TEST banner when the
+         cloud marks this shop a test (sandbox) shop (GET /ui/test-shop-chip,
+         test_shop_chip.go; empty otherwise). A banner above the page, not a
+         footer chip (ADR-0193 decision 11: the footer list only shrinks).
+         Display only, never a sale gate. */}}
+    <div id="test-shop-banner-mount" hx-get="/ui/test-shop-chip" hx-trigger="load, every 60s" hx-preserve></div>
     <!-- ut-docs#3114: "Name your shop" banner while store.name is still a
          placeholder ("My Store", blank...) -- GET /ui/shop-name-notice
          (shop_name_notice.go), empty for a cashier or once the shop is

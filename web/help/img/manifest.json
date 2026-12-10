@@ -519,7 +519,7 @@
       "sha256": "61f548e15ab2633f1c2dfef3df8d91df0c6853c97df1fa1ddbeb7eee651e6cf3"
     },
     "internal/pages/demo_mode.go": {
-      "sha256": "1d21df52c01fcd16e3cb4905018ff9a44996183a3ca13e4f473c7bc64a9b5774"
+      "sha256": "4ac7746da16bac952cfd01873e7c2c143790fde6eecfb301ea233f41d1807942"
     },
     "internal/pages/designer_page.go": {
       "sha256": "3275d2a44c5109d9991216de00ecf8f9a28b99482bb6c8ab756183f90e834b2a"
@@ -639,7 +639,7 @@
       "sha256": "c417e95db341410460d25aae654f6d63280ab7fe9b7ea4ebf102cedcde083f17"
     },
     "internal/pages/init.go": {
-      "sha256": "498e8c4e23907b2f7a0155db9692b7b6af94a78c5a8312aa486485d11d1507d7"
+      "sha256": "795ae07d138ef369c9e60dfe2bf720427c45243bb122a42ac9158e589e23d552"
     },
     "internal/pages/init_kiosk_detect.go": {
       "sha256": "be34af4a3ef986ee2d40915215e6464fe96d47e79f42382fa718ada07c4eed68"
@@ -1038,7 +1038,7 @@
       "sha256": "7e1408016415485e7eec35810d9144eb10bc988ea0094000f8dfbb1ca5a0d002"
     },
     "web/public/app.css": {
-      "sha256": "4f16c696a13a619449e4dfd343dfd8f098813a3d6dcda721a950173301dc1535"
+      "sha256": "c6f0b4bbd2688b89f09e35e892de792ae49db75a2ba51823bc76d795297ce03f"
     },
     "web/public/app.js": {
       "sha256": "047e327ec6b98a0128d7e6b5056e499b1c2d9e5f0fe01180712f6c6c049064b6"
@@ -1824,7 +1824,7 @@
       "sha256": "d285b1538e9b0808756b7c3be69e7b7fc79d11341b330ddbcc7dcf1c57765289"
     },
     "web/ui/layouts/base.html": {
-      "sha256": "bf48b577f16315dbf16ffff73d585014e22f533c1fe1d2a6a540d6c7607f07dc"
+      "sha256": "c2cc04caba1f721ff86fa418a75f5cac505d780ac67595350873f47d589b1076"
     },
     "web/ui/pages/about.html": {
       "sha256": "445d92b016b4043f1b32eefeca34d9c677b28108662407afc2c90ac3ddac81e2"
@@ -2497,6 +2497,9 @@
     },
     "web/ui/partials/template_offer.html": {
       "sha256": "0fccf57362a3b77e677e120287c5f811bda9968e36c5de5ef729bfe60586f390"
+    },
+    "web/ui/partials/test_shop_chip.html": {
+      "sha256": "e713fe2f2dcc4d5e0c9cd6febc32920cec09a356c00d1f561a9cf0d33ab04c63"
     },
     "web/ui/partials/tile_sheet.html": {
       "sha256": "3524cc749d86768dd3f4b78e9515aabbd107b8bebb52ea2bf2813b4dcc878cce"
