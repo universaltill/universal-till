@@ -943,11 +943,15 @@ cloud's catalogue feed (ut-docs `reference/contracts/cloud-catalog-feed.md`,
   means nothing changed). A pull failure is logged and retried on the next
   trigger; it never fails the check-in and never touches the sale path.
   Replicas get the result over LAN admin sync like any other catalogue edit.
-- **Tables (migration 082, main-till only, never LAN-synced).**
+- **Tables (migration 082; the links are mirrored read-only to replicas since
+  ut-docs#7183, migration 147; the other tables stay main-till only).**
   `cloud_links(entity, cloud_id, local_id, version, gen, updated_at, PK(entity, cloud_id))`
   maps a cloud row to its local record (index on `(entity, local_id)`); a
   cloud-created row's local id is its `cloud_id`. `gen` is the resync
-  generation that last saw the row. `cloud_apply_failures(entity, cloud_id,
+  generation that last saw the row. The main till serves the mapping as its own bundle, `GET
+  /api/sync/cloud-links` (`entity, cloud_id, local_id, version, base`; `gen`
+  and `echo_version` stay per till), and a replica mirrors it
+  (`SyncCloudLinksRepo`, ADR-0162 §4 amendment 2026-12-10). `cloud_apply_failures(entity, cloud_id,
   version, reason, at)` keeps the latest refusal per cloud row until a later
   version of it applies. `cloud_retired(entity, local_id, cloud_id,
   retired_at, PK(entity, local_id))` (migration 083, ut-docs#4522) lists
@@ -1212,7 +1216,11 @@ it pulls (`internal/cloudsync` `pullCloudCatalog`).
   a stale before/after), keeps the sealed ones (replayed idempotently by
   `change_id`) and drops `cloudsync.snapshot_hash` and
   `cloudsync.order_tracking_hash`, only when `sync.primary_url` was set.
-  `cloud_links` and the `cloudsync.catalog.*` cursor are kept. Trade-off: an
+  `cloud_links` and the `cloudsync.catalog.*` cursor are kept. Since
+  ut-docs#7183 a replica mirrors the main's `cloud_links` read-only
+  (`GET /api/sync/cloud-links`, fetched before the admin bundle and applied
+  after it), so a promoted till holds the link of every row the main created
+  and uploaded after the join. Trade-off: an
   edit the main made offline and never uploaded before it died goes with its
   mark; recovering it is ut-docs#6241.
 - **Marks are written by triggers** on `items`, `item_barcodes`,

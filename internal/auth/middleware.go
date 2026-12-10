@@ -82,6 +82,9 @@ func exempt(path string) bool {
 		// ut-docs#7579: the main till's cloud notice rows for a satellite,
 		// syncTill-authed in the handler.
 		"/api/sync/notices",
+		// ut-docs#7183: the main till's cloud_links mirror for a replica,
+		// syncTill-authed in the handler.
+		"/api/sync/cloud-links",
 		// ut-docs#2566: uploaded category photos, the categories scope of
 		// the same bearer-authed asset surface (sync_assets.go).
 		"/api/sync/assets/categories", "/api/sync/assets/categories/file",

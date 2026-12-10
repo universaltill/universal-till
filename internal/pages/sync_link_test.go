@@ -501,3 +501,44 @@ func TestSyncLink_PeriodicTableReaffirmDoesNotNudge(t *testing.T) {
 	postClaim("table_id=" + t2)
 	waitSync(t, c, fleetlink.ScopeTables)
 }
+
+// ut-docs#7183: a change that touches only cloud_links (an upload answer
+// re-basing a link) moves no admin table, so only the cloud_links watch can
+// nudge the linked replica; a per-till column (echo_version) must not.
+func TestSyncLink_CloudLinksOnlyChangeNudgesAdmin_7183(t *testing.T) {
+	f := newSyncLinkFixture(t)
+	f.enrol(t, "Till 2", "bearer-t2")
+	c, _, err := f.dial(t, "bearer-t2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := nextLinkFrame(t, c); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+	runLinkAdminWatch(ctx, f.dp, &wg, 20*time.Millisecond, data.NewSyncAdminRepo(f.dp.Db))
+	t.Cleanup(func() { cancel(); wg.Wait() })
+	time.Sleep(60 * time.Millisecond) // baseline
+
+	if _, err := f.dp.Db.Exec(`INSERT INTO cloud_links (entity, cloud_id, local_id, version, updated_at) VALUES ('item', 'c1', 'l1', 1, 'x')`); err != nil {
+		t.Fatal(err)
+	}
+	waitSync(t, c, fleetlink.ScopeAdmin)
+
+	// A per-till column moves no counter: no further nudge.
+	if _, err := f.dp.Db.Exec(`UPDATE cloud_links SET echo_version = 5, gen = gen + 1 WHERE cloud_id = 'c1'`); err != nil {
+		t.Fatal(err)
+	}
+	readCtx, readCancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer readCancel()
+	for {
+		_, b, err := c.Read(readCtx)
+		if err != nil {
+			break
+		}
+		if extra, derr := fleetlink.Decode(b); derr == nil && extra.Type == fleetlink.TypeSync {
+			t.Fatalf("a per-till cloud_links column nudged the linked till (%s)", b)
+		}
+	}
+}
