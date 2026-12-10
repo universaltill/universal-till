@@ -29,6 +29,7 @@ import (
 	goruntime "runtime"
 	"runtime/debug"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/tetratelabs/wazero"
@@ -442,23 +443,91 @@ func newPluginRuntime(cache wazero.CompilationCache) wazero.Runtime {
 	return rt
 }
 
+// compileModule is rt.CompileModule that a cancellable ctx can walk away
+// from (ut-docs#7682). wazero's default serial compile never looks at ctx, so
+// passing it alone aborts nothing: the compile runs on its own goroutine and
+// the caller stops WAITING at ctx.Done, getting an error that wraps the ctx's
+// cause. The goroutine finishes the compile regardless, closes the late module
+// itself and signals w.abandoned, so the caller can close the runtime only
+// once nothing is compiling in it. A ctx that can never end (Background, what
+// Sync passes) compiles inline, with no goroutine. The goroutine touches no
+// WasmRuntime state except w.abandoned.
+func (w *WasmRuntime) compileModule(ctx context.Context, rt wazero.Runtime, raw []byte) (wazero.CompiledModule, error) {
+	if ctx.Done() == nil {
+		if h := BeforeCompileForTest; h != nil {
+			h(ctx)
+		}
+		return rt.CompileModule(ctx, raw)
+	}
+	type outcome struct {
+		m   wazero.CompiledModule
+		err error
+	}
+	const (
+		pending = iota
+		delivered
+		abandoned
+	)
+	var state atomic.Int32
+	res := make(chan outcome, 1)
+	w.abandoned.Add(1)
+	go func() {
+		defer logging.RecoverAndLog("plugins.compile")
+		defer w.abandoned.Done()
+		// A panic in the compile (or the test hook) must still answer a caller
+		// that is waiting: on the retry path its ctx never ends, so a lost
+		// answer would wedge the base-plugin retry loop (review M1, ut-docs#7682).
+		// No-op once the outcome was delivered or the caller walked away.
+		defer func() {
+			if state.CompareAndSwap(pending, delivered) {
+				res <- outcome{nil, errors.New("wasm compile did not finish (panicked)")}
+			}
+		}()
+		if h := BeforeCompileForTest; h != nil {
+			h(ctx)
+		}
+		m, err := rt.CompileModule(ctx, raw)
+		if state.CompareAndSwap(pending, delivered) {
+			res <- outcome{m, err}
+			return
+		}
+		if m != nil { // nobody is waiting any more
+			_ = m.Close(context.Background())
+		}
+	}()
+	select {
+	case o := <-res:
+		return o.m, o.err
+	case <-ctx.Done():
+		if state.CompareAndSwap(pending, abandoned) {
+			return nil, fmt.Errorf("compile abandoned: %w", context.Cause(ctx))
+		}
+		o := <-res // the compile finished in the same instant: take it
+		return o.m, o.err
+	}
+}
+
 // compile compiles raw for pluginID@version and returns the module, the
 // runtime that owns it (instances must be made there) and how it was
 // obtained. A cache failure never fails the plugin. Caller holds w.mu.
-func (w *WasmRuntime) compile(pluginID, version string, raw []byte) (wazero.CompiledModule, wazero.Runtime, wasmLoadOutcome, error) {
-	ctx := context.Background()
+func (w *WasmRuntime) compile(ctx context.Context, pluginID, version string, raw []byte) (wazero.CompiledModule, wazero.Runtime, wasmLoadOutcome, error) {
 	w.ensureCompileCache()
 	c := w.cache
 	if c == nil || c.bad {
-		m, err := w.rt.CompileModule(ctx, raw)
+		m, err := w.compileModule(ctx, w.rt, raw)
 		return m, w.rt, wasmLoadNoCache, err
 	}
 	before := c.snapshot()
-	m, err := w.cachedRT.CompileModule(ctx, raw)
+	m, err := w.compileModule(ctx, w.cachedRT, raw)
 	if err == nil {
 		return m, w.cachedRT, c.attribute(pluginID, version, raw, before), nil
 	}
-	m, plainErr := w.rt.CompileModule(ctx, raw)
+	if ctx.Err() != nil {
+		// The caller gave up; that says nothing about the cache. Never wipe
+		// it, mark it bad or fall back to a second compile.
+		return nil, nil, "", err
+	}
+	m, plainErr := w.compileModule(ctx, w.rt, raw)
 	if plainErr != nil {
 		return nil, nil, "", plainErr // the module itself does not compile
 	}

@@ -70,6 +70,10 @@ type WasmRuntime struct {
 	warmed         map[string]bool
 	compileWorkers int
 	timeout        time.Duration
+	// abandoned counts compiles still running on their own goroutine (every
+	// ctx-bounded compile, wasm_compile_cache.go compileModule), so DryAskWasm
+	// closes its runtime only after they end (ut-docs#7682).
+	abandoned sync.WaitGroup
 	// idleSweep is how often the per-generation sweeper closes idle plugin
 	// databases, idleMaxAge how long a store may sit unused first
 	// (ut-docs#7241). Fields so a test can shorten them.
@@ -501,7 +505,9 @@ func (w *WasmRuntime) Sync(ctx context.Context, db *sql.DB) {
 		}
 		modPath := filepath.Join(w.baseDir, row.ID, row.Version,
 			strings.TrimPrefix(row.Entrypoint, "./"))
-		if err := w.load(row.ID, row.Version, modPath); err != nil {
+		// Background, never Sync's ctx: a cancelled or expired Sync must not
+		// abort a compile and mark a healthy plugin broken (ut-docs#7682).
+		if err := w.load(context.Background(), row.ID, row.Version, modPath); err != nil {
 			logging.L().Errorf("wasm load %s: %v", row.ID, err)
 			failed = append(failed, row.ID)
 			if markBroken(ctx, repo, row) {
@@ -794,7 +800,7 @@ func (w *WasmRuntime) Close(ctx context.Context) {
 	}
 }
 
-func (w *WasmRuntime) load(pluginID, version, path string) error {
+func (w *WasmRuntime) load(ctx context.Context, pluginID, version, path string) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	// Same version already compiled → keep it. A DIFFERENT version means
@@ -820,7 +826,7 @@ func (w *WasmRuntime) load(pluginID, version, path string) error {
 		return fmt.Errorf("%w: %s is not a bundled plugin", ErrCodePluginRefused, pluginID)
 	}
 	start := time.Now()
-	compiled, rt, outcome, err := w.compile(pluginID, version, raw)
+	compiled, rt, outcome, err := w.compile(ctx, pluginID, version, raw)
 	if outcome == wasmLoadCacheHit && warmed {
 		outcome = wasmLoadCompiledParallel
 	}

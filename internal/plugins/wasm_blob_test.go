@@ -69,7 +69,7 @@ func (f *blobFixture) plugin(pluginID string, storageMB int, perms ...string) {
 	for _, p := range perms {
 		grantPerm(f.t, f.db, pluginID, p)
 	}
-	if err := f.w.load(pluginID, "1.0.0", f.guest); err != nil {
+	if err := f.w.load(context.Background(), pluginID, "1.0.0", f.guest); err != nil {
 		f.t.Fatalf("load: %v", err)
 	}
 }

@@ -101,7 +101,7 @@ func revokePerm(t *testing.T, d *sql.DB, pluginID, perm string) {
 func newTCPTestRuntime(t *testing.T, guest, pluginID string) *WasmRuntime {
 	t.Helper()
 	w := NewWasmRuntime(t.TempDir())
-	if err := w.load(pluginID, "1.0.0", guest); err != nil {
+	if err := w.load(context.Background(), pluginID, "1.0.0", guest); err != nil {
 		t.Fatalf("load: %v", err)
 	}
 	// tcpConns is a package-level registry (it must outlive per-event module
@@ -594,7 +594,7 @@ func TestHostTCPCloseAllOnPluginVersionUpdate(t *testing.T) {
 	}
 
 	// Sync loads by convention (baseDir/pluginID/version/entrypoint), unlike
-	// newTCPTestRuntime's direct w.load(guest) above -- so the "new version"
+	// newTCPTestRuntime's direct w.load(context.Background(), guest) above -- so the "new version"
 	// needs a real module on disk at that path, or Sync's own load would
 	// fail and never reach the recompile branch this test exercises. Same
 	// guest bytes are fine: the point is the version STRING changed, which

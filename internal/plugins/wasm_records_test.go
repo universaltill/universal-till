@@ -419,7 +419,7 @@ func TestRecordsGuestThroughTheSDK_3697(t *testing.T) {
 			}
 		}
 		w := NewWasmRuntime(t.TempDir())
-		if err := w.load(recPlugin, "1.0.0", out); err != nil {
+		if err := w.load(context.Background(), recPlugin, "1.0.0", out); err != nil {
 			t.Fatalf("load: %v", err)
 		}
 		res := runGuestPayload(t, w, d, recPlugin, map[string]string{})

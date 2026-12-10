@@ -1,6 +1,10 @@
 package plugins
 
-import "github.com/tetratelabs/wazero"
+import (
+	"context"
+
+	"github.com/tetratelabs/wazero"
+)
 
 // SharedCompileCacheForTest, when non-nil, makes every WasmRuntime built
 // afterwards in this process share this one in-memory wazero compilation
@@ -11,3 +15,11 @@ import "github.com/tetratelabs/wazero"
 // a setter func, because a func called only from _test.go files reads as
 // unreachable to scripts/ci/guard-deadcode-baseline.sh.
 var SharedCompileCacheForTest wazero.CompilationCache
+
+// BeforeCompileForTest, when non-nil, runs just before every CompileModule in
+// WasmRuntime.compile, with the ctx the compile was given, so a test can hold
+// a compile open (a slow first load, ut-docs#7682) or see which ctx reached
+// it. Only a test sets it, and clears it on cleanup
+// (TestSharedCompileCacheForTest_OnlySetFromTests pins that). A var for the
+// same reason as SharedCompileCacheForTest.
+var BeforeCompileForTest func(ctx context.Context)

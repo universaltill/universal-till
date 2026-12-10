@@ -3,12 +3,17 @@ package pages
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"github.com/tetratelabs/wazero/sys"
 
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/plugins"
@@ -49,10 +54,11 @@ func gbTaxCatalogEntry() marketplace.PluginSummary {
 
 // warmGuestCompile compiles raw once into the package's shared wazero cache
 // (SharedCompileCacheForTest, main_test.go) before the timed request. The
-// first compile of a guest in a test binary takes ~15 s under -race, and
-// WasmRuntime.load takes no ctx, so inside setup's 5 s attempt budget it
-// blew the deadline and the install fell back to the retry (ut-docs#7673).
-// The 5 s budget itself is unchanged. DryAskWasm writes nothing.
+// first compile of a guest in a test binary takes ~15 s under -race: the
+// attempt now abandons it at setup's 5 s budget (ut-docs#7682) and falls back
+// to the retry, so the success-path tests warm it first to finish the install
+// inside the budget (ut-docs#7673). The 5 s budget itself is unchanged.
+// DryAskWasm writes nothing.
 func warmGuestCompile(t *testing.T, db *sql.DB, pluginID, version string, raw []byte) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "plugin.wasm")
@@ -320,4 +326,122 @@ func containsSpec(list []basePluginSpec, s basePluginSpec) bool {
 		}
 	}
 	return false
+}
+
+// ut-docs#7682: setup's 5 s attempt covers the first-load check's WASM
+// compile. A compile that outlives the budget leaves the plugin pending with
+// the chip still "installing" (never retrying/refused), the request returns on
+// time, and the background retry installs it.
+func TestSetupGBJoin_BlockedCompileReturnsWithinBudget(t *testing.T) {
+	resetTaxCatalogForTest(t)
+	mux, d, stub, nonce := cloudWizard(t)
+	stub.set(200, gbCloudStoreAnswer)
+	mkt := newFakeMarketplace(t, map[string]string{})
+	publishGBTax(t, mkt) // no warm-up: the compile is held by the hook
+	plugins.SharedBus(d.Db).ResetSubscribers()
+	initTestPaths(t)
+
+	release := make(chan struct{})
+	var once sync.Once
+	releaseHook := func() { once.Do(func() { close(release) }) }
+	plugins.BeforeCompileForTest = func(context.Context) { <-release }
+	t.Cleanup(func() { releaseHook(); plugins.BeforeCompileForTest = nil })
+
+	doCloudPair(mux, nonce, nil)
+	d.Cfg.Marketplace = mkt.config()
+	begin := time.Now()
+	rec := finalCloudPost(mux, nonce, nil)
+	elapsed := time.Since(begin)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("join setup: code=%d body=%.300s", rec.Code, rec.Body.String())
+	}
+	if elapsed > setupBasePluginAttemptTimeout+2*time.Second {
+		t.Fatalf("setup took %s with the compile blocked; the attempt budget is %s", elapsed, setupBasePluginAttemptTimeout)
+	}
+
+	spec := basePluginSpec{CanonicalType: "tax", Market: "GB"}
+	if pending, _ := loadPendingBasePlugins(t.Context(), d); !containsSpec(pending, spec) {
+		t.Fatalf("the tax spec must stay pending, got %+v", pending)
+	}
+	if active, _ := data.NewPluginRepo(d.Db).PluginActive(t.Context(), gbTaxPluginID); active {
+		t.Fatal("a plugin whose first-load check did not finish must not be active")
+	}
+	if st := loadTaxAutoInstallStatus(t.Context(), d); st == nil || st.State != taxStateInstalling || st.ErrorClass != "" {
+		t.Fatalf("the chip must stay installing with no error class, got %+v", st)
+	}
+
+	releaseHook() // the slow compile is over: the retry heals
+	basePluginRetryTick(t.Context(), d)
+	if active, _ := data.NewPluginRepo(d.Db).PluginActive(t.Context(), gbTaxPluginID); !active {
+		t.Fatal("the retry must install the plugin once the compile can finish")
+	}
+	if pending, _ := loadPendingBasePlugins(t.Context(), d); containsSpec(pending, spec) {
+		t.Fatalf("the spec must leave the pending list once installed, got %+v", pending)
+	}
+	if st := loadTaxAutoInstallStatus(t.Context(), d); st == nil || st.State != taxStateInstalled {
+		t.Fatalf("the chip must say installed after the retry, got %+v", st)
+	}
+}
+
+// uniqueGuest appends a wasm custom section so the bytes (and the compile
+// cache key) are unique to this test: a genuinely cold compile.
+func uniqueGuest(raw []byte, tag string) []byte {
+	name := "ut-test"
+	payload := append([]byte{byte(len(name))}, name...)
+	payload = append(payload, tag...)
+	out := append([]byte{}, raw...)
+	out = append(out, 0x00, byte(len(payload))) // section id 0; size < 128
+	return append(out, payload...)
+}
+
+// The same request with NO warm-up and no seam: whatever the box's compile
+// speed, setup returns within the budget and the chip never reads
+// retrying/refused. Meaningful under -race (cold compile ~15 s); the blocked
+// seam test above is the deterministic one.
+func TestSetupGBJoin_ColdCompileWithinBudget(t *testing.T) {
+	resetTaxCatalogForTest(t)
+	mux, d, stub, nonce := cloudWizard(t)
+	stub.set(200, gbCloudStoreAnswer)
+	mkt := newFakeMarketplace(t, map[string]string{})
+	publishGBTaxGuest(t, mkt, uniqueGuest(buildFiscalGuest(t, "taxdecline_guest"), t.Name()))
+	plugins.SharedBus(d.Db).ResetSubscribers()
+	initTestPaths(t)
+
+	doCloudPair(mux, nonce, nil)
+	d.Cfg.Marketplace = mkt.config()
+	begin := time.Now()
+	rec := finalCloudPost(mux, nonce, nil)
+	elapsed := time.Since(begin)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("join setup: code=%d body=%.300s", rec.Code, rec.Body.String())
+	}
+	if elapsed > setupBasePluginAttemptTimeout+2*time.Second {
+		t.Fatalf("a cold first-load compile held setup for %s; the budget is %s", elapsed, setupBasePluginAttemptTimeout)
+	}
+	st := loadTaxAutoInstallStatus(t.Context(), d)
+	if st == nil {
+		t.Fatal("no chip recorded")
+	}
+	if st.State != taxStateInstalled && (st.State != taxStateInstalling || st.ErrorClass != "") {
+		t.Fatalf("the chip must read installed, or installing with no error; got %+v", st)
+	}
+}
+
+// A budget overrun reaches the chip classifier wrapped in errBasePluginRefused
+// (taxAutoInstallPreInstall wraps every first-load error). It must stay
+// "says nothing", never the red refused class. Pins today's behaviour.
+func TestTaxErrorClass_BudgetOverrunIsNotRefused(t *testing.T) {
+	cases := map[string]error{
+		"compile abandoned":  fmt.Errorf("compile abandoned: %w", context.DeadlineExceeded),
+		"wasm exit deadline": fmt.Errorf("wasm handler: %w", sys.NewExitError(sys.ExitCodeDeadlineExceeded)),
+		"cancelled":          context.Canceled,
+	}
+	for name, cause := range cases {
+		t.Run(name, func(t *testing.T) {
+			err := fmt.Errorf("%w: first-load check: %w", errBasePluginRefused, fmt.Errorf("load module: %w", cause))
+			if class, ok := taxErrorClass(err); ok {
+				t.Fatalf("a budget overrun must not set a chip class, got %q", class)
+			}
+		})
+	}
 }

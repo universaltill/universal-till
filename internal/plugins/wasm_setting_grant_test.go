@@ -359,7 +359,7 @@ func TestHTTPSettingBoundGrant(t *testing.T) {
 			}
 			w := NewWasmRuntime(t.TempDir())
 			w.httpClient = env.client(pool)
-			if err := w.load(pluginID, "1.0.0", guest); err != nil {
+			if err := w.load(context.Background(), pluginID, "1.0.0", guest); err != nil {
 				t.Fatalf("load: %v", err)
 			}
 			w.hasNet[pluginID] = true
@@ -394,7 +394,7 @@ func TestHTTPSettingBoundGrant(t *testing.T) {
 		setPluginSetting(t, d, pluginID, "endpoint_url", "https://192.168.1.50/hook")
 		w := NewWasmRuntime(t.TempDir())
 		w.httpClient = env.client(pool)
-		if err := w.load(pluginID, "1.0.0", guest); err != nil {
+		if err := w.load(context.Background(), pluginID, "1.0.0", guest); err != nil {
 			t.Fatalf("load: %v", err)
 		}
 		w.hasNet[pluginID] = true

@@ -22,7 +22,7 @@ func jobGuestRuntime(t *testing.T, pluginID string) *WasmRuntime {
 	seedPlugin(t, d, pluginID)
 	w := NewWasmRuntime(t.TempDir())
 	t.Cleanup(func() { _ = w.rt.Close(context.Background()) })
-	if err := w.load(pluginID, "1.0.0", guest); err != nil {
+	if err := w.load(context.Background(), pluginID, "1.0.0", guest); err != nil {
 		t.Fatalf("load: %v", err)
 	}
 	w.mu.Lock()
@@ -109,7 +109,7 @@ func TestWasmJob_AnswerCapped_3908(t *testing.T) {
 	guest := buildBigViewGuest(t)
 	w := NewWasmRuntime(t.TempDir())
 	const pluginID = "com.test.bigview"
-	if err := w.load(pluginID, "1.0.0", guest); err != nil {
+	if err := w.load(context.Background(), pluginID, "1.0.0", guest); err != nil {
 		t.Fatalf("load guest module: %v", err)
 	}
 	ctx := WithJob(context.Background(), JobCall{Deadline: 10 * time.Second})

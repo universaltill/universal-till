@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"runtime"
@@ -309,6 +310,12 @@ func taxAutoInstallPreInstall(d *common.Deps, country string) plugins.PreInstall
 			return fmt.Errorf("%w: %w", errBasePluginRefused, err)
 		}
 		if err := taxFirstLoadCheck(ctx, d, m, dir); err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				// Out of the attempt's budget (a slow first compile): not a
+				// refusal, the retry picks it up (ut-docs#7682).
+				logging.L().Infof("tax auto-install: first-load check for %s@%s ran out of the attempt budget; left for the retry: %v", m.ID, m.Version, err)
+				return fmt.Errorf("first-load check: %w", err) // not a refusal
+			}
 			logging.L().Warnf("tax auto-install: first-load check failed for %s@%s: %v", m.ID, m.Version, err)
 			return fmt.Errorf("%w: first-load check: %w", errBasePluginRefused, err)
 		}

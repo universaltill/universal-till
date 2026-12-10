@@ -57,7 +57,7 @@ func TestDBRealWasmGuestRoundTripAndBackupRestore_3157(t *testing.T) {
 		t.Helper()
 		w := NewWasmRuntime(t.TempDir())
 		defer w.Close(context.Background())
-		if err := w.load(id, "1.0.0", guest); err != nil {
+		if err := w.load(context.Background(), id, "1.0.0", guest); err != nil {
 			t.Fatalf("load: %v", err)
 		}
 		return runGuestPayload(t, w, database.DB, id, map[string]any{"mode": mode, "sql": dbGuestStatements})
