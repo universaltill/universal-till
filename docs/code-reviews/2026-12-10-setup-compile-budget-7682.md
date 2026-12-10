@@ -34,7 +34,7 @@ reviewed independently by Opus (a different model from the author).
 | id | sev | finding | outcome |
 |---|---|---|---|
 | M1 | medium | A panic in the compile goroutine was swallowed by `RecoverAndLog` and never answered; on the retry path (app ctx, no timeout) the base-plugin retry loop would wedge until shutdown. | Fixed: a deferred CAS delivers an error unless the outcome was already delivered or abandoned; test added and mutation-proven. |
-| L1 | low | An overrun was still wrapped in `errBasePluginRefused` (chip right only because `taxErrorClass` checks ctx first; log read "refused"). | Fixed: returned without the refused wrap. |
+| L1 | low | An overrun was still wrapped in `errBasePluginRefused` (chip right only because `taxErrorClass` checks ctx first; log read "refused"). | Fixed: returned without the refused wrap only when the attempt's own ctx is done. The first version keyed on `errors.Is(DeadlineExceeded)` and un-refused a guest whose ask hangs past the 2 s ask deadline; CI's `TestTaxFirstLoadCheck_HangingGuestIsRefusedWithinDeadline` caught it (my local run had filtered that test out). |
 | L2 | low | Abandoned compiles in tests keep a CPU busy for 15–20 s under -race. | Accepted: bounded, the tests release their hooks; CI timing ran green in Tester's -count=5. |
 | L3 | low | The dry-ask test does not directly assert the late module/runtime close. | Accepted: covered by -race on the close/compile overlap and the WaitGroup; no API to observe closing without a new seam. |
 | L4 | low | 3 s watchdog tight under -race. | Fixed: 10 s. |
