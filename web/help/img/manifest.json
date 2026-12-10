@@ -989,6 +989,9 @@
     "internal/pages/tender_inflight.go": {
       "sha256": "7e4b3e7cd104b89fe0e46334da2f294eb22f6800f10678313f1a4ac6703a492d"
     },
+    "internal/pages/test_shop_print.go": {
+      "sha256": "68a2166ea093177cefe46f478d43f3712c8c1dcf0f7ee5ffc3083a00f90e05ab"
+    },
     "internal/pages/till_name.go": {
       "sha256": "293351a4f5f1355c1d91ddc9f8f404e55331e6a08a95578c0616be2127a7fca1"
     },
@@ -2319,7 +2322,7 @@
       "sha256": "2c141146ede9a95386256f2da4bc30ccfc26b3495157312a1a680ce41dda4c79"
     },
     "web/ui/partials/receipt.html": {
-      "sha256": "03081d773500194bc6afdc06cce4fc9329def86a71be619e894b04198f48d288"
+      "sha256": "87b802eddee59990b00b8f336454a4ebc8dca8f964defc6f5d72f1c08562d394"
     },
     "web/ui/partials/receipt_auto_reset.html": {
       "sha256": "fd7927c49b5429d97a6c53cf8ec977d88cc57d4c56acc69ca647a17eee5ea461"
