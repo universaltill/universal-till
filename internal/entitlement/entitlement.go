@@ -99,6 +99,13 @@ const (
 	// of "entitlement."; read through StoreClaimed. Wording only: NEVER a
 	// sale gate (package doc).
 	KeyStoreClaimed = "entitlement.claimed"
+	// KeyTestShop: "true" | "false" — whether the cloud marks this shop a
+	// test (sandbox) shop (ADR-0204, ut-docs#6739). Written only when the
+	// block carries a JSON boolean, so an absent or unreadable value keeps
+	// the last one (a failed cloud read never flips a test shop to live).
+	// Read through TestShop. Display only (banner, receipt line): NEVER a
+	// sale gate, and no provider name anywhere in core.
+	KeyTestShop = "entitlement.test_shop"
 	// KeyCatalogTagsUpload: "true" | "false" — whether the cloud accepts an
 	// item's `tags` in a catalogue change upload (contract
 	// cloud-catalog-changes.md "Accepted fields": the block's
@@ -117,6 +124,13 @@ const (
 // CatalogMaster.
 func CatalogTagsUpload(ctx context.Context, r Reader) bool {
 	v, found, err := r.Get(ctx, KeyCatalogTagsUpload)
+	return err == nil && found && v == "true"
+}
+
+// TestShop reports whether the cloud last said this is a test shop
+// (KeyTestShop). No row, any other value or a read error is false.
+func TestShop(ctx context.Context, r Reader) bool {
+	v, found, err := r.Get(ctx, KeyTestShop)
 	return err == nil && found && v == "true"
 }
 
@@ -488,6 +502,9 @@ type Block struct {
 	// cached; absent, null or a wrong type writes nothing (the last value
 	// stands) and never rejects the block.
 	Claimed json.RawMessage `json:"claimed"`
+	// Test says whether the cloud marks the shop a test shop (ADR-0204).
+	// Raw like Claimed: only a JSON boolean is cached.
+	Test json.RawMessage `json:"test"`
 	// CatalogChanges is the cloud's list of the fields it accepts in a
 	// catalogue change upload ({"fields": {"item": [...], ...}}, contract
 	// cloud-catalog-changes.md "Accepted fields"). Raw like CatalogMaster:
@@ -512,6 +529,16 @@ func (b Block) acceptsItemTags() bool {
 		}
 	}
 	return false
+}
+
+// rawBool decodes a raw JSON boolean; ok=false for absent, null or any
+// other type.
+func rawBool(raw json.RawMessage) (v bool, ok bool) {
+	var p *bool
+	if len(raw) == 0 || json.Unmarshal(raw, &p) != nil || p == nil {
+		return false, false
+	}
+	return *p, true
 }
 
 // claimed decodes the raw claimed field. ok only for a JSON boolean: null,
@@ -608,6 +635,9 @@ func (b Block) Values(now time.Time) (map[string]string, error) {
 	}
 	if v, ok := b.claimed(); ok {
 		m[KeyStoreClaimed] = strconv.FormatBool(v)
+	}
+	if v, ok := rawBool(b.Test); ok {
+		m[KeyTestShop] = strconv.FormatBool(v)
 	}
 	return m, nil
 }

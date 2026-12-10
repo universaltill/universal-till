@@ -427,6 +427,7 @@ var backgroundPollPaths = map[string]bool{
 	"/ui/notice-read-banner":          true, // "Read the notice" reminder between prompts, every 300 s (ut-docs#7716)
 	"/ui/theme-sync":                  true,
 	"/ui/cloud-auth-chip":             true, // refused cloud credential (ADR-0116 D6, ut-docs#3524)
+	"/ui/test-shop-chip":              true, // TEST (sandbox) shop chip, every 60 s (ADR-0204, ut-docs#6739)
 	"/ui/cloud-sync-chip":             true, // last cloud sync chip, every 30 s (ut-docs#6977)
 	"/ui/move-pending-chip":           true, // status-bar chip, every 60 s (ut-docs#5287)
 	"/ui/report-archive-chip":         true, // refused report upload (ADR-0147, ut-docs#574)
@@ -593,6 +594,7 @@ var shellGetPaths = map[string]bool{
 	"/notifications/strip":     true,
 	"/notifications/toast":     true,
 	"/ui/cloud-auth-chip":      true,
+	"/ui/test-shop-chip":       true,
 	"/ui/cloud-sync-chip":      true,
 	"/ui/move-pending-chip":    true,
 	"/ui/report-archive-chip":  true,

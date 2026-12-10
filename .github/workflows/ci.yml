@@ -49,20 +49,6 @@ jobs:
             echo "Run: gofmt -w <file>"
             exit 1
           fi
-      - name: Lint (golangci-lint, unused)
-        # ut-docs#1565: there was no lint gate at all before this — see
-        # .golangci.yml's own header comment for scope (unused only for
-        # now; cmd/unitill-desktop excluded here, tracked as a follow-up
-        # that needs GTK/WebKit dev headers, same as the desktop-shell
-        # job below, to lint it under the `desktop` tag it actually ships
-        # with rather than produce false positives on per-platform stubs).
-        # v6 only supports golangci-lint v1; the v2.x pinned below (and
-        # .golangci.yml's own `version: "2"` config schema) needs v8+; v2.14.0 + v9 for Go 1.27 (ut-docs#3595)
-        # (independent review, ut-docs#1565: v6 would have made this gate
-        # unable to run at all, caught before it ever reached real CI).
-        uses: golangci/golangci-lint-action@v9
-        with:
-          version: v2.14.0
       - name: macOS minimum vs Go toolchain guard
         run: bash scripts/ci/guard-macos-min-version.sh && bash scripts/ci/guard-macos-min-version_test.sh
       # ut-docs#6024: release notes must not carry the stale macOS right-click -> Open advice.
@@ -650,22 +636,6 @@ jobs:
           GOMODCACHE: ${{ runner.temp }}/gomodcache
           GOCACHE: ${{ runner.temp }}/gobuildcache
         run: go build ./...
-      - name: Test the TSE driver and simulator behind their build tags and prove a release build refuses them (ADR-0229 Decision 6)
-        env:
-          GOMODCACHE: ${{ runner.temp }}/gomodcache
-          GOCACHE: ${{ runner.temp }}/gobuildcache
-        run: |
-          go vet -tags 'tsecryptovision tsesim' ./internal/fiscal/tse/... ./internal/fiscal/signingdevice/... ./internal/tseshell/...
-          go test -count=1 -race -tags 'tsecryptovision tsesim' ./internal/fiscal/tse/... ./internal/fiscal/signingdevice/...
-          # The hardware signing seam and its screens (ut-docs#7349): the device_call host function, the sale path through the simulator, the wizard and the provider page.
-          go test -count=1 -race -tags 'tsecryptovision tsesim' ./internal/plugins/ -run 'SigningDevice'
-          go test -count=1 -race -tags 'tsecryptovision tsesim' ./internal/pages/ -run 'FiscalDevice|FiscalProvider|SigningDevice'
-          go build -tags release ./...
-          # The compile guards must bite: this type-check must FAIL.
-          if go vet -tags 'release tsesim tsecryptovision' ./internal/fiscal/tse/... 2>/dev/null || go vet -tags 'release tsesim tsecryptovision' ./internal/fiscal/signingdevice/drivers 2>/dev/null; then
-            echo "::error::a release build linked the TSE simulator or driver"
-            exit 1
-          fi
       - name: Build and test the devplugins variant (ADR-0158)
         # Unsigned plugins run only in a `-tags devplugins` build; nothing
         # else compiles devplugins_on.go or its tag-gated tests.
@@ -706,6 +676,47 @@ jobs:
           packaging/windows/winres.sh server 0.0.0-ci
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/unitill-pos.exe" .
           go run ./scripts/ci/checkpeicon "$RUNNER_TEMP/unitill-pos.exe"
+
+
+
+  # ut-docs#8082: `build` ran these two as steps and took 25-34 minutes; they
+  # need nothing from it (Go only), so each runs beside it as its own job.
+  # `lint`: golangci-lint (the `unused` linter, .golangci.yml).
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - name: Lint (golangci-lint, unused)
+        # ut-docs#1565: there was no lint gate at all before this — see
+        # .golangci.yml's own header comment for scope (unused only for
+        # now; cmd/unitill-desktop excluded here, tracked as a follow-up
+        # that needs GTK/WebKit dev headers, same as the desktop-shell
+        # job below, to lint it under the `desktop` tag it actually ships
+        # with rather than produce false positives on per-platform stubs).
+        # v6 only supports golangci-lint v1; the v2.x pinned below (and
+        # .golangci.yml's own `version: "2"` config schema) needs v8+; v2.14.0 + v9 for Go 1.27 (ut-docs#3595)
+        # (independent review, ut-docs#1565: v6 would have made this gate
+        # unable to run at all, caught before it ever reached real CI).
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.14.0
+
+  # `test-rest`: every package no other job owns (internal/plugins, pages and
+  # the -race leg are in test-heavy; ci-heavy-tests_test.sh checks the
+  # exclusions still run somewhere), plus the marketplace package with -v.
+  test-rest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
       - name: Test
         env:
           GOMODCACHE: ${{ runner.temp }}/gomodcache
@@ -737,6 +748,30 @@ jobs:
           GOMODCACHE: ${{ runner.temp }}/gomodcache
           GOCACHE: ${{ runner.temp }}/gobuildcache
         run: go test -v ./internal/plugins/marketplace
+
+  # The TSE driver and simulator tests (ADR-0229 Decision 6) ran as a step of
+  # `build` and cost it about nine minutes of a 34-minute job. They need no
+  # output of `build`, so they run beside it: same commands, own job.
+  tse-build-tags:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - name: Test the TSE driver and simulator behind their build tags and prove a release build refuses them (ADR-0229 Decision 6)
+        run: |
+          go vet -tags 'tsecryptovision tsesim' ./internal/fiscal/tse/... ./internal/fiscal/signingdevice/... ./internal/tseshell/...
+          go test -count=1 -race -tags 'tsecryptovision tsesim' ./internal/fiscal/tse/... ./internal/fiscal/signingdevice/...
+          # The hardware signing seam and its screens (ut-docs#7349): the device_call host function, the sale path through the simulator, the wizard and the provider page.
+          go test -count=1 -race -tags 'tsecryptovision tsesim' ./internal/plugins/ -run 'SigningDevice'
+          go test -count=1 -race -tags 'tsecryptovision tsesim' ./internal/pages/ -run 'FiscalDevice|FiscalProvider|SigningDevice'
+          go build -tags release ./...
+          # The compile guards must bite: this type-check must FAIL.
+          if go vet -tags 'release tsesim tsecryptovision' ./internal/fiscal/tse/... 2>/dev/null || go vet -tags 'release tsesim tsecryptovision' ./internal/fiscal/signingdevice/drivers 2>/dev/null; then
+            echo "::error::a release build linked the TSE simulator or driver"
+            exit 1
+          fi
 
   test-heavy:
     # ut-docs#4581: the five heaviest test runs, one runner each, beside

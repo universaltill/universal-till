@@ -22,7 +22,48 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # ut-docs#8082: decide on a cheap Linux runner whether this change touches
+  # iOS at all. The macOS jobs used to start first and skip themselves, so a PR
+  # that touched no iOS file still queued for a scarce macOS runner (and the
+  # xcode-27 preview image) just to check out and exit. Same trigger (always),
+  # same definition of "touches iOS" (scripts/ci/ios-changed-files.sh); the
+  # macOS jobs now run only when it says so, and show as skipped otherwise.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      ios: ${{ steps.filter.outputs.match }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Fetch diff base
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+          else
+            BASE="${{ github.event.before }}"
+          fi
+          echo "BASE=$BASE" >> "$GITHUB_ENV"
+          git fetch --depth=1 origin "$BASE" || true
+      - name: Determine whether this change touches the iOS app
+        id: filter
+        run: |
+          set -euo pipefail
+          if git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
+            changed="$(git diff --name-only "$BASE" "${{ github.sha }}")"
+          else
+            changed="ios/unknown-cannot-diff"
+          fi
+          echo "$changed"
+          if bash scripts/ci/ios-changed-files.sh <<<"$changed"; then
+            echo "match=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "match=false" >> "$GITHUB_OUTPUT"
+          fi
+
   simulator:
+    needs: changes
+    if: needs.changes.outputs.ios == 'true'
     # Same image as ios-testflight.yml (Xcode 26 / iOS 26 SDK), so a PR
     # hits the upload SDK's compile errors first (ut-docs#3069).
     runs-on: macos-26
@@ -53,7 +94,7 @@ jobs:
             changed="ios/unknown-cannot-diff"
           fi
           echo "$changed"
-          if grep -qE '^(ios|mobile)/|^\.github/workflows/ios-(ci|testflight)\.yml$|^scripts/ci/ios-|^scripts/ci/fetch-bundled-plugins\.sh$|^internal/plugins/bundled/|^web/public/assets/logo/unitill-logo\.svg$' <<<"$changed"; then
+          if bash scripts/ci/ios-changed-files.sh <<<"$changed"; then
             echo "match=true" >> "$GITHUB_OUTPUT"
           else
             echo "match=false" >> "$GITHUB_OUTPUT"
@@ -149,6 +190,8 @@ jobs:
   # workflow (ios-testflight.yml) stays on macos-26. No continue-on-error,
   # no self-hosted runner, no secrets.
   simulator-xcode27:
+    needs: changes
+    if: needs.changes.outputs.ios == 'true'
     runs-on: xcode-27
     # Preview image: the 4-device smoke measured 57 min on its first green run.
     timeout-minutes: 90
