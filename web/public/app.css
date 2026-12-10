@@ -4358,6 +4358,12 @@ body.osk-padded #pfand-modal .modifier-actions {
 .pos-notice.hide { opacity: 0; }
 .pos-notice[hidden] { display: none; }
 .pos-notice .notice-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.receipt-recovered-notice { margin-block-end: .5rem; padding: .55rem .8rem;
+  border-radius: var(--radius); font-weight: 600; font-size: .92rem;
+  background: var(--success-tint); color: var(--text);
+  border: 1px solid var(--success-tint-border); }
+/* ^ ink text, not --success (~2.9:1 on its own tint); green stays in the
+   tint and border (ut-docs#6925 UX gate, same rule as .pfand-notice). */
 /* Text is --text, not --accent (ut-docs#3169): a theme whose accent is green
    put green on this blue tint at ~2:1. --text meets 4.5:1 on every theme's
    surface, and the translucent tint keeps that true. */
