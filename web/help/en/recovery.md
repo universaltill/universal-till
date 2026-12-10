@@ -41,7 +41,9 @@ This happens when a newer version of Universal Till has already used this
 till's data (for example after installing an older or test build over it),
 so this copy can't open it. **Your data is safe and nothing has been lost.**
 Install the latest version of Universal Till on this device, the same way you
-installed it before. The till starts normally once it's installed. There is
+installed it before. If an automatic update did not finish, the till's log
+names the version that was being installed; install that version (or the
+latest) again. The till starts normally once it's installed. There is
 no Retry button on this message, because trying again with the same older
 copy can't change the result. Safe mode (above) still lets you see today's
 sales on the till itself in the meantime. Never delete the data folder to fix
