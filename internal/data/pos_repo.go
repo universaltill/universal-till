@@ -3789,7 +3789,7 @@ GROUP BY p.sale_id, p.method_id ORDER BY p.sale_id, p.method_id`, sargs...)
 func (r *POSRepo) ArchiveReport(ctx context.Context, kind, period string, content []byte, firstReceipt, lastReceipt string, closedAt time.Time) (bool, error) {
 	id := uuid.NewString()
 	query := `
-INSERT INTO report_archive (id, kind, period, content_json, z_number, prev_z_number, prev_closed_at, first_receipt, last_receipt)
+INSERT INTO report_archive (id, kind, period, content_json, z_number, prev_z_number, prev_closed_at, first_receipt, last_receipt, test_mode)
 SELECT ?, ?, ?, ?,
   MAX(COALESCE(MAX(CASE WHEN typeof(z_number) = 'integer' AND z_number >= 0 AND z_number < ? THEN z_number END), 0),
       ?) + 1,
@@ -3797,7 +3797,7 @@ SELECT ?, ?, ?, ?,
   (SELECT created_at FROM report_archive
      WHERE kind = ? AND typeof(z_number) = 'integer' AND z_number >= 0 AND z_number < ?
      ORDER BY z_number DESC LIMIT 1),
-  ?, ?
+  ?, ?, ` + testModeStampSQL + `
 FROM report_archive WHERE kind = ?
 ON CONFLICT (kind, period) DO NOTHING`
 	// The floor (args[floorArg]) is read in Go, inside the retry loop below,
@@ -3805,11 +3805,11 @@ ON CONFLICT (kind, period) DO NOTHING`
 	// boot-time jump, so reading it outside the INSERT is race-free.
 	const floorArg = 5
 	zMax := int64(math.MaxInt64)
-	args := []any{id, kind, period, string(content), zMax, int64(0), zMax, kind, zMax, firstReceipt, lastReceipt, kind}
+	args := []any{id, kind, period, string(content), zMax, int64(0), zMax, kind, zMax, firstReceipt, lastReceipt, testShopKey, kind}
 	if !closedAt.IsZero() {
 		closedAtStr := closedAt.UTC().Format(archiveTimestampFmt)
 		query = `
-INSERT INTO report_archive (id, kind, period, content_json, z_number, prev_z_number, prev_closed_at, first_receipt, last_receipt, created_at)
+INSERT INTO report_archive (id, kind, period, content_json, z_number, prev_z_number, prev_closed_at, first_receipt, last_receipt, created_at, test_mode)
 SELECT ?, ?, ?, ?,
   MAX(COALESCE(MAX(CASE WHEN typeof(z_number) = 'integer' AND z_number >= 0 AND z_number < ? THEN z_number END), 0),
       ?) + 1,
@@ -3817,7 +3817,7 @@ SELECT ?, ?, ?, ?,
   (SELECT created_at FROM report_archive
      WHERE kind = ? AND typeof(z_number) = 'integer' AND z_number >= 0 AND z_number < ?
      ORDER BY z_number DESC LIMIT 1),
-  ?, ?, ?
+  ?, ?, ?, ` + testModeStampSQL + `
 FROM report_archive WHERE kind = ?
 HAVING (? != 'eod' OR NOT EXISTS (
   SELECT 1 FROM report_archive ra2
@@ -3825,7 +3825,7 @@ HAVING (? != 'eod' OR NOT EXISTS (
     AND date(ra2.created_at, '-1 second', 'localtime') = date(?, '-1 second', 'localtime')))
 ON CONFLICT (kind, period) DO NOTHING`
 		args = []any{id, kind, period, string(content), zMax, int64(0), zMax, kind, zMax,
-			firstReceipt, lastReceipt, closedAtStr, kind, kind, closedAtStr}
+			firstReceipt, lastReceipt, closedAtStr, testShopKey, kind, kind, closedAtStr}
 	}
 	var lastErr error
 	for range 3 {
@@ -3871,6 +3871,9 @@ type ArchivedReportRow struct {
 	PrevClosedAt *string `json:"prev_closed_at"`
 	FirstReceipt string  `json:"first_receipt"`
 	LastReceipt  string  `json:"last_receipt"`
+	// TestMode is the test-shop stamp written when the report was archived
+	// (ut-docs#8080, ADR-0204): nil = archived before migration 148.
+	TestMode *bool `json:"test_mode"`
 }
 
 // scanArchivedReport scans the shared SELECT column list of
@@ -3878,10 +3881,10 @@ type ArchivedReportRow struct {
 // columns to their Go representations (see ArchivedReportRow's doc).
 func scanArchivedReport(rows *sql.Rows) (ArchivedReportRow, error) {
 	var a ArchivedReportRow
-	var zNum, prevZ sql.NullInt64
+	var zNum, prevZ, testMode sql.NullInt64
 	var prevClosed, firstR, lastR sql.NullString
 	if err := rows.Scan(&a.ID, &a.Kind, &a.Period, &a.Content, &a.CreatedAt,
-		&zNum, &prevZ, &prevClosed, &firstR, &lastR); err != nil {
+		&zNum, &prevZ, &prevClosed, &firstR, &lastR, &testMode); err != nil {
 		return a, fmt.Errorf("scan report: %w", err)
 	}
 	a.CreatedAt = formatArchiveTimestamp(a.CreatedAt)
@@ -3897,6 +3900,7 @@ func scanArchivedReport(rows *sql.Rows) (ArchivedReportRow, error) {
 	}
 	a.FirstReceipt = firstR.String
 	a.LastReceipt = lastR.String
+	a.TestMode = nullToBoolPtr(testMode)
 	return a, nil
 }
 
@@ -3937,7 +3941,7 @@ func formatArchiveTimestamp(raw string) string {
 func (r *POSRepo) GetArchivedReport(ctx context.Context, kind, period string) (ArchivedReportRow, bool, error) {
 	rows, err := r.db.QueryContext(ctx, `
 SELECT id, kind, period, content_json, created_at,
-       z_number, prev_z_number, prev_closed_at, first_receipt, last_receipt
+       z_number, prev_z_number, prev_closed_at, first_receipt, last_receipt, test_mode
 FROM report_archive WHERE kind = ? AND period = ?`, kind, period)
 	if err != nil {
 		return ArchivedReportRow{}, false, fmt.Errorf("get archived report: %w", err)
@@ -3957,7 +3961,7 @@ FROM report_archive WHERE kind = ? AND period = ?`, kind, period)
 func (r *POSRepo) ListArchivedReports(ctx context.Context, limit int) ([]ArchivedReportRow, error) {
 	rows, err := r.db.QueryContext(ctx, `
 SELECT id, kind, period, content_json, created_at,
-       z_number, prev_z_number, prev_closed_at, first_receipt, last_receipt
+       z_number, prev_z_number, prev_closed_at, first_receipt, last_receipt, test_mode
 FROM report_archive ORDER BY period DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list reports: %w", err)
@@ -4104,7 +4108,7 @@ func (r *POSRepo) ArchivedReportsInRange(ctx context.Context, from, to string) (
 	// TestArchivedReportsInRange_ComparesLocalDayNotUTCDay.
 	rows, err := r.db.QueryContext(ctx, `
 SELECT id, kind, period, content_json, created_at,
-       z_number, prev_z_number, prev_closed_at, first_receipt, last_receipt
+       z_number, prev_z_number, prev_closed_at, first_receipt, last_receipt, test_mode
 FROM report_archive
 WHERE datetime(created_at, 'localtime') >= datetime(?)
   AND datetime(created_at, 'localtime') < datetime(?, '+1 day')
@@ -6212,9 +6216,9 @@ func (r *POSRepo) InsertSale(ctx context.Context, tx *sql.Tx, p InsertSaleParams
 		offlineVal = 1
 	}
 	_, err := r.exec(tx).ExecContext(ctx, `
-INSERT INTO sales (id, receipt_no, status, sale_type, tender_type, order_type, table_id, offline, sync_status, sync_attempts, sync_next_attempt_at, sync_last_error, register_id, cashier_id, customer_id, currency, subtotal, discount_total, tax_total, total, service_charge_amount, service_charge_tax_basis_bp, voucher_issue_total, rounding, note, created_at, completed_at, local_date, display_no, till_id, tax_inclusive)
-VALUES (?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, COALESCE(date(?, 'localtime'), ''), ?, ?, ?)
-`, p.SaleID, p.ReceiptNo, p.SaleType, p.TenderType, p.OrderType, nullIfEmpty(p.TableID), offlineVal, p.SyncStatus, p.SyncAttempts, nullIfEmpty(p.SyncNextAttemptAt), nullIfEmpty(p.SyncLastError), nullIfEmpty(p.RegisterID), nullIfEmpty(p.CashierID), nullIfEmpty(p.CustomerID), p.Currency, p.Subtotal, p.DiscountTotal, p.TaxTotal, p.Total, p.ServiceCharge, p.ServiceChargeTaxBasisBP, p.VoucherIssueTotal, nullIfEmpty(p.Note), p.CreatedAt, valueOrDefault(p.CompletedAt, p.CreatedAt), p.CreatedAt, nullIfEmpty(p.DisplayNo), p.TillID, boolPtrToNull(p.TaxInclusive))
+INSERT INTO sales (id, receipt_no, status, sale_type, tender_type, order_type, table_id, offline, sync_status, sync_attempts, sync_next_attempt_at, sync_last_error, register_id, cashier_id, customer_id, currency, subtotal, discount_total, tax_total, total, service_charge_amount, service_charge_tax_basis_bp, voucher_issue_total, rounding, note, created_at, completed_at, local_date, display_no, till_id, tax_inclusive, test_mode)
+VALUES (?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, COALESCE(date(?, 'localtime'), ''), ?, ?, ?, `+testModeStampSQL+`)
+`, p.SaleID, p.ReceiptNo, p.SaleType, p.TenderType, p.OrderType, nullIfEmpty(p.TableID), offlineVal, p.SyncStatus, p.SyncAttempts, nullIfEmpty(p.SyncNextAttemptAt), nullIfEmpty(p.SyncLastError), nullIfEmpty(p.RegisterID), nullIfEmpty(p.CashierID), nullIfEmpty(p.CustomerID), p.Currency, p.Subtotal, p.DiscountTotal, p.TaxTotal, p.Total, p.ServiceCharge, p.ServiceChargeTaxBasisBP, p.VoucherIssueTotal, nullIfEmpty(p.Note), p.CreatedAt, valueOrDefault(p.CompletedAt, p.CreatedAt), p.CreatedAt, nullIfEmpty(p.DisplayNo), p.TillID, boolPtrToNull(p.TaxInclusive), testShopKey)
 	if err != nil {
 		return fmt.Errorf("insert sale: %w", err)
 	}
@@ -8134,9 +8138,14 @@ type SaleDetail struct {
 	// was rung in. nil = recorded before the column (readers infer it);
 	// omitempty keeps the journal additive (an old peer simply lacks the
 	// key, and a nil pointer is omitted while a stored 0 is not).
-	TaxInclusive *bool  `json:"tax_inclusive,omitempty"`
-	CreatedAt    string `json:"created_at"`
-	CashierID    string `json:"cashier_id"`
+	TaxInclusive *bool `json:"tax_inclusive,omitempty"`
+	// TestMode (ut-docs#8080, migration 148): the test-shop stamp written when
+	// the sale was recorded; nil = before the column. json:"-" on purpose: this
+	// struct is the LAN journal wire and a wire field is a later slice, so a
+	// replayed sale is stamped by the receiving till's own InsertSale.
+	TestMode  *bool  `json:"-"`
+	CreatedAt string `json:"created_at"`
+	CashierID string `json:"cashier_id"`
 	// RegisterID (ut-docs#2067) is the register the sale was rung up on
 	// (sales.register_id), "" when none was recorded. It rides the LAN-sync
 	// journal so the primary can resolve the REPORTING till's stock
@@ -8319,19 +8328,19 @@ WHERE s.id = ?`, saleID).Scan(&p.TillID, &p.RegisterName, &p.CashierName)
 // GetSaleDetail loads a sale with its lines and payments by receipt number.
 func (r *POSRepo) GetSaleDetail(ctx context.Context, receiptNo string) (SaleDetail, bool, error) {
 	var d SaleDetail
-	var taxInclusive sql.NullInt64
+	var taxInclusive, testMode sql.NullInt64
 	err := r.db.QueryRowContext(ctx, `
 SELECT s.id, s.receipt_no, s.status, s.sale_type, s.tender_type, s.order_type, s.offline, s.sync_status,
        s.currency, s.subtotal, s.discount_total, s.tax_total, s.total, s.service_charge_amount,
        s.service_charge_tax_basis_bp, s.voucher_issue_total, s.created_at,
        COALESCE(s.cashier_id, ''), COALESCE(s.table_id, ''), COALESCE(t.label, ''),
-       COALESCE(NULLIF(s.display_no, ''), s.receipt_no), COALESCE(s.register_id, ''), s.tax_inclusive
+       COALESCE(NULLIF(s.display_no, ''), s.receipt_no), COALESCE(s.register_id, ''), s.tax_inclusive, s.test_mode
 FROM sales s LEFT JOIN tables t ON t.id = s.table_id
 WHERE s.receipt_no = ?`, receiptNo).Scan(
 		&d.ID, &d.ReceiptNo, &d.Status, &d.SaleType, &d.TenderType, &d.OrderType, &d.Offline,
 		&d.SyncStatus, &d.Currency, &d.Subtotal, &d.DiscountTotal, &d.TaxTotal,
 		&d.Total, &d.ServiceCharge, &d.ServiceChargeTaxBasisBP, &d.VoucherIssueTotal, &d.CreatedAt, &d.CashierID, &d.TableID, &d.TableLabel,
-		&d.DisplayNo, &d.RegisterID, &taxInclusive)
+		&d.DisplayNo, &d.RegisterID, &taxInclusive, &testMode)
 	if err == sql.ErrNoRows {
 		return SaleDetail{}, false, nil
 	}
@@ -8339,6 +8348,7 @@ WHERE s.receipt_no = ?`, receiptNo).Scan(
 		return SaleDetail{}, false, fmt.Errorf("get sale detail: %w", err)
 	}
 	d.TaxInclusive = nullToBoolPtr(taxInclusive)
+	d.TestMode = nullToBoolPtr(testMode)
 
 	lineRows, err := r.db.QueryContext(ctx, `
 SELECT id, name_snapshot, COALESCE(sku_snapshot, ''), COALESCE(item_id, ''),
