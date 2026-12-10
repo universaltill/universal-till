@@ -11,6 +11,7 @@
   /* app.css paints every h2 in --brand; a dark theme that doesn't re-point
      h2 (built-in dark.css does) would put dark-on-dark headings here. */
   .receipt-card h2 {color: inherit;}
+  .receipt-test-line {text-align: center; font-weight: 700; border-block: 2px solid currentColor; padding-block: 0.25rem; margin-block: 0.5rem;}
   .barcode {text-align: center; margin: 0.4rem 0;}
   .barcode .receipt-barcode {max-width: 100%; height: 44px;}
   .barcode small {display: block; letter-spacing: 3px; color: var(--text);}
@@ -161,6 +162,7 @@
 {{ else }}{{ if .LogoURL }}<img class="receipt-logo receipt-logo--{{ .LogoAlign }}" src="{{ .LogoURL }}" alt="">{{ end }}
 {{ if .StoreName }}<h2 class="receipt-store">{{ .StoreName }}</h2>{{ end }}{{ end }}
 {{ range .DesignHeader }}<div class="receipt-design-line"><small>{{ . }}</small></div>{{ end }}
+{{ if .TestShop }}<p class="receipt-test-line" data-testid="receipt-test-line">{{ T "test_mode.receipt_line" }}</p>{{ end }}
 {{/* ut-docs#6663: the order number is what the customer waits for: large,
      digits only, always left-to-right. The receipt number below stays the
      legal identity (small, monospaced). A sale with no order number (a
@@ -339,4 +341,5 @@
 {{ end }}
 {{ if .DesignFooter }}<div class="receipt-design-line" style="margin-top:.5rem"><small>{{ .DesignFooter }}</small></div>{{ end }}
 {{ if .DesignVAT }}<div class="receipt-design-line" data-testid="receipt-vat"><small>{{ .DesignVAT }}</small></div>{{ end }}
+{{ if .TestShop }}<p class="receipt-test-line" data-testid="receipt-test-line">{{ T "test_mode.receipt_line" }}</p>{{ end }}
 {{ end }}

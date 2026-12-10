@@ -114,6 +114,7 @@ func registerShiftXReportPrint(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		doc := buildXReportDoc(rep, shopNameOrEmpty(ctx, d), cfg.Charset)
+		doc.TestLine = testShopLine(ctx, d, httpx.DefaultLocale())
 		pctx, cancel := context.WithTimeout(ctx, xPrintTimeout)
 		defer cancel()
 		if perr := print.PrintDoc(pctx, cfg, doc); perr != nil {

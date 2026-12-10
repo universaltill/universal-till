@@ -990,6 +990,7 @@ func generateEOD(ctx context.Context, d *common.Deps, actor, blockedActorID, ann
 	if cfg := printerConfig(ctx, d); cfg.Enabled() {
 		articleMode, articleCap := resolveEODArticlePrintSettings(ctx, d)
 		doc := buildEODDoc(rep, shopNameOrEmpty(ctx, d), cfg.Charset, articleMode, articleCap)
+		doc.TestLine = testShopLine(ctx, d, httpx.DefaultLocale())
 		pctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
 		if perr := print.PrintDoc(pctx, cfg, doc); perr != nil {
@@ -1328,6 +1329,7 @@ func registerEODAPI(mux *http.ServeMux, d *common.Deps) {
 		// marker that anything is missing, unlike "capped".
 		articleMode, articleCap := resolveEODArticlePrintSettings(r.Context(), d)
 		doc := buildEODDoc(rep, shopNameOrEmpty(r.Context(), d), cfg.Charset, articleMode, articleCap)
+		doc.TestLine = testShopLine(r.Context(), d, httpx.DefaultLocale())
 		if perr := print.PrintDoc(r.Context(), cfg, doc); perr != nil {
 			w.WriteHeader(http.StatusBadGateway)
 			fmt.Fprintf(w, `<span class="muted">✗ %s</span>`, httpx.T(locale, "settings.printer.test_failed"))
