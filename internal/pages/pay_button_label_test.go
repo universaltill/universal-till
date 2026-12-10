@@ -121,3 +121,17 @@ func TestPayButtonLabels_NoButtonBlock(t *testing.T) {
 		t.Errorf("no config.button must give no entry: %+v", got["stripe_tap"])
 	}
 }
+
+// Review (ut-docs#8075, ADR-0198 legal condition): a tap entry without an
+// ios variant must still never show a manager's name on an iPhone build.
+func TestPayButtonLabels_IOSTapEntryNeverRenamed(t *testing.T) {
+	e, ms := payBtnRig(t, `{"tap":true,"provider":"stripe","button":{"name_setting":"tap_name"}}`)
+	setName(t, e, "tap_name", `"Tap here"`)
+	l := payButtonLabels(context.Background(), e.dp, ms, "ios")["stripe_tap"]
+	if l == nil || l.Text != "" {
+		t.Errorf("ios tap entry = %+v, want no override text", l)
+	}
+	if l := payButtonLabels(context.Background(), e.dp, ms, "android")["stripe_tap"]; l == nil || l.Text != "Tap here" {
+		t.Errorf("android = %+v, want the override", l)
+	}
+}

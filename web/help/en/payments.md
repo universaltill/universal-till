@@ -70,7 +70,7 @@ You can change the text on the card buttons in the Payment screen. This changes 
 
 1. Open **Plugins** and open the plugin's settings.
 2. Fill in **Tap to Pay button name** or **Card reader button name**. Plugins that offer this say so in their setting.
-3. Select **Save**. The new name shows the next time the Payment screen opens.
+3. Select **Save**. The new name shows once the sale screen is opened again (or reloaded); a sale screen that is already open keeps the old name until then.
 
 Use one line, up to 24 characters. Leave the field empty to go back to the standard name ("Tap to Pay on phone" or "Card (Stripe)"). Only people with permission to change settings can do this.
 

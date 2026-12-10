@@ -171,6 +171,12 @@ func validateButtonFields(m *Manifest) error {
 		if err != nil {
 			return fmt.Errorf("manifest entry %q: config.%w", e.Key, err)
 		}
+		// ADR-0198 legal condition: a tap entry's iPhone button keeps Apple's
+		// name, so its ios variant may not name a rename setting (the host
+		// also ignores any inherited one on iOS at render).
+		if tap, _ := e.Config["tap"].(bool); tap && cfg.IOS != nil && cfg.IOS.NameSetting != nil && *cfg.IOS.NameSetting != "" {
+			return fmt.Errorf("manifest entry %q: config.button.ios name_setting must be empty on a tap entry (no rename on iPhone)", e.Key)
+		}
 		variants := []*ButtonVariant{&cfg.Base, cfg.Reader, cfg.IOS}
 		for _, v := range variants {
 			if v == nil || v.NameSetting == nil || *v.NameSetting == "" {

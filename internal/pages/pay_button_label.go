@@ -89,6 +89,11 @@ func payButtonLabels(ctx context.Context, d *common.Deps, methods []data.Payment
 			continue
 		}
 		key, setting := cfg.For(surface, e.Label)
+		if surface == plugins.ButtonSurfaceIOS && plugins.IsTapEntryConfig(e.ConfigJSON) {
+			// ADR-0198 legal condition: on an iPhone build the tap button
+			// keeps Apple's name, whatever the manifest declares.
+			setting = ""
+		}
 		l := &payButtonLabel{Key: key}
 		if setting != "" {
 			l.Text = storedPayButtonName(ctx, repo, e.PluginID, setting)

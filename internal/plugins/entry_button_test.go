@@ -92,3 +92,25 @@ func TestButtonConfig_RefusedAtParse(t *testing.T) {
 		})
 	}
 }
+
+// Review (ut-docs#8075): the non-payment refusal must come from the button
+// rule itself, not from validateTapFields (the shared fixture carries tap).
+func TestButtonConfig_NonPaymentEntryRefusedWithoutTap(t *testing.T) {
+	man := `{"id":"com.test.btn","name":"Btn","version":"1.0.0","runtime":"wasm","entrypoint":"plugin.wasm",
+	"canonical_type":"payment","settings":[` + okSettings + `],
+	"entries":[{"type":"page","key":"ent","label":"entry.label","route":"/x","config":{"button":{"name_setting":"tap_name"}}}]}`
+	_, err := ParseManifest(strings.NewReader(man))
+	if err == nil || !strings.Contains(err.Error(), "config.button is only allowed on a payment entry") {
+		t.Fatalf("err = %v, want the config.button payment-only refusal", err)
+	}
+}
+
+// Review (ut-docs#8075, ADR-0198 legal condition): a tap entry may not name
+// a rename setting for the iPhone build.
+func TestButtonConfig_TapEntryIOSRenameRefused(t *testing.T) {
+	blk := `{"name_setting":"tap_name","ios":{"label":"ios.label","name_setting":"dev_name"}}`
+	_, err := ParseManifest(strings.NewReader(buttonManifest("payment", blk, okSettings)))
+	if err == nil || !strings.Contains(err.Error(), "ios") {
+		t.Fatalf("err = %v, want the iOS rename refusal", err)
+	}
+}
