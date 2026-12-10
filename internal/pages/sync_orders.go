@@ -133,7 +133,9 @@ func registerSyncOrders(mux *http.ServeMux, d *common.Deps) {
 	// the journal actor, same attribution convention as applyJournal's
 	// till-attributed writes. Status codes mirror the human-facing
 	// endpoint: 400 bad status, 404 unknown receipt, 200 for both an
-	// applied and a silently-dropped stale write.
+	// applied and a silently-dropped stale write. A claimed actor that is a
+	// payee or a deactivated user is refused 400 "invalid actor" (nothing
+	// applied; the replica falls back to its local write, ut-docs#7309).
 	mux.HandleFunc("POST /api/sync/orders/{receipt_no}/status", func(w http.ResponseWriter, r *http.Request) {
 		till, ok := syncTill(w, r, tills)
 		if !ok {
@@ -151,6 +153,12 @@ func registerSyncOrders(mux *http.ServeMux, d *common.Deps) {
 		auditActorID := "system" // audit_log.actor_id has a users-FK a till name/id would violate.
 		if claimed := strings.TrimSpace(r.Form.Get("actor_id")); claimed != "" {
 			if u, found, err := authRepo.GetUser(r.Context(), claimed); err == nil && found {
+				// A payee or deactivated user never signs a tap (ADR-0063
+				// amendment 1, ut-docs#7309): refused, the replica applies locally.
+				if !data.IsActiveOperator(u) {
+					writeSyncOrdersJSON(w, http.StatusBadRequest, nil, "invalid actor")
+					return
+				}
 				actorID = u.ID
 				auditActorID = u.ID
 			}

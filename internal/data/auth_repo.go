@@ -1411,14 +1411,34 @@ func RemovedPayeeCode(id string) string {
 // (ut-docs#7319, ADR-0063 amendment 1); the label is rendered per viewer.
 func RemovedPayeeStoredName(id string) string { return "~" + RemovedPayeeCode(id) }
 
-// PayoutWorkers returns the users a new payout may name: everyone except a
+// IsBuiltInUserID: 'system' (the UT_AUTH=off session user; never a person) and
+// 'kiosk' (the PIN-less self-order identity), seeded by 001_init.sql.
+func IsBuiltInUserID(id string) bool { return id == "system" || id == "kiosk" }
+
+// IsActiveOperator: a row that may act at the till (open a shift, sign an
+// order-status tap): active and not a payee. system/kiosk pass (ADR-0063
+// amendment 1, ut-docs#7309).
+func IsActiveOperator(u UserRow) bool { return u.IsActive && u.Role != PayeeRole }
+
+// IsPayoutTarget: a row a new payout may name: a non-retired payee, or an
+// active non-payee that is not a built-in identity (ADR-0063 amendment 1,
+// ut-docs#7309).
+func IsPayoutTarget(u UserRow) bool {
+	if u.Role == PayeeRole {
+		return !u.Retired
+	}
+	return u.IsActive && !IsBuiltInUserID(u.ID)
+}
+
+// PayoutWorkers returns the users a new payout may name (IsPayoutTarget): a
 // retired payee row (ADR-0063 amendment 1, "A retired payee row is not a
-// payout target"), so a join never leaves two rows with one display name in
-// the form.
+// payout target"), a deactivated user and the built-in system and kiosk
+// identities are left out, so a join never leaves two rows with one display
+// name in the form.
 func PayoutWorkers(users []UserRow) []UserRow {
 	out := make([]UserRow, 0, len(users))
 	for _, u := range users {
-		if !IsRetiredPayee(u) {
+		if IsPayoutTarget(u) {
 			out = append(out, u)
 		}
 	}

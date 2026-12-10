@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { setOskMode } from './helpers';
+import { setOskMode, ensureTipsPayee } from './helpers';
 
 // ut-docs#1272: same defect as ut-docs#1249 (deposit-refund-payout-osk-1249
 // .spec.ts), on five more fields across three dialogs — each was
@@ -108,11 +108,12 @@ test.describe('shifts + tips: money fields entered via the on-screen keyboard', 
 
   test('tips: an amount typed via the on-screen keyboard is submitted correctly, not silently empty', async ({ page }) => {
     await setOskMode(page, 'on');
+    const payeeId = await ensureTipsPayee(page, 'E2E Payee 1272');
     await page.goto('/reports');
     await page.locator('#report-tab-tips').click();
     await expect(page.locator('#tips-amount')).toBeVisible();
 
-    await page.locator('select[name="cashier_id"]').selectOption({ index: 1 }); // first real worker, whoever seeded this till
+    await page.locator('select[name="cashier_id"]').selectOption(payeeId);
     await typeViaOsk(page, '#tips-amount', '7.50');
     await expect(page.locator('#tips-amount-minor')).toHaveValue('750');
 

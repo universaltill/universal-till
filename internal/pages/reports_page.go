@@ -936,6 +936,7 @@ func renderYuzdeUsuluTab(repo *data.POSRepo, d *common.Deps, r *http.Request, wi
 
 	var summary data.WorkerAllocationSummary
 	var workers []data.UserRow
+	var filterWorkers []workerFilterOption
 	var collections []yuzdeUsuluCollectionRow
 	var detail []tipsDetailRow
 	from, to := workerAllocationDateRange(window)
@@ -949,7 +950,10 @@ func renderYuzdeUsuluTab(repo *data.POSRepo, d *common.Deps, r *http.Request, wi
 		summary, _ = repo.WorkerAllocationsSummary(ctx, from, to, cashierFilter, "yuzde_usulu_pool")
 		if canRecord {
 			allUsers, _ := data.NewAuthRepo(d.Db).ListUsers(ctx)
-			workers = data.PayoutWorkers(allUsers) // retired payee rows are history (ut-docs#7306)
+			workers = data.PayoutWorkers(allUsers) // retired payees, deactivated users and system/kiosk are not targets (ut-docs#7306, #7309)
+			for _, u := range allUsers {
+				filterWorkers = append(filterWorkers, workerFilterOption{ID: u.ID, Name: workerDisplayName(locale, u)})
+			}
 			names := workerAllocationDisplayNames(locale, allUsers)
 
 			poolRows, _ := repo.ListYuzdeUsuluPoolCollections(ctx, from, to)
@@ -990,6 +994,7 @@ func renderYuzdeUsuluTab(repo *data.POSRepo, d *common.Deps, r *http.Request, wi
 		"CanRecord":     canRecord,
 		"CashierFilter": cashierFilter,
 		"Workers":       workers,
+		"FilterWorkers": filterWorkers,
 		"Collected":     summary.ReceivedMinor,
 		"Distributed":   summary.AllocatedMinor,
 		"Collections":   collections,
@@ -1127,6 +1132,11 @@ func registerWorkerAllocationAPI(mux *http.ServeMux, d *common.Deps) {
 			return
 		} else if data.IsRetiredPayee(u) {
 			common.LocalizedError(w, r, http.StatusConflict, "reports.tips.error.worker_retired")
+			return
+		} else if !data.IsPayoutTarget(u) {
+			// A deactivated user or the built-in system / kiosk identity
+			// (ADR-0063 amendment 1, ut-docs#7309).
+			common.LocalizedError(w, r, http.StatusConflict, "reports.tips.error.worker_not_target")
 			return
 		}
 
