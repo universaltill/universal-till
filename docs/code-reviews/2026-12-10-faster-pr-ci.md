@@ -31,3 +31,7 @@ No security change: no new secrets or permissions, and the jobs keep the default
 Verdict: **approve.** None of the findings breaks CI today. Fix 3 before merge (two lines). Fix 2 if convenient. Finding 1 becomes a follow-up card.
 
 Pre-flight: help topic n/a (CI only); reference n/a; README n/a; en.json/en.meta.json n/a; mirrors/ADR n/a (ADR-0229 D6 step unchanged, only relocated); review record: this file. Deferred: shard-layout guard for static-server projects (finding 1).
+
+## Addition after review: gate the macOS iOS jobs on a Linux job (ut-docs#8082)
+
+`ios-ci`'s `simulator` (macos-26) and `simulator-xcode27` (xcode-27 preview image) queued for scarce macOS runners even on PRs that touch no iOS file, only to check out and skip. A new Linux `changes` job decides first; both macOS jobs have `needs: changes` and `if: needs.changes.outputs.ios == 'true'` and show as skipped otherwise. The path list moved into `scripts/ci/ios-changed-files.sh`, used by both the `changes` job and the unchanged in-job gate, so the definition cannot drift. Checked locally: shellcheck clean; the script returns RUN for `ios/`, `mobile/`, `scripts/ci/ios-*` and the can't-diff fallback, skip for `web/ui/` and `e2e.yml`; actionlint reports only the pre-existing unknown custom label `xcode-27`. NOT independently reviewed (added after the reviewer's pass, about 50 lines); the PR's own run exercises it: its iOS jobs must show skipped.
