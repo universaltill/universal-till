@@ -33,6 +33,10 @@ const (
 	// offline spell or a fresh switch to cloud sends at most this many rows
 	// per round, oldest first, instead of its whole history in one tick.
 	reportArchiveBatch = 50
+
+	// The cloud's error-envelope codes this uploader acts on (ut-docs#8072).
+	reportArchiveCodeConflict = "content_conflict"
+	reportArchiveCodeNotMain  = "not_main_till"
 )
 
 var (
@@ -87,6 +91,11 @@ type reportArchiveUpload struct {
 // Outcomes per row (ADR-0147 §2):
 //   - 2xx: mark acked, clear the refusal state;
 //   - 402 subscription_inactive: record the refusal (status chip), stop;
+//   - 409 content_conflict: the cloud already holds a different copy for
+//     that day and never overwrites it, so park the row (kept local,
+//     un-acked, not re-sent under the same upload slot) and try the next;
+//   - 403 not_main_till: this till uploads as the main till but is not
+//     it; record the state (status chip) and stop, the next round probes;
 //   - a content rejection (rejectedRollup: 400/413/422…): skip the row, it
 //     stays local and un-acked, the next row is tried;
 //   - anything else (transport, auth, 5xx): stop, the next round retries.
@@ -110,6 +119,7 @@ func pushReportArchives(ctx context.Context, cfg *config.Config, db *sql.DB) {
 		// Back on till (or never left it): a past refusal no longer means
 		// anything, so the chip and the settings warning go.
 		clearReportArchiveRefusal(ctx, settings)
+		clearReportArchiveNotMain(ctx, settings)
 		return
 	}
 
@@ -117,9 +127,14 @@ func pushReportArchives(ctx context.Context, cfg *config.Config, db *sql.DB) {
 	if !ok {
 		return
 	}
+	if tillID != "" {
+		// A joined till uploads under its own till_id: a not-main-till
+		// state from the main-till slot no longer applies.
+		clearReportArchiveNotMain(ctx, settings)
+	}
 
 	repo := data.NewPOSRepo(db)
-	rows, err := repo.ListUnackedReportArchives(ctx, reportArchiveBatch)
+	rows, err := repo.ListUnackedReportArchives(ctx, tillID, reportArchiveBatch)
 	if err != nil {
 		logging.L().Warnf("cloudsync: report archives: list: %v", err)
 		return
@@ -141,8 +156,26 @@ func pushReportArchives(ctx context.Context, cfg *config.Config, db *sql.DB) {
 			logging.L().Warnf("cloudsync: report archive %s/%s: encode: %v", row.Kind, period, err)
 			continue
 		}
+		if row.ParkedSlot.Valid {
+			logging.L().Infof("cloudsync: report archive %s/%s parked under slot %q, now %q: sending once", row.Kind, period, row.ParkedSlot.String, tillID)
+		}
 		if _, err := post(ctx, cfg, reportArchivePath, payload); err != nil {
 			var se *statusError
+			if errors.As(err, &se) && se.StatusCode == http.StatusConflict && se.Code == reportArchiveCodeConflict {
+				if _, perr := repo.MarkReportArchiveParked(ctx, row.ID, tillID, time.Now()); perr != nil {
+					logging.L().Warnf("cloudsync: report archives: mark parked: %v", perr)
+					return
+				}
+				logging.L().Warnf("cloudsync: report archive %s/%s differs from the copy the cloud already holds (409 content_conflict): kept on this till, not re-sent", row.Kind, period)
+				// The cloud got past its main-till check to compare content,
+				// so this till is accepted in this slot now (review finding 1).
+				clearReportArchiveNotMain(ctx, settings)
+				continue
+			}
+			if errors.As(err, &se) && se.StatusCode == http.StatusForbidden && se.Code == reportArchiveCodeNotMain {
+				recordReportArchiveNotMain(ctx, settings, now)
+				return
+			}
 			if errors.As(err, &se) && se.StatusCode == http.StatusPaymentRequired {
 				recordReportArchiveRefusal(ctx, settings, now)
 				return
@@ -159,6 +192,7 @@ func pushReportArchives(ctx context.Context, cfg *config.Config, db *sql.DB) {
 			return
 		}
 		clearReportArchiveRefusal(ctx, settings)
+		clearReportArchiveNotMain(ctx, settings)
 		sent++
 	}
 	if sent > 0 {
@@ -221,4 +255,29 @@ func clearReportArchiveRefusal(ctx context.Context, settings *data.SettingsRepo)
 	if err := settings.Delete(ctx, data.ReportArchiveCloudRefusedAtKey); err != nil {
 		logging.L().Warnf("cloudsync: report archives: clear refusal: %v", err)
 	}
+}
+
+// recordReportArchiveNotMain stores the 403 not_main_till time for the
+// chip, logging only on the first refusal (ut-docs#8072).
+func recordReportArchiveNotMain(ctx context.Context, settings *data.SettingsRepo, now time.Time) {
+	if prev, _, _ := settings.Get(ctx, data.ReportArchiveNotMainAtKey); strings.TrimSpace(prev) != "" {
+		return
+	}
+	logging.L().Warnf("cloudsync: report archives not uploaded: this till is not the shop's main till (403 not_main_till); kept on this till")
+	if err := settings.Set(ctx, data.ReportArchiveNotMainAtKey, now.UTC().Format(time.RFC3339)); err != nil {
+		logging.L().Warnf("cloudsync: report archives: record not-main state: %v", err)
+	}
+}
+
+// clearReportArchiveNotMain removes the not-main-till state, writing only
+// when it is set.
+func clearReportArchiveNotMain(ctx context.Context, settings *data.SettingsRepo) {
+	if prev, ok, _ := settings.Get(ctx, data.ReportArchiveNotMainAtKey); !ok || prev == "" {
+		return
+	}
+	if err := settings.Delete(ctx, data.ReportArchiveNotMainAtKey); err != nil {
+		logging.L().Warnf("cloudsync: report archives: clear not-main state: %v", err)
+		return
+	}
+	logging.L().Infof("cloudsync: report archives: not-main-till state cleared")
 }
