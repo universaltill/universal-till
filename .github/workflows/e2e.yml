@@ -45,6 +45,19 @@ concurrency:
 jobs:
   playwright:
     runs-on: ubuntu-latest
+    # The single-job suite took about 40 minutes of wall clock and set the
+    # wait for every PR (ut-docs#8082). The big `default` project (about 2100
+    # tests) is split into five `--shard` jobs; every OTHER project owns a
+    # fixed server or a fixed file order (e2e/playwright.config.ts) and runs
+    # together in one `fixed-server` job, so none of them is ever split. Each
+    # job is its own runner with its own till and fake servers. The fixed-server
+    # project names are read from the config (scripts/ci/e2e-fixed-projects.sh),
+    # so a new project lands there automatically.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [default-1, default-2, default-3, default-4, default-5, fixed-server]
+    name: playwright (${{ matrix.part }})
     steps:
       - uses: actions/checkout@v7
         with:
@@ -79,14 +92,22 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Run UI suite
         working-directory: e2e
-        run: npx playwright test
+        run: |
+          set -euo pipefail
+          part="${{ matrix.part }}"
+          if [ "$part" = "fixed-server" ]; then
+            # shellcheck disable=SC2046
+            npx playwright test $(bash ../scripts/ci/e2e-fixed-projects.sh)
+          else
+            npx playwright test --project=default --shard="${part#default-}/5"
+          fi
         env:
           CI: "1"
           UT_E2E_I18N_OVERLAY_DIR: ${{ github.workspace }}/.i18n-overlay
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.part }}
           path: e2e/playwright-report/
           retention-days: 7
 
