@@ -2243,7 +2243,7 @@
   "receipt.fiscal.device.serial": "Device serial",
   "receipt.fiscal.device.title": "Fiscal device receipt",
   "receipt.fiscal.device.z_no": "Z report no.",
-  "receipt.fiscal.not_signed_notice": "Signing (TSE) not reachable or failed. This receipt was not signed.",
+  "receipt.fiscal.not_signed_notice": "TSE not accessible. This receipt was not signed.",
   "receipt.fiscal.tse.log_time": "Transaction end",
   "receipt.fiscal.tse.serial_number": "TSE serial number",
   "receipt.fiscal.tse.signature": "Signature",

@@ -63,10 +63,10 @@
       "tr": "1c48b1ccc64dc47d5517bfb60c1b220a82b5c0e20b768f3b1a0507792e0bfd98"
     },
     "cloud-signing-connect": {
-      "en": "844328a53a74efca0bf912c505d7a8ff3fcb5bec4bf0eb4ce960290e669dd2dc",
-      "fa": "844328a53a74efca0bf912c505d7a8ff3fcb5bec4bf0eb4ce960290e669dd2dc",
-      "ar": "844328a53a74efca0bf912c505d7a8ff3fcb5bec4bf0eb4ce960290e669dd2dc",
-      "tr": "844328a53a74efca0bf912c505d7a8ff3fcb5bec4bf0eb4ce960290e669dd2dc"
+      "en": "072fbcfc4a4ffa25797ac43ffc14e67d6d6bf4ac8b7378049b26c4681f33c6a8",
+      "fa": "072fbcfc4a4ffa25797ac43ffc14e67d6d6bf4ac8b7378049b26c4681f33c6a8",
+      "ar": "072fbcfc4a4ffa25797ac43ffc14e67d6d6bf4ac8b7378049b26c4681f33c6a8",
+      "tr": "072fbcfc4a4ffa25797ac43ffc14e67d6d6bf4ac8b7378049b26c4681f33c6a8"
     },
     "country-settings": {
       "en": "65818a236f9822c4dada7344f941c3fa81ebce33ab96dc2d1ebc8bd6e33896f8",
@@ -585,7 +585,7 @@
       "sha256": "17bc5e4789ba4813d3c8cfce846a4c958ecc401e705a656ae8ac722222720473"
     },
     "internal/pages/fiscal_sign_hook.go": {
-      "sha256": "f4252256ffebbea813f02fc10b9c36ba06e3433360a603653c72f47de4e151ac"
+      "sha256": "6de683f0e9a3b26d6a777ab8386914c801afab1fc6455340bed6cd8c1d1ab5da"
     },
     "internal/pages/fiscal_sign_reconcile.go": {
       "sha256": "337d23ac1d4b64f6020961784facfb028a2d0afd2873a3d944f4f0eec998d512"
