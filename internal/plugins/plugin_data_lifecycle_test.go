@@ -206,12 +206,12 @@ func TestDataLifecycle_IDTraversalRefused(t *testing.T) {
 func TestRetentionFromTree_LongestWins(t *testing.T) {
 	base := t.TempDir()
 	id := "com.test.r"
-	for v, y := range map[string]string{"1.0.0": `{"retention":{"keep_years":2,"reason_key":"a"}}`, "2.0.0": `{"retention":{"keep_years":6,"reason_key":"b"}}`, "3.0.0": `{}`, "4.0.0": `not json`} {
+	for v, y := range map[string]string{"1.0.0": `{"retention":{"keep_years":2,"reason_key":"a"}}`, "2.0.0": `{"retention":{"keep_years":6,"reason_key":"b"}}`, "3.0.0": `{}`} {
 		d := filepath.Join(base, id, "versions", v)
 		_ = os.MkdirAll(d, 0o755)
 		_ = os.WriteFile(filepath.Join(d, "manifest.json"), []byte(y), 0o644)
 	}
-	if y, r := retentionFromTree(base, id, ""); y != 6 || r != "b" {
-		t.Fatalf("got %d %q", y, r)
+	if y, r, err := retentionFromTree(base, id, ""); err != nil || y != 6 || r != "b" {
+		t.Fatalf("got %d %q %v", y, r, err)
 	}
 }

@@ -4,7 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,36 +20,63 @@ import (
 // manager and kept for the soft-delete window and, when the manifest declares
 // retention.keep_years, for that many years with deletion refused meanwhile.
 
+// errRetentionUnreadable marks a plugin tree whose retention could not be
+// established (ut-docs#7240). It is never a "no retention" answer.
+var errRetentionUnreadable = errors.New("plugin retention unreadable")
+
 // retentionFromTree reads the retention declaration from the manifests left
 // under pluginBaseDir/<id> (live version dirs and versions/ snapshots). The
 // longest period wins, so an older snapshot can never shorten a legal
-// retention period; unreadable manifests are skipped. Each manifest's period
-// is first resolved for the shop's country (resolveKeepYears), so with no
-// keep_years_by_country the result is exactly keep_years as before.
+// retention period. Each manifest's period is first resolved for the shop's
+// country (resolveKeepYears), so with no keep_years_by_country the result is
+// exactly keep_years as before.
+//
+// It fails closed (ut-docs#7240): a missing fact never shortens a legal
+// period. err wraps errRetentionUnreadable when the tree is missing, empty or
+// not a real directory, or when ANY manifest is not a regular file or cannot
+// be read or decoded: an unreadable snapshot may be the one that declared the
+// longest period, so the answer is never computed over a partial set. A
+// manifest that decodes without a retention block is readable: 0 years.
 // id must be validated.
-func retentionFromTree(pluginBaseDir, id, country string) (years int, reasonKey string) {
+func retentionFromTree(pluginBaseDir, id, country string) (years int, reasonKey string, err error) {
 	root := filepath.Join(pluginBaseDir, id)
-	var paths []string
-	for _, pat := range []string{"manifest.json", "*/manifest.json", "versions/*/manifest.json"} {
-		if m, err := filepath.Glob(filepath.Join(root, pat)); err == nil {
-			paths = append(paths, m...)
-		}
+	unreadable := func(p string, cause error) (int, string, error) {
+		return 0, "", fmt.Errorf("%w: %s: %v", errRetentionUnreadable, p, cause)
 	}
+	fi, err := os.Lstat(root)
+	if err != nil {
+		return unreadable(root, err)
+	}
+	if !fi.IsDir() {
+		return unreadable(root, errors.New("not a real directory"))
+	}
+	paths, err := retentionManifestPaths(root)
+	if err != nil {
+		return unreadable(root, err)
+	}
+	decoded := 0
 	for _, p := range paths {
 		fi, err := os.Lstat(p)
-		if err != nil || !fi.Mode().IsRegular() {
-			continue
+		if err != nil {
+			return unreadable(p, err)
+		}
+		if !fi.Mode().IsRegular() {
+			return unreadable(p, errors.New("not a regular file"))
 		}
 		f, err := os.Open(p)
 		if err != nil {
-			continue
+			return unreadable(p, err)
 		}
 		var mf struct {
 			Retention *ManifestRetention `json:"retention"`
 		}
 		err = json.NewDecoder(io.LimitReader(f, 4<<20)).Decode(&mf)
 		f.Close()
-		if err != nil || mf.Retention == nil {
+		if err != nil {
+			return unreadable(p, err)
+		}
+		decoded++
+		if mf.Retention == nil {
 			continue
 		}
 		y := resolveKeepYears(mf.Retention.KeepYears, mf.Retention.KeepYearsByCountry, country)
@@ -55,7 +85,76 @@ func retentionFromTree(pluginBaseDir, id, country string) (years int, reasonKey 
 		}
 		years, reasonKey = y, mf.Retention.ReasonKey
 	}
-	return years, reasonKey
+	if decoded == 0 {
+		return unreadable(root, errors.New("no manifest.json found"))
+	}
+	return years, reasonKey, nil
+}
+
+// retentionManifestPaths lists every manifest.json that can declare retention
+// under a plugin root: root/manifest.json, root/<version>/manifest.json and
+// root/versions/<version>/manifest.json. It lists with os.ReadDir, not
+// filepath.Glob, because Glob drops every directory I/O error and would hand
+// back a partial set (ut-docs#7240). Any listing or Lstat error is returned,
+// except a missing versions dir or a missing manifest.json in a candidate dir.
+// A version dir or versions itself that is a symlink is an error. Temp working
+// dirs (isTempVersionDirName) are copies of a dir read anyway and are skipped.
+func retentionManifestPaths(root string) ([]string, error) {
+	var paths []string
+	addManifest := func(dir string) error {
+		p := filepath.Join(dir, "manifest.json")
+		if _, err := os.Lstat(p); err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		paths = append(paths, p)
+		return nil
+	}
+	versionDirs := func(dir, skip string) error {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return err
+		}
+		for _, e := range entries {
+			name := e.Name()
+			if name == skip || isTempVersionDirName(name) {
+				continue
+			}
+			if e.Type()&fs.ModeSymlink != 0 {
+				return fmt.Errorf("%s is a symlink", filepath.Join(dir, name))
+			}
+			if !e.IsDir() {
+				continue
+			}
+			if err := addManifest(filepath.Join(dir, name)); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := addManifest(root); err != nil {
+		return nil, err
+	}
+	if err := versionDirs(root, "versions"); err != nil {
+		return nil, err
+	}
+	vdir := filepath.Join(root, "versions")
+	fi, err := os.Lstat(vdir)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return paths, nil
+		}
+		return nil, err
+	}
+	if !fi.IsDir() {
+		return nil, fmt.Errorf("%s is not a real directory", vdir)
+	}
+	if err := versionDirs(vdir, ""); err != nil {
+		return nil, err
+	}
+	return paths, nil
 }
 
 // resolveKeepYears is the one rule for a manifest's retention period
@@ -115,11 +214,13 @@ func PluginHasData(id string) bool {
 // PluginRetention reports the legal keep period (years, 0 = none) and its reason
 // key that uninstalling plugin id would put on its data: the same rule
 // UninstallPluginTree applies (manifest retention.keep_years, resolved for the
-// shop's country, longest when the country is unreadable). The uninstall dialog
-// uses it to not offer a delete that data/delete would refuse with a 409.
-func PluginRetention(ctx context.Context, db *sql.DB, pluginBaseDir, id string) (years int, reasonKey string) {
+// shop's country, longest when the country is unreadable). unknown reports that
+// the manifests could not be read (ut-docs#7240): uninstall then keeps the data
+// with no end date, so the dialog must not offer a delete either. The uninstall
+// dialog uses it to not offer a delete that data/delete would refuse with a 409.
+func PluginRetention(ctx context.Context, db *sql.DB, pluginBaseDir, id string) (years int, reasonKey string, unknown bool) {
 	if validatePluginID(id) != nil {
-		return 0, ""
+		return 0, "", false
 	}
 	country := ""
 	if db != nil {
@@ -127,5 +228,6 @@ func PluginRetention(ctx context.Context, db *sql.DB, pluginBaseDir, id string) 
 			country = c
 		}
 	}
-	return retentionFromTree(pluginBaseDir, id, country)
+	y, r, err := retentionFromTree(pluginBaseDir, id, country)
+	return y, r, err != nil
 }

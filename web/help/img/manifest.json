@@ -189,7 +189,7 @@
       "tr": "69c18ab2ea8b58b4bbebdd271210191dc26bdd7f7baeb130a9c802023678080d"
     },
     "plugins": {
-      "en": "8a6d2d878f93b550a0b18c5ec14b1d5ddf5574b7a598cd91557123938fdf7fd2",
+      "en": "3e46e62b0b08ea8486ea6890a3784530a73b143ca083ff62b9a8b2f775f45972",
       "fa": "c4bc272c7fd3b59427fe680da5e51abfb94b2f1af0447674b7ff924d09c3bf88",
       "ar": "f18d5cc4e463edf3004efc95e3029a266b9c6b501add06a32f74f355731079e4",
       "tr": "878581bcf7ebc3cfbab6dd8fd7f03f9e901f87cddf397325a925f69f80d05e1d"
@@ -789,7 +789,7 @@
       "sha256": "0e29a66c47462ee530560aae14ad4da5c257639d5c6e4eceacebc15607a810bf"
     },
     "internal/pages/plugins_page.go": {
-      "sha256": "e452c4ef964d48fde226f2fac4129655a66a2717ecb4c772d4c0693aca9b7097"
+      "sha256": "6a02d62ab57a52f184e355de9da1be2740d5b2bf84b4a2baa0fe0092c6944bea"
     },
     "internal/pages/pos_value_gates.go": {
       "sha256": "93e5f123112a09d763a0b9a61acada59a93dac6413e4438d988bf9c04b4373c5"

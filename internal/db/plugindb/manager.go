@@ -38,6 +38,10 @@ var (
 	// ErrRetained: the data is inside its declared retention period and may
 	// not be deleted yet (fiscal records, retention.keep_years).
 	ErrRetained = errors.New("plugindb: data is within its retention period")
+	// ErrRetentionUnknown: the data was kept because its retention period
+	// could not be read at uninstall; it has no end date (ut-docs#7240). It
+	// wraps ErrRetained, so every caller that maps ErrRetained to a 409 holds.
+	ErrRetentionUnknown = fmt.Errorf("%w: retention period could not be read", ErrRetained)
 	// ErrInvalidID: not a safe single path segment.
 	ErrInvalidID = errors.New("plugindb: invalid plugin id")
 	// ErrNotRemoved: nothing soft-deleted for that plugin.
@@ -260,7 +264,14 @@ type removedMarker struct {
 	RetainUntil time.Time `json:"retain_until,omitempty"`
 	KeepYears   int       `json:"keep_years,omitempty"`
 	ReasonKey   string    `json:"reason_key,omitempty"`
+	// RetentionUnknown: the manifests could not be read at uninstall, so the
+	// data is held with no end date (ut-docs#7240). RetainUntil is also set
+	// far ahead so an older till reading this marker holds it too.
+	RetentionUnknown bool `json:"retention_unknown,omitempty"`
 }
+
+// retentionUnknownUntil is the RetainUntil of data whose retention is unknown.
+var retentionUnknownUntil = time.Date(9999, time.January, 1, 0, 0, 0, 0, time.UTC)
 
 func (mk removedMarker) deletableAt() time.Time {
 	if mk.RetainUntil.After(mk.PurgeAfter) {
@@ -276,6 +287,9 @@ type RemovedInfo struct {
 	RetainUntil time.Time
 	ReasonKey   string // the manifest's retention.reason_key (a locale key)
 	Retained    bool   // inside the retention period: may not be deleted
+	// RetentionUnknown: held with no end date because the retention period
+	// could not be read at uninstall (ut-docs#7240); Retained is true too.
+	RetentionUnknown bool
 }
 
 // removedRoot is <root>/.removed, refused when it is a symlink.
@@ -310,11 +324,35 @@ func (m *Manager) removedRoot(create bool) (string, error) {
 // reasonKey (retention.reason_key) is stored so the UI can say why. It
 // touches only plugin-data; the code tree is uninstalled separately.
 func (m *Manager) UninstallRetained(id string, keepYears int, reasonKey string) (string, error) {
-	if err := validID(id); err != nil {
-		return "", err
-	}
 	if keepYears < 0 {
 		return "", fmt.Errorf("plugindb: negative keep_years")
+	}
+	return m.uninstallWith(id, func(now time.Time) removedMarker {
+		mk := removedMarker{PluginID: id, RemovedAt: now, PurgeAfter: now.AddDate(0, 0, SoftDeleteDays), KeepYears: keepYears, ReasonKey: reasonKey}
+		if keepYears > 0 {
+			// Statutory periods run to the end of the year of the record, so hold
+			// to 31 Dec of (uninstall year + keepYears): free from 1 Jan after it (UTC).
+			mk.RetainUntil = time.Date(now.Year()+keepYears+1, time.January, 1, 0, 0, 0, 0, time.UTC)
+		}
+		return mk
+	})
+}
+
+// UninstallRetentionUnknown is UninstallRetained for a plugin whose retention
+// manifests could not be read (ut-docs#7240): fail closed. The data is moved
+// aside but kept with no end date: Prune never purges it and DeleteNow refuses
+// it with ErrRetentionUnknown. A reinstall (Restore) brings it back.
+func (m *Manager) UninstallRetentionUnknown(id string) (string, error) {
+	return m.uninstallWith(id, func(now time.Time) removedMarker {
+		return removedMarker{PluginID: id, RemovedAt: now, PurgeAfter: now.AddDate(0, 0, SoftDeleteDays),
+			RetainUntil: retentionUnknownUntil, RetentionUnknown: true}
+	})
+}
+
+// uninstallWith moves id's data aside under the marker mk builds.
+func (m *Manager) uninstallWith(id string, mkFn func(now time.Time) removedMarker) (string, error) {
+	if err := validID(id); err != nil {
+		return "", err
 	}
 	unlock := m.lockID(id)
 	defer unlock()
@@ -349,13 +387,7 @@ func (m *Manager) UninstallRetained(id string, keepYears int, reasonKey string) 
 		}
 		dst = fmt.Sprintf("%s.%d", base, i)
 	}
-	mk := removedMarker{PluginID: id, RemovedAt: now, PurgeAfter: now.AddDate(0, 0, SoftDeleteDays), KeepYears: keepYears, ReasonKey: reasonKey}
-	if keepYears > 0 {
-		// Statutory periods run to the end of the year of the record, so hold
-		// to 31 Dec of (uninstall year + keepYears): free from 1 Jan after it (UTC).
-		mk.RetainUntil = time.Date(now.Year()+keepYears+1, time.January, 1, 0, 0, 0, 0, time.UTC)
-	}
-	b, _ := json.Marshal(mk)
+	b, _ := json.Marshal(mkFn(now))
 	if err := os.WriteFile(filepath.Join(src, markerName), b, 0o600); err != nil {
 		return "", err
 	}
@@ -428,7 +460,8 @@ func (m *Manager) RemovedInfo(id string) (RemovedInfo, error) {
 		return RemovedInfo{}, err
 	}
 	return RemovedInfo{Dir: dir, PurgeAfter: mk.PurgeAfter, RetainUntil: mk.RetainUntil, ReasonKey: mk.ReasonKey,
-		Retained: m.now().Before(mk.RetainUntil)}, nil
+		Retained:         mk.RetentionUnknown || m.now().Before(mk.RetainUntil),
+		RetentionUnknown: mk.RetentionUnknown}, nil
 }
 
 func readMarker(dir string) (removedMarker, bool) {
@@ -500,6 +533,9 @@ func (m *Manager) DeleteNow(id string) error {
 	if err != nil {
 		return err
 	}
+	if mk.RetentionUnknown {
+		return ErrRetentionUnknown
+	}
 	if m.now().Before(mk.RetainUntil) {
 		return fmt.Errorf("%w: until %s", ErrRetained, mk.RetainUntil.Format("2006-01-02"))
 	}
@@ -532,7 +568,7 @@ func (m *Manager) Prune() ([]string, error) {
 		}
 		dir := filepath.Join(rdir, name)
 		mk, ok := readMarker(dir)
-		if !ok || m.now().Before(mk.deletableAt()) {
+		if !ok || mk.RetentionUnknown || m.now().Before(mk.deletableAt()) {
 			continue
 		}
 		if err := os.RemoveAll(dir); err != nil {

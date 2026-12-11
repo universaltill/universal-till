@@ -206,12 +206,20 @@ func handlePluginDataStatus(d *common.Deps) http.HandlerFunc {
 			return
 		}
 		out := map[string]any{
-			"removed":     true,
-			"retained":    info.Retained,
-			"purge_after": info.PurgeAfter.Format("2006-01-02"),
-			"message":     httpx.T(locale, "plugins.data.delete_now.removed_kept_days"),
+			"removed":  true,
+			"retained": info.Retained,
 		}
-		if info.Retained {
+		if !info.Retained {
+			// Held data is not deleted automatically, so only the soft-delete
+			// case carries the "then deleted" message and date (ut-docs#7240).
+			out["purge_after"] = info.PurgeAfter.Format("2006-01-02")
+			out["message"] = httpx.T(locale, "plugins.data.delete_now.removed_kept_days")
+		}
+		if info.RetentionUnknown {
+			// ut-docs#7240: held with no end date; no retain_until to show.
+			out["retention_unknown"] = true
+			out["reason"] = httpx.T(locale, "plugins.data.delete_now.retention_unknown")
+		} else if info.Retained {
 			out["retain_until"] = info.RetainUntil.Format("2006-01-02")
 			out["reason_key"] = info.ReasonKey
 			out["reason"] = pluginDataReason(locale, info.ReasonKey)
@@ -248,6 +256,9 @@ func handleDeletePluginData(d *common.Deps) http.HandlerFunc {
 		info, infoErr := plugins.DataManager().RemovedInfo(id)
 		err := plugins.DeletePluginDataNow(r.Context(), id)
 		switch {
+		case errors.Is(err, plugindb.ErrRetentionUnknown): // before ErrRetained, which it wraps
+			fail(http.StatusConflict, httpx.T(locale, "plugins.data.delete_now.retention_unknown"), map[string]any{"retention_unknown": true})
+			return
 		case errors.Is(err, plugindb.ErrRetained):
 			extra := map[string]any{"reason_key": info.ReasonKey, "retain_until": info.RetainUntil.Format("2006-01-02")}
 			fail(http.StatusConflict, pluginDataReason(locale, info.ReasonKey), extra)
