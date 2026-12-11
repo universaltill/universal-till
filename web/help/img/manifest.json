@@ -525,7 +525,7 @@
       "sha256": "3275d2a44c5109d9991216de00ecf8f9a28b99482bb6c8ab756183f90e834b2a"
     },
     "internal/pages/elevation.go": {
-      "sha256": "8c32dd4f35c3d29de5c77d08b4cdd64a287c6950ae7f66ea15db8226e0d6afd0"
+      "sha256": "351bedc66138f3871c491b1db9f62acbb21553f8b1b1e35c28c7946230c718f9"
     },
     "internal/pages/elevation_approval.go": {
       "sha256": "cbb04e39cd793c8cd5be0a567ff93d31076506272c0a5f8de3c940b6b1b8966a"
@@ -864,7 +864,7 @@
       "sha256": "afbb4ac17034c744e356f20356008d56c922d04cd39c04837b3586fb76ed6a08"
     },
     "internal/pages/settings_sync_proxy.go": {
-      "sha256": "f2af27cf40ca5eadbb1937204b434c2b18389d15e7a0663640c8fc80a4aff483"
+      "sha256": "f1dcb7a7251394a042619a07e5a40fd3ffee6b550f35d4d42550ad73a684cbb7"
     },
     "internal/pages/settings_template_nav.go": {
       "sha256": "90a813d597c374ffe3130c438e5831becab7fad14f38818105848fd577c0f18e"
