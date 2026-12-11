@@ -104,11 +104,12 @@ type crossTillHotPathTimeoutKey struct{}
 // through. So this only ever attaches a VALUE, never a deadline, to the ctx
 // that flows into local calls; only crossTillHotPathNetCtx below derives an
 // actual deadline-bound CHILD context, and only for one proxy helper's
-// single http.Client.Do call. resumeHeldSale and the held/table move
-// handler call this once, at the top, on the ctx they were handed -- for
-// the move handler this ALSO means rebinding it onto the *http.Request
-// itself (`r = r.WithContext(ctx)`), not just the local ctx variable, since
-// its own re-render at the end (renderHeldStrip / renderHeldStripWithToast)
+// single http.Client.Do call. resumeHeldSale, the held/table move handler
+// and the held-order cancel handler (ut-docs#7142) call this once, at the
+// top, on the ctx they were handed -- for the two handlers this ALSO means
+// rebinding it onto the *http.Request itself (`r = r.WithContext(ctx)`),
+// not just the local ctx variable, since their re-render at the end
+// (renderHeldStrip / renderHeldStripWithToast, renderParkedOrdersPopup)
 // derives its ctx from r.Context() independently, not from this closure.
 // Every proxy call nested under either marked ctx (including through
 // parkCurrentBasket, and through the re-render's own table-state fetch)
@@ -910,7 +911,12 @@ func registerHoldAPI(mux *http.ServeMux, d *common.Deps) {
 	// the real answer then re-targets itself -- the popup body re-rendered
 	// with a toast, or an htmx redirect back to the page's own tab.
 	mux.HandleFunc("POST /api/pos/held/cancel", func(w http.ResponseWriter, r *http.Request) {
-		ctx := r.Context()
+		// ut-docs#7142: bound every cross-till hop of this handler (the bound
+		// read, the claim, the popup re-render) like resume and table move
+		// (ut-docs#2270); each falls back to local on timeout. r is rebound
+		// because renderParkedOrdersPopup reads r.Context() on its own.
+		ctx := withCrossTillHotPathTimeout(r.Context())
+		r = r.WithContext(ctx)
 		locale := httpx.ResolveLocale(w, r)
 		_ = r.ParseForm()
 		id := strings.TrimSpace(r.Form.Get("id"))
@@ -962,6 +968,15 @@ func registerHoldAPI(mux *http.ServeMux, d *common.Deps) {
 			default:
 				renderParkedOrdersPopup(w, r, d, repo, posRepo, httpx.T(locale, "open_orders.cancel.error.live"), "error")
 			}
+		}
+
+		// ut-docs#7142: the order open in this basket can never be cancelled
+		// (#3582); say so before the PIN gate so no prompt, approval, PIN
+		// attempt, lockout tick or primary call is spent on it. cancelHeldSale
+		// keeps its own check (defence in depth).
+		if id != "" && d.Engine.HeldOrigin().ID == id {
+			respond(cancelFailed)
+			return
 		}
 
 		elev := elevationCheck{Outcome: allowed, ActorID: getSessionUserID(r)}
