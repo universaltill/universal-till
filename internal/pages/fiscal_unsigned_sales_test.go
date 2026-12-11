@@ -223,7 +223,7 @@ func TestUnsignedSalesPage_ListsRowsAndHidesSendWhileTheFlagIsOff(t *testing.T) 
 func TestUnsignedSend_EmptyDestinationSaysSoAndNothingIsSent(t *testing.T) {
 	e := newUSEnv(t, true)
 	e.seedUS(t, "s1", "R-1", "2026-06-15T09:00:00Z", 1250, "x")
-	sink := &unsignedsales.TestSink{}
+	sink := &usTestSink{}
 	orig := unsignedSinkFactory
 	unsignedSinkFactory = func(*common.Deps, string) (unsignedsales.UnsignedSalesSink, error) { return sink, nil }
 	t.Cleanup(func() { unsignedSinkFactory = orig })
@@ -307,7 +307,7 @@ func TestUnsignedSend_AutoModeNeverBlocksASale(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		tenderOne(t, mux, dp) // three unsigned sales to queue
 	}
-	hang := &unsignedsales.TestSink{Block: make(chan struct{})}
+	hang := &usTestSink{Block: make(chan struct{})}
 	orig := unsignedSinkFactory
 	unsignedSinkFactory = func(*common.Deps, string) (unsignedsales.UnsignedSalesSink, error) { return hang, nil }
 	t.Cleanup(func() { unsignedSinkFactory = orig })
@@ -412,4 +412,22 @@ func TestUnsignedSales_SettingsArePerTillAndDemoDeniesTheRoutes(t *testing.T) {
 			t.Errorf("%s must be denied in the demo", r)
 		}
 	}
+}
+
+// usTestSink records batches; Block (if set) models a hanging destination.
+type usTestSink struct {
+	Batches []unsignedsales.Batch
+	Block   chan struct{}
+}
+
+func (s *usTestSink) Send(ctx context.Context, b unsignedsales.Batch) error {
+	if s.Block != nil {
+		select {
+		case <-s.Block:
+		case <-ctx.Done():
+			return &unsignedsales.SendError{Code: "timeout"}
+		}
+	}
+	s.Batches = append(s.Batches, b)
+	return nil
 }
