@@ -14,6 +14,24 @@
 {{ if .satellite }}<p class="muted">{{ T "settings.fiscal_provider.satellite_readonly" }}</p>{{ end }}
 <p class="muted">{{ T "settings.fiscal_provider.shadow_notice" }}</p>
 
+{{ if ne .current "none" }}
+<div class="card" id="signing-switch">
+  <h3>{{ T "settings.fiscal_provider.signing.title" }}
+    {{ if .signingOff }}<span class="chip tone-warn">{{ T "settings.fiscal_provider.signing.chip_off" }}</span>
+    {{ else if .signingPaused }}<span class="chip tone-warn">{{ T "settings.fiscal_provider.signing.chip_paused" }}</span>
+    {{ else }}<span class="chip tone-ok">{{ T "settings.fiscal_provider.signing.chip_on" }}</span>{{ end }}
+  </h3>
+  <p class="muted">{{ if .signingOff }}{{ T "settings.fiscal_provider.signing.off_text" }}{{ else if .signingPaused }}{{ T "settings.fiscal_provider.signing.paused_text" }}{{ else }}{{ T "settings.fiscal_provider.signing.on_text" }}{{ end }}</p>
+  {{ if .canChange }}
+  <form method="post" action="/api/settings/fiscal-provider/signing">
+    <input type="hidden" name="state" value="{{ if or .signingOff .signingPaused }}on{{ else }}off{{ end }}">
+    <label>{{ T "settings.fiscal_provider.confirm.pin" }} <input type="password" name="owner_pin" inputmode="numeric" autocomplete="off" required></label>
+    <button type="submit" class="btn {{ if or .signingOff .signingPaused }}primary{{ else }}secondary{{ end }}">{{ if or .signingOff .signingPaused }}{{ T "settings.fiscal_provider.signing.turn_on" }}{{ else }}{{ T "settings.fiscal_provider.signing.turn_off" }}{{ end }}</button>
+  </form>
+  {{ end }}
+</div>
+{{ end }}
+
 <div class="users-layout">
   <div class="card">
     <h3>{{ T "settings.fiscal_provider.none.name" }} {{ if eq .current "none" }}<span class="chip tone-info">{{ T "settings.fiscal_provider.current" }}</span>{{ end }}</h3>

@@ -50,6 +50,10 @@ A **Recovery** card appears once a sale could not be signed or the service repor
 
 If the service answers that it cannot sign the sale at all, the till refuses the payment and no sale is made (the one exception is a refund that a payment provider has already sent back: it goes through and is marked as not signed). Otherwise (the service cannot be reached, answers too slowly or is in a failed state) the sale still finishes. Its receipt carries the line "Signing (TSE) not reachable or failed. This receipt was not signed.", the sale is marked as not signed in the audit trail and in the data handed to export add-ons, and the till never asks again for a signature for that sale. While signing has failed, the main till's sell screen shows a banner (only while this signing service is the chosen provider) that stays until a recovery receipt was accepted: it asks you to fix the connection without delay, and once the service works again an owner (owner PIN) sends the recovery receipt here. A sale made while this till is offline is not queued for later signing either; the cloud service needs a working internet connection at the till.
 
+## Pausing and resuming signing
+
+On **Menu > Administration > Fiscal / TSE provider** the **Signing** card shows whether signing is on. If the service fails three times in a row, the till pauses signing by itself so every sale does not wait for the service: sales finish without a signature, exactly as in the section above, and the card says "Paused automatically". The till then checks the service every 30 seconds and resumes by itself when it answers. An owner can also switch signing off and back on by hand with the owner PIN; switching it on also ends an automatic pause at once. While signing is off or paused, nothing is signed later.
+
 ## Good to know
 
 - Nothing here sets the shop up as live. Saving a token does not switch the till to the signing service for sales; the provider choice does that.

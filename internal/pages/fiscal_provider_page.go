@@ -103,6 +103,8 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 			"satellite":     tillFollowsMain(ctx, d),
 			"canChange":     canPerform(d, r, fiscalProviderAction) && !tillFollowsMain(ctx, d),
 			"deviceState":   string(st.State),
+			"signingOff":    sdGet(ctx, d, fiscalSigningSwitchKey) == fiscalSigningSwitchOff,
+			"signingPaused": fiscalBreakerOpen(d),
 			"msgKey":        httpx.QueryMsgKey(r),
 			"blockers":      r.URL.Query()["blocked"],
 		}
@@ -187,6 +189,7 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 		ensureSigningDevice(ctx, d)
 		http.Redirect(w, r, "/ui/settings/fiscal-provider?msg=settings.fiscal_provider.changed", http.StatusSeeOther)
 	})
+	registerFiscalSigningSwitch(mux, d)
 }
 
 // sdOwnerPIN verifies an owner (admin/super_admin) PIN and returns that

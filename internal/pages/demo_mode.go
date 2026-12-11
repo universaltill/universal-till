@@ -598,9 +598,10 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/fiscal-register/{id}/decommission":      true,
 	// ADR-0226 / ADR-0229 (ut-docs#7349): the hardware signing card, provider
 	// choice and wizard: never in the demo.
-	"POST /api/dev/tse-sim/{action}":     true, // dev build only (tsesim)
-	"GET /ui/settings/fiscal-provider":   true,
-	"POST /api/settings/fiscal-provider": true,
+	"POST /api/dev/tse-sim/{action}":             true, // dev build only (tsesim)
+	"GET /ui/settings/fiscal-provider":           true,
+	"POST /api/settings/fiscal-provider":         true,
+	"POST /api/settings/fiscal-provider/signing": true,
 	// ADR-0226 amendment 2026-12-03 (ut-docs#7296): the cloud signing connect
 	// screen holds an account token: never in the demo.
 	"GET /ui/settings/fiscal-provider/connect":           true,
