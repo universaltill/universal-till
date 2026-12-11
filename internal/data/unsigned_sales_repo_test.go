@@ -291,3 +291,77 @@ func TestListUnsignedSales_ReasonIsTruncatedByRunes(t *testing.T) {
 		t.Fatalf("reason has %d runes, valid=%v", len(got), utf8.ValidString(rows[0].Reason))
 	}
 }
+
+// Second review, finding 1 (HIGH): a sale voided or confirmed signed AFTER it was
+// queued but BEFORE it was batched is never batched, and is un-queued.
+func TestClaimUnsignedBatch_NewBatchSkipsSalesThatStoppedQualifyingBeforeBatching(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	ctx := context.Background()
+	now := time.Date(2026, 6, 20, 12, 0, 0, 0, time.UTC)
+	seedUnsigned(t, dbx, "ok", "R-ok", "2026-06-15T09:00:00Z", 100, "backend", "x")
+	seedUnsigned(t, dbx, "r", "R-r", "2026-06-15T09:01:00Z", 100, "backend", "x")
+	seedUnsigned(t, dbx, "v", "R-v", "2026-06-15T09:02:00Z", 100, "backend", "x")
+	if q, _ := dbx.repo.QueueUnsignedSales(ctx, now); q != 3 {
+		t.Fatalf("queued %d, want 3", q)
+	}
+	_ = dbx.repo.InsertAudit(ctx, nil, "", "sale", "r", "fiscal_signing_reconciled", map[string]any{}, "2026-06-15T10:00:00Z", "")
+	if _, err := dbx.d.DB.ExecContext(ctx, `UPDATE sales SET status = 'voided' WHERE id = 'v'`); err != nil {
+		t.Fatal(err)
+	}
+	b, err := dbx.repo.ClaimUnsignedBatch(ctx, now, 10, 8)
+	if err != nil || b == nil || len(b.Sales) != 1 || b.Sales[0].SaleID != "ok" {
+		t.Fatalf("new batch must carry only [ok], got %+v err %v", b, err)
+	}
+	if st, _ := dbx.repo.UnsignedSendStats(ctx, 8); st.Pending != 1 {
+		t.Fatalf("the two that stopped qualifying must be un-queued, pending = %d", st.Pending)
+	}
+}
+
+// Second review, finding 2: a member confirmed signed after it was batched drops
+// out of the payload and the rest get a NEW key; an unchanged set keeps its key.
+func TestClaimUnsignedBatch_ReconciledMemberLeavesTheRetryAndTheKeyChanges(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	ctx := context.Background()
+	now := time.Date(2026, 6, 20, 12, 0, 0, 0, time.UTC)
+	seedUnsigned(t, dbx, "a", "R-a", "2026-06-15T09:00:00Z", 100, "backend", "x")
+	seedUnsigned(t, dbx, "b", "R-b", "2026-06-15T09:01:00Z", 100, "backend", "x")
+	_, _ = dbx.repo.QueueUnsignedSales(ctx, now)
+	b1, _ := dbx.repo.ClaimUnsignedBatch(ctx, now, 10, 8)
+	_ = dbx.repo.MarkUnsignedBatchFailed(ctx, b1.ID, "timeout", now)
+	// Unchanged set on retry: same key.
+	same, _ := dbx.repo.ClaimUnsignedBatch(ctx, now.Add(time.Minute), 10, 8)
+	if same == nil || same.ID != b1.ID || len(same.Sales) != 2 {
+		t.Fatalf("unchanged set must keep its key: %+v", same)
+	}
+	_ = dbx.repo.MarkUnsignedBatchFailed(ctx, same.ID, "timeout", now)
+	_ = dbx.repo.InsertAudit(ctx, nil, "", "sale", "a", "fiscal_signing_reconciled", map[string]any{}, "2026-06-15T10:00:00Z", "")
+	b2, _ := dbx.repo.ClaimUnsignedBatch(ctx, now.Add(time.Hour), 10, 8)
+	if b2 == nil || len(b2.Sales) != 1 || b2.Sales[0].SaleID != "b" || b2.ID == b1.ID {
+		t.Fatalf("after a member was confirmed signed: want [b] under a NEW key, got %+v", b2)
+	}
+	// If the last member is confirmed signed too, nothing is left to send.
+	_ = dbx.repo.MarkUnsignedBatchFailed(ctx, b2.ID, "timeout", now)
+	_ = dbx.repo.InsertAudit(ctx, nil, "", "sale", "b", "fiscal_signing_reconciled", map[string]any{}, "2026-06-15T10:00:00Z", "")
+	if b3, _ := dbx.repo.ClaimUnsignedBatch(ctx, now.Add(2*time.Hour), 10, 8); b3 != nil {
+		t.Fatalf("an all-signed batch must vanish, got %+v", b3)
+	}
+}
+
+// Local-day filter: a sale at 22:30Z is on the next local day in Berlin.
+func TestListUnsignedSales_FiltersByTheShopsLocalDay(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	ctx := context.Background()
+	seedUnsigned(t, dbx, "late", "R-late", "2026-06-15T22:30:00Z", 100, "backend", "x")
+	if _, err := dbx.d.DB.ExecContext(ctx, `UPDATE sales SET local_date = '2026-06-16' WHERE id = 'late'`); err != nil { // Europe/Berlin, CEST
+		t.Fatal(err)
+	}
+	if got, _ := dbx.repo.ListUnsignedSales(ctx, UnsignedSalesFilter{From: "2026-06-16", To: "2026-06-16"}); len(got) != 1 {
+		t.Fatalf("local day 2026-06-16 must find it, got %d", len(got))
+	}
+	if got, _ := dbx.repo.ListUnsignedSales(ctx, UnsignedSalesFilter{From: "2026-06-15", To: "2026-06-15"}); len(got) != 0 {
+		t.Fatalf("UTC day 2026-06-15 must not find it, got %d", len(got))
+	}
+	if n, _ := dbx.repo.CountUnsignedSales(ctx, "2026-06-16", "2026-06-16"); n != 1 {
+		t.Fatalf("count = %d", n)
+	}
+}

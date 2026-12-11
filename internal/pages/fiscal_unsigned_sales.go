@@ -246,6 +246,11 @@ func registerFiscalUnsignedSales(mux *http.ServeMux, d *common.Deps) {
 	})
 
 	mux.HandleFunc("GET /api/fiscal/unsigned-sales/export", func(w http.ResponseWriter, r *http.Request) {
+		// The download changes state (exported_at), so a cross-site request is refused.
+		if !sameOriginRequest(r) {
+			common.LocalizedError(w, r, http.StatusForbidden, "settings.fiscal_unsigned.error.cross_origin")
+			return
+		}
 		if !canPerform(d, r, "settings") {
 			common.LocalizedError(w, r, http.StatusForbidden, "common.error.manager_or_admin_required")
 			return
@@ -422,6 +427,7 @@ func streamUnsignedExport(ctx context.Context, repo *data.POSRepo, w http.Respon
 	flusher, _ := w.(http.Flusher)
 	count := 0
 	var afterAt, afterID string
+	wroteAny := false
 	var cw *csv.Writer
 	if format == "csv" {
 		var err error
@@ -442,15 +448,6 @@ func streamUnsignedExport(ctx context.Context, repo *data.POSRepo, w http.Respon
 		}
 		if len(rows) == 0 {
 			break
-		}
-		// exported_at is stamped BEFORE the page is written: it means "first
-		// included in a download", so a sale never leaves unmarked.
-		ids := make([]string, 0, len(rows))
-		for _, row := range rows {
-			ids = append(ids, row.SaleID)
-		}
-		if err := repo.MarkUnsignedSalesExported(ctx, ids, now); err != nil {
-			return count, err
 		}
 		if cw != nil {
 			if err := unsignedsales.WriteCSVRows(cw, rows); err != nil {
@@ -473,12 +470,22 @@ func streamUnsignedExport(ctx context.Context, repo *data.POSRepo, w http.Respon
 		}
 		last := rows[len(rows)-1]
 		afterAt, afterID = last.SoldAt, last.SaleID
+		wroteAny = true
 		if len(rows) < unsignedExportPageSize {
 			break
 		}
 	}
 	if cw == nil {
-		_, _ = w.Write([]byte("]}"))
+		if _, err := w.Write([]byte("]}")); err != nil {
+			return count, err
+		}
+	}
+	// exported_at is stamped only now, after the whole stream was written
+	// without error: it means "first included in a download that completed".
+	if wroteAny {
+		if err := repo.MarkUnsignedSalesExportedUpTo(ctx, from, to, afterAt, afterID, now); err != nil {
+			return count, err
+		}
 	}
 	return count, nil
 }
@@ -491,11 +498,15 @@ func unsignedAudit(ctx context.Context, d *common.Deps, r *http.Request, action 
 }
 
 // issueUnsignedConfirmToken makes a one-use, 10-minute token bound to host.
+var unsignedConfirmMu sync.Mutex
+
 func issueUnsignedConfirmToken(ctx context.Context, d *common.Deps, host string) (string, error) {
 	var raw [16]byte
 	if _, err := rand.Read(raw[:]); err != nil {
 		return "", err
 	}
+	unsignedConfirmMu.Lock()
+	defer unsignedConfirmMu.Unlock()
 	tok := hex.EncodeToString(raw[:])
 	exp := strconv.FormatInt(time.Now().Add(unsignedConfirmTTL).Unix(), 10)
 	return tok, sdSet(ctx, d, map[string]string{keyUnsignedSendConfirmToken: tok + "|" + host + "|" + exp})
@@ -504,6 +515,10 @@ func issueUnsignedConfirmToken(ctx context.Context, d *common.Deps, host string)
 // consumeUnsignedConfirmToken accepts the token only for the exact host it was
 // issued for, only once and only before it expires.
 func consumeUnsignedConfirmToken(ctx context.Context, d *common.Deps, token, host string) bool {
+	// Check and burn under one lock: this process is the only writer of the key,
+	// so two posts with the same token cannot both pass.
+	unsignedConfirmMu.Lock()
+	defer unsignedConfirmMu.Unlock()
 	stored := sdGet(ctx, d, keyUnsignedSendConfirmToken)
 	parts := strings.Split(stored, "|")
 	if token == "" || len(parts) != 3 {

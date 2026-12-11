@@ -155,28 +155,6 @@ WHERE a.entity_type = 'sale' AND a.action = 'unsigned_fiscal_signing' AND s.stat
 	return n, nil
 }
 
-// MarkUnsignedSalesExported stamps exported_at on the given sales (first export
-// wins; a later export does not move it).
-func (r *POSRepo) MarkUnsignedSalesExported(ctx context.Context, saleIDs []string, at time.Time) error {
-	if len(saleIDs) == 0 {
-		return nil
-	}
-	ts := at.UTC().Format(time.RFC3339)
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("mark unsigned exported: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	for _, id := range saleIDs {
-		if _, err := tx.ExecContext(ctx, `
-INSERT INTO unsigned_sales_dispatch (sale_id, exported_at) VALUES (?, ?)
-ON CONFLICT(sale_id) DO UPDATE SET exported_at = COALESCE(unsigned_sales_dispatch.exported_at, excluded.exported_at)`, id, ts); err != nil {
-			return fmt.Errorf("mark unsigned exported: %w", err)
-		}
-	}
-	return tx.Commit()
-}
-
 // --- outage log -------------------------------------------------------------
 
 // SigningOutage is one stretch where signing was skipped (breaker open, or the
@@ -293,17 +271,25 @@ type UnsignedBatch struct {
 }
 
 // ClaimUnsignedBatch returns the next due batch: a batch that already has an id
-// (a retry carries exactly the set it was created with) or, if none is due, a
-// new batch of up to size queued sales. Rows at or past maxAttempts are not
-// retried. Returns nil when nothing is due.
+// (a retry) or, if none is due, a new batch of up to size queued sales. Rows at
+// or past maxAttempts are not retried. Returns nil when nothing is due.
 //
-// A batch's sale ids are bound when the batch is created (batch_id on each
-// row) and read back by batch_id ALONE: no status or resolved filter. A sale
-// voided or reconciled after it was batched stays in its batch's payload (it
-// was unsigned when batched), so the same idempotency key always carries the
-// same set. A batch whose sales no longer exist at all is closed (its rows are
-// deleted) and the next batch is tried, so one dead batch can never block the
-// queue.
+// Rules (reviews 2026-12-11):
+//   - A NEW batch only takes sales that still qualify (completed, not resolved,
+//     not confirmed signed afterwards); queued rows that no longer qualify are
+//     un-queued first. The ids are bound at creation (batch_id on each row).
+//   - A batch is read back by batch_id, so a sale VOIDED after it was batched
+//     stays in its payload (it really was unsigned when sold) and the same
+//     idempotency key carries the same set.
+//   - A member confirmed signed afterwards (reconcile, ADR-0077 D3) is dropped
+//     from the payload; if that changes the set, the remaining sales get a NEW
+//     batch id (the old key never had a 2xx), an unchanged set keeps its key.
+//     A receiver must still treat the same key as idempotent: a timeout may
+//     mean the batch was delivered.
+//   - A batch with no sales left at all is closed and the next one is tried.
+//   - claimOnce does not move next_attempt_at forward; that is safe because
+//     Sender.mu allows one run at a time. A second concurrent caller would
+//     need that column pushed forward here.
 func (r *POSRepo) ClaimUnsignedBatch(ctx context.Context, now time.Time, size, maxAttempts int) (*UnsignedBatch, error) {
 	for i := 0; i < 50; i++ {
 		b, retry, err := r.claimOnce(ctx, now, size, maxAttempts)
@@ -335,12 +321,20 @@ ORDER BY queued_at ASC, sale_id ASC LIMIT 1`, maxAttempts, nowTS).Scan(&batchID)
 		return nil, false, fmt.Errorf("claim unsigned batch: %w", err)
 	}
 	if !batchID.Valid {
+		// Un-queue rows that no longer qualify (voided, resolved, confirmed signed).
+		if _, err := tx.ExecContext(ctx, `
+UPDATE unsigned_sales_dispatch SET queued_at = NULL
+WHERE queued_at IS NOT NULL AND sent_at IS NULL AND batch_id IS NULL
+  AND NOT `+unsignedQualifies("unsigned_sales_dispatch.sale_id")); err != nil {
+			return nil, false, fmt.Errorf("claim unsigned batch: %w", err)
+		}
 		id := uuid.NewString()
 		res, err := tx.ExecContext(ctx, `
 UPDATE unsigned_sales_dispatch SET batch_id = ?
-WHERE sale_id IN (SELECT sale_id FROM unsigned_sales_dispatch
-                  WHERE queued_at IS NOT NULL AND sent_at IS NULL AND batch_id IS NULL
-                  ORDER BY queued_at ASC, sale_id ASC LIMIT ?)`, id, size)
+WHERE sale_id IN (SELECT d.sale_id FROM unsigned_sales_dispatch d
+                  WHERE d.queued_at IS NOT NULL AND d.sent_at IS NULL AND d.batch_id IS NULL
+                    AND `+unsignedQualifies("d.sale_id")+`
+                  ORDER BY d.queued_at ASC, d.sale_id ASC LIMIT ?)`, id, size)
 		if err != nil {
 			return nil, false, fmt.Errorf("claim unsigned batch: %w", err)
 		}
@@ -361,6 +355,37 @@ GROUP BY s.id ORDER BY s.created_at ASC, s.id ASC`, batchID.String)
 	sales, err := scanUnsignedRows(rows)
 	if err != nil {
 		return nil, false, err
+	}
+	// Members confirmed signed afterwards leave the payload.
+	signed, err := queryStrings(ctx, tx, `
+SELECT d.sale_id FROM unsigned_sales_dispatch d
+WHERE d.batch_id = ? AND d.sent_at IS NULL
+  AND EXISTS (SELECT 1 FROM audit_log r WHERE r.entity_type = 'sale' AND r.entity_id = d.sale_id AND r.action IN ('fiscal_signing_resolved', 'fiscal_signing_reconciled'))`, batchID.String)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(signed) > 0 {
+		drop := map[string]bool{}
+		for _, id := range signed {
+			drop[id] = true
+			if _, err := tx.ExecContext(ctx, `UPDATE unsigned_sales_dispatch SET batch_id = NULL, queued_at = NULL WHERE sale_id = ?`, id); err != nil {
+				return nil, false, fmt.Errorf("drop signed member: %w", err)
+			}
+		}
+		kept := sales[:0]
+		for _, sl := range sales {
+			if !drop[sl.SaleID] {
+				kept = append(kept, sl)
+			}
+		}
+		sales = kept
+		if len(sales) > 0 { // the set changed: a NEW key for what remains
+			newID := uuid.NewString()
+			if _, err := tx.ExecContext(ctx, `UPDATE unsigned_sales_dispatch SET batch_id = ? WHERE batch_id = ? AND sent_at IS NULL`, newID, batchID.String); err != nil {
+				return nil, false, fmt.Errorf("rekey unsigned batch: %w", err)
+			}
+			batchID = sql.NullString{String: newID, Valid: true}
+		}
 	}
 	if len(sales) == 0 {
 		// Nothing of this batch exists any more: close it and move on.
@@ -459,6 +484,56 @@ SET next_attempt_at = NULL, attempts = CASE WHEN attempts >= ? THEN 0 ELSE attem
 WHERE sent_at IS NULL AND queued_at IS NOT NULL`, maxAttempts)
 	if err != nil {
 		return fmt.Errorf("reset unsigned retry: %w", err)
+	}
+	return nil
+}
+
+// unsignedQualifies is the SQL condition "this sale is still an unsigned sale":
+// completed, and neither resolved nor confirmed signed afterwards.
+func unsignedQualifies(saleIDExpr string) string {
+	return `(EXISTS (SELECT 1 FROM sales qs WHERE qs.id = ` + saleIDExpr + ` AND qs.status = 'completed')
+  AND NOT EXISTS (SELECT 1 FROM audit_log qr WHERE qr.entity_type = 'sale' AND qr.entity_id = ` + saleIDExpr + ` AND qr.action IN ('fiscal_signing_resolved', 'fiscal_signing_reconciled')))`
+}
+
+func queryStrings(ctx context.Context, tx *sql.Tx, q string, args ...any) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+// MarkUnsignedSalesExportedUpTo stamps exported_at on every still-unsigned sale
+// in the local-day range up to and including the cursor (the last row an export
+// wrote). Called only after an export stream completed (first stamp wins).
+func (r *POSRepo) MarkUnsignedSalesExportedUpTo(ctx context.Context, from, to, upToSoldAt, upToSaleID string, at time.Time) error {
+	q := `
+INSERT INTO unsigned_sales_dispatch (sale_id, exported_at)
+SELECT s.id, ? FROM audit_log a JOIN sales s ON s.id = a.entity_id
+WHERE a.entity_type = 'sale' AND a.action = 'unsigned_fiscal_signing' AND s.status = 'completed'
+  AND NOT EXISTS (SELECT 1 FROM audit_log r WHERE r.entity_type = 'sale' AND r.entity_id = s.id AND r.action IN ('fiscal_signing_resolved', 'fiscal_signing_reconciled'))
+  AND (s.created_at < ? OR (s.created_at = ? AND s.id <= ?))`
+	args := []any{at.UTC().Format(time.RFC3339), upToSoldAt, upToSoldAt, upToSaleID}
+	if from != "" {
+		q += " AND s.local_date >= ?"
+		args = append(args, from)
+	}
+	if to != "" {
+		q += " AND s.local_date <= ?"
+		args = append(args, to)
+	}
+	q += " GROUP BY s.id ON CONFLICT(sale_id) DO UPDATE SET exported_at = COALESCE(unsigned_sales_dispatch.exported_at, excluded.exported_at)"
+	if _, err := r.db.ExecContext(ctx, q, args...); err != nil {
+		return fmt.Errorf("mark unsigned exported: %w", err)
 	}
 	return nil
 }

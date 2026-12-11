@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -583,4 +584,53 @@ func (s *usTestSink) Send(ctx context.Context, b unsignedsales.Batch) error {
 	}
 	s.Batches = append(s.Batches, b)
 	return nil
+}
+
+// Second review, finding 3: the 10-minute token expiry is enforced.
+func TestUnsignedSend_AnExpiredConfirmTokenIsRefused(t *testing.T) {
+	e := newUSEnv(t, true)
+	ctx := context.Background()
+	f := url.Values{"mode": {"auto"}, "destination": {"https://intake.example.com/in"}}
+	tok := usTokenRe.FindStringSubmatch(e.postSettings(t, usManager, f, nil).Body.String())[1]
+	// Age the stored token past its expiry.
+	past := strconv.FormatInt(time.Now().Add(-time.Minute).Unix(), 10)
+	if err := e.dp.Settings.Set(ctx, keyUnsignedSendConfirmToken, tok+"|intake.example.com|"+past); err != nil { // settings-write:allow test
+		t.Fatal(err)
+	}
+	f.Set("confirm_token", tok)
+	rec := e.postSettings(t, usManager, f, nil)
+	if rec.Code != 200 || usTokenRe.FindStringSubmatch(rec.Body.String()) == nil {
+		t.Fatalf("an expired token must only show the confirm step again, got %d", rec.Code)
+	}
+	if v, _, _ := e.dp.Settings.Get(ctx, keyUnsignedSendMode); v != "" {
+		t.Fatalf("sending was enabled with an expired token: %q", v)
+	}
+}
+
+// Second review, finding 5: the download changes state, so it is same-origin only
+// and a refused one stamps and audits nothing.
+func TestUnsignedSalesExport_CrossSiteIsRefusedAndStampsNothing(t *testing.T) {
+	e := newUSEnv(t, false)
+	e.seedUS(t, "s1", "R-1", "2026-06-15T09:00:00Z", 100, "x")
+	req := httptest.NewRequest("GET", "/api/fiscal/unsigned-sales/export?format=csv", nil)
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	rec := httptest.NewRecorder()
+	e.mux.ServeHTTP(rec, auth.WithUser(req, usManager))
+	if rec.Code != http.StatusForbidden || strings.Contains(rec.Body.String(), "R-1") {
+		t.Fatalf("cross-site export = %d", rec.Code)
+	}
+	rows, _ := data.NewPOSRepo(e.dp.Db).ListUnsignedSales(context.Background(), data.UnsignedSalesFilter{})
+	var audits int
+	_ = e.dp.Db.QueryRow(`SELECT COUNT(*) FROM audit_log WHERE action='unsigned_sales_export'`).Scan(&audits)
+	if rows[0].ExportedAt != "" || audits != 0 {
+		t.Fatalf("a refused download stamped %q / audited %d", rows[0].ExportedAt, audits)
+	}
+	// The same download from the page's own origin works and stamps afterwards.
+	if rec := e.as(t, usManager, "GET", "/api/fiscal/unsigned-sales/export?format=csv", nil); rec.Code != 200 {
+		t.Fatalf("same-origin export = %d", rec.Code)
+	}
+	rows, _ = data.NewPOSRepo(e.dp.Db).ListUnsignedSales(context.Background(), data.UnsignedSalesFilter{})
+	if rows[0].ExportedAt == "" {
+		t.Fatal("a completed download must stamp exported_at")
+	}
 }

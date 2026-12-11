@@ -151,3 +151,15 @@ What changed, per finding:
 14. At boot an outage left open is closed unless the owner's switch is off.
 15. Voided sales stay excluded from the list; a voided sale already in a batch
     stays in that batch (see 1). Both are in the help topic.
+
+## Second independent review (CHANGES REQUESTED) and fixes
+
+| # | Sev | Finding | Fix |
+|---|-----|---------|-----|
+| 1 | HIGH | New batch built from dispatch rows only: a sale voided or confirmed signed after queueing but before batching was sent as unsigned. | The new-batch UPDATE joins `sales` and repeats the conditions (completed, no `fiscal_signing_resolved`/`fiscal_signing_reconciled`); queued unbatched rows that no longer qualify are un-queued first. Ids stay bound at creation. Test `TestClaimUnsignedBatch_NewBatchSkipsSalesThatStoppedQualifyingBeforeBatching`; revert-check (qualify filter and un-queue removed) fails it. |
+| 2 | MED | A sale reconciled after batching was resent on every retry. | At read-back, reconciled members leave the payload; if the set changed the rest get a NEW batch id (new idempotency key), an unchanged set keeps its key. A voided member stays (it was unsigned when sold). Test `..._ReconciledMemberLeavesTheRetryAndTheKeyChanges`. Receiver contract: a timeout may mean the batch was delivered, so a receiver must treat the same key as idempotent (also in the help topic). |
+| 3 | LOW | Token expiry untested. | `TestUnsignedSend_AnExpiredConfirmTokenIsRefused`; the mutation that skips the expiry check now fails it. |
+| 4 | LOW | Token check-and-burn not atomic. | Check and burn run under one mutex (this process is the only writer of the key); issue takes the same lock. |
+| 5 | LOW | Export GET stamped `exported_at` before writing and had no same-origin check. | The download is refused cross-site (403, no stamp, no audit); `exported_at` is stamped only after the stream completed without error (`MarkUnsignedSalesExportedUpTo`). Test `TestUnsignedSalesExport_CrossSiteIsRefusedAndStampsNothing`. Help topic reworded. |
+| 6 | INFO | `claimOnce` does not push `next_attempt_at`. | Invariant documented on `ClaimUnsignedBatch`: safe because `Sender.mu` serialises runs. |
+| - | - | Local-day filter untested. | `TestListUnsignedSales_FiltersByTheShopsLocalDay` (22:30Z sale, local day 2026-06-16). |
