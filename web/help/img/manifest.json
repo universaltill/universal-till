@@ -135,7 +135,7 @@
       "tr": "413942b454fb145eddf1ee3e7aae04e6b2a99da91995a275dd8e7ea6821d461d"
     },
     "menu": {
-      "en": "ce6114ac3696de63ae9f294849333a30b78775e781a6f2c174bc289ed69f7936",
+      "en": "e75918282c3c605b8d303d0a4669500d3f8065d17b61a833ca9bf43760ee6d0f",
       "fa": "91f8943d7122c4a3d933474e1f812222e42166e2e260d5b43b5d6e5a2ec2275f",
       "ar": "1ab5ce5eccc8fbe95b2dc2b5dc5009fd23185ec8a5a8550256aa0f0e8e261b47",
       "tr": "9a722300e0306185dd96169c801d5d674e2fe5941139781f1467b136574e38e5"
@@ -229,6 +229,12 @@
       "fa": "b933c5437d9006f2e1f68d99bca370fc1ba83d8b8d8404183c5ef5a6fe4bcf82",
       "ar": "b933c5437d9006f2e1f68d99bca370fc1ba83d8b8d8404183c5ef5a6fe4bcf82",
       "tr": "b933c5437d9006f2e1f68d99bca370fc1ba83d8b8d8404183c5ef5a6fe4bcf82"
+    },
+    "start-your-cloud": {
+      "en": "db5d2e01aa7bbb41deadc8dcb75c49d031c7b552868a8f761ecefd65165c7eb5",
+      "fa": "db5d2e01aa7bbb41deadc8dcb75c49d031c7b552868a8f761ecefd65165c7eb5",
+      "ar": "db5d2e01aa7bbb41deadc8dcb75c49d031c7b552868a8f761ecefd65165c7eb5",
+      "tr": "db5d2e01aa7bbb41deadc8dcb75c49d031c7b552868a8f761ecefd65165c7eb5"
     },
     "tables": {
       "en": "53da986267f1973005780c4b5417c657cba1ea4ed0d2513a5c784dc3d7c96ae9",
@@ -399,7 +405,7 @@
       "sha256": "48e3d1ff2646aa838eb466755b5bd965b6952c0f0a5fc98baaf892a080b77e4e"
     },
     "internal/pages/cloud_connect.go": {
-      "sha256": "35a21ba749fa38732de53a8e608b8f700e8c834957dbcaecb5806ccda48822e0"
+      "sha256": "d2d3724c70cce0520ddc41ee7431a05f9307ac6f23bc335f822a76db4cb96ab2"
     },
     "internal/pages/cloud_import_customers.go": {
       "sha256": "e6e73a234e74a2b28f59965a3e4f6a5aaeed6f2c7f5e06d323ae03357432f505"
@@ -693,7 +699,7 @@
       "sha256": "54001aaaaec9c5e275a6d15c4a57b782f7f82a2fc916a7f87b476aecc2c4493f"
     },
     "internal/pages/menu_page.go": {
-      "sha256": "47778670d12cf6cb205f4db00b634445334388245179316838c37f9b45b51cbd"
+      "sha256": "51fdae3da432d026a8d94f7b8e6819d16515c166288a13c5d268b7f0e3c855d8"
     },
     "internal/pages/move_approval.go": {
       "sha256": "90bb7658b78c71dd3e5e089700b7cae31ae9d417e9930b3b9be5eb633b8673e5"
@@ -1053,7 +1059,7 @@
       "sha256": "7e1408016415485e7eec35810d9144eb10bc988ea0094000f8dfbb1ca5a0d002"
     },
     "web/public/app.css": {
-      "sha256": "acd10bce07761547cf6b247fa9812890fbec05ca6a68179fd3b1f24e91fe3442"
+      "sha256": "27bc1625c1fc15c83f8893bc08727c25fabbde63a150ac77e5b7d2dd5ea89fd6"
     },
     "web/public/app.js": {
       "sha256": "c615d1c5f60abf841a5b1e760a710906fcc784046bc9b05f73f7789b8e01e019"
