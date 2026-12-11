@@ -7,6 +7,17 @@ Release notes for the till. Versions come from the release tag
 
 ### Added
 
+- **Unsigned sales list and export (owner decision 2026-12-11).** Managers get
+  **Menu > Administration > Unsigned sales**: every sale completed while the
+  signer was unreachable or signing was switched off, with a date filter, a CSV
+  and a JSON download (`unsigned_sales.v1`), an outage log (start, end, count)
+  and an audit row for each download. Nothing is signed later and no stored
+  sale changes. An optional send of the same list is behind
+  `UNSIGNED_SALES_SEND_ENABLED` (off by default; settings
+  `fiscal.unsigned_send.mode` off/manual/auto and
+  `fiscal.unsigned_send.destination`, empty by default, so nothing is sent).
+  The recipient and format are not agreed yet: do not turn it on in a shop
+  until they are confirmed in writing.
 - **The main till re-checks PIN uniqueness from a sealed PIN (ut-docs#7417).**
   New shop-wide switch `users.apply_pin_recheck` (off by default, changed on
   the main till only, no Settings screen yet). On, an additional till with a

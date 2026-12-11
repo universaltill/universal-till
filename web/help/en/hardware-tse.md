@@ -5,8 +5,8 @@ section: Setting up your shop
 order: 114
 public: false
 summary: "Choose the hardware signing card as this shop's provider, set the card up once with its PIN and PUK codes, see its state, and export its log every day. Test mode only for now."
-routes: [/ui/settings/fiscal-provider, /ui/fiscal/device, /ui/fiscal/device/setup, /ui/fiscal/device/unblock, /ui/fiscal/device/export]
-keywords: [tse, signing card, pin, puk, export, germany, fiscal, hardware, provider]
+routes: [/ui/settings/fiscal-provider, /ui/fiscal/device, /ui/fiscal/device/setup, /ui/fiscal/device/unblock, /ui/fiscal/device/export, /ui/fiscal/unsigned-sales]
+keywords: [unsigned sales, outage, tse, signing card, pin, puk, export, germany, fiscal, hardware, provider]
 ---
 # Hardware signing card (TSE), set-up and daily use
 
@@ -34,6 +34,14 @@ If set-up is interrupted, open the set-up page again and type the codes from you
 The **Signing card** page shows one state: ready, no card found, card removed, PIN locked, card full and so on, with the one thing to do about it. While the card is not ready, sales are blocked in a shop that is the system of record, and the owner override described under the fiscal device topics applies. **Export** saves a copy of everything the card has signed to a folder on the till and checks it. Do this every day and keep a second copy on another drive. Sales pause for a few minutes while an export runs.
 
 If a PIN is locked, **Unblock a PIN** takes the PUK from your sheet and a new PIN. After two wrong PINs the till asks you to confirm before a third try, because too many wrong tries lock the PIN.
+
+## Unsigned sales: list and export
+
+A sale that completes while the signer cannot be reached, or while signing is switched off, is recorded as **unsigned** and its receipt says so. Nothing is signed later and nothing about the stored sale is ever changed. **Menu > Administration > Unsigned sales** (managers only) lists those sales with the date and time (in the shop's local time), receipt number, total and currency, the reason the till recorded, the outage it belongs to, and whether the sale was already exported or sent. Filter by the shop's local day, then download the list as **CSV** (opens in a spreadsheet; text cells are protected against formulas) or **JSON** (snake_case names, ISO-8601 times, amounts in minor units such as cents plus the currency). The files hold no customer details and no card data. In the files, `sold_at` is the sale time in UTC and `exported_at` is when the sale was first included in a download (it is stamped only after the whole download was written without an error, so a download that broke off marks nothing). A sale that was voided afterwards is not listed. A sale that a later check confirmed signed is not listed either; a note under the list says how many there are. Each download is written to the audit log with who, the date range and the number of rows. Below the list, the outage log shows when each outage started and ended and how many sales were unsigned in it.
+
+### Sending the list (off by default)
+
+Sending is a separate feature switch, off in every release until the owner turns it on. **Nobody has told us yet who should receive this list or in which format**, so the till has no built-in recipient: with no destination set it sends nothing and says "No destination set yet". The saved address is never shown again, only its host. Leave the field empty to keep it, or use **Clear destination** to remove it. A sale already put into a batch stays in that batch if it is voided later, so a retry carries the same list under the same idempotency key. If a sale in a waiting batch is confirmed signed afterwards, it is dropped and the rest are sent under a new key. A receiver must treat the same key as idempotent: a timeout can mean the batch arrived. Do not enable it in a shop until the recipient and format are confirmed to you in writing. When it is on, you choose **Off**, **Manual** (a **Send now** button) or **Auto** (the till tries again by itself, with growing pauses, while it is offline). The destination must be an https address on the public internet; the till shows the host and asks you to confirm before the first time you enable it. A batch counts as sent only when the destination answers with a success code. Sales never wait for it.
 
 ## Good to know
 

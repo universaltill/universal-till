@@ -67,7 +67,7 @@ var adminGroupOrder = []struct {
 	headingKey string
 	keys       []string
 }{
-	{"admin.group.fiscal", []string{"/fiscal-register", "/ui/settings/fiscal-provider", "/fiscal-device"}},
+	{"admin.group.fiscal", []string{"/fiscal-register", "/ui/settings/fiscal-provider", "/ui/fiscal/unsigned-sales", "/fiscal-device"}},
 	{"admin.group.locations", []string{"/locations", "/registers"}},
 	{"admin.group.localization", []string{"/translations", "/country-settings"}},
 }

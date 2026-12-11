@@ -503,6 +503,8 @@ var nonAdminTables = map[string]string{
 	"fiscal_order_starts":                  "in-flight German TSE order-capture (Bestellung-V1) state from fiscal.order.start (ADR-0138 D3), keyed 1:1 on the order's own id — per-order, per-till, same reasoning as fiscal_sign_starts above; an order captured on one till and tendered on another simply omits order_id (the honest degraded case)",
 	"fiscal_tse_signatures":                "completed TSE signatures, keyed 1:1 on sale_id — per-sale, per-till",
 	"fiscal_tse_reconciled_signatures":     "TSE signatures a fiscal.sign.reconcile.ask sweep confirmed after the fact for a sale that completed unsigned (ADR-0077 D3), keyed 1:1 on sale_id — per-sale, per-till, same reasoning as fiscal_tse_signatures above; kept as its own table so no receipt render path ever reads it (D4)",
+	"fiscal_signing_outages":               "when this till's signing was skipped (breaker open or owner switch off) and how many sales were unsigned in it (owner decision 2026-12-11, migration 148) — per-till bookkeeping, never synced",
+	"unsigned_sales_dispatch":              "which unsigned sales this till exported or sent, and the send retry state (owner decision 2026-12-11, migration 148) — per-sale, per-till, never synced",
 	"fiscal_device_receipts":               "what Turkey's ÖKC device printed for a sale, keyed 1:1 on sale_id — per-sale, per-till, same shape as fiscal_tse_signatures above",
 	"fiscal_receipt_evidence":              "the QR payload + lines a fiscal.sign.ask signer returned for a sale (ut-docs#2880), keyed 1:1 on sale_id — per-sale, per-till, same reasoning as fiscal_tse_signatures above",
 	"shifts":                               "cashier shift open/close, register-scoped — per-till operational history, same reasoning as sales",
@@ -876,6 +878,9 @@ var PerTillSettingPrefixes = []string{
 	// ADR-0234 section 11 (ut-docs#7374): whether THIS till follows the
 	// cloud's main-till designation (default off; the owner switches it).
 	"tills.main_handover_enabled",
+	// Owner decision 2026-12-11: the unsigned-sales send mode, destination and
+	// the host the manager confirmed belong to THIS till (its own outbox).
+	"fiscal.unsigned_send.",
 	"sync.", "printer.", "display.", "reports.eod_", FiscalPendingSignRetriesSettingsKey, AutoUpdateLastAttemptSettingsKey,
 	// ut-docs#2738: this replica's follow bookkeeping (full keys, like the
 	// one above). sync.main_version, the main till's pinged version, is

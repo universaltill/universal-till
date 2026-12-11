@@ -627,7 +627,13 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/fiscal/device/export":                     true,
 	"GET /api/fiscal/device/export/{name}":               true,
 	"POST /api/fiscal/signing-override":                  true,
-	"POST /api/settings/retry-tse-provisioning":          true,
+	// Owner decision 2026-12-11: the unsigned-sales list, its export and the send
+	// settings are real-shop fiscal records and a destination: never in the demo.
+	"GET /ui/fiscal/unsigned-sales":                 true,
+	"GET /api/fiscal/unsigned-sales/export":         true,
+	"POST /api/fiscal/unsigned-sales/send-settings": true,
+	"POST /api/fiscal/unsigned-sales/send-now":      true,
+	"POST /api/settings/retry-tse-provisioning":     true,
 	// Bluetooth device pairing.
 	"GET /api/bluetooth-devices":         true,
 	"GET /bluetooth-devices":             true,

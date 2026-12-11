@@ -1,0 +1,130 @@
+{{ define "content" }}
+<div class="fiscal-unsigned">
+<div class="page-head">
+  <h1>{{ T "settings.fiscal_unsigned.title" }} {{ helpLink "hardware-tse" }}</h1>
+</div>
+<p class="muted">{{ T "settings.fiscal_unsigned.intro" }}</p>
+{{ if .msgKey }}<p class="login-ok" role="status">{{ T .msgKey }}</p>{{ end }}
+
+<div class="card">
+  <h3>{{ T "settings.fiscal_unsigned.list_title" }}
+    <span class="chip tone-info">{{ TM "settings.fiscal_unsigned.count_chip" "count" .total }}</span></h3>
+  <form method="get" action="/ui/fiscal/unsigned-sales" class="inline-form">
+    <label>{{ T "settings.fiscal_unsigned.from" }} <input type="date" name="from" value="{{ .from }}"></label>
+    <label>{{ T "settings.fiscal_unsigned.to" }} <input type="date" name="to" value="{{ .to }}"></label>
+    <button type="submit" class="btn secondary">{{ T "settings.fiscal_unsigned.filter" }}</button>
+  </form>
+  <p>
+    <a class="btn secondary" href="/api/fiscal/unsigned-sales/export?format=csv&amp;from={{ .from }}&amp;to={{ .to }}" download hx-boost="false">{{ T "settings.fiscal_unsigned.download_csv" }}</a>
+    <a class="btn secondary" href="/api/fiscal/unsigned-sales/export?format=json&amp;from={{ .from }}&amp;to={{ .to }}" download hx-boost="false">{{ T "settings.fiscal_unsigned.download_json" }}</a>
+  </p>
+  {{ if .rows }}
+  <div class="table-scroll" style="overflow-x:auto">
+  <table class="table">
+    <thead><tr>
+      <th>{{ T "settings.fiscal_unsigned.col.when" }}</th>
+      <th>{{ T "settings.fiscal_unsigned.col.receipt" }}</th>
+      <th style="text-align:end">{{ T "settings.fiscal_unsigned.col.total" }}</th>
+      <th>{{ T "settings.fiscal_unsigned.col.reason" }}</th>
+      <th>{{ T "settings.fiscal_unsigned.col.outage" }}</th>
+      <th>{{ T "settings.fiscal_unsigned.col.state" }}</th>
+    </tr></thead>
+    <tbody>
+    {{ range .rows }}
+    <tr>
+      <td>{{ datetime .SoldAt }}</td>
+      <td>{{ .ReceiptNo }}</td>
+      <td style="text-align:end">{{ moneyIn .Total .Currency }}</td>
+      <td>{{ .Reason }}</td>
+      <td>{{ if .OutageAt }}{{ T "settings.fiscal_unsigned.outage_since" }} {{ datetime .OutageAt }}{{ end }}</td>
+      <td>{{ if .SentAt }}<span class="chip tone-ok">{{ T "settings.fiscal_unsigned.state.sent" }}</span>
+          {{ else if .ExportedAt }}<span class="chip tone-info">{{ T "settings.fiscal_unsigned.state.exported" }}</span>
+          {{ else }}<span class="chip">{{ T "settings.fiscal_unsigned.state.new" }}</span>{{ end }}</td>
+    </tr>
+    {{ end }}
+    </tbody>
+  </table>
+  </div>
+  {{ if .next }}<p><a class="btn secondary" href="/ui/fiscal/unsigned-sales?from={{ .from }}&amp;to={{ .to }}&amp;after={{ .next }}">{{ T "settings.fiscal_unsigned.next_page" }}</a></p>{{ end }}
+  {{ else }}<p class="muted">{{ T "settings.fiscal_unsigned.empty" }}</p>{{ end }}
+  {{ if .afterwards }}<p class="muted">{{ TM "settings.fiscal_unsigned.afterwards" "count" .afterwards }}</p>{{ end }}
+</div>
+
+<div class="card">
+  <h3>{{ T "settings.fiscal_unsigned.outages_title" }}</h3>
+  {{ if .outages }}
+  <div class="table-scroll" style="overflow-x:auto">
+  <table class="table">
+    <thead><tr>
+      <th>{{ T "settings.fiscal_unsigned.outage.started" }}</th>
+      <th>{{ T "settings.fiscal_unsigned.outage.ended" }}</th>
+      <th>{{ T "settings.fiscal_unsigned.outage.reason" }}</th>
+      <th style="text-align:end">{{ T "settings.fiscal_unsigned.outage.count" }}</th>
+    </tr></thead>
+    <tbody>
+    {{ range .outages }}
+    <tr>
+      <td>{{ datetime .StartedAt }}</td>
+      <td>{{ if .EndedAt }}{{ datetime .EndedAt }}{{ else }}<span class="chip tone-warn">{{ T "settings.fiscal_unsigned.outage.ongoing" }}</span>{{ end }}</td>
+      <td>{{ if eq .Reason "switch" }}{{ T "settings.fiscal_unsigned.outage.reason_switch" }}{{ else }}{{ T "settings.fiscal_unsigned.outage.reason_breaker" }}{{ end }}</td>
+      <td style="text-align:end">{{ .UnsignedCount }}</td>
+    </tr>
+    {{ end }}
+    </tbody>
+  </table>
+  </div>
+  {{ else }}<p class="muted">{{ T "settings.fiscal_unsigned.outages_empty" }}</p>{{ end }}
+</div>
+
+{{ if .sendOn }}
+<div class="card" id="unsigned-send">
+  <h3>{{ T "settings.fiscal_unsigned.send_title" }}
+    {{ if not .hasDestination }}<span class="chip tone-warn">{{ T "settings.fiscal_unsigned.no_destination_chip" }}</span>
+    {{ else if eq .mode "auto" }}<span class="chip tone-ok">{{ T "settings.fiscal_unsigned.mode_auto" }}</span>
+    {{ else if eq .mode "manual" }}<span class="chip tone-info">{{ T "settings.fiscal_unsigned.mode_manual" }}</span>
+    {{ else }}<span class="chip">{{ T "settings.fiscal_unsigned.mode_off" }}</span>{{ end }}
+  </h3>
+  <p class="muted">{{ T "settings.fiscal_unsigned.send_intro" }}</p>
+  {{ if not .hasDestination }}<p>{{ T "settings.fiscal_unsigned.no_destination" }}</p>
+  {{ else }}<p>{{ T "settings.fiscal_unsigned.destination_host" }} <strong dir="ltr">{{ .destinationHost }}</strong></p>{{ end }}
+  <p class="muted">{{ TM "settings.fiscal_unsigned.stats" "pending" .stats.Pending "given_up" .stats.GivenUp "sent" .stats.Sent }}
+    {{ if .stats.LastErrCode }}<span class="chip tone-warn">{{ T "settings.fiscal_unsigned.last_error" }} {{ .stats.LastErrCode }}</span>{{ end }}</p>
+
+  {{ if .pending }}
+  <div class="card" role="alertdialog" aria-live="polite">
+    <p>{{ T "settings.fiscal_unsigned.confirm_text" }} <strong dir="ltr">{{ index .pending "host" }}</strong></p>
+    <form method="post" action="/api/fiscal/unsigned-sales/send-settings"
+          hx-confirm="{{ T "settings.fiscal_unsigned.confirm_q" }}" data-confirm-ok="{{ T "settings.fiscal_unsigned.confirm_ok" }}">
+      <input type="hidden" name="mode" value="{{ index .pending "mode" }}">
+      <input type="hidden" name="destination" value="{{ index .pending "destination" }}">
+      <input type="hidden" name="confirm_token" value="{{ index .pending "token" }}">
+      <button type="submit" class="btn primary">{{ T "settings.fiscal_unsigned.confirm_ok" }}</button>
+      <a class="btn secondary" href="/ui/fiscal/unsigned-sales">{{ T "settings.fiscal_unsigned.cancel" }}</a>
+    </form>
+  </div>
+  {{ else }}
+  {{ if .formError }}<p class="error" role="alert">{{ T .formError }}</p>{{ end }}
+  <form method="post" action="/api/fiscal/unsigned-sales/send-settings">
+    {{ $m := .mode }}{{ if .formMode }}{{ $m = .formMode }}{{ end }}
+    <label>{{ T "settings.fiscal_unsigned.mode_label" }}
+      <select name="mode">
+        <option value="off"{{ if eq $m "off" }} selected{{ end }}>{{ T "settings.fiscal_unsigned.mode_off" }}</option>
+        <option value="manual"{{ if eq $m "manual" }} selected{{ end }}>{{ T "settings.fiscal_unsigned.mode_manual" }}</option>
+        <option value="auto"{{ if eq $m "auto" }} selected{{ end }}>{{ T "settings.fiscal_unsigned.mode_auto" }}</option>
+      </select></label>
+    <label>{{ T "settings.fiscal_unsigned.destination_label" }}
+      <input type="url" name="destination" dir="ltr" autocomplete="off" placeholder="https://" value="{{ .formDest }}"></label>
+    <p class="muted">{{ T "settings.fiscal_unsigned.destination_hint" }}</p>
+    <button type="submit" class="btn secondary">{{ T "settings.fiscal_unsigned.save" }}</button>
+    {{ if .hasDestination }}<button type="submit" name="clear_destination" value="1" class="btn secondary" formnovalidate>{{ T "settings.fiscal_unsigned.clear_destination" }}</button>{{ end }}
+  </form>
+  {{ if and .hasDestination (ne .mode "off") }}
+  <form method="post" action="/api/fiscal/unsigned-sales/send-now">
+    <button type="submit" class="btn primary">{{ T "settings.fiscal_unsigned.send_now" }}</button>
+  </form>
+  {{ end }}
+  {{ end }}
+</div>
+{{ end }}
+</div>
+{{ end }}
