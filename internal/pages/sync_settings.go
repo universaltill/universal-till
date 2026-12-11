@@ -55,6 +55,12 @@ import (
 //     {via: till-sync, till}, then this till's cached process globals are
 //     re-derived (the same hook a LAN pull or cloud directive uses) and the
 //     admin link is nudged so every other till pulls the change.
+//   - ut-docs#7905 (ADR-0115 §1 amendment 2026-12-11): with
+//     settings.apply_elevation_required on, actor_pin -- the PIN of the
+//     holder (approver, else actor) -- is verified here over pinned TLS
+//     (sync_settings_proof.go; same limiter as users/apply), and the
+//     fiscal-authority checks above pass only when the actor is that proven
+//     operator. Off: actor_pin is ignored.
 //   - The answer is { "data": {"settings": [...]}, "error": null } on
 //     success, { "data": null, "error": {code, message} } with a 4xx on a
 //     refusal.
@@ -74,6 +80,11 @@ type syncSettingsApplyRequest struct {
 	Settings   []syncSettingKV `json:"settings"`
 	ActorID    string          `json:"actor_id"`
 	ApproverID string          `json:"approver_id,omitempty"`
+	// ActorPIN is the PIN of the operator holding "settings" (the approver
+	// when approver_id is set, else the actor): the main till's operator
+	// proof when settings.apply_elevation_required is on (ut-docs#7905).
+	// Never logged, audited or stored; read only with the switch on.
+	ActorPIN string `json:"actor_pin,omitempty"`
 }
 
 // syncSettingsApplyAnswer is the success data.
@@ -154,6 +165,11 @@ func registerSyncSettings(mux *http.ServeMux, d *common.Deps, refresh func(conte
 				// replica, but a paired till's bearer alone must never switch
 				// the operator proof off (or on).
 				fail(http.StatusConflict, "main_till_only", "the operator-proof setting is changed on the main till")
+				return
+			}
+			if storage == common.KeySettingsApplyProofRequired {
+				// ut-docs#7905: same rule for this endpoint's own proof switch.
+				fail(http.StatusConflict, "main_till_only", "the settings operator-proof setting is changed on the main till")
 				return
 			}
 			if storage == common.KeyUserApplyPINRecheck {
@@ -271,6 +287,19 @@ func registerSyncSettings(mux *http.ServeMux, d *common.Deps, refresh func(conte
 			logging.L().Infof("sync settings: change by %s (%s) from %s refused — no %s on the main till", who.ID, who.Role, till.Name, perm)
 			fail(http.StatusForbidden, "forbidden", "actor may not make this change")
 		}
+		// ut-docs#7905: with the switch on, the holder's PIN is verified
+		// here before anything else is decided about the change.
+		proofOn := d.SettingsApplyProofRequired(ctx)
+		if proofOn && !enforceSettingsOperatorProof(w, r, posRepo, till, holder, in) {
+			return
+		}
+		// The PIN is done with: never carry it through the rest of the
+		// handler, whatever the switch (review L1, like sync_users.go).
+		in.ActorPIN = ""
+		// Switch on: the fiscal-authority checks below read the ACTOR's
+		// permission, but only the holder proved a PIN -- so they pass only
+		// when the actor IS the proven operator.
+		actorProven := !proofOn || holder.ID == actor.ID
 		if ok, err := may(holder, "settings"); err != nil {
 			serverError("permission check", err)
 			return
@@ -282,6 +311,10 @@ func registerSyncSettings(mux *http.ServeMux, d *common.Deps, refresh func(conte
 		// user, never the elevation's approver: mirrored with the actor.
 		// The actor must also be active here, whoever approved.
 		if needsFiscalAuthority {
+			if !actorProven {
+				forbidden(actor, "fiscal_tse_override")
+				return
+			}
 			if ok, err := may(actor, "fiscal_tse_override"); err != nil {
 				serverError("permission check", err)
 				return
@@ -298,6 +331,10 @@ func registerSyncSettings(mux *http.ServeMux, d *common.Deps, refresh func(conte
 			// requireFiscalAuthorityForCountryChange's rule, with the actor
 			// decided in THIS till's role table.
 			if signingDeviceConfigured(ctx, d) {
+				if !actorProven {
+					forbidden(actor, "fiscal_tse_override")
+					return
+				}
 				if ok, err := may(actor, "fiscal_tse_override"); err != nil {
 					serverError("permission check", err)
 					return

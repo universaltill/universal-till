@@ -22,6 +22,21 @@ const KeyUserApplyProofRequired = "users.apply_elevation_required"
 // registry.
 const KeyUserApplyPINRecheck = "users.apply_pin_recheck"
 
+// KeySettingsApplyProofRequired is the sibling switch for POST
+// /api/sync/settings/apply (ut-docs#7905, ADR-0115 §1 amendment 2026-12-11):
+// the main till then verifies the PIN of the operator holding "settings"
+// (actor_pin). Separate from users.apply_elevation_required on purpose:
+// settings has ~45 additional-till call sites, so enabling the users proof
+// must not silently break every additional-till Settings save. Default off;
+// no Settings screen yet, so it is not in the settings registry.
+const KeySettingsApplyProofRequired = "settings.apply_elevation_required"
+
+// SettingsApplyProofRequired reports whether settings.apply_elevation_required
+// is on, with the same off-by-default reading as UserApplyProofRequired.
+func (d *Deps) SettingsApplyProofRequired(ctx context.Context) bool {
+	return d.settingOn(ctx, KeySettingsApplyProofRequired, "settings apply proof")
+}
+
 // UserApplyProofRequired reports whether the setting is on. Unset, any
 // other value or a read error counts as off (a read error is logged).
 func (d *Deps) UserApplyProofRequired(ctx context.Context) bool {

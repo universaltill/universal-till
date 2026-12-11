@@ -426,6 +426,8 @@ func TestSettingScope_Classification(t *testing.T) {
 		{"users.apply_elevation_required", SettingShopWide},
 		// ut-docs#7417: whether the main till re-checks a sealed new PIN.
 		{"users.apply_pin_recheck", SettingShopWide},
+		// ut-docs#7905: the same posture for settings apply.
+		{"settings.apply_elevation_required", SettingShopWide},
 		// ut-docs#3710: a user finished the guided tour — users are
 		// shop-wide, so is whether each one has seen it.
 		{TourDoneSettingsKey("u1"), SettingShopWide},
