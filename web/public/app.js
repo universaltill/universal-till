@@ -5042,3 +5042,14 @@ window.utTabBarFade = function (el) {
     setTimeout(function () { if (!left) window.location.assign(href); }, 1500);
   }, true);
 })();
+
+// Shop type reset page: "Tick all" / "Untick all" for the value checkboxes
+// (nothing is ticked until the manager asks; the form still posts only ticks).
+document.addEventListener('click', function (e) {
+  var b = e.target.closest ? e.target.closest('[data-check-all]') : null;
+  if (!b) return;
+  var form = b.closest('form');
+  if (!form) return;
+  var on = b.getAttribute('data-check-all') === '1';
+  form.querySelectorAll('input[type="checkbox"][name="apply_values[]"]').forEach(function (c) { c.checked = on; });
+});

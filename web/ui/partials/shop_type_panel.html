@@ -7,7 +7,7 @@
 {{ else }}
 <button type="button" class="btn" id="shop-type-change" hx-get="/api/settings/shop-type/pick" hx-target="#shop-type-panel" hx-swap="innerHTML show:#settings-shop-type:top">{{ T "settings.shop_type.change_button" }}</button>
 {{ if .Tidy }}<button type="button" class="btn secondary" id="shop-type-tidy" hx-get="/api/settings/shop-type/preview?to={{ .Tidy.Type }}" hx-target="#shop-type-panel" hx-swap="innerHTML show:#settings-shop-type:top">{{ .Tidy.Text }}</button>{{ end }}
+{{ if .Reapply }}<button type="button" class="btn" id="shop-type-reset" hx-get="/api/settings/shop-type/preview?to={{ .Reapply.Type }}&reapply=1" hx-target="#shop-type-panel" hx-swap="innerHTML show:#settings-shop-type:top">{{ .Reapply.Text }}</button>{{ end }}
 {{ if .Review }}<button type="button" class="btn secondary" id="shop-type-review" hx-get="/api/settings/shop-type/preview?to={{ .Review.Type }}" hx-target="#shop-type-panel" hx-swap="innerHTML show:#settings-shop-type:top">{{ .Review.Text }}</button>{{ end }}
-{{ if .Reapply }}<button type="button" class="btn secondary" id="shop-type-reapply" hx-get="/api/settings/shop-type/preview?to={{ .Reapply.Type }}&reapply=1" hx-target="#shop-type-panel" hx-swap="innerHTML show:#settings-shop-type:top">{{ .Reapply.Text }}</button>{{ end }}
 {{ template "shop_type_undo_slot.html" .UndoSlot }}
 {{ end }}

@@ -146,7 +146,10 @@ func shopTypeUndoBannerFor(d *common.Deps, r *http.Request, locale string) *shop
 }
 
 func shopTypeUndoView(locale string, u shoptemplate.Undo) *shopTypeBannerView {
-	if u.PrevType == u.ToType { // a review or re-apply of the shop's own type: only settings were applied
+	if u.PrevType == u.ToType && u.Reset {
+		return &shopTypeBannerView{Text: httpx.T(locale, "settings.template.undo.banner_reset")}
+	}
+	if u.PrevType == u.ToType { // a review of the shop's own type: only settings were applied
 		return &shopTypeBannerView{Text: httpx.T(locale, "settings.template.undo.banner_review")}
 	}
 	return &shopTypeBannerView{Text: strings.ReplaceAll(httpx.T(locale, "settings.template.undo.banner"), "{type}", shopTypeLabel(locale, u.ToType))}
@@ -191,8 +194,11 @@ func shopTypeUndoneNotice(ctx context.Context, d *common.Deps, r *http.Request, 
 	n, _ := strconv.Atoi(raw)
 	cur, _, _ := d.Settings.Get(ctx, common.KeyShopType)
 	msg := strings.ReplaceAll(httpx.T(locale, "settings.template.undo.done"), "{type}", shopTypeLabel(locale, cur))
-	if r.URL.Query().Get("same_type") == "1" {
+	switch r.URL.Query().Get("same_type") {
+	case "1":
 		msg = httpx.T(locale, "settings.template.undo.done_review")
+	case "reset":
+		msg = httpx.T(locale, "settings.template.undo.done_reset")
 	}
 	if n > 0 {
 		msg += " " + strings.ReplaceAll(httpx.T(locale, "settings.template.undo.left_alone"), "{count}", strconv.Itoa(n))
@@ -287,10 +293,13 @@ func shopTypeReviewFor(ctx context.Context, d *common.Deps, r *http.Request, loc
 	return shopTypeOwnTypeButton(ctx, d, r, cur, false, httpx.T(locale, "settings.shop_type.review_button"))
 }
 
-// shopTypeReapplyFor is the "Re-apply shop type" button (ut-docs#8121): the
-// same flow, but it also lists values the shop changed away from the template.
+// shopTypeReapplyFor is the "Reset settings to this shop type's defaults"
+// button (ut-docs#8121): the same flow as the review, but it also lists values
+// the shop changed away from the template. It is always on the card while the
+// shop's template is applied (an already-default shop gets a "nothing to
+// reset" page), so the control is findable before it is needed.
 func shopTypeReapplyFor(ctx context.Context, d *common.Deps, r *http.Request, locale, cur string) *templateTidyView {
-	return shopTypeOwnTypeButton(ctx, d, r, cur, true, httpx.T(locale, "settings.shop_type.reapply_button"))
+	return shopTypeOwnTypeButton(ctx, d, r, cur, true, httpx.T(locale, "settings.shop_type.reset_button"))
 }
 
 func shopTypeOwnTypeButton(ctx context.Context, d *common.Deps, r *http.Request, cur string, reapply bool, text string) *templateTidyView {
@@ -298,7 +307,10 @@ func shopTypeOwnTypeButton(ctx context.Context, d *common.Deps, r *http.Request,
 		return nil
 	}
 	plan, err := planShopTypeChange(ctx, d, cur, reapply)
-	if err != nil || plan.newT == nil || plan.state.Mode != common.TemplateActive || len(plan.preview.Values) == 0 {
+	if err != nil || plan.newT == nil || plan.state.Mode != common.TemplateActive {
+		return nil
+	}
+	if !reapply && len(plan.preview.Values) == 0 {
 		return nil
 	}
 	return &templateTidyView{Type: cur, Text: text}
@@ -384,6 +396,10 @@ func previewRows(locale string, items []shoptemplate.PreviewItem) []previewRow {
 // mode is "" (a type change), "review" (own type, only never-set values) or
 // "reapply" (own type, also values the shop changed).
 func shopTypePreviewData(locale, from, to string, p shoptemplate.Preview, mode string) map[string]any {
+	nowKey := "settings.template.preview.now_suggested"
+	if mode == "reapply" {
+		nowKey = "settings.template.preview.now_default" // reset page: Now vs Default
+	}
 	vals := make([]previewValueRow, 0, len(p.Values))
 	for _, v := range p.Values {
 		now := v.Now
@@ -392,7 +408,7 @@ func shopTypePreviewData(locale, from, to string, p shoptemplate.Preview, mode s
 		}
 		vals = append(vals, previewValueRow{
 			Key: v.Key, Label: seedKeyLabel(locale, v.Key), Now: now, Suggested: v.Suggested,
-			NowSuggested: strings.NewReplacer("{now}", now, "{suggested}", v.Suggested).Replace(httpx.T(locale, "settings.template.preview.now_suggested")),
+			NowSuggested: strings.NewReplacer("{now}", now, "{suggested}", v.Suggested).Replace(httpx.T(locale, nowKey)),
 		})
 	}
 	kept := make([]string, 0, len(p.Kept))
@@ -407,7 +423,7 @@ func shopTypePreviewData(locale, from, to string, p shoptemplate.Preview, mode s
 	case "review":
 		titleKey = "settings.template.preview.title_review"
 	case "reapply":
-		titleKey = "settings.template.preview.title_reapply"
+		titleKey = "settings.template.preview.title_reset"
 	}
 	title := strings.NewReplacer("{from}", orDash(shopTypeLabel(locale, from)), "{to}", orDash(shopTypeLabel(locale, to))).Replace(httpx.T(locale, titleKey))
 	return map[string]any{
@@ -417,8 +433,8 @@ func shopTypePreviewData(locale, from, to string, p shoptemplate.Preview, mode s
 		"ShownItems": previewRows(locale, itemsInCoreOrder(kindOf(p.Shown, shoptemplate.KindItems))), "HiddenItems": previewRows(locale, itemsInCoreOrder(kindOf(p.Hidden, shoptemplate.KindItems))),
 		"Values": vals, "Kept": kept, "KeptHead": firstN(kept, 3), "KeptRest": restAfter(kept, 3),
 		"KeptMore":  strings.ReplaceAll(httpx.T(locale, "settings.template.preview.kept_count"), "{count}", strconv.Itoa(len(restAfter(kept, 3)))),
-		"LabelOnly": p.LabelOnly(),
-		"Review":    mode != "", "Reapply": mode == "reapply",
+		"LabelOnly": p.LabelOnly() && mode != "reapply",
+		"Review":    mode != "", "Reapply": mode == "reapply", "NothingToReset": mode == "reapply" && len(p.Values) == 0,
 	}
 }
 
@@ -601,7 +617,9 @@ func registerShopTypeChange(mux *http.ServeMux, d *common.Deps, posRepo *data.PO
 			ledgerRaw = string(b)
 		}
 		writes[shoptemplate.LedgerKey] = ledgerRaw
-		writes[shoptemplate.UndoKey] = shoptemplate.NewUndo(v, plan.oldType, plan.oldRaw, applied, prev, time.Now()).Encode()
+		undoRec := shoptemplate.NewUndo(v, plan.oldType, plan.oldRaw, applied, prev, time.Now())
+		undoRec.Reset = reapply && plan.oldType == v
+		writes[shoptemplate.UndoKey] = undoRec.Encode()
 
 		// main/single till only (shopTypeMainOnly above), one transaction.
 		if err := d.Settings.SetMany(r.Context(), writes); err != nil { // settings-write:allow shop type change on the main/single till (S7), PIN-elevated and audited below
@@ -684,6 +702,9 @@ func registerShopTypeChange(mux *http.ServeMux, d *common.Deps, posRepo *data.PO
 		same := ""
 		if u.PrevType == u.ToType {
 			same = "&same_type=1"
+			if u.Reset {
+				same = "&same_type=reset"
+			}
 		}
 		w.Header().Set("HX-Redirect", shopTypeSettingsPath+"?shop_type_undone="+strconv.Itoa(left)+same)
 		settingsRespondSaved(w, r, elev)
