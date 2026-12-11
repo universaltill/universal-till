@@ -3022,5 +3022,9 @@
   "menulayout.tiles.hidden_type": {"description": "State label: the shop type or a plugin hides this tile.", "review": "standard"},
   "menulayout.tiles.hide": {"description": "Button that hides a Menu tile. One word.", "review": "standard"},
   "menulayout.tiles.show": {"description": "Button that shows a hidden Menu tile again. One word.", "review": "standard"},
-  "menulayout.tiles.always": {"description": "Shown instead of a button for the Settings tile, which can never be hidden.", "review": "standard"}
+  "menulayout.tiles.always": {"description": "Shown instead of a button for the Settings tile, which can never be hidden.", "review": "standard"},
+  "menulayout.hidden.title": {"description": "Heading above the list of Menu tiles that a shop type or layout plugin has hidden, changed or restored.", "review": "standard"},
+  "settings.fiscal_provider.fiskaly.reason": {"description": "Reason shown on the managed signing provider card that cannot be chosen yet.", "review": "standard"},
+  "settings.fiscal_provider.cloud.reason": {"description": "Reason and next step on the cloud signing provider card when no signing add-on answers.", "review": "standard"},
+  "settings.fiscal_provider.cloud.plugins_link": {"description": "Link button from the unavailable cloud signing card to the Plugins page, where the add-on can be installed or enabled. Short.", "review": "standard"}
 }

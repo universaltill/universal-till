@@ -192,3 +192,51 @@ func TestMenuTiles_AdditionalTillMainUnreachableWritesNothing(t *testing.T) {
 		t.Fatalf("refused hide wrote locally: %q", got)
 	}
 }
+
+// ADR-0088 Decision E: the statutory and recovery tiles can never be hidden.
+func TestMenuTiles_ProtectedKeysNeverHideable(t *testing.T) {
+	for _, key := range []string{"/settings", "/admin", "/fiscal-register", "/fiscal-device", "/journal", "/plugins", "/help", "/report-issue"} {
+		t.Run(key, func(t *testing.T) {
+			if !menuTileProtected(key) {
+				t.Fatalf("%s must be protected", key)
+			}
+			mux, dp := newMenuLayoutSettingsDeps(t)
+			t.Setenv("UT_AUTH", "off")
+			withSettingsAndInventoryTiles(dp)
+			dp.PluginMu.Lock()
+			dp.Menu = append(dp.Menu, common.MenuItem{Href: key, Label: "nav.settings"})
+			dp.PluginMu.Unlock()
+			rec := postMenuLayoutForm(t, mux, "/api/settings/menu/tile-hide", url.Values{"key": {key}})
+			if rec.Header().Get("Location") != "/settings/menu?err=menulayout.error.unknown_key" {
+				t.Errorf("hide %s = %d %q, want refusal", key, rec.Code, rec.Header().Get("Location"))
+			}
+			if got := common.UserHiddenMenuKeys(t.Context(), dp.Settings); got[key] {
+				t.Errorf("%s was stored as hidden", key)
+			}
+		})
+	}
+	if menuTileProtected("/inventory") {
+		t.Error("/inventory must stay hideable")
+	}
+}
+
+// F3: the demo menu is shared; the page shows state but no Hide/Show buttons.
+func TestMenuTiles_DemoShowsNoButtons(t *testing.T) {
+	mux, dp := newMenuLayoutSettingsDeps(t)
+	t.Setenv("UT_AUTH", "off")
+	withSettingsAndInventoryTiles(dp)
+	dp.Cfg.Demo = true
+	body := getPage(t, mux, "/settings/menu").Body.String()
+	if !strings.Contains(body, `data-testid="menu-all-tiles"`) {
+		t.Fatal("the state list must still render in the demo")
+	}
+	for _, bad := range []string{`/api/settings/menu/tile-hide`, `/api/settings/menu/tile-show`} {
+		if strings.Contains(body, bad) {
+			t.Errorf("demo page must not offer %s", bad)
+		}
+	}
+	dp.Cfg.Demo = false
+	if body := getPage(t, mux, "/settings/menu").Body.String(); !strings.Contains(body, `/api/settings/menu/tile-hide`) {
+		t.Error("outside the demo the Hide button must be there")
+	}
+}

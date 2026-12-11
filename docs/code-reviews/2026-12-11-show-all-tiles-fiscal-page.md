@@ -24,3 +24,22 @@ Scope: three owner-reported gaps in v0.39.0. Developer + combined Tester/Reviewe
 
 ## Not verified
 - Not driven in a browser or on Android; the docs-shots screenshots are regenerated in the Linux container (see PR).
+
+## Independent review follow-up (2026-12-11)
+
+Reviewer verified: build/vet/gofmt, targeted tests, 8 guards, and 5 revert-checks fail as expected (menuTileProtected, cafe advanced, deChoice false, manager gate, menu filter). Driven run on :18097: an existing cafe shop created by the old binary gains Kitchen stations on the new build without a re-apply (the unbumped template version is fine, the ledger version is never compared); Settings, forged and oversized keys are refused; DE shows Fiscal/TSE and Unsigned sales, GB shows neither (404); 1024x600, 390px and fa RTL show no overflow; legacy-6332 5/5, matrix-6332 16/17 (F4).
+
+| # | Sev | Finding | Fix |
+|---|-----|---------|-----|
+| F1 | medium | Only `/settings` was protected from Hide | `menuTileProtected` = `uislot.IsProtectedMenuKey` (ADR-0088 Decision E: Administration, fiscal register/device, Journal, Settings, Plugins, Help, Report an issue). Those rows read "Always shown", no button; tile-hide refuses them. Test per key. |
+| F2 | medium | With the provider page on by default, unavailable provider cards gave no reason | Managed card says it is planned; cloud card says it needs the Germany tax plugin installed and enabled with signing permissions, with an "Open Plugins" link. New i18n keys (en + meta), no compliance claims; empty-state test. |
+| F3 | low | Demo allowed the page but denied the POSTs | Demo renders the state list read-only, no Hide/Show buttons; test. |
+| F4 | low | cafe/hospitality matrix lacked `/customers` | Added to both `hidden` lists in `template-matrix-6332.spec.ts`. |
+| F5 | low | Table width not applied; old hidden section had no heading | `.menulayout-all-section table.table { display: table }`; new heading "Hidden by your shop type or a plugin". |
+| F6 | low | hardware-tse help said the page is on the Menu | Says Menu > Administration. |
+
+Left as is: the shop-type-renamed tile label is not shown in the list (it shows the core label; renaming stays visible on the amended-tiles section).
+
+Not verified: Android, a real cashier PIN session in a browser, German long labels, a live main/additional till pair, the demo driven in a browser.
+
+Info accepted: stale hidden keys are bounded; the synced value is parsed leniently like `menu.restored_keys`; CSRF protection is SameSite=Lax like the other settings POSTs; concurrent saves are last-write-wins.

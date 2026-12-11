@@ -586,6 +586,7 @@ func menuShowsPfand(d *common.Deps, r *http.Request) bool {
 	return strings.TrimSpace(t) != "service"
 }
 
-// menuTileProtected: tiles the shop can never hide, or there would be no way
-// back to the page that shows them again.
-func menuTileProtected(key string) bool { return key == "/settings" }
+// menuTileProtected: the ADR-0088 Decision E protected keys (Settings, Administration,
+// the fiscal pages, Journal, Plugins, Help, Report an issue) can never be hidden: Settings
+// is the way back to this page, the others are statutory or recovery surfaces.
+func menuTileProtected(key string) bool { return uislot.IsProtectedMenuKey(key) }

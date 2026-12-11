@@ -6320,5 +6320,9 @@
   "menulayout.tiles.hidden_type": "Hidden for your shop type",
   "menulayout.tiles.hide": "Hide",
   "menulayout.tiles.show": "Show",
-  "menulayout.tiles.always": "Always shown"
+  "menulayout.tiles.always": "Always shown",
+  "menulayout.hidden.title": "Hidden by your shop type or a plugin",
+  "settings.fiscal_provider.fiskaly.reason": "This provider is planned and cannot be chosen yet.",
+  "settings.fiscal_provider.cloud.reason": "It needs the Germany tax plugin, installed and enabled, with the signing permissions granted.",
+  "settings.fiscal_provider.cloud.plugins_link": "Open Plugins"
 }

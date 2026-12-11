@@ -9520,4 +9520,4 @@ a[data-delivery-waiting]::after { content: ""; position: absolute; inset-block-s
 .cloud-terms input { inline-size: 1.4rem; block-size: 1.4rem; margin-block-start: .15rem; }
 .cloud-terms-link { min-height: 44px; display: inline-flex; align-items: center; font-weight: 600; }
 .cloud-terms-done { color: var(--success); font-weight: 600; }
-.menulayout-all-section .table { inline-size: 100%; }
+.menulayout-all-section table.table { display: table; inline-size: 100%; }

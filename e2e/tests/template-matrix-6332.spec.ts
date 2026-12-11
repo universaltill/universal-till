@@ -32,12 +32,12 @@ const KIOSK = { width: 1024, height: 600 };
 const MATRIX: Record<string, { label: string; hidden: string[]; shown: string[] }> = {
   cafe: {
     label: 'Cafe or takeaway counter',
-    hidden: ['/tables', '/bluetooth-devices', '/vouchers'],
+    hidden: ['/tables', '/customers', '/bluetooth-devices', '/vouchers'],
     shown: ['/kitchen-stations'], // owner: a cafe runs kitchen/bar stations
   },
   hospitality: {
     label: 'Restaurant or bar',
-    hidden: ['/bluetooth-devices', '/vouchers'],
+    hidden: ['/customers', '/bluetooth-devices', '/vouchers'],
     shown: ['/tables', '/kitchen-stations'],
   },
   retail: {

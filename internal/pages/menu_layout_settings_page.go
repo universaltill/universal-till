@@ -233,6 +233,7 @@ func registerMenuLayoutSettings(mux *http.ServeMux, d *common.Deps) {
 			"title":   httpx.T(httpx.RequestLocale(r), "page.title.hidden_menu_tiles"),
 			"theme":   d.ResolvedTheme(r),
 			"tiles":   allMenuTileRows(r, d),
+			"demo":    d.Cfg != nil && d.Cfg.Demo, // the demo menu is shared: read-only state, no buttons
 			"rows":    hiddenMenuRows(r, d),
 			"amended": amendedMenuRows(r, d),
 			"errKey":  errKey,

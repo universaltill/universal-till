@@ -10,7 +10,7 @@ keywords: [unsigned sales, outage, tse, signing card, pin, puk, export, germany,
 ---
 # Hardware signing card (TSE), set-up and daily use
 
-This feature ships for **testing only**. Germany is not live yet, so signatures made with this set-up are for testing. The **Fiscal / TSE provider** page is on by default, so it needs no setting on the till (an operator can still switch it off with `DE_TSE_PROVIDER_CHOICE_ENABLED=false`). It appears on the Menu, for a manager, when the shop's country is Germany. The hardware signing card itself works only on the **main till**, in a build that includes the card driver, and only after you choose **Hardware TSE** as the provider.
+This feature ships for **testing only**. Germany is not live yet, so signatures made with this set-up are for testing. The **Fiscal / TSE provider** page is on by default, so it needs no setting on the till (an operator can still switch it off with `DE_TSE_PROVIDER_CHOICE_ENABLED=false`). It appears for a manager inside **Menu > Administration** when the shop's country is Germany. The hardware signing card itself works only on the **main till**, in a build that includes the card driver, and only after you choose **Hardware TSE** as the provider.
 
 ## Choose the provider
 
