@@ -105,6 +105,11 @@ func newWasmRuntimeWithCacheFor(baseDir, cacheDir, goos string) *WasmRuntime {
 	return w
 }
 
+// sharedTestCacheActive reports whether the test binary's shared in-memory
+// compile cache is installed (it replaces the disk cache, ut-docs#7091). Kept
+// here so no other non-test file names the test seam.
+func sharedTestCacheActive() bool { return SharedCompileCacheForTest != nil }
+
 // ensureCompileCache opens the cache on first use. Caller holds w.mu.
 func (w *WasmRuntime) ensureCompileCache() {
 	if w.cacheDir == "" || w.cacheOpened {

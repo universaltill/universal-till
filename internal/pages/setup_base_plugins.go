@@ -317,6 +317,14 @@ func resolveAndInstallBasePluginWith(ctx context.Context, d *common.Deps, spec b
 	// ut-docs#3243: every attempt, from any caller, records whether it ended
 	// "not published" so the Settings chip can tell that apart from offline.
 	defer func() { recordBasePluginAttempt(ctx, d, spec, err) }()
+	// ut-docs#8087: an automatic tax install that persisted the plugin but has
+	// not loaded it yet is "active locally" too, yet it is not done: it must
+	// reach its own finish-the-load step, not be dropped as satisfied.
+	if isAutoTaxSpec(spec) {
+		if st := loadTaxAutoInstallStatus(ctx, d); st != nil && taxLoadPending(st) {
+			return resolveAndInstallTaxForMarket(ctx, d, spec)
+		}
+	}
 	// ut-docs#3511: checked before any marketplace client or catalog fetch, so
 	// a till that already has its fiscal plugin never tries a second one.
 	if satisfied, err := taxSpecSatisfiedLocally(ctx, d, spec); err != nil {

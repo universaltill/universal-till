@@ -40,6 +40,10 @@ type taxAutoInstallStatus struct {
 	ErrorClass string `json:",omitempty"` // taxErr*, while retrying
 	PluginID   string `json:",omitempty"` // known once installed
 	PluginName string `json:",omitempty"` // display name from the catalogue
+	// ListingID is set once the plugin is persisted but its module is not yet
+	// loaded in the shared runtime (state installing): the retry finishes that
+	// load without the network (ut-docs#8087).
+	ListingID string `json:",omitempty"`
 }
 
 func loadTaxAutoInstallStatus(ctx context.Context, d *common.Deps) *taxAutoInstallStatus {
@@ -123,10 +127,26 @@ func recordTaxAutoInstallFailure(ctx context.Context, d *common.Deps, spec baseP
 	saveTaxAutoInstallStatus(ctx, d, st)
 }
 
+// taxLoadPending: the plugin is persisted and only its runtime load is
+// outstanding (installing, or retrying after a failed load, both of which
+// keep the listing). A broken plugin is not "satisfied locally"; its retry
+// goes through the finish-the-load step.
+func taxLoadPending(st *taxAutoInstallStatus) bool {
+	return st.ListingID != "" && (st.State == taxStateInstalling || st.State == taxStateRetrying)
+}
+
 // recordTaxAutoInstallInstalling notes the chosen listing while the install
 // runs, so the chip can name it.
 func recordTaxAutoInstallInstalling(ctx context.Context, d *common.Deps, spec basePluginSpec, name string) {
 	st := &taxAutoInstallStatus{Market: strings.ToUpper(spec.Market), State: taxStateInstalling, PluginName: name}
+	saveTaxAutoInstallStatus(ctx, d, st)
+}
+
+// recordTaxAutoInstallLoading keeps the chip at "installing" once the plugin is
+// persisted, remembering its listing so a retry (or a restart) can finish the
+// runtime load without the catalogue (ut-docs#8087).
+func recordTaxAutoInstallLoading(ctx context.Context, d *common.Deps, spec basePluginSpec, listingID, name string) {
+	st := &taxAutoInstallStatus{Market: strings.ToUpper(spec.Market), State: taxStateInstalling, PluginName: name, ListingID: listingID}
 	saveTaxAutoInstallStatus(ctx, d, st)
 }
 

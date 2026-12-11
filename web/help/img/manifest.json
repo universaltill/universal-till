@@ -435,7 +435,7 @@
       "sha256": "9e9608d0e988641752c5d9fbd9f91a621c59b537538902873e255659e97f80c7"
     },
     "internal/pages/cloudsync_wire.go": {
-      "sha256": "7a27f6db875680d321ba197aab5ad6d5e57a91f5b67f5a59eddbd46e39b481cb"
+      "sha256": "fe78d4c01d4f384d906572636e1a2ff32a0b6bde9f8a6f2d08c509b051489a9e"
     },
     "internal/pages/common/android_native_window_controller.go": {
       "sha256": "d13878cafa18acd2dd20fe474986238e55e734eaee849242e193d7e6d567d8d2"
@@ -873,7 +873,7 @@
       "sha256": "a5c8ad4e097bd6b4e8c02d801f0ced6edbc830d0887ba4d4ad715b89fe8f5d08"
     },
     "internal/pages/setup_base_plugins.go": {
-      "sha256": "c972465061d321eb93ddf69cc4617fc323d2b3ad7f49413a05ca996ba3a8f583"
+      "sha256": "ccb8fbda772b05b9fa167d5139e29f02338f5b0849da4fe9764d77dd31bb257f"
     },
     "internal/pages/setup_detect.go": {
       "sha256": "b4e679697651dd79960631f02d9a2a1e3907cecc78b561e830dc3a95dda1471d"
@@ -972,7 +972,7 @@
       "sha256": "2a44dc04b7ecbb49f23089f3dfe281c2cc6a9c37d8ccd7b4bb3c54de21d51e70"
     },
     "internal/pages/tax_autoinstall.go": {
-      "sha256": "65ea85e39abcf5bbd2c94b247fcd2ce3c189b188d81b6d00d46526a29d226fdc"
+      "sha256": "d375d6f335b8476b6c02b6f8ddbd19582b9c217fa11b0bbb4ae423f79cf894ce"
     },
     "internal/pages/tax_codes_page.go": {
       "sha256": "5d8db3b030a2ffed5493ecc4d078de437aaeb8236cb09e91f4c621a05b87178f"
