@@ -6028,6 +6028,7 @@
   "settings.fiscal_connect.disclosure": "What we keep: only the access token, on this till only. We do not keep it anywhere else. If you replace the main till, enter the token again on the new one. The signing service account belongs to your shop, and so do its contract and support.",
   "settings.fiscal_connect.account": "Account",
   "settings.fiscal_connect.account_id.label": "CashBox id",
+  "settings.fiscal_connect.account_id.help": "The id is 36 characters long. You find it in the signing service portal under Configuration > CashBoxes.",
   "settings.fiscal_connect.account_id.invalid": "Enter the CashBox id as 36 characters, for example 3f2b8c1a-0d4e-4a7b-9c11-5e6d7f8a9b0c.",
   "settings.fiscal_connect.token.label": "Access token",
   "settings.fiscal_connect.token.stored": "Token stored",

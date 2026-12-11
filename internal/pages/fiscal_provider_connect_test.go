@@ -3,6 +3,7 @@ package pages
 import (
 	"bytes"
 	"context"
+	"html/template"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -681,5 +682,32 @@ func TestConnect_RecoverWithoutAnyTestShowsNoTestResult(t *testing.T) {
 		if !strings.Contains(body, en("settings.fiscal_connect.test.never")) {
 			t.Fatalf("%s: page should still say no test was run", tc.name)
 		}
+	}
+}
+
+// ut-docs#7925: the account field says where the owner finds the CashBox id,
+// and that hint stays linked to the field when the id was refused.
+func TestConnect_AccountIDFieldSaysWhereToFindIt(t *testing.T) {
+	e := newCNEnv(t, okAnswer)
+	help := template.HTMLEscapeString(en("settings.fiscal_connect.account_id.help"))
+	if help == "settings.fiscal_connect.account_id.help" {
+		t.Fatal("settings.fiscal_connect.account_id.help is missing from en.json")
+	}
+	body := e.do(t, "GET", connectPath, nil).Body.String()
+	if !strings.Contains(body, `<p class="muted" id="connect-account-id-help">`+help+`</p>`) {
+		t.Fatalf("page lacks the account id hint %q", help)
+	}
+	if !strings.Contains(body, `aria-describedby="connect-account-id-help"`) {
+		t.Fatal("the account id input does not point at its hint")
+	}
+	if strings.Contains(body, "fiskaltrust") {
+		t.Fatal("the hint names the vendor")
+	}
+	rec := e.save(t, "not-a-uuid", cnToken, "sandbox", cnOwnerPIN)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("bad id: status %d", rec.Code)
+	}
+	if b := rec.Body.String(); !strings.Contains(b, `aria-describedby="connect-account-id-help connect-error"`) || !strings.Contains(b, `aria-invalid="true"`) {
+		t.Fatal("a refused id must keep the hint and add the error to aria-describedby")
 	}
 }
