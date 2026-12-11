@@ -159,19 +159,48 @@ func upsertHeldSaleOnPrimary(ctx context.Context, d *common.Deps, client *http.C
 // known=false means nothing there contradicts this till's own copy -- the
 // primary never learned of the id, or the only tombstone is this till's own.
 func claimHeldSaleOnPrimary(ctx context.Context, d *common.Deps, client *http.Client, id string) (ok, claimed, known bool, row data.HeldSale) {
+	ok, claimed, known, _, row = claimHeldSaleOnPrimaryIf(ctx, d, client, id, nil)
+	return ok, claimed, known, row
+}
+
+// heldSaleExpect is what an elevated cancel's approval was bound to
+// (ut-docs#8099); nil means an unconditional claim.
+type heldSaleExpect struct{ UpdatedAt, PayloadSHA256 string }
+
+func heldSaleExpectOf(h data.HeldSale) *heldSaleExpect {
+	return &heldSaleExpect{UpdatedAt: h.UpdatedAt, PayloadSHA256: data.HeldPayloadSHA256(h.Payload)}
+}
+
+// matches reports whether h is still the order the approval was bound to.
+func (e *heldSaleExpect) matches(h data.HeldSale) bool {
+	return e == nil || (h.UpdatedAt == e.UpdatedAt && data.HeldPayloadSHA256(h.Payload) == e.PayloadSHA256)
+}
+
+// claimHeldSaleOnPrimaryIf is claimHeldSaleOnPrimary with an optional
+// expectation (ut-docs#8099). changed=true: the primary answered that the
+// order differs from the expectation and took nothing. nil expect sends the
+// same request body as before (omitempty).
+func claimHeldSaleOnPrimaryIf(ctx context.Context, d *common.Deps, client *http.Client, id string, expect *heldSaleExpect) (ok, claimed, known, changed bool, row data.HeldSale) {
 	var out struct {
 		Data *syncHeldSaleClaimResult `json:"data"`
 	}
-	if !postHeldSaleOnPrimary(ctx, d, client, "claim", syncHeldSaleClaimRequest{ID: id}, &out) || out.Data == nil {
-		return false, false, false, data.HeldSale{}
+	req := syncHeldSaleClaimRequest{ID: id}
+	if expect != nil {
+		req.ExpectedUpdatedAt, req.ExpectedPayloadSHA256 = expect.UpdatedAt, expect.PayloadSHA256
+	}
+	if !postHeldSaleOnPrimary(ctx, d, client, "claim", req, &out) || out.Data == nil {
+		return false, false, false, false, data.HeldSale{}
 	}
 	if out.Data.Claimed {
 		if out.Data.Row == nil {
-			return false, false, false, data.HeldSale{}
+			return false, false, false, false, data.HeldSale{}
 		}
-		return true, true, true, heldSaleFromSyncRow(*out.Data.Row)
+		return true, true, true, false, heldSaleFromSyncRow(*out.Data.Row)
 	}
-	return true, false, out.Data.Known, data.HeldSale{}
+	if out.Data.Changed {
+		return true, false, false, true, data.HeldSale{}
+	}
+	return true, false, out.Data.Known, false, data.HeldSale{}
 }
 
 // fetchHeldSalesFromPrimary tries GET /api/sync/held-sales on the primary.
@@ -374,6 +403,16 @@ func mirrorHeldSaleFromPrimary(ctx context.Context, repo *data.HeldSalesRepo, h 
 // two cases), so a resume that then cannot go through must hand it back
 // (heldSaleGiveBack) rather than lose it; the fallback cases took nothing.
 func heldSaleClaimForResume(ctx context.Context, d *common.Deps, repo *data.HeldSalesRepo, id string) (held data.HeldSale, found, claimed bool) {
+	held, found, claimed, _ = heldSaleClaim(ctx, d, repo, id, nil)
+	return held, found, claimed
+}
+
+// heldSaleClaim is heldSaleClaimForResume's rules plus an optional
+// expectation (ut-docs#8099, the elevated cancel): changed=true means the
+// order differs from what the approval was bound to -- nothing was claimed,
+// deleted or tombstoned anywhere, and the caller must not fall back to its
+// local copy.
+func heldSaleClaim(ctx context.Context, d *common.Deps, repo *data.HeldSalesRepo, id string, expect *heldSaleExpect) (held data.HeldSale, found, claimed, changed bool) {
 	// ADR-0114 §2: open orders (and the tables they hold) changed on the
 	// shop's authority; nudge linked tills. A no-op on a replica (no
 	// linked tills there).
@@ -382,35 +421,55 @@ func heldSaleClaimForResume(ctx context.Context, d *common.Deps, repo *data.Held
 		// "" is the primary's own identity on the tombstone: no enrolled
 		// replica ever matches it, so every replica's later claim of an
 		// order the primary till itself resumed is refused as resolved.
-		h, took, _, err := repo.ClaimAndTombstone(ctx, id, "")
-		if err != nil || !took {
-			return data.HeldSale{}, false, false
+		var eu, eh string
+		if expect != nil {
+			eu, eh = expect.UpdatedAt, expect.PayloadSHA256
 		}
-		return h, true, true
+		h, took, _, ch, err := repo.ClaimAndTombstoneIfUnchanged(ctx, id, "", eu, eh)
+		if ch {
+			return data.HeldSale{}, false, false, true
+		}
+		if err != nil || !took {
+			return data.HeldSale{}, false, false, false
+		}
+		return h, true, true, false
 	}
-	ok, took, known, row := claimHeldSaleOnPrimary(ctx, d, heldSaleProxyClient, id)
+	ok, took, known, ch, row := claimHeldSaleOnPrimaryIf(ctx, d, heldSaleProxyClient, id, expect)
+	if ok && ch {
+		return data.HeldSale{}, false, false, true
+	}
 	if ok && took {
-		return row, true, true
+		if !expect.matches(row) {
+			// An older primary ignored the expectation and claimed an order
+			// edited since the approval: hand it back untouched.
+			logging.L().Infof("held sale proxy: %s was claimed after it changed since the approval -- handing it back (ut-docs#8099)", id)
+			heldSaleGiveBack(ctx, d, repo, row)
+			return data.HeldSale{}, false, false, true
+		}
+		return row, true, true, false
 	}
 	if ok && known {
 		logging.L().Infof("held sale proxy: %s was already resolved on another till — dropping this till's copy and refusing the resume (ADR-0093 Amendment B)", id)
 		if err := repo.Delete(ctx, id); err != nil {
 			logging.L().Debugf("held sale proxy: dropping resolved copy %s failed: %v", id, err)
 		}
-		return data.HeldSale{}, false, false
+		return data.HeldSale{}, false, false, false
 	}
 	h, found, err := repo.Get(ctx, id)
 	if err != nil || !found {
-		return data.HeldSale{}, false, false
+		return data.HeldSale{}, false, false, false
 	}
 	if ok && h.PrimarySynced {
 		logging.L().Infof("held sale proxy: %s is no longer open on the primary — resolved on another till; dropping this till's mirror and refusing the resume (ADR-0093 Amendment A)", id)
 		if err := repo.Delete(ctx, id); err != nil {
 			logging.L().Debugf("held sale proxy: dropping resolved mirror %s failed: %v", id, err)
 		}
-		return data.HeldSale{}, false, false
+		return data.HeldSale{}, false, false, false
 	}
-	return h, true, false
+	if !expect.matches(h) {
+		return data.HeldSale{}, false, false, true
+	}
+	return h, true, false, false
 }
 
 // heldSaleGiveBack puts an order heldSaleClaimForResume claimed back where
@@ -480,6 +539,14 @@ func heldSaleGiveBack(ctx context.Context, d *common.Deps, repo *data.HeldSalesR
 //     write-through in this file. Resume never blocks or fails on a
 //     primary that happens to be off (offline-first, ADR-0003).
 func heldSaleForResume(ctx context.Context, d *common.Deps, repo *data.HeldSalesRepo, id string) (data.HeldSale, bool) {
+	h, found, _ := heldSaleBoundRead(ctx, d, repo, id)
+	return h, found
+}
+
+// heldSaleBoundRead is heldSaleForResume's body; authoritative reports that
+// the answer is the shop's authority's own (not a replica falling back to a
+// local row because the primary gave no usable answer), ut-docs#8099 R9.
+func heldSaleBoundRead(ctx context.Context, d *common.Deps, repo *data.HeldSalesRepo, id string) (h data.HeldSale, found, authoritative bool) {
 	// ADR-0114 §2: open orders (and the tables they hold) changed on the
 	// shop's authority; nudge linked tills. A no-op on a replica (no
 	// linked tills there).
@@ -489,22 +556,23 @@ func heldSaleForResume(ctx context.Context, d *common.Deps, repo *data.HeldSales
 		for _, h := range rows {
 			if h.ID == id {
 				mirrorHeldSaleFromPrimary(ctx, repo, h)
-				return h, true
+				return h, true, true
 			}
 		}
 	}
 	held, found, err := repo.Get(ctx, id)
 	if err != nil || !found {
-		return data.HeldSale{}, false
+		return data.HeldSale{}, false, true
 	}
 	if primaryAnswered && held.PrimarySynced {
 		logging.L().Infof("held sale proxy: %s is no longer open on the primary — resolved on another till; dropping this till's mirror and refusing the resume (ADR-0093 Amendment A)", id)
 		if err := repo.Delete(ctx, id); err != nil {
 			logging.L().Debugf("held sale proxy: dropping resolved mirror %s failed: %v", id, err)
 		}
-		return data.HeldSale{}, false
+		return data.HeldSale{}, false, true
 	}
-	return held, true
+	_, _, isReplica := replicaSyncTarget(ctx, d)
+	return held, true, !isReplica || primaryAnswered
 }
 
 // mergeHeldSales is the Open orders page's merge (ADR-0093 Decision 3):

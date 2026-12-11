@@ -243,3 +243,24 @@ func TestHeldCancel7142_PromptShowsCountAndTotal(t *testing.T) {
 		})
 	}
 }
+
+// ut-docs#8099 (AC8): the popup re-render after a refused cancel is bounded
+// by the hot-path timeout too. Dropping `r = r.WithContext(ctx)` in the
+// handler makes renderParkedOrdersPopup read the unmarked request context
+// and wait the primary's full delay.
+func TestHeldCancel7142_PopupRerenderUnderHotPathTimeout(t *testing.T) {
+	primary, _ := newSlowHoldCrossTillPrimary(t, "b-7142", hotPathTestPrimaryDelay)
+	e := bindEnv(t)
+	setReplicaSettings(t, e.dp.Settings, primary.URL, "b-7142")
+	e.openInBasket(heldCancel7142ID) // no held row anywhere: the re-render's only hop is the list fetch
+
+	start := time.Now()
+	rec := e.post("/api/pos/held/cancel", heldCancelForm(heldCancel7142ID)) // view=parked-orders
+	elapsed := time.Since(start)
+	if !strings.Contains(html.UnescapeString(rec.Body.String()), httpx.T("en", "open_orders.cancel.error.live")) {
+		t.Fatalf("want the live-order refusal: %s", rec.Body.String())
+	}
+	if elapsed >= hotPathTestPrimaryDelay {
+		t.Fatalf("popup re-render took %s (want < %s): it must use the hot-path timeout", elapsed, hotPathTestPrimaryDelay)
+	}
+}

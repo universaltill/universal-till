@@ -142,6 +142,12 @@ type syncHeldSaleDeleteResult struct {
 // syncHeldSaleClaimRequest is POST .../claim's body.
 type syncHeldSaleClaimRequest struct {
 	ID string `json:"id"`
+	// ExpectedUpdatedAt / ExpectedPayloadSHA256 (ut-docs#8099) make the claim
+	// conditional: only take the row if it still has this updated_at and
+	// payload hash (what an elevated cancel's PIN approval was bound to).
+	// Absent = today's unconditional claim; an older primary ignores them.
+	ExpectedUpdatedAt     string `json:"expected_updated_at,omitempty"`
+	ExpectedPayloadSHA256 string `json:"expected_payload_sha256,omitempty"` // only with expected_updated_at
 }
 
 // syncHeldSaleClaimResult is the wire form of a claim outcome (ADR-0093
@@ -155,8 +161,12 @@ type syncHeldSaleClaimRequest struct {
 // earlier claim (the caller then holds the newest copy: its re-park under
 // the same id fell back to local-only, see HeldSalesRepo.ClaimAndTombstone).
 type syncHeldSaleClaimResult struct {
-	Claimed bool             `json:"claimed"`
-	Known   bool             `json:"known"`
+	Claimed bool `json:"claimed"`
+	Known   bool `json:"known"`
+	// Changed (ut-docs#8099): a conditional claim found the order edited
+	// since the caller's expectation; nothing was taken. omitempty keeps
+	// unconditional answers byte-identical.
+	Changed bool             `json:"changed,omitempty"`
 	Row     *syncHeldSaleRow `json:"row"`
 }
 
@@ -271,13 +281,24 @@ func registerSyncHeldSales(mux *http.ServeMux, d *common.Deps) {
 			writeSyncOrdersJSON(w, http.StatusBadRequest, nil, "id required")
 			return
 		}
+		in.ExpectedUpdatedAt = strings.TrimSpace(in.ExpectedUpdatedAt)
+		in.ExpectedPayloadSHA256 = strings.TrimSpace(in.ExpectedPayloadSHA256)
+		if in.ExpectedPayloadSHA256 != "" && (in.ExpectedUpdatedAt == "" || !isLowerHex64(in.ExpectedPayloadSHA256)) {
+			writeSyncOrdersJSON(w, http.StatusBadRequest, nil, "invalid expectation")
+			return
+		}
 		// till.ID stamps the tombstone with who resolved the order, so this
 		// same till's own later claim (its offline re-park of the order it
 		// resumed) is never refused by it -- only another till's is.
-		h, claimed, known, err := repo.ClaimAndTombstone(r.Context(), in.ID, till.ID)
+		h, claimed, known, changed, err := repo.ClaimAndTombstoneIfUnchanged(r.Context(), in.ID, till.ID, in.ExpectedUpdatedAt, in.ExpectedPayloadSHA256)
 		if err != nil {
 			logging.L().Errorf("sync held sale claim %s from %s: %v", in.ID, till.Name, err)
 			writeSyncOrdersJSON(w, http.StatusInternalServerError, nil, "server error")
+			return
+		}
+		if changed {
+			logging.L().Infof("sync held sale claim %s from %s: refused, order changed since the approval (ut-docs#8099)", in.ID, till.Name)
+			writeSyncOrdersJSON(w, http.StatusOK, syncHeldSaleClaimResult{Changed: true}, nil)
 			return
 		}
 		out := syncHeldSaleClaimResult{Claimed: claimed, Known: known}
@@ -312,4 +333,19 @@ func registerSyncHeldSales(mux *http.ServeMux, d *common.Deps) {
 		}
 		writeSyncOrdersJSON(w, http.StatusOK, rows, nil)
 	})
+}
+
+// isLowerHex64 reports whether s is a 64-character lowercase hex string (a
+// SHA-256 as data.HeldPayloadSHA256 writes it).
+func isLowerHex64(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
 }
