@@ -2469,6 +2469,10 @@ var ShopWideSettingPrefixes = []string{
 	// ut-docs#7417: whether the main till re-checks PIN uniqueness from a
 	// sealed new PIN; the replica reads its mirror to decide to seal.
 	"users.apply_pin_recheck",
+	// ut-docs#7905: whether the main till wants the holder's PIN on
+	// /api/sync/settings/apply; same posture and bundle rule as the users
+	// switch above, only the main till reads it.
+	"settings.apply_elevation_required",
 	// Kiosk behaviour, the idle-lock policy, shop-wide report options
 	// (reports.eod_* is per-till), auto-update schedule, setup state.
 	"kiosk.", "auth.", "reports.", "update.", "setup.",
