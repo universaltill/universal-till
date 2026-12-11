@@ -54,9 +54,10 @@ const permissionOtherGroup = "other"
 // read one source: a new composite predicate on a core uislot entry fails
 // that test until it is placed here.
 var menuCompositePredicates = map[string]string{
-	"fiscal_register_de": "settings", // settings AND the shop's country/plugin
-	"fiscal_device_tr":   "settings", // settings AND the shop's country/plugin
-	"administration":     "",         // derived from its children's gates
+	"fiscal_register_de":      "settings", // settings AND the shop's country/plugin
+	"fiscal_device_tr":        "settings", // settings AND the shop's country/plugin
+	"signing_provider_choice": "settings", // settings AND the DE_TSE_PROVIDER_CHOICE flag and market
+	"administration":          "",         // derived from its children's gates
 }
 
 // menuUnlock is one core menu/rail entry an action makes visible: its

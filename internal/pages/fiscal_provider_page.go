@@ -92,7 +92,7 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 		cur, _ := fiscal.ActiveProvider(ctx, fiscalSettingsReader(d), d.CurrentState().Country)
 		drivers := signingdevice.Drivers()
 		st := signingdevice.Default().Status()
-		httpx.Render("ui/pages/fiscal_provider.html", map[string]any{
+		providerData := map[string]any{
 			"title":         httpx.T(httpx.RequestLocale(r), "settings.fiscal_provider.title"),
 			"theme":         d.ResolvedTheme(r),
 			"menuItems":     d.MenuSnapshot(),
@@ -105,7 +105,16 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 			"deviceState":   string(st.State),
 			"msgKey":        httpx.QueryMsgKey(r),
 			"blockers":      r.URL.Query()["blocked"],
-		})(w, r)
+		}
+		// One of the /admin tree's destinations (Fiscal cluster): an htmx request from
+		// that panel gets just the content block plus an out-of-band tree refresh, like
+		// /fiscal-register; a plain GET still gets the full standalone page.
+		if httpx.IsFragmentSwap(w, r) {
+			httpx.RenderContentFragment("ui/pages/fiscal_provider.html", providerData)(w, r)
+			writeAdminTreeOOB(w, r, httpx.FuncsFor(httpx.RequestLocale(r)), "/ui/settings/fiscal-provider", adminTreeGroups(d, r))
+			return
+		}
+		httpx.Render("ui/pages/fiscal_provider.html", providerData)(w, r)
 	})
 
 	mux.HandleFunc("POST /api/settings/fiscal-provider", func(w http.ResponseWriter, r *http.Request) {

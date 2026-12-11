@@ -270,6 +270,14 @@ func init() {
 		"fiscal_device_tr": func(v *menuVisibility) bool {
 			return v.visible("settings") && strings.EqualFold(strings.TrimSpace(v.d.CurrentState().Country), "TR") && fiscalDevicePluginActive(v.r.Context(), v.d)
 		},
+		// Settings > Fiscal / TSE provider (ADR-0226, the Connect screen's way in):
+		// the flag AND a market that lets a shop choose, under the manager gate.
+		// The page and its POSTs answer 404 on exactly the same two conditions
+		// (signingProviderFlagOn, signingProviderMarket), so a tile never leads to a
+		// refusal. Until now the page had no tile and was reachable by address only.
+		"signing_provider_choice": func(v *menuVisibility) bool {
+			return v.visible("settings") && signingProviderFlagOn(v.d) && signingProviderMarket(v.d)
+		},
 		// ut-docs#2008: gates the /admin tile itself -- visible only when the
 		// viewer can see at least one of the six destinations /admin would
 		// list, so the tile is never shown-then-refused (the same shape every
