@@ -57,6 +57,7 @@ var menuCompositePredicates = map[string]string{
 	"fiscal_register_de":      "settings", // settings AND the shop's country/plugin
 	"fiscal_device_tr":        "settings", // settings AND the shop's country/plugin
 	"signing_provider_choice": "settings", // settings AND the DE_TSE_PROVIDER_CHOICE flag and market
+	"unsigned_sales_listed":   "settings", // settings AND (the provider choice, or an unsigned sale on this till)
 	"administration":          "",         // derived from its children's gates
 }
 

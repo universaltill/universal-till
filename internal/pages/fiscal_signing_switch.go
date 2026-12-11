@@ -51,6 +51,9 @@ func registerFiscalSigningSwitch(mux *http.ServeMux, d *common.Deps) {
 		}
 		if state == "on" {
 			fiscalBreakerFor(d).reset()
+			recordSigningOutageClose(d)
+		} else {
+			recordSigningOutageOpen(d, signingOutageReasonSwitch)
 		}
 		sdAudit(ctx, d, actor, "signing", "switched_"+state, map[string]any{"state": state})
 		http.Redirect(w, r, "/ui/settings/fiscal-provider?msg="+msg, http.StatusSeeOther)

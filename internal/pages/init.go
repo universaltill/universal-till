@@ -709,6 +709,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	backfillLocaleConfirmedForDivergedPendingTills(ctx, dp)                                                      // ut-docs#1892: one-time backfill before any pending language install can silently override a pre-#1074 manual locale choice
 	netaccess.StartService("base-plugin auto-install retry", func() { StartBasePluginRetry(bgCtx, dp, wg) })     // retry country base-plugin auto-install while offline (ut-docs#591); joined by app.Run's drain
 	bootTSECredentialCheck(ctx, dp)                                                                              // ut-docs#7050: backfill the held-credential marker, then flag a restored main till whose TSE credential did not travel (no network; never blocks boot)
+	StartUnsignedSalesSender(bgCtx, dp, wg)                                                                      // owner decision 2026-12-11: background send of the unsigned-sales list; starts only with UNSIGNED_SALES_SEND_ENABLED, mode auto and a destination; joined by app.Run's drain
 	StartSigningDevice(bgCtx, dp, wg)                                                                            // ADR-0229 hardware signing card: starts only with the build tag, DE_TSE_PROVIDER_CHOICE_ENABLED and the hardware provider all on; joined by app.Run's drain
 	netaccess.StartService("TSE provisioning retry", func() { StartTSEProvisionRetry(bgCtx, dp, wg) })           // retry German TSE provisioning kickoff while offline (ADR-0053, ut-docs#802); joined by app.Run's drain
 	netaccess.StartService("order-status stream bridge", func() { StartOrderStatusStreamBridge(bgCtx, dp, wg) }) // replica: hold the primary's order-status SSE stream open and republish locally (ADR-0079, ut-docs#1571); joined by app.Run's drain
@@ -793,6 +794,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerRegisters(mux, dp)             // registers admin: create/rename/deactivate tills (ut-docs#651)
 	registerFiscalRegisterDE(mux, dp)      // §146a Abs. 4 AO fiscal register (ut-docs#665)
 	registerFiscalProviderConnect(mux, dp) // ADR-0226 amendment 2026-12-03: Connect screen for a cloud signing account (flag-gated; ut-docs#7296)
+	registerFiscalUnsignedSales(mux, dp)   // owner decision 2026-12-11: unsigned-sales list, CSV/JSON export, optional send (send flag-gated, default OFF)
 	registerFiscalProvider(mux, dp)        // ADR-0226 till slice: Settings > Fiscal / TSE provider (flag-gated, default OFF; ut-docs#7349)
 	registerFiscalDeviceHardware(mux, dp)  // hardware signing card: status, setup wizard, unblock, export (flag-gated; ut-docs#7349)
 	registerFiscalDeviceTR(mux, dp)        // Türkiye YN ÖKC fiscal-device status page (ut-docs#1280 core half)

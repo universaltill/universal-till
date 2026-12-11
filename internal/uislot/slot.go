@@ -340,6 +340,10 @@ var CoreMenu = []Entry{
 	// Fiscal / TSE provider (ADR-0226): the shop picks its signing provider and enters its
 	// credential. Visible only where the page works (flag + market), so it is never a dead tile.
 	{Key: "/ui/settings/fiscal-provider", Class: ClassCommon, Href: "/ui/settings/fiscal-provider", LabelKey: "settings.fiscal_provider.title", Icon: "shield", Order: 2850, VisibleIf: "signing_provider_choice", Group: "menu.group.administration"},
+	// Unsigned sales (owner decision 2026-12-11): the list and export of sales completed while the
+	// signer was unreachable or switched off. Visible where the provider choice exists or where this
+	// till already holds such a sale, so it is never a dead tile.
+	{Key: "/ui/fiscal/unsigned-sales", Class: ClassCommon, Href: "/ui/fiscal/unsigned-sales", LabelKey: "settings.fiscal_unsigned.title", Icon: "archive", Order: 2860, VisibleIf: "unsigned_sales_listed", Group: "menu.group.administration"},
 	{Key: "/fiscal-device", Class: ClassCommon, Href: "/fiscal-device", LabelKey: "fiscaldevice.title", Icon: "receipt", Order: 2900, VisibleIf: "fiscal_device_tr", Group: "menu.group.administration"},
 	{Key: "/locations", Class: ClassCommon, Href: "/locations", LabelKey: "locations.title", Icon: "map-pin", Order: 3000, VisibleIf: "stock_location_management", Group: "menu.group.administration"},
 	{Key: "/registers", Class: ClassCommon, Href: "/registers", LabelKey: "registers.title", Icon: "calculator", Order: 3100, VisibleIf: "stock_location_management", Group: "menu.group.administration"},

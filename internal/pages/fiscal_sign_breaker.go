@@ -160,12 +160,14 @@ func (b *fiscalSigningBreaker) startProbe(d *common.Deps) {
 				b.mu.Lock()
 				b.fails, b.open, b.since, b.probing = 0, false, time.Time{}, false
 				b.mu.Unlock()
+				recordSigningOutageClose(d)
 				return
 			}
 			if ok, _ := probe(ctx, d); ok {
 				b.mu.Lock()
 				b.fails, b.open, b.since, b.probing = 0, false, time.Time{}, false
 				b.mu.Unlock()
+				recordSigningOutageClose(d)
 				logging.L().Infof("fiscal signing: the signer answers again, circuit closed, signing resumes")
 				return
 			}
@@ -206,6 +208,7 @@ func noteFiscalSignResult(ctx context.Context, d *common.Deps, res fiscalSignRes
 		b := fiscalBreakerFor(d)
 		if b.recordFailure() {
 			logging.L().Warnf("fiscal signing: %d failed asks in a row, circuit open: signing skipped until the signer answers a probe (every %s)", fiscalBreakerThreshold, fiscalBreakerProbeEvery)
+			recordSigningOutageOpen(d, signingOutageReasonBreaker)
 			b.startProbe(d)
 		}
 	}

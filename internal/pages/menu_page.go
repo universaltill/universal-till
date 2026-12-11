@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/notify"
 	"github.com/universaltill/universal-till/internal/pages/common"
@@ -312,6 +313,18 @@ func init() {
 		// refusal. Until now the page had no tile and was reachable by address only.
 		"signing_provider_choice": func(v *menuVisibility) bool {
 			return v.visible("settings") && signingProviderFlagOn(v.d) && signingProviderMarket(v.d)
+		},
+		// Unsigned sales (owner decision 2026-12-11): manager gate AND either the
+		// provider choice exists here or this till already holds an unsigned sale.
+		"unsigned_sales_listed": func(v *menuVisibility) bool {
+			if !v.visible("settings") {
+				return false
+			}
+			if signingProviderFlagOn(v.d) && signingProviderMarket(v.d) {
+				return true
+			}
+			n, err := data.NewPOSRepo(v.d.Db).CountUnsignedSales(v.r.Context(), "", "")
+			return err == nil && n > 0
 		},
 		// ut-docs#2008: gates the /admin tile itself -- visible only when the
 		// viewer can see at least one of the six destinations /admin would
