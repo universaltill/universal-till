@@ -171,7 +171,7 @@
       "tr": "8a2c983adfdf5f54f4bde003b0498f3564be1b50a477248209380f510cf4c30b"
     },
     "open-orders": {
-      "en": "3afa3f06c674359c3cb915e04912b7a209892ce5e6541050bce8a5f068e88673",
+      "en": "6bd58a37d4f06522894499139f4848d20bdddb20f5c43983e6a970c9324c1f35",
       "fa": "bd1f5bb558ca2822779b2dabcf52eec17c289c16f72a254444d3e1b374a3b6ad",
       "ar": "af2396f2c4da3c1cd85cf3cb4649c4e7147764cbba9af9910396aebdf48a2e4f",
       "tr": "29610d46ea93ef9f2bffa67e9dbb13e76d4d8cf21a7ab984acab04ed57b4aac5"
@@ -624,7 +624,7 @@
       "sha256": "f36fb6d3020e4f263e64bcb6d1dd91d8e376eef275fb140250bf9e49911e9332"
     },
     "internal/pages/held_sale_sync_proxy.go": {
-      "sha256": "2b7b39766c4ebaaa8396dac4a1919fd330c4982733f87ac76a350873f64992ff"
+      "sha256": "6d9e4fdc8bd3e4fe025a6b53f1503c36e66c10e72cf21076e30b48c4739ee922"
     },
     "internal/pages/i18n_test_overlay.go": {
       "sha256": "49a910c32787ac7b4129f7acf6324838d687a33f8ed7bb32da7c747f2e0a4440"
