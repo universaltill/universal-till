@@ -3709,6 +3709,7 @@
   "status.offline": "Offline",
   "status.online": "Online",
   "status.no_internet": "No internet",
+  "status.no_internet_reason": "The last check of the cloud failed (%s)",
   "status.plugin_updates_available": "Plugin updates available",
   "status.plugin_updates_from_main": "Updates are installed from the main till",
   "status.language_pack_update_available": "Language pack update available",

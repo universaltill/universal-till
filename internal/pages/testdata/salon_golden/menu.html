@@ -1051,7 +1051,8 @@
       
       <span class="sb-item sb-conn" id="sb-conn" data-testid="status-indicator"
             data-conn-online="Online" data-conn-offline="Offline"
-            data-conn-no-internet="No internet">
+            data-conn-no-internet="No internet"
+            data-conn-reason-title="The last check of the cloud failed (%s)">
         <span class="sb-dot" aria-hidden="true"></span>
         <span class="sb-conn-text">Online</span>
       </span>
@@ -1091,15 +1092,36 @@
         
         var NET_STATUS_URL = '/ui/net-status';
         var net = window.__utNet || (window.__utNet = { reach: null, timer: null, poll: null });
+        
+        
+        
+        
+        
+        
+        var RECENT_SYNC_S = 300;
+        function recentSync() {
+          if (net.syncAge == null || net.syncAt == null) return false;
+          var age = net.syncAge + (Date.now() - net.syncAt) / 1000;
+          return age >= 0 && age < RECENT_SYNC_S;
+        }
         function update() {
           var online = navigator.onLine;
           
           
           
           var linked = bar && bar.classList.contains('has-link');
+          el.removeAttribute('title');
+          if (!linked && recentSync()) {
+            el.classList.remove('is-offline');
+            txt.textContent = on;
+            return;
+          }
           if (online && !linked && net.reach === false) {
             el.classList.add('is-offline');
             txt.textContent = noNet;
+            
+            var tpl = el.getAttribute('data-conn-reason-title');
+            if (net.reason && tpl) el.setAttribute('title', tpl.replace('%s', net.reason));
             return;
           }
           el.classList.toggle('is-offline', !online);
@@ -1115,6 +1137,10 @@
               if (!j || !j.data || !('cloud_reachable' in j.data)) return;
               var v = j.data.cloud_reachable;
               net.reach = (v === true || v === false) ? v : null;
+              net.reason = (typeof j.data.reason === 'string') ? j.data.reason : null;
+              var age = j.data.last_sync_age_s;
+              net.syncAge = (typeof age === 'number') ? age : null;
+              net.syncAt = (typeof age === 'number') ? Date.now() : null;
               update();
             })
             .catch(function () {   });

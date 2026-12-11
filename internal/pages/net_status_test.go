@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/netreach"
 	"github.com/universaltill/universal-till/internal/pages/common"
@@ -54,7 +55,7 @@ func TestNetStatusHandler(t *testing.T) {
 		{netreach.Unreachable, "false"},
 	} {
 		st := c.st
-		if got := getNetStatus(t, netStatusHandler(func() netreach.State { return st })); got != c.want {
+		if got := getNetStatus(t, netStatusHandler(netStatusSource{Status: func() netreach.State { return st }})); got != c.want {
 			t.Errorf("%v: cloud_reachable = %s, want %s", c.st, got, c.want)
 		}
 	}
@@ -70,5 +71,77 @@ func TestNetStatusRouteDisabledIsNull(t *testing.T) {
 		if got := getNetStatus(t, mux); got != "null" {
 			t.Errorf("disabled monitor: cloud_reachable = %s, want null", got)
 		}
+	}
+}
+
+// Additive fields (no-internet chip incident, 2026-12-11): the last probe's
+// closed failure reason, when it ran, and how long ago this till last had a
+// cloud round trip (server-computed seconds, so a skewed device clock cannot
+// distort it).
+func netStatusData(t *testing.T, h http.Handler) map[string]any {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/ui/net-status", nil))
+	var env struct{ Data map[string]any }
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatal(err)
+	}
+	return env.Data
+}
+
+func TestNetStatusPayloadCarriesReasonCheckedAtAndSyncAge(t *testing.T) {
+	now := time.Date(2031, 5, 11, 10, 0, 0, 0, time.UTC)
+	checked := now.Add(-20 * time.Second)
+	d := netStatusData(t, netStatusHandler(netStatusSource{
+		Status:   func() netreach.State { return netreach.Unreachable },
+		Failure:  func() (string, time.Time) { return "dns", checked },
+		LastSync: func() time.Time { return now.Add(-90 * time.Second) },
+		Now:      func() time.Time { return now },
+	}))
+	if d["cloud_reachable"] != false {
+		t.Errorf("cloud_reachable = %v, want false", d["cloud_reachable"])
+	}
+	if d["reason"] != "dns" {
+		t.Errorf("reason = %v, want dns", d["reason"])
+	}
+	if d["checked_at"] != "2031-05-11T09:59:40Z" {
+		t.Errorf("checked_at = %v, want 2031-05-11T09:59:40Z", d["checked_at"])
+	}
+	if d["last_sync_age_s"] != float64(90) {
+		t.Errorf("last_sync_age_s = %v, want 90", d["last_sync_age_s"])
+	}
+}
+
+func TestNetStatusPayloadNullsWhenUnknown(t *testing.T) {
+	d := netStatusData(t, netStatusHandler(netStatusSource{Status: func() netreach.State { return netreach.Reachable }}))
+	for _, k := range []string{"reason", "checked_at", "last_sync_age_s"} {
+		v, ok := d[k]
+		if !ok || v != nil {
+			t.Errorf("%s = %v (present %v), want present null", k, v, ok)
+		}
+	}
+}
+
+func TestNetStatusReasonOnlyWhileUnreachable(t *testing.T) {
+	now := time.Date(2031, 5, 11, 10, 0, 0, 0, time.UTC)
+	d := netStatusData(t, netStatusHandler(netStatusSource{
+		Status:  func() netreach.State { return netreach.Reachable },
+		Failure: func() (string, time.Time) { return "", now },
+		Now:     func() time.Time { return now },
+	}))
+	if d["reason"] != nil || d["checked_at"] != "2031-05-11T10:00:00Z" {
+		t.Errorf("reason %v checked_at %v, want null and 2031-05-11T10:00:00Z", d["reason"], d["checked_at"])
+	}
+}
+
+func TestNetStatusFutureSyncCountsAsZeroAge(t *testing.T) {
+	now := time.Date(2031, 5, 11, 10, 0, 0, 0, time.UTC)
+	d := netStatusData(t, netStatusHandler(netStatusSource{
+		Status:   func() netreach.State { return netreach.Unknown },
+		LastSync: func() time.Time { return now.Add(time.Hour) },
+		Now:      func() time.Time { return now },
+	}))
+	if d["last_sync_age_s"] != float64(0) {
+		t.Errorf("last_sync_age_s = %v, want 0", d["last_sync_age_s"])
 	}
 }
