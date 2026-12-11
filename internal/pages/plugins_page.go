@@ -162,7 +162,11 @@ func registerPluginsPage(mux *http.ServeMux, d *common.Deps) {
 			hasData := plugins.PluginHasData(row.ID)
 			retained, retainedReason := false, ""
 			if hasData {
-				if years, reasonKey := plugins.PluginRetention(ctx, d.Db, paths.Plugins(), row.ID); years > 0 {
+				years, reasonKey, unknown := plugins.PluginRetention(ctx, d.Db, paths.Plugins(), row.ID)
+				switch {
+				case unknown: // ut-docs#7240: uninstall would hold the data with no end date
+					retained, retainedReason = true, httpx.T(loc, "plugins.data.delete_now.retention_unknown")
+				case years > 0:
 					retained, retainedReason = true, pluginDataReason(loc, reasonKey)
 				}
 			}

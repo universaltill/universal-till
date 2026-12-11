@@ -66,14 +66,14 @@ func TestRetentionFromTree_ByCountry(t *testing.T) {
 	write("1.0.0", `{"retention":{"keep_years":10,"keep_years_by_country":{"DE":10,"TR":5,"*":6},"reason_key":"r.new"}}`)
 	// An older snapshot with the static 10 still wins: a snapshot can never shorten a period.
 	write("0.9.0", `{"retention":{"keep_years":10,"reason_key":"r.old"}}`)
-	if y, _ := retentionFromTree(base, id, "TR"); y != 10 {
+	if y, _, err := retentionFromTree(base, id, "TR"); err != nil || y != 10 {
 		t.Fatalf("with an older static-10 snapshot present TR = %d, want 10 (longest across manifests wins)", y)
 	}
 	if err := os.RemoveAll(filepath.Join(base, id, "versions", "0.9.0")); err != nil {
 		t.Fatal(err)
 	}
 	for country, want := range map[string]int{"TR": 5, "DE": 10, "FR": 6, "": 10} {
-		if y, r := retentionFromTree(base, id, country); y != want || r != "r.new" {
+		if y, r, err := retentionFromTree(base, id, country); err != nil || y != want || r != "r.new" {
 			t.Errorf("country %q: got %d %q, want %d r.new", country, y, r, want)
 		}
 	}

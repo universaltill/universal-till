@@ -141,9 +141,24 @@ func UninstallPluginTree(ctx context.Context, db *sql.DB, pluginBaseDir, pluginI
 		logging.L().Warnf("uninstall %s: shop country unreadable, keeping data for the longest retention period: %v", pluginID, cerr)
 		country = ""
 	}
-	years, reason := retentionFromTree(pluginBaseDir, pluginID, country)
-	if _, err := DataManager().UninstallRetained(pluginID, years, reason); err != nil {
-		return fmt.Errorf("keep plugin data: %w", err)
+	years, reason, rerr := retentionFromTree(pluginBaseDir, pluginID, country)
+	var kerr error
+	if rerr != nil {
+		// Fail closed (ut-docs#7240): the code tree goes next, so retention can
+		// never be recomputed. Hold the data with no end date; a reinstall
+		// restores it. Refusing would trap broken plugins installed.
+		var kept string
+		kept, kerr = DataManager().UninstallRetentionUnknown(pluginID)
+		if kerr == nil && kept != "" {
+			logging.L().Warnf("uninstall %s: retention period unreadable, keeping its data with no end date (a reinstall restores it): %v", pluginID, rerr)
+		} else if kerr == nil {
+			logging.L().Debugf("uninstall %s: retention period unreadable, but the plugin holds no data: %v", pluginID, rerr)
+		}
+	} else {
+		_, kerr = DataManager().UninstallRetained(pluginID, years, reason)
+	}
+	if kerr != nil {
+		return fmt.Errorf("keep plugin data: %w", kerr)
 	}
 
 	if err := UninstallPlugin(ctx, db, pluginID); err != nil {

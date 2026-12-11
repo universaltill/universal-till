@@ -2074,6 +2074,7 @@
   "plugins.data.delete_now.none": "No removed data is kept for this plugin.",
   "plugins.data.delete_now.removed_kept_days": "This plugin's data is kept for a recovery period so a reinstall brings it back, then deleted automatically.",
   "plugins.data.delete_now.retained": "This plugin's data must be kept for a legal retention period and cannot be deleted yet.",
+  "plugins.data.delete_now.retention_unknown": "The till could not read how long this plugin's data must be kept, so it keeps the data and will not delete it. Install the plugin again to bring the data back.",
   "plugins.type_label": "Type:",
   "plugins.uninstall.dialog.delete_now": "Delete its saved data now. This cannot be undone. Keeping records the law requires is your responsibility.",
   "plugins.uninstall.dialog.export_first": "Export its data first",
