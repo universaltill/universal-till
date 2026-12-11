@@ -29,6 +29,40 @@ Using a phone as a card reader is set up on the main till; its additional tills 
 
 A reader the till talks to needs an internet connection to take a payment; the **Which reader?** list at the till says so under each reader. **Your own terminal** (below) works without internet.
 
+## Where to find the Reader ID
+
+The **Reader ID** is the name your card provider gives the reader. You copy it from the provider and type or paste it here. It is not a password, so it is safe to show.
+
+### Stripe reader (Stripe Reader S700 or S710, BBPOS WisePOS E)
+
+A Stripe Reader ID starts with `tmr_`, for example `tmr_FDOt2wlRZEdpd7`.
+
+1. Make sure the reader is switched on and connected to the internet.
+2. If the reader is not in your Stripe account yet, add it by following Stripe's own reader setup guide.
+3. Sign in to your Stripe Dashboard on a computer or phone.
+4. Find your readers in the Dashboard. They are usually under **Terminal**. If you cannot find them, search the Dashboard for "Readers".
+5. Open the reader you want. Its ID starts with `tmr_`.
+6. Copy the ID.
+7. On the till, open **Settings → Payments → Card readers**.
+8. Type a **Reader name**.
+9. Choose **Card (Stripe)** as the **Provider**.
+10. Paste the ID into **Reader ID**.
+11. Tap **Add reader**.
+
+A Stripe reader that connects by Bluetooth or USB (such as the BBPOS WisePad 3) cannot be added here yet.
+
+### SumUp reader (SumUp Solo)
+
+A SumUp Reader ID usually starts with `rdr_`. It comes from pairing the reader with your SumUp account, using a pairing code from the reader. A pairing code runs out after 5 minutes. The till cannot do this pairing for you yet: follow SumUp's own help for connecting a Solo, and keep the Reader ID it gives you.
+
+1. On the till, open **Settings → Payments → Card readers**.
+2. Type a **Reader name**.
+3. Choose **Card (SumUp)** as the **Provider**.
+4. Paste the ID into **Reader ID**.
+5. Tap **Add reader**.
+
+Other SumUp readers (for example Solo Lite or Air) connect by Bluetooth and cannot be added here.
+
 ## Your own terminal
 
 If you already have a card terminal that is not connected to the till, add it so cashiers can record its payments. In **Settings → Payments → Card readers**, enter a name and tap **Add your own terminal**. It needs no provider and no reader ID, and it works without internet. It appears under **Which reader?** at the till, never on the self-order kiosk. The till never talks to this terminal: the cashier types the amount into it and then tells the till the result (see [Payments](/help/payments)).
