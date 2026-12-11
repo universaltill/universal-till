@@ -633,7 +633,7 @@
       "sha256": "f36fb6d3020e4f263e64bcb6d1dd91d8e376eef275fb140250bf9e49911e9332"
     },
     "internal/pages/held_sale_sync_proxy.go": {
-      "sha256": "bf2ab1531794d58d8f751f7513ae62af48951d6ecaa257ac15df4c5a5f1c1427"
+      "sha256": "5c68803c0c9d2173ac78df780f14f0c838cfffcea03c0bc0a7b2aff8fe414790"
     },
     "internal/pages/i18n_test_overlay.go": {
       "sha256": "49a910c32787ac7b4129f7acf6324838d687a33f8ed7bb32da7c747f2e0a4440"
