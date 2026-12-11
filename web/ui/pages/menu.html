@@ -18,6 +18,13 @@
 <div id="pfand-notice" class="pfand-notice" aria-live="polite" data-testid="pfand-notice"></div>
 
 {{ if .shopTypeBanner }}{{ template "shop_type_undo_banner.html" .shopTypeBanner }}{{ end }}<div class="menu-grid">
+  {{ with .cloudTile }}
+  <a class="menu-tile menu-tile-cloud{{ if .Paid }} is-paid{{ end }}" href="{{ .Href }}" data-testid="menu-cloud-tile">
+    <span class="menu-ico" aria-hidden="true">{{ icon "shield" }}</span>
+    <span class="menu-label">{{ .Label }}</span>
+    <span class="menu-sub">{{ .Sub }}</span>
+  </a>
+  {{ end }}
   {{ range .Tiles }}
   {{/* ADR-0088: a `layout` plugin may group tiles; the heading spans the
        grid row and appears only where the group changes, so a till with

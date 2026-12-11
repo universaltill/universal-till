@@ -1,0 +1,174 @@
+package pages
+
+import (
+	"errors"
+	"fmt"
+	"html"
+	"net/http"
+	"net/mail"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/universaltill/universal-till/internal/credheal"
+	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/enroll"
+	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/logging"
+	"github.com/universaltill/universal-till/internal/pages/common"
+)
+
+// subscriptionCardHref is the Settings card that shows the plan (Shop and
+// sync > Subscription): where a paid shop manages its plan.
+const subscriptionCardHref = "/settings#subscription"
+
+// paidPlanActive reports whether this till has an active paid plan (cached
+// entitlement only, no network).
+func paidPlanActive(d *common.Deps, r *http.Request, locale string) (subscriptionView, bool) {
+	v := subscriptionViewFor(r.Context(), d.Settings, time.Now(), locale)
+	return v, v.State == "active" && v.hasPaidPlan()
+}
+
+// cloudLocale clamps a request locale before it is sent to the cloud or stored
+// with the terms: a shipped locale's primary subtag, else the till's own
+// default (a hostile ?lang= never leaves the till).
+func cloudLocale(raw string) string {
+	l := strings.ToLower(strings.TrimSpace(raw))
+	if i := strings.IndexAny(l, "-_"); i >= 0 {
+		l = l[:i]
+	}
+	if len(l) >= 2 && len(l) <= 8 {
+		for _, a := range httpx.AvailableLocales() {
+			if strings.EqualFold(a, l) {
+				return l
+			}
+		}
+	}
+	if def := strings.ToLower(httpx.DefaultLocale()); len(def) >= 2 && len(def) <= 8 {
+		return def
+	}
+	return "en"
+}
+
+// registerCloudConnect: GET /cloud is the one simple page for starting the
+// cloud (onboarding items 3/7/12, owner 2026-12-07): why, an email box, and a
+// pairing-code field for an account that already exists. POST
+// /api/enrol/claim-email asks the cloud to mail a one-time link; clicking it
+// signs the owner in and claims this till's shop. The till never sees the link.
+func registerCloudConnect(mux *http.ServeMux, d *common.Deps, posRepo *data.POSRepo) {
+	mux.HandleFunc("GET /cloud", func(w http.ResponseWriter, r *http.Request) {
+		if !requirePage(d, w, r, "settings") {
+			return
+		}
+		// A shop on an active paid plan is not pitched a trial: its plan is
+		// managed on the Settings subscription card.
+		if _, paid := paidPlanActive(d, r, httpx.RequestLocale(r)); paid {
+			http.Redirect(w, r, subscriptionCardHref, http.StatusSeeOther)
+			return
+		}
+		st := enroll.CurrentStatus()
+		httpx.Render("ui/pages/cloud_connect.html", map[string]any{
+			"title":       httpx.T(httpx.ResolveLocale(w, r), "cloud.connect.title"),
+			"theme":       d.ResolvedTheme(r),
+			"registered":  st.Registered,
+			"viaMainTill": st.ViaMainTill,
+			"linkOutOK":   accountLinkOutAllowed(),
+			"trial":       planPurchaseAllowed(),
+			"terms":       termsView(r.Context(), d, httpx.ResolveLocale(w, r)),
+		})(w, r)
+	})
+	mux.HandleFunc("POST /api/enrol/claim-email", func(w http.ResponseWriter, r *http.Request) {
+		locale := cloudLocale(httpx.RequestLocale(r)) // never a raw ?lang= (it goes to the cloud)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_ = r.ParseForm()
+		accepted := termsAlreadyAccepted(r.Context(), d)
+		if !accepted && !termsTicked(r) {
+			fmt.Fprintf(w, `<span class="error" role="alert">✗ %s</span>`, html.EscapeString(httpx.T(locale, "settings.enrol.terms.accept_required")))
+			return
+		}
+		addr, err := mail.ParseAddress(strings.TrimSpace(r.Form.Get("email")))
+		if err != nil || len(addr.Address) > 254 || !strings.Contains(addr.Address, ".") {
+			fmt.Fprintf(w, `<span class="error" role="alert">✗ %s</span>`, html.EscapeString(httpx.T(locale, "cloud.connect.email_invalid")))
+			return
+		}
+		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		if elev.Outcome == needsElevation {
+			renderElevationPrompt(w, r, "/api/enrol/claim-email", "#cloud-email-msg",
+				httpx.T(locale, "elevation.summary.enrol_claim_email"),
+				[]elevationHiddenField{{Name: "accept_terms", Value: r.Form.Get("accept_terms")}, {Name: "email", Value: addr.Address}}, elev)
+			return
+		}
+		// The terms come first (owner 2026-12-07): stored here, then sent to the
+		// cloud, and only then is the link emailed.
+		if !accepted {
+			if err := enroll.RecordTermsAcceptance(r.Context(), d.Settings, locale); err != nil {
+				logging.L().Errorf("cloud connect: record terms acceptance: %v", err)
+				fmt.Fprintf(w, `<span class="error" role="alert">✗ %s</span>`, html.EscapeString(httpx.T(locale, "settings.error.save_failed")))
+				return
+			}
+		}
+		// Idempotent: terms the cloud already has are neither re-sent nor
+		// audited again on every press.
+		if !enroll.TermsSent(r.Context(), d.Settings) {
+			if err := enroll.SendTermsAcceptance(r.Context(), d.Cfg, d.Settings); err != nil {
+				logging.L().Warnf("cloud connect: terms send failed: %v", err)
+				key := "settings.enrol.terms.send_failed"
+				switch {
+				case enroll.IsServiceRefused(err):
+					key = "settings.enrol.service_unavailable"
+				case errors.Is(err, enroll.ErrTillNotRegistered):
+					key = "settings.enrol.not_registered"
+				}
+				fmt.Fprintf(w, `<span class="error" role="alert">✗ %s</span>`, html.EscapeString(httpx.T(locale, key)))
+				return
+			}
+			settingsAudit(r, posRepo, elev, "enrollment", enroll.CurrentStatus().StoreID, "terms_accepted", map[string]any{"terms_version": enroll.TermsVersion})
+		}
+		if err := enroll.ClaimEmail(r.Context(), d.Cfg, addr.Address, locale); err != nil {
+			logging.L().Warnf("claim email failed: %v", err)
+			key := "cloud.connect.email_failed" // no answer at all: the connection
+			var he *enroll.RegisterHTTPError
+			text := ""
+			switch {
+			case errors.Is(err, enroll.ErrTillNotRegistered):
+				key = "settings.enrol.not_registered"
+			case enroll.IsServiceRefused(err):
+				key = "settings.enrol.service_unavailable"
+			case errors.As(err, &he):
+				// ADR-0253: each cloud answer has its own plain sentence;
+				// the raw body is only logged.
+				switch he.Status {
+				case http.StatusBadRequest:
+					key = "cloud.connect.email_rejected"
+				case http.StatusUnauthorized:
+					// The cloud refused this till's credential, not a network
+					// problem (same mapping as claim-code); tell the heal engine.
+					key = "settings.enrol.claim_unauthorized"
+					switch he.Code {
+					case "unauthorized", "token_retired", "device_revoked":
+						credheal.Report(credheal.Signal{Source: "claim", Code: he.Code})
+					}
+				case http.StatusConflict:
+					key = "cloud.connect.email_already_claimed"
+				case http.StatusTooManyRequests:
+					key = "cloud.connect.email_rate_limited"
+					if secs, e := strconv.Atoi(he.RetryAfter); e == nil && secs > 0 && secs < 86400 {
+						text = fmt.Sprintf(httpx.T(locale, "cloud.connect.email_rate_limited_wait"), (secs+59)/60)
+					}
+				case http.StatusServiceUnavailable:
+					key = "cloud.connect.email_mail_unavailable"
+				default: // 404 (an older cloud) and anything else
+					key = "cloud.connect.email_unavailable"
+				}
+			}
+			if text == "" {
+				text = httpx.T(locale, key)
+			}
+			fmt.Fprintf(w, `<span class="error" role="alert">✗ %s</span>`, html.EscapeString(text))
+			return
+		}
+		requestOperatorCheckin(d, claimCheckinWindow)
+		fmt.Fprintf(w, `<p class="cloud-sent" role="status" data-testid="cloud-email-sent">✓ %s</p>`,
+			html.EscapeString(fmt.Sprintf(httpx.T(locale, "cloud.connect.email_sent"), addr.Address)))
+	})
+}

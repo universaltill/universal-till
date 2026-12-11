@@ -760,6 +760,8 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	setUpdateApplyBackground(bgCtx, wg) // the manual apply runs on the background context and drain (ut-docs#7799)
 	registerUpdateAPI(mux, dp)
 	registerMenu(mux, dp)
+	// Onboarding: the simple "Start your cloud" page the Menu's first tile opens.
+	registerCloudConnect(mux, dp, data.NewPOSRepo(db))
 	registerMenuLayoutSettings(mux, dp) // ADR-0088 Decision D: the hidden-tiles findability surface
 	registerAdmin(mux, dp)              // /admin tree page the Menu launcher's gated "Administration" tile opens (ut-docs#2008)
 	wireCutoutOffer(dp)                 // ut-docs#3127: before catalog.Register, which reads it per request

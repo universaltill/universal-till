@@ -156,6 +156,10 @@ func writeDemoRefusal(w http.ResponseWriter, r *http.Request, status int) {
 // demoDeniedRoutes are refused in the demo whatever the allow-list says
 // (ADR-0113 §1.5). Exact mux patterns, grouped by why.
 var demoDeniedRoutes = map[string]bool{
+	// Starting the cloud records terms acceptance and emails a link: a demo till
+	// never connects (the Menu's cloud tile is hidden there too).
+	"GET /cloud":                  true,
+	"POST /api/enrol/claim-email": true,
 	// ut-docs#7101: the picture viewer's cache refill talks to the cloud
 	// asset host; a demo till never reports or syncs.
 	"POST /ui/item-gallery/fetch": true,

@@ -845,6 +845,12 @@ body.menu-screen .session-admin-link { display: none; }
 }
 .menu-tile:hover, .menu-tile:active { border-color: var(--brand); transform: translateY(-2px); }
 .menu-tile.ut-pressed, .menu-tile.ut-nav-pending { border-color: var(--brand); }
+/* Onboarding: the cloud tile is first and calm green (safe, kept for you). */
+.menu-tile-cloud { background: var(--success-tint); border-color: var(--success-tint-border); }
+.menu-tile-cloud .menu-ico { color: var(--success); }
+.menu-tile-cloud.is-paid { background: var(--surface); }
+.menu-tile-cloud:hover, .menu-tile-cloud:active { border-color: var(--success); }
+.menu-sub { font-size: .95rem; color: var(--muted); }
 .menu-ico { font-size: 2.9rem; line-height: 1; }
 /* ut-docs#1720/#1845: every tile icon is a drawn glyph now (menu_page.go's
    iconSVGFor), never an emoji. Sized in absolute units rather than in em,
@@ -9495,3 +9501,22 @@ a[data-delivery-waiting]::after { content: ""; position: absolute; inset-block-s
 #rd-form .field-checks input[type="checkbox"] { inline-size: 1.4rem; block-size: 1.4rem; flex: none; }
 #rd-form .field-checks label.rd-logo-align { flex-direction: column; align-items: stretch; gap: .25rem; padding-block: .4rem; }
 #rd-form .field-checks label.rd-logo-align select { inline-size: 100%; }
+
+/* Onboarding: the simple "Start your cloud" page, calm green hero, one email box. */
+.cloud-connect { max-inline-size: 36rem; margin-inline: auto; display: grid; gap: 1.2rem; }
+.cloud-hero { padding: 1.2rem; border-radius: var(--radius-lg); background: var(--success-tint); border: 1px solid var(--success-tint-border); }
+.cloud-hero-line { font-size: 1.3rem; font-weight: 600; margin: 0 0 .6rem; }
+.cloud-hero-list { margin: 0; padding-inline-start: 1.2rem; display: grid; gap: .4rem; }
+.cloud-email { display: grid; gap: .6rem; }
+.cloud-email-label { font-weight: 600; }
+.cloud-email input[type=email] { min-height: 52px; font-size: 1.15rem; }
+.cloud-go { min-height: 56px; justify-content: center; font-size: 1.15rem; font-weight: 600; background: var(--success); border-color: var(--success); color: var(--accent-contrast); }
+@supports (color: color-mix(in srgb, red, blue)) { .cloud-go:hover, .cloud-go:active, .cloud-go:focus-visible { background: color-mix(in srgb, var(--success) 72%, #000); border-color: color-mix(in srgb, var(--success) 72%, #000); } }
+.cloud-sent { padding: .8rem; border-radius: var(--radius); background: var(--success-tint); border: 1px solid var(--success-tint-border); margin: 0; }
+.cloud-terms-card { padding: 1rem 1.1rem; border: 2px solid var(--success); border-radius: var(--radius-lg); background: var(--surface); display: grid; gap: .6rem; }
+.cloud-terms-card h2 { margin: 0; font-size: 1.15rem; }
+.cloud-terms-card p { margin: 0; }
+.cloud-terms { display: flex; gap: .6rem; align-items: flex-start; min-height: 44px; font-weight: 600; }
+.cloud-terms input { inline-size: 1.4rem; block-size: 1.4rem; margin-block-start: .15rem; }
+.cloud-terms-link { min-height: 44px; display: inline-flex; align-items: center; font-weight: 600; }
+.cloud-terms-done { color: var(--success); font-weight: 600; }
