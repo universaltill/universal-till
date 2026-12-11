@@ -252,7 +252,7 @@ func TestSyncPullPathsAreExempt(t *testing.T) {
 		"/api/sync/held-sales/upsert",
 		"/api/sync/held-sales/delete",
 		// ADR-0093 Amendment B (ut-docs#2712): the atomic claim a replica's
-		// resume (claimHeldSaleOnPrimary) makes before restoring an order.
+		// resume (claimHeldSaleOnPrimaryIf) makes before restoring an order.
 		// Missing here, every claim is 401'd, the resume silently falls back
 		// to local-only, and the double-tender this endpoint closes is back.
 		"/api/sync/held-sales/claim",

@@ -148,21 +148,6 @@ func upsertHeldSaleOnPrimary(ctx context.Context, d *common.Deps, client *http.C
 	return true, out.Data.Applied, out.Data.UpdatedAt, out.Data.CreatedAt
 }
 
-// claimHeldSaleOnPrimary tries POST /api/sync/held-sales/claim on the
-// primary (ADR-0093 Amendment B, ut-docs#2712). ok=false on ANY failure --
-// not a replica, network error, timeout, non-200, malformed body, or a
-// "claimed" answer with no row to resume -- same contract as
-// upsertHeldSaleOnPrimary, and the caller falls back to its local row. When
-// ok: claimed=true hands back the primary's row, now deleted there and
-// tombstoned, so this till alone owns it; claimed=false with known=true
-// means another till already resolved it (a claim or delete of its own);
-// known=false means nothing there contradicts this till's own copy -- the
-// primary never learned of the id, or the only tombstone is this till's own.
-func claimHeldSaleOnPrimary(ctx context.Context, d *common.Deps, client *http.Client, id string) (ok, claimed, known bool, row data.HeldSale) {
-	ok, claimed, known, _, row = claimHeldSaleOnPrimaryIf(ctx, d, client, id, nil)
-	return ok, claimed, known, row
-}
-
 // heldSaleExpect is what an elevated cancel's approval was bound to
 // (ut-docs#8099); nil means an unconditional claim.
 type heldSaleExpect struct{ UpdatedAt, PayloadSHA256 string }
@@ -176,10 +161,19 @@ func (e *heldSaleExpect) matches(h data.HeldSale) bool {
 	return e == nil || (h.UpdatedAt == e.UpdatedAt && data.HeldPayloadSHA256(h.Payload) == e.PayloadSHA256)
 }
 
-// claimHeldSaleOnPrimaryIf is claimHeldSaleOnPrimary with an optional
-// expectation (ut-docs#8099). changed=true: the primary answered that the
-// order differs from the expectation and took nothing. nil expect sends the
-// same request body as before (omitempty).
+// claimHeldSaleOnPrimaryIf tries POST /api/sync/held-sales/claim on the
+// primary (ADR-0093 Amendment B, ut-docs#2712). ok=false on ANY failure --
+// not a replica, network error, timeout, non-200, malformed body, or a
+// "claimed" answer with no row to resume -- same contract as
+// upsertHeldSaleOnPrimary, and the caller falls back to its local row. When
+// ok: claimed=true hands back the primary's row, now deleted there and
+// tombstoned, so this till alone owns it; claimed=false with known=true
+// means another till already resolved it (a claim or delete of its own);
+// known=false means nothing there contradicts this till's own copy -- the
+// primary never learned of the id, or the only tombstone is this till's own.
+// expect is optional (ut-docs#8099): changed=true means the primary answered
+// that the order differs from the expectation and took nothing. nil expect
+// sends the same unconditional request body as before (omitempty).
 func claimHeldSaleOnPrimaryIf(ctx context.Context, d *common.Deps, client *http.Client, id string, expect *heldSaleExpect) (ok, claimed, known, changed bool, row data.HeldSale) {
 	var out struct {
 		Data *syncHeldSaleClaimResult `json:"data"`

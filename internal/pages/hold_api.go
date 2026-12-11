@@ -441,7 +441,7 @@ func cancelHeldSale(ctx context.Context, d *common.Deps, repo *data.HeldSalesRep
 	// a primary that gave no usable answer returns that (a reachable primary
 	// that no longer lists a synced mirror is already refused as not found
 	// above). "No usable answer" is mostly a transport failure, but also a
-	// non-200 or malformed reply (claimHeldSaleOnPrimary's ok=false) --
+	// non-200 or malformed reply (claimHeldSaleOnPrimaryIf's ok=false) --
 	// refusing is the safe direction for all of them; the next successful
 	// reconcile settles the mirror either way.
 	if !claimed && held.PrimarySynced {

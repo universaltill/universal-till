@@ -37,3 +37,6 @@
 
 ## Verdict
 Approve after L1/L5. Merge ut-docs#8114 first.
+
+## CI follow-up
+`guard-deadcode-baseline.sh` (desktop-shell job) flagged `claimHeldSaleOnPrimary` as unreachable: once every production caller used `claimHeldSaleOnPrimaryIf`, only tests called the wrapper. The wrapper is removed, its contract comment moved onto `claimHeldSaleOnPrimaryIf`, and the tests now call it with a `nil` expectation (the same request body as before).
