@@ -815,6 +815,12 @@ func dispatchFiscalSignAsk(ctx context.Context, d *common.Deps, in *pos.SaleInpu
 	if off, reason := fiscalKnownOffline(ctx, d, fiscalSignAskEvent, in.Offline); off {
 		return fiscalSignResult{Outcome: fiscalSignSkippedOffline, Reason: reason}
 	}
+	// Owner switch / open circuit breaker (fiscal_sign_breaker.go): same
+	// unsigned-and-declared path, no 3 s wait per sale on a provider that is
+	// down. The sale is not marked offline or sync-queued.
+	if skip, reason := fiscalSigningSkip(ctx, d); skip {
+		return fiscalSignResult{Outcome: fiscalSignSkippedOffline, Reason: reason}
+	}
 	payload := buildFiscalSignPayload(in, time.Now().UTC())
 	// ADR-0077 D2: echo back whatever fiscal.sign.start (Decision 1) managed
 	// to capture for THIS sale — best-effort read, exactly as best-effort as
@@ -847,6 +853,7 @@ func dispatchFiscalSignAsk(ctx context.Context, d *common.Deps, in *pos.SaleInpu
 	// stays bounded (ADR-0003).
 	res := askFiscalSign(ctx, bus, payload)
 	res.Asked = true
+	noteFiscalSignResult(ctx, d, res)
 	return res
 }
 
