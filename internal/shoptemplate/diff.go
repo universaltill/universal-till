@@ -122,6 +122,36 @@ func Diff(oldT, newT *Resolved, ledger Ledger, current map[string]string, base B
 	return p
 }
 
+// WithOwnerValues is the "Re-apply shop type" view of a preview (ut-docs#8121):
+// every value the template suggests that differs from what the shop has now,
+// including values the shop set itself, becomes a ValueChange the manager may
+// tick. Nothing is overwritten unless ticked. Pure; p is not modified.
+func (p Preview) WithOwnerValues(t *Resolved, current map[string]string) Preview {
+	out := p
+	out.Values = append([]ValueChange(nil), p.Values...)
+	out.Kept = nil
+	have := map[string]bool{}
+	for _, v := range out.Values {
+		have[v.Key] = true
+	}
+	suggested := map[string]string{}
+	for _, s := range t.Seeds() {
+		if SeedValueValid(s.Key, s.Value) {
+			suggested[s.Key] = s.Value
+		}
+	}
+	for _, k := range p.Kept {
+		want, ok := suggested[k]
+		if !ok || have[k] || current[k] == want {
+			out.Kept = append(out.Kept, k)
+			continue
+		}
+		out.Values = append(out.Values, ValueChange{Key: k, Now: current[k], Suggested: want})
+	}
+	sort.Slice(out.Values, func(a, b int) bool { return out.Values[a].Key < out.Values[b].Key })
+	return out
+}
+
 // classKeys is the sorted union of the keys either template classes for a kind.
 func classKeys(a, b *Resolved, kind Kind) []string {
 	set := map[string]bool{}

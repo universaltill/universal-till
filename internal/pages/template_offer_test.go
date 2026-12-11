@@ -84,8 +84,10 @@ func TestTemplateOffer_NoTypeActiveAndSalonLegacyGetNoCard(t *testing.T) {
 		t.Error("a legacy service shop (salon layout) gets no offer card")
 	}
 	stChange(t, mux, "retail") // accepted: active
-	if body := getAs(mux, "/settings", &mgrUser).Body.String(); strings.Contains(body, offerCard) || strings.Contains(body, "Tidy my menu for") {
-		t.Error("an active shop has no offer and no tidy button")
+	// An active shop gets no legacy "Tidy my menu" offer or button; it may get
+	// the "New recommended settings" card when retail suggests unset values.
+	if body := getAs(mux, "/settings", &mgrUser).Body.String(); strings.Contains(body, "Tidy your menu for your shop type") || strings.Contains(body, "Tidy my menu for") {
+		t.Error("an active shop has no legacy offer and no tidy button")
 	}
 }
 
