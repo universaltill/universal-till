@@ -23,6 +23,45 @@ keywords: [printer, receipt, kitchen, labels, paper, reprint, nothing printing, 
 
 Prints receipts, invoices and end-of-day reports on a thermal receipt printer or a regular office printer; kitchen orders can print to a separate printer.
 
+## Connect a receipt printer, step by step
+
+Use these steps if you have never set up a printer before. You need a manager or admin login, because only they see the **Find printers on this network** and **Print test receipt** buttons. A cashier is asked for a manager's PIN when saving. Do these steps on the till that should print.
+
+### A printer on WiFi or a network cable
+
+1. Switch the printer on and load the paper.
+2. Connect the printer to the same WiFi or network as the till. The printer's own manual says how.
+3. On the till, open **Settings → Receipt printer**.
+4. Under **Connection**, choose **Network (IP)**.
+5. Tap **Find printers on this network**.
+6. When your printer appears, tap **Use for receipt printer** (not **Use for kitchen printer**). Its address is now filled in for you.
+7. Tap **Save printer**. The test in the next step uses the saved settings.
+8. Tap **Print test receipt**. A short slip that says "TEST PRINT" comes out.
+
+If no printer appears in step 5, type the printer's address into **Printer address** instead, for example `192.168.1.50`. The printer's manual says how to find it. You do not need to type `:9100` at the end: the till adds it.
+
+### A printer plugged into the till by USB
+
+1. Switch the printer on, load the paper, and plug its USB cable into the till.
+2. On the till, open **Settings → Receipt printer**.
+3. Under **Connection**, choose **USB device**.
+4. In **Device path**, type where the printer is plugged in. On a Linux till or a Raspberry Pi this is usually `/dev/usb/lp0`. If your till is not a Linux or Raspberry Pi till, use **Network (IP)** or **Regular printer** instead.
+5. Tap **Save printer**.
+6. Tap **Print test receipt**.
+
+### An ordinary office printer
+
+1. Make sure the printer already works from this computer, for example by printing a document.
+2. On the till, open **Settings → Receipt printer**.
+3. Under **Connection**, choose **Regular printer (system / HP, plain text)**. If a warning says this till cannot print this way, choose **Network (IP)** or **USB device** instead.
+4. Leave **Printer address** empty to use the computer's default printer.
+5. Tap **Save printer**.
+6. Tap **Print test receipt**.
+
+An office printer prints plain text only: it cannot print shelf labels with barcodes.
+
+If the test slip does not come out, see "Nothing is printing" below. The sections below explain every printer setting in full.
+
 ## Setting up your printer
 
 1. In Settings choose your printer's **Connection**: **Network (IP)** for a WiFi/Ethernet thermal printer, **USB device** for one plugged in (e.g. `/dev/usb/lp0` on Linux/Pi), or **Regular printer (system / HP, plain text)** to send receipts as plain text to your computer's own default printer instead — put a specific printer name in Address to target one, or leave it blank for the default. On a till with no printer set up in its operating system (for example a kiosk built from the till image), Settings shows a warning under **Connection** when **Regular printer** is picked: choose **Network (IP)** or **USB device** for the receipt printer instead (see item 4 under "Nothing is printing").
