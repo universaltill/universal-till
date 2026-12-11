@@ -102,3 +102,7 @@ and the owner's call on ordering before merge.
 ## Fixes after review
 
 F1 (paid tile links to /settings#subscription; GET /cloud for a paid shop redirects there), F2 (no purchase verb when NoPlanPurchase), F3 (email help and help topic no longer promise the emailed link works today), F4 (own PIN summary key), F5 (401 mapped like the claim-code handler, credheal report), F6 (terms sent and audited once), F7 (locale clamped to a shipped tag), F8 (theme tokens on `.cloud-go`) are fixed, each with a test (`cloud_connect_test.go`). Targeted tests, the i18n, i18n-meta, compliance, help-topics and RTL guards pass; the full gate and Linux docs-shots run before the push. Verdict after fixes: approved to merge. Deferred: the cloud endpoint `POST /v1/stores/claim-email` (needs an ADR and a ut-cloud card; until then the page answers "use a pairing code"); dark theme, 360px phone, RTL, German long strings and kiosk were not looked at in the review (CSS uses logical properties and theme tokens).
+
+## Full-gate finding
+
+`TestServiceTemplateReplaysSalonByteIdentical` failed in the full `./internal/pages` run: the service-shop `menu.html` golden does not contain the new first tile. The difference is exactly the 7 added tile lines (checked with a diff against the test's own "got" output), so the golden was refreshed on purpose, as it was for ut-docs#7941 and the TEST banner. The other salon goldens are unchanged.
