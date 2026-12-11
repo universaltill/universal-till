@@ -196,7 +196,7 @@ func saveShopSettings(ctx context.Context, d *common.Deps, elev elevationCheck, 
 			in.ApproverID = elev.ApproverID
 			// ut-docs#7905: the PIN the approver typed is the operator proof
 			// (sent only over pinned TLS, see applySettingsOnMain).
-			in.ActorPIN = string(elev.ProofPIN)
+			in.ActorPIN = elev.ProofPIN.reveal()
 		}
 		answered, err := applySettingsOnMain(ctx, d, settingsSyncProxyClient, in)
 		if err != nil {

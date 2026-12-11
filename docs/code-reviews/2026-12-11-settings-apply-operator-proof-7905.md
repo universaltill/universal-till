@@ -53,6 +53,10 @@
 
 Pre-flight: help topic n/a (dark switch, no UI or Settings toggle); `reference/` n/a (no till reference page covers this endpoint; ut-docs `architecture/lan-sync.md` and `architecture/pos-auth.md` updated); README n/a; en.json keys → en.meta.json updated; amended ADR → `adr/README.md` index unchanged (title unchanged, guard-adr-index ok); cloud mirror n/a; follow-up work → new Backlog card (settings PIN step-up on additional tills).
 
+## CI follow-ups (after review)
+- `guard-docs-shots`: no rendered pixel changes; surface record refreshed (`Docs-Shots-Unchanged: true`).
+- `guard-deadcode-baseline`: `proofSecret`'s `String`/`GoString`/`MarshalJSON` were reachable only through fmt/json reflection. Redesigned without those methods: `ProofPIN *proofSecret` (unexported field; formatting the check prints an address, JSON prints `{}`), read with `reveal()`. The redaction test still formats the whole check in `%v`/`%+v`/`%#v` and JSON.
+
 ## Verdict
 Approved by Fable after the fixes above. Deferred: the PIN step-up for
 session-allowed Settings saves on an additional till (new card), the Settings

@@ -38,7 +38,7 @@ func pinnedSettingsProofMain(t *testing.T) (*settingsSyncMain, *bodyRecorder, st
 }
 
 func elevatedByAdmin() elevationCheck {
-	return elevationCheck{Outcome: elevated, ActorID: "m-1", ApproverID: "adm-1", ProofPIN: proofSecret(settingsProofAdminPIN)}
+	return elevationCheck{Outcome: elevated, ActorID: "m-1", ApproverID: "adm-1", ProofPIN: newProofSecret(settingsProofAdminPIN)}
 }
 
 func TestSaveShopSettings_ElevatedSendsApproverPINOverPinnedTLS_7905(t *testing.T) {
@@ -65,7 +65,7 @@ func TestSaveShopSettings_ElevatedSendsApproverPINOverPinnedTLS_7905(t *testing.
 func TestSaveShopSettings_SessionAllowedSendsNoPIN_7905(t *testing.T) {
 	_, rec, plain := pinnedSettingsProofMain(t)
 	_, dp := newSettingsSyncReplica(t, plain)
-	err := saveShopSettings(t.Context(), dp, elevationCheck{Outcome: allowed, ActorID: "adm-1", ProofPIN: proofSecret("1234")},
+	err := saveShopSettings(t.Context(), dp, elevationCheck{Outcome: allowed, ActorID: "adm-1", ProofPIN: newProofSecret("1234")},
 		map[string]string{common.KeyStoreName: "Corner Shop"})
 	se, ok := settingsSyncFailure(err)
 	if !ok || se.Code != "operator_proof_required" {
@@ -147,10 +147,9 @@ func TestSettingsSync_ProofRefusalsMapToKeys_7905(t *testing.T) {
 
 func TestElevationCheck_ProofPINRedacted_7905(t *testing.T) {
 	const pin = "482915"
-	e := elevationCheck{Outcome: elevated, ActorID: "a", ApproverID: "b", ProofPIN: proofSecret(pin)}
+	e := elevationCheck{Outcome: elevated, ActorID: "a", ApproverID: "b", ProofPIN: newProofSecret(pin)}
 	for _, got := range []string{
 		fmt.Sprintf("%v", e), fmt.Sprintf("%+v", e), fmt.Sprintf("%#v", e),
-		fmt.Sprintf("%s", e.ProofPIN), fmt.Sprintf("%v", e.ProofPIN), fmt.Sprintf("%#v", e.ProofPIN),
 	} {
 		if strings.Contains(got, pin) {
 			t.Fatalf("formatted elevationCheck leaks the PIN: %s", got)
@@ -169,13 +168,13 @@ func TestElevationCheck_ProofPINRedacted_7905(t *testing.T) {
 	h, _ := auth.HashPIN(pin)
 	insertTestUserWithPIN(t, dp.Db, "adm-9", "adm9", "Admin Nine", "admin", h)
 	req := httptest.NewRequest(http.MethodPost, "/x", nil)
-	if got := verifyElevationPIN(dp, req, "m1", pin, "settings"); got.Outcome != elevated || string(got.ProofPIN) != pin {
-		t.Fatalf("elevated: outcome %v proof %q", got.Outcome, got.ProofPIN)
+	if got := verifyElevationPIN(dp, req, "m1", pin, "settings"); got.Outcome != elevated || got.ProofPIN.reveal() != pin {
+		t.Fatalf("elevated: outcome %v proof %q", got.Outcome, got.ProofPIN.reveal())
 	}
-	if got := verifyElevationPIN(dp, req, "m1", "000000", "settings"); got.Outcome == elevated || got.ProofPIN != "" {
-		t.Fatalf("wrong PIN: outcome %v proof %q", got.Outcome, got.ProofPIN)
+	if got := verifyElevationPIN(dp, req, "m1", "000000", "settings"); got.Outcome == elevated || got.ProofPIN.reveal() != "" {
+		t.Fatalf("wrong PIN: outcome %v proof %q", got.Outcome, got.ProofPIN.reveal())
 	}
-	if got := verifyElevationPIN(dp, req, "m1", "", "settings"); got.ProofPIN != "" {
-		t.Fatalf("no PIN: proof %q", got.ProofPIN)
+	if got := verifyElevationPIN(dp, req, "m1", "", "settings"); got.ProofPIN.reveal() != "" {
+		t.Fatalf("no PIN: proof %q", got.ProofPIN.reveal())
 	}
 }

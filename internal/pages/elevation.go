@@ -77,20 +77,24 @@ type elevationCheck struct {
 	Err        error  // set when a PIN WAS supplied but failed
 	// ProofPIN is the PIN the approver typed, set ONLY by verifyElevationPIN
 	// when Outcome == elevated (ut-docs#7905). saveShopSettings forwards it
-	// as the operator proof; redacted in every format so a stray %v or JSON
-	// never shows it.
-	ProofPIN proofSecret
+	// as the operator proof. A pointer to an unexported field: %v/%+v/%#v of
+	// the check print an address and JSON prints {}, never the PIN.
+	ProofPIN *proofSecret
 }
 
-// proofSecret is a PIN that must never reach a log line, a format verb or
-// JSON. Read it only with string(p).
-type proofSecret string
+// proofSecret holds a PIN that must never reach a log line, a format verb or
+// JSON. Read it only with reveal(); never format the pointer's target itself.
+type proofSecret struct{ pin string }
 
-func (proofSecret) String() string   { return "[redacted]" }
-func (proofSecret) GoString() string { return `"[redacted]"` }
+func newProofSecret(pin string) *proofSecret { return &proofSecret{pin: pin} }
 
-// MarshalJSON writes an empty string, never the PIN.
-func (proofSecret) MarshalJSON() ([]byte, error) { return []byte(`""`), nil }
+// reveal returns the PIN, or "" for none.
+func (p *proofSecret) reveal() string {
+	if p == nil {
+		return ""
+	}
+	return p.pin
+}
 
 // checkOrElevate is the generalized manager-override-elevation gate
 // (ut-docs#557): a canPerform()-gated, mutating, audit-writing handler calls
@@ -321,7 +325,7 @@ func verifyElevationPIN(dp *common.Deps, r *http.Request, actorID, pin string, a
 		}
 	}
 
-	return elevationCheck{Outcome: elevated, ActorID: actorID, ApproverID: approver.ID, ProofPIN: proofSecret(pin)}
+	return elevationCheck{Outcome: elevated, ActorID: actorID, ApproverID: approver.ID, ProofPIN: newProofSecret(pin)}
 }
 
 // elevationErrorKey maps checkOrElevate's Err into an i18n key for the
