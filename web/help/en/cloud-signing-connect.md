@@ -12,23 +12,77 @@ keywords: [signing, cloud, cashbox id, account id, access token, test connection
 
 This feature is **off by default** and ships for **testing only**. Germany is not live yet, so signatures made with this set-up are for testing. The page exists only on the **main till**, in a German shop, with the feature switch on, and only when a signing add-on that supports it is installed. This page describes what the till does. It does not say that your shop meets its legal duties.
 
-## Before you start
+## What you need
 
-The signing service is your shop's own account with its own contract and support. You need its **CashBox id** (36 characters, in the signing service portal under Configuration > CashBoxes) and an **access token** from that account. Install or update the signing add-on first, then choose the service under **Menu > Administration > Fiscal / TSE provider**. Choosing a provider needs the owner's PIN and only works when nothing is open: no open shift and no sale on hold.
+You need your shop's own account with the signing service (its own contract and support), the **CashBox id** and an **access token** from that account, and the **owner PIN**. The till keeps only the token, on this till only.
 
-## Connect
+## Connect step by step
 
-1. Open **Menu > Administration > Fiscal / TSE provider** and choose **Connect the signing service** on the service's card.
-2. Read what the till keeps: **only the access token, on this till only.** The till is built not to send it to Universal Till, not to write it to logs or support bundles, and not to copy it to other tills. If you replace the main till, enter the token again on the new one.
-3. Type the CashBox id and the access token, pick the environment (the test environment is the only one offered until the add-on reports a live one), type the **owner PIN** and press **Save**.
+### Step 1 – Know what is kept and where
 
-The token is never shown again. After saving you see "Token stored". To change only the CashBox id, leave the token field empty: the stored token is kept. **Remove token** (owner PIN, then a question) makes this till forget it; signing then stops until you enter a token again, and sales are still finished. In Germany, do not take real sales on this till while no token is stored.
+The till keeps **only the access token, on this till only.** The till is built not to send it to Universal Till, not to write it to logs or support bundles, and not to copy it to other tills. If you replace the main till, enter the token again on the new one.
+
+### Step 2 – Copy the CashBox id
+
+Sign in to the signing service portal and open your CashBox (under Configuration > CashBoxes). Copy the **CashBox id**: it is 36 characters long.
+
+### Step 3 – Copy the access token
+
+The **access token** belongs to the same CashBox in the portal. Copy it and treat it like a password: do not share it. If you cannot find it, ask the signing service's support where their portal shows it.
+
+### Step 4 – Install the signing add-on
+
+Install or update the signing add-on for your service.
+
+### Step 5 – Close everything that is open
+
+Close the shift and finish or void any sale on hold. Choosing a provider only works when nothing is open.
+
+### Step 6 – Open the provider page
+
+Open **Menu > Administration > Fiscal / TSE provider**.
+
+### Step 7 – Choose the service
+
+On the **fiskaltrust** card, type the **Owner PIN** and press **Choose**. If the card already says it is the current provider, skip this step.
+
+### Step 8 – Open the connect page
+
+On the same card, press **Connect the signing service**.
+
+### Step 9 – Paste the CashBox id
+
+Paste the id into **CashBox id**.
+
+### Step 10 – Paste the access token
+
+Paste the token into **Access token**.
+
+### Step 11 – Keep the test environment
+
+Leave **Environment** on **Test environment**. It is the only one offered until the add-on reports a live one.
+
+### Step 12 – Type the owner PIN
+
+Type the PIN into **Owner PIN**.
+
+### Step 13 – Save
+
+Press **Save**. You see "Token stored" next to **Access token**.
+
+### Step 14 – Test the connection
+
+Press **Test connection**. The result shows under **Result**; see the list further down if it did not pass. If there is no **Test connection** button, the add-on cannot be tested yet.
+
+## After connecting
+
+The token is never shown again. To change only the CashBox id, leave the token field empty: the stored token is kept. **Remove token** (owner PIN, then a question) makes this till forget it; signing then stops until you enter a token again, and sales are still finished. In Germany, do not take real sales on this till while no token is stored.
 
 A satellite till holds no token and shows no account details: it shows only a note that the signing service is set up at the main till. Only the owner can change or test the connection, and only on the main till.
 
-## Test the connection
+## If the test does not pass
 
-**Test connection** asks the add-on to reach the service with your token. The result shows one line, and for a network problem the step that failed:
+Pressing **Test connection** asks the add-on to reach the service with your token. The result shows one line, and for a network problem the step that failed:
 
 - **Address could not be looked up**: check the internet connection and DNS.
 - **Could not reach the service**: check the internet connection and any firewall.
@@ -37,6 +91,8 @@ A satellite till holds no token and shows no account details: it shows only a no
 - **Service refused the token**: check the CashBox id and enter the token again.
 - **Answer not as expected**: check the CashBox id and the environment.
 - **Add-on not allowed to use the token**: update the add-on.
+- **Not the provider chosen for this shop**: choose the service (Step 7), then test again.
+- **Service answered with an error**: try again later.
 
 The add-on may reach the service's test address only while this service is the signing provider selected for your shop and the environment is set to the test environment. With another provider, with no provider, or with a live environment it has no permission to reach it, and the button is not shown. The add-on settings page lists this permission with a note saying it counts only while that provider is the selected one and its connection is set to sandbox (test).
 
