@@ -10,7 +10,7 @@ keywords: [cloud, trial, plan, connect, email, pairing code, account, backup, te
 ---
 # Start your cloud
 
-The first tile of the **Menu** is about the cloud. On a till that has no paid plan it reads **Keep your shop safe in the cloud** with **Start your free trial** underneath (on the iPhone and iPad app it reads **Connect this till**). On a till with a paid plan it reads **Your plan** followed by the plan name, with **Change or renew** underneath (on the iPhone and iPad app and the store builds, **Plan details**). It opens the subscription card in Settings. Only people who may open Settings see this tile.
+The first tile of the **Menu** is about the cloud. On a till that has no paid plan it reads **Keep your shop safe in the cloud** with **Start your free trial** underneath (on the iPhone and iPad app it reads **Connect this till**). On a till with a paid plan it reads **Your plan** followed by the plan name, with a short line about managing the plan underneath (on the iPhone and iPad app and the store builds, **Plan details**). It opens the subscription card in Settings. Only people who may open Settings see this tile.
 
 Without the cloud your sales and items live on this device only, so losing or breaking it loses them unless you have your own backups (see [Backups](/help/backups)). With the cloud your data is also kept there with backups, you can look after the shop from your phone, and you can ask your own AI assistant account (ChatGPT, Claude, Gemini and others) about your sales or have it manage your shop and create reports. The AI part is optional and is your own account with the provider you choose: no part of the till depends on it. The till always sells, online or offline.
 
