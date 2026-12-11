@@ -4726,7 +4726,7 @@
   "settings.shop_details.country_label": "Country",
   "settings.shop_details.country_search": "Type to search",
   "settings.shop_details.find_address": "Find address",
-  "settings.shop_details.find_explain": "Find address looks up the town for a postcode. Only the country and the postcode are sent, once, to a free public postcode service (postcodes.io in the UK, zippopotam.us elsewhere). Nothing is saved from it. You can always type the address yourself.",
+  "settings.shop_details.find_explain": "Find address looks up the town for a postcode. Only the country and the postcode are sent, once, to a free public postcode service (zippopotam.us). Nothing is saved from it. You can always type the address yourself.",
   "settings.shop_details.find_filled": "Town or city filled in. Check it and add the street.",
   "settings.shop_details.find_pick": "More than one town matches. Pick yours.",
   "settings.shop_details.find_not_found": "No match for that postcode. Check it or type the address.",

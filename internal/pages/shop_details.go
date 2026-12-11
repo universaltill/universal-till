@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/universaltill/universal-till/internal/addresslookup"
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/countries"
 	"github.com/universaltill/universal-till/internal/data"
@@ -216,7 +215,6 @@ func shopDetailsCardView(r *http.Request, d *common.Deps, all map[string]string)
 	v["countryCode"] = code
 	v["countryEditable"] = !countries.Known(code)
 	v["countryOptions"] = countryOptions(r)
-	v["lookupOK"] = addresslookup.Supported(code)
 	v["missing"] = shopdetails.Missing(code, get(shopdetails.KeyCity), det)
 	// ut-docs#7722: the "Use my current location" button exists only for a
 	// registered till that is not stopped; the page script hides it further

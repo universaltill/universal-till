@@ -31,7 +31,7 @@ The setup wizard's last step asks for the same details and every field there is 
 
 ### Fill in the town from the postcode
 
-Type the postcode and press **Find address**. The till asks a free public postcode service which town or city the postcode belongs to (postcodes.io for the United Kingdom, zippopotam.us for many other countries) and fills in the **Town or city**; if several towns share a postcode you pick yours. Only the country and the postcode are sent, once, when you press the button. They are not stored from the answer, and nothing else (not your shop name or contact) is sent. These services give the town, not the street: type the street and the building yourself. If the lookup is offline, has no answer for your country or finds nothing, the card says so and you type the address. Typing it always works.
+Type the postcode and press **Find address**. The till asks a free public postcode service which town or city the postcode belongs to (zippopotam.us) and fills in the **Town or city**; if several towns share a postcode you pick yours. Only the country and the postcode are sent, once, when you press the button. They are not stored from the answer, and nothing else (not your shop name or contact) is sent. These services give the town, not the street: type the street and the building yourself. If the lookup is offline, has no answer for your country or finds nothing, the card says so and you type the address. Typing it always works.
 
 ### Fill in the address from where you are
 

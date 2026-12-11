@@ -13,11 +13,14 @@
 //   - The lookup is an aid. Every failure is an error the caller turns into
 //     "type the address yourself"; nothing here blocks a sale or a save.
 //
-// Providers (fixed, no user-supplied host): postcodes.io for GB (full
-// postcodes, Office for National Statistics data) and zippopotam.us for the
-// countries it covers. Neither returns street names or house numbers: a true
-// house-level list needs a paid API, which this package deliberately does not
-// use.
+// Provider (fixed, no user-supplied host): zippopotam.us, which answers by
+// country code and postcode for most countries. There is no country-specific
+// code here (core neutrality): when a full postcode is not found, the lookup
+// retries once with its first block (what the old "outward code" or
+// "sector" rule gives), which is how the service stores several formats.
+// The service returns place names, not streets or house numbers: a true
+// house-level list needs a paid API, which this package deliberately does
+// not use.
 package addresslookup
 
 import (
@@ -64,8 +67,8 @@ var postcodeRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 -]{1,14}[A-Za-z0-9]$
 type Client struct {
 	http *http.Client
 	// base URLs, https only (tests override them with a fake server).
-	gbBase, zipBase string
-	insecureTest    bool
+	zipBase      string
+	insecureTest bool
 }
 
 // New returns the production client.
@@ -79,7 +82,7 @@ func New() *Client {
 	}
 	c := netaccess.NewClientWithTransport(timeout, tr)
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &Client{http: c, gbBase: "https://api.postcodes.io", zipBase: "https://api.zippopotam.us"}
+	return &Client{http: c, zipBase: "https://api.zippopotam.us"}
 }
 
 // refusePrivate is the dialer's Control hook: it runs on the resolved IP.
@@ -103,23 +106,6 @@ func publicIP(ip net.IP) bool {
 		!ip.IsLinkLocalMulticast() && !ip.IsUnspecified() && !ip.IsMulticast()
 }
 
-// Supported reports whether a lookup exists for the country code. The UI
-// uses it to show "Find address" only where it can work.
-func Supported(country string) bool {
-	c := strings.ToUpper(strings.TrimSpace(country))
-	return countries.Known(c) && zipCountries[c]
-}
-
-// zipCountries are the countries zippopotam.us serves by postcode (GB is
-// served by postcodes.io instead and is listed here for Supported).
-var zipCountries = func() map[string]bool {
-	m := map[string]bool{}
-	for _, c := range strings.Fields("GB AD AR AS AT AU AX BD BE BG BM BR BY CA CH CO CR CZ DE DK DO DZ ES FI FM FO FR GF GG GL GP GT GU HR HU IE IM IN IS IT JE JP LI LK LT LU LV MC MD MH MK MP MQ MT MX MY NC NL NO NZ PH PK PL PM PR PT PW RE RO RU SE SG SI SJ SK SM TH TR UA US UY VA VI WF YT ZA") {
-		m[c] = true
-	}
-	return m
-}()
-
 // Lookup returns the towns for postcode in country.
 func (c *Client) Lookup(ctx context.Context, country, postcode string) ([]Candidate, error) {
 	country = strings.ToUpper(strings.TrimSpace(country))
@@ -127,15 +113,21 @@ func (c *Client) Lookup(ctx context.Context, country, postcode string) ([]Candid
 	if !postcodeRE.MatchString(postcode) {
 		return nil, ErrInvalid
 	}
-	if !Supported(country) {
+	if !countries.Known(country) {
 		return nil, ErrUnsupported
 	}
-	var u string
-	if country == "GB" {
-		u = c.gbBase + "/postcodes/" + url.PathEscape(strings.ReplaceAll(postcode, " ", ""))
-	} else {
-		u = c.zipBase + "/" + strings.ToLower(country) + "/" + url.PathEscape(zipPostcode(country, postcode))
+	out, err := c.zip(ctx, country, postcode)
+	if errors.Is(err, ErrNotFound) {
+		// "M1 1AE" -> "M1": the service keeps some countries by first block.
+		if f := strings.Fields(postcode); len(f) > 1 {
+			out, err = c.zip(ctx, country, f[0])
+		}
 	}
+	return out, err
+}
+
+func (c *Client) zip(ctx context.Context, country, postcode string) ([]Candidate, error) {
+	u := c.zipBase + "/" + strings.ToLower(country) + "/" + url.PathEscape(strings.ToUpper(postcode))
 	body, status, err := c.get(ctx, u)
 	if err != nil {
 		return nil, err
@@ -146,12 +138,7 @@ func (c *Client) Lookup(ctx context.Context, country, postcode string) ([]Candid
 	if status != http.StatusOK {
 		return nil, ErrUnavailable
 	}
-	var out []Candidate
-	if country == "GB" {
-		out, err = parseGB(body)
-	} else {
-		out, err = parseZip(body)
-	}
+	out, err := parseZip(body)
 	if err != nil {
 		return nil, err
 	}
@@ -159,23 +146,6 @@ func (c *Client) Lookup(ctx context.Context, country, postcode string) ([]Candid
 		return nil, ErrNotFound
 	}
 	return out, nil
-}
-
-// zipPostcode: zippopotam.us takes the first block for countries whose
-// codes it stores that way (GB outward code, CA forward sortation area,
-// IE routing key, NL digits).
-func zipPostcode(country, pc string) string {
-	pc = strings.ToUpper(strings.TrimSpace(pc))
-	switch country {
-	case "CA", "IE":
-		f := strings.Fields(pc)
-		if len(f) > 0 {
-			return f[0]
-		}
-	case "NL":
-		return pc[:min(4, len(pc))]
-	}
-	return pc
 }
 
 func (c *Client) get(ctx context.Context, u string) ([]byte, int, error) {
@@ -204,24 +174,6 @@ func (c *Client) get(ctx context.Context, u string) ([]byte, int, error) {
 		return nil, 0, ErrUnavailable
 	}
 	return raw, resp.StatusCode, nil
-}
-
-func parseGB(b []byte) ([]Candidate, error) {
-	var v struct {
-		Result *struct {
-			District string `json:"admin_district"`
-			Region   string `json:"region"`
-			Country  string `json:"country"`
-		} `json:"result"`
-	}
-	if err := json.Unmarshal(b, &v); err != nil || v.Result == nil {
-		return nil, ErrUnavailable
-	}
-	city := clean(v.Result.District, 80)
-	if city == "" {
-		return nil, ErrNotFound
-	}
-	return []Candidate{{City: city, Region: clean(v.Result.Region, 80)}}, nil
 }
 
 func parseZip(b []byte) ([]Candidate, error) {

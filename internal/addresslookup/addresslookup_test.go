@@ -14,7 +14,7 @@ import (
 
 func testClient(base string) *Client {
 	return &Client{http: &http.Client{Timeout: 2 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
-		gbBase: base, zipBase: base, insecureTest: true}
+		zipBase: base, insecureTest: true}
 }
 
 func TestLookupZip(t *testing.T) {
@@ -39,17 +39,26 @@ func TestLookupZip(t *testing.T) {
 	}
 }
 
-func TestLookupGB(t *testing.T) {
+// A full postcode the service does not know is retried once with its first
+// block (no country-specific rule).
+func TestLookupRetriesFirstBlock(t *testing.T) {
+	var paths []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/postcodes/M11AE" {
-			t.Errorf("path %q", r.URL.Path)
+		paths = append(paths, r.URL.Path)
+		if r.URL.Path != "/gb/M1" {
+			w.WriteHeader(404)
+			w.Write([]byte("{}"))
+			return
 		}
-		w.Write([]byte(`{"status":200,"result":{"admin_district":"Manchester","region":"North West"}}`))
+		w.Write([]byte(`{"places":[{"place name":"Manchester","state":"England"}]}`))
 	}))
 	defer srv.Close()
-	got, err := testClient(srv.URL).Lookup(context.Background(), "GB", "M1 1AE")
+	got, err := testClient(srv.URL).Lookup(context.Background(), "GB", "m1 1ae")
 	if err != nil || len(got) != 1 || got[0].City != "Manchester" {
 		t.Fatalf("%+v %v", got, err)
+	}
+	if strings.Join(paths, ",") != "/gb/M1 1AE,/gb/M1" && strings.Join(paths, ",") != "/gb/M1%201AE,/gb/M1" {
+		t.Fatalf("paths %v", paths)
 	}
 }
 
@@ -100,7 +109,7 @@ func TestNonHTTPSRefusedInProduction(t *testing.T) {
 	if _, _, err := c.get(context.Background(), "http://api.postcodes.io/postcodes/M11AE"); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("plain http must be refused, got %v", err)
 	}
-	if c.insecureTest || !strings.HasPrefix(c.gbBase, "https://") || !strings.HasPrefix(c.zipBase, "https://") {
+	if c.insecureTest || !strings.HasPrefix(c.zipBase, "https://") {
 		t.Fatal("production bases must be https")
 	}
 }
@@ -123,12 +132,6 @@ func TestPrivateAddressesRefused(t *testing.T) {
 	c := New()
 	if _, _, err := c.get(context.Background(), srv.URL+"/x"); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("err = %v", err)
-	}
-}
-
-func TestSupported(t *testing.T) {
-	if !Supported("gb") || !Supported("DE") || Supported("ZZ") || Supported("") {
-		t.Fatal("Supported wrong")
 	}
 }
 
