@@ -444,7 +444,7 @@
       "sha256": "53a7fd7d2129d96db8d453e69462de1cbfbe9ecf6c39c33b6899b1fc47046f6a"
     },
     "internal/pages/common/deps.go": {
-      "sha256": "8a75c26f6e57656185160dfedc9536bc420c215b15ec3af532f5c4ec6019d82e"
+      "sha256": "357dcf5acf5b4dc00844c2149bf21f966e571adc79e71a79a69c341bb46e4f10"
     },
     "internal/pages/common/errors.go": {
       "sha256": "14dd81a543422807ab6c8ed53b5d3fddad0a94a08a0368901b34f745dfb01f86"
