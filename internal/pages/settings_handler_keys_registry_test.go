@@ -30,6 +30,7 @@ var settingsHandlerKeysWithoutRegistryEntry = map[string]string{
 	"store.currency_confirmed":              "internal flag set with store.currency (tier never: not a choice, derived from the currency save)",
 	"store.locale_generation":               "internal counter set with store.locale (tier never: replica ordering, not a choice)",
 	"menu.restored_keys":                    "UI state of hidden Menu tiles (JSON); not cloud material, tier never",
+	"menu.user_hidden_keys":                 "UI state of Menu tiles the shop hid itself (JSON); not cloud material, tier never",
 	"reports.business_day_start":            "slice 3: the End-of-day card (HH:MM); a typed text rule and its my. wording come with the EOD region",
 	"update.auto_time":                      "slice 3: update schedule time, same card as update.auto_enabled (sensitive: changes when code runs)",
 	"update.fleet_follow":                   "slice 3: fleet update policy next_idle|nightly, same card; sensitive",

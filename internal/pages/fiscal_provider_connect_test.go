@@ -711,3 +711,20 @@ func TestConnect_AccountIDFieldSaysWhereToFindIt(t *testing.T) {
 		t.Fatal("a refused id must keep the hint and add the error to aria-describedby")
 	}
 }
+
+// With the page on by default, a DE shop with no working signer must be told why
+// the cloud and managed providers are unavailable and what to do next.
+func TestFiscalProviderPage_UnavailableCardsSayWhy(t *testing.T) {
+	e := newCNEnv(t, nil) // no signer plugin answering
+	body := e.do(t, "GET", "/ui/settings/fiscal-provider", nil).Body.String()
+	for _, want := range []string{
+		`data-testid="fiscal-cloud-unavailable"`,
+		httpx.T("en", "settings.fiscal_provider.cloud.reason"),
+		httpx.T("en", "settings.fiscal_provider.fiskaly.reason"),
+		`href="/plugins"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("empty state missing %q", want)
+		}
+	}
+}

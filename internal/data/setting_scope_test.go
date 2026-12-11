@@ -422,6 +422,7 @@ func TestSettingScope_Classification(t *testing.T) {
 		{"fiscal.tse_provisioning_state", SettingShopWide},
 		{"till.name", SettingShopWide},
 		{"menu.restored_keys", SettingShopWide},
+		{"menu.user_hidden_keys", SettingShopWide},
 		// ut-docs#7416: the shop's security posture; the main till reads it.
 		{"users.apply_elevation_required", SettingShopWide},
 		// ut-docs#7417: whether the main till re-checks a sealed new PIN.

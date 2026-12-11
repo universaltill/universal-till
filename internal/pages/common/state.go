@@ -869,3 +869,36 @@ func RailRestored(restored map[string]bool) map[string]bool {
 	}
 	return out
 }
+
+// MenuUserHiddenKeysSetting persists the Menu tiles the shop owner chose to
+// hide themselves (owner 2026-12-07: any tile can be hidden, not only the
+// ones a shop type or plugin hides). Shop-wide like MenuRestoredKeysSetting
+// (the "menu." prefix), so a write on an additional till goes through the
+// main till (saveShopSettings), never a local-only Set.
+const MenuUserHiddenKeysSetting = "menu.user_hidden_keys"
+
+// UserHiddenMenuKeys reads MenuUserHiddenKeysSetting; nil-safe, and a
+// malformed value hides nothing rather than failing the Menu.
+func UserHiddenMenuKeys(ctx context.Context, s *settings.Store) map[string]bool {
+	out := map[string]bool{}
+	if s == nil {
+		return out
+	}
+	raw, ok, err := s.Get(ctx, MenuUserHiddenKeysSetting)
+	if err != nil || !ok || strings.TrimSpace(raw) == "" {
+		return out
+	}
+	var keys []string
+	if err := json.Unmarshal([]byte(raw), &keys); err != nil {
+		return out
+	}
+	for _, k := range keys {
+		out[k] = true
+	}
+	return out
+}
+
+// EncodeUserHiddenMenuKeys is the stored value for keys, sorted so it is stable.
+func EncodeUserHiddenMenuKeys(keys map[string]bool) (string, error) {
+	return EncodeRestoredMenuKeys(keys)
+}
