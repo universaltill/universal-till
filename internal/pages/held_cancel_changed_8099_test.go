@@ -169,8 +169,6 @@ func TestHeldCancel8099_Replica_UnchangedRetryCancels(t *testing.T) {
 	if n := len(cancelAuditRows(t, e.dp)); n != 1 {
 		t.Fatalf("audit rows = %d, want 1", n)
 	}
-	bound, _, _ := p.repo.Get(context.Background(), hold8099ID)
-	_ = bound
 	bodies := p.claimBodies()
 	if len(bodies) != 1 {
 		t.Fatalf("claim bodies = %v", bodies)
@@ -305,10 +303,34 @@ func TestHeldCancel8099_UnreachableMainTill_SyncedMirrorRefusedBeforePrompt(t *t
 
 func TestHeldCancel8099_UnreachableMainTill_LocalOnlyStillPrompts(t *testing.T) {
 	e := bindEnv(t)
-	setReplicaSettings(t, e.dp.Settings, deadPrimaryURL(), hold8099ID)
+	setReplicaSettings(t, e.dp.Settings, deadPrimaryURL(), hold8099Bearer)
 	seedCancelHeldOrder(t, e.dp, hold8099ID, "Sarah", "") // primary_synced=0
 	rec := e.post("/api/pos/held/cancel", url.Values{"id": {hold8099ID}, "view": {"parked-orders"}, "tab": {"hold"}})
 	if !isElevationPrompt(rec) {
 		t.Fatalf("a local-only order must still prompt: %s", rec.Body.String())
 	}
+}
+
+// A local-only order (the main till never learned of it) edited on this till
+// between the retry's bound read and the claim: the replica's own fallback
+// must check the expectation too -- nothing cancelled, the edit kept.
+func TestHeldCancel8099_Replica_LocalOnlyEditedBeforeClaimRefused(t *testing.T) {
+	p := newPrimary8099(t) // knows nothing of the order: answers claimed=false, known=false
+	e := replica8099(t, p)
+	seedCancelHeldOrder(t, e.dp, hold8099ID, "Sarah", "") // primary_synced=0
+	retry := promptRetry(t, e, "/api/pos/held/cancel", heldCancelForm(hold8099ID), e.cashier)
+	p.beforeClaim = func() {
+		if _, err := e.dp.Db.Exec(`UPDATE held_sales SET payload = ?, updated_at = ? WHERE id = ?`,
+			`{"lines":["edited"]}`, heldTime8099(time.Hour), hold8099ID); err != nil {
+			t.Errorf("edit: %v", err)
+		}
+	}
+	rec := e.post("/api/pos/held/cancel", retry)
+	if !strings.Contains(html.UnescapeString(rec.Body.String()), httpx.T("en", "open_orders.cancel.error.changed")) {
+		t.Fatalf("want the changed toast: %s", rec.Body.String())
+	}
+	if !heldSaleExists(t, e.dp, hold8099ID) {
+		t.Fatal("the edited local order must stay")
+	}
+	e.noCancelSideEffects(t)
 }

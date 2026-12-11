@@ -355,14 +355,15 @@ func HeldPayloadSHA256(payload string) string {
 }
 
 // ClaimAndTombstoneIfUnchanged is ClaimAndTombstone guarded on the row still
-// being the one the caller approved (ut-docs#8099). expectedUpdatedAt ""
-// => exactly ClaimAndTombstone. expectedPayloadSHA256 "" => updated_at only.
+// being the one the caller approved (ut-docs#8099). Both "" => exactly
+// ClaimAndTombstone. expectedPayloadSHA256 "" => updated_at only;
+// expectedUpdatedAt "" with a hash => payload hash only (a row whose
+// updated_at is blank keeps its guard instead of silently losing it).
 // changed=true: the row exists but differs -- nothing deleted, no tombstone.
 func (r *HeldSalesRepo) ClaimAndTombstoneIfUnchanged(ctx context.Context, id, till, expectedUpdatedAt, expectedPayloadSHA256 string) (h HeldSale, claimed, known, changed bool, err error) {
 	name := "claim_and_tombstone_if_unchanged"
-	if expectedUpdatedAt == "" {
+	if expectedUpdatedAt == "" && expectedPayloadSHA256 == "" {
 		name = "claim_and_tombstone"
-		expectedPayloadSHA256 = ""
 	}
 	return r.claimAndTombstone(ctx, name, id, till, expectedUpdatedAt, expectedPayloadSHA256)
 }

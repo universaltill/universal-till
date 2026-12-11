@@ -348,3 +348,27 @@ func TestHeldPayloadSHA256_MatchesApprovalExtras(t *testing.T) {
 		t.Fatalf("got %s want %s", got, want)
 	}
 }
+
+// Review L1 of #8099: a hash with no updated_at (a row whose updated_at is
+// blank) must still guard the claim, never silently turn unconditional.
+func TestClaimIfUnchanged_HashOnlyStillGuards(t *testing.T) {
+	repo, dbh := newHeldSalesTombstoneRepo(t)
+	ctx := context.Background()
+	h := claimIfUnchangedSeed(t, repo)
+	stale := data.HeldPayloadSHA256(`{"lines":["other"]}`)
+	_, claimed, _, changed, err := repo.ClaimAndTombstoneIfUnchanged(ctx, "h1", "till-a", "", stale)
+	if err != nil || claimed || !changed {
+		t.Fatalf("stale hash: claimed=%v changed=%v err=%v", claimed, changed, err)
+	}
+	if after, ok, _ := repo.Get(ctx, "h1"); !ok || after != h {
+		t.Fatalf("row must survive: ok=%v %+v", ok, after)
+	}
+	var n int
+	if err := dbh.DB.QueryRow(`SELECT COUNT(*) FROM held_sales_tombstones WHERE id = 'h1'`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("no tombstone expected: n=%d err=%v", n, err)
+	}
+	_, claimed, _, changed, err = repo.ClaimAndTombstoneIfUnchanged(ctx, "h1", "till-a", "", data.HeldPayloadSHA256(h.Payload))
+	if err != nil || !claimed || changed {
+		t.Fatalf("matching hash: claimed=%v changed=%v err=%v", claimed, changed, err)
+	}
+}
