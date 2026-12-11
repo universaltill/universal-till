@@ -362,7 +362,9 @@ type RegisterHTTPError struct {
 	Op     string // the call, for the log text; empty means "register"
 	Status int
 	Code   string // the envelope's error.code; empty when the body is not that JSON
-	Body   string // already length-limited and trimmed
+	// RetryAfter is the Retry-After header of a refused call, when the cloud sent one.
+	RetryAfter string
+	Body       string // already length-limited and trimmed
 }
 
 func (e *RegisterHTTPError) Error() string {
@@ -1789,9 +1791,10 @@ func fetchSigningKey(ctx context.Context, endpointURL string, kv Settings) error
 
 // ClaimEmail asks the cloud to email the owner a one-time link that claims
 // this till's shop for the account behind that address (onboarding item 5/12,
-// owner 2026-12-07). The till never sees a code or a link: the cloud mails
-// them. Needs a cloud that has POST /v1/stores/claim-email; an older cloud
-// answers 404, which callers show as "not available yet".
+// owner 2026-12-07; ADR-0253). The till never sees a code or a link: the cloud
+// mails them. Success is 202 {} (always, for a well-formed request). Errors:
+// 400 invalid_email, 401, 409 already_claimed, 429 rate_limited (+Retry-After),
+// 503 mail unavailable; an older cloud answers 404. Each is a *RegisterHTTPError.
 func ClaimEmail(ctx context.Context, cfg *config.Config, email, locale string) error {
 	eff := Effective(cfg)
 	m := eff.Marketplace
@@ -1817,7 +1820,9 @@ func ClaimEmail(ctx context.Context, cfg *config.Config, email, locale string) e
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return newCloudHTTPError("claim-email", resp.StatusCode, strings.TrimSpace(string(body)))
+		he := newCloudHTTPError("claim-email", resp.StatusCode, strings.TrimSpace(string(body)))
+		he.RetryAfter = strings.TrimSpace(resp.Header.Get("Retry-After"))
+		return he
 	}
 	return nil
 }

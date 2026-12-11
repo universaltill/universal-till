@@ -19,13 +19,19 @@ Without the cloud your sales and items live on this device only, so losing or br
 1. Open **Menu** and tap the first tile.
 2. Read the **Terms and conditions** card and tick the box. You must accept the terms before anything is sent. Once accepted, the card shows a green tick instead of the box.
 3. Type your email and tap **Start free trial** (the button reads **Connect this till** where a trial may not be offered). Someone who is not a manager is asked for a manager PIN first.
-4. The till asks your shop's cloud to email a link to that address. If the cloud sends it, open the link, sign in or create your account, and this shop is connected to it.
+4. The till asks your shop's cloud to email a link to that address. The page then says **We sent a link to** your address. Open the link on any phone or computer: it opens your account page on my.universaltill.com. Sign in, or create your account, with **that same email address**, and this shop is connected. The link works for 1 hour; press the button again for a new one.
 
 If your plan is already paid, the first tile shows **Your plan** and opens the subscription card in Settings instead, and this page sends you there.
 
-## If email links are not available yet
+## If no link comes
 
-Email links are not available everywhere yet. When the cloud cannot send one, the page says **Email links are not available yet. Use a pairing code.** Use the link **I already have an account: use a pairing code** at the bottom of the page: it takes you to **Settings > Tills & devices**, where you pair with a code from your account (see [Store registration and claiming](/help/claim)).
+The page tells you why in plain words:
+
+- **The cloud did not accept that email address.** Check the address and try again.
+- **This shop already has an owner.** Look under **Settings > Subscription**.
+- **Too many requests.** Wait for the time shown (or a little while) and try again.
+- **Email is not available right now**, or **Email links are not available yet.** Use a pairing code: the link **I already have an account: use a pairing code** at the bottom of the page takes you to **Settings > Tills & devices**, where you pair with a code from your account (see [Store registration and claiming](/help/claim)). It stays on the page whatever happens.
+- If you do not see the email, look in your spam folder.
 
 ## Joined tills
 

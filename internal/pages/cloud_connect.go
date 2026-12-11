@@ -6,6 +6,7 @@ import (
 	"html"
 	"net/http"
 	"net/mail"
+	"strconv"
 	"strings"
 	"time"
 
@@ -125,25 +126,45 @@ func registerCloudConnect(mux *http.ServeMux, d *common.Deps, posRepo *data.POSR
 		}
 		if err := enroll.ClaimEmail(r.Context(), d.Cfg, addr.Address, locale); err != nil {
 			logging.L().Warnf("claim email failed: %v", err)
-			key := "cloud.connect.email_failed"
+			key := "cloud.connect.email_failed" // no answer at all: the connection
 			var he *enroll.RegisterHTTPError
+			text := ""
 			switch {
 			case errors.Is(err, enroll.ErrTillNotRegistered):
 				key = "settings.enrol.not_registered"
 			case enroll.IsServiceRefused(err):
 				key = "settings.enrol.service_unavailable"
-			case errors.As(err, &he) && he.Status == http.StatusNotFound:
-				key = "cloud.connect.email_unavailable"
-			case errors.As(err, &he) && he.Status == http.StatusUnauthorized:
-				// The cloud refused this till's credential, not a network
-				// problem (same mapping as claim-code); tell the heal engine.
-				key = "settings.enrol.claim_unauthorized"
-				switch he.Code {
-				case "unauthorized", "token_retired", "device_revoked":
-					credheal.Report(credheal.Signal{Source: "claim", Code: he.Code})
+			case errors.As(err, &he):
+				// ADR-0253: each cloud answer has its own plain sentence;
+				// the raw body is only logged.
+				switch he.Status {
+				case http.StatusBadRequest:
+					key = "cloud.connect.email_rejected"
+				case http.StatusUnauthorized:
+					// The cloud refused this till's credential, not a network
+					// problem (same mapping as claim-code); tell the heal engine.
+					key = "settings.enrol.claim_unauthorized"
+					switch he.Code {
+					case "unauthorized", "token_retired", "device_revoked":
+						credheal.Report(credheal.Signal{Source: "claim", Code: he.Code})
+					}
+				case http.StatusConflict:
+					key = "cloud.connect.email_already_claimed"
+				case http.StatusTooManyRequests:
+					key = "cloud.connect.email_rate_limited"
+					if secs, e := strconv.Atoi(he.RetryAfter); e == nil && secs > 0 && secs < 86400 {
+						text = fmt.Sprintf(httpx.T(locale, "cloud.connect.email_rate_limited_wait"), (secs+59)/60)
+					}
+				case http.StatusServiceUnavailable:
+					key = "cloud.connect.email_mail_unavailable"
+				default: // 404 (an older cloud) and anything else
+					key = "cloud.connect.email_unavailable"
 				}
 			}
-			fmt.Fprintf(w, `<span class="error" role="alert">✗ %s</span>`, html.EscapeString(httpx.T(locale, key)))
+			if text == "" {
+				text = httpx.T(locale, key)
+			}
+			fmt.Fprintf(w, `<span class="error" role="alert">✗ %s</span>`, html.EscapeString(text))
 			return
 		}
 		requestOperatorCheckin(d, claimCheckinWindow)

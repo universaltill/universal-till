@@ -211,6 +211,7 @@ type claimCloud struct {
 	claimCalls  atomic.Int32
 	termsCalls  atomic.Int32
 	claimStatus int
+	retryAfter  string // Retry-After header on a refused claim
 }
 
 func newClaimCloud(t *testing.T, d *common.Deps, claimStatus int) *claimCloud {
@@ -226,6 +227,9 @@ func newClaimCloud(t *testing.T, d *common.Deps, claimStatus int) *claimCloud {
 	m.HandleFunc("POST /api/v1/stores/claim-email", func(w http.ResponseWriter, r *http.Request) {
 		cc.claimCalls.Add(1)
 		if cc.claimStatus != 0 {
+			if cc.retryAfter != "" {
+				w.Header().Set("Retry-After", cc.retryAfter)
+			}
 			w.WriteHeader(cc.claimStatus)
 			return
 		}
@@ -268,7 +272,8 @@ func TestClaimEmail_HappyPathRecordsTermsSendsThenClaims(t *testing.T) {
 	cc := newClaimCloud(t, d, 0)
 	rec := postForm(mux, "/api/enrol/claim-email", url.Values{"accept_terms": {"on"}, "email": {"owner@example.com"}}, &mgrUser)
 	body := rec.Body.String()
-	if !strings.Contains(body, `data-testid="cloud-email-sent"`) || !strings.Contains(body, "owner@example.com") || strings.Contains(body, `class="error"`) {
+	const wantSent = "We sent a link to owner@example.com. Open it on any phone or computer, sign in or create your account with that email address, and this shop is connected. The link works for 1 hour."
+	if !strings.Contains(body, `data-testid="cloud-email-sent"`) || !strings.Contains(body, wantSent) || strings.Contains(body, `class="error"`) {
 		t.Fatalf("got %s", body)
 	}
 	if cc.termsCalls.Load() != 1 || cc.claimCalls.Load() != 1 || settingVal(t, d, "marketplace.terms_version") != enroll.TermsVersion {
@@ -339,7 +344,7 @@ func TestCloudPage_LapsedShopStillSeesThePitch(t *testing.T) {
 func TestCloudPage_EmailHelpDoesNotPromiseTheLinkWorksToday(t *testing.T) {
 	mux, _ := newCloudConnectMux(t)
 	body := getCloudPage(mux, &mgrUser).Body.String()
-	if !strings.Contains(body, "If email links are not available yet, use a pairing code.") || strings.Contains(body, "connected by itself") {
+	if strings.Contains(body, "not available yet") || strings.Contains(body, "connected by itself") || !strings.Contains(body, "I already have an account: use a pairing code") {
 		t.Fatalf("email help must be honest about availability:\n%s", body)
 	}
 }
@@ -409,5 +414,35 @@ func TestCloudLocale_HostileLangIsClampedAndNeverSent(t *testing.T) {
 	}
 	if got := cloudLocale("x"); got != "en" {
 		t.Fatalf("cloudLocale(x) = %q, want en", got)
+	}
+}
+
+// ADR-0253: each cloud answer has its own plain sentence.
+func TestClaimEmail_EachCloudStatusHasItsOwnSentence(t *testing.T) {
+	cases := []struct {
+		name       string
+		status     int
+		retryAfter string
+		want       string
+	}{
+		{"400 invalid email", 400, "", "The cloud did not accept that email address. Check it and try again."},
+		{"409 already claimed", 409, "", "This shop already has an owner. See your plan under Settings &gt; Subscription."},
+		{"429 no header", 429, "", "Too many requests. Please try again later."},
+		{"429 with Retry-After 1800", 429, "1800", "Too many requests. Please try again in 30 minutes."},
+		{"429 with Retry-After 90", 429, "90", "Too many requests. Please try again in 2 minutes."},
+		{"503 mail down", 503, "", "Email is not available right now. Use a pairing code."},
+		{"404 not there", 404, "", "Email links are not available yet. Use a pairing code."},
+		{"500 anything else", 500, "", "Email links are not available yet. Use a pairing code."},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			mux, d := newCloudConnectMux(t)
+			cc := newClaimCloud(t, d, tc.status)
+			cc.retryAfter = tc.retryAfter
+			body := postForm(mux, "/api/enrol/claim-email", url.Values{"accept_terms": {"on"}, "email": {"owner@example.com"}}, &mgrUser).Body.String()
+			if !strings.Contains(body, tc.want) || strings.Contains(body, "cloud-email-sent") {
+				t.Fatalf("status %d = %s, want %q", tc.status, body, tc.want)
+			}
+		})
 	}
 }

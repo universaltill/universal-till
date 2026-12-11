@@ -56,3 +56,42 @@ func TestClaimEmail_404IsAStatusError(t *testing.T) {
 		t.Fatalf("err = %v, want a 404 RegisterHTTPError", err)
 	}
 }
+
+// ADR-0253: the cloud answers 429 with Retry-After; the till keeps it for the page.
+func TestClaimEmail_429KeepsRetryAfterAndStatusErrorsKeepTheirStatus(t *testing.T) {
+	for _, status := range []int{400, 409, 429, 503} {
+		resetState()
+		mux := http.NewServeMux()
+		mux.HandleFunc("POST /api/v1/stores/claim-email", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Retry-After", "1800")
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(`{"error":"x"}`))
+		})
+		srv := httptest.NewServer(mux)
+		err := ClaimEmail(context.Background(), claimEmailCfg(srv.URL), "owner@example.com", "en")
+		srv.Close()
+		var he *RegisterHTTPError
+		if !errors.As(err, &he) || he.Status != status || he.RetryAfter != "1800" {
+			t.Fatalf("status %d: err = %v (RetryAfter %q), want a status error carrying Retry-After 1800", status, err, func() string {
+				if he != nil {
+					return he.RetryAfter
+				}
+				return ""
+			}())
+		}
+	}
+}
+
+func TestClaimEmail_202WithEmptyObjectIsSuccess(t *testing.T) {
+	resetState()
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/v1/stores/claim-email", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	if err := ClaimEmail(context.Background(), claimEmailCfg(srv.URL), "owner@example.com", "en"); err != nil {
+		t.Fatalf("ClaimEmail 202 {}: %v", err)
+	}
+}

@@ -231,10 +231,10 @@
       "tr": "b933c5437d9006f2e1f68d99bca370fc1ba83d8b8d8404183c5ef5a6fe4bcf82"
     },
     "start-your-cloud": {
-      "en": "7cf8e786582fef05b6aca741e30f3a7b0b38cba1c7620d468ee22b1da496fa08",
-      "fa": "7cf8e786582fef05b6aca741e30f3a7b0b38cba1c7620d468ee22b1da496fa08",
-      "ar": "7cf8e786582fef05b6aca741e30f3a7b0b38cba1c7620d468ee22b1da496fa08",
-      "tr": "7cf8e786582fef05b6aca741e30f3a7b0b38cba1c7620d468ee22b1da496fa08"
+      "en": "ca2f8412ab8bef32ac7a54e2605fa8cd82ded03932585dbd55615d05a786b8a4",
+      "fa": "ca2f8412ab8bef32ac7a54e2605fa8cd82ded03932585dbd55615d05a786b8a4",
+      "ar": "ca2f8412ab8bef32ac7a54e2605fa8cd82ded03932585dbd55615d05a786b8a4",
+      "tr": "ca2f8412ab8bef32ac7a54e2605fa8cd82ded03932585dbd55615d05a786b8a4"
     },
     "tables": {
       "en": "53da986267f1973005780c4b5417c657cba1ea4ed0d2513a5c784dc3d7c96ae9",
@@ -405,7 +405,7 @@
       "sha256": "48e3d1ff2646aa838eb466755b5bd965b6952c0f0a5fc98baaf892a080b77e4e"
     },
     "internal/pages/cloud_connect.go": {
-      "sha256": "d2d3724c70cce0520ddc41ee7431a05f9307ac6f23bc335f822a76db4cb96ab2"
+      "sha256": "fc7d4a54007372b134a9d5ef8de0b68b3602c6cf1da991a125c2657939d9c282"
     },
     "internal/pages/cloud_import_customers.go": {
       "sha256": "e6e73a234e74a2b28f59965a3e4f6a5aaeed6f2c7f5e06d323ae03357432f505"
