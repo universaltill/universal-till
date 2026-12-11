@@ -1403,7 +1403,7 @@ func TestBuildReceiptDoc_ResolvedSigningGapPrintsClean(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(strings.Join(doc.Meta, "\n"), "not reachable or failed") {
+	if !strings.Contains(strings.Join(doc.Meta, "\n"), "TSE not accessible") {
 		t.Fatalf("unresolved signing gap must print the outage notice, got %+v", doc.Meta)
 	}
 
@@ -1418,7 +1418,7 @@ func TestBuildReceiptDoc_ResolvedSigningGapPrintsClean(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(strings.Join(doc.Meta, "\n"), "not reachable or failed") {
+	if strings.Contains(strings.Join(doc.Meta, "\n"), "TSE not accessible") {
 		t.Fatalf("a resolved sale must reprint clean (no outage notice), got %+v", doc.Meta)
 	}
 }
@@ -1470,7 +1470,7 @@ func TestBuildReceiptDoc_CannotSignPrintsDistinctNoticeAndResolvesClean(t *testi
 		t.Fatal(err)
 	}
 	meta = strings.Join(doc.Meta, "\n")
-	if strings.Contains(meta, "could not be signed as presented") || strings.Contains(meta, "not reachable or failed") {
+	if strings.Contains(meta, "could not be signed as presented") || strings.Contains(meta, "TSE not accessible") {
 		t.Fatalf("a resolved cannot-sign sale must reprint clean (no notice), got %+v", doc.Meta)
 	}
 }

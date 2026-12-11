@@ -1,9 +1,11 @@
 package pages
 
 import (
+	"fmt"
 	"html/template"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/notify"
@@ -24,6 +26,39 @@ import (
 // registry it would rot). With no layout plugin installed Resolve hands the
 // declared list straight back (Decision I), and the rendered tiles are
 // pinned verbatim by TestMenuPage_GoldenZeroPluginTileOrder.
+
+// menuCloudTile is the Menu's first tile (onboarding, owner 2026-12-07): a paid
+// plan shows its name (the way to change or renew it); a local till gets a calm,
+// encouraging way to start the cloud. Never shown to a viewer without the
+// settings action or on a public demo till, never a sale gate. Where plan
+// purchase wording is not allowed (iOS) the second line says "Connect this till".
+type menuCloudTile struct {
+	Href, Label, Sub string
+	Paid             bool
+}
+
+func menuCloudTileFor(d *common.Deps, r *http.Request, locale string) *menuCloudTile {
+	if !canPerform(d, r, "settings") || (d.Cfg != nil && d.Cfg.Demo) {
+		return nil
+	}
+	// A paid plan opens the Settings subscription card, never the trial pitch.
+	// Store builds (iOS, Play, App Store: ADR-0194 s2.3) get no purchase verb.
+	if v, paid := paidPlanActive(d, r, locale); paid {
+		name := httpx.T(locale, "subscription.plan."+v.Plan)
+		subKey := "menu.cloud.plan_sub"
+		if v.NoPlanPurchase {
+			subKey = "menu.cloud.plan_sub_nobuy"
+		}
+		return &menuCloudTile{Href: subscriptionCardHref, Paid: true, Label: fmt.Sprintf(httpx.T(locale, "menu.cloud.plan"), name), Sub: httpx.T(locale, subKey)}
+	}
+	v := subscriptionViewFor(r.Context(), d.Settings, time.Now(), locale)
+	const href = "/cloud"
+	sub := httpx.T(locale, "menu.cloud.connect_sub")
+	if v.NoPlanPurchase {
+		sub = httpx.T(locale, "menu.cloud.connect_sub_nobuy")
+	}
+	return &menuCloudTile{Href: href, Label: httpx.T(locale, "menu.cloud.connect"), Sub: sub}
+}
 
 type menuTile struct {
 	Href, Label string
@@ -487,6 +522,7 @@ func registerMenu(mux *http.ServeMux, d *common.Deps) {
 			"menuScreen": true,
 			"menuItems":  d.MenuSnapshot(),
 			"Tiles":      tiles,
+			"cloudTile":  menuCloudTileFor(d, r, locale),
 			// ADR-0190: a manager sees one quiet line when the shop-type
 			// template tucks tiles away, with the way to restore them.
 			"templateTucked": menuTemplateTucked(d, r),

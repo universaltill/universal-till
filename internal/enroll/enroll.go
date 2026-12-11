@@ -362,7 +362,9 @@ type RegisterHTTPError struct {
 	Op     string // the call, for the log text; empty means "register"
 	Status int
 	Code   string // the envelope's error.code; empty when the body is not that JSON
-	Body   string // already length-limited and trimmed
+	// RetryAfter is the Retry-After header of a refused call, when the cloud sent one.
+	RetryAfter string
+	Body       string // already length-limited and trimmed
 }
 
 func (e *RegisterHTTPError) Error() string {
@@ -1784,5 +1786,43 @@ func fetchSigningKey(ctx context.Context, endpointURL string, kv Settings) error
 	cur.PublicKey = envelope.Data.PublicKeyHex
 	mu.Unlock()
 	logging.L().Infof("enrolment: marketplace signing key pinned (%s…)", envelope.Data.PublicKeyHex[:12])
+	return nil
+}
+
+// ClaimEmail asks the cloud to email the owner a one-time link that claims
+// this till's shop for the account behind that address (onboarding item 5/12,
+// owner 2026-12-07; ADR-0253). The till never sees a code or a link: the cloud
+// mails them. Success is 202 {} (always, for a well-formed request). Errors:
+// 400 invalid_email, 401, 409 already_claimed, 429 rate_limited (+Retry-After),
+// 503 mail unavailable; an older cloud answers 404. Each is a *RegisterHTTPError.
+func ClaimEmail(ctx context.Context, cfg *config.Config, email, locale string) error {
+	eff := Effective(cfg)
+	m := eff.Marketplace
+	storeID, token := currentStoreAuth(m)
+	if m.EndpointURL == "" || storeID == "" || token == "" {
+		return ErrTillNotRegistered
+	}
+	payload, err := json.Marshal(map[string]string{"store_id": storeID, "email": email, "locale": locale})
+	if err != nil {
+		return err
+	}
+	url := strings.TrimRight(m.EndpointURL, "/") + "/v1/stores/claim-email"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		he := newCloudHTTPError("claim-email", resp.StatusCode, strings.TrimSpace(string(body)))
+		he.RetryAfter = strings.TrimSpace(resp.Header.Get("Retry-After"))
+		return he
+	}
 	return nil
 }

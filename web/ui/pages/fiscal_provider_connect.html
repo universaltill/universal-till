@@ -35,7 +35,8 @@
 <form method="post" action="/api/settings/fiscal-provider/connect/save" autocomplete="off" class="card" id="connect-form">
   <h3>{{ T "settings.fiscal_connect.account" }}</h3>
   <label for="connect-account-id">{{ T "settings.fiscal_connect.account_id.label" }}</label>
-  <input id="connect-account-id" type="text" name="account_id" dir="ltr" value="{{ .accountID }}" minlength="36" maxlength="36" autocomplete="off" autocapitalize="none" spellcheck="false"{{ if eq .errField "account_id" }} aria-invalid="true" aria-describedby="connect-error"{{ end }}>
+  <input id="connect-account-id" type="text" name="account_id" dir="ltr" value="{{ .accountID }}" minlength="36" maxlength="36" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="connect-account-id-help{{ if eq .errField "account_id" }} connect-error{{ end }}"{{ if eq .errField "account_id" }} aria-invalid="true"{{ end }}>
+  <p class="muted" id="connect-account-id-help">{{ T "settings.fiscal_connect.account_id.help" }}</p>
 
   <label for="connect-token">{{ T "settings.fiscal_connect.token.label" }}
     {{ if .stored }}<span class="chip tone-ok">&#10003; {{ T "settings.fiscal_connect.token.stored" }}</span>{{ end }}</label>
