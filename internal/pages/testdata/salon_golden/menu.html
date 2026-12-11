@@ -1097,7 +1097,6 @@
         
         
         
-        
         var RECENT_SYNC_S = 300;
         function recentSync() {
           if (net.syncAge == null || net.syncAt == null) return false;
@@ -1111,12 +1110,10 @@
           
           var linked = bar && bar.classList.contains('has-link');
           el.removeAttribute('title');
-          if (!linked && recentSync()) {
-            el.classList.remove('is-offline');
-            txt.textContent = on;
-            return;
-          }
-          if (online && !linked && net.reach === false) {
+          
+          
+          
+          if (online && !linked && net.reach === false && !recentSync()) {
             el.classList.add('is-offline');
             txt.textContent = noNet;
             

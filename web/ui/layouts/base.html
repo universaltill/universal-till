@@ -1358,8 +1358,7 @@
         var NET_STATUS_URL = '/ui/net-status';
         var net = window.__utNet || (window.__utNet = { reach: null, timer: null, poll: null });
         // A cloud round trip that succeeded in the last 5 min beats a failed
-        // probe and a false navigator.onLine (the Android WebView has
-        // reported both while the till synced fine): "No internet" must not
+        // probe (the till synced fine while the probe said otherwise): "No internet" must not
         // be claimed next to "Synced 1 min ago". syncAge is server-computed
         // seconds at syncAt (a local timestamp), so a skewed device clock
         // cannot distort it.
@@ -1376,12 +1375,10 @@
           // internet" so it can't be taken for the main till's state.
           var linked = bar && bar.classList.contains('has-link');
           el.removeAttribute('title');
-          if (!linked && recentSync()) {
-            el.classList.remove('is-offline');
-            txt.textContent = on;
-            return;
-          }
-          if (online && !linked && net.reach === false) {
+          // Only the probe verdict yields to a recent check-in: a false
+          // navigator.onLine still reads Offline, because sales are recorded
+          // offline from it (ADR-0044 D1).
+          if (online && !linked && net.reach === false && !recentSync()) {
             el.classList.add('is-offline');
             txt.textContent = noNet;
             // Tooltip: the probe's closed failure code (dns, timeout, ...).

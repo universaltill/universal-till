@@ -225,6 +225,14 @@ func (m *Monitor) probe() {
 	// caller's logging.RecoverAndLog) still clears inFlight; otherwise no
 	// probe would ever start again (ut-docs#3304).
 	defer func() {
+		if m.ctx.Err() != nil {
+			// Cut off by shutdown: not a verdict on the network. Keep the
+			// last result, record nothing, log nothing.
+			m.mu.Lock()
+			m.inFlight = false
+			m.mu.Unlock()
+			return
+		}
 		m.mu.Lock()
 		if st == Reachable {
 			reason = ""

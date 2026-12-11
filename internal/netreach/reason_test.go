@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/netaccess"
 )
@@ -100,3 +101,29 @@ func TestNilMonitorLastFailure(t *testing.T) {
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// A probe cut off by shutdown says nothing about the network: no reason, no
+// state change, and a later probe may still start (inFlight cleared).
+func TestShutdownCutProbeRecordsNothing(t *testing.T) {
+	clk := newClock()
+	ctx, cancel := context.WithCancel(context.Background())
+	cl := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		cancel()
+		return nil, r.Context().Err()
+	})}
+	m := New(Options{Endpoint: "https://cloud.example/api", Ctx: ctx, Client: cl, Now: clk.Now, allowLoopback: true})
+	m.Status()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, inFlight := m.snapshot(); !inFlight {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if st, inFlight := m.snapshot(); inFlight || st != Unknown {
+		t.Fatalf("state %v inFlight %v, want Unknown and settled", st, inFlight)
+	}
+	if r, at := m.LastFailure(); r != "" || !at.IsZero() {
+		t.Errorf("recorded reason %q at %v after a shutdown cut, want none", r, at)
+	}
+}

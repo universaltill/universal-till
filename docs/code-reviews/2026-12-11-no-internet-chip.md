@@ -28,10 +28,9 @@ claim; it does not fix the unknown root cause.
 - netaccess has no private-address refusal, only the demo-till refusal, so the
   class is named `blocked`, not `blocked_private_address`. `no_route` was added
   (network/host unreachable) because it is the common Wi-Fi-without-uplink case.
-- With a recent check-in and navigator.onLine false (not linked) the light
-  reads Online instead of Offline. A real drop within 5 minutes of a check-in
-  therefore shows Online for up to 5 minutes; the Synced chip goes amber after
-  10 minutes. Sale offline flag stays navigator.onLine (ADR-0044 D1), untouched.
+- A recent check-in overrides only the failed probe, not a false
+  navigator.onLine: the light keeps reading Offline then, because sales are
+  recorded offline from it (ADR-0044 D1; see review finding 1).
 - Four golden pages (salon, items demotion) were regenerated: their only diff
   is this change in the shared status-bar script and attribute.
 
@@ -44,7 +43,7 @@ claim; it does not fix the unknown root cause.
 - issuereport: net_reach_reason round-trips in meta.json.
 - e2e (Chromium, real till): probe false + sync 60 s => Online; probe false +
   sync 600 s => No internet with tooltip; never synced => No internet;
-  navigator.onLine false + sync 60 s => not No internet/Offline.
+  navigator.onLine false + sync 60 s => Offline.
 
 ## Not verified
 
@@ -52,3 +51,28 @@ The real Android WebView was not tested; neither was a device with the
 failing probe. Whether navigator.onLine is false there, or the probe fails
 (a candidate worth checking first: Go's resolver on Android), stays open until
 the reason code arrives from the tablet.
+
+## Independent review (2026-12-11): changes requested, all applied
+
+Verified by the reviewer: /ui/net-status needs a session (303 to /login); no
+host, IP, URL or error text leaks; fiscal known-offline and signer probes are
+untouched; goldens clean; revert-checks fail as expected; a driven run showed
+reason dns/timeout, the chip No internet with tooltip, and a recent check-in
+giving Online.
+
+1. MEDIUM: the recent-sync override beat navigator.onLine false, so the chip
+   said Online while sales were recorded offline. Fixed: recentSync() is
+   applied only in the online, not linked, probe-false branch; the e2e case
+   now expects Offline; help sentence and topic hash adjusted.
+2. LOW: a last_checkin_at in the future returned age 0. Fixed: more than 120 s
+   ahead gives null, up to 120 s ahead gives 0; test (1 h ahead null, 30 s
+   ahead 0).
+3. LOW: a probe cut off by shutdown recorded a reason and logged a warning.
+   Fixed: it only clears inFlight; test added.
+4. LOW: the help text promised long-press; title tooltips do not show on
+   long-press in an Android WebView. Reworded: reason shown on mouse hover and
+   in the bug report and log.
+5. Nit: the handler read the check-in with a background context; it now uses
+   the request context.
+
+Not verified: real Android WebView (SM-X205), demo mode, German and RTL render.

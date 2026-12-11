@@ -213,7 +213,7 @@
       "tr": "f843876b5ca0c604d8172354629f0929f808a56304a1f9d86d24a7e5fad1c301"
     },
     "sell": {
-      "en": "dd587f6f25c671c4a3f3ca04e34e0874c7aaef56973c2e68b61fa58b6d5928cb",
+      "en": "40f8245f30577135bcfd28adb1778131a1c70073cbaeef9b25d30f55d5cf6822",
       "fa": "53dd70986b76939362353a23341e030225abe6adb52c857f7c34f728b395133e",
       "ar": "1fa5c2aefdb11a47a2c530d9ebaebc48b8ed17ac8ab295b482bea1b149e8b0ee",
       "tr": "b12548cb86a39eb7b2e8cc05d0c1949a3600edb91918f8beb7f3bcc5361e491e"
@@ -1845,7 +1845,7 @@
       "sha256": "d285b1538e9b0808756b7c3be69e7b7fc79d11341b330ddbcc7dcf1c57765289"
     },
     "web/ui/layouts/base.html": {
-      "sha256": "ca77446ce717e97ed5d757d4c77b542916ba57a4f976d16258d71ac21fff5831"
+      "sha256": "53291a5d70b1e900c9f96cd74c76d42d942215b2af168a07f82724d5298eaf68"
     },
     "web/ui/pages/about.html": {
       "sha256": "445d92b016b4043f1b32eefeca34d9c677b28108662407afc2c90ac3ddac81e2"

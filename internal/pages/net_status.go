@@ -29,18 +29,21 @@ import (
 func registerNetStatus(mux *http.ServeMux, d *common.Deps) {
 	src := netStatusSource{Status: d.NetReach.Status, Failure: d.NetReach.LastFailure}
 	if d.Settings != nil {
-		src.LastSync = func() time.Time {
-			return enroll.CurrentCardStatus(context.Background(), d.Settings).LastCheckin
+		src.LastSync = func(ctx context.Context) time.Time {
+			return enroll.CurrentCardStatus(ctx, d.Settings).LastCheckin
 		}
 	}
 	mux.HandleFunc("GET /ui/net-status", netStatusHandler(src))
 }
 
+// netStatusSkewS is the clock skew (seconds) a check-in time may lead by.
+const netStatusSkewS = 120
+
 // netStatusSource are the handler's inputs; only Status is required.
 type netStatusSource struct {
 	Status   func() netreach.State
 	Failure  func() (reason string, checkedAt time.Time)
-	LastSync func() time.Time // last successful cloud check-in; zero = never
+	LastSync func(context.Context) time.Time // last successful cloud check-in; zero = never
 	Now      func() time.Time
 }
 
@@ -49,7 +52,7 @@ func netStatusHandler(src netStatusSource) http.HandlerFunc {
 	if now == nil {
 		now = time.Now
 	}
-	return func(w http.ResponseWriter, _ *http.Request) {
+	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		st := src.Status()
@@ -69,12 +72,14 @@ func netStatusHandler(src netStatusSource) http.HandlerFunc {
 			}
 		}
 		if src.LastSync != nil {
-			if last := src.LastSync(); !last.IsZero() {
+			if last := src.LastSync(r.Context()); !last.IsZero() {
 				age := int64(now().Sub(last) / time.Second)
-				if age < 0 { // clock skew counts as just now
-					age = 0
-				}
-				data["last_sync_age_s"] = age
+				switch {
+				case age >= -netStatusSkewS && age < 0: // small clock skew counts as just now
+					data["last_sync_age_s"] = int64(0)
+				case age >= 0:
+					data["last_sync_age_s"] = age
+				} // further in the future: not a usable timestamp, stays null
 			}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": data, "error": nil})

@@ -147,13 +147,15 @@ test.describe('cloud reachability light (ut-docs#3095)', () => {
     await expect(light(page).locator('.sb-conn-text')).toHaveText('No internet');
   });
 
-  test('navigator.onLine false + sync 1 min old is not No internet', async ({ page, context }) => {
+  test('navigator.onLine false + sync 1 min old still says Offline', async ({ page, context }) => {
+    // Sales are recorded offline from navigator.onLine (ADR-0044 D1), so the
+    // light must not say Online (or No internet) while it is false.
     await routeFull(page, { cloud_reachable: false, reason: 'dns', checked_at: null, last_sync_age_s: 60 });
     await page.goto('/');
     await expect(light(page).locator('.sb-conn-text')).toHaveText('Online');
     await context.setOffline(true);
-    await expect(light(page).locator('.sb-conn-text')).not.toHaveText(/No internet|Offline/);
-    await expect(light(page)).not.toHaveClass(/is-offline/);
+    await expect(light(page).locator('.sb-conn-text')).toHaveText('Offline');
+    await expect(light(page)).toHaveClass(/is-offline/);
     await context.setOffline(false);
   });
 });

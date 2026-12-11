@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -95,7 +96,7 @@ func TestNetStatusPayloadCarriesReasonCheckedAtAndSyncAge(t *testing.T) {
 	d := netStatusData(t, netStatusHandler(netStatusSource{
 		Status:   func() netreach.State { return netreach.Unreachable },
 		Failure:  func() (string, time.Time) { return "dns", checked },
-		LastSync: func() time.Time { return now.Add(-90 * time.Second) },
+		LastSync: func(context.Context) time.Time { return now.Add(-90 * time.Second) },
 		Now:      func() time.Time { return now },
 	}))
 	if d["cloud_reachable"] != false {
@@ -134,14 +135,24 @@ func TestNetStatusReasonOnlyWhileUnreachable(t *testing.T) {
 	}
 }
 
-func TestNetStatusFutureSyncCountsAsZeroAge(t *testing.T) {
+func TestNetStatusFutureSyncAge(t *testing.T) {
 	now := time.Date(2031, 5, 11, 10, 0, 0, 0, time.UTC)
-	d := netStatusData(t, netStatusHandler(netStatusSource{
-		Status:   func() netreach.State { return netreach.Unknown },
-		LastSync: func() time.Time { return now.Add(time.Hour) },
-		Now:      func() time.Time { return now },
-	}))
-	if d["last_sync_age_s"] != float64(0) {
-		t.Errorf("last_sync_age_s = %v, want 0", d["last_sync_age_s"])
+	for _, c := range []struct {
+		name  string
+		ahead time.Duration
+		want  any
+	}{
+		{"30 s ahead is just now", 30 * time.Second, float64(0)},
+		{"1 hour ahead is unusable", time.Hour, nil},
+	} {
+		ahead := c.ahead
+		d := netStatusData(t, netStatusHandler(netStatusSource{
+			Status:   func() netreach.State { return netreach.Unknown },
+			LastSync: func(context.Context) time.Time { return now.Add(ahead) },
+			Now:      func() time.Time { return now },
+		}))
+		if d["last_sync_age_s"] != c.want {
+			t.Errorf("%s: last_sync_age_s = %v, want %v", c.name, d["last_sync_age_s"], c.want)
+		}
 	}
 }
