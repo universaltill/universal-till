@@ -4,12 +4,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/shopoverrides"
 	"github.com/universaltill/universal-till/internal/shoptemplate"
 )
 
@@ -21,7 +22,7 @@ func TestShopTypeReset_PutsBackAHiddenMenuTileAndUndoHidesItAgain(t *testing.T) 
 	stChange(t, mux, "service") // accept the type: the template is active
 	stSet(t, d, shoptemplate.UndoKey, "")
 	const tile = "/customers"
-	stSet(t, d, common.MenuUserHiddenKeysSetting, `["`+tile+`"]`)
+	stOverrideTile(t, d, tile, shopoverrides.TileHidden)
 
 	body := getAs(mux, "/api/settings/shop-type/preview?to=service&reapply=1", &mgrUser).Body.String()
 	if strings.Contains(body, "nothing to reset") {
@@ -35,8 +36,8 @@ func TestShopTypeReset_PutsBackAHiddenMenuTileAndUndoHidesItAgain(t *testing.T) 
 
 	// Nothing ticked: nothing changes and no undo record is written.
 	rec := postForm(mux, "/api/settings/shop-type", url.Values{"to": {"service"}, "reapply": {"1"}}, &mgrUser)
-	if rec.Code != 204 || stGet(t, d, common.MenuUserHiddenKeysSetting) != `["`+tile+`"]` || stGet(t, d, shoptemplate.UndoKey) != "" {
-		t.Fatalf("an empty reset must change nothing: %d hidden=%q undo=%q", rec.Code, stGet(t, d, common.MenuUserHiddenKeysSetting), stGet(t, d, shoptemplate.UndoKey))
+	if rec.Code != 204 || !hasTileOverride(t, d, tile, shopoverrides.TileHidden) || stGet(t, d, shoptemplate.UndoKey) != "" {
+		t.Fatalf("an empty reset must change nothing: %d hidden=%v undo=%q", rec.Code, hasTileOverride(t, d, tile, shopoverrides.TileHidden), stGet(t, d, shoptemplate.UndoKey))
 	}
 }
 
@@ -45,13 +46,13 @@ func TestShopTypeReset_TickedTileReappearsAndUndoRestoresTheHide(t *testing.T) {
 	stChange(t, mux, "service")
 	stSet(t, d, shoptemplate.UndoKey, "")
 	const tile = "/customers"
-	stSet(t, d, common.MenuUserHiddenKeysSetting, `["`+tile+`"]`)
+	stOverrideTile(t, d, tile, shopoverrides.TileHidden)
 	rec := postForm(mux, "/api/settings/shop-type", url.Values{"to": {"service"}, "reapply": {"1"}, "apply_values[]": {"menu.hide:" + tile}}, &mgrUser)
 	if rec.Code != 204 {
 		t.Fatalf("reset: %d %s", rec.Code, rec.Body.String())
 	}
-	if got := stGet(t, d, common.MenuUserHiddenKeysSetting); got != "[]" {
-		t.Fatalf("the shop's own hide must be removed, got %q", got)
+	if hasTileOverride(t, d, tile, shopoverrides.TileHidden) {
+		t.Fatal("the shop's own hide must be removed")
 	}
 	if body := getAs(mux, "/api/settings/shop-type/panel", &mgrUser).Body.String(); !strings.Contains(body, "Reset settings to this shop type") {
 		t.Errorf("the reset button stays on the card")
@@ -59,8 +60,8 @@ func TestShopTypeReset_TickedTileReappearsAndUndoRestoresTheHide(t *testing.T) {
 	if rec := postForm(mux, "/api/settings/shop-type/undo", url.Values{}, &mgrUser); rec.Code != 204 {
 		t.Fatalf("undo: %d %s", rec.Code, rec.Body.String())
 	}
-	if got := stGet(t, d, common.MenuUserHiddenKeysSetting); got != `["`+tile+`"]` {
-		t.Fatalf("undo must hide the tile again, got %q", got)
+	if !hasTileOverride(t, d, tile, shopoverrides.TileHidden) {
+		t.Fatal("undo must hide the tile again")
 	}
 }
 
@@ -68,69 +69,47 @@ func TestShopTypeReset_NothingOfferedFromTheFormThePlanDoesNotOffer(t *testing.T
 	mux, d := legacyShop(t, "service")
 	stChange(t, mux, "service")
 	stSet(t, d, shoptemplate.UndoKey, "")
-	stSet(t, d, common.MenuUserHiddenKeysSetting, "[]")
-	postForm(mux, "/api/settings/shop-type", url.Values{"to": {"service"}, "reapply": {"1"}, "apply_values[]": {"menu.hide:/customers", common.MenuUserHiddenKeysSetting}}, &mgrUser)
+	stSet(t, d, shopoverrides.Key, "")
+	postForm(mux, "/api/settings/shop-type", url.Values{"to": {"service"}, "reapply": {"1"}, "apply_values[]": {"menu.hide:/customers", shopoverrides.Key}}, &mgrUser)
 	if got := stGet(t, d, shoptemplate.UndoKey); got != "" {
 		t.Fatalf("a tile the shop never hid is not offered, so no undo record: %q", got)
 	}
 }
 
-// Every setting a manager can change from the Menu / layout screens must be
-// covered by the reset or listed here as intentionally excluded, so a new one
-// is decided on purpose (owner bug 2026-12-11: a hidden tile survived a reset).
-var resetCoveredMenuKeys = map[string]string{
-	common.MenuUserHiddenKeysSetting: "reset removes the shop's own hides (menu.hide:<tile>)",
-	common.MenuRestoredKeysSetting:   "reset removes the shop's restores of tiles the shop type hides (menu.restore:<tile>)",
-}
-
-var resetExcludedMenuKeys = map[string]string{}
-
-func TestShopTypeReset_EveryMenuLayoutSettingIsCoveredOrExcluded(t *testing.T) {
-	re := regexp.MustCompile(`(?m)^\s*(?:const\s+)?\w*(?:Setting|Key)\w*\s*=\s*"((?:menu|layout)\.[a-z_]+)"`)
-	found := map[string]bool{}
-	_, thisFile, _, _ := runtime.Caller(0) // the package dir: other tests may change the working directory
-	pkgDir := filepath.Dir(thisFile)
-	for _, dir := range []string{pkgDir, filepath.Join(pkgDir, "common")} {
-		files, _ := filepath.Glob(filepath.Join(dir, "*.go"))
-		for _, f := range files {
-			if strings.HasSuffix(f, "_test.go") {
-				continue
-			}
-			b, err := os.ReadFile(f)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, m := range re.FindAllStringSubmatch(string(b), -1) {
-				found[m[1]] = true
+// Every deviation a manager can make on the Menu lives in shop.overrides, so a
+// reset (which clears overrides) cannot miss one (ADR-0254; the owner bug of
+// 2026-12-11: a hidden tile survived a reset). The two old keys must be gone
+// from the code except the one-time migration (no leftovers).
+func TestShopTypeReset_NoOldMenuKeysLeftInCode(t *testing.T) {
+	_, thisFile, _, _ := runtime.Caller(0)
+	root := filepath.Join(filepath.Dir(thisFile), "..")
+	var hits []string
+	_ = filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") || strings.Contains(path, "shopoverrides") {
+			return nil
+		}
+		b, _ := os.ReadFile(path)
+		for _, k := range []string{"menu.user_hidden_keys", "menu.restored_keys"} {
+			if strings.Contains(string(b), `"`+k+`"`) {
+				hits = append(hits, path+": "+k)
 			}
 		}
-	}
-	if len(found) < 2 {
-		t.Fatalf("the scan found %v: it no longer sees the menu.* constants", found)
-	}
-	for k := range found {
-		_, covered := resetCoveredMenuKeys[k]
-		reason, excluded := resetExcludedMenuKeys[k]
-		if !covered && !excluded {
-			t.Errorf("%s is a Menu/layout setting a manager can change: cover it in the shop type reset (planMenuReset) or list it in resetExcludedMenuKeys with a reason", k)
-		}
-		if excluded && strings.TrimSpace(reason) == "" {
-			t.Errorf("%s is excluded without a reason", k)
-		}
-	}
-	for k := range resetCoveredMenuKeys {
-		if !found[k] {
-			t.Errorf("%s is listed as covered but is no longer a Menu setting constant", k)
-		}
+		return nil
+	})
+	if len(hits) > 0 {
+		t.Fatalf("old Menu keys still named in code (use shop.overrides): %v", hits)
 	}
 }
 
 // The card promises a shop type never changes payments, tax, staff or PINs:
 // nothing a reset writes may be in a denied family.
 func TestShopTypeReset_WritesNothingInADeniedFamily(t *testing.T) {
-	for k := range resetCoveredMenuKeys {
-		if shoptemplate.IsDeniedSeedKey(k) {
-			t.Errorf("%s is in a denied family", k)
+	if shoptemplate.IsDeniedSeedKey(shopoverrides.Key) {
+		t.Errorf("%s is in a denied family", shopoverrides.Key)
+	}
+	for _, k := range shopoverrides.TemplateDefaultKeys() {
+		if shoptemplate.IsDeniedSeedKey(k) || !shoptemplate.IsSeedable(k) {
+			t.Errorf("%s may carry an override but is denied or not seedable", k)
 		}
 	}
 	for _, k := range []string{"payment.x", "tax.x", "staff.x", "pin.x", "auth.x"} {
@@ -145,7 +124,7 @@ func TestShopTypeReset_HidesAgainATileTheShopBroughtBack(t *testing.T) {
 	stChange(t, mux, "service")
 	stSet(t, d, shoptemplate.UndoKey, "")
 	const tile = "/tables" // the service template tucks it away
-	stSet(t, d, common.MenuRestoredKeysSetting, `["`+tile+`"]`)
+	stOverrideTile(t, d, tile, shopoverrides.TileShown)
 	body := getAs(mux, "/api/settings/shop-type/preview?to=service&reapply=1", &mgrUser).Body.String()
 	for _, want := range []string{"Menu tile you brought back:", "Now: shown. Default: hidden by the shop type.", `value="menu.restore:` + tile + `"`} {
 		if !strings.Contains(body, want) {
@@ -153,7 +132,21 @@ func TestShopTypeReset_HidesAgainATileTheShopBroughtBack(t *testing.T) {
 		}
 	}
 	postForm(mux, "/api/settings/shop-type", url.Values{"to": {"service"}, "reapply": {"1"}, "apply_values[]": {"menu.restore:" + tile}}, &mgrUser)
-	if got := stGet(t, d, common.MenuRestoredKeysSetting); got != "[]" {
-		t.Fatalf("restore must be removed, got %q", got)
+	if hasTileOverride(t, d, tile, shopoverrides.TileShown) {
+		t.Fatal("restore must be removed")
 	}
+}
+
+func stOverrideTile(t *testing.T, d *common.Deps, tile, state string) {
+	t.Helper()
+	doc := common.OverridesDoc(t.Context(), d.Settings)
+	if err := doc.Set(shopoverrides.KindMenu, tile, state, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	stSet(t, d, shopoverrides.Key, doc.Encode())
+}
+
+func hasTileOverride(t *testing.T, d *common.Deps, tile, state string) bool {
+	t.Helper()
+	return common.OverridesDoc(t.Context(), d.Settings).Tiles(state)[tile]
 }

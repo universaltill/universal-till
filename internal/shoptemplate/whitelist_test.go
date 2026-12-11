@@ -1,6 +1,10 @@
 package shoptemplate
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/universaltill/universal-till/internal/shopoverrides"
+)
 
 func TestSeedWhitelistIsClosed(t *testing.T) {
 	for _, k := range []string{"sale.order_type_prompt", "sale.display_no_scheme", "sale.browsing_mode", "pos.allow_negative_inventory", "theme"} {
@@ -55,5 +59,24 @@ func TestSeedValueValidation(t *testing.T) {
 func TestIsPerTillSeedKeyIsOnlyTheme(t *testing.T) {
 	if !IsPerTillSeedKey("theme") || IsPerTillSeedKey("sale.order_type_prompt") {
 		t.Error("theme is the single per-till seed (ADR-0190 amendment 1)")
+	}
+}
+
+// The override set (ADR-0254 decision 3) is the seed whitelist: a key a shop
+// type may default is exactly a key a shop may override (theme is per till
+// and outside the model).
+func TestOverrideKeysEqualSeedWhitelist(t *testing.T) {
+	for _, k := range shopoverrides.TemplateDefaultKeys() {
+		if !IsSeedable(k) || IsPerTillSeedKey(k) {
+			t.Errorf("%s may carry an override but is not a shop-wide seedable key", k)
+		}
+	}
+	for k := range seedValues {
+		if IsPerTillSeedKey(k) {
+			continue
+		}
+		if !shopoverrides.IsTemplateDefault(k) {
+			t.Errorf("%s is seedable but cannot carry an override: add it to shopoverrides", k)
+		}
 	}
 }

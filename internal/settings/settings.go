@@ -26,6 +26,11 @@ func (s *Store) Set(ctx context.Context, key, value string) error {
 	return s.repo.Set(ctx, key, value)
 }
 
+// Delete removes a key (no-op when absent).
+func (s *Store) Delete(ctx context.Context, key string) error {
+	return s.repo.Delete(ctx, key)
+}
+
 // CatalogConflicts and ClearCatalogConflicts are the data.SettingsRepo
 // methods of the same names (ut-docs#7452): the till-local count of
 // uploaded catalogue changes the cloud's row replaced, for the status chip.

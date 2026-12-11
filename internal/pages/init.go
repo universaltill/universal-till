@@ -349,6 +349,9 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 		// No templates: every shop renders as it did before them.
 		log.Errorf("shop-type templates did not load, running without them: %v", tmplErr)
 	}
+	// ADR-0254 (ut-docs#8123): the shop's own deviations live in one setting;
+	// fold the old ledger/menu keys into it once, before anything reads them.
+	migrateShopOverrides(ctx, setStore)
 	dp := &common.Deps{
 		ShopTemplates: shopTemplates,
 		Cfg:           cfg,

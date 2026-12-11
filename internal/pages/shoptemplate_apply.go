@@ -4,11 +4,14 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/settings"
+	"github.com/universaltill/universal-till/internal/shopoverrides"
 	"github.com/universaltill/universal-till/internal/shoptemplate"
 )
 
@@ -122,5 +125,26 @@ func seedJoinedTillTemplate(ctx context.Context, d *common.Deps) {
 	if after, _, err := d.Settings.Get(ctx, common.KeyTheme); err == nil && after != "" && after != before {
 		d.UpdateState(func(s *common.RuntimeState) { s.Theme = after })
 		httpx.InitTheme(after)
+	}
+}
+
+// migrateShopOverrides runs the one-time, idempotent move of the shop's old
+// Menu hide/restore keys and ledger deviations into shop.overrides (ADR-0254
+// decision 9). Main or single till only: an additional till receives the
+// document with the admin bundle. A failure is logged and retried next boot.
+func migrateShopOverrides(ctx context.Context, st *settings.Store) {
+	if st == nil {
+		return
+	}
+	if replica, err := st.IsReplica(ctx); err != nil || replica {
+		return
+	}
+	n, err := shopoverrides.Migrate(ctx, st, time.Now())
+	if err != nil {
+		logging.L().Errorf("shop overrides migration: %v", err)
+		return
+	}
+	if n > 0 {
+		logging.L().Infof("shop overrides migration: %d override(s) created from the old settings", n)
 	}
 }

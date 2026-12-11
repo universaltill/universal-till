@@ -18,6 +18,7 @@ import (
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/shopoverrides"
 	"github.com/universaltill/universal-till/internal/shoptemplate"
 	"github.com/universaltill/universal-till/internal/uislot"
 )
@@ -258,7 +259,7 @@ const (
 // menuResetKeys are the shop-wide settings a reset may write besides the
 // seeds; undo may write them back (the stored record is data, so only these).
 func isMenuResetKey(k string) bool {
-	return k == common.MenuUserHiddenKeysSetting || k == common.MenuRestoredKeysSetting
+	return k == shopoverrides.Key
 }
 
 // planMenuReset lists what a reset would undo in the Menu. Pure reads.
@@ -671,32 +672,16 @@ func registerShopTypeChange(mux *http.ServeMux, d *common.Deps, posRepo *data.PO
 			for _, k := range ticked {
 				tickedSet[k] = true
 			}
-			hidden := common.UserHiddenMenuKeys(r.Context(), d.Settings)
-			restored := common.RestoredMenuKeys(r.Context(), d.Settings)
-			oldH, _, _ := d.Settings.Get(r.Context(), common.MenuUserHiddenKeysSetting)
-			oldR, _, _ := d.Settings.Get(r.Context(), common.MenuRestoredKeysSetting)
-			changedH, changedR := false, false
+			doc := common.OverridesDoc(r.Context(), d.Settings)
+			oldDoc, _, _ := d.Settings.Get(r.Context(), shopoverrides.Key)
+			changed := false
 			for _, m := range plan.menuReset {
-				if !tickedSet[m.ID] {
-					continue
-				}
-				if m.Restore {
-					delete(restored, m.TileKey)
-					changedR = true
-				} else {
-					delete(hidden, m.TileKey)
-					changedH = true
+				if tickedSet[m.ID] && doc.Clear(shopoverrides.KindMenu, m.TileKey) {
+					changed = true
 				}
 			}
-			if changedH {
-				if raw, err := common.EncodeUserHiddenMenuKeys(hidden); err == nil {
-					menuApplied[common.MenuUserHiddenKeysSetting], menuPrev[common.MenuUserHiddenKeysSetting] = raw, oldH
-				}
-			}
-			if changedR {
-				if raw, err := common.EncodeRestoredMenuKeys(restored); err == nil {
-					menuApplied[common.MenuRestoredKeysSetting], menuPrev[common.MenuRestoredKeysSetting] = raw, oldR
-				}
+			if changed {
+				menuApplied[shopoverrides.Key], menuPrev[shopoverrides.Key] = doc.Encode(), oldDoc
 			}
 		}
 		if plan.oldType == v && plan.state.Mode == common.TemplateActive && len(applied) == 0 && len(menuApplied) == 0 {

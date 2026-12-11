@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/universaltill/universal-till/internal/shopoverrides"
 )
 
 // SettingsRepo owns all SQL for the settings table.
@@ -88,6 +89,10 @@ func (r *SettingsRepo) Set(ctx context.Context, key, value string) error {
 	done := settingsObs.trace("set")
 	defer func() { done(err) }()
 	if err = checkSettingValue(key, value); err != nil {
+		return err
+	}
+	if shopoverrides.IsTemplateDefault(key) { // the one write path that keeps shop.overrides in step (ADR-0254)
+		err = r.setMany(ctx, map[string]string{key: value}, setManyHooks{})
 		return err
 	}
 	if path, ok := r.bearerFile(key); ok { // ut-docs#5172
@@ -385,6 +390,10 @@ func (r *SettingsRepo) setMany(ctx context.Context, kv map[string]string, h setM
 		}
 	}
 	now := time.Now().UTC()
+	flagged, err := trackedOverrideChanges(ctx, tx, kv)
+	if err != nil {
+		return settingsObs.wrapf("set_many", "read overrides", err)
+	}
 	for _, k := range keys {
 		if err = bumpTillMeta(ctx, tx, k, kv[k], now); err != nil {
 			return settingsObs.wrapf("set_many", "version setting %s", err, k)
@@ -397,6 +406,11 @@ ON CONFLICT(key) DO UPDATE SET
 	updated_at = excluded.updated_at
 `, k, kv[k], now); err != nil {
 			return settingsObs.wrapf("set_many", "set setting %s", err, k)
+		}
+	}
+	if len(flagged) > 0 {
+		if err = writeOverrideChanges(ctx, tx, kv, flagged, now); err != nil {
+			return settingsObs.wrapf("set_many", "write overrides", err)
 		}
 	}
 	if h.after != nil {

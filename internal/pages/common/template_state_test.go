@@ -3,8 +3,10 @@ package common
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/plugins"
+	"github.com/universaltill/universal-till/internal/shopoverrides"
 	"github.com/universaltill/universal-till/internal/shoptemplate"
 	"github.com/universaltill/universal-till/internal/shoptemplate/shoptemplatetest"
 	"github.com/universaltill/universal-till/internal/uislot"
@@ -119,11 +121,11 @@ func TestRebuildLayout_ActiveVersusLegacy(t *testing.T) {
 func TestRebuildLayout_RestoredKeySurvivesTypeChange(t *testing.T) {
 	ctx := context.Background()
 	d := depsWithTemplates(t, "retail", `{"id":"retail"}`)
-	raw, err := EncodeRestoredMenuKeys(map[string]bool{"/tables": true})
-	if err != nil {
+	var doc shopoverrides.Doc
+	if err := doc.Set(shopoverrides.KindMenu, "/tables", shopoverrides.TileShown, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.Settings.Set(ctx, MenuRestoredKeysSetting, raw); err != nil {
+	if err := d.Settings.Set(ctx, shopoverrides.Key, doc.Encode()); err != nil {
 		t.Fatal(err)
 	}
 	d.ReloadTemplate(ctx)
