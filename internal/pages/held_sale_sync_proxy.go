@@ -421,11 +421,19 @@ func heldSaleClaim(ctx context.Context, d *common.Deps, repo *data.HeldSalesRepo
 		// "" is the primary's own identity on the tombstone: no enrolled
 		// replica ever matches it, so every replica's later claim of an
 		// order the primary till itself resumed is refused as resolved.
-		var eu, eh string
-		if expect != nil {
-			eu, eh = expect.UpdatedAt, expect.PayloadSHA256
+		// No expectation (resume, the manager's own cancel): today's
+		// unconditional claim. With one (ut-docs#8099), claim only the order
+		// the approval was bound to.
+		var (
+			h        data.HeldSale
+			took, ch bool
+			err      error
+		)
+		if expect == nil {
+			h, took, _, err = repo.ClaimAndTombstone(ctx, id, "")
+		} else {
+			h, took, _, ch, err = repo.ClaimAndTombstoneIfUnchanged(ctx, id, "", expect.UpdatedAt, expect.PayloadSHA256)
 		}
-		h, took, _, ch, err := repo.ClaimAndTombstoneIfUnchanged(ctx, id, "", eu, eh)
 		if ch {
 			return data.HeldSale{}, false, false, true
 		}
