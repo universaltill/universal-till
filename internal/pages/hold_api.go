@@ -1004,7 +1004,11 @@ func registerHoldAPI(mux *http.ServeMux, d *common.Deps) {
 				}
 				hidden = append(hidden, elevationHiddenField{Name: "approval", Value: tok})
 				renderElevationPrompt(w, r, "/api/pos/held/cancel", hint,
-					fmt.Sprintf(httpx.T(locale, "elevation.summary.cancel_order"), label), hidden, elev)
+					httpx.TM(locale, "elevation.summary.cancel_order_detail_plural", map[string]any{
+						"label": opaqueCode(label), // verbatim: an all-digit label is not a number
+						"count": held.LineCount,
+						"total": httpx.FormatMoneyDisplay(held.TotalMinor, locale),
+					}), hidden, elev)
 				return
 			}
 		}

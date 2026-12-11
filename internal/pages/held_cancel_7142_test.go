@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -200,4 +201,45 @@ func TestHeldCancel7142_EmptyIDStaysNotFound(t *testing.T) {
 			t.Fatalf("HX-Redirect = %q, want the not-found answer", got)
 		}
 	})
+}
+
+// The PIN prompt for a held-order cancel names the order, how many items it
+// holds (ICU plural) and its total formatted as money, all read from the same
+// bound row the approval is tied to (ut-docs#7142 line 1).
+func TestHeldCancel7142_PromptShowsCountAndTotal(t *testing.T) {
+	cases := []struct {
+		name       string
+		label      string
+		lines      int
+		totalMinor int64
+		wantCount  string
+	}{
+		{"plural", "Sarah", 3, 1250, "3 items"},
+		{"singular", "Corner table", 1, 480, "1 item"},
+		{"digits label kept verbatim", "1234", 2, 990, "2 items"},
+	}
+	for i, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := bindEnv(t)
+			id := "hold-cd" + strings.Repeat("x", i+1)
+			seedCancelHeldOrder(t, e.dp, id, tc.label, "")
+			if _, err := e.dp.Db.Exec(`UPDATE held_sales SET total_minor = ?, line_count = ? WHERE id = ?`, tc.totalMinor, tc.lines, id); err != nil {
+				t.Fatalf("set count/total: %v", err)
+			}
+			rec := e.post("/api/pos/held/cancel", heldCancelForm(id))
+			if !isElevationPrompt(rec) {
+				t.Fatalf("a cashier's cancel must prompt for a PIN: %s", rec.Body.String())
+			}
+			body := html.UnescapeString(rec.Body.String())
+			money := httpx.FormatMoneyDisplay(tc.totalMinor, "en")
+			for _, want := range []string{tc.label, tc.wantCount, money} {
+				if !strings.Contains(body, want) {
+					t.Errorf("prompt lacks %q: %s", want, body)
+				}
+			}
+			if strings.Contains(body, strconv.FormatInt(tc.totalMinor, 10)) {
+				t.Errorf("prompt shows raw minor units %d: %s", tc.totalMinor, body)
+			}
+		})
+	}
 }

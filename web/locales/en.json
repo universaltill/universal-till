@@ -848,7 +848,7 @@
   "elevation.summary.buttons_reorder": "Reorder the quick buttons.",
   "elevation.summary.buttons_unhide": "Show “%s” on the sell screen again.",
   "elevation.summary.buttons_unhide_all": "Show every hidden item on the sell screen again.",
-  "elevation.summary.cancel_order": "Cancel order %s. It is removed from open orders and this cannot be undone.",
+  "elevation.summary.cancel_order_detail_plural": "Cancel order {label} ({count, plural, one {# item} other {# items}}, {total}). It is removed from open orders and this cannot be undone.",
   "elevation.summary.cloud_sync_now": "Ask the cloud now for this till's latest changes.",
   "elevation.summary.line_discount": "Raise the discount on %s from %s to %s.",
   "elevation.summary.locations_address_off": "Stop recording street addresses for locations.",
