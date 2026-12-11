@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"context"
+	"sync"
 	"sync/atomic"
 	"testing"
 )
@@ -86,4 +87,21 @@ func TestWarmInstalled_NoCacheDoesNothing(t *testing.T) {
 func TestWarmInstalled_NilRuntimeIsNoop(t *testing.T) {
 	var w *WasmRuntime
 	w.WarmInstalled(context.Background(), nil)
+}
+
+func TestWarmInstalled_ConcurrentCallsCompileColdModuleOnce(t *testing.T) {
+	f := newCompileCacheFixture(t)
+	f.install(t, "com.test.warm8091.c", "1.0.0", variant(f.guest, "c"))
+	w := f.runtime(t)
+	n := countCompiles(t)
+
+	var wg sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func() { defer wg.Done(); w.WarmInstalled(context.Background(), f.db) }()
+	}
+	wg.Wait()
+	if got := n.Load(); got != 1 {
+		t.Fatalf("compiles = %d, want 1 (second warm must hit the cache)", got)
+	}
 }

@@ -612,7 +612,8 @@ func (d *Deps) SyncTarget(ctx context.Context) (base, bearer string, ok bool) {
 // The compiles run BEFORE the lock (ut-docs#8091): WarmInstalled puts every
 // active uncompiled wasm module into the compile cache first, on a ctx that
 // outlives the caller's (a cancelled request must not push the cold compile
-// back under the lock), so the Sync under PluginMu only does cache hits and
+// back under the lock; a ctx already dead on entry skips the warm, as Reload
+// fails before compiling anyway), so the Sync under PluginMu only does cache hits and
 // the menu render never waits on a cold compile. Its errors are logged by it,
 // never returned: Sync stays the one place a module is marked broken.
 //
@@ -633,7 +634,7 @@ func (d *Deps) ReloadPlugins(ctx context.Context) error {
 	if d.Pm == nil {
 		return nil
 	}
-	if d.Pm.Wasm != nil {
+	if d.Pm.Wasm != nil && ctx.Err() == nil {
 		d.Pm.Wasm.WarmInstalled(context.WithoutCancel(ctx), d.Db) // ut-docs#8091
 	}
 	d.PluginMu.Lock()

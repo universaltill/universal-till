@@ -44,16 +44,30 @@ func TestInstallFromMarketplace_ColdCompileDoesNotHoldPluginMu_8091(t *testing.T
 			close(release)
 		}
 	}
+	finished := make(chan struct{}) // closed when the install goroutine returns
+	started := make(chan struct{})  // closed when the goroutine was launched
 	t.Cleanup(func() {
 		releaseHook()
 		for i := 0; i < 600 && calls.Load() > 0 && passed.Load() < 1; i++ {
 			time.Sleep(50 * time.Millisecond)
 		}
+		// The install may still be inside Sync (it reads the hook, uses d.Db):
+		// wait for it, bounded, before the hook is cleared.
+		select {
+		case <-started:
+			select {
+			case <-finished:
+			case <-time.After(2 * time.Minute):
+			}
+		default:
+		}
 		plugins.BeforeCompileForTest = nil
 	})
 
 	recCh := make(chan *httptest.ResponseRecorder, 1)
+	close(started)
 	go func() {
+		defer close(finished)
 		req := httptest.NewRequest(http.MethodPost, "/api/plugins/install-from-marketplace",
 			strings.NewReader(`{"listing_id":"`+gbTaxListing+`","accept_terms":true}`))
 		req.Header.Set("Content-Type", "application/json")

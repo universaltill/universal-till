@@ -49,6 +49,9 @@ func SharedBus(db *sql.DB) *EventBus {
 // docs architecture/wasm-runtime.md). Modules are WASI commands: compiled
 // once at load, instantiated per event with the event JSON on stdin.
 type WasmRuntime struct {
+	// warmMu serialises WarmInstalled (ut-docs#8091). Lock order: warmMu is
+	// taken before mu; nothing holding mu calls WarmInstalled.
+	warmMu   sync.Mutex
 	mu       sync.Mutex
 	rt       wazero.Runtime
 	modules  map[string]wazero.CompiledModule // plugin id → compiled module

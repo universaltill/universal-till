@@ -12,11 +12,14 @@ import (
 // WarmInstalled compiles every active, not yet loaded wasm module of the
 // installed plugins into the compile cache, holding no caller lock, so the
 // Sync that follows (under PluginMu) only does cache hits (ut-docs#8091).
-// It reads exactly the rows Sync loads. Errors are logged and never
+// It reads the rows Sync considers (a plugin held after a restore is
+// skipped, as in Sync; Sync's manifest/event-gate refusals are not
+// mirrored, so such a row may still be compiled). Errors are logged and never
 // returned: Sync stays the one place that marks a plugin broken. It does
 // nothing without a compile cache (interpreter builds, a cache gone bad).
-// Two concurrent callers may compile the same module twice; the commit is
-// idempotent.
+// Calls are serialised by warmMu (never held with PluginMu or w.mu by a
+// caller), so two concurrent reloads never compile the same cold module at
+// once (Pi memory bound): the second waits, then hits the cache.
 //
 // Several first compiles run in parallel (warmCompileCache, ut-docs#3921);
 // what that pass leaves (a single miss, a failure) is compiled one by one.
@@ -24,6 +27,8 @@ func (w *WasmRuntime) WarmInstalled(ctx context.Context, db *sql.DB) {
 	if w == nil || db == nil {
 		return
 	}
+	w.warmMu.Lock()
+	defer w.warmMu.Unlock()
 	w.mu.Lock()
 	noCache := w.cacheDir == "" && !sharedTestCacheActive()
 	w.mu.Unlock()
@@ -39,6 +44,9 @@ func (w *WasmRuntime) WarmInstalled(ctx context.Context, db *sql.DB) {
 	w.warmCompileCache(rows)
 	for _, row := range rows {
 		if row.Runtime != "wasm" || !row.IsActive || w.Loaded(row.ID, row.Version) {
+			continue
+		}
+		if _, held := restoreHeld(row.ID); held {
 			continue
 		}
 		path := w.ModulePath(row.ID, row.Version, row.Entrypoint)
