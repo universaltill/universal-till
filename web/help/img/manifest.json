@@ -870,7 +870,7 @@
       "sha256": "a5c8ad4e097bd6b4e8c02d801f0ced6edbc830d0887ba4d4ad715b89fe8f5d08"
     },
     "internal/pages/setup_base_plugins.go": {
-      "sha256": "4c17f7f471e9da68862814c6eadad3c1eedf1e23778af30b688bd3ed2ad74785"
+      "sha256": "ccb8fbda772b05b9fa167d5139e29f02338f5b0849da4fe9764d77dd31bb257f"
     },
     "internal/pages/setup_detect.go": {
       "sha256": "b4e679697651dd79960631f02d9a2a1e3907cecc78b561e830dc3a95dda1471d"
@@ -969,7 +969,7 @@
       "sha256": "2a44dc04b7ecbb49f23089f3dfe281c2cc6a9c37d8ccd7b4bb3c54de21d51e70"
     },
     "internal/pages/tax_autoinstall.go": {
-      "sha256": "8d2e4a129175bc6c67069b96787bb51642fb025e2165ed45ec71d4521c67e220"
+      "sha256": "d375d6f335b8476b6c02b6f8ddbd19582b9c217fa11b0bbb4ae423f79cf894ce"
     },
     "internal/pages/tax_codes_page.go": {
       "sha256": "5d8db3b030a2ffed5493ecc4d078de437aaeb8236cb09e91f4c621a05b87178f"
