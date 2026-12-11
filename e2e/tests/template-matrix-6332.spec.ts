@@ -28,12 +28,12 @@ const KIOSK = { width: 1024, height: 600 };
 // Expected Menu tiles each shipped template hides, taken from
 // internal/shoptemplate/templates/*.json ("advanced" on a menu key). A tile the
 // demo till does not render at all is dropped from the check by `present`.
-// Hospitality extends cafe and promotes /tables and /kitchen-stations.
+// Cafe promotes /kitchen-stations; hospitality extends cafe and also promotes /tables.
 const MATRIX: Record<string, { label: string; hidden: string[]; shown: string[] }> = {
   cafe: {
     label: 'Cafe or takeaway counter',
-    hidden: ['/tables', '/kitchen-stations', '/bluetooth-devices', '/vouchers'],
-    shown: [],
+    hidden: ['/tables', '/bluetooth-devices', '/vouchers'],
+    shown: ['/kitchen-stations'], // owner: a cafe runs kitchen/bar stations
   },
   hospitality: {
     label: 'Restaurant or bar',

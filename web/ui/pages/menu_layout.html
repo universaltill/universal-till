@@ -6,6 +6,30 @@
 
 {{ if .errKey }}<p class="login-error" role="alert">{{ T .errKey }}</p>{{ end }}
 
+<h2>{{ T "menulayout.tiles.title" }}</h2>
+<p class="muted">{{ T "menulayout.tiles.intro" }}</p>
+<div class="card users-list menulayout-all-section" data-testid="menu-all-tiles">
+  <table class="table">
+    <thead><tr><th>{{ T "menulayout.col.destination" }}</th><th>{{ T "menulayout.col.state" }}</th><th></th></tr></thead>
+    <tbody>
+      {{ range .tiles }}
+      <tr data-tile="{{ .Key }}">
+        <td><span class="menulayout-dest">{{ T .LabelKey }}</span></td>
+        <td>{{ if .Shown }}{{ T "menulayout.tiles.shown" }}{{ else if eq .Reason "you" }}{{ T "menulayout.tiles.hidden_you" }}{{ else }}{{ T "menulayout.tiles.hidden_type" }}{{ end }}</td>
+        <td class="users-actions">
+          {{ if .Protected }}<span class="muted">{{ T "menulayout.tiles.always" }}</span>
+          {{ else if .Shown }}
+          <form method="post" action="/api/settings/menu/tile-hide"><input type="hidden" name="key" value="{{ .Key }}"><button class="btn secondary btn-touch" type="submit">{{ T "menulayout.tiles.hide" }}</button></form>
+          {{ else }}
+          <form method="post" action="/api/settings/menu/tile-show"><input type="hidden" name="key" value="{{ .Key }}"><button class="btn primary btn-touch" type="submit">{{ T "menulayout.tiles.show" }}</button></form>
+          {{ end }}
+        </td>
+      </tr>
+      {{ end }}
+    </tbody>
+  </table>
+</div>
+
 <p class="muted">{{ T "menulayout.intro" }}</p>
 
 {{ if and (not .rows) (not .amended) }}

@@ -6311,5 +6311,14 @@
   "settings.fiscal_unsigned.cleared": "Destination cleared. Nothing will be sent.",
   "settings.fiscal_unsigned.afterwards": "{count} sales were confirmed signed afterwards and are not listed here.",
   "settings.fiscal_unsigned.outage_since": "Outage since",
-  "settings.fiscal_unsigned.clear_destination": "Clear destination"
+  "settings.fiscal_unsigned.clear_destination": "Clear destination",
+  "menu.customise": "Choose which tiles to show",
+  "menulayout.tiles.title": "All Menu tiles",
+  "menulayout.tiles.intro": "Every tile of your Menu is listed here. Hide the ones you never use and show them again any time. Hiding a tile only removes it from the Menu; the page still works.",
+  "menulayout.tiles.shown": "Shown",
+  "menulayout.tiles.hidden_you": "Hidden by you",
+  "menulayout.tiles.hidden_type": "Hidden for your shop type",
+  "menulayout.tiles.hide": "Hide",
+  "menulayout.tiles.show": "Show",
+  "menulayout.tiles.always": "Always shown"
 }

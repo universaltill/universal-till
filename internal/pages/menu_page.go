@@ -489,6 +489,7 @@ func registerMenu(mux *http.ServeMux, d *common.Deps) {
 		staffLocales, _, _ := d.Settings.Get(r.Context(), common.KeyStaffLocales)
 		resolved := uislot.Resolve(menuSlotEntries(d.MenuSnapshot()), d.MenuAmendmentsSnapshot())
 		vis := &menuVisibility{d: d, r: r}
+		userHidden := common.UserHiddenMenuKeys(r.Context(), d.Settings)
 		tiles := make([]menuTile, 0, len(resolved))
 		prevGroup := ""
 		for _, e := range resolved {
@@ -520,6 +521,11 @@ func registerMenu(mux *http.ServeMux, d *common.Deps) {
 			if !vis.visible(e.VisibleIf) {
 				continue
 			}
+			// The shop hid this tile itself (Settings > Menu tiles). Only the
+			// tile goes: its route stays reachable by URL, as for any hide.
+			if userHidden[e.Key] && !menuTileProtected(e.Key) {
+				continue
+			}
 			tile := menuTile{Href: e.Href, Label: menuLabel(locale, e), IconSVG: menuIcon(e)}
 			if e.Group != "" && e.Group != prevGroup {
 				tile.GroupHeading = e.Group
@@ -536,6 +542,9 @@ func registerMenu(mux *http.ServeMux, d *common.Deps) {
 			"menuItems":  d.MenuSnapshot(),
 			"Tiles":      tiles,
 			"cloudTile":  menuCloudTileFor(d, r, locale),
+			// Always-visible way into the full tile list, for a viewer who may
+			// open Settings (a cashier would only meet a 403).
+			"canCustomise": canPerform(d, r, "settings"),
 			// ADR-0190: a manager sees one quiet line when the shop-type
 			// template tucks tiles away, with the way to restore them.
 			"templateTucked": menuTemplateTucked(d, r),
@@ -576,3 +585,7 @@ func menuShowsPfand(d *common.Deps, r *http.Request) bool {
 	t, _, _ := d.Settings.Get(r.Context(), "shop.type")
 	return strings.TrimSpace(t) != "service"
 }
+
+// menuTileProtected: tiles the shop can never hide, or there would be no way
+// back to the page that shows them again.
+func menuTileProtected(key string) bool { return key == "/settings" }
