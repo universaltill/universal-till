@@ -312,7 +312,7 @@ func init() {
 		// (signingProviderFlagOn, signingProviderMarket), so a tile never leads to a
 		// refusal. Until now the page had no tile and was reachable by address only.
 		"signing_provider_choice": func(v *menuVisibility) bool {
-			return v.visible("settings") && signingProviderFlagOn(v.d) && signingProviderMarket(v.d)
+			return v.visible("settings") && signingProviderAvailable(v.r.Context(), v.d)
 		},
 		// Unsigned sales (owner decision 2026-12-11): manager gate AND either the
 		// provider choice exists here or this till already holds an unsigned sale.
@@ -320,7 +320,7 @@ func init() {
 			if !v.visible("settings") {
 				return false
 			}
-			if signingProviderFlagOn(v.d) && signingProviderMarket(v.d) {
+			if signingProviderAvailable(v.r.Context(), v.d) {
 				return true
 			}
 			n, err := data.NewPOSRepo(v.d.Db).CountUnsignedSales(v.r.Context(), "", "")

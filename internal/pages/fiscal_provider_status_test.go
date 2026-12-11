@@ -31,7 +31,11 @@ type statusSigner struct {
 
 func seedStatusSigner(t *testing.T, dp *common.Deps, id string, grantHost bool, answer func() string) *statusSigner {
 	t.Helper()
-	seedFiscalSignPluginRows(t, dp, id, true)
+	var have int
+	_ = dp.Db.QueryRow(`SELECT COUNT(*) FROM plugins WHERE id = ?`, id).Scan(&have)
+	if have == 0 { // a test may have installed the plain signer already
+		seedFiscalSignPluginRows(t, dp, id, true)
+	}
 	if _, err := dp.Db.Exec(`INSERT INTO plugin_hooks (id, plugin_id, event, action, is_active) VALUES (?, ?, ?, 'status', 1)`, "hook-status-"+id, id, fiscalProviderStatusAskEvent); err != nil {
 		t.Fatal(err)
 	}

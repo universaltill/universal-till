@@ -43,3 +43,10 @@ Left as is: the shop-type-renamed tile label is not shown in the list (it shows 
 Not verified: Android, a real cashier PIN session in a browser, German long labels, a live main/additional till pair, the demo driven in a browser.
 
 Info accepted: stale hidden keys are bounded; the synced value is parsed leniently like `menu.restored_keys`; CSRF protection is SameSite=Lax like the other settings POSTs; concurrent saves are last-write-wins.
+
+## Owner decision: the provider page needs the signing plugin
+- The Fiscal / TSE provider tile, page and its POSTs now answer on one condition set (`signingProviderAvailable`): the flag is on (default), AND the shop's market lets a shop choose (`fiscal.SupportsSigningProviderChoice`, from the obligations table; Germany today), AND a fiscal signing plugin is installed, enabled and loaded (an active owner of the `fiscal.sign.ask` extension point whose module is not marked broken). No plugin id and no country list in the predicate. Anything else: no tile, and the page and POSTs return 404.
+- The "unsigned sales" tile keeps its own rule: manager AND (the same provider-choice condition OR this till already holds an unsigned sale), so a shop with unsigned sales can always reach the export.
+- The unavailable cards stay honest for the installed case: the cloud card says the installed add-on does not offer the provider, or is not loaded, or its permissions are not granted, with a link to Plugins to check it.
+- Tests: DE without a plugin has no tile and the page and POST return 404; DE with an enabled plugin shows the tile; the same plugin disabled shows none; flag off none; GB with the plugin none.
+- Pages-package targeted tests only for this commit (full suite not re-run, owner debug-mode instruction).
