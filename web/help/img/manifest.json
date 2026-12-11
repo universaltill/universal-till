@@ -483,7 +483,7 @@
       "sha256": "68b8e79f0163badb554acbccda3c036cd661aaa47a50ba808c511b3a7539d52f"
     },
     "internal/pages/common/user_apply_proof.go": {
-      "sha256": "d33056a7e2119aa8521abe9dcd485ed9f65bc790ae9f9eb376ec2048ec63479c"
+      "sha256": "29e6b9a46cb8b5cc006a158c11a1b6bd6f026eaed60af756c8dd03d7aac35bac"
     },
     "internal/pages/common/user_change_nudge.go": {
       "sha256": "e532fabc6c196a825863f523ecccb20c76514edb3af06491c92627124bb4ae9e"
@@ -525,7 +525,7 @@
       "sha256": "3275d2a44c5109d9991216de00ecf8f9a28b99482bb6c8ab756183f90e834b2a"
     },
     "internal/pages/elevation.go": {
-      "sha256": "e40d813747b4f27c960c00ec1696554c31424da10fd146fae08204dcdd7b3b0c"
+      "sha256": "8c32dd4f35c3d29de5c77d08b4cdd64a287c6950ae7f66ea15db8226e0d6afd0"
     },
     "internal/pages/elevation_approval.go": {
       "sha256": "cbb04e39cd793c8cd5be0a567ff93d31076506272c0a5f8de3c940b6b1b8966a"
@@ -864,7 +864,7 @@
       "sha256": "afbb4ac17034c744e356f20356008d56c922d04cd39c04837b3586fb76ed6a08"
     },
     "internal/pages/settings_sync_proxy.go": {
-      "sha256": "b3e07cbee05ef22345f408bd1d0796af60c6e31f4ad623fb91d14d4678595a47"
+      "sha256": "f2af27cf40ca5eadbb1937204b434c2b18389d15e7a0663640c8fc80a4aff483"
     },
     "internal/pages/settings_template_nav.go": {
       "sha256": "90a813d597c374ffe3130c438e5831becab7fad14f38818105848fd577c0f18e"
@@ -947,11 +947,14 @@
     "internal/pages/sync_sales_mirror_pull.go": {
       "sha256": "86b1fc039964f4f3b49a1c6d759ab108ea3336e71224364a9aaebc2f4d74278a"
     },
+    "internal/pages/sync_settings_proof.go": {
+      "sha256": "0a402975e4873c86240771901a17ceea79efa3b7603568ad6207516f23887ebc"
+    },
     "internal/pages/sync_users_pin_recheck.go": {
       "sha256": "89f7f55d9b83f8078cf600d1fd0f95ec2830135661b6c7f60a30ad8beaccdbfc"
     },
     "internal/pages/sync_users_proof.go": {
-      "sha256": "3ac5c6888737b2c4738cf9609c51422dd75f9863bffd80a4f41c79b504415fc2"
+      "sha256": "9fa72dfe7561e2557e4bf0ae3642713cbfb578bb962d762d26992a6c7a629ac7"
     },
     "internal/pages/tables_claim_proxy.go": {
       "sha256": "e3f9d5af9b41565c4a2503cc33c02e04ee118e11790ba26e452c7e8bec1b49e8"
