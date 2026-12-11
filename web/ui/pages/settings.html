@@ -2672,51 +2672,109 @@
   <div id="settings-shop-details-region" data-ut-refresh="#settings-shop-details-region" data-ut-saved-msg="#shop-details-msg">
   <fieldset class="set-lock" data-lock-region="settings-shop-details"{{ if index $.lockedRegions "settings-shop-details" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-shop-details" }}{{ template "set-lock-note" }}{{ end }}
-  <form class="shop-details-form" hx-post="/api/settings/shop-details" hx-target="#shop-details-msg" hx-swap="innerHTML" data-after-request="ok not-html refresh-region; fail save-error:settings-save-error" novalidate>
+  <form class="shop-details-form" id="shop-details-form" hx-post="/api/settings/shop-details" hx-target="#shop-details-msg" hx-swap="innerHTML" data-after-request="ok not-html refresh-region; fail save-error:settings-save-error" data-lookup-endpoint="/api/settings/shop-details/lookup" data-missing-text="{{ T "settings.shop_details.save_blocked" }}" data-required-text="{{ T "settings.shop_details.field_required" }}" data-email-text="{{ T "setup.details.error.email" }}" data-phone-text="{{ T "setup.details.error.phone" }}" data-website-text="{{ T "setup.details.error.website" }}" data-find-filled="{{ T "settings.shop_details.find_filled" }}" data-find-pick="{{ T "settings.shop_details.find_pick" }}" data-find-not_found="{{ T "settings.shop_details.find_not_found" }}" data-find-unsupported="{{ T "settings.shop_details.find_unsupported" }}" data-find-invalid="{{ T "settings.shop_details.find_invalid" }}" data-find-unavailable="{{ T "settings.shop_details.find_unavailable" }}" data-find-offline="{{ T "settings.shop_details.find_offline" }}" novalidate>
     <input type="hidden" name="share_details_shown" value="1">
-    {{ if .country }}<p class="muted" data-testid="shop-details-country">{{ printf (T "name_shop.country_line") .country }}</p>{{ end }}
-    {{/* ut-docs#7722 (ADR-0238 d6): hidden until shop-locate.js finds the browser able (Geolocation, secure context) and the till online; the address is always typeable. */}}
+    <input type="hidden" name="strict" value="1">
+    <p class="muted sd-small">{{ T "settings.shop_details.required_note" }}</p>
+    {{ if .prefilled }}<p class="muted sd-small" role="status" data-testid="shop-details-prefilled">{{ T "settings.shop_details.from_cloud_prefilled" }}</p>{{ end }}
+    {{ if .conflicts }}
+    <fieldset class="sd-conflicts" data-testid="shop-details-conflicts">
+      <legend>{{ T "settings.shop_details.conflict_title" }}</legend>
+      <p class="muted sd-small">{{ T "settings.shop_details.conflict_help" }}</p>
+      {{ range .conflicts }}
+      <div class="sd-conflict" data-field="{{ .Field }}">
+        <span class="sd-label">{{ if eq .Field "city" }}{{ T "setup.country.city_label" }}{{ else }}{{ T (printf "setup.details.%s" .Field) }}{{ end }}</span>
+        <button type="button" class="btn" data-sd-pick="{{ .Field }}" data-value="{{ .Cloud }}">{{ T "settings.shop_details.conflict_use_cloud" }}: {{ .Cloud }}{{ if .CloudNewer }} ({{ T "settings.shop_details.conflict_newer" }}){{ end }}</button>
+        <span class="muted sd-small">{{ T "settings.shop_details.conflict_keep" }}: {{ .Till }}{{ if not .CloudNewer }} ({{ T "settings.shop_details.conflict_newer" }}){{ end }}</span>
+      </div>
+      {{ end }}
+    </fieldset>
+    {{ end }}
+    {{/* Address order: country, postcode (+ Find address), street, building, town or city; then the contact. Nothing here blocks selling: only this Save validates. */}}
+    <div class="sd-grid">
+      <div class="sd-field sd-country">
+        {{ if .countryEditable }}
+        <label for="sd-country-input">{{ T "settings.shop_details.country_label" }}</label>
+        <input type="text" id="sd-country-input" list="sd-country-list" autocomplete="country-name" dir="auto" spellcheck="false" aria-required="true" data-sd-country-input placeholder="{{ T "settings.shop_details.country_search" }}" data-testid="shop-details-country-input">
+        <input type="hidden" name="country" value="" data-sd-country-code data-required>
+        <datalist id="sd-country-list">{{ range .countryOptions }}<option value="{{ .Name }}" data-code="{{ .Code }}">{{ end }}</datalist>
+        {{ else }}
+        <span class="sd-label">{{ T "settings.shop_details.country_label" }}</span>
+        <p class="sd-static" data-testid="shop-details-country">{{ .country }}</p>
+        <input type="hidden" name="country" value="{{ .countryCode }}" data-sd-country-code data-sd-country-fixed>
+        {{ end }}
+      </div>
+      <div class="sd-field sd-postcode">
+        <label for="sd-postcode">{{ T "setup.details.postcode" }}</label>
+        <div class="sd-inline">
+          <input type="text" id="sd-postcode" name="details_postcode" value="{{ index .details "postcode" }}" maxlength="200" dir="auto" autocomplete="postal-code" autocapitalize="characters" spellcheck="false" aria-required="true" data-required data-testid="shop-details-postcode">
+          <button class="btn" type="button" data-sd-find aria-describedby="sd-find-note" data-testid="shop-details-find">{{ T "settings.shop_details.find_address" }}</button>
+        </div>
+        <p class="field-error-msg" role="alert" hidden data-sd-error></p>
+      </div>
+      <div class="sd-field sd-wide" hidden data-sd-candidates-box>
+        <span class="sd-label" id="sd-pick-label">{{ T "settings.shop_details.lookup_pick" }}</span>
+        <div class="sd-candidates" role="group" aria-labelledby="sd-pick-label" data-sd-candidates></div>
+      </div>
+      <p class="muted sd-small sd-wide" id="sd-find-note" role="status" aria-live="polite" data-sd-find-note data-default="{{ T "settings.shop_details.find_explain" }}">{{ T "settings.shop_details.find_explain" }}</p>
+      {{ range .addrFields }}
+      <div class="sd-field">
+        <label for="sd-{{ .Name }}">{{ T .LabelKey }}</label>
+        <input type="{{ .Type }}" id="sd-{{ .Name }}" name="details_{{ .Name }}" value="{{ index $.shopDetails.details .Name }}" maxlength="{{ .Max }}" dir="{{ .Dir }}" autocomplete="{{ .Autocomplete }}"{{ if .Autocap }} autocapitalize="{{ .Autocap }}"{{ end }} aria-required="true" data-required data-testid="shop-details-{{ .Name }}">
+        <p class="field-error-msg" role="alert" hidden data-sd-error></p>
+      </div>
+      {{ end }}
+      <div class="sd-field">
+        <label for="sd-city">{{ T "setup.country.city_label" }}</label>
+        <input type="text" id="sd-city" name="city" value="{{ .city }}" maxlength="80" dir="auto" autocomplete="address-level2" autocapitalize="words" spellcheck="false" aria-required="true" data-required data-testid="shop-details-city">
+        <p class="field-error-msg" role="alert" hidden data-sd-error></p>
+      </div>
+      {{ range .contactFields }}
+      <div class="sd-field">
+        <label for="sd-{{ .Name }}">{{ T .LabelKey }}</label>
+        <input type="{{ .Type }}" id="sd-{{ .Name }}" name="details_{{ .Name }}" value="{{ index $.shopDetails.details .Name }}" maxlength="{{ .Max }}" dir="{{ .Dir }}" autocomplete="{{ .Autocomplete }}"{{ if .Autocap }} autocapitalize="{{ .Autocap }}"{{ end }}{{ if .NoSpellcheck }} spellcheck="false"{{ end }}{{ if .Inputmode }} inputmode="{{ .Inputmode }}"{{ end }}{{ if ne .Name "website" }} aria-required="true" data-required{{ end }} data-kind="{{ .Name }}" data-testid="shop-details-{{ .Name }}">
+        {{ if eq .Name "contact_name" }}<span class="muted sd-small">{{ T "setup.details.contact_name_hint" }}</span>{{ end }}
+        <p class="field-error-msg" role="alert" hidden data-sd-error></p>
+      </div>
+      {{ end }}
+    </div>
     {{ if .locate }}
-    <div id="shop-locate" class="set-gap-s" hidden data-endpoint="/api/settings/shop-details/locate" data-testid="shop-details-locate">
-      <p class="muted" id="shop-locate-explain">{{ T "settings.shop_details.locate_explain" }}</p>
+    {{/* ut-docs#7722 (ADR-0238 d6): the page script says why when the browser cannot; the address is always typeable. */}}
+    <div id="shop-locate" class="sd-locate" data-endpoint="/api/settings/shop-details/locate" data-testid="shop-details-locate"
+         data-msg-denied="{{ T "settings.shop_details.locate_denied" }}" data-msg-position="{{ T "settings.shop_details.locate_position_unavailable" }}" data-msg-timeout="{{ T "settings.shop_details.locate_timeout" }}"
+         data-msg-offline="{{ T "settings.shop_details.locate_offline" }}" data-msg-insecure="{{ T "settings.shop_details.locate_insecure" }}" data-msg-noaddress="{{ T "settings.shop_details.locate_no_address" }}" data-msg-failed="{{ T "settings.shop_details.locate_unavailable" }}">
       <button class="btn" type="button" data-locate-button aria-describedby="shop-locate-explain" data-testid="shop-details-locate-button">{{ T "settings.shop_details.locate" }}</button>
-      <p class="muted" role="status" aria-live="polite" hidden data-locate-unavailable data-testid="shop-details-locate-unavailable">{{ T "settings.shop_details.locate_unavailable" }}</p>
+      <p class="muted sd-small" id="shop-locate-explain">{{ T "settings.shop_details.locate_explain" }}</p>
+      <p class="field-error-msg" role="alert" hidden data-locate-unavailable data-testid="shop-details-locate-unavailable"></p>
     </div>
     <script src="/public/shop-locate.js?v={{ assetv "public/shop-locate.js" }}" defer></script>
     {{ end }}
-    <label>{{ T "setup.country.city_label" }}
-      <input type="text" name="city" value="{{ .city }}" maxlength="80" dir="auto" autocomplete="address-level2"
-             autocapitalize="words" spellcheck="false" aria-required="true" data-testid="shop-details-city">
-    </label>
     <div class="setup-share">
       <p class="setup-share-heading">{{ T "setup.details.share_heading" }}</p>
       <label class="setup-share-tick">
-        <input type="checkbox" name="share_details" value="on"{{ if .share }} checked{{ end }} aria-describedby="shop-details-notice-text shop-details-stop" data-testid="shop-details-share">
+        <input type="checkbox" name="share_details" value="on"{{ if .share }} checked{{ end }} aria-describedby="shop-details-notice-text" data-testid="shop-details-share">
         {{ T "setup.details.share_label" }}
       </label>
-      <p class="muted" id="shop-details-notice-text">{{ T "setup.details.share_notice" }}</p>
-      <p class="muted" id="shop-details-stop">{{ T "setup.details.share_stop" }}</p>
-      <p class="muted">{{ T "settings.shop_details.unshare_confirm" }}</p>
-      <p class="muted">{{ T "setup.details.share_more" }}</p>
+      <div class="sd-clamp" id="shop-details-notice-text" data-sd-clamp>
+        <p class="muted">{{ T "setup.details.share_notice" }}</p>
+        <p class="muted" id="shop-details-stop">{{ T "setup.details.share_stop" }}</p>
+        <p class="muted">{{ T "settings.shop_details.unshare_confirm" }}</p>
+        <p class="muted">{{ T "setup.details.share_more" }}</p>
+      </div>
+      <button class="btn sd-more" type="button" hidden data-sd-more aria-expanded="false" aria-controls="shop-details-notice-text" data-more="{{ T "settings.shop_details.more" }}" data-less="{{ T "settings.shop_details.less" }}">{{ T "settings.shop_details.more" }}</button>
     </div>
-    <div class="setup-details-grid">
-      {{ $det := .details }}
-      {{ range .fields }}
-      <label>{{ T .LabelKey }}
-        <input type="{{ .Type }}" name="details_{{ .Name }}" value="{{ index $det .Name }}" maxlength="{{ .Max }}" dir="{{ .Dir }}"
-               autocomplete="{{ .Autocomplete }}"{{ if .Autocap }} autocapitalize="{{ .Autocap }}"{{ end }}{{ if .NoSpellcheck }} spellcheck="false"{{ end }}{{ if .Inputmode }} inputmode="{{ .Inputmode }}"{{ end }}
-               data-testid="shop-details-{{ .Name }}">
-        {{ if eq .Name "contact_name" }}<span class="muted">{{ T "setup.details.contact_name_hint" }}</span>{{ end }}
-      </label>
-      {{ end }}
+    <p class="muted sd-small" aria-live="polite" data-testid="shop-details-status" data-status="{{ .status }}">{{ if .statusAt }}{{ printf (T .status) (datetime .statusAt) }}{{ else }}{{ T .status }}{{ end }}{{ if .stopped }} <span data-testid="shop-details-stopped">{{ T "settings.shop_details.status_stopped" }}</span>{{ end }}</p>
+    <p class="muted sd-small">{{ T "settings.shop_details.remove_hint" }}</p>
+    {{/* Erasing the details from this till: the save above needs every required field, so removal is its own action (an empty save, the same path the old "empty the fields" took). */}}
+    <button class="btn secondary" type="button" hx-post="/api/settings/shop-details" hx-include="#sd-city" hx-vals='{"share_details_shown":"1"}' hx-target="#shop-details-msg" hx-swap="innerHTML" hx-confirm="{{ T "settings.shop_details.remove_confirm" }}" data-confirm-ok="{{ T "settings.shop_details.remove_button" }}" data-testid="shop-details-remove">{{ T "settings.shop_details.remove_button" }}</button>
+    <details class="set-gap-s sd-notice"><summary>{{ T "registration.notice.v3.title" }}</summary>{{ template "checkin_notice.html" }}</details>
+    <div class="sd-save">
+      <button class="btn primary" type="submit" data-sd-save data-testid="shop-details-save">{{ T "common.save" }}</button>
+      <span class="muted sd-small" id="shop-details-blocked" aria-live="polite" data-sd-blocked></span>
+      <span id="shop-details-msg" aria-live="polite" data-testid="shop-details-msg"></span>
     </div>
-    <p class="muted" aria-live="polite" data-testid="shop-details-status" data-status="{{ .status }}">{{ if .statusAt }}{{ printf (T .status) (datetime .statusAt) }}{{ else }}{{ T .status }}{{ end }}</p>
-    {{ if .stopped }}<p class="muted" data-testid="shop-details-stopped">{{ T "settings.shop_details.status_stopped" }}</p>{{ end }}
-    <p class="muted">{{ T "settings.shop_details.remove_hint" }}</p>
-    <details class="set-gap-s" open><summary>{{ T "registration.notice.v3.title" }}</summary>{{ template "checkin_notice.html" }}</details>
-    <button class="btn" type="submit" data-testid="shop-details-save">{{ T "common.save" }}</button>
-    <span id="shop-details-msg" aria-live="polite" data-testid="shop-details-msg"></span>
   </form>
+  <script src="/public/shop-details-form.js?v={{ assetv "public/shop-details-form.js" }}" defer></script>
   </fieldset>
   </div>
 </div>

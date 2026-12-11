@@ -134,6 +134,7 @@
       "description": "First-run setup, the guided tour, demo data and onboarding notices.",
       "namespaces": [
         "setup",
+        "country",
         "shoptemplate",
         "tour",
         "demo",

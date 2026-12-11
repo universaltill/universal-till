@@ -27,6 +27,7 @@ import (
 // registry key (a registry entry is a key the cloud may read or write).
 var settingsHandlerKeysWithoutRegistryEntry = map[string]string{
 	"payments.fee.":                         "prefix family: per-method fee JSON (money); tier never until it has a typed rule",
+	"store.country":                         "set from Settings > Shop details only while the shop has no real country (a pick from the one country list); tier never until the country card has a typed rule",
 	"store.currency_confirmed":              "internal flag set with store.currency (tier never: not a choice, derived from the currency save)",
 	"store.locale_generation":               "internal counter set with store.locale (tier never: replica ordering, not a choice)",
 	"menu.restored_keys":                    "UI state of hidden Menu tiles (JSON); not cloud material, tier never",

@@ -44,6 +44,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
+import android.webkit.GeolocationPermissions
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -456,6 +457,27 @@ class MainActivity : SelfUpdateActivity() {
             // (mic yes, camera no), a grant the OS didn't back is not.
             val granted = grantedMediaResources(request.resources)
             if (granted.isEmpty()) request.deny() else request.grant(granted.toTypedArray())
+        }
+
+    // Settings > Shop details "Use my current location": a page's
+    // navigator.geolocation.getCurrentPosition surfaces as
+    // WebChromeClient.onGeolocationPermissionShowPrompt, and a WebView without
+    // that override never answers it: the page's call fails at once, with no
+    // OS prompt (the reported "button does nothing"). Every prompt must be
+    // answered with exactly one callback.invoke(origin, allow, retain=false):
+    // the answer is parked here across the OS permission dialog. Only the
+    // coarse (network / Wi-Fi) location is asked for: that is enough to find
+    // a town and street, and it needs no GPS fix. Nothing here reads or stores
+    // a position; the WebView hands it to the page.
+    private var pendingGeoOrigin: String? = null
+    private var pendingGeoCallback: GeolocationPermissions.Callback? = null
+    private val geolocationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            val callback = pendingGeoCallback ?: return@registerForActivityResult
+            val origin = pendingGeoOrigin ?: ""
+            pendingGeoCallback = null
+            pendingGeoOrigin = null
+            callback.invoke(origin, granted, false)
         }
 
     // ut-docs#1751: the two Bluetooth prompts. Neither can come from the Go
@@ -2175,6 +2197,31 @@ class MainActivity : SelfUpdateActivity() {
                 // call, so "never prompt for camera/mic at boot, only when a
                 // capture feature is actually used" is satisfied by simply
                 // not requesting these anywhere else in this file.
+                override fun onGeolocationPermissionShowPrompt(
+                    origin: String?,
+                    callback: GeolocationPermissions.Callback?,
+                ) {
+                    if (callback == null) return
+                    val o = origin ?: ""
+                    if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+                        PackageManager.PERMISSION_GRANTED
+                    ) {
+                        callback.invoke(o, true, false)
+                        return
+                    }
+                    // A second prompt while one is open is refused, not leaked.
+                    pendingGeoCallback?.invoke(pendingGeoOrigin ?: "", false, false)
+                    pendingGeoOrigin = o
+                    pendingGeoCallback = callback
+                    geolocationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                }
+
+                override fun onGeolocationPermissionsHidePrompt() {
+                    pendingGeoCallback?.invoke(pendingGeoOrigin ?: "", false, false)
+                    pendingGeoCallback = null
+                    pendingGeoOrigin = null
+                }
+
                 override fun onPermissionRequest(request: PermissionRequest) {
                     // ut-docs#7093 / ADR-0235 (amended 2026-12-09): the on-reader app may use the camera (barcodes)
                     // but never the microphone: a request that includes audio, or video when the camera is off, is denied.

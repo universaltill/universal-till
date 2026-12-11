@@ -14,7 +14,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/addresslookup"
 	"github.com/universaltill/universal-till/internal/config"
+	"github.com/universaltill/universal-till/internal/countries"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/httpx"
@@ -176,11 +178,46 @@ func shopDetailsCardView(r *http.Request, d *common.Deps, all map[string]string)
 		"country": countryDisplay(r, d, get(common.KeyCountry)),
 		"details": detailsView(det),
 		"fields":  detailFieldSpecs(),
+		// The card's address order: postcode (own row with Find address), then
+		// street and building, the town or city, then the contact.
+		"addrFields":    pickSpecs("street", "number"),
+		"contactFields": pickSpecs("contact_name", "phone", "email", "website"),
 		// ADR-0238 d2: ticked unless the shop chose "off"; never-decided
 		// shows ticked, as in the wizard.
 		"share":   sharing != shopdetails.SharingOff,
 		"stopped": get(enroll.KeyStopped) == "true",
 	}
+	// Cloud copy (the shop's profile on my.): fill what is empty here, list
+	// what differs; never overwrite (shopdetails.Reconcile).
+	tillVals := map[string]string{"city": get(shopdetails.KeyCity)}
+	for _, f := range shopdetails.Fields {
+		tillVals[f] = det.Get(f)
+	}
+	changed, _ := time.Parse(time.RFC3339, get(shopdetails.KeyChangedAt))
+	rec := shopdetails.Reconcile(tillVals, shopdetails.ParseCloudCopy(get(shopdetails.KeyCloudProfile)), changed)
+	if len(rec.Prefill) > 0 {
+		dv := v["details"].(map[string]string)
+		for f, val := range rec.Prefill {
+			if f == "city" {
+				v["city"] = val
+			} else {
+				dv[f] = val
+			}
+		}
+		v["prefilled"] = len(rec.Prefill)
+	}
+	if len(rec.Conflicts) > 0 {
+		v["conflicts"] = rec.Conflicts
+	}
+	// Address form: the country is a read-only line once the shop has a real
+	// one (it also sets currency and tax in setup); a shop without one (blank
+	// or the "Other" catch-all) picks it here from every country.
+	code := strings.ToUpper(get(common.KeyCountry))
+	v["countryCode"] = code
+	v["countryEditable"] = !countries.Known(code)
+	v["countryOptions"] = countryOptions(r)
+	v["lookupOK"] = addresslookup.Supported(code)
+	v["missing"] = shopdetails.Missing(code, get(shopdetails.KeyCity), det)
 	// ut-docs#7722: the "Use my current location" button exists only for a
 	// registered till that is not stopped; the page script hides it further
 	// where the browser cannot or the network is down.
@@ -246,6 +283,7 @@ func clearCloudAnswer(kv map[string]string) {
 func registerShopDetails(mux *http.ServeMux, d *common.Deps) {
 	posRepo := data.NewPOSRepo(d.Db)
 	registerShopDetailsLocate(mux, d) // ut-docs#7722
+	registerShopDetailsLookup(mux, d)
 
 	mux.HandleFunc("POST /api/settings/shop-details", func(w http.ResponseWriter, r *http.Request) {
 		// Validate BEFORE the elevation gate (ut-docs#557 convention).
@@ -267,9 +305,24 @@ func registerShopDetails(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		share := r.Form.Get("share_details") == shopdetails.SharingOn
+		// The Settings form posts strict=1: its Save needs every required
+		// field (the website stays optional). Only this form's Save asks;
+		// selling never depends on these details.
+		pickedCountry := strings.ToUpper(strings.TrimSpace(r.Form.Get("country")))
+		if r.Form.Get("strict") == "1" {
+			cur, _, _ := d.Settings.Get(r.Context(), common.KeyCountry)
+			code := strings.ToUpper(strings.TrimSpace(cur))
+			if !countries.Known(code) {
+				code = pickedCountry
+			}
+			if !countries.Known(code) || len(shopdetails.Missing(code, city, det)) > 0 {
+				refuse("settings.shop_details.error.required")
+				return
+			}
+		}
 		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
-			hidden := []elevationHiddenField{{Name: "city", Value: city}, {Name: "share_details_shown", Value: "1"}}
+			hidden := []elevationHiddenField{{Name: "city", Value: city}, {Name: "share_details_shown", Value: "1"}, {Name: "strict", Value: r.Form.Get("strict")}, {Name: "country", Value: pickedCountry}}
 			for _, f := range shopdetails.Fields {
 				hidden = append(hidden, elevationHiddenField{Name: "details_" + f, Value: det.Get(f)})
 			}
@@ -299,6 +352,11 @@ func registerShopDetails(mux *http.ServeMux, d *common.Deps) {
 			sharing = shopdetails.SharingOff
 		}
 		kv := map[string]string{shopdetails.KeyCity: city}
+		// A shop with no real country yet takes the one picked here; a set
+		// country is never changed from this form (it drives currency/tax).
+		if cur := strings.ToUpper(get(common.KeyCountry)); !countries.Known(cur) && countries.Known(pickedCountry) {
+			kv[common.KeyCountry] = pickedCountry
+		}
 		changedFields := []string{}
 		for _, f := range shopdetails.Fields {
 			kv[shopdetails.SettingKey(f)] = det.Get(f)
@@ -449,14 +507,48 @@ func countryDisplay(r *http.Request, d *common.Deps, code string) string {
 	if code == "" {
 		return ""
 	}
-	countries, err := wizardCountries(r.Context(), d.Db)
+	wizardList, err := wizardCountries(r.Context(), d.Db)
 	if err != nil {
-		countries = builtinSetupCountries()
+		wizardList = builtinSetupCountries()
 	}
-	for _, c := range countries {
+	for _, c := range wizardList {
 		if c.Code == code && c.NameKey != "" {
 			return httpx.T(httpx.RequestLocale(r), c.NameKey)
 		}
 	}
+	if k := countries.NameKey(code); k != "" {
+		return httpx.T(httpx.RequestLocale(r), k)
+	}
 	return code
+}
+
+// countryOption is one entry of the country picker.
+type countryOption struct{ Code, Name string }
+
+// countryOptions lists every country by its name in the request's language,
+// sorted by that language's collation (the one list: internal/countries).
+func countryOptions(r *http.Request) []countryOption {
+	locale := httpx.RequestLocale(r)
+	codes := append([]string(nil), countries.Codes...)
+	name := func(c string) string { return httpx.T(locale, countries.NameKey(c)) }
+	countries.SortByName(codes, locale, name)
+	out := make([]countryOption, 0, len(codes))
+	for _, c := range codes {
+		out = append(out, countryOption{Code: c, Name: name(c)})
+	}
+	return out
+}
+
+// pickSpecs returns the named field specs in the order given.
+func pickSpecs(names ...string) []detailFieldSpec {
+	all := detailFieldSpecs()
+	out := make([]detailFieldSpec, 0, len(names))
+	for _, n := range names {
+		for _, f := range all {
+			if f.Name == n {
+				out = append(out, f)
+			}
+		}
+	}
+	return out
 }

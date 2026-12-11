@@ -9521,3 +9521,33 @@ a[data-delivery-waiting]::after { content: ""; position: absolute; inset-block-s
 .cloud-terms-link { min-height: 44px; display: inline-flex; align-items: center; font-weight: 600; }
 .cloud-terms-done { color: var(--success); font-weight: 600; }
 .menulayout-all-section table.table { display: table; inline-size: 100%; }
+
+/* Settings > Shop details address form: compact, one tablet screen. */
+.shop-details-form .sd-small { font-size: .85rem; margin-block: .15rem; }
+.sd-grid { display: grid; grid-template-columns: 1fr; gap: .35rem .9rem; text-align: start; }
+@media (min-width: 40rem) { .sd-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.sd-grid .sd-wide { grid-column: 1 / -1; }
+.sd-field { display: flex; flex-direction: column; gap: .15rem; min-inline-size: 0; }
+.sd-field > label, .sd-label { font-size: .9rem; font-weight: 600; }
+.sd-field input { min-block-size: 2.75rem; inline-size: 100%; box-sizing: border-box; }
+.sd-static { margin: 0; min-block-size: 2.75rem; display: flex; align-items: center; }
+.sd-inline { display: flex; gap: .5rem; align-items: stretch; }
+.sd-inline input { flex: 1 1 auto; min-inline-size: 0; }
+.sd-inline .btn, .sd-candidates .btn, .sd-locate .btn, .sd-more { min-block-size: 2.75rem; }
+.sd-candidates { display: flex; flex-wrap: wrap; gap: .5rem; }
+.sd-locate { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .8rem; margin-block: .4rem; }
+.sd-locate .sd-small { flex: 1 1 14rem; margin: 0; }
+.sd-locate .field-error-msg { flex-basis: 100%; }
+.sd-clamp.is-clamped { max-block-size: 2.6em; overflow: hidden; }
+.sd-clamp p { margin-block: 0 .2rem; font-size: .85rem; }
+.sd-save { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-block-start: .5rem; }
+.sd-notice summary { min-block-size: 2.75rem; display: flex; align-items: center; cursor: pointer; }
+.shop-details-form .field-error-msg[hidden] { display: none; }
+.sd-field[hidden], .sd-more[hidden], .sd-grid [hidden] { display: none; }
+.setup-country-search { display: block; text-align: start; margin-block: .5rem; }
+.setup-country-search input { inline-size: 100%; min-block-size: 2.75rem; box-sizing: border-box; }
+.setup-country-grid { max-block-size: 40vh; overflow-y: auto; }
+.sd-conflicts { border: 1px solid var(--border); border-radius: var(--radius); padding: .4rem .7rem; margin-block: .4rem; }
+.sd-conflict { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .7rem; margin-block: .3rem; }
+.sd-conflict[hidden] { display: none; }
+.sd-conflict .btn { min-block-size: 2.75rem; }

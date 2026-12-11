@@ -7,9 +7,11 @@
 // address fields for the manager to check and edit; nothing is saved until
 // the card's own Save.
 //
-// The control is hidden unless the browser can do it (Geolocation API, a
-// secure context: https or localhost) and the till is online. Otherwise the
-// address is typed, which is always possible. No modal, no blocking.
+// The button is always shown; a press that cannot work says why (no secure
+// connection, offline, permission refused, no position, timeout, no address).
+// The OS or WebView picks GPS or Wi-Fi/network location: we ask for a coarse
+// position first (enableHighAccuracy false) and only then for a precise one.
+// The address is always typeable instead. No modal, no blocking.
 (function () {
   'use strict';
   var box = document.getElementById('shop-locate');
@@ -20,14 +22,14 @@
   if (!btn || !msg || !form) return;
   var url = box.getAttribute('data-endpoint');
 
-  function capable() {
-    return !!(navigator.geolocation && window.isSecureContext && navigator.onLine !== false);
+  function say(key) {
+    msg.textContent = box.getAttribute('data-msg-' + key) || box.getAttribute('data-msg-failed') || '';
+    msg.hidden = false;
+    done();
   }
-  function refresh() { box.hidden = !capable(); }
-  function fail() {
+  function done() {
     btn.disabled = false;
     btn.removeAttribute('aria-busy');
-    msg.hidden = false;
   }
   function setField(name, value) {
     var el = form.elements[name];
@@ -35,42 +37,51 @@
     el.value = value || '';
     el.dispatchEvent(new Event('input', { bubbles: true }));
   }
-
-  refresh();
-  window.addEventListener('online', refresh);
-  window.addEventListener('offline', refresh);
+  // Position errors: 1 denied, 2 unavailable, 3 timeout.
+  function posError(err) {
+    if (err && err.code === 1) return say('denied');
+    if (err && err.code === 3) return say('timeout');
+    say('position');
+  }
+  function lookup(pos) {
+    var body = new URLSearchParams();
+    body.set('lat', String(pos.coords.latitude));
+    body.set('lon', String(pos.coords.longitude));
+    body.set('lang', document.documentElement.lang || '');
+    fetch(url, {
+      method: 'POST',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json' },
+      body: body
+    }).then(function (res) {
+      if (res.status === 404) { say('noaddress'); return null; }
+      if (!res.ok) throw new Error('lookup');
+      return res.json();
+    }).then(function (j) {
+      if (j === null) return;
+      var a = j && j.data;
+      if (!a) throw new Error('lookup');
+      setField('city', a.city);
+      setField('details_street', a.street);
+      setField('details_number', a.number);
+      setField('details_postcode', a.postcode);
+      done();
+      var city = form.elements.city;
+      if (city && city.focus) city.focus();
+    }).catch(function () { say('failed'); });
+  }
 
   btn.addEventListener('click', function () {
-    if (!capable()) { refresh(); return; }
     msg.hidden = true;
+    if (!navigator.geolocation || !window.isSecureContext) return say('insecure');
+    if (navigator.onLine === false) return say('offline');
     btn.disabled = true;
     btn.setAttribute('aria-busy', 'true');
-    navigator.geolocation.getCurrentPosition(function (pos) {
-      var body = new URLSearchParams();
-      body.set('lat', String(pos.coords.latitude));
-      body.set('lon', String(pos.coords.longitude));
-      body.set('lang', document.documentElement.lang || '');
-      fetch(url, {
-        method: 'POST',
-        credentials: 'same-origin',
-        cache: 'no-store',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json' },
-        body: body
-      }).then(function (res) {
-        if (!res.ok) throw new Error('lookup');
-        return res.json();
-      }).then(function (j) {
-        var a = j && j.data;
-        if (!a) throw new Error('lookup');
-        setField('city', a.city);
-        setField('details_street', a.street);
-        setField('details_number', a.number);
-        setField('details_postcode', a.postcode);
-        btn.disabled = false;
-        btn.removeAttribute('aria-busy');
-        var city = form.elements.city;
-        if (city && city.focus) city.focus();
-      }).catch(fail);
-    }, fail, { enableHighAccuracy: false, maximumAge: 0, timeout: 15000 });
+    // Coarse first (network/Wi-Fi is enough for an address and is quick), then precise.
+    navigator.geolocation.getCurrentPosition(lookup, function (err) {
+      if (err && err.code === 1) return posError(err);
+      navigator.geolocation.getCurrentPosition(lookup, posError, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+    }, { enableHighAccuracy: false, maximumAge: 0, timeout: 10000 });
   });
 })();

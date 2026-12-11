@@ -290,3 +290,33 @@ func IsWithdrawal(v any) bool {
 	m, ok := v.(map[string]any)
 	return ok && m["sharing"] == SharingOff
 }
+
+// RequiredFields are the tier-2 fields the Shop details form insists on
+// (the website is optional). The country and the town or city are required
+// too; they are not tier-2 wire fields, so Missing takes them separately.
+var RequiredFields = []string{"postcode", "street", "number", "city", "contact_name", "phone", "email"}
+
+// Missing lists, in form order, the required fields that are blank. country
+// and city are the shop's country code and town or city. It is used by the
+// Shop details form's Save only: nothing in selling depends on it.
+func Missing(country, city string, d Details) []string {
+	blank := func(s string) bool { return strings.TrimSpace(s) == "" }
+	var out []string
+	if blank(country) {
+		out = append(out, "country")
+	}
+	for _, f := range []string{"postcode", "street", "number"} {
+		if blank(d.Get(f)) {
+			out = append(out, f)
+		}
+	}
+	if blank(city) {
+		out = append(out, "city")
+	}
+	for _, f := range []string{"contact_name", "phone", "email"} {
+		if blank(d.Get(f)) {
+			out = append(out, f)
+		}
+	}
+	return out
+}

@@ -148,3 +148,19 @@ func TestStripValues(t *testing.T) {
 		t.Fatalf("withdrawal = %v, want kept", got)
 	}
 }
+
+func TestMissing(t *testing.T) {
+	full := Details{Street: "High St", Number: "1", Postcode: "M1 1AE", ContactName: "A", Phone: "0161", Email: "a@b.co"}
+	if got := Missing("GB", "Manchester", full); len(got) != 0 {
+		t.Fatalf("complete form reported %v", got)
+	}
+	// Website is optional.
+	if got := Missing("GB", "Manchester", full); len(got) != 0 {
+		t.Fatal("website must be optional")
+	}
+	got := Missing("", " ", Details{Street: "x", Phone: "1"})
+	want := []string{"country", "postcode", "number", "city", "contact_name", "email"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("Missing = %v, want %v", got, want)
+	}
+}

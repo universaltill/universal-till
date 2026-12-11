@@ -6,7 +6,7 @@ order: 145
 public: true
 routes: [/notice-read]
 summary: Your shop's town or city, address and contact details, what the till sends to Universal Till, and how to stop sharing.
-keywords: [shop details, use my current location, gps, geolocation, address, city, town, location, phone, email, website, contact, share, sharing, privacy, opt out, untick]
+keywords: [shop details, find address, postcode lookup, country list, mandatory fields, use my current location, gps, geolocation, address, city, town, location, phone, email, website, contact, share, sharing, privacy, opt out, untick]
 ---
 
 # Shop details and sharing
@@ -21,21 +21,23 @@ The setup wizard asks for your **town or city** on the country step, and you nee
 
 A till set up before this step existed asks a manager once: when you open an admin page (Settings, Reports, …) you are first asked for the town or city, then taken on to the page you opened. Selling is never interrupted and a cashier is never asked.
 
-## Address and contact details (optional)
+## Address and contact details
 
-The wizard's last step before "All set!" asks for your shop's street, building number or name, postcode, a contact name, the shop phone, the shop email and your website. Every field is optional: **Skip for now** leaves them empty and records nothing. You can add or change them later on this card. A website without `https://` gets it added for you.
+The card is laid out as an address: **Country**, **Postcode** (with **Find address**), **Street**, **Building number or name**, **Town or city**, then the contact: **Contact name**, **Shop phone**, **Shop email** and **Website**. Every field is required except the website. A field that is empty or wrong is marked under the field, and **Save** stays off, with a line beside it naming what is still to fill in, until everything is valid. Only this card's Save asks for this: selling, and everything else on the till, works with these details empty, offline included. A till that already has some of the details shows what is missing and locks nothing.
+
+The country is the one you chose in setup (it also sets your currency and tax), so it is shown, not changed, here. A shop that has none yet picks it from the list of every country: type part of its name.
+
+The setup wizard's last step asks for the same details and every field there is optional (**Skip for now** records nothing).
+
+### Fill in the town from the postcode
+
+Type the postcode and press **Find address**. The till asks a free public postcode service which town or city the postcode belongs to (postcodes.io for the United Kingdom, zippopotam.us for many other countries) and fills in the **Town or city**; if several towns share a postcode you pick yours. Only the country and the postcode are sent, once, when you press the button. They are not stored from the answer, and nothing else (not your shop name or contact) is sent. These services give the town, not the street: type the street and the building yourself. If the lookup is offline, has no answer for your country or finds nothing, the card says so and you type the address. Typing it always works.
 
 ### Fill in the address from where you are
 
-If this till is registered with Universal Till and you are online, the card shows **Use my current location** above the town or city. Pressing it asks your device where it is, once. The till sends that position through Universal Till's servers to an address lookup service (OpenStreetMap data) and fills in the town or city, street, number and postcode for you to check and change. Nothing is saved until you press **Save**. Universal Till does not keep your position, only the address you save.
+If this till is registered with Universal Till and you are online, the card shows **Use my current location**. Pressing it asks your device where it is, once: the device uses GPS if it has one, otherwise Wi-Fi or network location. The till sends that position through Universal Till's servers to an address lookup service (OpenStreetMap data) and fills in the town or city, street, number and postcode for you to check and change. Nothing is saved until you press **Save**. Universal Till does not keep your position, only the address you save.
 
-The button is not shown, or says "Location is not available. Type the address instead.", when:
-
-- the till is offline, or **Send usage facts** is off (Settings → Privacy);
-- your browser or device has location switched off, or you declined it. A till opened over plain `http` from another computer on your network is also refused by the browser; the till's own screen works;
-- no address is known for the spot, or the lookup is busy. Wait a few seconds and try again, or type the address.
-
-Typing the address always works.
+If it cannot work, the card says why: location is blocked (allow it for the app in the device settings), the device could not work out where it is, it took too long, there is no internet, the till's screen is opened over a connection the browser calls not secure (a till opened over plain `http` from another computer on your network; the till's own screen works), or no address is known for the spot. Type the address instead. On the Android app downloaded from the website the device asks once for permission to use the approximate location.
 
 Above the fields is a box, **Share these details with Universal Till**, ticked when you first see it:
 
@@ -55,7 +57,7 @@ After an update, and on the setup wizard's last screen, the till shows **What yo
 
 ## Stopping
 
-Untick the box and press **Save**. The till keeps its own copy, and Universal Till deletes the details from its cloud and from my.universaltill.com when your main till next connects. To remove the details from this till as well, empty the fields and save. While **Send usage facts** is off (Settings → Privacy) nothing of this is sent on its own; a stop you just made is still passed on.
+Untick the box and press **Save**. The till keeps its own copy, and Universal Till deletes the details from its cloud and from my.universaltill.com when your main till next connects. To remove the details from this till as well, press **Remove details from this till** under the card's notes (it keeps the town or city). While **Send usage facts** is off (Settings → Privacy) nothing of this is sent on its own; a stop you just made is still passed on.
 
 The till keeps a record that sharing was turned on or off (when, and which fields), never the details themselves.
 

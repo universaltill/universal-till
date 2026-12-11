@@ -11,6 +11,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/config"
+	"github.com/universaltill/universal-till/internal/countries"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/httpx"
@@ -140,10 +141,52 @@ func countrySettingsToSetupCountries(rows []data.CountrySetting) []setupCountry 
 		}
 		out = append(out, sc)
 	}
+	// Every other country of the one ISO list is pickable too, with the
+	// "Other" defaults (no currency, no rate: the shop sets them next). A
+	// country_settings row, when there is one, wins.
+	have := make(map[string]bool, len(out))
+	for _, c := range out {
+		have[c.Code] = true
+	}
+	for _, code := range countries.Codes {
+		if !have[code] {
+			out = append(out, setupCountry{Code: code, NameKey: countries.NameKey(code), TaxRate: taxrate.FormatPercent(0), TaxInclusive: true})
+		}
+	}
 	if other != nil {
 		out = append(out, *other)
 	}
 	return out
+}
+
+// sortSetupCountries orders the picker by each country's name in the
+// request's language (that language's collation), "Other" last.
+func sortSetupCountries(r *http.Request, list []setupCountry) []setupCountry {
+	locale := httpx.RequestLocale(r)
+	name := func(c setupCountry) string {
+		if c.NameKey == "" {
+			return c.Code
+		}
+		return httpx.T(locale, c.NameKey)
+	}
+	out := append([]setupCountry(nil), list...)
+	idx := make(map[string]setupCountry, len(out))
+	codes := make([]string, 0, len(out))
+	var other []setupCountry
+	for _, c := range out {
+		if c.Code == "OTHER" {
+			other = append(other, c)
+			continue
+		}
+		idx[c.Code] = c
+		codes = append(codes, c.Code)
+	}
+	countries.SortByName(codes, locale, func(code string) string { return name(idx[code]) })
+	res := make([]setupCountry, 0, len(out))
+	for _, code := range codes {
+		res = append(res, idx[code])
+	}
+	return append(res, other...)
 }
 
 // wizardCountryCodes extracts the codes detectCountry needs, excluding
@@ -224,7 +267,7 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			countries = builtinSetupCountries()
 		}
 		data := map[string]any{
-			"countries": countries,
+			"countries": sortSetupCountries(r, countries),
 			"shopTypes": setupShopTypes,
 			// ut-docs#6332 S7: the tile group shared with the Settings pick step.
 			"shopTypeTiles": renderShopTypeTiles(w, r, shopTypeTiles(d, httpx.ResolveLocale(w, r), "")),
