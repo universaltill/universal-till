@@ -52,7 +52,7 @@ var ErrBlockedDestination = &SendError{Code: "blocked_destination"}
 
 // ValidateDestination checks a destination URL and returns its host for the
 // manager to see. HTTPS only; no credentials in the URL; no loopback,
-// link-local or private host unless allowPrivate (a dev build).
+// link-local or private host unless allowPrivate (the caller passes the till's runtime UT_DEV_MODE=true setting, not a build tag).
 func ValidateDestination(raw string, allowPrivate bool) (host string, err error) {
 	raw = strings.TrimSpace(raw)
 	u, perr := url.Parse(raw)

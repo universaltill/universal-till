@@ -111,10 +111,10 @@
       "tr": "2387d0301ab88d08b91f1a4668ac0240bc66c91783393ebb33b99277d3d367e6"
     },
     "hardware-tse": {
-      "en": "351260a56524553c550b7fe3daed39abdf0e5f8fd1505b4738bb8f08010413b0",
-      "fa": "351260a56524553c550b7fe3daed39abdf0e5f8fd1505b4738bb8f08010413b0",
-      "ar": "351260a56524553c550b7fe3daed39abdf0e5f8fd1505b4738bb8f08010413b0",
-      "tr": "351260a56524553c550b7fe3daed39abdf0e5f8fd1505b4738bb8f08010413b0"
+      "en": "40e6271f3bdb53afb3fec30f86082d64c921738690cb4498ae7cabfbf83dc788",
+      "fa": "40e6271f3bdb53afb3fec30f86082d64c921738690cb4498ae7cabfbf83dc788",
+      "ar": "40e6271f3bdb53afb3fec30f86082d64c921738690cb4498ae7cabfbf83dc788",
+      "tr": "40e6271f3bdb53afb3fec30f86082d64c921738690cb4498ae7cabfbf83dc788"
     },
     "inventory": {
       "en": "979ae41b95c9b90e0cf27c999410149631c83f8b7867eb8b002e849af5fe3589",
@@ -651,7 +651,7 @@
       "sha256": "21ce3419ee14fa3ec89b65fc8a08f9b8a7a6aa7ebdb6fb52ed0713b2703ba9c8"
     },
     "internal/pages/init.go": {
-      "sha256": "b01020d37d0d1fb9881c9522fac40ffd5fcfe252e991a1015ce98b6766cc4ae4"
+      "sha256": "f5555b126c6f4b3743d9ee5d7327c2c532fa80f77ecec5b685999481b4dd47a0"
     },
     "internal/pages/init_kiosk_detect.go": {
       "sha256": "be34af4a3ef986ee2d40915215e6464fe96d47e79f42382fa718ada07c4eed68"
@@ -1929,7 +1929,7 @@
       "sha256": "1677d4f2bf1a6fee0c236e4a929337dce395ad8930ab4538b641b3e651382764"
     },
     "web/ui/pages/fiscal_unsigned_sales.html": {
-      "sha256": "fa09a7754712868ebb82668af3a9627342ff58b2c966f568b659ff87eaf79db7"
+      "sha256": "145554ade1eb43f36965d0b4aeeb43f793440828fde0663851cde717e6f5f460"
     },
     "web/ui/pages/help.html": {
       "sha256": "61b757da36d5bf64a9032cccf5ec9252e94efe7f412fe298e505dd302382588c"

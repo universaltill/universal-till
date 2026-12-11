@@ -3008,5 +3008,10 @@
   "settings.fiscal_unsigned.send_off": {"description": "Status line when Send now is used while sending is off.", "review": "standard"},
   "settings.fiscal_unsigned.error.date": {"description": "Error for an unusable date or export format.", "review": "standard"},
   "settings.fiscal_unsigned.error.mode": {"description": "Error for an unknown send mode.", "review": "standard"},
-  "settings.fiscal_unsigned.error.destination": {"description": "Error for a destination that is not https or not public.", "review": "standard"}
+  "settings.fiscal_unsigned.error.destination": {"description": "Error for a destination that is not https or not public.", "review": "standard"},
+  "settings.fiscal_unsigned.error.cross_origin": {"description": "Error for a request that did not come from the till's own page.", "review": "standard"},
+  "settings.fiscal_unsigned.cleared": {"description": "Status line after the destination was cleared.", "review": "standard"},
+  "settings.fiscal_unsigned.afterwards": {"description": "Note under the list: sales a later check confirmed signed. Placeholders: count.", "review": "standard"},
+  "settings.fiscal_unsigned.outage_since": {"description": "Prefix before the start time of the outage a sale belongs to.", "review": "standard"},
+  "settings.fiscal_unsigned.clear_destination": {"description": "Button removing the saved destination.", "review": "standard"}
 }

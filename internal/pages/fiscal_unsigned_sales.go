@@ -2,10 +2,14 @@ package pages
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/csv"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -32,6 +36,10 @@ const (
 	keyUnsignedSendMode          = "fiscal.unsigned_send.mode"
 	keyUnsignedSendDestination   = "fiscal.unsigned_send.destination"
 	keyUnsignedSendConfirmedHost = "fiscal.unsigned_send.confirmed_host"
+	// keyUnsignedSendConfirmToken holds "<token>|<host>|<expiry unix>" issued by
+	// the confirm step for that exact destination host; one use.
+	keyUnsignedSendConfirmToken = "fiscal.unsigned_send.confirm_token"
+	unsignedConfirmTTL          = 10 * time.Minute
 
 	unsignedPageSize = 50
 	unsignedDateFmt  = "2006-01-02"
@@ -177,23 +185,28 @@ func unsignedPageData(d *common.Deps, r *http.Request, msgKey string, pending ma
 	if err != nil {
 		return nil, err
 	}
+	afterwards, err := repo.CountSignedAfterwards(ctx, from, to)
+	if err != nil {
+		return nil, err
+	}
 	outages, err := repo.ListSigningOutages(ctx, 20)
 	if err != nil {
 		return nil, err
 	}
 	out := map[string]any{
-		"title":     httpx.T(httpx.RequestLocale(r), "settings.fiscal_unsigned.title"),
-		"theme":     d.ResolvedTheme(r),
-		"menuItems": d.MenuSnapshot(),
-		"rows":      rows,
-		"total":     total,
-		"from":      from,
-		"to":        to,
-		"next":      next,
-		"outages":   outages,
-		"msgKey":    msgKey,
-		"sendOn":    unsignedSendEnabled(d),
-		"pending":   pending,
+		"title":      httpx.T(httpx.RequestLocale(r), "settings.fiscal_unsigned.title"),
+		"theme":      d.ResolvedTheme(r),
+		"menuItems":  d.MenuSnapshot(),
+		"rows":       rows,
+		"total":      total,
+		"afterwards": afterwards,
+		"from":       from,
+		"to":         to,
+		"next":       next,
+		"outages":    outages,
+		"msgKey":     msgKey,
+		"sendOn":     unsignedSendEnabled(d),
+		"pending":    pending,
 	}
 	if unsignedSendEnabled(d) {
 		mode := sdGet(ctx, d, keyUnsignedSendMode)
@@ -271,24 +284,65 @@ func registerFiscalUnsignedSales(mux *http.ServeMux, d *common.Deps) {
 		return
 	}
 
+	// Every state-changing POST of the feature is same-origin only (a cross-site
+	// form post must not switch sending on, SameSite=Lax does not stop a
+	// same-site other-origin page, nor UT_AUTH=off).
+	sameOrigin := func(w http.ResponseWriter, r *http.Request) bool {
+		if sameOriginRequest(r) {
+			return true
+		}
+		httpx.RenderError(w, r, http.StatusForbidden, "settings.fiscal_unsigned.error.cross_origin", nil)
+		return false
+	}
+	// inlineError re-renders the page with the error beside the form and the
+	// manager's input kept (reviewer finding 13).
+	inlineError := func(w http.ResponseWriter, r *http.Request, errKey, mode, dest string) {
+		pd, err := unsignedPageData(d, r, "", nil)
+		if err != nil {
+			httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", err)
+			return
+		}
+		pd["formError"], pd["formMode"], pd["formDest"] = errKey, mode, dest
+		w.WriteHeader(http.StatusBadRequest)
+		renderUnsignedPage(w, r, d, pd)
+	}
+
 	mux.HandleFunc("POST /api/fiscal/unsigned-sales/send-settings", func(w http.ResponseWriter, r *http.Request) {
+		if !sameOrigin(w, r) {
+			return
+		}
 		if !canPerform(d, r, "settings") {
 			httpx.RenderError(w, r, http.StatusForbidden, "common.error.manager_or_admin_required", nil)
 			return
 		}
 		ctx := r.Context()
+		dev := d.Cfg != nil && d.Cfg.DevMode
 		mode := strings.TrimSpace(r.FormValue("mode"))
 		dest := strings.TrimSpace(r.FormValue("destination"))
-		confirmHost := strings.TrimSpace(r.FormValue("confirm_host"))
+		clear := r.FormValue("clear_destination") != ""
 		if mode != unsignedsales.ModeOff && mode != unsignedsales.ModeManual && mode != unsignedsales.ModeAuto {
-			httpx.RenderError(w, r, http.StatusBadRequest, "settings.fiscal_unsigned.error.mode", nil)
+			inlineError(w, r, "settings.fiscal_unsigned.error.mode", sdGet(ctx, d, keyUnsignedSendMode), dest)
 			return
+		}
+		if clear {
+			// An explicit clear drops the destination and the host that was confirmed for it.
+			if err := sdSet(ctx, d, map[string]string{keyUnsignedSendMode: mode, keyUnsignedSendDestination: "", keyUnsignedSendConfirmedHost: "", keyUnsignedSendConfirmToken: ""}); err != nil {
+				httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", err)
+				return
+			}
+			unsignedAudit(ctx, d, r, "unsigned_send_settings", map[string]any{"mode": mode, "host": "", "cleared": true})
+			http.Redirect(w, r, "/ui/fiscal/unsigned-sales?msg=settings.fiscal_unsigned.cleared", http.StatusSeeOther)
+			return
+		}
+		if dest == "" {
+			// Left empty: the stored destination stays (it is never shown back).
+			dest = sdGet(ctx, d, keyUnsignedSendDestination)
 		}
 		host := ""
 		if dest != "" {
-			h, err := unsignedsales.ValidateDestination(dest, d.Cfg != nil && d.Cfg.DevMode)
+			h, err := unsignedsales.ValidateDestination(dest, dev)
 			if err != nil {
-				httpx.RenderError(w, r, http.StatusBadRequest, "settings.fiscal_unsigned.error.destination", nil)
+				inlineError(w, r, "settings.fiscal_unsigned.error.destination", mode, strings.TrimSpace(r.FormValue("destination")))
 				return
 			}
 			host = h
@@ -296,15 +350,23 @@ func registerFiscalUnsignedSales(mux *http.ServeMux, d *common.Deps) {
 		prevMode := sdGet(ctx, d, keyUnsignedSendMode)
 		enabling := mode != unsignedsales.ModeOff && host != "" &&
 			(prevMode == "" || prevMode == unsignedsales.ModeOff || sdGet(ctx, d, keyUnsignedSendConfirmedHost) != host)
-		if enabling && confirmHost != host {
-			// Step 1: show the host and ask. Nothing is saved yet.
-			pd, err := unsignedPageData(d, r, "", map[string]string{"mode": mode, "destination": dest, "host": host})
-			if err != nil {
-				httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", err)
+		if enabling {
+			if !consumeUnsignedConfirmToken(ctx, d, r.FormValue("confirm_token"), host) {
+				// Step 1 (or a missing/expired/foreign token): show the host and
+				// issue a token bound to exactly this host. Nothing is saved.
+				tok, err := issueUnsignedConfirmToken(ctx, d, host)
+				if err != nil {
+					httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", err)
+					return
+				}
+				pd, err := unsignedPageData(d, r, "", map[string]string{"mode": mode, "destination": dest, "host": host, "token": tok})
+				if err != nil {
+					httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", err)
+					return
+				}
+				renderUnsignedPage(w, r, d, pd)
 				return
 			}
-			renderUnsignedPage(w, r, d, pd)
-			return
 		}
 		kv := map[string]string{keyUnsignedSendMode: mode, keyUnsignedSendDestination: dest}
 		if host != "" && mode != unsignedsales.ModeOff {
@@ -314,16 +376,15 @@ func registerFiscalUnsignedSales(mux *http.ServeMux, d *common.Deps) {
 			httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", err)
 			return
 		}
-		u, _ := auth.FromContext(ctx)
 		// The audit row names the mode and the host only, never the full URL.
-		if err := data.NewPOSRepo(d.Db).InsertAudit(ctx, nil, u.ID, "fiscal_export", "unsigned_send", "unsigned_send_settings",
-			map[string]any{"mode": mode, "host": host}, time.Now().UTC().Format(time.RFC3339), ""); err != nil {
-			logging.L().Warnf("unsigned sales send settings: audit: %v", err)
-		}
+		unsignedAudit(ctx, d, r, "unsigned_send_settings", map[string]any{"mode": mode, "host": host})
 		http.Redirect(w, r, "/ui/fiscal/unsigned-sales?msg=settings.fiscal_unsigned.saved", http.StatusSeeOther)
 	})
 
 	mux.HandleFunc("POST /api/fiscal/unsigned-sales/send-now", func(w http.ResponseWriter, r *http.Request) {
+		if !sameOrigin(w, r) {
+			return
+		}
 		if !canPerform(d, r, "settings") {
 			httpx.RenderError(w, r, http.StatusForbidden, "common.error.manager_or_admin_required", nil)
 			return
@@ -341,12 +402,7 @@ func registerFiscalUnsignedSales(mux *http.ServeMux, d *common.Deps) {
 		case res.Failed:
 			msg = "settings.fiscal_unsigned.sent_failed"
 		}
-		u, _ := auth.FromContext(r.Context())
-		if aerr := data.NewPOSRepo(d.Db).InsertAudit(r.Context(), nil, u.ID, "fiscal_export", "unsigned_send", "unsigned_send_now",
-			map[string]any{"sent": res.Sent, "batches": res.Batches, "failed": res.Failed, "code": res.ErrCode},
-			time.Now().UTC().Format(time.RFC3339), ""); aerr != nil {
-			logging.L().Warnf("unsigned sales send now: audit: %v", aerr)
-		}
+		unsignedAudit(r.Context(), d, r, "unsigned_send_now", map[string]any{"sent": res.Sent, "batches": res.Batches, "failed": res.Failed, "code": res.ErrCode})
 		http.Redirect(w, r, "/ui/fiscal/unsigned-sales?msg="+msg, http.StatusSeeOther)
 	})
 }
@@ -387,6 +443,15 @@ func streamUnsignedExport(ctx context.Context, repo *data.POSRepo, w http.Respon
 		if len(rows) == 0 {
 			break
 		}
+		// exported_at is stamped BEFORE the page is written: it means "first
+		// included in a download", so a sale never leaves unmarked.
+		ids := make([]string, 0, len(rows))
+		for _, row := range rows {
+			ids = append(ids, row.SaleID)
+		}
+		if err := repo.MarkUnsignedSalesExported(ctx, ids, now); err != nil {
+			return count, err
+		}
 		if cw != nil {
 			if err := unsignedsales.WriteCSVRows(cw, rows); err != nil {
 				return count, err
@@ -403,13 +468,6 @@ func streamUnsignedExport(ctx context.Context, repo *data.POSRepo, w http.Respon
 			}
 		}
 		count += len(rows)
-		ids := make([]string, 0, len(rows))
-		for _, row := range rows {
-			ids = append(ids, row.SaleID)
-		}
-		if err := repo.MarkUnsignedSalesExported(ctx, ids, now); err != nil {
-			return count, err
-		}
 		if flusher != nil {
 			flusher.Flush()
 		}
@@ -424,3 +482,43 @@ func streamUnsignedExport(ctx context.Context, repo *data.POSRepo, w http.Respon
 	}
 	return count, nil
 }
+
+func unsignedAudit(ctx context.Context, d *common.Deps, r *http.Request, action string, payload map[string]any) {
+	u, _ := auth.FromContext(ctx)
+	if err := data.NewPOSRepo(d.Db).InsertAudit(ctx, nil, u.ID, "fiscal_export", "unsigned_send", action, payload, time.Now().UTC().Format(time.RFC3339), ""); err != nil {
+		logging.L().Warnf("unsigned sales %s: audit: %v", action, err)
+	}
+}
+
+// issueUnsignedConfirmToken makes a one-use, 10-minute token bound to host.
+func issueUnsignedConfirmToken(ctx context.Context, d *common.Deps, host string) (string, error) {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", err
+	}
+	tok := hex.EncodeToString(raw[:])
+	exp := strconv.FormatInt(time.Now().Add(unsignedConfirmTTL).Unix(), 10)
+	return tok, sdSet(ctx, d, map[string]string{keyUnsignedSendConfirmToken: tok + "|" + host + "|" + exp})
+}
+
+// consumeUnsignedConfirmToken accepts the token only for the exact host it was
+// issued for, only once and only before it expires.
+func consumeUnsignedConfirmToken(ctx context.Context, d *common.Deps, token, host string) bool {
+	stored := sdGet(ctx, d, keyUnsignedSendConfirmToken)
+	parts := strings.Split(stored, "|")
+	if token == "" || len(parts) != 3 {
+		return false
+	}
+	exp, err := strconv.ParseInt(parts[2], 10, 64)
+	ok := err == nil && time.Now().Unix() <= exp &&
+		subtle.ConstantTimeCompare([]byte(parts[0]), []byte(token)) == 1 && parts[1] == host
+	if ok {
+		_ = sdSet(ctx, d, map[string]string{keyUnsignedSendConfirmToken: ""})
+	}
+	return ok
+}
+
+// closeStaleSigningOutageAtBoot ends an outage a restart left open: a new
+// process starts with a closed breaker, so unless the owner's switch is off,
+// signing is not skipped any more.
+func closeStaleSigningOutageAtBoot(d *common.Deps) { recordSigningOutageClose(d) }

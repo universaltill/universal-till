@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -214,7 +215,7 @@ func TestUnsignedSalesPage_ListsRowsAndHidesSendWhileTheFlagIsOff(t *testing.T) 
 		t.Error("the send card must not exist while the feature switch is off")
 	}
 	// The send routes do not exist either.
-	rec := e.as(t, usManager, "POST", "/api/fiscal/unsigned-sales/send-settings", url.Values{"mode": {"auto"}, "destination": {"https://example.com/x"}, "confirm_host": {"example.com"}})
+	rec := e.as(t, usManager, "POST", "/api/fiscal/unsigned-sales/send-settings", url.Values{"mode": {"auto"}, "destination": {"https://example.com/x"}, "confirm_token": {"deadbeef"}})
 	if v, _, _ := e.dp.Settings.Get(context.Background(), keyUnsignedSendMode); v != "" || rec.Code == http.StatusSeeOther {
 		t.Fatalf("send settings changed with the switch off (mode %q, code %d)", v, rec.Code)
 	}
@@ -241,35 +242,81 @@ func TestUnsignedSend_EmptyDestinationSaysSoAndNothingIsSent(t *testing.T) {
 	}
 }
 
-func TestUnsignedSend_EnablingNeedsTheHostConfirmedAndRefusesPrivateTargets(t *testing.T) {
+var usTokenRe = regexp.MustCompile(`name="confirm_token" value="([0-9a-f]+)"`)
+
+func (e *usEnv) postSettings(t *testing.T, u auth.User, f url.Values, hdr map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest("POST", "/api/fiscal/unsigned-sales/send-settings", strings.NewReader(f.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	e.mux.ServeHTTP(rec, auth.WithUser(req, u))
+	return rec
+}
+
+func TestUnsignedSend_EnablingNeedsTheServerIssuedTokenForThatHost(t *testing.T) {
 	e := newUSEnv(t, true)
 	ctx := context.Background()
-	post := func(u auth.User, f url.Values) *httptest.ResponseRecorder {
-		return e.as(t, u, "POST", "/api/fiscal/unsigned-sales/send-settings", f)
-	}
+	post := func(u auth.User, f url.Values) *httptest.ResponseRecorder { return e.postSettings(t, u, f, nil) }
 	f := url.Values{"mode": {"auto"}, "destination": {"https://intake.example.com/in?token=SECRET"}}
-	// Step 1: shows the host, saves nothing.
+	// Step 1: shows the host, issues a token, saves nothing.
 	rec := post(usManager, f)
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "intake.example.com") {
-		t.Fatalf("step 1 = %d, must show the host", rec.Code)
+	body := rec.Body.String()
+	m := usTokenRe.FindStringSubmatch(body)
+	if rec.Code != 200 || !strings.Contains(body, "intake.example.com") || m == nil {
+		t.Fatalf("step 1 = %d, must show the host and a token", rec.Code)
 	}
 	if v, _, _ := e.dp.Settings.Get(ctx, keyUnsignedSendMode); v != "" {
 		t.Fatalf("mode saved before the confirm: %q", v)
 	}
-	if strings.Contains(rec.Body.String(), "SECRET") && !strings.Contains(rec.Body.String(), `name="destination"`) {
-		t.Fatal("unexpected secret rendering")
+	// The confirm form names its verb and is a plain boosted post (no hx-post
+	// without a target: that swapped the whole page into the form).
+	for _, want := range []string{`hx-confirm="`, `data-confirm-ok="Turn sending on"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("confirm form lacks %s", want)
+		}
 	}
-	// A cashier cannot.
-	if rec := post(usCashier, f); rec.Code != http.StatusForbidden {
-		t.Fatalf("cashier = %d", rec.Code)
+	if strings.Contains(body, "hx-post=") {
+		t.Error("the confirm form must not hx-post (it nested the whole page inside the form)")
 	}
-	// Step 2 with the host confirmed saves it.
-	f.Set("confirm_host", "intake.example.com")
-	if rec := post(usManager, f); rec.Code != http.StatusSeeOther {
-		t.Fatalf("step 2 = %d", rec.Code)
+	// The old trick (posting a host) does nothing; a made-up token does nothing.
+	for _, bad := range []url.Values{
+		{"mode": {"auto"}, "destination": f["destination"], "confirm_host": {"intake.example.com"}},
+		{"mode": {"auto"}, "destination": f["destination"], "confirm_token": {"00000000000000000000000000000000"}},
+	} {
+		if r := post(usManager, bad); r.Code != 200 || usTokenRe.FindStringSubmatch(r.Body.String()) == nil {
+			t.Fatalf("a bad confirmation must only show the confirm step again, got %d", r.Code)
+		}
+		if v, _, _ := e.dp.Settings.Get(ctx, keyUnsignedSendMode); v != "" {
+			t.Fatal("sending was enabled without a valid token")
+		}
+	}
+	// A fresh token (the bad attempts above re-issued one) bound to ANOTHER host is refused.
+	other := post(usManager, url.Values{"mode": {"auto"}, "destination": {"https://other.example.org/in"}})
+	otherTok := usTokenRe.FindStringSubmatch(other.Body.String())[1]
+	if r := post(usManager, url.Values{"mode": {"auto"}, "destination": f["destination"], "confirm_token": {otherTok}}); r.Code != 200 {
+		t.Fatalf("a token for another host must not confirm, got %d", r.Code)
+	}
+	// A cashier cannot, even with a good token.
+	good := usTokenRe.FindStringSubmatch(post(usManager, f).Body.String())[1]
+	f.Set("confirm_token", good)
+	if r := post(usCashier, f); r.Code != http.StatusForbidden {
+		t.Fatalf("cashier = %d", r.Code)
+	}
+	// Step 2, with the HX-Request header the boosted form really sends: a 303,
+	// never a page that would be swapped inside the form.
+	rec = e.postSettings(t, usManager, f, map[string]string{"HX-Request": "true", "HX-Boosted": "true"})
+	if rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), "/ui/fiscal/unsigned-sales") {
+		t.Fatalf("step 2 = %d %q, want a 303 to the page", rec.Code, rec.Header().Get("Location"))
 	}
 	if v, _, _ := e.dp.Settings.Get(ctx, keyUnsignedSendMode); v != "auto" {
 		t.Fatalf("mode = %q", v)
+	}
+	// The token is single use.
+	if v, _, _ := e.dp.Settings.Get(ctx, keyUnsignedSendConfirmToken); v != "" {
+		t.Fatalf("token not consumed: %q", v)
 	}
 	// The audit row names the host, never the URL's path or token.
 	var payload string
@@ -277,20 +324,115 @@ func TestUnsignedSend_EnablingNeedsTheHostConfirmedAndRefusesPrivateTargets(t *t
 	if !strings.Contains(payload, "intake.example.com") || strings.Contains(payload, "SECRET") {
 		t.Fatalf("audit payload = %s", payload)
 	}
-	// The page shows the host, not the saved address.
 	page := e.as(t, usManager, "GET", "/ui/fiscal/unsigned-sales", nil).Body.String()
 	if !strings.Contains(page, "intake.example.com") || strings.Contains(page, "SECRET") {
 		t.Fatal("page must show the host only")
 	}
-	// Refusals: http, loopback, private, link-local, junk mode.
-	for _, d := range []string{"http://example.com/x", "https://127.0.0.1/x", "https://192.168.1.2/x", "https://169.254.169.254/x", "https://localhost/x"} {
-		rec := post(usManager, url.Values{"mode": {"manual"}, "destination": {d}, "confirm_host": {"x"}})
-		if rec.Code != http.StatusBadRequest {
-			t.Errorf("destination %q = %d, want 400", d, rec.Code)
+}
+
+// Reviewer finding 3: state-changing posts are same-origin only.
+func TestUnsignedSend_CrossSitePostsAreRefused(t *testing.T) {
+	e := newUSEnv(t, true)
+	f := url.Values{"mode": {"manual"}, "destination": {"https://intake.example.com/in"}}
+	for name, hdr := range map[string]map[string]string{
+		"cross-site Origin":   {"Origin": "https://evil.example.net"},
+		"Sec-Fetch-Site":      {"Sec-Fetch-Site": "cross-site"},
+		"same-site other app": {"Sec-Fetch-Site": "same-site"},
+	} {
+		if rec := e.postSettings(t, usManager, f, hdr); rec.Code != http.StatusForbidden {
+			t.Errorf("send-settings with %s = %d, want 403", name, rec.Code)
+		}
+		req := httptest.NewRequest("POST", "/api/fiscal/unsigned-sales/send-now", nil)
+		for k, v := range hdr {
+			req.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		e.mux.ServeHTTP(rec, auth.WithUser(req, usManager))
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("send-now with %s = %d, want 403", name, rec.Code)
 		}
 	}
-	if rec := post(usManager, url.Values{"mode": {"always"}}); rec.Code != http.StatusBadRequest {
+	if v, _, _ := e.dp.Settings.Get(context.Background(), keyUnsignedSendMode); v != "" {
+		t.Fatalf("a refused post changed the mode to %q", v)
+	}
+}
+
+func TestUnsignedSend_RefusedDestinationShowsInlineAndKeepsTheInput(t *testing.T) {
+	e := newUSEnv(t, true)
+	for _, d := range []string{"http://example.com/x", "https://127.0.0.1/x", "https://192.168.1.2/x", "https://169.254.169.254/x", "https://localhost/x"} {
+		rec := e.postSettings(t, usManager, url.Values{"mode": {"manual"}, "destination": {d}}, nil)
+		body := rec.Body.String()
+		if rec.Code != http.StatusBadRequest || !strings.Contains(body, `role="alert"`) ||
+			!strings.Contains(body, "This destination is not allowed") || !strings.Contains(body, `value="`+d+`"`) ||
+			!strings.Contains(body, `id="unsigned-send"`) {
+			t.Errorf("destination %q: code %d, want the page with an inline error and the input kept", d, rec.Code)
+		}
+	}
+	if rec := e.postSettings(t, usManager, url.Values{"mode": {"always"}}, nil); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `id="unsigned-send"`) {
 		t.Errorf("bad mode = %d", rec.Code)
+	}
+}
+
+// Reviewer finding 5: an empty field keeps the stored destination; Clear drops it
+// together with its confirmed host.
+func TestUnsignedSend_EmptyFieldKeepsAndClearRemoves(t *testing.T) {
+	e := newUSEnv(t, true)
+	ctx := context.Background()
+	if err := e.dp.Settings.SetMany(ctx, map[string]string{keyUnsignedSendMode: "manual", keyUnsignedSendDestination: "https://intake.example.com/in", keyUnsignedSendConfirmedHost: "intake.example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	// Change the mode only: destination field left empty.
+	if rec := e.postSettings(t, usManager, url.Values{"mode": {"off"}, "destination": {""}}, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("save = %d", rec.Code)
+	}
+	if v, _, _ := e.dp.Settings.Get(ctx, keyUnsignedSendDestination); v != "https://intake.example.com/in" {
+		t.Fatalf("an empty field wiped the destination: %q", v)
+	}
+	if rec := e.postSettings(t, usManager, url.Values{"mode": {"off"}, "destination": {""}, "clear_destination": {"1"}}, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("clear = %d", rec.Code)
+	}
+	for _, k := range []string{keyUnsignedSendDestination, keyUnsignedSendConfirmedHost} {
+		if v, _, _ := e.dp.Settings.Get(ctx, k); v != "" {
+			t.Errorf("%s = %q after Clear, want empty", k, v)
+		}
+	}
+	if page := e.as(t, usManager, "GET", "/ui/fiscal/unsigned-sales", nil).Body.String(); !strings.Contains(page, "No destination set yet") {
+		t.Fatal("after Clear the page must say no destination is set")
+	}
+}
+
+// Reviewer finding 4: sales confirmed signed afterwards are not listed, with a note.
+func TestUnsignedSalesPage_NotesSalesConfirmedSignedAfterwards(t *testing.T) {
+	e := newUSEnv(t, false)
+	e.seedUS(t, "s1", "R-1", "2026-06-15T09:00:00Z", 100, "x")
+	e.seedUS(t, "s2", "R-2", "2026-06-15T10:00:00Z", 100, "x")
+	_ = data.NewPOSRepo(e.dp.Db).InsertAudit(context.Background(), nil, "", "sale", "s2", "fiscal_signing_reconciled", map[string]any{}, "2026-06-15T12:00:00Z", "")
+	body := e.as(t, usManager, "GET", "/ui/fiscal/unsigned-sales", nil).Body.String()
+	if strings.Contains(body, "R-2") || !strings.Contains(body, "R-1") || !strings.Contains(body, "1 sales were confirmed signed afterwards") {
+		t.Fatalf("page = list without R-2, with the afterwards note; got:\n%s", body)
+	}
+	csvOut := e.as(t, usManager, "GET", "/api/fiscal/unsigned-sales/export?format=csv", nil).Body.String()
+	if strings.Contains(csvOut, "R-2") {
+		t.Fatal("a sale confirmed signed afterwards was exported as unsigned")
+	}
+}
+
+// Reviewer finding 14: a restart that left an outage open closes it, unless the
+// owner's switch is still off.
+func TestOutageLog_BootClosesAStaleOutageUnlessTheSwitchIsOff(t *testing.T) {
+	e := newCNEnv(t, nil)
+	repo := data.NewPOSRepo(e.dp.Db)
+	ctx := context.Background()
+	_, _, _ = repo.OpenSigningOutage(ctx, "breaker", time.Now().Add(-time.Hour))
+	_ = e.dp.Settings.Set(ctx, fiscalSigningSwitchKey, fiscalSigningSwitchOff) // settings-write:allow test
+	closeStaleSigningOutageAtBoot(e.dp)
+	if o, _ := repo.ListSigningOutages(ctx, 5); len(o) != 1 || o[0].EndedAt != "" {
+		t.Fatalf("switch off: the outage must stay open, got %+v", o)
+	}
+	_ = e.dp.Settings.Set(ctx, fiscalSigningSwitchKey, "") // settings-write:allow test
+	closeStaleSigningOutageAtBoot(e.dp)
+	if o, _ := repo.ListSigningOutages(ctx, 5); len(o) != 1 || o[0].EndedAt == "" {
+		t.Fatalf("signing fine: the stale outage must be closed, got %+v", o)
 	}
 }
 
@@ -307,7 +449,7 @@ func TestUnsignedSend_AutoModeNeverBlocksASale(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		tenderOne(t, mux, dp) // three unsigned sales to queue
 	}
-	hang := &usTestSink{Block: make(chan struct{})}
+	hang := &usTestSink{Block: make(chan struct{}), Entered: make(chan struct{}, 1)}
 	orig := unsignedSinkFactory
 	unsignedSinkFactory = func(*common.Deps, string) (unsignedsales.UnsignedSalesSink, error) { return hang, nil }
 	t.Cleanup(func() { unsignedSinkFactory = orig })
@@ -315,7 +457,11 @@ func TestUnsignedSend_AutoModeNeverBlocksASale(t *testing.T) {
 	_ = dp.Settings.SetMany(ctx, map[string]string{keyUnsignedSendMode: "auto", keyUnsignedSendDestination: "https://example.com/in"})
 	done := make(chan struct{})
 	go func() { defer close(done); _, _ = unsignedSenderFor(dp).Run(ctx, false) }()
-	time.Sleep(300 * time.Millisecond) // the sender is now inside the hanging Send
+	select { // wait until the sender is really inside the hanging Send
+	case <-hang.Entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the sender never reached the sink")
+	}
 	start := time.Now()
 	tenderOne(t, mux, dp)
 	if d := time.Since(start); d > 3*time.Second {
@@ -418,9 +564,16 @@ func TestUnsignedSales_SettingsArePerTillAndDemoDeniesTheRoutes(t *testing.T) {
 type usTestSink struct {
 	Batches []unsignedsales.Batch
 	Block   chan struct{}
+	Entered chan struct{} // signalled when Send is entered
 }
 
 func (s *usTestSink) Send(ctx context.Context, b unsignedsales.Batch) error {
+	if s.Entered != nil {
+		select {
+		case s.Entered <- struct{}{}:
+		default:
+		}
+	}
 	if s.Block != nil {
 		select {
 		case <-s.Block:

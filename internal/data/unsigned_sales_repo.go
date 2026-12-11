@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -39,6 +38,7 @@ type UnsignedSaleRow struct {
 	ReasonCode string // the declare path's outcome: backend | entry | offline
 	Reason     string
 	OutageID   string
+	OutageAt   string // when that outage started (page only, not exported)
 	ExportedAt string
 	SentAt     string
 }
@@ -53,7 +53,8 @@ type UnsignedSalesFilter struct {
 	Limit       int
 }
 
-const unsignedSalesSelect = `
+// unsignedCols is the one column list every read of an unsigned sale uses.
+const unsignedCols = `
 SELECT s.id, s.receipt_no, s.created_at, s.total, s.currency,
        COALESCE(json_extract(a.data_json, '$.outcome'), ''),
        COALESCE(json_extract(a.data_json, '$.reason'), ''),
@@ -61,13 +62,24 @@ SELECT s.id, s.receipt_no, s.created_at, s.total, s.currency,
                  WHERE datetime(o.started_at) <= datetime(a.created_at)
                    AND (o.ended_at IS NULL OR datetime(o.ended_at) >= datetime(a.created_at))
                  ORDER BY o.started_at DESC LIMIT 1), ''),
+       COALESCE((SELECT o.started_at FROM fiscal_signing_outages o
+                 WHERE datetime(o.started_at) <= datetime(a.created_at)
+                   AND (o.ended_at IS NULL OR datetime(o.ended_at) >= datetime(a.created_at))
+                 ORDER BY o.started_at DESC LIMIT 1), ''),
        COALESCE(d.exported_at, ''), COALESCE(d.sent_at, '')
+`
+
+// unsignedSalesSelect lists the sales still unsigned: completed, carrying the
+// unsigned_fiscal_signing marker, not resolved by a pre-1.4.0 build and not
+// confirmed signed afterwards by a reconcile (ADR-0077 D3). A voided sale is
+// not listed (owner/reviewer decision 2026-12-11).
+const unsignedSalesSelect = unsignedCols + `
 FROM audit_log a
 JOIN sales s ON s.id = a.entity_id
 LEFT JOIN unsigned_sales_dispatch d ON d.sale_id = s.id
 WHERE a.entity_type = 'sale' AND a.action = 'unsigned_fiscal_signing'
   AND s.status = 'completed'
-  AND NOT EXISTS (SELECT 1 FROM audit_log r WHERE r.entity_type = 'sale' AND r.entity_id = s.id AND r.action = 'fiscal_signing_resolved')
+  AND NOT EXISTS (SELECT 1 FROM audit_log r WHERE r.entity_type = 'sale' AND r.entity_id = s.id AND r.action IN ('fiscal_signing_resolved', 'fiscal_signing_reconciled'))
 `
 
 func clampUnsignedLimit(n int) int {
@@ -83,12 +95,12 @@ func scanUnsignedRows(rows *sql.Rows) ([]UnsignedSaleRow, error) {
 	for rows.Next() {
 		var u UnsignedSaleRow
 		var total int64
-		if err := rows.Scan(&u.SaleID, &u.ReceiptNo, &u.SoldAt, &total, &u.Currency, &u.ReasonCode, &u.Reason, &u.OutageID, &u.ExportedAt, &u.SentAt); err != nil {
+		if err := rows.Scan(&u.SaleID, &u.ReceiptNo, &u.SoldAt, &total, &u.Currency, &u.ReasonCode, &u.Reason, &u.OutageID, &u.OutageAt, &u.ExportedAt, &u.SentAt); err != nil {
 			return nil, fmt.Errorf("scan unsigned sale: %w", err)
 		}
 		u.Total = money.FromMinor(total)
-		if len(u.Reason) > unsignedReasonMax {
-			u.Reason = u.Reason[:unsignedReasonMax]
+		if r := []rune(u.Reason); len(r) > unsignedReasonMax {
+			u.Reason = string(r[:unsignedReasonMax])
 		}
 		out = append(out, u)
 	}
@@ -100,13 +112,14 @@ func scanUnsignedRows(rows *sql.Rows) ([]UnsignedSaleRow, error) {
 func (r *POSRepo) ListUnsignedSales(ctx context.Context, f UnsignedSalesFilter) ([]UnsignedSaleRow, error) {
 	q := unsignedSalesSelect
 	var args []any
+	// From/To are the shop's local days (sales.local_date), like the reports.
 	if f.From != "" {
-		q += " AND s.created_at >= ?"
+		q += " AND s.local_date >= ?"
 		args = append(args, f.From)
 	}
 	if f.To != "" {
-		q += " AND s.created_at <= ?"
-		args = append(args, exportToSentinel(f.To))
+		q += " AND s.local_date <= ?"
+		args = append(args, f.To)
 	}
 	if f.AfterSoldAt != "" || f.AfterSaleID != "" {
 		q += " AND (s.created_at > ? OR (s.created_at = ? AND s.id > ?))"
@@ -125,15 +138,15 @@ func (r *POSRepo) ListUnsignedSales(ctx context.Context, f UnsignedSalesFilter) 
 func (r *POSRepo) CountUnsignedSales(ctx context.Context, from, to string) (int, error) {
 	q := `SELECT COUNT(DISTINCT s.id) FROM audit_log a JOIN sales s ON s.id = a.entity_id
 WHERE a.entity_type = 'sale' AND a.action = 'unsigned_fiscal_signing' AND s.status = 'completed'
-  AND NOT EXISTS (SELECT 1 FROM audit_log r WHERE r.entity_type = 'sale' AND r.entity_id = s.id AND r.action = 'fiscal_signing_resolved')`
+  AND NOT EXISTS (SELECT 1 FROM audit_log r WHERE r.entity_type = 'sale' AND r.entity_id = s.id AND r.action IN ('fiscal_signing_resolved', 'fiscal_signing_reconciled'))`
 	var args []any
 	if from != "" {
-		q += " AND s.created_at >= ?"
+		q += " AND s.local_date >= ?"
 		args = append(args, from)
 	}
 	if to != "" {
-		q += " AND s.created_at <= ?"
-		args = append(args, exportToSentinel(to))
+		q += " AND s.local_date <= ?"
+		args = append(args, to)
 	}
 	var n int
 	if err := r.db.QueryRowContext(ctx, q, args...).Scan(&n); err != nil {
@@ -260,7 +273,7 @@ INSERT INTO unsigned_sales_dispatch (sale_id, queued_at)
 SELECT s.id, ? FROM audit_log a JOIN sales s ON s.id = a.entity_id
 LEFT JOIN unsigned_sales_dispatch d ON d.sale_id = s.id
 WHERE a.entity_type = 'sale' AND a.action = 'unsigned_fiscal_signing' AND s.status = 'completed'
-  AND NOT EXISTS (SELECT 1 FROM audit_log r WHERE r.entity_type = 'sale' AND r.entity_id = s.id AND r.action = 'fiscal_signing_resolved')
+  AND NOT EXISTS (SELECT 1 FROM audit_log r WHERE r.entity_type = 'sale' AND r.entity_id = s.id AND r.action IN ('fiscal_signing_resolved', 'fiscal_signing_reconciled'))
   AND d.queued_at IS NULL AND d.sent_at IS NULL
 GROUP BY s.id ORDER BY s.created_at ASC, s.id ASC LIMIT ?
 ON CONFLICT(sale_id) DO UPDATE SET queued_at = excluded.queued_at`, ts, room)
@@ -280,17 +293,35 @@ type UnsignedBatch struct {
 }
 
 // ClaimUnsignedBatch returns the next due batch: a batch that already has an id
-// (a retry carries exactly the same sales) or, if none is due, a new batch of
-// up to size queued sales. Rows at or past maxAttempts are not retried. Returns
-// nil when nothing is due.
+// (a retry carries exactly the set it was created with) or, if none is due, a
+// new batch of up to size queued sales. Rows at or past maxAttempts are not
+// retried. Returns nil when nothing is due.
+//
+// A batch's sale ids are bound when the batch is created (batch_id on each
+// row) and read back by batch_id ALONE: no status or resolved filter. A sale
+// voided or reconciled after it was batched stays in its batch's payload (it
+// was unsigned when batched), so the same idempotency key always carries the
+// same set. A batch whose sales no longer exist at all is closed (its rows are
+// deleted) and the next batch is tried, so one dead batch can never block the
+// queue.
 func (r *POSRepo) ClaimUnsignedBatch(ctx context.Context, now time.Time, size, maxAttempts int) (*UnsignedBatch, error) {
+	for i := 0; i < 50; i++ {
+		b, retry, err := r.claimOnce(ctx, now, size, maxAttempts)
+		if err != nil || !retry {
+			return b, err
+		}
+	}
+	return nil, nil
+}
+
+func (r *POSRepo) claimOnce(ctx context.Context, now time.Time, size, maxAttempts int) (b *UnsignedBatch, again bool, err error) {
 	nowTS := now.UTC().Format(time.RFC3339)
 	if size <= 0 || size > UnsignedSalesMaxPage {
 		size = UnsignedSalesMaxPage
 	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, fmt.Errorf("claim unsigned batch: %w", err)
+		return nil, false, fmt.Errorf("claim unsigned batch: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
@@ -301,7 +332,7 @@ WHERE sent_at IS NULL AND batch_id IS NOT NULL AND attempts < ?
   AND (next_attempt_at IS NULL OR datetime(next_attempt_at) <= datetime(?))
 ORDER BY queued_at ASC, sale_id ASC LIMIT 1`, maxAttempts, nowTS).Scan(&batchID)
 	if err != nil && err != sql.ErrNoRows {
-		return nil, fmt.Errorf("claim unsigned batch: %w", err)
+		return nil, false, fmt.Errorf("claim unsigned batch: %w", err)
 	}
 	if !batchID.Valid {
 		id := uuid.NewString()
@@ -311,34 +342,64 @@ WHERE sale_id IN (SELECT sale_id FROM unsigned_sales_dispatch
                   WHERE queued_at IS NOT NULL AND sent_at IS NULL AND batch_id IS NULL
                   ORDER BY queued_at ASC, sale_id ASC LIMIT ?)`, id, size)
 		if err != nil {
-			return nil, fmt.Errorf("claim unsigned batch: %w", err)
+			return nil, false, fmt.Errorf("claim unsigned batch: %w", err)
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
-			return nil, nil
+			return nil, false, nil
 		}
 		batchID = sql.NullString{String: id, Valid: true}
 	}
-	q := strings.Replace(unsignedSalesSelect, "WHERE a.entity_type", "WHERE d.batch_id = ? AND d.sent_at IS NULL AND a.entity_type", 1) +
-		" GROUP BY s.id ORDER BY s.created_at ASC, s.id ASC"
-	rows, err := tx.QueryContext(ctx, q, batchID.String)
+	rows, err := tx.QueryContext(ctx, unsignedCols+`
+FROM unsigned_sales_dispatch d
+JOIN sales s ON s.id = d.sale_id
+LEFT JOIN audit_log a ON a.entity_type = 'sale' AND a.entity_id = s.id AND a.action = 'unsigned_fiscal_signing'
+WHERE d.batch_id = ? AND d.sent_at IS NULL
+GROUP BY s.id ORDER BY s.created_at ASC, s.id ASC`, batchID.String)
 	if err != nil {
-		return nil, fmt.Errorf("claim unsigned batch: %w", err)
+		return nil, false, fmt.Errorf("claim unsigned batch: %w", err)
 	}
 	sales, err := scanUnsignedRows(rows)
 	if err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("claim unsigned batch: %w", err)
+		return nil, false, err
 	}
 	if len(sales) == 0 {
-		return nil, nil
+		// Nothing of this batch exists any more: close it and move on.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM unsigned_sales_dispatch WHERE batch_id = ? AND sent_at IS NULL`, batchID.String); err != nil {
+			return nil, false, fmt.Errorf("close empty unsigned batch: %w", err)
+		}
+		return nil, true, tx.Commit()
 	}
 	var attempts int
-	if err := r.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(attempts), 0) FROM unsigned_sales_dispatch WHERE batch_id = ?`, batchID.String).Scan(&attempts); err != nil {
-		return nil, fmt.Errorf("claim unsigned batch: %w", err)
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(attempts), 0) FROM unsigned_sales_dispatch WHERE batch_id = ?`, batchID.String).Scan(&attempts); err != nil {
+		return nil, false, fmt.Errorf("claim unsigned batch: %w", err)
 	}
-	return &UnsignedBatch{ID: batchID.String, Attempts: attempts, Sales: sales}, nil
+	if err := tx.Commit(); err != nil {
+		return nil, false, fmt.Errorf("claim unsigned batch: %w", err)
+	}
+	return &UnsignedBatch{ID: batchID.String, Attempts: attempts, Sales: sales}, false, nil
+}
+
+// CountSignedAfterwards counts sales in [from, to] (local days) that carry the
+// unsigned marker but were confirmed signed afterwards by a reconcile (ADR-0077
+// D3); they are not listed, exported or sent as unsigned.
+func (r *POSRepo) CountSignedAfterwards(ctx context.Context, from, to string) (int, error) {
+	q := `SELECT COUNT(DISTINCT s.id) FROM audit_log a JOIN sales s ON s.id = a.entity_id
+WHERE a.entity_type = 'sale' AND a.action = 'unsigned_fiscal_signing' AND s.status = 'completed'
+  AND EXISTS (SELECT 1 FROM audit_log r WHERE r.entity_type = 'sale' AND r.entity_id = s.id AND r.action = 'fiscal_signing_reconciled')`
+	var args []any
+	if from != "" {
+		q += " AND s.local_date >= ?"
+		args = append(args, from)
+	}
+	if to != "" {
+		q += " AND s.local_date <= ?"
+		args = append(args, to)
+	}
+	var n int
+	if err := r.db.QueryRowContext(ctx, q, args...).Scan(&n); err != nil {
+		return 0, fmt.Errorf("count signed afterwards: %w", err)
+	}
+	return n, nil
 }
 
 // MarkUnsignedBatchSent records a 2xx answer: sent_at is set on the batch's sales.

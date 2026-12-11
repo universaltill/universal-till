@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // seedUnsigned inserts a completed sale with the unsigned_fiscal_signing marker
@@ -191,5 +192,102 @@ func TestUnsignedOutbox_RetriesAreBoundedAndQueueIsBounded(t *testing.T) {
 	_ = dbx.repo.ResetUnsignedRetry(ctx, 3)
 	if b, _ := dbx.repo.ClaimUnsignedBatch(ctx, now.Add(24*time.Hour), 10, 3); b == nil {
 		t.Fatal("reset did not make the given-up batch claimable")
+	}
+}
+
+// Reviewer finding 1 (HIGH): a batch whose sale was voided after it failed once
+// must neither block the queue nor change its set under the same key.
+func TestClaimUnsignedBatch_VoidedSaleStaysInItsBatchAndNeverBlocksTheQueue(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	ctx := context.Background()
+	now := time.Date(2026, 6, 20, 12, 0, 0, 0, time.UTC)
+	seedUnsigned(t, dbx, "a", "R-a", "2026-06-15T09:00:00Z", 100, "backend", "x")
+	if _, err := dbx.repo.QueueUnsignedSales(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	b1, _ := dbx.repo.ClaimUnsignedBatch(ctx, now, 10, 8)
+	if b1 == nil || len(b1.Sales) != 1 {
+		t.Fatalf("first batch = %+v", b1)
+	}
+	_ = dbx.repo.MarkUnsignedBatchFailed(ctx, b1.ID, "http_500", now.Add(time.Minute))
+	// The sale is voided, then another unsigned sale is queued.
+	if _, err := dbx.d.DB.ExecContext(ctx, `UPDATE sales SET status = 'voided' WHERE id = 'a'`); err != nil {
+		t.Fatal(err)
+	}
+	seedUnsigned(t, dbx, "c", "R-c", "2026-06-16T09:00:00Z", 100, "backend", "x")
+	if _, err := dbx.repo.QueueUnsignedSales(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	// While the failed batch waits, c is claimed in a NEW batch.
+	b2, _ := dbx.repo.ClaimUnsignedBatch(ctx, now, 10, 8)
+	if b2 == nil || b2.ID == b1.ID || len(b2.Sales) != 1 || b2.Sales[0].SaleID != "c" {
+		t.Fatalf("c must be claimed in a new batch, got %+v", b2)
+	}
+	_ = dbx.repo.MarkUnsignedBatchSent(ctx, b2.ID, now)
+	// When the retry is due it carries the ORIGINAL set under the SAME key.
+	b3, _ := dbx.repo.ClaimUnsignedBatch(ctx, now.Add(2*time.Minute), 10, 8)
+	if b3 == nil || b3.ID != b1.ID || len(b3.Sales) != 1 || b3.Sales[0].SaleID != "a" {
+		t.Fatalf("retry must carry the original set under the same key, got %+v", b3)
+	}
+}
+
+func TestClaimUnsignedBatch_ABatchWhoseSalesAreGoneIsClosedAndSkipped(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	ctx := context.Background()
+	now := time.Date(2026, 6, 20, 12, 0, 0, 0, time.UTC)
+	seedUnsigned(t, dbx, "a", "R-a", "2026-06-15T09:00:00Z", 100, "backend", "x")
+	_, _ = dbx.repo.QueueUnsignedSales(ctx, now)
+	b1, _ := dbx.repo.ClaimUnsignedBatch(ctx, now, 10, 8)
+	_ = dbx.repo.MarkUnsignedBatchFailed(ctx, b1.ID, "timeout", now)
+	if _, err := dbx.d.DB.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dbx.d.DB.ExecContext(ctx, `DELETE FROM sales WHERE id = 'a'`); err != nil {
+		t.Skipf("cannot delete the sale in this schema: %v", err)
+	}
+	seedUnsigned(t, dbx, "c", "R-c", "2026-06-16T09:00:00Z", 100, "backend", "x")
+	_, _ = dbx.repo.QueueUnsignedSales(ctx, now)
+	b2, err := dbx.repo.ClaimUnsignedBatch(ctx, now.Add(time.Minute), 10, 8)
+	if err != nil || b2 == nil || len(b2.Sales) != 1 || b2.Sales[0].SaleID != "c" {
+		t.Fatalf("the dead batch must be skipped, got %+v err %v", b2, err)
+	}
+}
+
+// Reviewer finding 4: a sale a reconcile later confirmed signed is neither
+// listed, counted, queued nor sent as unsigned; it has its own count.
+func TestUnsignedSales_ConfirmedSignedAfterwardsIsExcludedAndCounted(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	ctx := context.Background()
+	seedUnsigned(t, dbx, "u", "R-u", "2026-06-15T09:00:00Z", 100, "backend", "x")
+	seedUnsigned(t, dbx, "r", "R-r", "2026-06-15T10:00:00Z", 100, "backend", "x")
+	if err := dbx.repo.InsertAudit(ctx, nil, "", "sale", "r", "fiscal_signing_reconciled", map[string]any{}, "2026-06-15T11:00:00Z", ""); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := dbx.repo.ListUnsignedSales(ctx, UnsignedSalesFilter{})
+	if len(rows) != 1 || rows[0].SaleID != "u" {
+		t.Fatalf("list = %+v", rows)
+	}
+	if n, _ := dbx.repo.CountUnsignedSales(ctx, "", ""); n != 1 {
+		t.Fatalf("count = %d", n)
+	}
+	if n, _ := dbx.repo.CountSignedAfterwards(ctx, "", ""); n != 1 {
+		t.Fatalf("signed afterwards = %d, want 1", n)
+	}
+	if q, _ := dbx.repo.QueueUnsignedSales(ctx, time.Now()); q != 1 {
+		t.Fatalf("queued %d, want only the unsigned one", q)
+	}
+}
+
+// Reviewer finding 12: the reason is cut by characters, never in the middle of one.
+func TestListUnsignedSales_ReasonIsTruncatedByRunes(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	long := ""
+	for i := 0; i < 300; i++ {
+		long += "é"
+	}
+	seedUnsigned(t, dbx, "u", "R-u", "2026-06-15T09:00:00Z", 100, "backend", long)
+	rows, _ := dbx.repo.ListUnsignedSales(context.Background(), UnsignedSalesFilter{})
+	if got := []rune(rows[0].Reason); len(got) != 200 || !utf8.ValidString(rows[0].Reason) {
+		t.Fatalf("reason has %d runes, valid=%v", len(got), utf8.ValidString(rows[0].Reason))
 	}
 }

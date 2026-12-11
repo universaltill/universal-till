@@ -3,6 +3,7 @@ package unsignedsales
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/db"
 	"github.com/universaltill/universal-till/internal/money"
+	"github.com/universaltill/universal-till/internal/netaccess"
 	"github.com/universaltill/universal-till/internal/testsupport"
 )
 
@@ -86,12 +88,12 @@ func TestValidateDestination_HTTPSOnlyAndSSRFRefusals(t *testing.T) {
 	if err != nil || host != "example.com:8443" {
 		t.Fatalf("host = %q err %v", host, err)
 	}
-	// A dev build may use a loopback https destination; plain http is still refused.
+	// A UT_DEV_MODE=true may use a loopback https destination; plain http is still refused.
 	if _, err := ValidateDestination("https://127.0.0.1:9/x", true); err != nil {
-		t.Errorf("dev build must allow loopback: %v", err)
+		t.Errorf("UT_DEV_MODE=true must allow loopback: %v", err)
 	}
 	if _, err := ValidateDestination("http://127.0.0.1/x", true); err == nil {
-		t.Error("http must be refused even in a dev build")
+		t.Error("http must be refused even in a UT_DEV_MODE=true")
 	}
 	if !BlockedIP(netip.MustParseAddr("fe80::1")) || BlockedIP(netip.MustParseAddr("93.184.216.34")) {
 		t.Error("BlockedIP classification wrong")
@@ -117,7 +119,7 @@ func TestHTTPSink_DialRefusesPrivateAddressEvenForAHostname(t *testing.T) {
 func TestHTTPSink_TLSIsVerified(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer srv.Close()
-	sink, err := NewHTTPSink(srv.URL, true) // dev build: loopback allowed, TLS still verified
+	sink, err := NewHTTPSink(srv.URL, true) // UT_DEV_MODE=true: loopback allowed, TLS still verified
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -391,5 +393,35 @@ func TestSender_HangingSinkIsBoundedByTheTimeoutAndHoldsNoDBTransaction(t *testi
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("the sender did not stop on cancel")
+	}
+}
+
+// Reviewer finding 6: the no-redirect rule is tested through NewHTTPSink's OWN
+// client (its CheckRedirect), trusting only the test server's certificate.
+func TestNewHTTPSink_NeverFollowsARedirect(t *testing.T) {
+	var landed int
+	target := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { landed++; w.WriteHeader(200) }))
+	defer target.Close()
+	redirector := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL, http.StatusTemporaryRedirect)
+	}))
+	defer redirector.Close()
+	sink, err := NewHTTPSink(redirector.URL, true) // dev allowance: loopback
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := x509.NewCertPool()
+	pool.AddCert(redirector.Certificate())
+	tr, ok := netaccess.BaseTransport(sink.client.Transport).(*http.Transport)
+	if !ok {
+		t.Fatal("sink transport is not an *http.Transport")
+	}
+	tr.TLSClientConfig.RootCAs = pool
+	err = sink.Send(context.Background(), Batch{ID: "b", Payload: Payload{Version: Version}})
+	if err == nil || Code(err) != "http_307" {
+		t.Fatalf("a 307 must be a failure with code http_307, got %v", err)
+	}
+	if landed != 0 {
+		t.Fatalf("the redirect was followed (%d request(s) reached the target)", landed)
 	}
 }

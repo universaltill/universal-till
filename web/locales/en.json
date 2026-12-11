@@ -6291,7 +6291,7 @@
   "settings.fiscal_unsigned.mode_manual": "Manual (Send now button)",
   "settings.fiscal_unsigned.mode_auto": "Automatic (retries while offline)",
   "settings.fiscal_unsigned.destination_label": "Destination address (https)",
-  "settings.fiscal_unsigned.destination_hint": "Public https address only. The saved address is not shown again; only its host is.",
+  "settings.fiscal_unsigned.destination_hint": "Public https address only. Leave it empty to keep the saved address; only its host is shown. Use Clear destination to remove it.",
   "settings.fiscal_unsigned.save": "Save",
   "settings.fiscal_unsigned.send_now": "Send now",
   "settings.fiscal_unsigned.stats": "Waiting: {pending}. Given up: {given_up}. Sent: {sent}.",
@@ -6306,5 +6306,10 @@
   "settings.fiscal_unsigned.send_off": "Sending is off. Choose Manual or Automatic first.",
   "settings.fiscal_unsigned.error.date": "Use dates in the form YYYY-MM-DD, or choose export format csv or json.",
   "settings.fiscal_unsigned.error.mode": "Choose Off, Manual or Automatic.",
-  "settings.fiscal_unsigned.error.destination": "This destination is not allowed. Use a public https address."
+  "settings.fiscal_unsigned.error.destination": "This destination is not allowed. Use a public https address.",
+  "settings.fiscal_unsigned.error.cross_origin": "This request did not come from the till's own page. Reload the page and try again.",
+  "settings.fiscal_unsigned.cleared": "Destination cleared. Nothing will be sent.",
+  "settings.fiscal_unsigned.afterwards": "{count} sales were confirmed signed afterwards and are not listed here.",
+  "settings.fiscal_unsigned.outage_since": "Outage since",
+  "settings.fiscal_unsigned.clear_destination": "Clear destination"
 }
