@@ -38,14 +38,17 @@ import (
 const fiscalSignAskEvent = plugins.FiscalSignAskEvent
 
 // fiscalSignAskBudget is the point's own tender-phase budget — ADR-0041
-// Decision D's 3000ms figure, sized for a legally-required cloud TSE round
-// trip. It is timed independently of the payment.<key>.authorize loop's own
+// Decision D, amended 2026-12-11 from 3000ms to 10000ms: the fiskaltrust
+// sandbox answered the first sign call after idle in more than 3s, so a
+// healthy signer was declared failed and the sale became a permanent
+// unsigned gap (ADR-0056). 10s matches a net: plugin's own inner deadline;
+// a dead signer is still bounded here and by the circuit breaker. It is timed independently of the payment.<key>.authorize loop's own
 // per-plugin 2s/10s deadline (ADR-0044 Decision 1): the budget is applied as
 // a caller-side context deadline around the whole Ask, so a net:-holding
-// plugin's wider inner deadline can never stretch this phase past 3s.
+// plugin's wider inner deadline can never stretch this phase past this budget.
 // A var, not a const, purely as a test seam (same pattern as print_api.go's
 // printAsyncTimeout) — nothing outside _test.go ever reassigns it.
-var fiscalSignAskBudget = 3000 * time.Millisecond
+var fiscalSignAskBudget = 10000 * time.Millisecond
 
 // fiscalSignAskPayload is the event payload a subscribing signing plugin
 // receives — the hook's ENTIRE input contract (JSON snake_case; money as
@@ -802,7 +805,7 @@ func dispatchFiscalSignAsk(ctx context.Context, d *common.Deps, in *pos.SaleInpu
 	// itself carries the till's declared offline state (the #offline-flag /
 	// navigator.onLine signal, threaded through SaleInput.Offline — the same
 	// existing signal that drives the sale row's offline/sync-queued flags).
-	// Spending the 3s budget on a cloud call the till already knows cannot
+	// Spending the sign budget on a cloud call the till already knows cannot
 	// succeed would stall checkout on every single sale while offline — a
 	// real ADR-0003 regression even though it never exceeds the budget.
 	// Since ut-docs#3137 this is per signer (fiscalKnownOffline): a declared
@@ -816,7 +819,7 @@ func dispatchFiscalSignAsk(ctx context.Context, d *common.Deps, in *pos.SaleInpu
 		return fiscalSignResult{Outcome: fiscalSignSkippedOffline, Reason: reason}
 	}
 	// Owner switch / open circuit breaker (fiscal_sign_breaker.go): same
-	// unsigned-and-declared path, no 3 s wait per sale on a provider that is
+	// unsigned-and-declared path, no budget wait per sale on a provider that is
 	// down. The sale is not marked offline or sync-queued.
 	if skip, reason := fiscalSigningSkip(ctx, d); skip {
 		return fiscalSignResult{Outcome: fiscalSignSkippedOffline, Reason: reason}

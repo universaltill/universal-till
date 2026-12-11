@@ -306,7 +306,7 @@ func TestFiscalSignAsk_UnreachableDeclaredProceedsAndDeclares(t *testing.T) {
 
 	// (b) receipt outage notice on the inline HTML receipt (en copy) — the
 	// permanent-gap wording (ADR-0056), never a promise of later signing.
-	if !strings.Contains(rec.Body.String(), "receipt.fiscal.not_signed_notice") && !strings.Contains(rec.Body.String(), "not reachable or failed") {
+	if !strings.Contains(rec.Body.String(), "receipt.fiscal.not_signed_notice") && !strings.Contains(rec.Body.String(), "TSE not accessible") {
 		t.Fatalf("expected the receipt outage notice, got: %s", rec.Body.String())
 	}
 	if strings.Contains(rec.Body.String(), "will not be signed later") || strings.Contains(rec.Body.String(), "receipt.fiscal.unsigned_signing") {
@@ -509,6 +509,32 @@ func TestFiscalSignAsk_TimeoutDeclares(t *testing.T) {
 	}
 	if n := countAuditRows(t, dp, "unsigned_fiscal_signing"); n != 1 {
 		t.Fatalf("timeout must be declared, got %d markers", n)
+	}
+}
+
+// A cloud signer that answers after 3.5s (the fiskaltrust sandbox does on the
+// first sale after idle) is still approved: the tender budget is 10s since the
+// ADR-0041 Decision D amendment of 2026-12-11, not the old 3s that declared a
+// healthy signer failed and left a permanent unsigned gap.
+func TestFiscalSignAsk_SlowSignerWithinBudgetIsApproved(t *testing.T) {
+	mux, dp := newFiscalSignDeps(t)
+	subscribeFiscalSignHandler(t, dp, "com.test.fiscal-sign-slowok", func(ctx context.Context, ev plugins.Event) (json.RawMessage, error) {
+		select {
+		case <-time.After(3500 * time.Millisecond):
+			return json.RawMessage(`{"status":"approved"}`), nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	})
+	if _, err := dp.Engine.Scan("ABC"); err != nil {
+		t.Fatal(err)
+	}
+	rec := fiscalSignTender(t, mux, false)
+	if rec.Code != http.StatusOK || countSales(t, dp) != 1 {
+		t.Fatalf("sale must complete, code=%d sales=%d", rec.Code, countSales(t, dp))
+	}
+	if n := countAuditRows(t, dp, "unsigned_fiscal_signing"); n != 0 {
+		t.Fatalf("a signer answering at 3.5s must be approved, got %d unsigned markers", n)
 	}
 }
 
