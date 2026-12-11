@@ -111,10 +111,13 @@ type Monitor struct {
 	timeout  time.Duration
 	ttl      time.Duration
 	downOnly bool
+	// logFailures: only the cloud Monitor (New without DownOnly) logs.
+	logFailures bool
 
 	mu       sync.Mutex
 	state    State
 	checked  time.Time // when the last probe completed; zero = never
+	reason   string    // closed code of the last failure; "" after a success
 	inFlight bool
 }
 
@@ -126,7 +129,7 @@ func New(o Options) *Monitor {
 	if o.Path == "" {
 		o.Path = healthPath
 	}
-	m := &Monitor{ctx: o.Ctx, client: o.Client, now: o.Now, timeout: o.Timeout, ttl: o.TTL, downOnly: o.DownOnly}
+	m := &Monitor{ctx: o.Ctx, client: o.Client, now: o.Now, timeout: o.Timeout, ttl: o.TTL, downOnly: o.DownOnly, logFailures: !o.DownOnly}
 	if m.ctx == nil {
 		m.ctx = context.Background()
 	}
@@ -217,13 +220,32 @@ func (m *Monitor) read(freshOnly bool) State {
 // probe runs one bounded request and records its outcome.
 func (m *Monitor) probe() {
 	st := Unreachable
+	reason := ReasonOther
 	// Record the outcome in a defer so a panic mid-probe (recovered by the
 	// caller's logging.RecoverAndLog) still clears inFlight; otherwise no
 	// probe would ever start again (ut-docs#3304).
 	defer func() {
+		if m.ctx.Err() != nil {
+			// Cut off by shutdown: not a verdict on the network. Keep the
+			// last result, record nothing, log nothing.
+			m.mu.Lock()
+			m.inFlight = false
+			m.mu.Unlock()
+			return
+		}
 		m.mu.Lock()
-		m.state, m.checked, m.inFlight = st, m.now(), false
+		if st == Reachable {
+			reason = ""
+		}
+		prev := m.reason
+		m.state, m.checked, m.inFlight, m.reason = st, m.now(), false, reason
 		m.mu.Unlock()
+		// One line per change of reason (not per 60 s probe) into the log
+		// ring, so a bug-report bundle carries it (code only, never the
+		// host or error text).
+		if st == Unreachable && reason != prev && m.logFailures {
+			logging.L().Warnf("netreach: cloud probe failed, reason=%s", reason)
+		}
 	}()
 	ctx, cancel := context.WithTimeout(m.ctx, m.timeout)
 	defer cancel()
@@ -236,8 +258,22 @@ func (m *Monitor) probe() {
 			st = Reachable
 		} else if m.downOnly && !networkDown(err) {
 			st = Reachable
+		} else {
+			reason = classifyReason(err)
 		}
 	}
+}
+
+// LastFailure returns the closed reason code of the last probe's failure
+// ("" when it succeeded or none ran) and when the last probe completed (zero =
+// never). Safe on a nil Monitor.
+func (m *Monitor) LastFailure() (reason string, checkedAt time.Time) {
+	if m == nil {
+		return "", time.Time{}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.reason, m.checked
 }
 
 // networkDown reports whether err means the network path itself failed: a

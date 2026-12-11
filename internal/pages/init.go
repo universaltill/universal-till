@@ -644,6 +644,12 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// lazily on /ui/net-status polls, each bounded by netreach's 5 s
 	// timeout and cancelled by bgCtx on shutdown.
 	dp.NetReach = netreach.New(netreach.Options{Endpoint: cfg.Marketplace.EndpointURL, Ctx: bgCtx})
+	// No-internet chip incident: bug-report bundles carry the last probe's
+	// failure code (cached read, never a probe).
+	issuereport.NetReachReason = func() string {
+		r, _ := dp.NetReach.LastFailure() // cleared by a successful probe
+		return r
+	}
 	// ut-docs#3137: per-signer backend probes for the fiscal known-offline
 	// check; a short TTL, since a false skip costs a signature (ADR-0056).
 	// The client dials direct like plugin egress (no environment proxy, no

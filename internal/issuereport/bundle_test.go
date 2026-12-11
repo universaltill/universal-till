@@ -723,3 +723,24 @@ func TestMeta_OldBundleWithoutContactEmailLoads(t *testing.T) {
 		t.Fatalf("Pending: %v %+v", err, bundles)
 	}
 }
+
+// The cloud-reachability probe's last failure code (dns, timeout, ...) rides
+// in meta.json so support can tell WHY a till showed "No internet" while it
+// synced (no-internet chip incident, 2026-12-11).
+func TestSaveRecordsNetReachReason(t *testing.T) {
+	withTempPendingDir(t)
+	orig := NetReachReason
+	t.Cleanup(func() { NetReachReason = orig })
+	NetReachReason = func() string { return "dns" }
+	id, err := SaveReport(SaveInput{Note: "chip says no internet"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(PendingDir, id, "meta.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"net_reach_reason": "dns"`) {
+		t.Errorf("meta.json = %s, want net_reach_reason dns", raw)
+	}
+}

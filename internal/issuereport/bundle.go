@@ -33,6 +33,10 @@ import (
 // paths.Data("issue-reports", "pending") during Init.
 var PendingDir = "./data/issue-reports/pending"
 
+// NetReachReason, when set (Init), reports the last failed cloud probe's
+// closed reason code for meta.json.
+var NetReachReason func() string
+
 // newBundleID is overridable in tests that need a predictable directory
 // name (e.g. to pre-arrange a write failure and assert the cleanup path).
 var newBundleID = uuid.NewString
@@ -61,6 +65,11 @@ type Meta struct {
 	ContactEmail string            `json:"contact_email,omitempty"`
 	CreatedAt    time.Time         `json:"created_at"`
 	Logs         []logging.Problem `json:"logs"`
+	// NetReachReason is the closed code (dns, timeout, refused, no_route,
+	// tls, proxy, blocked, other) of the till's last failed cloud
+	// reachability probe; empty when it did not fail. Never a host or error
+	// text.
+	NetReachReason string `json:"net_reach_reason,omitempty"`
 	// SentFailCount counts how many times this bundle uploaded to the cloud
 	// successfully but its local issue_reports_sent retention record
 	// (ut-docs#348) failed to save — e.g. disk full, DB briefly read-only.
@@ -226,6 +235,9 @@ func saveBundleFiles(dir, id string, in SaveInput) error {
 	// ADR-0092 §6: attach the active diagnostic session's recent events,
 	// if any. A read-only snapshot — nothing is consumed from the queue.
 	meta.DiagnosticSessionID, meta.DiagnosticEvents = diagnostics.RecentForIssueReport()
+	if NetReachReason != nil {
+		meta.NetReachReason = NetReachReason()
+	}
 	if in.IncludeActivity {
 		meta.ActionTrail = actiontrail.Snapshot()
 	}

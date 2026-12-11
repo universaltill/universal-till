@@ -213,7 +213,7 @@
       "tr": "f843876b5ca0c604d8172354629f0929f808a56304a1f9d86d24a7e5fad1c301"
     },
     "sell": {
-      "en": "7e94510eb29a0551b3fd344fb82327da7029b97389c877793b17fb9f5d0cc772",
+      "en": "40f8245f30577135bcfd28adb1778131a1c70073cbaeef9b25d30f55d5cf6822",
       "fa": "53dd70986b76939362353a23341e030225abe6adb52c857f7c34f728b395133e",
       "ar": "1fa5c2aefdb11a47a2c530d9ebaebc48b8ed17ac8ab295b482bea1b149e8b0ee",
       "tr": "b12548cb86a39eb7b2e8cc05d0c1949a3600edb91918f8beb7f3bcc5361e491e"
@@ -651,7 +651,7 @@
       "sha256": "21ce3419ee14fa3ec89b65fc8a08f9b8a7a6aa7ebdb6fb52ed0713b2703ba9c8"
     },
     "internal/pages/init.go": {
-      "sha256": "f5555b126c6f4b3743d9ee5d7327c2c532fa80f77ecec5b685999481b4dd47a0"
+      "sha256": "73d0927ceb01a620d514696bbe2feb4ceb019811df01bc01c840c4769ff15cbc"
     },
     "internal/pages/init_kiosk_detect.go": {
       "sha256": "be34af4a3ef986ee2d40915215e6464fe96d47e79f42382fa718ada07c4eed68"
@@ -1845,7 +1845,7 @@
       "sha256": "d285b1538e9b0808756b7c3be69e7b7fc79d11341b330ddbcc7dcf1c57765289"
     },
     "web/ui/layouts/base.html": {
-      "sha256": "4105582b5807aad31640365e94ad0139625fa31f602dff9d587472474e2ad754"
+      "sha256": "53291a5d70b1e900c9f96cd74c76d42d942215b2af168a07f82724d5298eaf68"
     },
     "web/ui/pages/about.html": {
       "sha256": "445d92b016b4043f1b32eefeca34d9c677b28108662407afc2c90ac3ddac81e2"
