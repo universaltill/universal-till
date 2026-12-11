@@ -127,6 +127,14 @@ func recordTaxAutoInstallFailure(ctx context.Context, d *common.Deps, spec baseP
 	saveTaxAutoInstallStatus(ctx, d, st)
 }
 
+// taxLoadPending: the plugin is persisted and only its runtime load is
+// outstanding (installing, or retrying after a failed load, both of which
+// keep the listing). A broken plugin is not "satisfied locally"; its retry
+// goes through the finish-the-load step.
+func taxLoadPending(st *taxAutoInstallStatus) bool {
+	return st.ListingID != "" && (st.State == taxStateInstalling || st.State == taxStateRetrying)
+}
+
 // recordTaxAutoInstallInstalling notes the chosen listing while the install
 // runs, so the chip can name it.
 func recordTaxAutoInstallInstalling(ctx context.Context, d *common.Deps, spec basePluginSpec, name string) {

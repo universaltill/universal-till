@@ -2,9 +2,11 @@ package pages
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -22,6 +24,10 @@ type postInstallFixture struct {
 	d       *common.Deps
 	release func()
 	elapsed time.Duration
+	// onCompile, when set, runs on every compile after release (set it
+	// instead of reassigning plugins.BeforeCompileForTest: the abandoned
+	// compile goroutine still reads that variable).
+	onCompile *atomic.Pointer[func()]
 }
 
 func runSetupWithHeldPostInstallCompile(t *testing.T) *postInstallFixture {
@@ -42,10 +48,30 @@ func runSetupWithHeldPostInstallCompile(t *testing.T) *postInstallFixture {
 	release := make(chan struct{})
 	var once sync.Once
 	releaseHook := func() { once.Do(func() { close(release) }) }
-	var calls atomic.Int32
+	var calls, parked, passed atomic.Int32
+	onCompile := new(atomic.Pointer[func()])
 	plugins.BeforeCompileForTest = func(context.Context) {
 		if calls.Add(1) > 1 {
+			parked.Add(1)
 			<-release
+			if h := onCompile.Load(); h != nil {
+				(*h)()
+			}
+			passed.Add(1)
+		}
+	}
+	// releaseAndDrain frees the held compiles and waits until every one that
+	// was parked has passed the hook, so the abandoned setup compile can never
+	// read an onCompile a test stores afterwards.
+	releaseAndDrain := func() {
+		want := parked.Load()
+		releaseHook()
+		deadline := time.Now().Add(30 * time.Second)
+		for passed.Load() < want && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
+		}
+		if passed.Load() < want {
+			t.Errorf("parked compiles did not pass the hook: %d of %d", passed.Load(), want)
 		}
 	}
 	t.Cleanup(func() { releaseHook(); plugins.BeforeCompileForTest = nil })
@@ -65,7 +91,7 @@ func runSetupWithHeldPostInstallCompile(t *testing.T) *postInstallFixture {
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("join setup: code=%d body=%.300s", rec.Code, rec.Body.String())
 	}
-	return &postInstallFixture{d: d, release: releaseHook, elapsed: time.Since(begin)}
+	return &postInstallFixture{d: d, release: releaseAndDrain, elapsed: time.Since(begin), onCompile: onCompile}
 }
 
 // ut-docs#8087 (AC1-AC4): the post-install runtime load of the auto-installed
@@ -168,5 +194,119 @@ func TestTaxAutoInstall_RestartConvergesOffline(t *testing.T) {
 	spec := basePluginSpec{CanonicalType: "tax", Market: "GB"}
 	if pending, _ := loadPendingBasePlugins(t.Context(), d); containsSpec(pending, spec) {
 		t.Fatalf("the spec must leave the pending list, got %+v", pending)
+	}
+}
+
+// expiringCtx reports no error until expire() is called, and never closes
+// Done: it models a budget that runs out right as a compile returns success.
+type expiringCtx struct {
+	context.Context
+	dead atomic.Bool
+}
+
+func (c *expiringCtx) Err() error {
+	if c.dead.Load() {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
+// M1 (review of #2986): a ctx that ran out as Precompile returned must leave
+// the load pending: no reload with a dead ctx, nothing marked broken.
+func TestFinishTaxPluginLoad_CtxExpiredAfterPrecompileIsPendingNoReload(t *testing.T) {
+	f := runSetupWithHeldPostInstallCompile(t)
+	d := f.d
+	f.release()
+	ctx := &expiringCtx{Context: context.Background()}
+	expire := func() { ctx.dead.Store(true) }
+	f.onCompile.Store(&expire)
+
+	err := finishTaxPluginLoad(ctx, d, gbTaxListing)
+	if err == nil || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("an expired budget must return the wrapped pending ctx error, got %v", err)
+	}
+	if d.Pm.Wasm.Loaded(gbTaxPluginID, "1.4.0") {
+		t.Fatal("no reload may run on a dead ctx")
+	}
+	if row, _, _ := installedPluginRow(t.Context(), d, gbTaxPluginID); row.InstallState == data.PluginStateBroken {
+		t.Fatal("a spent budget must never mark the plugin broken")
+	}
+}
+
+// M1(c): Loaded alone is not done: the plugin must also hold its event
+// subscriptions (ut-docs#2280/#2304), else it is reloaded to get them.
+func TestFinishTaxPluginLoad_LoadedButUnsubscribedIsNotDone(t *testing.T) {
+	f := runSetupWithHeldPostInstallCompile(t)
+	d := f.d
+	f.release()
+	if err := d.ReloadPlugins(t.Context()); err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	bus := plugins.SharedBus(d.Db)
+	if !slices.Contains(bus.SubscriberIDs(taxRateAskEvent), gbTaxPluginID) {
+		t.Fatal("precondition: the loaded plugin must be subscribed")
+	}
+	bus.ResetSubscribers() // loaded in the runtime, no subscription left
+
+	if err := finishTaxPluginLoad(t.Context(), d, gbTaxListing); err != nil {
+		t.Fatalf("finish: %v", err)
+	}
+	if !slices.Contains(bus.SubscriberIDs(taxRateAskEvent), gbTaxPluginID) {
+		t.Fatal("done was reported for a plugin that does not answer tax.rate.ask")
+	}
+}
+
+// m2: a plugin the operator switched off has nothing to wait for: no
+// compile, no reload.
+func TestFinishTaxPluginLoad_SwitchedOffReturnsNilWithoutLoading(t *testing.T) {
+	f := runSetupWithHeldPostInstallCompile(t)
+	d := f.d
+	f.release()
+	if err := data.NewPluginRepo(d.Db).SetPluginActive(t.Context(), nil, gbTaxPluginID, false); err != nil {
+		t.Fatalf("switch off: %v", err)
+	}
+	var compiles atomic.Int32
+	count := func() { compiles.Add(1) }
+	f.onCompile.Store(&count)
+
+	if err := finishTaxPluginLoad(t.Context(), d, gbTaxListing); err != nil {
+		t.Fatalf("a switched-off plugin is nothing to wait for, got %v", err)
+	}
+	if compiles.Load() != 0 || d.Pm.Wasm.Loaded(gbTaxPluginID, "1.4.0") {
+		t.Fatalf("no compile or load for a switched-off plugin (compiles=%d)", compiles.Load())
+	}
+}
+
+// m1: after a real load failure the next tick must neither clear the chip
+// nor drop the spec: a broken plugin does not satisfy the tax spec.
+func TestTaxAutoInstall_BrokenPluginKeepsChipAndSpecAcrossTicks(t *testing.T) {
+	f := runSetupWithHeldPostInstallCompile(t)
+	d := f.d
+	f.release()
+	row, found, err := installedPluginRow(t.Context(), d, gbTaxPluginID)
+	if err != nil || !found {
+		t.Fatalf("the plugin must be persisted: found=%v err=%v", found, err)
+	}
+	path := d.Pm.Wasm.ModulePath(row.ID, row.Version, row.Entrypoint)
+	if err := os.WriteFile(path, []byte("this is not a wasm module"), 0o600); err != nil {
+		t.Fatalf("corrupt the module: %v", err)
+	}
+	spec := basePluginSpec{CanonicalType: "tax", Market: "GB"}
+	var compiles atomic.Int32
+	count := func() { compiles.Add(1) }
+	f.onCompile.Store(&count)
+	for tick := 1; tick <= 2; tick++ {
+		before := compiles.Load()
+		basePluginRetryTick(t.Context(), d)
+		if tick == 2 && compiles.Load() != before {
+			t.Fatalf("tick 2: a plugin already broken must not be precompiled or reloaded again (%d compiles)", compiles.Load()-before)
+		}
+		st := loadTaxAutoInstallStatus(t.Context(), d)
+		if st == nil || st.State == taxStateInstalled {
+			t.Fatalf("tick %d: the chip must stay (not installed) for a broken plugin, got %+v", tick, st)
+		}
+		if pending, _ := loadPendingBasePlugins(t.Context(), d); !containsSpec(pending, spec) {
+			t.Fatalf("tick %d: the spec must stay pending, got %+v", tick, pending)
+		}
 	}
 }

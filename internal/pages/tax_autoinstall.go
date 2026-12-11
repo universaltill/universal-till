@@ -229,7 +229,7 @@ func resolveAndInstallTaxForMarket(ctx context.Context, d *common.Deps, spec bas
 		// (its budget ran out, or the till restarted): finish that load from
 		// local state, no catalogue, so an offline till converges too
 		// (ut-docs#8087).
-		if st := loadTaxAutoInstallStatus(ctx, d); st != nil && st.State == taxStateInstalling && st.ListingID != "" {
+		if st := loadTaxAutoInstallStatus(ctx, d); st != nil && taxLoadPending(st) {
 			rec, had, gerr := plugins.NewInstallStatusStore(d.Db).Get(ctx, st.ListingID)
 			if gerr == nil && had && rec.State == plugins.InstallStateActive && rec.PluginID != "" {
 				if ferr := finishTaxPluginLoad(ctx, d, st.ListingID); ferr != nil {
@@ -345,11 +345,20 @@ func finishTaxPluginLoad(ctx context.Context, d *common.Deps, listingID string) 
 	if err != nil {
 		return err
 	}
-	if !found || row.Runtime != "wasm" {
+	// ListInstalledPlugins lists active rows only, so a switched-off plugin is
+	// !found; IsActive is checked too in case that listing ever widens.
+	if !found || row.Runtime != "wasm" || !row.IsActive {
 		return nil // switched off, or not a module the runtime loads: nothing to wait for
 	}
-	if wasm.Loaded(row.ID, row.Version) && row.InstallState != data.PluginStateBroken {
+	if taxPluginRunning(ctx, d, wasm, row) {
 		return nil
+	}
+	// Already broken (Sync's load failed): recovery is a reinstall or an
+	// uninstall, so a retry tick must not recompile and reload every plugin
+	// again. The first finish after install sees the row unbroken, so it still
+	// compiles and reloads, and Sync marks it broken there.
+	if row.InstallState == data.PluginStateBroken {
+		return fmt.Errorf("post-install load failed: plugin %s is broken", rec.PluginID)
 	}
 	path := wasm.ModulePath(row.ID, row.Version, row.Entrypoint)
 	if _, perr := wasm.Precompile(ctx, row.ID, row.Version, path); perr != nil {
@@ -359,17 +368,45 @@ func finishTaxPluginLoad(ctx context.Context, d *common.Deps, listingID string) 
 		// Not a budget problem: let Sync's load report it (broken, ut-docs#368).
 		logging.L().Warnf("tax auto-install: precompile of %s@%s: %v", row.ID, row.Version, perr)
 	}
-	if rerr := d.ReloadPlugins(ctx); rerr != nil {
-		logging.L().Warnf("tax auto-install: reload after installing %s: %v", row.ID, rerr)
-	}
-	row, found, err = installedPluginRow(ctx, d, rec.PluginID)
-	if err == nil && found && wasm.Loaded(row.ID, row.Version) && row.InstallState != data.PluginStateBroken {
-		return nil
-	}
+	// The budget may have ended as the compile returned: reloading on a dead
+	// ctx could wipe the menu set or leave the plugin loaded but unsubscribed
+	// (ut-docs#2280/#2304). Pending; the retry does it.
 	if ctx.Err() != nil {
 		return fmt.Errorf("post-install load still pending: %w", ctx.Err())
 	}
+	// The module is warm now, so this takes milliseconds: it must not be cut
+	// short by the attempt's budget, whatever is left of it.
+	rctx := context.WithoutCancel(ctx)
+	if rerr := d.ReloadPlugins(rctx); rerr != nil {
+		logging.L().Warnf("tax auto-install: reload after installing %s: %v", row.ID, rerr)
+	}
+	row, found, err = installedPluginRow(rctx, d, rec.PluginID)
+	if err == nil && found && taxPluginRunning(rctx, d, wasm, row) {
+		return nil
+	}
 	return fmt.Errorf("post-install load failed: plugin %s is not loaded", rec.PluginID)
+}
+
+// taxPluginRunning: the runtime holds the module, it is not broken, and it is
+// subscribed on the shared bus to every event it declares, so "done" never
+// rests on Loaded alone (a loaded plugin with no subscription answers no tax
+// ask: the fail-open ut-docs#2280/#2304 closed). A hook lookup error counts as
+// not running.
+func taxPluginRunning(ctx context.Context, d *common.Deps, wasm *plugins.WasmRuntime, row data.InstalledPluginRow) bool {
+	if !wasm.Loaded(row.ID, row.Version) || row.InstallState == data.PluginStateBroken {
+		return false
+	}
+	events, err := data.NewPluginRepo(d.Db).ListPluginHookEvents(ctx, row.ID)
+	if err != nil {
+		return false
+	}
+	bus := plugins.SharedBus(d.Db)
+	for _, ev := range events {
+		if !slices.Contains(bus.SubscriberIDs(ev), row.ID) {
+			return false
+		}
+	}
+	return true
 }
 
 // installedPluginRow is the active installed row of pluginID, from the

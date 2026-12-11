@@ -321,7 +321,7 @@ func resolveAndInstallBasePluginWith(ctx context.Context, d *common.Deps, spec b
 	// not loaded it yet is "active locally" too, yet it is not done: it must
 	// reach its own finish-the-load step, not be dropped as satisfied.
 	if isAutoTaxSpec(spec) {
-		if st := loadTaxAutoInstallStatus(ctx, d); st != nil && st.State == taxStateInstalling && st.ListingID != "" {
+		if st := loadTaxAutoInstallStatus(ctx, d); st != nil && taxLoadPending(st) {
 			return resolveAndInstallTaxForMarket(ctx, d, spec)
 		}
 	}
