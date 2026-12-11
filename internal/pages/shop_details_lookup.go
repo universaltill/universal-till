@@ -1,8 +1,8 @@
 package pages
 
 // "Find address" on Settings > Shop details: the manager types a postcode
-// and presses the button; the till's server (never the browser) asks a free
-// public postcode service which town or city it belongs to. Only the country
+// in any spelling and presses the button; the till's server (never the
+// browser) asks free OpenStreetMap services for the addresses mapped there. Only the country
 // and the postcode leave the till, and only on that press; nothing is stored
 // or logged here. The result fills the form for the manager to check; the
 // address can always be typed instead, offline included.
@@ -22,7 +22,7 @@ import (
 var postcodeFinder postcodeLookuper = addresslookup.New()
 
 type postcodeLookuper interface {
-	Lookup(ctx context.Context, country, postcode string) ([]addresslookup.Candidate, error)
+	Lookup(ctx context.Context, country, postcode string) (addresslookup.Result, error)
 }
 
 func registerShopDetailsLookup(mux *http.ServeMux, d *common.Deps) {
@@ -49,7 +49,7 @@ func registerShopDetailsLookup(mux *http.ServeMux, d *common.Deps) {
 		switch {
 		case err == nil:
 			w.Header().Set("Cache-Control", "no-store")
-			writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"candidates": c}, "error": nil})
+			writeJSON(w, http.StatusOK, map[string]any{"data": c, "error": nil})
 		case errors.Is(err, addresslookup.ErrInvalid):
 			locateError(w, http.StatusBadRequest, "invalid")
 		case errors.Is(err, addresslookup.ErrUnsupported):

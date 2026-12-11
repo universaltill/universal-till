@@ -7,24 +7,26 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/addresslookup"
+	"github.com/universaltill/universal-till/internal/entitlement"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/shopdetails"
 )
 
 type fakeFinder struct {
 	got      [2]string
-	cands    []addresslookup.Candidate
+	res      addresslookup.Result
 	err      error
 	calls    int
 	lastArgs url.Values
 }
 
-func (f *fakeFinder) Lookup(_ context.Context, country, pc string) ([]addresslookup.Candidate, error) {
+func (f *fakeFinder) Lookup(_ context.Context, country, pc string) (addresslookup.Result, error) {
 	f.calls++
 	f.got = [2]string{country, pc}
-	return f.cands, f.err
+	return f.res, f.err
 }
 
 func withFinder(t *testing.T, f postcodeLookuper) {
@@ -37,10 +39,10 @@ func withFinder(t *testing.T, f postcodeLookuper) {
 func TestShopDetailsLookup_OnlyCountryAndPostcodeGoOut(t *testing.T) {
 	mux, _, d := newFullAuthDeps(t)
 	_ = d.Settings.Set(t.Context(), common.KeyCountry, "GB")
-	f := &fakeFinder{cands: []addresslookup.Candidate{{City: "Manchester", Region: "North West"}}}
+	f := &fakeFinder{res: addresslookup.Result{Postcode: "M1 1AE", Exact: true, Addresses: []addresslookup.Address{{Street: "Newton Street", Number: "113", City: "Manchester", Postcode: "M1 1AE"}}}}
 	withFinder(t, f)
 	rec := postForm(mux, "/api/settings/shop-details/lookup", url.Values{"postcode": {"M1 1AE"}, "city": {"Secret Shop"}, "details_email": {"a@b.co"}}, &mgrUser)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"Manchester"`) {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"street":"Newton Street"`) || !strings.Contains(rec.Body.String(), `"number":"113"`) || !strings.Contains(rec.Body.String(), `"postcode":"M1 1AE"`) {
 		t.Fatalf("lookup = %d %s", rec.Code, rec.Body.String())
 	}
 	if f.got != [2]string{"GB", "M1 1AE"} {
@@ -164,5 +166,122 @@ func TestShopDetailsCard_AddressOrderAndMissing(t *testing.T) {
 	}
 	if strings.Contains(body, "showModal") {
 		t.Error("no modal on till surfaces")
+	}
+}
+
+func setPlan(t *testing.T, d *common.Deps, plan, status string, confirmed time.Time) {
+	t.Helper()
+	for k, v := range map[string]string{
+		entitlement.KeyPlan: plan, entitlement.KeySubscriptionStatus: status,
+		entitlement.KeyLastConfirmedAt: confirmed.UTC().Format(time.RFC3339),
+	} {
+		if err := d.Settings.Set(t.Context(), k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Local plan: the tick is shown and unticking stops sharing (details stay local).
+func TestShopDetails_LocalPlanShowsTickAndUntickStopsSharing(t *testing.T) {
+	mux, _, d := newFullAuthDeps(t)
+	_ = d.Settings.Set(t.Context(), common.KeyCountry, "GB")
+	body := getAs(mux, "/settings", &mgrUser).Body.String()
+	if !strings.Contains(body, `data-testid="shop-details-share"`) || strings.Contains(body, `data-testid="shop-details-paid"`) {
+		t.Fatal("local plan must show the Share tick and no paid statement")
+	}
+	f := fullForm()
+	f.Set("share_details", "on")
+	if rec := postForm(mux, "/api/settings/shop-details", f, &mgrUser); rec.Code != http.StatusNoContent {
+		t.Fatalf("save on = %d", rec.Code)
+	}
+	if got := setting7720(t, d, shopdetails.KeySharing); got != "on" {
+		t.Fatalf("sharing = %q, want on", got)
+	}
+	f.Del("share_details")
+	if rec := postForm(mux, "/api/settings/shop-details", f, &mgrUser); rec.Code != http.StatusNoContent {
+		t.Fatalf("save unticked = %d", rec.Code)
+	}
+	if got := setting7720(t, d, shopdetails.KeySharing); got != "off" {
+		t.Fatalf("sharing = %q, want off after unticking", got)
+	}
+	if setting7720(t, d, shopdetails.KeyStreet) != "High St" {
+		t.Fatal("unticking keeps the details on the till")
+	}
+}
+
+// Local plan: emptying every address and contact field and saving still erases them.
+func TestShopDetails_LocalPlanEmptyFormErases(t *testing.T) {
+	mux, _, d := newFullAuthDeps(t)
+	_ = d.Settings.Set(t.Context(), common.KeyCountry, "GB")
+	postForm(mux, "/api/settings/shop-details", fullForm(), &mgrUser)
+	empty := shopDetailsForm(url.Values{"strict": {"1"}, "country": {"GB"}})
+	if rec := postForm(mux, "/api/settings/shop-details", empty, &mgrUser); rec.Code != http.StatusNoContent {
+		t.Fatalf("empty strict save = %d %s", rec.Code, rec.Body.String())
+	}
+	for _, k := range []string{shopdetails.KeyStreet, shopdetails.KeyPostcode, shopdetails.KeyEmail, shopdetails.KeyPhone} {
+		if v := setting7720(t, d, k); v != "" {
+			t.Errorf("%s = %q, want erased", k, v)
+		}
+	}
+	if setting7720(t, d, shopdetails.KeyCity) != "Leeds" {
+		t.Error("the town or city stays")
+	}
+}
+
+// Paid plan: no tick, sharing forced on by the save whatever the form says, and
+// every required field is enforced on the server.
+func TestShopDetails_PaidPlanForcesSharingAndRequiredFields(t *testing.T) {
+	mux, _, d := newFullAuthDeps(t)
+	_ = d.Settings.Set(t.Context(), common.KeyCountry, "GB")
+	setPlan(t, d, "shop", "active", time.Now())
+	body := getAs(mux, "/settings", &mgrUser).Body.String()
+	if strings.Contains(body, `data-testid="shop-details-share"`) || !strings.Contains(body, `data-testid="shop-details-paid-statement"`) {
+		t.Fatal("paid plan: no tick, a statement instead")
+	}
+	if !strings.Contains(body, `data-paid="1"`) {
+		t.Fatal("paid plan marker missing")
+	}
+	f := fullForm()
+	f.Set("share_details", "") // the form says no: not trusted
+	if rec := postForm(mux, "/api/settings/shop-details", f, &mgrUser); rec.Code != http.StatusNoContent {
+		t.Fatalf("paid save = %d %s", rec.Code, rec.Body.String())
+	}
+	if got := setting7720(t, d, shopdetails.KeySharing); got != "on" {
+		t.Fatalf("paid sharing = %q, want on even though the form said no", got)
+	}
+	// Missing required fields are refused on the server, strict flag or not; an
+	// empty form is not an erase on a paid plan.
+	for _, drop := range []string{"details_postcode", "details_street", "details_number", "details_contact_name", "details_phone", "details_email"} {
+		g := fullForm()
+		g.Del("strict")
+		g.Set(drop, "")
+		if rec := postForm(mux, "/api/settings/shop-details", g, &mgrUser); rec.Code != http.StatusBadRequest {
+			t.Errorf("paid without %s = %d, want 400", drop, rec.Code)
+		}
+	}
+	empty := shopDetailsForm(url.Values{"country": {"GB"}})
+	if rec := postForm(mux, "/api/settings/shop-details", empty, &mgrUser); rec.Code != http.StatusBadRequest {
+		t.Errorf("paid empty form = %d, want 400", rec.Code)
+	}
+	if setting7720(t, d, shopdetails.KeySharing) != "on" || setting7720(t, d, shopdetails.KeyStreet) != "High St" {
+		t.Error("a refused paid save must not change sharing or details")
+	}
+}
+
+// Unknown, stale or lapsed plan behaves as the local plan: the tick is shown.
+func TestShopDetails_UnknownOrStalePlanShowsTick(t *testing.T) {
+	mux, _, d := newFullAuthDeps(t)
+	_ = d.Settings.Set(t.Context(), common.KeyCountry, "GB")
+	for name, set := range map[string]func(){
+		"no cache":     func() {},
+		"unknown plan": func() { setPlan(t, d, "platinum", "active", time.Now()) },
+		"lapsed":       func() { setPlan(t, d, "shop", "lapsed", time.Now()) },
+		"stale":        func() { setPlan(t, d, "shop", "active", time.Now().Add(-400*24*time.Hour)) },
+	} {
+		set()
+		body := getAs(mux, "/settings", &mgrUser).Body.String()
+		if !strings.Contains(body, `data-testid="shop-details-share"`) || strings.Contains(body, `data-paid="1"`) {
+			t.Errorf("%s: want the tick and no paid marker", name)
+		}
 	}
 }

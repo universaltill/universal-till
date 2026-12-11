@@ -18,6 +18,7 @@ import (
 	"github.com/universaltill/universal-till/internal/countries"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/enroll"
+	"github.com/universaltill/universal-till/internal/entitlement"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
@@ -183,7 +184,10 @@ func shopDetailsCardView(r *http.Request, d *common.Deps, all map[string]string)
 		"contactFields": pickSpecs("contact_name", "phone", "email", "website"),
 		// ADR-0238 d2: ticked unless the shop chose "off"; never-decided
 		// shows ticked, as in the wizard.
-		"share":   sharing != shopdetails.SharingOff,
+		"share": sharing != shopdetails.SharingOff,
+		// A paid plan needs the business details and shares them: the card
+		// shows a statement instead of the tick (the save forces it).
+		"paid":    shopOnPaidPlan(r, d),
 		"stopped": get(enroll.KeyStopped) == "true",
 	}
 	// Cloud copy (the shop's profile on my.): fill what is empty here, list
@@ -303,11 +307,22 @@ func registerShopDetails(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		share := r.Form.Get("share_details") == shopdetails.SharingOn
+		// A paid plan shares its business details and they are required: set
+		// here from the till's own plan state, whatever the form says.
+		paid := shopOnPaidPlan(r, d)
+		if paid {
+			share = true
+		}
 		// The Settings form posts strict=1: its Save needs every required
 		// field (the website stays optional). Only this form's Save asks;
 		// selling never depends on these details.
 		pickedCountry := strings.ToUpper(strings.TrimSpace(r.Form.Get("country")))
-		if r.Form.Get("strict") == "1" {
+		// A local-plan form with every address and contact field empty is the
+		// old way to erase them from this till ("empty the fields and save"):
+		// it stays allowed. Anything else, and every paid-plan save, needs
+		// every required field.
+		erasing := !paid && det.Empty()
+		if (r.Form.Get("strict") == "1" || paid) && !erasing {
 			cur, _, _ := d.Settings.Get(r.Context(), common.KeyCountry)
 			code := strings.ToUpper(strings.TrimSpace(cur))
 			if !countries.Known(code) {
@@ -549,4 +564,15 @@ func pickSpecs(names ...string) []detailFieldSpec {
 		}
 	}
 	return out
+}
+
+// shopOnPaidPlan: the shop's effective plan (the entitlement the till already
+// caches from the cloud, ADR-0060) is a paid rung. An offline till, an
+// unconfirmed, lapsed or unknown plan is the local plan, so nothing is ever
+// locked by missing information.
+func shopOnPaidPlan(r *http.Request, d *common.Deps) bool {
+	if d == nil || d.Settings == nil {
+		return false
+	}
+	return entitlement.PlanAtLeast(entitlement.EffectivePlan(r.Context(), d.Settings, time.Now()), entitlement.PlanLocalPlus)
 }

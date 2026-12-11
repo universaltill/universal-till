@@ -23,15 +23,17 @@ A till set up before this step existed asks a manager once: when you open an adm
 
 ## Address and contact details
 
-The card is laid out as an address: **Country**, **Postcode** (with **Find address**), **Street**, **Building number or name**, **Town or city**, then the contact: **Contact name**, **Shop phone**, **Shop email** and **Website**. Every field is required except the website. A field that is empty or wrong is marked under the field, and **Save** stays off, with a line beside it naming what is still to fill in, until everything is valid. Only this card's Save asks for this: selling, and everything else on the till, works with these details empty, offline included. A till that already has some of the details shows what is missing and locks nothing.
+The card is laid out as an address: **Country**, **Postcode** (with **Find address**), **Street**, **Building number or name**, **Town or city**, then the contact: **Contact name**, **Shop phone**, **Shop email** and **Website**. Every field is required except the website. A field that is empty or wrong is marked under the field, and **Save** stays off, with a line beside it naming what is still to fill in, until everything is valid. The one exception on the free plan: with every address and contact field empty, Save erases them from this till (the town or city stays). Only this card's Save asks for any of this: selling, and everything else on the till, works with these details empty, offline included. A till that already has some of the details shows what is missing and locks nothing.
+
+On a paid plan the business details are required and are shared with Universal Till for your account and invoices, so there is no **Share these details** box and an empty card cannot be saved; **More** shows the full text. If the till cannot tell your plan (offline, or not confirmed lately) it behaves as on the free plan.
 
 The country is the one you chose in setup (it also sets your currency and tax), so it is shown, not changed, here. A shop that has none yet picks it from the list of every country: type part of its name.
 
 The setup wizard's last step asks for the same details and every field there is optional (**Skip for now** records nothing).
 
-### Fill in the town from the postcode
+### Find the address from the postcode
 
-Type the postcode and press **Find address**. The till asks a free public postcode service which town or city the postcode belongs to (zippopotam.us) and fills in the **Town or city**; if several towns share a postcode you pick yours. Only the country and the postcode are sent, once, when you press the button. They are not stored from the answer, and nothing else (not your shop name or contact) is sent. These services give the town, not the street: type the street and the building yourself. If the lookup is offline, has no answer for your country or finds nothing, the card says so and you type the address. Typing it always works.
+Type the postcode in any form (`n32sg`, `N3 2SG`, ` n3  2sg `) and press **Find address**. The till asks free OpenStreetMap services (nominatim.openstreetmap.org and photon.komoot.io) for the addresses mapped at that postcode and shows them in a list: tap one and the street, building, town or city and the postcode (in its usual spelling) are filled in. Only the country and the postcode are sent, once, when you press the button; nothing from the answer is stored except what you save. The list shows what volunteers have mapped, so it can be short or incomplete (some postcodes list only a few buildings, or only streets): then pick the street and type the building yourself. **Enter the address manually** is always under the list and takes you to the Street field. If you are offline, or nothing is found, the card says so and you type the address. Typing it always works.
 
 ### Fill in the address from where you are
 
@@ -57,7 +59,7 @@ After an update, and on the setup wizard's last screen, the till shows **What yo
 
 ## Stopping
 
-Untick the box and press **Save**. The till keeps its own copy, and Universal Till deletes the details from its cloud and from my.universaltill.com when your main till next connects. To remove the details from this till as well, press **Remove details from this till** under the card's notes (it keeps the town or city). While **Send usage facts** is off (Settings → Privacy) nothing of this is sent on its own; a stop you just made is still passed on.
+Untick the box and press **Save**. The till keeps its own copy, and Universal Till deletes the details from its cloud and from my.universaltill.com when your main till next connects. To remove the details from this till as well, empty the fields and save. While **Send usage facts** is off (Settings → Privacy) nothing of this is sent on its own; a stop you just made is still passed on.
 
 The till keeps a record that sharing was turned on or off (when, and which fields), never the details themselves.
 

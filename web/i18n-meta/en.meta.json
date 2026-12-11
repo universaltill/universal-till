@@ -3291,7 +3291,7 @@
   "settings.shop_details.find_invalid": {"description": "Status when the typed postcode is not a postcode.", "review": "standard"},
   "settings.shop_details.find_unavailable": {"description": "Status when the lookup service cannot be reached or failed.", "review": "standard"},
   "settings.shop_details.find_offline": {"description": "Status when the till has no internet connection and Find address was pressed.", "review": "standard"},
-  "settings.shop_details.lookup_pick": {"description": "Heading above the buttons listing the towns that match a postcode.", "review": "standard", "max_length": 30},
+  "settings.shop_details.lookup_pick": {"description": "Heading above the list of addresses found for a postcode.", "review": "standard", "max_length": 30},
   "settings.shop_details.save_blocked": {"description": "Line beside the disabled Save button; %s is the list of fields still to fill in, such as Postcode, Street.", "review": "standard", "placeholders": ["the names of the fields still to fill in, separated by commas"]},
   "settings.shop_details.field_required": {"description": "Inline message under an empty required field.", "review": "standard", "max_length": 40},
   "settings.shop_details.more": {"description": "Button that expands a clipped long text.", "review": "standard", "max_length": 12},
@@ -3310,6 +3310,9 @@
   "settings.shop_details.conflict_use_cloud": {"description": "Button label; followed by a colon and the account's value.", "review": "standard", "max_length": 80},
   "settings.shop_details.conflict_keep": {"description": "Label before this till's own value, which stays unless the other button is pressed.", "review": "standard", "max_length": 80},
   "settings.shop_details.conflict_newer": {"description": "Tag in brackets beside the value that was changed more recently.", "review": "standard", "max_length": 80},
-  "settings.shop_details.remove_button": {"description": "Button that empties the address and contact details on this till (and withdraws sharing); also the confirm button of its question.", "review": "legal", "max_length": 40},
-  "settings.shop_details.remove_confirm": {"description": "Question before the address and contact details are removed from this till; mirrors the erasure promise of the sharing notice, keep its meaning.", "review": "legal"}
+  "settings.shop_details.enter_manually": {"description": "Button under the address list that closes the list and moves to the Street field; never blocks.", "review": "standard", "max_length": 40},
+  "settings.shop_details.find_nearby": {"description": "Status when the postcode has no mapped addresses and the list shows the nearest streets.", "review": "standard", "max_length": 160},
+  "settings.shop_details.list_label": {"description": "Accessible name of the address list box.", "review": "standard", "max_length": 60},
+  "settings.shop_details.paid_statement": {"description": "Statement that replaces the Share tick on a paid plan: the business details are required and shared with Universal Till (no opt-out on this plan). Descriptive only: no legal basis or certification claim.", "review": "legal", "max_length": 160},
+  "settings.shop_details.paid_notice": {"description": "Full text behind More for a paid plan (what is kept and why); replaces the tick's notice, which speaks of unticking. Descriptive only: no legal basis or certification claim.", "review": "legal"}
 }

@@ -188,6 +188,7 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/notice-read/later":                      true,
 	"POST /api/notice-read/sharing":                    true,
 	"POST /api/settings/shop-details/locate":           true, // ut-docs#7722: a position would leave a demo till
+	"POST /api/settings/shop-details/lookup":           true, // a postcode would leave a demo till
 	"POST /api/settings/shop-details/dismiss-reminder": true,
 	// ut-docs#2758: a staff sign-out policy switch, not part of the try-it demo.
 	"POST /api/settings/user-change-nudge": true,

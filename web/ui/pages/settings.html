@@ -2672,7 +2672,7 @@
   <div id="settings-shop-details-region" data-ut-refresh="#settings-shop-details-region" data-ut-saved-msg="#shop-details-msg">
   <fieldset class="set-lock" data-lock-region="settings-shop-details"{{ if index $.lockedRegions "settings-shop-details" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-shop-details" }}{{ template "set-lock-note" }}{{ end }}
-  <form class="shop-details-form" id="shop-details-form" hx-post="/api/settings/shop-details" hx-target="#shop-details-msg" hx-swap="innerHTML" data-after-request="ok not-html refresh-region; fail save-error:settings-save-error" data-lookup-endpoint="/api/settings/shop-details/lookup" data-missing-text="{{ T "settings.shop_details.save_blocked" }}" data-required-text="{{ T "settings.shop_details.field_required" }}" data-email-text="{{ T "setup.details.error.email" }}" data-phone-text="{{ T "setup.details.error.phone" }}" data-website-text="{{ T "setup.details.error.website" }}" data-find-filled="{{ T "settings.shop_details.find_filled" }}" data-find-pick="{{ T "settings.shop_details.find_pick" }}" data-find-not_found="{{ T "settings.shop_details.find_not_found" }}" data-find-unsupported="{{ T "settings.shop_details.find_unsupported" }}" data-find-invalid="{{ T "settings.shop_details.find_invalid" }}" data-find-unavailable="{{ T "settings.shop_details.find_unavailable" }}" data-find-offline="{{ T "settings.shop_details.find_offline" }}" novalidate>
+  <form class="shop-details-form" id="shop-details-form"{{ if .paid }} data-paid="1"{{ end }} hx-post="/api/settings/shop-details" hx-target="#shop-details-msg" hx-swap="innerHTML" data-after-request="ok not-html refresh-region; fail save-error:settings-save-error" data-lookup-endpoint="/api/settings/shop-details/lookup" data-missing-text="{{ T "settings.shop_details.save_blocked" }}" data-required-text="{{ T "settings.shop_details.field_required" }}" data-email-text="{{ T "setup.details.error.email" }}" data-phone-text="{{ T "setup.details.error.phone" }}" data-website-text="{{ T "setup.details.error.website" }}" data-find-filled="{{ T "settings.shop_details.find_filled" }}" data-find-pick="{{ T "settings.shop_details.find_pick" }}" data-find-nearby="{{ T "settings.shop_details.find_nearby" }}" data-find-not_found="{{ T "settings.shop_details.find_not_found" }}" data-find-unsupported="{{ T "settings.shop_details.find_unsupported" }}" data-find-invalid="{{ T "settings.shop_details.find_invalid" }}" data-find-unavailable="{{ T "settings.shop_details.find_unavailable" }}" data-find-offline="{{ T "settings.shop_details.find_offline" }}" novalidate>
     <input type="hidden" name="share_details_shown" value="1">
     <input type="hidden" name="strict" value="1">
     <p class="muted sd-small">{{ T "settings.shop_details.required_note" }}</p>
@@ -2712,9 +2712,10 @@
         </div>
         <p class="field-error-msg" role="alert" hidden data-sd-error></p>
       </div>
-      <div class="sd-field sd-wide" hidden data-sd-candidates-box>
+      <div class="sd-field sd-wide sd-results" hidden data-sd-candidates-box>
         <span class="sd-label" id="sd-pick-label">{{ T "settings.shop_details.lookup_pick" }}</span>
-        <div class="sd-candidates" role="group" aria-labelledby="sd-pick-label" data-sd-candidates></div>
+        <div class="sd-listbox" role="listbox" aria-labelledby="sd-pick-label" data-sd-candidates hidden></div>
+        <button class="btn secondary sd-manual" type="button" data-sd-manual data-testid="shop-details-manual">{{ T "settings.shop_details.enter_manually" }}</button>
       </div>
       <p class="muted sd-small sd-wide" id="sd-find-note" role="status" aria-live="polite" data-sd-find-note data-default="{{ T "settings.shop_details.find_explain" }}">{{ T "settings.shop_details.find_explain" }}</p>
       {{ range .addrFields }}
@@ -2749,6 +2750,19 @@
     </div>
     <script src="/public/shop-locate.js?v={{ assetv "public/shop-locate.js" }}" defer></script>
     {{ end }}
+    {{ if .paid }}
+    {{/* Paid plan: the business details are required and shared; no tick, no opt-out. The save sets sharing from the till's own plan state. */}}
+    <div class="setup-share" data-testid="shop-details-paid">
+      <p class="setup-share-heading">{{ T "setup.details.share_heading" }}</p>
+      <input type="hidden" name="share_details" value="on">
+      <p class="sd-paid-statement" data-testid="shop-details-paid-statement">{{ T "settings.shop_details.paid_statement" }}</p>
+      <div class="sd-clamp" id="shop-details-notice-text" data-sd-clamp>
+        <p class="muted">{{ T "settings.shop_details.paid_notice" }}</p>
+        <p class="muted">{{ T "setup.details.share_more" }}</p>
+      </div>
+      <button class="btn sd-more" type="button" hidden data-sd-more aria-expanded="false" aria-controls="shop-details-notice-text" data-more="{{ T "settings.shop_details.more" }}" data-less="{{ T "settings.shop_details.less" }}">{{ T "settings.shop_details.more" }}</button>
+    </div>
+    {{ else }}
     <div class="setup-share">
       <p class="setup-share-heading">{{ T "setup.details.share_heading" }}</p>
       <label class="setup-share-tick">
@@ -2763,10 +2777,9 @@
       </div>
       <button class="btn sd-more" type="button" hidden data-sd-more aria-expanded="false" aria-controls="shop-details-notice-text" data-more="{{ T "settings.shop_details.more" }}" data-less="{{ T "settings.shop_details.less" }}">{{ T "settings.shop_details.more" }}</button>
     </div>
+    {{ end }}
     <p class="muted sd-small" aria-live="polite" data-testid="shop-details-status" data-status="{{ .status }}">{{ if .statusAt }}{{ printf (T .status) (datetime .statusAt) }}{{ else }}{{ T .status }}{{ end }}{{ if .stopped }} <span data-testid="shop-details-stopped">{{ T "settings.shop_details.status_stopped" }}</span>{{ end }}</p>
-    <p class="muted sd-small">{{ T "settings.shop_details.remove_hint" }}</p>
-    {{/* Erasing the details from this till: the save above needs every required field, so removal is its own action (an empty save, the same path the old "empty the fields" took). */}}
-    <button class="btn secondary" type="button" hx-post="/api/settings/shop-details" hx-include="#sd-city" hx-vals='{"share_details_shown":"1"}' hx-target="#shop-details-msg" hx-swap="innerHTML" hx-confirm="{{ T "settings.shop_details.remove_confirm" }}" data-confirm-ok="{{ T "settings.shop_details.remove_button" }}" data-testid="shop-details-remove">{{ T "settings.shop_details.remove_button" }}</button>
+    {{ if not .paid }}<p class="muted sd-small">{{ T "settings.shop_details.remove_hint" }}</p>{{ end }}
     <details class="set-gap-s sd-notice"><summary>{{ T "registration.notice.v3.title" }}</summary>{{ template "checkin_notice.html" }}</details>
     <div class="sd-save">
       <button class="btn primary" type="submit" data-sd-save data-testid="shop-details-save">{{ T "common.save" }}</button>

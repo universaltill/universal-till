@@ -57,10 +57,21 @@
     }
   }
   var all = Array.prototype.slice.call(form.querySelectorAll('[data-kind="website"], [data-required]'));
+  var paid = form.getAttribute('data-paid') === '1';
+  var tier2 = ['details_postcode', 'details_street', 'details_number', 'details_contact_name', 'details_phone', 'details_email', 'details_website'];
+  // On the local plan a form with every address and contact field empty is
+  // the way to erase them from this till (the card says so): only the town or
+  // city is then required. A paid plan always needs every required field.
+  function erasing() {
+    if (paid) return false;
+    return tier2.every(function (n) { var e = form.elements[n]; return !e || !e.value.trim(); });
+  }
   function refresh() {
     var missing = [];
+    var erase = erasing();
     all.forEach(function (el) {
       var p = problem(el);
+      if (erase && el.name !== 'city') p = '';
       if (p && (attempted || touched.has(el))) show(el, p); else if (!p) show(el, '');
       if (p) missing.push(labelText(el) || el.name);
     });
@@ -89,56 +100,108 @@
     });
   }
 
-  // Find address.
+  // Find address: a list of addresses for the postcode (any spelling), a
+  // scrollable listbox of 44px rows; a row fills the street, building, town
+  // and the postcode in its normal spelling. "Enter the address manually" is
+  // always there and never blocks; the lookup is an aid (it needs the internet).
   var find = form.querySelector('[data-sd-find]');
   var note = form.querySelector('[data-sd-find-note]');
   var box = form.querySelector('[data-sd-candidates-box]');
   var list = form.querySelector('[data-sd-candidates]');
+  var manual = form.querySelector('[data-sd-manual]');
   var city = form.elements.city;
   function say(key) { note.textContent = form.getAttribute('data-find-' + key) || note.getAttribute('data-default'); }
-  function setCity(c) {
-    city.value = c;
-    city.dispatchEvent(new Event('input', { bubbles: true }));
-    box.hidden = true;
-    city.focus();
+  function setVal(name, v) {
+    var el = form.elements[name];
+    if (!el) return;
+    el.value = v || '';
+    el.dispatchEvent(new Event('input', { bubbles: true }));
   }
+  function closeList(focusStreet) {
+    box.hidden = true;
+    list.hidden = true;
+    list.textContent = '';
+    if (focusStreet && form.elements.details_street) form.elements.details_street.focus();
+  }
+  function pick(a, pc) {
+    setVal('details_street', a.street);
+    setVal('details_number', a.number);
+    setVal('city', a.city);
+    setVal('details_postcode', a.postcode || pc);
+    closeList(false);
+    say('filled');
+    form.elements.details_number.focus();
+  }
+  function rowText(a) {
+    var line = [((a.number ? a.number + ' ' : '') + (a.street || '')).trim(), a.city].filter(Boolean).join(', ');
+    return a.postcode ? line + ' ' + a.postcode : line;
+  }
+  function showList(res) {
+    list.textContent = '';
+    res.addresses.forEach(function (a, i) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'sd-option';
+      b.setAttribute('role', 'option');
+      b.setAttribute('aria-selected', 'false');
+      b.tabIndex = i === 0 ? 0 : -1;
+      b.textContent = rowText(a);
+      b.addEventListener('click', function () { pick(a, res.postcode); });
+      list.appendChild(b);
+    });
+    list.hidden = false;
+    box.hidden = false;
+    say(res.exact ? 'pick' : 'nearby');
+  }
+  if (list) {
+    // Arrow keys move through the rows (one tab stop for the list); Home/End jump.
+    list.addEventListener('keydown', function (e) {
+      var rows = Array.prototype.slice.call(list.querySelectorAll('[role=option]'));
+      var i = rows.indexOf(document.activeElement);
+      if (i < 0) return;
+      var n = -1;
+      if (e.key === 'ArrowDown') n = Math.min(rows.length - 1, i + 1);
+      else if (e.key === 'ArrowUp') n = Math.max(0, i - 1);
+      else if (e.key === 'Home') n = 0;
+      else if (e.key === 'End') n = rows.length - 1;
+      else if (e.key === 'Escape') { closeList(true); e.preventDefault(); return; }
+      if (n < 0) return;
+      e.preventDefault();
+      rows[i].tabIndex = -1;
+      rows[n].tabIndex = 0;
+      rows[n].focus();
+    });
+  }
+  if (manual) manual.addEventListener('click', function () { closeList(true); });
   if (find && note && city) {
     find.addEventListener('click', function () {
       var pc = form.elements.details_postcode;
-      box.hidden = true;
+      closeList(false);
       if (!pc.value.trim()) { touched.add(pc); refresh(); pc.focus(); return; }
-      if (navigator.onLine === false) { say('offline'); return; }
+      if (navigator.onLine === false) { say('offline'); box.hidden = false; return; }
       find.disabled = true;
       find.setAttribute('aria-busy', 'true');
       var body = new URLSearchParams();
       body.set('postcode', pc.value.trim());
       body.set('country', ccode ? ccode.value : '');
-      fetch(find.closest('form').getAttribute('data-lookup-endpoint'), {
+      fetch(form.getAttribute('data-lookup-endpoint'), {
         method: 'POST', credentials: 'same-origin', cache: 'no-store',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json' },
         body: body
       }).then(function (res) {
         return res.json().catch(function () { return {}; }).then(function (j) { return { res: res, j: j }; });
       }).then(function (r) {
-        var cands = r.j && r.j.data && r.j.data.candidates;
-        if (!r.res.ok || !cands || !cands.length) {
+        var d = r.j && r.j.data;
+        if (!r.res.ok || !d || !d.addresses || !d.addresses.length) {
           var code = (r.j && r.j.error && r.j.error.code) || 'unavailable';
           say(code);
+          box.hidden = false; // the manual way is always offered
           return;
         }
-        if (cands.length === 1) { setCity(cands[0].city); say('filled'); return; }
-        list.textContent = '';
-        cands.forEach(function (c) {
-          var b = document.createElement('button');
-          b.type = 'button';
-          b.className = 'btn';
-          b.textContent = c.region ? c.city + ' (' + c.region + ')' : c.city;
-          b.addEventListener('click', function () { setCity(c.city); say('filled'); });
-          list.appendChild(b);
-        });
-        box.hidden = false;
-        say('pick');
-      }).catch(function () { say('unavailable'); }).then(function () {
+        showList(d);
+        var first = list.querySelector('[role=option]');
+        if (first) first.focus();
+      }).catch(function () { say('unavailable'); box.hidden = false; }).then(function () {
         find.disabled = false;
         find.removeAttribute('aria-busy');
       });
