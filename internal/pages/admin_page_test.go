@@ -770,24 +770,39 @@ func TestAdminPage_BareGetDoesNotEmbedNonFragmentCapableEntry(t *testing.T) {
 // The Fiscal / TSE provider tile (the Connect screen's way in) shows only where
 // the page itself works: flag on AND a market that lets the shop choose. It
 // must never lead to the page's 404.
-func TestAdminPage_FiscalProviderTileFollowsFlagAndMarket(t *testing.T) {
+func TestAdminPage_FiscalProviderTileFollowsFlagMarketAndSigner(t *testing.T) {
 	mux, dp := newAdminPageTestDeps(t)
 	t.Setenv("UT_AUTH", "off")
 	const href = `href="/ui/settings/fiscal-provider"`
+	has := func() bool { return strings.Contains(getAdmin(t, mux, nil).Body.String(), href) }
 
-	dp.Cfg.DETSEProviderChoice = false
+	// DE shop, flag on, but no signing plugin installed: no tile.
+	dp.Cfg.DETSEProviderChoice = true
 	dp.UpdateState(func(s *common.RuntimeState) { s.Country = "DE" })
-	if strings.Contains(getAdmin(t, mux, nil).Body.String(), href) {
+	if has() {
+		t.Fatal("DE shop without a signing plugin must not show the tile")
+	}
+	// Plugin installed but disabled: no tile.
+	seedFiscalSignPluginRows(t, dp, "com.test.signer", false)
+	if has() {
+		t.Fatal("a disabled signing plugin must not show the tile")
+	}
+	// Enabled: tile.
+	if _, err := dp.Db.Exec(`UPDATE plugins SET is_active = 1 WHERE id = 'com.test.signer'`); err != nil {
+		t.Fatal(err)
+	}
+	if !has() {
+		t.Fatal("DE shop with an enabled signing plugin must show the tile")
+	}
+	// Flag off: no tile.
+	dp.Cfg.DETSEProviderChoice = false
+	if has() {
 		t.Fatal("tile must be hidden while the provider-choice flag is off")
 	}
-
 	dp.Cfg.DETSEProviderChoice = true
-	if !strings.Contains(getAdmin(t, mux, nil).Body.String(), href) {
-		t.Fatal("tile must show with the flag on in Germany")
-	}
-
+	// A market without provider choice, plugin present: no tile.
 	dp.UpdateState(func(s *common.RuntimeState) { s.Country = "GB" })
-	if strings.Contains(getAdmin(t, mux, nil).Body.String(), href) {
+	if has() {
 		t.Fatal("tile must be hidden in a market without provider choice")
 	}
 }

@@ -312,7 +312,7 @@ func init() {
 		// (signingProviderFlagOn, signingProviderMarket), so a tile never leads to a
 		// refusal. Until now the page had no tile and was reachable by address only.
 		"signing_provider_choice": func(v *menuVisibility) bool {
-			return v.visible("settings") && signingProviderFlagOn(v.d) && signingProviderMarket(v.d)
+			return v.visible("settings") && signingProviderAvailable(v.r.Context(), v.d)
 		},
 		// Unsigned sales (owner decision 2026-12-11): manager gate AND either the
 		// provider choice exists here or this till already holds an unsigned sale.
@@ -320,7 +320,7 @@ func init() {
 			if !v.visible("settings") {
 				return false
 			}
-			if signingProviderFlagOn(v.d) && signingProviderMarket(v.d) {
+			if signingProviderAvailable(v.r.Context(), v.d) {
 				return true
 			}
 			n, err := data.NewPOSRepo(v.d.Db).CountUnsignedSales(v.r.Context(), "", "")
@@ -489,6 +489,7 @@ func registerMenu(mux *http.ServeMux, d *common.Deps) {
 		staffLocales, _, _ := d.Settings.Get(r.Context(), common.KeyStaffLocales)
 		resolved := uislot.Resolve(menuSlotEntries(d.MenuSnapshot()), d.MenuAmendmentsSnapshot())
 		vis := &menuVisibility{d: d, r: r}
+		userHidden := common.UserHiddenMenuKeys(r.Context(), d.Settings)
 		tiles := make([]menuTile, 0, len(resolved))
 		prevGroup := ""
 		for _, e := range resolved {
@@ -520,6 +521,11 @@ func registerMenu(mux *http.ServeMux, d *common.Deps) {
 			if !vis.visible(e.VisibleIf) {
 				continue
 			}
+			// The shop hid this tile itself (Settings > Menu tiles). Only the
+			// tile goes: its route stays reachable by URL, as for any hide.
+			if userHidden[e.Key] && !menuTileProtected(e.Key) {
+				continue
+			}
 			tile := menuTile{Href: e.Href, Label: menuLabel(locale, e), IconSVG: menuIcon(e)}
 			if e.Group != "" && e.Group != prevGroup {
 				tile.GroupHeading = e.Group
@@ -536,6 +542,9 @@ func registerMenu(mux *http.ServeMux, d *common.Deps) {
 			"menuItems":  d.MenuSnapshot(),
 			"Tiles":      tiles,
 			"cloudTile":  menuCloudTileFor(d, r, locale),
+			// Always-visible way into the full tile list, for a viewer who may
+			// open Settings (a cashier would only meet a 403).
+			"canCustomise": canPerform(d, r, "settings"),
 			// ADR-0190: a manager sees one quiet line when the shop-type
 			// template tucks tiles away, with the way to restore them.
 			"templateTucked": menuTemplateTucked(d, r),
@@ -576,3 +585,8 @@ func menuShowsPfand(d *common.Deps, r *http.Request) bool {
 	t, _, _ := d.Settings.Get(r.Context(), "shop.type")
 	return strings.TrimSpace(t) != "service"
 }
+
+// menuTileProtected: the ADR-0088 Decision E protected keys (Settings, Administration,
+// the fiscal pages, Journal, Plugins, Help, Report an issue) can never be hidden: Settings
+// is the way back to this page, the others are statutory or recovery surfaces.
+func menuTileProtected(key string) bool { return uislot.IsProtectedMenuKey(key) }

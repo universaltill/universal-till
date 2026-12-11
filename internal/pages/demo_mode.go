@@ -156,6 +156,9 @@ func writeDemoRefusal(w http.ResponseWriter, r *http.Request, status int) {
 // demoDeniedRoutes are refused in the demo whatever the allow-list says
 // (ADR-0113 §1.5). Exact mux patterns, grouped by why.
 var demoDeniedRoutes = map[string]bool{
+	// A visitor must not change the shared demo menu.
+	"POST /api/settings/menu/tile-hide": true,
+	"POST /api/settings/menu/tile-show": true,
 	// Starting the cloud records terms acceptance and emails a link: a demo till
 	// never connects (the Menu's cloud tile is hidden there too).
 	"GET /cloud":                  true,

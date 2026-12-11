@@ -232,6 +232,8 @@ func registerMenuLayoutSettings(mux *http.ServeMux, d *common.Deps) {
 		httpx.Render("ui/pages/menu_layout.html", map[string]any{
 			"title":   httpx.T(httpx.RequestLocale(r), "page.title.hidden_menu_tiles"),
 			"theme":   d.ResolvedTheme(r),
+			"tiles":   allMenuTileRows(r, d),
+			"demo":    d.Cfg != nil && d.Cfg.Demo, // the demo menu is shared: read-only state, no buttons
 			"rows":    hiddenMenuRows(r, d),
 			"amended": amendedMenuRows(r, d),
 			"errKey":  errKey,
@@ -298,6 +300,111 @@ func registerMenuLayoutSettings(mux *http.ServeMux, d *common.Deps) {
 			http.Redirect(w, r, "/settings/menu", http.StatusSeeOther)
 		}
 	}
+	// tile-hide / tile-show: the one switch for ANY tile on the Menu. A tile a
+	// shop type or plugin hides is shown through the restored set; any other
+	// tile through the shop's own hidden set (both shop-wide, "menu." prefix).
+	setTile := func(show bool) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if !canPerform(d, r, "settings") {
+				httpx.RenderError(w, r, http.StatusForbidden, "common.error.manager_or_admin_required", nil)
+				return
+			}
+			key := strings.TrimSpace(r.FormValue("key"))
+			var row *menuTileRow
+			rows := allMenuTileRows(r, d)
+			for i := range rows {
+				if rows[i].Key == key {
+					row = &rows[i]
+					break
+				}
+			}
+			if row == nil || row.Protected {
+				http.Redirect(w, r, "/settings/menu?err=menulayout.error.unknown_key", http.StatusSeeOther)
+				return
+			}
+			ctx := r.Context()
+			restored := common.RestoredMenuKeys(ctx, d.Settings)
+			userHidden := common.UserHiddenMenuKeys(ctx, d.Settings)
+			switch {
+			case show:
+				delete(userHidden, key)
+				if row.PoolHidden {
+					restored[key] = true
+				}
+			case row.PoolHidden:
+				delete(restored, key)
+			default:
+				userHidden[key] = true
+			}
+			rawR, err := common.EncodeRestoredMenuKeys(restored)
+			var rawU string
+			if err == nil {
+				rawU, err = common.EncodeUserHiddenMenuKeys(userHidden)
+			}
+			if err == nil {
+				err = saveShopSettings(ctx, d, elevationCheck{Outcome: allowed, ActorID: getSessionUserID(r)},
+					map[string]string{common.MenuRestoredKeysSetting: rawR, common.MenuUserHiddenKeysSetting: rawU})
+			}
+			if se, ok := settingsSyncFailure(err); ok {
+				http.Redirect(w, r, "/settings/menu?err="+settingsSyncMessageKey(se), http.StatusSeeOther)
+				return
+			}
+			if err != nil {
+				logging.L().Errorf("menu layout: save tile: %v", err)
+				httpx.RenderError(w, r, http.StatusInternalServerError, "common.error.server", err)
+				return
+			}
+			d.ReloadMenuAmendments(ctx)
+			http.Redirect(w, r, "/settings/menu", http.StatusSeeOther)
+		}
+	}
+	mux.HandleFunc("POST /api/settings/menu/tile-show", setTile(true))
+	mux.HandleFunc("POST /api/settings/menu/tile-hide", setTile(false))
 	mux.HandleFunc("POST /api/settings/menu/restore", setRestored(true))
 	mux.HandleFunc("POST /api/settings/menu/rehide", setRestored(false))
+}
+
+// menuTileRow is one line of the complete Menu tile list.
+type menuTileRow struct {
+	Key, Href, LabelKey string
+	Shown               bool
+	PoolHidden          bool   // a shop type or plugin hides it (the shop may restore it)
+	Reason              string // "" (shown), "you", "shop_type_or_plugin"
+	Protected           bool   // can never be hidden (Settings)
+}
+
+// allMenuTileRows lists EVERY tile the viewer could have on the Menu, core and
+// plugin-added, each with whether it is shown now and why not. The six
+// Administration-group tiles live inside the Administration tile, so they are
+// not rows of their own (hiding Administration hides them with it).
+func allMenuTileRows(r *http.Request, d *common.Deps) []menuTileRow {
+	base := uislot.Resolve(menuSlotEntries(d.MenuSnapshot()), nil)
+	poolHidden := map[string]bool{}
+	for _, a := range menuLayoutPool(d) {
+		if a.Slot == uislot.MenuSlot && a.Hide {
+			poolHidden[a.Key] = true
+		}
+	}
+	restored := common.RestoredMenuKeys(r.Context(), d.Settings)
+	userHidden := common.UserHiddenMenuKeys(r.Context(), d.Settings)
+	vis := &menuVisibility{d: d, r: r}
+	var rows []menuTileRow
+	for _, e := range base {
+		if e.Group == "menu.group.administration" && e.Key != "/admin" {
+			continue
+		}
+		if !vis.visible(e.VisibleIf) {
+			continue
+		}
+		row := menuTileRow{Key: e.Key, Href: e.Href, LabelKey: e.LabelKey, PoolHidden: poolHidden[e.Key], Protected: menuTileProtected(e.Key)}
+		switch {
+		case userHidden[e.Key] && !row.Protected:
+			row.Reason = "you"
+		case poolHidden[e.Key] && !restored[e.Key]:
+			row.Reason = "shop_type_or_plugin"
+		}
+		row.Shown = row.Reason == ""
+		rows = append(rows, row)
+	}
+	return rows
 }

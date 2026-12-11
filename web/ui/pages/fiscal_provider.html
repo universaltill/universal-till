@@ -62,12 +62,13 @@
 
   <div class="card">
     <h3>{{ T "settings.fiscal_provider.fiskaly.name" }}</h3>
-    <p class="muted">{{ T "settings.fiscal_provider.not_available" }}</p>
+    <p class="muted">{{ T "settings.fiscal_provider.not_available" }} {{ T "settings.fiscal_provider.fiskaly.reason" }}</p>
   </div>
   <div class="card">
     <h3>{{ T "settings.fiscal_provider.fiskaltrust.name" }} {{ if eq .current .cloudProvider }}<span class="chip tone-ok">{{ T "settings.fiscal_provider.current" }}</span>{{ end }}</h3>
     {{ if not .cloudOK }}
-    <p class="muted">{{ T "settings.fiscal_provider.not_available" }}</p>
+    <p class="muted" data-testid="fiscal-cloud-unavailable">{{ T "settings.fiscal_provider.not_available" }} {{ T "settings.fiscal_provider.cloud.reason" }}</p>
+    <p><a class="btn secondary" href="/plugins">{{ T "settings.fiscal_provider.cloud.plugins_link" }}</a></p>
     {{ else }}
     {{ if and .canChange (ne .current .cloudProvider) }}
     <form method="post" action="/api/settings/fiscal-provider">

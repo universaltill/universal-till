@@ -59,6 +59,9 @@ func newCNEnv(t *testing.T, answer func() string) *cnEnv {
 	}
 	if answer != nil {
 		seedStatusSigner(t, dp, "com.test.signer", true, answer)
+	} else {
+		// The page needs an installed, enabled signing plugin; this one does not answer the status ask.
+		seedFiscalSignPluginRows(t, dp, "com.test.signer", true)
 	}
 	if err := dp.Settings.SetMany(context.Background(), map[string]string{fiscal.SigningProviderKey("DE"): fiscal.ProviderFiskaltrust}); err != nil {
 		t.Fatal(err)
@@ -709,5 +712,36 @@ func TestConnect_AccountIDFieldSaysWhereToFindIt(t *testing.T) {
 	}
 	if b := rec.Body.String(); !strings.Contains(b, `aria-describedby="connect-account-id-help connect-error"`) || !strings.Contains(b, `aria-invalid="true"`) {
 		t.Fatal("a refused id must keep the hint and add the error to aria-describedby")
+	}
+}
+
+// With the page on by default, a DE shop with no working signer must be told why
+// the cloud and managed providers are unavailable and what to do next.
+func TestFiscalProviderPage_UnavailableCardsSayWhy(t *testing.T) {
+	e := newCNEnv(t, nil) // no signer plugin answering
+	body := e.do(t, "GET", "/ui/settings/fiscal-provider", nil).Body.String()
+	for _, want := range []string{
+		`data-testid="fiscal-cloud-unavailable"`,
+		httpx.T("en", "settings.fiscal_provider.cloud.reason"),
+		httpx.T("en", "settings.fiscal_provider.fiskaly.reason"),
+		`href="/plugins"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("empty state missing %q", want)
+		}
+	}
+}
+
+// The page and its POSTs answer 404 on the same terms as the tile: no signing plugin, no page.
+func TestFiscalProviderPage_404WithoutASigningPlugin(t *testing.T) {
+	e := newCNEnv(t, nil)
+	if _, err := e.dp.Db.Exec(`UPDATE plugins SET is_active = 0`); err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.do(t, "GET", "/ui/settings/fiscal-provider", nil); rec.Code != 404 {
+		t.Errorf("GET without an enabled signer = %d, want 404", rec.Code)
+	}
+	if rec := e.do(t, "POST", "/api/settings/fiscal-provider", url.Values{"provider": {fiscal.ProviderNone}, "owner_pin": {cnOwnerPIN}}); rec.Code != 404 {
+		t.Errorf("POST without an enabled signer = %d, want 404", rec.Code)
 	}
 }

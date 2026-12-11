@@ -150,8 +150,11 @@ var contentCases = []struct {
 			"settings-order-no": ess, "settings-order-type-prompt": ess, "settings-printer": ess,
 			"settings-invoice": adv, "settings-about": adv, "settings-notices": adv,
 		}),
-		hidden: []string{"/bluetooth-devices", "/customers", "/kitchen-stations", "/tables", "/vouchers"},
-		seeds:  []Seed{{Key: "sale.browsing_mode", Value: "strip_overflow"}},
+		// Owner 2026-12-11: a cafe runs orders through kitchen/bar stations, so Kitchen
+		// stations is promoted (essential), not tucked under More.
+		hidden:  []string{"/bluetooth-devices", "/customers", "/tables", "/vouchers"},
+		menuEss: []string{"/kitchen-stations"},
+		seeds:   []Seed{{Key: "sale.browsing_mode", Value: "strip_overflow"}},
 	},
 	{
 		// extends cafe: same settings, Tables and Kitchen stations promoted.

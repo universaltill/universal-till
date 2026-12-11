@@ -3015,5 +3015,18 @@
   "settings.fiscal_unsigned.cleared": {"description": "Status line after the destination was cleared.", "review": "standard"},
   "settings.fiscal_unsigned.afterwards": {"description": "Note under the list: sales a later check confirmed signed. Placeholders: count.", "review": "standard"},
   "settings.fiscal_unsigned.outage_since": {"description": "Prefix before the start time of the outage a sale belongs to.", "review": "standard"},
-  "settings.fiscal_unsigned.clear_destination": {"description": "Button removing the saved destination.", "review": "standard"}
+  "settings.fiscal_unsigned.clear_destination": {"description": "Button removing the saved destination.", "review": "standard"},
+  "menu.customise": {"description": "Link under the Menu grid that opens the page where a manager shows or hides Menu tiles.", "review": "standard", "max_length": 40},
+  "menulayout.tiles.title": {"description": "Heading of the complete list of Menu tiles on the Menu tiles settings page.", "review": "standard"},
+  "menulayout.tiles.intro": {"description": "Explains that every Menu tile is listed and can be hidden or shown again, and that a hidden tile's page still works.", "review": "standard"},
+  "menulayout.tiles.shown": {"description": "State label: the tile is on the Menu.", "review": "standard"},
+  "menulayout.tiles.hidden_you": {"description": "State label: the shop hid this tile itself.", "review": "standard"},
+  "menulayout.tiles.hidden_type": {"description": "State label: the shop type or a plugin hides this tile.", "review": "standard"},
+  "menulayout.tiles.hide": {"description": "Button that hides a Menu tile. One word.", "review": "standard"},
+  "menulayout.tiles.show": {"description": "Button that shows a hidden Menu tile again. One word.", "review": "standard"},
+  "menulayout.tiles.always": {"description": "Shown instead of a button for the Settings tile, which can never be hidden.", "review": "standard"},
+  "menulayout.hidden.title": {"description": "Heading above the list of Menu tiles that a shop type or layout plugin has hidden, changed or restored.", "review": "standard"},
+  "settings.fiscal_provider.fiskaly.reason": {"description": "Reason shown on the managed signing provider card that cannot be chosen yet.", "review": "standard"},
+  "settings.fiscal_provider.cloud.reason": {"description": "Reason and next step on the cloud signing provider card when the installed signing add-on does not answer.", "review": "standard"},
+  "settings.fiscal_provider.cloud.plugins_link": {"description": "Link button from the unavailable cloud signing card to the Plugins page, where the installed add-on can be checked. Short.", "review": "standard"}
 }
