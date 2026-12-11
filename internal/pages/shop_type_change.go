@@ -236,6 +236,66 @@ type shopTypePlan struct {
 	current  map[string]string
 	preview  shoptemplate.Preview
 	noChange bool // same type and nothing left to apply
+	// menuReset: the Menu tiles the shop itself hid or brought back, only in a
+	// reset (reapply): the reset puts them back to the shop type's defaults.
+	menuReset []menuResetRow
+}
+
+// menuResetRow is one Menu tile change a reset offers. ID is the form value
+// of its tick box: "menu.hide:<tile key>" removes the shop's own hide,
+// "menu.restore:<tile key>" removes the shop's restore of a tile the shop type
+// or a plugin hides (so it is hidden again).
+type menuResetRow struct {
+	ID, TileKey, LabelKey string
+	Restore               bool
+}
+
+const (
+	menuResetHidePrefix    = "menu.hide:"
+	menuResetRestorePrefix = "menu.restore:"
+)
+
+// menuResetKeys are the shop-wide settings a reset may write besides the
+// seeds; undo may write them back (the stored record is data, so only these).
+func isMenuResetKey(k string) bool {
+	return k == common.MenuUserHiddenKeysSetting || k == common.MenuRestoredKeysSetting
+}
+
+// planMenuReset lists what a reset would undo in the Menu. Pure reads.
+func planMenuReset(ctx context.Context, d *common.Deps) []menuResetRow {
+	labels := map[string]string{}
+	for _, e := range uislot.Resolve(menuSlotEntries(d.MenuSnapshot()), nil) {
+		labels[e.Key] = e.LabelKey
+	}
+	poolHidden := map[string]bool{}
+	for _, a := range menuLayoutPool(d) {
+		if a.Slot == uislot.MenuSlot && a.Hide {
+			poolHidden[a.Key] = true
+		}
+	}
+	var rows []menuResetRow
+	add := func(set map[string]bool, prefix string, restore bool, keep func(string) bool) {
+		keys := make([]string, 0, len(set))
+		for k := range set {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			lk, known := labels[k]
+			if !known {
+				if e, ok := uislot.CoreMenuEntry(k); ok {
+					lk, known = e.LabelKey, true
+				}
+			}
+			if !known || !keep(k) {
+				continue // a stale key: no tile to show, nothing to reset
+			}
+			rows = append(rows, menuResetRow{ID: prefix + k, TileKey: k, LabelKey: lk, Restore: restore})
+		}
+	}
+	add(common.UserHiddenMenuKeys(ctx, d.Settings), menuResetHidePrefix, false, func(k string) bool { return !menuTileProtected(k) && !poolHidden[k] })
+	add(common.RestoredMenuKeys(ctx, d.Settings), menuResetRestorePrefix, true, func(k string) bool { return poolHidden[k] })
+	return rows
 }
 
 // reapply lists every value that differs from the template, the shop's own
@@ -278,10 +338,13 @@ func planShopTypeChange(ctx context.Context, d *common.Deps, to string, reapply 
 	if reapply && p.newT != nil {
 		p.preview = p.preview.WithOwnerValues(p.newT, p.current)
 	}
+	if reapply && p.newT != nil && p.oldType == to {
+		p.menuReset = planMenuReset(ctx, d)
+	}
 	// Same type and the template already applied: nothing to do unless the
 	// template suggests a value this shop does not have (a shop set up before
 	// the barber/salon settings existed, or one that wants its values back).
-	p.noChange = p.oldType == to && (p.newT == nil || (p.state.Mode == common.TemplateActive && len(p.preview.Values) == 0))
+	p.noChange = p.oldType == to && (p.newT == nil || (p.state.Mode == common.TemplateActive && len(p.preview.Values) == 0 && len(p.menuReset) == 0))
 	return p, nil
 }
 
@@ -395,7 +458,7 @@ func previewRows(locale string, items []shoptemplate.PreviewItem) []previewRow {
 // shopTypePreviewData is the preview partial's input.
 // mode is "" (a type change), "review" (own type, only never-set values) or
 // "reapply" (own type, also values the shop changed).
-func shopTypePreviewData(locale, from, to string, p shoptemplate.Preview, mode string) map[string]any {
+func shopTypePreviewData(locale, from, to string, p shoptemplate.Preview, mode string, menu []menuResetRow) map[string]any {
 	nowKey := "settings.template.preview.now_suggested"
 	if mode == "reapply" {
 		nowKey = "settings.template.preview.now_default" // reset page: Now vs Default
@@ -409,6 +472,18 @@ func shopTypePreviewData(locale, from, to string, p shoptemplate.Preview, mode s
 		vals = append(vals, previewValueRow{
 			Key: v.Key, Label: seedKeyLabel(locale, v.Key), Now: now, Suggested: v.Suggested,
 			NowSuggested: strings.NewReplacer("{now}", now, "{suggested}", v.Suggested).Replace(httpx.T(locale, nowKey)),
+		})
+	}
+	for _, m := range menu {
+		tile := httpx.T(locale, m.LabelKey)
+		label, now, def := "settings.template.preview.menu_hidden_label", "settings.template.preview.state_hidden", "settings.template.preview.state_shown"
+		if m.Restore {
+			label, now, def = "settings.template.preview.menu_restored_label", "settings.template.preview.state_shown", "settings.template.preview.state_hidden_by_type"
+		}
+		n, df := httpx.T(locale, now), httpx.T(locale, def)
+		vals = append(vals, previewValueRow{
+			Key: m.ID, Label: strings.ReplaceAll(httpx.T(locale, label), "{tile}", tile), Now: n, Suggested: df,
+			NowSuggested: strings.NewReplacer("{now}", n, "{suggested}", df).Replace(httpx.T(locale, nowKey)),
 		})
 	}
 	kept := make([]string, 0, len(p.Kept))
@@ -434,7 +509,7 @@ func shopTypePreviewData(locale, from, to string, p shoptemplate.Preview, mode s
 		"Values": vals, "Kept": kept, "KeptHead": firstN(kept, 3), "KeptRest": restAfter(kept, 3),
 		"KeptMore":  strings.ReplaceAll(httpx.T(locale, "settings.template.preview.kept_count"), "{count}", strconv.Itoa(len(restAfter(kept, 3)))),
 		"LabelOnly": p.LabelOnly() && mode != "reapply",
-		"Review":    mode != "", "Reapply": mode == "reapply", "NothingToReset": mode == "reapply" && len(p.Values) == 0,
+		"Review":    mode != "", "Reapply": mode == "reapply", "NothingToReset": mode == "reapply" && len(vals) == 0,
 	}
 }
 
@@ -524,7 +599,7 @@ func registerShopTypeChange(mux *http.ServeMux, d *common.Deps, posRepo *data.PO
 			httpx.RenderPartial("ui/partials/shop_type_preview.html", map[string]any{"To": to, "Error": true})(w, r)
 			return
 		}
-		httpx.RenderPartial("ui/partials/shop_type_preview.html", shopTypePreviewData(locale, plan.oldType, to, plan.preview, previewMode(plan, to, reapply)))(w, r)
+		httpx.RenderPartial("ui/partials/shop_type_preview.html", shopTypePreviewData(locale, plan.oldType, to, plan.preview, previewMode(plan, to, reapply), plan.menuReset))(w, r)
 	})
 
 	// Confirm. Accepts `to` (the preview's form) or the older `shop_type`
@@ -589,7 +664,42 @@ func registerShopTypeChange(mux *http.ServeMux, d *common.Deps, posRepo *data.PO
 			}
 		}
 
-		if plan.oldType == v && plan.state.Mode == common.TemplateActive && len(applied) == 0 {
+		// Menu rows of a reset: only the tiles the plan itself offers.
+		menuApplied, menuPrev := map[string]string{}, map[string]string{}
+		if len(plan.menuReset) > 0 {
+			tickedSet := map[string]bool{}
+			for _, k := range ticked {
+				tickedSet[k] = true
+			}
+			hidden := common.UserHiddenMenuKeys(r.Context(), d.Settings)
+			restored := common.RestoredMenuKeys(r.Context(), d.Settings)
+			oldH, _, _ := d.Settings.Get(r.Context(), common.MenuUserHiddenKeysSetting)
+			oldR, _, _ := d.Settings.Get(r.Context(), common.MenuRestoredKeysSetting)
+			changedH, changedR := false, false
+			for _, m := range plan.menuReset {
+				if !tickedSet[m.ID] {
+					continue
+				}
+				if m.Restore {
+					delete(restored, m.TileKey)
+					changedR = true
+				} else {
+					delete(hidden, m.TileKey)
+					changedH = true
+				}
+			}
+			if changedH {
+				if raw, err := common.EncodeUserHiddenMenuKeys(hidden); err == nil {
+					menuApplied[common.MenuUserHiddenKeysSetting], menuPrev[common.MenuUserHiddenKeysSetting] = raw, oldH
+				}
+			}
+			if changedR {
+				if raw, err := common.EncodeRestoredMenuKeys(restored); err == nil {
+					menuApplied[common.MenuRestoredKeysSetting], menuPrev[common.MenuRestoredKeysSetting] = raw, oldR
+				}
+			}
+		}
+		if plan.oldType == v && plan.state.Mode == common.TemplateActive && len(applied) == 0 && len(menuApplied) == 0 {
 			// A review or re-apply of the shop's own type with nothing ticked:
 			// nothing to write, and no 7 day undo record for a change that
 			// changed nothing.
@@ -617,7 +727,15 @@ func registerShopTypeChange(mux *http.ServeMux, d *common.Deps, posRepo *data.PO
 			ledgerRaw = string(b)
 		}
 		writes[shoptemplate.LedgerKey] = ledgerRaw
-		undoRec := shoptemplate.NewUndo(v, plan.oldType, plan.oldRaw, applied, prev, time.Now())
+		undoApplied, undoPrev := map[string]string{}, map[string]string{}
+		for k, val := range applied {
+			undoApplied[k], undoPrev[k] = val, prev[k]
+		}
+		for k, val := range menuApplied {
+			writes[k] = val
+			undoApplied[k], undoPrev[k] = val, menuPrev[k]
+		}
+		undoRec := shoptemplate.NewUndo(v, plan.oldType, plan.oldRaw, undoApplied, undoPrev, time.Now())
 		undoRec.Reset = reapply && plan.oldType == v
 		writes[shoptemplate.UndoKey] = undoRec.Encode()
 
@@ -628,6 +746,9 @@ func registerShopTypeChange(mux *http.ServeMux, d *common.Deps, posRepo *data.PO
 			return
 		}
 		d.ReloadTemplate(r.Context())
+		if len(menuApplied) > 0 {
+			d.ReloadMenuAmendments(r.Context())
+		}
 		republishSeededState(r.Context(), d) // ticked stock/strip values reach live state (ut-docs#7908)
 		if val, ok := applied[data.OrderTypePromptModeKey]; ok {
 			httpx.InitOrderTypePromptMode(val)
@@ -669,8 +790,8 @@ func registerShopTypeChange(mux *http.ServeMux, d *common.Deps, posRepo *data.PO
 		}
 		left := 0
 		for k, applied := range u.Applied {
-			if !shoptemplate.IsSeedable(k) {
-				continue // the stored undo record is data: only a seedable key is ever written back
+			if !shoptemplate.IsSeedable(k) && !isMenuResetKey(k) {
+				continue // the stored undo record is data: only a seedable key or a Menu reset key is ever written back
 			}
 			now, _, _ := d.Settings.Get(r.Context(), k)
 			if now == applied {
@@ -685,6 +806,7 @@ func registerShopTypeChange(mux *http.ServeMux, d *common.Deps, posRepo *data.PO
 			return
 		}
 		d.ReloadTemplate(r.Context())
+		d.ReloadMenuAmendments(r.Context())
 		republishSeededState(r.Context(), d) // restored stock/strip values reach live state (ut-docs#7908)
 		// A key restored to its pre-change "unset" value falls back to the
 		// default in live state (republishSeededState skips an empty row).
