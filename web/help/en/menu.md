@@ -13,6 +13,8 @@ keywords: [menu, navigation, tiles, administration]
 
 Tap **☰ Menu** on the sale screen to open a page of big touch tiles — one for each part of the till. Tap a tile to go there; tap **← Back to sale** at the top of the page — or **Till** in the nav rail, available on any page — to get back to selling. Deposit refund opens in place as a small form instead of navigating away. Once the refund is paid out, the form closes and the page shows a green **Deposit refund recorded: <amount>** notice for a few seconds — tap **✕** to dismiss it sooner. If the manager PIN or amount is wrong, the form stays open and explains why instead.
 
+The first tile of the Menu is the cloud tile: a calm green tile that either invites you to start the cloud or shows your plan (see [Start your cloud](/help/start-your-cloud)). It is shown only to people who may open Settings.
+
 ## Going back
 
 Every page except the sale screen has a **← Back** button: at the top of the side rail under the logo, or first in the top bar on a phone. It takes you back to the page you came from — Menu → Items → Inventory, then Back, Back returns to Items and then the Menu, whichever way you got there (a Menu tile, the rail, a link on another page). When there is no page to go back to — the till was just started on that page, or you opened it from a bookmark — Back goes one level up instead: an Items section (Catalog, Inventory, …) to **Items**, an Administration page to **Administration**, any other page to the **Menu**, and the Menu to the sale screen. The same button works on the till, a tablet, a phone and in the iPhone app, which has no Back button of its own.
