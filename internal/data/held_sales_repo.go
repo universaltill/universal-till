@@ -2,7 +2,9 @@ package data
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -340,29 +342,70 @@ ON CONFLICT(id) DO UPDATE SET deleted_at = excluded.deleted_at, till = excluded.
 // since (then the tombstone carries THEIR till), or when a primary_synced
 // mirror outlived the resume (Amendment A F2 still drops that one).
 func (r *HeldSalesRepo) ClaimAndTombstone(ctx context.Context, id, till string) (h HeldSale, claimed, known bool, err error) {
-	done := heldSalesObs.trace("claim_and_tombstone")
+	h, claimed, known, _, err = r.claimAndTombstone(ctx, "claim_and_tombstone", id, till, "", "")
+	return h, claimed, known, err
+}
+
+// HeldPayloadSHA256 is the lowercase hex SHA-256 of a held order's payload:
+// the one hash both the cancel approval binding (ut-docs#7096) and the
+// conditional claim (ut-docs#8099) use, so they cannot drift apart.
+func HeldPayloadSHA256(payload string) string {
+	sum := sha256.Sum256([]byte(payload))
+	return hex.EncodeToString(sum[:])
+}
+
+// ClaimAndTombstoneIfUnchanged is ClaimAndTombstone guarded on the row still
+// being the one the caller approved (ut-docs#8099). Both "" => exactly
+// ClaimAndTombstone. expectedPayloadSHA256 "" => updated_at only;
+// expectedUpdatedAt "" with a hash => payload hash only (a row whose
+// updated_at is blank keeps its guard instead of silently losing it).
+// changed=true: the row exists but differs -- nothing deleted, no tombstone.
+func (r *HeldSalesRepo) ClaimAndTombstoneIfUnchanged(ctx context.Context, id, till, expectedUpdatedAt, expectedPayloadSHA256 string) (h HeldSale, claimed, known, changed bool, err error) {
+	name := "claim_and_tombstone_if_unchanged"
+	if expectedUpdatedAt == "" && expectedPayloadSHA256 == "" {
+		name = "claim_and_tombstone"
+	}
+	return r.claimAndTombstone(ctx, name, id, till, expectedUpdatedAt, expectedPayloadSHA256)
+}
+
+func (r *HeldSalesRepo) claimAndTombstone(ctx context.Context, op, id, till, expUpd, expHash string) (h HeldSale, claimed, known, changed bool, err error) {
+	done := heldSalesObs.trace(op)
 	defer func() { done(err) }()
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
-		return HeldSale{}, false, false, heldSalesObs.wrapf("claim_and_tombstone", "begin", err)
+		return HeldSale{}, false, false, false, heldSalesObs.wrapf(op, "begin", err)
 	}
 	defer tx.Rollback()
 	var synced int
 	err = tx.QueryRowContext(ctx, `
-DELETE FROM held_sales WHERE id = ?
+DELETE FROM held_sales WHERE id = ? AND (? = '' OR updated_at = ?)
 RETURNING id, label, total_minor, line_count, payload, COALESCE(table_id, ''), created_at, updated_at, primary_synced
-`, id).Scan(&h.ID, &h.Label, &h.TotalMinor, &h.LineCount, &h.Payload, &h.TableID, &h.CreatedAt, &h.UpdatedAt, &synced)
+`, id, expUpd, expUpd).Scan(&h.ID, &h.Label, &h.TotalMinor, &h.LineCount, &h.Payload, &h.TableID, &h.CreatedAt, &h.UpdatedAt, &synced)
 	switch {
 	case err == nil:
+		if expHash != "" && HeldPayloadSHA256(h.Payload) != expHash {
+			// Same-second re-park: deferred Rollback restores the row.
+			return HeldSale{}, false, false, true, nil
+		}
 		h.PrimarySynced = synced != 0
 		claimed, known = true, true
 		if err = tombstoneHeldSaleTx(ctx, tx, id, till); err != nil {
-			return HeldSale{}, false, false, heldSalesObs.wrapf("claim_and_tombstone", "tombstone held sale %s", err, id)
+			return HeldSale{}, false, false, false, heldSalesObs.wrapf(op, "tombstone held sale %s", err, id)
 		}
 	case err == sql.ErrNoRows:
 		h = HeldSale{}
+		if expUpd != "" {
+			var one int
+			switch err = tx.QueryRowContext(ctx, `SELECT 1 FROM held_sales WHERE id = ?`, id).Scan(&one); {
+			case err == nil:
+				return HeldSale{}, false, false, true, nil
+			case err == sql.ErrNoRows:
+			default:
+				return HeldSale{}, false, false, false, heldSalesObs.wrapf(op, "read held sale %s", err, id)
+			}
+		}
 		if _, err = tx.ExecContext(ctx, `DELETE FROM held_sales_tombstones WHERE deleted_at < datetime('now', ?)`, heldSaleTombstoneTTL); err != nil {
-			return HeldSale{}, false, false, heldSalesObs.wrapf("claim_and_tombstone", "prune tombstones", err)
+			return HeldSale{}, false, false, false, heldSalesObs.wrapf(op, "prune tombstones", err)
 		}
 		var resolvedBy string
 		switch err = tx.QueryRowContext(ctx, `SELECT till FROM held_sales_tombstones WHERE id = ?`, id).Scan(&resolvedBy); {
@@ -371,15 +414,15 @@ RETURNING id, label, total_minor, line_count, payload, COALESCE(table_id, ''), c
 		case err == sql.ErrNoRows:
 			err = nil
 		default:
-			return HeldSale{}, false, false, heldSalesObs.wrapf("claim_and_tombstone", "read tombstone %s", err, id)
+			return HeldSale{}, false, false, false, heldSalesObs.wrapf(op, "read tombstone %s", err, id)
 		}
 	default:
-		return HeldSale{}, false, false, heldSalesObs.wrapf("claim_and_tombstone", "claim held sale %s", err, id)
+		return HeldSale{}, false, false, false, heldSalesObs.wrapf(op, "claim held sale %s", err, id)
 	}
 	if err = tx.Commit(); err != nil {
-		return HeldSale{}, false, false, heldSalesObs.wrapf("claim_and_tombstone", "commit", err)
+		return HeldSale{}, false, false, false, heldSalesObs.wrapf(op, "commit", err)
 	}
-	return h, claimed, known, nil
+	return h, claimed, known, false, nil
 }
 
 // HasTombstone reports whether id has a tombstone younger than

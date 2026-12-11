@@ -2,6 +2,8 @@ package data_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"sync"
 	"testing"
@@ -241,5 +243,132 @@ func TestHeldSalesRepo_HasTombstone(t *testing.T) {
 func TestHeldSaleTombstoneWindowMatchesTTL(t *testing.T) {
 	if got, want := data.HeldSaleTombstoneTTLForTest(), fmt.Sprintf("-%d hours", int(data.HeldSaleTombstoneWindow.Hours())); got != want {
 		t.Fatalf("tombstone TTL %q, window %q", got, want)
+	}
+}
+
+// ut-docs#8099: the conditional claim an elevated cancel uses -- only take
+// the row if it is still the one the approval was bound to.
+func claimIfUnchangedSeed(t *testing.T, repo *data.HeldSalesRepo) data.HeldSale {
+	t.Helper()
+	if err := repo.Upsert(context.Background(), tombstoneTestHeldSale); err != nil {
+		t.Fatal(err)
+	}
+	h, ok, err := repo.Get(context.Background(), "h1")
+	if err != nil || !ok {
+		t.Fatalf("seed get: ok=%v err=%v", ok, err)
+	}
+	return h
+}
+
+func TestClaimIfUnchanged_MatchClaimsAndTombstones(t *testing.T) {
+	repo, _ := newHeldSalesTombstoneRepo(t)
+	ctx := context.Background()
+	h := claimIfUnchangedSeed(t, repo)
+	got, claimed, known, changed, err := repo.ClaimAndTombstoneIfUnchanged(ctx, "h1", "till-a", h.UpdatedAt, data.HeldPayloadSHA256(h.Payload))
+	if err != nil || !claimed || !known || changed {
+		t.Fatalf("claimed=%v known=%v changed=%v err=%v", claimed, known, changed, err)
+	}
+	if got.ID != "h1" || got.Payload != h.Payload {
+		t.Fatalf("row not handed back: %+v", got)
+	}
+	if _, ok, _ := repo.Get(ctx, "h1"); ok {
+		t.Fatal("claimed row must be gone")
+	}
+	if _, claimed, known, err := repo.ClaimAndTombstone(ctx, "h1", "till-b"); err != nil || claimed || !known {
+		t.Fatalf("tombstone by till-a expected: claimed=%v known=%v err=%v", claimed, known, err)
+	}
+}
+
+func TestClaimIfUnchanged_UpdatedAtDiffers_KeepsRow(t *testing.T) {
+	repo, dbh := newHeldSalesTombstoneRepo(t)
+	ctx := context.Background()
+	h := claimIfUnchangedSeed(t, repo)
+	_, claimed, known, changed, err := repo.ClaimAndTombstoneIfUnchanged(ctx, "h1", "till-a", "2000-01-01 00:00:00", "")
+	if err != nil || claimed || known || !changed {
+		t.Fatalf("claimed=%v known=%v changed=%v err=%v", claimed, known, changed, err)
+	}
+	after, ok, _ := repo.Get(ctx, "h1")
+	if !ok || after != h {
+		t.Fatalf("row must be kept identical: ok=%v %+v vs %+v", ok, after, h)
+	}
+	var n int
+	if err := dbh.DB.QueryRow(`SELECT COUNT(*) FROM held_sales_tombstones WHERE id = 'h1'`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("no tombstone expected: n=%d err=%v", n, err)
+	}
+}
+
+func TestClaimIfUnchanged_SameSecondPayloadDiffers_KeepsRow(t *testing.T) {
+	repo, dbh := newHeldSalesTombstoneRepo(t)
+	ctx := context.Background()
+	h := claimIfUnchangedSeed(t, repo)
+	stale := data.HeldPayloadSHA256(`{"lines":["other"]}`)
+	_, claimed, _, changed, err := repo.ClaimAndTombstoneIfUnchanged(ctx, "h1", "till-a", h.UpdatedAt, stale)
+	if err != nil || claimed || !changed {
+		t.Fatalf("claimed=%v changed=%v err=%v", claimed, changed, err)
+	}
+	if after, ok, _ := repo.Get(ctx, "h1"); !ok || after != h {
+		t.Fatalf("row must survive the rolled-back delete: ok=%v %+v", ok, after)
+	}
+	var n int
+	if err := dbh.DB.QueryRow(`SELECT COUNT(*) FROM held_sales_tombstones WHERE id = 'h1'`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("no tombstone expected: n=%d err=%v", n, err)
+	}
+}
+
+func TestClaimIfUnchanged_AbsentRowAnswersAsToday(t *testing.T) {
+	repo, _ := newHeldSalesTombstoneRepo(t)
+	ctx := context.Background()
+	exp := "2000-01-01 00:00:00"
+	if _, claimed, known, changed, err := repo.ClaimAndTombstoneIfUnchanged(ctx, "nope", "till-a", exp, ""); err != nil || claimed || known || changed {
+		t.Fatalf("absent, no tombstone: claimed=%v known=%v changed=%v err=%v", claimed, known, changed, err)
+	}
+	if err := repo.DeleteAndTombstone(ctx, "gone", "till-b"); err != nil {
+		t.Fatal(err)
+	}
+	if _, claimed, known, changed, err := repo.ClaimAndTombstoneIfUnchanged(ctx, "gone", "till-a", exp, ""); err != nil || claimed || !known || changed {
+		t.Fatalf("other till's tombstone: claimed=%v known=%v changed=%v err=%v", claimed, known, changed, err)
+	}
+	if _, claimed, known, changed, err := repo.ClaimAndTombstoneIfUnchanged(ctx, "gone", "till-b", exp, ""); err != nil || claimed || known || changed {
+		t.Fatalf("own tombstone: claimed=%v known=%v changed=%v err=%v", claimed, known, changed, err)
+	}
+}
+
+func TestClaimIfUnchanged_BlankExpectationIsUnconditional(t *testing.T) {
+	repo, _ := newHeldSalesTombstoneRepo(t)
+	ctx := context.Background()
+	claimIfUnchangedSeed(t, repo)
+	if _, claimed, known, changed, err := repo.ClaimAndTombstoneIfUnchanged(ctx, "h1", "till-a", "", ""); err != nil || !claimed || !known || changed {
+		t.Fatalf("claimed=%v known=%v changed=%v err=%v", claimed, known, changed, err)
+	}
+}
+
+func TestHeldPayloadSHA256_MatchesApprovalExtras(t *testing.T) {
+	sum := sha256.Sum256([]byte("abc"))
+	if got, want := data.HeldPayloadSHA256("abc"), hex.EncodeToString(sum[:]); got != want {
+		t.Fatalf("got %s want %s", got, want)
+	}
+}
+
+// Review L1 of #8099: a hash with no updated_at (a row whose updated_at is
+// blank) must still guard the claim, never silently turn unconditional.
+func TestClaimIfUnchanged_HashOnlyStillGuards(t *testing.T) {
+	repo, dbh := newHeldSalesTombstoneRepo(t)
+	ctx := context.Background()
+	h := claimIfUnchangedSeed(t, repo)
+	stale := data.HeldPayloadSHA256(`{"lines":["other"]}`)
+	_, claimed, _, changed, err := repo.ClaimAndTombstoneIfUnchanged(ctx, "h1", "till-a", "", stale)
+	if err != nil || claimed || !changed {
+		t.Fatalf("stale hash: claimed=%v changed=%v err=%v", claimed, changed, err)
+	}
+	if after, ok, _ := repo.Get(ctx, "h1"); !ok || after != h {
+		t.Fatalf("row must survive: ok=%v %+v", ok, after)
+	}
+	var n int
+	if err := dbh.DB.QueryRow(`SELECT COUNT(*) FROM held_sales_tombstones WHERE id = 'h1'`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("no tombstone expected: n=%d err=%v", n, err)
+	}
+	_, claimed, _, changed, err = repo.ClaimAndTombstoneIfUnchanged(ctx, "h1", "till-a", "", data.HeldPayloadSHA256(h.Payload))
+	if err != nil || !claimed || changed {
+		t.Fatalf("matching hash: claimed=%v changed=%v err=%v", claimed, changed, err)
 	}
 }

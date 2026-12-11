@@ -156,7 +156,7 @@ func exempt(path string) bool {
 		// TestSyncPullPathsAreExempt pins all three entries.
 		"/api/sync/held-sales", "/api/sync/held-sales/upsert", "/api/sync/held-sales/delete",
 		// ADR-0093 Amendment B (ut-docs#2712): the atomic claim a replica's
-		// resume makes BEFORE restoring an order (claimHeldSaleOnPrimary).
+		// resume makes BEFORE restoring an order (claimHeldSaleOnPrimaryIf).
 		// syncTill-authed in the handler like the trio above. Omitting it
 		// 401s every claim, the resume silently falls back to local-only,
 		// and the double-tender it closes is back -- the same
