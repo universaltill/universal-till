@@ -38,6 +38,15 @@ func invalidateCachedSetting(db *sql.DB, key string) {
 }
 
 func (r *SettingsRepo) Get(ctx context.Context, key string) (string, bool, error) {
+	// The stored row only: a template-defaultable key's effective value is
+	// materialised into its row (ADR-0254 decision 4), so every reader sees it
+	// here; a caller that needs the layers (override, baseline, type default)
+	// for a key with no row asks EffectiveValue.
+	return r.getRaw(ctx, key)
+}
+
+// getRaw is the stored row only.
+func (r *SettingsRepo) getRaw(ctx context.Context, key string) (string, bool, error) {
 	var err error
 	done := settingsObs.trace("get")
 	defer func() { done(err) }()

@@ -151,12 +151,17 @@ func migrateShopOverrides(ctx context.Context, st *settings.Store) {
 }
 
 // setupSettingHistory installs the user resolver for the history recorder and
-// runs the retention job at boot and then daily (ADR-0254 decision 14). The
-// job is bounded by construction (90 days / 5,000 rows); a failure is logged.
+// runs the retention job at boot and then daily (ADR-0254 decision 14, narrowed to 7 days by the owner on 2026-12-12). The
+// job is bounded by construction (the last 7 days, ChangeLogRetention, plus a row ceiling); a failure is logged.
 func setupSettingHistory(ctx context.Context, st *settings.Store) {
 	installSettingHistoryActor()
 	if st == nil {
 		return
+	}
+	// The cache of the shop-type defaults starts from the code seed, so a fresh
+	// till with no cloud has every default (never over a row already there).
+	if err := st.SeedShopTypeDefaults(ctx); err != nil {
+		logging.L().Warnf("shop type defaults: seed: %v", err)
 	}
 	prune := func() {
 		if n, err := st.PruneChangeLog(ctx, time.Now()); err != nil {

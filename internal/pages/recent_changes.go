@@ -27,7 +27,7 @@ import (
 // "undo" rows) and never overwrites a value edited since the change.
 
 const (
-	recentChangesDays  = 7
+	recentChangesDays  = 7 // must equal data.ChangeLogRetention (TestRecentChanges_ListsWhatTheTillKeeps)
 	recentChangesLimit = 400
 	recentChangesPath  = "/settings/recent-changes"
 )

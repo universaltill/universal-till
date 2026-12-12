@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -26,12 +27,14 @@ func historyRepo(t *testing.T) (*SettingsRepo, *sql.DB) {
 		t.Fatal(err)
 	}
 	_, thisFile, _, _ := runtime.Caller(0) // other tests change the working directory
-	sqlText, err := os.ReadFile(filepath.Join(filepath.Dir(thisFile), "..", "db", "migrations", "149_setting_change_log.sql"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(string(sqlText)); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"149_setting_change_log.sql", "155_shop_type_default_and_history_origin.sql"} {
+		sqlText, err := os.ReadFile(filepath.Join(filepath.Dir(thisFile), "..", "db", "migrations", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(string(sqlText)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return NewSettingsRepo(db), db
 }
@@ -157,46 +160,36 @@ func TestHistory_MenuTileOverridesAreRows(t *testing.T) {
 	}
 }
 
-func TestHistory_RetentionBoundedByAgeAndRows(t *testing.T) {
+func TestHistory_RetentionIsSevenDaysWithARowCeiling(t *testing.T) {
 	r, db := historyRepo(t)
 	now := time.Now().UTC()
-	ins := func(i int, at time.Time) {
+	n := 0
+	ins := func(at time.Time) {
+		n++
 		_, err := db.Exec(`INSERT INTO setting_change_log (entry_id, at, key, source, updated_at) VALUES (?,?,?,?,?)`,
-			"e"+time.Duration(i).String()+at.Format(time.RFC3339Nano), at.Format(time.RFC3339), "k", "user", at.Format(time.RFC3339))
+			fmt.Sprintf("e%d", n), at.Format(time.RFC3339), "k", "user", at.Format(time.RFC3339))
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	ins(1, now.Add(-100*24*time.Hour)) // too old: pruned
-	ins(2, now.Add(-91*24*time.Hour))  // too old: pruned
-	ins(3, now.Add(-30*24*time.Hour))  // kept
-	ins(4, now.Add(-time.Hour))        // kept
-	n, err := r.PruneChangeLog(context.Background(), now)
-	if err != nil || n != 2 {
-		t.Fatalf("prune = %d, %v; want 2 rows older than 90 days removed", n, err)
-	}
-	// Row cap: 12 rows with a cap of 5 and a 7-day floor: only rows older than 7 days beyond the cap go.
-	for i := 0; i < 10; i++ {
-		ins(100+i, now.Add(-time.Duration(10+i)*24*time.Hour))
-	}
-	for i := 0; i < 3; i++ {
-		ins(200+i, now.Add(-time.Duration(i+1)*time.Hour)) // younger than 7 days: never pruned
-	}
-	removed, err := r.pruneChangeLog(context.Background(), now, ChangeLogMaxAge, 5, ChangeLogMinKeep)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ins(now.Add(-100 * 24 * time.Hour))
+	ins(now.Add(-8 * 24 * time.Hour))
+	ins(now.Add(-7*24*time.Hour - time.Minute))
+	ins(now.Add(-6 * 24 * time.Hour))
+	ins(now.Add(-time.Hour))
+	removed, err := r.PruneChangeLog(context.Background(), now)
 	var left int
 	_ = db.QueryRow(`SELECT COUNT(*) FROM setting_change_log`).Scan(&left)
-	// 15 rows, cap 5: the 10 oldest by id are candidates, but the row from an hour ago (id 4)
-	// is younger than 7 days and stays, so 9 go and 6 remain.
-	if left != 6 || removed != 9 {
-		t.Fatalf("left=%d removed=%d, want 6 left and 9 removed (cap 5, the 7-day floor keeps one extra)", left, removed)
+	if err != nil || removed != 3 || left != 2 {
+		t.Fatalf("removed=%d left=%d err=%v, want the 3 rows older than 7 days removed", removed, left, err)
 	}
-	var young int
-	_ = db.QueryRow(`SELECT COUNT(*) FROM setting_change_log WHERE at > ?`, now.Add(-7*24*time.Hour).Format(time.RFC3339)).Scan(&young)
-	if young != 4 {
-		t.Fatalf("rows younger than 7 days = %d, want 4 untouched", young)
+	for i := 0; i < 8; i++ {
+		ins(now.Add(-time.Duration(i+2) * time.Minute))
+	}
+	removed, err = r.pruneChangeLog(context.Background(), now, ChangeLogRetention, 6)
+	_ = db.QueryRow(`SELECT COUNT(*) FROM setting_change_log`).Scan(&left)
+	if err != nil || left != 6 || removed != 4 {
+		t.Fatalf("ceiling: removed=%d left=%d err=%v, want 6 left", removed, left, err)
 	}
 }
 

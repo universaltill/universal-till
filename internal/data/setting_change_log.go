@@ -27,13 +27,33 @@ const (
 	ChangeSourceMigration     = "migration"
 )
 
-// Retention (ADR-0254 decision 14): 90 days or 5,000 rows, whichever is
-// smaller; a row younger than MinKeepAge is never pruned.
+// Where a row's new value came from (the `origin` column).
 const (
-	ChangeLogMaxAge  = 90 * 24 * time.Hour
-	ChangeLogMaxRows = 5000
-	ChangeLogMinKeep = 7 * 24 * time.Hour
-	maxLoggedValue   = 256
+	OriginDefault = "default" // a shop type default, or a reset to it
+	OriginShop    = "shop"    // the shop's own edit (and an undo of one)
+	OriginCloud   = "cloud"   // a remote change
+	OriginAdmin   = "admin"   // changed by Universal Till staff in the admin
+)
+
+// OriginForSource is the origin a row gets when its context names none.
+func OriginForSource(source string) string {
+	switch source {
+	case ChangeSourceShopTypeApply, ChangeSourceReset, ChangeSourceTemplate, ChangeSourceMigration:
+		return OriginDefault
+	case "remote":
+		return OriginCloud
+	}
+	return OriginShop
+}
+
+// Retention (owner order 2026-12-12, narrowing ADR-0254 decision 14): the till
+// keeps the last 7 days of history and nothing older; the Recent changes page
+// lists the same 7 days. ChangeLogMaxRows is only the absolute ceiling (a loop
+// or an import must not grow the table): above it the oldest rows go first.
+const (
+	ChangeLogRetention = 7 * 24 * time.Hour
+	ChangeLogMaxRows   = 20000
+	maxLoggedValue     = 256
 )
 
 // ChangeContext says who and why for the writes made with the context that
@@ -47,6 +67,7 @@ type ChangeContext struct {
 	TemplateID      string
 	TemplateVersion int
 	Scope           string // "shop" (default) or "till"
+	Origin          string // one of Origin*; "" is derived from Source
 }
 
 type changeCtxKey struct{}
@@ -89,6 +110,9 @@ func changeFrom(ctx context.Context) (ChangeContext, bool) {
 	}
 	if cc.Scope == "" {
 		cc.Scope = "shop"
+	}
+	if cc.Origin == "" {
+		cc.Origin = OriginForSource(cc.Source)
 	}
 	return cc, true
 }
@@ -173,6 +197,7 @@ type ChangeLogRow struct {
 	OldDefault, NewDefault bool
 	Redacted               bool
 	Source                 string
+	Origin                 string
 	TemplateID             string
 	TemplateVersion        int
 	ActorRole, ActorRef    string
@@ -273,11 +298,11 @@ func recordChanges(ctx context.Context, tx SyncQuerier, kv, olds map[string]stri
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO setting_change_log
  (entry_id, at, group_id, scope, kind, key, old_value, new_value, old_default, new_default, redacted,
-  source, template_id, template_version, actor_role, actor_ref, rev, sync_state, updated_at)
-VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,'local',?)`,
+  source, origin, template_id, template_version, actor_role, actor_ref, rev, sync_state, updated_at)
+VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,'local',?)`,
 			uuid.NewString(), at, group, cc.Scope, p.kind, p.key, ov, nv,
 			b2i(!p.oldSet), b2i(!p.newSet), b2i(p.redacted),
-			cc.Source, cc.TemplateID, cc.TemplateVersion, cc.ActorRole, cc.ActorRef, at); err != nil {
+			cc.Source, cc.Origin, cc.TemplateID, cc.TemplateVersion, cc.ActorRole, cc.ActorRef, at); err != nil {
 			return err
 		}
 	}
@@ -291,26 +316,22 @@ func b2i(b bool) int {
 	return 0
 }
 
-// PruneChangeLog applies the retention bound: rows older than 90 days go, then
-// the oldest rows beyond 5,000; a row younger than 7 days is never pruned.
-// Returns the number of rows removed.
+// PruneChangeLog keeps the last ChangeLogRetention of history and removes the
+// rest, then trims the oldest rows above the ChangeLogMaxRows ceiling. Returns
+// the number of rows removed.
 func (r *SettingsRepo) PruneChangeLog(ctx context.Context, now time.Time) (int64, error) {
-	return r.pruneChangeLog(ctx, now, ChangeLogMaxAge, ChangeLogMaxRows, ChangeLogMinKeep)
+	return r.pruneChangeLog(ctx, now, ChangeLogRetention, ChangeLogMaxRows)
 }
 
-func (r *SettingsRepo) pruneChangeLog(ctx context.Context, now time.Time, maxAge time.Duration, maxRows int, minKeep time.Duration) (int64, error) {
-	old := now.Add(-maxAge).UTC().Format(time.RFC3339)
-	young := now.Add(-minKeep).UTC().Format(time.RFC3339)
+func (r *SettingsRepo) pruneChangeLog(ctx context.Context, now time.Time, keep time.Duration, maxRows int) (int64, error) {
 	var removed int64
-	res, err := r.db.ExecContext(ctx, `DELETE FROM setting_change_log WHERE at < ? AND at < ?`, old, young)
+	res, err := r.db.ExecContext(ctx, `DELETE FROM setting_change_log WHERE at < ?`, now.Add(-keep).UTC().Format(time.RFC3339))
 	if err != nil {
 		return 0, err
 	}
 	n, _ := res.RowsAffected()
 	removed += n
-	res, err = r.db.ExecContext(ctx, `
-DELETE FROM setting_change_log
-WHERE at < ? AND id NOT IN (SELECT id FROM setting_change_log ORDER BY id DESC LIMIT ?)`, young, maxRows)
+	res, err = r.db.ExecContext(ctx, `DELETE FROM setting_change_log WHERE id NOT IN (SELECT id FROM setting_change_log ORDER BY id DESC LIMIT ?)`, maxRows)
 	if err != nil {
 		return removed, err
 	}
@@ -323,7 +344,7 @@ WHERE at < ? AND id NOT IN (SELECT id FROM setting_change_log ORDER BY id DESC L
 func (r *SettingsRepo) ChangeLogSince(ctx context.Context, since time.Time, limit int) ([]ChangeLogRow, error) {
 	rows, err := r.db.QueryContext(ctx, `
 SELECT id, entry_id, at, group_id, scope, kind, key, old_value, new_value, old_default, new_default, redacted,
-       source, template_id, template_version, actor_role, actor_ref, undone_by, rev, sync_state
+       source, origin, template_id, template_version, actor_role, actor_ref, undone_by, rev, sync_state
 FROM setting_change_log WHERE at >= ? ORDER BY id DESC LIMIT ?`, since.UTC().Format(time.RFC3339), limit)
 	if err != nil {
 		return nil, err
@@ -335,7 +356,7 @@ FROM setting_change_log WHERE at >= ? ORDER BY id DESC LIMIT ?`, since.UTC().For
 		var ov, nv sql.NullString
 		var od, nd, red int
 		if err := rows.Scan(&c.ID, &c.EntryID, &c.At, &c.GroupID, &c.Scope, &c.Kind, &c.Key, &ov, &nv, &od, &nd, &red,
-			&c.Source, &c.TemplateID, &c.TemplateVersion, &c.ActorRole, &c.ActorRef, &c.UndoneBy, &c.Rev, &c.SyncState); err != nil {
+			&c.Source, &c.Origin, &c.TemplateID, &c.TemplateVersion, &c.ActorRole, &c.ActorRef, &c.UndoneBy, &c.Rev, &c.SyncState); err != nil {
 			return nil, err
 		}
 		c.OldValue, c.NewValue = ov.String, nv.String

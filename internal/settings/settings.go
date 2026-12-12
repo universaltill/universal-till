@@ -113,6 +113,14 @@ func (s *Store) ChangeLogSince(ctx context.Context, since time.Time, limit int) 
 	return s.repo.ChangeLogSince(ctx, since, limit)
 }
 
+// SeedShopTypeDefaults and ApplyCloudShopTypeDefaults maintain the cache of the
+// shop-type defaults (ADR-0254).
+func (s *Store) SeedShopTypeDefaults(ctx context.Context) error { return s.repo.SeedShopTypeDefaults(ctx) }
+
+func (s *Store) ApplyCloudShopTypeDefaults(ctx context.Context, rows []data.ShopTypeDefault) (int, error) {
+	return s.repo.ApplyCloudShopTypeDefaults(ctx, rows)
+}
+
 func (s *Store) MarkChangeUndone(ctx context.Context, entryID, undoEntryID string) error {
 	return s.repo.MarkChangeUndone(ctx, entryID, undoEntryID)
 }

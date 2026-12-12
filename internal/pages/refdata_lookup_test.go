@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/paths"
 	"github.com/universaltill/universal-till/internal/refdata"
 	"github.com/universaltill/universal-till/internal/testsupport"
@@ -98,4 +99,10 @@ func TestAddressForm_CountryIsPlainBoxUntilBasePackArrives_ThenSearchableByName(
 		}
 	}
 	_ = url.Values{}
+}
+
+func TestRecentChanges_ListsWhatTheTillKeeps(t *testing.T) {
+	if time.Duration(recentChangesDays)*24*time.Hour != data.ChangeLogRetention {
+		t.Fatalf("the page lists %d days but the till keeps %v", recentChangesDays, data.ChangeLogRetention)
+	}
 }
