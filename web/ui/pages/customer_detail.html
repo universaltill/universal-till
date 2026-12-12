@@ -3,16 +3,9 @@
 <div class="cust-head">
   <a class="btn secondary" href="/customers" aria-label="{{ T "customers.detail.back" }}">&larr;</a>
   <h1 style="overflow-wrap:anywhere; min-inline-size:0">{{ $c.Name }} {{ helpLink "customers" }}</h1>
-  <div class="cust-pills">
-    {{ if $c.Phone }}<a class="btn secondary pill" href="tel:{{ $c.Phone }}" dir="ltr">{{ $c.Phone }}</a>{{ end }}
-    {{ if $c.Email }}<a class="btn secondary pill" href="mailto:{{ $c.Email }}" dir="ltr">{{ $c.Email }}</a>{{ end }}
-  </div>
   {{ if .canWrite }}
-  <div class="cust-actions">
-    <a class="btn secondary" href="/customers/{{ $c.ID }}/edit">{{ T "customers.edit" }}</a>
-    <button class="btn danger" type="button" data-customer-remove="{{ $c.ID }}" data-after="page"
-      data-question="{{ T "customers.remove.confirm" }}" data-ok="{{ T "customers.remove.ok" }}" data-dismiss="{{ T "customers.remove.keep" }}">{{ T "customers.remove" }}</button>
-  </div>
+  <button class="btn danger" type="button" data-customer-remove="{{ $c.ID }}" data-after="page"
+    data-question="{{ T "customers.remove.confirm" }}" data-ok="{{ T "customers.remove.ok" }}" data-dismiss="{{ T "customers.remove.keep" }}">{{ T "customers.remove" }}</button>
   {{ end }}
 </div>
 <p id="customer-remove-msg" class="muted" role="alert" aria-live="polite" style="margin:0"></p>
@@ -24,21 +17,28 @@
 {{ if .addrErr }}<div class="sync-banner" role="alert">{{ T "customers.error.replica_use_primary" }}</div>{{ end }}
 
 <div class="tab-bar cust-tabs" role="tablist" id="customer-tabs" data-hscroll-ok>
-  <button type="button" class="tab active" role="tab" id="ctab-addresses" aria-controls="cpanel-addresses" aria-selected="true" data-ctab="addresses">{{ T "customers.tab.addresses" }}</button>
+  <button type="button" class="tab active" role="tab" id="ctab-general" aria-controls="cpanel-general" aria-selected="true" data-ctab="general">{{ T "customers.tab.general" }}</button>
   <button type="button" class="tab" role="tab" id="ctab-visits" aria-controls="cpanel-visits" aria-selected="false" tabindex="-1" data-ctab="visits">{{ T "customers.tab.visits" }}</button>
   <button type="button" class="tab" role="tab" id="ctab-history" aria-controls="cpanel-history" aria-selected="false" tabindex="-1" data-ctab="history">{{ T "customers.address.history" }}</button>
 </div>
 
-<div role="tabpanel" id="cpanel-addresses" aria-labelledby="ctab-addresses" data-cpanel="addresses">
-  {{ if or $c.HasDelivery $c.HasBilling }}
+<div role="tabpanel" id="cpanel-general" aria-labelledby="ctab-general" data-cpanel="general">
   <div class="cust-cards">
+    <div class="card">
+      <h2>{{ T "customers.tab.general" }}</h2>
+      <dl class="cust-dl">
+        <dt class="muted">{{ T "customers.field.phone" }}</dt><dd>{{ if $c.Phone }}<a href="tel:{{ $c.Phone }}" dir="ltr">{{ $c.Phone }}</a>{{ else }}&ndash;{{ end }}</dd>
+        <dt class="muted">{{ T "customers.field.email" }}</dt><dd>{{ if $c.Email }}<a href="mailto:{{ $c.Email }}" dir="ltr">{{ $c.Email }}</a>{{ else }}&ndash;{{ end }}</dd>
+        <dd class="cust-offers">{{ if $c.MarketingConsent }}&#10003; {{ T "customers.consent.yes" }}{{ else }}{{ T "customers.consent.no" }}{{ end }}</dd>
+      </dl>
+      {{ if .canWrite }}<a class="btn secondary sm" href="/customers/{{ $c.ID }}/edit">{{ T "customers.edit" }}</a>{{ end }}
+    </div>
     {{ if $c.HasDelivery }}{{ template "address_card" dict "Row" $c.Delivery "Title" (T "customers.field.delivery_address") "C" $c "W" .canWrite }}{{ end }}
     {{ if $c.HasBilling }}{{ template "address_card" dict "Row" $c.Billing "Title" (T "customers.field.billing_address") "C" $c "W" .canWrite }}{{ end }}
   </div>
-  {{ end }}
   {{ if .canWrite }}
-  <a class="btn {{ if or $c.HasDelivery $c.HasBilling }}add{{ else }}primary big{{ end }}" href="/customers/{{ $c.ID }}/addresses/new{{ if and $c.HasDelivery (not $c.HasBilling) }}?kind=billing{{ end }}">+ {{ T "customers.address.add" }}</a>
-  {{ else if not (or $c.HasDelivery $c.HasBilling) }}<p class="muted">{{ T "customers.address.none" }}</p>{{ end }}
+  <a class="btn add" href="/customers/{{ $c.ID }}/addresses/new{{ if and $c.HasDelivery (not $c.HasBilling) }}?kind=billing{{ end }}">+ {{ T "customers.address.add" }}</a>
+  {{ end }}
 </div>
 
 <div role="tabpanel" id="cpanel-visits" aria-labelledby="ctab-visits" data-cpanel="visits" hidden>

@@ -21,7 +21,7 @@ The list is in name order, 50 at a time; tap **Load more** for the next 50. Type
 
 ## Adding and editing a customer
 
-**Add customer** opens a short card: name (required), phone, email and a tick for **marketing consent**, which starts unticked and is never ticked for you; tick it only when the customer agreed to hear about offers. **+ Add address** on the same card opens one address (see below) so a new customer can be saved with a first address. **Edit** on a customer's page opens the same card and nothing else: addresses and notes are changed on the customer's page.
+**Add customer** opens a short card: name (required), phone, email and a tick for **marketing consent**, which starts unticked and is never ticked for you; tick it only when the customer agreed to hear about offers. **+ Add address** on the same card opens one address (see below) so a new customer can be saved with a first address. **Edit** on the customer's General tab opens the same card and nothing else: addresses and notes are changed on the customer's page.
 
 If the email or phone matches a customer you already have, the till shows who and asks before saving a second one. If someone else saved the same customer first, nothing is overwritten: the form says so and you reopen it. The change history records which fields were changed, never what they contained. Adding and editing works on the main till (or a till that stands alone); on an additional till the form is read-only with a banner that says so.
 
@@ -31,11 +31,11 @@ On the sale screen the person icon in the footer attaches a customer to the sale
 
 ## A customer's page
 
-The top shows the name, the phone and email (tap to call or write), **Edit** and **Remove customer**. Three tabs sit below.
+The top shows the name and **Remove customer**. Three tabs sit below.
 
-### Addresses
+### General
 
-The current **Delivery address** and **Billing address** as two cards. **Edit** fixes the address in place (a typo); **Delete** asks **Delete? Yes | No** right there and moves the address to the history, so past orders keep it. **+ Add address** opens the address form: choose **Delivery** or **Billing**; a new address of a type becomes the current one and the old current one of that type moves to the history automatically (a note shows **Replaces** and the old address). On a Delivery address, **Also use for billing** makes the same address the billing address too. The delivery phone and delivery instructions (such as a door code) belong to the Delivery address; the VAT number and billing contact belong to the Billing address.
+A card with the phone, the email (tap to call or write) and whether the customer agreed to offers; **Edit** opens the short edit form. Next to it the current **Delivery address** and **Billing address** as two cards. **Edit** fixes the address in place (a typo); **Delete** asks **Delete? Yes | No** right there and moves the address to the history, so past orders keep it. **+ Add address** opens the address form: choose **Delivery** or **Billing**; a new address of a type becomes the current one and the old current one of that type moves to the history automatically (a note shows **Replaces** and the old address). On a Delivery address, **Also use for billing** makes the same address the billing address too. The delivery phone and delivery instructions (such as a door code) belong to the Delivery address; the VAT number and billing contact belong to the Billing address.
 
 To fill an address quickly, start typing the address or the postcode in the search box on top of the form: matching addresses are suggested (the typed text and the country are sent to an address service, never the customer's name), tap one to fill the fields, or choose **Enter the address manually**. Every address has the same boxes: **Company name** (optional), **Address line 1**, **Address line 2** (optional), **Add another line** (opens **Address line 3** and **Address line 4**), **Postcode**, **Town or city**, **Region / state** and **Country** (two letters, such as GB).
 

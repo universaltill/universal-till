@@ -13,7 +13,7 @@
       if (on && focus) t.focus();
     });
     panels.forEach(function (p) { p.hidden = p.getAttribute('data-cpanel') !== name; });
-    if (history.replaceState) history.replaceState(null, '', name === 'addresses' ? location.pathname + location.search : '#' + name);
+    if (history.replaceState) history.replaceState(null, '', name === 'general' ? location.pathname + location.search : '#' + name);
   }
   tabs.forEach(function (t, i) {
     t.addEventListener('click', function () { open(t.getAttribute('data-ctab')); });
@@ -30,5 +30,5 @@
     a.addEventListener('click', function (e) { e.preventDefault(); open(a.getAttribute('data-ctab-link'), true); });
   });
   var h = (location.hash || '').replace('#', '');
-  open(h === 'visits' || h === 'history' ? h : (document.body.hasAttribute('data-customer-open-visits') ? 'visits' : 'addresses'));
+  open(h === 'visits' || h === 'history' ? h : (document.body.hasAttribute('data-customer-open-visits') ? 'visits' : 'general'));
 })();

@@ -9606,3 +9606,7 @@ a[data-delivery-waiting]::after { content: ""; position: absolute; inset-block-s
 .btn.add{border-style:dashed !important;background:transparent !important;color:var(--accent) !important}
 .cust-head h1{font-size:1.4rem}
 .chip{font-family:inherit}
+.cust-dl{display:grid;grid-template-columns:auto 1fr;gap:.2rem .8rem;margin:0 0 .6rem}
+.cust-dl dd{margin:0;overflow-wrap:anywhere}
+.cust-dl .cust-offers{grid-column:1/-1}
+.cust-head .btn.danger{flex:none}
