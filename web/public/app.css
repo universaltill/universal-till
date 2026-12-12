@@ -3476,7 +3476,11 @@ body.osk-padded .modifier-modal.category-items-modal { inset-block-end: var(--os
    on-screen keyboard for, and showModal()'s inert-outside-the-dialog
    behaviour would make that keyboard unreachable on kiosk hardware with no
    physical keyboard. */
-#elevation-modal { position: fixed; inset-block-start: 8vh; inset-inline: 0; margin-inline: auto; z-index: 500; }
+/* ut-docs#8130: capped, never over the status bar; scrolls inside itself. */
+#elevation-modal { position: fixed; inset-block-start: 8vh; inset-inline: 0; margin-inline: auto; z-index: 500;
+  max-block-size: calc(100vh - 8vh - var(--phone-sb-h, 2rem) - 1rem);
+  max-block-size: calc(100dvh - 8vh - var(--phone-sb-h, 2rem) - 1rem);
+  overflow-y: auto; overscroll-behavior: contain; }
 /* ut-docs#5304 (#elevation-modal), ut-docs#5309 (#hold-modal, #pfand-modal): with the on-screen keyboard open, keep the whole dialog
    above it. Top-anchored (not 8vh) and capped to the free band; the form
    scrolls inside and the action row sticks to the bottom edge so it is never
@@ -3574,6 +3578,32 @@ body.osk-padded #pfand-modal .modifier-actions {
      wraps inside its button and the target never drops below 44px. */
   #ut-confirm .modifier-actions .btn { flex: 1 1 7.5rem; min-block-size: 44px;
     white-space: normal; overflow-wrap: anywhere; text-align: center; }
+}
+@media (max-width: 480px) {
+  /* ut-docs#8130: start under the 56px top bar so ☰ (Lock, exit, status in its
+     drawer, #6118) stays tappable, and end above the status row. */
+  #elevation-modal { inset-block-start: calc(var(--phone-top-h, 56px) + .5rem);
+    max-block-size: calc(100vh - var(--phone-top-h, 56px) - var(--phone-sb-h, 2rem) - 1.5rem);
+    max-block-size: calc(100dvh - var(--phone-top-h, 56px) - var(--phone-sb-h, 2rem) - 1.5rem); }
+  /* On Sell the status row sits above the pay bar (--phone-bar-h), not at the
+     bottom edge: end above both (review of #8130: a tall prompt covered it).
+     Not with the OSK (its own cap below) or the open sheet (row at the edge). */
+  body.sale-screen:not(.pos-sheet-open):not(.osk-padded) #elevation-modal {
+    max-block-size: calc(100vh - var(--phone-top-h, 56px) - var(--phone-bar-h, 8rem) - var(--phone-sb-h, 2rem) - 1.5rem);
+    max-block-size: calc(100dvh - var(--phone-top-h, 56px) - var(--phone-bar-h, 8rem) - var(--phone-sb-h, 2rem) - 1.5rem); }
+  /* Over a full-screen dialog (Users #user-dialog, #7495/#7902) there is no ☰;
+     its head row (Lock/exit/status, #2099/#6125) sits under the top edge.
+     Anchor to the bottom as #ut-confirm does (#6131; 11rem = head at 360px). */
+  html:has(:is(.record-dialog, .dialog-beside-chrome)[open]) #elevation-modal[open] {
+    inset-block: auto calc(var(--phone-sb-h, 4rem) + .5rem + env(safe-area-inset-bottom));
+    max-block-size: calc(100vh - var(--phone-sb-h, 4rem) - 11rem);
+    max-block-size: calc(100dvh - var(--phone-sb-h, 4rem) - 11rem); }
+  /* With the OSK open: above the OSK band, head still clear; out-specifies the
+     top-anchored body.osk-padded rules. */
+  html:has(:is(.record-dialog, .dialog-beside-chrome)[open]) body.osk-padded #elevation-modal[open] {
+    inset-block: auto calc(var(--osk-reserved-height, 17rem) + .5rem);
+    max-block-size: calc(100vh - var(--osk-reserved-height, 17rem) - 11.5rem);
+    max-block-size: calc(100dvh - var(--osk-reserved-height, 17rem) - 11.5rem); }
 }
 /* #70: the plugin uninstall dialog. Same frame as #ut-confirm (fixed, centred,
    above the scrim, below the OSK); below the top bar on a phone so the menu
