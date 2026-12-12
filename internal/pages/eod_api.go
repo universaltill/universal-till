@@ -1500,7 +1500,7 @@ func registerEODAPI(mux *http.ServeMux, d *common.Deps) {
 		// so HxTarget here points at a dedicated message span
 		// (#eod-settings-msg, reports_tab_eod.html) that exists purely for
 		// the elevation retry's response to land in.
-		elev := checkOrElevate(d, r, "eod_report", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "eod_report", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			locale := httpx.ResolveLocale(w, r)
 			// ut-docs#794 review finding (should-fix): the summary must

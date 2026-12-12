@@ -158,7 +158,7 @@ func registerNoticeRead(mux *http.ServeMux, d *common.Deps) {
 		// Counters are shop-wide and kept by the main till; a joined till
 		// only reads (it never gets the automatic prompt).
 		if !tillFollowsMain(ctx, d) {
-			elev := checkOrElevate(d, r, "settings", "")
+			elev := settingsChangeCheck(d, r, "settings", "")
 			if err := writeNoticeSettings(ctx, d, elev, noticeread.Shown(st, time.Now(), prompt)); err != nil {
 				logging.L().Warnf("notice-read: counters not stored: %v", err)
 			}
@@ -198,7 +198,7 @@ func registerNoticeRead(mux *http.ServeMux, d *common.Deps) {
 			surface = noticeread.SurfaceSettings
 		}
 		next := safeNoticeReadNext(r.Form.Get("next"))
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			hidden := []elevationHiddenField{
 				{Name: "checkin_version", Value: noticeread.CheckinVersion},
@@ -257,7 +257,7 @@ func registerNoticeRead(mux *http.ServeMux, d *common.Deps) {
 		next := safeNoticeReadNext(r.Form.Get("next"))
 		st := noticeread.Load(ctx, d.Settings)
 		if !st.HasReceipt() && !tillFollowsMain(ctx, d) {
-			elev := checkOrElevate(d, r, "settings", "")
+			elev := settingsChangeCheck(d, r, "settings", "")
 			now := time.Now()
 			if err := writeNoticeSettings(ctx, d, elev, noticeread.Postpone(st, now)); err != nil {
 				if !respondSettingsSyncError(w, r, err) {
@@ -283,7 +283,7 @@ func registerNoticeRead(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		share := raw == shopdetails.SharingOn
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			w.Header().Set("HX-Retarget", "#notice-read-msg")
 			w.Header().Set("HX-Reswap", "innerHTML")

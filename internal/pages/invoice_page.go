@@ -262,7 +262,7 @@ func registerInvoices(mux *http.ServeMux, d *common.Deps) {
 		sellerName := strings.TrimSpace(r.Form.Get("seller_name"))
 		sellerAddress := strings.TrimSpace(r.Form.Get("seller_address"))
 		sellerVATNo := strings.TrimSpace(r.Form.Get("seller_vat_no"))
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			locale := httpx.ResolveLocale(w, r)
 			renderElevationPrompt(w, r, "/api/settings/invoice", "#invoice-settings-msg",

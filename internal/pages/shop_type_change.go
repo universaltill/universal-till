@@ -465,7 +465,7 @@ func registerShopTypeChange(mux *http.ServeMux, d *common.Deps, posRepo *data.PO
 			return
 		}
 		ticked := r.Form["apply_values[]"]
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			locale := httpx.ResolveLocale(w, r)
 			hidden := []elevationHiddenField{{Name: "to", Value: v}}
@@ -552,7 +552,7 @@ func registerShopTypeChange(mux *http.ServeMux, d *common.Deps, posRepo *data.PO
 		}
 		_ = r.ParseForm()
 		locale := httpx.RequestLocale(r)
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			renderElevationPrompt(w, r, "/api/settings/shop-type/undo", "#shop-type-undo-msg",
 				httpx.T(locale, "settings.template.undo.undo"), nil, elev)

@@ -122,7 +122,7 @@ func registerCloudSyncChip(mux *http.ServeMux, d *common.Deps) {
 			w.WriteHeader(http.StatusOK)
 			return
 		}
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			renderElevationPrompt(w, r, "/api/cloud/sync-now", "#sb-cloud-sync-mount",
 				httpx.T(locale, "elevation.summary.cloud_sync_now"), nil, elev)

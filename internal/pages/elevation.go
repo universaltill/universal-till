@@ -80,6 +80,10 @@ type elevationCheck struct {
 	// as the operator proof. A pointer to an unexported field: %v/%+v/%#v of
 	// the check print an address and JSON prints {}, never the PIN.
 	ProofPIN *proofSecret
+	// stepUp: the settings step-up leg ran (ut-docs#8095), so a re-prompt
+	// uses the proof wording. proofWired: the gate was settingsChangeCheck,
+	// so a refused save may open the PIN dialog. No secret in either.
+	stepUp, proofWired bool
 }
 
 // proofSecret holds a PIN that must never reach a log line, a format verb or
@@ -406,12 +410,17 @@ func renderElevationPromptMode(w http.ResponseWriter, r *http.Request, postActio
 	// counterparts, and users.html / elevation_prompt.html for the client
 	// side that reads all three.
 	w.Header().Set("X-UT-Response", "elevation-prompt")
+	// ut-docs#8095 (UX M2): the settings step-up shows no summary line, in
+	// the first prompt and in a wrong-PIN re-prompt alike.
+	if check.stepUp {
+		summary = ""
+	}
 	httpx.RenderPartial("ui/partials/elevation_prompt.html", map[string]any{
 		"Action":   postAction,
 		"HxTarget": hxTarget,
 		"Hidden":   hidden,
 		"Summary":  summary,
 		"ErrKey":   elevationErrorKey(check.Err),
-		"Proof":    proof,
+		"Proof":    proof || check.stepUp,
 	})(w, r)
 }
