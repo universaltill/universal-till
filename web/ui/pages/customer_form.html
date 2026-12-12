@@ -1,0 +1,83 @@
+{{ define "content" }}
+{{/* ut-docs#8120: add / edit a customer. A full page (no dialog), so status,
+     lock and exit stay reachable. No autofocus: it would pop the on-screen
+     keyboard over a warning. */}}
+{{ $f := .f }}
+{{ $e := $f.ErrorKeys }}
+<div class="page-head page-head-wrap">
+  <h1>{{ T .titleKey }} {{ helpLink "customers" }}</h1>
+  <a class="btn secondary" href="{{ .cancelHref }}">{{ if eq $f.Mode "edit" }}{{ T "customers.detail.back_to_customer" }}{{ else }}{{ T "customers.detail.back" }}{{ end }}</a>
+</div>
+
+{{ if .SyncPrimary }}
+<div class="sync-banner" role="status">{{ T "customers.replica_note_main_till" }}
+  {{ if crossdevicelinkactionable }}
+  <a href="{{ .SyncPrimary }}/customers" target="_blank" rel="noopener" hx-boost="false">{{ T "sync.banner_open_primary" }}</a>
+  {{ else }}
+  <span>{{ T "sync.banner_open_primary_unavailable" }}</span>
+  {{ end }}
+</div>
+{{ if index $e "" }}<p class="tag warn" role="alert">{{ T (index $e "") }}</p>{{ end }}
+{{ else }}
+<div class="card">
+  <form id="customer-form" method="post" action="{{ $f.Action }}" autocomplete="off">
+    {{ if $e }}<p class="tag warn" role="alert">{{ T "customers.form.error.summary" }}</p>{{ end }}
+
+    {{ if $f.Dups }}
+    <div class="card" role="alert" style="margin-block-end:1rem">
+      <h2 style="margin-block-start:0">{{ T "customers.form.dup.title" }}</h2>
+      <p>{{ T "customers.form.dup.body" }}</p>
+      <ul style="list-style:none; margin:0; padding:0">
+        {{ range $f.Dups }}<li><a href="{{ .Href }}" style="display:inline-block; min-block-size:44px; line-height:44px">{{ .Name }}</a></li>{{ end }}
+      </ul>
+    </div>
+    {{ end }}
+
+    <label style="display:block; margin-block-end:.8rem">{{ T "customers.form.name" }}
+      <input type="text" name="name" value="{{ $f.Input.Name }}" required maxlength="{{ .maxName }}" dir="auto" style="inline-size:100%; box-sizing:border-box"
+        {{ if index $e "name" }}aria-invalid="true" aria-describedby="err-name"{{ else }}aria-describedby="help-name"{{ end }}>
+    </label>
+    <p class="muted" id="help-name" style="margin-block:-.4rem .8rem">{{ T "customers.form.name_help" }}</p>
+    {{ if index $e "name" }}<p class="field-error-msg" id="err-name">{{ T (index $e "name") }}</p>{{ end }}
+
+    <label style="display:block; margin-block-end:.8rem">{{ T "customers.field.phone" }}
+      <input type="tel" name="phone" value="{{ $f.Input.Phone }}" maxlength="{{ .maxPhone }}" dir="ltr" autocomplete="off" style="inline-size:100%; box-sizing:border-box"
+        {{ if index $e "phone" }}aria-invalid="true" aria-describedby="err-phone"{{ end }}>
+    </label>
+    {{ if index $e "phone" }}<p class="field-error-msg" id="err-phone">{{ T (index $e "phone") }}</p>{{ end }}
+
+    <label style="display:block; margin-block-end:.8rem">{{ T "customers.field.email" }}
+      <input type="text" inputmode="email" name="email" value="{{ $f.Input.Email }}" maxlength="{{ .maxEmail }}" dir="ltr" autocapitalize="off" spellcheck="false" style="inline-size:100%; box-sizing:border-box"
+        {{ if index $e "email" }}aria-invalid="true" aria-describedby="err-email"{{ end }}>
+    </label>
+    {{ if index $e "email" }}<p class="field-error-msg" id="err-email">{{ T (index $e "email") }}</p>{{ end }}
+
+    <label style="display:block; margin-block-end:.8rem">{{ T "customers.field.address" }}
+      <textarea name="address" rows="3" maxlength="{{ .maxAddress }}" dir="auto" data-osk-enter="newline" style="inline-size:100%; box-sizing:border-box"
+        {{ if index $e "address" }}aria-invalid="true" aria-describedby="err-address"{{ end }}>{{ $f.Input.Address }}</textarea>
+    </label>
+    {{ if index $e "address" }}<p class="field-error-msg" id="err-address">{{ T (index $e "address") }}</p>{{ end }}
+
+    <label style="display:block; margin-block-end:.8rem">{{ T "customers.field.postcode" }}
+      <input type="text" name="postcode" value="{{ $f.Input.Postcode }}" maxlength="{{ .maxPostcode }}" dir="auto" autocapitalize="characters" style="inline-size:100%; box-sizing:border-box"
+        {{ if index $e "postcode" }}aria-invalid="true" aria-describedby="err-postcode"{{ end }}>
+    </label>
+    {{ if index $e "postcode" }}<p class="field-error-msg" id="err-postcode">{{ T (index $e "postcode") }}</p>{{ end }}
+
+    <label style="display:flex; gap:.6rem; align-items:center; min-block-size:46px">
+      <input type="checkbox" name="marketing_consent" value="1" aria-describedby="help-consent" style="inline-size:1.4rem; block-size:1.4rem; flex:none"{{ if $f.Input.MarketingConsent }} checked{{ end }}>
+      <span>{{ T "customers.form.consent" }}</span>
+    </label>
+    <p class="muted" id="help-consent" style="margin-block:.2rem .8rem">{{ T "customers.form.consent_help" }}{{ if $f.Consent }} {{ printf (T "customers.form.consent_since") (date $f.Consent) }}{{ end }}</p>
+
+    {{/* Save first: the on-screen keyboard's Enter clicks the first submit
+         button, so it re-checks and never skips the duplicate warning. */}}
+    <div style="display:flex; flex-wrap:wrap; gap:.6rem">
+      <button class="btn primary" type="submit">{{ T "customers.form.save" }}</button>
+      {{ if $f.Dups }}<button class="btn secondary" type="submit" name="confirm_duplicate" value="1">{{ T "customers.form.dup.save_anyway" }}</button>{{ end }}
+      <a class="btn secondary" href="{{ .cancelHref }}">{{ T "customers.form.cancel" }}</a>
+    </div>
+  </form>
+</div>
+{{ end }}
+{{ end }}

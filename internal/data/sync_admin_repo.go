@@ -140,10 +140,11 @@ var adminTables = []adminTable{
 	// sales still reference retires as an anonymous shell (name '' — the
 	// readers in pos_repo.go skip it — and no contact data), and their name
 	// leaves this till's parked baskets too. notes and phone_e164
-	// (ut-docs#3200) are personal data like the rest.
+	// (ut-docs#3200) and marketing_consent_at (ut-docs#8120) are personal data
+	// like the rest.
 	{name: "customers", pk: []string{"id"}, unique: []string{"loyalty_no"},
 		scrubOnRetire: []scrubCol{{"name", "''"}, {"phone", "NULL"}, {"email", "NULL"}, {"address", "NULL"}, {"loyalty_no", "NULL"},
-			{"notes", "NULL"}, {"phone_e164", "NULL"}, {"postcode", "NULL"}},
+			{"notes", "NULL"}, {"phone_e164", "NULL"}, {"postcode", "NULL"}, {"marketing_consent_at", "NULL"}},
 		onPrune: func(ctx context.Context, tx *sql.Tx, id any) error {
 			return stripCustomerFromHeldSales(ctx, tx, fmt.Sprint(id), false)
 		}},

@@ -2,11 +2,14 @@
 {{ $c := .customer }}
 <div class="page-head page-head-wrap">
   <h1 style="overflow-wrap:anywhere; min-inline-size:0">{{ $c.Name }} {{ helpLink "customers" }}</h1>
-  <a class="btn secondary" href="/customers">{{ T "customers.detail.back" }}</a>
+  <span style="display:flex; flex-wrap:wrap; gap:.6rem">
+    {{ if .canEdit }}<a class="btn secondary" href="/customers/{{ $c.ID }}/edit">{{ T "customers.edit" }}</a>{{ end }}
+    <a class="btn secondary" href="/customers">{{ T "customers.detail.back" }}</a>
+  </span>
 </div>
 
 {{ if .SyncPrimary }}
-<div class="sync-banner" role="status">{{ T "customers.replica_note" }}</div>
+<div class="sync-banner" role="status">{{ T "customers.replica_note_main_till" }}</div>
 {{ end }}
 
 <div class="card">
@@ -16,6 +19,7 @@
     {{ if $c.Email }}<dt class="muted">{{ T "customers.field.email" }}</dt><dd style="margin:0"><bdi dir="ltr">{{ $c.Email }}</bdi></dd>{{ end }}
     {{ if $c.Address }}<dt class="muted">{{ T "customers.field.address" }}</dt><dd style="margin:0"><bdi>{{ $c.Address }}</bdi></dd>{{ end }}
     {{ if $c.Postcode }}<dt class="muted">{{ T "customers.field.postcode" }}</dt><dd style="margin:0"><bdi>{{ $c.Postcode }}</bdi></dd>{{ end }}
+    <dt class="muted">{{ T "customers.field.marketing" }}</dt><dd style="margin:0">{{ if $c.MarketingConsentAt }}{{ printf (T "customers.field.marketing_yes") (date $c.MarketingConsentAt) }}{{ else }}{{ T "customers.field.marketing_no" }}{{ end }}</dd>
     {{ if $c.CreatedAt }}<dt class="muted">{{ T "customers.field.created" }}</dt><dd style="margin:0">{{ date $c.CreatedAt }}</dd>{{ end }}
   </dl>
 </div>

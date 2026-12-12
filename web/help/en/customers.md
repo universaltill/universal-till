@@ -4,16 +4,34 @@ title: Customers
 section: Everyday selling
 order: 26
 public: true
-summary: Find a customer by name or phone, see their past visits with the items bought and who did them, and keep private notes such as how they like their hair cut.
-keywords: [customer, customers, client, visit, history, notes, phone, barber, salon, last visit]
-routes: [/customers, /customers/{id}]
+summary: Add and edit customers, find one by name or phone, see their past visits with the items bought and who did them, record whether they agreed to marketing messages, and keep private notes such as how they like their hair cut.
+keywords: [customer, customers, client, add customer, edit customer, new customer, duplicate, marketing, consent, visit, history, notes, phone, barber, salon, last visit]
+routes: [/customers, /customers/{id}, /customers/new, /customers/{id}/edit]
 ---
 
 # Customers
 
 The **Customers** page lists the customers this till knows. Open it from the **Customers** tile on the Menu (on a barber or salon shop it sits with the everyday tiles; on other shop types it is under **More**). Tap a name to see that customer's page.
 
-Customers arrive on the till by import into your shop (or with sample data). There is no way to type a new customer in by hand on this page yet, so a shop with no customers sees an empty list that says so, with no search box until there is someone to find.
+Customers arrive on the till when you add them here, when they are imported into your shop, or with sample data. A shop with no customers sees an empty list with an **Add customer** button and no search box until there is someone to find.
+
+## Adding a customer
+
+Tap **Add customer** (also offered when a search finds nobody). Only the **Name** is required: a walk-in with just a first name is fine. Phone, email, address and postcode are optional. Tap **Save** and the new customer's page opens.
+
+The till checks what you typed and, if something is wrong, saves nothing, keeps what you typed and marks the field: a name must be on one line and at most 200 characters, an email needs an `@` with text each side and no spaces, a phone number needs at least one digit, an address can be 500 characters, a postcode 16. The phone number is stored as you typed it, and the till also keeps a normalised form (from your shop's country) so that a caller-ID lookup finds the customer at once.
+
+## Changing a customer's details
+
+Open the customer and tap **Edit**. Change any of the details and tap **Save**; **Cancel** leaves without saving. The notes box stays on the customer's page. Each save is recorded in the audit trail as who changed which fields, never the values.
+
+## Marketing messages
+
+The tick box **Agrees to receive marketing messages** is empty by default and nothing else ever sets it: not an import, not sample data. Tick it only when the customer has said yes. The till records the date; the customer's page shows **Marketing messages: Yes, since** that date, or **No**. Untick it when they withdraw. Saving again while it stays ticked keeps the original date. Erasing the customer erases this too.
+
+## Possible duplicates
+
+If the customer you are saving has the same email, the same phone number (in any format) or the same name and postcode as another customer, nothing is saved yet. The form shows the matching customers as links, so you can open them and check. Tap **Save anyway** to save this one as well, or change the details. The till never merges customers.
 
 ## Finding a customer
 
@@ -33,7 +51,11 @@ Two tags mark a visit that is not a plain sale: **Voided** for a sale that was c
 
 Notes are private to your staff, for example how someone likes their hair cut. They are never printed on a receipt or shown to the customer. Type in the box and tap **Save notes**; the limit is 2000 characters, and on the on-screen keyboard the Enter key starts a new line.
 
-Notes are part of the customer record, which the main till shares with its additional tills. They can be changed on the main till (or on a till that stands alone) only. On an additional till the notes show read-only under a banner that says so, and that till lists only the visits rung up on it. If a till becomes an additional till while its notes box is open, **Save notes** answers "Not saved" and shows the stored notes.
+Notes are part of the customer record, which the main till shares with its additional tills. They can be changed on the main till (or on a till that stands alone) only.
+
+## Additional tills
+
+Customers and their notes are added and changed on the main till (or on a till that stands alone). On an additional till the page shows a banner that says so, has no **Add customer** or **Edit** button, shows notes read-only, and lists only the visits rung up on it. If a till becomes an additional till while a form is open, **Save** answers "Not saved" and nothing is written.
 
 ## Who can see this page
 

@@ -215,7 +215,7 @@ var externalURL = regexp.MustCompile(`(?i)(?:src|href|action|hx-get|hx-post)="ht
 
 func TestCustomerPages_NoExternalURLs(t *testing.T) {
 	mux, _ := customersRig(t)
-	for _, p := range []string{"/customers", "/ui/customers/list", "/customers/c-pat"} {
+	for _, p := range []string{"/customers", "/ui/customers/list", "/customers/c-pat", "/customers/new", "/customers/c-pat/edit"} {
 		body := custDo(mux, http.MethodGet, p, nil, nil).Body.String()
 		if m := externalURL.FindStringSubmatch(body); m != nil {
 			t.Errorf("%s references external host %q", p, m[1])
@@ -254,7 +254,7 @@ func TestCustomersList_SearchKeptInURLAndEmptyHidesSearch(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := custDo(mux, http.MethodGet, "/customers", nil, nil).Body.String()
-	if strings.Contains(body, `name="q"`) || !strings.Contains(body, "imported into your shop") {
+	if strings.Contains(body, `name="q"`) || !strings.Contains(body, "import them into your shop") {
 		t.Fatalf("empty state: search box must be hidden and say where customers come from: %.400s", body)
 	}
 	if !strings.Contains(custDo(mux, http.MethodGet, "/customers?q=zz", nil, nil).Body.String(), `name="q"`) {

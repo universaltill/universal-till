@@ -529,3 +529,13 @@ func TestInit_DemoMiddlewareInstalledOnlyInDemoMode(t *testing.T) {
 		})
 	}
 }
+
+// ut-docs#8120: the add/edit customer POSTs are refused in demo mode.
+func TestDemoMiddleware_CustomerWritesDenied(t *testing.T) {
+	for _, p := range []string{"/ui/customers", "/ui/customers/c1"} {
+		h, ran, _ := demoTestHandler(t)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, withToken(httptest.NewRequest(http.MethodPost, p, nil)))
+		assertDemoRefused(t, w, *ran, http.StatusForbidden)
+	}
+}

@@ -109,6 +109,8 @@ LIMIT ? OFFSET ?`
 // CustomerDetail is the detail page's customer row.
 type CustomerDetail struct {
 	ID, Name, Phone, Email, Address, Postcode, Notes, CreatedAt string
+	// MarketingConsentAt is the UTC time consent was given, "" for none (ut-docs#8120).
+	MarketingConsentAt string
 }
 
 // GetCustomerDetail returns one customer; ErrCustomerNotFound for a missing
@@ -117,9 +119,9 @@ func (r *POSRepo) GetCustomerDetail(ctx context.Context, id string) (CustomerDet
 	var c CustomerDetail
 	err := r.db.QueryRowContext(ctx, `
 SELECT id, name, COALESCE(phone,''), COALESCE(email,''), COALESCE(address,''),
-       COALESCE(postcode,''), COALESCE(notes,''), COALESCE(created_at,'')
+       COALESCE(postcode,''), COALESCE(notes,''), COALESCE(created_at,''), COALESCE(marketing_consent_at,'')
 FROM customers WHERE id = ? AND name <> ''`, id).
-		Scan(&c.ID, &c.Name, &c.Phone, &c.Email, &c.Address, &c.Postcode, &c.Notes, &c.CreatedAt)
+		Scan(&c.ID, &c.Name, &c.Phone, &c.Email, &c.Address, &c.Postcode, &c.Notes, &c.CreatedAt, &c.MarketingConsentAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return CustomerDetail{}, ErrCustomerNotFound
 	}

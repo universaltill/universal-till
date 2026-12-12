@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
@@ -28,8 +29,16 @@ import (
 // additional till shows them read-only. The note text never reaches a log
 // line, the audit payload, a URL or an attribute.
 //
-// There is no create/edit and no erase here: erasure stays in Settings >
-// Data management (the page links to it). Customer PII is never cached.
+// Add / edit (ut-docs#8120, slice 1): GET /customers/new and
+// /customers/{id}/edit are full-page forms (no dialog) that post to
+// POST /ui/customers and POST /ui/customers/{id}; success is a 303 to the
+// customer's page. Same gate, same-origin check and additional-till lock as
+// the notes. A save that may duplicate another customer re-renders with a
+// warning first ("Save anyway" confirms). Values never reach a log line, the
+// audit payload (field names only) or a URL.
+//
+// There is no erase here: erasure stays in Settings > Data management (the
+// page links to it). Customer PII is never cached.
 
 // customerRowView is one list row as the template needs it.
 type customerRowView struct {
@@ -41,6 +50,20 @@ type customerRowView struct {
 type customerVisitView struct {
 	data.CustomerVisit
 	JournalHref string // only for a sale still on the live tables
+}
+
+// customerDupView is one possible duplicate: the link text is the name.
+type customerDupView struct{ Name, Href string }
+
+// customerFormView is the add/edit form's state. ErrorKeys maps a field name
+// to its message key ("" is the form-level error).
+type customerFormView struct {
+	Mode, ID, IDPath, Action string
+	Input                    data.CustomerInput
+	ErrorKeys                map[string]string
+	Dups                     []customerDupView
+	Consent                  string // the stored consent time on edit ("" = none)
+	Replica                  bool
 }
 
 func customersNoStore(w http.ResponseWriter) {
@@ -86,7 +109,8 @@ func registerCustomers(mux *http.ServeMux, d *common.Deps) {
 		for _, row := range rows {
 			views = append(views, customerRowView{CustomerListRow: row, Href: "/customers/" + url.PathEscape(row.ID)})
 		}
-		out := map[string]any{"customers": views, "q": q, "filtered": q != "", "more": more}
+		out := map[string]any{"customers": views, "q": q, "filtered": q != "", "more": more,
+			"canEdit": d.SyncPrimaryURL(r.Context()) == ""}
 		if q == "" && offset == 0 && len(views) == 0 {
 			out["none"] = true // no customers at all: hide the search box
 		}
@@ -159,6 +183,166 @@ func registerCustomers(mux *http.ServeMux, d *common.Deps) {
 		}
 	}
 
+	// ---- Add / edit form (ut-docs#8120) ----
+
+	formPage := func(w http.ResponseWriter, r *http.Request, status int, v customerFormView) {
+		replica := d.SyncPrimaryURL(r.Context())
+		v.Replica = replica != ""
+		cancel, title := "/customers", "customers.form.title_new"
+		if v.Mode == "edit" {
+			cancel, title = "/customers/"+v.IDPath, "customers.form.title_edit"
+		}
+		view := map[string]any{
+			"title":       httpx.T(httpx.RequestLocale(r), "nav.customers"),
+			"theme":       d.ResolvedTheme(r),
+			"menuItems":   d.MenuSnapshot(),
+			"SyncPrimary": replica,
+			"f":           v,
+			"cancelHref":  cancel,
+			"titleKey":    title,
+			"maxName":     data.MaxCustomerNameRunes,
+			"maxEmail":    data.MaxCustomerEmailRunes,
+			"maxPhone":    data.MaxCustomerPhoneRunes,
+			"maxAddress":  data.MaxCustomerAddressRunes,
+			"maxPostcode": data.MaxCustomerPostcodeRunes,
+		}
+		if status != http.StatusOK {
+			w.WriteHeader(status)
+		}
+		httpx.Render("ui/pages/customer_form.html", view)(w, r)
+	}
+
+	mux.HandleFunc("GET /customers/new", func(w http.ResponseWriter, r *http.Request) {
+		if !requirePage(d, w, r, customersAction) {
+			return
+		}
+		customersNoStore(w)
+		formPage(w, r, http.StatusOK, customerFormView{Mode: "new", Action: "/ui/customers"})
+	})
+
+	mux.HandleFunc("GET /customers/{id}/edit", func(w http.ResponseWriter, r *http.Request) {
+		if !requirePage(d, w, r, customersAction) {
+			return
+		}
+		customersNoStore(w)
+		id := r.PathValue("id")
+		c, err := repo.GetCustomerDetail(r.Context(), id)
+		if errors.Is(err, data.ErrCustomerNotFound) {
+			httpx.RenderError(w, r, http.StatusNotFound, "customers.error.not_found", nil)
+			return
+		}
+		if err != nil {
+			httpx.RenderError(w, r, http.StatusInternalServerError, "common.error.server", err)
+			return
+		}
+		formPage(w, r, http.StatusOK, customerFormView{
+			Mode: "edit", ID: id, IDPath: url.PathEscape(id), Action: "/ui/customers/" + url.PathEscape(id),
+			Input:   data.CustomerInput{Name: c.Name, Email: c.Email, Phone: c.Phone, Address: c.Address, Postcode: c.Postcode, MarketingConsent: c.MarketingConsentAt != ""},
+			Consent: c.MarketingConsentAt,
+		})
+	})
+
+	// save handles both POSTs; id == "" creates.
+	save := func(w http.ResponseWriter, r *http.Request, id string) {
+		if !sameOriginRequest(r) {
+			http.Error(w, "cross-site request refused", http.StatusForbidden)
+			return
+		}
+		if !requirePage(d, w, r, customersAction) {
+			return
+		}
+		customersNoStore(w)
+		v := customerFormView{Mode: "new", Action: "/ui/customers"}
+		if id != "" {
+			v = customerFormView{Mode: "edit", ID: id, IDPath: url.PathEscape(id), Action: "/ui/customers/" + url.PathEscape(id)}
+		}
+		if d.SyncPrimaryURL(r.Context()) != "" {
+			// Replica: the row is primary-wins, a local write would be reverted.
+			v.ErrorKeys = map[string]string{"": "customers.form.error.replica"}
+			formPage(w, r, http.StatusConflict, v)
+			return
+		}
+		if err := r.ParseForm(); err != nil {
+			httpx.RenderError(w, r, http.StatusBadRequest, "common.error.server", nil)
+			return
+		}
+		in := data.CustomerInput{
+			Name:             strings.TrimSpace(r.PostFormValue("name")),
+			Email:            strings.TrimSpace(r.PostFormValue("email")),
+			Phone:            strings.TrimSpace(r.PostFormValue("phone")),
+			Address:          strings.TrimSpace(r.PostFormValue("address")),
+			Postcode:         strings.TrimSpace(r.PostFormValue("postcode")),
+			MarketingConsent: r.PostFormValue("marketing_consent") == "1",
+		}
+		errs := map[string]string{}
+		// Invalid UTF-8 is never echoed back: blank the field and say so.
+		for name, p := range map[string]*string{"name": &in.Name, "email": &in.Email, "phone": &in.Phone, "address": &in.Address, "postcode": &in.Postcode} {
+			if !utf8.ValidString(*p) {
+				*p = ""
+				errs[name] = "customers.form.error.invalid_text"
+			}
+		}
+		v.Input = in
+		if id != "" {
+			if c, err := repo.GetCustomerDetail(r.Context(), id); err == nil {
+				v.Consent = c.MarketingConsentAt
+			}
+		}
+		for _, n := range data.InvalidCustomerFields(data.CustomerFields{Name: in.Name, Email: in.Email, Phone: in.Phone, Address: in.Address, Postcode: in.Postcode}) {
+			if errs[n] == "" {
+				errs[n] = "customers.form.error." + n
+			}
+		}
+		// A blanked invalid-UTF-8 name is also empty, which the rules flag as
+		// the name error: keep the more specific message.
+		if len(errs) > 0 {
+			v.ErrorKeys = errs
+			formPage(w, r, http.StatusBadRequest, v)
+			return
+		}
+		if r.PostFormValue("confirm_duplicate") != "1" {
+			dups, err := repo.FindCustomerDuplicates(r.Context(), in, id)
+			if err != nil {
+				httpx.RenderError(w, r, http.StatusInternalServerError, "common.error.server", err)
+				return
+			}
+			if len(dups) > 0 {
+				v.Dups = make([]customerDupView, 0, len(dups))
+				for _, dp := range dups {
+					v.Dups = append(v.Dups, customerDupView{Name: dp.Name, Href: "/customers/" + url.PathEscape(dp.ID)})
+				}
+				formPage(w, r, http.StatusOK, v)
+				return
+			}
+		}
+		now := time.Now().UTC()
+		var err error
+		if id == "" {
+			id, err = repo.CreateCustomer(r.Context(), getSessionUserID(r), in, now)
+		} else {
+			_, err = repo.UpdateCustomer(r.Context(), getSessionUserID(r), id, in, now)
+		}
+		var fe *data.CustomerFieldsError
+		switch {
+		case errors.Is(err, data.ErrCustomerNotFound):
+			httpx.RenderError(w, r, http.StatusNotFound, "customers.error.not_found", nil)
+			return
+		case errors.As(err, &fe):
+			v.ErrorKeys = map[string]string{}
+			for _, n := range fe.Fields {
+				v.ErrorKeys[n] = "customers.form.error." + n
+			}
+			formPage(w, r, http.StatusBadRequest, v)
+			return
+		case err != nil:
+			httpx.RenderError(w, r, http.StatusInternalServerError, "common.error.server", err)
+			return
+		}
+		http.Redirect(w, r, "/customers/"+url.PathEscape(id), http.StatusSeeOther)
+	}
+	mux.HandleFunc("POST /ui/customers", func(w http.ResponseWriter, r *http.Request) { save(w, r, "") })
+	mux.HandleFunc("POST /ui/customers/{id}", func(w http.ResponseWriter, r *http.Request) { save(w, r, r.PathValue("id")) })
+
 	mux.HandleFunc("GET /customers/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if !requirePage(d, w, r, customersAction) {
 			return
@@ -193,6 +377,7 @@ func registerCustomers(mux *http.ServeMux, d *common.Deps) {
 			"menuItems":   d.MenuSnapshot(),
 			"SyncPrimary": d.SyncPrimaryURL(r.Context()),
 			"customer":    c,
+			"canEdit":     d.SyncPrimaryURL(r.Context()) == "",
 			"visits":      views,
 			"moreVisits":  more,
 			"notes":       notesData(r, id, c.Notes, "", false),

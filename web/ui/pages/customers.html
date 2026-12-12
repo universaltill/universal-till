@@ -1,12 +1,13 @@
 {{ define "content" }}
-<div class="page-head">
+<div class="page-head page-head-wrap">
   <h1>{{ T "nav.customers" }} {{ helpLink "customers" }}</h1>
+  {{ if not .SyncPrimary }}<a class="btn primary" href="/customers/new">{{ T "customers.add" }}</a>{{ end }}
 </div>
 
 {{ if .SyncPrimary }}
 {{/* ut-docs#7946: an additional till shows only the visits rung up here
      and cannot change notes. A status banner, never a modal. */}}
-<div class="sync-banner" role="status">{{ T "customers.replica_note" }}
+<div class="sync-banner" role="status">{{ T "customers.replica_note_main_till" }}
   {{ if crossdevicelinkactionable }}
   <a href="{{ .SyncPrimary }}/customers" target="_blank" rel="noopener" hx-boost="false">{{ T "sync.banner_open_primary" }}</a>
   {{ else }}
@@ -74,8 +75,10 @@
   </div>
   {{ else if $l.filtered }}
   <p class="muted">{{ T "customers.no_match" }}</p>
+  {{ if $l.canEdit }}<p><a class="btn primary" href="/customers/new">{{ T "customers.add" }}</a></p>{{ end }}
   {{ else }}
-  <p class="muted">{{ T "customers.empty" }}</p>
+  <p class="muted">{{ T "customers.empty_add" }}</p>
+  {{ if $l.canEdit }}<p><a class="btn primary" href="/customers/new">{{ T "customers.add" }}</a></p>{{ end }}
   {{ end }}
 </div>
 {{ end }}

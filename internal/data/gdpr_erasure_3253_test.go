@@ -88,14 +88,19 @@ func TestAdminApply_ErasedCustomerPinnedBySatelliteSaleBecomesAnonymousShell(t *
 	primary := openMigratedDB(t, "primary.db")
 	replica := openReplicaDB(t, "replica.db")
 
-	mustExec(t, primary, `INSERT INTO customers (id, name, phone, email, address, loyalty_no, notes, phone_e164)
-		VALUES ('c1', ?, '555-0100', 'erased@example.com', '1 Test Street', 'L-77', 'likes extra cheese', '5550100')`, erasedName)
+	mustExec(t, primary, `INSERT INTO customers (id, name, phone, email, address, loyalty_no, notes, phone_e164, marketing_consent_at)
+		VALUES ('c1', ?, '555-0100', 'erased@example.com', '1 Test Street', 'L-77', 'likes extra cheese', '5550100', '2026-01-01T00:00:00Z')`, erasedName) // fixed-date:ok no real-clock check reads it
 	bundle, err := NewSyncAdminRepo(primary.DB).DumpAdmin(ctx)
 	if err != nil {
 		t.Fatalf("dump: %v", err)
 	}
 	if _, err := NewSyncAdminRepo(replica.DB).ApplyAdminWithResult(ctx, wireTrip(t, bundle)); err != nil {
 		t.Fatalf("apply: %v", err)
+	}
+	// ut-docs#8120: the consent time travelled to the replica with the row.
+	var carried string
+	if err := replica.DB.QueryRow(`SELECT COALESCE(marketing_consent_at,'') FROM customers WHERE id='c1'`).Scan(&carried); err != nil || carried != "2026-01-01T00:00:00Z" {
+		t.Fatalf("marketing_consent_at did not sync to the replica: %q %v", carried, err)
 	}
 	// The replica sold to the customer and parked a basket for them.
 	mustExec(t, replica, `INSERT INTO sales (id, receipt_no, subtotal, total, customer_id) VALUES ('s1', 'R-1', 100, 100, 'c1')`)
@@ -126,10 +131,13 @@ func TestAdminApply_ErasedCustomerPinnedBySatelliteSaleBecomesAnonymousShell(t *
 	}
 
 	var name string
-	var phone, email, address, loyalty, notes, phoneE164 *string
-	if err := replica.DB.QueryRow(`SELECT name, phone, email, address, loyalty_no, notes, phone_e164 FROM customers WHERE id='c1'`).
-		Scan(&name, &phone, &email, &address, &loyalty, &notes, &phoneE164); err != nil {
+	var phone, email, address, loyalty, notes, phoneE164, consent *string
+	if err := replica.DB.QueryRow(`SELECT name, phone, email, address, loyalty_no, notes, phone_e164, marketing_consent_at FROM customers WHERE id='c1'`).
+		Scan(&name, &phone, &email, &address, &loyalty, &notes, &phoneE164, &consent); err != nil {
 		t.Fatalf("the shell row must stay for the replica's own sale's FK: %v", err)
+	}
+	if consent != nil {
+		t.Errorf("replica's retired shell kept marketing_consent_at=%v", *consent)
 	}
 	if name != "" || phone != nil || email != nil || address != nil || loyalty != nil || notes != nil || phoneE164 != nil {
 		t.Errorf("replica kept personal data after the primary's erasure: name=%q phone=%v email=%v address=%v loyalty_no=%v notes=%v phone_e164=%v",
