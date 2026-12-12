@@ -3,7 +3,9 @@ package pages
 import (
 	"net/http"
 	"regexp"
+	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
@@ -28,7 +30,11 @@ import (
 func settingsChangeCheck(d *common.Deps, r *http.Request, action, pin string) elevationCheck {
 	elev := checkOrElevate(d, r, action, pin)
 	if elev.Outcome == allowed && pin != "" && tillFollowsMain(r.Context(), d) {
-		elev = checkStepUp(d, r, action, pin)
+		// The main till checks the prover against "settings" (pos-auth.md), so
+		// verify that locally even when this handler's gate action is another
+		// one (eod_report): a PIN owner without "settings" is refused here, not
+		// after the round trip.
+		elev = checkStepUp(d, r, "settings", pin)
 		elev.stepUp = true
 	}
 	elev.proofWired = true
@@ -41,9 +47,57 @@ func settingsChangeCheck(d *common.Deps, r *http.Request, action, pin string) el
 // take the retry's fragment wrongly, so it gets the plain message instead.
 var settingsPromptTarget = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,58}-msg$`)
 
-// settingsSecretField matches a form field that may hold a secret; a form
-// with one never has its fields written back into the dialog's HTML.
-var settingsSecretField = regexp.MustCompile(`(?i)pass|secret|token|key|pwd|pin|credential|cvv|card`)
+// settingsSecretWords are whole words that mark a form field as possibly
+// holding a secret; a form with one never has its fields written back into
+// the dialog's HTML. The field name is split into words on `_`, `-`, `.`,
+// other non-alphanumerics and camelCase (drawerPin -> drawer, pin), then each
+// word is compared whole: "shipping"/"mapping" do not hit "pin". The word
+// "key" alone is not secret (the all-settings form has a field named exactly
+// `key` holding a setting's name), but "key" next to another word is
+// (api_key, secret_key, apiKey).
+var settingsSecretWords = map[string]bool{
+	"pass": true, "password": true, "passwd": true, "passcode": true, "pwd": true,
+	"secret": true, "secrets": true, "token": true, "tokens": true,
+	"pin": true, "credential": true, "credentials": true,
+	"cvv": true, "cvc": true, "card": true,
+	"code": true, "otp": true, "iban": true,
+}
+
+// settingsFieldWords splits a form field name into lower-case words.
+func settingsFieldWords(name string) []string {
+	var words []string
+	var cur []rune
+	flush := func() {
+		if len(cur) > 0 {
+			words = append(words, strings.ToLower(string(cur)))
+			cur = cur[:0]
+		}
+	}
+	rs := []rune(name)
+	for i, c := range rs {
+		switch {
+		case unicode.IsLetter(c) || unicode.IsDigit(c):
+			if unicode.IsUpper(c) && i > 0 && unicode.IsLower(rs[i-1]) {
+				flush()
+			}
+			cur = append(cur, c)
+		default:
+			flush()
+		}
+	}
+	flush()
+	return words
+}
+
+func settingsSecretField(name string) bool {
+	words := settingsFieldWords(name)
+	for _, w := range words {
+		if settingsSecretWords[w] || (w == "key" && len(words) > 1) {
+			return true
+		}
+	}
+	return false
+}
 
 // settingsProofPrompt renders the PIN dialog for a promptable refusal and
 // reports whether it did. It prompts only for an htmx form post to a
@@ -72,7 +126,7 @@ func settingsProofPrompt(w http.ResponseWriter, r *http.Request, se *errSettings
 		if name == "override_pin" || name == "approval" {
 			continue
 		}
-		if settingsSecretField.MatchString(name) {
+		if settingsSecretField(name) {
 			return false
 		}
 		for _, v := range vals {
@@ -80,14 +134,14 @@ func settingsProofPrompt(w http.ResponseWriter, r *http.Request, se *errSettings
 		}
 	}
 	sortHidden(hidden)
+	// The retry posts to the path only, dropping any query string: safe today because no
+	// wired shop-scope save reads one (the plugin options ?scope=register route is unwired).
 	renderElevationPromptMode(w, r, r.URL.Path, "#"+target, "", hidden, elevationCheck{}, true)
 	return true
 }
 
+// sortHidden orders the echoed fields by name only; sort.SliceStable keeps
+// each name's values in the order the form sent them.
 func sortHidden(h []elevationHiddenField) {
-	for i := 1; i < len(h); i++ {
-		for j := i; j > 0 && (h[j].Name < h[j-1].Name || (h[j].Name == h[j-1].Name && h[j].Value < h[j-1].Value)); j-- {
-			h[j], h[j-1] = h[j-1], h[j]
-		}
-	}
+	sort.SliceStable(h, func(i, j int) bool { return h[i].Name < h[j].Name })
 }

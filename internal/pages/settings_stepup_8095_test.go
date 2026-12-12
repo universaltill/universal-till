@@ -179,13 +179,15 @@ func TestSettingsStepUp_MainTillNeverPrompts_8095(t *testing.T) {
 }
 
 func TestSettingsStepUp_PerTillKeyNeverPrompts_8095(t *testing.T) {
-	mux, _, _, rec := stepUpEnv(t)
-	r := postFormHdr(mux, "/api/settings/payments-default", url.Values{"method": {"cash"}}, &admin1,
-		map[string]string{"HX-Request": "true", "HX-Target": "x"})
-	if r.Header().Get("X-UT-Response") == "elevation-prompt" {
-		t.Fatalf("prompted: %s", r.Body.String())
+	// printer.* is per-till: it never reaches the main till, so it never
+	// asks for operator proof.
+	mux, dp, _, _ := stepUpEnv(t)
+	registerPrintAPI(mux, dp)
+	r := postFormHdr(mux, "/api/settings/printer", url.Values{"mode": {"off"}}, &admin1,
+		map[string]string{"HX-Request": "true", "HX-Target": "printer-settings-msg"})
+	if r.Header().Get("X-UT-Response") == "elevation-prompt" || r.Code >= 400 {
+		t.Fatalf("prompted or failed: %d %s", r.Code, r.Body.String())
 	}
-	_ = rec
 }
 
 func TestSettingsStepUp_UnpinnedLinkNoLoop_8095(t *testing.T) {
@@ -223,10 +225,10 @@ func TestSettingsStepUp_NoPromptWithoutHtmxTarget_8095(t *testing.T) {
 		}
 	}
 	// multipart
-	req := httptest.NewRequest(http.MethodPost, otPath, strings.NewReader("--b\r\nContent-Disposition: form-data; name=\"mode\"\r\n\r\nat_pay\r\n--b--\r\n"))
+	req := httptest.NewRequest(http.MethodPost, otPath+"?mode=at_pay", strings.NewReader("--b\r\nContent-Disposition: form-data; name=\"mode\"\r\n\r\nat_pay\r\n--b--\r\n"))
 	req.Header.Set("Content-Type", "multipart/form-data; boundary=b")
 	req.Header.Set("HX-Request", "true")
-	req.Header.Set("HX-Target", "x")
+	req.Header.Set("HX-Target", "order-type-prompt-msg")
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, auth.WithUser(req, admin1))
 	if rec.Header().Get("X-UT-Response") == "elevation-prompt" {
@@ -240,7 +242,7 @@ func TestSettingsStepUp_UnwiredCallerKeepsMessage_8095(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPost, otPath, strings.NewReader("mode=at_pay"))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	r.Header.Set("HX-Request", "true")
-	r.Header.Set("HX-Target", "x")
+	r.Header.Set("HX-Target", "order-type-prompt-msg")
 	_ = r.ParseForm()
 	main, _, plain := pinnedSettingsProofMain(t)
 	_ = main
@@ -431,6 +433,55 @@ func TestSettingsStepUp_NoSummaryInEitherPrompt_8095(t *testing.T) {
 		b := postFormHdr(mux, otPath, otForm(pin), &admin1, stepUpHx).Body.String()
 		if strings.Contains(b, "elevation-summary") {
 			t.Fatalf("pin=%q: prompt carries a summary:\n%s", pin, b)
+		}
+	}
+}
+
+// Review fix 6: the step-up verifies the local permission the main till will
+// check ("settings"), even when the handler's own gate is eod_report. A PIN
+// owner who holds eod_report but not settings is refused here, and nothing
+// reaches the main till.
+func TestSettingsStepUp_VerifiesSettingsActionNotGateAction_8095(t *testing.T) {
+	mux, dp, _, rec := stepUpEnv(t)
+	if err := data.NewAuthRepo(dp.Db).SetRolePermission(t.Context(), nil, "admin", "settings", false); err != nil {
+		t.Fatal(err)
+	}
+	f := url.Values{"business_day_start": {"04:00"}, "override_pin": {settingsProofAdminPIN}}
+	r := postFormHdr(mux, "/api/settings/eod", f, &admin1,
+		map[string]string{"HX-Request": "true", "HX-Target": "eod-settings-msg"})
+	if strings.Contains(r.Body.String(), "✓") {
+		t.Fatalf("saved without the settings permission: %d %s", r.Code, r.Body.String())
+	}
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	for _, b := range rec.bodies {
+		if strings.Contains(b, "actor_pin") {
+			t.Fatalf("PIN reached the main till: %s", b)
+		}
+	}
+}
+
+func TestSettingsSecretField_Words_8095(t *testing.T) {
+	for name, want := range map[string]bool{
+		"api_key": true, "apiKey": true, "secret_key": true, "secret-key": true, "x.key": true,
+		"pin": true, "drawerPin": true, "drawer_pin": true, "password": true, "new_password": true,
+		"code": true, "otp": true, "passcode": true, "iban": true, "card_number": true, "authToken": true,
+		"key": false, "mode": false, "shipping": false, "mapping": false, "pinned_items": false,
+		"keyboard": false, "business_day_start": false, "seller_name": false,
+	} {
+		if got := settingsSecretField(name); got != want {
+			t.Errorf("settingsSecretField(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
+
+func TestSortHidden_StableByNameOnly_8095(t *testing.T) {
+	h := []elevationHiddenField{{"b", "2"}, {"a", "z"}, {"b", "1"}, {"a", "y"}}
+	sortHidden(h)
+	want := []elevationHiddenField{{"a", "z"}, {"a", "y"}, {"b", "2"}, {"b", "1"}}
+	for i := range want {
+		if h[i] != want[i] {
+			t.Fatalf("got %v, want %v", h, want)
 		}
 	}
 }
