@@ -935,6 +935,9 @@
     "internal/pages/sync_assets_prune.go": {
       "sha256": "49f7de83ca376d15ff1a59cb8d9d2b166de7e7c3cac5e93f3879021c7dee7b28"
     },
+    "internal/pages/sync_cloud_links_wire.go": {
+      "sha256": "2a47307f623b86dab75834adab4969e62b811b59b3983795fe8541ed04ba00c3"
+    },
     "internal/pages/sync_enrol_register.go": {
       "sha256": "132e678c35a942451e316e66108b8597cda40452349c78f0fbba1d0cb025c1d6"
     },
