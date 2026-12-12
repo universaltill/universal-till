@@ -6623,6 +6623,7 @@
   "address.region": "Region / state",
   "address.add_line": "Add another line",
   "address.country": "Country",
+  "address.country_code_placeholder": "Code, e.g. GB",
   "address.search_placeholder": "Start typing the address or postcode",
   "customers.field.billing_contact": "Billing contact",
   "customers.address.history": "Address history",

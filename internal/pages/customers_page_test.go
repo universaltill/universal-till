@@ -179,6 +179,7 @@ func TestCustomerAddresses_PostRules(t *testing.T) {
 	if code, _, _ := custPost(mux, "/ui/customers/c-pat/addresses", add); code != http.StatusSeeOther || count() != 2 {
 		t.Fatalf("replace: %d rows=%d", code, count())
 	}
+	installRefPacks(t)
 	page := custDo(mux, http.MethodGet, "/customers/c-pat/addresses/new", nil, nil).Body.String()
 	for _, want := range []string{"Replaces", "5 Elm Way", "Also use for billing", `name="kind"`, `data-country-pick`, `value="United Kingdom"`, `<li role="option" data-code="FR" data-name="France">`, `name="address_country" value="GB"`} {
 		if !strings.Contains(page, want) {

@@ -3018,6 +3018,7 @@
   "address.region": {"description": "Label of the optional region, state, province or county of an address.", "review": "standard"},
   "address.add_line": {"description": "Link that reveals the optional third and fourth address lines.", "review": "standard"},
   "address.country": {"description": "Label of an address's country field (two-letter code such as GB).", "review": "standard"},
+  "address.country_code_placeholder": {"description": "Placeholder of the plain country box shown until the address data has been downloaded: a two-letter country code. Very short.", "review": "standard", "max_length": 20},
   "address.search_placeholder": {"description": "Placeholder of the one search box above the address fields; matching addresses are suggested as the person types.", "review": "standard"},
   "customers.field.billing_contact": {"description": "Label of the contact person's name for invoices on the customer form.", "review": "standard"},
   "customers.address.history": {"description": "Heading of the list of a customer's earlier addresses on the customer page.", "review": "standard"},

@@ -639,6 +639,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerBackupCopyChip(mux, dp)     // copy-a-backup-off reminder (ut-docs#5071)
 	registerShopCurrencyChip(mux, dp)   // shop currency differs, for managers (ut-docs#4539)
 	registerReportArchiveChip(mux, dp)  // refused report upload chip (ADR-0147, ut-docs#574)
+	registerRefdataLookup(mux, dp)      // address form suggestions from the downloaded packs
 	registerRefdataChip(mux, dp)        // "Updating address data" while reference packs download
 	registerCatalogSyncChip(mux, dp)    // "N offline changes replaced" chip + dismiss (ADR-0162 §5, ut-docs#7452)
 	registerTillsTabs(mux, dp)          // the one Tills & devices page: tab fragments, stale removal (ut-docs#7057)

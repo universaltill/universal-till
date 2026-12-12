@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/universaltill/universal-till/internal/countries"
+	"github.com/universaltill/universal-till/internal/refdata"
 	"html/template"
 	"io/fs"
 	"maps"
@@ -1309,20 +1310,24 @@ func FuncsFor(locale string) template.FuncMap {
 	// (never the ISO code); an unknown code is returned as typed.
 	funcs["countryName"] = func(code string) string {
 		code = strings.ToUpper(strings.TrimSpace(code))
+		if n := refdata.CountryName(locale, code); n != "" {
+			return n
+		}
 		if k := countries.NameKey(code); k != "" {
 			return T(locale, k)
 		}
 		return code
 	}
-	// {{ range countryList }}: every country {Code, Name}, sorted by name in the
-	// viewer's language (the address form's searchable country list).
+	// {{ range countryList }}: every country {Code, Name}, named in the
+	// viewer's language and sorted by it. The names come from the base
+	// reference data pack the till downloads from the cloud (never from the
+	// binary); until it has arrived the list is empty and the address form
+	// shows a plain country box.
 	funcs["countryList"] = func() []map[string]string {
-		codes := append([]string(nil), countries.Codes...)
-		name := func(c string) string { return T(locale, countries.NameKey(c)) }
-		countries.SortByName(codes, locale, name)
-		out := make([]map[string]string, 0, len(codes))
-		for _, c := range codes {
-			out = append(out, map[string]string{"Code": c, "Name": name(c)})
+		list := refdata.CountryList(locale)
+		out := make([]map[string]string, 0, len(list))
+		for _, c := range list {
+			out = append(out, map[string]string{"Code": c.Code, "Name": c.Name})
 		}
 		return out
 	}

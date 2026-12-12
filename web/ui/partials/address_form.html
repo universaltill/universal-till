@@ -7,7 +7,7 @@
      prefix, Endpoint lookup route. Labels only: no helper paragraphs. */}}
 {{ define "address_form" }}
 {{ $A := .A }}{{ $P := .P }}{{ $ID := .ID }}{{ $Req := .Req }}
-<div class="addr" data-address-form data-prefix="{{ $P }}" data-cityname="{{ .CityName }}" data-endpoint="{{ .Endpoint }}" data-country="{{ .Country }}"{{ if .CountrySel }} data-country-sel="{{ .CountrySel }}"{{ end }}>
+<div class="addr" data-address-form data-prefix="{{ $P }}" data-cityname="{{ .CityName }}" data-endpoint="{{ .Endpoint }}" data-ref="/ui/refdata/lookup" data-country="{{ .Country }}"{{ if .CountrySel }} data-country-sel="{{ .CountrySel }}"{{ end }}>
   {{ if not .NoSearch }}
   <div class="sd-field sd-wide">
     <input type="search" id="{{ $ID }}search" data-addr-search autocomplete="off" spellcheck="false" dir="auto" enterkeyhint="search" placeholder="{{ T "address.search_placeholder" }}" aria-label="{{ T "address.search_placeholder" }}" data-testid="{{ .TID }}-search">
@@ -45,25 +45,34 @@
       <input type="text" id="{{ $ID }}postcode" name="{{ $P }}_postcode" value="{{ index $A "postcode" }}" maxlength="16" dir="auto" autocomplete="postal-code" autocapitalize="characters" spellcheck="false"{{ if $Req }} aria-required="true" data-required{{ end }} data-testid="{{ .TID }}-postcode">
       {{ if $Req }}<p class="field-error-msg" role="alert" hidden data-sd-error></p>{{ end }}
     </div>
-    <div class="sd-field">
+    <div class="sd-field ca-country">
       <label for="{{ $ID }}city">{{ T "setup.country.city_label" }}</label>
-      <input type="text" id="{{ $ID }}city" name="{{ .CityName }}" value="{{ index $A "city" }}" maxlength="80" dir="auto" autocomplete="address-level2" autocapitalize="words" spellcheck="false"{{ if $Req }} aria-required="true" data-required{{ end }} data-testid="{{ .TID }}-city">
+      <input type="text" id="{{ $ID }}city" name="{{ .CityName }}" value="{{ index $A "city" }}" maxlength="80" dir="auto" autocomplete="address-level2" autocapitalize="words" spellcheck="false"{{ if $Req }} aria-required="true" data-required{{ end }} data-testid="{{ .TID }}-city" data-ref-city>
+      <ul class="ca-country-list" role="listbox" hidden data-ref-city-list aria-label="{{ T "setup.country.city_label" }}"></ul>
       {{ if $Req }}<p class="field-error-msg" role="alert" hidden data-sd-error></p>{{ end }}
     </div>
     <div class="sd-field">
       <label for="{{ $ID }}region">{{ T "address.region" }}</label>
-      <input type="text" id="{{ $ID }}region" name="{{ $P }}_region" value="{{ index $A "region" }}" maxlength="80" dir="auto" autocomplete="address-level1" autocapitalize="words" data-testid="{{ .TID }}-region">
+      <input type="text" id="{{ $ID }}region" name="{{ $P }}_region" value="{{ index $A "region" }}" maxlength="80" dir="auto" autocomplete="address-level1" autocapitalize="words" data-testid="{{ .TID }}-region" data-ref-region>
     </div>
     {{ if .ShowCountry }}
     {{ $cc := index $A "country" }}{{ if not $cc }}{{ $cc = .Country }}{{ end }}
+    {{ $list := countryList }}
+    {{ if $list }}
     <div class="sd-field ca-country" data-country-pick>
       <label for="{{ $ID }}country-name">{{ T "address.country" }}</label>
       <input type="text" id="{{ $ID }}country-name" role="combobox" aria-expanded="false" aria-controls="{{ $ID }}country-list" aria-autocomplete="list" autocomplete="off" spellcheck="false" dir="auto" value="{{ if $cc }}{{ countryName $cc }}{{ end }}" data-country-input data-testid="{{ .TID }}-country">
       <input type="hidden" name="{{ $P }}_country" value="{{ $cc }}" data-country-code>
       <ul class="ca-country-list" id="{{ $ID }}country-list" role="listbox" hidden data-country-list>
-        {{ range countryList }}<li role="option" data-code="{{ .Code }}" data-name="{{ .Name }}">{{ .Name }}</li>{{ end }}
+        {{ range $list }}<li role="option" data-code="{{ .Code }}" data-name="{{ .Name }}">{{ .Name }}</li>{{ end }}
       </ul>
     </div>
+    {{ else }}
+    <div class="sd-field">
+      <label for="{{ $ID }}country-text">{{ T "address.country" }}</label>
+      <input type="text" id="{{ $ID }}country-text" name="{{ $P }}_country" value="{{ $cc }}" maxlength="2" dir="ltr" autocomplete="country" autocapitalize="characters" spellcheck="false" placeholder="{{ T "address.country_code_placeholder" }}" data-country-code data-testid="{{ .TID }}-country">
+    </div>
+    {{ end }}
     {{ end }}
   </div>
 </div>
