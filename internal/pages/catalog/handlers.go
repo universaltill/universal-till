@@ -1485,6 +1485,17 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		saveItemAskStaff(r, d, itemID)
+		// The Quick Buttons designer's "+ Add item": the new item is placed as a
+		// quick button (in its own category) right away.
+		if r.Form.Get("quick") == "1" && d.BtnStore != nil {
+			code := strings.TrimSpace(r.Form.Get("barcode"))
+			if code == "" {
+				code = strings.TrimSpace(r.Form.Get("sku"))
+			}
+			if err := d.BtnStore.Add(ui.Button{Label: strings.TrimSpace(r.Form.Get("name")), Code: code, ItemID: itemID}); err != nil {
+				log.Printf("[catalog] quick button for new item %s skipped: %v", itemID, err)
+			}
+		}
 		// Auto-fill flow: attach the looked-up barcode so the new item is
 		// instantly scannable, and save the source image as the tile thumb.
 		if code := strings.TrimSpace(r.Form.Get("barcode")); code != "" {
