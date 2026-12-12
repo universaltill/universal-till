@@ -656,7 +656,8 @@ its own.
   shows active till users and payout-only workers; the till's built-in
   system and kiosk logins and deactivated users are not offered, and a
   payout naming one is refused. Their past payouts stay in the records and
-  in the Worker filter.
+  in the Worker filter. The Worker filter lists a payout-only worker only after
+  a payout on this till names them.
 - **Suggest from staff logbook** — the button above the record form asks
   an installed plugin for per-worker tip amounts for the selected dates
   (for example from its own staff logbook) and lists them. It needs a
@@ -702,8 +703,8 @@ its own.
   in this card as a row it keeps, not offered for new payouts, with only
   **Remove payee**; press it there to replace the name on that till too. A till
   that follows a main till never corrects a name and removes only such a kept
-  row. A worker the main till removed appears on another till only if that
-  till's own payouts name them. A removed worker is not offered in the payout form, and a payout that
+  row. On another till, a worker you removed on the main till shows here only if
+  that till's own payouts name them. A removed worker is not offered in the payout form, and a payout that
   names one (for example from a page opened before the removal) is refused:
   reload and pick the worker again. Neither action records a name in the audit
   log. After a till joins a main till, a payout-only worker it already had also

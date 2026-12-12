@@ -27,10 +27,13 @@ test('Correct name: prefilled, unchanged and cleared send nothing, an edit confi
 
   // Unchanged: no dialog, no request.
   await correct.click();
+  await page.waitForTimeout(500); // let a (wrongly) fired handler show itself
+  expect(nameRequests).toHaveLength(0);
   await expect(page.locator('#ut-confirm')).toBeHidden();
   // Cleared: no dialog, no request.
   await input.fill('');
   await correct.click();
+  await page.waitForTimeout(500);
   await expect(page.locator('#ut-confirm')).toBeHidden();
   expect(nameRequests).toHaveLength(0);
 

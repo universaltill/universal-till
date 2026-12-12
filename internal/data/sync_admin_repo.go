@@ -2565,14 +2565,20 @@ func sanitizeBundlePayees(ctx context.Context, tx *sql.Tx, bundle *AdminBundle) 
 	// bundle unless this till's own payouts name it (ADR-0063 Amendment 1,
 	// ut-docs#7320); the prune then deletes any copy held here. A read error
 	// aborts the apply: neither a wrong delete nor a shell.
-	var named map[string]bool
+	named := map[string]bool{}
 	for _, rec := range recs {
-		if isRemovedPayeeRec(rec) {
-			if named, err = ledgerNamedIDs(ctx, tx); err != nil {
-				return nil, fmt.Errorf("sanitize payees: %w", err)
-			}
-			break
+		if !isRemovedPayeeRec(rec) {
+			continue
 		}
+		id := fmt.Sprint(rec["id"])
+		if _, done := named[id]; done {
+			continue
+		}
+		n, err := ledgerNamesID(ctx, tx, id)
+		if err != nil {
+			return nil, fmt.Errorf("sanitize payees: %w", err)
+		}
+		named[id] = n
 	}
 	out := make([]map[string]any, 0, len(recs))
 	for _, rec := range recs {
