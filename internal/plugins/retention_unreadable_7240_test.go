@@ -52,7 +52,7 @@ func TestRetentionFromTree_UnreadableFailsClosed(t *testing.T) {
 				t.Fatal(err)
 			}
 			real := filepath.Join(t.TempDir(), "m.json")
-			if err := os.WriteFile(real, []byte(`{"retention":{"keep_years":6}}`), 0o644); err != nil {
+			if err := os.WriteFile(real, []byte(`{"id":"`+id+`","retention":{"keep_years":6}}`), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			if err := os.Symlink(real, filepath.Join(d, "manifest.json")); err != nil {
@@ -69,38 +69,38 @@ func TestRetentionFromTree_UnreadableFailsClosed(t *testing.T) {
 				t.Skip("root reads a chmod 000 file")
 			}
 			d := filepath.Join(base, id, "versions", "1.0.0")
-			writeManifest(t, d, `{}`)
+			writeManifest(t, d, `{"id":"`+id+`"}`)
 			if err := os.Chmod(filepath.Join(d, "manifest.json"), 0); err != nil {
 				t.Fatal(err)
 			}
 		},
 		"root is a symlink": func(t *testing.T, base string) {
 			target := t.TempDir()
-			writeManifest(t, filepath.Join(target, "versions", "1.0.0"), `{}`)
+			writeManifest(t, filepath.Join(target, "versions", "1.0.0"), `{"id":"`+id+`"}`)
 			if err := os.Symlink(target, filepath.Join(base, id)); err != nil {
 				t.Skip("symlinks unavailable")
 			}
 		},
 		"versions dir chmod 000": func(t *testing.T, base string) {
 			skipIfRoot(t)
-			writeManifest(t, filepath.Join(base, id, "1.0.0"), `{}`)
-			writeManifest(t, filepath.Join(base, id, "versions", "0.9.0"), `{"retention":{"keep_years":10}}`)
+			writeManifest(t, filepath.Join(base, id, "1.0.0"), `{"id":"`+id+`"}`)
+			writeManifest(t, filepath.Join(base, id, "versions", "0.9.0"), `{"id":"`+id+`","retention":{"keep_years":10}}`)
 			chmodDir(t, filepath.Join(base, id, "versions"), 0)
 		},
 		"snapshot dir chmod 000": func(t *testing.T, base string) {
 			skipIfRoot(t)
-			writeManifest(t, filepath.Join(base, id, "1.0.0"), `{}`)
-			writeManifest(t, filepath.Join(base, id, "versions", "0.9.0"), `{"retention":{"keep_years":10}}`)
+			writeManifest(t, filepath.Join(base, id, "1.0.0"), `{"id":"`+id+`"}`)
+			writeManifest(t, filepath.Join(base, id, "versions", "0.9.0"), `{"id":"`+id+`","retention":{"keep_years":10}}`)
 			chmodDir(t, filepath.Join(base, id, "versions", "0.9.0"), 0)
 		},
 		"live version dir chmod 000": func(t *testing.T, base string) {
 			skipIfRoot(t)
-			writeManifest(t, filepath.Join(base, id, "1.0.0"), `{}`)
-			writeManifest(t, filepath.Join(base, id, "0.9.0"), `{"retention":{"keep_years":10}}`)
+			writeManifest(t, filepath.Join(base, id, "1.0.0"), `{"id":"`+id+`"}`)
+			writeManifest(t, filepath.Join(base, id, "0.9.0"), `{"id":"`+id+`","retention":{"keep_years":10}}`)
 			chmodDir(t, filepath.Join(base, id, "0.9.0"), 0)
 		},
 		"versions is a dangling symlink": func(t *testing.T, base string) {
-			writeManifest(t, filepath.Join(base, id, "1.0.0"), `{}`)
+			writeManifest(t, filepath.Join(base, id, "1.0.0"), `{"id":"`+id+`"}`)
 			if err := os.Symlink(filepath.Join(base, "nowhere"), filepath.Join(base, id, "versions")); err != nil {
 				t.Skip("symlinks unavailable")
 			}
@@ -127,9 +127,9 @@ func TestRetentionFromTree_UnreadableFailsClosed(t *testing.T) {
 func TestRetentionFromTree_NoRetentionBlockIsZero(t *testing.T) {
 	base := t.TempDir()
 	const id = "com.test.z"
-	writeManifest(t, filepath.Join(base, id), `{}`)
-	writeManifest(t, filepath.Join(base, id, "1.0.0"), `{"retention":{"keep_years":0}}`)
-	writeManifest(t, filepath.Join(base, id, "versions", "0.9.0"), `{"id":"x"}`)
+	writeManifest(t, filepath.Join(base, id), `{"id":"com.test.z"}`)
+	writeManifest(t, filepath.Join(base, id, "1.0.0"), `{"id":"com.test.z","retention":{"keep_years":0}}`)
+	writeManifest(t, filepath.Join(base, id, "versions", "0.9.0"), `{"id":"com.test.z"}`)
 	y, r, err := retentionFromTree(base, id, "")
 	if err != nil || y != 0 || r != "" {
 		t.Fatalf("got %d %q %v, want 0 \"\" nil", y, r, err)
@@ -184,7 +184,7 @@ func TestPluginRetention_UnknownWhenUnreadable(t *testing.T) {
 	if !unknown || y != 0 || r != "" {
 		t.Fatalf("got %d %q %v, want unknown", y, r, unknown)
 	}
-	writeManifest(t, filepath.Join(base, id, "versions", "1.0.0"), `{}`)
+	writeManifest(t, filepath.Join(base, id, "versions", "1.0.0"), `{"id":"com.test.pr"}`)
 	if _, _, unknown := PluginRetention(context.Background(), nil, base, id); unknown {
 		t.Fatal("readable manifest reported unknown")
 	}
@@ -196,8 +196,8 @@ func TestPluginRetention_UnknownWhenUnreadable(t *testing.T) {
 func TestRetentionFromTree_TempDirsAndStrayEntriesIgnored(t *testing.T) {
 	base := t.TempDir()
 	const id = "com.test.tmp"
-	writeManifest(t, filepath.Join(base, id, "1.0.0"), `{"retention":{"keep_years":3}}`)
-	writeManifest(t, filepath.Join(base, id, "versions", "0.9.0"), `{}`)
+	writeManifest(t, filepath.Join(base, id, "1.0.0"), `{"id":"com.test.tmp","retention":{"keep_years":3}}`)
+	writeManifest(t, filepath.Join(base, id, "versions", "0.9.0"), `{"id":"com.test.tmp"}`)
 	writeManifest(t, filepath.Join(base, id, ".restore-123"), `{"retention":`)
 	writeManifest(t, filepath.Join(base, id, "versions", ".store-456"), `{"retention":`)
 	if err := os.WriteFile(filepath.Join(base, id, "notes.txt"), []byte("x"), 0o644); err != nil {

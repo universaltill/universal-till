@@ -206,7 +206,7 @@ func TestDataLifecycle_IDTraversalRefused(t *testing.T) {
 func TestRetentionFromTree_LongestWins(t *testing.T) {
 	base := t.TempDir()
 	id := "com.test.r"
-	for v, y := range map[string]string{"1.0.0": `{"retention":{"keep_years":2,"reason_key":"a"}}`, "2.0.0": `{"retention":{"keep_years":6,"reason_key":"b"}}`, "3.0.0": `{}`} {
+	for v, y := range map[string]string{"1.0.0": `{"id":"com.test.r","retention":{"keep_years":2,"reason_key":"a"}}`, "2.0.0": `{"id":"com.test.r","retention":{"keep_years":6,"reason_key":"b"}}`, "3.0.0": `{"id":"com.test.r"}`} {
 		d := filepath.Join(base, id, "versions", v)
 		_ = os.MkdirAll(d, 0o755)
 		_ = os.WriteFile(filepath.Join(d, "manifest.json"), []byte(y), 0o644)

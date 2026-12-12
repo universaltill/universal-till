@@ -34,9 +34,11 @@ var errRetentionUnreadable = errors.New("plugin retention unreadable")
 // It fails closed (ut-docs#7240): a missing fact never shortens a legal
 // period. err wraps errRetentionUnreadable when the tree is missing, empty or
 // not a real directory, or when ANY manifest is not a regular file or cannot
-// be read or decoded: an unreadable snapshot may be the one that declared the
-// longest period, so the answer is never computed over a partial set. A
-// manifest that decodes without a retention block is readable: 0 years.
+// be read or decoded, or decodes to a manifest whose "id" is not exactly this
+// plugin's id (null, {}, another plugin's manifest): an unreadable snapshot may
+// be the one that declared the longest period, so the answer is never computed
+// over a partial set. A manifest of this plugin without a retention block is
+// readable: 0 years.
 // id must be validated.
 func retentionFromTree(pluginBaseDir, id, country string) (years int, reasonKey string, err error) {
 	root := filepath.Join(pluginBaseDir, id)
@@ -68,12 +70,22 @@ func retentionFromTree(pluginBaseDir, id, country string) (years int, reasonKey 
 			return unreadable(p, err)
 		}
 		var mf struct {
+			ID        string             `json:"id"`
 			Retention *ManifestRetention `json:"retention"`
 		}
 		err = json.NewDecoder(io.LimitReader(f, 4<<20)).Decode(&mf)
 		f.Close()
 		if err != nil {
 			return unreadable(p, err)
+		}
+		if mf.ID != id {
+			// null, {}, another plugin's manifest: decodable but not this
+			// plugin's, so it says nothing about its retention (ut-docs#7240).
+			got := mf.ID
+			if len(got) > 128 { // a 4 MiB id must not become a 4 MiB log line
+				got = got[:128] + "..."
+			}
+			return unreadable(p, fmt.Errorf("manifest id %q is not %q", got, id))
 		}
 		decoded++
 		if mf.Retention == nil {
