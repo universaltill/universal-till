@@ -45,11 +45,102 @@ type Syncer struct {
 	Now  func() time.Time
 	// Wait is time.After in production; tests replace it.
 	Wait func(ctx context.Context, d time.Duration) bool
+	// MaxPerHour bounds the pack downloads this till starts per hour (0 = 12),
+	// so flipping countries on a form cannot hammer the cloud.
+	MaxPerHour int
 
-	mu     sync.Mutex
-	status Status
-	fails  int
+	mu        sync.Mutex
+	status    Status
+	fails     int
+	requested []string // countries asked for by a form, in order; not yet installed or missing
+	sent      []time.Time
+	wakeCh    chan struct{}
 }
+
+const maxRequested = 20
+
+func (s *Syncer) wake() chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.wakeCh == nil {
+		s.wakeCh = make(chan struct{}, 1)
+	}
+	return s.wakeCh
+}
+
+// Request queues a country's pack for the background download right away (a
+// form picked it). It never blocks and never downloads inline; it returns true
+// when the pack is queued or already on its way, false when there is nothing
+// to wait for (installed, known to have no pack, not a country code).
+func (s *Syncer) Request(cc string) bool {
+	cc = strings.ToUpper(strings.TrimSpace(cc))
+	if len(cc) != 2 || strings.Trim(cc, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") != "" {
+		return false
+	}
+	if s.Store.Available(cc) || s.Store.IsMissing(cc, s.now()) {
+		return false
+	}
+	s.mu.Lock()
+	for _, r := range s.requested {
+		if r == cc {
+			s.mu.Unlock()
+			return true
+		}
+	}
+	if len(s.requested) >= maxRequested {
+		s.mu.Unlock()
+		return false
+	}
+	s.requested = append(s.requested, cc)
+	s.mu.Unlock()
+	select {
+	case s.wake() <- struct{}{}:
+	default:
+	}
+	return true
+}
+
+func (s *Syncer) drop(cc string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, r := range s.requested {
+		if r == cc {
+			s.requested = append(s.requested[:i], s.requested[i+1:]...)
+			return
+		}
+	}
+}
+
+func (s *Syncer) requestedList() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.requested...)
+}
+
+// allow reports whether one more pack download may start now; when not, the
+// time until one may.
+func (s *Syncer) allow() (bool, time.Duration) {
+	limit := s.MaxPerHour
+	if limit <= 0 {
+		limit = 12
+	}
+	now := s.now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	kept := s.sent[:0]
+	for _, t := range s.sent {
+		if now.Sub(t) < time.Hour {
+			kept = append(kept, t)
+		}
+	}
+	s.sent = kept
+	if len(s.sent) >= limit {
+		return false, time.Hour - now.Sub(s.sent[0]) + time.Second
+	}
+	return true, 0
+}
+
+func (s *Syncer) noteSent() { s.mu.Lock(); s.sent = append(s.sent, s.now()); s.mu.Unlock() }
 
 // Status is a snapshot for the chip.
 func (s *Syncer) Status() Status { s.mu.Lock(); defer s.mu.Unlock(); return s.status }
@@ -65,13 +156,30 @@ func (s *Syncer) now() time.Time {
 
 // Run loops until ctx ends: wait for the first check-in to settle, then step.
 func (s *Syncer) Run(ctx context.Context, startDelay time.Duration) {
-	if !s.wait(ctx, startDelay) {
+	if !s.waitWake(ctx, startDelay) {
 		return
 	}
 	for {
-		if !s.wait(ctx, s.Step(ctx)) {
+		if !s.waitWake(ctx, s.Step(ctx)) {
 			return
 		}
+	}
+}
+
+// waitWake waits d, or less when a form requests a pack.
+func (s *Syncer) waitWake(ctx context.Context, d time.Duration) bool {
+	if s.Wait != nil {
+		return s.Wait(ctx, d)
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	case <-s.wake():
+		return true
 	}
 }
 
@@ -100,7 +208,9 @@ func (s *Syncer) Step(ctx context.Context) time.Duration {
 		s.set(Status{})
 		return 10 * time.Minute
 	}
-	if s.Idle != nil && !s.Idle() {
+	asked := s.requestedList()
+	idle := s.Idle == nil || s.Idle()
+	if !idle && len(asked) == 0 {
 		return 30 * time.Second
 	}
 	st := s.Store.Load()
@@ -110,50 +220,97 @@ func (s *Syncer) Step(ctx context.Context) time.Duration {
 		interval = time.Duration(st.Manifest.MinIntervalSeconds) * time.Second
 	}
 	if st.Manifest == nil || now.Sub(st.ManifestAt) >= interval || now.Before(st.ManifestAt) {
-		m, etag, notMod, err := c.FetchManifest(ctx, st.ManifestETag)
-		if err != nil {
-			return s.failed(err, st.Manifest)
-		}
-		_ = s.Store.Update(func(x *State) {
-			x.ManifestAt = now
-			if !notMod {
-				x.ManifestETag, x.Manifest = etag, &m
+		if !idle && st.Manifest != nil {
+			// A form asked for a pack: the manifest we hold is good enough.
+		} else {
+			m, etag, notMod, err := c.FetchManifest(ctx, st.ManifestETag)
+			if err != nil {
+				return s.failed(err, st.Manifest)
 			}
-		})
-		st = s.Store.Load()
+			_ = s.Store.Update(func(x *State) {
+				x.ManifestAt = now
+				if !notMod {
+					x.ManifestETag, x.Manifest = etag, &m
+				}
+			})
+			st = s.Store.Load()
+		}
 	}
 	if st.Manifest == nil {
 		return interval
 	}
-	need := []string{"base"}
-	for _, cc := range s.wanted() {
-		need = append(need, cc)
+	// Order: base, what a form asked for, then the shop's country and the
+	// countries already saved on addresses.
+	type job struct {
+		p     Pack
+		asked bool
 	}
-	var todo []Pack
+	need := []string{"base"}
+	need = append(need, asked...)
+	need = append(need, s.wanted()...)
+	var todo []job
+	seen := map[string]bool{}
 	for _, id := range need {
-		p, ok := st.Manifest.Pack(id)
-		if !ok {
-			continue // no pack for it (e.g. no cities): free text stays
-		}
-		if in, have := st.Installed[key(id)]; have && strings.EqualFold(in.SHA256, p.SHA256) && s.Store.Available(id) {
+		if seen[key(id)] {
 			continue
 		}
-		todo = append(todo, p)
+		seen[key(id)] = true
+		isAsked := id == "base" && len(asked) > 0 // a country needs the base pack too
+		for _, a := range asked {
+			isAsked = isAsked || a == key(id)
+		}
+		if id != "base" && s.Store.IsMissing(id, now) {
+			s.drop(key(id))
+			continue
+		}
+		p, ok := st.Manifest.Pack(id)
+		if !ok {
+			if id != "base" {
+				s.Store.MarkMissing(id, now) // no pack for it: free text for a day
+			}
+			s.drop(key(id))
+			continue
+		}
+		if in, have := st.Installed[key(id)]; have && strings.EqualFold(in.SHA256, p.SHA256) && s.Store.Available(id) {
+			s.drop(key(id))
+			continue
+		}
+		todo = append(todo, job{p, isAsked})
 	}
-	for i, p := range todo {
-		if s.Idle != nil && !s.Idle() {
+	for i, j := range todo {
+		if !j.asked && s.Idle != nil && !s.Idle() {
 			s.set(Status{})
 			return 30 * time.Second
 		}
-		s.set(Status{State: "downloading", Index: i + 1, Total: len(todo), Current: p.ID})
-		if err := s.fetchOne(ctx, c, p, st.Manifest.Version); err != nil {
+		if ok, wait := s.allow(); !ok {
+			s.set(Status{})
+			return wait
+		}
+		s.noteSent()
+		s.set(Status{State: "downloading", Index: i + 1, Total: len(todo), Current: j.p.ID})
+		if err := s.fetchOne(ctx, c, j.p, st.Manifest.Version); err != nil {
+			var e *Error
+			if errors.As(err, &e) && e.Status == http.StatusNotFound && e.Code == "pack_not_found" && j.p.ID != "base" {
+				s.Store.MarkMissing(j.p.ID, s.now())
+				s.drop(key(j.p.ID))
+				continue
+			}
 			return s.failed(err, st.Manifest)
 		}
+		s.drop(key(j.p.ID))
 	}
 	s.fails = 0
 	s.set(Status{})
 	next := interval - now.Sub(s.Store.Load().ManifestAt)
 	return max(next, time.Hour)
+}
+
+// pinned is the shop's own country: never evicted.
+func (s *Syncer) pinned() string {
+	if w := s.wanted(); len(w) > 0 {
+		return w[0]
+	}
+	return ""
 }
 
 func (s *Syncer) wanted() []string {
@@ -163,6 +320,9 @@ func (s *Syncer) wanted() []string {
 	var out []string
 	seen := map[string]bool{}
 	for _, c := range s.Countries() {
+		if len(out) > MaxCountryPacks {
+			break // the shop country plus the cap: more would only evict each other
+		}
 		c = strings.ToUpper(strings.TrimSpace(c))
 		if len(c) == 2 && !seen[c] {
 			seen[c] = true
@@ -193,7 +353,7 @@ func (s *Syncer) fetchOne(ctx context.Context, c *Client, p Pack, version string
 			return ErrBadPack
 		}
 	}
-	if err := s.Store.Install(p.ID, tmp, p, version, s.now(), s.wanted()...); err != nil {
+	if err := s.Store.Install(p.ID, tmp, p, version, s.now(), s.pinned(), s.wanted()...); err != nil {
 		return err
 	}
 	_ = os.Remove(part)

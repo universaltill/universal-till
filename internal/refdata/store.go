@@ -10,9 +10,15 @@ import (
 	"time"
 )
 
-// MaxCountryPacks: country packs kept besides the base pack (least recently
-// used go first).
-const MaxCountryPacks = 5
+// MaxCountryPacks: country packs kept besides the base pack and the pinned
+// shop-country pack (least recently used go first). Contract: a pack is at
+// most 10 MiB, so the worst case is 8 x 10 MiB + shop country + base = ~100 MiB;
+// real packs are far smaller.
+const MaxCountryPacks = 8
+
+// MissingTTL: how long a country with no pack (404, not in the manifest) stays
+// free text without asking the cloud again.
+const MissingTTL = 24 * time.Hour
 
 // Installed is one pack on disk.
 type Installed struct {
@@ -30,6 +36,8 @@ type State struct {
 	ManifestAt   time.Time            `json:"manifest_at,omitempty"`
 	Manifest     *Manifest            `json:"manifest,omitempty"`
 	Installed    map[string]Installed `json:"installed"`
+	// Missing remembers a country the cloud has no pack for (until the time).
+	Missing map[string]time.Time `json:"missing,omitempty"`
 }
 
 // Store is the bounded pack cache under one directory (paths.Data("refdata")).
@@ -125,10 +133,32 @@ func (s *Store) Touch(id string, now time.Time) {
 	})
 }
 
+// IsMissing reports whether the cloud is known to have no pack for cc right now.
+func (s *Store) IsMissing(cc string, now time.Time) bool {
+	until, ok := s.Load().Missing[key(cc)]
+	return ok && now.Before(until)
+}
+
+// MarkMissing remembers for MissingTTL that cc has no pack.
+func (s *Store) MarkMissing(cc string, now time.Time) {
+	_ = s.Update(func(st *State) {
+		if st.Missing == nil {
+			st.Missing = map[string]time.Time{}
+		}
+		for k, until := range st.Missing {
+			if !now.Before(until) {
+				delete(st.Missing, k)
+			}
+		}
+		st.Missing[key(cc)] = now.Add(MissingTTL)
+	})
+}
+
 // Install moves a verified file into place atomically and records it, then
-// evicts the least recently used country packs beyond MaxCountryPacks (never
-// base, never a country in keep).
-func (s *Store) Install(id, tmpFile string, p Pack, version string, now time.Time, keep ...string) error {
+// evicts the least recently used country packs beyond MaxCountryPacks. Never
+// evicted: base, the pinned country (the shop's, not counted in the cap), the
+// countries in keep and the pack just installed.
+func (s *Store) Install(id, tmpFile string, p Pack, version string, now time.Time, pinned string, keep ...string) error {
 	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
 		return err
 	}
@@ -137,19 +167,23 @@ func (s *Store) Install(id, tmpFile string, p Pack, version string, now time.Tim
 	}
 	return s.Update(func(st *State) {
 		st.Installed[key(id)] = Installed{SHA256: p.SHA256, Version: version, Size: p.Size, InstalledAt: now, UsedAt: now}
+		delete(st.Missing, key(id))
+		protected := map[string]bool{key(id): true}
+		if pinned != "" {
+			protected[key(pinned)] = true
+		}
+		for _, k := range keep {
+			protected[key(k)] = true
+		}
 		var countries []string
 		for k := range st.Installed {
-			if k != "base" {
+			if k != "base" && !(pinned != "" && k == key(pinned)) {
 				countries = append(countries, k)
 			}
 		}
 		sort.Slice(countries, func(i, j int) bool {
 			return st.Installed[countries[i]].UsedAt.Before(st.Installed[countries[j]].UsedAt)
 		})
-		protected := map[string]bool{key(id): true}
-		for _, k := range keep {
-			protected[key(k)] = true
-		}
 		for len(countries) > MaxCountryPacks {
 			victim := ""
 			for _, k := range countries {

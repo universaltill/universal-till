@@ -2,6 +2,7 @@ package data
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
 	"testing"
 
@@ -72,5 +73,25 @@ func TestRefReader_PostcodeFallsBackToOutwardAndNeverInventsRegion(t *testing.T)
 	}
 	if ps, _, _ := rd.Postcode(context.Background(), gb, "GB", "ZZ9 9ZZ"); len(ps) != 0 {
 		t.Fatalf("unknown postcode: %+v", ps)
+	}
+}
+
+func TestAddressCountries_CurrentRowsOnlyMostUsedFirst(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, q := range []string{
+		`CREATE TABLE customer_address(id INTEGER PRIMARY KEY, country TEXT, valid_to TEXT)`,
+		`INSERT INTO customer_address(country, valid_to) VALUES ('fr',NULL),('DE',NULL),('de',NULL),('PT','2026-01-01'),(NULL,NULL),('XYZ',NULL)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := AddressCountries(context.Background(), db)
+	if err != nil || len(got) != 2 || got[0] != "DE" || got[1] != "FR" {
+		t.Fatalf("got %v err=%v", got, err)
 	}
 }

@@ -36,7 +36,7 @@ func installRefPacks(t *testing.T) {
 	build := func(id string, meta map[string]string, stmts ...string) {
 		p := filepath.Join(dir, id+".tmp")
 		testsupport.BuildRefPack(t, p, meta, stmts...)
-		if err := st.Install(id, p, refdata.Pack{ID: id, SHA256: "x", Size: 1}, "v1", time.Now()); err != nil {
+		if err := st.Install(id, p, refdata.Pack{ID: id, SHA256: "x", Size: 1}, "v1", time.Now(), ""); err != nil {
 			t.Fatal(err)
 		}
 	}

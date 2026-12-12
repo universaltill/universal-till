@@ -28,6 +28,7 @@ type fakeCloud struct {
 	status    int // when set, every request answers it
 	retry     string
 	badSum    bool
+	gone      map[string]bool // listed in the manifest, pack route answers 404
 	version   string
 }
 
@@ -99,8 +100,9 @@ func (f *fakeCloud) serve(w http.ResponseWriter, r *http.Request) {
 	case strings.Contains(r.URL.Path, "/v1/refdata/packs/"):
 		id := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
 		gz, ok := f.packs[id]
-		if !ok {
+		if !ok || f.gone[id] {
 			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"data":null,"error":{"code":"pack_not_found","message":"x"}}`))
 			return
 		}
 		f.hits = append(f.hits, id+" range="+r.Header.Get("Range")+" ifrange="+r.Header.Get("If-Range"))
@@ -281,20 +283,115 @@ func TestSync_NoCredentialOrBusyTillDoesNothing(t *testing.T) {
 	}
 }
 
-func TestStore_KeepsAtMostFiveCountryPacksLRU(t *testing.T) {
+func TestStore_PinnedAndBaseNeverEvicted_OthersLRUCappedAtEight(t *testing.T) {
 	st := &Store{Dir: t.TempDir()}
 	base := time.Now()
-	for i, c := range []string{"AA", "BB", "CC", "DD", "EE", "FF", "GG"} {
+	_ = os.MkdirAll(st.Dir+"/dl", 0o700)
+	put := func(c string, i int, pinned string) {
 		tmp := st.DownloadPath(c) + ".tmp"
-		_ = os.MkdirAll(st.Dir+"/dl", 0o700)
 		if err := os.WriteFile(tmp, []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := st.Install(c, tmp, Pack{SHA256: "s", Size: 1}, "v", base.Add(time.Duration(i)*time.Hour), "AA"); err != nil {
+		if err := st.Install(c, tmp, Pack{SHA256: "s", Size: 1}, "v", base.Add(time.Duration(i)*time.Hour), pinned); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if !st.Available("AA") || st.Available("BB") || st.Available("CC") || !st.Available("GG") {
-		t.Fatalf("LRU kept: AA(protected)=%v BB=%v CC=%v GG=%v", st.Available("AA"), st.Available("BB"), st.Available("CC"), st.Available("GG"))
+	put("base", 0, "AA")
+	for i, c := range []string{"AA", "BB", "CC", "DD", "EE", "FF", "GG", "HH", "II", "JJ", "KK", "LL"} {
+		put(c, i+1, "AA") // AA is the oldest, yet pinned
+	}
+	if !st.Available("base") || !st.Available("AA") {
+		t.Fatal("base and the pinned shop country are never evicted")
+	}
+	n := 0
+	for _, c := range []string{"BB", "CC", "DD", "EE", "FF", "GG", "HH", "II", "JJ", "KK", "LL"} {
+		if st.Available(c) {
+			n++
+		}
+	}
+	if n != MaxCountryPacks || st.Available("BB") || st.Available("CC") || st.Available("DD") || !st.Available("LL") {
+		t.Fatalf("others kept = %d (want %d), oldest three evicted", n, MaxCountryPacks)
+	}
+}
+
+func TestRequest_PickedCountryIsQueuedDownloadedAndInstalledWithoutIdleWait(t *testing.T) {
+	f, srv := newFake(t)
+	f.add(t, "base", baseMeta())
+	f.add(t, "GB", gbMeta())
+	f.add(t, "FR", map[string]string{"schema_version": "1", "kind": "country", "country": "FR", "version": "v1", "region_level": "1", "has_regions": "true"},
+		`INSERT INTO ref_city VALUES (1,'FR','Lyon','Lyon','ARA','','',45.7,4.8,500000)`)
+	s := newSyncer(t, srv, "GB")
+	s.Idle = func() bool { return false } // a busy till: only a request may download
+	s.Step(context.Background())
+	if f.manifests != 0 {
+		t.Fatal("busy and nothing asked: no request")
+	}
+	if !s.Request("fr") || !s.Request("FR") {
+		t.Fatal("a country without a pack is queued (twice is the same job)")
+	}
+	s.Step(context.Background())
+	if !s.Store.Available("FR") || !s.Store.Available("base") {
+		t.Fatalf("FR and base installed: %v", f.hits)
+	}
+	if s.Store.Available("GB") {
+		t.Fatal("the shop-country pack waits for an idle till")
+	}
+	cs, err := data.NewRefReader().Cities(context.Background(), s.Store.PackPath("FR"), "FR", "", "Ly", 5)
+	if err != nil || len(cs) != 1 || cs[0].Name != "Lyon" {
+		t.Fatalf("the city helper switches on for FR once its pack lands: %v %v", cs, err)
+	}
+	if len(s.requestedList()) != 0 || s.Request("FR") {
+		t.Fatal("an installed pack is not queued again")
+	}
+}
+
+func TestRequest_404IsRememberedFor24hAndNotAskedAgain(t *testing.T) {
+	f, srv := newFake(t)
+	f.add(t, "base", baseMeta())
+	s := newSyncer(t, srv)
+	s.Request("ZZ")
+	s.Step(context.Background()) // not in the manifest
+	if !s.Store.IsMissing("ZZ", time.Now()) || s.Request("ZZ") {
+		t.Fatal("ZZ is remembered as having no pack")
+	}
+	// A manifest that lists it but whose pack route answers 404.
+	f.add(t, "QQ", map[string]string{"schema_version": "1", "kind": "country", "country": "QQ", "version": "v1"})
+	f.gone = map[string]bool{"QQ": true}
+	_ = s.Store.Update(func(x *State) { x.ManifestAt = time.Time{} })
+	s.Request("QQ")
+	s.Step(context.Background())
+	hits := len(f.hits)
+	if !s.Store.IsMissing("QQ", time.Now()) || s.Request("QQ") || len(s.requestedList()) != 0 {
+		t.Fatal("a 404 pack is remembered and dropped from the queue")
+	}
+	s.Step(context.Background())
+	if len(f.hits) != hits {
+		t.Fatal("a remembered country is not asked again")
+	}
+	if s.Store.IsMissing("ZZ", time.Now().Add(25*time.Hour)) {
+		t.Fatal("the memory ends after 24 hours")
+	}
+}
+
+func TestRequest_RateLimitedPerHour(t *testing.T) {
+	f, srv := newFake(t)
+	f.add(t, "base", baseMeta())
+	for _, c := range []string{"AA", "BB", "CC", "DD"} {
+		f.add(t, c, map[string]string{"schema_version": "1", "kind": "country", "country": c, "version": "v1"})
+	}
+	s := newSyncer(t, srv)
+	s.MaxPerHour = 3
+	for _, c := range []string{"AA", "BB", "CC", "DD"} {
+		s.Request(c)
+	}
+	wait := s.Step(context.Background())
+	if len(f.hits) != 3 || s.Store.Available("DD") {
+		t.Fatalf("3 downloads per hour (base, AA, BB), got %v", f.hits)
+	}
+	if wait < 50*time.Minute || wait > 61*time.Minute {
+		t.Fatalf("wait until the window opens = %v", wait)
+	}
+	if got := s.requestedList(); len(got) != 2 {
+		t.Fatalf("CC and DD stay queued: %v", got)
 	}
 }

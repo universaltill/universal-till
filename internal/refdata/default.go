@@ -86,12 +86,25 @@ func NewSyncer(cfg *config.Config, sqlDB *sql.DB) *Syncer {
 			return &Client{HTTP: httpc, Endpoint: m.EndpointURL, StoreID: m.StoreID, Token: m.MerchantToken}
 		},
 		Countries: func() []string {
-			v, _, _ := set.Get(context.Background(), data.StoreCountrySettingsKey)
-			return []string{v}
+			ctx := context.Background()
+			v, _, _ := set.Get(ctx, data.StoreCountrySettingsKey)
+			saved, _ := data.AddressCountries(ctx, sqlDB)
+			return append([]string{v}, saved...)
 		},
 		Validate: data.ValidateRefPack,
 		Idle:     func() bool { return idleFor(20 * time.Second) },
 	}
 	current.Store(s)
 	return s
+}
+
+// Request queues a country's pack on the running downloader (a form picked
+// it). It reports whether a download is queued or on its way; false when there
+// is nothing to wait for or no downloader runs (demo, no credential).
+func Request(cc string) bool {
+	s := current.Load()
+	if s == nil || s.Conn == nil || s.Conn() == nil {
+		return false
+	}
+	return s.Request(cc)
 }

@@ -432,3 +432,22 @@ func (r *RefReader) Postcode(ctx context.Context, path, country, postcode string
 	}
 	return places, m.PostcodeScope, nil
 }
+
+// AddressCountries lists the distinct countries saved on current customer
+// addresses (ISO alpha-2), most used first.
+func AddressCountries(ctx context.Context, db *sql.DB) ([]string, error) {
+	rows, err := db.QueryContext(ctx, `SELECT UPPER(country) FROM customer_address WHERE valid_to IS NULL AND country IS NOT NULL AND LENGTH(country) = 2 GROUP BY UPPER(country) ORDER BY COUNT(*) DESC, 1`)
+	if err != nil {
+		return nil, fmt.Errorf("address countries: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var c string
+		if err := rows.Scan(&c); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}

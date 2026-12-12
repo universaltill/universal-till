@@ -26,6 +26,13 @@ func registerRefdataLookup(mux *http.ServeMux, d *common.Deps) {
 		out := map[string]any{"attribution": refdata.Attribution()}
 		path := refdata.CountryPath(country)
 		ctx := r.Context()
+		if path == "" && len(country) == 2 {
+			// A country with no pack yet: queue it for the background download
+			// (never inline); the form stays free text and asks again later.
+			if refdata.Request(country) {
+				out["pending"] = true
+			}
+		}
 		if path != "" {
 			rd := refdata.Reader()
 			switch q.Get("kind") {

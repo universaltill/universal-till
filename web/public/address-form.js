@@ -171,15 +171,24 @@
       list.forEach(function (r) { var o = document.createElement('option'); o.value = r.name; o.textContent = r.name; o.setAttribute('data-code', r.code); regionSel.appendChild(o); });
       put(regionSel, v);
     }
-    function loadRegions() {
-      var c = country(); if (c === lastCountry) return; lastCountry = c;
+    var polls = 0, pollTimer = 0, noPack = false;
+    function loadRegions(force) {
+      var c = country(); if (c === lastCountry && force !== true) return;
+      if (c !== lastCountry) { polls = 0; clearTimeout(pollTimer); }
+      lastCountry = c;
       var mine = ++rseq;
       if (!c) { useText(); return; }
       get({ kind: 'regions', country: c }).then(function (d) {
         if (mine !== rseq) return;
-        if (d.regions && d.regions.length) useSelect(d.regions); else useText();
+        noPack = !(d.regions && d.regions.length);
+        if (!noPack) useSelect(d.regions); else useText();
+        // The country's pack is being downloaded in the background: look again
+        // in a few seconds (a local read) so the helpers switch on without a reload.
+        if (d.pending && polls < 8) { polls++; clearTimeout(pollTimer); pollTimer = setTimeout(function () { loadRegions(true); }, 6000); }
       });
     }
+    // Also look again when the cursor reaches the city or postcode box (the pack may have landed).
+    [cityEl, postEl].forEach(function (el) { if (el) el.addEventListener('focus', function () { if (noPack && country()) loadRegions(true); }); });
     function hide() { if (cityList) { cityList.hidden = true; cityList.textContent = ''; } cur = -1; if (cityEl) cityEl.setAttribute('aria-expanded', 'false'); }
     function mark(i) {
       var rows = cityList.querySelectorAll('[role=option]'); cur = Math.max(-1, Math.min(rows.length - 1, i));
@@ -239,7 +248,7 @@
     if (postEl) postEl.addEventListener('change', fillFromPostcode);
     var csel = root.getAttribute('data-country-sel');
     var cEl = csel ? document.querySelector(csel) : fld('country');
-    if (cEl) { cEl.addEventListener('change', loadRegions); cEl.addEventListener('input', loadRegions); }
+    if (cEl) { cEl.addEventListener('change', function () { loadRegions(); }); cEl.addEventListener('input', function () { loadRegions(); }); }
     loadRegions();
   });
 })();
