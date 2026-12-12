@@ -14,6 +14,8 @@
 {{ end }}
 
 {{ $c := .c }}
+{{ $hasDel := or (not $c.Main.IsZero) $c.DeliveryPhone $c.DeliveryInstructions }}
+{{ $hasBill := or (not $c.Billing.IsZero) $c.VATNumber $c.BillingContact $c.BillingSame }}
 <form class="card" method="post" hx-boost="false" autocomplete="off"
       action="{{ if .isNew }}/ui/customers{{ else }}/ui/customers/{{ .idPath }}{{ end }}"
       style="display:grid; gap:.8rem; max-inline-size:36rem">
@@ -27,49 +29,9 @@
   <label>{{ T "customers.field.email" }}
     <input type="email" name="email" value="{{ $c.Email }}" maxlength="254" dir="ltr" {{ if eq .errField "email" }}aria-invalid="true" autofocus{{ end }} style="inline-size:100%; box-sizing:border-box">
   </label>
-  <fieldset class="sd-fieldset" style="border:1px solid var(--border, #ddd); border-radius:.5rem; display:grid; gap:.8rem; margin:0">
-    <legend>{{ T "customers.field.delivery_address" }}</legend>
-    {{ if and (not .isNew) (not $c.Main.IsZero) }}
-    <div role="radiogroup" style="display:flex; flex-wrap:wrap; gap:1rem">
-      <label style="display:flex; gap:.4rem; align-items:center; min-block-size:44px"><input type="radio" name="address_change" value="correct" checked> {{ T "customers.address.correct" }}</label>
-      <label style="display:flex; gap:.4rem; align-items:center; min-block-size:44px"><input type="radio" name="address_change" value="moved"> {{ T "customers.address.moved" }}</label>
-    </div>
-    {{ end }}
-    {{ template "address_form" dict "P" "address" "ID" "cust-addr-" "A" $c.Main.Map "CityName" "address_city" "Endpoint" "/ui/customers/address-lookup" "Country" .country "ShowCountry" true "Req" false "TID" "customer-address" }}
-    <label>{{ T "customers.field.delivery_phone" }}
-      <input type="tel" name="delivery_phone" value="{{ $c.DeliveryPhone }}" maxlength="40" dir="ltr" inputmode="tel" {{ if eq .errField "delivery_phone" }}aria-invalid="true" autofocus{{ end }} style="inline-size:100%; box-sizing:border-box">
-    </label>
-    <label>{{ T "customers.field.delivery_instructions" }}
-      <textarea name="delivery_instructions" rows="2" maxlength="1000" dir="auto" data-osk-enter="newline" {{ if eq .errField "delivery_instructions" }}aria-invalid="true" autofocus{{ end }} style="inline-size:100%; box-sizing:border-box">{{ $c.DeliveryInstructions }}</textarea>
-    </label>
-  </fieldset>
-  <fieldset class="sd-fieldset" style="border:1px solid var(--border, #ddd); border-radius:.5rem; display:grid; gap:.8rem; margin:0">
-    <legend>{{ T "customers.field.billing_address" }}</legend>
-    <label>{{ T "customers.field.vat_number" }}
-      <input type="text" name="vat_number" value="{{ $c.VATNumber }}" maxlength="20" dir="ltr" autocapitalize="characters" {{ if eq .errField "vat_number" }}aria-invalid="true" autofocus{{ end }} style="inline-size:100%; box-sizing:border-box">
-    </label>
-    <label>{{ T "customers.field.billing_contact" }}
-      <input type="text" name="billing_contact" value="{{ $c.BillingContact }}" maxlength="200" dir="auto" {{ if eq .errField "billing_contact" }}aria-invalid="true" autofocus{{ end }} style="inline-size:100%; box-sizing:border-box">
-    </label>
-    <label style="display:flex; gap:.6rem; align-items:center; min-block-size:44px">
-      <input type="checkbox" name="billing_same" value="1" data-hide-when-checked="#cust-billing-fields" {{ if $c.BillingSame }}checked{{ end }} style="inline-size:1.5rem; block-size:1.5rem; flex:none">
-      <span>{{ T "customers.billing.same" }}</span>
-    </label>
-    <div id="cust-billing-fields" style="display:grid; gap:.8rem"{{ if $c.BillingSame }} hidden{{ end }}>
-      {{ if and (not .isNew) (not $c.Billing.IsZero) }}
-      <div role="radiogroup" style="display:flex; flex-wrap:wrap; gap:1rem">
-        <label style="display:flex; gap:.4rem; align-items:center; min-block-size:44px"><input type="radio" name="billing_change" value="correct" checked> {{ T "customers.address.correct" }}</label>
-        <label style="display:flex; gap:.4rem; align-items:center; min-block-size:44px"><input type="radio" name="billing_change" value="moved"> {{ T "customers.address.moved" }}</label>
-      </div>
-      {{ end }}
-      {{ template "address_form" dict "P" "billing" "ID" "cust-bill-" "A" $c.Billing.Map "CityName" "billing_city" "Endpoint" "/ui/customers/address-lookup" "Country" .country "ShowCountry" true "Req" false "TID" "customer-billing" }}
-    </div>
-  </fieldset>
-  <script src="/public/address-list.js?v={{ assetv "public/address-list.js" }}" defer></script>
-  <script src="/public/address-form.js?v={{ assetv "public/address-form.js" }}" defer></script>
   <label style="display:flex; gap:.6rem; align-items:flex-start; min-block-size:44px">
     <input type="checkbox" name="marketing_consent" value="1" {{ if $c.MarketingConsent }}checked{{ end }} style="inline-size:1.5rem; block-size:1.5rem; flex:none">
-    <span>{{ T "customers.consent.label" }}<br><span class="muted">{{ T "customers.consent.help" }}</span></span>
+    <span>{{ T "customers.consent.label" }}</span>
   </label>
 
   {{ if .dups }}
@@ -89,5 +51,54 @@
     <button class="btn primary" type="submit">{{ T "customers.form.save" }}</button>
     {{ end }}
   </p>
+  <p style="margin:0; display:flex; flex-wrap:wrap; gap:.5rem">
+    <button type="button" class="btn secondary" data-toggle-block="#blk-delivery" aria-controls="blk-delivery" aria-expanded="{{ if $hasDel }}true{{ else }}false{{ end }}" style="min-block-size:44px">+ {{ T "customers.field.delivery_address" }}</button>
+    <button type="button" class="btn secondary" data-toggle-block="#blk-billing" aria-controls="blk-billing" aria-expanded="{{ if $hasBill }}true{{ else }}false{{ end }}" style="min-block-size:44px">+ {{ T "customers.field.billing_address" }}</button>
+    <button type="button" class="btn secondary" data-toggle-block="#blk-notes" aria-controls="blk-notes" aria-expanded="{{ if $c.Notes }}true{{ else }}false{{ end }}" style="min-block-size:44px">+ {{ T "customers.notes.title" }}</button>
+  </p>
+  <fieldset id="blk-notes" class="sd-fieldset opt-block"{{ if not $c.Notes }} hidden{{ end }} style="border:1px solid var(--border, #ddd); border-radius:.5rem; display:grid; gap:.8rem; margin:0">
+    <legend>{{ T "customers.notes.title" }}</legend>
+    <textarea name="notes" rows="4" maxlength="{{ .maxNotes }}" dir="auto" data-osk-enter="newline" aria-label="{{ T "customers.notes.title" }}" {{ if eq .errField "notes" }}aria-invalid="true" autofocus{{ end }} style="inline-size:100%; box-sizing:border-box">{{ $c.Notes }}</textarea>
+  </fieldset>
+  <fieldset id="blk-delivery" class="sd-fieldset opt-block"{{ if not $hasDel }} hidden{{ end }} style="border:1px solid var(--border, #ddd); border-radius:.5rem; display:grid; gap:.8rem; margin:0">
+    <legend>{{ T "customers.field.delivery_address" }}</legend>
+    {{ if and (not .isNew) (not $c.Main.IsZero) }}
+    <div role="radiogroup" style="display:flex; flex-wrap:wrap; gap:1rem">
+      <label style="display:flex; gap:.4rem; align-items:center; min-block-size:44px"><input type="radio" name="address_change" value="correct" checked> {{ T "customers.address.correct" }}</label>
+      <label style="display:flex; gap:.4rem; align-items:center; min-block-size:44px"><input type="radio" name="address_change" value="moved"> {{ T "customers.address.moved" }}</label>
+    </div>
+    {{ end }}
+    {{ template "address_form" dict "P" "address" "ID" "cust-addr-" "A" $c.Main.Map "CityName" "address_city" "Endpoint" "/ui/customers/address-lookup" "Country" .country "ShowCountry" true "Req" false "TID" "customer-address" }}
+    <label>{{ T "customers.field.delivery_phone" }}
+      <input type="tel" name="delivery_phone" value="{{ $c.DeliveryPhone }}" maxlength="40" dir="ltr" inputmode="tel" {{ if eq .errField "delivery_phone" }}aria-invalid="true" autofocus{{ end }} style="inline-size:100%; box-sizing:border-box">
+    </label>
+    <label>{{ T "customers.field.delivery_instructions" }}
+      <textarea name="delivery_instructions" rows="2" maxlength="1000" dir="auto" data-osk-enter="newline" {{ if eq .errField "delivery_instructions" }}aria-invalid="true" autofocus{{ end }} style="inline-size:100%; box-sizing:border-box">{{ $c.DeliveryInstructions }}</textarea>
+    </label>
+  </fieldset>
+  <fieldset id="blk-billing" class="sd-fieldset opt-block"{{ if not $hasBill }} hidden{{ end }} style="border:1px solid var(--border, #ddd); border-radius:.5rem; display:grid; gap:.8rem; margin:0">
+    <legend>{{ T "customers.field.billing_address" }}</legend>
+    <label>{{ T "customers.field.vat_number" }}
+      <input type="text" name="vat_number" value="{{ $c.VATNumber }}" maxlength="20" dir="ltr" autocapitalize="characters" {{ if eq .errField "vat_number" }}aria-invalid="true" autofocus{{ end }} style="inline-size:100%; box-sizing:border-box">
+    </label>
+    <label>{{ T "customers.field.billing_contact" }}
+      <input type="text" name="billing_contact" value="{{ $c.BillingContact }}" maxlength="200" dir="auto" {{ if eq .errField "billing_contact" }}aria-invalid="true" autofocus{{ end }} style="inline-size:100%; box-sizing:border-box">
+    </label>
+    <label style="display:flex; gap:.6rem; align-items:center; min-block-size:44px">
+      <input type="checkbox" name="billing_same" value="1" data-hide-when-checked="#cust-billing-fields" {{ if $c.BillingSame }}checked{{ end }} style="inline-size:1.5rem; block-size:1.5rem; flex:none">
+      <span>{{ T "customers.billing.same" }}</span>
+    </label>
+    <div id="cust-billing-fields" class="opt-block" style="display:grid; gap:.8rem"{{ if $c.BillingSame }} hidden{{ end }}>
+      {{ if and (not .isNew) (not $c.Billing.IsZero) }}
+      <div role="radiogroup" style="display:flex; flex-wrap:wrap; gap:1rem">
+        <label style="display:flex; gap:.4rem; align-items:center; min-block-size:44px"><input type="radio" name="billing_change" value="correct" checked> {{ T "customers.address.correct" }}</label>
+        <label style="display:flex; gap:.4rem; align-items:center; min-block-size:44px"><input type="radio" name="billing_change" value="moved"> {{ T "customers.address.moved" }}</label>
+      </div>
+      {{ end }}
+      {{ template "address_form" dict "P" "billing" "ID" "cust-bill-" "A" $c.Billing.Map "CityName" "billing_city" "Endpoint" "/ui/customers/address-lookup" "Country" .country "ShowCountry" true "Req" false "TID" "customer-billing" }}
+    </div>
+  </fieldset>
+  <script src="/public/address-list.js?v={{ assetv "public/address-list.js" }}" defer></script>
+  <script src="/public/address-form.js?v={{ assetv "public/address-form.js" }}" defer></script>
 </form>
 {{ end }}

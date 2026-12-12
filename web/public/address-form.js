@@ -68,6 +68,16 @@
     if (add) add.addEventListener('click', function () { showExtra(); var l3 = fld('line3'); if (l3) l3.focus(); });
     root.querySelector('[data-addr-manual]').addEventListener('click', function () { close(); var l = fld('line1'); if (l) l.focus(); });
   });
+  // Short "+ ..." buttons that open an optional block of the customer form on demand.
+  Array.prototype.forEach.call(document.querySelectorAll('[data-toggle-block]'), function (b) {
+    var blk = document.querySelector(b.getAttribute('data-toggle-block'));
+    if (!blk) return;
+    b.addEventListener('click', function () {
+      blk.hidden = !blk.hidden;
+      b.setAttribute('aria-expanded', blk.hidden ? 'false' : 'true');
+      if (!blk.hidden) { var f = blk.querySelector('input, textarea'); if (f) f.focus(); }
+    });
+  });
   // A tick that hides a block while ticked (Billing "same as delivery address").
   Array.prototype.forEach.call(document.querySelectorAll('[data-hide-when-checked]'), function (cb) {
     var t = document.querySelector(cb.getAttribute('data-hide-when-checked'));

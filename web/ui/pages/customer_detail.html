@@ -18,6 +18,13 @@
 <div class="sync-banner" role="status">{{ T "customers.replica_note" }}</div>
 {{ end }}
 
+<div class="tab-bar" role="tablist" id="customer-tabs" data-hscroll-ok style="display:flex; gap:.4rem; flex-wrap:wrap; margin-block:1rem .6rem">
+  <button type="button" class="tab active" role="tab" id="ctab-details" aria-controls="cpanel-details" aria-selected="true" data-ctab="details" style="min-block-size:44px">{{ T "customers.tab.details" }}</button>
+  <button type="button" class="tab" role="tab" id="ctab-visits" aria-controls="cpanel-visits" aria-selected="false" tabindex="-1" data-ctab="visits" style="min-block-size:44px">{{ T "customers.tab.visits" }}</button>
+  <button type="button" class="tab" role="tab" id="ctab-history" aria-controls="cpanel-history" aria-selected="false" tabindex="-1" data-ctab="history" style="min-block-size:44px">{{ T "customers.address.history" }}</button>
+</div>
+
+<div role="tabpanel" id="cpanel-details" aria-labelledby="ctab-details" data-cpanel="details">
 <div class="card">
   <h2>{{ T "customers.detail.contact" }}</h2>
   <dl style="display:grid; grid-template-columns:auto 1fr; gap:.3rem 1rem; margin:0">
@@ -53,20 +60,26 @@
   </dl>
 </div>
 {{ end }}
-{{ if gt (len .addrHistory) 1 }}
+{{ if .lastNote }}
 <div class="card" style="margin-block-start:1rem">
-  <h2>{{ T "customers.address.history" }}</h2>
-  <ul style="list-style:none; margin:0; padding:0; display:grid; gap:.6rem">
-    {{ range .addrHistory }}
-    <li style="display:grid; gap:.1rem">
-      <span class="muted">{{ T "customers.address.from" }} {{ date .ValidFrom }}{{ if .ValidTo }} · {{ T "customers.address.to" }} {{ date .ValidTo }}{{ else }} · {{ T "customers.address.current" }}{{ end }} · {{ T "customers.address.orders" }}: {{ .Orders }}</span>
-      <span><bdi>{{ .Address.Line1 }}{{ if .Address.Line2 }}, {{ .Address.Line2 }}{{ end }}{{ if .Address.City }}, {{ .Address.City }}{{ end }}{{ if .Address.Postcode }} {{ .Address.Postcode }}{{ end }}</bdi></span>
-    </li>
-    {{ end }}
-  </ul>
+  <h2>{{ T "customers.notes.last" }}</h2>
+  <p style="margin:0; display:flex; gap:.6rem; align-items:baseline; flex-wrap:wrap"><span class="muted">{{ datetime .lastNote.CreatedAt }}</span> <bdi style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-inline-size:100%">{{ .lastNote.Note }}</bdi></p>
+  <p style="margin:.4rem 0 0"><a href="#visits" data-ctab-link="visits" style="display:inline-block; min-block-size:44px; line-height:44px">{{ T "customers.notes.all" }}</a></p>
 </div>
 {{ end }}
+{{ if .lastVisit }}
+<div class="card" style="margin-block-start:1rem">
+  <h2>{{ T "customers.visits.last" }}</h2>
+  <p style="margin:0; display:flex; gap:.6rem; align-items:baseline; flex-wrap:wrap; justify-content:space-between">
+    <span><strong>{{ datetime .lastVisit.At }}</strong> <span class="muted">{{ if .lastVisit.DisplayNo }}{{ .lastVisit.DisplayNo }}{{ else }}{{ .lastVisit.ReceiptNo }}{{ end }}</span></span>
+    <span>{{ money .lastVisit.Total }}</span>
+  </p>
+  <p style="margin:.4rem 0 0"><a href="#visits" data-ctab-link="visits" style="display:inline-block; min-block-size:44px; line-height:44px">{{ T "customers.visits.all" }}</a></p>
+</div>
+{{ end }}
+</div>
 
+<div role="tabpanel" id="cpanel-visits" aria-labelledby="ctab-visits" data-cpanel="visits">
 <div class="card" style="margin-block-start:1rem">
   <h2>{{ T "customers.notes.title" }}</h2>
   {{ template "customer_notes" . }}
@@ -130,13 +143,28 @@
     </li>
     {{ end }}
   </ul>
-  {{ if .moreVisits }}<p class="muted">{{ T "customers.visits.more" }}</p>{{ end }}
   {{ else }}
   <p class="muted">{{ T "customers.visits.empty" }}</p>
   {{ end }}
 </div>
+</div>
 
-<p class="muted" style="margin-block-start:1rem">{{ T "customers.remove.explain" }}</p>
+<div role="tabpanel" id="cpanel-history" aria-labelledby="ctab-history" data-cpanel="history">
+<div class="card" style="margin-block-start:1rem">
+  {{ if .addrHistory }}
+  <ul style="list-style:none; margin:0; padding:0; display:grid; gap:.6rem">
+    {{ range .addrHistory }}
+    <li style="display:grid; gap:.1rem">
+      <span class="muted">{{ T "customers.address.from" }} {{ date .ValidFrom }}{{ if .ValidTo }} · {{ T "customers.address.to" }} {{ date .ValidTo }}{{ else }} · {{ T "customers.address.current" }}{{ end }} · {{ T "customers.address.orders" }}: {{ .Orders }}</span>
+      <span><bdi>{{ .Address.Line1 }}{{ if .Address.Line2 }}, {{ .Address.Line2 }}{{ end }}{{ if .Address.City }}, {{ .Address.City }}{{ end }}{{ if .Address.Postcode }} {{ .Address.Postcode }}{{ end }}</bdi></span>
+    </li>
+    {{ end }}
+  </ul>
+  {{ else }}<p class="muted">{{ T "customers.address.none" }}</p>{{ end }}
+</div>
+</div>
+<script src="/public/customer-tabs.js?v={{ assetv "public/customer-tabs.js" }}" defer></script>
+
 <p style="margin-block-start:.4rem"><a href="/settings#settings-data" style="display:inline-block; min-block-size:44px; line-height:44px">{{ T "customers.erase_link" }}</a></p>
 {{ end }}
 
@@ -156,7 +184,6 @@
   {{ if $n.errKey }}<p class="tag warn" role="status">{{ template "customer_notes_err" $n }}</p>{{ end }}
   {{ else }}
   <form hx-post="/ui/customers/{{ $n.idPath }}/notes" hx-target="#customer-notes" hx-swap="outerHTML" action="/ui/customers/{{ $n.idPath }}/notes" method="post">
-    <p class="muted" style="margin-block-start:0">{{ T "customers.notes.help" }}</p>
     <textarea name="notes" rows="5" dir="auto" data-osk-enter="newline" maxlength="{{ $n.maxLength }}" aria-label="{{ T "customers.notes.title" }}" style="inline-size:100%; box-sizing:border-box">{{ $n.notes }}</textarea>
     <p style="margin-block:.6rem 0">
       <button class="btn primary" type="submit">{{ T "customers.notes.save" }}</button>

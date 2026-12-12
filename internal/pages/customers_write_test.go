@@ -110,7 +110,7 @@ func TestCustomers_ListAndDetailShowAddEditRemove(t *testing.T) {
 		}
 	}
 	detail := custDo(mux, http.MethodGet, "/customers/c-pat", nil, nil).Body.String()
-	for _, want := range []string{`href="/customers/c-pat/edit"`, `data-customer-remove="c-pat"`, "Their past sales stay in your reports without a name"} {
+	for _, want := range []string{`href="/customers/c-pat/edit"`, `data-customer-remove="c-pat"`} {
 		if !strings.Contains(detail, want) {
 			t.Errorf("detail lacks %q", want)
 		}

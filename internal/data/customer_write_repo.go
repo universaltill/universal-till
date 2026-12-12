@@ -52,6 +52,7 @@ type CustomerInput struct {
 	// an edit corrects the current row in place).
 	BillingSame, MainMoved, BillingMoved bool
 	BillingContact                       string
+	Notes                                string // the customer's free-text notes (staff only)
 }
 
 const (
@@ -126,6 +127,11 @@ func (in CustomerInput) Clean() (CustomerInput, error) {
 		return out, &CustomerFieldError{"billing_contact"}
 	}
 	out.BillingContact = bc
+	notes := strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(in.Notes, "\r\n", "\n"), "\r", ""))
+	if !utf8.ValidString(notes) || utf8.RuneCountInString(notes) > MaxCustomerNotesRunes {
+		return out, &CustomerFieldError{"notes"}
+	}
+	out.Notes = notes
 	addr := strings.TrimSpace(strings.ReplaceAll(in.Address, "\r\n", "\n"))
 	if !utf8.ValidString(addr) || utf8.RuneCountInString(addr) > maxCustomerAddress {
 		return out, &CustomerFieldError{"address"}
@@ -273,10 +279,10 @@ func (r *POSRepo) CreateCustomer(ctx context.Context, in CustomerInput, actorID,
 		consentAt = now
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE customers SET marketing_consent = ?, marketing_consent_at = ?, updated_at = ?, source = ?, rev = 1, sync_state = 'local',
-  company_name = ?, vat_number = ?, billing_address = ?, delivery_address = ?, delivery_phone = ?, delivery_instructions = ?, billing_contact = ?, billing_same = ? WHERE id = ?`,
+  company_name = ?, vat_number = ?, billing_address = ?, delivery_address = ?, delivery_phone = ?, delivery_instructions = ?, billing_contact = ?, billing_same = ?, notes = ? WHERE id = ?`,
 		b2i(in.MarketingConsent), consentAt, now, source,
 		nullIfEmpty(in.Company), nullIfEmpty(in.VATNumber), nullIfEmpty(in.BillingAddress), nullIfEmpty(in.DeliveryAddress), nullIfEmpty(in.DeliveryPhone), nullIfEmpty(in.DeliveryInstructions),
-		nullIfEmpty(in.BillingContact), b2i(in.BillingSame), id); err != nil {
+		nullIfEmpty(in.BillingContact), b2i(in.BillingSame), nullIfEmpty(in.Notes), id); err != nil {
 		return "", fmt.Errorf("customer create: %w", err)
 	}
 	for _, a := range []struct {
@@ -325,11 +331,11 @@ func (r *POSRepo) UpdateCustomer(ctx context.Context, id string, in CustomerInpu
 	}
 	defer func() { _ = tx.Rollback() }()
 	var cur CustomerInput
-	var email, phone, upd, vat, dph, dins, bcon sql.NullString
+	var email, phone, upd, vat, dph, dins, bcon, curNotes sql.NullString
 	var consent, bsame int
 	err = tx.QueryRowContext(ctx, `SELECT name, email, phone, marketing_consent, updated_at,
-  vat_number, delivery_phone, delivery_instructions, billing_contact, billing_same FROM customers WHERE id = ? AND name <> ''`, id).
-		Scan(&cur.Name, &email, &phone, &consent, &upd, &vat, &dph, &dins, &bcon, &bsame)
+  vat_number, delivery_phone, delivery_instructions, billing_contact, billing_same, notes FROM customers WHERE id = ? AND name <> ''`, id).
+		Scan(&cur.Name, &email, &phone, &consent, &upd, &vat, &dph, &dins, &bcon, &bsame, &curNotes)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrCustomerNotFound
 	}
@@ -362,7 +368,7 @@ func (r *POSRepo) UpdateCustomer(ctx context.Context, id string, in CustomerInpu
 		{"address", noPC(noCo(curMain)) == noPC(noCo(in.Main))}, {"postcode", curMain.Postcode == in.Main.Postcode},
 		{"company", curBill.Company == in.Billing.Company}, {"vat_number", vat.String == in.VATNumber},
 		{"billing_address", noCo(curBill) == noCo(in.Billing)},
-		{"billing_same", (bsame == 1) == in.BillingSame}, {"billing_contact", bcon.String == in.BillingContact}, {"delivery_phone", dph.String == in.DeliveryPhone}, {"delivery_instructions", dins.String == in.DeliveryInstructions}} {
+		{"notes", curNotes.String == in.Notes}, {"billing_same", (bsame == 1) == in.BillingSame}, {"billing_contact", bcon.String == in.BillingContact}, {"delivery_phone", dph.String == in.DeliveryPhone}, {"delivery_instructions", dins.String == in.DeliveryInstructions}} {
 		if !p.same {
 			changed = append(changed, p.n)
 		}
@@ -386,13 +392,13 @@ func (r *POSRepo) UpdateCustomer(ctx context.Context, id string, in CustomerInpu
 	if _, err := tx.ExecContext(ctx, `
 UPDATE customers SET name = ?, phone = ?, phone_e164 = ?, email = ?, address = ?, postcode = ?,
   company_name = ?, vat_number = ?, billing_address = ?, delivery_address = ?, delivery_phone = ?, delivery_instructions = ?,
-  billing_contact = ?, billing_same = ?,
+  billing_contact = ?, billing_same = ?, notes = ?,
   marketing_consent = ?, marketing_consent_at = ?, updated_at = ?, rev = rev + 1,
   sync_state = CASE WHEN sync_state = 'sent' THEN 'pending' ELSE sync_state END
 WHERE id = ? AND name <> ''`,
 		in.Name, nullIfEmpty(in.Phone), phoneE164Value(in.Phone, region), nullIfEmpty(in.Email), nullIfEmpty(in.Address), nullIfEmpty(in.Postcode),
 		nullIfEmpty(in.Company), nullIfEmpty(in.VATNumber), nullIfEmpty(in.BillingAddress), nullIfEmpty(in.DeliveryAddress), nullIfEmpty(in.DeliveryPhone), nullIfEmpty(in.DeliveryInstructions),
-		nullIfEmpty(in.BillingContact), b2i(in.BillingSame),
+		nullIfEmpty(in.BillingContact), b2i(in.BillingSame), nullIfEmpty(in.Notes),
 		b2i(in.MarketingConsent), consentAt, now, id); err != nil {
 		return fmt.Errorf("customer update: %w", err)
 	}

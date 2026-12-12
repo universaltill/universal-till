@@ -225,7 +225,19 @@ func registerCustomers(mux *http.ServeMux, d *common.Deps) {
 			httpx.RenderError(w, r, http.StatusInternalServerError, "common.error.server", err)
 			return
 		}
+		var lastNote *data.CustomerVisitNote
+		for i := range allNotes {
+			if lastNote == nil || allNotes[i].CreatedAt > lastNote.CreatedAt {
+				lastNote = &allNotes[i]
+			}
+		}
+		var lastVisit *customerVisitView
+		if len(views) > 0 {
+			lastVisit = &views[0]
+		}
 		httpx.Render("ui/pages/customer_detail.html", map[string]any{
+			"lastNote":     lastNote,
+			"lastVisit":    lastVisit,
 			"addrHistory":  addrHist,
 			"title":        httpx.T(httpx.RequestLocale(r), "nav.customers"),
 			"theme":        d.ResolvedTheme(r),
@@ -261,6 +273,7 @@ func registerCustomers(mux *http.ServeMux, d *common.Deps) {
 			"errField":    errField,
 			"dups":        dups,
 			"country":     shopCountryCode(d, r),
+			"maxNotes":    data.MaxCustomerNotesRunes,
 		}
 	}
 	renderForm := func(w http.ResponseWriter, r *http.Request, status int, v map[string]any) {
@@ -329,12 +342,12 @@ func registerCustomers(mux *http.ServeMux, d *common.Deps) {
 			DeliveryPhone:    r.PostFormValue("delivery_phone"), DeliveryInstructions: r.PostFormValue("delivery_instructions"),
 			// The standard address shape, three blocks (address_*, billing_*, delivery_*).
 			Main: customerAddressFromForm(r, "address"), Billing: customerAddressFromForm(r, "billing"),
-			BillingSame: r.PostFormValue("billing_same") == "1", BillingContact: r.PostFormValue("billing_contact"),
+			BillingSame: r.PostFormValue("billing_same") == "1", BillingContact: r.PostFormValue("billing_contact"), Notes: r.PostFormValue("notes"),
 			MainMoved: r.PostFormValue("address_change") == "moved", BillingMoved: r.PostFormValue("billing_change") == "moved",
 		}
 		typed := data.CustomerDetail{ID: id, Name: in.Name, Phone: in.Phone, Email: in.Email,
 			MarketingConsent: in.MarketingConsent, UpdatedAt: r.PostFormValue("updated_at"),
-			VATNumber: in.VATNumber, Main: in.Main, Billing: in.Billing, BillingSame: in.BillingSame, BillingContact: in.BillingContact,
+			VATNumber: in.VATNumber, Main: in.Main, Billing: in.Billing, BillingSame: in.BillingSame, BillingContact: in.BillingContact, Notes: in.Notes,
 			DeliveryPhone: in.DeliveryPhone, DeliveryInstructions: in.DeliveryInstructions}
 		if isReplica(r) {
 			key := "customers.error.replica_add_use_primary"
@@ -393,7 +406,7 @@ func registerCustomers(mux *http.ServeMux, d *common.Deps) {
 		if vn != "" {
 			u += "?vn=" + vn
 		}
-		http.Redirect(w, r, u+"#customer-visits", http.StatusSeeOther)
+		http.Redirect(w, r, u+"#visits", http.StatusSeeOther)
 	}
 	visitNoteGate := func(w http.ResponseWriter, r *http.Request) bool {
 		if !sameOriginRequest(r) {
