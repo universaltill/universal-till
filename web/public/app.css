@@ -6494,7 +6494,24 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
    status text, not the amber pill: the words carry the state. */
 .statusbar .sb-cloud-auth[href] { position: relative; }
 .statusbar .sb-cloud-auth.is-selfhealing { color: inherit; background: transparent; font-weight: 400; padding-inline: 0; }
-.statusbar .sb-cloud-auth-btn { text-decoration: underline; }
+.statusbar .sb-cloud-auth-btn { text-decoration: underline; white-space: nowrap; }
+/* ut-docs#7993 F2: words, then the action; on a phone the action sits on its own line. */
+.statusbar .sb-cloud-auth.is-heal { flex-wrap: wrap; column-gap: .35rem; row-gap: 0; }
+.statusbar .sb-cloud-auth.is-heal .sb-cloud-auth-text { flex: 1 1 0; min-inline-size: 0; }
+.statusbar .sb-cloud-auth-ask { white-space: nowrap; }
+@media (max-width: 600px) {
+  /* The action (a manager's button or a cashier's "Ask a manager") takes its own line. */
+  .statusbar .sb-cloud-auth.is-heal .sb-cloud-auth-sep { display: none; }
+  .statusbar .sb-cloud-auth.is-heal :is(.sb-cloud-auth-btn, .sb-cloud-auth-ask) { flex-basis: 100%; }
+  .statusbar .sb-cloud-auth.is-heal { border-radius: .75rem; }
+}
+@media (max-width: 480px) {
+  /* The ut-docs#7093 one-row, sideways-scrolling status bar keeps every chip at its one-line
+     width; let this chip wrap inside the screen so nobody has to scroll to read it. */
+  body:not(.sale-screen) .statusbar > #sb-cloud-auth-mount { flex: 0 1 auto; min-inline-size: 0; max-inline-size: calc(100vw - 2rem); }
+  body:not(.sale-screen) .statusbar > #sb-cloud-auth-mount:has(.sb-cloud-auth.is-selfhealing) { min-inline-size: min(12rem, calc(100vw - 2rem)); }
+  body:not(.sale-screen) .statusbar > #sb-cloud-auth-mount:has(.sb-cloud-auth.is-heal:not(.is-selfhealing)) { min-inline-size: min(17rem, calc(100vw - 2rem)); }
+}
 /* ut-docs#6977: last cloud sync (cloud_sync_chip.html). Plain status text
    while fresh (like the network light); the amber pill of sb-cloud-auth when
    stale. Words carry the state. The text may wrap; the button never does. */

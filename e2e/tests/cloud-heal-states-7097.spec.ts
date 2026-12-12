@@ -39,8 +39,9 @@ const STATES: State[] = [
   {
     name: 'replaced',
     seed: { state: 'needs_person', reason: 'replaced', detail: 'Counter Mac' },
-    short: 'Replaced by Counter Mac',
-    sentence: /Counter Mac replaced this till and is now the main till of your shop\. This till can still sell, but its sales no longer reach your account\. To keep using it, join it to Counter Mac as an additional till\./,
+    // ut-docs#7993 F4: the till name is bidi-isolated (FSI U+2068 … PDI U+2069).
+    short: 'Replaced by \u2068Counter Mac\u2069',
+    sentence: /\u2068Counter Mac\u2069 replaced this till and is now the main till of your shop\. This till can still sell, but its sales no longer reach your account\. To keep using it, join it to \u2068Counter Mac\u2069 as an additional till\./,
     button: 'Join as an additional till',
     href: /\/settings\?need=join#settings-tills-add$/,
   },
