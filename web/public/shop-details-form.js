@@ -129,7 +129,8 @@
     setVal('city', a.city);
     setVal('details_postcode', a.postcode || pc);
     closeList(false);
-    say('filled');
+    // A street-only row (France lists the streets of a postcode): say the house number is still to add.
+    say(a.number ? 'filled' : 'filled_street');
     form.elements.details_number.focus();
   }
   function rowText(a) {
@@ -152,6 +153,9 @@
     list.hidden = false;
     box.hidden = false;
     say(res.exact ? 'pick' : 'nearby');
+    // The source's own credit line, shown unaltered under the list.
+    var attr = form.querySelector('[data-sd-attribution]');
+    if (attr) { attr.textContent = res.attribution || ''; attr.hidden = !res.attribution; }
   }
   if (list) {
     // Arrow keys move through the rows (one tab stop for the list); Home/End jump.

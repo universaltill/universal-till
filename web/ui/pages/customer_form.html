@@ -27,12 +27,30 @@
   <label>{{ T "customers.field.email" }}
     <input type="email" name="email" value="{{ $c.Email }}" maxlength="254" dir="ltr" {{ if eq .errField "email" }}aria-invalid="true" autofocus{{ end }} style="inline-size:100%; box-sizing:border-box">
   </label>
-  <label>{{ T "customers.field.address" }}
-    <textarea name="address" rows="3" maxlength="500" dir="auto" data-osk-enter="newline" {{ if eq .errField "address" }}aria-invalid="true" autofocus{{ end }} style="inline-size:100%; box-sizing:border-box">{{ $c.Address }}</textarea>
-  </label>
-  <label>{{ T "customers.field.postcode" }}
-    <input type="text" name="postcode" value="{{ $c.Postcode }}" maxlength="16" dir="auto" {{ if eq .errField "postcode" }}aria-invalid="true" autofocus{{ end }} style="inline-size:14rem; max-inline-size:100%">
-  </label>
+  <div data-cust-address data-lookup-endpoint="/ui/customers/address-lookup" data-country="{{ .country }}"
+       data-t-filled="{{ T "settings.shop_details.find_filled" }}" data-t-filled-street="{{ T "settings.shop_details.find_filled_street" }}"
+       data-t-pick="{{ T "settings.shop_details.find_pick" }}" data-t-nearby="{{ T "settings.shop_details.find_nearby" }}"
+       data-t-not-found="{{ T "settings.shop_details.find_not_found" }}" data-t-unsupported="{{ T "settings.shop_details.find_unsupported" }}"
+       data-t-invalid="{{ T "settings.shop_details.find_invalid" }}" data-t-unavailable="{{ T "settings.shop_details.find_unavailable" }}"
+       data-t-busy="{{ T "settings.shop_details.find_busy" }}" data-t-offline="{{ T "settings.shop_details.find_offline" }}"
+       style="display:grid; gap:.8rem">
+    <label>{{ T "customers.field.postcode" }}
+      <span style="display:flex; flex-wrap:wrap; gap:.5rem; align-items:center">
+        <input type="text" name="postcode" value="{{ $c.Postcode }}" maxlength="16" dir="auto" {{ if eq .errField "postcode" }}aria-invalid="true" autofocus{{ end }} style="inline-size:12rem; max-inline-size:100%">
+        <button type="button" class="btn secondary" data-cust-find style="min-block-size:44px">{{ T "settings.shop_details.find_address" }}</button>
+      </span>
+    </label>
+    <div data-cust-results hidden>
+      <div role="listbox" data-cust-list style="display:grid; gap:.3rem; max-block-size:14rem; overflow-y:auto"></div>
+      <p class="muted" data-cust-attribution hidden style="margin-block:.3rem 0"></p>
+      <button type="button" class="btn secondary" data-cust-manual style="min-block-size:44px; margin-block-start:.3rem">{{ T "settings.shop_details.enter_manually" }}</button>
+    </div>
+    <p class="muted" role="status" aria-live="polite" data-cust-note style="margin:0">{{ T "customers.address.find_explain" }}</p>
+    <label>{{ T "customers.field.address" }}
+      <textarea name="address" rows="3" maxlength="500" dir="auto" data-osk-enter="newline" {{ if eq .errField "address" }}aria-invalid="true" autofocus{{ end }} style="inline-size:100%; box-sizing:border-box">{{ $c.Address }}</textarea>
+    </label>
+  </div>
+  <script src="/public/customer-address.js?v={{ assetv "public/customer-address.js" }}" defer></script>
   <label style="display:flex; gap:.6rem; align-items:flex-start; min-block-size:44px">
     <input type="checkbox" name="marketing_consent" value="1" {{ if $c.MarketingConsent }}checked{{ end }} style="inline-size:1.5rem; block-size:1.5rem; flex:none">
     <span>{{ T "customers.consent.label" }}<br><span class="muted">{{ T "customers.consent.help" }}</span></span>

@@ -1,0 +1,111 @@
+package addresslookup
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+type fakeOSM struct{ calls int }
+
+func (f *fakeOSM) Lookup(context.Context, string, string) (Result, error) {
+	f.calls++
+	return Result{Postcode: "OSM 1", Addresses: []Address{{Street: "OSM Street"}}}, nil
+}
+
+func cloudServer(t *testing.T, status int, body string, seen *struct{ body, auth string }) *CloudClient {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		if seen != nil {
+			seen.body, seen.auth = string(b), r.Header.Get("Authorization")
+		}
+		if r.URL.Path != "/api/v1/stores/address-lookup" || r.Method != http.MethodPost {
+			t.Errorf("request %s %s, want POST /api/v1/stores/address-lookup", r.Method, r.URL.Path)
+		}
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	return &CloudClient{HTTP: &http.Client{Timeout: 2 * time.Second}, Endpoint: srv.URL + "/api", StoreID: "store-1", Token: "secret-token-xyz"}
+}
+
+const okBody = `{"data":{"rows":[{"street":"St. Faiths Lane","building":"92","town":"Norwich","postcode":"NR1 1NE","region":"Norfolk","country":"GB"},{"street":"Rue de la Paix","building":"","town":"Paris","postcode":"75002","country":"FR"}],"attribution":"Address data: Postcoder (Allies Computing Ltd)","source":"postcoder"},"error":null}`
+
+func TestCloud_Rows200MapToAddressesAndBodyIsExactlyStoreCountryPostcode(t *testing.T) {
+	var seen struct{ body, auth string }
+	c := cloudServer(t, 200, okBody, &seen)
+	res, err := c.Lookup(context.Background(), "GB", "nr1 1ne")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Addresses) != 2 || res.Addresses[0] != (Address{Street: "St. Faiths Lane", Number: "92", City: "Norwich", Postcode: "NR1 1NE"}) || res.Addresses[1].Number != "" {
+		t.Fatalf("addresses = %+v", res.Addresses)
+	}
+	if res.Postcode != "NR1 1NE" || !res.Exact || res.Source != "postcoder" || res.Attribution != "Address data: Postcoder (Allies Computing Ltd)" {
+		t.Fatalf("result = %+v", res)
+	}
+	if seen.body != `{"store_id":"store-1","country":"GB","postcode":"nr1 1ne"}` {
+		t.Fatalf("request body = %s, want only store_id, country, postcode", seen.body)
+	}
+	if seen.auth != "Bearer secret-token-xyz" || strings.Contains(seen.body, "secret-token-xyz") {
+		t.Fatalf("token must travel only in the header (auth=%q)", seen.auth)
+	}
+}
+
+func TestCloud_ErrorTable(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+		want   error
+	}{
+		{"invalid_request", 400, `{"data":null,"error":{"code":"invalid_request"}}`, ErrInvalid},
+		{"postcode_not_found", 404, `{"data":null,"error":{"code":"postcode_not_found"}}`, ErrNotFound},
+		{"rate_limited", 429, `{"data":null,"error":{"code":"rate_limited"}}`, ErrBusy},
+		{"unauthorized", 401, `{"data":null,"error":{"code":"unauthorized"}}`, ErrFallback},
+		{"device_credential_required", 403, `{"data":null,"error":{"code":"device_credential_required"}}`, ErrFallback},
+		{"no_provider", 404, `{"data":null,"error":{"code":"no_provider"}}`, ErrFallback},
+		{"lookup_disabled", 404, `{"data":null,"error":{"code":"lookup_disabled"}}`, ErrFallback},
+		{"daily_cap", 429, `{"data":null,"error":{"code":"daily_cap"}}`, ErrFallback},
+		{"lookup_upstream", 502, `{"data":null,"error":{"code":"lookup_upstream"}}`, ErrFallback},
+		{"empty rows on 200", 200, `{"data":{"rows":[]},"error":null}`, ErrFallback},
+		{"garbage", 200, `not json`, ErrFallback},
+	} {
+		_, err := cloudServer(t, tc.status, tc.body, nil).Lookup(context.Background(), "GB", "N3 2SG")
+		if !errors.Is(err, tc.want) {
+			t.Errorf("%s: err = %v, want %v", tc.name, err, tc.want)
+		}
+	}
+}
+
+func TestChain_FallsBackOnlyWhenTheCloudHasNoAnswer(t *testing.T) {
+	osm := &fakeOSM{}
+	ch := Chain{Cloud: cloudServer(t, 404, `{"data":null,"error":{"code":"no_provider"}}`, nil), OSM: osm}
+	res, err := ch.Lookup(context.Background(), "GB", "N3 2SG")
+	if err != nil || osm.calls != 1 || res.Addresses[0].Street != "OSM Street" {
+		t.Fatalf("no_provider: res=%+v err=%v osm calls=%d, want the OSM answer", res, err, osm.calls)
+	}
+	osm.calls = 0
+	ch.Cloud = cloudServer(t, 404, `{"data":null,"error":{"code":"postcode_not_found"}}`, nil)
+	if _, err = ch.Lookup(context.Background(), "FR", "00000"); !errors.Is(err, ErrNotFound) || osm.calls != 0 {
+		t.Fatalf("postcode_not_found: err=%v osm calls=%d, want ErrNotFound and no OSM call", err, osm.calls)
+	}
+	ch.Cloud = &CloudClient{} // no credential: straight to OSM
+	if _, err = ch.Lookup(context.Background(), "GB", "N3 2SG"); err != nil || osm.calls != 1 {
+		t.Fatalf("no credential: err=%v osm calls=%d", err, osm.calls)
+	}
+}
+
+func TestCloud_ErrorsNeverCarryTheURLOrTheToken(t *testing.T) {
+	c := &CloudClient{HTTP: &http.Client{Timeout: time.Second}, Endpoint: "http://127.0.0.1:1/api", StoreID: "s", Token: "secret-token-xyz"}
+	_, err := c.Lookup(context.Background(), "GB", "N3 2SG")
+	if !errors.Is(err, ErrFallback) || strings.Contains(err.Error(), "127.0.0.1") || strings.Contains(err.Error(), "secret-token-xyz") {
+		t.Fatalf("err = %v, want a bare fallback", err)
+	}
+}

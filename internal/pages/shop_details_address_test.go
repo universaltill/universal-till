@@ -63,6 +63,7 @@ func TestShopDetailsLookup_ErrorsAndPermission(t *testing.T) {
 		{addresslookup.ErrNotFound, 404, "not_found"},
 		{addresslookup.ErrUnsupported, 422, "unsupported"},
 		{addresslookup.ErrInvalid, 400, "invalid"},
+		{addresslookup.ErrBusy, 429, "busy"},
 		{errors.New("boom 10.0.0.1"), 503, "unavailable"},
 	} {
 		withFinder(t, &fakeFinder{err: c.err})
@@ -285,3 +286,4 @@ func TestShopDetails_UnknownOrStalePlanShowsTick(t *testing.T) {
 		}
 	}
 }
+

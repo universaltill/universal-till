@@ -55,6 +55,8 @@ var (
 	ErrUnsupported = errors.New("addresslookup: no lookup for this country")
 	ErrNotFound    = errors.New("addresslookup: postcode not found")
 	ErrUnavailable = errors.New("addresslookup: lookup unavailable")
+	// ErrBusy: the cloud says this till asks too often; retry in a minute.
+	ErrBusy = errors.New("addresslookup: lookup rate limited")
 )
 
 const (
@@ -82,6 +84,10 @@ type Result struct {
 	Postcode  string    `json:"postcode"`
 	Exact     bool      `json:"exact"`
 	Addresses []Address `json:"addresses"`
+	// Attribution and Source come ready from the cloud's source (show the
+	// attribution under the list, unaltered); empty for OpenStreetMap rows.
+	Attribution string `json:"attribution,omitempty"`
+	Source      string `json:"source,omitempty"`
 }
 
 // Provider is the seam for any address source (free or licensed).

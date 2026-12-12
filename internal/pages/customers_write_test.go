@@ -1,6 +1,8 @@
 package pages
 
 import (
+	"github.com/universaltill/universal-till/internal/addresslookup"
+	"github.com/universaltill/universal-till/internal/auth"
 	"net/http"
 	"net/url"
 	"strings"
@@ -120,5 +122,20 @@ func TestCustomerAdd_CrossSiteRefused(t *testing.T) {
 	rec := custDo(mux, http.MethodPost, "/ui/customers", url.Values{"name": {"X"}}, map[string]string{"Origin": "http://evil.example"})
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("cross-site add = %d, want 403", rec.Code)
+	}
+}
+
+func TestCustomerAddressLookup_ManagerOnlyOnlyCountryAndPostcodeGoOut(t *testing.T) {
+	mux, dp := customersRig(t)
+	setSetting(t, dp, "store.country", "GB")
+	f := &fakeFinder{res: addresslookup.Result{Postcode: "M1 1AE", Exact: true, Addresses: []addresslookup.Address{{Street: "Newton Street", Number: "113", City: "Manchester", Postcode: "M1 1AE"}}}}
+	withFinder(t, f)
+	hdr := map[string]string{"Origin": "http://example.com"}
+	rec := custDo(mux, http.MethodPost, "/ui/customers/address-lookup", url.Values{"postcode": {"M1 1AE"}, "name": {"Secret Person"}}, hdr)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"street":"Newton Street"`) || f.got != [2]string{"GB", "M1 1AE"} {
+		t.Fatalf("lookup = %d %s got=%v, want only GB + M1 1AE sent", rec.Code, rec.Body.String(), f.got)
+	}
+	if rec := custDoAs(mux, auth.User{ID: "c1", Role: "cashier"}, http.MethodPost, "/ui/customers/address-lookup", url.Values{"postcode": {"M1 1AE"}}); rec.Code != http.StatusForbidden {
+		t.Fatalf("cashier lookup = %d, want 403", rec.Code)
 	}
 }

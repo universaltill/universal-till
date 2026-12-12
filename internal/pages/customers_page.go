@@ -223,6 +223,7 @@ func registerCustomers(mux *http.ServeMux, d *common.Deps) {
 			"errKey":      errKey,
 			"errField":    errField,
 			"dups":        dups,
+			"country":     shopCountryCode(d, r),
 		}
 	}
 	renderForm := func(w http.ResponseWriter, r *http.Request, status int, v map[string]any) {
@@ -260,6 +261,15 @@ func registerCustomers(mux *http.ServeMux, d *common.Deps) {
 			status, errKey = http.StatusConflict, "customers.error.replica_use_primary"
 		}
 		renderForm(w, r, status, formView(r, c, id, errKey, "", nil))
+	})
+	// Find address on the form: the same lookup as Shop details (cloud first,
+	// OpenStreetMap as the fallback); only country + postcode leave the till.
+	mux.HandleFunc("POST /ui/customers/address-lookup", func(w http.ResponseWriter, r *http.Request) {
+		if !sameOriginRequest(r) || !canPerform(d, r, customersAction) {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		serveAddressLookup(w, r, d)
 	})
 	// save handles both POST routes; id == "" is a new customer.
 	save := func(w http.ResponseWriter, r *http.Request, id string) {
@@ -405,4 +415,10 @@ func quickAddErrKey(k string) string {
 		return k
 	}
 	return ""
+}
+
+// shopCountryCode is the shop's country code for the address lookup ("" if unset).
+func shopCountryCode(d *common.Deps, r *http.Request) string {
+	v, _, _ := d.Settings.Get(r.Context(), common.KeyCountry)
+	return strings.ToUpper(strings.TrimSpace(v))
 }
