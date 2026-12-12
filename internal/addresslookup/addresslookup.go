@@ -72,6 +72,9 @@ const (
 // Address is one row of the list. Street and Number may be empty (a town-only
 // answer); Postcode is the canonical spelling.
 type Address struct {
+	// Line is a ready display line from a search source ("92 St. Faiths Lane,
+	// Norwich NR1 1NE"); empty for rows built from the parts.
+	Line     string `json:"line,omitempty"`
 	Street   string `json:"street"`
 	Number   string `json:"number"`
 	City     string `json:"city"`
@@ -97,7 +100,9 @@ type Result struct {
 	// box so a cashier can finish the address. NumberAfter is set by a source
 	// that knows the country writes the number after the street ("Hauptstrasse
 	// 12"); the default is the number first, as the till always wrote it.
-	StreetOnly  bool `json:"street_only,omitempty"`
+	StreetOnly bool `json:"street_only,omitempty"`
+	// Searched: the answer to a one-box search (rows keep the source's order).
+	Searched    bool `json:"searched,omitempty"`
 	NumberAfter bool `json:"number_after,omitempty"`
 }
 

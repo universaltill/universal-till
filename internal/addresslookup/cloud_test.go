@@ -50,7 +50,7 @@ func TestCloud_Rows200MapToAddressesAndBodyIsExactlyStoreCountryPostcode(t *test
 	if res.Postcode != "NR1 1NE" || !res.Exact || res.Source != "postcoder" || res.Attribution != "Address data: Postcoder (Allies Computing Ltd)" {
 		t.Fatalf("result = %+v", res)
 	}
-	if seen.body != `{"store_id":"store-1","country":"GB","postcode":"nr1 1ne"}` {
+	if seen.body != `{"country":"GB","postcode":"nr1 1ne","store_id":"store-1"}` {
 		t.Fatalf("request body = %s, want only store_id, country, postcode", seen.body)
 	}
 	if seen.auth != "Bearer secret-token-xyz" || strings.Contains(seen.body, "secret-token-xyz") {
@@ -110,5 +110,46 @@ func TestCloud_ErrorsNeverCarryTheURLOrTheToken(t *testing.T) {
 	_, err := c.Lookup(context.Background(), "GB", "N3 2SG")
 	if !errors.Is(err, ErrFallback) || strings.Contains(err.Error(), "127.0.0.1") || strings.Contains(err.Error(), "secret-token-xyz") {
 		t.Fatalf("err = %v, want a bare fallback", err)
+	}
+}
+
+const searchBody = `{"data":{"rows":[{"line":"92 St. Faiths Lane, Norwich NR1 1NE","street":"St. Faiths Lane","number":"92","city":"Norwich","postcode":"NR1 1NE","country":"GB"}],"attribution":"Address data: Postcoder"},"error":null}`
+
+func TestCloud_SearchSendsModeSearchAndMapsRows(t *testing.T) {
+	var seen struct{ body, auth string }
+	c := cloudServer(t, 200, searchBody, &seen)
+	res, err := c.Search(context.Background(), "GB", " 92 st faiths ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if seen.body != `{"country":"GB","mode":"search","q":"92 st faiths","store_id":"store-1"}` {
+		t.Fatalf("request body = %s", seen.body)
+	}
+	if len(res.Addresses) != 1 || res.Addresses[0].Line != "92 St. Faiths Lane, Norwich NR1 1NE" || res.Addresses[0].Number != "92" || res.Addresses[0].City != "Norwich" {
+		t.Fatalf("rows = %+v", res.Addresses)
+	}
+	if _, err := c.Search(context.Background(), "GB", "ab"); !errors.Is(err, ErrInvalid) {
+		t.Errorf("two characters = %v, want ErrInvalid before any request", err)
+	}
+	empty := cloudServer(t, 200, `{"data":{"rows":[]},"error":null}`, nil)
+	if _, err := empty.Search(context.Background(), "GB", "zzzz"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a search matching nothing = %v, want ErrNotFound (a normal answer)", err)
+	}
+}
+
+func TestChainSearch_FallsBackToOSMOnlyForPostcodes(t *testing.T) {
+	osm := &fakeOSM{}
+	ch := Chain{Cloud: cloudServer(t, 404, `{"data":null,"error":{"code":"no_provider"}}`, nil), OSM: osm}
+	res, err := ch.Search(context.Background(), "GB", "N3 2SG")
+	if err != nil || osm.calls != 1 || !res.Fallback {
+		t.Fatalf("postcode text: res=%+v err=%v osm calls=%d, want the OSM answer flagged fallback", res, err, osm.calls)
+	}
+	osm.calls = 0
+	if _, err = ch.Search(context.Background(), "GB", "124 Station Road"); !errors.Is(err, ErrNotFound) || osm.calls != 0 {
+		t.Fatalf("street text: err=%v osm calls=%d, want not found and no OSM type-ahead", err, osm.calls)
+	}
+	ch.Cloud = &CloudClient{} // offline / no credential
+	if _, err = ch.Search(context.Background(), "GB", "N3 2SG"); err != nil {
+		t.Fatalf("no credential: %v", err)
 	}
 }

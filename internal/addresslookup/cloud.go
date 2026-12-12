@@ -32,17 +32,35 @@ const (
 	cloudMaxBody = 4 << 20
 )
 
-// Lookup returns the cloud's rows. ErrInvalid and ErrNotFound are the cloud's
-// real answers (no fallback); a rate limit is ErrBusy.
+// Lookup returns the cloud's rows for a postcode. ErrInvalid and ErrNotFound
+// are the cloud's real answers (no fallback); a rate limit is ErrBusy.
 func (c *CloudClient) Lookup(ctx context.Context, country, postcode string) (Result, error) {
+	return c.post(ctx, map[string]string{"country": country, "postcode": postcode})
+}
+
+// Search is the one-box mode: free text (an address or a postcode, at least
+// three characters) answered with ready lines to pick from (the cloud route's
+// mode "search"). Same errors as Lookup.
+func (c *CloudClient) Search(ctx context.Context, country, q string) (Result, error) {
+	q = strings.TrimSpace(q)
+	if utf8.RuneCountInString(q) < MinSearchRunes || utf8.RuneCountInString(q) > maxSearchRunes {
+		return Result{}, ErrInvalid
+	}
+	return c.post(ctx, map[string]string{"mode": "search", "country": country, "q": q})
+}
+
+// Search limits: type-ahead starts at three characters.
+const (
+	MinSearchRunes = 3
+	maxSearchRunes = 120
+)
+
+func (c *CloudClient) post(ctx context.Context, fields map[string]string) (Result, error) {
 	if c == nil || c.HTTP == nil || strings.TrimSpace(c.Endpoint) == "" || c.StoreID == "" || c.Token == "" {
 		return Result{}, ErrFallback
 	}
-	body, err := json.Marshal(struct {
-		StoreID  string `json:"store_id"`
-		Country  string `json:"country"`
-		Postcode string `json:"postcode"`
-	}{c.StoreID, country, postcode})
+	fields["store_id"] = c.StoreID
+	body, err := json.Marshal(fields)
 	if err != nil {
 		return Result{}, ErrFallback
 	}
@@ -63,9 +81,12 @@ func (c *CloudClient) Lookup(ctx context.Context, country, postcode string) (Res
 	var env struct {
 		Data *struct {
 			Rows []struct {
+				Line     string `json:"line"`
 				Street   string `json:"street"`
 				Building string `json:"building"`
+				Number   string `json:"number"` // search rows name the building "number"
 				Town     string `json:"town"`
+				City     string `json:"city"`
 				Postcode string `json:"postcode"`
 			} `json:"rows"`
 			Attribution string `json:"attribution"`
@@ -80,6 +101,9 @@ func (c *CloudClient) Lookup(ctx context.Context, country, postcode string) (Res
 	switch {
 	case resp.StatusCode == http.StatusOK:
 		if jsonErr != nil || env.Data == nil || len(env.Data.Rows) == 0 {
+			if fields["mode"] == "search" && jsonErr == nil && env.Data != nil {
+				return Result{}, ErrNotFound // a search that matches nothing is an answer, not a failure
+			}
 			return Result{}, ErrFallback
 		}
 	case resp.StatusCode == http.StatusBadRequest && env.Error.Code == "invalid_request":
@@ -96,7 +120,15 @@ func (c *CloudClient) Lookup(ctx context.Context, country, postcode string) (Res
 		if i >= cloudMaxRows {
 			break
 		}
-		a := Address{Street: cleanText(row.Street, 120), Number: cleanText(row.Building, 30), City: cleanText(row.Town, 80), Postcode: cleanText(row.Postcode, 16)}
+		num := row.Building
+		if num == "" {
+			num = row.Number
+		}
+		town := row.Town
+		if town == "" {
+			town = row.City
+		}
+		a := Address{Line: cleanText(row.Line, 200), Street: cleanText(row.Street, 120), Number: cleanText(num, 30), City: cleanText(town, 80), Postcode: cleanText(row.Postcode, 16)}
 		if res.Postcode == "" {
 			res.Postcode = a.Postcode
 		}
@@ -131,4 +163,59 @@ func (c Chain) Lookup(ctx context.Context, country, postcode string) (Result, er
 	res, err = c.OSM.Lookup(ctx, country, postcode)
 	res.Fallback = err == nil
 	return res, err
+}
+
+// Searcher is a source that answers the one-box search.
+type Searcher interface {
+	Search(ctx context.Context, country, q string) (Result, error)
+}
+
+// Search asks the cloud first; when the cloud has no answer (offline, no
+// credential, no source for the country) the free OpenStreetMap lookup answers
+// only if the text is a postcode (the public OSM services forbid type-ahead on
+// street text); anything else is "nothing found", which the page turns into
+// the normal fill-it-in-yourself path.
+func (c Chain) Search(ctx context.Context, country, q string) (Result, error) {
+	res, err := c.Cloud.Search(ctx, country, q)
+	if !errors.Is(err, ErrFallback) {
+		return res, err
+	}
+	return osmSearch(ctx, c.OSM, country, q)
+}
+
+// OSMSearch is the OpenStreetMap-only search (a till that may not use the
+// cloud): same rule as the chain's fallback.
+func OSMSearch(ctx context.Context, p Provider, country, q string) (Result, error) {
+	return osmSearch(ctx, p, country, q)
+}
+
+func osmSearch(ctx context.Context, p Provider, country, q string) (Result, error) {
+	pc := Normalize(q)
+	if !looksLikePostcode(pc) {
+		return Result{}, ErrNotFound
+	}
+	res, err := p.Lookup(ctx, country, pc)
+	if err != nil {
+		if errors.Is(err, ErrInvalid) {
+			return Result{}, ErrNotFound
+		}
+		return Result{}, err
+	}
+	res.Fallback = true
+	return res, nil
+}
+
+// looksLikePostcode: a postcode-shaped string has a digit and no more than two
+// words ("N3 2SG", "75001", "1011 AB"); a street address has letters-only words.
+func looksLikePostcode(s string) bool {
+	if !postcodeRE.MatchString(s) {
+		return false
+	}
+	digit := false
+	for _, r := range s {
+		if r >= '0' && r <= '9' {
+			digit = true
+		}
+	}
+	return digit && len(strings.Fields(s)) <= 2
 }

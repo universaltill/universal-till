@@ -80,5 +80,38 @@
   }
   // houseValue: what was typed in the House number / flat box ('' when absent).
   function houseValue(box) { var h = box && box.querySelector('[data-al-house]'); return h ? h.value.trim() : ''; }
-  window.UTAddressList = { decorate: decorate, visibleRows: visibleRows, houseValue: houseValue };
+  // typeahead(input, o): one box for an address or a postcode. After three
+  // characters, and 350 ms without typing, it POSTs {mode: search, q, country}
+  // to o.endpoint; a newer keystroke aborts the older request, and an answer
+  // that is no longer current is dropped. o.onRows(data), o.onNone(code) get the
+  // result; o.onIdle() when the box is cleared or too short. Offline: o.onNone('offline').
+  function typeahead(input, o) {
+    var timer = 0, ctl = null, seq = 0;
+    function run() {
+      var q = input.value.trim();
+      if (ctl) { ctl.abort(); ctl = null; }
+      if (q.length < 3) { if (o.onIdle) o.onIdle(); return; }
+      if (navigator.onLine === false) { o.onNone('offline'); return; }
+      var mine = ++seq;
+      ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+      var body = new URLSearchParams();
+      body.set('mode', 'search'); body.set('q', q); body.set('country', o.country ? o.country() : '');
+      if (o.onBusy) o.onBusy(true);
+      fetch(o.endpoint, { method: 'POST', credentials: 'same-origin', cache: 'no-store', signal: ctl ? ctl.signal : undefined,
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' }, body: body })
+        .then(function (res) { return res.json().catch(function () { return {}; }).then(function (j) { return { ok: res.ok, j: j }; }); })
+        .then(function (r) {
+          if (mine !== seq) return; // a newer search is running
+          var d = r.j && r.j.data;
+          if (!r.ok || !d || !d.addresses || !d.addresses.length) { o.onNone((r.j && r.j.error && r.j.error.code) || 'unavailable'); return; }
+          o.onRows(d);
+        })
+        .catch(function (e) { if (mine === seq && !(e && e.name === 'AbortError')) o.onNone('unavailable'); })
+        .then(function () { if (mine === seq && o.onBusy) o.onBusy(false); });
+    }
+    input.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(run, 350); });
+    input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(timer); run(); } });
+    return { run: run };
+  }
+  window.UTAddressList = { typeahead: typeahead, decorate: decorate, visibleRows: visibleRows, houseValue: houseValue };
 })();

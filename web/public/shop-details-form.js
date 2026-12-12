@@ -186,6 +186,19 @@
     });
   }
   if (manual) manual.addEventListener('click', function () { closeList(true); });
+  // One box for an address or a postcode: type-ahead after three characters
+  // (debounced, stale requests cancelled). Nothing found is a normal outcome:
+  // the person fills the fields in (the manual button stays visible).
+  var searchBox = form.querySelector('[data-sd-search]');
+  if (searchBox && window.UTAddressList && note && city) {
+    UTAddressList.typeahead(searchBox, {
+      endpoint: form.getAttribute('data-lookup-endpoint'),
+      country: function () { return ccode ? ccode.value : ''; },
+      onRows: function (d) { showList(d); say('search_pick'); },
+      onNone: function (code) { closeList(false); box.hidden = false; say(code === 'offline' ? 'offline' : code === 'busy' ? 'busy' : 'search_none'); },
+      onIdle: function () { closeList(false); say('pick') ; note.textContent = note.getAttribute('data-default'); }
+    });
+  }
   if (find && note && city) {
     find.addEventListener('click', function () {
       var pc = form.elements.details_postcode;

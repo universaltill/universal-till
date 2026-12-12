@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"strings"
@@ -330,5 +331,29 @@ func TestAddressLookup_RowsAreSortedDeduplicatedAndStreetOnlyIsFlagged(t *testin
 	body = custDo(mux, http.MethodPost, "/ui/customers/address-lookup", url.Values{"postcode": {"75001"}}, hdr).Body.String()
 	if !strings.Contains(body, `"street_only":true`) || strings.Count(body, "Rue de Rivoli") != 1 {
 		t.Fatalf("street-only answer = %s", body)
+	}
+}
+
+func TestAddressLookup_SearchModeKeepsRelevanceOrderTooShortIsRefusedAndNoMatchIsNotFound(t *testing.T) {
+	mux, dp := customersRig(t)
+	setSetting(t, dp, "store.country", "GB")
+	// A finder that is not a Searcher answers a search only for postcode-shaped text.
+	f := &fakeFinder{res: addresslookup.Result{Postcode: "N3 2SG", Exact: true, Addresses: []addresslookup.Address{
+		{Street: "Station Road", Number: "178", Postcode: "N3 2SG"}, {Street: "Albert Road", Number: "9", Postcode: "N3 2SG"}, {Street: "Albert Road", Number: "9", Postcode: "N3 2SG"}}}}
+	withFinder(t, f)
+	hdr := map[string]string{"Origin": "http://example.com"}
+	post := func(q string) *httptest.ResponseRecorder {
+		return custDo(mux, http.MethodPost, "/ui/customers/address-lookup", url.Values{"mode": {"search"}, "q": {q}, "country": {"GB"}}, hdr)
+	}
+	rec := post("N3 2SG")
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || strings.Index(body, "Station Road") > strings.Index(body, "Albert Road") || strings.Count(body, `"number":"9"`) != 1 || !strings.Contains(body, `"searched":true`) {
+		t.Fatalf("postcode search = %d %s, want relevance order kept (not re-sorted), one copy of a repeated row", rec.Code, body)
+	}
+	if rec = post("124 Station Road"); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "not_found") {
+		t.Fatalf("street text on the free fallback = %d %s, want a normal not_found", rec.Code, rec.Body.String())
+	}
+	if rec = post("ab"); rec.Code != http.StatusNotFound && rec.Code != http.StatusBadRequest {
+		t.Fatalf("two characters = %d", rec.Code)
 	}
 }

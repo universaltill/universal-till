@@ -27,30 +27,7 @@
   <label>{{ T "customers.field.email" }}
     <input type="email" name="email" value="{{ $c.Email }}" maxlength="254" dir="ltr" {{ if eq .errField "email" }}aria-invalid="true" autofocus{{ end }} style="inline-size:100%; box-sizing:border-box">
   </label>
-  <div data-cust-address data-lookup-endpoint="/ui/customers/address-lookup" data-country="{{ .country }}"
-       data-t-filled="{{ T "settings.shop_details.find_filled" }}" data-t-filled-street="{{ T "settings.shop_details.find_filled_street" }}"
-       data-t-pick="{{ T "settings.shop_details.find_pick" }}" data-t-nearby="{{ T "settings.shop_details.find_nearby" }}"
-       data-t-not-found="{{ T "settings.shop_details.find_not_found" }}" data-t-unsupported="{{ T "settings.shop_details.find_unsupported" }}"
-       data-t-invalid="{{ T "settings.shop_details.find_invalid" }}" data-t-unavailable="{{ T "settings.shop_details.find_unavailable" }}"
-       data-t-list-house="{{ T "settings.shop_details.list_house" }}" data-t-list-filter="{{ T "settings.shop_details.list_filter" }}" data-t-list-count="{{ T "settings.shop_details.list_count" }}" data-t-list-count-one="{{ T "settings.shop_details.list_count_one" }}" data-t-list-none="{{ T "settings.shop_details.list_none" }}" data-t-list-fallback="{{ T "settings.shop_details.list_fallback" }}"
-       data-t-busy="{{ T "settings.shop_details.find_busy" }}" data-t-offline="{{ T "settings.shop_details.find_offline" }}"
-       style="display:grid; gap:.8rem">
-    <label>{{ T "customers.field.postcode" }}
-      <span style="display:flex; flex-wrap:wrap; gap:.5rem; align-items:center">
-        <input type="text" name="postcode" value="{{ $c.Postcode }}" maxlength="16" dir="auto" {{ if eq .errField "postcode" }}aria-invalid="true" autofocus{{ end }} style="inline-size:12rem; max-inline-size:100%">
-        <button type="button" class="btn secondary" data-cust-find style="min-block-size:44px">{{ T "settings.shop_details.find_address" }}</button>
-      </span>
-    </label>
-    <div data-cust-results hidden>
-      <div role="listbox" data-cust-list style="display:grid; gap:.3rem; max-block-size:14rem; overflow-y:auto"></div>
-      <p class="muted" data-cust-attribution hidden style="margin-block:.3rem 0"></p>
-      <button type="button" class="btn secondary" data-cust-manual style="min-block-size:44px; margin-block-start:.3rem">{{ T "settings.shop_details.enter_manually" }}</button>
-    </div>
-    <p class="muted" role="status" aria-live="polite" data-cust-note style="margin:0">{{ T "customers.address.find_explain" }}</p>
-    <label>{{ T "customers.field.address" }}
-      <textarea name="address" rows="3" maxlength="500" dir="auto" data-osk-enter="newline" {{ if eq .errField "address" }}aria-invalid="true" autofocus{{ end }} style="inline-size:100%; box-sizing:border-box">{{ $c.Address }}</textarea>
-    </label>
-  </div>
+  {{ template "cust_addr" dict "R" . "Target" "address" "Postcode" true "Value" $c.Address "Label" "customers.field.address" }}
   <script src="/public/address-list.js?v={{ assetv "public/address-list.js" }}" defer></script>
   <script src="/public/customer-address.js?v={{ assetv "public/customer-address.js" }}" defer></script>
   <fieldset style="border:1px solid var(--border, #ddd); border-radius:.5rem; display:grid; gap:.8rem; margin:0">
@@ -62,15 +39,11 @@
     <label>{{ T "customers.field.vat_number" }}
       <input type="text" name="vat_number" value="{{ $c.VATNumber }}" maxlength="20" dir="ltr" autocapitalize="characters" {{ if eq .errField "vat_number" }}aria-invalid="true" autofocus{{ end }} style="inline-size:100%; box-sizing:border-box">
     </label>
-    <label>{{ T "customers.field.billing_address" }}
-      <textarea name="billing_address" rows="3" maxlength="500" dir="auto" data-osk-enter="newline" {{ if eq .errField "billing_address" }}aria-invalid="true" autofocus{{ end }} style="inline-size:100%; box-sizing:border-box">{{ $c.BillingAddress }}</textarea>
-    </label>
+    {{ template "cust_addr" dict "R" . "Target" "billing_address" "Postcode" false "Value" $c.BillingAddress "Label" "customers.field.billing_address" }}
   </fieldset>
   <fieldset style="border:1px solid var(--border, #ddd); border-radius:.5rem; display:grid; gap:.8rem; margin:0">
     <legend>{{ T "customers.delivery.title" }}</legend>
-    <label>{{ T "customers.field.delivery_address" }}
-      <textarea name="delivery_address" rows="3" maxlength="500" dir="auto" data-osk-enter="newline" {{ if eq .errField "delivery_address" }}aria-invalid="true" autofocus{{ end }} style="inline-size:100%; box-sizing:border-box">{{ $c.DeliveryAddress }}</textarea>
-    </label>
+    {{ template "cust_addr" dict "R" . "Target" "delivery_address" "Postcode" false "Value" $c.DeliveryAddress "Label" "customers.field.delivery_address" }}
     <label>{{ T "customers.field.delivery_phone" }}
       <input type="tel" name="delivery_phone" value="{{ $c.DeliveryPhone }}" maxlength="40" dir="ltr" inputmode="tel" {{ if eq .errField "delivery_phone" }}aria-invalid="true" autofocus{{ end }} style="inline-size:100%; box-sizing:border-box">
     </label>
@@ -101,4 +74,39 @@
     {{ end }}
   </p>
 </form>
+{{ end }}
+
+{{/* One address block with the finder: a search box (type-ahead), the postcode
+     button for the main address, the scrolling list, and the textarea the
+     result lands in. Finding nothing is a normal path: the person types it. */}}
+{{ define "cust_addr" }}
+{{ $R := .R }}
+<div data-cust-address data-target="{{ .Target }}"{{ if .Postcode }} data-has-postcode{{ end }} data-lookup-endpoint="/ui/customers/address-lookup" data-country="{{ $R.country }}"
+     data-t-filled="{{ T "settings.shop_details.find_filled" }}" data-t-filled-street="{{ T "settings.shop_details.find_filled_street" }}"
+     data-t-pick="{{ T "settings.shop_details.find_pick" }}" data-t-nearby="{{ T "settings.shop_details.find_nearby" }}"
+     data-t-not-found="{{ T "settings.shop_details.find_not_found" }}" data-t-unsupported="{{ T "settings.shop_details.find_unsupported" }}"
+     data-t-invalid="{{ T "settings.shop_details.find_invalid" }}" data-t-unavailable="{{ T "settings.shop_details.find_unavailable" }}"
+     data-t-search-pick="{{ T "settings.shop_details.search_pick" }}" data-t-search-none="{{ T "settings.shop_details.search_not_found" }}" data-t-search-hint="{{ T "customers.address.find_explain" }}"
+     data-t-list-house="{{ T "settings.shop_details.list_house" }}" data-t-list-filter="{{ T "settings.shop_details.list_filter" }}" data-t-list-count="{{ T "settings.shop_details.list_count" }}" data-t-list-count-one="{{ T "settings.shop_details.list_count_one" }}" data-t-list-none="{{ T "settings.shop_details.list_none" }}" data-t-list-fallback="{{ T "settings.shop_details.list_fallback" }}"
+     data-t-busy="{{ T "settings.shop_details.find_busy" }}" data-t-offline="{{ T "settings.shop_details.find_offline" }}"
+     style="display:grid; gap:.8rem">
+  <label>{{ T .Label }}
+    <input type="search" data-cust-search autocomplete="off" spellcheck="false" dir="auto" enterkeyhint="search" placeholder="{{ T "settings.shop_details.search_placeholder" }}" aria-label="{{ T "settings.shop_details.search_placeholder" }}" style="inline-size:100%; box-sizing:border-box; min-block-size:44px">
+  </label>
+  {{ if .Postcode }}
+  <label>{{ T "customers.field.postcode" }}
+    <span style="display:flex; flex-wrap:wrap; gap:.5rem; align-items:center">
+      <input type="text" name="postcode" value="{{ $R.c.Postcode }}" maxlength="16" dir="auto" {{ if eq $R.errField "postcode" }}aria-invalid="true" autofocus{{ end }} style="inline-size:12rem; max-inline-size:100%">
+      <button type="button" class="btn secondary" data-cust-find style="min-block-size:44px">{{ T "settings.shop_details.find_address" }}</button>
+    </span>
+  </label>
+  {{ end }}
+  <div data-cust-results hidden>
+    <div role="listbox" data-cust-list style="display:grid; gap:.3rem; max-block-size:14rem; overflow-y:auto"></div>
+    <p class="muted" data-cust-attribution hidden style="margin-block:.3rem 0"></p>
+  </div>
+  <button type="button" class="btn secondary" data-cust-manual style="min-block-size:44px; justify-self:start">{{ T "settings.shop_details.enter_manually" }}</button>
+  <p class="muted" role="status" aria-live="polite" data-cust-note style="margin:0">{{ T "customers.address.find_explain" }}</p>
+  <textarea name="{{ .Target }}" rows="3" maxlength="500" dir="auto" data-osk-enter="newline" aria-label="{{ T .Label }}" {{ if eq $R.errField .Target }}aria-invalid="true" autofocus{{ end }} style="inline-size:100%; box-sizing:border-box">{{ .Value }}</textarea>
+</div>
 {{ end }}

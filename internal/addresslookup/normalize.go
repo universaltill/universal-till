@@ -119,3 +119,18 @@ func StreetOnly(rows []Address) bool {
 	}
 	return true
 }
+
+// DedupeRows removes identical lines and keeps the rest in the given order
+// (a search answer is ordered by relevance).
+func DedupeRows(rows []Address) []Address {
+	seen := map[string]bool{}
+	out := make([]Address, 0, len(rows))
+	for _, a := range rows {
+		id := strings.ToLower(a.Line + "\x00" + a.Street + "\x00" + a.Number + "\x00" + a.City + "\x00" + a.Postcode)
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, a)
+		}
+	}
+	return out
+}

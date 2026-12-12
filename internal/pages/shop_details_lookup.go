@@ -62,10 +62,28 @@ func serveAddressLookup(w http.ResponseWriter, r *http.Request, d *common.Deps) 
 		locateError(w, http.StatusServiceUnavailable, "unavailable")
 		return
 	}
-	c, err := addressFinderFor(d, r).Lookup(r.Context(), country, r.PostForm.Get("postcode"))
+	var c addresslookup.Result
+	var err error
+	if r.PostForm.Get("mode") == "search" {
+		q := strings.TrimSpace(r.PostForm.Get("q"))
+		finder := addressFinderFor(d, r)
+		if sr, ok := finder.(addresslookup.Searcher); ok {
+			c, err = sr.Search(r.Context(), country, q)
+		} else {
+			c, err = addresslookup.OSMSearch(r.Context(), finder, country, q)
+		}
+		if err == nil { // search keeps the source's relevance order; only repeats go
+			c.Addresses = addresslookup.DedupeRows(c.Addresses)
+			c.Searched = true
+		}
+	} else {
+		c, err = addressFinderFor(d, r).Lookup(r.Context(), country, r.PostForm.Get("postcode"))
+	}
 	switch {
 	case err == nil:
-		c.Addresses = addresslookup.TidyRows(c.Addresses)
+		if !c.Searched {
+			c.Addresses = addresslookup.TidyRows(c.Addresses)
+		}
 		c.StreetOnly = addresslookup.StreetOnly(c.Addresses)
 		if c.Source == "" {
 			c.Fallback = true // only OpenStreetMap answered (no cloud source named)
