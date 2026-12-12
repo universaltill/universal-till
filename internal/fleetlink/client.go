@@ -651,6 +651,12 @@ func (c *Client) runLink(ctx context.Context, t Target, conn Conn) (end linkEnd,
 			if c.opts.OnHello != nil {
 				c.opts.OnHello(ctx, h, connVerifiedPin(conn))
 			}
+			// OnHello may have found this till promoted (ut-docs#8132): its
+			// Target is gone, so drop the link now instead of reporting to
+			// the old main till as a replica until the next recheck.
+			if retarget() {
+				return endRetarget, established
+			}
 			sendReport(true)
 		case <-c.syncIn:
 			if s := scopesOf(c.syncMask.Swap(0)); len(s) > 0 && c.opts.OnSync != nil {
