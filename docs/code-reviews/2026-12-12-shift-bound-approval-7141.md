@@ -51,3 +51,13 @@ Pre-flight: help topic updated (reports, users, menu) + docs-shots regenerated; 
 en.json keys → en.meta.json updated; README n/a (no claim changed); no migration; cloud mirrors n/a (no listed file touched).
 
 Verdict: ship.
+
+## Addendum — CI fix (routine `:41`, PR-SWEEP, 2026-12-12)
+- `playwright (default-2)`: `dialogs-osk-field-clearance-5334` T2 failed because the Pfand dialog, without its PIN row,
+  no longer overflows with the OSK open. T2 now inserts a spacer before the sticky `.modifier-actions` row to put
+  content under it. The cue CSS under test is unchanged, and the `scrollHeight > clientHeight` assertion is kept.
+  Independent review (Sonnet): approve. The dialog is still the scroller, the row stays sticky inside it, and
+  `scroll(nearest block)` still targets the dialog. Nit accepted: the spacer is sized at `clientHeight`.
+- `money-comma-2925` and `join-scan-qr-3428` were flaky in CI, not failing. Both pass locally on the branch.
+- `playwright (fixed-server)`: `login.spec.ts:845` (setup-wizard busy state) also flakes on `main`. It failed
+  1 of 6 runs at `origin/main`. This PR doesn't touch it.
