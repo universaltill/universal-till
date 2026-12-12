@@ -17,21 +17,24 @@
 {{ if .addrErr }}<div class="sync-banner" role="alert">{{ T "customers.error.replica_use_primary" }}</div>{{ end }}
 
 <div class="tab-bar cust-tabs" role="tablist" id="customer-tabs" data-hscroll-ok>
-  <button type="button" class="tab active" role="tab" id="ctab-general" aria-controls="cpanel-general" aria-selected="true" data-ctab="general">{{ T "customers.tab.general" }}</button>
+  <button type="button" class="tab active" role="tab" id="ctab-info" aria-controls="cpanel-info" aria-selected="true" data-ctab="info">{{ T "customers.tab.info" }}</button>
   <button type="button" class="tab" role="tab" id="ctab-visits" aria-controls="cpanel-visits" aria-selected="false" tabindex="-1" data-ctab="visits">{{ T "customers.tab.visits" }}</button>
   <button type="button" class="tab" role="tab" id="ctab-history" aria-controls="cpanel-history" aria-selected="false" tabindex="-1" data-ctab="history">{{ T "customers.address.history" }}</button>
 </div>
 
-<div role="tabpanel" id="cpanel-general" aria-labelledby="ctab-general" data-cpanel="general">
+<div role="tabpanel" id="cpanel-info" aria-labelledby="ctab-info" data-cpanel="info">
   <div class="cust-cards">
     <div class="card">
-      <h2>{{ T "customers.tab.general" }}</h2>
       <dl class="cust-dl">
         <dt class="muted">{{ T "customers.field.phone" }}</dt><dd>{{ if $c.Phone }}<a href="tel:{{ $c.Phone }}" dir="ltr">{{ $c.Phone }}</a>{{ else }}&ndash;{{ end }}</dd>
         <dt class="muted">{{ T "customers.field.email" }}</dt><dd>{{ if $c.Email }}<a href="mailto:{{ $c.Email }}" dir="ltr">{{ $c.Email }}</a>{{ else }}&ndash;{{ end }}</dd>
         <dd class="cust-offers">{{ if $c.MarketingConsent }}&#10003; {{ T "customers.consent.yes" }}{{ else }}{{ T "customers.consent.no" }}{{ end }}</dd>
+        {{ if .lastNote }}<dt class="muted">{{ T "customers.notes.last" }}</dt><dd class="cust-lastnote"><bdi>{{ .lastNote.Note }}</bdi></dd>{{ end }}
       </dl>
-      {{ if .canWrite }}<a class="btn secondary sm" href="/customers/{{ $c.ID }}/edit">{{ T "customers.edit" }}</a>{{ end }}
+      <div class="cust-actions">
+        {{ if .canWrite }}<a class="btn secondary sm" href="/customers/{{ $c.ID }}/edit">{{ T "customers.edit" }}</a>{{ end }}
+        {{ if .lastNote }}<a class="btn secondary sm" href="#visits" data-ctab-link="visits">{{ T "customers.notes.all" }}</a>{{ end }}
+      </div>
     </div>
     {{ if $c.HasDelivery }}{{ template "address_card" dict "Row" $c.Delivery "Title" (T "customers.field.delivery_address") "C" $c "W" .canWrite }}{{ end }}
     {{ if $c.HasBilling }}{{ template "address_card" dict "Row" $c.Billing "Title" (T "customers.field.billing_address") "C" $c "W" .canWrite }}{{ end }}

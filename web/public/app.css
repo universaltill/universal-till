@@ -9610,3 +9610,5 @@ a[data-delivery-waiting]::after { content: ""; position: absolute; inset-block-s
 .cust-dl dd{margin:0;overflow-wrap:anywhere}
 .cust-dl .cust-offers{grid-column:1/-1}
 .cust-head .btn.danger{flex:none}
+.cust-lastnote{margin:0 0 .4rem;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cust-cards .card{padding:.6rem .8rem}.cust-tabs{margin-block:.3rem}

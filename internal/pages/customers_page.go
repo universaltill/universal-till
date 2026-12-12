@@ -205,6 +205,10 @@ func registerCustomers(mux *http.ServeMux, d *common.Deps) {
 			httpx.RenderError(w, r, http.StatusInternalServerError, "common.error.server", err)
 			return
 		}
+		var lastNote *data.CustomerVisitNote
+		if len(allNotes) > 0 {
+			lastNote = &allNotes[0] // newest first
+		}
 		var lastVisit *customerVisitView
 		if len(views) > 0 {
 			lastVisit, views = &views[0], views[1:]
@@ -212,6 +216,7 @@ func registerCustomers(mux *http.ServeMux, d *common.Deps) {
 		httpx.Render("ui/pages/customer_detail.html", map[string]any{
 			"lastVisit":    lastVisit,
 			"addrHistory":  addrHist,
+			"lastNote":     lastNote,
 			"title":        httpx.T(httpx.RequestLocale(r), "nav.customers"),
 			"theme":        d.ResolvedTheme(r),
 			"menuItems":    d.MenuSnapshot(),
