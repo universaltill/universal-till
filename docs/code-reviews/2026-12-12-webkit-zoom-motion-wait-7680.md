@@ -45,7 +45,7 @@ Test-only, one file: `e2e/tests/page-zoom-2942.spec.ts`.
 | # | Severity | Finding | Outcome |
 |---|---|---|---|
 | D1 | major (caught in Dev) | Waiting on `!UT.motionOff()` hangs the Light test (motionOff is true at light). | Fixed: wait on the media query. |
-| R1 | nit | The wait reads a fresh `matchMedia`, the product reads the list cached at load (`ut-motion.js:47`); WebKit re-evaluates `.matches` on read, so they agree. | Accepted. |
+| R1 | nit → major (CI) | The wait read a fresh `matchMedia`, the product reads the list cached at load (`ut-motion.js:47`). The first `webkit-phone` run (job 150697711467) proved they can disagree: the cross-document test failed once with `dir` null (pagereveal still saw `motionOff()` true), passing on retry. | Fixed with the reviewer's own condition: `!matchMedia(q).matches && (UT.fxLevel === 'light' \|\| !UT.motionOff())`. Chromium 20/20 after. |
 | R2 | nit | `popup-zoom-2944.spec.ts:111,435` and `tree-pane-zoom-2943.spec.ts:282` call `emulateMedia` after `goto` with no wait; same race in principle, but each next step is a Playwright locator action that covers the gap. | Accepted; not in the card's acceptance. Revisit (shared helper) only if they flake. |
 
 Reviewer also checked: the 2 s watchdog, a full-page fallback navigation and a
@@ -54,6 +54,14 @@ survives `page.goto`; `motionOn` before `instrument` has no ordering issue; the
 cross-document test loses nothing at the pinned `full` level.
 
 Pre-flight: help topic n/a (test-only); reference docs n/a; README n/a; i18n n/a; review record updated (this file).
+
+## CI evidence
+First `webkit-phone` run on the PR: the target "no press" test passed at the
+first attempt (it failed 3/3 before). Two retry-passing entries: the
+cross-document test (R1, fixed above) and `tree-pane-zoom-2943.spec.ts:377`
+"back-to-back pane swaps" (`__zooms.length === 1` wait timed out). The latter is
+untouched by this PR and was already listed on the card as a separate flake;
+not in this card's acceptance, follow-up filed.
 
 ## Verdict
 Approve. Merge once CI, including `webkit-phone`, is green.

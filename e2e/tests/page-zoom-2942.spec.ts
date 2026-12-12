@@ -100,11 +100,16 @@ const rearm = (page: import('@playwright/test').Page) => page.evaluate(() => (wi
 // WebKit applies emulated media asynchronously: until matchMedia flips,
 // UT.motionOff() is still true, base.html cancels the boosted transition and
 // pagereveal returns early, so a script click records no transition
-// (ut-docs#7680). Wait on the media query, not motionOff(): that is also true
-// at effects level light, where the Light test must still open().
+// (ut-docs#7680). Wait on the product's own predicate: the MediaQueryList
+// ut-motion.js cached at load can lag a fresh matchMedia() in WebKit. At
+// effects level light motionOff() stays true by design (the Light test still
+// open()s there), so at light only the media query is waited on.
 async function motionOn(page: import('@playwright/test').Page) {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await page.waitForFunction(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  await page.waitForFunction(() => {
+    const UT = (window as unknown as { UT: { fxLevel: string; motionOff: () => boolean } }).UT;
+    return !window.matchMedia('(prefers-reduced-motion: reduce)').matches && (UT.fxLevel === 'light' || !UT.motionOff());
+  });
 }
 
 async function open(page: import('@playwright/test').Page, url: string, size = { width: 1024, height: 600 }) {
