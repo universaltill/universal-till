@@ -23,12 +23,12 @@ The list is in name order, 50 at a time; tap **Load more** for the next 50. Type
 
 **Add customer** (or **Edit** on a customer's page) opens a form: name (required), phone, email, an address, and a tick for **marketing consent**. The consent box starts unticked and is never ticked for you; tick it only when the customer agreed to hear about offers. If the email or phone matches a customer you already have, the till shows who and asks before saving a second one. If someone else saved the same customer first, nothing is overwritten: the form says so and you reopen it.
 
-To fill an address quickly, type the postcode and tap **Find address**: only the country and the postcode are sent to look it up, never the customer's name. All the addresses found are listed in a small scrolling box with a count; type in **Filter these addresses** to narrow the list by any part of a line (a house number or street), then pick one (if only streets are listed, type the house number or flat in the **House number / flat** box first), or choose **Enter the address manually**.
+To fill an address quickly, start typing the address or the postcode in the search box on top of the address: matching addresses are suggested (the typed text and the country are sent to an address service, never the customer's name), tap one to fill the fields, or choose **Enter the address manually**.
 
 Two optional blocks sit below:
 
-- **Invoice and business details**: business name, VAT number and billing address, for a customer who is a business and wants it on an invoice. A VAT number is business information, not a secret, and is kept as plain customer data.
-- **Delivery**: a delivery address, a phone number to use for deliveries and free-text instructions such as a door code.
+- **Delivery address**: where the customer lives or receives orders, with an optional delivery phone and free-text instructions such as a door code.
+- **Billing address**: VAT number, billing contact and the invoice address. Tick **Same as delivery address** and the billing address is hidden and follows the delivery address (also after a move). The company name sits on the billing address.
 
 The change history records which fields were changed, never what they contained. Adding and editing works on the main till (or a till that stands alone); on an additional till the form is read-only with a banner that says so.
 
@@ -66,4 +66,6 @@ The page shows contact details and notes, so it needs the **Data management** pe
 
 For a shop on a paid plan these details are also kept in your cloud copy and are removed from it by the same erasure.
 
-Every address on the form (main, invoice and delivery) has the same boxes: **Company name** (optional), **Address line 1**, **Address line 2** (optional), **Add another line** (opens **Address line 3** and **Address line 4**, optional; open already when they hold a value), **Postcode**, **Town or city**, **Region / state** and **Country** (two letters, such as GB). The invoice address's company name is the business name; there is no separate field. An address saved before these boxes existed shows its first line in Address line 1 and the rest in Address line 2.
+Every address has the same boxes: **Company name** (optional), **Address line 1**, **Address line 2** (optional), **Add another line** (opens **Address line 3** and **Address line 4**, optional, open already when they hold a value), **Postcode**, **Town or city**, **Region / state** and **Country** (two letters, such as GB).
+
+**Address history.** Editing a customer's address asks **Correct this address** (fix a typo in place) or **Customer moved** (the old address is kept with its dates and a new current address starts). The customer's page shows **Address history** with the dates and how many orders used each address, so an old order keeps the address it had. Erasing a customer removes every address row and the order links with it.

@@ -1,0 +1,63 @@
+{{/* THE address form: one search box with type-ahead, then the standard fields
+     (company, line 1-4, postcode, city, region, country). Used by Shop details
+     and by every customer address. Params: P field-name prefix (<P>_line1 ...),
+     ID id prefix, A map of values, CityName name of the city input, Country
+     default ISO code, CountrySel selector of an input holding the country,
+     ShowCountry bool, Req bool (line 1, postcode and city required), TID test-id
+     prefix, Endpoint lookup route. Labels only: no helper paragraphs. */}}
+{{ define "address_form" }}
+{{ $A := .A }}{{ $P := .P }}{{ $ID := .ID }}{{ $Req := .Req }}
+<div class="addr" data-address-form data-prefix="{{ $P }}" data-cityname="{{ .CityName }}" data-endpoint="{{ .Endpoint }}" data-country="{{ .Country }}"{{ if .CountrySel }} data-country-sel="{{ .CountrySel }}"{{ end }}>
+  <div class="sd-field sd-wide">
+    <input type="search" id="{{ $ID }}search" data-addr-search autocomplete="off" spellcheck="false" dir="auto" enterkeyhint="search" placeholder="{{ T "address.search_placeholder" }}" aria-label="{{ T "address.search_placeholder" }}" data-testid="{{ .TID }}-search">
+  </div>
+  <div class="sd-listbox" role="listbox" data-addr-list hidden aria-label="{{ T "address.search_placeholder" }}"></div>
+  <p class="muted sd-small" data-addr-attr hidden></p>
+  <div class="sd-field sd-wide"><button class="btn secondary" type="button" data-addr-manual data-testid="{{ .TID }}-manual">{{ T "settings.shop_details.enter_manually" }}</button></div>
+  <div class="sd-grid">
+    <div class="sd-field sd-wide">
+      <label for="{{ $ID }}company">{{ T "address.company" }}</label>
+      <input type="text" id="{{ $ID }}company" name="{{ $P }}_company" value="{{ index $A "company" }}" maxlength="200" dir="auto" autocomplete="organization" autocapitalize="words" data-testid="{{ .TID }}-company">
+    </div>
+    <div class="sd-field sd-wide">
+      <label for="{{ $ID }}line1">{{ T "address.line1" }}</label>
+      <input type="text" id="{{ $ID }}line1" name="{{ $P }}_line1" value="{{ index $A "line1" }}" maxlength="200" dir="auto" autocomplete="address-line1" autocapitalize="words"{{ if $Req }} aria-required="true" data-required{{ end }} data-testid="{{ .TID }}-line1">
+      {{ if $Req }}<p class="field-error-msg" role="alert" hidden data-sd-error></p>{{ end }}
+    </div>
+    <div class="sd-field sd-wide">
+      <label for="{{ $ID }}line2">{{ T "address.line2" }}</label>
+      <input type="text" id="{{ $ID }}line2" name="{{ $P }}_line2" value="{{ index $A "line2" }}" maxlength="200" dir="auto" autocomplete="address-line2" autocapitalize="words" data-testid="{{ .TID }}-line2">
+    </div>
+    {{ $extra := or (index $A "line3") (index $A "line4") }}
+    <div class="sd-field sd-wide"{{ if $extra }} hidden{{ end }} data-addr-add><button class="btn secondary" type="button" data-addr-add-line data-testid="{{ .TID }}-add-line">{{ T "address.add_line" }}</button></div>
+    <div class="sd-field sd-wide" data-addr-extra{{ if not $extra }} hidden{{ end }}>
+      <label for="{{ $ID }}line3">{{ T "address.line3" }}</label>
+      <input type="text" id="{{ $ID }}line3" name="{{ $P }}_line3" value="{{ index $A "line3" }}" maxlength="200" dir="auto" autocomplete="address-line3" autocapitalize="words" data-testid="{{ .TID }}-line3">
+    </div>
+    <div class="sd-field sd-wide" data-addr-extra{{ if not $extra }} hidden{{ end }}>
+      <label for="{{ $ID }}line4">{{ T "address.line4" }}</label>
+      <input type="text" id="{{ $ID }}line4" name="{{ $P }}_line4" value="{{ index $A "line4" }}" maxlength="200" dir="auto" autocomplete="off" autocapitalize="words" data-testid="{{ .TID }}-line4">
+    </div>
+    <div class="sd-field sd-postcode">
+      <label for="{{ $ID }}postcode">{{ T "setup.details.postcode" }}</label>
+      <input type="text" id="{{ $ID }}postcode" name="{{ $P }}_postcode" value="{{ index $A "postcode" }}" maxlength="16" dir="auto" autocomplete="postal-code" autocapitalize="characters" spellcheck="false"{{ if $Req }} aria-required="true" data-required{{ end }} data-testid="{{ .TID }}-postcode">
+      {{ if $Req }}<p class="field-error-msg" role="alert" hidden data-sd-error></p>{{ end }}
+    </div>
+    <div class="sd-field">
+      <label for="{{ $ID }}city">{{ T "setup.country.city_label" }}</label>
+      <input type="text" id="{{ $ID }}city" name="{{ .CityName }}" value="{{ index $A "city" }}" maxlength="80" dir="auto" autocomplete="address-level2" autocapitalize="words" spellcheck="false"{{ if $Req }} aria-required="true" data-required{{ end }} data-testid="{{ .TID }}-city">
+      {{ if $Req }}<p class="field-error-msg" role="alert" hidden data-sd-error></p>{{ end }}
+    </div>
+    <div class="sd-field">
+      <label for="{{ $ID }}region">{{ T "address.region" }}</label>
+      <input type="text" id="{{ $ID }}region" name="{{ $P }}_region" value="{{ index $A "region" }}" maxlength="80" dir="auto" autocomplete="address-level1" autocapitalize="words" data-testid="{{ .TID }}-region">
+    </div>
+    {{ if .ShowCountry }}
+    <div class="sd-field">
+      <label for="{{ $ID }}country">{{ T "address.country" }}</label>
+      <input type="text" id="{{ $ID }}country" name="{{ $P }}_country" value="{{ if index $A "country" }}{{ index $A "country" }}{{ else }}{{ .Country }}{{ end }}" maxlength="2" dir="ltr" autocapitalize="characters" spellcheck="false" autocomplete="country" data-testid="{{ .TID }}-country">
+    </div>
+    {{ end }}
+  </div>
+</div>
+{{ end }}

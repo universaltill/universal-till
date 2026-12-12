@@ -143,13 +143,13 @@ func TestCustomerAddressLookup_ManagerOnlyOnlyCountryAndPostcodeGoOut(t *testing
 func TestCustomerSlice3_FormSavesBusinessAndDeliveryAndDetailShowsThem(t *testing.T) {
 	mux, dp := customersRig(t)
 	code, loc, body := custPost(mux, "/ui/customers", url.Values{"name": {"Dana Brewer"}, "billing_company": {"Brewer & Sons Ltd"}, "vat_number": {"gb123456789"},
-		"billing_line1": {"1 Mill Lane"}, "billing_line3": {"Quarry Hill"}, "billing_city": {"Leeds"}, "billing_postcode": {"LS2 7AA"}, "billing_country": {"gb"},
-		"delivery_line1": {"Unit 4 Dock Road"}, "delivery_line2": {"Yard B"}, "delivery_phone": {"0113 496 0000"}, "delivery_instructions": {"Door code 4821"}})
+		"billing_line1": {"1 Mill Lane"}, "billing_line3": {"Quarry Hill"}, "billing_city": {"Leeds"}, "billing_postcode": {"LS2 7AA"}, "billing_country": {"gb"}, "billing_contact": {"Accounts Team"},
+		"address_line1": {"Unit 4 Dock Road"}, "address_line2": {"Yard B"}, "delivery_phone": {"0113 496 0000"}, "delivery_instructions": {"Door code 4821"}})
 	if code != http.StatusSeeOther {
 		t.Fatalf("save = %d %.300s", code, body)
 	}
 	detail := custDo(mux, http.MethodGet, loc, nil, nil).Body.String()
-	for _, want := range []string{"Invoice and business details", "Brewer &amp; Sons Ltd", "GB123456789", "Delivery", "Unit 4 Dock Road", "Yard B", "Quarry Hill", "LS2 7AA", "Door code 4821"} {
+	for _, want := range []string{"Billing address", "Brewer &amp; Sons Ltd", "GB123456789", "Accounts Team", "Delivery address", "Unit 4 Dock Road", "Yard B", "Quarry Hill", "LS2 7AA", "Door code 4821"} {
 		if !strings.Contains(detail, want) {
 			t.Errorf("detail lacks %q", want)
 		}

@@ -6,67 +6,109 @@ import (
 	"testing"
 )
 
-// Standard address shape (owner 2026-12-12) on customers.
+// Customer Address + Billing address with history (owner 2026-12-12).
 
-func TestCustomerStandardAddress_BlocksStoredLegacyDerivedAndOldTextRead(t *testing.T) {
-	d, repo := cpOpen(t)
-	ctx := context.Background()
-	id, err := repo.CreateCustomer(ctx, CustomerInput{Name: "Ann Lee",
-		Main:     CustomerAddress{Line1: "124 Station Road", Line2: "Flat 2", Line3: "Barnet", City: "London", Postcode: "N3 2SG", Country: "gb"},
-		Billing:  CustomerAddress{Company: "Lee Ltd", Line1: "1 Mill Lane", Postcode: "LS1 4AP"},
-		Delivery: CustomerAddress{Line1: "Unit 4", Line4: "Dock Road"}}, "u1", CustomerSourceManual)
+func addrOpen(t *testing.T) (*POSRepo, string, CustomerAddress) {
+	t.Helper()
+	_, repo := cpOpen(t)
+	main := CustomerAddress{Line1: "124 Station Road", Line2: "Flat 2", City: "London", Postcode: "N3 2SG", Country: "gb"}
+	id, err := repo.CreateCustomer(context.Background(), CustomerInput{Name: "Ann Lee", Main: main,
+		Billing: CustomerAddress{Company: "Lee Ltd", Line1: "1 Mill Lane", Postcode: "LS1 4AP"}, VATNumber: "gb123", BillingContact: "Accounts"}, "u1", CustomerSourceManual)
 	if err != nil {
 		t.Fatal(err)
 	}
-	det, err := repo.GetCustomerDetail(ctx, id)
+	main.Country = "GB"
+	return repo, id, main
+}
+
+func TestCustomerAddress_StoredAsCurrentRowsAndLegacyTextDerived(t *testing.T) {
+	repo, id, main := addrOpen(t)
+	det, err := repo.GetCustomerDetail(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if det.Main.Line3 != "Barnet" || det.Main.Country != "GB" || det.Main.Postcode != "N3 2SG" || det.Billing.Company != "Lee Ltd" || !det.Delivery.HasExtraLines() {
-		t.Fatalf("blocks = %+v %+v %+v", det.Main, det.Billing, det.Delivery)
+	if det.Main != main || det.Billing.Company != "Lee Ltd" || det.BillingContact != "Accounts" || det.VATNumber != "GB123" {
+		t.Fatalf("detail = %+v / %+v", det.Main, det.Billing)
 	}
-	if det.Address != "124 Station Road\nFlat 2\nBarnet\nLondon" || det.Postcode != "N3 2SG" || det.Company != "Lee Ltd" || det.BillingAddress != "1 Mill Lane\nLS1 4AP" {
-		t.Fatalf("legacy = %q %q %q %q", det.Address, det.Postcode, det.Company, det.BillingAddress)
+	if det.Address != "124 Station Road\nFlat 2\nLondon" || det.Postcode != "N3 2SG" || det.DeliveryAddress != "124 Station Road\nFlat 2\nLondon\nN3 2SG" || det.Company != "Lee Ltd" {
+		t.Fatalf("legacy mirrors = %q %q %q %q", det.Address, det.Postcode, det.DeliveryAddress, det.Company)
 	}
-	// A customer saved the old way (free text only) reads as line 1 + line 2.
-	if _, err := d.DB.ExecContext(ctx, "UPDATE customers SET address_line1 = NULL, address_line2 = NULL, address_line3 = NULL, address_city = NULL, address = '9 Old Street\nSecond floor' WHERE id = ?", id); err != nil {
-		t.Fatal(err)
-	}
-	det, _ = repo.GetCustomerDetail(ctx, id)
-	if det.Main.Line1 != "9 Old Street" || det.Main.Line2 != "Second floor" {
-		t.Fatalf("legacy text read as %+v", det.Main)
-	}
-	// A bad country code is refused and names the address.
-	_, err = repo.CreateCustomer(ctx, CustomerInput{Name: "Bo", Main: CustomerAddress{Line1: "x", Country: "GBR"}}, "u1", CustomerSourceManual)
+	_, err = repo.CreateCustomer(context.Background(), CustomerInput{Name: "Bo", Main: CustomerAddress{Line1: "x", Country: "GBR"}}, "u1", CustomerSourceManual)
 	var fe *CustomerFieldError
 	if !errors.As(err, &fe) || fe.Field != "address" {
 		t.Fatalf("bad country err = %v", err)
 	}
 }
 
-func TestCustomerStandardAddress_UnchangedEditWritesNothingAndChangeNamesFieldsOnly(t *testing.T) {
-	_, repo := cpOpen(t)
+func TestCustomerAddress_CorrectEditsInPlaceMovedKeepsHistoryAndSalesKeepTheirAddress(t *testing.T) {
 	ctx := context.Background()
-	in := CustomerInput{Name: "Cy", Main: CustomerAddress{Line1: "1 High St", Postcode: "M1 1AE"}, Billing: CustomerAddress{Company: "Cy Ltd", Line1: "2 Low St"}}
-	id, err := repo.CreateCustomer(ctx, in, "u1", CustomerSourceManual)
-	if err != nil {
-		t.Fatal(err)
+	repo, id, main := addrOpen(t)
+	sale := func(sid string) {
+		t.Helper()
+		if err := repo.InsertSale(ctx, nil, InsertSaleParams{SaleID: sid, ReceiptNo: sid, SaleType: "sale", Currency: "GBP", Subtotal: 100, Total: 100, CreatedAt: "2026-12-01T10:00:00Z", TenderType: "cash", SyncStatus: "queued", CustomerID: id}); err != nil {
+			t.Fatal(err)
+		}
 	}
+	sale("s1")
 	det, _ := repo.GetCustomerDetail(ctx, id)
+	in := CustomerInput{Name: "Ann Lee", Main: main, Billing: det.Billing, VATNumber: "GB123", BillingContact: "Accounts"}
+	// A typo fix: same row, no history entry.
+	in.Main.Line1 = "124 Station Rd"
 	if err := repo.UpdateCustomer(ctx, id, in, det.UpdatedAt, "u1"); err != nil {
 		t.Fatal(err)
 	}
-	after, _ := repo.GetCustomerDetail(ctx, id)
-	if after.UpdatedAt != det.UpdatedAt {
-		t.Fatal("an unchanged save must not touch the row")
+	h, _ := repo.CustomerAddressHistory(ctx, id, AddressKindAddress)
+	if len(h) != 1 || h[0].Address.Line1 != "124 Station Rd" || h[0].ValidTo != "" || h[0].Orders != 1 {
+		t.Fatalf("after correct = %+v", h)
 	}
-	in.Billing.Company = "Cy Holdings"
-	in.Main.Line2 = "Flat 9"
+	// The customer moved: the old row closes, a new one opens, an old sale keeps the old row.
+	det, _ = repo.GetCustomerDetail(ctx, id)
+	in.Main = CustomerAddress{Line1: "9 New Street", City: "Leeds", Postcode: "LS2 7AA", Country: "GB"}
+	in.MainMoved = true
 	if err := repo.UpdateCustomer(ctx, id, in, det.UpdatedAt, "u1"); err != nil {
 		t.Fatal(err)
 	}
-	got, _ := repo.GetCustomerDetail(ctx, id)
-	if got.Billing.Company != "Cy Holdings" || got.Main.Line2 != "Flat 9" || got.Company != "Cy Holdings" {
-		t.Fatalf("after edit = %+v %+v", got.Main, got.Billing)
+	sale("s2")
+	h, _ = repo.CustomerAddressHistory(ctx, id, AddressKindAddress)
+	if len(h) != 2 || h[0].Address.Line1 != "9 New Street" || h[0].ValidTo != "" || h[0].Orders != 1 ||
+		h[1].Address.Line1 != "124 Station Rd" || h[1].ValidTo == "" || h[1].Orders != 1 {
+		t.Fatalf("after move = %+v", h)
+	}
+	det, _ = repo.GetCustomerDetail(ctx, id)
+	if det.Main.Line1 != "9 New Street" || det.Address != "9 New Street\nLeeds" {
+		t.Fatalf("current = %+v / %q", det.Main, det.Address)
+	}
+	// Erase wipes every address row and the sale links.
+	ok, err := repo.EraseCustomer(ctx, id, "u1", "")
+	if err != nil || !ok {
+		t.Fatalf("erase = %v %v", ok, err)
+	}
+	var n int
+	_ = repo.db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM customer_address WHERE customer_id = ?) + (SELECT COUNT(*) FROM sale_customer_address WHERE customer_id = ?)`, id, id).Scan(&n)
+	if n != 0 {
+		t.Fatalf("%d address rows left after erase", n)
+	}
+}
+
+func TestCustomerAddress_BillingSameKeepsOnlyCompanyAndFollowsDeliveryAfterAMove(t *testing.T) {
+	ctx := context.Background()
+	repo, id, main := addrOpen(t)
+	det, _ := repo.GetCustomerDetail(ctx, id)
+	in := CustomerInput{Name: "Ann Lee", Main: main, BillingSame: true, Billing: CustomerAddress{Company: "Lee Ltd", Line1: "ignored"}, VATNumber: "GB123"}
+	if err := repo.UpdateCustomer(ctx, id, in, det.UpdatedAt, "u1"); err != nil {
+		t.Fatal(err)
+	}
+	det, _ = repo.GetCustomerDetail(ctx, id)
+	if !det.BillingSame || det.Billing != (CustomerAddress{Company: "Lee Ltd"}) || det.BillingAddress != det.DeliveryAddress {
+		t.Fatalf("same = %v %+v billing=%q delivery=%q", det.BillingSame, det.Billing, det.BillingAddress, det.DeliveryAddress)
+	}
+	in.Main = CustomerAddress{Line1: "5 Elm Way", City: "York"}
+	in.MainMoved = true
+	if err := repo.UpdateCustomer(ctx, id, in, det.UpdatedAt, "u1"); err != nil {
+		t.Fatal(err)
+	}
+	det, _ = repo.GetCustomerDetail(ctx, id)
+	if det.BillingAddress != "5 Elm Way\nYork" {
+		t.Fatalf("billing text after the move = %q", det.BillingAddress)
 	}
 }

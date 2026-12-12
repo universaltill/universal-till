@@ -179,6 +179,9 @@ var adminTables = []adminTable{
 	// till (read-only there). After customers (FK); a customer's erasure
 	// deletes its notes on the main till and the next pull prunes the copies.
 	{name: "customer_visit_notes", pk: []string{"id"}},
+	// Owner 2026-12-12: a customer's Address and Billing address with history
+	// (valid_from/valid_to). Same FK order and erase rule as the notes.
+	{name: "customer_address", pk: []string{"id"}},
 	// plugin_id is till-local derived state (which plugin installed on THIS
 	// till owns the method) — importing it re-hijacks a repaired built-in
 	// from a not-yet-upgraded primary (ADR-0031).
@@ -450,6 +453,7 @@ var adminTables = []adminTable{
 // Grouped by why, not alphabetically — the reason is what matters to a
 // reviewer of a future migration, and several tables share one.
 var nonAdminTables = map[string]string{
+	"sale_customer_address": "which address rows of the customer a sale used (migration 153): a till-local link written with the sale, like the sales it belongs to; wiped with the customer",
 	// ut-docs#7941: the staff roster (names only, "who did it?"). OPEN: it
 	// should reach every till of the shop (a roster slice with its own bundle
 	// section and ADR-0155 §3 decision for the cloud); until then each till

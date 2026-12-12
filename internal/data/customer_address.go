@@ -2,8 +2,13 @@ package data
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
+	"errors"
+	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -86,96 +91,159 @@ func fromLegacyText(text, postcode string) CustomerAddress {
 	return a
 }
 
-// customerAddressColumns lists a block's columns in struct order (company,
-// line1..line4, city, region, country) and the postcode column.
-func customerAddressColumns(prefix, postcodeCol string) []string {
-	cols := []string{prefix + "_company", prefix + "_line1", prefix + "_line2", prefix + "_line3", prefix + "_line4"}
-	if postcodeCol != "" {
-		cols = append(cols, postcodeCol)
-	}
-	return append(cols, prefix+"_city", prefix+"_region", prefix+"_country")
+// Map is the address as the shared address form reads it.
+func (a CustomerAddress) Map() map[string]string {
+	return map[string]string{"company": a.Company, "line1": a.Line1, "line2": a.Line2, "line3": a.Line3, "line4": a.Line4,
+		"postcode": a.Postcode, "city": a.City, "region": a.Region, "country": a.Country}
 }
 
-func (a CustomerAddress) args(withPostcode bool) []any {
-	out := []any{nullIfEmpty(a.Company), nullIfEmpty(a.Line1), nullIfEmpty(a.Line2), nullIfEmpty(a.Line3), nullIfEmpty(a.Line4)}
-	if withPostcode {
-		out = append(out, nullIfEmpty(a.Postcode))
-	}
-	return append(out, nullIfEmpty(a.City), nullIfEmpty(a.Region), nullIfEmpty(a.Country))
+// Customer address kinds.
+const (
+	AddressKindAddress = "address"
+	AddressKindBilling = "billing"
+)
+
+// CustomerAddressRow is one stored address with its validity: ValidTo is ""
+// for the current one.
+type CustomerAddressRow struct {
+	ID, Kind           string
+	Address            CustomerAddress
+	ValidFrom, ValidTo string
+	Orders             int // sales that used this row
 }
 
-// customerAddressSet is "col = ?, col = ?" for the three blocks, and their args.
-func customerAddressSet(main, billing, delivery CustomerAddress) (string, []any) {
-	var sets []string
-	var args []any
-	for _, b := range []struct {
-		prefix, pc string
-		a          CustomerAddress
-	}{{"address", "", main}, {"billing", "billing_postcode", billing}, {"delivery", "delivery_postcode", delivery}} {
-		for _, c := range customerAddressColumns(b.prefix, b.pc) {
-			sets = append(sets, c+" = ?")
-		}
-		args = append(args, b.a.args(b.pc != "")...)
-	}
-	return strings.Join(sets, ", "), args
+func newAddressID() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
 }
 
 type addressQuerier interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
-// loadCustomerAddresses reads the three blocks. A block whose standard columns
-// are all empty but whose old free text is set is built from that text, so a
-// customer saved before migration 152 (or by an importer) still shows its
-// address.
-func loadCustomerAddresses(ctx context.Context, q addressQuerier, id string) (main, billing, delivery CustomerAddress, err error) {
-	var legacyAddr, legacyPC, legacyBill, legacyDel, legacyCo string
-	dests := []any{&legacyAddr, &legacyPC, &legacyBill, &legacyDel, &legacyCo}
-	var mainNull, billNull, delNull [9]sql.NullString
-	for i := range mainNull {
-		dests = append(dests, &mainNull[i])
+const addressCols = `id, kind, COALESCE(company,''), COALESCE(line1,''), COALESCE(line2,''), COALESCE(line3,''), COALESCE(line4,''), COALESCE(postcode,''), COALESCE(city,''), COALESCE(region,''), COALESCE(country,''), valid_from, COALESCE(valid_to,'')`
+
+func scanAddressRow(sc interface{ Scan(...any) error }) (CustomerAddressRow, error) {
+	var r CustomerAddressRow
+	a := &r.Address
+	err := sc.Scan(&r.ID, &r.Kind, &a.Company, &a.Line1, &a.Line2, &a.Line3, &a.Line4, &a.Postcode, &a.City, &a.Region, &a.Country, &r.ValidFrom, &r.ValidTo)
+	return r, err
+}
+
+// currentAddress returns the customer's current row of a kind (ok false when none).
+func currentAddress(ctx context.Context, q addressQuerier, customerID, kind string) (CustomerAddressRow, bool, error) {
+	r, err := scanAddressRow(q.QueryRowContext(ctx, `SELECT `+addressCols+` FROM customer_address WHERE customer_id = ? AND kind = ? AND valid_to IS NULL`, customerID, kind))
+	if errors.Is(err, sql.ErrNoRows) {
+		return CustomerAddressRow{}, false, nil
 	}
-	for i := range billNull {
-		dests = append(dests, &billNull[i])
+	return r, err == nil, err
+}
+
+// loadCustomerAddresses reads the current Address and Billing address. A
+// customer without a stored row but with old free text (an importer) reads as
+// line 1 + line 2.
+func loadCustomerAddresses(ctx context.Context, q addressQuerier, id string) (main, billing CustomerAddress, err error) {
+	if r, ok, e := currentAddress(ctx, q, id, AddressKindAddress); e != nil {
+		return main, billing, e
+	} else if ok {
+		main = r.Address
 	}
-	for i := range delNull {
-		dests = append(dests, &delNull[i])
+	if r, ok, e := currentAddress(ctx, q, id, AddressKindBilling); e != nil {
+		return main, billing, e
+	} else if ok {
+		billing = r.Address
 	}
-	query := `SELECT COALESCE(address,''), COALESCE(postcode,''), COALESCE(billing_address,''), COALESCE(delivery_address,''), COALESCE(company_name,'')`
-	// main block: company, line1..4, postcode(existing), city, region, country
-	order := []string{"address_company", "address_line1", "address_line2", "address_line3", "address_line4", "postcode", "address_city", "address_region", "address_country"}
-	order = append(order, customerAddressColumns("billing", "billing_postcode")...)
-	order = append(order, customerAddressColumns("delivery", "delivery_postcode")...)
-	for _, c := range order {
-		query += ", " + c
+	if !main.IsZero() && !billing.IsZero() {
+		return main, billing, nil
 	}
-	query += ` FROM customers WHERE id = ?`
-	if err = q.QueryRowContext(ctx, query, id).Scan(dests...); err != nil {
-		return main, billing, delivery, err
+	var legacyAddr, legacyPC, legacyBill, legacyCo string
+	if e := q.QueryRowContext(ctx, `SELECT COALESCE(address,''), COALESCE(postcode,''), COALESCE(billing_address,''), COALESCE(company_name,'') FROM customers WHERE id = ?`, id).Scan(&legacyAddr, &legacyPC, &legacyBill, &legacyCo); e != nil {
+		return main, billing, e
 	}
-	get := func(n [9]sql.NullString) CustomerAddress {
-		return CustomerAddress{Company: n[0].String, Line1: n[1].String, Line2: n[2].String, Line3: n[3].String, Line4: n[4].String,
-			Postcode: n[5].String, City: n[6].String, Region: n[7].String, Country: n[8].String}
+	if main.IsZero() && (legacyAddr != "" || legacyPC != "") {
+		main = fromLegacyText(legacyAddr, legacyPC)
 	}
-	main, billing, delivery = get(mainNull), get(billNull), get(delNull)
-	if main.Line1 == "" && main.Line2 == "" && main.City == "" && legacyAddr != "" {
-		main = fromLegacyText(legacyAddr, main.Postcode)
-	}
-	if main.Postcode == "" {
-		main.Postcode = legacyPC
-	}
-	if billing.Line1 == "" && billing.Line2 == "" && billing.City == "" && legacyBill != "" {
-		c := billing.Company
-		billing = fromLegacyText(legacyBill, billing.Postcode)
-		billing.Company = c
-	}
-	if billing.Company == "" {
+	if billing.IsZero() && (legacyBill != "" || legacyCo != "") {
+		billing = fromLegacyText(legacyBill, "")
 		billing.Company = legacyCo
 	}
-	if delivery.Line1 == "" && delivery.Line2 == "" && delivery.City == "" && legacyDel != "" {
-		c := delivery.Company
-		delivery = fromLegacyText(legacyDel, delivery.Postcode)
-		delivery.Company = c
+	return main, billing, nil
+}
+
+// applyCustomerAddress stores a new value of one kind. When moved, the current
+// row is closed (valid_to) and a new current row opened; otherwise the current
+// row is corrected in place. An unchanged value writes nothing. A cleared
+// value closes the current row (history keeps it). Returns whether anything
+// changed.
+func applyCustomerAddress(ctx context.Context, tx *sql.Tx, customerID, kind string, na CustomerAddress, moved bool, now string) (bool, error) {
+	cur, ok, err := currentAddress(ctx, tx, customerID, kind)
+	if err != nil {
+		return false, err
 	}
-	return main, billing, delivery, nil
+	if ok && cur.Address == na {
+		return false, nil
+	}
+	if !ok && na.IsZero() {
+		return false, nil
+	}
+	insert := func() error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO customer_address (id, customer_id, kind, company, line1, line2, line3, line4, postcode, city, region, country, valid_from, created_at, updated_at, rev, sync_state)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'local')`, newAddressID(), customerID, kind, nullIfEmpty(na.Company), nullIfEmpty(na.Line1), nullIfEmpty(na.Line2), nullIfEmpty(na.Line3), nullIfEmpty(na.Line4),
+			nullIfEmpty(na.Postcode), nullIfEmpty(na.City), nullIfEmpty(na.Region), nullIfEmpty(na.Country), now, now, now)
+		return err
+	}
+	switch {
+	case !ok:
+		return true, insert()
+	case na.IsZero() || moved:
+		if _, err := tx.ExecContext(ctx, `UPDATE customer_address SET valid_to = ?, updated_at = ?, rev = rev + 1, sync_state = CASE WHEN sync_state = 'sent' THEN 'pending' ELSE sync_state END WHERE id = ?`, now, now, cur.ID); err != nil {
+			return false, err
+		}
+		if na.IsZero() {
+			return true, nil
+		}
+		return true, insert()
+	default:
+		_, err := tx.ExecContext(ctx, `UPDATE customer_address SET company = ?, line1 = ?, line2 = ?, line3 = ?, line4 = ?, postcode = ?, city = ?, region = ?, country = ?, updated_at = ?, rev = rev + 1,
+ sync_state = CASE WHEN sync_state = 'sent' THEN 'pending' ELSE sync_state END WHERE id = ?`,
+			nullIfEmpty(na.Company), nullIfEmpty(na.Line1), nullIfEmpty(na.Line2), nullIfEmpty(na.Line3), nullIfEmpty(na.Line4), nullIfEmpty(na.Postcode), nullIfEmpty(na.City), nullIfEmpty(na.Region), nullIfEmpty(na.Country), now, cur.ID)
+		return true, err
+	}
+}
+
+// CustomerAddressHistory lists a customer's address rows of a kind, newest
+// first, with the number of sales that used each.
+func (r *POSRepo) CustomerAddressHistory(ctx context.Context, customerID, kind string) ([]CustomerAddressRow, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT `+addressCols+`,
+  (SELECT COUNT(*) FROM sale_customer_address s WHERE s.address_id = customer_address.id OR s.billing_address_id = customer_address.id)
+FROM customer_address WHERE customer_id = ? AND kind = ? ORDER BY valid_from DESC, created_at DESC`, customerID, kind)
+	if err != nil {
+		return nil, fmt.Errorf("customer address history: %w", err)
+	}
+	defer rows.Close()
+	var out []CustomerAddressRow
+	for rows.Next() {
+		var x CustomerAddressRow
+		a := &x.Address
+		if err := rows.Scan(&x.ID, &x.Kind, &a.Company, &a.Line1, &a.Line2, &a.Line3, &a.Line4, &a.Postcode, &a.City, &a.Region, &a.Country, &x.ValidFrom, &x.ValidTo, &x.Orders); err != nil {
+			return nil, err
+		}
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+
+// recordSaleAddress remembers which address rows a sale used (called in the
+// sale's own transaction when it has a customer).
+func recordSaleAddress(ctx context.Context, ex interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}, saleID, customerID string) error {
+	_, err := ex.ExecContext(ctx, `INSERT OR IGNORE INTO sale_customer_address (sale_id, customer_id, address_id, billing_address_id, created_at)
+VALUES (?, ?, (SELECT id FROM customer_address WHERE customer_id = ? AND kind = 'address' AND valid_to IS NULL),
+ CASE WHEN (SELECT billing_same FROM customers WHERE id = ?) = 1 THEN NULL
+      ELSE (SELECT id FROM customer_address WHERE customer_id = ? AND kind = 'billing' AND valid_to IS NULL) END, ?)`,
+		saleID, customerID, customerID, customerID, customerID, time.Now().UTC().Format(time.RFC3339Nano))
+	return err
 }

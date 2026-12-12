@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -186,5 +187,79 @@ func TestFillStandard_Line1FromStreetAndNumberBothWaysAndSplitFromLine1(t *testi
 	d.FillStandard(false, "FR")
 	if d.Number != "" || d.Street != "Rue de Rivoli" {
 		t.Fatalf("street only = %+v", d)
+	}
+}
+
+const photonSearchBody = `{"features":[
+ {"properties":{"name":"Station Road","street":"Station Road","housenumber":"180","city":"London","state":"England","postcode":"N3 2SG","countrycode":"GB"}},
+ {"properties":{"name":"Station Road","street":"Station Road","housenumber":"180","city":"London","postcode":"N3 2SG","countrycode":"GB"}},
+ {"properties":{"name":"Station Road","city":"Paris","countrycode":"FR"}},
+ {"properties":{"name":"Station Road","city":"Barnet","postcode":"EN5 1QA","countrycode":"GB"}}]}`
+
+func TestClientSearch_PhotonFreeTextMappedToStandardShapeAndSendsOnlyTheTypedText(t *testing.T) {
+	var got url.Values
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api" {
+			t.Errorf("path %s", r.URL.Path)
+		}
+		got = r.URL.Query()
+		_, _ = w.Write([]byte(photonSearchBody))
+	}))
+	defer srv.Close()
+	c := testClient(srv.URL)
+	res, err := c.Search(context.Background(), "gb", "Flat 1, 180 Station Road")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Get("q") != "Flat 1, 180 Station Road" || got.Get("limit") == "" || got.Get("lat") != "" || got.Get("lon") != "" {
+		t.Fatalf("sent %v, want the typed text and limits only", got)
+	}
+	if len(res.Addresses) != 2 || !res.Searched || !res.Fallback {
+		t.Fatalf("rows = %+v (want 2: the repeat and the French row dropped)", res.Addresses)
+	}
+	a := res.Addresses[0]
+	if a.Line1 != "180 Station Road" || a.City != "London" || a.Region != "England" || a.Postcode != "N3 2SG" || a.Country != "GB" {
+		t.Fatalf("row 0 = %+v", a)
+	}
+	if b := res.Addresses[1]; b.Line1 != "Station Road" || b.City != "Barnet" {
+		t.Fatalf("street-only row = %+v", b)
+	}
+}
+
+func TestClientSearch_OneInFlightAndShortTextRefused(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-release
+		_, _ = w.Write([]byte(`{"features":[]}`))
+	}))
+	defer srv.Close()
+	c := testClient(srv.URL)
+	if _, err := c.Search(context.Background(), "GB", "ab"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("2 chars err = %v", err)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := c.Search(context.Background(), "GB", "Station Road"); done <- err }()
+	time.Sleep(100 * time.Millisecond)
+	if _, err := c.Search(context.Background(), "GB", "Station Road 2"); !errors.Is(err, ErrBusy) {
+		t.Fatalf("second request err = %v, want ErrBusy", err)
+	}
+	close(release)
+	if err := <-done; !errors.Is(err, ErrNotFound) {
+		t.Fatalf("first err = %v", err)
+	}
+}
+
+func TestChainSearch_OldCloudRefusingSearchModeFallsToPhoton(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(photonSearchBody)) }))
+	defer srv.Close()
+	for name, cc := range map[string]*CloudClient{
+		"old cloud, invalid_request": cloudServer(t, 400, `{"data":null,"error":{"code":"invalid_request"}}`, nil),
+		"rate limited":               cloudServer(t, 429, `{"data":null,"error":{"code":"rate_limited"}}`, nil),
+		"offline":                    {},
+	} {
+		res, err := Chain{Cloud: cc, OSM: testClient(srv.URL)}.Search(context.Background(), "GB", "180 Station Road")
+		if err != nil || len(res.Addresses) == 0 || !res.Fallback {
+			t.Errorf("%s: res=%+v err=%v, want the Photon rows", name, res, err)
+		}
 	}
 }

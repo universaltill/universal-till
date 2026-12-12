@@ -121,15 +121,17 @@ type CustomerDetail struct {
 	DeliveryAddress, DeliveryPhone, DeliveryInstructions string
 	// The standard address blocks (owner 2026-12-12); built from the old free
 	// text when only that is stored.
-	Main, Billing, Delivery CustomerAddress
+	Main, Billing  CustomerAddress
+	BillingSame    bool
+	BillingContact string
 }
 
 // HasBusiness / HasDelivery say whether the detail page shows those cards.
 func (c CustomerDetail) HasBusiness() bool {
-	return c.Company != "" || c.VATNumber != "" || c.BillingAddress != "" || !c.Billing.IsZero()
+	return c.Company != "" || c.VATNumber != "" || c.BillingAddress != "" || !c.Billing.IsZero() || c.BillingContact != "" || c.BillingSame
 }
 func (c CustomerDetail) HasDelivery() bool {
-	return c.DeliveryAddress != "" || c.DeliveryPhone != "" || c.DeliveryInstructions != "" || !c.Delivery.IsZero()
+	return c.DeliveryAddress != "" || c.DeliveryPhone != "" || c.DeliveryInstructions != ""
 }
 
 // GetCustomerDetail returns one customer; ErrCustomerNotFound for a missing
@@ -141,17 +143,17 @@ SELECT id, name, COALESCE(phone,''), COALESCE(email,''), COALESCE(address,''),
        COALESCE(postcode,''), COALESCE(notes,''), COALESCE(created_at,''),
        marketing_consent, COALESCE(marketing_consent_at,''), COALESCE(updated_at,''),
        COALESCE(company_name,''), COALESCE(vat_number,''), COALESCE(billing_address,''),
-       COALESCE(delivery_address,''), COALESCE(delivery_phone,''), COALESCE(delivery_instructions,'')
+       COALESCE(delivery_address,''), COALESCE(delivery_phone,''), COALESCE(delivery_instructions,''), COALESCE(billing_contact,''), billing_same
 FROM customers WHERE id = ? AND name <> ''`, id).
 		Scan(&c.ID, &c.Name, &c.Phone, &c.Email, &c.Address, &c.Postcode, &c.Notes, &c.CreatedAt, &c.MarketingConsent, &c.MarketingConsentAt, &c.UpdatedAt,
-			&c.Company, &c.VATNumber, &c.BillingAddress, &c.DeliveryAddress, &c.DeliveryPhone, &c.DeliveryInstructions)
+			&c.Company, &c.VATNumber, &c.BillingAddress, &c.DeliveryAddress, &c.DeliveryPhone, &c.DeliveryInstructions, &c.BillingContact, &c.BillingSame)
 	if errors.Is(err, sql.ErrNoRows) {
 		return CustomerDetail{}, ErrCustomerNotFound
 	}
 	if err != nil {
 		return CustomerDetail{}, fmt.Errorf("get customer detail: %w", err)
 	}
-	if c.Main, c.Billing, c.Delivery, err = loadCustomerAddresses(ctx, r.db, id); err != nil {
+	if c.Main, c.Billing, err = loadCustomerAddresses(ctx, r.db, id); err != nil {
 		return CustomerDetail{}, fmt.Errorf("get customer detail: %w", err)
 	}
 	return c, nil

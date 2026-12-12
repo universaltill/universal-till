@@ -24,7 +24,7 @@
     {{ if $c.Phone }}<dt class="muted">{{ T "customers.field.phone" }}</dt><dd style="margin:0"><bdi dir="ltr">{{ $c.Phone }}</bdi></dd>{{ end }}
     {{ if $c.Email }}<dt class="muted">{{ T "customers.field.email" }}</dt><dd style="margin:0"><bdi dir="ltr">{{ $c.Email }}</bdi></dd>{{ end }}
     {{ if $c.Main.Company }}<dt class="muted">{{ T "address.company" }}</dt><dd style="margin:0"><bdi>{{ $c.Main.Company }}</bdi></dd>{{ end }}
-    {{ if $c.Main.Text false }}<dt class="muted">{{ T "customers.field.address" }}</dt><dd style="margin:0; white-space:pre-wrap"><bdi>{{ $c.Main.Text false }}</bdi></dd>{{ end }}
+    {{ if $c.Main.Text false }}<dt class="muted">{{ T "customers.field.delivery_address" }}</dt><dd style="margin:0; white-space:pre-wrap"><bdi>{{ $c.Main.Text false }}</bdi></dd>{{ end }}
     {{ if $c.Main.Postcode }}<dt class="muted">{{ T "customers.field.postcode" }}</dt><dd style="margin:0"><bdi>{{ $c.Main.Postcode }}</bdi></dd>{{ end }}
     {{ if $c.Main.Country }}<dt class="muted">{{ T "address.country" }}</dt><dd style="margin:0"><bdi dir="ltr">{{ $c.Main.Country }}</bdi></dd>{{ end }}
     <dt class="muted">{{ T "customers.field.marketing" }}</dt><dd style="margin:0">{{ if $c.MarketingConsent }}{{ T "customers.consent.yes" }}{{ if $c.MarketingConsentAt }} · {{ date $c.MarketingConsentAt }}{{ end }}{{ else }}{{ T "customers.consent.no" }}{{ end }}</dd>
@@ -34,23 +34,36 @@
 
 {{ if $c.HasBusiness }}
 <div class="card" style="margin-block-start:1rem">
-  <h2>{{ T "customers.business.title" }}</h2>
+  <h2>{{ T "customers.field.billing_address" }}</h2>
   <dl style="display:grid; grid-template-columns:auto 1fr; gap:.3rem 1rem; margin:0">
-    {{ if $c.Billing.Company }}<dt class="muted">{{ T "customers.field.company" }}</dt><dd style="margin:0"><bdi>{{ $c.Billing.Company }}</bdi></dd>{{ end }}
+    {{ if $c.Billing.Company }}<dt class="muted">{{ T "address.company" }}</dt><dd style="margin:0"><bdi>{{ $c.Billing.Company }}</bdi></dd>{{ end }}
     {{ if $c.VATNumber }}<dt class="muted">{{ T "customers.field.vat_number" }}</dt><dd style="margin:0"><bdi dir="ltr">{{ $c.VATNumber }}</bdi></dd>{{ end }}
-    {{ if $c.Billing.Text true }}<dt class="muted">{{ T "customers.field.billing_address" }}</dt><dd style="margin:0; white-space:pre-wrap"><bdi>{{ $c.Billing.Text true }}</bdi></dd>{{ end }}
+    {{ if $c.BillingContact }}<dt class="muted">{{ T "customers.field.billing_contact" }}</dt><dd style="margin:0"><bdi>{{ $c.BillingContact }}</bdi></dd>{{ end }}
+    {{ if $c.BillingSame }}<dt class="muted">{{ T "customers.field.billing_address" }}</dt><dd style="margin:0">{{ T "customers.billing.same_short" }}</dd>
+    {{ else if $c.Billing.Text true }}<dt class="muted">{{ T "customers.field.billing_address" }}</dt><dd style="margin:0; white-space:pre-wrap"><bdi>{{ $c.Billing.Text true }}</bdi></dd>{{ end }}
   </dl>
 </div>
 {{ end }}
-{{ if $c.HasDelivery }}
+{{ if or $c.DeliveryPhone $c.DeliveryInstructions }}
 <div class="card" style="margin-block-start:1rem">
   <h2>{{ T "customers.delivery.title" }}</h2>
   <dl style="display:grid; grid-template-columns:auto 1fr; gap:.3rem 1rem; margin:0">
-    {{ if $c.Delivery.Company }}<dt class="muted">{{ T "address.company" }}</dt><dd style="margin:0"><bdi>{{ $c.Delivery.Company }}</bdi></dd>{{ end }}
-    {{ if $c.Delivery.Text true }}<dt class="muted">{{ T "customers.field.delivery_address" }}</dt><dd style="margin:0; white-space:pre-wrap"><bdi>{{ $c.Delivery.Text true }}</bdi></dd>{{ end }}
     {{ if $c.DeliveryPhone }}<dt class="muted">{{ T "customers.field.delivery_phone" }}</dt><dd style="margin:0"><bdi dir="ltr">{{ $c.DeliveryPhone }}</bdi></dd>{{ end }}
     {{ if $c.DeliveryInstructions }}<dt class="muted">{{ T "customers.field.delivery_instructions" }}</dt><dd style="margin:0; white-space:pre-wrap"><bdi>{{ $c.DeliveryInstructions }}</bdi></dd>{{ end }}
   </dl>
+</div>
+{{ end }}
+{{ if gt (len .addrHistory) 1 }}
+<div class="card" style="margin-block-start:1rem">
+  <h2>{{ T "customers.address.history" }}</h2>
+  <ul style="list-style:none; margin:0; padding:0; display:grid; gap:.6rem">
+    {{ range .addrHistory }}
+    <li style="display:grid; gap:.1rem">
+      <span class="muted">{{ T "customers.address.from" }} {{ date .ValidFrom }}{{ if .ValidTo }} · {{ T "customers.address.to" }} {{ date .ValidTo }}{{ else }} · {{ T "customers.address.current" }}{{ end }} · {{ T "customers.address.orders" }}: {{ .Orders }}</span>
+      <span><bdi>{{ .Address.Line1 }}{{ if .Address.Line2 }}, {{ .Address.Line2 }}{{ end }}{{ if .Address.City }}, {{ .Address.City }}{{ end }}{{ if .Address.Postcode }} {{ .Address.Postcode }}{{ end }}</bdi></span>
+    </li>
+    {{ end }}
+  </ul>
 </div>
 {{ end }}
 

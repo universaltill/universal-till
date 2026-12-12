@@ -129,6 +129,8 @@ type Client struct {
 	insecureTest              bool
 	gap                       time.Duration
 
+	searchSlot chan struct{} // one free-text search in flight at a time
+
 	mu    sync.Mutex
 	last  map[string]time.Time
 	cache map[string]cached
@@ -155,7 +157,7 @@ func New() *Client {
 
 func newClient(h *http.Client, nominatim, photon string, gap time.Duration) *Client {
 	return &Client{http: h, nominatimBase: nominatim, photonBase: photon, gap: gap,
-		last: map[string]time.Time{}, cache: map[string]cached{}}
+		last: map[string]time.Time{}, cache: map[string]cached{}, searchSlot: make(chan struct{}, 1)}
 }
 
 // refusePrivate is the dialer's Control hook: it runs on the resolved IP.
@@ -497,4 +499,108 @@ func (a *Address) FillStandard(numberAfter bool, country string) {
 	if a.Country == "" {
 		a.Country = strings.ToUpper(strings.TrimSpace(country))
 	}
+}
+
+// Photon free-text search (type-ahead). photon.komoot.io allows type-ahead;
+// Nominatim does not, so a postcode-shaped text still goes to Lookup. Bounded:
+// one request in flight (a second returns ErrBusy), the per-host spacing, a
+// 4 second timeout, 5 results, and no retry.
+const (
+	searchTimeout = 4 * time.Second
+	searchLimit   = 5
+)
+
+// Search answers the one-box search from the free map service.
+func (c *Client) Search(ctx context.Context, country, q string) (Result, error) {
+	q = strings.TrimSpace(q)
+	if n := len([]rune(q)); n < MinSearchRunes || n > maxSearchRunes {
+		return Result{}, ErrInvalid
+	}
+	if looksLikePostcode(Normalize(q)) {
+		return c.Lookup(ctx, country, Normalize(q))
+	}
+	select {
+	case c.searchSlot <- struct{}{}:
+		defer func() { <-c.searchSlot }()
+	default:
+		return Result{}, ErrBusy
+	}
+	ctx, cancel := context.WithTimeout(ctx, searchTimeout)
+	defer cancel()
+	cc := strings.ToUpper(strings.TrimSpace(country))
+	v := url.Values{"q": {q}, "limit": {"10"}, "lang": {"en"}, "layer": {"house", "street"}}
+	body, status, err := c.get(ctx, c.photonBase+"/api?"+v.Encode())
+	if err != nil {
+		return Result{}, ErrUnavailable
+	}
+	if status != http.StatusOK {
+		return Result{}, ErrUnavailable
+	}
+	var out struct {
+		Features []struct {
+			Properties struct {
+				Name        string `json:"name"`
+				Street      string `json:"street"`
+				HouseNumber string `json:"housenumber"`
+				City        string `json:"city"`
+				District    string `json:"district"`
+				County      string `json:"county"`
+				State       string `json:"state"`
+				Postcode    string `json:"postcode"`
+				CountryCode string `json:"countrycode"`
+			} `json:"properties"`
+		} `json:"features"`
+	}
+	if json.Unmarshal(body, &out) != nil {
+		return Result{}, ErrUnavailable
+	}
+	res := Result{Searched: true, Attribution: "Address data: OpenStreetMap contributors (Photon)", Fallback: true}
+	seen := map[string]bool{}
+	for _, f := range out.Features {
+		pr := f.Properties
+		if cc != "" && pr.CountryCode != "" && !strings.EqualFold(pr.CountryCode, cc) {
+			continue
+		}
+		street, num := clean(pr.Street, 120), clean(pr.HouseNumber, 40)
+		if street == "" {
+			street = clean(pr.Name, 120) // a street result carries its name
+		}
+		if street == "" {
+			continue
+		}
+		city := clean(pr.City, 80)
+		if city == "" {
+			city = clean(pr.District, 80)
+		}
+		region := clean(pr.State, 80)
+		if region == "" {
+			region = clean(pr.County, 80)
+		}
+		a := Address{Street: street, Number: num, City: city, Region: region, Postcode: clean(pr.Postcode, 20), Country: strings.ToUpper(pr.CountryCode)}
+		a.FillStandard(false, cc)
+		a.Line = strings.Join(nonEmpty(a.Line1, a.City, a.Postcode), ", ")
+		k := a.Line
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		res.Addresses = append(res.Addresses, a)
+		if len(res.Addresses) == searchLimit {
+			break
+		}
+	}
+	if len(res.Addresses) == 0 {
+		return Result{}, ErrNotFound
+	}
+	return res, nil
+}
+
+func nonEmpty(v ...string) []string {
+	var o []string
+	for _, s := range v {
+		if s != "" {
+			o = append(o, s)
+		}
+	}
+	return o
 }

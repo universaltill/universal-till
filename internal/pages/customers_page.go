@@ -214,7 +214,19 @@ func registerCustomers(mux *http.ServeMux, d *common.Deps) {
 			}
 			views = append(views, vv)
 		}
+		addrHist, err := repo.CustomerAddressHistory(r.Context(), id, data.AddressKindAddress)
+		if err == nil && !c.BillingSame {
+			var bh []data.CustomerAddressRow
+			if bh, err = repo.CustomerAddressHistory(r.Context(), id, data.AddressKindBilling); err == nil {
+				addrHist = append(addrHist, bh...)
+			}
+		}
+		if err != nil {
+			httpx.RenderError(w, r, http.StatusInternalServerError, "common.error.server", err)
+			return
+		}
 		httpx.Render("ui/pages/customer_detail.html", map[string]any{
+			"addrHistory":  addrHist,
 			"title":        httpx.T(httpx.RequestLocale(r), "nav.customers"),
 			"theme":        d.ResolvedTheme(r),
 			"menuItems":    d.MenuSnapshot(),
@@ -316,11 +328,13 @@ func registerCustomers(mux *http.ServeMux, d *common.Deps) {
 			VATNumber:        r.PostFormValue("vat_number"),
 			DeliveryPhone:    r.PostFormValue("delivery_phone"), DeliveryInstructions: r.PostFormValue("delivery_instructions"),
 			// The standard address shape, three blocks (address_*, billing_*, delivery_*).
-			Main: customerAddressFromForm(r, "address"), Billing: customerAddressFromForm(r, "billing"), Delivery: customerAddressFromForm(r, "delivery"),
+			Main: customerAddressFromForm(r, "address"), Billing: customerAddressFromForm(r, "billing"),
+			BillingSame: r.PostFormValue("billing_same") == "1", BillingContact: r.PostFormValue("billing_contact"),
+			MainMoved: r.PostFormValue("address_change") == "moved", BillingMoved: r.PostFormValue("billing_change") == "moved",
 		}
 		typed := data.CustomerDetail{ID: id, Name: in.Name, Phone: in.Phone, Email: in.Email,
 			MarketingConsent: in.MarketingConsent, UpdatedAt: r.PostFormValue("updated_at"),
-			VATNumber: in.VATNumber, Main: in.Main, Billing: in.Billing, Delivery: in.Delivery,
+			VATNumber: in.VATNumber, Main: in.Main, Billing: in.Billing, BillingSame: in.BillingSame, BillingContact: in.BillingContact,
 			DeliveryPhone: in.DeliveryPhone, DeliveryInstructions: in.DeliveryInstructions}
 		if isReplica(r) {
 			key := "customers.error.replica_add_use_primary"

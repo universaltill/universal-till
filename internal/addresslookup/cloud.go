@@ -184,7 +184,11 @@ type Searcher interface {
 // the normal fill-it-in-yourself path.
 func (c Chain) Search(ctx context.Context, country, q string) (Result, error) {
 	res, err := c.Cloud.Search(ctx, country, q)
-	if !errors.Is(err, ErrFallback) {
+	// A cloud that cannot answer a search (offline, no credential, an older
+	// cloud that does not know mode "search" and refuses it as invalid, rate
+	// limited, or nothing found) hands over to the free map service: Photon
+	// answers free text, Nominatim stays postcode-shaped only.
+	if err == nil || !(errors.Is(err, ErrFallback) || errors.Is(err, ErrInvalid) || errors.Is(err, ErrBusy) || errors.Is(err, ErrNotFound)) {
 		return res, err
 	}
 	return osmSearch(ctx, c.OSM, country, q)
@@ -197,6 +201,13 @@ func OSMSearch(ctx context.Context, p Provider, country, q string) (Result, erro
 }
 
 func osmSearch(ctx context.Context, p Provider, country, q string) (Result, error) {
+	if s, ok := p.(Searcher); ok {
+		res, err := s.Search(ctx, country, q)
+		if err == nil {
+			res.Fallback = true
+		}
+		return res, err
+	}
 	pc := Normalize(q)
 	if !looksLikePostcode(pc) {
 		return Result{}, ErrNotFound

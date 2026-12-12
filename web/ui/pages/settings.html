@@ -2673,7 +2673,7 @@
   <div id="settings-shop-details-region" data-ut-refresh="#settings-shop-details-region" data-ut-saved-msg="#shop-details-msg">
   <fieldset class="set-lock" data-lock-region="settings-shop-details"{{ if index $.lockedRegions "settings-shop-details" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-shop-details" }}{{ template "set-lock-note" }}{{ end }}
-  <form class="shop-details-form" id="shop-details-form"{{ if .paid }} data-paid="1"{{ end }} hx-post="/api/settings/shop-details" hx-target="#shop-details-msg" hx-swap="innerHTML" data-after-request="ok not-html refresh-region; fail save-error:settings-save-error" data-lookup-endpoint="/api/settings/shop-details/lookup" data-missing-text="{{ T "settings.shop_details.save_blocked" }}" data-required-text="{{ T "settings.shop_details.field_required" }}" data-email-text="{{ T "setup.details.error.email" }}" data-phone-text="{{ T "setup.details.error.phone" }}" data-website-text="{{ T "setup.details.error.website" }}" data-find-filled="{{ T "settings.shop_details.find_filled" }}" data-find-filled_street="{{ T "settings.shop_details.find_filled_street" }}" data-find-search_pick="{{ T "settings.shop_details.search_pick" }}" data-find-search_none="{{ T "settings.shop_details.search_not_found" }}" data-find-busy="{{ T "settings.shop_details.find_busy" }}" data-list-house="{{ T "settings.shop_details.list_house" }}" data-list-filter="{{ T "settings.shop_details.list_filter" }}" data-list-count="{{ T "settings.shop_details.list_count" }}" data-list-count-one="{{ T "settings.shop_details.list_count_one" }}" data-list-none="{{ T "settings.shop_details.list_none" }}" data-list-fallback="{{ T "settings.shop_details.list_fallback" }}" data-find-pick="{{ T "settings.shop_details.find_pick" }}" data-find-nearby="{{ T "settings.shop_details.find_nearby" }}" data-find-not_found="{{ T "settings.shop_details.find_not_found" }}" data-find-unsupported="{{ T "settings.shop_details.find_unsupported" }}" data-find-invalid="{{ T "settings.shop_details.find_invalid" }}" data-find-unavailable="{{ T "settings.shop_details.find_unavailable" }}" data-find-offline="{{ T "settings.shop_details.find_offline" }}" novalidate>
+  <form class="shop-details-form" id="shop-details-form"{{ if .paid }} data-paid="1"{{ end }} hx-post="/api/settings/shop-details" hx-target="#shop-details-msg" hx-swap="innerHTML" data-after-request="ok not-html refresh-region; fail save-error:settings-save-error" data-lookup-endpoint="/api/settings/shop-details/lookup" data-missing-text="{{ T "settings.shop_details.save_blocked" }}" data-required-text="{{ T "settings.shop_details.field_required" }}" data-email-text="{{ T "setup.details.error.email" }}" data-phone-text="{{ T "setup.details.error.phone" }}" data-website-text="{{ T "setup.details.error.website" }}" novalidate>
     <input type="hidden" name="share_details_shown" value="1">
     <input type="hidden" name="strict" value="1">
     <p class="muted sd-small">{{ T "settings.shop_details.required_note" }}</p>
@@ -2705,48 +2705,9 @@
         <input type="hidden" name="country" value="{{ .countryCode }}" data-sd-country-code data-sd-country-fixed>
         {{ end }}
       </div>
-      <div class="sd-field sd-wide sd-search">
-        <label for="sd-search">{{ T "settings.shop_details.search_placeholder" }}</label>
-        <input type="search" id="sd-search" data-sd-search autocomplete="off" spellcheck="false" dir="auto" enterkeyhint="search" data-testid="shop-details-search" placeholder="{{ T "settings.shop_details.search_placeholder" }}">
+      <div class="sd-wide">
+      {{ template "address_form" dict "P" "details" "ID" "sd-" "A" .addrValues "CityName" "city" "Endpoint" "/api/settings/shop-details/lookup" "Country" .countryCode "CountrySel" "[data-sd-country-code]" "Req" true "TID" "shop-details" }}
       </div>
-      <div class="sd-field sd-postcode">
-        <label for="sd-postcode">{{ T "setup.details.postcode" }}</label>
-        <div class="sd-inline">
-          <input type="text" id="sd-postcode" name="details_postcode" value="{{ index .details "postcode" }}" maxlength="200" dir="auto" autocomplete="postal-code" autocapitalize="characters" spellcheck="false" aria-required="true" data-required data-testid="shop-details-postcode">
-          <button class="btn" type="button" data-sd-find aria-describedby="sd-find-note" data-testid="shop-details-find">{{ T "settings.shop_details.find_address" }}</button>
-        </div>
-        <p class="field-error-msg" role="alert" hidden data-sd-error></p>
-      </div>
-      <div class="sd-field sd-wide sd-results" hidden data-sd-candidates-box>
-        <span class="sd-label" id="sd-pick-label">{{ T "settings.shop_details.lookup_pick" }}</span>
-        <div class="sd-listbox" role="listbox" aria-labelledby="sd-pick-label" data-sd-candidates hidden></div>
-        <p class="muted sd-small" data-sd-attribution hidden></p>
-        <button class="btn secondary sd-manual" type="button" data-sd-manual data-testid="shop-details-manual">{{ T "settings.shop_details.enter_manually" }}</button>
-      </div>
-      <p class="muted sd-small sd-wide" id="sd-find-note" role="status" aria-live="polite" data-sd-find-note data-default="{{ T "settings.shop_details.find_explain" }}">{{ T "settings.shop_details.find_explain" }}</p>
-      {{ range .addrFields }}
-      {{ if .Extra }}
-      {{ if eq .Name "line3" }}<div class="sd-field sd-wide" data-sd-add-line-wrap{{ if or (index $.shopDetails.details "line3") (index $.shopDetails.details "line4") }} hidden{{ end }}><button class="btn secondary" type="button" data-sd-add-line style="min-block-size:44px" data-testid="shop-details-add-line">{{ T "address.add_line" }}</button></div>{{ end }}
-      <div class="sd-field" data-sd-extra-line{{ if not (index $.shopDetails.details .Name) }}{{ if not (index $.shopDetails.details "line3") }}{{ if not (index $.shopDetails.details "line4") }} hidden{{ end }}{{ end }}{{ end }}>
-      {{ else }}
-      <div class="sd-field">
-      {{ end }}
-        <label for="sd-{{ .Name }}">{{ T .LabelKey }}</label>
-        <input type="{{ .Type }}" id="sd-{{ .Name }}" name="details_{{ .Name }}" value="{{ index $.shopDetails.details .Name }}" maxlength="{{ .Max }}" dir="{{ .Dir }}" autocomplete="{{ .Autocomplete }}"{{ if .Autocap }} autocapitalize="{{ .Autocap }}"{{ end }}{{ if not .Optional }} aria-required="true" data-required{{ end }} data-testid="shop-details-{{ .Name }}">
-        <p class="field-error-msg" role="alert" hidden data-sd-error></p>
-      </div>
-      {{ end }}
-      <div class="sd-field">
-        <label for="sd-city">{{ T "setup.country.city_label" }}</label>
-        <input type="text" id="sd-city" name="city" value="{{ .city }}" maxlength="80" dir="auto" autocomplete="address-level2" autocapitalize="words" spellcheck="false" aria-required="true" data-required data-testid="shop-details-city">
-        <p class="field-error-msg" role="alert" hidden data-sd-error></p>
-      </div>
-      {{ range .regionFields }}
-      <div class="sd-field">
-        <label for="sd-{{ .Name }}">{{ T .LabelKey }}</label>
-        <input type="text" id="sd-{{ .Name }}" name="details_{{ .Name }}" value="{{ index $.shopDetails.details .Name }}" maxlength="{{ .Max }}" dir="auto" autocomplete="{{ .Autocomplete }}" autocapitalize="words" data-testid="shop-details-{{ .Name }}">
-      </div>
-      {{ end }}
       {{ range .contactFields }}
       <div class="sd-field">
         <label for="sd-{{ .Name }}">{{ T .LabelKey }}</label>
@@ -2805,6 +2766,7 @@
     </div>
   </form>
   <script src="/public/address-list.js?v={{ assetv "public/address-list.js" }}" defer></script>
+  <script src="/public/address-form.js?v={{ assetv "public/address-form.js" }}" defer></script>
   <script src="/public/shop-details-form.js?v={{ assetv "public/shop-details-form.js" }}" defer></script>
   </fieldset>
   </div>

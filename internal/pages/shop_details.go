@@ -184,14 +184,10 @@ func shopDetailsCardView(r *http.Request, d *common.Deps, all map[string]string)
 	det := shopdetails.Load(get)
 	sharing := get(shopdetails.KeySharing)
 	v := map[string]any{
-		"city":    get(shopdetails.KeyCity),
-		"country": countryDisplay(r, d, get(common.KeyCountry)),
-		"details": detailsView(det),
-		"fields":  detailFieldSpecs(),
-		// The card's address order: postcode (own row with Find address), then
-		// street and building, the town or city, then the contact.
-		"addrFields":    pickSpecs("company", "line1", "line2", "line3", "line4"),
-		"regionFields":  pickSpecs("region"),
+		"city":          get(shopdetails.KeyCity),
+		"country":       countryDisplay(r, d, get(common.KeyCountry)),
+		"details":       detailsView(det),
+		"fields":        detailFieldSpecs(),
 		"contactFields": pickSpecs("contact_name", "phone", "email", "website"),
 		// ADR-0238 d2: ticked unless the shop chose "off"; never-decided
 		// shows ticked, as in the wizard.
@@ -223,6 +219,12 @@ func shopDetailsCardView(r *http.Request, d *common.Deps, all map[string]string)
 	if len(rec.Conflicts) > 0 {
 		v["conflicts"] = rec.Conflicts
 	}
+	// The address as the shared address form reads it (after the cloud prefill).
+	addr := map[string]string{"city": v["city"].(string)}
+	for f, val := range v["details"].(map[string]string) {
+		addr[f] = val
+	}
+	v["addrValues"] = addr
 	// Address form: the country is a read-only line once the shop has a real
 	// one (it also sets currency and tax in setup); a shop without one (blank
 	// or the "Other" catch-all) picks it here from every country.
