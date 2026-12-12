@@ -42,7 +42,7 @@
   <div class="sync-banner" role="alert">
     <strong>{{ T "customers.dup.title" }}</strong>
     <ul style="margin:.3rem 0 0; padding-inline-start:1.2rem">
-      {{ range .dups }}<li><a href="/customers/{{ .ID }}" target="_blank" rel="noopener">{{ .Name }}</a>{{ if .PhoneTail }} <bdi dir="ltr" class="muted">{{ .PhoneTail }}</bdi>{{ end }}</li>{{ end }}
+      {{ range .dups }}<li><a href="/customers/{{ .ID }}" target="_blank" rel="noopener" hx-boost="false">{{ .Name }}</a>{{ if .PhoneTail }} <bdi dir="ltr" class="muted">{{ .PhoneTail }}</bdi>{{ end }}</li>{{ end }}
     </ul>
   </div>
   {{ end }}
