@@ -55,6 +55,10 @@ func idleFor(quiet time.Duration) bool {
 	return time.Since(time.Unix(0, activity.Load())) >= quiet
 }
 
+// Quiet reports that no changing request (a sale, a save) came in the last d:
+// background cloud jobs wait for it so they never run during a sale.
+func Quiet(d time.Duration) bool { return idleFor(d) }
+
 // CurrentStatus is the running downloader's status (empty when none runs).
 func CurrentStatus() Status {
 	if s := current.Load(); s != nil {

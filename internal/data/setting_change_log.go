@@ -392,3 +392,52 @@ func (r *SettingsRepo) ChangeLogGroup(ctx context.Context, groupID string) ([]Ch
 	}
 	return out, nil
 }
+
+// ChangeLogToUpload lists history rows not yet sent to the cloud, oldest
+// first, newest-7-days only (the cloud stores no more), limited to the kinds
+// the cloud accepts (setting, menu). A paid shop's main till uploads them.
+func (r *SettingsRepo) ChangeLogToUpload(ctx context.Context, now time.Time, limit int) ([]ChangeLogRow, error) {
+	rows, err := r.db.QueryContext(ctx, `
+SELECT id, entry_id, at, group_id, scope, kind, key, old_value, new_value, old_default, new_default, redacted,
+       source, origin, template_id, template_version, actor_role, actor_ref, undone_by, rev, sync_state
+FROM setting_change_log WHERE sync_state <> 'sent' AND kind IN ('setting','menu') AND at >= ? ORDER BY id ASC LIMIT ?`,
+		now.Add(-ChangeLogRetention).UTC().Format(time.RFC3339), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ChangeLogRow
+	for rows.Next() {
+		var c ChangeLogRow
+		var ov, nv sql.NullString
+		var od, nd, red int
+		if err := rows.Scan(&c.ID, &c.EntryID, &c.At, &c.GroupID, &c.Scope, &c.Kind, &c.Key, &ov, &nv, &od, &nd, &red,
+			&c.Source, &c.Origin, &c.TemplateID, &c.TemplateVersion, &c.ActorRole, &c.ActorRef, &c.UndoneBy, &c.Rev, &c.SyncState); err != nil {
+			return nil, err
+		}
+		c.OldValue, c.NewValue = ov.String, nv.String
+		c.OldDefault, c.NewDefault, c.Redacted = od == 1, nd == 1, red == 1
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// MarkChangeLogSent flags rows as sent (the cloud accepted, already had, or
+// expired them). It never changes a value or the rev.
+func (r *SettingsRepo) MarkChangeLogSent(ctx context.Context, entryIDs []string, now time.Time) error {
+	if len(entryIDs) == 0 {
+		return nil
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	at := now.UTC().Format(time.RFC3339)
+	for _, id := range entryIDs {
+		if _, err := tx.ExecContext(ctx, `UPDATE setting_change_log SET sync_state = 'sent', updated_at = ? WHERE entry_id = ?`, at, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}

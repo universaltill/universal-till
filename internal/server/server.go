@@ -34,6 +34,7 @@ import (
 	"github.com/universaltill/universal-till/internal/plugins"
 	"github.com/universaltill/universal-till/internal/plugins/marketplace"
 	"github.com/universaltill/universal-till/internal/refdata"
+	"github.com/universaltill/universal-till/internal/shoptypedefaults"
 )
 
 // BackgroundJobs manages periodic marketplace tasks. There is deliberately no
@@ -257,6 +258,17 @@ func Start(ctx context.Context, cfg *config.Config, handler http.Handler, catalo
 			defer logging.RecoverAndLog("server.refdata")
 			defer wg.Done()
 			refdata.NewSyncer(cfg, db).Run(ctx, 3*time.Minute)
+		}()
+	}
+
+	// Shop-type defaults from the cloud (and, for a paid shop's main till, the
+	// setting history upload): background, never on the sale path.
+	if db != nil && !cfg.Demo {
+		wg.Add(1)
+		go func() {
+			defer logging.RecoverAndLog("server.shoptypedefaults")
+			defer wg.Done()
+			shoptypedefaults.New(cfg, db).Run(ctx, 4*time.Minute)
 		}()
 	}
 

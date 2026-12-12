@@ -48,34 +48,38 @@ func (r *SettingsRepo) SeedShopTypeDefaults(ctx context.Context) error {
 	return tx.Commit()
 }
 
-// ApplyCloudShopTypeDefaults stores defaults fetched from the cloud. A row is
+// ReplaceCloudShopTypeDefaults makes the cached cloud defaults equal to the
+// cloud's snapshot (the cloud's answer is the whole truth, so a default the
+// admin removed disappears and the code seed shows through again). A row is
 // taken only when its key is a whitelisted seed key with an allowed value (the
-// same closed list the code seed obeys, so a cloud edit can never reach a
-// denied family) and its version is not older than the cached one. Returns the
-// number of rows written.
-func (r *SettingsRepo) ApplyCloudShopTypeDefaults(ctx context.Context, rows []ShopTypeDefault) (int, error) {
+// same closed list the code seed obeys: a cloud edit can never reach a denied
+// family or a per-till key). Code-seed rows (version 0) are never touched.
+// Returns the number of rows kept.
+func (r *SettingsRepo) ReplaceCloudShopTypeDefaults(ctx context.Context, rows []ShopTypeDefault) (int, error) {
 	now := time.Now().UTC().Format(time.RFC3339)
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
 	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM shop_type_default WHERE version > 0`); err != nil {
+		return 0, err
+	}
 	n := 0
 	for _, d := range rows {
 		typ := strings.TrimSpace(d.ShopType)
-		if typ == "" || d.Version <= 0 || !shoptemplate.SeedValueValid(d.Key, d.Value) || shoptemplate.IsPerTillSeedKey(d.Key) {
+		if typ == "" || !shoptemplate.SeedValueValid(d.Key, d.Value) || shoptemplate.IsPerTillSeedKey(d.Key) {
 			continue
 		}
-		res, err := tx.ExecContext(ctx, `
-INSERT INTO shop_type_default (shop_type, setting_key, value, version, updated_at) VALUES (?,?,?,?,?)
-ON CONFLICT(shop_type, setting_key) DO UPDATE SET value = excluded.value, version = excluded.version, updated_at = excluded.updated_at
-WHERE excluded.version >= shop_type_default.version`, typ, d.Key, d.Value, d.Version, now)
-		if err != nil {
-			return 0, fmt.Errorf("apply shop type default: %w", err)
+		v := d.Version
+		if v < 1 {
+			v = 1
 		}
-		if c, _ := res.RowsAffected(); c > 0 {
-			n++
+		if _, err := tx.ExecContext(ctx, `INSERT INTO shop_type_default (shop_type, setting_key, value, version, updated_at) VALUES (?,?,?,?,?)
+ON CONFLICT(shop_type, setting_key) DO UPDATE SET value = excluded.value, version = excluded.version, updated_at = excluded.updated_at`, typ, d.Key, d.Value, v, now); err != nil {
+			return 0, fmt.Errorf("replace shop type default: %w", err)
 		}
+		n++
 	}
 	return n, tx.Commit()
 }

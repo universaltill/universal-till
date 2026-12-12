@@ -41,20 +41,27 @@ func TestEffectiveValue_LayersCodeSeedTableBaselineOverride(t *testing.T) {
 	if v, _, _ := r.EffectiveValue(ctx, "sale.browsing_mode"); v != "strip_overflow" {
 		t.Fatalf("retail table default = %q", v)
 	}
-	got, err := r.ApplyCloudShopTypeDefaults(ctx, []ShopTypeDefault{
+	got, err := r.ReplaceCloudShopTypeDefaults(ctx, []ShopTypeDefault{
 		{ShopType: "retail", Key: "sale.browsing_mode", Value: "category_tabs", Version: 2},
-		{ShopType: "retail", Key: "payment.default_method", Value: "cash", Version: 2}, // denied family: ignored
-		{ShopType: "retail", Key: "sale.browsing_mode", Value: "bogus", Version: 3},    // value not allowed: ignored
+		{ShopType: "retail", Key: "payment.default_method", Value: "cash", Version: 2},  // denied family: ignored
+		{ShopType: "retail", Key: "sale.order_type_prompt", Value: "bogus", Version: 3}, // value not allowed: ignored
+		{ShopType: "retail", Key: "theme", Value: "dark", Version: 1},                   // per-till key: ignored
 	})
 	if err != nil || got != 1 {
-		t.Fatalf("applied %d, %v; want only the valid row", got, err)
+		t.Fatalf("kept %d, %v; want only the valid row", got, err)
 	}
 	if v, _, _ := r.EffectiveValue(ctx, "sale.browsing_mode"); v != "category_tabs" {
 		t.Fatalf("cloud version layer = %q, want category_tabs", v)
 	}
-	// An older cloud version never replaces a newer cached one.
-	if n, _ := r.ApplyCloudShopTypeDefaults(ctx, []ShopTypeDefault{{ShopType: "retail", Key: "sale.browsing_mode", Value: "strip_overflow", Version: 1}}); n != 0 {
-		t.Fatal("an older version is ignored")
+	// The cloud's snapshot is the whole truth: a default the admin removed falls back to the code seed.
+	if n, err := r.ReplaceCloudShopTypeDefaults(ctx, nil); err != nil || n != 0 {
+		t.Fatalf("empty snapshot: %d %v", n, err)
+	}
+	if v, _, _ := r.EffectiveValue(ctx, "sale.browsing_mode"); v != "strip_overflow" {
+		t.Fatalf("after the admin removed it the code seed shows again, got %q", v)
+	}
+	if _, err := r.ReplaceCloudShopTypeDefaults(ctx, []ShopTypeDefault{{ShopType: "retail", Key: "sale.browsing_mode", Value: "category_tabs", Version: 2}}); err != nil {
+		t.Fatal(err)
 	}
 	// The seed at the next boot never overwrites the cloud's row.
 	must(r.SeedShopTypeDefaults(ctx))
