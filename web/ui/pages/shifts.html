@@ -63,7 +63,7 @@
     {{ if .HasOpen }}
     <h3>{{ T "shifts.close" }}</h3>
     <form id="close-shift-form" hx-post="/api/shifts/close" hx-swap="innerHTML" hx-target="#shift-result"
-          data-after-request="ok refresh-region">
+          data-after-request="ok not-ut-response:elevation-prompt refresh-region">
       <input type="hidden" name="shift_id" value="{{ .Current.ID }}">
       <input type="hidden" name="closing_cash" id="closing-cash-minor">
       <!-- ut-docs#1272 (same defect as ut-docs#1249, fixed on #pfand-amount):
@@ -84,13 +84,7 @@
                data-input="minor-or-empty:skim-minor">
       </label>
       <label>{{ T "shifts.reason" }} <input type="text" name="skim_reason" placeholder="{{ T "shifts.skim" }}"></label>
-      {{ if .NeedsManagerPIN }}
-      <label class="shifts-close-pin">{{ T "shifts.manager_pin" }}
-        <input type="password" name="manager_pin" inputmode="numeric" autocomplete="off" placeholder="{{ T "shifts.manager_pin_placeholder" }}">
-      </label>
-      <p class="muted shifts-close-hint" style="font-size:.82rem">{{ T "shifts.skim_manager_pin_hint" }}</p>
-      {{ end }}
-      <label class="shifts-close-note{{ if not .NeedsManagerPIN }} shifts-close-wide{{ end }}">{{ T "shifts.note" }} <input type="text" name="note" placeholder="{{ T "shifts.note_hint" }}"></label>
+      <label class="shifts-close-note shifts-close-wide">{{ T "shifts.note" }} <input type="text" name="note" placeholder="{{ T "shifts.note_hint" }}"></label>
       </div>
       <details class="catalog-extra">
         <summary>{{ T "shifts.count_protocol" }}</summary>
@@ -124,11 +118,6 @@
                  data-input="minor:adjust-minor">
         </label>
         <label>{{ T "shifts.reason" }} <input type="text" name="reason" required></label>
-        {{ if .NeedsManagerPIN }}
-        <label>{{ T "shifts.manager_pin" }}
-          <input type="password" name="manager_pin" inputmode="numeric" autocomplete="off" placeholder="{{ T "shifts.manager_pin_placeholder" }}">
-        </label>
-        {{ end }}
         <button type="submit" class="btn">{{ T "shifts.record" }}</button>
       </form>
     </details>

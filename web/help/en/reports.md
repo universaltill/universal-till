@@ -361,12 +361,16 @@ and tap **Save**. Untick it and save to turn it off again.
 The Shifts page's "Cash adjustment / payout" form records anything that
 changes the till's expected cash outside of a sale — a float top-up, a
 till-count correction, or cash paid out of the drawer. Any adjustment that **removes** cash, whichever type is selected, needs
-the **Cash adjustments** permission (Users → Permissions) — a role without it is
-asked for a manager PIN in the form instead, since it's the same risk as an
-unapproved refund (cash leaving the drawer). The same goes for a skim to the
+the **Cash adjustments** permission (Users → Permissions) — a role without it
+sees a manager-PIN prompt after pressing **Record**, since it's the same risk
+as an unapproved refund (cash leaving the drawer). The prompt names the amount
+and the reason; a manager types their PIN there, and that approval counts only
+for exactly what the prompt shows. If you change the amount, the reason or the
+shift before approving, the till asks again. The same goes for a skim to the
 safe when closing a shift. Adding cash (a positive amount, e.g. a float
-top-up) never needs either. A bottle-deposit (Pfandrückgabe) payout always
-asks for a manager PIN.
+top-up) never needs either. A bottle-deposit (Pfandrückgabe) payout follows the
+same permission: a role with **Cash adjustments** (a manager by default)
+records it with no PIN, and any other role sees the same prompt.
 Enter the amount removed as a negative number (e.g. "-50" for a 50-unit
 payout) — on a touch till with no physical keyboard, tap the on-screen
 keyboard's "-" key first. The shift amounts (opening and closing cash, skim, adjustment) can be typed with a dot or a comma before the decimals ("-3.50" or "-3,50").
@@ -451,7 +455,11 @@ before. Two optional extras join it:
   A skim can't exceed the counted cash, and it never changes the expected
   figure — the variance always compares your count against takings
   *before* the skim, so moving money to the safe can't hide a shortage.
-  An optional reason can be recorded with it.
+  An optional reason can be recorded with it. A role without the **Cash
+  adjustments** permission sees a manager-PIN prompt after pressing **Close
+  shift** when a skim is entered; it names the counted cash and the skim, and
+  the shift closes only once a manager approves exactly those figures. A close
+  with no skim never asks.
 - **Denomination count** — an optional per-denomination count (how many
   of each coin and note) stored with the close as a count protocol, for
   shops that want the till count documented piece by piece. Leave it
