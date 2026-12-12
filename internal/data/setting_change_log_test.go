@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -23,7 +25,8 @@ func historyRepo(t *testing.T) (*SettingsRepo, *sql.DB) {
 	if _, err := db.Exec(`CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT)`); err != nil {
 		t.Fatal(err)
 	}
-	sqlText, err := os.ReadFile("../db/migrations/149_setting_change_log.sql")
+	_, thisFile, _, _ := runtime.Caller(0) // other tests change the working directory
+	sqlText, err := os.ReadFile(filepath.Join(filepath.Dir(thisFile), "..", "db", "migrations", "149_setting_change_log.sql"))
 	if err != nil {
 		t.Fatal(err)
 	}
