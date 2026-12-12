@@ -35,10 +35,16 @@ type staffLangRow struct {
 	Checked    bool
 	Default    bool // the shop's default language, always on
 	Low        bool // translated below the publish bar
+	// Variant is a regional spelling of a language ("en-GB"): shown with its
+	// own percentage, never submitted (it has no pack of its own yet). Same
+	// is true when the base language is installed and the variant is complete:
+	// staff already get it through the base language ("uses English").
+	Variant bool
+	Same    bool
 }
 
 // Selectable: the checkbox is enabled for it.
-func (r staffLangRow) Selectable() bool { return r.Installed || r.Offered }
+func (r staffLangRow) Selectable() bool { return !r.Variant && (r.Installed || r.Offered) }
 
 var weblateStats = &langstats.Cache{Fetch: func(ctx context.Context) ([]langstats.Lang, error) {
 	return langstats.Fetch(ctx, netaccess.NewClient(4*time.Second), langstats.URL)
@@ -75,15 +81,18 @@ func buildStaffLanguageRows(stats []langstats.Lang, available []string, offered 
 	type best struct {
 		name    string
 		percent float64
-		exact   bool
 	}
 	byBase := map[string]best{}
+	var variants []langstats.Lang
 	for _, s := range stats {
 		code := strings.ReplaceAll(s.Code, "_", "-")
+		if strings.Contains(code, "-") && hasBase(stats, baseLang(code)) {
+			variants = append(variants, s) // en_GB next to en: its own visible row
+			continue
+		}
 		b := baseLang(code)
-		exact := !strings.Contains(code, "-") // "en" beats "en-GB" as the row for en
-		if cur, ok := byBase[b]; !ok || (exact && !cur.exact) {
-			byBase[b] = best{name: s.Name, percent: s.Percent, exact: exact}
+		if _, ok := byBase[b]; !ok {
+			byBase[b] = best{name: s.Name, percent: s.Percent}
 		}
 	}
 	var rows []staffLangRow
@@ -105,6 +114,16 @@ func buildStaffLanguageRows(stats []langstats.Lang, available []string, offered 
 		seen[baseLang(row.Locale)] = true
 		rows = append(rows, row)
 	}
+	for _, v := range variants {
+		code := strings.ReplaceAll(v.Code, "_", "-")
+		b := baseLang(code)
+		baseInstalled := httpx.MatchLocale(b, available) != ""
+		rows = append(rows, staffLangRow{
+			Locale: code, Name: v.Name, Percent: v.Percent, HasPercent: true, Variant: true,
+			Low: v.Percent < publishBarPercent, Same: baseInstalled && v.Percent >= publishBarPercent,
+			Checked: baseInstalled && chosen[b] && v.Percent >= publishBarPercent,
+		})
+	}
 	for _, a := range available { // installed here but not in the project: no percentage
 		if seen[baseLang(a)] {
 			continue
@@ -113,4 +132,14 @@ func buildStaffLanguageRows(stats []langstats.Lang, available []string, offered 
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Locale < rows[j].Locale })
 	return rows
+}
+
+// hasBase reports whether the project lists the plain base language itself.
+func hasBase(stats []langstats.Lang, base string) bool {
+	for _, s := range stats {
+		if strings.EqualFold(s.Code, base) {
+			return true
+		}
+	}
+	return false
 }

@@ -2927,6 +2927,8 @@
         <bdi>{{ .Name }}</bdi>
         {{ if .HasPercent }}<span class="muted" data-testid="staff-lang-pct-{{ .Locale }}">{{ printf "%.0f" .Percent }}%</span>{{ end }}
         {{ if .Default }}<span class="muted">({{ T "settings.staff_languages.default" }})</span>
+        {{ else if .Same }}<span class="muted">· {{ T "settings.staff_languages.same" }}</span>
+        {{ else if .Variant }}<span class="muted">· {{ T "settings.staff_languages.not_published" }}</span>
         {{ else if .Installed }}{{ if .Low }}<span class="muted">· {{ T "settings.staff_languages.low" }}</span>{{ end }}
         {{ else if .Offered }}<span class="muted">· {{ T "settings.staff_languages.downloads" }}{{ if .Low }} · {{ T "settings.staff_languages.low" }}{{ end }}</span>
         {{ else }}<span class="muted">· {{ T "settings.staff_languages.not_published" }}</span>{{ end }}

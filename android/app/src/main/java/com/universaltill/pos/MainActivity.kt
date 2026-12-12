@@ -2197,7 +2197,7 @@ class MainActivity : SelfUpdateActivity() {
                 // call, so "never prompt for camera/mic at boot, only when a
                 // capture feature is actually used" is satisfied by simply
                 // not requesting these anywhere else in this file.
-                override fun onGeolocationPermissionShowPrompt(
+                override fun onGeolocationPermissionsShowPrompt(
                     origin: String?,
                     callback: GeolocationPermissions.Callback?,
                 ) {

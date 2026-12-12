@@ -28,8 +28,16 @@ func staffRowFor(rows []staffLangRow, loc string) (staffLangRow, bool) {
 
 func TestStaffLanguageRows_EveryProjectLanguageWithPercentAndWhatYouCanDoWithIt(t *testing.T) {
 	rows := buildStaffLanguageRows(weblateSample, []string{"ar", "de", "en"}, map[string]bool{"fr": true}, "de,en,fr", "de")
-	if len(rows) != 6 {
-		t.Fatalf("rows = %d (%+v), want 6: ar de el en fr zh and no separate en_GB / en_US", len(rows), rows)
+	if len(rows) != 8 {
+		t.Fatalf("rows = %d (%+v), want 8: ar de el en fr zh plus the visible en-GB and en-US", len(rows), rows)
+	}
+	gb, ok := staffRowFor(rows, "en-GB")
+	if !ok || gb.Name != "English (United Kingdom)" || gb.Percent != 97.5 || !gb.Variant || !gb.Same || gb.Selectable() || !gb.Checked {
+		t.Errorf("en-GB = %+v, want a visible 97.5%% row that rides on English (not selectable on its own)", gb)
+	}
+	us, _ := staffRowFor(rows, "en-US")
+	if us.Name != "English (United States)" || us.Percent != 96 || us.Selectable() {
+		t.Errorf("en-US = %+v", us)
 	}
 	de, _ := staffRowFor(rows, "de")
 	if !de.Installed || !de.Default || !de.Checked || de.Percent != 100 {
