@@ -37,6 +37,7 @@ and subsequent migrations.
 - `schema_migrations`
 - `schema_lineage`
 - `settings`
+- `setting_change_log` (the settings history, below)
 - `tax_codes`
 - `categories`
 - `brands`
@@ -851,6 +852,58 @@ erDiagram
 
 ```
 
+
+## Settings history — setting_change_log (ut-docs#8123, ADR-0254 §12–14)
+
+Migration 149. An append-only history of changes to `settings`, so a shop can
+later see what changed, when, by whom, and undo it. This slice is the log
+only; there is no screen yet.
+
+**Columns.** `id` (autoincrement; ordering is by `id`, never `at`, because till
+clocks are not trusted), `entry_id` (uuid, unique), `at` (UTC, fixed width
+`2006-01-02T15:04:05.000Z`), `group_id` (one user action: one `Set`, one
+`SetMany` call, one shop-type apply), `scope` (`shop` | `till`, from
+`SettingScope`), `kind` (`setting` now; `menu`, `settings`, `items`, `rail`
+reserved), `key`, `old_value` / `new_value` (NULL when redacted or that side
+was absent, at most 256 characters), `old_default` / `new_default` (1 when that
+side had no stored value, so it read as its default), `redacted`, `source`
+(`user`, `remote`, `shop_type_apply`, `undo` written today; `reset`,
+`template_version`, `migration` reserved), `template_id` / `template_version`
+(shop-type apply), `actor_role` / `actor_ref` (`system` / empty when no staff
+session: remote and background writes; a cloud directive's author is never
+stored), `undone_by` (no foreign key: pruning may delete the target).
+
+**What is logged.** Every change made through `SettingsRepo` (`Set`, `SetTx`,
+`SetMany`, `Delete`, `SetFromCloud`) writes its row in the same transaction as
+the change: a failed history insert fails the write, a rolled-back transaction
+leaves no row. A write that does not change the value, and a delete of an
+absent key, write nothing. Not logged: `SetIfReplica` (values from the main
+till, whose history is the record), `GetOrCreate` (seeds a generated default),
+`ClearReplicaIdentity`, `RepairInheritedDiscoveryID`, the sync bearer file,
+raw-SQL writers outside the repository and admin-bundle apply.
+
+**Classes** (`SettingHistoryClassOf`). A typed-registry key uses its entry in
+`settingHistoryClasses` (every `AgentSettings` key has one); it is never `full`
+when secret or in a redacted family. Any other key: `none` when its prefix is a
+bookkeeping family (sync, cloud-sync, sales-mirror, restore, identity, tour,
+notice and last-run markers, counters; `historyExcludePrefixes`), otherwise
+`redact`. `full` keeps both values; `redact` keeps the fact of the change but no
+value (money, fiscal, tax, auth, privacy, backup, invoice, store and
+marketplace families, receipt text); `none` writes no row. A value over 256
+characters is redacted, never truncated.
+
+**Additional tills.** A till with `sync.primary_url` set logs only its own
+per-till keys; a shop-wide value reaches it from the main till, which holds
+that history.
+
+**Retention** (`PruneSettingHistory`): rows older than 90 days go, but the
+newest 5,000 stay for at least 7 days; above 20,000 rows the oldest go
+regardless of age (one WARN with the count only). It runs once at startup and
+at most hourly after a write.
+
+**Scope.** Till-local: never synced, never in the admin bundle
+(`nonAdminTables`), emptied on the copy of a join snapshot, and kept in a full
+backup.
 
 ## Promotions
 

@@ -148,6 +148,7 @@ func (r *SettingsRepo) SetFromCloud(ctx context.Context, key, value string, ver,
 	var err error
 	done := settingsObs.trace("set_from_cloud")
 	defer func() { done(err) }()
+	ctx = WithSettingSource(ctx, SettingSourceRemote, "", 0) // a cloud directive: source remote, no actor
 	if !versioned(key) {
 		err = r.Set(ctx, key, value) // not a registry key: no version to check
 		return err
@@ -177,6 +178,11 @@ func (r *SettingsRepo) SetFromCloud(ctx context.Context, key, value string, ver,
 		next = *ver
 	}
 	now := time.Now().UTC()
+	ctx = WithSettingGroup(ctx)
+	oldV, oldOK, err := readSettingForHistory(ctx, tx, key)
+	if err != nil {
+		return settingsObs.wrapf("set_from_cloud", "read setting %s", err, key)
+	}
 	if _, err = tx.ExecContext(ctx, `
 INSERT INTO settings (key, value, updated_at)
 VALUES (?, ?, ?)
@@ -186,12 +192,16 @@ ON CONFLICT(key) DO UPDATE SET
 `, key, value, now); err != nil {
 		return settingsObs.wrapf("set_from_cloud", "set setting %s", err, key)
 	}
+	if err = recordSettingChange(ctx, tx, key, oldV, oldOK, value, true, now); err != nil {
+		return settingsObs.wrapf("set_from_cloud", "record history of %s", err, key)
+	}
 	if err = writeMeta(ctx, tx, key, next, SettingOriginCloud, now); err != nil {
 		return settingsObs.wrapf("set_from_cloud", "write setting meta %s", err, key)
 	}
 	if err = tx.Commit(); err != nil {
 		return settingsObs.wrap("set_from_cloud", err)
 	}
+	maybePruneSettingHistory(ctx, r.db)
 	invalidateCachedSetting(r.db, key)
 	return nil
 }
@@ -235,28 +245,4 @@ func (r *SettingsRepo) MarkCloudApplied(ctx context.Context, key string, ver *in
 		return settingsObs.wrapf("mark_cloud", "write setting meta %s", err, key)
 	}
 	return nil
-}
-
-// deleteVersioned removes a registry key's value; if there was one, that is a
-// till-side change and bumps the version.
-func (r *SettingsRepo) deleteVersioned(ctx context.Context, key string) error {
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return settingsObs.wrap("delete", err)
-	}
-	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `DELETE FROM settings WHERE key = ?`, key)
-	if err != nil {
-		return settingsObs.wrapf("delete", "delete setting %s", err, key)
-	}
-	if n, _ := res.RowsAffected(); n > 0 {
-		m, err := readMeta(ctx, tx, key)
-		if err != nil {
-			return settingsObs.wrapf("delete", "version setting %s", err, key)
-		}
-		if err := writeMeta(ctx, tx, key, m.Ver+1, SettingOriginTill, time.Now().UTC()); err != nil {
-			return settingsObs.wrapf("delete", "version setting %s", err, key)
-		}
-	}
-	return settingsObs.wrap("delete", tx.Commit())
 }

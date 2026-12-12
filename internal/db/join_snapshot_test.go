@@ -716,3 +716,31 @@ func TestRedactedJoinSnapshot_EmptiesSalesPushed(t *testing.T) {
 		t.Fatalf("sales_pushed rows in the join snapshot = %d (%v), want 0", n, err)
 	}
 }
+
+// ut-docs#8123, ADR-0254 §12: the settings history is the main till's own; a
+// joining till's copy starts empty and the live history is untouched.
+func TestRedactedJoinSnapshot_EmptiesSettingChangeLog(t *testing.T) {
+	path := testDBPath(t)
+	d := openTest(t, path)
+	if _, err := d.Exec(`INSERT INTO setting_change_log (entry_id, at, group_id, scope, kind, key, source)
+		VALUES ('e1', 'x', 'g1', 'shop', 'setting', 'sale.browsing_mode', 'user')`); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	copyPath, cleanup, err := RedactedJoinSnapshot(d.DB, path)
+	if err != nil {
+		t.Fatalf("RedactedJoinSnapshot: %v", err)
+	}
+	defer cleanup()
+	cdb, err := sql.Open("sqlite", copyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cdb.Close()
+	var n int
+	if err := cdb.QueryRow(`SELECT COUNT(*) FROM setting_change_log`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("join snapshot setting_change_log = %d (err %v), want 0", n, err)
+	}
+	if err := d.QueryRow(`SELECT COUNT(*) FROM setting_change_log`).Scan(&n); err != nil || n != 1 {
+		t.Errorf("LIVE setting_change_log = %d (err %v), want 1", n, err)
+	}
+}

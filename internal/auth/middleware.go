@@ -696,6 +696,7 @@ func Middleware(next http.Handler, svc *Service) http.Handler {
 				// the ~10 Can checks a page render makes read the
 				// sync_admin_version generation once, not ten times.
 				ctx := data.WithPermissionSnapshot(context.WithValue(r.Context(), ctxKey{}, u))
+				ctx = data.WithSettingActor(ctx, u.Role, u.ID) // settings history actor (ut-docs#8123)
 				ctx = WithSessionKey(ctx, c.Value)
 				next.ServeHTTP(w, r.WithContext(ctx))
 				return
@@ -785,7 +786,8 @@ func UserID(r *http.Request) string {
 // WithUser returns a request carrying the given operator — test helper and
 // seam for non-middleware entry points.
 func WithUser(r *http.Request, u User) *http.Request {
-	return r.WithContext(context.WithValue(r.Context(), ctxKey{}, u))
+	ctx := context.WithValue(r.Context(), ctxKey{}, u)
+	return r.WithContext(data.WithSettingActor(ctx, u.Role, u.ID))
 }
 
 // sseStream reports the long-lived session-authed EventSource routes. They

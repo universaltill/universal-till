@@ -1416,6 +1416,7 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 		// (a no-op unless tills.main_handover_enabled is on).
 		MainDesignation: func(ctx context.Context, des handover.Designation) { applyMainDesignation(ctx, d, des) },
 		SetSetting: func(ctx context.Context, key, value string) (string, error) {
+			ctx = data.WithSettingSource(ctx, data.SettingSourceRemote, "", 0) // settings history: a cloud directive, no actor (ut-docs#8123)
 			// First, so a refused store.country never reaches the fiscal
 			// posture reset below.
 			if err := rejectRemoteLANAccessWrite(key); err != nil {
@@ -1481,9 +1482,11 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 		// whitelisted, value-validated sibling of SetSetting above — see
 		// cloudSetTillSetting for the list and the checks.
 		SetTillSetting: func(ctx context.Context, key, value string, expect *string) (string, error) {
+			ctx = data.WithSettingSource(ctx, data.SettingSourceRemote, "", 0) // settings history: a cloud directive, no actor (ut-docs#8123)
 			return cloudSetTillSetting(ctx, d, rederive, key, value, expect)
 		},
 		SetTillSettingCond: func(ctx context.Context, key, value string, expect *string, cond cloudsync.TillSettingCond) (string, error) {
+			ctx = data.WithSettingSource(ctx, data.SettingSourceRemote, "", 0) // settings history: a cloud directive, no actor (ut-docs#8123)
 			return cloudSetTillSettingCond(ctx, d, rederive, key, value, expect, cond)
 		},
 		// rename_till (ut-docs#3272): the owner renamed this till in the

@@ -365,3 +365,36 @@ func TestShopTypeChangeAndUndoRepublishLiveStockState(t *testing.T) {
 		t.Fatalf("SaveState after undo wrote %q back, want not true", v)
 	}
 }
+
+// ut-docs#8123, ADR-0254 §12: a shop-type apply logs every seeded setting
+// under one group, source shop_type_apply, with the template id and version.
+func TestApplyShopTemplateStampsSettingHistory(t *testing.T) {
+	useSeedTemplates(t)
+	_, _, d := newFullAuthDeps(t)
+	applyShopTemplate(t.Context(), d, "retail")
+	rows, err := d.Db.Query(`SELECT group_id, source, template_id, template_version, key
+		FROM setting_change_log WHERE key = ?`, data.OrderTypePromptModeKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		var g, src, tid, key string
+		var tv int
+		if err := rows.Scan(&g, &src, &tid, &tv, &key); err != nil {
+			t.Fatal(err)
+		}
+		n++
+		if g == "" || src != data.SettingSourceShopTypeApply || tid != "retail" || tv != 1 {
+			t.Errorf("row = group %q source %q template %q v%d", g, src, tid, tv)
+		}
+	}
+	if n != 1 {
+		t.Fatalf("history rows for %s = %d, want 1", data.OrderTypePromptModeKey, n)
+	}
+	var groups int
+	if err := d.Db.QueryRow(`SELECT COUNT(DISTINCT group_id) FROM setting_change_log WHERE source = 'shop_type_apply'`).Scan(&groups); err != nil || groups != 1 {
+		t.Fatalf("distinct groups across the apply = %d (err %v), want 1", groups, err)
+	}
+}

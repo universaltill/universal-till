@@ -94,27 +94,15 @@ func (r *SettingsRepo) Set(ctx context.Context, key, value string) error {
 		err = storeSyncBearer(path, value)
 		return err
 	}
-	if versioned(key) { // registry key: value and version commit together
-		err = r.setVersioned(ctx, key, value)
-		return err
-	}
-	_, err = r.db.ExecContext(ctx, `
-INSERT INTO settings (key, value, updated_at)
-VALUES (?, ?, ?)
-ON CONFLICT(key) DO UPDATE SET
-	value = excluded.value,
-	updated_at = excluded.updated_at
-`, key, value, time.Now().UTC())
-	if err != nil {
-		return settingsObs.wrapf("set", "set setting %s", err, key)
-	}
-	invalidateCachedSetting(r.db, key)
-	return nil
+	// Every non-bearer write is one transaction: the value, its version (registry
+	// keys) and its history row commit together (ut-docs#8123).
+	err = r.setInTx(WithSettingGroup(ctx), key, value)
+	return err
 }
 
-// setVersioned is Set for a typed-registry key: a changed value bumps its
-// setting_meta ver (origin till) in the same transaction (setting_meta.go).
-func (r *SettingsRepo) setVersioned(ctx context.Context, key, value string) error {
+// setInTx is Set in its own transaction: SetTx plus commit, then the throttled
+// history prune.
+func (r *SettingsRepo) setInTx(ctx context.Context, key, value string) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return settingsObs.wrap("set", err)
@@ -126,6 +114,7 @@ func (r *SettingsRepo) setVersioned(ctx context.Context, key, value string) erro
 	if err := tx.Commit(); err != nil {
 		return settingsObs.wrap("set", err)
 	}
+	maybePruneSettingHistory(ctx, r.db)
 	return nil
 }
 
@@ -146,6 +135,11 @@ func (r *SettingsRepo) SetTx(ctx context.Context, tx *sql.Tx, key, value string)
 		return nil
 	}
 	now := time.Now().UTC()
+	ctx = WithSettingGroup(ctx)
+	oldV, oldOK, err := readSettingForHistory(ctx, tx, key)
+	if err != nil {
+		return settingsObs.wrapf("set_tx", "read setting %s", err, key)
+	}
 	if err := bumpTillMeta(ctx, tx, key, value, now); err != nil { // before the upsert: compares the old value
 		return settingsObs.wrapf("set_tx", "version setting %s", err, key)
 	}
@@ -158,10 +152,16 @@ ON CONFLICT(key) DO UPDATE SET
 `, key, value, now); err != nil {
 		return settingsObs.wrapf("set_tx", "set setting %s", err, key)
 	}
+	if err := recordSettingChange(ctx, tx, key, oldV, oldOK, value, true, now); err != nil {
+		return settingsObs.wrapf("set_tx", "record history of %s", err, key)
+	}
 	invalidateCachedSetting(r.db, key)
 	return nil
 }
 
+// Not a history write (ADR-0254 §12/§6): the values are main-sourced and the
+// main till's history is the record.
+//
 // SetIfReplica upserts values in one transaction, only while this till still
 // has a sync.primary_url (read in the same tx; the DB is _txlock=immediate so
 // a concurrent ClearReplicaIdentity is serialised). ErrNotReplica, nothing
@@ -286,6 +286,8 @@ SELECT key, value FROM settings WHERE key LIKE ? ESCAPE '\'
 // BEGIN IMMEDIATE and takes the write lock at BEGIN regardless of statement
 // order, so the ordering no longer matters for locking — it's kept simply
 // because there's no reason to churn it.
+// Not a history write (ADR-0254 §12/§6): it seeds a generated default or id,
+// it is not an edit.
 func (r *SettingsRepo) GetOrCreate(ctx context.Context, key, ifAbsent string) (string, error) {
 	var err error
 	done := settingsObs.trace("get_or_create")
@@ -373,6 +375,7 @@ func (r *SettingsRepo) setMany(ctx context.Context, kv map[string]string, h setM
 	}
 	sort.Strings(keys)
 
+	ctx = WithSettingGroup(ctx) // one group per call: one user action
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return settingsObs.wrap("set_many", err)
@@ -386,6 +389,11 @@ func (r *SettingsRepo) setMany(ctx context.Context, kv map[string]string, h setM
 	}
 	now := time.Now().UTC()
 	for _, k := range keys {
+		var oldV string
+		var oldOK bool
+		if oldV, oldOK, err = readSettingForHistory(ctx, tx, k); err != nil {
+			return settingsObs.wrapf("set_many", "read setting %s", err, k)
+		}
 		if err = bumpTillMeta(ctx, tx, k, kv[k], now); err != nil {
 			return settingsObs.wrapf("set_many", "version setting %s", err, k)
 		}
@@ -397,6 +405,9 @@ ON CONFLICT(key) DO UPDATE SET
 	updated_at = excluded.updated_at
 `, k, kv[k], now); err != nil {
 			return settingsObs.wrapf("set_many", "set setting %s", err, k)
+		}
+		if err = recordSettingChange(ctx, tx, k, oldV, oldOK, kv[k], true, now); err != nil {
+			return settingsObs.wrapf("set_many", "record history of %s", err, k)
 		}
 	}
 	if h.after != nil {
@@ -410,6 +421,7 @@ ON CONFLICT(key) DO UPDATE SET
 	for _, k := range keys {
 		invalidateCachedSetting(r.db, k)
 	}
+	maybePruneSettingHistory(ctx, r.db)
 	if v, has := kv[SyncBearerSettingsKey]; has && bearerRedirected {
 		if err = storeSyncBearer(bearerPath, v); err != nil {
 			return settingsObs.wrapf("set_many", "set setting %s", err, SyncBearerSettingsKey)
@@ -427,19 +439,47 @@ func (r *SettingsRepo) Delete(ctx context.Context, key string) error {
 		err = storeSyncBearer(path, "")
 		return err
 	}
-	if versioned(key) {
-		err = r.deleteVersioned(ctx, key)
-		if err == nil {
-			invalidateCachedSetting(r.db, key)
-		}
+	err = r.deleteInTx(WithSettingGroup(ctx), key)
+	if err != nil {
 		return err
 	}
-	_, err = r.db.ExecContext(ctx, `DELETE FROM settings WHERE key = ?`, key)
+	invalidateCachedSetting(r.db, key)
+	maybePruneSettingHistory(ctx, r.db)
+	return nil
+}
+
+// deleteInTx removes key in one transaction with its version bump (registry
+// keys, if there was a value) and its history row.
+func (r *SettingsRepo) deleteInTx(ctx context.Context, key string) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return settingsObs.wrap("delete", err)
+	}
+	defer tx.Rollback()
+	oldV, oldOK, err := readSettingForHistory(ctx, tx, key)
+	if err != nil {
+		return settingsObs.wrapf("delete", "read setting %s", err, key)
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM settings WHERE key = ?`, key)
 	if err != nil {
 		return settingsObs.wrapf("delete", "delete setting %s", err, key)
 	}
-	invalidateCachedSetting(r.db, key)
-	return nil
+	if n, _ := res.RowsAffected(); n > 0 {
+		now := time.Now().UTC()
+		if versioned(key) {
+			m, err := readMeta(ctx, tx, key)
+			if err != nil {
+				return settingsObs.wrapf("delete", "version setting %s", err, key)
+			}
+			if err := writeMeta(ctx, tx, key, m.Ver+1, SettingOriginTill, now); err != nil {
+				return settingsObs.wrapf("delete", "version setting %s", err, key)
+			}
+		}
+		if err := recordSettingChange(ctx, tx, key, oldV, oldOK, "", false, now); err != nil {
+			return settingsObs.wrapf("delete", "record history of %s", err, key)
+		}
+	}
+	return settingsObs.wrap("delete", tx.Commit())
 }
 
 // ClearReplicaIdentity clears a replica's identity, settings only; the

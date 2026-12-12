@@ -362,6 +362,7 @@ func registerSyncSettings(mux *http.ServeMux, d *common.Deps, refresh func(conte
 			}
 		}
 
+		ctx = data.WithSettingActor(ctx, actor.Role, actor.ID) // history actor; the approver stays in audit_log
 		if err := d.Settings.SetMany(ctx, kv); err != nil {
 			serverError("write", err)
 			return

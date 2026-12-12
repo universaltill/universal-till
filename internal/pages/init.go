@@ -116,6 +116,14 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// first write.
 	diagnostics.PendingDir = paths.Data("diagnostics", "pending")
 
+	// Settings history retention (ut-docs#8123, ADR-0254 §13): once at startup;
+	// best effort, never blocks a boot.
+	if _, err := data.PruneSettingHistory(ctx, db, time.Now()); err != nil {
+		log.Warnf("settings history: startup prune: %v", err)
+	} else {
+		data.NoteSettingHistoryPruned(db, time.Now())
+	}
+
 	// settings + state
 	setStore := settings.NewStore(db)
 	state := common.LoadState(ctx, setStore, cfg)

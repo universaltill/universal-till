@@ -142,6 +142,11 @@ func RedactedJoinSnapshot(db *sql.DB, dbPath string) (string, func(), error) {
 		execErr = resetSalesMirrorBookkeeping(cdb)
 	}
 	if execErr == nil {
+		// ut-docs#8123, ADR-0254 §12: the main till's settings history is its
+		// own; a joining till starts with none.
+		_, execErr = cdb.Exec(`DELETE FROM setting_change_log`)
+	}
+	if execErr == nil {
 		// ut-docs#5068: the main till's restore number floors, jump token and
 		// marker are its own sequences' state, not the replica's.
 		execErr = deleteSettingsPrefixes(cdb, []string{"restore."})
