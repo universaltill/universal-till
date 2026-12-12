@@ -30,13 +30,52 @@
   </dl>
 </div>
 
+{{ if $c.HasBusiness }}
+<div class="card" style="margin-block-start:1rem">
+  <h2>{{ T "customers.business.title" }}</h2>
+  <dl style="display:grid; grid-template-columns:auto 1fr; gap:.3rem 1rem; margin:0">
+    {{ if $c.Company }}<dt class="muted">{{ T "customers.field.company" }}</dt><dd style="margin:0"><bdi>{{ $c.Company }}</bdi></dd>{{ end }}
+    {{ if $c.VATNumber }}<dt class="muted">{{ T "customers.field.vat_number" }}</dt><dd style="margin:0"><bdi dir="ltr">{{ $c.VATNumber }}</bdi></dd>{{ end }}
+    {{ if $c.BillingAddress }}<dt class="muted">{{ T "customers.field.billing_address" }}</dt><dd style="margin:0; white-space:pre-wrap"><bdi>{{ $c.BillingAddress }}</bdi></dd>{{ end }}
+  </dl>
+</div>
+{{ end }}
+{{ if $c.HasDelivery }}
+<div class="card" style="margin-block-start:1rem">
+  <h2>{{ T "customers.delivery.title" }}</h2>
+  <dl style="display:grid; grid-template-columns:auto 1fr; gap:.3rem 1rem; margin:0">
+    {{ if $c.DeliveryAddress }}<dt class="muted">{{ T "customers.field.delivery_address" }}</dt><dd style="margin:0; white-space:pre-wrap"><bdi>{{ $c.DeliveryAddress }}</bdi></dd>{{ end }}
+    {{ if $c.DeliveryPhone }}<dt class="muted">{{ T "customers.field.delivery_phone" }}</dt><dd style="margin:0"><bdi dir="ltr">{{ $c.DeliveryPhone }}</bdi></dd>{{ end }}
+    {{ if $c.DeliveryInstructions }}<dt class="muted">{{ T "customers.field.delivery_instructions" }}</dt><dd style="margin:0; white-space:pre-wrap"><bdi>{{ $c.DeliveryInstructions }}</bdi></dd>{{ end }}
+  </dl>
+</div>
+{{ end }}
+
 <div class="card" style="margin-block-start:1rem">
   <h2>{{ T "customers.notes.title" }}</h2>
   {{ template "customer_notes" . }}
 </div>
 
-<div class="card" style="margin-block-start:1rem">
+<div class="card" id="customer-visits" style="margin-block-start:1rem">
   <h2>{{ T "customers.visits.title" }}</h2>
+  {{ if .vnErr }}<p class="tag warn" role="alert">{{ T .vnErr }}</p>{{ end }}
+  {{ if .canWrite }}
+  <form method="post" hx-boost="false" action="/ui/customers/{{ $c.ID }}/visit-notes" style="display:grid; gap:.4rem; margin-block-end:.8rem">
+    <label>{{ T "customers.visitnote.add_label" }}
+      <textarea name="note" rows="2" maxlength="{{ .maxVisitNote }}" dir="auto" data-osk-enter="newline" required style="inline-size:100%; box-sizing:border-box"></textarea>
+    </label>
+    <p style="margin:0"><button class="btn secondary" type="submit" style="min-block-size:44px">{{ T "customers.visitnote.add" }}</button></p>
+  </form>
+  {{ end }}
+  {{ if .looseNotes }}
+  <ul style="list-style:none; margin:0 0 .8rem; padding:0">
+    {{ range .looseNotes }}<li style="padding-block:.5rem; border-block-end:1px solid var(--border, #ddd)">
+      <div class="muted">{{ datetime .CreatedAt }}{{ if .AuthorName }} · {{ .AuthorName }}{{ end }}</div>
+      <div style="white-space:pre-wrap"><bdi>{{ .Note }}</bdi></div>
+      {{ if $.canWrite }}{{ template "visit_note_delete" dict "c" $c "n" . }}{{ end }}
+    </li>{{ end }}
+  </ul>
+  {{ end }}
   {{ if .visits }}
   <ul style="list-style:none; margin:0; padding:0">
     {{ range .visits }}
@@ -55,6 +94,23 @@
         {{ range .Lines }}<li>{{ .Name }} × {{ qty .Quantity }}{{ if .StaffName }} · {{ .StaffName }}{{ end }}</li>{{ end }}
       </ul>
       {{ end }}
+      {{ range .Notes }}
+      <div style="margin-block-start:.4rem; padding-inline-start:.6rem; border-inline-start:3px solid var(--border, #ddd)">
+        <div class="muted">{{ datetime .CreatedAt }}{{ if .AuthorName }} · {{ .AuthorName }}{{ end }}</div>
+        <div style="white-space:pre-wrap"><bdi>{{ .Note }}</bdi></div>
+        {{ if $.canWrite }}{{ template "visit_note_delete" dict "c" $c "n" . }}{{ end }}
+      </div>
+      {{ end }}
+      {{ if $.canWrite }}
+      <details style="margin-block-start:.3rem">
+        <summary style="min-block-size:44px; display:flex; align-items:center; cursor:pointer">{{ T "customers.visitnote.add_to_visit" }}</summary>
+        <form method="post" hx-boost="false" action="/ui/customers/{{ $c.ID }}/visit-notes" style="display:grid; gap:.4rem">
+          <input type="hidden" name="sale_id" value="{{ .SaleID }}">
+          <textarea name="note" rows="2" maxlength="{{ $.maxVisitNote }}" dir="auto" data-osk-enter="newline" required aria-label="{{ T "customers.visitnote.add_label" }}" style="inline-size:100%; box-sizing:border-box"></textarea>
+          <p style="margin:0"><button class="btn secondary" type="submit" style="min-block-size:44px">{{ T "customers.visitnote.add" }}</button></p>
+        </form>
+      </details>
+      {{ end }}
     </li>
     {{ end }}
   </ul>
@@ -70,6 +126,12 @@
 
 {{/* The notes form or, on an additional till, the read-only text. Swapped
      whole by the POST (hx-target="#customer-notes"). */}}
+{{ define "visit_note_delete" }}
+<form method="post" hx-boost="false" action="/ui/customers/{{ .c.ID }}/visit-notes/{{ .n.ID }}/delete" style="margin:0">
+  <button class="btn secondary" type="submit" style="min-block-size:44px" aria-label="{{ T "customers.visitnote.delete" }}">{{ T "customers.visitnote.delete" }}</button>
+</form>
+{{ end }}
+
 {{ define "customer_notes" }}
 {{ $n := .notes }}
 <div id="customer-notes">

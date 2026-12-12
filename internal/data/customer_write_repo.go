@@ -37,6 +37,10 @@ func (e *CustomerFieldError) Unwrap() error { return ErrCustomerInvalid }
 type CustomerInput struct {
 	Name, Phone, Email, Address, Postcode string
 	MarketingConsent                      bool
+	// Invoice / business info and delivery info (slice 3). Plain customer
+	// data: a VAT number is public business information, not a secret.
+	Company, VATNumber, BillingAddress                   string
+	DeliveryAddress, DeliveryPhone, DeliveryInstructions string
 }
 
 const (
@@ -45,6 +49,9 @@ const (
 	maxCustomerEmail    = 254
 	maxCustomerAddress  = 500
 	maxCustomerPostcode = 16
+	maxCustomerCompany  = 200
+	maxCustomerVAT      = 20
+	maxCustomerDelivery = 1000 // delivery instructions
 	// Customer sources.
 	CustomerSourceManual     = "manual"
 	CustomerSourceSaleScreen = "sale_screen"
@@ -83,6 +90,43 @@ func (in CustomerInput) Clean() (CustomerInput, error) {
 		return out, &CustomerFieldError{"postcode"}
 	}
 	out.Postcode = pc
+	company := strings.TrimSpace(in.Company)
+	if !utf8.ValidString(company) || utf8.RuneCountInString(company) > maxCustomerCompany || strings.ContainsAny(company, "\r\n") {
+		return out, &CustomerFieldError{"company"}
+	}
+	out.Company = company
+	// VAT number: letters, digits and the usual separators, kept as typed
+	// except that spaces/dots/dashes are not required (stored upper case).
+	vat := strings.ToUpper(strings.TrimSpace(in.VATNumber))
+	if !utf8.ValidString(vat) || utf8.RuneCountInString(vat) > maxCustomerVAT || strings.Trim(vat, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .-/") != "" {
+		return out, &CustomerFieldError{"vat_number"}
+	}
+	out.VATNumber = vat
+	var ferr *CustomerFieldError
+	multi := func(v, field string, max int) string {
+		v = strings.TrimSpace(strings.ReplaceAll(v, "\r\n", "\n"))
+		if !utf8.ValidString(v) || utf8.RuneCountInString(v) > max {
+			ferr = &CustomerFieldError{field}
+		}
+		return v
+	}
+	out.BillingAddress = multi(in.BillingAddress, "billing_address", maxCustomerAddress)
+	if ferr != nil {
+		return out, ferr
+	}
+	out.DeliveryAddress = multi(in.DeliveryAddress, "delivery_address", maxCustomerAddress)
+	if ferr != nil {
+		return out, ferr
+	}
+	dphone := strings.TrimSpace(in.DeliveryPhone)
+	if dphone != "" && (!utf8.ValidString(dphone) || utf8.RuneCountInString(dphone) > maxCustomerPhone || phonenumber.Digits(dphone) == "" || strings.Trim(dphone, "0123456789+()-. ") != "") {
+		return out, &CustomerFieldError{"delivery_phone"}
+	}
+	out.DeliveryPhone = dphone
+	out.DeliveryInstructions = multi(in.DeliveryInstructions, "delivery_instructions", maxCustomerDelivery)
+	if ferr != nil {
+		return out, ferr
+	}
 	return out, nil
 }
 
@@ -173,8 +217,10 @@ func (r *POSRepo) CreateCustomer(ctx context.Context, in CustomerInput, actorID,
 	if in.MarketingConsent {
 		consentAt = now
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE customers SET marketing_consent = ?, marketing_consent_at = ?, updated_at = ?, source = ?, rev = 1, sync_state = 'local' WHERE id = ?`,
-		b2i(in.MarketingConsent), consentAt, now, source, id); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE customers SET marketing_consent = ?, marketing_consent_at = ?, updated_at = ?, source = ?, rev = 1, sync_state = 'local',
+  company_name = ?, vat_number = ?, billing_address = ?, delivery_address = ?, delivery_phone = ?, delivery_instructions = ? WHERE id = ?`,
+		b2i(in.MarketingConsent), consentAt, now, source,
+		nullIfEmpty(in.Company), nullIfEmpty(in.VATNumber), nullIfEmpty(in.BillingAddress), nullIfEmpty(in.DeliveryAddress), nullIfEmpty(in.DeliveryPhone), nullIfEmpty(in.DeliveryInstructions), id); err != nil {
 		return "", fmt.Errorf("customer create: %w", err)
 	}
 	if err := r.InsertAudit(ctx, tx, actorID, "customer", id, "customer_created", map[string]any{"fields": filledFields(in)}, now, ""); err != nil {
@@ -190,7 +236,9 @@ func (r *POSRepo) CreateCustomer(ctx context.Context, in CustomerInput, actorID,
 
 func filledFields(in CustomerInput) []string {
 	var f []string
-	for _, p := range []struct{ n, v string }{{"name", in.Name}, {"phone", in.Phone}, {"email", in.Email}, {"address", in.Address}, {"postcode", in.Postcode}} {
+	for _, p := range []struct{ n, v string }{{"name", in.Name}, {"phone", in.Phone}, {"email", in.Email}, {"address", in.Address}, {"postcode", in.Postcode},
+		{"company", in.Company}, {"vat_number", in.VATNumber}, {"billing_address", in.BillingAddress},
+		{"delivery_address", in.DeliveryAddress}, {"delivery_phone", in.DeliveryPhone}, {"delivery_instructions", in.DeliveryInstructions}} {
 		if p.v != "" {
 			f = append(f, p.n)
 		}
@@ -213,10 +261,11 @@ func (r *POSRepo) UpdateCustomer(ctx context.Context, id string, in CustomerInpu
 	}
 	defer func() { _ = tx.Rollback() }()
 	var cur CustomerInput
-	var email, phone, addr, pc, upd sql.NullString
+	var email, phone, addr, pc, upd, co, vat, bill, dadr, dph, dins sql.NullString
 	var consent int
-	err = tx.QueryRowContext(ctx, `SELECT name, email, phone, address, postcode, marketing_consent, updated_at FROM customers WHERE id = ? AND name <> ''`, id).
-		Scan(&cur.Name, &email, &phone, &addr, &pc, &consent, &upd)
+	err = tx.QueryRowContext(ctx, `SELECT name, email, phone, address, postcode, marketing_consent, updated_at,
+  company_name, vat_number, billing_address, delivery_address, delivery_phone, delivery_instructions FROM customers WHERE id = ? AND name <> ''`, id).
+		Scan(&cur.Name, &email, &phone, &addr, &pc, &consent, &upd, &co, &vat, &bill, &dadr, &dph, &dins)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrCustomerNotFound
 	}
@@ -233,7 +282,9 @@ func (r *POSRepo) UpdateCustomer(ctx context.Context, id string, in CustomerInpu
 	}
 	cur.Email, cur.Phone, cur.Address, cur.Postcode = email.String, phone.String, addr.String, pc.String
 	var changed []string
-	for _, p := range []struct{ n, a, b string }{{"name", cur.Name, in.Name}, {"phone", cur.Phone, in.Phone}, {"email", cur.Email, in.Email}, {"address", cur.Address, in.Address}, {"postcode", cur.Postcode, in.Postcode}} {
+	for _, p := range []struct{ n, a, b string }{{"name", cur.Name, in.Name}, {"phone", cur.Phone, in.Phone}, {"email", cur.Email, in.Email}, {"address", cur.Address, in.Address}, {"postcode", cur.Postcode, in.Postcode},
+		{"company", co.String, in.Company}, {"vat_number", vat.String, in.VATNumber}, {"billing_address", bill.String, in.BillingAddress},
+		{"delivery_address", dadr.String, in.DeliveryAddress}, {"delivery_phone", dph.String, in.DeliveryPhone}, {"delivery_instructions", dins.String, in.DeliveryInstructions}} {
 		if p.a != p.b {
 			changed = append(changed, p.n)
 		}
@@ -256,10 +307,12 @@ func (r *POSRepo) UpdateCustomer(ctx context.Context, id string, in CustomerInpu
 	}
 	if _, err := tx.ExecContext(ctx, `
 UPDATE customers SET name = ?, phone = ?, phone_e164 = ?, email = ?, address = ?, postcode = ?,
+  company_name = ?, vat_number = ?, billing_address = ?, delivery_address = ?, delivery_phone = ?, delivery_instructions = ?,
   marketing_consent = ?, marketing_consent_at = ?, updated_at = ?, rev = rev + 1,
   sync_state = CASE WHEN sync_state = 'sent' THEN 'pending' ELSE sync_state END
 WHERE id = ? AND name <> ''`,
 		in.Name, nullIfEmpty(in.Phone), phoneE164Value(in.Phone, region), nullIfEmpty(in.Email), nullIfEmpty(in.Address), nullIfEmpty(in.Postcode),
+		nullIfEmpty(in.Company), nullIfEmpty(in.VATNumber), nullIfEmpty(in.BillingAddress), nullIfEmpty(in.DeliveryAddress), nullIfEmpty(in.DeliveryPhone), nullIfEmpty(in.DeliveryInstructions),
 		b2i(in.MarketingConsent), consentAt, now, id); err != nil {
 		return fmt.Errorf("customer update: %w", err)
 	}

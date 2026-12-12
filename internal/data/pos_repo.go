@@ -6831,6 +6831,11 @@ func (r *POSRepo) EraseCustomer(ctx context.Context, id, actorID, blockedActorID
 	if err := stripCustomerFromHeldSales(ctx, tx, id, true); err != nil {
 		return false, fmt.Errorf("erase customer: %w", err)
 	}
+	// ut-docs#8120 slice 3: the visit notes go with the person (they are free
+	// text about them); deleted explicitly, not left to a pragma-dependent cascade.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM customer_visit_notes WHERE customer_id = ?`, id); err != nil {
+		return false, fmt.Errorf("erase customer notes: %w", err)
+	}
 	// ADR-0168 §5: remember the erasure (salted hashes + link tombstones)
 	// before the row, and with it the email and phone, is gone.
 	if err := recordCustomerErasure(ctx, &CustomerImportRepo{}, tx, id); err != nil {

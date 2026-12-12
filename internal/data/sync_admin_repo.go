@@ -143,10 +143,16 @@ var adminTables = []adminTable{
 	// (ut-docs#3200) are personal data like the rest.
 	{name: "customers", pk: []string{"id"}, unique: []string{"loyalty_no"},
 		scrubOnRetire: []scrubCol{{"name", "''"}, {"phone", "NULL"}, {"email", "NULL"}, {"address", "NULL"}, {"loyalty_no", "NULL"},
-			{"notes", "NULL"}, {"phone_e164", "NULL"}, {"postcode", "NULL"}, {"marketing_consent_at", "NULL"}},
+			{"notes", "NULL"}, {"phone_e164", "NULL"}, {"postcode", "NULL"}, {"marketing_consent_at", "NULL"},
+			{"company_name", "NULL"}, {"vat_number", "NULL"}, {"billing_address", "NULL"},
+			{"delivery_address", "NULL"}, {"delivery_phone", "NULL"}, {"delivery_instructions", "NULL"}},
 		onPrune: func(ctx context.Context, tx *sql.Tx, id any) error {
 			return stripCustomerFromHeldSales(ctx, tx, fmt.Sprint(id), false)
 		}},
+	// ut-docs#8120 slice 3: a note per visit follows its customer to every
+	// till (read-only there). After customers (FK); a customer's erasure
+	// deletes its notes on the main till and the next pull prunes the copies.
+	{name: "customer_visit_notes", pk: []string{"id"}},
 	// plugin_id is till-local derived state (which plugin installed on THIS
 	// till owns the method) — importing it re-hijacks a repaired built-in
 	// from a not-yet-upgraded primary (ADR-0031).

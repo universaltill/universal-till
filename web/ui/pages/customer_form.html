@@ -51,6 +51,31 @@
     </label>
   </div>
   <script src="/public/customer-address.js?v={{ assetv "public/customer-address.js" }}" defer></script>
+  <fieldset style="border:1px solid var(--border, #ddd); border-radius:.5rem; display:grid; gap:.8rem; margin:0">
+    <legend>{{ T "customers.business.title" }}</legend>
+    <p class="muted" style="margin:0">{{ T "customers.business.help" }}</p>
+    <label>{{ T "customers.field.company" }}
+      <input type="text" name="company" value="{{ $c.Company }}" maxlength="200" dir="auto" {{ if eq .errField "company" }}aria-invalid="true" autofocus{{ end }} style="inline-size:100%; box-sizing:border-box">
+    </label>
+    <label>{{ T "customers.field.vat_number" }}
+      <input type="text" name="vat_number" value="{{ $c.VATNumber }}" maxlength="20" dir="ltr" autocapitalize="characters" {{ if eq .errField "vat_number" }}aria-invalid="true" autofocus{{ end }} style="inline-size:100%; box-sizing:border-box">
+    </label>
+    <label>{{ T "customers.field.billing_address" }}
+      <textarea name="billing_address" rows="3" maxlength="500" dir="auto" data-osk-enter="newline" {{ if eq .errField "billing_address" }}aria-invalid="true" autofocus{{ end }} style="inline-size:100%; box-sizing:border-box">{{ $c.BillingAddress }}</textarea>
+    </label>
+  </fieldset>
+  <fieldset style="border:1px solid var(--border, #ddd); border-radius:.5rem; display:grid; gap:.8rem; margin:0">
+    <legend>{{ T "customers.delivery.title" }}</legend>
+    <label>{{ T "customers.field.delivery_address" }}
+      <textarea name="delivery_address" rows="3" maxlength="500" dir="auto" data-osk-enter="newline" {{ if eq .errField "delivery_address" }}aria-invalid="true" autofocus{{ end }} style="inline-size:100%; box-sizing:border-box">{{ $c.DeliveryAddress }}</textarea>
+    </label>
+    <label>{{ T "customers.field.delivery_phone" }}
+      <input type="tel" name="delivery_phone" value="{{ $c.DeliveryPhone }}" maxlength="40" dir="ltr" inputmode="tel" {{ if eq .errField "delivery_phone" }}aria-invalid="true" autofocus{{ end }} style="inline-size:100%; box-sizing:border-box">
+    </label>
+    <label>{{ T "customers.field.delivery_instructions" }}
+      <textarea name="delivery_instructions" rows="2" maxlength="1000" dir="auto" data-osk-enter="newline" {{ if eq .errField "delivery_instructions" }}aria-invalid="true" autofocus{{ end }} style="inline-size:100%; box-sizing:border-box">{{ $c.DeliveryInstructions }}</textarea>
+    </label>
+  </fieldset>
   <label style="display:flex; gap:.6rem; align-items:flex-start; min-block-size:44px">
     <input type="checkbox" name="marketing_consent" value="1" {{ if $c.MarketingConsent }}checked{{ end }} style="inline-size:1.5rem; block-size:1.5rem; flex:none">
     <span>{{ T "customers.consent.label" }}<br><span class="muted">{{ T "customers.consent.help" }}</span></span>

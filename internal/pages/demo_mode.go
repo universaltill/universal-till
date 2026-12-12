@@ -362,25 +362,27 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/settings/shop-type/offer/never":    true,
 	// Catalogue/data/voucher import and saving exports to the filesystem
 	// (ADR-0113 §1.5: file ingest).
-	"GET /import":                          true,
-	"GET /ui/join-sync":                    true,
-	"POST /api/catalog/export-save":        true,
-	"POST /api/data/export":                true,
-	"POST /api/data/import":                true,
-	"POST /api/import":                     true,
-	"POST /api/import/sample-data":         true,
-	"POST /api/import/from-system":         true, // ut-docs#4431: pulls a catalogue from another system
-	"POST /api/import/from-file":           true, // ut-docs#4526: commits a file through an importer plugin
-	"POST /api/customers/quick-add":        true, // ut-docs#8120: adds a customer at the sale screen
-	"POST /ui/customers/quick-add-setting": true, // ut-docs#8120: the cashier-add switch
-	"POST /api/basket/customer":            true, // ut-docs#8120: attaches a customer to the basket
-	"DELETE /api/basket/customer":          true, // ut-docs#8120: detaches it
-	"POST /ui/customers":                   true, // ut-docs#8120: adds a customer; the demo's customers are shared sample data
-	"POST /ui/customers/{id}":              true, // ut-docs#8120: edits a customer
-	"POST /ui/customers/{id}/notes":        true, // ut-docs#7946: writes a customer's private notes; the demo's customers are shared sample data
-	"POST /api/import/photos":              true, // ut-docs#6527: reads local files / downloads URLs, writes item photos
-	"POST /api/vouchers/import":            true,
-	"POST /vouchers/{id}/adjust":           true, // ut-docs#4253: manager balance correction
+	"GET /import":                                         true,
+	"GET /ui/join-sync":                                   true,
+	"POST /api/catalog/export-save":                       true,
+	"POST /api/data/export":                               true,
+	"POST /api/data/import":                               true,
+	"POST /api/import":                                    true,
+	"POST /api/import/sample-data":                        true,
+	"POST /api/import/from-system":                        true, // ut-docs#4431: pulls a catalogue from another system
+	"POST /api/import/from-file":                          true, // ut-docs#4526: commits a file through an importer plugin
+	"POST /api/customers/quick-add":                       true, // ut-docs#8120: adds a customer at the sale screen
+	"POST /ui/customers/quick-add-setting":                true, // ut-docs#8120: the cashier-add switch
+	"POST /api/basket/customer":                           true, // ut-docs#8120: attaches a customer to the basket
+	"DELETE /api/basket/customer":                         true, // ut-docs#8120: detaches it
+	"POST /ui/customers":                                  true, // ut-docs#8120: adds a customer; the demo's customers are shared sample data
+	"POST /ui/customers/{id}":                             true, // ut-docs#8120: edits a customer
+	"POST /ui/customers/{id}/visit-notes":                 true, // slice 3: free text about a customer's visit
+	"POST /ui/customers/{id}/visit-notes/{noteID}/delete": true,
+	"POST /ui/customers/{id}/notes":                       true, // ut-docs#7946: writes a customer's private notes; the demo's customers are shared sample data
+	"POST /api/import/photos":                             true, // ut-docs#6527: reads local files / downloads URLs, writes item photos
+	"POST /api/vouchers/import":                           true,
+	"POST /vouchers/{id}/adjust":                          true, // ut-docs#4253: manager balance correction
 	// Backups: create, save-copy, download (a flagged demo database never
 	// leaves the demo), restore, and restart.
 	"GET /api/backup/download/{name}":   true,

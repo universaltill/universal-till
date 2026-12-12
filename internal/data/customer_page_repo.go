@@ -116,6 +116,17 @@ type CustomerDetail struct {
 	MarketingConsent   bool
 	MarketingConsentAt string
 	UpdatedAt          string
+	// Invoice / business info and delivery info (ut-docs#8120 slice 3).
+	Company, VATNumber, BillingAddress                   string
+	DeliveryAddress, DeliveryPhone, DeliveryInstructions string
+}
+
+// HasBusiness / HasDelivery say whether the detail page shows those cards.
+func (c CustomerDetail) HasBusiness() bool {
+	return c.Company != "" || c.VATNumber != "" || c.BillingAddress != ""
+}
+func (c CustomerDetail) HasDelivery() bool {
+	return c.DeliveryAddress != "" || c.DeliveryPhone != "" || c.DeliveryInstructions != ""
 }
 
 // GetCustomerDetail returns one customer; ErrCustomerNotFound for a missing
@@ -125,9 +136,12 @@ func (r *POSRepo) GetCustomerDetail(ctx context.Context, id string) (CustomerDet
 	err := r.db.QueryRowContext(ctx, `
 SELECT id, name, COALESCE(phone,''), COALESCE(email,''), COALESCE(address,''),
        COALESCE(postcode,''), COALESCE(notes,''), COALESCE(created_at,''),
-       marketing_consent, COALESCE(marketing_consent_at,''), COALESCE(updated_at,'')
+       marketing_consent, COALESCE(marketing_consent_at,''), COALESCE(updated_at,''),
+       COALESCE(company_name,''), COALESCE(vat_number,''), COALESCE(billing_address,''),
+       COALESCE(delivery_address,''), COALESCE(delivery_phone,''), COALESCE(delivery_instructions,'')
 FROM customers WHERE id = ? AND name <> ''`, id).
-		Scan(&c.ID, &c.Name, &c.Phone, &c.Email, &c.Address, &c.Postcode, &c.Notes, &c.CreatedAt, &c.MarketingConsent, &c.MarketingConsentAt, &c.UpdatedAt)
+		Scan(&c.ID, &c.Name, &c.Phone, &c.Email, &c.Address, &c.Postcode, &c.Notes, &c.CreatedAt, &c.MarketingConsent, &c.MarketingConsentAt, &c.UpdatedAt,
+			&c.Company, &c.VATNumber, &c.BillingAddress, &c.DeliveryAddress, &c.DeliveryPhone, &c.DeliveryInstructions)
 	if errors.Is(err, sql.ErrNoRows) {
 		return CustomerDetail{}, ErrCustomerNotFound
 	}

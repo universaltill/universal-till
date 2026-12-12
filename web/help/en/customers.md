@@ -4,30 +4,51 @@ title: Customers
 section: Everyday selling
 order: 26
 public: true
-summary: Find a customer by name or phone, see their past visits with the items bought and who did them, and keep private notes such as how they like their hair cut.
-keywords: [customer, customers, client, visit, history, notes, phone, barber, salon, last visit]
-routes: [/customers, /customers/{id}]
+summary: Add, edit and remove customers by hand, keep business and delivery details, see their past visits with the items bought, and keep private notes, including a note per visit.
+keywords: [customer, customers, client, visit, history, notes, phone, barber, salon, last visit, add customer, edit customer, remove customer, VAT number, company, invoice, delivery, address, visit note]
+routes: [/customers, /customers/{id}, /customers/new, /customers/{id}/edit]
 ---
 
 # Customers
 
 The **Customers** page lists the customers this till knows. Open it from the **Customers** tile on the Menu (on a barber or salon shop it sits with the everyday tiles; on other shop types it is under **More**). Tap a name to see that customer's page.
 
-Customers arrive on the till by import into your shop (or with sample data). There is no way to type a new customer in by hand on this page yet, so a shop with no customers sees an empty list that says so, with no search box until there is someone to find.
+Customers arrive by import (or sample data) or you add them by hand: tap **Add customer**. A shop with no customers sees an empty list with **Add customer** and **Import customers**, and no search box until there is someone to find.
 
 ## Finding a customer
 
 The list is in name order, 50 at a time; tap **Load more** for the next 50. Type in the search box to filter by name or by phone number; the search stays in the page address, so Back from a customer's page returns to the same results. The name search ignores capital letters but keeps accents, so "zoë" finds "Zoë" and "zoe" does not. A phone search works with or without spaces and the leading zero: "07700 900123" and "900123" both find the same number. The **Last visit** column shows the date of the customer's most recent completed sale.
 
+## Adding and editing a customer
+
+**Add customer** (or **Edit** on a customer's page) opens a form: name (required), phone, email, postcode and address, and a tick for **marketing consent**. The consent box starts unticked and is never ticked for you; tick it only when the customer agreed to hear about offers. If the email or phone matches a customer you already have, the till shows who and asks before saving a second one. If someone else saved the same customer first, nothing is overwritten: the form says so and you reopen it.
+
+To fill an address quickly, type the postcode and tap **Find address**: only the country and the postcode are sent to look it up, never the customer's name. All the addresses found are listed; pick one, or choose **Enter the address manually**.
+
+Two optional blocks sit below:
+
+- **Invoice and business details**: company name, VAT number and billing address, for a customer who is a business and wants it on an invoice. A VAT number is business information, not a secret, and is kept as plain customer data.
+- **Delivery**: a delivery address, a phone number to use for deliveries and free-text instructions such as a door code.
+
+The change history records which fields were changed, never what they contained. Adding and editing works on the main till (or a till that stands alone); on an additional till the form is read-only with a banner that says so.
+
+## Customers on the sale screen
+
+On the sale screen the person icon in the footer attaches a customer to the sale: type two letters of the name or four digits of the phone and tap the customer. The list shows only a name and the last three phone digits. **Remove from sale** detaches them. Managers can also add a new customer from there; a cashier can too when **Settings → Customers → Cashiers may add customers** is on (it is on by default for a barber or salon shop).
+
 ## A customer's page
 
-The page shows the contact details the till holds (phone, email, address, postcode, and since when), their **Notes**, and their **Visits**.
+The page shows the contact details the till holds (phone, email, address, postcode, the marketing consent line and since when), the business and delivery blocks when filled in, their **Notes**, and their **Visits**.
 
 ### Visits
 
 A visit is a sale with this customer on it, newest first, with the date and time, the receipt number, the total and every line with its quantity. When a line records who did it (see [Staff](/help/staff)), the name follows the item. Sales that were cleared from the till by a history reset still show here; they are shown without a link to the journal.
 
 Two tags mark a visit that is not a plain sale: **Voided** for a sale that was cancelled after it was completed, and **Return** for a refund made from the sale history: it shows under the customer who bought the original sale, with the refunded amount. Sales still open or on hold are not shown. The page shows the most recent 100 visits and says so when there are older ones.
+
+### Notes on a visit
+
+Under each visit, **Add a note to this visit** keeps a short private note about that sale ("asked for the long cut"). The box at the top of **Visits** adds a note about a visit that has no sale, such as a phone call or a delivery. Each note shows when it was written and by whom, and **Delete note** removes a wrong one. A note holds up to 1,000 characters and a customer up to 500 notes. Like the other notes, they are never printed or shown to the customer.
 
 ### Notes
 
@@ -39,6 +60,8 @@ Notes are part of the customer record, which the main till shares with its addit
 
 The page shows contact details and notes, so it needs the **Data management** permission (Users, then Permissions). Managers and admins have it by default. A cashier does not, and sees neither the tile nor the page.
 
-## Erasing a customer
+## Removing a customer
 
-Erasing a customer's personal data is done in **Settings → Data management**, and the page links there. After an erasure the customer disappears from this list, and their past sales stay on the till without a name.
+**Remove customer** on a customer's page (or in the list) asks you to confirm and then for a manager PIN. It erases the customer's details, business and delivery information, notes and visit notes for good; their past sales stay in your reports without a name. It cannot be undone. The same erasure is also available in **Settings → Data management**.
+
+For a shop on a paid plan these details are also kept in your cloud copy and are removed from it by the same erasure.

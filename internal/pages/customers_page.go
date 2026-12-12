@@ -3,6 +3,7 @@ package pages
 import (
 	"context"
 	"errors"
+	"github.com/universaltill/universal-till/internal/auth"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -42,6 +43,12 @@ type customerRowView struct {
 type customerVisitView struct {
 	data.CustomerVisit
 	JournalHref string // only for a sale still on the live tables
+	Notes       []data.CustomerVisitNote
+}
+
+// customerVisitNoteView is a note as the template needs it.
+type customerVisitNoteView struct {
+	data.CustomerVisitNote
 }
 
 func customersNoStore(w http.ResponseWriter) {
@@ -184,24 +191,42 @@ func registerCustomers(mux *http.ServeMux, d *common.Deps) {
 			httpx.RenderError(w, r, http.StatusInternalServerError, "common.error.server", err)
 			return
 		}
+		allNotes, err := repo.ListCustomerVisitNotes(r.Context(), id)
+		if err != nil {
+			httpx.RenderError(w, r, http.StatusInternalServerError, "common.error.server", err)
+			return
+		}
+		notesBySale := map[string][]data.CustomerVisitNote{}
+		var looseNotes []data.CustomerVisitNote // visits with no sale
+		for _, n := range allNotes {
+			if n.SaleID == "" {
+				looseNotes = append(looseNotes, n)
+			} else {
+				notesBySale[n.SaleID] = append(notesBySale[n.SaleID], n)
+			}
+		}
 		views := make([]customerVisitView, 0, len(visits))
 		for _, v := range visits {
 			vv := customerVisitView{CustomerVisit: v}
+			vv.Notes = notesBySale[v.SaleID]
 			if !v.Archived {
 				vv.JournalHref = journalHref(v.ReceiptNo)
 			}
 			views = append(views, vv)
 		}
 		httpx.Render("ui/pages/customer_detail.html", map[string]any{
-			"title":       httpx.T(httpx.RequestLocale(r), "nav.customers"),
-			"theme":       d.ResolvedTheme(r),
-			"menuItems":   d.MenuSnapshot(),
-			"SyncPrimary": d.SyncPrimaryURL(r.Context()),
-			"customer":    c,
-			"canWrite":    d.SyncPrimaryURL(r.Context()) == "",
-			"visits":      views,
-			"moreVisits":  more,
-			"notes":       notesData(r, id, c.Notes, "", false),
+			"title":        httpx.T(httpx.RequestLocale(r), "nav.customers"),
+			"theme":        d.ResolvedTheme(r),
+			"menuItems":    d.MenuSnapshot(),
+			"SyncPrimary":  d.SyncPrimaryURL(r.Context()),
+			"customer":     c,
+			"canWrite":     d.SyncPrimaryURL(r.Context()) == "",
+			"visits":       views,
+			"moreVisits":   more,
+			"looseNotes":   looseNotes,
+			"maxVisitNote": data.MaxVisitNoteRunes,
+			"vnErr":        vnErrKey(r.URL.Query().Get("vn")),
+			"notes":        notesData(r, id, c.Notes, "", false),
 		})(w, r)
 	})
 
@@ -289,9 +314,13 @@ func registerCustomers(mux *http.ServeMux, d *common.Deps) {
 			Name: r.PostFormValue("name"), Phone: r.PostFormValue("phone"), Email: r.PostFormValue("email"),
 			Address: r.PostFormValue("address"), Postcode: r.PostFormValue("postcode"),
 			MarketingConsent: r.PostFormValue("marketing_consent") == "1",
+			Company:          r.PostFormValue("company"), VATNumber: r.PostFormValue("vat_number"), BillingAddress: r.PostFormValue("billing_address"),
+			DeliveryAddress: r.PostFormValue("delivery_address"), DeliveryPhone: r.PostFormValue("delivery_phone"), DeliveryInstructions: r.PostFormValue("delivery_instructions"),
 		}
 		typed := data.CustomerDetail{ID: id, Name: in.Name, Phone: in.Phone, Email: in.Email, Address: in.Address, Postcode: in.Postcode,
-			MarketingConsent: in.MarketingConsent, UpdatedAt: r.PostFormValue("updated_at")}
+			MarketingConsent: in.MarketingConsent, UpdatedAt: r.PostFormValue("updated_at"),
+			Company: in.Company, VATNumber: in.VATNumber, BillingAddress: in.BillingAddress,
+			DeliveryAddress: in.DeliveryAddress, DeliveryPhone: in.DeliveryPhone, DeliveryInstructions: in.DeliveryInstructions}
 		if isReplica(r) {
 			key := "customers.error.replica_add_use_primary"
 			if id != "" {
@@ -342,6 +371,77 @@ func registerCustomers(mux *http.ServeMux, d *common.Deps) {
 	}
 	mux.HandleFunc("POST /ui/customers", func(w http.ResponseWriter, r *http.Request) { save(w, r, "") })
 	mux.HandleFunc("POST /ui/customers/{id}", func(w http.ResponseWriter, r *http.Request) { save(w, r, r.PathValue("id")) })
+
+	// ---- a note per visit (slice 3) ----
+	backToCustomer := func(w http.ResponseWriter, r *http.Request, id, vn string) {
+		u := "/customers/" + url.PathEscape(id)
+		if vn != "" {
+			u += "?vn=" + vn
+		}
+		http.Redirect(w, r, u+"#customer-visits", http.StatusSeeOther)
+	}
+	visitNoteGate := func(w http.ResponseWriter, r *http.Request) bool {
+		if !sameOriginRequest(r) {
+			http.Error(w, "cross-site request refused", http.StatusForbidden)
+			return false
+		}
+		if !requirePage(d, w, r, customersAction) {
+			return false
+		}
+		customersNoStore(w)
+		return true
+	}
+	mux.HandleFunc("POST /ui/customers/{id}/visit-notes", func(w http.ResponseWriter, r *http.Request) {
+		if !visitNoteGate(w, r) {
+			return
+		}
+		id := r.PathValue("id")
+		if isReplica(r) {
+			backToCustomer(w, r, id, "replica")
+			return
+		}
+		if err := r.ParseForm(); err != nil {
+			httpx.RenderError(w, r, http.StatusBadRequest, "common.error.server", nil)
+			return
+		}
+		author := ""
+		if u, ok := auth.FromContext(r.Context()); ok {
+			author = u.DisplayName
+		}
+		_, err := repo.AddCustomerVisitNote(r.Context(), id, strings.TrimSpace(r.PostFormValue("sale_id")), r.PostFormValue("note"), author, getSessionUserID(r))
+		switch {
+		case errors.Is(err, data.ErrCustomerNotFound):
+			httpx.RenderError(w, r, http.StatusNotFound, "customers.error.not_found", nil)
+		case errors.Is(err, data.ErrVisitNoteInvalid), errors.Is(err, data.ErrVisitNoteSale):
+			backToCustomer(w, r, id, "invalid")
+		case errors.Is(err, data.ErrVisitNoteTooLong):
+			backToCustomer(w, r, id, "long")
+		case errors.Is(err, data.ErrVisitNoteTooMany):
+			backToCustomer(w, r, id, "many")
+		case err != nil:
+			httpx.RenderError(w, r, http.StatusInternalServerError, "common.error.server", err)
+		default:
+			backToCustomer(w, r, id, "")
+		}
+	})
+	mux.HandleFunc("POST /ui/customers/{id}/visit-notes/{noteID}/delete", func(w http.ResponseWriter, r *http.Request) {
+		if !visitNoteGate(w, r) {
+			return
+		}
+		id := r.PathValue("id")
+		if isReplica(r) {
+			backToCustomer(w, r, id, "replica")
+			return
+		}
+		switch err := repo.DeleteCustomerVisitNote(r.Context(), id, r.PathValue("noteID"), getSessionUserID(r)); {
+		case errors.Is(err, data.ErrVisitNoteNotFound):
+			httpx.RenderError(w, r, http.StatusNotFound, "customers.error.not_found", nil)
+		case err != nil:
+			httpx.RenderError(w, r, http.StatusInternalServerError, "common.error.server", err)
+		default:
+			backToCustomer(w, r, id, "")
+		}
+	})
 
 	mux.HandleFunc("POST /ui/customers/{id}/notes", func(w http.ResponseWriter, r *http.Request) {
 		if !sameOriginRequest(r) {
@@ -406,6 +506,21 @@ func registerCustomers(mux *http.ServeMux, d *common.Deps) {
 		}
 		block(http.StatusOK, c.Notes, "", true)
 	})
+}
+
+// vnErrKey maps the ?vn= flag of the redirect to a message key.
+func vnErrKey(k string) string {
+	switch k {
+	case "invalid":
+		return "customers.visitnote.error.invalid"
+	case "long":
+		return "customers.visitnote.error.long"
+	case "many":
+		return "customers.visitnote.error.many"
+	case "replica":
+		return "customers.error.replica_use_primary"
+	}
+	return ""
 }
 
 // quickAddErrKey lets only the two known message keys through from the query.
