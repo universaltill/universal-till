@@ -169,18 +169,22 @@ func shopTypeUndoCardView(locale string, u shoptemplate.Undo) *shopTypeBannerVie
 // shopTypeLiveUndo is the stored undo record while it is unexpired and still
 // matches the current type; an expired one is pruned (single row, no timer).
 func shopTypeLiveUndo(d *common.Deps, r *http.Request) (shoptemplate.Undo, bool) {
-	raw, _, err := d.Settings.Get(r.Context(), shoptemplate.UndoKey)
+	return shopTypeLiveUndoCtx(r.Context(), d)
+}
+
+func shopTypeLiveUndoCtx(ctx context.Context, d *common.Deps) (shoptemplate.Undo, bool) {
+	raw, _, err := d.Settings.Get(ctx, shoptemplate.UndoKey)
 	if err != nil || raw == "" {
 		return shoptemplate.Undo{}, false
 	}
 	u, ok := shoptemplate.ParseUndo(raw, time.Now())
 	if !ok {
-		if err := d.Settings.Set(r.Context(), shoptemplate.UndoKey, ""); err != nil { // settings-write:allow prune an expired undo record (main/single till only, checked by callers)
+		if err := d.Settings.Set(ctx, shoptemplate.UndoKey, ""); err != nil { // settings-write:allow prune an expired undo record (main/single till only, checked by callers)
 			logging.L().Warnf("shop type undo: prune expired record: %v", err)
 		}
 		return shoptemplate.Undo{}, false
 	}
-	if cur, _, _ := d.Settings.Get(r.Context(), common.KeyShopType); cur != u.ToType {
+	if cur, _, _ := d.Settings.Get(ctx, common.KeyShopType); cur != u.ToType {
 		return shoptemplate.Undo{}, false // the type moved on by another route: nothing to undo here
 	}
 	return u, true
@@ -792,11 +796,13 @@ func registerShopTypeChange(mux *http.ServeMux, d *common.Deps, posRepo *data.PO
 				left++ // edited since: the owner's value stays
 			}
 		}
-		if err := d.Settings.SetMany(data.WithChange(r.Context(), data.ChangeContext{Source: data.ChangeSourceUndo, GroupID: data.NewChangeGroupID()}), writes); err != nil { // settings-write:allow undo of a shop type change (main/single till, PIN-elevated, audited)
+		undoGroup := data.NewChangeGroupID()
+		if err := d.Settings.SetMany(data.WithChange(r.Context(), data.ChangeContext{Source: data.ChangeSourceUndo, GroupID: undoGroup}), writes); err != nil { // settings-write:allow undo of a shop type change (main/single till, PIN-elevated, audited)
 			logging.L().Errorf("shop type undo: write: %v", err)
 			shopTypeFragmentError(w, http.StatusInternalServerError, httpx.T(locale, "settings.template.undo.error"))
 			return
 		}
+		linkTypeChangeUndone(r.Context(), d, undoGroup)
 		d.ReloadTemplate(r.Context())
 		d.ReloadMenuAmendments(r.Context())
 		republishSeededState(r.Context(), d) // restored stock/strip values reach live state (ut-docs#7908)
@@ -855,4 +861,26 @@ func registerShopTypeChange(mux *http.ServeMux, d *common.Deps, posRepo *data.PO
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		httpx.RenderPartial("ui/partials/shop_type_undo_slot.html", slot)(w, r)
 	})
+}
+
+// linkTypeChangeUndone marks the newest shop type apply / reset rows of the
+// keys the undo just wrote as undone (their Recent changes lines show "Undone").
+func linkTypeChangeUndone(ctx context.Context, d *common.Deps, undoGroup string) {
+	undoRows, err := d.Settings.ChangeLogGroup(ctx, undoGroup)
+	if err != nil || len(undoRows) == 0 {
+		return
+	}
+	recent, err := d.Settings.ChangeLogSince(ctx, time.Now().Add(-recentChangesDays*24*time.Hour), recentChangesLimit)
+	if err != nil {
+		return
+	}
+	for _, u := range undoRows {
+		for _, row := range recent { // newest first
+			if row.GroupID != undoGroup && row.UndoneBy == "" && row.Kind == u.Kind && row.Key == u.Key &&
+				(row.Source == data.ChangeSourceShopTypeApply || row.Source == data.ChangeSourceReset) {
+				_ = d.Settings.MarkChangeUndone(ctx, row.EntryID, u.EntryID)
+				break
+			}
+		}
+	}
 }

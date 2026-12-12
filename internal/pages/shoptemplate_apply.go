@@ -154,13 +154,7 @@ func migrateShopOverrides(ctx context.Context, st *settings.Store) {
 // runs the retention job at boot and then daily (ADR-0254 decision 14). The
 // job is bounded by construction (90 days / 5,000 rows); a failure is logged.
 func setupSettingHistory(ctx context.Context, st *settings.Store) {
-	data.SetChangeActorResolver(func(c context.Context) (string, string, bool) {
-		u, ok := auth.FromContext(c)
-		if !ok || u.ID == "" {
-			return "", "", false
-		}
-		return u.Role, u.ID, true
-	})
+	installSettingHistoryActor()
 	if st == nil {
 		return
 	}
@@ -184,4 +178,16 @@ func setupSettingHistory(ctx context.Context, st *settings.Store) {
 			}
 		}
 	}()
+}
+
+// installSettingHistoryActor tells the recorder who the signed-in user of a
+// request context is (the role label and the opaque id, never a name or PIN).
+func installSettingHistoryActor() {
+	data.SetChangeActorResolver(func(c context.Context) (string, string, bool) {
+		u, ok := auth.FromContext(c)
+		if !ok || u.ID == "" {
+			return "", "", false
+		}
+		return u.Role, u.ID, true
+	})
 }

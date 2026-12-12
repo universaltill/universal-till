@@ -116,3 +116,7 @@ func (s *Store) ChangeLogSince(ctx context.Context, since time.Time, limit int) 
 func (s *Store) MarkChangeUndone(ctx context.Context, entryID, undoEntryID string) error {
 	return s.repo.MarkChangeUndone(ctx, entryID, undoEntryID)
 }
+
+func (s *Store) ChangeLogGroup(ctx context.Context, groupID string) ([]data.ChangeLogRow, error) {
+	return s.repo.ChangeLogGroup(ctx, groupID)
+}

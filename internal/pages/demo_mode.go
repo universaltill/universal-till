@@ -157,8 +157,9 @@ func writeDemoRefusal(w http.ResponseWriter, r *http.Request, status int) {
 // (ADR-0113 §1.5). Exact mux patterns, grouped by why.
 var demoDeniedRoutes = map[string]bool{
 	// A visitor must not change the shared demo menu.
-	"POST /api/settings/menu/tile-hide": true,
-	"POST /api/settings/menu/tile-show": true,
+	"POST /api/settings/menu/tile-hide":      true,
+	"POST /api/settings/recent-changes/undo": true, // ADR-0254: writes settings, so never in the shared demo
+	"POST /api/settings/menu/tile-show":      true,
 	// Starting the cloud records terms acceptance and emails a link: a demo till
 	// never connects (the Menu's cloud tile is hidden there too).
 	"GET /cloud":                  true,
@@ -945,6 +946,7 @@ var demoAllowedRoutes = map[string]bool{
 	"GET /receipt-designer":         true,
 	"GET /registers":                true,
 	"GET /settings/menu":            true,
+	"GET /settings/recent-changes":  true, // ADR-0254: reads the local setting history only
 	"GET /tables":                   true,
 	"GET /translations":             true,
 	"GET /ui/tables/state":          true,

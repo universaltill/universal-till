@@ -356,3 +356,18 @@ SET undone_by = ?, rev = rev + 1, updated_at = ?,
 WHERE entry_id = ? AND undone_by = ''`, undoEntryID, time.Now().UTC().Format(time.RFC3339), entryID)
 	return err
 }
+
+// ChangeLogGroup lists the rows of one group, oldest first.
+func (r *SettingsRepo) ChangeLogGroup(ctx context.Context, groupID string) ([]ChangeLogRow, error) {
+	rows, err := r.ChangeLogSince(ctx, time.Unix(0, 0), 10000)
+	if err != nil {
+		return nil, err
+	}
+	var out []ChangeLogRow
+	for i := len(rows) - 1; i >= 0; i-- {
+		if rows[i].GroupID == groupID {
+			out = append(out, rows[i])
+		}
+	}
+	return out, nil
+}
