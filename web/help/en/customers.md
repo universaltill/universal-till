@@ -23,7 +23,7 @@ The list is in name order, 50 at a time; tap **Load more** for the next 50. Type
 
 **Add customer** (or **Edit** on a customer's page) opens a form: name (required), phone, email, postcode and address, and a tick for **marketing consent**. The consent box starts unticked and is never ticked for you; tick it only when the customer agreed to hear about offers. If the email or phone matches a customer you already have, the till shows who and asks before saving a second one. If someone else saved the same customer first, nothing is overwritten: the form says so and you reopen it.
 
-To fill an address quickly, type the postcode and tap **Find address**: only the country and the postcode are sent to look it up, never the customer's name. All the addresses found are listed; pick one, or choose **Enter the address manually**.
+To fill an address quickly, type the postcode and tap **Find address**: only the country and the postcode are sent to look it up, never the customer's name. All the addresses found are listed in a small scrolling box with a count; type in **Filter these addresses** to narrow the list by any part of a line (a house number or street), then pick one, or choose **Enter the address manually**.
 
 Two optional blocks sit below:
 

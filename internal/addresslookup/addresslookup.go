@@ -88,6 +88,10 @@ type Result struct {
 	// attribution under the list, unaltered); empty for OpenStreetMap rows.
 	Attribution string `json:"attribution,omitempty"`
 	Source      string `json:"source,omitempty"`
+	// Fallback is true when only the free OpenStreetMap lookup answered (the
+	// cloud had no address service for this country or was not reachable): the
+	// list can then be shorter than the licensed one, and the page says so.
+	Fallback bool `json:"fallback,omitempty"`
 }
 
 // Provider is the seam for any address source (free or licensed).

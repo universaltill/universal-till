@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -284,5 +285,27 @@ func TestShopDetails_UnknownOrStalePlanShowsTick(t *testing.T) {
 		if !strings.Contains(body, `data-testid="shop-details-share"`) || strings.Contains(body, `data-paid="1"`) {
 			t.Errorf("%s: want the tick and no paid marker", name)
 		}
+	}
+}
+
+func TestAddressLookup_FullListIsNotCappedAndOsmOnlyAnswerIsFlagged(t *testing.T) {
+	mux, dp := customersRig(t)
+	setSetting(t, dp, "store.country", "GB")
+	var rows []addresslookup.Address
+	for i := 1; i <= 120; i++ {
+		rows = append(rows, addresslookup.Address{Street: "Long Road", Number: strconv.Itoa(i), City: "Leeds", Postcode: "LS1 1AA"})
+	}
+	withFinder(t, &fakeFinder{res: addresslookup.Result{Postcode: "LS1 1AA", Exact: true, Addresses: rows}})
+	rec := custDo(mux, http.MethodPost, "/ui/customers/address-lookup", url.Values{"postcode": {"LS1 1AA"}}, map[string]string{"Origin": "http://example.com"})
+	if rec.Code != http.StatusOK || strings.Count(rec.Body.String(), `"street":"Long Road"`) != 120 {
+		t.Fatalf("lookup = %d with %d rows, want all 120 passed on", rec.Code, strings.Count(rec.Body.String(), `"street":"Long Road"`))
+	}
+	if !strings.Contains(rec.Body.String(), `"fallback":true`) {
+		t.Error("an answer with no cloud source must be flagged fallback")
+	}
+	withFinder(t, &fakeFinder{res: addresslookup.Result{Postcode: "LS1 1AA", Exact: true, Source: "vendor", Addresses: rows[:2]}})
+	rec = custDo(mux, http.MethodPost, "/ui/customers/address-lookup", url.Values{"postcode": {"LS1 1AA"}}, map[string]string{"Origin": "http://example.com"})
+	if strings.Contains(rec.Body.String(), `"fallback"`) {
+		t.Error("a cloud-sourced answer is not a fallback")
 	}
 }

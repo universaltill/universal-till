@@ -9553,6 +9553,7 @@ a[data-delivery-waiting]::after { content: ""; position: absolute; inset-block-s
 .sd-conflict .btn { min-block-size: 2.75rem; }
 .sd-listbox { max-block-size: 13.5rem; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; border: 1px solid var(--border); border-radius: var(--radius); }
 .sd-listbox[hidden] { display: none; }
+.sd-option[hidden] { display: none; }
 .sd-option { display: block; inline-size: 100%; min-block-size: 2.75rem; padding-block: .4rem; padding-inline: .8rem; text-align: start; background: var(--surface); color: inherit; border: 0; border-block-end: 1px solid var(--border); cursor: pointer; font: inherit; }
 .sd-option:last-child { border-block-end: 0; }
 .sd-option:hover, .sd-option:focus-visible { background: var(--surface-2); outline: 2px solid var(--focus, currentColor); outline-offset: -2px; }

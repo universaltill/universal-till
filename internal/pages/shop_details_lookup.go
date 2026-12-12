@@ -65,6 +65,9 @@ func serveAddressLookup(w http.ResponseWriter, r *http.Request, d *common.Deps) 
 	c, err := addressFinderFor(d, r).Lookup(r.Context(), country, r.PostForm.Get("postcode"))
 	switch {
 	case err == nil:
+		if c.Source == "" {
+			c.Fallback = true // only OpenStreetMap answered (no cloud source named)
+		}
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, http.StatusOK, map[string]any{"data": c, "error": nil})
 	case errors.Is(err, addresslookup.ErrInvalid):

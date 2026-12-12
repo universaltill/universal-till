@@ -13,7 +13,14 @@
   var note = root.querySelector('[data-cust-note]');
   var defaultNote = note.textContent;
   var t = function (k) { return root.getAttribute('data-t-' + k) || defaultNote; };
-  function close() { box.hidden = true; list.textContent = ''; }
+  list.addEventListener('keydown', function (e) {
+    var rows = UTAddressList.visibleRows(list), i = rows.indexOf(document.activeElement);
+    if (i < 0) return;
+    var n = e.key === 'ArrowDown' ? Math.min(rows.length - 1, i + 1) : e.key === 'ArrowUp' ? Math.max(0, i - 1) : -1;
+    if (n < 0) return;
+    e.preventDefault(); rows[i].tabIndex = -1; rows[n].tabIndex = 0; rows[n].focus();
+  });
+  function close() { box.hidden = true; list.textContent = ''; var b = box.querySelector('[data-al-bar]'); if (b) b.remove(); var n = box.querySelector('[data-al-none]'); if (n) n.remove(); }
   function say(k) { note.textContent = t(k); }
   function line(a) { return [((a.number ? a.number + ' ' : '') + (a.street || '')).trim(), a.city].filter(Boolean).join(', '); }
   find.addEventListener('click', function () {
@@ -35,7 +42,7 @@
         d.addresses.forEach(function (a) {
           var b = document.createElement('button');
           b.type = 'button'; b.className = 'btn secondary'; b.setAttribute('role', 'option');
-          b.style.minBlockSize = '44px'; b.style.textAlign = 'start';
+          b.style.minBlockSize = '44px'; b.style.textAlign = 'start'; b.style.justifyContent = 'flex-start'; b.setAttribute('tabindex', list.children.length ? '-1' : '0');
           b.textContent = a.postcode ? line(a) + ' ' + a.postcode : line(a);
           b.addEventListener('click', function () {
             addr.value = line(a);
@@ -46,7 +53,8 @@
         });
         attr.textContent = d.attribution || ''; attr.hidden = !d.attribution;
         box.hidden = false; say(d.exact ? 'pick' : 'nearby');
-        var first = list.querySelector('[role=option]'); if (first) first.focus();
+        var filter = window.UTAddressList && UTAddressList.decorate(box, list, { fallback: !!d.fallback, t: { filter: t('list-filter'), count: t('list-count'), count_one: t('list-count-one'), none: t('list-none'), fallback: t('list-fallback') } });
+        var first = list.querySelector('[role=option]'); if (filter && list.querySelectorAll('[role=option]').length > 8) filter.focus(); else if (first) first.focus();
       }).catch(function () { say('unavailable'); })
       .then(function () { find.disabled = false; });
   });

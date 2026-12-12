@@ -127,5 +127,7 @@ func (c Chain) Lookup(ctx context.Context, country, postcode string) (Result, er
 	if !errors.Is(err, ErrFallback) {
 		return res, err
 	}
-	return c.OSM.Lookup(ctx, country, postcode)
+	res, err = c.OSM.Lookup(ctx, country, postcode)
+	res.Fallback = err == nil
+	return res, err
 }

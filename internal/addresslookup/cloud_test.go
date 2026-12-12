@@ -91,6 +91,9 @@ func TestChain_FallsBackOnlyWhenTheCloudHasNoAnswer(t *testing.T) {
 	if err != nil || osm.calls != 1 || res.Addresses[0].Street != "OSM Street" {
 		t.Fatalf("no_provider: res=%+v err=%v osm calls=%d, want the OSM answer", res, err, osm.calls)
 	}
+	if !res.Fallback {
+		t.Error("an OSM-only answer must be flagged Fallback so the page can say the full list needs the address service")
+	}
 	osm.calls = 0
 	ch.Cloud = cloudServer(t, 404, `{"data":null,"error":{"code":"postcode_not_found"}}`, nil)
 	if _, err = ch.Lookup(context.Background(), "FR", "00000"); !errors.Is(err, ErrNotFound) || osm.calls != 0 {

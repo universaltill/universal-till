@@ -118,6 +118,8 @@
     el.dispatchEvent(new Event('input', { bubbles: true }));
   }
   function closeList(focusStreet) {
+    var bar = box.querySelector('[data-al-bar]'); if (bar) bar.remove();
+    var none = box.querySelector('[data-al-none]'); if (none) none.remove();
     box.hidden = true;
     list.hidden = true;
     list.textContent = '';
@@ -156,11 +158,16 @@
     // The source's own credit line, shown unaltered under the list.
     var attr = form.querySelector('[data-sd-attribution]');
     if (attr) { attr.textContent = res.attribution || ''; attr.hidden = !res.attribution; }
+    // Search box + count (+ the free-map note) above the scrolling list.
+    if (window.UTAddressList) {
+      var ga = function (k) { return form.getAttribute('data-list-' + k) || ''; };
+      UTAddressList.decorate(box, list, { fallback: !!res.fallback, t: { filter: ga('filter'), count: ga('count'), count_one: ga('count-one'), none: ga('none'), fallback: ga('fallback') } });
+    }
   }
   if (list) {
     // Arrow keys move through the rows (one tab stop for the list); Home/End jump.
     list.addEventListener('keydown', function (e) {
-      var rows = Array.prototype.slice.call(list.querySelectorAll('[role=option]'));
+      var rows = window.UTAddressList ? UTAddressList.visibleRows(list) : Array.prototype.slice.call(list.querySelectorAll('[role=option]'));
       var i = rows.indexOf(document.activeElement);
       if (i < 0) return;
       var n = -1;
@@ -204,7 +211,8 @@
         }
         showList(d);
         var first = list.querySelector('[role=option]');
-        if (first) first.focus();
+        var flt = box.querySelector('[data-al-filter]');
+        if (flt && list.querySelectorAll('[role=option]').length > 8) flt.focus(); else if (first) first.focus();
       }).catch(function () { say('unavailable'); box.hidden = false; }).then(function () {
         find.disabled = false;
         find.removeAttribute('aria-busy');
