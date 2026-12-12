@@ -262,6 +262,10 @@ func Report(get func(string) string) (block map[string]any, withdraw bool) {
 		if len(values) == 0 {
 			return nil, false
 		}
+		// The shop type rides along only when set (an older report is unchanged).
+		if st := strings.TrimSpace(get(KeyShopType)); st != "" && validShopTypeKey(st) {
+			values["shop_type"] = st
+		}
 		return map[string]any{"sharing": SharingOn, "notice_version": nv, "values": values}, false
 	case SharingOff:
 		if strings.TrimSpace(get(KeyWithdrawPending)) == "true" {
@@ -319,4 +323,19 @@ func Missing(country, city string, d Details) []string {
 		}
 	}
 	return out
+}
+
+// validShopTypeKey is the wire rule for values.shop_type: [a-z0-9][a-z0-9_-]{0,39}.
+func validShopTypeKey(s string) bool {
+	if s == "" || len(s) > 40 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		ok := (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || (i > 0 && (c == '_' || c == '-'))
+		if !ok {
+			return false
+		}
+	}
+	return true
 }

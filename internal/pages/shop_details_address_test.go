@@ -286,4 +286,3 @@ func TestShopDetails_UnknownOrStalePlanShowsTick(t *testing.T) {
 		}
 	}
 }
-

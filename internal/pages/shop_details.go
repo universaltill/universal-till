@@ -6,6 +6,8 @@ package pages
 // read and write here goes through SettingsRepo / POSRepo.
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
@@ -14,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/cloudsync"
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/countries"
 	"github.com/universaltill/universal-till/internal/data"
@@ -228,7 +231,7 @@ func shopDetailsCardView(r *http.Request, d *common.Deps, all map[string]string)
 	case sharing == shopdetails.SharingOff && get(shopdetails.KeyWithdrawPending) == "true":
 		v["status"] = "settings.shop_details.status_withdrawing"
 	case sharing == shopdetails.SharingOn && !det.Empty():
-		status, at := shopDetailsCloudStatus(get)
+		status, at := shopDetailsCloudStatus(shopdetails.PaidDefaultSharing(get, shopOnPaidPlan(r, d)))
 		v["status"] = status
 		if at != "" {
 			v["statusAt"] = at
@@ -571,8 +574,56 @@ func pickSpecs(names ...string) []detailFieldSpec {
 // unconfirmed, lapsed or unknown plan is the local plan, so nothing is ever
 // locked by missing information.
 func shopOnPaidPlan(r *http.Request, d *common.Deps) bool {
+	return shopPaidNow(r.Context(), d)
+}
+
+// shopPaidNow is shopOnPaidPlan without a request (the check-in builder).
+func shopPaidNow(ctx context.Context, d *common.Deps) bool {
 	if d == nil || d.Settings == nil {
 		return false
 	}
-	return entitlement.PlanAtLeast(entitlement.EffectivePlan(r.Context(), d.Settings, time.Now()), entitlement.PlanLocalPlus)
+	return entitlement.PlanAtLeast(entitlement.EffectivePlan(ctx, d.Settings, time.Now()), entitlement.PlanLocalPlus)
+}
+
+// cloudSaveShopDetails is the save_shop_details hook (ut-docs#7725): a my.
+// edit of the shop details. Main or standalone till only; the details must be
+// shared (sharing on, or a paid shop that has not objected); the request must
+// not be older than the cloud copy the till last stored. Each requested field
+// is applied only if the till has not changed it since it last saw the cloud
+// copy (shopdetails.ApplyRequest); the rest is kept. The answer names fields,
+// never values.
+func cloudSaveShopDetails(ctx context.Context, d *common.Deps, baseRev int64, values map[string]string) (string, error) {
+	fail := func(key, msg string) (string, error) {
+		return "", &cloudsync.ReasonError{Key: key, Message: msg}
+	}
+	if d.SyncPrimaryURL(ctx) != "" {
+		return fail("main_till_only", "shop details are changed on the main till")
+	}
+	get := func(k string) string { v, _, _ := d.Settings.Get(ctx, k); return v }
+	if shopdetails.PaidDefaultSharing(get, shopPaidNow(ctx, d))(shopdetails.KeySharing) != shopdetails.SharingOn {
+		return fail("details_not_shared", "the shop details are not shared with the cloud")
+	}
+	kv, applied, kept, _, err := shopdetails.ApplyRequest(get, shopdetails.ParseCloudCopy(get(shopdetails.KeyCloudProfile)), baseRev, values)
+	switch {
+	case errors.Is(err, shopdetails.ErrStale):
+		return fail(cloudsync.ReasonSettingStale, "the request was made from an older version")
+	case err != nil:
+		return fail("invalid_details", "a value is not valid")
+	}
+	if len(kv) > 0 {
+		kv[shopdetails.KeyChangedAt] = time.Now().UTC().Format(time.RFC3339)
+		if err := d.Settings.SetMany(ctx, kv); err != nil {
+			return "", err
+		}
+		auditCloudDirective(ctx, d, "settings", "shop_details", "shop_details_changed_via_cloud", map[string]any{"fields": applied})
+	}
+	res, _ := json.Marshal(map[string]any{"applied": nonNil(applied), "kept": nonNil(kept)})
+	return string(res), nil
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
 }

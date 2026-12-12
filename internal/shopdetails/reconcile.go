@@ -27,6 +27,8 @@ const KeyCloudProfile = "shop.details.cloud_profile"
 type CloudCopy struct {
 	Values    map[string]string `json:"values"`
 	UpdatedAt time.Time         `json:"updated_at"`
+	// Rev is the cloud's version of the details (0 when it never sent one).
+	Rev int64 `json:"rev,omitempty"`
 }
 
 // ParseCloudCopy reads KeyCloudProfile ("" or malformed gives an empty copy).
