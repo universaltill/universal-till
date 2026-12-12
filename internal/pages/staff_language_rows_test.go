@@ -1,0 +1,94 @@
+package pages
+
+import (
+	"net/http"
+	"net/url"
+	"testing"
+	"time"
+
+	"github.com/universaltill/universal-till/internal/langstats"
+	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/plugins/marketplace"
+)
+
+var weblateSample = []langstats.Lang{
+	{Code: "ar", Name: "Arabic", Percent: 58.9}, {Code: "de", Name: "German", Percent: 100}, {Code: "el", Name: "Greek", Percent: 12},
+	{Code: "en", Name: "English", Percent: 100}, {Code: "en_GB", Name: "English (United Kingdom)", Percent: 97.5}, {Code: "en_US", Name: "English (United States)", Percent: 96},
+	{Code: "fr", Name: "French", Percent: 97}, {Code: "zh_Hans", Name: "Chinese (Simplified Han script)", Percent: 40},
+}
+
+func staffRowFor(rows []staffLangRow, loc string) (staffLangRow, bool) {
+	for _, r := range rows {
+		if r.Locale == loc {
+			return r, true
+		}
+	}
+	return staffLangRow{}, false
+}
+
+func TestStaffLanguageRows_EveryProjectLanguageWithPercentAndWhatYouCanDoWithIt(t *testing.T) {
+	rows := buildStaffLanguageRows(weblateSample, []string{"ar", "de", "en"}, map[string]bool{"fr": true}, "de,en,fr", "de")
+	if len(rows) != 6 {
+		t.Fatalf("rows = %d (%+v), want 6: ar de el en fr zh and no separate en_GB / en_US", len(rows), rows)
+	}
+	de, _ := staffRowFor(rows, "de")
+	if !de.Installed || !de.Default || !de.Checked || de.Percent != 100 {
+		t.Errorf("de = %+v, want installed, default, ticked, 100%%", de)
+	}
+	ar, _ := staffRowFor(rows, "ar")
+	if !ar.Installed || ar.Checked || !ar.Low || ar.Percent != 58.9 {
+		t.Errorf("ar = %+v, want installed, not ticked, low (58.9%%)", ar)
+	}
+	fr, _ := staffRowFor(rows, "fr")
+	if fr.Installed || !fr.Offered || !fr.Checked || fr.Low || !fr.Selectable() {
+		t.Errorf("fr = %+v, want offered for download, ticked (it was saved), not low (97%%)", fr)
+	}
+	el, _ := staffRowFor(rows, "el")
+	if el.Installed || el.Offered || el.Checked || el.Selectable() || !el.Low {
+		t.Errorf("el = %+v, want shown at 12%% but not selectable", el)
+	}
+	zh, ok := staffRowFor(rows, "zh")
+	if !ok || zh.Percent != 40 {
+		t.Errorf("zh_Hans must appear as zh with 40%%, got %+v", zh)
+	}
+	en, _ := staffRowFor(rows, "en")
+	if en.Percent != 100 {
+		t.Errorf("en = %v%%, want the plain en row (100) not en_GB", en.Percent)
+	}
+}
+
+func TestStaffLanguageRows_NoStatsMeansNoRowsAndUnsetDefaultsToEnglish(t *testing.T) {
+	if rows := buildStaffLanguageRows(nil, []string{"en"}, nil, "", "en"); rows != nil {
+		t.Fatalf("no statistics must give no rows, got %+v", rows)
+	}
+	rows := buildStaffLanguageRows(weblateSample, []string{"en", "de"}, nil, "", "de")
+	if en, _ := staffRowFor(rows, "en"); !en.Checked {
+		t.Error("an unset staff list means the default language plus English: en must be ticked")
+	}
+	if ar, _ := staffRowFor(rows, "ar"); ar.Checked {
+		t.Error("ar must not be ticked by default")
+	}
+}
+
+func TestStaffLanguagesSave_CatalogLanguageNotInstalledIsKeptAndUnknownRefused(t *testing.T) {
+	mux, _, d := newFullAuthDeps(t)
+	t.Cleanup(resetSetupLanguageCatalog)
+	c := &setupLangCatalogCache
+	c.mu.Lock()
+	c.fetched, c.lastSuccess, c.lastAttempt = true, time.Now(), time.Now()
+	c.entries = []marketplace.PluginSummary{{ID: "l-fr", CanonicalType: "language", AvailableLocales: []string{"fr"}}}
+	c.mu.Unlock()
+	rec := postForm(mux, "/api/settings/staff-languages", url.Values{"staff_locales": {"en", "fr"}}, &mgrUser)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("save with a downloadable language = %d: %s", rec.Code, rec.Body.String())
+	}
+	if v, _, _ := d.Settings.Get(t.Context(), common.KeyStaffLocales); v != "en,fr" {
+		t.Fatalf("staff locales = %q, want en,fr (fr kept until its pack arrives)", v)
+	}
+	if v, _, _ := d.Settings.Get(t.Context(), common.KeyLocaleSwitchPending); v != "" {
+		t.Errorf("choosing a staff language must not switch the shop language, pending=%q", v)
+	}
+	if rec = postForm(mux, "/api/settings/staff-languages", url.Values{"staff_locales": {"en", "xx"}}, &mgrUser); rec.Code != http.StatusBadRequest {
+		t.Fatalf("a language neither installed nor offered = %d, want 400", rec.Code)
+	}
+}

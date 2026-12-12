@@ -2915,12 +2915,31 @@
     {{ $sel := .staffLocaleSet }}{{ $def := .defaultStaffLocale }}
     <fieldset class="staff-lang-list">
       <legend class="visually-hidden">{{ T "settings.staff_languages.title" }}</legend>
+      {{ if .staffLangRows }}
+      {{/* Every language of the translation project with its translated share
+           (ut-docs#8123 follow-up). Installed: tick at once. Offered by the
+           catalog: ticked = downloaded when saved. Otherwise shown, not
+           choosable yet. A low share is the manager's call: the rest stays English. */}}
+      {{ range .staffLangRows }}
+      <label class="staff-lang-opt">
+        <input type="checkbox" name="staff_locales" value="{{ .Locale }}" data-testid="staff-lang-{{ .Locale }}"
+               {{ if .Checked }}checked{{ end }}{{ if or .Default (not .Selectable) }} disabled{{ end }}>
+        <bdi>{{ .Name }}</bdi>
+        {{ if .HasPercent }}<span class="muted" data-testid="staff-lang-pct-{{ .Locale }}">{{ printf "%.0f" .Percent }}%</span>{{ end }}
+        {{ if .Default }}<span class="muted">({{ T "settings.staff_languages.default" }})</span>
+        {{ else if .Installed }}{{ if .Low }}<span class="muted">· {{ T "settings.staff_languages.low" }}</span>{{ end }}
+        {{ else if .Offered }}<span class="muted">· {{ T "settings.staff_languages.downloads" }}{{ if .Low }} · {{ T "settings.staff_languages.low" }}{{ end }}</span>
+        {{ else }}<span class="muted">· {{ T "settings.staff_languages.not_published" }}</span>{{ end }}
+      </label>
+      {{ end }}
+      {{ else }}
       {{ range locales }}
       <label class="staff-lang-opt">
         <input type="checkbox" name="staff_locales" value="{{ . }}" data-testid="staff-lang-{{ . }}"
                {{ if index $sel . }}checked{{ end }}{{ if eq . $def }} disabled{{ end }}>
         {{ nativelocalename . }}{{ if eq . $def }} <span class="muted">({{ T "settings.staff_languages.default" }})</span>{{ end }}
       </label>
+      {{ end }}
       {{ end }}
       {{ if $def }}<input type="hidden" name="staff_locales" value="{{ $def }}">{{ end }}
     </fieldset>

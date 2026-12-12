@@ -1084,6 +1084,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			"shopDetails":            shopDetailsCardView(r, d, all),              // ut-docs#7720
 			"staffLocaleSet":         staffLocaleSet(all[common.KeyStaffLocales]), // ut-docs#3086
 			"defaultStaffLocale":     httpx.DefaultStaffLocale(),
+			"staffLangRows":          staffLanguageRows(r.Context(), d, all[common.KeyStaffLocales]), // ut-docs#8123 follow-up: every project language with its percent
 			"pendingBasePlugins":     pendingBasePluginRows,
 			"installableLangs":       settingsInstallableLanguagesCached(r.Context(), d),
 			"languageSwitchPending":  all[common.KeyLocaleSwitchPending] != "", // ut-docs#4477, with installableLangs
@@ -2839,17 +2840,25 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		locale := httpx.RequestLocale(r)
 		available := httpx.AvailableLocales()
 		picked := map[string]bool{}
+		var download []string // catalog languages not installed yet: downloaded after the save
 		for _, v := range r.Form["staff_locales"] {
 			// Same matching as the read side (StaffLocalesFor): "DE" or
 			// "de-DE" mean the installed "de".
-			v = httpx.MatchLocale(v, available)
-			if v == "" {
-				httpx.RefuseText(w, httpx.T(locale, "settings.staff_languages.error_unknown"), http.StatusBadRequest)
-				return
+			m := httpx.MatchLocale(v, available)
+			if m == "" {
+				// Not installed: accepted only if the catalog offers a pack
+				// for it (the card never lists anything else).
+				b := baseLang(strings.ReplaceAll(strings.TrimSpace(v), "_", "-"))
+				if b == "" || !offeredLocaleSet(r.Context(), d)[b] {
+					httpx.RefuseText(w, httpx.T(locale, "settings.staff_languages.error_unknown"), http.StatusBadRequest)
+					return
+				}
+				download = append(download, b)
+				continue
 			}
-			picked[v] = true
+			picked[m] = true
 		}
-		if len(picked) == 0 {
+		if len(picked) == 0 && len(download) == 0 {
 			httpx.RefuseText(w, httpx.T(locale, "settings.staff_languages.error_empty"), http.StatusBadRequest)
 			return
 		}
@@ -2863,6 +2872,8 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 				ordered = append(ordered, a)
 			}
 		}
+		slices.Sort(download)
+		ordered = append(ordered, download...) // the effective list drops them until installed
 		value := strings.Join(ordered, ",")
 		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
@@ -2882,6 +2893,9 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 				http.Error(w, "could not save", http.StatusInternalServerError)
 			}
 			return
+		}
+		for _, b := range download {
+			queueLanguageDownload(r.Context(), d, b)
 		}
 		settingsAudit(r, posRepo, elev, "settings", common.KeyStaffLocales, "staff_languages_changed",
 			map[string]any{"staff_locales": value})
