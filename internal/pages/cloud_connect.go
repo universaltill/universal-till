@@ -91,7 +91,7 @@ func registerCloudConnect(mux *http.ServeMux, d *common.Deps, posRepo *data.POSR
 			fmt.Fprintf(w, `<span class="error" role="alert">✗ %s</span>`, html.EscapeString(httpx.T(locale, "cloud.connect.email_invalid")))
 			return
 		}
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			renderElevationPrompt(w, r, "/api/enrol/claim-email", "#cloud-email-msg",
 				httpx.T(locale, "elevation.summary.enrol_claim_email"),

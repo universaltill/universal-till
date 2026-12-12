@@ -99,7 +99,7 @@ func registerSubscriptionPanel(mux *http.ServeMux, d *common.Deps, posRepo *data
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_ = r.ParseForm()
 		back := r.Form.Get("back") == "1"
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			hidden := []elevationHiddenField{}
 			if back {
@@ -151,7 +151,7 @@ func registerSubscriptionPanel(mux *http.ServeMux, d *common.Deps, posRepo *data
 		if intent != "renew" {
 			intent = "change"
 		}
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			renderElevationPrompt(w, r, "/api/subscription/panel/handoff", subscriptionPanelTarget,
 				httpx.T(locale, "elevation.summary.subscription_panel"),

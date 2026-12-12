@@ -313,7 +313,7 @@ func registerSubscriptionUI(mux *http.ServeMux, d *common.Deps) {
 			scope, target = "card", checkNowScopes["card"]
 		}
 		only := checkNowOnly(r.Form.Get("only"))
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			renderElevationPrompt(w, r, "/api/subscription/check-now", target,
 				httpx.T(locale, "elevation.summary.subscription_check_now"),

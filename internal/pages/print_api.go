@@ -994,7 +994,7 @@ func registerPrintAPI(mux *http.ServeMux, d *common.Deps) {
 		if strings.TrimSpace(r.Form.Get("voucherSlip")) == "true" {
 			voucherSlip = "true"
 		}
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			locale := httpx.ResolveLocale(w, r)
 			renderElevationPrompt(w, r, "/api/settings/printer", "#printer-settings-msg",
