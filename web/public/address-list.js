@@ -37,6 +37,21 @@
       fb.className = 'muted'; fb.setAttribute('data-al-fallback', ''); fb.style.margin = '0'; fb.textContent = t.fallback;
       bar.appendChild(fb);
     }
+    // Streets only, or hardly any house rows: a House number / flat box next
+    // to the list, so the cashier can finish the address by typing "124" and
+    // picking the street (the page joins them). Never required.
+    var withNumber = rows.filter(function (r) { return r.getAttribute('data-has-number') === '1'; }).length;
+    if (t.house && (o.streetOnly || withNumber < rows.length || withNumber < 3)) {
+      var hl = document.createElement('label');
+      hl.style.cssText = 'display:grid;gap:.2rem';
+      hl.appendChild(document.createTextNode(t.house));
+      var hi = document.createElement('input');
+      hi.type = 'text'; hi.autocomplete = 'off'; hi.spellcheck = false; hi.dir = 'auto'; hi.maxLength = 30;
+      hi.setAttribute('data-al-house', ''); hi.enterKeyHint = 'done';
+      hi.style.cssText = 'inline-size:100%;box-sizing:border-box;min-block-size:44px;max-inline-size:14rem';
+      hl.appendChild(hi);
+      bar.appendChild(hl);
+    }
     list.parentNode.insertBefore(bar, list);
     var none = document.createElement('p');
     none.className = 'muted'; none.hidden = true; none.setAttribute('data-al-none', ''); none.textContent = t.none || '';
@@ -63,5 +78,7 @@
     apply();
     return input;
   }
-  window.UTAddressList = { decorate: decorate, visibleRows: visibleRows };
+  // houseValue: what was typed in the House number / flat box ('' when absent).
+  function houseValue(box) { var h = box && box.querySelector('[data-al-house]'); return h ? h.value.trim() : ''; }
+  window.UTAddressList = { decorate: decorate, visibleRows: visibleRows, houseValue: houseValue };
 })();

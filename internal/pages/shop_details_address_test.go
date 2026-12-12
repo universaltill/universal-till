@@ -309,3 +309,26 @@ func TestAddressLookup_FullListIsNotCappedAndOsmOnlyAnswerIsFlagged(t *testing.T
 		t.Error("a cloud-sourced answer is not a fallback")
 	}
 }
+
+func TestAddressLookup_RowsAreSortedDeduplicatedAndStreetOnlyIsFlagged(t *testing.T) {
+	mux, dp := customersRig(t)
+	setSetting(t, dp, "store.country", "GB")
+	withFinder(t, &fakeFinder{res: addresslookup.Result{Postcode: "N3 2SG", Exact: true, Source: "vendor", Addresses: []addresslookup.Address{
+		{Street: "Station Road", Number: "10", Postcode: "N3 2SG"}, {Street: "Station Road", Number: "2", Postcode: "N3 2SG"},
+		{Street: "Station Road", Number: "Flat 3, 122A", Postcode: "N3 2SG"}, {Street: "Station Road", Number: "2", Postcode: "N3 2SG"},
+	}}})
+	hdr := map[string]string{"Origin": "http://example.com"}
+	body := custDo(mux, http.MethodPost, "/ui/customers/address-lookup", url.Values{"postcode": {"N3 2SG"}}, hdr).Body.String()
+	i2, i10, i122 := strings.Index(body, `"number":"2"`), strings.Index(body, `"number":"10"`), strings.Index(body, `"number":"Flat 3, 122A"`)
+	if !(i2 >= 0 && i2 < i10 && i10 < i122) || strings.Count(body, `"number":"2"`) != 1 {
+		t.Fatalf("rows not numerically sorted and de-duplicated: %s", body)
+	}
+	if strings.Contains(body, `"street_only"`) {
+		t.Error("a list with buildings is not street-only")
+	}
+	withFinder(t, &fakeFinder{res: addresslookup.Result{Postcode: "75001", Exact: true, Addresses: []addresslookup.Address{{Street: "Rue de Rivoli", Postcode: "75001"}, {Street: "Rue de Rivoli", Postcode: "75001"}, {Street: "Rue Saint-Honoré", Postcode: "75001"}}}})
+	body = custDo(mux, http.MethodPost, "/ui/customers/address-lookup", url.Values{"postcode": {"75001"}}, hdr).Body.String()
+	if !strings.Contains(body, `"street_only":true`) || strings.Count(body, "Rue de Rivoli") != 1 {
+		t.Fatalf("street-only answer = %s", body)
+	}
+}

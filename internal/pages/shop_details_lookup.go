@@ -65,6 +65,8 @@ func serveAddressLookup(w http.ResponseWriter, r *http.Request, d *common.Deps) 
 	c, err := addressFinderFor(d, r).Lookup(r.Context(), country, r.PostForm.Get("postcode"))
 	switch {
 	case err == nil:
+		c.Addresses = addresslookup.TidyRows(c.Addresses)
+		c.StreetOnly = addresslookup.StreetOnly(c.Addresses)
 		if c.Source == "" {
 			c.Fallback = true // only OpenStreetMap answered (no cloud source named)
 		}

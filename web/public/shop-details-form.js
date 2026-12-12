@@ -125,14 +125,15 @@
     list.textContent = '';
     if (focusStreet && form.elements.details_street) form.elements.details_street.focus();
   }
-  function pick(a, pc) {
+  function pick(a, pc, box2) {
     setVal('details_street', a.street);
-    setVal('details_number', a.number);
+    var num = a.number || (window.UTAddressList ? UTAddressList.houseValue(box2) : '');
+    setVal('details_number', num);
     setVal('city', a.city);
     setVal('details_postcode', a.postcode || pc);
     closeList(false);
     // A street-only row (France lists the streets of a postcode): say the house number is still to add.
-    say(a.number ? 'filled' : 'filled_street');
+    say(num ? 'filled' : 'filled_street');
     form.elements.details_number.focus();
   }
   function rowText(a) {
@@ -149,7 +150,8 @@
       b.setAttribute('aria-selected', 'false');
       b.tabIndex = i === 0 ? 0 : -1;
       b.textContent = rowText(a);
-      b.addEventListener('click', function () { pick(a, res.postcode); });
+      b.setAttribute('data-has-number', a.number ? '1' : '0');
+      b.addEventListener('click', function () { pick(a, res.postcode, box); });
       list.appendChild(b);
     });
     list.hidden = false;
@@ -161,7 +163,7 @@
     // Search box + count (+ the free-map note) above the scrolling list.
     if (window.UTAddressList) {
       var ga = function (k) { return form.getAttribute('data-list-' + k) || ''; };
-      UTAddressList.decorate(box, list, { fallback: !!res.fallback, t: { filter: ga('filter'), count: ga('count'), count_one: ga('count-one'), none: ga('none'), fallback: ga('fallback') } });
+      UTAddressList.decorate(box, list, { fallback: !!res.fallback, streetOnly: !!res.street_only, t: { house: ga('house'), filter: ga('filter'), count: ga('count'), count_one: ga('count-one'), none: ga('none'), fallback: ga('fallback') } });
     }
   }
   if (list) {

@@ -22,7 +22,9 @@
   });
   function close() { box.hidden = true; list.textContent = ''; var b = box.querySelector('[data-al-bar]'); if (b) b.remove(); var n = box.querySelector('[data-al-none]'); if (n) n.remove(); }
   function say(k) { note.textContent = t(k); }
-  function line(a) { return [((a.number ? a.number + ' ' : '') + (a.street || '')).trim(), a.city].filter(Boolean).join(', '); }
+  var numberAfter = false;
+  function street(a, num) { var n = a.number || num || ''; return (numberAfter ? [a.street || '', n] : [n, a.street || '']).filter(Boolean).join(' ').trim(); }
+  function line(a, num) { return [street(a, num), a.city].filter(Boolean).join(', '); }
   find.addEventListener('click', function () {
     close();
     if (!pc.value.trim()) { pc.focus(); return; }
@@ -39,21 +41,23 @@
           var code = (r.j && r.j.error && r.j.error.code) || 'unavailable';
           say(code === 'not_found' ? 'not-found' : code); return;
         }
+        numberAfter = !!d.number_after;
         d.addresses.forEach(function (a) {
           var b = document.createElement('button');
-          b.type = 'button'; b.className = 'btn secondary'; b.setAttribute('role', 'option');
+          b.type = 'button'; b.className = 'btn secondary'; b.setAttribute('role', 'option'); b.setAttribute('data-has-number', a.number ? '1' : '0');
           b.style.minBlockSize = '44px'; b.style.textAlign = 'start'; b.style.justifyContent = 'flex-start'; b.setAttribute('tabindex', list.children.length ? '-1' : '0');
           b.textContent = a.postcode ? line(a) + ' ' + a.postcode : line(a);
           b.addEventListener('click', function () {
-            addr.value = line(a);
+            var num = a.number ? '' : UTAddressList.houseValue(box);
+            addr.value = line(a, num);
             pc.value = a.postcode || d.postcode || pc.value;
-            close(); say(a.number ? 'filled' : 'filled-street'); addr.focus();
+            close(); say(a.number || num ? 'filled' : 'filled-street'); addr.focus();
           });
           list.appendChild(b);
         });
         attr.textContent = d.attribution || ''; attr.hidden = !d.attribution;
         box.hidden = false; say(d.exact ? 'pick' : 'nearby');
-        var filter = window.UTAddressList && UTAddressList.decorate(box, list, { fallback: !!d.fallback, t: { filter: t('list-filter'), count: t('list-count'), count_one: t('list-count-one'), none: t('list-none'), fallback: t('list-fallback') } });
+        var filter = window.UTAddressList && UTAddressList.decorate(box, list, { fallback: !!d.fallback, streetOnly: !!d.street_only, t: { house: t('list-house'), filter: t('list-filter'), count: t('list-count'), count_one: t('list-count-one'), none: t('list-none'), fallback: t('list-fallback') } });
         var first = list.querySelector('[role=option]'); if (filter && list.querySelectorAll('[role=option]').length > 8) filter.focus(); else if (first) first.focus();
       }).catch(function () { say('unavailable'); })
       .then(function () { find.disabled = false; });

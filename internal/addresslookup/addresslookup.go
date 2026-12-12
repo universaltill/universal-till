@@ -92,6 +92,13 @@ type Result struct {
 	// cloud had no address service for this country or was not reachable): the
 	// list can then be shorter than the licensed one, and the page says so.
 	Fallback bool `json:"fallback,omitempty"`
+	// StreetOnly: no row carries a house number (France lists streets, the
+	// free map may know only the street): the page shows a House number / flat
+	// box so a cashier can finish the address. NumberAfter is set by a source
+	// that knows the country writes the number after the street ("Hauptstrasse
+	// 12"); the default is the number first, as the till always wrote it.
+	StreetOnly  bool `json:"street_only,omitempty"`
+	NumberAfter bool `json:"number_after,omitempty"`
 }
 
 // Provider is the seam for any address source (free or licensed).

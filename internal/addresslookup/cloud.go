@@ -28,8 +28,8 @@ type CloudClient struct {
 var ErrFallback = errors.New("addresslookup: cloud has no answer, use OpenStreetMap")
 
 const (
-	cloudMaxRows = 200
-	cloudMaxBody = 256 << 10
+	cloudMaxRows = 20000 // effectively uncapped; a hard bound only against a runaway answer
+	cloudMaxBody = 4 << 20
 )
 
 // Lookup returns the cloud's rows. ErrInvalid and ErrNotFound are the cloud's
@@ -70,6 +70,7 @@ func (c *CloudClient) Lookup(ctx context.Context, country, postcode string) (Res
 			} `json:"rows"`
 			Attribution string `json:"attribution"`
 			Source      string `json:"source"`
+			NumberAfter bool   `json:"number_after"`
 		} `json:"data"`
 		Error struct {
 			Code string `json:"code"`
@@ -90,7 +91,7 @@ func (c *CloudClient) Lookup(ctx context.Context, country, postcode string) (Res
 	default:
 		return Result{}, ErrFallback
 	}
-	res := Result{Exact: true, Attribution: cleanText(env.Data.Attribution, 300), Source: cleanText(env.Data.Source, 40)}
+	res := Result{Exact: true, Attribution: cleanText(env.Data.Attribution, 300), Source: cleanText(env.Data.Source, 40), NumberAfter: env.Data.NumberAfter}
 	for i, row := range env.Data.Rows {
 		if i >= cloudMaxRows {
 			break
