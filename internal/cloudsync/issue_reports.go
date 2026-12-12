@@ -395,7 +395,7 @@ func uploadIssueReport(ctx context.Context, cfg *config.Config, b issuereport.Bu
 	// till, whose Problems ring held raw lines, may still be pending.
 	// Warn/error lines and the action trail (ut-docs#7792) ride the same
 	// repeated `logs` field, merged by time, oldest first.
-	for _, line := range mergedLogLines(b.Meta.Logs, b.Meta.ActionTrail) {
+	for _, line := range mergedLogLines(b.Meta.Logs, b.Meta.ActionTrail, b.Meta.LastRestart) {
 		fw, err := w.CreateFormField("logs")
 		if err != nil {
 			return err
@@ -485,8 +485,8 @@ func attachFile(w *multipart.Writer, field, filename, path string) error {
 // logging.Recent returns them) and its action trail (oldest first) into the
 // `logs` wire lines "RFC3339<TAB>level<TAB>msg", merged by time oldest first.
 // Ties keep capture order (logs, then trail). Every message is redacted; trail
-// lines carry level "action".
-func mergedLogLines(logs []logging.Problem, trail []actiontrail.Entry) []string {
+// lines carry level "action", the last restart (ut-docs#8118) level "restart".
+func mergedLogLines(logs []logging.Problem, trail []actiontrail.Entry, restart *issuereport.Restart) []string {
 	type row struct {
 		at   time.Time
 		line string
@@ -499,6 +499,9 @@ func mergedLogLines(logs []logging.Problem, trail []actiontrail.Entry) []string 
 	}
 	for _, e := range trail {
 		rows = append(rows, row{e.At, e.At.Format(layout) + "\taction\t" + logging.Redact(e.Line())})
+	}
+	if restart != nil {
+		rows = append(rows, row{restart.At, restart.At.UTC().Format(layout) + "\trestart\t" + logging.Redact(restart.Line())})
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].at.Before(rows[j].at) })
 	out := make([]string, len(rows))

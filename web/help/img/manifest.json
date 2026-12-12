@@ -27,7 +27,7 @@
       "tr": "dd0d7bf36f8550b36beb76d6b2525a4cc7c6e93b77aa1bc646f4f0b7f43412f7"
     },
     "bug-reporting": {
-      "en": "4d85681631a1bbf3ce28f20757464fef42b0ddcbd72a319d517df44951aa6e23",
+      "en": "2c8bc6d8a09c8186605312f5055be4c0efc16d027b372dc0d8c42e84cef6ff61",
       "fa": "eca733faa6162fa6382e9238b92265249ac1d1b12faa1e089639a795da1d3f41",
       "ar": "03f872c82c6ce59338df9c97d36acc0755c7938381f45d696bc2bde9a70bd2e5",
       "tr": "1146c040ad465adabfd68bb411d1d4493e95843926fa4ef451f858409f2af2aa"
@@ -651,7 +651,7 @@
       "sha256": "21ce3419ee14fa3ec89b65fc8a08f9b8a7a6aa7ebdb6fb52ed0713b2703ba9c8"
     },
     "internal/pages/init.go": {
-      "sha256": "73d0927ceb01a620d514696bbe2feb4ceb019811df01bc01c840c4769ff15cbc"
+      "sha256": "ded981eec784dc210fe7fd25053a46d961aef80c27598e7b70d57e21727c933a"
     },
     "internal/pages/init_kiosk_detect.go": {
       "sha256": "be34af4a3ef986ee2d40915215e6464fe96d47e79f42382fa718ada07c4eed68"
