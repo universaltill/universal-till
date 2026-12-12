@@ -581,14 +581,11 @@ func TestCloseShift_SkimRequiresManagerPIN(t *testing.T) {
 
 	// A skim with no manager_pin must be rejected, and the shift must stay
 	// open (no partial close, no cash_adjustment row written).
-	req := httptest.NewRequest(http.MethodPost, "/api/shifts/close",
-		strings.NewReader(`shift_id=`+shiftID+`&closing_cash=51110&skim=41110`))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req = auth.WithUser(req, auth.User{ID: "user1"})
-	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("expected 403 for a skim with no manager PIN, got %d: %s", rec.Code, rec.Body.String())
+	// ut-docs#7141: the answer is the bound-approval prompt, not a flat 403.
+	rec := postFormHtmx(mux, "/api/shifts/close",
+		url.Values{"shift_id": {shiftID}, "closing_cash": {"51110"}, "skim": {"41110"}}, &auth.User{ID: "user1"})
+	if rec.Code != http.StatusOK || !isElevationPrompt(rec) {
+		t.Fatalf("expected the elevation prompt for a skim with no manager PIN, got %d: %s", rec.Code, rec.Body.String())
 	}
 	var stillOpen int
 	if err := dp.Db.QueryRowContext(ctx, `SELECT COUNT(*) FROM shifts WHERE id=? AND closed_at IS NULL`, shiftID).Scan(&stillOpen); err != nil {
@@ -648,23 +645,18 @@ func TestCloseShift_SkimWithManagerPINRecordsManagerAsActor(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	makeReq := func(form string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPost, "/api/shifts/close", strings.NewReader(form))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req = auth.WithUser(req, auth.User{ID: "cashier1", Role: "cashier"})
-		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, req)
-		return rec
-	}
+	cashier := auth.User{ID: "cashier1", Role: "cashier"}
+	form := url.Values{"shift_id": {shiftID}, "closing_cash": {"51110"}, "skim": {"41110"}}
 
-	// Wrong PIN: forbidden, shift stays open.
-	if rec := makeReq("shift_id=" + shiftID + "&closing_cash=51110&skim=41110&manager_pin=000000"); rec.Code != http.StatusForbidden {
-		t.Fatalf("expected 403 with a wrong PIN, got %d: %s", rec.Code, rec.Body.String())
+	// Wrong PIN (ut-docs#7141: second step of the bound approval): the prompt
+	// again, with the PIN error; the shift stays open.
+	if _, rec := twoStep7141(t, mux, "/api/shifts/close", form, cashier, "000000"); !isElevationPrompt(rec) || rec.Code != http.StatusOK {
+		t.Fatalf("expected the prompt again with a wrong PIN, got %d: %s", rec.Code, rec.Body.String())
 	}
 
 	// Correct PIN: succeeds, and the manager (not cashier1) is the skim
 	// audit row's actor.
-	rec2 := makeReq("shift_id=" + shiftID + "&closing_cash=51110&skim=41110&manager_pin=482913")
+	_, rec2 := twoStep7141(t, mux, "/api/shifts/close", form, cashier, "482913")
 	if rec2.Code != http.StatusOK {
 		t.Fatalf("expected 200 with a correct manager PIN, got %d: %s", rec2.Code, rec2.Body.String())
 	}
@@ -922,28 +914,21 @@ func TestRecordCashAdjustment_RequiresManagerPINWhenAmountRemovesCash(t *testing
 		t.Fatal(err)
 	}
 
-	req := httptest.NewRequest(http.MethodPost, "/api/shifts/adjustment",
-		strings.NewReader(`shift_id=`+shiftID+`&type=payout&amount=-500&reason=till+float+to+safe`))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req = auth.WithUser(req, auth.User{ID: "user1"})
-	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("expected 403 without a manager PIN, got %d: %s", rec.Code, rec.Body.String())
+	// ut-docs#7141: the answer is the bound-approval prompt, not a flat 403.
+	rec := postFormHtmx(mux, "/api/shifts/adjustment",
+		url.Values{"shift_id": {shiftID}, "type": {"payout"}, "amount": {"-500"}, "reason": {"till float to safe"}}, &auth.User{ID: "user1"})
+	if rec.Code != http.StatusOK || !isElevationPrompt(rec) {
+		t.Fatalf("expected the elevation prompt without a manager PIN, got %d: %s", rec.Code, rec.Body.String())
 	}
 
 	// The "type" field is a client-supplied label, not an authoritative
 	// signal — a cashier relabeling the same negative amount as
 	// type=adjustment must be gated identically, or the fix is a no-op
 	// bypassable by just picking the other option in the form.
-	req2 := httptest.NewRequest(http.MethodPost, "/api/shifts/adjustment",
-		strings.NewReader(`shift_id=`+shiftID+`&type=adjustment&amount=-500&reason=till+count+correction`))
-	req2.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req2 = auth.WithUser(req2, auth.User{ID: "user1"})
-	rec2 := httptest.NewRecorder()
-	mux.ServeHTTP(rec2, req2)
-	if rec2.Code != http.StatusForbidden {
-		t.Fatalf("expected 403 for type=adjustment with a negative amount and no manager PIN, got %d: %s", rec2.Code, rec2.Body.String())
+	rec2 := postFormHtmx(mux, "/api/shifts/adjustment",
+		url.Values{"shift_id": {shiftID}, "type": {"adjustment"}, "amount": {"-500"}, "reason": {"till count correction"}}, &auth.User{ID: "user1"})
+	if rec2.Code != http.StatusOK || !isElevationPrompt(rec2) {
+		t.Fatalf("expected the prompt for type=adjustment with a negative amount and no manager PIN, got %d: %s", rec2.Code, rec2.Body.String())
 	}
 }
 
@@ -1008,23 +993,17 @@ func TestRecordCashAdjustment_WrongManagerPINForbiddenCorrectPINRecordsManagerAs
 		t.Fatal(err)
 	}
 
-	makeReq := func(form string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPost, "/api/shifts/adjustment", strings.NewReader(form))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req = auth.WithUser(req, auth.User{ID: "cashier1", Role: "cashier"})
-		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, req)
-		return rec
-	}
+	cashier := auth.User{ID: "cashier1", Role: "cashier"}
+	form := url.Values{"shift_id": {shiftID}, "type": {"payout"}, "amount": {"-500"}, "reason": {"x"}}
 
-	// Wrong PIN: forbidden.
-	if rec := makeReq("shift_id=" + shiftID + "&type=payout&amount=-500&reason=x&manager_pin=000000"); rec.Code != http.StatusForbidden {
-		t.Fatalf("expected 403 with a wrong PIN, got %d: %s", rec.Code, rec.Body.String())
+	// Wrong PIN (ut-docs#7141, second step): the prompt again with the error.
+	if _, rec := twoStep7141(t, mux, "/api/shifts/adjustment", form, cashier, "000000"); !isElevationPrompt(rec) || rec.Code != http.StatusOK {
+		t.Fatalf("expected the prompt again with a wrong PIN, got %d: %s", rec.Code, rec.Body.String())
 	}
 
 	// Correct PIN: succeeds, and the MANAGER (not the cashier who submitted
 	// the request) becomes the audit actor — same as PfandRueckgabe/refund.
-	rec2 := makeReq("shift_id=" + shiftID + "&type=payout&amount=-500&reason=x&manager_pin=482913")
+	_, rec2 := twoStep7141(t, mux, "/api/shifts/adjustment", form, cashier, "482913")
 	if rec2.Code != http.StatusOK {
 		t.Fatalf("expected 200 with a correct manager PIN, got %d: %s", rec2.Code, rec2.Body.String())
 	}
@@ -1072,27 +1051,22 @@ func TestRecordCashAdjustment_BlankManagerPINRejectedWithoutBurningLockoutBudget
 		t.Fatal(err)
 	}
 
-	makeReq := func(form string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPost, "/api/shifts/adjustment", strings.NewReader(form))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req = auth.WithUser(req, auth.User{ID: "cashier1", Role: "cashier"})
-		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, req)
-		return rec
-	}
+	cashier := auth.User{ID: "cashier1", Role: "cashier"}
+	form := url.Values{"shift_id": {shiftID}, "type": {"payout"}, "amount": {"-100"}, "reason": {"x"}}
 
 	// 6 blank-PIN submissions — one more than the device-wide 5-failure
-	// lockout budget. Every one must be a plain 403, never 429.
+	// lockout budget. Every one must be the plain prompt (ut-docs#7141), never
+	// the lockout.
 	for i := 0; i < 6; i++ {
-		rec := makeReq("shift_id=" + shiftID + "&type=payout&amount=-100&reason=x")
-		if rec.Code != http.StatusForbidden {
-			t.Fatalf("blank PIN attempt %d: expected 403, got %d: %s", i+1, rec.Code, rec.Body.String())
+		_, rec := twoStep7141(t, mux, "/api/shifts/adjustment", form, cashier, "")
+		if !isElevationPrompt(rec) || strings.Contains(bodyText(rec), enText(t, "elevation.error_locked_out")) {
+			t.Fatalf("blank PIN attempt %d: expected the plain prompt, got %d: %s", i+1, rec.Code, rec.Body.String())
 		}
 	}
 
 	// The correct PIN must still work immediately — proof the blank
 	// attempts never touched the lockout counter.
-	rec := makeReq("shift_id=" + shiftID + "&type=payout&amount=-100&reason=x&manager_pin=482913")
+	_, rec := twoStep7141(t, mux, "/api/shifts/adjustment", form, cashier, "482913")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200 with the correct PIN after blank attempts, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -1283,19 +1257,16 @@ func TestPfandRueckgabe_RequiresManagerPINWhenAuthEnabled(t *testing.T) {
 		t.Fatalf("open shift: %d: %s", rec.Code, rec.Body.String())
 	}
 
-	req := httptest.NewRequest(http.MethodPost, "/api/shifts/pfandrueckgabe", strings.NewReader("amount=500"))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req = auth.WithUser(req, auth.User{ID: "user1"})
-	rec2 := httptest.NewRecorder()
-	mux.ServeHTTP(rec2, req)
-	if rec2.Code != http.StatusForbidden {
-		t.Fatalf("expected 403 without a manager PIN, got %d: %s", rec2.Code, rec2.Body.String())
+	// ut-docs#7141: the answer is the bound-approval prompt, not a flat 403.
+	rec2 := postFormHtmx(mux, "/api/shifts/pfandrueckgabe", url.Values{"amount": {"500"}}, &auth.User{ID: "user1"})
+	if rec2.Code != http.StatusOK || !isElevationPrompt(rec2) {
+		t.Fatalf("expected the elevation prompt without a manager PIN, got %d: %s", rec2.Code, rec2.Body.String())
 	}
 }
 
 // Same adjacent fix, same reasoning as
 // TestRecordCashAdjustment_BlankManagerPINRejectedWithoutBurningLockoutBudget:
-// index.html's pfand.modal.manager_pin field isn't HTML-`required` either.
+// a blank PIN in the JSON body is refused before the lockout counter.
 func TestPfandRueckgabe_BlankManagerPINRejectedWithoutBurningLockoutBudget(t *testing.T) {
 	t.Setenv("UT_AUTH", "")
 	mux, dp := newShiftsAPITestDeps(t)
@@ -1320,23 +1291,17 @@ func TestPfandRueckgabe_BlankManagerPINRejectedWithoutBurningLockoutBudget(t *te
 		t.Fatal(err)
 	}
 
-	makeReq := func(form string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPost, "/api/shifts/pfandrueckgabe", strings.NewReader(form))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req = auth.WithUser(req, auth.User{ID: "cashier1", Role: "cashier"})
-		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, req)
-		return rec
-	}
+	cashier := auth.User{ID: "cashier1", Role: "cashier"}
+	form := url.Values{"amount": {"500"}}
 
 	for i := 0; i < 6; i++ {
-		rec := makeReq("amount=500")
-		if rec.Code != http.StatusForbidden {
-			t.Fatalf("blank PIN attempt %d: expected 403, got %d: %s", i+1, rec.Code, rec.Body.String())
+		_, rec := twoStep7141(t, mux, "/api/shifts/pfandrueckgabe", form, cashier, "")
+		if !isElevationPrompt(rec) || strings.Contains(bodyText(rec), enText(t, "elevation.error_locked_out")) {
+			t.Fatalf("blank PIN attempt %d: expected the plain prompt, got %d: %s", i+1, rec.Code, rec.Body.String())
 		}
 	}
 
-	rec := makeReq("amount=500&manager_pin=482913")
+	_, rec := twoStep7141(t, mux, "/api/shifts/pfandrueckgabe", form, cashier, "482913")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200 with the correct PIN after blank attempts, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -1363,23 +1328,17 @@ func TestPfandRueckgabe_WrongManagerPINForbiddenCorrectPINRecordsManagerAsActor(
 		t.Fatal(err)
 	}
 
-	makeReq := func(form string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPost, "/api/shifts/pfandrueckgabe", strings.NewReader(form))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req = auth.WithUser(req, auth.User{ID: "cashier1", Role: "cashier"})
-		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, req)
-		return rec
-	}
+	cashier := auth.User{ID: "cashier1", Role: "cashier"}
+	form := url.Values{"amount": {"500"}}
 
-	// Wrong PIN: forbidden.
-	if rec := makeReq("amount=500&manager_pin=000000"); rec.Code != http.StatusForbidden {
-		t.Fatalf("expected 403 with a wrong PIN, got %d: %s", rec.Code, rec.Body.String())
+	// Wrong PIN (ut-docs#7141, second step): the prompt again with the error.
+	if _, rec := twoStep7141(t, mux, "/api/shifts/pfandrueckgabe", form, cashier, "000000"); !isElevationPrompt(rec) || rec.Code != http.StatusOK {
+		t.Fatalf("expected the prompt again with a wrong PIN, got %d: %s", rec.Code, rec.Body.String())
 	}
 
 	// Correct PIN: succeeds, and the MANAGER (not the cashier who submitted
 	// the request) becomes the audit actor — same as refund/inventory-override.
-	rec2 := makeReq("amount=500&manager_pin=482913")
+	_, rec2 := twoStep7141(t, mux, "/api/shifts/pfandrueckgabe", form, cashier, "482913")
 	if rec2.Code != http.StatusOK {
 		t.Fatalf("expected 200 with a correct manager PIN, got %d: %s", rec2.Code, rec2.Body.String())
 	}
@@ -1905,14 +1864,17 @@ func TestPfandRueckgabe_ErrorResponsesCarryNoNotice(t *testing.T) {
 
 func TestPfandRueckgabe_WrongPINCarriesNoNotice(t *testing.T) {
 	t.Setenv("UT_AUTH", "")
-	mux, _ := newShiftsAPITestDeps(t)
-	req := httptest.NewRequest(http.MethodPost, "/api/shifts/pfandrueckgabe", strings.NewReader("amount=250&manager_pin=000000"))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req = auth.WithUser(req, auth.User{ID: "user1", Role: "cashier"})
-	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
-	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "<div class='error'>") || strings.Contains(rec.Body.String(), "pfand-notice") {
-		t.Fatalf("want 403 error div, got %d: %s", rec.Code, rec.Body.String())
+	mux, dp := newShiftsAPITestDeps(t)
+	if _, err := dp.Db.Exec(`INSERT INTO registers(id,name,is_active) VALUES('reg1','Front Till',1)`); err != nil {
+		t.Fatal(err)
+	}
+	if rec := postShiftJSON(t, mux, "/api/shifts/open", `{"register_id":"reg1","cashier_id":"cashier1","opening_cash":5000}`); rec.Code != http.StatusOK {
+		t.Fatalf("open shift: %d: %s", rec.Code, rec.Body.String())
+	}
+	// ut-docs#7141: a wrong PIN re-renders the prompt; no success notice.
+	prompt, rec := twoStep7141(t, mux, "/api/shifts/pfandrueckgabe", url.Values{"amount": {"250"}}, auth.User{ID: "cashier1", Role: "cashier"}, "000000")
+	if !isElevationPrompt(prompt) || !isElevationPrompt(rec) || strings.Contains(rec.Body.String(), `id="pfand-notice"`) {
+		t.Fatalf("want the prompt again without a notice, got %d: %s", rec.Code, rec.Body.String())
 	}
 }
 

@@ -11,7 +11,7 @@ keywords: [menu, navigation, tiles, administration]
 
 # The Menu screen
 
-Tap **☰ Menu** on the sale screen to open a page of big touch tiles — one for each part of the till. Tap a tile to go there; tap **← Back to sale** at the top of the page — or **Till** in the nav rail, available on any page — to get back to selling. Deposit refund opens in place as a small form instead of navigating away. Once the refund is paid out, the form closes and the page shows a green **Deposit refund recorded: <amount>** notice for a few seconds — tap **✕** to dismiss it sooner. If the manager PIN or amount is wrong, the form stays open and explains why instead.
+Tap **☰ Menu** on the sale screen to open a page of big touch tiles — one for each part of the till. Tap a tile to go there; tap **← Back to sale** at the top of the page — or **Till** in the nav rail, available on any page — to get back to selling. Deposit refund opens in place as a small form instead of navigating away. Once the refund is paid out, the form closes and the page shows a green **Deposit refund recorded: <amount>** notice for a few seconds — tap **✕** to dismiss it sooner. The form has no PIN box: a role with the **Cash adjustments** permission (a manager by default) records the refund straight away, and any other role gets a manager-PIN prompt after pressing the button; a wrong amount keeps the form open and explains why, and a wrong PIN keeps the prompt open with a message.
 
 The first tile of the Menu is the cloud tile: a calm green tile that either invites you to start the cloud or shows your plan (see [Start your cloud](/help/start-your-cloud)). It is shown only to people who may open Settings.
 

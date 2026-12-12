@@ -1000,10 +1000,10 @@
 </div>
 
 
-<dialog id="pfand-modal" class="modifier-modal" aria-labelledby="pfand-modal-title" data-ut-focus-trap>
+<dialog id="pfand-modal" class="modifier-modal" aria-labelledby="pfand-modal-title" data-ut-focus-trap data-ut-close-on-ok>
   <form class="stacked-form" hx-post="/api/shifts/pfandrueckgabe" hx-target="#pfand-result" hx-swap="innerHTML"
         data-before-swap="swap-errors-into:pfand-result"
-        data-after-request="ok-2xx close:pfand-modal reset-form">
+        data-after-request="ok-2xx not-ut-response:elevation-prompt close:pfand-modal reset-form">
     <h3 id="pfand-modal-title">Deposit refund</h3>
     <input type="hidden" name="amount" id="pfand-amount-minor">
     
@@ -1012,9 +1012,6 @@
              pattern="[0-9]+([.,][0-9]{1,2})?" data-money-local
              required placeholder="0.00"
              data-input="minor:pfand-amount-minor">
-    </label>
-    <label>Manager PIN
-      <input type="password" name="manager_pin" inputmode="numeric" autocomplete="off">
     </label>
     <div id="pfand-result" class="muted" style="min-height:1.3rem"></div>
     <div class="modifier-actions">
