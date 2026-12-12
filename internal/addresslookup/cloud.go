@@ -82,6 +82,12 @@ func (c *CloudClient) post(ctx context.Context, fields map[string]string) (Resul
 		Data *struct {
 			Rows []struct {
 				Line     string `json:"line"`
+				Line1    string `json:"line1"`
+				Line2    string `json:"line2"`
+				Line3    string `json:"line3"`
+				Line4    string `json:"line4"`
+				Region   string `json:"region"`
+				Country  string `json:"country"`
 				Street   string `json:"street"`
 				Building string `json:"building"`
 				Number   string `json:"number"` // search rows name the building "number"
@@ -128,7 +134,8 @@ func (c *CloudClient) post(ctx context.Context, fields map[string]string) (Resul
 		if town == "" {
 			town = row.City
 		}
-		a := Address{Line: cleanText(row.Line, 200), Street: cleanText(row.Street, 120), Number: cleanText(num, 30), City: cleanText(town, 80), Postcode: cleanText(row.Postcode, 16)}
+		a := Address{Line1: cleanText(row.Line1, 200), Line2: cleanText(row.Line2, 200), Line3: cleanText(row.Line3, 200), Line4: cleanText(row.Line4, 200),
+			Region: cleanText(row.Region, 80), Country: strings.ToUpper(cleanText(row.Country, 2)), Line: cleanText(row.Line, 200), Street: cleanText(row.Street, 120), Number: cleanText(num, 30), City: cleanText(town, 80), Postcode: cleanText(row.Postcode, 16)}
 		if res.Postcode == "" {
 			res.Postcode = a.Postcode
 		}

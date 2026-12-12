@@ -84,7 +84,7 @@ func TestShopDetailsLookup_ErrorsAndPermission(t *testing.T) {
 
 func fullForm() url.Values {
 	return shopDetailsForm(url.Values{
-		"strict": {"1"}, "country": {"GB"}, "details_postcode": {"M1 1AE"}, "details_street": {"High St"}, "details_number": {"1"},
+		"strict": {"1"}, "country": {"GB"}, "details_postcode": {"M1 1AE"}, "details_line1": {"High St"},
 		"details_contact_name": {"A"}, "details_phone": {"0161 123"}, "details_email": {"a@b.co"},
 	})
 }
@@ -92,7 +92,7 @@ func fullForm() url.Values {
 func TestShopDetailsSave_StrictNeedsEveryRequiredField(t *testing.T) {
 	mux, _, d := newFullAuthDeps(t)
 	_ = d.Settings.Set(t.Context(), common.KeyCountry, "GB")
-	for _, drop := range []string{"details_postcode", "details_street", "details_number", "details_contact_name", "details_phone", "details_email", "city"} {
+	for _, drop := range []string{"details_postcode", "details_line1", "details_contact_name", "details_phone", "details_email", "city"} {
 		f := fullForm()
 		f.Set(drop, "")
 		rec := postForm(mux, "/api/settings/shop-details", f, &mgrUser)
@@ -100,7 +100,7 @@ func TestShopDetailsSave_StrictNeedsEveryRequiredField(t *testing.T) {
 			t.Errorf("without %s: %d, want 400", drop, rec.Code)
 		}
 	}
-	if got := setting7720(t, d, shopdetails.KeyStreet); got != "" {
+	if got := setting7720(t, d, shopdetails.KeyLine1); got != "" {
 		t.Errorf("a refused save stored %q", got)
 	}
 	// Website stays optional; a complete form saves.
@@ -117,7 +117,7 @@ func TestShopDetailsSave_StrictNeedsEveryRequiredField(t *testing.T) {
 // details: nothing but the Settings form's Save insists.
 func TestShopDetailsSave_PartialStillAcceptedWithoutStrict(t *testing.T) {
 	mux, _, _ := newFullAuthDeps(t)
-	rec := postForm(mux, "/api/settings/shop-details", shopDetailsForm(url.Values{"details_street": {"High St"}}), &mgrUser)
+	rec := postForm(mux, "/api/settings/shop-details", shopDetailsForm(url.Values{"details_line1": {"High St"}}), &mgrUser)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("partial = %d", rec.Code)
 	}
@@ -152,7 +152,7 @@ func TestShopDetailsCard_AddressOrderAndMissing(t *testing.T) {
 	rec := getAs(mux, "/settings", &mgrUser)
 	body := rec.Body.String()
 	i := func(s string) int { return strings.Index(body, s) }
-	order := []string{`id="sd-country-input"`, `id="sd-postcode"`, `id="sd-street"`, `id="sd-number"`, `id="sd-city"`, `id="sd-contact_name"`, `id="sd-phone"`, `id="sd-email"`, `id="sd-website"`}
+	order := []string{`id="sd-country-input"`, `id="sd-postcode"`, `id="sd-line1"`, `id="sd-line2"`, `id="sd-city"`, `id="sd-contact_name"`, `id="sd-phone"`, `id="sd-email"`, `id="sd-website"`}
 	last := -1
 	for _, o := range order {
 		p := i(o)
@@ -207,7 +207,7 @@ func TestShopDetails_LocalPlanShowsTickAndUntickStopsSharing(t *testing.T) {
 	if got := setting7720(t, d, shopdetails.KeySharing); got != "off" {
 		t.Fatalf("sharing = %q, want off after unticking", got)
 	}
-	if setting7720(t, d, shopdetails.KeyStreet) != "High St" {
+	if setting7720(t, d, shopdetails.KeyLine1) != "High St" {
 		t.Fatal("unticking keeps the details on the till")
 	}
 }
@@ -221,7 +221,7 @@ func TestShopDetails_LocalPlanEmptyFormErases(t *testing.T) {
 	if rec := postForm(mux, "/api/settings/shop-details", empty, &mgrUser); rec.Code != http.StatusNoContent {
 		t.Fatalf("empty strict save = %d %s", rec.Code, rec.Body.String())
 	}
-	for _, k := range []string{shopdetails.KeyStreet, shopdetails.KeyPostcode, shopdetails.KeyEmail, shopdetails.KeyPhone} {
+	for _, k := range []string{shopdetails.KeyLine1, shopdetails.KeyPostcode, shopdetails.KeyEmail, shopdetails.KeyPhone} {
 		if v := setting7720(t, d, k); v != "" {
 			t.Errorf("%s = %q, want erased", k, v)
 		}
@@ -254,7 +254,7 @@ func TestShopDetails_PaidPlanForcesSharingAndRequiredFields(t *testing.T) {
 	}
 	// Missing required fields are refused on the server, strict flag or not; an
 	// empty form is not an erase on a paid plan.
-	for _, drop := range []string{"details_postcode", "details_street", "details_number", "details_contact_name", "details_phone", "details_email"} {
+	for _, drop := range []string{"details_postcode", "details_line1", "details_contact_name", "details_phone", "details_email"} {
 		g := fullForm()
 		g.Del("strict")
 		g.Set(drop, "")
@@ -266,7 +266,7 @@ func TestShopDetails_PaidPlanForcesSharingAndRequiredFields(t *testing.T) {
 	if rec := postForm(mux, "/api/settings/shop-details", empty, &mgrUser); rec.Code != http.StatusBadRequest {
 		t.Errorf("paid empty form = %d, want 400", rec.Code)
 	}
-	if setting7720(t, d, shopdetails.KeySharing) != "on" || setting7720(t, d, shopdetails.KeyStreet) != "High St" {
+	if setting7720(t, d, shopdetails.KeySharing) != "on" || setting7720(t, d, shopdetails.KeyLine1) != "High St" {
 		t.Error("a refused paid save must not change sharing or details")
 	}
 }
@@ -329,7 +329,7 @@ func TestAddressLookup_RowsAreSortedDeduplicatedAndStreetOnlyIsFlagged(t *testin
 	}
 	withFinder(t, &fakeFinder{res: addresslookup.Result{Postcode: "75001", Exact: true, Addresses: []addresslookup.Address{{Street: "Rue de Rivoli", Postcode: "75001"}, {Street: "Rue de Rivoli", Postcode: "75001"}, {Street: "Rue Saint-Honoré", Postcode: "75001"}}}})
 	body = custDo(mux, http.MethodPost, "/ui/customers/address-lookup", url.Values{"postcode": {"75001"}}, hdr).Body.String()
-	if !strings.Contains(body, `"street_only":true`) || strings.Count(body, "Rue de Rivoli") != 1 {
+	if !strings.Contains(body, `"street_only":true`) || strings.Count(body, "Rue de Rivoli") != 2 {
 		t.Fatalf("street-only answer = %s", body)
 	}
 }

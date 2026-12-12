@@ -48,6 +48,9 @@ func TestNormalizeSharedFixtures(t *testing.T) {
 	for _, c := range fx.Cases {
 		t.Run(c.Name, func(t *testing.T) {
 			var d Details
+			// The shared fixtures predate the standard address: the old street and
+			// number rules are the rules of address lines 1 and 2.
+			c.Field = map[string]string{"street": "line1", "number": "line2"}[c.Field] + map[bool]string{true: "", false: c.Field}[c.Field == "street" || c.Field == "number"]
 			if !d.Set(c.Field, expand(t, c.In)) {
 				t.Fatalf("unknown field %q", c.Field)
 			}
@@ -72,7 +75,7 @@ func TestNormalizeSharedFixtures(t *testing.T) {
 }
 
 func TestFieldsOrderAndKeys(t *testing.T) {
-	want := []string{"street", "number", "postcode", "contact_name", "phone", "email", "website"}
+	want := []string{"company", "line1", "line2", "line3", "line4", "postcode", "region", "contact_name", "phone", "email", "website"}
 	if !reflect.DeepEqual(Fields, want) {
 		t.Fatalf("Fields = %v, want %v", Fields, want)
 	}
@@ -102,14 +105,14 @@ func TestReport(t *testing.T) {
 			KeyStreet: "Market Street", KeyPhone: "+44 113 496 0000", KeyEmail: "",
 		}, map[string]any{
 			"sharing": "on", "notice_version": NoticeVersion,
-			"values": map[string]string{"street": "Market Street", "phone": "+44 113 496 0000"},
+			"values": map[string]string{"line1": "Market Street", "phone": "+44 113 496 0000"},
 		}, false},
 		{"sharing on, an invalid stored value is left out", settings{
 			KeySharing: SharingOn, KeyNoticeVersion: NoticeVersion,
 			KeyStreet: "Market Street", KeyEmail: "not an email",
 		}, map[string]any{
 			"sharing": "on", "notice_version": NoticeVersion,
-			"values": map[string]string{"street": "Market Street"},
+			"values": map[string]string{"line1": "Market Street"},
 		}, false},
 		{"sharing on, nothing filled", settings{KeySharing: SharingOn, KeyNoticeVersion: NoticeVersion}, nil, false},
 		{"off with a pending withdrawal", settings{
@@ -139,7 +142,7 @@ func TestReport(t *testing.T) {
 
 // StripValues keeps a withdrawal and drops shared values (the stop switch).
 func TestStripValues(t *testing.T) {
-	on := map[string]any{"sharing": "on", "notice_version": NoticeVersion, "values": map[string]string{"street": "x"}}
+	on := map[string]any{"sharing": "on", "notice_version": NoticeVersion, "values": map[string]string{"line1": "x"}}
 	if got := StripValues(on); got != nil {
 		t.Fatalf("stopped sharing report = %v, want nil", got)
 	}
@@ -150,7 +153,7 @@ func TestStripValues(t *testing.T) {
 }
 
 func TestMissing(t *testing.T) {
-	full := Details{Street: "High St", Number: "1", Postcode: "M1 1AE", ContactName: "A", Phone: "0161", Email: "a@b.co"}
+	full := Details{Line1: "1 High St", Postcode: "M1 1AE", ContactName: "A", Phone: "0161", Email: "a@b.co"}
 	if got := Missing("GB", "Manchester", full); len(got) != 0 {
 		t.Fatalf("complete form reported %v", got)
 	}
@@ -158,8 +161,8 @@ func TestMissing(t *testing.T) {
 	if got := Missing("GB", "Manchester", full); len(got) != 0 {
 		t.Fatal("website must be optional")
 	}
-	got := Missing("", " ", Details{Street: "x", Phone: "1"})
-	want := []string{"country", "postcode", "number", "city", "contact_name", "email"}
+	got := Missing("", " ", Details{Line1: "x", Phone: "1"})
+	want := []string{"country", "postcode", "city", "contact_name", "email"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("Missing = %v, want %v", got, want)
 	}

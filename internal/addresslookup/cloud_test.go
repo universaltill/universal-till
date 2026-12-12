@@ -44,7 +44,7 @@ func TestCloud_Rows200MapToAddressesAndBodyIsExactlyStoreCountryPostcode(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Addresses) != 2 || res.Addresses[0] != (Address{Street: "St. Faiths Lane", Number: "92", City: "Norwich", Postcode: "NR1 1NE"}) || res.Addresses[1].Number != "" {
+	if len(res.Addresses) != 2 || res.Addresses[0] != (Address{Street: "St. Faiths Lane", Number: "92", City: "Norwich", Postcode: "NR1 1NE", Region: "Norfolk", Country: "GB"}) || res.Addresses[1].Number != "" {
 		t.Fatalf("addresses = %+v", res.Addresses)
 	}
 	if res.Postcode != "NR1 1NE" || !res.Exact || res.Source != "postcoder" || res.Attribution != "Address data: Postcoder (Allies Computing Ltd)" {
@@ -151,5 +151,40 @@ func TestChainSearch_FallsBackToOSMOnlyForPostcodes(t *testing.T) {
 	ch.Cloud = &CloudClient{} // offline / no credential
 	if _, err = ch.Search(context.Background(), "GB", "N3 2SG"); err != nil {
 		t.Fatalf("no credential: %v", err)
+	}
+}
+
+func TestCloud_RowsWithStandardFieldsAreMapped(t *testing.T) {
+	c := cloudServer(t, 200, `{"data":{"rows":[{"line1":"Flat 3, 122A Station Road","line2":"Barnet","line3":"x","line4":"y","city":"London","postcode":"N3 2SG","region":"Greater London","country":"gb"}]},"error":null}`, nil)
+	res, err := c.Lookup(context.Background(), "GB", "N3 2SG")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := res.Addresses[0]
+	if a.Line1 != "Flat 3, 122A Station Road" || a.Line2 != "Barnet" || a.Line3 != "x" || a.Line4 != "y" || a.City != "London" || a.Region != "Greater London" || a.Country != "GB" {
+		t.Fatalf("row = %+v", a)
+	}
+}
+
+func TestFillStandard_Line1FromStreetAndNumberBothWaysAndSplitFromLine1(t *testing.T) {
+	a := Address{Street: "Station Road", Number: "124"}
+	a.FillStandard(false, "gb")
+	if a.Line1 != "124 Station Road" || a.Country != "GB" {
+		t.Fatalf("number first = %+v", a)
+	}
+	b := Address{Street: "Hauptstrasse", Number: "12"}
+	b.FillStandard(true, "DE")
+	if b.Line1 != "Hauptstrasse 12" {
+		t.Fatalf("number after = %q", b.Line1)
+	}
+	c := Address{Line1: "122A Station Road"}
+	c.FillStandard(false, "GB")
+	if c.Number != "122A" || c.Street != "Station Road" {
+		t.Fatalf("split = %+v", c)
+	}
+	d := Address{Line1: "Rue de Rivoli"}
+	d.FillStandard(false, "FR")
+	if d.Number != "" || d.Street != "Rue de Rivoli" {
+		t.Fatalf("street only = %+v", d)
 	}
 }

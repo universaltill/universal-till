@@ -63,8 +63,7 @@
       var a = j && j.data;
       if (!a) throw new Error('lookup');
       setField('city', a.city);
-      setField('details_street', a.street);
-      setField('details_number', a.number);
+      setField('details_line1', a.line1 || [a.number, a.street].filter(Boolean).join(' '));
       setField('details_postcode', a.postcode);
       done();
       var city = form.elements.city;

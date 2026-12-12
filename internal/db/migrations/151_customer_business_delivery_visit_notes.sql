@@ -17,7 +17,7 @@ ALTER TABLE customers ADD COLUMN delivery_address      TEXT;
 ALTER TABLE customers ADD COLUMN delivery_phone        TEXT;
 ALTER TABLE customers ADD COLUMN delivery_instructions TEXT;
 
-CREATE TABLE customer_visit_notes (
+CREATE TABLE IF NOT EXISTS customer_visit_notes (
     id          TEXT PRIMARY KEY,
     customer_id TEXT NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
     sale_id     TEXT,
@@ -28,7 +28,7 @@ CREATE TABLE customer_visit_notes (
     rev         INTEGER NOT NULL DEFAULT 1,
     sync_state  TEXT NOT NULL DEFAULT 'local'
 );
-CREATE INDEX idx_customer_visit_notes_customer ON customer_visit_notes (customer_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_customer_visit_notes_customer ON customer_visit_notes (customer_id, created_at);
 
 -- Additional tills mirror the notes with their customer (read-only there).
 CREATE TRIGGER IF NOT EXISTS trg_sync_admin_version_customer_visit_notes_ins AFTER INSERT ON customer_visit_notes

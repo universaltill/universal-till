@@ -156,13 +156,20 @@ type detailFieldSpec struct {
 	Name, Type, LabelKey, Dir, Autocomplete, Autocap, Inputmode, EnterKey string
 	Max                                                                   int
 	NoSpellcheck                                                          bool
+	// Optional fields are not required to save; Extra ones (address lines 3
+	// and 4) sit behind an "Add another line" link unless they hold a value.
+	Optional, Extra bool
 }
 
-// detailFieldSpecs lists the seven fields in shopdetails.Fields order.
+// detailFieldSpecs lists the fields in shopdetails.Fields order.
 func detailFieldSpecs() []detailFieldSpec {
 	return []detailFieldSpec{
-		{Name: "street", Type: "text", LabelKey: "setup.details.street", Dir: "auto", Autocomplete: "address-line1", Autocap: "words", EnterKey: "next", Max: shopdetails.MaxAddressRunes},
-		{Name: "number", Type: "text", LabelKey: "setup.details.number", Dir: "auto", Autocomplete: "off", EnterKey: "next", Max: shopdetails.MaxAddressRunes},
+		{Name: "company", Type: "text", LabelKey: "address.company", Dir: "auto", Autocomplete: "organization", Autocap: "words", EnterKey: "next", Max: shopdetails.MaxAddressRunes, Optional: true},
+		{Name: "line1", Type: "text", LabelKey: "address.line1", Dir: "auto", Autocomplete: "address-line1", Autocap: "words", EnterKey: "next", Max: shopdetails.MaxAddressRunes},
+		{Name: "line2", Type: "text", LabelKey: "address.line2", Dir: "auto", Autocomplete: "address-line2", Autocap: "words", EnterKey: "next", Max: shopdetails.MaxAddressRunes, Optional: true},
+		{Name: "line3", Type: "text", LabelKey: "address.line3", Dir: "auto", Autocomplete: "address-line3", Autocap: "words", EnterKey: "next", Max: shopdetails.MaxAddressRunes, Optional: true, Extra: true},
+		{Name: "line4", Type: "text", LabelKey: "address.line4", Dir: "auto", Autocomplete: "off", Autocap: "words", EnterKey: "next", Max: shopdetails.MaxAddressRunes, Optional: true, Extra: true},
+		{Name: "region", Type: "text", LabelKey: "address.region", Dir: "auto", Autocomplete: "address-level1", Autocap: "words", EnterKey: "next", Max: shopdetails.MaxAddressRunes, Optional: true},
 		{Name: "postcode", Type: "text", LabelKey: "setup.details.postcode", Dir: "auto", Autocomplete: "postal-code", Autocap: "characters", EnterKey: "next", Max: shopdetails.MaxAddressRunes, NoSpellcheck: true},
 		{Name: "contact_name", Type: "text", LabelKey: "setup.details.contact_name", Dir: "auto", Autocomplete: "name", Autocap: "words", EnterKey: "next", Max: shopdetails.MaxContactNameRunes, NoSpellcheck: true},
 		{Name: "phone", Type: "tel", LabelKey: "setup.details.phone", Dir: "ltr", Autocomplete: "tel", Inputmode: "tel", EnterKey: "next", Max: shopdetails.MaxPhoneLen},
@@ -183,7 +190,8 @@ func shopDetailsCardView(r *http.Request, d *common.Deps, all map[string]string)
 		"fields":  detailFieldSpecs(),
 		// The card's address order: postcode (own row with Find address), then
 		// street and building, the town or city, then the contact.
-		"addrFields":    pickSpecs("street", "number"),
+		"addrFields":    pickSpecs("company", "line1", "line2", "line3", "line4"),
+		"regionFields":  pickSpecs("region"),
 		"contactFields": pickSpecs("contact_name", "phone", "email", "website"),
 		// ADR-0238 d2: ticked unless the shop chose "off"; never-decided
 		// shows ticked, as in the wizard.

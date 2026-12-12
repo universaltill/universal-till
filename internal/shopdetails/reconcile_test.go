@@ -7,11 +7,11 @@ import (
 
 func TestReconcile(t *testing.T) {
 	now := time.Now().UTC()
-	till := map[string]string{"street": "", "postcode": "M1 1AE", "city": "Manchester", "phone": "0161"}
-	cloud := CloudCopy{Values: map[string]string{"street": "High St", "postcode": "M1 1AE", "city": "Leeds", "phone": "", "email": "a@b.co"}, UpdatedAt: now}
+	till := map[string]string{"line1": "", "postcode": "M1 1AE", "city": "Manchester", "phone": "0161"}
+	cloud := CloudCopy{Values: map[string]string{"line1": "High St", "postcode": "M1 1AE", "city": "Leeds", "phone": "", "email": "a@b.co"}, UpdatedAt: now}
 
 	r := Reconcile(till, cloud, now.Add(-time.Hour))
-	if r.Prefill["street"] != "High St" || r.Prefill["email"] != "a@b.co" || len(r.Prefill) != 2 {
+	if r.Prefill["line1"] != "High St" || r.Prefill["email"] != "a@b.co" || len(r.Prefill) != 2 {
 		t.Fatalf("prefill = %v", r.Prefill)
 	}
 	if len(r.Conflicts) != 1 || r.Conflicts[0].Field != "city" || !r.Conflicts[0].CloudNewer || r.Conflicts[0].Till != "Manchester" || r.Conflicts[0].Cloud != "Leeds" {

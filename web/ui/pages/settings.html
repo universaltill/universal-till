@@ -2725,9 +2725,14 @@
       </div>
       <p class="muted sd-small sd-wide" id="sd-find-note" role="status" aria-live="polite" data-sd-find-note data-default="{{ T "settings.shop_details.find_explain" }}">{{ T "settings.shop_details.find_explain" }}</p>
       {{ range .addrFields }}
+      {{ if .Extra }}
+      {{ if eq .Name "line3" }}<div class="sd-field sd-wide" data-sd-add-line-wrap{{ if or (index $.shopDetails.details "line3") (index $.shopDetails.details "line4") }} hidden{{ end }}><button class="btn secondary" type="button" data-sd-add-line style="min-block-size:44px" data-testid="shop-details-add-line">{{ T "address.add_line" }}</button></div>{{ end }}
+      <div class="sd-field" data-sd-extra-line{{ if not (index $.shopDetails.details .Name) }}{{ if not (index $.shopDetails.details "line3") }}{{ if not (index $.shopDetails.details "line4") }} hidden{{ end }}{{ end }}{{ end }}>
+      {{ else }}
       <div class="sd-field">
+      {{ end }}
         <label for="sd-{{ .Name }}">{{ T .LabelKey }}</label>
-        <input type="{{ .Type }}" id="sd-{{ .Name }}" name="details_{{ .Name }}" value="{{ index $.shopDetails.details .Name }}" maxlength="{{ .Max }}" dir="{{ .Dir }}" autocomplete="{{ .Autocomplete }}"{{ if .Autocap }} autocapitalize="{{ .Autocap }}"{{ end }} aria-required="true" data-required data-testid="shop-details-{{ .Name }}">
+        <input type="{{ .Type }}" id="sd-{{ .Name }}" name="details_{{ .Name }}" value="{{ index $.shopDetails.details .Name }}" maxlength="{{ .Max }}" dir="{{ .Dir }}" autocomplete="{{ .Autocomplete }}"{{ if .Autocap }} autocapitalize="{{ .Autocap }}"{{ end }}{{ if not .Optional }} aria-required="true" data-required{{ end }} data-testid="shop-details-{{ .Name }}">
         <p class="field-error-msg" role="alert" hidden data-sd-error></p>
       </div>
       {{ end }}
@@ -2736,6 +2741,12 @@
         <input type="text" id="sd-city" name="city" value="{{ .city }}" maxlength="80" dir="auto" autocomplete="address-level2" autocapitalize="words" spellcheck="false" aria-required="true" data-required data-testid="shop-details-city">
         <p class="field-error-msg" role="alert" hidden data-sd-error></p>
       </div>
+      {{ range .regionFields }}
+      <div class="sd-field">
+        <label for="sd-{{ .Name }}">{{ T .LabelKey }}</label>
+        <input type="text" id="sd-{{ .Name }}" name="details_{{ .Name }}" value="{{ index $.shopDetails.details .Name }}" maxlength="{{ .Max }}" dir="auto" autocomplete="{{ .Autocomplete }}" autocapitalize="words" data-testid="shop-details-{{ .Name }}">
+      </div>
+      {{ end }}
       {{ range .contactFields }}
       <div class="sd-field">
         <label for="sd-{{ .Name }}">{{ T .LabelKey }}</label>

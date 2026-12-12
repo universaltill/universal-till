@@ -312,15 +312,16 @@ func registerCustomers(mux *http.ServeMux, d *common.Deps) {
 		}
 		in := data.CustomerInput{
 			Name: r.PostFormValue("name"), Phone: r.PostFormValue("phone"), Email: r.PostFormValue("email"),
-			Address: r.PostFormValue("address"), Postcode: r.PostFormValue("postcode"),
 			MarketingConsent: r.PostFormValue("marketing_consent") == "1",
-			Company:          r.PostFormValue("company"), VATNumber: r.PostFormValue("vat_number"), BillingAddress: r.PostFormValue("billing_address"),
-			DeliveryAddress: r.PostFormValue("delivery_address"), DeliveryPhone: r.PostFormValue("delivery_phone"), DeliveryInstructions: r.PostFormValue("delivery_instructions"),
+			VATNumber:        r.PostFormValue("vat_number"),
+			DeliveryPhone:    r.PostFormValue("delivery_phone"), DeliveryInstructions: r.PostFormValue("delivery_instructions"),
+			// The standard address shape, three blocks (address_*, billing_*, delivery_*).
+			Main: customerAddressFromForm(r, "address"), Billing: customerAddressFromForm(r, "billing"), Delivery: customerAddressFromForm(r, "delivery"),
 		}
-		typed := data.CustomerDetail{ID: id, Name: in.Name, Phone: in.Phone, Email: in.Email, Address: in.Address, Postcode: in.Postcode,
+		typed := data.CustomerDetail{ID: id, Name: in.Name, Phone: in.Phone, Email: in.Email,
 			MarketingConsent: in.MarketingConsent, UpdatedAt: r.PostFormValue("updated_at"),
-			Company: in.Company, VATNumber: in.VATNumber, BillingAddress: in.BillingAddress,
-			DeliveryAddress: in.DeliveryAddress, DeliveryPhone: in.DeliveryPhone, DeliveryInstructions: in.DeliveryInstructions}
+			VATNumber: in.VATNumber, Main: in.Main, Billing: in.Billing, Delivery: in.Delivery,
+			DeliveryPhone: in.DeliveryPhone, DeliveryInstructions: in.DeliveryInstructions}
 		if isReplica(r) {
 			key := "customers.error.replica_add_use_primary"
 			if id != "" {
@@ -536,4 +537,12 @@ func quickAddErrKey(k string) string {
 func shopCountryCode(d *common.Deps, r *http.Request) string {
 	v, _, _ := d.Settings.Get(r.Context(), common.KeyCountry)
 	return strings.ToUpper(strings.TrimSpace(v))
+}
+
+// customerAddressFromForm reads one standard address block: <prefix>_company,
+// _line1.._line4, _postcode, _city, _region, _country.
+func customerAddressFromForm(r *http.Request, prefix string) data.CustomerAddress {
+	v := func(k string) string { return r.PostFormValue(prefix + "_" + k) }
+	return data.CustomerAddress{Company: v("company"), Line1: v("line1"), Line2: v("line2"), Line3: v("line3"), Line4: v("line4"),
+		Postcode: v("postcode"), City: v("city"), Region: v("region"), Country: v("country")}
 }

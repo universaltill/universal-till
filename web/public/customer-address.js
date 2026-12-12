@@ -8,8 +8,16 @@
 (function () {
   Array.prototype.forEach.call(document.querySelectorAll('[data-cust-address]'), function (root) {
     var form = root.closest('form');
-    var target = form.elements[root.getAttribute('data-target') || 'address'];
-    var pc = root.hasAttribute('data-has-postcode') ? form.elements.postcode : null;
+    var prefix = root.getAttribute('data-prefix') || 'address';
+    function fld(k) { return form.elements[prefix + '_' + k]; }
+    var target = fld('line1');
+    var pc = fld('postcode');
+    var addLine = root.querySelector('[data-cust-add-line]');
+    if (addLine) addLine.addEventListener('click', function () {
+      Array.prototype.forEach.call(root.querySelectorAll('[data-cust-extra]'), function (e) { e.hidden = false; });
+      addLine.hidden = true;
+      var l3 = fld('line3'); if (l3) l3.focus();
+    });
     var find = root.querySelector('[data-cust-find]');
     var search = root.querySelector('[data-cust-search]');
     var box = root.querySelector('[data-cust-results]');
@@ -27,7 +35,7 @@
     function say(k) { note.textContent = t(k); }
     function street(a, num) { var n = a.number || num || ''; return (numberAfter ? [a.street || '', n] : [n, a.street || '']).filter(Boolean).join(' ').trim(); }
     function line(a, num) {
-      if (!a.street && a.line) return a.line;
+      if (!a.street && (a.line || a.line1)) return a.line || [a.line1, a.city].filter(Boolean).join(', ');
       return [street(a, num), a.city].filter(Boolean).join(', ');
     }
     function rowText(a) { return a.line ? a.line : (a.postcode ? line(a) + ' ' + a.postcode : line(a)); }
@@ -49,11 +57,17 @@
         b.textContent = rowText(a);
         b.addEventListener('click', function () {
           var num = a.number ? '' : UTAddressList.houseValue(box);
-          var text = line(a, num);
+          // The standard address: line 1 (number + street, or the building), lines 2-4, city, region, postcode, country.
+          var l1 = a.line1 || street(a, num);
+          if (!a.number && num && a.line1 === undefined) l1 = street(a, num);
+          if (!a.number && num && a.line1) l1 = (numberAfter ? [a.line1, num] : [num, a.line1]).join(' ');
+          target.value = l1 || a.line || '';
+          ['line2', 'line3', 'line4', 'city', 'region'].forEach(function (k) { var f = fld(k); if (f && (a[k] || k === 'line2' || k === 'city')) f.value = a[k] || ''; });
+          var ex = root.querySelectorAll('[data-cust-extra]');
+          if ((a.line3 || a.line4) && ex.length) { Array.prototype.forEach.call(ex, function (e) { e.hidden = false; }); if (addLine) addLine.hidden = true; }
           if (pc) pc.value = a.postcode || d.postcode || pc.value;
-          else if (a.postcode && text.indexOf(a.postcode) < 0) text += ' ' + a.postcode;
-          target.value = text;
-          close(); say(a.number || num || a.line ? 'filled' : 'filled-street'); target.focus();
+          var cf = fld('country'); if (cf && (a.country || country())) cf.value = a.country || country();
+          close(); say(a.number || num || a.line || a.line1 ? 'filled' : 'filled-street'); target.focus();
         });
         list.appendChild(b);
       });

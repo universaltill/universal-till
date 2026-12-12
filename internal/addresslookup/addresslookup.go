@@ -74,7 +74,16 @@ const (
 type Address struct {
 	// Line is a ready display line from a search source ("92 St. Faiths Lane,
 	// Norwich NR1 1NE"); empty for rows built from the parts.
-	Line     string `json:"line,omitempty"`
+	Line string `json:"line,omitempty"`
+	// The standard address (ut-docs standard-address contract): line1..line4,
+	// region, country. Street and Number stay for sorting and older callers;
+	// FillStandard keeps the two views consistent.
+	Line1    string `json:"line1"`
+	Line2    string `json:"line2,omitempty"`
+	Line3    string `json:"line3,omitempty"`
+	Line4    string `json:"line4,omitempty"`
+	Region   string `json:"region,omitempty"`
+	Country  string `json:"country,omitempty"`
 	Street   string `json:"street"`
 	Number   string `json:"number"`
 	City     string `json:"city"`
@@ -456,4 +465,36 @@ func clean(s string, max int) string {
 		r = r[:max]
 	}
 	return strings.TrimSpace(string(r))
+}
+
+// FillStandard makes the standard fields and the street/number view agree:
+// line1 is built from number and street (number first unless numberAfter)
+// when the source gave none, and a source that gave only line1 gets a street
+// and number split off it (a leading digit run is the number). country is the
+// searched country when a row carries none.
+func (a *Address) FillStandard(numberAfter bool, country string) {
+	if a.Line1 == "" {
+		parts := []string{strings.TrimSpace(a.Number), strings.TrimSpace(a.Street)}
+		if numberAfter {
+			parts[0], parts[1] = parts[1], parts[0]
+		}
+		a.Line1 = strings.TrimSpace(strings.Join(parts, " "))
+	}
+	if a.Street == "" && a.Number == "" && a.Line1 != "" {
+		i := 0
+		for i < len(a.Line1) && a.Line1[i] >= '0' && a.Line1[i] <= '9' {
+			i++
+		}
+		for i < len(a.Line1) && ((a.Line1[i] >= 'A' && a.Line1[i] <= 'Z' && (i+1 == len(a.Line1) || a.Line1[i+1] == ' ')) || (a.Line1[i] >= 'a' && a.Line1[i] <= 'z' && (i+1 == len(a.Line1) || a.Line1[i+1] == ' '))) {
+			i++
+		}
+		if i > 0 && i < len(a.Line1) {
+			a.Number, a.Street = strings.TrimSpace(a.Line1[:i]), strings.TrimSpace(a.Line1[i:])
+		} else {
+			a.Street = a.Line1
+		}
+	}
+	if a.Country == "" {
+		a.Country = strings.ToUpper(strings.TrimSpace(country))
+	}
 }

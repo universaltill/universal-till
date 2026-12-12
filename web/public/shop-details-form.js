@@ -58,7 +58,7 @@
   }
   var all = Array.prototype.slice.call(form.querySelectorAll('[data-kind="website"], [data-required]'));
   var paid = form.getAttribute('data-paid') === '1';
-  var tier2 = ['details_postcode', 'details_street', 'details_number', 'details_contact_name', 'details_phone', 'details_email', 'details_website'];
+  var tier2 = ['details_postcode', 'details_company', 'details_line1', 'details_line2', 'details_line3', 'details_line4', 'details_region', 'details_contact_name', 'details_phone', 'details_email', 'details_website'];
   // On the local plan a form with every address and contact field empty is
   // the way to erase them from this till (the card says so): only the town or
   // city is then required. A paid plan always needs every required field.
@@ -100,6 +100,14 @@
     });
   }
 
+  // "Add another line": reveals address lines 3 and 4 (open already when they hold a value).
+  var addLine = form.querySelector('[data-sd-add-line]');
+  if (addLine) addLine.addEventListener('click', function () {
+    Array.prototype.forEach.call(form.querySelectorAll('[data-sd-extra-line]'), function (e) { e.hidden = false; });
+    var w = form.querySelector('[data-sd-add-line-wrap]'); if (w) w.hidden = true;
+    if (form.elements.details_line3) form.elements.details_line3.focus();
+  });
+
   // Find address: a list of addresses for the postcode (any spelling), a
   // scrollable listbox of 44px rows; a row fills the street, building, town
   // and the postcode in its normal spelling. "Enter the address manually" is
@@ -123,21 +131,25 @@
     box.hidden = true;
     list.hidden = true;
     list.textContent = '';
-    if (focusStreet && form.elements.details_street) form.elements.details_street.focus();
+    if (focusStreet && form.elements.details_line1) form.elements.details_line1.focus();
   }
   function pick(a, pc, box2) {
-    setVal('details_street', a.street);
+    // The standard address: line 1 (number + street, or the building), lines 2-4,
+    // city, region, postcode. The House number / flat box completes line 1.
     var num = a.number || (window.UTAddressList ? UTAddressList.houseValue(box2) : '');
-    setVal('details_number', num);
+    var line1 = a.line1 || [a.number, a.street].filter(Boolean).join(' ');
+    if (!a.number && num) line1 = (a.street ? [num, a.street] : [num, a.line1]).filter(Boolean).join(' ');
+    setVal('details_line1', line1);
+    ['line2', 'line3', 'line4', 'region'].forEach(function (k) { if (a[k]) setVal('details_' + k, a[k]); });
     setVal('city', a.city);
     setVal('details_postcode', a.postcode || pc);
     closeList(false);
     // A street-only row (France lists the streets of a postcode): say the house number is still to add.
-    say(num ? 'filled' : 'filled_street');
-    form.elements.details_number.focus();
+    say(num || a.number || a.line ? 'filled' : 'filled_street');
+    var l2 = form.elements.details_line2; if (l2) l2.focus();
   }
   function rowText(a) {
-    var line = [((a.number ? a.number + ' ' : '') + (a.street || '')).trim(), a.city].filter(Boolean).join(', ');
+    var line = a.line || [a.line1 || ((a.number ? a.number + ' ' : '') + (a.street || '')).trim(), a.city].filter(Boolean).join(', ');
     return a.postcode ? line + ' ' + a.postcode : line;
   }
   function showList(res) {

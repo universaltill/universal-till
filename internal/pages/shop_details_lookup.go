@@ -79,6 +79,11 @@ func serveAddressLookup(w http.ResponseWriter, r *http.Request, d *common.Deps) 
 	} else {
 		c, err = addressFinderFor(d, r).Lookup(r.Context(), country, r.PostForm.Get("postcode"))
 	}
+	if err == nil { // every row carries the standard fields (line1..line4, region, country)
+		for i := range c.Addresses {
+			c.Addresses[i].FillStandard(c.NumberAfter, country)
+		}
+	}
 	switch {
 	case err == nil:
 		if !c.Searched {

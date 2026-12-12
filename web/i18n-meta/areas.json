@@ -25,6 +25,7 @@
         "pfand",
         "open_orders",
         "customers",
+        "address",
         "tile_sheet",
         "card_reader",
         "tap",

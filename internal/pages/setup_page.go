@@ -523,7 +523,16 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		if _, ok := data["details"]; !ok {
 			data["details"] = detailsView(shopdetails.Details{})
 		}
-		data["detailFields"] = detailFieldSpecs()
+		// The wizard keeps the step short: line 1, line 2 and the contact fields; the
+		// company, lines 3 and 4 and the region are filled in Settings > Shop details.
+		var wizSpecs []detailFieldSpec
+		for _, sp := range detailFieldSpecs() {
+			if sp.Extra || sp.Name == "company" || sp.Name == "region" {
+				continue
+			}
+			wizSpecs = append(wizSpecs, sp)
+		}
+		data["detailFields"] = wizSpecs
 		// ut-docs#3872: plugin panels for setup.wizard.steps, asked in
 		// parallel within the 2 s slot budget; "" when none answers.
 		data["pluginSlot"] = renderSetupSlot(r, d, httpx.RequestLocale(r))

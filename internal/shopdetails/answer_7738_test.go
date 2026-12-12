@@ -8,12 +8,12 @@ import (
 )
 
 func TestDigestStableAcrossKeyOrderAndSensitiveToValues(t *testing.T) {
-	a := map[string]any{"sharing": "on", "notice_version": "v1", "values": map[string]string{"street": "A", "phone": "1"}}
-	b := map[string]any{"values": map[string]string{"phone": "1", "street": "A"}, "notice_version": "v1", "sharing": "on"}
+	a := map[string]any{"sharing": "on", "notice_version": "v1", "values": map[string]string{"line1": "A", "phone": "1"}}
+	b := map[string]any{"values": map[string]string{"phone": "1", "line1": "A"}, "notice_version": "v1", "sharing": "on"}
 	if Digest(a) == "" || Digest(a) != Digest(b) {
 		t.Fatalf("digest not stable: %q vs %q", Digest(a), Digest(b))
 	}
-	c := map[string]any{"sharing": "on", "notice_version": "v1", "values": map[string]string{"street": "B", "phone": "1"}}
+	c := map[string]any{"sharing": "on", "notice_version": "v1", "values": map[string]string{"line1": "B", "phone": "1"}}
 	if Digest(a) == Digest(c) {
 		t.Fatal("digest ignores values")
 	}
@@ -66,7 +66,7 @@ func TestClassifyAnswer(t *testing.T) {
 
 func TestCardAndCheckinComputeTheSameDigest(t *testing.T) {
 	vals := map[string]string{
-		SettingKey("street"): "  Main St  ", SettingKey("phone"): " +44 20 7946 0958 ", KeySharing: "on",
+		SettingKey("line1"): "  Main St  ", SettingKey("phone"): " +44 20 7946 0958 ", KeySharing: "on",
 	}
 	raw := func(k string) string { return vals[k] }
 	trimmed := func(k string) string { return strings.TrimSpace(vals[k]) }

@@ -89,7 +89,7 @@
                                        countryLabel() { const c = this.country, t = c ? document.querySelector('.picker-tile[value=\'' + c + '\']') : null; return t ? t.textContent.trim() : ''; },
                                        cityProblem() { if (this.skip(2)) return ''; const v = this.frm().elements['city'].value.trim(); if (v === '') return 'city_required'; if ([...v].length > 80 || /[\u0000-\u001f\u007f\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/.test(v)) return 'city_invalid'; return ''; },
                                        leave2() { const c = this.cityProblem(); if (c) { this.fail(2, c, true, 'city'); return; } this.clearErr(); this.step = this.nxt(2); },
-                                       detailNames: ['street', 'number', 'postcode', 'contact_name', 'phone', 'email', 'website'],
+                                       detailNames: ['line1', 'line2', 'postcode', 'contact_name', 'phone', 'email', 'website'],
                                        detailsEmpty() { const e = this.frm().elements; return this.detailNames.every(n => e['details_' + n].value.trim() === ''); },
                                        detailsProblem() {
                                          if (this.detailsSkipped) return null;

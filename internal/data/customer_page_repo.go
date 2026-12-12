@@ -119,14 +119,17 @@ type CustomerDetail struct {
 	// Invoice / business info and delivery info (ut-docs#8120 slice 3).
 	Company, VATNumber, BillingAddress                   string
 	DeliveryAddress, DeliveryPhone, DeliveryInstructions string
+	// The standard address blocks (owner 2026-12-12); built from the old free
+	// text when only that is stored.
+	Main, Billing, Delivery CustomerAddress
 }
 
 // HasBusiness / HasDelivery say whether the detail page shows those cards.
 func (c CustomerDetail) HasBusiness() bool {
-	return c.Company != "" || c.VATNumber != "" || c.BillingAddress != ""
+	return c.Company != "" || c.VATNumber != "" || c.BillingAddress != "" || !c.Billing.IsZero()
 }
 func (c CustomerDetail) HasDelivery() bool {
-	return c.DeliveryAddress != "" || c.DeliveryPhone != "" || c.DeliveryInstructions != ""
+	return c.DeliveryAddress != "" || c.DeliveryPhone != "" || c.DeliveryInstructions != "" || !c.Delivery.IsZero()
 }
 
 // GetCustomerDetail returns one customer; ErrCustomerNotFound for a missing
@@ -146,6 +149,9 @@ FROM customers WHERE id = ? AND name <> ''`, id).
 		return CustomerDetail{}, ErrCustomerNotFound
 	}
 	if err != nil {
+		return CustomerDetail{}, fmt.Errorf("get customer detail: %w", err)
+	}
+	if c.Main, c.Billing, c.Delivery, err = loadCustomerAddresses(ctx, r.db, id); err != nil {
 		return CustomerDetail{}, fmt.Errorf("get customer detail: %w", err)
 	}
 	return c, nil

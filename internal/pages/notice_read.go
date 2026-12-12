@@ -81,7 +81,7 @@ func choiceKeys() []string {
 	for _, f := range shopdetails.Fields {
 		keys = append(keys, shopdetails.SettingKey(f))
 	}
-	return keys
+	return append(keys, shopdetails.KeyStreet, shopdetails.KeyNumber)
 }
 
 // noticeReadChoiceView is the choice block's data: the tick state, the

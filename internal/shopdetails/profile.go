@@ -24,7 +24,9 @@ import (
 const KeyShopType = "shop.type"
 
 // ProfileFields are the fields the cloud profile holds that the till stores as
-// shop details: the seven wire fields and the city.
+// shop details: the wire fields (the standard address included) and the city.
+// The country is never filled or changed from the cloud copy (it selects tiers
+// and templates).
 func ProfileFields() []string { return append(append([]string{}, Fields...), "city") }
 
 // ParseAnswerProfile reads cloud_profile out of the answer's raw
@@ -69,7 +71,7 @@ func tillValue(get func(string) string, field string) string {
 	if field == "city" {
 		return strings.TrimSpace(get(KeyCity))
 	}
-	return strings.TrimSpace(get(SettingKey(field)))
+	return strings.TrimSpace(Value(get, field))
 }
 
 func settingKeyFor(field string) string {
@@ -113,8 +115,8 @@ var (
 )
 
 // RequestAllowed are the keys a save_shop_details request may carry.
-var RequestAllowed = map[string]bool{"street": true, "number": true, "postcode": true, "city": true, "country": true,
-	"contact_name": true, "phone": true, "email": true, "website": true, "shop_type": true}
+var RequestAllowed = map[string]bool{"company": true, "line1": true, "line2": true, "line3": true, "line4": true, "region": true,
+	"postcode": true, "city": true, "country": true, "contact_name": true, "phone": true, "email": true, "website": true, "shop_type": true}
 
 // ApplyRequest decides a my. edit. known is the stored cloud copy (what the
 // till last saw). For each requested field: apply it when the till's value

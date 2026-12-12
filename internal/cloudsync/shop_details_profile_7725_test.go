@@ -17,7 +17,7 @@ import (
 // overwritten; save_shop_details reaches the hook.
 
 const profileAnswer = `{"held":"shared","shared_since":"2029-12-01T10:00:00Z","report":"stored","collecting":true,
- "cloud_profile":{"rev":4,"updated_at":"2029-12-01T09:05:11Z","values":{"street":"High Street","number":"12","postcode":"M1 1AA","city":"Manchester","country":"GB","phone":"+44 161 000 0000","website":"https://shop.example"}}}` // fixed-date:ok far future
+ "cloud_profile":{"rev":4,"updated_at":"2029-12-01T09:05:11Z","values":{"street":"High Street","line2":"12","postcode":"M1 1AA","city":"Manchester","country":"GB","phone":"+44 161 000 0000","website":"https://shop.example"}}}` // fixed-date:ok far future
 
 func paidPre() map[string]string {
 	return map[string]string{
@@ -42,21 +42,21 @@ func TestPushSync_StoresCloudProfileVerbatimWithRev(t *testing.T) {
 func TestPushSync_FreePlanDoesNotFillEmptyFieldsPaidDoes(t *testing.T) {
 	srv := answerCloud(t, http.StatusOK, profileAnswer, "")
 	s, _, _ := postWith(t, srv.URL, sharedBlock, nil)
-	if v, _, _ := s.Get(context.Background(), shopdetails.SettingKey("number")); v != "" {
-		t.Fatalf("a free till filled number=%q from the cloud, want it left empty", v)
+	if v, _, _ := s.Get(context.Background(), shopdetails.SettingKey("line2")); v != "" {
+		t.Fatalf("a free till filled line2=%q from the cloud, want it left empty", v)
 	}
 	pre := paidPre()
-	pre[shopdetails.SettingKey("street")] = "Market Street" // the till's own value
+	pre[shopdetails.SettingKey("line1")] = "Market Street" // the till's own value
 	s, _, err := postWith(t, srv.URL, sharedBlock, pre)
 	if err != nil {
 		t.Fatal(err)
 	}
 	get := func(k string) string { v, _, _ := s.Get(context.Background(), k); return v }
-	if get(shopdetails.SettingKey("number")) != "12" || get(shopdetails.SettingKey("postcode")) != "M1 1AA" || get(shopdetails.KeyCity) != "Manchester" || get(shopdetails.SettingKey("phone")) != "+44 161 000 0000" {
-		t.Fatalf("paid till did not take the cloud values into its empty fields: number=%q postcode=%q city=%q phone=%q",
-			get(shopdetails.SettingKey("number")), get(shopdetails.SettingKey("postcode")), get(shopdetails.KeyCity), get(shopdetails.SettingKey("phone")))
+	if get(shopdetails.SettingKey("line2")) != "12" || get(shopdetails.SettingKey("postcode")) != "M1 1AA" || get(shopdetails.KeyCity) != "Manchester" || get(shopdetails.SettingKey("phone")) != "+44 161 000 0000" {
+		t.Fatalf("paid till did not take the cloud values into its empty fields: line2=%q postcode=%q city=%q phone=%q",
+			get(shopdetails.SettingKey("line2")), get(shopdetails.SettingKey("postcode")), get(shopdetails.KeyCity), get(shopdetails.SettingKey("phone")))
 	}
-	if got := get(shopdetails.SettingKey("street")); got != "Market Street" {
+	if got := get(shopdetails.SettingKey("line1")); got != "Market Street" {
 		t.Fatalf("street = %q, the till's own value must win over the cloud's High Street", got)
 	}
 }
