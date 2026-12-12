@@ -11,7 +11,15 @@ import (
 	"github.com/universaltill/universal-till/internal/config"
 )
 
-func fleetTestCfg(url string) *config.Config {
+// fleetTestCfg is a registered main till's config for the fleet calls. It
+// clears the package identity first (and again after the test): Effective
+// lets a live identity left by an earlier test (identityReplaced, cur) override
+// this config's store and token, which made these tests fail by test order
+// under -shuffle (ut-docs#7493).
+func fleetTestCfg(t *testing.T, url string) *config.Config {
+	t.Helper()
+	resetState()
+	t.Cleanup(resetState)
 	return &config.Config{Marketplace: config.MarketplaceConfig{EndpointURL: url, StoreID: "store-1", MerchantToken: "tok-main"}}
 }
 
@@ -21,7 +29,7 @@ func TestFleetWithRemovedOldCloud(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":{"devices":[{"device_id":"d1","till_id":"t1","name":"mac-till"}]},"error":null}`))
 	}))
 	defer srv.Close()
-	devs, removed, err := FleetWithRemoved(context.Background(), fleetTestCfg(srv.URL))
+	devs, removed, err := FleetWithRemoved(context.Background(), fleetTestCfg(t, srv.URL))
 	if err != nil || len(devs) != 1 || removed != nil {
 		t.Fatalf("devs=%v removed=%v err=%v, want 1 device and nil removed", devs, removed, err)
 	}
@@ -33,7 +41,7 @@ func TestFleetWithRemovedNewCloud(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":{"devices":[{"device_id":"d1","till_id":"t1","name":"mac-till"}],"removed_tills":[{"device_id":"d9","till_id":"t9","removed_at":"2026-11-25T19:48:00Z"}]},"error":null}`))
 	}))
 	defer srv.Close()
-	_, removed, err := FleetWithRemoved(context.Background(), fleetTestCfg(srv.URL))
+	_, removed, err := FleetWithRemoved(context.Background(), fleetTestCfg(t, srv.URL))
 	if err != nil || len(removed) != 1 || removed[0].TillID != "t9" || removed[0].DeviceID != "d9" {
 		t.Fatalf("removed=%+v err=%v, want t9/d9", removed, err)
 	}
@@ -61,7 +69,7 @@ func TestRemoveFromAccount(t *testing.T) {
 		_, _ = w.Write([]byte(body))
 	}))
 	defer srv.Close()
-	cfg := fleetTestCfg(srv.URL)
+	cfg := fleetTestCfg(t, srv.URL)
 	if err := RemoveFromAccount(context.Background(), cfg, "d9"); err != nil {
 		t.Fatalf("200: %v", err)
 	}
@@ -104,7 +112,7 @@ func TestRemoveFromAccountNotEnabled(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":null,"error":{"code":"not_enabled"}}`))
 	}))
 	defer srv.Close()
-	if err := RemoveFromAccount(context.Background(), fleetTestCfg(srv.URL), "d9"); err != ErrRemoveNotEnabled {
+	if err := RemoveFromAccount(context.Background(), fleetTestCfg(t, srv.URL), "d9"); err != ErrRemoveNotEnabled {
 		t.Fatalf("err = %v, want ErrRemoveNotEnabled", err)
 	}
 }
@@ -117,7 +125,7 @@ func TestFleetOldReaderAgainstNewCloudPayload(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":{"devices":[{"device_id":"d1","till_id":"t1","name":"mac-till"}],"removed_tills":[{"device_id":"d9","till_id":"t9","removed_at":"2026-11-25T19:48:00Z"}]},"error":null}`))
 	}))
 	defer srv.Close()
-	devs, err := Fleet(context.Background(), fleetTestCfg(srv.URL))
+	devs, err := Fleet(context.Background(), fleetTestCfg(t, srv.URL))
 	if err != nil {
 		t.Fatalf("old reader must not fail on the new payload: %v", err)
 	}
