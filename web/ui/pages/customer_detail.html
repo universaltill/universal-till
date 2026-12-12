@@ -91,7 +91,7 @@
     <li>
       <span class="tag">{{ if eq .Kind "billing" }}{{ T "customers.field.billing_address" }}{{ else }}{{ T "customers.field.delivery_address" }}{{ end }}</span>
       <span class="muted">{{ date .ValidFrom }} &ndash; {{ if .ValidTo }}{{ date .ValidTo }}{{ else }}{{ T "customers.address.current" }}{{ end }} &middot; {{ .Orders }} {{ T "customers.address.orders" }}</span>
-      <bdi>{{ .Line }}</bdi>
+      <bdi>{{ .Line }}{{ if .Address.Country }}, {{ countryName .Address.Country }}{{ end }}</bdi>
     </li>
     {{ end }}
   </ul>
@@ -124,7 +124,7 @@
 <div class="card">
   <h2>{{ .Title }}</h2>
   {{ if $r.Address.Company }}<p style="margin:0"><strong><bdi>{{ $r.Address.Company }}</bdi></strong></p>{{ end }}
-  <p style="margin:0"><bdi>{{ $r.Address.OneLine }}</bdi>{{ if $r.Address.Country }} <span class="muted" dir="ltr">{{ $r.Address.Country }}</span>{{ end }}</p>
+  <p style="margin:0"><bdi>{{ $r.Address.OneLine }}{{ if $r.Address.Country }}, {{ countryName $r.Address.Country }}{{ end }}</bdi></p>
   {{ if $r.Phone }}<p style="margin:.3rem 0 0"><span class="muted">{{ T "customers.field.delivery_phone" }}</span> <bdi dir="ltr">{{ $r.Phone }}</bdi></p>{{ end }}
   {{ if $r.Instructions }}<p style="margin:.3rem 0 0; white-space:pre-wrap"><bdi>{{ $r.Instructions }}</bdi></p>{{ end }}
   {{ if $r.VATNumber }}<p style="margin:.3rem 0 0"><span class="muted">{{ T "customers.field.vat_number" }}</span> <bdi dir="ltr">{{ $r.VATNumber }}</bdi></p>{{ end }}

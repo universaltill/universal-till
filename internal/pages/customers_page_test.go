@@ -161,7 +161,8 @@ func TestCustomerAddresses_PostRules(t *testing.T) {
 		_ = dp.Db.QueryRow(`SELECT COUNT(*) FROM customer_address WHERE customer_id='c-pat'`).Scan(&n)
 		return
 	}
-	add := url.Values{"kind": {"address"}, "address_line1": {"9 New Street"}, "address_city": {"Leeds"}}
+	setSetting(t, dp, "store.country", "GB")
+	add := url.Values{"kind": {"address"}, "address_line1": {"9 New Street"}, "address_city": {"Leeds"}, "address_country": {"GB"}}
 	if rec := custDo(mux, http.MethodPost, "/ui/customers/c-pat/addresses", add, map[string]string{"Origin": "https://evil.example.org"}); rec.Code != 403 || count() != 0 {
 		t.Fatalf("cross-site: %d rows=%d", rec.Code, count())
 	}
@@ -179,7 +180,7 @@ func TestCustomerAddresses_PostRules(t *testing.T) {
 		t.Fatalf("replace: %d rows=%d", code, count())
 	}
 	page := custDo(mux, http.MethodGet, "/customers/c-pat/addresses/new", nil, nil).Body.String()
-	for _, want := range []string{"Replaces", "5 Elm Way", "Also use for billing", `name="kind"`} {
+	for _, want := range []string{"Replaces", "5 Elm Way", "Also use for billing", `name="kind"`, `data-country-pick`, `value="United Kingdom"`, `<li role="option" data-code="FR" data-name="France">`, `name="address_country" value="GB"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("add form lacks %q", want)
 		}
@@ -188,6 +189,9 @@ func TestCustomerAddresses_PostRules(t *testing.T) {
 		t.Fatalf("delete of a historic row = %d, want 404", code)
 	}
 	detail := custDo(mux, http.MethodGet, "/customers/c-pat", nil, nil).Body.String()
+	if !strings.Contains(detail, "United Kingdom") || strings.Contains(detail, ">GB<") {
+		t.Fatal("the card shows the country name, not the code")
+	}
 	if !strings.Contains(detail, "5 Elm Way") || !strings.Contains(detail, "Delete?") || strings.Contains(detail, "Correct this address") {
 		t.Fatal("detail must show the current address with an inline Delete? strip and no correct/moved choice")
 	}

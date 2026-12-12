@@ -3,6 +3,7 @@ package httpx
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/universaltill/universal-till/internal/countries"
 	"html/template"
 	"io/fs"
 	"maps"
@@ -1304,6 +1305,27 @@ func FuncsFor(locale string) template.FuncMap {
 	// a caller accidentally handed a non-RFC3339 string (e.g. an already
 	// "2006-01-02"-shaped date) degrades to its raw form, still visible,
 	// rather than a silently blank cell.
+	// {{ countryName .Country }}: the country's name in the viewer's language
+	// (never the ISO code); an unknown code is returned as typed.
+	funcs["countryName"] = func(code string) string {
+		code = strings.ToUpper(strings.TrimSpace(code))
+		if k := countries.NameKey(code); k != "" {
+			return T(locale, k)
+		}
+		return code
+	}
+	// {{ range countryList }}: every country {Code, Name}, sorted by name in the
+	// viewer's language (the address form's searchable country list).
+	funcs["countryList"] = func() []map[string]string {
+		codes := append([]string(nil), countries.Codes...)
+		name := func(c string) string { return T(locale, countries.NameKey(c)) }
+		countries.SortByName(codes, locale, name)
+		out := make([]map[string]string, 0, len(codes))
+		for _, c := range codes {
+			out = append(out, map[string]string{"Code": c, "Name": name(c)})
+		}
+		return out
+	}
 	funcs["date"] = func(v any) string {
 		switch t := v.(type) {
 		case time.Time:

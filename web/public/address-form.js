@@ -78,4 +78,43 @@
       if (!blk.hidden) { var f = blk.querySelector('input, textarea'); if (f) f.focus(); }
     });
   });
+  // Searchable country list: type to filter by name (or code), arrows + Enter or tap to pick.
+  // The visible box holds the name; the hidden input holds the ISO alpha-2 code that is stored.
+  function plain(t) { return (t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-country-pick]'), function (box) {
+    var input = box.querySelector('[data-country-input]'), code = box.querySelector('[data-country-code]'), list = box.querySelector('[data-country-list]');
+    var opts = Array.prototype.slice.call(list.querySelectorAll('[role=option]')), cur = -1;
+    function nameOf(c) { var o = opts.filter(function (x) { return x.getAttribute('data-code') === (c || '').toUpperCase(); })[0]; return o ? o.getAttribute('data-name') : (c || ''); }
+    function sync() { input.value = nameOf(code.value); }
+    function shown() { return opts.filter(function (o) { return !o.hidden; }); }
+    function mark(i) {
+      var s = shown(); cur = Math.max(-1, Math.min(s.length - 1, i));
+      opts.forEach(function (o) { o.setAttribute('aria-selected', 'false'); });
+      if (cur >= 0) { s[cur].setAttribute('aria-selected', 'true'); s[cur].scrollIntoView({ block: 'nearest' }); }
+    }
+    function open() { list.hidden = false; input.setAttribute('aria-expanded', 'true'); }
+    function close() { list.hidden = true; input.setAttribute('aria-expanded', 'false'); cur = -1; }
+    function filter() {
+      var q = plain(input.value);
+      opts.forEach(function (o) { o.hidden = q !== '' && plain(o.getAttribute('data-name')).indexOf(q) < 0 && o.getAttribute('data-code').toLowerCase() !== q; });
+      mark(shown().length ? 0 : -1);
+    }
+    function pick(o) {
+      code.value = o.getAttribute('data-code'); input.value = o.getAttribute('data-name');
+      code.dispatchEvent(new Event('change', { bubbles: true })); close();
+    }
+    input.addEventListener('focus', function () { input.select(); opts.forEach(function (o) { o.hidden = false; }); open(); mark(opts.indexOf(opts.filter(function (o) { return o.getAttribute('data-code') === code.value; })[0])); });
+    input.addEventListener('input', function () { open(); filter(); });
+    input.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); open(); mark(cur + 1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); mark(cur - 1); }
+      else if (e.key === 'Enter') { if (!list.hidden && cur >= 0) { e.preventDefault(); pick(shown()[cur]); } }
+      else if (e.key === 'Escape') { if (!list.hidden) { e.preventDefault(); sync(); close(); } }
+    });
+    list.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    list.addEventListener('click', function (e) { var o = e.target.closest('[role=option]'); if (o) pick(o); });
+    input.addEventListener('blur', function () { sync(); close(); });
+    // A finder result (or anything else) that sets the code updates the shown name.
+    code.addEventListener('input', sync);
+  });
 })();

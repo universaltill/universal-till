@@ -55,9 +55,14 @@
       <input type="text" id="{{ $ID }}region" name="{{ $P }}_region" value="{{ index $A "region" }}" maxlength="80" dir="auto" autocomplete="address-level1" autocapitalize="words" data-testid="{{ .TID }}-region">
     </div>
     {{ if .ShowCountry }}
-    <div class="sd-field">
-      <label for="{{ $ID }}country">{{ T "address.country" }}</label>
-      <input type="text" id="{{ $ID }}country" name="{{ $P }}_country" value="{{ if index $A "country" }}{{ index $A "country" }}{{ else }}{{ .Country }}{{ end }}" maxlength="2" dir="ltr" autocapitalize="characters" spellcheck="false" autocomplete="country" data-testid="{{ .TID }}-country">
+    {{ $cc := index $A "country" }}{{ if not $cc }}{{ $cc = .Country }}{{ end }}
+    <div class="sd-field ca-country" data-country-pick>
+      <label for="{{ $ID }}country-name">{{ T "address.country" }}</label>
+      <input type="text" id="{{ $ID }}country-name" role="combobox" aria-expanded="false" aria-controls="{{ $ID }}country-list" aria-autocomplete="list" autocomplete="off" spellcheck="false" dir="auto" value="{{ if $cc }}{{ countryName $cc }}{{ end }}" data-country-input data-testid="{{ .TID }}-country">
+      <input type="hidden" name="{{ $P }}_country" value="{{ $cc }}" data-country-code>
+      <ul class="ca-country-list" id="{{ $ID }}country-list" role="listbox" hidden data-country-list>
+        {{ range countryList }}<li role="option" data-code="{{ .Code }}" data-name="{{ .Name }}">{{ .Name }}</li>{{ end }}
+      </ul>
     </div>
     {{ end }}
   </div>

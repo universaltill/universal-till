@@ -9612,3 +9612,8 @@ a[data-delivery-waiting]::after { content: ""; position: absolute; inset-block-s
 .cust-head .btn.danger{flex:none}
 .cust-lastnote{margin:0 0 .4rem;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .cust-cards .card{padding:.6rem .8rem}.cust-tabs{margin-block:.3rem}
+.ca-country{position:relative}
+.ca-country-list{list-style:none;margin:.2rem 0 0;padding:0;max-block-size:11.5rem;overflow:auto;border:1px solid var(--control-border,var(--muted));border-radius:var(--radius,10px);background:var(--surface);position:absolute;inset-inline:0;inset-block-start:100%;z-index:5;overscroll-behavior:contain}
+.ca-country-list[hidden],.ca-country-list li[hidden]{display:none}
+.ca-country-list li{min-block-size:44px;padding:.45rem .7rem;display:flex;align-items:center;border-block-end:1px solid var(--border);cursor:pointer}
+.ca-country-list li[aria-selected=true],.ca-country-list li:hover{background:var(--surface-2);outline:2px solid var(--accent);outline-offset:-2px}
