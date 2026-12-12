@@ -27,7 +27,11 @@
     });
   });
   Array.prototype.forEach.call(document.querySelectorAll('[data-ctab-link]'), function (a) {
-    a.addEventListener('click', function (e) { e.preventDefault(); open(a.getAttribute('data-ctab-link'), true); });
+    a.addEventListener('click', function (e) {
+      e.preventDefault(); open(a.getAttribute('data-ctab-link'), true);
+      var then = a.getAttribute('data-then-click'), b = then && document.querySelector(then);
+      if (b) b.click();
+    });
   });
   var h = (location.hash || '').replace('#', '');
   open(h === 'visits' || h === 'history' ? h : (document.body.hasAttribute('data-customer-open-visits') ? 'visits' : 'info'));

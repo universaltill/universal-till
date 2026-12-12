@@ -29,15 +29,26 @@
         <dt class="muted">{{ T "customers.field.phone" }}</dt><dd>{{ if $c.Phone }}<a href="tel:{{ $c.Phone }}" dir="ltr">{{ $c.Phone }}</a>{{ else }}&ndash;{{ end }}</dd>
         <dt class="muted">{{ T "customers.field.email" }}</dt><dd>{{ if $c.Email }}<a href="mailto:{{ $c.Email }}" dir="ltr">{{ $c.Email }}</a>{{ else }}&ndash;{{ end }}</dd>
         <dd class="cust-offers">{{ if $c.MarketingConsent }}&#10003; {{ T "customers.consent.yes" }}{{ else }}{{ T "customers.consent.no" }}{{ end }}</dd>
-        {{ if .lastNote }}<dt class="muted">{{ T "customers.notes.last" }}</dt><dd class="cust-lastnote"><bdi>{{ .lastNote.Note }}</bdi></dd>{{ end }}
       </dl>
       <div class="cust-actions">
         {{ if .canWrite }}<a class="btn secondary sm" href="/customers/{{ $c.ID }}/edit">{{ T "customers.edit" }}</a>{{ end }}
-        {{ if .lastNote }}<a class="btn secondary sm" href="#visits" data-ctab-link="visits">{{ T "customers.notes.all" }}</a>{{ end }}
       </div>
     </div>
     {{ if $c.HasDelivery }}{{ template "address_card" dict "Row" $c.Delivery "Title" (T "customers.field.delivery_address") "C" $c "W" .canWrite }}{{ end }}
     {{ if $c.HasBilling }}{{ template "address_card" dict "Row" $c.Billing "Title" (T "customers.field.billing_address") "C" $c "W" .canWrite }}{{ end }}
+    <div class="card" data-testid="last-note">
+      <h2>{{ T "customers.notes.last" }}</h2>
+      {{ if .lastNote }}
+      <p class="muted" style="margin:0">{{ datetime .lastNote.CreatedAt }}{{ if .lastNote.AuthorName }} &middot; {{ .lastNote.AuthorName }}{{ end }}</p>
+      <p class="cust-lastnote"><bdi>{{ .lastNote.Note }}</bdi></p>
+      <div class="cust-actions">
+        {{ if .canWrite }}<a class="btn secondary sm" href="#visits" data-ctab-link="visits" data-then-click="[data-reveal='#note-edit-{{ .lastNote.ID }}']">{{ T "customers.edit" }}</a>{{ end }}
+        <a class="btn secondary sm" href="#visits" data-ctab-link="visits">{{ T "customers.notes.all" }}</a>
+      </div>
+      {{ else if .canWrite }}
+      <a class="btn secondary sm" href="#visits" data-ctab-link="visits" data-then-click="[data-reveal='#note-new']">+ {{ T "customers.visitnote.add" }}</a>
+      {{ else }}<p class="muted" style="margin:0">&ndash;</p>{{ end }}
+    </div>
   </div>
   {{ if .canWrite }}
   <a class="btn add" href="/customers/{{ $c.ID }}/addresses/new{{ if and $c.HasDelivery (not $c.HasBilling) }}?kind=billing{{ end }}">+ {{ T "customers.address.add" }}</a>

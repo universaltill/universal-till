@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 // ut-docs#8120 slice 1: add, edit and remove a customer by hand.
@@ -228,5 +229,26 @@ func TestCustomerSlice3_VisitNotesAddOnSaleAndLooseDeleteAndReplica(t *testing.T
 	}
 	if body := custDo(mux, http.MethodGet, "/customers/c-pat", nil, nil).Body.String(); strings.Contains(body, "Delete note") || strings.Contains(body, "Add a note to this visit") {
 		t.Error("a replica detail must not offer note writes")
+	}
+}
+
+func TestCustomerInfoTab_LastNoteBlockOrAddNote(t *testing.T) {
+	mux, _ := customersRig(t)
+	empty := custDo(mux, http.MethodGet, "/customers/c-lee", nil, nil).Body.String()
+	if !strings.Contains(empty, `data-testid="last-note"`) || !strings.Contains(empty, `#note-new`) || strings.Contains(empty, "All notes") {
+		t.Fatal("a customer without notes shows an Add note button in the last-note block")
+	}
+	if code, _, _ := custPost(mux, "/ui/customers/c-lee/visit-notes", url.Values{"note": {"older note"}}); code != http.StatusSeeOther {
+		t.Fatal(code)
+	}
+	time.Sleep(5 * time.Millisecond)
+	if code, _, _ := custPost(mux, "/ui/customers/c-lee/visit-notes", url.Values{"note": {"newest note"}}); code != http.StatusSeeOther {
+		t.Fatal(code)
+	}
+	body := custDo(mux, http.MethodGet, "/customers/c-lee", nil, nil).Body.String()
+	i := strings.Index(body, `data-testid="last-note"`)
+	blk := body[i : i+900]
+	if i < 0 || !strings.Contains(blk, "newest note") || strings.Contains(blk, "older note") || !strings.Contains(blk, "All notes") || !strings.Contains(blk, "note-edit-") {
+		t.Fatalf("last-note block = %s", blk)
 	}
 }
