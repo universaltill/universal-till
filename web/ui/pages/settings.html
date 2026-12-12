@@ -170,7 +170,7 @@
        quiet "new shop" last. Nothing here types text. */}}
   {{ with .healNotice }}
   <div class="set-gap-s register-blocked" data-testid="heal-notice" data-heal-reason="{{ .reason }}" role="status">
-    <p>⏸ {{ .sentence }}</p>
+    <p dir="auto">⏸ {{ .sentence }}</p>
     {{ if .button }}<a class="btn btn-touch" href="{{ .href }}" data-testid="heal-notice-action">{{ .button }}</a>{{ end }}
   </div>
   {{ end }}

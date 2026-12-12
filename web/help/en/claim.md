@@ -81,7 +81,7 @@ A till that the cloud stops accepting **reconnects by itself**: you do not need 
 **The till fixes it by itself (nothing to press):**
 
 - **Reconnecting…**: the till is getting its connection back right now, usually within a couple of minutes. When it is done, a short message says **This till is connected to your shop again**, and Settings → Tills & devices → This till shows **Reconnected by itself on** the date. Settings → Backups says "Copies to your account are paused while this till reconnects. They start again by themselves."
-- **Reconnects** and a date: the till waits for that date and then reconnects by itself. You can ignore it, or use a code to be quicker.
+- **Reconnects at** a time (later today) or **Reconnects on** a date: the till waits until then and reconnects by itself. You can ignore it, or use a code to be quicker.
 
 **The till needs a person (one button, never more):** the status bar shows a short line and one button after a dot. The same words and the same button are on Settings → Tills & devices → This till and in Settings → Tills & devices → Shop and sync. Tap the status-bar line to go to the button's page.
 
@@ -94,7 +94,7 @@ A till that the cloud stops accepting **reconnects by itself**: you do not need 
 - **Shop permanently deleted** → **Download your data** or **Register as a new shop**: the undo period is over and the shop cannot come back. Selling still works and sales stay on the till. Download your data first, then register this till as a new shop.
 - **In use on two devices** → **Open Shop and sync**: this till's data is in use on two devices and only one can stay connected. Keep using one, reconnect it with a code, and set the other up again as a new additional till.
 
-A cashier sees the same words without a button and is told to ask a manager to open Settings. Settings → Tills & devices → Shop and sync has the code field open when you arrive from a button. **Reconnect this till** and **Register as a new shop** there are for a shop with no online account.
+A cashier sees the same words without a button, followed by **Ask a manager**: a manager opens Settings and presses the button. Settings → Tills & devices → Shop and sync has the code field open when you arrive from a button. **Reconnect this till** and **Register as a new shop** there are for a shop with no online account.
 
 ## When Claim this store or Accept terms fails
 
