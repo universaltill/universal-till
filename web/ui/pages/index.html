@@ -576,6 +576,13 @@
           <span class="notice-text"></span>
           <button type="button" class="notice-dismiss" aria-label="{{ T "notice.dismiss" }}">✕</button>
         </div>
+        <!-- ut-docs#8076: non-modal progress/outcome line while the screen asks
+             the till whether a payment whose answer was lost went through. -->
+        <div id="payment-check" class="pos-notice info" role="status" aria-live="polite" hidden
+             data-testid="payment-check"
+             data-msg-checking="{{ T "tender.check.checking" }}"
+             data-msg-not-through="{{ T "tender.check.not_through" }}"
+             data-msg-unknown="{{ T "tender.check.unknown" }}"><span class="notice-text"></span></div>
 
         {{ if onreader }}<div id="reader-paying" class="tap-panel reader-paying" role="status" aria-live="assertive" data-testid="reader-paying"
              data-msg-slow="{{ T "reader.paying.slow" }}" hidden>
