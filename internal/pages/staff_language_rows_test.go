@@ -3,6 +3,7 @@ package pages
 import (
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -32,11 +33,11 @@ func TestStaffLanguageRows_EveryProjectLanguageWithPercentAndWhatYouCanDoWithIt(
 		t.Fatalf("rows = %d (%+v), want 8: ar de el en fr zh plus the visible en-GB and en-US", len(rows), rows)
 	}
 	gb, ok := staffRowFor(rows, "en-GB")
-	if !ok || gb.Name != "English (United Kingdom)" || gb.Percent != 97.5 || !gb.Variant || !gb.Same || gb.Selectable() || !gb.Checked {
+	if !ok || gb.Name != "English (United Kingdom)" || gb.Percent != 97.5 || !gb.Variant || !gb.Same || !gb.Selectable() || gb.State() != "installed" || !gb.Checked {
 		t.Errorf("en-GB = %+v, want a visible 97.5%% row that rides on English (not selectable on its own)", gb)
 	}
 	us, _ := staffRowFor(rows, "en-US")
-	if us.Name != "English (United States)" || us.Percent != 96 || us.Selectable() {
+	if us.Name != "English (United States)" || us.Percent != 96 || !us.Selectable() || us.State() != "installed" {
 		t.Errorf("en-US = %+v", us)
 	}
 	de, _ := staffRowFor(rows, "de")
@@ -48,12 +49,12 @@ func TestStaffLanguageRows_EveryProjectLanguageWithPercentAndWhatYouCanDoWithIt(
 		t.Errorf("ar = %+v, want installed, not ticked, low (58.9%%)", ar)
 	}
 	fr, _ := staffRowFor(rows, "fr")
-	if fr.Installed || !fr.Offered || !fr.Checked || fr.Low || !fr.Selectable() {
+	if fr.Installed || !fr.Offered || !fr.Checked || fr.Low || !fr.Selectable() || fr.State() != "offered" {
 		t.Errorf("fr = %+v, want offered for download, ticked (it was saved), not low (97%%)", fr)
 	}
 	el, _ := staffRowFor(rows, "el")
-	if el.Installed || el.Offered || el.Checked || el.Selectable() || !el.Low {
-		t.Errorf("el = %+v, want shown at 12%% but not selectable", el)
+	if el.Installed || el.Offered || el.Checked || !el.Selectable() || el.State() != "unpublished" || !el.Low {
+		t.Errorf("el = %+v, want shown at 12%%, selectable, and unpublished (ticking says so)", el)
 	}
 	zh, ok := staffRowFor(rows, "zh")
 	if !ok || zh.Percent != 40 {
@@ -99,4 +100,31 @@ func TestStaffLanguagesSave_CatalogLanguageNotInstalledIsKeptAndUnknownRefused(t
 	if rec = postForm(mux, "/api/settings/staff-languages", url.Values{"staff_locales": {"en", "xx"}}, &mgrUser); rec.Code != http.StatusBadRequest {
 		t.Fatalf("a language neither installed nor offered = %d, want 400", rec.Code)
 	}
+}
+
+func TestStaffLanguageDownload_OfferedQueuesUnofferedIsUnavailableAndStatusFollowsTheQueue(t *testing.T) {
+	mux, dp := customersRig(t)
+	registerStaffLanguageDownload(mux, dp)
+	t.Cleanup(resetSetupLanguageCatalog)
+	c := &setupLangCatalogCache
+	c.mu.Lock()
+	c.fetched, c.lastSuccess, c.lastAttempt = true, time.Now(), time.Now()
+	c.entries = []marketplace.PluginSummary{{ID: "l-fr", CanonicalType: "language", AvailableLocales: []string{"fr"}}}
+	c.mu.Unlock()
+	hdr := map[string]string{"Origin": "http://example.com"}
+	rec := custDo(mux, http.MethodPost, "/ui/settings/staff-language-download", url.Values{"locale": {"fr"}}, hdr)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `data-state="installing"`) {
+		t.Fatalf("offered pack = %d %s, want installing", rec.Code, rec.Body.String())
+	}
+	if rec = custDo(mux, http.MethodGet, "/ui/settings/staff-language-download?locale=fr", nil, nil); !strings.Contains(rec.Body.String(), `data-state="installing"`) {
+		t.Fatalf("status while queued = %s", rec.Body.String())
+	}
+	rec = custDo(mux, http.MethodPost, "/ui/settings/staff-language-download", url.Values{"locale": {"el"}}, hdr)
+	if !strings.Contains(rec.Body.String(), `data-state="unavailable"`) || !strings.Contains(rec.Body.String(), "Not published yet, try later") {
+		t.Fatalf("unpublished pack = %s", rec.Body.String())
+	}
+	if rec = custDo(mux, http.MethodPost, "/ui/settings/staff-language-download", url.Values{"locale": {"fr"}}, map[string]string{"Origin": "http://evil.example"}); rec.Code != http.StatusForbidden {
+		t.Errorf("cross-site = %d", rec.Code)
+	}
+	_ = dp
 }

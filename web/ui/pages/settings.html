@@ -2907,12 +2907,14 @@
      language is listed here so the admin can choose; the shop's default
      language is always on (disabled + a hidden input carrying it), and the
      server refuses a list without it. -->
+<script src="/public/staff-languages.js?v={{ assetv "public/staff-languages.js" }}" defer></script>
 <div class="card" id="settings-staff-languages">
   <h2>{{ T "settings.staff_languages.title" }}</h2>
   <p class="muted">{{ T "settings.staff_languages.help" }}</p>
   <fieldset class="set-lock" data-lock-region="settings-staff-languages"{{ if index $.lockedRegions "settings-staff-languages" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-staff-languages" }}{{ template "set-lock-note" }}{{ end }}
-  <form hx-post="/api/settings/staff-languages" hx-swap="none" data-after-request="ok not-html reload:settings-save; fail status:400 text-response:staff-languages-msg; fail not-status:400 clear-text:staff-languages-msg save-error:settings-save-error">
+  <form data-slang-form data-q-download="{{ T "settings.staff_languages.q_download" }}" data-q-unpublished="{{ T "settings.staff_languages.q_unpublished" }}" data-q-offline="{{ T "settings.staff_languages.q_offline" }}" data-t-ok="{{ T "settings.staff_languages.ok" }}" data-t-cancel="{{ T "common.cancel" }}" data-t-default-on="{{ T "settings.staff_languages.default_on" }}" data-t-failed="{{ T "settings.staff_languages.download_failed" }}"
+        hx-post="/api/settings/staff-languages" hx-swap="none" data-after-request="ok not-html reload:settings-save; fail status:400 text-response:staff-languages-msg; fail not-status:400 clear-text:staff-languages-msg save-error:settings-save-error">
     {{ $sel := .staffLocaleSet }}{{ $def := .defaultStaffLocale }}
     <fieldset class="staff-lang-list">
       <legend class="visually-hidden">{{ T "settings.staff_languages.title" }}</legend>
@@ -2922,17 +2924,16 @@
            catalog: ticked = downloaded when saved. Otherwise shown, not
            choosable yet. A low share is the manager's call: the rest stays English. */}}
       {{ range .staffLangRows }}
-      <label class="staff-lang-opt">
+      <label class="staff-lang-opt" data-slang-row>
         <input type="checkbox" name="staff_locales" value="{{ .Locale }}" data-testid="staff-lang-{{ .Locale }}"
-               {{ if .Checked }}checked{{ end }}{{ if or .Default (not .Selectable) }} disabled{{ end }}>
+               data-slang-state="{{ .State }}" data-slang-name="{{ .Name }}"{{ if .Default }} data-slang-default{{ end }}
+               {{ if .Checked }}checked{{ end }}>
         <bdi>{{ .Name }}</bdi>
         {{ if .HasPercent }}<span class="muted" data-testid="staff-lang-pct-{{ .Locale }}">{{ printf "%.0f" .Percent }}%</span>{{ end }}
         {{ if .Default }}<span class="muted">({{ T "settings.staff_languages.default" }})</span>
         {{ else if .Same }}<span class="muted">· {{ T "settings.staff_languages.same" }}</span>
-        {{ else if .Variant }}<span class="muted">· {{ T "settings.staff_languages.not_published" }}</span>
-        {{ else if .Installed }}{{ if .Low }}<span class="muted">· {{ T "settings.staff_languages.low" }}</span>{{ end }}
-        {{ else if .Offered }}<span class="muted">· {{ T "settings.staff_languages.downloads" }}{{ if .Low }} · {{ T "settings.staff_languages.low" }}{{ end }}</span>
-        {{ else }}<span class="muted">· {{ T "settings.staff_languages.not_published" }}</span>{{ end }}
+        {{ else if .Low }}<span class="muted">· {{ T "settings.staff_languages.low" }}</span>{{ end }}
+        <span class="muted" data-slang-status role="status" aria-live="polite"></span>
       </label>
       {{ end }}
       {{ else }}

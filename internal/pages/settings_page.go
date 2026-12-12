@@ -632,6 +632,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 	registerShopDetails(mux, d)
 	registerReleaseNotes(mux, d)            // ut-docs#3091: the after-update chip's dismiss
 	registerSettingsLanguageInstall(mux, d) // ut-docs#4477: the Language card's install chip
+	registerStaffLanguageDownload(mux, d)   // Languages shown to staff: download a pack on tick
 	mux.HandleFunc("/settings", func(w http.ResponseWriter, r *http.Request) {
 		// ut-docs#3079: a cashier is sale-only — the whole page is gated,
 		// not just its individual cards/actions.

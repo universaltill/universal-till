@@ -612,6 +612,7 @@ func cloudSaveShopDetails(ctx context.Context, d *common.Deps, baseRev int64, va
 	}
 	if len(kv) > 0 {
 		kv[shopdetails.KeyChangedAt] = time.Now().UTC().Format(time.RFC3339)
+		// settings-write:allow cloud directive, main till only (refused above on an additional till)
 		if err := d.Settings.SetMany(ctx, kv); err != nil {
 			return "", err
 		}

@@ -2,6 +2,8 @@ package pages
 
 import (
 	"context"
+	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -43,8 +45,22 @@ type staffLangRow struct {
 	Same    bool
 }
 
-// Selectable: the checkbox is enabled for it.
-func (r staffLangRow) Selectable() bool { return !r.Variant && (r.Installed || r.Offered) }
+// Selectable: every row can be ticked (nothing is greyed out). What ticking
+// does depends on State.
+func (r staffLangRow) Selectable() bool { return true }
+
+// State is what ticking the row means: "installed" (just ticks), "offered"
+// (the pack is downloaded after a confirm) or "unpublished" (no pack exists
+// yet: the page says so and unticks).
+func (r staffLangRow) State() string {
+	switch {
+	case r.Installed || r.Same:
+		return "installed"
+	case r.Offered:
+		return "offered"
+	}
+	return "unpublished"
+}
 
 var weblateStats = &langstats.Cache{Fetch: func(ctx context.Context) ([]langstats.Lang, error) {
 	return langstats.Fetch(ctx, netaccess.NewClient(4*time.Second), langstats.URL)
@@ -142,4 +158,73 @@ func hasBase(stats []langstats.Lang, base string) bool {
 		}
 	}
 	return false
+}
+
+// staffLanguageDownloadView is the status chip next to a language row.
+type staffLanguageDownloadView struct {
+	State      string // installing | ready | unavailable
+	NativeName string
+}
+
+// staffLanguageDownloadState: ready when installed, installing while the pack
+// is queued, else unavailable (the pack left the queue without arriving: no
+// listing for it right now).
+func staffLanguageDownloadState(ctx context.Context, d *common.Deps, locale string) staffLanguageDownloadView {
+	locale = baseLang(strings.TrimSpace(locale))
+	v := staffLanguageDownloadView{NativeName: httpx.NativeLanguageName(locale)}
+	if installedLocaleFor(locale) != "" {
+		v.State = "ready"
+		return v
+	}
+	pending, err := loadPendingBasePlugins(ctx, d)
+	if err != nil || slices.Contains(pending, basePluginSpec{CanonicalType: "language", Locale: locale}) {
+		v.State = "installing" // unknown: keep waiting rather than give up
+		return v
+	}
+	v.State = "unavailable"
+	return v
+}
+
+func registerStaffLanguageDownload(mux *http.ServeMux, d *common.Deps) {
+	serve := func(w http.ResponseWriter, r *http.Request, v staffLanguageDownloadView) {
+		w.Header().Set("Cache-Control", "no-store")
+		httpx.RenderPartial("ui/partials/staff_language_download.html", v)(w, r)
+	}
+	// POST: queue the pack (only a locale the catalog offers); answers the chip.
+	mux.HandleFunc("POST /ui/settings/staff-language-download", func(w http.ResponseWriter, r *http.Request) {
+		if !sameOriginRequest(r) || !canPerform(d, r, "settings") {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		if err := r.ParseForm(); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		locale := baseLang(strings.TrimSpace(r.PostFormValue("locale")))
+		v := staffLanguageDownloadView{NativeName: httpx.NativeLanguageName(locale)}
+		switch {
+		case locale == "" || len(locale) > 12:
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		case installedLocaleFor(locale) != "":
+			v.State = "ready"
+		case queueLanguageDownload(r.Context(), d, locale):
+			v.State = "installing"
+		default:
+			v.State = "unavailable"
+		}
+		serve(w, r, v)
+	})
+	mux.HandleFunc("GET /ui/settings/staff-language-download", func(w http.ResponseWriter, r *http.Request) {
+		if !canPerform(d, r, "settings") {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		locale := baseLang(strings.TrimSpace(r.URL.Query().Get("locale")))
+		if locale == "" || len(locale) > 12 {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		serve(w, r, staffLanguageDownloadState(r.Context(), d, locale))
+	})
 }
