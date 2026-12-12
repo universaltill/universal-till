@@ -220,3 +220,48 @@ func TestFindCustomerDuplicates_EmailPhoneNamePostcodeAndExcludesSelf(t *testing
 		t.Errorf("cap 3: %q", got)
 	}
 }
+
+// B1 (8120): on edit only a field whose value changed is matched against
+// other customers; an unchanged shared email/phone/name+postcode never warns.
+func TestFindCustomerDuplicates_EditMatchesOnlyChangedFields(t *testing.T) {
+	d, repo := cpOpen(t)
+	mustExec(t, d, `INSERT INTO settings (key, value) VALUES ('store.country','GB')`)
+	ctx := context.Background()
+	mustExec(t, d, `INSERT INTO customers (id, name, email, phone, phone_e164, postcode) VALUES ('a','Ann Twin','twin@example.com','07700 900123','+447700900123','AB1 2CD')`)
+	mustExec(t, d, `INSERT INTO customers (id, name, email, phone, phone_e164, postcode) VALUES ('b','Ann Twin','twin@example.com','07700 900123','+447700900123','AB1 2CD')`)
+	ids := func(in CustomerInput, ex string) string {
+		got, err := repo.FindCustomerDuplicates(ctx, in, ex)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var s []string
+		for _, g := range got {
+			s = append(s, g.ID)
+		}
+		return strings.Join(s, ",")
+	}
+	same := CustomerInput{Name: "Ann Twin", Email: "TWIN@example.com ", Phone: "+44 7700 900123", Postcode: "ab12cd", Address: "new address", MarketingConsent: true}
+	if got := ids(same, "b"); got != "" {
+		t.Errorf("edit with nothing identifying changed warned: %q", got)
+	}
+	if got := ids(same, ""); got != "a,b" {
+		t.Errorf("add still checks every field: %q", got)
+	}
+	in := same
+	in.Email = "other@example.com"
+	in.Phone = "07700 900123"
+	if got := ids(in, "b"); got != "" {
+		t.Errorf("changed email with no match: %q", got)
+	}
+	mustExec(t, d, `INSERT INTO customers (id, name, email) VALUES ('c','Cee','new@example.com')`)
+	in.Email = "new@example.com"
+	if got := ids(in, "b"); got != "c" {
+		t.Errorf("changed email onto another customer: %q", got)
+	}
+	in = same
+	in.Name = "Ann Twin Jr"
+	mustExec(t, d, `INSERT INTO customers (id, name, postcode) VALUES ('j','Ann Twin Jr','AB1 2CD')`)
+	if got := ids(in, "b"); got != "j" {
+		t.Errorf("changed name onto name+postcode match: %q", got)
+	}
+}

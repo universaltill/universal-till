@@ -157,7 +157,9 @@ func (r *POSRepo) UpdateCustomer(ctx context.Context, actorID, id string, in Cus
 
 // FindCustomerDuplicates applies the import's match order (email, phone,
 // name + postcode) and returns up to 3 other live customers. Blank fields
-// never match; excludeID (the customer being edited) never counts.
+// never match; excludeID (the customer being edited) never counts. On an edit
+// (excludeID set) only a field whose folded value differs from the stored row
+// is matched: a match on an unchanged value is not news to the user (8120 B1).
 func (r *POSRepo) FindCustomerDuplicates(ctx context.Context, in CustomerInput, excludeID string) ([]CustomerDuplicate, error) {
 	imp := &CustomerImportRepo{}
 	var ids []string
@@ -170,16 +172,31 @@ func (r *POSRepo) FindCustomerDuplicates(ctx context.Context, in CustomerInput, 
 			}
 		}
 	}
-	found, err := imp.FindByEmail(ctx, r.db, in.Email)
+	region, err := imp.Region(ctx, r.db)
 	if err != nil {
 		return nil, err
 	}
-	add(found)
-	if in.Phone != "" {
-		region, err := imp.Region(ctx, r.db)
+	emailChanged, phoneChanged, nameChanged, postcodeChanged := true, true, true, true
+	if excludeID != "" {
+		cur, ok, err := imp.Get(ctx, r.db, excludeID)
 		if err != nil {
 			return nil, err
 		}
+		if ok {
+			emailChanged = FoldEmail(in.Email) != FoldEmail(cur.Email)
+			phoneChanged = PhoneKey(in.Phone, region) != PhoneKey(cur.Phone, region)
+			nameChanged = FoldText(in.Name) != FoldText(cur.Name)
+			postcodeChanged = FoldPostcode(in.Postcode) != FoldPostcode(cur.Postcode)
+		}
+	}
+	var found []string
+	if emailChanged {
+		if found, err = imp.FindByEmail(ctx, r.db, in.Email); err != nil {
+			return nil, err
+		}
+		add(found)
+	}
+	if in.Phone != "" && phoneChanged {
 		pending, err := imp.PendingPhoneIndex(ctx, r.db, region)
 		if err != nil {
 			return nil, err
@@ -189,10 +206,12 @@ func (r *POSRepo) FindCustomerDuplicates(ctx context.Context, in CustomerInput, 
 		}
 		add(found)
 	}
-	if found, err = imp.FindByNamePostcode(ctx, r.db, in.Name, in.Postcode); err != nil {
-		return nil, err
+	if nameChanged || postcodeChanged {
+		if found, err = imp.FindByNamePostcode(ctx, r.db, in.Name, in.Postcode); err != nil {
+			return nil, err
+		}
+		add(found)
 	}
-	add(found)
 	if len(ids) > 3 {
 		ids = ids[:3]
 	}

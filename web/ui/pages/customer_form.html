@@ -37,8 +37,7 @@
       <input type="text" name="name" value="{{ $f.Input.Name }}" required maxlength="{{ .maxName }}" dir="auto" style="inline-size:100%; box-sizing:border-box"
         {{ if index $e "name" }}aria-invalid="true" aria-describedby="err-name"{{ else }}aria-describedby="help-name"{{ end }}>
     </label>
-    <p class="muted" id="help-name" style="margin-block:-.4rem .8rem">{{ T "customers.form.name_help" }}</p>
-    {{ if index $e "name" }}<p class="field-error-msg" id="err-name">{{ T (index $e "name") }}</p>{{ end }}
+    {{ if index $e "name" }}<p class="field-error-msg" id="err-name">{{ T (index $e "name") }}</p>{{ else }}<p class="muted" id="help-name" style="margin-block:-.4rem .8rem">{{ T "customers.form.name_help" }}</p>{{ end }}
 
     <label style="display:block; margin-block-end:.8rem">{{ T "customers.field.phone" }}
       <input type="tel" name="phone" value="{{ $f.Input.Phone }}" maxlength="{{ .maxPhone }}" dir="ltr" autocomplete="off" style="inline-size:100%; box-sizing:border-box"

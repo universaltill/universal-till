@@ -27,7 +27,11 @@ Open the customer and tap **Edit**. Change any of the details and tap **Save**; 
 
 ## Marketing messages
 
-The tick box **Agrees to receive marketing messages** is empty by default and nothing else ever sets it: not an import, not sample data. Tick it only when the customer has said yes. The till records the date; the customer's page shows **Marketing messages: Yes, since** that date, or **No**. Untick it when they withdraw. Saving again while it stays ticked keeps the original date. Erasing the customer erases this too.
+The tick box **Customer agreed to get offers and news from this shop** is empty by default. Nothing else ever sets it: not an import, not sample data. Tick it only when the customer has told you yes, for the way your shop will send them offers and news (for example email or text message). Never tick it for them, and never make it a condition of a sale or a discount.
+
+The till records the date you tick it, and the audit trail records who changed it. It does not record how the customer agreed or what they were told, so keep your own note if you need one. The customer's page shows **Marketing messages: Yes, recorded** that date, or **Not recorded**. Saving again while the box stays ticked keeps the original date. Untick it as soon as the customer asks you to stop, however they ask. Erasing the customer erases this too.
+
+The till does not send marketing messages. The box only records that you ticked it; the rules on sending are your shop's to follow.
 
 ## Possible duplicates
 

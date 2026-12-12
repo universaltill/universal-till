@@ -132,6 +132,29 @@ func TestCustomerEdit_OwnEmailIsNotADuplicate(t *testing.T) {
 	}
 }
 
+func TestCustomerEdit_SharedUnchangedEmailDoesNotWarn(t *testing.T) {
+	mux, dp := customersRig(t)
+	if _, err := dp.Db.Exec(`INSERT INTO customers (id, name, email) VALUES ('c-twin','Pat Twin','pat@example.com')`); err != nil {
+		t.Fatal(err)
+	}
+	rec := custDo(mux, http.MethodPost, "/ui/customers/c-twin", url.Values{"name": {"Pat Twin"}, "email": {"pat@example.com"}, "phone": {"07700 900777"}, "marketing_consent": {"1"}}, nil)
+	if rec.Code != 303 || rec.Header().Get("Location") != "/customers/c-twin" {
+		t.Fatalf("edit: %d %q %.300s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
+	}
+	// changing the email onto another customer's still warns
+	rec = custDo(mux, http.MethodPost, "/ui/customers/c-twin", url.Values{"name": {"Pat Twin"}, "email": {"PAT@example.com"}, "phone": {"07700 900777"}, "marketing_consent": {"1"}}, nil)
+	if rec.Code != 303 {
+		t.Fatalf("case-only change of the same email must not warn: %d", rec.Code)
+	}
+	if _, err := dp.Db.Exec(`INSERT INTO customers (id, name, email) VALUES ('c-new','Other','other@example.com')`); err != nil {
+		t.Fatal(err)
+	}
+	rec = custDo(mux, http.MethodPost, "/ui/customers/c-twin", url.Values{"name": {"Pat Twin"}, "email": {"other@example.com"}}, nil)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "/customers/c-new") {
+		t.Fatalf("changed email onto another customer should warn: %d", rec.Code)
+	}
+}
+
 func TestCustomerEdit_MissingOrErased404(t *testing.T) {
 	mux, dp := customersRig(t)
 	if _, err := dp.Db.Exec(`INSERT INTO customers (id, name) VALUES ('shell','')`); err != nil {
@@ -264,15 +287,15 @@ func TestCustomerConsent_TickKeepsThenShowsOnDetail(t *testing.T) {
 		t.Fatalf("tick: %d %.200s", rec.Code, rec.Body.String())
 	}
 	d := custDo(mux, http.MethodGet, "/customers/c-pat", nil, nil).Body.String()
-	if !strings.Contains(d, "Marketing messages") || !strings.Contains(d, "Yes, since") {
+	if !strings.Contains(d, "Marketing messages") || !strings.Contains(d, "Yes, recorded") {
 		t.Fatalf("detail lacks consent row")
 	}
 	e := custDo(mux, http.MethodGet, "/customers/c-pat/edit", nil, nil).Body.String()
-	if !regexp.MustCompile(`<input[^>]*marketing_consent[^>]*checked`).MatchString(e) || !strings.Contains(e, "Agreed on") {
+	if !regexp.MustCompile(`<input[^>]*marketing_consent[^>]*checked`).MatchString(e) || !strings.Contains(e, "Recorded on") {
 		t.Fatal("edit form must show the stored consent ticked")
 	}
-	if g := custDo(mux, http.MethodGet, "/customers/c-lee", nil, nil).Body.String(); !strings.Contains(g, ">No<") {
-		t.Fatal("detail of a customer without consent says No")
+	if g := custDo(mux, http.MethodGet, "/customers/c-lee", nil, nil).Body.String(); !strings.Contains(g, ">Not recorded<") {
+		t.Fatal("detail of a customer without consent says Not recorded")
 	}
 }
 

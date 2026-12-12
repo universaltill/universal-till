@@ -34,7 +34,7 @@ test('add a customer, warn on a duplicate, edit with marketing consent', async (
   await consent.evaluate((el) => el.scrollIntoView({ block: 'center' }));
   await consent.check();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText(/Yes, since/)).toBeVisible();
+  await expect(page.getByText(/Yes, recorded/)).toBeVisible();
 
   // Nothing blocks the status bar: no open dialog on the form page.
   await page.goto('/customers/new');
