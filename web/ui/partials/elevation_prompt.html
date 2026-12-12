@@ -44,7 +44,9 @@
      being granted or revoked — rendered as visible text so an approver
      never PINs in blind; empty renders no summary line), ErrKey (empty on
      a first-time prompt; an i18n key once a PIN was actually tried and
-     failed — elevationErrorKey in elevation.go). */}}
+     failed — elevationErrorKey in elevation.go), Proof (ut-docs#7902: true on
+     the Users page's own-PIN step-up — swaps the title, help, PIN label and
+     hint to users.proof.*; everything else is unchanged). */}}
 {{/* ut-docs#5275: data-ut-escape-close = Escape is Cancel (base.html's
      handler; no request). data-ut-prompt = web/public/inline-actions.js
      returns focus to the opener and removes this prompt's own hint on
@@ -60,7 +62,7 @@
      ut-docs#5291: utPostWithElevation (app.js) inserts a copy of this dialog by hand
      (hx-disable) and drives it with fetch; it sets the same .htmx-request class,
      aria-busy and disabled buttons itself, and clears them on every outcome. */}}
-<span class="elevation-hint muted">{{ T "elevation.hint" }}</span>
+<span class="elevation-hint muted">{{ if .Proof }}{{ T "users.proof.hint" }}{{ else }}{{ T "elevation.hint" }}{{ end }}</span>
 <dialog id="elevation-modal" class="modifier-modal elevation-dialog" hx-swap-oob="true" data-ut-focus-trap data-ut-escape-close data-ut-prompt>
   {{/* ut-docs#795 review S7: this form had NO after-request handler of its
        own before — a successful retry swapped its confirmation into
@@ -100,13 +102,13 @@
   <form hx-post="{{ .Action }}" hx-target="{{ .HxTarget }}" hx-swap="innerHTML"
         hx-sync="this:drop" hx-disabled-elt="#elevation-modal button:not([data-osk-toggle])"
         data-after-request="elevation-done">
-    <h3>{{ T "elevation.prompt_title" }} {{ helpLink "elevation" }}</h3>
-    <p class="muted">{{ T "elevation.prompt_help" }}</p>
+    <h3>{{ if .Proof }}{{ T "users.proof.prompt_title" }}{{ else }}{{ T "elevation.prompt_title" }}{{ end }} {{ helpLink "elevation" }}</h3>
+    <p class="muted">{{ if .Proof }}{{ T "users.proof.prompt_help" }}{{ else }}{{ T "elevation.prompt_help" }}{{ end }}</p>
     {{ if .Summary }}<p class="elevation-summary">{{ .Summary }}</p>{{ end }}
     {{ range .Hidden }}
     <input type="hidden" name="{{ .Name }}" value="{{ .Value }}">
     {{ end }}
-    <label>{{ T "elevation.pin_label" }}
+    <label>{{ if .Proof }}{{ T "users.proof.pin_label" }}{{ else }}{{ T "elevation.pin_label" }}{{ end }}
       <input type="password" name="override_pin" inputmode="numeric" pattern="[0-9]{4,8}"
              minlength="4" maxlength="8" placeholder="{{ T "elevation.pin_placeholder" }}"
              autocomplete="off" autofocus required>
