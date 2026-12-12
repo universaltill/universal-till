@@ -239,6 +239,7 @@ func registerSyncAdmin(mux *http.ServeMux, d *common.Deps) *data.SyncAdminRepo {
 	// `?have=` poll as /api/sync/plugins; served to every joined till (any
 	// of them may be promoted). 409 from a till that is itself a replica.
 	linksRepo := data.NewSyncCloudLinksRepo(d.Db)
+	linksWire := &cloudLinksWire{} // ut-docs#8088: encode once per fingerprint
 	mux.HandleFunc("GET /api/sync/cloud-links", func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := syncTill(w, r, tills); !ok {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -255,14 +256,17 @@ func registerSyncAdmin(mux *http.ServeMux, d *common.Deps) *data.SyncAdminRepo {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "sync.error.server", "sync_admin", err)
 			return
 		}
-		resp := cloudLinksBundleResponse{Version: fp}
 		if r.URL.Query().Get("have") == fp {
-			resp.Unchanged = true
-		} else {
-			resp.Bundle = bundle
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": cloudLinksBundleResponse{Version: fp, Unchanged: true}, "error": nil})
+			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": resp, "error": nil})
+		raw, gz, err := linksWire.body(bundle, fp)
+		if err != nil {
+			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "sync.error.server", "sync_admin", err)
+			return
+		}
+		writeCloudLinks(w, r, raw, gz)
 	})
 
 	// Primary side: the cloud notice rows a satellite shows (ut-docs#7579,

@@ -951,7 +951,7 @@ cloud's catalogue feed (ut-docs `reference/contracts/cloud-catalog-feed.md`,
   generation that last saw the row. The main till serves the mapping as its own bundle, `GET
   /api/sync/cloud-links` (`entity, cloud_id, local_id, version, base`; `gen`
   and `echo_version` stay per till), and a replica mirrors it
-  (`SyncCloudLinksRepo`, ADR-0162 §4 amendment 2026-12-10). `cloud_apply_failures(entity, cloud_id,
+  (`SyncCloudLinksRepo`, ADR-0162 §4 amendment 2026-12-10). The main encodes the answer once per fingerprint and sends it gzip-compressed when asked (Accept-Encoding); a bundle over 20k links or 8 MiB logs a warning at most hourly (ut-docs#8088 F5). Every change still re-sends the full set. `cloud_apply_failures(entity, cloud_id,
   version, reason, at)` keeps the latest refusal per cloud row until a later
   version of it applies. `cloud_retired(entity, local_id, cloud_id,
   retired_at, PK(entity, local_id))` (migration 083, ut-docs#4522) lists
