@@ -179,6 +179,12 @@ var AgentSettings = withNoticeRead([]AgentSetting{
 		LabelKey: "staffroster.ask.title", HintKey: "staffroster.ask.help", Kind: AgentSettingBool,
 		On: "true", Off: "false", Default: "false",
 		Type: SettingTypeBool, Tier: SettingTierNormal}, // a local shop decision, not remote-writable
+	// ut-docs#8120: a cashier may add a customer at the sale screen. Owned by
+	// the Customers page; registered so a service shop template can seed it.
+	{Key: KeyCashierQuickAdd, Region: "settings-sell-screen",
+		LabelKey: "customers.quickadd.title", HintKey: "customers.quickadd.help", Kind: AgentSettingBool,
+		On: "true", Off: "false", Default: "false",
+		Type: SettingTypeBool, Tier: SettingTierNormal}, // a local shop decision, not remote-writable
 	{Key: ReportRetentionModeKey, Region: "settings-retention",
 		LabelKey: "settings.retention.title", HintKey: "settings.retention.help", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeEnum, Tier: SettingTierSensitive, NotRestorableReason: "shortening it deletes records"}, // shortening it deletes records (ut-docs#3390)

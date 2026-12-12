@@ -76,6 +76,7 @@
         "settings-tills-this"
       ],
       "rarely_needed_keys": [
+        "customers.cashier_quick_add",
         "invoice.seller_address",
         "invoice.seller_name",
         "invoice.seller_vat_no",
@@ -130,6 +131,7 @@
         "settings-stock-tracking"
       ],
       "rarely_needed_keys": [
+        "customers.cashier_quick_add",
         "kiosk.idle_reset_seconds",
         "kiosk.payment_mode",
         "locations.address_enabled",

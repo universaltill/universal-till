@@ -275,3 +275,65 @@ WHERE id = ? AND name <> ''`,
 	}
 	return tx.Commit()
 }
+
+// SaleCustomer is what the sale-screen picker may show: a name and the last
+// three digits of the phone. Never email, address or notes.
+type SaleCustomer struct {
+	ID, Name, PhoneTail string
+}
+
+// MinSaleSearchRunes and MaxSaleSearchRows bound the picker so a cashier
+// cannot list the whole customer base.
+const (
+	MinSaleSearchRunes = 2
+	MaxSaleSearchRows  = 25
+)
+
+// SearchCustomersForSale finds customers by name (accent- and case-folded) or
+// phone digits. A query shorter than MinSaleSearchRunes returns nothing.
+func (r *POSRepo) SearchCustomersForSale(ctx context.Context, q string) ([]SaleCustomer, error) {
+	q = strings.TrimSpace(q)
+	if utf8.RuneCountInString(q) < MinSaleSearchRunes {
+		return nil, nil
+	}
+	if rs := []rune(q); len(rs) > 100 {
+		q = string(rs[:100])
+	}
+	clause := `instr(` + searchFoldSQLFunc + `(c.name), ?) > 0`
+	args := []any{SearchFold(q)}
+	if digits := phonenumber.Digits(q); len(digits) >= 4 {
+		clause += ` OR instr(COALESCE(c.phone_e164,''), ?) > 0`
+		args = append(args, digits)
+		if k := phonenumber.TrailingKey(q); k != "" && k != digits {
+			clause += ` OR instr(COALESCE(c.phone_e164,''), ?) > 0`
+			args = append(args, k)
+		}
+	}
+	args = append(args, MaxSaleSearchRows)
+	rows, err := r.db.QueryContext(ctx, `SELECT c.id, c.name, COALESCE(c.phone,'') FROM customers c WHERE c.name <> '' AND (`+clause+`) ORDER BY c.name COLLATE NOCASE, c.id LIMIT ?`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("search customers for sale: %w", err)
+	}
+	defer rows.Close()
+	var out []SaleCustomer
+	for rows.Next() {
+		var c SaleCustomer
+		var phone string
+		if err := rows.Scan(&c.ID, &c.Name, &phone); err != nil {
+			return nil, err
+		}
+		c.PhoneTail = phoneTail(phone)
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// CustomerName returns a live customer's name ("" when missing or erased).
+func (r *POSRepo) CustomerName(ctx context.Context, id string) (string, error) {
+	var name string
+	err := r.db.QueryRowContext(ctx, `SELECT name FROM customers WHERE id = ? AND name <> ''`, id).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return name, err
+}

@@ -47,6 +47,7 @@ var templateDefault = map[string]bool{
 	"sale.browsing_mode":           true,
 	"pos.allow_negative_inventory": true,
 	"sell.ask_staff":               true,
+	"customers.cashier_quick_add":  true,
 }
 
 // IsTemplateDefault reports whether key can carry an override.

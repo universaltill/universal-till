@@ -54,6 +54,7 @@ const customersAction = "data_management"
 
 func registerCustomers(mux *http.ServeMux, d *common.Deps) {
 	repo := data.NewPOSRepo(d.Db)
+	registerCustomersSale(mux, d, repo)
 	query := func(r *http.Request) string {
 		q := strings.TrimSpace(r.URL.Query().Get("q"))
 		if rs := []rune(q); len(rs) > 100 {
@@ -119,6 +120,9 @@ func registerCustomers(mux *http.ServeMux, d *common.Deps) {
 			"SyncPrimary": d.SyncPrimaryURL(r.Context()),
 			"q":           q,
 			"list":        list,
+			"quickAdd":    cashierQuickAddOn(d, r),
+			"isManager":   true, // the page itself needs data_management
+			"quickAddErr": quickAddErrKey(r.URL.Query().Get("qa")),
 		})(w, r)
 	})
 
@@ -392,4 +396,13 @@ func registerCustomers(mux *http.ServeMux, d *common.Deps) {
 		}
 		block(http.StatusOK, c.Notes, "", true)
 	})
+}
+
+// quickAddErrKey lets only the two known message keys through from the query.
+func quickAddErrKey(k string) string {
+	switch k {
+	case "customers.error.replica_use_primary", "customers.quickadd.saved_failed":
+		return k
+	}
+	return ""
 }

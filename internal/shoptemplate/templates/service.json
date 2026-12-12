@@ -23,6 +23,10 @@
     {
       "key": "sell.ask_staff",
       "value": "true"
+    },
+    {
+      "key": "customers.cashier_quick_add",
+      "value": "true"
     }
   ],
   "settings": {

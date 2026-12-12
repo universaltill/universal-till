@@ -71,6 +71,21 @@ func custDo(mux *http.ServeMux, method, path string, form url.Values, hdr map[st
 	return rec
 }
 
+// custDoAs is custDo for another signed-in user (a cashier).
+func custDoAs(mux *http.ServeMux, u auth.User, method, path string, form url.Values) *httptest.ResponseRecorder {
+	var req *http.Request
+	if form != nil {
+		req = httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	} else {
+		req = httptest.NewRequest(method, path, nil)
+	}
+	req = auth.WithUser(req, u)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	return rec
+}
+
 func TestCustomersPage_ManagerListsNoStore(t *testing.T) {
 	mux, _ := customersRig(t)
 	rec := custDo(mux, http.MethodGet, "/customers", nil, nil)

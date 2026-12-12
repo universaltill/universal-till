@@ -2451,6 +2451,8 @@ var ShopWideSettingPrefixes = []string{
 	// ut-docs#7941: whether the till asks "who did it?" when an item is
 	// added is the shop's choice, the same on every till.
 	"sell.ask_staff",
+	// ut-docs#8120: whether a cashier may add a customer is the shop's choice.
+	"customers.cashier_quick_add",
 	// Delivery service state and unmapped-line policy are the shop's
 	// choice, the same on every till (ut-docs#6988).
 	"delivery.",

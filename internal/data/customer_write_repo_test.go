@@ -137,3 +137,30 @@ func TestCustomerRemove_ErasePathDeletesTheRow(t *testing.T) {
 		t.Fatalf("after erase err = %v, want not found", err)
 	}
 }
+
+func TestSearchCustomersForSale_NameFoldedPhoneTailNoMoreThanNeededAndMinTwoChars(t *testing.T) {
+	d, repo := cpOpen(t)
+	ctx := context.Background()
+	mustExec(t, d, `INSERT INTO settings (key, value) VALUES (?, 'GB')`, StoreCountrySettingsKey)
+	_, _ = repo.CreateCustomer(ctx, CustomerInput{Name: "Zoë Barber", Phone: "07700 900123", Email: "zoe@example.com", Address: "1 High St"}, "system", CustomerSourceManual)
+	_, _ = repo.CreateCustomer(ctx, CustomerInput{Name: "100%_Fan"}, "system", CustomerSourceManual)
+	got, err := repo.SearchCustomersForSale(ctx, "zoë")
+	if err != nil || len(got) != 1 || got[0].Name != "Zoë Barber" || got[0].PhoneTail != "…123" {
+		t.Fatalf("name search = %+v, %v; want Zoë Barber with tail …123", got, err)
+	}
+	if got, _ = repo.SearchCustomersForSale(ctx, "z"); len(got) != 0 {
+		t.Fatalf("a 1-character query must return nothing, got %+v", got)
+	}
+	if got, _ = repo.SearchCustomersForSale(ctx, ""); len(got) != 0 {
+		t.Fatalf("an empty query must return nothing, got %+v", got)
+	}
+	if got, _ = repo.SearchCustomersForSale(ctx, "900123"); len(got) != 1 {
+		t.Fatalf("phone search = %+v, want Zoë", got)
+	}
+	if got, _ = repo.SearchCustomersForSale(ctx, "_%"); len(got) != 0 {
+		t.Fatalf("%% and _ are not wildcards, got %+v", got)
+	}
+	if got, _ = repo.SearchCustomersForSale(ctx, "100%"); len(got) != 1 || got[0].Name != "100%_Fan" {
+		t.Fatalf("literal percent = %+v", got)
+	}
+}

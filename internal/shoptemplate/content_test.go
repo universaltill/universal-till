@@ -177,7 +177,7 @@ var contentCases = []struct {
 		hidden: []string{"/bluetooth-devices", "/channel-orders", "/designer", "/kitchen-stations", "/open-orders", "/orders", "/tables"},
 		// #7908: a service shop sells without tracking stock and browses by
 		// the category strip.
-		seeds: []Seed{{Key: "sale.order_type_prompt", Value: "off"}, {Key: "pos.allow_negative_inventory", Value: "true"}, {Key: "sale.browsing_mode", Value: "strip_overflow"}, {Key: "sell.ask_staff", Value: "true"}},
+		seeds: []Seed{{Key: "sale.order_type_prompt", Value: "off"}, {Key: "pos.allow_negative_inventory", Value: "true"}, {Key: "sale.browsing_mode", Value: "strip_overflow"}, {Key: "sell.ask_staff", Value: "true"}, {Key: "customers.cashier_quick_add", Value: "true"}},
 	},
 	{
 		id: "market_stall",

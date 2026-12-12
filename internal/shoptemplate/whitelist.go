@@ -21,7 +21,9 @@ var seedValues = map[string]map[string]bool{
 	// ut-docs#7941: "ask who did it when an item is added" (Settings > Staff).
 	// A service shop starts with it ON; it still asks nothing until staff exist.
 	"sell.ask_staff": {"true": true},
-	"theme":          nil,
+	// ut-docs#8120: a cashier may add a customer at the sale screen. A service shop starts with it ON.
+	"customers.cashier_quick_add": {"true": true},
+	"theme":                       nil,
 }
 
 // perTillSeedKeys are seeded per till, not shop-wide (ADR-0190 amendment 1:
