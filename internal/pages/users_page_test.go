@@ -113,9 +113,7 @@ func TestUsersPage_PromoteSuperAdmin_Success(t *testing.T) {
 	insertTestUser(t, dp.Db, "sa-1", "sa-1", "SA One", "super_admin")
 
 	rec := postForm(mux, "/api/users/target-1/promote-super-admin", nil, &auth.User{ID: "sa-1", Role: "super_admin"})
-	if rec.Code != http.StatusSeeOther {
-		t.Fatalf("promote = %d, want 303: %s", rec.Code, rec.Body.String())
-	}
+	wantUsersOK(t, rec)
 
 	if role, ok := userRole(t, dp.Db, "amir"); !ok || role != "super_admin" {
 		t.Fatalf("role after promote: role=%q ok=%v, want super_admin", role, ok)
@@ -144,9 +142,7 @@ func TestUsersPage_PromoteSuperAdmin_AlreadySuperAdminIsNoop(t *testing.T) {
 	insertTestUser(t, dp.Db, "target-1", "sam", "Sam", "super_admin")
 
 	rec := postForm(mux, "/api/users/target-1/promote-super-admin", nil, &auth.User{ID: "sa-1", Role: "super_admin"})
-	if rec.Code != http.StatusSeeOther {
-		t.Fatalf("promote = %d, want 303: %s", rec.Code, rec.Body.String())
-	}
+	wantUsersOK(t, rec)
 }
 
 // TestUsersPage_PromoteSuperAdmin_KioskServiceIdentityForbidden covers the

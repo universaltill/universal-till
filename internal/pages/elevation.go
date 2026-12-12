@@ -375,6 +375,13 @@ type elevationHiddenField struct{ Name, Value string }
 // approved (Fix for ut-docs#557's "approver can't see what they're
 // approving" finding) — empty renders no summary line.
 func renderElevationPrompt(w http.ResponseWriter, r *http.Request, postAction, hxTarget, summary string, hidden []elevationHiddenField, check elevationCheck) {
+	renderElevationPromptMode(w, r, postAction, hxTarget, summary, hidden, check, false)
+}
+
+// renderElevationPromptMode is renderElevationPrompt with proof=true for the
+// users-page step-up (ut-docs#7902): the same dialog with "your PIN" wording
+// (users.proof.*) instead of the manager-approval wording.
+func renderElevationPromptMode(w http.ResponseWriter, r *http.Request, postAction, hxTarget, summary string, hidden []elevationHiddenField, check elevationCheck, proof bool) {
 	// Explicit rather than relying on Go's automatic content-sniffing (which
 	// would land on the same value anyway, since the template's first bytes
 	// are HTML): ut-docs#794's two non-htmx, raw-fetch callers
@@ -405,5 +412,6 @@ func renderElevationPrompt(w http.ResponseWriter, r *http.Request, postAction, h
 		"Hidden":   hidden,
 		"Summary":  summary,
 		"ErrKey":   elevationErrorKey(check.Err),
+		"Proof":    proof,
 	})(w, r)
 }

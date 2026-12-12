@@ -174,9 +174,7 @@ func TestUserWriteThrough_PromoteSuperAdmin(t *testing.T) {
 	seedBoth(t, main, dp, "m-1", "mo", "Mo", "manager", "")
 
 	rec := postForm(mux, "/api/users/m-1/promote-super-admin", nil, &auth.User{ID: "sa-1", Role: "super_admin"})
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/users" {
-		t.Fatalf("promote = %d %q", rec.Code, rec.Header().Get("Location"))
-	}
+	wantUsersOK(t, rec)
 	if mustGetUser(t, main.dp, "m-1").Role != "super_admin" || mustGetUser(t, dp, "m-1").Role != "super_admin" {
 		t.Fatal("promotion must land on the main till and be mirrored")
 	}
@@ -215,9 +213,7 @@ func TestUserWriteThrough_MainUnreachableRefusesWithoutLocalWrite(t *testing.T) 
 	wantUsersRefused(t, postForm(mux, "/api/users/c-1/role", url.Values{"role": {"manager"}}, &admin1), key)
 
 	rec := postForm(mux, "/api/users/c-1/promote-super-admin", nil, &auth.User{ID: "sa-1", Role: "super_admin"})
-	if rec.Header().Get("Location") != "/users?err="+key {
-		t.Fatalf("promote refused Location = %q", rec.Header().Get("Location"))
-	}
+	wantUsersRefused(t, rec, key)
 	cara := auth.User{ID: "c-1", Role: "cashier"}
 	rec = postForm(mux, "/api/pin/change", url.Values{"current_pin": {"1212"}, "new_pin": {"3434"}, "new_pin2": {"3434"}}, &cara)
 	if rec.Header().Get("Location") != "/pin?err="+key {

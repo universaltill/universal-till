@@ -2,6 +2,7 @@ package pages
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"net/http"
 	"time"
@@ -211,16 +212,21 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		// entry/shared-device lockout slot on a request that's refused
 		// either way"). Hidden replays username/display_name/role so the
 		// dialog's retry resubmits the SAME new-user form, not a blank one.
-		elev := checkOrElevate(d, r, "user_management", r.PostFormValue("override_pin"))
-		if elev.Outcome == needsElevation {
+		// ut-docs#7902: userChangeCheck also verifies an override_pin on a
+		// session-allowed request (step-up) on a till that follows a main till.
+		elev, stepUp := userChangeCheck(d, r, r.PostFormValue("override_pin"), role == "super_admin")
+		prompt := func(proof bool, e elevationCheck) {
 			locale := httpx.ResolveLocale(w, r)
-			renderElevationPrompt(w, r, "/api/users", "#user-dialog-msg",
+			renderUserPrompt(w, r, proof, "/api/users", "#user-dialog-msg",
 				fmt.Sprintf(httpx.T(locale, "elevation.summary.user_create"), display, userRoleLabel(locale, role, customRolesForLabels(r.Context(), repo, role))),
 				[]elevationHiddenField{
 					{Name: "username", Value: username},
 					{Name: "display_name", Value: display},
 					{Name: "role", Value: role},
-				}, elev)
+				}, e)
+		}
+		if elev.Outcome == needsElevation {
+			prompt(stepUp, elev)
 			return
 		}
 		actorID := elev.ActorID
@@ -259,6 +265,10 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		if tillFollowsMain(r.Context(), d) {
 			u, err := userWriteThrough(r.Context(), d, repo, syncUserApplyRequest{Op: "create", Username: username, DisplayName: display, Role: role, ActorID: actorID, ActorPIN: elevationProofPIN(elev, r.PostFormValue("override_pin"))})
 			if err != nil {
+				if userSyncNeedsProof(err, elev) {
+					prompt(true, elevationCheck{Outcome: needsElevation, ActorID: elev.ActorID})
+					return
+				}
 				respondUserSyncError(w, r, err)
 				return
 			}
@@ -316,12 +326,15 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		// above needs no actor either, so it too runs before
 		// checkOrElevate. Hidden replays "pin" so the dialog's retry
 		// resubmits the SAME new PIN, not a blank one.
-		elev := checkOrElevate(d, r, "user_management", r.PostFormValue("override_pin"))
-		if elev.Outcome == needsElevation {
+		elev, stepUp := userChangeCheck(d, r, r.PostFormValue("override_pin"), target.Role == "super_admin")
+		prompt := func(proof bool, e elevationCheck) {
 			locale := httpx.ResolveLocale(w, r)
-			renderElevationPrompt(w, r, r.URL.Path, "#user-dialog-msg",
+			renderUserPrompt(w, r, proof, r.URL.Path, "#user-dialog-msg",
 				fmt.Sprintf(httpx.T(locale, "elevation.summary.user_pin_set"), userShownName(locale, target)),
-				[]elevationHiddenField{{Name: "pin", Value: pin}}, elev)
+				[]elevationHiddenField{{Name: "pin", Value: pin}}, e)
+		}
+		if elev.Outcome == needsElevation {
+			prompt(stepUp, elev)
 			return
 		}
 		actingUser, err := resolveActingUser(r, elev)
@@ -378,7 +391,11 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			// answer. Any failure refuses with no local write.
 			if follows {
 				if _, err := userWriteThroughPIN(r.Context(), d, repo, syncUserApplyRequest{Op: "set_pin", UserID: target.ID, PinHash: hash, ActorID: actorID, ActorPIN: elevationProofPIN(elev, r.PostFormValue("override_pin"))}, pin); err != nil {
-					respondUserSyncError(w, r, err)
+					if userSyncNeedsProof(err, elev) {
+						prompt(true, elevationCheck{Outcome: needsElevation, ActorID: elev.ActorID})
+					} else {
+						respondUserSyncError(w, r, err)
+					}
 					pinErr = "responded"
 					return
 				}
@@ -428,16 +445,19 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		// Mutating + audit-writing (ut-docs#795): Hidden replays "active"
 		// so the dialog's retry resubmits the SAME activate/deactivate
 		// request, not a default one.
-		elev := checkOrElevate(d, r, "user_management", r.PostFormValue("override_pin"))
-		if elev.Outcome == needsElevation {
+		elev, stepUp := userChangeCheck(d, r, r.PostFormValue("override_pin"), target.Role == "super_admin")
+		prompt := func(proof bool, e elevationCheck) {
 			locale := httpx.ResolveLocale(w, r)
 			summaryKey := "elevation.summary.user_deactivate"
 			if activate {
 				summaryKey = "elevation.summary.user_activate"
 			}
-			renderElevationPrompt(w, r, r.URL.Path, "#user-dialog-msg",
+			renderUserPrompt(w, r, proof, r.URL.Path, "#user-dialog-msg",
 				fmt.Sprintf(httpx.T(locale, summaryKey), userShownName(locale, target)),
-				[]elevationHiddenField{{Name: "active", Value: activateRaw}}, elev)
+				[]elevationHiddenField{{Name: "active", Value: activateRaw}}, e)
+		}
+		if elev.Outcome == needsElevation {
+			prompt(stepUp, elev)
 			return
 		}
 		actingUser, err := resolveActingUser(r, elev)
@@ -459,6 +479,10 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		// follows one; any failure refuses with no local write.
 		if tillFollowsMain(r.Context(), d) {
 			if _, err := userWriteThrough(r.Context(), d, repo, syncUserApplyRequest{Op: "set_active", UserID: target.ID, Active: &activate, ActorID: actorID, ActorPIN: elevationProofPIN(elev, r.PostFormValue("override_pin"))}); err != nil {
+				if userSyncNeedsProof(err, elev) {
+					prompt(true, elevationCheck{Outcome: needsElevation, ActorID: elev.ActorID})
+					return
+				}
 				respondUserSyncError(w, r, err)
 				return
 			}
@@ -494,9 +518,10 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 	// single-purpose action rather than a general role editor, to keep
 	// this change scoped to the one gap the card asks to close.
 	//
-	// OUT OF SCOPE for ut-docs#795: permission_management is a different
-	// action, tracked by a different card (ut-docs#796) — this handler is
-	// untouched, still a flat canPerform/403, no elevation wiring.
+	// ut-docs#7902: answers through the users page's htmx protocol (200 +
+	// X-UT-Response) so an additional till can show the PIN dialog when the
+	// main till asks for the operator's PIN. The session gate stays
+	// permission_management (ut-docs#796 covers elevating it).
 	mux.HandleFunc("POST /api/users/{id}/promote-super-admin", func(w http.ResponseWriter, r *http.Request) {
 		if !canPerform(d, r, "permission_management") {
 			http.Error(w, "super_admin required", http.StatusForbidden)
@@ -520,55 +545,80 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		}
 		if target.Role == "super_admin" {
 			// Already there — a no-op, not an error.
-			http.Redirect(w, r, "/users", http.StatusSeeOther)
+			usersRespondOK(w, r, "users.saved")
 			return
+		}
+		_ = r.ParseForm()
+		follows := tillFollowsMain(r.Context(), d)
+		prompt := func(e elevationCheck) {
+			locale := httpx.ResolveLocale(w, r)
+			renderUserProofPrompt(w, r, r.URL.Path, "#user-dialog-msg",
+				fmt.Sprintf(httpx.T(locale, "elevation.summary.user_promote_super_admin"), userShownName(locale, target)), nil, e)
+		}
+		elev := elevationCheck{Outcome: allowed, ActorID: actorID}
+		if pin := r.PostFormValue("override_pin"); follows && pin != "" {
+			elev = checkStepUp(d, r, "permission_management", pin)
+			if elev.Outcome != elevated {
+				prompt(elev)
+				return
+			}
+			actorID = elev.ApproverID
+		}
+		payload := map[string]any{"from": target.Role, "to": "super_admin", "via": "in-app"}
+		auditPromote := func(tx *sql.Tx) error {
+			now := time.Now().UTC().Format(time.RFC3339)
+			if elev.Outcome == elevated {
+				return posRepo.InsertAuditElevated(r.Context(), tx, actorID, elev.ActorID, "user", target.ID, "user_role_changed", payload, now, "")
+			}
+			return posRepo.InsertAudit(r.Context(), tx, actorID, "user", target.ID, "user_role_changed", payload, now, "")
+		}
+		okKey := "users.saved"
+		if elev.Outcome == elevated {
+			okKey = "elevation.approved"
 		}
 
 		// ADR-0115 §1: on a till that follows a main till the main till
 		// applies the promotion (re-checking its own guards); the local row
 		// is mirrored from its answer and the local audit row written after.
 		// Any failure refuses with no local write.
-		if tillFollowsMain(r.Context(), d) {
-			if _, err := userWriteThrough(r.Context(), d, repo, syncUserApplyRequest{Op: "set_role", UserID: target.ID, Role: "super_admin", ActorID: actorID}); err != nil {
-				if userSyncForbidden(err) {
-					http.Error(w, "forbidden by the main till", http.StatusForbidden)
+		if follows {
+			if _, err := userWriteThrough(r.Context(), d, repo, syncUserApplyRequest{Op: "set_role", UserID: target.ID, Role: "super_admin", ActorID: actorID, ActorPIN: elevationProofPIN(elev, r.PostFormValue("override_pin"))}); err != nil {
+				if userSyncNeedsProof(err, elev) {
+					prompt(elevationCheck{Outcome: needsElevation, ActorID: elev.ActorID})
 					return
 				}
-				http.Redirect(w, r, "/users?err="+userSyncErrorKey(err), http.StatusSeeOther)
+				respondUserSyncError(w, r, err)
 				return
 			}
-			if err := posRepo.InsertAudit(r.Context(), nil, actorID, "user", target.ID, "user_role_changed",
-				map[string]any{"from": target.Role, "to": "super_admin", "via": "in-app"}, time.Now().UTC().Format(time.RFC3339), ""); err != nil {
+			if err := auditPromote(nil); err != nil {
 				logging.L().Errorf("promote user %s: local audit write after main-till write-through: %v", target.ID, err)
 			}
 			_ = repo.RevokeUserSessions(r.Context(), target.ID)
 			d.NudgeUserChange(r.Context())
-			http.Redirect(w, r, "/users", http.StatusSeeOther)
+			usersRespondOK(w, r, okKey)
 			return
 		}
 
 		tx, err := d.Db.BeginTx(r.Context(), nil)
 		if err != nil {
-			http.Redirect(w, r, "/users?err=users.error.promote", http.StatusSeeOther)
+			usersRespondError(w, r, "users.error.promote")
 			return
 		}
 		defer tx.Rollback()
 
 		if err := repo.SetUserRole(r.Context(), tx, target.ID, "super_admin"); err != nil {
-			http.Redirect(w, r, "/users?err=users.error.promote", http.StatusSeeOther)
+			usersRespondError(w, r, "users.error.promote")
 			return
 		}
-		if err := posRepo.InsertAudit(r.Context(), tx, actorID, "user", target.ID, "user_role_changed",
-			// "via" mirrors the bootstrap CLI's own audit payload
-			// (scripts/promote-super-admin) so an auditor reading
-			// user_role_changed entries can tell the two provenances
-			// apart without cross-referencing actor ids.
-			map[string]any{"from": target.Role, "to": "super_admin", "via": "in-app"}, time.Now().UTC().Format(time.RFC3339), ""); err != nil {
-			http.Redirect(w, r, "/users?err=users.error.promote", http.StatusSeeOther)
+		// "via" in the payload mirrors the bootstrap CLI's own audit payload
+		// (scripts/promote-super-admin) so an auditor reading
+		// user_role_changed entries can tell the two provenances apart.
+		if err := auditPromote(tx); err != nil {
+			usersRespondError(w, r, "users.error.promote")
 			return
 		}
 		if err := tx.Commit(); err != nil {
-			http.Redirect(w, r, "/users?err=users.error.promote", http.StatusSeeOther)
+			usersRespondError(w, r, "users.error.promote")
 			return
 		}
 		// A changed role is a changed privilege boundary — same
@@ -577,7 +627,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		// rather than silently applying mid-session.
 		_ = repo.RevokeUserSessions(r.Context(), target.ID)
 		d.NudgeUserChange(r.Context())
-		http.Redirect(w, r, "/users", http.StatusSeeOther)
+		usersRespondOK(w, r, okKey)
 	})
 
 	// POST /api/users/{id}/role closes the ut-docs#766 gap left by
@@ -629,14 +679,17 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		// and needs no actor — eod_api.go's own precedent for validating
 		// before checkOrElevate. Hidden replays "role" so the dialog's
 		// retry resubmits the SAME requested role.
-		elev := checkOrElevate(d, r, "user_management", r.PostFormValue("override_pin"))
-		if elev.Outcome == needsElevation {
+		elev, stepUp := userChangeCheck(d, r, r.PostFormValue("override_pin"), newRole == "super_admin" || target.Role == "super_admin")
+		prompt := func(proof bool, e elevationCheck) {
 			locale := httpx.ResolveLocale(w, r)
 			custom := customRolesForLabels(r.Context(), repo, target.Role, newRole)
-			renderElevationPrompt(w, r, r.URL.Path, "#user-dialog-msg",
+			renderUserPrompt(w, r, proof, r.URL.Path, "#user-dialog-msg",
 				fmt.Sprintf(httpx.T(locale, "elevation.summary.user_role_change"), target.DisplayName,
 					userRoleLabel(locale, target.Role, custom), userRoleLabel(locale, newRole, custom)),
-				[]elevationHiddenField{{Name: "role", Value: newRole}}, elev)
+				[]elevationHiddenField{{Name: "role", Value: newRole}}, e)
+		}
+		if elev.Outcome == needsElevation {
+			prompt(stepUp, elev)
 			return
 		}
 		actingUser, err := resolveActingUser(r, elev)
@@ -687,6 +740,10 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		// write.
 		if tillFollowsMain(r.Context(), d) {
 			if _, err := userWriteThrough(r.Context(), d, repo, syncUserApplyRequest{Op: "set_role", UserID: target.ID, Role: newRole, ActorID: actorID, ActorPIN: elevationProofPIN(elev, r.PostFormValue("override_pin"))}); err != nil {
+				if userSyncNeedsProof(err, elev) {
+					prompt(true, elevationCheck{Outcome: needsElevation, ActorID: elev.ActorID})
+					return
+				}
 				respondUserSyncError(w, r, err)
 				return
 			}
