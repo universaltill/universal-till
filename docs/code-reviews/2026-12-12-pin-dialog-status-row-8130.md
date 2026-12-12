@@ -20,7 +20,7 @@ The manager/own-PIN prompt (`#elevation-modal`, `.show()` over `#ut-scrim`) sat 
   - **At <=480px, over a `.record-dialog` or `.dialog-beside-chrome`:** the prompt is anchored to the bottom above the status row, as #ut-confirm is (#6131), with an OSK variant above the OSK band.
   - **At <=480px, on Sell (reviewer fix, R1):** the prompt is also capped above the pay bar.
 - `showModal()` is not used anywhere. Logical properties only.
-- **E2E:** new `elevation-prompt-status-row-8130.spec.ts`, added to `AUTH_ONLY_SPECS` because it logs a cashier in with the PIN pad, as `pin-dialog-above-osk-5304` does. It covers:
+- **E2E:** new `prompt-status-row-8130.spec.ts`, added to `AUTH_ONLY_SPECS` because it logs a cashier in with the PIN pad, as `pin-dialog-above-osk-5304` does. It covers:
   - 360x640: Sell and /help, ☰ → Lock logs out, a long summary scrolls with Approve reachable, the OSK, RTL;
   - 1024x600: the status bar and the rail Lock;
   - 360x568: Sell and /help (reviewer addition).
@@ -61,3 +61,8 @@ The manager/own-PIN prompt (`#elevation-modal`, `.show()` over `#ut-scrim`) sat 
 
 - Follow-up, filed as a checklist line on epic ut-docs#7175 (under a day, ut-docs#6301): `#hold-modal`, `#pfand-modal` and `#confirm-modal` use the same `inset-block-start: 8vh` frame with no phone rule and no status-row cap. They likely cover ☰ and the status row at 360px the same way.
 - Pre-existing, seen while probing and not caused by this change: in short landscape (640x360, 844x390), on /help the rail's Lock is laid out below the viewport (y 414-462), so it is not a hit target without scrolling the rail. Check whether the rail scrolls while `#ut-scrim` is on; filed as a checklist line on epic ut-docs#7175 to check.
+
+## CI follow-ups (after the PR opened)
+
+- `build`: `guard-docs-shots` reported `web/public/app.css` changed since the manual's screenshots. Every changed rule is scoped to `#elevation-modal`, which no docs-shot opens, so the surface record was refreshed with `scripts/ci/update-docs-shots-surface-hash.sh` (`Docs-Shots-Unchanged: true`) instead of regenerating the screenshots.
+- `playwright (fixed-server)`: the spec was first named `elevation-prompt-…`, which sorts before `login.spec.ts` in the shared fresh-install `auth` project, so its first-boot setup ran before `login.spec.ts` expected a brand-new till (and `nav-rail-svg-icons-lock-1423` followed). Renamed to `prompt-status-row-8130.spec.ts`, as the config's own comment above `AUTH_ONLY_SPECS` requires.
