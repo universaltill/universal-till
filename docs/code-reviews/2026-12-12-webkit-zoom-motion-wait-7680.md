@@ -61,7 +61,7 @@ first attempt (it failed 3/3 before). Two retry-passing entries: the
 cross-document test (R1, fixed above) and `tree-pane-zoom-2943.spec.ts:377`
 "back-to-back pane swaps" (`__zooms.length === 1` wait timed out). The latter is
 untouched by this PR and was already listed on the card as a separate flake;
-not in this card's acceptance, follow-up filed.
+not in this card's acceptance, follow-up ut-docs#8138.
 
 ## Verdict
 Approve. Merge once CI, including `webkit-phone`, is green.
