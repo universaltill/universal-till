@@ -1,4 +1,4 @@
-// Customer page tabs: Details | Visits & notes | Address history. Without
+// Customer page tabs: Addresses | Visits & notes | Address history. Without
 // script every panel is shown. Arrow keys move between tabs (reversed in RTL);
 // #visits / #history in the address opens that tab; the "All ..." links open Visits.
 (function () {
@@ -13,7 +13,7 @@
       if (on && focus) t.focus();
     });
     panels.forEach(function (p) { p.hidden = p.getAttribute('data-cpanel') !== name; });
-    if (history.replaceState) history.replaceState(null, '', name === 'details' ? location.pathname + location.search : '#' + name);
+    if (history.replaceState) history.replaceState(null, '', name === 'addresses' ? location.pathname + location.search : '#' + name);
   }
   tabs.forEach(function (t, i) {
     t.addEventListener('click', function () { open(t.getAttribute('data-ctab')); });
@@ -30,5 +30,5 @@
     a.addEventListener('click', function (e) { e.preventDefault(); open(a.getAttribute('data-ctab-link'), true); });
   });
   var h = (location.hash || '').replace('#', '');
-  open(h === 'visits' || h === 'history' ? h : (document.body.hasAttribute('data-customer-open-visits') ? 'visits' : 'details'));
+  open(h === 'visits' || h === 'history' ? h : (document.body.hasAttribute('data-customer-open-visits') ? 'visits' : 'addresses'));
 })();

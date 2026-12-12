@@ -33,34 +33,21 @@ type CustomerFieldError struct{ Field string }
 func (e *CustomerFieldError) Error() string { return "customer: invalid " + e.Field }
 func (e *CustomerFieldError) Unwrap() error { return ErrCustomerInvalid }
 
-// CustomerInput is the editable part of a customer.
+// CustomerInput is the general information of a customer: what the Add and
+// Edit customer form holds. Addresses are added, edited and deleted on their
+// own (AddCustomerAddress, EditCustomerAddress, DeleteCustomerAddress); a new
+// customer may carry one first address.
 type CustomerInput struct {
-	Name, Phone, Email, Address, Postcode string
-	MarketingConsent                      bool
-	// Invoice / business info and delivery info (slice 3). Plain customer
-	// data: a VAT number is public business information, not a secret.
-	Company, VATNumber, BillingAddress                   string
-	DeliveryAddress, DeliveryPhone, DeliveryInstructions string
-	// The standard address shape (owner 2026-12-12). When a block is filled it
-	// is the truth and Clean derives the old free-text fields (Address,
-	// Postcode, BillingAddress, DeliveryAddress, Company) from it; a caller that
-	// only sets the old fields (an importer) keeps working.
-	Main, Billing CustomerAddress
-	// BillingSame: the billing address is the Address (only the company, VAT
-	// number and contact are billing's own). MainMoved / BillingMoved: the
-	// customer moved, so the old row is closed and a new one opened (otherwise
-	// an edit corrects the current row in place).
-	BillingSame, MainMoved, BillingMoved bool
-	BillingContact                       string
-	Notes                                string // the customer's free-text notes (staff only)
+	Name, Phone, Email string
+	MarketingConsent   bool
+	// Address is the optional first address of a new customer (ignored by an edit).
+	Address *AddressInput
 }
 
 const (
 	maxCustomerName     = 200
 	maxCustomerPhone    = 40
 	maxCustomerEmail    = 254
-	maxCustomerAddress  = 500
-	maxCustomerPostcode = 16
 	maxCustomerCompany  = 200
 	maxCustomerVAT      = 20
 	maxCustomerDelivery = 1000 // delivery instructions
@@ -69,9 +56,10 @@ const (
 	CustomerSourceSaleScreen = "sale_screen"
 )
 
-// Clean trims and validates the input; the first bad field is returned.
+// Clean trims and validates the general information (and the first address
+// when there is one); the first bad field is returned.
 func (in CustomerInput) Clean() (CustomerInput, error) {
-	out := CustomerInput{MarketingConsent: in.MarketingConsent, BillingSame: in.BillingSame, MainMoved: in.MainMoved, BillingMoved: in.BillingMoved}
+	out := CustomerInput{MarketingConsent: in.MarketingConsent}
 	name, err := CheckSingleLineName(strings.TrimSpace(in.Name))
 	if err != nil || name == "" || utf8.RuneCountInString(name) > maxCustomerName {
 		return out, &CustomerFieldError{"name"}
@@ -79,7 +67,7 @@ func (in CustomerInput) Clean() (CustomerInput, error) {
 	out.Name = name
 	phone := strings.TrimSpace(in.Phone)
 	if phone != "" {
-		if !utf8.ValidString(phone) || utf8.RuneCountInString(phone) > maxCustomerPhone || phonenumber.Digits(phone) == "" || strings.Trim(phone, "0123456789+()-. ") != "" {
+		if !validCustomerPhone(phone) {
 			return out, &CustomerFieldError{"phone"}
 		}
 	}
@@ -92,103 +80,18 @@ func (in CustomerInput) Clean() (CustomerInput, error) {
 		}
 	}
 	out.Email = email
-	// Standard address blocks: validate, then derive the old free-text columns.
-	for _, b := range []struct {
-		in, out *CustomerAddress
-		field   string
-	}{{&in.Main, &out.Main, "address"}, {&in.Billing, &out.Billing, "billing_address"}} {
-		c, ok := b.in.clean()
-		if !ok {
-			f := b.field
-			if f == "address" && (len(strings.TrimSpace(b.in.Postcode)) > maxAddressPostcode || strings.ContainsAny(b.in.Postcode, "\r\n")) {
-				f = "postcode"
-			}
-			return out, &CustomerFieldError{f}
+	if in.Address != nil {
+		a, err := in.Address.Clean()
+		if err != nil {
+			return out, err
 		}
-		*b.out = c
-	}
-	if out.BillingSame {
-		out.Billing = CustomerAddress{Company: out.Billing.Company}
-	}
-	if !out.Main.IsZero() {
-		in.Address, in.Postcode = out.Main.Text(false), out.Main.Postcode
-		in.DeliveryAddress = out.Main.Text(true) // the Address is where it is delivered
-	}
-	if out.BillingSame {
-		in.BillingAddress = out.Main.Text(true)
-	} else if !out.Billing.IsZero() {
-		in.BillingAddress = out.Billing.Text(true)
-	}
-	if !out.Billing.IsZero() {
-		in.Company = out.Billing.Company
-	}
-	bc := strings.TrimSpace(in.BillingContact)
-	if !utf8.ValidString(bc) || utf8.RuneCountInString(bc) > maxCustomerCompany || strings.ContainsAny(bc, "\r\n") {
-		return out, &CustomerFieldError{"billing_contact"}
-	}
-	out.BillingContact = bc
-	notes := strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(in.Notes, "\r\n", "\n"), "\r", ""))
-	if !utf8.ValidString(notes) || utf8.RuneCountInString(notes) > MaxCustomerNotesRunes {
-		return out, &CustomerFieldError{"notes"}
-	}
-	out.Notes = notes
-	addr := strings.TrimSpace(strings.ReplaceAll(in.Address, "\r\n", "\n"))
-	if !utf8.ValidString(addr) || utf8.RuneCountInString(addr) > maxCustomerAddress {
-		return out, &CustomerFieldError{"address"}
-	}
-	out.Address = addr
-	pc := strings.TrimSpace(in.Postcode)
-	if !utf8.ValidString(pc) || utf8.RuneCountInString(pc) > maxCustomerPostcode || strings.ContainsAny(pc, "\r\n") {
-		return out, &CustomerFieldError{"postcode"}
-	}
-	out.Postcode = pc
-	company := strings.TrimSpace(in.Company)
-	if !utf8.ValidString(company) || utf8.RuneCountInString(company) > maxCustomerCompany || strings.ContainsAny(company, "\r\n") {
-		return out, &CustomerFieldError{"company"}
-	}
-	out.Company = company
-	// VAT number: letters, digits and the usual separators, kept as typed
-	// except that spaces/dots/dashes are not required (stored upper case).
-	vat := strings.ToUpper(strings.TrimSpace(in.VATNumber))
-	if !utf8.ValidString(vat) || utf8.RuneCountInString(vat) > maxCustomerVAT || strings.Trim(vat, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .-/") != "" {
-		return out, &CustomerFieldError{"vat_number"}
-	}
-	out.VATNumber = vat
-	var ferr *CustomerFieldError
-	multi := func(v, field string, max int) string {
-		v = strings.TrimSpace(strings.ReplaceAll(v, "\r\n", "\n"))
-		if !utf8.ValidString(v) || utf8.RuneCountInString(v) > max {
-			ferr = &CustomerFieldError{field}
-		}
-		return v
-	}
-	out.BillingAddress = multi(in.BillingAddress, "billing_address", maxCustomerAddress)
-	if ferr != nil {
-		return out, ferr
-	}
-	out.DeliveryAddress = multi(in.DeliveryAddress, "delivery_address", maxCustomerAddress)
-	if ferr != nil {
-		return out, ferr
-	}
-	dphone := strings.TrimSpace(in.DeliveryPhone)
-	if dphone != "" && (!utf8.ValidString(dphone) || utf8.RuneCountInString(dphone) > maxCustomerPhone || phonenumber.Digits(dphone) == "" || strings.Trim(dphone, "0123456789+()-. ") != "") {
-		return out, &CustomerFieldError{"delivery_phone"}
-	}
-	out.DeliveryPhone = dphone
-	out.DeliveryInstructions = multi(in.DeliveryInstructions, "delivery_instructions", maxCustomerDelivery)
-	if ferr != nil {
-		return out, ferr
-	}
-	// An old caller (importer) that gave only the free-text fields: its text is
-	// read as the standard address.
-	if out.Main.IsZero() && out.Address != "" {
-		out.Main = fromLegacyText(out.Address, out.Postcode)
-	}
-	if out.Billing.IsZero() && (out.BillingAddress != "" || out.Company != "") {
-		out.Billing = fromLegacyText(out.BillingAddress, "")
-		out.Billing.Company = out.Company
+		out.Address = &a
 	}
 	return out, nil
+}
+
+func validCustomerPhone(phone string) bool {
+	return utf8.ValidString(phone) && utf8.RuneCountInString(phone) <= maxCustomerPhone && phonenumber.Digits(phone) != "" && strings.Trim(phone, "0123456789+()-. ") == ""
 }
 
 // DuplicateHit is a customer a new or edited one may be the same as.
@@ -252,8 +155,9 @@ func phoneTail(phone string) string {
 	return "…" + d[len(d)-3:]
 }
 
-// CreateCustomer inserts a customer typed by hand and returns its id. The
-// audit row names the fields that were filled, never their values.
+// CreateCustomer inserts a customer typed by hand (with an optional first
+// address) and returns its id. The audit row names the fields that were
+// filled, never their values.
 func (r *POSRepo) CreateCustomer(ctx context.Context, in CustomerInput, actorID, source string) (string, error) {
 	in, err := in.Clean()
 	if err != nil {
@@ -269,7 +173,7 @@ func (r *POSRepo) CreateCustomer(ctx context.Context, in CustomerInput, actorID,
 	if err != nil {
 		return "", err
 	}
-	id, err := imp.Create(ctx, tx, CustomerFields{Name: in.Name, Email: in.Email, Phone: in.Phone, Address: in.Address, Postcode: in.Postcode}, region)
+	id, err := imp.Create(ctx, tx, CustomerFields{Name: in.Name, Email: in.Email, Phone: in.Phone}, region)
 	if err != nil {
 		return "", err
 	}
@@ -278,22 +182,18 @@ func (r *POSRepo) CreateCustomer(ctx context.Context, in CustomerInput, actorID,
 	if in.MarketingConsent {
 		consentAt = now
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE customers SET marketing_consent = ?, marketing_consent_at = ?, updated_at = ?, source = ?, rev = 1, sync_state = 'local',
-  company_name = ?, vat_number = ?, billing_address = ?, delivery_address = ?, delivery_phone = ?, delivery_instructions = ?, billing_contact = ?, billing_same = ?, notes = ? WHERE id = ?`,
-		b2i(in.MarketingConsent), consentAt, now, source,
-		nullIfEmpty(in.Company), nullIfEmpty(in.VATNumber), nullIfEmpty(in.BillingAddress), nullIfEmpty(in.DeliveryAddress), nullIfEmpty(in.DeliveryPhone), nullIfEmpty(in.DeliveryInstructions),
-		nullIfEmpty(in.BillingContact), b2i(in.BillingSame), nullIfEmpty(in.Notes), id); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE customers SET marketing_consent = ?, marketing_consent_at = ?, updated_at = ?, source = ?, rev = 1, sync_state = 'local' WHERE id = ?`,
+		b2i(in.MarketingConsent), consentAt, now, source, id); err != nil {
 		return "", fmt.Errorf("customer create: %w", err)
 	}
-	for _, a := range []struct {
-		kind string
-		v    CustomerAddress
-	}{{AddressKindAddress, in.Main}, {AddressKindBilling, in.Billing}} {
-		if _, err := applyCustomerAddress(ctx, tx, id, a.kind, a.v, false, now); err != nil {
+	fields := filledFields(in)
+	if in.Address != nil {
+		if _, _, err := addAddress(ctx, tx, id, *in.Address, now); err != nil {
 			return "", fmt.Errorf("customer create address: %w", err)
 		}
+		fields = append(fields, in.Address.Kind+"_address")
 	}
-	if err := r.InsertAudit(ctx, tx, actorID, "customer", id, "customer_created", map[string]any{"fields": filledFields(in)}, now, ""); err != nil {
+	if err := r.InsertAudit(ctx, tx, actorID, "customer", id, "customer_created", map[string]any{"fields": fields}, now, ""); err != nil {
 		return "", err
 	}
 	if in.MarketingConsent {
@@ -306,9 +206,7 @@ func (r *POSRepo) CreateCustomer(ctx context.Context, in CustomerInput, actorID,
 
 func filledFields(in CustomerInput) []string {
 	var f []string
-	for _, p := range []struct{ n, v string }{{"name", in.Name}, {"phone", in.Phone}, {"email", in.Email}, {"address", in.Address}, {"postcode", in.Postcode},
-		{"company", in.Company}, {"vat_number", in.VATNumber}, {"billing_address", in.BillingAddress},
-		{"delivery_address", in.DeliveryAddress}, {"delivery_phone", in.DeliveryPhone}, {"delivery_instructions", in.DeliveryInstructions}} {
+	for _, p := range []struct{ n, v string }{{"name", in.Name}, {"phone", in.Phone}, {"email", in.Email}} {
 		if p.v != "" {
 			f = append(f, p.n)
 		}
@@ -316,10 +214,10 @@ func filledFields(in CustomerInput) []string {
 	return f
 }
 
-// UpdateCustomer saves an edit. expectedUpdatedAt is the updated_at the form
-// was opened with ("" for a legacy row that has none); a different stored
-// value means someone else saved first and returns ErrCustomerChanged with
-// nothing written.
+// UpdateCustomer saves an edit of the general information only (name, phone,
+// email, offers tick). expectedUpdatedAt is the updated_at the form was opened
+// with ("" for a legacy row that has none); a different stored value means
+// someone else saved first and returns ErrCustomerChanged with nothing written.
 func (r *POSRepo) UpdateCustomer(ctx context.Context, id string, in CustomerInput, expectedUpdatedAt, actorID string) error {
 	in, err := in.Clean()
 	if err != nil {
@@ -331,11 +229,10 @@ func (r *POSRepo) UpdateCustomer(ctx context.Context, id string, in CustomerInpu
 	}
 	defer func() { _ = tx.Rollback() }()
 	var cur CustomerInput
-	var email, phone, upd, vat, dph, dins, bcon, curNotes sql.NullString
-	var consent, bsame int
-	err = tx.QueryRowContext(ctx, `SELECT name, email, phone, marketing_consent, updated_at,
-  vat_number, delivery_phone, delivery_instructions, billing_contact, billing_same, notes FROM customers WHERE id = ? AND name <> ''`, id).
-		Scan(&cur.Name, &email, &phone, &consent, &upd, &vat, &dph, &dins, &bcon, &bsame, &curNotes)
+	var email, phone, upd sql.NullString
+	var consent int
+	err = tx.QueryRowContext(ctx, `SELECT name, email, phone, marketing_consent, updated_at FROM customers WHERE id = ? AND name <> ''`, id).
+		Scan(&cur.Name, &email, &phone, &consent, &upd)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrCustomerNotFound
 	}
@@ -345,30 +242,17 @@ func (r *POSRepo) UpdateCustomer(ctx context.Context, id string, in CustomerInpu
 	if upd.String != expectedUpdatedAt {
 		return ErrCustomerChanged
 	}
-	curMain, curBill, err := loadCustomerAddresses(ctx, tx, id)
-	if err != nil {
-		return fmt.Errorf("customer update: %w", err)
-	}
 	imp := &CustomerImportRepo{}
 	region, err := imp.Region(ctx, tx)
 	if err != nil {
 		return err
 	}
 	cur.Email, cur.Phone = email.String, phone.String
-	if in.Main.IsZero() && in.Address != "" {
-		in.Main = fromLegacyText(in.Address, in.Postcode)
-	}
-	noCo := func(a CustomerAddress) CustomerAddress { a.Company = ""; return a }
-	noPC := func(a CustomerAddress) CustomerAddress { a.Postcode = ""; return a }
 	var changed []string
 	for _, p := range []struct {
 		n    string
 		same bool
-	}{{"name", cur.Name == in.Name}, {"phone", cur.Phone == in.Phone}, {"email", cur.Email == in.Email},
-		{"address", noPC(noCo(curMain)) == noPC(noCo(in.Main))}, {"postcode", curMain.Postcode == in.Main.Postcode},
-		{"company", curBill.Company == in.Billing.Company}, {"vat_number", vat.String == in.VATNumber},
-		{"billing_address", noCo(curBill) == noCo(in.Billing)},
-		{"notes", curNotes.String == in.Notes}, {"billing_same", (bsame == 1) == in.BillingSame}, {"billing_contact", bcon.String == in.BillingContact}, {"delivery_phone", dph.String == in.DeliveryPhone}, {"delivery_instructions", dins.String == in.DeliveryInstructions}} {
+	}{{"name", cur.Name == in.Name}, {"phone", cur.Phone == in.Phone}, {"email", cur.Email == in.Email}} {
 		if !p.same {
 			changed = append(changed, p.n)
 		}
@@ -390,26 +274,13 @@ func (r *POSRepo) UpdateCustomer(ctx context.Context, id string, in CustomerInpu
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `
-UPDATE customers SET name = ?, phone = ?, phone_e164 = ?, email = ?, address = ?, postcode = ?,
-  company_name = ?, vat_number = ?, billing_address = ?, delivery_address = ?, delivery_phone = ?, delivery_instructions = ?,
-  billing_contact = ?, billing_same = ?, notes = ?,
+UPDATE customers SET name = ?, phone = ?, phone_e164 = ?, email = ?,
   marketing_consent = ?, marketing_consent_at = ?, updated_at = ?, rev = rev + 1,
   sync_state = CASE WHEN sync_state = 'sent' THEN 'pending' ELSE sync_state END
 WHERE id = ? AND name <> ''`,
-		in.Name, nullIfEmpty(in.Phone), phoneE164Value(in.Phone, region), nullIfEmpty(in.Email), nullIfEmpty(in.Address), nullIfEmpty(in.Postcode),
-		nullIfEmpty(in.Company), nullIfEmpty(in.VATNumber), nullIfEmpty(in.BillingAddress), nullIfEmpty(in.DeliveryAddress), nullIfEmpty(in.DeliveryPhone), nullIfEmpty(in.DeliveryInstructions),
-		nullIfEmpty(in.BillingContact), b2i(in.BillingSame), nullIfEmpty(in.Notes),
+		in.Name, nullIfEmpty(in.Phone), phoneE164Value(in.Phone, region), nullIfEmpty(in.Email),
 		b2i(in.MarketingConsent), consentAt, now, id); err != nil {
 		return fmt.Errorf("customer update: %w", err)
-	}
-	if _, err := applyCustomerAddress(ctx, tx, id, AddressKindAddress, in.Main, in.MainMoved, now); err != nil {
-		return fmt.Errorf("customer update address: %w", err)
-	}
-	if _, err := applyCustomerAddress(ctx, tx, id, AddressKindBilling, in.Billing, in.BillingMoved, now); err != nil {
-		return fmt.Errorf("customer update address: %w", err)
-	}
-	if in.MainMoved && noPC(noCo(curMain)) != noPC(noCo(in.Main)) || in.MainMoved && curMain.Postcode != in.Main.Postcode {
-		changed = append(changed, "address_moved")
 	}
 	if len(changed) > 0 {
 		if err := r.InsertAudit(ctx, tx, actorID, "customer", id, "customer_updated", map[string]any{"fields": changed}, now, ""); err != nil {

@@ -9,59 +9,6 @@ import (
 
 // ut-docs#8120 slice 3: business info, delivery info and a note per visit.
 
-func TestCustomer_BusinessAndDeliveryRoundTripAndAuditNamesFieldsOnly(t *testing.T) {
-	_, repo := cpOpen(t)
-	ctx := context.Background()
-	in := CustomerInput{Name: "Brewer Ltd Contact", Company: "Brewer & Sons Ltd", VATNumber: " gb 123 4567 89 ", BillingAddress: "1 Mill Lane\nLeeds",
-		DeliveryAddress: "Unit 4 Dock Road", DeliveryPhone: "0113 496 0000", DeliveryInstructions: "Door code 4821, leave by the gate"}
-	id, err := repo.CreateCustomer(ctx, in, "system", CustomerSourceManual)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c, err := repo.GetCustomerDetail(ctx, id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.Company != "Brewer & Sons Ltd" || c.VATNumber != "GB 123 4567 89" || c.BillingAddress != "1 Mill Lane\nLeeds" || c.DeliveryAddress != "Unit 4 Dock Road" || c.DeliveryPhone != "0113 496 0000" || c.DeliveryInstructions != "Door code 4821, leave by the gate" {
-		t.Fatalf("detail = %+v", c)
-	}
-	if !c.HasBusiness() || !c.HasDelivery() {
-		t.Error("both cards should show")
-	}
-	// Edit: change only the VAT number; the audit row names the field, not the value.
-	in.VATNumber = "GB987654321"
-	if err := repo.UpdateCustomer(ctx, id, in, c.UpdatedAt, "system"); err != nil {
-		t.Fatal(err)
-	}
-	var payload string
-	if err := repo.db.QueryRow(`SELECT COALESCE(data_json,'') FROM audit_log WHERE entity_id = ? AND action = 'customer_updated'`, id).Scan(&payload); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(payload, "vat_number") || strings.Contains(payload, "GB987654321") || strings.Contains(payload, "Door code") {
-		t.Fatalf("audit payload = %q, want only the field name vat_number", payload)
-	}
-}
-
-func TestCustomerInput_Clean_BusinessAndDeliveryLimits(t *testing.T) {
-	for name, tc := range map[string]struct {
-		in    CustomerInput
-		field string
-	}{
-		"company line break": {CustomerInput{Name: "A", Company: "X\nY"}, "company"},
-		"vat symbols":        {CustomerInput{Name: "A", VATNumber: "GB<1>"}, "vat_number"},
-		"vat too long":       {CustomerInput{Name: "A", VATNumber: strings.Repeat("1", 21)}, "vat_number"},
-		"billing too long":   {CustomerInput{Name: "A", BillingAddress: strings.Repeat("x", 501)}, "billing_address"},
-		"delivery phone":     {CustomerInput{Name: "A", DeliveryPhone: "ring bell"}, "delivery_phone"},
-		"instructions long":  {CustomerInput{Name: "A", DeliveryInstructions: strings.Repeat("x", 1001)}, "delivery_instructions"},
-	} {
-		_, err := tc.in.Clean()
-		var fe *CustomerFieldError
-		if !errors.As(err, &fe) || fe.Field != tc.field {
-			t.Errorf("%s: err = %v, want field %q", name, err, tc.field)
-		}
-	}
-}
-
 func TestVisitNotes_AddListDeleteLimitsAndSaleOwnership(t *testing.T) {
 	d, repo := cpOpen(t)
 	ctx := context.Background()
@@ -125,7 +72,7 @@ func TestVisitNotes_AddListDeleteLimitsAndSaleOwnership(t *testing.T) {
 func TestEraseCustomer_AlsoWipesVisitNotesAndBusinessData(t *testing.T) {
 	d, repo := cpOpen(t)
 	ctx := context.Background()
-	id, err := repo.CreateCustomer(ctx, CustomerInput{Name: "Erase Me", VATNumber: "GB111", DeliveryInstructions: "gate code 99"}, "system", CustomerSourceManual)
+	id, err := repo.CreateCustomer(ctx, CustomerInput{Name: "Erase Me", Address: &AddressInput{Kind: AddressKindBilling, Addr: CustomerAddress{Line1: "1 A St"}, VATNumber: "GB111"}}, "system", CustomerSourceManual)
 	if err != nil {
 		t.Fatal(err)
 	}

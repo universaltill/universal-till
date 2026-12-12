@@ -12,7 +12,7 @@ import (
 func TestCreateCustomer_StoresAllFieldsUntickedConsentAndAuditsFieldNamesOnly(t *testing.T) {
 	d, repo := cpOpen(t)
 	ctx := context.Background()
-	id, err := repo.CreateCustomer(ctx, CustomerInput{Name: "  Sam Barber ", Phone: "07700 900123", Email: "sam@example.com", Postcode: "M1 1AA"}, "system", CustomerSourceManual)
+	id, err := repo.CreateCustomer(ctx, CustomerInput{Name: "  Sam Barber ", Phone: "07700 900123", Email: "sam@example.com", Address: &AddressInput{Kind: AddressKindAddress, Addr: CustomerAddress{Line1: "1 High St", Postcode: "M1 1AA"}}}, "system", CustomerSourceManual)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,7 +20,7 @@ func TestCreateCustomer_StoresAllFieldsUntickedConsentAndAuditsFieldNamesOnly(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Name != "Sam Barber" || c.Phone != "07700 900123" || c.Email != "sam@example.com" || c.Postcode != "M1 1AA" || c.MarketingConsent || c.UpdatedAt == "" {
+	if c.Name != "Sam Barber" || c.Phone != "07700 900123" || c.Email != "sam@example.com" || c.Delivery.Address.Postcode != "M1 1AA" || c.MarketingConsent || c.UpdatedAt == "" {
 		t.Fatalf("customer = %+v, want trimmed name, the typed fields, consent unticked and an updated_at", c)
 	}
 	var src, state string
@@ -53,8 +53,6 @@ func TestCustomerInput_Clean_RefusesBadFields(t *testing.T) {
 		"no digit phone":  {CustomerInput{Name: "A", Phone: "+-"}, "phone"},
 		"email no dot":    {CustomerInput{Name: "A", Email: "a@b"}, "email"},
 		"email spaces":    {CustomerInput{Name: "A", Email: "a b@c.com"}, "email"},
-		"long postcode":   {CustomerInput{Name: "A", Postcode: strings.Repeat("1", 17)}, "postcode"},
-		"long address":    {CustomerInput{Name: "A", Address: strings.Repeat("x", 501)}, "address"},
 	} {
 		_, err := tc.in.Clean()
 		var fe *CustomerFieldError
@@ -142,7 +140,7 @@ func TestSearchCustomersForSale_NameFoldedPhoneTailNoMoreThanNeededAndMinTwoChar
 	d, repo := cpOpen(t)
 	ctx := context.Background()
 	mustExec(t, d, `INSERT INTO settings (key, value) VALUES (?, 'GB')`, StoreCountrySettingsKey)
-	_, _ = repo.CreateCustomer(ctx, CustomerInput{Name: "Zoë Barber", Phone: "07700 900123", Email: "zoe@example.com", Address: "1 High St"}, "system", CustomerSourceManual)
+	_, _ = repo.CreateCustomer(ctx, CustomerInput{Name: "Zoë Barber", Phone: "07700 900123", Email: "zoe@example.com", Address: &AddressInput{Kind: AddressKindAddress, Addr: CustomerAddress{Line1: "1 High St"}}}, "system", CustomerSourceManual)
 	_, _ = repo.CreateCustomer(ctx, CustomerInput{Name: "100%_Fan"}, "system", CustomerSourceManual)
 	got, err := repo.SearchCustomersForSale(ctx, "zoë")
 	if err != nil || len(got) != 1 || got[0].Name != "Zoë Barber" || got[0].PhoneTail != "…123" {

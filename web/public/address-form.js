@@ -78,10 +78,4 @@
       if (!blk.hidden) { var f = blk.querySelector('input, textarea'); if (f) f.focus(); }
     });
   });
-  // A tick that hides a block while ticked (Billing "same as delivery address").
-  Array.prototype.forEach.call(document.querySelectorAll('[data-hide-when-checked]'), function (cb) {
-    var t = document.querySelector(cb.getAttribute('data-hide-when-checked'));
-    if (!t) return;
-    cb.addEventListener('change', function () { t.hidden = cb.checked; });
-  });
 })();

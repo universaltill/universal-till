@@ -1610,6 +1610,7 @@ var renderFiles = []string{
 	"ui/partials/help_topic.html",
 	"ui/partials/help_nav.html",
 	"ui/partials/address_form.html",
+	"ui/partials/customer_address_fields.html",
 	"ui/partials/bugreport_panel.html",
 	// ut-docs#1174: the Settings TSE provisioning block lives in a partial
 	// so POST /api/settings/retry-tse-provisioning can re-render exactly the

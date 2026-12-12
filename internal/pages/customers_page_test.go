@@ -138,7 +138,7 @@ func TestCustomerDetail_RendersNotesAndVisits(t *testing.T) {
 		t.Fatalf("status %d", rec.Code)
 	}
 	body := rec.Body.String()
-	for _, want := range []string{"Pat Example", "pat@example.com", "1 High Street", "Prefers a #2 fade", "Haircut", "Sam", "D-LIVE", "D-ARCH", `href="/journal/R-LIVE"`, `href="/settings#settings-data"`} {
+	for _, want := range []string{"Pat Example", "pat@example.com", "1 High Street", "Haircut", "Sam", "D-LIVE", "D-ARCH", `href="/journal/R-LIVE"`, `href="tel:07700`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("detail lacks %q", want)
 		}
@@ -155,51 +155,58 @@ func TestCustomerDetail_RendersNotesAndVisits(t *testing.T) {
 	}
 }
 
-func TestCustomerNotes_PostRules(t *testing.T) {
+func TestCustomerAddresses_PostRules(t *testing.T) {
 	mux, dp := customersRig(t)
-	notesOf := func() string {
-		var n string
-		_ = dp.Db.QueryRow(`SELECT COALESCE(notes,'') FROM customers WHERE id='c-pat'`).Scan(&n)
-		return n
+	count := func() (n int) {
+		_ = dp.Db.QueryRow(`SELECT COUNT(*) FROM customer_address WHERE customer_id='c-pat'`).Scan(&n)
+		return
 	}
-	secret := "ALLERGIC-TO-LATEX-xyz"
-	// cross-site
-	rec := custDo(mux, http.MethodPost, "/ui/customers/c-pat/notes", url.Values{"notes": {secret}}, map[string]string{"Origin": "https://evil.example.org"})
-	if rec.Code != 403 || notesOf() != "Prefers a #2 fade" {
-		t.Fatalf("cross-site: %d notes=%q", rec.Code, notesOf())
+	add := url.Values{"kind": {"address"}, "address_line1": {"9 New Street"}, "address_city": {"Leeds"}}
+	if rec := custDo(mux, http.MethodPost, "/ui/customers/c-pat/addresses", add, map[string]string{"Origin": "https://evil.example.org"}); rec.Code != 403 || count() != 0 {
+		t.Fatalf("cross-site: %d rows=%d", rec.Code, count())
 	}
-	// too long
-	rec = custDo(mux, http.MethodPost, "/ui/customers/c-pat/notes", url.Values{"notes": {strings.Repeat("a", 2001)}}, nil)
-	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "Not saved. Notes can be at most 2000 characters.") || notesOf() != "Prefers a #2 fade" {
-		t.Fatalf("too long: %d notes=%q body=%.200s", rec.Code, notesOf(), rec.Body.String())
+	if code, _, body := custPost(mux, "/ui/customers/c-pat/addresses", url.Values{"kind": {"address"}}); code != 400 || !strings.Contains(body, "Enter the first line of the address.") || count() != 0 {
+		t.Fatalf("no line 1: %d rows=%d", code, count())
 	}
-	// invalid UTF-8: 400 (not 500), stored notes untouched and still shown
-	rec = custDo(mux, http.MethodPost, "/ui/customers/c-pat/notes", url.Values{"notes": {"bad\xff"}}, nil)
-	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "Not saved. The notes contain characters") || !strings.Contains(rec.Body.String(), "Prefers a #2 fade") || notesOf() != "Prefers a #2 fade" {
-		t.Fatalf("invalid utf-8: %d notes=%q body=%.300s", rec.Code, notesOf(), rec.Body.String())
+	if code, loc, _ := custPost(mux, "/ui/customers/c-pat/addresses", add); code != http.StatusSeeOther || loc != "/customers/c-pat" || count() != 1 {
+		t.Fatalf("add: %d %q rows=%d", code, loc, count())
 	}
-	// ok
-	rec = custDo(mux, http.MethodPost, "/ui/customers/c-pat/notes", url.Values{"notes": {secret}}, nil)
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "Notes saved.") || notesOf() != secret {
-		t.Fatalf("save: %d notes=%q body=%.200s", rec.Code, notesOf(), rec.Body.String())
+	var id string
+	_ = dp.Db.QueryRow(`SELECT id FROM customer_address WHERE customer_id='c-pat'`).Scan(&id)
+	// A second Delivery address replaces the first: it moves to history.
+	add.Set("address_line1", "5 Elm Way")
+	if code, _, _ := custPost(mux, "/ui/customers/c-pat/addresses", add); code != http.StatusSeeOther || count() != 2 {
+		t.Fatalf("replace: %d rows=%d", code, count())
 	}
-	// audit row carries no text
-	var n int
-	var payload, entity string
-	if err := dp.Db.QueryRow(`SELECT COUNT(*), COALESCE(MAX(data_json),''), COALESCE(MAX(entity_id),'') FROM audit_log WHERE action='customer_notes_updated'`).Scan(&n, &payload, &entity); err != nil {
-		t.Fatal(err)
+	page := custDo(mux, http.MethodGet, "/customers/c-pat/addresses/new", nil, nil).Body.String()
+	for _, want := range []string{"Replaces", "5 Elm Way", "Also use for billing", `name="kind"`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("add form lacks %q", want)
+		}
 	}
-	if n != 1 || entity != "c-pat" || strings.Contains(payload, secret) || (payload != "" && payload != "null") {
-		t.Fatalf("audit n=%d entity=%q payload=%q", n, entity, payload)
+	if code, _, _ := custPost(mux, "/ui/customers/c-pat/addresses/"+id+"/delete", nil); code != http.StatusNotFound {
+		t.Fatalf("delete of a historic row = %d, want 404", code)
 	}
-	var leaks int
-	_ = dp.Db.QueryRow(`SELECT COUNT(*) FROM audit_log WHERE data_json LIKE ? OR entity_id LIKE ? OR action LIKE ?`, "%"+secret+"%", "%"+secret+"%", "%"+secret+"%").Scan(&leaks)
-	if leaks != 0 {
-		t.Fatal("note text leaked into audit_log")
+	detail := custDo(mux, http.MethodGet, "/customers/c-pat", nil, nil).Body.String()
+	if !strings.Contains(detail, "5 Elm Way") || !strings.Contains(detail, "Delete?") || strings.Contains(detail, "Correct this address") {
+		t.Fatal("detail must show the current address with an inline Delete? strip and no correct/moved choice")
 	}
-	// unknown customer
-	if rec = custDo(mux, http.MethodPost, "/ui/customers/nope/notes", url.Values{"notes": {"x"}}, nil); rec.Code != 404 {
-		t.Fatalf("unknown: %d", rec.Code)
+	var cur string
+	_ = dp.Db.QueryRow(`SELECT id FROM customer_address WHERE customer_id='c-pat' AND valid_to IS NULL`).Scan(&cur)
+	edit := custDo(mux, http.MethodGet, "/customers/c-pat/addresses/"+cur+"/edit", nil, nil).Body.String()
+	if !strings.Contains(edit, "5 Elm Way") || strings.Contains(edit, "data-addr-search") || strings.Contains(edit, "Replaces") {
+		t.Fatal("edit in place: same fields, no search, no chip")
+	}
+	if code, _, _ := custPost(mux, "/ui/customers/c-pat/addresses/"+cur, url.Values{"kind": {"address"}, "address_line1": {"5 Elm Way, Flat 1"}}); code != http.StatusSeeOther || count() != 2 {
+		t.Fatalf("edit: %d rows=%d", code, count())
+	}
+	if code, _, _ := custPost(mux, "/ui/customers/c-pat/addresses/"+cur+"/delete", nil); code != http.StatusSeeOther {
+		t.Fatalf("delete = %d", code)
+	}
+	var open int
+	_ = dp.Db.QueryRow(`SELECT COUNT(*) FROM customer_address WHERE customer_id='c-pat' AND valid_to IS NULL`).Scan(&open)
+	if open != 0 || count() != 2 {
+		t.Fatalf("after delete: current=%d rows=%d (history is kept)", open, count())
 	}
 }
 
@@ -208,21 +215,17 @@ func TestCustomers_ReplicaIsReadOnly(t *testing.T) {
 	if _, err := dp.Db.Exec(`INSERT INTO settings (key, value) VALUES ('sync.primary_url','http://main.invalid')`); err != nil {
 		t.Fatal(err)
 	}
-	rec := custDo(mux, http.MethodPost, "/ui/customers/c-pat/notes", url.Values{"notes": {"changed"}}, nil)
-	if rec.Code != 409 || !strings.Contains(rec.Body.String(), "Not saved. This till follows a main till") || !strings.Contains(rec.Body.String(), "Prefers a #2 fade") {
-		t.Fatalf("replica POST: %d %.300s", rec.Code, rec.Body.String())
+	if code, loc, _ := custPost(mux, "/ui/customers/c-pat/addresses", url.Values{"kind": {"address"}, "address_line1": {"x"}}); code != http.StatusSeeOther || !strings.Contains(loc, "ae=replica") {
+		t.Fatalf("replica POST: %d %q", code, loc)
 	}
-	var n string
-	_ = dp.Db.QueryRow(`SELECT notes FROM customers WHERE id='c-pat'`).Scan(&n)
-	if n != "Prefers a #2 fade" {
-		t.Fatalf("replica write changed notes: %q", n)
+	var n int
+	_ = dp.Db.QueryRow(`SELECT COUNT(*) FROM customer_address`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("replica write added %d address rows", n)
 	}
 	body := custDo(mux, http.MethodGet, "/customers/c-pat", nil, nil).Body.String()
-	if !strings.Contains(body, "sync-banner") || strings.Contains(body, `name="notes"`) || strings.Contains(body, `hx-post="/ui/customers`) {
-		t.Fatal("replica detail must show the banner and no notes form")
-	}
-	if !strings.Contains(body, "Prefers a #2 fade") {
-		t.Fatal("replica detail still shows the notes read-only")
+	if !strings.Contains(body, "sync-banner") || strings.Contains(body, "/addresses/new") || strings.Contains(body, "Delete?") {
+		t.Fatal("replica detail must show the banner and no add or delete controls")
 	}
 }
 
@@ -239,14 +242,14 @@ func TestCustomerPages_NoExternalURLs(t *testing.T) {
 }
 
 // ut-docs#7946 fix round: detail-page markup and formats.
-func TestCustomerDetail_FormatsAndNotesField(t *testing.T) {
+func TestCustomerDetail_FormatsAndTabs(t *testing.T) {
 	mux, _ := customersRig(t)
 	body := custDo(mux, http.MethodGet, "/customers/c-pat", nil, nil).Body.String()
 	// created_at is SQLite's datetime('now') default: rendered as a locale date, never raw.
 	if regexp.MustCompile(`\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}`).MatchString(body) {
 		t.Fatal("Customer since rendered the raw stored timestamp")
 	}
-	for _, want := range []string{`data-osk-enter="newline"`, `dir="auto"`, `page-head-wrap`, `<bdi>1 High Street</bdi>`, `min-block-size:44px`} {
+	for _, want := range []string{`dir="ltr"`, `cust-head`, `<bdi>1 High Street</bdi>`, `data-cpanel="visits"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("detail page lacks %q", want)
 		}

@@ -100,6 +100,40 @@ func (r *POSRepo) AddCustomerVisitNote(ctx context.Context, customerID, saleID, 
 	return id, tx.Commit()
 }
 
+// EditCustomerVisitNote rewrites the text of one note.
+func (r *POSRepo) EditCustomerVisitNote(ctx context.Context, customerID, noteID, note, actorID string) error {
+	if !utf8.ValidString(note) {
+		return ErrVisitNoteInvalid
+	}
+	note = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(note, "\r\n", "\n"), "\r", ""))
+	if note == "" {
+		return ErrVisitNoteInvalid
+	}
+	if utf8.RuneCountInString(note) > MaxVisitNoteRunes {
+		return ErrVisitNoteTooLong
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	res, err := tx.ExecContext(ctx, `UPDATE customer_visit_notes SET note = ?, updated_at = ?, rev = rev + 1, sync_state = CASE WHEN sync_state = 'sent' THEN 'pending' ELSE sync_state END WHERE id = ? AND customer_id = ?`, note, now, noteID, customerID)
+	if err != nil {
+		return fmt.Errorf("edit visit note: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrVisitNoteNotFound
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE customers SET rev = rev + 1, sync_state = CASE WHEN sync_state = 'sent' THEN 'pending' ELSE sync_state END WHERE id = ?`, customerID); err != nil {
+		return err
+	}
+	if err := r.InsertAudit(ctx, tx, actorID, "customer", customerID, "customer_visit_note_edited", map[string]any{"note_id": noteID}, now, ""); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // DeleteCustomerVisitNote removes one note (a wrong one).
 func (r *POSRepo) DeleteCustomerVisitNote(ctx context.Context, customerID, noteID, actorID string) error {
 	tx, err := r.db.BeginTx(ctx, nil)

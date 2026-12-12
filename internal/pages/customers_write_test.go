@@ -140,26 +140,46 @@ func TestCustomerAddressLookup_ManagerOnlyOnlyCountryAndPostcodeGoOut(t *testing
 	}
 }
 
-func TestCustomerSlice3_FormSavesBusinessAndDeliveryAndDetailShowsThem(t *testing.T) {
-	mux, dp := customersRig(t)
-	code, loc, body := custPost(mux, "/ui/customers", url.Values{"name": {"Dana Brewer"}, "billing_company": {"Brewer & Sons Ltd"}, "vat_number": {"gb123456789"},
-		"billing_line1": {"1 Mill Lane"}, "billing_line3": {"Quarry Hill"}, "billing_city": {"Leeds"}, "billing_postcode": {"LS2 7AA"}, "billing_country": {"gb"}, "billing_contact": {"Accounts Team"},
-		"address_line1": {"Unit 4 Dock Road"}, "address_line2": {"Yard B"}, "delivery_phone": {"0113 496 0000"}, "delivery_instructions": {"Door code 4821"}})
+func TestCustomerNew_FirstAddressSavedAndShownOnTheAddressesTab(t *testing.T) {
+	mux, _ := customersRig(t)
+	code, loc, body := custPost(mux, "/ui/customers", url.Values{"name": {"Dana Brewer"}, "add_address": {"1"}, "kind": {"billing"}, "vat_number": {"gb123456789"}, "billing_contact": {"Accounts Team"},
+		"address_company": {"Brewer & Sons Ltd"}, "address_line1": {"1 Mill Lane"}, "address_line3": {"Quarry Hill"}, "address_city": {"Leeds"}, "address_postcode": {"LS2 7AA"}, "address_country": {"gb"}})
 	if code != http.StatusSeeOther {
 		t.Fatalf("save = %d %.300s", code, body)
 	}
 	detail := custDo(mux, http.MethodGet, loc, nil, nil).Body.String()
-	for _, want := range []string{"Billing address", "Brewer &amp; Sons Ltd", "GB123456789", "Accounts Team", "Delivery address", "Unit 4 Dock Road", "Yard B", "Quarry Hill", "LS2 7AA", "Door code 4821"} {
+	for _, want := range []string{"Billing address", "Brewer &amp; Sons Ltd", "GB123456789", "Accounts Team", "1 Mill Lane", "Quarry Hill", "LS2 7AA"} {
 		if !strings.Contains(detail, want) {
 			t.Errorf("detail lacks %q", want)
 		}
 	}
-	// A bad VAT number keeps what was typed and names the field.
-	code, _, body = custPost(mux, "/ui/customers", url.Values{"name": {"X"}, "vat_number": {"<b>"}})
-	if code != http.StatusBadRequest || !strings.Contains(body, "The VAT number can only contain") {
+	// A bad VAT number keeps the add block open and names the field.
+	code, _, body = custPost(mux, "/ui/customers", url.Values{"name": {"X"}, "add_address": {"1"}, "kind": {"billing"}, "address_line1": {"a"}, "vat_number": {"<b>"}})
+	if code != http.StatusBadRequest || !strings.Contains(body, "The VAT number can only contain") || strings.Contains(body, `id="blk-address" class="opt-block" hidden`) {
 		t.Fatalf("bad vat = %d", code)
 	}
-	_ = dp
+	// No address block sent: the customer is saved without one.
+	if code, _, _ := custPost(mux, "/ui/customers", url.Values{"name": {"No Address"}, "add_address": {"0"}, "address_line1": {"ignored"}}); code != http.StatusSeeOther {
+		t.Fatalf("no address = %d", code)
+	}
+}
+
+func TestCustomerEdit_OnlyGeneralInformation(t *testing.T) {
+	mux, _ := customersRig(t)
+	body := custDo(mux, http.MethodGet, "/customers/c-pat/edit", nil, nil).Body.String()
+	for _, want := range []string{`name="name"`, `name="phone"`, `name="email"`, `name="marketing_consent"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("edit lacks %q", want)
+		}
+	}
+	for _, not := range []string{"address_line1", "billing_", "vat_number", "delivery_phone", `name="notes"`, "address_change", "Add address"} {
+		if strings.Contains(body, not) {
+			t.Errorf("edit must not contain %q", not)
+		}
+	}
+	if body := custDo(mux, http.MethodGet, "/customers/new", nil, nil).Body.String(); !strings.Contains(body, "+ Add address") || !strings.Contains(body, `name="add_address"`) {
+		t.Error("new customer has one + Add address")
+	}
 }
 
 func TestCustomerSlice3_VisitNotesAddOnSaleAndLooseDeleteAndReplica(t *testing.T) {
@@ -174,13 +194,21 @@ func TestCustomerSlice3_VisitNotesAddOnSaleAndLooseDeleteAndReplica(t *testing.T
 		t.Fatalf("empty note = %d %q", code, loc)
 	}
 	detail := custDo(mux, http.MethodGet, "/customers/c-pat", nil, nil).Body.String()
-	for _, want := range []string{"asked for the long cut", "phoned about delivery", "Add a note to this visit", "Delete note"} {
+	for _, want := range []string{"asked for the long cut", "phoned about delivery", "Add note", "Delete?", "note-edit-"} {
 		if !strings.Contains(detail, want) {
 			t.Errorf("detail lacks %q", want)
 		}
 	}
 	var noteID string
 	_ = dp.Db.QueryRow(`SELECT id FROM customer_visit_notes WHERE sale_id IS NULL`).Scan(&noteID)
+	if code, _, _ := custPost(mux, "/ui/customers/c-pat/visit-notes/"+noteID, url.Values{"note": {"phoned, then called back"}}); code != http.StatusSeeOther {
+		t.Fatalf("edit = %d", code)
+	}
+	var edited string
+	_ = dp.Db.QueryRow(`SELECT note FROM customer_visit_notes WHERE id = ?`, noteID).Scan(&edited)
+	if edited != "phoned, then called back" {
+		t.Fatalf("edited note = %q", edited)
+	}
 	if code, _, _ := custPost(mux, "/ui/customers/c-pat/visit-notes/"+noteID+"/delete", nil); code != http.StatusSeeOther {
 		t.Fatalf("delete = %d", code)
 	}

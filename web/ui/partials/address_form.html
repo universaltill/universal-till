@@ -3,17 +3,19 @@
      and by every customer address. Params: P field-name prefix (<P>_line1 ...),
      ID id prefix, A map of values, CityName name of the city input, Country
      default ISO code, CountrySel selector of an input holding the country,
-     ShowCountry bool, Req bool (line 1, postcode and city required), TID test-id
+     ShowCountry bool, NoSearch bool (edit in place: no search), Req bool (line 1, postcode and city required), TID test-id
      prefix, Endpoint lookup route. Labels only: no helper paragraphs. */}}
 {{ define "address_form" }}
 {{ $A := .A }}{{ $P := .P }}{{ $ID := .ID }}{{ $Req := .Req }}
 <div class="addr" data-address-form data-prefix="{{ $P }}" data-cityname="{{ .CityName }}" data-endpoint="{{ .Endpoint }}" data-country="{{ .Country }}"{{ if .CountrySel }} data-country-sel="{{ .CountrySel }}"{{ end }}>
+  {{ if not .NoSearch }}
   <div class="sd-field sd-wide">
     <input type="search" id="{{ $ID }}search" data-addr-search autocomplete="off" spellcheck="false" dir="auto" enterkeyhint="search" placeholder="{{ T "address.search_placeholder" }}" aria-label="{{ T "address.search_placeholder" }}" data-testid="{{ .TID }}-search">
   </div>
   <div class="sd-listbox" role="listbox" data-addr-list hidden aria-label="{{ T "address.search_placeholder" }}"></div>
   <p class="muted sd-small" data-addr-attr hidden></p>
   <div class="sd-field sd-wide"><button class="btn secondary" type="button" data-addr-manual data-testid="{{ .TID }}-manual">{{ T "settings.shop_details.enter_manually" }}</button></div>
+  {{ end }}
   <div class="sd-grid">
     <div class="sd-field sd-wide">
       <label for="{{ $ID }}company">{{ T "address.company" }}</label>

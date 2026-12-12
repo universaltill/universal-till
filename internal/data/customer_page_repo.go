@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
-	"unicode/utf8"
 
 	"github.com/universaltill/universal-till/internal/money"
 	"github.com/universaltill/universal-till/internal/phonenumber"
@@ -21,15 +19,9 @@ import (
 var (
 	// ErrCustomerNotFound: no such customer, or an erased shell (name '').
 	ErrCustomerNotFound = errors.New("customer not found")
-	// ErrCustomerNotesInvalid: notes that are not valid UTF-8.
-	ErrCustomerNotesInvalid = errors.New("customer notes: invalid UTF-8")
-	// ErrCustomerNotesTooLong: notes longer than MaxCustomerNotesRunes.
-	ErrCustomerNotesTooLong = errors.New("customer notes too long")
 )
 
 const (
-	// MaxCustomerNotesRunes bounds a customer's notes.
-	MaxCustomerNotesRunes = 2000
 	// CustomerPageSize is the list's page size.
 	CustomerPageSize = 50
 	// CustomerVisitsLimit is how many visits the detail page shows.
@@ -107,53 +99,42 @@ LIMIT ? OFFSET ?`
 	return out, rows.Err()
 }
 
-// CustomerDetail is the detail page's customer row.
+// CustomerDetail is the detail page's customer row: the general information
+// and the current Delivery and Billing address rows (ID "" = none, or old free
+// text of an importer that has no row yet).
 type CustomerDetail struct {
-	ID, Name, Phone, Email, Address, Postcode, Notes, CreatedAt string
+	ID, Name, Phone, Email, CreatedAt string
 	// MarketingConsent is the shop's record that the customer agreed to be
 	// contacted about offers (never implied; ut-docs#8120). UpdatedAt is the
 	// edit-conflict token the edit form carries.
 	MarketingConsent   bool
 	MarketingConsentAt string
 	UpdatedAt          string
-	// Invoice / business info and delivery info (ut-docs#8120 slice 3).
-	Company, VATNumber, BillingAddress                   string
-	DeliveryAddress, DeliveryPhone, DeliveryInstructions string
-	// The standard address blocks (owner 2026-12-12); built from the old free
-	// text when only that is stored.
-	Main, Billing  CustomerAddress
-	BillingSame    bool
-	BillingContact string
+	Delivery, Billing  CustomerAddressRow
 }
 
-// HasBusiness / HasDelivery say whether the detail page shows those cards.
-func (c CustomerDetail) HasBusiness() bool {
-	return c.Company != "" || c.VATNumber != "" || c.BillingAddress != "" || !c.Billing.IsZero() || c.BillingContact != "" || c.BillingSame
-}
+// HasDelivery / HasBilling say whether the card shows an address.
 func (c CustomerDetail) HasDelivery() bool {
-	return c.DeliveryAddress != "" || c.DeliveryPhone != "" || c.DeliveryInstructions != ""
+	return !c.Delivery.Address.IsZero() || c.Delivery.Extras()
 }
+func (c CustomerDetail) HasBilling() bool { return !c.Billing.Address.IsZero() || c.Billing.Extras() }
 
 // GetCustomerDetail returns one customer; ErrCustomerNotFound for a missing
 // row or an erased shell.
 func (r *POSRepo) GetCustomerDetail(ctx context.Context, id string) (CustomerDetail, error) {
 	var c CustomerDetail
 	err := r.db.QueryRowContext(ctx, `
-SELECT id, name, COALESCE(phone,''), COALESCE(email,''), COALESCE(address,''),
-       COALESCE(postcode,''), COALESCE(notes,''), COALESCE(created_at,''),
-       marketing_consent, COALESCE(marketing_consent_at,''), COALESCE(updated_at,''),
-       COALESCE(company_name,''), COALESCE(vat_number,''), COALESCE(billing_address,''),
-       COALESCE(delivery_address,''), COALESCE(delivery_phone,''), COALESCE(delivery_instructions,''), COALESCE(billing_contact,''), billing_same
+SELECT id, name, COALESCE(phone,''), COALESCE(email,''), COALESCE(created_at,''),
+       marketing_consent, COALESCE(marketing_consent_at,''), COALESCE(updated_at,'')
 FROM customers WHERE id = ? AND name <> ''`, id).
-		Scan(&c.ID, &c.Name, &c.Phone, &c.Email, &c.Address, &c.Postcode, &c.Notes, &c.CreatedAt, &c.MarketingConsent, &c.MarketingConsentAt, &c.UpdatedAt,
-			&c.Company, &c.VATNumber, &c.BillingAddress, &c.DeliveryAddress, &c.DeliveryPhone, &c.DeliveryInstructions, &c.BillingContact, &c.BillingSame)
+		Scan(&c.ID, &c.Name, &c.Phone, &c.Email, &c.CreatedAt, &c.MarketingConsent, &c.MarketingConsentAt, &c.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return CustomerDetail{}, ErrCustomerNotFound
 	}
 	if err != nil {
 		return CustomerDetail{}, fmt.Errorf("get customer detail: %w", err)
 	}
-	if c.Main, c.Billing, err = loadCustomerAddresses(ctx, r.db, id); err != nil {
+	if c.Delivery, c.Billing, err = loadCurrentAddresses(ctx, r.db, id); err != nil {
 		return CustomerDetail{}, fmt.Errorf("get customer detail: %w", err)
 	}
 	return c, nil
@@ -257,26 +238,4 @@ ORDER BY 1, 2`, args...)
 		}
 	}
 	return visits, more, lrows.Err()
-}
-
-// UpdateCustomerNotes stores a customer's notes: trimmed, carriage returns
-// dropped, "" stored as NULL. Over MaxCustomerNotesRunes or invalid UTF-8 is
-// refused with the row unchanged; a missing customer is ErrCustomerNotFound.
-// The migration-023 trigger bumps sync_admin_version, so replicas follow.
-func (r *POSRepo) UpdateCustomerNotes(ctx context.Context, id, notes string) error {
-	if !utf8.ValidString(notes) {
-		return ErrCustomerNotesInvalid
-	}
-	notes = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(notes, "\r\n", "\n"), "\r", ""))
-	if utf8.RuneCountInString(notes) > MaxCustomerNotesRunes {
-		return ErrCustomerNotesTooLong
-	}
-	res, err := r.db.ExecContext(ctx, `UPDATE customers SET notes = ?, updated_at = ?, rev = rev + 1, sync_state = CASE WHEN sync_state = 'sent' THEN 'pending' ELSE sync_state END WHERE id = ? AND name <> ''`, nullIfEmpty(notes), time.Now().UTC().Format(time.RFC3339), id)
-	if err != nil {
-		return fmt.Errorf("update customer notes: %w", err)
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrCustomerNotFound
-	}
-	return nil
 }

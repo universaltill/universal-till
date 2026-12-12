@@ -4,9 +4,9 @@ title: Customers
 section: Everyday selling
 order: 26
 public: true
-summary: Add, edit and remove customers by hand, keep business and delivery details, see their past visits with the items bought, and keep private notes, including a note per visit.
+summary: Add, edit and remove customers by hand, keep delivery and billing addresses with their history, see their past visits with the items bought, and keep private notes.
 keywords: [customer, customers, client, visit, history, notes, phone, barber, salon, last visit, add customer, edit customer, remove customer, VAT number, company, invoice, delivery, address, visit note]
-routes: [/customers, /customers/{id}, /customers/new, /customers/{id}/edit]
+routes: [/customers, /customers/{id}, /customers/new, /customers/{id}/edit, /customers/{id}/addresses/new, /customers/{id}/addresses/{aid}/edit]
 ---
 
 # Customers
@@ -21,16 +21,9 @@ The list is in name order, 50 at a time; tap **Load more** for the next 50. Type
 
 ## Adding and editing a customer
 
-**Add customer** (or **Edit** on a customer's page) opens a form: name (required), phone, email, an address, and a tick for **marketing consent**. The consent box starts unticked and is never ticked for you; tick it only when the customer agreed to hear about offers. If the email or phone matches a customer you already have, the till shows who and asks before saving a second one. If someone else saved the same customer first, nothing is overwritten: the form says so and you reopen it.
+**Add customer** opens a short card: name (required), phone, email and a tick for **marketing consent**, which starts unticked and is never ticked for you; tick it only when the customer agreed to hear about offers. **+ Add address** on the same card opens one address (see below) so a new customer can be saved with a first address. **Edit** on a customer's page opens the same card and nothing else: addresses and notes are changed on the customer's page.
 
-To fill an address quickly, start typing the address or the postcode in the search box on top of the address: matching addresses are suggested (the typed text and the country are sent to an address service, never the customer's name), tap one to fill the fields, or choose **Enter the address manually**.
-
-Two optional blocks sit below:
-
-- **Delivery address**: where the customer lives or receives orders, with an optional delivery phone and free-text instructions such as a door code.
-- **Billing address**: VAT number, billing contact and the invoice address. Tick **Same as delivery address** and the billing address is hidden and follows the delivery address (also after a move). The company name sits on the billing address.
-
-The change history records which fields were changed, never what they contained. Adding and editing works on the main till (or a till that stands alone); on an additional till the form is read-only with a banner that says so.
+If the email or phone matches a customer you already have, the till shows who and asks before saving a second one. If someone else saved the same customer first, nothing is overwritten: the form says so and you reopen it. The change history records which fields were changed, never what they contained. Adding and editing works on the main till (or a till that stands alone); on an additional till the form is read-only with a banner that says so.
 
 ## Customers on the sale screen
 
@@ -38,23 +31,25 @@ On the sale screen the person icon in the footer attaches a customer to the sale
 
 ## A customer's page
 
-The page shows the contact details the till holds (phone, email, address, postcode, the marketing consent line and since when), the business and delivery blocks when filled in, their **Notes**, and their **Visits**.
+The top shows the name, the phone and email (tap to call or write), **Edit** and **Remove customer**. Three tabs sit below.
 
-### Visits
+### Addresses
 
-A visit is a sale with this customer on it, newest first, with the date and time, the receipt number, the total and every line with its quantity. When a line records who did it (see [Staff](/help/staff)), the name follows the item. Sales that were cleared from the till by a history reset still show here; they are shown without a link to the journal.
+The current **Delivery address** and **Billing address** as two cards. **Edit** fixes the address in place (a typo); **Delete** asks **Delete? Yes | No** right there and moves the address to the history, so past orders keep it. **+ Add address** opens the address form: choose **Delivery** or **Billing**; a new address of a type becomes the current one and the old current one of that type moves to the history automatically (a note shows **Replaces** and the old address). On a Delivery address, **Also use for billing** makes the same address the billing address too. The delivery phone and delivery instructions (such as a door code) belong to the Delivery address; the VAT number and billing contact belong to the Billing address.
 
-Two tags mark a visit that is not a plain sale: **Voided** for a sale that was cancelled after it was completed, and **Return** for a refund made from the sale history: it shows under the customer who bought the original sale, with the refunded amount. Sales still open or on hold are not shown. The page shows the most recent 100 visits and says so when there are older ones.
+To fill an address quickly, start typing the address or the postcode in the search box on top of the form: matching addresses are suggested (the typed text and the country are sent to an address service, never the customer's name), tap one to fill the fields, or choose **Enter the address manually**. Every address has the same boxes: **Company name** (optional), **Address line 1**, **Address line 2** (optional), **Add another line** (opens **Address line 3** and **Address line 4**), **Postcode**, **Town or city**, **Region / state** and **Country** (two letters, such as GB).
 
-### Notes on a visit
+### Visits and notes
 
-Under each visit, **Add a note to this visit** keeps a short private note about that sale ("asked for the long cut"). The box at the top of **Visits** adds a note about a visit that has no sale, such as a phone call or a delivery. Each note shows when it was written and by whom, and **Delete note** removes a wrong one. A note holds up to 1,000 characters and a customer up to 500 notes. Like the other notes, they are never printed or shown to the customer.
+The latest visit is on top, then the notes, then older visits. A visit is a sale with this customer on it, newest first, with the date and time, the receipt number, the total and every line with its quantity. When a line records who did it (see [Staff](/help/staff)), the name follows the item. Sales cleared by a history reset still show, without a link to the journal. **Voided** marks a sale cancelled after it was completed; **Return** marks a refund made from the sale history, shown under the customer who bought the original sale. The page shows the most recent 100 visits.
 
-### Notes
+**+ Add note** keeps a short private note about the customer, or, under a visit, about that sale ("asked for the long cut"). Each note shows when it was written and by whom; **Edit** changes it and **Delete** removes it after **Delete? Yes | No**. A note holds up to 1,000 characters and a customer up to 500 notes. Notes are private to your staff and are never printed or shown to the customer.
 
-Notes are private to your staff, for example how someone likes their hair cut. They are never printed on a receipt or shown to the customer. Type in the box and tap **Save notes**; the limit is 2000 characters, and on the on-screen keyboard the Enter key starts a new line.
+### Address history
 
-Notes are part of the customer record, which the main till shares with its additional tills. They can be changed on the main till (or on a till that stands alone) only. On an additional till the notes show read-only under a banner that says so, and that till lists only the visits rung up on it. If a till becomes an additional till while its notes box is open, **Save notes** answers "Not saved" and shows the stored notes.
+A read-only list of every address the customer has had: the type, the dates, how many orders used it, and the address. An old order keeps the address it had. The history is erased only by **Remove customer**.
+
+On an additional till the whole page is read-only under a banner, and that till lists only the visits rung up on it.
 
 ## Who can see this page
 
@@ -62,10 +57,6 @@ The page shows contact details and notes, so it needs the **Data management** pe
 
 ## Removing a customer
 
-**Remove customer** on a customer's page (or in the list) asks you to confirm and then for a manager PIN. It erases the customer's details, business and delivery information, notes and visit notes for good; their past sales stay in your reports without a name. It cannot be undone. The same erasure is also available in **Settings → Data management**.
+**Remove customer** on a customer's page (or in the list) asks you to confirm and then for a manager PIN. It erases the customer's details, every address (history included) and all notes for good; their past sales stay in your reports without a name. It cannot be undone. The same erasure is also available in **Settings → Data management**.
 
 For a shop on a paid plan these details are also kept in your cloud copy and are removed from it by the same erasure.
-
-Every address has the same boxes: **Company name** (optional), **Address line 1**, **Address line 2** (optional), **Add another line** (opens **Address line 3** and **Address line 4**, optional, open already when they hold a value), **Postcode**, **Town or city**, **Region / state** and **Country** (two letters, such as GB).
-
-**Address history.** Editing a customer's address asks **Correct this address** (fix a typo in place) or **Customer moved** (the old address is kept with its dates and a new current address starts). The customer's page shows **Address history** with the dates and how many orders used each address, so an old order keeps the address it had. Erasing a customer removes every address row and the order links with it.

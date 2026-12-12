@@ -380,7 +380,10 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /ui/settings/staff-language-download":           true, // downloads a language pack from the internet
 	"POST /ui/customers/{id}/visit-notes":                 true, // slice 3: free text about a customer's visit
 	"POST /ui/customers/{id}/visit-notes/{noteID}/delete": true,
-	"POST /ui/customers/{id}/notes":                       true, // ut-docs#7946: writes a customer's private notes; the demo's customers are shared sample data
+	"POST /ui/customers/{id}/visit-notes/{noteID}":        true, // owner 2026-12-12: edits a note
+	"POST /ui/customers/{id}/addresses":                   true, // owner 2026-12-12: adds a customer address (the old one moves to history)
+	"POST /ui/customers/{id}/addresses/{aid}":             true, // fixes an address in place
+	"POST /ui/customers/{id}/addresses/{aid}/delete":      true, // moves an address to history
 	"POST /api/import/photos":                             true, // ut-docs#6527: reads local files / downloads URLs, writes item photos
 	"POST /api/vouchers/import":                           true,
 	"POST /vouchers/{id}/adjust":                          true, // ut-docs#4253: manager balance correction
@@ -973,12 +976,14 @@ var demoAllowedRoutes = map[string]bool{
 	"GET /vouchers/{id}":       true,
 	// ut-docs#7946: the Customers page reads the demo's own sample data;
 	// saving notes stays denied above.
-	"GET /customers":            true,
-	"GET /customers/{id}":       true,
-	"GET /api/customers/search": true, // ut-docs#8120: name and phone tail only, 2+ characters
-	"GET /customers/new":        true, // ut-docs#8120: the form is only a page; saving is denied
-	"GET /customers/{id}/edit":  true,
-	"GET /ui/customers/list":    true,
+	"GET /customers":                           true,
+	"GET /customers/{id}":                      true,
+	"GET /api/customers/search":                true, // ut-docs#8120: name and phone tail only, 2+ characters
+	"GET /customers/new":                       true, // ut-docs#8120: the form is only a page; saving is denied
+	"GET /customers/{id}/edit":                 true,
+	"GET /customers/{id}/addresses/new":        true, // the form is only a page; saving is denied
+	"GET /customers/{id}/addresses/{aid}/edit": true,
+	"GET /ui/customers/list":                   true,
 	// ut-docs#4252: a top-up only adds a line to the demo's own basket,
 	// like selling a voucher on the sale screen; the paying sale is the
 	// demo's own sample data.

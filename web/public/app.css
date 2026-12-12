@@ -9562,3 +9562,47 @@ a[data-delivery-waiting]::after { content: ""; position: absolute; inset-block-s
 
 /* Optional blocks of the customer form: the hidden attribute wins over their inline grid layout. */
 .opt-block[hidden] { display: none !important; }
+
+/* Customer form and page (owner 2026-12-12): short cards, nothing long to scroll. */
+.cust-form{display:grid;gap:.6rem;max-inline-size:44rem;margin-inline:auto}
+.cust-form .f{margin:0}
+.cust-form .f>span{display:block;font-size:.85rem;color:var(--muted);font-weight:600;margin-block-end:.2rem}
+.cust-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:.6rem}
+.cust-save{display:flex;gap:.5rem;justify-content:flex-end;flex-wrap:wrap}
+.cust-save .btn.primary{flex:1 1 10rem}
+.btn.add{border-style:dashed;background:transparent;color:var(--accent)}
+.btn.big{min-block-size:72px;inline-size:100%;font-size:1.1rem}
+.btn.sm{font-weight:500}
+.btn.pill{border-radius:99px;min-block-size:44px}
+.cust-head{display:flex;flex-wrap:wrap;gap:.4rem .8rem;align-items:center}
+.cust-head h1{flex:1 1 12rem;margin:0}
+.cust-pills,.cust-actions{display:flex;flex-wrap:wrap;gap:.4rem}
+.cust-tabs{display:flex;gap:.4rem;overflow-x:auto;margin-block:.6rem;position:sticky;inset-block-start:0;background:var(--bg);z-index:2}
+.cust-tabs .tab{min-block-size:48px;white-space:nowrap}
+.cust-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:.75rem;margin-block-end:.75rem}
+.cust-cards .card h2,[data-cpanel] .card h2{margin:0 0 .4rem;font-size:1rem}
+.cust-ask{display:inline-block}
+.ask-strip{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;padding:.4rem .6rem;border-radius:var(--radius,10px);background:var(--danger-tint,rgba(220,38,38,.1));border:1px solid var(--danger,#dc2626)}
+.ask-strip[hidden],.cust-actions[hidden],.cust-note-form[hidden]{display:none !important}
+.cust-note{padding-block:.5rem;border-block-end:1px solid var(--border)}
+.cust-note-form{display:grid;gap:.5rem;margin-block-start:.5rem}
+.cust-note-form textarea{inline-size:100%;box-sizing:border-box}
+.cust-visit{padding-block:.5rem;border-block-end:1px solid var(--border)}
+.cust-hist{list-style:none;margin:0;padding:0;display:grid;gap:.6rem}
+.cust-hist li{display:grid;gap:.1rem}
+.seg{display:flex;border:1px solid var(--control-border,var(--muted));border-radius:var(--radius,10px);overflow:hidden}
+.seg label{flex:1;display:flex;position:relative}
+.seg input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.seg span{flex:1;display:flex;align-items:center;justify-content:center;text-align:center;min-block-size:48px;padding:.3rem .6rem;font-weight:700;background:var(--surface);color:var(--text)}
+.seg label+label span{border-inline-start:1px solid var(--control-border,var(--muted))}
+.seg input:checked+span{background:var(--accent);color:var(--accent-contrast,#fff)}
+.seg input:focus-visible+span{outline:3px solid var(--focus-border,var(--accent));outline-offset:-3px}
+.chip{display:inline-flex;gap:.4rem;align-items:center;padding:.3rem .7rem;border-radius:99px;background:var(--warning-tint,rgba(217,119,6,.12));border:1px solid var(--warning,#d97706);font-size:.9rem;margin:0;max-inline-size:100%}
+.chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+[data-kind-show][hidden]{display:none !important}
+.chk{display:flex;gap:.6rem;align-items:center;min-block-size:48px;cursor:pointer}
+.chk input{inline-size:24px;block-size:24px;margin:0;flex:none;accent-color:var(--accent)}
+.cust-head .btn.secondary{flex:none}
+.btn.add{border-style:dashed !important;background:transparent !important;color:var(--accent) !important}
+.cust-head h1{font-size:1.4rem}
+.chip{font-family:inherit}
