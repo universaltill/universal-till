@@ -939,10 +939,10 @@
       "sha256": "132e678c35a942451e316e66108b8597cda40452349c78f0fbba1d0cb025c1d6"
     },
     "internal/pages/sync_journal_epoch.go": {
-      "sha256": "01364e4143cea784cb936894b373586960529576f31ee98092e3fa5a745b13ba"
+      "sha256": "9440291522a644e82bf62978c97eb42b429e5188e87f7d3d76ff973b70295d24"
     },
     "internal/pages/sync_link_client.go": {
-      "sha256": "461ddb4436589068581718780b9cad12295e571a9c2d957312ba70ef8867deed"
+      "sha256": "c00b20f20b1cbf1189428ba8b970d8c83184c36b4df0646e94af14942f6a6842"
     },
     "internal/pages/sync_notices.go": {
       "sha256": "6afc6a16990141a95960d2b72530b2ff5dabeac841cf04480467a33d7fe413e9"
