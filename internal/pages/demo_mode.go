@@ -370,6 +370,8 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/import/sample-data":  true,
 	"POST /api/import/from-system":  true, // ut-docs#4431: pulls a catalogue from another system
 	"POST /api/import/from-file":    true, // ut-docs#4526: commits a file through an importer plugin
+	"POST /ui/customers":            true, // ut-docs#8120: adds a customer; the demo's customers are shared sample data
+	"POST /ui/customers/{id}":       true, // ut-docs#8120: edits a customer
 	"POST /ui/customers/{id}/notes": true, // ut-docs#7946: writes a customer's private notes; the demo's customers are shared sample data
 	"POST /api/import/photos":       true, // ut-docs#6527: reads local files / downloads URLs, writes item photos
 	"POST /api/vouchers/import":     true,
@@ -962,9 +964,11 @@ var demoAllowedRoutes = map[string]bool{
 	"GET /vouchers/{id}":       true,
 	// ut-docs#7946: the Customers page reads the demo's own sample data;
 	// saving notes stays denied above.
-	"GET /customers":         true,
-	"GET /customers/{id}":    true,
-	"GET /ui/customers/list": true,
+	"GET /customers":           true,
+	"GET /customers/{id}":      true,
+	"GET /customers/new":       true, // ut-docs#8120: the form is only a page; saving is denied
+	"GET /customers/{id}/edit": true,
+	"GET /ui/customers/list":   true,
 	// ut-docs#4252: a top-up only adds a line to the demo's own basket,
 	// like selling a voucher on the sale screen; the paying sale is the
 	// demo's own sample data.

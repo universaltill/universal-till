@@ -1,0 +1,59 @@
+{{ define "content" }}
+{{/* Add or edit one customer by hand (ut-docs#8120). A plain form post (no
+     htmx boost: a refused save re-renders this page with a 4xx status). */}}
+<div class="page-head page-head-wrap">
+  <h1>{{ if .isNew }}{{ T "customers.form.title_new" }}{{ else }}{{ T "customers.form.title_edit" }}{{ end }} {{ helpLink "customers" }}</h1>
+  <a class="btn secondary" href="{{ if .isNew }}/customers{{ else }}/customers/{{ .idPath }}{{ end }}">{{ T "customers.form.cancel" }}</a>
+</div>
+
+{{ if .errKey }}
+<div class="sync-banner" role="alert">{{ T .errKey }}</div>
+{{ end }}
+{{ if .SyncPrimary }}
+<div class="sync-banner" role="status">{{ T "customers.replica_note" }}</div>
+{{ end }}
+
+{{ $c := .c }}
+<form class="card" method="post" hx-boost="false" autocomplete="off"
+      action="{{ if .isNew }}/ui/customers{{ else }}/ui/customers/{{ .idPath }}{{ end }}"
+      style="display:grid; gap:.8rem; max-inline-size:36rem">
+  <input type="hidden" name="updated_at" value="{{ $c.UpdatedAt }}">
+  <label>{{ T "customers.field.name" }}
+    <input type="text" name="name" value="{{ $c.Name }}" required maxlength="200" dir="auto" {{ if eq .errField "name" }}aria-invalid="true" autofocus{{ end }} style="inline-size:100%; box-sizing:border-box">
+  </label>
+  <label>{{ T "customers.field.phone" }}
+    <input type="tel" name="phone" value="{{ $c.Phone }}" maxlength="40" dir="ltr" inputmode="tel" {{ if eq .errField "phone" }}aria-invalid="true" autofocus{{ end }} style="inline-size:100%; box-sizing:border-box">
+  </label>
+  <label>{{ T "customers.field.email" }}
+    <input type="email" name="email" value="{{ $c.Email }}" maxlength="254" dir="ltr" {{ if eq .errField "email" }}aria-invalid="true" autofocus{{ end }} style="inline-size:100%; box-sizing:border-box">
+  </label>
+  <label>{{ T "customers.field.address" }}
+    <textarea name="address" rows="3" maxlength="500" dir="auto" data-osk-enter="newline" {{ if eq .errField "address" }}aria-invalid="true" autofocus{{ end }} style="inline-size:100%; box-sizing:border-box">{{ $c.Address }}</textarea>
+  </label>
+  <label>{{ T "customers.field.postcode" }}
+    <input type="text" name="postcode" value="{{ $c.Postcode }}" maxlength="16" dir="auto" {{ if eq .errField "postcode" }}aria-invalid="true" autofocus{{ end }} style="inline-size:14rem; max-inline-size:100%">
+  </label>
+  <label style="display:flex; gap:.6rem; align-items:flex-start; min-block-size:44px">
+    <input type="checkbox" name="marketing_consent" value="1" {{ if $c.MarketingConsent }}checked{{ end }} style="inline-size:1.5rem; block-size:1.5rem; flex:none">
+    <span>{{ T "customers.consent.label" }}<br><span class="muted">{{ T "customers.consent.help" }}</span></span>
+  </label>
+
+  {{ if .dups }}
+  <div class="sync-banner" role="alert">
+    <strong>{{ T "customers.dup.title" }}</strong>
+    <ul style="margin:.3rem 0 0; padding-inline-start:1.2rem">
+      {{ range .dups }}<li><a href="/customers/{{ .ID }}" target="_blank" rel="noopener">{{ .Name }}</a>{{ if .PhoneTail }} <bdi dir="ltr" class="muted">{{ .PhoneTail }}</bdi>{{ end }}</li>{{ end }}
+    </ul>
+  </div>
+  {{ end }}
+
+  <p style="margin:0; display:flex; flex-wrap:wrap; gap:.6rem">
+    {{ if .dups }}
+    <button class="btn primary" type="submit" name="confirm_duplicate" value="1">{{ T "customers.dup.save_anyway" }}</button>
+    <a class="btn secondary" href="{{ if .isNew }}/customers{{ else }}/customers/{{ .idPath }}{{ end }}">{{ T "customers.form.cancel" }}</a>
+    {{ else }}
+    <button class="btn primary" type="submit">{{ T "customers.form.save" }}</button>
+    {{ end }}
+  </p>
+</form>
+{{ end }}

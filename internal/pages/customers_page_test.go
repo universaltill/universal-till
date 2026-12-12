@@ -254,8 +254,8 @@ func TestCustomersList_SearchKeptInURLAndEmptyHidesSearch(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := custDo(mux, http.MethodGet, "/customers", nil, nil).Body.String()
-	if strings.Contains(body, `name="q"`) || !strings.Contains(body, "imported into your shop") {
-		t.Fatalf("empty state: search box must be hidden and say where customers come from: %.400s", body)
+	if strings.Contains(body, `name="q"`) || !strings.Contains(body, "Add a customer by hand, or import a list.") || !strings.Contains(body, `href="/customers/new"`) || !strings.Contains(body, `href="/import"`) {
+		t.Fatalf("empty state: search box must be hidden and offer Add customer and Import: %.400s", body)
 	}
 	if !strings.Contains(custDo(mux, http.MethodGet, "/customers?q=zz", nil, nil).Body.String(), `name="q"`) {
 		t.Fatal("a filtered empty list keeps the search box")

@@ -2,8 +2,17 @@
 {{ $c := .customer }}
 <div class="page-head page-head-wrap">
   <h1 style="overflow-wrap:anywhere; min-inline-size:0">{{ $c.Name }} {{ helpLink "customers" }}</h1>
-  <a class="btn secondary" href="/customers">{{ T "customers.detail.back" }}</a>
+  <span style="display:flex; flex-wrap:wrap; gap:.5rem">
+    {{ if .canWrite }}
+    <a class="btn primary" href="/customers/{{ $c.ID }}/edit">{{ T "customers.edit" }}</a>
+    <button class="btn danger" type="button" data-customer-remove="{{ $c.ID }}" data-after="page"
+      data-question="{{ T "customers.remove.confirm" }}" data-ok="{{ T "customers.remove.ok" }}" data-dismiss="{{ T "customers.remove.keep" }}">{{ T "customers.remove" }}</button>
+    {{ end }}
+    <a class="btn secondary" href="/customers">{{ T "customers.detail.back" }}</a>
+  </span>
 </div>
+<p id="customer-remove-msg" class="muted" role="alert" aria-live="polite" style="margin:0"></p>
+<script src="/public/customer-remove.js?v={{ assetv "public/customer-remove.js" }}" defer></script>
 
 {{ if .SyncPrimary }}
 <div class="sync-banner" role="status">{{ T "customers.replica_note" }}</div>
@@ -16,6 +25,7 @@
     {{ if $c.Email }}<dt class="muted">{{ T "customers.field.email" }}</dt><dd style="margin:0"><bdi dir="ltr">{{ $c.Email }}</bdi></dd>{{ end }}
     {{ if $c.Address }}<dt class="muted">{{ T "customers.field.address" }}</dt><dd style="margin:0"><bdi>{{ $c.Address }}</bdi></dd>{{ end }}
     {{ if $c.Postcode }}<dt class="muted">{{ T "customers.field.postcode" }}</dt><dd style="margin:0"><bdi>{{ $c.Postcode }}</bdi></dd>{{ end }}
+    <dt class="muted">{{ T "customers.field.marketing" }}</dt><dd style="margin:0">{{ if $c.MarketingConsent }}{{ T "customers.consent.yes" }}{{ if $c.MarketingConsentAt }} · {{ date $c.MarketingConsentAt }}{{ end }}{{ else }}{{ T "customers.consent.no" }}{{ end }}</dd>
     {{ if $c.CreatedAt }}<dt class="muted">{{ T "customers.field.created" }}</dt><dd style="margin:0">{{ date $c.CreatedAt }}</dd>{{ end }}
   </dl>
 </div>
@@ -54,7 +64,8 @@
   {{ end }}
 </div>
 
-<p style="margin-block-start:1rem"><a href="/settings#settings-data" style="display:inline-block; min-block-size:44px; line-height:44px">{{ T "customers.erase_link" }}</a></p>
+<p class="muted" style="margin-block-start:1rem">{{ T "customers.remove.explain" }}</p>
+<p style="margin-block-start:.4rem"><a href="/settings#settings-data" style="display:inline-block; min-block-size:44px; line-height:44px">{{ T "customers.erase_link" }}</a></p>
 {{ end }}
 
 {{/* The notes form or, on an additional till, the read-only text. Swapped

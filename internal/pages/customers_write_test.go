@@ -1,0 +1,124 @@
+package pages
+
+import (
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+)
+
+// ut-docs#8120 slice 1: add, edit and remove a customer by hand.
+
+func custPost(mux *http.ServeMux, path string, f url.Values) (int, string, string) {
+	rec := custDo(mux, http.MethodPost, path, f, map[string]string{"Origin": "http://example.com"})
+	return rec.Code, rec.Header().Get("Location"), rec.Body.String()
+}
+
+func TestCustomerAdd_SavesRedirectsToDetailAndKeepsConsentUnticked(t *testing.T) {
+	mux, dp := customersRig(t)
+	code, loc, body := custPost(mux, "/ui/customers", url.Values{"name": {"Robin Hood"}, "phone": {"07700 900555"}, "email": {"robin@example.com"}})
+	if code != http.StatusSeeOther || !strings.HasPrefix(loc, "/customers/") {
+		t.Fatalf("add = %d %q %.200s, want 303 to the new customer", code, loc, body)
+	}
+	var consent int
+	var name string
+	if err := dp.Db.QueryRow(`SELECT name, marketing_consent FROM customers WHERE id = ?`, strings.TrimPrefix(loc, "/customers/")).Scan(&name, &consent); err != nil {
+		t.Fatal(err)
+	}
+	if name != "Robin Hood" || consent != 0 {
+		t.Fatalf("saved name=%q consent=%d, want Robin Hood and unticked", name, consent)
+	}
+}
+
+func TestCustomerAdd_RefusedFieldsKeepWhatWasTyped(t *testing.T) {
+	mux, _ := customersRig(t)
+	code, _, body := custPost(mux, "/ui/customers", url.Values{"name": {"Robin"}, "email": {"not-an-email"}})
+	if code != http.StatusBadRequest || !strings.Contains(body, "That email address looks wrong.") || !strings.Contains(body, `value="Robin"`) || !strings.Contains(body, `value="not-an-email"`) {
+		t.Fatalf("bad email = %d %.300s", code, body)
+	}
+	if code, _, body = custPost(mux, "/ui/customers", url.Values{"name": {" "}}); code != http.StatusBadRequest || !strings.Contains(body, "Enter a name for the customer") {
+		t.Fatalf("empty name = %d", code)
+	}
+}
+
+func TestCustomerAdd_DuplicateEmailWarnsThenSavesAnywayOnConfirm(t *testing.T) {
+	mux, dp := customersRig(t)
+	f := url.Values{"name": {"Another Pat"}, "email": {"PAT@example.com"}}
+	code, _, body := custPost(mux, "/ui/customers", f)
+	if code != http.StatusConflict || !strings.Contains(body, "Pat Example") || !strings.Contains(body, "Save anyway") {
+		t.Fatalf("duplicate = %d %.300s, want a warning naming Pat Example", code, body)
+	}
+	var n int
+	_ = dp.Db.QueryRow(`SELECT COUNT(*) FROM customers WHERE name = 'Another Pat'`).Scan(&n)
+	if n != 0 {
+		t.Fatal("the warning must not save")
+	}
+	f.Set("confirm_duplicate", "1")
+	if code, _, _ = custPost(mux, "/ui/customers", f); code != http.StatusSeeOther {
+		t.Fatalf("save anyway = %d", code)
+	}
+}
+
+func TestCustomerEdit_FormPrefilledSavesAndStaleSaveIsRefused(t *testing.T) {
+	mux, dp := customersRig(t)
+	rec := custDo(mux, http.MethodGet, "/customers/c-pat/edit", nil, nil)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `value="Pat Example"`) || !strings.Contains(rec.Body.String(), `value="07700 900123"`) {
+		t.Fatalf("edit form = %d %.300s", rec.Code, rec.Body.String())
+	}
+	if code, loc, _ := custPost(mux, "/ui/customers/c-pat", url.Values{"name": {"Pat Renamed"}, "phone": {"07700 900123"}, "updated_at": {""}}); code != http.StatusSeeOther || loc != "/customers/c-pat" {
+		t.Fatalf("edit = %d %q", code, loc)
+	}
+	var name string
+	_ = dp.Db.QueryRow(`SELECT name FROM customers WHERE id = 'c-pat'`).Scan(&name)
+	if name != "Pat Renamed" {
+		t.Fatalf("name = %q", name)
+	}
+	// The same form again carries the old (empty) token: someone saved first.
+	code, _, body := custPost(mux, "/ui/customers/c-pat", url.Values{"name": {"Lost Edit"}, "updated_at": {""}})
+	if code != http.StatusConflict || !strings.Contains(body, "Nothing was saved") {
+		t.Fatalf("stale = %d %.200s", code, body)
+	}
+	if code, _, _ := custPost(mux, "/ui/customers/missing", url.Values{"name": {"X"}}); code != http.StatusNotFound {
+		t.Fatalf("missing customer = %d", code)
+	}
+}
+
+func TestCustomers_ReplicaTillCannotAddOrEdit(t *testing.T) {
+	mux, dp := customersRig(t)
+	if _, err := dp.Db.Exec(`INSERT OR REPLACE INTO settings (key, value) VALUES ('sync.primary_url', 'http://main.local:8080')`); err != nil {
+		t.Fatal(err)
+	}
+	for path, form := range map[string]url.Values{"/ui/customers": {"name": {"X"}}, "/ui/customers/c-pat": {"name": {"Y"}}} {
+		if code, _, body := custPost(mux, path, form); code != http.StatusConflict || !strings.Contains(body, "follows a main till") {
+			t.Errorf("%s on a replica = %d, want 409", path, code)
+		}
+	}
+	list := custDo(mux, http.MethodGet, "/customers", nil, nil).Body.String()
+	if strings.Contains(list, `href="/customers/new"`) || strings.Contains(list, "data-customer-remove") {
+		t.Error("a replica list must not offer Add, Edit or Remove")
+	}
+}
+
+func TestCustomers_ListAndDetailShowAddEditRemove(t *testing.T) {
+	mux, _ := customersRig(t)
+	list := custDo(mux, http.MethodGet, "/customers", nil, nil).Body.String()
+	for _, want := range []string{`href="/customers/new"`, `href="/customers/c-pat/edit"`, `data-customer-remove="c-pat"`, "Remove customer", "Import customers"} {
+		if !strings.Contains(list, want) {
+			t.Errorf("list lacks %q", want)
+		}
+	}
+	detail := custDo(mux, http.MethodGet, "/customers/c-pat", nil, nil).Body.String()
+	for _, want := range []string{`href="/customers/c-pat/edit"`, `data-customer-remove="c-pat"`, "Their past sales stay in your reports without a name"} {
+		if !strings.Contains(detail, want) {
+			t.Errorf("detail lacks %q", want)
+		}
+	}
+}
+
+func TestCustomerAdd_CrossSiteRefused(t *testing.T) {
+	mux, _ := customersRig(t)
+	rec := custDo(mux, http.MethodPost, "/ui/customers", url.Values{"name": {"X"}}, map[string]string{"Origin": "http://evil.example"})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("cross-site add = %d, want 403", rec.Code)
+	}
+}

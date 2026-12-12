@@ -49,6 +49,10 @@ var saleOnlyRoutes = []saleOnlyRoute{
 	{http.MethodGet, "/ui/customers/list", "", []int{http.StatusOK}},
 	{http.MethodGet, "/customers/nope", "", []int{http.StatusNotFound}},
 	{http.MethodPost, "/ui/customers/nope/notes", "", []int{http.StatusNotFound}},
+	{http.MethodGet, "/customers/new", "", []int{http.StatusOK}},
+	{http.MethodGet, "/customers/nope/edit", "", []int{http.StatusNotFound}},
+	{http.MethodPost, "/ui/customers", "", []int{http.StatusBadRequest}},
+	{http.MethodPost, "/ui/customers/nope", "", []int{http.StatusBadRequest}},
 	{http.MethodPost, "/api/inventory/receipt", "", []int{http.StatusBadRequest}},
 	// ut-docs#5852: the till stock-take, same gate; a manager's empty
 	// request reaches validation (400).
