@@ -362,7 +362,7 @@ func registerSyncSettings(mux *http.ServeMux, d *common.Deps, refresh func(conte
 			}
 		}
 
-		if err := d.Settings.SetMany(ctx, kv); err != nil {
+		if err := d.Settings.SetMany(data.WithChange(ctx, data.ChangeContext{ActorRole: actor.Role, ActorRef: in.ActorID}), kv); err != nil {
 			serverError("write", err)
 			return
 		}

@@ -91,7 +91,7 @@ func (r *SettingsRepo) Set(ctx context.Context, key, value string) error {
 	if err = checkSettingValue(key, value); err != nil {
 		return err
 	}
-	if shopoverrides.IsTemplateDefault(key) { // the one write path that keeps shop.overrides in step (ADR-0254)
+	if shopoverrides.IsTemplateDefault(key) || r.recordsHistory(ctx, key) { // the one write path that keeps shop.overrides in step (ADR-0254)
 		err = r.setMany(ctx, map[string]string{key: value}, setManyHooks{})
 		return err
 	}
@@ -394,6 +394,13 @@ func (r *SettingsRepo) setMany(ctx context.Context, kv map[string]string, h setM
 	if err != nil {
 		return settingsObs.wrapf("set_many", "read overrides", err)
 	}
+	var histOlds map[string]string
+	var histOldDoc string
+	if historyWanted(ctx) {
+		if histOlds, histOldDoc, err = collectHistoryOlds(ctx, tx, kv); err != nil {
+			return settingsObs.wrapf("set_many", "read history", err)
+		}
+	}
 	for _, k := range keys {
 		if err = bumpTillMeta(ctx, tx, k, kv[k], now); err != nil {
 			return settingsObs.wrapf("set_many", "version setting %s", err, k)
@@ -406,6 +413,11 @@ ON CONFLICT(key) DO UPDATE SET
 	updated_at = excluded.updated_at
 `, k, kv[k], now); err != nil {
 			return settingsObs.wrapf("set_many", "set setting %s", err, k)
+		}
+	}
+	if histOlds != nil {
+		if err = recordChanges(ctx, tx, kv, histOlds, histOldDoc, now); err != nil {
+			return settingsObs.wrapf("set_many", "record history", err)
 		}
 	}
 	if len(flagged) > 0 {
@@ -780,4 +792,14 @@ func (r *SettingsRepo) RepairInheritedDiscoveryID(ctx context.Context, mirrorMai
 	}
 	res.Repaired, res.OldID, res.NewID = true, oldID, newID
 	return res, nil
+}
+
+// recordsHistory: a single Set of a loggable key made on behalf of a user
+// goes through setMany so the history row commits with the value.
+func (r *SettingsRepo) recordsHistory(ctx context.Context, key string) bool {
+	if key == SyncBearerSettingsKey || !historyWanted(ctx) {
+		return false
+	}
+	logged, _ := HistoryPolicy(key)
+	return logged || key == shopoverrides.Key
 }

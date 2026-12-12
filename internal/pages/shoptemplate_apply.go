@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
@@ -139,7 +140,7 @@ func migrateShopOverrides(ctx context.Context, st *settings.Store) {
 	if replica, err := st.IsReplica(ctx); err != nil || replica {
 		return
 	}
-	n, err := shopoverrides.Migrate(ctx, st, time.Now())
+	n, err := shopoverrides.Migrate(data.WithChange(ctx, data.ChangeContext{Source: data.ChangeSourceMigration, ActorRole: "system"}), st, time.Now())
 	if err != nil {
 		logging.L().Errorf("shop overrides migration: %v", err)
 		return
@@ -147,4 +148,40 @@ func migrateShopOverrides(ctx context.Context, st *settings.Store) {
 	if n > 0 {
 		logging.L().Infof("shop overrides migration: %d override(s) created from the old settings", n)
 	}
+}
+
+// setupSettingHistory installs the user resolver for the history recorder and
+// runs the retention job at boot and then daily (ADR-0254 decision 14). The
+// job is bounded by construction (90 days / 5,000 rows); a failure is logged.
+func setupSettingHistory(ctx context.Context, st *settings.Store) {
+	data.SetChangeActorResolver(func(c context.Context) (string, string, bool) {
+		u, ok := auth.FromContext(c)
+		if !ok || u.ID == "" {
+			return "", "", false
+		}
+		return u.Role, u.ID, true
+	})
+	if st == nil {
+		return
+	}
+	prune := func() {
+		if n, err := st.PruneChangeLog(ctx, time.Now()); err != nil {
+			logging.L().Warnf("setting history: prune: %v", err)
+		} else if n > 0 {
+			logging.L().Infof("setting history: pruned %d old row(s)", n)
+		}
+	}
+	prune()
+	go func() {
+		t := time.NewTicker(24 * time.Hour)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				prune()
+			}
+		}
+	}()
 }

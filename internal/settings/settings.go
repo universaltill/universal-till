@@ -102,3 +102,17 @@ func (s *Store) IsReplica(ctx context.Context) (bool, error) {
 func (s *Store) All(ctx context.Context) (map[string]string, error) {
 	return s.repo.All(ctx)
 }
+
+// PruneChangeLog, ChangeLogSince and MarkChangeUndone are the setting history
+// methods of data.SettingsRepo (ADR-0254, ut-docs#8123).
+func (s *Store) PruneChangeLog(ctx context.Context, now time.Time) (int64, error) {
+	return s.repo.PruneChangeLog(ctx, now)
+}
+
+func (s *Store) ChangeLogSince(ctx context.Context, since time.Time, limit int) ([]data.ChangeLogRow, error) {
+	return s.repo.ChangeLogSince(ctx, since, limit)
+}
+
+func (s *Store) MarkChangeUndone(ctx context.Context, entryID, undoEntryID string) error {
+	return s.repo.MarkChangeUndone(ctx, entryID, undoEntryID)
+}

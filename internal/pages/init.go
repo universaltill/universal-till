@@ -351,6 +351,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	}
 	// ADR-0254 (ut-docs#8123): the shop's own deviations live in one setting;
 	// fold the old ledger/menu keys into it once, before anything reads them.
+	setupSettingHistory(ctx, setStore)
 	migrateShopOverrides(ctx, setStore)
 	dp := &common.Deps{
 		ShopTemplates: shopTemplates,

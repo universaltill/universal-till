@@ -725,7 +725,14 @@ func registerShopTypeChange(mux *http.ServeMux, d *common.Deps, posRepo *data.PO
 		writes[shoptemplate.UndoKey] = undoRec.Encode()
 
 		// main/single till only (shopTypeMainOnly above), one transaction.
-		if err := d.Settings.SetMany(r.Context(), writes); err != nil { // settings-write:allow shop type change on the main/single till (S7), PIN-elevated and audited below
+		cc := data.ChangeContext{Source: data.ChangeSourceShopTypeApply, GroupID: data.NewChangeGroupID()}
+		if reapply && plan.oldType == v {
+			cc.Source = data.ChangeSourceReset
+		}
+		if plan.newT != nil {
+			cc.TemplateID, cc.TemplateVersion = plan.newT.ID(), plan.newT.Version()
+		}
+		if err := d.Settings.SetMany(data.WithChange(r.Context(), cc), writes); err != nil { // settings-write:allow shop type change on the main/single till (S7), PIN-elevated and audited below
 			logging.L().Errorf("shop type change: write: %v", err)
 			shopTypeFragmentError(w, http.StatusInternalServerError, httpx.T(locale, "settings.template.preview.apply_error"))
 			return
@@ -785,7 +792,7 @@ func registerShopTypeChange(mux *http.ServeMux, d *common.Deps, posRepo *data.PO
 				left++ // edited since: the owner's value stays
 			}
 		}
-		if err := d.Settings.SetMany(r.Context(), writes); err != nil { // settings-write:allow undo of a shop type change (main/single till, PIN-elevated, audited)
+		if err := d.Settings.SetMany(data.WithChange(r.Context(), data.ChangeContext{Source: data.ChangeSourceUndo, GroupID: data.NewChangeGroupID()}), writes); err != nil { // settings-write:allow undo of a shop type change (main/single till, PIN-elevated, audited)
 			logging.L().Errorf("shop type undo: write: %v", err)
 			shopTypeFragmentError(w, http.StatusInternalServerError, httpx.T(locale, "settings.template.undo.error"))
 			return
