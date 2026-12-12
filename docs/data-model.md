@@ -1219,7 +1219,9 @@ it pulls (`internal/cloudsync` `pullCloudCatalog`).
   `cloud_links` and the `cloudsync.catalog.*` cursor are kept. Since
   ut-docs#7183 a replica mirrors the main's `cloud_links` read-only
   (`GET /api/sync/cloud-links`, fetched before the admin bundle and applied
-  after it), so a promoted till holds the link of every row the main created
+  after it; a main that does not answer that GET at all ends the pull tick
+  there as unreachable, with no second wait on the admin GET, ut-docs#8088),
+  so a promoted till holds the link of every row the main created
   and uploaded after the join. Trade-off: an
   edit the main made offline and never uploaded before it died goes with its
   mark; recovering it is ut-docs#6241.
