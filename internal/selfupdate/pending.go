@@ -38,6 +38,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -196,6 +197,31 @@ func ReconcileAtStartup() bool {
 	_ = os.Remove(filepath.Join(dir, pendingFile))
 	log.Infof("[selfupdate] update to v%s is running (installed %s)", buildinfo.Version, p.SwappedAt.Format(time.RFC3339))
 	return false
+}
+
+// NoteNewerDataAtBoot is called by the boot loop when the database is newer
+// than this build (recovery.KindAppOlderThanData), before recovery mode
+// takes over. If a live update marker names a newer version than the one
+// running, the update did not finish (a half-installed Windows update, say),
+// and the Problem says which version to install again. It reports whether it
+// raised the Problem and never removes the marker (ut-docs#8028).
+func NoteNewerDataAtBoot() bool {
+	exe, ok := binPath()
+	if !ok || isDevBuild() {
+		return false
+	}
+	p, ok := livePending(filepath.Dir(exe), exe)
+	if !ok || !updates.Newer(p.Version, buildinfo.Version) {
+		return false
+	}
+	hint := ""
+	if runtime.GOOS == "windows" {
+		hint = fmt.Sprintf(" (installer log: %s)", filepath.Join(windowsUpdateDir(), "updater.log"))
+	}
+	logging.L().WarnProblemf(ProblemKeyRestartPending,
+		"[selfupdate] v%s was installed at %s but v%s started and the data is newer than this build — the update did not finish; install v%s again%s",
+		p.Version, p.SwappedAt.Format(time.RFC3339), buildinfo.Version, p.Version, hint)
+	return true
 }
 
 // smokeRun proves the swapped-in binary can start on this machine before

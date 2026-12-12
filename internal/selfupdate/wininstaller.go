@@ -160,7 +160,7 @@ func applyWindowsInstaller(ctx context.Context, exe, version string, idle func()
 	plan.idle = idle
 	plan.watchdogAfter = windowsWatchdogAfter
 	windowsHandover.Store(true)
-	go func(p restartPlan, start func(script, setup, installDir, logPath, marker string) error, sha256, script, setup, installDir, logPath string) {
+	go func(p restartPlan, start func(script, setup, installDir, logPath, marker, version string) error, sha256, script, setup, installDir, logPath string) {
 		defer logging.RecoverAndLog("selfupdate.handOverToInstaller")
 		handOverToInstaller(p, start, sha256, script, setup, installDir, logPath)
 	}(plan, startWindowsHelperFn, want, script, setupPath, installDir, filepath.Join(root, "updater.log"))
@@ -173,7 +173,7 @@ func applyWindowsInstaller(ctx context.Context, exe, version string, idle func()
 // start is startWindowsHelperFn, read once by the caller like every other
 // seam in p. sha256 is the verified checksum, re-checked right before the
 // helper runs the file.
-func handOverToInstaller(p restartPlan, start func(script, setup, installDir, logPath, marker string) error, sha256, script, setup, installDir, logPath string) {
+func handOverToInstaller(p restartPlan, start func(script, setup, installDir, logPath, marker, version string) error, sha256, script, setup, installDir, logPath string) {
 	time.Sleep(p.delay)
 	_ = waitIdle(context.Background(), p.idle)
 	done := make(chan struct{})
@@ -198,7 +198,7 @@ func handOverToInstaller(p restartPlan, start func(script, setup, installDir, lo
 	// must still be the one that was verified.
 	err := verifySHA256(setup, sha256)
 	if err == nil {
-		err = start(script, setup, installDir, logPath, marker)
+		err = start(script, setup, installDir, logPath, marker, p.version)
 	}
 	if err != nil {
 		_ = os.Remove(marker)
@@ -265,14 +265,19 @@ var errNotWindows = errors.New("only available on Windows")
 // If a process can't be listed or won't stop, it installs nothing and
 // relaunches nothing (the till is still running). When the installer fails
 // or never runs, it deletes -Marker, so the old build starting again doesn't
-// report a pending update. Processes are found through WMI's ExecutablePath
+// report a pending update. After a clean install it logs the ProductVersion
+// of both exes and, when unitill-pos.exe is not -Version (the expected
+// version, no leading v), logs a mismatch and keeps the marker: that is the
+// signal the next boot reads (ut-docs#8028). Versions compare on the numeric
+// X.Y.Z prefix only, as packaging/windows/winres.sh stamps it. Processes are found through WMI's ExecutablePath
 // (#2760). The prefix test uses only string methods and operators, which
 // Constrained Language Mode allows. Everything is logged to -Log.
 const windowsUpdaterScript = `param(
   [Parameter(Mandatory = $true)][string]$Setup,
   [Parameter(Mandatory = $true)][string]$InstallDir,
   [Parameter(Mandatory = $true)][string]$Log,
-  [Parameter(Mandatory = $true)][string]$Marker
+  [Parameter(Mandatory = $true)][string]$Marker,
+  [Parameter(Mandatory = $true)][string]$Version
 )
 function Write-Log([string]$m) {
   try { Add-Content -LiteralPath $Log -Value ((Get-Date).ToString('o') + ' ' + $m) } catch {}
@@ -313,6 +318,28 @@ try {
 } catch { Write-Log ('installer did not start: ' + $_) }
 Write-Log ('installer ExitCode ' + $code)
 if ($code -ne 0) { Remove-Item -LiteralPath $Marker -Force -ErrorAction SilentlyContinue }
+# Version check (ut-docs#8028): ProductVersion is the numeric X.Y.Z winres.sh stamps
+# (possibly X.Y.Z.0); compare only that prefix. CLM-safe: -match, $Matches, [int], string ops.
+function Get-XYZ([string]$v) {
+  if ($v -match '^\s*v?(\d+)\.(\d+)\.(\d+)') { return ([string][int]$Matches[1] + '.' + [int]$Matches[2] + '.' + [int]$Matches[3]) }
+  return ''
+}
+try {
+  $want = Get-XYZ $Version
+  foreach ($n in @('unitill-pos.exe', 'unitill-desktop.exe')) {
+    $got = ''
+    try {
+      $f = Join-Path $dir $n
+      if (Test-Path -LiteralPath $f) { $got = [string](Get-Item -LiteralPath $f -ErrorAction Stop).VersionInfo.ProductVersion; Write-Log ($n + ' ProductVersion ' + $got) }
+      else { Write-Log ($n + ' missing') }
+    } catch { Write-Log ($n + ' version unreadable: ' + $_) }
+    $have = Get-XYZ $got
+    if ($code -eq 0 -and $n -ieq 'unitill-pos.exe') {
+      if ($have -eq '' -or $have -eq '0.0.0') { Write-Log ('version unreadable for ' + $n + ' - no mismatch claimed') }
+      elseif ($have -ne $want) { Write-Log ('version mismatch: ' + $n + ' is ' + $have + ', expected ' + $want + ' - keeping the update marker') }
+    }
+  }
+} catch { Write-Log ('version check failed: ' + $_) }
 $shell = Join-Path $dir 'unitill-desktop.exe'
 $server = Join-Path $dir 'unitill-pos.exe'
 try {
