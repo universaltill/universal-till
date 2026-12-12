@@ -97,13 +97,28 @@ async function instrument(page: import('@playwright/test').Page, freezeAt: numbe
 const readRec = (page: import('@playwright/test').Page) => page.evaluate(() => (window as unknown as { __z: Rec }).__z);
 const rearm = (page: import('@playwright/test').Page) => page.evaluate(() => (window as unknown as { __zArm: () => void }).__zArm());
 
+// WebKit applies emulated media asynchronously: until matchMedia flips,
+// UT.motionOff() is still true, base.html cancels the boosted transition and
+// pagereveal returns early, so a script click records no transition
+// (ut-docs#7680). Wait on the product's own predicate: the MediaQueryList
+// ut-motion.js cached at load can lag a fresh matchMedia() in WebKit. At
+// effects level light motionOff() stays true by design (the Light test still
+// open()s there), so at light only the media query is waited on.
+async function motionOn(page: import('@playwright/test').Page) {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.waitForFunction(() => {
+    const UT = (window as unknown as { UT: { fxLevel: string; motionOff: () => boolean } }).UT;
+    return !window.matchMedia('(prefers-reduced-motion: reduce)').matches && (UT.fxLevel === 'light' || !UT.motionOff());
+  });
+}
+
 async function open(page: import('@playwright/test').Page, url: string, size = { width: 1024, height: 600 }) {
   await page.setViewportSize(size);
   await page.goto(url);
   await page.waitForLoadState('networkidle');
   const supported = await page.evaluate(() => typeof document.startViewTransition === 'function');
   test.skip(!supported, 'engine without same-document View Transitions');
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await motionOn(page);
 }
 
 function box(b: { x: number; y: number; width: number; height: number } | null) {
@@ -233,6 +248,7 @@ test.describe('page zoom from the tapped element (ut-docs#2942, ADR-0122)', () =
     // Keyboard activation of a focused tile records it as the origin.
     await page.goto('/menu');
     await page.waitForLoadState('networkidle');
+    await motionOn(page);
     await instrument(page);
     const tile = page.locator('a.menu-tile[href="/reports"]');
     const b = box(await tile.boundingBox());
@@ -288,10 +304,7 @@ test.describe('page zoom from the tapped element (ut-docs#2942, ADR-0122)', () =
     await page.waitForLoadState('load');
     const supported = await page.evaluate(() => 'navigation' in window && !!window.CSS && CSS.supports('view-transition-name: x'));
     test.skip(!supported, 'engine without View Transitions / Navigation API');
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-    // WebKit applies the emulated media asynchronously; until matchMedia flips
-    // UT.motionOff() is true and pagereveal returns before setting data-nav-dir.
-    await page.waitForFunction(() => !(window as unknown as { UT: { motionOff: () => boolean } }).UT.motionOff());
+    await motionOn(page);
     const r = await page.evaluate(() => {
       const U = (window as unknown as { UT: { zoomRemember: (to: string, from: string, r: unknown) => void } }).UT;
       U.zoomRemember('/reports', '/menu', { left: 300, top: 200, width: 200, height: 80 });
