@@ -2526,6 +2526,13 @@ func SettingScope(key string) SettingScopeKind {
 	return SettingUnclassified
 }
 
+// isRemovedPayeeRec reports whether an incoming users record is a payee the
+// main till removed: the stored username is exactly "payee:~<id>", the marker
+// IsRemovedPayee reads (never the display name, ut-docs#7319).
+func isRemovedPayeeRec(rec map[string]any) bool {
+	return fmt.Sprint(rec["role"]) == PayeeRole && fmt.Sprint(rec["username"]) == removedPayeeUsername(fmt.Sprint(rec["id"]))
+}
+
 // sanitizeBundlePayees makes the users table of an incoming admin bundle safe
 // for payee rows: an incoming payee row is forced inactive and PIN-less, and a
 // row whose local counterpart has the other kind (payee vs not) is dropped, so
@@ -2554,11 +2561,33 @@ func sanitizeBundlePayees(ctx context.Context, tx *sql.Tx, bundle *AdminBundle) 
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("sanitize payees: %w", err)
 	}
+	// A payee the main till removed (anonymised in place) is dropped from the
+	// bundle unless this till's own payouts name it (ADR-0063 Amendment 1,
+	// ut-docs#7320); the prune then deletes any copy held here. A read error
+	// aborts the apply: neither a wrong delete nor a shell.
+	named := map[string]bool{}
+	for _, rec := range recs {
+		if !isRemovedPayeeRec(rec) {
+			continue
+		}
+		id := fmt.Sprint(rec["id"])
+		if _, done := named[id]; done {
+			continue
+		}
+		n, err := ledgerNamesID(ctx, tx, id)
+		if err != nil {
+			return nil, fmt.Errorf("sanitize payees: %w", err)
+		}
+		named[id] = n
+	}
 	out := make([]map[string]any, 0, len(recs))
 	for _, rec := range recs {
 		in := fmt.Sprint(rec["role"]) == PayeeRole
 		if had, exists := local[fmt.Sprint(rec["id"])]; exists && had != in {
 			flips[fmt.Sprint(rec["id"])] = true // keep the local row as it is
+			continue
+		}
+		if in && isRemovedPayeeRec(rec) && !named[fmt.Sprint(rec["id"])] {
 			continue
 		}
 		if in {
