@@ -7,7 +7,7 @@
 - **Reviewed by:** Opus 5.5, one round (medium). The reviewer model differs from the author's.
 - **Tested by:** Opus 5.5 (separate agent): PASS.
 
-Pre-flight: help topic `web/help/en/users.md` updated (English only); docs-shots n/a (the PIN dialog is the existing `elevation_prompt.html`, only its wording changes in proof mode); `en.json` keys → `en.meta.json` (5 new keys, `users.error.main_till_proof_required` softened in place, no placeholder change); ADR → ADR-0115 dated note in ut-docs#8129, no new ADR; settings registry / ut-cloud re-pin n/a; cloud mirror n/a (`cloud-mirror:none`); README n/a; follow-ups → close-out on ut-docs#7902.
+Pre-flight: help topic `web/help/en/users.md` updated (English only); docs-shots regenerated with `make docs-shots` (268 passed): no users-topic PNG changed, so only `web/help/img/manifest.json` hashes are committed; other PNGs that moved locally (menu, plugins, start-your-cloud) were environment noise and were not committed; `en.json` keys → `en.meta.json` (5 new keys, `users.error.main_till_proof_required` softened in place, no placeholder change); ADR → ADR-0115 dated note in ut-docs#8129, no new ADR; settings registry / ut-cloud re-pin n/a; cloud mirror n/a (`cloud-mirror:none`); README n/a; follow-ups → close-out on ut-docs#7902.
 
 ## What shipped
 

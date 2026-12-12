@@ -267,7 +267,7 @@
       "tr": "7568067a7b2a7c87871494647f38224e4c06c09cb6f0b65c7631587ac4e31574"
     },
     "users": {
-      "en": "10a03a27702d1805db7bd6e43118e83296991ab1a753cab2fbea6d0141117360",
+      "en": "1a550fe55260eb2c63845bf29638ddbe69683cb94ad7a802a815e0839dcd56e7",
       "fa": "1f7d9cc549a768eeb7a76941b64986f57e5c65b7dcda543a848ac9ac099a6788",
       "ar": "ce0ece10e64f1f9777950c69dfc007a4eec13eb49f9d98f4b66d027693e1631f",
       "tr": "8e13cd698961523d1be2767a58feef35a1ab849223343dc3790e3975d4468256"
@@ -534,7 +534,7 @@
       "sha256": "3275d2a44c5109d9991216de00ecf8f9a28b99482bb6c8ab756183f90e834b2a"
     },
     "internal/pages/elevation.go": {
-      "sha256": "351bedc66138f3871c491b1db9f62acbb21553f8b1b1e35c28c7946230c718f9"
+      "sha256": "156aa955ecad184a63e60c19cc54cba742d164247c95913d85436abe453c7ecd"
     },
     "internal/pages/elevation_approval.go": {
       "sha256": "cbb04e39cd793c8cd5be0a567ff93d31076506272c0a5f8de3c940b6b1b8966a"
@@ -1034,8 +1034,11 @@
     "internal/pages/user_sync_proxy.go": {
       "sha256": "d628e97a94b2da8ab10adc60998890b841d62c24c3e491b1c4ef062bd624cf59"
     },
+    "internal/pages/user_sync_stepup.go": {
+      "sha256": "aba26e40745d74461f18ed9adda5eb9e2fa28fb91e0f7fc1c1519d0b5608c4c2"
+    },
     "internal/pages/users_page.go": {
-      "sha256": "956fdcd3f8671c166a81fa4f440e062a722d6b72b2606ce76adea7313cdfd98d"
+      "sha256": "916518dba816d9a879e8215243b49835be915a5e935f2a363216e5cc09f20386"
     },
     "internal/pages/voucher_slip_browser.go": {
       "sha256": "7d619732810e1a2e12b126a0f187e5a44c90fc15d4ce41151667c01f3faf5dc6"
@@ -2097,7 +2100,7 @@
       "sha256": "669732ceb602e1b75cb8d829b7c8bb10c998da311be19b93319fd6efec319d79"
     },
     "web/ui/pages/users.html": {
-      "sha256": "6530fea5aee60a15291fef4e0982af08ea9a29351075ed700e40a300500e3cd8"
+      "sha256": "5b1b06363026a1b8802b97bc2d5d321d78282074e42bfb990c64418794044dd1"
     },
     "web/ui/pages/voucher_detail.html": {
       "sha256": "573fb9b08d272307a6be553814f22976fcec1a0bc7bdb1374716a3a65fd702e0"
@@ -2205,7 +2208,7 @@
       "sha256": "fa2eba663ef896a5d7be7461e22abf5670f66e75c3a699e8f072e73793764838"
     },
     "web/ui/partials/elevation_prompt.html": {
-      "sha256": "f21cccad1886b8967628d9301ee1978508fc2f6b64b17bf033cf7f0873f95ecb"
+      "sha256": "e8d847038a56b8f2e27e233d6d0088b70e202ef6f246763a9e25d34099063c39"
     },
     "web/ui/partials/enrol_terms.html": {
       "sha256": "27f8c8ad7854588692d5c65b296956ed6356c93c1786cd18eee5ad1b5e20dbb4"
