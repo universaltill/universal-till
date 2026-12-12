@@ -3942,6 +3942,8 @@
   "status.catalog_sync.adopting_progress": "Copying catalog: {done} of {total}",
   "status.catalog_sync.adopting_title": "This till is copying its items, categories and tax codes to Manage shop. Selling carries on as normal; you don't need to do anything.",
   "status.catalog_sync.waiting": "Waiting to copy catalog",
+  "status.refdata.title": "Downloading address lists. Selling is not affected.",
+  "status.refdata.updating": "Updating address data",
   "status.catalog_sync.waiting_title": "Manage shop is not ready to take this till's catalog yet. Selling carries on as normal, and the till tries again by itself.",
   "status.catalog_sync.handover": "Edit items on this till again",
   "status.catalog_sync.handover_title": "Your plan no longer includes managing the catalog in Manage shop, so items, categories and tax codes are edited on this till from now on. Nothing on this till was removed. Tap ✕ to hide this notice.",

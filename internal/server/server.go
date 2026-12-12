@@ -33,6 +33,7 @@ import (
 	"github.com/universaltill/universal-till/internal/paths"
 	"github.com/universaltill/universal-till/internal/plugins"
 	"github.com/universaltill/universal-till/internal/plugins/marketplace"
+	"github.com/universaltill/universal-till/internal/refdata"
 )
 
 // BackgroundJobs manages periodic marketplace tasks. There is deliberately no
@@ -247,6 +248,18 @@ func Start(ctx context.Context, cfg *config.Config, handler http.Handler, catalo
 		}()
 	}
 
+	// Reference data packs (countries, regions, cities, postcodes): downloaded
+	// from the cloud in the background once the till has settled and is idle,
+	// never on the sale path; without them every address field is free text.
+	if db != nil && !cfg.Demo {
+		wg.Add(1)
+		go func() {
+			defer logging.RecoverAndLog("server.refdata")
+			defer wg.Done()
+			refdata.NewSyncer(cfg, db).Run(ctx, 3*time.Minute)
+		}()
+	}
+
 	// Related-items rebuild (docs: architecture/ai-integration.md §h):
 	// market-basket stats from the shop's own sales history feed the
 	// "customers also buy" strip. Runs at startup (tills reboot daily) and
@@ -280,7 +293,7 @@ func Start(ctx context.Context, cfg *config.Config, handler http.Handler, catalo
 		}()
 	}
 
-	srv := httpserver.New(handler)
+	srv := httpserver.New(refdata.Middleware(handler))
 
 	// Bind the configured port, or the next free one if it's already taken (a
 	// second till on the same machine, or another app on :8080) so a busy port

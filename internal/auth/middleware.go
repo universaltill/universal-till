@@ -416,6 +416,7 @@ var backgroundPollPaths = map[string]bool{
 	"/ui/net-status":                  true, // status-bar light, fetch every 10 s (ut-docs#3095)
 	"/ui/subscription-chip":           true, // status-bar subscription chip, every 60 s (ut-docs#2569)
 	"/ui/catalog-sync-chip":           true, // status-bar "offline changes replaced" chip, every 60 s (ut-docs#7452)
+	"/ui/refdata-chip":                true, // status-bar "Updating address data" chip, every 60 s
 	"/ui/tax-autoinstall-chip":        true, // import.html + Settings: the automatic tax plugin install chip, every 5 s (ADR-0172 §5)
 	"/ui/sync-chip":                   true,
 	"/ui/fiscal-chip":                 true,
@@ -576,6 +577,7 @@ var shellGetPaths = map[string]bool{
 	"/ui/net-status":           true,
 	"/ui/subscription-chip":    true, // ut-docs#2569
 	"/ui/catalog-sync-chip":    true, // ut-docs#7452
+	"/ui/refdata-chip":         true,
 	"/ui/sync-chip":            true,
 	"/ui/fiscal-chip":          true,
 	"/ui/diagnostics-chip":     true,

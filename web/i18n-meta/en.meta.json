@@ -145,6 +145,8 @@
   "status.catalog_sync.adopting_progress": {"description": "Status-bar chip with progress while the catalog is copied. {done} and {total} are row counts (items + categories + tax codes); keep both numbers and keep it short, it is cut off with an ellipsis.", "review": "standard", "max_length": 40},
   "status.catalog_sync.adopting_title": {"description": "Tooltip of the copying chip. 'Manage shop' is the cloud portal's section name; keep it as is.", "review": "standard"},
   "status.catalog_sync.waiting": {"description": "Status-bar chip when the cloud portal is not ready to take the catalog yet and the till will try again by itself. One line, brief.", "review": "standard", "max_length": 36},
+  "status.refdata.title": {"description": "Tooltip of the address data download chip.", "review": "standard"},
+  "status.refdata.updating": {"description": "Status-bar chip while the address reference data downloads in the background. One line, brief.", "review": "standard", "max_length": 36},
   "status.catalog_sync.waiting_title": {"description": "Tooltip of the waiting chip. 'Manage shop' is the cloud portal's section name; keep it as is.", "review": "standard"},
   "status.catalog_sync.handover": {"description": "Status-bar chip shown after the plan stopped including cloud catalog management: an instruction to edit items on this till again, not a status. One line, brief.", "review": "standard", "max_length": 36},
   "status.catalog_sync.handover_title": {"description": "Tooltip of the chip telling the shop to edit items on this till again. 'Manage shop' is the cloud portal's section name; keep it as is. The ✕ is the chip's close button.", "review": "standard"},
