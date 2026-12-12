@@ -16,7 +16,7 @@
   <h2>{{ T "customers.detail.contact" }}</h2>
   <dl style="display:grid; grid-template-columns:auto 1fr; gap:.3rem 1rem; margin:0">
     {{ if $c.Phone }}<dt class="muted">{{ T "customers.field.phone" }}</dt><dd style="margin:0"><bdi dir="ltr">{{ $c.Phone }}</bdi></dd>{{ end }}
-    {{ if $c.Email }}<dt class="muted">{{ T "customers.field.email" }}</dt><dd style="margin:0"><bdi dir="ltr">{{ $c.Email }}</bdi></dd>{{ end }}
+    {{ if $c.Email }}<dt class="muted">{{ T "customers.field.email" }}</dt><dd style="margin:0; overflow-wrap:anywhere; min-inline-size:0"><bdi dir="ltr">{{ $c.Email }}</bdi></dd>{{ end }}
     {{ if $c.Address }}<dt class="muted">{{ T "customers.field.address" }}</dt><dd style="margin:0"><bdi>{{ $c.Address }}</bdi></dd>{{ end }}
     {{ if $c.Postcode }}<dt class="muted">{{ T "customers.field.postcode" }}</dt><dd style="margin:0"><bdi>{{ $c.Postcode }}</bdi></dd>{{ end }}
     <dt class="muted">{{ T "customers.field.marketing" }}</dt><dd style="margin:0">{{ if $c.MarketingConsentAt }}{{ printf (T "customers.field.marketing_yes") (date $c.MarketingConsentAt) }}{{ else }}{{ T "customers.field.marketing_no" }}{{ end }}</dd>

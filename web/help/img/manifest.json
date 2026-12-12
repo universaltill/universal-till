@@ -81,10 +81,10 @@
       "tr": "18ed30b26056dc5c8e2a4765613184acd2eece24e57af5b523360ee6804e410f"
     },
     "customers": {
-      "en": "f1174daf93c3bf578fde9ee93f233c918e8c28d2b9d6147ef2a3165283245334",
-      "fa": "f1174daf93c3bf578fde9ee93f233c918e8c28d2b9d6147ef2a3165283245334",
-      "ar": "f1174daf93c3bf578fde9ee93f233c918e8c28d2b9d6147ef2a3165283245334",
-      "tr": "f1174daf93c3bf578fde9ee93f233c918e8c28d2b9d6147ef2a3165283245334"
+      "en": "1e8e9de24be9debc356f2a578f257f10082b2573c01f04cbf1be3c7be42670c8",
+      "fa": "1e8e9de24be9debc356f2a578f257f10082b2573c01f04cbf1be3c7be42670c8",
+      "ar": "1e8e9de24be9debc356f2a578f257f10082b2573c01f04cbf1be3c7be42670c8",
+      "tr": "1e8e9de24be9debc356f2a578f257f10082b2573c01f04cbf1be3c7be42670c8"
     },
     "designer": {
       "en": "01ac5757aed330b0f764b652d9dd7bd82a9743471ddf7cc6c6dbf60bd015f000",
@@ -522,13 +522,13 @@
       "sha256": "dc0246f01147f97d3b7098edf0f615e7ac44f4ba42d10065a3058a188b1045c4"
     },
     "internal/pages/customers_page.go": {
-      "sha256": "058c9ab4e121dc5cab514dcc630678d43ecf127e7fcda32c1b987f5a48f00b6e"
+      "sha256": "93da10d7a247fb2d0f74014ebc1d1105ab3d8c9d9104929c61d797fac7558ad7"
     },
     "internal/pages/delivery_ticket.go": {
       "sha256": "61f548e15ab2633f1c2dfef3df8d91df0c6853c97df1fa1ddbeb7eee651e6cf3"
     },
     "internal/pages/demo_mode.go": {
-      "sha256": "6dc253e364968f5ddd415eda440748d5f0146641714112848375be97ca44a4ec"
+      "sha256": "ffe8f0540c1297049ee1e360f2a1b97a65e63f01d707248fa7581f9e6c538bb3"
     },
     "internal/pages/designer_page.go": {
       "sha256": "3275d2a44c5109d9991216de00ecf8f9a28b99482bb6c8ab756183f90e834b2a"
@@ -1899,10 +1899,13 @@
       "sha256": "888b36521a6a0badea6eded2031b01b9f37d05fd58a00464f54a484f9d4cc00f"
     },
     "web/ui/pages/customer_detail.html": {
-      "sha256": "e0502a2b817dbc22082f8b6fdf14dcf740bec0a08ff6aaf0ec8adf20de24ca18"
+      "sha256": "508ce5a0ddbe2f80efee35a779f78f17586f33b4ef59ccfba67f085930dee04f"
+    },
+    "web/ui/pages/customer_form.html": {
+      "sha256": "604065f1211ca55ee7385a74bf405a1d9d9004077a39ba3e69b345ecd7b378a5"
     },
     "web/ui/pages/customers.html": {
-      "sha256": "619affbd89ec79c14013b663c72c2ac0b5e26aba2a4a57b5649bfcda847c2757"
+      "sha256": "b3e2aadd6a2248bf99d0df6e4c0b65bf6d050f1692366d294937f0afa76ddc76"
     },
     "web/ui/pages/designer.html": {
       "sha256": "3362d5f466c58d0996dce2520ef5f11f5e875192a92ee8e4238908c9502bbf46"
