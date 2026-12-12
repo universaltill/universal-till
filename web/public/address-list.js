@@ -113,5 +113,58 @@
     input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(timer); run(); } });
     return { run: run };
   }
-  window.UTAddressList = { typeahead: typeahead, decorate: decorate, visibleRows: visibleRows, houseValue: houseValue };
+
+  // ---- Unit (flat) handling --------------------------------------------------
+  // A finder database often has the street number but not the flat the cashier
+  // typed ("Flat 1, 180 Station Road"). parseUnit pulls a unit prefix off the
+  // typed text; placeUnit writes it into the standard shape (line 1 = the unit,
+  // line 2 = the street line, Royal Mail style) unless the picked row already
+  // has a unit. The street number ("180") is never taken for a unit.
+  var UNIT_WORD = '(flat|apartment|apt|unit|suite|ste|room|rm|studio|floor|fl)';
+  var UNIT_ID = '(?:\\d+\\s*\\/\\s*\\d+|\\d+[a-z]?(?![a-z])|[a-z](?![a-z]))';
+  var UNIT_RE = new RegExp('^\\s*(?:' + UNIT_WORD + '\\.?\\s*#?\\s*(' + UNIT_ID + ')|(ground\\s+floor|basement)|(#\\s*\\d+[a-z]?(?![a-z])))\\s*,?\\s*(\\S.*)$', 'i');
+  var BARE_RE = /^\s*(\d+[a-z]?)\s*,\s*(\d.*)$/i;
+  var HAS_UNIT_RE = /(^|[^a-z])(flat|apartment|apt|unit|suite|room|studio|floor|basement)([^a-z]|$)/i;
+  var WORDS = { flat: 'Flat', apartment: 'Apartment', apt: 'Apt', unit: 'Unit', suite: 'Suite', ste: 'Suite', room: 'Room', rm: 'Room', studio: 'Studio', floor: 'Floor', fl: 'Floor' };
+  function cap(w) { return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase(); }
+  // parseUnit(text) -> {unit, rest} or null. rest is the typed text without the unit.
+  function parseUnit(text) {
+    var t = String(text || '');
+    var m = UNIT_RE.exec(t);
+    if (m) {
+      var unit;
+      if (m[1]) unit = WORDS[m[1].toLowerCase()] + ' ' + m[2].replace(/\s+/g, '').toUpperCase();
+      else if (m[3]) unit = m[3].split(/\s+/).map(cap).join(' ').replace(/^(\w+) (\w+)$/, function (_, a, b) { return a + ' ' + b.toLowerCase(); });
+      else unit = '#' + m[4].replace(/[#\s]/g, '').toUpperCase();
+      return { unit: unit, rest: m[5].trim() };
+    }
+    var b = BARE_RE.exec(t);
+    if (b) return { unit: b[1].toUpperCase(), rest: b[2].trim() };
+    return null;
+  }
+  function norm(s) { return String(s || '').toLowerCase().replace(/[\s,.]+/g, ' ').trim(); }
+  // rowHasUnit: the picked row already carries a unit in any of its lines.
+  function rowHasUnit(a, unit) {
+    var lines = [a.company, a.line, a.line1, a.line2, a.line3, a.line4, a.number].filter(Boolean);
+    var u = norm(unit);
+    return lines.some(function (l) { return HAS_UNIT_RE.test(l) || norm(l).indexOf(u) === 0; });
+  }
+  // placeUnit(row, typed) -> {line1, line2, line3, line4} (strings) to write, or null
+  // when nothing changes (no unit typed, or the row has its own unit).
+  function placeUnit(a, typed) {
+    var p = parseUnit(typed);
+    if (!p || rowHasUnit(a, p.unit)) return null;
+    var street = a.line1 || [a.number, a.street].filter(Boolean).join(' ') || a.line || '';
+    if (!street) return null;
+    if (a.line3 || a.line4) return { line1: p.unit + ', ' + street, line2: a.line2 || '', line3: a.line3 || '', line4: a.line4 || '' };
+    return { line1: p.unit, line2: street, line3: a.line2 || '', line4: '' };
+  }
+  // splitHouse(value): the "House number / flat" box: "Flat 1, 180" or "Flat 1 180" ->
+  // {unit, number}; a plain "180" -> null (today's behaviour).
+  function splitHouse(v) {
+    var p = parseUnit(v);
+    return p && /^\d/.test(p.rest) ? { unit: p.unit, number: p.rest } : null;
+  }
+  window.UTAddressList = { parseUnit: parseUnit, placeUnit: placeUnit, splitHouse: splitHouse, typeahead: typeahead, decorate: decorate, visibleRows: visibleRows, houseValue: houseValue };
 })();
+if (typeof module !== 'undefined' && module.exports) module.exports = (typeof window !== 'undefined' && window.UTAddressList) || {};

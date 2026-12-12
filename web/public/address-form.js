@@ -32,9 +32,18 @@
     }
     function close() { list.hidden = true; list.textContent = ''; attr.hidden = true; }
     function pick(a) {
-      set('line1', a.line1 || [a.number, a.street].filter(Boolean).join(' ') || a.line);
-      ['line2', 'line3', 'line4', 'region', 'city', 'postcode'].forEach(function (k) { if (a[k] || k === 'line2') set(k, a[k] || ''); });
-      if (a.line3 || a.line4) showExtra();
+      // A flat typed in the search box that the source does not have ("Flat 1, 180 Station
+      // Road") goes on line 1, the street moves to line 2 (UTAddressList.placeUnit).
+      var u = UTAddressList.placeUnit ? UTAddressList.placeUnit(a, search ? search.value : '') : null;
+      if (u) {
+        set('line1', u.line1); set('line2', u.line2); set('line3', u.line3); set('line4', u.line4);
+        ['region', 'city', 'postcode'].forEach(function (k) { if (a[k]) set(k, a[k]); });
+        if (u.line3 || u.line4) showExtra();
+      } else {
+        set('line1', a.line1 || [a.number, a.street].filter(Boolean).join(' ') || a.line);
+        ['line2', 'line3', 'line4', 'region', 'city', 'postcode'].forEach(function (k) { if (a[k] || k === 'line2') set(k, a[k] || ''); });
+        if (a.line3 || a.line4) showExtra();
+      }
       var cf = fld('country'); if (cf && a.country) set('country', a.country);
       close();
       var l2 = fld('line2'); if (l2) l2.focus();
