@@ -25,7 +25,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/universaltill/universal-till/internal/data"
@@ -48,13 +47,8 @@ const (
 
 // Field length bounds (runes).
 const (
-	maxName     = 200
-	maxEmail    = 254
-	maxPhone    = 40
-	maxAddress  = 500
-	maxPostcode = 16
-	maxExtID    = 200
-	maxSource   = 100
+	maxExtID  = 200
+	maxSource = 100
 )
 
 // Row is one imported customer. Row is the 1-based row number in the file,
@@ -472,24 +466,13 @@ func (a *applier) audit(customerID, action string, payload map[string]any) error
 	return a.pos.InsertAudit(a.ctx, a.tx, a.actor, "customer", customerID, action, payload, nowUTC(), "")
 }
 
-// invalidFields names the fields a row may not carry.
+// invalidFields names the fields a row may not carry. The five customer
+// fields use the till's shared rules (data.InvalidCustomerFields).
 func invalidFields(f data.CustomerFields, ext string, force []string) []string {
-	var bad []string
-	add := func(n string, cond bool) {
-		if cond {
-			bad = append(bad, n)
-		}
+	bad := data.InvalidCustomerFields(f)
+	if utf8.RuneCountInString(ext) > maxExtID || hasControl(ext) {
+		bad = append(bad, "external_id")
 	}
-	long := func(s string, n int) bool { return utf8.RuneCountInString(s) > n }
-	// A name is one line: the till's admin rule (ut-docs#5858, #5861).
-	_, nameErr := data.CheckSingleLineName(f.Name)
-	add("name", f.Name == "" || long(f.Name, maxName) || nameErr != nil)
-	at := strings.Index(f.Email, "@")
-	add("email", f.Email != "" && (at < 1 || at == len(f.Email)-1 || strings.ContainsAny(f.Email, " \t\r\n") || long(f.Email, maxEmail) || hasControl(f.Email)))
-	add("phone", f.Phone != "" && (long(f.Phone, maxPhone) || hasControl(f.Phone) || !hasDigit(f.Phone)))
-	add("address", long(f.Address, maxAddress) || hasControl(f.Address))
-	add("postcode", long(f.Postcode, maxPostcode) || hasControl(f.Postcode))
-	add("external_id", long(ext, maxExtID) || hasControl(ext))
 	for _, n := range force {
 		known := false
 		for _, k := range data.CustomerImportFieldNames {
@@ -506,15 +489,6 @@ func invalidFields(f data.CustomerFields, ext string, force []string) []string {
 func hasControl(s string) bool {
 	for _, r := range s {
 		if r < ' ' && r != '\n' && r != '\t' || r == 0x7f {
-			return true
-		}
-	}
-	return false
-}
-
-func hasDigit(s string) bool {
-	for _, r := range s {
-		if unicode.IsDigit(r) {
 			return true
 		}
 	}
