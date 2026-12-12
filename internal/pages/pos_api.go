@@ -1561,6 +1561,13 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 			render(&b)
 			return
 		}
+		if tillRestartRefusesEdit(d) { // ut-docs#8118: the scan would be lost by the restart
+			b := d.Engine.Basket()
+			b.ToastMessage = httpx.T(locale, "pos.basket.till_restarting")
+			b.ToastLevel = "error"
+			render(&b)
+			return
+		}
 		defer d.Engine.EndBasketEdit()
 
 		if cid := strings.TrimSpace(in.CustomerID); cid != "" {

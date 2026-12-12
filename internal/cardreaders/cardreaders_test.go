@@ -205,3 +205,21 @@ func TestCache_PanickingQuerierIsRecoveredAndDoesNotPoisonTheKey(t *testing.T) {
 		t.Fatalf("the key must be usable again after a panic, got %+v", got)
 	}
 }
+
+func TestInFlight_Len(t *testing.T) {
+	f := NewInFlight()
+	if f.Len() != 0 {
+		t.Fatalf("empty Len = %d", f.Len())
+	}
+	f.Acquire("a")
+	f.Acquire("b")
+	f.Acquire("a") // refused, not counted twice
+	if f.Len() != 2 {
+		t.Fatalf("Len = %d, want 2", f.Len())
+	}
+	f.Release("a")
+	f.Release("b")
+	if f.Len() != 0 {
+		t.Fatalf("Len after release = %d", f.Len())
+	}
+}

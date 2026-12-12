@@ -179,6 +179,14 @@ func CancelActive() bool {
 	return true
 }
 
+// CollectActive reports whether any collect is in flight on the registered
+// bridge (ut-docs#8118: a restart must not cut a card payment off).
+func CollectActive() bool {
+	activeMu.Lock()
+	defer activeMu.Unlock()
+	return len(active) > 0
+}
+
 func markActive(key string) func() {
 	activeMu.Lock()
 	active[key]++
