@@ -79,6 +79,8 @@ func TestF5_BundlePropagatesRemoveAndCorrect(t *testing.T) {
 	mustExec(t, primary, `INSERT INTO worker_allocations(id,source_type,source_id,cashier_id,amount_minor,allocated_at,note) VALUES('wa1','tip','',?,500,'2026-01-05T10:00:00Z','')`, ann)
 	pullBundle(t, NewSyncAdminRepo(primary.DB), NewSyncAdminRepo(replica.DB))
 
+	// This till paid Ann too, so the removal reaches it as a retired row (ut-docs#7320).
+	mustExec(t, replica, `INSERT INTO worker_allocations(id,source_type,source_id,cashier_id,amount_minor,allocated_at,note) VALUES('wa2','tip','',?,500,'2026-01-05T10:00:00Z','')`, ann)
 	if _, err := pa.CorrectPayeeName(ctx, sam, "Sam Jones", actor, t7306Now); err != nil {
 		t.Fatal(err)
 	}
