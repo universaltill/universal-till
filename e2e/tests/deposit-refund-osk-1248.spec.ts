@@ -44,7 +44,6 @@ test('opening the deposit-refund dialog focuses nothing — no field is auto-foc
   await openPfand(page);
   const active = await page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName);
   expect(active, 'no field should be focused until the operator deliberately taps one').not.toBe('pfand-amount');
-  expect(active, 'no field should be focused until the operator deliberately taps one').not.toBe('manager_pin');
 });
 
 // Companion coverage, not itself a regression guard for THIS bug: osk.js's
@@ -66,9 +65,9 @@ test('deposit-refund dialog: the custom OSK stays a singleton across both fields
   await expect(page.locator('#osk.osk-open')).toBeVisible();
   expect(await page.locator('#osk').count(), 'exactly one keyboard element ever exists').toBe(1);
 
-  // Moving to the second field re-targets the SAME singleton keyboard, not
-  // a second one.
-  await page.locator('[name="manager_pin"]').click();
+  // Tapping the field again (the dialog's only field since ut-docs#7141)
+  // re-targets the SAME singleton keyboard, not a second one.
+  await page.locator('#pfand-amount').click();
   await expect(page.locator('#osk.osk-open')).toBeVisible();
   expect(await page.locator('#osk').count(), 'still exactly one keyboard element').toBe(1);
 });

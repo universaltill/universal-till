@@ -45,20 +45,20 @@ test.describe('browser autofill suppression (ut-docs#400)', () => {
   });
 
   test('an input that already declares its own autocomplete is left alone', async ({ page }) => {
-    await page.goto('/menu');
+    await page.goto('/catalog');
 
-    // web/ui/pages/menu.html's pfand manager_pin field ships with an
+    // web/ui/pages/catalog.html's search box ships with an
     // explicit autocomplete="off" already in the template. The sweep must
     // not rewrite an existing declaration into the off-<key> form — that
     // would suggest it clobbers deliberate per-field choices, which is
     // exactly what pin.html's current-password/new-password tokens need it
     // NOT to do.
-    const managerPin = page.locator('input[name="manager_pin"]').first();
-    await expect(managerPin).toHaveAttribute('autocomplete', 'off');
+    const search = page.locator('#catalog-search');
+    await expect(search).toHaveAttribute('autocomplete', 'off');
     // Still gets the unconditional three, since those never conflict with a
     // deliberate autocomplete choice.
-    await expect(managerPin).toHaveAttribute('autocapitalize', 'off');
-    await expect(managerPin).toHaveAttribute('spellcheck', 'false');
+    await expect(search).toHaveAttribute('autocapitalize', 'off');
+    await expect(search).toHaveAttribute('spellcheck', 'false');
   });
 
   test('an input added later by an htmx swap is caught too, not just the initial DOM', async ({ page }) => {

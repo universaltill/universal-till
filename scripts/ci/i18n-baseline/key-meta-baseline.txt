@@ -1435,7 +1435,6 @@ pfand.action
 pfand.modal.amount
 pfand.modal.cancel
 pfand.modal.confirm
-pfand.modal.manager_pin
 pfand.modal.title
 plugin.chat.assistant
 plugin.chat.log_label
@@ -2673,7 +2672,6 @@ shifts.formula
 shifts.formula_title
 shifts.history
 shifts.manager_pin
-shifts.manager_pin_placeholder
 shifts.no_history
 shifts.none_open
 shifts.note
@@ -2691,7 +2689,6 @@ shifts.register
 shifts.skim
 shifts.skim_formula
 shifts.skim_hint
-shifts.skim_manager_pin_hint
 shifts.title
 shifts.variance
 shop_name_notice.cta
