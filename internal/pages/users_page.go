@@ -326,7 +326,9 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		// above needs no actor either, so it too runs before
 		// checkOrElevate. Hidden replays "pin" so the dialog's retry
 		// resubmits the SAME new PIN, not a blank one.
-		elev, stepUp := userChangeCheck(d, r, r.PostFormValue("override_pin"), target.Role == "super_admin")
+		// ut-docs#7902 (review M1): never permission_management here: an admin may
+		// manage a super_admin's PIN/active state (canManage, authorizeUserChange).
+		elev, stepUp := userChangeCheck(d, r, r.PostFormValue("override_pin"), false)
 		prompt := func(proof bool, e elevationCheck) {
 			locale := httpx.ResolveLocale(w, r)
 			renderUserPrompt(w, r, proof, r.URL.Path, "#user-dialog-msg",
@@ -445,7 +447,9 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		// Mutating + audit-writing (ut-docs#795): Hidden replays "active"
 		// so the dialog's retry resubmits the SAME activate/deactivate
 		// request, not a default one.
-		elev, stepUp := userChangeCheck(d, r, r.PostFormValue("override_pin"), target.Role == "super_admin")
+		// ut-docs#7902 (review M1): never permission_management here: an admin may
+		// manage a super_admin's PIN/active state (canManage, authorizeUserChange).
+		elev, stepUp := userChangeCheck(d, r, r.PostFormValue("override_pin"), false)
 		prompt := func(proof bool, e elevationCheck) {
 			locale := httpx.ResolveLocale(w, r)
 			summaryKey := "elevation.summary.user_deactivate"
@@ -552,7 +556,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		follows := tillFollowsMain(r.Context(), d)
 		prompt := func(e elevationCheck) {
 			locale := httpx.ResolveLocale(w, r)
-			renderUserProofPrompt(w, r, r.URL.Path, "#user-dialog-msg",
+			renderUserPrompt(w, r, true, r.URL.Path, "#user-dialog-msg",
 				fmt.Sprintf(httpx.T(locale, "elevation.summary.user_promote_super_admin"), userShownName(locale, target)), nil, e)
 		}
 		elev := elevationCheck{Outcome: allowed, ActorID: actorID}

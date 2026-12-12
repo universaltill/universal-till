@@ -251,7 +251,7 @@ func TestUserStepUp_NeverLogsPIN_7902(t *testing.T) {
 func TestElevationPrompt_ProofMode_7902(t *testing.T) {
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodPost, "/api/users", nil)
-	renderUserProofPrompt(w, r, "/api/users", "#user-dialog-msg", "Sum.", nil, elevationCheck{})
+	renderUserPrompt(w, r, true, "/api/users", "#user-dialog-msg", "Sum.", nil, elevationCheck{})
 	b := w.Body.String()
 	for _, k := range []string{"users.proof.prompt_title", "users.proof.prompt_help", "users.proof.pin_label", "users.proof.hint"} {
 		if !strings.Contains(b, httpx.T("en", k)) {
@@ -260,5 +260,20 @@ func TestElevationPrompt_ProofMode_7902(t *testing.T) {
 	}
 	if strings.Contains(b, httpx.T("en", "elevation.prompt_title")) || !strings.Contains(b, ".show()") || strings.Contains(b, "showModal") {
 		t.Fatalf("bad proof template:\n%s", b)
+	}
+}
+
+// T10 (review M1): an admin may set a super_admin's PIN (local canManage and
+// the main till's authorizeUserChange both allow it), so the step-up for
+// /pin and /active uses user_management, not permission_management.
+func TestUserStepUp_AdminSetsSuperAdminPIN_7902(t *testing.T) {
+	main, rec, plain := pinnedProofMain(t)
+	mux, dp := newUserSyncReplica(t, main, plain)
+	seedBoth(t, main, dp, "sa-1", "sa1", "Super One", "super_admin", mustHashPIN(proofSuperPIN))
+	wantProofPrompt(t, postForm(mux, "/api/users/sa-1/pin", url.Values{"pin": {"4455"}}, &admin1), "")
+	wantUsersOK(t, postForm(mux, "/api/users/sa-1/pin", url.Values{"pin": {"4455"}, "override_pin": {proofAdminPIN}}, &admin1))
+	body, _ := rec.last(t)
+	if !strings.Contains(body, `"actor_pin":"7391"`) || !auth.VerifyPIN("4455", mustGetUser(t, main.dp, "sa-1").PinHash) {
+		t.Fatalf("super_admin PIN not set with admin actor_pin (body %s)", body)
 	}
 }

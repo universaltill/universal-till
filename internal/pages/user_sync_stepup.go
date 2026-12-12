@@ -25,6 +25,10 @@ import (
 // step-up leg ran. It only ever makes the check stricter.
 func userChangeCheck(d *common.Deps, r *http.Request, pin string, touchesSuper bool) (elevationCheck, bool) {
 	elev := checkOrElevate(d, r, "user_management", pin)
+	// An override_pin on a session-allowed request triggers the step-up here.
+	// That also makes the PIN's owner the acting user (handlers resolve the
+	// actor to ApproverID), not just a stricter check. It can run with the
+	// switch off; harmless, the same checks apply.
 	if elev.Outcome == allowed && pin != "" && tillFollowsMain(r.Context(), d) {
 		if touchesSuper {
 			return checkStepUp(d, r, "permission_management", pin), true
@@ -42,14 +46,9 @@ func userSyncNeedsProof(err error, elev elevationCheck) bool {
 	return elev.Outcome == allowed && errors.As(err, &se) && se.Code == "operator_proof_required"
 }
 
-// renderUserProofPrompt renders the shared PIN dialog in proof ("your PIN")
-// wording; the form re-POSTs to postAction with override_pin.
-func renderUserProofPrompt(w http.ResponseWriter, r *http.Request, postAction, hxTarget, summary string, hidden []elevationHiddenField, elev elevationCheck) {
-	renderElevationPromptMode(w, r, postAction, hxTarget, summary, hidden, elev, true)
-}
-
-// renderUserPrompt picks the proof wording for a step-up retry and the
-// manager-override wording otherwise.
+// renderUserPrompt renders the shared PIN dialog: proof ("your PIN") wording
+// for a step-up retry, manager-override wording otherwise; the form re-POSTs
+// to postAction with override_pin.
 func renderUserPrompt(w http.ResponseWriter, r *http.Request, proof bool, postAction, hxTarget, summary string, hidden []elevationHiddenField, elev elevationCheck) {
 	renderElevationPromptMode(w, r, postAction, hxTarget, summary, hidden, elev, proof)
 }
