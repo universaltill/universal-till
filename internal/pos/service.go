@@ -2057,6 +2057,15 @@ func (s *Service) EndBasketEdit() {
 	}
 }
 
+// BasketEditActive reports whether a basket edit admitted by BeginBasketEdit
+// is still running (ut-docs#8118: the till-restart gate's second check sees
+// an edit that claimed the engine just before the restart flag was set).
+func (s *Service) BasketEditActive() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.basketEdits > 0
+}
+
 // TryBeginTender claims the engine for one tender (ut-docs#6909): false when
 // another tender already runs on it. From the moment the claim is set no new
 // basket edit is admitted; it then waits (bounded) for edits already admitted
