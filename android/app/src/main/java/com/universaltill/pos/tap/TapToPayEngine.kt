@@ -36,7 +36,7 @@ class TapToPayEngine(
     private val ui: UiActions,
 ) {
     companion object {
-        val START_ERRORS = setOf("offline", "connect_incomplete", "not_ready", "insecure_environment", "intent_canceled", "reader_not_found", "reader_connect_failed")
+        val START_ERRORS = setOf("offline", "connect_incomplete", "not_ready", "insecure_environment", "intent_canceled", "reader_not_found", "reader_connect_failed", "reader_busy", "reader_unsupported", "connection_token_failed")
 
         /** Go cancels at the request's deadline; the verdict is due this long before it. */
         const val DEADLINE_MARGIN_MS = 3_000L

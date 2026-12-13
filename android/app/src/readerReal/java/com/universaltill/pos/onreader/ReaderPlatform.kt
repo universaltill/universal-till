@@ -18,7 +18,7 @@ object ReaderPlatform {
         // The reader runs on Android 10+ only (minSdk 29); below that no SDK class is touched.
         if (Build.VERSION.SDK_INT < ReaderBuild.MIN_SDK) return null
         val prefs = TapPrefs(appContext)
-        val client = StripeAppsOnDevicesClient(appContext, cloud)
+        val client = StripeAppsOnDevicesClient(appContext, cloud, log = { android.util.Log.w("UTReader", it) })
         val reader = AppsOnDevicesReader(client, cloud, MainScheduler(), OnReaderThreads.mainPoster(), OnReaderThreads.io(),
             log = { android.util.Log.w("UTReader", it) })
         // Init on the calling (main) thread now; a failure leaves it uninitialised and readiness reports sdk_missing.

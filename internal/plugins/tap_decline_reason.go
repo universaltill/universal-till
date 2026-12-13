@@ -24,7 +24,10 @@ var tapNonCardReasons = map[string]string{
 	"unauthorized":               "not_enrolled",
 	"token_retired":              "not_enrolled",
 	"device_credential_required": "not_enrolled",
+	"reader_unsupported":         "reader_not_ready",
+	"connection_token_failed":    "not_enrolled",
 	"busy":                       "reader_busy",
+	"reader_busy":                "reader_busy",
 }
 
 // tapDeclineWithReason returns res with decline_code set from a non-card

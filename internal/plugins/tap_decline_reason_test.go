@@ -14,6 +14,9 @@ func TestTapDeclineWithReason(t *testing.T) {
 	}{
 		{"reader not ready", devicepay.Result{Status: "declined", Reason: "not_ready"}, "reader_not_ready"},
 		{"connect failed", devicepay.Result{Status: "declined", Reason: "reader_connect_failed"}, "reader_not_ready"},
+		{"busy reader", devicepay.Result{Status: "declined", Reason: "reader_busy"}, "reader_busy"},
+		{"unsupported reader", devicepay.Result{Status: "declined", Reason: "reader_unsupported"}, "reader_not_ready"},
+		{"token failed", devicepay.Result{Status: "declined", Reason: "connection_token_failed"}, "not_enrolled"},
 		{"offline", devicepay.Result{Status: "declined", Reason: "offline"}, "network_error"},
 		{"not onboarded", devicepay.Result{Status: "declined", Reason: "not_onboarded"}, "not_onboarded"},
 		{"unconfirmed role", devicepay.Result{Status: "declined", Reason: "device_role_unconfirmed"}, "not_enrolled"},

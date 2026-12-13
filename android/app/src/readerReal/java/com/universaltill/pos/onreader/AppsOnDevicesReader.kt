@@ -81,6 +81,12 @@ class AppsOnDevicesReader(
         when (err) {
             "not_ready", "offline", "connect_incomplete" -> err
             "reader_error" -> "reader_not_found"
+            // Reader owned by another session/app: the same word the collect step uses.
+            "READER_BUSY", "READER_CONNECTED_TO_ANOTHER_DEVICE", "CONNECT_FAILED_READER_IS_IN_USE" -> "reader_busy"
+            // This SDK / reader software is not usable on this device: not a connection problem to retry.
+            "UNSUPPORTED_SDK", "UNSUPPORTED_READER_VERSION", "FEATURE_NOT_ENABLED_ON_ACCOUNT" -> "reader_unsupported"
+            // The SDK could not get a token from the cloud (role not confirmed, key, location): a set-up fault.
+            "CONNECTION_TOKEN_PROVIDER_ERROR", "CONNECTION_TOKEN_PROVIDER_TIMED_OUT", "AUTHENTICATION_ERROR" -> "connection_token_failed"
             else -> if (StripeErrorMapper.reason(err) == "network") "offline" else "reader_connect_failed"
         }
 

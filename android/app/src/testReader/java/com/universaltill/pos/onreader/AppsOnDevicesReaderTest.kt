@@ -165,11 +165,26 @@ class AppsOnDevicesReaderTest {
 
     // --- connection ---------------------------------------------------------------------------------------------
 
-    @Test fun readerThatRefusesTheConnectionSaysSo() {
+    @Test fun readerOwnedByAnotherSessionSaysBusy() {
         sdk.connectError = "READER_BUSY"
+        pay()
+        assertEquals("reader_busy", refused())
+    }
+
+    @Test fun readerThatRefusesTheConnectionSaysSo() {
+        sdk.connectError = "UNEXPECTED_SDK_ERROR"
         pay()
         assertEquals("reader_connect_failed", refused())
         assertTrue("no intent was created", cloud.sessions.isEmpty())
+    }
+
+    @Test fun connectFailureIsLoggedWithItsSdkCode() {
+        val lines = mutableListOf<String>()
+        val r = AppsOnDevicesReader(sdk, cloud, sched, direct, inline, log = { lines += it })
+        sdk.connectError = "UNEXPECTED_SDK_ERROR"
+        r.ensureConnected { }
+        assertTrue(lines.single().contains("UNEXPECTED_SDK_ERROR"))
+        assertEquals("stripe UNEXPECTED_SDK_ERROR", r.lastConnectDetail)
     }
 
     @Test fun discoveryThatFindsNoReaderSaysSo() {
