@@ -8,6 +8,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/cloudsync"
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/plugins"
@@ -27,8 +28,18 @@ var redeemKeyCode = cloudsync.RedeemKeyDeliveryCode
 // secretCodeView is the template's view of the row.
 type secretCodeView struct {
 	Enabled   bool // the plugin has an allow-listed secret
-	Satellite bool // not the main till: no buttons, an explanation
+	Satellite bool // not the main till: the code can only be redeemed on the main till
 	KeySet    bool // a key is already stored (never its value)
+	// Offered: a code can actually be redeemed here. A card nobody can use is
+	// never shown: not on a satellite, not once the key is set, not on a till
+	// with no cloud link to redeem through.
+	Offered bool
+}
+
+// cloudLinked reports whether this till has the cloud credential the redeem
+// call is made with (a seam for tests).
+var cloudLinked = func(d *common.Deps) bool {
+	return d != nil && d.Cfg != nil && strings.TrimSpace(enroll.Effective(d.Cfg).Marketplace.MerchantToken) != ""
 }
 
 // secretKeyOf is the one declared global secret setting of a plugin the key
@@ -57,6 +68,7 @@ func secretCodeRow(r *http.Request, d *common.Deps, repo *data.PluginRepo, plugi
 	}
 	v := secretCodeView{Enabled: true, Satellite: d.SyncPrimaryURL(r.Context()) != ""}
 	v.KeySet = secretKeyIsSet(r, repo, pluginID, key)
+	v.Offered = !v.Satellite && !v.KeySet && cloudLinked(d)
 	return v
 }
 

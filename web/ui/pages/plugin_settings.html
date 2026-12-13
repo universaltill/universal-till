@@ -15,7 +15,7 @@
   {{ end }}
 </div>
 
-{{ with .SecretCode }}{{ if .Enabled }}{{ template "plugin_secret_code" (dict "Row" . "PluginID" $.PluginID) }}{{ end }}{{ end }}
+{{ with .SecretCode }}{{ if .Offered }}{{ template "plugin_secret_code" (dict "Row" . "PluginID" $.PluginID) }}{{ end }}{{ end }}
 
 <div class="card" style="max-width:32rem; margin-top:1rem">
   <h2>{{ T "plugins.settings.permissions.title" }}</h2>
@@ -622,12 +622,13 @@
      camera sheet. The code is never stored; only the main till shows buttons. */}}
 <div class="card" style="max-width:32rem; margin-top:1rem" data-secret-code data-plugin-id="{{ .PluginID }}">
   <h2>{{ T "plugin.secret.get_from_my" }}</h2>
-  {{ if .Row.Satellite }}
-  <p class="muted">{{ T "plugin.secret.satellite" }}</p>
-  {{ else }}
-  <p class="muted" data-secret-key-set{{ if not .Row.KeySet }} hidden{{ end }}>{{ T "plugin.secret.key_set" }}</p>
+  {{/* Shown only when a code can be redeemed here (main till, cloud linked, key
+       not set). Scan code stays hidden until the browser has a camera and a
+       barcode detector (feature-detected below); without one the typed field
+       is the only entry. */}}
+  <p class="muted" data-secret-key-set hidden>{{ T "plugin.secret.key_set" }}</p>
   <div class="secret-code-actions" style="display:flex; flex-wrap:wrap; gap:.75rem">
-    <button type="button" class="btn" style="min-block-size:3rem; min-inline-size:8rem" data-secret-scan>{{ T "plugin.secret.scan" }}</button>
+    <button type="button" class="btn" style="min-block-size:3rem; min-inline-size:8rem" data-secret-scan hidden>{{ T "plugin.secret.scan" }}</button>
     <button type="button" class="btn secondary" style="min-block-size:3rem; min-inline-size:8rem" data-secret-type>{{ T "plugin.secret.type" }}</button>
   </div>
   <form data-secret-form hidden style="margin-block-start:1rem" autocomplete="off">
@@ -636,7 +637,6 @@
     <button type="submit" class="btn" style="min-block-size:3rem; margin-block-start:.5rem" data-secret-send disabled>{{ T "plugin.secret.send_code" }}</button>
   </form>
   <p data-secret-status role="status" aria-live="polite" class="muted"></p>
-  {{ end }}
 </div>
 {{ if not .Row.Satellite }}
 <div class="ai-identify-overlay" data-secret-overlay data-ut-overlay data-ut-no-scrim hidden>
@@ -754,6 +754,11 @@
     if (raw.length === 26) submit(raw);
   });
   root.querySelector('[data-secret-type]').addEventListener('click', function () { showTyped(''); });
+  // Feature-detect the camera: no camera or no detector -> no Scan button,
+  // the typed field opens straight away (no "no camera" dead end).
+  var scanBtn = root.querySelector('[data-secret-scan]');
+  var canScan = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.utGetBarcodeDetector);
+  if (canScan) { scanBtn.hidden = false; } else { root.querySelector('[data-secret-type]').hidden = true; form.hidden = false; }
 
   function scanFrame(det) {
     if (!stream) return;
