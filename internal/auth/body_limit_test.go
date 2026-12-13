@@ -27,6 +27,7 @@ func TestExemptBodyLimit(t *testing.T) {
 		"/api/sync/no-sales":          256 << 10,
 		"/api/sync/cleared-baskets":   256 << 10,
 		"/api/sync/plugin-records":    3 << 19, // ut-docs#3697: 1.5 MiB
+		"/api/sync/item-photo":        4 << 20, // owner 2026-12-13
 	}
 	for p, w := range want {
 		if got := ExemptBodyLimit(p); got != w {

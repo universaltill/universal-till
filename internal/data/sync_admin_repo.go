@@ -229,6 +229,11 @@ var adminTables = []adminTable{
 	{name: "role_permissions", pk: []string{"role", "action"}},
 	{name: "items", pk: []string{"id"}, hasIsActive: true, unique: []string{"sku"}},
 	{name: "item_barcodes", pk: []string{"barcode"}},
+	// Owner 2026-12-13: a photo added on the main till must show on every
+	// till. Thumbnail rows only (scanAdmin filters; applyAdmin's prune skips
+	// every other role). After items (FK). Migration 158 adds the
+	// sync_admin_version triggers; 042's sell-screen triggers fire on apply.
+	{name: "item_images", pk: []string{"id"}},
 	// stickyNonBlankCols: []string{"sku"} — ut-docs#2246: without this, a
 	// primary still behind on ut-docs#1900 (or its own #2230 fix) that keeps
 	// sending a blank sku for a variant this replica already backfilled
@@ -471,7 +476,7 @@ var nonAdminTables = map[string]string{
 	"notifications":           "this till's own notification centre rows (ADR-0193): local producers and the cloud notices this device pulled (ADR-0176); per-till read state, never synced; a satellite gets the main till's cloud rows over /api/sync/notices (ut-docs#7579), never through the admin bundle",
 	"sessions":                "till-local login sessions — meaningless off the issuing till",
 	"gallery_file_state":      "which gallery picture files are on THIS till's disk (migration 141, ut-docs#7101): download and cache bookkeeping, per-till, never synced; a replica gets the files over /api/sync/assets and checks the disk",
-	"item_images":             "item photos — files don't travel over this bundle (D2 limit)",
+	"item_photo_outbox":       "item photos this till took and has not yet handed to the main till (owner 2026-12-13): till-local send queue, deleted once the main has the photo; travels in a full backup only",
 	"payment_attempts":        "this till's own record of one card-present payment attempt (ut-docs#6455, ADR-0198 §2.3): written before the tap, settled against the provider; till-local, so no journal, snapshot, bundle or roster — it travels in a full backup only",
 	"payment_leg_journal":     "this till's own append-only journal of every electronic payment leg (ut-docs#6653, ADR-0136 Decision 9): written before the provider is asked, closed in the sale's own transaction, read at boot to return a capture that never became a sale; till-local, so no journal, snapshot, bundle or roster — it travels in a full backup only",
 	"card_readers":            "this till's own card reader registry (ut-docs#6566): provider reader ids are device specific, so it never leaves the till — no journal, snapshot, bundle or roster; it travels in a full backup only",
@@ -1191,6 +1196,15 @@ func (r *SyncAdminRepo) scanAdmin(ctx context.Context) (AdminBundle, error) {
 			}
 			recs = kept
 		}
+		if t.name == "item_images" {
+			kept := recs[:0]
+			for _, rec := range recs {
+				if fmt.Sprint(rec["role"]) == "thumbnail" {
+					kept = append(kept, rec)
+				}
+			}
+			recs = kept
+		}
 		if t.name == "plugin_storage" {
 			// ut-docs#1670: only FiscalRegisterDEPluginID's fiscal_register:
 			// namespace syncs — every other plugin's private KV state must
@@ -1285,6 +1299,11 @@ func (r *SyncAdminRepo) applyAdmin(ctx context.Context, bundle AdminBundle, res 
 	// with a PIN, and no row flips to or from payee through a bundle.
 	payeeFlips, err := sanitizeBundlePayees(ctx, tx, &bundle)
 	if err != nil {
+		return err
+	}
+	// Owner 2026-12-13: an item photo this till took and has not yet handed
+	// to the main is neither pruned nor replaced by the pull.
+	if err := dropPendingItemPhotos(ctx, tx, &bundle); err != nil {
 		return err
 	}
 
@@ -1395,6 +1414,17 @@ func (r *SyncAdminRepo) applyAdmin(ctx context.Context, bundle AdminBundle, res 
 		var skipPrune func(map[string]any) bool
 		if t.name == "role_permissions" {
 			skipPrune = rolePermissionSkew
+		}
+		if t.name == "item_images" {
+			// Only thumbnail rows travel, so only they may be pruned: a
+			// replica's gallery/variant rows are the gallery fetcher's.
+			skipPrune = func(rec map[string]any) bool {
+				var role string
+				var pending int
+				err := tx.QueryRowContext(ctx, `SELECT role, EXISTS(SELECT 1 FROM item_photo_outbox o WHERE o.item_id = item_images.item_id)
+				  FROM item_images WHERE id = ?`, rec["id"]).Scan(&role, &pending)
+				return err != nil || role != "thumbnail" || pending == 1
+			}
 		}
 		if t.name == "users" {
 			// A payee that a payout row names is the legal record of who was

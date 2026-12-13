@@ -2439,3 +2439,124 @@ func TestAdminDumpApply_StockLocationAddressTravels(t *testing.T) {
 		t.Fatalf("address did not sync: %q/%q/%q", street, postcode, city)
 	}
 }
+
+// Owner 2026-12-13: a photo added on the main till must show on a replica.
+// Only the THUMBNAIL rows travel in the admin bundle (the files follow over
+// /api/sync/assets); gallery/variant rows stay on the gallery fetcher's own
+// path, so a replica's gallery rows survive a pull and are never sent.
+func TestAdminDumpApplyRoundTrip_ItemThumbnails(t *testing.T) {
+	ctx := context.Background()
+	primary := openMigratedDB(t, "primary.db")
+	replica := openReplicaDB(t, "replica.db")
+
+	for _, h := range []*db.DB{primary, replica} {
+		mustExec(t, h, `INSERT INTO items (id, name, base_price) VALUES ('itm1', 'Flat White', 320)`)
+	}
+	mustExec(t, primary, `INSERT INTO item_images (id, item_id, role, path, sort_order) VALUES ('img-main', 'itm1', 'thumbnail', '/public/assets/items/itm1.jpg', 0)`)
+	mustExec(t, primary, `INSERT INTO item_images (id, item_id, role, path, sort_order) VALUES ('img-gal', 'itm1', 'gallery', '/public/assets/items/gal.jpg', 2)`)
+	// The replica holds its own gallery row (fetched from the cloud) and a
+	// placeholder thumbnail it made itself.
+	mustExec(t, replica, `INSERT INTO item_images (id, item_id, role, path, sort_order) VALUES ('img-rgal', 'itm1', 'gallery', '/public/assets/items/rgal.jpg', 3)`)
+	mustExec(t, replica, `INSERT INTO item_images (id, item_id, role, path, sort_order) VALUES ('img-local', 'itm1', 'thumbnail', '/public/assets/category-icons/coffee.svg', 0)`)
+
+	bundle, err := NewSyncAdminRepo(primary.DB).DumpAdmin(ctx)
+	if err != nil {
+		t.Fatalf("dump: %v", err)
+	}
+	for _, rec := range bundle.Tables["item_images"] {
+		if rec["role"] != "thumbnail" {
+			t.Fatalf("only thumbnail rows may travel, got role %v", rec["role"])
+		}
+	}
+	var before int64
+	_ = replica.QueryRow(`SELECT generation FROM sell_screen_version WHERE id = 1`).Scan(&before)
+	if _, err := NewSyncAdminRepo(replica.DB).ApplyAdminWithResult(ctx, wireTrip(t, bundle)); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	var path string
+	if err := replica.QueryRow(`SELECT path FROM item_images WHERE item_id='itm1' AND role='thumbnail'`).Scan(&path); err != nil || path != "/public/assets/items/itm1.jpg" {
+		t.Fatalf("the main till's photo did not reach the replica: path=%q err=%v", path, err)
+	}
+	var n int
+	if err := replica.QueryRow(`SELECT COUNT(*) FROM item_images WHERE id='img-rgal'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("the replica's own gallery row must survive a pull (n=%d err=%v)", n, err)
+	}
+	if err := replica.QueryRow(`SELECT COUNT(*) FROM item_images WHERE id='img-gal'`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("a gallery row must not travel in the admin bundle (n=%d err=%v)", n, err)
+	}
+	var after int64
+	_ = replica.QueryRow(`SELECT generation FROM sell_screen_version WHERE id = 1`).Scan(&after)
+	if after <= before {
+		t.Fatalf("the sell-screen tile cache must be invalidated by the pull: %d -> %d", before, after)
+	}
+
+	// A photo removed on the main goes from the replica too.
+	mustExec(t, primary, `DELETE FROM item_images WHERE id='img-main'`)
+	bundle2, _ := NewSyncAdminRepo(primary.DB).DumpAdmin(ctx)
+	if _, err := NewSyncAdminRepo(replica.DB).ApplyAdminWithResult(ctx, wireTrip(t, bundle2)); err != nil {
+		t.Fatalf("second apply: %v", err)
+	}
+	if err := replica.QueryRow(`SELECT COUNT(*) FROM item_images WHERE role='thumbnail'`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("a photo removed on the main is still on the replica (n=%d)", n)
+	}
+	if err := replica.QueryRow(`SELECT COUNT(*) FROM item_images WHERE id='img-rgal'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("gallery row lost on prune (n=%d)", n)
+	}
+}
+
+func TestSellScreenRepo_BumpGeneration(t *testing.T) {
+	d := openMigratedDB(t, "bump.db")
+	repo := NewSellScreenRepo(d.DB)
+	before, _, _ := repo.SellGeneration(context.Background())
+	if err := repo.BumpGeneration(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	after, _, _ := repo.SellGeneration(context.Background())
+	if after != before+1 {
+		t.Fatalf("generation %d -> %d, want +1", before, after)
+	}
+}
+
+// A photo taken on this replica and not yet handed to the main till is
+// neither pruned nor replaced by a pull (and does not break the apply on the
+// one-thumbnail-per-item unique index).
+func TestAdminApply_PendingItemPhotoSurvivesAPull(t *testing.T) {
+	ctx := context.Background()
+	primary := openMigratedDB(t, "primary.db")
+	replica := openReplicaDB(t, "replica.db")
+	for _, h := range []*db.DB{primary, replica} {
+		mustExec(t, h, `INSERT INTO items (id, name, base_price) VALUES ('itm1', 'Flat White', 320)`)
+	}
+	mustExec(t, primary, `INSERT INTO item_images (id, item_id, role, path) VALUES ('img-main', 'itm1', 'thumbnail', '/public/assets/items/itm1/old.png')`)
+	mustExec(t, replica, `INSERT INTO item_images (id, item_id, role, path) VALUES ('img-new', 'itm1', 'thumbnail', '/public/assets/items/itm1/thumb.png')`)
+	if err := NewItemPhotoOutboxRepo(replica.DB).Put(ctx, "itm1", []byte("png"), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	bundle, _ := NewSyncAdminRepo(primary.DB).DumpAdmin(ctx)
+	if _, err := NewSyncAdminRepo(replica.DB).ApplyAdminWithResult(ctx, wireTrip(t, bundle)); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	var path string
+	if err := replica.QueryRow(`SELECT path FROM item_images WHERE item_id='itm1' AND role='thumbnail'`).Scan(&path); err != nil || path != "/public/assets/items/itm1/thumb.png" {
+		t.Fatalf("the unsent photo was replaced or pruned: path=%q err=%v", path, err)
+	}
+	// Once the main has it, the main's row wins again.
+	if err := NewItemPhotoOutboxRepo(replica.DB).Delete(ctx, "itm1", mustCreatedAt(t, replica)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewSyncAdminRepo(replica.DB).ApplyAdminWithResult(ctx, wireTrip(t, bundle)); err != nil {
+		t.Fatalf("apply 2: %v", err)
+	}
+	if err := replica.QueryRow(`SELECT path FROM item_images WHERE item_id='itm1' AND role='thumbnail'`).Scan(&path); err != nil || path != "/public/assets/items/itm1/old.png" {
+		t.Fatalf("main's photo did not win after delivery: path=%q err=%v", path, err)
+	}
+}
+
+func mustCreatedAt(t *testing.T, h *db.DB) string {
+	t.Helper()
+	var s string
+	if err := h.QueryRow(`SELECT created_at FROM item_photo_outbox WHERE item_id='itm1'`).Scan(&s); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}

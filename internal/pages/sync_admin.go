@@ -644,7 +644,12 @@ func syncPullTick(ctx context.Context, d *common.Deps, client *http.Client, refr
 	// Files ride alongside the row data: item and category photos can change
 	// without moving the admin fingerprint, so this runs every tick
 	// (the manifest is cheap; only missing/changed files download).
-	syncAssets(ctx, client, primary, bearer, newAssetPruner(d))
+	if n := syncAssets(ctx, client, primary, bearer, newAssetPruner(d)); n > 0 {
+		// New picture files: tiles cached or drawn without them redraw.
+		if err := data.NewSellScreenRepo(d.Db).BumpGeneration(ctx); err != nil {
+			logging.L().Warnf("sync pull: sell-screen refresh after %d new image(s): %v", n, err)
+		}
+	}
 	if !out.Data.Unchanged {
 		basketCustomers := basketCustomersKnown(ctx, d, posRepo) // ut-docs#3253
 		applied, err := adminRepo.ApplyAdminWithResult(ctx, out.Data.Bundle)
