@@ -309,7 +309,8 @@ func TestRefund_OnlyAskedProviderLegsRecordChoices_7692(t *testing.T) {
 		t.Fatalf("choices rows after the unknown refund = %d, want 1", rows)
 	}
 	var qty, leg string
-	if err := rig.dp.Db.QueryRow(`SELECT qty_json, refund_leg FROM refund_leg_choices`).Scan(&qty, &leg); err != nil {
+	var rowID int64
+	if err := rig.dp.Db.QueryRow(`SELECT qty_json, refund_leg, rowid FROM refund_leg_choices`).Scan(&qty, &leg, &rowID); err != nil {
 		t.Fatal(err)
 	}
 	var byLine map[string]float64
@@ -335,20 +336,23 @@ func TestRefund_OnlyAskedProviderLegsRecordChoices_7692(t *testing.T) {
 	}
 	// A re-ask keeps the first row.
 	refundErrOverrides.Delete(rig.dp.Db)
-	// Same total, different line set (line 0 instead of line 1): the page path
-	// must still show the first ask's lines.
-	if rec := rig.postRefundValues(t, refundForm(receipt, "att-A", "demopay", "", "1", "0")); rec.Code >= 400 {
+	// The same lines re-asked (a different line set at the same total is a new
+	// refund and refused, ut-docs#8141): the first row stays.
+	if rec := rig.postRefundValues(t, refundForm(receipt, "att-A", "demopay", "", "0", "1")); rec.Code >= 400 {
 		t.Fatalf("re-ask = %d %s", rec.Code, rec.Body.String())
 	}
 	if n := rig.count(t, `SELECT COUNT(*) FROM refund_leg_choices`); n != 1 {
 		t.Fatalf("choices rows after re-ask = %d, want 1", n)
 	}
+	// Same lines, so qty_json alone can't tell keep-first from a replace:
+	// the rowid must be unchanged too (INSERT OR REPLACE mints a new one).
 	var after string
-	if err := rig.dp.Db.QueryRow(`SELECT qty_json FROM refund_leg_choices`).Scan(&after); err != nil {
+	var afterID int64
+	if err := rig.dp.Db.QueryRow(`SELECT qty_json, rowid FROM refund_leg_choices`).Scan(&after, &afterID); err != nil {
 		t.Fatal(err)
 	}
-	if after != qty {
-		t.Fatalf("row after the different-lines re-ask = %s, want the first ask's %s", after, qty)
+	if after != qty || afterID != rowID {
+		t.Fatalf("row after the re-ask = %s (rowid %d), want the first ask's %s (rowid %d)", after, afterID, qty, rowID)
 	}
 }
 
