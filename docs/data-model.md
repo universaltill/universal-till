@@ -184,6 +184,18 @@ signer, and refuses a hit with 409 `refund.error.already_refunded` (plus
 `?notice=already_refunded` and show what is left). A lookup error answers 500
 and moves nothing. Till-local like `refund_leg_refunds`: never synced.
 
+**`refund_leg_choices`** (migration 150; ut-docs#7692) keeps what the refund form
+asked for beside the journal leg it opened: the quantity per original
+`sale_lines.id` (lines with qty > 0, JSON), the method and the posted
+`refund_leg` (`''`, `all` or an original payment id), keyed by the leg's journal
+`request_id`; first ask wins (`INSERT OR IGNORE`). `POST /api/refund` writes it
+best effort right after the leg's asked row, in its own statement, so a failure
+never fails a refund. `GET /refund/{receipt}` reads it only for the sale's oldest
+open refund leg to fill the form in; a missing or unusable row shows the notice
+with the journal's method and amount instead. Rows whose journal chain is gone
+are swept after `LegJournalRetention`. Till-local like `refund_leg_refunds`:
+never synced; ids only, no card data (ADR-0127).
+
 *Attention list, Retry and Resolve (ut-docs#6653 slice 3, Decision 9.6; no
 migration, every move is an INSERT in the 9.2 set).* A manager (permission
 `refund`) sees the legs whose newest row is `reverse_failed` or `warned`, oldest
