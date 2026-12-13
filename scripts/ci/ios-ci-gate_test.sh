@@ -92,7 +92,8 @@ SHIM
 chmod +x "$T/shim/git"
 expect "pull_request, git diff fails -> true" true "$(cd "$T" && PATH="$T/shim:$PATH" bash "$GATE" pull_request 2>/dev/null)"
 g checkout -q --detach "$B"
-expect "pull_request, HEAD is not a merge -> true" true "$(gate pull_request)"
+commit_file internal/z.go "plain commit, no iOS path"
+expect "pull_request, HEAD is a non-merge commit (parent present, non-iOS diff) -> true" true "$(gate pull_request)"
 
 echo "ios-ci-gate_test: push"
 g checkout -q --detach "$M"
@@ -112,6 +113,7 @@ git -C "$T/other" push -q origin HEAD:refs/heads/main
 if g cat-file -e "${D}^{commit}" 2>/dev/null; then bad "fixture: D must not exist locally"; fi
 expect "push, before only on origin (fetched, non-iOS diff) -> false" false "$(gate push "$T" "$D")"
 expect "push, before has only non-iOS changes -> false" false "$(gate push "$T" "$B")"
+expect "push, git diff fails -> true" true "$(cd "$T" && PATH="$T/shim:$PATH" UT_BEFORE="$B" bash "$GATE" push 2>/dev/null)"
 expect "push, before is old enough to include iOS -> true" true "$(gate push "$T" "$A")"
 expect "push, all-zero before -> true" true "$(gate push "$T" 0000000000000000000000000000000000000000)"
 expect "push, unknown before -> true" true "$(gate push "$T" 1111111111111111111111111111111111111111)"
