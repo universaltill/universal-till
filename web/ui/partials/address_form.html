@@ -8,7 +8,6 @@
 {{ define "address_form" }}
 {{ $A := .A }}{{ $P := .P }}{{ $ID := .ID }}{{ $Req := .Req }}
 <div class="addr" data-address-form data-prefix="{{ $P }}" data-cityname="{{ .CityName }}" data-endpoint="{{ .Endpoint }}" data-ref="/ui/refdata/lookup" data-country="{{ .Country }}"{{ if .CountrySel }} data-country-sel="{{ .CountrySel }}"{{ end }}>
-  <span class="addr-refdata muted" hx-get="/ui/refdata-chip" hx-trigger="load, every 60s"></span>
   {{ if not .NoSearch }}
   <div class="sd-field sd-wide">
     <input type="search" id="{{ $ID }}search" data-addr-search autocomplete="off" spellcheck="false" dir="auto" enterkeyhint="search" placeholder="{{ T "address.search_placeholder" }}" aria-label="{{ T "address.search_placeholder" }}" data-testid="{{ .TID }}-search">
