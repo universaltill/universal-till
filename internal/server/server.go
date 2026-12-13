@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/universaltill/universal-till/internal/listenport"
 	"log"
 	"math"
 	"net"
@@ -325,6 +326,7 @@ func Start(ctx context.Context, cfg *config.Config, handler http.Handler, catalo
 	// A fallback bind may have moved the port; plugin egress must refuse
 	// the one really serving (ut-docs#2891).
 	plugins.SetTillListenAddr(actualAddr)
+	listenport.SetServing(actualAddr) // the mDNS record and the pairing code advertise this port
 	// ut-docs#6955: the desktop shell binds every interface so other tills can
 	// pair with a Mac/Windows main till, but lets only this machine in unless
 	// the shop allows other tills (internal/lanaccess). Gate first, so a

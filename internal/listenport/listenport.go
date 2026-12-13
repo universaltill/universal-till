@@ -24,6 +24,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 )
 
 // DefaultPort is the till's usual port — config.Init's own UT_LISTEN_ADDR
@@ -108,3 +109,22 @@ func Bindable(port int) bool {
 // valid excludes 0 ("OS picks") and privileged ports an app can't bind on
 // Android anyway.
 func valid(p int) bool { return p >= 1024 && p <= 65535 }
+
+var serving atomic.Int32
+
+// SetServing records the port the till is really listening on (after any
+// fallback bind). Anything that tells another device where to find this till
+// (the mDNS record, the pairing code) reads Serving instead of the configured
+// address, which is wrong whenever the configured port was busy.
+func SetServing(addr string) {
+	_, ps, err := net.SplitHostPort(addr)
+	if err != nil {
+		return
+	}
+	if p, err := strconv.Atoi(ps); err == nil && valid(p) {
+		serving.Store(int32(p))
+	}
+}
+
+// Serving is the port set by SetServing, or 0 before the listener is bound.
+func Serving() int { return int(serving.Load()) }

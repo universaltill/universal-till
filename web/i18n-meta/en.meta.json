@@ -3019,6 +3019,7 @@
   "address.add_line": {"description": "Link that reveals the optional third and fourth address lines.", "review": "standard"},
   "address.country": {"description": "Label of an address's country field (two-letter code such as GB).", "review": "standard"},
   "address.country_code_placeholder": {"description": "Placeholder of the plain country box shown until the address data has been downloaded: a two-letter country code. Very short.", "review": "standard", "max_length": 20},
+  "tills.pair_other_address": {"description": "Hint above buttons that each show another network address of the main till (for example Wi-Fi or Ethernet). Pressing one makes a new pairing code for that address. One short sentence.", "review": "standard"},
   "settings.group.scanning": {"description": "Group title in the admin's shop type defaults: barcode types the shop scans. One word.", "review": "standard"},
   "settings.group.printing": {"description": "Group title in the admin's shop type defaults: when receipts and slips print. One word.", "review": "standard"},
   "settings.group.tills": {"description": "Group title in the admin's shop type defaults: settings about the shop's tills. One word.", "review": "standard"},

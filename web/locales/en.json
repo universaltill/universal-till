@@ -4453,6 +4453,7 @@
   "tills.qr_hint": "Or scan this QR code with the new till",
   "tills.pair_short_code_label": "On the new till, type this code",
   "tills.pair_address_label": "and this address of the main till",
+  "tills.pair_other_address": "Not the right network? Use another address of this till:",
   "tills.pair_qr_alt": "Pairing QR code",
   "tills.pair_full_code": "Full code for copy & paste",
   "tills.restart_to_finish": "restart this till to finish",

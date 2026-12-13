@@ -94,8 +94,12 @@ func TestIPv4s_PrefersEnumerationAndSkipsTheProbe(t *testing.T) {
 	}
 	stubEnumeration(t, realIfaces, nil)
 	stubProbe(t, func(network, addr string) (net.Conn, error) {
-		t.Fatalf("probe dialled %s %s even though enumeration succeeded", network, addr)
-		return nil, nil
+		// Only the default-route lookup that ranks the addresses may run;
+		// the fallback probe (mDNS group) must not.
+		if addr != "8.8.8.8:80" {
+			t.Fatalf("probe dialled %s %s even though enumeration succeeded", network, addr)
+		}
+		return nil, errors.New("no default route")
 	})
 
 	if got := IPv4s(); len(got) == 0 {
@@ -137,4 +141,101 @@ func (c *closeRecordingConn) Close() error {
 	default:
 	}
 	return nil
+}
+
+func stubIfaces(t *testing.T, byName map[string][]string, order []string, defaultRoute string) {
+	t.Helper()
+	var ifaces []net.Interface
+	for _, n := range order {
+		ifaces = append(ifaces, net.Interface{Name: n, Flags: net.FlagUp})
+	}
+	stubEnumeration(t, ifaces, nil)
+	prev := ifaceAddrs
+	ifaceAddrs = func(i net.Interface) ([]net.Addr, error) {
+		var out []net.Addr
+		for _, c := range byName[i.Name] {
+			ip, n, _ := net.ParseCIDR(c)
+			n.IP = ip
+			out = append(out, n)
+		}
+		return out, nil
+	}
+	t.Cleanup(func() { ifaceAddrs = prev })
+	stubProbe(t, func(network, addr string) (net.Conn, error) {
+		if addr == "8.8.8.8:80" && defaultRoute != "" {
+			return &fakeConn{local: &net.UDPAddr{IP: net.ParseIP(defaultRoute)}}, nil
+		}
+		return nil, errors.New("unreachable")
+	})
+}
+
+// The owner's Mac: two VM bridges enumerate before en0. The LAN address must
+// lead and the bridges must not be offered at all.
+func TestCandidates_BridgesNeverBeatTheRealLAN(t *testing.T) {
+	stubIfaces(t, map[string][]string{
+		"bridge100": {"192.168.252.1/24"}, "bridge101": {"192.168.64.1/24"}, "en0": {"192.168.1.93/24", "fe80::1/64"},
+		"utun3": {"100.64.0.2/32"},
+	}, []string{"bridge100", "bridge101", "en0", "utun3"}, "192.168.1.93")
+	got := Candidates(3)
+	if len(got) != 1 || got[0].String() != "192.168.1.93" {
+		t.Fatalf("Candidates = %v, want only 192.168.1.93", got)
+	}
+	if all := IPv4s(); all[0].String() != "192.168.1.93" {
+		t.Fatalf("IPv4s = %v, the LAN address must come first", all)
+	}
+	if ip, err := IPv4(); err != nil || ip != "192.168.1.93" {
+		t.Fatalf("IPv4 = %q %v", ip, err)
+	}
+	if !IsVirtual(net.ParseIP("192.168.252.1")) || IsVirtual(net.ParseIP("192.168.1.93")) {
+		t.Fatal("IsVirtual wrong")
+	}
+}
+
+// Wi-Fi and Ethernet both up: the default route's interface leads, the other
+// follows, capped at the asked number.
+func TestCandidates_DefaultRouteFirstThenOtherRealNetworks(t *testing.T) {
+	stubIfaces(t, map[string][]string{
+		"en0": {"10.0.0.7/24"}, "en5": {"192.168.1.20/24"}, "docker0": {"172.17.0.1/16"}, "en7": {"203.0.113.9/24"},
+	}, []string{"en0", "en5", "docker0", "en7"}, "192.168.1.20")
+	got := Candidates(3)
+	want := []string{"192.168.1.20", "10.0.0.7", "203.0.113.9"}
+	if len(got) != 3 {
+		t.Fatalf("Candidates = %v", got)
+	}
+	for i := range want {
+		if got[i].String() != want[i] {
+			t.Fatalf("Candidates = %v, want %v", got, want)
+		}
+	}
+	if two := Candidates(2); len(two) != 2 {
+		t.Fatalf("cap ignored: %v", two)
+	}
+}
+
+// With no default route (an isolated shop LAN) private real addresses still win.
+func TestCandidates_NoDefaultRoutePrefersPrivateReal(t *testing.T) {
+	stubIfaces(t, map[string][]string{"eth0": {"172.20.0.5/16"}, "br-1234": {"172.18.0.1/16"}}, []string{"br-1234", "eth0"}, "")
+	got := Candidates(3)
+	if len(got) != 1 || got[0].String() != "172.20.0.5" {
+		t.Fatalf("Candidates = %v", got)
+	}
+}
+
+// A till with only a VM bridge still gets that address (an isolated lab).
+func TestCandidates_OnlyVirtualStillReturnsIt(t *testing.T) {
+	stubIfaces(t, map[string][]string{"bridge100": {"192.168.252.1/24"}}, []string{"bridge100"}, "")
+	if got := Candidates(3); len(got) != 1 || got[0].String() != "192.168.252.1" {
+		t.Fatalf("Candidates = %v", got)
+	}
+}
+
+// IPv6-only (and link-local-only): no IPv4 to advertise, an error rather than a guess.
+func TestCandidates_IPv6OnlyReturnsNothing(t *testing.T) {
+	stubIfaces(t, map[string][]string{"en0": {"2001:db8::5/64", "fe80::1/64", "169.254.3.4/16"}}, []string{"en0"}, "")
+	if got := Candidates(3); got != nil {
+		t.Fatalf("Candidates = %v, want none", got)
+	}
+	if _, err := IPv4(); err == nil {
+		t.Fatal("IPv4 must report no address")
+	}
 }
