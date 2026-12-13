@@ -82,8 +82,34 @@ FROM tills t LEFT JOIN till_capabilities c ON c.till_id = t.id`).Scan(&total, &c
 func locationOfRegister(ctx context.Context, exec dbExecutor, registerID string) string {
 	var loc sql.NullString
 	_ = exec.QueryRowContext(ctx, `SELECT location_id FROM registers WHERE id = ?`, registerID).Scan(&loc)
-	return loc.String
+	if loc.String != "" {
+		return loc.String
+	}
+	// No register on the sale, a register this till does not know, or one
+	// with no location: a shop whose registers name exactly one location has
+	// one sequence, so such a sale joins it instead of starting a second
+	// sequence at 1.
+	rows, err := exec.QueryContext(ctx, `SELECT DISTINCT location_id FROM registers WHERE COALESCE(location_id, '') <> '' LIMIT 2`)
+	if err != nil {
+		return ""
+	}
+	defer rows.Close()
+	var only []string
+	for rows.Next() {
+		var l string
+		if rows.Scan(&l) == nil {
+			only = append(only, l)
+		}
+	}
+	if len(only) == 1 {
+		return only[0]
+	}
+	return ""
 }
+
+// orderNoIssuedKeep bounds order_no_issued: the idempotency token of a sale
+// matters for its retries only, never a week later.
+const orderNoIssuedKeep = 7 * 24 * time.Hour
 
 // IssueLocationDisplayNo is the main till's issuer: the next order number of
 // the register's location, 1 to LocationOrderNoMax, round again, skipping a
@@ -94,6 +120,25 @@ func locationOfRegister(ctx context.Context, exec dbExecutor, registerID string)
 // be nil in a test). If every number is held the oldest-given is reused: a
 // sale is never refused over an order number.
 func (r *POSRepo) IssueLocationDisplayNo(ctx context.Context, tx *sql.Tx, saleID, registerID string) (string, error) {
+	if tx == nil {
+		// The LAN route has no transaction of its own. The read of the counter,
+		// the pick and the write must be one write transaction (BEGIN
+		// IMMEDIATE, db.Open's _txlock), or two tills asking at once, or a till
+		// asking while the main till sells, are given the same number.
+		own, err := r.db.BeginTx(ctx, nil)
+		if err != nil {
+			return "", fmt.Errorf("issue order number: %w", err)
+		}
+		no, err := r.IssueLocationDisplayNo(ctx, own, saleID, registerID)
+		if err != nil {
+			_ = own.Rollback()
+			return "", err
+		}
+		if err := own.Commit(); err != nil {
+			return "", fmt.Errorf("issue order number: %w", err)
+		}
+		return no, nil
+	}
 	exec := r.exec(tx)
 	if saleID != "" {
 		var no string
@@ -114,6 +159,9 @@ func (r *POSRepo) IssueLocationDisplayNo(ctx context.Context, tx *sql.Tx, saleID
 			saleID, loc, no, time.Now().UTC().Format(time.RFC3339)); err != nil {
 			return "", fmt.Errorf("issue order number: %w", err)
 		}
+		// Bounded: a failed prune never fails the sale.
+		_, _ = exec.ExecContext(ctx, `DELETE FROM order_no_issued WHERE issued_at < ?`,
+			time.Now().UTC().Add(-orderNoIssuedKeep).Format(time.RFC3339))
 	}
 	return no, nil
 }
