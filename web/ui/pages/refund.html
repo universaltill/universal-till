@@ -22,10 +22,21 @@
 </div>
 {{ end }}
 
+{{/* ut-docs#7692: an earlier refund of this sale is still unconfirmed. Static status notice (no modal, no auto-dismiss); the form below is filled in with it when the till kept its choices. */}}
+{{ if eq .OpenNotice "prefilled" }}
+<div class="pos-notice info" role="status" data-reusable data-testid="refund-open-prefilled">
+  <span class="notice-text"><span aria-hidden="true">ⓘ</span> {{ T "refund.notice.open_refund_prefilled" }}</span>
+</div>
+{{ else if eq .OpenNotice "unmatched" }}
+<div class="pos-notice info" role="status" data-reusable data-testid="refund-open-unmatched">
+  <span class="notice-text"><span aria-hidden="true">ⓘ</span> {{ .OpenText }}</span>
+</div>
+{{ end }}
+
 <div class="card" style="max-width:46rem">
   <p class="muted">{{ T "refund.help" }}</p>
   {{/* ut-docs#7045: Refund is disabled while its POST runs (double tap); hx-disinherit keeps the qty/total preview requests inside the form from inheriting it. */}}
-  <form id="refund-form" data-own-error hx-post="/api/refund" hx-swap="none" hx-disabled-elt="#refund-submit" hx-indicator="#refund-sending" hx-disinherit="hx-disabled-elt hx-indicator">
+  <form id="refund-form" autocomplete="off" data-own-error hx-post="/api/refund" hx-swap="none" hx-disabled-elt="#refund-submit" hx-indicator="#refund-sending" hx-disinherit="hx-disabled-elt hx-indicator">
     <input type="hidden" name="receipt" value="{{ .Sale.ReceiptNo }}">
     <!-- ut-docs#2415: a fresh id per page render, folded by POST /api/refund
          into its payment.<key>.refund idempotency key so a re-tap of Refund
@@ -70,7 +81,7 @@
     <div class="field-pair" style="margin-top:.6rem">
       <label>{{ T "refund.method" }}
         <select name="method">
-          {{ range .Methods }}<option value="{{ . }}">{{ . }}</option>{{ end }}
+          {{ range .Methods }}<option value="{{ . }}"{{ if eq . $.PrefillMethod }} selected{{ end }}>{{ . }}</option>{{ end }}
         </select>
       </label>
     </div>
@@ -80,13 +91,13 @@
       <legend>{{ T "refund.leg.legend" }}</legend>
       {{ range .Legs }}
       <label class="refund-leg" data-testid="refund-leg-option" data-remaining="{{ .Remaining.Minor }}">
-        <input type="radio" name="refund_leg" value="{{ .ID }}" required {{ if le .Remaining.Minor 0 }}disabled{{ end }}>
+        <input type="radio" name="refund_leg" value="{{ .ID }}" required {{ if le .Remaining.Minor 0 }}disabled{{ end }}{{ if eq .ID $.PrefillLeg }} checked{{ end }}>
         <span><bdi>{{ money .Amount }}</bdi>{{ if .Time }} · <bdi>{{ .Time }}</bdi>{{ end }}{{ if .Card }} · <bdi>{{ .Card }}</bdi>{{ end }}</span>
         <span class="muted">{{ if gt .Remaining.Minor 0 }}{{ printfBDI (T "refund.leg.left") (money .Remaining) }}{{ else }}{{ T "refund.fully_refunded" }}{{ end }}</span>
       </label>
       {{ end }}
       <label class="refund-leg" data-testid="refund-leg-all">
-        <input type="radio" name="refund_leg" value="all" required>
+        <input type="radio" name="refund_leg" value="all" required{{ if and (eq .Method $.PrefillMethod) (eq $.PrefillLeg "all") }} checked{{ end }}>
         <span>{{ T "refund.leg.all" }}</span>
       </label>
     </fieldset>

@@ -361,12 +361,16 @@ and tap **Save**. Untick it and save to turn it off again.
 The Shifts page's "Cash adjustment / payout" form records anything that
 changes the till's expected cash outside of a sale — a float top-up, a
 till-count correction, or cash paid out of the drawer. Any adjustment that **removes** cash, whichever type is selected, needs
-the **Cash adjustments** permission (Users → Permissions) — a role without it is
-asked for a manager PIN in the form instead, since it's the same risk as an
-unapproved refund (cash leaving the drawer). The same goes for a skim to the
+the **Cash adjustments** permission (Users → Permissions) — a role without it
+sees a manager-PIN prompt after pressing **Record**, since it's the same risk
+as an unapproved refund (cash leaving the drawer). The prompt names the amount
+and the reason; a manager types their PIN there, and that approval counts only
+for exactly what the prompt shows. If you change the amount, the reason or the
+shift before approving, the till asks again. The same goes for a skim to the
 safe when closing a shift. Adding cash (a positive amount, e.g. a float
-top-up) never needs either. A bottle-deposit (Pfandrückgabe) payout always
-asks for a manager PIN.
+top-up) never needs either. A bottle-deposit (Pfandrückgabe) payout follows the
+same permission: a role with **Cash adjustments** (a manager by default)
+records it with no PIN, and any other role sees the same prompt.
 Enter the amount removed as a negative number (e.g. "-50" for a 50-unit
 payout) — on a touch till with no physical keyboard, tap the on-screen
 keyboard's "-" key first. The shift amounts (opening and closing cash, skim, adjustment) can be typed with a dot or a comma before the decimals ("-3.50" or "-3,50").
@@ -451,7 +455,11 @@ before. Two optional extras join it:
   A skim can't exceed the counted cash, and it never changes the expected
   figure — the variance always compares your count against takings
   *before* the skim, so moving money to the safe can't hide a shortage.
-  An optional reason can be recorded with it.
+  An optional reason can be recorded with it. A role without the **Cash
+  adjustments** permission sees a manager-PIN prompt after pressing **Close
+  shift** when a skim is entered; it names the counted cash and the skim, and
+  the shift closes only once a manager approves exactly those figures. A close
+  with no skim never asks.
 - **Denomination count** — an optional per-denomination count (how many
   of each coin and note) stored with the close as a count protocol, for
   shops that want the till count documented piece by piece. Leave it
@@ -648,7 +656,8 @@ its own.
   shows active till users and payout-only workers; the till's built-in
   system and kiosk logins and deactivated users are not offered, and a
   payout naming one is refused. Their past payouts stay in the records and
-  in the Worker filter.
+  in the Worker filter. The Worker filter lists a payout-only worker only after
+  a payout on this till names them.
 - **Suggest from staff logbook** — the button above the record form asks
   an installed plugin for per-worker tip amounts for the selected dates
   (for example from its own staff logbook) and lists them. It needs a
@@ -678,18 +687,24 @@ its own.
   the works council, where there is one, before recording tips per person.
   The Create payee dialog says that a payee with the same name is reused.
   **Payout-only workers** (a card on this tab, for people with the User
-  management permission) lists them. On the main till (or a single till),
+  management permission) lists them.
+
+  ![The Payout-only workers card on the Tips tab, with Correct name and Remove payee for each worker](img/reports-payees.png)
+
+  On the main till (or a single till),
   **Correct name** fixes a misspelling (every past payout stays with the same
   worker; a name another payout-only worker or a till user already has is
-  refused) and **Remove payee** deletes a worker that no payout on this till
-  names. If payouts on this till name the worker, the payouts stay and the name
+  refused; the field starts with the current name, so change it and press
+  **Correct name**) and **Remove payee** deletes a worker that no payout on
+  this till names. If payouts on this till name the worker, the payouts stay and the name
   becomes "Former worker" plus a short code. Payouts are recorded per till, so
   the main till only knows its own: a till that has paid the worker keeps its
   own payout record. After the main till removes the worker, that till shows it
   in this card as a row it keeps, not offered for new payouts, with only
   **Remove payee**; press it there to replace the name on that till too. A till
   that follows a main till never corrects a name and removes only such a kept
-  row. A removed worker is not offered in the payout form, and a payout that
+  row. On another till, a worker you removed on the main till shows here only if
+  that till's own payouts name them. A removed worker is not offered in the payout form, and a payout that
   names one (for example from a page opened before the removal) is refused:
   reload and pick the worker again. Neither action records a name in the audit
   log. After a till joins a main till, a payout-only worker it already had also

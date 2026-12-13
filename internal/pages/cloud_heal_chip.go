@@ -31,6 +31,10 @@ const (
 	healHrefData     = "/settings#settings-backup-region" // Settings > Data & backup: the backup download
 )
 
+// isolate wraps a substituted value in FSI/PDI so an RTL sentence cannot
+// reorder its punctuation or digits (ut-docs#7993 F4).
+func isolate(v string) string { return "\u2068" + v + "\u2069" }
+
 // healView is what the partials render.
 type healView struct {
 	Reason   string // the credheal reason (or "reconnecting"), for tests and styling
@@ -61,8 +65,16 @@ func healChip(locale string, st credheal.Status, hasOwner bool) (healView, bool)
 		if st.Until.IsZero() {
 			return reconnecting, true
 		}
-		date := httpx.FormatShortDateTime(st.Until.Local(), healChipClock().Local(), locale)
-		return healView{Reason: st.Reason, Waiting: true, Short: fmt.Sprintf(t("waiting_short"), date), Sentence: fmt.Sprintf(t("waiting"), date), Href: healHrefThis}, true
+		until, now := st.Until.Local(), healChipClock().Local()
+		date := isolate(httpx.FormatShortDateTime(until, now, locale))
+		// ut-docs#7993 F5: a time today reads "at 14:30", another day "on <date>".
+		// Same "today" test as httpx.FormatShortDateTime (bare clock time only
+		// today); keep the two in step or the chip could say "at <full date>".
+		shortKey, fullKey := "waiting_short", "waiting"
+		if until.Year() == now.Year() && until.YearDay() == now.YearDay() {
+			shortKey, fullKey = "waiting_short_at", "waiting_at"
+		}
+		return healView{Reason: st.Reason, Waiting: true, Short: fmt.Sprintf(t(shortKey), date), Sentence: fmt.Sprintf(t(fullKey), date), Href: healHrefThis}, true
 	}
 	switch st.Reason {
 	case credheal.ReasonRemoved:
@@ -70,12 +82,13 @@ func healChip(locale string, st credheal.Status, hasOwner bool) (healView, bool)
 	case credheal.ReasonReplaced:
 		v := healView{Reason: st.Reason, Short: t("replaced_unnamed_short"), Sentence: t("replaced_unnamed"), Button: t("btn_join"), Href: healHrefJoin}
 		if st.Detail != "" {
-			v.Short, v.Sentence = fmt.Sprintf(t("replaced_short"), st.Detail), fmt.Sprintf(t("replaced_full"), st.Detail)
+			v.Short, v.Sentence = fmt.Sprintf(t("replaced_short"), isolate(st.Detail)), fmt.Sprintf(t("replaced_full"), isolate(st.Detail))
 		}
 		return v, true
 	case credheal.ReasonMoved:
 		// The cloud names the target by its store id, never a display name:
 		// never rendered, the till says "another shop" (review 2026-11-27).
+		// Our own words in the sentence's language: no bidi isolation needed.
 		name := t("unnamed_shop")
 		return healView{Reason: st.Reason, Short: fmt.Sprintf(t("moved_short"), name), Sentence: fmt.Sprintf(t("moved_full"), name), Button: t("btn_open"), Href: healHrefRegister}, true
 	case credheal.ReasonStoreDeleted:

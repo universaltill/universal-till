@@ -213,6 +213,13 @@ func registerLineStaff(mux *http.ServeMux, d *common.Deps) {
 			render(&b)
 			return
 		}
+		if tillRestartRefusesEdit(d) { // ut-docs#8118: same refusal as basketEdit
+			b := d.Engine.Basket()
+			b.ToastMessage = httpx.T(locale, "pos.basket.till_restarting")
+			b.ToastLevel = "error"
+			render(&b)
+			return
+		}
 		defer d.Engine.EndBasketEdit()
 		var st pos.LineStaff
 		if id := strings.TrimSpace(r.Form.Get("staff_id")); id != "" {

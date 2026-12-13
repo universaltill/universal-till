@@ -239,6 +239,7 @@ func registerSyncAdmin(mux *http.ServeMux, d *common.Deps) *data.SyncAdminRepo {
 	// `?have=` poll as /api/sync/plugins; served to every joined till (any
 	// of them may be promoted). 409 from a till that is itself a replica.
 	linksRepo := data.NewSyncCloudLinksRepo(d.Db)
+	linksWire := &cloudLinksWire{} // ut-docs#8088: encode once per fingerprint
 	mux.HandleFunc("GET /api/sync/cloud-links", func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := syncTill(w, r, tills); !ok {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -255,14 +256,17 @@ func registerSyncAdmin(mux *http.ServeMux, d *common.Deps) *data.SyncAdminRepo {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "sync.error.server", "sync_admin", err)
 			return
 		}
-		resp := cloudLinksBundleResponse{Version: fp}
 		if r.URL.Query().Get("have") == fp {
-			resp.Unchanged = true
-		} else {
-			resp.Bundle = bundle
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": cloudLinksBundleResponse{Version: fp, Unchanged: true}, "error": nil})
+			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": resp, "error": nil})
+		raw, gz, err := linksWire.body(bundle, fp)
+		if err != nil {
+			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "sync.error.server", "sync_admin", err)
+			return
+		}
+		writeCloudLinks(w, r, raw, gz)
 	})
 
 	// Primary side: the cloud notice rows a satellite shows (ut-docs#7579,
@@ -583,7 +587,15 @@ func syncPullTick(ctx context.Context, d *common.Deps, client *http.Client, refr
 	// but never lead them (ADR-0162 §4 amendment 2026-12-10, item 3). A base
 	// that led the rows would upload a stale value as a clean update. Do not
 	// reorder. On every early return the fetched links are dropped.
-	links := fetchCloudLinks(ctx, d, client, primary, bearer)
+	links, linksErr := fetchCloudLinks(ctx, d, client, primary, bearer)
+	if linksErr != nil {
+		// ut-docs#8088: the main did not answer at all (transport error), so
+		// the admin GET would only wait out a second client timeout against
+		// the same address. Report it exactly as the admin GET would and end
+		// the tick; the next tick (or a link nudge) tries again.
+		primaryContactFailed(ctx, d, linksErr.Error())
+		return
+	}
 	url := strings.TrimSuffix(primary, "/") + "/api/sync/admin?have=" + get("sync.pull_version")
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -930,26 +942,29 @@ func syncPullPlugins(ctx context.Context, d *common.Deps, client *http.Client, p
 }
 
 // fetchCloudLinks polls the main till's cloud-links bundle (ut-docs#7183).
-// nil on every non-answer: transport error, an older main's 401/404 (quiet, the
-// replica keeps the links it got from the join), any other status (ERROR),
-// a bad body, or `unchanged`. Best-effort: never fails the tick.
-func fetchCloudLinks(ctx context.Context, d *common.Deps, client *http.Client, primary, bearer string) (out *cloudLinksBundleResponse) {
+// The bundle is nil on every non-answer: transport error, an older main's
+// 401/404 (quiet, the replica keeps the links it got from the join), any other
+// status (ERROR), a bad body, or `unchanged`. Best-effort for the links
+// themselves; transportErr is set only when the main did not answer at all,
+// so the tick can skip its admin GET instead of waiting out a second timeout
+// (ut-docs#8088).
+func fetchCloudLinks(ctx context.Context, d *common.Deps, client *http.Client, primary, bearer string) (out *cloudLinksBundleResponse, transportErr error) {
 	defer func() {
 		if r := recover(); r != nil {
 			logging.L().Errorf("cloud links sync: recovered from panic (will retry next tick): %v", r)
-			out = nil
+			out, transportErr = nil, nil
 		}
 	}()
 	have, _, _ := d.Settings.Get(ctx, data.SyncCloudLinksVersionKey)
 	url := strings.TrimSuffix(primary, "/") + "/api/sync/cloud-links?have=" + strings.TrimSpace(have)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	req.Header.Set("Authorization", "Bearer "+bearer)
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil // the admin poll that follows reports an unreachable main
+		return nil, err // the tick reports an unreachable main and ends
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -960,19 +975,19 @@ func fetchCloudLinks(ctx context.Context, d *common.Deps, client *http.Client, p
 		if resp.StatusCode != http.StatusNotFound && resp.StatusCode != http.StatusUnauthorized {
 			logging.L().Errorf("cloud links sync pull rejected: %s", resp.Status)
 		}
-		return nil
+		return nil, nil
 	}
 	var body struct {
 		Data cloudLinksBundleResponse `json:"data"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		logging.L().Errorf("cloud links sync pull: bad response: %v", err)
-		return nil
+		return nil, nil
 	}
 	if body.Data.Unchanged {
-		return nil
+		return nil, nil
 	}
-	return &body.Data
+	return &body.Data, nil
 }
 
 // applyCloudLinks mirrors a fetched bundle onto this replica. It returns

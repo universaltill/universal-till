@@ -170,7 +170,7 @@
        quiet "new shop" last. Nothing here types text. */}}
   {{ with .healNotice }}
   <div class="set-gap-s register-blocked" data-testid="heal-notice" data-heal-reason="{{ .reason }}" role="status">
-    <p>⏸ {{ .sentence }}</p>
+    <p dir="auto">⏸ {{ .sentence }}</p>
     {{ if .button }}<a class="btn btn-touch" href="{{ .href }}" data-testid="heal-notice-action">{{ .button }}</a>{{ end }}
   </div>
   {{ end }}
@@ -953,6 +953,22 @@
         <div id="exit-to-os-msg" aria-live="polite" class="muted" style="min-height:1.2rem"></div>
       </form>
     </div>
+
+    <div class="set-gap" id="till-restart-block">
+      <h3 style="margin:0 0 .3rem">{{ T "settings.display.till_restart_title" }}</h3>
+      {{ if .tillRestartSupported }}
+      <p class="muted">{{ T "settings.display.till_restart_help" }}</p>
+      <form id="till-restart-form" class="set-row">
+        <label>{{ T "settings.display.till_restart_pin_label" }}
+          <input type="password" name="manager_pin" id="till-restart-pin" inputmode="numeric" autocomplete="off">
+        </label>
+        <button class="btn secondary" type="submit" id="till-restart-btn">{{ T "settings.display.till_restart_btn" }}</button>
+        <div id="till-restart-msg" aria-live="polite" class="muted" tabindex="-1" style="min-height:1.2rem"></div>
+      </form>
+      {{ else }}
+      <p class="muted">{{ T "settings.display.till_restart_unsupported" }}</p>
+      {{ end }}
+    </div>
     {{ end }}
   </div>
 </div>
@@ -1050,6 +1066,84 @@
         renderNotice(msg, 'error', T.error);
       }
     }).catch(function () { btn.disabled = false; renderNotice(msg, 'error', T.error); });
+  });
+})();
+</script>
+<script>
+(function () {
+  // ut-docs#8118: restart the till. Refusals stay inline (never a dialog);
+  // after an accepted restart the page polls the status route and reloads.
+  var form = document.getElementById('till-restart-form');
+  if (!form) return;
+  var msg = document.getElementById('till-restart-msg');
+  var btn = document.getElementById('till-restart-btn');
+  var pinEl = document.getElementById('till-restart-pin');
+  var T = {
+    confirm: "{{ T "settings.display.till_restart_confirm" }}",
+    confirmOk: "{{ T "settings.display.till_restart_confirm_ok" }}",
+    restarting: "{{ T "settings.display.till_restart_restarting" }}",
+    slow: "{{ T "settings.display.till_restart_slow" }}",
+    error: "{{ T "settings.display.till_restart_error" }}",
+    pinRequired: "{{ T "settings.display.till_restart_pin_required" }}"
+  };
+  var busy = false;
+  function fail(text, focusPin) {
+    renderNotice(msg, 'error', text);
+    pinEl.value = ''; // never leave a manager PIN in the field
+    if (focusPin) pinEl.focus();
+  }
+  function waitForTill() {
+    var tries = 0;
+    function poll() {
+      tries++;
+      if (tries === 57) msg.textContent = T.slow; // plain status: no dismiss, no auto-hide
+      fetch('/api/settings/till-restart/status', { cache: 'no-store', credentials: 'same-origin' })
+        .then(function (r) {
+          if (!r.ok) { location.href = '/'; return null; }
+          return r.json();
+        })
+        .then(function (j) {
+          if (j === null) return;
+          if (j && j.data && j.data.restarting === false) { if (window.UT && UT.reload) UT.reload('till-restart'); else location.href = '/settings'; return; }
+          setTimeout(poll, 500);
+        })
+        .catch(function () { setTimeout(poll, 500); }); // till is down: keep waiting
+    }
+    setTimeout(poll, 2500);
+  }
+  form.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    if (busy) return;
+    var pin = pinEl.value;
+    if (pin.trim() === '') { fail(T.pinRequired, true); return; }
+    msg.textContent = ''; // drop a previous attempt's error before the confirm
+    var ask = (window.UT && typeof window.UT.confirm === 'function')
+      ? window.UT.confirm(T.confirm, { opener: btn, ok: T.confirmOk })
+      : Promise.resolve(window.confirm(T.confirm)); // native-confirm:allow till-confirm.js not loaded: still ask, never restart silently
+    ask.then(function (ok) {
+      if (ok !== true) return;
+      busy = true; btn.disabled = true; msg.textContent = '';
+      fetch('/api/settings/till-restart', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ manager_pin: pin }).toString()
+      }).then(function (r) {
+        return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, j: j }; });
+      }).then(function (res) {
+        if (res.ok && res.j && res.j.data && res.j.data.restarting === true) {
+          pinEl.value = ''; pinEl.blur(); pinEl.disabled = true;
+          form.setAttribute('aria-busy', 'true');
+          msg.textContent = T.restarting; // plain status: a dismissed or auto-hidden notice would leave a disabled form unexplained
+          msg.focus();
+          waitForTill();
+          return;
+        }
+        busy = false; btn.disabled = false;
+        var e = res.j && res.j.error;
+        var code = e && e.code;
+        fail((e && e.message) || T.error, code === 'pin_required' || code === 'pin_invalid');
+      }).catch(function () { busy = false; btn.disabled = false; fail(T.error, false); });
+    });
   });
 })();
 </script>

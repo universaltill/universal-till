@@ -88,6 +88,16 @@ test.describe('OSK-padded dialogs: fields clear of the sticky action row (ut-doc
         const a = m ? (m[1].split(',').length > 3 ? parseFloat(m[1].split(',')[3]) : 1) : 0;
         return s === 'none' || a === 0 ? 'none' : s;
       });
+      // Since ut-docs#7141 removed the inline manager-PIN row, the Pfand dialog's
+      // own fields fit above the OSK; the cue is the CSS under test, not the
+      // field count, so emulate longer content (e.g. a long translation) with a
+      // spacer before the sticky row to put content under it.
+      await dlg.evaluate((el) => {
+        const row = el.querySelector('.modifier-actions')!;
+        const spacer = document.createElement('div');
+        spacer.style.blockSize = `${el.clientHeight}px`;
+        row.parentElement!.insertBefore(spacer, row);
+      });
       await dlg.evaluate((el) => { el.scrollTop = 0; });
       expect(await dlg.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
       await expect.poll(shadow).not.toBe('none');

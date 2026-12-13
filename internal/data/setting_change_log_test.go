@@ -27,7 +27,7 @@ func historyRepo(t *testing.T) (*SettingsRepo, *sql.DB) {
 		t.Fatal(err)
 	}
 	_, thisFile, _, _ := runtime.Caller(0) // other tests change the working directory
-	for _, name := range []string{"149_setting_change_log.sql", "155_shop_type_default_and_history_origin.sql"} {
+	for _, name := range []string{"151_setting_change_log.sql", "157_shop_type_default_and_history_origin.sql"} {
 		sqlText, err := os.ReadFile(filepath.Join(filepath.Dir(thisFile), "..", "db", "migrations", name))
 		if err != nil {
 			t.Fatal(err)

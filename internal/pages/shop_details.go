@@ -346,7 +346,7 @@ func registerShopDetails(mux *http.ServeMux, d *common.Deps) {
 				return
 			}
 		}
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			hidden := []elevationHiddenField{{Name: "city", Value: city}, {Name: "share_details_shown", Value: "1"}, {Name: "strict", Value: r.Form.Get("strict")}, {Name: "country", Value: pickedCountry}}
 			for _, f := range shopdetails.Fields {
@@ -448,7 +448,7 @@ func registerShopDetails(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		// Shop-wide, so a joined till's dismissal reaches the main till too.
-		elev := checkOrElevate(d, r, "settings", "")
+		elev := settingsChangeCheck(d, r, "settings", "")
 		if err := saveShopSettings(r.Context(), d, elev, map[string]string{shopdetails.KeyReminderDismissedAt: time.Now().UTC().Format(time.RFC3339)}); err != nil {
 			logging.L().Warnf("shop-details reminder: dismissal not stored: %v", err)
 		}

@@ -307,7 +307,39 @@ async function settleAndBlur(page: Page) {
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 }
 
+// ut-docs#7320: the Payout-only workers card needs one payee to show.
+let docsPayeeId = '';
+const DOCS_PAYEE_NAME = 'Sample Worker';
+
 const extraShots: Record<string, ExtraShot> = {
+  // ut-docs#7320: the Payout-only workers card on the Tips tab (one unpaid
+  // sample payee, deleted again in teardown; the manager-gated card needs the
+  // default auth-off till, where every request is the owner).
+  'reports-payees': {
+    route: '/reports',
+    setup: async (page) => {
+      const res = await page.request.post('/api/reports/tips-payees', { form: { label: DOCS_PAYEE_NAME } });
+      expect(res.status(), 'creating the sample payee').toBe(200);
+      docsPayeeId = String((await res.json())?.data?.id ?? '');
+      expect(docsPayeeId, 'sample payee id').not.toBe('');
+    },
+    interact: async (page) => {
+      await page.locator('#report-tab-tips').click();
+      const card = page.locator('#tips-payee-manage');
+      await expect(card).toBeVisible();
+      await card.evaluate((el) => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    },
+    teardown: async (page) => {
+      if (!docsPayeeId) return;
+      const res = await page.request.post(`/api/reports/tips-payees/${docsPayeeId}/remove`, { form: {} });
+      docsPayeeId = '';
+      expect(res.status(), 'removing the sample payee').toBe(200);
+    },
+    ready: async (page) => {
+      expect(await page.locator('#tips-payee-manage [data-payee-row]').count()).toBe(1);
+    },
+  },
   // Settings cards (ut-docs#337). The topics (backups, updates, data-management,
   // telemetry) are route-less: the card lives on /settings, which display owns.
   // Read-only, so no setup/teardown. The fragment is set in `interact` because

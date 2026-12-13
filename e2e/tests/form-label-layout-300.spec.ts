@@ -37,13 +37,13 @@ async function openPfand(page: Page, url = '/menu') {
 }
 
 test.describe('wrapped-control labels stack above their inputs (ut-docs#300)', () => {
-  test('deposit-refund dialog: both fields stack, at 1280x800', async ({ page }) => {
+  test('deposit-refund dialog: the amount field is laid out cleanly, at 1280x800', async ({ page }) => {
     const assertClean = watchConsole(page);
     await page.setViewportSize({ width: 1280, height: 800 });
     await openPfand(page);
 
     const fields = await fieldGeometry(page, '#pfand-modal');
-    expect(fields.map((f) => f.name)).toEqual(['pfand-amount', 'manager_pin']);
+    expect(fields.map((f) => f.name)).toEqual(['pfand-amount']);
     expectStacked(fields, 'pfand @1280x800');
     assertClean();
   });
@@ -78,7 +78,6 @@ test.describe('wrapped-control labels stack above their inputs (ut-docs#300)', (
       const de: Record<string, string> = {
         'pfand-modal-title': 'Pfandrückgabe',
         'pfand-amount': 'Betrag (£) ',
-        manager_pin: 'Manager-PIN ',
       };
       document.getElementById('pfand-modal-title')!.textContent = de['pfand-modal-title'];
       const out: string[] = [];
@@ -97,7 +96,7 @@ test.describe('wrapped-control labels stack above their inputs (ut-docs#300)', (
     });
     // Guard the substitution itself, so this can never quietly become a
     // second English run again.
-    expect(applied).toEqual(['Betrag (£)', 'Manager-PIN']);
+    expect(applied).toEqual(['Betrag (£)']);
     await expect(page.locator('#pfand-modal')).toContainText('Pfandrückgabe');
 
     const fields = await fieldGeometry(page, '#pfand-modal');

@@ -184,6 +184,18 @@ signer, and refuses a hit with 409 `refund.error.already_refunded` (plus
 `?notice=already_refunded` and show what is left). A lookup error answers 500
 and moves nothing. Till-local like `refund_leg_refunds`: never synced.
 
+**`refund_leg_choices`** (migration 150; ut-docs#7692) keeps what the refund form
+asked for beside the journal leg it opened: the quantity per original
+`sale_lines.id` (lines with qty > 0, JSON), the method and the posted
+`refund_leg` (`''`, `all` or an original payment id), keyed by the leg's journal
+`request_id`; first ask wins (`INSERT OR IGNORE`). `POST /api/refund` writes it
+best effort right after the leg's asked row, in its own statement, so a failure
+never fails a refund. `GET /refund/{receipt}` reads it only for the sale's oldest
+open refund leg to fill the form in; a missing or unusable row shows the notice
+with the journal's method and amount instead. Rows whose journal chain is gone
+are swept after `LegJournalRetention`. Till-local like `refund_leg_refunds`:
+never synced; ids only, no card data (ADR-0127).
+
 *Attention list, Retry and Resolve (ut-docs#6653 slice 3, Decision 9.6; no
 migration, every move is an INSERT in the 9.2 set).* A manager (permission
 `refund`) sees the legs whose newest row is `reverse_failed` or `warned`, oldest
@@ -951,7 +963,7 @@ cloud's catalogue feed (ut-docs `reference/contracts/cloud-catalog-feed.md`,
   generation that last saw the row. The main till serves the mapping as its own bundle, `GET
   /api/sync/cloud-links` (`entity, cloud_id, local_id, version, base`; `gen`
   and `echo_version` stay per till), and a replica mirrors it
-  (`SyncCloudLinksRepo`, ADR-0162 §4 amendment 2026-12-10). `cloud_apply_failures(entity, cloud_id,
+  (`SyncCloudLinksRepo`, ADR-0162 §4 amendment 2026-12-10). The main encodes the answer once per fingerprint and sends it gzip-compressed when asked (Accept-Encoding); a bundle over 20k links or 8 MiB logs a warning at most hourly (ut-docs#8088 F5). Every change still re-sends the full set. `cloud_apply_failures(entity, cloud_id,
   version, reason, at)` keeps the latest refusal per cloud row until a later
   version of it applies. `cloud_retired(entity, local_id, cloud_id,
   retired_at, PK(entity, local_id))` (migration 083, ut-docs#4522) lists
@@ -1219,7 +1231,9 @@ it pulls (`internal/cloudsync` `pullCloudCatalog`).
   `cloud_links` and the `cloudsync.catalog.*` cursor are kept. Since
   ut-docs#7183 a replica mirrors the main's `cloud_links` read-only
   (`GET /api/sync/cloud-links`, fetched before the admin bundle and applied
-  after it), so a promoted till holds the link of every row the main created
+  after it; a main that does not answer that GET at all ends the pull tick
+  there as unreachable, with no second wait on the admin GET, ut-docs#8088),
+  so a promoted till holds the link of every row the main created
   and uploaded after the join. Trade-off: an
   edit the main made offline and never uploaded before it died goes with its
   mark; recovering it is ut-docs#6241.

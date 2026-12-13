@@ -348,3 +348,10 @@ func (f *InFlight) Has(id string) bool {
 	_, ok := f.m[id]
 	return ok
 }
+
+// Len is how many ids are in flight (ut-docs#8118: the till-restart gate).
+func (f *InFlight) Len() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.m)
+}

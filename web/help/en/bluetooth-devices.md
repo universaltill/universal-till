@@ -13,6 +13,22 @@ routes: [/bluetooth-devices]
 
 Pair a Bluetooth barcode scanner or scale with the till from inside the POS — scan, tap Pair, done — without ever opening the operating system's settings.
 
+## Pair a scanner or scale, step by step
+
+Use these steps if you have never paired a Bluetooth device before. You need a manager login (or an admin login), because **Bluetooth devices** only shows in the menu for them. Do these steps on the till itself, with the device next to it. On an iPhone or iPad, follow the iPhone note under **Good to know** instead.
+
+1. Switch the scanner or scale on. Charge it first if its light does not come on.
+2. On the till, open **Bluetooth devices** from the menu.
+3. Tap the **+** button (**Pair a device**) beside the search box. A window opens.
+4. Put the device in pairing mode. Its manual says how: on most scanners you hold the trigger, or scan the "pairing" barcode printed in the manual. Its light usually starts to blink.
+5. Tap **Scan for devices**. Wait about ten seconds while the till looks.
+6. Find your device in the list. A scanner is usually marked **Scanner / keyboard**. If the list is empty, check the device is still in pairing mode and tap **Scan for devices** again.
+7. Tap **Pair** next to it. Keep the device switched on and close to the till.
+8. When the window says **Paired**, tap the **X** (**Close**) button at the top of the window. The device is now in the list on the page.
+9. Test it. For a scanner, open the sale screen and scan the barcode of an item you sell: the item is added to the sale.
+
+You only do this once. From now on the device reconnects by itself whenever it is switched on near the till. If the till shows a message on the page instead of the **+** (for example that Bluetooth is switched off), follow that message first; the notes under **Good to know** explain each one.
+
 ## How to use it
 
 1. Open **Bluetooth devices** from the menu (manager only). The list shows everything already paired with this till, with its address and whether it is connected right now. Use the search box to filter it.

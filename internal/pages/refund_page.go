@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html/template"
 	"log"
 	"math"
 	"net/http"
@@ -23,6 +24,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/fiscal"
 	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/money"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/plugins"
@@ -709,20 +711,42 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// leg refuses. Oldest open leg wins. Fail soft: a read error mints a
 		// fresh id and the POST fails closed.
 		attemptID := uuid.NewString()
+		lines := refundableLines(detail, returned, returnedByLine)
+		var openLeg *data.LegEntry
 		if open, oerr := data.NewPaymentLegJournalRepo(d.Db).OpenRefundLegs(r.Context(), detail.ID); oerr == nil {
-			for _, o := range open {
+			for i, o := range open {
 				if id, ok := data.RefundLegAttemptID(o.RequestID, detail.ID, o.MethodID); ok {
 					attemptID = id
+					openLeg = &open[i]
 					break
 				}
 			}
+		}
+		// ut-docs#7692: fill the form with that open refund so submitting it
+		// unchanged is the same journal key. No usable record -> the normal form
+		// plus a notice naming the open refund. Local reads only.
+		locale := httpx.RequestLocale(r)
+		var prefill refundPrefill
+		// Only an asked or unknown leg can be re-asked; a captured or warned one is
+		// refused on resubmit (already_sent / restart_unconfirmed), so it gets no
+		// pre-fill and no notice (review M1/M2). The attempt id above is kept.
+		if openLeg != nil && (openLeg.State == data.LegAsked || openLeg.State == data.LegUnknown) {
+			prefill = openRefundPrefill(r.Context(), d, detail, lines, legGroups, methods, *openLeg, locale)
+		}
+		if prefill.Notice != "prefilled" {
+			lines = refundLinesForQuery(r, lines)
 		}
 		httpx.Render("ui/pages/refund.html", map[string]any{
 			"title":     httpx.T(httpx.RequestLocale(r), "page.title.refund"),
 			"theme":     d.ResolvedTheme(r),
 			"menuItems": d.MenuSnapshot(),
 			"Sale":      detail,
-			"Lines":     refundLinesForQuery(r, refundableLines(detail, returned, returnedByLine)),
+			"Lines":     lines,
+			// ut-docs#7692: the open refund's pre-fill / notice (zero when none).
+			"OpenNotice":    prefill.Notice,
+			"OpenText":      prefill.Text,
+			"PrefillMethod": prefill.MethodID,
+			"PrefillLeg":    prefill.Leg,
 			// ut-docs#7846: exact-match whitelist; any other value is ignored.
 			"Notice":               refundNoticeFromQuery(r),
 			"Methods":              methods,
@@ -1264,7 +1288,20 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			legEntry.TransactionRef, _ = originalPayments[0]["transaction_ref"].(string)
 		}
 		tracker := newLegJournalTracker(d)
-		refundCtx = withLegJournal(refundCtx, tracker.hook(legEntry))
+		// ut-docs#7692: keep what the form asked for once the leg is asked, so
+		// reopening the screen can show it. A separate best-effort statement:
+		// the AskLeg write stays fail-closed, this one never fails a refund.
+		choices := refundChoicesFromForm(legKey, detail, method, r.Form)
+		ask := tracker.hook(legEntry)
+		refundCtx = withLegJournal(refundCtx, func(ctx context.Context) error {
+			if err := ask(ctx); err != nil {
+				return err
+			}
+			if err := data.NewRefundLegChoicesRepo(d.Db).Save(ctx, choices); err != nil {
+				logging.L().Warnf("refund %s: choices not kept for the refund screen: %v (ut-docs#7692)", legKey, err)
+			}
+			return nil
+		})
 		if len(originalPayments) == 1 && requestID != "" {
 			pi, _ := originalPayments[0]["transaction_ref"].(string)
 			refundCtx = tapRefundContext(refundCtx, d, method, pi, refundTotal.Minor(), detail.Currency, legKey)
@@ -1885,6 +1922,90 @@ func refundDeclineKey(err error) string {
 // before the pre-ask recordCtx.Err() check, so a test can make the client
 // leave at exactly that instant.
 var refundBeforeFiscalSignHook func()
+
+// refundPrefill is what the refund screen shows for a sale's open refund
+// (ut-docs#7692). Notice: "" (none), "prefilled" or "unmatched" (the open refund
+// could not be reconstructed; Amount/Method name it).
+type refundPrefill struct {
+	Notice, MethodID, Leg string
+	// Text is the unmatched notice, amount and method each isolated in <bdi>
+	// so they cannot reorder inside RTL text (printfBDI takes one argument).
+	Text template.HTML
+}
+
+// openRefundPrefill reads the choices kept for the open refund leg and, when
+// they still fit this sale's form, sets each line's Prefill in place. It
+// changes nothing and answers "unmatched" when the row is missing or unreadable,
+// the method or a line id is unknown, a quantity exceeds what is left, or the
+// chosen payment is not on the form (ut-docs#7692).
+func openRefundPrefill(ctx context.Context, d *common.Deps, detail data.SaleDetail, lines []refundLineView, groups []refundLegGroup, methods []string, o data.LegEntry, locale string) refundPrefill {
+	unmatched := func() refundPrefill {
+		label := legMethodLabels(ctx, d, locale)[o.MethodID]
+		if label == "" {
+			label = receiptMethodLabel(locale, o.MethodID)
+		}
+		bdi := func(v string) any { return "<bdi>" + template.HTMLEscapeString(v) + "</bdi>" }
+		return refundPrefill{Notice: "unmatched", Text: template.HTML(fmt.Sprintf(
+			template.HTMLEscapeString(httpx.T(locale, "refund.notice.open_refund_unmatched")),
+			bdi(httpx.FormatMoneyDisplay(o.AmountMinor, locale)), bdi(label)))}
+	}
+	c, ok, err := data.NewRefundLegChoicesRepo(d.Db).Get(ctx, o.RequestID)
+	if err != nil || !ok || !slices.Contains(methods, c.MethodID) {
+		if err != nil {
+			logging.L().Warnf("refund screen: choices of %s unreadable: %v (ut-docs#7692)", o.RequestID, err)
+		}
+		return unmatched()
+	}
+	ids := map[string]bool{}
+	for _, l := range detail.Lines {
+		ids[l.ID] = true
+	}
+	for id := range c.QtyByLine {
+		if !ids[id] {
+			return unmatched()
+		}
+	}
+	qty := make([]float64, len(lines))
+	for i, l := range lines {
+		if l.Index < 0 || l.Index >= len(detail.Lines) {
+			return unmatched()
+		}
+		qty[i] = c.QtyByLine[detail.Lines[l.Index].ID]
+		if qty[i] > l.Remaining+1e-9 {
+			return unmatched()
+		}
+	}
+	leg := ""
+	for _, g := range groups {
+		if g.Method != c.MethodID {
+			continue
+		}
+		// "" and "all" allocate the same (same key); the radio group has "all".
+		leg = cmp.Or(c.RefundLeg, "all")
+		if leg != "all" && !slices.ContainsFunc(g.Legs, func(l refundLegView) bool { return l.ID == leg }) {
+			return unmatched()
+		}
+	}
+	for i := range lines {
+		lines[i].Prefill = qty[i]
+	}
+	return refundPrefill{Notice: "prefilled", MethodID: c.MethodID, Leg: leg}
+}
+
+// refundChoicesFromForm is what the submitted refund form asked for, keyed by
+// original sale line id (ut-docs#7692). Only quantities already accepted by
+// refundLinesFromForm reach it; anything unparsable or <= 0 is skipped.
+func refundChoicesFromForm(legKey string, detail data.SaleDetail, method string, form url.Values) data.RefundLegChoices {
+	c := data.RefundLegChoices{RequestID: legKey, SaleID: detail.ID, MethodID: method,
+		RefundLeg: strings.TrimSpace(form.Get("refund_leg")), QtyByLine: map[string]float64{}}
+	for i, l := range detail.Lines {
+		q, err := strconv.ParseFloat(strings.TrimSpace(form.Get("qty_"+strconv.Itoa(i))), 64)
+		if err == nil && q > 0 && !math.IsNaN(q) && !math.IsInf(q, 0) {
+			c.QtyByLine[l.ID] = q
+		}
+	}
+	return c
+}
 
 // refundNoticeFromQuery returns the one notice the refund page may show after
 // a refused resubmit (ut-docs#7846); anything else is "" and never reflected.

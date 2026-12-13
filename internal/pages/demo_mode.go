@@ -673,6 +673,8 @@ var demoDeniedRoutes = map[string]bool{
 	"GET /api/window-mode":                  true,
 	"GET /ui/settings/window-mode-status":   true,
 	"POST /api/settings/exit-to-os":         true,
+	"POST /api/settings/till-restart":       true,
+	"GET /api/settings/till-restart/status": true,
 	"POST /api/settings/launch-on-startup":  true,
 	"POST /api/settings/window-mode":        true,
 	"POST /api/settings/window-mode/toggle": true,

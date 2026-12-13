@@ -265,7 +265,7 @@ func registerRecentChanges(mux *http.ServeMux, d *common.Deps, posRepo *data.POS
 		_ = r.ParseForm()
 		locale := httpx.RequestLocale(r)
 		entries, group := r.Form["entry"], strings.TrimSpace(r.Form.Get("group"))
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			hidden := []elevationHiddenField{}
 			for _, e := range entries {

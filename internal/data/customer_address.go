@@ -16,7 +16,7 @@ import (
 // postcode, city, region, country (ISO alpha-2). Customers carry three of them
 // (main, billing, delivery). The old free-text address / billing_address /
 // delivery_address columns stay written (derived, line per line) until every
-// reader has moved over; migration 152 folded the old values once.
+// reader has moved over; migration 154 folded the old values once.
 
 // CustomerAddress is one address in the standard shape.
 type CustomerAddress struct {
@@ -82,7 +82,7 @@ func (a CustomerAddress) clean() (CustomerAddress, bool) {
 
 // fromLegacyText builds the standard address out of an old free-text address:
 // the first line is line 1, the rest (joined by ", ") line 2. The same rule
-// migration 152 applied.
+// migration 154 applied.
 func fromLegacyText(text, postcode string) CustomerAddress {
 	text = strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
 	a := CustomerAddress{Postcode: postcode}

@@ -573,6 +573,10 @@ func registerVouchers(mux *http.ServeMux, d *common.Deps) {
 			writeTenderInFlight(w, r)
 			return
 		}
+		if tillRestartRefusesEdit(d) { // ut-docs#8118: same refusal as basketEdit
+			writeTillRestarting(w, r)
+			return
+		}
 		defer d.Engine.EndBasketEdit()
 		if d.Engine.HasGiftVoucherCode(v.ID) {
 			fail(http.StatusConflict, httpx.T(locale, "vouchers.top_up.error.in_sale"))

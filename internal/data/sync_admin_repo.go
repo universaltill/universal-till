@@ -453,7 +453,7 @@ var adminTables = []adminTable{
 // Grouped by why, not alphabetically — the reason is what matters to a
 // reviewer of a future migration, and several tables share one.
 var nonAdminTables = map[string]string{
-	"sale_customer_address": "which address rows of the customer a sale used (migration 153): a till-local link written with the sale, like the sales it belongs to; wiped with the customer",
+	"sale_customer_address": "which address rows of the customer a sale used (migration 155): a till-local link written with the sale, like the sales it belongs to; wiped with the customer",
 	// ut-docs#7941: the staff roster (names only, "who did it?"). OPEN: it
 	// should reach every till of the shop (a roster slice with its own bundle
 	// section and ADR-0155 §3 decision for the cloud); until then each till
@@ -479,6 +479,7 @@ var nonAdminTables = map[string]string{
 	"setting_meta":            "the version (ver, origin, time) of each typed-registry core setting on THIS till, the base of the cloud's conditional remote edit (shop-config design, migration 118); only the main till reports it and a replica never originates a shop-wide value, so the value syncs in `settings` and its version stays till-local; it travels in a full backup only",
 	"refund_attempts":         "which refund_attempt_id already became a recorded return (ut-docs#7846): till-local dedupe, written in the return's own transaction; never synced, travels in a full backup only",
 	"refund_leg_refunds":      "what each refund sent back to each original payment leg (ut-docs#6649): till-local netting state, written after the provider approved; a sale without rows falls back to netting the method's earlier refunds, so nothing needs to leave the till",
+	"refund_leg_choices":      "what the refund form asked for (sale line quantities, method, chosen payment) beside the journal leg it opened (ut-docs#7692): till-local, read only to refill the refund screen while that refund is unconfirmed; ids only, so nothing needs to leave the till",
 
 	// Migration runner's own bookkeeping (created by internal/db's migrator,
 	// not a numbered migration file itself) — which migrations have applied
@@ -2566,6 +2567,13 @@ func SettingScope(key string) SettingScopeKind {
 	return SettingUnclassified
 }
 
+// isRemovedPayeeRec reports whether an incoming users record is a payee the
+// main till removed: the stored username is exactly "payee:~<id>", the marker
+// IsRemovedPayee reads (never the display name, ut-docs#7319).
+func isRemovedPayeeRec(rec map[string]any) bool {
+	return fmt.Sprint(rec["role"]) == PayeeRole && fmt.Sprint(rec["username"]) == removedPayeeUsername(fmt.Sprint(rec["id"]))
+}
+
 // sanitizeBundlePayees makes the users table of an incoming admin bundle safe
 // for payee rows: an incoming payee row is forced inactive and PIN-less, and a
 // row whose local counterpart has the other kind (payee vs not) is dropped, so
@@ -2594,11 +2602,33 @@ func sanitizeBundlePayees(ctx context.Context, tx *sql.Tx, bundle *AdminBundle) 
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("sanitize payees: %w", err)
 	}
+	// A payee the main till removed (anonymised in place) is dropped from the
+	// bundle unless this till's own payouts name it (ADR-0063 Amendment 1,
+	// ut-docs#7320); the prune then deletes any copy held here. A read error
+	// aborts the apply: neither a wrong delete nor a shell.
+	named := map[string]bool{}
+	for _, rec := range recs {
+		if !isRemovedPayeeRec(rec) {
+			continue
+		}
+		id := fmt.Sprint(rec["id"])
+		if _, done := named[id]; done {
+			continue
+		}
+		n, err := ledgerNamesID(ctx, tx, id)
+		if err != nil {
+			return nil, fmt.Errorf("sanitize payees: %w", err)
+		}
+		named[id] = n
+	}
 	out := make([]map[string]any, 0, len(recs))
 	for _, rec := range recs {
 		in := fmt.Sprint(rec["role"]) == PayeeRole
 		if had, exists := local[fmt.Sprint(rec["id"])]; exists && had != in {
 			flips[fmt.Sprint(rec["id"])] = true // keep the local row as it is
+			continue
+		}
+		if in && isRemovedPayeeRec(rec) && !named[fmt.Sprint(rec["id"])] {
 			continue
 		}
 		if in {

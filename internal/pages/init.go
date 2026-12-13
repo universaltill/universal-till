@@ -656,6 +656,15 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 		r, _ := dp.NetReach.LastFailure() // cleared by a successful probe
 		return r
 	}
+	// ut-docs#8118: bug-report bundles carry the last manager restart (time,
+	// mechanism, never the approver). Bounded so a save never waits on it.
+	restartRepo := data.NewPOSRepo(db)
+	issuereport.LastRestartLookup = func(since time.Time) (issuereport.Restart, bool, error) {
+		ctx, cancel := context.WithTimeout(bgCtx, 2*time.Second)
+		defer cancel()
+		tr, ok, err := restartRepo.LastTillRestartSince(ctx, since)
+		return issuereport.Restart{At: tr.At, Mechanism: tr.Mechanism, Platform: tr.Platform}, ok, err
+	}
 	// ut-docs#3137: per-signer backend probes for the fiscal known-offline
 	// check; a short TTL, since a false skip costs a signature (ADR-0056).
 	// The client dials direct like plugin egress (no environment proxy, no
