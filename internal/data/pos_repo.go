@@ -121,6 +121,10 @@ type SaleJournalEntry struct {
 	// when TillID is '' or the till is no longer enrolled).
 	TillID   string
 	TillName string
+	// CustomerID/CustomerName: who the sale was for ('' when no customer was
+	// attached, or the customer was erased).
+	CustomerID   string
+	CustomerName string
 }
 
 // SalesJournalFilter narrows ListSalesJournal. AllTills=true ignores TillID
@@ -135,7 +139,9 @@ type SalesJournalFilter struct {
 	// Search finds a sale by either number (ut-docs#6663): the exact receipt
 	// number, the exact order number, or the digits a receipt number ends in.
 	Search string
-	Limit  int
+	// CustomerID narrows to one customer's sales and returns ('' = all).
+	CustomerID string
+	Limit      int
 }
 
 type QueuedSale struct {
@@ -8524,9 +8530,11 @@ func (r *POSRepo) ListSalesJournal(ctx context.Context, f SalesJournalFilter) ([
 	}
 	query := `
 SELECT s.receipt_no, s.total, s.tender_type, s.sync_status, s.created_at, s.till_id, COALESCE(t.name, '') AS till_name,
-       COALESCE(s.display_no, ''), s.id, s.sale_type
+       COALESCE(s.display_no, ''), s.id, s.sale_type,
+       COALESCE(s.customer_id, ''), COALESCE(c.name, '')
 FROM sales s
 LEFT JOIN tills t ON t.id = s.till_id
+LEFT JOIN customers c ON c.id = s.customer_id
 WHERE 1=1
 `
 	args := []any{}
@@ -8539,9 +8547,13 @@ WHERE 1=1
 		args = append(args, f.Day)
 	}
 	if q := strings.TrimSpace(f.Search); q != "" {
-		query += ` AND (s.receipt_no = ? OR s.display_no = ? OR s.receipt_no LIKE ? ESCAPE '\')`
+		query += ` AND (s.receipt_no = ? OR s.display_no = ? OR s.receipt_no LIKE ? ESCAPE '\' OR c.name LIKE ? ESCAPE '\')`
 		esc := likeLiteral.Replace(q)
-		args = append(args, q, q, "%"+esc)
+		args = append(args, q, q, "%"+esc, "%"+esc+"%")
+	}
+	if f.CustomerID != "" {
+		query += ` AND s.customer_id = ?`
+		args = append(args, f.CustomerID)
 	}
 	query += ` ORDER BY s.created_at DESC LIMIT ?`
 	args = append(args, limit+1)
@@ -8554,7 +8566,7 @@ WHERE 1=1
 	var out []SaleJournalEntry
 	for rows.Next() {
 		var entry SaleJournalEntry
-		if err := rows.Scan(&entry.ReceiptNo, &entry.Total, &entry.TenderType, &entry.SyncStatus, &entry.CreatedAt, &entry.TillID, &entry.TillName, &entry.DisplayNo, &entry.ID, &entry.SaleType); err != nil {
+		if err := rows.Scan(&entry.ReceiptNo, &entry.Total, &entry.TenderType, &entry.SyncStatus, &entry.CreatedAt, &entry.TillID, &entry.TillName, &entry.DisplayNo, &entry.ID, &entry.SaleType, &entry.CustomerID, &entry.CustomerName); err != nil {
 			return nil, false, fmt.Errorf("scan sales journal: %w", err)
 		}
 		out = append(out, entry)

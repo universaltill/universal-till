@@ -356,3 +356,17 @@ func (r *POSRepo) CustomerName(ctx context.Context, id string) (string, error) {
 	}
 	return name, err
 }
+
+// SaleCustomer is the customer a sale was made for ("" and "" when none, or
+// the customer was erased). The name never reaches a log.
+func (r *POSRepo) SaleCustomer(ctx context.Context, saleID string) (id, name string, err error) {
+	var cid, cname sql.NullString
+	err = r.db.QueryRowContext(ctx, `SELECT s.customer_id, c.name FROM sales s LEFT JOIN customers c ON c.id = s.customer_id WHERE s.id = ?`, saleID).Scan(&cid, &cname)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	return cid.String, cname.String, nil
+}

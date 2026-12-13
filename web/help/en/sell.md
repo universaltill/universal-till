@@ -40,6 +40,8 @@ Once a customized or variant line is in the basket, its choices are locked in fo
 
 If your shop keeps a staff list and asks who did each item (see [Staff (who did it)](/help/staff)), adding an item — by tapping its tile, scanning it, or after picking its options — opens **Who did it?** with the item's name and one big button per staff member. Tap the person and the line is added with their name. **Skip** adds the line with nobody; **Cancel** closes it without adding anything. Whether it asks depends on the shop's switch and the item's own **Ask who did it** setting; it never asks while the staff list is empty.
 
+The Journal shows the customer a sale was for in its own column, on the sale's page, and in the search box (type part of a name). From a customer's page, **All purchases in the journal** opens the journal for that customer only; **Show all** removes that filter.
+
 The name shows as a small chip on the basket line. Tap the chip to pick someone else, or **Nobody** to take the name off. The same item done by two people stays two lines, one per person; ringing it up again for the same person adds to their line. A held sale keeps the names when you bring it back, the name is stored with the sale (it shows on the sale's page in the journal and, if the receipt design shows staff, on the receipt), and a refund of the line keeps it too.
 
 ## Discounts

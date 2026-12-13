@@ -16,10 +16,14 @@
       <label>{{ T "journal.filter.search" }}
         <input type="search" name="q" value="{{ .Search }}" maxlength="32" dir="ltr" autocomplete="off" hx-get="/ui/journal?limit=full" hx-trigger="change, search" hx-target="#journal" hx-swap="outerHTML" hx-include="closest form">
       </label>
+      {{ if .CustomerID }}<input type="hidden" name="customer" value="{{ .CustomerID }}">{{ end }}
       <label>{{ T "journal.filter.day" }}
         <input type="date" name="day" value="{{ .Day }}" hx-get="/ui/journal?limit=full" hx-target="#journal" hx-swap="outerHTML" hx-include="closest form">
       </label>
     </form>
+    {{ if .CustomerID }}
+      <p class="journal-customer-chip" data-testid="journal-customer-chip"><span class="chip chip-note">{{ T "journal.filter.customer" }}: <bdi>{{ if .CustomerName }}{{ .CustomerName }}{{ else }}{{ T "journal.customer_unknown" }}{{ end }}</bdi></span> <a href="/journal" data-action="stop">{{ T "journal.filter.clear" }}</a></p>
+    {{ end }}
     {{ if .Tills }}
       <div class="journal-till-status muted">
         {{ range .Tills }}
@@ -37,7 +41,7 @@
   {{ if .Entries }}
     <table>
       <thead>
-        <tr><th>{{ T "journal.col.receipt" }}</th><th>{{ T "journal.col.order_no" }}</th><th>{{ T "journal.col.total" }}</th><th>{{ T "journal.col.tender" }}</th><th>{{ T "journal.col.sync" }}</th><th>{{ T "journal.col.time" }}</th>{{ if .ShowFilters }}<th>{{ T "journal.col.till" }}</th>{{ end }}</tr>
+        <tr><th>{{ T "journal.col.receipt" }}</th><th>{{ T "journal.col.order_no" }}</th><th>{{ T "journal.col.total" }}</th><th>{{ T "journal.col.tender" }}</th><th>{{ T "journal.col.sync" }}</th><th>{{ T "journal.col.time" }}</th>{{ if .ShowFilters }}<th>{{ T "journal.col.customer" }}</th>{{ end }}{{ if .ShowFilters }}<th>{{ T "journal.col.till" }}</th>{{ end }}</tr>
       </thead>
       <tbody>
         {{ range .Entries }}
@@ -56,6 +60,7 @@
             <td>{{ tenderLabel .TenderType }}</td>
             <td>{{ .SyncStatus }}</td>
             <td>{{ datetime .CreatedAt }}</td>
+            {{ if $.ShowFilters }}<td>{{ if .CustomerName }}<bdi>{{ .CustomerName }}</bdi>{{ end }}</td>{{ end }}
             {{ if $.ShowFilters }}<td>{{ if eq .TillID "" }}{{ T "reports.this_till" }}{{ else if .TillName }}{{ .TillName }}{{ else }}{{ T "journal.till_unknown" }}{{ end }}</td>{{ end }}
           </tr>
         {{ end }}
