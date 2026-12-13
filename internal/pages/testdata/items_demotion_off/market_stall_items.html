@@ -1382,7 +1382,7 @@
             <div id="image-file-name" class="muted" aria-live="polite" style="min-height:1.2rem"></div>
             
             
-            <button class="btn" type="submit">Upload Image</button>
+            <button class="btn" type="submit" id="image-upload-btn" disabled>Upload Image</button>
             <div id="image-msg" class="muted" style="min-height:1.2rem"></div>
           </form>
 
@@ -3146,7 +3146,7 @@
   var viewfinderCancelBtn = document.getElementById('image-viewfinder-cancel-btn');
   var viewfinderMsg = document.getElementById('image-viewfinder-msg');
   var cameraBtn = document.getElementById('image-camera-btn');
-  var VIEWFINDER_MSG = { notReady: "Camera not ready yet — try again in a moment.", addPhoto: "Add photo" };
+  var VIEWFINDER_MSG = { notReady: "Camera not ready yet — try again in a moment.", addPhoto: "Add photo", unavailable: "Camera not available. Choose a file." };
   var viewfinderStream = null;
   
   
@@ -3197,6 +3197,7 @@
     
     if (window.utPhotoCutout) window.utPhotoCutout.reset('image-cutout');
     paintExistingCutout();
+    syncUploadBtn();
   }
   
   
@@ -3209,11 +3210,17 @@
   function offerCutout(autoSave) {
     imageFileInput.dispatchEvent(new CustomEvent('photo-cutout:pick', { bubbles: true, detail: { autoSave: autoSave } }));
   }
+  
+  var imageUploadBtn = document.getElementById('image-upload-btn');
+  function syncUploadBtn() {
+    if (imageUploadBtn) imageUploadBtn.disabled = !(imageFileInput.files && imageFileInput.files.length);
+  }
   function showPendingFile(file) {
     var url = URL.createObjectURL(file);
     showImagePreview(url);
     pendingPreviewURL = url;
     paintExistingCutout();
+    syncUploadBtn();
   }
   
   
@@ -3258,8 +3265,17 @@
   }
   function openViewfinder() {
     viewfinderBusy = true;
+    var cameraGaveUp = false, cameraTimer = setTimeout(function () {
+      
+      
+      cameraGaveUp = true; viewfinderBusy = false;
+      document.getElementById('image-msg').textContent = VIEWFINDER_MSG.unavailable;
+    }, 5000);
     navigator.mediaDevices.getUserMedia({ video: { facingMode: viewfinderFacing() } })
       .then(function (stream) {
+        clearTimeout(cameraTimer);
+        if (cameraGaveUp) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+        document.getElementById('image-msg').textContent = '';
         viewfinderStream = stream;
         viewfinderVideo.srcObject = stream;
         viewfinder.hidden = false;
@@ -3273,7 +3289,13 @@
         viewfinderVideo.play().catch(function () {});
         viewfinderCaptureBtn.focus();
       })
-      .catch(function () { viewfinderBusy = false; imageFileCamera.click(); });
+      .catch(function () {
+        clearTimeout(cameraTimer);
+        viewfinderBusy = false;
+        if (cameraGaveUp) return;
+        document.getElementById('image-msg').textContent = VIEWFINDER_MSG.unavailable;
+        imageFileCamera.click();
+      });
   }
 
   
@@ -3415,7 +3437,25 @@
   
   
   if (imageFileInput) imageFileInput.addEventListener('photo-cutout:cleared', paintExistingCutout);
+  
+  
+  
+  var bigPickReplayed = false;
   imageFileInput.addEventListener('change', function (ev) {
+    var f = this.files && this.files[0];
+    if (bigPickReplayed) { bigPickReplayed = false; return; }
+    if (!f || f.size <= 1536 * 1024) return;
+    ev.stopImmediatePropagation();
+    shrinkPhoto(f).then(function (small) {
+      var dt = new DataTransfer();
+      dt.items.add(small);
+      imageFileInput.files = dt.files;
+      bigPickReplayed = true;
+      imageFileInput.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  });
+  imageFileInput.addEventListener('change', function (ev) {
+    syncUploadBtn();
     if (this.files && this.files[0]) { imageFileNameEl.textContent = this.files[0].name; showPendingFile(this.files[0]); }
     if (appleTouch && this.files && this.files[0]) {
       
@@ -3458,6 +3498,7 @@
         if (document.getElementById('image-item-id').value === id) {
           imageFileInput.value = '';
           imageFileNameEl.textContent = '';
+          syncUploadBtn();
         }
         
         

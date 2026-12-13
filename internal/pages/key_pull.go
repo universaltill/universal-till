@@ -11,6 +11,7 @@ import (
 	"github.com/universaltill/universal-till/internal/directivekey"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/keypull"
+	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
 
@@ -74,6 +75,7 @@ func startKeyPull(ctx context.Context, d *common.Deps) *keypull.Client {
 	c := newKeyPullClient(d)
 	activeKeyPull.Store(c)
 	go func() {
+		defer logging.RecoverAndLog("pages.keyPullStart")
 		select {
 		case <-ctx.Done():
 		case <-time.After(keyPullStartDelay):
@@ -113,6 +115,7 @@ func uploadTypedKeys(pluginID string, writes []data.PluginSettingWrite, changed 
 			if wk.PluginID == pluginID && wk.SettingKey == w.Key {
 				key := w.Key
 				go func() {
+					defer logging.RecoverAndLog("pages.keyPullUpload")
 					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 					defer cancel()
 					c.Upload(ctx, pluginID, key)

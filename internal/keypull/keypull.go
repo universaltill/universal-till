@@ -193,6 +193,7 @@ func (c *Client) Kick(t Trigger) {
 		return
 	}
 	go func() {
+		defer logging.RecoverAndLog("keypull.kick")
 		ctx, cancel := context.WithTimeout(context.Background(), 3*callTimeout)
 		defer cancel()
 		c.Pull(ctx, t)

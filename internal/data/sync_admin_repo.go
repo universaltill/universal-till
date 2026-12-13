@@ -2566,6 +2566,9 @@ var ShopWideSettingPrefixes = []string{
 	// classified on purpose, since most of that family is per-till.
 	"marketplace.store_id", "marketplace.merchant_id",
 	"marketplace.telemetry_opt_in",
+	// ADR-0258: the owner's opt-in for a free shop to upload its provider key to the
+	// cloud. One answer for the whole shop, not per till.
+	"cloud.provider_key_upload_optin",
 	// Reviewed in ut-docs#2950 and kept shop-wide (diagnostics.*,
 	// cloudsync.* and install.* moved to PerTillSettingPrefixes then):
 	// - till.name is the main till's name; a replica's own is sync.till_name.

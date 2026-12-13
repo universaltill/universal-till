@@ -83,13 +83,15 @@ func TestRefdataLookup_RegionsCitiesPostcodeFromInstalledPacks(t *testing.T) {
 	}
 }
 
-func TestAddressForm_CountryIsPlainBoxUntilBasePackArrives_ThenSearchableByName(t *testing.T) {
+func TestAddressForm_CountryIsBuiltInListUntilBasePackArrives_ThenPackNames(t *testing.T) {
 	mux, dp := customersRig(t)
 	freshDataDir(t)
 	setSetting(t, dp, "store.country", "GB")
 	page := custDo(mux, http.MethodGet, "/customers/c-pat/addresses/new", nil, nil).Body.String()
-	if strings.Contains(page, "data-country-pick") || !strings.Contains(page, `name="address_country" value="GB"`) || !strings.Contains(page, `maxlength="2"`) {
-		t.Fatal("without the base pack the country is a plain two-letter box")
+	// Owner 2026-12-13: never a bare two-letter box. Until the base pack
+	// arrives the dropdown uses the built-in list (httpx countryList fallback).
+	if !strings.Contains(page, "data-country-pick") || !strings.Contains(page, `value="United Kingdom"`) || !strings.Contains(page, `data-code="FR" data-name="France"`) {
+		t.Fatal("without the base pack the country is still the searchable built-in list")
 	}
 	installRefPacks(t)
 	page = custDo(mux, http.MethodGet, "/customers/c-pat/addresses/new", nil, nil).Body.String()
