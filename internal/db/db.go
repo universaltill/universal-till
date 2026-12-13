@@ -17,6 +17,12 @@ import (
 
 type DB struct {
 	*sql.DB
+	// path is the database file for a file-backed DB opened by openRaw (empty
+	// for :memory: and for a DB wrapped from a bare *sql.DB); the
+	// pre-migration snapshot needs it (ut-docs#8150).
+	path string
+	// snapshot is set by OpenWithOptions{PreMigrationSnapshot: true} only.
+	snapshot bool
 }
 
 // sqliteURIPathEscaper percent-encodes the three characters that are
@@ -49,10 +55,24 @@ func escapeSQLiteURIPath(path string) string {
 }
 
 func Open(path string) (*DB, error) {
+	return OpenWithOptions(path, Options{})
+}
+
+// Options tune OpenWithOptions.
+type Options struct {
+	// PreMigrationSnapshot takes the verified pre-migration copy of the live
+	// database (ut-docs#8150). Only the live boot path asks for it: an upload
+	// being checked, a test or a tool must not fill the data directory.
+	PreMigrationSnapshot bool
+}
+
+// OpenWithOptions is Open with options.
+func OpenWithOptions(path string, o Options) (*DB, error) {
 	db, err := openRaw(path)
 	if err != nil {
 		return nil, err
 	}
+	db.snapshot = o.PreMigrationSnapshot
 	if err := db.migrate(); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("run migrations: %w", err)
@@ -163,7 +183,11 @@ func openRaw(path string) (*DB, error) {
 		return nil, fmt.Errorf("ping sqlite: %w", err)
 	}
 	closeOnError = false
-	return &DB{DB: sqlDB}, nil
+	d := &DB{DB: sqlDB}
+	if !strings.Contains(path, ":memory:") {
+		d.path = path
+	}
+	return d, nil
 }
 
 // OpenReadOnly opens an existing SQLite database WITHOUT running migrate() —
@@ -297,6 +321,10 @@ func MigrationChecksum(sqlText string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// verifyAppliedHook is a test seam: it runs when verifyAppliedMigrations
+// starts, so a test can pin that the snapshot comes first.
+var verifyAppliedHook = func() {}
+
 func (db *DB) migrate() error {
 	return db.migrateUpTo(0)
 }
@@ -350,6 +378,35 @@ func (db *DB) migrateUpTo(maxVersion int) error {
 	// renumber: say so before verifyAppliedMigrations' ADR-0074 advice.
 	if err := checkNotAheadOfBinary(migs, current); err != nil {
 		return err
+	}
+
+	// ut-docs#8150 (ADR-0257 decision 1): a verified copy before anything
+	// below can write — verifyAppliedMigrations may re-stamp or re-apply, and
+	// every migration changes the file. No copy, no migration. Only the live
+	// boot path (Options.PreMigrationSnapshot) takes one; a fresh install
+	// (current == 0), a :memory: DB and an up-to-date DB take none.
+	//
+	// The provision subcommand and the service both open the DB without the
+	// data-dir lock, so the copy AND the migration loop below run under an OS
+	// lock on snapshots/.lock; once it is held, current is re-read and a peer
+	// that already migrated leaves nothing to copy.
+	if db.snapshot && db.path != "" && current > 0 && pendingTarget(migs, current, maxVersion) > current {
+		release, err := acquireSnapshotLock(db.path)
+		if err != nil {
+			return snapshotFail(fmt.Errorf("wait for the snapshot lock: %w", err))
+		}
+		defer release()
+		if err := db.QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&current); err != nil {
+			return fmt.Errorf("read current schema version: %w", err)
+		}
+		if err := checkNotAheadOfBinary(migs, current); err != nil {
+			return err
+		}
+		if to := pendingTarget(migs, current, maxVersion); to > current {
+			if _, err := TakePreMigrationSnapshot(db.DB, db.path, current, to); err != nil {
+				return err
+			}
+		}
 	}
 
 	if err := db.verifyAppliedMigrations(migs, current); err != nil {
@@ -410,6 +467,7 @@ func (db *DB) checkSchemaLineage() error {
 // row is never inspected. loadedVersions + the second loop below closes that
 // gap by walking the ledger itself for every row <= current.
 func (db *DB) verifyAppliedMigrations(migs []migration, current int) error {
+	verifyAppliedHook()
 	loadedVersions := make(map[int]bool, len(migs))
 	for _, m := range migs {
 		loadedVersions[m.Version] = true

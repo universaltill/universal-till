@@ -35,6 +35,18 @@ below); it never writes anything.
   the till itself; if you open this screen from another computer, it says so
   instead.
 
+## A checked copy before every database update
+
+Before the till applies a pending database update, it makes a copy of its
+data and checks that the copy opens and holds the same records. Up to three recent
+copies stay (the newest copy for each earlier database version is kept
+first) in the `snapshots` folder next to the till's database; they are
+not the backups listed under Backups. If the device does not have enough
+free space for that copy (about two and a half times the size of the
+database), the update is not applied, nothing is changed, and the screen
+says the till is out of storage space. Free up space on the device, then
+press **Retry**.
+
 ## If it says the app is older than your data
 
 This happens when a newer version of Universal Till has already used this

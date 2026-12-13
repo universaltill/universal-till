@@ -541,6 +541,12 @@ var diskFree = diskspace.Probe
 // raised again on the next check instead of going quiet (review of
 // ut-docs#3121).
 func diskLowOpen(now time.Time) bool {
+	return DiskLowOpen(now)
+}
+
+// DiskLowOpen is diskLowOpen for the boot path (internal/app), which raises
+// the same problem when the update cannot take its pre-migration copy.
+func DiskLowOpen(now time.Time) bool {
 	for _, p := range logging.OpenProblems(now, 0) {
 		if p.Key == ProblemKeyDiskLow {
 			return true
