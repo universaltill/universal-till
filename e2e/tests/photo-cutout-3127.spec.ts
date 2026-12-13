@@ -514,8 +514,10 @@ test('existing item photo: Use original photo uploads nothing and the button com
   expect(await page.locator('#image-file').evaluate((i: HTMLInputElement) => i.files!.length)).toBe(0);
   await expect(page.locator('#image-file-name')).toHaveText('');
   expect(await page.locator('#image-current').getAttribute('src')).toBe(src);
-  // A stray Upload Image tap finds nothing to send.
-  await page.locator('#image-form button[type=submit]').click();
+  // With no file chosen the Upload Image button is disabled, so a stray tap
+  // cannot send anything (owner 2026-12-13: it is enabled only once a file is picked).
+  await expect(page.locator('#image-form button[type=submit]')).toBeDisabled();
+  await page.locator('#image-form button[type=submit]').click({ force: true });
   await expect(page.locator('#image-msg')).not.toContainText('updated');
   expect(uploads).toBe(0);
   expect((await fakeLast()).calls).toBe(0);
