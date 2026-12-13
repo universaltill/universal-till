@@ -713,7 +713,9 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		attemptID := uuid.NewString()
 		lines := refundableLines(detail, returned, returnedByLine)
 		var openLeg *data.LegEntry
+		openBanner := ""
 		if open, oerr := data.NewPaymentLegJournalRepo(d.Db).OpenRefundLegs(r.Context(), detail.ID); oerr == nil {
+			openBanner = refundOpenBanner(open) // ut-docs#7047
 			for i, o := range open {
 				if id, ok := data.RefundLegAttemptID(o.RequestID, detail.ID, o.MethodID); ok {
 					attemptID = id
@@ -744,6 +746,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			"Lines":     lines,
 			// ut-docs#7692: the open refund's pre-fill / notice (zero when none).
 			"OpenNotice":    prefill.Notice,
+			"OpenBanner":    openBanner, // ut-docs#7047
 			"OpenText":      prefill.Text,
 			"PrefillMethod": prefill.MethodID,
 			"PrefillLeg":    prefill.Leg,
@@ -1197,7 +1200,16 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		}
 		for _, o := range open {
 			if o.RequestID != legKey {
-				common.LogAndLocalizedError(w, r, http.StatusConflict, "refund.error.other_refund_open", "refund",
+				// ut-docs#7047: a captured or warned leg was already sent / is unconfirmed
+				// for good: repeating the refund is refused too, so do not suggest it.
+				key := "refund.error.other_refund_open"
+				switch refundOpenLegKind(o) {
+				case "sent":
+					key = "refund.error.other_refund_sent"
+				case "unconfirmed":
+					key = "refund.error.other_refund_unconfirmed"
+				}
+				common.LogAndLocalizedError(w, r, http.StatusConflict, key, "refund",
 					fmt.Errorf("refund of sale %s refused: refund %s is still %s (ADR-0136 D9.8, ut-docs#7104)", detail.ID, o.RequestID, o.State))
 				return
 			}
@@ -2058,4 +2070,29 @@ func refundLinesForQuery(r *http.Request, lines []refundLineView) []refundLineVi
 		}
 	}
 	return lines
+}
+
+// refundOpenBanner picks the banner for the oldest warned/captured refund leg
+// (ut-docs#7047, ADR-0136 D9.8). "" = none: asked/unknown keep the 7692 prefill
+// notice, settled/resolved legs are not open.
+func refundOpenBanner(open []data.LegEntry) string {
+	for _, o := range open {
+		if k := refundOpenLegKind(o); k != "" {
+			return k
+		}
+	}
+	return ""
+}
+
+// refundOpenLegKind classifies one open leg, shared by the banner and the 409
+// text so they cannot drift: "sent" (captured, or warned refund_no_return),
+// "unconfirmed" (warned for any other reason), "" (asked/unknown/other).
+func refundOpenLegKind(o data.LegEntry) string {
+	switch {
+	case o.State == data.LegCaptured, o.State == data.LegWarned && o.Reason == data.LegReasonRefundNoReturn:
+		return "sent"
+	case o.State == data.LegWarned:
+		return "unconfirmed"
+	}
+	return ""
 }
