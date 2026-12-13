@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"database/sql"
@@ -18,11 +19,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/config"
+	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/paths"
@@ -70,13 +73,29 @@ func newPluginAPIDeps(t *testing.T, db *sql.DB, cfg *config.Config) *common.Deps
 	if err != nil {
 		t.Fatalf("init plugins: %v", err)
 	}
-	return &common.Deps{
+	d := &common.Deps{
 		Cfg:      cfg,
 		Db:       db,
 		Pm:       pm,
 		Settings: settings.NewStore(db),
 		Menu:     []common.MenuItem{{Href: "/plugins", Label: "Plugins"}},
 	}
+	// ut-docs#8012: a config naming a store other than config's default
+	// store-NAME fallback stands for a registered till; enroll must agree.
+	if id := cfg.Marketplace.StoreID; id != "" && id != config.DefaultStoreName {
+		pinStoreIdentity(t, d)
+	}
+	return d
+}
+
+// pinStoreIdentity makes enroll see a real (env-pinned) store identity, as a
+// registered till has, and resets enroll afterwards (after the env var is
+// restored: cleanups run last-in first-out).
+func pinStoreIdentity(t *testing.T, d *common.Deps) {
+	t.Helper()
+	t.Cleanup(func() { enroll.Init(context.Background(), &config.Config{}, newMemKV(), &sync.WaitGroup{}) })
+	t.Setenv("UT_MARKETPLACE_STORE_ID", "store-8012")
+	enroll.Init(t.Context(), &config.Config{}, d.Settings, &sync.WaitGroup{})
 }
 
 // seedInstalledPlugin installs a minimal plugin through the real persistence
