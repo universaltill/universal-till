@@ -249,7 +249,7 @@ func OpenAuditReadOnly(path string) (*DB, error) {
 // path from that schema to the squashed baseline (ADR-0074 Decision 3). The
 // message is deliberately plain and actionable — it is what the operator
 // sees.
-var ErrDatabasePredatesReset = errors.New("database predates the schema reset — delete the data directory and start again")
+var ErrDatabasePredatesReset = errors.New("database predates the schema reset — it needs a repair, not a manual delete (ADR-0257)")
 
 // ErrDatabaseNewerThanApp is returned (wrapped) by Open when the ledger
 // records a migration above the highest one this binary embeds: a newer
@@ -477,7 +477,7 @@ func (db *DB) verifyAppliedMigrations(migs []migration, current int) error {
 		var name, checksum string
 		err := db.QueryRow(`SELECT name, checksum FROM schema_migrations WHERE version = ?`, m.Version).Scan(&name, &checksum)
 		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("migration %d (%s) is below the applied watermark %d but was never recorded as applied — a migration file was renumbered under an already-applied version; delete the data directory and start again (ADR-0074)", m.Version, m.Name, current)
+			return fmt.Errorf("migration %d (%s) is below the applied watermark %d but was never recorded as applied — a migration file was renumbered under an already-applied version; the till repairs this itself from its verified copy (ADR-0257), never by deleting data", m.Version, m.Name, current)
 		}
 		if err != nil {
 			return fmt.Errorf("read ledger row for migration %d: %w", m.Version, err)
@@ -494,7 +494,7 @@ func (db *DB) verifyAppliedMigrations(migs []migration, current int) error {
 			continue
 		}
 		if !idempotentRerunVersions[m.Version] {
-			return fmt.Errorf("migration %d: recorded as %q (checksum %s) but on-disk file is %q (checksum %s) — a migration file was renamed or edited after being applied; delete the data directory and start again (ADR-0074)", m.Version, name, checksum, m.Name, want)
+			return fmt.Errorf("migration %d: recorded as %q (checksum %s) but on-disk file is %q (checksum %s) — a migration file was renamed or edited after being applied; the till repairs this itself from its verified copy (ADR-0257), never by deleting data", m.Version, name, checksum, m.Name, want)
 		}
 		logging.L().Warnf("migration %d: recorded as %q (checksum %s…) but on-disk file is %q (checksum %s…); version is allowlisted as idempotent, re-applying in place (ADR-0074)", m.Version, name, checksumPrefix(checksum), m.Name, checksumPrefix(want))
 		if err := db.reapplyMigration(m); err != nil {
@@ -514,7 +514,7 @@ func (db *DB) verifyAppliedMigrations(migs []migration, current int) error {
 			return fmt.Errorf("scan ledger version: %w", err)
 		}
 		if !loadedVersions[version] {
-			return fmt.Errorf("migration %d (%s) is recorded as applied but no on-disk file carries that version anymore — it was likely renumbered to a different version; delete the data directory and start again (ADR-0074)", version, name)
+			return fmt.Errorf("migration %d (%s) is recorded as applied but no on-disk file carries that version anymore — it was likely renumbered to a different version; the till repairs this itself from its verified copy (ADR-0257), never by deleting data", version, name)
 		}
 	}
 	return rows.Err()
