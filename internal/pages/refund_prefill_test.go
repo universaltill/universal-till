@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -439,25 +438,5 @@ func TestRefundPage_ResubmitChosenLegKeepsKey_7692(t *testing.T) {
 	}
 	if l := rig.refundLegs(t, data.LegSettled); len(l) != 1 || l[0].Ask != 2 {
 		t.Fatalf("settled = %+v, want one with ask 2", l)
-	}
-}
-
-// ut-docs#7692 follow-up: app.js's scheduleToastDismiss removes every
-// non-error .pos-notice after ~2.5 s unless it carries data-reusable. The
-// open-refund notices explain the pre-filled form, so they must stay.
-func TestRefundPage_OpenRefundNoticesAreNotAutoDismissed_7692(t *testing.T) {
-	src, err := os.ReadFile("web/ui/pages/refund.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, id := range []string{"refund-open-prefilled", "refund-open-unmatched"} {
-		re := regexp.MustCompile(`<div class="pos-notice[^"]*"[^>]*data-testid="` + id + `"[^>]*>`)
-		tag := re.FindString(string(src))
-		if tag == "" {
-			t.Fatalf("no notice tag for %s", id)
-		}
-		if !strings.Contains(tag, "data-reusable") {
-			t.Errorf("%s notice lacks data-reusable, so app.js auto-removes it: %s", id, tag)
-		}
 	}
 }

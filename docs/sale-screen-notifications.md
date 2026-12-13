@@ -26,6 +26,13 @@ It is the pattern for any admin page's message spot from here on — see
 - **`error`**: `role="alert"`, persists until the operator dismisses it.
 - **`info` / `success`**: `role="status"`, auto-expire after ~2.5 s
   (`scheduleToastDismiss` in `web/public/app.js`).
+- **`data-persist`** (ut-docs#8142): page state, not a toast (a banner or
+  notice describing the page's current condition, e.g. the shadow-documents
+  banner, the refund screen's open-refund notices). `scheduleToastDismiss`
+  skips it; its dismiss button, if any, removes it like any notice. Not
+  `data-reusable`, which is a hidden slot that later actions show again (its
+  dismiss hides rather than removes). Server-rendered notices that stay put
+  are listed in `TestPageStateNotices_CarryDataPersist_8142`.
 - The dismiss button is wired by a delegated listener in `app.js` — it
   survives every `#basket` outerHTML swap, nothing to rebind.
 - `scheduleToastDismiss` scans **every `.pos-notice` in the document**

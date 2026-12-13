@@ -17,18 +17,18 @@
 
 {{/* ut-docs#7846: set by the reload that follows a refused resubmit (409 already_refunded). Server-rendered, whitelisted in the handler. */}}
 {{ if eq .Notice "already_refunded" }}
-<div class="pos-notice info" id="refund-notice" role="status" data-testid="refund-already-refunded">
+<div class="pos-notice info" id="refund-notice" role="status" data-persist data-testid="refund-already-refunded">
   <span class="notice-text">ⓘ {{ T "refund.error.already_refunded" }}</span>
 </div>
 {{ end }}
 
-{{/* ut-docs#7692: an earlier refund of this sale is still unconfirmed. Static status notice (no modal, no auto-dismiss); the form below is filled in with it when the till kept its choices. */}}
+{{/* ut-docs#7692: an earlier refund of this sale is still unconfirmed. Static status notice (no modal; data-persist = page state, never auto-dismissed, ut-docs#8142); the form below is filled in with it when the till kept its choices. */}}
 {{ if eq .OpenNotice "prefilled" }}
-<div class="pos-notice info" role="status" data-reusable data-testid="refund-open-prefilled">
+<div class="pos-notice info" role="status" data-persist data-testid="refund-open-prefilled">
   <span class="notice-text"><span aria-hidden="true">ⓘ</span> {{ T "refund.notice.open_refund_prefilled" }}</span>
 </div>
 {{ else if eq .OpenNotice "unmatched" }}
-<div class="pos-notice info" role="status" data-reusable data-testid="refund-open-unmatched">
+<div class="pos-notice info" role="status" data-persist data-testid="refund-open-unmatched">
   <span class="notice-text"><span aria-hidden="true">ⓘ</span> {{ .OpenText }}</span>
 </div>
 {{ end }}

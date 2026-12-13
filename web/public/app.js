@@ -1283,6 +1283,11 @@ function scheduleToastDismiss(){
     // ut-docs#6154: a reusable notice (shown again by later actions) is never
     // auto-removed, hidden or not; only its own dismiss button hides it.
     if (toast.hasAttribute('data-reusable') || toast.hidden) return;
+    // ut-docs#8142: data-persist marks page state (a notice describing the
+    // page's current condition, e.g. the shadow-documents banner) rather than
+    // a toast: never auto-removed. Unlike data-reusable it is not a slot that
+    // later actions show again, so its dismiss button removes it.
+    if (toast.hasAttribute('data-persist')) return;
     // errors persist until dismissed; a critical notice (ADR-0176) stays until
     // a manager acknowledges it -- it never auto-expires.
     if (toast.classList.contains('error') || toast.classList.contains('critical')) return;

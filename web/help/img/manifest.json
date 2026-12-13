@@ -1092,7 +1092,7 @@
       "sha256": "dcebf799deeaafa2beff936048ef616acd4775fbb1c693c1cad51b8a41d82ad4"
     },
     "web/public/app.js": {
-      "sha256": "175e92dd3ca58786ca483097c829ea58932d107e0a8834e29b00086aa807cc75"
+      "sha256": "84d402ee79b1c084d7516bd264d2553778bbaf6492cef3049f5c270d387fe730"
     },
     "web/public/assets/category-icons/aftershave.svg": {
       "sha256": "3d0fb2f186b2512eddf01566e9a4f8de21a1e35ad507daca86480204232f09d7"
@@ -1980,7 +1980,7 @@
       "sha256": "76abad9d9f180f18eae3005e3b2fc493f0fe41b34aac99d045d7207d306eac1e"
     },
     "web/ui/pages/fiscal_register.html": {
-      "sha256": "1677d4f2bf1a6fee0c236e4a929337dce395ad8930ab4538b641b3e651382764"
+      "sha256": "fe1c9a0ca68469e108a1e4a3724221e2e3e031ca31fcfb3738b5455adc58f436"
     },
     "web/ui/pages/fiscal_unsigned_sales.html": {
       "sha256": "145554ade1eb43f36965d0b4aeeb43f793440828fde0663851cde717e6f5f460"
@@ -1989,10 +1989,10 @@
       "sha256": "61b757da36d5bf64a9032cccf5ec9252e94efe7f412fe298e505dd302382588c"
     },
     "web/ui/pages/import.html": {
-      "sha256": "ad9c10f72169207128265e55cd24904251319e134f50480aac64661b3ae88a0a"
+      "sha256": "283bbc0e5eefcb66ca60a8522462e391eda5ea4d704202b254ad61857a335162"
     },
     "web/ui/pages/index.html": {
-      "sha256": "004edccb68c92570150ea2cf5bb30d1aa6d7fa6be0f97032927bea5d1ea23f81"
+      "sha256": "f61c53b5df3917ebde23d69aa7b518d1ede10b418cbba58505df59526b9c7fcc"
     },
     "web/ui/pages/inventory.html": {
       "sha256": "4b7c2442334e0198a66bc6179992a366f78c4da535bc50661571592245284b50"
@@ -2106,7 +2106,7 @@
       "sha256": "707549b91317fd7fe87a750bc5cd9a71f12012c43b551b4de3ac0c389cf81d58"
     },
     "web/ui/pages/refund.html": {
-      "sha256": "222df453de8218b93e3daf49c9d1dadedf6d139c28a92cb473931ccfeac81954"
+      "sha256": "61bc6e4d5504b0e58d238cfb307e07d665fdc24fb8cd04c6b37d706874dc8bef"
     },
     "web/ui/pages/registers.html": {
       "sha256": "5d0b4c89e4e94fa57bf85add20785b314542adfec71bedce7590950eea344fa2"

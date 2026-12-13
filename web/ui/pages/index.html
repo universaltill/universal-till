@@ -277,7 +277,7 @@
        no receipts. Persistent (no dismiss), a status surface, never a
        modal; the icon plus text carries the meaning, not the colour. */}}
   {{ if .shadowDocumentsSuppressed }}
-  <div class="pos-notice info" role="status" data-testid="shadow-documents-banner">
+  <div class="pos-notice info" role="status" data-persist data-testid="shadow-documents-banner">
     <span aria-hidden="true">ⓘ</span>
     <span class="notice-text">{{ T "shadow_documents.banner" }}</span>
   </div>

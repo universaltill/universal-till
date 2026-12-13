@@ -115,12 +115,12 @@
             <td>
               {{ if .DecommissionedOn }}<span class="muted">{{ T "fiscalregister.status.decommissioned" }}</span>{{ else }}{{ T "fiscalregister.status.active" }}{{ end }}
               {{ if .DueSoon }}
-              <div class="pos-notice info" role="status">
+              <div class="pos-notice info" role="status" data-persist>
                 <span class="notice-text">{{ T "fiscalregister.banner.due" }}</span>
               </div>
               {{ end }}
               {{ if .DecommissionDueSoon }}
-              <div class="pos-notice info" role="status">
+              <div class="pos-notice info" role="status" data-persist>
                 <span class="notice-text">{{ T "fiscalregister.banner.due_decommission" }}</span>
               </div>
               {{ end }}
