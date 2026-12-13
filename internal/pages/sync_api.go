@@ -1202,6 +1202,10 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": nil, "error": "unauthorized"})
 			return
 		}
+		// ADR-0259: what this till can do, for the shared order-number start.
+		if caps := strings.Fields(r.Header.Get(orderNoCapsHeader)); len(caps) > 0 && len(caps) <= 16 {
+			_ = repo.RecordTillCapabilities(r.Context(), till.ID, caps, time.Now())
+		}
 		// ut-docs#5058: a replaced main till advertises no link (its link
 		// route refuses), so its tills poll instead of redialling every 30s.
 		link := 1

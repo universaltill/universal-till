@@ -63,6 +63,9 @@ func exempt(path string) bool {
 		// Owner 2026-12-13: an item photo taken on an additional till,
 		// syncTill-authed in the handler.
 		"/api/sync/item-photo",
+		// ADR-0259: an additional till asks the main till for the order
+		// number of a sale, syncTill-authed in the handler.
+		"/api/sync/order-no",
 		// ut-docs#5198: a replica swapping its LAN sync bearer, syncTill-
 		// authed in the handler. Omitting it here would 401 every rotation
 		// -- the /api/sync/stock failure class again -- and the old bearer
