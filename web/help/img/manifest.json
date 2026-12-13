@@ -423,7 +423,7 @@
       "sha256": "b9d907f338bf83982c311e9a75ce4e42bd515501044b18d4c942de3e675f5603"
     },
     "internal/pages/cloud_main_till_address.go": {
-      "sha256": "3c9a7c812a19f16be529a8c3a7f25c69e6e5d300d3382beff6f3583e8b33ef5f"
+      "sha256": "7c5ba92bce4985a22d2222d431f1e2d85ecdd9bc2fd4cc06e831f358268be2a8"
     },
     "internal/pages/cloud_peripherals_report.go": {
       "sha256": "6680340ead268d7bc31c583c45287bb8d0c1c4b49548fe0c858580454e888c0c"
@@ -531,7 +531,7 @@
       "sha256": "dc0246f01147f97d3b7098edf0f615e7ac44f4ba42d10065a3058a188b1045c4"
     },
     "internal/pages/customers_page.go": {
-      "sha256": "e3d136621e2892035018f01e20d839594074707e284382e37865f7a2f16187ce"
+      "sha256": "fd15bafba02dc86e23b2843803a814fde4f1d9fa12f550151c90ffcb81a93fdf"
     },
     "internal/pages/delivery_ticket.go": {
       "sha256": "61f548e15ab2633f1c2dfef3df8d91df0c6853c97df1fa1ddbeb7eee651e6cf3"
@@ -945,7 +945,7 @@
       "sha256": "c51814cd20d1762d1ee20defff533c80ddf4f45bae418a53c79344d3f03845b1"
     },
     "internal/pages/sync_api.go": {
-      "sha256": "6067396f7df9d3d32aa64b471dfe96bb6ec9d71fe0872400e386cab27cadd81f"
+      "sha256": "f6d6dfefee6f5c9d16aecd6a27b9e1a16d6d67837344395627b14fad81831385"
     },
     "internal/pages/sync_assets_prune.go": {
       "sha256": "49f7de83ca376d15ff1a59cb8d9d2b166de7e7c3cac5e93f3879021c7dee7b28"
