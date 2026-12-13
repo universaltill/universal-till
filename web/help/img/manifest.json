@@ -1074,7 +1074,7 @@
       "sha256": "cdaf4ff4fe67aaf9803900e2d787810e017b21f44eaa6d3718b53c891dce39ed"
     },
     "web/public/app.js": {
-      "sha256": "c615d1c5f60abf841a5b1e760a710906fcc784046bc9b05f73f7789b8e01e019"
+      "sha256": "ebe4af2fbcb851a0fa112c8db197befe70069974cae078e94a0e993a0d66c2ec"
     },
     "web/public/assets/category-icons/aftershave.svg": {
       "sha256": "3d0fb2f186b2512eddf01566e9a4f8de21a1e35ad507daca86480204232f09d7"
@@ -1950,7 +1950,7 @@
       "sha256": "ad9c10f72169207128265e55cd24904251319e134f50480aac64661b3ae88a0a"
     },
     "web/ui/pages/index.html": {
-      "sha256": "1b0104acc4e20a7c3b025445769b33ef5af3cd15c3e5ef13a6502ef5440979b7"
+      "sha256": "6158311bc1b62d45a446970dfec358d6c0c320375460bdea5806c484bb2c9317"
     },
     "web/ui/pages/inventory.html": {
       "sha256": "4b7c2442334e0198a66bc6179992a366f78c4da535bc50661571592245284b50"
