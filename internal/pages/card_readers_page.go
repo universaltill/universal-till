@@ -566,6 +566,7 @@ func cardReaderGrid(ctx context.Context, d *common.Deps, grid []data.PaymentMeth
 		stripped = append(stripped, m)
 	}
 	grid = stripped
+	ensureBuiltInReader(ctx, d)
 	repo := data.NewCardReaderRepo(d.Db)
 	rows, err := repo.ListActive(ctx)
 	if err != nil || len(rows) == 0 {
