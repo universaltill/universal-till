@@ -122,7 +122,7 @@ func TestShopTypeConfirm_TypeChangeMovesUnownedValuesWithoutTicks(t *testing.T) 
 	mux, _, d := newFullAuthDeps(t)
 	useRealShopTemplates(t, d)
 	stChange(t, mux, "cafe")
-	stChange(t, mux, "retail") // retail's value moves in on its own: the template is fixed for everyone (owner 2026-12-13)
+	stChange(t, mux, "retail") // retail's value moves in on its own: the template is fixed for everyone
 	if got := stGet(t, d, data.OrderTypePromptModeKey); got != "off" {
 		t.Fatalf("%s = %q after the type change, want the retail value off", data.OrderTypePromptModeKey, got)
 	}

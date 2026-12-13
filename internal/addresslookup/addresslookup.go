@@ -145,7 +145,7 @@ type cached struct {
 func New() *Client {
 	tr := &http.Transport{
 		Proxy:               http.ProxyFromEnvironment,
-		DialContext:         (&net.Dialer{Timeout: 4 * time.Second, Control: refusePrivate}).DialContext,
+		DialContext:         (&net.Dialer{Timeout: 4 * time.Second, Control: refusePrivate}).DialContext, // netaccess:allow Control hook must refuse private IPs; the client is built by netaccess.NewClientWithTransport below, which denies in demo
 		TLSHandshakeTimeout: 4 * time.Second,
 		MaxIdleConns:        2,
 		IdleConnTimeout:     30 * time.Second,

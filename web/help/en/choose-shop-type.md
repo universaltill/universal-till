@@ -5,7 +5,8 @@ section: Setting up your shop
 order: 145
 public: true
 summary: Your shop type tidies the Menu and Settings for the kind of business you run. Nothing is ever disabled, you see a preview before anything changes, and you can undo for 7 days.
-keywords: [shop type, template, retail, cafe, restaurant, barber, salon, market stall, more settings, hidden, undo, tidy, wizard]
+routes: [/settings/recent-changes]
+keywords: [shop type, recent changes, history, template, retail, cafe, restaurant, barber, salon, market stall, more settings, hidden, undo, tidy, wizard]
 ---
 
 # Choose your shop type
@@ -52,6 +53,10 @@ The Settings home is a grid of tiles, one per group of settings. The last tile, 
 After a change, a strip appears above the Menu tiles and the Settings tiles (managers only) offering **Undo** for 7 days. Undo puts the Menu and Settings back as they were before the change, and reverts only the starting values that change applied: a value you edited yourself afterwards is left alone. The strip can be dismissed: **Undo** then appears on the Shop type card in Settings (with the last day it works) and stays there until the 7 days end.
 
 ![The undo strip](img/choose-shop-type-undo.png)
+
+## Recent changes
+
+**Settings → Recent changes** lists every setting and Menu tile change of the last 7 days, newest first: what changed, from what to what, who did it and when. A shop type change or a reset is one folded line ("Shop type changed to Retail: 4 changes") that opens to its rows. Managers can press **Undo** on a single line or on a whole group; a line cannot be undone if the same setting was changed again since, and private values (such as codes and passwords) only ever show as "changed". Undo is available on the main till only.
 
 ## A shop that was set up before shop types
 

@@ -1181,7 +1181,6 @@
            unless the till holds a count (hidden after 7 days or ✕). Managers
            only, same hx-preserve + innerHTML pattern as
            #sb-subscription-mount. Never a modal, never a sale gate. */}}
-      {{ if allowed "settings" }}<span id="sb-refdata-mount" hx-preserve hx-get="/ui/refdata-chip" hx-trigger="load, every 60s"></span>{{ end }}
       {{ if allowed "settings" }}<span id="sb-catalog-sync-mount" hx-preserve hx-get="/ui/catalog-sync-chip" hx-trigger="load, every 60s"></span>{{ end }}
       {{/* ut-docs#3079: the three admin links below (/settings#registration,
            /plugins) render only for a viewer who can open their target —
