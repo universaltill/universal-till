@@ -282,7 +282,7 @@ document.getElementById('import-result').addEventListener('change', function (e)
   </div>
   {{ else if .sampleOnReplica }}
   <p class="muted">{{ T "import.sample.help" }}</p>
-  <div class="pos-notice info" role="status" data-persist data-sample-replica="1"><span class="notice-text">{{ T "import.error.replica_use_primary" }}</span></div>
+  <div class="pos-notice info" role="status" data-persist data-testid="import-replica-notice" data-sample-replica="1"><span class="notice-text">{{ T "import.error.replica_use_primary" }}</span></div>
   {{ else }}
   <p class="muted">{{ T "import.sample.help" }}</p>
   <div id="sample-data-msg" aria-live="polite">

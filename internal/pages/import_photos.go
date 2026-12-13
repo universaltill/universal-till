@@ -306,8 +306,15 @@ func writePhotoReport(w io.Writer, locale string, rep *photoimport.Report, faile
 	if rep.Committed {
 		summaryKey = "photoimport.summary.done"
 	}
-	fmt.Fprintf(w, `<div class="pos-notice success" role="status" data-photo-import-summary="%s"><span class="notice-text">%s</span></div>`,
-		map[bool]string{true: "done", false: "preview"}[rep.Committed], htmlEscape(fmt.Sprintf(T(summaryKey), ok)))
+	// ut-docs#8142: the preview is page state (awaiting the operator's
+	// confirmation), so it must outlive scheduleToastDismiss; the done
+	// summary is one-shot feedback and may expire.
+	persist := ""
+	if !rep.Committed {
+		persist = " data-persist"
+	}
+	fmt.Fprintf(w, `<div class="pos-notice success" role="status" data-photo-import-summary="%s"%s><span class="notice-text">%s</span></div>`,
+		map[bool]string{true: "done", false: "preview"}[rep.Committed], persist, htmlEscape(fmt.Sprintf(T(summaryKey), ok)))
 	fmt.Fprint(w, `<ul class="photo-import-counts">`)
 	for _, s := range photoStatusOrder {
 		if n := rep.Counts[s]; n > 0 {

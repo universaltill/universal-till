@@ -1092,13 +1092,15 @@
   // dollar-backtick expanded to the unescaped markup built so far and
   // defeated the escaping outright, and a `text` containing the literal
   // word LABEL stole the aria-label placeholder's substitution.)
-  function renderNotice(el, level, text) {
+  function renderNotice(el, level, text, persist) {
     if (!el) return;
     el.textContent = '';
     if (!text) return;
     var notice = document.createElement('div');
     notice.className = 'pos-notice ' + level;
     notice.setAttribute('role', level === 'error' ? 'alert' : 'status');
+    // ut-docs#8142: persist=true marks page state that scheduleToastDismiss keeps.
+    if (persist) notice.setAttribute('data-persist', '');
     var body = document.createElement('span');
     body.className = 'notice-text';
     body.textContent = text;
@@ -2098,7 +2100,7 @@
       // renderNotice clears the slot itself when text is falsy, so this is
       // also how a stale "current image is an uploaded photo" notice gets
       // cleared once a freshly-selected row's item isn't a custom photo.
-      renderNotice(builtinIconMsg, 'info', isCustom ? NOTICE_MSG.builtinIconPhotoActive : '');
+      renderNotice(builtinIconMsg, 'info', isCustom ? NOTICE_MSG.builtinIconPhotoActive : '', true);
     }
     builtinIconGrid.querySelectorAll('.builtin-icon-tile').forEach(function (btn) {
       var icon = btn.dataset.icon;

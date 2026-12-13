@@ -343,7 +343,14 @@ func renderVoucherImportResult(w http.ResponseWriter, locale string, T func(stri
 		w.Header().Set("HX-Trigger", voucherImportedEvent)
 	}
 	summary := fmt.Sprintf(T("vouchers_import.result_summary"), imported, httpx.FormatMoney(importedTotalMinor, locale))
-	fmt.Fprintf(&b, `<div class="pos-notice %s" role="%s"><span class="notice-text">%s</span></div>`, level, role, htmlEscape(summary))
+	// ut-docs#8142: a summary that heads a table of rejected rows is page
+	// state (the rows stay on screen), so it persists; a clean import is a
+	// one-shot toast.
+	persist := ""
+	if len(allIssues) > 0 {
+		persist = " data-persist"
+	}
+	fmt.Fprintf(&b, `<div class="pos-notice %s" role="%s"%s><span class="notice-text">%s</span></div>`, level, role, persist, htmlEscape(summary))
 	writeVoucherIssuesTable(&b, T, allIssues)
 	_, _ = w.Write(b.Bytes())
 }

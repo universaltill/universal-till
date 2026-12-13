@@ -1256,13 +1256,15 @@ window.utCurrency = (function(){
 // app.js is a static, non-templated asset, so it can't call {{ T }} itself;
 // this is the same data-attribute convention utCurrency (top of this file)
 // and base.html's data-conn-online/offline already use for the same reason.
-function renderNotice(el, level, text){
+function renderNotice(el, level, text, persist){
   if (!el) return;
   el.textContent = '';
   if (!text) return;
   var notice = document.createElement('div');
   notice.className = 'pos-notice ' + level;
   notice.setAttribute('role', level === 'error' ? 'alert' : 'status');
+  // ut-docs#8142: persist=true marks page state that scheduleToastDismiss keeps.
+  if (persist) notice.setAttribute('data-persist', '');
   var body = document.createElement('span');
   body.className = 'notice-text';
   body.textContent = text;
