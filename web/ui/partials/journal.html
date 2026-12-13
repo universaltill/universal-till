@@ -2,7 +2,7 @@
 <div class="journal" id="journal" {{ if .OOB }}hx-swap-oob="true"{{ end }}>
   <h2>{{ T "journal.title" }}</h2>
   {{ if .ShowFilters }}
-    <form class="journal-filters">
+    <form class="journal-filters" hx-get="/ui/journal?limit=full" hx-target="#journal" hx-swap="outerHTML">
       <label>{{ T "journal.filter.till" }}
         <select name="till" hx-get="/ui/journal?limit=full" hx-target="#journal" hx-swap="outerHTML" hx-include="closest form">
           <option value="" {{ if eq .SelectedTill "" }}selected{{ end }}>{{ T "reports.this_till" }}</option>
