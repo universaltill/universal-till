@@ -613,7 +613,7 @@
                  every catalog_management holder: the shop's rembg service
                  when configured, else the built-in model (ut-docs#4137). */}}
             {{ if .AICutout }}{{ template "photo_cutout" (dict "Engine" .AICutout "ID" "image-cutout" "Input" "image-file" "Retake" "image-camera-btn" "Color" "item-color") }}{{ end }}
-            <button class="btn" type="submit">{{ T "catalog.upload_image" }}</button>
+            <button class="btn" type="submit" id="image-upload-btn" disabled>{{ T "catalog.upload_image" }}</button>
             <div id="image-msg" class="muted" style="min-height:1.2rem"></div>
           </form>
 
@@ -1732,7 +1732,7 @@
   var viewfinderCancelBtn = document.getElementById('image-viewfinder-cancel-btn');
   var viewfinderMsg = document.getElementById('image-viewfinder-msg');
   var cameraBtn = document.getElementById('image-camera-btn');
-  var VIEWFINDER_MSG = { notReady: "{{ T "catalog.viewfinder.not_ready" }}", addPhoto: "{{ T "catalog.add_photo" }}" };
+  var VIEWFINDER_MSG = { notReady: "{{ T "catalog.viewfinder.not_ready" }}", addPhoto: "{{ T "catalog.add_photo" }}", unavailable: "{{ T "catalog.camera_unavailable" }}" };
   var viewfinderStream = null;
   // ut-docs#3133: preview of the current / just-taken picture. A pending
   // (not yet uploaded) file shows through an object URL, revoked when
@@ -1783,6 +1783,7 @@
     // ut-docs#3127: the "Remove background" offer goes with the pick.
     if (window.utPhotoCutout) window.utPhotoCutout.reset('image-cutout');
     paintExistingCutout();
+    syncUploadBtn();
   }
   // ut-docs#3127: with background removal configured, a photo assigned
   // here (camera input, viewfinder capture — DataTransfer fires no
@@ -1795,11 +1796,17 @@
   function offerCutout(autoSave) {
     imageFileInput.dispatchEvent(new CustomEvent('photo-cutout:pick', { bubbles: true, detail: { autoSave: autoSave } }));
   }
+  // Upload Image is off until a picture is waiting to be saved.
+  var imageUploadBtn = document.getElementById('image-upload-btn');
+  function syncUploadBtn() {
+    if (imageUploadBtn) imageUploadBtn.disabled = !(imageFileInput.files && imageFileInput.files.length);
+  }
   function showPendingFile(file) {
     var url = URL.createObjectURL(file);
     showImagePreview(url);
     pendingPreviewURL = url;
     paintExistingCutout();
+    syncUploadBtn();
   }
   // True from the moment getUserMedia is requested until stopViewfinder()
   // runs (covering both "already open" and "still starting") so a second
@@ -1844,8 +1851,17 @@
   }
   function openViewfinder() {
     viewfinderBusy = true;
+    var cameraGaveUp = false, cameraTimer = setTimeout(function () {
+      // A desktop webview with no camera access never answers: stop waiting so
+      // the button works again, and say so (the picker below does nothing there).
+      cameraGaveUp = true; viewfinderBusy = false;
+      document.getElementById('image-msg').textContent = VIEWFINDER_MSG.unavailable;
+    }, 5000);
     navigator.mediaDevices.getUserMedia({ video: { facingMode: viewfinderFacing() } })
       .then(function (stream) {
+        clearTimeout(cameraTimer);
+        if (cameraGaveUp) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+        document.getElementById('image-msg').textContent = '';
         viewfinderStream = stream;
         viewfinderVideo.srcObject = stream;
         viewfinder.hidden = false;
@@ -1859,7 +1875,13 @@
         viewfinderVideo.play().catch(function () {});
         viewfinderCaptureBtn.focus();
       })
-      .catch(function () { viewfinderBusy = false; imageFileCamera.click(); });
+      .catch(function () {
+        clearTimeout(cameraTimer);
+        viewfinderBusy = false;
+        if (cameraGaveUp) return;
+        document.getElementById('image-msg').textContent = VIEWFINDER_MSG.unavailable;
+        imageFileCamera.click();
+      });
   }
 
   // ut-docs#4096: on iPhone and iPad the system camera is the better tool
@@ -2001,7 +2023,25 @@
   // ut-docs#4839: Retake dropped the saved photo's copy; the button is back
   // if the camera is cancelled.
   if (imageFileInput) imageFileInput.addEventListener('photo-cutout:cleared', paintExistingCutout);
+  // A big file from Choose File is made small here, like a camera photo
+  // (shrinkPhoto above), instead of reaching the server's size limit. The
+  // shrunk copy is put back and the change event runs again once.
+  var bigPickReplayed = false;
   imageFileInput.addEventListener('change', function (ev) {
+    var f = this.files && this.files[0];
+    if (bigPickReplayed) { bigPickReplayed = false; return; }
+    if (!f || f.size <= 1536 * 1024) return;
+    ev.stopImmediatePropagation();
+    shrinkPhoto(f).then(function (small) {
+      var dt = new DataTransfer();
+      dt.items.add(small);
+      imageFileInput.files = dt.files;
+      bigPickReplayed = true;
+      imageFileInput.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  });
+  imageFileInput.addEventListener('change', function (ev) {
+    syncUploadBtn();
     if (this.files && this.files[0]) { imageFileNameEl.textContent = this.files[0].name; showPendingFile(this.files[0]); }
     if (appleTouch && this.files && this.files[0]) {
       // photo-cutout.js's document-level change listener would offer the
@@ -2044,6 +2084,7 @@
         if (document.getElementById('image-item-id').value === id) {
           imageFileInput.value = '';
           imageFileNameEl.textContent = '';
+          syncUploadBtn();
         }
         // ut-docs#1844: an upload also changes what the built-in icon
         // grid should show (is_custom becomes true, any previously-pressed

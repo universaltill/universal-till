@@ -1,4 +1,5 @@
 {
+  "catalog.camera_unavailable": {"description": "Shown under the item image buttons when Take a Photo cannot open a camera (desktop app without camera access). One short line pointing to Choose File.", "review": "standard", "max_length": 45},
   "card_reader.kind.builtin": {"description": "Short line under the card reader name on the Stripe reader app pay screen: the reader is the device itself. Keep it two words.", "review": "standard", "max_length": 20},
   "tills.pairing.reader_restart_unavailable": {"description": "Shown on the Stripe reader app after joining a shop when the app cannot restart itself. One short sentence telling the person to close and reopen the app.", "review": "standard", "max_length": 90},
   "basket.col.price": {"description": "Column heading above the unit prices in the sell-screen basket. Shown in capitals in a narrow column (about 4rem); keep it one short word. A longer word is cut off with an ellipsis.", "review": "standard", "max_length": 8},

@@ -639,6 +639,7 @@
   "agent.items.open_catalog": "Show these in the catalog",
   "catalog.tab.details": "Details",
   "catalog.take_photo": "Take a Photo",
+  "catalog.camera_unavailable": "Camera not available. Choose a file.",
   "catalog.add_photo": "Add photo",
   "catalog.tax_code": "Tax code",
   "catalog.tax_code.inactive": "inactive",
