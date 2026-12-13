@@ -122,9 +122,14 @@ type Client struct {
 
 	run chan struct{} // 1-slot: one pull at a time
 
-	mu       sync.Mutex
-	last     map[Trigger]time.Time
-	blocked  time.Time
+	mu      sync.Mutex
+	last    map[Trigger]time.Time
+	blocked time.Time
+	// cloudOn: the cloud answered a pull with 200 in this process, so the key
+	// pull is switched on for this shop. A paid shop's typed key is uploaded
+	// only then: while the switch is off (it ships off until Legal signs,
+	// ADR-0258) a key never leaves the till, not even to be refused.
+	cloudOn  bool
 	status   map[string]string
 	uploaded map[string]int64
 }
@@ -293,6 +298,9 @@ func (c *Client) Pull(ctx context.Context, t Trigger) {
 		}
 		return
 	}
+	c.mu.Lock()
+	c.cloudOn = status == http.StatusOK
+	c.mu.Unlock()
 	if status != http.StatusOK {
 		label := c.refusal(status, header, raw)
 		for _, it := range items {
@@ -431,6 +439,18 @@ func (c *Client) Upload(ctx context.Context, pluginID, key string) {
 	ver, origin, err := c.cfg.Local.LocalMeta(ctx, pluginID, key)
 	if err != nil || origin != "till" || ver <= 0 {
 		return
+	}
+	if c.cfg.Paid(ctx) {
+		c.mu.Lock()
+		on := c.cloudOn
+		c.mu.Unlock()
+		if !on {
+			// Not known to be switched on: ask first (names and a version
+			// only). The pull uploads the typed key itself when the cloud
+			// answers none or not_set; a cloud that is off gets no key.
+			c.Pull(ctx, TriggerStart)
+			return
+		}
 	}
 	c.doUpload(ctx, base, bearer, pluginID, key)
 }

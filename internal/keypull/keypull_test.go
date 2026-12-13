@@ -3,6 +3,7 @@ package keypull
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -322,11 +323,19 @@ func TestUploadSendsATypedKeyAndNeverEchoesIt(t *testing.T) {
 	e.set.rows[e.set.k(stripeID, stripeKey)] = &row{ver: 1, origin: "till", value: fakeValue}
 	var sent map[string]any
 	e.handle = func(w http.ResponseWriter, r *http.Request, body map[string]any) {
+		if strings.HasSuffix(r.URL.Path, "/pull") {
+			// the till asks first (names only): the cloud is on and holds no key
+			if strings.Contains(fmt.Sprint(body), fakeValue) {
+				t.Error("the pull carried the key")
+			}
+			_, _ = w.Write(pullAnswer(map[string]any{"plugin_id": stripeID, "setting_key": stripeKey, "status": "not_set", "ver": 0}))
+			return
+		}
 		sent = body
 		_, _ = w.Write([]byte(`{"data":{"plugin_id":"` + stripeID + `","setting_key":"` + stripeKey + `","ver":2,"state":"waiting"}}`))
 	}
 	e.c.Upload(context.Background(), stripeID, stripeKey)
-	if e.reqs[0] != "/v1/stores/plugin-secrets/upload" || sent["value"] != fakeValue || sent["setting_key"] != stripeKey || sent["ver"] != float64(1) {
+	if len(e.reqs) != 2 || e.reqs[1] != "/v1/stores/plugin-secrets/upload" || sent["value"] != fakeValue || sent["setting_key"] != stripeKey || sent["ver"] != float64(1) {
 		t.Fatalf("upload = %v %v", e.reqs, sent)
 	}
 	if e.c.Status(stripeID, stripeKey) != StatusUploaded {
@@ -364,6 +373,10 @@ func TestUploadSkipsACloudOriginKeyAndAStaleAnswerKeepsTheTillKey(t *testing.T) 
 	e2 := newEnv(t)
 	e2.set.rows[e2.set.k(stripeID, stripeKey)] = &row{ver: 1, origin: "till", value: fakeValue}
 	e2.handle = func(w http.ResponseWriter, r *http.Request, body map[string]any) {
+		if strings.HasSuffix(r.URL.Path, "/pull") {
+			_, _ = w.Write(pullAnswer(map[string]any{"plugin_id": stripeID, "setting_key": stripeKey, "status": "none", "ver": 4}))
+			return
+		}
 		w.WriteHeader(409)
 		_, _ = w.Write([]byte(`{"error":{"code":"stale_version"},"data":{"ver":4}}`))
 	}
@@ -402,6 +415,32 @@ func TestNoValueOrBlobInStatusOrLogsSurface(t *testing.T) {
 	for _, s := range e.c.Statuses() {
 		if strings.Contains(s, fakeValue) || len(s) > 24 {
 			t.Fatalf("status %q", s)
+		}
+	}
+}
+
+// Review 2026-12-13: the switch ships OFF until Legal signs (ADR-0258). While
+// the cloud says not_enabled (or the plan is not paid there), a key typed on
+// the till never leaves it: no request carries the value, not even one the
+// cloud would refuse.
+func TestUploadNeverSendsTheKeyWhileTheCloudIsOff(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		code   string
+	}{{404, "not_enabled"}, {402, "plan_required"}} {
+		e := newEnv(t)
+		e.set.rows[e.set.k(stripeID, stripeKey)] = &row{ver: 1, origin: "till", value: fakeValue}
+		e.handle = func(w http.ResponseWriter, r *http.Request, body map[string]any) {
+			if strings.Contains(fmt.Sprint(body), fakeValue) || strings.HasSuffix(r.URL.Path, "/upload") {
+				t.Errorf("%s: the key left the till (%s)", tc.code, r.URL.Path)
+			}
+			w.WriteHeader(tc.status)
+			_, _ = w.Write([]byte(`{"error":{"code":"` + tc.code + `"}}`))
+		}
+		e.c.Upload(context.Background(), stripeID, stripeKey)
+		e.c.Upload(context.Background(), stripeID, stripeKey)
+		if len(e.reqs) != 1 || !strings.HasSuffix(e.reqs[0], "/pull") {
+			t.Fatalf("%s: requests = %v, want one pull and no upload", tc.code, e.reqs)
 		}
 	}
 }
