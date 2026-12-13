@@ -19,6 +19,10 @@
     {
       "key": "catalog_pre_pack_unit_price_enabled",
       "value": "1"
+    },
+    {
+      "key": "receipt.show_tracking_qr",
+      "value": "false"
     }
   ],
   "settings": {

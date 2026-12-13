@@ -16,6 +16,7 @@ func init() {
 		"customers.cashier_quick_add":         boolTF,
 		"kiosk.idle_reset_seconds":            {Int: true, Min: 0, Max: 600},
 		"catalog_pre_pack_unit_price_enabled": {Values: []string{"1", "0"}},
+		"receipt.show_tracking_qr":            {Values: []string{"true", "false"}},
 	})
-	shopoverrides.RegisterTemplateDefaultKeys([]string{"sale.order_type_prompt", "sale.display_no_scheme", "sale.browsing_mode", "pos.allow_negative_inventory", "sell.ask_staff", "customers.cashier_quick_add", "kiosk.idle_reset_seconds", "catalog_pre_pack_unit_price_enabled"})
+	shopoverrides.RegisterTemplateDefaultKeys([]string{"sale.order_type_prompt", "sale.display_no_scheme", "sale.browsing_mode", "pos.allow_negative_inventory", "sell.ask_staff", "customers.cashier_quick_add", "kiosk.idle_reset_seconds", "catalog_pre_pack_unit_price_enabled", "receipt.show_tracking_qr"})
 }

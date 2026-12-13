@@ -64,6 +64,7 @@ var templateDefaultTable = map[string]templateDefaultMeta{
 	"receipt.logo_align": {group: "settings.group.receipt", options: map[string]string{
 		"left": "designer.receipt.logo_left", "center": "designer.receipt.logo_center", "right": "designer.receipt.logo_right"}},
 	"reports.business_day_start": {group: "settings.group.reports"},
+	"receipt.show_tracking_qr":   {group: "settings.group.receipt"},
 }
 
 // withTemplateDefaults marks the registry entries of templateDefaultTable.

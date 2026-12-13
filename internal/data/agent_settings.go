@@ -316,6 +316,12 @@ var AgentSettings = withTemplateDefaults(withNoticeRead([]AgentSetting{
 		LabelKey: "designer.receipt.show_logo", Kind: AgentSettingBool, ReadValue: true,
 		On: "true", Off: "false", Default: "false",
 		Type: SettingTypeBool, Tier: SettingTierNormal},
+	// ut-docs#908: the order-tracking QR on the receipt. Unset follows the
+	// order-type prompt (on unless the prompt is off); a shop type states it.
+	{Key: "receipt.show_tracking_qr", Region: "receipt-designer", Page: "/receipt-designer",
+		LabelKey: "designer.receipt.show_tracking_qr", Kind: AgentSettingBool, ReadValue: true,
+		On: "true", Off: "false", Default: "true",
+		Type: SettingTypeBool, Tier: SettingTierNormal},
 	{Key: "receipt.logo_align", Region: "receipt-designer", Page: "/receipt-designer",
 		LabelKey: "designer.receipt.logo_align", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeEnum, Tier: SettingTierNormal, Default: "center",

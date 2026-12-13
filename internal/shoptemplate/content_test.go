@@ -142,7 +142,7 @@ var contentCases = []struct {
 			"settings-notices": adv, "settings-stock-tracking": ess, "settings-printer": ess,
 		}),
 		hidden: []string{"/bluetooth-devices", "/customers", "/kitchen-stations", "/open-orders", "/tables"},
-		seeds:  []Seed{{Key: "sale.order_type_prompt", Value: "off"}, {Key: "sale.browsing_mode", Value: "strip_overflow"}, {Key: "catalog_pre_pack_unit_price_enabled", Value: "1"}},
+		seeds:  []Seed{{Key: "sale.order_type_prompt", Value: "off"}, {Key: "sale.browsing_mode", Value: "strip_overflow"}, {Key: "catalog_pre_pack_unit_price_enabled", Value: "1"}, {Key: "receipt.show_tracking_qr", Value: "false"}},
 	},
 	{
 		id: "cafe",
@@ -177,7 +177,7 @@ var contentCases = []struct {
 		hidden: []string{"/bluetooth-devices", "/channel-orders", "/designer", "/kitchen-stations", "/open-orders", "/orders", "/tables"},
 		// #7908: a service shop sells without tracking stock and browses by
 		// the category strip.
-		seeds: []Seed{{Key: "sale.order_type_prompt", Value: "off"}, {Key: "pos.allow_negative_inventory", Value: "true"}, {Key: "sale.browsing_mode", Value: "strip_overflow"}, {Key: "sell.ask_staff", Value: "true"}, {Key: "customers.cashier_quick_add", Value: "true"}},
+		seeds: []Seed{{Key: "sale.order_type_prompt", Value: "off"}, {Key: "pos.allow_negative_inventory", Value: "true"}, {Key: "sale.browsing_mode", Value: "strip_overflow"}, {Key: "sell.ask_staff", Value: "true"}, {Key: "customers.cashier_quick_add", Value: "true"}, {Key: "receipt.show_tracking_qr", Value: "false"}},
 	},
 	{
 		id: "market_stall",

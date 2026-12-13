@@ -27,6 +27,10 @@
     {
       "key": "customers.cashier_quick_add",
       "value": "true"
+    },
+    {
+      "key": "receipt.show_tracking_qr",
+      "value": "false"
     }
   ],
   "settings": {

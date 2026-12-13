@@ -94,6 +94,7 @@
         "receipt.show_logo",
         "receipt.show_sku",
         "receipt.show_staff",
+        "receipt.show_tracking_qr",
         "sale.browsing_mode",
         "sale.display_no_scheme",
         "sale.order_type_prompt",

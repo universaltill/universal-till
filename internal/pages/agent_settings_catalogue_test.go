@@ -35,7 +35,7 @@ func TestAgentSettingsCatalogue_CoversEverySettingsRegion_4129(t *testing.T) {
 		// Shop-type template keys (owner 2026-12-13): shop-wide, owned by the
 		// receipt designer and the Reports end-of-day tab, shown read-only.
 		"receipt.show_sku": true, "receipt.show_staff": true, "receipt.show_barcode": true, "receipt.show_logo": true,
-		"receipt.logo_align": true, "reports.business_day_start": true,
+		"receipt.logo_align": true, "reports.business_day_start": true, "receipt.show_tracking_qr": true,
 		"printer.receipt_policy": true, "receipt.header1": true, "receipt.header2": true, "receipt.header3": true,
 		"receipt.footer": true, "notices.enabled": true, "sync.user_change_nudge": true, "invoice.seller_address": true, "invoice.seller_vat_no": true, "registration.stopped": true,
 		"registration.stopped_at":   true, // ut-docs#7740: stamp written with registration.stopped, tier never

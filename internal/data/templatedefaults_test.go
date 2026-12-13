@@ -47,12 +47,12 @@ func TestTemplateDefaults_FlaggedEntriesAreSafeAndTyped(t *testing.T) {
 // The seed whitelist is the registry: the unverified candidates of the audit
 // stay out until they are registered and decided.
 func TestTemplateDefaults_WhitelistIsTheRegistryAndUnverifiedKeysStayOut(t *testing.T) {
-	for _, k := range []string{"pos.allow_negative_inventory", "sell.ask_staff", "customers.cashier_quick_add", "sale.order_type_prompt", "sale.display_no_scheme", "sale.browsing_mode", "kiosk.idle_reset_seconds", CatalogImportBarcodeFromSKUDefaultKey, CatalogPrePackUnitPriceEnabledKey, "receipt.show_sku", "receipt.show_staff", "receipt.show_barcode", "receipt.show_logo", "receipt.logo_align", "reports.business_day_start"} {
+	for _, k := range []string{"pos.allow_negative_inventory", "sell.ask_staff", "customers.cashier_quick_add", "sale.order_type_prompt", "sale.display_no_scheme", "sale.browsing_mode", "kiosk.idle_reset_seconds", CatalogImportBarcodeFromSKUDefaultKey, CatalogPrePackUnitPriceEnabledKey, "receipt.show_sku", "receipt.show_staff", "receipt.show_barcode", "receipt.show_logo", "receipt.logo_align", "reports.business_day_start", "receipt.show_tracking_qr"} {
 		if !shoptemplate.IsSeedable(k) {
 			t.Errorf("%s is verified defaultable", k)
 		}
 	}
-	for _, k := range []string{"printer.auto_print", "printer.voucher_slip", "receipt.header1", "receipt.footer", "receipt.show_tracking_qr", "store.currency_display", "barcode_enabled_symbologies", "pos.zero_total_completes", "printer.receipt_policy", "kiosk.payment_mode", "store.staff_locales", "payments.tips_enabled", "receipt.show_tax", "receipt.show_vat", "payments.default_method", "store.name", "auth.idle_lock_minutes", "unknown.future_key"} {
+	for _, k := range []string{"printer.auto_print", "printer.voucher_slip", "receipt.header1", "receipt.footer", "store.currency_display", "store.locale", "locations.address_enabled", "update.auto_enabled", "barcode_enabled_symbologies", "pos.zero_total_completes", "printer.receipt_policy", "kiosk.payment_mode", "store.staff_locales", "payments.tips_enabled", "receipt.show_tax", "receipt.show_vat", "payments.default_method", "store.name", "auth.idle_lock_minutes", "unknown.future_key"} {
 		if shoptemplate.IsSeedable(k) {
 			t.Errorf("%s must not be defaultable yet", k)
 		}

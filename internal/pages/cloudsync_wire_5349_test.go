@@ -208,7 +208,7 @@ func TestReportedReadOnlyTillSettingKeys_Pinned_5349(t *testing.T) {
 		// Shop-type template keys (owner 2026-12-13): the shop's values ride
 		// the heartbeat so my. shows them (paid shop = all data in the cloud);
 		// not remote-writable, no secret, no money/tax.
-		"receipt.show_sku", "receipt.show_staff", "receipt.show_barcode", "receipt.show_logo", "receipt.logo_align", "reports.business_day_start",
+		"receipt.show_sku", "receipt.show_staff", "receipt.show_barcode", "receipt.show_logo", "receipt.logo_align", "reports.business_day_start", "receipt.show_tracking_qr",
 	}
 	got := append([]string(nil), reportedReadOnlyTillSettingKeys...)
 	slices.Sort(got)
