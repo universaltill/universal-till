@@ -111,6 +111,14 @@ func hostTapToPayRequest(ctx context.Context, m api.Module, _, _, dstPtr, dstCap
 		return hostErrDenied
 	}
 	res, err := CollectTap(ctx, s.db, b)
+	if err == nil && res.Status != devicepay.StatusApproved {
+		// The reason is what the device said went wrong; it never carries a
+		// card number or secret (devicepay.parseResult is strict).
+		logging.L().Infof("[wasm:%s] tap_to_pay_request: %s reason=%q decline_code=%q", s.pluginID, res.Status, res.Reason, res.DeclineCode)
+	}
+	if err == nil {
+		res = tapDeclineWithReason(res)
+	}
 	if err != nil {
 		if errors.Is(err, errTapDenied) {
 			return hostErrDenied

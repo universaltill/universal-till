@@ -7,6 +7,7 @@ import com.universaltill.pos.tap.CloudException
 import com.universaltill.pos.tap.CollectOutcome
 import com.universaltill.pos.tap.ConfirmOutcome
 import com.universaltill.pos.tap.ConnectAttempt
+import com.universaltill.pos.tap.DetailCode
 import com.universaltill.pos.tap.FlightGate
 import com.universaltill.pos.tap.IntentDecision
 import com.universaltill.pos.tap.IntentResult
@@ -34,7 +35,13 @@ class AppsOnDevicesReader(
     private val main: MainPoster,
     private val io: Executor,
     private val connectTimeoutMs: Long = ConnectAttempt.TIMEOUT_MS,
+    /** One line per connect failure, carrying the SDK error code (code-shaped only; never a message or a token). */
+    private val log: (String) -> Unit = {},
 ) : Reader {
+    @Volatile private var connectDetail: String? = null
+
+    override val lastConnectDetail: String? get() = connectDetail
+
     override val handsOffUi: Boolean get() = true
 
     /** Main thread only. Cleared by the SDK's disconnect callback; re-checked against the SDK on every use. */
@@ -56,6 +63,8 @@ class AppsOnDevicesReader(
             val attempt =
                 ConnectAttempt(scheduler, connectTimeoutMs, abort = { handle?.cancel {} }) { err ->
                     connected = err == null
+                    connectDetail = err?.let { DetailCode.stripe(it) }
+                    if (err != null) log("reader connect failed: ${DetailCode.shaped(err) ?: "unreadable"}")
                     gate.finish(err?.let { connectError(it) })
                 }
             handle = client.discoverAndConnect { err -> main.post { attempt.end(err) } }
@@ -63,13 +72,16 @@ class AppsOnDevicesReader(
     }
 
     /**
-     * SDK connect error names -> the engine's start-error vocabulary. A busy reader (another session owns it) and
-     * anything unrecognised are "not_ready": nothing exists yet, nothing was charged.
+     * SDK connect error names -> the engine's start-error vocabulary. Nothing exists yet and nothing was charged,
+     * but the cashier is told WHY: no reader found at all ("reader_not_found": discovery ended or timed out empty)
+     * is not the same as a reader that was found and refused the connection ("reader_connect_failed"). The raw SDK
+     * code goes to the log line and to the setup detail, never into a payment verdict.
      */
     private fun connectError(err: String): String =
         when (err) {
             "not_ready", "offline", "connect_incomplete" -> err
-            else -> if (StripeErrorMapper.reason(err) == "network") "offline" else "not_ready"
+            "reader_error" -> "reader_not_found"
+            else -> if (StripeErrorMapper.reason(err) == "network") "offline" else "reader_connect_failed"
         }
 
     /** The cloud creates the PaymentIntent (direct charge, metadata, no fee); the reader only reads it back to collect. */

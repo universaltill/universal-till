@@ -84,6 +84,13 @@ const (
 	declineCodeNoSecretKey      = "no_secret_key"
 	declineCodeInvalidSecretKey = "invalid_secret_key"
 	declineCodeNetworkError     = "network_error"
+	// Device refusals before any payment existed (internal/plugins
+	// tapDeclineWithReason): the reader could not start, is not in front, the
+	// shop is not set up for card payments, or this device is not confirmed.
+	declineCodeReaderNotReady      = "reader_not_ready"
+	declineCodeReaderNotForeground = "reader_not_foreground"
+	declineCodeNotOnboarded        = "not_onboarded"
+	declineCodeNotEnrolled         = "not_enrolled"
 )
 
 // tenderDeclineKey maps a plugin decline to the message key shown to the
@@ -106,6 +113,14 @@ func tenderDeclineKey(exitErr *plugins.HandlerExitError) string {
 			return "pos.toast.payment_declined_key_rejected"
 		case declineCodeNetworkError:
 			return "pos.toast.payment_declined_network"
+		case declineCodeReaderNotReady:
+			return "pos.toast.payment_declined_reader_not_ready"
+		case declineCodeReaderNotForeground:
+			return "pos.toast.payment_declined_reader_not_foreground"
+		case declineCodeNotOnboarded:
+			return "pos.toast.payment_declined_not_onboarded"
+		case declineCodeNotEnrolled:
+			return "pos.toast.payment_declined_not_enrolled"
 		}
 	}
 	return "pos.toast.payment_declined"

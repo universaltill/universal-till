@@ -165,10 +165,17 @@ class AppsOnDevicesReaderTest {
 
     // --- connection ---------------------------------------------------------------------------------------------
 
-    @Test fun readerUnreachableAtConnectIsRefusedNotReady() {
+    @Test fun readerThatRefusesTheConnectionSaysSo() {
         sdk.connectError = "READER_BUSY"
         pay()
-        assertEquals("not_ready", refused())
+        assertEquals("reader_connect_failed", refused())
+        assertTrue("no intent was created", cloud.sessions.isEmpty())
+    }
+
+    @Test fun discoveryThatFindsNoReaderSaysSo() {
+        sdk.connectError = "reader_error"
+        pay()
+        assertEquals("reader_not_found", refused())
         assertTrue("no intent was created", cloud.sessions.isEmpty())
     }
 

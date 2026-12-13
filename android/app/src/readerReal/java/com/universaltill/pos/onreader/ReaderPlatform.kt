@@ -19,7 +19,8 @@ object ReaderPlatform {
         if (Build.VERSION.SDK_INT < ReaderBuild.MIN_SDK) return null
         val prefs = TapPrefs(appContext)
         val client = StripeAppsOnDevicesClient(appContext, cloud)
-        val reader = AppsOnDevicesReader(client, cloud, MainScheduler(), OnReaderThreads.mainPoster(), OnReaderThreads.io())
+        val reader = AppsOnDevicesReader(client, cloud, MainScheduler(), OnReaderThreads.mainPoster(), OnReaderThreads.io(),
+            log = { android.util.Log.w("UTReader", it) })
         // Init on the calling (main) thread now; a failure leaves it uninitialised and readiness reports sdk_missing.
         client.init()
         val probe = ReaderDeviceProbe(appContext) { client.isInitialised() }

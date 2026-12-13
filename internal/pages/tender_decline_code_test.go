@@ -33,6 +33,10 @@ func TestTenderDeclineKey_Table(t *testing.T) {
 		{"no_secret_key", exit("no_secret_key"), "pos.toast.payment_declined_key_missing"},
 		{"invalid_secret_key", exit("invalid_secret_key"), "pos.toast.payment_declined_key_rejected"},
 		{"network_error", exit("network_error"), "pos.toast.payment_declined_network"},
+		{"reader_not_ready", exit("reader_not_ready"), "pos.toast.payment_declined_reader_not_ready"},
+		{"reader_not_foreground", exit("reader_not_foreground"), "pos.toast.payment_declined_reader_not_foreground"},
+		{"not_onboarded", exit("not_onboarded"), "pos.toast.payment_declined_not_onboarded"},
+		{"not_enrolled", exit("not_enrolled"), "pos.toast.payment_declined_not_enrolled"},
 	}
 	for _, c := range cases {
 		if got := tenderDeclineKey(c.in); got != c.want {
@@ -43,15 +47,19 @@ func TestTenderDeclineKey_Table(t *testing.T) {
 
 func TestTender_DeclineCodeMapsTo402Message(t *testing.T) {
 	cases := map[string]string{
-		"card_declined":      "pos.toast.payment_declined",
-		"weird":              "pos.toast.payment_declined",
-		"no_reader":          "pos.toast.payment_declined_no_reader",
-		"reader_offline":     "pos.toast.payment_declined_reader_offline",
-		"reader_busy":        "pos.toast.payment_declined_reader_busy",
-		"auth_failed":        "pos.toast.payment_declined_auth_failed",
-		"no_secret_key":      "pos.toast.payment_declined_key_missing",
-		"invalid_secret_key": "pos.toast.payment_declined_key_rejected",
-		"network_error":      "pos.toast.payment_declined_network",
+		"card_declined":         "pos.toast.payment_declined",
+		"weird":                 "pos.toast.payment_declined",
+		"no_reader":             "pos.toast.payment_declined_no_reader",
+		"reader_offline":        "pos.toast.payment_declined_reader_offline",
+		"reader_busy":           "pos.toast.payment_declined_reader_busy",
+		"auth_failed":           "pos.toast.payment_declined_auth_failed",
+		"no_secret_key":         "pos.toast.payment_declined_key_missing",
+		"invalid_secret_key":    "pos.toast.payment_declined_key_rejected",
+		"network_error":         "pos.toast.payment_declined_network",
+		"reader_not_ready":      "pos.toast.payment_declined_reader_not_ready",
+		"reader_not_foreground": "pos.toast.payment_declined_reader_not_foreground",
+		"not_onboarded":         "pos.toast.payment_declined_not_onboarded",
+		"not_enrolled":          "pos.toast.payment_declined_not_enrolled",
 	}
 	for code, key := range cases {
 		t.Run(code, func(t *testing.T) {
