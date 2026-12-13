@@ -263,6 +263,11 @@ jobs:
         run: bash scripts/ci/guard-migration-version-collision.sh
       - name: Migration-version-collision guard regression test
         run: bash scripts/ci/guard-migration-version-collision_test.sh
+      # ADR-0100 / ut-docs#8162: shipped migrations match the last release tag.
+      - name: Migration tag-compare guard
+        run: bash scripts/ci/guard-migration-tag-compare.sh
+      - name: Migration tag-compare guard regression test
+        run: bash scripts/ci/guard-migration-tag-compare_test.sh
       # ADR-0127 §7c (ut-docs#3372): no migration names a card number,
       # BIN/IIN, CVV/CVC, track data or PIN block -- card data is PSP-vault only.
       - name: Card-data schema guard

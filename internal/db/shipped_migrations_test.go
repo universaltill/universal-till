@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// shippedMigrationChecksums pins the migrationChecksum of every migration
+// shippedMigrationChecksums pins the MigrationChecksum of every migration
 // file that has merged to main, as LITERALS — deliberately not computed
 // from the files at test time, which would be a tautology.
 //
@@ -23,9 +23,9 @@ import (
 //
 // Every file under internal/db/migrations/ is frozen the moment it merges.
 // Adding a migration is therefore two edits: the new NNN_*.sql, and its
-// checksum line here (compute it with migrationChecksum — e.g. run this
+// checksum line here (compute it with MigrationChecksum — e.g. run this
 // test and copy the "got" value from the failure). Comment-only edits do
-// not change migrationChecksum and stay allowed
+// not change MigrationChecksum and stay allowed
 // (TestMigrationChecksum_IgnoresCommentsNotStatements below proves it).
 //
 // Version 1's value is the checksum every till that installed
@@ -196,10 +196,10 @@ func shippedMigrationProblems(migs []migration, pinned map[int]string) []string 
 	onDisk := make(map[int]bool, len(migs))
 	for _, m := range migs {
 		onDisk[m.Version] = true
-		got := migrationChecksum(m.SQL)
+		got := MigrationChecksum(m.SQL)
 		want, ok := pinned[m.Version]
 		if !ok {
-			problems = append(problems, fmt.Sprintf("migration %s is not pinned: add its migrationChecksum to shippedMigrationChecksums in shipped_migrations_test.go — it is frozen from the moment it merges (ADR-0100); got %s", m.Name, got))
+			problems = append(problems, fmt.Sprintf("migration %s is not pinned: add its MigrationChecksum to shippedMigrationChecksums in shipped_migrations_test.go — it is frozen from the moment it merges (ADR-0100); got %s", m.Name, got))
 			continue
 		}
 		if got != want {
@@ -238,7 +238,7 @@ func TestShippedMigrationsUnchanged(t *testing.T) {
 func TestShippedMigrationsGuard_Branches(t *testing.T) {
 	a := migration{Version: 9101, Name: "9101_a.sql", SQL: "CREATE TABLE a (n INTEGER);\n"}
 	b := migration{Version: 9102, Name: "9102_b.sql", SQL: "CREATE TABLE b (n INTEGER);\n"}
-	pinned := map[int]string{9101: migrationChecksum(a.SQL), 9102: migrationChecksum(b.SQL)}
+	pinned := map[int]string{9101: MigrationChecksum(a.SQL), 9102: MigrationChecksum(b.SQL)}
 
 	if got := shippedMigrationProblems([]migration{a, b}, pinned); got != nil {
 		t.Fatalf("intact set must be clean, got %v", got)
@@ -259,7 +259,7 @@ func TestShippedMigrationsGuard_Branches(t *testing.T) {
 
 	c := migration{Version: 9103, Name: "9103_unpinned.sql", SQL: "CREATE TABLE c (n INTEGER);\n"}
 	got = shippedMigrationProblems([]migration{a, b, c}, pinned)
-	if len(got) != 1 || !strings.Contains(got[0], "migration 9103_unpinned.sql is not pinned") || !strings.Contains(got[0], migrationChecksum(c.SQL)) {
+	if len(got) != 1 || !strings.Contains(got[0], "migration 9103_unpinned.sql is not pinned") || !strings.Contains(got[0], MigrationChecksum(c.SQL)) {
 		t.Fatalf("unpinned file: got %v", got)
 	}
 
@@ -284,14 +284,14 @@ func TestMigrationChecksum_IgnoresCommentsNotStatements(t *testing.T) {
 	base := "INSERT OR IGNORE INTO permission_actions (action) VALUES ('x');\n"
 	t.Run("comment-only edit keeps the checksum", func(t *testing.T) {
 		commented := "-- added after the fact (ut-docs#0000)\n" + base + "  -- trailing note\n"
-		if migrationChecksum(commented) != migrationChecksum(base) {
-			t.Fatalf("a comment-only edit must not change migrationChecksum")
+		if MigrationChecksum(commented) != MigrationChecksum(base) {
+			t.Fatalf("a comment-only edit must not change MigrationChecksum")
 		}
 	})
 	t.Run("statement edit changes the checksum", func(t *testing.T) {
 		edited := base + "INSERT OR IGNORE INTO permission_actions (action) VALUES ('y');\n"
-		if migrationChecksum(edited) == migrationChecksum(base) {
-			t.Fatalf("a statement edit must change migrationChecksum")
+		if MigrationChecksum(edited) == MigrationChecksum(base) {
+			t.Fatalf("a statement edit must change MigrationChecksum")
 		}
 	})
 }
