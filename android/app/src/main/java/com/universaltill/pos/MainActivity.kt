@@ -97,6 +97,7 @@ import mobile.KioskBridge as GoKioskBridge
  */
 class MainActivity : SelfUpdateActivity() {
     private lateinit var webView: WebView
+    private var lastRendererGoneAt = -60_000L
 
     /** On-reader app only. Stops the server (db closed, a staged join applies at the next start), relaunches, exits. */
     private inner class ReaderHostBridge {
@@ -2106,6 +2107,27 @@ class MainActivity : SelfUpdateActivity() {
                 // stale error bar from a previous failed load. If THIS
                 // navigation fails too, onReceivedHttpError/onReceivedError
                 // below fire shortly after and put it straight back up.
+                // The WebView's renderer process died (typically the system
+                // reclaiming memory on a 4 GB device). Without this override
+                // Android kills the WHOLE app, which looked like "the reader
+                // restarts". Return true to keep the app process alive; the
+                // dead WebView cannot be reused, so rebuild only this screen
+                // (the till service keeps running and the page reloads from
+                // it). At most once every 15 s so a renderer that dies at
+                // once cannot spin.
+                override fun onRenderProcessGone(
+                    view: WebView?,
+                    detail: android.webkit.RenderProcessGoneDetail?,
+                ): Boolean {
+                    Log.w(TAG, "webview renderer gone (crashed=${detail?.didCrash()}); rebuilding the screen, app kept")
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (now - lastRendererGoneAt > 15_000L) {
+                        lastRendererGoneAt = now
+                        runOnUiThread { recreate() }
+                    }
+                    return true
+                }
+
                 override fun onPageStarted(
                     view: WebView?,
                     url: String?,
