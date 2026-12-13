@@ -2982,6 +2982,7 @@
   "customers.no_visits": {"description": "Shown in the Last visit column of the Customers list when the customer has no completed sale yet.", "review": "standard", "max_length": 24},
   "customers.search": {"description": "Label of the search box on the Customers list.", "review": "standard", "max_length": 24},
   "customers.empty": {"description": "Empty state of the Customers list when the till has no customers at all. Points at the Add customer and Import customers buttons shown under it.", "review": "standard"},
+  "customers.empty_hand": {"description": "Empty state of the Customers list when the till has no customers at all (customers can be added by hand). Points at the Add customer and Import customers buttons shown under it.", "review": "standard"},
   "customers.no_match": {"description": "Empty state of the Customers list when the search matches nobody.", "review": "standard"},
   "customers.load_more": {"description": "Button under the Customers list that shows the next 50 customers.", "review": "standard", "max_length": 24},
   "customers.replica_note": {"description": "Status banner on the Customers pages of an additional till (one that follows a main till). Explains that only visits rung up on this till are shown and that notes are changed on the main till.", "review": "standard"},
