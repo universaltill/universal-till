@@ -23,7 +23,7 @@ on:
   # ut-docs#8169: a maintainer can run the simulators on main on demand.
   workflow_dispatch:
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -51,7 +51,9 @@ jobs:
           UT_BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
-          echo "match=$(bash scripts/ci/ios-ci-gate.sh "$EVENT")" >> "$GITHUB_OUTPUT"
+          m="$(bash scripts/ci/ios-ci-gate.sh "$EVENT")"
+          case "$m" in true|false) ;; *) echo "::error::ios-ci-gate printed '$m'"; exit 1;; esac
+          echo "match=$m" >> "$GITHUB_OUTPUT"
 
   simulator:
     needs: changes
@@ -74,7 +76,9 @@ jobs:
           UT_BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
-          echo "match=$(bash scripts/ci/ios-ci-gate.sh "$EVENT")" >> "$GITHUB_OUTPUT"
+          m="$(bash scripts/ci/ios-ci-gate.sh "$EVENT")"
+          case "$m" in true|false) ;; *) echo "::error::ios-ci-gate printed '$m'"; exit 1;; esac
+          echo "match=$m" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@v7
         if: steps.filter.outputs.match == 'true'
         with:

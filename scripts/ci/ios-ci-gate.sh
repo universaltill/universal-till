@@ -47,7 +47,8 @@ pull_request)
     || ! git cat-file -e 'HEAD^1^{commit}' 2>/dev/null; then
     run "HEAD is not a merge commit with both parents present, cannot diff"
   else
-    decide "$(git diff --name-only HEAD^1 HEAD)"
+    changed="$(git diff --name-only HEAD^1 HEAD)" || { run "git diff failed"; exit 0; }
+    decide "$changed"
   fi
   ;;
 push)
@@ -58,7 +59,8 @@ push)
     # `|| true`: a force-pushed `before` has nothing to fetch.
     git fetch --depth=1 origin "$BEFORE" >/dev/null 2>&1 || true
     if git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
-      decide "$(git diff --name-only "$BEFORE" HEAD)"
+      changed="$(git diff --name-only "$BEFORE" HEAD)" || { run "git diff failed"; exit 0; }
+      decide "$changed"
     else
       run "before SHA $BEFORE not available"
     fi

@@ -76,15 +76,41 @@ expect "pull_request, PR touches mobile/ -> true" true "$(gate pull_request)"
 
 echo "ios-ci-gate_test: fail-safe"
 g reset -q --hard "$M"
-SHALLOW="$T-shallow"
-git clone -q --depth=1 "file://$T" "$SHALLOW"
+SHALLOW="$T/shallow-clone"
+git clone -q -c advice.detachedHead=false --depth=1 "file://$T" "$SHALLOW"
 expect "pull_request, parent missing (shallow depth 1) -> true" true "$(gate pull_request "$SHALLOW")"
 rm -rf "$SHALLOW"
+
+# A git that fails only for `diff`: the gate must run, not read an empty list.
+mkdir -p "$T/shim"
+REAL_GIT="$(command -v git)"
+cat >"$T/shim/git" <<SHIM
+#!/usr/bin/env bash
+for a in "\$@"; do [ "\$a" = diff ] && exit 1; done
+exec "$REAL_GIT" "\$@"
+SHIM
+chmod +x "$T/shim/git"
+expect "pull_request, git diff fails -> true" true "$(cd "$T" && PATH="$T/shim:$PATH" bash "$GATE" pull_request 2>/dev/null)"
 g checkout -q --detach "$B"
 expect "pull_request, HEAD is not a merge -> true" true "$(gate pull_request)"
 
 echo "ios-ci-gate_test: push"
 g checkout -q --detach "$M"
+git init -q --bare -b main "$T/origin.git"
+g remote add origin "$T/origin.git"
+g push -q origin "$M:refs/heads/main"
+# D: a commit only origin has (a push `before` the runner never fetched).
+git clone -q -c advice.detachedHead=false "$T/origin.git" "$T/other"
+git -C "$T/other" config user.email t@example.invalid
+git -C "$T/other" config user.name t
+mkdir -p "$T/other/internal"
+printf 'y\n' >"$T/other/internal/y.go"
+git -C "$T/other" add internal/y.go
+git -C "$T/other" commit -q -m "only on origin"
+D="$(git -C "$T/other" rev-parse HEAD)"
+git -C "$T/other" push -q origin HEAD:refs/heads/main
+if g cat-file -e "${D}^{commit}" 2>/dev/null; then bad "fixture: D must not exist locally"; fi
+expect "push, before only on origin (fetched, non-iOS diff) -> false" false "$(gate push "$T" "$D")"
 expect "push, before has only non-iOS changes -> false" false "$(gate push "$T" "$B")"
 expect "push, before is old enough to include iOS -> true" true "$(gate push "$T" "$A")"
 expect "push, all-zero before -> true" true "$(gate push "$T" 0000000000000000000000000000000000000000)"
@@ -103,6 +129,9 @@ if grep -q '^  workflow_dispatch:' "$WORKFLOW"; then ok "has workflow_dispatch t
 if grep -q 'pull_request\.base\.sha' "$WORKFLOW"; then bad "ios-ci.yml still reads pull_request.base.sha"; else ok "no pull_request.base.sha"; fi
 expect "ios-ci-gate.sh invoked twice (changes + anchor)" 2 "$(grep -c 'bash scripts/ci/ios-ci-gate\.sh' "$WORKFLOW" || true)"
 expect "both checkouts use fetch-depth: 2" 2 "$(grep -c 'fetch-depth: 2' "$WORKFLOW" || true)"
+expect "no match=\$( form hides a gate failure" 0 "$(grep -c "match=\$(" "$WORKFLOW" || true)"
+expect "gate output is validated (case guard) in both steps" 2 "$(grep -c 'true|false) ;;' "$WORKFLOW" || true)"
+expect "concurrency group keys on event_name" 1 "$(grep -c 'group: .*github\.event_name' "$WORKFLOW" || true)"
 expect "gate steps keep id: filter" 2 "$(grep -c 'id: filter' "$WORKFLOW" || true)"
 
 if [ "$FAILS" -ne 0 ]; then
