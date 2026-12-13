@@ -2,12 +2,17 @@ package app
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/db"
+	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/recovery"
+	"github.com/universaltill/universal-till/internal/server"
 )
 
 // ut-docs#8028: only "this build is older than the data" can mean a
@@ -64,5 +69,40 @@ func TestRun_NotesNewerDataBeforeRecovery(t *testing.T) {
 	}
 	if callsAtRecovery != 1 {
 		t.Fatalf("noteNewerDataAtBoot called %d times before recovery mode, want 1", callsAtRecovery)
+	}
+}
+
+// ut-docs#8150: a refused migration for lack of room raises the existing
+// disk.low Problem; any other failure does not.
+func TestRaiseBootDiskProblem_OnlyForMigrationDiskLow(t *testing.T) {
+	logging.ResolveProblems(server.ProblemKeyDiskLow)
+	t.Cleanup(func() { logging.ResolveProblems(server.ProblemKeyDiskLow) })
+	raiseBootDiskProblem(errors.New("run migrations: exec migration 3: boom"))
+	if logging.HasOpenProblem(server.ProblemKeyDiskLow) {
+		t.Fatal("unrelated failure raised disk.low")
+	}
+	raiseBootDiskProblem(fmt.Errorf("run migrations: %w", db.ErrMigrationDiskLow))
+	if !logging.HasOpenProblem(server.ProblemKeyDiskLow) {
+		t.Fatal("ErrMigrationDiskLow did not raise disk.low")
+	}
+}
+
+// ut-docs#8150 review m2: every Retry fails the same way; one disk.low entry
+// per episode, not one per Retry.
+func TestRaiseBootDiskProblem_OneEntryPerEpisode(t *testing.T) {
+	logging.ResolveProblems(server.ProblemKeyDiskLow)
+	t.Cleanup(func() { logging.ResolveProblems(server.ProblemKeyDiskLow) })
+	err := fmt.Errorf("run migrations: %w", db.ErrMigrationDiskLow)
+	for i := 0; i < 3; i++ {
+		raiseBootDiskProblem(err)
+	}
+	n := 0
+	for _, p := range logging.OpenProblems(time.Now(), 0) {
+		if p.Key == server.ProblemKeyDiskLow {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("open disk.low entries after 3 Retries = %d, want 1", n)
 	}
 }
