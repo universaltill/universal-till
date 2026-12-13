@@ -142,6 +142,7 @@ func resolveReaderLegs(ctx context.Context, d *common.Deps, payments []pos.Payme
 		release()
 		return nil, &cardReaderError{Status: status, Code: code, Method: method}
 	}
+	ensureBuiltInReader(ctx, d)
 	for i := range payments {
 		p := &payments[i]
 		if p.MethodID == "" {

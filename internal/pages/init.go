@@ -349,6 +349,10 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 		// No templates: every shop renders as it did before them.
 		log.Errorf("shop-type templates did not load, running without them: %v", tmplErr)
 	}
+	// ADR-0254 (ut-docs#8123): the shop's own deviations live in one setting;
+	// fold the old ledger/menu keys into it once, before anything reads them.
+	setupSettingHistory(ctx, setStore)
+	migrateShopOverrides(ctx, setStore)
 	dp := &common.Deps{
 		ShopTemplates: shopTemplates,
 		Cfg:           cfg,
@@ -635,6 +639,8 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerBackupCopyChip(mux, dp)     // copy-a-backup-off reminder (ut-docs#5071)
 	registerShopCurrencyChip(mux, dp)   // shop currency differs, for managers (ut-docs#4539)
 	registerReportArchiveChip(mux, dp)  // refused report upload chip (ADR-0147, ut-docs#574)
+	registerRefdataLookup(mux, dp)      // address form suggestions from the downloaded packs
+	registerRefdataChip(mux, dp)        // "Updating address data" while reference packs download
 	registerCatalogSyncChip(mux, dp)    // "N offline changes replaced" chip + dismiss (ADR-0162 §5, ut-docs#7452)
 	registerTillsTabs(mux, dp)          // the one Tills & devices page: tab fragments, stale removal (ut-docs#7057)
 	registerTillRole(mux, dp)           // till role change, Tills page + joined till's own report (ut-docs#2781)
@@ -779,9 +785,10 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerMenu(mux, dp)
 	// Onboarding: the simple "Start your cloud" page the Menu's first tile opens.
 	registerCloudConnect(mux, dp, data.NewPOSRepo(db))
-	registerMenuLayoutSettings(mux, dp) // ADR-0088 Decision D: the hidden-tiles findability surface
-	registerAdmin(mux, dp)              // /admin tree page the Menu launcher's gated "Administration" tile opens (ut-docs#2008)
-	wireCutoutOffer(dp)                 // ut-docs#3127: before catalog.Register, which reads it per request
+	registerRecentChanges(mux, dp, data.NewPOSRepo(dp.Db)) // ADR-0254: Settings > Recent changes
+	registerMenuLayoutSettings(mux, dp)                    // ADR-0088 Decision D: the hidden-tiles findability surface
+	registerAdmin(mux, dp)                                 // /admin tree page the Menu launcher's gated "Administration" tile opens (ut-docs#2008)
+	wireCutoutOffer(dp)                                    // ut-docs#3127: before catalog.Register, which reads it per request
 	catalog.Register(mux, dp)
 	registerBasket(mux, dp)
 	registerJournal(mux, dp)

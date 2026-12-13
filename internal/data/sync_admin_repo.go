@@ -143,10 +143,45 @@ var adminTables = []adminTable{
 	// (ut-docs#3200) are personal data like the rest.
 	{name: "customers", pk: []string{"id"}, unique: []string{"loyalty_no"},
 		scrubOnRetire: []scrubCol{{"name", "''"}, {"phone", "NULL"}, {"email", "NULL"}, {"address", "NULL"}, {"loyalty_no", "NULL"},
-			{"notes", "NULL"}, {"phone_e164", "NULL"}, {"postcode", "NULL"}},
+			{"notes", "NULL"}, {"phone_e164", "NULL"}, {"postcode", "NULL"}, {"marketing_consent_at", "NULL"},
+			{"company_name", "NULL"}, {"vat_number", "NULL"}, {"billing_address", "NULL"},
+			{"delivery_address", "NULL"}, {"delivery_phone", "NULL"}, {"delivery_instructions", "NULL"},
+			{"address_company", "NULL"},
+			{"address_line1", "NULL"},
+			{"address_line2", "NULL"},
+			{"address_line3", "NULL"},
+			{"address_line4", "NULL"},
+			{"address_city", "NULL"},
+			{"address_region", "NULL"},
+			{"address_country", "NULL"},
+			{"billing_company", "NULL"},
+			{"billing_line1", "NULL"},
+			{"billing_line2", "NULL"},
+			{"billing_line3", "NULL"},
+			{"billing_line4", "NULL"},
+			{"billing_postcode", "NULL"},
+			{"billing_city", "NULL"},
+			{"billing_region", "NULL"},
+			{"billing_country", "NULL"},
+			{"delivery_company", "NULL"},
+			{"delivery_line1", "NULL"},
+			{"delivery_line2", "NULL"},
+			{"delivery_line3", "NULL"},
+			{"delivery_line4", "NULL"},
+			{"delivery_postcode", "NULL"},
+			{"delivery_city", "NULL"},
+			{"delivery_region", "NULL"},
+			{"delivery_country", "NULL"}},
 		onPrune: func(ctx context.Context, tx *sql.Tx, id any) error {
 			return stripCustomerFromHeldSales(ctx, tx, fmt.Sprint(id), false)
 		}},
+	// ut-docs#8120 slice 3: a note per visit follows its customer to every
+	// till (read-only there). After customers (FK); a customer's erasure
+	// deletes its notes on the main till and the next pull prunes the copies.
+	{name: "customer_visit_notes", pk: []string{"id"}},
+	// Owner 2026-12-12: a customer's Address and Billing address with history
+	// (valid_from/valid_to). Same FK order and erase rule as the notes.
+	{name: "customer_address", pk: []string{"id"}},
 	// plugin_id is till-local derived state (which plugin installed on THIS
 	// till owns the method) — importing it re-hijacks a repaired built-in
 	// from a not-yet-upgraded primary (ADR-0031).
@@ -418,6 +453,7 @@ var adminTables = []adminTable{
 // Grouped by why, not alphabetically — the reason is what matters to a
 // reviewer of a future migration, and several tables share one.
 var nonAdminTables = map[string]string{
+	"sale_customer_address": "which address rows of the customer a sale used (migration 155): a till-local link written with the sale, like the sales it belongs to; wiped with the customer",
 	// ut-docs#7941: the staff roster (names only, "who did it?"). OPEN: it
 	// should reach every till of the shop (a roster slice with its own bundle
 	// section and ADR-0155 §3 decision for the cloud); until then each till
@@ -506,6 +542,8 @@ var nonAdminTables = map[string]string{
 	"fiscal_tse_reconciled_signatures":     "TSE signatures a fiscal.sign.reconcile.ask sweep confirmed after the fact for a sale that completed unsigned (ADR-0077 D3), keyed 1:1 on sale_id — per-sale, per-till, same reasoning as fiscal_tse_signatures above; kept as its own table so no receipt render path ever reads it (D4)",
 	"fiscal_signing_outages":               "when this till's signing was skipped (breaker open or owner switch off) and how many sales were unsigned in it (owner decision 2026-12-11, migration 148) — per-till bookkeeping, never synced",
 	"unsigned_sales_dispatch":              "which unsigned sales this till exported or sent, and the send retry state (owner decision 2026-12-11, migration 148) — per-sale, per-till, never synced",
+	"shop_type_default":                    "this till's cache of the shop-type defaults (ADR-0254): seeded from the code templates, refreshed from the cloud by each till itself — never part of the LAN admin bundle",
+	"setting_change_log":                   "the shop's setting history (ADR-0254, ut-docs#8123): written on the till that made the change, never part of the LAN admin bundle; for a paid shop the main till uploads it to the cloud later (ADR-0255, entry_id is the idempotency key)",
 	"fiscal_device_receipts":               "what Turkey's ÖKC device printed for a sale, keyed 1:1 on sale_id — per-sale, per-till, same shape as fiscal_tse_signatures above",
 	"fiscal_receipt_evidence":              "the QR payload + lines a fiscal.sign.ask signer returned for a sale (ut-docs#2880), keyed 1:1 on sale_id — per-sale, per-till, same reasoning as fiscal_tse_signatures above",
 	"shifts":                               "cashier shift open/close, register-scoped — per-till operational history, same reasoning as sales",
@@ -2451,6 +2489,8 @@ var ShopWideSettingPrefixes = []string{
 	// ut-docs#7941: whether the till asks "who did it?" when an item is
 	// added is the shop's choice, the same on every till.
 	"sell.ask_staff",
+	// ut-docs#8120: whether a cashier may add a customer is the shop's choice.
+	"customers.cashier_quick_add",
 	// Delivery service state and unmapped-line policy are the shop's
 	// choice, the same on every till (ut-docs#6988).
 	"delivery.",

@@ -22,5 +22,16 @@
   <p class="muted">{{ T "about.addresses_help" }}</p>
   {{ end }}
   {{ if .deleteURL }}<p class="muted">{{ T "about.delete_account_help" }}</p>{{ end }}
+  <h2 class="about-credits-title">{{ T "about.credits_title" }}</h2>
+  <ul class="about-credits" data-testid="about-credits">
+    <li>{{ T "about.credit_places" }}:
+      {{ if crossdevicelinkactionable }}<a href="https://www.geonames.org/" target="_blank" rel="noopener" hx-boost="false">{{ T "about.credit_places_source" }}</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener" hx-boost="false">{{ T "about.credit_places_licence" }}</a>
+      {{ else }}{{ T "about.credit_places_source" }}, {{ T "about.credit_places_licence" }} <bdi dir="ltr">creativecommons.org/licenses/by/4.0/</bdi>{{ end }}</li>
+    <li data-testid="about-credit-royalmail">{{ T "about.credit_places_royalmail" }}</li>
+    <li>{{ T "about.credit_names" }}:
+      {{ if crossdevicelinkactionable }}{{ T "about.credit_names_source" }}, <a href="https://www.unicode.org/license.txt" target="_blank" rel="noopener" hx-boost="false">{{ T "about.credit_names_licence" }}</a>
+      {{ else }}{{ T "about.credit_names_source" }}, {{ T "about.credit_names_licence" }} <bdi dir="ltr">unicode.org/license.txt</bdi>{{ end }}
+      {{ T "about.credit_names_notice" }}</li>
+  </ul>
 </div>
 {{ end }}

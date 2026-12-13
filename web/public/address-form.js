@@ -1,0 +1,263 @@
+// The shared address form (Shop details and every customer address): one
+// search box with type-ahead (3 characters, debounced, stale answers dropped),
+// a short scrolling list, and the standard fields. Picking a row fills the
+// fields; "Enter the address manually" just focuses them. Finding nothing is a
+// normal outcome and shows nothing. Row text is written with textContent.
+(function () {
+  function rowText(a) {
+    var line = a.line || [a.line1 || [a.number, a.street].filter(Boolean).join(' '), a.city].filter(Boolean).join(', ');
+    return a.postcode && line.indexOf(a.postcode) < 0 ? line + ' ' + a.postcode : line;
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-address-form]'), function (root) {
+    var form = root.closest('form');
+    if (!form || !window.UTAddressList) return;
+    var prefix = root.getAttribute('data-prefix');
+    var cityName = root.getAttribute('data-cityname');
+    var search = root.querySelector('[data-addr-search]');
+    var list = root.querySelector('[data-addr-list]');
+    var attr = root.querySelector('[data-addr-attr]');
+    function fld(k) { return k === 'city' ? form.elements[cityName] : form.elements[prefix + '_' + k]; }
+    function set(k, v) {
+      var el = fld(k); if (!el) return;
+      if (el.tagName === 'SELECT' && v && !Array.prototype.some.call(el.options, function (o) { return o.value === v; })) {
+        var op = document.createElement('option'); op.value = op.textContent = v; el.appendChild(op);
+      }
+      el.value = v || '';
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    function country() {
+      var sel = root.getAttribute('data-country-sel');
+      var el = sel ? document.querySelector(sel) : fld('country');
+      return (el && el.value) || root.getAttribute('data-country') || '';
+    }
+    function close() { list.hidden = true; list.textContent = ''; attr.hidden = true; }
+    function pick(a) {
+      // A flat typed in the search box that the source does not have ("Flat 1, 180 Station
+      // Road") goes on line 1, the street moves to line 2 (UTAddressList.placeUnit).
+      var u = UTAddressList.placeUnit ? UTAddressList.placeUnit(a, search ? search.value : '') : null;
+      if (u) {
+        set('line1', u.line1); set('line2', u.line2); set('line3', u.line3); set('line4', u.line4);
+        ['region', 'city', 'postcode'].forEach(function (k) { if (a[k]) set(k, a[k]); });
+        if (u.line3 || u.line4) showExtra();
+      } else {
+        set('line1', a.line1 || [a.number, a.street].filter(Boolean).join(' ') || a.line);
+        ['line2', 'line3', 'line4', 'region', 'city', 'postcode'].forEach(function (k) { if (a[k] || k === 'line2') set(k, a[k] || ''); });
+        if (a.line3 || a.line4) showExtra();
+      }
+      var cf = fld('country'); if (cf && a.country) set('country', a.country);
+      close();
+      var l2 = fld('line2'); if (l2) l2.focus();
+    }
+    function showExtra() {
+      Array.prototype.forEach.call(root.querySelectorAll('[data-addr-extra]'), function (e) { e.hidden = false; });
+      var w = root.querySelector('[data-addr-add]'); if (w) w.hidden = true;
+    }
+    function show(d) {
+      list.textContent = '';
+      d.addresses.forEach(function (a, i) {
+        var b = document.createElement('button');
+        b.type = 'button'; b.className = 'sd-option'; b.setAttribute('role', 'option'); b.setAttribute('aria-selected', 'false');
+        b.tabIndex = i === 0 ? 0 : -1; b.textContent = rowText(a);
+        b.addEventListener('click', function () { pick(a); });
+        list.appendChild(b);
+      });
+      list.hidden = false;
+      attr.textContent = d.attribution || ''; attr.hidden = !d.attribution;
+    }
+    list.addEventListener('keydown', function (e) {
+      var rows = Array.prototype.slice.call(list.querySelectorAll('[role=option]')), i = rows.indexOf(document.activeElement);
+      if (i < 0) return;
+      var n = e.key === 'ArrowDown' ? Math.min(rows.length - 1, i + 1) : e.key === 'ArrowUp' ? Math.max(0, i - 1) : -1;
+      if (e.key === 'Escape') { close(); search.focus(); e.preventDefault(); return; }
+      if (n < 0) return;
+      e.preventDefault(); rows[i].tabIndex = -1; rows[n].tabIndex = 0; rows[n].focus();
+    });
+    search.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowDown') { var f = list.querySelector('[role=option]'); if (f) { e.preventDefault(); f.focus(); } }
+    });
+    UTAddressList.typeahead(search, { endpoint: root.getAttribute('data-endpoint'), country: country, onRows: show, onNone: close, onIdle: close });
+    var add = root.querySelector('[data-addr-add-line]');
+    if (add) add.addEventListener('click', function () { showExtra(); var l3 = fld('line3'); if (l3) l3.focus(); });
+    root.querySelector('[data-addr-manual]').addEventListener('click', function () { close(); var l = fld('line1'); if (l) l.focus(); });
+  });
+  // Short "+ ..." buttons that open an optional block of the customer form on demand.
+  Array.prototype.forEach.call(document.querySelectorAll('[data-toggle-block]'), function (b) {
+    var blk = document.querySelector(b.getAttribute('data-toggle-block'));
+    if (!blk) return;
+    b.addEventListener('click', function () {
+      blk.hidden = !blk.hidden;
+      b.setAttribute('aria-expanded', blk.hidden ? 'false' : 'true');
+      if (!blk.hidden) { var f = blk.querySelector('input, textarea'); if (f) f.focus(); }
+    });
+  });
+  // Searchable country list: type to filter by name (or code), arrows + Enter or tap to pick.
+  // The visible box holds the name; the hidden input holds the ISO alpha-2 code that is stored.
+  function plain(t) { return (t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-country-pick]'), function (box) {
+    var input = box.querySelector('[data-country-input]'), code = box.querySelector('[data-country-code]'), list = box.querySelector('[data-country-list]');
+    var opts = Array.prototype.slice.call(list.querySelectorAll('[role=option]')), cur = -1;
+    function nameOf(c) { var o = opts.filter(function (x) { return x.getAttribute('data-code') === (c || '').toUpperCase(); })[0]; return o ? o.getAttribute('data-name') : (c || ''); }
+    function sync() { input.value = nameOf(code.value); }
+    function shown() { return opts.filter(function (o) { return !o.hidden; }); }
+    function mark(i) {
+      var s = shown(); cur = Math.max(-1, Math.min(s.length - 1, i));
+      opts.forEach(function (o) { o.setAttribute('aria-selected', 'false'); });
+      if (cur >= 0) { s[cur].setAttribute('aria-selected', 'true'); s[cur].scrollIntoView({ block: 'nearest' }); }
+    }
+    function open() { list.hidden = false; input.setAttribute('aria-expanded', 'true'); }
+    function close() { list.hidden = true; input.setAttribute('aria-expanded', 'false'); cur = -1; }
+    function filter() {
+      var q = plain(input.value);
+      opts.forEach(function (o) { o.hidden = q !== '' && plain(o.getAttribute('data-name')).indexOf(q) < 0 && o.getAttribute('data-code').toLowerCase() !== q; });
+      mark(shown().length ? 0 : -1);
+    }
+    function pick(o) {
+      code.value = o.getAttribute('data-code'); input.value = o.getAttribute('data-name');
+      code.dispatchEvent(new Event('change', { bubbles: true })); close();
+    }
+    input.addEventListener('focus', function () { input.select(); opts.forEach(function (o) { o.hidden = false; }); open(); mark(opts.indexOf(opts.filter(function (o) { return o.getAttribute('data-code') === code.value; })[0])); });
+    input.addEventListener('input', function () { open(); filter(); });
+    input.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); open(); mark(cur + 1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); mark(cur - 1); }
+      else if (e.key === 'Enter') { if (!list.hidden && cur >= 0) { e.preventDefault(); pick(shown()[cur]); } }
+      else if (e.key === 'Escape') { if (!list.hidden) { e.preventDefault(); sync(); close(); } }
+    });
+    list.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    list.addEventListener('click', function (e) { var o = e.target.closest('[role=option]'); if (o) pick(o); });
+    input.addEventListener('blur', function () { sync(); close(); });
+    // A finder result (or anything else) that sets the code updates the shown name.
+    code.addEventListener('input', sync);
+  });
+
+  // Suggestions from the reference data packs the till downloaded in the background
+  // (GET data-ref, a local read; nothing leaves the till). Region list when the
+  // country's pack says so, city type-ahead narrowed by country and region, and
+  // postcode -> city/region for fields still empty. Always suggestions, never a rule:
+  // free text works without a pack and anything typed is saved as typed.
+  Array.prototype.forEach.call(document.querySelectorAll('[data-address-form][data-ref]'), function (root) {
+    var form = root.closest('form'); if (!form) return;
+    var url = root.getAttribute('data-ref'), prefix = root.getAttribute('data-prefix'), cityName = root.getAttribute('data-cityname');
+    function fld(k) { return k === 'city' ? form.elements[cityName] : form.elements[prefix + '_' + k]; }
+    var cityEl = fld('city'), postEl = fld('postcode');
+    var cityList = root.querySelector('[data-ref-city-list]');
+    var regionText = fld('region'), regionSel = null, lastCountry = null, cseq = 0, pseq = 0, rseq = 0, timer = 0, cur = -1;
+    function country() {
+      var sel = root.getAttribute('data-country-sel');
+      var el = sel ? document.querySelector(sel) : fld('country');
+      return ((el && el.value) || root.getAttribute('data-country') || '').toUpperCase();
+    }
+    function get(params) {
+      var q = new URLSearchParams(params);
+      return fetch(url + '?' + q.toString(), { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } })
+        .then(function (r) { return r.ok ? r.json() : {}; }).then(function (j) { return (j && j.data) || {}; }).catch(function () { return {}; });
+    }
+    function put(el, v) {
+      if (!el) return;
+      if (el.tagName === 'SELECT' && v && !Array.prototype.some.call(el.options, function (o) { return o.value === v; })) {
+        var op = document.createElement('option'); op.value = op.textContent = v; el.appendChild(op);
+      }
+      el.value = v || ''; el.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    function regionEl() { return regionSel || regionText; }
+    function regionCode() {
+      if (!regionSel) return '';
+      var o = regionSel.options[regionSel.selectedIndex]; return (o && o.getAttribute('data-code')) || '';
+    }
+    function useText() {
+      if (!regionSel) return;
+      var v = regionSel.value; regionSel.replaceWith(regionText); regionSel = null; regionText.value = v;
+    }
+    function useSelect(list) {
+      var v = regionEl().value;
+      if (!regionSel) {
+        regionSel = document.createElement('select');
+        ['id', 'name', 'data-testid', 'data-ref-region', 'autocomplete'].forEach(function (a) { var x = regionText.getAttribute(a); if (x !== null) regionSel.setAttribute(a, x); });
+        regionText.replaceWith(regionSel);
+      }
+      regionSel.textContent = '';
+      var blank = document.createElement('option'); blank.value = ''; regionSel.appendChild(blank);
+      list.forEach(function (r) { var o = document.createElement('option'); o.value = r.name; o.textContent = r.name; o.setAttribute('data-code', r.code); regionSel.appendChild(o); });
+      put(regionSel, v);
+    }
+    var polls = 0, pollTimer = 0, noPack = false;
+    function loadRegions(force) {
+      var c = country(); if (c === lastCountry && force !== true) return;
+      if (c !== lastCountry) { polls = 0; clearTimeout(pollTimer); }
+      lastCountry = c;
+      var mine = ++rseq;
+      if (!c) { useText(); return; }
+      get({ kind: 'regions', country: c }).then(function (d) {
+        if (mine !== rseq) return;
+        noPack = !(d.regions && d.regions.length);
+        if (!noPack) useSelect(d.regions); else useText();
+        // The country's pack is being downloaded in the background: look again
+        // in a few seconds (a local read) so the helpers switch on without a reload.
+        if (d.pending && polls < 8) { polls++; clearTimeout(pollTimer); pollTimer = setTimeout(function () { loadRegions(true); }, 6000); }
+      });
+    }
+    // Also look again when the cursor reaches the city or postcode box (the pack may have landed).
+    [cityEl, postEl].forEach(function (el) { if (el) el.addEventListener('focus', function () { if (noPack && country()) loadRegions(true); }); });
+    function hide() { if (cityList) { cityList.hidden = true; cityList.textContent = ''; } cur = -1; if (cityEl) cityEl.setAttribute('aria-expanded', 'false'); }
+    function mark(i) {
+      var rows = cityList.querySelectorAll('[role=option]'); cur = Math.max(-1, Math.min(rows.length - 1, i));
+      Array.prototype.forEach.call(rows, function (r, k) { r.setAttribute('aria-selected', k === cur ? 'true' : 'false'); });
+    }
+    function pickCity(c) {
+      put(cityEl, c.name); if (c.region) put(regionEl(), c.region); hide();
+    }
+    function showCities(d) {
+      cityList.textContent = '';
+      d.cities.forEach(function (c) {
+        var li = document.createElement('li'); li.setAttribute('role', 'option'); li.setAttribute('aria-selected', 'false');
+        li.textContent = c.region ? c.name + ', ' + c.region : c.name;
+        li.addEventListener('mousedown', function (e) { e.preventDefault(); pickCity(c); });
+        cityList.appendChild(li);
+      });
+      if (d.attribution) { var at = document.createElement('li'); at.className = 'ca-attr'; at.setAttribute('role', 'presentation'); at.textContent = d.attribution; cityList.appendChild(at); }
+      cityList.hidden = false; cur = -1; cityEl.setAttribute('aria-expanded', 'true');
+    }
+    if (cityEl && cityList) {
+      cityEl.setAttribute('role', 'combobox'); cityEl.setAttribute('aria-autocomplete', 'list'); cityEl.setAttribute('aria-expanded', 'false'); cityEl.setAttribute('autocomplete', 'off');
+      cityEl.addEventListener('input', function (e) {
+        if (e.isTrusted === false) return; // filled by a script (a pick, the finder): no list
+        clearTimeout(timer);
+        var q = cityEl.value.trim();
+        if (q.length < 2 || !country()) { hide(); return; }
+        timer = setTimeout(function () {
+          var mine = ++cseq;
+          get({ kind: 'cities', country: country(), region: regionCode(), q: q }).then(function (d) {
+            if (mine !== cseq) return;
+            if (d.cities && d.cities.length) { showCities(d); } else hide();
+          });
+        }, 200);
+      });
+      cityEl.addEventListener('keydown', function (e) {
+        if (cityList.hidden) return;
+        var rows = cityList.querySelectorAll('[role=option]');
+        if (e.key === 'ArrowDown') { e.preventDefault(); mark(cur + 1); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); mark(cur - 1); }
+        else if (e.key === 'Enter' && cur >= 0) { e.preventDefault(); rows[cur].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })); }
+        else if (e.key === 'Escape') { e.preventDefault(); hide(); }
+      });
+      cityEl.addEventListener('blur', hide);
+    }
+    function fillFromPostcode() {
+      var c = country(), q = postEl && postEl.value.trim();
+      if (!c || !q || q.length < 2) return;
+      var mine = ++pseq;
+      get({ kind: 'postcode', country: c, q: q }).then(function (d) {
+        if (mine !== pseq || !d.places || !d.places.length) return;
+        var places = d.places.map(function (p) { return p.place; }).filter(Boolean), regions = d.places.map(function (p) { return p.region; }).filter(Boolean);
+        function same(a) { return a.length && a.every(function (x) { return x === a[0]; }); }
+        if (cityEl && !cityEl.value.trim() && places.length === 1) put(cityEl, places[0]);
+        if (!regionEl().value.trim() && same(regions)) put(regionEl(), regions[0]);
+      });
+    }
+    if (postEl) postEl.addEventListener('change', fillFromPostcode);
+    var csel = root.getAttribute('data-country-sel');
+    var cEl = csel ? document.querySelector(csel) : fld('country');
+    if (cEl) { cEl.addEventListener('change', function () { loadRegions(); }); cEl.addEventListener('input', function () { loadRegions(); }); }
+    loadRegions();
+  });
+})();

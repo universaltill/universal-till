@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/universaltill/universal-till/internal/servingport"
 	"log"
 	"math"
 	"net"
@@ -33,6 +34,8 @@ import (
 	"github.com/universaltill/universal-till/internal/paths"
 	"github.com/universaltill/universal-till/internal/plugins"
 	"github.com/universaltill/universal-till/internal/plugins/marketplace"
+	"github.com/universaltill/universal-till/internal/refdata"
+	"github.com/universaltill/universal-till/internal/shoptypedefaults"
 )
 
 // BackgroundJobs manages periodic marketplace tasks. There is deliberately no
@@ -247,6 +250,29 @@ func Start(ctx context.Context, cfg *config.Config, handler http.Handler, catalo
 		}()
 	}
 
+	// Reference data packs (countries, regions, cities, postcodes): downloaded
+	// from the cloud in the background once the till has settled and is idle,
+	// never on the sale path; without them every address field is free text.
+	if db != nil && !cfg.Demo {
+		wg.Add(1)
+		go func() {
+			defer logging.RecoverAndLog("server.refdata")
+			defer wg.Done()
+			refdata.NewSyncer(cfg, db).Run(ctx, 3*time.Minute)
+		}()
+	}
+
+	// Shop-type defaults from the cloud (and, for a paid shop's main till, the
+	// setting history upload): background, never on the sale path.
+	if db != nil && !cfg.Demo {
+		wg.Add(1)
+		go func() {
+			defer logging.RecoverAndLog("server.shoptypedefaults")
+			defer wg.Done()
+			shoptypedefaults.New(cfg, db).Run(ctx, 4*time.Minute)
+		}()
+	}
+
 	// Related-items rebuild (docs: architecture/ai-integration.md §h):
 	// market-basket stats from the shop's own sales history feed the
 	// "customers also buy" strip. Runs at startup (tills reboot daily) and
@@ -280,7 +306,7 @@ func Start(ctx context.Context, cfg *config.Config, handler http.Handler, catalo
 		}()
 	}
 
-	srv := httpserver.New(handler)
+	srv := httpserver.New(refdata.Middleware(handler))
 
 	// Bind the configured port, or the next free one if it's already taken (a
 	// second till on the same machine, or another app on :8080) so a busy port
@@ -300,6 +326,7 @@ func Start(ctx context.Context, cfg *config.Config, handler http.Handler, catalo
 	// A fallback bind may have moved the port; plugin egress must refuse
 	// the one really serving (ut-docs#2891).
 	plugins.SetTillListenAddr(actualAddr)
+	servingport.Set(actualAddr) // the mDNS record and the pairing code advertise this port
 	// ut-docs#6955: the desktop shell binds every interface so other tills can
 	// pair with a Mac/Windows main till, but lets only this machine in unless
 	// the shop allows other tills (internal/lanaccess). Gate first, so a

@@ -1260,6 +1260,18 @@
       openModal();
     });
   }
+  // The Quick Buttons designer's "+ Add item" lands here (?new=1&quick=1&return=/designer):
+  // the create form opens by itself, and the new item is placed as a quick button
+  // on save (a hidden "quick" field the server reads); closing or saving returns to the designer.
+  UT.ready(function () {
+    var qs = new URLSearchParams(location.search);
+    if (qs.get('quick') === '1') {
+      var q = document.createElement('input');
+      q.type = 'hidden'; q.name = 'quick'; q.value = '1';
+      form.appendChild(q);
+    }
+    if (qs.get('new') === '1' && addBtn) addBtn.click();
+  });
 
   // Fixed swatch palette (ut-docs#1901) — a single-select radiogroup
   // (ut-docs#5553: role=radio/aria-checked, roving tabindex, arrows via

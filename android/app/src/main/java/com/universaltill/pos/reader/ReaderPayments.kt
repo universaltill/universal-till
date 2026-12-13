@@ -2,6 +2,7 @@ package com.universaltill.pos.reader
 
 import com.universaltill.pos.tap.Capability
 import com.universaltill.pos.tap.CloudApi
+import com.universaltill.pos.tap.CloudErrors
 import com.universaltill.pos.tap.CloudException
 import com.universaltill.pos.tap.CollectEnd
 import com.universaltill.pos.tap.MainExecutor
@@ -40,7 +41,7 @@ class ReaderCloudApi(private val main: MainExecutor, private val session: () -> 
                 lastLocation = r.locationId
                 JSONObject().put("secret", r.secret).toString()
             }
-            is TokenResult.Err -> throw CloudException(if (r.code == "offline" || r.code == "timeout") "offline" else "cloud_error")
+            is TokenResult.Err -> throw CloudException(if (r.code == "offline" || r.code == "timeout") "offline" else CloudErrors.code(r.code))
         }
     }
 

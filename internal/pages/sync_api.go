@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/universaltill/universal-till/internal/servingport"
 	"html"
 	"net"
 	"net/http"
@@ -247,37 +248,73 @@ func hashBearer(b string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// advertisableHost turns the Host a browser happened to use into one ANOTHER
-// device can dial. A till's kiosk browser is launched against
-// http://127.0.0.1:8080, so a pairing code minted from the main till's own
-// touchscreen — the obvious way to do it, and the way the manual describes —
-// used to embed 127.0.0.1. The joining till then dialled itself, failed in
-// about a millisecond, and reported "primary refused the enrolment (code used
-// or expired?)", which sent the shop owner into an endless
-// regenerate-and-retry loop against an address that could never work
-// (ut-docs#362, found on real hardware).
-//
-// Returns an error rather than a loopback address: minting a code that cannot
-// possibly work is worse than refusing to mint one, because the failure
-// surfaces on the OTHER device, minutes later, blaming the code.
-func advertisableHost(host string) (string, error) {
+// listenPortOf is the port this request really arrived on: the local address
+// of the connection (always the real listener), else the port the server
+// recorded after binding. "" when neither is known.
+func listenPortOf(r *http.Request) string {
+	if a, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok && a != nil {
+		if _, p, err := net.SplitHostPort(a.String()); err == nil && p != "" && p != "0" {
+			return p
+		}
+	}
+	if p := servingport.Serving(); p > 0 {
+		return strconv.Itoa(p)
+	}
+	return ""
+}
+
+// advertisableHostPort is advertisableHost with the port taken from the real
+// listener: a pairing code must carry the port the till serves on, never a
+// default or whatever a proxy-less Host header left out. A Host that is the
+// address of a virtual interface of this machine (a VM or Docker bridge) is
+// replaced by the best LAN address too.
+func advertisableHostPort(host, listenPort string) (string, error) {
 	hostOnly, port, err := net.SplitHostPort(host)
 	if err != nil {
 		hostOnly, port = host, ""
 	}
-	if ip := net.ParseIP(hostOnly); ip == nil || !ip.IsLoopback() {
-		if !strings.EqualFold(hostOnly, "localhost") {
-			return host, nil // already something a peer can dial
+	ip := net.ParseIP(hostOnly)
+	local := strings.EqualFold(hostOnly, "localhost") || (ip != nil && (ip.IsLoopback() || lanip.IsVirtual(ip)))
+	if local {
+		lan, err := lanIPv4()
+		if err != nil {
+			return "", err
+		}
+		if listenPort != "" {
+			port = listenPort
+		}
+		if port == "" {
+			return lan, nil
+		}
+		return net.JoinHostPort(lan, port), nil
+	}
+	if port == "" && listenPort != "" {
+		return net.JoinHostPort(hostOnly, listenPort), nil
+	}
+	return host, nil
+}
+
+// lanipCandidates is a seam over lanip.Candidates for tests.
+var lanipCandidates = lanip.Candidates
+
+// pairAlternatives lists up to two other addresses (the first candidate is the
+// one already shown) the owner may pick when this machine has several real
+// networks, as host:port.
+func pairAlternatives(chosen, listenPort string) []string {
+	if listenPort == "" {
+		return nil
+	}
+	var out []string
+	for _, ip := range lanipCandidates(3) {
+		hp := net.JoinHostPort(ip.String(), listenPort)
+		if hp != chosen {
+			out = append(out, hp)
 		}
 	}
-	lan, err := lanIPv4()
-	if err != nil {
-		return "", err
+	if len(out) > 2 {
+		out = out[:2]
 	}
-	if port == "" {
-		return lan, nil
-	}
-	return net.JoinHostPort(lan, port), nil
+	return out
 }
 
 // lanIPv4 picks an address another till on the shop LAN can dial. The
@@ -615,13 +652,13 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 		// The replica needs OUR address as it sees us; take the Host the
 		// manager's browser used (LAN address), overridable via the form.
 		primaryURL := strings.TrimSpace(r.Form.Get("url"))
+		scheme := "http"
+		if r.TLS != nil {
+			scheme = "https"
+		}
 		if primaryURL == "" {
-			scheme := "http"
-			if r.TLS != nil {
-				scheme = "https"
-			}
 			// NOT r.Host directly — see advertisableHost (ut-docs#362).
-			advHost, err := advertisableHost(r.Host)
+			advHost, err := advertisableHostPort(r.Host, listenPortOf(r))
 			if err != nil {
 				// 200, not 409: this response is swapped in by htmx, and
 				// htmx does not swap non-2xx — a 409 here reached the
@@ -660,6 +697,7 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 			 <small class="muted">%s</small>
 			 <p style="margin-block:.8rem 0"><img alt="%s" src="data:image/png;base64,%s"><br>
 			 <small class="muted">%s</small></p>
+			 %s
 			 <details style="margin-block-start:.6rem;text-align:start"><summary>%s</summary>
 			 <div dir="ltr" style="overflow-wrap:anywhere;word-break:break-all"><code style="user-select:all">%s</code></div></details></div>`,
 			t("tills.pair_short_code_label"),
@@ -670,6 +708,7 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 			t("tills.pair_qr_alt"),
 			base64.StdEncoding.EncodeToString(png),
 			t("tills.qr_hint"),
+			pairAlternativesHTML(t, scheme, mainTillHostPort(primaryURL), listenPortOf(r)),
 			t("tills.pair_full_code"),
 			html.EscapeString(code))
 	})
@@ -1938,4 +1977,23 @@ func tillRowByID(ctx context.Context, repo *data.TillsRepo, id string) (data.Til
 		}
 	}
 	return data.TillRow{}, false
+}
+
+// pairAlternativesHTML renders the other addresses this till could be reached
+// on (a till on Ethernet and Wi-Fi, or with a VM bridge), each as a tiny form
+// that mints a fresh code for that address. Nothing is rendered when there is
+// only one network. t returns escaped text.
+func pairAlternativesHTML(t func(string) string, scheme, chosen, listenPort string) string {
+	alts := pairAlternatives(chosen, listenPort)
+	if len(alts) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, `<div class="pairing-alternatives" data-testid="pairing-alternatives"><small class="muted">%s</small>`, t("tills.pair_other_address"))
+	for _, hp := range alts {
+		fmt.Fprintf(&b, `<form hx-post="/api/sync/enroll-token" hx-target="#till-qr" hx-swap="innerHTML" style="display:inline"><input type="hidden" name="url" value="%s"><button class="btn secondary" type="submit" dir="ltr">%s</button></form> `,
+			html.EscapeString(scheme+"://"+hp), html.EscapeString(hp))
+	}
+	b.WriteString(`</div>`)
+	return b.String()
 }

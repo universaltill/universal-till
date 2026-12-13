@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -364,6 +365,29 @@ func TestPairingWait_JoinedShowsCloseAndReopenWhenUnsupported(t *testing.T) {
 	for _, forbidden := range []string{"pairing-restart", "/healthz", httpx.T("en", "tills.pairing.restart_now"), httpx.T("en", "tills.pairing.restarting")} {
 		if strings.Contains(body, forbidden) {
 			t.Fatalf("unsupported platform must not render %q: %s", forbidden, body)
+		}
+	}
+}
+
+// Reader bug 2026-12-13: on the paste-a-code join the Restart button "did
+// nothing". The partial polled /healthz after ANY response (403, 409 "send
+// the unsent sales first", a redirect), so a refused restart looked like a
+// restart: "Restarting..." for 2.5 s, then a jump to /login on the old process
+// with the join not applied and no reason given. Only a 2xx may start the
+// poll; anything else shows the server's message and leaves the button live.
+func TestJoinSuccessPartial_OnlyASuccessfulRestartPolls(t *testing.T) {
+	b, err := os.ReadFile("web/ui/partials/pairing_join_success.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(b)
+	if strings.Contains(src, "addEventListener('htmx:afterRequest', function () { waitForTill(); })") ||
+		strings.Contains(src, "addEventListener('htmx:responseError', function () { waitForTill(); })") {
+		t.Fatal("join-success partial polls after any response; a refused restart looks like a restart")
+	}
+	for _, want := range []string{"ev.detail.successful", "restart_failed", "responseText"} {
+		if !strings.Contains(src, want) {
+			t.Errorf("join-success partial lacks %q: a refused restart shows no reason", want)
 		}
 	}
 }

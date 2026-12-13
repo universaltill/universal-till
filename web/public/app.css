@@ -3433,7 +3433,7 @@ body.osk-padded .modifier-modal.category-items-modal { inset-block-end: var(--os
    .payment-overlay's 500 while staying below #osk's 1000, so the on-screen
    keyboard (#hold-label-input can open it) still renders on top of this,
    same reasoning .payment-overlay's own z-index comment above gives. */
-#hold-modal { position: fixed; inset-block-start: 8vh; inset-inline: 0; margin-inline: auto; z-index: 550; }
+#hold-modal, #customer-picker { position: fixed; inset-block-start: 8vh; inset-inline: 0; margin-inline: auto; z-index: 550; }
 #hold-label-input { width: 100%; margin-block: .5rem .75rem; }
 /* ut-docs#2097 (product owner, 2026-09-28): the till's former showModal()
    dialogs. showModal() made everything outside the dialog inert -- the
@@ -9561,3 +9561,109 @@ a[data-delivery-waiting]::after { content: ""; position: absolute; inset-block-s
 .cloud-terms input { inline-size: 1.4rem; block-size: 1.4rem; margin-block-start: .15rem; }
 .cloud-terms-link { min-height: 44px; display: inline-flex; align-items: center; font-weight: 600; }
 .cloud-terms-done { color: var(--success); font-weight: 600; }
+.menulayout-all-section table.table { display: table; inline-size: 100%; }
+
+/* Settings > Shop details address form: compact, one tablet screen. */
+.shop-details-form .sd-small { font-size: .85rem; margin-block: .15rem; }
+.sd-grid { display: grid; grid-template-columns: 1fr; gap: .35rem .9rem; text-align: start; }
+@media (min-width: 40rem) { .sd-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.sd-grid .sd-wide { grid-column: 1 / -1; }
+.sd-field { display: flex; flex-direction: column; gap: .15rem; min-inline-size: 0; }
+.sd-field > label, .sd-label { font-size: .9rem; font-weight: 600; }
+.sd-field input { min-block-size: 2.75rem; inline-size: 100%; box-sizing: border-box; }
+.sd-static { margin: 0; min-block-size: 2.75rem; display: flex; align-items: center; }
+.sd-inline { display: flex; gap: .5rem; align-items: stretch; }
+.sd-inline input { flex: 1 1 auto; min-inline-size: 0; }
+.sd-inline .btn, .sd-candidates .btn, .sd-locate .btn, .sd-more { min-block-size: 2.75rem; }
+.sd-candidates { display: flex; flex-wrap: wrap; gap: .5rem; }
+.sd-locate { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .8rem; margin-block: .4rem; }
+.sd-locate .sd-small { flex: 1 1 14rem; margin: 0; }
+.sd-locate .field-error-msg { flex-basis: 100%; }
+.sd-clamp.is-clamped { max-block-size: 2.6em; overflow: hidden; }
+.sd-clamp p { margin-block: 0 .2rem; font-size: .85rem; }
+.sd-save { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-block-start: .5rem; }
+.sd-notice summary { min-block-size: 2.75rem; display: flex; align-items: center; cursor: pointer; }
+.shop-details-form .field-error-msg[hidden] { display: none; }
+.sd-field[hidden], .sd-more[hidden], .sd-grid [hidden] { display: none; }
+.setup-country-search { display: block; text-align: start; margin-block: .5rem; }
+.setup-country-search input { inline-size: 100%; min-block-size: 2.75rem; box-sizing: border-box; }
+.setup-country-grid { max-block-size: 40vh; overflow-y: auto; }
+.sd-conflicts { border: 1px solid var(--border); border-radius: var(--radius); padding: .4rem .7rem; margin-block: .4rem; }
+.sd-conflict { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .7rem; margin-block: .3rem; }
+.sd-conflict[hidden] { display: none; }
+.sd-conflict .btn { min-block-size: 2.75rem; }
+.sd-listbox { max-block-size: 13.5rem; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; border: 1px solid var(--border); border-radius: var(--radius); }
+.sd-listbox[hidden] { display: none; }
+.sd-option[hidden] { display: none; }
+.sd-option { display: block; inline-size: 100%; min-block-size: 2.75rem; padding-block: .4rem; padding-inline: .8rem; text-align: start; background: var(--surface); color: inherit; border: 0; border-block-end: 1px solid var(--border); cursor: pointer; font: inherit; }
+.sd-option:last-child { border-block-end: 0; }
+.sd-option:hover, .sd-option:focus-visible { background: var(--surface-2); outline: 2px solid var(--focus, currentColor); outline-offset: -2px; }
+.sd-manual { align-self: flex-start; min-block-size: 2.75rem; margin-block-start: .3rem; }
+.sd-paid-statement { margin-block: .2rem; font-weight: 600; font-size: .95rem; }
+
+/* Optional blocks of the customer form: the hidden attribute wins over their inline grid layout. */
+.opt-block[hidden] { display: none !important; }
+
+/* Customer form and page (owner 2026-12-12): short cards, nothing long to scroll. */
+.cust-form{display:grid;gap:.6rem;max-inline-size:44rem;margin-inline:auto}
+.cust-form .f{margin:0}
+.cust-form .f>span{display:block;font-size:.85rem;color:var(--muted);font-weight:600;margin-block-end:.2rem}
+.cust-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:.6rem}
+.cust-save{display:flex;gap:.5rem;justify-content:flex-end;flex-wrap:wrap}
+.cust-save .btn.primary{flex:1 1 10rem}
+.btn.add{border-style:dashed;background:transparent;color:var(--accent)}
+.btn.big{min-block-size:72px;inline-size:100%;font-size:1.1rem}
+.btn.sm{font-weight:500}
+.btn.pill{border-radius:99px;min-block-size:44px}
+.cust-head{display:flex;flex-wrap:wrap;gap:.4rem .8rem;align-items:center}
+.cust-head h1{flex:1 1 12rem;margin:0}
+.cust-pills,.cust-actions{display:flex;flex-wrap:wrap;gap:.4rem}
+.cust-tabs{display:flex;gap:.4rem;overflow-x:auto;margin-block:.6rem;position:sticky;inset-block-start:0;background:var(--bg);z-index:2}
+.cust-tabs .tab{min-block-size:48px;white-space:nowrap}
+.cust-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:.75rem;margin-block-end:.75rem}
+.cust-cards .card h2,[data-cpanel] .card h2{margin:0 0 .4rem;font-size:1rem}
+.cust-ask{display:inline-block}
+.ask-strip{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;padding:.4rem .6rem;border-radius:var(--radius,10px);background:var(--danger-tint,rgba(220,38,38,.1));border:1px solid var(--danger,#dc2626)}
+.ask-strip[hidden],.cust-actions[hidden],.cust-note-form[hidden]{display:none !important}
+.cust-note{padding-block:.5rem;border-block-end:1px solid var(--border)}
+.cust-note-form{display:grid;gap:.5rem;margin-block-start:.5rem}
+.cust-note-form textarea{inline-size:100%;box-sizing:border-box}
+.cust-visit{padding-block:.5rem;border-block-end:1px solid var(--border)}
+.cust-hist{list-style:none;margin:0;padding:0;display:grid;gap:.6rem}
+.cust-hist li{display:grid;gap:.1rem}
+.seg{display:flex;border:1px solid var(--control-border,var(--muted));border-radius:var(--radius,10px);overflow:hidden}
+.seg label{flex:1;display:flex;position:relative}
+.seg input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.seg span{flex:1;display:flex;align-items:center;justify-content:center;text-align:center;min-block-size:48px;padding:.3rem .6rem;font-weight:700;background:var(--surface);color:var(--text)}
+.seg label+label span{border-inline-start:1px solid var(--control-border,var(--muted))}
+.seg input:checked+span{background:var(--accent);color:var(--accent-contrast,#fff)}
+.seg input:focus-visible+span{outline:3px solid var(--focus-border,var(--accent));outline-offset:-3px}
+.chip{display:inline-flex;gap:.4rem;align-items:center;padding:.3rem .7rem;border-radius:99px;background:var(--warning-tint,rgba(217,119,6,.12));border:1px solid var(--warning,#d97706);font-size:.9rem;margin:0;max-inline-size:100%}
+.chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+[data-kind-show][hidden]{display:none !important}
+.chk{display:flex;gap:.6rem;align-items:center;min-block-size:48px;cursor:pointer}
+.chk input{inline-size:24px;block-size:24px;margin:0;flex:none;accent-color:var(--accent)}
+.cust-head .btn.secondary{flex:none}
+.btn.add{border-style:dashed !important;background:transparent !important;color:var(--accent) !important}
+.cust-head h1{font-size:1.4rem}
+.chip{font-family:inherit}
+.cust-dl{display:grid;grid-template-columns:auto 1fr;gap:.2rem .8rem;margin:0 0 .6rem}
+.cust-dl dd{margin:0;overflow-wrap:anywhere}
+.cust-dl .cust-offers{grid-column:1/-1}
+.cust-head .btn.danger{flex:none}
+.cust-lastnote{margin:0 0 .4rem;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cust-cards .card{padding:.6rem .8rem}.cust-tabs{margin-block:.3rem}
+.ca-country{position:relative}
+.ca-country-list{list-style:none;margin:.2rem 0 0;padding:0;max-block-size:11.5rem;overflow:auto;border:1px solid var(--control-border,var(--muted));border-radius:var(--radius,10px);background:var(--surface);position:absolute;inset-inline:0;inset-block-start:100%;z-index:5;overscroll-behavior:contain}
+.ca-country-list[hidden],.ca-country-list li[hidden]{display:none}
+.ca-country-list li.ca-attr{min-block-size:0;padding:.3rem .7rem;font-size:.75rem;color:var(--muted);cursor:default}
+.ca-country-list li{min-block-size:44px;padding:.45rem .7rem;display:flex;align-items:center;border-block-end:1px solid var(--border);cursor:pointer}
+.ca-country-list li[aria-selected=true],.ca-country-list li:hover{background:var(--surface-2);outline:2px solid var(--accent);outline-offset:-2px}
+.about-credits{list-style:none;margin:0;padding:0;display:grid;gap:.4rem}.about-credits-title{font-size:1rem;margin-block:1rem .4rem}
+
+/* ut-docs#8120: the sale-screen customer button is the eighth icon of the
+   action row; the phone tiers were tuned for seven (ut-docs#2918, #5227,
+   #413), so on a phone it is not offered here (follow-up: a phone place for it). */
+@media (max-width: 900px) and (max-height: 540px), (max-width: 480px) {
+  .pos-container > .tender [data-testid="customer-picker-open"] { display: none; }
+}

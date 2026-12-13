@@ -6218,6 +6218,11 @@ VALUES (?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
 	if err != nil {
 		return fmt.Errorf("insert sale: %w", err)
 	}
+	if p.CustomerID != "" {
+		if err := recordSaleAddress(ctx, r.exec(tx), p.SaleID, p.CustomerID); err != nil {
+			return fmt.Errorf("insert sale: customer address: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -6830,6 +6835,18 @@ func (r *POSRepo) EraseCustomer(ctx context.Context, id, actorID, blockedActorID
 	}
 	if err := stripCustomerFromHeldSales(ctx, tx, id, true); err != nil {
 		return false, fmt.Errorf("erase customer: %w", err)
+	}
+	// ut-docs#8120 slice 3: the visit notes go with the person (they are free
+	// text about them); deleted explicitly, not left to a pragma-dependent cascade.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM customer_visit_notes WHERE customer_id = ?`, id); err != nil {
+		return false, fmt.Errorf("erase customer notes: %w", err)
+	}
+	// Owner 2026-12-12: every address row of the customer and the sales' links to
+	// them go too (the sales stay, anonymous, like the rest of this function).
+	for _, q := range []string{`DELETE FROM customer_address WHERE customer_id = ?`, `DELETE FROM sale_customer_address WHERE customer_id = ?`} {
+		if _, err := tx.ExecContext(ctx, q, id); err != nil {
+			return false, fmt.Errorf("erase customer addresses: %w", err)
+		}
 	}
 	// ADR-0168 §5: remember the erasure (salted hashes + link tombstones)
 	// before the row, and with it the email and phone, is gone.

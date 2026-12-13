@@ -20,4 +20,6 @@ The About screen shows the installed version and links to the privacy notice, th
 3. Tap **Open-source licences** for the list of open-source software the till is built from, with each licence. It opens inside the till, with a **Back to About** link. The list covers the Go libraries the till is built from, the Go runtime and the front-end code shipped with the till. The libraries of the Android and iOS apps are not on it yet.
 4. Tap **Delete your account** to open the page on the Universal Till website where the shop owner deletes their Universal Till ID. Nothing on the till is deleted by it.
 
+The **Data credits** block at the bottom names the place data (GeoNames, CC BY 4.0) and the country names (Unicode CLDR, Unicode License v3) the till uses, with links to their licences.
+
 These links are there on every version of the app, however it was installed.

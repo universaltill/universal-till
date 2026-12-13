@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"html"
 	"io"
 	"log"
@@ -89,6 +90,13 @@ func registerPluginAPI(mux *http.ServeMux, d *common.Deps) {
 
 		if pluginID == "" || permission == "" {
 			http.Error(w, "missing required fields: plugin_id, permission", http.StatusBadRequest)
+			return
+		}
+
+		// ADR-0235: the on-reader app takes cards through these two grants;
+		// revoking either would end card payment there with no hint.
+		if buildinfo.OnReaderApp() && (permission == plugins.TapDevicePermission || permission == plugins.BrokerNetPermission) {
+			common.LocalizedError(w, r, http.StatusForbidden, "plugins.error.reader_permission_locked")
 			return
 		}
 

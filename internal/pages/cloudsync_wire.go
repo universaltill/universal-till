@@ -1492,6 +1492,10 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 		RenameTill: func(ctx context.Context, name string) (string, error) {
 			return cloudRenameTill(ctx, d, name)
 		},
+		// save_shop_details (ut-docs#7725): a my. edit of the shop details.
+		SaveShopDetails: func(ctx context.Context, baseRev int64, values map[string]string) (string, error) {
+			return cloudSaveShopDetails(ctx, d, baseRev, values)
+		},
 		// print_report (ut-docs#2537): print a cloud-computed report on
 		// this till; Tick already checked it names this device. See
 		// cloudPrintReport.
@@ -1863,7 +1867,7 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 				if city, ok := remoteCityReport(ctx, d); ok {
 					extra["city"] = city
 				}
-				if block, _ := shopdetails.Report(func(k string) string { v, _, _ := d.Settings.Get(ctx, k); return v }); block != nil {
+				if block, _ := shopdetails.Report(shopdetails.PaidDefaultSharing(func(k string) string { v, _, _ := d.Settings.Get(ctx, k); return v }, shopPaidNow(ctx, d))); block != nil {
 					extra["shop_details"] = block
 				}
 				// ut-docs#2774: where replicas reach this main till on the

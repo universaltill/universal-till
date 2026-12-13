@@ -197,6 +197,44 @@
        .textContent, never innerHTML. ut-docs#3073: full screen beside the
        nav rail (app.css .category-items-modal), and it closes by itself
        once an item from it lands in the basket (app.js, catPopupArmed). -->
+  {{/* ut-docs#8120 slice 2: the customer picker. Static, opened with .show()
+       (never showModal) over #ut-scrim; driven by web/public/customer-picker.js,
+       which searches /api/customers/search (name + phone tail only, 2+
+       characters), attaches with POST /api/basket/customer and, when the
+       shop allows it, adds a customer (name, phone, optional email). All
+       text is rendered here, the script only copies it. */}}
+  <dialog id="customer-picker" class="modifier-modal" aria-labelledby="customer-picker-title" data-ut-focus-trap data-ut-escape-close
+          data-min="2" data-t-empty="{{ T "customers.picker.none" }}" data-t-hint="{{ T "customers.picker.hint" }}"
+          data-t-error="{{ T "customers.picker.error" }}" data-t-dup="{{ T "customers.picker.duplicate" }}"
+          data-t-forbidden="{{ T "customers.picker.forbidden" }}"
+          data-t-replica="{{ T "customers.picker.replica" }}" data-t-name="{{ T "customers.form.error.name" }}"
+          data-t-phone="{{ T "customers.form.error.phone" }}" data-t-email="{{ T "customers.form.error.email" }}"
+          data-t-rate="{{ T "customers.picker.rate_limited" }}">
+    <h3 id="customer-picker-title">{{ T "customers.picker.title" }}</h3>
+    <div id="customer-picker-find">
+      <input type="search" id="customer-picker-q" maxlength="100" autocomplete="off" dir="auto"
+             {{ if ne (oskmode) "off" }}inputmode="none" {{ end }}placeholder="{{ T "customers.picker.search_ph" }}" aria-label="{{ T "customers.picker.search_ph" }}">
+      <p id="customer-picker-status" class="muted" role="status" aria-live="polite"></p>
+      <ul id="customer-picker-results" class="customer-picker-results"></ul>
+      <button type="button" class="btn secondary" id="customer-picker-add" hidden>{{ T "customers.add" }}</button>
+    </div>
+    <form id="customer-picker-form" hidden autocomplete="off">
+      <label>{{ T "customers.field.name" }}<input type="text" name="name" maxlength="200" dir="auto" required></label>
+      <label>{{ T "customers.field.phone" }}<input type="tel" name="phone" maxlength="40" dir="ltr"></label>
+      <label>{{ T "customers.field.email" }}<input type="email" name="email" maxlength="254" dir="ltr"></label>
+      <p id="customer-picker-formmsg" class="login-error" role="alert"></p>
+      <div class="modifier-actions">
+        <button type="button" class="btn secondary" id="customer-picker-back">{{ T "customers.form.cancel" }}</button>
+        <button type="submit" class="btn primary" id="customer-picker-save">{{ T "customers.picker.save_attach" }}</button>
+      </div>
+    </form>
+    <div class="modifier-actions">
+      <button type="button" class="btn secondary" data-action="close:customer-picker">{{ T "common.close" }}</button>
+    </div>
+  </dialog>
+
+  <script src="/public/customer-picker.js?v={{ assetv "public/customer-picker.js" }}" defer></script>
+
   <dialog id="category-items-modal" class="modifier-modal category-items-modal"
           aria-labelledby="category-items-modal-title" data-ut-focus-trap>
     <h3 id="category-items-modal-title">
@@ -510,6 +548,9 @@
               title="{{ T "hold.action" }}"
               data-action="show:hold-modal focus:hold-label-input">
         <span class="btn-ico" aria-hidden="true">{{ icon "pause" }}</span><span class="visually-hidden">{{ T "hold.action" }}</span></button>
+      <button class="btn secondary tender-icon-btn" type="button" data-testid="customer-picker-open"
+              title="{{ T "customers.picker.title" }}" data-action="show:customer-picker focus:customer-picker-q">
+        <span class="btn-ico" aria-hidden="true">{{ icon "user" }}</span><span class="visually-hidden">{{ T "customers.picker.title" }}</span></button>
       <!-- ut-docs#1386: New Sale resets the live basket but sits outside
            #payment-overlay, so a tap here while the overlay is open would
            leave a stale payment panel for a basket that no longer exists.

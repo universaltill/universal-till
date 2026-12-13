@@ -106,6 +106,23 @@ func queueSettingsLanguageInstall(ctx context.Context, d *common.Deps, locale st
 	return true
 }
 
+// queueLanguageDownload queues a catalog language pack for download WITHOUT
+// switching the shop's language to it (Languages shown to staff: the manager
+// only wants staff to be able to pick it). Only a locale the current catalog
+// list offers is accepted, like queueSettingsLanguageInstall.
+func queueLanguageDownload(ctx context.Context, d *common.Deps, locale string) bool {
+	locale = baseLang(strings.TrimSpace(locale))
+	if !slices.ContainsFunc(settingsInstallableLanguages(ctx, d), func(l installableLanguage) bool { return l.Locale == locale }) {
+		return false
+	}
+	if err := addPendingBasePlugins(ctx, d, []basePluginSpec{{CanonicalType: "language", Locale: locale}}); err != nil {
+		logging.L().Errorf("settings: queue language pack %s: %v", locale, err)
+		return false
+	}
+	nudgeBasePluginRetry()
+	return true
+}
+
 // clearLanguageSwitchPending forgets a pending switch: the operator saved a
 // language (the chip's own apply included), or the pack is no longer coming.
 func clearLanguageSwitchPending(ctx context.Context, d *common.Deps) {

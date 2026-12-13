@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"net/http"
 	"net/url"
 	"strings"
@@ -46,6 +47,12 @@ func tillRoleFromForm(raw string) (string, bool) {
 	role := strings.TrimSpace(raw)
 	if role == "" {
 		return data.TillRoleAdditional, true
+	}
+	// ADR-0235 5a: the on-reader app joins as an additional till only. A
+	// satellite reader could never take a payment, so the server refuses
+	// any other role whatever the form said.
+	if buildinfo.OnReaderApp() && role != data.TillRoleAdditional {
+		return role, false
 	}
 	return role, data.ValidTillRole(role)
 }

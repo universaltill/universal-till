@@ -3,6 +3,8 @@ package httpx
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/universaltill/universal-till/internal/countries"
+	"github.com/universaltill/universal-till/internal/refdata"
 	"html/template"
 	"io/fs"
 	"maps"
@@ -1304,6 +1306,31 @@ func FuncsFor(locale string) template.FuncMap {
 	// a caller accidentally handed a non-RFC3339 string (e.g. an already
 	// "2006-01-02"-shaped date) degrades to its raw form, still visible,
 	// rather than a silently blank cell.
+	// {{ countryName .Country }}: the country's name in the viewer's language
+	// (never the ISO code); an unknown code is returned as typed.
+	funcs["countryName"] = func(code string) string {
+		code = strings.ToUpper(strings.TrimSpace(code))
+		if n := refdata.CountryName(locale, code); n != "" {
+			return n
+		}
+		if k := countries.NameKey(code); k != "" {
+			return T(locale, k)
+		}
+		return code
+	}
+	// {{ range countryList }}: every country {Code, Name}, named in the
+	// viewer's language and sorted by it. The names come from the base
+	// reference data pack the till downloads from the cloud (never from the
+	// binary); until it has arrived the list is empty and the address form
+	// shows a plain country box.
+	funcs["countryList"] = func() []map[string]string {
+		list := refdata.CountryList(locale)
+		out := make([]map[string]string, 0, len(list))
+		for _, c := range list {
+			out = append(out, map[string]string{"Code": c.Code, "Name": c.Name})
+		}
+		return out
+	}
 	funcs["date"] = func(v any) string {
 		switch t := v.(type) {
 		case time.Time:
@@ -1609,6 +1636,8 @@ var renderFiles = []string{
 	"ui/partials/plugin_manual_import.html",
 	"ui/partials/help_topic.html",
 	"ui/partials/help_nav.html",
+	"ui/partials/address_form.html",
+	"ui/partials/customer_address_fields.html",
 	"ui/partials/bugreport_panel.html",
 	// ut-docs#1174: the Settings TSE provisioning block lives in a partial
 	// so POST /api/settings/retry-tse-provisioning can re-render exactly the

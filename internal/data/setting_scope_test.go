@@ -73,19 +73,21 @@ var keyConstName = regexp.MustCompile(`^(Key|key)[A-Z]|Key$`)
 // notSettingsKeyConsts are constants keyConstName matches that are not
 // settings keys, each with the reason.
 var notSettingsKeyConsts = map[string]string{
-	"httpx.genericErrKey":            "an i18n message key",
-	"pages.buttonsErrorKey":          "an i18n message key",
-	"pages.storeCloudRefusalKey":     "an i18n message key",
-	"pages.keyTillNameRequired":      "an i18n message key (the wizard's till-name error, ut-docs#4146)",
-	"pages.keyNameInvalidCharacters": "an i18n message key (the shared single-line name refusal, ut-docs#5862)",
-	"plugins.DocsEntryKey":           "a plugin manifest entry key",
-	"pages.reservedChargeKey":        "a charge-hook line key",
-	"ui.designerErrorServerKey":      "an i18n message key",
-	"pos.ServiceChargeKey":           "a sale charge-line key",
-	"cloudsync.LANAddressKey":        "a cloud device-report field, not a setting (ut-docs#2774)",
-	"cloudsync.GuestTablesKey":       "a cloud device-report field, not a setting (ut-docs#4337)",
-	"catimport.headLastKey":          "an i18n language-setting key (ADR-0160 §12, ut-docs#6043)",
-	"problemclass.keyPrefix":         "an i18n message key prefix of the back-office problems card (ut-docs#6978)",
+	"httpx.genericErrKey":               "an i18n message key",
+	"pages.buttonsErrorKey":             "an i18n message key",
+	"pages.storeCloudRefusalKey":        "an i18n message key",
+	"pages.declineCodeNoSecretKey":      "a card decline code, not a setting",
+	"pages.declineCodeInvalidSecretKey": "a card decline code, not a setting",
+	"pages.keyTillNameRequired":         "an i18n message key (the wizard's till-name error, ut-docs#4146)",
+	"pages.keyNameInvalidCharacters":    "an i18n message key (the shared single-line name refusal, ut-docs#5862)",
+	"plugins.DocsEntryKey":              "a plugin manifest entry key",
+	"pages.reservedChargeKey":           "a charge-hook line key",
+	"ui.designerErrorServerKey":         "an i18n message key",
+	"pos.ServiceChargeKey":              "a sale charge-line key",
+	"cloudsync.LANAddressKey":           "a cloud device-report field, not a setting (ut-docs#2774)",
+	"cloudsync.GuestTablesKey":          "a cloud device-report field, not a setting (ut-docs#4337)",
+	"catimport.headLastKey":             "an i18n language-setting key (ADR-0160 §12, ut-docs#6043)",
+	"problemclass.keyPrefix":            "an i18n message key prefix of the back-office problems card (ut-docs#6978)",
 }
 
 // settingsKeyShape is what a settings key (or a key-family prefix built by
@@ -422,6 +424,7 @@ func TestSettingScope_Classification(t *testing.T) {
 		{"fiscal.tse_provisioning_state", SettingShopWide},
 		{"till.name", SettingShopWide},
 		{"menu.restored_keys", SettingShopWide},
+		{"menu.user_hidden_keys", SettingShopWide},
 		// ut-docs#7416: the shop's security posture; the main till reads it.
 		{"users.apply_elevation_required", SettingShopWide},
 		// ut-docs#7417: whether the main till re-checks a sealed new PIN.

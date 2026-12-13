@@ -172,6 +172,15 @@ assert_shipped fail "location without maxSdkVersion"
 
 write_fixture <<'XML'
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-feature android:name="android.hardware.location" android:required="false" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <application android:label="x" />
+</manifest>
+XML
+assert_shipped pass "sideload coarse location (Shop details, no fine location)"
+
+write_fixture <<'XML'
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-feature android:name="android.hardware.nfc" android:required="false" />
     <uses-permission android:name="android.permission.NFC" />
     <application android:label="x" />

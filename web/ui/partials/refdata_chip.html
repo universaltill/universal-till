@@ -1,0 +1,4 @@
+{{/* Note inside the address form while the reference data packs download in the background
+     (GET /ui/refdata-chip, refdata_chip.go). Words only, one line; no link, no
+     spinner, no role="alert" (the 60 s poll must not be re-announced). */}}
+<span class="addr-refdata-note" data-testid="refdata-note" title="{{ T "status.refdata.title" }}">{{ T "status.refdata.updating" }}</span>

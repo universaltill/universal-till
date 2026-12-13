@@ -441,6 +441,7 @@
   <h2>{{ T "menulayout.title" }} {{ helpLink "menu" }}</h2>
   <p class="muted">{{ T "menulayout.settings_intro" }}</p>
   <a class="btn" href="/settings/menu">{{ T "menulayout.title" }}</a>
+  <a class="btn secondary" href="/settings/recent-changes">{{ T "settings.recent_changes.title" }}</a>
 </div>
 {{ end }}
 <div class="card" id="settings-update">
@@ -2766,51 +2767,101 @@
   <div id="settings-shop-details-region" data-ut-refresh="#settings-shop-details-region" data-ut-saved-msg="#shop-details-msg">
   <fieldset class="set-lock" data-lock-region="settings-shop-details"{{ if index $.lockedRegions "settings-shop-details" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-shop-details" }}{{ template "set-lock-note" }}{{ end }}
-  <form class="shop-details-form" hx-post="/api/settings/shop-details" hx-target="#shop-details-msg" hx-swap="innerHTML" data-after-request="ok not-html refresh-region; fail save-error:settings-save-error" novalidate>
+  <form class="shop-details-form" id="shop-details-form"{{ if .paid }} data-paid="1"{{ end }} hx-post="/api/settings/shop-details" hx-target="#shop-details-msg" hx-swap="innerHTML" data-after-request="ok not-html refresh-region; fail save-error:settings-save-error" data-lookup-endpoint="/api/settings/shop-details/lookup" data-missing-text="{{ T "settings.shop_details.save_blocked" }}" data-required-text="{{ T "settings.shop_details.field_required" }}" data-email-text="{{ T "setup.details.error.email" }}" data-phone-text="{{ T "setup.details.error.phone" }}" data-website-text="{{ T "setup.details.error.website" }}" novalidate>
     <input type="hidden" name="share_details_shown" value="1">
-    {{ if .country }}<p class="muted" data-testid="shop-details-country">{{ printf (T "name_shop.country_line") .country }}</p>{{ end }}
-    {{/* ut-docs#7722 (ADR-0238 d6): hidden until shop-locate.js finds the browser able (Geolocation, secure context) and the till online; the address is always typeable. */}}
+    <input type="hidden" name="strict" value="1">
+    <p class="muted sd-small">{{ T "settings.shop_details.required_note" }}</p>
+    {{ if .prefilled }}<p class="muted sd-small" role="status" data-testid="shop-details-prefilled">{{ T "settings.shop_details.from_cloud_prefilled" }}</p>{{ end }}
+    {{ if .conflicts }}
+    <fieldset class="sd-conflicts" data-testid="shop-details-conflicts">
+      <legend>{{ T "settings.shop_details.conflict_title" }}</legend>
+      <p class="muted sd-small">{{ T "settings.shop_details.conflict_help" }}</p>
+      {{ range .conflicts }}
+      <div class="sd-conflict" data-field="{{ .Field }}">
+        <span class="sd-label">{{ if eq .Field "city" }}{{ T "setup.country.city_label" }}{{ else }}{{ T (printf "setup.details.%s" .Field) }}{{ end }}</span>
+        <button type="button" class="btn" data-sd-pick="{{ .Field }}" data-value="{{ .Cloud }}">{{ T "settings.shop_details.conflict_use_cloud" }}: {{ .Cloud }}{{ if .CloudNewer }} ({{ T "settings.shop_details.conflict_newer" }}){{ end }}</button>
+        <span class="muted sd-small">{{ T "settings.shop_details.conflict_keep" }}: {{ .Till }}{{ if not .CloudNewer }} ({{ T "settings.shop_details.conflict_newer" }}){{ end }}</span>
+      </div>
+      {{ end }}
+    </fieldset>
+    {{ end }}
+    {{/* Address order: country, postcode (+ Find address), street, building, town or city; then the contact. Nothing here blocks selling: only this Save validates. */}}
+    <div class="sd-grid">
+      <div class="sd-field sd-country">
+        {{ if .countryEditable }}
+        <label for="sd-country-input">{{ T "settings.shop_details.country_label" }}</label>
+        <input type="text" id="sd-country-input" list="sd-country-list" autocomplete="country-name" dir="auto" spellcheck="false" aria-required="true" data-sd-country-input placeholder="{{ T "settings.shop_details.country_search" }}" data-testid="shop-details-country-input">
+        <input type="hidden" name="country" value="" data-sd-country-code data-required>
+        <datalist id="sd-country-list">{{ range .countryOptions }}<option value="{{ .Name }}" data-code="{{ .Code }}">{{ end }}</datalist>
+        {{ else }}
+        <span class="sd-label">{{ T "settings.shop_details.country_label" }}</span>
+        <p class="sd-static" data-testid="shop-details-country">{{ .country }}</p>
+        <input type="hidden" name="country" value="{{ .countryCode }}" data-sd-country-code data-sd-country-fixed>
+        {{ end }}
+      </div>
+      <div class="sd-wide">
+      {{ template "address_form" dict "P" "details" "ID" "sd-" "A" .addrValues "CityName" "city" "Endpoint" "/api/settings/shop-details/lookup" "Country" .countryCode "CountrySel" "[data-sd-country-code]" "Req" true "TID" "shop-details" }}
+      </div>
+      {{ range .contactFields }}
+      <div class="sd-field">
+        <label for="sd-{{ .Name }}">{{ T .LabelKey }}</label>
+        <input type="{{ .Type }}" id="sd-{{ .Name }}" name="details_{{ .Name }}" value="{{ index $.shopDetails.details .Name }}" maxlength="{{ .Max }}" dir="{{ .Dir }}" autocomplete="{{ .Autocomplete }}"{{ if .Autocap }} autocapitalize="{{ .Autocap }}"{{ end }}{{ if .NoSpellcheck }} spellcheck="false"{{ end }}{{ if .Inputmode }} inputmode="{{ .Inputmode }}"{{ end }}{{ if ne .Name "website" }} aria-required="true" data-required{{ end }} data-kind="{{ .Name }}" data-testid="shop-details-{{ .Name }}">
+        {{ if eq .Name "contact_name" }}<span class="muted sd-small">{{ T "setup.details.contact_name_hint" }}</span>{{ end }}
+        <p class="field-error-msg" role="alert" hidden data-sd-error></p>
+      </div>
+      {{ end }}
+    </div>
     {{ if .locate }}
-    <div id="shop-locate" class="set-gap-s" hidden data-endpoint="/api/settings/shop-details/locate" data-testid="shop-details-locate">
-      <p class="muted" id="shop-locate-explain">{{ T "settings.shop_details.locate_explain" }}</p>
+    {{/* ut-docs#7722 (ADR-0238 d6): the page script says why when the browser cannot; the address is always typeable. */}}
+    <div id="shop-locate" class="sd-locate" data-endpoint="/api/settings/shop-details/locate" data-testid="shop-details-locate"
+         data-msg-denied="{{ T "settings.shop_details.locate_denied" }}" data-msg-position="{{ T "settings.shop_details.locate_position_unavailable" }}" data-msg-timeout="{{ T "settings.shop_details.locate_timeout" }}"
+         data-msg-offline="{{ T "settings.shop_details.locate_offline" }}" data-msg-insecure="{{ T "settings.shop_details.locate_insecure" }}" data-msg-noaddress="{{ T "settings.shop_details.locate_no_address" }}" data-msg-failed="{{ T "settings.shop_details.locate_unavailable" }}">
       <button class="btn" type="button" data-locate-button aria-describedby="shop-locate-explain" data-testid="shop-details-locate-button">{{ T "settings.shop_details.locate" }}</button>
-      <p class="muted" role="status" aria-live="polite" hidden data-locate-unavailable data-testid="shop-details-locate-unavailable">{{ T "settings.shop_details.locate_unavailable" }}</p>
+      <p class="muted sd-small" id="shop-locate-explain">{{ T "settings.shop_details.locate_explain" }}</p>
+      <p class="field-error-msg" role="alert" hidden data-locate-unavailable data-testid="shop-details-locate-unavailable"></p>
     </div>
     <script src="/public/shop-locate.js?v={{ assetv "public/shop-locate.js" }}" defer></script>
     {{ end }}
-    <label>{{ T "setup.country.city_label" }}
-      <input type="text" name="city" value="{{ .city }}" maxlength="80" dir="auto" autocomplete="address-level2"
-             autocapitalize="words" spellcheck="false" aria-required="true" data-testid="shop-details-city">
-    </label>
+    {{ if .paid }}
+    {{/* Paid plan: the business details are required and shared; no tick, no opt-out. The save sets sharing from the till's own plan state. */}}
+    <div class="setup-share" data-testid="shop-details-paid">
+      <p class="setup-share-heading">{{ T "setup.details.share_heading" }}</p>
+      <input type="hidden" name="share_details" value="on">
+      <p class="sd-paid-statement" data-testid="shop-details-paid-statement">{{ T "settings.shop_details.paid_statement" }}</p>
+      <div class="sd-clamp" id="shop-details-notice-text" data-sd-clamp>
+        <p class="muted">{{ T "settings.shop_details.paid_notice" }}</p>
+        <p class="muted">{{ T "setup.details.share_more" }}</p>
+      </div>
+      <button class="btn sd-more" type="button" hidden data-sd-more aria-expanded="false" aria-controls="shop-details-notice-text" data-more="{{ T "settings.shop_details.more" }}" data-less="{{ T "settings.shop_details.less" }}">{{ T "settings.shop_details.more" }}</button>
+    </div>
+    {{ else }}
     <div class="setup-share">
       <p class="setup-share-heading">{{ T "setup.details.share_heading" }}</p>
       <label class="setup-share-tick">
-        <input type="checkbox" name="share_details" value="on"{{ if .share }} checked{{ end }} aria-describedby="shop-details-notice-text shop-details-stop" data-testid="shop-details-share">
+        <input type="checkbox" name="share_details" value="on"{{ if .share }} checked{{ end }} aria-describedby="shop-details-notice-text" data-testid="shop-details-share">
         {{ T "setup.details.share_label" }}
       </label>
-      <p class="muted" id="shop-details-notice-text">{{ T "setup.details.share_notice" }}</p>
-      <p class="muted" id="shop-details-stop">{{ T "setup.details.share_stop" }}</p>
-      <p class="muted">{{ T "settings.shop_details.unshare_confirm" }}</p>
-      <p class="muted">{{ T "setup.details.share_more" }}</p>
+      <div class="sd-clamp" id="shop-details-notice-text" data-sd-clamp>
+        <p class="muted">{{ T "setup.details.share_notice" }}</p>
+        <p class="muted" id="shop-details-stop">{{ T "setup.details.share_stop" }}</p>
+        <p class="muted">{{ T "settings.shop_details.unshare_confirm" }}</p>
+        <p class="muted">{{ T "setup.details.share_more" }}</p>
+      </div>
+      <button class="btn sd-more" type="button" hidden data-sd-more aria-expanded="false" aria-controls="shop-details-notice-text" data-more="{{ T "settings.shop_details.more" }}" data-less="{{ T "settings.shop_details.less" }}">{{ T "settings.shop_details.more" }}</button>
     </div>
-    <div class="setup-details-grid">
-      {{ $det := .details }}
-      {{ range .fields }}
-      <label>{{ T .LabelKey }}
-        <input type="{{ .Type }}" name="details_{{ .Name }}" value="{{ index $det .Name }}" maxlength="{{ .Max }}" dir="{{ .Dir }}"
-               autocomplete="{{ .Autocomplete }}"{{ if .Autocap }} autocapitalize="{{ .Autocap }}"{{ end }}{{ if .NoSpellcheck }} spellcheck="false"{{ end }}{{ if .Inputmode }} inputmode="{{ .Inputmode }}"{{ end }}
-               data-testid="shop-details-{{ .Name }}">
-        {{ if eq .Name "contact_name" }}<span class="muted">{{ T "setup.details.contact_name_hint" }}</span>{{ end }}
-      </label>
-      {{ end }}
+    {{ end }}
+    <p class="muted sd-small" aria-live="polite" data-testid="shop-details-status" data-status="{{ .status }}">{{ if .statusAt }}{{ printf (T .status) (datetime .statusAt) }}{{ else }}{{ T .status }}{{ end }}{{ if .stopped }} <span data-testid="shop-details-stopped">{{ T "settings.shop_details.status_stopped" }}</span>{{ end }}</p>
+    {{ if not .paid }}<p class="muted sd-small">{{ T "settings.shop_details.remove_hint" }}</p>{{ end }}
+    <details class="set-gap-s sd-notice"><summary>{{ T "registration.notice.v3.title" }}</summary>{{ template "checkin_notice.html" }}</details>
+    <div class="sd-save">
+      <button class="btn primary" type="submit" data-sd-save data-testid="shop-details-save">{{ T "common.save" }}</button>
+      <span class="muted sd-small" id="shop-details-blocked" aria-live="polite" data-sd-blocked></span>
+      <span id="shop-details-msg" aria-live="polite" data-testid="shop-details-msg"></span>
     </div>
-    <p class="muted" aria-live="polite" data-testid="shop-details-status" data-status="{{ .status }}">{{ if .statusAt }}{{ printf (T .status) (datetime .statusAt) }}{{ else }}{{ T .status }}{{ end }}</p>
-    {{ if .stopped }}<p class="muted" data-testid="shop-details-stopped">{{ T "settings.shop_details.status_stopped" }}</p>{{ end }}
-    <p class="muted">{{ T "settings.shop_details.remove_hint" }}</p>
-    <details class="set-gap-s" open><summary>{{ T "registration.notice.v3.title" }}</summary>{{ template "checkin_notice.html" }}</details>
-    <button class="btn" type="submit" data-testid="shop-details-save">{{ T "common.save" }}</button>
-    <span id="shop-details-msg" aria-live="polite" data-testid="shop-details-msg"></span>
   </form>
+  <script src="/public/address-list.js?v={{ assetv "public/address-list.js" }}" defer></script>
+  <script src="/public/address-form.js?v={{ assetv "public/address-form.js" }}" defer></script>
+  <script src="/public/shop-details-form.js?v={{ assetv "public/shop-details-form.js" }}" defer></script>
   </fieldset>
   </div>
 </div>
@@ -2927,21 +2978,43 @@
      language is listed here so the admin can choose; the shop's default
      language is always on (disabled + a hidden input carrying it), and the
      server refuses a list without it. -->
+<script src="/public/staff-languages.js?v={{ assetv "public/staff-languages.js" }}" defer></script>
 <div class="card" id="settings-staff-languages">
   <h2>{{ T "settings.staff_languages.title" }}</h2>
   <p class="muted">{{ T "settings.staff_languages.help" }}</p>
   <fieldset class="set-lock" data-lock-region="settings-staff-languages"{{ if index $.lockedRegions "settings-staff-languages" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-staff-languages" }}{{ template "set-lock-note" }}{{ end }}
-  <form hx-post="/api/settings/staff-languages" hx-swap="none" data-after-request="ok not-html reload:settings-save; fail status:400 text-response:staff-languages-msg; fail not-status:400 clear-text:staff-languages-msg save-error:settings-save-error">
+  <form data-slang-form data-q-download="{{ T "settings.staff_languages.q_download" }}" data-q-unpublished="{{ T "settings.staff_languages.q_unpublished" }}" data-q-offline="{{ T "settings.staff_languages.q_offline" }}" data-t-ok="{{ T "settings.staff_languages.ok" }}" data-t-cancel="{{ T "common.cancel" }}" data-t-default-on="{{ T "settings.staff_languages.default_on" }}" data-t-failed="{{ T "settings.staff_languages.download_failed" }}"
+        hx-post="/api/settings/staff-languages" hx-swap="none" data-after-request="ok not-html reload:settings-save; fail status:400 text-response:staff-languages-msg; fail not-status:400 clear-text:staff-languages-msg save-error:settings-save-error">
     {{ $sel := .staffLocaleSet }}{{ $def := .defaultStaffLocale }}
     <fieldset class="staff-lang-list">
       <legend class="visually-hidden">{{ T "settings.staff_languages.title" }}</legend>
+      {{ if .staffLangRows }}
+      {{/* Every language of the translation project with its translated share
+           (ut-docs#8123 follow-up). Installed: tick at once. Offered by the
+           catalog: ticked = downloaded when saved. Otherwise shown, not
+           choosable yet. A low share is the manager's call: the rest stays English. */}}
+      {{ range .staffLangRows }}
+      <label class="staff-lang-opt" data-slang-row>
+        <input type="checkbox" name="staff_locales" value="{{ .Locale }}" data-testid="staff-lang-{{ .Locale }}"
+               data-slang-state="{{ .State }}" data-slang-name="{{ .Name }}"{{ if .Default }} data-slang-default{{ end }}
+               {{ if .Checked }}checked{{ end }}>
+        <bdi>{{ .Name }}</bdi>
+        {{ if .HasPercent }}<span class="muted" data-testid="staff-lang-pct-{{ .Locale }}">{{ printf "%.0f" .Percent }}%</span>{{ end }}
+        {{ if .Default }}<span class="muted">({{ T "settings.staff_languages.default" }})</span>
+        {{ else if .Same }}<span class="muted">· {{ T "settings.staff_languages.same" }}</span>
+        {{ else if .Low }}<span class="muted">· {{ T "settings.staff_languages.low" }}</span>{{ end }}
+        <span class="muted" data-slang-status role="status" aria-live="polite"></span>
+      </label>
+      {{ end }}
+      {{ else }}
       {{ range locales }}
       <label class="staff-lang-opt">
         <input type="checkbox" name="staff_locales" value="{{ . }}" data-testid="staff-lang-{{ . }}"
                {{ if index $sel . }}checked{{ end }}{{ if eq . $def }} disabled{{ end }}>
         {{ nativelocalename . }}{{ if eq . $def }} <span class="muted">({{ T "settings.staff_languages.default" }})</span>{{ end }}
       </label>
+      {{ end }}
       {{ end }}
       {{ if $def }}<input type="hidden" name="staff_locales" value="{{ $def }}">{{ end }}
     </fieldset>

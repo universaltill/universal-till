@@ -112,7 +112,10 @@ if os.environ.get("PROFILE") == "shipped":
         if name in ("android.permission.NFC", "android.permission.READ_PHONE_STATE"):
             fail = True
             print(f"guard-android-manifest-features: shipped build declares {name} (Tap to Pay leaked into a build that must not carry it, #3048)", file=sys.stderr)
-        if name in ("android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION") and not el.get(f"{ANDROID_NS}maxSdkVersion"):
+        # Stripe Terminal's SDK manifest adds FINE (unbounded): that is the leak.
+        # COARSE alone is the sideload flavor's own "Use my current location"
+        # on Shop details (src/sideload/AndroidManifest.xml), network location only.
+        if name == "android.permission.ACCESS_FINE_LOCATION" and not el.get(f"{ANDROID_NS}maxSdkVersion"):
             fail = True
             print(f"guard-android-manifest-features: shipped build declares {name} without maxSdkVersion (#3048)", file=sys.stderr)
     app = root.find("application")
