@@ -253,3 +253,181 @@ func TestMigrateOnCopy_InterruptedSwapIsRecoveredAtNextBoot(t *testing.T) {
 		t.Fatalf("sales = %d, want the quarantined file restored", n)
 	}
 }
+
+// Review 2026-12-13: between the two renames the live path is empty, and any
+// opener that does not run the swap recovery (openRaw creates a missing file)
+// leaves a fresh database there. The journal state, not "a file exists", must
+// decide: with the verified file and the quarantined file both present the
+// swap is half done, and the verified file takes its place. The stray file is
+// kept aside, never deleted.
+func TestMigrateOnCopy_InterruptedSwapWinsOverAStrayFreshFile(t *testing.T) {
+	stubSeams(t)
+	top := latestEmbeddedVersion(t)
+	path := newDBAtVersion(t, top)
+	qdir := QuarantineDir(path)
+	if err := os.MkdirAll(qdir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	work := filepath.Join(filepath.Dir(path), repairDirName)
+	if err := os.MkdirAll(work, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cand := filepath.Join(work, "candidate-test.db")
+	if err := copyFile(path, cand); err != nil {
+		t.Fatal(err)
+	}
+	qpath := filepath.Join(qdir, "pre-migrate-test.db")
+	if err := os.Rename(path, qpath); err != nil { // crash after the first rename
+		t.Fatal(err)
+	}
+	if err := writeSwapJournal(path, swapJournal{Candidate: cand, Quarantine: qpath}); err != nil {
+		t.Fatal(err)
+	}
+	// something opened the empty path before the till's own boot
+	stray, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stray.Close()
+	if n := sumOf(t, path, `SELECT COUNT(*) FROM sales`); n != 0 {
+		t.Fatalf("precondition: the stray file is a fresh database, sales = %d", n)
+	}
+
+	d, err := openSnap(path)
+	if err != nil {
+		t.Fatalf("Open after an interrupted swap: %v", err)
+	}
+	d.Close()
+	if n := sumOf(t, path, `SELECT COUNT(*) FROM sales`); n != 2 {
+		t.Fatalf("sales = %d, want the verified file with the shop's 2 sales, not the stray fresh one", n)
+	}
+	kept := false
+	for _, n := range quarantined(t, path) {
+		if strings.HasPrefix(n, "stray-") {
+			kept = true
+		}
+	}
+	if !kept {
+		t.Fatal("the stray file must be kept aside in quarantine, not deleted")
+	}
+	if _, err := os.Stat(path + swapJournalSuffix); !os.IsNotExist(err) {
+		t.Fatal("the journal must be gone after the recovery")
+	}
+}
+
+// Review 2026-12-13 (ADR-0257 decision 2): a repair never drops a column of a
+// sales or tax table. If the old file holds a column this build's table has no
+// place for, the repair stops and the live file stays as it was.
+func TestMigrateOnCopy_RepairStopsWhenASalesColumnWouldBeDropped(t *testing.T) {
+	stubSeams(t)
+	top := latestEmbeddedVersion(t)
+	if top < 149 {
+		t.Skip("migration 149 not embedded")
+	}
+	path := newDBAtVersion(t, top)
+	d := openRawLive(t, path)
+	for _, s := range []string{
+		`ALTER TABLE sales ADD COLUMN field_build_note TEXT`,
+		`UPDATE sales SET field_build_note = 'evidence'`,
+		`UPDATE schema_migrations SET name='149_other_build.sql', checksum='0123456789abcdef' WHERE version=149`,
+		`PRAGMA wal_checkpoint(TRUNCATE)`,
+	} {
+		if _, err := d.DB.Exec(s); err != nil {
+			t.Fatalf("%s: %v", s, err)
+		}
+	}
+	d.Close()
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, err := openSnap(path); err == nil {
+		r.Close()
+		t.Fatal("the repair dropped a sales column without stopping")
+	} else if !strings.Contains(err.Error(), "field_build_note") {
+		t.Fatalf("error does not name the column: %v", err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(before) != string(after) {
+		t.Fatal("the live file changed although the repair stopped")
+	}
+	if n := sumOf(t, path, `SELECT COUNT(*) FROM sales WHERE field_build_note = 'evidence'`); n != 2 {
+		t.Fatalf("sales with the column = %d, want 2", n)
+	}
+}
+
+// Tester report 2026-12-13 (A): a silent repair must not look like a restored
+// backup. The repair carries every sale, the number series and the till's
+// identity rows over unchanged, so no receipt or Z number jump is owed: no
+// number-jump marker is left, the counters stand where they stood, and the
+// install id and host tag the restore check compares are the same rows. (A
+// genuine restore of an old backup still jumps: backup.go and enroll own that,
+// untouched here.)
+func TestMigrateOnCopy_RepairOwesNoNumberJumpAndKeepsTheCounters(t *testing.T) {
+	stubSeams(t)
+	top := latestEmbeddedVersion(t)
+	if top < 149 {
+		t.Skip("migration 149 not embedded")
+	}
+	path := newDBAtVersion(t, top)
+	d := openRawLive(t, path)
+	for _, s := range []string{
+		`INSERT OR REPLACE INTO number_series (kind, series, last, period) VALUES ('receipt', '', 41, ''), ('z', '', 7, '')`,
+		`INSERT OR REPLACE INTO settings (key, value) VALUES ('till_identity.install_id', 'install-abc'), ('till_identity.host_tag', 'host-xyz')`,
+		`UPDATE schema_migrations SET checksum='0123456789abcdef' WHERE version=149`,
+		`PRAGMA wal_checkpoint(TRUNCATE)`,
+	} {
+		if _, err := d.DB.Exec(s); err != nil {
+			t.Fatalf("%s: %v", s, err)
+		}
+	}
+	d.Close()
+	r, err := openSnap(path)
+	if err != nil {
+		t.Fatalf("the till must repair itself and boot: %v", err)
+	}
+	r.Close()
+	if len(quarantined(t, path)) == 0 {
+		t.Fatal("precondition: the repair must have run")
+	}
+	if NumberJumpPending(path) {
+		t.Fatal("the repair left a number-jump marker: the next receipt would skip ahead as after a restored backup")
+	}
+	if n := sumOf(t, path, `SELECT last FROM number_series WHERE kind='receipt' AND series=''`); n != 41 {
+		t.Fatalf("receipt counter = %d, want 41 (contiguous)", n)
+	}
+	if n := sumOf(t, path, `SELECT last FROM number_series WHERE kind='z' AND series=''`); n != 7 {
+		t.Fatalf("Z counter = %d, want 7", n)
+	}
+	if n := sumOf(t, path, `SELECT COUNT(*) FROM settings WHERE (key='till_identity.install_id' AND value='install-abc') OR (key='till_identity.host_tag' AND value='host-xyz')`); n != 2 {
+		t.Fatalf("identity rows kept = %d, want 2 (a changed install id reads as a restore and jumps the numbers)", n)
+	}
+}
+
+// Tester report 2026-12-13 (B): when only the content differs the message
+// names both checksums, not the same file name twice.
+func TestLedgerProblem_SameNameOtherContentNamesBothChecksums(t *testing.T) {
+	top := latestEmbeddedVersion(t)
+	if top < 149 {
+		t.Skip("migration 149 not embedded")
+	}
+	path := newDBAtVersion(t, top)
+	d := openRawLive(t, path)
+	if _, err := d.DB.Exec(`UPDATE schema_migrations SET checksum='0123456789abcdef0123' WHERE version=149`); err != nil {
+		t.Fatal(err)
+	}
+	migs, err := loadMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	perr := ledgerProblem(d.DB, migs, top)
+	if perr == nil {
+		t.Fatal("no problem reported")
+	}
+	if !strings.Contains(perr.Error(), "recorded with checksum 0123456789ab,") || strings.Contains(perr.Error(), "is recorded as") {
+		t.Fatalf("message = %q, want both checksum prefixes", perr)
+	}
+}

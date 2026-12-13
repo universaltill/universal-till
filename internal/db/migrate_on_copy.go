@@ -112,6 +112,11 @@ func ledgerProblem(db *sql.DB, migs []migration, current int) error {
 		if idempotentRerunVersions[m.Version] {
 			continue
 		}
+		if name == m.Name {
+			// same file name, other content: the names alone would read as equal
+			return fmt.Errorf("migration %d (%s) is recorded with checksum %s, this build's file has %s",
+				m.Version, name, checksumPrefix(checksum), checksumPrefix(MigrationChecksum(m.SQL)))
+		}
 		return fmt.Errorf("migration %d is recorded as %q, this build has %q", m.Version, name, m.Name)
 	}
 	rows, err := db.Query(`SELECT version FROM schema_migrations WHERE version <= ?`, current)
@@ -416,6 +421,34 @@ func recoverInterruptedSwap(dbPath string) {
 	_, cerr := os.Stat(j.Candidate)
 	_, qerr := os.Stat(j.Quarantine)
 	switch {
+	case cerr == nil && qerr == nil:
+		// The old file is in quarantine and the verified file is still staged:
+		// the crash fell between the two renames, whatever sits at the live
+		// path now. A file there was created by an opener that ran before this
+		// recovery (openRaw creates a missing file); it is a stray, kept aside
+		// and never trusted over the verified file.
+		if lerr == nil {
+			if live.Size() > 0 {
+				stray := filepath.Join(filepath.Dir(j.Quarantine), "stray-"+filepath.Base(j.Quarantine))
+				if err := os.Rename(dbPath, stray); err != nil {
+					logging.L().Errorf("swap recovery: could not move the stray file aside: %v", err)
+					return
+				}
+				logging.L().Warnf("swap recovery: a stray file at the live path was kept aside as %s", filepath.Base(stray))
+			} else if err := os.Remove(dbPath); err != nil {
+				logging.L().Errorf("swap recovery: could not clear the empty live path: %v", err)
+				return
+			}
+		}
+		for _, s := range []string{"-wal", "-shm", "-journal"} { // never pair a stray's side files with the verified file
+			_ = os.Remove(dbPath + s)
+		}
+		if err := os.Rename(j.Candidate, dbPath); err != nil {
+			logging.L().Errorf("swap recovery: could not finish the swap: %v", err)
+			return
+		}
+		syncDir(filepath.Dir(dbPath))
+		logging.L().Warnf("swap recovery: finished an interrupted swap")
 	case liveOK:
 		// the swap finished (or never started): nothing to undo
 	case cerr == nil:
@@ -599,6 +632,22 @@ func reimport(d *sql.DB, oldPath string) error {
 		cl := strings.Join(list, ", ")
 		verb := `INSERT OR REPLACE`
 		if imm[n] {
+			// Sales and tax evidence is copied whole or not at all (ADR-0257
+			// decision 2): a column of the old file with no place in this
+			// build's table stops the repair, it is never dropped.
+			oldCols, err := tableCols(ctx, conn, "old", n)
+			if err != nil {
+				return err
+			}
+			kept := map[string]bool{}
+			for _, c := range cols {
+				kept[c.name] = true
+			}
+			for _, c := range oldCols {
+				if !kept[c.name] {
+					return fmt.Errorf("table %s: column %s of the old file has no place in this build; nothing was changed", n, c.name)
+				}
+			}
 			if _, err := tx.ExecContext(ctx, `DELETE FROM main.`+q(n)); err != nil {
 				return fmt.Errorf("clear %s: %w", n, err)
 			}
