@@ -4,7 +4,7 @@ Card: ut-docs#8162 (epic ut-docs#8149, ADR-0257 decision 9; enforces the Accepte
 
 ## What shipped
 - `scripts/ci/guard-migration-tag-compare.sh`: every `internal/db/migrations/*.sql` in the latest `vX.Y.Z` tag (asked from the remote first; `catimport/*`, pre-release and other tags ignored) must exist in HEAD with the same name and the same `migrationChecksum` (comment-only edits pass, statement edits fail); new files must be numbered above the tag's maximum; no version (10#-normalised) may collide with a differently named file on the live `origin/main` tip. Under `CI=true` an unresolvable tag, an unfetchable `origin/main` or an empty listing fails closed; locally it warns.
-- `scripts/ci/migration-checksum/main.go` + exported `db.MigrationChecksum` (thin wrapper) so the guard never re-implements comment stripping in shell. Used only when file bytes differ.
+- `scripts/ci/migration-checksum/main.go` + `internal/db`'s checksum exported as `db.MigrationChecksum` so the guard never re-implements comment stripping in shell. Used only when file bytes differ.
 - `_test.sh` (14 cases, mktemp git repos) and both steps wired into `ci.yml`'s build job after the migration-version-collision guard.
 - No merge queue in this repo (`ci.yml` has no `merge_group:`); the PR merge ref plus the live `origin/main` fetch covers the "re-run on the merge-queue commit" part.
 
@@ -18,6 +18,7 @@ Card: ut-docs#8162 (epic ut-docs#8149, ADR-0257 decision 9; enforces the Accepte
 | 5 | Medium | O(n²) subshell collision loop, ~14 s per run | Fixed: lookup table, 1.5 s |
 | 6 | Nit | Go helper failure stops the guard without its own ❌ line (still fails) | Accepted |
 | 7 | Nit | Absolute `MIGRATIONS_DIR` breaks the helper path (tests only) | Accepted |
+| 8 | CI | `desktop-shell` deadcode baseline: the exported thin wrapper `db.MigrationChecksum` was unreachable from every app root (only the CI helper called it) | Fixed: `migrationChecksum` itself is exported as `MigrationChecksum` (boot path calls it), no wrapper, no baseline entry |
 
 ## Verification
 - Red/green by the reviewer: statement-edit check stubbed, empty-listing check removed, CI fail-closed removed, collision report stubbed: each turned the test red; restored, green. The Dev's red run: 11 failures before the guard existed.

@@ -279,13 +279,13 @@ var acceptedPriorChecksums = map[int]map[string]string{
 	},
 }
 
-// migrationChecksum is the value recorded beside each applied migration's
+// MigrationChecksum is the value recorded beside each applied migration's
 // version and name, and compared against the on-disk file on every boot.
 // Computed over the comment-stripped text with trailing whitespace and
 // blank lines removed (stripLineComments leaves a bare newline where each
 // comment was), so adding, editing or removing a `--` comment in an
 // already-applied file is not drift; changing a statement is.
-func migrationChecksum(sqlText string) string {
+func MigrationChecksum(sqlText string) string {
 	var b strings.Builder
 	for _, line := range strings.Split(stripLineComments(sqlText), "\n") {
 		if line = strings.TrimRight(line, " \t\r"); line != "" {
@@ -296,12 +296,6 @@ func migrationChecksum(sqlText string) string {
 	sum := sha256.Sum256([]byte(b.String()))
 	return hex.EncodeToString(sum[:])
 }
-
-// MigrationChecksum exposes migrationChecksum for the CI helper
-// scripts/ci/migration-checksum (ut-docs#8162), which compares a shipped
-// migration against the last release tag with the exact same rule. Exported
-// only for that helper; nothing in the product calls it.
-func MigrationChecksum(sqlText string) string { return migrationChecksum(sqlText) }
 
 func (db *DB) migrate() error {
 	return db.migrateUpTo(0)
@@ -430,7 +424,7 @@ func (db *DB) verifyAppliedMigrations(migs []migration, current int) error {
 		if err != nil {
 			return fmt.Errorf("read ledger row for migration %d: %w", m.Version, err)
 		}
-		want := migrationChecksum(m.SQL)
+		want := MigrationChecksum(m.SQL)
 		if name == m.Name && checksum == want {
 			continue
 		}
@@ -489,7 +483,7 @@ func (db *DB) applyMigration(m migration) error {
 		}
 	}
 
-	if _, err := tx.Exec(`INSERT INTO schema_migrations (version, name, checksum) VALUES (?, ?, ?)`, m.Version, m.Name, migrationChecksum(m.SQL)); err != nil {
+	if _, err := tx.Exec(`INSERT INTO schema_migrations (version, name, checksum) VALUES (?, ?, ?)`, m.Version, m.Name, MigrationChecksum(m.SQL)); err != nil {
 		return fmt.Errorf("record migration %d: %w", m.Version, err)
 	}
 
@@ -523,7 +517,7 @@ func (db *DB) reapplyMigration(m migration) error {
 		}
 	}
 
-	if _, err := tx.Exec(`UPDATE schema_migrations SET name = ?, checksum = ? WHERE version = ?`, m.Name, migrationChecksum(m.SQL), m.Version); err != nil {
+	if _, err := tx.Exec(`UPDATE schema_migrations SET name = ?, checksum = ? WHERE version = ?`, m.Name, MigrationChecksum(m.SQL), m.Version); err != nil {
 		return fmt.Errorf("re-record migration %d: %w", m.Version, err)
 	}
 
