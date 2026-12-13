@@ -1,7 +1,9 @@
 package shoptemplate
 
 import (
+	"encoding/json"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,6 +29,9 @@ type SeedRule struct {
 	Min, Max int
 	// Pattern, when set, is a regular expression a text value must match.
 	Pattern string
+	// JSONList, when set, makes the value a JSON array of unique ids that all
+	// come from this set (a multi-choice such as the barcode types); never empty.
+	JSONList []string
 	// Default is the key's code default: the value a shop runs with when the
 	// setting was never written. A shop type's explicit value equal to it
 	// needs no stored row.
@@ -78,7 +83,7 @@ var perTillSeedKeys = map[string]bool{"theme": true}
 // settings. Defence in depth: IsSeedable checks this before the whitelist.
 var seedDenyPrefixes = []string{
 	"payment.", "payments.", "fiscal.", "tax.", "vat.", "auth.", "staff.", "pin.",
-	"permission.", "security.", "cloud.", "registration.", "privacy.", "backup.",
+	"permission.", "security.", "cloud.", "registration.", "privacy.", "backup.passphrase", "backup.offsite.", "backup.key",
 }
 
 // IsDeniedSeedKey reports whether key is in a family no template may seed.
@@ -118,6 +123,20 @@ func SeedValueValid(key, value string) bool {
 		return value != ""
 	}
 	r, _ := SeedRuleFor(key)
+	if len(r.JSONList) > 0 {
+		var ids []string
+		if err := json.Unmarshal([]byte(value), &ids); err != nil || len(ids) == 0 {
+			return false
+		}
+		seen := map[string]bool{}
+		for _, id := range ids {
+			if seen[id] || !slices.Contains(r.JSONList, id) {
+				return false
+			}
+			seen[id] = true
+		}
+		return true
+	}
 	if r.Pattern != "" {
 		re, err := regexp.Compile(r.Pattern)
 		return err == nil && re.MatchString(value)

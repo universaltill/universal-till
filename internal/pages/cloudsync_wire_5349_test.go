@@ -209,6 +209,8 @@ func TestReportedReadOnlyTillSettingKeys_Pinned_5349(t *testing.T) {
 		// the heartbeat so my. shows them (paid shop = all data in the cloud);
 		// not remote-writable, no secret, no money/tax.
 		"receipt.show_sku", "receipt.show_staff", "receipt.show_barcode", "receipt.show_logo", "receipt.logo_align", "reports.business_day_start", "receipt.show_tracking_qr",
+		"backup.retention_days", "delivery.sound", "delivery.unmapped_policy", "notifications.enabled", "printer.voucher_slip",
+		"registers.auto_retire_days", "registers.auto_retire_enabled", "reports.eod_article_print_cap", "reports.eod_article_print_mode", "reports.eod_enabled", "theme",
 	}
 	got := append([]string(nil), reportedReadOnlyTillSettingKeys...)
 	slices.Sort(got)

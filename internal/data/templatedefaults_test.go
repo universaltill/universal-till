@@ -22,7 +22,7 @@ func TestTemplateDefaults_FlaggedEntriesAreSafeAndTyped(t *testing.T) {
 		if s.Tier != SettingTierNormal || s.Secret {
 			t.Errorf("%s: a defaultable key must be tier normal and not secret", s.Key)
 		}
-		if shoptemplate.IsDeniedSeedKey(s.Key) || strings.HasPrefix(s.Key, "invoice.") || strings.HasPrefix(s.Key, "store.") || strings.HasPrefix(s.Key, "marketplace.") || strings.HasPrefix(s.Key, "printer.") || strings.HasPrefix(s.Key, "display.") || strings.HasPrefix(s.Key, "sync.") {
+		if shoptemplate.IsDeniedSeedKey(s.Key) || strings.HasPrefix(s.Key, "invoice.") || strings.HasPrefix(s.Key, "store.") || strings.HasPrefix(s.Key, "marketplace.") || strings.HasPrefix(s.Key, "display.") || strings.HasPrefix(s.Key, "sync.") || strings.HasPrefix(s.Key, "sales_mirror.") || strings.HasPrefix(s.Key, "delivery.service_") || strings.HasPrefix(s.Key, "printer.address") || strings.HasPrefix(s.Key, "printer.device") || strings.HasPrefix(s.Key, "printer.mode") || strings.HasPrefix(s.Key, "printer.charset") || strings.HasPrefix(s.Key, "printer.drawer") || strings.HasPrefix(s.Key, "printer.kitchen") {
 			t.Errorf("%s is in a family no shop type may default (or per device)", s.Key)
 		}
 		if _, ok := rules[s.Key]; !ok {
@@ -39,7 +39,7 @@ func TestTemplateDefaults_FlaggedEntriesAreSafeAndTyped(t *testing.T) {
 			}
 		}
 	}
-	if n != len(templateDefaultTable) || n != len(shopoverrides.TemplateDefaultKeys()) {
+	if n != len(templateDefaultTable) || n != len(shopoverrides.TemplateDefaultKeys())+1 { // +1: the per-till theme is outside the override model
 		t.Fatalf("flagged %d, table %d, override keys %d: they must agree", n, len(templateDefaultTable), len(shopoverrides.TemplateDefaultKeys()))
 	}
 }
@@ -47,12 +47,12 @@ func TestTemplateDefaults_FlaggedEntriesAreSafeAndTyped(t *testing.T) {
 // The seed whitelist is the registry: the unverified candidates of the audit
 // stay out until they are registered and decided.
 func TestTemplateDefaults_WhitelistIsTheRegistryAndUnverifiedKeysStayOut(t *testing.T) {
-	for _, k := range []string{"pos.allow_negative_inventory", "sell.ask_staff", "customers.cashier_quick_add", "sale.order_type_prompt", "sale.display_no_scheme", "sale.browsing_mode", "kiosk.idle_reset_seconds", CatalogImportBarcodeFromSKUDefaultKey, CatalogPrePackUnitPriceEnabledKey, "receipt.show_sku", "receipt.show_staff", "receipt.show_barcode", "receipt.show_logo", "receipt.logo_align", "reports.business_day_start", "receipt.show_tracking_qr"} {
+	for _, k := range []string{"pos.allow_negative_inventory", "sell.ask_staff", "customers.cashier_quick_add", "sale.order_type_prompt", "sale.display_no_scheme", "sale.browsing_mode", "kiosk.idle_reset_seconds", CatalogImportBarcodeFromSKUDefaultKey, CatalogPrePackUnitPriceEnabledKey, "receipt.show_sku", "receipt.show_staff", "receipt.show_barcode", "receipt.show_logo", "receipt.logo_align", "reports.business_day_start", "receipt.show_tracking_qr", "theme", "notifications.enabled", "reports.eod_enabled", "reports.eod_article_print_mode", "reports.eod_article_print_cap", "backup.retention_days", "delivery.sound", "delivery.unmapped_policy", "registers.auto_retire_enabled", "registers.auto_retire_days", "printer.voucher_slip", "printer.receipt_policy", BarcodeEnabledSymbologiesKey} {
 		if !shoptemplate.IsSeedable(k) {
 			t.Errorf("%s is verified defaultable", k)
 		}
 	}
-	for _, k := range []string{"printer.auto_print", "printer.voucher_slip", "receipt.header1", "receipt.footer", "store.currency_display", "store.locale", "locations.address_enabled", "update.auto_enabled", "barcode_enabled_symbologies", "pos.zero_total_completes", "printer.receipt_policy", "kiosk.payment_mode", "store.staff_locales", "payments.tips_enabled", "receipt.show_tax", "receipt.show_vat", "payments.default_method", "store.name", "auth.idle_lock_minutes", "unknown.future_key"} {
+	for _, k := range []string{"printer.auto_print", "printer.address", "printer.drawer_pin", "notices.enabled", "reports.eod_time", "display.ui_scale", "sync.receipts_to_replicas", "delivery.service_state", "registration.stopped", "lan.access", "receipt.header1", "receipt.footer", "store.currency_display", "store.locale", "locations.address_enabled", "update.auto_enabled", "pos.zero_total_completes", "kiosk.payment_mode", "store.staff_locales", "payments.tips_enabled", "receipt.show_tax", "receipt.show_vat", "payments.default_method", "store.name", "auth.idle_lock_minutes", "unknown.future_key"} {
 		if shoptemplate.IsSeedable(k) {
 			t.Errorf("%s must not be defaultable yet", k)
 		}
@@ -78,6 +78,17 @@ func TestTemplateDefaults_WhitelistIsTheRegistryAndUnverifiedKeysStayOut(t *test
 		{"reports.business_day_start", "24:00", false},
 		{"receipt.logo_align", "left", true},
 		{"receipt.show_barcode", "false", true},
+		{"registers.auto_retire_days", "6", false},
+		{"registers.auto_retire_days", "30", true},
+		{"backup.retention_days", "366", false},
+		{"delivery.unmapped_policy", "placeholder", true},
+		{"printer.receipt_policy", "ask", true},
+		{"printer.receipt_policy", "sometimes", false},
+		{"barcode_enabled_symbologies", "[]", false},
+		{"barcode_enabled_symbologies", "[\"NOPE\"]", false},
+		{"barcode_enabled_symbologies", "[\"EAN13\",\"EAN13\"]", false},
+		{"barcode_enabled_symbologies", "[\"EAN13\",\"CODE128\"]", true},
+		{"theme", "monarch", true},
 	} {
 		if got := shoptemplate.SeedValueValid(c.key, c.val); got != c.ok {
 			t.Errorf("SeedValueValid(%s, %q) = %v, want %v", c.key, c.val, got, c.ok)

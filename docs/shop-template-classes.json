@@ -1,10 +1,14 @@
 {
   "schema": 1,
   "protected_keys": [
+    "backup.retention_days",
     "payments.default_method",
     "payments.tip_presets",
     "payments.tips_enabled",
     "reports.business_day_start",
+    "reports.eod_article_print_cap",
+    "reports.eod_article_print_mode",
+    "reports.eod_enabled",
     "shop.details.changed_at",
     "shop.details.notice_version",
     "shop.details.reminder_dismissed_at",
@@ -34,7 +38,8 @@
         "invoice.seller_vat_no",
         "kiosk.idle_reset_seconds",
         "kiosk.payment_mode",
-        "notices.enabled"
+        "notices.enabled",
+        "notifications.enabled"
       ]
     },
     "hospitality": {
@@ -52,7 +57,8 @@
         "invoice.seller_vat_no",
         "kiosk.idle_reset_seconds",
         "kiosk.payment_mode",
-        "notices.enabled"
+        "notices.enabled",
+        "notifications.enabled"
       ]
     },
     "market_stall": {
@@ -78,13 +84,17 @@
       ],
       "rarely_needed_keys": [
         "customers.cashier_quick_add",
+        "delivery.sound",
+        "delivery.unmapped_policy",
         "invoice.seller_address",
         "invoice.seller_name",
         "invoice.seller_vat_no",
         "kiosk.idle_reset_seconds",
         "kiosk.payment_mode",
         "notices.enabled",
+        "notifications.enabled",
         "printer.receipt_policy",
+        "printer.voucher_slip",
         "receipt.footer",
         "receipt.header1",
         "receipt.header2",
@@ -95,6 +105,8 @@
         "receipt.show_sku",
         "receipt.show_staff",
         "receipt.show_tracking_qr",
+        "registers.auto_retire_days",
+        "registers.auto_retire_enabled",
         "sale.browsing_mode",
         "sale.display_no_scheme",
         "sale.order_type_prompt",
@@ -121,6 +133,7 @@
         "kiosk.idle_reset_seconds",
         "kiosk.payment_mode",
         "notices.enabled",
+        "notifications.enabled",
         "sale.display_no_scheme",
         "sale.order_type_prompt"
       ]
@@ -139,10 +152,13 @@
       ],
       "rarely_needed_keys": [
         "customers.cashier_quick_add",
+        "delivery.sound",
+        "delivery.unmapped_policy",
         "kiosk.idle_reset_seconds",
         "kiosk.payment_mode",
         "locations.address_enabled",
         "notices.enabled",
+        "notifications.enabled",
         "pos.allow_negative_inventory",
         "sale.browsing_mode",
         "sale.display_no_scheme",

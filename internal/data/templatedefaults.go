@@ -1,6 +1,7 @@
 package data
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -63,7 +64,22 @@ var templateDefaultTable = map[string]templateDefaultMeta{
 	"receipt.show_logo":                   {group: "settings.group.receipt"},
 	"receipt.logo_align": {group: "settings.group.receipt", options: map[string]string{
 		"left": "designer.receipt.logo_left", "center": "designer.receipt.logo_center", "right": "designer.receipt.logo_right"}},
-	"reports.business_day_start": {group: "settings.group.reports"},
+	"reports.business_day_start":    {group: "settings.group.reports"},
+	"theme":                         {group: "settings.group.appearance"},
+	"notifications.enabled":         {group: "settings.group.notifications"},
+	"reports.eod_enabled":           {group: "settings.group.reports"},
+	"reports.eod_article_print_cap": {group: "settings.group.reports"},
+	"reports.eod_article_print_mode": {group: "settings.group.reports", options: map[string]string{
+		"all": "reports.eod.article_print_mode.all", "capped": "reports.eod.article_print_mode.capped", "off": "reports.eod.article_print_mode.off"}},
+	"backup.retention_days":         {group: "settings.group.backup"},
+	"delivery.sound":                {group: "settings.group.delivery", options: map[string]string{"on": "settings.delivery.sound_on", "off": "delivery.sound.mute"}},
+	"delivery.unmapped_policy":      {group: "settings.group.delivery", options: map[string]string{"reject": "settings.delivery.unmapped.reject", "placeholder": "settings.delivery.unmapped.placeholder"}},
+	"registers.auto_retire_enabled": {group: "settings.group.tills"},
+	"registers.auto_retire_days":    {group: "settings.group.tills"},
+	"printer.voucher_slip":          {group: "settings.group.printing"},
+	"printer.receipt_policy": {group: "settings.group.printing", options: map[string]string{
+		"always": "settings.printer.receipt_policy.always", "ask": "settings.printer.receipt_policy.ask", "never": "settings.printer.receipt_policy.never"}},
+	BarcodeEnabledSymbologiesKey: {group: "settings.group.scanning"},
 	"receipt.show_tracking_qr":   {group: "settings.group.receipt"},
 }
 
@@ -125,6 +141,10 @@ func SeedRulesFromRegistry(entries []AgentSetting) map[string]shoptemplate.SeedR
 			}
 		case SettingTypeInt:
 			out[s.Key] = shoptemplate.SeedRule{Int: true, Min: s.Min, Max: s.Max, Default: s.Default}
+		case SettingTypeList:
+			if len(s.Options) > 0 && s.Default != "" {
+				out[s.Key] = shoptemplate.SeedRule{JSONList: append([]string(nil), s.Options...), Default: s.Default}
+			}
 		case SettingTypeText:
 			if s.Pattern != "" {
 				out[s.Key] = shoptemplate.SeedRule{Pattern: s.Pattern, Default: s.Default}
@@ -142,7 +162,13 @@ func init() {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	shopoverrides.RegisterTemplateDefaultKeys(keys)
+	overrideKeys := make([]string, 0, len(keys))
+	for _, k := range keys {
+		if !shoptemplate.IsPerTillSeedKey(k) { // the theme is per till and outside the override model
+			overrideKeys = append(overrideKeys, k)
+		}
+	}
+	shopoverrides.RegisterTemplateDefaultKeys(overrideKeys)
 }
 
 // ShopTypeTemplateVersion versions the FIXED key set every shop type carries
@@ -184,4 +210,11 @@ func ShopTypeMatrix() (map[string]map[string]string, error) {
 		out[typ] = m
 	}
 	return out, nil
+}
+
+// defaultBarcodeSymbologiesJSON is the stored shape of the barcode type list a
+// shop that never opened the checklist runs with.
+func defaultBarcodeSymbologiesJSON() string {
+	b, _ := json.Marshal(DefaultEnabledBarcodeSymbologyIDs())
+	return string(b)
 }

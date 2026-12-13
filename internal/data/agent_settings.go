@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	"database/sql"
+	"github.com/universaltill/universal-till/catimport/barcode"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -186,7 +187,8 @@ var AgentSettings = withTemplateDefaults(withNoticeRead([]AgentSetting{
 		Options: []string{OrderTypePromptModeTop, OrderTypePromptModeBeforeItem, OrderTypePromptModeAtPay, OrderTypePromptModeOff}},
 	{Key: BarcodeEnabledSymbologiesKey, Region: "settings-barcode",
 		LabelKey: "settings.barcode.symbologies_title", HintKey: "settings.barcode.symbologies_help", Kind: AgentSettingText,
-		Type: SettingTypeList, Tier: SettingTierNormal, RemoteWritable: true}, // JSON id list, ids from the barcode registry
+		Type: SettingTypeList, Tier: SettingTierNormal, RemoteWritable: true, // JSON id list, ids from the barcode registry
+		Default: defaultBarcodeSymbologiesJSON(), Options: barcode.Default().IDs()},
 	{Key: "sale.browsing_mode", Region: "settings-sell-screen",
 		LabelKey: "settings.sell_screen.browsing_mode_label", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeEnum, Tier: SettingTierNormal, RemoteWritable: true, Default: "category_tabs",
@@ -298,7 +300,7 @@ var AgentSettings = withTemplateDefaults(withNoticeRead([]AgentSetting{
 	// number (owner default, ut-docs#5349).
 	{Key: "printer.receipt_policy", Region: "settings-printer",
 		LabelKey: "settings.printer.receipt_policy.title", Kind: AgentSettingText, ReadValue: true,
-		Type: SettingTypeEnum, Tier: SettingTierNormal, RemoteWritable: true,
+		Type: SettingTypeEnum, Tier: SettingTierNormal, RemoteWritable: true, Default: "always", // unset reads as always (legacy auto_print default)
 		Options: []string{"always", "ask", "never"}}, // plus the country plugin's allowed subset, checked at write
 	{Key: "receipt.show_sku", Region: "receipt-designer", Page: "/receipt-designer",
 		LabelKey: "designer.receipt.show_sku", Kind: AgentSettingBool, ReadValue: true,
@@ -331,6 +333,35 @@ var AgentSettings = withTemplateDefaults(withNoticeRead([]AgentSetting{
 		LabelKey: "reports.business_day_start.label", HintKey: "reports.business_day_start.help", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeText, Tier: SettingTierNormal, Default: "00:00",
 		Pattern: `^([01][0-9]|2[0-3]):[0-5][0-9]$`},
+	{Key: "theme", Region: "settings-theme", LabelKey: "settings.theme.title", HintKey: "settings.theme.help_per_till", Kind: AgentSettingText, ReadValue: true,
+		Type: SettingTypeText, Tier: SettingTierNormal, Default: "monarch", Pattern: `^[a-z0-9][a-z0-9_-]{0,39}$`},
+	{Key: "notifications.enabled", Region: "settings-notices", LabelKey: "settings.notifications.enable", HintKey: "settings.notifications.help", Kind: AgentSettingBool, ReadValue: true,
+		On: "true", Off: "false", Default: "false",
+		Type: SettingTypeBool, Tier: SettingTierNormal},
+	{Key: "reports.eod_enabled", Region: "settings-reports-business-day", Page: "/reports", LabelKey: "reports.eod.enabled.label", Kind: AgentSettingBool, ReadValue: true,
+		On: "true", Off: "false", Default: "false",
+		Type: SettingTypeBool, Tier: SettingTierNormal},
+	{Key: "reports.eod_article_print_mode", Region: "settings-reports-business-day", Page: "/reports", LabelKey: "reports.eod.article_print.label", HintKey: "reports.eod.article_print.help", Kind: AgentSettingText, ReadValue: true,
+		Type: SettingTypeEnum, Tier: SettingTierNormal, Default: "capped",
+		Options: []string{"all", "capped", "off"}},
+	{Key: "reports.eod_article_print_cap", Region: "settings-reports-business-day", Page: "/reports", LabelKey: "reports.eod.article_print_cap.label", Kind: AgentSettingText, ReadValue: true,
+		Type: SettingTypeInt, Tier: SettingTierNormal, Default: "30", Min: 1, Max: 999},
+	{Key: "backup.retention_days", Region: "settings-backup", LabelKey: "settings.backup.retention_days", HintKey: "settings.backup.retention_hint", Kind: AgentSettingText, ReadValue: true,
+		Type: SettingTypeInt, Tier: SettingTierNormal, Default: "7", Min: 1, Max: 365, Unit: "days"},
+	{Key: "delivery.sound", Region: "settings-sell-screen", LabelKey: "delivery.sound", Kind: AgentSettingText, ReadValue: true,
+		Type: SettingTypeEnum, Tier: SettingTierNormal, Default: "on",
+		Options: []string{"on", "off"}},
+	{Key: "delivery.unmapped_policy", Region: "settings-sell-screen", LabelKey: "settings.delivery.unmapped.title", HintKey: "settings.delivery.unmapped.help", Kind: AgentSettingText, ReadValue: true,
+		Type: SettingTypeEnum, Tier: SettingTierNormal, Default: "reject",
+		Options: []string{"reject", "placeholder"}},
+	{Key: "registers.auto_retire_enabled", Region: "settings-tills-this", LabelKey: "settings.registers.auto_retire", HintKey: "registers.auto_retire.hint", Kind: AgentSettingBool, ReadValue: true,
+		On: "1", Off: "0", Default: "0",
+		Type: SettingTypeBool, Tier: SettingTierNormal},
+	{Key: "registers.auto_retire_days", Region: "settings-tills-this", LabelKey: "settings.registers.auto_retire_days", HintKey: "registers.auto_retire.hint", Kind: AgentSettingText, ReadValue: true,
+		Type: SettingTypeInt, Tier: SettingTierNormal, Default: "30", Min: 7, Max: 365, Unit: "days"},
+	{Key: "printer.voucher_slip", Region: "settings-printer", LabelKey: "settings.printer.voucher_slip", HintKey: "settings.printer.voucher_slip_hint", Kind: AgentSettingBool, ReadValue: true,
+		On: "true", Off: "false", Default: "false",
+		Type: SettingTypeBool, Tier: SettingTierNormal},
 	{Key: "receipt.header1", Region: "receipt-designer", Page: "/receipt-designer",
 		LabelKey: "designer.receipt.header", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeText, Tier: SettingTierSensitive, RemoteWritable: true},
