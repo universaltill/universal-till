@@ -2506,13 +2506,15 @@
   
   
   
-  function renderNotice(el, level, text) {
+  function renderNotice(el, level, text, persist) {
     if (!el) return;
     el.textContent = '';
     if (!text) return;
     var notice = document.createElement('div');
     notice.className = 'pos-notice ' + level;
     notice.setAttribute('role', level === 'error' ? 'alert' : 'status');
+    
+    if (persist) notice.setAttribute('data-persist', '');
     var body = document.createElement('span');
     body.className = 'notice-text';
     body.textContent = text;
@@ -3512,7 +3514,7 @@
       
       
       
-      renderNotice(builtinIconMsg, 'info', isCustom ? NOTICE_MSG.builtinIconPhotoActive : '');
+      renderNotice(builtinIconMsg, 'info', isCustom ? NOTICE_MSG.builtinIconPhotoActive : '', true);
     }
     builtinIconGrid.querySelectorAll('.builtin-icon-tile').forEach(function (btn) {
       var icon = btn.dataset.icon;

@@ -277,7 +277,7 @@
        no receipts. Persistent (no dismiss), a status surface, never a
        modal; the icon plus text carries the meaning, not the colour. */}}
   {{ if .shadowDocumentsSuppressed }}
-  <div class="pos-notice info" role="status" data-testid="shadow-documents-banner">
+  <div class="pos-notice info" role="status" data-persist data-testid="shadow-documents-banner">
     <span aria-hidden="true">ⓘ</span>
     <span class="notice-text">{{ T "shadow_documents.banner" }}</span>
   </div>
@@ -718,7 +718,7 @@
             <p id="reader-card-unavailable-reason">{{ T "reader.card_unavailable" }}</p>
             {{ if .readerCanOpenSettings }}<a class="btn secondary tap-btn" hx-boost="false" href="/reader/open/reader_settings" data-reader-open="reader_settings" data-testid="reader-card-open-settings">{{ T "reader.settings.open_reader" }}</a>{{ else }}<p class="muted" data-testid="reader-card-ask-manager">{{ T "tap.ask_manager" }}</p>{{ end }}
           </div>{{ end }}
-          <div id="pay-live" class="pos-notice info" role="status" aria-live="polite" hidden data-testid="pay-live"></div>
+          <div id="pay-live" class="pos-notice info" role="status" aria-live="polite" hidden data-reusable data-testid="pay-live"></div>
           <div id="card-reader-mount" class="card-reader-mount" data-testid="card-reader-mount" hidden></div>
           <label class="offline-toggle">
             <input type="checkbox" id="offline-override"> {{ T "kiosk.offline" }}

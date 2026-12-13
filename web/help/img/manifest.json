@@ -1092,7 +1092,7 @@
       "sha256": "dcebf799deeaafa2beff936048ef616acd4775fbb1c693c1cad51b8a41d82ad4"
     },
     "web/public/app.js": {
-      "sha256": "175e92dd3ca58786ca483097c829ea58932d107e0a8834e29b00086aa807cc75"
+      "sha256": "dcdcd936da3428f7293812f9e533948205bd09b4f2f52690f59e494f829da39c"
     },
     "web/public/assets/category-icons/aftershave.svg": {
       "sha256": "3d0fb2f186b2512eddf01566e9a4f8de21a1e35ad507daca86480204232f09d7"
@@ -1917,7 +1917,7 @@
       "sha256": "d689ff469982654ef163e0a00850475acbe4f4cac78eca7a567f1dfb0f2a1a82"
     },
     "web/ui/pages/catalog.html": {
-      "sha256": "237412b538d5769289f80695a3efe28577c7c40baf2d21463ea8d336ad4ba13f"
+      "sha256": "73aceeede5c315c2cf03453d952cd0bd7f5e4c824da3d6724b4203952147b57a"
     },
     "web/ui/pages/categories.html": {
       "sha256": "c67c670cc85ff0a31726555314027d7015999d63cd73e38d594866ae3bbb6809"
@@ -1980,7 +1980,7 @@
       "sha256": "76abad9d9f180f18eae3005e3b2fc493f0fe41b34aac99d045d7207d306eac1e"
     },
     "web/ui/pages/fiscal_register.html": {
-      "sha256": "1677d4f2bf1a6fee0c236e4a929337dce395ad8930ab4538b641b3e651382764"
+      "sha256": "f1ae12375b8632d33935cf7ed7922fddb7e2cd8b2e13e0c37e6fdb6cb5b0036a"
     },
     "web/ui/pages/fiscal_unsigned_sales.html": {
       "sha256": "145554ade1eb43f36965d0b4aeeb43f793440828fde0663851cde717e6f5f460"
@@ -1989,10 +1989,10 @@
       "sha256": "61b757da36d5bf64a9032cccf5ec9252e94efe7f412fe298e505dd302382588c"
     },
     "web/ui/pages/import.html": {
-      "sha256": "ad9c10f72169207128265e55cd24904251319e134f50480aac64661b3ae88a0a"
+      "sha256": "ad939f476bd4d2bde3e355840543c7f71ff4227ec931d02ba28f1376e197b68a"
     },
     "web/ui/pages/index.html": {
-      "sha256": "004edccb68c92570150ea2cf5bb30d1aa6d7fa6be0f97032927bea5d1ea23f81"
+      "sha256": "e14a0c85059acacd3b57a94f3866a5ba8bb1c15571d2f49ba5b9d98e1294b252"
     },
     "web/ui/pages/inventory.html": {
       "sha256": "4b7c2442334e0198a66bc6179992a366f78c4da535bc50661571592245284b50"
@@ -2106,7 +2106,7 @@
       "sha256": "707549b91317fd7fe87a750bc5cd9a71f12012c43b551b4de3ac0c389cf81d58"
     },
     "web/ui/pages/refund.html": {
-      "sha256": "222df453de8218b93e3daf49c9d1dadedf6d139c28a92cb473931ccfeac81954"
+      "sha256": "61bc6e4d5504b0e58d238cfb307e07d665fdc24fb8cd04c6b37d706874dc8bef"
     },
     "web/ui/pages/registers.html": {
       "sha256": "5d0b4c89e4e94fa57bf85add20785b314542adfec71bedce7590950eea344fa2"
