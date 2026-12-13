@@ -12,9 +12,9 @@ func TestListSalesJournal_CustomerNameAndFilter(t *testing.T) {
 	ctx := context.Background()
 	for _, q := range []string{
 		`INSERT INTO customers (id, name) VALUES ('c1', 'Zoe Smith'), ('c2', 'Other')`,
-		`INSERT INTO sales (id, receipt_no, customer_id, subtotal, total, created_at) VALUES ('s1','r1','c1',1,1,'2026-12-13T10:00:00Z')`,
-		`INSERT INTO sales (id, receipt_no, customer_id, subtotal, total, created_at) VALUES ('s2','r2','c2',1,1,'2026-12-13T11:00:00Z')`,
-		`INSERT INTO sales (id, receipt_no, subtotal, total, created_at) VALUES ('s3','r3',1,1,'2026-12-13T12:00:00Z')`,
+		`INSERT INTO sales (id, receipt_no, customer_id, subtotal, total, created_at) VALUES ('s1','r1','c1',1,1,'2026-12-13T10:00:00Z')`, // fixed-date:ok no real-clock comparison reads it
+		`INSERT INTO sales (id, receipt_no, customer_id, subtotal, total, created_at) VALUES ('s2','r2','c2',1,1,'2026-12-13T11:00:00Z')`, // fixed-date:ok no real-clock comparison reads it
+		`INSERT INTO sales (id, receipt_no, subtotal, total, created_at) VALUES ('s3','r3',1,1,'2026-12-13T12:00:00Z')`,                   // fixed-date:ok no real-clock comparison reads it
 	} {
 		if _, err := dbx.d.DB.Exec(q); err != nil {
 			t.Fatal(err)

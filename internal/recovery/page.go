@@ -67,10 +67,10 @@ func pageHandler(failure Failure, safeModeAvailable bool) http.HandlerFunc {
 			return
 		}
 		data := map[string]any{
-			"Message": httpx.T(locale, messageKey(failure.Kind)),
-			"Chip":    httpx.T(locale, chipKey(failure.Kind)),
-			"Detail":  failure.Detail,
-			"RefCode": failure.RefCode,
+			"Message":           httpx.T(locale, messageKey(failure.Kind)),
+			"Chip":              httpx.T(locale, chipKey(failure.Kind)),
+			"Detail":            failure.Detail,
+			"RefCode":           failure.RefCode,
 			"SafeModeAvailable": safeModeAvailable && loopback,
 			"SafeModeElsewhere": safeModeAvailable && !loopback,
 		}

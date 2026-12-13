@@ -432,12 +432,12 @@ func emitTaxOverrideProvenance(beforeValueJSON string, overrides map[string]int)
 // pluginSettingView is one setting on the settings form.
 type pluginSettingView struct {
 	Key, Value  string
-	Secret      bool // rendered masked; its value is never sent to the page
-	IsSet       bool // a value already exists (for the "leave blank to keep" hint)
+	Secret      bool   // rendered masked; its value is never sent to the page
+	IsSet       bool   // a value already exists (for the "leave blank to keep" hint)
 	KeyPullChip string // status chip of the provider key pull (ADR-0258); "" = none
-	Unreadable  bool // a sealed value exists but this till cannot open it: enter it again (ut-docs#5157)
-	PerTill     bool // register-scoped: this till's own value, never synced
-	Typed       bool // rendered as the typed takeaway-overrides editor instead
+	Unreadable  bool   // a sealed value exists but this till cannot open it: enter it again (ut-docs#5157)
+	PerTill     bool   // register-scoped: this till's own value, never synced
+	Typed       bool   // rendered as the typed takeaway-overrides editor instead
 	TaxRows     []taxOverrideRow
 	Notice      string // i18n key of a disclosure shown above the input (settingNoticeKey); "" = none
 	settingForm        // settings-form metadata from the installed manifest (ut-docs#2832)

@@ -108,8 +108,8 @@ func newEnv(t *testing.T) *env {
 	}))
 	t.Cleanup(e.cloud.Close)
 	decl := pluginsecretapply.Declared{Installed: true, Settings: map[string]pluginsecretapply.Decl{
-		stripeKey: {Type: plugins.SettingTypeSecret, Scope: "global"},
-		sumupKey:  {Type: plugins.SettingTypeSecret, Scope: "global"},
+		stripeKey:             {Type: plugins.SettingTypeSecret, Scope: "global"},
+		sumupKey:              {Type: plugins.SettingTypeSecret, Scope: "global"},
 		"sumup_merchant_code": {Type: plugins.SettingTypeText, Scope: "global"},
 	}}
 	ap := &pluginsecretapply.Applier{Keys: e.keys, Settings: e.set, StoreID: func() string { return testStore },

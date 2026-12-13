@@ -41,8 +41,8 @@ type Wanted struct{ PluginID, SettingKey string }
 // travels as aux of the SumUp key and is written to the SumUp plugin's own
 // setting by the apply.
 var Defaults = []Wanted{
-	{PluginID: "com.universaltill.payment-stripe", SettingKey: "stripe_secret_key"},
-	{PluginID: "com.universaltill.payment-sumup", SettingKey: "sumup_api_key"},
+	{PluginID: "com.universaltill.payment-stripe", SettingKey: "stripe_secret_key"}, // core-neutral:allow ADR-0258 paid-shop key pull names the two providers the cloud serves until the cloud sends the list
+	{PluginID: "com.universaltill.payment-sumup", SettingKey: "sumup_api_key"},      // core-neutral:allow ADR-0258 same reviewed exception
 }
 
 // Status labels (one short word each; the settings page maps them to a chip).
