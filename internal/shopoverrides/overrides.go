@@ -12,6 +12,7 @@ import (
 	"errors"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -38,23 +39,36 @@ const (
 	docVersion  = 1
 )
 
-// templateDefault are the setting keys a shop type may default and the shop
-// may therefore override (the registry flag `template_default`, ADR-0254
-// decision 3). Never a payments, tax, staff, PIN or token key.
-var templateDefault = map[string]bool{
-	"sale.order_type_prompt":       true,
-	"sale.display_no_scheme":       true,
-	"sale.browsing_mode":           true,
-	"pos.allow_negative_inventory": true,
-	"sell.ask_staff":               true,
-	"customers.cashier_quick_add":  true,
+// The keys a shop type may default, and the shop may therefore override
+// (ADR-0254 decision 3), are the registry's `template_default` keys
+// (internal/data registers them at start-up; this package is a leaf and cannot
+// import the registry). Never a payments, tax, staff, PIN or token key.
+var (
+	tdMu            sync.RWMutex
+	templateDefault = map[string]bool{}
+)
+
+// RegisterTemplateDefaultKeys replaces the set of overridable keys.
+func RegisterTemplateDefaultKeys(keys []string) {
+	tdMu.Lock()
+	defer tdMu.Unlock()
+	templateDefault = make(map[string]bool, len(keys))
+	for _, k := range keys {
+		templateDefault[k] = true
+	}
 }
 
 // IsTemplateDefault reports whether key can carry an override.
-func IsTemplateDefault(key string) bool { return templateDefault[key] }
+func IsTemplateDefault(key string) bool {
+	tdMu.RLock()
+	defer tdMu.RUnlock()
+	return templateDefault[key]
+}
 
 // TemplateDefaultKeys lists the flagged keys, sorted.
 func TemplateDefaultKeys() []string {
+	tdMu.RLock()
+	defer tdMu.RUnlock()
 	out := make([]string, 0, len(templateDefault))
 	for k := range templateDefault {
 		out = append(out, k)

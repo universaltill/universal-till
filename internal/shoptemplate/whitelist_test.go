@@ -45,8 +45,12 @@ func TestSeedValueValidation(t *testing.T) {
 	if !SeedValueValid("sale.browsing_mode", "strip_overflow") || SeedValueValid("sale.browsing_mode", "off") {
 		t.Error("browsing_mode accepts strip_overflow, not off")
 	}
-	if !SeedValueValid("pos.allow_negative_inventory", "true") || SeedValueValid("pos.allow_negative_inventory", "on") || SeedValueValid("pos.allow_negative_inventory", "false") {
-		t.Error("allow_negative_inventory seeds only the spelling \"true\" (both parsers accept it, #4287)")
+	// A switch can be defaulted off as well as on (a cloud default of false used to be dropped).
+	if !SeedValueValid("pos.allow_negative_inventory", "true") || !SeedValueValid("pos.allow_negative_inventory", "false") || SeedValueValid("pos.allow_negative_inventory", "on") || SeedValueValid("pos.allow_negative_inventory", "") {
+		t.Error("a bool key seeds its registry spelling, true and false, nothing else")
+	}
+	if !SeedValueValid("kiosk.idle_reset_seconds", "0") || !SeedValueValid("kiosk.idle_reset_seconds", "600") || SeedValueValid("kiosk.idle_reset_seconds", "601") || SeedValueValid("kiosk.idle_reset_seconds", "-1") || SeedValueValid("kiosk.idle_reset_seconds", "060") || SeedValueValid("kiosk.idle_reset_seconds", "abc") {
+		t.Error("an int key seeds a canonical integer within min..max")
 	}
 	if !SeedValueValid("theme", "classic") || SeedValueValid("theme", "") {
 		t.Error("theme accepts any non-empty name, never empty")
@@ -71,7 +75,7 @@ func TestOverrideKeysEqualSeedWhitelist(t *testing.T) {
 			t.Errorf("%s may carry an override but is not a shop-wide seedable key", k)
 		}
 	}
-	for k := range seedValues {
+	for _, k := range SeedKeys() {
 		if IsPerTillSeedKey(k) {
 			continue
 		}

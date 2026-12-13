@@ -25,9 +25,14 @@ func TestEffectiveValue_LayersCodeSeedTableBaselineOverride(t *testing.T) {
 	if _, ok, _ := r.Get(ctx, "pos.allow_negative_inventory"); ok {
 		t.Fatal("Get must not invent a row")
 	}
-	// A key no layer has is simply absent (the registry default applies).
-	if _, ok, _ := r.EffectiveValue(ctx, "sale.display_no_scheme"); ok {
-		t.Fatal("service has no display_no_scheme default")
+	// The template is the full matrix: every type carries every key, so even a
+	// key the service seeds never touch has its explicit code default.
+	if v, ok, _ := r.EffectiveValue(ctx, "sale.display_no_scheme"); !ok || v != "trading_period_reset" {
+		t.Fatalf("service display_no_scheme = %q %v, want the explicit code default", v, ok)
+	}
+	// A key outside the template has no layer at all.
+	if _, ok, _ := r.EffectiveValue(ctx, "store.name"); ok {
+		t.Fatal("a non-template key has no default")
 	}
 	// Layer 2: the seeded table, then a cloud version above it.
 	must(r.SeedShopTypeDefaults(ctx))

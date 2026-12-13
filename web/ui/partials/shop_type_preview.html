@@ -43,10 +43,14 @@
       {{- end }}
       {{ if .Values }}
       <fieldset class="shop-type-values">
-        <legend>{{ if .Reapply }}{{ T "settings.template.preview.group_values_reset" }}{{ else }}{{ T "settings.template.preview.group_values" }}{{ end }}</legend>
+        <legend>{{ if .Reapply }}{{ T "settings.template.preview.group_values_reset" }}{{ else }}{{ T "settings.template.preview.group_values_auto" }}{{ end }}</legend>
         {{- if .Reapply }}<div class="shop-type-tickall"><button type="button" class="btn secondary" data-check-all="1">{{ T "settings.template.preview.tick_all" }}</button> <button type="button" class="btn secondary" data-check-all="0">{{ T "settings.template.preview.untick_all" }}</button></div>{{ end }}
         {{ range .Values }}
+        {{- if $.Reapply }}
         <label class="shop-type-value"><input type="checkbox" name="apply_values[]" value="{{ .Key }}"> <span><strong>{{ .Label }}</strong><br><span class="muted">{{ .NowSuggested }}</span></span></label>
+        {{- else }}
+        <p class="shop-type-value"><span><strong>{{ .Label }}</strong><br><span class="muted">{{ .NowSuggested }}</span></span></p>
+        {{- end }}
         {{ end }}
       </fieldset>
       {{ end }}

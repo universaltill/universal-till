@@ -97,6 +97,23 @@ type AgentSetting struct {
 	// the assistant's describe tool omits it on those channels
 	// (AvailableOnChannel). The registry itself stays channel-independent.
 	NeedsAccountLinkOut bool
+
+	// Shop-type defaults (ut-docs#8122, ADR-0254 decision 3; audit 2026-12-12).
+	//
+	// TemplateDefault flags a key a shop type may default and the shop may
+	// override. It replaces the hand-kept seed whitelist: only a registry entry
+	// of tier normal, not secret, outside the denied families, shop-wide, with
+	// a type that has a value check (bool on/off, enum options, int min..max).
+	// The admin lists exactly these keys. See templatedefaults.go.
+	TemplateDefault bool
+	// GroupKey is the en.json key of the section title the admin groups the
+	// key under. OptionLabelKeys maps each enum option to the en.json key of
+	// its human label.
+	GroupKey        string
+	OptionLabelKeys map[string]string
+	// Pattern is the regular expression a text value must match (a
+	// defaultable text key: the business-day start "HH:MM").
+	Pattern string
 }
 
 // AvailableOnChannel reports whether the Settings screen shows this setting
@@ -108,7 +125,7 @@ func (s AgentSetting) AvailableOnChannel(ch buildinfo.InstallChannel) bool {
 // AgentSettings is the catalogue, in Settings-screen order. It is also the
 // typed registry (settings_registry.go): add a key here, with a tier, or it
 // does not exist for any remote caller.
-var AgentSettings = withNoticeRead([]AgentSetting{
+var AgentSettings = withTemplateDefaults(withNoticeRead([]AgentSetting{
 	{Key: KeyAllowNegativeInventory, Region: "settings-stock-tracking",
 		LabelKey: "settings.stock_tracking.label", HintKey: "settings.stock_tracking.hint",
 		Kind: AgentSettingBool, ReadValue: true, Writable: true,
@@ -161,6 +178,7 @@ var AgentSettings = withNoticeRead([]AgentSetting{
 	{Key: SaleDisplayNoSchemeKey, Region: "settings-order-no",
 		LabelKey: "settings.order_no.title", HintKey: "settings.order_no.help", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeEnum, Tier: SettingTierNormal, RemoteWritable: true,
+		Default: DisplayNoSchemeTradingPeriodReset,
 		Options: []string{DisplayNoSchemeTradingPeriodReset, DisplayNoSchemeLifetimeNoReset}},
 	{Key: OrderTypePromptModeKey, Region: "settings-order-type-prompt",
 		LabelKey: "settings.order_type_prompt.title", HintKey: "settings.order_type_prompt.help", Kind: AgentSettingText, ReadValue: true,
@@ -282,6 +300,31 @@ var AgentSettings = withNoticeRead([]AgentSetting{
 		LabelKey: "settings.printer.receipt_policy.title", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeEnum, Tier: SettingTierNormal, RemoteWritable: true,
 		Options: []string{"always", "ask", "never"}}, // plus the country plugin's allowed subset, checked at write
+	{Key: "receipt.show_sku", Region: "receipt-designer", Page: "/receipt-designer",
+		LabelKey: "designer.receipt.show_sku", Kind: AgentSettingBool, ReadValue: true,
+		On: "true", Off: "false", Default: "false",
+		Type: SettingTypeBool, Tier: SettingTierNormal},
+	{Key: "receipt.show_staff", Region: "receipt-designer", Page: "/receipt-designer",
+		LabelKey: "designer.receipt.show_staff", Kind: AgentSettingBool, ReadValue: true,
+		On: "true", Off: "false", Default: "false",
+		Type: SettingTypeBool, Tier: SettingTierNormal},
+	{Key: "receipt.show_barcode", Region: "receipt-designer", Page: "/receipt-designer",
+		LabelKey: "designer.receipt.show_barcode", Kind: AgentSettingBool, ReadValue: true,
+		On: "true", Off: "false", Default: "true",
+		Type: SettingTypeBool, Tier: SettingTierNormal},
+	{Key: "receipt.show_logo", Region: "receipt-designer", Page: "/receipt-designer",
+		LabelKey: "designer.receipt.show_logo", Kind: AgentSettingBool, ReadValue: true,
+		On: "true", Off: "false", Default: "false",
+		Type: SettingTypeBool, Tier: SettingTierNormal},
+	{Key: "receipt.logo_align", Region: "receipt-designer", Page: "/receipt-designer",
+		LabelKey: "designer.receipt.logo_align", Kind: AgentSettingText, ReadValue: true,
+		Type: SettingTypeEnum, Tier: SettingTierNormal, Default: "center",
+		Options: []string{"left", "center", "right"}},
+	// Where the shop's trading day turns over for reports (HH:MM, unset = midnight).
+	{Key: "reports.business_day_start", Region: "settings-reports-business-day", Page: "/reports",
+		LabelKey: "reports.business_day_start.label", HintKey: "reports.business_day_start.help", Kind: AgentSettingText, ReadValue: true,
+		Type: SettingTypeText, Tier: SettingTierNormal, Default: "00:00",
+		Pattern: `^([01][0-9]|2[0-3]):[0-5][0-9]$`},
 	{Key: "receipt.header1", Region: "receipt-designer", Page: "/receipt-designer",
 		LabelKey: "designer.receipt.header", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeText, Tier: SettingTierSensitive, RemoteWritable: true},
@@ -294,7 +337,7 @@ var AgentSettings = withNoticeRead([]AgentSetting{
 	{Key: "receipt.footer", Region: "receipt-designer", Page: "/receipt-designer",
 		LabelKey: "designer.receipt.footer", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeText, Tier: SettingTierSensitive, RemoteWritable: true},
-})
+}))
 
 // AssistantVisible reports whether an assistant (the on-till agent or the
 // connector) may be shown or told about this entry's value at all: tier

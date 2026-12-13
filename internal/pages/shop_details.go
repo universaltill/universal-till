@@ -613,7 +613,28 @@ func cloudSaveShopDetails(ctx context.Context, d *common.Deps, baseRev int64, va
 	if shopdetails.PaidDefaultSharing(get, shopPaidNow(ctx, d))(shopdetails.KeySharing) != shopdetails.SharingOn {
 		return fail("details_not_shared", "the shop details are not shared with the cloud")
 	}
+	// A shop type chosen in my. re-syncs the whole template here (owner
+	// 2026-12-13); every other field follows the normal rules below.
+	wantType, hasType := values["shop_type"]
+	if hasType {
+		rest := make(map[string]string, len(values))
+		for k, v := range values {
+			if k != "shop_type" {
+				rest[k] = v
+			}
+		}
+		values = rest
+	}
 	kv, applied, kept, _, err := shopdetails.ApplyRequest(get, shopdetails.ParseCloudCopy(get(shopdetails.KeyCloudProfile)), baseRev, values)
+	if err == nil && hasType {
+		if changed, terr := applyShopTypeFromCloud(ctx, d, wantType); terr != nil {
+			return fail("shop_type_failed", "the shop type could not be changed")
+		} else if changed {
+			applied = append(applied, "shop_type")
+		} else {
+			kept = append(kept, "shop_type")
+		}
+	}
 	switch {
 	case errors.Is(err, shopdetails.ErrStale):
 		return fail(cloudsync.ReasonSettingStale, "the request was made from an older version")

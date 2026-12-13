@@ -142,7 +142,7 @@ var contentCases = []struct {
 			"settings-notices": adv, "settings-stock-tracking": ess, "settings-printer": ess,
 		}),
 		hidden: []string{"/bluetooth-devices", "/customers", "/kitchen-stations", "/open-orders", "/tables"},
-		seeds:  []Seed{{Key: "sale.order_type_prompt", Value: "off"}, {Key: "sale.browsing_mode", Value: "strip_overflow"}},
+		seeds:  []Seed{{Key: "sale.order_type_prompt", Value: "off"}, {Key: "sale.browsing_mode", Value: "strip_overflow"}, {Key: "catalog_pre_pack_unit_price_enabled", Value: "1"}},
 	},
 	{
 		id: "cafe",

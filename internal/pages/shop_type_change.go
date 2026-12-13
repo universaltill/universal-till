@@ -326,6 +326,21 @@ func planShopTypeChange(ctx context.Context, d *common.Deps, to string, reapply 
 	for _, s := range p.newT.Seeds() {
 		keys[s.Key] = true
 	}
+	// The full template (owner 2026-12-13): the new type's value for EVERY
+	// template key, cloud rows over the code matrix; an unknown type has none.
+	td := &shoptemplate.TypeDefaults{Values: map[string]string{}, Overridden: map[string]bool{}}
+	if p.newT != nil {
+		if vals, derr := d.Settings.ShopTypeDefaults(ctx, to); derr == nil {
+			td.Values = vals
+		}
+		ov := common.OverridesDoc(ctx, d.Settings)
+		for k := range td.Values {
+			keys[k] = true
+			if _, own := ov.Get(shopoverrides.KindSetting, k); own {
+				td.Overridden[k] = true
+			}
+		}
+	}
 	p.current = make(map[string]string, len(keys))
 	for k := range keys {
 		v, _, err := d.Settings.Get(ctx, k)
@@ -339,7 +354,7 @@ func planShopTypeChange(ctx context.Context, d *common.Deps, to string, reapply 
 	if v, _, gerr := d.Settings.Get(ctx, shoptemplate.ItemsDemotionKey); gerr == nil && shoptemplate.ItemsDemotionOn(v) {
 		items = &shoptemplate.ItemsDiff{InUse: d.ItemsStayInMain(ctx)}
 	}
-	p.preview = shoptemplate.Diff(p.state.Effective(), p.newT, p.ledger, p.current, baseClassFor, items)
+	p.preview = shoptemplate.DiffDefaults(p.state.Effective(), p.newT, p.ledger, p.current, baseClassFor, items, td)
 	if reapply && p.newT != nil {
 		p.preview = p.preview.WithOwnerValues(p.newT, p.current)
 	}
@@ -557,6 +572,43 @@ func shopTypeMainOnly(w http.ResponseWriter, r *http.Request, d *common.Deps) bo
 	return false
 }
 
+// shopTypeWrites builds the one transaction of a type change: the type, the
+// ledger of what the template wrote, the menu amendments and the undo record
+// (shared by the Settings change and the my. change that arrives at check-in).
+func shopTypeWrites(plan shopTypePlan, v string, reapply bool, applied, prev, menuApplied, menuPrev map[string]string) (map[string]string, shoptemplate.Undo) {
+	writes := map[string]string{common.KeyShopType: v}
+	for k, val := range applied {
+		writes[k] = val
+	}
+	ledgerRaw := ""
+	if plan.newT != nil {
+		seeded := map[string]string{}
+		for k, val := range plan.ledger.Seeded { // still exactly what the template wrote: stays template-owned
+			if _, replaced := applied[k]; !replaced && plan.current[k] == val {
+				seeded[k] = val
+			}
+		}
+		for k, val := range applied {
+			seeded[k] = val
+		}
+		b, _ := json.Marshal(shoptemplate.Ledger{ID: plan.newT.ID(), Version: plan.newT.Version(), Seeded: seeded, At: time.Now().UTC().Format(time.RFC3339)})
+		ledgerRaw = string(b)
+	}
+	writes[shoptemplate.LedgerKey] = ledgerRaw
+	undoApplied, undoPrev := map[string]string{}, map[string]string{}
+	for k, val := range applied {
+		undoApplied[k], undoPrev[k] = val, prev[k]
+	}
+	for k, val := range menuApplied {
+		writes[k] = val
+		undoApplied[k], undoPrev[k] = val, menuPrev[k]
+	}
+	undoRec := shoptemplate.NewUndo(v, plan.oldType, plan.oldRaw, undoApplied, undoPrev, time.Now())
+	undoRec.Reset = reapply && plan.oldType == v
+	writes[shoptemplate.UndoKey] = undoRec.Encode()
+	return writes, undoRec
+}
+
 func registerShopTypeChange(mux *http.ServeMux, d *common.Deps, posRepo *data.POSRepo) {
 	// gate: a manager (cashier 403 on every one of these, hidden AND refused).
 	gate := func(w http.ResponseWriter, r *http.Request) bool {
@@ -663,9 +715,17 @@ func registerShopTypeChange(mux *http.ServeMux, d *common.Deps, posRepo *data.PO
 			offered[vc.Key] = vc.Suggested
 		}
 		applied, prev := map[string]string{}, map[string]string{}
-		for _, k := range ticked {
-			if sv, ok := offered[k]; ok {
+		if plan.oldType != v && plan.newT != nil {
+			// A real type change takes every value of the new type that the
+			// shop does not own (owner 2026-12-13); the shop's own values stay.
+			for k, sv := range offered {
 				applied[k], prev[k] = sv, plan.current[k]
+			}
+		} else {
+			for _, k := range ticked {
+				if sv, ok := offered[k]; ok {
+					applied[k], prev[k] = sv, plan.current[k]
+				}
 			}
 		}
 
@@ -697,39 +757,10 @@ func registerShopTypeChange(mux *http.ServeMux, d *common.Deps, posRepo *data.PO
 			return
 		}
 
-		writes := map[string]string{common.KeyShopType: v}
-		for k, val := range applied {
-			writes[k] = val
-		}
-		ledgerRaw := ""
-		if plan.newT != nil {
-			seeded := map[string]string{}
-			for k, val := range plan.ledger.Seeded { // still exactly what the template wrote: stays template-owned
-				if _, replaced := applied[k]; !replaced && plan.current[k] == val {
-					seeded[k] = val
-				}
-			}
-			for k, val := range applied {
-				seeded[k] = val
-			}
-			b, _ := json.Marshal(shoptemplate.Ledger{ID: plan.newT.ID(), Version: plan.newT.Version(), Seeded: seeded, At: time.Now().UTC().Format(time.RFC3339)})
-			ledgerRaw = string(b)
-		}
-		writes[shoptemplate.LedgerKey] = ledgerRaw
-		undoApplied, undoPrev := map[string]string{}, map[string]string{}
-		for k, val := range applied {
-			undoApplied[k], undoPrev[k] = val, prev[k]
-		}
-		for k, val := range menuApplied {
-			writes[k] = val
-			undoApplied[k], undoPrev[k] = val, menuPrev[k]
-		}
-		undoRec := shoptemplate.NewUndo(v, plan.oldType, plan.oldRaw, undoApplied, undoPrev, time.Now())
-		undoRec.Reset = reapply && plan.oldType == v
-		writes[shoptemplate.UndoKey] = undoRec.Encode()
+		writes, _ := shopTypeWrites(plan, v, reapply, applied, prev, menuApplied, menuPrev)
 
 		// main/single till only (shopTypeMainOnly above), one transaction.
-		cc := data.ChangeContext{Source: data.ChangeSourceShopTypeApply, GroupID: data.NewChangeGroupID()}
+		cc := data.ChangeContext{Source: data.ChangeSourceShopTypeApply, GroupID: data.NewChangeGroupID(), Origin: data.OriginDefault}
 		if reapply && plan.oldType == v {
 			cc.Source = data.ChangeSourceReset
 		}
@@ -883,4 +914,36 @@ func linkTypeChangeUndone(ctx context.Context, d *common.Deps, undoGroup string)
 			}
 		}
 	}
+}
+
+// applyShopTypeFromCloud moves this shop to a type chosen in my. (arrives at
+// check-in as the save_shop_details directive): the same re-sync as the
+// Settings change, every value the shop does not own moves to the new type's
+// column, logged as ONE group so "Undo all" restores it. An unknown type or the
+// type already in force changes nothing. Main or standalone till only.
+func applyShopTypeFromCloud(ctx context.Context, d *common.Deps, to string) (changed bool, err error) {
+	to = strings.TrimSpace(to)
+	if to == "" || !isValidShopType(to) || d.SyncPrimaryURL(ctx) != "" {
+		return false, nil
+	}
+	plan, err := planShopTypeChange(ctx, d, to, false)
+	if err != nil || plan.newT == nil || plan.oldType == to {
+		return false, err
+	}
+	applied, prev := map[string]string{}, map[string]string{}
+	for _, vc := range plan.preview.Values {
+		applied[vc.Key], prev[vc.Key] = vc.Suggested, plan.current[vc.Key]
+	}
+	writes, _ := shopTypeWrites(plan, to, false, applied, prev, map[string]string{}, map[string]string{})
+	cc := data.ChangeContext{Source: data.ChangeSourceShopTypeApply, GroupID: data.NewChangeGroupID(), Origin: data.OriginDefault,
+		TemplateID: plan.newT.ID(), TemplateVersion: plan.newT.Version()}
+	if err := d.Settings.SetMany(data.WithChange(ctx, cc), writes); err != nil { // settings-write:allow my. shop type change, main/single till only (checked above)
+		return false, err
+	}
+	d.ReloadTemplate(ctx)
+	republishSeededState(ctx, d)
+	if val, ok := applied[data.OrderTypePromptModeKey]; ok {
+		httpx.InitOrderTypePromptMode(val)
+	}
+	return true, nil
 }

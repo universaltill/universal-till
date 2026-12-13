@@ -15,6 +15,10 @@
     {
       "key": "sale.browsing_mode",
       "value": "strip_overflow"
+    },
+    {
+      "key": "catalog_pre_pack_unit_price_enabled",
+      "value": "1"
     }
   ],
   "settings": {

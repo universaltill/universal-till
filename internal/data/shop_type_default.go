@@ -28,7 +28,7 @@ const ShopTypeKey = "shop.type"
 // there (a cloud version stays). Idempotent; the code seed is also the fallback
 // when the table has no row, so a fresh till with no cloud works either way.
 func (r *SettingsRepo) SeedShopTypeDefaults(ctx context.Context) error {
-	defs, err := shoptemplate.SeedDefaults()
+	defs, err := ShopTypeMatrix()
 	if err != nil {
 		return err
 	}
@@ -88,7 +88,7 @@ ON CONFLICT(shop_type, setting_key) DO UPDATE SET value = excluded.value, versio
 // code seed fills any key the table does not have.
 func (r *SettingsRepo) ShopTypeDefaults(ctx context.Context, shopType string) (map[string]string, error) {
 	out := map[string]string{}
-	if code, err := shoptemplate.SeedDefaults(); err == nil {
+	if code, err := ShopTypeMatrix(); err == nil {
 		for k, v := range code[shopType] {
 			out[k] = v
 		}
@@ -149,7 +149,7 @@ func (r *SettingsRepo) EffectiveValue(ctx context.Context, key string) (string, 
 	if err != nil && err != sql.ErrNoRows {
 		return "", false, err
 	}
-	if code, cerr := shoptemplate.SeedDefaults(); cerr == nil {
+	if code, cerr := ShopTypeMatrix(); cerr == nil {
 		if cv := code[typ][key]; cv != "" {
 			return cv, true, nil
 		}
