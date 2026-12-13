@@ -90,6 +90,7 @@ func TestStoreAPI_InstallerNotConfigured_500(t *testing.T) {
 	// installer) unconstructable — every lifecycle action must fail loudly.
 	// Never dialled: port 1 on loopback is refused at once (ut-docs#5080; port 0 is not dialable).
 	mux, _ := newStoreAPIMux(t, config.MarketplaceConfig{
+		StoreID:     "store-8012",
 		EndpointURL: "http://127.0.0.1:1",
 		PublicKey:   "not-hex-at-all",
 	})
@@ -116,7 +117,7 @@ func TestStoreAPI_DownloadFailureIs502(t *testing.T) {
 	// download must fail as a gateway error, with the envelope saying why.
 	srv := httptest.NewServer(http.HandlerFunc(http.NotFound))
 	t.Cleanup(srv.Close)
-	mux, _ := newStoreAPIMux(t, config.MarketplaceConfig{EndpointURL: srv.URL})
+	mux, _ := newStoreAPIMux(t, config.MarketplaceConfig{EndpointURL: srv.URL, StoreID: "store-8012"})
 
 	rec := postForm(mux, "/api/plugins/store/download", url.Values{"listing_id": {"lst-1"}, "accept_terms": {"on"}}, nil)
 	if rec.Code != http.StatusBadGateway {
@@ -140,7 +141,7 @@ func TestStoreAPI_DownloadNotEntitled_403(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":null,"error":{"code":"not_entitled","message":"store is not entitled to download this plugin"}}`))
 	}))
 	t.Cleanup(srv.Close)
-	mux, _ := newStoreAPIMux(t, config.MarketplaceConfig{EndpointURL: srv.URL})
+	mux, _ := newStoreAPIMux(t, config.MarketplaceConfig{EndpointURL: srv.URL, StoreID: "store-8012"})
 
 	rec := postForm(mux, "/api/plugins/store/download", url.Values{"listing_id": {"lst-paid"}, "accept_terms": {"on"}}, nil)
 	if rec.Code != http.StatusForbidden {
@@ -164,7 +165,7 @@ func TestStoreAPI_DownloadListingNotFound_404(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":null,"error":{"code":"listing_not_found","message":"plugin listing not found"}}`))
 	}))
 	t.Cleanup(srv.Close)
-	mux, _ := newStoreAPIMux(t, config.MarketplaceConfig{EndpointURL: srv.URL})
+	mux, _ := newStoreAPIMux(t, config.MarketplaceConfig{EndpointURL: srv.URL, StoreID: "store-8012"})
 
 	rec := postForm(mux, "/api/plugins/store/download", url.Values{"listing_id": {"lst-stale"}, "accept_terms": {"on"}}, nil)
 	if rec.Code != http.StatusNotFound {
@@ -188,7 +189,7 @@ func TestStoreAPI_DownloadRegisteredRequired_403(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":null,"error":{"code":"registered_required","message":"this plugin requires a claimed store account — sign in to claim your store"}}`))
 	}))
 	t.Cleanup(srv.Close)
-	mux, _ := newStoreAPIMux(t, config.MarketplaceConfig{EndpointURL: srv.URL})
+	mux, _ := newStoreAPIMux(t, config.MarketplaceConfig{EndpointURL: srv.URL, StoreID: "store-8012"})
 
 	rec := postForm(mux, "/api/plugins/store/download", url.Values{"listing_id": {"lst-registered"}, "accept_terms": {"on"}}, nil)
 	if rec.Code != http.StatusForbidden {
@@ -228,7 +229,7 @@ func TestStoreAPI_DownloadTillAuthCodes_403(t *testing.T) {
 				_, _ = w.Write([]byte(`{"data":` + tc.data + `,"error":{"code":"` + tc.code + `","message":"nope"}}`))
 			}))
 			t.Cleanup(srv.Close)
-			mux, d := newStoreAPIMux(t, config.MarketplaceConfig{EndpointURL: srv.URL})
+			mux, d := newStoreAPIMux(t, config.MarketplaceConfig{EndpointURL: srv.URL, StoreID: "store-8012"})
 			if tc.paidPlan {
 				if err := d.Settings.Set(t.Context(), entitlement.KeyPlan, "shop"); err != nil {
 					t.Fatalf("seed plan: %v", err)
@@ -531,7 +532,7 @@ func TestStoreAPI_InstallFetchesSigningKeyLazily(t *testing.T) {
 
 func TestStoreAPI_DownloadUnreachable_TranslatedKey(t *testing.T) {
 	t.Setenv("UT_AUTH", "off")
-	mux, d := newStoreAPIMux(t, config.MarketplaceConfig{EndpointURL: "http://127.0.0.1:1"})
+	mux, d := newStoreAPIMux(t, config.MarketplaceConfig{EndpointURL: "http://127.0.0.1:1", StoreID: "store-8012"})
 
 	rec := postForm(mux, "/api/plugins/store/download", url.Values{"listing_id": {"lst-1"}, "accept_terms": {"on"}}, nil)
 	if rec.Code != http.StatusBadGateway {

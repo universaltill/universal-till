@@ -48,6 +48,7 @@ import (
 // can assert the envelope.
 func installTaxDeViaHTTP(t *testing.T, primary *syncPluginsPrimary, listingID string) *httptest.ResponseRecorder {
 	t.Helper()
+	pinStoreIdentity(t, primary.dp)
 	mux := http.NewServeMux()
 	registerPluginAPI(mux, primary.dp)
 	req := httptest.NewRequest(http.MethodPost, "/api/plugins/install-from-marketplace",

@@ -105,7 +105,7 @@ func TestStoreDownload_TickRecordsAcceptanceAndProceeds(t *testing.T) {
 	t.Setenv("UT_AUTH", "off")
 	srv := httptest.NewServer(http.HandlerFunc(http.NotFound))
 	t.Cleanup(srv.Close)
-	mux, d := newStoreAPIMux(t, config.MarketplaceConfig{EndpointURL: srv.URL})
+	mux, d := newStoreAPIMux(t, config.MarketplaceConfig{EndpointURL: srv.URL, StoreID: "store-8012"})
 
 	rec := postForm(mux, "/api/plugins/store/download", url.Values{"listing_id": {"lst-1"}, "accept_terms": {"on"}}, nil)
 	if rec.Code != http.StatusBadGateway { // gate passed; the empty marketplace fails the download
