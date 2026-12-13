@@ -172,6 +172,7 @@ func setupSettingHistory(ctx context.Context, st *settings.Store) {
 	}
 	prune()
 	go func() {
+		defer logging.RecoverAndLog("pages.setting_history_prune")
 		t := time.NewTicker(24 * time.Hour)
 		defer t.Stop()
 		for {

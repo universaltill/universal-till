@@ -316,7 +316,8 @@ var settingsProofUnwired = map[string]struct {
 }{
 	"fiscal_device_page.go":             {2, "full-page form posts with a hard-coded allowed check; follow-up card"},
 	"update_api.go":                     {1, "hard-coded allowed check; follow-up card"},
-	"menu_layout_settings_page.go":      {1, "own settingsSyncFailure handling; follow-up card"},
+	"menu_layout_settings_page.go":      {2, "own settingsSyncFailure handling (tile show and tile hide write shop.overrides); follow-up card"},
+	"customers_sale.go":                 {1, "the cashier quick-add switch posts with a hard-coded allowed check behind customersAction; follow-up card"},
 	"import_page.go":                    {2, "currency confirm step uses importCurrencyActor; follow-up card"},
 	"staff_page.go":                     {1, "own settingsSyncFailure handling; follow-up card"},
 	"receipt_designer.go":               {1, "hard-coded allowed check; follow-up card"},

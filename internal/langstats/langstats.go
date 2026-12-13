@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/universaltill/universal-till/internal/logging"
 	"io"
 	"net/http"
 	"sort"
@@ -132,7 +133,7 @@ func (c *Cache) Get(now time.Time, track func() (done func())) []Lang {
 			}
 			c.mu.Unlock()
 		}
-		go run()
+		go func() { defer logging.RecoverAndLog("langstats.fetch"); run() }()
 	}
 	return langs
 }
