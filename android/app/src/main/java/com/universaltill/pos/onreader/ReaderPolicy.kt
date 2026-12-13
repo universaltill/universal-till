@@ -46,5 +46,18 @@ object ReaderPolicy {
     /** On a reader the Go server must report channel `reader`, else the start is refused (D3 fail-closed interaction). */
     fun channelIsAcceptable(onReaderApp: Boolean, goChannel: String): Boolean = !onReaderApp || goChannel == CHANNEL
 
+    /**
+     * The WebView's native BarcodeDetector needs Google Play services, which the S710 lacks: merely binding it throws
+     * GooglePlayServicesMissingManifestValueException in the GPU process and kills the whole app (2026-12-13 field
+     * report). So a reader page never sees the API; the bundled ZXing decoder scans.
+     */
+    fun removesNativeBarcodeDetector(on: Boolean = onReaderApp) = on
+
+    /** Injected at document start (and again on page start as a fallback). Idempotent; the page treats undefined as unsupported. */
+    const val REMOVE_NATIVE_BARCODE_DETECTOR_JS =
+        "try{delete window.BarcodeDetector;}catch(e){}" +
+            "if(typeof window.BarcodeDetector!=='undefined'){try{Object.defineProperty(window,'BarcodeDetector'," +
+            "{value:undefined,configurable:true,writable:true});}catch(e){}}"
+
     const val CHANNEL = "reader"
 }
