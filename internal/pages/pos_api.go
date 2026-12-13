@@ -78,6 +78,12 @@ const (
 	declineCodeReaderOffline = "reader_offline"
 	declineCodeReaderBusy    = "reader_busy"
 	declineCodeAuthFailed    = "auth_failed"
+	// Configuration / connectivity codes a card plugin prints when the
+	// payment never reached the card: not a card decline, so the cashier is
+	// not told the customer's card was declined.
+	declineCodeNoSecretKey      = "no_secret_key"
+	declineCodeInvalidSecretKey = "invalid_secret_key"
+	declineCodeNetworkError     = "network_error"
 )
 
 // tenderDeclineKey maps a plugin decline to the message key shown to the
@@ -94,6 +100,12 @@ func tenderDeclineKey(exitErr *plugins.HandlerExitError) string {
 			return "pos.toast.payment_declined_reader_busy"
 		case declineCodeAuthFailed:
 			return "pos.toast.payment_declined_auth_failed"
+		case declineCodeNoSecretKey:
+			return "pos.toast.payment_declined_key_missing"
+		case declineCodeInvalidSecretKey:
+			return "pos.toast.payment_declined_key_rejected"
+		case declineCodeNetworkError:
+			return "pos.toast.payment_declined_network"
 		}
 	}
 	return "pos.toast.payment_declined"
