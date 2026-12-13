@@ -733,7 +733,7 @@
              nested x-data scope, same pattern this wizard's own step 5
              (shopType) already uses inside the root step-nav x-data. */}}
         <div x-data="{
-          tab: 'discover',
+          tab: '{{ if onreader }}code{{ else }}discover{{ end }}',
           role: 'additional',
           focusTab(dir) {
             const tabs = Array.from(this.$el.querySelectorAll('[role=tab]'));
@@ -744,7 +744,7 @@
           }
         }">
           <div class="tab-bar" role="tablist" x-show="role !== 'main'" x-effect="if (role === 'main') tab = 'code'" @keydown.right.prevent="focusTab(getComputedStyle($el).direction === 'rtl' ? -1 : 1)" @keydown.left.prevent="focusTab(getComputedStyle($el).direction === 'rtl' ? 1 : -1)">
-            <button type="button" id="setup-tab-discover" class="tab" role="tab" :class="tab === 'discover' && 'active'" :aria-selected="tab === 'discover'" :tabindex="tab === 'discover' ? 0 : -1" aria-controls="setup-panel-discover" @click="tab = 'discover'">{{ T "tills.join_tabs.discover" }}</button>
+            {{ if not onreader }}<button type="button" id="setup-tab-discover" class="tab" role="tab" :class="tab === 'discover' && 'active'" :aria-selected="tab === 'discover'" :tabindex="tab === 'discover' ? 0 : -1" aria-controls="setup-panel-discover" @click="tab = 'discover'">{{ T "tills.join_tabs.discover" }}</button>{{ end }}
             <button type="button" id="setup-tab-code" class="tab" role="tab" :class="tab === 'code' && 'active'" :aria-selected="tab === 'code'" :tabindex="tab === 'code' ? 0 : -1" aria-controls="setup-panel-code" @click="tab = 'code'">{{ T "tills.join_tabs.code" }}</button>
           </div>
           <label>{{ T "tills.pairing.your_till_name" }}
@@ -766,11 +766,13 @@
             <legend>{{ T "tills.join_role.label" }}</legend>
             <label><input type="radio" name="role" value="additional" x-model="role" checked> {{ T "tills.role.replica" }}
               <small class="muted">{{ T "tills.join_role.additional_help" }}</small></label>
-            <label><input type="radio" name="role" value="satellite" x-model="role"> {{ T "tills.role.satellite" }}
+            {{/* ADR-0235 5a: the on-reader app joins as an additional till only. */}}
+            {{ if not onreader }}<label><input type="radio" name="role" value="satellite" x-model="role"> {{ T "tills.role.satellite" }}
               <small class="muted">{{ T "tills.join_role.satellite_help" }}</small></label>
             {{/* ADR-0166 / ut-docs#4610: the first till of a shop already set up on my.universaltill.com. Pairs with the cloud instead of a LAN main till. */}}
             <label><input type="radio" name="role" value="main" x-model="role"> {{ T "setup.join.role_main" }}
               <small class="muted">{{ T "setup.join.main_help" }}</small></label>
+            {{ end }}
           </fieldset>
           <!-- ut-docs#289: LAN discovery + approve-to-pair, first-boot flavour.
                Same mechanism the Tills page uses (ADR-0033 parts 1+3), pointed
@@ -781,13 +783,13 @@
                here and the primary manager approving after comparing the
                6-digit code. The paste-a-code tab stays as the documented
                fallback. -->
-          <div class="tab-panel" id="setup-panel-discover" role="tabpanel" aria-labelledby="setup-tab-discover" x-show="tab === 'discover' && role !== 'main'">
+          {{ if not onreader }}<div class="tab-panel" id="setup-panel-discover" role="tabpanel" aria-labelledby="setup-tab-discover" x-show="tab === 'discover' && role !== 'main'">
             <p class="muted">{{ T "setup.join.discover_help" }}</p>
             <button id="setup-discover-btn" class="btn secondary" type="button">{{ T "tills.discovery.find_button" }}</button>
             <div id="setup-discover-msg" class="muted" aria-live="polite" style="min-height:1.2rem"></div>
             <div id="setup-discover-results"></div>
             <div id="setup-pairing-status-host" aria-live="polite"></div>
-          </div>
+          </div>{{ end }}
           <div class="tab-panel" id="setup-panel-code" role="tabpanel" aria-labelledby="setup-tab-code" x-show="tab === 'code'" x-cloak>
             <!-- hx-indicator + hx-disabled-elt: completeJoin allows the primary a
                  60s timeout and then downloads a whole DB snapshot, so on a real

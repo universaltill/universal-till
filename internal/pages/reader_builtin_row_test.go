@@ -82,3 +82,56 @@ func TestDescribePermission_LockedOnlyOnTheReaderChannel(t *testing.T) {
 		t.Fatal("only the card permissions lock on the reader")
 	}
 }
+
+func TestTillRoleFromForm_ReaderJoinsAsAdditionalOnly(t *testing.T) {
+	if r, ok := tillRoleFromForm("satellite"); !ok || r != "satellite" {
+		t.Fatalf("satellite must stay valid off the reader, got %q %v", r, ok)
+	}
+	defer buildinfo.OverrideChannelForTest(buildinfo.ChannelReader)()
+	if _, ok := tillRoleFromForm("satellite"); ok {
+		t.Error("the reader accepted a satellite join")
+	}
+	if r, ok := tillRoleFromForm(""); !ok || r != "additional" {
+		t.Errorf("blank must stay additional, got %q %v", r, ok)
+	}
+	if _, ok := tillRoleFromForm("additional"); !ok {
+		t.Error("additional refused on the reader")
+	}
+}
+
+// ADR-0235 5a: the on-reader app joins as an additional till by typed code
+// only. No satellite or main choice, no LAN discovery.
+func TestJoinForms_ReaderOffersAdditionalByCodeOnly(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	mux, _ := newSyncAPITestDeps(t)
+	normal := getTillsPage(t, mux)
+	if !strings.Contains(normal, `value="satellite"`) || !strings.Contains(normal, `id="discover-btn"`) {
+		t.Fatal("off the reader the Tills join form must still offer satellite and discovery")
+	}
+	defer buildinfo.OverrideChannelForTest(buildinfo.ChannelReader)()
+	body := getTillsPage(t, mux)
+	for _, bad := range []string{`value="satellite"`, `id="discover-btn"`, `tills-panel-discover`, `tills-tab-discover`} {
+		if strings.Contains(body, bad) {
+			t.Errorf("reader Tills join form still offers %q", bad)
+		}
+	}
+	if !strings.Contains(body, `value="additional"`) || !strings.Contains(body, `tills-panel-code`) {
+		t.Error("reader join form lost the additional/code path")
+	}
+}
+
+func TestSetupJoinForm_ReaderOffersAdditionalByCodeOnly(t *testing.T) {
+	defer buildinfo.OverrideChannelForTest(buildinfo.ChannelReader)()
+	mux, _, d := newFullAuthDeps(t)
+	registerSyncAPI(mux, d)
+	rec := getSetup(mux, "?lang=en", "")
+	body := rec.Body.String()
+	for _, bad := range []string{`value="satellite"`, `value="main"`, `id="setup-discover-btn"`, `id="setup-panel-discover"`} {
+		if strings.Contains(body, bad) {
+			t.Errorf("reader setup join form still offers %q", bad)
+		}
+	}
+	if !strings.Contains(body, `id="setup-panel-code"`) {
+		t.Error("reader setup lost the code join")
+	}
+}
