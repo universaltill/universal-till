@@ -15,4 +15,4 @@ Pre-flight: template attribute + test only. No ADR, migration, i18n key, help pr
 
 ## Review
 
-Opus 5.5, independent (the orchestrator wrote the two-line fix). See the PR for the verdict.
+Opus 5.5, independent (the orchestrator wrote the two-line fix). Verdict: correct. `data-reusable` is the documented opt-out (app.js:1283, ut-docs#6154); its only other reader, the dismiss-click handler (app.js:1975), is unreachable here because these notices have no dismiss button; no CSS keys on it; same pattern as base.html print-unavailable and basket.html. Test re-verified red without the attribute. Manifest changes only refund.html's hash, matching the fixed file. Note: the regex expects `class` before `data-testid`.

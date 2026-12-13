@@ -24,11 +24,11 @@
 
 {{/* ut-docs#7692: an earlier refund of this sale is still unconfirmed. Static status notice (no modal, no auto-dismiss); the form below is filled in with it when the till kept its choices. */}}
 {{ if eq .OpenNotice "prefilled" }}
-<div class="pos-notice info" role="status" data-testid="refund-open-prefilled">
+<div class="pos-notice info" role="status" data-reusable data-testid="refund-open-prefilled">
   <span class="notice-text"><span aria-hidden="true">ⓘ</span> {{ T "refund.notice.open_refund_prefilled" }}</span>
 </div>
 {{ else if eq .OpenNotice "unmatched" }}
-<div class="pos-notice info" role="status" data-testid="refund-open-unmatched">
+<div class="pos-notice info" role="status" data-reusable data-testid="refund-open-unmatched">
   <span class="notice-text"><span aria-hidden="true">ⓘ</span> {{ .OpenText }}</span>
 </div>
 {{ end }}
