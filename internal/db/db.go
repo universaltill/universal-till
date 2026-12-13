@@ -68,12 +68,24 @@ type Options struct {
 
 // OpenWithOptions is Open with options.
 func OpenWithOptions(path string, o Options) (*DB, error) {
+	if o.PreMigrationSnapshot && !strings.Contains(path, ":memory:") {
+		// A crash between the two renames of a swap (migrate_on_copy.go) is
+		// finished or undone BEFORE the open: opening a missing path would
+		// create an empty database there.
+		recoverInterruptedSwap(path)
+	}
 	db, err := openRaw(path)
 	if err != nil {
 		return nil, err
 	}
 	db.snapshot = o.PreMigrationSnapshot
-	if err := db.migrate(); err != nil {
+	migrate := db.migrate
+	if o.PreMigrationSnapshot && db.path != "" {
+		// The live boot path (ut-docs#8152, ADR-0257): the live file is never
+		// changed by code that has not first proven its result on a copy.
+		migrate = db.migrateLive
+	}
+	if err := migrate(); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("run migrations: %w", err)
 	}

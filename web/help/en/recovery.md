@@ -45,6 +45,19 @@ database), the update is not applied, nothing is changed, and the screen
 says the till is out of storage space. Free up space on the device, then
 restart the till.
 
+## The update runs on a copy
+
+The till never changes its saved data with an update it has not tried first.
+It runs the update on a copy and checks the copy: the data opens cleanly and
+every sale, payment and tax amount (in total and for each day) matches. Only
+then does the copy take the place of the saved data, and the previous file is
+kept in the `quarantine` folder next to the database. If the copy does not
+check out, the till builds a fresh database and carries every table over by
+column name, with sales and tax rows copied unchanged, checks that the same way
+and switches only when it matches. If that fails too, nothing is changed and
+the recovery page shows its reference code. You do not have to do anything in
+either case.
+
 ## If it says the app is older than your data
 
 This happens when a newer version of Universal Till has already used this
