@@ -183,20 +183,6 @@ func (s *Syncer) waitWake(ctx context.Context, d time.Duration) bool {
 	}
 }
 
-func (s *Syncer) wait(ctx context.Context, d time.Duration) bool {
-	if s.Wait != nil {
-		return s.Wait(ctx, d)
-	}
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-t.C:
-		return true
-	}
-}
-
 // Step runs one round (manifest if due, then the missing packs) and returns how
 // long to wait before the next. It never panics out and never blocks a sale.
 func (s *Syncer) Step(ctx context.Context) time.Duration {

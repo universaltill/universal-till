@@ -2,8 +2,9 @@ package pages
 
 // "Find address" on Settings > Shop details: the manager types a postcode
 // in any spelling and presses the button; the till's server (never the
-// browser) asks free OpenStreetMap services for the addresses mapped there. Only the country
-// and the postcode leave the till, and only on that press; nothing is stored
+// browser) asks free OpenStreetMap services for the addresses mapped there. The country
+// and the typed postcode or address text leave the till (to Universal Till first,
+// to these free services when it cannot answer), and only on that action; nothing is stored
 // or logged here. The result fills the form for the manager to check; the
 // address can always be typed instead, offline included.
 

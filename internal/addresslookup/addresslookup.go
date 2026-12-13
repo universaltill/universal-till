@@ -4,7 +4,7 @@
 // till's server makes the calls, never the browser.
 //
 // Rules (security first, offline-first):
-//   - Only the country code and the postcode leave the till: no shop name,
+//   - Only the country code and what the person typed (postcode or address text) leave the till: no shop name,
 //     contact, position or credential. Nothing is stored or logged.
 //   - https only, TLS verified (the default transport); redirects refused;
 //     a connection to a private, loopback or link-local address is refused

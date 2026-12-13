@@ -162,6 +162,7 @@ func (s *Store) Install(id, tmpFile string, p Pack, version string, now time.Tim
 	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
 		return err
 	}
+	reader.Release(s.PackPath(id)) // an open handle blocks the replace on Windows
 	if err := os.Rename(tmpFile, s.PackPath(id)); err != nil {
 		return err
 	}
@@ -195,6 +196,7 @@ func (s *Store) Install(id, tmpFile string, p Pack, version string, now time.Tim
 			if victim == "" {
 				break
 			}
+			reader.Release(s.PackPath(victim))
 			_ = os.Remove(s.PackPath(victim))
 			delete(st.Installed, victim)
 			next := countries[:0]

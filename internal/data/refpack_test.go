@@ -95,3 +95,13 @@ func TestAddressCountries_CurrentRowsOnlyMostUsedFirst(t *testing.T) {
 		t.Fatalf("got %v err=%v", got, err)
 	}
 }
+
+// Close closes every handle (test cleanup; production releases per file).
+func (r *RefReader) Close() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for k, h := range r.dbs {
+		_ = h.db.Close()
+		delete(r.dbs, k)
+	}
+}

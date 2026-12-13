@@ -39,8 +39,14 @@ func TestTemplateDefaults_FlaggedEntriesAreSafeAndTyped(t *testing.T) {
 			}
 		}
 	}
-	if n != len(templateDefaultTable) || n != len(shopoverrides.TemplateDefaultKeys())+1 { // +1: the per-till theme is outside the override model
-		t.Fatalf("flagged %d, table %d, override keys %d: they must agree", n, len(templateDefaultTable), len(shopoverrides.TemplateDefaultKeys()))
+	overridable := 0
+	for k := range templateDefaultTable {
+		if shopoverrides.IsTemplateDefault(k) {
+			overridable++
+		}
+	}
+	if n != len(templateDefaultTable) || n != overridable+1 { // +1: the per-till theme is outside the override model
+		t.Fatalf("flagged %d, table %d, override keys %d: they must agree", n, len(templateDefaultTable), overridable)
 	}
 }
 

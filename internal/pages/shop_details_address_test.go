@@ -18,11 +18,10 @@ import (
 )
 
 type fakeFinder struct {
-	got      [2]string
-	res      addresslookup.Result
-	err      error
-	calls    int
-	lastArgs url.Values
+	got   [2]string
+	res   addresslookup.Result
+	err   error
+	calls int
 }
 
 func (f *fakeFinder) Lookup(_ context.Context, country, pc string) (addresslookup.Result, error) {

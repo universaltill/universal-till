@@ -3094,7 +3094,7 @@
   "settings.group.orders": {"description": "Group title in the admin's shop type defaults: order prompts and order numbers. One word.", "review": "standard"},
   "settings.group.sell_screen": {"description": "Group title in the admin's shop type defaults: settings of the sell screen. One or two words.", "review": "standard"},
   "settings.group.stock": {"description": "Group title in the admin's shop type defaults: stock tracking settings. One or two words.", "review": "standard"},
-  "address.send_note": {"description": "One-line label under the address search box: where the typed text is sent (Universal Till first, OpenStreetMap as fallback).", "review": "legal"},
+  "address.send_note": {"description": "One-line label under the address search box: where the typed text is sent (Universal Till first; OpenStreetMap and Photon when Universal Till cannot answer).", "review": "legal"},
   "address.search_placeholder": {"description": "Placeholder of the one search box above the address fields; matching addresses are suggested as the person types.", "review": "standard"},
   "customers.field.billing_contact": {"description": "Label of the contact person's name for invoices on the customer form.", "review": "standard"},
   "customers.address.history": {"description": "Heading of the list of a customer's earlier addresses on the customer page.", "review": "standard"},

@@ -9,7 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/universaltill/universal-till/internal/listenport"
+	"github.com/universaltill/universal-till/internal/servingport"
 	"html"
 	"net"
 	"net/http"
@@ -248,39 +248,6 @@ func hashBearer(b string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// advertisableHost turns the Host a browser happened to use into one ANOTHER
-// device can dial. A till's kiosk browser is launched against
-// http://127.0.0.1:8080, so a pairing code minted from the main till's own
-// touchscreen — the obvious way to do it, and the way the manual describes —
-// used to embed 127.0.0.1. The joining till then dialled itself, failed in
-// about a millisecond, and reported "primary refused the enrolment (code used
-// or expired?)", which sent the shop owner into an endless
-// regenerate-and-retry loop against an address that could never work
-// (ut-docs#362, found on real hardware).
-//
-// Returns an error rather than a loopback address: minting a code that cannot
-// possibly work is worse than refusing to mint one, because the failure
-// surfaces on the OTHER device, minutes later, blaming the code.
-func advertisableHost(host string) (string, error) {
-	hostOnly, port, err := net.SplitHostPort(host)
-	if err != nil {
-		hostOnly, port = host, ""
-	}
-	if ip := net.ParseIP(hostOnly); ip == nil || !ip.IsLoopback() {
-		if !strings.EqualFold(hostOnly, "localhost") {
-			return host, nil // already something a peer can dial
-		}
-	}
-	lan, err := lanIPv4()
-	if err != nil {
-		return "", err
-	}
-	if port == "" {
-		return lan, nil
-	}
-	return net.JoinHostPort(lan, port), nil
-}
-
 // listenPortOf is the port this request really arrived on: the local address
 // of the connection (always the real listener), else the port the server
 // recorded after binding. "" when neither is known.
@@ -290,7 +257,7 @@ func listenPortOf(r *http.Request) string {
 			return p
 		}
 	}
-	if p := listenport.Serving(); p > 0 {
+	if p := servingport.Serving(); p > 0 {
 		return strconv.Itoa(p)
 	}
 	return ""

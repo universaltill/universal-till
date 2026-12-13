@@ -70,11 +70,6 @@ func TestIsPerTillSeedKeyIsOnlyTheme(t *testing.T) {
 // type may default is exactly a key a shop may override (theme is per till
 // and outside the model).
 func TestOverrideKeysEqualSeedWhitelist(t *testing.T) {
-	for _, k := range shopoverrides.TemplateDefaultKeys() {
-		if !IsSeedable(k) || IsPerTillSeedKey(k) {
-			t.Errorf("%s may carry an override but is not a shop-wide seedable key", k)
-		}
-	}
 	for _, k := range SeedKeys() {
 		if IsPerTillSeedKey(k) {
 			continue

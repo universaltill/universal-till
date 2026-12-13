@@ -107,7 +107,7 @@ func TestShopTypeReset_WritesNothingInADeniedFamily(t *testing.T) {
 	if shoptemplate.IsDeniedSeedKey(shopoverrides.Key) {
 		t.Errorf("%s is in a denied family", shopoverrides.Key)
 	}
-	for _, k := range shopoverrides.TemplateDefaultKeys() {
+	for _, k := range shoptemplate.SeedKeys() {
 		if shoptemplate.IsDeniedSeedKey(k) || !shoptemplate.IsSeedable(k) {
 			t.Errorf("%s may carry an override but is denied or not seedable", k)
 		}

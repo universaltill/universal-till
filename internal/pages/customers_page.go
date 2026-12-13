@@ -44,11 +44,6 @@ type customerVisitView struct {
 	Notes       []data.CustomerVisitNote
 }
 
-// customerVisitNoteView is a note as the template needs it.
-type customerVisitNoteView struct {
-	data.CustomerVisitNote
-}
-
 func customersNoStore(w http.ResponseWriter) {
 	w.Header().Set("Cache-Control", "no-store")
 }

@@ -3,7 +3,7 @@ package discovery
 import (
 	"context"
 	"errors"
-	"github.com/universaltill/universal-till/internal/listenport"
+	"github.com/universaltill/universal-till/internal/servingport"
 	"strconv"
 	"sync"
 	"time"
@@ -169,11 +169,11 @@ func (a *Advertiser) startLocked(ctx context.Context) (mdnsServer, error) {
 	}
 	name := advertisedName(ctx, a.settings, id)
 	port := a.port
-	if p := listenport.Serving(); p > 0 {
+	if p := servingport.Serving(); p > 0 {
 		port = p // the port really bound (a busy configured port falls back to another)
 	}
 	if port == 0 {
-		port = listenport.DefaultPort // NewMDNSService requires a non-zero port
+		port = servingport.DefaultPort // NewMDNSService requires a non-zero port
 	}
 	ips := lanIPs()
 	if len(ips) == 0 {

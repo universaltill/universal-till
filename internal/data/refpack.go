@@ -162,23 +162,16 @@ func (r *RefReader) open(path string) (*sql.DB, error) {
 	return db, nil
 }
 
-// Close closes every handle.
-func (r *RefReader) Close() {
+// Release closes the handle held for path, if any. The store calls it before a
+// pack file is replaced or removed: on Windows an open file cannot be renamed
+// over or deleted.
+func (r *RefReader) Release(path string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for k, h := range r.dbs {
+	if h := r.dbs[path]; h != nil {
 		_ = h.db.Close()
-		delete(r.dbs, k)
+		delete(r.dbs, path)
 	}
-}
-
-// Meta reads a pack's ref_meta.
-func (r *RefReader) Meta(ctx context.Context, path string) (RefPackMeta, error) {
-	db, err := r.open(path)
-	if err != nil {
-		return RefPackMeta{}, err
-	}
-	return ReadRefPackMeta(ctx, db)
 }
 
 // RefName is a country (ISO alpha-2) with its name in the viewer's language.

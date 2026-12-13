@@ -65,18 +65,6 @@ func IsTemplateDefault(key string) bool {
 	return templateDefault[key]
 }
 
-// TemplateDefaultKeys lists the flagged keys, sorted.
-func TemplateDefaultKeys() []string {
-	tdMu.RLock()
-	defer tdMu.RUnlock()
-	out := make([]string, 0, len(templateDefault))
-	for k := range templateDefault {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
-
 // Entry is one override.
 type Entry struct {
 	V  string `json:"v"`
@@ -186,18 +174,6 @@ func (d Doc) Keys(kind string) []string {
 	}
 	sort.Strings(out)
 	return out
-}
-
-// Effective is the value a shop runs with: its override, else the baseline
-// the shop type gave it, else the registry default.
-func Effective(d Doc, baseline map[string]string, key, registryDefault string) string {
-	if v, ok := d.Get(KindSetting, key); ok {
-		return v
-	}
-	if v, ok := baseline[key]; ok && v != "" {
-		return v
-	}
-	return registryDefault
 }
 
 // LedgerSeeded reads the baseline (the ledger's seeded map) from the stored

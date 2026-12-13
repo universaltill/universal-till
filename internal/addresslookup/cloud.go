@@ -13,7 +13,7 @@ import (
 
 // CloudClient asks ut-cloud's address-lookup route with this till's own device
 // credential (POST <endpoint>/v1/stores/address-lookup, endpoint already ends
-// in /api). Only the country and the postcode leave the till (the store id and
+// in /api). The country and the typed postcode or address text leave the till (the store id and
 // the credential identify the till, the credential travels in a header). The
 // postcode is in the POST body, never a URL; it is never logged or put in an
 // error, and neither is the token.

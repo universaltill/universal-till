@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
@@ -53,7 +52,6 @@ type Syncer struct {
 	Idle func() bool
 	Now  func() time.Time
 
-	mu         sync.Mutex
 	nextPull   time.Time
 	nextPush   time.Time
 	pullFails  int
