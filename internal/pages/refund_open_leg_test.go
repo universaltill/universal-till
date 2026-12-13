@@ -12,7 +12,9 @@ import (
 	"testing"
 
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/money"
 	"github.com/universaltill/universal-till/internal/plugins"
+	"github.com/universaltill/universal-till/internal/pos"
 )
 
 // ut-docs#7104 (ADR-0136 D9.8): while one refund of a sale is open (asked,
@@ -310,5 +312,316 @@ func TestRefundPage_ReopenReusesOpenAttemptID_7104(t *testing.T) {
 	a, b := pageAttemptID(t, getRefundPage(t, rig, receipt)), pageAttemptID(t, getRefundPage(t, rig, receipt))
 	if a == "att-A" || len(a) != 36 || a == b {
 		t.Fatalf("settled sale ids = %q, %q, want fresh uuids", a, b)
+	}
+}
+
+// ---- ut-docs#7692: the reopened refund screen fills in the open refund ----
+
+var (
+	inputTagRe    = regexp.MustCompile(`<input[^>]*>`)
+	attrNameRe    = regexp.MustCompile(`\sname="([^"]*)"`)
+	attrValueRe   = regexp.MustCompile(`\svalue="([^"]*)"`)
+	selectRe      = regexp.MustCompile(`(?s)<select name="method">(.*?)</select>`)
+	optionRe      = regexp.MustCompile(`<option value="([^"]*)"( selected)?>`)
+	legFieldsetRe = regexp.MustCompile(`(?s)<fieldset class="refund-legs" data-legs-for="([^"]*)".*?</fieldset>`)
+)
+
+// formValuesFromPage reads the successful controls of the refund form the way a
+// browser would after the page script ran: the selected (else first) method,
+// only the payment fieldset of that method, a radio only when checked.
+func formValuesFromPage(t *testing.T, page string) url.Values {
+	t.Helper()
+	out := url.Values{}
+	sel := selectRe.FindStringSubmatch(page)
+	if sel == nil {
+		t.Fatal("no method select on page")
+	}
+	method := ""
+	for i, o := range optionRe.FindAllStringSubmatch(sel[1], -1) {
+		if i == 0 || o[2] != "" {
+			if i == 0 || method == "" || o[2] != "" {
+				method = o[1]
+			}
+		}
+	}
+	out.Set("method", method)
+	body := legFieldsetRe.ReplaceAllStringFunc(page, func(fs string) string {
+		if m := legFieldsetRe.FindStringSubmatch(fs); m[1] == method {
+			return strings.Replace(fs, " hidden disabled", "", 1)
+		}
+		return ""
+	})
+	for _, tag := range inputTagRe.FindAllString(body, -1) {
+		n := attrNameRe.FindStringSubmatch(tag)
+		if n == nil || strings.Contains(tag, " disabled") {
+			continue
+		}
+		if strings.Contains(tag, `type="radio"`) && !strings.Contains(tag, " checked") {
+			continue
+		}
+		v := attrValueRe.FindStringSubmatch(tag)
+		if v == nil {
+			continue
+		}
+		out.Set(n[1], v[1])
+	}
+	return out
+}
+
+func postFormValues(rig *refCardRig, f url.Values) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "/api/refund", strings.NewReader(f.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	rig.mux.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestRefundPage_ReopenPrefillsOpenRefund_7692(t *testing.T) {
+	rig, receipt, ids, _ := openRig(t)
+	page := getRefundPage(t, rig, receipt)
+	for _, want := range []string{
+		`name="qty_0" value="1"`,
+		`<option value="demopay" selected>`,
+		`data-testid="refund-open-prefilled"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page lacks %s", want)
+		}
+	}
+	radio := regexp.MustCompile(`<input type="radio" name="refund_leg" value="` + ids[0] + `"[^>]*checked`)
+	if !radio.MatchString(page) {
+		t.Errorf("payment %s radio not checked", ids[0])
+	}
+}
+
+func TestRefundPage_ReopenSubmitUnchangedReasks_7692(t *testing.T) {
+	rig, receipt, _, _ := openRig(t)
+	f := formValuesFromPage(t, getRefundPage(t, rig, receipt))
+	refundErrOverrides.Delete(rig.dp.Db)
+	if rec := postFormValues(rig, f); rec.Code >= 400 {
+		t.Fatalf("scraped form %v = %d %s, want it re-asked", f, rec.Code, rec.Body.String())
+	}
+	rig.dp.WaitForAsyncWork()
+	if n := len(rig.refunds()); n != 2 {
+		t.Fatalf("provider hook calls = %d, want 2", n)
+	}
+	if l := rig.refundLegs(t, data.LegSettled); len(l) != 1 || l[0].Ask != 2 {
+		t.Fatalf("settled = %+v, want one with ask 2", l)
+	}
+	if n := rig.count(t, `SELECT COUNT(DISTINCT request_id) FROM payment_leg_journal WHERE request_id LIKE 'refund:%'`); n != 1 {
+		t.Fatalf("journal keys = %d, want 1", n)
+	}
+}
+
+func TestRefundPage_ReopenWithoutRecord_7692(t *testing.T) {
+	rig, receipt, _, _ := openRig(t)
+	rig.exec(t, `DELETE FROM refund_leg_requests`)
+	page := getRefundPage(t, rig, receipt)
+	if got := pageAttemptID(t, page); got != "att-A" {
+		t.Fatalf("attempt id = %q, want att-A", got)
+	}
+	for _, want := range []string{`<option value="demopay" selected>`, `name="qty_0" value="2"`, `data-testid="refund-open-not-prefilled"`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page lacks %s", want)
+		}
+	}
+	if strings.Contains(page, `data-testid="refund-open-prefilled"`) {
+		t.Error("prefilled notice shown without a record")
+	}
+}
+
+func TestRefundPage_RecordNoLongerFits_7692(t *testing.T) {
+	for name, upd := range map[string]string{
+		"qty above remaining": `UPDATE refund_leg_requests SET qty_json='{"0":"5"}'`,
+		"payment gone":        `UPDATE refund_leg_requests SET refund_leg='pay-gone'`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig, receipt, _, _ := openRig(t)
+			rig.exec(t, upd)
+			page := getRefundPage(t, rig, receipt)
+			if !strings.Contains(page, `data-testid="refund-open-not-prefilled"`) || !strings.Contains(page, `name="qty_0" value="2"`) {
+				t.Errorf("want not_prefilled with default qty 2")
+			}
+			if !strings.Contains(page, `<option value="demopay" selected>`) {
+				t.Errorf("method not pre-selected")
+			}
+		})
+	}
+}
+
+func TestRefundPage_WarnedLeg_NeedsManager_7692(t *testing.T) {
+	rig, receipt, _, _ := openRig(t)
+	e := rig.refundLegs(t, data.LegUnknown)[0]
+	e.State, e.Reason = data.LegWarned, ""
+	if err := data.NewPaymentLegJournalRepo(rig.dp.Db).Append(context.Background(), e); err != nil {
+		t.Fatal(err)
+	}
+	page := getRefundPage(t, rig, receipt)
+	if !strings.Contains(page, `data-testid="refund-open-needs-manager"`) || !strings.Contains(page, `name="qty_0" value="2"`) {
+		t.Errorf("want needs_manager notice and no qty prefill")
+	}
+	// UX S3: "do not refund it again" must not come with a preselected method.
+	if strings.Contains(page, `<option value="demopay" selected>`) {
+		t.Errorf("needs_manager must not preselect the method")
+	}
+	// UX S2: warning glyph, hidden from screen readers.
+	if !strings.Contains(page, `<span aria-hidden="true">⚠</span>`) {
+		t.Errorf("needs_manager notice lacks the warning glyph")
+	}
+}
+
+// UX B1: app.js auto-expires every non-error .pos-notice after 2.5 s unless it
+// carries data-reusable; the open-refund info notices must stay.
+func TestRefundPage_OpenInfoNoticesNotAutoExpired_7692(t *testing.T) {
+	rig, receipt, _, _ := openRig(t)
+	if page := getRefundPage(t, rig, receipt); !regexp.MustCompile(`data-reusable data-testid="refund-open-prefilled"`).MatchString(page) {
+		t.Errorf("prefilled notice lacks data-reusable")
+	}
+	rig2, receipt2, _, _ := openRig(t)
+	rig2.exec(t, `DELETE FROM refund_leg_requests`)
+	if page := getRefundPage(t, rig2, receipt2); !regexp.MustCompile(`data-reusable data-testid="refund-open-not-prefilled"`).MatchString(page) {
+		t.Errorf("not_prefilled notice lacks data-reusable")
+	}
+}
+
+func TestRefundPage_OpenPrefillBeatsLineQuery_7692(t *testing.T) {
+	rig, receipt, _, _ := openRig(t)
+	req := httptest.NewRequest(http.MethodGet, "/refund/"+receipt+"?line=1", nil)
+	rec := httptest.NewRecorder()
+	rig.mux.ServeHTTP(rec, req)
+	if !strings.Contains(rec.Body.String(), `name="qty_0" value="1"`) {
+		t.Errorf("?line=1 overrode the open refund's prefill")
+	}
+}
+
+func TestRefundPage_NoOpenLeg_NoNotice_7692(t *testing.T) {
+	rig := newChoiceRig(t)
+	rig.sell(t, `[{"method":"demopay","amount":120},{"method":"demopay","amount":120}]`)
+	page := getRefundPage(t, rig, rig.receiptNo(t, 1))
+	if strings.Contains(page, `data-testid="refund-open-`) || !strings.Contains(page, `name="qty_0" value="2"`) {
+		t.Errorf("page changed with no open leg")
+	}
+}
+
+func TestRefund_RecordWrittenBeforeAsk_7692(t *testing.T) {
+	rig := newChoiceRig(t)
+	rig.sell(t, `[{"method":"demopay","amount":120},{"method":"demopay","amount":120}]`)
+	receipt := rig.receiptNo(t, 1)
+	ids := legPaymentIDs(t, rig, receipt)
+	rig.setUnknown()
+	_ = rig.postRefundForm(t, receipt, "att-R", 1, ids[0], "demopay")
+	rig.dp.WaitForAsyncWork()
+	var leg, q string
+	if err := rig.dp.Db.QueryRow(`SELECT refund_leg, qty_json FROM refund_leg_requests`).Scan(&leg, &q); err != nil {
+		t.Fatalf("no request record after a provider refund: %v", err)
+	}
+	if leg != ids[0] || q != `{"0":"1"}` {
+		t.Fatalf("record = %q %q, want %s {\"0\":\"1\"}", leg, q, ids[0])
+	}
+	// A cash refund writes none.
+	rig.exec(t, `DELETE FROM refund_leg_requests`)
+	refundErrOverrides.Delete(rig.dp.Db)
+	rig.sell(t, `[{"method":"cash","amount":240}]`)
+	rec := rig.postRefundForm(t, rig.receiptNo(t, 2), "att-C", 1, "", "cash")
+	if rec.Code >= 400 {
+		t.Fatalf("cash refund = %d %s", rec.Code, rec.Body.String())
+	}
+	if n := rig.count(t, `SELECT COUNT(*) FROM refund_leg_requests`); n != 0 {
+		t.Fatalf("cash refund wrote %d request rows", n)
+	}
+}
+
+// Tester gap (ut-docs#7692): the sale above has one line, so ?line=1 is out of
+// range and TestRefundPage_OpenPrefillBeatsLineQuery_7692 passes even when the
+// query is applied over the open refund. Two lines make ?line=1 bite.
+func TestRefundPage_OpenPrefillBeatsLineQuery_TwoLines_7692(t *testing.T) {
+	rig := newChoiceRig(t)
+	rig.dp.Engine.AddLineWithModifiers(pos.BasketLine{SKU: "PEAR", Name: "Pear", Qty: 1, PriceCents: money.FromMinor(100), ItemID: "itm1", VariantID: "var1", TaxRateBP: 2000}, 1, nil)
+	rig.sell(t, `[{"method":"demopay","amount":120},{"method":"demopay","amount":240}]`)
+	receipt := rig.receiptNo(t, 1)
+	ids := legPaymentIDs(t, rig, receipt)
+	rig.dp.WaitForAsyncWork()
+	if p := getRefundPage(t, rig, receipt); !strings.Contains(p, `name="qty_1"`) {
+		var n int
+		_ = rig.dp.Db.QueryRow(`SELECT COUNT(*) FROM sale_lines`).Scan(&n)
+		t.Fatalf("setup: sale has no second line (sale_lines=%d) %s", n, regexp.MustCompile(`name="qty_[0-9]+"[^>]*`).FindAllString(p, -1))
+	}
+	rig.setUnknown()
+	f := url.Values{"receipt": {receipt}, "qty_0": {"1"}, "qty_1": {"0"}, "method": {"demopay"}, "refund_leg": {ids[0]}, "refund_attempt_id": {"att-2L"}}
+	if rec := postFormValues(rig, f); rec.Code < 400 {
+		t.Fatalf("first refund = %d, want it left unknown", rec.Code)
+	}
+	rig.dp.WaitForAsyncWork()
+	req := httptest.NewRequest(http.MethodGet, "/refund/"+receipt+"?line=1", nil)
+	rec := httptest.NewRecorder()
+	rig.mux.ServeHTTP(rec, req)
+	page := rec.Body.String()
+	if !strings.Contains(page, `data-testid="refund-open-prefilled"`) {
+		t.Fatal("open refund not pre-filled")
+	}
+	if !strings.Contains(page, `name="qty_0" value="1"`) || !strings.Contains(page, `name="qty_1" value="0"`) {
+		t.Errorf("?line=1 overrode the open refund's prefill (want qty_0=1, qty_1=0)")
+	}
+}
+
+// Tester gap (ut-docs#7692): openRig refunds the FIRST payment, which is also
+// what the POST allocates when no refund_leg is sent, so the scraped re-submit
+// passes even without the radio pre-checked. Refunding the second payment makes
+// the pre-checked radio load-bearing.
+func TestRefundPage_ReopenSubmitUnchangedReasks_SecondPayment_7692(t *testing.T) {
+	rig := newChoiceRig(t)
+	rig.sell(t, `[{"method":"demopay","amount":120},{"method":"demopay","amount":120}]`)
+	receipt := rig.receiptNo(t, 1)
+	ids := legPaymentIDs(t, rig, receipt)
+	rig.dp.WaitForAsyncWork()
+	rig.setUnknown()
+	if rec := rig.postRefundForm(t, receipt, "att-B", 1, ids[1], "demopay"); rec.Code < 400 {
+		t.Fatalf("first refund = %d, want it left unknown", rec.Code)
+	}
+	rig.dp.WaitForAsyncWork()
+	f := formValuesFromPage(t, getRefundPage(t, rig, receipt))
+	if f.Get("refund_leg") != ids[1] {
+		t.Errorf("scraped refund_leg = %q, want %s", f.Get("refund_leg"), ids[1])
+	}
+	refundErrOverrides.Delete(rig.dp.Db)
+	if rec := postFormValues(rig, f); rec.Code >= 400 {
+		t.Fatalf("scraped form %v = %d %s, want it re-asked", f, rec.Code, rec.Body.String())
+	}
+	rig.dp.WaitForAsyncWork()
+	if l := rig.refundLegs(t, data.LegSettled); len(l) != 1 || l[0].Ask != 2 {
+		t.Fatalf("settled = %+v, want one with ask 2", l)
+	}
+}
+
+// Tester gap (ut-docs#7692): the "All payments" pick (refund_leg=all) is
+// recorded, re-checked on the reopened screen, and re-asks under the same key.
+func TestRefundPage_ReopenAllPayments_7692(t *testing.T) {
+	rig := newChoiceRig(t)
+	rig.sell(t, `[{"method":"demopay","amount":120},{"method":"demopay","amount":120}]`)
+	receipt := rig.receiptNo(t, 1)
+	rig.dp.WaitForAsyncWork()
+	rig.setUnknown()
+	if rec := rig.postRefundForm(t, receipt, "att-ALL", 2, "all", "demopay"); rec.Code < 400 {
+		t.Fatalf("first refund = %d, want it left unknown", rec.Code)
+	}
+	rig.dp.WaitForAsyncWork()
+	page := getRefundPage(t, rig, receipt)
+	if !strings.Contains(page, `data-testid="refund-open-prefilled"`) {
+		t.Fatal("open all-payments refund not pre-filled")
+	}
+	if !regexp.MustCompile(`<input type="radio" name="refund_leg" value="all"[^>]*checked`).MatchString(page) {
+		t.Error(`"All payments" radio not checked`)
+	}
+	f := formValuesFromPage(t, page)
+	refundErrOverrides.Delete(rig.dp.Db)
+	if rec := postFormValues(rig, f); rec.Code >= 400 {
+		t.Fatalf("scraped form %v = %d %s, want it re-asked", f, rec.Code, rec.Body.String())
+	}
+	rig.dp.WaitForAsyncWork()
+	if n := rig.count(t, `SELECT COUNT(DISTINCT request_id) FROM payment_leg_journal WHERE request_id LIKE 'refund:%'`); n != 1 {
+		t.Fatalf("journal keys = %d, want 1 (same key re-asked)", n)
+	}
+	if l := rig.refundLegs(t, data.LegSettled); len(l) != 1 || l[0].Ask != 2 {
+		t.Fatalf("settled = %+v, want one with ask 2", l)
 	}
 }

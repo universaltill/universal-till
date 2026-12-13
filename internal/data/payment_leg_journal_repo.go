@@ -264,6 +264,12 @@ DELETE FROM payment_leg_journal WHERE request_id IN (
     AND j.state IN (`+legTerminalSQL+`) AND j.at < ?)`, legTS(now.Add(-LegJournalRetention))); err != nil {
 			return cur, fmt.Errorf("%w: sweep: %v", ErrJournalWrite, err)
 		}
+		// ut-docs#7692: a refund request record lives as long as its chain.
+		if _, err := tx.ExecContext(ctx, `
+DELETE FROM refund_leg_requests WHERE at < ? AND request_id NOT IN (SELECT request_id FROM payment_leg_journal)`,
+			legTS(now.Add(-LegJournalRetention))); err != nil {
+			return cur, fmt.Errorf("%w: sweep requests: %v", ErrJournalWrite, err)
+		}
 	}
 	e.Seq = 0
 	return e, nil

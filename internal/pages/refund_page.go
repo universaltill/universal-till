@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html/template"
 	"log"
 	"math"
 	"net/http"
@@ -23,6 +24,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/fiscal"
 	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/money"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/plugins"
@@ -709,20 +711,50 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// leg refuses. Oldest open leg wins. Fail soft: a read error mints a
 		// fresh id and the POST fails closed.
 		attemptID := uuid.NewString()
-		if open, oerr := data.NewPaymentLegJournalRepo(d.Db).OpenRefundLegs(r.Context(), detail.ID); oerr == nil {
-			for _, o := range open {
+		lines := refundableLines(detail, returned, returnedByLine)
+		var open refundOpen
+		if oldest, oerr := data.NewPaymentLegJournalRepo(d.Db).OpenRefundLegs(r.Context(), detail.ID); oerr == nil {
+			for _, o := range oldest {
 				if id, ok := data.RefundLegAttemptID(o.RequestID, detail.ID, o.MethodID); ok {
 					attemptID = id
+					open = refundOpenPrefill(r.Context(), data.NewPaymentLegJournalRepo(d.Db), o, lines, legGroups)
 					break
 				}
 			}
+		}
+		if open.Notice == "" {
+			lines = refundLinesForQuery(r, lines)
+		}
+		// printfBDI takes one argument, so the two-part notice is built here: both
+		// parts escaped, each isolated in <bdi> (RTL, ut-docs#6755).
+		var openText template.HTML
+		if open.Notice != "" {
+			locale := httpx.RequestLocale(r)
+			name := legMethodLabels(r.Context(), d, locale)[open.Method]
+			if name == "" {
+				name = receiptMethodLabel(locale, open.Method)
+			}
+			bdi := func(v string) any { return "<bdi>" + template.HTMLEscapeString(v) + "</bdi>" }
+			openText = template.HTML(fmt.Sprintf(template.HTMLEscapeString(httpx.T(locale, refundOpenNoticeKeys[open.Notice])),
+				bdi(httpx.FormatMoneyDisplay(open.Amount.Minor(), locale)), bdi(name)))
+		}
+		// A refund that may already have reached the customer must not nudge the
+		// cashier towards another one: no method is preselected then.
+		openMethod := open.Method
+		if open.Notice == "needs_manager" {
+			openMethod = ""
 		}
 		httpx.Render("ui/pages/refund.html", map[string]any{
 			"title":     httpx.T(httpx.RequestLocale(r), "page.title.refund"),
 			"theme":     d.ResolvedTheme(r),
 			"menuItems": d.MenuSnapshot(),
 			"Sale":      detail,
-			"Lines":     refundLinesForQuery(r, refundableLines(detail, returned, returnedByLine)),
+			"Lines":     lines,
+			// ut-docs#7692: the open refund of this sale, filled in (see refundOpenPrefill).
+			"Open":       open.Notice,
+			"OpenMethod": openMethod,
+			"OpenLeg":    open.Leg,
+			"OpenText":   openText,
 			// ut-docs#7846: exact-match whitelist; any other value is ignored.
 			"Notice":               refundNoticeFromQuery(r),
 			"Methods":              methods,
@@ -1264,7 +1296,17 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			legEntry.TransactionRef, _ = originalPayments[0]["transaction_ref"].(string)
 		}
 		tracker := newLegJournalTracker(d)
-		refundCtx = withLegJournal(refundCtx, tracker.hook(legEntry))
+		// ut-docs#7692: record the cashier's choices just before the provider is
+		// asked, so a reopened refund screen can fill the open refund in. Fail
+		// soft: it is a convenience, the journal write below stays fail-closed.
+		legReq := refundLegRequestFromForm(detail, legKey, r.Form)
+		legAsk := tracker.hook(legEntry)
+		refundCtx = withLegJournal(refundCtx, func(ctx context.Context) error {
+			if err := data.NewPaymentLegJournalRepo(d.Db).SaveRefundLegRequest(ctx, legReq); err != nil {
+				logging.L().Warnf("refund %s: could not record its choices for the refund screen: %v (ut-docs#7692)", legKey, err)
+			}
+			return legAsk(ctx)
+		})
 		if len(originalPayments) == 1 && requestID != "" {
 			pi, _ := originalPayments[0]["transaction_ref"].(string)
 			refundCtx = tapRefundContext(refundCtx, d, method, pi, refundTotal.Minor(), detail.Currency, legKey)
@@ -1910,4 +1952,69 @@ func refundLinesForQuery(r *http.Request, lines []refundLineView) []refundLineVi
 		}
 	}
 	return lines
+}
+
+// refundOpen is the reopened refund screen's view of an open refund leg
+// (ut-docs#7692). Notice is "", "prefilled", "not_prefilled" or "needs_manager".
+type refundOpen struct {
+	Notice string
+	Method string
+	Amount money.Money
+	Leg    string
+}
+
+// refundOpenPrefill decides what the screen shows for the open refund leg o and,
+// when the recorded request still fits the sale, sets every line's Prefill to it.
+// Read failures fail soft: the page renders as before and the POST stays closed.
+func refundOpenPrefill(ctx context.Context, repo *data.PaymentLegJournalRepo, o data.LegEntry,
+	lines []refundLineView, groups []refundLegGroup) refundOpen {
+	out := refundOpen{Method: o.MethodID, Amount: money.FromMinor(o.AmountMinor)}
+	if o.State != data.LegAsked && o.State != data.LegUnknown {
+		out.Notice = "needs_manager" // captured or warned: the POST refuses to re-ask
+		return out
+	}
+	out.Notice = "not_prefilled"
+	req, found, err := repo.RefundLegRequest(ctx, o.RequestID)
+	if err != nil || !found {
+		return out
+	}
+	prefill := make([]float64, len(lines))
+	for i, raw := range req.Qty {
+		q, perr := strconv.ParseFloat(raw, 64)
+		if perr != nil || i < 0 || i >= len(lines) || q < 0 || q > lines[i].Remaining {
+			return out
+		}
+		prefill[i] = q
+	}
+	hasPicker := false
+	for _, g := range groups {
+		if g.Method != o.MethodID {
+			continue
+		}
+		hasPicker = true
+		ok := req.RefundLeg == "all"
+		for _, l := range g.Legs {
+			if l.ID == req.RefundLeg && l.Remaining.Minor() > 0 {
+				ok = true
+			}
+		}
+		if !ok {
+			return out
+		}
+	}
+	if !hasPicker && req.RefundLeg != "" {
+		return out
+	}
+	for i := range lines {
+		lines[i].Prefill = prefill[i]
+	}
+	out.Notice, out.Leg = "prefilled", req.RefundLeg
+	return out
+}
+
+// refundOpenNoticeKeys maps refundOpen.Notice to its i18n key.
+var refundOpenNoticeKeys = map[string]string{
+	"prefilled":     "refund.notice.open_prefilled",
+	"not_prefilled": "refund.notice.open_not_prefilled",
+	"needs_manager": "refund.notice.open_needs_manager",
 }

@@ -22,6 +22,23 @@
 </div>
 {{ end }}
 
+{{/* ut-docs#7692: an unconfirmed card refund of this sale is open; says why the form is filled in (or why it is not).
+     data-reusable: app.js must not auto-expire it (it explains the filled-in form for as long as the page is open). */}}
+{{ if eq .Open "prefilled" }}
+<div class="pos-notice info" role="status" data-reusable data-testid="refund-open-prefilled">
+  <span class="notice-text">ⓘ {{ .OpenText }}</span>
+</div>
+{{ else if eq .Open "not_prefilled" }}
+<div class="pos-notice info" role="status" data-reusable data-testid="refund-open-not-prefilled">
+  <span class="notice-text">ⓘ {{ .OpenText }}</span>
+</div>
+{{ else if eq .Open "needs_manager" }}
+<div class="pos-notice error" role="status" data-testid="refund-open-needs-manager">
+  <span aria-hidden="true">⚠</span>
+  <span class="notice-text">{{ .OpenText }}</span>
+</div>
+{{ end }}
+
 <div class="card" style="max-width:46rem">
   <p class="muted">{{ T "refund.help" }}</p>
   {{/* ut-docs#7045: Refund is disabled while its POST runs (double tap); hx-disinherit keeps the qty/total preview requests inside the form from inheriting it. */}}
@@ -70,7 +87,7 @@
     <div class="field-pair" style="margin-top:.6rem">
       <label>{{ T "refund.method" }}
         <select name="method">
-          {{ range .Methods }}<option value="{{ . }}">{{ . }}</option>{{ end }}
+          {{ range .Methods }}<option value="{{ . }}"{{ if eq . $.OpenMethod }} selected{{ end }}>{{ . }}</option>{{ end }}
         </select>
       </label>
     </div>
@@ -80,13 +97,13 @@
       <legend>{{ T "refund.leg.legend" }}</legend>
       {{ range .Legs }}
       <label class="refund-leg" data-testid="refund-leg-option" data-remaining="{{ .Remaining.Minor }}">
-        <input type="radio" name="refund_leg" value="{{ .ID }}" required {{ if le .Remaining.Minor 0 }}disabled{{ end }}>
+        <input type="radio" name="refund_leg" value="{{ .ID }}" required {{ if le .Remaining.Minor 0 }}disabled{{ end }}{{ if eq $.OpenLeg .ID }} checked{{ end }}>
         <span><bdi>{{ money .Amount }}</bdi>{{ if .Time }} · <bdi>{{ .Time }}</bdi>{{ end }}{{ if .Card }} · <bdi>{{ .Card }}</bdi>{{ end }}</span>
         <span class="muted">{{ if gt .Remaining.Minor 0 }}{{ printfBDI (T "refund.leg.left") (money .Remaining) }}{{ else }}{{ T "refund.fully_refunded" }}{{ end }}</span>
       </label>
       {{ end }}
       <label class="refund-leg" data-testid="refund-leg-all">
-        <input type="radio" name="refund_leg" value="all" required>
+        <input type="radio" name="refund_leg" value="all" required{{ if eq $.OpenLeg "all" }} checked{{ end }}>
         <span>{{ T "refund.leg.all" }}</span>
       </label>
     </fieldset>

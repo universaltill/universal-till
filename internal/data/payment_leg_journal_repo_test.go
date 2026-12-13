@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -20,12 +22,16 @@ func newLegJournalDB(t *testing.T) *sql.DB {
 	}
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { db.Close() })
-	mig, err := os.ReadFile("../db/migrations/115_payment_leg_journal.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(string(mig)); err != nil {
-		t.Fatalf("apply migration: %v", err)
+	// Resolved from this file, not the cwd: other tests in the package chdir.
+	_, self, _, _ := runtime.Caller(0)
+	for _, f := range []string{"115_payment_leg_journal.sql", "150_refund_leg_requests.sql"} {
+		mig, err := os.ReadFile(filepath.Join(filepath.Dir(self), "..", "db", "migrations", f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(string(mig)); err != nil {
+			t.Fatalf("apply migration %s: %v", f, err)
+		}
 	}
 	return db
 }

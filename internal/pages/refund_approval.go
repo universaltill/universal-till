@@ -74,3 +74,21 @@ func refundApprovalExtras(detail data.SaleDetail, guard refundGuardState, total 
 	}
 	return out
 }
+
+// refundLegRequestFromForm is what the cashier chose, for the refund screen to
+// fill in again (ut-docs#7692): the payment pick and the canonical quantity per
+// line index, zeros omitted. Same canonical form as refundApprovalFields.
+func refundLegRequestFromForm(detail data.SaleDetail, legKey string, form url.Values) data.RefundLegRequest {
+	req := data.RefundLegRequest{
+		RequestID: legKey, SaleID: detail.ID,
+		RefundLeg: strings.TrimSpace(form.Get("refund_leg")), Qty: map[int]string{},
+	}
+	for i := range detail.Lines {
+		q := refundQtyCanon(form.Get("qty_" + strconv.Itoa(i)))
+		if f, err := strconv.ParseFloat(q, 64); err != nil || f <= 0 {
+			continue
+		}
+		req.Qty[i] = q
+	}
+	return req
+}
