@@ -297,6 +297,12 @@ func migrationChecksum(sqlText string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// MigrationChecksum exposes migrationChecksum for the CI helper
+// scripts/ci/migration-checksum (ut-docs#8162), which compares a shipped
+// migration against the last release tag with the exact same rule. Exported
+// only for that helper; nothing in the product calls it.
+func MigrationChecksum(sqlText string) string { return migrationChecksum(sqlText) }
+
 func (db *DB) migrate() error {
 	return db.migrateUpTo(0)
 }
