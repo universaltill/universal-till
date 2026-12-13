@@ -434,6 +434,7 @@ type pluginSettingView struct {
 	Key, Value  string
 	Secret      bool // rendered masked; its value is never sent to the page
 	IsSet       bool // a value already exists (for the "leave blank to keep" hint)
+	KeyPullChip string // status chip of the provider key pull (ADR-0258); "" = none
 	Unreadable  bool // a sealed value exists but this till cannot open it: enter it again (ut-docs#5157)
 	PerTill     bool // register-scoped: this till's own value, never synced
 	Typed       bool // rendered as the typed takeaway-overrides editor instead
@@ -538,6 +539,7 @@ func buildPluginSettingViews(ctx context.Context, catalogRepo *data.CatalogRepo,
 		if sv.Secret {
 			sv.IsSet = v != ""
 			sv.Unreadable = row.Unreadable
+			sv.KeyPullChip = keyPullChip(pluginID, row.Key, locale)
 			sv.Value = "" // never render a secret's value into the page — not even a refused, just-typed one
 			views = append(views, sv)
 			continue
@@ -1050,6 +1052,9 @@ func registerPluginSettings(mux *http.ServeMux, d *common.Deps) {
 			// A new API key or provider changes what the plugin lists.
 			sharedSettingsOptionsCache.dropPlugin(pluginID)
 		}
+		// ADR-0258: a provider key typed here is kept in the cloud too
+		// (paid shop, or a free shop that opted in). Background; never logged.
+		uploadTypedKeys(pluginID, writes, changedKeys)
 		// Keys (never values) whose stored value changed, for the audit row:
 		// a setting-bound grant moves with its setting (ut-docs#2899), so
 		// which setting moved must be traceable.

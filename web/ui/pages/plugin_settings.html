@@ -553,7 +553,7 @@
     {{ if .Notice }}<p class="muted">{{ T .Notice }}</p>{{ end }}
     <label title="{{ .Key }}">{{ .Label }}{{ if .PerTill }} <span class="muted">({{ T "plugins.settings.per_till" }})</span>{{ end }}{{ if .IsSet }} <span class="tag" style="display:inline-block; width:max-content; background:rgba(22,163,74,.12); color:var(--success)">{{ T "plugins.settings.secret_saved" }}</span>{{ end }} <input type="password" name="setting_{{ .Key }}" autocomplete="off" value="" placeholder="{{ if .IsSet }}{{ T "plugins.settings.secret_set" }}{{ else }}{{ T "plugins.settings.secret_empty" }}{{ end }}"{{ if and .Required (not .IsSet) }} required{{ end }}{{ if .Error }} aria-invalid="true" aria-describedby="ps-err-{{ .Key }}"{{ end }}></label>
     {{ if .IsSet }}<label style="display:flex; gap:.4rem; align-items:center"><input type="checkbox" name="clear_setting_{{ .Key }}" value="1"> {{ T "plugins.settings.secret_remove" }}</label>{{ end }}
-    {{ if .Unreadable }}<p class="muted" data-testid="ps-secret-unreadable" style="margin-block:.25rem 0">{{ T "plugins.settings.secret_unreadable" }}</p>{{ end }}
+    {{ if .KeyPullChip }}<p class="muted" style="margin-block:.25rem 0"><span class="tag" data-testid="ps-keypull-chip" style="display:inline-block; width:max-content">{{ .KeyPullChip }}</span> {{ helpLink "payments" }}</p>{{ end }}{{ if .Unreadable }}<p class="muted" data-testid="ps-secret-unreadable" style="margin-block:.25rem 0">{{ T "plugins.settings.secret_unreadable" }}</p>{{ end }}
     {{ else if .Choice }}
     {{ template "plugin_settings_choice" . }}
     {{ else if .Typed }}
