@@ -99,6 +99,16 @@ screen changed); `reference/`/architecture: ut-docs `architecture/local-backup.m
 `en.json`/meta n/a (no new strings); README n/a (not stale); migration n/a (none added);
 follow-ups deferred → epic ut-docs#8149 checklist.
 
+## CI follow-up
+
+`guard-deadcode-baseline.sh` flagged `LatestTrustedSnapshot`, `PinSnapshot`, `UnpinSnapshot` and
+`updateRecord` as unreachable: they are seams with no production caller yet. Following the
+guard ("land it with its first caller"), they moved to `internal/db/premigrate_snapshot_seams_test.go`.
+They return to production code with the migrate-on-copy and quarantine cards. The `pinned_by`
+retention rule stays in production and is still exercised by `index-lost` adoption and the pin
+tests. The local guard had passed only because its pinned `deadcode` ran under an old local
+toolchain; with `GOTOOLCHAIN=go1.27.1` it fails before the move and passes after it.
+
 ## Verdict
 
 Approve after round 2's three fixes (applied). Merge when CI is green.

@@ -45,7 +45,6 @@ var (
 	ErrMigrationDiskLow  = errors.New("not enough free space to take a safe copy before updating the database; nothing was changed")
 	ErrSnapshotFailed    = errors.New("pre-migration snapshot failed; no migration was run and the database is unchanged")
 	ErrSnapshotUntrusted = errors.New("pre-migration snapshot failed verification and is not trusted")
-	ErrNoTrustedSnapshot = errors.New("no trusted pre-migration snapshot")
 )
 
 // Test seams.
@@ -618,73 +617,6 @@ func VerifySnapshot(dbPath string, rec SnapshotRecord) error {
 		return bad(err.Error())
 	}
 	return nil
-}
-
-// LatestTrustedSnapshot returns the newest indexed snapshot that verifies, and
-// its absolute path. from > 0 only accepts a snapshot taken at that schema
-// version; from <= 0 accepts any. Untrusted or unverifiable records are skipped.
-func LatestTrustedSnapshot(dbPath string, from int) (SnapshotRecord, string, error) {
-	recs, err := ListSnapshots(dbPath)
-	if err != nil {
-		return SnapshotRecord{}, "", err
-	}
-	for _, r := range recs {
-		if r.Untrusted || (from > 0 && r.FromVersion != from) {
-			continue
-		}
-		if VerifySnapshot(dbPath, r) != nil {
-			continue
-		}
-		return r, filepath.Join(SnapshotsDir(dbPath), filepath.Base(r.File)), nil
-	}
-	return SnapshotRecord{}, "", ErrNoTrustedSnapshot
-}
-
-func updateRecord(dbPath, file string, f func(*SnapshotRecord)) error {
-	dir := SnapshotsDir(dbPath)
-	snapshotMu.Lock()
-	defer snapshotMu.Unlock()
-	idx, err := readSnapshotIndex(dir)
-	if err != nil {
-		return err
-	}
-	found := false
-	for i := range idx.Snapshots {
-		if idx.Snapshots[i].File == file {
-			f(&idx.Snapshots[i])
-			found = true
-		}
-	}
-	if !found {
-		return fmt.Errorf("snapshot %q is not indexed", file)
-	}
-	return writeSnapshotIndex(dir, idx)
-}
-
-// PinSnapshot keeps a snapshot out of retention pruning for ref (a quarantine
-// reference, later cards).
-func PinSnapshot(dbPath, file, ref string) error {
-	return updateRecord(dbPath, file, func(r *SnapshotRecord) {
-		for _, p := range r.PinnedBy {
-			if p == ref {
-				return
-			}
-		}
-		r.PinnedBy = append(r.PinnedBy, ref)
-	})
-}
-
-// UnpinSnapshot removes ref's pin.
-func UnpinSnapshot(dbPath, file, ref string) error {
-	return updateRecord(dbPath, file, func(r *SnapshotRecord) {
-		var keep []string
-		for _, p := range r.PinnedBy {
-			if p != ref {
-				keep = append(keep, p)
-			}
-		}
-		r.PinnedBy = keep
-	})
 }
 
 // pruneSnapshots keeps the newest record of each distinct from_version (up to
