@@ -357,6 +357,39 @@ func (r *POSRepo) CustomerName(ctx context.Context, id string) (string, error) {
 	return name, err
 }
 
+// SaleCustomerReceiptLines is what a receipt prints for the customer a sale
+// was made for: the name, and the delivery address lines the sale used (the
+// current one when none was recorded) when the customer holds one. name is ""
+// when no customer is attached or the customer was erased. Nothing here is
+// logged.
+func (r *POSRepo) SaleCustomerReceiptLines(ctx context.Context, saleID string) (name string, lines []string, err error) {
+	cid, name, err := r.SaleCustomer(ctx, saleID)
+	if err != nil || cid == "" || name == "" {
+		return "", nil, err
+	}
+	var row CustomerAddressRow
+	var found bool
+	var aid sql.NullString
+	_ = r.db.QueryRowContext(ctx, `SELECT address_id FROM sale_customer_address WHERE sale_id = ?`, saleID).Scan(&aid)
+	if aid.Valid && aid.String != "" {
+		if rw, rerr := scanAddressRow(r.db.QueryRowContext(ctx, `SELECT `+addressCols+` FROM customer_address WHERE id = ?`, aid.String)); rerr == nil {
+			row, found = rw, true
+		}
+	}
+	if !found {
+		row, found, _ = currentAddress(ctx, r.db, cid, "address")
+	}
+	if found && !row.Address.IsZero() {
+		if row.Address.Company != "" {
+			lines = append(lines, row.Address.Company)
+		}
+		if t := row.Address.Text(true); t != "" {
+			lines = append(lines, strings.Split(t, "\n")...)
+		}
+	}
+	return name, lines, nil
+}
+
 // SaleCustomer is the customer a sale was made for ("" and "" when none, or
 // the customer was erased). The name never reaches a log.
 func (r *POSRepo) SaleCustomer(ctx context.Context, saleID string) (id, name string, err error) {

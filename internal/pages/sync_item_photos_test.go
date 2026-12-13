@@ -60,4 +60,3 @@ func TestSyncPushItemPhotos_DeliversToTheMainAndWaitsOffline(t *testing.T) {
 		t.Fatalf("main till has no photo file: %v", err)
 	}
 }
-

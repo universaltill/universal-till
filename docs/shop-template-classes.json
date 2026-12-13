@@ -101,6 +101,7 @@
         "receipt.header3",
         "receipt.logo_align",
         "receipt.show_barcode",
+        "receipt.show_customer",
         "receipt.show_logo",
         "receipt.show_sku",
         "receipt.show_staff",

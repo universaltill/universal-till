@@ -10,9 +10,9 @@ import (
 
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/lantls"
-	"github.com/universaltill/universal-till/internal/pos"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/pos"
 )
 
 // ADR-0259: the order number is one sequence per shop location, issued by the

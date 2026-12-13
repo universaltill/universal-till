@@ -834,6 +834,7 @@
   "designer.receipt.show_sku": "Show item codes (SKU)",
   "designer.receipt.show_vat": "Show the VAT number at the bottom (set under Invoices)",
   "receipt.paper.vat_number": "VAT Number: %s",
+  "designer.receipt.show_customer": "Print the customer (name and address)",
   "designer.receipt.show_staff": "Show who did each item (staff name)",
   "designer.receipt.show_tax": "Show subtotal and tax lines",
   "designer.receipt.show_tracking_qr": "Order tracking QR (Shop plan and up)",

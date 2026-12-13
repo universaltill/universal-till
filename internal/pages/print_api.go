@@ -187,6 +187,7 @@ type receiptDesign struct {
 	// normalised; "" = none.
 	VoucherSlipText string
 	ShowSKU         bool
+	ShowCustomer    bool // owner 2026-12-13: the attached customer (name, address when held) under the header, off by default
 	ShowStaff       bool // ut-docs#7941: the staff member who did each line, off unless the shop ticks it
 	ShowTax         bool // subtotal+tax rows; off = TOTAL only
 	ShowBarcode     bool
@@ -212,6 +213,7 @@ const (
 	keyReceiptVoucherSlipText = "receipt.voucher_slip_text"
 	keyReceiptShowSKU         = "receipt.show_sku"
 	keyReceiptShowStaff       = "receipt.show_staff"
+	keyReceiptShowCustomer    = "receipt.show_customer"
 	keyReceiptShowTax         = "receipt.show_tax"
 	keyReceiptShowBarcode     = "receipt.show_barcode"
 	keyReceiptShowLogo        = "receipt.show_logo"
@@ -290,6 +292,7 @@ func receiptDesignFromSettings(ctx context.Context, d *common.Deps) receiptDesig
 		VoucherSlipText: get(keyReceiptVoucherSlipText, ""),
 		ShowSKU:         get(keyReceiptShowSKU, "false") == "true",
 		ShowStaff:       get(keyReceiptShowStaff, "false") == "true",
+		ShowCustomer:    get(keyReceiptShowCustomer, "false") == "true",
 		ShowTax:         get(keyReceiptShowTax, "true") != "false",
 		ShowBarcode:     get(keyReceiptShowBarcode, "true") != "false",
 		ShowLogo:        get(keyReceiptShowLogo, "false") == "true",
@@ -470,6 +473,16 @@ func buildReceiptDocIn(ctx context.Context, d *common.Deps, receiptNo, printLoca
 		// the address check above can be).
 		if !headerContains(rd.Header, seller.VATNo) {
 			doc.Meta = append(doc.Meta, Tf("receipt.paper.vat_no", seller.VATNo))
+		}
+	}
+	// Owner 2026-12-13: the customer block, only when the design shows it
+	// and a customer is attached. The whole receipt is already refused where
+	// customer documents are suppressed (applyShadowGate, ADR-0124), so the
+	// block never prints in a shadow pilot. Nothing here is logged.
+	if rd.ShowCustomer {
+		if name, lines, err := data.NewPOSRepo(d.Db).SaleCustomerReceiptLines(ctx, detail.ID); err == nil && name != "" {
+			doc.Meta = append(doc.Meta, name)
+			doc.Meta = append(doc.Meta, lines...)
 		}
 	}
 	// ADR-0073 Decision 7: a MIXED sale marks each line's mode; a uniform

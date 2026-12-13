@@ -60,6 +60,7 @@ var templateDefaultTable = map[string]templateDefaultMeta{
 	CatalogPrePackUnitPriceEnabledKey:     {group: "settings.group.catalog"},
 	"receipt.show_sku":                    {group: "settings.group.receipt"},
 	"receipt.show_staff":                  {group: "settings.group.receipt"},
+	"receipt.show_customer":               {group: "settings.group.receipt"},
 	"receipt.show_barcode":                {group: "settings.group.receipt"},
 	"receipt.show_logo":                   {group: "settings.group.receipt"},
 	"receipt.logo_align": {group: "settings.group.receipt", options: map[string]string{
