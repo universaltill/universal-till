@@ -30,6 +30,7 @@ import com.universaltill.pos.tap.ConfirmOutcome
 import com.universaltill.pos.tap.CancelKind
 import com.universaltill.pos.tap.IntentStatus
 import com.universaltill.pos.tap.StripeErrorMapper
+import com.universaltill.pos.tap.UTReaderLine
 import com.universaltill.pos.tap.parseConnectionToken
 import java.util.concurrent.Executors
 
