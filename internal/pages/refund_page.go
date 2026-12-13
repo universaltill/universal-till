@@ -1097,6 +1097,12 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// caller) falls back to requestID="", i.e. the pre-fix fresh-id-
 		// per-call behaviour — no regression, just no retry-safety.
 		//
+		// ut-docs#8141: the quantities picked per original line are part of
+		// the key too (refundRequestID). Without them, another line choice at
+		// an equal total shared the open leg's key and was silently treated as
+		// a re-ask of it; now it is a changed choice, i.e. a new key, and is
+		// refused while the first leg is open (ADR-0136 D9.8).
+		//
 		// Independent review finding (blocker): unlike the tender side,
 		// where engine.Reset() clears attemptID the instant a sale commits,
 		// refundAttemptID lives entirely in a client-held hidden field —
@@ -1127,6 +1133,10 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		if len(originalPayments) > 0 {
 			refundPayload["original_payments"] = originalPayments
 		}
+		// ut-docs#8141: parsed once; it feeds the key below and the choices kept
+		// for the refund screen, so the two cannot diverge. The leg key is not
+		// known yet; it is set when the leg is asked.
+		choices := refundChoicesFromForm("", detail, method, r.Form)
 		var requestID string
 		if refundAttemptID != "" {
 			// json.Marshal sorts map keys, so this hash is stable regardless
@@ -1135,17 +1145,11 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			// (not merged into it) so it never reaches the plugin/device —
 			// it's purely a key-invalidation input, same shape as
 			// completeTender's own attemptID+payload split.
-			digestInput := struct {
-				Payload  map[string]any     `json:"payload"`
-				Returned map[string]float64 `json:"returned_qty_by_line"`
-			}{refundPayload, guard.returnedQtyByLine}
-			digestBytes, err := json.Marshal(digestInput)
-			if err != nil {
+			var err error
+			if requestID, err = refundRequestID(refundAttemptID, refundPayload, guard.returnedQtyByLine, choices.QtyByLine); err != nil {
 				common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.server", "refund", err)
 				return
 			}
-			digest := sha256.Sum256(digestBytes)
-			requestID = fmt.Sprintf("%s:%x", refundAttemptID, digest[:8])
 		}
 		refundCtx := context.WithoutCancel(r.Context())
 		// ut-docs#7041 (ADR-0136 Decision 9.8): a provider refund is a journaled
@@ -1291,7 +1295,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// ut-docs#7692: keep what the form asked for once the leg is asked, so
 		// reopening the screen can show it. A separate best-effort statement:
 		// the AskLeg write stays fail-closed, this one never fails a refund.
-		choices := refundChoicesFromForm(legKey, detail, method, r.Form)
+		choices.RequestID = legKey
 		ask := tracker.hook(legEntry)
 		refundCtx = withLegJournal(refundCtx, func(ctx context.Context) error {
 			if err := ask(ctx); err != nil {
@@ -1990,6 +1994,29 @@ func openRefundPrefill(ctx context.Context, d *common.Deps, detail data.SaleDeta
 		lines[i].Prefill = qty[i]
 	}
 	return refundPrefill{Notice: "prefilled", MethodID: c.MethodID, Leg: leg}
+}
+
+// refundRequestID is the refund's idempotency identity: the client's attempt
+// id plus a digest of the payload, the sale's already-returned quantities and
+// the picked quantity per original line (ut-docs#8141). Both maps are only
+// key-invalidation inputs, so they stay out of payload and never reach the
+// plugin or device. json.Marshal sorts map keys and renders floats in their
+// shortest form, so "1", "1.0" and " 1 " (parsed upstream) key alike.
+func refundRequestID(attemptID string, payload map[string]any, returned, lines map[string]float64) (string, error) {
+	if lines == nil {
+		lines = map[string]float64{}
+	}
+	digestInput := struct {
+		Payload  map[string]any     `json:"payload"`
+		Returned map[string]float64 `json:"returned_qty_by_line"`
+		Lines    map[string]float64 `json:"refund_qty_by_line"`
+	}{payload, returned, lines}
+	digestBytes, err := json.Marshal(digestInput)
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256(digestBytes)
+	return fmt.Sprintf("%s:%x", attemptID, digest[:8]), nil
 }
 
 // refundChoicesFromForm is what the submitted refund form asked for, keyed by
