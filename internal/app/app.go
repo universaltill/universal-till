@@ -67,6 +67,18 @@ var pagesInit = pages.Init
 // without binding a real listener (ut-docs#7673).
 var recoveryServe = recovery.Serve
 
+// noteNewerDataAtBoot is a seam over selfupdate.NoteNewerDataAtBoot.
+var noteNewerDataAtBoot = selfupdate.NoteNewerDataAtBoot
+
+// noteBootFailure tells selfupdate about a boot failure that may be a
+// half-finished update: only "this build is older than the data" can be
+// (ut-docs#8028).
+func noteBootFailure(f recovery.Failure) {
+	if f.Kind == recovery.KindAppOlderThanData {
+		noteNewerDataAtBoot()
+	}
+}
+
 // Run boots the till and blocks serving HTTP until ctx is cancelled (or a
 // fatal startup error occurs). Every env var config.Init and its callees
 // read (UT_DATA_DIR, UT_LISTEN_ADDR, UT_AUTH, UT_OPEN_BROWSER, ...) must be
@@ -248,6 +260,7 @@ func Run(ctx context.Context) error {
 		if !recoverable {
 			return attemptErr
 		}
+		noteBootFailure(failure)
 		result, recErr := recoveryServe(ctx, cfg, failure)
 		if recErr != nil {
 			return fmt.Errorf("boot-failure recovery mode: %w", recErr)
