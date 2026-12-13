@@ -51,6 +51,8 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
@@ -95,6 +97,24 @@ import mobile.KioskBridge as GoKioskBridge
  */
 class MainActivity : SelfUpdateActivity() {
     private lateinit var webView: WebView
+
+    /** On-reader app only. Stops the server (db closed, a staged join applies at the next start), relaunches, exits. */
+    private inner class ReaderHostBridge {
+        @android.webkit.JavascriptInterface
+        fun restartApp() {
+            val ctx = applicationContext
+            Thread {
+                // Bounded: a hung stop must not leave the page on "Restarting" forever.
+                val stopper = Thread { runCatching { Mobile.stop() } }
+                stopper.start()
+                stopper.join(8_000)
+                val launch = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)
+                    ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                if (launch != null) ctx.startActivity(launch)
+                android.os.Process.killProcess(android.os.Process.myPid())
+            }.start()
+        }
+    }
     private lateinit var statusView: TextView
     private lateinit var pinWarning: TextView
     private lateinit var errorBar: View
@@ -1848,6 +1868,15 @@ class MainActivity : SelfUpdateActivity() {
         statusView.visibility = if (BuildConfig.DEBUG) View.VISIBLE else View.GONE
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
+        if (ReaderPolicy.removesNativeBarcodeDetector() &&
+            WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+        ) {
+            WebViewCompat.addDocumentStartJavaScript(
+                webView,
+                ReaderPolicy.REMOVE_NATIVE_BARCODE_DETECTOR_JS,
+                setOf("*"),
+            )
+        }
         watchNetwork()
         // ut-docs#1254: see KioskBridge's own KDoc for why this is safe to
         // expose — it depends on webViewClient's shouldOverrideUrlLoading
@@ -1855,6 +1884,11 @@ class MainActivity : SelfUpdateActivity() {
         // so there is no window where this interface is live without that
         // navigation restriction also being in place.
         webView.addJavascriptInterface(KioskBridge(), "AndroidKiosk")
+        // Reader only: the join page's "Restart now" asks the app to relaunch itself (the in-process server restart
+        // never reached the owner on the S710, 2026-12-13). Same loopback-only confinement as AndroidKiosk above.
+        if (ReaderPolicy.removesNativeBarcodeDetector()) {
+            webView.addJavascriptInterface(ReaderHostBridge(), "UTReaderHost")
+        }
         // ut-docs#1258: see startDownload's KDoc above for why this exists.
         webView.setDownloadListener { url, _, contentDisposition, mimeType, _ ->
             startDownload(url, contentDisposition, mimeType)
@@ -2078,6 +2112,10 @@ class MainActivity : SelfUpdateActivity() {
                     favicon: Bitmap?,
                 ) {
                     super.onPageStarted(view, url, favicon)
+                    // Fallback for WebViews without the document-start API (the S710's is Chromium 95).
+                    if (ReaderPolicy.removesNativeBarcodeDetector()) {
+                        view?.evaluateJavascript(ReaderPolicy.REMOVE_NATIVE_BARCODE_DETECTOR_JS, null)
+                    }
                     hideErrorBar()
                     applyTseSecure(url)
                 }

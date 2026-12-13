@@ -2,6 +2,7 @@ package pages
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 
@@ -99,9 +100,9 @@ func TestTillRoleFromForm_ReaderJoinsAsAdditionalOnly(t *testing.T) {
 	}
 }
 
-// ADR-0235 5a: the on-reader app joins as an additional till by typed code
-// only. No satellite or main choice, no LAN discovery.
-func TestJoinForms_ReaderOffersAdditionalByCodeOnly(t *testing.T) {
+// ADR-0235 5a: the on-reader app joins as an additional till only (no
+// satellite or main choice); LAN discovery stays (owner 2026-12-13).
+func TestJoinForms_ReaderOffersAdditionalWithDiscovery(t *testing.T) {
 	t.Setenv("UT_AUTH", "off")
 	mux, _ := newSyncAPITestDeps(t)
 	normal := getTillsPage(t, mux)
@@ -110,9 +111,14 @@ func TestJoinForms_ReaderOffersAdditionalByCodeOnly(t *testing.T) {
 	}
 	defer buildinfo.OverrideChannelForTest(buildinfo.ChannelReader)()
 	body := getTillsPage(t, mux)
-	for _, bad := range []string{`value="satellite"`, `id="discover-btn"`, `tills-panel-discover`, `tills-tab-discover`} {
+	for _, bad := range []string{`value="satellite"`} {
 		if strings.Contains(body, bad) {
 			t.Errorf("reader Tills join form still offers %q", bad)
+		}
+	}
+	for _, want := range []string{`id="discover-btn"`, `tills-panel-discover`, `tills-tab-discover`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("reader Tills join form lost %q", want)
 		}
 	}
 	if !strings.Contains(body, `value="additional"`) || !strings.Contains(body, `tills-panel-code`) {
@@ -120,18 +126,67 @@ func TestJoinForms_ReaderOffersAdditionalByCodeOnly(t *testing.T) {
 	}
 }
 
-func TestSetupJoinForm_ReaderOffersAdditionalByCodeOnly(t *testing.T) {
+func TestSetupJoinForm_ReaderOffersAdditionalWithDiscovery(t *testing.T) {
 	defer buildinfo.OverrideChannelForTest(buildinfo.ChannelReader)()
 	mux, _, d := newFullAuthDeps(t)
 	registerSyncAPI(mux, d)
 	rec := getSetup(mux, "?lang=en", "")
 	body := rec.Body.String()
-	for _, bad := range []string{`value="satellite"`, `value="main"`, `id="setup-discover-btn"`, `id="setup-panel-discover"`} {
+	for _, bad := range []string{`value="satellite"`, `value="main"`} {
 		if strings.Contains(body, bad) {
 			t.Errorf("reader setup join form still offers %q", bad)
 		}
 	}
+	for _, want := range []string{`id="setup-discover-btn"`, `id="setup-panel-discover"`, `id="setup-tab-discover"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("reader setup join form lost %q", want)
+		}
+	}
+	// The setup page is not the base layout: without this body class qr-scan.js's
+	// on-reader guard never fires and the WebView's native BarcodeDetector crashes the app.
+	if !strings.Contains(body, "on-reader") {
+		t.Error("reader setup page body lacks the on-reader class")
+	}
 	if !strings.Contains(body, `id="setup-panel-code"`) {
 		t.Error("reader setup lost the code join")
+	}
+}
+
+// Owner 2026-12-13 (Stripe S710): the pay screen's reader row said "Tap to Pay on
+// iPhone", "Needs internet", "Unknown" and "Could not check this reader" for the
+// device's own reader. On the reader it is a built-in reader that reads Ready.
+func TestReaderPicker_BuiltInRowIsReadyWithShortLabels(t *testing.T) {
+	defer buildinfo.OverrideChannelForTest(buildinfo.ChannelReader)()
+	e := readerIndexRig(t)
+	e.bridge.setCaps(capsReady)
+	cardreaders.TapToPayAvailable = func() bool { return true }
+	t.Cleanup(func() { cardreaders.TapToPayAvailable = func() bool { return false } })
+	cardreaders.SharedCache().Reset()
+	for _, q := range []string{
+		`INSERT INTO plugin_hooks (id, plugin_id, event, action, is_active) VALUES ('hr-tap', 'com.universaltill.payment-stripe', 'payment.stripe_tap.readers', 'h', 1)`,
+		`INSERT INTO payment_methods (id, name, type, is_active, sort_order, plugin_id) VALUES ('stripe_tap', 'Pay stripe_tap', 'card', 1, 9, 'com.universaltill.payment-stripe')`,
+	} {
+		if _, err := e.dp.Db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ensureBuiltInReader(context.Background(), e.dp)
+	v, err := buildReaderPicker(context.Background(), e.dp, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Rows) != 1 {
+		t.Fatalf("want the one built-in row, got %+v", v.Rows)
+	}
+	r := v.Rows[0]
+	if !r.BuiltIn || r.State != "ready" || r.Reason != "" || r.OfflineKey != "" || !r.Selectable {
+		t.Fatalf("built-in row must be ready, selectable, no reason, no offline note: %+v", r)
+	}
+	tpl, err := os.ReadFile("web/ui/partials/card_reader_picker.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(tpl), `card_reader.kind.builtin`) {
+		t.Error("picker template lost the built-in label")
 	}
 }

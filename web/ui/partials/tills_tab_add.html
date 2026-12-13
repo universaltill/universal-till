@@ -69,7 +69,7 @@
          roving-tabindex keyboard nav as index.html's payment-method tabs
          (tender/split), Alpine already loaded site-wide via base.html. */}}
     <div class="tab-bar" role="tablist" @keydown.right.prevent="focusTab(getComputedStyle($el).direction === 'rtl' ? -1 : 1)" @keydown.left.prevent="focusTab(getComputedStyle($el).direction === 'rtl' ? 1 : -1)">
-      {{ if not onreader }}<button type="button" id="tills-tab-discover" class="tab" role="tab" :class="tab === 'discover' && 'active'" :aria-selected="tab === 'discover'" :tabindex="tab === 'discover' ? 0 : -1" aria-controls="tills-panel-discover" @click="tab = 'discover'">{{ T "tills.join_tabs.discover" }}</button>{{ end }}
+      <button type="button" id="tills-tab-discover" class="tab" role="tab" :class="tab === 'discover' && 'active'" :aria-selected="tab === 'discover'" :tabindex="tab === 'discover' ? 0 : -1" aria-controls="tills-panel-discover" @click="tab = 'discover'">{{ T "tills.join_tabs.discover" }}</button>
       <button type="button" id="tills-tab-code" class="tab" role="tab" :class="tab === 'code' && 'active'" :aria-selected="tab === 'code'" :tabindex="tab === 'code' ? 0 : -1" aria-controls="tills-panel-code" @click="tab = 'code'">{{ T "tills.join_tabs.code" }}</button>
     </div>
     <label>{{ T "tills.pairing.your_till_name" }}
@@ -116,13 +116,13 @@
       {{ if not onreader }}<label><input type="radio" name="role" value="satellite"> {{ T "tills.role.satellite" }}
         <small class="muted">{{ T "tills.join_role.satellite_help" }}</small></label>{{ end }}
     </fieldset>
-    {{ if not onreader }}<div class="tab-panel" id="tills-panel-discover" role="tabpanel" aria-labelledby="tills-tab-discover" x-show="tab === 'discover'">
+    <div class="tab-panel" id="tills-panel-discover" role="tabpanel" aria-labelledby="tills-tab-discover" x-show="tab === 'discover'">
       <p class="muted">{{ T "tills.discovery.help" }}</p>
       <button id="discover-btn" class="btn secondary" type="button">{{ T "tills.discovery.find_button" }}</button>
       <div id="discover-msg" class="muted" aria-live="polite" style="min-height:1.2rem; margin-inline-start:0"></div>
       <div id="discover-results"></div>
       <div id="pairing-status-host"></div>
-    </div>{{ end }}
+    </div>
     <div class="tab-panel" id="tills-panel-code" role="tabpanel" aria-labelledby="tills-tab-code" x-show="tab === 'code'" x-cloak>
       <!-- ut-docs#1548: #pairing-till-name moved out of this form (now
            shared with the discover tab), so its own `required` is no

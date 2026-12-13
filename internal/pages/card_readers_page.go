@@ -39,6 +39,7 @@ type readerPickerRow struct {
 	Default      bool   `json:"default"`
 	LastUsed     bool   `json:"last_used"` // a payment was taken on this reader (the "Last used" tag needs it)
 	OfflineKey   string `json:"-"`         // i18n key of the offline note (template only)
+	BuiltIn      bool   `json:"-"`         // the on-reader app's own reader (template shows short labels only)
 }
 
 // readerOfflineKey is the picker's offline note for a reader kind (ADR-0205
@@ -184,6 +185,12 @@ func buildReaderPicker(ctx context.Context, d *common.Deps, method string) (read
 		if c.Kind == data.CardReaderKindExternal {
 			a = cardreaders.Answer{State: cardreaders.Ready}
 		}
+		// The on-reader app's own reader has nothing to probe (the plugin answers "not_managed"): it is
+		// the device itself, so it reads Ready, never Unknown / "Could not check".
+		builtIn := buildinfo.OnReaderApp() && c.Transport == data.CardReaderTransportDeviceOwn
+		if builtIn {
+			a = cardreaders.Answer{State: cardreaders.Ready}
+		}
 		switch {
 		case view.Pinned:
 			a = cardreaders.Answer{State: cardreaders.Unknown}
@@ -193,7 +200,10 @@ func buildReaderPicker(ctx context.Context, d *common.Deps, method string) (read
 		row := readerPickerRow{
 			ID: c.ID, Name: c.Name, Method: c.MethodKey, ProviderName: names[c.MethodKey], Kind: c.Kind, OfflineKey: readerOfflineKey(c.Kind),
 			State: string(a.State), Reason: reasonKeyFor(a.State, a.Reason), Selectable: a.State.Selectable(),
-			LastUsed: c.LastUsedAt != "",
+			LastUsed: c.LastUsedAt != "", BuiltIn: builtIn,
+		}
+		if builtIn {
+			row.OfflineKey = ""
 		}
 		if row.State == string(cardreaders.Ready) {
 			row.Reason = ""
