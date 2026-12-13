@@ -72,3 +72,13 @@ func TestReaderChannel_ForeignRowsIgnoredBuiltInOffered(t *testing.T) {
 		t.Error("no Card reader tile on the reader channel")
 	}
 }
+
+func TestDescribePermission_LockedOnlyOnTheReaderChannel(t *testing.T) {
+	if describePermission("device:tap_to_pay").Locked {
+		t.Fatal("locked off the reader channel")
+	}
+	defer buildinfo.OverrideChannelForTest(buildinfo.ChannelReader)()
+	if !describePermission("device:tap_to_pay").Locked || describePermission("pos.read").Locked {
+		t.Fatal("only the card permissions lock on the reader")
+	}
+}

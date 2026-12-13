@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/plugins"
 )
 
@@ -27,6 +28,9 @@ type permissionBadge struct {
 	// tooltip — touchscreen till). Set for the ADR-0121 §2 names only; ""
 	// renders exactly as before.
 	DescKey string
+	// Locked: the on-reader app needs this grant to take cards, so the
+	// page offers no Revoke (and POST permissions/revoke refuses it).
+	Locked bool
 }
 
 // permissionDescKeys maps the ADR-0121 §2 exact names — and view:users
@@ -100,6 +104,7 @@ func permissionDescKey(name string) string {
 
 func describePermission(name string) permissionBadge {
 	b := permissionBadge{Name: name, DescKey: permissionDescKey(name)}
+	b.Locked = buildinfo.OnReaderApp() && (name == plugins.TapDevicePermission || name == plugins.BrokerNetPermission)
 	if keys, bound, err := plugins.ParseSettingBoundPermission(name); bound && err == nil {
 		b.SettingKeys = strings.Join(keys, ", ")
 	}

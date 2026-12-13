@@ -1943,6 +1943,7 @@
   "plugins.none_found_hint": "Try adjusting your filters or refresh the catalog.",
   "plugins.permission.granted": "Permission granted",
   "plugins.permission.revoked": "Permission revoked",
+  "plugins.error.reader_permission_locked": "The card reader needs this permission to take card payments, so it cannot be turned off on the reader.",
   "plugins.permissions.desc.ai_agent": "Act as an AI assistant: give till data to the AI model you chose in its settings — only the kinds of data you tick. Never PINs, passwords, API keys or card data.",
   "plugins.permissions.desc.ai_send_catalog": "Give the AI model your item data: items, prices, categories, modifiers and item photos.",
   "plugins.permissions.desc.ai_send_customers": "Give the AI model your customers' personal data.",

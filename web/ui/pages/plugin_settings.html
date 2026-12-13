@@ -45,7 +45,9 @@
           <span class="tag"{{ if .Granted }} style="background:rgba(22,163,74,.12); color:var(--success)"{{ end }}>{{ if .Granted }}{{ T "plugins.settings.permissions.granted" }}{{ else }}{{ T "plugins.settings.permissions.not_granted" }}{{ end }}</span>
         </td>
         <td>
-          {{ if .Granted }}
+          {{ if and .Granted .Locked }}
+          {{/* on-reader app: this grant is what lets it take cards; no Revoke */}}
+          {{ else if .Granted }}
           <button type="button" class="btn secondary" data-perm-action="revoke" data-perm-name="{{ .Name }}">{{ T "plugins.settings.permissions.action.revoke" }}</button>
           {{ else }}
           <button type="button" class="btn secondary" data-perm-action="grant" data-perm-name="{{ .Name }}">{{ T "plugins.settings.permissions.action.grant" }}</button>
