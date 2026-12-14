@@ -4,7 +4,7 @@
   "recovery.status.storage_full": {"description": "Chip on the recovery page: the device is out of storage. A short label.", "review": "standard", "max_length": 30},
   "recovery.status.newer_data_found": {"description": "Chip on the recovery page: the saved data was written by a newer app version. A short label.", "review": "standard", "max_length": 30},
   "recovery.status.start_paused": {"description": "Chip on the recovery page: the till paused its start for an unknown reason. A short label.", "review": "standard", "max_length": 30},
-  "recovery.for_support": {"description": "Summary of the collapsed technical line on the recovery page, meant for support.", "review": "standard", "max_length": 25},
+  "recovery.auto.title": {"description": "Heading and browser tab title of the recovery page shown when the till could not start. Calm, no technical words.", "review": "standard", "max_length": 30},
   "keypull.status.applied": {"description": "Chip under a payment key field: the till fetched the key kept in the cloud. One short status label, no sentence.", "review": "standard", "max_length": 40},
   "keypull.status.up_to_date": {"description": "Chip: this till already has the newest key. One short status label, no sentence.", "review": "standard", "max_length": 40},
   "keypull.status.not_set": {"description": "Chip: no key is saved in the cloud for this field. One short status label, no sentence.", "review": "standard", "max_length": 40},

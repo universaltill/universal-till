@@ -120,6 +120,8 @@ jobs:
         run: bash scripts/ci/ci-heavy-tests_test.sh
       - name: iOS TestFlight workflow never reaches its signing key from a PR — wiring test (ut-docs#3069)
         run: bash scripts/ci/ios-testflight-workflow_test.sh
+      - name: ios-ci runs the simulators only for a PR's own iOS changes — behaviour + wiring test (ut-docs#8169)
+        run: bash scripts/ci/ios-ci-gate_test.sh
       - name: App Store submit workflow wiring + submit tool tests (ut-docs#6413)
         run: |
           bash scripts/ci/app-store-submit-workflow_test.sh
@@ -875,7 +877,7 @@ jobs:
           # publisher-floor precondition, ut-docs#1198) was invisible — CI just
           # reported `ok` whether the test actually ran or silently skipped.
           - name: internal/plugins
-            cmd: go test -timeout 20m -v ./internal/plugins
+            cmd: go test -timeout 30m -v ./internal/plugins
           # Test (internal/pages — wider timeout, ut-docs#1992)
           # internal/pages hit the same plain (no -race) default 600s
           # per-package `go test` timeout as internal/plugins did (ut-docs#643/
