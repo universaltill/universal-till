@@ -49,11 +49,9 @@ func newCredFixture(t *testing.T) *credFixture {
 	base := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
 	credNow = func() time.Time { return base.Add(time.Duration(f.now.Load()) * time.Second) }
 	SetCredentialGate(func(context.Context) bool { return true })
-	ResetHostCredential()
 	t.Cleanup(func() {
 		credNow = time.Now
 		SetCredentialGate(nil)
-		ResetHostCredential()
 	})
 	return f
 }
@@ -179,7 +177,6 @@ func TestHostCredential_RefusesMalformedAnswers(t *testing.T) {
 	f := newCredFixture(t)
 	for _, tok := range []string{"", "has space", "ctl\x01"} {
 		f.token.Store(tok)
-		ResetHostCredential()
 		if _, err := HostCredential(context.Background()); err == nil {
 			t.Errorf("token %q must be refused", tok)
 		}

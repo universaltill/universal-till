@@ -48,11 +48,9 @@ func appShop(t *testing.T, dp *common.Deps, source string, live bool) *appCloud 
 		return paybroker.Target{BaseURL: c.srv.URL + "/api", Bearer: "dev-1"}, true
 	})
 	wireCredentialGate(dp)
-	paybroker.ResetHostCredential()
 	t.Cleanup(func() {
 		paybroker.SetTargetResolver(nil)
 		paybroker.SetCredentialGate(nil)
-		paybroker.ResetHostCredential()
 	})
 	if err := dp.Settings.Set(context.Background(), stripeCredentialSourceSetting, source); err != nil {
 		t.Fatal(err)

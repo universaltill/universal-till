@@ -99,6 +99,9 @@ func SetCredentialGate(fn func(context.Context) bool) {
 	credMu.Lock()
 	defer credMu.Unlock()
 	credGate = fn
+	// A new gate starts a new session: forget the token and any backoff.
+	credCur, credHave = Credential{}, false
+	credBlocked, credStrikes = time.Time{}, 0
 }
 
 // InvalidateHostCredential drops the held token (the plugin answered
@@ -107,15 +110,6 @@ func InvalidateHostCredential() {
 	credMu.Lock()
 	defer credMu.Unlock()
 	credCur, credHave = Credential{}, false
-}
-
-// ResetHostCredential forgets the token and any backoff (shop disconnected,
-// tests).
-func ResetHostCredential() {
-	credMu.Lock()
-	defer credMu.Unlock()
-	credCur, credHave = Credential{}, false
-	credBlocked, credStrikes = time.Time{}, 0
 }
 
 // HostCredential returns a token with at least RefetchMargin left, asking the
