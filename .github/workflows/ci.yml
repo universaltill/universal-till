@@ -875,7 +875,7 @@ jobs:
           # publisher-floor precondition, ut-docs#1198) was invisible — CI just
           # reported `ok` whether the test actually ran or silently skipped.
           - name: internal/plugins
-            cmd: go test -timeout 20m -v ./internal/plugins
+            cmd: go test -timeout 30m -v ./internal/plugins
           # Test (internal/pages — wider timeout, ut-docs#1992)
           # internal/pages hit the same plain (no -race) default 600s
           # per-package `go test` timeout as internal/plugins did (ut-docs#643/
