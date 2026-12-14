@@ -282,11 +282,21 @@ func (r *POSRepo) IssueLocationDisplayNo(ctx context.Context, tx *sql.Tx, saleID
 // 1 to OfflineOrderNoMax, round again, skipping its own open orders,
 // restarting at day close. The letter is the till's number in the section A
 // alphabet, so no two tills share a letter and a letter number never equals
-// a plain one or a kiosk "C-<n>".
+// a plain one or a kiosk "C-<n>". The number is the one in the till's own
+// receipt prefix (T<n>-, <n>-) or, for a till whose prefix has none
+// (M<8hex>-, cloud letter, R<4hex>-, "", "1-"), the one the main till granted
+// it (OrderNoTillNoKey, ut-docs#8210). A till that never learned one has no
+// letter, never "A" (that is the main till's): it keeps its own legacy block.
 func (r *POSRepo) NextOfflineDisplayNo(ctx context.Context, tx *sql.Tx) (string, error) {
 	exec := r.exec(tx)
-	letter := OrderNoLetter(TillNumberOfPrefix(strings.TrimSpace(receiptPrefix(ctx, exec))))
-	return allocateOrderNo(ctx, exec, orderNoLaneSeries, 1, OfflineOrderNoMax, letter)
+	n := tillNoOf(strings.TrimSpace(receiptPrefix(ctx, exec)))
+	if n < 2 {
+		n = learnedOrderTillNo(ctx, exec)
+	}
+	if n < 2 {
+		return r.NextDisplayNo(ctx, tx)
+	}
+	return allocateOrderNo(ctx, exec, orderNoLaneSeries, 1, OfflineOrderNoMax, OrderNoLetter(n))
 }
 
 // allocateOrderNo is the shared picker: the next free number lo..hi of the

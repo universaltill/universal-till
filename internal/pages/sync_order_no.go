@@ -119,7 +119,8 @@ func registerSyncOrderNo(mux *http.ServeMux, d *common.Deps) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": payload, "error": nilIfEmpty(errCode)})
 	}
 	mux.HandleFunc("POST /api/sync/order-no", func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := syncTill(w, r, tills); !ok {
+		caller, ok := syncTill(w, r, tills)
+		if !ok {
 			reply(w, http.StatusUnauthorized, nil, "unauthorized")
 			return
 		}
@@ -156,7 +157,15 @@ func registerSyncOrderNo(mux *http.ServeMux, d *common.Deps) {
 			reply(w, http.StatusConflict, nil, "not_active")
 			return
 		}
-		reply(w, http.StatusOK, map[string]any{"display_no": no}, "")
+		payload := map[string]any{"display_no": no}
+		// ut-docs#8210: a till whose receipt prefix has no number gets one for
+		// its offline letter. A failure never costs the shared number.
+		if n, gerr := tills.GrantOrderNoTillNo(r.Context(), caller.ID); gerr != nil {
+			logging.L().Errorf("order number: grant till no: %v", gerr)
+		} else if n > 0 {
+			payload["till_no"] = n
+		}
+		reply(w, http.StatusOK, payload, "")
 	})
 	client := lantls.NewPeerClient(2 * time.Second)
 	gate := newOrderNoAskGate(d)
@@ -226,6 +235,7 @@ func remoteOrderNoAsk(ctx context.Context, d *common.Deps, client *http.Client, 
 		var out struct {
 			Data struct {
 				DisplayNo string `json:"display_no"`
+				TillNo    int    `json:"till_no"`
 			} `json:"data"`
 		}
 		if json.NewDecoder(http.MaxBytesReader(nil, resp.Body, orderNoMaxBody)).Decode(&out) != nil || strings.TrimSpace(out.Data.DisplayNo) == "" {
@@ -234,6 +244,11 @@ func remoteOrderNoAsk(ctx context.Context, d *common.Deps, client *http.Client, 
 		d.MarkMainContact(time.Now())
 		gate.record(d, false)
 		remember("1")
+		if n := out.Data.TillNo; n >= 2 && n <= 9999 {
+			if stored, _, _ := d.Settings.Get(ctx, data.OrderNoTillNoKey); strings.TrimSpace(stored) != strconv.Itoa(n) {
+				_ = d.Settings.Set(ctx, data.OrderNoTillNoKey, strconv.Itoa(n))
+			}
+		}
 		return data.OrderNoRemote, strings.TrimSpace(out.Data.DisplayNo)
 	case http.StatusConflict, http.StatusNotFound, http.StatusForbidden:
 		// 409 not_active, or an older main that has no such route: own block.
