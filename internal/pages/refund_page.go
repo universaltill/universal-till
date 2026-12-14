@@ -1318,6 +1318,10 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 				common.LogAndLocalizedError(w, r, http.StatusServiceUnavailable, "refund.error.journal_unavailable", "refund", blocked)
 				return
 			}
+			var refundExit *plugins.HandlerExitError
+			if errors.As(blocked, &refundExit) {
+				noteHostCredentialDecline(refundCtx, d, refundExit.DeclineCode())
+			}
 			declineKey := refundDeclineKey(blocked)
 			if declineKey == "refund.error.outcome_unknown" || declineKey == "refund.error.partial" {
 				tracker.note(refundCtx, legEntry, data.LegUnknown)
@@ -1694,6 +1698,14 @@ func blockingPaymentEventDispatch(ctx context.Context, d *common.Deps, method, s
 			}
 		}
 		payload["plugin_id"] = e.PluginID
+		// ADR-0260: a Stripe App shop's short-lived token rides on this one
+		// call only, added to a copy at the last moment (never journaled).
+		// An app shop without a token is declined here, never sent to the
+		// plugin (which would use an old stored key).
+		var credErr error
+		if payload, credErr = withHostCredential(ctx, d, method, suffix, payload); credErr != nil {
+			return nil, true, credErr
+		}
 		if requestID == "" {
 			resp, err := bus.PublishAuthorize(ctx, event, payload)
 			if err != nil {

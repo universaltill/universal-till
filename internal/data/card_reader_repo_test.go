@@ -36,6 +36,10 @@ func newCardReaderTestDB(t *testing.T) *sql.DB {
 	if err != nil {
 		t.Fatalf("read migration 114: %v", err)
 	}
+	mode, err := os.ReadFile("../db/migrations/161_card_reader_mode.sql")
+	if err != nil {
+		t.Fatalf("read migration 161: %v", err)
+	}
 	stmts := []string{
 		`PRAGMA foreign_keys = ON;`,
 		`CREATE TABLE plugins (id TEXT PRIMARY KEY, name TEXT, version TEXT, author TEXT, is_active INTEGER NOT NULL DEFAULT 1, install_state TEXT DEFAULT 'installed', runtime TEXT DEFAULT 'go', entrypoint TEXT DEFAULT '', installed_sha256 TEXT);`,
@@ -44,6 +48,7 @@ func newCardReaderTestDB(t *testing.T) *sql.DB {
 		string(mig),
 		string(cred),
 		string(tr),
+		string(mode),
 	}
 	for _, s := range stmts {
 		if _, err := db.Exec(s); err != nil {
@@ -699,5 +704,24 @@ func TestAddDiscovered_RejectsBadInput(t *testing.T) {
 	var n int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM card_readers`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("rows = %d, %v", n, err)
+	}
+}
+
+// ADR-0260: a reader found by the till keeps the mode it was found in; a bad
+// mode value is refused and a hand-made reader has none.
+func TestCardReaderCreate_StoresMode(t *testing.T) {
+	db := newCardReaderTestDB(t)
+	repo := NewCardReaderRepo(db)
+	ctx := context.Background()
+	got, err := repo.Create(ctx, CardReader{Name: "A", MethodKey: "stripe", PluginID: "p", ReaderRef: "tmr_a1", Mode: CardReaderModeTest, Source: CardReaderSourceFound})
+	if err != nil || got.Mode != "test" || got.Source != "found" {
+		t.Fatalf("got %+v err=%v", got, err)
+	}
+	manual, err := repo.Create(ctx, CardReader{Name: "B", MethodKey: "stripe", PluginID: "p", ReaderRef: "tmr_b1"})
+	if err != nil || manual.Mode != "" {
+		t.Fatalf("a hand-made reader has no mode: %+v err=%v", manual, err)
+	}
+	if _, err := repo.Create(ctx, CardReader{Name: "C", MethodKey: "stripe", PluginID: "p", ReaderRef: "tmr_c1", Mode: "prod"}); err == nil {
+		t.Error("an unknown mode must be refused")
 	}
 }

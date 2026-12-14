@@ -61,6 +61,13 @@ const (
 	// CardReaderSourceAuto: added by the test-shop auto-add from the
 	// provider's reader list (ut-docs#8204, ADR-0260 §5).
 	CardReaderSourceAuto = "auto"
+
+	// CardReaderSourceFound is a reader the till found itself through the
+	// plugin's list op (Settings > Payments > Card readers > Find readers).
+	CardReaderSourceFound = "found"
+
+	CardReaderModeTest = "test"
+	CardReaderModeLive = "live"
 )
 
 var (
@@ -156,8 +163,11 @@ type CardReader struct {
 	Source            string
 	SortOrder         int
 	UnattendedDefault bool
-	LastUsedAt        string // "" = never used on this till
-	RemovedAt         string // "" = active
+	// Mode is the mode the reader was found in: CardReaderModeTest, CardReaderModeLive
+	// or "" (unknown). ADR-0260.
+	Mode       string
+	LastUsedAt string // "" = never used on this till
+	RemovedAt  string // "" = active
 }
 
 // CardReaderRepo is the data access for card_readers. All SQL for the
@@ -181,12 +191,12 @@ func (r *CardReaderRepo) OnSettingsChanged(fn func()) *CardReaderRepo {
 	return r
 }
 
-const cardReaderCols = `id, name, method_key, plugin_id, reader_ref, kind, source, sort_order, unattended_default, COALESCE(last_used_at,''), COALESCE(removed_at,''), transport, COALESCE(device_serial,''), COALESCE(bound_at,'')`
+const cardReaderCols = `id, name, method_key, plugin_id, reader_ref, kind, source, sort_order, unattended_default, COALESCE(last_used_at,''), COALESCE(removed_at,''), transport, COALESCE(device_serial,''), COALESCE(bound_at,''), mode`
 
 func scanCardReader(s rowScanner) (CardReader, error) {
 	var c CardReader
 	var un int
-	if err := s.Scan(&c.ID, &c.Name, &c.MethodKey, &c.PluginID, &c.ReaderRef, &c.Kind, &c.Source, &c.SortOrder, &un, &c.LastUsedAt, &c.RemovedAt, &c.Transport, &c.DeviceSerial, &c.BoundAt); err != nil {
+	if err := s.Scan(&c.ID, &c.Name, &c.MethodKey, &c.PluginID, &c.ReaderRef, &c.Kind, &c.Source, &c.SortOrder, &un, &c.LastUsedAt, &c.RemovedAt, &c.Transport, &c.DeviceSerial, &c.BoundAt, &c.Mode); err != nil {
 		return CardReader{}, err
 	}
 	c.UnattendedDefault = un == 1
@@ -329,6 +339,9 @@ func (r *CardReaderRepo) createTx(ctx context.Context, tx *sql.Tx, in CardReader
 	if in.Source == "" {
 		in.Source = CardReaderSourceManual
 	}
+	if in.Mode != "" && in.Mode != CardReaderModeTest && in.Mode != CardReaderModeLive {
+		return "", ErrCardReaderRef
+	}
 	var active int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM card_readers WHERE removed_at IS NULL`).Scan(&active); err != nil {
 		return "", cardReaderObs.wrap("create", err)
@@ -359,12 +372,12 @@ func (r *CardReaderRepo) createTx(ctx context.Context, tx *sql.Tx, in CardReader
 		sort = int(maxSort.Int64) + 1
 	}
 	if id != "" {
-		_, err = tx.ExecContext(ctx, `UPDATE card_readers SET name=?, plugin_id=?, kind=?, transport=?, device_serial=NULL, bound_at=NULL, source=?, sort_order=?, unattended_default=0, removed_at=NULL, updated_at=datetime('now') WHERE id=?`,
-			name, in.PluginID, in.Kind, in.Transport, in.Source, sort, id)
+		_, err = tx.ExecContext(ctx, `UPDATE card_readers SET name=?, plugin_id=?, kind=?, transport=?, device_serial=NULL, bound_at=NULL, source=?, sort_order=?, unattended_default=0, removed_at=NULL, mode=?, updated_at=datetime('now') WHERE id=?`,
+			name, in.PluginID, in.Kind, in.Transport, in.Source, sort, in.Mode, id)
 	} else {
 		id = uuid.NewString()
-		_, err = tx.ExecContext(ctx, `INSERT INTO card_readers(id,name,method_key,plugin_id,reader_ref,kind,transport,source,sort_order) VALUES(?,?,?,?,?,?,?,?,?)`,
-			id, name, in.MethodKey, in.PluginID, in.ReaderRef, in.Kind, in.Transport, in.Source, sort)
+		_, err = tx.ExecContext(ctx, `INSERT INTO card_readers(id,name,method_key,plugin_id,reader_ref,kind,transport,source,sort_order,mode) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+			id, name, in.MethodKey, in.PluginID, in.ReaderRef, in.Kind, in.Transport, in.Source, sort, in.Mode)
 	}
 	if err != nil {
 		return "", cardReaderObs.wrap("create", err)

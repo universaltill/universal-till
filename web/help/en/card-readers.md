@@ -21,6 +21,17 @@ Set up the card readers a till can use, of any provider, so a cashier can choose
 4. If a reader is the one the self-order screen should use, tick **Use for the self-order kiosk**. Only one reader can have it. The self-order screen never shows a list of readers: with one reader it uses that one, with several it uses this one, and with several and none ticked it says card payment is not available and asks the customer to see staff.
 5. To remove a reader, tap **Remove reader** and confirm. Past sales and refunds are not affected.
 
+### Find readers (Stripe)
+
+If your shop uses Stripe, tap **Find readers** instead of typing an ID. The till asks your Stripe account which readers it has and shows them with their name, whether they are online, and whether they belong to test or live mode. Tap **Add reader** on the one you want. A reader that is already in the list says **Already added**.
+
+- **Test shop:** if exactly one reader is online, the till adds it for you, named **Card reader (name)**. Tapping **Find readers** again never adds it twice. With several readers you pick.
+- **Live shop:** the till never adds a reader by itself. You pick.
+- If you typed something that is not a reader ID (for example the name printed on a simulated reader), the till says **Not a reader id** and shows your account's real readers so you can take one in one tap.
+- A reader in test mode is refused while your card account is live, and the other way round. Nothing is charged and Stripe is not asked.
+
+When your shop connected Stripe through the Universal Till Stripe App, the main till (or a single till) fetches a short-lived access token by itself. It is kept in memory only, never saved, and other tills in the shop never receive it. It costs nothing extra and no money passes through us.
+
 A till that already had a reader ID saved in its payment plugin's settings gets that reader added automatically (tagged **Imported from plugin settings**); the plugin's own setting is left as it was. If you remove that reader, the saved ID in the plugin's settings is cleared as well, so card payments do not fall back to the reader you just removed; the confirmation says so.
 
 On a test shop, opening this page also asks each provider's plugin which readers your account has. If exactly one of them is online and that provider has no reader on this till yet, it is added for you, named as your provider shows it. With several readers you add the one you want yourself, and a live shop never adds one by itself. A reader you removed is not added back. A plugin that cannot list readers yet changes nothing here.
@@ -74,6 +85,10 @@ If you already have a card terminal that is not connected to the till, add it so
 - **That reader ID is not valid or is already added** — the ID has a character that is not allowed, is empty, or is already in the list.
 - **A payment is still using this reader. Finish that payment first, then remove the reader** — a card payment is running on that reader, or one that could not be confirmed is waiting to be tried again on it. Finish it at the till, then remove the reader.
 - **Enter a name of 1 to 40 characters that no other reader uses** — pick another name.
+- **The card payment plugin is not installed or not ready** — install the payment plugin first, then tap **Find readers**.
+- **Not a reader id** — what you typed is not a Stripe reader ID (they start with `tmr_`). Tap **Find readers** and add the real one.
+- **Add a card reader** — no reader is added yet. Tap **Find readers** (Stripe) or enter one below.
+- At the till, a card payment that stops with **No card reader chosen**, **That is not a card reader ID**, **This reader is in test mode and the card account is live, or the other way round**, or **The card connection needs attention** was not charged. Choose or fix the reader, or try again in a minute; if the message stays, ask a manager to check the card connection in my.universaltill.com.
 - **No installed payment plugin supports several readers** — install or update a payment plugin from the store first.
 
 See [Payments](/help/payments) for how a cashier chooses a reader at the till.
