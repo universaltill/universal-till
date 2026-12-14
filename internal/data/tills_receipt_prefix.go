@@ -109,8 +109,16 @@ func (r *TillsRepo) EnrolTillPrefix(ctx context.Context, name, bearerHash, role,
 	if err != nil {
 		return "", 0, "", fmt.Errorf("enrol till: %w", err)
 	}
+	// Numbers the main till granted another till for its offline order letter
+	// (number_series order_till_no) are taken too, though no prefix shows it
+	// (ut-docs#8210, ADR-0259 D4): the new row's id is fresh, so every row is
+	// another till's.
+	letterNos, err := orderTillNosGranted(ctx, tx)
+	if err != nil {
+		return "", 0, "", fmt.Errorf("enrol till: %w", err)
+	}
 	granted := ""
-	if n := tillNoOf(requestedPrefix); n > 0 && !used[fmt.Sprintf("T%d-", n)] && !used[fmt.Sprintf("%d-", n)] {
+	if n := tillNoOf(requestedPrefix); n > 0 && !used[fmt.Sprintf("T%d-", n)] && !used[fmt.Sprintf("%d-", n)] && !letterNos[n] {
 		// A till keeps the prefix it has for life, T<n>- or <n>- (it is also
 		// its invoice series), never renamed on re-join.
 		tillNo = n
@@ -158,6 +166,15 @@ func nextFreeTillNo(ctx context.Context, tx *sql.Tx, used map[string]bool) (high
 	last := max(highWater, count, 1)
 	for p := range used {
 		last = max(last, tillNoOf(p))
+	}
+	// Also above every number granted for an offline order letter (ut-docs#8210),
+	// even where the high-water mark was lowered or never raised.
+	var maxGranted sql.NullInt64
+	if err = tx.QueryRowContext(ctx, `SELECT MAX(last) FROM number_series WHERE kind = ?`, orderTillNoSeriesKind).Scan(&maxGranted); err != nil {
+		return 0, 0, fmt.Errorf("read granted order till numbers: %w", err)
+	}
+	if maxGranted.Valid {
+		last = max(last, int(maxGranted.Int64))
 	}
 	return highWater, last + 1, nil
 }

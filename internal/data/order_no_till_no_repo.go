@@ -29,6 +29,14 @@ const orderTillNoSeriesKind = "order_till_no"
 // EnrolTillPrefix never hands the same number out as a receipt prefix. The
 // receipt prefix is never touched. One transaction under the write lock.
 func (r *TillsRepo) GrantOrderNoTillNo(ctx context.Context, tillID string) (n int, err error) {
+	// Read-only fast path, no write lock: every ask after the first (and every
+	// till with a numbered prefix) is answered here. A till row or series row
+	// that is missing, or changes right after, is settled by the locked path.
+	if n, done, ferr := r.orderNoTillNoKnown(ctx, tillID); ferr != nil {
+		return 0, ferr
+	} else if done {
+		return n, nil
+	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, fmt.Errorf("grant order till no: begin: %w", err)
@@ -85,6 +93,48 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
 		return 0, fmt.Errorf("grant order till no: commit: %w", err)
 	}
 	return next, nil
+}
+
+// orderNoTillNoKnown answers a grant ask without a transaction when the till
+// needs no new grant: its prefix has a number (0) or a number is stored (n).
+// done is false when a grant (or an unknown-till error) needs the locked path.
+func (r *TillsRepo) orderNoTillNoKnown(ctx context.Context, tillID string) (n int, done bool, err error) {
+	var prefix string
+	if err := r.db.QueryRowContext(ctx, `SELECT receipt_prefix FROM tills WHERE id = ?`, tillID).Scan(&prefix); err != nil {
+		if err == sql.ErrNoRows {
+			return 0, false, nil
+		}
+		return 0, false, fmt.Errorf("grant order till no: read till: %w", err)
+	}
+	if tillNoOf(prefix) >= 2 {
+		return 0, true, nil
+	}
+	last, _, ok, err := seriesLast(ctx, r.db, orderTillNoSeriesKind, tillID)
+	if err != nil {
+		return 0, false, fmt.Errorf("grant order till no: %w", err)
+	}
+	if ok && last >= 2 {
+		return int(last), true, nil
+	}
+	return 0, false, nil
+}
+
+// orderTillNosGranted is every till number granted for an order letter.
+func orderTillNosGranted(ctx context.Context, q dbExecutor) (map[int]bool, error) {
+	rows, err := q.QueryContext(ctx, `SELECT last FROM number_series WHERE kind = ?`, orderTillNoSeriesKind)
+	if err != nil {
+		return nil, fmt.Errorf("read granted order till numbers: %w", err)
+	}
+	defer rows.Close()
+	out := map[int]bool{}
+	for rows.Next() {
+		var n int
+		if err := rows.Scan(&n); err != nil {
+			return nil, fmt.Errorf("scan granted order till number: %w", err)
+		}
+		out[n] = true
+	}
+	return out, rows.Err()
 }
 
 // learnedOrderTillNo reads this till's stored granted number; 0 when unset,
