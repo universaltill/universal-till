@@ -1797,7 +1797,7 @@
   "card_reader.settings.add": {"description": "Button that adds a card reader to this till.", "review": "standard", "max_length": 20},
   "card_reader.settings.empty_title": {"description": "Heading of the empty state of Settings, Payments, Card readers when no reader is added yet.", "review": "standard", "max_length": 32},
   "card_reader.settings.find": {"description": "Button that asks the card payment provider which readers the shop's account has.", "review": "standard", "max_length": 24},
-  "card_reader.settings.found_added": {"description": "Message after a test shop's only online card reader was added by itself. %s is the reader's name.", "review": "standard"},
+  "card_reader.settings.found_added": {"description": "Message after a test shop's only online card reader was added by itself. %s is the reader's name.", "review": "standard", "placeholders": ["the reader's name"]},
   "card_reader.settings.found_none": {"description": "Shown after Find readers when the provider reports no card reader.", "review": "standard"},
   "card_reader.settings.found_unnamed": {"description": "Name shown for a found card reader that has no label.", "review": "standard", "max_length": 24},
   "card_reader.settings.found_online": {"description": "Tag on a found card reader that is online.", "review": "standard", "max_length": 12},
