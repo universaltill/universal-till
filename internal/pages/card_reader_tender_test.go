@@ -37,6 +37,8 @@ type readerPlugin struct {
 	answer   func(n int) string // authorize answer, "" = approved with a ref
 	state    func(refs []string) (json.RawMessage, error)
 	stateReq int
+	lastOp   string // the op of the last .readers request
+
 	// readersCalls records every readers-hook payload; readersAnswer, when
 	// set, answers it (ADR-0260 list op) before `state` is consulted.
 	readersCalls  []map[string]any
@@ -145,6 +147,7 @@ func seedReaderPlugin(t *testing.T, dp *common.Deps, pluginID, method string, ho
 		case "payment." + method + ".readers":
 			rp.mu.Lock()
 			rp.stateReq++
+			rp.lastOp = fmt.Sprint(p["op"])
 			st := rp.state
 			rp.readersCalls = append(rp.readersCalls, p)
 			ra := rp.readersAnswer

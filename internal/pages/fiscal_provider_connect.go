@@ -378,6 +378,11 @@ func renderConnect(w http.ResponseWriter, r *http.Request, d *common.Deps, statu
 	}
 	// The success banner comes from the redirect (?msg=, known keys only).
 	view["msgKey"] = httpx.QueryMsgKey(r)
+	if hasLast && last.Status == "ok" {
+		// ut-docs#8212: a working signer is the moment to remind the shop of
+		// its own till + TSE registration.
+		view["fiscalReminder"] = fiscalRegisterReminder(ctx, d)
+	}
 	if v.errKey != "" {
 		view["errKey"] = connectKeyPfx + v.errKey
 	}

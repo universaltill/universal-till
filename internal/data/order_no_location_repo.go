@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/universaltill/universal-till/internal/logging"
 )
 
 // ADR-0259: order numbers are ONE sequence per shop location while tills are
@@ -54,21 +57,129 @@ WHERE caps <> excluded.caps`, tillID, strings.Join(caps, " "), now.UTC().Format(
 	return err
 }
 
-// OrderNoLocationActive reports whether the shared sequence is in force on
-// this main till: at least one additional till is enrolled and EVERY enrolled
-// till reports OrderNoLocationCap (ADR-0259 decision 7). A shop with no
-// additional till keeps its own block (a lone till needs no shared number).
-func (r *POSRepo) OrderNoLocationActive(ctx context.Context) bool {
-	return orderNoLocationActive(ctx, r.db)
-}
-
-// OrderNoLocationActiveIn is OrderNoLocationActive inside the caller's
-// transaction (a second connection would deadlock under the write lock).
+// OrderNoLocationActiveIn reports whether the shared sequence is IN FORCE on
+// this main till, inside the caller's transaction (a second connection would
+// deadlock under the write lock). It reads the stored decision, never the
+// live count: the decision changes only at a day close (ADR-0259 decision 7
+// and Q4, never mid-day for a till). See orderNoLocationInForce.
 func (r *POSRepo) OrderNoLocationActiveIn(ctx context.Context, tx *sql.Tx) bool {
-	return orderNoLocationActive(ctx, r.exec(tx))
+	inForce, eligible := orderNoLocationInForce(ctx, r.exec(tx))
+	warnInForceNotEligible(inForce, eligible)
+	return inForce
 }
 
-func orderNoLocationActive(ctx context.Context, exec dbExecutor) bool {
+// IssueLocationDisplayNoIfInForce is the LAN route's one call: in a single
+// write transaction it latches the in-force decision and, only when the
+// sequence is in force, issues saleID's number. inForce=false means the till
+// keeps its block (the route answers 409 not_active).
+func (r *POSRepo) IssueLocationDisplayNoIfInForce(ctx context.Context, saleID, registerID string) (no string, inForce bool, err error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", false, fmt.Errorf("issue order number: %w", err)
+	}
+	on, eligible := orderNoLocationInForce(ctx, tx)
+	if !on {
+		// Commit, not roll back: the latch itself may have been written. A
+		// latch that failed half way (loc: rows deleted, gate row not stored)
+		// is safe to commit: the next read repeats both steps.
+		if err := tx.Commit(); err != nil {
+			return "", false, fmt.Errorf("issue order number: %w", err)
+		}
+		return "", false, nil
+	}
+	no, err = r.IssueLocationDisplayNo(ctx, tx, saleID, registerID)
+	if err != nil {
+		_ = tx.Rollback()
+		return "", true, err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", true, fmt.Errorf("issue order number: %w", err)
+	}
+	warnInForceNotEligible(on, eligible)
+	return no, true, nil
+}
+
+var (
+	warnedNotEligibleMu sync.Mutex
+	warnedNotEligible   bool
+)
+
+// warnInForceNotEligible logs (OQ1) that a till which cannot yet take part
+// enrolled while the sequence is in force: it keeps issuing until the close.
+// Once per run of that state, not once per sale.
+func warnInForceNotEligible(inForce, eligible bool) {
+	warnedNotEligibleMu.Lock()
+	defer warnedNotEligibleMu.Unlock()
+	if inForce && !eligible {
+		if !warnedNotEligible {
+			warnedNotEligible = true
+			logging.L().Warnf("order number: the shared sequence stays in force until the next day close although a till does not report %s", OrderNoLocationCap)
+		}
+		return
+	}
+	warnedNotEligible = false
+}
+
+// orderNoGateKind is the number_series kind of the stored in-force decision:
+// series ”, last 0/1, period = the EOD boundary it was decided for.
+const orderNoGateKind = "order_no_gate"
+
+// orderNoLocationInForce is the stored decision (ADR-0259 D7, Q4). Runs in
+// the caller's write tx. It is latched at the first read after a day close
+// and keyed to that close, so it cannot change again until the next close:
+//   - an additional till (sync.primary_url set) is never the issuer: false,
+//     nothing written;
+//   - row for the current boundary: read only;
+//   - no row (first run of this build): adopt the live state, no reset;
+//   - boundary moved (a close): store the live state; on a switch-on drop the
+//     old loc: counters so the sequence starts at 1 (also under
+//     lifetime_no_reset).
+//
+// Any error is logged and answers false (the till's own block): a sale is
+// never refused over an order number. eligible is the live count.
+func orderNoLocationInForce(ctx context.Context, exec dbExecutor) (inForce, eligible bool) {
+	var primary string
+	_ = exec.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = 'sync.primary_url'`).Scan(&primary)
+	if strings.TrimSpace(primary) != "" {
+		return false, false
+	}
+	eligible = orderNoLocationEligible(ctx, exec)
+	var raw sql.NullString
+	if err := exec.QueryRowContext(ctx, `SELECT MAX(created_at) FROM report_archive WHERE kind = 'eod'`).Scan(&raw); err != nil {
+		logging.L().Errorf("order number gate: read close: %v", err)
+		return false, eligible
+	}
+	boundary := raw.String
+	last, period, ok, err := seriesLast(ctx, exec, orderNoGateKind, "")
+	if err != nil {
+		logging.L().Errorf("order number gate: %v", err)
+		return false, eligible
+	}
+	if ok && period == boundary {
+		return last == 1, eligible
+	}
+	want := int64(0)
+	if eligible {
+		want = 1
+	}
+	if ok && eligible && last != 1 {
+		if _, err := exec.ExecContext(ctx, `DELETE FROM number_series WHERE kind = ? AND series LIKE 'loc:%'`, numberKindOrder); err != nil {
+			logging.L().Errorf("order number gate: restart sequence: %v", err)
+			return false, eligible
+		}
+	}
+	if err := storeSeries(ctx, exec, orderNoGateKind, "", want, boundary); err != nil {
+		logging.L().Errorf("order number gate: %v", err)
+		return false, eligible
+	}
+	return eligible, eligible
+}
+
+// orderNoLocationEligible is the live count: at least one additional till is
+// enrolled and EVERY enrolled till reports OrderNoLocationCap. A shop with no
+// additional till keeps its own block (a lone till needs no shared number).
+// It is only what the next close will decide, never what is in force.
+func orderNoLocationEligible(ctx context.Context, exec dbExecutor) bool {
 	var total, capable int
 	err := exec.QueryRowContext(ctx, `
 SELECT COUNT(*),
@@ -298,10 +409,9 @@ func (r *POSRepo) AllocateOrderNo(ctx context.Context, tx *sql.Tx, saleID, regis
 	case OrderNoOffline:
 		return r.NextOfflineDisplayNo(ctx, tx)
 	}
-	exec := r.exec(tx)
-	var primary string
-	_ = exec.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = 'sync.primary_url'`).Scan(&primary)
-	if strings.TrimSpace(primary) == "" && orderNoLocationActive(ctx, exec) {
+	inForce, eligible := orderNoLocationInForce(ctx, r.exec(tx))
+	warnInForceNotEligible(inForce, eligible)
+	if inForce {
 		return r.IssueLocationDisplayNo(ctx, tx, saleID, registerID)
 	}
 	return r.NextDisplayNo(ctx, tx)

@@ -150,13 +150,14 @@ func TestGoRenderedNotices_Classified_8142(t *testing.T) {
 func TestPageStateNotices_CarryDataPersist_8142(t *testing.T) {
 	// Page state: must carry data-persist.
 	persist := map[string]bool{
-		"web/ui/pages/index.html#shadow-documents-banner":                true,
-		"web/ui/pages/refund.html#refund-already-refunded":               true,
-		"web/ui/pages/refund.html#refund-open-prefilled":                 true,
-		"web/ui/pages/refund.html#refund-open-unmatched":                 true,
-		"web/ui/pages/import.html#import-replica-notice":                 true, // sample data unavailable on a replica
-		"web/ui/pages/fiscal_register.html#fiscal-due-soon":              true, // TSE due soon
-		"web/ui/pages/fiscal_register.html#fiscal-decommission-due-soon": true, // TSE decommission due soon
+		"web/ui/pages/index.html#shadow-documents-banner":                        true,
+		"web/ui/pages/refund.html#refund-already-refunded":                       true,
+		"web/ui/pages/refund.html#refund-open-prefilled":                         true,
+		"web/ui/pages/refund.html#refund-open-unmatched":                         true,
+		"web/ui/pages/import.html#import-replica-notice":                         true, // sample data unavailable on a replica
+		"web/ui/pages/fiscal_register.html#fiscal-due-soon":                      true, // TSE due soon
+		"web/ui/pages/fiscal_register.html#fiscal-decommission-due-soon":         true, // TSE decommission due soon
+		"web/ui/partials/fiscal_register_reminder.html#fiscal-register-reminder": true, // register-without-entry reminder (ut-docs#8212)
 	}
 	// Toasts: one-shot feedback for an action; auto-dismiss is intended.
 	toast := map[string]bool{

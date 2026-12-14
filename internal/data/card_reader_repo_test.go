@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"testing"
+	"unicode/utf8"
 
 	_ "modernc.org/sqlite"
 )
@@ -512,6 +514,196 @@ func TestGet_ReadsSerialAndBoundAt(t *testing.T) {
 	l, _ := repo.ListActive(ctx)
 	if len(l) != 1 || l[0].DeviceSerial != "SN9" {
 		t.Fatalf("ListActive = %+v", l)
+	}
+}
+
+// ut-docs#8204 slice 1: AddDiscovered (test-shop auto-add of a listed reader).
+
+func discIn(method, ref, name string) DiscoveredReader {
+	return DiscoveredReader{MethodKey: method, PluginID: "plug", ReaderRef: ref, Name: name, OnlyIfMethodEmpty: true}
+}
+
+func countActiveCR(t *testing.T, db *sql.DB, method string) int {
+	t.Helper()
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM card_readers WHERE method_key=? AND removed_at IS NULL`, method).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestAddDiscovered_AddsOneAutoRow(t *testing.T) {
+	db := newCardReaderTestDB(t)
+	repo := NewCardReaderRepo(db)
+	res, err := repo.AddDiscovered(context.Background(), discIn("m", "tmr_A", "Counter"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Outcome != DiscoveredAdded {
+		t.Fatalf("outcome = %q", res.Outcome)
+	}
+	g := res.Reader
+	if g.Source != CardReaderSourceAuto || g.Kind != CardReaderKindCloud || g.Transport != CardReaderTransportInternet ||
+		g.Name != "Counter" || g.ReaderRef != "tmr_A" || g.MethodKey != "m" || g.PluginID != "plug" || g.ID == "" {
+		t.Fatalf("row = %+v", g)
+	}
+	// the row built from the inserted values matches what is stored
+	stored, err := repo.Get(context.Background(), g.ID)
+	if err != nil || stored != g {
+		t.Fatalf("returned %+v != stored %+v (err %v)", g, stored, err)
+	}
+}
+
+func TestAddDiscovered_SecondRunIsNoOp(t *testing.T) {
+	db := newCardReaderTestDB(t)
+	repo := NewCardReaderRepo(db)
+	ctx := context.Background()
+	if _, err := repo.AddDiscovered(ctx, discIn("m", "tmr_A", "Counter")); err != nil {
+		t.Fatal(err)
+	}
+	res, err := repo.AddDiscovered(ctx, discIn("m", "tmr_A", "Counter"))
+	if err != nil || res.Outcome != DiscoveredAlreadyPresent {
+		t.Fatalf("second = %+v, %v", res, err)
+	}
+	if n := countActiveCR(t, db, "m"); n != 1 {
+		t.Fatalf("rows = %d", n)
+	}
+}
+
+func TestAddDiscovered_ConcurrentRunsOneRow(t *testing.T) {
+	db := newCardReaderTestDB(t)
+	repo := NewCardReaderRepo(db)
+	var mu sync.Mutex
+	counts := map[DiscoveredOutcome]int{}
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			res, err := repo.AddDiscovered(context.Background(), discIn("m", "tmr_A", "Counter"))
+			if err != nil {
+				t.Errorf("error: %v", err)
+				return
+			}
+			mu.Lock()
+			counts[res.Outcome]++
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
+	if counts[DiscoveredAdded] != 1 || counts[DiscoveredAdded]+counts[DiscoveredAlreadyPresent]+counts[DiscoveredMethodHasReaders] != 8 {
+		t.Fatalf("outcomes = %v", counts)
+	}
+	if n := countActiveCR(t, db, "m"); n != 1 {
+		t.Fatalf("rows = %d", n)
+	}
+}
+
+func TestAddDiscovered_NeverRevivesRemoved(t *testing.T) {
+	db := newCardReaderTestDB(t)
+	repo := NewCardReaderRepo(db)
+	ctx := context.Background()
+	c, err := repo.Create(ctx, CardReader{Name: "Old", MethodKey: "m", PluginID: "plug", ReaderRef: "tmr_A"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.SoftRemove(ctx, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	res, err := repo.AddDiscovered(ctx, discIn("m", "tmr_A", "Counter"))
+	if err != nil || res.Outcome != DiscoveredAlreadyPresent {
+		t.Fatalf("res = %+v, %v", res, err)
+	}
+	if n := countActiveCR(t, db, "m"); n != 0 {
+		t.Fatalf("active rows = %d, want 0 (removed stays removed)", n)
+	}
+}
+
+func TestAddDiscovered_MethodHasReaders(t *testing.T) {
+	db := newCardReaderTestDB(t)
+	repo := NewCardReaderRepo(db)
+	ctx := context.Background()
+	if _, err := repo.Create(ctx, CardReader{Name: "Typed", MethodKey: "m", PluginID: "plug", ReaderRef: "TESTS710"}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := repo.AddDiscovered(ctx, discIn("m", "tmr_A", "Counter"))
+	if err != nil || res.Outcome != DiscoveredMethodHasReaders {
+		t.Fatalf("res = %+v, %v", res, err)
+	}
+	if n := countActiveCR(t, db, "m"); n != 1 {
+		t.Fatalf("rows = %d", n)
+	}
+	// Without the flag the row is added.
+	in := discIn("m", "tmr_A", "Counter")
+	in.OnlyIfMethodEmpty = false
+	if res, err := repo.AddDiscovered(ctx, in); err != nil || res.Outcome != DiscoveredAdded {
+		t.Fatalf("no-flag res = %+v, %v", res, err)
+	}
+}
+
+func TestAddDiscovered_Limit(t *testing.T) {
+	db := newCardReaderTestDB(t)
+	repo := NewCardReaderRepo(db)
+	ctx := context.Background()
+	for i := 0; i < MaxActiveCardReaders; i++ {
+		if _, err := repo.Create(ctx, CardReader{Name: fmt.Sprintf("R%d", i), MethodKey: "other", PluginID: "plug", ReaderRef: fmt.Sprintf("r%d", i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := repo.AddDiscovered(ctx, discIn("m", "tmr_A", "Counter"))
+	if err != nil || res.Outcome != DiscoveredLimit {
+		t.Fatalf("res = %+v, %v", res, err)
+	}
+	if n := countActiveCR(t, db, "m"); n != 0 {
+		t.Fatalf("rows = %d", n)
+	}
+}
+
+func TestAddDiscovered_NameDedupe(t *testing.T) {
+	db := newCardReaderTestDB(t)
+	repo := NewCardReaderRepo(db)
+	ctx := context.Background()
+	if _, err := repo.Create(ctx, CardReader{Name: "Counter", MethodKey: "other", PluginID: "plug", ReaderRef: "x1"}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := repo.AddDiscovered(ctx, discIn("m", "tmr_A", "Counter"))
+	if err != nil || res.Outcome != DiscoveredAdded || res.Reader.Name != "Counter 2" {
+		t.Fatalf("res = %+v, %v", res, err)
+	}
+	long := strings.Repeat("é", MaxCardReaderNameLen)
+	if _, err := repo.Create(ctx, CardReader{Name: long, MethodKey: "other", PluginID: "plug", ReaderRef: "x2"}); err != nil {
+		t.Fatal(err)
+	}
+	res, err = repo.AddDiscovered(ctx, discIn("n", "tmr_B", long))
+	if err != nil || res.Outcome != DiscoveredAdded {
+		t.Fatalf("long res = %+v, %v", res, err)
+	}
+	if got := utf8.RuneCountInString(res.Reader.Name); got > MaxCardReaderNameLen || res.Reader.Name == long {
+		t.Fatalf("name = %q (%d runes)", res.Reader.Name, got)
+	}
+}
+
+func TestAddDiscovered_RejectsBadInput(t *testing.T) {
+	db := newCardReaderTestDB(t)
+	repo := NewCardReaderRepo(db)
+	ctx := context.Background()
+	bad := []DiscoveredReader{
+		discIn("m", "../x", "N"),
+		discIn("m", "", "N"),
+		discIn("m", "tmr_A", ""),
+		discIn("m", "tmr_A", "bad\x01name"),
+		discIn("", "tmr_A", "N"),
+		discIn(PaymentMethodCardExternal, "tmr_A", "N"),
+		{MethodKey: "m", ReaderRef: "tmr_A", Name: "N"}, // no plugin id
+	}
+	for i, in := range bad {
+		if res, err := repo.AddDiscovered(ctx, in); err == nil {
+			t.Fatalf("case %d: no error, res=%+v", i, res)
+		}
+	}
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM card_readers`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("rows = %d, %v", n, err)
 	}
 }
 

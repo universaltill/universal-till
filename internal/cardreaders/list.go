@@ -2,108 +2,84 @@ package cardreaders
 
 import (
 	"encoding/json"
-	"regexp"
 	"strings"
+	"unicode"
+
+	"github.com/universaltill/universal-till/internal/data"
 )
 
-// Reader discovery (ADR-0260, card #8204): the answer of the payment plugin's
-// `payment.<key>.readers` hook with {"op":"list"}. Core keeps only the fields
-// it shows, never the plugin's other fields (a serial number or an IP address
-// must not reach a page or a log), and never a row whose id is not a Stripe
-// Terminal reader id.
-
-const (
-	// MaxListRows bounds one list answer (the same cap as one state call).
-	MaxListRows = MaxRefsPerCall
-	// MaxLabelRunes caps a reader label before it is shown or stored.
-	MaxLabelRunes = 40
-)
-
-var readerIDRE = regexp.MustCompile(`^tmr_[A-Za-z0-9]{1,64}$`)
-
-// IsReaderID reports whether s looks like a Terminal reader id (tmr_ + 1..64
-// letters or digits). A typed serial such as TESTS710 is not one.
-func IsReaderID(s string) bool { return readerIDRE.MatchString(s) }
-
-// ListedReader is one row of a list answer.
-type ListedReader struct {
-	ID         string `json:"id"`
-	Label      string `json:"label"`
-	DeviceType string `json:"device_type"`
-	Status     string `json:"status"`
-	Location   string `json:"location"`
-	// LiveMode is nil when the plugin did not say.
-	LiveMode *bool `json:"livemode,omitempty"`
+// Listed is one reader from a `.readers` op:"list" answer: identity, a
+// display-only label (never identity, contract) and its state.
+type Listed struct {
+	Ref   string
+	Label string // cleaned, <= data.MaxCardReaderNameLen runes; "" = none
+	State State
 }
 
-// Online reports whether the reader said it is online.
-func (r ListedReader) Online() bool { return r.Status == "online" }
-
-// ListAnswer is a parsed list answer. Error is "" or one known code.
-type ListAnswer struct {
-	Readers []ListedReader `json:"readers"`
-	Error   string         `json:"error,omitempty"`
-}
-
-var knownListErrors = map[string]bool{
-	"reader_mode_mismatch": true, "invalid_host_credential": true, "invalid_secret_key": true,
-	"key_lacks_terminal_read": true, "no_secret_key": true, "invalid_location": true,
-	"network_error": true,
-	"stripe_error":  true, // core-neutral:allow ADR-0260 a known error code of the Stripe list op, shown as a label only
-}
-
-// ParseListAnswer maps a plugin's list answer. A malformed, empty or
-// oversize answer is an empty list with no error; an error code outside the
-// known set becomes "unknown" (a plugin string is never shown).
-func ParseListAnswer(raw json.RawMessage) ListAnswer {
-	out := ListAnswer{Readers: []ListedReader{}}
+// ParseListAnswerTrunc reads a `.readers` op:"list" answer (ut-docs#8204, ADR-0260
+// §5). Only reader_id, label and state are read. A row whose reader_id is not
+// a string or fails data.ValidCardReaderRef is dropped (core does not filter
+// by provider id format: that is the plugin's job); a duplicate keeps the
+// first; at most MaxRefsPerCall rows in answer order. Oversize, empty, null
+// or malformed input, or `readers` not an array, give nil. Never panics.
+//
+// truncated is true when more than
+// MaxRefsPerCall valid, distinct rows existed (the list is then partial and
+// must never drive an "exactly one online reader" decision).
+func ParseListAnswerTrunc(raw json.RawMessage) (out []Listed, truncated bool) {
 	if len(raw) == 0 || len(raw) > MaxAnswerBytes {
-		return out
+		return nil, false
 	}
 	var body struct {
-		Readers []struct {
-			ReaderID   string `json:"reader_id"`
-			ID         string `json:"id"`
-			Label      string `json:"label"`
-			DeviceType string `json:"device_type"`
-			Status     string `json:"status"`
-			Location   string `json:"location"`
-			LiveMode   *bool  `json:"livemode"`
-		} `json:"readers"`
-		Error string `json:"error"`
+		Readers []json.RawMessage `json:"readers"`
 	}
 	if json.Unmarshal(raw, &body) != nil {
-		return out
+		return nil, false
 	}
-	if body.Error != "" {
-		out.Error = "unknown"
-		if knownListErrors[body.Error] {
-			out.Error = body.Error
-		}
-	}
-	for _, r := range body.Readers {
-		if len(out.Readers) >= MaxListRows {
-			break
-		}
-		id := r.ReaderID
-		if id == "" {
-			id = r.ID
-		}
-		if !IsReaderID(id) {
+	seen := map[string]bool{}
+	for _, rr := range body.Readers {
+		var m map[string]any
+		if json.Unmarshal(rr, &m) != nil {
 			continue
 		}
-		out.Readers = append(out.Readers, ListedReader{
-			ID: id, Label: capRunes(r.Label, MaxLabelRunes), DeviceType: capRunes(r.DeviceType, 32),
-			Status: capRunes(r.Status, 16), Location: capRunes(r.Location, 64), LiveMode: r.LiveMode,
-		})
+		ref, ok := m["reader_id"].(string)
+		if !ok || !data.ValidCardReaderRef(ref) || seen[ref] {
+			continue
+		}
+		if len(out) == MaxRefsPerCall {
+			return out, true
+		}
+		seen[ref] = true
+		l := Listed{Ref: ref, State: Unknown}
+		if s, ok := m["label"].(string); ok {
+			l.Label = cleanLabel(s)
+		}
+		if s, ok := m["state"].(string); ok {
+			switch State(s) {
+			case Ready, Busy, Offline, NeedsSetup, Unknown:
+				l.State = State(s)
+			}
+		}
+		out = append(out, l)
 	}
-	return out
+	return out, false
 }
 
-func capRunes(s string, n int) string {
+// cleanLabel makes a plugin label safe as a display name: control, format (Cf, which
+// includes bidi controls and zero-width runes) and line/paragraph separator
+// (Zl, Zp) runes are dropped, then it is trimmed and cut to
+// data.MaxCardReaderNameLen runes (never splitting a rune). The result always
+// passes the repository's name rule.
+func cleanLabel(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
+			return -1
+		}
+		return r
+	}, s)
 	s = strings.TrimSpace(s)
-	if rs := []rune(s); len(rs) > n {
-		return string(rs[:n])
+	if rs := []rune(s); len(rs) > data.MaxCardReaderNameLen {
+		s = string(rs[:data.MaxCardReaderNameLen])
 	}
-	return s
+	return strings.TrimSpace(s)
 }

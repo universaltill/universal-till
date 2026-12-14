@@ -34,6 +34,8 @@ When your shop connected Stripe through the Universal Till Stripe App, the main 
 
 A till that already had a reader ID saved in its payment plugin's settings gets that reader added automatically (tagged **Imported from plugin settings**); the plugin's own setting is left as it was. If you remove that reader, the saved ID in the plugin's settings is cleared as well, so card payments do not fall back to the reader you just removed; the confirmation says so.
 
+On a test shop, opening this page also asks each provider's plugin which readers your account has. If exactly one of them is online and that provider has no reader on this till yet, it is added for you, named as your provider shows it. With several readers you add the one you want yourself, and a live shop never adds one by itself. A reader you removed is not added back. A plugin that cannot list readers yet changes nothing here.
+
 Only payment plugins that support several readers appear in **Provider**. A reader of an older plugin is listed with a note that the plugin needs an update; it keeps working as before until you update it.
 
 Using a phone as a card reader is set up on the main till; its additional tills can send a sale to those phones too (see [Tills](/help/multitill)). A till holds at most 32 readers. Readers restored from a backup are kept but must be checked before use, because reader IDs are device specific.

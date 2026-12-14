@@ -33,10 +33,10 @@
       "tr": "1146c040ad465adabfd68bb411d1d4493e95843926fa4ef451f858409f2af2aa"
     },
     "card-readers": {
-      "en": "7c6caf4fa798f35f894dfefa50a236e2661233cac639c1ee9fff5e068aa31ef6",
-      "fa": "7c6caf4fa798f35f894dfefa50a236e2661233cac639c1ee9fff5e068aa31ef6",
-      "ar": "7c6caf4fa798f35f894dfefa50a236e2661233cac639c1ee9fff5e068aa31ef6",
-      "tr": "7c6caf4fa798f35f894dfefa50a236e2661233cac639c1ee9fff5e068aa31ef6"
+      "en": "988149ae31b8990fe5e2aba20a7e81b45ce94274a1e6158d2a1084068b99969f",
+      "fa": "988149ae31b8990fe5e2aba20a7e81b45ce94274a1e6158d2a1084068b99969f",
+      "ar": "988149ae31b8990fe5e2aba20a7e81b45ce94274a1e6158d2a1084068b99969f",
+      "tr": "988149ae31b8990fe5e2aba20a7e81b45ce94274a1e6158d2a1084068b99969f"
     },
     "catalog": {
       "en": "1e94d996631f00a81dc0c26f13812177e914dba62d777f7049d5ab0acc5355d2",
@@ -69,10 +69,10 @@
       "tr": "1c48b1ccc64dc47d5517bfb60c1b220a82b5c0e20b768f3b1a0507792e0bfd98"
     },
     "cloud-signing-connect": {
-      "en": "6617be2086d4a5f2314f7a51de114144c248b8ea6258f1f15d5a11e54207e65d",
-      "fa": "6617be2086d4a5f2314f7a51de114144c248b8ea6258f1f15d5a11e54207e65d",
-      "ar": "6617be2086d4a5f2314f7a51de114144c248b8ea6258f1f15d5a11e54207e65d",
-      "tr": "6617be2086d4a5f2314f7a51de114144c248b8ea6258f1f15d5a11e54207e65d"
+      "en": "4dc08a8dc3d621502b3f4a6377d3cc693538cf9dc48509db3342f4f59185b55f",
+      "fa": "4dc08a8dc3d621502b3f4a6377d3cc693538cf9dc48509db3342f4f59185b55f",
+      "ar": "4dc08a8dc3d621502b3f4a6377d3cc693538cf9dc48509db3342f4f59185b55f",
+      "tr": "4dc08a8dc3d621502b3f4a6377d3cc693538cf9dc48509db3342f4f59185b55f"
     },
     "country-settings": {
       "en": "65818a236f9822c4dada7344f941c3fa81ebce33ab96dc2d1ebc8bd6e33896f8",
@@ -111,7 +111,7 @@
       "tr": "68366d77e6cf810da15e0dbe8256a3df95a4a9adff3887d9e843b32e8949fb97"
     },
     "fiscal-register": {
-      "en": "39617f59a4b1dcb32650dca3f24b69abbe38e1c080d22d9a710a68f3bb50a6f4",
+      "en": "98def0c4936e8a48a158809d864463620cf288cef0688f2b44bf49b78c2e2f5a",
       "fa": "508b4d14b0ec961f362bbdb3b67d89cc07c9a44078091a7904755bd9a255c380",
       "ar": "f253b98aa4937e26e6aeb63ba9d2c0941fcbbc0231f479d80e13d3a92dd7edfd",
       "tr": "2387d0301ab88d08b91f1a4668ac0240bc66c91783393ebb33b99277d3d367e6"
@@ -375,10 +375,10 @@
       "sha256": "f2f99c4072bb35cd22ed243a8bcf0ab2ea275cf14d4cbc01aa2de4430419ca6c"
     },
     "internal/pages/card_reader_tender.go": {
-      "sha256": "7b2b3c3d52a718cf9e9434926b3ee0938f2662e509601328110274f01a9e993c"
+      "sha256": "a0eb23e6a507ac9ed428dc2be1252560764aa7385080fe683777fff468a30b52"
     },
     "internal/pages/card_readers_page.go": {
-      "sha256": "c4a7996b03c6fa6106782a695de765930ec0899c0c15fd8879f58fee746c002b"
+      "sha256": "d958706f269d8ab88254f9fcb81d9ff7d3294df47739ac26bf4c9d0584fecfec"
     },
     "internal/pages/catalog/handlers.go": {
       "sha256": "857be936bc27b30c6e2aa70b1eb4eed94cb728c84f5268b52fb832eb73f19b9f"
@@ -585,7 +585,7 @@
       "sha256": "1139757ca8670347818916f7fbddca1ccf17e343f1c59d6c9dd4f91d41c3e8d5"
     },
     "internal/pages/fiscal_provider_connect.go": {
-      "sha256": "7b8a2dc01fab6cf77433a11dfe719e75adaf8bc53f399c81d9c4a1a45e9f1b6a"
+      "sha256": "b3a6cc269fee3c14df2f1f7c0d187983cc4b1ffbfb6972e952a63b1784130f7d"
     },
     "internal/pages/fiscal_provider_page.go": {
       "sha256": "1030fc821cbe4bd9b4aec78b889ac2a7fc4f73802c1cdf55fcfad3e4240d0787"
@@ -594,7 +594,10 @@
       "sha256": "c84c0369c6a29b7a41526cee1d3f8e7041ed3e90d6c1bb0a6d605f348cf9fa7a"
     },
     "internal/pages/fiscal_register_page.go": {
-      "sha256": "c7679211316dd39dc043be2c8f98c9afa300998947e7b7f49fa3bb5d006ebdda"
+      "sha256": "d06c56e1fe670b718f186fbb3b5b71bf175377135db4439beead4f4d78131c68"
+    },
+    "internal/pages/fiscal_register_reminder.go": {
+      "sha256": "cf0edaf2d8d2568679084802fbbb2d1c2b0d5705653ef42994bfb621c190e404"
     },
     "internal/pages/fiscal_sign_breaker.go": {
       "sha256": "ae14b08f4ee37ccc21349503c68b9e324fbe9c82b8b9253b529015d21e9aa801"
@@ -951,7 +954,7 @@
       "sha256": "9d314ab16b4d94d8c3f23b661e7fc43237478a7c36a96a4f6f8ae60ea6a717fc"
     },
     "internal/pages/sync_api.go": {
-      "sha256": "9903d94cb81eda370c735547d0834c98b7d523ae77b4b6f443e490a2ecd48493"
+      "sha256": "2a544e8c04554dda9a1d4f9ff4d91eb03a5ac422c0a13acee36b108b49162ad4"
     },
     "internal/pages/sync_assets_prune.go": {
       "sha256": "49f7de83ca376d15ff1a59cb8d9d2b166de7e7c3cac5e93f3879021c7dee7b28"
@@ -1908,7 +1911,7 @@
       "sha256": "4a3739925096d44af95db84bdd2cb7869ed182fbceaca91895149bb2d9bc5455"
     },
     "web/ui/pages/admin.html": {
-      "sha256": "17ffc02844e8ce24deda7fe001d7eb5389cf84919d837bfc9534d97ed3f63710"
+      "sha256": "ac5dc6031c521a30442953e0349c066e448e6e8b36a51b821234188eefe44fd4"
     },
     "web/ui/pages/audit.html": {
       "sha256": "f52d9d9309c3683bbd42aa2dd4f3b16615177b89537a3263d2628b148aa47501"
@@ -1983,10 +1986,10 @@
       "sha256": "4c1ca8f2767b230be6c79f680febe78a573a62ab1e87db1b95523a4c6447bf86"
     },
     "web/ui/pages/fiscal_provider_connect.html": {
-      "sha256": "76abad9d9f180f18eae3005e3b2fc493f0fe41b34aac99d045d7207d306eac1e"
+      "sha256": "309a868071702d68a3f85b96fd3991d29f38ab59f26eeb1d11dc90e04b3bfedd"
     },
     "web/ui/pages/fiscal_register.html": {
-      "sha256": "f1ae12375b8632d33935cf7ed7922fddb7e2cd8b2e13e0c37e6fdb6cb5b0036a"
+      "sha256": "a4f332c93afc1f797aec46ddc8375c9e3913a3c42eb5fe6549a04dfc05802587"
     },
     "web/ui/pages/fiscal_unsigned_sales.html": {
       "sha256": "145554ade1eb43f36965d0b4aeeb43f793440828fde0663851cde717e6f5f460"
@@ -2281,6 +2284,9 @@
     },
     "web/ui/partials/fiscal_chip.html": {
       "sha256": "dfad865ab39d9c96c4ccce872ccf0987cf2ed8cb8c7c4b83ee38c5a7361482b7"
+    },
+    "web/ui/partials/fiscal_register_reminder.html": {
+      "sha256": "d55cacf1e34d9da1e8703d0914eed46c21eadb277930bb08e904eeadbb28e573"
     },
     "web/ui/partials/gift_voucher_popup.html": {
       "sha256": "e3a5a5de533e904debdfe702bd904e32ef3136d852847a61513380b2a5b2f294"

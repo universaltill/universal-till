@@ -108,6 +108,9 @@ internal/pages/eod_tax_bands.go: unreachable func: computeEODTaxBands
 internal/pages/kitchen_print.go: unreachable func: buildKitchenTicket
 internal/pages/setup_language_catalog.go: unreachable func: resetSetupLanguageCatalog
 internal/pages/setup_tax_catalog.go: unreachable func: resetSetupTaxCatalog
+internal/paybroker/credential.go: unreachable func: Credential.GoString
+internal/paybroker/credential.go: unreachable func: Credential.MarshalJSON
+internal/paybroker/credential.go: unreachable func: Credential.String
 internal/pihealth/pihealth.go: unreachable func: CheckNow
 internal/plugins/bundled/bundled.go: unreachable func: OverrideAvailableForTest
 internal/plugins/ipc.go: unreachable func: EventBus.GetEventMode

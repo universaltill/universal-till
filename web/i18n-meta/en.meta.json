@@ -3595,5 +3595,8 @@
   "settings.recent_changes.undone_done": {"description": "Status line after an undo; {count} is the number of changes put back.", "review": "standard"},
   "settings.recent_changes.undone_skipped": {"description": "Status line after an undo; {count} is the number of changes that were left because they changed again since.", "review": "standard"},
   "settings.recent_changes.nothing_to_undo": {"description": "Error when every selected change was already undone or changed again.", "review": "standard"},
-  "settings.recent_changes.error": {"description": "Error when undoing a change failed.", "review": "standard"}
+  "settings.recent_changes.error": {"description": "Error when undoing a change failed.", "review": "standard"},
+  "fiscalregister.reminder.duty": {"description": "Notice on the fiscal register page, connect page and admin: states the shop's own duty to register each till and TSE, followed by a list of tills without an entry. Must not claim the till files or completes anything.", "review": "legal"},
+  "fiscalregister.reminder.open": {"description": "Link in the reminder notice that opens the fiscal register page.", "review": "legal"},
+  "fiscalregister.reminder.add": {"description": "Button next to a till name in the reminder: opens the new-entry form with that till chosen. Can be about a third longer in German and sits beside the till name.", "review": "legal"}
 }

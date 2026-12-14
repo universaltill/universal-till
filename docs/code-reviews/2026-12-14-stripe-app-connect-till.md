@@ -32,3 +32,35 @@ Sources: `temp/reviewer-stripeapp-2026-12-14.md` (T1-T7, P1-P2) and `temp/tester
 Not fixed here (carded): T3 (nothing writes `payments.stripe.credential_source` yet, feature stays dark), T5 (audit `source=auto`), T7 (typed-id check confirmed only for the Stripe method), additional/replica tills with source `app` still send no marker (they never hold a token; their payments are the main till's concern). `ResetHostCredential` still has no caller on a source change.
 
 Gate (one local run, macOS): every `build` job step replayed from ci.yml; `go test -count=1 ./...` green except two packages that compare a vendored schema with the sibling `../ut-docs` checkout (stale there, not this change) and `internal/plugins`, which passes in a separate run with `-timeout 25m` (default 600s exceeded under load; CI runs it in its own leg). Guard steps that failed only for macOS/BSD tooling (`sed -i`, `date -d`, `sudo`, `RUNNER_TEMP`) or a stale `../ut-docs`: release-orphan-tag-sweep, play-publish, ios screenshot bridge, pipefail-grep test, sdk-hostfns, android guards, windows signing/icon, apt sources, prune-stale-worktrees; and `guard-i18n-meta` flagging `recovery.title` as new against the local `origin/main` (not a key of this change). Playwright default project `card-reader-picker-6566` + `reader-resume-in-flight-7093`: 13 passed. docs-shots: Linux container (amd64, pinned fonts) 276 passed; PNG bytes differ everywhere by 1/255 in one band (same on untouched pages, e.g. about), so the committed PNGs are kept and only `manifest.json` (topic hash for card-readers + three surface hashes) is updated; `guard-docs-shots.sh` passes. Docs-Shots-Unchanged: true.
+
+## Merge with main's #8204 reader list and auto-add (2026-12-14)
+
+Main gained the #8204 reader-list parser and test-shop auto-add (universal-till#3048)
+while this branch was in review. Decision (supersession): main's implementation
+wins for `internal/cardreaders/list.go` (`Listed`, `ParseListAnswerTrunc`),
+`autoadd.go`, `AddDiscovered`, and their tests; none of main's code was changed.
+
+Kept from this branch, adapted on top of main:
+- `internal/cardreaders/listinfo.go` (`ListAnswer`, `ListedReader`,
+  `ParseListAnswer`, `IsReaderID`): the status, livemode and error-code fields
+  the Find readers flow and the "Not a reader id" check need, which main's
+  lean parser deliberately drops. Names do not collide with main's.
+- migration 161 (`card_readers.mode`, still the next free number, checksum pin
+  unchanged) and the `Mode` field in `card_reader_repo.go`, plus its test and
+  the test DB helper applying migration 161.
+- paybroker credential client, credential gate and token redaction, the
+  mode-mismatch refusal (409 reader_mode_mismatch), no silent fallback, cashier
+  labels.
+
+Differences to know (ADR-0260: test shop auto-adds only on sandbox, live shops
+never auto-add): main's page-open auto-add keys on the shop's test-shop flag
+(`isTestShop`) and never calls the provider on a live shop, which matches the
+ADR. This branch's explicit Find readers action auto-adds the single online
+reader only when the connection AND the reader are in test mode and stores
+`mode`; main's `AddDiscovered` stores no mode. So two test-only, idempotent
+paths exist (the unique index is the backstop). No ADR conflict. Follow-up: fold
+the Find path onto `cardreaders.AutoAdd` once `AddDiscovered` can carry a mode.
+
+Re-verified after the merge: internal/cardreaders, internal/data,
+internal/paybroker, internal/db migration tests, internal/pages Stripe and
+card-reader tests.

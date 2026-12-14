@@ -83,11 +83,11 @@ func TestNextOfflineDisplayNo_LetterAndOwnCount(t *testing.T) {
 	}
 }
 
-func TestOrderNoLocationActive_OnlyWhenEveryTillReports(t *testing.T) {
+func TestOrderNoLocationEligible_OnlyWhenEveryTillReports(t *testing.T) {
 	dbx := newPOSLifecycleTestDB(t)
 	ctx := context.Background()
 	tills := NewTillsRepo(dbx.d.DB)
-	if dbx.repo.OrderNoLocationActive(ctx) {
+	if orderNoLocationEligible(ctx, dbx.d.DB) {
 		t.Fatal("no additional till: the shared sequence must not start")
 	}
 	a, err := tills.InsertTill(ctx, "A", "h1")
@@ -99,11 +99,11 @@ func TestOrderNoLocationActive_OnlyWhenEveryTillReports(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = tills.RecordTillCapabilities(ctx, a, []string{OrderNoLocationCap}, time.Now())
-	if dbx.repo.OrderNoLocationActive(ctx) {
+	if orderNoLocationEligible(ctx, dbx.d.DB) {
 		t.Fatal("till B has not reported: must stay off")
 	}
 	_ = tills.RecordTillCapabilities(ctx, b, []string{"x", OrderNoLocationCap}, time.Now())
-	if !dbx.repo.OrderNoLocationActive(ctx) {
+	if !orderNoLocationEligible(ctx, dbx.d.DB) {
 		t.Fatal("every till reports: must be on")
 	}
 }
@@ -189,5 +189,162 @@ func TestIssueLocationDisplayNo_OldIdempotencyRowsArePruned(t *testing.T) {
 	var n int
 	if err := dbx.d.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM order_no_issued`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("rows = %d (%v), want only the fresh one", n, err)
+	}
+}
+
+// closeDay archives an end-of-day close n days before today (distinct local
+// days: the double-close guard allows one close per day). A larger n is an
+// earlier close, so call it with decreasing n.
+func closeDay(t *testing.T, dbx *posTestDB, n int) {
+	t.Helper()
+	at := time.Now().AddDate(0, 0, -n)
+	ok, err := dbx.repo.ArchiveReport(context.Background(), "eod", "close-"+strconv.Itoa(n), []byte(`{}`), "", "", at)
+	if err != nil || !ok {
+		t.Fatalf("archive close %d: ok=%v err=%v", n, ok, err)
+	}
+}
+
+func inForce(dbx *posTestDB) bool {
+	return dbx.repo.OrderNoLocationActiveIn(context.Background(), nil)
+}
+
+// ADR-0259 D7 + Q4: the shared sequence switches only at a day close.
+func TestOrderNoInForce_CapMidPeriodWaitsForClose(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	ctx := context.Background()
+	tills := NewTillsRepo(dbx.d.DB)
+	id, err := tills.InsertTill(ctx, "A", "h1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inForce(dbx) {
+		t.Fatal("till without the capability: must be off")
+	}
+	_ = tills.RecordTillCapabilities(ctx, id, []string{OrderNoLocationCap}, time.Now())
+	if inForce(dbx) {
+		t.Fatal("capability arrived mid-period: must stay off until the close")
+	}
+	if no, on, err := dbx.repo.IssueLocationDisplayNoIfInForce(ctx, "route-0", "reg1"); err != nil || on || no != "" {
+		t.Fatalf("route mid-period = %q %v %v, want not in force", no, on, err)
+	}
+	closeDay(t, dbx, 3)
+	if !inForce(dbx) {
+		t.Fatal("after the close: must be on")
+	}
+	no, err := dbx.repo.AllocateOrderNo(ctx, nil, "main-1", "reg1", OrderNoLegacy, "")
+	if err != nil || no != "1" {
+		t.Fatalf("main till first number = %q %v, want 1", no, err)
+	}
+	if no, on, err := dbx.repo.IssueLocationDisplayNoIfInForce(ctx, "route-1", "reg1"); err != nil || !on || no != "2" {
+		t.Fatalf("route number = %q %v %v, want 2", no, on, err)
+	}
+}
+
+func TestOrderNoInForce_StaysOnUntilNextClose(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	ctx := context.Background()
+	tills := NewTillsRepo(dbx.d.DB)
+	id, _ := tills.InsertTill(ctx, "A", "h1")
+	_ = tills.RecordTillCapabilities(ctx, id, []string{OrderNoLocationCap}, time.Now())
+	closeDay(t, dbx, 5)
+	if !inForce(dbx) {
+		t.Fatal("capable till after a close: must be on")
+	}
+	_ = tills.RecordTillCapabilities(ctx, id, nil, time.Now())
+	if !inForce(dbx) {
+		t.Fatal("caps cleared mid-period: must stay on")
+	}
+	if _, err := tills.InsertTill(ctx, "B", "h2"); err != nil {
+		t.Fatal(err)
+	}
+	if !inForce(dbx) {
+		t.Fatal("non-capable till enrolled mid-period: must stay on")
+	}
+	if _, on, _ := dbx.repo.IssueLocationDisplayNoIfInForce(ctx, "r1", "reg1"); !on {
+		t.Fatal("route must still issue until the close")
+	}
+	closeDay(t, dbx, 2)
+	if inForce(dbx) {
+		t.Fatal("after the next close with a non-capable till: must be off")
+	}
+	if _, on, _ := dbx.repo.IssueLocationDisplayNoIfInForce(ctx, "r2", "reg1"); on {
+		t.Fatal("route must answer not active after the switch-off")
+	}
+}
+
+func TestOrderNoInForce_SwitchOnRestartsAtOneUnderLifetime(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	setRestoreSetting(t, dbx, SaleDisplayNoSchemeKey, DisplayNoSchemeLifetimeNoReset)
+	ctx := context.Background()
+	tills := NewTillsRepo(dbx.d.DB)
+	id, _ := tills.InsertTill(ctx, "A", "h1")
+	if err := storeSeries(ctx, dbx.d.DB, numberKindOrder, "loc:", 412, ""); err != nil {
+		t.Fatal(err)
+	}
+	if inForce(dbx) {
+		t.Fatal("no capability yet: off")
+	}
+	_ = tills.RecordTillCapabilities(ctx, id, []string{OrderNoLocationCap}, time.Now())
+	closeDay(t, dbx, 4)
+	no, on, err := dbx.repo.IssueLocationDisplayNoIfInForce(ctx, "s1", "")
+	if err != nil || !on || no != "1" {
+		t.Fatalf("switch-on number = %q %v %v, want 1 (not 413)", no, on, err)
+	}
+	closeDay(t, dbx, 1)
+	no, on, err = dbx.repo.IssueLocationDisplayNoIfInForce(ctx, "s2", "")
+	if err != nil || !on || no != "2" {
+		t.Fatalf("later close without a switch = %q %v %v, want 2", no, on, err)
+	}
+}
+
+func TestOrderNoInForce_DecisionSurvivesRestart(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	ctx := context.Background()
+	tills := NewTillsRepo(dbx.d.DB)
+	id, _ := tills.InsertTill(ctx, "A", "h1")
+	_ = tills.RecordTillCapabilities(ctx, id, []string{OrderNoLocationCap}, time.Now())
+	closeDay(t, dbx, 2)
+	if !inForce(dbx) {
+		t.Fatal("on after the close")
+	}
+	_ = tills.RecordTillCapabilities(ctx, id, nil, time.Now())
+	restarted := NewPOSRepo(dbx.d.DB)
+	if !restarted.OrderNoLocationActiveIn(ctx, nil) {
+		t.Fatal("a restarted till must keep the stored decision after a mid-period cap change")
+	}
+}
+
+func TestOrderNoInForce_FirstReadAdoptsLiveState(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	ctx := context.Background()
+	tills := NewTillsRepo(dbx.d.DB)
+	id, _ := tills.InsertTill(ctx, "A", "h1")
+	_ = tills.RecordTillCapabilities(ctx, id, []string{OrderNoLocationCap}, time.Now())
+	if err := storeSeries(ctx, dbx.d.DB, numberKindOrder, "loc:", 5, ""); err != nil {
+		t.Fatal(err)
+	}
+	if !inForce(dbx) {
+		t.Fatal("first read on an upgraded till must adopt the live state (on)")
+	}
+	no, on, err := dbx.repo.IssueLocationDisplayNoIfInForce(ctx, "s1", "")
+	if err != nil || !on || no != "6" {
+		t.Fatalf("upgrade continuity: %q %v %v, want 6 (no reset)", no, on, err)
+	}
+}
+
+func TestOrderNoInForce_AdditionalTillNeverLatches(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	ctx := context.Background()
+	setRestoreSetting(t, dbx, "sync.primary_url", "http://main.local:8080")
+	tills := NewTillsRepo(dbx.d.DB)
+	id, _ := tills.InsertTill(ctx, "A", "h1")
+	_ = tills.RecordTillCapabilities(ctx, id, []string{OrderNoLocationCap}, time.Now())
+	closeDay(t, dbx, 2)
+	if inForce(dbx) {
+		t.Fatal("an additional till is never the issuer")
+	}
+	var n int
+	if err := dbx.d.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM number_series WHERE kind = 'order_no_gate'`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("gate rows = %d (%v), want none", n, err)
 	}
 }

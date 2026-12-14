@@ -1,0 +1,20 @@
+{{/* ut-docs#8212: reminder that the shop registers each till and its TSE with
+     its tax office itself. Info only: nothing is sent from here. Expects
+     dict: "registers" ([]data.Register), "link" (bool), "prefill" (bool). */}}
+{{- define "fiscal_register_reminder" -}}
+{{- if .registers -}}
+<div class="pos-notice info" role="status" data-persist data-testid="fiscal-register-reminder">
+  <div class="notice-text">
+    <p>{{ T "fiscalregister.reminder.duty" }}</p>
+    <ul>
+      {{ range .registers }}
+      <li style="display:flex;flex-wrap:wrap;gap:.5rem;align-items:center"><span id="fr-rem-{{ .ID }}">{{ .Name }}</span>
+        {{ if $.prefill }}<button type="button" class="btn secondary" data-fiscal-register-prefill="{{ .ID }}" aria-describedby="fr-rem-{{ .ID }}">{{ T "fiscalregister.reminder.add" }}</button>{{ end }}
+      </li>
+      {{ end }}
+    </ul>
+    {{ if .link }}<a href="/fiscal-register" data-testid="fiscal-register-reminder-link">{{ T "fiscalregister.reminder.open" }}</a>{{ end }}
+  </div>
+</div>
+{{- end -}}
+{{- end }}
