@@ -96,7 +96,87 @@ func StartUnsignedSalesSender(ctx context.Context, d *common.Deps, wg *sync.Wait
 const (
 	signingOutageReasonBreaker = "breaker"
 	signingOutageReasonSwitch  = "switch"
+
+	// Country-neutral causes written by the declare path (ut-docs#8211).
+	signingOutageReasonOffline     = "offline"
+	signingOutageReasonUnreachable = "signer_unreachable"
+	signingOutageReasonSignerError = "signer_error"
 )
+
+// signingOutageReasonFor maps a sign result to the outage cause it stands for,
+// or "" when it is not an outage (approved, no signer, cannot-sign).
+func signingOutageReasonFor(res fiscalSignResult) string {
+	switch res.Outcome {
+	case fiscalSignFailedBackend:
+		return signingOutageReasonUnreachable
+	case fiscalSignFailedEntry:
+		return signingOutageReasonSignerError
+	case fiscalSignSkippedOffline:
+		if res.OutageReason != "" {
+			return res.OutageReason
+		}
+		return signingOutageReasonOffline
+	}
+	return ""
+}
+
+// closeSigningOutageOnApproval ends the open outage once a signature is
+// approved. One cheap read on a tiny table per approved sale; it writes only
+// when one is open. Best-effort, logged.
+func closeSigningOutageOnApproval(ctx context.Context, d *common.Deps) {
+	if d == nil || d.Db == nil {
+		return
+	}
+	open, err := data.NewPOSRepo(d.Db).HasOpenSigningOutage(ctx)
+	if err != nil {
+		logging.L().Warnf("fiscal signing: check open outage: %v", err)
+		return
+	}
+	if open {
+		recordSigningOutageClose(d)
+	}
+}
+
+// signingOutageView is one outage-log row as the page shows it.
+type signingOutageView struct {
+	data.SigningOutage
+	ReasonKey   string
+	HasDuration bool
+	Hours       int64
+	Minutes     int64
+}
+
+func signingOutageViews(in []data.SigningOutage) []signingOutageView {
+	out := make([]signingOutageView, 0, len(in))
+	for _, o := range in {
+		v := signingOutageView{SigningOutage: o, ReasonKey: signingOutageReasonKey(o.Reason)}
+		if s, ok := o.DurationSeconds(); ok {
+			v.HasDuration = true
+			v.Hours = s / 3600
+			v.Minutes = s % 3600 / 60
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+// signingOutageReasonKey names the label of a stored cause; an unknown or
+// legacy code gets the generic label, never the raw code.
+func signingOutageReasonKey(code string) string {
+	switch code {
+	case signingOutageReasonSwitch:
+		return "settings.fiscal_unsigned.outage.reason_switch"
+	case signingOutageReasonBreaker:
+		return "settings.fiscal_unsigned.outage.reason_breaker"
+	case signingOutageReasonOffline:
+		return "settings.fiscal_unsigned.outage.reason_offline"
+	case signingOutageReasonUnreachable:
+		return "settings.fiscal_unsigned.outage.reason_signer_unreachable"
+	case signingOutageReasonSignerError:
+		return "settings.fiscal_unsigned.outage.reason_signer_error"
+	}
+	return "settings.fiscal_unsigned.outage.reason_unknown"
+}
 
 func recordSigningOutageOpen(d *common.Deps, reason string) {
 	if d == nil || d.Db == nil {
@@ -203,7 +283,7 @@ func unsignedPageData(d *common.Deps, r *http.Request, msgKey string, pending ma
 		"from":       from,
 		"to":         to,
 		"next":       next,
-		"outages":    outages,
+		"outages":    signingOutageViews(outages),
 		"msgKey":     msgKey,
 		"sendOn":     unsignedSendEnabled(d),
 		"pending":    pending,
