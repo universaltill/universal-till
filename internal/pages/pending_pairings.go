@@ -56,6 +56,8 @@ func registerPendingPairingsUI(mux *http.ServeMux, d *common.Deps) {
 			// name is live right now (a different device): NameInUse.
 			AlreadyEnrolled bool
 			NameInUse       bool
+			HolderName      string // who holds the name, and when it was last seen
+			HolderSeen      string
 			// ut-docs#7098: the same device coming back under a new name. A
 			// device-id match is the strong prompt (SamePhoneID/SamePhoneOf);
 			// otherwise Candidates are non-live same-role old entries the
@@ -79,8 +81,12 @@ func registerPendingPairingsUI(mux *http.ServeMux, d *common.Deps) {
 				RequestedRole:    p.RequestedRole,
 			}
 			if existing, same, terr := tillsRepo.TillByName(r.Context(), p.DeviceName); terr == nil && same {
+				// Live within replaceLiveWindow (10 minutes): a different till holds
+				// the name. A device id is self-asserted, so it never lifts this.
 				if existing.SeenWithin(now, replaceLiveWindow) {
 					rw.NameInUse = true
+					rw.HolderName = existing.Name
+					rw.HolderSeen = httpx.FormatDateTime(parseSeen(existing.LastSeenAt).Local(), httpx.RequestLocale(r))
 				} else {
 					rw.AlreadyEnrolled = true
 				}
@@ -88,7 +94,13 @@ func registerPendingPairingsUI(mux *http.ServeMux, d *common.Deps) {
 			rw.SamePhoneID, rw.SamePhoneOf, rw.Candidates = replacePrompt(allTills, p, now, httpx.RequestLocale(r))
 			rows = append(rows, rw)
 		}
-		httpx.RenderPartial("ui/partials/pending_pairings.html", map[string]any{"Pending": rows})(w, r)
+		// Owner 2026-12-14: the same list is shown at the top of Other tills; its
+		// element ids carry a suffix so both copies can sit in one page.
+		scope := ""
+		if r.URL.Query().Get("scope") == "others" {
+			scope = "-o"
+		}
+		httpx.RenderPartial("ui/partials/pending_pairings.html", map[string]any{"Pending": rows, "S": scope})(w, r)
 	})
 
 	// GET /ui/pairing-notice (ut-docs#1551): a manager anywhere in the app
@@ -304,4 +316,10 @@ func schedulePendingPairingExpiryNudges(ctx context.Context, d *common.Deps) {
 		}
 		schedulePairingExpiryNudge(d, time.Until(exp))
 	}
+}
+
+// parseSeen reads a till's last_seen_at; the zero time when it is unreadable.
+func parseSeen(s string) time.Time {
+	t, _ := time.Parse(time.RFC3339, s)
+	return t
 }

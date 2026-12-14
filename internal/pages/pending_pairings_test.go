@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
@@ -474,8 +475,10 @@ func TestPendingPairingsUI_PINFieldsBoundToTheirOwnDeviceAndShowBusyFeedback(t *
 	// clips the name rather than the field's purpose.
 	pin := httpx.T("en", "tills.pairing.manager_pin")
 	for _, device := range []string{"Kitchen Till", "Bar Till"} {
-		if !strings.Contains(body, `placeholder="`+pin+` — `+device+`"`) {
-			t.Fatalf("expected the PIN field for %q to be visibly labelled with its own device name, got: %s", device, body)
+		// Owner 2026-12-14: a visible label above the field now says it is the
+		// manager PIN, and the card around it names the device.
+		if !strings.Contains(body, `>`+pin+`</label>`) || !strings.Contains(body, `<bdi>`+device+`</bdi>`) {
+			t.Fatalf("expected the PIN field for %q to be visibly labelled and its card to name the device, got: %s", device, body)
 		}
 		if !strings.Contains(body, `aria-label="`+pin+` — `+device+`"`) {
 			t.Fatalf("expected the PIN field for %q to carry a matching aria-label, got: %s", device, body)
@@ -569,5 +572,66 @@ func TestPendingPairingsUI_AlreadyEnrolledNameIsFlaggedNotHidden(t *testing.T) {
 	}
 	if strings.Contains(body, "/approve") {
 		t.Fatalf("a live-name request must not render an approve form: %s", body)
+	}
+}
+
+// Owner 2026-12-14: "Name already in use" is for a till that is live right now
+// (in touch within the last 10 minutes, not 24 hours), and the reason names who
+// holds the name. A device id is self-asserted, so it never lifts the block; a
+// reinstalled device (new id, the old entry quiet) is approvable.
+func TestPendingPairingsUI_NameInUseIsAboutALiveTill(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	mux, dp, _ := newPairingAPITestDeps(t)
+	registerPendingPairingsUI(mux, dp)
+	tills := data.NewTillsRepo(dp.Db)
+	const dev = "till-66666666-6666-4666-8666-666666666666"
+	id, err := tills.InsertTill(t.Context(), "android-till", "h-android")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tills.SetDeviceID(t.Context(), id, dev); err != nil {
+		t.Fatal(err)
+	}
+	if err := tills.TouchLastSeen(t.Context(), id); err != nil { // seen a moment ago
+		t.Fatal(err)
+	}
+	get := func() string {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/ui/tills/pending-pairings", nil))
+		return rec.Body.String()
+	}
+	setSeen := func(ago time.Duration) {
+		t.Helper()
+		ts := time.Now().UTC().Add(-ago).Format(time.RFC3339)
+		if _, err := dp.Db.Exec(`UPDATE tills SET last_seen_at = ? WHERE id = ?`, ts, id); err != nil { // test fixture
+			t.Fatal(err)
+		}
+	}
+
+	// 1. A request with the live till's own device id and name: still blocked
+	// (the id is self-asserted), and the reason names the holder and when.
+	postPairRequestFromDevice(t, mux, "android-till", commitOf("re-1"), dev, "10.0.0.41:1")
+	body := get()
+	if !strings.Contains(body, `data-testid="pending-name-in-use"`) || !strings.Contains(body, `data-testid="pending-approve-disabled"`) {
+		t.Fatalf("a live till's name must block, whatever device id is claimed: %s", body)
+	}
+	if !strings.Contains(body, "android-till") || !strings.Contains(body, "last seen") {
+		t.Fatalf("the reason must say who holds the name and when it was seen: %s", body)
+	}
+
+	// 2. Quiet for 5 minutes: still live.
+	setSeen(5 * time.Minute)
+	if body = get(); !strings.Contains(body, `data-testid="pending-name-in-use"`) {
+		t.Fatalf("5 minutes of silence is still live: %s", body)
+	}
+
+	// 3. Quiet for 11 minutes: not live, so a reinstalled device (a NEW id,
+	// asking under the same name) is approvable and flagged Already enrolled.
+	setSeen(11 * time.Minute)
+	postPairRequestFromDevice(t, mux, "android-till", commitOf("re-3"), "till-88888888-8888-4888-8888-888888888888", "10.0.0.43:1")
+	body = get()
+	if strings.Contains(body, `data-testid="pending-name-in-use"`) || !strings.Contains(body, `data-testid="pending-approve"`) ||
+		!strings.Contains(body, `data-testid="pending-already-enrolled"`) {
+		t.Fatalf("a till quiet past the live window must not block: %s", body)
 	}
 }

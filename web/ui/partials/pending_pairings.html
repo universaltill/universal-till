@@ -1,115 +1,85 @@
-<div id="pending-pairings" hx-get="/ui/tills/pending-pairings" hx-trigger="every 30s [!utPairingBusy() && !document.querySelector('.settings-section-hidden #pending-pairings')], tills-changed[!utPairingBusy()] from:body" hx-target="this" hx-swap="outerHTML">
+<div id="pending-pairings{{ .S }}" hx-get="/ui/tills/pending-pairings{{ if .S }}?scope=others{{ end }}" hx-trigger="every 30s [!utPairingBusy() && !document.querySelector('.settings-section-hidden #pending-pairings{{ .S }}')], tills-changed[!utPairingBusy()] from:body" hx-target="this" hx-swap="outerHTML">
 {{ if .Pending }}
-<!-- ut-docs#1548: display:block + overflow-x:auto is the same escape-hatch
-     pattern .users-list .table / .settings-grid .card .table already use
-     (app.css) — a kiosk-width till (1024px) with a wide manager-PIN input
-     (below) plus the code column pushed this table 40-59px past the
-     viewport, forcing the operator to scroll the WHOLE PAGE sideways just
-     to reach Approve. -->
-<table class="table pairing-table">
-  <thead><tr><th>{{ T "tills.pairing.device_label" }}</th><th>{{ T "tills.pairing.code_label" }}</th><th>{{ T "tills.col_role" }}</th><th></th></tr></thead>
-  <tbody>
-    {{ range .Pending }}
-    <tr>
-      <td>{{ .DeviceName }}
-        {{/* ut-docs#7057: never hidden, always explained. */}}
-        {{ if .AlreadyEnrolled }}<br><span class="tag warn" data-testid="pending-already-enrolled">{{ T "tills.pending.already_enrolled" }}</span>
-        <br><small class="muted">{{ printf (T "tills.pending.already_enrolled_hint") .VerificationCode }}</small>{{ end }}
-        {{ if .NameInUse }}<br><span class="tag warn" data-testid="pending-name-in-use">{{ T "tills.pending.name_in_use" }}</span>{{ end }}
-        {{/* ut-docs#7098: the same device coming back under a new name. The
-             strong prompt (a device-id match) or, without one, a select of old
-             entries. Outside the forms like the PIN box; the buttons below pull
-             it in. Names are untrusted: bdi, never a fixed width. */}}
-        {{ if .SamePhoneID }}<p data-testid="pending-same-device"><strong><bdi>{{ printf (T "tills.pending.same_phone") .SamePhoneOf }}</bdi></strong><br>
-          <small class="muted">{{ T "tills.pending.same_phone_hint" }}</small></p>
-        {{ else if .Candidates }}<p><label for="replace-{{ .ID }}">{{ T "tills.pending.replace_pick" }}</label><br>
-          <select name="replace_of" id="replace-{{ .ID }}" aria-label="{{ T "tills.pending.replace_pick" }} — {{ .DeviceName }}" data-testid="pending-replace-select">
-            <option value="" selected>{{ T "tills.pending.replace_none" }}</option>
-            {{ range .Candidates }}<option value="{{ .ID }}">{{ .Label }}</option>{{ end }}
-          </select></p>{{ end }}</td>
-      <td style="font-weight:bold; letter-spacing:.15em">{{ .VerificationCode }}</td>
-      {{/* ut-docs#2781: the role the till asked to join as, which the
-           manager can change before approving. Outside both forms like the
-           PIN box below, so Approve pulls it in via hx-include. */}}
-      <td>
-        <select name="role" id="role-{{ .ID }}" aria-label="{{ T "tills.col_role" }} — {{ .DeviceName }}">
-          <option value="additional"{{ if ne .RequestedRole "satellite" }} selected{{ end }}>{{ T "tills.role.replica" }}</option>
-          <option value="satellite"{{ if eq .RequestedRole "satellite" }} selected{{ end }}>{{ T "tills.role.satellite" }}</option>
-        </select>
-      </td>
-      <td>
-        <!-- ut-docs#1548: ONE manager-PIN input per pending request, not
-             one per form. Before this, Approve and Deny were two separate
-             <form>s each carrying its own PIN input — with two pending
-             requests that was FOUR boxes on screen, and an operator who
-             filled one then pressed the other button submitted an empty
-             PIN. The input now lives outside both forms; each form pulls
-             its value via hx-include, the same technique this page's own
-             discovery button already uses (hx-include="#pairing-till-name"
-             below) to include a field it isn't a descendant of.
-
-             ut-docs#1540: hx-indicator + hx-disabled-elt (same proven
-             pattern as import.html's ut-docs#1510 fix) — approve/deny had
-             no in-flight feedback at all, so a manager pressing Approve on
-             a slow/LAN-flaky connection saw the button just sit there and
-             reasonably assumed nothing happened. "find button[type=submit]"
-             scopes hx-disabled-elt to THIS form's own button, not the
-             sibling approve/deny form's. On success "ok refresh-region"
-             re-renders only tills.html's #tills-pairing-card (ut-docs#2904,
-             no full-page reload) — that does the real confirming; this
-             indicator is only for the gap before the response comes back.
-
-             The PIN box names its own device so two pending rows can't be
-             confused, with the FIXED half first in both the placeholder and
-             the aria-label (ut-docs#1540 review): device_name is untrusted,
-             unbounded LAN input (pairing_api.go trims it and checks only
-             that it is non-empty), and a placeholder clips at the input's
-             width — leading with it would push "Manager PIN" out of view
-             for a long name or a long locale, in LTR and RTL alike.
-             ut-docs#1548: the input's own width is now capped (app.css
-             .pairing-table) — purely to leave the device/code columns more
-             of the row. Note it was never the placeholder widening things:
-             an <input> does not grow to fit its placeholder text, so a long
-             device name never affected the row width either way. What
-             actually overflowed the page was this table's own width, fixed
-             by .pairing-table's display:block + overflow-x:auto. -->
-        <input type="password" name="manager_pin" id="pin-{{ .ID }}" inputmode="numeric" autocomplete="off"
-               aria-label="{{ T "tills.pairing.manager_pin" }} — {{ .DeviceName }}"
-               placeholder="{{ T "tills.pairing.manager_pin" }} — {{ .DeviceName }}">
-        {{ if .NameInUse }}
-        <span class="muted" data-testid="pending-approve-disabled"><button class="btn primary" type="button" disabled>{{ T "tills.pairing.approve_btn" }}</button> {{ T "tills.pending.name_in_use_hint" }}</span>
-        {{ else if .SamePhoneID }}
-        <form style="display:inline" hx-post="/api/sync/pair-requests/{{ .ID }}/approve" hx-include="#pin-{{ .ID }}, #role-{{ .ID }}" hx-swap="none"
-              hx-indicator="#pair-busy-{{ .ID }}" hx-disabled-elt="find button[type=submit]"
-              data-after-request="ok refresh-region:tills-pairing-card; fail unhide:pin-error-{{ .ID }}">
-          <input type="hidden" name="replace_of" value="{{ .SamePhoneID }}">
-          <button class="btn primary" type="submit" data-testid="pending-replace-yes"><bdi>{{ printf (T "tills.pending.same_phone_yes") .SamePhoneOf }}</bdi></button>
-        </form>
-        <form style="display:inline" hx-post="/api/sync/pair-requests/{{ .ID }}/approve" hx-include="#pin-{{ .ID }}, #role-{{ .ID }}" hx-swap="none"
-              hx-indicator="#pair-busy-{{ .ID }}" hx-disabled-elt="find button[type=submit]"
-              data-after-request="ok refresh-region:tills-pairing-card; fail unhide:pin-error-{{ .ID }}">
-          <button class="btn secondary" type="submit">{{ T "tills.pending.same_phone_no" }}</button>
-        </form>
-        {{ else }}
-        <form style="display:inline" hx-post="/api/sync/pair-requests/{{ .ID }}/approve" hx-include="#pin-{{ .ID }}, #role-{{ .ID }}{{ if .Candidates }}, #replace-{{ .ID }}{{ end }}" hx-swap="none"
-              hx-indicator="#pair-busy-{{ .ID }}" hx-disabled-elt="find button[type=submit]"
-              data-after-request="ok refresh-region:tills-pairing-card; fail unhide:pin-error-{{ .ID }}">
-          <button class="btn primary" type="submit">{{ T "tills.pairing.approve_btn" }}</button>
-        </form>
-        {{ end }}
-        <form style="display:inline" hx-post="/api/sync/pair-requests/{{ .ID }}/deny" hx-include="#pin-{{ .ID }}" hx-swap="none"
-              hx-indicator="#pair-busy-{{ .ID }}" hx-disabled-elt="find button[type=submit]"
-              data-after-request="ok refresh-region:tills-pairing-card; fail unhide:pin-error-{{ .ID }}">
-          <button class="btn secondary" type="submit">{{ T "tills.pairing.deny_btn" }}</button>
-        </form>
-        <span id="pair-busy-{{ .ID }}" class="htmx-indicator muted" role="status">{{ T "tills.pairing.processing" }}</span>
-        <p id="pin-error-{{ .ID }}" class="muted" role="alert" hidden>{{ T "tills.pairing.pin_error" }}</p>
-      </td>
-    </tr>
+{{ if .S }}<div class="card" data-testid="tills-waiting-others"><h3>{{ T "tills.add.waiting_title" }}</h3>
+<p class="muted">{{ T "tills.pairing.help" }}</p>{{ end }}
+{{/* One stacked card per waiting till (owner 2026-12-14): the old table inside
+     a narrow card scrolled sideways and clipped both edges. No table, no
+     overflow-x; every control wraps. Element ids carry .S so the copy at the
+     top of Other tills never duplicates the ids of the one in Add a till.
+     ut-docs#1548: ONE manager-PIN input per request, outside the Approve/Deny
+     forms, pulled in with hx-include. ut-docs#1540: hx-indicator +
+     hx-disabled-elt give in-flight feedback; on success "ok refresh-region"
+     re-renders only the pairing card (ut-docs#2904). The PIN box names its
+     device, fixed half first (device_name is untrusted LAN input). */}}
+<div class="pairing-list">
+  {{ range .Pending }}
+  <div class="pairing-item" data-testid="pairing-item">
+    <div class="pairing-item-head">
+      <strong class="pairing-device"><bdi>{{ .DeviceName }}</bdi></strong>
+      {{/* ut-docs#7057: never hidden, always explained. */}}
+      {{ if .AlreadyEnrolled }}<span class="tag warn" data-testid="pending-already-enrolled">{{ T "tills.pending.already_enrolled" }}</span>{{ end }}
+      {{ if .NameInUse }}<span class="tag warn" data-testid="pending-name-in-use">{{ T "tills.pending.name_in_use" }}</span>{{ end }}
+    </div>
+    {{ if .AlreadyEnrolled }}<p class="small muted">{{ printf (T "tills.pending.already_enrolled_hint") .VerificationCode }}</p>{{ end }}
+    <p class="pairing-code"><span class="muted">{{ T "tills.pairing.code_label" }}</span> <strong class="pairing-code-value">{{ .VerificationCode }}</strong></p>
+    {{ if .NameInUse }}
+    <p class="notice-block-warn" role="note" id="name-in-use-{{ .ID }}{{ $.S }}" data-testid="pending-name-in-use-help">{{ printf (T "tills.pending.name_in_use_holder") .HolderName .HolderSeen }}
+      {{ if not $.S }}<a href="/settings#settings-tills-others">{{ T "tills.pending.name_in_use_link" }}</a>{{ end }}</p>
+    {{ else if .SamePhoneID }}
+    {{/* ut-docs#7098: the same device coming back under a new name. */}}
+    <p data-testid="pending-same-device"><strong><bdi>{{ printf (T "tills.pending.same_phone") .SamePhoneOf }}</bdi></strong><br>
+      <small class="muted">{{ T "tills.pending.same_phone_hint" }}</small></p>
+    {{ else if .Candidates }}
+    <p class="pairing-field"><label for="replace-{{ .ID }}{{ $.S }}">{{ T "tills.pending.replace_pick" }}</label>
+      <select name="replace_of" id="replace-{{ .ID }}{{ $.S }}" aria-label="{{ T "tills.pending.replace_pick" }} — {{ .DeviceName }}" data-testid="pending-replace-select">
+        <option value="" selected>{{ T "tills.pending.replace_none" }}</option>
+        {{ range .Candidates }}<option value="{{ .ID }}">{{ .Label }}</option>{{ end }}
+      </select></p>
     {{ end }}
-  </tbody>
-</table>
-{{ else }}
+    {{/* ut-docs#2781: the role the till asked for; the manager can change it. */}}
+    <p class="pairing-field"><label for="role-{{ .ID }}{{ $.S }}">{{ T "tills.col_role" }}</label>
+      <select name="role" id="role-{{ .ID }}{{ $.S }}" aria-label="{{ T "tills.col_role" }} — {{ .DeviceName }}">
+        <option value="additional"{{ if ne .RequestedRole "satellite" }} selected{{ end }}>{{ T "tills.role.replica" }}</option>
+        <option value="satellite"{{ if eq .RequestedRole "satellite" }} selected{{ end }}>{{ T "tills.role.satellite" }}</option>
+      </select></p>
+    <p class="pairing-field"><label for="pin-{{ .ID }}{{ $.S }}">{{ T "tills.pairing.manager_pin" }}</label>
+      <input type="password" name="manager_pin" id="pin-{{ .ID }}{{ $.S }}" inputmode="numeric" autocomplete="off"
+             aria-label="{{ T "tills.pairing.manager_pin" }} — {{ .DeviceName }}"></p>
+    <div class="pairing-actions">
+      {{ if .NameInUse }}
+      <button class="btn primary" type="button" disabled aria-describedby="name-in-use-{{ .ID }}{{ $.S }}" data-testid="pending-approve-disabled">{{ T "tills.pairing.approve_btn" }}</button>
+      {{ else if .SamePhoneID }}
+      <form hx-post="/api/sync/pair-requests/{{ .ID }}/approve" hx-include="#pin-{{ .ID }}{{ $.S }}, #role-{{ .ID }}{{ $.S }}" hx-swap="none"
+            hx-indicator="#pair-busy-{{ .ID }}{{ $.S }}" hx-disabled-elt="find button[type=submit]"
+            data-after-request="ok refresh-region:tills-pairing-card{{ $.S }}; fail unhide:pin-error-{{ .ID }}{{ $.S }}">
+        <input type="hidden" name="replace_of" value="{{ .SamePhoneID }}">
+        <button class="btn primary" type="submit" data-testid="pending-replace-yes"><bdi>{{ printf (T "tills.pending.same_phone_yes") .SamePhoneOf }}</bdi></button>
+      </form>
+      <form hx-post="/api/sync/pair-requests/{{ .ID }}/approve" hx-include="#pin-{{ .ID }}{{ $.S }}, #role-{{ .ID }}{{ $.S }}" hx-swap="none"
+            hx-indicator="#pair-busy-{{ .ID }}{{ $.S }}" hx-disabled-elt="find button[type=submit]"
+            data-after-request="ok refresh-region:tills-pairing-card{{ $.S }}; fail unhide:pin-error-{{ .ID }}{{ $.S }}">
+        <button class="btn secondary" type="submit">{{ T "tills.pending.same_phone_no" }}</button>
+      </form>
+      {{ else }}
+      <form hx-post="/api/sync/pair-requests/{{ .ID }}/approve" hx-include="#pin-{{ .ID }}{{ $.S }}, #role-{{ .ID }}{{ $.S }}{{ if .Candidates }}, #replace-{{ .ID }}{{ $.S }}{{ end }}" hx-swap="none"
+            hx-indicator="#pair-busy-{{ .ID }}{{ $.S }}" hx-disabled-elt="find button[type=submit]"
+            data-after-request="ok refresh-region:tills-pairing-card{{ $.S }}; fail unhide:pin-error-{{ .ID }}{{ $.S }}">
+        <button class="btn primary" type="submit" data-testid="pending-approve">{{ T "tills.pairing.approve_btn" }}</button>
+      </form>
+      {{ end }}
+      <form hx-post="/api/sync/pair-requests/{{ .ID }}/deny" hx-include="#pin-{{ .ID }}{{ $.S }}" hx-swap="none"
+            hx-indicator="#pair-busy-{{ .ID }}{{ $.S }}" hx-disabled-elt="find button[type=submit]"
+            data-after-request="ok refresh-region:tills-pairing-card{{ $.S }}; fail unhide:pin-error-{{ .ID }}{{ $.S }}">
+        <button class="btn secondary" type="submit" data-testid="pending-deny">{{ T "tills.pairing.deny_btn" }}</button>
+      </form>
+      <span id="pair-busy-{{ .ID }}{{ $.S }}" class="htmx-indicator muted" role="status">{{ T "tills.pairing.processing" }}</span>
+    </div>
+    <p id="pin-error-{{ .ID }}{{ $.S }}" class="muted" role="alert" hidden>{{ T "tills.pairing.pin_error" }}</p>
+  </div>
+  {{ end }}
+</div>
+{{ if .S }}</div>{{ end }}
+{{ else if not .S }}
 <p class="muted">{{ T "tills.pairing.none" }}</p>
 {{ end }}
 </div>
