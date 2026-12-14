@@ -51,6 +51,7 @@ func appShop(t *testing.T, dp *common.Deps, source string, live bool) *appCloud 
 	t.Cleanup(func() {
 		paybroker.SetTargetResolver(nil)
 		paybroker.SetCredentialGate(nil)
+		data.SetSettingWriteHook(stripeCredentialSourceSetting, nil)
 	})
 	if err := dp.Settings.Set(context.Background(), stripeCredentialSourceSetting, source); err != nil {
 		t.Fatal(err)
@@ -532,4 +533,93 @@ func (b *syncLogBuf) String() string {
 	}
 	defer b.l.Store(false)
 	return b.mu.String()
+}
+
+// ut-docs#8214 (R4): a write of the shop's credential source drops the held
+// token, through the real wiring (wireCredentialGate), whichever way it lands.
+
+func authorizePayload(t *testing.T, dp *common.Deps) map[string]any {
+	t.Helper()
+	out, err := withHostCredential(context.Background(), dp, stripeMethod, "authorize", map[string]any{})
+	if err != nil {
+		t.Fatalf("withHostCredential: %v", err)
+	}
+	return out
+}
+
+func TestCredentialSourceWrite_DropsHeldToken(t *testing.T) {
+	ctx := context.Background()
+	writes := map[string]func(dp *common.Deps) error{
+		"set_setting directive": func(dp *common.Deps) error {
+			return dp.Settings.Set(ctx, stripeCredentialSourceSetting, "app")
+		},
+		// set_till_setting refuses this key until its registry entry lands
+		// (ut-docs#8214 slice R1); SetFromCloud and SetMany are the other
+		// repo paths a later directive or a local save takes.
+		"SetFromCloud": func(dp *common.Deps) error {
+			return dp.Settings.SetFromCloud(ctx, stripeCredentialSourceSetting, "app", nil, nil)
+		},
+		"SetMany": func(dp *common.Deps) error {
+			return dp.Settings.SetMany(ctx, map[string]string{stripeCredentialSourceSetting: "app"})
+		},
+	}
+	for name, write := range writes {
+		t.Run(name, func(t *testing.T) {
+			_, dp := pickerRig(t)
+			cloud := appShop(t, dp, "app", false)
+			authorizePayload(t, dp)
+			authorizePayload(t, dp)
+			if cloud.hits.Load() != 1 {
+				t.Fatalf("token must be held: %d pulls", cloud.hits.Load())
+			}
+			if err := write(dp); err != nil {
+				t.Fatal(err)
+			}
+			authorizePayload(t, dp)
+			if cloud.hits.Load() != 2 {
+				t.Errorf("a credential-source write must drop the held token: %d pulls", cloud.hits.Load())
+			}
+		})
+	}
+}
+
+func TestCredentialSourceResentApp_DropsHeldToken(t *testing.T) {
+	_, dp := pickerRig(t)
+	cloud := appShop(t, dp, "app", false)
+	authorizePayload(t, dp)
+	if err := dp.Settings.Set(context.Background(), stripeCredentialSourceSetting, "app"); err != nil { // identical value
+		t.Fatal(err)
+	}
+	authorizePayload(t, dp)
+	if cloud.hits.Load() != 2 {
+		t.Errorf("an identical app re-send (another account) must drop the token: %d pulls", cloud.hits.Load())
+	}
+}
+
+func TestUnrelatedSettingWrite_KeepsHeldToken(t *testing.T) {
+	_, dp := pickerRig(t)
+	cloud := appShop(t, dp, "app", false)
+	authorizePayload(t, dp)
+	if err := dp.Settings.Set(context.Background(), "pos.allow_negative_inventory", "true"); err != nil {
+		t.Fatal(err)
+	}
+	authorizePayload(t, dp)
+	if cloud.hits.Load() != 1 {
+		t.Errorf("an unrelated write must keep the token: %d pulls", cloud.hits.Load())
+	}
+}
+
+func TestCredentialSourceWrite_AppToOwn_NoHostCredential(t *testing.T) {
+	_, dp := pickerRig(t)
+	appShop(t, dp, "app", false)
+	if authorizePayload(t, dp)["host_credential"] == nil {
+		t.Fatal("an app shop must carry a token")
+	}
+	if err := dp.Settings.Set(context.Background(), stripeCredentialSourceSetting, "own"); err != nil {
+		t.Fatal(err)
+	}
+	p := authorizePayload(t, dp)
+	if p["host_credential"] != nil || p["host_credential_required"] != nil {
+		t.Errorf("after app to own the payload must carry no token or marker: %+v", p)
+	}
 }

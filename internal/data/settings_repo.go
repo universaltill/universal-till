@@ -35,6 +35,7 @@ func invalidateCachedSetting(db *sql.DB, key string) {
 	if key == BarcodeEnabledSymbologiesKey {
 		invalidateBarcodeSymbologyCache(db)
 	}
+	runSettingWriteHook(key) // ut-docs#8214
 }
 
 func (r *SettingsRepo) Get(ctx context.Context, key string) (string, bool, error) {
