@@ -58,6 +58,7 @@
     <thead><tr>
       <th>{{ T "settings.fiscal_unsigned.outage.started" }}</th>
       <th>{{ T "settings.fiscal_unsigned.outage.ended" }}</th>
+      <th style="text-align:end">{{ T "settings.fiscal_unsigned.outage.duration" }}</th>
       <th>{{ T "settings.fiscal_unsigned.outage.reason" }}</th>
       <th style="text-align:end">{{ T "settings.fiscal_unsigned.outage.count" }}</th>
     </tr></thead>
@@ -66,7 +67,8 @@
     <tr>
       <td>{{ datetime .StartedAt }}</td>
       <td>{{ if .EndedAt }}{{ datetime .EndedAt }}{{ else }}<span class="chip tone-warn">{{ T "settings.fiscal_unsigned.outage.ongoing" }}</span>{{ end }}</td>
-      <td>{{ if eq .Reason "switch" }}{{ T "settings.fiscal_unsigned.outage.reason_switch" }}{{ else }}{{ T "settings.fiscal_unsigned.outage.reason_breaker" }}{{ end }}</td>
+      <td style="text-align:end;white-space:nowrap">{{ if not .HasDuration }}&mdash;{{ else if gt .Hours 0 }}{{ TM "settings.fiscal_unsigned.outage.duration_hm" "hours" .Hours "minutes" .Minutes }}{{ else if gt .Minutes 0 }}{{ TM "settings.fiscal_unsigned.outage.duration_m" "minutes" .Minutes }}{{ else }}{{ T "settings.fiscal_unsigned.outage.duration_lt_min" }}{{ end }}</td>
+      <td>{{ T .ReasonKey }}</td>
       <td style="text-align:end">{{ .UnsignedCount }}</td>
     </tr>
     {{ end }}

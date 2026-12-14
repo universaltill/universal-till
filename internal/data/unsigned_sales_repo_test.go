@@ -3,6 +3,8 @@ package data
 import (
 	"context"
 	"fmt"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -363,5 +365,86 @@ func TestListUnsignedSales_FiltersByTheShopsLocalDay(t *testing.T) {
 	}
 	if n, _ := dbx.repo.CountUnsignedSales(ctx, "2026-06-16", "2026-06-16"); n != 1 {
 		t.Fatalf("count = %d", n)
+	}
+}
+
+func TestOpenSigningOutage_ConcurrentOpensWriteOneRow(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	ctx := context.Background()
+	at := time.Now().UTC().Add(-time.Hour)
+	const n = 16
+	var wg sync.WaitGroup
+	var opened atomic.Int32
+	var failed atomic.Int32
+	winner := make(chan string, n)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			reason := fmt.Sprintf("r%d", i)
+			_, ok, err := dbx.repo.OpenSigningOutage(ctx, reason, at)
+			if err != nil {
+				failed.Add(1)
+				return
+			}
+			if ok {
+				opened.Add(1)
+				winner <- reason
+			}
+		}(i)
+	}
+	wg.Wait()
+	if failed.Load() != 0 || opened.Load() != 1 {
+		t.Fatalf("failed=%d opened=%d, want 0 and 1", failed.Load(), opened.Load())
+	}
+	rows, err := dbx.repo.ListSigningOutages(ctx, 10)
+	if err != nil || len(rows) != 1 || rows[0].EndedAt != "" || rows[0].Reason != <-winner {
+		t.Fatalf("rows=%+v err=%v", rows, err)
+	}
+}
+
+func TestOpenSigningOutage_IdempotentKeepsFirstReasonAndStart(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	ctx := context.Background()
+	t0 := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	_, _, _ = dbx.repo.OpenSigningOutage(ctx, "offline", t0)
+	_, again, _ := dbx.repo.OpenSigningOutage(ctx, "breaker", t0.Add(2*time.Minute))
+	rows, _ := dbx.repo.ListSigningOutages(ctx, 10)
+	if again || len(rows) != 1 || rows[0].Reason != "offline" || rows[0].StartedAt != t0.Format(time.RFC3339) {
+		t.Fatalf("again=%v rows=%+v", again, rows)
+	}
+}
+
+func TestHasOpenSigningOutage(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	ctx := context.Background()
+	if has, err := dbx.repo.HasOpenSigningOutage(ctx); err != nil || has {
+		t.Fatalf("empty: has=%v err=%v", has, err)
+	}
+	now := time.Now().UTC()
+	_, _, _ = dbx.repo.OpenSigningOutage(ctx, "offline", now.Add(-time.Minute))
+	if has, err := dbx.repo.HasOpenSigningOutage(ctx); err != nil || !has {
+		t.Fatalf("open: has=%v err=%v", has, err)
+	}
+	_, _ = dbx.repo.CloseSigningOutages(ctx, now)
+	if has, err := dbx.repo.HasOpenSigningOutage(ctx); err != nil || has {
+		t.Fatalf("closed: has=%v err=%v", has, err)
+	}
+}
+
+func TestSigningOutage_DurationSeconds(t *testing.T) {
+	base := time.Now().UTC().Truncate(time.Second)
+	f := func(t time.Time) string { return t.Format(time.RFC3339) }
+	if s, ok := (SigningOutage{StartedAt: f(base), EndedAt: f(base.Add(65 * time.Minute))}).DurationSeconds(); !ok || s != 3900 {
+		t.Fatalf("closed = %d,%v", s, ok)
+	}
+	if _, ok := (SigningOutage{StartedAt: f(base)}).DurationSeconds(); ok {
+		t.Fatal("open outage has no duration")
+	}
+	if _, ok := (SigningOutage{StartedAt: "junk", EndedAt: f(base)}).DurationSeconds(); ok {
+		t.Fatal("malformed start must give no duration")
+	}
+	if _, ok := (SigningOutage{StartedAt: f(base), EndedAt: f(base.Add(-time.Minute))}).DurationSeconds(); ok {
+		t.Fatal("negative span must give no duration")
 	}
 }

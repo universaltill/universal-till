@@ -387,6 +387,9 @@ type fiscalSignResult struct {
 	// The caller must then record the sale detached from the client
 	// (ut-docs#6910, ADR-0044 D1).
 	Asked bool
+	// OutageReason is set only on the two skip returns of dispatchFiscalSignAsk
+	// (ut-docs#8211): which stable outage code the skip stands for.
+	OutageReason string
 }
 
 // defaultedSaleType mirrors pos.CompleteSale's own empty-SaleType fallback
@@ -816,13 +819,17 @@ func dispatchFiscalSignAsk(ctx context.Context, d *common.Deps, in *pos.SaleInpu
 	// below: a known-offline tender skips this dispatch entirely, so neither
 	// is worth doing.
 	if off, reason := fiscalKnownOffline(ctx, d, fiscalSignAskEvent, in.Offline); off {
-		return fiscalSignResult{Outcome: fiscalSignSkippedOffline, Reason: reason}
+		return fiscalSignResult{Outcome: fiscalSignSkippedOffline, Reason: reason, OutageReason: signingOutageReasonOffline}
 	}
 	// Owner switch / open circuit breaker (fiscal_sign_breaker.go): same
 	// unsigned-and-declared path, no budget wait per sale on a provider that is
 	// down. The sale is not marked offline or sync-queued.
 	if skip, reason := fiscalSigningSkip(ctx, d); skip {
-		return fiscalSignResult{Outcome: fiscalSignSkippedOffline, Reason: reason}
+		why := signingOutageReasonBreaker
+		if reason == fiscalBreakerReasonSwitch {
+			why = signingOutageReasonSwitch
+		}
+		return fiscalSignResult{Outcome: fiscalSignSkippedOffline, Reason: reason, OutageReason: why}
 	}
 	payload := buildFiscalSignPayload(in, time.Now().UTC())
 	// ADR-0077 D2: echo back whatever fiscal.sign.start (Decision 1) managed
@@ -857,6 +864,9 @@ func dispatchFiscalSignAsk(ctx context.Context, d *common.Deps, in *pos.SaleInpu
 	res := askFiscalSign(ctx, bus, payload)
 	res.Asked = true
 	noteFiscalSignResult(ctx, d, res)
+	if res.Outcome == fiscalSignApproved {
+		closeSigningOutageOnApproval(ctx, d)
+	}
 	return res
 }
 
@@ -1166,7 +1176,8 @@ func recordFiscalReceiptEvidence(ctx context.Context, repo *data.POSRepo, saleID
 // would be the right trigger for that key; this card never drives it — and
 // correspondingly never CLEARS it either.
 func declareUnsignedFiscalSale(ctx context.Context, repo *data.POSRepo, saleID, actorID string, res fiscalSignResult) {
-	now := time.Now().UTC().Format(time.RFC3339)
+	failedAt := time.Now().UTC().Truncate(time.Second)
+	now := failedAt.Format(time.RFC3339)
 	knownOffline := res.Outcome == fiscalSignSkippedOffline
 	cannotSign := res.Outcome == fiscalSignCannotSign
 
@@ -1201,6 +1212,17 @@ func declareUnsignedFiscalSale(ctx context.Context, repo *data.POSRepo, saleID, 
 	}
 	if auditErr := repo.InsertAudit(ctx, nil, actorID, "sale", saleID, action, payload, now, ""); auditErr != nil {
 		log.Printf("fiscal signing: %s audit marker for sale %s failed: %v", action, saleID, auditErr)
+	}
+
+	// (b) Outage record (ut-docs#8211): the first unsigned sale of an outage
+	// opens it at that sale's failed_at; later ones join it. Best-effort — a
+	// failure is logged and never touches the sale.
+	if !cannotSign {
+		if why := signingOutageReasonFor(res); why != "" {
+			if _, _, err := repo.OpenSigningOutage(ctx, why, failedAt); err != nil {
+				logging.L().Warnf("fiscal signing: record outage start for sale %s: %v", saleID, err)
+			}
+		}
 	}
 
 	// (c) Operator alert — Warn populates the Problems ring

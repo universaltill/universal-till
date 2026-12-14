@@ -494,7 +494,7 @@ func TestOutageLog_BreakerOpensAndTheProbeCloses(t *testing.T) {
 		tenderOne(t, mux, dp)
 	}
 	o, _ := repo.ListSigningOutages(ctx, 5)
-	if len(o) != 1 || o[0].EndedAt != "" || o[0].Reason != "breaker" || o[0].UnsignedCount < 2 {
+	if len(o) != 1 || o[0].EndedAt != "" || o[0].Reason != "signer_unreachable" || o[0].UnsignedCount < 2 {
 		t.Fatalf("open outage = %+v", o)
 	}
 	healthy.Store(true)

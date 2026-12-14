@@ -117,10 +117,10 @@
       "tr": "2387d0301ab88d08b91f1a4668ac0240bc66c91783393ebb33b99277d3d367e6"
     },
     "hardware-tse": {
-      "en": "615d26f01c5c6634de58e91fecbb0c267b307b99b814c35abdeb4e64ce214c57",
-      "fa": "615d26f01c5c6634de58e91fecbb0c267b307b99b814c35abdeb4e64ce214c57",
-      "ar": "615d26f01c5c6634de58e91fecbb0c267b307b99b814c35abdeb4e64ce214c57",
-      "tr": "615d26f01c5c6634de58e91fecbb0c267b307b99b814c35abdeb4e64ce214c57"
+      "en": "ef0107ca3a92816ce8a61dd13640fb22d751b5b956ca809516212c519d9f750b",
+      "fa": "ef0107ca3a92816ce8a61dd13640fb22d751b5b956ca809516212c519d9f750b",
+      "ar": "ef0107ca3a92816ce8a61dd13640fb22d751b5b956ca809516212c519d9f750b",
+      "tr": "ef0107ca3a92816ce8a61dd13640fb22d751b5b956ca809516212c519d9f750b"
     },
     "inventory": {
       "en": "979ae41b95c9b90e0cf27c999410149631c83f8b7867eb8b002e849af5fe3589",
@@ -603,7 +603,7 @@
       "sha256": "ae14b08f4ee37ccc21349503c68b9e324fbe9c82b8b9253b529015d21e9aa801"
     },
     "internal/pages/fiscal_sign_hook.go": {
-      "sha256": "6de683f0e9a3b26d6a777ab8386914c801afab1fc6455340bed6cd8c1d1ab5da"
+      "sha256": "40508ee6e36e93be770dd4e68fe1bb507e50180d8e2214b66ef85b9d6d731dca"
     },
     "internal/pages/fiscal_sign_reconcile.go": {
       "sha256": "337d23ac1d4b64f6020961784facfb028a2d0afd2873a3d944f4f0eec998d512"
@@ -1992,7 +1992,7 @@
       "sha256": "a4f332c93afc1f797aec46ddc8375c9e3913a3c42eb5fe6549a04dfc05802587"
     },
     "web/ui/pages/fiscal_unsigned_sales.html": {
-      "sha256": "145554ade1eb43f36965d0b4aeeb43f793440828fde0663851cde717e6f5f460"
+      "sha256": "7ee88a82e9fa32e29c1965b3ba4047f62b8ba062510b1935d3077e729eb94f38"
     },
     "web/ui/pages/help.html": {
       "sha256": "61b757da36d5bf64a9032cccf5ec9252e94efe7f412fe298e505dd302382588c"
