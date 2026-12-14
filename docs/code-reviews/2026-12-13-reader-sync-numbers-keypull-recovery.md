@@ -97,9 +97,13 @@ Severity, then what happened to it. Commit ids are on this branch.
   and a version) and uploads only after a 200 pull answered none or not_set
   (`TestUploadNeverSendsTheKeyWhileTheCloudIsOff`). A free shop that opted in
   still uploads directly (its own explicit choice; the cloud answers 402 today).
-- **F7, low, FIXED (072fdacaa).** `data/public/assets/items/itm1/thumb.png`, a
-  test artefact written into the working tree's data folder, was committed. The
-  test itself already sets `UT_DATA_DIR` to a temp folder.
+- **F7, low, cwd-relative write in a test, FIXED (072fdacaa and the commit that
+  carries this line).** `data/public/assets/items/itm1/thumb.png` was committed:
+  `TestSyncPushItemPhotos_DeliversToTheMainAndWaitsOffline` set `UT_DATA_DIR`,
+  which `paths.Data` does not read (it follows `paths.Init`), so the main-till side
+  of the test stored the photo under the working tree's `data/` on every run. The
+  file is removed and the test now uses `useTempDataDir`; a run leaves the tree
+  clean.
 - **F8, medium, ACCEPTED, deferred.** Quarantine grows by one full database copy on
   every update that carries a migration, and is never pruned (ADR-0257 decision
   6). With near-daily releases a small device fills up. Needs an owner decision:

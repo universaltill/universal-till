@@ -16,7 +16,7 @@ import (
 // Owner 2026-12-13: a photo taken on an additional till is stored on the main
 // till, and waits in the outbox while the main is away.
 func TestSyncPushItemPhotos_DeliversToTheMainAndWaitsOffline(t *testing.T) {
-	t.Setenv("UT_DATA_DIR", t.TempDir())
+	useTempDataDir(t) // paths.Data is set by paths.Init, not by the environment: without this the photo lands in the working tree
 	mux, mdp := newSyncSalesTestDeps(t)
 	registerSyncItemPhotos(mux, mdp)
 	if _, err := data.NewTillsRepo(mdp.Db).InsertTill(context.Background(), "Replica 1", hashBearer("token-abc")); err != nil {
