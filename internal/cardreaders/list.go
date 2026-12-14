@@ -48,7 +48,8 @@ type ListAnswer struct {
 var knownListErrors = map[string]bool{
 	"reader_mode_mismatch": true, "invalid_host_credential": true, "invalid_secret_key": true,
 	"key_lacks_terminal_read": true, "no_secret_key": true, "invalid_location": true,
-	"network_error": true, "stripe_error": true,
+	"network_error": true,
+	"stripe_error":  true, // core-neutral:allow ADR-0260 a known error code of the Stripe list op, shown as a label only
 }
 
 // ParseListAnswer maps a plugin's list answer. A malformed, empty or

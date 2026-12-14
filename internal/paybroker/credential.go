@@ -49,11 +49,11 @@ const (
 var (
 	// ErrCredentialRole: this till is not a main or standalone till (or no
 	// gate is wired): it never asks for a token.
-	ErrCredentialRole = errors.New("paybroker: this till does not hold a Stripe App credential")
+	ErrCredentialRole = errors.New("paybroker: this till does not hold a host credential")
 	// ErrCredentialBackoff: a recent refusal or outage; no request was made.
-	ErrCredentialBackoff = errors.New("paybroker: Stripe App credential is backing off")
+	ErrCredentialBackoff = errors.New("paybroker: host credential is backing off")
 	// ErrCredentialUnavailable: the request was made and gave no usable token.
-	ErrCredentialUnavailable = errors.New("paybroker: Stripe App credential unavailable")
+	ErrCredentialUnavailable = errors.New("paybroker: host credential unavailable")
 )
 
 // Credential is one pulled token. Its token is reachable only through
@@ -140,7 +140,7 @@ func HostCredential(ctx context.Context) (Credential, error) {
 	}
 	cctx, cancel := context.WithTimeout(ctx, CredentialTimeout)
 	defer cancel()
-	out, err := Call(cctx, CallerCore, "stripe", "credential", []byte(`{}`))
+	out, err := Call(cctx, CallerCore, "stripe", "credential", []byte(`{}`)) // core-neutral:allow ADR-0260 the credential op is a Stripe broker op; the allow-list in Allowed() keys on provider
 	if err != nil {
 		var he *HTTPError
 		switch {
@@ -155,13 +155,13 @@ func HostCredential(ctx context.Context) (Credential, error) {
 		default:
 			credBlocked = now.Add(backoffOffline)
 		}
-		logging.L().Warnf("paybroker: Stripe App credential not pulled: %s", credReason(err))
+		logging.L().Warnf("paybroker: host credential not pulled: %s", credReason(err))
 		return Credential{}, ErrCredentialUnavailable
 	}
 	c, ok := parseCredential(out, now)
 	if !ok {
 		credBlocked = now.Add(backoffOther)
-		logging.L().Warnf("paybroker: Stripe App credential answer unusable")
+		logging.L().Warnf("paybroker: host credential answer unusable")
 		return Credential{}, ErrCredentialUnavailable
 	}
 	credCur, credHave, credStrikes, credBlocked = c, true, 0, time.Time{}

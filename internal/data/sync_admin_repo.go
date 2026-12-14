@@ -2571,7 +2571,7 @@ var ShopWideSettingPrefixes = []string{
 	"cloud.provider_key_upload_optin",
 	// ADR-0260: how the shop connected Stripe (the Stripe App or its own key). One
 	// answer for the whole shop, set by the cloud.
-	"payments.stripe.credential_source",
+	"payments.stripe.credential_source", // core-neutral:allow ADR-0260 shop-wide classification of the Stripe credential source
 	// Reviewed in ut-docs#2950 and kept shop-wide (diagnostics.*,
 	// cloudsync.* and install.* moved to PerTillSettingPrefixes then):
 	// - till.name is the main till's name; a replica's own is sync.till_name.
