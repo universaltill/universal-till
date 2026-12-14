@@ -1694,6 +1694,9 @@ func blockingPaymentEventDispatch(ctx context.Context, d *common.Deps, method, s
 			}
 		}
 		payload["plugin_id"] = e.PluginID
+		// ADR-0260: a Stripe App shop's short-lived token rides on this one
+		// call only, added to a copy at the last moment (never journaled).
+		payload = withHostCredential(ctx, d, method, suffix, payload)
 		if requestID == "" {
 			resp, err := bus.PublishAuthorize(ctx, event, payload)
 			if err != nil {

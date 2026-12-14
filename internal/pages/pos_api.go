@@ -91,6 +91,12 @@ const (
 	declineCodeReaderNotForeground = "reader_not_foreground"
 	declineCodeNotOnboarded        = "not_onboarded"
 	declineCodeNotEnrolled         = "not_enrolled"
+	// ADR-0260 (card #8204): the reader choice or the Stripe App connection
+	// was refused before any payment existed.
+	declineCodeNoReaderChosen     = "no_reader_chosen"
+	declineCodeInvalidReader      = "invalid_reader"
+	declineCodeReaderModeMismatch = "reader_mode_mismatch"
+	declineCodeInvalidHostCred    = "invalid_host_credential"
 )
 
 // tenderDeclineKey maps a plugin decline to the message key shown to the
@@ -121,6 +127,14 @@ func tenderDeclineKey(exitErr *plugins.HandlerExitError) string {
 			return "pos.toast.payment_declined_not_onboarded"
 		case declineCodeNotEnrolled:
 			return "pos.toast.payment_declined_not_enrolled"
+		case declineCodeNoReaderChosen:
+			return "pos.toast.payment_declined_no_reader_chosen"
+		case declineCodeInvalidReader:
+			return "pos.toast.payment_declined_invalid_reader"
+		case declineCodeReaderModeMismatch:
+			return "pos.toast.payment_declined_reader_mode_mismatch"
+		case declineCodeInvalidHostCred:
+			return "pos.toast.payment_declined_connection_refresh"
 		}
 	}
 	return "pos.toast.payment_declined"
@@ -783,6 +797,7 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 			// background for the NEXT attempt; this sale never waits for it.
 			if exitErr != nil {
 				kickKeyPullOnDecline(exitErr.DeclineCode())
+				noteHostCredentialDecline(exitErr.DeclineCode())
 			}
 			// A definitive decline: earlier approved legs are returned and the
 			// request ids are spent (ut-docs#6602).

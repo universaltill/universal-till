@@ -36,6 +36,8 @@ const (
 	readerCodeInvalid  = "card_reader.invalid"
 	readerCodeBusy     = "card_reader.busy"
 	readerCodeKioskNo  = "card_reader.kiosk_none"
+	// ADR-0260: the reader and the shop's card account are in different modes.
+	readerCodeModeMismatch = "reader_mode_mismatch"
 )
 
 // cardReaderError is a refused reader choice, raised BEFORE any plugin is
@@ -188,6 +190,11 @@ func resolveReaderLegs(ctx context.Context, d *common.Deps, payments []pos.Payme
 		default:
 			return fail(http.StatusConflict, readerCodeRequired, p.MethodID)
 		}
+		// ADR-0260: a reader found in one mode is refused while the shop's
+		// Stripe App connection is in the other: no payment, no Stripe call.
+		if readerModeMismatch(ctx, d, p.MethodID, *chosen) {
+			return fail(http.StatusConflict, readerCodeModeMismatch, p.MethodID)
+		}
 		already := false
 		for _, id := range held {
 			if id == chosen.ID {
@@ -210,6 +217,8 @@ func readerErrorMessageKey(code string) string {
 	switch code {
 	case readerCodeBusy, readerCodeInvalid, readerCodeKioskNo:
 		return code
+	case readerCodeModeMismatch:
+		return "pos.toast.payment_declined_reader_mode_mismatch"
 	}
 	return "tap.reader.pick"
 }
