@@ -1669,6 +1669,8 @@ var renderFiles = []string{
 	// ADR-0238 (ut-docs#7717): the checkin-notice-v3 text, included by the
 	// Settings Privacy and Shop details cards and the "Name your shop" page.
 	"ui/partials/checkin_notice.html",
+	// ut-docs#8212: the fiscal-register reminder (register page, connect page, /admin).
+	"ui/partials/fiscal_register_reminder.html",
 	// ut-docs#7716: the notice-read screen's choice block (tick, details,
 	// status), also re-rendered standalone by POST /api/notice-read/sharing.
 	"ui/partials/notice_read_choice.html",

@@ -9,6 +9,7 @@
 {{ if .satellite }}<p class="muted" role="status">{{ T "settings.fiscal_connect.satellite_readonly" }}</p>
 {{ else if not .ownerOK }}<p class="muted" role="status">{{ T "settings.fiscal_connect.owner_required" }}</p>{{ end }}
 {{ if .msgKey }}<p class="login-ok" role="status">{{ T .msgKey }}</p>{{ end }}
+{{ template "fiscal_register_reminder" (dict "registers" .fiscalReminder "link" true) }}
 {{ if .errKey }}<p class="error" role="alert" id="connect-error">{{ T .errKey }}</p>{{ end }}
 
 {{ if not .satellite }}

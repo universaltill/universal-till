@@ -20,6 +20,8 @@
 
 <p class="muted">{{ T "fiscalregister.intro" }}</p>
 
+{{ template "fiscal_register_reminder" (dict "registers" .reminder "prefill" (not .satellite)) }}
+
 {{ if .errKey }}<p class="login-error" role="alert">{{ T .errKey }}</p>{{ end }}
 
 {{ template "list_header" (dict
@@ -235,6 +237,36 @@
     // rule stays reusable by any future read-only adopter of this pattern
     // rather than being wired to #fiscal-register-dialog specifically.
     dialog.classList.toggle('record-dialog--readonly-fields', viewMode);
+  });
+})();
+</script>
+{{/* ut-docs#8212: the reminder's "Add entry" buttons open the new-entry
+     dialog (open is synchronous) and choose that till. No strings here. */}}
+<script>
+(function () {
+  'use strict';
+  var newBtn = document.getElementById('fiscalregister-new');
+  var form = document.getElementById('fiscal-register-form');
+  var pending = null;
+  // record-dialog:open runs before the dialog's clean-state snapshot, so a
+  // value set here is part of the clean state (no "discard changes?" ask).
+  document.addEventListener('record-dialog:open', function (e) {
+    var id = pending;
+    pending = null;
+    if (!id || !form || !e.detail || e.detail.mode !== 'create') return;
+    var sel = form.elements.namedItem('register_id');
+    if (!sel) return;
+    for (var i = 0; i < sel.options.length; i++) {
+      if (sel.options[i].value === id) { sel.value = id; break; }
+    }
+  });
+  document.querySelectorAll('[data-fiscal-register-prefill]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      if (!newBtn) return;
+      pending = b.getAttribute('data-fiscal-register-prefill');
+      newBtn.click();
+      pending = null;
+    });
   });
 })();
 </script>

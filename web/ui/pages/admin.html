@@ -33,6 +33,7 @@
      itself — see that file's own comment. Removed from here to avoid a
      duplicate id="pos-alert". -->
 
+{{ template "fiscal_register_reminder" (dict "registers" .FiscalReminder "link" true) -}}
 <div class="items-layout">
   <aside class="items-rail-wrap" aria-label="{{ T "menu.group.administration" }}">
     {{ template "admin_tree" . }}
