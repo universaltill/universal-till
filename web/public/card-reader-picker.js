@@ -71,6 +71,7 @@
     setExternal(ext);
     if (btn) {
       btn.disabled = false;
+      btn.hidden = false;
       if (ext) {
         btn.textContent = btn.getAttribute('data-label-external') || '';
       } else {
@@ -295,7 +296,7 @@
       el.removeAttribute('aria-busy');
       var btn = byId('card-reader-confirm');
       var chosen = options().filter(function (o) { return o.getAttribute('aria-checked') === 'true'; })[0];
-      if (btn) btn.disabled = !chosen;
+      if (btn) { btn.disabled = !chosen; btn.hidden = !chosen; }
     }
     // A tender that needs a reader choice (nothing was charged): open the picker.
     var xhr = d.xhr;

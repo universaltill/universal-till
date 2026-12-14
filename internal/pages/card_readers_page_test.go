@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -922,5 +923,47 @@ func TestCardReaderPage_NoAutoAddForLiveShopCashierOrFailingHook(t *testing.T) {
 				t.Fatalf("provider calls = %d, want %d", calls, c.wantCalls)
 			}
 		})
+	}
+}
+
+// A busy reader offers "Reader busy - Clear"; clearing asks the provider's
+// readers hook for op "clear" on that reader only; with no reader ready the
+// Confirm button is hidden (it had no label: nobody to pay on).
+func TestPicker_BusyReaderClearAndNoBlankConfirm(t *testing.T) {
+	mux, dp := pickerRig(t)
+	rp := seedReaderPlugin(t, dp, "p.demo", "demopay", true)
+	rp.state = stateAnswer(map[string]string{"tmr_A": "busy", "tmr_B": "offline"})
+	a := addReader(t, dp, rp, "A", "tmr_A")
+	addReader(t, dp, rp, "B", "tmr_B")
+
+	req := httptest.NewRequest(http.MethodGet, "/api/pos/card-readers?method=demopay", nil)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	body := rec.Body.String()
+	if strings.Count(body, `data-testid="card-reader-clear"`) != 1 || !strings.Contains(body, "/api/pos/card-readers/"+a.ID+"/clear") {
+		t.Fatalf("exactly the busy reader gets a Clear button:\n%s", body)
+	}
+	if !strings.Contains(body, `data-testid="card-reader-confirm"`) || !regexp.MustCompile(`id="card-reader-confirm"[^>]*disabled hidden`).MatchString(body) {
+		t.Fatalf("confirm must be hidden when no reader is selectable:\n%s", body)
+	}
+
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/pos/card-readers/"+a.ID+"/clear?method=demopay", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("clear = %d %s", rec.Code, rec.Body.String())
+	}
+	rp.mu.Lock()
+	defer rp.mu.Unlock()
+	cleared := false
+	for _, c := range rp.readersCalls {
+		if c["op"] == "clear" {
+			cleared = true
+			if rr, _ := c["readers"].([]any); len(rr) != 1 || rr[0] != "tmr_A" {
+				t.Fatalf("clear must name only tmr_A: %v", c)
+			}
+		}
+	}
+	if !cleared {
+		t.Fatalf("hook never got op clear: %v", rp.readersCalls)
 	}
 }
