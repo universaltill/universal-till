@@ -1838,7 +1838,6 @@ recovery.safe_mode_col_total
 recovery.safe_mode_export
 recovery.safe_mode_sales_today
 recovery.safe_mode_this_device_only
-recovery.title
 recovery.unknown_error
 refund.col.refund_qty
 refund.col.remaining
