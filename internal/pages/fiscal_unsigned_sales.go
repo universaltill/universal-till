@@ -127,6 +127,9 @@ func closeSigningOutageOnApproval(ctx context.Context, d *common.Deps) {
 	if d == nil || d.Db == nil {
 		return
 	}
+	// The signer has already signed: a client that hangs up now must not keep
+	// the outage open (the sale itself is recorded detached, ADR-0044 D1).
+	ctx = context.WithoutCancel(ctx)
 	open, err := data.NewPOSRepo(d.Db).HasOpenSigningOutage(ctx)
 	if err != nil {
 		logging.L().Warnf("fiscal signing: check open outage: %v", err)

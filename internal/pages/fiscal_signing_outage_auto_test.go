@@ -164,3 +164,15 @@ func TestUnsignedPage_OutageDurationAndReasonLabels(t *testing.T) {
 		t.Error("raw reason code leaked to the page")
 	}
 }
+
+func TestCloseOnApproval_IgnoresACancelledRequest(t *testing.T) {
+	_, dp := newFiscalSignDeps(t)
+	repo := data.NewPOSRepo(dp.Db)
+	_, _, _ = repo.OpenSigningOutage(context.Background(), "offline", time.Now().Add(-time.Hour))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	closeSigningOutageOnApproval(ctx, dp)
+	if o, _ := repo.ListSigningOutages(context.Background(), 5); len(o) != 1 || o[0].EndedAt == "" {
+		t.Fatalf("a hung-up client kept the outage open: %+v", o)
+	}
+}
