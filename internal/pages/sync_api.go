@@ -1203,7 +1203,9 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 			return
 		}
 		// ADR-0259: what this till can do, for the shared order-number start.
-		if caps := strings.Fields(r.Header.Get(orderNoCapsHeader)); len(caps) > 0 && len(caps) <= 16 {
+		// No header is an answer too (a build without the capability): it
+		// clears the stored list. More than 16 entries is ignored, not wiped.
+		if caps := strings.Fields(r.Header.Get(orderNoCapsHeader)); len(caps) <= 16 {
 			_ = repo.RecordTillCapabilities(r.Context(), till.ID, caps, time.Now())
 		}
 		// ut-docs#5058: a replaced main till advertises no link (its link
