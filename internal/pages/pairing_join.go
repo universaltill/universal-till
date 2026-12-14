@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/db"
 	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/fleetlink"
@@ -375,6 +376,14 @@ func pairingRestartHandler(d *common.Deps, gate apiGate) http.HandlerFunc {
 			w.WriteHeader(http.StatusConflict)
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": nil,
 				"error": fmt.Sprintf(httpx.T(locale, "tills.join_error.unsent_not_sent"), strconv.Itoa(countUnsentSales(r.Context(), d)))})
+			return
+		}
+		// The on-reader Android app: the in-process restart never reached the
+		// owner (2026-12-13: "Restart now" did nothing, only a force-stop applied
+		// the join). The Kotlin host stops the server and relaunches the app
+		// itself (UTReaderHost.restartApp); the page calls it on this answer.
+		if buildinfo.OnReaderApp() {
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]bool{"restarting": true, "host": true}, "error": nil})
 			return
 		}
 		pairingRestartFn()

@@ -63,9 +63,9 @@ func TestRetentionFromTree_ByCountry(t *testing.T) {
 		_ = os.MkdirAll(d, 0o755)
 		_ = os.WriteFile(filepath.Join(d, "manifest.json"), []byte(body), 0o644)
 	}
-	write("1.0.0", `{"retention":{"keep_years":10,"keep_years_by_country":{"DE":10,"TR":5,"*":6},"reason_key":"r.new"}}`)
+	write("1.0.0", `{"id":"com.test.c","retention":{"keep_years":10,"keep_years_by_country":{"DE":10,"TR":5,"*":6},"reason_key":"r.new"}}`)
 	// An older snapshot with the static 10 still wins: a snapshot can never shorten a period.
-	write("0.9.0", `{"retention":{"keep_years":10,"reason_key":"r.old"}}`)
+	write("0.9.0", `{"id":"com.test.c","retention":{"keep_years":10,"reason_key":"r.old"}}`)
 	if y, _, err := retentionFromTree(base, id, "TR"); err != nil || y != 10 {
 		t.Fatalf("with an older static-10 snapshot present TR = %d, want 10 (longest across manifests wins)", y)
 	}

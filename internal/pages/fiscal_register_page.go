@@ -236,6 +236,10 @@ func registerFiscalRegisterDE(mux *http.ServeMux, d *common.Deps) {
 			"groups":    out,
 			"registers": registers,
 			"errKey":    errKey,
+			// ut-docs#8212: tills with no in-service entry; replicas see the
+			// notice but no prefill action (create stays primary-only).
+			"reminder":  fiscalRegisterReminder(r.Context(), d),
+			"satellite": d.SyncPrimaryURL(r.Context()) != "",
 		}
 		// ut-docs#2116: /fiscal-register is one of the /admin tree's six
 		// destinations -- an htmx request from that panel (NOT a stale

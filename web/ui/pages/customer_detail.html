@@ -1,85 +1,179 @@
 {{ define "content" }}
 {{ $c := .customer }}
-<div class="page-head page-head-wrap">
+<div class="cust-head">
+  <a class="btn secondary" href="/customers" aria-label="{{ T "customers.detail.back" }}">&larr;</a>
   <h1 style="overflow-wrap:anywhere; min-inline-size:0">{{ $c.Name }} {{ helpLink "customers" }}</h1>
-  <a class="btn secondary" href="/customers">{{ T "customers.detail.back" }}</a>
+  {{ if .canWrite }}
+  <button class="btn danger" type="button" data-customer-remove="{{ $c.ID }}" data-after="page"
+    data-question="{{ T "customers.remove.confirm" }}" data-ok="{{ T "customers.remove.ok" }}" data-dismiss="{{ T "customers.remove.keep" }}">{{ T "customers.remove" }}</button>
+  {{ end }}
 </div>
+<p id="customer-remove-msg" class="muted" role="alert" aria-live="polite" style="margin:0"></p>
+<script src="/public/customer-remove.js?v={{ assetv "public/customer-remove.js" }}" defer></script>
 
 {{ if .SyncPrimary }}
 <div class="sync-banner" role="status">{{ T "customers.replica_note" }}</div>
 {{ end }}
+{{ if .addrErr }}<div class="sync-banner" role="alert">{{ T "customers.error.replica_use_primary" }}</div>{{ end }}
 
-<div class="card">
-  <h2>{{ T "customers.detail.contact" }}</h2>
-  <dl style="display:grid; grid-template-columns:auto 1fr; gap:.3rem 1rem; margin:0">
-    {{ if $c.Phone }}<dt class="muted">{{ T "customers.field.phone" }}</dt><dd style="margin:0"><bdi dir="ltr">{{ $c.Phone }}</bdi></dd>{{ end }}
-    {{ if $c.Email }}<dt class="muted">{{ T "customers.field.email" }}</dt><dd style="margin:0"><bdi dir="ltr">{{ $c.Email }}</bdi></dd>{{ end }}
-    {{ if $c.Address }}<dt class="muted">{{ T "customers.field.address" }}</dt><dd style="margin:0"><bdi>{{ $c.Address }}</bdi></dd>{{ end }}
-    {{ if $c.Postcode }}<dt class="muted">{{ T "customers.field.postcode" }}</dt><dd style="margin:0"><bdi>{{ $c.Postcode }}</bdi></dd>{{ end }}
-    {{ if $c.CreatedAt }}<dt class="muted">{{ T "customers.field.created" }}</dt><dd style="margin:0">{{ date $c.CreatedAt }}</dd>{{ end }}
-  </dl>
+<div class="tab-bar cust-tabs" role="tablist" id="customer-tabs" data-hscroll-ok>
+  <button type="button" class="tab active" role="tab" id="ctab-info" aria-controls="cpanel-info" aria-selected="true" data-ctab="info">{{ T "customers.tab.info" }}</button>
+  <button type="button" class="tab" role="tab" id="ctab-visits" aria-controls="cpanel-visits" aria-selected="false" tabindex="-1" data-ctab="visits">{{ T "customers.tab.visits" }}</button>
+  <button type="button" class="tab" role="tab" id="ctab-history" aria-controls="cpanel-history" aria-selected="false" tabindex="-1" data-ctab="history">{{ T "customers.address.history" }}</button>
 </div>
 
-<div class="card" style="margin-block-start:1rem">
-  <h2>{{ T "customers.notes.title" }}</h2>
-  {{ template "customer_notes" . }}
-</div>
-
-<div class="card" style="margin-block-start:1rem">
-  <h2>{{ T "customers.visits.title" }}</h2>
-  {{ if .visits }}
-  <ul style="list-style:none; margin:0; padding:0">
-    {{ range .visits }}
-    <li style="padding-block:.6rem; border-block-end:1px solid var(--border, #ddd)">
-      <div style="display:flex; flex-wrap:wrap; gap:.3rem .8rem; align-items:baseline; justify-content:space-between">
-        <span>
-          <strong>{{ datetime .At }}</strong>
-          {{ if .JournalHref }}<a href="{{ .JournalHref }}" style="display:inline-block; min-block-size:44px; line-height:44px; padding-inline:.4rem">{{ if .DisplayNo }}{{ .DisplayNo }}{{ else }}{{ .ReceiptNo }}{{ end }}</a>{{ else }}<span class="muted">{{ if .DisplayNo }}{{ .DisplayNo }}{{ else }}{{ .ReceiptNo }}{{ end }}</span>{{ end }}
-          {{ if eq .Status "voided" }}<span class="tag warn">{{ T "customers.visits.voided" }}</span>{{ end }}
-          {{ if eq .SaleType "return" }}<span class="tag">{{ T "customers.visits.return" }}</span>{{ end }}
-        </span>
-        <span style="text-align:end">{{ money .Total }}</span>
+<div role="tabpanel" id="cpanel-info" aria-labelledby="ctab-info" data-cpanel="info">
+  <div class="cust-cards">
+    <div class="card">
+      <dl class="cust-dl">
+        <dt class="muted">{{ T "customers.field.phone" }}</dt><dd>{{ if $c.Phone }}<a href="tel:{{ $c.Phone }}" dir="ltr">{{ $c.Phone }}</a>{{ else }}&ndash;{{ end }}</dd>
+        <dt class="muted">{{ T "customers.field.email" }}</dt><dd>{{ if $c.Email }}<a href="mailto:{{ $c.Email }}" dir="ltr">{{ $c.Email }}</a>{{ else }}&ndash;{{ end }}</dd>
+        <dd class="cust-offers">{{ if $c.MarketingConsent }}&#10003; {{ T "customers.consent.yes" }}{{ else }}{{ T "customers.consent.no" }}{{ end }}</dd>
+      </dl>
+      <div class="cust-actions">
+        {{ if .canWrite }}<a class="btn secondary sm" href="/customers/{{ $c.ID }}/edit">{{ T "customers.edit" }}</a>{{ end }}
       </div>
-      {{ if .Lines }}
-      <ul class="muted" style="margin:.3rem 0 0; padding-inline-start:1.2rem">
-        {{ range .Lines }}<li>{{ .Name }} × {{ qty .Quantity }}{{ if .StaffName }} · {{ .StaffName }}{{ end }}</li>{{ end }}
-      </ul>
-      {{ end }}
-    </li>
-    {{ end }}
-  </ul>
-  {{ if .moreVisits }}<p class="muted">{{ T "customers.visits.more" }}</p>{{ end }}
-  {{ else }}
-  <p class="muted">{{ T "customers.visits.empty" }}</p>
+    </div>
+    {{ if $c.HasDelivery }}{{ template "address_card" dict "Row" $c.Delivery "Title" (T "customers.field.delivery_address") "C" $c "W" .canWrite }}{{ end }}
+    {{ if $c.HasBilling }}{{ template "address_card" dict "Row" $c.Billing "Title" (T "customers.field.billing_address") "C" $c "W" .canWrite }}{{ end }}
+    <div class="card" data-testid="last-note">
+      <h2>{{ T "customers.notes.last" }}</h2>
+      {{ if .lastNote }}
+      <p class="muted" style="margin:0">{{ datetime .lastNote.CreatedAt }}{{ if .lastNote.AuthorName }} &middot; {{ .lastNote.AuthorName }}{{ end }}</p>
+      <p class="cust-lastnote"><bdi>{{ .lastNote.Note }}</bdi></p>
+      <div class="cust-actions">
+        {{ if .canWrite }}<a class="btn secondary sm" href="#visits" data-ctab-link="visits" data-then-click="[data-reveal='#note-edit-{{ .lastNote.ID }}']">{{ T "customers.edit" }}</a>{{ end }}
+        <a class="btn secondary sm" href="#visits" data-ctab-link="visits">{{ T "customers.notes.all" }}</a>
+      </div>
+      {{ else if .canWrite }}
+      <a class="btn secondary sm" href="#visits" data-ctab-link="visits" data-then-click="[data-reveal='#note-new']">+ {{ T "customers.visitnote.add" }}</a>
+      {{ else }}<p class="muted" style="margin:0">&ndash;</p>{{ end }}
+    </div>
+  </div>
+  {{ if .canWrite }}
+  <a class="btn add" href="/customers/{{ $c.ID }}/addresses/new{{ if and $c.HasDelivery (not $c.HasBilling) }}?kind=billing{{ end }}">+ {{ T "customers.address.add" }}</a>
   {{ end }}
 </div>
 
-<p style="margin-block-start:1rem"><a href="/settings#settings-data" style="display:inline-block; min-block-size:44px; line-height:44px">{{ T "customers.erase_link" }}</a></p>
+<div role="tabpanel" id="cpanel-visits" aria-labelledby="ctab-visits" data-cpanel="visits" hidden>
+  {{ if .vnErr }}<p class="tag warn" role="alert">{{ T .vnErr }}</p>{{ end }}
+  <p><a class="btn secondary sm" href="/journal?customer={{ $c.ID }}" data-testid="customer-purchases-journal">{{ T "customers.visits.in_journal" }}</a></p>
+  {{ if .lastVisit }}
+  <div class="card">
+    <h2>{{ T "customers.visits.last" }}</h2>
+    {{ template "visit_item" dict "V" .lastVisit "C" $c "W" .canWrite "Max" .maxVisitNote }}
+  </div>
+  {{ end }}
+  <div class="card">
+    <h2>{{ T "customers.notes.title" }}</h2>
+    {{ if .canWrite }}
+    <button type="button" class="btn add" data-reveal="#note-new" data-hide-self>+ {{ T "customers.visitnote.add" }}</button>
+    <form id="note-new" hidden method="post" hx-boost="false" action="/ui/customers/{{ $c.ID }}/visit-notes" class="cust-note-form">
+      <textarea name="note" rows="3" maxlength="{{ .maxVisitNote }}" dir="auto" data-osk-enter="newline" required aria-label="{{ T "customers.visitnote.add" }}"></textarea>
+      <div class="cust-save"><button type="button" class="btn secondary" data-cancel-reveal>{{ T "customers.form.cancel" }}</button><button class="btn primary" type="submit">{{ T "customers.visitnote.save" }}</button></div>
+    </form>
+    {{ end }}
+    {{ range .looseNotes }}{{ template "note_item" dict "N" . "C" $c "W" $.canWrite "Max" $.maxVisitNote }}{{ end }}
+  </div>
+  {{ if .visits }}
+  <div class="card">
+    <h2>{{ T "customers.visits.title" }}</h2>
+    {{ range .visits }}{{ template "visit_item" dict "V" . "C" $c "W" $.canWrite "Max" $.maxVisitNote }}{{ end }}
+    {{ if .moreVisits }}<p class="muted">{{ T "customers.visits.more" }}</p>{{ end }}
+  </div>
+  {{ else if not .lastVisit }}<p class="muted">{{ T "customers.visits.empty" }}</p>{{ end }}
+</div>
+
+<div role="tabpanel" id="cpanel-history" aria-labelledby="ctab-history" data-cpanel="history" hidden>
+  <div class="card">
+  {{ if .addrHistory }}
+  <ul class="cust-hist">
+    {{ range .addrHistory }}
+    <li>
+      <span class="tag">{{ if eq .Kind "billing" }}{{ T "customers.field.billing_address" }}{{ else }}{{ T "customers.field.delivery_address" }}{{ end }}</span>
+      <span class="muted">{{ date .ValidFrom }} &ndash; {{ if .ValidTo }}{{ date .ValidTo }}{{ else }}{{ T "customers.address.current" }}{{ end }} &middot; {{ .Orders }} {{ T "customers.address.orders" }}</span>
+      <bdi>{{ .Line }}{{ if .Address.Country }}, {{ countryName .Address.Country }}{{ end }}</bdi>
+    </li>
+    {{ end }}
+  </ul>
+  {{ else }}<p class="muted">{{ T "customers.address.none" }}</p>{{ end }}
+  </div>
+</div>
+<script src="/public/customer-tabs.js?v={{ assetv "public/customer-tabs.js" }}" defer></script>
+<script src="/public/customer-ui.js?v={{ assetv "public/customer-ui.js" }}" defer></script>
 {{ end }}
 
-{{/* The notes form or, on an additional till, the read-only text. Swapped
-     whole by the POST (hx-target="#customer-notes"). */}}
-{{ define "customer_notes" }}
-{{ $n := .notes }}
-<div id="customer-notes">
-  {{ if $n.replica }}
-  <p style="white-space:pre-wrap; margin:0">{{ $n.notes }}</p>
-  {{ if $n.errKey }}<p class="tag warn" role="status">{{ template "customer_notes_err" $n }}</p>{{ end }}
-  {{ else }}
-  <form hx-post="/ui/customers/{{ $n.idPath }}/notes" hx-target="#customer-notes" hx-swap="outerHTML" action="/ui/customers/{{ $n.idPath }}/notes" method="post">
-    <p class="muted" style="margin-block-start:0">{{ T "customers.notes.help" }}</p>
-    <textarea name="notes" rows="5" dir="auto" data-osk-enter="newline" maxlength="{{ $n.maxLength }}" aria-label="{{ T "customers.notes.title" }}" style="inline-size:100%; box-sizing:border-box">{{ $n.notes }}</textarea>
-    <p style="margin-block:.6rem 0">
-      <button class="btn primary" type="submit">{{ T "customers.notes.save" }}</button>
-    </p>
-    <p aria-live="polite" style="margin-block:.4rem 0">
-      {{ if $n.saved }}<span class="tag ok" role="status">{{ T "customers.notes.saved" }}</span>{{ end }}
-      {{ if $n.errKey }}<span class="tag warn" role="alert">{{ template "customer_notes_err" $n }}</span>{{ end }}
-    </p>
+{{/* Edit | Delete next to a row; Delete swaps the buttons for "Delete? Yes | No"
+     in place (no modal). Params: Del (POST url), Edit (href) or Reveal (selector). */}}
+{{ define "row_actions" }}
+<span class="cust-ask" data-ask-wrap>
+  <span class="cust-actions" data-ask-actions>
+    {{ if .Edit }}<a class="btn secondary sm" href="{{ .Edit }}">{{ T "customers.edit" }}</a>{{ end }}
+    {{ if .Reveal }}<button type="button" class="btn secondary sm" data-reveal="{{ .Reveal }}">{{ T "customers.edit" }}</button>{{ end }}
+    <button type="button" class="btn secondary sm" data-ask>{{ T "customers.ask.delete" }}</button>
+  </span>
+  <form method="post" hx-boost="false" action="{{ .Del }}" class="ask-strip" data-ask-strip hidden>
+    <strong>{{ T "customers.ask.question" }}</strong>
+    <button class="btn danger sm" type="submit">{{ T "customers.ask.yes" }}</button>
+    <button class="btn secondary sm" type="button" data-ask-no>{{ T "customers.ask.no" }}</button>
+  </form>
+</span>
+{{ end }}
+
+{{ define "address_card" }}
+{{ $r := .Row }}
+<div class="card">
+  <h2>{{ .Title }}</h2>
+  {{ if $r.Address.Company }}<p style="margin:0"><strong><bdi>{{ $r.Address.Company }}</bdi></strong></p>{{ end }}
+  <p style="margin:0"><bdi>{{ $r.Address.OneLine }}{{ if $r.Address.Country }}, {{ countryName $r.Address.Country }}{{ end }}</bdi></p>
+  {{ if $r.Phone }}<p style="margin:.3rem 0 0"><span class="muted">{{ T "customers.field.delivery_phone" }}</span> <bdi dir="ltr">{{ $r.Phone }}</bdi></p>{{ end }}
+  {{ if $r.Instructions }}<p style="margin:.3rem 0 0; white-space:pre-wrap"><bdi>{{ $r.Instructions }}</bdi></p>{{ end }}
+  {{ if $r.VATNumber }}<p style="margin:.3rem 0 0"><span class="muted">{{ T "customers.field.vat_number" }}</span> <bdi dir="ltr">{{ $r.VATNumber }}</bdi></p>{{ end }}
+  {{ if $r.Contact }}<p style="margin:.3rem 0 0"><span class="muted">{{ T "customers.field.billing_contact" }}</span> <bdi>{{ $r.Contact }}</bdi></p>{{ end }}
+  {{ if and .W $r.ID }}<div style="margin-block-start:.6rem">{{ template "row_actions" dict "Edit" (printf "/customers/%s/addresses/%s/edit" .C.ID $r.ID) "Del" (printf "/ui/customers/%s/addresses/%s/delete" .C.ID $r.ID) }}</div>{{ end }}
+</div>
+{{ end }}
+
+{{ define "note_item" }}
+{{ $n := .N }}
+<div class="cust-note">
+  <div class="muted">{{ datetime $n.CreatedAt }}{{ if $n.AuthorName }} &middot; {{ $n.AuthorName }}{{ end }}</div>
+  <div style="white-space:pre-wrap"><bdi>{{ $n.Note }}</bdi></div>
+  {{ if .W }}
+  {{ template "row_actions" dict "Reveal" (printf "#note-edit-%s" $n.ID) "Del" (printf "/ui/customers/%s/visit-notes/%s/delete" .C.ID $n.ID) }}
+  <form id="note-edit-{{ $n.ID }}" hidden method="post" hx-boost="false" action="/ui/customers/{{ .C.ID }}/visit-notes/{{ $n.ID }}" class="cust-note-form">
+    <textarea name="note" rows="3" maxlength="{{ .Max }}" dir="auto" data-osk-enter="newline" required aria-label="{{ T "customers.visitnote.add" }}">{{ $n.Note }}</textarea>
+    <div class="cust-save"><button type="button" class="btn secondary" data-cancel-reveal>{{ T "customers.form.cancel" }}</button><button class="btn primary" type="submit">{{ T "customers.visitnote.save" }}</button></div>
   </form>
   {{ end }}
 </div>
 {{ end }}
 
-{{/* The status text: only the length error carries the limit (%d). */}}
-{{ define "customer_notes_err" }}{{ if eq .errKey "customers.notes.error.max_length" }}{{ printf (T .errKey) .maxLength }}{{ else }}{{ T .errKey }}{{ end }}{{ end }}
+{{ define "visit_item" }}
+{{ $v := .V }}
+<div class="cust-visit">
+  <div style="display:flex; flex-wrap:wrap; gap:.3rem .8rem; align-items:baseline; justify-content:space-between">
+    <span>
+      <strong>{{ datetime $v.At }}</strong>
+      {{ if $v.JournalHref }}<a href="{{ $v.JournalHref }}">{{ if $v.DisplayNo }}{{ $v.DisplayNo }}{{ else }}{{ $v.ReceiptNo }}{{ end }}</a>{{ else }}<span class="muted">{{ if $v.DisplayNo }}{{ $v.DisplayNo }}{{ else }}{{ $v.ReceiptNo }}{{ end }}</span>{{ end }}
+      {{ if eq $v.Status "voided" }}<span class="tag warn">{{ T "customers.visits.voided" }}</span>{{ end }}
+      {{ if eq $v.SaleType "return" }}<span class="tag">{{ T "customers.visits.return" }}</span>{{ end }}
+    </span>
+    <span>{{ money $v.Total }}</span>
+  </div>
+  {{ if $v.Lines }}
+  <ul class="muted" style="margin:.3rem 0 0; padding-inline-start:1.2rem">
+    {{ range $v.Lines }}<li>{{ .Name }} &times; {{ qty .Quantity }}{{ if .StaffName }} &middot; {{ .StaffName }}{{ end }}</li>{{ end }}
+  </ul>
+  {{ end }}
+  {{ range $v.Notes }}{{ template "note_item" dict "N" . "C" $.C "W" $.W "Max" $.Max }}{{ end }}
+  {{ if .W }}
+  <button type="button" class="btn sm add" data-reveal="#vnote-{{ $v.SaleID }}" data-hide-self>+ {{ T "customers.visitnote.add" }}</button>
+  <form id="vnote-{{ $v.SaleID }}" hidden method="post" hx-boost="false" action="/ui/customers/{{ .C.ID }}/visit-notes" class="cust-note-form">
+    <input type="hidden" name="sale_id" value="{{ $v.SaleID }}">
+    <textarea name="note" rows="2" maxlength="{{ .Max }}" dir="auto" data-osk-enter="newline" required aria-label="{{ T "customers.visitnote.add" }}"></textarea>
+    <div class="cust-save"><button type="button" class="btn secondary" data-cancel-reveal>{{ T "customers.form.cancel" }}</button><button class="btn primary" type="submit">{{ T "customers.visitnote.save" }}</button></div>
+  </form>
+  {{ end }}
+</div>
+{{ end }}

@@ -78,6 +78,25 @@ const (
 	declineCodeReaderOffline = "reader_offline"
 	declineCodeReaderBusy    = "reader_busy"
 	declineCodeAuthFailed    = "auth_failed"
+	// Configuration / connectivity codes a card plugin prints when the
+	// payment never reached the card: not a card decline, so the cashier is
+	// not told the customer's card was declined.
+	declineCodeNoSecretKey      = "no_secret_key"
+	declineCodeInvalidSecretKey = "invalid_secret_key"
+	declineCodeNetworkError     = "network_error"
+	// Device refusals before any payment existed (internal/plugins
+	// tapDeclineWithReason): the reader could not start, is not in front, the
+	// shop is not set up for card payments, or this device is not confirmed.
+	declineCodeReaderNotReady      = "reader_not_ready"
+	declineCodeReaderNotForeground = "reader_not_foreground"
+	declineCodeNotOnboarded        = "not_onboarded"
+	declineCodeNotEnrolled         = "not_enrolled"
+	// ADR-0260 (card #8204): the reader choice or the Stripe App connection
+	// was refused before any payment existed.
+	declineCodeNoReaderChosen     = "no_reader_chosen"
+	declineCodeInvalidReader      = "invalid_reader"
+	declineCodeReaderModeMismatch = "reader_mode_mismatch"
+	declineCodeInvalidHostCred    = "invalid_host_credential"
 )
 
 // tenderDeclineKey maps a plugin decline to the message key shown to the
@@ -94,6 +113,28 @@ func tenderDeclineKey(exitErr *plugins.HandlerExitError) string {
 			return "pos.toast.payment_declined_reader_busy"
 		case declineCodeAuthFailed:
 			return "pos.toast.payment_declined_auth_failed"
+		case declineCodeNoSecretKey:
+			return "pos.toast.payment_declined_key_missing"
+		case declineCodeInvalidSecretKey:
+			return "pos.toast.payment_declined_key_rejected"
+		case declineCodeNetworkError:
+			return "pos.toast.payment_declined_network"
+		case declineCodeReaderNotReady:
+			return "pos.toast.payment_declined_reader_not_ready"
+		case declineCodeReaderNotForeground:
+			return "pos.toast.payment_declined_reader_not_foreground"
+		case declineCodeNotOnboarded:
+			return "pos.toast.payment_declined_not_onboarded"
+		case declineCodeNotEnrolled:
+			return "pos.toast.payment_declined_not_enrolled"
+		case declineCodeNoReaderChosen:
+			return "pos.toast.payment_declined_no_reader_chosen"
+		case declineCodeInvalidReader:
+			return "pos.toast.payment_declined_invalid_reader"
+		case declineCodeReaderModeMismatch:
+			return "pos.toast.payment_declined_reader_mode_mismatch"
+		case declineCodeInvalidHostCred:
+			return "pos.toast.payment_declined_connection_refresh"
 		}
 	}
 	return "pos.toast.payment_declined"
@@ -751,6 +792,12 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 				ownCaptured = false
 				logging.L().Warnf("payment outcome UNKNOWN — method %q, amount %d, authorize_request_id %s: the card may have been charged; the till is locked on this tender until it is retried and settled — check the provider before taking another payment", p.MethodID, amount.Minor(), requestID)
 				return "", &paymentOutcomeUnknownError{Method: p.MethodID}
+			}
+			// ADR-0258: a missing provider key is fetched from the cloud in the
+			// background for the NEXT attempt; this sale never waits for it.
+			if exitErr != nil {
+				kickKeyPullOnDecline(exitErr.DeclineCode())
+				noteHostCredentialDecline(ctx, d, exitErr.DeclineCode())
 			}
 			// A definitive decline: earlier approved legs are returned and the
 			// request ids are spent (ut-docs#6602).

@@ -1258,13 +1258,15 @@ window.utCurrency = (function(){
 // app.js is a static, non-templated asset, so it can't call {{ T }} itself;
 // this is the same data-attribute convention utCurrency (top of this file)
 // and base.html's data-conn-online/offline already use for the same reason.
-function renderNotice(el, level, text){
+function renderNotice(el, level, text, persist){
   if (!el) return;
   el.textContent = '';
   if (!text) return;
   var notice = document.createElement('div');
   notice.className = 'pos-notice ' + level;
   notice.setAttribute('role', level === 'error' ? 'alert' : 'status');
+  // ut-docs#8142: persist=true marks page state that scheduleToastDismiss keeps.
+  if (persist) notice.setAttribute('data-persist', '');
   var body = document.createElement('span');
   body.className = 'notice-text';
   body.textContent = text;
@@ -1285,6 +1287,11 @@ function scheduleToastDismiss(){
     // ut-docs#6154: a reusable notice (shown again by later actions) is never
     // auto-removed, hidden or not; only its own dismiss button hides it.
     if (toast.hasAttribute('data-reusable') || toast.hidden) return;
+    // ut-docs#8142: data-persist marks page state (a notice describing the
+    // page's current condition, e.g. the shadow-documents banner) rather than
+    // a toast: never auto-removed. Unlike data-reusable it is not a slot that
+    // later actions show again, so its dismiss button removes it.
+    if (toast.hasAttribute('data-persist')) return;
     // errors persist until dismissed; a critical notice (ADR-0176) stays until
     // a manager acknowledges it -- it never auto-expires.
     if (toast.classList.contains('error') || toast.classList.contains('critical')) return;
@@ -5098,3 +5105,14 @@ window.utTabBarFade = function (el) {
     setTimeout(function () { if (!left) window.location.assign(href); }, 1500);
   }, true);
 })();
+
+// Shop type reset page: "Tick all" / "Untick all" for the value checkboxes
+// (nothing is ticked until the manager asks; the form still posts only ticks).
+document.addEventListener('click', function (e) {
+  var b = e.target.closest ? e.target.closest('[data-check-all]') : null;
+  if (!b) return;
+  var form = b.closest('form');
+  if (!form) return;
+  var on = b.getAttribute('data-check-all') === '1';
+  form.querySelectorAll('input[type="checkbox"][name="apply_values[]"]').forEach(function (c) { c.checked = on; });
+});

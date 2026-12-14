@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/universaltill/universal-till/internal/auth"
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/pages/catalog"
 	"github.com/universaltill/universal-till/internal/pages/common"
@@ -194,5 +195,20 @@ func TestCutoutOffer_CashierNeverSeesIt(t *testing.T) {
 	req = auth.WithUser(httptest.NewRequest(http.MethodGet, "/catalog", nil), manager)
 	if got := aiCutoutOffered(req, dp); got != cutoutEngineService {
 		t.Fatalf("aiCutoutOffered: %q for a manager with the service configured, want %q", got, cutoutEngineService)
+	}
+}
+
+// The on-reader app (4 GB, Chromium 95 WebView) cannot run the on-device
+// model safely: the renderer was killed and the app restarted. There the
+// built-in engine is not offered; a configured shop service still is.
+func TestCutoutOffer_ReaderAppHasNoBuiltInModel(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	t.Setenv("UT_AI_IMAGE_PROVIDER", "")
+	t.Setenv("UT_AI_IMAGE_ENDPOINT", "")
+	defer buildinfo.OverrideChannelForTest(buildinfo.ChannelReader)()
+	dp, _ := newSeededPagesDeps(t)
+	req := httptest.NewRequest(http.MethodGet, "/catalog", nil)
+	if got := aiCutoutOffered(req, dp); got != "" {
+		t.Fatalf("aiCutoutOffered on the reader app = %q, want none", got)
 	}
 }

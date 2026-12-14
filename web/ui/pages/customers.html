@@ -1,7 +1,15 @@
 {{ define "content" }}
 <div class="page-head">
   <h1>{{ T "nav.customers" }} {{ helpLink "customers" }}</h1>
+  {{ if not .SyncPrimary }}
+  <span style="display:flex; flex-wrap:wrap; gap:.5rem">
+    <a class="btn primary" href="/customers/new">{{ T "customers.add" }}</a>
+    <a class="btn secondary" href="/import">{{ T "customers.import" }}</a>
+  </span>
+  {{ end }}
 </div>
+<p id="customer-remove-msg" class="muted" role="status" aria-live="polite" style="margin:0"></p>
+<script src="/public/customer-remove.js?v={{ assetv "public/customer-remove.js" }}" defer></script>
 
 {{ if .SyncPrimary }}
 {{/* ut-docs#7946: an additional till shows only the visits rung up here
@@ -13,6 +21,17 @@
   <span>{{ T "sync.banner_open_primary_unavailable" }}</span>
   {{ end }}
 </div>
+{{ end }}
+
+{{ if and (not .SyncPrimary) .isManager }}
+<form class="card" method="post" action="/ui/customers/quick-add-setting" hx-boost="false" style="margin-block-end:1rem">
+  <input type="hidden" name="enabled" value="{{ if .quickAdd }}false{{ else }}true{{ end }}">
+  <p><strong>{{ T "customers.quickadd.title" }}</strong>
+    <span class="chip {{ if .quickAdd }}chip-ok{{ end }}">{{ if .quickAdd }}{{ T "customers.quickadd.on" }}{{ else }}{{ T "customers.quickadd.off" }}{{ end }}</span></p>
+  <p class="muted">{{ T "customers.quickadd.help" }}</p>
+  {{ if .quickAddErr }}<p class="login-error" role="alert">{{ T .quickAddErr }}</p>{{ end }}
+  <button type="submit" class="btn secondary">{{ if .quickAdd }}{{ T "customers.quickadd.turn_off" }}{{ else }}{{ T "customers.quickadd.turn_on" }}{{ end }}</button>
+</form>
 {{ end }}
 
 <div class="card">
@@ -39,6 +58,12 @@
   <td><a href="{{ .Href }}" style="display:inline-block; min-block-size:44px; line-height:44px">{{ .Name }}</a></td>
   <td>{{ if .Phone }}<bdi dir="ltr">{{ .Phone }}</bdi>{{ end }}</td>
   <td>{{ if .LastVisit }}{{ date .LastVisit }}{{ else }}<span class="muted">{{ T "customers.no_visits" }}</span>{{ end }}</td>
+  {{ if $.canWrite }}<td style="white-space:nowrap">
+    <a class="btn secondary" href="{{ .Href }}/edit">{{ T "customers.edit" }}</a>
+    <button class="btn secondary" type="button" data-customer-remove="{{ .ID }}" data-after="row"
+      data-question="{{ T "customers.remove.confirm" }}" data-ok="{{ T "customers.remove.ok" }}" data-dismiss="{{ T "customers.remove.keep" }}"
+      data-done="{{ T "customers.remove.done" }}">{{ T "customers.remove" }}</button>
+  </td>{{ end }}
 </tr>
 {{ end }}
 {{ end }}
@@ -46,7 +71,7 @@
 {{ define "customers_more_row" }}
 {{ if .more }}
 <tr id="customers-more">
-  <td colspan="3">
+  <td colspan="4">
     <button class="btn secondary" type="button" hx-get="{{ .moreHref }}" hx-target="#customers-more" hx-swap="outerHTML">{{ T "customers.load_more" }}</button>
   </td>
 </tr>
@@ -64,6 +89,7 @@
           <th>{{ T "customers.col.name" }}</th>
           <th>{{ T "customers.col.phone" }}</th>
           <th>{{ T "customers.col.last_visit" }}</th>
+          {{ if $l.canWrite }}<th><span class="visually-hidden">{{ T "customers.col.actions" }}</span></th>{{ end }}
         </tr>
       </thead>
       <tbody>
@@ -75,7 +101,13 @@
   {{ else if $l.filtered }}
   <p class="muted">{{ T "customers.no_match" }}</p>
   {{ else }}
-  <p class="muted">{{ T "customers.empty" }}</p>
+  <p class="muted">{{ T "customers.empty_hand" }}</p>
+  {{ if $l.canWrite }}
+  <p style="display:flex; flex-wrap:wrap; gap:.5rem">
+    <a class="btn primary" href="/customers/new">{{ T "customers.add" }}</a>
+    <a class="btn secondary" href="/import">{{ T "customers.import" }}</a>
+  </p>
+  {{ end }}
   {{ end }}
 </div>
 {{ end }}

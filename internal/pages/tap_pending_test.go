@@ -1090,3 +1090,38 @@ func TestTapSettle_KeyHeldAtJournalClose_7390(t *testing.T) {
 		wantKeyFree(t, "att-1")
 	})
 }
+
+// Reader bug 2026-12-13: the device refused to start (reader not ready, device
+// not confirmed...) and the pay sheet still said "Card declined". A device
+// refusal is a start failure with its own words; only a card decision is a
+// decline.
+func TestTapGate_DeviceRefusalCodesAreStartFailuresNotCardDeclines(t *testing.T) {
+	cases := map[string]string{
+		"reader_not_ready":      "tap.start_failed.not_ready",
+		"reader_not_foreground": "tap.start_failed.not_ready",
+		"not_onboarded":         "tap.start_failed.not_ready",
+		"not_enrolled":          "tap.start_failed.setup_again",
+		"reader_busy":           "tap.reader.busy_result",
+	}
+	for code, want := range cases {
+		t.Run(code, func(t *testing.T) {
+			e := tapRig(t)
+			e.plugin.answer = func(int) string { return "DECLINE:" + code }
+			e.broker.setStatus(piStatus("requires_payment_method", 0))
+			rec := e.tender(t)
+			e.wantText(t, rec, want)
+			if strings.Contains(bodyText(rec), enText(t, "tap.result.declined")) {
+				t.Fatalf("%s shown as a card decline: %s", code, rec.Body.String())
+			}
+			if e.dp.Engine.TenderLock() != "" {
+				t.Fatal("nothing was charged: the basket must stay unlocked")
+			}
+		})
+	}
+	t.Run("a card decline stays a card decline", func(t *testing.T) {
+		e := tapRig(t)
+		e.plugin.answer = func(int) string { return "DECLINE:insufficient_funds" }
+		e.broker.setStatus(piStatus("requires_payment_method", 0))
+		e.wantText(t, e.tender(t), "tap.result.declined")
+	})
+}

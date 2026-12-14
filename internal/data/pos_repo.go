@@ -121,6 +121,10 @@ type SaleJournalEntry struct {
 	// when TillID is '' or the till is no longer enrolled).
 	TillID   string
 	TillName string
+	// CustomerID/CustomerName: who the sale was for ('' when no customer was
+	// attached, or the customer was erased).
+	CustomerID   string
+	CustomerName string
 }
 
 // SalesJournalFilter narrows ListSalesJournal. AllTills=true ignores TillID
@@ -135,7 +139,9 @@ type SalesJournalFilter struct {
 	// Search finds a sale by either number (ut-docs#6663): the exact receipt
 	// number, the exact order number, or the digits a receipt number ends in.
 	Search string
-	Limit  int
+	// CustomerID narrows to one customer's sales and returns ('' = all).
+	CustomerID string
+	Limit      int
 }
 
 type QueuedSale struct {
@@ -6218,6 +6224,11 @@ VALUES (?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
 	if err != nil {
 		return fmt.Errorf("insert sale: %w", err)
 	}
+	if p.CustomerID != "" {
+		if err := recordSaleAddress(ctx, r.exec(tx), p.SaleID, p.CustomerID); err != nil {
+			return fmt.Errorf("insert sale: customer address: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -6830,6 +6841,18 @@ func (r *POSRepo) EraseCustomer(ctx context.Context, id, actorID, blockedActorID
 	}
 	if err := stripCustomerFromHeldSales(ctx, tx, id, true); err != nil {
 		return false, fmt.Errorf("erase customer: %w", err)
+	}
+	// ut-docs#8120 slice 3: the visit notes go with the person (they are free
+	// text about them); deleted explicitly, not left to a pragma-dependent cascade.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM customer_visit_notes WHERE customer_id = ?`, id); err != nil {
+		return false, fmt.Errorf("erase customer notes: %w", err)
+	}
+	// Owner 2026-12-12: every address row of the customer and the sales' links to
+	// them go too (the sales stay, anonymous, like the rest of this function).
+	for _, q := range []string{`DELETE FROM customer_address WHERE customer_id = ?`, `DELETE FROM sale_customer_address WHERE customer_id = ?`} {
+		if _, err := tx.ExecContext(ctx, q, id); err != nil {
+			return false, fmt.Errorf("erase customer addresses: %w", err)
+		}
 	}
 	// ADR-0168 §5: remember the erasure (salted hashes + link tombstones)
 	// before the row, and with it the email and phone, is gone.
@@ -8507,9 +8530,11 @@ func (r *POSRepo) ListSalesJournal(ctx context.Context, f SalesJournalFilter) ([
 	}
 	query := `
 SELECT s.receipt_no, s.total, s.tender_type, s.sync_status, s.created_at, s.till_id, COALESCE(t.name, '') AS till_name,
-       COALESCE(s.display_no, ''), s.id, s.sale_type
+       COALESCE(s.display_no, ''), s.id, s.sale_type,
+       COALESCE(s.customer_id, ''), COALESCE(c.name, '')
 FROM sales s
 LEFT JOIN tills t ON t.id = s.till_id
+LEFT JOIN customers c ON c.id = s.customer_id
 WHERE 1=1
 `
 	args := []any{}
@@ -8522,9 +8547,13 @@ WHERE 1=1
 		args = append(args, f.Day)
 	}
 	if q := strings.TrimSpace(f.Search); q != "" {
-		query += ` AND (s.receipt_no = ? OR s.display_no = ? OR s.receipt_no LIKE ? ESCAPE '\')`
+		query += ` AND (s.receipt_no = ? OR s.display_no = ? OR s.receipt_no LIKE ? ESCAPE '\' OR c.name LIKE ? ESCAPE '\')`
 		esc := likeLiteral.Replace(q)
-		args = append(args, q, q, "%"+esc)
+		args = append(args, q, q, "%"+esc, "%"+esc+"%")
+	}
+	if f.CustomerID != "" {
+		query += ` AND s.customer_id = ?`
+		args = append(args, f.CustomerID)
 	}
 	query += ` ORDER BY s.created_at DESC LIMIT ?`
 	args = append(args, limit+1)
@@ -8537,7 +8566,7 @@ WHERE 1=1
 	var out []SaleJournalEntry
 	for rows.Next() {
 		var entry SaleJournalEntry
-		if err := rows.Scan(&entry.ReceiptNo, &entry.Total, &entry.TenderType, &entry.SyncStatus, &entry.CreatedAt, &entry.TillID, &entry.TillName, &entry.DisplayNo, &entry.ID, &entry.SaleType); err != nil {
+		if err := rows.Scan(&entry.ReceiptNo, &entry.Total, &entry.TenderType, &entry.SyncStatus, &entry.CreatedAt, &entry.TillID, &entry.TillName, &entry.DisplayNo, &entry.ID, &entry.SaleType, &entry.CustomerID, &entry.CustomerName); err != nil {
 			return nil, false, fmt.Errorf("scan sales journal: %w", err)
 		}
 		out = append(out, entry)

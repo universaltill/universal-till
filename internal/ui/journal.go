@@ -31,6 +31,9 @@ type JournalViewData struct {
 	Day          string
 	// Search is the receipt/order number the operator typed (ut-docs#6663).
 	Search string
+	// CustomerID/CustomerName: the journal is narrowed to one customer (the
+	// chip shows the name, its clear link drops the filter).
+	CustomerID, CustomerName string
 
 	// IsReplica/ExplicitCrossTillOnReplica are the B2 fix (ut-docs#550
 	// review): a replica's own sales table never accumulates sibling

@@ -114,3 +114,4 @@ On **Menu > Administration > Fiscal / TSE provider** the **Signing** card shows 
 
 - Nothing here sets the shop up as live. Saving a token does not switch the till to the signing service for sales; the provider choice does that.
 - The till records who saved or removed the token and who asked for a recovery receipt. The token and the PIN are never written to the log or the audit trail; a test or recovery records only whether it passed and, if not, the failed step.
+- After a successful test, the page may list tills that have no entry in the fiscal register yet. Registering each till and its TSE with your tax office is your own duty and the till does not do it; see the "Reminder for tills without an entry" section in the Fiscal register help topic.

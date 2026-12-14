@@ -80,6 +80,23 @@ On an iPhone the Tap to Pay button always keeps Apple's name, "Tap to Pay on iPh
 
 **Refunds.** A card refund goes back through the same provider. With a bill split over several card payments, the refund screen asks which payment the refund goes back to. SumUp lists a refund as a separate entry in its dashboard, and the original payment still shows as paid there.
 
+## Card keys kept in the cloud
+
+On a paid shop, the Stripe or SumUp key you save in my. is kept in the cloud, encrypted for your shop only. A till that has the plugin installed fetches the key by itself: when it starts, after it has checked in, and after a payment was declined because the key was missing. The sale in front of you never waits for it; try the payment again a minute later.
+
+A key you type on a till under **Plugins → settings** is saved to the cloud as well. Under the key field a small label tells you where things stand:
+
+- **Key received from the cloud:** this till has the key.
+- **Key up to date:** nothing newer exists.
+- **No key saved in the cloud:** save one in my. or type it on this till.
+- **Key removed in the cloud:** the key was removed and has been cleared here too.
+- **Key saved to the cloud:** the key typed on this till is now in the cloud.
+- **The cloud has a newer key:** the cloud copy wins; the key typed here is kept until the till fetches the newer one.
+- **Key not available, will retry:** the till could not reach the cloud. Cash and the rest of the sale are not affected.
+- **Waiting for this till to register:** the till tells the cloud who it is at its next check-in.
+
+Live card keys are never sent: only test keys are kept in the cloud. A free shop keeps its keys on its tills only.
+
 ## Configuring payment methods
 
 Once at least one payment method exists on the till (cash, card, gift card and voucher are there out of the box; a payment plugin adds its own branded method alongside them), a **Payments** card appears on **Settings**:
@@ -188,4 +205,4 @@ To sell a gift voucher, or take one the till issued as payment, use the **Split*
 
 ## Refunding a payment
 
-Refunds are started from the sale itself, not from this panel — open the original sale under Journal → sale history and choose **Refund**. The refund screen always offers cash, plus whichever other methods were actually used on that specific sale — so a split cash-and-card sale can be refunded into either, but the method list never grows an unrelated method the sale never used. See **[Selling & checkout](/help/sell)**'s refund step for the full walkthrough, including how a service charge is refunded proportionally. A card refund finds the original card payment from the sale itself, on any till, even if the card plugin was reinstalled since. If a card sale was taken before the till recorded the provider's reference for it, the refund is declined and you refund that card payment in your card provider's dashboard instead. While a refund is being sent, the **Refund** button greys out and **Sending refund…** shows beside it, and if the same screen submits it again in that moment, it is refused with a message. Repeating the same refund from another tab or device is not stopped by the button, so check the receipt's returns before refunding again. While a card refund of a sale is not confirmed, the till refuses a different refund of that sale from any tab or device (another payment, amount or method, cash too); open the refund screen again and repeat the same refund.
+Refunds are started from the sale itself, not from this panel — open the original sale under Journal → sale history and choose **Refund**. The refund screen always offers cash, plus whichever other methods were actually used on that specific sale — so a split cash-and-card sale can be refunded into either, but the method list never grows an unrelated method the sale never used. See **[Selling & checkout](/help/sell)**'s refund step for the full walkthrough, including how a service charge is refunded proportionally. A card refund finds the original card payment from the sale itself, on any till, even if the card plugin was reinstalled since. If a card sale was taken before the till recorded the provider's reference for it, the refund is declined and you refund that card payment in your card provider's dashboard instead. While a refund is being sent, the **Refund** button greys out and **Sending refund…** shows beside it, and if the same screen submits it again in that moment, it is refused with a message. Repeating the same refund from another tab or device is not stopped by the button, so check the receipt's returns before refunding again. While a card refund of a sale is not confirmed, the till refuses a different refund of that sale from any tab or device (another payment, amount or method, cash too); open the refund screen again and repeat the same refund. Opening the refund screen again while a refund of that sale is not confirmed fills in that refund (quantities, method and payment) and shows a note saying so; tap **Refund** unchanged to ask the payment provider again. If the till cannot fill it in (for example a refund started before this update), the note names the refund's amount and method so you can enter exactly that refund.

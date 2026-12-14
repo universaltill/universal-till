@@ -5,7 +5,10 @@ name: ios-ci
 # android-ci.yml: always triggered (path-filtered triggers skipped real
 # pushes there, ut-docs#1658), with the expensive steps gated on an in-job
 # `git diff`, so a PR that touches neither ios/** nor mobile/** pays only
-# for a checkout.
+# for a checkout. The diff is the PR's own change (merge commit vs its first
+# parent), never base.sha against the merge commit, which also counted
+# everything main gained since the PR branched (ut-docs#8169;
+# scripts/ci/ios-ci-gate.sh).
 #
 # Unsigned and simulator-only: no Apple credentials are used here. Signing
 # and the TestFlight upload are ios-testflight.yml (ut-docs#3069), which
@@ -17,8 +20,10 @@ on:
   push:
     branches: [main]
   pull_request:
+  # ut-docs#8169: a maintainer can run the simulators on main on demand.
+  workflow_dispatch:
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -26,8 +31,9 @@ jobs:
   # iOS at all. The macOS jobs used to start first and skip themselves, so a PR
   # that touched no iOS file still queued for a scarce macOS runner (and the
   # xcode-27 preview image) just to check out and exit. Same trigger (always),
-  # same definition of "touches iOS" (scripts/ci/ios-changed-files.sh); the
-  # macOS jobs now run only when it says so, and show as skipped otherwise.
+  # same definition of "touches iOS" (scripts/ci/ios-changed-files.sh), reached
+  # through scripts/ci/ios-ci-gate.sh (ut-docs#8169); the macOS jobs now run
+  # only when it says so, and show as skipped otherwise.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -35,31 +41,19 @@ jobs:
       ios: ${{ steps.filter.outputs.match }}
     steps:
       - uses: actions/checkout@v7
-      - name: Fetch diff base
-        run: |
-          set -euo pipefail
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            BASE="${{ github.event.pull_request.base.sha }}"
-          else
-            BASE="${{ github.event.before }}"
-          fi
-          echo "BASE=$BASE" >> "$GITHUB_ENV"
-          git fetch --depth=1 origin "$BASE" || true
+        with:
+          # The PR checkout is the merge commit; depth 2 holds both parents.
+          fetch-depth: 2
       - name: Determine whether this change touches the iOS app
         id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+          UT_BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
-          if git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
-            changed="$(git diff --name-only "$BASE" "${{ github.sha }}")"
-          else
-            changed="ios/unknown-cannot-diff"
-          fi
-          echo "$changed"
-          if bash scripts/ci/ios-changed-files.sh <<<"$changed"; then
-            echo "match=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "match=false" >> "$GITHUB_OUTPUT"
-          fi
+          m="$(bash scripts/ci/ios-ci-gate.sh "$EVENT")"
+          case "$m" in true|false) ;; *) echo "::error::ios-ci-gate printed '$m'"; exit 1;; esac
+          echo "match=$m" >> "$GITHUB_OUTPUT"
 
   simulator:
     needs: changes
@@ -72,33 +66,19 @@ jobs:
     timeout-minutes: 60
     steps: &ios_steps
       - uses: actions/checkout@v7
-      - name: Fetch diff base
-        # `|| true`: a new branch or a force-pushed `before` has nothing to
-        # fetch — handled as "can't prove it's unrelated" below.
-        run: |
-          set -euo pipefail
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            BASE="${{ github.event.pull_request.base.sha }}"
-          else
-            BASE="${{ github.event.before }}"
-          fi
-          echo "BASE=$BASE" >> "$GITHUB_ENV"
-          git fetch --depth=1 origin "$BASE" || true
+        with:
+          # The PR checkout is the merge commit; depth 2 holds both parents.
+          fetch-depth: 2
       - name: Determine whether this change touches the iOS app
         id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+          UT_BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
-          if git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
-            changed="$(git diff --name-only "$BASE" "${{ github.sha }}")"
-          else
-            changed="ios/unknown-cannot-diff"
-          fi
-          echo "$changed"
-          if bash scripts/ci/ios-changed-files.sh <<<"$changed"; then
-            echo "match=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "match=false" >> "$GITHUB_OUTPUT"
-          fi
+          m="$(bash scripts/ci/ios-ci-gate.sh "$EVENT")"
+          case "$m" in true|false) ;; *) echo "::error::ios-ci-gate printed '$m'"; exit 1;; esac
+          echo "match=$m" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@v7
         if: steps.filter.outputs.match == 'true'
         with:

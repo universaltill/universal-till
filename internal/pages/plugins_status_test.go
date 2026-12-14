@@ -186,6 +186,7 @@ func TestInstallFromMarketplaceFailurePersistsOperatorVisibleStatus(t *testing.T
 		CatalogRepo: repo,
 	}
 
+	pinStoreIdentity(t, deps)
 	mux := http.NewServeMux()
 	registerPluginAPI(mux, deps)
 

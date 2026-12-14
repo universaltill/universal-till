@@ -19,7 +19,7 @@ func TestCheckinHookReportsCityAndShopDetails(t *testing.T) {
 		shopdetails.KeyCity:          "  Leeds ",
 		shopdetails.KeySharing:       shopdetails.SharingOn,
 		shopdetails.KeyNoticeVersion: shopdetails.NoticeVersion,
-		shopdetails.KeyStreet:        "Market Street",
+		shopdetails.KeyLine1:         "Market Street",
 		shopdetails.KeyWebsite:       "https://myshop.example",
 	}); err != nil {
 		t.Fatal(err)
@@ -29,7 +29,7 @@ func TestCheckinHookReportsCityAndShopDetails(t *testing.T) {
 		t.Errorf("city = %v, want Leeds", extra["city"])
 	}
 	want := map[string]any{"sharing": "on", "notice_version": shopdetails.NoticeVersion,
-		"values": map[string]string{"street": "Market Street", "website": "https://myshop.example"}}
+		"values": map[string]string{"line1": "Market Street", "website": "https://myshop.example"}}
 	if !reflect.DeepEqual(extra["shop_details"], want) {
 		t.Errorf("shop_details = %#v, want %#v", extra["shop_details"], want)
 	}
@@ -39,8 +39,8 @@ func TestCheckinHookOmitsRefusedCityAndUndecidedDetails(t *testing.T) {
 	dp := newCloudSyncTestDeps(t)
 	ctx := t.Context()
 	if err := dp.Settings.SetMany(ctx, map[string]string{
-		shopdetails.KeyCity:   "Leeds‮sdeel",
-		shopdetails.KeyStreet: "Market Street", // never decided: nothing is sent
+		shopdetails.KeyCity:  "Leeds‮sdeel",
+		shopdetails.KeyLine1: "Market Street", // never decided: nothing is sent
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestCheckinHookReplicaSendsNoCityOrDetails(t *testing.T) {
 		"sync.primary_url":     "https://main.example.lan",
 		shopdetails.KeyCity:    "Leeds",
 		shopdetails.KeySharing: shopdetails.SharingOn,
-		shopdetails.KeyStreet:  "Market Street",
+		shopdetails.KeyLine1:   "Market Street",
 	}); err != nil {
 		t.Fatal(err)
 	}

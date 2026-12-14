@@ -39,6 +39,7 @@ type readerPickerRow struct {
 	Default      bool   `json:"default"`
 	LastUsed     bool   `json:"last_used"` // a payment was taken on this reader (the "Last used" tag needs it)
 	OfflineKey   string `json:"-"`         // i18n key of the offline note (template only)
+	BuiltIn      bool   `json:"-"`         // the on-reader app's own reader (template shows short labels only)
 }
 
 // readerOfflineKey is the picker's offline note for a reader kind (ADR-0205
@@ -184,6 +185,12 @@ func buildReaderPicker(ctx context.Context, d *common.Deps, method string) (read
 		if c.Kind == data.CardReaderKindExternal {
 			a = cardreaders.Answer{State: cardreaders.Ready}
 		}
+		// The on-reader app's own reader has nothing to probe (the plugin answers "not_managed"): it is
+		// the device itself, so it reads Ready, never Unknown / "Could not check".
+		builtIn := buildinfo.OnReaderApp() && c.Transport == data.CardReaderTransportDeviceOwn
+		if builtIn {
+			a = cardreaders.Answer{State: cardreaders.Ready}
+		}
 		switch {
 		case view.Pinned:
 			a = cardreaders.Answer{State: cardreaders.Unknown}
@@ -193,7 +200,10 @@ func buildReaderPicker(ctx context.Context, d *common.Deps, method string) (read
 		row := readerPickerRow{
 			ID: c.ID, Name: c.Name, Method: c.MethodKey, ProviderName: names[c.MethodKey], Kind: c.Kind, OfflineKey: readerOfflineKey(c.Kind),
 			State: string(a.State), Reason: reasonKeyFor(a.State, a.Reason), Selectable: a.State.Selectable(),
-			LastUsed: c.LastUsedAt != "",
+			LastUsed: c.LastUsedAt != "", BuiltIn: builtIn,
+		}
+		if builtIn {
+			row.OfflineKey = ""
 		}
 		if row.State == string(cardreaders.Ready) {
 			row.Reason = ""
@@ -275,6 +285,28 @@ type readerSettingsView struct {
 	Msg, MsgKind string
 	MsgArg       string
 	Restored     bool
+	// CanFind: an installed plugin can list the account's readers (Find readers).
+	CanFind bool
+	// Found is the result of a Find readers action, nil before one ran.
+	Found *readerFindView
+}
+
+// readerFindView is what a Find readers action shows (ADR-0260).
+type readerFindView struct {
+	Rows []foundReaderRow
+	// Ran: the provider answered; an empty Rows then means no reader exists.
+	Ran bool
+	// Err is a known list error code ("" = none), shown as a label.
+	Err string
+	// AutoAdded names the reader a test shop got added for it.
+	AutoAdded string
+	// Replace: opened because a typed value was not a reader id.
+	Replace bool
+}
+
+type foundReaderRow struct {
+	ID, Label, DeviceType, Status, Mode string
+	Online, Already                     bool
 }
 
 func buildReaderSettings(ctx context.Context, d *common.Deps) (readerSettingsView, error) {
@@ -302,6 +334,9 @@ func buildReaderSettings(ctx context.Context, d *common.Deps) (readerSettingsVie
 		pluginName[e.EntryKey] = e.PluginName
 		if ok {
 			view.Providers = append(view.Providers, readerProviderOption{Key: e.EntryKey, Name: e.Label})
+			if e.EntryKey == stripeMethod {
+				view.CanFind = !buildinfo.OnReaderApp()
+			}
 		}
 	}
 	seenUpdate := map[string]bool{}
@@ -337,8 +372,51 @@ func readerAudit(d *common.Deps, r *http.Request, id, action string, payload map
 	settingsAudit(r, data.NewPOSRepo(d.Db), elevationCheck{Outcome: allowed, ActorID: settingsActorID(r)}, "card_reader", id, action, payload)
 }
 
+// autoAddTestShopReaders is ADR-0260 §5: opening Settings > Payments > Card
+// readers on a test shop adds a provider's single online reader (source auto).
+// Best effort: it never fails the page (offline-first), and a live shop never
+// reaches the provider.
+func autoAddTestShopReaders(r *http.Request, d *common.Deps) {
+	// The reader app never adds a reader (ADR-0235; the POST refuses too).
+	if buildinfo.OnReaderApp() || !isTestShop(r.Context(), d) {
+		return
+	}
+	// One deadline for the whole pass, so N providers on a dead network cost
+	// one wait on page open, not N.
+	ctx, cancel := context.WithTimeout(r.Context(), cardreaders.Deadline)
+	defer cancel()
+	plug := data.NewPluginRepo(d.Db)
+	entries, err := plug.ListPaymentEntries(ctx)
+	if err != nil {
+		logging.L().Warnf("card readers: auto-add: %v", err)
+		return
+	}
+	repo := data.NewCardReaderRepo(d.Db)
+	for _, e := range entries {
+		ok, err := plug.HasActiveHook(ctx, e.PluginID, readersHook(e.EntryKey))
+		if err != nil || !ok {
+			continue
+		}
+		// Only a method with no reader yet is ever auto-added: skip the
+		// provider call entirely otherwise (AddDiscovered re-checks in its tx).
+		if have, err := repo.ListActiveByMethod(ctx, e.EntryKey); err != nil || len(have) > 0 {
+			continue
+		}
+		name := e.Label
+		if name == "" {
+			name = e.EntryKey
+		}
+		res := cardreaders.AutoAdd(ctx, cardreaders.AutoAddInput{Method: e.EntryKey, PluginID: e.PluginID, TestShop: true, FallbackName: name}, readerListQuerier(d), repo)
+		if !res.Added {
+			continue
+		}
+		cardreaders.SharedCache().Reset()
+		readerAudit(d, r, res.ID, "card_reader_added", map[string]any{"method": e.EntryKey, "name": res.Name, "kind": res.Kind, "source": data.CardReaderSourceAuto})
+	}
+}
+
 func registerCardReaderSettings(mux *http.ServeMux, d *common.Deps) {
-	renderBody := func(w http.ResponseWriter, r *http.Request, status int, msgKey, msgKind, arg string) {
+	renderBodyFound := func(w http.ResponseWriter, r *http.Request, status int, msgKey, msgKind, arg string, found *readerFindView) {
 		view, err := buildReaderSettings(r.Context(), d)
 		if err != nil {
 			logging.L().Errorf("card readers: settings: %v", err)
@@ -346,9 +424,13 @@ func registerCardReaderSettings(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		view.Msg, view.MsgKind, view.MsgArg = msgKey, msgKind, arg
+		view.Found = found
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(status)
 		httpx.RenderPartial("ui/partials/card_reader_settings_body.html", view)(w, r)
+	}
+	renderBody := func(w http.ResponseWriter, r *http.Request, status int, msgKey, msgKind, arg string) {
+		renderBodyFound(w, r, status, msgKey, msgKind, arg, nil)
 	}
 	fail := func(w http.ResponseWriter, r *http.Request, err error) {
 		key, status := "common.error.server", http.StatusInternalServerError
@@ -371,6 +453,11 @@ func registerCardReaderSettings(mux *http.ServeMux, d *common.Deps) {
 	mux.HandleFunc("GET /settings/card-readers", func(w http.ResponseWriter, r *http.Request) {
 		if !requirePage(d, w, r, "settings") {
 			return
+		}
+		// requirePage already checked "settings"; this is the same gate as the
+		// POST routes' readerSettingsDenied, kept explicit next to the write.
+		if canPerform(d, r, "settings") {
+			autoAddTestShopReaders(r, d)
 		}
 		view, err := buildReaderSettings(r.Context(), d)
 		if err != nil {
@@ -410,11 +497,18 @@ func registerCardReaderSettings(mux *http.ServeMux, d *common.Deps) {
 				return
 			}
 			cardreaders.SharedCache().Reset()
-			readerAudit(d, r, c.ID, "card_reader_added", map[string]any{"method": c.MethodKey, "name": c.Name, "kind": c.Kind})
+			readerAudit(d, r, c.ID, "card_reader_added", map[string]any{"method": c.MethodKey, "name": c.Name, "kind": c.Kind, "source": data.CardReaderSourceManual})
 			renderBody(w, r, http.StatusOK, "card_reader.settings.saved", "ok", "")
 			return
 		}
 		method := strings.ToLower(strings.TrimSpace(r.Form.Get("method_key")))
+		// ADR-0260: a typed label such as TESTS710 is not a reader id. Say so,
+		// and offer the account's real readers to take instead (one tap).
+		if typed := strings.TrimSpace(r.Form.Get("reader_ref")); method == stripeMethod && !cardreaders.IsReaderID(typed) {
+			fv := foundView(r.Context(), d, findReaders(r.Context(), d, method, false), true)
+			renderBodyFound(w, r, http.StatusUnprocessableEntity, "card_reader.settings.not_reader_id", "error", "", fv)
+			return
+		}
 		view, err := buildReaderSettings(r.Context(), d)
 		if err != nil {
 			fail(w, r, err)
@@ -447,7 +541,82 @@ func registerCardReaderSettings(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		cardreaders.SharedCache().Reset()
-		readerAudit(d, r, c.ID, "card_reader_added", map[string]any{"method": method, "name": c.Name, "kind": c.Kind})
+		readerAudit(d, r, c.ID, "card_reader_added", map[string]any{"method": method, "name": c.Name, "kind": c.Kind, "source": data.CardReaderSourceManual})
+		renderBody(w, r, http.StatusOK, "card_reader.settings.saved", "ok", "")
+	})
+
+	// ADR-0260: Find readers asks the provider which readers the account has
+	// (a test shop with one online reader gets it added), and Add takes one the
+	// manager picked from that list. Both are manager-only; neither is in a sale.
+	mux.HandleFunc("POST /settings/card-readers/find", func(w http.ResponseWriter, r *http.Request) {
+		if readerSettingsDenied(d, w, r) {
+			return
+		}
+		if buildinfo.OnReaderApp() {
+			renderBody(w, r, http.StatusConflict, "card_reader.settings.err_ref", "error", "")
+			return
+		}
+		res := findReaders(r.Context(), d, stripeMethod, true)
+		if res.Added != nil && res.AddedNew {
+			readerAudit(d, r, res.Added.ID, "card_reader_added", map[string]any{"method": res.Added.MethodKey, "name": res.Added.Name, "kind": res.Added.Kind, "found": true})
+		}
+		fv := foundView(r.Context(), d, res, false)
+		msg, kind := "", "ok"
+		switch {
+		case res.Added != nil && res.AddedNew:
+			// the found block says "Added <name>."
+		case res.NoPlugin:
+			msg, kind = "card_reader.settings.find_no_plugin", "error"
+		case !res.Ran:
+			msg, kind = "card_reader.settings.find_failed", "error"
+		case res.Answer.Error != "":
+			msg, kind = "card_reader.settings.find_err."+res.Answer.Error, "error"
+		}
+		renderBodyFound(w, r, http.StatusOK, msg, kind, "", fv)
+	})
+
+	mux.HandleFunc("POST /settings/card-readers/found", func(w http.ResponseWriter, r *http.Request) {
+		if readerSettingsDenied(d, w, r) {
+			return
+		}
+		if buildinfo.OnReaderApp() {
+			renderBody(w, r, http.StatusConflict, "card_reader.settings.err_ref", "error", "")
+			return
+		}
+		if err := r.ParseForm(); err != nil {
+			renderBody(w, r, http.StatusBadRequest, "card_reader.settings.err_ref", "error", "")
+			return
+		}
+		id := strings.TrimSpace(r.Form.Get("reader_ref"))
+		if !cardreaders.IsReaderID(id) {
+			renderBody(w, r, http.StatusUnprocessableEntity, "card_reader.settings.not_reader_id", "error", "")
+			return
+		}
+		// Never trust the form: the reader must be in a fresh answer of the provider.
+		res := findReaders(r.Context(), d, stripeMethod, false)
+		var pick *cardreaders.ListedReader
+		for i := range res.Answer.Readers {
+			if res.Answer.Readers[i].ID == id {
+				pick = &res.Answer.Readers[i]
+			}
+		}
+		if pick == nil {
+			renderBodyFound(w, r, http.StatusUnprocessableEntity, "card_reader.settings.err_ref", "error", "", foundView(r.Context(), d, res, false))
+			return
+		}
+		mode := res.Mode
+		if mode == "" {
+			mode = readerModeOf(*pick)
+		}
+		c, added, err := addFoundReader(r.Context(), d, stripeMethod, res.PluginID, mode, *pick)
+		if err != nil {
+			fail(w, r, err)
+			return
+		}
+		cardreaders.SharedCache().Reset()
+		if added {
+			readerAudit(d, r, c.ID, "card_reader_added", map[string]any{"method": c.MethodKey, "name": c.Name, "kind": c.Kind, "found": true})
+		}
 		renderBody(w, r, http.StatusOK, "card_reader.settings.saved", "ok", "")
 	})
 
@@ -542,6 +711,10 @@ type cardReaderGridView struct {
 	Show        bool
 	First       bool
 	DefaultName string
+	// DefaultBuiltIn: the default reader is the on-reader app's own reader, so
+	// the pay button shows the short "Built-in reader" label, never the stored
+	// name (which repeats the button's own "Card reader").
+	DefaultBuiltIn bool
 	// LegacyCard: the grid still carries the generic "card" method (no reader
 	// involved), so two buttons would both read "Card"; the template then
 	// labels the reader one "Card reader" (O1, #6566).
@@ -566,6 +739,7 @@ func cardReaderGrid(ctx context.Context, d *common.Deps, grid []data.PaymentMeth
 		stripped = append(stripped, m)
 	}
 	grid = stripped
+	ensureBuiltInReader(ctx, d)
 	repo := data.NewCardReaderRepo(d.Db)
 	rows, err := repo.ListActive(ctx)
 	if err != nil || len(rows) == 0 {
@@ -574,7 +748,7 @@ func cardReaderGrid(ctx context.Context, d *common.Deps, grid []data.PaymentMeth
 	source := effectiveReaderSource(ctx, d, readerSourcePOS)
 	managed := map[string]bool{}
 	checked := map[string]bool{}
-	newest, newestAt := "", ""
+	newest, newestAt, newestBuiltIn := "", "", false
 	for _, c := range rows {
 		if !checked[c.MethodKey] {
 			checked[c.MethodKey] = true
@@ -587,12 +761,13 @@ func cardReaderGrid(ctx context.Context, d *common.Deps, grid []data.PaymentMeth
 		view.Show = true
 		if c.LastUsedAt != "" && c.LastUsedAt > newestAt {
 			newest, newestAt = c.Name, c.LastUsedAt
+			newestBuiltIn = buildinfo.OnReaderApp() && c.Transport == data.CardReaderTransportDeviceOwn
 		}
 	}
 	if !view.Show {
 		return grid, view
 	}
-	view.DefaultName = newest
+	view.DefaultName, view.DefaultBuiltIn = newest, newestBuiltIn
 	kept := make([]data.PaymentMethod, 0, len(grid))
 	for _, m := range grid {
 		if managed[m.ID] {
@@ -615,4 +790,23 @@ func cardReaderGrid(ctx context.Context, d *common.Deps, grid []data.PaymentMeth
 		view.First = true
 	}
 	return kept, view
+}
+
+// foundView turns a Find readers result into the picker rows.
+func foundView(ctx context.Context, d *common.Deps, res readerFind, replace bool) *readerFindView {
+	fv := &readerFindView{Ran: res.Ran, Err: res.Answer.Error, Replace: replace}
+	have := map[string]bool{}
+	if rows, err := data.NewCardReaderRepo(d.Db).ListActiveByMethod(ctx, res.MethodKey); err == nil {
+		for _, c := range rows {
+			have[c.ReaderRef] = true
+		}
+	}
+	for _, r := range res.Answer.Readers {
+		fv.Rows = append(fv.Rows, foundReaderRow{ID: r.ID, Label: r.Label, DeviceType: r.DeviceType, Status: r.Status,
+			Mode: readerModeOf(r), Online: r.Online(), Already: have[r.ID]})
+	}
+	if res.Added != nil && res.AddedNew {
+		fv.AutoAdded = res.Added.Name
+	}
+	return fv
 }

@@ -22,6 +22,11 @@ import (
 // (sell.ask_staff, off by default). An item overrides it with items.ask_staff.
 const KeyAskStaff = "sell.ask_staff"
 
+// KeyCashierQuickAdd is the shop-wide switch that lets a cashier add a
+// customer (name, phone, optional email) at the sale screen (ut-docs#8120).
+// A service shop starts with it ON; every other type starts OFF.
+const KeyCashierQuickAdd = "customers.cashier_quick_add"
+
 // MaxStaffNameRunes bounds a staff name (a picker button has to hold it).
 const MaxStaffNameRunes = 40
 

@@ -39,7 +39,7 @@
     <script defer src="/public/qr-scan.js?v={{ assetv "public/qr-scan.js" }}"></script>
     <script defer src="/public/join-scan.js?v={{ assetv "public/join-scan.js" }}"></script>
   </head>
-  <body class="login-screen{{ if kiosk }} kiosk{{ end }}" data-osk="{{ oskmode }}">
+  <body class="login-screen{{ if kiosk }} kiosk{{ end }}{{ if onreader }} on-reader{{ end }}" data-osk="{{ oskmode }}">
     <!-- ut-docs#590: country/currency/tax start pre-filled from the OS locale
          + timezone (Go side, setup_detect.go) instead of blank — still freely
          changeable via the select below, detection is a default, never a
@@ -89,7 +89,7 @@
                                        countryLabel() { const c = this.country, t = c ? document.querySelector('.picker-tile[value=\'' + c + '\']') : null; return t ? t.textContent.trim() : ''; },
                                        cityProblem() { if (this.skip(2)) return ''; const v = this.frm().elements['city'].value.trim(); if (v === '') return 'city_required'; if ([...v].length > 80 || /[\u0000-\u001f\u007f\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/.test(v)) return 'city_invalid'; return ''; },
                                        leave2() { const c = this.cityProblem(); if (c) { this.fail(2, c, true, 'city'); return; } this.clearErr(); this.step = this.nxt(2); },
-                                       detailNames: ['street', 'number', 'postcode', 'contact_name', 'phone', 'email', 'website'],
+                                       detailNames: ['line1', 'line2', 'postcode', 'contact_name', 'phone', 'email', 'website'],
                                        detailsEmpty() { const e = this.frm().elements; return this.detailNames.every(n => e['details_' + n].value.trim() === ''); },
                                        detailsProblem() {
                                          if (this.detailsSkipped) return null;
@@ -262,13 +262,16 @@
              assertions (data-currency, data-tax, value="<code>") keep
              matching unchanged. showAllCountries starts true when nothing
              was detected, so the picker never opens on an empty screen. -->
-        <section x-show="step === 2" x-cloak data-step="2" x-data="{ showAllCountries: {{ if .detectedCountry }}false{{ else }}true{{ end }} }">
+        <section x-show="step === 2" x-cloak data-step="2" x-data="{ showAllCountries: {{ if .detectedCountry }}false{{ else }}true{{ end }}, q: '' }">
           <h1>{{ T "setup.country.title" }}</h1>
           <p class="muted">{{ T "setup.country.hint" }}</p>
           <input type="hidden" name="country" :value="country">
-          <div class="picker-grid" role="radiogroup" data-roving-radiogroup aria-label="{{ T "setup.country.title" }}" x-ref="countryGrid">
+          <label class="setup-country-search" x-show="showAllCountries" x-cloak>{{ T "setup.country.search" }}
+            <input type="search" x-model="q" autocomplete="off" spellcheck="false" dir="auto" enterkeyhint="search" data-testid="setup-country-search">
+          </label>
+          <div class="picker-grid setup-country-grid" role="radiogroup" data-roving-radiogroup aria-label="{{ T "setup.country.title" }}" x-ref="countryGrid">
             {{ range $i, $c := .countries }}
-            <button type="button" class="picker-tile" role="radio" value="{{ .Code }}" data-currency="{{ .Currency }}" data-tax="{{ .TaxRate }}" data-taxinc="{{ if .TaxInclusive }}on{{ else }}off{{ end }}" :aria-checked="country === '{{ .Code }}' ? 'true' : 'false'" :tabindex="country === '{{ .Code }}' || (!country && {{ $i }} === 0) ? 0 : -1" x-show="showAllCountries || country === '{{ .Code }}'" @click="const d = $event.currentTarget.dataset; country = '{{ .Code }}'; currency = d.currency || currency; tax = d.tax ?? tax; taxinc = d.taxinc || taxinc; currencyTouched = true;">{{ if .NameKey }}{{ T .NameKey }}{{ else }}{{ .Code }}{{ end }}</button>
+            <button type="button" class="picker-tile" role="radio" value="{{ .Code }}" data-currency="{{ .Currency }}" data-tax="{{ .TaxRate }}" data-taxinc="{{ if .TaxInclusive }}on{{ else }}off{{ end }}" :aria-checked="country === '{{ .Code }}' ? 'true' : 'false'" :tabindex="country === '{{ .Code }}' || (!country && {{ $i }} === 0) ? 0 : -1" x-show="(showAllCountries && (!q.trim() || $el.textContent.toLowerCase().includes(q.trim().toLowerCase()))) || country === '{{ .Code }}'" @click="const d = $event.currentTarget.dataset; country = '{{ .Code }}'; currency = d.currency || currency; tax = d.tax ?? tax; taxinc = d.taxinc || taxinc; currencyTouched = true;">{{ if .NameKey }}{{ T .NameKey }}{{ else }}{{ .Code }}{{ end }}</button>
             {{ end }}
           </div>
           <!-- ut-docs#1103: the tiles above are a WAI-ARIA radiogroup (role=radio +
@@ -730,7 +733,7 @@
              nested x-data scope, same pattern this wizard's own step 5
              (shopType) already uses inside the root step-nav x-data. */}}
         <div x-data="{
-          tab: 'discover',
+          tab: '{{ if onreader }}code{{ else }}discover{{ end }}',
           role: 'additional',
           focusTab(dir) {
             const tabs = Array.from(this.$el.querySelectorAll('[role=tab]'));
@@ -763,11 +766,13 @@
             <legend>{{ T "tills.join_role.label" }}</legend>
             <label><input type="radio" name="role" value="additional" x-model="role" checked> {{ T "tills.role.replica" }}
               <small class="muted">{{ T "tills.join_role.additional_help" }}</small></label>
-            <label><input type="radio" name="role" value="satellite" x-model="role"> {{ T "tills.role.satellite" }}
+            {{/* ADR-0235 5a: the on-reader app joins as an additional till only. */}}
+            {{ if not onreader }}<label><input type="radio" name="role" value="satellite" x-model="role"> {{ T "tills.role.satellite" }}
               <small class="muted">{{ T "tills.join_role.satellite_help" }}</small></label>
             {{/* ADR-0166 / ut-docs#4610: the first till of a shop already set up on my.universaltill.com. Pairs with the cloud instead of a LAN main till. */}}
             <label><input type="radio" name="role" value="main" x-model="role"> {{ T "setup.join.role_main" }}
               <small class="muted">{{ T "setup.join.main_help" }}</small></label>
+            {{ end }}
           </fieldset>
           <!-- ut-docs#289: LAN discovery + approve-to-pair, first-boot flavour.
                Same mechanism the Tills page uses (ADR-0033 parts 1+3), pointed

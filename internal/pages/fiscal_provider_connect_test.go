@@ -711,3 +711,52 @@ func TestConnect_AccountIDFieldSaysWhereToFindIt(t *testing.T) {
 		t.Fatal("a refused id must keep the hint and add the error to aria-describedby")
 	}
 }
+
+// With the page on by default, a DE shop with no working signer must be told why
+// the cloud and managed providers are unavailable and what to do next.
+func TestFiscalProviderPage_UnavailableCardsSayWhy(t *testing.T) {
+	e := newCNEnv(t, nil) // no signer plugin answering
+	body := e.do(t, "GET", "/ui/settings/fiscal-provider", nil).Body.String()
+	for _, want := range []string{
+		`data-testid="fiscal-cloud-unavailable"`,
+		httpx.T("en", "settings.fiscal_provider.cloud.reason"),
+		httpx.T("en", "settings.fiscal_provider.fiskaly.reason"),
+		`href="/plugins"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("empty state missing %q", want)
+		}
+	}
+}
+
+// ut-docs#8212: after a successful test the connect page reminds the shop to
+// register the till and TSE itself; before any test it stays quiet.
+func TestConnect_ReminderOnlyAfterSuccessfulTest(t *testing.T) {
+	e := newCNEnv(t, okAnswer)
+	seedActiveTaxDePlugin(t, e.dp.Db)
+	if _, err := e.dp.Db.Exec(`INSERT INTO registers (id, name, is_active) VALUES ('reg-rem', 'Reminder Till', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	e.save(t, cnAccountID, cnToken, "sandbox", cnOwnerPIN)
+	if body := e.do(t, "GET", connectPath, nil).Body.String(); strings.Contains(body, "fiscal-register-reminder") {
+		t.Fatalf("no test yet: reminder must be absent")
+	}
+	body := e.follow(t, e.post(t, "test", ""))
+	if !strings.Contains(body, `data-testid="fiscal-register-reminder"`) || !strings.Contains(body, "Reminder Till") {
+		t.Fatalf("after ok test the reminder must show: %s", body)
+	}
+}
+
+// ut-docs#8212: a FAILED last test must not show the reminder.
+func TestConnect_ReminderAbsentAfterFailedTest(t *testing.T) {
+	e := newCNEnv(t, func() string { return `{"status":"failed","step":"auth"}` })
+	seedActiveTaxDePlugin(t, e.dp.Db)
+	if _, err := e.dp.Db.Exec(`INSERT INTO registers (id, name, is_active) VALUES ('reg-rem', 'Reminder Till', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	e.save(t, cnAccountID, cnToken, "sandbox", cnOwnerPIN)
+	body := e.follow(t, e.post(t, "test", ""))
+	if strings.Contains(body, "fiscal-register-reminder") {
+		t.Fatalf("failed test: reminder must be absent: %s", body)
+	}
+}

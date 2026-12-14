@@ -22,8 +22,8 @@
             aria-checked="{{ if .Default }}true{{ else }}false{{ end }}"{{ if not .Selectable }} aria-disabled="true"{{ end }}
             aria-describedby="card-reader-reason-{{ .ID }}" tabindex="{{ if .Default }}0{{ else }}-1{{ end }}">
       <span class="card-reader-main">
-        <span class="card-reader-name">{{ .Name }}{{ if and .Default .LastUsed }} <span class="card-reader-default-tag muted">{{ T "card_reader.pick.default_tag" }}</span>{{ end }}</span>
-        <span class="card-reader-kind muted">{{ T (printf "card_reader.kind.%s" .Kind) }}{{ if .ProviderName }} · {{ T .ProviderName }}{{ end }}<span class="fee-hint" data-fee-for="{{ .Method }}"></span></span>
+        <span class="card-reader-name">{{ if .BuiltIn }}{{ T "tender.card_reader_builtin" }}{{ else }}{{ .Name }}{{ end }}{{ if and .Default .LastUsed }} <span class="card-reader-default-tag muted">{{ T "card_reader.pick.default_tag" }}</span>{{ end }}</span>
+        <span class="card-reader-kind muted">{{ if .BuiltIn }}{{ T "card_reader.kind.builtin" }}{{ else }}{{ T (printf "card_reader.kind.%s" .Kind) }}{{ end }}{{ if and .ProviderName (not .BuiltIn) }} · {{ T .ProviderName }}{{ end }}<span class="fee-hint" data-fee-for="{{ .Method }}"></span></span>
         {{ if .OfflineKey }}<span class="card-reader-offline muted" data-testid="card-reader-offline">{{ T .OfflineKey }}</span>{{ end }}
       </span>
       <span class="card-reader-state" data-state="{{ .State }}">

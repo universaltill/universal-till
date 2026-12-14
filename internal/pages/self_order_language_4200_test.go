@@ -182,3 +182,39 @@ func TestSelfOrder_LanguagePicker_ShopLanguageClearsPick(t *testing.T) {
 		t.Fatalf("shop language stored as a pick: %q", got)
 	}
 }
+
+func TestGroupSelfOrderLanguages_CountryLanguageShopLanguageAndEnglishFirstRestBehindMore(t *testing.T) {
+	mk := func(codes ...string) []selfOrderLanguage {
+		var out []selfOrderLanguage
+		for _, c := range codes {
+			out = append(out, selfOrderLanguage{Code: c, NativeName: c})
+		}
+		return out
+	}
+	all := mk("ar", "de", "el", "en", "es", "fa", "fr", "tr", "zh")
+	g := groupSelfOrderLanguages(all, "en-GB", "DE")
+	if g == nil {
+		t.Fatal("nine languages must be grouped")
+	}
+	var prim []string
+	for _, l := range g.Primary {
+		prim = append(prim, l.Code)
+	}
+	if len(prim) != 2 || prim[0] != "de" || prim[1] != "en" {
+		t.Fatalf("primary for DE with an en-GB shop = %v, want [de en]", prim)
+	}
+	if len(g.More) != 7 {
+		t.Fatalf("more = %d, want the other 7", len(g.More))
+	}
+	if g = groupSelfOrderLanguages(all, "tr", "TR"); g == nil || len(g.Primary) != 2 || g.Primary[0].Code != "tr" || g.Primary[1].Code != "en" {
+		t.Fatalf("TR shop = %+v, want tr then en (no duplicate)", g)
+	}
+	// No country: the shop's language and English only.
+	if g = groupSelfOrderLanguages(all, "fr", ""); g == nil || len(g.Primary) != 2 || g.Primary[0].Code != "fr" || g.Primary[1].Code != "en" {
+		t.Fatalf("no country = %+v, want fr then en", g)
+	}
+	// Few languages: the flat row stays.
+	if groupSelfOrderLanguages(mk("en", "fa", "ar", "tr"), "en", "GB") != nil {
+		t.Error("four languages keep the flat picker")
+	}
+}

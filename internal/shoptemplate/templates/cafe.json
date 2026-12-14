@@ -25,7 +25,7 @@
   "menu": {
     "/tables": "advanced",
     "/customers": "advanced",
-    "/kitchen-stations": "advanced",
+    "/kitchen-stations": "essential",
     "/bluetooth-devices": "advanced",
     "/vouchers": "advanced"
   }

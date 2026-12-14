@@ -1361,3 +1361,21 @@ func TestEnsureRegisteredHonoursHoldRegistration(t *testing.T) {
 		t.Fatalf("register called %d times after release, want 1", n)
 	}
 }
+
+// ut-docs#8012: the store-NAME fallback is not a store identity.
+func TestHasStoreIdentity_8012(t *testing.T) {
+	resetState()
+	srv, _ := testMarketplace(t, 0)
+	cfg := freshConfig(srv.URL)
+	cfg.Marketplace.StoreID = config.DefaultStoreName
+	t.Setenv("UT_MARKETPLACE_STORE_ID", "")
+	initForTest(t, cfg, newFakeKV())
+	if HasStoreIdentity() {
+		t.Fatal("default store name counted as a store identity")
+	}
+	t.Setenv("UT_MARKETPLACE_STORE_ID", "store-1")
+	initForTest(t, cfg, newFakeKV())
+	if !HasStoreIdentity() {
+		t.Fatal("env-pinned store id not counted")
+	}
+}

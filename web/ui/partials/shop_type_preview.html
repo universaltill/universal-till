@@ -11,10 +11,10 @@
   </div>
 {{ else }}
   <form hx-post="/api/settings/shop-type" hx-target="#shop-type-msg" hx-swap="innerHTML show:#settings-shop-type:top" hx-disabled-elt="#shop-type-confirm">
-    <input type="hidden" name="to" value="{{ .To }}">
+    <input type="hidden" name="to" value="{{ .To }}">{{ if .Reapply }}<input type="hidden" name="reapply" value="1">{{ end }}
     <div class="shop-type-preview-body" tabindex="0" role="region" aria-labelledby="shop-type-preview-title">
       <h3 id="shop-type-preview-title" tabindex="-1">{{ .Title }}</h3>
-      <p class="muted">{{ T "settings.template.preview.intro" }}</p>
+      <p class="muted">{{ if .Reapply }}{{ T "settings.template.preview.intro_reset" }}{{ else }}{{ T "settings.template.preview.intro" }}{{ end }}</p>
       {{ if .LabelOnly }}
       <p>{{ T "settings.template.preview.label_only" }}</p>
       {{ end }}
@@ -38,11 +38,19 @@
       <h4>{{ T "settings.template.preview.group_hidden_items" }}</h4>
       <ul class="shop-type-list">{{ range .HiddenItems }}<li>{{ .Label }}</li>{{ end }}</ul>
       {{- end }}
+      {{- if .NothingToReset }}
+      <p>{{ T "settings.template.preview.nothing_to_reset" }}</p>
+      {{- end }}
       {{ if .Values }}
       <fieldset class="shop-type-values">
-        <legend>{{ T "settings.template.preview.group_values" }}</legend>
+        <legend>{{ if .Reapply }}{{ T "settings.template.preview.group_values_reset" }}{{ else }}{{ T "settings.template.preview.group_values_auto" }}{{ end }}</legend>
+        {{- if .Reapply }}<div class="shop-type-tickall"><button type="button" class="btn secondary" data-check-all="1">{{ T "settings.template.preview.tick_all" }}</button> <button type="button" class="btn secondary" data-check-all="0">{{ T "settings.template.preview.untick_all" }}</button></div>{{ end }}
         {{ range .Values }}
+        {{- if $.Reapply }}
         <label class="shop-type-value"><input type="checkbox" name="apply_values[]" value="{{ .Key }}"> <span><strong>{{ .Label }}</strong><br><span class="muted">{{ .NowSuggested }}</span></span></label>
+        {{- else }}
+        <p class="shop-type-value"><span><strong>{{ .Label }}</strong><br><span class="muted">{{ .NowSuggested }}</span></span></p>
+        {{- end }}
         {{ end }}
       </fieldset>
       {{ end }}
@@ -59,7 +67,7 @@
     <p class="muted">{{ T "settings.template.preview.never_changed_line" }}</p>
     <div class="shop-type-bar">
       <button type="button" class="btn secondary" hx-get="/api/settings/shop-type/panel" hx-target="#shop-type-panel" hx-swap="innerHTML show:#settings-shop-type:top">{{ T "settings.template.preview.cancel" }}</button>
-      <button type="submit" class="btn primary" id="shop-type-confirm">{{ T "settings.template.preview.confirm" }}</button>
+      <button type="submit" class="btn primary" id="shop-type-confirm"{{ if .NothingToReset }} hidden{{ end }}>{{ if .Reapply }}{{ T "settings.template.preview.confirm_reset" }}{{ else if .Review }}{{ T "settings.template.preview.confirm_review" }}{{ else }}{{ T "settings.template.preview.confirm" }}{{ end }}</button>
     </div>
   </form>
 {{ end }}

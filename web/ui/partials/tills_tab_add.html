@@ -53,7 +53,7 @@
        joined till keeps it (re-pairing at another main till is supported). */}}
   {{ if or .SyncPrimary (not .Tills) }}
   <div class="tills-join" x-data="{
-    tab: 'discover',
+    tab: '{{ if onreader }}code{{ else }}discover{{ end }}',
     focusTab(dir) {
       const tabs = Array.from(this.$el.querySelectorAll('[role=tab]'));
       if (!tabs.length) return;
@@ -113,8 +113,8 @@
       <legend>{{ T "tills.join_role.label" }}</legend>
       <label><input type="radio" name="role" value="additional" checked> {{ T "tills.role.replica" }}
         <small class="muted">{{ T "tills.join_role.additional_help" }}</small></label>
-      <label><input type="radio" name="role" value="satellite"> {{ T "tills.role.satellite" }}
-        <small class="muted">{{ T "tills.join_role.satellite_help" }}</small></label>
+      {{ if not onreader }}<label><input type="radio" name="role" value="satellite"> {{ T "tills.role.satellite" }}
+        <small class="muted">{{ T "tills.join_role.satellite_help" }}</small></label>{{ end }}
     </fieldset>
     <div class="tab-panel" id="tills-panel-discover" role="tabpanel" aria-labelledby="tills-tab-discover" x-show="tab === 'discover'">
       <p class="muted">{{ T "tills.discovery.help" }}</p>

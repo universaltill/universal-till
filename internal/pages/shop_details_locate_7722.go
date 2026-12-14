@@ -13,6 +13,7 @@ package pages
 
 import (
 	"errors"
+	"github.com/universaltill/universal-till/internal/shopdetails"
 	"math"
 	"net/http"
 	"strconv"
@@ -93,7 +94,7 @@ func registerShopDetailsLocate(mux *http.ServeMux, d *common.Deps) {
 		case err == nil:
 			w.Header().Set("Cache-Control", "no-store")
 			writeJSON(w, http.StatusOK, map[string]any{"data": map[string]string{
-				"street": a.Street, "number": a.Number, "postcode": a.Postcode, "city": a.City,
+				"street": a.Street, "number": a.Number, "line1": shopdetails.FoldLegacyStreet(a.Street, a.Number), "postcode": a.Postcode, "city": a.City,
 			}, "error": nil})
 		case errors.Is(err, geolocate.ErrNoAddress):
 			locateError(w, http.StatusNotFound, "no_address")

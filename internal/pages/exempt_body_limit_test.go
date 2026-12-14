@@ -41,6 +41,7 @@ func TestHandlerCapsFitExemptBodyLimit(t *testing.T) {
 		{"/api/sync/settings/apply", maxSyncSettingsBody},
 		{"/api/sync/users/apply", maxSyncUserBody},
 		{"/api/sync/plugin-records", pluginRecordsMaxBody},
+		{"/api/sync/item-photo", itemPhotoMaxBody},
 		{"/csp-report", cspReportMaxBody},
 	} {
 		if limit := auth.ExemptBodyLimit(c.path); c.cap > limit {

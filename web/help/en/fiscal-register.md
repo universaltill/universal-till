@@ -23,6 +23,10 @@ This page only records data. It does not fill in, generate, or submit anything t
 4. Once you've filed the notification for a till in Mein ELSTER, there's nothing further to do here — the entry simply stays on the list as your own record.
 5. Tap any row to open it. An entry can't be edited once created, so what opens is a read-only view of everything you recorded, not a form — that's expected, not a bug. When a till goes out of service, press **Mark decommissioned** inside that popup. This stamps today's date and changes its status — it never removes the row. Keeping retired tills on record is the point: the obligation this page supports doesn't end when a till is replaced.
 
+## Reminder for tills without an entry
+
+When this page has no in-service entry for an active till, a notice at the top lists that till. It repeats the duty in plain words: you register each till and its TSE with your tax office in Mein ELSTER within one month of acquiring it, and Universal Till does not file it for you. On a main till, the button next to a till's name opens the new-entry form with that till already chosen. The same notice also appears on **Administration** and, for a manager, on the cloud signing connect page after a successful test. It disappears by itself once the till has an entry that is not marked decommissioned, and it shows again if you mark that entry decommissioned. The notice only reminds you: it sends nothing anywhere and does not check whether you have filed with the tax office. It needs no internet connection, and a joined till shows it too, without the button.
+
 ## Good to know
 
 - A till can appear more than once here over its lifetime — for example, if its TSE is swapped after a hardware failure. Each pairing gets its own entry, and none of them are ever deleted or edited once created — tap a row any time to see its details again.

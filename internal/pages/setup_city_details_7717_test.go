@@ -95,7 +95,7 @@ func TestSetupWizardSavesSharedDetails(t *testing.T) {
 	mux, _, d := newFullAuthDeps(t)
 	rec := postForm(mux, "/api/setup", wizardForm7717(url.Values{
 		"share_details_shown": {"1"}, "share_details": {"on"},
-		"details_street": {"Market Street"}, "details_phone": {"+44 113 496 0000"},
+		"details_line1": {"Market Street"}, "details_phone": {"+44 113 496 0000"},
 		"details_website": {"myshop.co.uk"},
 	}), nil)
 	if rec.Code != http.StatusSeeOther {
@@ -103,7 +103,7 @@ func TestSetupWizardSavesSharedDetails(t *testing.T) {
 	}
 	get := func(k string) string { v, _, _ := d.Settings.Get(t.Context(), k); return v }
 	for k, want := range map[string]string{
-		shopdetails.KeyStreet: "Market Street", shopdetails.KeyPhone: "+44 113 496 0000",
+		shopdetails.KeyLine1: "Market Street", shopdetails.KeyPhone: "+44 113 496 0000",
 		shopdetails.KeyWebsite: "https://myshop.co.uk", shopdetails.KeySharing: "on",
 		shopdetails.KeyNoticeVersion: shopdetails.NoticeVersion,
 	} {
@@ -120,7 +120,7 @@ func TestSetupWizardSavesSharedDetails(t *testing.T) {
 			t.Errorf("audit payload carries a value (%q): %s", v, payload)
 		}
 	}
-	for _, n := range []string{`"street"`, `"phone"`, `"website"`, `"on"`, shopdetails.NoticeVersion} {
+	for _, n := range []string{`"line1"`, `"phone"`, `"website"`, `"on"`, shopdetails.NoticeVersion} {
 		if !strings.Contains(payload, n) {
 			t.Errorf("audit payload lacks %s: %s", n, payload)
 		}
@@ -181,7 +181,7 @@ func TestSetupWizardRefusesBadDetailOnStep9(t *testing.T) {
 	mux, svc, d := newFullAuthDeps(t)
 	rec := postForm(mux, "/api/setup", wizardForm7717(url.Values{
 		"share_details_shown": {"1"}, "share_details": {"on"},
-		"details_street": {"Market Street"}, "details_email": {"hello@"},
+		"details_line1": {"Market Street"}, "details_email": {"hello@"},
 	}), nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("code=%d", rec.Code)

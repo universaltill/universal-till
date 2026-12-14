@@ -83,9 +83,15 @@ func Classify(err error) (Failure, bool) {
 	msg := err.Error()
 	kind := KindDBOpen
 	switch {
+	case errors.Is(err, db.ErrMigrationDiskLow):
+		// Before the "run migrations:" rule below (the Open wrapper's prefix):
+		// no room for the pre-migration copy is the storage screen (ut-docs#8150).
+		kind = KindDiskFull
 	case errors.Is(err, db.ErrDatabaseNewerThanApp):
 		kind = KindAppOlderThanData
-	case strings.Contains(msg, "no space left on device"), strings.Contains(msg, "disk full"):
+	case strings.Contains(msg, "no space left on device"), strings.Contains(msg, "disk full"),
+		strings.Contains(msg, "database or disk is full"),     // SQLITE_FULL
+		strings.Contains(msg, "not enough space on the disk"): // Windows ERROR_DISK_FULL
 		kind = KindDiskFull
 	case strings.Contains(msg, "run migrations:"), strings.Contains(msg, "exec migration"):
 		kind = KindMigration

@@ -165,6 +165,26 @@ func tapAuthorize(ctx context.Context, d *common.Deps, method, requestID string,
 	return resp, dispatched, &conf, nil
 }
 
+// deviceRefusalAsStartFailed maps a non-card device refusal code to the start
+// failure the pay sheet words honestly; nil for any other error.
+func deviceRefusalAsStartFailed(err error, method string) *tapStartFailedError {
+	var exitErr *plugins.HandlerExitError
+	if !errors.As(err, &exitErr) {
+		return nil
+	}
+	switch exitErr.DeclineCode() {
+	case declineCodeReaderNotReady, declineCodeReaderNotForeground, declineCodeNotOnboarded:
+		return &tapStartFailedError{Method: method, NotReady: true}
+	case declineCodeNotEnrolled:
+		return &tapStartFailedError{Method: method, SetupAgain: true}
+	case declineCodeReaderBusy:
+		return &tapStartFailedError{Method: method, ReaderBusy: true}
+	case declineCodeNetworkError:
+		return &tapStartFailedError{Method: method}
+	}
+	return nil
+}
+
 // tapVerifyFailure decides what a plugin failure (start_failed, a decline, a
 // timeout) means for a tap leg. With no attempt row no PaymentIntent exists,
 // so only then is start_failed "nothing charged" and a decline final. Once a
@@ -178,6 +198,13 @@ func tapVerifyFailure(ctx context.Context, d *common.Deps, repo *data.PaymentAtt
 	original := err
 	if startFailed {
 		original = &tapStartFailedError{Method: method, ReaderBusy: d.ReaderPay != nil && d.ReaderPay.WasBusy(requestID), SetupAgain: paybroker.RoleUnrecordedRecently()}
+	}
+	// The device refused to start (core copied its reason into decline_code,
+	// plugins.tapDeclineWithReason): that is a start failure with its own
+	// words, never the card decline screen.
+	if sf := deviceRefusalAsStartFailed(err, method); sf != nil {
+		startFailed = true
+		original = sf
 	}
 	if errors.As(err, &exitErr) && exitErr.DeclineCode() == declineCodeOutcomeUnknown {
 		// Already unknown: the gate locks it. The request ends here, so its

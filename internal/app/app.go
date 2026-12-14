@@ -67,6 +67,31 @@ var pagesInit = pages.Init
 // without binding a real listener (ut-docs#7673).
 var recoveryServe = recovery.Serve
 
+// noteNewerDataAtBoot is a seam over selfupdate.NoteNewerDataAtBoot.
+var noteNewerDataAtBoot = selfupdate.NoteNewerDataAtBoot
+
+// noteBootFailure tells selfupdate about a boot failure that may be a
+// half-finished update: only "this build is older than the data" can be
+// (ut-docs#8028).
+func noteBootFailure(f recovery.Failure) {
+	if f.Kind == recovery.KindAppOlderThanData {
+		noteNewerDataAtBoot()
+	}
+}
+
+// bootDBOptions: the live boot path takes the verified pre-migration copy
+// (ut-docs#8150); no other caller of db.Open does.
+var bootDBOptions = db.Options{PreMigrationSnapshot: true}
+
+// raiseBootDiskProblem raises the disk.low Problem when the update was refused
+// for lack of room to take the pre-migration copy (ut-docs#8150). One entry
+// per episode: a Retry that fails the same way does not add another.
+func raiseBootDiskProblem(err error) {
+	if errors.Is(err, db.ErrMigrationDiskLow) && !server.DiskLowOpen(time.Now()) {
+		logging.L().WarnProblemf(server.ProblemKeyDiskLow, "database update waiting for free space: %v", err)
+	}
+}
+
 // Run boots the till and blocks serving HTTP until ctx is cancelled (or a
 // fatal startup error occurs). Every env var config.Init and its callees
 // read (UT_DATA_DIR, UT_LISTEN_ADDR, UT_AUTH, UT_OPEN_BROWSER, ...) must be
@@ -178,7 +203,7 @@ func Run(ctx context.Context) error {
 	// pre-restore copy in the backups folder).
 	if db.PendingRestore(cfg.DBPath) && !db.RestoreSwapPending(cfg.DBPath) {
 		if _, statErr := os.Stat(db.ReplicaIdentityPath(cfg.DBPath)); statErr == nil {
-			if old, openErr := db.Open(cfg.DBPath); openErr == nil {
+			if old, openErr := db.OpenWithOptions(cfg.DBPath, bootDBOptions); openErr == nil {
 				pages.ReplayStagedJoinAtStart(ctx, old.DB, cfg.DBPath)
 				_ = old.Close()
 			} else {
@@ -230,7 +255,7 @@ func Run(ctx context.Context) error {
 			} else if n > 0 {
 				log.Infof("swept %d orphaned backup upload file(s)", n)
 			}
-			database, attemptErr = db.Open(cfg.DBPath)
+			database, attemptErr = db.OpenWithOptions(cfg.DBPath, bootDBOptions)
 		}
 
 		if attemptErr == nil {
@@ -248,6 +273,8 @@ func Run(ctx context.Context) error {
 		if !recoverable {
 			return attemptErr
 		}
+		noteBootFailure(failure)
+		raiseBootDiskProblem(attemptErr)
 		result, recErr := recoveryServe(ctx, cfg, failure)
 		if recErr != nil {
 			return fmt.Errorf("boot-failure recovery mode: %w", recErr)

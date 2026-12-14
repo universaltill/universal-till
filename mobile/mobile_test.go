@@ -557,10 +557,9 @@ func TestWaitUntilReady_200WithoutABindReportIsNotReady(t *testing.T) {
 // End-to-end: internal/app.Run's real boot-failure recovery mode, driven
 // through mobile.Start, must return a usable address instead of timing out
 // — this is the actual ut-docs#1437 regression, not just the unit-level
-// waitUntilReady behavior above. Corrupts the version-1 migration ledger
-// checksum (same shape as internal/db/migration_drift_test.go's own drift
-// test) so db.Open fails at boot with a real, reproducible drift error —
-// internal/app's boot loop classifies that as recoverable (internal/recovery.Classify)
+// waitUntilReady behavior above. Records a migration number from a
+// newer app in the ledger so db.Open fails at boot with a real, reproducible
+// error — internal/app's boot loop classifies that as recoverable (internal/recovery.Classify)
 // and enters recovery mode instead of exiting.
 func TestStart_BootFailureServesRecoveryModeInsteadOfTimingOut(t *testing.T) {
 	dataDir := mobileTestEnv(t)
@@ -572,8 +571,15 @@ func TestStart_BootFailureServesRecoveryModeInsteadOfTimingOut(t *testing.T) {
 	if err != nil {
 		t.Fatalf("seed Open: %v", err)
 	}
-	if _, err := seed.Exec(`UPDATE schema_migrations SET checksum = ? WHERE version = 1`, strings.Repeat("0", 64)); err != nil {
-		t.Fatalf("corrupt the version-1 ledger checksum: %v", err)
+	// ADR-0257: a ledger that drifted from this build is now repaired by the
+	// till itself (migrate on a copy), so it no longer reaches recovery mode.
+	// A database written by a NEWER app still does: the app cannot open it.
+	var maxVersion int
+	if err := seed.QueryRow(`SELECT MAX(version) FROM schema_migrations`).Scan(&maxVersion); err != nil {
+		t.Fatalf("read the ledger: %v", err)
+	}
+	if _, err := seed.Exec(`INSERT INTO schema_migrations(version, name, checksum) VALUES (?, ?, ?)`, maxVersion+1, "future.sql", "x"); err != nil {
+		t.Fatalf("record a migration from a newer app: %v", err)
 	}
 	if err := seed.Close(); err != nil {
 		t.Fatalf("close seed: %v", err)
@@ -607,11 +613,12 @@ func TestStart_BootFailureServesRecoveryModeInsteadOfTimingOut(t *testing.T) {
 	pageBody, _ := io.ReadAll(pageResp.Body)
 	pageResp.Body.Close()
 	page := string(pageBody)
-	// id="retry-btn" is the recovery page's own stable, non-i18n-translated
-	// anchor (internal/recovery/templates/recovery.html) — asserting on it
-	// proves the recovery SCREEN rendered, not just some other 200/503 page.
-	if !strings.Contains(page, `id="retry-btn"`) {
-		t.Fatalf("GET / did not render the recovery page (missing retry-btn)\nbody: %s", page)
+	// data-testid="recovery-status" is the recovery page's own stable,
+	// non-i18n-translated anchor (internal/recovery/templates/recovery.html;
+	// the Retry button is gone, ADR-0257) — asserting on it proves the
+	// recovery SCREEN rendered, not just some other 200/503 page.
+	if !strings.Contains(page, `data-testid="recovery-status"`) {
+		t.Fatalf("GET / did not render the recovery page (missing recovery-status)\nbody: %s", page)
 	}
 
 	Stop()

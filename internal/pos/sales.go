@@ -560,6 +560,23 @@ var displayNoAllocator = func(ctx context.Context, tx *sql.Tx, repo *data.POSRep
 	return repo.NextDisplayNo(ctx, tx)
 }
 
+// RemoteOrderNo (ADR-0259) is set by the pages layer on every till: on an
+// additional till it asks the main till for the sale's order number BEFORE
+// the sale's transaction opens (one LAN call, short timeout, never inside the
+// write lock) and says how the number is to be issued; nil or a main till
+// answer OrderNoLegacy. Overridable in tests.
+var RemoteOrderNo func(ctx context.Context, saleID, registerID string) (data.OrderNoMode, string)
+
+// allocateDisplayNoForSale is the live checkout's order number: the ADR-0259
+// scheme when it is in force, else displayNoAllocator (the per-till block).
+// A test that replaces displayNoAllocator keeps getting it.
+func allocateDisplayNoForSale(ctx context.Context, tx *sql.Tx, repo *data.POSRepo, saleID, registerID string, mode data.OrderNoMode, remote string) (string, error) {
+	if mode == data.OrderNoLegacy && !repo.OrderNoLocationActiveIn(ctx, tx) {
+		return displayNoAllocator(ctx, tx, repo)
+	}
+	return repo.AllocateOrderNo(ctx, tx, saleID, registerID, mode, remote)
+}
+
 func computeSaleTotals(in SaleInput) (subtotal, taxTotal, serviceCharge, voucherIssueTotal, total money.Money, err error) {
 	// vatLines mirrors each line's recorded tax rate/gross/tax so taxTotal
 	// below can be derived from the SAME VATBandsForSale apportionment the
@@ -1109,6 +1126,13 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 		saleID = uuid.NewString()
 	}
 
+	// ADR-0259: an additional till asks the main till for the order number
+	// now, before any transaction is open.
+	orderNoMode, orderNoRemote := data.OrderNoLegacy, ""
+	if in.DisplayNo == "" && RemoteOrderNo != nil {
+		orderNoMode, orderNoRemote = RemoteOrderNo(ctx, saleID, in.RegisterID)
+	}
+
 	providedReceipt := in.ReceiptNo
 	tenderType := deriveTenderType(in.Payments)
 
@@ -1201,7 +1225,7 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 			displayNo := in.DisplayNo
 			if displayNo == "" {
 				var err error
-				displayNo, err = displayNoAllocator(ctx, tx, repo)
+				displayNo, err = allocateDisplayNoForSale(ctx, tx, repo, saleID, in.RegisterID, orderNoMode, orderNoRemote)
 				if err != nil {
 					return err
 				}

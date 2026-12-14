@@ -6,7 +6,7 @@ order: 145
 public: true
 routes: [/notice-read]
 summary: Your shop's town or city, address and contact details, what the till sends to Universal Till, and how to stop sharing.
-keywords: [shop details, use my current location, gps, geolocation, address, city, town, location, phone, email, website, contact, share, sharing, privacy, opt out, untick]
+keywords: [shop details, find address, postcode lookup, country list, mandatory fields, use my current location, gps, geolocation, address, city, town, location, phone, email, website, contact, share, sharing, privacy, opt out, untick]
 ---
 
 # Shop details and sharing
@@ -21,21 +21,27 @@ The setup wizard asks for your **town or city** on the country step, and you nee
 
 A till set up before this step existed asks a manager once: when you open an admin page (Settings, Reports, …) you are first asked for the town or city, then taken on to the page you opened. Selling is never interrupted and a cashier is never asked.
 
-## Address and contact details (optional)
+## Address and contact details
 
-The wizard's last step before "All set!" asks for your shop's street, building number or name, postcode, a contact name, the shop phone, the shop email and your website. Every field is optional: **Skip for now** leaves them empty and records nothing. You can add or change them later on this card. A website without `https://` gets it added for you.
+The card is laid out as an address: **Country**, the address search box, **Company name** (optional), **Address line 1**, **Address line 2** (optional), **Add another line** (opens **Address line 3** and **Address line 4**, both optional; they open by themselves when they hold a value), **Town or city**, **Postcode**, **Region / state** (optional), then the contact: **Contact name**, **Shop phone**, **Shop email** and **Website**. Every field is required except the website, the company name, address lines 2 to 4 and the region. A field that is empty or wrong is marked under the field, and **Save** stays off, with a line beside it naming what is still to fill in, until everything is valid. The one exception on the free plan: with every address and contact field empty, Save erases them from this till (the town or city stays). Only this card's Save asks for any of this: selling, and everything else on the till, works with these details empty, offline included. A till that already has some of the details shows what is missing and locks nothing.
+
+On a paid plan the business details are required and are shared with Universal Till for your account and invoices, so there is no **Share these details** box and an empty card cannot be saved; **More** shows the full text. If the till cannot tell your plan (offline, or not confirmed lately) it behaves as on the free plan.
+
+The country is the one you chose in setup (it also sets your currency and tax), so it is shown, not changed, here. A shop that has none yet picks it from the list of every country: type part of its name.
+
+The setup wizard's last step asks for the same details and every field there is optional (**Skip for now** records nothing).
+
+### Find the address as you type
+
+The first box on the address is a search box: start typing the address or the postcode (three characters or more) and matching addresses are suggested; tap one and the fields below are filled in (line 1, the other lines, town or city, region, postcode). **Enter the address manually** takes you to the fields. Finding nothing is normal: just type the address, it always works, offline included.
+
+What is sent: the text you type in the search box and the shop's country, to the Universal Till address service when this till is registered and online, otherwise to the free OpenStreetMap services (Photon for typed text, Nominatim for a postcode). Nothing else is sent, and nothing from the answer is stored except what you save.
 
 ### Fill in the address from where you are
 
-If this till is registered with Universal Till and you are online, the card shows **Use my current location** above the town or city. Pressing it asks your device where it is, once. The till sends that position through Universal Till's servers to an address lookup service (OpenStreetMap data) and fills in the town or city, street, number and postcode for you to check and change. Nothing is saved until you press **Save**. Universal Till does not keep your position, only the address you save.
+If this till is registered with Universal Till and you are online, the card shows **Use my current location**. Pressing it asks your device where it is, once: the device uses GPS if it has one, otherwise Wi-Fi or network location. The till sends that position through Universal Till's servers to an address lookup service (OpenStreetMap data) and fills in the town or city, address line 1 and the postcode for you to check and change. Nothing is saved until you press **Save**. Universal Till does not keep your position, only the address you save.
 
-The button is not shown, or says "Location is not available. Type the address instead.", when:
-
-- the till is offline, or **Send usage facts** is off (Settings → Privacy);
-- your browser or device has location switched off, or you declined it. A till opened over plain `http` from another computer on your network is also refused by the browser; the till's own screen works;
-- no address is known for the spot, or the lookup is busy. Wait a few seconds and try again, or type the address.
-
-Typing the address always works.
+If it cannot work, the card says why: location is blocked (allow it for the app in the device settings), the device could not work out where it is, it took too long, there is no internet, the till's screen is opened over a connection the browser calls not secure (a till opened over plain `http` from another computer on your network; the till's own screen works), or no address is known for the spot. Type the address instead. On the Android app downloaded from the website the device asks once for permission to use the approximate location.
 
 Above the fields is a box, **Share these details with Universal Till**, ticked when you first see it:
 
@@ -62,3 +68,6 @@ The till keeps a record that sharing was turned on or off (when, and which field
 ## Reminder
 
 If you skipped the details, a manager sees one reminder a day or more later, at the top of the admin pages (never on the sale screen): "Add your shop's address and contact details so we can help you faster." Dismiss it and it does not come back. It never shows if you chose not to share.
+
+
+A shop that saved a street and a house number before address line 1 existed sees them joined in line 1 (number first); the old values are kept and nothing you typed is overwritten.

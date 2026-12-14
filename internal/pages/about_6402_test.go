@@ -141,3 +141,16 @@ func TestAboutURLs(t *testing.T) {
 		}
 	}
 }
+
+func TestAboutPage_ShowsDataCreditsOnEveryRole(t *testing.T) {
+	for roleName, u := range map[string]auth.User{"manager": mgrUser, "cashier": cashUser} {
+		mux, _ := checkNowMux(t)
+		registerAbout(mux, nil)
+		_, body := ppGet(mux, "/about", u)
+		for _, want := range []string{`data-testid="about-credits"`, "Data credits", "Place data", "GeoNames (geonames.org)", "CC BY 4.0", "Country names", "Unicode CLDR", "Unicode License v3"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s About lacks %q", roleName, want)
+			}
+		}
+	}
+}

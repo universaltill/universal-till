@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"html"
 	"io"
 	"log"
@@ -89,6 +90,13 @@ func registerPluginAPI(mux *http.ServeMux, d *common.Deps) {
 
 		if pluginID == "" || permission == "" {
 			http.Error(w, "missing required fields: plugin_id, permission", http.StatusBadRequest)
+			return
+		}
+
+		// ADR-0235: the on-reader app takes cards through these two grants;
+		// revoking either would end card payment there with no hint.
+		if buildinfo.OnReaderApp() && (permission == plugins.TapDevicePermission || permission == plugins.BrokerNetPermission) {
+			common.LocalizedError(w, r, http.StatusForbidden, "plugins.error.reader_permission_locked")
 			return
 		}
 
@@ -1388,10 +1396,13 @@ func handleExportPlugin(d *common.Deps) http.HandlerFunc {
 	}
 }
 
-// lazyRegisterRefusalKey names why EnsureRegistered left this till without a
-// store identity because an ADR-0200 honesty guard refused the automatic
-// registration (ut-docs#7657). ok=false when the till has its credentials, or
-// when no operator-actionable guard (stop switch, notice) refused it.
+// lazyRegisterRefusalKey names why this till has no store identity after
+// EnsureRegistered: an ADR-0200 honesty guard refused the automatic
+// registration (ut-docs#7657). Operator-fixable guards (stop switch, notice)
+// get their own key; any other guard with no real store identity answers
+// plugins.install.error.not_registered (ut-docs#8012), so callers stop before
+// a cloud call the cloud would refuse (store_id required). ok=false when the
+// till has its credentials, or registration is allowed or it has an identity.
 func lazyRegisterRefusalKey(ctx context.Context, d *common.Deps, eff config.Config) (string, bool) {
 	if d == nil || d.Settings == nil || enroll.CredentialsComplete(eff.Marketplace) {
 		return "", false
@@ -1407,7 +1418,10 @@ func lazyRegisterRefusalKey(ctx context.Context, d *common.Deps, eff config.Conf
 		return "plugins.install.error.notice_pending", true
 	}
 	// Other guards (dev build, demo, never-register, country, replica, setup)
-	// are not something the operator can switch here; the normal path keeps
-	// surfacing its own error for them.
+	// are not something the operator can switch here. With no store identity
+	// the cloud would refuse the call (ut-docs#8012): refuse it here, non-retryable.
+	if !enroll.HasStoreIdentity() {
+		return "plugins.install.error.not_registered", true
+	}
 	return "", false
 }
