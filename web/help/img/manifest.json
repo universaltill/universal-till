@@ -33,10 +33,10 @@
       "tr": "1146c040ad465adabfd68bb411d1d4493e95843926fa4ef451f858409f2af2aa"
     },
     "card-readers": {
-      "en": "812af8d1bd671845e57062ebf737afd5d4184cf3c81a1b635cdbb877a6ff52b7",
-      "fa": "812af8d1bd671845e57062ebf737afd5d4184cf3c81a1b635cdbb877a6ff52b7",
-      "ar": "812af8d1bd671845e57062ebf737afd5d4184cf3c81a1b635cdbb877a6ff52b7",
-      "tr": "812af8d1bd671845e57062ebf737afd5d4184cf3c81a1b635cdbb877a6ff52b7"
+      "en": "988149ae31b8990fe5e2aba20a7e81b45ce94274a1e6158d2a1084068b99969f",
+      "fa": "988149ae31b8990fe5e2aba20a7e81b45ce94274a1e6158d2a1084068b99969f",
+      "ar": "988149ae31b8990fe5e2aba20a7e81b45ce94274a1e6158d2a1084068b99969f",
+      "tr": "988149ae31b8990fe5e2aba20a7e81b45ce94274a1e6158d2a1084068b99969f"
     },
     "catalog": {
       "en": "1e94d996631f00a81dc0c26f13812177e914dba62d777f7049d5ab0acc5355d2",
@@ -375,10 +375,10 @@
       "sha256": "f2f99c4072bb35cd22ed243a8bcf0ab2ea275cf14d4cbc01aa2de4430419ca6c"
     },
     "internal/pages/card_reader_tender.go": {
-      "sha256": "73af03f676214581bf92592a28615fd957ebbf5f1b61fb98c39a726334fb7d70"
+      "sha256": "60666d385598a1fe608f67e9149f081dc80ff08821e419cb17d04d5180681347"
     },
     "internal/pages/card_readers_page.go": {
-      "sha256": "f59f481b279950a4a48c5ef6979b31306564cad9d9167f60dfdc4a0ea7d37139"
+      "sha256": "c7ea953a269ae02303d273972d41da2b241a1b8825ce182ba5a172c27f53e0e7"
     },
     "internal/pages/catalog/handlers.go": {
       "sha256": "857be936bc27b30c6e2aa70b1eb4eed94cb728c84f5268b52fb832eb73f19b9f"

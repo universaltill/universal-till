@@ -2,7 +2,7 @@
 
 Date: 2026-12-14. ADR-0260 §5 (Accepted). Card #8204 is built in slices (plan on the card); this is slice 1 plus its first caller. Contract text: ut-docs#8217 (`payment-provider-contract.md`, `.readers` `op:"list"`).
 
-Pre-flight: `web/help/en/card-readers.md` updated (test-shop auto-add paragraph); no new `en.json` keys (the fallback name is the provider label); no migration (`card_readers.source` has no CHECK, `auto` fits); `reference/` change is the ut-docs contract PR above; docs-shots n/a (no visible change unless a plugin answers `op:"list"`, which no shipped plugin does yet); `README.md` n/a.
+Pre-flight: `web/help/en/card-readers.md` updated (test-shop auto-add paragraph); no new `en.json` keys (the fallback name is the provider label); no migration (`card_readers.source` has no CHECK, `auto` fits); `reference/` change is the ut-docs contract PR above; docs-shots regenerated for `card-readers` (manifest + 4 PNGs; no visible change unless a plugin answers `op:"list"`); `README.md` n/a.
 
 ## What changed
 
@@ -41,6 +41,8 @@ Round 2 (wiring):
 ## CI
 
 - `TestNoUnrecoveredGoroutines` (internal/logging) failed on the first push: the list-query goroutine used its own `recover`. Now `defer logging.RecoverAndLog("cardreaders.autoadd.list")` first (redacted log, ut-docs#3304) plus a no-reply defer that still answers AutoAdd at once on a panic; the panic test (<500 ms) and the guard test pass locally.
+
+- `guard-docs-shots_test.sh` (build job) failed: the help topic and `internal/pages` changed since the last shots. Ran `make docs-shots` here (276 passed); kept `manifest.json` and the four `card-readers.png` only — every other PNG differed by this container's rendering alone and was reverted (same practice as the 2026-12-11 tiles PR). The en screenshot was viewed: page renders as before (nothing auto-adds in the shots rig).
 
 ## Deferred
 
