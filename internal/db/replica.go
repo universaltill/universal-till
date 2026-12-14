@@ -150,6 +150,12 @@ ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, val)
 			return false, fmt.Errorf("apply identity %s: %w", k, err)
 		}
 	}
+	// The stored offline order-number till number (data.OrderNoTillNoKey,
+	// ut-docs#8210) was granted by the previous main till: another shop's
+	// main may have given the same number to a different till.
+	if _, err := sqlDB.Exec(`DELETE FROM settings WHERE key = 'sync.order_no_till_no'`); err != nil {
+		return false, fmt.Errorf("apply identity: clear order till no: %w", err)
+	}
 	if id.TillRole != "" {
 		if err := set("sync.till_role", id.TillRole); err != nil {
 			return false, fmt.Errorf("apply identity sync.till_role: %w", err)

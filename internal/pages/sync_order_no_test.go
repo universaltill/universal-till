@@ -2,6 +2,7 @@ package pages
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -353,5 +354,79 @@ func TestSyncPing_NoCapabilityHeaderClearsCaps(t *testing.T) {
 	ping("", false)
 	if caps() != "" {
 		t.Fatalf("caps = %q after a ping with no header, want empty", caps())
+	}
+}
+
+// ut-docs#8210: the 200 reply carries the till number the main till granted
+// an additional till whose receipt prefix has none; a numbered till gets none.
+func TestSyncOrderNo_ReplyCarriesTillNo(t *testing.T) {
+	ctx := context.Background()
+	mux, mdp := newSyncSalesTestDeps(t)
+	registerSyncOrderNo(mux, mdp)
+	tills := data.NewTillsRepo(mdp.Db)
+	mID, err := tills.InsertTill(ctx, "Replacement", hashBearer("token-m"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	nID, err := tills.InsertTill(ctx, "Numbered", hashBearer("token-n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mdp.Db.ExecContext(ctx, `UPDATE tills SET receipt_prefix = 'M1a2b3c4d-' WHERE id = ?`, mID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mdp.Db.ExecContext(ctx, `UPDATE tills SET receipt_prefix = 'T3-' WHERE id = ?`, nID); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{mID, nID} {
+		_ = tills.RecordTillCapabilities(ctx, id, []string{data.OrderNoLocationCap}, time.Now())
+	}
+	closeMainDay(t, mdp, 1)
+	post := func(token string) map[string]any {
+		req := httptest.NewRequest(http.MethodPost, "/api/sync/order-no", strings.NewReader(`{"sale_id":"s-`+token+`"}`))
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", token, rec.Code, rec.Body)
+		}
+		var out struct {
+			Data map[string]any `json:"data"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.Data
+	}
+	m := post("token-m")
+	if n, _ := m["till_no"].(float64); n < 2 {
+		t.Fatalf("M- till reply %v: want till_no >= 2", m)
+	}
+	if again := post("token-m"); again["till_no"] != m["till_no"] {
+		t.Fatalf("second ask %v, first %v: want the same number", again, m)
+	}
+	if n := post("token-n"); n["till_no"] != nil {
+		t.Fatalf("numbered till reply %v: want no till_no", n)
+	}
+}
+
+func TestRemoteOrderNoAsk_StoresTillNo(t *testing.T) {
+	ctx := context.Background()
+	rdp := newRecordsReplicaDeps(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"data":{"display_no":"7","till_no":6},"error":null}`)
+	}))
+	t.Cleanup(srv.Close)
+	recordsPointAt(t, rdp, srv.URL)
+	client, _ := countingClient(2 * time.Second)
+	mode, no := remoteOrderNoAsk(ctx, rdp, client, testAskGate(rdp), "sale-1", "")
+	if mode != data.OrderNoRemote || no != "7" {
+		t.Fatalf("mode %v no %q", mode, no)
+	}
+	if v, _, _ := rdp.Settings.Get(ctx, data.OrderNoTillNoKey); v != "6" {
+		t.Fatalf("stored till no %q, want 6", v)
+	}
+	if !strings.HasPrefix(data.OrderNoTillNoKey, "sync.") {
+		t.Fatal("the key must be in the per-till sync. family (never admin-synced)")
 	}
 }
