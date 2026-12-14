@@ -1464,6 +1464,7 @@ func (r *SyncAdminRepo) applyAdmin(ctx context.Context, bundle AdminBundle, res 
 	}
 
 	// Phase 2 — upserts in FK order.
+	var appliedSettingKeys []string // run through the write hooks after commit (ut-docs#8214)
 	for _, t := range adminTables {
 		recs, ok := bundle.Tables[t.name]
 		if !ok {
@@ -1549,6 +1550,11 @@ func (r *SyncAdminRepo) applyAdmin(ctx context.Context, bundle AdminBundle, res 
 		if err := upsertRows(ctx, tx, t, cols, toApply); err != nil {
 			return fmt.Errorf("apply %s: %w", t.name, err)
 		}
+		if t.name == "settings" {
+			for _, rec := range toApply {
+				appliedSettingKeys = append(appliedSettingKeys, fmt.Sprint(rec["key"]))
+			}
+		}
 	}
 
 	// ut-docs#3697: the primary's plugin snapshots replace this till's. A
@@ -1572,6 +1578,10 @@ func (r *SyncAdminRepo) applyAdmin(ctx context.Context, bundle AdminBundle, res 
 	// are dropped here: a pulled barcode symbology set must take effect on
 	// the next scan, not at the next restart (ut-docs#2979).
 	invalidateBarcodeSymbologyCache(r.db)
+	// The same raw write skips the per-key write hooks too (ut-docs#8214).
+	for _, k := range appliedSettingKeys {
+		runSettingWriteHook(k)
+	}
 	return nil
 }
 

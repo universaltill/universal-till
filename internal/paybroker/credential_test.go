@@ -22,7 +22,8 @@ type credFixture struct {
 	token  atomic.Value // string
 	ttl    atomic.Int64 // seconds
 	live   atomic.Bool
-	now    atomic.Int64 // unix seconds offset applied to the clock
+	now    atomic.Int64           // unix seconds offset applied to the clock
+	onHit  atomic.Pointer[func()] // optional: runs inside the handler before it answers
 	srv    *httptest.Server
 }
 
@@ -33,6 +34,9 @@ func newCredFixture(t *testing.T) *credFixture {
 	f.ttl.Store(3600)
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.hits.Add(1)
+		if h := f.onHit.Load(); h != nil {
+			(*h)()
+		}
 		if !strings.HasSuffix(r.URL.Path, "/v1/payments/stripe/credential") || r.Header.Get("Authorization") != "Bearer dev-cred-1" {
 			t.Errorf("bad request %s auth=%q", r.URL.Path, r.Header.Get("Authorization"))
 		}
@@ -189,4 +193,85 @@ func TestHostCredential_ExpiredAnswerRefused(t *testing.T) {
 	if _, err := HostCredential(context.Background()); err == nil {
 		t.Fatal("an already expired token must be refused")
 	}
+}
+
+// ut-docs#8214: a write of the shop's credential source drops the held token.
+
+func TestForgetHostCredential_NextCallRefetches(t *testing.T) {
+	f := newCredFixture(t)
+	_, _ = HostCredential(context.Background())
+	ForgetHostCredential()
+	f.token.Store("tok_secret_2")
+	c, err := HostCredential(context.Background())
+	if err != nil || c.Token() != "tok_secret_2" || f.hits.Load() != 2 {
+		t.Errorf("forget must force a refetch: %v hits=%d", err, f.hits.Load())
+	}
+	_, _ = HostCredential(context.Background())
+	if f.hits.Load() != 2 {
+		t.Errorf("the refetched token must be cached again: %d", f.hits.Load())
+	}
+}
+
+func TestForgetHostCredential_ClearsBackoff(t *testing.T) {
+	f := newCredFixture(t)
+	f.status.Store(403)
+	_, _ = HostCredential(context.Background())
+	if _, err := HostCredential(context.Background()); !errors.Is(err, ErrCredentialBackoff) {
+		t.Fatalf("want backoff, got %v", err)
+	}
+	ForgetHostCredential()
+	f.status.Store(200)
+	if _, err := HostCredential(context.Background()); err != nil {
+		t.Fatalf("forget must clear the backoff: %v", err)
+	}
+	if f.hits.Load() != 2 {
+		t.Errorf("cloud calls = %d", f.hits.Load())
+	}
+}
+
+func TestForgetHostCredential_DuringFetchNotCached(t *testing.T) {
+	f := newCredFixture(t)
+	inFlight, release := make(chan struct{}), make(chan struct{})
+	var once atomic.Bool
+	hold := func() {
+		if once.CompareAndSwap(false, true) {
+			close(inFlight)
+			<-release
+		}
+	}
+	f.onHit.Store(&hold)
+	done := make(chan Credential, 1)
+	go func() { c, _ := HostCredential(context.Background()); done <- c }()
+	<-inFlight
+	ForgetHostCredential()
+	close(release)
+	if c := <-done; c.Token() != "tok_secret_1" {
+		t.Errorf("the in-flight caller still gets its token: %q", c.Token())
+	}
+	_, _ = HostCredential(context.Background())
+	if f.hits.Load() != 2 {
+		t.Errorf("a fetch in flight across a change must not be cached: %d calls", f.hits.Load())
+	}
+}
+
+func TestForgetHostCredential_DoesNotBlockOnInFlightFetch(t *testing.T) {
+	f := newCredFixture(t)
+	inFlight, release := make(chan struct{}), make(chan struct{})
+	hold := func() {
+		close(inFlight)
+		<-release
+	}
+	f.onHit.Store(&hold)
+	done := make(chan struct{})
+	go func() { _, _ = HostCredential(context.Background()); close(done) }()
+	<-inFlight
+	fin := make(chan struct{})
+	go func() { ForgetHostCredential(); close(fin) }()
+	select {
+	case <-fin:
+	case <-time.After(time.Second):
+		t.Fatal("ForgetHostCredential blocked behind an in-flight fetch")
+	}
+	close(release)
+	<-done
 }

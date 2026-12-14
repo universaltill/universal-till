@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/universaltill/universal-till/internal/logging"
@@ -91,7 +92,20 @@ var (
 	credStrikes int
 	credNow     = time.Now
 	credGate    func(context.Context) bool
+	credSeenGen uint64 // the credGen the held token and backoff belong to
 )
+
+// credGen is the generation of the shop's credential source (ADR-0260 s3,
+// ut-docs#8214). ForgetHostCredential bumps it lock-free; HostCredential
+// notices the move and starts clean.
+var credGen atomic.Uint64
+
+// ForgetHostCredential drops the held token and any backoff, effective on the
+// next HostCredential call: the shop's credential source was written, so the
+// token belongs to a source that may no longer apply. Never blocks (it runs on
+// settings write paths, some inside a transaction), so it takes no lock: a
+// fetch already in flight finishes, answers its one caller and is not kept.
+func ForgetHostCredential() { credGen.Add(1) }
 
 // SetCredentialGate installs the role check (internal/pages wires it at
 // boot): true only on a main or standalone till. nil refuses everything.
@@ -102,6 +116,7 @@ func SetCredentialGate(fn func(context.Context) bool) {
 	// A new gate starts a new session: forget the token and any backoff.
 	credCur, credHave = Credential{}, false
 	credBlocked, credStrikes = time.Time{}, 0
+	credSeenGen = credGen.Load()
 }
 
 // InvalidateHostCredential drops the held token (the plugin answered
@@ -120,6 +135,12 @@ func HostCredential(ctx context.Context) (Credential, error) {
 	if credGate == nil || !credGate(ctx) {
 		credCur, credHave = Credential{}, false
 		return Credential{}, ErrCredentialRole
+	}
+	g := credGen.Load()
+	if g != credSeenGen {
+		credCur, credHave = Credential{}, false
+		credBlocked, credStrikes = time.Time{}, 0
+		credSeenGen = g
 	}
 	now := credNow()
 	if credHave && credCur.ExpiresAt.Sub(now) >= RefetchMargin {

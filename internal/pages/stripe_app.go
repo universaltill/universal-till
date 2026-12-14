@@ -55,6 +55,9 @@ func wireCredentialGate(d *common.Deps) {
 	paybroker.SetCredentialGate(func(ctx context.Context) bool {
 		return d != nil && d.Settings != nil && ownTillRole(ctx, d) == ""
 	})
+	// A write of the credential source drops the held token (ADR-0260 s3,
+	// ut-docs#8214): the token belongs to the source it was pulled under.
+	data.SetSettingWriteHook(stripeCredentialSourceSetting, paybroker.ForgetHostCredential)
 }
 
 // appCredentialMode is the mode ("test" or "live") of the shop's Stripe App

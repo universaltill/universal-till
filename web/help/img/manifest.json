@@ -951,7 +951,7 @@
       "sha256": "c51814cd20d1762d1ee20defff533c80ddf4f45bae418a53c79344d3f03845b1"
     },
     "internal/pages/stripe_app.go": {
-      "sha256": "9d314ab16b4d94d8c3f23b661e7fc43237478a7c36a96a4f6f8ae60ea6a717fc"
+      "sha256": "ce02a8ce78078428ba98a8cc88d8c410ec229c90232792efa4e827abde8846eb"
     },
     "internal/pages/sync_api.go": {
       "sha256": "2a544e8c04554dda9a1d4f9ff4d91eb03a5ac422c0a13acee36b108b49162ad4"
