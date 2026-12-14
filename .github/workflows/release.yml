@@ -1546,7 +1546,7 @@ jobs:
       - name: Start the Google Play internal-testing upload for this release (ut-docs#6410)
         # Off until the owner has applied the ut-infra Terraform roots and sets the
         # repository variable PLAY_PUBLISH_ENABLED=true: before that the first run
-        # would auto-create the play-internal environment with no protection.
+        # would auto-create the play-internal or play-sign environment with no protection.
         if: ${{ vars.PLAY_PUBLISH_ENABLED == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
