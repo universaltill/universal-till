@@ -38,6 +38,10 @@ Round 2 (wiring):
 - `go test ./internal/cardreaders/... -race`, `go test ./internal/pages/ -run 'CardReader|Reader|Picker' -race`, `go test ./internal/data/ -race -timeout 25m` (full package, 916 s): ok. `gofmt`, `go vet`, `golangci-lint` on touched packages: clean. CI build-job guards run locally: all pass except four that cannot run in this sandbox (deadcode needs the go1.27 toolchain for the tool, armv7/shellcheck-version need their binaries, cloud-mirror-link needs PR SHAs) — CI decides those.
 - No driven app run: nothing visible changes until a plugin answers `op:"list"`; the page path is covered by the handler tests.
 
+## CI
+
+- `TestNoUnrecoveredGoroutines` (internal/logging) failed on the first push: the list-query goroutine used its own `recover`. Now `defer logging.RecoverAndLog("cardreaders.autoadd.list")` first (redacted log, ut-docs#3304) plus a no-reply defer that still answers AutoAdd at once on a panic; the panic test (<500 ms) and the guard test pass locally.
+
 ## Deferred
 
 Slices 2–7 on #8204 (token pull client, Find readers UI + empty state, reader mode column, mode-mismatch refusal, decline labels, "Not a reader id" replace).

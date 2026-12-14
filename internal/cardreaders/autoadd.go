@@ -76,13 +76,17 @@ func AutoAdd(parent context.Context, in AutoAddInput, q ListQuerier, store AutoA
 	defer cancel()
 	ch := make(chan listReply, 1) // buffered: the sender never blocks
 	go func() {
+		defer logging.RecoverAndLog("cardreaders.autoadd.list")
+		// Runs before RecoverAndLog (LIFO): a panicking querier still gets
+		// AutoAdd an immediate "unavailable" instead of the full Deadline.
+		replied := false
 		defer func() {
-			if r := recover(); r != nil {
-				logging.L().Errorf("card readers: list query panicked: %v", r)
+			if !replied {
 				ch <- listReply{err: errListPanic}
 			}
 		}()
 		raw, err := q(ctx, in.Method)
+		replied = true
 		ch <- listReply{raw, err}
 	}()
 	var rep listReply
