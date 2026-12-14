@@ -77,8 +77,8 @@ nothing needs removing to fix this.
 The page shows a small status label (for example **Update paused**,
 **Storage full** or **Newer data found**), one calm sentence and a
 **reference code**. There is no Retry button: starting again with the same
-copy and the same data can only give the same result. Under **For support** is
-the technical line that support asks for. Quote the reference code when you
+copy and the same data can only give the same result. The technical detail is
+not shown here: it is written to the till's log (see below). Quote the reference code when you
 contact support. Depending on the cause, the fix may be a further software
 update, or restoring the till's last automatic backup (see the Backups topic);
 support will tell you which. Your saved data is not changed while this page is

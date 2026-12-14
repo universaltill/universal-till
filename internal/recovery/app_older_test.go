@@ -99,3 +99,22 @@ func TestServe_NoKindOffersRetryAndEveryKindHasAChip(t *testing.T) {
 		}
 	}
 }
+
+// #8151: the raw error goes to the log only, never the page; the heading says
+// the till is paused rather than naming a "recovery mode".
+func TestServe_PageNeverShowsRawErrorOrRecoveryModeTitle(t *testing.T) {
+	detail := "exec migration 42: syntax error near \"CREATE\""
+	page := appOlderPage(t, KindMigration, detail)
+	if strings.Contains(page, "syntax error") || strings.Contains(page, "migration 42") {
+		t.Errorf("page leaks the raw error text:\n%s", page)
+	}
+	if strings.Contains(page, "Recovery mode") {
+		t.Error(`page still says "Recovery mode"`)
+	}
+	if want := httpx.T("en", "recovery.auto.title"); want == "recovery.auto.title" || !strings.Contains(page, want) {
+		t.Errorf("heading %q missing", want)
+	}
+	if !strings.Contains(page, "AAAA-BBBB") || !strings.Contains(page, `data-testid="recovery-status"`) {
+		t.Error("ref code or status chip missing")
+	}
+}
