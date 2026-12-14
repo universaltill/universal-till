@@ -259,6 +259,22 @@ func readerStateQuerier(d *common.Deps) cardreaders.Querier {
 	}
 }
 
+// readerListQuerier asks a plugin's payment.<key>.readers hook which readers
+// its account has (op "list", read only, blocking, bounded by the caller's
+// deadline). ut-docs#8204: the test-shop auto-add is its caller.
+func readerListQuerier(d *common.Deps) cardreaders.ListQuerier {
+	return func(ctx context.Context, method string) (json.RawMessage, error) {
+		resp, dispatched, err := blockingPaymentEventDispatch(ctx, d, method, "readers", "", map[string]any{"op": "list"})
+		if err != nil {
+			return nil, err
+		}
+		if !dispatched {
+			return nil, errors.New("readers hook not subscribed")
+		}
+		return resp, nil
+	}
+}
+
 // withoutExternalCardMethod drops the built-in card_external method from a
 // list that must not offer it: the self-order kiosk, the Split select and the
 // settings default-method/fee lists (ut-docs#6755). It is only ever tendered

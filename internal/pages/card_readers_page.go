@@ -347,6 +347,49 @@ func readerAudit(d *common.Deps, r *http.Request, id, action string, payload map
 	settingsAudit(r, data.NewPOSRepo(d.Db), elevationCheck{Outcome: allowed, ActorID: settingsActorID(r)}, "card_reader", id, action, payload)
 }
 
+// autoAddTestShopReaders is ADR-0260 §5: opening Settings > Payments > Card
+// readers on a test shop adds a provider's single online reader (source auto).
+// Best effort: it never fails the page (offline-first), and a live shop never
+// reaches the provider.
+func autoAddTestShopReaders(r *http.Request, d *common.Deps) {
+	// The reader app never adds a reader (ADR-0235; the POST refuses too).
+	if buildinfo.OnReaderApp() || !isTestShop(r.Context(), d) {
+		return
+	}
+	// One deadline for the whole pass, so N providers on a dead network cost
+	// one wait on page open, not N.
+	ctx, cancel := context.WithTimeout(r.Context(), cardreaders.Deadline)
+	defer cancel()
+	plug := data.NewPluginRepo(d.Db)
+	entries, err := plug.ListPaymentEntries(ctx)
+	if err != nil {
+		logging.L().Warnf("card readers: auto-add: %v", err)
+		return
+	}
+	repo := data.NewCardReaderRepo(d.Db)
+	for _, e := range entries {
+		ok, err := plug.HasActiveHook(ctx, e.PluginID, readersHook(e.EntryKey))
+		if err != nil || !ok {
+			continue
+		}
+		// Only a method with no reader yet is ever auto-added: skip the
+		// provider call entirely otherwise (AddDiscovered re-checks in its tx).
+		if have, err := repo.ListActiveByMethod(ctx, e.EntryKey); err != nil || len(have) > 0 {
+			continue
+		}
+		name := e.Label
+		if name == "" {
+			name = e.EntryKey
+		}
+		res := cardreaders.AutoAdd(ctx, cardreaders.AutoAddInput{Method: e.EntryKey, PluginID: e.PluginID, TestShop: true, FallbackName: name}, readerListQuerier(d), repo)
+		if !res.Added {
+			continue
+		}
+		cardreaders.SharedCache().Reset()
+		readerAudit(d, r, res.ID, "card_reader_added", map[string]any{"method": e.EntryKey, "name": res.Name, "kind": res.Kind, "source": data.CardReaderSourceAuto})
+	}
+}
+
 func registerCardReaderSettings(mux *http.ServeMux, d *common.Deps) {
 	renderBody := func(w http.ResponseWriter, r *http.Request, status int, msgKey, msgKind, arg string) {
 		view, err := buildReaderSettings(r.Context(), d)
@@ -381,6 +424,11 @@ func registerCardReaderSettings(mux *http.ServeMux, d *common.Deps) {
 	mux.HandleFunc("GET /settings/card-readers", func(w http.ResponseWriter, r *http.Request) {
 		if !requirePage(d, w, r, "settings") {
 			return
+		}
+		// requirePage already checked "settings"; this is the same gate as the
+		// POST routes' readerSettingsDenied, kept explicit next to the write.
+		if canPerform(d, r, "settings") {
+			autoAddTestShopReaders(r, d)
 		}
 		view, err := buildReaderSettings(r.Context(), d)
 		if err != nil {
@@ -420,7 +468,7 @@ func registerCardReaderSettings(mux *http.ServeMux, d *common.Deps) {
 				return
 			}
 			cardreaders.SharedCache().Reset()
-			readerAudit(d, r, c.ID, "card_reader_added", map[string]any{"method": c.MethodKey, "name": c.Name, "kind": c.Kind})
+			readerAudit(d, r, c.ID, "card_reader_added", map[string]any{"method": c.MethodKey, "name": c.Name, "kind": c.Kind, "source": data.CardReaderSourceManual})
 			renderBody(w, r, http.StatusOK, "card_reader.settings.saved", "ok", "")
 			return
 		}
@@ -457,7 +505,7 @@ func registerCardReaderSettings(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		cardreaders.SharedCache().Reset()
-		readerAudit(d, r, c.ID, "card_reader_added", map[string]any{"method": method, "name": c.Name, "kind": c.Kind})
+		readerAudit(d, r, c.ID, "card_reader_added", map[string]any{"method": method, "name": c.Name, "kind": c.Kind, "source": data.CardReaderSourceManual})
 		renderBody(w, r, http.StatusOK, "card_reader.settings.saved", "ok", "")
 	})
 
