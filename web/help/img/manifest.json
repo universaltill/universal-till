@@ -3,10 +3,10 @@
   "algorithm": "sha256; surface_files = per file of the sorted fileset (web/ui/** + web/public/** + non-test internal/pages/**.go, excluding a file whose only registered routes are all unscreenshotted, ut-docs#620, testdata/ fixtures, ut-docs#1351, and dotfiles, ut-docs#659), {relpath: {sha256: sha256(file)}}, one entry per file so concurrent UI PRs merge clean, ut-docs#6654; topic hashes = sha256 of the topic markdown (en fallback); shots = per topic, the extra screenshots its English markdown references (img/<id>-<part>.png, ut-docs#2615), each also captured per locale. Full spec in e2e/tests-docs/lib.js.",
   "topics": {
     "about": {
-      "en": "83ef1c11f2208ebf5b5155c777342d961159282ff49ff2949772d0f860d8640c",
-      "fa": "83ef1c11f2208ebf5b5155c777342d961159282ff49ff2949772d0f860d8640c",
-      "ar": "83ef1c11f2208ebf5b5155c777342d961159282ff49ff2949772d0f860d8640c",
-      "tr": "83ef1c11f2208ebf5b5155c777342d961159282ff49ff2949772d0f860d8640c"
+      "en": "aa6d12f36b6f88b201ea294ced21a4e9d6a1a6a768a7654788c682bf2fef7a1e",
+      "fa": "aa6d12f36b6f88b201ea294ced21a4e9d6a1a6a768a7654788c682bf2fef7a1e",
+      "ar": "aa6d12f36b6f88b201ea294ced21a4e9d6a1a6a768a7654788c682bf2fef7a1e",
+      "tr": "aa6d12f36b6f88b201ea294ced21a4e9d6a1a6a768a7654788c682bf2fef7a1e"
     },
     "alerts": {
       "en": "8c92ae68ad9fd18ce6be2f427a4c51da5fc4106bf7a4dd2fc03a6b06c00b7102",
@@ -336,7 +336,7 @@
       "sha256": "f480dd376e68f01a78ef37ac8e8bb8f126d7d8e52321bdd0aff6c8e1ec3ee6be"
     },
     "internal/pages/about_page.go": {
-      "sha256": "61196d176a2d7815603aaa892f6731247cd2e8caca7a2d4ec40ad7493266cbd7"
+      "sha256": "0b6cf49709729d0ff0e98c9c5ab75cef04d9826db06c1225d5197e38c2066965"
     },
     "internal/pages/action_trail.go": {
       "sha256": "9f727b18a5d77a1c84846a14965bfbd622b88a8184cfa18aa247c02e5dd3ea21"
@@ -1905,7 +1905,7 @@
       "sha256": "53291a5d70b1e900c9f96cd74c76d42d942215b2af168a07f82724d5298eaf68"
     },
     "web/ui/pages/about.html": {
-      "sha256": "8f54e156b029488df80e4ca5b6c3f774356354ae43909e0cefbfeb6033763768"
+      "sha256": "45ad315c43b7cc52cd4262a72f712c927c043d090160d3b2b8bf5d89f91b0d78"
     },
     "web/ui/pages/about_licences.html": {
       "sha256": "4a3739925096d44af95db84bdd2cb7869ed182fbceaca91895149bb2d9bc5455"
