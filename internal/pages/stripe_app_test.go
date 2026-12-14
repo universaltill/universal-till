@@ -290,7 +290,6 @@ func TestTender_AppShop_CloudDown_SaleStillAnswersQuickly(t *testing.T) {
 	cloud.denyCode.Store(429)
 	rp := seedReaderPlugin(t, dp, "com.universaltill.payment-stripe", "stripe", true)
 	rp.state = stateAnswer(nil)
-	rp.answer = func(int) string { return "DECLINE:no_secret_key" }
 	addReader(t, dp, rp, "Front", "tmr_OK1")
 	scan(t, dp)
 	start := time.Now()
@@ -301,8 +300,208 @@ func TestTender_AppShop_CloudDown_SaleStillAnswersQuickly(t *testing.T) {
 	if time.Since(start) > paybroker.CredentialTimeout+2*time.Second {
 		t.Errorf("the sale waited too long for the token")
 	}
-	if c := rp.authCalls(); len(c) != 1 || c[0].Payload["host_credential"] != nil {
-		t.Errorf("without a token the plugin gets none: %+v", c)
+	// Review 2026-12-14 T1: no token for an app shop = the cashier is told the
+	// connection needs attention, and the plugin is never asked (so it can
+	// never use an old pasted key).
+	if !strings.Contains(rec.Body.String(), "connection needs attention") {
+		t.Errorf("cashier message must say the connection needs attention: %s", rec.Body.String())
+	}
+	if c := rp.authCalls(); len(c) != 0 {
+		t.Errorf("an app shop without a token must never reach the plugin: %+v", c)
+	}
+}
+
+// Review 2026-12-14 T1, other side: a shop on its own pasted key keeps today's
+// behaviour (the plugin is asked, no token, no marker).
+func TestTender_OwnKeyShop_UnchangedNoTokenNoMarker(t *testing.T) {
+	mux, dp := pickerRig(t)
+	cloud := appShop(t, dp, "own", false)
+	rp := seedReaderPlugin(t, dp, "com.universaltill.payment-stripe", "stripe", true)
+	rp.state = stateAnswer(nil)
+	addReader(t, dp, rp, "Front", "tmr_OK1")
+	scan(t, dp)
+	rec := postTender(t, mux, tenderBody(leg("stripe", 120, "")))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("tender = %d: %s", rec.Code, rec.Body.String())
+	}
+	c := rp.authCalls()
+	if len(c) != 1 || c[0].Payload["host_credential"] != nil || c[0].Payload["host_credential_required"] != nil {
+		t.Errorf("own-key payload must carry neither token nor marker: %+v", c)
+	}
+	if cloud.hits.Load() != 0 {
+		t.Errorf("an own-key shop never asks the cloud for a token")
+	}
+}
+
+// The marker tells the plugin never to fall back to its stored key.
+func TestTender_AppShop_PayloadCarriesRequiredMarker(t *testing.T) {
+	mux, dp := pickerRig(t)
+	appShop(t, dp, "app", false)
+	rp := seedReaderPlugin(t, dp, "com.universaltill.payment-stripe", "stripe", true)
+	rp.state = stateAnswer(nil)
+	addReader(t, dp, rp, "Front", "tmr_OK1")
+	scan(t, dp)
+	postTender(t, mux, tenderBody(leg("stripe", 120, "")))
+	if c := rp.authCalls(); len(c) != 1 || c[0].Payload["host_credential_required"] != true {
+		t.Errorf("app payload must carry host_credential_required: %+v", c)
+	}
+}
+
+// Review 2026-12-14 T2: a split tender whose second leg is declined reverses
+// the first leg; that refund must carry the token too.
+func TestTender_AppShop_ReversalCarriesToken(t *testing.T) {
+	mux, dp := pickerRig(t)
+	appShop(t, dp, "app", false)
+	rp := seedReaderPlugin(t, dp, "com.universaltill.payment-stripe", "stripe", true)
+	rp.state = stateAnswer(nil)
+	rp.answer = func(n int) string {
+		if n == 2 {
+			return "DECLINE"
+		}
+		return ""
+	}
+	a := addReader(t, dp, rp, "A", "tmr_A")
+	b := addReader(t, dp, rp, "B", "tmr_B")
+	scan(t, dp)
+	postTender(t, mux, tenderBody(leg("stripe", 60, a.ID), leg("stripe", 60, b.ID)))
+	refunds := rp.refundCalls()
+	if len(refunds) != 1 || refunds[0]["host_credential"] != "app_tok_SECRET" || refunds[0]["host_mode"] != "test" {
+		t.Fatalf("the reversal must carry the app token: %+v", refunds)
+	}
+}
+
+func TestWithHostCredential_EveryStripeOpGetsTheTokenOwnKeyNone(t *testing.T) {
+	_, dp := pickerRig(t)
+	appShop(t, dp, "app", false)
+	ctx := context.Background()
+	for _, suffix := range []string{"authorize", "readers", "refund"} {
+		out, err := withHostCredential(ctx, dp, "stripe", suffix, map[string]any{"amount": 1})
+		if err != nil || out["host_credential"] != "app_tok_SECRET" || out["host_credential_required"] != true {
+			t.Errorf("%s: %+v %v", suffix, out, err)
+		}
+	}
+	if out, err := withHostCredential(ctx, dp, "stripe", "requested", map[string]any{"amount": 1}); err != nil || out["host_credential"] != nil {
+		t.Errorf("non-call event must not get a token: %+v %v", out, err)
+	}
+	if out, err := withHostCredential(ctx, dp, "other", "refund", map[string]any{}); err != nil || out["host_credential"] != nil {
+		t.Errorf("another method never gets a token: %+v %v", out, err)
+	}
+	if err := dp.Settings.Set(ctx, stripeCredentialSourceSetting, "own"); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := withHostCredential(ctx, dp, "stripe", "refund", map[string]any{}); err != nil || out["host_credential"] != nil || out["host_credential_required"] != nil {
+		t.Errorf("own key: %+v %v", out, err)
+	}
+}
+
+// Review 2026-12-14 T4 (older plugin): a Stripe 401 answered as
+// invalid_secret_key for an app shop is a dead token: drop it, pull a new one.
+func TestTender_AppShop_InvalidSecretKeyAlsoDropsToken(t *testing.T) {
+	mux, dp := pickerRig(t)
+	cloud := appShop(t, dp, "app", false)
+	rp := seedReaderPlugin(t, dp, "com.universaltill.payment-stripe", "stripe", true)
+	rp.state = stateAnswer(nil)
+	rp.answer = func(int) string { return "DECLINE:invalid_secret_key" }
+	addReader(t, dp, rp, "Front", "tmr_OK1")
+	scan(t, dp)
+	if rec := postTender(t, mux, tenderBody(leg("stripe", 120, ""))); rec.Code != http.StatusPaymentRequired {
+		t.Fatalf("status %d", rec.Code)
+	}
+	rp.answer = nil
+	if rec := postTender(t, mux, tenderBody(leg("stripe", 120, ""))); rec.Code != http.StatusOK {
+		t.Fatalf("retry = %d: %s", rec.Code, rec.Body.String())
+	}
+	if cloud.hits.Load() != 2 {
+		t.Errorf("a dead token must be pulled again: %d pulls", cloud.hits.Load())
+	}
+}
+
+// An own-key shop's invalid_secret_key must NOT touch the token (there is none).
+func TestNoteHostCredentialDecline_OwnKeyKeepsToken(t *testing.T) {
+	_, dp := pickerRig(t)
+	cloud := appShop(t, dp, "own", false)
+	ctx := context.Background()
+	noteHostCredentialDecline(ctx, dp, "invalid_secret_key")
+	_ = cloud
+	if err := dp.Settings.Set(ctx, stripeCredentialSourceSetting, "app"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := paybroker.HostCredential(ctx); err != nil {
+		t.Fatal(err)
+	}
+	noteHostCredentialDecline(ctx, dp, "no_secret_key") // unrelated code
+	if _, err := paybroker.HostCredential(ctx); err != nil || cloud.hits.Load() != 1 {
+		t.Errorf("an unrelated decline must keep the token: hits %d err %v", cloud.hits.Load(), err)
+	}
+}
+
+// Tester 2026-12-14: the explicit GetByRef guard, not the DB unique
+// constraint, makes the second add a no-op (without it Create errors).
+func TestAddFoundReader_SecondCallReturnsExistingWithoutError(t *testing.T) {
+	_, dp := authRig(t)
+	ctx := context.Background()
+	r := cardreaders.ListedReader{ID: "tmr_FRONT1", Label: "Front"}
+	first, added, err := addFoundReader(ctx, dp, "stripe", "com.universaltill.payment-stripe", "test", r)
+	if err != nil || !added || first == nil {
+		t.Fatalf("first: %v %v", added, err)
+	}
+	second, added, err := addFoundReader(ctx, dp, "stripe", "com.universaltill.payment-stripe", "test", r)
+	if err != nil {
+		t.Fatalf("the second add must not reach Create (unique error): %v", err)
+	}
+	if added || second == nil || second.ID != first.ID {
+		t.Errorf("second add must return the existing row unchanged: %+v added=%v", second, added)
+	}
+}
+
+// Tester F3: no Stripe plugin installed says so, not "could not reach".
+func TestFind_NoPlugin_SaysPluginNotInstalled(t *testing.T) {
+	mux, dp := authRig(t)
+	appShop(t, dp, "app", false)
+	rec := postReaderForm(t, mux, "/settings/card-readers/find", "manager", url.Values{})
+	body := rec.Body.String()
+	if !strings.Contains(body, "not installed") || strings.Contains(body, "Could not reach the card account") {
+		t.Errorf("no plugin must say it is not installed: %s", body)
+	}
+}
+
+// Tester: a typed label reaches the real message even before the plugin is installed.
+func TestAdd_TypedLabelWithNoPlugin_SaysNotAReaderID(t *testing.T) {
+	mux, dp := authRig(t)
+	appShop(t, dp, "app", false)
+	rec := postReaderForm(t, mux, "/settings/card-readers", "manager", url.Values{"name": {"Mine"}, "method_key": {"stripe"}, "reader_ref": {"TESTS710"}})
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "Not a reader id") {
+		t.Errorf("%d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// Tester: core never logs or audits the plugin payload carrying the token.
+func TestTender_AppShop_TokenNeverInLogsOrAudit(t *testing.T) {
+	mux, dp := pickerRig(t)
+	appShop(t, dp, "app", false)
+	rp := seedReaderPlugin(t, dp, "com.universaltill.payment-stripe", "stripe", true)
+	rp.state = stateAnswer(nil)
+	rp.answer = func(int) string { return "DECLINE:invalid_host_credential" }
+	addReader(t, dp, rp, "Front", "tmr_OK1")
+	scan(t, dp)
+	var logs syncLogBuf
+	restore := logging.CaptureForTest(&logs)
+	defer restore()
+	postTender(t, mux, tenderBody(leg("stripe", 120, "")))
+	if strings.Contains(logs.String(), "app_tok_SECRET") {
+		t.Errorf("the token reached the log")
+	}
+	rows, err := dp.Db.Query(`SELECT COALESCE(details,'') FROM audit_log`)
+	if err != nil {
+		t.Skipf("audit_log shape: %v", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var d string
+		_ = rows.Scan(&d)
+		if strings.Contains(d, "app_tok_SECRET") {
+			t.Errorf("the token reached the audit log: %s", d)
+		}
 	}
 }
 

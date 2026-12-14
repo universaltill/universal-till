@@ -2,6 +2,7 @@ package pages
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/paybroker"
+	"github.com/universaltill/universal-till/internal/plugins"
 )
 
 // ADR-0260 (card #8204): the Stripe App connection on the till. A shop that
@@ -69,40 +71,62 @@ func appCredentialMode(ctx context.Context, d *common.Deps) (string, bool) {
 	return c.Mode(), true
 }
 
-// withHostCredential returns payload (a copy) with host_credential and
-// host_mode added for a Stripe App shop, for the plugin calls that take them:
-// the reader list/state hook and the authorize dispatch. Any other method,
-// event, till or credential source gets payload back unchanged. A phone
-// (Tap to Pay) leg never gets one. The copy is made at the last moment so the
-// token is not in any map core keeps, journals or audits.
-func withHostCredential(ctx context.Context, d *common.Deps, method, suffix string, payload map[string]any) map[string]any {
-	if method != stripeMethod || (suffix != "authorize" && suffix != "readers") {
-		return payload
+// withHostCredential returns payload (a copy) with host_credential,
+// host_mode and host_credential_required added for a Stripe App shop, for
+// every plugin call that reaches Stripe: the reader list/state hook, authorize
+// and refund (also a split-tender reversal). Any other method, event, till or
+// credential source gets payload back unchanged; a phone (Tap to Pay) leg
+// never gets one. The copy is made at the last moment so the token is not in
+// any map core keeps, journals or audits.
+//
+// For an app shop with no token available (cloud slow, backoff, refused) it
+// returns errHostCredentialUnavailable and the caller must NOT dispatch: the
+// plugin would otherwise use an old stored key, possibly of another account
+// (ADR-0260 s3/s6: one source, never mixed, never a fallback).
+func withHostCredential(ctx context.Context, d *common.Deps, method, suffix string, payload map[string]any) (map[string]any, error) {
+	if method != stripeMethod || (suffix != "authorize" && suffix != "readers" && suffix != "refund") {
+		return payload, nil
 	}
 	if kind, _ := payload["reader_kind"].(string); kind == data.CardReaderKindPhone {
-		return payload
+		return payload, nil
 	}
 	if !appCredentialSource(ctx, d) {
-		return payload
+		return payload, nil
 	}
 	c, err := paybroker.HostCredential(ctx)
 	if err != nil {
-		return payload
+		return nil, errHostCredentialUnavailable
 	}
-	out := make(map[string]any, len(payload)+2)
+	out := make(map[string]any, len(payload)+3)
 	for k, v := range payload {
 		out[k] = v
 	}
 	out["host_credential"] = c.Token()
 	out["host_mode"] = c.Mode()
-	return out
+	out["host_credential_required"] = true
+	return out, nil
 }
 
-// noteHostCredentialDecline drops the held token when the plugin refused it,
-// so the next call pulls a new one.
-func noteHostCredentialDecline(code string) {
-	if code == declineCodeInvalidHostCred {
+// errHostCredentialUnavailable is a decline the till raises itself (same shape
+// as a plugin decline) when an app shop has no token: nothing was sent, nothing
+// was charged, the cashier sees "the card connection needs attention".
+var errHostCredentialUnavailable error = &plugins.HandlerExitError{
+	Code:   2,
+	Stdout: json.RawMessage(`{"decline_code":"` + declineCodeInvalidHostCred + `"}`),
+}
+
+// noteHostCredentialDecline drops the held token when the plugin refused it
+// (invalid_host_credential, or invalid_secret_key from a plugin that does not
+// tell the two apart, when this shop uses the app), so the next call pulls a
+// new one instead of reusing a dead token.
+func noteHostCredentialDecline(ctx context.Context, d *common.Deps, code string) {
+	switch code {
+	case declineCodeInvalidHostCred:
 		paybroker.InvalidateHostCredential()
+	case declineCodeInvalidSecretKey:
+		if appCredentialSource(ctx, d) {
+			paybroker.InvalidateHostCredential()
+		}
 	}
 }
 
@@ -117,6 +141,7 @@ type readerFind struct {
 	AddedNew  bool
 	PluginID  string
 	MethodKey string
+	NoPlugin  bool // the method has no installed plugin with the readers hook
 }
 
 // findReaders asks the method's plugin for the account's readers (op list)
@@ -129,13 +154,21 @@ func findReaders(ctx context.Context, d *common.Deps, method string, autoAdd boo
 	defer cancel()
 	pluginID := paymentPluginID(ctx, d, method)
 	if pluginID == "" {
+		res.NoPlugin = true
 		return res
 	}
 	res.PluginID = pluginID
 	if ok, err := data.NewPluginRepo(d.Db).HasActiveHook(ctx, pluginID, readersHook(method)); err != nil || !ok {
+		res.NoPlugin = err == nil
 		return res
 	}
 	resp, dispatched, err := blockingPaymentEventDispatch(ctx, d, method, "readers", "", map[string]any{"op": "list"})
+	if errors.Is(err, errHostCredentialUnavailable) {
+		// An app shop with no token: nothing was asked of the plugin.
+		res.Ran = true
+		res.Answer.Error = declineCodeInvalidHostCred
+		return res
+	}
 	if err != nil || !dispatched {
 		return res
 	}

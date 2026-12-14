@@ -454,6 +454,13 @@ func registerCardReaderSettings(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		method := strings.ToLower(strings.TrimSpace(r.Form.Get("method_key")))
+		// ADR-0260: a typed label such as TESTS710 is not a reader id. Say so,
+		// and offer the account's real readers to take instead (one tap).
+		if typed := strings.TrimSpace(r.Form.Get("reader_ref")); method == stripeMethod && !cardreaders.IsReaderID(typed) {
+			fv := foundView(r.Context(), d, findReaders(r.Context(), d, method, false), true)
+			renderBodyFound(w, r, http.StatusUnprocessableEntity, "card_reader.settings.not_reader_id", "error", "", fv)
+			return
+		}
 		view, err := buildReaderSettings(r.Context(), d)
 		if err != nil {
 			fail(w, r, err)
@@ -476,13 +483,6 @@ func registerCardReaderSettings(mux *http.ServeMux, d *common.Deps) {
 		if !qualified || pluginID == "" {
 			// A plugin without the readers hook can't honour reader_id.
 			renderBody(w, r, http.StatusUnprocessableEntity, "card_reader.settings.err_ref", "error", "")
-			return
-		}
-		// ADR-0260: a typed label such as TESTS710 is not a reader id. Say so,
-		// and offer the account's real readers to take instead (one tap).
-		if typed := strings.TrimSpace(r.Form.Get("reader_ref")); method == stripeMethod && !cardreaders.IsReaderID(typed) {
-			fv := foundView(r.Context(), d, findReaders(r.Context(), d, method, false), true)
-			renderBodyFound(w, r, http.StatusUnprocessableEntity, "card_reader.settings.not_reader_id", "error", "", fv)
 			return
 		}
 		c, err := data.NewCardReaderRepo(d.Db).Create(r.Context(), data.CardReader{
@@ -517,6 +517,8 @@ func registerCardReaderSettings(mux *http.ServeMux, d *common.Deps) {
 		switch {
 		case res.Added != nil && res.AddedNew:
 			// the found block says "Added <name>."
+		case res.NoPlugin:
+			msg, kind = "card_reader.settings.find_no_plugin", "error"
 		case !res.Ran:
 			msg, kind = "card_reader.settings.find_failed", "error"
 		case res.Answer.Error != "":

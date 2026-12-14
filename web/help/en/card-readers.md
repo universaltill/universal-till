@@ -83,9 +83,10 @@ If you already have a card terminal that is not connected to the till, add it so
 - **That reader ID is not valid or is already added** — the ID has a character that is not allowed, is empty, or is already in the list.
 - **A payment is still using this reader. Finish that payment first, then remove the reader** — a card payment is running on that reader, or one that could not be confirmed is waiting to be tried again on it. Finish it at the till, then remove the reader.
 - **Enter a name of 1 to 40 characters that no other reader uses** — pick another name.
+- **The card payment plugin is not installed or not ready** — install the payment plugin first, then tap **Find readers**.
 - **Not a reader id** — what you typed is not a Stripe reader ID (they start with `tmr_`). Tap **Find readers** and add the real one.
 - **Add a card reader** — no reader is added yet. Tap **Find readers** (Stripe) or enter one below.
-- At the till, a card payment that stops with **No card reader chosen**, **That is not a card reader ID**, **This reader is in test mode and the card account is live, or the other way round**, or **The card connection is refreshing** was not charged. Choose or fix the reader, or try again in a minute.
+- At the till, a card payment that stops with **No card reader chosen**, **That is not a card reader ID**, **This reader is in test mode and the card account is live, or the other way round**, or **The card connection needs attention** was not charged. Choose or fix the reader, or try again in a minute; if the message stays, ask a manager to check the card connection in my.universaltill.com.
 - **No installed payment plugin supports several readers** — install or update a payment plugin from the store first.
 
 See [Payments](/help/payments) for how a cashier chooses a reader at the till.

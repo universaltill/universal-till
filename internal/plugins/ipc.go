@@ -1,11 +1,13 @@
 package plugins
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -601,6 +603,11 @@ func (eb *EventBus) publishWithID(ctx context.Context, id, eventType string, pay
 		}
 	}
 
+	// ADR-0260: a payment event that carries a host credential (a Stripe App
+	// access token) goes only to the plugin named in payload.plugin_id; any
+	// other subscriber of the same event gets the payload without it.
+	credOwner, credRedacted := splitHostCredential(eventType, payloadBytes)
+
 	// Hold the read lock across the ENTIRE dispatch loop, not just the
 	// subscriber snapshot (ut-docs#504). ResetSubscribers takes the
 	// exclusive Lock before closing any subscriber channel, so holding the
@@ -667,6 +674,9 @@ func (eb *EventBus) publishWithID(ctx context.Context, id, eventType string, pay
 		// with a best-effort, non-blocking event publish never aborting
 		// on this class of failure.
 		subEvent := event
+		if sub.PluginID != credOwner && credRedacted != nil {
+			subEvent.Payload = credRedacted
+		}
 		if redactedPayloadBytes != nil {
 			granted, _, permErr := data.NewPluginRepo(db).CheckPermission(ctx, sub.PluginID, "payments:reconciliation")
 			if permErr != nil {
@@ -1160,4 +1170,34 @@ func (eb *EventBus) Unsubscribe(pluginID string) {
 		eb.subscribers[eventType] = filtered
 	}
 	eb.generation++
+}
+
+// hostCredentialKeys are the payload fields only the plugin that owns the
+// payment entry may see (ADR-0260).
+var hostCredentialKeys = []string{"host_credential", "host_mode", "host_credential_required"}
+
+// splitHostCredential reports, for a payment.* event whose payload carries a
+// host credential, the plugin id allowed to see it ("" when none is named: no
+// subscriber then) and the payload without the credential fields for everyone
+// else. Any other event, or a payload without a credential, returns nil, so
+// nothing changes for it.
+func splitHostCredential(eventType string, payload []byte) (owner string, redacted []byte) {
+	if !strings.HasPrefix(eventType, "payment.") || !bytes.Contains(payload, []byte(`"host_credential`)) {
+		return "", nil
+	}
+	var m map[string]json.RawMessage
+	if json.Unmarshal(payload, &m) != nil {
+		return "", []byte(`{}`) // unreadable: fail closed, nobody gets the original
+	}
+	if raw, ok := m["plugin_id"]; ok {
+		_ = json.Unmarshal(raw, &owner)
+	}
+	for _, k := range hostCredentialKeys {
+		delete(m, k)
+	}
+	out, err := json.Marshal(m)
+	if err != nil {
+		return "", []byte(`{}`)
+	}
+	return owner, out
 }

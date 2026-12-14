@@ -1807,6 +1807,7 @@
   "card_reader.settings.mode_live": {"description": "Tag on a card reader that belongs to the live mode of the card account.", "review": "standard", "max_length": 10},
   "card_reader.settings.not_reader_id": {"description": "Error shown when the typed value is not a card reader ID; found readers are offered to take instead.", "review": "standard"},
   "card_reader.settings.find_failed": {"description": "Error after Find readers when the provider did not answer.", "review": "standard"},
+  "card_reader.settings.find_no_plugin": {"description": "Error after Find readers when no payment plugin for the method is installed or ready to list readers.", "review": "standard"},
   "card_reader.settings.find_err.reader_mode_mismatch": {"description": "Error after Find readers when a reader is in test mode and the account in live mode, or the other way round.", "review": "standard"},
   "card_reader.settings.find_err.invalid_host_credential": {"description": "Error after Find readers when the connection token was refused.", "review": "standard"},
   "card_reader.settings.find_err.invalid_secret_key": {"description": "Error after Find readers when the saved key was refused.", "review": "standard"},

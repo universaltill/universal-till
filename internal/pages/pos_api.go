@@ -797,7 +797,7 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 			// background for the NEXT attempt; this sale never waits for it.
 			if exitErr != nil {
 				kickKeyPullOnDecline(exitErr.DeclineCode())
-				noteHostCredentialDecline(exitErr.DeclineCode())
+				noteHostCredentialDecline(ctx, d, exitErr.DeclineCode())
 			}
 			// A definitive decline: earlier approved legs are returned and the
 			// request ids are spent (ut-docs#6602).
