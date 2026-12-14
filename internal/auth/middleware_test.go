@@ -153,6 +153,8 @@ func TestSyncPullPathsAreExempt(t *testing.T) {
 		"/api/sync/no-sales",
 		// ut-docs#3697: the same push tick's plugin-records batch.
 		"/api/sync/plugin-records",
+		"/api/sync/order-no",
+		"/api/sync/item-photo", // owner order: item photo from an additional till
 		// ut-docs#4711: the same push tick's cleared-basket journal.
 		"/api/sync/cleared-baskets",
 		// ut-docs#4566: a failed join's best-effort enrolment withdrawal.

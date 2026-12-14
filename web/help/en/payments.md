@@ -80,6 +80,23 @@ On an iPhone the Tap to Pay button always keeps Apple's name, "Tap to Pay on iPh
 
 **Refunds.** A card refund goes back through the same provider. With a bill split over several card payments, the refund screen asks which payment the refund goes back to. SumUp lists a refund as a separate entry in its dashboard, and the original payment still shows as paid there.
 
+## Card keys kept in the cloud
+
+On a paid shop, the Stripe or SumUp key you save in my. is kept in the cloud, encrypted for your shop only. A till that has the plugin installed fetches the key by itself: when it starts, after it has checked in, and after a payment was declined because the key was missing. The sale in front of you never waits for it; try the payment again a minute later.
+
+A key you type on a till under **Plugins → settings** is saved to the cloud as well. Under the key field a small label tells you where things stand:
+
+- **Key received from the cloud:** this till has the key.
+- **Key up to date:** nothing newer exists.
+- **No key saved in the cloud:** save one in my. or type it on this till.
+- **Key removed in the cloud:** the key was removed and has been cleared here too.
+- **Key saved to the cloud:** the key typed on this till is now in the cloud.
+- **The cloud has a newer key:** the cloud copy wins; the key typed here is kept until the till fetches the newer one.
+- **Key not available, will retry:** the till could not reach the cloud. Cash and the rest of the sale are not affected.
+- **Waiting for this till to register:** the till tells the cloud who it is at its next check-in.
+
+Live card keys are never sent: only test keys are kept in the cloud. A free shop keeps its keys on its tills only.
+
 ## Configuring payment methods
 
 Once at least one payment method exists on the till (cash, card, gift card and voucher are there out of the box; a payment plugin adds its own branded method alongside them), a **Payments** card appears on **Settings**:

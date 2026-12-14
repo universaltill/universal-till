@@ -31,6 +31,7 @@ func designFromForm(r *http.Request) receiptDesign {
 		VoucherSlipText: lenientVoucherSlipText(r.Form.Get("voucher_slip_text")),
 		ShowSKU:         r.Form.Get("show_sku") == "on",
 		ShowStaff:       r.Form.Get("show_staff") == "on",
+		ShowCustomer:    r.Form.Get("show_customer") == "on",
 		ShowTax:         r.Form.Get("show_tax") == "on",
 		ShowBarcode:     r.Form.Get("show_barcode") == "on",
 		ShowLogo:        r.Form.Get("show_logo") == "on",
@@ -104,6 +105,10 @@ func sampleReceiptDoc(storeName string, rd receiptDesign, locale string) print.D
 	}
 	if v := receiptVATLine(rd, locale); v != "" {
 		doc.Footer = append(doc.Footer, v)
+	}
+	if rd.ShowCustomer {
+		// A made-up customer, so the box visibly does something (like the staff suffix).
+		doc.Meta = append(doc.Meta, "Sam Taylor", "12 Example Road", "Sampletown", "AB1 2CD")
 	}
 	return doc
 }
@@ -231,6 +236,7 @@ func registerReceiptDesigner(mux *http.ServeMux, d *common.Deps) {
 			keyReceiptFooter:          strings.TrimSpace(r.Form.Get("footer")),
 			keyReceiptShowSKU:         fmt.Sprintf("%t", r.Form.Get("show_sku") == "on"),
 			keyReceiptShowStaff:       fmt.Sprintf("%t", r.Form.Get("show_staff") == "on"),
+			keyReceiptShowCustomer:    fmt.Sprintf("%t", r.Form.Get("show_customer") == "on"),
 			keyReceiptShowTax:         fmt.Sprintf("%t", r.Form.Get("show_tax") == "on"),
 			keyReceiptShowBarcode:     fmt.Sprintf("%t", r.Form.Get("show_barcode") == "on"),
 			keyReceiptShowLogo:        fmt.Sprintf("%t", r.Form.Get("show_logo") == "on"),

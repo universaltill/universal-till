@@ -2285,12 +2285,11 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 	// the same /public/assets/items/<id>/thumb.png the product tiles and
 	// designer use). Never the legacy web/public tree (ut-docs#4401).
 	//
-	// Deliberately NOT requirePrimary-gated (ut-docs#1689): item_images is
-	// explicitly excluded from sync_admin_repo.go's adminTables ("files
-	// don't travel — D2 limit"), so a photo uploaded on a replica is a
-	// replica-local fact, not a synced row that would silently revert on
-	// the next admin pull — unlike items/item_variants/item_barcodes/
-	// variant_barcodes below, which are.
+	// Deliberately NOT requirePrimary-gated (ut-docs#1689, changed 2026-12-13):
+	// the photo is stored here first so it shows at once, then queued for the
+	// main till (queueItemPhotoForMain), because the thumbnail row is now
+	// main-wins in the admin bundle: an unsent photo is protected from the
+	// pull until the main has it.
 	mux.HandleFunc("POST /api/catalog/item/image", func(w http.ResponseWriter, r *http.Request) {
 		if !requireCatalogManagement(w, r) {
 			return
@@ -2339,6 +2338,10 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 			log.Printf("[catalog] %v", err)
 		}
 		RefreshBasketPhoto(r.Context(), d, repo, itemID)
+		// Additional till: the photo shows here at once and goes to the main
+		// till, which stores it and hands it to every till (owner
+		// 2026-12-13). Offline it waits in item_photo_outbox.
+		queueItemPhotoForMain(r.Context(), d, itemID)
 		// The photo is a file on /api/sync/assets, not an admin-table row:
 		// no trigger moves for it, so tell linked tills to pull now
 		// (ADR-0114 §2) instead of at their 5-min floor.
@@ -3025,6 +3028,25 @@ func RefreshBasketPhoto(ctx context.Context, d *common.Deps, repo *data.CatalogR
 		d.KioskEngine.SetItemImage(itemID, img)
 	}
 	d.SelfOrderSessions.SetItemImage(itemID, img) // nil-receiver-safe
+}
+
+// queueItemPhotoForMain queues the photo just stored for the main till when
+// this till follows one (no-op on a main or stand-alone till), and asks the
+// push loop to send it now. A failure is logged: the photo is on this till.
+func queueItemPhotoForMain(ctx context.Context, d *common.Deps, itemID string) {
+	if d == nil || d.Db == nil || d.SyncPrimaryURL(ctx) == "" {
+		return
+	}
+	raw, err := os.ReadFile(itemThumbFile(itemID))
+	if err != nil {
+		log.Printf("[catalog] queue photo of %s for the main till: %v", itemID, err)
+		return
+	}
+	if err := data.NewItemPhotoOutboxRepo(d.Db).Put(ctx, itemID, raw, time.Now()); err != nil {
+		log.Printf("[catalog] queue photo of %s for the main till: %v", itemID, err)
+		return
+	}
+	d.RequestSyncPush()
 }
 
 // ErrItemThumbRow marks a StoreItemPhoto whose file was written but whose

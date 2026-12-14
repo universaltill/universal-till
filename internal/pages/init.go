@@ -580,6 +580,8 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerSalesMirrorStatus(mux, dp)  // ut-docs#5074: this till's copy status (manager)
 	registerSalesMirrorUI(mux, dp)      // ut-docs#5074 M5: the Tills page's sales-copy card
 	registerSyncNoSales(mux, dp)        // ut-docs#3562: replica no-sale opens (LAN sync D3)
+	registerSyncOrderNo(mux, dp)        // ADR-0259: shared order-number sequence, main-till issuer
+	registerSyncItemPhotos(mux, dp)     // owner 2026-12-13: item photos taken on an additional till
 	registerSyncPluginRecords(mux, dp)  // ut-docs#3697: replica plugin records (plugin-records channel)
 	registerSyncClearedBaskets(mux, dp) // ut-docs#4711: replica cleared baskets (LAN sync D3)
 	registerSyncOrders(mux, dp)         // cross-till orders board, primary side (ut-docs#1350)

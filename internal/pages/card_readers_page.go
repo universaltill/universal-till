@@ -552,6 +552,10 @@ type cardReaderGridView struct {
 	Show        bool
 	First       bool
 	DefaultName string
+	// DefaultBuiltIn: the default reader is the on-reader app's own reader, so
+	// the pay button shows the short "Built-in reader" label, never the stored
+	// name (which repeats the button's own "Card reader").
+	DefaultBuiltIn bool
 	// LegacyCard: the grid still carries the generic "card" method (no reader
 	// involved), so two buttons would both read "Card"; the template then
 	// labels the reader one "Card reader" (O1, #6566).
@@ -585,7 +589,7 @@ func cardReaderGrid(ctx context.Context, d *common.Deps, grid []data.PaymentMeth
 	source := effectiveReaderSource(ctx, d, readerSourcePOS)
 	managed := map[string]bool{}
 	checked := map[string]bool{}
-	newest, newestAt := "", ""
+	newest, newestAt, newestBuiltIn := "", "", false
 	for _, c := range rows {
 		if !checked[c.MethodKey] {
 			checked[c.MethodKey] = true
@@ -598,12 +602,13 @@ func cardReaderGrid(ctx context.Context, d *common.Deps, grid []data.PaymentMeth
 		view.Show = true
 		if c.LastUsedAt != "" && c.LastUsedAt > newestAt {
 			newest, newestAt = c.Name, c.LastUsedAt
+			newestBuiltIn = buildinfo.OnReaderApp() && c.Transport == data.CardReaderTransportDeviceOwn
 		}
 	}
 	if !view.Show {
 		return grid, view
 	}
-	view.DefaultName = newest
+	view.DefaultName, view.DefaultBuiltIn = newest, newestBuiltIn
 	kept := make([]data.PaymentMethod, 0, len(grid))
 	for _, m := range grid {
 		if managed[m.ID] {

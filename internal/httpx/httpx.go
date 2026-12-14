@@ -1329,6 +1329,17 @@ func FuncsFor(locale string) template.FuncMap {
 		for _, c := range list {
 			out = append(out, map[string]string{"Code": c.Code, "Name": c.Name})
 		}
+		if len(out) == 0 {
+			// The base pack has not arrived (a till that has not reached the
+			// cloud yet): the built-in list, named in the viewer's language,
+			// so the country is still a searchable choice, never a bare code.
+			codes := append([]string(nil), countries.Codes...)
+			name := func(code string) string { return T(locale, countries.NameKey(code)) }
+			countries.SortByName(codes, locale, name)
+			for _, code := range codes {
+				out = append(out, map[string]string{"Code": code, "Name": name(code)})
+			}
+		}
 		return out
 	}
 	funcs["date"] = func(v any) string {

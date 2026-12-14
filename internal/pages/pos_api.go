@@ -779,6 +779,11 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 				logging.L().Warnf("payment outcome UNKNOWN — method %q, amount %d, authorize_request_id %s: the card may have been charged; the till is locked on this tender until it is retried and settled — check the provider before taking another payment", p.MethodID, amount.Minor(), requestID)
 				return "", &paymentOutcomeUnknownError{Method: p.MethodID}
 			}
+			// ADR-0258: a missing provider key is fetched from the cloud in the
+			// background for the NEXT attempt; this sale never waits for it.
+			if exitErr != nil {
+				kickKeyPullOnDecline(exitErr.DeclineCode())
+			}
 			// A definitive decline: earlier approved legs are returned and the
 			// request ids are spent (ut-docs#6602).
 			stash := engine.SettleTender()

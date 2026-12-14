@@ -57,6 +57,7 @@
 
 <div role="tabpanel" id="cpanel-visits" aria-labelledby="ctab-visits" data-cpanel="visits" hidden>
   {{ if .vnErr }}<p class="tag warn" role="alert">{{ T .vnErr }}</p>{{ end }}
+  <p><a class="btn secondary sm" href="/journal?customer={{ $c.ID }}" data-testid="customer-purchases-journal">{{ T "customers.visits.in_journal" }}</a></p>
   {{ if .lastVisit }}
   <div class="card">
     <h2>{{ T "customers.visits.last" }}</h2>

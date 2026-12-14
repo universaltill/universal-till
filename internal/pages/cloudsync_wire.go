@@ -34,6 +34,7 @@ import (
 	"github.com/universaltill/universal-till/internal/handover"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/iconid"
+	"github.com/universaltill/universal-till/internal/keypull"
 	"github.com/universaltill/universal-till/internal/kiosk"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/catalog"
@@ -1375,6 +1376,7 @@ func remoteKitchenStationsReport(ctx context.Context, d *common.Deps) []map[stri
 func StartCloudSync(ctx context.Context, d *common.Deps, rederive func(context.Context), wg *sync.WaitGroup) {
 	hooks := buildCloudHooks(d, rederive)
 	wireCloudLinkHooks(d, &hooks)
+	wireKeyPullHooks(startKeyPull(ctx, d), &hooks)
 	cloudsync.Start(ctx, d.Cfg, d.Db, hooks, wg)
 }
 
@@ -1395,6 +1397,20 @@ func wireCloudLinkHooks(d *common.Deps, hooks *cloudsync.Hooks) {
 		d.CloudLink.CheckedIn(contacted)
 	}
 	hooks.LinkVersion = d.CloudLink.LinkVersion
+}
+
+// wireKeyPullHooks asks for the shop's provider keys after each check-in that
+// reached the cloud (throttled inside the client; it never blocks the loop).
+func wireKeyPullHooks(c *keypull.Client, hooks *cloudsync.Hooks) {
+	prev := hooks.AfterTick
+	hooks.AfterTick = func(ctx context.Context, contacted bool, err error) {
+		if prev != nil {
+			prev(ctx, contacted, err)
+		}
+		if contacted && err == nil {
+			c.Kick(keypull.TriggerCheckIn)
+		}
+	}
 }
 
 // buildCloudHooks is StartCloudSync's hook set, split out so tests can

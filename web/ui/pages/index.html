@@ -669,7 +669,7 @@
             <button class="btn pay-btn pay-default" type="button" id="pay-card-readers" data-testid="pay-card-readers"
                     hx-get="/api/pos/card-readers?source=pos" hx-target="#card-reader-mount" hx-swap="innerHTML" hx-sync="this:replace"
                     data-checking="{{ T "card_reader.pick.checking" }}" data-back="{{ T "card_reader.pick.back" }}"
-                    aria-controls="card-reader-mount">{{ if .cardReaders.LegacyCard }}{{ T "tender.card_reader" }}{{ else if onreader }}{{ T "tender.card_reader_builtin" }}{{ else }}{{ T "tender.card" }}{{ end }}{{ if .cardReaders.DefaultName }}<span class="pay-btn-sub muted" data-testid="pay-card-reader-default">{{ .cardReaders.DefaultName }}</span>{{ end }}</button>
+                    aria-controls="card-reader-mount">{{ if .cardReaders.LegacyCard }}{{ T "tender.card_reader" }}{{ else if onreader }}{{ T "tender.card_reader_builtin" }}{{ else }}{{ T "tender.card" }}{{ end }}{{ if .cardReaders.DefaultName }}<span class="pay-btn-sub muted" data-testid="pay-card-reader-default">{{ if .cardReaders.DefaultBuiltIn }}{{ T "card_reader.kind.builtin" }}{{ else }}{{ .cardReaders.DefaultName }}{{ end }}</span>{{ end }}</button>
             {{ end }}
             {{ range $i, $m := .payMethods }}
             <button class="btn pay-btn{{ if .PluginID }} pay-plugin{{ end }}{{ if and (eq $i 0) (not $.cardReaders.First) }} pay-default{{ end }}"{{ if and (eq $i 0) (not $.cardReaders.First) }} data-testid="pay-default"{{ end }} data-method="{{ .ID }}" hx-post="/api/pos/tender"
@@ -688,7 +688,7 @@
             <button class="btn pay-btn" type="button" id="pay-card-readers" data-testid="pay-card-readers"
                     hx-get="/api/pos/card-readers?source=pos" hx-target="#card-reader-mount" hx-swap="innerHTML" hx-sync="this:replace"
                     data-checking="{{ T "card_reader.pick.checking" }}" data-back="{{ T "card_reader.pick.back" }}"
-                    aria-controls="card-reader-mount">{{ if .cardReaders.LegacyCard }}{{ T "tender.card_reader" }}{{ else if onreader }}{{ T "tender.card_reader_builtin" }}{{ else }}{{ T "tender.card" }}{{ end }}{{ if .cardReaders.DefaultName }}<span class="pay-btn-sub muted" data-testid="pay-card-reader-default">{{ .cardReaders.DefaultName }}</span>{{ end }}</button>
+                    aria-controls="card-reader-mount">{{ if .cardReaders.LegacyCard }}{{ T "tender.card_reader" }}{{ else if onreader }}{{ T "tender.card_reader_builtin" }}{{ else }}{{ T "tender.card" }}{{ end }}{{ if .cardReaders.DefaultName }}<span class="pay-btn-sub muted" data-testid="pay-card-reader-default">{{ if .cardReaders.DefaultBuiltIn }}{{ T "card_reader.kind.builtin" }}{{ else }}{{ .cardReaders.DefaultName }}{{ end }}</span>{{ end }}</button>
             {{ end }}{{ if .readerCardUnavailable }}
             <button type="button" class="btn pay-btn" id="pay-card-unavailable" data-testid="pay-card-unavailable" disabled aria-describedby="reader-card-unavailable-reason">{{ T "tender.card_reader_builtin" }}<span class="pay-btn-sub muted">{{ T "tap.settings.state.unavailable" }}</span></button>{{ end }}
             <!-- Pay with the scanned Gutschein (ut-docs#1833): this button is

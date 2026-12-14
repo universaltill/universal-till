@@ -395,6 +395,7 @@ func probeLinkLevel(ctx context.Context, client *http.Client, t fleetlink.Target
 		return mainPing{}, err
 	}
 	req.Header.Set("Authorization", "Bearer "+t.Bearer)
+	req.Header.Set(orderNoCapsHeader, data.OrderNoLocationCap) // ADR-0259
 	resp, err := client.Do(req)
 	if err != nil {
 		return mainPing{}, err

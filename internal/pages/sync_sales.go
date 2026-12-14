@@ -766,6 +766,10 @@ func syncPushTick(ctx context.Context, d *common.Deps, client *http.Client) {
 	if syncPushNoSales(ctx, d, client, primary, bearer) {
 		return
 	}
+	// Owner 2026-12-13: item photos taken on this till, for the main till.
+	if syncPushItemPhotos(ctx, d, client, primary, bearer) {
+		return
+	}
 	// ut-docs#3697: queued plugin records; a no-op (one outbox read) while
 	// no plugin has forwarded any.
 	if syncPushPluginRecords(ctx, d, client, primary, bearer) {
