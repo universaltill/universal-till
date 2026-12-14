@@ -37,6 +37,7 @@ type readerPlugin struct {
 	answer   func(n int) string // authorize answer, "" = approved with a ref
 	state    func(refs []string) (json.RawMessage, error)
 	stateReq int
+	lastOp   string // the op of the last .readers request
 	// onAuth, when set, runs inside each authorize dispatch with the
 	// dispatch context (ut-docs#6455: the payment broker binding rides on it).
 	onAuth func(ctx context.Context, ev plugins.Event)
@@ -135,6 +136,7 @@ func seedReaderPlugin(t *testing.T, dp *common.Deps, pluginID, method string, ho
 		case "payment." + method + ".readers":
 			rp.mu.Lock()
 			rp.stateReq++
+			rp.lastOp = fmt.Sprint(p["op"])
 			st := rp.state
 			rp.mu.Unlock()
 			var refs []string
