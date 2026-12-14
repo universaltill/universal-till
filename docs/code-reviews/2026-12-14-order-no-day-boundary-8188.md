@@ -2,7 +2,7 @@
 
 Branch `feat/8188-order-no-day-boundary`. This finishes ut-docs#8188. The core of the card (ADR-0259 decisions 1 to 4) shipped in PR #3043. Its review record, `2026-12-13-reader-sync-numbers-keypull-recovery.md`, deferred F11 and F12 and two gaps the BA phase found. This branch closes those. The code was written by Sonnet 5.5. Tester was Opus 5.5 in a separate subagent; independent review was Opus 5.5.
 
-Pre-flight: review record (this file) updated. `web/help/` n/a: no visible change; the `order-status` text, including F13, is ut-docs#8192. `reference/` n/a: ADR-0259 D7 and Q4 already describe this. `en.json` n/a: no new strings. Migration n/a: the decision is a `number_series` row. README n/a. Follow-ups: ut-docs#8210 (letter for an M-prefixed till, BA Found 1); epic #8186 checklist lines for the Settings field of `sync.order_no_timeout_ms` and the promoted-main case (review finding 2).
+Pre-flight: review record (this file) updated. Docs-shots surface record refreshed (`Docs-Shots-Unchanged`: the ping handler renders nothing). `web/help/` n/a: no visible change; the `order-status` text, including F13, is ut-docs#8192. `reference/` n/a: ADR-0259 D7 and Q4 already describe this. `en.json` n/a: no new strings. Migration n/a: the decision is a `number_series` row. README n/a. Follow-ups: ut-docs#8210 (letter for an M-prefixed till, BA Found 1); epic #8186 checklist lines for the Settings field of `sync.order_no_timeout_ms` and the promoted-main case (review finding 2).
 
 ## What shipped
 

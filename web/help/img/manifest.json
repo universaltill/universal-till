@@ -948,7 +948,7 @@
       "sha256": "c51814cd20d1762d1ee20defff533c80ddf4f45bae418a53c79344d3f03845b1"
     },
     "internal/pages/sync_api.go": {
-      "sha256": "9903d94cb81eda370c735547d0834c98b7d523ae77b4b6f443e490a2ecd48493"
+      "sha256": "2a544e8c04554dda9a1d4f9ff4d91eb03a5ac422c0a13acee36b108b49162ad4"
     },
     "internal/pages/sync_assets_prune.go": {
       "sha256": "49f7de83ca376d15ff1a59cb8d9d2b166de7e7c3cac5e93f3879021c7dee7b28"
