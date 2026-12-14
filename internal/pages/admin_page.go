@@ -318,6 +318,9 @@ func registerAdmin(mux *http.ServeMux, d *common.Deps) {
 			"Groups":      groups,
 			"CurrentHref": current,
 		}
+		if canPerform(d, r, "settings") {
+			data["FiscalReminder"] = fiscalRegisterReminder(r.Context(), d)
+		}
 		if current != "" {
 			data["PanelHTML"] = embedAdminSection(mux, r, current)
 		}
