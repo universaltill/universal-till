@@ -160,17 +160,6 @@ func (c *Client) Status(pluginID, key string) string {
 	return c.status[skey(pluginID, key)]
 }
 
-// Statuses lists every label held (tests, diagnostics).
-func (c *Client) Statuses() []string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	var out []string
-	for _, v := range c.status {
-		out = append(out, v)
-	}
-	return out
-}
-
 func (c *Client) setStatus(pluginID, key, s string) {
 	c.mu.Lock()
 	c.status[skey(pluginID, key)] = s
