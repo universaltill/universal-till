@@ -41,7 +41,7 @@ pass of the suite; optional hardening: assert s5 = "2" / next "B2" after the clo
   `internal/plugins` hit the default 10m package timeout (alarm fired while
   `TestHostHTTPRepeatSameRequestBothReachServer` had run 1s; machine shared with a
   parallel reviewer's test runs). Package untouched by this diff. Re-run with
-  `-timeout 30m`: PLUGINS_RERUN
+  `-timeout 30m`: ok (1069s, slow on this shared machine, not a failure of this diff)
 - Guards run (all exit 0): guard-fixed-dates.sh, guard-data-access.sh,
   guard-core-neutral.sh, guard-mail-addresses.sh, guard-kiosk-engine.sh,
   guard-i18n.sh, guard-sales-mirror-isolation.sh, guard-netaccess.sh,
