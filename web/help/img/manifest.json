@@ -984,7 +984,7 @@
       "sha256": "0ceb02e3bab0300e576fd1d6a13f4746c0e0d1a726bd6412eb23e03d2173a7c1"
     },
     "internal/pages/sync_sales_mirror_pull.go": {
-      "sha256": "4c7e8be97e2f6da6c571e3f877706efd2fb03ec29052a264a3fc7d4bdabd262c"
+      "sha256": "057bb460acd6d3893cfa45e5827a7cec436cae8ab26cb6058303daecc3488608"
     },
     "internal/pages/sync_settings_proof.go": {
       "sha256": "0a402975e4873c86240771901a17ceea79efa3b7603568ad6207516f23887ebc"

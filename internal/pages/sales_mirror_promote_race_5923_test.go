@@ -102,6 +102,9 @@ func TestSalesMirrorPromoteRace_5923(t *testing.T) {
 			if st.State != "off" {
 				t.Errorf("State = %q, want off", st.State)
 			}
+			if st.Lag != 0 || st.HeadSeq != 0 {
+				t.Errorf("Lag = %d, HeadSeq = %d after the promote, want 0, 0 (ut-docs#8293)", st.Lag, st.HeadSeq)
+			}
 			if n := shop.copyRequests.Load(); n != 1 {
 				t.Errorf("copyRequests = %d, want 1", n)
 			}

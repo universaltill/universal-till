@@ -525,7 +525,9 @@ func (r *SettingsRepo) Delete(ctx context.Context, key string) error {
 // bookkeeping and till role, SyncStockRepo.ApplyStockLevels) re-check it the
 // same way (ut-docs#5903), as do SalesMirrorRepo.ApplyFeedPage and
 // ApplyStatePage, so a sales-copy page fetched before the promote and applied
-// after it writes nothing (ut-docs#5923).
+// after it writes nothing (ut-docs#5923); so do the copy's PruneCopyBefore,
+// SetPaused and StartResync, which would otherwise trim or flag a copy the
+// adoption has not yet adopted (ut-docs#8293).
 func (r *SettingsRepo) ClearReplicaIdentity(ctx context.Context) error {
 	return r.clearReplicaIdentity(ctx, nil)
 }
