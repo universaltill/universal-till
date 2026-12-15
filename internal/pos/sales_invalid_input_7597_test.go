@@ -36,7 +36,6 @@ func TestCompleteSale_ValidationErrorsAreInvalidSaleInput_7597(t *testing.T) {
 		"payment amount zero":  func(in *SaleInput) { in.Payments[0].Amount = 0 },
 		"change over amount":   func(in *SaleInput) { in.Payments[0].ChangeGiven = 700 },
 		"negative tip":         func(in *SaleInput) { in.Payments[0].TipAmount = -1 },
-		"payments short":       func(in *SaleInput) { in.Payments[0].Amount = 100 },
 		"negative charge": func(in *SaleInput) {
 			in.Charges = []ChargeInput{{Key: ServiceChargeKey, Amount: -5}}
 		},
@@ -125,6 +124,17 @@ func TestCompleteSale_NonValidationErrorsAreNotInvalidSaleInput_7597(t *testing.
 	_, err := CompleteSale(ctx, db, in)
 	if err == nil || errors.Is(err, ErrInvalidSaleInput) {
 		t.Fatalf("insufficient stock: err = %v, want a non-ErrInvalidSaleInput error", err)
+	}
+
+	// A coverage shortfall compares the main till's re-derived total, so it is
+	// NOT input-invalid (F1): it is a typed PaymentsShortError.
+	in = invalidInputBase()
+	in.Payments[0].Amount = 100
+	_, err = CompleteSale(ctx, db, in)
+	var ps PaymentsShortError
+	if err == nil || errors.Is(err, ErrInvalidSaleInput) || !errors.As(err, &ps) ||
+		ps.NetPaid != 100 || ps.Total != 600 || err.Error() != "payments (100) do not cover total (600)" {
+		t.Fatalf("payments short: err = %v (%+v)", err, ps)
 	}
 
 	// Voucher over-tender keeps its own sentinel and is not input-invalid.

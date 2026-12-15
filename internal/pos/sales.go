@@ -520,7 +520,8 @@ var ErrDuplicateVoucherPayment = errors.New("the same voucher cannot be redeemed
 // SaleInput itself, before any database work: the same input fails the same
 // way on every retry (ut-docs#7597, ADR-0065 amendment). LAN-sync replay uses
 // it to quarantine one such entry instead of wedging the batch. Stock, receipt
-// allocation and database errors never carry it.
+// allocation and database errors never carry it, and neither does the payment
+// coverage shortfall (PaymentsShortError): it depends on the re-derived total.
 var ErrInvalidSaleInput = errors.New("invalid sale input")
 
 // invalidSaleInputError keeps the wrapped error's text unchanged, so callers
@@ -939,9 +940,18 @@ func checkCoverage(payments []PaymentInput, total money.Money, legacyTipCoverage
 		return err
 	}
 	if netPaid < total {
-		return fmt.Errorf("payments (%d) do not cover total (%d)", netPaid, total)
+		return PaymentsShortError{NetPaid: netPaid, Total: total}
 	}
 	return nil
+}
+
+// PaymentsShortError is the coverage shortfall. It compares the re-derived
+// total, which depends on the till doing the sale, so it is deliberately not
+// ErrInvalidSaleInput (ut-docs#7597, ADR-0065 amendment).
+type PaymentsShortError struct{ NetPaid, Total money.Money }
+
+func (e PaymentsShortError) Error() string {
+	return fmt.Sprintf("payments (%d) do not cover total (%d)", e.NetPaid, e.Total)
 }
 
 func deriveTenderType(payments []PaymentInput) string {
@@ -1143,6 +1153,10 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 		return "", invalidSaleInput(err)
 	}
 	if err := checkCoverage(in.Payments, total, in.LegacyTipCoverage); err != nil {
+		var ps PaymentsShortError
+		if errors.As(err, &ps) {
+			return "", err
+		}
 		return "", invalidSaleInput(err)
 	}
 	saleID := in.SaleID

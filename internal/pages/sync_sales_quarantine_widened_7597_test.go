@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -106,26 +107,39 @@ func TestInvalidJournalFieldsErr_Sentinels_7597(t *testing.T) {
 	}
 }
 
-func TestCurrencyMismatchQuarantinesInsteadOfWedging_7597(t *testing.T) {
+func TestCurrencyMismatchGoesThroughStrikeRule_7597(t *testing.T) {
 	t.Setenv("UT_AUTH", "off")
 	mux, dp := newSyncSalesTestDeps(t)
 	cleanProblems(t)
 	widenedFlag(t, dp, "1")
 	enrolTill(t, dp, "b1")
+	t0 := time.Now().UTC().Truncate(time.Second)
+	at := t0
+	stepClock(t, &at)
 
 	bad := widenedJournal("cur-bad")
 	bad.Sale.Currency = "EUR" // shop is GBP
 	good := widenedJournal("cur-good")
 	rec := postBatch(t, mux, "b1", []journalSale{bad, good})
-	if rec.Code != http.StatusOK {
+	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
 	}
-	var out struct {
-		Data map[string]int `json:"data"`
+	if len(quarantineRows(t, dp)) != 0 || failureRows(t, dp) != 1 || !logging.HasOpenProblem(JournalEntryFailingProblemKey) {
+		t.Fatal("first sight: want 422, no quarantine, one failure row, Problem open")
 	}
-	_ = json.Unmarshal(rec.Body.Bytes(), &out)
-	if out.Data["quarantined"] != 1 || out.Data["applied"] != 1 {
-		t.Fatalf("counts = %v", out.Data)
+	if ok, _ := data.NewPOSRepo(dp.Db).SaleExists(context.Background(), "cur-good"); ok {
+		t.Fatal("the later sale must wait behind the failing one")
+	}
+	for n := 2; n <= 10; n++ {
+		at = t0.Add(time.Duration(n) * time.Minute)
+		if rec := postBatch(t, mux, "b1", []journalSale{bad, good}); rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("attempt %d: status = %d", n, rec.Code)
+		}
+	}
+	at = t0.Add(61 * time.Minute)
+	rec = postBatch(t, mux, "b1", []journalSale{bad, good})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("after 10 attempts over 1h: status = %d: %s", rec.Code, rec.Body.String())
 	}
 	q := quarantineRows(t, dp)
 	if len(q) != 1 || q[0].Reason != reasonCurrencyMismatch || q[0].SaleID != "cur-bad" {
@@ -136,7 +150,194 @@ func TestCurrencyMismatchQuarantinesInsteadOfWedging_7597(t *testing.T) {
 		t.Fatalf("payload round trip: %v %+v", err, back.Sale.Currency)
 	}
 	if ok, _ := data.NewPOSRepo(dp.Db).SaleExists(context.Background(), "cur-good"); !ok {
-		t.Fatal("the later valid sale must be applied")
+		t.Fatal("the next POST must apply the good sale")
+	}
+}
+
+func TestPaymentsShortGoesThroughStrikeRule_7597(t *testing.T) {
+	_, dp := newSyncSalesTestDeps(t)
+	cleanProblems(t)
+	widenedFlag(t, dp, "1")
+	j := widenedJournal("short-1")
+	j.Sale.Payments[0].Amount = 50 // total is 100
+	applied, reason, err := applyJournal(context.Background(), dp, "till-2", j)
+	if err == nil || applied || reason != "" || !strings.Contains(err.Error(), "do not cover total") {
+		t.Fatalf("applied=%v reason=%q err=%v", applied, reason, err)
+	}
+	if failureRows(t, dp) != 1 || len(quarantineRows(t, dp)) != 0 {
+		t.Fatal("want one failure row and no quarantine")
+	}
+}
+
+func TestFirstSightBreakerRoutesFourthToStrike_7597(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	mux, dp := newSyncSalesTestDeps(t)
+	cleanProblems(t)
+	widenedFlag(t, dp, "1")
+	enrolTill(t, dp, "b1")
+	t0 := time.Now().UTC().Truncate(time.Second)
+	at := t0
+	stepClock(t, &at)
+	var batch []journalSale
+	for i := 1; i <= 5; i++ {
+		j := widenedJournal(fmt.Sprintf("brk-%d", i))
+		j.Sale.Payments[0].Amount = 0
+		batch = append(batch, j)
+	}
+	batch = append(batch, widenedJournal("brk-good"))
+	if rec := postBatch(t, mux, "b1", batch); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if len(quarantineRows(t, dp)) != 3 || failureRows(t, dp) != 1 || !logging.HasOpenProblem(JournalEntryFailingProblemKey) {
+		t.Fatalf("want 3 quarantined, 1 failure row, Problem open; got %d/%d", len(quarantineRows(t, dp)), failureRows(t, dp))
+	}
+	if ok, _ := data.NewPOSRepo(dp.Db).SaleExists(context.Background(), "brk-good"); ok {
+		t.Fatal("good sale must not be applied")
+	}
+	at = t0.Add(61 * time.Minute)
+	if rec := postBatch(t, mux, "b1", batch); rec.Code != http.StatusOK {
+		t.Fatalf("fresh budget: status = %d: %s", rec.Code, rec.Body.String())
+	}
+	if failureRows(t, dp) != 0 || len(quarantineRows(t, dp)) != 5 {
+		t.Fatalf("4th must be quarantined at first sight: failures=%d quarantined=%d", failureRows(t, dp), len(quarantineRows(t, dp)))
+	}
+}
+
+func plantQuarantineFailure(t *testing.T, dp *common.Deps) {
+	t.Helper()
+	if _, err := dp.Db.Exec(`CREATE TRIGGER q_fail BEFORE INSERT ON sync_journal_quarantine BEGIN SELECT RAISE(ABORT,'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestQuarantineInsertFailureAnswers422AndKeepsFailureRow_7597(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	t.Run("first sight", func(t *testing.T) {
+		mux, dp := newSyncSalesTestDeps(t)
+		cleanProblems(t)
+		widenedFlag(t, dp, "1")
+		enrolTill(t, dp, "b1")
+		plantQuarantineFailure(t, dp)
+		j := widenedJournal("qf-1")
+		j.Sale.Payments[0].Amount = 0
+		if rec := postBatch(t, mux, "b1", []journalSale{j}); rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("status = %d", rec.Code)
+		}
+		if ok, _ := data.NewPOSRepo(dp.Db).SaleExists(context.Background(), "qf-1"); ok || len(quarantineRows(t, dp)) != 0 {
+			t.Fatal("no sale and no quarantine row expected")
+		}
+	})
+	t.Run("strike", func(t *testing.T) {
+		_, dp := newSyncSalesTestDeps(t)
+		cleanProblems(t)
+		widenedFlag(t, dp, "1")
+		stubReplay(t, func(context.Context, pos.SaleInput) error { return errors.New("mystery failure") })
+		plantQuarantineFailure(t, dp)
+		t0 := time.Now().UTC().Truncate(time.Second)
+		at := t0
+		stepClock(t, &at)
+		j := widenedJournal("qf-2")
+		var err error
+		for n := 0; n < 10; n++ {
+			at = t0.Add(time.Duration(n)*7*time.Minute + 0)
+			_, _, err = applyJournal(context.Background(), dp, "till-2", j)
+		}
+		at = t0.Add(2 * time.Hour)
+		_, _, err = applyJournal(context.Background(), dp, "till-2", j)
+		if err == nil {
+			t.Fatal("a failed quarantine insert must return an error")
+		}
+		var attempts int
+		if e := dp.Db.QueryRow(`SELECT attempts FROM sync_journal_failures WHERE sale_id='qf-2'`).Scan(&attempts); e != nil || attempts < 10 {
+			t.Fatalf("failure row must stay: attempts=%d err=%v", attempts, e)
+		}
+		if !logging.HasOpenProblem(JournalEntryFailingProblemKey) {
+			t.Fatal("Problem must stay open")
+		}
+	})
+	t.Run("switch off", func(t *testing.T) {
+		mux, dp := newSyncSalesTestDeps(t)
+		cleanProblems(t)
+		widenedFlag(t, dp, "0")
+		enrolTill(t, dp, "b1")
+		plantQuarantineFailure(t, dp)
+		j := widenedJournal("qf-3")
+		j.Sale.CashierID = "ghost-user" // allowlisted FK failure
+		if rec := postBatch(t, mux, "b1", []journalSale{j}); rec.Code != http.StatusOK {
+			t.Fatalf("OFF keeps today's 200, got %d", rec.Code)
+		}
+	})
+}
+
+func TestIsTransientReplayError_Widened_7597(t *testing.T) {
+	for _, m := range []string{
+		"x (5) (SQLITE_BUSY)", "x (6) (SQLITE_LOCKED)", "x (9) (SQLITE_INTERRUPT)", "x (10) (SQLITE_IOERR)",
+		"x (4106) (SQLITE_IOERR_WRITE)", "x (13) (SQLITE_FULL)", "database is locked", "database table is locked",
+		"interrupted", "disk I/O error", "database or disk is full", "sql: database is closed",
+	} {
+		if !isTransientReplayError(errors.New(m)) {
+			t.Errorf("%q must be transient", m)
+		}
+	}
+	if !isTransientReplayError(fmt.Errorf("wrapped: %w", sql.ErrConnDone)) {
+		t.Error("sql.ErrConnDone must be transient")
+	}
+	for _, m := range []string{"mystery failure", pos.PaymentsShortError{NetPaid: 1, Total: 2}.Error(),
+		invalidJournalFieldsErr(func() data.SaleDetail { s := widenedJournal("c").Sale; s.Currency = "EUR"; return s }(), "GBP").Error()} {
+		if isTransientReplayError(errors.New(m)) {
+			t.Errorf("%q must not be transient", m)
+		}
+	}
+}
+
+func TestStrikeAgeWithoutAttemptsDoesNotQuarantine_7597(t *testing.T) {
+	_, dp := newSyncSalesTestDeps(t)
+	cleanProblems(t)
+	widenedFlag(t, dp, "1")
+	stubReplay(t, func(context.Context, pos.SaleInput) error { return errors.New("mystery failure") })
+	t0 := time.Now().UTC().Truncate(time.Second)
+	at := t0
+	stepClock(t, &at)
+	j := widenedJournal("age-1")
+	for n := 1; n <= 9; n++ {
+		switch {
+		case n == 1:
+			at = t0
+		case n == 2:
+			at = t0.Add(2 * time.Hour)
+		default:
+			at = t0.Add(3 * time.Hour)
+		}
+		if _, _, err := applyJournal(context.Background(), dp, "till-2", j); err == nil {
+			t.Fatalf("attempt %d: want an error", n)
+		}
+		var got int
+		if err := dp.Db.QueryRow(`SELECT attempts FROM sync_journal_failures WHERE sale_id='age-1'`).Scan(&got); err != nil || got != n {
+			t.Fatalf("attempt %d: attempts=%d err=%v", n, got, err)
+		}
+		if len(quarantineRows(t, dp)) != 0 {
+			t.Fatalf("attempt %d: quarantined too early", n)
+		}
+	}
+}
+
+func TestOrphanFailureProblemResolvesOnNextRequest_7597(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	mux, dp := newSyncSalesTestDeps(t)
+	cleanProblems(t)
+	widenedFlag(t, dp, "1")
+	enrolTill(t, dp, "b1")
+	stubReplay(t, func(context.Context, pos.SaleInput) error { return errors.New("mystery failure") })
+	_, _, _ = applyJournal(context.Background(), dp, "till-2", widenedJournal("orph-1"))
+	if !logging.HasOpenProblem(JournalEntryFailingProblemKey) {
+		t.Fatal("setup: Problem should be open")
+	}
+	if _, err := dp.Db.Exec(`DELETE FROM sync_journal_failures`); err != nil {
+		t.Fatal(err)
+	}
+	postBatch(t, mux, "b1", nil)
+	if logging.HasOpenProblem(JournalEntryFailingProblemKey) {
+		t.Fatal("an orphan Problem must resolve on the next request")
 	}
 }
 
@@ -342,7 +543,7 @@ func TestRequarantinedSaleIsSkipped_7597(t *testing.T) {
 	widenedFlag(t, dp, "1")
 	ctx := context.Background()
 	j := widenedJournal("rq-1")
-	j.Sale.Currency = "EUR"
+	j.Sale.Payments[0].Amount = 0
 	if _, reason, err := applyJournal(ctx, dp, "till-2", j); err != nil || reason == "" {
 		t.Fatalf("first: reason=%q err=%v", reason, err)
 	}
