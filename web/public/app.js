@@ -897,7 +897,8 @@ window.utCurrency = (function(){
         // so it stays out of the operator-facing status and goes to the
         // console for diagnostics instead.
         console.error('split tender submit failed:', err);
-        setStatus(msg.msgNetworkError, 'error');
+        // ut-docs#8076: the Pay overlay's status line speaks (one live region).
+        setStatus('', 'info');
         lostResponse = true;
       } finally {
         submitBtn.disabled = false;
@@ -905,21 +906,22 @@ window.utCurrency = (function(){
         if (window.utTenderGateRelease) window.utTenderGateRelease();
         // ut-docs#6925: the request may have reached the till and committed
         // the sale; ask for its receipt (after the gate released above).
-        if (lostResponse && window.utBasketResync) {
-          var resynced = window.utBasketResync({ tenderLost: true });
-          if (resynced && resynced.then) resynced.then(function () {
-            if (document.querySelector('#basket.receipt-view')) {
-              payments = [];
-              renderPayments();
-              clearForm();
-              setStatus(msg.msgSaleCompleted, 'success');
-              var ov = document.getElementById('payment-overlay');
-              if (ov && ov.open) { ov.close(); }
-            }
-          });
+        if (lostResponse) {
+          if (window.utTenderLost) window.utTenderLost();
+          else if (window.utBasketResync) window.utBasketResync({ tenderLost: true });
         }
       }
     }
+
+    // ut-docs#8076: the gate's re-read found the recovered receipt.
+    document.body.addEventListener('ut:tender-check', function (e) {
+      if (e.detail && e.detail.state === 'recovered') {
+        payments = [];
+        renderPayments();
+        clearForm();
+        setStatus(msg.msgSaleCompleted, 'success');
+      }
+    });
 
     addBtn.addEventListener('click', addPayment);
     clearBtn.addEventListener('click', function(){
@@ -1851,7 +1853,13 @@ document.addEventListener('htmx:beforeSwap', function (ev) {
   var xhr = null;         // the pending tender's xhr
   var rechecking = false; // re-read loop: the till still runs a tender we lost
   var tries = 0, timer = 0;
+  var checking = false;   // ut-docs#8076: a lost tender is being checked
   var MAX_TRIES = 40, RECHECK_MS = 1500;
+  function report(state) {
+    if (state) document.body.dataset.utTenderCheck = state;
+    else delete document.body.dataset.utTenderCheck;
+    document.body.dispatchEvent(new CustomEvent('ut:tender-check', { detail: { state: state } }));
+  }
   function isTenderPath(p) { return String(p || '').split('?')[0] === '/api/pos/tender'; }
   function pendingReal() { return !!xhr || document.body.dataset.utTender === '1'; }
   function pending() { return pendingReal() || rechecking; }
@@ -1886,12 +1894,18 @@ document.addEventListener('htmx:beforeSwap', function (ev) {
   function lost() {
     // The tender's response may never arrive; re-read the till's own basket.
     xhr = null;
+    checking = true; tries = 0; report('checking');
     setTimeout(function () { window.utBasketResync({ tenderLost: true }); }, 0);
   }
+  window.utTenderLost = lost;
   function recheck() {
     timer = 0;
     if (!rechecking) return;
-    if (++tries > MAX_TRIES) { rechecking = false; tries = 0; release(); return; }
+    if (++tries > MAX_TRIES) {
+      rechecking = false; tries = 0;
+      if (checking) { checking = false; report('unknown'); }
+      release(); return;
+    }
     window.utBasketResync({ tenderLost: true });
   }
   document.body.addEventListener('htmx:confirm', function (ev) {
@@ -1906,7 +1920,7 @@ document.addEventListener('htmx:beforeSwap', function (ev) {
   document.body.addEventListener('htmx:beforeRequest', function (ev) {
     var d = ev.detail || {};
     if (!isTenderPath(d.pathInfo && d.pathInfo.requestPath)) return;
-    if (!xhr) { xhr = d.xhr; tries = 0; }
+    if (!xhr) { xhr = d.xhr; tries = 0; if (checking) checking = false; report(''); }
     paint();
   });
   function done(ev) {
@@ -1923,6 +1937,18 @@ document.addEventListener('htmx:beforeSwap', function (ev) {
     // The re-read's answer: keep going while the till still runs the tender.
     if (utIsResync(d) && d.xhr && ev.type === 'htmx:afterRequest') {
       var still = d.xhr.getResponseHeader && d.xhr.getResponseHeader('X-UT-Tender-In-Flight') === '1';
+      // A failed re-read is not an answer (ut-docs#8076): keep checking.
+      var failed = !!d.error || !d.xhr.status || d.xhr.status >= 400;
+      if (checking && failed) {
+        rechecking = true;
+        if (!timer) timer = setTimeout(recheck, RECHECK_MS);
+        release();
+        return;
+      }
+      if (!still && checking) {
+        checking = false;
+        report(/receipt-recovered-notice/.test(d.xhr.responseText || '') ? 'recovered' : 'not-through');
+      }
       if (still) {
         rechecking = true;
         if (!timer) timer = setTimeout(recheck, RECHECK_MS);
@@ -2182,12 +2208,40 @@ document.addEventListener('click', function(e){
     var t = n.querySelector('.notice-text');
     if (t) t.textContent = '';
   }
+  // ut-docs#8076: non-modal "checking with the till" line (one element serves
+  // the Pay and Split tabs); the strings come from its data-msg-* attributes.
+  function hidePaymentCheck() {
+    var c = document.getElementById('payment-check');
+    if (!c) return;
+    c.hidden = true;
+    var t = c.querySelector('.notice-text');
+    if (t) t.textContent = '';
+  }
+  function clearPaymentCheck() {
+    if (document.body.dataset.utTenderCheck === 'checking') return;
+    hidePaymentCheck();
+  }
+  document.body.addEventListener('ut:tender-check', function (ev) {
+    var c = document.getElementById('payment-check');
+    if (!c) return;
+    var st = ev.detail && ev.detail.state;
+    var text = st === 'checking' ? c.dataset.msgChecking :
+      st === 'not-through' ? c.dataset.msgNotThrough :
+      st === 'unknown' ? c.dataset.msgUnknown : '';
+    if (!text) { hidePaymentCheck(); return; }
+    if (st === 'checking') clearPaymentNotice();
+    c.hidden = false; // unhide before writing (live region)
+    c.classList.toggle('error', st === 'unknown');
+    c.classList.toggle('info', st !== 'unknown');
+    var t = c.querySelector('.notice-text');
+    if (t) t.textContent = text;
+  });
   document.body.addEventListener('htmx:beforeRequest', function (ev) {
-    if (inPaymentOverlay(ev.detail && ev.detail.elt)) clearPaymentNotice();
+    if (inPaymentOverlay(ev.detail && ev.detail.elt)) { clearPaymentNotice(); clearPaymentCheck(); }
   });
   // <dialog> close does not bubble: capture it on the document.
   document.addEventListener('close', function (ev) {
-    if (ev.target && ev.target.id === 'payment-overlay') clearPaymentNotice();
+    if (ev.target && ev.target.id === 'payment-overlay') { clearPaymentNotice(); clearPaymentCheck(); }
   }, true);
   // 200 + error toast (journal unavailable, outcome unknown, stock/fiscal
   // gates) re-renders #basket under the overlay: mirror it into the notice.
@@ -2379,6 +2433,8 @@ document.addEventListener('click', function(e){
     var sd = ev.detail || {};
     var spath = (sd.pathInfo && (sd.pathInfo.finalRequestPath || sd.pathInfo.requestPath)) || '';
     var abox = document.getElementById('pos-alert');
+    if (isTenderPath(spath) && inPaymentOverlay(sd.elt) &&
+        document.body.dataset.utTenderCheck === 'checking') return; // ut-docs#8076
     if (isTenderPath(spath) && inPaymentOverlay(sd.elt) && !utIsPromptElt(sd.elt) &&
         showPaymentNotice(abox && abox.dataset.msgNetwork)) return; // ut-docs#6962
     showAlert(utIsPromptElt(ev.detail && ev.detail.elt) ? 'outcome' : 'network');
