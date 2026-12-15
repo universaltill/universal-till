@@ -151,7 +151,9 @@ type MirrorApplyOpts struct {
 // ApplyFeedPage applies one feed page or frame in ONE transaction together
 // with the cursor move to p.ToSeq. It refuses (ErrMirrorCursorMoved, nothing
 // written) unless p continues the stored cursor in the stored epoch, so a
-// duplicate, reordered or gapped delivery changes nothing.
+// duplicate, reordered or gapped delivery changes nothing. It also refuses
+// with ErrNotReplica, nothing written, once a promote cleared sync.primary_url
+// (ut-docs#5923); that check comes first, before the cursor check.
 func (r *SalesMirrorRepo) ApplyFeedPage(ctx context.Context, p MirrorFeedPage, o MirrorApplyOpts) (MirrorApplyResult, error) {
 	var res MirrorApplyResult
 	if p.ToSeq < p.FromSeq {
@@ -162,6 +164,9 @@ func (r *SalesMirrorRepo) ApplyFeedPage(ctx context.Context, p MirrorFeedPage, o
 		return res, fmt.Errorf("sales mirror apply: begin: %w", err)
 	}
 	defer tx.Rollback()
+	if err := requireReplica(ctx, tx); err != nil {
+		return res, err
+	}
 	st, err := readMirrorState(ctx, tx)
 	if err != nil {
 		return res, err
@@ -209,6 +214,8 @@ type MirrorStatePage struct {
 // (Epoch, ResumeSeq) and the re-sync bookkeeping is cleared. A page for a
 // re-sync other than the one in progress (a different epoch or resume_seq)
 // restarts the bookkeeping only when it is a first page (fromCursor "").
+// Like ApplyFeedPage it refuses with ErrNotReplica, nothing written, once a
+// promote cleared sync.primary_url (ut-docs#5923).
 func (r *SalesMirrorRepo) ApplyStatePage(ctx context.Context, fromCursor string, p MirrorStatePage, o MirrorApplyOpts) (MirrorApplyResult, error) {
 	var res MirrorApplyResult
 	if p.Epoch == "" {
@@ -219,6 +226,9 @@ func (r *SalesMirrorRepo) ApplyStatePage(ctx context.Context, fromCursor string,
 		return res, fmt.Errorf("sales mirror state apply: begin: %w", err)
 	}
 	defer tx.Rollback()
+	if err := requireReplica(ctx, tx); err != nil {
+		return res, err
+	}
 	st, err := readMirrorState(ctx, tx)
 	if err != nil {
 		return res, err

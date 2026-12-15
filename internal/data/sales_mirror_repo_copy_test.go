@@ -22,7 +22,17 @@ func openMirrorRepoDB(t *testing.T) *sql.DB {
 		t.Fatalf("open: %v", err)
 	}
 	t.Cleanup(func() { _ = d.Close() })
+	setReplica5923(t, d.DB)
 	return d.DB
+}
+
+// setReplica5923: the apply refuses a till without sync.primary_url
+// (ut-docs#5923), so a copy fixture is a replica.
+func setReplica5923(tb testing.TB, sqlDB *sql.DB) {
+	tb.Helper()
+	if err := NewSettingsRepo(sqlDB).Set(context.Background(), "sync.primary_url", "https://main.test"); err != nil {
+		tb.Fatal(err)
+	}
 }
 
 func strp(s string) *string { return &s }
@@ -327,6 +337,7 @@ func BenchmarkSalesMirrorApplyFeedPage100(b *testing.B) {
 		b.Fatal(err)
 	}
 	defer d.Close()
+	setReplica5923(b, d.DB)
 	r := NewSalesMirrorRepo(d.DB)
 	ctx := context.Background()
 	if _, err := r.ApplyStatePage(ctx, "", MirrorStatePage{Epoch: "e", ResumeSeq: 0}, MirrorApplyOpts{Now: time.Now()}); err != nil {
