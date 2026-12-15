@@ -89,16 +89,16 @@ var reimportManifest = []manifestEntry{
 	{name: "item_modifier_options", class: classMutable, money: []string{"price_delta_minor"}},
 	{name: "kitchen_stations", class: classMutable},
 	{name: "category_station_routes", class: classMutable},
-	{name: "mirror_closes", class: classMutable},
-	{name: "mirror_sale_arrivals", class: classMutable},
-	{name: "mirror_sales", class: classMutable, money: []string{"subtotal", "discount_total", "tax_total", "total", "rounding", "service_charge_amount", "voucher_issue_total"}},
-	{name: "mirror_payments", class: classMutable, money: []string{"amount", "change_given", "tip_amount"}},
-	{name: "mirror_sale_charges", class: classMutable, money: []string{"amount_minor"}},
-	{name: "mirror_sale_discounts", class: classMutable, money: []string{"amount"}},
-	{name: "mirror_sale_lines", class: classMutable, money: []string{"unit_price", "line_discount", "tax_amount", "total_before_tax", "total_after_tax"}},
-	{name: "mirror_sale_line_modifiers", class: classMutable, money: []string{"price_delta_minor"}},
-	{name: "mirror_sale_links", class: classMutable},
-	{name: "mirror_state", class: classMutable},
+	{name: "mirror_closes", class: classMutable},        // sales-mirror:allow manifest entry (table name only, no query; ADR-0257)
+	{name: "mirror_sale_arrivals", class: classMutable}, // sales-mirror:allow manifest entry (table name only, no query; ADR-0257)
+	{name: "mirror_sales", class: classMutable, money: []string{"subtotal", "discount_total", "tax_total", "total", "rounding", "service_charge_amount", "voucher_issue_total"}}, // sales-mirror:allow manifest entry (table name only, no query; ADR-0257)
+	{name: "mirror_payments", class: classMutable, money: []string{"amount", "change_given", "tip_amount"}},                                                                      // sales-mirror:allow manifest entry (table name only, no query; ADR-0257)
+	{name: "mirror_sale_charges", class: classMutable, money: []string{"amount_minor"}},                                                                                          // sales-mirror:allow manifest entry (table name only, no query; ADR-0257)
+	{name: "mirror_sale_discounts", class: classMutable, money: []string{"amount"}},                                                                                              // sales-mirror:allow manifest entry (table name only, no query; ADR-0257)
+	{name: "mirror_sale_lines", class: classMutable, money: []string{"unit_price", "line_discount", "tax_amount", "total_before_tax", "total_after_tax"}},                        // sales-mirror:allow manifest entry (table name only, no query; ADR-0257)
+	{name: "mirror_sale_line_modifiers", class: classMutable, money: []string{"price_delta_minor"}},                                                                              // sales-mirror:allow manifest entry (table name only, no query; ADR-0257)
+	{name: "mirror_sale_links", class: classMutable},                                                                                                                             // sales-mirror:allow manifest entry (table name only, no query; ADR-0257)
+	{name: "mirror_state", class: classMutable},                                                                                                                                  // sales-mirror:allow manifest entry (table name only, no query; ADR-0257)
 	{name: "no_sale_events", class: classMutable},
 	{name: "notifications", class: classMutable},
 	{name: "number_series", class: classImmutable},
@@ -110,7 +110,7 @@ var reimportManifest = []manifestEntry{
 	{name: "payment_attempts", class: classMutable, money: []string{"amount_minor"}},
 	{name: "payment_leg_journal", class: classImmutable, money: []string{"amount_minor", "tip_minor"}},
 	{name: "payment_methods", class: classMutable},
-	{name: "peer_closes", class: classMutable},
+	{name: "peer_closes", class: classMutable}, // sales-mirror:allow manifest entry (table name only, no query; ADR-0257)
 	{name: "pending_pairings", class: classSecret},
 	{name: "permission_actions", class: classMutable},
 	{name: "plugin_catalog", class: classMutable},
@@ -149,8 +149,8 @@ var reimportManifest = []manifestEntry{
 	{name: "sale_lines_archive", class: classImmutable, money: []string{"unit_price", "line_discount", "tax_amount", "total_before_tax", "total_after_tax"}},
 	{name: "sale_links_archive", class: classImmutable},
 	{name: "sales_aggregate_uploads", class: classMutable},
-	{name: "sales_mirror_acks", class: classMutable},
-	{name: "sales_mirror_log", class: classMutable},
+	{name: "sales_mirror_acks", class: classMutable}, // sales-mirror:allow manifest entry (table name only, no query; ADR-0257)
+	{name: "sales_mirror_log", class: classMutable},  // sales-mirror:allow manifest entry (table name only, no query; ADR-0257)
 	{name: "sales_pushed", class: classMutable},
 	{name: "schema_lineage", class: classDerived, keptFromBuild: true},
 	{name: "schema_migrations", class: classDerived, keptFromBuild: true},
