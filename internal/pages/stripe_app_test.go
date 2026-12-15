@@ -184,6 +184,63 @@ func TestFind_OwnKey_NoTokenAndTestReaderStillAutoAdds(t *testing.T) {
 	}
 }
 
+// auditSources returns the data_json of every card_reader_added audit row.
+func auditSources(t *testing.T, dp *common.Deps) []string {
+	t.Helper()
+	rows, err := dp.Db.Query(`SELECT data_json FROM audit_log WHERE entity_type = 'card_reader' AND action = 'card_reader_added' ORDER BY rowid`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// ADR-0260 §5 (card #8228): the audit row says how the reader got added.
+func TestFind_AutoAddAuditCarriesSourceAuto(t *testing.T) {
+	mux, dp := authRig(t)
+	if _, err := dp.Db.Exec(`INSERT INTO users(id, username, display_name, pin_hash, role) VALUES ('manager-1','manager1','Manager One','x','manager')`); err != nil {
+		t.Fatal(err)
+	}
+	appShop(t, dp, "app", false)
+	rp := seedReaderPlugin(t, dp, "com.universaltill.payment-stripe", "stripe", true)
+	rp.readersAnswer = listAnswer(rdr("tmr_AUTO1", "Front", "online", false))
+	postReaderForm(t, mux, "/settings/card-readers/find", "manager", url.Values{})
+	got := auditSources(t, dp)
+	if len(got) != 1 || !strings.Contains(got[0], `"source":"auto"`) || !strings.Contains(got[0], `"found":true`) {
+		t.Fatalf("want one card_reader_added audit with source auto and found true, got %v", got)
+	}
+}
+
+func TestFind_ManualPickAuditCarriesSourceManual(t *testing.T) {
+	mux, dp := authRig(t)
+	if _, err := dp.Db.Exec(`INSERT INTO users(id, username, display_name, pin_hash, role) VALUES ('manager-1','manager1','Manager One','x','manager')`); err != nil {
+		t.Fatal(err)
+	}
+	appShop(t, dp, "app", false)
+	rp := seedReaderPlugin(t, dp, "com.universaltill.payment-stripe", "stripe", true)
+	rp.readersAnswer = listAnswer(rdr("tmr_A1", "A", "online", false), rdr("tmr_B1", "B", "online", false))
+	postReaderForm(t, mux, "/settings/card-readers/find", "manager", url.Values{})
+	if got := auditSources(t, dp); len(got) != 0 {
+		t.Fatalf("several readers must not audit an add on Find: %v", got)
+	}
+	rec := postReaderForm(t, mux, "/settings/card-readers/found", "manager", url.Values{"reader_ref": {"tmr_B1"}})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("pick = %d: %s", rec.Code, rec.Body.String())
+	}
+	got := auditSources(t, dp)
+	if len(got) != 1 || !strings.Contains(got[0], `"source":"manual"`) || !strings.Contains(got[0], `"found":true`) {
+		t.Fatalf("want one card_reader_added audit with source manual and found true, got %v", got)
+	}
+}
+
 func TestFind_ReplicaTillNeverGetsAToken(t *testing.T) {
 	mux, dp := authRig(t)
 	cloud := appShop(t, dp, "app", false)
