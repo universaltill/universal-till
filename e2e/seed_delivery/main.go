@@ -1,7 +1,8 @@
 // Command seed_delivery puts delivery orders on a throwaway e2e till for
 // delivery-board-geometry-6988.spec.ts (ut-docs#6988 Tester D1): new orders
-// with a long note, an unbreakable platform slug and (one) no platform slug,
-// so the card falls back to the long plugin key, plus an accepted one. Run
+// with a long note, an unbreakable platform slug, one with no platform slug
+// (the generic "Delivery platform" label) and one with only an aggregator
+// ("deliverect"), plus an accepted one (ut-docs#7486). Run
 // after seed_demo (the lines map to demo item itm001). Generic test data only.
 //
 // It also marks the till as checked in now, so the board is not in its
@@ -42,12 +43,13 @@ func main() {
 	now := time.Now().UTC()
 	repo := data.NewChannelOrdersRepo(conn.DB)
 	orders := []struct {
-		ext, status, origin, note string
+		ext, status, origin, note, aggregator string
 	}{
-		{"E2E-D101", "new", "", "Please ring the bell twice. " + strings.Repeat("No sesame at all. ", 6)},
-		{"E2E-D102", "new", "averyveryverylongplatformslugwithoutanybreakpoint", ""},
-		{"E2E-D103", "new", "demo", "Extra napkins"},
-		{"E2E-D104", "accepted", "demo", ""},
+		{"E2E-D101", "new", "", "Please ring the bell twice. " + strings.Repeat("No sesame at all. ", 6), ""},
+		{"E2E-D102", "new", "averyveryverylongplatformslugwithoutanybreakpoint", "", ""},
+		{"E2E-D103", "new", "demo", "Extra napkins", ""},
+		{"E2E-D104", "accepted", "demo", "", ""},
+		{"E2E-D105", "new", "", "", "deliverect"},
 	}
 	for i, o := range orders {
 		in := data.ChannelOrderInput{
@@ -58,7 +60,7 @@ func main() {
 				UnitPrice: money.FromMinor(625), TaxBP: 2000, TaxIncluded: true}},
 			Note: o.note,
 			Delivery: &data.ChannelDeliveryInput{Service: "delivery", AcceptBy: now.Add(2*time.Hour + time.Duration(i)*time.Minute).Format(time.RFC3339),
-				PrepMinutes: 20, OriginChannel: o.origin},
+				PrepMinutes: 20, OriginChannel: o.origin, Aggregator: o.aggregator},
 		}
 		if _, err := repo.Apply(ctx, in); err != nil {
 			fatalf("seed delivery order %s: %v", o.ext, err)

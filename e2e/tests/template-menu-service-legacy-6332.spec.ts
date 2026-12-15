@@ -52,7 +52,7 @@ test('the re-labelled tile shows the plugin string and its icon, and is a real t
   const items = page.locator('a.menu-tile[href="/items"]');
   await expect(items).toHaveCount(1);
 
-  // The core string layout.salon.services supplies this — not the core
+  // The core string template.service.services supplies this — not the core
   // "Items" label, and not the raw key (a broken lookup would render the key).
   await expect(items.locator('.menu-label')).toHaveText('Services');
 
@@ -122,7 +122,7 @@ test('a merchant can find what the plugin hid, and restore it, without uninstall
   // The surface reflects the new state rather than silently forgetting it.
   await page.goto('/settings/menu');
   const restoredRow = page
-    .locator('table.table tbody tr')
+    .locator('.menulayout-hidden-section table.table tbody tr')
     .filter({ has: page.locator('input[name="key"][value="/tables"]') });
   await expect(restoredRow).toContainText('Restored');
 });
@@ -136,7 +136,7 @@ test('a merchant can find what the plugin hid, and restore it, without uninstall
 test('the Open link is a separate line from the destination name, not run into it', async ({ page }) => {
   await page.goto('/settings/menu');
   const row = page
-    .locator('table.table tbody tr')
+    .locator('.menulayout-hidden-section table.table tbody tr')
     .filter({ has: page.locator('input[name="key"][value="/tables"]') });
   const dest = row.locator('.menulayout-dest');
   const goto = row.locator('.menulayout-goto');

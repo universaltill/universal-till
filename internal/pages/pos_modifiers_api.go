@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -307,8 +309,47 @@ func registerPOSModifiersAPI(mux *http.ServeMux, d *common.Deps) {
 			}
 		}
 
-		d.Engine.AddLineWithModifiers(base, qty, selected)
+		// ut-docs#7941: "who did it?" for a line with options or a variant,
+		// like a plain scan. The pick (or Skip) re-posts this same form with
+		// staff_id / staff_skip; a failed lookup fails open (never blocks).
+		lineStaff, asked := resolveLineStaff(r.Context(), d, base, strings.TrimSpace(r.Form.Get("staff_id")), r.Form.Get("staff_skip") == "1")
+		if asked {
+			if staff, serr := data.NewStaffRepo(d.Db).List(r.Context(), true); serr == nil && len(staff) > 0 {
+				w.Header().Set("HX-Retarget", "#modifier-modal")
+				w.Header().Set("HX-Reswap", "innerHTML")
+				w.Header().Set("HX-Trigger-After-Swap", "open-modifier-modal")
+				w.Header().Set("X-UT-Keep-Dialog", "modifier-modal") // the options form's close-on-success must not shut this popup
+				httpx.RenderPartial("ui/partials/staff_picker.html", map[string]any{
+					"ItemName": base.Name, "Staff": staff,
+					"PostURL": "/api/pos/scan-with-modifiers", "Extra": formPairsExcept(r.Form, "staff_id", "staff_skip"),
+				})(w, r)
+				return
+			}
+		}
+		d.Engine.AddLineWithModifiersStaff(base, qty, selected, lineStaff)
 		b := d.Engine.Basket()
 		_ = basketView.Render(w, &b)
 	}))
+}
+
+// formPair is one posted form field, replayed as a hidden input.
+type formPair struct{ Name, Value string }
+
+// formPairsExcept lists every posted field except the named ones, in a stable
+// order, so a popup can re-post the whole form with one more field.
+func formPairsExcept(f url.Values, skip ...string) []formPair {
+	names := make([]string, 0, len(f))
+	for n := range f {
+		if !slices.Contains(skip, n) {
+			names = append(names, n)
+		}
+	}
+	sort.Strings(names)
+	var out []formPair
+	for _, n := range names {
+		for _, v := range f[n] {
+			out = append(out, formPair{n, v})
+		}
+	}
+	return out
 }

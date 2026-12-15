@@ -8,5 +8,5 @@ import (
 )
 
 func openFile(string, FileConfig) (BlockIO, error) {
-	return nil, errors.New("cryptovision TSE: unbuffered file I/O is not implemented on " + runtime.GOOS)
+	return nil, errors.New("cryptovision TSE: unbuffered file I/O is not implemented on " + runtime.GOOS) // core-neutral:allow driver moves to the fiscal module repo with #7471
 }

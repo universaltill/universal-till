@@ -80,6 +80,15 @@ func restoreHeld(id string) (reason string, held bool) {
 	return reason, held
 }
 
+// RestoreHeldNewer reports whether plugin id is held after a restore because
+// its database is newer than its installed code (ut-docs#7612): only a newer
+// plugin version can release that hold, so a re-fetch of the same version is
+// wasted traffic. Held for any other reason, or not held: false.
+func RestoreHeldNewer(id string) bool {
+	reason, held := restoreHeld(id)
+	return held && reason == restoreHoldNewer
+}
+
 // clearRestoreHold releases plugin id (its database now matches installed
 // code) and rewrites the marker, removing it when the last hold is gone. It
 // returns the reason the plugin was held for, so an undone install can put

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"net/http"
 
 	"github.com/universaltill/universal-till/internal/cardreaders"
@@ -35,6 +36,8 @@ const (
 	readerCodeInvalid  = "card_reader.invalid"
 	readerCodeBusy     = "card_reader.busy"
 	readerCodeKioskNo  = "card_reader.kiosk_none"
+	// ADR-0260: the reader and the shop's card account are in different modes.
+	readerCodeModeMismatch = "reader_mode_mismatch"
 )
 
 // cardReaderError is a refused reader choice, raised BEFORE any plugin is
@@ -93,6 +96,12 @@ func readerEligible(c data.CardReader, source string) bool {
 	if !data.ValidCardReaderPair(c.Kind, c.Transport) {
 		return false
 	}
+	// ADR-0235 Decision 2: the on-reader app takes cards on its own built-in
+	// reader only (the existing tap_to_pay row); a cloud, phone, sdk or
+	// external row, however it got there, is never offered.
+	if buildinfo.OnReaderApp() && c.Kind != data.CardReaderKindTapToPay {
+		return false
+	}
 	if c.Source == relayedSource {
 		// A phone of the main, reached through the relay: an additional
 		// till's, never any other surface's (ADR-0198 amendment 2026-11-25).
@@ -135,6 +144,7 @@ func resolveReaderLegs(ctx context.Context, d *common.Deps, payments []pos.Payme
 		release()
 		return nil, &cardReaderError{Status: status, Code: code, Method: method}
 	}
+	ensureBuiltInReader(ctx, d)
 	for i := range payments {
 		p := &payments[i]
 		if p.MethodID == "" {
@@ -180,6 +190,11 @@ func resolveReaderLegs(ctx context.Context, d *common.Deps, payments []pos.Payme
 		default:
 			return fail(http.StatusConflict, readerCodeRequired, p.MethodID)
 		}
+		// ADR-0260: a reader found in one mode is refused while the shop's
+		// Stripe App connection is in the other: no payment, no Stripe call.
+		if readerModeMismatch(ctx, d, p.MethodID, *chosen) {
+			return fail(http.StatusConflict, readerCodeModeMismatch, p.MethodID)
+		}
 		already := false
 		for _, id := range held {
 			if id == chosen.ID {
@@ -202,6 +217,8 @@ func readerErrorMessageKey(code string) string {
 	switch code {
 	case readerCodeBusy, readerCodeInvalid, readerCodeKioskNo:
 		return code
+	case readerCodeModeMismatch:
+		return "pos.toast.payment_declined_reader_mode_mismatch"
 	}
 	return "tap.reader.pick"
 }
@@ -241,6 +258,22 @@ func readerStateQuerier(d *common.Deps) cardreaders.Querier {
 	return func(ctx context.Context, method string, refs []string) (json.RawMessage, error) {
 		payload := map[string]any{"op": "state", "readers": refs}
 		resp, dispatched, err := blockingPaymentEventDispatch(ctx, d, method, "readers", "", payload)
+		if err != nil {
+			return nil, err
+		}
+		if !dispatched {
+			return nil, errors.New("readers hook not subscribed")
+		}
+		return resp, nil
+	}
+}
+
+// readerListQuerier asks a plugin's payment.<key>.readers hook which readers
+// its account has (op "list", read only, blocking, bounded by the caller's
+// deadline). ut-docs#8204: the test-shop auto-add is its caller.
+func readerListQuerier(d *common.Deps) cardreaders.ListQuerier {
+	return func(ctx context.Context, method string) (json.RawMessage, error) {
+		resp, dispatched, err := blockingPaymentEventDispatch(ctx, d, method, "readers", "", map[string]any{"op": "list"})
 		if err != nil {
 			return nil, err
 		}

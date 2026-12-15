@@ -23,6 +23,11 @@ import (
 // salonSurfaces renders the four surfaces the plugin amends (Menu launcher,
 // Items rail, nav rail, Settings sidebar) for a service shop. Regenerate
 // ONLY from a build that still has the plugin, with UPDATE_GOLDEN=1.
+//
+// ut-docs#7941 (owner decision, barber shop): menu.html and settings_nav.html
+// were refreshed on purpose when the service template gained the Staff tile,
+// "Logins & PINs", no Deposit refund and Printer staying under Receipts &
+// printers. The other surfaces still match the plugin byte for byte.
 
 const salonGoldenDir = "internal/pages/testdata/salon_golden"
 

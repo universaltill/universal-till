@@ -45,6 +45,21 @@ type UpdateChecker struct {
 	// and the till's own arch, the key the scheduler keeps fresh.
 	locale     string
 	deviceArch string
+	// fetchWhenCold makes CheckForUpdates read its snapshot through
+	// CatalogRepository.GetOrFetch instead of the cache-only Get
+	// (ut-docs#7793). Set only by FetchingWhenCold.
+	fetchWhenCold bool
+}
+
+// FetchingWhenCold returns a copy of uc that reads its snapshot through
+// CatalogRepository.GetOrFetch (fresh: cache; stale: cache + one coalesced
+// background refresh; none: one synchronous fetch capped at
+// catalogFetchTimeout). For the background scheduler and the manager's
+// explicit check only, never for ReloadPlugins (ut-docs#7793).
+func (uc *UpdateChecker) FetchingWhenCold() *UpdateChecker {
+	c := *uc
+	c.fetchWhenCold = true
+	return &c
 }
 
 // NewUpdateChecker creates a new update checker that reads the catalog
@@ -74,7 +89,12 @@ func (uc *UpdateChecker) CheckForUpdates(ctx context.Context) ([]UpdateInfo, err
 	}
 
 	// Get marketplace catalog
-	snapshot, _, err := uc.catalogRepo.Get(uc.locale, uc.deviceArch)
+	var snapshot *marketplace.CatalogSnapshot
+	if uc.fetchWhenCold {
+		snapshot, _, err = uc.catalogRepo.GetOrFetch(ctx, uc.locale, uc.deviceArch)
+	} else {
+		snapshot, _, err = uc.catalogRepo.Get(uc.locale, uc.deviceArch)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to get catalog: %w", err)
 	}

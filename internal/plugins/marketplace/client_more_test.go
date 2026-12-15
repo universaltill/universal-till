@@ -3,6 +3,7 @@ package marketplace
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -36,13 +37,18 @@ func TestResolveURL(t *testing.T) {
 		t.Fatalf("ResolveURL relative = %q", got)
 	}
 
-	abs := "https://cdn.example.com/bundle.tar.gz"
-	got, err = c.ResolveURL(abs)
-	if err != nil {
-		t.Fatalf("ResolveURL absolute: %v", err)
-	}
-	if got != abs {
-		t.Fatalf("ResolveURL absolute = %q; want unchanged", got)
+	// Same-origin absolute URLs still resolve (default port made explicit).
+	for _, same := range []string{
+		"https://market.example.com/api/v1/downloads/artifact/abc",
+		"https://MARKET.example.com:443/api/v1/downloads/artifact/abc",
+	} {
+		got, err = c.ResolveURL(same)
+		if err != nil {
+			t.Fatalf("ResolveURL same-origin %q: %v", same, err)
+		}
+		if got != same {
+			t.Fatalf("ResolveURL same-origin = %q; want unchanged", got)
+		}
 	}
 
 	bad := testClient(t, "://not-a-url")
@@ -443,5 +449,47 @@ func TestNewCatalogRepositoryFailsWhenCacheDirIsAFile(t *testing.T) {
 	}
 	if _, err := NewCatalogRepository(testClient(t, "http://unused.example.com"), blocked); err == nil {
 		t.Fatal("NewCatalogRepository with a file as cache dir: want error")
+	}
+}
+
+// ut-docs#7798: a bundle URL naming any host other than the marketplace
+// origin is refused, so plugins come only from our cloud.
+func TestResolveURL_RefusesForeignOrigin(t *testing.T) {
+	c := testClient(t, "https://market.example.com")
+	for _, ref := range []string{
+		"https://github.com/x/y/releases/download/v1/p.tar.gz",
+		"https://objects.githubusercontent.com/github-production-release-asset/1/p.tar.gz",
+		"https://cdn.example.com/bundle.tar.gz",
+		"http://market.example.com/api/v1/downloads/artifact/abc",       // scheme differs
+		"https://market.example.com:8443/api/v1/downloads/artifact/abc", // port differs
+		"//github.com/x/y/p.tar.gz",                                     // scheme-relative
+	} {
+		got, err := c.ResolveURL(ref)
+		if !errors.Is(err, ErrForeignBundleOrigin) {
+			t.Fatalf("ResolveURL(%q) = %q, %v; want ErrForeignBundleOrigin", ref, got, err)
+		}
+		if got != "" {
+			t.Fatalf("ResolveURL(%q) returned %q alongside the error", ref, got)
+		}
+	}
+}
+
+// With a dev override active the real endpoint is also accepted (the
+// request fell back to it), and a foreign host is still refused.
+func TestResolveURL_DevOverrideAcceptsBothOrigins(t *testing.T) {
+	c := testClient(t, "https://market.example.com")
+	c.cfg.DevOverrideURL = "http://localhost:9090"
+	c.devOverrideActive = true
+
+	for _, ref := range []string{
+		"http://localhost:9090/api/v1/downloads/artifact/abc",
+		"https://market.example.com/api/v1/downloads/artifact/abc",
+	} {
+		if _, err := c.ResolveURL(ref); err != nil {
+			t.Fatalf("ResolveURL(%q) with dev override: %v", ref, err)
+		}
+	}
+	if _, err := c.ResolveURL("https://github.com/x/y/p.tar.gz"); !errors.Is(err, ErrForeignBundleOrigin) {
+		t.Fatalf("foreign origin with dev override: %v", err)
 	}
 }

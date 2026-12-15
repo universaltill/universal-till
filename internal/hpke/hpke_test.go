@@ -3,6 +3,7 @@ package hpke
 import (
 	"bytes"
 	"crypto/ecdh"
+	"crypto/rand"
 	"encoding/hex"
 	"testing"
 )
@@ -142,5 +143,28 @@ func TestSealOpenRoundTrip(t *testing.T) {
 	pt, err := Open(skR, enc, []byte("i"), []byte("a"), ct)
 	if err != nil || string(pt) != "4821" {
 		t.Fatalf("round trip: %q %v", pt, err)
+	}
+}
+
+// ut-docs#7417: the till-side random seal.
+func TestSeal_RoundTripsWithOpen(t *testing.T) {
+	skR, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc1, ct1, err := Seal(skR.PublicKey(), []byte("i"), []byte("a"), []byte("4821"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pt, err := Open(skR, enc1, []byte("i"), []byte("a"), ct1)
+	if err != nil || string(pt) != "4821" {
+		t.Fatalf("round trip: %q %v", pt, err)
+	}
+	enc2, _, err := Seal(skR.PublicKey(), []byte("i"), []byte("a"), []byte("4821"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(enc1, enc2) {
+		t.Fatal("two seals reused the ephemeral key")
 	}
 }

@@ -2,6 +2,8 @@ package pages
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -58,8 +60,80 @@ func TestExternalTender_FormPaidStoresFieldsAndAuditsWithoutThem(t *testing.T) {
 	if err := dp.Db.QueryRow(`SELECT data_json FROM audit_log WHERE action='external_card_tender'`).Scan(&payload); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(payload, "4242") || strings.Contains(payload, "AB12CD") || !strings.Contains(payload, `"has_auth_code":true`) {
-		t.Fatalf("audit payload = %s", payload)
+	if leak := auditCardFieldLeak(t, payload); leak != "" || !strings.Contains(payload, `"has_auth_code":true`) {
+		t.Fatalf("audit payload = %s (%s)", payload, leak)
+	}
+}
+
+// auditCardFieldLeak reports the first card field the audit payload holds: a
+// key that names one, or any key or value (nested objects, arrays and numbers
+// included) containing the test's last4 or auth code. Only the top-level
+// reader_row_id is exempt: it is a random UUID that can contain "4242" by
+// chance, which made a raw substring check on the payload flaky (ut-docs#7494).
+func auditCardFieldLeak(t *testing.T, payload string) string {
+	t.Helper()
+	var fields map[string]any
+	if err := json.Unmarshal([]byte(payload), &fields); err != nil {
+		t.Fatalf("audit payload is not a JSON object: %v: %s", err, payload)
+	}
+	delete(fields, "reader_row_id")
+	return cardLeakIn("", fields)
+}
+
+func cardLeakIn(path string, v any) string {
+	forbiddenKeys := []string{"last4", "auth_code", "masked_pan", "pan", "card_number", "cvv", "cvc", "track", "bin", "expiry"}
+	switch x := v.(type) {
+	case map[string]any:
+		for k, child := range x {
+			for _, f := range forbiddenKeys {
+				if strings.EqualFold(k, f) {
+					return "key " + path + k
+				}
+			}
+			if strings.Contains(k, "4242") || strings.Contains(k, "AB12CD") {
+				return "key " + path + k
+			}
+			if leak := cardLeakIn(path+k+".", child); leak != "" {
+				return leak
+			}
+		}
+	case []any:
+		for _, child := range x {
+			if leak := cardLeakIn(path+"[].", child); leak != "" {
+				return leak
+			}
+		}
+	default:
+		if s := fmt.Sprint(x); strings.Contains(s, "4242") || strings.Contains(s, "AB12CD") {
+			return "value at " + strings.TrimSuffix(path, ".")
+		}
+	}
+	return ""
+}
+
+// ut-docs#7494: a reader_row_id that happens to contain "4242" is not card data.
+func TestAuditCardFieldLeak_IgnoresIDsContainingLast4(t *testing.T) {
+	clean := `{"amount_minor":120,"has_auth_code":true,"has_last4":true,"reader_row_id":"6e4242f8-cca9-4178-879d-8ec0cc334a64"}`
+	if leak := auditCardFieldLeak(t, clean); leak != "" {
+		t.Fatalf("clean payload flagged: %s", leak)
+	}
+	for _, bad := range []string{
+		`{"amount_minor":120,"last4":"0000"}`,
+		`{"amount_minor":120,"auth_code":""}`,
+		`{"amount_minor":120,"masked_pan":"x"}`,
+		`{"amount_minor":120,"note":"4242"}`,
+		`{"amount_minor":120,"note":"•••• 4242"}`,
+		`{"amount_minor":120,"ref":"AB12CD"}`,
+		`{"amount_minor":120,"note":"card 4242"}`,
+		`{"amount_minor":120,"ref":"AB12CD-1"}`,
+		`{"amount_minor":120,"x":{"y":"4242"}}`,
+		`{"amount_minor":120,"x":{"Last4":"0000"}}`,
+		`{"amount_minor":120,"x":[{"v":4242}]}`,
+		`{"amount_minor":120,"n":4242}`,
+	} {
+		if auditCardFieldLeak(t, bad) == "" {
+			t.Errorf("leak not caught: %s", bad)
+		}
 	}
 }
 

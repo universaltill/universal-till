@@ -213,8 +213,11 @@ func TestCloudSyncNow_SecondPressWithinFloorDoesNotKick(t *testing.T) {
 	if time.Since(start) >= refreshEntitlementWait || rec.Code != http.StatusOK {
 		t.Fatalf("throttled press waited %v (code %d)", time.Since(start), rec.Code)
 	}
-	if strings.Contains(rec.Body.String(), "Still trying") {
-		t.Fatalf("throttled press shows a result line: %s", rec.Body.String())
+	// ut-docs#6977 review minor 3: the first press already answered, so the
+	// chip says "Synced just now" and the press adds no line and no wait.
+	body := rec.Body.String()
+	if !strings.Contains(body, "Synced just now") || strings.Contains(body, `data-testid="sb-cloud-sync-result"`) {
+		t.Fatalf("throttled press after an answer = %s", body)
 	}
 }
 
@@ -225,6 +228,45 @@ func TestCloudSyncNow_SharedFloorWithCheckNow(t *testing.T) {
 	postForm(mux, "/api/cloud/sync-now", url.Values{}, &mgrUser)
 	if kicked(d.CloudSyncNow) {
 		t.Fatal("Sync now kicked inside Check now's floor")
+	}
+}
+
+// ut-docs#6977 review minor 3: a press inside the floor while the kicked
+// check-in has not answered yet waits for that check-in, like a fresh press,
+// instead of answering at once with an unchanged chip.
+func TestCloudSyncNow_ThrottledPressWaitsForInFlightCheckin(t *testing.T) {
+	mux, d := chipMux(t)
+	setLast(t, d, 5*time.Minute)
+	if !claimRefreshKick() { // another press (or Check now) kicked just now
+		t.Fatal("floor already claimed")
+	}
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		_ = d.Settings.Set(context.Background(), enroll.KeyLastCheckinAt, time.Now().Add(time.Second).UTC().Format(time.RFC3339))
+	}()
+	rec := postForm(mux, "/api/cloud/sync-now", url.Values{}, &mgrUser)
+	if kicked(d.CloudSyncNow) {
+		t.Fatal("throttled press kicked again")
+	}
+	body := rec.Body.String()
+	if rec.Header().Get("HX-Trigger") != "ut-cloud-synced" || !strings.Contains(body, "Synced just now") || strings.Contains(body, "sb-cloud-sync-result") {
+		t.Fatalf("in-flight answer not reported: trigger=%q body=%s", rec.Header().Get("HX-Trigger"), body)
+	}
+}
+
+func TestCloudSyncNow_ThrottledPressNoAnswerSaysStillTrying(t *testing.T) {
+	mux, d := chipMux(t)
+	setLast(t, d, 5*time.Minute)
+	if !claimRefreshKick() {
+		t.Fatal("floor already claimed")
+	}
+	start := time.Now()
+	rec := postForm(mux, "/api/cloud/sync-now", url.Values{}, &mgrUser)
+	if took := time.Since(start); took > refreshEntitlementWait+time.Second {
+		t.Fatalf("throttled press waited %v", took)
+	}
+	if kicked(d.CloudSyncNow) || !strings.Contains(rec.Body.String(), "Still trying") || rec.Header().Get("HX-Trigger") != "" {
+		t.Fatalf("throttled, unanswered press = trigger %q, %s", rec.Header().Get("HX-Trigger"), rec.Body.String())
 	}
 }
 

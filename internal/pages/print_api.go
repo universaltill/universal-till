@@ -187,9 +187,14 @@ type receiptDesign struct {
 	// normalised; "" = none.
 	VoucherSlipText string
 	ShowSKU         bool
+	ShowCustomer    bool // owner 2026-12-13: the attached customer (name, address when held) under the header, off by default
+	ShowStaff       bool // ut-docs#7941: the staff member who did each line, off unless the shop ticks it
 	ShowTax         bool // subtotal+tax rows; off = TOTAL only
 	ShowBarcode     bool
-	ShowLogo        bool // uploaded logo as a GS v 0 raster above the name
+	ShowLogo        bool   // uploaded logo as a GS v 0 raster above the name
+	LogoAlign       string // "left", "center" (default) or "right" (ut-docs#7941)
+	ShowVAT         bool   // print "VAT Number: ..." at the bottom when the shop has one (default on)
+	VATNumber       string // the shop's VAT number (Invoices setting); not edited in the designer
 	// ShowTrackingQR (ut-docs#908): a counter sale's receipt carries the
 	// customer order-tracking QR — still only on a plan that offers order
 	// tracking (receiptTrackingQROffered). Unset defaults to on, except for
@@ -207,9 +212,13 @@ const (
 	// normalised by normalizeVoucherSlipText on every write; unset/"" = none.
 	keyReceiptVoucherSlipText = "receipt.voucher_slip_text"
 	keyReceiptShowSKU         = "receipt.show_sku"
+	keyReceiptShowStaff       = "receipt.show_staff"
+	keyReceiptShowCustomer    = "receipt.show_customer"
 	keyReceiptShowTax         = "receipt.show_tax"
 	keyReceiptShowBarcode     = "receipt.show_barcode"
 	keyReceiptShowLogo        = "receipt.show_logo"
+	keyReceiptLogoAlign       = "receipt.logo_align"
+	keyReceiptShowVAT         = "receipt.show_vat"
 	// keyReceiptShowTrackingQR: "true" | "false" (ut-docs#908); unset →
 	// receiptTrackingQRDefault.
 	keyReceiptShowTrackingQR = "receipt.show_tracking_qr"
@@ -245,6 +254,20 @@ func receiptLogoRaster(rd receiptDesign) []byte {
 	return print.RasterLogo(raw)
 }
 
+// receiptBrandRaster is the logo and shop name drawn side by side, for the
+// "logo left, name right" and "logo right, name left" layouts; nil for the
+// centred layout or when it cannot be drawn (then the stacked layout prints).
+func receiptBrandRaster(rd receiptDesign, shopName string) []byte {
+	if !rd.ShowLogo || rd.LogoAlign == "center" || rd.LogoAlign == "" || strings.TrimSpace(shopName) == "" {
+		return nil
+	}
+	raw, err := os.ReadFile(receiptLogoPath())
+	if err != nil {
+		return nil
+	}
+	return print.RasterBrand(raw, shopName, rd.LogoAlign == "right")
+}
+
 // receiptDesignFromSettings loads the saved design with friendly defaults.
 // Unlike printerConfig/kitchenPrintingEnabled (see printerConfigChecked), a
 // genuine settings-read error here is deliberately left unsurfaced —
@@ -268,9 +291,14 @@ func receiptDesignFromSettings(ctx context.Context, d *common.Deps) receiptDesig
 		// hand-edited row is trimmed by get.
 		VoucherSlipText: get(keyReceiptVoucherSlipText, ""),
 		ShowSKU:         get(keyReceiptShowSKU, "false") == "true",
+		ShowStaff:       get(keyReceiptShowStaff, "false") == "true",
+		ShowCustomer:    get(keyReceiptShowCustomer, "false") == "true",
 		ShowTax:         get(keyReceiptShowTax, "true") != "false",
 		ShowBarcode:     get(keyReceiptShowBarcode, "true") != "false",
 		ShowLogo:        get(keyReceiptShowLogo, "false") == "true",
+		LogoAlign:       normaliseLogoAlign(get(keyReceiptLogoAlign, "center")),
+		ShowVAT:         get(keyReceiptShowVAT, "true") != "false",
+		VATNumber:       get(keyInvoiceSellerVATNo, ""),
 	}
 	switch get(keyReceiptShowTrackingQR, "") {
 	case "true":
@@ -323,7 +351,7 @@ func customerReceiptDoc(ctx context.Context, d *common.Deps, receiptNo, customer
 // survives its printer's charset (print.Encodable) — the same test the
 // kitchen ticket applies to its translated labels (kitchenTicketText).
 func receiptDocEncodable(doc print.Doc) bool {
-	texts := []string{doc.StoreName, doc.TrackingCaption, doc.VoucherHeading}
+	texts := []string{doc.StoreName, doc.TrackingCaption, doc.VoucherHeading, doc.TestLine}
 	texts = append(texts, doc.Header...)
 	texts = append(texts, doc.Meta...)
 	texts = append(texts, doc.Footer...)
@@ -345,6 +373,21 @@ func receiptDocEncodable(doc print.Doc) bool {
 		}
 	}
 	return true
+}
+
+// receiptCustomerLines is the customer block a receipt shows for saleID, used
+// by the paper and the on-screen receipt alike (ut-docs#8255): ("", nil) when
+// the design hides it, no customer is attached, the customer was erased, or
+// the lookup failed. Never logs the name or address.
+func receiptCustomerLines(ctx context.Context, d *common.Deps, rd receiptDesign, saleID string) (string, []string) {
+	if !rd.ShowCustomer || saleID == "" {
+		return "", nil
+	}
+	name, lines, err := data.NewPOSRepo(d.Db).SaleCustomerReceiptLines(ctx, saleID)
+	if err != nil || name == "" {
+		return "", nil
+	}
+	return name, lines
 }
 
 // buildReceiptDocIn renders the receipt with every label, number and date
@@ -385,9 +428,15 @@ func buildReceiptDocIn(ctx context.Context, d *common.Deps, receiptNo, printLoca
 		receiptDate = httpx.FormatDateTimeLatin(t.Local(), printLocale)
 	}
 
+	shopName := shopNameOrEmpty(ctx, d)
+	logoRaster, brandRaster := receiptLogoRaster(rd), receiptBrandRaster(rd, shopName)
+	if brandRaster != nil {
+		logoRaster = nil
+	}
 	doc := print.Doc{
-		StoreName: shopNameOrEmpty(ctx, d),
-		Logo:      receiptLogoRaster(rd),
+		StoreName: shopName,
+		Logo:      logoRaster,
+		Brand:     brandRaster,
 		Header:    rd.Header,
 		Meta: []string{
 			Tf("receipt.paper.receipt_no", detail.ReceiptNo),
@@ -396,6 +445,8 @@ func buildReceiptDocIn(ctx context.Context, d *common.Deps, receiptNo, printLoca
 		Charset:   cfg.Charset,
 		DrawerPin: cfg.DrawerPin,
 	}
+	// ADR-0204 (ut-docs#8080): a test shop's receipt says so, top and bottom.
+	doc.TestLine = testShopLine(ctx, d, printLocale)
 	// ut-docs#1817 / ut-docs#6663: the short order number is an ADDITIONAL
 	// identity, never a replacement for "Receipt " above (receipt_no stays
 	// the printed legal identity and the scan-to-refund barcode target).
@@ -439,6 +490,14 @@ func buildReceiptDocIn(ctx context.Context, d *common.Deps, receiptNo, printLoca
 			doc.Meta = append(doc.Meta, Tf("receipt.paper.vat_no", seller.VATNo))
 		}
 	}
+	// Owner 2026-12-13: the customer block, only when the design shows it
+	// and a customer is attached. The whole receipt is already refused where
+	// customer documents are suppressed (applyShadowGate, ADR-0124), so the
+	// block never prints in a shadow pilot. Nothing here is logged.
+	if name, lines := receiptCustomerLines(ctx, d, rd, detail.ID); name != "" {
+		doc.Meta = append(doc.Meta, name)
+		doc.Meta = append(doc.Meta, lines...)
+	}
 	// ADR-0073 Decision 7: a MIXED sale marks each line's mode; a uniform
 	// sale prints exactly as before.
 	mixed := detail.OrderType == pos.OrderTypeMixed
@@ -450,6 +509,9 @@ func buildReceiptDocIn(ctx context.Context, d *common.Deps, receiptNo, printLoca
 		name := l.Name
 		if rd.ShowSKU && l.SKU != "" {
 			name += " [" + l.SKU + "]"
+		}
+		if rd.ShowStaff && l.StaffName != "" {
+			name += " (" + l.StaffName + ")"
 		}
 		if mixed {
 			if l.OrderType == pos.OrderTypeTakeaway {
@@ -511,8 +573,10 @@ func buildReceiptDocIn(ctx context.Context, d *common.Deps, receiptNo, printLoca
 	// settings — printing (and especially a reprint) can happen well after
 	// the override window that was active when the sale completed, so
 	// re-reading current settings here would give a stale or wrong answer.
+	notSigned := false
 	if hasOverride, auditErr := data.NewPOSRepo(d.Db).HasAuditEntry(ctx, "sale", detail.ID, "unsigned_override"); auditErr == nil && hasOverride {
 		doc.Meta = append(doc.Meta, T("receipt.fiscal.unsigned_override"))
+		notSigned = true // the override line is this sale's one notice
 	}
 	// ADR-0044 proceed-and-declare (ut-docs#675): same audit-row derivation
 	// as the override line above — the sale's own unsigned_fiscal_signing /
@@ -525,11 +589,19 @@ func buildReceiptDocIn(ctx context.Context, d *common.Deps, receiptNo, printLoca
 	// of later signing. The two notices are worded differently on purpose
 	// (ut-docs#835): a genuine outage vs. a signer's deterministic "cannot
 	// sign this one" must never look like the same thing.
-	switch saleFiscalSigningGapKind(ctx, data.NewPOSRepo(d.Db), detail.ID) {
+	gapKind := saleFiscalSigningGapKind(ctx, data.NewPOSRepo(d.Db), detail.ID)
+	switch gapKind {
 	case fiscalSignGapActionSigning:
-		doc.Meta = append(doc.Meta, T("receipt.fiscal.unsigned_signing"))
+		// Outage kind: only the ADR-0241 not-signed notice below prints
+		// (legal review N7: one notice, no promise about the future).
 	case fiscalSignGapActionCannotSign:
 		doc.Meta = append(doc.Meta, T("receipt.fiscal.unsigned_cannot_sign"))
+	}
+	// ADR-0241 Decision 4.2: ONE notice per unsigned sale. Override and
+	// cannot-sign sales already printed their own line above; the generic
+	// not-signed line is the outage kind's notice only.
+	if !notSigned && gapKind == fiscalSignGapActionSigning {
+		doc.Meta = append(doc.Meta, T("receipt.fiscal.not_signed_notice"))
 	}
 	// ut-docs#585: the sale's recorded §6 KassenSichV TSE evidence, when any
 	// — same per-sale derivation as the two notices above (the sale's own
@@ -657,6 +729,13 @@ func buildReceiptDocIn(ctx context.Context, d *common.Deps, receiptNo, printLoca
 	}
 	if rd.Footer != "" {
 		doc.Footer = []string{rd.Footer}
+	}
+	// ut-docs#7941: the designer's "VAT Number" footer line, unless the
+	// number is already printed above (the ut-docs#3337 "VAT No" Meta line
+	// or the shop's own header text): a VAT-registered shop gets it once.
+	if v := receiptVATLine(rd, printLocale); v != "" &&
+		!headerContains(rd.Header, rd.VATNumber) && !headerContains(doc.Meta, rd.VATNumber) {
+		doc.Footer = append(doc.Footer, v) // last line at the bottom
 	}
 	doc.VoucherSlipText = voucherSlipLines(rd.VoucherSlipText) // ut-docs#6179: slips only
 	return doc, nil
@@ -941,7 +1020,7 @@ func registerPrintAPI(mux *http.ServeMux, d *common.Deps) {
 		if strings.TrimSpace(r.Form.Get("voucherSlip")) == "true" {
 			voucherSlip = "true"
 		}
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			locale := httpx.ResolveLocale(w, r)
 			renderElevationPrompt(w, r, "/api/settings/printer", "#printer-settings-msg",
@@ -1250,4 +1329,44 @@ func prePackUnitPriceText(ctx context.Context, d *common.Deps, label data.ItemLa
 	}
 	loc := httpx.DefaultLocale()
 	return fmt.Sprintf(httpx.T(loc, "catalog.labels.price_per_unit"), httpx.FormatMoneyPrint(unit.Minor(), loc, charset), httpx.T(loc, unitKey))
+}
+
+// receiptLogoURL is the on-screen receipt's logo image URL: set only when
+// the design shows the logo and an uploaded file exists; the modification
+// time busts the browser cache after a new upload.
+func receiptLogoURL(rd receiptDesign) string {
+	if !rd.ShowLogo {
+		return ""
+	}
+	st, err := os.Stat(receiptLogoPath())
+	if err != nil || st.IsDir() || st.Size() == 0 {
+		return ""
+	}
+	return fmt.Sprintf("/api/receipt-logo?v=%d", st.ModTime().Unix())
+}
+
+// normaliseLogoAlign maps any stored/posted value to left, center or right;
+// anything else is center, the position receipts always had.
+func normaliseLogoAlign(v string) string {
+	switch strings.TrimSpace(v) {
+	case "left", "right":
+		return strings.TrimSpace(v)
+	}
+	return "center"
+}
+
+// receiptVATLine is "VAT Number: X" for the bottom of the receipt, or "" when
+// the box is off or the shop has no VAT number (ut-docs#7941).
+func receiptVATLine(rd receiptDesign, locale string) string {
+	v := strings.TrimSpace(rd.VATNumber)
+	if !rd.ShowVAT || v == "" {
+		return ""
+	}
+	return fmt.Sprintf(httpx.T(locale, "receipt.paper.vat_number"), v)
+}
+
+// shopVATNumber is the shop's VAT number as entered under Settings > Invoices.
+func shopVATNumber(ctx context.Context, d *common.Deps) string {
+	v, _, _ := d.Settings.Get(ctx, keyInvoiceSellerVATNo)
+	return strings.TrimSpace(v)
 }

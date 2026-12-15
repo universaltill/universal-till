@@ -24,12 +24,17 @@
     <span class="delivery-countdown-urgent" data-countdown-urgent{{ if or (not .Urgent) .TimeUp }} hidden{{ end }}>{{ T "delivery.countdown.urgent" }}</span>{{ end }}
   </span>
   {{ if .Head.HasNote }}<span class="channel-order-status delivery-has-note" data-testid="delivery-strip-has-note"><span aria-hidden="true">⚠</span> {{ T "delivery.note.has_note" }}</span>{{ end }}
-  {{ if not .MainTill }}<span class="muted">{{ T "delivery.main_only" }}</span>{{ end }}
   <a class="btn primary delivery-btn" href="{{ .BoardURL }}" data-testid="delivery-strip-open">{{ T "delivery.strip.open" }}</a>
-  {{ if .SoundOn }}
-  <button type="button" class="btn delivery-btn-text" data-delivery-mute aria-pressed="false">{{ T "delivery.sound.mute" }}</button>
-  <button type="button" class="btn delivery-btn-text" data-delivery-sound-enable hidden>{{ T "delivery.sound.enable" }}</button>
-  {{ end }}
+  {{/* One group for the small controls: a phone lays it out as a row under
+       the order line (ut-docs#7486 D1). Absent, never empty-with-whitespace,
+       so the :empty rule holds. */}}
+  {{- if or (not .MainTill) .SoundOn }}<div class="delivery-strip-secondary">
+    {{- if not .MainTill }}<span class="muted">{{ T "delivery.main_only" }}</span>{{ end }}
+    {{- if .SoundOn }}
+    <button type="button" class="btn delivery-btn-text" data-delivery-mute aria-pressed="false">{{ T "delivery.sound.mute" }}</button>
+    <button type="button" class="btn delivery-btn-text" data-delivery-sound-enable hidden>{{ T "delivery.sound.enable" }}</button>
+    {{- end }}
+  </div>{{ end }}
   {{ end }}
   {{ if .Silent }}
   <span class="delivery-strip-silent" data-testid="delivery-strip-silent"><span aria-hidden="true">⚠</span> {{ T "delivery.silent.title" }}{{ if .SilentSince }} {{ TM "delivery.silent.since" "time" .SilentSince }}{{ end }}</span>

@@ -346,12 +346,16 @@ func registerTapAttention(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		legResolved := false
-		if legErr == nil && legFound && (cur.State == data.LegWarned || cur.State == data.LegReverseFailed) {
+		switch {
+		case legErr == nil && legFound && (cur.State == data.LegWarned || cur.State == data.LegReverseFailed):
 			if err := appendLegResolved(context.WithoutCancel(r.Context()), legRepo, cur); err != nil {
 				logging.L().Errorf("tap attention resolve: attempt %s settled but its journal leg is still listed: %v (ut-docs#7025)", key, err)
 			} else {
 				legResolved = true
 			}
+		case legErr == nil && legFound && (cur.State == data.LegUnknown || cur.State == data.LegAsked):
+			// ut-docs#7390: the attempt was just decided under this guard; close its leg live.
+			legResolved = closeSettledTapLeg(context.WithoutCancel(r.Context()), d, key)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
 			"key": key, "state": res.State, "outcome": res.Outcome, "broker_status": res.BrokerWord, "leg_resolved": legResolved,

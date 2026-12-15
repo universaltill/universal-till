@@ -428,7 +428,20 @@
   // (httpx.MoneyPatternLocalAttr / PercentPatternLocalAttr — ParseMoneyMajor,
   // ParsePercentBP, utCurrency.toMinor). Any other numeric field keeps '.',
   // since its reader may be dot-only (strconv.ParseFloat, type=number).
+  //
+  // ut-docs#7720: a phone field (type="tel" or an original inputmode="tel")
+  // gets '+' there instead, so "+44 ..." can be typed on a kiosk Pi with no
+  // OS keyboard; it never gets the comma swap.
+  function isPhoneField(el) {
+    if (!el) return false;
+    var im = el.dataset.oskPrevInputmode !== undefined
+      ? el.dataset.oskPrevInputmode
+      : (el.getAttribute('inputmode') || '');
+    return el.type === 'tel' || im === 'tel';
+  }
+
   function decimalKey() {
+    if (isPhoneField(current)) return '+';
     if (!current || current.type === 'number' || !current.hasAttribute('data-money-local')) return '.';
     return document.body.dataset.numberDecimal === ',' ? ',' : '.';
   }

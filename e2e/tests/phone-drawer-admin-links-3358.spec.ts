@@ -17,7 +17,7 @@ test.describe('phone drawer', () => {
       const links = page.locator('#nav-drawer .session-admin-link');
       await expect(links).toHaveCount(4);
       for (let i = 0; i < 4; i++) await expect(links.nth(i)).toBeVisible();
-      for (const name of ['Users', 'Promotions', 'Translations', 'My display']) {
+      for (const name of ['Logins & PINs', 'Promotions', 'Translations', 'My display']) {
         await expect(page.locator('#nav-drawer .session-admin-link', { hasText: name })).toBeVisible();
       }
     });

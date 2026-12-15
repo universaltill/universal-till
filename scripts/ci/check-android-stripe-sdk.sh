@@ -5,13 +5,16 @@
 # of it in any classes*.dex; the -PtapToPay=true arm64 build must have it
 # (otherwise the flag silently did nothing and CI proved nothing).
 #
-# Usage: check-android-stripe-sdk.sh absent|present <apk>...
+# ut-docs#7093: present-reader = the on-reader app (`reader` flavor): the Apps on Devices SDK is in its dex and the
+# phone Tap to Pay SDK is not.
+#
+# Usage: check-android-stripe-sdk.sh absent|present|present-reader <apk>...
 set -euo pipefail
 
 MODE="${1:-}"
-case "${MODE}" in absent | present) ;; *) echo "usage: $0 absent|present <apk>..." >&2; exit 2 ;; esac
+case "${MODE}" in absent | present | present-reader) ;; *) echo "usage: $0 absent|present|present-reader <apk>..." >&2; exit 2 ;; esac
 shift
-[ "$#" -gt 0 ] || { echo "usage: $0 absent|present <apk>..." >&2; exit 2; }
+[ "$#" -gt 0 ] || { echo "usage: $0 absent|present|present-reader <apk>..." >&2; exit 2; }
 
 fail=0
 for apk in "$@"; do
@@ -36,6 +39,12 @@ for apk in "$@"; do
     fail=1
   elif [ "${MODE}" = present ] && [ "${n}" = 0 ]; then
     echo "check-android-stripe-sdk: ${apk} lacks the Stripe Terminal SDK although tapToPay=true" >&2
+    fail=1
+  elif [ "${MODE}" = present-reader ] && {
+    [ "$(unzip -p "${apk}" '*classes*.dex' 2>/dev/null | grep -a -c 'com/stripe/stripeterminal/appsondevices' || true)" = 0 ] ||
+      [ "$(unzip -p "${apk}" '*classes*.dex' 2>/dev/null | grep -a -c 'com/stripe/stripeterminal/taptopay' || true)" != 0 ]
+  }; then
+    echo "check-android-stripe-sdk: ${apk} must carry the Apps on Devices SDK and not the Tap to Pay one" >&2
     fail=1
   else
     echo "check-android-stripe-sdk: ${MODE} OK (${apk})"

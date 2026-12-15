@@ -5,7 +5,7 @@ section: Running the business
 order: 255
 public: true
 summary: What you see if the till fails to start, and what each action on that screen does.
-keywords: [recovery, error, won't start, crash, retry, safe mode, corrupt, log, log file, troubleshooting]
+keywords: [recovery, error, won't start, crash, safe mode, corrupt, log, log file, troubleshooting]
 ---
 
 # Recovery screen
@@ -18,15 +18,13 @@ running normally yet, so find this topic from the manual's own search or
 topic list instead.
 
 Your data is never touched by a failed start on its own — today the
-recovery screen only ever reads (Retry, and the read-only safe-mode view
-below); it never writes anything.
+recovery screen only ever reads (the read-only safe-mode view below); it
+never writes anything.
 
 ## What the screen shows
 
-- A plain-language explanation of what went wrong, and a **reference
+- A small status label, a calm explanation of what happened, and a **reference
   code** — read this out if you call support.
-- **Retry** — tries to start again. This is usually all that's needed if
-  the problem was temporary (e.g. it happened mid-update).
 - When the failure happened during a database update specifically, or the app is older than the data, a
   **safe mode** section appears with a link to see (and export) **today's
   sales**, read-only, while the underlying problem is being fixed — so you
@@ -35,24 +33,56 @@ below); it never writes anything.
   the till itself; if you open this screen from another computer, it says so
   instead.
 
+## A checked copy before every database update
+
+Before the till applies a pending database update, it makes a copy of its
+data and checks that the copy opens and holds the same records. Up to three recent
+copies stay (the newest copy for each earlier database version is kept
+first) in the `snapshots` folder next to the till's database; they are
+not the backups listed under Backups. If the device does not have enough
+free space for that copy (about two and a half times the size of the
+database), the update is not applied, nothing is changed, and the screen
+says the till is out of storage space. Free up space on the device, then
+restart the till.
+
+## The update runs on a copy
+
+The till never changes its saved data with an update it has not tried first.
+It runs the update on a copy and checks the copy: the data opens cleanly and
+every sale, payment and tax amount (in total and for each day) matches. Only
+then does the copy take the place of the saved data, and the previous file is
+kept in the `quarantine` folder next to the database. If the copy does not
+check out, the till builds a fresh database and carries every table over by
+column name, with sales and tax rows copied unchanged, checks that the same way
+and switches only when it matches. If that fails too, nothing is changed and
+the recovery page shows its reference code. You do not have to do anything in
+either case.
+
 ## If it says the app is older than your data
 
 This happens when a newer version of Universal Till has already used this
 till's data (for example after installing an older or test build over it),
 so this copy can't open it. **Your data is safe and nothing has been lost.**
 Install the latest version of Universal Till on this device, the same way you
-installed it before. The till starts normally once it's installed. There is
-no Retry button on this message, because trying again with the same older
+installed it before. If an automatic update did not finish, the till's log
+names the version that was being installed; install that version (or the
+latest) again. The till starts normally once it's installed. There is
+nothing to press on this message, because starting again with the same older
 copy can't change the result. Safe mode (above) still lets you see today's
-sales on the till itself in the meantime. Never delete the data folder to fix
-this.
+sales on the till itself in the meantime. Leave the till's files as they are:
+nothing needs removing to fix this.
 
-## If Retry doesn't work
+## What the recovery page shows
 
-Contact support with the reference code shown on screen. Depending on the
-cause, the fix may be a further software update, or restoring the till's
-last automatic backup (see the Backups topic) — support will tell you
-which.
+The page shows a small status label (for example **Update paused**,
+**Storage full** or **Newer data found**), one calm sentence and a
+**reference code**. There is no Retry button: starting again with the same
+copy and the same data can only give the same result. The technical detail is
+not shown here: it is written to the till's log (see below). Quote the reference code when you
+contact support. Depending on the cause, the fix may be a further software
+update, or restoring the till's last automatic backup (see the Backups topic);
+support will tell you which. Your saved data is not changed while this page is
+showing.
 
 ## Where the till's log is
 
@@ -63,7 +93,7 @@ The till writes a technical log that support may ask for:
 - **Linux desktop:** `~/.local/share/universal-till/logs`
 - **Linux till installed as a service:** `/opt/unitill/data/logs`
 
-`till.log` is the newest file, `till.log.1` to `till.log.4` are older ones, and `desktop.log` is the app window's own log. Passwords and tokens are removed before anything is written, and the folder never grows past about 25 MB. While the till is running, a manager can also find the folder under Settings → Diagnostic mode → **Log files**, with buttons to copy its path and a diagnostics summary to send to support. The Android app does not write these files.
+`till.log` is the newest file, `till.log.1` to `till.log.4` are older ones, and `desktop.log` is the app window's own log. Passwords and tokens are removed before anything is written, and the folder never grows past about 25 MB. While the till is running, a manager can also find the folder under Settings → Diagnostic mode → **Log files**, with buttons to copy its path and a diagnostics summary to send to support. The Android app does not write these files. When the till shows this screen, the log's first line for that start names the version, program path and data folder, so support can tell which build ran.
 
 ## If the app opens a "could not start" window
 

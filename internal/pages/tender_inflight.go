@@ -38,6 +38,10 @@ func basketEdit(d *common.Deps, h http.HandlerFunc) http.HandlerFunc {
 			writeTenderInFlight(w, r)
 			return
 		}
+		if tillRestartRefusesEdit(d) { // ut-docs#8118: an accepted restart is imminent
+			writeTillRestarting(w, r)
+			return
+		}
 		defer d.Engine.EndBasketEdit()
 		h(w, r)
 	}

@@ -408,8 +408,8 @@ func TestRenderReceipt_UnsignedFiscalSigningLine(t *testing.T) {
 	if err != nil {
 		t.Fatalf("renderReceipt: %v", err)
 	}
-	if !strings.Contains(html, "receipt.fiscal.unsigned_signing") {
-		t.Fatalf("expected the fiscal-signing outage line, got: %s", html)
+	if !strings.Contains(html, "receipt.fiscal.not_signed_notice") || strings.Contains(html, "receipt.fiscal.unsigned_signing") {
+		t.Fatalf("expected only the not-signed notice for the outage kind, got: %s", html)
 	}
 
 	html, err = renderReceipt(funcs, "123", lines, payments, 100, 0, 100, false, 0, "", 0, nil, false, false, false, false, nil, nil, "My Store", receiptDesign{ShowTax: true}, "", nil, "", nil, nil, "", "en", 0)
@@ -641,6 +641,51 @@ func TestJoinedReceiptPrefix(t *testing.T) {
 	} {
 		if got := joinedReceiptPrefix(tc.granted, tc.no); got != tc.want {
 			t.Errorf("joinedReceiptPrefix(%q, %d) = %q, want %q", tc.granted, tc.no, got, tc.want)
+		}
+	}
+}
+
+// ADR-0241 Decision 4.2 / 5.3 (ut-docs#7874): every unsigned sale (outage,
+// cannot-sign, owner-override window) prints the one failed-signing notice;
+// a signed sale never does.
+func TestRenderReceipt_FailedSigningNoticeOnEveryUnsignedSale(t *testing.T) {
+	chdirRoot(t)
+	funcs := map[string]any{
+		"money":         func(v int64) string { return fmt.Sprintf("$%.2f", float64(v)/100) },
+		"qty":           func(v any) string { return fmt.Sprintf("%v", v) },
+		"barcodesvg":    httpx.BarcodeSVG,
+		"tenderLabel":   func(s string) string { return s },
+		"barcode128svg": httpx.Code128SVG,
+		"bpPercent":     func(bp int64) string { return fmt.Sprintf("%.2f%%", float64(bp)/100.0) },
+		"T":             func(key string) string { return key },
+	}
+	lines := []pos.SaleLineInput{{Name: "Apple", Qty: 1, UnitPrice: 100, TaxRateBasisPoints: 0}}
+	payments := []pos.PaymentInput{{MethodID: "cash", Amount: 100}}
+	render := func(override, outage, cannot bool) string {
+		html, err := renderReceipt(funcs, "123", lines, payments, 100, 0, 100, false, 0, "", 0, nil, false, override, outage, cannot, nil, nil, "My Store", receiptDesign{ShowTax: true}, "", nil, "", nil, nil, "", "en", 0)
+		if err != nil {
+			t.Fatalf("renderReceipt: %v", err)
+		}
+		return html
+	}
+	// Exactly ONE signing notice line per unsigned sale, none on a signed one.
+	count := func(html string) int {
+		n := 0
+		for _, k := range []string{"receipt.fiscal.not_signed_notice", "receipt.fiscal.unsigned_override", "receipt.fiscal.unsigned_cannot_sign"} {
+			n += strings.Count(html, k+"</div>")
+		}
+		return n
+	}
+	for name, tc := range map[string]struct {
+		html string
+		want int
+	}{
+		"outage": {render(false, true, false), 1}, "cannot-sign": {render(false, false, true), 1},
+		"override": {render(true, false, false), 1}, "override+outage": {render(true, true, false), 1},
+		"signed": {render(false, false, false), 0},
+	} {
+		if got := count(tc.html); got != tc.want {
+			t.Errorf("%s: %d signing notice lines, want %d", name, got, tc.want)
 		}
 	}
 }

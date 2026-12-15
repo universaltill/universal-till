@@ -21,7 +21,7 @@ func TestCatalogPage_HeadingFollowsShopTypeRelabel_7203(t *testing.T) {
 	mux := http.NewServeMux()
 	Register(mux, &common.Deps{
 		Db: db, State: common.RuntimeState{Theme: "default"}, Menu: []common.MenuItem{},
-		ItemsAmendments: []uislot.Amendment{{Slot: uislot.ItemsSlot, Key: "/catalog", LabelKey: "layout.salon.services"}},
+		ItemsAmendments: []uislot.Amendment{{Slot: uislot.ItemsSlot, Key: "/catalog", LabelKey: "template.service.services"}},
 	})
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/catalog", nil))
@@ -85,7 +85,7 @@ func addBtnAttrs(t *testing.T, amend []uislot.Amendment, target string) (aria, t
 // ut-docs#7606: the add button's accessible name is neutral under Service
 // and under the default shop type.
 func TestCatalogPage_AddButtonNameHasNoItem_7606(t *testing.T) {
-	service := []uislot.Amendment{{Slot: uislot.ItemsSlot, Key: "/catalog", LabelKey: "layout.salon.services"}}
+	service := []uislot.Amendment{{Slot: uislot.ItemsSlot, Key: "/catalog", LabelKey: "template.service.services"}}
 	for name, amend := range map[string][]uislot.Amendment{"service": service, "default": nil} {
 		aria, title := addBtnAttrs(t, amend, "/catalog")
 		if aria != "Add" || title != "Add" {
@@ -128,7 +128,7 @@ func TestCatalogPage_ServiceTypeSaysNoItems_7211(t *testing.T) {
 	mux := http.NewServeMux()
 	Register(mux, &common.Deps{
 		Db: db, State: common.RuntimeState{Theme: "default"}, Menu: []common.MenuItem{},
-		ItemsAmendments: []uislot.Amendment{{Slot: uislot.ItemsSlot, Key: "/catalog", LabelKey: "layout.salon.services"}},
+		ItemsAmendments: []uislot.Amendment{{Slot: uislot.ItemsSlot, Key: "/catalog", LabelKey: "template.service.services"}},
 	})
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/catalog", nil))

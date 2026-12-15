@@ -1,0 +1,33 @@
+{
+  "_comment": "Values of the form @N:s mean s repeated N times. ut-docs#7720 / ADR-0238 d2: the shared tier-2 validation table. The same cases live in ut-cloud (claims shop_profile_till) so the cloud never refuses what the till accepted. field = the wire key; ok=false means refused; want = the stored form when ok.",
+  "cases": [
+    {"name": "street plain", "field": "street", "in": "Market Street", "ok": true, "want": "Market Street"},
+    {"name": "street trimmed", "field": "street", "in": "  Market Street \t", "ok": true, "want": "Market Street"},
+    {"name": "street 200 runes", "field": "street", "in": "@200:\u00e4", "ok": true, "want": "@200:\u00e4"},
+    {"name": "street 201 runes", "field": "street", "in": "@201:\u00e4", "ok": false},
+    {"name": "street bidi override", "field": "street", "in": "Market\u202eteerts", "ok": false},
+    {"name": "street zero-width space", "field": "street", "in": "Mar\u200bket", "ok": false},
+    {"name": "street newline", "field": "street", "in": "Market\nStreet", "ok": false},
+    {"name": "street persian zwnj", "field": "street", "in": "\u062e\u06cc\u0627\u0628\u0627\u0646\u200c\u0622\u0632\u0627\u062f\u06cc", "ok": true, "want": "\u062e\u06cc\u0627\u0628\u0627\u0646\u200c\u0622\u0632\u0627\u062f\u06cc"},
+    {"name": "number alnum", "field": "number", "in": "12A", "ok": true, "want": "12A"},
+    {"name": "postcode uk", "field": "postcode", "in": "LS1 6DT", "ok": true, "want": "LS1 6DT"},
+    {"name": "contact name", "field": "contact_name", "in": "Maria K.", "ok": true, "want": "Maria K."},
+    {"name": "contact name 81 runes", "field": "contact_name", "in": "@81:a", "ok": false},
+    {"name": "contact name bidi", "field": "contact_name", "in": "Maria\u2066x\u2069", "ok": false},
+    {"name": "phone plus", "field": "phone", "in": "+44 113 496 0000", "ok": true, "want": "+44 113 496 0000"},
+    {"name": "phone brackets", "field": "phone", "in": "(0113) 496-0000", "ok": true, "want": "(0113) 496-0000"},
+    {"name": "phone no digit", "field": "phone", "in": "+()", "ok": false},
+    {"name": "phone letters", "field": "phone", "in": "0113 CALL ME", "ok": false},
+    {"name": "phone 33 chars", "field": "phone", "in": "@33:1", "ok": false},
+    {"name": "email plain", "field": "email", "in": "hello@example.com", "ok": true, "want": "hello@example.com"},
+    {"name": "email display name", "field": "email", "in": "Shop <hello@example.com>", "ok": false},
+    {"name": "email no domain", "field": "email", "in": "hello@", "ok": false},
+    {"name": "email two", "field": "email", "in": "a@example.com, b@example.com", "ok": false},
+    {"name": "website https", "field": "website", "in": "https://myshop.example", "ok": true, "want": "https://myshop.example"},
+    {"name": "website bare host gets https", "field": "website", "in": "myshop.co.uk", "ok": true, "want": "https://myshop.co.uk"},
+    {"name": "website ftp", "field": "website", "in": "ftp://myshop.example", "ok": false},
+    {"name": "website userinfo", "field": "website", "in": "https://me:pw@myshop.example", "ok": false},
+    {"name": "website javascript", "field": "website", "in": "javascript:alert(1)", "ok": false},
+    {"name": "blank stays blank", "field": "website", "in": "   ", "ok": true, "want": ""}
+  ]
+}

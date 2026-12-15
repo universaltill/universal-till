@@ -182,6 +182,7 @@ func (f *fakeFeed) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 type harness struct {
 	t     *testing.T
 	db    *sql.DB
+	path  string // the database file (ut-docs#7183: a join snapshot copies it)
 	feed  *fakeFeed
 	srv   *httptest.Server
 	fetch Fetcher
@@ -190,7 +191,8 @@ type harness struct {
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
-	d, err := db.Open(filepath.Join(t.TempDir(), "till.db"))
+	dbPath := filepath.Join(t.TempDir(), "till.db")
+	d, err := db.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
@@ -199,7 +201,7 @@ func newHarness(t *testing.T) *harness {
 	srv := httptest.NewServer(feed)
 	t.Cleanup(srv.Close)
 	return &harness{
-		t: t, db: d.DB, feed: feed, srv: srv,
+		t: t, db: d.DB, path: dbPath, feed: feed, srv: srv,
 		fetch: NewHTTPFetcher(srv.Client(), srv.URL, "store-1", "tok-1"),
 	}
 }

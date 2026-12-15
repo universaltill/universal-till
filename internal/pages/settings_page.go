@@ -627,8 +627,13 @@ func visibleSettings(all map[string]string) map[string]string {
 
 func registerSettings(mux *http.ServeMux, d *common.Deps) {
 	posRepo := data.NewPOSRepo(d.Db)
+	// ut-docs#7720/#7717 (ADR-0238): Settings "Shop details" and its one
+	// reminder banner.
+	registerShopDetails(mux, d)
+	registerTillRestart(mux, d, posRepo)    // ut-docs#8118: Settings > Display "Restart the till"
 	registerReleaseNotes(mux, d)            // ut-docs#3091: the after-update chip's dismiss
 	registerSettingsLanguageInstall(mux, d) // ut-docs#4477: the Language card's install chip
+	registerStaffLanguageDownload(mux, d)   // Languages shown to staff: download a pack on tick
 	mux.HandleFunc("/settings", func(w http.ResponseWriter, r *http.Request) {
 		// ut-docs#3079: a cashier is sale-only — the whole page is gated,
 		// not just its individual cards/actions.
@@ -1078,8 +1083,10 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			"shopType":               shopType,
 			"shopTypes":              setupShopTypes,
 			"storeName":              storeNameForCard(all[common.KeyStoreName]),  // ut-docs#3115
+			"shopDetails":            shopDetailsCardView(r, d, all),              // ut-docs#7720
 			"staffLocaleSet":         staffLocaleSet(all[common.KeyStaffLocales]), // ut-docs#3086
 			"defaultStaffLocale":     httpx.DefaultStaffLocale(),
+			"staffLangRows":          staffLanguageRows(r.Context(), d, all[common.KeyStaffLocales]), // ut-docs#8123 follow-up: every project language with its percent
 			"pendingBasePlugins":     pendingBasePluginRows,
 			"installableLangs":       settingsInstallableLanguagesCached(r.Context(), d),
 			"languageSwitchPending":  all[common.KeyLocaleSwitchPending] != "", // ut-docs#4477, with installableLangs
@@ -1095,6 +1102,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			"resetBatches":           resetBatches,
 			"sampleCount":            sampleCount,
 			"windowMode":             st.WindowMode,
+			"tillRestartSupported":   tillRestartSupported(),
 			// ut-docs#2499: clamped here (not the raw field) so a Deps whose
 			// State was never populated by LoadState still pre-selects the
 			// real default in the Sell screen card's <select>.
@@ -1194,7 +1202,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		// Mutating + audit-writing (ut-docs#796, mechanism ut-docs#557): a
 		// denied session gets an in-place PIN re-auth instead of the flat
 		// forbidden span.
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			renderElevationPrompt(w, r, "/api/settings/payments-default", "#pay-default-msg",
 				fmt.Sprintf(httpx.T(locale, "elevation.summary.payments_default"), method),
@@ -1238,7 +1246,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		} else {
 			presets = pos.TipPresetsDefault
 		}
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			renderElevationPrompt(w, r, "/api/settings/payments-tips", "#pay-tips-msg",
 				httpx.T(locale, "elevation.summary.payments_tips"),
@@ -1269,7 +1277,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, "scheme must be trading_period_reset or lifetime_no_reset", http.StatusBadRequest)
 			return
 		}
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			renderElevationPrompt(w, r, "/api/settings/order-no-scheme", "#order-no-scheme-msg",
 				fmt.Sprintf(httpx.T(locale, "elevation.summary.order_no_scheme"), httpx.T(locale, "settings.order_no.scheme_"+scheme)),
@@ -1304,7 +1312,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, "mode must be top, before_item, at_pay, or off", http.StatusBadRequest)
 			return
 		}
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			renderElevationPrompt(w, r, "/api/settings/order-type-prompt", "#order-type-prompt-msg",
 				fmt.Sprintf(httpx.T(locale, "elevation.summary.order_type_prompt"), httpx.T(locale, "settings.order_type_prompt.mode_"+mode)),
@@ -1362,7 +1370,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		// Mutating + audit-writing (ut-docs#796): in-place PIN re-auth
 		// instead of the flat forbidden span. Numbers pre-formatted in Go
 		// so every locale's summary string takes plain %s args.
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			renderElevationPrompt(w, r, "/api/settings/payments-fee", "#fee-msg-"+method,
 				fmt.Sprintf(httpx.T(locale, "elevation.summary.payments_fee"), method,
@@ -1403,7 +1411,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		// flat forbidden span. No other form fields, so ParseForm only reads
 		// override_pin.
 		_ = r.ParseForm()
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			renderElevationPrompt(w, r, "/api/enrol/claim-code", "#claim-code-msg",
 				httpx.T(locale, "elevation.summary.enrol_claim_code"), nil, elev)
@@ -1497,7 +1505,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			fmt.Fprintf(w, `<span class="error">❌ %s</span>`, html.EscapeString(httpx.T(locale, reconnectRefusalKey(r.Context(), d))))
 			return
 		}
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			renderElevationPrompt(w, r, "/api/enrol/reconnect", "#reconnect-msg",
 				httpx.T(locale, "elevation.summary.enrol_reconnect"), nil, elev)
@@ -1604,7 +1612,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			fmt.Fprintf(w, `<span class="error">❌ %s</span>`, html.EscapeString(httpx.T(locale, "settings.enrol.terms.accept_required")))
 			return
 		}
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			renderElevationPrompt(w, r, "/api/enrol/terms", "#terms-msg",
 				httpx.T(locale, "elevation.summary.enrol_terms"),
@@ -1650,7 +1658,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		locale := httpx.ResolveLocale(w, r)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_ = r.ParseForm()
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			renderElevationPrompt(w, r, "/api/enrol/check-plan", "#check-plan-msg",
 				httpx.T(locale, "elevation.summary.enrol_check_plan"), nil, elev)
@@ -1691,7 +1699,18 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			writePairError(w, locale, err)
 			return
 		}
-		confirmed := r.Form.Get("confirm_replace") == "1"
+		// ADR-0248: only the rejoin confirmation's button sends confirm_rejoin=1
+		// with the device id the cloud named; a stale field alone does nothing.
+		rejoinID := ""
+		rejoinConfirmed := r.Form.Get("confirm_rejoin") == "1"
+		if rejoinConfirmed {
+			rejoinID = strings.TrimSpace(r.Form.Get("rejoin_device_id"))
+			if rejoinID == "" || len(rejoinID) > maxReplaceTargetLen {
+				writePairError(w, locale, errors.New("rejoin target missing"))
+				return
+			}
+		}
+		confirmed := r.Form.Get("confirm_replace") == "1" || rejoinConfirmed
 		// ut-docs#3557: Pair clears this till's identity before the cloud
 		// judges the code, so on a till with a working connection a wrong
 		// code leaves it disconnected. Ask first (confirm, then elevate:
@@ -1733,14 +1752,38 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			// The dialog's form is the retry, so it carries the code (and
 			// the confirmation, when it was given).
 			hidden := []elevationHiddenField{{Name: "code", Value: code}}
-			if confirmed {
+			if r.Form.Get("confirm_replace") == "1" {
 				hidden = append(hidden, elevationHiddenField{Name: "confirm_replace", Value: "1"})
+			}
+			if rejoinConfirmed {
+				hidden = append(hidden, elevationHiddenField{Name: "confirm_rejoin", Value: "1"}, elevationHiddenField{Name: "rejoin_device_id", Value: rejoinID})
 			}
 			renderElevationPrompt(w, r, "/api/enrol/pair", "#pair-msg",
 				httpx.T(locale, "elevation.summary.enrol_pair"), hidden, elev)
 			return
 		}
-		status, err := enroll.Pair(r.Context(), d.Cfg, d.Settings, code)
+		var status enroll.Status
+		var err error
+		if rejoinID != "" {
+			status, err = enroll.PairRejoin(r.Context(), d.Cfg, d.Settings, code, rejoinID)
+		} else {
+			status, err = enroll.Pair(r.Context(), d.Cfg, d.Settings, code)
+		}
+		var rjConfirm *enroll.RejoinConfirmError
+		if errors.As(err, &rjConfirm) {
+			if rejoinID != "" || enroll.IsReplicaTill(r.Context(), d.Settings) {
+				// Confirmed but the cloud answered "confirm" again, or a replica
+				// cannot take a main identity: never loop on the prompt.
+				key := "setup.cloud.error.rejoin_unsupported"
+				if rejoinID == "" {
+					key = "tills.pair.rejoin.error_replica"
+				}
+				fmt.Fprintf(w, `<span class="error">❌ %s</span>`, html.EscapeString(httpx.T(locale, key)))
+				return
+			}
+			renderRejoinSettingsConfirm(w, r, d, locale, code, rjConfirm)
+			return
+		}
 		var pendingMove *enroll.MovePendingError
 		if errors.As(err, &pendingMove) {
 			// ut-docs#5127 UT-1b: the cloud recorded the move; it waits for
@@ -1762,6 +1805,14 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			fmt.Fprintf(w, `<span class="error">❌ %s: %s</span>`,
 				html.EscapeString(httpx.T(locale, "settings.enrol.pair_failed")),
 				html.EscapeString(httpx.T(locale, "settings.enrol.not_registered")))
+			return
+		}
+		if rejoinID != "" {
+			// ADR-0248: audited by device and store only, never the code.
+			settingsAudit(r, posRepo, elev, "enrollment", rejoinID, "rejoined", map[string]any{"store_id": status.StoreID, "device_id": rejoinID})
+			promoteDeferredNextSteps(r.Context(), d)
+			requestOperatorCheckin(d, operatorCheckinWindow)
+			fmt.Fprintf(w, `<span>✅ %s</span>`, html.EscapeString(fmt.Sprintf(httpx.T(locale, "tills.pair.rejoin.done"), enroll.DeviceName(r.Context(), d.Settings))))
 			return
 		}
 		settingsAudit(r, posRepo, elev, "enrollment", status.StoreID, "paired", map[string]any{"store_id": status.StoreID})
@@ -1822,7 +1873,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, "minutes must be between 0 and 480", http.StatusBadRequest)
 			return
 		}
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			label := httpx.T(locale, "settings.idle_lock.off")
 			if n != 0 {
@@ -1866,7 +1917,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, "seconds must be between 0 and 600", http.StatusBadRequest)
 			return
 		}
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			label := httpx.T(locale, "settings.kiosk_idle_reset.off")
 			if n != 0 {
@@ -1911,7 +1962,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, "mode must be kiosk or counter", http.StatusBadRequest)
 			return
 		}
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			renderElevationPrompt(w, r, "/api/settings/kiosk-payment-mode", "#kiosk-payment-mode-msg",
 				fmt.Sprintf(httpx.T(locale, "elevation.summary.kiosk_payment_mode"), httpx.T(locale, "settings.kiosk.payment_mode."+mode)),
@@ -1959,7 +2010,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, "mode must be one of fullscreen, kiosk, maximized, normal", http.StatusBadRequest)
 			return
 		}
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			renderElevationPrompt(w, r, "/api/settings/window-mode", "#window-mode-msg",
 				fmt.Sprintf(httpx.T(locale, "elevation.summary.window_mode"), httpx.T(locale, "settings.display.window_mode_"+mode)),
@@ -2031,7 +2082,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, "enabled must be a boolean", http.StatusBadRequest)
 			return
 		}
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			summaryKey := "elevation.summary.launch_on_startup_off"
 			if b {
@@ -2073,7 +2124,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, "enabled must be a boolean", http.StatusBadRequest)
 			return
 		}
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			summaryKey := "elevation.summary.catalog_import_barcode_default_off"
 			if b {
@@ -2112,7 +2163,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, "enabled must be a boolean", http.StatusBadRequest)
 			return
 		}
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			summaryKey := "elevation.summary.catalog_pre_pack_unit_price_off"
 			if b {
@@ -2134,6 +2185,43 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		settingsAudit(r, posRepo, elev, "settings", data.CatalogPrePackUnitPriceEnabledKey, "catalog_pre_pack_unit_price_changed", map[string]any{"enabled": b})
+		settingsRespondSaved(w, r, elev)
+	})
+
+	// ut-docs#7639: shop-wide opt-in for the optional street address on each
+	// stock location (read by the Locations page, ut-docs#7469). Same shape as
+	// catalog-pre-pack-unit-price above, but stores exactly "true"/"false"
+	// because the reader compares against "true".
+	mux.HandleFunc("POST /api/settings/locations-address", func(w http.ResponseWriter, r *http.Request) {
+		locale := httpx.ResolveLocale(w, r)
+		_ = r.ParseForm()
+		b, err := strconv.ParseBool(strings.TrimSpace(r.Form.Get("enabled")))
+		if err != nil {
+			http.Error(w, "enabled must be a boolean", http.StatusBadRequest)
+			return
+		}
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
+		if elev.Outcome == needsElevation {
+			summaryKey := "elevation.summary.locations_address_off"
+			if b {
+				summaryKey = "elevation.summary.locations_address_on"
+			}
+			renderElevationPrompt(w, r, "/api/settings/locations-address", "#locations-address-msg",
+				httpx.T(locale, summaryKey),
+				[]elevationHiddenField{{Name: "enabled", Value: r.Form.Get("enabled")}}, elev)
+			return
+		}
+		val := "false"
+		if b {
+			val = "true"
+		}
+		if err := saveShopSettings(r.Context(), d, elev, map[string]string{data.LocationsAddressEnabledKey: val}); err != nil {
+			if !respondSettingsSyncError(w, r, err) {
+				http.Error(w, "could not save", http.StatusInternalServerError)
+			}
+			return
+		}
+		settingsAudit(r, posRepo, elev, "settings", data.LocationsAddressEnabledKey, "locations_address_changed", map[string]any{"enabled": b})
 		settingsRespondSaved(w, r, elev)
 	})
 
@@ -2160,7 +2248,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, "enabled must be a boolean", http.StatusBadRequest)
 			return
 		}
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			summaryKey := "elevation.summary.allow_negative_inventory_off"
 			if b {
@@ -2210,7 +2298,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, "mode must be one of category_tabs, all_filter_chips, strip_overflow", http.StatusBadRequest)
 			return
 		}
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			renderElevationPrompt(w, r, "/api/settings/browsing-mode", "#browsing-mode-msg",
 				fmt.Sprintf(httpx.T(locale, "elevation.summary.browsing_mode"), httpx.T(locale, "settings.sell_screen.browsing_mode_"+mode)),
@@ -2251,7 +2339,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, "enabled must be a boolean", http.StatusBadRequest)
 			return
 		}
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			// The elevation summary names the symbology by its localized
 			// display name (via the registry's own NameKey, ut-docs#935
@@ -2421,7 +2509,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		if r.Form.Get("optIn") == "on" || r.Form.Get("optIn") == "1" {
 			optIn = "true"
 		}
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			summaryKey := "elevation.summary.telemetry_off"
 			if optIn == "true" {
@@ -2445,6 +2533,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 
 	// ADR-0200: the Privacy card's Send usage facts switch.
 	registerRegistrationStop(mux, d, posRepo)
+	registerPrivacyNoticeShown(mux, d)
 	registerCloudStaffBreakdownSetting(mux, d, posRepo) // ut-docs#2557
 
 	// ADR-0119: this till's visual effects level, beside the interface scale.
@@ -2592,7 +2681,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			})
 			return
 		}
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			hidden := []elevationHiddenField{{Name: "mode", Value: mode}}
 			if makeSatellite {
@@ -2725,7 +2814,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			fmt.Fprintf(w, `<span class="error">✗ %s</span>`, html.EscapeString(httpx.T(locale, storeNameErrorKey(err))))
 			return
 		}
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			renderElevationPrompt(w, r, "/api/settings/store-name", "#store-name-msg",
 				fmt.Sprintf(httpx.T(locale, "elevation.summary.store_name"), name),
@@ -2754,17 +2843,25 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		locale := httpx.RequestLocale(r)
 		available := httpx.AvailableLocales()
 		picked := map[string]bool{}
+		var download []string // catalog languages not installed yet: downloaded after the save
 		for _, v := range r.Form["staff_locales"] {
 			// Same matching as the read side (StaffLocalesFor): "DE" or
 			// "de-DE" mean the installed "de".
-			v = httpx.MatchLocale(v, available)
-			if v == "" {
-				httpx.RefuseText(w, httpx.T(locale, "settings.staff_languages.error_unknown"), http.StatusBadRequest)
-				return
+			m := httpx.MatchLocale(v, available)
+			if m == "" {
+				// Not installed: accepted only if the catalog offers a pack
+				// for it (the card never lists anything else).
+				b := baseLang(strings.ReplaceAll(strings.TrimSpace(v), "_", "-"))
+				if b == "" || !offeredLocaleSet(r.Context(), d)[b] {
+					httpx.RefuseText(w, httpx.T(locale, "settings.staff_languages.error_unknown"), http.StatusBadRequest)
+					return
+				}
+				download = append(download, b)
+				continue
 			}
-			picked[v] = true
+			picked[m] = true
 		}
-		if len(picked) == 0 {
+		if len(picked) == 0 && len(download) == 0 {
 			httpx.RefuseText(w, httpx.T(locale, "settings.staff_languages.error_empty"), http.StatusBadRequest)
 			return
 		}
@@ -2778,8 +2875,10 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 				ordered = append(ordered, a)
 			}
 		}
+		slices.Sort(download)
+		ordered = append(ordered, download...) // the effective list drops them until installed
 		value := strings.Join(ordered, ",")
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			names := make([]string, 0, len(ordered))
 			hidden := make([]elevationHiddenField, 0, len(ordered))
@@ -2797,6 +2896,9 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 				http.Error(w, "could not save", http.StatusInternalServerError)
 			}
 			return
+		}
+		for _, b := range download {
+			queueLanguageDownload(r.Context(), d, b)
 		}
 		settingsAudit(r, posRepo, elev, "settings", common.KeyStaffLocales, "staff_languages_changed",
 			map[string]any{"staff_locales": value})
@@ -2847,7 +2949,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		// forbidden span. ParseForm only reads override_pin — this handler
 		// takes no other input.
 		_ = r.ParseForm()
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			renderElevationPrompt(w, r, "/api/settings/remove-demo-catalogue", "#demo-remove-msg",
 				httpx.T(locale, "elevation.summary.remove_demo_data"), nil, elev)
@@ -2944,7 +3046,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		_ = r.ParseForm()
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			renderElevationPrompt(w, r, "/api/settings/demo-item/"+id+"/remove",
 				demoItemMsgSelector(id),
@@ -2986,7 +3088,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		_ = r.ParseForm()
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			renderElevationPrompt(w, r, "/api/settings/demo-item/"+id+"/keep",
 				demoItemMsgSelector(id),
@@ -3029,7 +3131,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		_ = r.ParseForm()
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			renderElevationPrompt(w, r, "/api/settings/demo-promo/"+code+"/remove",
 				demoPromoMsgSelector(code),
@@ -3071,7 +3173,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		_ = r.ParseForm()
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			renderElevationPrompt(w, r, "/api/settings/demo-promo/"+code+"/keep",
 				demoPromoMsgSelector(code),
@@ -3136,7 +3238,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, "unknown pending base plugin", http.StatusBadRequest)
 			return
 		}
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			renderElevationPrompt(w, r, "/api/settings/dismiss-pending-base-plugin",
 				fmt.Sprintf(`[id="pending-plugin-msg-%s"]`, canonicalType),
@@ -3301,7 +3403,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 				return
 			}
 		}
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			locale := httpx.ResolveLocale(w, r)
 			renderElevationPrompt(w, r, "/api/settings/till-name", "#till-name-msg",
@@ -3356,7 +3458,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		// Mutating + audit-writing (ut-docs#796): a wrong register here
 		// silently misroutes payouts later, so the approver sees the
 		// register's display name in the summary, not just its id.
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			locale := httpx.ResolveLocale(w, r)
 			renderElevationPrompt(w, r, "/api/settings/till-register", "#till-register-msg",
@@ -3415,7 +3517,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, "currency_display must be one of auto, symbol, code", http.StatusBadRequest)
 			return
 		}
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			locale := httpx.ResolveLocale(w, r)
 			renderElevationPrompt(w, r, "/api/settings/save", "#settings-save-msg",
@@ -3835,7 +3937,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		// the interior fiscal_tse_override gates below still check the
 		// SESSION user, exactly as before (ADR-0048); an elevated
 		// "settings" approval never grants "fiscal_tse_override".
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			locale := httpx.ResolveLocale(w, r)
 			renderElevationPrompt(w, r, "/api/settings/upsert", "#settings-upsert-msg",
@@ -4214,6 +4316,18 @@ func resolveFiscalPostureKey(d *common.Deps, key string) (logical, storage strin
 // The refusals an operator can act on get their own translated message;
 // everything else is the generic failure (the raw reason is only logged).
 func writePairError(w http.ResponseWriter, locale string, err error) {
+	var rj *enroll.RegisterHTTPError
+	switch {
+	case errors.Is(err, enroll.ErrRejoinNoKey):
+		fmt.Fprintf(w, `<span class="error">❌ %s</span>`, html.EscapeString(httpx.T(locale, "tills.pair.rejoin.error_no_key")))
+		return
+	case errors.Is(err, enroll.ErrRejoinReplica):
+		fmt.Fprintf(w, `<span class="error">❌ %s</span>`, html.EscapeString(httpx.T(locale, "tills.pair.rejoin.error_replica")))
+		return
+	case errors.As(err, &rj) && rj.Status == http.StatusConflict && rejoinRefusalKey(rj.Code) != "":
+		fmt.Fprintf(w, `<span class="error">❌ %s</span>`, html.EscapeString(httpx.T(locale, rejoinRefusalKey(rj.Code))))
+		return
+	}
 	switch {
 	case errors.Is(err, enroll.ErrPairStoreMismatch):
 		fmt.Fprintf(w, `<span class="error">❌ %s</span>`,
@@ -4249,6 +4363,52 @@ func writePairError(w http.ResponseWriter, locale string, err error) {
 		msg = httpx.T(locale, key)
 	}
 	fmt.Fprintf(w, `<span class="error">❌ %s</span>`, html.EscapeString(msg))
+}
+
+// rejoinRefusalKey names the text for a cloud refusal of an owner rejoin
+// (ADR-0248), or "": the same wording as the setup wizard's.
+func rejoinRefusalKey(code string) string {
+	switch code {
+	case "rejoin_target_changed", "rejoin_till_online", "rejoin_role_conflict", "rejoin_needs_key", "rejoin_needs_owner":
+		return "setup.cloud.error." + code
+	}
+	return ""
+}
+
+// renderRejoinSettingsConfirm is the Settings > Tills & devices confirmation
+// of an owner rejoin code (ADR-0248 §4.3): it names the identity this till
+// gives up and the one it takes. No manager PIN is spent before it; its
+// button posts confirm_rejoin=1 and the elevation prompt follows.
+func renderRejoinSettingsConfirm(w http.ResponseWriter, r *http.Request, d *common.Deps, locale, code string, rc *enroll.RejoinConfirmError) {
+	curName := enroll.DeviceName(r.Context(), d.Settings)
+	curShop := kioskShopName(r.Context(), d)
+	if curShop == "" || config.IsPlaceholderStoreName(curShop) {
+		curShop = enroll.CurrentStatus().StoreID
+	}
+	shop := ""
+	if rc.Store != nil {
+		shop = strings.TrimSpace(rc.Store.Name)
+	}
+	if shop == "" {
+		shop = httpx.T(locale, "setup.cloud.rejoin.shop_unnamed")
+	}
+	iso := func(s string) string { return bidiIsolate(stripBidiControls(s)) }
+	name := iso(cloudTillName(locale, rc.Till.Name))
+	renderConfirmPrompt(w, r, confirmPrompt{
+		Action:   "/api/enrol/pair",
+		HxTarget: "#pair-msg",
+		Title:    fmt.Sprintf(httpx.T(locale, "tills.pair.rejoin.title"), name),
+		Body: fmt.Sprintf(httpx.T(locale, "tills.pair.rejoin.body_enrolled"),
+			name, rejoinRoleText(locale, rc.Till), iso(shop), iso(cloudTillName(locale, curName)), iso(curShop)),
+		Confirm:   fmt.Sprintf(httpx.T(locale, "tills.pair.rejoin.confirm_btn"), name),
+		HelpTopic: "claim",
+		Danger:    true,
+		Hidden: []elevationHiddenField{
+			{Name: "code", Value: code},
+			{Name: "confirm_rejoin", Value: "1"},
+			{Name: "rejoin_device_id", Value: rc.Till.DeviceID},
+		},
+	})
 }
 
 // pairReplacesWorkingConnection (ut-docs#3557): this till has a working

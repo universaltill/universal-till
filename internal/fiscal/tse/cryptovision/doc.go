@@ -17,4 +17,4 @@
 // follows the behaviour of the vendor's MIT-licensed se_msc_transport_ex.c
 // and carries the vendor's copyright and permission notice. Vendor hex
 // vectors used in tests are attributed in THIRD-PARTY-NOTICES.md.
-package cryptovision
+package cryptovision // core-neutral:allow vendor-named package, moves to the fiscal module repo with #7471

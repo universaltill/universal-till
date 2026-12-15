@@ -33,6 +33,8 @@ func TestCoreViewRegistry_FirstSet(t *testing.T) {
 		"catalog.gaps.v1": "view:inventory",
 		// ut-docs#3707: the main till's receipts, for a replica.
 		"sales.receipts.main.v1": "view:sales",
+		// ut-docs#7467: the shop's tills and their location.
+		"shop.registers.v1": "view:registers",
 	}
 	if len(coreViews) != len(want) {
 		t.Fatalf("%d views registered, want the %d of ADR-0121 §5 + ADR-0149 §6 + ut-docs#4034/#4045/#4094/#3707", len(coreViews), len(want))

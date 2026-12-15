@@ -1,6 +1,6 @@
 # 2026-12-02 — FS-2a: widened LAN-sync journal quarantine and strike rule, shipped dark (ut-docs#7597)
 
-Pre-flight: ADR-0065 amendment 2026-12-02 and contract row 1.14.1 (ut-docs, same card); migration 141; four `en.json` keys with `en.meta.json` metadata (English only, other languages via Weblate); no `web/help/` change while the switch is dark (revisit with FS-2b or when the owner enables it); README unchanged; no ut-cloud change (no mirrored struct touched, the switch is not a typed-registry key).
+Pre-flight: ADR-0065 amendment 2026-12-02 and contract row 1.14.1 (ut-docs, same card); migration 162; four `en.json` keys with `en.meta.json` metadata (English only, other languages via Weblate); no `web/help/` change while the switch is dark (revisit with FS-2b or when the owner enables it); README unchanged; no ut-cloud change (no mirrored struct touched, the switch is not a typed-registry key).
 
 ## Decision: ships dark, enabling is the owner's
 

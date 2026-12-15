@@ -23,6 +23,45 @@ keywords: [printer, receipt, kitchen, labels, paper, reprint, nothing printing, 
 
 Prints receipts, invoices and end-of-day reports on a thermal receipt printer or a regular office printer; kitchen orders can print to a separate printer.
 
+## Connect a receipt printer, step by step
+
+Use these steps if you have never set up a printer before. You need a manager or admin login, because only they see the **Find printers on this network** and **Print test receipt** buttons. A cashier is asked for a manager's PIN when saving. Do these steps on the till that should print.
+
+### A printer on WiFi or a network cable
+
+1. Switch the printer on and load the paper.
+2. Connect the printer to the same WiFi or network as the till. The printer's own manual says how.
+3. On the till, open **Settings → Receipt printer**.
+4. Under **Connection**, choose **Network (IP)**.
+5. Tap **Find printers on this network**.
+6. When your printer appears, tap **Use for receipt printer** (not **Use for kitchen printer**). Its address is now filled in for you.
+7. Tap **Save printer**. The test in the next step uses the saved settings.
+8. Tap **Print test receipt**. A short slip that says "TEST PRINT" comes out.
+
+If no printer appears in step 5, type the printer's address into **Printer address** instead, for example `192.168.1.50`. The printer's manual says how to find it. You do not need to type `:9100` at the end: the till adds it.
+
+### A printer plugged into the till by USB
+
+1. Switch the printer on, load the paper, and plug its USB cable into the till.
+2. On the till, open **Settings → Receipt printer**.
+3. Under **Connection**, choose **USB device**.
+4. In **Device path**, type where the printer is plugged in. On a Linux till or a Raspberry Pi this is usually `/dev/usb/lp0`. If your till is not a Linux or Raspberry Pi till, use **Network (IP)** or **Regular printer** instead.
+5. Tap **Save printer**.
+6. Tap **Print test receipt**.
+
+### An ordinary office printer
+
+1. Make sure the printer already works from this computer, for example by printing a document.
+2. On the till, open **Settings → Receipt printer**.
+3. Under **Connection**, choose **Regular printer (system / HP, plain text)**. If a warning says this till cannot print this way, choose **Network (IP)** or **USB device** instead.
+4. Leave **Printer address** empty to use the computer's default printer.
+5. Tap **Save printer**.
+6. Tap **Print test receipt**.
+
+An office printer prints plain text only: it cannot print shelf labels with barcodes.
+
+If the test slip does not come out, see "Nothing is printing" below. The sections below explain every printer setting in full.
+
 ## Setting up your printer
 
 1. In Settings choose your printer's **Connection**: **Network (IP)** for a WiFi/Ethernet thermal printer, **USB device** for one plugged in (e.g. `/dev/usb/lp0` on Linux/Pi), or **Regular printer (system / HP, plain text)** to send receipts as plain text to your computer's own default printer instead — put a specific printer name in Address to target one, or leave it blank for the default. On a till with no printer set up in its operating system (for example a kiosk built from the till image), Settings shows a warning under **Connection** when **Regular printer** is picked: choose **Network (IP)** or **USB device** for the receipt printer instead (see item 4 under "Nothing is printing").
@@ -30,7 +69,7 @@ Prints receipts, invoices and end-of-day reports on a thermal receipt printer or
 3. Use **Print test receipt** to check the connection — it prints a short "TEST PRINT" slip on whichever printer is currently configured. It only shows for managers and admins; a cashier viewing this page doesn't see the button at all.
 4. A kitchen printer can be set separately so food orders print where they are prepared — the same **Find printers on this network** button offers a candidate for either field. There's no separate test button for it: **Print test receipt** only ever checks the receipt printer above, never the kitchen one. To confirm a kitchen printer genuinely works, ring up an order that reaches it and check the ticket actually comes out.
 5. Need more than one kitchen printer — a grill printer and a bar printer, say? See **Kitchen stations** to route categories or individual items to their own station.
-6. Kitchen tickets print the order type and station header in the till's configured language, rather than always in English. There's no separate kitchen-only language setting — it follows the till's one configured locale. Printed customer receipts follow the same language too: their labels (totals, payments, refund, VAT and TSE lines) print in it, while amounts and dates keep Western digits. The printed end-of-day (Z) report follows it as well, section by section. Only its fixed fiscal terms stay as they are in every language: Zeitraum, GUTSCHEINE, STORNOS, Erstellt von, Anmerkung, and the Turkish fiscal device's slip names. Dates on receipts, end-of-day reports and the receipt designer preview use your shop's date order (for example 06/11/2026 for a UK shop, 11/06/2026 for a US shop). Picking English from the ☰ menu on an English-language shop doesn't change the date order, on screen or on paper.
+6. Kitchen tickets print the order type and station header in the till's configured language, rather than always in English. There's no separate kitchen-only language setting — it follows the till's one configured locale. Printed customer receipts follow the same language too: their labels (totals, payments, refund, VAT and TSE lines) print in it, while amounts and dates keep Western digits. The printed end-of-day (Z) report follows it as well, section by section. Only the Turkish fiscal device's slip names stay as they are in every language. Dates on receipts, end-of-day reports and the receipt designer preview use your shop's date order (for example 06/11/2026 for a UK shop, 11/06/2026 for a US shop). Picking English from the ☰ menu on an English-language shop doesn't change the date order, on screen or on paper.
 7. Cash drawer not opening after a cash sale? Most drawers are wired to pin 2 (the default) — if yours needs pin 5, set it under **Cash drawer pin** in the printer settings.
 8. Currency symbols printing garbled — `€` or `£` coming out as strange characters? Many thermal printers don't understand UTF-8. Since v0.12.12 the till picks this for you: a shop configured in euros or pounds, with a Western European language, sends **Western Europe (CP858 — €/£)** automatically, and a till that was already set up is switched over once, the first time it starts on this version. A shop in euros or pounds with a Croatian, Slovenian or Slovak language sends **Central Europe (Windows-1250)** the same way (pounds only switches when the currency symbol is actually covered — Windows-1250 has no `£`, so a Croatian/Slovenian/Slovak shop in pounds stays on UTF-8); Estonian, Latvian or Lithuanian sends **Baltic (Windows-1257)**; Greek sends **Greek (Windows-1253)**; and Turkish sends **Turkish (Windows-1254)** — Baltic, Greek and Turkish cover both `€` and `£`. You only need **Characters** in Settings → Receipt printer if you want to override that — for example a printer that genuinely does handle UTF-8. This only changes what is sent to the receipt printer — the till's language support on screen is unaffected. A shop billing in Turkish lira (`₺`) stays on **UTF-8**: none of the code pages above can print the lira sign, so switching wouldn't fix the garbling. Arabic and Farsi tills likewise stay on **UTF-8** and are never switched automatically — no single-byte code page here covers those alphabets.
 9. **Receipt after each sale** (Settings → Receipt printer) decides what happens to the paper receipt when a sale completes: **Always print** (the default — every sale prints), **Ask the customer** (the receipt screen shows *Would you like a receipt?* with **Print receipt** / **No receipt** — the sale is already complete either way, and the usual Print button stays available below), or **Never print automatically** (the cashier prints from the receipt screen when needed). Shops in Germany can choose freely among all three, same as everywhere else; the settings page shows a short note that German law requires *offering* every customer a receipt (Ask the customer satisfies this), and that Never print automatically only fits a shop that already offers a digital receipt or holds a tax-office exemption — an installed country plugin can likewise limit the choices to what its market permits.

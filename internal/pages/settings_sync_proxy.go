@@ -60,6 +60,10 @@ var settingsSyncProxyClient = lantls.NewPeerClient(userSyncTimeout)
 type errSettingsSync struct {
 	Status int
 	Code   string
+	// promptable: the handler is gated by settingsChangeCheck and the
+	// refusal is a session-allowed save the operator can confirm with a PIN
+	// (ut-docs#8095); the respond helpers then open the PIN dialog.
+	promptable bool
 }
 
 func (e *errSettingsSync) Error() string {
@@ -92,6 +96,15 @@ func settingsSyncMessageKey(se *errSettingsSync) string {
 		return "settings.store_name.error_too_long"
 	case "store_name_required":
 		return "settings.store_name.error_required"
+	case "operator_proof_required":
+		// ut-docs#7905: the main till wants the operator's PIN.
+		return "settings.error.main_till_proof_required"
+	case "operator_proof_invalid":
+		return "settings.error.main_till_proof_invalid"
+	case "operator_proof_locked":
+		return "settings.error.main_till_proof_locked"
+	case "tls_required":
+		return "settings.error.main_till_tls_required"
 	default:
 		return "settings.error.main_till_refused"
 	}
@@ -126,6 +139,9 @@ func respondSettingsSyncFragment(w http.ResponseWriter, r *http.Request, err err
 	if !ok {
 		return false
 	}
+	if settingsProofPrompt(w, r, se) {
+		return true
+	}
 	if se.Code == "forbidden" {
 		http.Error(w, httpx.T(httpx.ResolveLocale(w, r), "settings.error.main_till_refused"), http.StatusForbidden)
 		return true
@@ -146,6 +162,9 @@ func respondSettingsSyncError(w http.ResponseWriter, r *http.Request, err error)
 	if !ok {
 		return false
 	}
+	if settingsProofPrompt(w, r, se) {
+		return true
+	}
 	httpx.RefuseText(w, settingsSyncMessage(r, w, se), settingsSyncStatus(se))
 	return true
 }
@@ -158,6 +177,9 @@ func respondSettingsSyncPage(w http.ResponseWriter, r *http.Request, err error) 
 	se, ok := settingsSyncFailure(err)
 	if !ok {
 		return false
+	}
+	if settingsProofPrompt(w, r, se) {
+		return true
 	}
 	httpx.RenderError(w, r, settingsSyncStatus(se), settingsSyncMessageKey(se), err)
 	return true
@@ -185,9 +207,16 @@ func saveShopSettings(ctx context.Context, d *common.Deps, elev elevationCheck, 
 		in := syncSettingsApplyRequest{Settings: shop, ActorID: elev.ActorID}
 		if elev.Outcome == elevated {
 			in.ApproverID = elev.ApproverID
+			// ut-docs#7905: the PIN the approver typed is the operator proof
+			// (sent only over pinned TLS, see applySettingsOnMain).
+			in.ActorPIN = elev.ProofPIN.reveal()
 		}
 		answered, err := applySettingsOnMain(ctx, d, settingsSyncProxyClient, in)
 		if err != nil {
+			var se *errSettingsSync
+			if errors.As(err, &se) && elev.proofWired && elev.Outcome == allowed && se.Code == "operator_proof_required" {
+				se.promptable = true
+			}
 			return err
 		}
 		mirror := make(map[string]string, len(answered))
@@ -225,6 +254,15 @@ func applySettingsOnMain(ctx context.Context, d *common.Deps, client *http.Clien
 		logging.L().Infof("settings sync: %v refused — this till has no sync bearer for its main till yet", keys)
 		return nil, unreachable
 	}
+	if in.ActorPIN != "" {
+		if !lantls.PeerPinned(ctx) {
+			// ut-docs#7905: a PIN never goes over a link that is not pinned TLS.
+			in.ActorPIN = ""
+			logging.L().Infof("settings sync: %v sent without an operator PIN — the link to the main till is not pinned TLS", keys)
+		} else {
+			ctx = lantls.WithTLSRequired(ctx)
+		}
+	}
 	payload, err := json.Marshal(in)
 	if err != nil {
 		return nil, unreachable
@@ -237,6 +275,10 @@ func applySettingsOnMain(ctx context.Context, d *common.Deps, client *http.Clien
 	req.Header.Set("Authorization", "Bearer "+bearer)
 	resp, err := client.Do(req)
 	if err != nil {
+		if errors.Is(err, lantls.ErrTLSRequired) {
+			logging.L().Infof("settings sync: %v not sent — the link to the main till is not pinned TLS", keys)
+			return nil, &errSettingsSync{Code: "tls_required"}
+		}
 		logging.L().Infof("settings sync: main till unreachable on %v (%v) — change refused", keys, err)
 		return nil, unreachable
 	}

@@ -6,6 +6,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/discovery"
+	"github.com/universaltill/universal-till/internal/enroll"
 )
 
 // ut-docs#3019: the heartbeat reports the name the owner typed (till.name)
@@ -13,6 +14,7 @@ import (
 func TestBuildSyncRequestDeviceNameMainTillUsesTillName(t *testing.T) {
 	db := testDB(t)
 	settings := data.NewSettingsRepo(db)
+	seedSettings(t, settings, noticeAt(enroll.NoticeVersion)) // ADR-0238 d4: names ride only after notice v3
 	ctx := context.Background()
 	if err := settings.Set(ctx, "till.name", "Front Counter"); err != nil {
 		t.Fatalf("seed till.name: %v", err)
@@ -28,6 +30,7 @@ func TestBuildSyncRequestDeviceNameMainTillUsesTillName(t *testing.T) {
 func TestBuildSyncRequestDeviceNameReplicaUsesSyncTillName(t *testing.T) {
 	db := testDB(t)
 	settings := data.NewSettingsRepo(db)
+	seedSettings(t, settings, noticeAt(enroll.NoticeVersion)) // ADR-0238 d4: names ride only after notice v3
 	ctx := context.Background()
 	for k, v := range map[string]string{
 		"sync.primary_url": "https://main.example.lan",
@@ -52,6 +55,7 @@ func TestBuildSyncRequestDeviceNameReplicaUsesSyncTillName(t *testing.T) {
 func TestBuildSyncRequestDeviceNameReplicaWithNoOwnNameDefaultsToTill(t *testing.T) {
 	db := testDB(t)
 	settings := data.NewSettingsRepo(db)
+	seedSettings(t, settings, noticeAt(enroll.NoticeVersion)) // ADR-0238 d4: names ride only after notice v3
 	ctx := context.Background()
 	for k, v := range map[string]string{
 		"sync.primary_url": "https://main.example.lan",
@@ -74,6 +78,7 @@ func TestBuildSyncRequestDeviceNameReplicaWithNoOwnNameDefaultsToTill(t *testing
 func TestBuildSyncRequestReportsTillID(t *testing.T) {
 	db := testDB(t)
 	settings := data.NewSettingsRepo(db)
+	seedSettings(t, settings, noticeAt(enroll.NoticeVersion)) // ADR-0238 d4: names ride only after notice v3
 	ctx := context.Background()
 	if err := settings.Set(ctx, "sync.till_id", "till-abc"); err != nil {
 		t.Fatal(err)
@@ -93,6 +98,7 @@ func TestBuildSyncRequestUnsetTillIDReportsLANID(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			db := testDB(t)
 			settings := data.NewSettingsRepo(db)
+			seedSettings(t, settings, noticeAt(enroll.NoticeVersion)) // ADR-0238 d4: names ride only after notice v3
 			ctx := context.Background()
 			if seed != "" {
 				if err := settings.Set(ctx, "sync.till_id", seed); err != nil {
@@ -121,6 +127,7 @@ func TestBuildSyncRequestUnsetTillIDReportsLANID(t *testing.T) {
 func TestBuildSyncRequestReportsKeptCloudID(t *testing.T) {
 	db := testDB(t)
 	settings := data.NewSettingsRepo(db)
+	seedSettings(t, settings, noticeAt(enroll.NoticeVersion)) // ADR-0238 d4: names ride only after notice v3
 	ctx := context.Background()
 	if err := settings.Set(ctx, data.TillIdentityCloudIDSettingsKey, "kept-id"); err != nil {
 		t.Fatal(err)
@@ -154,6 +161,7 @@ func TestBuildSyncRequestReportsTheJoinedTillRole(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			db := testDB(t)
 			settings := data.NewSettingsRepo(db)
+			seedSettings(t, settings, noticeAt(enroll.NoticeVersion)) // ADR-0238 d4: names ride only after notice v3
 			for k, v := range tc.settings {
 				if err := settings.Set(context.Background(), k, v); err != nil {
 					t.Fatal(err)

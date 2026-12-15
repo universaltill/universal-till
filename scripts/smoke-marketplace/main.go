@@ -11,8 +11,10 @@ import (
 	"time"
 )
 
+// baseURL is a var so tests can point it at an httptest server.
+var baseURL = "http://localhost:8080"
+
 const (
-	baseURL         = "http://localhost:8080"
 	mockMarketplace = "http://localhost:8082"
 	timeout         = 10 * time.Second
 )
@@ -327,13 +329,16 @@ func checkUpdates() ([]map[string]interface{}, error) {
 		return nil, fmt.Errorf("status %d: %s", resp.StatusCode, body)
 	}
 
-	var updates struct {
-		Updates []map[string]interface{} `json:"updates"`
+	// Handler answers {"data": {"updates": [...], "count": n}, "error": null}.
+	var envelope struct {
+		Data struct {
+			Updates []map[string]interface{} `json:"updates"`
+		} `json:"data"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&updates); err != nil {
+	if err := json.NewDecoder(resp.Body).Decode(&envelope); err != nil {
 		return nil, err
 	}
-	return updates.Updates, nil
+	return envelope.Data.Updates, nil
 }
 
 func updatePlugin(pluginID string) error {
@@ -363,13 +368,16 @@ func getVersionHistory(pluginID string) ([]map[string]interface{}, error) {
 		return nil, fmt.Errorf("status %d: %s", resp.StatusCode, body)
 	}
 
-	var result struct {
-		Versions []map[string]interface{} `json:"versions"`
+	// Handler answers {"data": {"versions": [...]}, "error": null}.
+	var envelope struct {
+		Data struct {
+			Versions []map[string]interface{} `json:"versions"`
+		} `json:"data"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err := json.NewDecoder(resp.Body).Decode(&envelope); err != nil {
 		return nil, err
 	}
-	return result.Versions, nil
+	return envelope.Data.Versions, nil
 }
 
 func rollbackPlugin(pluginID, version string) error {

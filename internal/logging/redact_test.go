@@ -90,6 +90,43 @@ var secretSamples = []struct{ line, secret string }{
 	{"ref 20261009002845 stored", "20261009002845"},
 	{"ref 36011231-235008 stored", "36011231-235008"}, // a valid date-time, but not a 20xx year
 	{"unitill-pos-20261009-002845.db card 4111111111111111", "4111111111111111"},
+	// ut-docs#7533 SEC-12: shapes that leaked.
+	{"cache redis://:pw0rdOnly@cache.local:6379/0 up", "pw0rdOnly"},
+	{"dial redis://:s3cr3tpw@host", "s3cr3tpw"},
+	{"dsn postgres://app:p@ssw0rd@db/x ok", "ssw0rd"},
+	{"dsn postgres://app:p@ssw0rd@db/x ok", "p@ss"},
+	{"dsn mysql://root:a@b@c@db:3306/shop", "b@c"},
+	{"Authorization: Token abc123tok", "abc123tok"},
+	{"Authorization: Digest username=bob realm=x response=deadbeef12", "deadbeef12"},
+	{"Proxy-Authorization: Digest nonce=Zk9aQ response=r3sp0nse", "r3sp0nse"},
+	{"Proxy-Authorization: Basic dXNlcjpwdw==", "dXNlcjpwdw"},
+	{"Authorization: ApiKey k3y-v4lue-9", "k3y-v4lue-9"},
+	{"Authorization: Bot botcred77", "botcred77"},
+	{`hdr {"Authorization":"Token abc123 def456"}`, "def456"},
+	{"db password=correct horse battery staple", "staple"},
+	{"db password=correct horse battery staple", "horse"},
+	{"passphrase=my long secret phrase here", "long secret"},
+	{"pwd=open sesame now", "sesame"},
+	{"password=correct horse user=bob", "horse"},
+	{"password=hunter2, retrying", "hunter2"},
+	{"Cookie: a=1; ut_session=XYZ", "XYZ"},
+	{"Cookie: a=1; b=2; c=3", "b=2"},
+	{"Set-Cookie: sid=abc123; Path=/; HttpOnly", "abc123"},
+	{"Set-Cookie: first=1; second=2", "second=2"},
+	{"cookie=a=1; b=2", "b=2"},
+	// ut-docs#7533 review: keys that leaked once "cookie" lost its suffix
+	// tolerance, Go's http.Header %v shape, JSON header arrays, a Digest
+	// parameter with a quoted space, and a key=value swallowed half-way by
+	// a passphrase.
+	{"cookies=abc123secret", "abc123secret"},
+	{"cookie_value=s3cr3tv4l", "s3cr3tv4l"},
+	{"cookiejar=jarv4lue", "jarv4lue"},
+	{"session_cookie=123456789", "123456789"},
+	{"hdr map[Authorization:[Token abc123tok] Cookie:[a=1; b=2]]", "abc123tok"},
+	{"hdr map[Authorization:[Token abc123tok] Cookie:[a=1; b=2]]", "b=2"},
+	{`hdr {"Set-Cookie":["a=1","second=2"]}`, "second=2"},
+	{`Authorization: Digest username="bob", realm="My Realm", nonce="n0nce", response="r3sp"`, "r3sp"},
+	{"password=a (token='s p q') end", "s p q"},
 }
 
 func TestRedactRemovesSecrets(t *testing.T) {
@@ -152,6 +189,14 @@ func TestRedactKeepsDiagnosticDetail(t *testing.T) {
 		// photos (ut-docs#3999). No card scheme groups digits 8-6.
 		"daily backup without photos: unitill-pos-20261009-002845.db",
 		"daily backup without photos: unitill-pos-20261009-013545.db",
+
+		// ut-docs#7533: near-misses of the new rules stay readable.
+		"cookie_count=3",
+		"cookies=3 stored",
+		"cookie_bytes=4096",
+		"mail user@host failed",
+		"token count 3",
+		"user bob@shop.example logged in",
 	}
 	for _, line := range keep {
 		if got := Redact(line); got != line {
@@ -218,6 +263,25 @@ func TestRedactIsIdempotent(t *testing.T) {
 		once := Redact(line)
 		if twice := Redact(once); twice != once {
 			t.Errorf("Redact is not idempotent:\n  once: %s\n twice: %s", once, twice)
+		}
+	}
+}
+
+// ut-docs#7533: the redaction stops where the secret stops — neighbouring
+// diagnostics survive.
+func TestRedactKeepsNeighbours(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"password=correct horse user=bob", "password=" + redactedMark + " user=bob"},
+		{"password=hunter2, retrying", "password=" + redactedMark + ", retrying"},
+		{"password=a b c; next=1", "password=" + redactedMark + "; next=1"},
+		{"redis://:pw@host/0", "redis://" + redactedMark + "@host/0"},
+		{"postgres://app:p@ssw0rd@db/x", "postgres://" + redactedMark + "@db/x"},
+		{"user@host", "user@host"},
+		{"Authorization: Token abc123", "Authorization: " + redactedMark},
+		{"Cookie: a=1; b=2", "Cookie: " + redactedMark},
+	} {
+		if got := Redact(c.in); got != c.want {
+			t.Errorf("Redact(%q)\n got: %q\nwant: %q", c.in, got, c.want)
 		}
 	}
 }

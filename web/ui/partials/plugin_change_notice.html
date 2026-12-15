@@ -1,0 +1,30 @@
+{{/* ADR-0214 D3 (ut-docs#7435): a setting a plugin marked notify_on_change was
+     changed (from my.universaltill.com or on this till). Names the setting and
+     when, never a value. Input: .changeNotice = *changeNoticeView (nil renders
+     nothing). A status notice, never a modal; Dismiss posts to
+     /plugins/change-notices/dismiss (all notices, or only .changeNotice.ForPlugin). */}}
+{{ with .changeNotice }}
+<div id="plugin-change-notice" class="notice-block-warn change-notice" role="status" aria-live="polite" data-testid="plugin-change-notice">
+  <p><strong>{{ T "plugins.change_notice.title" }}</strong></p>
+  {{ $named := .Named }}{{ $forPlugin := .ForPlugin }}
+  {{ range .Groups }}
+  <section class="change-notice__group">
+    {{ if $named }}<h3 class="change-notice__plugin" dir="auto">{{ .PluginName }}</h3>{{ end }}
+    <ul>
+      {{ range .Visible }}<li>{{ .Sentence }}</li>{{ end }}
+    </ul>
+    {{ if .More }}
+    <details>
+      <summary>{{ T "plugins.change_notice.show_all" }}</summary>
+      <ul>{{ range .More }}<li>{{ .Sentence }}</li>{{ end }}</ul>
+    </details>
+    {{ end }}
+    {{ if not $forPlugin }}<a class="btn" href="/plugins/{{ .PluginID }}/settings" aria-label="{{ .CheckLabel }}">{{ T "plugins.change_notice.check" }}</a>{{ end }}
+  </section>
+  {{ end }}
+  <div class="change-notice__actions">
+    <button class="btn secondary" type="button"
+            hx-post="/plugins/change-notices/dismiss" {{ if $forPlugin }}hx-vals='{{ jsonVals "plugin_id" $forPlugin }}' {{ end }}hx-target="#plugin-change-notice" hx-swap="outerHTML">{{ T "plugins.change_notice.dismiss" }}</button>
+  </div>
+</div>
+{{ end }}

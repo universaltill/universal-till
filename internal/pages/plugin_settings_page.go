@@ -91,6 +91,20 @@ func settingsFormManifest(ctx context.Context, d *common.Deps, pluginID string) 
 	return m
 }
 
+// notifyKeysOf returns the changed keys the manifest declares notify_on_change.
+func notifyKeysOf(m *plugins.Manifest, changed []string) []string {
+	if m == nil {
+		return nil
+	}
+	var out []string
+	for _, k := range changed {
+		if decl := m.SettingDecl(k); decl != nil && decl.NotifyOnChange {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
 // settingForm is one setting's settings-form metadata (ut-docs#2832).
 type settingForm struct {
 	Label   string             // translated label; the raw key when none is declared
@@ -418,11 +432,12 @@ func emitTaxOverrideProvenance(beforeValueJSON string, overrides map[string]int)
 // pluginSettingView is one setting on the settings form.
 type pluginSettingView struct {
 	Key, Value  string
-	Secret      bool // rendered masked; its value is never sent to the page
-	IsSet       bool // a value already exists (for the "leave blank to keep" hint)
-	Unreadable  bool // a sealed value exists but this till cannot open it: enter it again (ut-docs#5157)
-	PerTill     bool // register-scoped: this till's own value, never synced
-	Typed       bool // rendered as the typed takeaway-overrides editor instead
+	Secret      bool   // rendered masked; its value is never sent to the page
+	IsSet       bool   // a value already exists (for the "leave blank to keep" hint)
+	KeyPullChip string // status chip of the provider key pull (ADR-0258); "" = none
+	Unreadable  bool   // a sealed value exists but this till cannot open it: enter it again (ut-docs#5157)
+	PerTill     bool   // register-scoped: this till's own value, never synced
+	Typed       bool   // rendered as the typed takeaway-overrides editor instead
 	TaxRows     []taxOverrideRow
 	Notice      string // i18n key of a disclosure shown above the input (settingNoticeKey); "" = none
 	settingForm        // settings-form metadata from the installed manifest (ut-docs#2832)
@@ -524,6 +539,7 @@ func buildPluginSettingViews(ctx context.Context, catalogRepo *data.CatalogRepo,
 		if sv.Secret {
 			sv.IsSet = v != ""
 			sv.Unreadable = row.Unreadable
+			sv.KeyPullChip = keyPullChip(pluginID, row.Key, locale)
 			sv.Value = "" // never render a secret's value into the page — not even a refused, just-typed one
 			views = append(views, sv)
 			continue
@@ -951,7 +967,7 @@ func registerPluginSettings(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		tabs := groupSettingTabs(manifest, views, settingsFormState{}, storedControlValues(rows), httpx.RequestLocale(r))
-		httpx.Render("ui/pages/plugin_settings.html", pageData(r, pluginID, views, false, map[string]any{"Tabs": tabs, "SecretCode": secretCodeRow(r, d, repo, pluginID), "Tests": settingsTestViews(manifest, pluginID, httpx.RequestLocale(r), "")}))(w, r)
+		httpx.Render("ui/pages/plugin_settings.html", pageData(r, pluginID, views, false, map[string]any{"Tabs": tabs, "SecretCode": secretCodeRow(r, d, repo, pluginID), "Tests": settingsTestViews(manifest, pluginID, httpx.RequestLocale(r), ""), "changeNotice": changeNoticeBanner(d, r, pluginID)}))(w, r)
 	})
 
 	registerSettingsOptions(mux, d, repo)
@@ -1036,11 +1052,19 @@ func registerPluginSettings(mux *http.ServeMux, d *common.Deps) {
 			// A new API key or provider changes what the plugin lists.
 			sharedSettingsOptionsCache.dropPlugin(pluginID)
 		}
+		// ADR-0258: a provider key typed here is kept in the cloud too
+		// (paid shop, or a free shop that opted in). Background; never logged.
+		uploadTypedKeys(pluginID, writes, changedKeys)
 		// Keys (never values) whose stored value changed, for the audit row:
 		// a setting-bound grant moves with its setting (ut-docs#2899), so
 		// which setting moved must be traceable.
 		_ = posRepo.InsertAudit(r.Context(), nil, getSessionUserID(r), "plugin", pluginID, "plugin_settings_saved",
 			map[string]any{"changed": len(changedKeys), "keys": changedKeys}, time.Now().UTC().Format(time.RFC3339), "")
+		// ADR-0214 D3: a changed key the manifest marks notify_on_change
+		// leaves a notice and an audit row (keys only, never a value).
+		if nk := notifyKeysOf(manifest, changedKeys); len(nk) > 0 {
+			pluginChangeNotifier{d: d}.SettingsChanged(r.Context(), pluginID, nk, "till", 0)
+		}
 		if !htmx {
 			http.Redirect(w, r, "/plugins/"+url.PathEscape(pluginID)+"/settings", http.StatusSeeOther)
 			return

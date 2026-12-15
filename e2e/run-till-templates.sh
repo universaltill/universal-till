@@ -7,6 +7,8 @@
 # SHOP_TYPE is seeded WITHOUT a template ledger: a shop that predates
 # templates (legacy mode), so the matrix spec can drive the existing-shop
 # offer first. PRIMARY_URL makes it an additional till (type locked).
+# UT_E2E_ITEMS_DEMOTION=1 in the environment switches on the dark Items row
+# demotion (shop.items_demotion, ut-docs#7429; template-items-6332.spec.ts).
 # Own server + Playwright project because a shop type changes what the Menu
 # and Settings render for every other spec on a shared till.
 set -euo pipefail

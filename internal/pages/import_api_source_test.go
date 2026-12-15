@@ -66,6 +66,7 @@ type apiImportData struct {
 	Mode    string `json:"mode"`
 	Counts  struct {
 		New, Updated, Unchanged, Issues int
+		GiftVouchers                    int `json:"gift_vouchers"`
 	} `json:"counts"`
 	Samples []struct {
 		ExternalID string   `json:"external_id"`
@@ -344,6 +345,27 @@ func TestAPIImport_EndToEnd_RealGuest(t *testing.T) {
 	}
 	if strings.Contains(payload, "Flat white") {
 		t.Fatalf("audit payload carries row contents: %s", payload)
+	}
+}
+
+// ut-docs#7472: the JSON counts and the import_sync audit entry carry the
+// gift_vouchers key.
+func TestAPIImport_GiftVoucherRowCountedInJSONAndAudit(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	mux, dp := newDataAPITestDeps(t)
+	seedAPIImportPlugin(t, dp.Db, apiImportPluginID, []string{"items"}, []string{"items"})
+	installImportRowsGuest(t, dp)
+	setGuestSetting(t, dp, "rows", `[{"external_id":"v-1","name":"Gift card","item_type":"gift_voucher","price_minor":0},{"external_id":"p-2","name":"Scone","price_minor":250}]`)
+	c := decodeAPIImport(t, postAPIImport(t, mux, url.Values{"mode": {"commit"}}, nil))
+	if c.Counts.New != 2 || c.Counts.GiftVouchers != 1 {
+		t.Fatalf("commit %+v, want 2 new and gift_vouchers 1", c)
+	}
+	var payload string
+	if err := dp.Db.QueryRow(`SELECT data_json FROM audit_log WHERE action = 'import_sync' ORDER BY created_at DESC, rowid DESC LIMIT 1`).Scan(&payload); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(payload, `"gift_vouchers":1`) {
+		t.Fatalf("audit payload %s lacks gift_vouchers:1", payload)
 	}
 }
 

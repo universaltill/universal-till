@@ -307,7 +307,39 @@ async function settleAndBlur(page: Page) {
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 }
 
+// ut-docs#7320: the Payout-only workers card needs one payee to show.
+let docsPayeeId = '';
+const DOCS_PAYEE_NAME = 'Sample Worker';
+
 const extraShots: Record<string, ExtraShot> = {
+  // ut-docs#7320: the Payout-only workers card on the Tips tab (one unpaid
+  // sample payee, deleted again in teardown; the manager-gated card needs the
+  // default auth-off till, where every request is the owner).
+  'reports-payees': {
+    route: '/reports',
+    setup: async (page) => {
+      const res = await page.request.post('/api/reports/tips-payees', { form: { label: DOCS_PAYEE_NAME } });
+      expect(res.status(), 'creating the sample payee').toBe(200);
+      docsPayeeId = String((await res.json())?.data?.id ?? '');
+      expect(docsPayeeId, 'sample payee id').not.toBe('');
+    },
+    interact: async (page) => {
+      await page.locator('#report-tab-tips').click();
+      const card = page.locator('#tips-payee-manage');
+      await expect(card).toBeVisible();
+      await card.evaluate((el) => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    },
+    teardown: async (page) => {
+      if (!docsPayeeId) return;
+      const res = await page.request.post(`/api/reports/tips-payees/${docsPayeeId}/remove`, { form: {} });
+      docsPayeeId = '';
+      expect(res.status(), 'removing the sample payee').toBe(200);
+    },
+    ready: async (page) => {
+      expect(await page.locator('#tips-payee-manage [data-payee-row]').count()).toBe(1);
+    },
+  },
   // Settings cards (ut-docs#337). The topics (backups, updates, data-management,
   // telemetry) are route-less: the card lives on /settings, which display owns.
   // Read-only, so no setup/teardown. The fragment is set in `interact` because
@@ -317,6 +349,9 @@ const extraShots: Record<string, ExtraShot> = {
   'updates-card': settingsCardShot('settings-update'),
   'data-management-card': settingsCardShot('settings-data'),
   'telemetry-card': settingsCardShot('settings-telemetry'),
+  // ut-docs#7720 (ADR-0238): the shop-details topic's town or city, contact
+  // details and the share tick.
+  'shop-details-card': settingsCardShot('settings-shop-details'),
   'self-order-shop': {
     route: '/self-order/shop',
     setup: KIOSK_STAGE,
@@ -427,6 +462,36 @@ const extraShots: Record<string, ExtraShot> = {
     ready: async (page) => {
       expect(await page.locator('#settings-home .settings-cat-tile').count()).toBeGreaterThanOrEqual(2);
       await expect(page.locator('#settings-home .settings-cat-tile[data-cat="advanced"]')).toHaveCount(1);
+    },
+  },
+  // ut-docs#7101: itm001 (Coca-Cola) carries the four-picture gallery written by
+  // e2e/seed_docs_gallery (fixed generated files, so the PNG is byte-stable).
+  // The catalog item editor on its Item image tab: the read-only gallery under
+  // the current picture.
+  'catalog-item-gallery': {
+    route: '/catalog?item=itm001&tab=image',
+    interact: async (page) => {
+      await expect(page.locator('#item-gallery-panel [data-testid="item-gallery"]')).toBeVisible();
+      await waitForPictures(page);
+      await settleGalleryShot(page);
+    },
+    ready: async (page) => {
+      await expect(page.locator('#item-gallery-panel [data-testid="ig-counter"]')).toHaveText(/[1\u06F1\u0661].+[4\u06F4\u0664]/);
+      expect(await page.locator('#item-gallery-panel .ig-slide').count()).toBe(4);
+    },
+  },
+  // The sale screen with the viewer open from the basket line's photo.
+  'sell-gallery': {
+    route: '/',
+    setup: ensureBasketLines,
+    interact: async (page) => {
+      await page.locator('#basket [data-testid="line-photos"]').first().click();
+      await expect(page.locator('#gallery-frame[open] [data-testid="item-gallery"]')).toBeVisible();
+      await waitForPictures(page);
+      await settleGalleryShot(page);
+    },
+    ready: async (page) => {
+      await expect(page.locator('#gallery-frame[open] [data-testid="ig-counter"]')).toHaveText(/[1\u06F1\u0661].+[4\u06F4\u0664]/);
     },
   },
   'sell-browse-tiles': browseShot('category_tabs', assertTilesLayout),
@@ -709,6 +774,24 @@ async function capture(page: Page, id: string, locale: string, route: string, in
 // itm006/itm007/itm008 in demo_catalogue.sql specifically so this and the
 // dozens of other e2e/tests specs that scan these two barcodes expecting a
 // direct, ungated add (unrelated to variant behavior) keep working unchanged.
+// Nothing in flight and no focus ring before the gallery shots are taken
+// (ut-docs#338: no hover, focus or running animation in a screenshot).
+async function settleGalleryShot(page: Page) {
+  await page.waitForFunction(() => !document.querySelector('.htmx-request, .htmx-swapping, .htmx-settling'), null, { timeout: 10_000 }).catch(() => {});
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+}
+
+// Waits until every picture of the open gallery viewer has decoded, so the
+// shot never catches a half-loaded image.
+async function waitForPictures(page: Page) {
+  await page.waitForFunction(() => {
+    // Only the first slide is on screen; the others are loading="lazy" and
+    // never load while scrolled out of view.
+    const first = document.querySelector('.ig-img') as HTMLImageElement | null;
+    return !!first && first.complete && first.naturalWidth > 0;
+  });
+}
+
 async function ensureBasketLines(page: Page) {
   await page.goto('/');
   const basket = page.locator('#basket');
@@ -761,8 +844,9 @@ async function ensureOperator(page: Page) {
     // Scoped to each numbered section (data-step, set on every <section>
     // in setup.html) rather than a flat sequence of `.setup-nav button`
     // presses kept in sync by count. Seven steps since ut-docs#3709: 1
-    // language, 2 country, 3 business identity (DE only), 4 shop name, 5
-    // shop type, 6 admin PIN, 7 done.
+    // language, 2 country + town or city, 3 business identity (DE only), 4
+    // shop name, 5 shop type, 6 admin PIN, 9 shop details (optional,
+    // ut-docs#7720), 7 done.
     const step = (n: number) => page.locator(`[data-step="${n}"]`);
     await step(1).locator('.setup-nav button', { hasText: 'Next' }).click(); // language
     // ut-docs#1095: country is a tile picker now, not a <select> — reveal
@@ -775,6 +859,7 @@ async function ensureOperator(page: Page) {
     const showAllBtn = step(2).locator('button', { hasText: 'Show all countries' });
     if (await showAllBtn.isVisible()) await showAllBtn.click();
     await step(2).locator('button.picker-tile[value="GB"]').click();
+    await step(2).locator('input[name=city]').fill('Leeds'); // ut-docs#7717: required town or city
     await step(2).locator('.setup-nav button', { hasText: 'Next' }).click(); // country
     await page.locator('input[name=store_name]').fill('Demo Shop');
     await page.locator('input[name=till_name]').fill('Till 1'); // required, no default (ut-docs#4146); the name the screenshots were taken with
@@ -783,6 +868,7 @@ async function ensureOperator(page: Page) {
     await step(6).locator('input[name=pin]').fill(ADMIN_PIN);
     await step(6).locator('input[name=pin_confirm]').fill(ADMIN_PIN);
     await step(6).locator('.setup-nav button', { hasText: 'Next' }).click(); // PIN
+    await step(9).locator('.setup-nav button', { hasText: 'Skip for now' }).click(); // ut-docs#7720: optional shop details
     await Promise.all([
       page.waitForURL((u) => !u.pathname.includes('/setup')),
       step(7).locator('button[type=submit]', { hasText: 'Start selling' }).click(),

@@ -27,8 +27,8 @@
     <tbody>
       <tr><td>{{ T "shifts.x_report.sales" }}</td><td>{{ qty .R.SalesCount }}</td><td>{{ money .R.SalesGross }}</td></tr>
       <tr><td>{{ T "shifts.x_report.returns" }}</td><td>{{ qty .R.ReturnsCount }}</td><td>{{ money .R.ReturnsTotal }}</td></tr>
-      <tr><td>{{ T "reports.eod.net" }}</td><td>—</td><td>{{ money .R.Net }}</td></tr>
       <tr><td>{{ T "shifts.x_report.tax" }}</td><td>—</td><td>{{ money .R.Tax }}</td></tr>
+      <tr><td>{{ T "reports.eod.net" }}</td><td>—</td><td>{{ money .R.DisplayNet }}</td></tr>
       <tr><td>{{ T "shifts.x_report.voids" }}</td><td>{{ qty .R.VoidsCount }}</td><td>{{ money .R.VoidsTotal }}</td></tr>
       <tr><td>{{ T "shifts.x_report.cleared" }}</td><td>{{ qty .R.ClearedBasketsCount }}</td><td>{{ money .R.ClearedBasketsTotal }}</td></tr>
     </tbody>

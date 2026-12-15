@@ -150,8 +150,12 @@ var (
 var dynamicPollURLs = map[string][]string{
 	"web/ui/partials/orders_list.html":  {"/ui/orders", "/ui/kitchen-display/st-1"},
 	"web/ui/partials/pairing_wait.html": {"/api/sync/pair-status", "/api/setup/pair-status"},
+	// Add a till and (scope=others) the top of Other tills: one path, a query suffix.
+	"web/ui/partials/pending_pairings.html": {"/ui/tills/pending-pairings"},
 	// The customer's own order-tracking page: no session at all.
 	"web/ui/partials/order_tracking_status.html": {"/o/tok/status"},
+	// ut-docs#7101: a gallery slide polls itself every 4 s while its picture downloads.
+	"web/ui/partials/item_gallery_slide.html": {"/ui/item-gallery/slide"},
 }
 
 // requestPollers are templated pollers whose path is a plugin's own route,

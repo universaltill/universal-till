@@ -2125,6 +2125,15 @@ func TestSyncEnroll_RenameKeepsTheRowForTheSameDevice(t *testing.T) {
 	if rec := enrolForTest(t, mux, mintEnrolTokenForTest(t, mux), "Phone", dev); rec.Code != http.StatusOK {
 		t.Fatalf("first enrol: %d %s", rec.Code, rec.Body.String())
 	}
+	// ut-docs#7654: the body's id is not recorded; the proof (fleet backfill)
+	// is what gives the row its device id.
+	if _, ok, _ := repo.TillByDeviceID(t.Context(), dev); ok {
+		t.Fatal("the self-asserted device id was recorded")
+	}
+	phone, _, _ := repo.TillByName(t.Context(), "Phone")
+	if _, err := repo.BackfillDeviceIDs(t.Context(), map[string]string{phone.ID: dev}); err != nil {
+		t.Fatal(err)
+	}
 	first, ok, err := repo.TillByDeviceID(t.Context(), dev)
 	if err != nil || !ok || first.Name != "Phone" {
 		t.Fatalf("first row: %+v ok=%v err=%v", first, ok, err)

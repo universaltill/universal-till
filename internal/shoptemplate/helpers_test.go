@@ -22,10 +22,11 @@ func newFakeCatalog() *fakeCatalog {
 		keys: map[Kind][]string{
 			KindSettings: {"settings-theme", "settings-printer", "settings-tills", "settings-payments", "settings-menulayout"},
 			KindMenu:     {"/tables", "/kitchen-stations", "/items", "/settings"},
-			KindItems:    {"/catalog"},
+			KindItems:    {"/catalog", "/categories", "/inventory", "/modifiers", "/catalog/option-sets"},
 			KindRail:     {"/orders", "/menu"},
 		},
-		fixed:  map[string]bool{"settings|settings-payments": true, "menu|/settings": true, "rail|/menu": true},
+		fixed: map[string]bool{"settings|settings-payments": true, "menu|/settings": true, "rail|/menu": true,
+			"items|/catalog": true, "items|/categories": true, "items|/inventory": true},
 		normal: map[string]bool{"sale.order_type_prompt": true, "sale.display_no_scheme": true, "sale.browsing_mode": true},
 		caps:   map[string]bool{"printing": true, "ai": true},
 		enKeys: map[string]bool{

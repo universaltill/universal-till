@@ -19,7 +19,7 @@ import (
 // for: "sent" is the local-only sentinel (uploaded, no cloud status seen
 // yet); the rest are the cloud's own states (ut-docs#348 contract).
 var knownIssueReportStatuses = map[string]bool{
-	"sent": true, "received": true, "transcribing": true,
+	"sent": true, "received": true,
 	"ready": true, "filed": true, "discarded": true,
 }
 
@@ -29,6 +29,11 @@ var knownIssueReportStatuses = map[string]bool{
 // value (a newer cloud than this till) must map to the translated "unknown"
 // string, never render as a raw dotted key.
 func issueReportStatusKey(status string) string {
+	// "transcribing" is a status an older cloud may still report for a report
+	// that held a voice note (ut-docs#7817 removed voice): show it as received.
+	if status == "transcribing" {
+		status = "received"
+	}
 	if !knownIssueReportStatuses[status] {
 		status = "unknown"
 	}
@@ -72,7 +77,6 @@ type myReportRow struct {
 	CapturedAt     string
 	capturedAtTime time.Time // sort key only; unexported so templates never see it
 	StatusKey      string
-	HadAudio       bool
 	HadVideo       bool
 	ImageCount     int
 	// Failing and FailReasonKey are set only for a still-pending bundle
@@ -142,7 +146,6 @@ func registerMyReportsPage(mux *http.ServeMux, d *common.Deps) {
 				CapturedAt:     httpx.FormatDateTime(rec.CapturedAt.Local(), locale),
 				capturedAtTime: rec.CapturedAt,
 				StatusKey:      issueReportDisplayStatusKey(rec.Status, rec.GithubIssueState),
-				HadAudio:       rec.HadAudio,
 				HadVideo:       rec.HadVideo,
 				ImageCount:     rec.ImageCount,
 			})
@@ -193,7 +196,6 @@ func registerMyReportsPage(mux *http.ServeMux, d *common.Deps) {
 				Note:           b.Meta.Note,
 				CapturedAt:     httpx.FormatDateTime(b.Meta.CreatedAt.Local(), locale),
 				capturedAtTime: b.Meta.CreatedAt,
-				HadAudio:       b.AudioPath != "",
 				HadVideo:       b.VideoPath != "",
 				ImageCount:     len(b.ImagePaths),
 			}
@@ -213,6 +215,13 @@ func registerMyReportsPage(mux *http.ServeMux, d *common.Deps) {
 				row.Failing = true
 				row.StatusKey = "issuereport.status.failing"
 				row.FailReasonKey = "issuereport.status.failing_reason.not_registered"
+			case b.Meta.UploadFailReason == issuereport.UploadFailReasonRejected:
+				// The cloud refused this exact report for good (ut-docs#7817,
+				// e.g. an old voice-only report): it is not re-sent, so flag
+				// it now rather than after the retry threshold.
+				row.Failing = true
+				row.StatusKey = "issuereport.status.failing"
+				row.FailReasonKey = "issuereport.status.failing_reason.rejected"
 			case b.Meta.UploadFailCount >= issuereport.UploadFailingThreshold:
 				row.Failing = true
 				row.StatusKey = "issuereport.status.failing"

@@ -411,7 +411,7 @@ func registerCategories(mux *http.ServeMux, d *common.Deps) {
 		// page as before this card.
 		if httpx.IsFragmentSwap(w, r) {
 			httpx.RenderContentFragment("ui/pages/categories.html", categoriesData)(w, r)
-			itemsnav.WriteRailOOB(w, r, httpx.FuncsFor(httpx.RequestLocale(r)), "/categories", itemsnav.Resolve(httpx.RequestLocale(r), d.ItemsAmendmentsSnapshot()))
+			itemsnav.WriteRailOOB(w, r, httpx.FuncsFor(httpx.RequestLocale(r)), "/categories", itemsnav.ResolveRail(httpx.RequestLocale(r), d.ItemsAmendmentsSnapshot(), d.ItemsDemoted(r.Context())))
 			return
 		}
 		httpx.Render("ui/pages/categories.html", categoriesData)(w, r)

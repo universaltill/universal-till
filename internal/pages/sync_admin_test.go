@@ -620,6 +620,11 @@ type pullTestPrimary struct {
 	// onAdmin, when set, runs when /api/sync/admin is requested, before it
 	// is served (simulates a promote landing mid-pull, ut-docs#5896).
 	onAdmin func()
+	// notices, when set, answers GET /api/sync/notices instead of the real
+	// handler (a hostile or oversized main, ut-docs#7579); noticeQueries
+	// records every notices request's raw query.
+	notices       http.HandlerFunc
+	noticeQueries []string
 }
 
 func newPullTestPrimary(t *testing.T) *pullTestPrimary {
@@ -641,6 +646,13 @@ func newPullTestPrimary(t *testing.T) *pullTestPrimary {
 		}
 		if p.onStock != nil && r.URL.Path == "/api/sync/stock" {
 			p.onStock()
+		}
+		if r.URL.Path == "/api/sync/notices" {
+			p.noticeQueries = append(p.noticeQueries, r.URL.RawQuery)
+			if p.notices != nil {
+				p.notices(w, r)
+				return
+			}
 		}
 		mux.ServeHTTP(w, r)
 	})

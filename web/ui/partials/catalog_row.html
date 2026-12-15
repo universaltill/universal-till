@@ -31,6 +31,7 @@
     id="catalog-row-{{ .Item.ID }}"{{ if .OOB }} hx-swap-oob="true"{{ end }}
     data-id="{{ .Item.ID }}" data-name="{{ .Item.Name }}" data-sku="{{ .Item.SKU }}"
     data-updated-at="{{ .UpdatedAt }}"
+    data-tags="{{ .TagsJSON }}"
     data-description="{{ .Item.Description }}" data-unit="{{ .Item.Unit }}"
     data-weighed="{{ if .Item.IsWeighed }}1{{ else }}0{{ end }}"
     data-net-qty="{{ with .Item.NetQuantityValue }}{{ . }}{{ end }}"
@@ -58,7 +59,7 @@
      ARE items, but the current filter hid every one of them). Hidden by
      default; filterRows() in catalog.html toggles it. Spans every column
      the same way catalog_empty_row does (.catalog-empty, app.css). */}}
-{{ define "catalog_no_matches_row" }}<div id="catalog-no-matches" class="empty catalog-empty" hidden>{{ T "filter.no_matches" }}</div>{{ end }}
+{{ define "catalog_no_matches_row" }}<div id="catalog-no-matches" class="empty catalog-empty" hidden>{{ T "filter.no_matches" }}{{/* ut-docs#7870: shown by filterRows() (catalog.html) only while a tag is chosen: says why the list is empty and offers the way out. */}}<span id="catalog-no-matches-tag" hidden> {{ T "catalog.tags.no_match" }} <button type="button" class="btn secondary" data-tag-filter-clear>{{ T "catalog.tags.filter_clear" }}</button></span></div>{{ end }}
 
 {{/* ------------------------------------------------------------------
      Out-of-band fragments. ut-docs#1951 simplification: the pre-card

@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"html/template"
 	"net/http"
+	"runtime"
 	"strings"
 
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/fiscal"
 	"github.com/universaltill/universal-till/internal/httpx"
@@ -119,6 +121,18 @@ func registerIndex(mux *http.ServeMux, d *common.Deps) {
 			gridMethods = withoutUnreadyTapEntries(r.Context(), d, gridMethods) // ut-docs#6458: ADR-0198 2 capability
 		}
 		gridMethods, cardReaders := cardReaderGrid(r.Context(), d, gridMethods, prefMethod)
+		// ut-docs#7093 (ux round 2 R2.1/R2.2): on the reader app no card
+		// tender that bypasses the built-in reader, in the grid or the Split
+		// list. AFTER cardReaderGrid, so the reader button is still decided on
+		// the full list. No-ops on every other build.
+		readerCardUnavailable, readerCanOpenSettings := false, false
+		if buildinfo.OnReaderApp() {
+			gridMethods = withoutReaderRecordOnlyCards(r.Context(), d, gridMethods)
+			methods = withoutReaderRecordOnlyCards(r.Context(), d, methods)
+			cardReaders.LegacyCard = false
+			readerCardUnavailable = !cardReaders.Show && !readerOffersTapMethod(r.Context(), d, gridMethods)
+			readerCanOpenSettings = canPerform(d, r, "settings")
+		}
 		// Per-provider fee rules (B4 cost-rules): manager-entered percent
 		// (basis points) + fixed (minor units); the tender UI shows a live
 		// "≈ fee" hint so the cashier picks the cheaper provider (ADR-0016
@@ -144,6 +158,9 @@ func registerIndex(mux *http.ServeMux, d *common.Deps) {
 			methods = []data.PaymentMethod{
 				{ID: "cash", Name: "tender.cash"},
 				{ID: "card", Name: "tender.card"},
+			}
+			if buildinfo.OnReaderApp() {
+				methods = methods[:1] // ut-docs#7093: no record-only Card on the reader
 			}
 		}
 		// Cashier tip entry: the row shows only when the shop turned it on
@@ -184,6 +201,14 @@ func registerIndex(mux *http.ServeMux, d *common.Deps) {
 		if g, gErr := evaluateFiscalGate(r.Context(), d); gErr == nil && g.Decision == fiscal.AllowedWithOverride {
 			fiscalOverrideActive = true
 			fiscalOverrideUntil = g.OverrideUntil.Local().Format("2006-01-02 15:04")
+		}
+		// ADR-0241 Decision 4.3 (ut-docs#7874): persistent staff banner while
+		// the provider's failed mode still needs reporting (stored by the
+		// connect screen's test, cleared only by a successful recovery).
+		fiscalFailedMode := false
+		// Only where recover is reachable (flag on, fiskaltrust active, main till).
+		if last, ok := fiscalStatusLast(r.Context(), d); ok && last.needsRecover() && fiscalRecoverReachable(r.Context(), d) {
+			fiscalFailedMode = true
 		}
 		// ut-docs#1174 item D: the setup wizard's completion redirect carries
 		// ?tse_setup=rejected when its own synchronous TSE kickoff attempt
@@ -241,11 +266,18 @@ func registerIndex(mux *http.ServeMux, d *common.Deps) {
 			"tipsEnabled":          tipsEnabled,
 			"tipPresets":           tipPresets,
 			"cardReaders":          cardReaders,
+			// ut-docs#8075: per-surface button text / manager button name for
+			// plugin entries declaring config.button (nil entry = T .Name).
+			"payLabels": payButtonLabels(r.Context(), d, methods, runtime.GOOS),
+			// ut-docs#7093: reader app only (false elsewhere).
+			"readerCardUnavailable": readerCardUnavailable,
+			"readerCanOpenSettings": readerCanOpenSettings,
 			// ut-docs#3873: a plugin (the AI Assistant, ut-docs#2851)
 			// answers catalog.identify — the sell screen shows core's one
 			// camera-identify button.
 			"pluginIdentify":       identifyPluginID(r.Context(), d) != "",
 			"fiscalOverrideActive": fiscalOverrideActive,
+			"fiscalFailedMode":     fiscalFailedMode,
 			"fiscalOverrideUntil":  fiscalOverrideUntil,
 			// ADR-0124 §4: staff always see why no receipt appears.
 			"shadowDocumentsSuppressed": customerDocumentsSuppressed(r.Context(), d),
@@ -269,7 +301,7 @@ func registerIndex(mux *http.ServeMux, d *common.Deps) {
 			// ut-docs#3079: the phone-width Stock button leads to the
 			// stock_management-gated /inventory — a cashier (sale-only)
 			// doesn't get it, same as the rail's Stock entry.
-			"canManageStock": canPerform(d, r, "stock_management"),
+			"canManageStock": canPerform(d, r, "stock_management") && !railIconHidden(d, "/inventory"),
 			// ut-docs#3710: start the guided tour (web/ui/partials/tour.html)
 			// — a signed-in operator who hasn't finished it, or ?tour=1.
 			"tourStart": tourShouldStart(r.Context(), d, r),
@@ -362,4 +394,16 @@ var saleGridFirstPaint = func(d *common.Deps, w http.ResponseWriter, r *http.Req
 		return ""
 	}
 	return template.HTML(body) //nolint:gosec // our own html/template output (buttons.html), already escaped
+}
+
+// railIconHidden reports whether the shop-type template (or a layout plugin)
+// hides the left-rail icon for key and the shop has not restored it. The phone
+// fallback link for the same destination follows it (ut-docs#7941).
+func railIconHidden(d *common.Deps, key string) bool {
+	for _, a := range d.RailAmendmentsSnapshot() {
+		if a.Key == key && a.Hide {
+			return true
+		}
+	}
+	return false
 }

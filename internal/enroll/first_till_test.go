@@ -439,3 +439,8 @@ func TestPairProfileReceiptPrefix(t *testing.T) {
 		})
 	}
 }
+
+// PairFirstTill is the ordinary pair-first call (no owner rejoin), for the tests.
+func PairFirstTill(ctx context.Context, cfg *config.Config, code, tillName, replaceDeviceID string) (*FirstTillPairing, error) {
+	return PairFirstTillRejoin(ctx, cfg, code, tillName, replaceDeviceID, "")
+}

@@ -36,6 +36,10 @@ var matrix = map[string]map[Caller]bool{
 	"session_status":    {CallerNative: true, CallerHostFn: true, CallerCore: true},
 	"session_cancel":    {CallerNative: true, CallerHostFn: true, CallerCore: true},
 	"refund":            {CallerHostFn: true},
+	// credential (ADR-0260): the short-lived Stripe App access token. Core
+	// only: a plugin never asks for it, core hands it to the one dispatch it
+	// binds (see credential.go).
+	"credential": {CallerCore: true},
 }
 
 var (

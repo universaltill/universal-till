@@ -128,7 +128,8 @@ test.describe('old URLs and old card ids land on the right card (ut-docs#7173)',
     test(`tree row ${id} opens its card without a page load`, async ({ page }) => {
       const assertClean = watchConsole(page);
       await page.setViewportSize({ width: 1280, height: 800 });
-      await page.goto(id === 'settings-tills-this' ? '/settings#settings-tills-shop' : '/settings#settings-tills-this');
+      // ut-docs#7941: Card readers lives in the Payments category now, so its row shows from there.
+      await page.goto(id === 'settings-tills-readers' ? '/settings#settings-payments' : id === 'settings-tills-this' ? '/settings#settings-tills-shop' : '/settings#settings-tills-this');
       await page.evaluate(() => ((window as any).__tree7173 = 'alive'));
       test.skip((await row(page, id).count()) === 0, `${id} is not offered on this till`);
       await row(page, id).click();
@@ -196,12 +197,13 @@ test.describe('keyboard (ut-docs#7173)', () => {
     await page.locator('#settings-q').focus();
 
     const seen: string[] = [];
-    for (let i = 0; i < 80 && seen.length < TREE_ROWS.length; i++) {
+    const DEVICE_ROWS = TREE_ROWS.filter((s) => s !== 'readers'); // Card readers moved to Payments (ut-docs#7941)
+    for (let i = 0; i < 80 && seen.length < DEVICE_ROWS.length; i++) {
       await page.keyboard.press('Tab');
       const cur = await page.evaluate(() => document.activeElement?.getAttribute('data-section') || '');
       if (cur.startsWith('settings-tills-') && !seen.includes(cur)) seen.push(cur);
     }
-    expect(seen, 'tree rows reachable by Tab, in tree order').toEqual(TREE_ROWS.map((s) => `settings-tills-${s}`));
+    expect(seen, 'tree rows reachable by Tab, in tree order').toEqual(DEVICE_ROWS.map((s) => `settings-tills-${s}`));
 
     // Back to the search box, then to "Other tills" and open it with Enter.
     await page.locator('#settings-q').focus();
@@ -234,7 +236,7 @@ test.describe('a11y (ut-docs#7173)', () => {
     await expect(nav).toHaveAttribute('aria-label', /.+/);
     const tree = nav.locator('ul#settings-tree');
     await expect(tree).toBeVisible();
-    for (const s of TREE_ROWS) {
+    for (const s of TREE_ROWS.filter((x) => x !== 'readers')) { // Card readers is a Payments row now (ut-docs#7941)
       const r = row(page, `settings-tills-${s}`);
       await expect(r).toHaveCount(1);
       expect(await r.evaluate((el) => el.tagName)).toBe('A');
@@ -254,8 +256,8 @@ test.describe('a11y (ut-docs#7173)', () => {
     await gotoTillsSection(page, 'others');
     await expect(page.locator('#settings-tills-others h2')).toHaveCount(1);
     await expect(page.locator('#settings-tills-others [role="tab"], #settings-tills-others [role="tablist"]')).toHaveCount(0);
-    await row(page, 'settings-tills-readers').click();
-    await expect(page.locator('#settings-tills-readers h2')).toBeFocused();
+    await row(page, 'settings-tills-add').click();
+    await expect(page.locator('#settings-tills-add h2')).toBeFocused();
   });
 });
 
@@ -407,7 +409,7 @@ test.describe.serial('Other tills banner, Old entries and removal (ut-docs#7173)
     // Finish setup and set the manager PIN the inline panel asks for (the same
     // POST the wizard's Finish button sends; helpers.ensureRegisteredAutomatically).
     const setup = await api.post('/api/setup', {
-      form: { store_name: 'Tree 7173 Shop', till_name: 'Tree till', country: 'GB', pin: ADMIN_PIN, pin_confirm: ADMIN_PIN },
+      form: { store_name: 'Tree 7173 Shop', till_name: 'Tree till', country: 'GB', city: 'Leeds', pin: ADMIN_PIN, pin_confirm: ADMIN_PIN },
       maxRedirects: 0,
     });
     expect([200, 204, 302, 303], `finish setup (status ${setup.status()})`).toContain(setup.status());

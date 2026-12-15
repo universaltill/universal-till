@@ -154,6 +154,9 @@ func ackFailureReason(downloadErr error) string {
 	case errors.Is(downloadErr, context.DeadlineExceeded):
 		return "download_timeout"
 	default:
+		// ut-docs#7996: an *ArtifactHTTPError stays download_failed on
+		// purpose — ut-cloud's knownAckFailureReasons would bucket new
+		// values as "other"; a code-based reason is a ut-cloud follow-up.
 		return "download_failed"
 	}
 }

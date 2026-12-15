@@ -25,6 +25,7 @@ import (
 	"github.com/joho/godotenv"
 	"github.com/universaltill/universal-till/internal/alerts"
 	"github.com/universaltill/universal-till/internal/auth"
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/db"
@@ -34,6 +35,7 @@ import (
 	"github.com/universaltill/universal-till/internal/lantls"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/netaccess"
+	"github.com/universaltill/universal-till/internal/noticeread"
 	"github.com/universaltill/universal-till/internal/pages"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/paths"
@@ -59,6 +61,36 @@ import (
 // spelling out the func type) so this file doesn't need to import net/http
 // just to name pages.Init's return type.
 var pagesInit = pages.Init
+
+// recoveryServe is a seam over recovery.Serve (same idiom as pagesInit): a
+// test can swap it to observe that boot-failure recovery mode was entered
+// without binding a real listener (ut-docs#7673).
+var recoveryServe = recovery.Serve
+
+// noteNewerDataAtBoot is a seam over selfupdate.NoteNewerDataAtBoot.
+var noteNewerDataAtBoot = selfupdate.NoteNewerDataAtBoot
+
+// noteBootFailure tells selfupdate about a boot failure that may be a
+// half-finished update: only "this build is older than the data" can be
+// (ut-docs#8028).
+func noteBootFailure(f recovery.Failure) {
+	if f.Kind == recovery.KindAppOlderThanData {
+		noteNewerDataAtBoot()
+	}
+}
+
+// bootDBOptions: the live boot path takes the verified pre-migration copy
+// (ut-docs#8150); no other caller of db.Open does.
+var bootDBOptions = db.Options{PreMigrationSnapshot: true}
+
+// raiseBootDiskProblem raises the disk.low Problem when the update was refused
+// for lack of room to take the pre-migration copy (ut-docs#8150). One entry
+// per episode: a Retry that fails the same way does not add another.
+func raiseBootDiskProblem(err error) {
+	if errors.Is(err, db.ErrMigrationDiskLow) && !server.DiskLowOpen(time.Now()) {
+		logging.L().WarnProblemf(server.ProblemKeyDiskLow, "database update waiting for free space: %v", err)
+	}
+}
 
 // Run boots the till and blocks serving HTTP until ctx is cancelled (or a
 // fatal startup error occurs). Every env var config.Init and its callees
@@ -119,6 +151,10 @@ func Run(ctx context.Context) error {
 			defer logging.DetachFile()
 		}
 	}
+	// ut-docs#7911: name the running binary before anything can fail into
+	// recovery mode, so till.log always says which build booted.
+	exePath, _ := os.Executable()
+	log.Infof("%s", bootIdentityLine(buildinfo.Version, exePath, cfg.DataDir))
 
 	// Exclusive lock on the data directory (ut-docs#1097): must be acquired
 	// before ANYTHING below touches cfg.DBPath's directory — the legacy-data
@@ -132,9 +168,14 @@ func Run(ctx context.Context) error {
 	// after database.Close() below (declared first here so it unlocks last).
 	dataDirLock, err := db.AcquireDataDirLock(cfg.DBPath)
 	if err != nil {
+		// ut-docs#7911: main's Fatalf runs after the log file is detached, so
+		// without this till.log would show "starting" and no reason.
 		if errors.Is(err, db.ErrDataDirLocked) {
-			return fmt.Errorf("another Universal Till server is already running against %s — refusing to start a second instance against the same data (ut-docs#1097): %w", filepath.Dir(cfg.DBPath), err)
+			refusal := fmt.Errorf("another Universal Till server is already running against %s — refusing to start a second instance against the same data (ut-docs#1097): %w", filepath.Dir(cfg.DBPath), err)
+			log.Errorf("%v", refusal)
+			return refusal
 		}
+		log.Errorf("acquire data directory lock in %s: %v", filepath.Dir(cfg.DBPath), err)
 		return fmt.Errorf("acquire data directory lock: %w", err)
 	}
 	defer dataDirLock.Release()
@@ -162,7 +203,7 @@ func Run(ctx context.Context) error {
 	// pre-restore copy in the backups folder).
 	if db.PendingRestore(cfg.DBPath) && !db.RestoreSwapPending(cfg.DBPath) {
 		if _, statErr := os.Stat(db.ReplicaIdentityPath(cfg.DBPath)); statErr == nil {
-			if old, openErr := db.Open(cfg.DBPath); openErr == nil {
+			if old, openErr := db.OpenWithOptions(cfg.DBPath, bootDBOptions); openErr == nil {
 				pages.ReplayStagedJoinAtStart(ctx, old.DB, cfg.DBPath)
 				_ = old.Close()
 			} else {
@@ -214,7 +255,7 @@ func Run(ctx context.Context) error {
 			} else if n > 0 {
 				log.Infof("swept %d orphaned backup upload file(s)", n)
 			}
-			database, attemptErr = db.Open(cfg.DBPath)
+			database, attemptErr = db.OpenWithOptions(cfg.DBPath, bootDBOptions)
 		}
 
 		if attemptErr == nil {
@@ -232,7 +273,9 @@ func Run(ctx context.Context) error {
 		if !recoverable {
 			return attemptErr
 		}
-		result, recErr := recovery.Serve(ctx, cfg, failure)
+		noteBootFailure(failure)
+		raiseBootDiskProblem(attemptErr)
+		result, recErr := recoveryServe(ctx, cfg, failure)
 		if recErr != nil {
 			return fmt.Errorf("boot-failure recovery mode: %w", recErr)
 		}
@@ -466,6 +509,9 @@ func Run(ctx context.Context) error {
 	// are local; nothing here touches the network or blocks the start.
 	data.SetChangeEventPolicy(enroll.ReportingPolicy(cfg))
 	enroll.PublishNoticePending(ctx, settingsStore)
+	if !cfg.Demo {
+		noticeread.PublishPending(ctx, settingsStore) // ut-docs#7716: the quiet status-bar item (never in the demo)
+	}
 	enroll.ReportVersionChange(ctx, cfg, settingsStore, data.NewChangeEventsRepo(database.DB).RecordVersionChangeNow)
 
 	// The one line that makes a field report diagnosable (ut-docs#2720):
@@ -628,7 +674,7 @@ func Run(ctx context.Context) error {
 	if deps != nil {
 		onRevoked = deps.ReloadPlugins
 	}
-	if lanandroid.Enabled() {
+	if lanandroid.Enabled() && !buildinfo.OnReaderApp() { // ADR-0235: no LAN role, no lock sync
 		// ADR-0228 Decision 4: tell the Kotlin shell Go's LAN answer so it
 		// holds (or releases) its locks; on every start, including the
 		// in-process restart a flip causes. A missing shell is a no-op.
@@ -781,4 +827,13 @@ func bootstrapPluginDirectories() error {
 	}
 
 	return nil
+}
+
+// bootIdentityLine is the first till.log line of a boot: version, program
+// path and data directory (ut-docs#7911). Paths only, no secrets.
+func bootIdentityLine(version, exe, dataDir string) string {
+	if exe == "" {
+		exe = "unknown"
+	}
+	return fmt.Sprintf("unitill-pos starting: version=%s exe=%s data_dir=%s", version, exe, dataDir)
 }

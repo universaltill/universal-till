@@ -23,6 +23,15 @@ const replicaIdentityName = "replica-identity.json"
 
 func nowUTC() string { return time.Now().UTC().Format(time.RFC3339) }
 
+// JoinSnapshotPushedAt is the sales_pushed.pushed_at of the sales a joining
+// till received in its snapshot: the main till's own, never pushed by this
+// till. It sorts before every real push time, so the re-queue after a
+// main-till restore (data.ApplyMainJournalEpoch deletes markers stamped at or
+// after cut - 24 h, ut-docs#7598) leaves them alone. Stamped with the join
+// time, a till that joined in the day before the backup would send the main
+// till's whole history back, ahead of its own new sales.
+const JoinSnapshotPushedAt = "0001-01-01T00:00:00Z"
+
 // ReplicaIdentity is written by the join flow next to the DB file.
 type ReplicaIdentity struct {
 	PrimaryURL    string `json:"primary_url"`
@@ -141,6 +150,12 @@ ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, val)
 			return false, fmt.Errorf("apply identity %s: %w", k, err)
 		}
 	}
+	// The stored offline order-number till number (data.OrderNoTillNoKey,
+	// ut-docs#8210) was granted by the previous main till: another shop's
+	// main may have given the same number to a different till.
+	if _, err := sqlDB.Exec(`DELETE FROM settings WHERE key = 'sync.order_no_till_no'`); err != nil {
+		return false, fmt.Errorf("apply identity: clear order till no: %w", err)
+	}
 	if id.TillRole != "" {
 		if err := set("sync.till_role", id.TillRole); err != nil {
 			return false, fmt.Errorf("apply identity sync.till_role: %w", err)
@@ -199,7 +214,9 @@ ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, val)
 	if err := set("sync.push_cursor", nowUTC()); err != nil {
 		return false, fmt.Errorf("apply identity cursor: %w", err)
 	}
-	if _, err := sqlDB.Exec(`INSERT OR IGNORE INTO sales_pushed (sale_id, pushed_at) SELECT id, ? FROM sales WHERE till_id = ''`, nowUTC()); err != nil {
+	// ut-docs#7598 (ADR-0239): stamped JoinSnapshotPushedAt, not the join
+	// time, so a later main-till restore never queues the snapshot's sales.
+	if _, err := sqlDB.Exec(`INSERT OR IGNORE INTO sales_pushed (sale_id, pushed_at) SELECT id, ? FROM sales WHERE till_id = ''`, JoinSnapshotPushedAt); err != nil {
 		return false, fmt.Errorf("apply identity sales marker: %w", err)
 	}
 	// Same for the primary's no-sale drawer opens (ut-docs#3562): they came

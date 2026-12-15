@@ -15,8 +15,48 @@
   {{ end }}
 
   {{ if not .Rows }}
-  <p class="muted" data-testid="card-reader-empty">{{ T "card_reader.settings.empty" }}</p>
-  {{ else }}
+  <div class="card-reader-empty" data-testid="card-reader-empty">
+    <strong class="card-reader-empty-title">{{ T "card_reader.settings.empty_title" }}</strong>
+    <p class="muted">{{ T "card_reader.settings.empty" }}</p>
+  </div>
+  {{ end }}
+
+  {{/* ADR-0260: Find readers asks the provider which readers the account has. */}}
+  {{ if .CanFind }}
+  <form id="card-reader-find-form" class="card-reader-find-form" data-testid="card-reader-find-form" hx-post="/settings/card-readers/find"
+        hx-target="#card-reader-settings-body" hx-swap="outerHTML">
+    <button class="btn{{ if .Rows }} secondary{{ end }}" type="submit" data-testid="card-reader-find">{{ T "card_reader.settings.find" }}</button>
+  </form>
+  {{ end }}
+  {{ with .Found }}
+  <div id="card-reader-found" class="card-reader-found" role="list" data-testid="card-reader-found">
+    {{ if .AutoAdded }}<p class="card-reader-msg" data-testid="card-reader-auto-added">{{ printf (T "card_reader.settings.found_added") .AutoAdded }}</p>{{ end }}
+    {{ if and .Ran (not .Rows) (not .Err) }}<p class="muted" data-testid="card-reader-found-none">{{ T "card_reader.settings.found_none" }}</p>{{ end }}
+    {{ range .Rows }}
+    <div class="card-reader-settings-row card-reader-found-row" role="listitem" data-testid="card-reader-found-row" data-reader-ref="{{ .ID }}">
+      <div class="card-reader-main">
+        <strong class="card-reader-name">{{ if .Label }}{{ .Label }}{{ else }}{{ T "card_reader.settings.found_unnamed" }}{{ end }}</strong>
+        <span class="muted"><span class="card-reader-id" dir="ltr"><bdi>{{ .ID }}</bdi></span></span>
+        <span>
+          <span class="card-reader-tag">{{ if .Online }}{{ T "card_reader.settings.found_online" }}{{ else }}{{ T "card_reader.settings.found_offline" }}{{ end }}</span>
+          {{ if eq .Mode "test" }}<span class="card-reader-tag">{{ T "card_reader.settings.mode_test" }}</span>{{ end }}
+          {{ if eq .Mode "live" }}<span class="card-reader-tag">{{ T "card_reader.settings.mode_live" }}</span>{{ end }}
+        </span>
+      </div>
+      <div class="card-reader-settings-actions">
+        {{ if .Already }}
+        <span class="muted" data-testid="card-reader-found-already">{{ T "card_reader.settings.found_already" }}</span>
+        {{ else }}
+        <button class="btn" type="button" data-testid="card-reader-found-add" aria-label="{{ T "card_reader.settings.add" }}: {{ .Label }} {{ .ID }}"
+                hx-post="/settings/card-readers/found" hx-vals='{{ jsonVals "reader_ref" .ID }}' hx-target="#card-reader-settings-body" hx-swap="outerHTML">{{ T "card_reader.settings.add" }}</button>
+        {{ end }}
+      </div>
+    </div>
+    {{ end }}
+  </div>
+  {{ end }}
+
+  {{ if .Rows }}
   <div id="card-reader-list-settings" role="list">
     {{ range .Rows }}
     <div class="card-reader-settings-row" role="listitem" data-testid="card-reader-row" data-reader-id="{{ .ID }}">

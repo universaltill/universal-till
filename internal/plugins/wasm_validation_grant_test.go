@@ -267,7 +267,7 @@ func TestHTTPValidationGrant(t *testing.T) {
 	const pluginID = "com.test.valegress"
 	w := NewWasmRuntime(t.TempDir())
 	w.httpClient = env.client(pool)
-	if err := w.load(pluginID, "1.0.0", guest); err != nil {
+	if err := w.load(context.Background(), pluginID, "1.0.0", guest); err != nil {
 		t.Fatalf("load: %v", err)
 	}
 	w.hasNet[pluginID] = true
@@ -390,7 +390,7 @@ func TestHTTPValidationResponseCap(t *testing.T) {
 	const pluginID = "com.test.valcap"
 	w := NewWasmRuntime(t.TempDir())
 	w.httpClient = env.client(nil)
-	if err := w.load(pluginID, "1.0.0", guest); err != nil {
+	if err := w.load(context.Background(), pluginID, "1.0.0", guest); err != nil {
 		t.Fatalf("load: %v", err)
 	}
 	w.hasNet[pluginID] = true

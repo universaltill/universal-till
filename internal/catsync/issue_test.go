@@ -28,6 +28,7 @@ func TestParseRow_IssueCodesAndEnglishTextUnchanged(t *testing.T) {
 		{"vat", `{"external_id":"a","name":"x","price_minor":1,"vat_rate_bp":10001}`, IssueVATOutOfRange, "vat_rate_bp is out of range (0-10000)", nil},
 		{"stock", `{"external_id":"a","name":"x","price_minor":1,"stock_qty":1e12}`, IssueStockOutOfRange, "stock_qty is out of range", nil},
 		{"many codes", `{"external_id":"a","name":"x","price_minor":1,"barcodes":["1","2","3","4","5","6","7","8","9","10","11"]}`, IssueTooManyBarcodes, "more than 10 barcodes", []string{"10"}},
+		{"item type", `{"external_id":"a","name":"x","price_minor":1,"item_type":"ticket"}`, IssueItemTypeInvalid, "item_type is not standard or gift_voucher", nil},
 		{"bad code", `{"external_id":"a","name":"x","price_minor":1,"barcodes":["no spaces"]}`, IssueBarcodeInvalid, "a barcode is invalid", nil},
 	}
 	for _, c := range cases {

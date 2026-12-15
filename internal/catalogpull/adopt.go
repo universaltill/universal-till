@@ -486,6 +486,9 @@ func (r *runner) adoptEntryFor(ctx context.Context, tx *sql.Tx, st adoptState, k
 	e := adoptEntry{pos: pos, sent: values{}}
 	e.row = AdoptRow{Kind: kind, LocalID: id, Data: map[string]json.RawMessage{}}
 	for _, f := range uploadFields[kind] {
+		if f == tagsField && l.vals[f] == nil {
+			continue // withheld: the cloud does not accept the field
+		}
 		if f == "barcodes" {
 			if len(l.keys) == 0 {
 				continue
@@ -605,6 +608,8 @@ func cloudDefault(field string) json.RawMessage {
 		return json.RawMessage("false")
 	case "icon":
 		return json.RawMessage(`""`)
+	case tagsField:
+		return json.RawMessage("[]")
 	}
 	return json.RawMessage("null") // net_quantity_value, net_quantity_unit
 }

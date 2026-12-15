@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { watchConsole, clickThenReload } from './helpers';
+import { watchConsole, clickThenReload, ensureTipsPayee } from './helpers';
 
 // ut-docs#2925: the money fields #2819 didn't reach kept the dot-only
 // pattern, so a German/Turkish keyboard's "3,50" was blocked by native
@@ -132,10 +132,11 @@ test.describe('Money inputs: decimal comma on the remaining fields (ut-docs#2925
   });
 
   test('a tip of "7,50" is submitted as 750', async ({ page }) => {
+    const payeeId = await ensureTipsPayee(page, 'E2E Payee 2925');
     await page.goto('/reports?lang=de');
     await page.locator('#report-tab-tips').click();
     await expect(page.locator('#tips-amount')).toBeVisible();
-    await page.locator('select[name="cashier_id"]').selectOption({ index: 1 });
+    await page.locator('select[name="cashier_id"]').selectOption(payeeId);
     await page.locator('#tips-amount').fill('7,50');
     await expect(page.locator('#tips-amount-minor')).toHaveValue('750');
     const [resp] = await Promise.all([

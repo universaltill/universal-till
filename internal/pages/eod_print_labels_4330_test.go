@@ -79,7 +79,7 @@ func TestEODPrintLabels_EnglishUnchanged(t *testing.T) {
 		"Sales (12)|£1,234.56",
 		"Refunds (2)|-£15.00",
 		"Tax (net)|£203.26",
-		"NET|£1,219.56",
+		"NET|£1,016.30", // 121,956 - 203.26 tax: ex-tax Net (ut-docs#7774)
 		"Cash|£485.00",
 		"Card|£700.00",
 		"Voucher|£34.56",

@@ -126,9 +126,11 @@ for (const [w, h] of [[360, 640], [390, 844], [440, 956]] as const) {
 
     test('a dragged position saved on a wider layout survives the phone untouched', async ({ page }) => {
       await page.goto('/');
+      // ut-docs#7831: a seeded draft carries this page's operator marker, or
+      // bugreport-draft.js drops it as another operator's.
       await page.evaluate(() => {
         const m = JSON.parse(sessionStorage.getItem('ut-bugreport-draft') || 'null') || {};
-        sessionStorage.setItem('ut-bugreport-draft', JSON.stringify({ note: '', ...m, id: m.id || 'seed3353-x', pos: [300, 200], open: true }));
+        sessionStorage.setItem('ut-bugreport-draft', JSON.stringify({ note: '', ...m, id: m.id || 'seed3353-x', owner: document.body.getAttribute('data-ut-operator') || 'anon', pos: [300, 200], open: true }));
       });
       await page.reload();
       await expect(page.getByTestId('bugreport-panel')).toBeVisible();

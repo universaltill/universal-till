@@ -84,7 +84,7 @@ func TestShiftCloseSlipPrint_PrintsOneJobAndAudits(t *testing.T) {
 	if strings.Count(job, "Skim to safe") != 1 {
 		t.Errorf("the at-close skim must print once (close block), not in the cash block:\n%s", job)
 	}
-	for _, bad := range []string{"X REPORT", "Not a day close", "END OF DAY", "Zeitraum", "\x1dk", string(print.DrawerKickBytes(2)), string(print.DrawerKickBytes(5))} {
+	for _, bad := range []string{"X REPORT", "Not a day close", "END OF DAY", "Period", "\x1dk", string(print.DrawerKickBytes(2)), string(print.DrawerKickBytes(5))} {
 		if strings.Contains(job, bad) {
 			t.Errorf("job must not contain %q", bad)
 		}

@@ -397,7 +397,12 @@ func StartSyncLink(ctx context.Context, d *common.Deps, wg *sync.WaitGroup, admi
 // write-through from another till, a my. directive, the admin-bundle apply —
 // users, roles and PINs included (#2731) — without a hook at each call site.
 // A moved generation is then confirmed against the bundle fingerprint, so a
-// per-till settings write never nudges (ut-docs#2792).
+// per-till settings write never nudges (ut-docs#2792). It also watches
+// cloud_links_sync_version (ut-docs#7183): a change that touches only
+// cloud_links (an upload answer re-basing a link) moves no admin table, yet a
+// replica must mirror it; the counter bumps only on columns that travel, so a
+// moved value nudges directly, and the replica's admin pull fetches the links
+// first.
 func runLinkAdminWatch(ctx context.Context, d *common.Deps, wg *sync.WaitGroup, every time.Duration, adminRepo *data.SyncAdminRepo) {
 	wg.Add(1)
 	go func() {
@@ -405,10 +410,12 @@ func runLinkAdminWatch(ctx context.Context, d *common.Deps, wg *sync.WaitGroup, 
 		defer wg.Done()
 		t := time.NewTicker(every)
 		defer t.Stop()
-		var last int64
+		linksRepo := data.NewSyncCloudLinksRepo(d.Db)
+		var last, lastLinksGen int64
 		var lastFP string
 		var lastErrLog time.Time
 		baseline := false
+		linksBaseline := false
 		for {
 			select {
 			case <-ctx.Done():
@@ -417,7 +424,14 @@ func runLinkAdminWatch(ctx context.Context, d *common.Deps, wg *sync.WaitGroup, 
 			}
 			if d.Link.Len() == 0 {
 				baseline = false // a new link's hello carries the cursor
+				linksBaseline = false
 				continue
+			}
+			if lg, ok := linksRepo.Generation(ctx); ok {
+				if linksBaseline && lg != lastLinksGen {
+					d.NudgeLink(fleetlink.ScopeAdmin)
+				}
+				lastLinksGen, linksBaseline = lg, true
 			}
 			gen, tracked := adminRepo.AdminGeneration(ctx)
 			if !tracked {

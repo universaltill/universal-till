@@ -815,6 +815,7 @@ window.utCurrency = (function(){
       // ut-docs#6909: the raw fetch is not an htmx xhr; the flag lets the
       // basket-request gate (utTenderGate) hold scans and taps while it runs.
       document.body.dataset.utTender = '1';
+      var lostResponse = false; // ut-docs#6925
       try {
         var response = await fetch('/api/pos/tender', {
           method: 'POST',
@@ -897,10 +898,26 @@ window.utCurrency = (function(){
         // console for diagnostics instead.
         console.error('split tender submit failed:', err);
         setStatus(msg.msgNetworkError, 'error');
+        lostResponse = true;
       } finally {
         submitBtn.disabled = false;
         delete document.body.dataset.utTender;
         if (window.utTenderGateRelease) window.utTenderGateRelease();
+        // ut-docs#6925: the request may have reached the till and committed
+        // the sale; ask for its receipt (after the gate released above).
+        if (lostResponse && window.utBasketResync) {
+          var resynced = window.utBasketResync({ tenderLost: true });
+          if (resynced && resynced.then) resynced.then(function () {
+            if (document.querySelector('#basket.receipt-view')) {
+              payments = [];
+              renderPayments();
+              clearForm();
+              setStatus(msg.msgSaleCompleted, 'success');
+              var ov = document.getElementById('payment-overlay');
+              if (ov && ov.open) { ov.close(); }
+            }
+          });
+        }
       }
     }
 
@@ -1239,13 +1256,15 @@ window.utCurrency = (function(){
 // app.js is a static, non-templated asset, so it can't call {{ T }} itself;
 // this is the same data-attribute convention utCurrency (top of this file)
 // and base.html's data-conn-online/offline already use for the same reason.
-function renderNotice(el, level, text){
+function renderNotice(el, level, text, persist){
   if (!el) return;
   el.textContent = '';
   if (!text) return;
   var notice = document.createElement('div');
   notice.className = 'pos-notice ' + level;
   notice.setAttribute('role', level === 'error' ? 'alert' : 'status');
+  // ut-docs#8142: persist=true marks page state that scheduleToastDismiss keeps.
+  if (persist) notice.setAttribute('data-persist', '');
   var body = document.createElement('span');
   body.className = 'notice-text';
   body.textContent = text;
@@ -1266,6 +1285,11 @@ function scheduleToastDismiss(){
     // ut-docs#6154: a reusable notice (shown again by later actions) is never
     // auto-removed, hidden or not; only its own dismiss button hides it.
     if (toast.hasAttribute('data-reusable') || toast.hidden) return;
+    // ut-docs#8142: data-persist marks page state (a notice describing the
+    // page's current condition, e.g. the shadow-documents banner) rather than
+    // a toast: never auto-removed. Unlike data-reusable it is not a slot that
+    // later actions show again, so its dismiss button removes it.
+    if (toast.hasAttribute('data-persist')) return;
     // errors persist until dismissed; a critical notice (ADR-0176) stays until
     // a manager acknowledges it -- it never auto-expires.
     if (toast.classList.contains('error') || toast.classList.contains('critical')) return;
@@ -1776,13 +1800,33 @@ var utBasketGen = 0, utResyncGen = -1;
 function utIsResync(d) {
   return !!(d && d.requestConfig && d.requestConfig.headers && d.requestConfig.headers['X-UT-Resync']);
 }
+// ut-docs#5961/#7398: an element marked data-own-error shows its own failure
+// notice, so the global banner stays quiet. A form[data-own-error] also owns
+// any request to its own hx-post path sent from elsewhere on the page: the
+// manager-PIN dialog re-posts the approved action from its own form.
+function utOwnsError(d) {
+  if (!d) return false;
+  if (d.elt && d.elt.closest && d.elt.closest('[data-own-error]')) return true;
+  var path = String((d.requestConfig && d.requestConfig.path) ||
+    (d.pathInfo && (d.pathInfo.finalRequestPath || d.pathInfo.requestPath)) || '').split('?')[0];
+  if (!path) return false;
+  var forms = document.querySelectorAll('form[data-own-error][hx-post]');
+  for (var i = 0; i < forms.length; i++) {
+    if (forms[i].getAttribute('hx-post') === path) return true;
+  }
+  return false;
+}
 // Returns htmx.ajax's promise (null when there is no #basket), so a caller can
 // act once the fresh basket has settled (ut-docs#5417's hint carry-over).
-window.utBasketResync = function () {
+window.utBasketResync = function (opts) {
   var b = document.getElementById('basket');
   if (!b || !window.htmx) return null;
   utResyncGen = utBasketGen;
-  return window.htmx.ajax('GET', '/ui/basket', { source: b, target: b, swap: 'outerHTML', headers: { 'X-UT-Resync': '1' } });
+  var headers = { 'X-UT-Resync': '1' };
+  // ut-docs#6925: a client that lost a tender's response asks the till to
+  // re-show the sale's receipt if the sale went through.
+  if (opts && opts.tenderLost) headers['X-UT-Tender-Lost'] = '1';
+  return window.htmx.ajax('GET', '/ui/basket', { source: b, target: b, swap: 'outerHTML', headers: headers });
 };
 document.addEventListener('htmx:beforeRequest', function (ev) {
   var d = ev.detail;
@@ -1842,13 +1886,13 @@ document.addEventListener('htmx:beforeSwap', function (ev) {
   function lost() {
     // The tender's response may never arrive; re-read the till's own basket.
     xhr = null;
-    setTimeout(function () { window.utBasketResync(); }, 0);
+    setTimeout(function () { window.utBasketResync({ tenderLost: true }); }, 0);
   }
   function recheck() {
     timer = 0;
     if (!rechecking) return;
     if (++tries > MAX_TRIES) { rechecking = false; tries = 0; release(); return; }
-    window.utBasketResync();
+    window.utBasketResync({ tenderLost: true });
   }
   document.body.addEventListener('htmx:confirm', function (ev) {
     var d = ev.detail || {};
@@ -1892,6 +1936,14 @@ document.addEventListener('htmx:beforeSwap', function (ev) {
     document.body.addEventListener(n, done);
   });
   document.body.addEventListener('htmx:afterSettle', paint);
+  // ut-docs#6925: a lost tender whose sale went through swaps the receipt into
+  // #basket; the Pay overlay (and its network-error alert) must not stay over
+  // it. Same close the split-tender path does on a recovered receipt.
+  document.body.addEventListener('htmx:afterSettle', function () {
+    if (!document.querySelector('#basket.receipt-view [data-testid="receipt-recovered-notice"]')) return;
+    var ov = document.getElementById('payment-overlay');
+    if (ov && ov.open) ov.close();
+  });
   // The server refused a second tender (another tab / the picker form).
   document.body.addEventListener('tender-in-flight', function () { notice(true); });
 })();
@@ -2221,7 +2273,7 @@ document.addEventListener('click', function(e){
     if (utIsResync(ev.detail)) return; // #5458: background re-sync fails quietly
     // ut-docs#5961: an element marked data-own-error shows its own inline
     // failure notice (plugin settings Test connection); no global banner too.
-    if (ev.detail && ev.detail.elt && ev.detail.elt.closest && ev.detail.elt.closest('[data-own-error]')) return;
+    if (utOwnsError(ev.detail)) return;
     // ut-docs#6919: a basket edit refused while a payment runs answers 409
     // with the tender-in-flight trigger, which shows the basket's own
     // "Payment in progress" notice; no generic server-error banner on top.
@@ -2322,7 +2374,7 @@ document.addEventListener('click', function(e){
     if (utIsPromptElt(el) || utIsTimedRequest(d, el)) d.timeout = window.utRequestTimeoutMs();
   });
   document.body.addEventListener('htmx:sendError', function(ev){
-    if (ev.detail && ev.detail.elt && ev.detail.elt.closest && ev.detail.elt.closest('[data-own-error]')) return; // ut-docs#5961
+    if (utOwnsError(ev.detail)) return; // ut-docs#5961
     if (utIsResync(ev.detail)) return; // #5458: background re-sync fails quietly
     var sd = ev.detail || {};
     var spath = (sd.pathInfo && (sd.pathInfo.finalRequestPath || sd.pathInfo.requestPath)) || '';
@@ -2336,7 +2388,7 @@ document.addEventListener('click', function(e){
   // repeat (network text); anything else may have applied (sticky timeout text,
   // ut-docs#5463: the till was slow, the link was fine).
   document.body.addEventListener('htmx:timeout', function(ev){
-    if (ev.detail && ev.detail.elt && ev.detail.elt.closest && ev.detail.elt.closest('[data-own-error]')) return; // ut-docs#5961
+    if (utOwnsError(ev.detail)) return; // ut-docs#5961
     var d = ev.detail || {};
     var rc = d.requestConfig || {};
     var verb = String(rc.verb || '').toLowerCase();
@@ -2494,6 +2546,8 @@ function initOfflineOverride(updateFn){
 // the page has none. A binding whose button left the document is closed
 // first, which releases a camera left open when the cashier navigates away.
 function utSellCamera(bind){
+  // ADR-0235 (amended 2026-12-09): the on-reader app has the camera for barcodes. A binding whose markup
+  // the server left out (the AI identify button on a reader) returns null from bind() and does nothing.
   var current = null;
   function sync(){
     if (current && current.btn.isConnected) return;
@@ -2704,6 +2758,19 @@ utSellCamera(function(){
 
     function setStatus(text){ status.textContent = text || ''; }
 
+    // Back camera by default; the switch button flips to the front one and the choice is remembered
+    // (a counter-top reader like the S710 may only have a usable front camera, ut-docs#7093).
+    function facingPref(){
+      try { return localStorage.getItem('ut.scan.facing') === 'user' ? 'user' : 'environment'; } catch (e) { return 'environment'; }
+    }
+    function switchCamera(){
+      try { localStorage.setItem('ut.scan.facing', facingPref() === 'user' ? 'environment' : 'user'); } catch (e) { /* storage off */ }
+      var wasOpen = !overlay.hidden;
+      if (!wasOpen) return;
+      close();
+      open();
+    }
+
     function open(){
       if (!overlay.hidden) return; // already open (button keeps focus; Space/Enter re-fires it)
       overlay.hidden = false;
@@ -2725,8 +2792,13 @@ utSellCamera(function(){
       // itself fails first; the .then() below still sees the rejection.
       var detectorReady = getDetector();
       detectorReady.catch(function(){});
-      navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
+      // 480x640 (the default) is too coarse for a 1D barcode: ask for full HD and continuous focus.
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: facingPref(), width: { ideal: 1920 }, height: { ideal: 1080 } } })
         .then(function(s){
+          try {
+            var vt = s.getVideoTracks()[0];
+            if (vt && vt.applyConstraints) vt.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(function(){});
+          } catch (e) { /* focus control is optional */ }
           // The cashier can close while the permission prompt / camera start is
           // still pending — never leave an orphaned live camera behind a hidden
           // overlay (nor let it scan and ring up a line the cashier can't see).
@@ -2809,6 +2881,8 @@ utSellCamera(function(){
 
     openBtn.addEventListener('click', open);
     closeBtn.addEventListener('click', close);
+    var switchBtn = document.getElementById('barcode-scan-switch');
+    if (switchBtn) switchBtn.addEventListener('click', switchCamera);
     return { btn: openBtn, close: close };
   });
 })();
@@ -2828,6 +2902,9 @@ utSellCamera(function(){
   });
   var locking = false;
   setInterval(function () {
+    // ADR-0235: while the customer pays on the reader's own screen no input
+    // reaches this page; suspend the lock and restart the count on resume.
+    if (window.__readerPaying) { last = Date.now(); return; }
     if (locking || (Date.now() - last) / 1000 <= secs) return;
     // ut-docs#2935: a display board (kitchen display, order board) is
     // watched, not touched. It keeps running; the server narrows its idle
@@ -4727,9 +4804,18 @@ window.utTabBarFade = function (el) {
   // The bottom bar's height, so the grid's last row scrolls clear of it.
   // The status row counts as 0 while it is hidden (on the phone sale
   // screen it lives in the ☰ drawer unless there is a problem to show).
+  // The chips that keep the status row on the phone sale screen (the same list as the
+  // `.statusbar:not(:has(...))` rule in app.css). `:has()` needs Chromium 105 and the
+  // Stripe S710 reader ships 95, where that rule is dropped and the row always covered the
+  // pay bar (ut-docs#7093); a class set here does the same on every WebView.
+  var SB_PROBLEMS = '.sb-conn.is-offline, .sb-main-till, .sb-cloud-auth:not(.is-selfhealing), .sb-move-pending, .sb-report-archive, .sb-disk-low, .sb-shop-currency, .sb-power, .sb-update.is-stuck';
+  function syncSbQuiet(sb) {
+    if (sb) sb.classList.toggle('sb-quiet', !sb.querySelector(SB_PROBLEMS));
+  }
   function measureBar() {
     watchSb();
     var sb = document.querySelector('.statusbar');
+    syncSbQuiet(sb);
     // While the drawer is open the row is its foot, not a bar over the
     // grid: keep the last at-rest value of --phone-sb-h.
     var sh = sb ? sb.getBoundingClientRect().height : 0;
@@ -4781,7 +4867,7 @@ window.utTabBarFade = function (el) {
     // taken its tap origin at pointerdown, before this click.
     if (t.closest('#nav-drawer a, #nav-drawer button, .statusbar a') && body.classList.contains('nav-drawer-open')) { setDrawer(false, false); return; }
     if (t.closest('.basket-phonebar')) { setSheet(true); return; }
-    if (t.closest('.basket-sheet-close')) { setSheet(false); }
+    if (t.closest('.basket-sheet-close, .tender-back')) { setSheet(false); }
   });
 
   document.addEventListener('keydown', function (e) {
@@ -4834,13 +4920,17 @@ window.utTabBarFade = function (el) {
   // offline, the polls that would settle fail, so online/offline measure too.
   var sbRO = window.ResizeObserver ? new ResizeObserver(function () { measureBar(); }) : null;
   var sbWatched = null;
+  var sbMO = window.MutationObserver ? new MutationObserver(function () { measureBar(); }) : null;
   function watchSb() {
-    if (!sbRO) return;
+    if (!sbRO && !window.MutationObserver) return;
     var sb = document.querySelector('.statusbar');
     if (sb === sbWatched) return;
-    if (sbWatched) sbRO.unobserve(sbWatched);
+    if (sbWatched && sbRO) sbRO.unobserve(sbWatched);
+    if (sbMO) sbMO.disconnect();
     sbWatched = sb;
-    if (sb) sbRO.observe(sb);
+    if (sb && sbRO) sbRO.observe(sb);
+    // A hidden row has no size, so the ResizeObserver cannot see a chip arrive in it.
+    if (sb && sbMO) sbMO.observe(sb, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
   }
   function measureNextFrame() { requestAnimationFrame(measureBar); }
   window.addEventListener('online', measureNextFrame);
@@ -4959,3 +5049,14 @@ window.utTabBarFade = function (el) {
     setTimeout(function () { if (!left) window.location.assign(href); }, 1500);
   }, true);
 })();
+
+// Shop type reset page: "Tick all" / "Untick all" for the value checkboxes
+// (nothing is ticked until the manager asks; the form still posts only ticks).
+document.addEventListener('click', function (e) {
+  var b = e.target.closest ? e.target.closest('[data-check-all]') : null;
+  if (!b) return;
+  var form = b.closest('form');
+  if (!form) return;
+  var on = b.getAttribute('data-check-all') === '1';
+  form.querySelectorAll('input[type="checkbox"][name="apply_values[]"]').forEach(function (c) { c.checked = on; });
+});

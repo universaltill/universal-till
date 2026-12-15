@@ -20,7 +20,7 @@ const (
 )
 
 func init() {
-	signingdevice.Register("cryptovision", func(s signingdevice.Settings) (tse.Device, signingdevice.VolumeLocator, error) {
+	signingdevice.Register("cryptovision", func(s signingdevice.Settings) (tse.Device, signingdevice.VolumeLocator, error) { // core-neutral:allow ADR-0229 vendor driver registration behind the tsecryptovision tag; moves with #7471
 		cfg := cryptovision.PlatformDefaults()
 		switch strings.TrimSpace(s.Get(SettingIOMode)) {
 		case "direct":

@@ -71,6 +71,11 @@ type catalogRowVM struct {
 	UpdatedAt string
 }
 
+// TagsJSON is the item's tags (ut-docs#7870) as the JSON array the card's
+// data-tags attribute carries: the item form's tag editor and the list's
+// tag filter read it. "[]" for an item without tags.
+func (v catalogRowVM) TagsJSON() string { return tagsJSON(v.Item.Tags) }
+
 // buildCatalogRows assembles the initial grid's card view models from the
 // whole-catalog listing maps — the one remaining place a full-list render
 // is correct (the /catalog page's first paint).
@@ -195,6 +200,12 @@ func writeCatalogRowOOB(w io.Writer, r *http.Request, repo *data.CatalogRepo, fu
 	// Best-effort like the price above: a missing stamp only means the
 	// editor's next save falls back to this till's own copy.
 	updatedAt, _, _ := repo.CatalogUpdatedAt(ctx, data.CatalogKindItem, itemID)
+	// ut-docs#7870: the card carries the item's tags. A failed read leaves
+	// the card without them (the form then shows none) and never drops the
+	// card itself.
+	if tags, err := repo.ItemTagsFor(ctx, itemID); err == nil {
+		itm.Tags = tags
+	}
 	name := "catalog_row_update_oob"
 	if insert {
 		name = "catalog_row_insert_oob"

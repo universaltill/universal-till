@@ -143,10 +143,45 @@ var adminTables = []adminTable{
 	// (ut-docs#3200) are personal data like the rest.
 	{name: "customers", pk: []string{"id"}, unique: []string{"loyalty_no"},
 		scrubOnRetire: []scrubCol{{"name", "''"}, {"phone", "NULL"}, {"email", "NULL"}, {"address", "NULL"}, {"loyalty_no", "NULL"},
-			{"notes", "NULL"}, {"phone_e164", "NULL"}, {"postcode", "NULL"}},
+			{"notes", "NULL"}, {"phone_e164", "NULL"}, {"postcode", "NULL"}, {"marketing_consent_at", "NULL"},
+			{"company_name", "NULL"}, {"vat_number", "NULL"}, {"billing_address", "NULL"},
+			{"delivery_address", "NULL"}, {"delivery_phone", "NULL"}, {"delivery_instructions", "NULL"},
+			{"address_company", "NULL"},
+			{"address_line1", "NULL"},
+			{"address_line2", "NULL"},
+			{"address_line3", "NULL"},
+			{"address_line4", "NULL"},
+			{"address_city", "NULL"},
+			{"address_region", "NULL"},
+			{"address_country", "NULL"},
+			{"billing_company", "NULL"},
+			{"billing_line1", "NULL"},
+			{"billing_line2", "NULL"},
+			{"billing_line3", "NULL"},
+			{"billing_line4", "NULL"},
+			{"billing_postcode", "NULL"},
+			{"billing_city", "NULL"},
+			{"billing_region", "NULL"},
+			{"billing_country", "NULL"},
+			{"delivery_company", "NULL"},
+			{"delivery_line1", "NULL"},
+			{"delivery_line2", "NULL"},
+			{"delivery_line3", "NULL"},
+			{"delivery_line4", "NULL"},
+			{"delivery_postcode", "NULL"},
+			{"delivery_city", "NULL"},
+			{"delivery_region", "NULL"},
+			{"delivery_country", "NULL"}},
 		onPrune: func(ctx context.Context, tx *sql.Tx, id any) error {
 			return stripCustomerFromHeldSales(ctx, tx, fmt.Sprint(id), false)
 		}},
+	// ut-docs#8120 slice 3: a note per visit follows its customer to every
+	// till (read-only there). After customers (FK); a customer's erasure
+	// deletes its notes on the main till and the next pull prunes the copies.
+	{name: "customer_visit_notes", pk: []string{"id"}},
+	// Owner 2026-12-12: a customer's Address and Billing address with history
+	// (valid_from/valid_to). Same FK order and erase rule as the notes.
+	{name: "customer_address", pk: []string{"id"}},
 	// plugin_id is till-local derived state (which plugin installed on THIS
 	// till owns the method) — importing it re-hijacks a repaired built-in
 	// from a not-yet-upgraded primary (ADR-0031).
@@ -194,6 +229,11 @@ var adminTables = []adminTable{
 	{name: "role_permissions", pk: []string{"role", "action"}},
 	{name: "items", pk: []string{"id"}, hasIsActive: true, unique: []string{"sku"}},
 	{name: "item_barcodes", pk: []string{"barcode"}},
+	// Owner 2026-12-13: a photo added on the main till must show on every
+	// till. Thumbnail rows only (scanAdmin filters; applyAdmin's prune skips
+	// every other role). After items (FK). Migration 158 adds the
+	// sync_admin_version triggers; 042's sell-screen triggers fire on apply.
+	{name: "item_images", pk: []string{"id"}},
 	// stickyNonBlankCols: []string{"sku"} — ut-docs#2246: without this, a
 	// primary still behind on ut-docs#1900 (or its own #2230 fix) that keeps
 	// sending a blank sku for a variant this replica already backfilled
@@ -255,6 +295,20 @@ var adminTables = []adminTable{
 	// gate already covering item_modifier_groups/options. Its three
 	// sync_admin_version triggers ship in migration 025.
 	{name: "item_modifier_group_links", pk: []string{"item_id", "group_id"}},
+	// ut-docs#7870 (ADR-0246): the shop's tag vocabulary and which item
+	// carries which tag — catalogue structure of the same shop-wide kind as
+	// the link tables around it; a replica without them would show every
+	// item untagged and its tag filter empty. tags sits before item_tags
+	// (item_tags FKs onto tags(id) and items(id), items is applied above).
+	// tags.id is derived from tag_key (tagID), so a tag removed as unused
+	// and written again arrives under the id the replica already knows and
+	// the upsert never meets the UNIQUE tag_key under another id; tag_key
+	// is still listed as unique for the FK-blocked-prune mangle, though
+	// nothing but item_tags (ON DELETE CASCADE) references a tag. Mutation
+	// is primary-only through the catalogue's requirePrimary gate. Their
+	// sync_admin_version triggers ship in migration 143.
+	{name: "tags", pk: []string{"id"}, unique: []string{"tag_key"}},
+	{name: "item_tags", pk: []string{"item_id", "tag_id"}},
 	// ADR-0094 / ut-docs#1915: which CATEGORIES offer which modifier group,
 	// so every item in the category inherits it at sale time — catalog
 	// structure of exactly the same shop-wide kind as
@@ -404,6 +458,12 @@ var adminTables = []adminTable{
 // Grouped by why, not alphabetically — the reason is what matters to a
 // reviewer of a future migration, and several tables share one.
 var nonAdminTables = map[string]string{
+	"sale_customer_address": "which address rows of the customer a sale used (migration 155): a till-local link written with the sale, like the sales it belongs to; wiped with the customer",
+	// ut-docs#7941: the staff roster (names only, "who did it?"). OPEN: it
+	// should reach every till of the shop (a roster slice with its own bundle
+	// section and ADR-0155 §3 decision for the cloud); until then each till
+	// keeps its own list, so it is classified here, not guessed as synced.
+	"staff": "the staff roster (names only) for the sale screen's who-did-it picker (ut-docs#7941) — per-till for now, NOT yet synced to other tills; the roster-sync slice moves it to adminTables",
 	// ut-docs#7306 (ADR-0063 Amendment 1): which payee rows this till kept because the main till's bundle lacks them.
 	"payee_kept_local": "ids of payout-only worker rows this till kept locally because the main till's bundle does not carry them (ut-docs#7306) — per-till marker, never synced",
 	// ut-docs#3697 (ADR-0149 §3): the plugin-records channel.
@@ -413,15 +473,20 @@ var nonAdminTables = map[string]string{
 	// Already named in this var's own top comment above.
 	"sales_pushed":            "which of this till's own sales the main till has accepted (ut-docs#7596): replica-local push bookkeeping, never synced",
 	"register_devices":        "which device each register belongs to (ut-docs#7098): this till's own link table, rebuilt by enrolment on each till, never synced",
-	"notifications":           "this till's own notification centre rows (ADR-0193): local producers and the cloud notices this device pulled (ADR-0176); per-till read state, never synced",
+	"notifications":           "this till's own notification centre rows (ADR-0193): local producers and the cloud notices this device pulled (ADR-0176); per-till read state, never synced; a satellite gets the main till's cloud rows over /api/sync/notices (ut-docs#7579), never through the admin bundle",
 	"sessions":                "till-local login sessions — meaningless off the issuing till",
-	"item_images":             "item photos — files don't travel over this bundle (D2 limit)",
+	"gallery_file_state":      "which gallery picture files are on THIS till's disk (migration 141, ut-docs#7101): download and cache bookkeeping, per-till, never synced; a replica gets the files over /api/sync/assets and checks the disk",
+	"till_capabilities":       "what each enrolled till reported it can do (ADR-0259): the main till's own bookkeeping, never synced",
+	"order_no_issued":         "which order number the main till gave to which sale id (ADR-0259 idempotency token): till-local, never synced",
+	"item_photo_outbox":       "item photos this till took and has not yet handed to the main till (owner 2026-12-13): till-local send queue, deleted once the main has the photo; travels in a full backup only",
 	"payment_attempts":        "this till's own record of one card-present payment attempt (ut-docs#6455, ADR-0198 §2.3): written before the tap, settled against the provider; till-local, so no journal, snapshot, bundle or roster — it travels in a full backup only",
 	"payment_leg_journal":     "this till's own append-only journal of every electronic payment leg (ut-docs#6653, ADR-0136 Decision 9): written before the provider is asked, closed in the sale's own transaction, read at boot to return a capture that never became a sale; till-local, so no journal, snapshot, bundle or roster — it travels in a full backup only",
 	"card_readers":            "this till's own card reader registry (ut-docs#6566): provider reader ids are device specific, so it never leaves the till — no journal, snapshot, bundle or roster; it travels in a full backup only",
 	"card_reader_credentials": "the identity of a paired phone card reader (ut-docs#6538, ADR-0198 §6.3): the SHA-256 of its bearer and the TLS pin it was approved on; a credential of THIS till's own readers, so it never leaves the till — no journal, snapshot, bundle or roster; it travels in a full backup only",
 	"setting_meta":            "the version (ver, origin, time) of each typed-registry core setting on THIS till, the base of the cloud's conditional remote edit (shop-config design, migration 118); only the main till reports it and a replica never originates a shop-wide value, so the value syncs in `settings` and its version stays till-local; it travels in a full backup only",
+	"refund_attempts":         "which refund_attempt_id already became a recorded return (ut-docs#7846): till-local dedupe, written in the return's own transaction; never synced, travels in a full backup only",
 	"refund_leg_refunds":      "what each refund sent back to each original payment leg (ut-docs#6649): till-local netting state, written after the provider approved; a sale without rows falls back to netting the method's earlier refunds, so nothing needs to leave the till",
+	"refund_leg_choices":      "what the refund form asked for (sale line quantities, method, chosen payment) beside the journal leg it opened (ut-docs#7692): till-local, read only to refill the refund screen while that refund is unconfirmed; ids only, so nothing needs to leave the till",
 
 	// Migration runner's own bookkeeping (created by internal/db's migrator,
 	// not a numbered migration file itself) — which migrations have applied
@@ -482,6 +547,10 @@ var nonAdminTables = map[string]string{
 	"fiscal_order_starts":                  "in-flight German TSE order-capture (Bestellung-V1) state from fiscal.order.start (ADR-0138 D3), keyed 1:1 on the order's own id — per-order, per-till, same reasoning as fiscal_sign_starts above; an order captured on one till and tendered on another simply omits order_id (the honest degraded case)",
 	"fiscal_tse_signatures":                "completed TSE signatures, keyed 1:1 on sale_id — per-sale, per-till",
 	"fiscal_tse_reconciled_signatures":     "TSE signatures a fiscal.sign.reconcile.ask sweep confirmed after the fact for a sale that completed unsigned (ADR-0077 D3), keyed 1:1 on sale_id — per-sale, per-till, same reasoning as fiscal_tse_signatures above; kept as its own table so no receipt render path ever reads it (D4)",
+	"fiscal_signing_outages":               "when this till's signing was skipped (breaker open or owner switch off) and how many sales were unsigned in it (owner decision 2026-12-11, migration 148) — per-till bookkeeping, never synced",
+	"unsigned_sales_dispatch":              "which unsigned sales this till exported or sent, and the send retry state (owner decision 2026-12-11, migration 148) — per-sale, per-till, never synced",
+	"shop_type_default":                    "this till's cache of the shop-type defaults (ADR-0254): seeded from the code templates, refreshed from the cloud by each till itself — never part of the LAN admin bundle",
+	"setting_change_log":                   "the shop's setting history (ADR-0254, ut-docs#8123): written on the till that made the change, never part of the LAN admin bundle; for a paid shop the main till uploads it to the cloud later (ADR-0255, entry_id is the idempotency key)",
 	"fiscal_device_receipts":               "what Turkey's ÖKC device printed for a sale, keyed 1:1 on sale_id — per-sale, per-till, same shape as fiscal_tse_signatures above",
 	"fiscal_receipt_evidence":              "the QR payload + lines a fiscal.sign.ask signer returned for a sale (ut-docs#2880), keyed 1:1 on sale_id — per-sale, per-till, same reasoning as fiscal_tse_signatures above",
 	"shifts":                               "cashier shift open/close, register-scoped — per-till operational history, same reasoning as sales",
@@ -557,19 +626,21 @@ var nonAdminTables = map[string]string{
 	"import_source_links": "which local record an API-source import's (source, entity, external_id) became — main-till import bookkeeping, never synced (ut-docs#4429)",
 	// ADR-0162 §4 (ut-docs#4463): only the main till pulls the cloud
 	// catalogue; additional tills get the resulting catalogue rows, never
-	// the cloud-id bookkeeping or its refusal log.
+	// its refusal log. The link map itself travels read-only as its own
+	// bundle (ut-docs#7183, ADR-0162 §4 amendment 2026-12-10).
 	// ADR-0168 §5 (ut-docs#4748): the sealed customer import is applied on
 	// the main till only; its salt and the erased-customer suppression
 	// hashes stay on that till (the salt never leaves it).
-	"customer_import_salt":    "this till's random salt for customer-import baselines and erasure hashes — main-till only, never synced, never leaves the till (ut-docs#4748)",
-	"customer_erasure_hashes": "salted email/phone hashes of customers erased on this till, so an import never recreates them — main-till bookkeeping, never synced (ut-docs#4748)",
-	"cloud_links":             "which local record a cloud catalogue row (entity, cloud_id) became — main-till pull bookkeeping, never synced (ut-docs#4463)",
-	"cloud_apply_failures":    "the latest refusal per pulled cloud catalogue row — main-till pull bookkeeping, never synced (ut-docs#4463)",
-	"cloud_retired":           "option sets the cloud pull could only retire, whose delete it retries — main-till pull bookkeeping, never synced (ut-docs#4522)",
-	"cloud_outbox":            "the main till's catalogue edits not yet answered by the cloud — main-till upload bookkeeping, never synced (ut-docs#4464)",
-	"cloud_outbox_suppress":   "a flag row that lives only inside the pull's own write transaction — never synced (ut-docs#4464)",
-	"stock_upload_outbox":     "the main till's changed on-hand rows not yet answered by the cloud — main-till upload bookkeeping, never synced (ut-docs#4763)",
-	"stock_upload_state":      "this till's stock-upload stream id (the identity of its movement sequence) — main-till upload bookkeeping, never synced (ut-docs#4763)",
+	"customer_import_salt":     "this till's random salt for customer-import baselines and erasure hashes — main-till only, never synced, never leaves the till (ut-docs#4748)",
+	"customer_erasure_hashes":  "salted email/phone hashes of customers erased on this till, so an import never recreates them — main-till bookkeeping, never synced (ut-docs#4748)",
+	"cloud_links":              "which local record a cloud catalogue row (entity, cloud_id) became — NOT an admin table: the main till serves it read-only as its own bundle (GET /api/sync/cloud-links, SyncCloudLinksRepo; entity, cloud_id, local_id, version, base; gen/echo per till), ADR-0162 §4 amendment 2026-12-10 (ut-docs#7183)",
+	"cloud_links_sync_version": "the change counter of the cloud-links bundle (ut-docs#7183) — sync-internal, per-database, same reasoning as sync_admin_version",
+	"cloud_apply_failures":     "the latest refusal per pulled cloud catalogue row — main-till pull bookkeeping, never synced (ut-docs#4463)",
+	"cloud_retired":            "option sets the cloud pull could only retire, whose delete it retries — main-till pull bookkeeping, never synced (ut-docs#4522)",
+	"cloud_outbox":             "the main till's catalogue edits not yet answered by the cloud — main-till upload bookkeeping, never synced (ut-docs#4464)",
+	"cloud_outbox_suppress":    "a flag row that lives only inside the pull's own write transaction — never synced (ut-docs#4464)",
+	"stock_upload_outbox":      "the main till's changed on-hand rows not yet answered by the cloud — main-till upload bookkeeping, never synced (ut-docs#4763)",
+	"stock_upload_state":       "this till's stock-upload stream id (the identity of its movement sequence) — main-till upload bookkeeping, never synced (ut-docs#4763)",
 
 	// Local bookkeeping with no shop-wide meaning.
 	"issue_reports_sent": "dedup record of bug reports already sent FROM this till",
@@ -832,6 +903,9 @@ var PerTillSettingPrefixes = []string{
 	// THIS till ("restore.receipt_floor", "restore.z_floor.<kind>",
 	// "restore.marker"): they guard this till's own receipt/Z sequences.
 	"restore.",
+	// ADR-0214 D3 (ut-docs#7435): the important-plugin-setting notices raised
+	// on THIS till (a local list, never reported, never synced).
+	"plugins.change_notices",
 	// ut-docs#6538: whether THIS main till takes phone card reader pairing.
 	"card_readers.phone_pairing",
 	// ut-docs#6538 phase 2: the phone of its main THIS additional till used
@@ -851,6 +925,9 @@ var PerTillSettingPrefixes = []string{
 	// ADR-0234 section 11 (ut-docs#7374): whether THIS till follows the
 	// cloud's main-till designation (default off; the owner switches it).
 	"tills.main_handover_enabled",
+	// Owner decision 2026-12-11: the unsigned-sales send mode, destination and
+	// the host the manager confirmed belong to THIS till (its own outbox).
+	"fiscal.unsigned_send.",
 	"sync.", "printer.", "display.", "reports.eod_", FiscalPendingSignRetriesSettingsKey, AutoUpdateLastAttemptSettingsKey,
 	// ut-docs#2738: this replica's follow bookkeeping (full keys, like the
 	// one above). sync.main_version, the main till's pinged version, is
@@ -1122,6 +1199,15 @@ func (r *SyncAdminRepo) scanAdmin(ctx context.Context) (AdminBundle, error) {
 			}
 			recs = kept
 		}
+		if t.name == "item_images" {
+			kept := recs[:0]
+			for _, rec := range recs {
+				if fmt.Sprint(rec["role"]) == "thumbnail" {
+					kept = append(kept, rec)
+				}
+			}
+			recs = kept
+		}
 		if t.name == "plugin_storage" {
 			// ut-docs#1670: only FiscalRegisterDEPluginID's fiscal_register:
 			// namespace syncs — every other plugin's private KV state must
@@ -1216,6 +1302,11 @@ func (r *SyncAdminRepo) applyAdmin(ctx context.Context, bundle AdminBundle, res 
 	// with a PIN, and no row flips to or from payee through a bundle.
 	payeeFlips, err := sanitizeBundlePayees(ctx, tx, &bundle)
 	if err != nil {
+		return err
+	}
+	// Owner 2026-12-13: an item photo this till took and has not yet handed
+	// to the main is neither pruned nor replaced by the pull.
+	if err := dropPendingItemPhotos(ctx, tx, &bundle); err != nil {
 		return err
 	}
 
@@ -1327,6 +1418,17 @@ func (r *SyncAdminRepo) applyAdmin(ctx context.Context, bundle AdminBundle, res 
 		if t.name == "role_permissions" {
 			skipPrune = rolePermissionSkew
 		}
+		if t.name == "item_images" {
+			// Only thumbnail rows travel, so only they may be pruned: a
+			// replica's gallery/variant rows are the gallery fetcher's.
+			skipPrune = func(rec map[string]any) bool {
+				var role string
+				var pending int
+				err := tx.QueryRowContext(ctx, `SELECT role, EXISTS(SELECT 1 FROM item_photo_outbox o WHERE o.item_id = item_images.item_id)
+				  FROM item_images WHERE id = ?`, rec["id"]).Scan(&role, &pending)
+				return err != nil || role != "thumbnail" || pending == 1
+			}
+		}
 		if t.name == "users" {
 			// A payee that a payout row names is the legal record of who was
 			// paid: never pruned (ADR-0063 amendment 1, ERA 1996 s.27J).
@@ -1363,6 +1465,7 @@ func (r *SyncAdminRepo) applyAdmin(ctx context.Context, bundle AdminBundle, res 
 	}
 
 	// Phase 2 — upserts in FK order.
+	var appliedSettingKeys []string // run through the write hooks after commit (ut-docs#8214)
 	for _, t := range adminTables {
 		recs, ok := bundle.Tables[t.name]
 		if !ok {
@@ -1448,6 +1551,11 @@ func (r *SyncAdminRepo) applyAdmin(ctx context.Context, bundle AdminBundle, res 
 		if err := upsertRows(ctx, tx, t, cols, toApply); err != nil {
 			return fmt.Errorf("apply %s: %w", t.name, err)
 		}
+		if t.name == "settings" {
+			for _, rec := range toApply {
+				appliedSettingKeys = append(appliedSettingKeys, fmt.Sprint(rec["key"]))
+			}
+		}
 	}
 
 	// ut-docs#3697: the primary's plugin snapshots replace this till's. A
@@ -1471,6 +1579,10 @@ func (r *SyncAdminRepo) applyAdmin(ctx context.Context, bundle AdminBundle, res 
 	// are dropped here: a pulled barcode symbology set must take effect on
 	// the next scan, not at the next restart (ut-docs#2979).
 	invalidateBarcodeSymbologyCache(r.db)
+	// The same raw write skips the per-key write hooks too (ut-docs#8214).
+	for _, k := range appliedSettingKeys {
+		runSettingWriteHook(k)
+	}
 	return nil
 }
 
@@ -2417,6 +2529,11 @@ var ShopWideSettingPrefixes = []string{
 	// (ut-docs#7469): stock_locations sync whole-row from the main till, so
 	// the switch is the shop's, the same on every till.
 	"locations.address_enabled",
+	// ut-docs#7941: whether the till asks "who did it?" when an item is
+	// added is the shop's choice, the same on every till.
+	"sell.ask_staff",
+	// ut-docs#8120: whether a cashier may add a customer is the shop's choice.
+	"customers.cashier_quick_add",
 	// Delivery service state and unmapped-line policy are the shop's
 	// choice, the same on every till (ut-docs#6988).
 	"delivery.",
@@ -2433,6 +2550,18 @@ var ShopWideSettingPrefixes = []string{
 	// ut-docs#3707: the main till's receipts-to-replicas switch (exact key,
 	// carved out of the per-till "sync." family in perTillSetting).
 	SyncReceiptsToReplicasKey,
+	// ut-docs#7416: whether the main till wants the acting operator's PIN
+	// on /api/sync/users/apply -- the shop's security posture. It travels
+	// in the admin bundle so a promoted till keeps it; only the main till
+	// reads it.
+	"users.apply_elevation_required",
+	// ut-docs#7417: whether the main till re-checks PIN uniqueness from a
+	// sealed new PIN; the replica reads its mirror to decide to seal.
+	"users.apply_pin_recheck",
+	// ut-docs#7905: whether the main till wants the holder's PIN on
+	// /api/sync/settings/apply; same posture and bundle rule as the users
+	// switch above, only the main till reads it.
+	"settings.apply_elevation_required",
 	// Kiosk behaviour, the idle-lock policy, shop-wide report options
 	// (reports.eod_* is per-till), auto-update schedule, setup state.
 	"kiosk.", "auth.", "reports.", "update.", "setup.",
@@ -2448,6 +2577,12 @@ var ShopWideSettingPrefixes = []string{
 	// classified on purpose, since most of that family is per-till.
 	"marketplace.store_id", "marketplace.merchant_id",
 	"marketplace.telemetry_opt_in",
+	// ADR-0258: the owner's opt-in for a free shop to upload its provider key to the
+	// cloud. One answer for the whole shop, not per till.
+	"cloud.provider_key_upload_optin",
+	// ADR-0260: how the shop connected Stripe (the Stripe App or its own key). One
+	// answer for the whole shop, set by the cloud.
+	"payments.stripe.credential_source", // core-neutral:allow ADR-0260 shop-wide classification of the Stripe credential source
 	// Reviewed in ut-docs#2950 and kept shop-wide (diagnostics.*,
 	// cloudsync.* and install.* moved to PerTillSettingPrefixes then):
 	// - till.name is the main till's name; a replica's own is sync.till_name.
@@ -2481,6 +2616,13 @@ func SettingScope(key string) SettingScopeKind {
 	return SettingUnclassified
 }
 
+// isRemovedPayeeRec reports whether an incoming users record is a payee the
+// main till removed: the stored username is exactly "payee:~<id>", the marker
+// IsRemovedPayee reads (never the display name, ut-docs#7319).
+func isRemovedPayeeRec(rec map[string]any) bool {
+	return fmt.Sprint(rec["role"]) == PayeeRole && fmt.Sprint(rec["username"]) == removedPayeeUsername(fmt.Sprint(rec["id"]))
+}
+
 // sanitizeBundlePayees makes the users table of an incoming admin bundle safe
 // for payee rows: an incoming payee row is forced inactive and PIN-less, and a
 // row whose local counterpart has the other kind (payee vs not) is dropped, so
@@ -2509,11 +2651,33 @@ func sanitizeBundlePayees(ctx context.Context, tx *sql.Tx, bundle *AdminBundle) 
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("sanitize payees: %w", err)
 	}
+	// A payee the main till removed (anonymised in place) is dropped from the
+	// bundle unless this till's own payouts name it (ADR-0063 Amendment 1,
+	// ut-docs#7320); the prune then deletes any copy held here. A read error
+	// aborts the apply: neither a wrong delete nor a shell.
+	named := map[string]bool{}
+	for _, rec := range recs {
+		if !isRemovedPayeeRec(rec) {
+			continue
+		}
+		id := fmt.Sprint(rec["id"])
+		if _, done := named[id]; done {
+			continue
+		}
+		n, err := ledgerNamesID(ctx, tx, id)
+		if err != nil {
+			return nil, fmt.Errorf("sanitize payees: %w", err)
+		}
+		named[id] = n
+	}
 	out := make([]map[string]any, 0, len(recs))
 	for _, rec := range recs {
 		in := fmt.Sprint(rec["role"]) == PayeeRole
 		if had, exists := local[fmt.Sprint(rec["id"])]; exists && had != in {
 			flips[fmt.Sprint(rec["id"])] = true // keep the local row as it is
+			continue
+		}
+		if in && isRemovedPayeeRec(rec) && !named[fmt.Sprint(rec["id"])] {
 			continue
 		}
 		if in {

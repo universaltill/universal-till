@@ -21,7 +21,7 @@ func TestWasmGuestSeesRealClocks(t *testing.T) {
 	grantPerm(t, d, pluginID, "storage")
 
 	w := NewWasmRuntime(t.TempDir())
-	if err := w.load(pluginID, "1.0.0", guest); err != nil {
+	if err := w.load(context.Background(), pluginID, "1.0.0", guest); err != nil {
 		t.Fatalf("load: %v", err)
 	}
 	before := time.Now()
@@ -79,7 +79,7 @@ func TestHostSecretSet(t *testing.T) {
 			grantPerm(t, d, pluginID, p)
 		}
 		w := NewWasmRuntime(t.TempDir())
-		if err := w.load(pluginID, "1.0.0", guest); err != nil {
+		if err := w.load(context.Background(), pluginID, "1.0.0", guest); err != nil {
 			t.Fatalf("load: %v", err)
 		}
 		w.db = d

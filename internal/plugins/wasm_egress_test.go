@@ -72,7 +72,7 @@ func egressTestCert(t *testing.T) (tls.Certificate, *x509.CertPool) {
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		BasicConstraintsValid: true,
 		IsCA:                  true,
-		DNSNames:              []string{"example.com", "*.example.com"},
+		DNSNames:              []string{"example.com", "*.example.com", "possystem-api-sandbox.fiskaltrust.eu"},
 		IPAddresses:           []net.IP{net.ParseIP("192.168.1.50"), net.ParseIP("10.0.0.5"), net.ParseIP("192.168.1.20")},
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
@@ -232,7 +232,7 @@ func TestHTTPEgress(t *testing.T) {
 			}
 			w := NewWasmRuntime(t.TempDir())
 			w.httpClient = env.client(pool)
-			if err := w.load(pluginID, "1.0.0", guest); err != nil {
+			if err := w.load(context.Background(), pluginID, "1.0.0", guest); err != nil {
 				t.Fatalf("load: %v", err)
 			}
 			w.hasNet[pluginID] = true
@@ -383,7 +383,7 @@ func TestHTTPEgressRedirectShapesAndLiteralForms(t *testing.T) {
 			}
 			w := NewWasmRuntime(t.TempDir())
 			w.httpClient = env.client(pool)
-			if err := w.load(pluginID, "1.0.0", guest); err != nil {
+			if err := w.load(context.Background(), pluginID, "1.0.0", guest); err != nil {
 				t.Fatalf("load: %v", err)
 			}
 			w.hasNet[pluginID] = true

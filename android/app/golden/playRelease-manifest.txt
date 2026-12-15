@@ -1,0 +1,36 @@
+activity com.universaltill.pos.MainActivity exported=true [action:android.intent.action.MAIN,category:android.intent.category.LAUNCHER]
+activity com.universaltill.pos.reader.ReaderActivity exported=true enabled=false [action:android.intent.action.MAIN,category:android.intent.category.LAUNCHER]
+application networkSecurityConfig=@xml/network_security_config
+package com.universaltill.pos
+permission com.universaltill.pos.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION protectionLevel=signature
+provider androidx.startup.InitializationProvider exported=false authorities=com.universaltill.pos.androidx-startup
+provider com.universaltill.pos.CaptureFileProvider exported=false authorities=com.universaltill.pos.captures
+receiver androidx.profileinstaller.ProfileInstallReceiver exported=true enabled=true permission=android.permission.DUMP [action:androidx.profileinstaller.action.BENCHMARK_OPERATION] [action:androidx.profileinstaller.action.INSTALL_PROFILE] [action:androidx.profileinstaller.action.SAVE_PROFILE] [action:androidx.profileinstaller.action.SKIP_FILE]
+receiver com.universaltill.pos.TillDeviceAdminReceiver exported=true permission=android.permission.BIND_DEVICE_ADMIN [action:android.app.action.DEVICE_ADMIN_ENABLED]
+service androidx.appcompat.app.AppLocalesMetadataHolderService exported=false enabled=false
+service com.universaltill.pos.TillService exported=false
+uses-feature android.hardware.bluetooth required=false
+uses-feature android.hardware.bluetooth_le required=false
+uses-feature android.hardware.camera required=false
+uses-feature android.hardware.location required=false
+uses-feature android.hardware.location.gps required=false
+uses-feature android.hardware.microphone required=false
+uses-feature android.hardware.wifi required=false
+uses-permission android.permission.ACCESS_FINE_LOCATION maxSdkVersion=30
+uses-permission android.permission.ACCESS_NETWORK_STATE
+uses-permission android.permission.ACCESS_WIFI_STATE
+uses-permission android.permission.BLUETOOTH maxSdkVersion=30
+uses-permission android.permission.BLUETOOTH_ADMIN maxSdkVersion=30
+uses-permission android.permission.BLUETOOTH_CONNECT
+uses-permission android.permission.BLUETOOTH_SCAN
+uses-permission android.permission.CAMERA
+uses-permission android.permission.CHANGE_WIFI_MULTICAST_STATE
+uses-permission android.permission.FOREGROUND_SERVICE
+uses-permission android.permission.FOREGROUND_SERVICE_SPECIAL_USE
+uses-permission android.permission.INTERNET
+uses-permission android.permission.MODIFY_AUDIO_SETTINGS
+uses-permission android.permission.POST_NOTIFICATIONS
+uses-permission android.permission.RECORD_AUDIO
+uses-permission android.permission.WAKE_LOCK
+uses-permission com.universaltill.pos.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+uses-sdk minSdkVersion=24 targetSdkVersion=36

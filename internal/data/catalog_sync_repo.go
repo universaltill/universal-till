@@ -30,6 +30,7 @@ type SyncItemState struct {
 	HasTax         bool
 	IsActive       bool
 	StockUntracked bool
+	ItemType       string // items.item_type (ut-docs#4214)
 	Description    string // "" = none
 	AgeRestricted  bool
 	// NetQuantityValue/NetQuantityUnit are the stored pair (both nil = none).
@@ -47,10 +48,10 @@ func (r *CatalogRepo) SyncItemState(ctx context.Context, q SyncQuerier, itemID s
 	var rate, nqValue sql.NullInt64
 	var nqUnit sql.NullString
 	err := q.QueryRowContext(ctx, `
-SELECT i.id, i.name, COALESCE(i.sku, ''), i.base_price, i.category_id, i.tax_code_id, t.rate_basis_points, i.is_active, i.stock_untracked,
+SELECT i.id, i.name, COALESCE(i.sku, ''), i.base_price, i.category_id, i.tax_code_id, t.rate_basis_points, i.is_active, i.stock_untracked, i.item_type,
        COALESCE(i.description, ''), i.age_restricted, i.net_quantity_value, i.net_quantity_unit
 FROM items i LEFT JOIN tax_codes t ON t.id = i.tax_code_id
-WHERE i.id = ?`, itemID).Scan(&st.ID, &st.Name, &st.SKU, &st.BasePrice, &cat, &tax, &rate, &st.IsActive, &st.StockUntracked,
+WHERE i.id = ?`, itemID).Scan(&st.ID, &st.Name, &st.SKU, &st.BasePrice, &cat, &tax, &rate, &st.IsActive, &st.StockUntracked, &st.ItemType,
 		&st.Description, &st.AgeRestricted, &nqValue, &nqUnit)
 	if errors.Is(err, sql.ErrNoRows) {
 		return SyncItemState{}, false, nil

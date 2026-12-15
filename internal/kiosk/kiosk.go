@@ -23,7 +23,10 @@
 // stays false and no bridge is registered there.
 package kiosk
 
-import "sync"
+import (
+	"sync"
+	"sync/atomic"
+)
 
 // Bridge releases the native self-order kiosk pin. Called on a Go
 // goroutine; the implementation switches to its own UI thread. A nil
@@ -81,3 +84,8 @@ func RegisteredBridge() Bridge {
 	defer mu.RUnlock()
 	return bridge
 }
+
+// PinReadyProvider answers "may native code request the self-order pin?"
+// (ut-docs#8000). Set by internal/pages at boot and read by
+// mobile.KioskPinReady. nil (no server yet) means not ready.
+var PinReadyProvider atomic.Pointer[func() bool]

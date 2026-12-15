@@ -169,12 +169,11 @@ func TestReportArchiveChip(t *testing.T) {
 			t.Fatalf("a manager's chip must link to the retention card: %q", got)
 		}
 	})
-	t.Run("cashier: words, no link", func(t *testing.T) {
+	t.Run("cashier: no chip (settings permission only, ut-docs#8072)", func(t *testing.T) {
 		_, _, d := newFullAuthDeps(t)
 		setKV(t, d, refused)
-		got := getReportArchiveChip(t, d, auth.User{ID: "c1", Role: "cashier"})
-		if !strings.Contains(got, "Report upload refused") || strings.Contains(got, "href=") {
-			t.Fatalf("cashier chip = %q", got)
+		if got := getReportArchiveChip(t, d, auth.User{ID: "c1", Role: "cashier"}); got != "" {
+			t.Fatalf("cashier chip = %q, want empty", got)
 		}
 	})
 	t.Run("till mode: empty", func(t *testing.T) {
@@ -228,5 +227,94 @@ func TestSettingsUpsert_RefusesReportRetentionMode(t *testing.T) {
 		if got, ok, _ := dp.Settings.Get(t.Context(), common.KeyReportRetentionMode); ok {
 			t.Fatalf("upsert stored the mode %q", got)
 		}
+	}
+}
+
+// ---- ut-docs#8072: not-main and parked states of the status chip ----
+
+func seedParked(t *testing.T, d *common.Deps) {
+	t.Helper()
+	seedTwoArchives(t, d)
+	repo := data.NewPOSRepo(d.Db)
+	rows, err := repo.ListUnackedReportArchives(t.Context(), "", 10)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("seed: %v %d", err, len(rows))
+	}
+	for _, r := range rows {
+		if ok, err := repo.MarkReportArchiveParked(t.Context(), r.ID, "", time.Now()); err != nil || !ok {
+			t.Fatalf("park: %v %v", ok, err)
+		}
+	}
+}
+
+func TestReportArchiveChip_NotMainParkedAndOrder(t *testing.T) {
+	t.Run("not main", func(t *testing.T) {
+		_, _, d := newFullAuthDeps(t)
+		setKV(t, d, map[string]string{common.KeyReportRetentionMode: "cloud", data.ReportArchiveNotMainAtKey: "2026-10-01T00:00:00Z"})
+		got := getReportArchiveChip(t, d, mgrUser)
+		if !strings.Contains(got, "Reports not uploaded: not the main till") || !strings.Contains(got, `data-state="not_main"`) {
+			t.Fatalf("chip = %q", got)
+		}
+	})
+	t.Run("parked count", func(t *testing.T) {
+		_, _, d := newFullAuthDeps(t)
+		setKV(t, d, map[string]string{common.KeyReportRetentionMode: "cloud"})
+		seedParked(t, d)
+		got := getReportArchiveChip(t, d, mgrUser)
+		if !strings.Contains(got, "2 reports kept on this till") || !strings.Contains(got, `data-state="parked"`) {
+			t.Fatalf("chip = %q", got)
+		}
+	})
+	t.Run("till mode empty, back to cloud shows count", func(t *testing.T) {
+		_, _, d := newFullAuthDeps(t)
+		setKV(t, d, map[string]string{common.KeyReportRetentionMode: "till"})
+		seedParked(t, d)
+		if got := getReportArchiveChip(t, d, mgrUser); got != "" {
+			t.Fatalf("chip = %q, want empty in till mode", got)
+		}
+		setKV(t, d, map[string]string{common.KeyReportRetentionMode: "both"})
+		if got := getReportArchiveChip(t, d, mgrUser); !strings.Contains(got, "2 reports kept") {
+			t.Fatalf("chip = %q", got)
+		}
+	})
+	t.Run("order: not_main beats refused beats parked", func(t *testing.T) {
+		_, _, d := newFullAuthDeps(t)
+		setKV(t, d, map[string]string{common.KeyReportRetentionMode: "cloud", data.ReportArchiveCloudRefusedAtKey: "2026-10-01T00:00:00Z"})
+		seedParked(t, d)
+		if got := getReportArchiveChip(t, d, mgrUser); !strings.Contains(got, `data-state="refused"`) {
+			t.Fatalf("refused over parked: %q", got)
+		}
+		setKV(t, d, map[string]string{data.ReportArchiveNotMainAtKey: "2026-10-01T00:00:00Z"})
+		if got := getReportArchiveChip(t, d, mgrUser); !strings.Contains(got, `data-state="not_main"`) {
+			t.Fatalf("not_main over refused: %q", got)
+		}
+	})
+	t.Run("joined till hides not_main", func(t *testing.T) {
+		_, _, d := newFullAuthDeps(t)
+		setKV(t, d, map[string]string{common.KeyReportRetentionMode: "cloud", data.ReportArchiveNotMainAtKey: "2026-10-01T00:00:00Z", "sync.primary_url": "http://10.0.0.2:8080"})
+		if got := getReportArchiveChip(t, d, mgrUser); got != "" {
+			t.Fatalf("chip = %q, want empty on a joined till", got)
+		}
+	})
+}
+
+func TestReportArchiveChip_NoDialogCashierHidden(t *testing.T) {
+	_, _, d := newFullAuthDeps(t)
+	setKV(t, d, map[string]string{common.KeyReportRetentionMode: "cloud", data.ReportArchiveNotMainAtKey: "2026-10-01T00:00:00Z"})
+	if got := getReportArchiveChip(t, d, auth.User{ID: "c1", Role: "cashier"}); got != "" {
+		t.Fatalf("cashier must get no chip: %q", got)
+	}
+	got := getReportArchiveChip(t, d, mgrUser)
+	if !strings.Contains(got, "sb-item") || strings.Contains(got, "<dialog") || strings.Contains(got, "showModal") {
+		t.Fatalf("chip = %q", got)
+	}
+	if strings.Contains(got, "Join this till") || !strings.Contains(got, "make this till the main till") {
+		t.Fatalf("not-main hint must say make main, not join: %q", got)
+	}
+}
+
+func TestReportArchiveNotMainKeyIsPerTill(t *testing.T) {
+	if data.SettingScope(data.ReportArchiveNotMainAtKey) != data.SettingPerTill {
+		t.Fatalf("%s must be a per-till setting", data.ReportArchiveNotMainAtKey)
 	}
 }

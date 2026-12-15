@@ -171,7 +171,7 @@ func TestTillsRoster_UpdateNowButtonAndManualNote(t *testing.T) {
 		"MainVersion":     "1.4.0",
 	}
 	rec := httptest.NewRecorder()
-	req := auth.WithUser(httptest.NewRequest(http.MethodGet, "/ui/tills/roster", nil), auth.User{ID: "u1", Role: "manager"})
+	req := auth.WithUser(httptest.NewRequest(http.MethodGet, "/ui/tills/section/others", nil), auth.User{ID: "u1", Role: "manager"})
 	httpx.RenderPartial("ui/partials/tills_roster.html", m)(rec, req)
 	body := rec.Body.String()
 

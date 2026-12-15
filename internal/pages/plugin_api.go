@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"html"
 	"io"
 	"log"
@@ -17,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/db/plugindb"
 	"github.com/universaltill/universal-till/internal/enroll"
@@ -88,6 +90,13 @@ func registerPluginAPI(mux *http.ServeMux, d *common.Deps) {
 
 		if pluginID == "" || permission == "" {
 			http.Error(w, "missing required fields: plugin_id, permission", http.StatusBadRequest)
+			return
+		}
+
+		// ADR-0235: the on-reader app takes cards through these two grants;
+		// revoking either would end card payment there with no hint.
+		if buildinfo.OnReaderApp() && (permission == plugins.TapDevicePermission || permission == plugins.BrokerNetPermission) {
+			common.LocalizedError(w, r, http.StatusForbidden, "plugins.error.reader_permission_locked")
 			return
 		}
 
@@ -205,12 +214,20 @@ func handlePluginDataStatus(d *common.Deps) http.HandlerFunc {
 			return
 		}
 		out := map[string]any{
-			"removed":     true,
-			"retained":    info.Retained,
-			"purge_after": info.PurgeAfter.Format("2006-01-02"),
-			"message":     httpx.T(locale, "plugins.data.delete_now.removed_kept_days"),
+			"removed":  true,
+			"retained": info.Retained,
 		}
-		if info.Retained {
+		if !info.Retained {
+			// Held data is not deleted automatically, so only the soft-delete
+			// case carries the "then deleted" message and date (ut-docs#7240).
+			out["purge_after"] = info.PurgeAfter.Format("2006-01-02")
+			out["message"] = httpx.T(locale, "plugins.data.delete_now.removed_kept_days")
+		}
+		if info.RetentionUnknown {
+			// ut-docs#7240: held with no end date; no retain_until to show.
+			out["retention_unknown"] = true
+			out["reason"] = httpx.T(locale, "plugins.data.delete_now.retention_unknown")
+		} else if info.Retained {
 			out["retain_until"] = info.RetainUntil.Format("2006-01-02")
 			out["reason_key"] = info.ReasonKey
 			out["reason"] = pluginDataReason(locale, info.ReasonKey)
@@ -247,6 +264,9 @@ func handleDeletePluginData(d *common.Deps) http.HandlerFunc {
 		info, infoErr := plugins.DataManager().RemovedInfo(id)
 		err := plugins.DeletePluginDataNow(r.Context(), id)
 		switch {
+		case errors.Is(err, plugindb.ErrRetentionUnknown): // before ErrRetained, which it wraps
+			fail(http.StatusConflict, httpx.T(locale, "plugins.data.delete_now.retention_unknown"), map[string]any{"retention_unknown": true})
+			return
 		case errors.Is(err, plugindb.ErrRetained):
 			extra := map[string]any{"reason_key": info.ReasonKey, "retain_until": info.RetainUntil.Format("2006-01-02")}
 			fail(http.StatusConflict, pluginDataReason(locale, info.ReasonKey), extra)
@@ -355,6 +375,19 @@ func handleInstallFromMarketplace(d *common.Deps) http.HandlerFunc {
 				Retryable:  true,
 			})
 			writeInstallResponse(w, http.StatusConflict, false, "", "plugins.install.error.device_live")
+			return
+		}
+		// ut-docs#7657: the lazy registration above applies the ADR-0200
+		// honesty guards; when one of them kept this till unregistered, say
+		// why instead of failing on the missing credential further down.
+		if key, refused := lazyRegisterRefusalKey(ctx, d, effCfg); refused {
+			_ = statusStore.Save(ctx, plugins.InstallStatusRecord{
+				ListingID:  req.ListingID,
+				State:      plugins.InstallStateFailed,
+				MessageKey: key,
+				Retryable:  false,
+			})
+			writeInstallResponse(w, http.StatusConflict, false, "", key)
 			return
 		}
 		checkinAfterRegistration(d, effCfg) // ADR-0148 §2: an operator's install
@@ -1131,7 +1164,7 @@ func handleCheckUpdates(d *common.Deps) http.HandlerFunc {
 		}
 
 		locale, deviceArch := marketplace.TillCatalogKey(d.Cfg.DefaultLocale)
-		updateChecker := plugins.NewUpdateChecker(d.Db, d.CatalogRepo, locale, deviceArch)
+		updateChecker := plugins.NewUpdateChecker(d.Db, d.CatalogRepo, locale, deviceArch).FetchingWhenCold()
 		updates, err := updateChecker.CheckForUpdates(ctx)
 		if err != nil {
 			http.Error(w, fmt.Sprintf("Failed to check for updates: %v", err), http.StatusInternalServerError)
@@ -1361,4 +1394,34 @@ func handleExportPlugin(d *common.Deps) http.HandlerFunc {
 			log.Printf("Warning: export stream interrupted for %s v%s: %v", pluginID, version, err)
 		}
 	}
+}
+
+// lazyRegisterRefusalKey names why this till has no store identity after
+// EnsureRegistered: an ADR-0200 honesty guard refused the automatic
+// registration (ut-docs#7657). Operator-fixable guards (stop switch, notice)
+// get their own key; any other guard with no real store identity answers
+// plugins.install.error.not_registered (ut-docs#8012), so callers stop before
+// a cloud call the cloud would refuse (store_id required). ok=false when the
+// till has its credentials, or registration is allowed or it has an identity.
+func lazyRegisterRefusalKey(ctx context.Context, d *common.Deps, eff config.Config) (string, bool) {
+	if d == nil || d.Settings == nil || enroll.CredentialsComplete(eff.Marketplace) {
+		return "", false
+	}
+	allowed, why := enroll.ReportingAllowed(ctx, d.Cfg, d.Settings)
+	if allowed {
+		return "", false
+	}
+	switch why {
+	case enroll.ReasonStopped:
+		return "plugins.install.error.usage_facts_off", true
+	case enroll.ReasonNotice:
+		return "plugins.install.error.notice_pending", true
+	}
+	// Other guards (dev build, demo, never-register, country, replica, setup)
+	// are not something the operator can switch here. With no store identity
+	// the cloud would refuse the call (ut-docs#8012): refuse it here, non-retryable.
+	if !enroll.HasStoreIdentity() {
+		return "plugins.install.error.not_registered", true
+	}
+	return "", false
 }

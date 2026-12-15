@@ -253,6 +253,36 @@ func TestImportSystem_PartialCommitRendersRunAgain(t *testing.T) {
 	}
 }
 
+// ut-docs#7472: a gift voucher sample carries the #4262 type chip, a
+// standard one does not.
+func TestImportSystemResult_GiftVoucherSampleShowsTypeChip(t *testing.T) {
+	chdirRoot(t)
+	i18n, err := config.NewI18n("web/locales", "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	httpx.InitI18n(i18n, "en")
+	req := httptest.NewRequest(http.MethodPost, "/api/import/from-system", nil)
+	rec := httptest.NewRecorder()
+	renderImportSystemResult(rec, req, importSystemView{
+		PluginID: apiImportPluginID, EntryKey: "api", Mode: "commit",
+		Counts: catsync.Result{New: 2, GiftVouchers: 1, Samples: []catsync.Sample{
+			{Row: 1, ExternalID: "v1", Name: "Gutschein", Action: catsync.ActionNew, ItemType: "gift_voucher"},
+			{Row: 2, ExternalID: "s1", Name: "Mug", Action: catsync.ActionNew},
+		}},
+	})
+	body := rec.Body.String()
+	if n := strings.Count(body, `class="tag import-item-type"`); n != 1 {
+		t.Fatalf("chip count = %d, want 1:\n%s", n, body)
+	}
+	if !strings.Contains(body, `Gutschein <span class="tag import-item-type">`) {
+		t.Errorf("chip not on the voucher row:\n%s", body)
+	}
+	if !strings.Contains(body, "Mug</td>") {
+		t.Errorf("Mug row should end its name cell without a chip:\n%s", body)
+	}
+}
+
 // A key can have a shop-wide row and a per-till row; like the settings
 // editor, the shop-wide one decides set / not set.
 func TestImportSystem_SecretStatePrefersTheShopWideRow(t *testing.T) {
@@ -359,6 +389,23 @@ func TestImportSystemIssueText_UnknownCodeIsGeneric(t *testing.T) {
 	}
 }
 
+// englishOnlyIssueCodes are the catsync issue codes added since ADR-0160:
+// a code change adds the English text only and the other languages come
+// from Weblate, so the per-locale half of the test below cannot hold for
+// them at merge time. English is still required, and a translation that
+// has arrived must keep the English placeholders. A code leaves this list
+// never: the list only records which keys Weblate, not a PR, fills.
+var englishOnlyIssueCodes = map[string]bool{
+	catsync.IssueTagInvalid:  true, // ut-docs#7870
+	catsync.IssueTooManyTags: true, // ut-docs#7870
+
+	catsync.IssueItemTypeInvalid:  true, // ut-docs#7472
+	catsync.IssueItemTypeMismatch: true, // ut-docs#7472
+}
+
+// englishOnlyChangeNames is the same for the change names (ut-docs#7870).
+var englishOnlyChangeNames = map[string]bool{"tags": true}
+
 // Every catsync issue code has a translated text in every locale, with the
 // same placeholders as English.
 func TestCatsyncIssueCodes_HaveLocaleKeys(t *testing.T) {
@@ -379,7 +426,12 @@ func TestCatsyncIssueCodes_HaveLocaleKeys(t *testing.T) {
 		for _, loc := range []string{"ar", "fa", "tr"} {
 			got := httpx.T(loc, key)
 			if got == key || got == en {
-				t.Errorf("%s: %s missing or untranslated: %q", loc, key, got)
+				// Not translated yet is allowed only for a code Weblate
+				// fills; once its text arrives the placeholders are
+				// checked like every other code's.
+				if !englishOnlyIssueCodes[code] {
+					t.Errorf("%s: %s missing or untranslated: %q", loc, key, got)
+				}
 			} else if verbs(got) != verbs(en) {
 				t.Errorf("%s: %s has %d %%s, English has %d", loc, key, verbs(got), verbs(en))
 			}
@@ -396,7 +448,7 @@ func TestImportSystemChangeKeys_CoverCatsyncChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	httpx.InitI18n(i18n, "en")
-	for _, c := range []string{"name", "price", "category", "vat", "active", "barcode", "stock", "description", "age_restricted", "net_quantity"} {
+	for _, c := range []string{"name", "price", "category", "vat", "active", "barcode", "stock", "description", "age_restricted", "net_quantity", "tags"} {
 		key, ok := importSystemChangeKeys[c]
 		if !ok {
 			t.Errorf("change %q has no label key", c)
@@ -405,6 +457,9 @@ func TestImportSystemChangeKeys_CoverCatsyncChanges(t *testing.T) {
 		en := httpx.T("en", key)
 		if en == key {
 			t.Errorf("en.json has no %s", key)
+			continue
+		}
+		if englishOnlyChangeNames[c] {
 			continue
 		}
 		for _, loc := range []string{"ar", "fa", "tr"} {

@@ -31,7 +31,6 @@ func TestIssueReportsSaveSentListSentRoundTrip(t *testing.T) {
 		ID:         "rep-older",
 		Note:       "printer jammed",
 		CapturedAt: time.Date(2026, 8, 1, 9, 0, 0, 0, time.UTC),
-		HadAudio:   true,
 		ImageCount: 2,
 		Status:     "sent",
 	}
@@ -59,13 +58,13 @@ func TestIssueReportsSaveSentListSentRoundTrip(t *testing.T) {
 	if got[0].ID != "rep-newer" || got[1].ID != "rep-older" {
 		t.Fatalf("order = [%s, %s], want newest-captured first [rep-newer, rep-older]", got[0].ID, got[1].ID)
 	}
-	if got[0].Note != "screen froze" || !got[0].HadVideo || got[0].HadAudio || got[0].ImageCount != 0 {
+	if got[0].Note != "screen froze" || !got[0].HadVideo || got[0].ImageCount != 0 {
 		t.Fatalf("newer row fields wrong: %+v", got[0])
 	}
 	if !got[0].CapturedAt.Equal(newer.CapturedAt) {
 		t.Fatalf("newer CapturedAt = %v, want %v", got[0].CapturedAt, newer.CapturedAt)
 	}
-	if got[1].Note != "printer jammed" || !got[1].HadAudio || got[1].HadVideo || got[1].ImageCount != 2 {
+	if got[1].Note != "printer jammed" || got[1].HadVideo || got[1].ImageCount != 2 {
 		t.Fatalf("older row fields wrong: %+v", got[1])
 	}
 	if got[0].Status != "sent" || got[1].Status != "sent" {

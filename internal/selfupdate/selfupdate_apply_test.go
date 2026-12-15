@@ -87,6 +87,10 @@ type releaseServer struct {
 	mu        sync.Mutex
 	assetHits int      // requests to /asset/ (must stay 0 when a release is refused before download)
 	paths     []string // release-metadata paths asked for (/latest, /tags/<tag>), in order
+	// assetHook, when set, may answer an /asset/<name> request itself (n is
+	// the 1-based count of requests for that asset); true = handled.
+	assetHook  func(n int, w http.ResponseWriter, r *http.Request, name string) bool
+	assetCount map[string]int
 }
 
 // requested returns the release-metadata paths asked for so far.
@@ -98,7 +102,21 @@ func (rs *releaseServer) requested() []string {
 
 func newReleaseServer(t *testing.T, tag string, assets map[string][]byte) *releaseServer {
 	t.Helper()
-	rs := &releaseServer{tag: tag, assets: assets}
+	return newReleaseServerStalling(t, tag, assets, 0)
+}
+
+// newReleaseServerStalling is newReleaseServer whose first stallConns TCP
+// connections never complete the TLS handshake (ut-docs#7793).
+func newReleaseServerStalling(t *testing.T, tag string, assets map[string][]byte, stallConns int) *releaseServer {
+	t.Helper()
+	return newReleaseServerStallingAfter(t, tag, assets, 0, stallConns)
+}
+
+// newReleaseServerStallingAfter serves the first skipConns connections
+// normally, then stalls the TLS handshake of the next stallConns.
+func newReleaseServerStallingAfter(t *testing.T, tag string, assets map[string][]byte, skipConns, stallConns int) *releaseServer {
+	t.Helper()
+	rs := &releaseServer{tag: tag, assets: assets, assetCount: map[string]int{}}
 	mux := http.NewServeMux()
 	release := func(w http.ResponseWriter, r *http.Request) {
 		rs.mu.Lock()
@@ -129,10 +147,15 @@ func newReleaseServer(t *testing.T, tag string, assets map[string][]byte) *relea
 	mux.HandleFunc("/latest", release)
 	mux.HandleFunc("/tags/", release)
 	mux.HandleFunc("/asset/", func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(r.URL.Path, "/asset/")
 		rs.mu.Lock()
 		rs.assetHits++
+		rs.assetCount[name]++
+		n, hook := rs.assetCount[name], rs.assetHook
 		rs.mu.Unlock()
-		name := strings.TrimPrefix(r.URL.Path, "/asset/")
+		if hook != nil && hook(n, w, r, name) {
+			return
+		}
 		body, ok := rs.assets[name]
 		if !ok || body == nil {
 			http.NotFound(w, r)
@@ -140,10 +163,23 @@ func newReleaseServer(t *testing.T, tag string, assets map[string][]byte) *relea
 		}
 		w.Write(body)
 	})
-	rs.srv = httptest.NewTLSServer(mux)
-	t.Cleanup(rs.srv.Close)
+	if stallConns > 0 {
+		rs.srv = startStalledTLSAfter(t, skipConns, stallConns, mux)
+	} else {
+		rs.srv = httptest.NewTLSServer(mux)
+		t.Cleanup(rs.srv.Close)
+	}
 	useReleaseSource(t, rs.srv, rs.srv.URL)
+	if stallConns > 0 {
+		useFastTLSClient(t, rs.srv, transportTimeouts{dial: time.Second, tlsHandshake: 150 * time.Millisecond, responseHeader: 400 * time.Millisecond})
+	}
 	return rs
+}
+
+func (rs *releaseServer) hitsFor(name string) int {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	return rs.assetCount[name]
 }
 
 // installFixture is a fake portable install: a directory holding the "current"
@@ -401,10 +437,11 @@ func TestApplyRefusesReleaseWithoutChecksums(t *testing.T) {
 func TestApplyDownloadFailureAborts(t *testing.T) {
 	fix := newInstallFixture(t)
 	name := archiveNameFor("0.2.0")
-	// Archive listed in the release but 404s on download (nil body).
+	// Archive listed in the release (and in checksums.txt, which is read
+	// before the download, ut-docs#7793) but 404s on download (nil body).
 	newReleaseServer(t, "v0.2.0", map[string][]byte{
 		name:            nil,
-		"checksums.txt": []byte("irrelevant"),
+		"checksums.txt": []byte(sha256hex([]byte("x")) + "  " + name + "\n"),
 	})
 	err := Apply(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "download") {
@@ -519,13 +556,13 @@ func TestDownload(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	dst := filepath.Join(t.TempDir(), "f")
-	if err := download(context.Background(), srv.URL+"/ok", dst); err != nil {
+	if err := downloadVerified(context.Background(), srv.URL+"/ok", dst, sha256hex([]byte("payload"))); err != nil {
 		t.Fatalf("download: %v", err)
 	}
 	if got, _ := os.ReadFile(dst); string(got) != "payload" {
 		t.Errorf("downloaded %q", got)
 	}
-	if err := download(context.Background(), srv.URL+"/missing", dst); err == nil || !strings.Contains(err.Error(), "HTTP 404") {
+	if err := downloadVerified(context.Background(), srv.URL+"/missing", dst, "x"); err == nil || !strings.Contains(err.Error(), "HTTP 404") {
 		t.Errorf("err = %v, want HTTP 404", err)
 	}
 }

@@ -134,3 +134,15 @@ func lastPrivilegedUserGuard(ctx context.Context, repo *data.AuthRepo, target da
 	}
 	return ""
 }
+
+// authorizePayeeCreate decides an additional till's forwarded payee create
+// (op ensure_payee, ut-docs#7310) from the MAIN till's own row for the
+// actor: active, not itself a payee, and holding worker_allocation -- the
+// permission the payee endpoint demands on a single till
+// (authorizeUserChange gates on user_management, which is not this).
+func authorizePayeeCreate(ctx context.Context, repo *data.AuthRepo, actor data.UserRow) (bool, error) {
+	if !actor.IsActive || actor.Role == data.PayeeRole {
+		return false, nil
+	}
+	return repo.HasPermission(ctx, actor.Role, "worker_allocation")
+}

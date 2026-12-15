@@ -27,22 +27,29 @@
     var args = Array.prototype.slice.call(arguments, 1), i = 0;
     return String(template || '').replace(/%s/g, function () { return i < args.length ? args[i++] : ''; });
   }
-  // The Confirm label ("Pay %s on %s"): the amount and the reader name are
-  // wrapped in <bdi> so a right-to-left reader name next to a left-to-right
-  // amount (or the reverse) cannot reorder the sentence. DOM nodes only: the
-  // name is shop data and never goes through innerHTML (O4, #6566).
-  function setConfirmLabel(btn, template, amount, name) {
-    var args = [amount, name], i = 0, nodes = [];
+  // The Confirm label is two lines (ut-docs#8262): "Pay %s" (bold) and
+  // "on %s" (smaller). The amount and the reader name are wrapped in <bdi> so a
+  // right-to-left reader name next to a left-to-right amount (or the reverse)
+  // cannot reorder the text. DOM nodes only: the name is shop data and never
+  // goes through innerHTML (O4, #6566).
+  function confirmLine(cls, template, value) {
+    var span = document.createElement('span');
+    span.className = cls;
     String(template || '').split(/(%s)/).forEach(function (part) {
       if (part === '%s') {
         var b = document.createElement('bdi');
-        b.textContent = i < args.length ? args[i++] : '';
-        nodes.push(b);
+        b.textContent = value;
+        span.appendChild(b);
       } else if (part) {
-        nodes.push(document.createTextNode(part));
+        span.appendChild(document.createTextNode(part));
       }
     });
-    btn.replaceChildren.apply(btn, nodes);
+    return span;
+  }
+  function setConfirmLabel(btn, amount, name) {
+    btn.replaceChildren(
+      confirmLine('card-reader-confirm-pay', btn.getAttribute('data-label-pay'), amount),
+      confirmLine('card-reader-confirm-on', btn.getAttribute('data-label-on'), name));
   }
   function options(root) {
     return Array.prototype.slice.call((root || document).querySelectorAll('#card-reader-list .card-reader-option'));
@@ -71,11 +78,12 @@
     setExternal(ext);
     if (btn) {
       btn.disabled = false;
+      btn.hidden = false;
       if (ext) {
         btn.textContent = btn.getAttribute('data-label-external') || '';
       } else {
         var amount = btn.getAttribute('data-amount') || '';
-        setConfirmLabel(btn, btn.getAttribute('data-label'), amount, opt.getAttribute('data-name') || '');
+        setConfirmLabel(btn, amount, opt.getAttribute('data-name') || '');
       }
     }
   }
@@ -179,7 +187,7 @@
     var cbtn = byId('card-reader-confirm');
     var pre = options().filter(function (o) { return o.getAttribute('aria-checked') === 'true'; })[0];
     if (pre && pre.getAttribute('data-kind') === 'external') select(pre);
-    else if (cbtn && pre) setConfirmLabel(cbtn, cbtn.getAttribute('data-label'), cbtn.getAttribute('data-amount') || '', pre.getAttribute('data-name') || '');
+    else if (cbtn && pre) setConfirmLabel(cbtn, cbtn.getAttribute('data-amount') || '', pre.getAttribute('data-name') || '');
     var form = byId('card-reader-form');
     if (p.getAttribute('data-auto') === '1' && form) {
       var only = options().filter(selectable)[0];
@@ -295,7 +303,7 @@
       el.removeAttribute('aria-busy');
       var btn = byId('card-reader-confirm');
       var chosen = options().filter(function (o) { return o.getAttribute('aria-checked') === 'true'; })[0];
-      if (btn) btn.disabled = !chosen;
+      if (btn) { btn.disabled = !chosen; btn.hidden = !chosen; }
     }
     // A tender that needs a reader choice (nothing was charged): open the picker.
     var xhr = d.xhr;

@@ -99,7 +99,40 @@ const (
 	// of "entitlement."; read through StoreClaimed. Wording only: NEVER a
 	// sale gate (package doc).
 	KeyStoreClaimed = "entitlement.claimed"
+	// KeyTestShop: "true" | "false" — whether the cloud marks this shop a
+	// test (sandbox) shop (ADR-0204, ut-docs#6739). Written only when the
+	// block carries a JSON boolean, so an absent or unreadable value keeps
+	// the last one (a failed cloud read never flips a test shop to live).
+	// Read through TestShop. Display only (banner, receipt line): NEVER a
+	// sale gate, and no provider name anywhere in core.
+	KeyTestShop = "entitlement.test_shop"
+	// KeyCatalogTagsUpload: "true" | "false" — whether the cloud accepts an
+	// item's `tags` in a catalogue change upload (contract
+	// cloud-catalog-changes.md "Accepted fields": the block's
+	// catalog_changes.fields.item lists it; ut-docs#7870, ADR-0246). Always
+	// written: a block without the list, or with a list lacking "tags" (an
+	// older or rolled-back cloud), writes "false", so the till never sends
+	// the field ahead of the cloud. Per-till like the rest of
+	// "entitlement."; read through CatalogTagsUpload. NEVER a sale gate.
+	KeyCatalogTagsUpload = "entitlement.catalog_tags_upload"
 )
+
+// CatalogTagsUpload reports whether the cloud last said it accepts an
+// item's tags in a catalogue change upload (KeyCatalogTagsUpload). No row,
+// any value but "true" or a read error is false: the till keeps a tag edit
+// to itself until the cloud says it can take it. No Grace check, like
+// CatalogMaster.
+func CatalogTagsUpload(ctx context.Context, r Reader) bool {
+	v, found, err := r.Get(ctx, KeyCatalogTagsUpload)
+	return err == nil && found && v == "true"
+}
+
+// TestShop reports whether the cloud last said this is a test shop
+// (KeyTestShop). No row, any other value or a read error is false.
+func TestShop(ctx context.Context, r Reader) bool {
+	v, found, err := r.Get(ctx, KeyTestShop)
+	return err == nil && found && v == "true"
+}
 
 // StoreClaimed is the cloud's last word on whether the store has an owner
 // (KeyStoreClaimed). known is true only for the exact values "true" and
@@ -269,6 +302,19 @@ func Allows(plan Plan, c Capability) bool {
 		return false
 	}
 	return pr >= rank[floor]
+}
+
+// PlanAtLeast reports whether plan ranks at or above floor. It is for a
+// plan gate that is not a till capability (the cloud-hosted channel plugins,
+// ADR-0169 s12.1, ut-docs#7769): a capability would list it among the paused
+// features of a lapsed till. An unknown plan is never at least anything.
+func PlanAtLeast(plan, floor Plan) bool {
+	pr, ok := rank[plan]
+	if !ok {
+		return false
+	}
+	fr, ok := rank[floor]
+	return ok && pr >= fr
 }
 
 // Reader is the slice of the settings store EffectivePlan needs;
@@ -456,6 +502,43 @@ type Block struct {
 	// cached; absent, null or a wrong type writes nothing (the last value
 	// stands) and never rejects the block.
 	Claimed json.RawMessage `json:"claimed"`
+	// Test says whether the cloud marks the shop a test shop (ADR-0204).
+	// Raw like Claimed: only a JSON boolean is cached.
+	Test json.RawMessage `json:"test"`
+	// CatalogChanges is the cloud's list of the fields it accepts in a
+	// catalogue change upload ({"fields": {"item": [...], ...}}, contract
+	// cloud-catalog-changes.md "Accepted fields"). Raw like CatalogMaster:
+	// absent, null or malformed reads as "nothing beyond the frozen list"
+	// and never rejects the block. Only the item list's "tags" entry is
+	// read today (acceptsItemTags, ut-docs#7870).
+	CatalogChanges json.RawMessage `json:"catalog_changes"`
+}
+
+// acceptsItemTags reports whether catalog_changes.fields.item lists "tags".
+// Anything unreadable is false.
+func (b Block) acceptsItemTags() bool {
+	var cc struct {
+		Fields map[string][]string `json:"fields"`
+	}
+	if len(b.CatalogChanges) == 0 || json.Unmarshal(b.CatalogChanges, &cc) != nil {
+		return false
+	}
+	for _, f := range cc.Fields["item"] {
+		if f == "tags" {
+			return true
+		}
+	}
+	return false
+}
+
+// rawBool decodes a raw JSON boolean; ok=false for absent, null or any
+// other type.
+func rawBool(raw json.RawMessage) (v bool, ok bool) {
+	var p *bool
+	if len(raw) == 0 || json.Unmarshal(raw, &p) != nil || p == nil {
+		return false, false
+	}
+	return *p, true
 }
 
 // claimed decodes the raw claimed field. ok only for a JSON boolean: null,
@@ -501,9 +584,10 @@ func (b Block) catalogMaster() string {
 	return s
 }
 
-// Values validates b and returns the settings rows to write: nine always
+// Values validates b and returns the settings rows to write: ten always
 // (the four ADR-0060 §4 rows, ADR-0117 §2's cloud_link tier/mode, ADR-0162
-// §1's catalog_master and ADR-0163's shop currency and decimals) plus a tenth,
+// §1's catalog_master, ADR-0163's shop currency and decimals, and whether
+// the cloud accepts item tags in a change upload) plus an eleventh,
 // KeyStoreClaimed, only when the block carries a boolean `claimed` — leaving
 // it out is how the last value is kept (SetMany writes just the map's keys).
 // last_confirmed_at = now (UTC). An unknown plan or status is an error — the
@@ -542,12 +626,18 @@ func (b Block) Values(now time.Time) (map[string]string, error) {
 		// a currency must clear the cache, not keep a stale one.
 		KeyShopCurrency:         b.shopCurrency(),
 		KeyShopCurrencyDecimals: b.shopCurrencyDecimals(),
+		// Always written, "false" included: a cloud that stops listing the
+		// field (a rollback) must stop the upload, not leave it on.
+		KeyCatalogTagsUpload: strconv.FormatBool(b.acceptsItemTags()),
 	}
 	if b.LinkWantedForS != nil { // present (0 included) = the cloud's current answer; absent = keep the last, it expires by itself
 		m[KeyCloudLinkWantedUntil] = LinkWantedUntil(now, *b.LinkWantedForS)
 	}
 	if v, ok := b.claimed(); ok {
 		m[KeyStoreClaimed] = strconv.FormatBool(v)
+	}
+	if v, ok := rawBool(b.Test); ok {
+		m[KeyTestShop] = strconv.FormatBool(v)
 	}
 	return m, nil
 }

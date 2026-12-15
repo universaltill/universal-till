@@ -27,17 +27,14 @@ import (
 // registry key (a registry entry is a key the cloud may read or write).
 var settingsHandlerKeysWithoutRegistryEntry = map[string]string{
 	"payments.fee.":                         "prefix family: per-method fee JSON (money); tier never until it has a typed rule",
+	"store.country":                         "set from Settings > Shop details only while the shop has no real country (a pick from the one country list); tier never until the country card has a typed rule",
 	"store.currency_confirmed":              "internal flag set with store.currency (tier never: not a choice, derived from the currency save)",
 	"store.locale_generation":               "internal counter set with store.locale (tier never: replica ordering, not a choice)",
-	"menu.restored_keys":                    "UI state of hidden Menu tiles (JSON); not cloud material, tier never",
-	"reports.business_day_start":            "slice 3: the End-of-day card (HH:MM); a typed text rule and its my. wording come with the EOD region",
+	"shop.overrides":                        "the shop's own deviations from its shop type (JSON, ADR-0254); not cloud material, tier never",
 	"update.auto_time":                      "slice 3: update schedule time, same card as update.auto_enabled (sensitive: changes when code runs)",
 	"update.fleet_follow":                   "slice 3: fleet update policy next_idle|nightly, same card; sensitive",
-	"receipt.show_sku":                      "slice 3: receipt layout toggle (normal tier bool); designer region keys come with it",
 	"receipt.show_tax":                      "slice 3: receipt layout toggle (normal tier bool)",
-	"receipt.show_barcode":                  "slice 3: receipt layout toggle (normal tier bool)",
-	"receipt.show_logo":                     "slice 3: receipt layout toggle (normal tier bool)",
-	"receipt.show_tracking_qr":              "slice 3: receipt layout toggle (normal tier bool)",
+	"receipt.show_vat":                      "ut-docs#7941: receipt layout toggle (normal tier bool)",
 	"fiscal.signing_device_credential_held": "ut-docs#7050: restore-detection bookkeeping row on the main till, never remote (cloudsync_wire.go), not a choice; tier never",
 	"receipt.voucher_slip_text":             "slice 3: gift voucher slip text (sensitive: free text printed for customers)",
 }
@@ -49,6 +46,9 @@ var dynamicSettingsHandlerWrites = map[string]string{
 	"fiscal_device_page.go":  "fiscal.<country>.signing_device_configured: fiscal posture, tier never (ADR-0175 s15.3)",
 	"settings_page.go":       "the generic save path: each caller's key is a registered constant above; the till name key is till.name or sync.till_name (identity, tier never)",
 	"settings_sync_proxy.go": "the write-through helper itself: forwards the caller's key set",
+	"shop_details.go":        "ADR-0238 tier-2 contact fields shop.details.<field> (shopdetails.SettingKey), written as one set with the sharing decision; personal/contact data, tier never, not registry material",
+	"notice_read.go":         "ut-docs#7716: the notice-read receipt and cadence keys, all constants in internal/noticeread (registered, tier never), built by its pure functions",
+	"name_shop.go":           "the one-time city prompt writes store.city (a registered constant) through the shared helper",
 }
 
 func TestEveryHandlerSettingsKeyHasARegistryEntry_6823(t *testing.T) {

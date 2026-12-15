@@ -5,9 +5,11 @@ package selfupdate
 import (
 	"context"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/universaltill/universal-till/internal/buildinfo"
@@ -96,6 +98,42 @@ func TestApplyMacAppDmgDownloadFails(t *testing.T) {
 	err := applyMacApp(context.Background(), "/Applications/Universal Till.app", "", nil)
 	if err == nil || !strings.Contains(err.Error(), "download .dmg") {
 		t.Fatalf("err = %v, want download failure", err)
+	}
+}
+
+// ut-docs#7793: the .dmg download resumes after a dropped connection. The
+// fake dmg then fails to mount (hdiutil refuses garbage, harmlessly), so the
+// error must be the install step's, proving the download itself succeeded.
+func TestApplyMacApp_DownloadResumes(t *testing.T) {
+	oldVer := buildinfo.Version
+	buildinfo.Version = "0.1.0"
+	t.Cleanup(func() { buildinfo.Version = oldVer })
+	dmgName := "unitill-pos-0.2.0-macOS-arm64.dmg"
+	dmg := []byte(strings.Repeat("NOT-A-REAL-DMG-", 2000))
+	rs := newReleaseServer(t, "v0.2.0", map[string][]byte{
+		dmgName:         dmg,
+		"checksums.txt": []byte(sha256hex(dmg) + "  " + dmgName + "\n"),
+	})
+	var ranged atomic.Int32
+	rs.assetHook = wrapRangeHook(func(n int, w http.ResponseWriter, r *http.Request, asset string) bool {
+		if asset != dmgName {
+			return false
+		}
+		if r.Header.Get("Range") != "" {
+			ranged.Add(1)
+		}
+		if n == 1 {
+			writeThenAbort(w, dmg, len(dmg), len(dmg)/2)
+		}
+		return false
+	}, dmgName, dmg)
+	err := applyMacApp(context.Background(), "/Applications/Universal Till.app", "", nil)
+	var se *StepError
+	if !errors.As(err, &se) || se.Step != StepInstall {
+		t.Fatalf("err = %v, want the install step's mount error after a successful resumed download", err)
+	}
+	if ranged.Load() == 0 {
+		t.Error("no Range request: the .dmg download did not resume")
 	}
 }
 

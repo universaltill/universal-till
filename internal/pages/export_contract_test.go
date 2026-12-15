@@ -48,7 +48,7 @@ func TestExportResponseSchema_PinnedFields(t *testing.T) {
 
 func TestExportSaleRowSchema_PinnedFields(t *testing.T) {
 	assertJSONFields(t, "data.ExportSaleRow", reflect.TypeOf(data.ExportSaleRow{}), []string{
-		"receipt_no", "created_at", "total", "tax_lines", "payments",
+		"receipt_no", "created_at", "total", "tax_lines", "payments", "not_signed",
 	})
 	assertJSONFields(t, "data.ExportSaleTaxLine", reflect.TypeOf(data.ExportSaleTaxLine{}), []string{
 		"rate_bp", "net", "tax",
@@ -72,6 +72,8 @@ func TestExportItemRowSchema_PinnedFields(t *testing.T) {
 		"takeaway_rate_bp", "has_takeaway",
 		"net_quantity_value", "net_quantity_unit", "age_restricted", "item_type",
 		"reorder_level",
+		// ut-docs#7870 (ADR-0246): additive, always an array.
+		"tags",
 	})
 }
 

@@ -18,6 +18,13 @@
 <div id="pfand-notice" class="pfand-notice" aria-live="polite" data-testid="pfand-notice"></div>
 
 {{ if .shopTypeBanner }}{{ template "shop_type_undo_banner.html" .shopTypeBanner }}{{ end }}<div class="menu-grid">
+  {{ with .cloudTile }}
+  <a class="menu-tile menu-tile-cloud{{ if .Paid }} is-paid{{ end }}" href="{{ .Href }}" data-testid="menu-cloud-tile">
+    <span class="menu-ico" aria-hidden="true">{{ icon "shield" }}</span>
+    <span class="menu-label">{{ .Label }}</span>
+    <span class="menu-sub">{{ .Sub }}</span>
+  </a>
+  {{ end }}
   {{ range .Tiles }}
   {{/* ADR-0088: a `layout` plugin may group tiles; the heading spans the
        grid row and appears only where the group changes, so a till with
@@ -34,13 +41,18 @@
        the sale screen's own nav-rail icon + phone-fallback button (both
        removed, ut-docs#1332's split), which were the last two entry points
        still living outside the Menu launcher. -->
+  {{ if .showPfand }}
   <button type="button" class="menu-tile" data-testid="menu-pfand-open"
           data-action="clear-text:pfand-result show-keep-focus:pfand-modal">
     <span class="menu-ico" aria-hidden="true">{{ icon "recycle" }}</span>
     <span class="menu-label">{{ T "pfand.action" }}</span>
   </button>
+  {{ end }}
 </div>
 
+{{- if and .canCustomise (not .templateTucked) }}
+<p class="menu-tucked"><a class="btn secondary btn-touch menu-tucked-link" href="/settings/menu" data-testid="menu-customise">{{ T "menu.customise" }}</a></p>
+{{ end }}
 {{- if .templateTucked }}
 
 <p class="menu-tucked muted" data-testid="menu-template-tucked">
@@ -63,10 +75,10 @@
      (#pfand-amount/#pfand-amount-minor/#pfand-result) and
      inputmode="decimal" are fixes for real cited bugs (ut-docs#1249,
      ut-docs#1248) and must not be altered by the move. -->
-<dialog id="pfand-modal" class="modifier-modal" aria-labelledby="pfand-modal-title" data-ut-focus-trap>
+<dialog id="pfand-modal" class="modifier-modal" aria-labelledby="pfand-modal-title" data-ut-focus-trap data-ut-close-on-ok>
   <form class="stacked-form" hx-post="/api/shifts/pfandrueckgabe" hx-target="#pfand-result" hx-swap="innerHTML"
         data-before-swap="swap-errors-into:pfand-result"
-        data-after-request="ok-2xx close:pfand-modal reset-form">
+        data-after-request="ok-2xx not-ut-response:elevation-prompt close:pfand-modal reset-form">
     <h3 id="pfand-modal-title">{{ T "pfand.modal.title" }}</h3>
     <input type="hidden" name="amount" id="pfand-amount-minor">
     <!-- ut-docs#1249: was type="number" + a change handler. osk.js (the kiosk's
@@ -92,9 +104,6 @@
              {{ moneypatternlocal currency.Decimals false }}
              required {{ moneyplaceholderlocal currency.Decimals 0 }}
              data-input="minor:pfand-amount-minor">
-    </label>
-    <label>{{ T "pfand.modal.manager_pin" }}
-      <input type="password" name="manager_pin" inputmode="numeric" autocomplete="off">
     </label>
     <div id="pfand-result" class="muted" style="min-height:1.3rem"></div>
     <div class="modifier-actions">

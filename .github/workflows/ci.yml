@@ -49,20 +49,6 @@ jobs:
             echo "Run: gofmt -w <file>"
             exit 1
           fi
-      - name: Lint (golangci-lint, unused)
-        # ut-docs#1565: there was no lint gate at all before this — see
-        # .golangci.yml's own header comment for scope (unused only for
-        # now; cmd/unitill-desktop excluded here, tracked as a follow-up
-        # that needs GTK/WebKit dev headers, same as the desktop-shell
-        # job below, to lint it under the `desktop` tag it actually ships
-        # with rather than produce false positives on per-platform stubs).
-        # v6 only supports golangci-lint v1; the v2.x pinned below (and
-        # .golangci.yml's own `version: "2"` config schema) needs v8+; v2.14.0 + v9 for Go 1.27 (ut-docs#3595)
-        # (independent review, ut-docs#1565: v6 would have made this gate
-        # unable to run at all, caught before it ever reached real CI).
-        uses: golangci/golangci-lint-action@v9
-        with:
-          version: v2.14.0
       - name: macOS minimum vs Go toolchain guard
         run: bash scripts/ci/guard-macos-min-version.sh && bash scripts/ci/guard-macos-min-version_test.sh
       # ut-docs#6024: release notes must not carry the stale macOS right-click -> Open advice.
@@ -74,6 +60,10 @@ jobs:
         run: bash scripts/ci/guard-mail-addresses.sh
       - name: Mail-address allow-list guard regression test
         run: bash scripts/ci/guard-mail-addresses_test.sh
+      - name: Public docs never link private repos (ut-docs#7841)
+        run: node scripts/ci/guard-private-repo-links.mjs
+      - name: Private-repo-link guard regression test
+        run: node --test scripts/ci/guard-private-repo-links_test.mjs
       - name: Shellcheck version guard
         run: bash scripts/ci/guard-shellcheck-version.sh
       - name: Shellcheck version guard regression test
@@ -130,6 +120,8 @@ jobs:
         run: bash scripts/ci/ci-heavy-tests_test.sh
       - name: iOS TestFlight workflow never reaches its signing key from a PR — wiring test (ut-docs#3069)
         run: bash scripts/ci/ios-testflight-workflow_test.sh
+      - name: ios-ci runs the simulators only for a PR's own iOS changes — behaviour + wiring test (ut-docs#8169)
+        run: bash scripts/ci/ios-ci-gate_test.sh
       - name: App Store submit workflow wiring + submit tool tests (ut-docs#6413)
         run: |
           bash scripts/ci/app-store-submit-workflow_test.sh
@@ -163,6 +155,8 @@ jobs:
           bash scripts/ci/msstore-verify_test.sh
           bash scripts/ci/msstore-submit_test.sh
           bash scripts/ci/msstore-workflow_test.sh
+          bash scripts/ci/silent-install-check_test.sh
+          bash scripts/ci/store-health_test.sh
           bash scripts/ci/release-msstore-verify_test.sh
       - name: Store promote-release scripts and workflow (ut-docs#6407)
         run: |
@@ -271,6 +265,11 @@ jobs:
         run: bash scripts/ci/guard-migration-version-collision.sh
       - name: Migration-version-collision guard regression test
         run: bash scripts/ci/guard-migration-version-collision_test.sh
+      # ADR-0100 / ut-docs#8162: shipped migrations match the last release tag.
+      - name: Migration tag-compare guard
+        run: bash scripts/ci/guard-migration-tag-compare.sh
+      - name: Migration tag-compare guard regression test
+        run: bash scripts/ci/guard-migration-tag-compare_test.sh
       # ADR-0127 §7c (ut-docs#3372): no migration names a card number,
       # BIN/IIN, CVV/CVC, track data or PIN block -- card data is PSP-vault only.
       - name: Card-data schema guard
@@ -365,6 +364,8 @@ jobs:
         run: bash scripts/ci/guard-catimport-version_test.sh
       - name: catimport tag script regression test
         run: bash scripts/ci/catimport-tag_test.sh
+      - name: cloud mirror link guard (ut-docs#7869)
+        run: bash scripts/ci/guard-cloud-mirror-link.sh --check-list && bash scripts/ci/guard-cloud-mirror-link_test.sh
       - name: i18n coverage guard
         run: bash scripts/ci/guard-i18n.sh
       - name: i18n coverage guard regression test
@@ -493,6 +494,8 @@ jobs:
         run: bash scripts/ci/check-android-sideload-install-permission_test.sh
       - name: check-aab.sh native debug symbols regression test (ut-docs#6935)
         run: bash android/scripts/check-aab_test.sh
+      - name: build-tap-to-pay-apk.sh regression test (#6533)
+        run: bash android/scripts/build-tap-to-pay-apk_test.sh
       - name: Android backup/transfer exclusion guard (ut-docs#6915)
         run: bash scripts/ci/guard-android-backup-rules.sh
       - name: Android backup/transfer exclusion guard regression test
@@ -503,6 +506,24 @@ jobs:
         run: bash scripts/ci/guard-android-tap-to-pay-flag_test.sh
       - name: Android Stripe SDK presence check regression test
         run: bash scripts/ci/check-android-stripe-sdk_test.sh
+      - name: On-reader app flag guard (ut-docs#7093)
+        run: bash scripts/ci/guard-android-reader-flag.sh
+      - name: On-reader app flag guard regression test
+        run: bash scripts/ci/guard-android-reader-flag_test.sh
+      - name: On-reader app source guard (ut-docs#7093)
+        run: bash scripts/ci/guard-android-reader-source.sh
+      - name: On-reader app source guard regression test
+        run: bash scripts/ci/guard-android-reader-source_test.sh
+      - name: On-reader app manifest check regression test (ut-docs#7093)
+        run: bash scripts/ci/check-android-reader-manifest_test.sh
+      - name: APK size check regression test (ut-docs#7093)
+        run: bash scripts/ci/check-android-apk-size_test.sh
+      - name: Shipped-flavor manifest golden check regression test (ut-docs#7093)
+        run: bash scripts/ci/check-android-flavor-golden_test.sh
+      - name: e2e and docs-shots never run the reader channel (ut-docs#7093)
+        run: bash scripts/ci/guard-reader-not-in-e2e.sh
+      - name: e2e and docs-shots reader guard regression test
+        run: bash scripts/ci/guard-reader-not-in-e2e_test.sh
       - name: iOS usage-description guard (ut-docs#3354)
         run: bash scripts/ci/guard-ios-usage-descriptions.sh
       - name: iOS usage-description guard regression test
@@ -588,6 +609,14 @@ jobs:
         # above. Without this, a regression in the retry/backoff logic
         # would go undetected until the next real apt-repo outage.
         run: bash scripts/ci/retry-with-backoff_test.sh
+      - name: Ubuntu apt sources (ut-docs#8089)
+        # ensure-ubuntu-apt-sources.sh repairs a runner image that ships with
+        # no Ubuntu archive configured; the guard fails a workflow job that runs
+        # apt before calling it. Both tests are hermetic (temp dirs only).
+        run: |
+          bash scripts/ci/ensure-ubuntu-apt-sources_test.sh
+          bash scripts/ci/guard-apt-ubuntu-sources.sh
+          bash scripts/ci/guard-apt-ubuntu-sources_test.sh
       - name: Nightly asset-prune script regression test
         # scripts/ci/prune-nightly-assets.sh itself is invoked by
         # nightly.yml's own publish step, not this job — but its test is
@@ -608,6 +637,7 @@ jobs:
         env:
           UT_REQUIRE_SIGNING_TOOLS: "1"
         run: |
+          sudo bash scripts/ci/ensure-ubuntu-apt-sources.sh
           bash scripts/ci/retry-with-backoff.sh 3 5 --clear-apt-lists -- sudo apt-get update
           sudo apt-get install -y nsis
           bash packaging/windows/install-osslsigncode.sh
@@ -622,22 +652,6 @@ jobs:
           GOMODCACHE: ${{ runner.temp }}/gomodcache
           GOCACHE: ${{ runner.temp }}/gobuildcache
         run: go build ./...
-      - name: Test the TSE driver and simulator behind their build tags and prove a release build refuses them (ADR-0229 Decision 6)
-        env:
-          GOMODCACHE: ${{ runner.temp }}/gomodcache
-          GOCACHE: ${{ runner.temp }}/gobuildcache
-        run: |
-          go vet -tags 'tsecryptovision tsesim' ./internal/fiscal/tse/... ./internal/fiscal/signingdevice/... ./internal/tseshell/...
-          go test -count=1 -race -tags 'tsecryptovision tsesim' ./internal/fiscal/tse/... ./internal/fiscal/signingdevice/...
-          # The hardware signing seam and its screens (ut-docs#7349): the device_call host function, the sale path through the simulator, the wizard and the provider page.
-          go test -count=1 -race -tags 'tsecryptovision tsesim' ./internal/plugins/ -run 'SigningDevice'
-          go test -count=1 -race -tags 'tsecryptovision tsesim' ./internal/pages/ -run 'FiscalDevice|FiscalProvider|SigningDevice'
-          go build -tags release ./...
-          # The compile guards must bite: this type-check must FAIL.
-          if go vet -tags 'release tsesim tsecryptovision' ./internal/fiscal/tse/... 2>/dev/null || go vet -tags 'release tsesim tsecryptovision' ./internal/fiscal/signingdevice/drivers 2>/dev/null; then
-            echo "::error::a release build linked the TSE simulator or driver"
-            exit 1
-          fi
       - name: Build and test the devplugins variant (ADR-0158)
         # Unsigned plugins run only in a `-tags devplugins` build; nothing
         # else compiles devplugins_on.go or its tag-gated tests.
@@ -678,6 +692,47 @@ jobs:
           packaging/windows/winres.sh server 0.0.0-ci
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/unitill-pos.exe" .
           go run ./scripts/ci/checkpeicon "$RUNNER_TEMP/unitill-pos.exe"
+
+
+
+  # ut-docs#8082: `build` ran these two as steps and took 25-34 minutes; they
+  # need nothing from it (Go only), so each runs beside it as its own job.
+  # `lint`: golangci-lint (the `unused` linter, .golangci.yml).
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - name: Lint (golangci-lint, unused)
+        # ut-docs#1565: there was no lint gate at all before this — see
+        # .golangci.yml's own header comment for scope (unused only for
+        # now; cmd/unitill-desktop excluded here, tracked as a follow-up
+        # that needs GTK/WebKit dev headers, same as the desktop-shell
+        # job below, to lint it under the `desktop` tag it actually ships
+        # with rather than produce false positives on per-platform stubs).
+        # v6 only supports golangci-lint v1; the v2.x pinned below (and
+        # .golangci.yml's own `version: "2"` config schema) needs v8+; v2.14.0 + v9 for Go 1.27 (ut-docs#3595)
+        # (independent review, ut-docs#1565: v6 would have made this gate
+        # unable to run at all, caught before it ever reached real CI).
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.14.0
+
+  # `test-rest`: every package no other job owns (internal/plugins, pages and
+  # the -race leg are in test-heavy; ci-heavy-tests_test.sh checks the
+  # exclusions still run somewhere), plus the marketplace package with -v.
+  test-rest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
       - name: Test
         env:
           GOMODCACHE: ${{ runner.temp }}/gomodcache
@@ -709,6 +764,30 @@ jobs:
           GOMODCACHE: ${{ runner.temp }}/gomodcache
           GOCACHE: ${{ runner.temp }}/gobuildcache
         run: go test -v ./internal/plugins/marketplace
+
+  # The TSE driver and simulator tests (ADR-0229 Decision 6) ran as a step of
+  # `build` and cost it about nine minutes of a 34-minute job. They need no
+  # output of `build`, so they run beside it: same commands, own job.
+  tse-build-tags:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - name: Test the TSE driver and simulator behind their build tags and prove a release build refuses them (ADR-0229 Decision 6)
+        run: |
+          go vet -tags 'tsecryptovision tsesim' ./internal/fiscal/tse/... ./internal/fiscal/signingdevice/... ./internal/tseshell/...
+          go test -count=1 -race -tags 'tsecryptovision tsesim' ./internal/fiscal/tse/... ./internal/fiscal/signingdevice/...
+          # The hardware signing seam and its screens (ut-docs#7349): the device_call host function, the sale path through the simulator, the wizard and the provider page.
+          go test -count=1 -race -tags 'tsecryptovision tsesim' ./internal/plugins/ -run 'SigningDevice'
+          go test -count=1 -race -tags 'tsecryptovision tsesim' ./internal/pages/ -run 'FiscalDevice|FiscalProvider|SigningDevice'
+          go build -tags release ./...
+          # The compile guards must bite: this type-check must FAIL.
+          if go vet -tags 'release tsesim tsecryptovision' ./internal/fiscal/tse/... 2>/dev/null || go vet -tags 'release tsesim tsecryptovision' ./internal/fiscal/signingdevice/drivers 2>/dev/null; then
+            echo "::error::a release build linked the TSE simulator or driver"
+            exit 1
+          fi
 
   test-heavy:
     # ut-docs#4581: the five heaviest test runs, one runner each, beside
@@ -798,7 +877,7 @@ jobs:
           # publisher-floor precondition, ut-docs#1198) was invisible — CI just
           # reported `ok` whether the test actually ran or silently skipped.
           - name: internal/plugins
-            cmd: go test -timeout 20m -v ./internal/plugins
+            cmd: go test -timeout 30m -v ./internal/plugins
           # Test (internal/pages — wider timeout, ut-docs#1992)
           # internal/pages hit the same plain (no -race) default 600s
           # per-package `go test` timeout as internal/plugins did (ut-docs#643/
@@ -971,6 +1050,7 @@ jobs:
         # between attempts so a retry can't just re-serve the same stale
         # index (scripts/ci/retry-with-backoff.sh).
         run: |
+          sudo bash scripts/ci/ensure-ubuntu-apt-sources.sh
           bash scripts/ci/retry-with-backoff.sh 3 5 --clear-apt-lists -- sudo apt-get update
           sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
       - name: Build unitill-desktop (desktop build tag)
@@ -1012,6 +1092,7 @@ jobs:
         # release.yml. Same toolchain and EventToken.h fix as release.yml's
         # "Install mingw-w64 (Windows desktop shell)" step — keep them in sync.
         run: |
+          sudo bash scripts/ci/ensure-ubuntu-apt-sources.sh
           bash scripts/ci/retry-with-backoff.sh 3 5 --clear-apt-lists -- sudo apt-get update
           sudo apt-get install -y gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64
           INC=/usr/x86_64-w64-mingw32/include
@@ -1135,6 +1216,7 @@ jobs:
         # the local apt index cache between attempts.
         run: |
           npm install
+          sudo bash ../../scripts/ci/ensure-ubuntu-apt-sources.sh
           bash ../../scripts/ci/retry-with-backoff.sh 3 5 --clear-apt-lists -- npx playwright install --with-deps chromium
       - name: Run Playwright tests
         working-directory: tests/e2e
@@ -1310,7 +1392,9 @@ jobs:
       - uses: actions/setup-go@v7
         with: { go-version-file: go.mod }
       - name: Install qemu-user and qemu-system-arm
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends qemu-user qemu-system-arm
+        run: |
+          sudo bash scripts/ci/ensure-ubuntu-apt-sources.sh
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends qemu-user qemu-system-arm
       - name: libc fork pin
         run: bash scripts/ci/guard-libc-fork.sh
       - name: Fork == upstream + reviewed patch (only when the pin, patch or guard changed)

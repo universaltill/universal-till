@@ -29,7 +29,11 @@ test('Print on the receipt screen sends the kiosk customer\'s language', async (
   let orderNo = '';
   try {
     await kiosk.goto('/self-order');
-    await kiosk.locator('nav.selforder-langs a[lang="tr"]').click();
+    // With many languages the picker keeps the likely ones as big buttons and
+    // the rest behind "More languages".
+    const more = kiosk.locator('.selforder-more-btn');
+    if (await more.count()) await more.click();
+    await kiosk.locator('a.selforder-lang[lang="tr"]:visible').click();
     await expect(kiosk.locator('html')).toHaveAttribute('lang', 'tr');
     await kiosk.goto('/self-order/shop');
     await kiosk.locator('.selforder-tile', { hasText: 'Coca-Cola' }).first().click();

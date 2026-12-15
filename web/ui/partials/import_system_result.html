@@ -68,7 +68,7 @@
     {{ range .Samples }}
     <tr data-sample-action="{{ .Action }}">
       <td>{{ .Row }}</td>
-      <td>{{ if .Name }}{{ .Name }}{{ else }}<span class="muted">{{ .ExternalID }}</span>{{ end }}</td>
+      <td>{{ if .Name }}{{ .Name }}{{ else }}<span class="muted">{{ .ExternalID }}</span>{{ end }}{{ if .GiftVoucher }} <span class="tag import-item-type">{{ T "catalog.item_type.gift_voucher" }}</span>{{ end }}</td>
       <td>{{ .ActionLabel }}</td>
       <td>{{ if .Issue }}{{ .Issue }}{{ else if .Changes }}{{ printf (T "import.system.changes") .Changes }}{{ end }}</td>
     </tr>

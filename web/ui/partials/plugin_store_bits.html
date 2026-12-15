@@ -16,6 +16,12 @@
   .store-logo.lg .store-lettermark { font-size:2rem; }
   .store-badges { display:flex; flex-wrap:wrap; gap:.3rem; align-items:center; }
   .store-state-downloaded { background:var(--surface-2); color:var(--accent); border-color:var(--accent); }
+  .store-cloud-badge { background:var(--surface-2); color:var(--text); border-color:var(--border); white-space:nowrap; }
+  .store-cloud-panel { margin-block:1rem .5rem; padding:.75rem 1rem; border:1px solid var(--border); border-radius:var(--radius-lg, 14px); background:var(--surface-2); overflow-wrap:anywhere; }
+  .store-cloud-panel p { margin:0 0 .5rem; }
+  .store-cloud-panel .btn { min-height:48px; display:inline-flex; align-items:center; }
+  .store-cloud-scan { margin-block-start:.75rem; }
+  .store-cloud-qr { display:block; background:#fff; padding:.4rem; border-radius:8px; }
   .store-state-failed { background:var(--danger-tint); color:var(--danger); border-color:var(--danger-tint-border); white-space:normal; }
 </style>
 {{ end }}
@@ -30,7 +36,33 @@
 </span>
 {{ end }}
 
+{{/* ut-docs#7769: neutral (not a warning): text plus an icon, never colour only. */}}
+{{ define "store_cloud_badge" }}<span class="tag store-cloud-badge" data-testid="store-cloud-badge" aria-label="{{ T "plugins.store.cloud_badge_label" }}"><span aria-hidden="true">☁</span> <span aria-hidden="true">{{ T "plugins.store.cloud_badge" }}</span></span>{{ end }}
+
+{{/* Detail-page panel of a cloud-hosted listing: where it runs, and at most one
+     link (with its QR for a phone), chosen server-side (storeCloudStateFor).
+     Nothing here can fail: no Download, no Install, no retry. Takes the page data. */}}
+{{ define "store_cloud_panel" }}
+<section class="store-cloud-panel" data-testid="store-cloud-panel" data-cloud-mode="{{ .CloudPanel.Mode }}">
+  {{ if eq .CloudPanel.Mode "link" }}
+  <p>{{ T "plugins.store.cloud_only_text" }}</p>
+  <a class="btn" href="{{ .CloudPanel.Href }}" hx-boost="false">{{ T "plugins.store.cloud_open_my" }}</a>
+  {{ else if eq .CloudPanel.Mode "plan" }}
+  <p>{{ T "plugins.store.cloud_only_text" }}</p>
+  <p>{{ T "plugins.store.cloud_plan_missing" }}</p>
+  {{ if .CloudPanel.Href }}<a class="btn secondary" href="{{ .CloudPanel.Href }}" hx-boost="false">{{ T "plugins.store.cloud_subscribe" }}</a>{{ end }}
+  {{ else }}
+  <p>{{ T "plugins.store.cloud_neutral" }}</p>
+  {{ end }}
+  {{ if .CloudPanel.QR }}
+  <p class="muted store-cloud-scan">{{ T "plugins.store.cloud_scan" }}</p>
+  <img class="store-cloud-qr" src="{{ .CloudPanel.QR }}" alt="" width="160" height="160">
+  {{ end }}
+</section>
+{{ end }}
+
 {{ define "store_badges" }}
+{{ if .Cloud }}{{ template "store_cloud_badge" }}{{ end }}
 {{ if eq .Tier "official" }}<span class="trust-badge trust-official" title="{{ T "plugins.trust.official_hint" }}">🏅 {{ T "plugins.trust.official" }}</span>
 {{ else if eq .Tier "verified" }}<span class="trust-badge trust-verified" title="{{ T "plugins.trust.verified_hint" }}">✔ {{ T "plugins.trust.verified" }}</span>
 {{ else }}<span class="trust-badge trust-unverified" title="{{ T "plugins.trust.unverified_hint" }}">⚠ {{ T "plugins.trust.unverified" }}</span>{{ end }}

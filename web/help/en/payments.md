@@ -15,7 +15,7 @@ Cash is built in; card and other payment methods come as plugins from the store 
 ## How to use it
 
 1. Install a payment plugin from the store (Plugins → Store) and enter your account keys in its settings — Stripe with a card reader (terminal), SumUp, a QR-code payment provider, and others all install and configure the same way. A demo payment plugin is also available from the store for trying the payment panel out before a real provider is connected.
-2. If you use a card reader, set its id in the plugin settings on that till.
+2. If you use a card reader, add it under **Settings → Payments → Card readers** ([Card readers](/help/card-readers)). The payment plugin's own settings have no reader field.
 3. At checkout, tap **Pay** (it shows the total) to open the payment panel (the basket stays visible while it's open) — the preferred method leads and each button can show an estimated fee (set the preferred method and its fees in **Configuring payment methods** below) — pick the cheaper one; a declined card leaves the basket untouched. The preferred method is the panel's first button and spans its whole width, so **Pay** then that button charges the exact amount owed in two taps.
 4. On a card reader the customer has about 18 seconds to tap or insert. After that the till tells the reader to stop and shows **Payment declined**, so a card offered too late is refused. If the card was already being read when time ran out, the payment still goes through and the sale shows as paid. After a card decline that came after a wait, tap **Pay** again on the **same basket** first: the till checks the earlier attempt and, if it went through, completes the sale with it instead of charging again. If it is declined again straight away, the earlier attempt is still being checked — wait a minute and tap **Pay** again. If you change the basket or pick another method instead, check the reader's screen or your provider's dashboard before charging again.
    If this till cannot record a card payment safely, it will not take it. After a restart it returns any card payment that never became a sale. A card tap that was already charged, and any payment it could not settle, are listed instead under **Settings → Payments → Payments needing attention** (and in the till's log) for a manager to deal with at the payment provider.
@@ -51,22 +51,51 @@ Then open the plugin's **Settings** on the **Plugins** page. Each field shows it
 **Stripe**
 - **Secret key** — your own key from the Stripe dashboard. A key starting `sk_test_` is test mode: nothing real is charged, and on a reader the till presents Stripe's simulated card for you. A key starting `sk_live_` charges real cards.
 - **Currency** — leave the default unless you sell in another currency.
-- **Card reader ID** — the id of your Stripe card reader (a WisePOS E or a Stripe Reader S700), set on each till that has one (this field is per till). Without a reader id the plugin makes a test-card demo charge that only works with a `sk_test_` key and never charges a real card; with a `sk_live_` key and no reader id every payment is declined. Set the reader id to take real cards.
+- **Card reader** — add your Stripe reader (a WisePOS E or a Stripe Reader S700) on each till that has one, under **Settings → Payments → Card readers**; the plugin's settings no longer have a reader field. With no reader a card payment is declined. The built-in test card runs only when the plugin's test-card setting is on and the key is a test key (`sk_test_…`), and never charges a real card. Add the reader to take real cards.
 - A wrong or revoked secret key declines every payment and refund; the till's log file names the reason `invalid_secret_key` (see [Where the till's log is](/help/recovery)). The cashier sees only the general **Payment declined** message, so check the key in the settings if every card is declined.
 
 **SumUp**
 - **API key** and **Merchant code** — your own, from your SumUp account.
 - **Affiliate app ID** — the application ID for card readers. Leave it at its default unless you are told to change it. Universal Till's own SumUp key for card readers is built into the plugin, so there is nothing to enter for it.
 - **Card payment currency** — **Automatic** uses your shop's currency.
-- **Card reader ID** — the paired SumUp Solo reader for this till (this field is per till). With no reader id set, a card payment is declined. The plugin only approves without charging a card when its **Test mode** setting is switched on (an amount ending in .13 is declined, .99 times out); use that for training only and never for real sales.
+- **Card reader** — add the paired SumUp Solo for this till under **Settings → Payments → Card readers**; the plugin's settings no longer have a reader field. With no reader, a card payment is declined. The plugin only approves without charging a card when its **Test mode** setting is switched on (an amount ending in .13 is declined, .99 times out); use that for training only and never for real sales.
 
 A plugin added with **Import from file** starts with none of its permissions granted, and its payments are declined until a manager grants them on its settings page; a store install grants them for you.
 
 Try it before real customers: install the plugin with a test key (Stripe) or in SumUp's sandbox, then take a small test payment and a test refund from the basket.
 
+### Rename a card button
+
+You can change the text on the card buttons in the Payment screen. This changes only the button. Receipts, reports and exports keep the normal name.
+
+1. Open **Plugins** and open the plugin's settings.
+2. Fill in **Tap to Pay button name** or **Card reader button name**. Plugins that offer this say so in their setting.
+3. Select **Save**. The new name shows once the sale screen is opened again (or reloaded); a sale screen that is already open keeps the old name until then.
+
+Use one line, up to 24 characters. Leave the field empty to go back to the standard name ("Tap to Pay on phone" or "Card (Stripe)"). Only people with permission to change settings can do this.
+
+On an iPhone the Tap to Pay button always keeps Apple's name, "Tap to Pay on iPhone", and cannot be renamed. On the card reader app only the card button is shown.
+
 **Updating.** Payment plugins are not updated for you. A green **Plugin updates available** chip appears in the status bar when a newer version exists; open **Plugins**, update it on the main till, and try one small payment afterwards. If something goes wrong, **Versions** on the plugin's card rolls back to the earlier version (see [Plugins](/help/plugins)).
 
 **Refunds.** A card refund goes back through the same provider. With a bill split over several card payments, the refund screen asks which payment the refund goes back to. SumUp lists a refund as a separate entry in its dashboard, and the original payment still shows as paid there.
+
+## Card keys kept in the cloud
+
+On a paid shop, the Stripe or SumUp key you save in my. is kept in the cloud, encrypted for your shop only. A till that has the plugin installed fetches the key by itself: when it starts, after it has checked in, and after a payment was declined because the key was missing. The sale in front of you never waits for it; try the payment again a minute later.
+
+A key you type on a till under **Plugins → settings** is saved to the cloud as well. Under the key field a small label tells you where things stand:
+
+- **Key received from the cloud:** this till has the key.
+- **Key up to date:** nothing newer exists.
+- **No key saved in the cloud:** save one in my. or type it on this till.
+- **Key removed in the cloud:** the key was removed and has been cleared here too.
+- **Key saved to the cloud:** the key typed on this till is now in the cloud.
+- **The cloud has a newer key:** the cloud copy wins; the key typed here is kept until the till fetches the newer one.
+- **Key not available, will retry:** the till could not reach the cloud. Cash and the rest of the sale are not affected.
+- **Waiting for this till to register:** the till tells the cloud who it is at its next check-in.
+
+Live card keys are never sent: only test keys are kept in the cloud. A free shop keeps its keys on its tills only.
 
 ## Configuring payment methods
 
@@ -143,6 +172,10 @@ If the card provider refuses a payment, a red message appears at the top of the 
 - **The card reader is busy with another payment:** wait a moment and try again.
 - **The card payment service refused this till's connection:** ask a manager to check the card payment settings for the plugin.
 
+## If the connection drops while paying
+
+If the screen loses the till's answer while a payment is being saved, it asks the till again. When the sale went through, the screen shows its receipt with **This sale went through. The connection dropped before the receipt reached this screen.** Print, **New customer** and **Refund** work as after any sale; the receipt is not printed a second time. If the sale did not go through, the basket is shown as it was, so you can pay again. The receipt can only be shown again for a few minutes, and only to the cashier who took the sale; you can always find it later in the **Journal**.
+
 ## Payments needing attention
 
 A manager sees this card under **Settings → Payments**. It lists card payments the till could not deal with by itself: a refund that **failed** (the customer may still be charged), a payment the till could not confirm because it restarted (**Please check**), a card tap that **was charged** but whose sale was lost in a restart (**Charged, no sale**), and a card refund that **went back to the customer** but whose return the till could not record (**Refunded, no return recorded**). Cashiers do not see it, and it is hidden while nothing needs attention. Each row shows the amount, the payment method, the time and the end of the provider's reference, so you can find the payment in your provider's dashboard.
@@ -172,4 +205,4 @@ To sell a gift voucher, or take one the till issued as payment, use the **Split*
 
 ## Refunding a payment
 
-Refunds are started from the sale itself, not from this panel — open the original sale under Journal → sale history and choose **Refund**. The refund screen always offers cash, plus whichever other methods were actually used on that specific sale — so a split cash-and-card sale can be refunded into either, but the method list never grows an unrelated method the sale never used. See **[Selling & checkout](/help/sell)**'s refund step for the full walkthrough, including how a service charge is refunded proportionally. A card refund finds the original card payment from the sale itself, on any till, even if the card plugin was reinstalled since. If a card sale was taken before the till recorded the provider's reference for it, the refund is declined and you refund that card payment in your card provider's dashboard instead. While a refund is being sent, the **Refund** button greys out, and if the same screen submits it again in that moment, it is refused with a message. Repeating the same refund from another tab or device is not stopped by the button, so check the receipt's returns before refunding again. While a card refund of a sale is not confirmed, the till refuses a different refund of that sale from any tab or device (another payment, amount or method, cash too); open the refund screen again and repeat the same refund.
+Refunds are started from the sale itself, not from this panel — open the original sale under Journal → sale history and choose **Refund**. The refund screen always offers cash, plus whichever other methods were actually used on that specific sale — so a split cash-and-card sale can be refunded into either, but the method list never grows an unrelated method the sale never used. See **[Selling & checkout](/help/sell)**'s refund step for the full walkthrough, including how a service charge is refunded proportionally. A card refund finds the original card payment from the sale itself, on any till, even if the card plugin was reinstalled since. If a card sale was taken before the till recorded the provider's reference for it, the refund is declined and you refund that card payment in your card provider's dashboard instead. While a refund is being sent, the **Refund** button greys out and **Sending refund…** shows beside it, and if the same screen submits it again in that moment, it is refused with a message. Repeating the same refund from another tab or device is not stopped by the button, so check the receipt's returns before refunding again. While a card refund of a sale is not confirmed, the till refuses a different refund of that sale from any tab or device (another payment, amount or method, cash too); open the refund screen again and repeat the same refund. Opening the refund screen again while a refund of that sale is not confirmed fills in that refund (quantities, method and payment) and shows a note saying so; tap **Refund** unchanged to ask the payment provider again. If the till cannot fill it in (for example a refund started before this update), the note names the refund's amount and method so you can enter exactly that refund.

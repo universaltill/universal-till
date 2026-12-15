@@ -25,19 +25,28 @@
 //     to a name used somewhere in the package as name[expr] (a
 //     per-country behaviour table). Map literals of a named map type
 //     (type set map[string]bool) resolve through the package's type decl.
+//
 //   - Constants: an identifier in a testing position bound to a string
 //     literal — a const (package- or function-level) or a var/:= that is
 //     never reassigned — is judged by that literal (the const's own name
 //     counts as context). The finding is keyed on the DECLARATION
 //     (path|func-or-<file>|literal), so one allow-list entry or a marker on
 //     the const's line covers every use.
+//
 //   - Vendor names (vendorTokens) — any string literal (struct tags and
 //     import paths included) containing the vendor as a token, splitting
 //     on non-alphanumerics, so "api.sumup.com" and `json:"stripe_id"`
 //     count. Identifiers are never scanned (func square is fine).
+//
 //   - Plugin IDs — any string literal containing com.universaltill.<slug>
 //     or ut-plugin-<slug>. The bare "com.universaltill." prefix (a generic
 //     first-party trust check) is not a specific plugin and is not flagged.
+//
+//   - Vendor package directories (ut-docs#7466) — a directory holding
+//     non-test Go files with a vendor token in a path segment
+//     (internal/fiscal/tse/cryptovision). Key: dir|<dir>|segment, so an
+//     allow-list line is `path/to/dir|<dir>|"segment"`; or a same-line
+//     marker on the package clause of a Go file in that directory.
 //
 // Not flagged: codes as data VALUES (struct fields, map values,
 // assignments, plain call args), map literals never indexed by a runtime
@@ -84,6 +93,10 @@ var vendorTokens = map[string]bool{
 	"square": true, "paypal": true, "qrpay": true, "adyen": true,
 	"ready2order": true, "lightspeed": true, "loyverse": true,
 	"speedykasse": true, // also matched as the token pair speedy+kasse
+	// Added by ut-docs#7466 (vendors that arrived after #2888).
+	"cryptovision": true, "fiskaltrust": true, "swissbit": true, "epson": true,
+	"eposnow": true, "shopify": true, "deliverect": true, "deliveroo": true,
+	"ubereats": true, "justeat": true, "woocommerce": true, "booksy": true,
 }
 
 var (
@@ -582,6 +595,21 @@ func scanPackage(files map[string][]byte) ([]Finding, []string, error) {
 	return findings, problems, nil
 }
 
+var packageMarkerRe = regexp.MustCompile(`(?m)^package\s+\w+\s*//\s*` + marker + `\s+\S`)
+
+// dirMarked reports whether a non-test Go file directly in dir carries a
+// reviewed same-line marker on its package clause:
+//
+//	package cryptovision // core-neutral:allow <reason, names the move card>
+func dirMarked(byDir map[string]map[string][]byte, dir string) bool {
+	for _, src := range byDir[dir] {
+		if packageMarkerRe.Match(src) {
+			return true
+		}
+	}
+	return false
+}
+
 // scanTree scans root/internal, root/cmd (both required), root/mobile and
 // root/catimport (each when present; catimport is the shared parser module,
 // ADR-0164 §1 — no new vendor format is added to it), skipping _test.go files, testdata/ trees and
@@ -649,6 +677,26 @@ func scanTree(root string) ([]Finding, []string, int, error) {
 	sort.Strings(dirs)
 	var all []Finding
 	var probs []string
+	// A Go package directory named after a vendor (ut-docs#7466): every
+	// path segment of a directory that holds non-test Go files, once.
+	vendorDirs := map[string]bool{}
+	for _, d := range dirs {
+		parts := strings.Split(d, "/")
+		for i, seg := range parts {
+			if !isVendor(seg) {
+				continue
+			}
+			dir := strings.Join(parts[:i+1], "/")
+			if vendorDirs[dir] {
+				continue
+			}
+			vendorDirs[dir] = true
+			if dirMarked(byDir, dir) {
+				continue
+			}
+			all = append(all, Finding{Path: dir, Func: "<dir>", Literal: seg, Kind: "vendor package dir"})
+		}
+	}
 	for _, d := range dirs {
 		fs, ps, err := scanPackage(byDir[d])
 		if err != nil {

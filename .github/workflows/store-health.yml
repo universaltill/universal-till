@@ -1,0 +1,40 @@
+# Store health watch (ut-docs#6406, M3). Daily, public facts only: the public
+# Microsoft listing answers 200, and the latest release carries the installer
+# and its checksum. A breach opens (or comments on) ONE p1 issue in this repo;
+# the groomer's bug sweep moves it to the board. It never halts anything.
+#
+# OFF until the owner sets the repository variable STORE_HEALTH_ENABLED=true
+# (after choosing who gets the p1): unset = the job is skipped, no minutes.
+# No secret, no environment, no OIDC; GitHub-hosted runner (public repo).
+name: store-health
+
+on:
+  schedule:
+    - cron: '15 6 * * *' # 06:15 UTC daily
+  workflow_dispatch: {}
+
+permissions: {}
+
+jobs:
+  health:
+    if: ${{ vars.STORE_HEALTH_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write # the one tracking issue per breach
+    concurrency:
+      group: store-health
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Collect, compare with the thresholds, open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          bash scripts/ci/store-health.sh --collect "$RUNNER_TEMP/metrics.json" \
+            --thresholds scripts/ci/store-health.thresholds.json --open-issue

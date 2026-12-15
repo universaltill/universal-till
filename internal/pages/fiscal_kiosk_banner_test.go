@@ -102,3 +102,50 @@ func TestFiscalGate_SaleScreenBannerDuringOverride(t *testing.T) {
 		t.Fatalf("expected the banner to disappear once the window expired")
 	}
 }
+
+// ADR-0241 Decision 4.3 (ut-docs#7874): while the "needs recover" flag is
+// stored and recover is reachable, the sale screen carries a persistent
+// banner; it clears with the flag, and it never shows where recover cannot be
+// reached (review H2: provider not fiskaltrust, flag off, satellite).
+func TestSaleScreen_FailedModeBannerWhileReportingNeeded(t *testing.T) {
+	_, dp := newFiscalSignDeps(t)
+	mux := http.NewServeMux()
+	registerIndex(mux, dp)
+	unsignedSigner(t, dp, "com.test.signer")
+	ctx := context.Background()
+	get := func() string {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET / failed: %d", rec.Code)
+		}
+		return rec.Body.String()
+	}
+	const marker = "fiscal-failed-mode-banner"
+	makeRecoverReachable(t, dp)
+	if strings.Contains(get(), marker) {
+		t.Fatal("no banner expected before any failure")
+	}
+	writeFiscalStatusLast(ctx, dp, providerStatusLast{NeedsRecover: true, NeedsRecoverAt: time.Now().UTC()})
+	body := get()
+	if !strings.Contains(body, marker) || !strings.Contains(body, "an owner must run Recover") {
+		t.Fatalf("expected the failed-mode banner, got: %s", body)
+	}
+	// Not reachable: provider flag off, other provider -> no banner.
+	dp.Cfg.DETSEProviderChoice = false
+	if strings.Contains(get(), marker) {
+		t.Fatal("banner shown with the provider-choice flag off (recover unreachable)")
+	}
+	makeRecoverReachable(t, dp)
+	if err := dp.Settings.SetMany(ctx, map[string]string{fiscal.SigningProviderKey("DE"): fiscal.ProviderNone}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(get(), marker) {
+		t.Fatal("banner shown for a non-fiskaltrust provider")
+	}
+	makeRecoverReachable(t, dp)
+	writeFiscalStatusLast(ctx, dp, providerStatusLast{At: time.Now().UTC(), Status: "ok", Recover: "ok"})
+	if strings.Contains(get(), marker) {
+		t.Fatal("banner must clear once the flag is cleared")
+	}
+}

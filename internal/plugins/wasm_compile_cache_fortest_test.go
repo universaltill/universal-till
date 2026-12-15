@@ -60,6 +60,9 @@ func TestSharedCompileCacheForTest_OnlySetFromTests(t *testing.T) {
 		if strings.Contains(string(b), "SharedCompileCacheForTest") {
 			t.Errorf("%s names SharedCompileCacheForTest outside a _test.go file", p)
 		}
+		if strings.Contains(string(b), "BeforeCompileForTest") {
+			t.Errorf("%s names BeforeCompileForTest outside a _test.go file", p)
+		}
 		return nil
 	})
 	if err != nil {

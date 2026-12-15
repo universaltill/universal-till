@@ -70,7 +70,7 @@ func TestUnackedReportArchives_ListCountAndAck(t *testing.T) {
 	if err != nil || n != 3 {
 		t.Fatalf("count = %d err=%v, want 3", n, err)
 	}
-	got, err := dbx.repo.ListUnackedReportArchives(ctx, 2)
+	got, err := dbx.repo.ListUnackedReportArchives(ctx, "", 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestUnackedReportArchives_ListCountAndAck(t *testing.T) {
 	if n, _ := dbx.repo.CountUnackedReportArchives(ctx); n != 2 {
 		t.Fatalf("count after ack = %d, want 2", n)
 	}
-	got, _ = dbx.repo.ListUnackedReportArchives(ctx, 50)
+	got, _ = dbx.repo.ListUnackedReportArchives(ctx, "", 50)
 	if len(got) != 2 || got[0].ID != ids[1] {
 		t.Fatalf("list after ack = %+v, want the acked row gone", got)
 	}
@@ -262,5 +262,48 @@ func TestPruneReportArchive_KeepRuleIsPerKind(t *testing.T) {
 	}
 	if has, _ := dbx.repo.HasArchivedReport(ctx, "monthly", "2026-09"); !has {
 		t.Fatal("newest monthly row was pruned")
+	}
+}
+
+// ut-docs#8072: a row parked under a slot is left out of the batch for that
+// slot, is offered once under another slot (with ParkedSlot set), stays
+// un-acked, and an acked row cannot be parked.
+func TestReportArchivePark_ListExcludesSameSlotCountsParked(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	ctx := context.Background()
+	_, ids := threeCloses(t, dbx)
+
+	if n, err := dbx.repo.CountParkedReportArchives(ctx); err != nil || n != 0 {
+		t.Fatalf("parked count before = %d err=%v", n, err)
+	}
+	ok, err := dbx.repo.MarkReportArchiveParked(ctx, ids[0], "", time.Now())
+	if err != nil || !ok {
+		t.Fatalf("park ok=%v err=%v", ok, err)
+	}
+	got, err := dbx.repo.ListUnackedReportArchives(ctx, "", 50)
+	if err != nil || len(got) != 2 || got[0].ID != ids[1] {
+		t.Fatalf("main-slot list = %+v err=%v, want the parked row left out", got, err)
+	}
+	got, err = dbx.repo.ListUnackedReportArchives(ctx, "till-r1", 50)
+	if err != nil || len(got) != 3 || got[0].ID != ids[0] {
+		t.Fatalf("other-slot list = %+v err=%v, want the parked row offered again", got, err)
+	}
+	if !got[0].ParkedSlot.Valid || got[0].ParkedSlot.String != "" || got[1].ParkedSlot.Valid {
+		t.Fatalf("ParkedSlot = %+v / %+v", got[0].ParkedSlot, got[1].ParkedSlot)
+	}
+	if n, _ := dbx.repo.CountParkedReportArchives(ctx); n != 1 {
+		t.Fatalf("parked count = %d, want 1", n)
+	}
+	if n, _ := dbx.repo.CountUnackedReportArchives(ctx); n != 3 {
+		t.Fatalf("unacked count = %d, want 3 (parked rows stay un-acked)", n)
+	}
+	if _, err := dbx.repo.MarkReportArchiveAcked(ctx, ids[1], time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := dbx.repo.MarkReportArchiveParked(ctx, ids[1], "", time.Now()); err != nil || ok {
+		t.Fatalf("parking an acked row ok=%v err=%v, want false", ok, err)
+	}
+	if n, _ := dbx.repo.CountParkedReportArchives(ctx); n != 1 {
+		t.Fatalf("parked count after = %d, want 1", n)
 	}
 }

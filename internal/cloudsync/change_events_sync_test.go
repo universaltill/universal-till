@@ -242,7 +242,9 @@ func TestChangeEvents_LastCheckinRecordedOnAnswer(t *testing.T) {
 // Switching off "Send usage facts" halts the start-up refresh of an unpaid till (ADR-0200).
 func TestStoppedTillMakesNoStartupCheckin(t *testing.T) {
 	cloud, srv, db, _ := startupFixture(t, 0)
-	_ = data.NewSettingsRepo(db).Set(context.Background(), enroll.KeyStopped, "true")
+	_ = data.NewSettingsRepo(db).SetMany(context.Background(), map[string]string{
+		enroll.KeyStopped: "true", enroll.KeyLastStopAck: "acked:", // acknowledged by the cloud (ut-docs#7740)
+	})
 	armStartup()
 	contacted, err := tick(context.Background(), testCfg(srv.URL), db, Hooks{})
 	if contacted || err != nil {

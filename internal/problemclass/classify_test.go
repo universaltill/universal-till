@@ -112,3 +112,15 @@ func TestClassify_KeysExistInEnJSON(t *testing.T) {
 		t.Errorf("AllKeys incomplete: %d", len(AllKeys()))
 	}
 }
+
+// ut-docs#7598: the keyed re-send notice classifies by its marker.
+func TestClassify_MainRestoredResending_7598(t *testing.T) {
+	msg := "sync: main_restored_resending — the main till was restored from a backup; this till sends again 3 sale(s) it had sent since 2030-01-01T00:00:00Z, and its drawer opens and cleared baskets from then on."
+	got := Classify(logging.Problem{Level: "WARN", Key: "sync.main_restored_resending", Msg: msg})
+	if got.Known != "main_restored_resending" || got.Area != AreaNetwork {
+		t.Fatalf("known=%q area=%s, want main_restored_resending/%s", got.Known, got.Area, AreaNetwork)
+	}
+	if got.ReasonKey != "backoffice.problems.main_restored_resending.reason" || got.NextKey != "backoffice.problems.main_restored_resending.next" {
+		t.Fatalf("keys %q %q", got.ReasonKey, got.NextKey)
+	}
+}

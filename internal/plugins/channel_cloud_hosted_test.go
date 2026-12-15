@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/universaltill/universal-till/internal/paths"
@@ -96,8 +97,16 @@ func TestClassifyInstallError_CloudHostedIsPermanent(t *testing.T) {
 	if f.Retryable {
 		t.Fatal("a cloud-hosted plugin can never install on a till: not retryable")
 	}
-	if f.MessageKey != "plugins.install.error.incompatible" {
-		t.Fatalf("message key %q: reuse the existing 'not compatible with this till' key", f.MessageKey)
+	// ut-docs#7769: nothing is wrong with the till or the plugin, so the
+	// reason is neutral and never reads as "not compatible".
+	if f.MessageKey != "plugins.install.error.cloud_only" {
+		t.Fatalf("message key %q, want plugins.install.error.cloud_only", f.MessageKey)
+	}
+	if want := "This plugin runs in the Universal Till cloud, not on this till."; f.Message != want {
+		t.Fatalf("message %q, want %q", f.Message, want)
+	}
+	if strings.Contains(strings.ToLower(f.Message), "compatible") {
+		t.Fatalf("message %q must not mention compatibility", f.Message)
 	}
 }
 

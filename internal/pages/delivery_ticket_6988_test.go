@@ -11,6 +11,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/money"
+	"github.com/universaltill/universal-till/internal/print"
 )
 
 // ut-docs#6988 T2 (#6991): the delivery kitchen ticket prints when the order
@@ -176,5 +177,24 @@ func TestPrintDueDeliveryTickets_SatelliteNeverPrints(t *testing.T) {
 	printDueDeliveryTickets(ctx, dp, time.Now())
 	if got, _ := os.ReadFile(prn); len(got) != 0 {
 		t.Fatal("a satellite printed a delivery ticket")
+	}
+}
+
+// ut-docs#7486 D2: no origin_channel, no aggregator: the ticket prints the
+// generic label, never the raw plugin key; aggregator only: it names the
+// platform once, with no "via" repeat.
+func TestDeliveryTicket_NoPlatformPrintsTheGenericLabelNotTheKey(t *testing.T) {
+	mk := func(aggregator string) string {
+		o := data.ChannelOrder{PluginKey: "com.universaltill.channel-demo", OrderNumber: "#7", Service: "delivery", Aggregator: aggregator, PlacedAt: "2026-01-01T10:00:00Z"}
+		kt := deliveryKitchenTicket(o, []data.ChannelOrderLine{{Qty: 1, Name: "Steak"}}, "Grill", "", "en")
+		return string(print.RenderKitchenTicket(kt))
+	}
+	got := mk("")
+	if !strings.Contains(got, "DELIVERY PLATFORM") || strings.Contains(strings.ToLower(got), "com.universaltill") {
+		t.Errorf("bare ticket:\n%s", got)
+	}
+	got = mk("deliverect")
+	if strings.Count(strings.ToUpper(got), "DELIVERECT") != 1 || strings.Contains(got, "via deliverect") || strings.Contains(strings.ToLower(got), "com.universaltill") {
+		t.Errorf("aggregator-only ticket:\n%s", got)
 	}
 }

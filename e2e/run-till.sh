@@ -46,6 +46,15 @@ if [ "${UT_DOCS_SHOTS_SEED_SALES:-}" = "1" ] || [ "${UT_E2E_SEED_CARD_READERS:-}
   go run ./e2e/seed_card_readers
 fi
 
+# ut-docs#7101: itm001 with a four-picture gallery (the files, rows, download
+# state and gallery.json), for the manual's gallery screenshots and the gallery
+# e2e spec's own till (run-till-gallery.sh). Opt-in like the docs sales above:
+# only the docs harness sets UT_DOCS_SHOTS_SEED_SALES; the shared e2e suite's
+# tills stay gallery-free.
+if [ "${UT_DOCS_SHOTS_SEED_SALES:-}" = "1" ]; then
+  go run ./e2e/seed_docs_gallery
+fi
+
 # Build once, then run the BINARY (not `go run`) from INSIDE the fresh data
 # dir, not the repo root. `go run` (even with `-C`) ties the process's
 # working directory to the module root — and the app's one-time legacy-data

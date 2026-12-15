@@ -44,6 +44,11 @@ type SnapshotLine struct {
 	// must keep them or the plugin would never see its ref on the sale.
 	PluginRef   string `json:"plugin_ref,omitempty"`
 	PluginRefBy string `json:"plugin_ref_by,omitempty"`
+	// StaffID / StaffName (ut-docs#7941): see BasketLine. A held basket keeps
+	// who did each line, also when it is recalled on another till. Both
+	// omitempty: absent on every payload saved before this field existed.
+	StaffID   string `json:"staff_id,omitempty"`
+	StaffName string `json:"staff_name,omitempty"`
 	// OrderType (ut-docs#1181, ADR-0073) is this line's own consumption
 	// mode. omitempty: absent on every pre-ADR-0073 payload, where Restore
 	// falls back to the header (a legacy "takeaway" header meant EVERY line
@@ -321,6 +326,7 @@ func (s *Service) snapshotLocked() BasketSnapshot {
 			Modifiers:   l.Modifiers,
 			QtyFromCode: l.QtyFromCode, NoMerge: l.NoMerge,
 			PluginRef: l.PluginRef, PluginRefBy: l.PluginRefBy,
+			StaffID: l.StaffID, StaffName: l.StaffName,
 			OrderType:      l.OrderType,
 			KitchenSentQty: l.KitchenSentQty,
 			AgeRestricted:  l.AgeRestricted,
@@ -401,6 +407,7 @@ func (s *Service) restoreHeldLocked(snap BasketSnapshot, origin HeldOrigin) Pend
 			Modifiers:   l.Modifiers,
 			QtyFromCode: l.QtyFromCode, NoMerge: l.NoMerge,
 			PluginRef: pluginRef, PluginRefBy: pluginRefBy,
+			StaffID: l.StaffID, StaffName: l.StaffName,
 			OrderType:      lineMode,
 			KitchenSentQty: l.KitchenSentQty,
 			AgeRestricted:  l.AgeRestricted,

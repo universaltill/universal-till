@@ -3,6 +3,7 @@ package pages
 import (
 	"context"
 	"database/sql"
+	"github.com/universaltill/universal-till/internal/noticeread"
 	"net/http"
 	"os"
 	"runtime"
@@ -11,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/actiontrail"
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/bgremove"
 	"github.com/universaltill/universal-till/internal/buildinfo"
@@ -38,6 +40,7 @@ import (
 	"github.com/universaltill/universal-till/internal/readerlink"
 	"github.com/universaltill/universal-till/internal/releasenotes"
 	"github.com/universaltill/universal-till/internal/settings"
+	"github.com/universaltill/universal-till/internal/shellguard"
 	"github.com/universaltill/universal-till/internal/ui"
 	"github.com/universaltill/universal-till/internal/uislot"
 	"github.com/universaltill/universal-till/web/locales"
@@ -153,6 +156,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	if err != nil {
 		log.Fatalf("failed to load locales: %v", err)
 	}
+	i18n.SetKeyAliases(retiredLayoutKeyAliases())
 	httpx.InitI18n(i18n, state.Locale)
 	// UT_TEST_I18N_OVERLAY_DIR (test/e2e harness only -- never a production
 	// plugin-install path, never signature-verified, never documented to a
@@ -345,6 +349,10 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 		// No templates: every shop renders as it did before them.
 		log.Errorf("shop-type templates did not load, running without them: %v", tmplErr)
 	}
+	// ADR-0254 (ut-docs#8123): the shop's own deviations live in one setting;
+	// fold the old ledger/menu keys into it once, before anything reads them.
+	setupSettingHistory(ctx, setStore)
+	migrateShopOverrides(ctx, setStore)
 	dp := &common.Deps{
 		ShopTemplates: shopTemplates,
 		Cfg:           cfg,
@@ -548,6 +556,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerReportArchiveAPI(mux, dp) // ADR-0040 card 1: report retention mode + archive export
 	registerImport(mux, dp)
 	registerVoucherImport(mux, dp) // opening voucher-balance CSV import (ut-docs#1834)
+	registerCustomers(mux, dp)     // Customers page: list, detail, visits, notes (ut-docs#7946)
 	registerVouchers(mux, dp)      // Gift vouchers page: list/history/export + the import form (ut-docs#4251)
 	registerReceiptDesigner(mux, dp)
 	registerPluginSettings(mux, dp)
@@ -561,6 +570,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerJoinNoticeUI(mux, dp)                     // ADR-0033 amendment: standalone till offers to join a found main till (ut-docs#2721)
 	registerShopNameNoticeUI(mux, dp)                 // ut-docs#3114: "Name your shop" banner while store.name is a placeholder
 	registerNameShop(mux, dp)                         // ut-docs#4391: ask a manager on an unnamed main till for the shop/till name
+	registerNoticeRead(mux, dp)                       // ut-docs#7716: the "notice read" screen, its tick and reminder banner
 	registerReplacedBanner(mux, dp)                   // ut-docs#5058: "Replaced by <name>" banner on a replaced main till
 	registerNextStepsUI(mux, dp)                      // ut-docs#5058 UT-3: dismiss the "Next steps" card after a cloud setup
 	registerMoveApproval(mux, dp)                     // ut-docs#5127 UT-1b: approve or decline a move into another shop
@@ -570,6 +580,8 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerSalesMirrorStatus(mux, dp)  // ut-docs#5074: this till's copy status (manager)
 	registerSalesMirrorUI(mux, dp)      // ut-docs#5074 M5: the Tills page's sales-copy card
 	registerSyncNoSales(mux, dp)        // ut-docs#3562: replica no-sale opens (LAN sync D3)
+	registerSyncOrderNo(mux, dp)        // ADR-0259: shared order-number sequence, main-till issuer
+	registerSyncItemPhotos(mux, dp)     // owner 2026-12-13: item photos taken on an additional till
 	registerSyncPluginRecords(mux, dp)  // ut-docs#3697: replica plugin records (plugin-records channel)
 	registerSyncClearedBaskets(mux, dp) // ut-docs#4711: replica cleared baskets (LAN sync D3)
 	registerSyncOrders(mux, dp)         // cross-till orders board, primary side (ut-docs#1350)
@@ -579,6 +591,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerSyncVouchers(mux, dp)       // cross-till voucher lookup + redemption write-through, primary side (ut-docs#1668)
 	registerSyncHeldSales(mux, dp)      // cross-till held-sale (open order) write-through + list, primary side (ADR-0093, ut-docs#1920)
 	registerSyncUsers(mux, dp)          // additional-till user/PIN write-through, main-till side (ADR-0115 §1, ut-docs#2755)
+	registerSyncDirectiveKey(mux, dp)   // main till's directive public key for sealed PINs (ut-docs#7417)
 	// ut-docs#2791: built here (it only closes over dp/i18n) so the
 	// settings write-through re-derives this till's cached globals exactly
 	// like a LAN pull or cloud directive does; StartSyncPull/StartCloudSync
@@ -619,15 +632,19 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerSyncBearerRotate(mux, dp)   // a replica swaps its LAN sync bearer, main-till side (ut-docs#5198)
 	registerMainTillStatus(mux, dp)     // replica's main-till connectivity chip (ut-docs#2722, #2742)
 	registerCloudAuthChip(mux, dp)      // refused cloud credential chip (ADR-0116 D6, ut-docs#3524)
+	registerTestShopChip(mux, dp)       // TEST shop chip (ADR-0204)
 	registerCloudSyncChip(mux, dp)      // last cloud sync chip + Sync now (ut-docs#6977)
+	registerHealCheckAgain(mux, dp)     // deleted-shop "Check again" (ut-docs#2630)
 	registerTaxAutoInstallChip(mux, dp) // automatic tax plugin install status (ADR-0172 §5, ut-docs#6287)
 	registerDiskSpaceChip(mux, dp)      // low-disk chip for managers (ut-docs#3121)
+	registerItemGallery(mux, dp)        // read-only picture gallery viewer, any signed-in operator (ut-docs#7101)
 	registerBackupCopyChip(mux, dp)     // copy-a-backup-off reminder (ut-docs#5071)
 	registerShopCurrencyChip(mux, dp)   // shop currency differs, for managers (ut-docs#4539)
 	registerReportArchiveChip(mux, dp)  // refused report upload chip (ADR-0147, ut-docs#574)
+	registerRefdataLookup(mux, dp)      // address form suggestions from the downloaded packs
+	registerRefdataChip(mux, dp)        // "Updating address data" while reference packs download
 	registerCatalogSyncChip(mux, dp)    // "N offline changes replaced" chip + dismiss (ADR-0162 §5, ut-docs#7452)
 	registerTillsTabs(mux, dp)          // the one Tills & devices page: tab fragments, stale removal (ut-docs#7057)
-	registerTillsRoster(mux, dp)        // Tills page roster, live link per till (ut-docs#2742)
 	registerTillRole(mux, dp)           // till role change, Tills page + joined till's own report (ut-docs#2781)
 	registerTillUpdateNow(mux, dp)      // Tills page "Update now" over the main-till link (ut-docs#2945)
 	registerTillRotateTLSKey(mux, dp)   // Tills page "Change network key" (ut-docs#4423)
@@ -635,6 +652,21 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// lazily on /ui/net-status polls, each bounded by netreach's 5 s
 	// timeout and cancelled by bgCtx on shutdown.
 	dp.NetReach = netreach.New(netreach.Options{Endpoint: cfg.Marketplace.EndpointURL, Ctx: bgCtx})
+	// No-internet chip incident: bug-report bundles carry the last probe's
+	// failure code (cached read, never a probe).
+	issuereport.NetReachReason = func() string {
+		r, _ := dp.NetReach.LastFailure() // cleared by a successful probe
+		return r
+	}
+	// ut-docs#8118: bug-report bundles carry the last manager restart (time,
+	// mechanism, never the approver). Bounded so a save never waits on it.
+	restartRepo := data.NewPOSRepo(db)
+	issuereport.LastRestartLookup = func(since time.Time) (issuereport.Restart, bool, error) {
+		ctx, cancel := context.WithTimeout(bgCtx, 2*time.Second)
+		defer cancel()
+		tr, ok, err := restartRepo.LastTillRestartSince(ctx, since)
+		return issuereport.Restart{At: tr.At, Mechanism: tr.Mechanism, Platform: tr.Platform}, ok, err
+	}
 	// ut-docs#3137: per-signer backend probes for the fiscal known-offline
 	// check; a short TTL, since a false skip costs a signature (ADR-0056).
 	// The client dials direct like plugin egress (no environment proxy, no
@@ -670,7 +702,8 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// ut-docs#3049: the payment broker (iOS Tap to Pay, later the plugin
 	// host fn #6455) reaches the cloud with the live enrolment.
 	wirePayBroker(dp.Cfg)
-	wirePayAttempts(db) // ut-docs#6455: native session_create must equal core's attempt row
+	wireCredentialGate(dp) // ADR-0260: only a main or standalone till may hold a Stripe App token
+	wirePayAttempts(db)    // ut-docs#6455: native session_create must equal core's attempt row
 	// Network services start through netaccess.StartService, which skips them
 	// on the public demo till (ADR-0113 §1.6, ut-docs#2795); the local loops
 	// (EOD, sweeps, reconciles) and the main till's inbound link hub always run.
@@ -685,6 +718,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	StartTemplateStateReconcile(bgCtx, dp, wg)                                                                        // template layout follows a pulled/remote shop_type or ledger (ut-docs#2793, ADR-0190); joined by app.Run's drain
 	netaccess.StartService("cloud credential self-heal", func() { StartCredHeal(bgCtx, dp, wg) })                     // ADR-0222: a dead cloud credential is recovered by proving the approval key; joined by app.Run's drain
 	StartDeliveryTickets(bgCtx, dp, wg)                                                                               // ut-docs#6988 T2: delivery kitchen tickets on accept/confirm and at a scheduled start, on the till's own clock; before cloud sync, whose hook nudges it; joined by app.Run's drain
+	StartGalleryFetch(bgCtx, dp, wg)                                                                                  // ut-docs#7101: extra gallery pictures downloaded in the background, bounded; joined by app.Run's drain
 	netaccess.StartService("cloud sync", func() { StartCloudSync(bgCtx, dp, rederiveSettings, wg) })                  // ADR-0018 cloud heartbeat + directives; joined by app.Run's drain
 	netaccess.StartService("cloud link", func() { StartCloudLink(bgCtx, dp, wg) })                                    // ADR-0117 main-till cloud link on the realtime tier; joined by app.Run's drain
 	netaccess.StartService("stock upload", func() { cloudsync.StartStockUpload(bgCtx, dp.Cfg, dp.Db, wg) })           // ADR-0169 §8 main-till on-hand upload to the cloud's stock mirror, realtime tier (ut-docs#4763); joined by app.Run's drain
@@ -699,6 +733,8 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	backfillLocaleConfirmedForDivergedPendingTills(ctx, dp)                                                      // ut-docs#1892: one-time backfill before any pending language install can silently override a pre-#1074 manual locale choice
 	netaccess.StartService("base-plugin auto-install retry", func() { StartBasePluginRetry(bgCtx, dp, wg) })     // retry country base-plugin auto-install while offline (ut-docs#591); joined by app.Run's drain
 	bootTSECredentialCheck(ctx, dp)                                                                              // ut-docs#7050: backfill the held-credential marker, then flag a restored main till whose TSE credential did not travel (no network; never blocks boot)
+	closeStaleSigningOutageAtBoot(dp)                                                                            // reviewer 2026-12-11: an outage a restart left open is closed unless the owner's switch is off
+	StartUnsignedSalesSender(bgCtx, dp, wg)                                                                      // owner decision 2026-12-11: background send of the unsigned-sales list; starts only with UNSIGNED_SALES_SEND_ENABLED, mode auto and a destination; joined by app.Run's drain
 	StartSigningDevice(bgCtx, dp, wg)                                                                            // ADR-0229 hardware signing card: starts only with the build tag, DE_TSE_PROVIDER_CHOICE_ENABLED and the hardware provider all on; joined by app.Run's drain
 	netaccess.StartService("TSE provisioning retry", func() { StartTSEProvisionRetry(bgCtx, dp, wg) })           // retry German TSE provisioning kickoff while offline (ADR-0053, ut-docs#802); joined by app.Run's drain
 	netaccess.StartService("order-status stream bridge", func() { StartOrderStatusStreamBridge(bgCtx, dp, wg) }) // replica: hold the primary's order-status SSE stream open and republish locally (ADR-0079, ut-docs#1571); joined by app.Run's drain
@@ -731,6 +767,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerReportsPage(mux, dp)
 	registerBackofficePage(mux, dp)        // manager dashboard (ADR-0018 back-office home)
 	registerSelfOrder(mux, dp)             // self-order kiosk shell, auth-exempt (ADR-0020)
+	wireKioskPinReady(dp)                  // ut-docs#8000: Android pins only when a manager PIN can unpin
 	registerSelfOrderShop(mux, dp)         // kiosk browse/search/customize/cart, auth-exempt (ADR-0020 Phase 3)
 	registerAuditPage(mux, dp)             // manager-only audit-trail browse/filter page
 	registerChannelOrdersPage(mux, dp)     // manager-only read-only Online orders list (ADR-0169 §9, ut-docs#4768)
@@ -745,12 +782,16 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerDiagnosticsSettings(mux, dp)   // diagnostic mode: nav chip, code redemption, local stop (ADR-0092, ut-docs#2169)
 	emitDiagnosticsInventory(ctx, dp)      // no-op unless a session was restored above
 	registerHelp(mux, dp)
-	registerAbout(mux, dp) // About screen: privacy, terms, licences, delete-account links on every channel (ut-docs#6402)
+	registerAbout(mux, dp)              // About screen: privacy, terms, licences, delete-account links on every channel (ut-docs#6402)
+	setUpdateApplyBackground(bgCtx, wg) // the manual apply runs on the background context and drain (ut-docs#7799)
 	registerUpdateAPI(mux, dp)
 	registerMenu(mux, dp)
-	registerMenuLayoutSettings(mux, dp) // ADR-0088 Decision D: the hidden-tiles findability surface
-	registerAdmin(mux, dp)              // /admin tree page the Menu launcher's gated "Administration" tile opens (ut-docs#2008)
-	wireCutoutOffer(dp)                 // ut-docs#3127: before catalog.Register, which reads it per request
+	// Onboarding: the simple "Start your cloud" page the Menu's first tile opens.
+	registerCloudConnect(mux, dp, data.NewPOSRepo(db))
+	registerRecentChanges(mux, dp, data.NewPOSRepo(dp.Db)) // ADR-0254: Settings > Recent changes
+	registerMenuLayoutSettings(mux, dp)                    // ADR-0088 Decision D: the hidden-tiles findability surface
+	registerAdmin(mux, dp)                                 // /admin tree page the Menu launcher's gated "Administration" tile opens (ut-docs#2008)
+	wireCutoutOffer(dp)                                    // ut-docs#3127: before catalog.Register, which reads it per request
 	catalog.Register(mux, dp)
 	registerBasket(mux, dp)
 	registerJournal(mux, dp)
@@ -772,21 +813,27 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerPermissionSettings(mux, dp) // super_admin-only role→action grant matrix editor (ut-docs#556)
 	registerCardReaders(mux, dp)        // ut-docs#6566: per-till card reader registry: picker + manager page
 	registerTapPay(mux, dp)             // ut-docs#6455: tap payment Check again + manager resolve
+	registerReaderApp(mux, dp)          // ADR-0235: on-reader cancel + open-settings
 	registerTapAttention(mux, dp)       // ut-docs#6795: tap attempts left open by a restart / New sale / park
 	registerLegAttention(mux, dp)       // ut-docs#6653: payment legs needing attention: list, Retry, Resolve
 	registerLocations(mux, dp)
-	registerRegisters(mux, dp)            // registers admin: create/rename/deactivate tills (ut-docs#651)
-	registerFiscalRegisterDE(mux, dp)     // §146a Abs. 4 AO fiscal register (ut-docs#665)
-	registerFiscalProvider(mux, dp)       // ADR-0226 till slice: Settings > Fiscal / TSE provider (flag-gated, default OFF; ut-docs#7349)
-	registerFiscalDeviceHardware(mux, dp) // hardware signing card: status, setup wizard, unblock, export (flag-gated; ut-docs#7349)
-	registerFiscalDeviceTR(mux, dp)       // Türkiye YN ÖKC fiscal-device status page (ut-docs#1280 core half)
-	registerPromotions(mux, dp)           // promo-code admin: create/edit/deactivate/list (ut-docs#634)
-	registerKitchenStations(mux, dp)      // kitchen station routing (ut-docs#516)
-	registerKitchenDisplay(mux, dp)       // per-station kitchen display screen, HDMI-local (ut-docs#544)
-	registerBluetoothDevices(mux, dp)     // in-POS Bluetooth HID pairing panel (ut-docs#76, ADR-0078)
-	registerTables(mux, dp)               // table floor plan (ut-docs#814, ADR-0054)
-	registerCategories(mux, dp)           // categories admin (ut-docs#1898)
-	registerCountrySettings(mux, dp)      // per-country defaults (ut-docs#659)
+	registerRegisters(mux, dp)             // registers admin: create/rename/deactivate tills (ut-docs#651)
+	registerFiscalRegisterDE(mux, dp)      // §146a Abs. 4 AO fiscal register (ut-docs#665)
+	registerFiscalProviderConnect(mux, dp) // ADR-0226 amendment 2026-12-03: Connect screen for a cloud signing account (flag-gated; ut-docs#7296)
+	registerFiscalUnsignedSales(mux, dp)   // owner decision 2026-12-11: unsigned-sales list, CSV/JSON export, optional send (send flag-gated, default OFF)
+	registerFiscalProvider(mux, dp)        // ADR-0226 till slice: Settings > Fiscal / TSE provider (flag-gated, default OFF; ut-docs#7349)
+	registerFiscalDeviceHardware(mux, dp)  // hardware signing card: status, setup wizard, unblock, export (flag-gated; ut-docs#7349)
+	registerFiscalDeviceTR(mux, dp)        // Türkiye YN ÖKC fiscal-device status page (ut-docs#1280 core half)
+	registerPromotions(mux, dp)            // promo-code admin: create/edit/deactivate/list (ut-docs#634)
+	registerKitchenStations(mux, dp)       // kitchen station routing (ut-docs#516)
+	registerKitchenDisplay(mux, dp)        // per-station kitchen display screen, HDMI-local (ut-docs#544)
+	registerBluetoothDevices(mux, dp)      // in-POS Bluetooth HID pairing panel (ut-docs#76, ADR-0078)
+	registerTables(mux, dp)                // table floor plan (ut-docs#814, ADR-0054)
+	registerStaffPage(mux, dp)             // Settings > Staff: roster + "ask who did it" (ut-docs#7941)
+	registerLineStaff(mux, dp)             // change the staff on a basket line (ut-docs#7941)
+	registerItemAskStaff(mux, dp)          // item form: current "ask who did it" value (ut-docs#7941)
+	registerCategories(mux, dp)            // categories admin (ut-docs#1898)
+	registerCountrySettings(mux, dp)       // per-country defaults (ut-docs#659)
 	registerTranslations(mux, dp, i18n)
 	registerSetup(mux, dp, authSvc)
 	// Report-only CSP (ut-docs#2913): the header and the /csp-report sink
@@ -803,7 +850,8 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	}
 	// Boosted navigation (ADR-0098) is addressed per response, innermost so
 	// auth's own HX-Redirect for an expired session is untouched.
-	boosted := httpx.BoostedNavigation(catalogKickWrap(mux, dp))
+	// The action trail (ut-docs#7792) wraps mux directly: only there is r.Pattern set.
+	boosted := httpx.BoostedNavigation(catalogKickWrap(actiontrail.Middleware(mux, trailSkip), dp))
 	// Public demo mode (ADR-0113, ut-docs#2687): the demo middleware is the
 	// outermost handler inside recoverMiddleware, installed only in demo
 	// mode — with demo off the chain is exactly what it always was.
@@ -824,6 +872,10 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 		}
 		lanWrap = func(h http.Handler) http.Handler { return languard.New(h, allow) }
 	}
+	// On-reader app (ADR-0235): every loopback request also needs the
+	// per-process shell cookie. A pass-through on every other channel.
+	lanInner := lanWrap
+	lanWrap = func(h http.Handler) http.Handler { return shellguard.Middleware(lanInner(h)) }
 	if authDisabled {
 		log.Warnf("UT_AUTH=off — operator login disabled")
 		return recoverMiddleware(cspWrap(lanWrap(demoWrap(boosted)))), dp
@@ -832,7 +884,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// mux, so a panic anywhere in the chain gets a clean response. The CSP
 	// header wrap sits just inside it so login/setup pages, auth redirects
 	// and recovered 500s all carry the header too.
-	return recoverMiddleware(cspWrap(lanWrap(demoWrap(auth.Middleware(nameShopGate(boosted, dp), authSvc))))), dp
+	return recoverMiddleware(cspWrap(lanWrap(demoWrap(auth.Middleware(nameShopGate(noticeReadGate(boosted, dp), dp), authSvc))))), dp
 }
 
 // newRederiveSettings builds the shared settings re-derive: everything
@@ -862,6 +914,12 @@ func newRederiveSettings(dp *common.Deps, authDisabled bool, i18n *config.I18n) 
 		// must reach them all, not just the ones someone remembered to add
 		// here (sale.order_type_prompt and the default locale were missed).
 		publishCachedSettings(c, dp.Settings, applied, authDisabled)
+		// ut-docs#7716: a receipt written on another till arrives with the
+		// settings; the quiet status-bar item must follow (one receipt stops
+		// the reminder shop-wide). Never in the public demo.
+		if dp.Cfg != nil && !dp.Cfg.Demo {
+			noticeread.PublishPending(c, dp.Settings)
+		}
 		// In-place tax swap: replacing the engine (as the settings
 		// handlers do) would empty the basket of a sale in progress.
 		// Both engines: the kiosk's separate instance (ut-docs#449) must

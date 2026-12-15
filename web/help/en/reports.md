@@ -17,7 +17,9 @@ Sales totals by day, department and payment type; best and slow sellers; dead st
 
 1. Open Reports: the row at the top always shows your key numbers for the chosen period (revenue, sales, average sale, tax, discounts, refunds, net, last year) and a low-stock warning. Choose the period with the chips above it — Today, Yesterday, This week or This month; Custom keeps the older controls for a rolling number of days, a whole year, or any other date. The chips follow your business-day start, so after a late close "Today" is still the shift you are trading in. Inside Custom, "Last 24 hours" is the rolling 24 hours up to now, not the business day — use the Today chip for that.
 2. Pick a tab below it — Sales trend, Items, Tax, Forecast, Payments & channels, Tips, Day-end (EOD), (for a manager/admin) Shrinkage & Loss, or Online channels (once this till has recorded an online order) — and that report loads when you open it.
-3. Want to see how the day stands before you close? Tap **Show day so far** in the same tab (see "Day so far" below). Run End of day (in the Day-end tab) when you close: it totals everything **since your last close** — not the calendar day — and can print for your records. A café that closed at 19:19 yesterday and closes at 19:19 today gets every sale in between on today's report, including last night's after-19:19 sales that a calendar-day report would have left stranded; anything rung up after tonight's close belongs to the next one. The close ends on the next full second, so a sale or shift closed in the same second you start the close is still on it. Each close records the exact moment it runs from and to, so you can always see precisely what a report covers: the printed report carries a **Zeitraum** line, and the archive list shows the same two moments side by side (from – to, date and time to the minute), in your own local time and your language's date format and digits. Your very first close has no earlier close to start from, so it covers everything up to the moment you closed and shows just that one end timestamp.
+3. Want to see how the day stands before you close? Tap **Show day so far** in the same tab (see "Day so far" below). Run End of day (in the Day-end tab) when you close: it totals everything **since your last close** — not the calendar day — and can print for your records. A café that closed at 19:19 yesterday and closes at 19:19 today gets every sale in between on today's report, including last night's after-19:19 sales that a calendar-day report would have left stranded; anything rung up after tonight's close belongs to the next one. The close ends on the next full second, so a sale or shift closed in the same second you start the close is still on it. Each close records the exact moment it runs from and to, so you can always see precisely what a report covers: the printed report carries a **Period** line, and the archive list shows the same two moments side by side (from – to, date and time to the minute), in your own local time and your language's date format and digits. Your very first close has no earlier close to start from, so it covers everything up to the moment you closed and shows just that one end timestamp.
+
+**Net** is your sales after refunds, excluding tax: revenue minus refunds, minus the tax on your sales (less the tax given back on refunds). Discounts are already taken off revenue, so they are not taken off again. On the **Day-end (EOD)** list and on the printed end-of-day (Z) report, **NET** is worked out the same way — Sales minus Refunds minus Tax (net) — so the slip adds up from top to bottom. Reports you closed before this change show the same figure.
 
 ## Ask your till
 
@@ -118,7 +120,7 @@ already counting that sale as part of the previous business day.
 ## Gift vouchers on the day-end (Z) report
 
 When your shop sells or accepts multi-purpose gift vouchers, the printed
-day-end report shows a separate **GUTSCHEINE** section: how many vouchers
+day-end report shows a separate **GIFT VOUCHERS** section: how many vouchers
 were issued and redeemed that day, and for how much. Selling a voucher is
 recorded as money owed to the voucher's future bearer, not as product
 revenue — so the amount appears in the day's overall takings but never in
@@ -135,7 +137,7 @@ customer first.
 
 ## Cancellations, and who ran the close
 
-The printed day-end (Z) report shows a **STORNOS** section, separate from
+The printed day-end (Z) report shows a **VOIDS** section, separate from
 Refunds, on any day at least one sale was voided: a cancellation here
 means a completed sale that was voided/reversed afterwards (e.g. a
 same-day correction), while a refund is a formal return processed
@@ -153,7 +155,7 @@ headed **CLEARED BEFORE PAYMENT** with how many baskets were cleared and
 what they added up to at the moment they were cleared. On a shop with
 several tills, the main till's report includes baskets cleared on every
 till, once they have synced. No sale happened, so this never changes Gross,
-Net, Refunds or the STORNOS figure. The section is absent on a day with
+Net, Refunds or the VOIDS figure. The section is absent on a day with
 none.
 
 If the cash drawer was opened without a sale (a "no sale"), the printed
@@ -162,17 +164,17 @@ the total number of opens and, for a single day, one line per cashier
 ("Unattributed" when no cashier was recorded). On a shop with several tills,
 the main till's report includes the opens on every till, once they have
 synced. No money moved, so this never changes Gross, Net, Refunds, the
-STORNOS figure or the cash count. The section is absent on a day with none,
+VOIDS figure or the cash count. The section is absent on a day with none,
 and a report over several days shows the total only. The same figures
 appear in that day's detail on the **Day-end (EOD)** tab of Reports.
 
-The report also always prints **Erstellt von** (who ran the close) — the
+The report also always prints **Generated by** (who ran the close) — the
 person's display name, or "System" for the automatic scheduled close — so
 there's a record of who closed the day even without checking the Audit
 page. An optional note can currently be attached to a close by whatever
 sends the request an `annotation` value; there's no on-screen field for it
 yet, so this is mainly useful to an integration or a future till update —
-it prints as **Anmerkung** immediately under Erstellt von when present.
+it prints as **Note** immediately under Generated by when present.
 
 ## Rows recorded late from other tills
 
@@ -311,6 +313,17 @@ subscription is not active, the card shows "Cloud upload refused" and the
 status bar shows **Report upload refused**. Nothing is deleted: reports stay
 on the till and upload automatically once the subscription is active again.
 
+If the cloud already holds a report for the same day with different content,
+the till keeps its own copy, does not send it again, and the status bar
+shows **N reports kept on this till**. If this till is not the shop's main
+till but uploads as one, the status bar shows **Reports not uploaded: not the
+main till**. To upload them, make this till the main till on
+my.universaltill.com (Tills). Do not join this till to another till for
+this: joining replaces everything on this till with the other till's data, so
+reports not yet uploaded would no longer be on it. Nothing is deleted in
+either case, and you can export these reports from the export below. Reports
+kept on this till are still counted as waiting to upload in the count above.
+
 The same page shows **how far back your records go** (earliest to latest
 archived report, and how many) and an **export** button — pick a date
 range and download the matching reports as CSV or JSON, e.g. to hand to an
@@ -348,12 +361,16 @@ and tap **Save**. Untick it and save to turn it off again.
 The Shifts page's "Cash adjustment / payout" form records anything that
 changes the till's expected cash outside of a sale — a float top-up, a
 till-count correction, or cash paid out of the drawer. Any adjustment that **removes** cash, whichever type is selected, needs
-the **Cash adjustments** permission (Users → Permissions) — a role without it is
-asked for a manager PIN in the form instead, since it's the same risk as an
-unapproved refund (cash leaving the drawer). The same goes for a skim to the
+the **Cash adjustments** permission (Users → Permissions) — a role without it
+sees a manager-PIN prompt after pressing **Record**, since it's the same risk
+as an unapproved refund (cash leaving the drawer). The prompt names the amount
+and the reason; a manager types their PIN there, and that approval counts only
+for exactly what the prompt shows. If you change the amount, the reason or the
+shift before approving, the till asks again. The same goes for a skim to the
 safe when closing a shift. Adding cash (a positive amount, e.g. a float
-top-up) never needs either. A bottle-deposit (Pfandrückgabe) payout always
-asks for a manager PIN.
+top-up) never needs either. A bottle-deposit (Pfandrückgabe) payout follows the
+same permission: a role with **Cash adjustments** (a manager by default)
+records it with no PIN, and any other role sees the same prompt.
 Enter the amount removed as a negative number (e.g. "-50" for a 50-unit
 payout) — on a touch till with no physical keyboard, tap the on-screen
 keyboard's "-" key first. The shift amounts (opening and closing cash, skim, adjustment) can be typed with a dot or a comma before the decimals ("-3.50" or "-3,50").
@@ -382,6 +399,8 @@ from the list for the rare case a shift needs opening on one.
 
 The **X report** shows where the open shift stands right now, without closing anything: the shift's sales, returns, tax, voided sales, baskets cleared before payment, payments by method, the cash in the drawer, no-sale drawer opens, and the first and last receipt — from when the shift opened until the moment you ask. It is for one register at a time.
 
+The **Net** line is sales minus returns minus tax; the **Net** column under payments is what each payment method took in minus what it paid back.
+
 It is not an end-of-day (Z) report. Nothing is closed or reset, it does not change the end-of-day report or its numbering, and it is not stored or exported.
 
 1. Open **Menu → Shifts**. The **X report** section is in the Current Shift card.
@@ -398,7 +417,7 @@ The **Expected** line in the cash section is the same figure the shift close cou
 
 The **day so far** report shows what the next end-of-day (Z) report would contain if you ran it right now: every sale, return, void, cleared basket and no-sale on every register since your last day close, with the same layout as the end-of-day report, including the VAT-rate breakdown. It is for the whole till, not one register; for one register's open shift use the X report on Shifts above.
 
-It is not a day close. Nothing is closed, reset or archived, it has no end-of-day number, it takes no fiscal-device action and it does not open the cash drawer. Your next end-of-day report covers exactly the same period as if you had never looked, and the day-so-far report is never archived and is not part of the end-of-day or report exports. Only printing it leaves an audit entry (who, when, the number of sales and the net total), and that entry appears in the audit log export. The printed report is titled "X REPORT - DAY SO FAR" and says it is not a day close.
+It is not a day close. Nothing is closed, reset or archived, it has no end-of-day number, it takes no fiscal-device action and it does not open the cash drawer. Your next end-of-day report covers exactly the same period as if you had never looked, and the day-so-far report is never archived and is not part of the end-of-day or report exports. Only printing it leaves an audit entry (who, when, the number of sales and the sales total after refunds), and that entry appears in the audit log export. The printed report is titled "X REPORT - DAY SO FAR" and says it is not a day close.
 
 1. Open **Reports → Day-end (EOD)**. The **Day so far (X report)** section is above Run End of day.
 2. Tap **Show day so far**. The report appears as it would print, with the time the figures are "as of" and the moment of the last day close they start from (or a note that this till has no day close yet). Tap the button again to read fresh figures. If nothing has been sold since the last close you see a note saying so.
@@ -436,7 +455,11 @@ before. Two optional extras join it:
   A skim can't exceed the counted cash, and it never changes the expected
   figure — the variance always compares your count against takings
   *before* the skim, so moving money to the safe can't hide a shortage.
-  An optional reason can be recorded with it.
+  An optional reason can be recorded with it. A role without the **Cash
+  adjustments** permission sees a manager-PIN prompt after pressing **Close
+  shift** when a skim is entered; it names the counted cash and the skim, and
+  the shift closes only once a manager approves exactly those figures. A close
+  with no skim never asks.
 - **Denomination count** — an optional per-denomination count (how many
   of each coin and note) stored with the close as a count protocol, for
   shops that want the till count documented piece by piece. Leave it
@@ -629,7 +652,12 @@ its own.
 - **Recording a payout** — a manager (Worker payouts permission) picks the
   worker, the date the money was actually paid, tip or service charge, the
   amount, and an optional note, then submits. The date can't be in the
-  future — this records a payment that already happened.
+  future — this records a payment that already happened. The worker list
+  shows active till users and payout-only workers; the till's built-in
+  system and kiosk logins and deactivated users are not offered, and a
+  payout naming one is refused. Their past payouts stay in the records and
+  in the Worker filter. The Worker filter lists a payout-only worker only after
+  a payout on this till names them.
 - **Suggest from staff logbook** — the button above the record form asks
   an installed plugin for per-worker tip amounts for the selected dates
   (for example from its own staff logbook) and lists them. It needs a
@@ -643,29 +671,40 @@ its own.
   fills the form with it. The same name always reuses the same worker, and the
   till tells you when it reused one, so if you meant a different person with
   the same name, add a word to the name to tell them apart. A name that a till
-  user already has is refused: pick that user in the worker list instead. Only
-  the name is stored for a payout-only worker (no address, bank or tax detail);
+  user already has is refused: pick that user in the worker list instead. If an
+  older till login already holds this name as its sign-in name, the till says
+  so: add a word to the name, for example a surname initial. Only the name is
+  stored for a payout-only worker (no address, bank or tax detail);
   keep it to the name. The name stays with the tip records; the till's audit
-  log never stores it. On a till that follows a main till, create the payee on
-  the main till; it reaches the other tills by itself, and a payee that a payout
-  on that till names is never deleted by that sync (it is kept there, see below). **Tell your staff** that their name and
+  log never stores it. On a till that follows a main till, Create payee works
+  while the main till is reachable: the payee is created on the main till and
+  reaches the other tills by itself. If the main till can't be reached, the till
+  says so and saves nothing; try again when it is back. A payee that a payout
+  on that till names is never deleted by that sync (it is kept there, see
+  below). **Tell your staff** that their name and
   tip amounts are recorded on the till, and use the Worker filter and the CSV
   export to answer a worker who asks for their tip record. In Germany, involve
   the works council, where there is one, before recording tips per person.
   The Create payee dialog says that a payee with the same name is reused.
   **Payout-only workers** (a card on this tab, for people with the User
-  management permission) lists them. On the main till (or a single till),
+  management permission) lists them.
+
+  ![The Payout-only workers card on the Tips tab, with Correct name and Remove payee for each worker](img/reports-payees.png)
+
+  On the main till (or a single till),
   **Correct name** fixes a misspelling (every past payout stays with the same
   worker; a name another payout-only worker or a till user already has is
-  refused) and **Remove payee** deletes a worker that no payout on this till
-  names. If payouts on this till name the worker, the payouts stay and the name
+  refused; the field starts with the current name, so change it and press
+  **Correct name**) and **Remove payee** deletes a worker that no payout on
+  this till names. If payouts on this till name the worker, the payouts stay and the name
   becomes "Former worker" plus a short code. Payouts are recorded per till, so
   the main till only knows its own: a till that has paid the worker keeps its
   own payout record. After the main till removes the worker, that till shows it
   in this card as a row it keeps, not offered for new payouts, with only
   **Remove payee**; press it there to replace the name on that till too. A till
   that follows a main till never corrects a name and removes only such a kept
-  row. A removed worker is not offered in the payout form, and a payout that
+  row. On another till, a worker you removed on the main till shows here only if
+  that till's own payouts name them. A removed worker is not offered in the payout form, and a payout that
   names one (for example from a page opened before the removal) is refused:
   reload and pick the worker again. Neither action records a name in the audit
   log. After a till joins a main till, a payout-only worker it already had also

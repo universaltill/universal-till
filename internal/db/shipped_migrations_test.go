@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// shippedMigrationChecksums pins the migrationChecksum of every migration
+// shippedMigrationChecksums pins the MigrationChecksum of every migration
 // file that has merged to main, as LITERALS — deliberately not computed
 // from the files at test time, which would be a tautology.
 //
@@ -23,9 +23,9 @@ import (
 //
 // Every file under internal/db/migrations/ is frozen the moment it merges.
 // Adding a migration is therefore two edits: the new NNN_*.sql, and its
-// checksum line here (compute it with migrationChecksum — e.g. run this
+// checksum line here (compute it with MigrationChecksum — e.g. run this
 // test and copy the "got" value from the failure). Comment-only edits do
-// not change migrationChecksum and stay allowed
+// not change MigrationChecksum and stay allowed
 // (TestMigrationChecksum_IgnoresCommentsNotStatements below proves it).
 //
 // Version 1's value is the checksum every till that installed
@@ -167,7 +167,28 @@ var shippedMigrationChecksums = map[int]string{
 	138: "e2c5f81e72b3f652f9140a069afea411a303130983f5f5647838450ef1cb0cf4",
 	139: "5b8adaf4781446f24c1eef068807ebe26f5e85c2223b42a16a1292f8165b035c",
 	140: "12ad53dabc1965ad1d51c37879307d8f9ad30790447f35bc8466307d2d4a9e09",
-	141: "6053c49a1bda7884770a164616c3ff27c54ef76ca7e925a55937c2fb75715c19",
+	141: "947f0cda8d47c33a5b0b9ca68fbc0f6767054435a3ca8bb9ac9d9246e643323c",
+	142: "9ec7a91ff99b89ceef85b4b2af149763105f923c9ae5058133023d1cd27af032",
+	143: "45c9a18032f282b6465e5867edce1c69cd42c4b32a52c495e80584ec91fd5f57",
+	144: "1000ba3c2bffd21ce6c89ebfe39a76ad0eecba4460485d529161287c54cec025",
+	145: "2d0a54f6a361b1670d8f08c81361b1c2f118717e647675b0a3fc07e909433a73",
+	146: "8dea80c24a3df6821ff503d3a4e43b2dca1a2c5543b2bdfd82aac0708b57eeb7",
+	147: "7f35578ab5bd0458a1f218051dda79d12af3441c9b4ffa172d9ca3591fa98d45",
+	148: "5e1c539e9d53cc10a6bf87a36332f8f1c4df269cfdcab4138dfa3e621b6c8456",
+	149: "8c287e72e0d5376a8b4a81265634de01613a8795473a0df018a01820cf05dc51",
+	150: "9eae23f4ec5ebcc8636468d84bb19c52b1f11f1dfeda85d99c87d9737989f198",
+	151: "89955ca5a688defa878b44b4008a8e36bcf605b2ceb2ba7cb9dddef6f3f5ee96",
+	152: "bbd81c213bc3c5187812ee5a280fed3f0cbabead1b034111c15c9d52be7a7d9a",
+	153: "18d43997d3fb9169e25afab8d24f7945b5b97532cba1c8d1b23b29c51bec81c0",
+	154: "e9de0fa83714d0871072fac3d670cdd67dabd25cddb7dc5d00b9456a95e12e43",
+	155: "f4188825143ba224eda2a255bc5c98adc8433b57d68d74ac7addf5d411af054b",
+	156: "d429a31ddba11e90ebe119ee90a13257a65a7fc28fe34f0a9bd1adc74e8ce256",
+	157: "d7fe9c3bfd445c8f6dff166146703ed20e2c647c510ae840a756ebec401d7b81",
+	158: "5dc643ff16738cbb4077e76e7499adfce8ac2a3d617a39d0ac426075c92d1d05",
+	159: "a1c2ec53da8bee63f97d51d5d1ad0619a033eda172fb220d32f732b394b29f6e",
+	160: "16954d90b22f0c54bfcfa71a6ba763d18ce5cecf38f24b8774d54d15cf4f9b02",
+	161: "9dfa7dca753b02f695b1c78cd92388ea0c3f0d5ba1073774f07cc52904899b6d",
+	162: "6053c49a1bda7884770a164616c3ff27c54ef76ca7e925a55937c2fb75715c19",
 }
 
 // shippedMigrationProblems is the check behind TestShippedMigrationsUnchanged,
@@ -180,10 +201,10 @@ func shippedMigrationProblems(migs []migration, pinned map[int]string) []string 
 	onDisk := make(map[int]bool, len(migs))
 	for _, m := range migs {
 		onDisk[m.Version] = true
-		got := migrationChecksum(m.SQL)
+		got := MigrationChecksum(m.SQL)
 		want, ok := pinned[m.Version]
 		if !ok {
-			problems = append(problems, fmt.Sprintf("migration %s is not pinned: add its migrationChecksum to shippedMigrationChecksums in shipped_migrations_test.go — it is frozen from the moment it merges (ADR-0100); got %s", m.Name, got))
+			problems = append(problems, fmt.Sprintf("migration %s is not pinned: add its MigrationChecksum to shippedMigrationChecksums in shipped_migrations_test.go — it is frozen from the moment it merges (ADR-0100); got %s", m.Name, got))
 			continue
 		}
 		if got != want {
@@ -222,7 +243,7 @@ func TestShippedMigrationsUnchanged(t *testing.T) {
 func TestShippedMigrationsGuard_Branches(t *testing.T) {
 	a := migration{Version: 9101, Name: "9101_a.sql", SQL: "CREATE TABLE a (n INTEGER);\n"}
 	b := migration{Version: 9102, Name: "9102_b.sql", SQL: "CREATE TABLE b (n INTEGER);\n"}
-	pinned := map[int]string{9101: migrationChecksum(a.SQL), 9102: migrationChecksum(b.SQL)}
+	pinned := map[int]string{9101: MigrationChecksum(a.SQL), 9102: MigrationChecksum(b.SQL)}
 
 	if got := shippedMigrationProblems([]migration{a, b}, pinned); got != nil {
 		t.Fatalf("intact set must be clean, got %v", got)
@@ -243,7 +264,7 @@ func TestShippedMigrationsGuard_Branches(t *testing.T) {
 
 	c := migration{Version: 9103, Name: "9103_unpinned.sql", SQL: "CREATE TABLE c (n INTEGER);\n"}
 	got = shippedMigrationProblems([]migration{a, b, c}, pinned)
-	if len(got) != 1 || !strings.Contains(got[0], "migration 9103_unpinned.sql is not pinned") || !strings.Contains(got[0], migrationChecksum(c.SQL)) {
+	if len(got) != 1 || !strings.Contains(got[0], "migration 9103_unpinned.sql is not pinned") || !strings.Contains(got[0], MigrationChecksum(c.SQL)) {
 		t.Fatalf("unpinned file: got %v", got)
 	}
 
@@ -268,14 +289,14 @@ func TestMigrationChecksum_IgnoresCommentsNotStatements(t *testing.T) {
 	base := "INSERT OR IGNORE INTO permission_actions (action) VALUES ('x');\n"
 	t.Run("comment-only edit keeps the checksum", func(t *testing.T) {
 		commented := "-- added after the fact (ut-docs#0000)\n" + base + "  -- trailing note\n"
-		if migrationChecksum(commented) != migrationChecksum(base) {
-			t.Fatalf("a comment-only edit must not change migrationChecksum")
+		if MigrationChecksum(commented) != MigrationChecksum(base) {
+			t.Fatalf("a comment-only edit must not change MigrationChecksum")
 		}
 	})
 	t.Run("statement edit changes the checksum", func(t *testing.T) {
 		edited := base + "INSERT OR IGNORE INTO permission_actions (action) VALUES ('y');\n"
-		if migrationChecksum(edited) == migrationChecksum(base) {
-			t.Fatalf("a statement edit must change migrationChecksum")
+		if MigrationChecksum(edited) == MigrationChecksum(base) {
+			t.Fatalf("a statement edit must change MigrationChecksum")
 		}
 	})
 }

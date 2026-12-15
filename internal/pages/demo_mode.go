@@ -156,6 +156,42 @@ func writeDemoRefusal(w http.ResponseWriter, r *http.Request, status int) {
 // demoDeniedRoutes are refused in the demo whatever the allow-list says
 // (ADR-0113 §1.5). Exact mux patterns, grouped by why.
 var demoDeniedRoutes = map[string]bool{
+	// A visitor must not change the shared demo menu.
+	"POST /api/settings/menu/tile-hide":      true,
+	"POST /api/settings/recent-changes/undo": true, // ADR-0254: writes settings, so never in the shared demo
+	"POST /api/settings/menu/tile-show":      true,
+	// Starting the cloud records terms acceptance and emails a link: a demo till
+	// never connects (the Menu's cloud tile is hidden there too).
+	"GET /cloud":                  true,
+	"POST /api/enrol/claim-email": true,
+	// ut-docs#7101: the picture viewer's cache refill talks to the cloud
+	// asset host; a demo till never reports or syncs.
+	"POST /ui/item-gallery/fetch": true,
+	// ut-docs#7720 (ADR-0238): the shop's contact details (a name, phone,
+	// email, address) are personal data a visitor must not type into a public
+	// demo till, whose card would also tell them "we keep these in our cloud"
+	// although a demo till never reports. The reminder is never shown in the
+	// demo (shopDetailsReminderDue), so its dismissal is not needed either.
+	"POST /api/settings/shop-details": true,
+	// ut-docs#7941: the staff roster holds people's names, which a visitor
+	// must not type into a public demo till. The page and its writes are
+	// refused; the sale screen's "who did it?" picker then simply has no
+	// names to show.
+	"GET /settings/staff":              true,
+	"POST /settings/staff":             true,
+	"POST /settings/staff/ask":         true,
+	"POST /settings/staff/{id}/active": true,
+	"POST /settings/staff/{id}/rename": true,
+	// ut-docs#7716: the notice-read screen. A public demo till never reports
+	// and never asks; its tick and receipt would store a visitor's choice.
+	"GET /notice-read":                                 true,
+	"POST /api/notice-read/confirm":                    true,
+	"POST /api/notice-read/later":                      true,
+	"POST /api/notice-read/sharing":                    true,
+	"POST /api/settings/shop-details/locate":           true, // ut-docs#7722: a position would leave a demo till
+	"POST /ui/customers/address-lookup":                true, // a customer's postcode would leave a demo till
+	"POST /api/settings/shop-details/lookup":           true, // a postcode would leave a demo till
+	"POST /api/settings/shop-details/dismiss-reminder": true,
 	// ut-docs#2758: a staff sign-out policy switch, not part of the try-it demo.
 	"POST /api/settings/user-change-nudge": true,
 	// ut-docs#7452: clears the till-local catalogue-conflict tally; a demo till
@@ -172,6 +208,9 @@ var demoDeniedRoutes = map[string]bool{
 	"GET /ui/settings/lan-access":      true,
 	"POST /api/settings/notifications": true, // ADR-0193: the notification centre's dark switch is a settings write
 	"POST /api/settings/lan-access":    true,
+	// ut-docs#2630 offboarding: asks the cloud about the shop's credential;
+	// a demo till has no cloud shop.
+	"POST /api/cloud/heal/check-again": true,
 	// ADR-0228 (ut-docs#7327): the Android switch's one-time notice, same.
 	"POST /api/settings/lan-access/notice-dismiss": true,
 	// ADR-0228 Decision 4: the keep-awake card and its battery-settings action.
@@ -209,7 +248,11 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /settings/card-readers":             true,
 	"POST /settings/card-readers/{id}":        true,
 	"POST /settings/card-readers/{id}/remove": true,
-	"GET /csp-report":                         true,
+	// ADR-0260: Find readers asks a real card provider (and pulls a token): never in the shared demo.
+	"POST /settings/card-readers/find":      true,
+	"POST /settings/card-readers/found":     true,
+	"POST /api/pos/card-readers/{id}/clear": true, // stops a reader action: no demo reader exists
+	"GET /csp-report":                       true,
 	// Tap to Pay settings (ut-docs#6458): Apple's terms, the permission grant
 	// and the education sheet act on a real device and a real payment plugin.
 	"GET /settings/tap-to-pay":            true,
@@ -233,6 +276,10 @@ var demoDeniedRoutes = map[string]bool{
 	// ut-docs#6538: a phone card reader's progress and cancel; a demo till has no readers.
 	"GET /ui/pay/tap/remote":      true,
 	"POST /pay/tap/remote/cancel": true,
+	// ADR-0235: the on-reader app has no demo; its cancel / open-settings routes are refused there.
+	"POST /pay/tap/cancel":           true,
+	"GET /reader/open/{name}":        true,
+	"POST /api/reader/open-settings": true,
 	// Online orders (ADR-0169 §9, ut-docs#4768): a demo till has no sales
 	// channel; the pages are shop data a public visitor has no use for.
 	// Slice D (accept/pick/pack/ship/cancel): also writes to a cloud sales channel.
@@ -308,6 +355,7 @@ var demoDeniedRoutes = map[string]bool{
 	// Test connection makes the plugin run and reach out (ut-docs#5961).
 	"POST /api/plugins/{id}/settings/tests/{test}/run": true,
 	"POST /plugins/restored-secrets/dismiss":           true, // writes the restore-scan marker; a demo till never restores
+	"POST /plugins/change-notices/dismiss":             true, // a demo till has no cloud-applied or manifest-notified plugin settings
 	// Shop type: saving it re-lays-out the menu and seeds apply-once defaults
 	// from the shop-type template (ADR-0190) — a persistent shop change a
 	// demo till never makes, so always denied (ADR-0113 §1.5).
@@ -318,18 +366,31 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/settings/shop-type/offer/never":    true,
 	// Catalogue/data/voucher import and saving exports to the filesystem
 	// (ADR-0113 §1.5: file ingest).
-	"GET /import":                   true,
-	"GET /ui/join-sync":             true,
-	"POST /api/catalog/export-save": true,
-	"POST /api/data/export":         true,
-	"POST /api/data/import":         true,
-	"POST /api/import":              true,
-	"POST /api/import/sample-data":  true,
-	"POST /api/import/from-system":  true, // ut-docs#4431: pulls a catalogue from another system
-	"POST /api/import/from-file":    true, // ut-docs#4526: commits a file through an importer plugin
-	"POST /api/import/photos":       true, // ut-docs#6527: reads local files / downloads URLs, writes item photos
-	"POST /api/vouchers/import":     true,
-	"POST /vouchers/{id}/adjust":    true, // ut-docs#4253: manager balance correction
+	"GET /import":                                         true,
+	"GET /ui/join-sync":                                   true,
+	"POST /api/catalog/export-save":                       true,
+	"POST /api/data/export":                               true,
+	"POST /api/data/import":                               true,
+	"POST /api/import":                                    true,
+	"POST /api/import/sample-data":                        true,
+	"POST /api/import/from-system":                        true, // ut-docs#4431: pulls a catalogue from another system
+	"POST /api/import/from-file":                          true, // ut-docs#4526: commits a file through an importer plugin
+	"POST /api/customers/quick-add":                       true, // ut-docs#8120: adds a customer at the sale screen
+	"POST /ui/customers/quick-add-setting":                true, // ut-docs#8120: the cashier-add switch
+	"POST /api/basket/customer":                           true, // ut-docs#8120: attaches a customer to the basket
+	"DELETE /api/basket/customer":                         true, // ut-docs#8120: detaches it
+	"POST /ui/customers":                                  true, // ut-docs#8120: adds a customer; the demo's customers are shared sample data
+	"POST /ui/customers/{id}":                             true, // ut-docs#8120: edits a customer
+	"POST /ui/settings/staff-language-download":           true, // downloads a language pack from the internet
+	"POST /ui/customers/{id}/visit-notes":                 true, // slice 3: free text about a customer's visit
+	"POST /ui/customers/{id}/visit-notes/{noteID}/delete": true,
+	"POST /ui/customers/{id}/visit-notes/{noteID}":        true, // owner 2026-12-12: edits a note
+	"POST /ui/customers/{id}/addresses":                   true, // owner 2026-12-12: adds a customer address (the old one moves to history)
+	"POST /ui/customers/{id}/addresses/{aid}":             true, // fixes an address in place
+	"POST /ui/customers/{id}/addresses/{aid}/delete":      true, // moves an address to history
+	"POST /api/import/photos":                             true, // ut-docs#6527: reads local files / downloads URLs, writes item photos
+	"POST /api/vouchers/import":                           true,
+	"POST /vouchers/{id}/adjust":                          true, // ut-docs#4253: manager balance correction
 	// Backups: create, save-copy, download (a flagged demo database never
 	// leaves the demo), restore, and restart.
 	"GET /api/backup/download/{name}":   true,
@@ -391,6 +452,7 @@ var demoDeniedRoutes = map[string]bool{
 	"GET /api/sync/assets/categories":              true,
 	"GET /api/sync/assets/categories/file":         true,
 	"GET /api/sync/assets/file":                    true,
+	"GET /api/sync/directive-key":                  true, // ut-docs#7417: creates the main till's key file on first use
 	"GET /api/sync/discover-primaries":             true,
 	"GET /api/sync/held-sales":                     true,
 	"GET /api/sync/link":                           true,
@@ -403,9 +465,11 @@ var demoDeniedRoutes = map[string]bool{
 	"GET /api/sync/pair-status":                    true,
 	"GET /api/sync/ping":                           true,
 	"GET /api/sync/plugins":                        true,
+	"GET /api/sync/cloud-links":                    true,
 	"GET /api/sync/secrets-key":                    true,
 	"GET /api/sync/snapshot":                       true,
 	"GET /api/sync/stock":                          true,
+	"GET /api/sync/notices":                        true, // ut-docs#7579
 	"GET /api/sync/tables":                         true,
 	"GET /api/sync/vouchers/{id}":                  true,
 	"GET /sync-quarantine":                         true,
@@ -421,7 +485,6 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /ui/tills/reader-settings/phone-pairing": true,
 	"POST /ui/tills/readers/{id}/rename":           true,
 	"POST /ui/tills/readers/{id}/revoke":           true,
-	"GET /ui/tills/roster":                         true, // the denied /tills page's polled roster (ADR-0114 §10)
 	"POST /api/enrol/check-plan":                   true, // ADR-0148: a demo till never contacts the cloud
 	"POST /api/subscription/check-now":             true, // ut-docs#4285: same — a demo till never contacts the cloud
 	"POST /api/cloud/sync-now":                     true, // ut-docs#6977: a demo till never contacts the cloud
@@ -438,6 +501,7 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/cloud/move/{id}":                 true,
 	"POST /api/enrol/terms":                     true, // ut-docs#4792: a demo till never contacts the cloud
 	"POST /api/settings/registration-stop":      true, // ADR-0200: a demo till never registers or reports
+	"POST /api/settings/privacy/notice-shown":   true, // ADR-0200: a demo till never registers or reports
 	"POST /api/settings/telemetry":              true,
 	"POST /api/settings/cloud-staff-breakdown":  true, // ut-docs#2557
 	"POST /api/setup/join":                      true,
@@ -461,6 +525,8 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/sync/join":                       true,
 	"POST /api/sync/no-sales":                   true, // ut-docs#3562: replica no-sale journal
 	"POST /api/sync/cleared-baskets":            true, // ut-docs#4711: replica cleared-basket journal
+	"POST /api/sync/order-no":                   true, // ADR-0259: replica asks the main till for an order number
+	"POST /api/sync/item-photo":                 true, // owner 2026-12-13: replica item photo push
 	"POST /api/sync/plugin-records":             true, // ut-docs#3697: replica plugin-records push
 	"POST /api/sync/orders/{receipt_no}/status": true,
 	"POST /api/sync/pair-request":               true,
@@ -560,24 +626,38 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/fiscal-register/{id}/decommission":      true,
 	// ADR-0226 / ADR-0229 (ut-docs#7349): the hardware signing card, provider
 	// choice and wizard: never in the demo.
-	"POST /api/dev/tse-sim/{action}":            true, // dev build only (tsesim)
-	"GET /ui/settings/fiscal-provider":          true,
-	"POST /api/settings/fiscal-provider":        true,
-	"GET /ui/fiscal/device":                     true,
-	"POST /api/fiscal/device/check":             true,
-	"GET /ui/fiscal/device/setup":               true,
-	"POST /api/fiscal/device/setup/start":       true,
-	"POST /api/fiscal/device/setup/pin":         true,
-	"POST /api/fiscal/device/setup/confirm":     true,
-	"POST /api/fiscal/device/setup/cancel":      true,
-	"POST /api/fiscal/device/setup/resume":      true,
-	"GET /ui/fiscal/device/unblock":             true,
-	"POST /api/fiscal/device/unblock":           true,
-	"GET /ui/fiscal/device/export":              true,
-	"POST /api/fiscal/device/export":            true,
-	"GET /api/fiscal/device/export/{name}":      true,
-	"POST /api/fiscal/signing-override":         true,
-	"POST /api/settings/retry-tse-provisioning": true,
+	"POST /api/dev/tse-sim/{action}":             true, // dev build only (tsesim)
+	"GET /ui/settings/fiscal-provider":           true,
+	"POST /api/settings/fiscal-provider":         true,
+	"POST /api/settings/fiscal-provider/signing": true,
+	// ADR-0226 amendment 2026-12-03 (ut-docs#7296): the cloud signing connect
+	// screen holds an account token: never in the demo.
+	"GET /ui/settings/fiscal-provider/connect":           true,
+	"POST /api/settings/fiscal-provider/connect/save":    true,
+	"POST /api/settings/fiscal-provider/connect/remove":  true,
+	"POST /api/settings/fiscal-provider/connect/test":    true,
+	"POST /api/settings/fiscal-provider/connect/recover": true,
+	"GET /ui/fiscal/device":                              true,
+	"POST /api/fiscal/device/check":                      true,
+	"GET /ui/fiscal/device/setup":                        true,
+	"POST /api/fiscal/device/setup/start":                true,
+	"POST /api/fiscal/device/setup/pin":                  true,
+	"POST /api/fiscal/device/setup/confirm":              true,
+	"POST /api/fiscal/device/setup/cancel":               true,
+	"POST /api/fiscal/device/setup/resume":               true,
+	"GET /ui/fiscal/device/unblock":                      true,
+	"POST /api/fiscal/device/unblock":                    true,
+	"GET /ui/fiscal/device/export":                       true,
+	"POST /api/fiscal/device/export":                     true,
+	"GET /api/fiscal/device/export/{name}":               true,
+	"POST /api/fiscal/signing-override":                  true,
+	// Owner decision 2026-12-11: the unsigned-sales list, its export and the send
+	// settings are real-shop fiscal records and a destination: never in the demo.
+	"GET /ui/fiscal/unsigned-sales":                 true,
+	"GET /api/fiscal/unsigned-sales/export":         true,
+	"POST /api/fiscal/unsigned-sales/send-settings": true,
+	"POST /api/fiscal/unsigned-sales/send-now":      true,
+	"POST /api/settings/retry-tse-provisioning":     true,
 	// Bluetooth device pairing.
 	"GET /api/bluetooth-devices":         true,
 	"GET /bluetooth-devices":             true,
@@ -599,6 +679,8 @@ var demoDeniedRoutes = map[string]bool{
 	"GET /api/window-mode":                  true,
 	"GET /ui/settings/window-mode-status":   true,
 	"POST /api/settings/exit-to-os":         true,
+	"POST /api/settings/till-restart":       true,
+	"GET /api/settings/till-restart/status": true,
 	"POST /api/settings/launch-on-startup":  true,
 	"POST /api/settings/window-mode":        true,
 	"POST /api/settings/window-mode/toggle": true,
@@ -620,6 +702,9 @@ var demoAllowedRoutes = map[string]bool{
 	// Static assets, health, theme and icons.
 	"/healthz": true,
 	"/public/": true,
+	// ut-docs#7101: viewing an item's pictures is read-only.
+	"GET /ui/item-gallery":                           true,
+	"GET /ui/item-gallery/slide":                     true,
 	"GET /plugin-icons/{plugin}/{version}/{file...}": true,
 	"GET /plugin-fonts/bundle-fonts.css":             true,
 	"GET /plugin-fonts/{plugin}/{version}/{file}":    true,
@@ -669,6 +754,13 @@ var demoAllowedRoutes = map[string]bool{
 	"GET /ui/open-orders-badge/watch": true,
 	"GET /ui/parked-orders":           true,
 	"GET /ui/pos/modifiers":           true,
+	// ut-docs#7941: reading the "who did it" settings and the shop logo, and
+	// setting who did a line already in the basket (a basket edit like the
+	// other line edits the demo allows).
+	"GET /api/catalog/item/ask-staff": true,
+	"GET /api/receipt-logo":           true,
+	"GET /ui/pos/line-staff":          true,
+	"POST /api/pos/line-staff":        true,
 	"GET /ui/pos/table-picker":        true,
 	"GET /ui/suggestions":             true,
 	// ut-docs#3582: cancelling a held order is part of the open-orders
@@ -684,8 +776,15 @@ var demoAllowedRoutes = map[string]bool{
 	"POST /open-orders/counter/open":    true,
 	// Status chips every page loads (local reads only; denying them would
 	// stamp the demo message into the nav).
-	"GET /ui/bugreport-chip":       true,
+	"GET /ui/bugreport-chip": true,
+	// ut-docs#7815: the bug-report panel's contact-email field. A local read
+	// of the shop email (demo data only). Allowed rather than denied: a denied
+	// HX GET answers a text/html 403 that app.js force-swaps, which would
+	// stamp the demo message into #ir-contact in the panel. Sending a report
+	// stays denied (POST /api/issue-reports), so the field is inert.
+	"GET /ui/bugreport-contact":    true,
 	"GET /ui/cloud-auth-chip":      true,
+	"GET /ui/test-shop-chip":       true,
 	"GET /ui/cloud-sync-chip":      true, // ut-docs#6977: local read, empty on a demo till
 	"GET /ui/delivery/strip":       true, // ut-docs#7486: local read, empty on a demo till (no delivery orders)
 	"GET /ui/tax-autoinstall-chip": true, // ADR-0172 §5; local settings read only
@@ -694,28 +793,33 @@ var demoAllowedRoutes = map[string]bool{
 	"GET /ui/backup-copy-chip":     true, // ut-docs#5071; reads two settings
 	// ut-docs#5066: read-only partials of the cloud backup (local settings
 	// only; empty on an unpaired demo till).
-	"GET /ui/backup-cloud-card":            true,
-	"GET /ui/backup-cloud-restore/status":  true,
-	"GET /ui/offsite-nextstep":             true,
-	"GET /ui/settings/language-install":    true, // ut-docs#4477; reads local settings only
-	"GET /ui/settings/payment-attention":   true, // ut-docs#6653; read-only list, empty on a demo till
-	"GET /ui/shop-currency-chip":           true, // ut-docs#4539; local settings read only
-	"GET /ui/diagnostics-chip":             true,
-	"GET /ui/fiscal-chip":                  true,
-	"GET /ui/main-till-status":             true,
-	"GET /ui/net-status":                   true,
-	"GET /ui/join-notice":                  true, // ut-docs#2721; always empty in the demo (no LAN browse)
-	"GET /ui/pairing-notice":               true,
-	"GET /ui/shop-name-notice":             true, // ut-docs#3114
-	"GET /ui/replaced-banner":              true, // ut-docs#5058: read-only banner, empty unless replaced
-	"GET /ui/move-approval-notice":         true, // ut-docs#5127: read-only banner, empty unless a move waits
-	"GET /ui/plugin-buttons":               true,
-	"GET /ui/slot/{slot}":                  true, // ut-docs#3872: core pages' content-slot placeholders; a demo installs no plugins, so it answers empty (panel actions post to /plugin/..., denied above)
-	"GET /ui/slot/{slot}/{plugin}/{entry}": true, // ut-docs#3946: one Settings plugin section's panel; read-only like the route above, and 404 in a demo (no plugins installed)
-	"GET /ui/report-archive-chip":          true,
-	"GET /ui/catalog-sync-chip":            true, // ut-docs#7452; local read, empty (a demo never uploads); the dismiss POST is not listed
-	"GET /ui/subscription-chip":            true, // ut-docs#2569, beside GET /api/entitlement
-	"GET /ui/sync-chip":                    true,
+	"GET /ui/backup-cloud-card":                true,
+	"GET /ui/backup-cloud-restore/status":      true,
+	"GET /ui/offsite-nextstep":                 true,
+	"GET /ui/settings/staff-language-download": true, // reads local settings only
+	"GET /ui/settings/language-install":        true, // ut-docs#4477; reads local settings only
+	"GET /ui/settings/payment-attention":       true, // ut-docs#6653; read-only list, empty on a demo till
+	"GET /ui/shop-currency-chip":               true, // ut-docs#4539; local settings read only
+	"GET /ui/diagnostics-chip":                 true,
+	"GET /ui/fiscal-chip":                      true,
+	"GET /ui/main-till-status":                 true,
+	"GET /ui/net-status":                       true,
+	"GET /ui/join-notice":                      true, // ut-docs#2721; always empty in the demo (no LAN browse)
+	"GET /ui/pairing-notice":                   true,
+	"GET /ui/shop-name-notice":                 true, // ut-docs#3114
+	"GET /ui/shop-details-notice":              true, // ut-docs#7720
+	"GET /ui/notice-read-banner":               true, // ut-docs#7716: answers empty in the demo (never asks)
+	"GET /ui/replaced-banner":                  true, // ut-docs#5058: read-only banner, empty unless replaced
+	"GET /ui/move-approval-notice":             true, // ut-docs#5127: read-only banner, empty unless a move waits
+	"GET /ui/plugin-buttons":                   true,
+	"GET /ui/slot/{slot}":                      true, // ut-docs#3872: core pages' content-slot placeholders; a demo installs no plugins, so it answers empty (panel actions post to /plugin/..., denied above)
+	"GET /ui/slot/{slot}/{plugin}/{entry}":     true, // ut-docs#3946: one Settings plugin section's panel; read-only like the route above, and 404 in a demo (no plugins installed)
+	"GET /ui/report-archive-chip":              true,
+	"GET /ui/refdata/lookup":                   true, // local read of downloaded packs; a demo has none
+	"GET /ui/refdata-chip":                     true, // a demo till downloads nothing; the chip is empty
+	"GET /ui/catalog-sync-chip":                true, // ut-docs#7452; local read, empty (a demo never uploads); the dismiss POST is not listed
+	"GET /ui/subscription-chip":                true, // ut-docs#2569, beside GET /api/entitlement
+	"GET /ui/sync-chip":                        true,
 	// Catalogue browse and edit, Designer, buttons, categories, modifiers,
 	// option sets, inventory, tax codes (form edits; uploads are blocked by
 	// the multipart file filter).
@@ -752,6 +856,7 @@ var demoAllowedRoutes = map[string]bool{
 	"/ui/inventory/stock-table":                     true,
 	"GET /api/catalog/barcode-backfill":             true,
 	"GET /api/catalog/sku-backfill":                 true,
+	"GET /api/catalog/tags":                         true, // ut-docs#7870: a read of the till's own tag list
 	"GET /api/catalog/export":                       true,
 	"GET /api/catalog/item-variants":                true,
 	"GET /api/catalog/item/icon-state":              true,
@@ -865,6 +970,7 @@ var demoAllowedRoutes = map[string]bool{
 	"GET /receipt-designer":         true,
 	"GET /registers":                true,
 	"GET /settings/menu":            true,
+	"GET /settings/recent-changes":  true, // ADR-0254: reads the local setting history only
 	"GET /tables":                   true,
 	"GET /translations":             true,
 	"GET /ui/tables/state":          true,
@@ -878,6 +984,16 @@ var demoAllowedRoutes = map[string]bool{
 	"GET /ui/vouchers/list":    true,
 	"GET /vouchers":            true,
 	"GET /vouchers/{id}":       true,
+	// ut-docs#7946: the Customers page reads the demo's own sample data;
+	// saving notes stays denied above.
+	"GET /customers":                           true,
+	"GET /customers/{id}":                      true,
+	"GET /api/customers/search":                true, // ut-docs#8120: name and phone tail only, 2+ characters
+	"GET /customers/new":                       true, // ut-docs#8120: the form is only a page; saving is denied
+	"GET /customers/{id}/edit":                 true,
+	"GET /customers/{id}/addresses/new":        true, // the form is only a page; saving is denied
+	"GET /customers/{id}/addresses/{aid}/edit": true,
+	"GET /ui/customers/list":                   true,
 	// ut-docs#4252: a top-up only adds a line to the demo's own basket,
 	// like selling a voucher on the sale screen; the paying sale is the
 	// demo's own sample data.
@@ -927,6 +1043,7 @@ var demoAllowedRoutes = map[string]bool{
 	"POST /api/my-display/browsing-mode":                true,
 	"POST /api/settings/catalog-import-barcode-default": true,
 	"POST /api/settings/catalog-pre-pack-unit-price":    true,
+	"POST /api/settings/locations-address":              true, // ut-docs#7639: plain bool, same class as allow-negative-inventory
 	"POST /api/settings/demo-item/{id}/keep":            true,
 	"POST /api/settings/demo-item/{id}/remove":          true,
 	"POST /api/settings/demo-promo/{code}/keep":         true,

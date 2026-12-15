@@ -12,20 +12,24 @@ import (
 	"github.com/universaltill/universal-till/internal/entitlement"
 )
 
-// ADR-0200 (ut-docs#6559), owner decisions: a till whose cloud identity was
-// made by the automatic register sends no shop name and no till name in its
-// check-ins while unpaid; once paid, or once the operator claims/pairs it,
-// the existing behaviour (names ride the report) returns.
+// ADR-0238 d1/d4 (supersedes the ADR-0200 s1 rule this test pinned): every
+// till sends its shop name and till name, auto-registered or claimed, paid or
+// not, but only after checkin-notice-v3 was shown; under v2 no report type
+// carries them (legal #7716 H1/H3).
 func TestAutoRegisteredUnpaidTillSendsNoNames(t *testing.T) {
 	cases := []struct {
 		name      string
 		autoReg   bool
 		allowed   bool // paid (sync allowed)
+		notice    string
 		wantNames bool
 	}{
-		{"auto-registered and unpaid", true, false, false},
-		{"auto-registered but paid", true, true, true},
-		{"claimed or paired (not marked) and unpaid", false, false, true},
+		{"auto-registered and unpaid, v2", true, false, enroll.NoticeVersionV2, false},
+		{"auto-registered but paid, v2", true, true, enroll.NoticeVersionV2, false},
+		{"claimed or paired (not marked) and unpaid, v2", false, false, enroll.NoticeVersionV2, false},
+		{"auto-registered and unpaid, v3", true, false, enroll.NoticeVersion, true},
+		{"auto-registered but paid, v3", true, true, enroll.NoticeVersion, true},
+		{"claimed or paired (not marked) and unpaid, v3", false, false, enroll.NoticeVersion, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -35,6 +39,7 @@ func TestAutoRegisteredUnpaidTillSendsNoNames(t *testing.T) {
 			if err := settings.Set(ctx, "till.name", "Front Counter"); err != nil {
 				t.Fatal(err)
 			}
+			seedSettings(t, settings, noticeAt(tc.notice))
 			if tc.autoReg {
 				if err := settings.Set(ctx, enroll.KeyAutoRegistered, "true"); err != nil {
 					t.Fatal(err)

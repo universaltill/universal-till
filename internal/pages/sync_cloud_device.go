@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
@@ -45,6 +46,10 @@ import (
 const (
 	cloudDeviceVouchMax    = 10
 	cloudDeviceVouchWindow = 10 * time.Minute
+	// cloudDeviceRecoverMax caps recover asks per till per hour (ut-docs#7460):
+	// each is a cloud call that mints a one-time code for the caller's own device.
+	cloudDeviceRecoverMax    = 2
+	cloudDeviceRecoverWindow = time.Hour
 )
 
 func registerSyncCloudDevice(mux *http.ServeMux, d *common.Deps) {
@@ -53,6 +58,7 @@ func registerSyncCloudDevice(mux *http.ServeMux, d *common.Deps) {
 	// noisy replica never blocks its siblings, and an unknown bearer is
 	// refused before it can spend anyone's budget.
 	limiter := newPairRateLimiter(cloudDeviceVouchWindow, cloudDeviceVouchMax)
+	recoverLimiter := newPairRateLimiter(cloudDeviceRecoverWindow, cloudDeviceRecoverMax)
 	fail := func(w http.ResponseWriter, status int, code string) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
@@ -77,13 +83,28 @@ func registerSyncCloudDevice(mux *http.ServeMux, d *common.Deps) {
 		var in struct {
 			DeviceID string `json:"device_id"`
 			Version  string `json:"version"`
+			Recover  bool   `json:"recover"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&in); err != nil {
 			fail(w, http.StatusBadRequest, "invalid_request")
 			return
 		}
+		if in.Recover {
+			// ut-docs#7460, contract section 9: a recover code only for the
+			// device id recorded on the caller's OWN tills row. A row with no
+			// recorded id (joined before migration 118) never qualifies, and
+			// the id is never taken from this body.
+			if till.DeviceID == "" || till.DeviceID != strings.TrimSpace(in.DeviceID) {
+				fail(w, http.StatusForbidden, "recover_not_allowed")
+				return
+			}
+			if !recoverLimiter.allow(till.ID) {
+				fail(w, http.StatusTooManyRequests, "too_many_requests")
+				return
+			}
+		}
 		vouch, err := enroll.VouchForReplica(r.Context(), d.Cfg, d.Settings, enroll.ReplicaRequest{
-			TillID: till.ID, DeviceID: in.DeviceID, DeviceName: till.Name, Version: in.Version, Role: till.Role,
+			TillID: till.ID, DeviceID: in.DeviceID, DeviceName: till.Name, Version: in.Version, Role: till.Role, Recover: in.Recover,
 		})
 		switch {
 		case err == nil:

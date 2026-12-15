@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"context"
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
+	"github.com/universaltill/universal-till/internal/money"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/taxrate"
 )
@@ -265,9 +267,11 @@ func registerReportsPage(mux *http.ServeMux, d *common.Deps) {
 			grandTax += dd.TaxTotal
 			grandCount += dd.Count
 		}
-		grandRefunds, _, _ := repo.RefundsByWindow(r.Context(), window.From, window.To)
+		grandRefunds, refundTax, _, _ := repo.RefundsByWindow(r.Context(), window.From, window.To)
 		grandDiscount, _ := repo.DiscountsByWindow(r.Context(), window.From, window.To)
-		grandNet := grandTotal - grandRefunds
+		// Net excludes tax (ut-docs#7774): sales after refunds, minus the tax
+		// on sales net of the tax on refunds. GrandTax stays sales-only.
+		grandNet := data.DisplayNet(money.FromMinor(grandTotal-grandRefunds), money.FromMinor(grandTax-refundTax)).Minor()
 		// Avg sale (ut-docs#1974, SumUp Insights parity): a derived display
 		// value from the two grand totals already computed above, not a new
 		// query. Zero-sale-safe — an empty window must render £0.00, not
@@ -588,7 +592,7 @@ func registerReportsPage(mux *http.ServeMux, d *common.Deps) {
 					if canRunEOD {
 						var rep data.EODReport
 						if json.Unmarshal([]byte(a.Content), &rep) == nil {
-							row.Net = rep.Net
+							row.Net = rep.DisplayNet().Minor() // ex-tax display figure, ut-docs#7774
 							row.Sales = rep.SalesCount
 							row.HasVariance = rep.CashReconciliation != nil && rep.CashReconciliation.Variance != 0
 							for _, tp := range rep.Tips {
@@ -652,20 +656,70 @@ func registerReportsPage(mux *http.ServeMux, d *common.Deps) {
 	registerTipsSuggestAPI(mux, d) // ut-docs#7108
 }
 
+// opaqueCode is a string msgfmt must not read as a number: an all-digit
+// string argument is grouped and digit-shaped like a count ("569434" ->
+// "569,434"), which would corrupt an id fragment. A named string type is
+// printed verbatim.
+type opaqueCode string
+
+// workerDisplayName is the one place a user's name is resolved for a ledger
+// view in the viewer's locale. A payee removed by "Remove payee" shows as
+// "Former worker" plus its short code, decided by the username marker and
+// never by the stored display name (which may be old, foreign-language or
+// garbled text; ut-docs#7319). Otherwise DisplayName, falling back to Username.
+func workerDisplayName(locale string, u data.UserRow) string {
+	if data.IsRemovedPayee(u) {
+		return httpx.TM(locale, "reports.tips.payee_former_name_code", map[string]any{"code": opaqueCode(data.RemovedPayeeCode(u.ID))})
+	}
+	if u.DisplayName != "" {
+		return u.DisplayName
+	}
+	return u.Username
+}
+
+// workerFilterOption is one entry of the Worker filter select.
+type workerFilterOption struct {
+	ID   string
+	Name string
+}
+
+// workerFilterOptions builds the Worker filter: every till user, and a payee
+// only when a payout on this till names it (a payee row can arrive through the
+// admin bundle without this till ever paying it, ut-docs#7320). A nil named
+// set means "unknown" and lists everyone, so a read failure never hides a
+// real worker.
+func workerFilterOptions(locale string, users []data.UserRow, named map[string]bool) []workerFilterOption {
+	out := make([]workerFilterOption, 0, len(users))
+	for _, u := range users {
+		if u.Role == data.PayeeRole && named != nil && !named[u.ID] {
+			continue
+		}
+		out = append(out, workerFilterOption{ID: u.ID, Name: workerDisplayName(locale, u)})
+	}
+	return out
+}
+
+// ledgerNamedOrNil reads the ids this till's payouts name; on a read error it
+// logs and returns nil, which workerFilterOptions treats as "list everyone".
+func ledgerNamedOrNil(ctx context.Context, ar *data.AuthRepo) map[string]bool {
+	named, err := ar.LedgerNamedIDs(ctx)
+	if err != nil {
+		logging.L().Errorf("reports: tips ledger ids: %v", err)
+		return nil
+	}
+	return named
+}
+
 // workerAllocationDisplayNames maps every user's cashier_id to a
-// human-readable name (DisplayName, falling back to Username) via the same
-// AuthRepo.ListUsers lookup the tab's worker picker and cashier filter use
-// — falls back to the raw id when the user row can't be found (e.g. a
-// since-deleted account), per #964's brief: "don't just dump the raw id if
-// a display name is available".
-func workerAllocationDisplayNames(users []data.UserRow) map[string]string {
+// human-readable name (workerDisplayName) via the same AuthRepo.ListUsers
+// lookup the tab's worker picker and cashier filter use — callers fall back
+// to the raw id when the user row can't be found (e.g. a since-deleted
+// account), per #964's brief: "don't just dump the raw id if a display name
+// is available".
+func workerAllocationDisplayNames(locale string, users []data.UserRow) map[string]string {
 	names := make(map[string]string, len(users))
 	for _, u := range users {
-		name := u.DisplayName
-		if name == "" {
-			name = u.Username
-		}
-		names[u.ID] = name
+		names[u.ID] = workerDisplayName(locale, u)
 	}
 	return names
 }
@@ -765,6 +819,7 @@ type tipsDetailRow struct {
 // aggregate total.
 func renderTipsTab(repo *data.POSRepo, d *common.Deps, r *http.Request, window reportWindow) http.HandlerFunc {
 	ctx := r.Context()
+	locale := httpx.RequestLocale(r)
 	canView := canPerform(d, r, "reports")
 	canRecord := canPerform(d, r, "worker_allocation")
 	// The ?cashier= filter is only honored for a canRecord session
@@ -782,8 +837,10 @@ func renderTipsTab(repo *data.POSRepo, d *common.Deps, r *http.Request, window r
 	}
 
 	var tipSummary, scSummary data.WorkerAllocationSummary
-	var workers, filterWorkers []data.UserRow
+	var workers []data.UserRow
+	var filterWorkers []workerFilterOption
 	var managedPayees []data.ManagedPayee
+	payeesLoadFailed := false
 	var detail []tipsDetailRow
 	from, to := workerAllocationDateRange(window)
 
@@ -792,8 +849,12 @@ func renderTipsTab(repo *data.POSRepo, d *common.Deps, r *http.Request, window r
 		scSummary, _ = repo.WorkerAllocationsSummary(ctx, from, to, cashierFilter, "service_charge")
 		if canRecord {
 			authRepo := data.NewAuthRepo(d.Db)
-			allUsers, _ := authRepo.ListUsers(ctx)
-			filterWorkers = allUsers
+			allUsers, err := authRepo.ListUsers(ctx)
+			if err != nil {
+				logging.L().Errorf("reports: tips list users: %v", err)
+				payeesLoadFailed = canPerform(d, r, "user_management")
+			}
+			filterWorkers = workerFilterOptions(locale, allUsers, ledgerNamedOrNil(ctx, authRepo))
 			// A retired payee row is history, not a payout target (ADR-0063
 			// amendment 1, ut-docs#7306): left out of the payout form's list.
 			workers = data.PayoutWorkers(allUsers)
@@ -801,7 +862,11 @@ func renderTipsTab(repo *data.POSRepo, d *common.Deps, r *http.Request, window r
 			// till lists only its retired local rows (Remove only; payouts are
 			// per till, ADR-0063 amendment 1).
 			if canPerform(d, r, "user_management") {
-				all, _ := authRepo.ManagedPayees(ctx)
+				all, err := authRepo.ManagedPayees(ctx)
+				if err != nil {
+					logging.L().Errorf("reports: tips managed payees: %v", err)
+					payeesLoadFailed = true
+				}
 				follows := tillFollowsMain(ctx, d)
 				for _, m := range all {
 					if !follows || m.KeptLocal {
@@ -809,7 +874,7 @@ func renderTipsTab(repo *data.POSRepo, d *common.Deps, r *http.Request, window r
 					}
 				}
 			}
-			names := workerAllocationDisplayNames(allUsers)
+			names := workerAllocationDisplayNames(locale, allUsers)
 			tipRows, _ := repo.ListWorkerAllocations(ctx, from, to, cashierFilter, "tip")
 			scRows, _ := repo.ListWorkerAllocations(ctx, from, to, cashierFilter, "service_charge")
 			merged := make([]data.WorkerAllocation, 0, len(tipRows)+len(scRows))
@@ -833,20 +898,21 @@ func renderTipsTab(repo *data.POSRepo, d *common.Deps, r *http.Request, window r
 	}
 
 	return httpx.RenderPartial("ui/partials/reports_tab_tips.html", map[string]any{
-		"StoreName":     shopNameOrEmpty(ctx, d),
-		"CanView":       canView,
-		"CanRecord":     canRecord,
-		"CashierFilter": cashierFilter,
-		"Workers":       workers,
-		"FilterWorkers": filterWorkers,
-		"ManagedPayees": managedPayees,
-		"TipReceived":   tipSummary.ReceivedMinor,
-		"TipAllocated":  tipSummary.AllocatedMinor,
-		"SCReceived":    scSummary.ReceivedMinor,
-		"SCAllocated":   scSummary.AllocatedMinor,
-		"Detail":        detail,
-		"From":          from,
-		"To":            to,
+		"StoreName":        shopNameOrEmpty(ctx, d),
+		"CanView":          canView,
+		"CanRecord":        canRecord,
+		"CashierFilter":    cashierFilter,
+		"Workers":          workers,
+		"FilterWorkers":    filterWorkers,
+		"PayeesLoadFailed": payeesLoadFailed,
+		"ManagedPayees":    managedPayees,
+		"TipReceived":      tipSummary.ReceivedMinor,
+		"TipAllocated":     tipSummary.AllocatedMinor,
+		"SCReceived":       scSummary.ReceivedMinor,
+		"SCAllocated":      scSummary.AllocatedMinor,
+		"Detail":           detail,
+		"From":             from,
+		"To":               to,
 		// LOCAL, matching the POST handler's own future-date check (fixed
 		// alongside this, ut-docs#964 review) — both must agree, and local
 		// is correct: parseReportWindow/reportNow/generateEOD/the read
@@ -896,6 +962,7 @@ type yuzdeUsuluCollectionRow struct {
 // could not say anything; they can now legitimately differ.
 func renderYuzdeUsuluTab(repo *data.POSRepo, d *common.Deps, r *http.Request, window reportWindow) http.HandlerFunc {
 	ctx := r.Context()
+	locale := httpx.RequestLocale(r)
 	canView := canPerform(d, r, "reports")
 	canRecord := canPerform(d, r, "worker_allocation")
 	cashierFilter := ""
@@ -905,6 +972,7 @@ func renderYuzdeUsuluTab(repo *data.POSRepo, d *common.Deps, r *http.Request, wi
 
 	var summary data.WorkerAllocationSummary
 	var workers []data.UserRow
+	var filterWorkers []workerFilterOption
 	var collections []yuzdeUsuluCollectionRow
 	var detail []tipsDetailRow
 	from, to := workerAllocationDateRange(window)
@@ -917,9 +985,11 @@ func renderYuzdeUsuluTab(repo *data.POSRepo, d *common.Deps, r *http.Request, wi
 		// worker's share — while AllocatedMinor honors cashierFilter.
 		summary, _ = repo.WorkerAllocationsSummary(ctx, from, to, cashierFilter, "yuzde_usulu_pool")
 		if canRecord {
-			allUsers, _ := data.NewAuthRepo(d.Db).ListUsers(ctx)
-			workers = data.PayoutWorkers(allUsers) // retired payee rows are history (ut-docs#7306)
-			names := workerAllocationDisplayNames(allUsers)
+			yzAuth := data.NewAuthRepo(d.Db)
+			allUsers, _ := yzAuth.ListUsers(ctx)
+			workers = data.PayoutWorkers(allUsers) // retired payees, deactivated users and system/kiosk are not targets (ut-docs#7306, #7309)
+			filterWorkers = workerFilterOptions(locale, allUsers, ledgerNamedOrNil(ctx, yzAuth))
+			names := workerAllocationDisplayNames(locale, allUsers)
 
 			poolRows, _ := repo.ListYuzdeUsuluPoolCollections(ctx, from, to)
 			for _, p := range poolRows {
@@ -959,6 +1029,7 @@ func renderYuzdeUsuluTab(repo *data.POSRepo, d *common.Deps, r *http.Request, wi
 		"CanRecord":     canRecord,
 		"CashierFilter": cashierFilter,
 		"Workers":       workers,
+		"FilterWorkers": filterWorkers,
 		"Collected":     summary.ReceivedMinor,
 		"Distributed":   summary.AllocatedMinor,
 		"Collections":   collections,
@@ -1096,6 +1167,11 @@ func registerWorkerAllocationAPI(mux *http.ServeMux, d *common.Deps) {
 			return
 		} else if data.IsRetiredPayee(u) {
 			common.LocalizedError(w, r, http.StatusConflict, "reports.tips.error.worker_retired")
+			return
+		} else if !data.IsPayoutTarget(u) {
+			// A deactivated user or the built-in system / kiosk identity
+			// (ADR-0063 amendment 1, ut-docs#7309).
+			common.LocalizedError(w, r, http.StatusConflict, "reports.tips.error.worker_not_target")
 			return
 		}
 
@@ -1283,7 +1359,7 @@ func registerWorkerAllocationAPI(mux *http.ServeMux, d *common.Deps) {
 		// codebase's existing ListUsers-error convention elsewhere
 		// (audit_page.go, users_page.go: `_, _ := ...ListUsers(...)`).
 		allUsers, _ := authRepo.ListUsers(ctx)
-		names := workerAllocationDisplayNames(allUsers)
+		names := workerAllocationDisplayNames(httpx.RequestLocale(r), allUsers)
 
 		tipRows, err := repo.ListWorkerAllocations(ctx, from, to, cashierID, "tip")
 		if err != nil {

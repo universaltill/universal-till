@@ -93,6 +93,7 @@ import (
 	"github.com/universaltill/universal-till/internal/procrestart"
 	"github.com/universaltill/universal-till/internal/recovery"
 	"github.com/universaltill/universal-till/internal/server"
+	"github.com/universaltill/universal-till/internal/shellguard"
 	"github.com/universaltill/universal-till/internal/tseshell"
 )
 
@@ -617,6 +618,24 @@ func SetInstallChannel(channel string) {
 	buildinfo.SetChannelOnce(channel)
 }
 
+// ReportedInstallChannel is the channel Go resolved (after SetInstallChannel).
+// The on-reader shell asserts it equals "reader" before it starts the server:
+// if it resolved to the fail-closed "appstore" the loopback force, the shell
+// cookie and the LAN refusal would silently switch off (ADR-0235 Decision 3).
+func ReportedInstallChannel() string { return string(buildinfo.CurrentChannel()) }
+
+// ShellCookie is the per-process secret the on-reader shell installs in its
+// WebView's CookieManager as ut_shell for http://127.0.0.1:<port> (HttpOnly,
+// SameSite=Strict). Without it every loopback request except GET /healthz is
+// refused (ADR-0235 Decision 5). It is "" on every other channel: those
+// builds do not use a cookie. Never log it or put it in a URL.
+func ShellCookie() string {
+	if !buildinfo.OnReaderApp() {
+		return ""
+	}
+	return shellguard.Value()
+}
+
 // SetDeviceModel registers the on-device hardware model string (Android's
 // Build.MODEL) with internal/diagnostics (ut-docs#2235), mirroring
 // SetBluetoothBridge's shape above. Kotlin calls it exactly once, from
@@ -688,6 +707,19 @@ func SetUpdateBridge(b UpdateBridge) {
 // the check-in reports it as DeviceExtra's kiosk_pinned.
 func SetKioskPinned(pinned bool) {
 	kiosk.SetKioskPinned(pinned)
+}
+
+// KioskPinReady reports whether the shell may request the self-order
+// screen pin: setup finished and an active manager/admin has a PIN
+// (ut-docs#8000). False before the server is up, and on any read error.
+// Kotlin: Mobile.kioskPinReady(). Cheap (two local SQLite reads); fine on
+// the UI thread.
+func KioskPinReady() bool {
+	f := kiosk.PinReadyProvider.Load()
+	if f == nil {
+		return false
+	}
+	return (*f)()
 }
 
 // ReportAndroidUpdateRefused tells the fleet roster that MainActivity refused
@@ -806,6 +838,10 @@ func tapToPayErrorCode(err error) string {
 // machine running them.
 var defaultListenPort = listenport.DefaultPort
 
+// readerListenPort is where the on-reader app starts looking (ADR-0235). Not 8080: Stripe's own
+// reader app on the S710 listens there.
+const readerListenPort = 18480
+
 // chooseListenPort picks a STABLE port (ut-docs#2722): the port this till
 // served on last launch, else the well-known default, moving up only when
 // that one is genuinely busy — and only letting the OS pick a random port
@@ -813,7 +849,16 @@ var defaultListenPort = listenport.DefaultPort
 // ephemeral port per launch, and every restart of an Android main till left
 // its paired replicas knocking on a dead port.
 func chooseListenPort(dataDir string) (string, error) {
-	if p := listenport.Choose(dataDir, defaultListenPort, listenport.Bindable); p != 0 {
+	def := defaultListenPort
+	if buildinfo.OnReaderApp() {
+		// ut-docs#7093: Stripe's reader app serves on 8080 of the S710; sharing it crashed
+		// that app in a loop. Stay in our own range, and move a port an earlier version saved.
+		def = readerListenPort
+		if saved := listenport.Saved(dataDir); saved != 0 && saved < readerListenPort {
+			_ = listenport.Save(dataDir, readerListenPort)
+		}
+	}
+	if p := listenport.Choose(dataDir, def, listenport.Bindable); p != 0 {
 		return strconv.Itoa(p), nil
 	}
 	return freePortOn(listenHost(dataDir))
@@ -826,6 +871,14 @@ func chooseListenPort(dataDir string) (string, error) {
 // disagreement closes (internal/pages lanAndroidStartup). An absent or
 // unreadable marker is loopback.
 func listenHost(dataDir string) string {
+	// ADR-0235: the on-reader app has no LAN role. Loopback before the marker
+	// is even read; a stale marker (a restored backup) is removed, never obeyed.
+	if buildinfo.OnReaderApp() {
+		if lanandroid.MarkerOn(dataDir) {
+			_ = lanandroid.SetMarker(dataDir, false)
+		}
+		return "127.0.0.1"
+	}
 	if !androidRules() {
 		return "0.0.0.0" // iOS and any other embedding: the bind it always had
 	}

@@ -75,7 +75,7 @@ func TestBuildXReportDoc_ContentNoZMarkers(t *testing.T) {
 		t.Errorf("Z-only fields set: %+v", doc)
 	}
 	txt := print.RenderText(doc)
-	if strings.Contains(txt, "END OF DAY") || strings.Contains(txt, "Zeitraum") {
+	if strings.Contains(txt, "END OF DAY") || strings.Contains(txt, "Period") {
 		t.Errorf("Z marker in:\n%s", txt)
 	}
 }
@@ -87,6 +87,19 @@ func TestBuildXReportDoc_NegativeAdjustmentSignFirst(t *testing.T) {
 	foot := strings.Join(buildXReportDoc(r, "S", "utf8").Footer, "\n")
 	if !strings.Contains(foot, "-£20.00") {
 		t.Fatalf("footer:\n%s", foot)
+	}
+}
+
+// ut-docs#7774 AC8: NET = sales - returns - tax; payment lines stay per-method Net.
+func TestBuildXReportDoc_NetExcludesTax_7774(t *testing.T) {
+	xdocSetup(t)
+	doc := buildXReportDoc(xdocReport(), "Corner Shop", "utf8")
+	// 29500 - 4900 = 24600
+	if last := doc.Totals[3]; last.Label != "NET" || !last.Strong || last.Amount != "£246.00" {
+		t.Fatalf("NET line = %+v, want £246.00", last)
+	}
+	if doc.Payments[0].Amount != "£200.00" || doc.Payments[1].Amount != "£95.00" {
+		t.Fatalf("payments changed: %+v", doc.Payments)
 	}
 }
 

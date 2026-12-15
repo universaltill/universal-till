@@ -121,6 +121,10 @@ type SaleJournalEntry struct {
 	// when TillID is '' or the till is no longer enrolled).
 	TillID   string
 	TillName string
+	// CustomerID/CustomerName: who the sale was for ('' when no customer was
+	// attached, or the customer was erased).
+	CustomerID   string
+	CustomerName string
 }
 
 // SalesJournalFilter narrows ListSalesJournal. AllTills=true ignores TillID
@@ -135,7 +139,9 @@ type SalesJournalFilter struct {
 	// Search finds a sale by either number (ut-docs#6663): the exact receipt
 	// number, the exact order number, or the digits a receipt number ends in.
 	Search string
-	Limit  int
+	// CustomerID narrows to one customer's sales and returns ('' = all).
+	CustomerID string
+	Limit      int
 }
 
 type QueuedSale struct {
@@ -1612,19 +1618,20 @@ GROUP BY day ORDER BY day DESC`, hourMod, minMod, fromStr, toStr)
 // RefundsByWindow sums completed returns over [from, to) — the counterpart
 // SalesByDay excludes (SalesByDay's own doc comment), so callers that show
 // gross-of-returns revenue can still surface refunds alongside it (e.g.
-// /reports' Refunds/Net KPIs).
-func (r *POSRepo) RefundsByWindow(ctx context.Context, from, to time.Time) (total int64, count int, err error) {
+// /reports' Refunds/Net KPIs). tax is the tax those returns carried (stored
+// positive) so the Net KPI can exclude it (ut-docs#7774).
+func (r *POSRepo) RefundsByWindow(ctx context.Context, from, to time.Time) (total, tax int64, count int, err error) {
 	fromStr, toStr := windowArgs(from, to)
 	err = r.db.QueryRowContext(ctx, `
-SELECT COALESCE(SUM(total), 0), COUNT(*)
+SELECT COALESCE(SUM(total), 0), COALESCE(SUM(tax_total), 0), COUNT(*)
 FROM sales
 WHERE status = 'completed' AND sale_type = 'return'
   AND datetime(created_at) >= datetime(?) AND datetime(created_at) < datetime(?)`,
-		fromStr, toStr).Scan(&total, &count)
+		fromStr, toStr).Scan(&total, &tax, &count)
 	if err != nil {
-		return 0, 0, fmt.Errorf("refunds by window: %w", err)
+		return 0, 0, 0, fmt.Errorf("refunds by window: %w", err)
 	}
-	return total, count, nil
+	return total, tax, count, nil
 }
 
 // DiscountsByWindow (ut-docs#1975) sums every discount applied to a
@@ -4224,6 +4231,46 @@ func (r *POSRepo) MarkSalesPushed(ctx context.Context, ids []string, at time.Tim
 	return tx.Commit()
 }
 
+// MarkSalesPushedIfReplica is MarkSalesPushed plus a settings upsert (kv:
+// the push cursor, contact stamps, held-sale marker), all in ONE transaction
+// that first checks sync.primary_url is still set. A promote that cleared it
+// first wins: ErrNotReplica, nothing marked, nothing written (ut-docs#5922).
+// The DB is _txlock=immediate, so a concurrent ClearReplicaIdentity is
+// serialised against this tx. Keys must not be the file-backed sync bearer.
+func (r *POSRepo) MarkSalesPushedIfReplica(ctx context.Context, ids []string, at time.Time, kv map[string]string) error {
+	// No early return on an empty write: the guard must still report a
+	// promote so the caller stops sending later sub-batches (ut-docs#5922).
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("mark sales pushed: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := requireReplica(ctx, tx); err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	ts := at.UTC().Format(time.RFC3339)
+	for _, id := range ids {
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO sales_pushed (sale_id, pushed_at) VALUES (?, ?)`, id, ts); err != nil {
+			return fmt.Errorf("mark sales pushed: %w", err)
+		}
+	}
+	for k, v := range kv {
+		if _, err := tx.ExecContext(ctx, `
+INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, k, v, now); err != nil {
+			return fmt.Errorf("mark sales pushed: set %s: %w", k, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("mark sales pushed: %w", err)
+	}
+	for k := range kv {
+		invalidateCachedSetting(r.db, k)
+	}
+	return nil
+}
+
 // HasCompletedSales reports whether this till holds any finished sale —
 // completed or later voided (a void is fiscal history too), rung up here or
 // journaled in from a replica. Open baskets don't count. The ambient join notice
@@ -5719,6 +5766,9 @@ type SaleLineRow struct {
 	// plugin attached from the sell-screen overlay and that plugin's id;
 	// both "" for an ordinary line (stored NULL).
 	PluginRef, PluginRefBy string
+	// StaffID / StaffName (ut-docs#7941): who did this line (id + name
+	// snapshot); both "" = nobody picked (stored NULL).
+	StaffID, StaffName string
 }
 
 // InsertSaleLinesBatch writes many sale_lines rows via chunked multi-row
@@ -5727,7 +5777,7 @@ func (r *POSRepo) InsertSaleLinesBatch(ctx context.Context, tx *sql.Tx, rows []S
 	if len(rows) == 0 {
 		return nil
 	}
-	const cols = 19
+	const cols = 21
 	exec := r.exec(tx)
 	chunk := batchChunkSize(cols)
 	for start := 0; start < len(rows); start += chunk {
@@ -5739,14 +5789,15 @@ func (r *POSRepo) InsertSaleLinesBatch(ctx context.Context, tx *sql.Tx, rows []S
 		placeholders := make([]string, 0, len(part))
 		args := make([]any, 0, len(part)*cols)
 		for _, row := range part {
-			placeholders = append(placeholders, "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+			placeholders = append(placeholders, "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
 			args = append(args, row.ID, row.SaleID, row.LineNo, nullIfEmpty(row.ItemID), nullIfEmpty(row.VariantID),
 				row.Name, row.SKU, row.Barcode, row.Qty, row.UnitPrice, row.LineDiscount,
 				row.TaxRateBP, row.TaxAmount, row.TotalBeforeTax, row.TotalAfterTax, row.OrderType,
-				nullIfEmpty(row.RefundOfLineID), nullIfEmpty(row.PluginRef), nullIfEmpty(row.PluginRefBy))
+				nullIfEmpty(row.RefundOfLineID), nullIfEmpty(row.PluginRef), nullIfEmpty(row.PluginRefBy),
+				nullIfEmpty(row.StaffID), nullIfEmpty(row.StaffName))
 		}
 		if _, err := exec.ExecContext(ctx, `
-INSERT INTO sale_lines (id, sale_id, line_no, item_id, variant_id, name_snapshot, sku_snapshot, barcode_snapshot, quantity, unit_price, line_discount, tax_rate_bp, tax_amount, total_before_tax, total_after_tax, order_type, refund_of_line_id, plugin_ref, plugin_ref_by)
+INSERT INTO sale_lines (id, sale_id, line_no, item_id, variant_id, name_snapshot, sku_snapshot, barcode_snapshot, quantity, unit_price, line_discount, tax_rate_bp, tax_amount, total_before_tax, total_after_tax, order_type, refund_of_line_id, plugin_ref, plugin_ref_by, staff_id, staff_name)
 VALUES `+strings.Join(placeholders, ", "), args...); err != nil {
 			return fmt.Errorf("insert sale lines batch: %w", err)
 		}
@@ -6166,12 +6217,30 @@ func (r *POSRepo) InsertSale(ctx context.Context, tx *sql.Tx, p InsertSaleParams
 	if p.Offline {
 		offlineVal = 1
 	}
+	// ut-docs#8255: a return inherits its customer before the refund's slow
+	// steps (PSP, fiscal signing); if the customer was erased meanwhile, save
+	// the return without one rather than fail it on the FK after the money
+	// has moved. A normal sale keeps today's behaviour.
+	if p.SaleType == "return" && p.CustomerID != "" {
+		ok, err := liveCustomerExists(ctx, r.exec(tx), p.CustomerID)
+		if err != nil {
+			return fmt.Errorf("insert sale: customer check: %w", err)
+		}
+		if !ok {
+			p.CustomerID = ""
+		}
+	}
 	_, err := r.exec(tx).ExecContext(ctx, `
 INSERT INTO sales (id, receipt_no, status, sale_type, tender_type, order_type, table_id, offline, sync_status, sync_attempts, sync_next_attempt_at, sync_last_error, register_id, cashier_id, customer_id, currency, subtotal, discount_total, tax_total, total, service_charge_amount, service_charge_tax_basis_bp, voucher_issue_total, rounding, note, created_at, completed_at, local_date, display_no, till_id, tax_inclusive)
 VALUES (?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, COALESCE(date(?, 'localtime'), ''), ?, ?, ?)
 `, p.SaleID, p.ReceiptNo, p.SaleType, p.TenderType, p.OrderType, nullIfEmpty(p.TableID), offlineVal, p.SyncStatus, p.SyncAttempts, nullIfEmpty(p.SyncNextAttemptAt), nullIfEmpty(p.SyncLastError), nullIfEmpty(p.RegisterID), nullIfEmpty(p.CashierID), nullIfEmpty(p.CustomerID), p.Currency, p.Subtotal, p.DiscountTotal, p.TaxTotal, p.Total, p.ServiceCharge, p.ServiceChargeTaxBasisBP, p.VoucherIssueTotal, nullIfEmpty(p.Note), p.CreatedAt, valueOrDefault(p.CompletedAt, p.CreatedAt), p.CreatedAt, nullIfEmpty(p.DisplayNo), p.TillID, boolPtrToNull(p.TaxInclusive))
 	if err != nil {
 		return fmt.Errorf("insert sale: %w", err)
+	}
+	if p.CustomerID != "" {
+		if err := recordSaleAddress(ctx, r.exec(tx), p.SaleID, p.CustomerID); err != nil {
+			return fmt.Errorf("insert sale: customer address: %w", err)
+		}
 	}
 	return nil
 }
@@ -6785,6 +6854,18 @@ func (r *POSRepo) EraseCustomer(ctx context.Context, id, actorID, blockedActorID
 	}
 	if err := stripCustomerFromHeldSales(ctx, tx, id, true); err != nil {
 		return false, fmt.Errorf("erase customer: %w", err)
+	}
+	// ut-docs#8120 slice 3: the visit notes go with the person (they are free
+	// text about them); deleted explicitly, not left to a pragma-dependent cascade.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM customer_visit_notes WHERE customer_id = ?`, id); err != nil {
+		return false, fmt.Errorf("erase customer notes: %w", err)
+	}
+	// Owner 2026-12-12: every address row of the customer and the sales' links to
+	// them go too (the sales stay, anonymous, like the rest of this function).
+	for _, q := range []string{`DELETE FROM customer_address WHERE customer_id = ?`, `DELETE FROM sale_customer_address WHERE customer_id = ?`} {
+		if _, err := tx.ExecContext(ctx, q, id); err != nil {
+			return false, fmt.Errorf("erase customer addresses: %w", err)
+		}
 	}
 	// ADR-0168 §5: remember the erasure (salted hashes + link tombstones)
 	// before the row, and with it the email and phone, is gone.
@@ -8186,6 +8267,12 @@ type SaleDetailLine struct {
 	// completes the sale only.
 	PluginRef   string `json:"-"`
 	PluginRefBy string `json:"-"`
+	// StaffID / StaffName (ut-docs#7941): who did this line. Unlike the
+	// plugin ref this IS shop data every till shows (receipt, refund, the
+	// replica's copy), so it travels; omitempty keeps a payload for a
+	// staffless line byte-identical to the old wire.
+	StaffID   string `json:"staff_id,omitempty"`
+	StaffName string `json:"staff_name,omitempty"`
 }
 
 type SaleDetailPayment struct {
@@ -8293,7 +8380,8 @@ WHERE s.receipt_no = ?`, receiptNo).Scan(
 SELECT id, name_snapshot, COALESCE(sku_snapshot, ''), COALESCE(item_id, ''),
        COALESCE(variant_id, ''), COALESCE(tax_rate_bp, 0), quantity, unit_price,
        line_discount, tax_amount, total_after_tax, COALESCE(order_type, ''),
-       COALESCE(plugin_ref, ''), COALESCE(plugin_ref_by, '')
+       COALESCE(plugin_ref, ''), COALESCE(plugin_ref_by, ''),
+       COALESCE(staff_id, ''), COALESCE(staff_name, '')
 FROM sale_lines WHERE sale_id = ? ORDER BY line_no`, d.ID)
 	if err != nil {
 		return SaleDetail{}, false, fmt.Errorf("get sale lines: %w", err)
@@ -8302,7 +8390,7 @@ FROM sale_lines WHERE sale_id = ? ORDER BY line_no`, d.ID)
 	for lineRows.Next() {
 		var id string
 		var l SaleDetailLine
-		if err := lineRows.Scan(&id, &l.Name, &l.SKU, &l.ItemID, &l.VariantID, &l.TaxRateBP, &l.Qty, &l.UnitPrice, &l.LineDiscount, &l.TaxAmount, &l.LineTotal, &l.OrderType, &l.PluginRef, &l.PluginRefBy); err != nil {
+		if err := lineRows.Scan(&id, &l.Name, &l.SKU, &l.ItemID, &l.VariantID, &l.TaxRateBP, &l.Qty, &l.UnitPrice, &l.LineDiscount, &l.TaxAmount, &l.LineTotal, &l.OrderType, &l.PluginRef, &l.PluginRefBy, &l.StaffID, &l.StaffName); err != nil {
 			lineRows.Close()
 			return SaleDetail{}, false, fmt.Errorf("scan sale line: %w", err)
 		}
@@ -8455,9 +8543,11 @@ func (r *POSRepo) ListSalesJournal(ctx context.Context, f SalesJournalFilter) ([
 	}
 	query := `
 SELECT s.receipt_no, s.total, s.tender_type, s.sync_status, s.created_at, s.till_id, COALESCE(t.name, '') AS till_name,
-       COALESCE(s.display_no, ''), s.id, s.sale_type
+       COALESCE(s.display_no, ''), s.id, s.sale_type,
+       COALESCE(s.customer_id, ''), COALESCE(c.name, '')
 FROM sales s
 LEFT JOIN tills t ON t.id = s.till_id
+LEFT JOIN customers c ON c.id = s.customer_id
 WHERE 1=1
 `
 	args := []any{}
@@ -8470,9 +8560,13 @@ WHERE 1=1
 		args = append(args, f.Day)
 	}
 	if q := strings.TrimSpace(f.Search); q != "" {
-		query += ` AND (s.receipt_no = ? OR s.display_no = ? OR s.receipt_no LIKE ? ESCAPE '\')`
+		query += ` AND (s.receipt_no = ? OR s.display_no = ? OR s.receipt_no LIKE ? ESCAPE '\' OR c.name LIKE ? ESCAPE '\')`
 		esc := likeLiteral.Replace(q)
-		args = append(args, q, q, "%"+esc)
+		args = append(args, q, q, "%"+esc, "%"+esc+"%")
+	}
+	if f.CustomerID != "" {
+		query += ` AND s.customer_id = ?`
+		args = append(args, f.CustomerID)
 	}
 	query += ` ORDER BY s.created_at DESC LIMIT ?`
 	args = append(args, limit+1)
@@ -8485,7 +8579,7 @@ WHERE 1=1
 	var out []SaleJournalEntry
 	for rows.Next() {
 		var entry SaleJournalEntry
-		if err := rows.Scan(&entry.ReceiptNo, &entry.Total, &entry.TenderType, &entry.SyncStatus, &entry.CreatedAt, &entry.TillID, &entry.TillName, &entry.DisplayNo, &entry.ID, &entry.SaleType); err != nil {
+		if err := rows.Scan(&entry.ReceiptNo, &entry.Total, &entry.TenderType, &entry.SyncStatus, &entry.CreatedAt, &entry.TillID, &entry.TillName, &entry.DisplayNo, &entry.ID, &entry.SaleType, &entry.CustomerID, &entry.CustomerName); err != nil {
 			return nil, false, fmt.Errorf("scan sales journal: %w", err)
 		}
 		out = append(out, entry)
@@ -8613,6 +8707,21 @@ FROM payment_methods WHERE is_active = 1 ORDER BY sort_order, id`)
 		out = append(out, m)
 	}
 	return out, rows.Err()
+}
+
+// PaymentMethodType returns a payment method's type column whatever its
+// is_active state; ok is false when no such row exists. The on-reader app's
+// tender gate (ut-docs#7093) uses it so an inactive record-only card is
+// still recognised as a card.
+func (r *POSRepo) PaymentMethodType(ctx context.Context, id string) (typ string, ok bool, err error) {
+	err = r.db.QueryRowContext(ctx, `SELECT type FROM payment_methods WHERE id = ?`, id).Scan(&typ)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("payment method type %q: %w", id, err)
+	}
+	return typ, true, nil
 }
 
 // ListActiveNonCashPaymentMethods returns active tender methods excluding
@@ -9351,6 +9460,52 @@ VALUES (?, ?, ?, ?, ?)`, uuid.NewString(), originalSaleID, l.OriginalPaymentID, 
 		}
 	}
 	return tx.Commit()
+}
+
+// ErrRefundAttemptCommitted: this (original sale, refund_attempt_id) already
+// became a recorded return (ut-docs#7846).
+var ErrRefundAttemptCommitted = errors.New("refund attempt already committed")
+
+// InsertRefundAttemptTx records, inside the return sale's transaction, that
+// attemptID of originalSaleID became returnSaleID. A row for the pair with a
+// different return sale -> ErrRefundAttemptCommitted (the tx must roll back).
+// Deliberately no ON CONFLICT DO NOTHING: that would silently commit a second
+// return. An empty attemptID writes nothing.
+func (r *POSRepo) InsertRefundAttemptTx(ctx context.Context, tx *sql.Tx, originalSaleID, attemptID, returnSaleID string) error {
+	if attemptID == "" {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, `
+INSERT INTO refund_attempts (original_sale_id, refund_attempt_id, return_sale_id)
+VALUES (?, ?, ?)`, originalSaleID, attemptID, returnSaleID)
+	if err == nil {
+		return nil
+	}
+	if isUniqueViolation(err) {
+		var existing string
+		qerr := tx.QueryRowContext(ctx, `SELECT return_sale_id FROM refund_attempts
+WHERE original_sale_id = ? AND refund_attempt_id = ?`, originalSaleID, attemptID).Scan(&existing)
+		if qerr == nil && existing == returnSaleID {
+			return nil // same pair, same return: idempotent re-run
+		}
+		return fmt.Errorf("%w: attempt %s of sale %s", ErrRefundAttemptCommitted, attemptID, originalSaleID)
+	}
+	return fmt.Errorf("record refund attempt: %w", err)
+}
+
+// RefundAttemptCommitted reports whether attemptID of originalSaleID already
+// became a recorded return, and which one.
+func (r *POSRepo) RefundAttemptCommitted(ctx context.Context, originalSaleID, attemptID string) (string, bool, error) {
+	var id string
+	err := r.db.QueryRowContext(ctx, `SELECT return_sale_id FROM refund_attempts
+WHERE original_sale_id = ? AND refund_attempt_id = ?`, originalSaleID, attemptID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("refund attempt lookup: %w", err)
+	}
+	return id, true, nil
 }
 
 // nullToBoolPtr maps a nullable 0/1 column to *bool (NULL -> nil).

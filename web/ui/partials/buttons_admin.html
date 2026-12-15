@@ -13,6 +13,7 @@
 {{ define "buttons_admin" }}
 <div class="products designer-add">
   <h2>{{ T "designer.search_title" }}</h2>
+  <p><a class="btn primary compact btn-touch" style="min-block-size:44px" href="/catalog?new=1&amp;quick=1&amp;return=%2Fdesigner" hx-boost="false" data-testid="designer-add-item">+ {{ T "designer.add_item" }}</a></p>
 
   <div class="card form-row search-box" style="position: relative;">
     <input type="search" name="search" id="search" placeholder="{{ T "designer.search_placeholder" }}"

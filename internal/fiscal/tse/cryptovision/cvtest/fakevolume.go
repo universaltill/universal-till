@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/universaltill/universal-till/internal/fiscal/tse/cryptovision"
+	"github.com/universaltill/universal-till/internal/fiscal/tse/cryptovision" // core-neutral:allow driver moves to the fiscal module repo with #7471
 )
 
 // FakeVolume returns a temp dir holding an 8 KiB zero TSE-IO.bin.

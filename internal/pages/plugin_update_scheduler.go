@@ -51,11 +51,12 @@ var pluginUpdateTickFn = pluginUpdateCheckTick
 // update existed, and a language pack shipped weeks ago never reached
 // their till. Shape mirrors StartBasePluginRetry exactly: a goroutine, a
 // short initial delay, then a ticker, silent-and-retry, wg.Done() on
-// ctx.Done(). Offline-first: CheckForUpdates reads the LOCAL catalog cache
-// only — internal/server's own BackgroundJobs already refreshes that cache
-// on its own schedule — so a tick never makes a network call, never blocks
-// checkout, and any failure here is logged, never surfaced to the merchant
-// mid-sale.
+// ctx.Done(). Offline-first: a tick fills a COLD catalog cache once through
+// CatalogRepository.GetOrFetch (ut-docs#7793), in this goroutine, never on the
+// sale path and bounded by the catalog fetch timeout; a stale cache is served
+// as it is and refreshed in the background, and with no cache and no network
+// the check fails, is logged and the next tick tries again. Any failure here
+// is logged, never surfaced to the merchant mid-sale.
 func StartPluginUpdateScheduler(ctx context.Context, d *common.Deps, wg *sync.WaitGroup) {
 	wg.Add(1)
 	go func() {
@@ -119,7 +120,7 @@ func pluginUpdateCheckTick(ctx context.Context, d *common.Deps) {
 	}
 
 	locale, deviceArch := marketplace.TillCatalogKey(d.Cfg.DefaultLocale)
-	checker := plugins.NewUpdateChecker(d.Db, d.CatalogRepo, locale, deviceArch)
+	checker := plugins.NewUpdateChecker(d.Db, d.CatalogRepo, locale, deviceArch).FetchingWhenCold()
 	found, err := checker.CheckForUpdates(ctx)
 	if err != nil {
 		log.Warnf("[PluginUpdateScheduler] check failed: %v", err)

@@ -1,0 +1,66 @@
+{
+  "version": "2026-12-04.1",
+  "default": {
+    "business_types": [
+      {"id": "business", "label_key": "business.type.business", "required": [], "allowed_ids": ["tax"], "registered_office": "required"},
+      {"id": "individual", "label_key": "business.type.individual", "required": [], "allowed_ids": ["tax"], "registered_office": "none"}
+    ],
+    "identifiers": {
+      "tax": {"label_key": "business.id.tax", "free_text": true, "max": 32}
+    }
+  },
+  "countries": {
+    "GB": {
+      "business_types": [
+        {"id": "limited_company", "label_key": "business.type.limited_company",
+         "required": ["legal_name", "id:company"], "required_if_vat": ["id:vat"],
+         "allowed_ids": ["company", "vat"], "registered_office": "required"},
+        {"id": "sole_trader", "label_key": "business.type.sole_trader",
+         "required": ["legal_name"], "required_if_vat": ["id:vat"],
+         "allowed_ids": ["vat"], "registered_office": "address_for_service"},
+        {"id": "individual", "label_key": "business.type.individual",
+         "required": [], "allowed_ids": [], "registered_office": "none"}
+      ],
+      "identifiers": {
+        "vat": {
+          "label_key": "business.id.gb.vat",
+          "normalise": {"upper": true, "strip": " .-", "default_prefix": "GB"},
+          "forms": [
+            {"pattern": "^(GB|XI)([0-9]{9})$", "check": "mod97_gb_vat", "check_group": 2},
+            {"pattern": "^(GB|XI)([0-9]{9})[0-9]{3}$", "check": "mod97_gb_vat", "check_group": 2},
+            {"pattern": "^(GB|XI)GD([0-4][0-9]{2})$", "check": "none"},
+            {"pattern": "^(GB|XI)HA([5-9][0-9]{2})$", "check": "none"}
+          ],
+          "print": ["vat_invoice", "receipt_if_vat"]
+        },
+        "company": {
+          "label_key": "business.id.gb.company",
+          "normalise": {"upper": true, "strip": " .-", "pad_digits_to": 8, "pad_prefixed_digits_to": 6},
+          "forms": [
+            {"pattern": "^([0-9]{8})$", "check": "not_all_zero", "check_group": 1},
+            {"pattern": "^(AC|ZC|FC|GE|LP|OC|SE|SA|SZ|SF|GS|SL|SO|SC|ES|NA|NZ|NF|GN|NL|NC|R0|NI|EN|IP|SP|IC|SI|NP|NV|RC|SR|NR|NO|CE|CS|OE|PC|FE)([0-9]{6})$", "check": "not_all_zero", "check_group": 2}
+          ],
+          "place_by_prefix": {
+            "": "england_and_wales", "AC": "england_and_wales", "ZC": "england_and_wales", "GE": "england_and_wales",
+            "LP": "england_and_wales", "OC": "england_and_wales", "SE": "england_and_wales", "IP": "england_and_wales",
+            "IC": "england_and_wales", "RC": "england_and_wales", "CE": "england_and_wales",
+            "SA": "scotland", "SZ": "scotland", "GS": "scotland", "SL": "scotland", "SO": "scotland", "SC": "scotland",
+            "ES": "scotland", "SP": "scotland", "SI": "scotland", "SR": "scotland", "CS": "scotland",
+            "NA": "northern_ireland", "NZ": "northern_ireland", "GN": "northern_ireland", "NL": "northern_ireland",
+            "NC": "northern_ireland", "R0": "northern_ireland", "NI": "northern_ireland", "EN": "northern_ireland",
+            "NP": "northern_ireland", "NV": "northern_ireland", "NR": "northern_ireland", "NO": "northern_ireland"
+          },
+          "no_place_prefixes": ["FC", "SF", "NF", "OE", "PC", "FE"],
+          "source": "Companies House, Uniform Resource Identifiers (URI) Customer Guide v1.1 (05/12), 'List of Company Numbers and Prefixes', https://assets.publishing.service.gov.uk/media/5d08c0f340f0b6094a379078/uniformResourceIdentifiersCustomerGuide.pdf. Prefixes issued since that guide, each confirmed 2026-12-04 as a live record on the Companies House register (find-and-update.company-information.service.gov.uk/company/<number>): CE (Charitable incorporated organisation, CE004165), CS (Scottish charitable incorporated organisation, CS000534), OE (Overseas entity, OE013465), PC (Protected Cell Company, PC000001), FE (Further education or sixth form college corporation, FE000001). Not added because the register did not confirm them: RS, SG (a forum post names SG; the register returned nothing for SG000001). An all-zero number is refused (never issued).",
+          "print": ["business_letter", "order_form", "website"]
+        }
+      },
+      "vat_schemes": ["standard", "flat_rate", "cash_accounting", "annual_accounting"],
+      "disclosures": {
+        "limited_company": ["legal_name@all_documents", "company+place+registered_office@letters_order_forms_websites"],
+        "sole_trader": ["legal_name+address_for_service@letters_orders_invoices_receipts_demands_if_trading_name_differs"],
+        "vat_registered": ["legal_name+shop_address+id:vat@vat_invoice_and_less_detailed_invoice"]
+      }
+    }
+  }
+}

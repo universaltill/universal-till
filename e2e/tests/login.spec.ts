@@ -145,6 +145,7 @@ test.describe.serial('first-boot setup and PIN login', () => {
       const showAllBtn = p.locator('[data-step="2"] button', { hasText: 'Show all countries' });
       if (await showAllBtn.isVisible()) await showAllBtn.tap();
       await p.locator('[data-step="2"] button.picker-tile[value="GB"]').tap();
+      await p.locator('[data-step="2"] input[name=city]').fill('Leeds'); // ut-docs#7717: required town or city
       await p.locator('[data-step="2"] .setup-nav button', { hasText: 'Next' }).click();
 
       const storeName = p.locator('input[name=store_name]');
@@ -222,6 +223,7 @@ test.describe.serial('first-boot setup and PIN login', () => {
       await expect(gbTile).toHaveAttribute('aria-checked', 'false');
       await expect(countryStep.locator('input[name=currency]')).toHaveValue('EUR');
 
+      await countryStep.locator('[data-testid=setup-city]').fill('Lyon'); // ut-docs#7717: required on step 2
       await countryStep.locator('.setup-nav button', { hasText: 'Next' }).click();
       await p.locator('input[name=store_name]').fill('Tile Picker Test Shop');
       await p.locator('input[name=till_name]').fill('Front till'); // required, no default (ut-docs#4146)
@@ -267,6 +269,7 @@ test.describe.serial('first-boot setup and PIN login', () => {
       // Nothing detected yet on this host, so every tile already shows —
       // pick GB deliberately, same as any operator would.
       await step(2).locator('button.picker-tile[value="GB"]').tap();
+      await step(2).locator('input[name=city]').fill('Leeds'); // ut-docs#7717: required town or city
       await step(2).locator('.setup-nav button', { hasText: 'Next' }).click();
       await p.locator('input[name=store_name]').fill('Rerender Test Shop');
       await p.locator('input[name=till_name]').fill('Front till'); // required, no default (ut-docs#4146)
@@ -537,6 +540,7 @@ test.describe.serial('first-boot setup and PIN login', () => {
       await step(1).locator('.setup-nav button', { hasText: 'Next' }).click();
       await step(2).locator('h1').waitFor();
       await step(2).locator('button.picker-tile[value="GB"]').click();
+      await step(2).locator('input[name=city]').fill('Leeds'); // ut-docs#7717: required town or city
       await step(2).locator('.setup-nav button', { hasText: 'Next' }).click();
       await p.locator('input[name=store_name]').fill('Radio Test Shop');
       await p.locator('input[name=till_name]').fill('Front till');
@@ -652,6 +656,7 @@ test.describe.serial('first-boot setup and PIN login', () => {
       const f = document.querySelector('form[action="/api/setup"]') as HTMLFormElement;
       (f.elements.namedItem('store_name') as HTMLInputElement).value = 'E2E Test Shop';
       (f.elements.namedItem('till_name') as HTMLInputElement).value = 'Till 1';
+      (f.elements.namedItem('city') as HTMLInputElement).value = 'Leeds'; // ut-docs#7717: step 2's required town or city
       (document.querySelector('main.setup-card') as any)._x_dataStack[0].step = at;
     }, { at });
     return { ctx, p, posts };
@@ -702,8 +707,30 @@ test.describe.serial('first-boot setup and PIN login', () => {
       await p.fill('input[name=pin]', '482913');
       await p.fill('input[name=pin_confirm]', '482913');
       await p.locator('[data-step="6"] .setup-nav button', { hasText: 'Next' }).click();
+      await p.locator('[data-step="9"] .setup-nav button', { hasText: 'Skip for now' }).click(); // ut-docs#7720: optional shop details
       await expect(p.locator('[data-step="7"]')).toBeVisible();
       await expect(p.locator('[role=alert]:visible')).toHaveCount(0);
+    } finally { await ctx.close(); }
+  });
+
+  // Tester, ut-docs#7720: a website typed without a scheme ("example.com") is
+  // valid for the till (stored as https://example.com), but a native
+  // type=url check on hidden step 9 blocked Finish silently ("An invalid
+  // form control is not focusable"). The POST is fulfilled here so this
+  // shared wizard till is never set up.
+  test('a website without a scheme on step 9 does not block Finish', async ({ browser }) => {
+    const { ctx, p, posts } = await openWizard(browser, 7);
+    try {
+      await p.route('**/api/setup', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>ok</p>' }));
+      await p.evaluate(() => {
+        const f = document.querySelector('form[action="/api/setup"]') as HTMLFormElement;
+        (f.elements.namedItem('details_website') as HTMLInputElement).value = 'example.com';
+        (f.elements.namedItem('details_email') as HTMLInputElement).value = 'test-7720@example.com';
+        (f.elements.namedItem('pin') as HTMLInputElement).value = '482913';
+        (f.elements.namedItem('pin_confirm') as HTMLInputElement).value = '482913';
+      });
+      await p.locator('[data-step="7"] button[type=submit]').click();
+      await expect.poll(() => posts.length).toBe(1);
     } finally { await ctx.close(); }
   });
 
@@ -748,6 +775,7 @@ test.describe.serial('first-boot setup and PIN login', () => {
       await p.fill('input[name=pin]', '482913');
       await p.fill('input[name=pin_confirm]', '482913');
       await p.locator('[data-step="6"] .setup-nav button', { hasText: 'Next' }).click();
+      await p.locator('[data-step="9"] .setup-nav button', { hasText: 'Skip for now' }).click(); // ut-docs#7720: optional shop details
       await expect(p.locator('[data-step="7"]')).toBeVisible();
       await expect(p.locator('.login-error:visible')).toHaveCount(0);
     } finally { await ctx.close(); }
@@ -794,6 +822,9 @@ test.describe.serial('first-boot setup and PIN login', () => {
       await expect(p.locator('[data-step="6"] [role=alert]:visible')).toHaveCount(0);
       await p.fill('input[name=pin_confirm]', '482913');
       await p.press('input[name=pin_confirm]', 'Enter');
+      // ut-docs#7720: the optional shop-details step comes before "All set!".
+      await expect(p.locator('[data-step="9"]')).toBeVisible();
+      await p.locator('[data-step="9"] .setup-nav button', { hasText: 'Skip for now' }).click();
       await expect(p.locator('[data-step="7"]')).toBeVisible();
       await expect(p.locator('[data-testid="registration-notice"]')).toBeVisible();
       expect(posts).toHaveLength(0);
@@ -882,6 +913,7 @@ test.describe.serial('first-boot setup and PIN login', () => {
     const showAllCountriesBtn = step(2).locator('button', { hasText: 'Show all countries' });
     if (await showAllCountriesBtn.isVisible()) await showAllCountriesBtn.click();
     await step(2).locator('button.picker-tile[value="GB"]').click();
+    await step(2).locator('input[name=city]').fill('Leeds'); // ut-docs#7717: required town or city
     await step(2).locator('.setup-nav button', { hasText: 'Next' }).click();
 
     // Step 4 · shop name (step 3, business identity, is Germany-only —
@@ -951,6 +983,7 @@ test.describe.serial('first-boot setup and PIN login', () => {
     if (await showAllCountriesBtn.isVisible()) await showAllCountriesBtn.click();
     await step(2).locator('button.picker-tile[value="GB"]').click();
     await expect(page.locator('input[name=currency_touched]')).toHaveValue('1');
+    await step(2).locator('input[name=city]').fill('Leeds'); // ut-docs#7717: required town or city
     await step(2).locator('.setup-nav button', { hasText: 'Next' }).click();
     await expect(storeName).toHaveValue('E2E Test Shop'); // kept across the re-render (ut-docs#3096)
     await step(4).locator('.setup-nav button', { hasText: 'Next' }).click();
@@ -961,6 +994,7 @@ test.describe.serial('first-boot setup and PIN login', () => {
     await step(6).locator('input[name=pin]').fill('482913');
     await step(6).locator('input[name=pin_confirm]').fill('482913');
     await step(6).locator('.setup-nav button', { hasText: 'Next' }).click();
+    await step(9).locator('.setup-nav button', { hasText: 'Skip for now' }).click(); // ut-docs#7720: optional shop details
 
     // Step 7 · finish — real form submit. ut-docs#3709: the wizard lands on
     // the import page's welcome mode, which explains the three ways to

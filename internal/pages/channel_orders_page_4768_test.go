@@ -77,3 +77,30 @@ func TestChannelOrdersPage_ListAndDetailRender(t *testing.T) {
 		}
 	}
 }
+
+// ut-docs#7769 (ADR-0169 §9, §12.5): a shop adds a cloud plugin itself, so a
+// till whose shop has added none has no channel orders. The page still opens:
+// the empty state, no error, no table, and wording that promises nothing by
+// default ("a connected web shop or marketplace").
+func TestChannelOrdersPage_RendersWithoutOrders(t *testing.T) {
+	dp := newDesignerTestDeps(t)
+	t.Setenv("UT_AUTH", "on")
+	mux := http.NewServeMux()
+	registerChannelOrdersPage(mux, dp)
+	req := auth.WithUser(httptest.NewRequest(http.MethodGet, "/channel-orders", nil), auth.User{ID: "m1", Role: "manager"})
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK {
+		t.Fatalf("empty Online orders page = %d:\n%.800s", rec.Code, body)
+	}
+	const want = "No online orders yet. Orders from a connected web shop or marketplace appear here."
+	if !strings.Contains(body, `data-testid="channel-orders-empty"`) || !strings.Contains(body, want) {
+		t.Errorf("empty state missing %q", want)
+	}
+	for _, bad := range []string{`id="channel-orders-table"`, `data-testid="delivery-tab-delivery"`, "channel_orders."} {
+		if strings.Contains(body, bad) {
+			t.Errorf("empty page must not contain %q", bad)
+		}
+	}
+}

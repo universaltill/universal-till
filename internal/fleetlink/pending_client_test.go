@@ -26,6 +26,25 @@ type pendingEnv struct {
 	hub   *PendingHub
 	pin   string
 	dials atomic.Int32 // requests that reached the handler
+	// resolved stands in for the stored pair-request row: every link's
+	// recheck reads it, as internal/pages/sync_link.go's does, so a link
+	// that drops and is redialled still learns the outcome (ut-docs#7834).
+	resolved atomic.Pointer[string]
+}
+
+// resolve records st as the request's stored outcome, then resolves the
+// live link. Tests resolve through this, never e.hub.Resolve alone: a
+// link redialled under load would otherwise never hear the status.
+func (e *pendingEnv) resolve(st string) {
+	e.resolved.Store(&st)
+	e.hub.Resolve(testPairID, st)
+}
+
+func (e *pendingEnv) recheck() string {
+	if st := e.resolved.Load(); st != nil {
+		return *st
+	}
+	return ""
 }
 
 type seenReq struct {
@@ -54,7 +73,7 @@ func newPendingEnv(t *testing.T, cfg Config, exp time.Time, over func(w http.Res
 			http.Error(w, "no", http.StatusUnauthorized)
 			return
 		}
-		e.hub.Serve(w, r, testPairID, exp, nil)
+		e.hub.Serve(w, r, testPairID, exp, e.recheck)
 	}))
 	e.srv.EnableHTTP2 = true
 	e.srv.StartTLS()
@@ -107,7 +126,7 @@ func TestPendingClient_F1_ResolvesApprovedDeniedExpired(t *testing.T) {
 		ch := watchAsync(context.Background(), e.target(0, ""), fastPending())
 		if st != PairingExpired {
 			waitFor(t, "link", func() bool { return e.hub.Len() == 1 })
-			e.hub.Resolve(testPairID, st)
+			e.resolve(st)
 		}
 		r := gotResult(t, ch)
 		if r.End != PendingResolved || r.Status != st {
@@ -140,10 +159,17 @@ func TestPendingClient_F2_HeadersOnlyNoQueryNoBearer(t *testing.T) {
 }
 
 func TestPendingClient_F3_Http1OnH2ServerAndNoClientDeadline(t *testing.T) {
+	// Only the client's HTTP Timeout may cut the link here, so neither side's
+	// 150 ms write timeout can drop it when a loaded runner stalls a
+	// goroutine (ut-docs#7834).
+	cfg := fastConfig()
+	cfg.WriteTimeout = 2 * time.Second
+	o := fastPending()
+	o.Config = cfg
 	seen := make(chan seenReq, 4)
-	e := newPendingEnv(t, fastConfig(), time.Now().Add(time.Hour), nil, &seen)
+	e := newPendingEnv(t, cfg, time.Now().Add(time.Hour), nil, &seen)
 	// The pinned client's own Timeout is far shorter than the link's life.
-	ch := watchAsync(context.Background(), e.target(80*time.Millisecond, ""), fastPending())
+	ch := watchAsync(context.Background(), e.target(80*time.Millisecond, ""), o)
 	waitFor(t, "link", func() bool { return e.hub.Len() == 1 })
 	if s := <-seen; s.protoMajor != 1 {
 		t.Fatalf("server saw HTTP/%d", s.protoMajor)
@@ -152,7 +178,7 @@ func TestPendingClient_F3_Http1OnH2ServerAndNoClientDeadline(t *testing.T) {
 	if e.hub.Len() != 1 || e.dials.Load() != 1 {
 		t.Fatalf("link cut by the client timeout: links %d dials %d", e.hub.Len(), e.dials.Load())
 	}
-	e.hub.Resolve(testPairID, PairingApproved)
+	e.resolve(PairingApproved)
 	if r := gotResult(t, ch); r.Status != PairingApproved {
 		t.Fatalf("result %+v", r)
 	}
@@ -199,7 +225,7 @@ func TestPendingClient_F5_RetryAfterHonoured(t *testing.T) {
 		if gap := time.Since(time.Unix(0, first.Load())); gap < time.Second {
 			t.Fatalf("%d: redialled after %v, want >= Retry-After", code, gap)
 		}
-		e.hub.Resolve(testPairID, PairingApproved)
+		e.resolve(PairingApproved)
 		if r := gotResult(t, ch); r.Status != PairingApproved {
 			t.Fatalf("%d: %+v", code, r)
 		}
@@ -219,7 +245,7 @@ func TestPendingClient_F5_TransportErrorBacksOffAndRedials(t *testing.T) {
 	}, nil)
 	ch := watchAsync(context.Background(), e.target(0, ""), fastPending())
 	waitFor(t, "link after two resets", func() bool { return e.hub.Len() == 1 })
-	e.hub.Resolve(testPairID, PairingDenied)
+	e.resolve(PairingDenied)
 	if r := gotResult(t, ch); r.Status != PairingDenied || e.dials.Load() != 3 {
 		t.Fatalf("result %+v dials %d", r, e.dials.Load())
 	}

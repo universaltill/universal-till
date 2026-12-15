@@ -1,0 +1,64 @@
+{{ define "content" }}
+<div class="page-head">
+  <h1>{{ T "staffroster.title" }} {{ helpLink "staff" }}</h1>
+  <a class="btn secondary" href="/menu"><span class="back-arrow" aria-hidden="true">←</span> {{ T "nav.menu" }}</a>
+</div>
+
+{{ if .errKey }}<p class="login-error" role="alert">{{ T .errKey }}</p>{{ end }}
+
+<p class="muted">{{ T "staffroster.intro" }}</p>
+
+<section class="card" id="staff-ask">
+  <form method="post" action="/settings/staff/ask" class="staff-ask-form">
+    <input type="hidden" name="enabled" value="{{ if .asks }}false{{ else }}true{{ end }}" />
+    <p><strong>{{ T "staffroster.ask.title" }}</strong>
+      <span class="chip {{ if .asks }}chip-ok{{ end }}">{{ if .asks }}{{ T "staffroster.ask.on" }}{{ else }}{{ T "staffroster.ask.off" }}{{ end }}</span></p>
+    <p class="muted">{{ T "staffroster.ask.help" }}</p>
+    <button type="submit" class="btn secondary">{{ if .asks }}{{ T "staffroster.ask.turn_off" }}{{ else }}{{ T "staffroster.ask.turn_on" }}{{ end }}</button>
+  </form>
+</section>
+
+<section class="card" id="staff-list">
+  <h2>{{ T "staffroster.list.title" }}</h2>
+  {{ if not .staff }}
+    <p class="muted">{{ T "staffroster.list.empty" }}</p>
+  {{ end }}
+  <ul class="staff-rows">
+    {{ range .staff }}
+    <li class="staff-row{{ if not .Active }} staff-inactive{{ end }}">
+      <form method="post" action="/settings/staff/{{ .ID }}/rename" class="staff-rename">
+        <label class="visually-hidden" for="staff-name-{{ .ID }}">{{ T "staffroster.name" }}</label>
+        <input id="staff-name-{{ .ID }}" type="text" name="name" value="{{ .Name }}" maxlength="{{ $.maxName }}" required autocomplete="off" />
+        <button type="submit" class="btn secondary">{{ T "staffroster.save" }}</button>
+      </form>
+      <form method="post" action="/settings/staff/{{ .ID }}/active" class="staff-active">
+        {{ if .Active }}
+          <input type="hidden" name="active" value="false" />
+          <button type="submit" class="btn secondary">{{ T "staffroster.deactivate" }}</button>
+        {{ else }}
+          <input type="hidden" name="active" value="true" />
+          <span class="chip">{{ T "staffroster.inactive" }}</span>
+          <button type="submit" class="btn secondary">{{ T "staffroster.activate" }}</button>
+        {{ end }}
+      </form>
+    </li>
+    {{ end }}
+  </ul>
+  <form method="post" action="/settings/staff" class="staff-add" autocomplete="off">
+    <label for="staff-new-name">{{ T "staffroster.add.label" }}</label>
+    <input id="staff-new-name" type="text" name="name" maxlength="{{ .maxName }}" required />
+    <button type="submit" class="btn">{{ T "staffroster.add.button" }}</button>
+  </form>
+</section>
+
+<style>
+  .staff-rows { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: .5rem; }
+  .staff-row { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; }
+  .staff-row form { display: flex; gap: .5rem; align-items: center; }
+  .staff-row input[type=text], .staff-add input[type=text] { min-block-size: 2.75rem; padding-inline: .75rem; }
+  .staff-row .btn, .staff-add .btn, .staff-ask-form .btn { min-block-size: 2.75rem; }
+  .staff-inactive input[type=text] { opacity: .6; }
+  .staff-add { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+  .staff-ask-form .chip { margin-inline-start: .5rem; }
+</style>
+{{ end }}

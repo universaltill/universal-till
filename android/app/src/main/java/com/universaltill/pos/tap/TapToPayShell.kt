@@ -93,6 +93,9 @@ class TapToPayShell private constructor(
     /** Not onPause, for the same reason. */
     fun onStop() {
         engine.onBackground()
+        // ADR-0235 D7: a hands-off reader (the on-reader app) keeps both registered for the process lifetime. The bridge
+        // holds only the process-scoped engine, never this Activity.
+        if (engine.keepBridgeWhileBackground()) return
         Mobile.setTapToPayBridge(null)
         Mobile.setTapToPayResolver(null)
     }

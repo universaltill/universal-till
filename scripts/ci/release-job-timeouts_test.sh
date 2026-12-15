@@ -12,10 +12,13 @@
 #     timeout-minutes and a retrying, time-limited `apt-get update`;
 #   - packaging/windows/install-osslsigncode.sh bounds its git clone with
 #     `timeout` and gives `apt-get install` the same Acquire options;
-#   - ut-docs#7091: release-tests' every `go test` carries `-timeout 20m`, is
+#   - ut-docs#7091: release-tests' every `go test` carries a -timeout (20m, or
+#     30m for ./internal/plugins, whose real runtime on hosted runners is
+#     13-19+ min so 20m panicked in release runs 49094814440/49099169863), is
 #     piped into `go run ./scripts/ci/gotestdur` under `shell: bash`, there are
 #     at least two (the `go list ./...` bulk, which includes internal/pages, and
-#     ./internal/plugins), and the job timeout-minutes >= 20 * commands + 5.
+#     ./internal/plugins), and the job timeout-minutes >= sum of the -timeouts
+#     + 5 (each command's own deadline fires before GitHub kills the job).
 # Readers consume their whole input (here-strings, no `grep -q` on a pipe) so
 # pipefail never turns a SIGPIPE into a false "missing" (ut-docs#2941).
 set -euo pipefail
@@ -115,7 +118,7 @@ check_jobs
 # ut-docs#7091: release-tests' go test commands are each bounded and the job
 # timeout covers them back to back.
 check_release_tests() {
-  local block code segs seg n=0 listed=0 plug=0 tm
+  local block code segs seg n=0 listed=0 plug=0 tm want sum=0
   block="$(job_block release-tests)"
   if [ -z "$block" ]; then
     fail "no release-tests job in ${WF}"
@@ -130,10 +133,13 @@ check_release_tests() {
     *) continue ;;
     esac
     n=$((n + 1))
-    if grep -qE -- '-timeout[ =]20m([[:space:]]|$)' <<<"$seg"; then
-      pass "release-tests: go test has -timeout 20m"
+    want=20
+    case "$seg" in *"./internal/plugins"*) want=30 ;; esac
+    if grep -qE -- "-timeout[ =]${want}m([[:space:]]|\$)" <<<"$seg"; then
+      pass "release-tests: go test has -timeout ${want}m"
+      sum=$((sum + want))
     else
-      fail "release-tests: go test without -timeout 20m: ${seg}"
+      fail "release-tests: go test without -timeout ${want}m: ${seg}"
     fi
     if grep -qE -- '\|[[:space:]]*go run \./scripts/ci/gotestdur' <<<"$seg"; then
       pass "release-tests: go test is piped into gotestdur"
@@ -153,13 +159,13 @@ check_release_tests() {
   else
     fail "release-tests: no shell: bash (a pipe would hide go test's exit status)"
   fi
-  tm="$(sed -nE '0,/^    timeout-minutes: ([0-9]+).*/s//\1/p' <<<"$block")"
+  tm="$(awk '/^    timeout-minutes: [0-9]+/ {print $2; exit}' <<<"$block")"
   if [ -z "$tm" ]; then
     fail "release-tests: no job-level timeout-minutes"
-  elif [ "$tm" -ge $((20 * n + 5)) ]; then
-    pass "release-tests: timeout-minutes ${tm} >= 20 * ${n} + 5"
+  elif [ "$tm" -ge $((sum + 5)) ]; then
+    pass "release-tests: timeout-minutes ${tm} >= ${sum} (sum of -timeouts) + 5"
   else
-    fail "release-tests: timeout-minutes ${tm} < 20 * ${n} + 5 (two serial 20m commands must hit their own -timeout first)"
+    fail "release-tests: timeout-minutes ${tm} < ${sum} (sum of -timeouts) + 5 (serial commands must hit their own -timeout first)"
   fi
 }
 
@@ -181,14 +187,14 @@ YAML
 WF="$rt_wf"
 real_fails="$fails"
 rt_out="$(check_release_tests 2>&1 || true)"
-sed -i 's/go test -json \.\/internal/go test -timeout 20m -json .\/internal/' "$rt_wf"
+sed -i.bak 's/go test -json \.\/internal/go test -timeout 30m -json .\/internal/' "$rt_wf"
 rt_bound="$(check_release_tests 2>&1 || true)"
-sed -i 's/timeout-minutes: 40/timeout-minutes: 45/' "$rt_wf"
+sed -i.bak 's/timeout-minutes: 40/timeout-minutes: 55/' "$rt_wf"
 rt_ok="$(check_release_tests 2>&1 || true)"
 fails="$real_fails"
 WF="$real_wf"
-if grep -qF 'FAIL - release-tests: go test without -timeout 20m: ' <<<"$rt_out" \
-  && grep -qF 'FAIL - release-tests: timeout-minutes 40 < 20 * 2 + 5' <<<"$rt_bound" \
+if grep -qF 'FAIL - release-tests: go test without -timeout 30m: ' <<<"$rt_out" \
+  && grep -qF 'FAIL - release-tests: timeout-minutes 40 < 50 (sum of -timeouts) + 5' <<<"$rt_bound" \
   && ! grep -qF 'FAIL' <<<"$rt_ok"; then
   pass "self-test: release-tests without -timeout, a too-small bound and a compliant job"
 else

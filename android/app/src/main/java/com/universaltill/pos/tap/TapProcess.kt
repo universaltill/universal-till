@@ -57,6 +57,13 @@ object TapToPayProcess {
     fun engineFor(context: Context): TapToPayEngine? {
         engine?.let { return it }
         val app = context.applicationContext
+        // ut-docs#7093 / ADR-0235 D1: the on-reader app takes the Apps on Devices engine (its own build constant and its
+        // own stub twin, so the phone Tap to Pay path below is untouched and every other flavor gets null here).
+        if (BuildConfig.ON_READER_APP) {
+            return TapToPayGate.engineOrNull(true, com.universaltill.pos.onreader.ReaderPlatform.sdkCompiledIn) {
+                com.universaltill.pos.onreader.ReaderPlatform.create(app, ui, GoCloudApi())
+            }?.also { engine = it }
+        }
         return TapToPayGate.engineOrNull(BuildConfig.TAP_TO_PAY_ENABLED, TapToPayPlatform.sdkCompiledIn) {
             TapToPayPlatform.create(app, AndroidDeviceProbe(app, TapPrefs(app)), ui)
         }?.also { engine = it }

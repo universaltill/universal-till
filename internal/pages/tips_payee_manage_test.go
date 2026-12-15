@@ -83,7 +83,7 @@ func TestT14_RemovePayeeHandler_ReferencedAnonymised(t *testing.T) {
 		t.Fatalf("code %d %s", rec.Code, rec.Body.String())
 	}
 	u, ok, _ := ar.GetUser(t.Context(), id)
-	if !ok || u.DisplayName != "Former worker "+id[:6] || !data.IsRetiredPayee(u) {
+	if !ok || u.DisplayName != "~"+id[:6] || !data.IsRetiredPayee(u) {
 		t.Fatalf("row: %+v", u)
 	}
 	if strings.Contains(strings.ToLower(u.Username), "sam") {
@@ -293,14 +293,20 @@ func TestR4_YuzdeTabFormFiltersRetiredPayees(t *testing.T) {
 	if _, err := dp.Db.Exec(`INSERT INTO worker_allocations(id,source_type,source_id,cashier_id,amount_minor,allocated_at,note) VALUES('wa9','tip','',?,500,'2026-01-05T10:00:00Z','')`, gone); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ar.RemovePayee(ctx, gone, "Former worker", "adm7306", time.Now().UTC().Format(time.RFC3339)); err != nil {
+	if _, err := ar.RemovePayee(ctx, gone, "adm7306", time.Now().UTC().Format(time.RFC3339)); err != nil {
 		t.Fatal(err)
 	}
 	body := getWithUser(mux, "/ui/reports/tab/yuzde-usulu", adminUser).Body.String()
 	if !strings.Contains(body, `value="`+live+`"`) {
 		t.Fatalf("live payee must be offered: %s", body)
 	}
-	if strings.Contains(body, `value="`+gone+`"`) {
+	// The payout form's select; the Worker filter (name="cashier") still
+	// lists everyone allocations name (ut-docs#7309).
+	form := body[strings.Index(body, `name="cashier_id"`):]
+	if j := strings.Index(form, "</select>"); j >= 0 {
+		form = form[:j]
+	}
+	if strings.Contains(form, `value="`+gone+`"`) {
 		t.Error("a retired payee must not be offered on the yuzde payout form")
 	}
 }

@@ -3,11 +3,11 @@
      templateOfferView {Type, TypeLabel, TypeLine}. "See what changes" only
      opens the preview; nothing is applied from this card. */}}
 <section class="template-offer" id="template-offer" data-testid="template-offer" aria-labelledby="template-offer-title">
-  <h2 id="template-offer-title">{{ T "settings.template.offer.title" }}</h2>
+  <h2 id="template-offer-title">{{ if .Review }}{{ T "settings.template.offer.title_review" }}{{ else }}{{ T "settings.template.offer.title" }}{{ end }}</h2>
   <p class="template-offer-type"><strong>{{ .TypeLine }}</strong></p>
-  <p class="muted">{{ T "settings.template.offer.body" }}</p>
+  <p class="muted">{{ if .Review }}{{ T "settings.template.offer.body_review" }}{{ else }}{{ T "settings.template.offer.body" }}{{ end }}</p>
   <div class="template-offer-actions">
-    <a class="btn" href="#settings-shop-type" hx-get="/api/settings/shop-type/preview?to={{ .Type }}" hx-target="#shop-type-panel" hx-swap="innerHTML">{{ T "settings.template.offer.see_changes" }}</a>
+    <a class="btn" href="#settings-shop-type" hx-get="/api/settings/shop-type/preview?to={{ .Type }}" hx-target="#shop-type-panel" hx-swap="innerHTML">{{ if .Review }}{{ T "settings.shop_type.review_button" }}{{ else }}{{ T "settings.template.offer.see_changes" }}{{ end }}</a>
     <button type="button" class="btn secondary" hx-post="/api/settings/shop-type/offer/not-now" hx-target="#template-offer-msg" hx-swap="innerHTML"><span aria-hidden="true">×</span> {{ T "settings.template.offer.not_now" }}</button>
     <button type="button" class="btn secondary" hx-post="/api/settings/shop-type/offer/never" hx-target="#template-offer-msg" hx-swap="innerHTML">{{ T "settings.template.offer.never_again" }}</button>
   </div>

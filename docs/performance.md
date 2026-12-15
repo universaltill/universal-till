@@ -24,6 +24,35 @@ go test ./internal/pos -run TestMicroInteractionLatency
 UT_BENCHMARK_INTERACT_FAIL_MS=250 go test ./internal/pos -run TestMicroInteractionLatency
 ```
 
+## Gallery image cache (ut-docs#7101, ADR-0218)
+The extra pictures of an item or variant gallery (position 2 on; the first
+picture is `items/<id>/thumb.png`, written by the directive itself, never
+evicted, never counted) are a bounded disk cache, `internal/galleryfetch`.
+There is **no in-process image cache**: pictures are served from disk by the
+static handler, the viewer reads a few `item_images` rows per request, and
+nothing grows with the catalogue. Memory is only the fetcher's one decode.
+
+- **Fetch**: one background goroutine, one picture at a time (`gallery_file_state`
+  `pending` -> `ready`): GET `catalog-images/{sha}` (11 MiB cap), decode bounded
+  by `imaging.MaxPixels`, downscale to 1024 px, JPEG q82, temp file + rename.
+  A failure waits 1, 2, 4 minutes; the third failure is `failed` until a new
+  directive or a look at the picture online. "Cloud unreachable" counts no
+  attempt (offline is not the picture's fault).
+- **Memory floor**: off (not smaller) below 160 MiB of `MemAvailable` (one decode is
+  about 48 MiB on top of the sell-screen cache's own 64 MiB floor); checked
+  before every picture. Unreadable memory (not Linux) = no floor.
+- **Disk budget**: `min(512 MiB, 10 % of the data volume's free bytes)`, probed at
+  most once a minute; unreadable probe = a flat 256 MiB; off below the
+  low-disk floor (`internal/diskspace`). Over budget the least recently used
+  (`last_used_at`, written at most hourly per file) are evicted down to 90 %
+  of it, and at most 500 extras per till; the row and alt text stay, the file
+  goes, the state is `evicted`.
+- **No sell-screen refresh**: `gallery_file_state` has no trigger, so a view, a
+  touch or a state flip never bumps `sell_screen_version`.
+- **Visibility**: log lines `gallery cache: on (budget N MiB, used N MiB)` /
+  `off (low_disk|low_memory)` on a change, the status-bar chip
+  (a pill of the catalog sync chip, `/ui/catalog-sync-chip`, managers) and Settings > Diagnostics > Pictures.
+
 ## Sell-screen tile cache (ut-docs#2501)
 The cashier sell screen's tile fragments — `GET /ui/buttons` (outside the
 Designer's `?mode=edit`) and the category popup `GET /ui/buttons/category?id=`

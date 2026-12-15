@@ -16,6 +16,7 @@ import (
 	"github.com/universaltill/universal-till/internal/androidupdate"
 	"github.com/universaltill/universal-till/internal/androidupdate/apkprefetch"
 	"github.com/universaltill/universal-till/internal/bluetooth"
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/credheal"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/db"
@@ -556,10 +557,9 @@ func TestWaitUntilReady_200WithoutABindReportIsNotReady(t *testing.T) {
 // End-to-end: internal/app.Run's real boot-failure recovery mode, driven
 // through mobile.Start, must return a usable address instead of timing out
 // — this is the actual ut-docs#1437 regression, not just the unit-level
-// waitUntilReady behavior above. Corrupts the version-1 migration ledger
-// checksum (same shape as internal/db/migration_drift_test.go's own drift
-// test) so db.Open fails at boot with a real, reproducible drift error —
-// internal/app's boot loop classifies that as recoverable (internal/recovery.Classify)
+// waitUntilReady behavior above. Records a migration number from a
+// newer app in the ledger so db.Open fails at boot with a real, reproducible
+// error — internal/app's boot loop classifies that as recoverable (internal/recovery.Classify)
 // and enters recovery mode instead of exiting.
 func TestStart_BootFailureServesRecoveryModeInsteadOfTimingOut(t *testing.T) {
 	dataDir := mobileTestEnv(t)
@@ -571,8 +571,15 @@ func TestStart_BootFailureServesRecoveryModeInsteadOfTimingOut(t *testing.T) {
 	if err != nil {
 		t.Fatalf("seed Open: %v", err)
 	}
-	if _, err := seed.Exec(`UPDATE schema_migrations SET checksum = ? WHERE version = 1`, strings.Repeat("0", 64)); err != nil {
-		t.Fatalf("corrupt the version-1 ledger checksum: %v", err)
+	// ADR-0257: a ledger that drifted from this build is now repaired by the
+	// till itself (migrate on a copy), so it no longer reaches recovery mode.
+	// A database written by a NEWER app still does: the app cannot open it.
+	var maxVersion int
+	if err := seed.QueryRow(`SELECT MAX(version) FROM schema_migrations`).Scan(&maxVersion); err != nil {
+		t.Fatalf("read the ledger: %v", err)
+	}
+	if _, err := seed.Exec(`INSERT INTO schema_migrations(version, name, checksum) VALUES (?, ?, ?)`, maxVersion+1, "future.sql", "x"); err != nil {
+		t.Fatalf("record a migration from a newer app: %v", err)
 	}
 	if err := seed.Close(); err != nil {
 		t.Fatalf("close seed: %v", err)
@@ -606,11 +613,12 @@ func TestStart_BootFailureServesRecoveryModeInsteadOfTimingOut(t *testing.T) {
 	pageBody, _ := io.ReadAll(pageResp.Body)
 	pageResp.Body.Close()
 	page := string(pageBody)
-	// id="retry-btn" is the recovery page's own stable, non-i18n-translated
-	// anchor (internal/recovery/templates/recovery.html) — asserting on it
-	// proves the recovery SCREEN rendered, not just some other 200/503 page.
-	if !strings.Contains(page, `id="retry-btn"`) {
-		t.Fatalf("GET / did not render the recovery page (missing retry-btn)\nbody: %s", page)
+	// data-testid="recovery-status" is the recovery page's own stable,
+	// non-i18n-translated anchor (internal/recovery/templates/recovery.html;
+	// the Retry button is gone, ADR-0257) — asserting on it proves the
+	// recovery SCREEN rendered, not just some other 200/503 page.
+	if !strings.Contains(page, `data-testid="recovery-status"`) {
+		t.Fatalf("GET / did not render the recovery page (missing recovery-status)\nbody: %s", page)
 	}
 
 	Stop()
@@ -1302,5 +1310,63 @@ func TestRestartReady_FalseUntilTheServerIsUp(t *testing.T) {
 	mu.Unlock()
 	if !restartReady() {
 		t.Fatal("a live instance: the restart can run")
+	}
+}
+
+// ADR-0235: the reader channel binds loopback whatever the marker says, and
+// removes a stale marker (a restored backup must not open the device).
+func TestListenHost_ReaderChannelForcesLoopbackAndDropsMarker(t *testing.T) {
+	dir := t.TempDir()
+	if err := lanandroid.SetMarker(dir, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := listenHost(dir); got != "0.0.0.0" {
+		t.Fatalf("precondition: non-reader with marker = %q", got)
+	}
+	defer buildinfo.OverrideChannelForTest(buildinfo.ChannelReader)()
+	if got := listenHost(dir); got != "127.0.0.1" {
+		t.Fatalf("reader + marker: %q, want loopback", got)
+	}
+	if lanandroid.MarkerOn(dir) {
+		t.Fatal("reader must remove the stale marker")
+	}
+	old := androidRules
+	androidRules = func() bool { return false }
+	defer func() { androidRules = old }()
+	if got := listenHost(dir); got != "127.0.0.1" {
+		t.Fatalf("reader on a non-android embedding: %q, want loopback", got)
+	}
+}
+
+func TestShellCookie_OnlyOnTheReaderChannel(t *testing.T) {
+	if got := ShellCookie(); got != "" {
+		t.Fatalf("non-reader cookie = %q, want empty", got)
+	}
+	defer buildinfo.OverrideChannelForTest(buildinfo.ChannelReader)()
+	a := ShellCookie()
+	if len(a) != 64 || a != ShellCookie() {
+		t.Fatalf("reader cookie must be a stable 64-char value, got %q", a)
+	}
+	if ReportedInstallChannel() != "reader" {
+		t.Fatalf("channel readback = %q", ReportedInstallChannel())
+	}
+}
+
+// ut-docs#8000: Kotlin asks Go whether the self-order pin may be requested.
+func TestKioskPinReady_ReadsProvider(t *testing.T) {
+	t.Cleanup(func() { kiosk.PinReadyProvider.Store(nil) })
+	kiosk.PinReadyProvider.Store(nil)
+	if KioskPinReady() {
+		t.Fatal("KioskPinReady() = true with no provider")
+	}
+	yes := func() bool { return true }
+	kiosk.PinReadyProvider.Store(&yes)
+	if !KioskPinReady() {
+		t.Fatal("KioskPinReady() = false with a ready provider")
+	}
+	no := func() bool { return false }
+	kiosk.PinReadyProvider.Store(&no)
+	if KioskPinReady() {
+		t.Fatal("KioskPinReady() = true with a not-ready provider")
 	}
 }

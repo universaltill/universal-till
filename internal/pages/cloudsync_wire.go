@@ -34,6 +34,7 @@ import (
 	"github.com/universaltill/universal-till/internal/handover"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/iconid"
+	"github.com/universaltill/universal-till/internal/keypull"
 	"github.com/universaltill/universal-till/internal/kiosk"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/catalog"
@@ -43,6 +44,7 @@ import (
 	"github.com/universaltill/universal-till/internal/plugins/marketplace"
 	"github.com/universaltill/universal-till/internal/pluginsettingsreport"
 	"github.com/universaltill/universal-till/internal/pos"
+	"github.com/universaltill/universal-till/internal/shopdetails"
 	"github.com/universaltill/universal-till/internal/ui"
 )
 
@@ -647,11 +649,27 @@ func cloudSetQuickButtonLayout(ctx context.Context, d *common.Deps, barcodes []s
 	return fmt.Sprintf("layout applied to %d buttons", n), nil
 }
 
+// unrecognisedBackofficeReplica is true for a replica (a primary_url is
+// set) in display.mode backoffice that has no valid sync.till_role yet, so
+// its check-in carries no till_role for ut-cloud's seal-target exclusion
+// (ut-docs#7970; till-user-directives.md §1a rule (b)). Such a till reports
+// no directive_key.
+func unrecognisedBackofficeReplica(ctx context.Context, d *common.Deps) bool {
+	if d.SyncPrimaryURL(ctx) == "" {
+		return false
+	}
+	if mode, _, _ := d.Settings.Get(ctx, "display.mode"); mode != "backoffice" {
+		return false
+	}
+	role, _, _ := d.Settings.Get(ctx, tillRoleSettingsKey)
+	return !data.ValidTillRole(strings.TrimSpace(role))
+}
+
 // remoteStoreNameReport is the read side for DeviceExtra's `store_name`
 // (ut-docs#3246): the main till's store.name setting, normalised the way
 // Settings → My shop saves it, so a name edited on the till shows up in my.
 // Only the main till calls it (the caller gates on SyncPrimaryURL, like
-// directive_key and users): it is the one place the shop decides.
+// users): it is the one place the shop decides.
 //
 // The cloud adopts the reported name only while no cloud rename
 // (a set_setting store.name directive) is still pending for the shop, so a
@@ -677,6 +695,21 @@ func remoteStoreNameReport(ctx context.Context, d *common.Deps) (string, bool) {
 		return "", false
 	}
 	return name, true
+}
+
+// remoteCityReport is the read side for DeviceExtra's `city` (ADR-0238 d1,
+// ut-docs#7717): store.city through config.NormalizePlaceName. ok is false,
+// and the key is left out, on a read error, an unset city or a refused one.
+func remoteCityReport(ctx context.Context, d *common.Deps) (string, bool) {
+	raw, found, err := d.Settings.Get(ctx, shopdetails.KeyCity)
+	if err != nil || !found {
+		return "", false
+	}
+	city, err := config.NormalizePlaceName(raw)
+	if err != nil {
+		return "", false
+	}
+	return city, true
 }
 
 // remoteCountryReport is the read side for DeviceExtra's `country`
@@ -1343,6 +1376,7 @@ func remoteKitchenStationsReport(ctx context.Context, d *common.Deps) []map[stri
 func StartCloudSync(ctx context.Context, d *common.Deps, rederive func(context.Context), wg *sync.WaitGroup) {
 	hooks := buildCloudHooks(d, rederive)
 	wireCloudLinkHooks(d, &hooks)
+	wireKeyPullHooks(startKeyPull(ctx, d), &hooks)
 	cloudsync.Start(ctx, d.Cfg, d.Db, hooks, wg)
 }
 
@@ -1365,6 +1399,20 @@ func wireCloudLinkHooks(d *common.Deps, hooks *cloudsync.Hooks) {
 	hooks.LinkVersion = d.CloudLink.LinkVersion
 }
 
+// wireKeyPullHooks asks for the shop's provider keys after each check-in that
+// reached the cloud (throttled inside the client; it never blocks the loop).
+func wireKeyPullHooks(c *keypull.Client, hooks *cloudsync.Hooks) {
+	prev := hooks.AfterTick
+	hooks.AfterTick = func(ctx context.Context, contacted bool, err error) {
+		if prev != nil {
+			prev(ctx, contacted, err)
+		}
+		if contacted && err == nil {
+			c.Kick(keypull.TriggerCheckIn)
+		}
+	}
+}
+
 // buildCloudHooks is StartCloudSync's hook set, split out so tests can
 // exercise the wiring (which hook handles which directive, what the device
 // report carries) without starting the sync goroutine.
@@ -1372,10 +1420,11 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 	configGate := &configReportGate{}
 	rolesGate := &rolesReportGate{}
 	qbGate := &quickButtonsReportGate{}
-	// The main till's directive key (reference/till-user-directives.md §1):
-	// created lazily by DeviceExtra at the first check-in as main till,
-	// opened by the user directive hooks.
-	directiveKeys := directivekey.New()
+	// This till's directive key (till-user-directives.md §1): created
+	// lazily by DeviceExtra at the first check-in on any till; opened only
+	// by main-till hooks behind requirePrimaryDirective (user directives,
+	// set_plugin_secret, import_customers).
+	directiveKeys := directivekey.Shared()
 	return cloudsync.Hooks{
 		// ADR-0176: the notices pull asks for the till's default UI language.
 		NoticeLang: httpx.DefaultLocale,
@@ -1419,11 +1468,17 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 					return "", err
 				}
 			}
-			// ut-docs#5894 (follow-up F1): store.name is NOT run through
-			// config.CheckStoreName here - my.'s generic set_setting does not
-			// validate it, and refusing at directive time what my. accepted
-			// would split the till from my. (the #5860 policy). F1 tightens
-			// both sides together.
+			// ut-docs#6747 (was #5894 F1): the cloud checks store.name with the
+			// same rule before queueing; refuse here too (failed ack, nothing
+			// written) so an older or hostile directive cannot store a name no
+			// till writer accepts.
+			if key == common.KeyStoreName {
+				norm, err := config.CheckRemoteStoreName(value)
+				if err != nil {
+					return "", fmt.Errorf("store.name refused: %w", err)
+				}
+				value = norm
+			}
 			// settings-write:allow a cloud set_setting directive: a shop-wide key reaches this only on a main till (refuseShopWideDirectiveOnAdditionalTill, ut-docs#2998); a per-till key is local by definition
 			if err := d.Settings.Set(ctx, key, value); err != nil {
 				return "", err
@@ -1452,6 +1507,10 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 		// cloudRenameTill.
 		RenameTill: func(ctx context.Context, name string) (string, error) {
 			return cloudRenameTill(ctx, d, name)
+		},
+		// save_shop_details (ut-docs#7725): a my. edit of the shop details.
+		SaveShopDetails: func(ctx context.Context, baseRev int64, values map[string]string) (string, error) {
+			return cloudSaveShopDetails(ctx, d, baseRev, values)
 		},
 		// print_report (ut-docs#2537): print a cloud-computed report on
 		// this till; Tick already checked it names this device. See
@@ -1787,18 +1846,45 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 			if kid, ok := approvalkey.Shared().KeyID(); ok {
 				extra["approval_kid"] = kid
 			}
-			// The main till's directive key, on every check-in (contract
-			// §1): created here at the first one. A satellite never
-			// creates or reports one, so the cloud clears a key a
-			// demoted till reported before.
-			if d.SyncPrimaryURL(ctx) == "" {
+			// Every till's own directive key, on every check-in
+			// (till-user-directives.md §1, shop-config-v1 §4.4 "Who
+			// receives"): main, additional, satellite and self-order kiosk
+			// alike, whatever credential it syncs with. Created here at
+			// the first check-in; never rotated (demote/promote keeps the
+			// file and kid). Holding it grants a replica nothing:
+			// main-till types are skipped by Tick (mainTillOnlyTypes) and
+			// refused by requirePrimaryDirective before any open.
+			// ut-docs#7436 slice 2.
+			//
+			// A back-office replica reports role=backoffice, a main-till
+			// role. It reports its key once it sends a valid till_role:
+			// ut-cloud then excludes it from main-till seal targets
+			// (claims.SealExcluded rule (b), till-user-directives.md §1a)
+			// whatever credential it holds (ut-docs#7970). Until then (a
+			// replica that joined an older main till, before its first
+			// admin pull records sync.till_role) it reports and creates no
+			// key, so the cloud can't seal main-till directives to it.
+			if !unrecognisedBackofficeReplica(ctx, d) {
 				if rep := directiveKeys.Report(); rep != nil {
 					extra["directive_key"] = rep
 				}
+			}
+			if d.SyncPrimaryURL(ctx) == "" {
 				// ut-docs#3246: the shop name, so a rename saved under
 				// Settings → My shop reaches my. See remoteStoreNameReport.
 				if name, ok := remoteStoreNameReport(ctx, d); ok {
 					extra["store_name"] = name
+				}
+				// ADR-0238 d1/d2 (ut-docs#7717, #7720): the shop's town or
+				// city (tier 1) and the shared contact details (tier 2,
+				// only while sharing is on, or a pending withdrawal).
+				// cloudsync drops them before checkin-notice-v3 and strips
+				// them while "Send usage facts" is off.
+				if city, ok := remoteCityReport(ctx, d); ok {
+					extra["city"] = city
+				}
+				if block, _ := shopdetails.Report(shopdetails.PaidDefaultSharing(func(k string) string { v, _, _ := d.Settings.Get(ctx, k); return v }, shopPaidNow(ctx, d))); block != nil {
+					extra["shop_details"] = block
 				}
 				// ut-docs#2774: where replicas reach this main till on the
 				// LAN, for their cloud-assisted re-discovery. See
@@ -1888,6 +1974,15 @@ func cloudSyncInstallPluginVersion(ctx context.Context, d *common.Deps, listingI
 // anything is persisted. inactive lands the plugin switched off in the persist
 // transaction (ut-docs#6930).
 func cloudInstallPluginVersionChecked(ctx context.Context, d *common.Deps, listingID, version string, pre plugins.PreInstallCheck, inactive bool, adoptPaymentKeys []string) (string, error) {
+	return cloudInstallPluginVersionWith(ctx, d, listingID, version, pre, inactive, adoptPaymentKeys, true)
+}
+
+// cloudInstallPluginVersionWith is the body of cloudInstallPluginVersionChecked.
+// reload=false skips only the success tail's d.ReloadPlugins: the caller (the
+// setup tax auto-install, ut-docs#8087) loads the module itself, compiling it
+// outside PluginMu before it reloads. Every failure and rollback path is the
+// same either way.
+func cloudInstallPluginVersionWith(ctx context.Context, d *common.Deps, listingID, version string, pre plugins.PreInstallCheck, inactive bool, adoptPaymentKeys []string, reload bool) (string, error) {
 	statusStore := plugins.NewInstallStatusStore(d.Db)
 
 	// One read of the listing's existing record feeds two protections below:
@@ -2142,8 +2237,10 @@ func cloudInstallPluginVersionChecked(ctx context.Context, d *common.Deps, listi
 	// ReloadPlugins nil-checks d.Pm (this path used to dereference it bare
 	// while cloudRemovePlugin checked — now both are safe) and serializes
 	// the reload + menu rebuild against every other lifecycle call site.
-	if err := d.ReloadPlugins(ctx); err != nil {
-		log.Printf("Warning: failed to reload plugin manager: %v", err)
+	if reload {
+		if err := d.ReloadPlugins(ctx); err != nil {
+			log.Printf("Warning: failed to reload plugin manager: %v", err)
+		}
 	}
 	return "installed " + result.Name + " " + result.Version, nil
 }

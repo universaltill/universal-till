@@ -297,6 +297,13 @@ func registerPairingAPI(mux *http.ServeMux, d *common.Deps, svc *auth.Service, t
 		// presented its own certificate (ut-docs#4091).
 		id, err := repo.CreatePendingRequestForDevice(r.Context(), in.DeviceName, in.Commitment, role,
 			lantls.ServedPin(r.Context()), in.DeviceID, pairingRequestTTL)
+		if errors.Is(err, data.ErrPairQueueFull) {
+			// ut-docs#7461: the queue is bounded; nothing was stored.
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": nil, "error": "pair_queue_full"})
+			return
+		}
 		if err != nil {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "pairings.error.server", "pairing_api", err)
 			return

@@ -18,7 +18,10 @@ type DeliveryStripHead struct {
 	ID, OrderNumber, PluginKey, AcceptBy string
 	// OriginChannel is the contract's platform slug ("" when not sent).
 	OriginChannel string
-	HasNote       bool
+	// Aggregator is the middleman's slug ("deliverect", "" when none): the
+	// platform name when no origin_channel was sent (ut-docs#7486 D2).
+	Aggregator string
+	HasNote    bool
 }
 
 // deliveryWaitingWhere selects delivery orders still waiting for an answer:
@@ -42,11 +45,11 @@ func (r *ChannelOrdersRepo) DeliveryStripState(ctx context.Context) (count int, 
 	}
 	var hasNote int
 	err = r.db.QueryRowContext(ctx, `
-SELECT o.id, o.order_number, o.plugin_key, o.accept_by, o.origin_channel,
+SELECT o.id, o.order_number, o.plugin_key, o.accept_by, o.origin_channel, o.aggregator,
   CASE WHEN o.note <> '' OR EXISTS (SELECT 1 FROM channel_order_lines l WHERE l.order_id = o.id AND l.note <> '') THEN 1 ELSE 0 END
 FROM channel_orders o`+deliveryWaitingWhere+`
 ORDER BY CASE WHEN o.accept_by = '' THEN 1 ELSE 0 END, o.accept_by, o.placed_at, o.id LIMIT 1`).
-		Scan(&head.ID, &head.OrderNumber, &head.PluginKey, &head.AcceptBy, &head.OriginChannel, &hasNote)
+		Scan(&head.ID, &head.OrderNumber, &head.PluginKey, &head.AcceptBy, &head.OriginChannel, &head.Aggregator, &hasNote)
 	if err != nil {
 		return 0, head, false, fmt.Errorf("delivery strip head: %w", err)
 	}

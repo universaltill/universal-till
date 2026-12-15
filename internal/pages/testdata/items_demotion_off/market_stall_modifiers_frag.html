@@ -1,0 +1,193 @@
+
+<div class="page-head">
+  <h1>Modifiers</h1>
+  
+  <a class="btn secondary" href="/items" hx-get="/catalog" hx-target="#items-panel" hx-push-url="true"><span class="back-arrow" aria-hidden="true">←</span> Catalog</a>
+</div>
+
+<p class="muted">Every Modifier group in your shop, in one place — define it once, then assign it to categories and items.</p>
+
+
+<div id="modifiers-list">
+  
+  
+  
+  
+  
+  <div class="card modifiers-new-group-card">
+    <div class="muted catalog-detail-label">Add group</div>
+    <form hx-post="/api/catalog/modifier-group" hx-target="#modifiers-list" hx-swap="outerHTML" class="modifier-admin-group-row modifier-admin-group-new">
+      <input type="hidden" name="isActive" value="1">
+      <input type="text" name="name" required placeholder="Add group — e.g. Extras">
+      <label><input type="checkbox" name="required" value="1"> Required</label>
+      <label>Min <input type="number" name="minSelect" value="0" min="0" style="max-inline-size:4rem"></label>
+      <label>Max <input type="number" name="maxSelect" value="1" min="1" style="max-inline-size:4rem"></label>
+      <button class="btn" type="submit">Add group</button>
+    </form>
+  </div>
+  
+  <div class="card">
+    <p class="muted">No Modifiers yet — create your first group above.</p>
+    
+    <a class="btn secondary" href="/items" hx-get="/catalog" hx-target="#items-panel" hx-push-url="true">Open Catalog</a>
+  </div>
+  
+  <datalist id="modifiers-items-list"></datalist>
+  <script id="modifiers-items" type="application/json">[{"id":"itm1","name":"Apple","sku":"ABC"}]</script>
+  <script>
+    (function () {
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      var root = document.currentScript.closest('#modifiers-list');
+      if (!root) return;
+      var items = JSON.parse((root.querySelector('#modifiers-items') || {}).textContent || '[]');
+      var byLabel = {};
+      var dl = root.querySelector('#modifiers-items-list');
+      items.forEach(function (it) {
+        var label = it.name + (it.sku ? ' (' + it.sku + ')' : '');
+        byLabel[label.toLowerCase()] = it.id;
+        var opt = document.createElement('option');
+        opt.value = label;
+        dl.appendChild(opt);
+      });
+      
+      
+      
+      var nameCount = {};
+      items.forEach(function (it) {
+        var n = (it.name || '').toLowerCase();
+        nameCount[n] = (nameCount[n] || 0) + 1;
+      });
+      items.forEach(function (it) {
+        var n = (it.name || '').toLowerCase();
+        if (n && nameCount[n] === 1 && !(n in byLabel)) byLabel[n] = it.id;
+      });
+      root.querySelectorAll('.modifiers-item-search').forEach(function (search) {
+        var form = search.closest('form');
+        var hidden = form && form.querySelector('.modifiers-item-id');
+        if (!hidden) return;
+        function resolve() {
+          hidden.value = byLabel[(search.value || '').toLowerCase()] || '';
+          
+          
+          
+          
+          
+          
+          search.setCustomValidity(hidden.value ? '' : (search.dataset.pickMsg || ''));
+        }
+        search.addEventListener('input', resolve);
+        search.addEventListener('change', resolve);
+      });
+      
+      
+      
+      
+      
+      
+      function showMajorPrices() {
+        root.querySelectorAll('.modifier-price-major').forEach(function (el) {
+          var minor = parseInt(el.dataset.minor || '0', 10);
+          if (minor > 0 && window.utCurrency) {
+            el.value = window.utCurrency.toMajor(minor);
+          }
+        });
+      }
+      
+      
+      
+      if (window.utCurrency || document.readyState !== 'loading') {
+        showMajorPrices();
+      } else {
+        document.addEventListener('DOMContentLoaded', showMajorPrices);
+      }
+      
+      
+      
+      
+      
+      var filterUnassigned = root.querySelector('#modifiers-filter-unassigned');
+      if (filterUnassigned) {
+        filterUnassigned.addEventListener('change', function () {
+          root.querySelectorAll('.modifier-card').forEach(function (card) {
+            var hide = filterUnassigned.checked && !card.classList.contains('modifier-card-unassigned');
+            card.style.display = hide ? 'none' : '';
+          });
+        });
+      }
+    })();
+  </script>
+</div>
+
+
+<nav class="items-rail-list" id="items-rail" hx-swap-oob="true">
+  
+    
+    <a class="items-row"
+       href="/catalog"
+       hx-get="/catalog" hx-target="#items-panel" hx-push-url="true"
+       >
+      <span class="items-text">
+        <span class="items-name">Catalog</span>
+        <span class="items-subtitle">Your products and services</span>
+      </span>
+    </a>
+    
+  
+    
+    <a class="items-row"
+       href="/categories"
+       hx-get="/categories" hx-target="#items-panel" hx-push-url="true"
+       >
+      <span class="items-text">
+        <span class="items-name">Categories</span>
+        <span class="items-subtitle">Organise your items</span>
+      </span>
+    </a>
+    
+  
+    
+    <a class="items-row"
+       href="/inventory"
+       hx-get="/inventory" hx-target="#items-panel" hx-push-url="true"
+       >
+      <span class="items-text">
+        <span class="items-name">Inventory</span>
+        <span class="items-subtitle">Track what&#39;s in stock</span>
+      </span>
+    </a>
+    
+  
+    
+    <a class="items-row is-current"
+       href="/modifiers"
+       hx-get="/modifiers" hx-target="#items-panel" hx-push-url="true"
+       aria-current="page">
+      <span class="items-text">
+        <span class="items-name">Modifiers</span>
+        <span class="items-subtitle">Add extras to items at checkout</span>
+      </span>
+    </a>
+    
+  
+    
+    <a class="items-row"
+       href="/catalog/option-sets"
+       hx-get="/catalog/option-sets" hx-target="#items-panel" hx-push-url="true"
+       >
+      <span class="items-text">
+        <span class="items-name">Option sets</span>
+        <span class="items-subtitle">Generate item variants from reusable lists</span>
+      </span>
+    </a>
+    
+  
+</nav>

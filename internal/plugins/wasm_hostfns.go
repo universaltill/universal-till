@@ -260,6 +260,7 @@ func instantiateHostModule(ctx context.Context, rt wazero.Runtime) error {
 		NewFunctionBuilder().WithFunc(hostPaymentProviderCall).Export("payment_provider_call").
 		NewFunctionBuilder().WithFunc(hostTapToPayRequest).Export("tap_to_pay_request").
 		NewFunctionBuilder().WithFunc(hostDeviceCall).Export("device_call").
+		NewFunctionBuilder().WithFunc(hostFiscalCredentialGet).Export("fiscal_credential_get").
 		NewFunctionBuilder().WithFunc(hostDBExec).Export("db_exec").
 		NewFunctionBuilder().WithFunc(hostDBQuery).Export("db_query").
 		NewFunctionBuilder().WithFunc(hostDBError).Export("db_error").
@@ -599,12 +600,12 @@ func logEgressDenied(pluginID string, err error) {
 // pluginHasNetPermission reports whether any granted permission is net:*,
 // which widens the module's event deadline for network round-trips.
 func pluginHasNetPermission(ctx context.Context, db *sql.DB, pluginID string) bool {
-	perms, err := data.NewPluginRepo(db).ListPermissions(ctx, pluginID)
+	perms, err := grantedPermissions(ctx, db, pluginID)
 	if err != nil {
 		return false
 	}
 	for _, p := range perms {
-		if p.Granted && p.Permission != BrokerNetPermission && strings.HasPrefix(p.Permission, "net:") {
+		if p != BrokerNetPermission && strings.HasPrefix(p, "net:") {
 			return true
 		}
 	}

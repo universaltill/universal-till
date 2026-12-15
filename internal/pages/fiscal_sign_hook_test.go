@@ -257,7 +257,7 @@ func TestFiscalSignAsk_ApprovedSaleHasNoMarker(t *testing.T) {
 	if n := countAuditRows(t, dp, "unsigned_fiscal_signing"); n != 0 {
 		t.Fatalf("approved sale must carry no unsigned_fiscal_signing marker, got %d", n)
 	}
-	if strings.Contains(rec.Body.String(), "receipt.fiscal.unsigned_signing") {
+	if strings.Contains(rec.Body.String(), "receipt.fiscal.not_signed_notice") {
 		t.Fatalf("approved sale must not render the outage notice: %s", rec.Body.String())
 	}
 	assertNoFiscalSignRetryQueue(t, dp)
@@ -306,11 +306,16 @@ func TestFiscalSignAsk_UnreachableDeclaredProceedsAndDeclares(t *testing.T) {
 
 	// (b) receipt outage notice on the inline HTML receipt (en copy) — the
 	// permanent-gap wording (ADR-0056), never a promise of later signing.
-	if !strings.Contains(rec.Body.String(), "TSE unreachable") {
+	if !strings.Contains(rec.Body.String(), "receipt.fiscal.not_signed_notice") && !strings.Contains(rec.Body.String(), "TSE not accessible") {
 		t.Fatalf("expected the receipt outage notice, got: %s", rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "will not be signed later") {
-		t.Fatalf("expected the permanent-gap wording on the receipt notice, got: %s", rec.Body.String())
+	if strings.Contains(rec.Body.String(), "will not be signed later") || strings.Contains(rec.Body.String(), "receipt.fiscal.unsigned_signing") {
+		t.Fatalf("legal review N7: no second outage line and no promise about the future, got: %s", rec.Body.String())
+	}
+
+	// ADR-0241 Decision 4.2: the one failed-signing notice is on the receipt.
+	if !strings.Contains(rec.Body.String(), "This receipt was not signed") {
+		t.Fatalf("expected the failed-signing notice on the receipt, got: %s", rec.Body.String())
 	}
 
 	// (c) operator alert in the Problems ring.
@@ -504,6 +509,32 @@ func TestFiscalSignAsk_TimeoutDeclares(t *testing.T) {
 	}
 	if n := countAuditRows(t, dp, "unsigned_fiscal_signing"); n != 1 {
 		t.Fatalf("timeout must be declared, got %d markers", n)
+	}
+}
+
+// A cloud signer that answers after 3.5s (the fiskaltrust sandbox does on the
+// first sale after idle) is still approved: the tender budget is 10s since the
+// ADR-0041 Decision D amendment of 2026-12-11, not the old 3s that declared a
+// healthy signer failed and left a permanent unsigned gap.
+func TestFiscalSignAsk_SlowSignerWithinBudgetIsApproved(t *testing.T) {
+	mux, dp := newFiscalSignDeps(t)
+	subscribeFiscalSignHandler(t, dp, "com.test.fiscal-sign-slowok", func(ctx context.Context, ev plugins.Event) (json.RawMessage, error) {
+		select {
+		case <-time.After(3500 * time.Millisecond):
+			return json.RawMessage(`{"status":"approved"}`), nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	})
+	if _, err := dp.Engine.Scan("ABC"); err != nil {
+		t.Fatal(err)
+	}
+	rec := fiscalSignTender(t, mux, false)
+	if rec.Code != http.StatusOK || countSales(t, dp) != 1 {
+		t.Fatalf("sale must complete, code=%d sales=%d", rec.Code, countSales(t, dp))
+	}
+	if n := countAuditRows(t, dp, "unsigned_fiscal_signing"); n != 0 {
+		t.Fatalf("a signer answering at 3.5s must be approved, got %d unsigned markers", n)
 	}
 }
 
@@ -1675,5 +1706,31 @@ func TestDispatchFiscalSignAsk_KnownOfflineNotAsked(t *testing.T) {
 	}
 	if calls.Load() != 0 {
 		t.Fatalf("known-offline must not dispatch, got %d calls", calls.Load())
+	}
+}
+
+// Review H3 (ut-docs#7874): the TENDER path raises the "needs recover" flag
+// when a sale completes unsigned and recover is reachable. Removing the
+// noteFiscalSigningFailed call in completeTender fails this test. The
+// provider is never asked.
+func TestFiscalSignAsk_UnsignedTenderRaisesNeedsRecover(t *testing.T) {
+	mux, dp := newFiscalSignDeps(t)
+	asks := unsignedSigner(t, dp, "com.test.signer")
+	makeRecoverReachable(t, dp)
+	if _, err := dp.Engine.Scan("ABC"); err != nil {
+		t.Fatal(err)
+	}
+	if rec := fiscalSignTender(t, mux, false); rec.Code != http.StatusOK {
+		t.Fatalf("sale must complete, got %d: %s", rec.Code, rec.Body.String())
+	}
+	last, ok := fiscalStatusLast(context.Background(), dp)
+	if !ok || !last.NeedsRecover {
+		t.Fatalf("unsigned sale did not raise the needs-recover flag: %+v", last)
+	}
+	if !last.At.IsZero() {
+		t.Fatalf("raising invented a test result: %+v", last)
+	}
+	if asks.Load() != 0 {
+		t.Fatal("the provider must not be asked after an unsigned sale")
 	}
 }

@@ -29,9 +29,9 @@ func TestOthers_NeverRepeatsATillThatOldEntriesLists(t *testing.T) {
 			t.Errorf("Other tills must keep the working till %s: %s", id, others)
 		}
 	}
-	// The live roster refresh (polled every 10 s) must not bring it back.
-	registerTillsRoster(mux, dp)
-	roster := tabsGet(mux, "/ui/tills/roster").Body.String()
+	// The live refresh (tills-tree.js polls this same section every 10 s)
+	// must not bring it back.
+	roster := tabsGet(mux, "/ui/tills/section/others").Body.String()
 	if strings.Contains(roster, `data-till-id="`+ghost+`"`) || !strings.Contains(roster, `data-till-id="`+live+`"`) {
 		t.Fatalf("roster refresh must follow the same rule: %s", roster)
 	}

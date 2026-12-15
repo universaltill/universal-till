@@ -45,6 +45,9 @@ func (d *Deps) RefreshPendingUpdates(ctx context.Context) {
 		defaultLocale = d.Cfg.DefaultLocale
 	}
 	locale, deviceArch := marketplace.TillCatalogKey(defaultLocale)
+	// Cache-only on purpose: ReloadPlugins runs this inline after every plugin
+	// lifecycle action and must not wait on the network; the scheduler tick
+	// fills a cold cache (ut-docs#7793).
 	checker := plugins.NewUpdateChecker(d.Db, d.CatalogRepo, locale, deviceArch)
 	found, err := checker.CheckForUpdates(ctx)
 	if err != nil {

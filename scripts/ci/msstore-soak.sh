@@ -3,13 +3,14 @@
 # Soak check for the Store submission URL (ut-docs#6407): the Store fetches the
 # installer by URL some time after submission, so the URL must keep serving
 # the same bytes. Fetch it several times over a window and fail if the
-# redirect target, the size or the sha256 ever differs.
+# redirect target, the size or the sha256 ever differs. The Store rejects a
+# package URL that redirects ("Provide a download URL without redirection"),
+# so ANY redirect on any request is a failure, not just a changing one.
 #
 #   msstore-soak.sh <url> <expected-sha256> <expected-size> [checks=3] [interval-seconds=60]
 #
-# Each check: HEAD (follow redirects; the signed query string of GitHub's
-# object-store redirect changes every time, so only its host + path count),
-# a ranged GET (bytes=0-1023) that must answer 206 with 1024 bytes, and a full
+# Each check: HEAD (redirects are followed only to report them: any redirect
+# fails the check), a ranged GET (bytes=0-1023) that must answer 206 with 1024 bytes, and a full
 # download whose sha256 and size must match. Only https is followed; the
 # test-only MSSTORE_SOAK_ALLOW_HTTP=1 needs UT_MSSTORE_TEST=1 (else exit 2).
 set -euo pipefail
@@ -38,18 +39,19 @@ tmp="$(mktemp -d)"
 cleanup() { rm -rf -- "${tmp:?}"; }
 trap cleanup EXIT
 
-first_target=""
 for i in $(seq 1 "$checks"); do
   [ "$i" -gt 1 ] && sleep "$interval"
   # Final URL after redirects, minus the query string.
-  eff="$(curl -fsSL --proto "$proto" --proto-redir "$proto" -I -o "$tmp/head" -w '%{url_effective}' "$url")" \
+  meta="$(curl -fsSL --proto "$proto" --proto-redir "$proto" -I -o "$tmp/head" -w '%{num_redirects} %{url_effective}' "$url")" \
     || { echo "::error::soak check ${i}: HEAD failed for ${url}" >&2; exit 1; }
-  target="${eff%%\?*}"
+  nred="${meta%% *}"
+  [ "$nred" = 0 ] \
+    || { echo "::error::soak check ${i}: ${url} redirects (${nred}); the Store needs a direct URL" >&2; exit 1; }
   size="$(tr -d '\r' <"$tmp/head" | awk 'tolower($1)=="content-length:"{v=$2} END{print v}')"
-  code="$(curl -sSL --proto "$proto" --proto-redir "$proto" -r 0-1023 -o "$tmp/range" -w '%{http_code}' "$url")" \
+  code="$(curl -sS --proto "$proto" --proto-redir "$proto" -r 0-1023 -o "$tmp/range" -w '%{http_code}' "$url")" \
     || { echo "::error::soak check ${i}: ranged GET failed" >&2; exit 1; }
   rsize="$(wc -c <"$tmp/range" | tr -d ' ')"
-  curl -fsSL --proto "$proto" --proto-redir "$proto" -o "$tmp/full" "$url" \
+  curl -fsS --proto "$proto" --proto-redir "$proto" -o "$tmp/full" "$url" \
     || { echo "::error::soak check ${i}: download failed" >&2; exit 1; }
   sha="$(shasum -a 256 "$tmp/full" | awk '{print $1}')"
   fsize="$(wc -c <"$tmp/full" | tr -d ' ')"
@@ -62,12 +64,6 @@ for i in $(seq 1 "$checks"); do
     || { echo "::error::soak check ${i}: downloaded ${fsize} bytes != ${want_size}" >&2; exit 1; }
   [ "$sha" = "$want_sha" ] \
     || { echo "::error::soak check ${i}: sha256 ${sha} != ${want_sha}" >&2; exit 1; }
-  if [ -z "$first_target" ]; then
-    first_target=$target
-  elif [ "$target" != "$first_target" ]; then
-    echo "::error::soak check ${i}: redirect target changed (${first_target} -> ${target})" >&2
-    exit 1
-  fi
   echo "soak check ${i}/${checks}: ok (${size} bytes, ${sha})"
 done
 echo "soak: ${checks} check(s) stable"

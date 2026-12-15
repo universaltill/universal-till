@@ -12,11 +12,12 @@ import (
 const (
 	ProviderNone     = "none"
 	ProviderHardware = "hardware_tse"
-	// Defined so a stored value parses, but never selectable in this phase:
-	// fiskaly managed is deferred (ADR-0226 amendment), fiskaltrust is not
-	// built. Neither promises a price or a date.
+	// Defined so a stored value parses. fiskaly managed is deferred (ADR-0226
+	// amendment) and never selectable. fiskaltrust (a cloud-cashbox provider)
+	// is selectable only through SelectableCloud: flag on and a signer that
+	// answers fiscal.provider.status.ask. Neither promises a price or a date.
 	ProviderFiskalyManaged = "fiskaly_managed" // core-neutral:allow ADR-0226 provider value, deferred and never selectable
-	ProviderFiskaltrust    = "fiskaltrust"     // core-neutral:allow ADR-0226 provider value, not built and never selectable
+	ProviderFiskaltrust    = "fiskaltrust"     // core-neutral:allow ADR-0226 provider value, cloud-cashbox, selectable only via SelectableCloud
 )
 
 // SigningProviderKey is the shop setting naming the active provider for a
@@ -54,4 +55,31 @@ func Selectable(provider string, drivers []string) bool {
 		return len(drivers) > 0
 	}
 	return false
+}
+
+// SigningProviderEnvKey is the non-secret till setting holding the environment
+// ("sandbox"/"production") of the stored cloud account, for display:
+// "fiscal.signing_provider_env.<cc>". The token itself never goes here.
+func SigningProviderEnvKey(country string) string {
+	return "fiscal.signing_provider_env." + strings.ToLower(strings.TrimSpace(country))
+}
+
+// SigningProviderStatusKey is the non-secret till setting holding the last
+// connection-test outcome (time, status, step) for display:
+// "fiscal.signing_provider_status.<cc>".
+func SigningProviderStatusKey(country string) string {
+	return "fiscal.signing_provider_status." + strings.ToLower(strings.TrimSpace(country))
+}
+
+// IsCloudAccountProvider reports whether provider keeps a cloud-account
+// credential (the connect screen's providers).
+func IsCloudAccountProvider(provider string) bool { return provider == ProviderFiskaltrust }
+
+// SelectableCloud reports whether a cloud-account provider may be chosen now:
+// the DE_TSE_PROVIDER_CHOICE_ENABLED flag is on and the installed signer
+// answers fiscal.provider.status.ask (statusSubscriber), the only mode this
+// build knows being the cloud cashbox. Zero plugins or flag off: not
+// selectable, so no control is shown that cannot work.
+func SelectableCloud(provider string, flagOn, statusSubscriber bool) bool {
+	return IsCloudAccountProvider(provider) && flagOn && statusSubscriber
 }

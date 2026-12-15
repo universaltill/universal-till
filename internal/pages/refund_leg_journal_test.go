@@ -291,3 +291,33 @@ func TestRefund_RetryWhileCaptured_RefusedBeforeProvider(t *testing.T) {
 		t.Fatalf("return sales = %d, want 0", n)
 	}
 }
+
+// ut-docs#7398: a refund leg boot warned as till_restarted is an UNKNOWN
+// outcome: the re-tap says so, never "the money was refunded".
+func TestRefund_RetryAfterRestartWarned_SaysUnconfirmed_7398(t *testing.T) {
+	rig := newRefCardRig(t, func(n int) string { return `"pi_1"` }, "")
+	receipt := rig.sellOne(t)
+	rig.setRefundError(&plugins.HandlerExitError{Code: 2, Stdout: json.RawMessage(`{"decline_code":"refund_outcome_unknown"}`)})
+	if rec := rig.postRefund(t, receipt, "att-rs"); rec.Code < 400 {
+		t.Fatalf("first refund = %d, want a failure", rec.Code)
+	}
+	refundErrOverrides.Delete(rig.dp.Db)
+	ReconcilePaymentLegs(context.Background(), &common.Deps{Db: rig.dp.Db}, time.Now().Add(time.Hour))
+	w := rig.refundLegs(t, data.LegWarned)
+	if len(w) != 1 || w[0].Reason != data.LegReasonRestart {
+		t.Fatalf("warned legs = %+v, want one till_restarted", w)
+	}
+	calls := len(rig.refunds())
+
+	rec := rig.postRefund(t, receipt, "att-rs")
+	body := bodyText(rec)
+	if rec.Code != http.StatusConflict || !strings.Contains(body, enText(t, "refund.error.restart_unconfirmed")) {
+		t.Fatalf("retry = %d %s, want 409 restart_unconfirmed", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(body, enText(t, "refund.error.refunded_not_recorded")) {
+		t.Fatalf("restart-warned leg claims the money was refunded: %s", body)
+	}
+	if n := len(rig.refunds()); n != calls {
+		t.Fatalf("provider hook calls = %d, want %d (not asked again)", n, calls)
+	}
+}

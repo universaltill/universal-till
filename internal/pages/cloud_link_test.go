@@ -337,7 +337,7 @@ func TestTillsRosterRendersCloudLinkStates(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			req := httptest.NewRequest("GET", "/ui/tills/roster", nil)
+			req := httptest.NewRequest("GET", "/ui/tills/section/others", nil)
 			httpx.RenderPartial("ui/partials/tills_roster.html", map[string]any{"CloudLink": tc.view})(rec, req)
 			body := rec.Body.String()
 			if strings.Contains(body, `data-testid="cloud-link-row"`) == tc.wantHidden {

@@ -36,6 +36,8 @@ After the customer taps, the till shows one of these:
 
 Stripe charges its own fee for each tap.
 
+The button keeps the name "Tap to Pay on iPhone"; it cannot be renamed.
+
 ## On an additional till
 
 An additional till takes card taps on its own iPhone, set up the same four steps as the main till.

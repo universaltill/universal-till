@@ -73,7 +73,7 @@ func TestBuildShiftSlipDoc_ContentNoZOrXMarkers(t *testing.T) {
 		}
 	}
 	all := print.RenderText(doc)
-	for _, bad := range []string{"X REPORT", "Not a day close", "END OF DAY", "Zeitraum"} {
+	for _, bad := range []string{"X REPORT", "Not a day close", "END OF DAY", "Period"} {
 		if strings.Contains(all, bad) {
 			t.Errorf("slip must not contain %q", bad)
 		}

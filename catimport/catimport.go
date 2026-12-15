@@ -52,7 +52,7 @@ const (
 	FormatLoyverse   = "loyverse" // core-neutral:allow ADR-0164 §1 grandfathered CSV dialect (#2850 class a)
 	FormatSquare     = "square"   // core-neutral:allow ADR-0164 §1 grandfathered CSV dialect (#2850 class a)
 	FormatSumUp      = "sumup"    // core-neutral:allow ADR-0164 §1 grandfathered CSV dialect (#2850 class a)
-	FormatShopify    = "shopify"
+	FormatShopify    = "shopify"  // core-neutral:allow ADR-0164 §1 grandfathered CSV dialect (#2850 class a)
 	FormatGenericERP = "generic-erp"
 	FormatGeneric    = "generic"
 )
@@ -288,6 +288,17 @@ type ImportItem struct {
 	ReorderLevelIssue    string
 	ReorderLevelIssueRaw string
 
+	// Tags are the row's item tags (ADR-0246, ut-docs#7870) from the file's
+	// "tags" column: one cell, several tags joined by
+	// catalogrules.TagSeparator ("Summer|Gifts"), normalised and with repeats
+	// dropped. nil = the file has no such column or the cell is blank, which
+	// never clears an item's tags: an import only ever adds tags. A tag the
+	// rules refuse is left out and reported in TagIssues; it never blocks
+	// the row. A Shopify products file is never read for tags: its own
+	// "Tags" column is comma-separated and belongs to the Shopify importer.
+	Tags      []string
+	TagIssues []catalogrules.TagIssue
+
 	// Row is the 1-based record number in the file, header = 1, so the
 	// first item is row 2 (ut-docs#4747). Set by ParseProducts (and
 	// ParseMapped for a CSV); 0 = not known (XLSX, .bkp).
@@ -341,7 +352,9 @@ var columnSynonyms = map[string][]string{
 	// Department is a distinct axis from category (an ERP master carries both;
 	// a top-level "department" that categories nest under). Kept separate so a
 	// file with only a category leaves department empty.
-	"department":     {"department", "dept"},
+	"department": {"department", "dept"},
+	// Item tags (ut-docs#7870): one cell, tags joined by "|".
+	"tags":           {"tags", "tag", "labels"},
 	"description":    {"description", "details"},
 	"weighed":        {"sold by weight", "weighed", "sold by weight (y/n)", "weighed (y/n)"},
 	"age_restricted": {"age restricted", "age restricted (y/n)"},
@@ -398,7 +411,7 @@ var columnSynonyms = map[string][]string{
 	"variant_price":   {"variant price"},
 	"variant_barcode": {"variant barcode"},
 	"variant_stock":   {"variant inventory qty"},
-	"shopify_type":    {"type"},
+	"shopify_type":    {"type"}, // core-neutral:allow Shopify CSV column alias, grandfathered dialect (#2850 class a)
 	// SumUp's per-row ids, read only for ExternalID (ADR-0164 §1) — the
 	// exact headers its sumup fallback detection already keys on.
 	"item_id":    {"item id"},
@@ -749,7 +762,7 @@ func ParseMapped(r io.Reader, m Mapping, currencyDecimals int, enabledSymbologyI
 			return res, fmt.Errorf("row %d: %w", len(res.Items)+2, err)
 		}
 		name := StripCSVDefuse(get(rec, "name"))
-		category := StripCSVDefuse(shopifyFallback(rec, "category", "shopify_type"))
+		category := StripCSVDefuse(shopifyFallback(rec, "category", "shopify_type")) // core-neutral:allow Shopify CSV column alias, grandfathered dialect (#2850 class a)
 		rawPrice := shopifyFallback(rec, "price", "variant_price")
 		if res.Format == FormatShopify {
 			handle := get(rec, "handle")
@@ -839,6 +852,9 @@ func ParseMapped(r io.Reader, m Mapping, currencyDecimals int, enabledSymbologyI
 			} else {
 				item.TakeawayTaxIssue, item.TakeawayTaxIssueRaw = TaxIssueUnparseable, raw
 			}
+		}
+		if res.Format != FormatShopify {
+			item.Tags, item.TagIssues = ParseTagsCell(get(rec, "tags"))
 		}
 		// Net quantity (ut-docs#3403): same optional, non-blocking shape as
 		// the tax columns — both cells blank means "none", anything else
@@ -1211,4 +1227,29 @@ func ParseItemType(raw string) string {
 		return catalogrules.ItemTypeGiftVoucher
 	}
 	return catalogrules.ItemTypeStandard
+}
+
+// ParseTagsCell reads one "tags" cell: tags joined by
+// catalogrules.TagSeparator, each normalised by the shared tag rules, repeats
+// dropped. A blank cell gives nil tags (no statement, so nothing changes on
+// the item). A refused tag is left out and reported; the others still come
+// back. The cell is defused first (StripCSVDefuse), as every text cell is.
+func ParseTagsCell(cell string) ([]string, []catalogrules.TagIssue) {
+	cell = strings.TrimSpace(StripCSVDefuse(cell))
+	if cell == "" {
+		return nil, nil
+	}
+	var parts []string
+	for _, part := range strings.Split(cell, catalogrules.TagSeparator) {
+		// "Summer||Gifts" and a trailing "|" are a typing slip, not an
+		// empty tag worth a warning.
+		if strings.TrimSpace(part) != "" {
+			parts = append(parts, part)
+		}
+	}
+	tags, issues := catalogrules.NormalizeTagSet(parts)
+	if len(tags) == 0 {
+		tags = nil
+	}
+	return tags, issues
 }

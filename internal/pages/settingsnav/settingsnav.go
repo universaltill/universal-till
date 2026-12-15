@@ -88,11 +88,13 @@ type Category struct {
 // none for a group).
 const pluginGroupIcon = "puzzle"
 
-// pluginGroupTile is a known plugin group's tile description (a locale key)
-// and icon, keyed by the group's category id (ut-docs#7205). A group not
-// listed keeps the generic puzzle icon and no description.
+// pluginGroupTile is a known settings group's tile description (a locale key)
+// and icon, keyed by the group's category id (ut-docs#7205). The one entry is
+// the service shop-type template's own group (core data since ADR-0190, no
+// plugin; renamed from the retired layout plugin's key, ut-docs#7663). A
+// group not listed keeps the generic puzzle icon and no description.
 var pluginGroupTile = map[string]struct{ DescKey, Icon string }{
-	"g-layout-salon-settings_group": {"layout.salon.settings_group_desc", "printer"},
+	"g-template-service-settings_group": {"template.service.settings_group_desc", "printer"},
 }
 
 // rowIcon is the tree icon of a row: its own, else the generic puzzle.

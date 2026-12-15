@@ -28,36 +28,36 @@ const KIOSK = { width: 1024, height: 600 };
 // Expected Menu tiles each shipped template hides, taken from
 // internal/shoptemplate/templates/*.json ("advanced" on a menu key). A tile the
 // demo till does not render at all is dropped from the check by `present`.
-// Hospitality extends cafe and promotes /tables and /kitchen-stations.
+// Cafe promotes /kitchen-stations; hospitality extends cafe and also promotes /tables.
 const MATRIX: Record<string, { label: string; hidden: string[]; shown: string[] }> = {
   cafe: {
     label: 'Cafe or takeaway counter',
-    hidden: ['/tables', '/kitchen-stations', '/bluetooth-devices', '/vouchers'],
-    shown: [],
+    hidden: ['/tables', '/customers', '/bluetooth-devices', '/vouchers'],
+    shown: ['/kitchen-stations'], // owner: a cafe runs kitchen/bar stations
   },
   hospitality: {
     label: 'Restaurant or bar',
-    hidden: ['/bluetooth-devices', '/vouchers'],
+    hidden: ['/customers', '/bluetooth-devices', '/vouchers'],
     shown: ['/tables', '/kitchen-stations'],
   },
   retail: {
     label: 'Retail shop',
-    hidden: ['/tables', '/kitchen-stations', '/bluetooth-devices', '/open-orders'],
+    hidden: ['/customers', '/tables', '/kitchen-stations', '/bluetooth-devices', '/open-orders'],
     shown: [],
   },
   service: {
     label: 'Barber, salon or service',
-    hidden: ['/tables', '/kitchen-stations', '/bluetooth-devices'],
+    hidden: ['/tables', '/kitchen-stations', '/bluetooth-devices', '/open-orders', '/channel-orders', '/orders', '/designer'],
     shown: [],
   },
   market_stall: {
     label: 'Market stall or pop-up',
-    hidden: ['/tables', '/kitchen-stations', '/bluetooth-devices', '/open-orders', '/vouchers', '/locations', '/registers'],
+    hidden: ['/customers', '/tables', '/kitchen-stations', '/bluetooth-devices', '/open-orders', '/vouchers', '/locations', '/registers'],
     shown: [],
   },
   other: {
     label: 'Something else',
-    hidden: ['/tables', '/kitchen-stations'],
+    hidden: ['/customers', '/tables', '/kitchen-stations'],
     shown: [],
   },
 };
@@ -183,7 +183,7 @@ test.describe('existing shop (legacy, no template yet)', () => {
 
     // Success = redirect to Settings with the 7-day undo strip.
     await expect(page).toHaveURL(/\/settings/);
-    await expect(page.locator('[data-testid="shop-type-undo"]')).toContainText('Shop type changed to Retail shop.');
+    await expect(page.locator('[data-testid="shop-type-undo"]')).toContainText('Recommended settings applied.');
 
     const hrefs = await menuHrefs(page);
     for (const h of MATRIX.retail.hidden.filter((h) => before.includes(h))) {
@@ -394,6 +394,7 @@ test.describe('setup wizard shop-type step', () => {
     const showAll = countryStep.locator('button', { hasText: 'Show all countries' });
     if (await showAll.isVisible()) await showAll.click();
     await countryStep.locator('button.picker-tile[value="GB"]').click();
+    await countryStep.locator('input[name=city]').fill('Leeds'); // ut-docs#7717: required town or city
     await countryStep.locator('.setup-nav button', { hasText: 'Next' }).click();
     await page.locator('input[name=store_name]').fill('Template Test Shop');
     await page.locator('input[name=till_name]').fill('Front till');

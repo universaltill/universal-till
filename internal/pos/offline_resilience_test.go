@@ -389,7 +389,7 @@ func setupOfflineDB(t *testing.T) *sql.DB {
 			order_type TEXT NOT NULL DEFAULT '',
 			refund_of_line_id TEXT,
 			plugin_ref TEXT,
-			plugin_ref_by TEXT,
+			plugin_ref_by TEXT, staff_id TEXT, staff_name TEXT,
 			FOREIGN KEY (sale_id) REFERENCES sales(id)
 		)`,
 		`CREATE TABLE payments (

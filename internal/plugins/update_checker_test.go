@@ -3,11 +3,16 @@ package plugins
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/plugins/marketplace"
 )
 
@@ -233,5 +238,126 @@ func TestUpdateInfoJSONIsSnakeCase_7056(t *testing.T) {
 	}
 	if len(m) != 11 {
 		t.Errorf("unexpected keys: %s", b)
+	}
+}
+
+// --- ut-docs#7793: a cold catalog is fetched by the scheduler/API checker ---
+
+// countingMarketplace serves one newer "Updatable" listing (or status when
+// non-zero) and counts catalog requests.
+func countingMarketplace(t *testing.T, status int) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/catalog/plugins" {
+			http.NotFound(w, r)
+			return
+		}
+		hits.Add(1)
+		if status != 0 {
+			w.WriteHeader(status)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"plugins":[{"id":"listing-1","name":"Updatable","developer_id":"dev-1","version":"2.0.0"}]}`))
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &hits
+}
+
+func coldCheckerFixture(t *testing.T, srv *httptest.Server) (*UpdateChecker, string) {
+	t.Helper()
+	db := managerTestDB(t)
+	seedInstalledPlugin(t, db, "com.test.upd", "Updatable", "1.0.0", "none", true)
+	for _, q := range []string{
+		`UPDATE plugin_catalog SET author = 'dev-1' WHERE id = 'com.test.upd'`,
+		`UPDATE plugins SET author = 'dev-1' WHERE id = 'com.test.upd'`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("seed author: %v", err)
+		}
+	}
+	cacheDir := t.TempDir()
+	client := marketplace.NewClient(&config.MarketplaceConfig{EndpointURL: srv.URL})
+	repo, err := marketplace.NewCatalogRepository(client, cacheDir)
+	if err != nil {
+		t.Fatalf("NewCatalogRepository: %v", err)
+	}
+	return NewUpdateChecker(db, repo, "en", "any"), cacheDir
+}
+
+func TestCheckForUpdates_FetchingWhenCold_ColdCacheFetchesOnceThenChecks(t *testing.T) {
+	srv, hits := countingMarketplace(t, 0)
+	uc, cacheDir := coldCheckerFixture(t, srv)
+
+	updates, err := uc.FetchingWhenCold().CheckForUpdates(context.Background())
+	if err != nil {
+		t.Fatalf("CheckForUpdates: %v", err)
+	}
+	if len(updates) != 1 || updates[0].AvailableVersion != "2.0.0" {
+		t.Fatalf("updates = %+v", updates)
+	}
+	if n := hits.Load(); n != 1 {
+		t.Fatalf("catalog requests = %d, want 1", n)
+	}
+	files, _ := filepath.Glob(filepath.Join(cacheDir, "catalog-snapshot.*.json"))
+	if len(files) == 0 {
+		t.Fatal("snapshot not written to the cache dir")
+	}
+}
+
+func TestCheckForUpdates_FetchingWhenCold_StaleCacheOfflineServesStale(t *testing.T) {
+	srv, hits := countingMarketplace(t, http.StatusServiceUnavailable)
+	uc, cacheDir := coldCheckerFixture(t, srv)
+	stale := marketplace.CatalogSnapshot{
+		Plugins:         []marketplace.PluginSummary{{DeveloperID: "dev-1", Name: "Updatable", Version: "2.0.0"}},
+		SnapshotVersion: 1,
+		FetchedAt:       time.Now().Add(-time.Hour),
+		Locale:          "en",
+		DeviceArch:      "any",
+	}
+	raw, _ := json.Marshal(stale)
+	if err := os.WriteFile(filepath.Join(cacheDir, "catalog-snapshot.json"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	updates, err := uc.FetchingWhenCold().CheckForUpdates(context.Background())
+	if err != nil {
+		t.Fatalf("CheckForUpdates: %v", err)
+	}
+	if len(updates) != 1 {
+		t.Fatalf("updates = %+v", updates)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if n := hits.Load(); n > 1 {
+		t.Fatalf("background refresh attempts = %d, want <= 1", n)
+	}
+}
+
+func TestCheckForUpdates_FetchingWhenCold_NoCacheNoNetworkErrors(t *testing.T) {
+	srv, hits := countingMarketplace(t, http.StatusServiceUnavailable)
+	uc, _ := coldCheckerFixture(t, srv)
+	fc := uc.FetchingWhenCold()
+
+	for i := 1; i <= 2; i++ {
+		if _, err := fc.CheckForUpdates(context.Background()); err == nil {
+			t.Fatalf("call %d: want an error with no cache and no network", i)
+		}
+		if n := hits.Load(); int(n) != i {
+			t.Fatalf("after call %d catalog requests = %d, want %d", i, n, i)
+		}
+	}
+}
+
+func TestCheckForUpdates_DefaultIsCacheOnly(t *testing.T) {
+	srv, hits := countingMarketplace(t, 0)
+	uc, _ := coldCheckerFixture(t, srv)
+
+	_, err := uc.CheckForUpdates(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "no catalog snapshot") {
+		t.Fatalf("err = %v, want no catalog snapshot", err)
+	}
+	if n := hits.Load(); n != 0 {
+		t.Fatalf("catalog requests = %d, want 0", n)
 	}
 }

@@ -521,8 +521,21 @@ func (s *Service) ChangeOwnPIN(ctx context.Context, userID, currentPIN, newPIN s
 // unchanged, and sessions are revoked only after it succeeded. A nil
 // persist is the local SetUserPIN.
 func (s *Service) ChangeOwnPINVia(ctx context.Context, userID, currentPIN, newPIN string, persist func(ctx context.Context, hash string) error) error {
+	local := persist == nil
 	if persist == nil {
 		persist = func(ctx context.Context, hash string) error { return s.repo.SetUserPIN(ctx, userID, hash) }
+	}
+	// ut-docs#7417: a local write (this till is the main till) holds the
+	// PIN-write lock from the uniqueness check to the write, so a sealed
+	// apply from an additional till cannot slip between them. Taken BEFORE
+	// the attempt slot so a waiter never holds a lockout slot (review L3).
+	// A write through to a main till (persist != nil) never takes it.
+	if local {
+		unlockWrite, lerr := LockPINWriteCtx(ctx)
+		if lerr != nil {
+			return lerr
+		}
+		defer unlockWrite()
 	}
 	// ut-docs#7600: ONE attempt slot covers the current-PIN check AND the
 	// "taken" answer. "That PIN belongs to someone else" is an oracle for

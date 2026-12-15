@@ -3,7 +3,7 @@
 GitHub's contributor graph counts commit *authors* on the default branch,
 not PR authors — so a contributor whose commits were authored under an AI
 tool identity (a local git config mistake, see
-[ut-docs#732](https://github.com/universaltill/ut-docs/issues/732)) shows
+ut-docs#732) shows
 zero contributions there even with merged work in the history. This file is
 the durable, correct record.
 

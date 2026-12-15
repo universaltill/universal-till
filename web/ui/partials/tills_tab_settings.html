@@ -6,7 +6,7 @@
 <section id="network" aria-labelledby="tills-set-network" data-ut-refresh-url="/ui/tills/section/sync">
   <h3 id="tills-set-network">{{ T "tills.settings.network" }}</h3>
   {{/* ut-docs#6955: who on the network may reach this till (managers only; the fragment 403s otherwise). */}}
-  <div class="card"><div hx-get="/ui/settings/lan-access" hx-trigger="load" hx-swap="innerHTML"></div></div>
+  {{ if not onreader }}<div class="card"><div hx-get="/ui/settings/lan-access" hx-trigger="load" hx-swap="innerHTML"></div></div>{{ end }}
   {{ template "tills_network_key.html" . }}
   {{/* ut-docs#5074 M5: the read-only sales copy (its own partial). */}}
   <div id="tills-sales-mirror" hx-get="/ui/tills/sales-mirror" hx-trigger="load" hx-swap="outerHTML"></div>

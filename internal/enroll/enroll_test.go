@@ -210,6 +210,7 @@ func TestInitFreshTillDoesNotRegisterStore(t *testing.T) {
 	cfg := freshConfig(srv.URL)
 
 	initForTest(t, cfg, kv)
+	allowLazyRegister(t, kv, "")
 
 	deviceID := kv.get(keyDeviceID)
 	if !strings.HasPrefix(deviceID, "till-") {
@@ -473,6 +474,7 @@ func TestEnsureRegisteredRetriesAcrossAttempts(t *testing.T) {
 	kv := newFakeKV()
 	cfg := freshConfig(srv.URL)
 	initForTest(t, cfg, kv)
+	allowLazyRegister(t, kv, "")
 
 	for i := 1; i <= 3; i++ {
 		eff := EnsureRegistered(context.Background(), cfg, kv)
@@ -822,7 +824,7 @@ func TestRegisterSendsDeviceNameFromTillName(t *testing.T) {
 	var gotBody map[string]any
 	srv := registerTestServer(t, &gotBody)
 
-	kv := newFakeKV()
+	kv := newNoticedKV() // ADR-0238: names ride a register only after notice v3
 	if err := kv.Set(context.Background(), keyTillName, "Front Counter"); err != nil {
 		t.Fatalf("seed till.name: %v", err)
 	}
@@ -896,7 +898,7 @@ func TestInitRegistersDeviceWithTillName(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	kv := newFakeKV()
+	kv := newNoticedKV() // the till name leaves only after checkin-notice-v3 (ADR-0238 d4)
 	for k, v := range map[string]string{
 		keyDeviceID:   "till-existing",
 		keyStoreID:    "store-old",
@@ -1342,6 +1344,7 @@ func TestEnsureRegisteredHonoursHoldRegistration(t *testing.T) {
 	kv := newFakeKV()
 	initForTest(t, cfg, kv)
 	_ = kv.Set(t.Context(), StoreNameSettingsKey, "Cloud Cafe")
+	allowLazyRegister(t, kv, "")
 
 	HoldRegistration()
 	t.Cleanup(ReleaseRegistration)
@@ -1356,5 +1359,23 @@ func TestEnsureRegisteredHonoursHoldRegistration(t *testing.T) {
 	EnsureRegistered(t.Context(), cfg, kv)
 	if n := hits.Load(); n != 1 {
 		t.Fatalf("register called %d times after release, want 1", n)
+	}
+}
+
+// ut-docs#8012: the store-NAME fallback is not a store identity.
+func TestHasStoreIdentity_8012(t *testing.T) {
+	resetState()
+	srv, _ := testMarketplace(t, 0)
+	cfg := freshConfig(srv.URL)
+	cfg.Marketplace.StoreID = config.DefaultStoreName
+	t.Setenv("UT_MARKETPLACE_STORE_ID", "")
+	initForTest(t, cfg, newFakeKV())
+	if HasStoreIdentity() {
+		t.Fatal("default store name counted as a store identity")
+	}
+	t.Setenv("UT_MARKETPLACE_STORE_ID", "store-1")
+	initForTest(t, cfg, newFakeKV())
+	if !HasStoreIdentity() {
+		t.Fatal("env-pinned store id not counted")
 	}
 }

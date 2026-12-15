@@ -43,7 +43,7 @@ func TestT13_RemovePayeeUnreferencedDeletesRowAuditHasNoName(t *testing.T) {
 	ar, _ := newAuthTestRepo(t)
 	actor := seedActor(t, ar)
 	id, _, _ := ar.EnsurePayee(ctx, "Mistaken Mo")
-	deleted, err := ar.RemovePayee(ctx, id, "Former worker", actor, t7306Now)
+	deleted, err := ar.RemovePayee(ctx, id, actor, t7306Now)
 	if err != nil || !deleted {
 		t.Fatalf("deleted=%v err=%v, want deleted", deleted, err)
 	}
@@ -70,12 +70,12 @@ func TestT14_RemovePayeeReferencedAnonymisesInPlace(t *testing.T) {
 	actor := seedActor(t, ar)
 	id, _, _ := ar.EnsurePayee(ctx, "Sam Jones")
 	mustExec(t, d, `INSERT INTO worker_allocations(id,source_type,source_id,cashier_id,amount_minor,allocated_at,note) VALUES('wa1','tip','',?,500,'2026-01-05T10:00:00Z','')`, id)
-	deleted, err := ar.RemovePayee(ctx, id, "Former worker "+id[:6], actor, t7306Now)
+	deleted, err := ar.RemovePayee(ctx, id, actor, t7306Now)
 	if err != nil || deleted {
 		t.Fatalf("deleted=%v err=%v, want anonymised", deleted, err)
 	}
 	u, ok, _ := ar.GetUser(ctx, id)
-	if !ok || u.DisplayName != "Former worker "+id[:6] || strings.Contains(u.Username, "sam") {
+	if !ok || u.DisplayName != "~"+id[:6] || strings.Contains(u.Username, "sam") {
 		t.Fatalf("row not anonymised: %+v ok=%v", u, ok)
 	}
 	var n int
@@ -90,7 +90,7 @@ func TestT14_RemovePayeeReferencedAnonymisesInPlace(t *testing.T) {
 	if err != nil || !created || id2 == id {
 		t.Fatalf("same label afterwards: id2=%s created=%v err=%v, want a new payee", id2, created, err)
 	}
-	if _, err := ar.RemovePayee(ctx, id, "x", actor, t7306Now); !errors.Is(err, ErrPayeeRetired) {
+	if _, err := ar.RemovePayee(ctx, id, actor, t7306Now); !errors.Is(err, ErrPayeeRetired) {
 		t.Fatalf("removing a removed payee: %v, want ErrPayeeRetired", err)
 	}
 }

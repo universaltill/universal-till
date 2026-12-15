@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"slices"
 
 	"github.com/universaltill/universal-till/internal/data"
@@ -46,6 +47,42 @@ type registryEntryJSON struct {
 	// Class is the base visibility class of the key's region (ADR-0190),
 	// from uislot. Additive; a shop-type template may demote it at runtime.
 	Class string `json:"class"`
+
+	// Shop-type default fields (ut-docs#8122, audit 2026-12-12), additive.
+	// The English text is resolved from web/locales/en.json so the cloud and
+	// the admin never need the till's locale file: label, help, the group
+	// title, the unit and each enum option's words. TemplateDefault is the
+	// defaultable flag the till derives its seed whitelist from.
+	TemplateDefault           bool              `json:"template_default"`
+	TemplateDefaultMinTillVer string            `json:"template_default_min_till_version"`
+	Group                     string            `json:"group"`
+	GroupLabel                string            `json:"group_label"`
+	Unit                      string            `json:"unit"`
+	Pattern                   string            `json:"pattern"`
+	Label                     string            `json:"label"`
+	Help                      string            `json:"help"`
+	OptionLabelKeys           map[string]string `json:"option_label_keys"`
+	OptionLabels              map[string]string `json:"option_labels"`
+	OptionHints               map[string]string `json:"option_hints"`
+}
+
+// enJSONPath finds web/locales/en.json from the repo root or from this
+// package's directory (the data test runs there).
+func readEnJSON() (map[string]string, error) {
+	var last error
+	for _, p := range []string{"web/locales/en.json", "../../web/locales/en.json"} {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			last = err
+			continue
+		}
+		m := map[string]string{}
+		if err := json.Unmarshal(b, &m); err != nil {
+			return nil, fmt.Errorf("%s: %w", p, err)
+		}
+		return m, nil
+	}
+	return nil, last
 }
 
 // registryClass returns the base class of a registry region, or an error when
@@ -63,6 +100,10 @@ func registryClass(region string) (string, error) {
 // newline. remote_writable is true only for what RemoteWritableKeys allows.
 func settingsRegistryJSON() ([]byte, error) {
 	remote := data.RemoteWritableKeys()
+	en, err := readEnJSON()
+	if err != nil {
+		return nil, fmt.Errorf("english text: %w", err)
+	}
 	rows := make([]registryEntryJSON, 0, len(data.AgentSettings))
 	for _, s := range data.AgentSettings {
 		r := registryEntryJSON{
@@ -84,6 +125,32 @@ func settingsRegistryJSON() ([]byte, error) {
 		if s.Type == data.SettingTypeInt {
 			mn, mx := s.Min, s.Max
 			r.Min, r.Max = &mn, &mx
+		}
+		r.Unit = s.Unit
+		r.Pattern = s.Pattern
+		r.Label, r.Help = en[s.LabelKey], en[s.HintKey]
+		r.TemplateDefault, r.Group = s.TemplateDefault, s.GroupKey
+		if s.TemplateDefault {
+			r.TemplateDefaultMinTillVer = data.TemplateDefaultMinTillVersion
+			r.GroupLabel = en[s.GroupKey]
+			if r.Label == "" || r.GroupLabel == "" {
+				return nil, fmt.Errorf("%s: a defaultable key needs an English label (%q) and group title (%q) in en.json", s.Key, s.LabelKey, s.GroupKey)
+			}
+			if len(s.OptionLabelKeys) > 0 {
+				r.OptionLabelKeys = map[string]string{}
+				r.OptionLabels = map[string]string{}
+				r.OptionHints = map[string]string{}
+				for _, o := range s.Options {
+					k, ok := s.OptionLabelKeys[o]
+					if !ok || en[k] == "" {
+						return nil, fmt.Errorf("%s: option %q has no English label key", s.Key, o)
+					}
+					r.OptionLabelKeys[o], r.OptionLabels[o] = k, en[k]
+					if h := en[k+"_hint"]; h != "" {
+						r.OptionHints[o] = h
+					}
+				}
+			}
 		}
 		rows = append(rows, r)
 	}

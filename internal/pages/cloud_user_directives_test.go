@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -498,10 +499,11 @@ func TestCloudUserDirective_Refusals(t *testing.T) {
 	e.assertNoPIN(t, []string{"7777", "12a4"})
 }
 
-// A satellite till never creates or reports a directive key, and the
-// hooks refuse there (Tick already skips the types; this is the second
-// line).
-func TestCloudUserDirective_SatelliteNoKeyNoApply(t *testing.T) {
+// ut-docs#7436 slice 2: every till creates and reports its own directive key
+// (public half only); holding one gives a replica no main-till power: the
+// hooks still refuse before opening anything, and a replica reports none of
+// the main till's shop data.
+func TestCloudUserDirective_ReplicaReportsKeyButNoApply(t *testing.T) {
 	e := newUserDirectiveEnv(t)
 	keyPath := paths.Data("secrets", "directive-x25519.key")
 	if err := os.Remove(keyPath); err != nil {
@@ -510,21 +512,117 @@ func TestCloudUserDirective_SatelliteNoKeyNoApply(t *testing.T) {
 	setReplica(t, e.dp)
 	hooks := buildCloudHooks(e.dp, nil)
 	extra := hooks.DeviceExtra(t.Context())
-	if _, ok := extra["directive_key"]; ok {
-		t.Fatal("a satellite reported a directive key")
+	rep, ok := extra["directive_key"].(map[string]string)
+	if !ok {
+		t.Fatalf("a replica did not report a directive key: %#v", extra["directive_key"])
 	}
-	if _, err := os.Stat(keyPath); !os.IsNotExist(err) {
-		t.Fatal("a satellite created a directive key")
+	raw, err := os.ReadFile(keyPath)
+	if err != nil || len(raw) != 32 {
+		t.Fatalf("key file: %d %v", len(raw), err)
 	}
-	if _, ok := extra["users"]; ok {
-		t.Fatal("a satellite reported users")
+	pub, err := base64.RawURLEncoding.DecodeString(rep["public_key"])
+	if err != nil || len(pub) != 32 {
+		t.Fatalf("public_key %q: %d bytes, %v", rep["public_key"], len(pub), err)
+	}
+	if len(rep["kid"]) != 16 || rep["kid"] != directivekey.KID(pub) {
+		t.Fatalf("kid %q is not KID(public_key)", rep["kid"])
+	}
+	if runtime.GOOS != "windows" {
+		if fi, err := os.Stat(keyPath); err != nil || fi.Mode().Perm() != 0o600 {
+			t.Fatalf("key file mode: %v %v", fi, err)
+		}
+		if fi, err := os.Stat(filepath.Dir(keyPath)); err != nil || fi.Mode().Perm() != 0o700 {
+			t.Fatalf("key dir mode: %v %v", fi, err)
+		}
+	}
+	for _, k := range []string{"users", "store_name", "city", "shop_details", cloudsync.LANAddressKey, cloudsync.GuestTablesKey} {
+		if _, ok := extra[k]; ok {
+			t.Fatalf("a replica reported %s", k)
+		}
 	}
 	e.addUser(t, "u-cash", "cash", "cashier", "", true)
 	if _, err := hooks.DeactivateUser(t.Context(), cloudsync.UserDirective{DirectiveID: "x", Type: "deactivate_user", UserID: "u-cash"}); err == nil {
-		t.Fatal("a satellite applied deactivate_user")
+		t.Fatal("a replica applied deactivate_user")
 	}
 	if !e.user(t, "u-cash").IsActive {
-		t.Fatal("a satellite deactivated a user")
+		t.Fatal("a replica deactivated a user")
+	}
+	if strings.Contains(e.logs.String(), hex.EncodeToString(raw)) || strings.Contains(e.logs.String(), base64.RawURLEncoding.EncodeToString(raw)) {
+		t.Fatal("the private key reached the log")
+	}
+}
+
+func TestCloudUserDirective_ReplicaKeyStableAndUnparseable(t *testing.T) {
+	for name, set := range map[string]func(*testing.T, *userDirectiveEnv){
+		"additional": func(t *testing.T, e *userDirectiveEnv) { setReplica(t, e.dp) },
+		"satellite": func(t *testing.T, e *userDirectiveEnv) {
+			setReplica(t, e.dp)
+			if err := e.dp.Settings.Set(t.Context(), "sync.till_role", "satellite"); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"kiosk": func(t *testing.T, e *userDirectiveEnv) {
+			setReplica(t, e.dp)
+			if err := e.dp.Settings.Set(t.Context(), "display.mode", "self_order"); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newUserDirectiveEnv(t)
+			keyPath := paths.Data("secrets", "directive-x25519.key")
+			if err := os.Remove(keyPath); err != nil {
+				t.Fatal(err)
+			}
+			set(t, e)
+			hooks := buildCloudHooks(e.dp, nil)
+			r1, ok := hooks.DeviceExtra(t.Context())["directive_key"].(map[string]string)
+			if !ok {
+				t.Fatal("no directive_key reported")
+			}
+			r2, _ := hooks.DeviceExtra(t.Context())["directive_key"].(map[string]string)
+			if r1["kid"] != r2["kid"] || r1["public_key"] != r2["public_key"] {
+				t.Fatalf("key rotated: %v %v", r1, r2)
+			}
+			if err := os.WriteFile(keyPath, []byte("garbage"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := buildCloudHooks(e.dp, nil).DeviceExtra(t.Context())["directive_key"]; ok {
+				t.Fatal("reported a key for an unparseable file")
+			}
+			if got, _ := os.ReadFile(keyPath); string(got) != "garbage" {
+				t.Fatal("the unparseable key file was overwritten")
+			}
+		})
+	}
+}
+
+func TestCloudUserDirective_KeySurvivesDemoteAndPromote(t *testing.T) {
+	e := newUserDirectiveEnv(t)
+	keyPath := paths.Data("secrets", "directive-x25519.key")
+	if err := os.Remove(keyPath); err != nil {
+		t.Fatal(err)
+	}
+	hooks := buildCloudHooks(e.dp, nil)
+	main, ok := hooks.DeviceExtra(t.Context())["directive_key"].(map[string]string)
+	if !ok {
+		t.Fatal("main reported no key")
+	}
+	before, _ := os.ReadFile(keyPath)
+	setReplica(t, e.dp)
+	demoted, _ := hooks.DeviceExtra(t.Context())["directive_key"].(map[string]string)
+	if demoted["kid"] != main["kid"] {
+		t.Fatalf("demote changed the kid: %v %v", main, demoted)
+	}
+	if err := e.dp.Settings.Set(t.Context(), "sync.primary_url", ""); err != nil {
+		t.Fatal(err)
+	}
+	promoted, _ := hooks.DeviceExtra(t.Context())["directive_key"].(map[string]string)
+	if promoted["kid"] != main["kid"] {
+		t.Fatalf("promote changed the kid: %v %v", main, promoted)
+	}
+	if after, _ := os.ReadFile(keyPath); !bytes.Equal(before, after) {
+		t.Fatal("key file changed across demote/promote")
 	}
 }
 

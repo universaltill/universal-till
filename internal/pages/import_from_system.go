@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/universaltill/universal-till/internal/catalogtypes"
 	"github.com/universaltill/universal-till/internal/catsync"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
@@ -96,6 +97,7 @@ type importSystemSample struct {
 	ActionLabel string
 	Changes     string // translated field names, comma-joined
 	Issue       string // catsync's own wording
+	GiftVoucher bool   // the row is a gift voucher (ut-docs#7472)
 }
 
 // importSystemView is what the result fragment renders.
@@ -124,6 +126,7 @@ var importSystemChangeKeys = map[string]string{
 	"active": "import.system.change.active", "barcode": "import.system.change.barcode",
 	"stock": "import.system.change.stock", "description": "import.system.change.description",
 	"age_restricted": "import.system.change.age_restricted", "net_quantity": "import.system.change.net_quantity",
+	"tags": "import.system.change.tags",
 }
 
 // importSystemActionKeys maps catsync's sample actions to locale keys.
@@ -223,7 +226,8 @@ func renderImportSystemResult(w http.ResponseWriter, r *http.Request, v importSy
 		samples = samples[:catsync.MaxSamples]
 	}
 	for _, s := range samples {
-		view := importSystemSample{Row: s.Row, Name: s.Name, ExternalID: s.ExternalID, Action: s.Action}
+		view := importSystemSample{Row: s.Row, Name: s.Name, ExternalID: s.ExternalID, Action: s.Action,
+			GiftVoucher: s.ItemType == catalogtypes.ItemTypeGiftVoucher}
 		if s.Issue != "" || s.IssueCode != "" {
 			view.Issue = importSystemIssueText(T, s)
 		}

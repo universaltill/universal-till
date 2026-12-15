@@ -32,7 +32,6 @@
             {{ if .Note }}<div>{{ .Note }}</div>{{ end }}
             <div class="muted" style="font-size:.82rem">
               {{ if .Note }}<span class="tag">{{ T "issuereport.my_reports.attached_note" }}</span>{{ end }}
-              {{ if .HadAudio }}<span class="tag">{{ T "issuereport.my_reports.attached_audio" }}</span>{{ end }}
               {{ if .HadVideo }}<span class="tag">{{ T "issuereport.my_reports.attached_video" }}</span>{{ end }}
               {{ if .ImageCount }}<span class="tag">{{ .ImageCount }} {{ T "issuereport.my_reports.attached_images" }}</span>{{ end }}
             </div>

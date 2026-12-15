@@ -1,0 +1,38 @@
+{{ define "content" }}
+<div class="cloud-connect">
+  <div class="cloud-hero">
+    <h1 class="cloud-hero-line">{{ T "cloud.connect.hero" }} {{ helpLink "start-your-cloud" }}</h1>
+    <ul class="cloud-hero-list">
+      <li>{{ T "cloud.connect.point_safe" }}</li>
+      <li>{{ T "cloud.connect.point_anywhere" }}</li>
+      <li>{{ T "cloud.connect.point_ai" }}</li>
+    </ul>
+  </div>
+  {{ if .viaMainTill }}
+  <p class="muted">{{ T "cloud.connect.via_main" }}</p>
+  {{ else }}
+  <form class="cloud-email" hx-post="/api/enrol/claim-email" hx-target="#cloud-email-msg" hx-swap="innerHTML"
+        hx-sync="this:drop" hx-disabled-elt="find button[type=submit]" hx-indicator="#cloud-email-busy">
+    <div class="cloud-terms-card" data-testid="cloud-terms">
+      <h2>{{ T "cloud.connect.terms_title" }}</h2>
+      {{ if .terms.accepted }}
+      <p class="cloud-terms-done" data-testid="terms-accepted">✓ {{ .terms.line }}</p>
+      {{ else }}
+      <p>{{ T "cloud.connect.terms_intro" }}</p>
+      <label class="cloud-terms"><input type="checkbox" id="cloud-terms" name="accept_terms" required>
+        <span>{{ .terms.label }}</span></label>
+      {{ end }}
+      <a class="cloud-terms-link" href="{{ .terms.url }}" target="_blank" rel="noopener" hx-boost="false">{{ T "settings.enrol.terms.link" }}</a>
+    </div>
+    <label for="cloud-email" class="cloud-email-label">{{ T "cloud.connect.email_label" }}</label>
+    <input type="email" id="cloud-email" name="email" autocomplete="email" inputmode="email" required
+           placeholder="{{ T "cloud.connect.email_placeholder" }}">
+    <button class="btn btn-touch cloud-go" type="submit">{{ if .trial }}{{ T "cloud.connect.start_trial" }}{{ else }}{{ T "cloud.connect.start_connect" }}{{ end }}</button>
+    <span id="cloud-email-busy" class="htmx-indicator muted" role="status">{{ T "cloud.connect.email_busy" }}</span>
+    <div id="cloud-email-msg" aria-live="polite"></div>
+    <p class="muted">{{ T "cloud.connect.email_help" }}</p>
+    <p class="muted"><a href="/settings#settings-tills-shop">{{ T "cloud.connect.have_code" }}</a></p>
+  </form>
+  {{ end }}
+</div>
+{{ end }}

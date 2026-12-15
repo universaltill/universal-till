@@ -121,9 +121,35 @@ func putMirrorState(ctx context.Context, q queryer, kv map[string]string) error 
 	return nil
 }
 
-// SetPaused records (or clears, with "") why the copy is paused.
+// onReplica runs fn in one transaction that first re-checks sync.primary_url
+// (requireReplica), so a promote that cleared it makes the write a no-op:
+// ErrNotReplica, nothing written. The DB is _txlock=immediate, so the check
+// is serialised against ClearReplicaIdentity exactly as in ApplyFeedPage
+// (ut-docs#5923, ut-docs#8293).
+func (r *SalesMirrorRepo) onReplica(ctx context.Context, fn func(tx *sql.Tx) error) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("sales mirror: begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := requireReplica(ctx, tx); err != nil {
+		return err
+	}
+	if err := fn(tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("sales mirror: commit: %w", err)
+	}
+	return nil
+}
+
+// SetPaused records (or clears, with "") why the copy is paused. It refuses
+// with ErrNotReplica once a promote cleared sync.primary_url (ut-docs#8293).
 func (r *SalesMirrorRepo) SetPaused(ctx context.Context, reason string) error {
-	return putMirrorState(ctx, r.db, map[string]string{mirrorStatePaused: reason})
+	return r.onReplica(ctx, func(tx *sql.Tx) error {
+		return putMirrorState(ctx, tx, map[string]string{mirrorStatePaused: reason})
+	})
 }
 
 // MirrorFeedPage is one feed page or link frame to apply.
@@ -151,7 +177,9 @@ type MirrorApplyOpts struct {
 // ApplyFeedPage applies one feed page or frame in ONE transaction together
 // with the cursor move to p.ToSeq. It refuses (ErrMirrorCursorMoved, nothing
 // written) unless p continues the stored cursor in the stored epoch, so a
-// duplicate, reordered or gapped delivery changes nothing.
+// duplicate, reordered or gapped delivery changes nothing. It also refuses
+// with ErrNotReplica, nothing written, once a promote cleared sync.primary_url
+// (ut-docs#5923); that check comes first, before the cursor check.
 func (r *SalesMirrorRepo) ApplyFeedPage(ctx context.Context, p MirrorFeedPage, o MirrorApplyOpts) (MirrorApplyResult, error) {
 	var res MirrorApplyResult
 	if p.ToSeq < p.FromSeq {
@@ -162,6 +190,9 @@ func (r *SalesMirrorRepo) ApplyFeedPage(ctx context.Context, p MirrorFeedPage, o
 		return res, fmt.Errorf("sales mirror apply: begin: %w", err)
 	}
 	defer tx.Rollback()
+	if err := requireReplica(ctx, tx); err != nil {
+		return res, err
+	}
 	st, err := readMirrorState(ctx, tx)
 	if err != nil {
 		return res, err
@@ -209,6 +240,8 @@ type MirrorStatePage struct {
 // (Epoch, ResumeSeq) and the re-sync bookkeeping is cleared. A page for a
 // re-sync other than the one in progress (a different epoch or resume_seq)
 // restarts the bookkeeping only when it is a first page (fromCursor "").
+// Like ApplyFeedPage it refuses with ErrNotReplica, nothing written, once a
+// promote cleared sync.primary_url (ut-docs#5923).
 func (r *SalesMirrorRepo) ApplyStatePage(ctx context.Context, fromCursor string, p MirrorStatePage, o MirrorApplyOpts) (MirrorApplyResult, error) {
 	var res MirrorApplyResult
 	if p.Epoch == "" {
@@ -219,6 +252,9 @@ func (r *SalesMirrorRepo) ApplyStatePage(ctx context.Context, fromCursor string,
 		return res, fmt.Errorf("sales mirror state apply: begin: %w", err)
 	}
 	defer tx.Rollback()
+	if err := requireReplica(ctx, tx); err != nil {
+		return res, err
+	}
 	st, err := readMirrorState(ctx, tx)
 	if err != nil {
 		return res, err
@@ -468,10 +504,11 @@ VALUES (?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?,?)`,
 	for _, l := range s.Lines {
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO mirror_sale_lines (id, sale_id, line_no, item_id, variant_id, name_snapshot, sku_snapshot, barcode_snapshot,
-  quantity, unit_price, line_discount, tax_rate_bp, tax_amount, total_before_tax, total_after_tax, order_type, refund_of_line_id)
-VALUES (?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?,?)`,
+  quantity, unit_price, line_discount, tax_rate_bp, tax_amount, total_before_tax, total_after_tax, order_type, refund_of_line_id,
+  staff_id, staff_name)
+VALUES (?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?,?, ?,?)`,
 			l.ID, s.ID, l.LineNo, l.ItemID, l.VariantID, l.NameSnapshot, l.SKUSnapshot, l.BarcodeSnapshot,
-			l.Quantity, l.UnitPrice, l.LineDiscount, l.TaxRateBP, l.TaxAmount, l.TotalBeforeTax, l.TotalAfterTax, l.OrderType, l.RefundOfLineID); err != nil {
+			l.Quantity, l.UnitPrice, l.LineDiscount, l.TaxRateBP, l.TaxAmount, l.TotalBeforeTax, l.TotalAfterTax, l.OrderType, l.RefundOfLineID, l.StaffID, l.StaffName); err != nil {
 			return false, fmt.Errorf("mirror sale %s: line %s: %w", s.ID, l.ID, err)
 		}
 		for _, m := range l.Modifiers {
@@ -580,32 +617,50 @@ SELECT (SELECT COUNT(*) FROM mirror_sales),
 // PruneCopyBefore deletes copied sales with local_date < salesBefore and
 // copied closes created before closesBefore (each YYYY-MM-DD; "" skips),
 // in chunks so no transaction holds the write lock long. Returns the
-// number of sales deleted.
+// number of sales deleted. Each DELETE runs in its own transaction that
+// re-checks sync.primary_url: it refuses with ErrNotReplica, nothing more
+// deleted, once a promote cleared it, so the copy stays whole for the
+// adoption (ut-docs#8293).
 func (r *SalesMirrorRepo) PruneCopyBefore(ctx context.Context, salesBefore, closesBefore string) (int64, error) {
 	var total int64
 	if salesBefore != "" {
 		for {
-			res, err := r.db.ExecContext(ctx, `
+			var n int64
+			err := r.onReplica(ctx, func(tx *sql.Tx) error {
+				res, err := tx.ExecContext(ctx, `
 DELETE FROM mirror_sales WHERE id IN (
   SELECT id FROM mirror_sales WHERE local_date < ? ORDER BY local_date LIMIT ?)`, salesBefore, salesMirrorPruneChunk)
+				if err != nil {
+					return fmt.Errorf("sales mirror prune copy: %w", err)
+				}
+				n, _ = res.RowsAffected()
+				return nil
+			})
 			if err != nil {
-				return total, fmt.Errorf("sales mirror prune copy: %w", err)
+				return total, err
 			}
-			n, _ := res.RowsAffected()
 			total += n
 			if n < salesMirrorPruneChunk {
 				break
 			}
 		}
-	}
-	if salesBefore != "" {
-		if _, err := r.db.ExecContext(ctx, `DELETE FROM mirror_sale_arrivals WHERE local_date < ?`, salesBefore); err != nil {
-			return total, fmt.Errorf("sales mirror prune own arrivals: %w", err)
+		if err := r.onReplica(ctx, func(tx *sql.Tx) error {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM mirror_sale_arrivals WHERE local_date < ?`, salesBefore); err != nil {
+				return fmt.Errorf("sales mirror prune own arrivals: %w", err)
+			}
+			return nil
+		}); err != nil {
+			return total, err
 		}
 	}
 	if closesBefore != "" {
-		if _, err := r.db.ExecContext(ctx, `DELETE FROM mirror_closes WHERE created_at < ?`, closesBefore); err != nil {
-			return total, fmt.Errorf("sales mirror prune closes: %w", err)
+		if err := r.onReplica(ctx, func(tx *sql.Tx) error {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM mirror_closes WHERE created_at < ?`, closesBefore); err != nil {
+				return fmt.Errorf("sales mirror prune closes: %w", err)
+			}
+			return nil
+		}); err != nil {
+			return total, err
 		}
 	}
 	return total, nil
@@ -647,13 +702,16 @@ func (r *SalesMirrorRepo) ClearOwnArrivals(ctx context.Context) error {
 
 // StartResync begins (or restarts) a state re-sync in epoch: the next state
 // page is a first page. The copied rows and the current cursor stay until
-// the re-sync's last page moves the cursor.
+// the re-sync's last page moves the cursor. It refuses with ErrNotReplica
+// once a promote cleared sync.primary_url (ut-docs#8293).
 func (r *SalesMirrorRepo) StartResync(ctx context.Context, epoch string) error {
 	if strings.TrimSpace(epoch) == "" {
 		return errors.New("sales mirror: re-sync without an epoch")
 	}
-	return putMirrorState(ctx, r.db, map[string]string{
-		mirrorStateResyncEpoch: epoch, mirrorStateResyncResume: "0", mirrorStateResyncCursor: "",
+	return r.onReplica(ctx, func(tx *sql.Tx) error {
+		return putMirrorState(ctx, tx, map[string]string{
+			mirrorStateResyncEpoch: epoch, mirrorStateResyncResume: "0", mirrorStateResyncCursor: "",
+		})
 	})
 }
 
@@ -699,9 +757,11 @@ SELECT id, receipt_no, display_no, status, sale_type, tender_type, order_type, o
   local_date, voided_local_date
 FROM mirror_sales WHERE id = ?`,
 	`INSERT INTO sale_lines (id, sale_id, line_no, item_id, variant_id, name_snapshot, sku_snapshot, barcode_snapshot,
-  quantity, unit_price, line_discount, tax_rate_bp, tax_amount, total_before_tax, total_after_tax, order_type, refund_of_line_id)
+  quantity, unit_price, line_discount, tax_rate_bp, tax_amount, total_before_tax, total_after_tax, order_type, refund_of_line_id,
+  staff_id, staff_name)
 SELECT id, sale_id, line_no, item_id, variant_id, name_snapshot, sku_snapshot, barcode_snapshot,
-  quantity, unit_price, line_discount, tax_rate_bp, tax_amount, total_before_tax, total_after_tax, order_type, refund_of_line_id
+  quantity, unit_price, line_discount, tax_rate_bp, tax_amount, total_before_tax, total_after_tax, order_type, refund_of_line_id,
+  staff_id, staff_name
 FROM mirror_sale_lines WHERE sale_id = ? ORDER BY line_no`,
 	`INSERT INTO sale_line_modifiers (id, sale_line_id, group_id, option_id, group_name_snapshot, option_name_snapshot, price_delta_minor)
 SELECT m.id, m.sale_line_id, m.group_id, m.option_id, m.group_name_snapshot, m.option_name_snapshot, m.price_delta_minor

@@ -26,7 +26,7 @@ cd "${ROOT_DIR}"
 WF=".github/workflows/ci.yml"
 
 HEAVY=(
-  'go test -timeout 20m -v ./internal/plugins'
+  'go test -timeout 30m -v ./internal/plugins'
   'go test -timeout 20m ./internal/pages'
   'LANG=en_GB.UTF-8 LC_ALL=en_GB.UTF-8 go test -timeout 20m ./internal/pages/...'
   'LANG=de_DE.UTF-8 LC_ALL=de_DE.UTF-8 go test -timeout 20m ./internal/pages/...'
@@ -156,7 +156,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - cmd: go test -timeout 20m -v ./internal/plugins
+          - cmd: go test -timeout 30m -v ./internal/plugins
           - cmd: 'go test -timeout 20m ./internal/pages'
     steps:
       - run: ${{ matrix.cmd }}
@@ -173,7 +173,7 @@ fails="$real_fails"
 WF="$real_wf"
 if grep -qF 'FAIL - test-heavy has no job-level timeout-minutes' <<<"$selftest_out" \
   && grep -qF 'FAIL - test-heavy has a needs:' <<<"$selftest_out" \
-  && grep -qF 'ok   - test-heavy leg: go test -timeout 20m -v ./internal/plugins' <<<"$selftest_out" \
+  && grep -qF 'ok   - test-heavy leg: go test -timeout 30m -v ./internal/plugins' <<<"$selftest_out" \
   && grep -qF 'ok   - test-heavy leg: go test -timeout 20m ./internal/pages' <<<"$selftest_out" \
   && grep -qF 'FAIL - build still runs: go test -timeout 20m ./internal/pages' <<<"$selftest_out" \
   && grep -qF 'FAIL - test-heavy has no leg running exactly: go test -race' <<<"$selftest_out" \

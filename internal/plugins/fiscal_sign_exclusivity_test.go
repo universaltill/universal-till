@@ -174,10 +174,11 @@ func fiscalHookManifest(id, event string) *Manifest {
 //
 // ut-docs#3582 adds fiscal.order.cancel as the fifth, in the change that
 // first dispatches it (ADR-0138 D2).
-var fiscalSignGroupEvents = []string{"fiscal.sign.ask", "fiscal.sign.start", "fiscal.sign.reconcile.ask", "fiscal.order.start", "fiscal.order.cancel"}
+var fiscalSignGroupEvents = []string{"fiscal.sign.ask", "fiscal.sign.start", "fiscal.sign.reconcile.ask", "fiscal.order.start", "fiscal.order.cancel", "fiscal.provider.status.ask"}
 
-// Every directional pair across the group (held × declared, 25 combinations
-// including the five same-event ones): a different plugin is refused, the
+// Every directional pair across the group (held × declared, 36 combinations
+// including the six same-event ones; the group is ADR-0077 D3 / ADR-0138 D2
+// widened by the ADR-0226 amendment of 2026-12-03): a different plugin is refused, the
 // refusal names the owner, and the refused install rolls back entirely.
 func TestPersistManifest_FiscalSignGroupRefusesEveryDirectionalPair(t *testing.T) {
 	for _, held := range fiscalSignGroupEvents {
@@ -263,7 +264,7 @@ func TestPersistManifest_FiscalSignGroupFailsClosedOnDBError(t *testing.T) {
 	}
 }
 
-// The exported group is exactly the five events ADR-0077 D3 and ADR-0138 D2
+// The exported group is exactly the six events ADR-0077 D3 and ADR-0138 D2
 // name — another event silently added here would widen single-ownership
 // enforcement without an ADR; a dropped one would silently reopen the gap.
 // fiscal.order.cancel (ADR-0138 D2) joined with its first dispatch

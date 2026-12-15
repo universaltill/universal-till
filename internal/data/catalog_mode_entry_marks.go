@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/universaltill/universal-till/catimport/catalogrules"
 	"github.com/universaltill/universal-till/internal/iconid"
 )
 
@@ -18,6 +19,11 @@ import (
 // the check-in block. Its values mirror entitlement.CatalogMaster* (data must
 // not import entitlement): anything but cloud/adopting reads as till.
 const catalogMasterKey = "entitlement.catalog_master"
+
+// catalogTagsUploadKey is the per-till entitlement setting that says the
+// cloud accepts item tags in a change upload (entitlement.KeyCatalogTagsUpload;
+// data must not import entitlement). Only "true" means yes.
+const catalogTagsUploadKey = "entitlement.catalog_tags_upload"
 
 // ErrCatalogModeEntryMarks marks an error from the mode-entry marking step
 // (as opposed to the settings write itself), so a caller can raise a problem.
@@ -32,28 +38,63 @@ func catalogModeLive(v string) bool { return v == "cloud" || v == "adopting" }
 // after the new mode row is written (the mark SQL's gate reads it). Returns
 // the marks opened. Any error rolls the whole write back, so a till never
 // caches cloud without its marks.
+//
+// Item tags (ut-docs#7870, ADR-0246) catch up here too: when the store is
+// (now) cloud-mastered and the cloud accepts tags, and either the mode was
+// just entered or the cloud just began to accept them, every linked item
+// whose tags may differ from the cloud's is marked (MarkItemsForTagUpload).
+// A tag edit made while the cloud could not take it was kept on the till
+// with no mark left; this is where it gets one, with no new edit by the
+// operator.
 func (r *SettingsRepo) SetManyMarkingCatalogModeEntry(ctx context.Context, kv map[string]string) (int64, error) {
 	var marked int64
 	nextMode, setsMode := kv[catalogMasterKey]
-	entering := false
+	nextTags, setsTags := kv[catalogTagsUploadKey]
+	entering, tagsCatchUp := false, false
 	err := r.setMany(ctx, kv, setManyHooks{
 		before: func(ctx context.Context, tx SyncQuerier) error {
-			var prev string
-			err := tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, catalogMasterKey).Scan(&prev)
-			if err != nil && err != sql.ErrNoRows {
-				return fmt.Errorf("read %s: %w", catalogMasterKey, err)
+			read := func(key string) (string, error) {
+				var v string
+				err := tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, key).Scan(&v)
+				if err != nil && err != sql.ErrNoRows {
+					return "", fmt.Errorf("read %s: %w", key, err)
+				}
+				return v, nil
+			}
+			prev, err := read(catalogMasterKey)
+			if err != nil {
+				return err
+			}
+			prevTags, err := read(catalogTagsUploadKey)
+			if err != nil {
+				return err
 			}
 			entering = setsMode && !catalogModeLive(prev) && catalogModeLive(nextMode)
+			modeAfter, tagsAfter := prev, prevTags
+			if setsMode {
+				modeAfter = nextMode
+			}
+			if setsTags {
+				tagsAfter = nextTags
+			}
+			tagsCatchUp = catalogModeLive(modeAfter) && tagsAfter == "true" && (entering || prevTags != "true")
 			return nil
 		},
 		after: func(ctx context.Context, tx SyncQuerier) error {
-			if !entering {
-				return nil
+			now := time.Now().UTC().Format(time.RFC3339)
+			if entering {
+				n, err := NewCloudOutboxRepo().MarkUnsentPromotedFieldsAtCloudDefault(ctx, tx, now)
+				marked = n
+				if err != nil {
+					return fmt.Errorf("%w: %w", ErrCatalogModeEntryMarks, err)
+				}
 			}
-			n, err := NewCloudOutboxRepo().MarkUnsentPromotedFieldsAtCloudDefault(ctx, tx, time.Now().UTC().Format(time.RFC3339))
-			marked = n
-			if err != nil {
-				return fmt.Errorf("%w: %w", ErrCatalogModeEntryMarks, err)
+			if tagsCatchUp {
+				n, err := NewCloudOutboxRepo().MarkItemsForTagUpload(ctx, tx, now)
+				marked += n
+				if err != nil {
+					return fmt.Errorf("%w: %w", ErrCatalogModeEntryMarks, err)
+				}
 			}
 			return nil
 		},
@@ -135,13 +176,44 @@ UPDATE cloud_links
 	return total, nil
 }
 
+// MarkItemsForTagUpload opens a mark for every cloud-linked item whose tags
+// may differ from what the cloud holds: an item that carries a tag, or one
+// whose link base holds tags (the till may have removed them). It decides
+// nothing itself: catalogpull's seal compares the tag sets and drops a mark
+// with nothing to send. An unlinked item is left alone (a mark would upload
+// it as a create; its own create mark or the adoption upload carries its
+// tags). Same gates as the outbox triggers, so it never marks on a replica
+// or a till-master store. Returns the marks opened.
+func (*CloudOutboxRepo) MarkItemsForTagUpload(ctx context.Context, q SyncQuerier, createdAt string) (int64, error) {
+	res, err := q.ExecContext(ctx, `
+INSERT INTO cloud_outbox (entity, local_id, created_at)
+SELECT 'item', l.local_id, ?
+  FROM cloud_links l
+  JOIN items i ON i.id = l.local_id
+ WHERE l.entity = 'item'
+   AND l.base IS NOT NULL
+   AND json_valid(l.base)
+   AND (EXISTS (SELECT 1 FROM item_tags it WHERE it.item_id = i.id)
+        OR COALESCE(json_array_length(json_extract(l.base, '$.tags')), 0) > 0)
+   AND (SELECT value FROM settings WHERE key = 'entitlement.catalog_master') IN ('cloud', 'adopting')
+   AND COALESCE((SELECT TRIM(value) FROM settings WHERE key = 'sync.primary_url'), '') = ''
+   AND NOT EXISTS (SELECT 1 FROM cloud_outbox_suppress)
+   AND NOT EXISTS (SELECT 1 FROM cloud_outbox o
+                    WHERE o.entity = 'item' AND o.local_id = l.local_id AND o.sealed_at IS NULL)`, createdAt)
+	if err != nil {
+		return 0, fmt.Errorf("mark items for tag upload: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
 // ModeEntryCompareFields is each entity's upload fields in catalogpull's
 // uploadFields order: the fields otherFieldsMatchBase compares. A variable,
 // not a func: only a test reads it outside the package
 // (guard-deadcode-baseline.sh, as PromotedUploadFieldKeys). ut-docs#7214.
 var ModeEntryCompareFields = map[string][]string{
 	"item": {"name", "description", "sku", "price_minor", "category_cloud_id", "tax_code_cloud_id", "active", "barcodes",
-		"is_weighed", "age_restricted", "net_quantity_value", "net_quantity_unit", "icon"},
+		"is_weighed", "age_restricted", "net_quantity_value", "net_quantity_unit", "icon", "tags"},
 	"category": {"name", "parent_cloud_id", "sort_order", "active", "icon"},
 }
 
@@ -227,6 +299,22 @@ func otherFieldsMatchBase(ctx context.Context, q SyncQuerier, entity, id, baseJS
 					bk = append(bk, b.Key)
 				}
 				if barcodeKeyList(keys) != barcodeKeyList(bk) {
+					return false, nil
+				}
+			}
+			continue
+		}
+		if field == "tags" {
+			// A set, compared by tag key (catalogpull's changedFields); a
+			// base without the key is not compared, like every other field.
+			if bt, ok := base["tags"]; ok {
+				var baseTags []string
+				_ = json.Unmarshal(bt, &baseTags)
+				local, err := itemTagsQ(ctx, q, id)
+				if err != nil {
+					return false, err
+				}
+				if !catalogrules.SameTagSet(local, baseTags) {
 					return false, nil
 				}
 			}

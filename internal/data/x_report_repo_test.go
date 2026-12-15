@@ -118,6 +118,10 @@ func TestShiftXReport_FixtureF(t *testing.T) {
 		r.Net.Minor() != 6000 || r.Tax.Minor() != 600 {
 		t.Fatalf("totals = %+v", r)
 	}
+	// #7774: stored Net stays gross - returns; display Net excludes tax.
+	if r.DisplayNet().Minor() != 5400 {
+		t.Fatalf("DisplayNet = %d, want 5400", r.DisplayNet().Minor())
+	}
 	if r.VoidsCount != 1 || r.VoidsTotal.Minor() != 700 || r.ClearedBasketsCount != 1 || r.ClearedBasketsTotal.Minor() != 400 {
 		t.Fatalf("voids/cleared = %+v", r)
 	}

@@ -103,6 +103,9 @@ func accountFleet(ctx context.Context, d *common.Deps, refresh bool) ([]enroll.D
 	fetchRemoved = nil
 	devs, err := tillsFleetFetch(cctx, d)
 	fleetCache.at, fleetCache.devices, fleetCache.removed, fleetCache.ok = time.Now(), devs, fetchRemoved, err == nil
+	if err == nil && d.Db != nil {
+		backfillDeviceIDsFromFleet(cctx, d, devs)
+	}
 	fetchRemoved = nil
 	if err != nil {
 		fleetCache.devices, fleetCache.removed = nil, nil
@@ -551,4 +554,21 @@ func removedOnlineIDs(rows []tills.Row) map[string]bool {
 		}
 	}
 	return ids
+}
+
+// backfillDeviceIDsFromFleet records tills.device_id for rows that hold none,
+// from the cloud fleet list (the proof; never a till's own body, ut-docs#7654).
+func backfillDeviceIDsFromFleet(ctx context.Context, d *common.Deps, devs []enroll.Device) {
+	m := make(map[string]string, len(devs))
+	for _, v := range devs {
+		if v.TillID != "" && v.DeviceID != "" {
+			m[v.TillID] = v.DeviceID
+		}
+	}
+	if len(m) == 0 {
+		return
+	}
+	if _, err := data.NewTillsRepo(d.Db).BackfillDeviceIDs(ctx, m); err != nil {
+		logging.L().Warnf("tills: backfill device ids from the fleet list: %v", err)
+	}
 }

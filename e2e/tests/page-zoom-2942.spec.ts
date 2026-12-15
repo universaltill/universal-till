@@ -1,5 +1,5 @@
 import { test, expect, stubPairingStream } from './fixtures';
-import { watchConsole, openPhoneDrawer } from './helpers';
+import { watchConsole, openPhoneDrawer, motionOn } from './helpers';
 import { WORKER_TILL_EFFECTS_LEVEL } from './worker-till';
 
 // ut-docs#2942 / ADR-0122 §2, §3: page motion is an iOS zoom from the tapped
@@ -103,7 +103,7 @@ async function open(page: import('@playwright/test').Page, url: string, size = {
   await page.waitForLoadState('networkidle');
   const supported = await page.evaluate(() => typeof document.startViewTransition === 'function');
   test.skip(!supported, 'engine without same-document View Transitions');
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await motionOn(page);
 }
 
 function box(b: { x: number; y: number; width: number; height: number } | null) {
@@ -233,6 +233,7 @@ test.describe('page zoom from the tapped element (ut-docs#2942, ADR-0122)', () =
     // Keyboard activation of a focused tile records it as the origin.
     await page.goto('/menu');
     await page.waitForLoadState('networkidle');
+    await motionOn(page);
     await instrument(page);
     const tile = page.locator('a.menu-tile[href="/reports"]');
     const b = box(await tile.boundingBox());
@@ -288,10 +289,7 @@ test.describe('page zoom from the tapped element (ut-docs#2942, ADR-0122)', () =
     await page.waitForLoadState('load');
     const supported = await page.evaluate(() => 'navigation' in window && !!window.CSS && CSS.supports('view-transition-name: x'));
     test.skip(!supported, 'engine without View Transitions / Navigation API');
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-    // WebKit applies the emulated media asynchronously; until matchMedia flips
-    // UT.motionOff() is true and pagereveal returns before setting data-nav-dir.
-    await page.waitForFunction(() => !(window as unknown as { UT: { motionOff: () => boolean } }).UT.motionOff());
+    await motionOn(page);
     const r = await page.evaluate(() => {
       const U = (window as unknown as { UT: { zoomRemember: (to: string, from: string, r: unknown) => void } }).UT;
       U.zoomRemember('/reports', '/menu', { left: 300, top: 200, width: 200, height: 80 });

@@ -74,10 +74,9 @@ test('deposit-refund payout: amount + PIN entered via the on-screen keyboard act
   await expect(page.locator('#pfand-amount-minor')).toHaveValue('250');
   await expect(page.locator('#pfand-amount')).toHaveValue('2.50');
 
-  await page.locator('[name="manager_pin"]').click();
-  await expect(page.locator('#osk.osk-open')).toBeVisible();
-  await typeViaOsk(page, '1234');
-
+  // ut-docs#7141: no manager-PIN field in this dialog any more (a session
+  // without Cash adjustments is asked for the PIN in the shared approval
+  // dialog after pressing Confirm; this project runs with auth off).
   const [response] = await Promise.all([
     page.waitForResponse((r) => r.url().includes('/api/shifts/pfandrueckgabe')),
     page.locator('#pfand-modal button[type="submit"]').click(),

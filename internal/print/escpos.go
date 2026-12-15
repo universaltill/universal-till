@@ -31,10 +31,14 @@ type Doc struct {
 	// block, byte-identical to before. The receipt number stays in Meta.
 	OrderNo    string
 	OrderLabel string // already-translated label above OrderNo
-	Lines      []Line
-	Totals     []KV // subtotal, tax, TOTAL (last is emphasised)
-	Payments   []KV
-	Footer     []string
+	// TestLine is the already-translated ADR-0204 test-shop line, printed
+	// centred and bold under the header and again as the last row; empty =
+	// byte-identical to before (ut-docs#8080).
+	TestLine string
+	Lines    []Line
+	Totals   []KV // subtotal, tax, TOTAL (last is emphasised)
+	Payments []KV
+	Footer   []string
 	// Barcode prints as CODE128 above the footer (receipt number — the
 	// cashier scans it to open the sale for a refund). ASCII only.
 	Barcode    string
@@ -48,6 +52,9 @@ type Doc struct {
 	// Logo is a pre-encoded GS v 0 raster block (RasterLogo), printed
 	// centered above the store name when present.
 	Logo []byte
+	// Brand is the logo and the shop name drawn side by side as one raster
+	// block (RasterBrand); when set it replaces Logo and the store name row.
+	Brand []byte
 	// TSEQR is a pre-encoded GS v 0 raster block (RasterLogo) of the fiscal
 	// receipt QR (ut-docs#585/#1245) — since ut-docs#2880 encoding the
 	// signer's own stored receipt.qr_payload (fiscal-sign-ask.md 1.10.0),
@@ -281,6 +288,16 @@ func barcode(b *bytes.Buffer, code string) {
 	b.WriteByte('\n')
 }
 
+// testLineRows word-wraps the ADR-0204 test-shop line to Width rows; it never
+// clips, so a long translation keeps its meaning. Empty = no rows.
+func testLineRows(s string) []string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil
+	}
+	return wrapWords(s, Width)
+}
+
 // Render produces the full ESC/POS byte stream for a document.
 func Render(d Doc) []byte {
 	var b bytes.Buffer
@@ -299,17 +316,31 @@ func Render(d Doc) []byte {
 	}
 
 	b.Write(cmdAlignMid)
-	if len(d.Logo) > 0 {
+	switch {
+	case len(d.Brand) > 0:
+		// Logo and shop name side by side, drawn as one raster (RasterBrand).
+		b.Write(cmdAlignLeft)
+		b.Write(d.Brand)
+		b.WriteByte('\n')
+		b.Write(cmdAlignMid)
+	case len(d.Logo) > 0:
 		b.Write(d.Logo) // pre-encoded GS v 0 raster (RasterLogo)
 		b.WriteByte('\n')
 	}
-	if strings.TrimSpace(d.StoreName) != "" { // unnamed shop: no row, no gap (ut-docs#5773)
+	if strings.TrimSpace(d.StoreName) != "" && len(d.Brand) == 0 { // unnamed shop: no row, no gap (ut-docs#5773)
 		b.Write(cmdDoubleOn)
 		line(clip(d.StoreName, Width/2)) // double-width font halves the columns
 		b.Write(cmdDoubleOff)
 	}
 	for _, h := range d.Header {
 		line(clip(h, Width))
+	}
+	if rows := testLineRows(d.TestLine); rows != nil {
+		b.Write(cmdBoldOn)
+		for _, r := range rows {
+			line(r)
+		}
+		b.Write(cmdBoldOff)
 	}
 	if no := strings.TrimSpace(d.OrderNo); no != "" {
 		// The label sits on its own normal line: at double width a long
@@ -401,6 +432,17 @@ func Render(d Doc) []byte {
 		for _, f := range d.Footer {
 			line(clip(f, Width))
 		}
+		b.Write(cmdAlignLeft)
+	}
+
+	if rows := testLineRows(d.TestLine); rows != nil {
+		line("")
+		b.Write(cmdAlignMid)
+		b.Write(cmdBoldOn)
+		for _, r := range rows {
+			line(r)
+		}
+		b.Write(cmdBoldOff)
 		b.Write(cmdAlignLeft)
 	}
 
@@ -810,6 +852,9 @@ func RenderText(d Doc) string {
 	for _, h := range d.Header {
 		center(h)
 	}
+	for _, r := range testLineRows(d.TestLine) {
+		center(r)
+	}
 	if no := strings.TrimSpace(d.OrderNo); no != "" {
 		if l := strings.TrimSpace(d.OrderLabel); l != "" {
 			center(l)
@@ -887,6 +932,12 @@ func RenderText(d Doc) string {
 		b.WriteString("\n")
 		for _, f := range d.Footer {
 			center(f)
+		}
+	}
+	if rows := testLineRows(d.TestLine); rows != nil {
+		b.WriteString("\n")
+		for _, r := range rows {
+			center(r)
 		}
 	}
 	return b.String()

@@ -99,7 +99,7 @@ func registerSubscriptionPanel(mux *http.ServeMux, d *common.Deps, posRepo *data
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_ = r.ParseForm()
 		back := r.Form.Get("back") == "1"
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			hidden := []elevationHiddenField{}
 			if back {
@@ -151,7 +151,7 @@ func registerSubscriptionPanel(mux *http.ServeMux, d *common.Deps, posRepo *data
 		if intent != "renew" {
 			intent = "change"
 		}
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			renderElevationPrompt(w, r, "/api/subscription/panel/handoff", subscriptionPanelTarget,
 				httpx.T(locale, "elevation.summary.subscription_panel"),
@@ -238,4 +238,12 @@ func registerSubscriptionPanel(mux *http.ServeMux, d *common.Deps, posRepo *data
 // the signature the QR was shown against.
 func subscriptionPanelPoll(n int, was string) map[string]any {
 	return map[string]any{"pollN": strconv.Itoa(n), "was": was, "pollEvery": subscriptionPanelPollEvery}
+}
+
+// plansLinkForStore is the plans-and-billing link of a cloud-hosted plugin's
+// store page when the shop's plan lacks it (ut-docs#7769). It lives here so
+// enroll.PlansURL stays evaluated in this one file (plan_purchase_3434_test);
+// the caller has already checked planPurchaseAllowed.
+func plansLinkForStore(endpointURL, storeID, locale string) string {
+	return enroll.PlansURL(endpointURL, storeID, "change", locale)
 }

@@ -153,6 +153,8 @@ func TestSyncPullPathsAreExempt(t *testing.T) {
 		"/api/sync/no-sales",
 		// ut-docs#3697: the same push tick's plugin-records batch.
 		"/api/sync/plugin-records",
+		"/api/sync/order-no",
+		"/api/sync/item-photo", // owner order: item photo from an additional till
 		// ut-docs#4711: the same push tick's cleared-basket journal.
 		"/api/sync/cleared-baskets",
 		// ut-docs#4566: a failed join's best-effort enrolment withdrawal.
@@ -163,6 +165,10 @@ func TestSyncPullPathsAreExempt(t *testing.T) {
 		// ut-docs#3707: the replica's GET of the main till's today receipts.
 		"/api/sync/receipts",
 		"/api/sync/stock",
+		// ut-docs#7579: a satellite's relay of the main till's cloud notices.
+		"/api/sync/notices",
+		// ut-docs#7183: the replica pull tick's cloud-links mirror.
+		"/api/sync/cloud-links",
 		// ut-docs#460: the replica pull tick's plugin-set poll. Missing at
 		// first — the exact /api/sync/stock failure class again: the till
 		// authenticated perfectly and was still 401'd here, so plugin
@@ -248,7 +254,7 @@ func TestSyncPullPathsAreExempt(t *testing.T) {
 		"/api/sync/held-sales/upsert",
 		"/api/sync/held-sales/delete",
 		// ADR-0093 Amendment B (ut-docs#2712): the atomic claim a replica's
-		// resume (claimHeldSaleOnPrimary) makes before restoring an order.
+		// resume (claimHeldSaleOnPrimaryIf) makes before restoring an order.
 		// Missing here, every claim is 401'd, the resume silently falls back
 		// to local-only, and the double-tender this endpoint closes is back.
 		"/api/sync/held-sales/claim",
@@ -258,6 +264,8 @@ func TestSyncPullPathsAreExempt(t *testing.T) {
 		// Missing here, every user edit on an additional till is refused
 		// as "can't reach the main till" while the main till is right there.
 		"/api/sync/users/apply",
+		// ut-docs#7417: the sealed-PIN key fetch.
+		"/api/sync/directive-key",
 		// ut-docs#2791: the main-till shop-wide settings write-through an
 		// additional till's Settings handlers call (settings_sync_proxy.go).
 		// Bearer-authed in the handler (syncTill). Missing here, every

@@ -7,12 +7,13 @@ import (
 )
 
 // Device-targeted directives (ut-docs#3272 rename_till, ut-docs#2537
-// print_report, ut-docs#3466 kiosk_unlock — ADR-0142 D3): each names one
+// print_report, ut-docs#3466 kiosk_unlock, and set_till_plugin_setting /
+// run_plugin_action — shop-config-v1 §4.4, ut-docs#7436 — ADR-0142 D3): each names one
 // till in its payload's device_id. The cloud serves one only to that
 // device's own sync, and the till checks the target itself too (defence in
 // depth): one whose device_id is blank or another till's is skipped
 // outright — no apply, no result post — so it stays pending for its real
-// target. All three are any-till (none is in mainTillOnlyTypes).
+// target. All five are any-till (none is in mainTillOnlyTypes).
 //
 // ADR-0142 D3 asked for this check to be generalised rather than copied
 // once more per type: a new targeted type joins deviceTargetedTypes, and
@@ -21,6 +22,9 @@ var deviceTargetedTypes = map[string]bool{
 	"rename_till":  true,
 	"print_report": true,
 	"kiosk_unlock": true,
+	// shop-config-v1 §4.4 (ut-docs#7436): any-till, never main-till only.
+	"set_till_plugin_setting": true,
+	"run_plugin_action":       true,
 }
 
 // ownDeviceID is the device id this till reports in its heartbeat (the id

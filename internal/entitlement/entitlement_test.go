@@ -152,14 +152,16 @@ func TestBlockValues(t *testing.T) {
 		KeyCloudLinkMode: "",
 		// No catalog_master either: ADR-0162 §1's fail-safe "till".
 		KeyCatalogMaster: "till",
+		// No catalog_changes: the cloud is not known to accept item tags.
+		KeyCatalogTagsUpload: "false",
 	}
 	for k, v := range want {
 		if got[k] != v {
 			t.Errorf("%s = %q, want %q", k, got[k], v)
 		}
 	}
-	if len(got) != 9 {
-		t.Errorf("Values returned %d keys, want exactly 9: %v", len(got), got)
+	if len(got) != 10 {
+		t.Errorf("Values returned %d keys, want exactly 10: %v", len(got), got)
 	}
 
 	// null expiry → empty string.
@@ -271,5 +273,24 @@ func TestCachedRelayValuesValidation(t *testing.T) {
 	kv, err := bad.RelayValues()
 	if err != nil || kv[KeyExpiresAt] != "" {
 		t.Fatalf("unparsable expires_at: kv=%v err=%v, want it stored empty", kv, err)
+	}
+}
+
+// ut-docs#7769: PlanAtLeast backs the cloud channel gate (Shop for a web
+// shop, Pro for a marketplace or delivery channel, mirroring ut-cloud).
+func TestPlanAtLeast(t *testing.T) {
+	cases := []struct {
+		plan, floor Plan
+		want        bool
+	}{
+		{PlanLocal, PlanShop, false}, {PlanLocalPlus, PlanShop, false},
+		{PlanShop, PlanShop, true}, {PlanPro, PlanShop, true}, {PlanChain, PlanShop, true},
+		{PlanShop, PlanPro, false}, {PlanPro, PlanPro, true}, {PlanChain, PlanPro, true},
+		{Plan("bogus"), PlanShop, false}, {PlanChain, Plan("bogus"), false},
+	}
+	for _, c := range cases {
+		if got := PlanAtLeast(c.plan, c.floor); got != c.want {
+			t.Errorf("PlanAtLeast(%s, %s) = %v, want %v", c.plan, c.floor, got, c.want)
+		}
 	}
 }

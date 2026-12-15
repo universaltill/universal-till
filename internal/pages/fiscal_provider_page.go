@@ -92,18 +92,31 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 		cur, _ := fiscal.ActiveProvider(ctx, fiscalSettingsReader(d), d.CurrentState().Country)
 		drivers := signingdevice.Drivers()
 		st := signingdevice.Default().Status()
-		httpx.Render("ui/pages/fiscal_provider.html", map[string]any{
-			"title":       httpx.T(httpx.RequestLocale(r), "settings.fiscal_provider.title"),
-			"theme":       d.ResolvedTheme(r),
-			"menuItems":   d.MenuSnapshot(),
-			"current":     cur,
-			"hardwareOK":  fiscal.Selectable(fiscal.ProviderHardware, drivers),
-			"satellite":   tillFollowsMain(ctx, d),
-			"canChange":   canPerform(d, r, fiscalProviderAction) && !tillFollowsMain(ctx, d),
-			"deviceState": string(st.State),
-			"msgKey":      httpx.QueryMsgKey(r),
-			"blockers":    r.URL.Query()["blocked"],
-		})(w, r)
+		providerData := map[string]any{
+			"title":         httpx.T(httpx.RequestLocale(r), "settings.fiscal_provider.title"),
+			"theme":         d.ResolvedTheme(r),
+			"menuItems":     d.MenuSnapshot(),
+			"current":       cur,
+			"hardwareOK":    fiscal.Selectable(fiscal.ProviderHardware, drivers),
+			"cloudProvider": fiscal.ProviderFiskaltrust,
+			"cloudOK":       fiscal.SelectableCloud(fiscal.ProviderFiskaltrust, signingProviderFlagOn(d), fiscalStatusAvailable(ctx, d)),
+			"satellite":     tillFollowsMain(ctx, d),
+			"canChange":     canPerform(d, r, fiscalProviderAction) && !tillFollowsMain(ctx, d),
+			"deviceState":   string(st.State),
+			"signingOff":    sdGet(ctx, d, fiscalSigningSwitchKey) == fiscalSigningSwitchOff,
+			"signingPaused": fiscalBreakerOpen(d),
+			"msgKey":        httpx.QueryMsgKey(r),
+			"blockers":      r.URL.Query()["blocked"],
+		}
+		// One of the /admin tree's destinations (Fiscal cluster): an htmx request from
+		// that panel gets just the content block plus an out-of-band tree refresh, like
+		// /fiscal-register; a plain GET still gets the full standalone page.
+		if httpx.IsFragmentSwap(w, r) {
+			httpx.RenderContentFragment("ui/pages/fiscal_provider.html", providerData)(w, r)
+			writeAdminTreeOOB(w, r, httpx.FuncsFor(httpx.RequestLocale(r)), "/ui/settings/fiscal-provider", adminTreeGroups(d, r))
+			return
+		}
+		httpx.Render("ui/pages/fiscal_provider.html", providerData)(w, r)
 	})
 
 	mux.HandleFunc("POST /api/settings/fiscal-provider", func(w http.ResponseWriter, r *http.Request) {
@@ -129,7 +142,7 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 		if !ok {
 			return
 		}
-		if !fiscal.Selectable(to, signingdevice.Drivers()) {
+		if !fiscal.Selectable(to, signingdevice.Drivers()) && !fiscal.SelectableCloud(to, signingProviderFlagOn(d), fiscalStatusAvailable(ctx, d)) {
 			httpx.RenderError(w, r, http.StatusConflict, "settings.fiscal_provider.not_available", nil)
 			return
 		}
@@ -176,35 +189,41 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 		ensureSigningDevice(ctx, d)
 		http.Redirect(w, r, "/ui/settings/fiscal-provider?msg=settings.fiscal_provider.changed", http.StatusSeeOther)
 	})
+	registerFiscalSigningSwitch(mux, d)
 }
 
 // sdOwnerPIN verifies an owner (admin/super_admin) PIN and returns that
 // owner's id. The shared login lockout applies, so this is no brute-force
 // oracle. Renders the refusal itself.
 func sdOwnerPIN(d *common.Deps, w http.ResponseWriter, r *http.Request, pin string) (string, bool) {
-	if strings.TrimSpace(pin) == "" {
-		httpx.RenderError(w, r, http.StatusForbidden, "fiscaldevice.error.owner_required", nil)
+	id, code, key, err := ownerPINCheck(d, r, pin)
+	if code != 0 {
+		httpx.RenderError(w, r, code, key, err)
 		return "", false
+	}
+	return id, true
+}
+
+// ownerPINCheck is sdOwnerPIN without the rendering: the owner's id, or the
+// HTTP status and i18n key of the refusal (code 0 = accepted). The connect
+// screen renders its own inline error.
+func ownerPINCheck(d *common.Deps, r *http.Request, pin string) (id string, code int, key string, err error) {
+	if strings.TrimSpace(pin) == "" {
+		return "", http.StatusForbidden, "fiscaldevice.error.owner_required", nil
 	}
 	svc := d.AuthSvc
 	if svc == nil {
 		svc = auth.NewService(d.Db)
 	}
-	approver, err := svc.AuthorizeManager(r.Context(), pin)
+	approver, aerr := svc.AuthorizeManager(r.Context(), pin)
 	switch {
-	case errors.Is(err, auth.ErrLockedOut):
-		httpx.RenderError(w, r, http.StatusForbidden, "fiscaldevice.error.owner_required", err)
-		return "", false
-	case errors.Is(err, auth.ErrInvalidPIN):
-		httpx.RenderError(w, r, http.StatusForbidden, "fiscaldevice.error.owner_required", err)
-		return "", false
-	case err != nil:
-		httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", err)
-		return "", false
+	case errors.Is(aerr, auth.ErrLockedOut), errors.Is(aerr, auth.ErrInvalidPIN):
+		return "", http.StatusForbidden, "fiscaldevice.error.owner_required", aerr
+	case aerr != nil:
+		return "", http.StatusInternalServerError, "fiscaldevice.error.server", aerr
 	}
 	if approver.Role != "admin" && approver.Role != "super_admin" {
-		httpx.RenderError(w, r, http.StatusForbidden, "fiscaldevice.error.owner_required", nil)
-		return "", false
+		return "", http.StatusForbidden, "fiscaldevice.error.owner_required", nil
 	}
-	return approver.ID, true
+	return approver.ID, 0, "", nil
 }

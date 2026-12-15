@@ -39,7 +39,9 @@ test('the kiosk payment picker sends an age-restricted basket to the counter up 
       if (vp.lang) {
         // RTL check: the customer starts the order in Persian (ut-docs#4200).
         await kiosk.goto('/self-order');
-        await kiosk.locator(`nav.selforder-langs a[lang="${vp.lang}"]`).click();
+        const more = kiosk.locator('.selforder-more-btn');
+        if (await more.count()) await more.click();
+        await kiosk.locator(`a.selforder-lang[lang="${vp.lang}"]:visible`).click();
         await expect(kiosk.locator('html')).toHaveAttribute('dir', 'rtl');
       }
       // Starting an order (language pick) resets the basket, so add the

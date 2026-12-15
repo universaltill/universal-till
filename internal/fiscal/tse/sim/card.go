@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/universaltill/universal-till/internal/fiscal/tse"
-	cv "github.com/universaltill/universal-till/internal/fiscal/tse/cryptovision"
+	cv "github.com/universaltill/universal-till/internal/fiscal/tse/cryptovision" // core-neutral:allow driver moves to the fiscal module repo with #7471
 )
 
 // Options configures a Card.

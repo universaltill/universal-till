@@ -27,7 +27,7 @@ type VolumeSource interface {
 }
 
 // ErrCardInUse: another process holds TSE-IO.bin (exclusive open refused).
-var ErrCardInUse = errors.New("cryptovision: TSE-IO.bin is held by another process")
+var ErrCardInUse = errors.New("cryptovision: TSE-IO.bin is held by another process") // core-neutral:allow driver moves to the fiscal module repo with #7471
 
 // ErrAmbiguous: several cards and none named; never guessed.
 var ErrAmbiguous = signingdevice.ErrAmbiguousVolume

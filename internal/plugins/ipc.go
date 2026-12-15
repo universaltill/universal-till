@@ -1,11 +1,13 @@
 package plugins
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -95,7 +97,7 @@ func (eb *EventBus) shouldWarnChannelFull(pluginID string) bool {
 	if eb.dropWarnedAt == nil {
 		eb.dropWarnedAt = make(map[string]time.Time)
 	}
-	now := time.Now()
+	now := eb.clock()
 	if last, ok := eb.dropWarnedAt[pluginID]; ok && now.Sub(last) < channelFullWarnInterval {
 		return false
 	}
@@ -261,6 +263,13 @@ type SaleLineItem struct {
 	// data; a plugin matches only the refs whose RefPlugin is its own.
 	Ref       string `json:"ref,omitempty"`
 	RefPlugin string `json:"ref_plugin,omitempty"`
+	// LineID / StaffID / StaffName (ut-docs#7941): the sale line's own id and
+	// who did it (id + name snapshot). Additive, omitted when empty. Shop
+	// data like the line's name: a plugin that logs work per staff member
+	// reads it here and needs no second source.
+	LineID    string `json:"line_id,omitempty"`
+	StaffID   string `json:"staff_id,omitempty"`
+	StaffName string `json:"staff_name,omitempty"`
 }
 
 // SalePayment is one tender applied to a sale (ERP contract).
@@ -594,6 +603,11 @@ func (eb *EventBus) publishWithID(ctx context.Context, id, eventType string, pay
 		}
 	}
 
+	// ADR-0260: a payment event that carries a host credential (a Stripe App
+	// access token) goes only to the plugin named in payload.plugin_id; any
+	// other subscriber of the same event gets the payload without it.
+	credOwner, credRedacted := splitHostCredential(eventType, payloadBytes)
+
 	// Hold the read lock across the ENTIRE dispatch loop, not just the
 	// subscriber snapshot (ut-docs#504). ResetSubscribers takes the
 	// exclusive Lock before closing any subscriber channel, so holding the
@@ -660,6 +674,9 @@ func (eb *EventBus) publishWithID(ctx context.Context, id, eventType string, pay
 		// with a best-effort, non-blocking event publish never aborting
 		// on this class of failure.
 		subEvent := event
+		if sub.PluginID != credOwner && credRedacted != nil {
+			subEvent.Payload = credRedacted
+		}
 		if redactedPayloadBytes != nil {
 			granted, _, permErr := data.NewPluginRepo(db).CheckPermission(ctx, sub.PluginID, "payments:reconciliation")
 			if permErr != nil {
@@ -1153,4 +1170,34 @@ func (eb *EventBus) Unsubscribe(pluginID string) {
 		eb.subscribers[eventType] = filtered
 	}
 	eb.generation++
+}
+
+// hostCredentialKeys are the payload fields only the plugin that owns the
+// payment entry may see (ADR-0260).
+var hostCredentialKeys = []string{"host_credential", "host_mode", "host_credential_required"}
+
+// splitHostCredential reports, for a payment.* event whose payload carries a
+// host credential, the plugin id allowed to see it ("" when none is named: no
+// subscriber then) and the payload without the credential fields for everyone
+// else. Any other event, or a payload without a credential, returns nil, so
+// nothing changes for it.
+func splitHostCredential(eventType string, payload []byte) (owner string, redacted []byte) {
+	if !strings.HasPrefix(eventType, "payment.") || !bytes.Contains(payload, []byte(`"host_credential`)) {
+		return "", nil
+	}
+	var m map[string]json.RawMessage
+	if json.Unmarshal(payload, &m) != nil {
+		return "", []byte(`{}`) // unreadable: fail closed, nobody gets the original
+	}
+	if raw, ok := m["plugin_id"]; ok {
+		_ = json.Unmarshal(raw, &owner)
+	}
+	for _, k := range hostCredentialKeys {
+		delete(m, k)
+	}
+	out, err := json.Marshal(m)
+	if err != nil {
+		return "", []byte(`{}`)
+	}
+	return owner, out
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/universaltill/universal-till/internal/restorenum"
@@ -49,13 +50,19 @@ ON CONFLICT(kind, series) DO UPDATE SET last = excluded.last, period = excluded.
 // connection deadlocks, see NextDisplayNo). An existing row gives last+1; no
 // row seeds from seed() (live + archive rows), so a till that already
 // cleared its history continues above the archive. floor is a lower bound
-// for the last number issued (the restore jump); 0 for none.
+// for the last number issued (the restore jump); 0 for none. A corrupt stored
+// counter re-seeds, and a seed at the int64 ceiling is refused, never wrapped.
 func nextInSeries(ctx context.Context, exec dbExecutor, kind, series string, floor int64, seed func() (int64, error)) (int64, error) {
 	last, _, ok, err := seriesLast(ctx, exec, kind, series)
 	if err != nil {
 		return 0, err
 	}
-	if !ok {
+	// A stored counter outside [0, MaxInt64-1] (restorenum.ParseCounter's
+	// domain) cannot take +1: it is corrupt, not a count (ut-docs#7403).
+	// Re-seed from what was really issued instead of wrapping to 1. Values
+	// above restorenum.Max stay valid: a restore floor near it legitimately
+	// counts past it.
+	if !ok || last < 0 || last >= math.MaxInt64 {
 		if last, err = seed(); err != nil {
 			return 0, err
 		}
@@ -63,10 +70,14 @@ func nextInSeries(ctx context.Context, exec dbExecutor, kind, series string, flo
 	if floor > last {
 		last = floor
 	}
-	next := last + 1
-	if next < 1 {
-		next = 1
+	if last < 0 {
+		last = 0
 	}
+	if last >= math.MaxInt64 {
+		// Wrapping would re-issue an existing number: refuse instead.
+		return 0, fmt.Errorf("number series %s/%q is at the int64 ceiling", kind, series)
+	}
+	next := last + 1
 	if err := storeSeries(ctx, exec, kind, series, next, ""); err != nil {
 		return 0, err
 	}

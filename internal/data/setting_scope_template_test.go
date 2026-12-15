@@ -12,3 +12,11 @@ func TestSettingScope_TemplateKeys(t *testing.T) {
 		t.Fatalf("shop.template_applied scope = %v, want shop-wide", got)
 	}
 }
+
+func TestSettingScope_ShopOverridesIsShopWide(t *testing.T) {
+	for _, k := range []string{"shop.overrides", "shop.overrides_migrated"} {
+		if got := SettingScope(k); got != SettingShopWide {
+			t.Fatalf("%s scope = %v, want shop-wide (main writes, additional tills follow, ADR-0254)", k, got)
+		}
+	}
+}

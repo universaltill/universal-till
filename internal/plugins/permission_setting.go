@@ -130,7 +130,8 @@ func normGrantHost(h string) string {
 	return strings.ToLower(h)
 }
 
-// grantedPermissions lists the plugin's currently granted permission strings.
+// grantedPermissions lists the plugin's currently granted permission strings,
+// provider-scoped rows resolved against the shop's provider state.
 func grantedPermissions(ctx context.Context, db *sql.DB, pluginID string) ([]string, error) {
 	rows, err := data.NewPluginRepo(db).ListPermissions(ctx, pluginID)
 	if err != nil {
@@ -142,7 +143,9 @@ func grantedPermissions(ctx context.Context, db *sql.DB, pluginID string) ([]str
 			out = append(out, r.Permission)
 		}
 	}
-	return out, nil
+	// provider:<key>:net:<host> rows count as net:<host> only while the
+	// provider is selected in sandbox (permission_provider.go, #7838).
+	return expandGrantedPermissions(ctx, db, out), nil
 }
 
 // pluginSettingString reads one of the plugin's own settings as the plugin

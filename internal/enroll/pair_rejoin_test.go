@@ -82,8 +82,9 @@ type rejoinCloud struct {
 	mu         sync.Mutex
 	steps      []pairStep
 	bodies     []map[string]any
-	rejoin     string // /version rejoin
-	pairMove   string // /version pair_move
+	auths      []string // Authorization header of each /pair request
+	rejoin     string   // /version rejoin
+	pairMove   string   // /version pair_move
 	version404 bool
 }
 
@@ -113,6 +114,7 @@ func newRejoinCloud(t *testing.T, steps ...pairStep) *rejoinCloud {
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		c.mu.Lock()
 		c.bodies = append(c.bodies, body)
+		c.auths = append(c.auths, r.Header.Get("Authorization"))
 		n := len(c.bodies)
 		step := pairStep{status: http.StatusOK}
 		if n <= len(c.steps) {
@@ -149,6 +151,12 @@ func newRejoinCloud(t *testing.T, steps ...pairStep) *rejoinCloud {
 	c.srv = httptest.NewServer(mux)
 	t.Cleanup(c.srv.Close)
 	return c
+}
+
+func (c *rejoinCloud) authorizations() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]string(nil), c.auths...)
 }
 
 func (c *rejoinCloud) sent() []map[string]any {

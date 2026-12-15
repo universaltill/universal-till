@@ -1,0 +1,56 @@
+{{/* ut-docs#7101 (ADR-0218): the picture gallery viewer, rendered by
+     GET /ui/item-gallery?item=<id>[&variant=<id>][&frame=1] (item_gallery.go).
+     READ-ONLY and for every signed-in operator, a cashier included: it has no
+     edit control and posts nothing but the cache request inside a slide; the
+     pictures are added, ordered and removed on my.universaltill.com.
+
+     Touch: a native scroll-snap strip (one picture per swipe, no JS gesture
+     code, vertical pan still passes through). Everything else is a real button
+     with a 46 px floor: Previous / Next (hidden, but their slot kept, at the
+     ends), Open larger, Close (frame only). Keyboard: Left/Right (mirrored in
+     RTL), Home/End, Escape (web/public/item-gallery.js). The counter ("2 / 4")
+     is the accessible carrier of the position; the dots are decorative. No
+     hover-only control, no showModal(): in the sell screen it lives in
+     #gallery-frame, a .show() dialog over #ut-scrim (base.html). */}}
+<section class="ig{{ if .Frame }} ig-frame{{ end }}" data-ig tabindex="0" role="region" aria-roledescription="carousel"
+         aria-label="{{ TM "gallery.title" "name" .Name }}" data-testid="item-gallery"
+         data-total="{{ .Total }}" data-counter="{{ T "gallery.counter" }}">
+  <header class="ig-head">
+    <h3 class="ig-title">{{ TM "gallery.title" "name" .Name }}</h3>
+    <span class="ig-head-actions">
+      {{ if gt .Total 0 }}
+      <button type="button" class="btn secondary btn-touch ig-large-btn" data-ig-large data-testid="ig-large"
+              aria-label="{{ T "gallery.open_larger" }}" title="{{ T "gallery.open_larger" }}">
+        <span class="btn-ico" aria-hidden="true">{{ icon "maximize" }}</span></button>
+      {{ end }}
+      {{ if .Frame }}
+      <button type="button" class="btn secondary btn-touch ig-close" data-action="close:gallery-frame" data-testid="ig-close"
+              aria-label="{{ T "gallery.close" }}" title="{{ T "gallery.close" }}"><span aria-hidden="true">✕</span></button>
+      {{ end }}
+    </span>
+  </header>
+  {{ if .VariantFallback }}<p class="ig-note muted" data-testid="ig-variant-fallback">{{ T "gallery.variant_fallback" }}</p>{{ end }}
+  {{ if eq .Total 0 }}
+  <p class="ig-empty muted" data-testid="ig-empty">{{ T "gallery.empty" }}</p>
+  {{ else }}
+  <div class="ig-stage">
+    <div class="ig-strip" data-ig-strip data-testid="ig-strip">
+      {{ range .Slides }}{{ template "ig_slide" . }}{{ end }}
+    </div>
+    {{ if gt .Total 1 }}
+    <button type="button" class="ig-nav ig-prev" data-ig-prev data-testid="ig-prev" hidden
+            aria-label="{{ T "gallery.prev" }}"><span class="ig-glyph" aria-hidden="true">{{ icon "chevron-left" }}</span></button>
+    <button type="button" class="ig-nav ig-next" data-ig-next data-testid="ig-next"
+            aria-label="{{ T "gallery.next" }}"><span class="ig-glyph" aria-hidden="true">{{ icon "chevron-right" }}</span></button>
+    {{ end }}
+  </div>
+  <footer class="ig-foot">
+    <span class="ig-counter" data-ig-counter data-testid="ig-counter" aria-live="polite" aria-atomic="true">{{ TM "gallery.counter" "position" 1 "total" .Total }}</span>
+    {{ if gt .Total 1 }}
+    <span class="ig-dots" aria-hidden="true">
+      {{ range .Slides }}<button type="button" class="ig-dot{{ if eq .N 1 }} is-active{{ end }}" data-ig-go="{{ .N }}" tabindex="-1"><span></span></button>{{ end }}
+    </span>
+    {{ end }}
+  </footer>
+  {{ end }}
+</section>

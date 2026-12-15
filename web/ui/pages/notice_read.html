@@ -1,0 +1,49 @@
+{{ define "content" }}
+{{/* ut-docs#7716 (legal record 2026-12-04, text version notice-read-v1): what
+     the till tells Universal Till, and a statement-of-fact button. It never
+     blocks: a normal page in the base layout (status bar, lock and exit stay
+     reachable), no dialog, no autofocus, no countdown, no "required". Order:
+     title, lead, sent, why, never, stop, the choice block (own card, apart
+     from the buttons), the full text (open), the two lines about the button,
+     then a sticky action bar. The tick lives in the choice block, never in
+     the bar. Logical CSS properties only. */}}
+<div class="page-head page-head-wrap">
+  <h1>{{ T "notice.read.title" }} {{ helpLink "shop-details" }}</h1>
+  <a class="btn secondary btn-touch" href="{{ backtosaleurl }}" data-testid="notice-read-back"><span class="back-arrow" aria-hidden="true">←</span> {{ T "menu.back_to_sale" }}</a>
+</div>
+<div class="notice-read" data-testid="notice-read" data-text-version="notice-read-v1" data-prompt="{{ .view.prompt }}">
+  <p data-testid="notice-read-lead">{{ T "notice.read.lead" }}</p>
+  {{ if .view.changedLine }}<p role="status" data-testid="notice-read-changed">{{ .view.changedLine }}</p>{{ end }}
+  <section class="card">
+    <h2>{{ T "notice.read.sent_heading" }}</h2>
+    <p>{{ T "notice.read.sent" }}</p>
+    <h2>{{ T "notice.read.why_heading" }}</h2>
+    <p>{{ T "notice.read.why" }}</p>
+    <h2>{{ T "notice.read.never_heading" }}</h2>
+    <p>{{ T "notice.read.never" }}</p>
+    <h2>{{ T "notice.read.stop_heading" }}</h2>
+    <p>{{ T "notice.read.stop_v2" }}</p>
+  </section>
+  {{ template "notice_read_choice.html" .view.choice }}
+  <section class="card">
+    <h2>{{ T "notice.read.full_heading" }}</h2>
+    {{ template "checkin_notice.html" }}
+  </section>
+  <p class="muted" data-testid="notice-read-effect">{{ T "notice.read.effect" }}</p>
+  <p class="muted" data-testid="notice-read-receipt-line">{{ T "notice.read.receipt" }}</p>
+  <div id="notice-read-msg" aria-live="polite"></div>
+  <form id="notice-read-actions-form" class="notice-read-actions" data-testid="notice-read-actions" hx-boost="false">
+    <input type="hidden" name="checkin_version" value="{{ .view.checkinVersion }}">
+    <input type="hidden" name="details_version" value="{{ .view.detailsVersion }}">
+    <input type="hidden" name="surface" value="{{ .view.surface }}">
+    <input type="hidden" name="next" value="{{ .view.next }}">
+    {{ if .view.hasReceipt }}
+    <p role="status" data-testid="notice-read-done">{{ T "notice.read.done" }}</p>
+    {{ else }}
+    <button type="button" class="btn primary btn-touch" hx-post="/api/notice-read/confirm" hx-include="#notice-read-actions-form" hx-target="#notice-read-msg" hx-swap="innerHTML" data-testid="notice-read-confirm">{{ T "notice.read.confirm" }}</button>
+    <button type="button" class="btn secondary btn-touch" hx-post="/api/notice-read/later" hx-include="#notice-read-actions-form" hx-target="#notice-read-msg" hx-swap="innerHTML" data-testid="notice-read-later">{{ T "notice.read.later" }}</button>
+    <p class="muted notice-read-later-hint">{{ T "notice.read.later_hint" }}</p>
+    {{ end }}
+  </form>
+</div>
+{{ end }}

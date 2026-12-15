@@ -84,30 +84,45 @@ func registerTipsSuggestAPI(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		if !canPerform(d, r, "worker_allocation") {
-			http.Error(w, "worker_allocation permission required", http.StatusForbidden)
+			common.LocalizedError(w, r, http.StatusForbidden, "reports.tips.payee_forbidden")
 			return
 		}
 		label := tipsSuggestLabel(r.FormValue("label"))
 		if label == "" {
-			http.Error(w, "label is required", http.StatusBadRequest)
+			common.LocalizedError(w, r, http.StatusBadRequest, "reports.tips.payee_name_invalid")
 			return
 		}
 		// users is a shop-wide table the main till owns (ADR-0115): a payee
-		// created on a till that follows one would be pruned by the next
-		// admin-bundle pull while this till's own payout rows still name it.
-		// Such a till only reuses a payee the main till already has.
+		// created only here would be pruned by the next admin-bundle pull
+		// while this till's own payout rows still name it. A till that
+		// follows one reuses a payee it holds; otherwise the create is
+		// written through to the main till (ensure_payee, ut-docs#7310) and
+		// the answered row stored here. Main till unreachable: refused, no
+		// local write.
 		if tillFollowsMain(r.Context(), d) {
 			id, found, err := authRepo.FindPayee(r.Context(), label)
 			if err != nil {
 				payeeLabelError(w, r, err, "tips_payee_find")
 				return
 			}
-			if !found {
-				common.LocalizedError(w, r, http.StatusConflict, "reports.tips.payee_replica_use_primary")
-				return
+			name, created := "", false
+			if found {
+				name = storedPayeeName(r, authRepo, id, label)
+			} else {
+				id, name, created, err = payeeWriteThrough(r.Context(), d, authRepo, label, getSessionUserID(r))
+				var me *payeeMirrorError
+				if errors.As(err, &me) {
+					common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "reports.tips.error.save", "tips_payee_mirror", err)
+					return
+				}
+				if err != nil {
+					status, key := payeeSyncRefusal(err)
+					common.LocalizedError(w, r, status, key)
+					return
+				}
 			}
 			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": id, "name": storedPayeeName(r, authRepo, id, label), "created": false}, "error": nil})
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": id, "name": name, "created": created}, "error": nil})
 			return
 		}
 		now := time.Now().UTC().Format(time.RFC3339)
@@ -121,7 +136,7 @@ func registerTipsSuggestAPI(mux *http.ServeMux, d *common.Deps) {
 	})
 	mux.HandleFunc("GET /api/reports/tips-suggestions", func(w http.ResponseWriter, r *http.Request) {
 		if !canPerform(d, r, "worker_allocation") {
-			http.Error(w, "worker_allocation permission required", http.StatusForbidden)
+			common.LocalizedError(w, r, http.StatusForbidden, "reports.tips.payee_forbidden")
 			return
 		}
 		from := strings.TrimSpace(r.URL.Query().Get("from"))
@@ -146,18 +161,18 @@ func registerTipsSuggestAPI(mux *http.ServeMux, d *common.Deps) {
 
 		cur := httpx.ActiveCurrency()
 		users, _ := authRepo.ListUsers(ctx)
-		names := workerAllocationDisplayNames(users)
-		retired := map[string]bool{}
+		names := workerAllocationDisplayNames(httpx.RequestLocale(r), users)
+		notTarget := map[string]bool{}
 		for _, u := range users {
-			if data.IsRetiredPayee(u) {
-				retired[u.ID] = true // not a payout target: a "Use" button would be dead
+			if !data.IsPayoutTarget(u) {
+				notTarget[u.ID] = true // not a payout target: a "Use" button would be dead
 			}
 		}
 		var rows []tipsSuggestRow
 		seen := map[string]bool{}
 		for _, s := range ans.Suggestions {
 			name, real := names[s.UserID]
-			if !real || retired[s.UserID] || s.AmountMinor <= 0 || s.AmountMinor > maxTipsSuggestAmountMinor || seen[s.UserID] || len(rows) >= maxTipsSuggestRows {
+			if !real || notTarget[s.UserID] || s.AmountMinor <= 0 || s.AmountMinor > maxTipsSuggestAmountMinor || seen[s.UserID] || len(rows) >= maxTipsSuggestRows {
 				continue
 			}
 			seen[s.UserID] = true
@@ -214,6 +229,8 @@ func payeeLabelError(w http.ResponseWriter, r *http.Request, err error, op strin
 	switch {
 	case errors.Is(err, data.ErrPayeeNameHeldByUser):
 		common.LocalizedError(w, r, http.StatusConflict, "reports.tips.payee_name_held")
+	case errors.Is(err, data.ErrPayeeKeyHeldByLogin):
+		common.LocalizedError(w, r, http.StatusConflict, "reports.tips.payee_key_held")
 	case errors.Is(err, data.ErrPayeeNameInvalid):
 		common.LocalizedError(w, r, http.StatusBadRequest, "reports.tips.payee_name_invalid")
 	default:

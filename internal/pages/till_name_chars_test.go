@@ -191,7 +191,7 @@ func TestSetupWizard_TillNameInvisibleCharsRefused(t *testing.T) {
 			rec := postForm(mux, "/api/setup", url.Values{
 				"pin": {"2468"}, "pin_confirm": {"2468"},
 				"country": {"GB"}, "currency": {"GBP"}, "tax_rate_pct": {"20"},
-				"store_name": {"Corner Shop"}, "till_name": {bad},
+				"store_name": {"Corner Shop"}, "till_name": {bad}, "city": {"Leeds"},
 			}, nil)
 			if rec.Code != http.StatusOK {
 				t.Fatalf("code=%d loc=%q, want a 200 wizard re-render", rec.Code, rec.Header().Get("Location"))

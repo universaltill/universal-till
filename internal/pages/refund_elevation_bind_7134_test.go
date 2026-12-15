@@ -242,7 +242,10 @@ func TestRefundBind7134_ReturnedStateChangedRefused(t *testing.T) {
 			receipt := e.sellTwo(t, tc.payments)
 			retry := e.promptFor(t, e.form(receipt, tc.method, "1"))
 			// A manager refunds one of the two units in between.
-			if rec := e.post(e.form(receipt, tc.method, "1"), e.manager); !okRefund(rec) {
+			// A different attempt id: the same one is refused as already recorded (ut-docs#7846).
+			mgr := e.form(receipt, tc.method, "1")
+			mgr.Set("refund_attempt_id", "attempt-7134-manager")
+			if rec := e.post(mgr, e.manager); !okRefund(rec) {
 				t.Fatalf("manager refund: %d %s", rec.Code, rec.Body.String())
 			}
 			wantRefunds := len(e.refunds())
@@ -274,6 +277,13 @@ func TestRefundBind7134_ReplayRefusedBeforePIN(t *testing.T) {
 	if live {
 		t.Fatalf("approval still live after use")
 	}
+	// ut-docs#7846: a replay of the committed attempt is refused as
+	// already_refunded before the PIN is even looked at.
+	if rec := e.post(retry, e.cashier); rec.Code != http.StatusConflict || !strings.Contains(bodyText(rec), enText(t, alreadyRefundedKey)) {
+		t.Fatalf("committed replay = %d %s, want 409 already_refunded", rec.Code, rec.Body.String())
+	}
+	// Clear the row so the replay below still pins the single-use approval token.
+	e.exec(t, `DELETE FROM refund_attempts`)
 	rec := e.post(retry, e.cashier)
 	if !refused(rec) {
 		t.Fatalf("replay not refused: %d %s", rec.Code, rec.Body.String())

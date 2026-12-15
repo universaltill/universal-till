@@ -662,6 +662,33 @@ func (s *FiscalRegisterDEStore) List(ctx context.Context) ([]FiscalRegisterDE, e
 	return out, nil
 }
 
+// UnregisteredRegisters returns the ACTIVE registers (ListRegisters, name
+// order) that no in-service entry (DecommissionedOn == nil) names. Read-only;
+// a decommissioned-only register counts as unregistered (ut-docs#8212).
+func (s *FiscalRegisterDEStore) UnregisteredRegisters(ctx context.Context) ([]Register, error) {
+	entries, err := s.List(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("unregistered registers: %w", err)
+	}
+	inService := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		if e.DecommissionedOn == nil {
+			inService[e.RegisterID] = true
+		}
+	}
+	regs, err := s.pos.ListRegisters(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("unregistered registers: %w", err)
+	}
+	var out []Register
+	for _, r := range regs {
+		if !inService[r.ID] {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
 // Decommission stamps decommissioned_on on one entry and bumps updated_at.
 // It never deletes the key — the AO record must stay visible after the till
 // goes out of service (migration 059's own "destroys nothing" discipline,

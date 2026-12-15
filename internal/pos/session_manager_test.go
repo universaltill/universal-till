@@ -535,3 +535,28 @@ func TestSessionBasketManager_NewDetachedUsesFactoryWithoutRegistering(t *testin
 		t.Fatal("nil manager must report no basket")
 	}
 }
+
+// ut-docs#7390: a key a live session basket holds as a locked unknown leg is
+// re-asked by that basket's retry, so its journal leg must stay open.
+func TestSessionBasketManager_HoldsLockedLeg_7390(t *testing.T) {
+	var nilMgr *SessionBasketManager
+	if nilMgr.HoldsLockedLeg("k") {
+		t.Fatal("a nil manager holds nothing")
+	}
+	m, _ := newTestSessionManager(t)
+	if m.HoldsLockedLeg("k") {
+		t.Fatal("an empty manager holds nothing")
+	}
+	_, svc, _ := m.Create()
+	svc.LockTender("sig", PendingTender{Unknown: []UnknownLeg{{RequestID: "k"}}})
+	if !m.HoldsLockedLeg("k") {
+		t.Error("locked basket should hold k")
+	}
+	if m.HoldsLockedLeg("x") {
+		t.Error("x is not held")
+	}
+	svc.LockTender("", PendingTender{})
+	if m.HoldsLockedLeg("k") {
+		t.Error("an unlocked basket holds nothing")
+	}
+}

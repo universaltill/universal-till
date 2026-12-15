@@ -66,6 +66,8 @@ const (
 	KnownChecksumMismatch  Known = "checksum_mismatch"
 	KnownPluginExit        Known = "plugin_exit"
 	KnownNoCatalogSnapshot Known = "no_catalog_snapshot"
+	// ut-docs#7598: a replica re-sends sales after a main-till restore.
+	KnownMainRestoredResending Known = "main_restored_resending"
 )
 
 // Class is the classification of one problem.
@@ -91,6 +93,7 @@ var knownRules = []knownRule{
 	{KnownChecksumMismatch, []string{"checksum mismatch"}, AreaPlugins},
 	{KnownPluginExit, []string{"module closed with exit_code(", "wasm handler: exit code"}, AreaPlugins},
 	{KnownNoCatalogSnapshot, []string{"no catalog snapshot"}, AreaPlugins},
+	{KnownMainRestoredResending, []string{"main_restored_resending"}, AreaNetwork},
 }
 
 type areaRule struct {

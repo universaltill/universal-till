@@ -22,9 +22,16 @@ import (
 // the count badge is absolute inside its own position: relative button. The
 // payment overlay and the popups the row opens are elsewhere in .tender, not
 // inside it (overlay checked open at 768x400/600: full viewport, hit-testable).
+//
+// ut-docs#7313: the tips suggestion card (#tips-suggest-card) is the third
+// container. Its descendants are a table, buttons and two text spans
+// (web/ui/partials/reports_tips_suggest.html): no dialog or other
+// position: fixed descendant. The confirm dialog it opens (#ut-confirm) lives
+// in the shared layout, outside the card.
 var allowedCSSContainers = map[string]bool{
 	".pos-container > .basket": true,
 	".tender-default-footer":   true,
+	"#tips-suggest-card":       true,
 }
 
 func TestAppCSSContainerOnlyOnTheBasket(t *testing.T) {

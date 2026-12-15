@@ -1,11 +1,37 @@
 {{ define "content" }}
 <div class="page-head">
   <h1>{{ T "menulayout.title" }} {{ helpLink "menu" }}</h1>
-  <a class="btn secondary" href="/settings"><span class="back-arrow" aria-hidden="true">←</span> {{ T "nav.settings" }}</a>
+  <a class="btn secondary" href="/menu"><span class="back-arrow" aria-hidden="true">←</span> {{ T "nav.menu" }}</a>
 </div>
 
 {{ if .errKey }}<p class="login-error" role="alert">{{ T .errKey }}</p>{{ end }}
 
+<h2>{{ T "menulayout.tiles.title" }}</h2>
+<p class="muted">{{ T "menulayout.tiles.intro" }}</p>
+<div class="card users-list menulayout-all-section" data-testid="menu-all-tiles">
+  <table class="table">
+    <thead><tr><th>{{ T "menulayout.col.destination" }}</th><th>{{ T "menulayout.col.state" }}</th><th></th></tr></thead>
+    <tbody>
+      {{ range .tiles }}
+      <tr data-tile="{{ .Key }}">
+        <td><span class="menulayout-dest">{{ T .LabelKey }}</span></td>
+        <td>{{ if .Shown }}{{ T "menulayout.tiles.shown" }}{{ else if eq .Reason "you" }}{{ T "menulayout.tiles.hidden_you" }}{{ else }}{{ T "menulayout.tiles.hidden_type" }}{{ end }}</td>
+        <td class="users-actions">
+          {{ if .Protected }}<span class="muted">{{ T "menulayout.tiles.always" }}</span>
+          {{ else if $.demo }}
+          {{ else if .Shown }}
+          <form method="post" action="/api/settings/menu/tile-hide"><input type="hidden" name="key" value="{{ .Key }}"><button class="btn secondary btn-touch" type="submit">{{ T "menulayout.tiles.hide" }}</button></form>
+          {{ else }}
+          <form method="post" action="/api/settings/menu/tile-show"><input type="hidden" name="key" value="{{ .Key }}"><button class="btn primary btn-touch" type="submit">{{ T "menulayout.tiles.show" }}</button></form>
+          {{ end }}
+        </td>
+      </tr>
+      {{ end }}
+    </tbody>
+  </table>
+</div>
+
+<h2>{{ T "menulayout.hidden.title" }}</h2>
 <p class="muted">{{ T "menulayout.intro" }}</p>
 
 {{ if and (not .rows) (not .amended) }}
@@ -32,7 +58,7 @@
       {{ range .rows }}
       <tr>
         <td>
-          <span class="menulayout-dest">{{ T .LabelKey }}</span>
+          <span class="menulayout-dest">{{ T .LabelKey }}</span>{{ if .Rail }} <small class="muted">{{ T "menulayout.rail_icon" }}</small>{{ end }}
           {{/* Decision D: hidden from the Menu, never from the router — the
                destination is one tap away from here regardless.
 
@@ -47,12 +73,12 @@
         <td class="users-actions">
           {{ if .Restored }}
           <form method="post" action="/api/settings/menu/rehide">
-            <input type="hidden" name="key" value="{{ .Key }}">
+            <input type="hidden" name="key" value="{{ .FormKey }}">
             <button class="btn secondary" type="submit">{{ T "menulayout.rehide" }}</button>
           </form>
           {{ else }}
           <form method="post" action="/api/settings/menu/restore">
-            <input type="hidden" name="key" value="{{ .Key }}">
+            <input type="hidden" name="key" value="{{ .FormKey }}">
             <button class="btn primary" type="submit">{{ T "menulayout.restore" }}</button>
           </form>
           {{ end }}

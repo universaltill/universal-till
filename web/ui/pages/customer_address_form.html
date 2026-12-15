@@ -1,0 +1,20 @@
+{{ define "content" }}
+{{/* Add a customer address, or fix one in place (owner 2026-12-12). */}}
+{{ $c := .customer }}
+<div class="page-head page-head-wrap">
+  <h1>{{ if .isEdit }}{{ T "customers.address.edit_title" }}{{ else }}{{ T "customers.address.add" }}{{ end }} {{ helpLink "customers" }}</h1>
+</div>
+{{ if .errKey }}<div class="sync-banner" role="alert">{{ T .errKey }}</div>{{ end }}
+{{ if .SyncPrimary }}<div class="sync-banner" role="status">{{ T "customers.replica_note" }}</div>{{ end }}
+<form class="card cust-form" method="post" hx-boost="false" autocomplete="off"
+      action="{{ if .isEdit }}/ui/customers/{{ .idPath }}/addresses/{{ .row.ID }}{{ else }}/ui/customers/{{ .idPath }}/addresses{{ end }}">
+  {{ template "customer_address_fields" dict "Row" .row "Edit" .isEdit "Country" .country "ErrField" .errField "RepDel" $c.Delivery.Line "RepBill" $c.Billing.Line }}
+  <div class="cust-save">
+    <a class="btn secondary" href="/customers/{{ .idPath }}">{{ T "customers.form.cancel" }}</a>
+    <button class="btn primary" type="submit">{{ T "customers.form.save" }}</button>
+  </div>
+  <script src="/public/address-list.js?v={{ assetv "public/address-list.js" }}" defer></script>
+  <script src="/public/address-form.js?v={{ assetv "public/address-form.js" }}" defer></script>
+  <script src="/public/customer-ui.js?v={{ assetv "public/customer-ui.js" }}" defer></script>
+</form>
+{{ end }}

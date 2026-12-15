@@ -40,7 +40,7 @@ func sealCustomers(t *testing.T, keys *directivekey.Store, aad string, plaintext
 
 func TestCloudImportCustomers_OpensAppliesAndReportsCountsOnly(t *testing.T) {
 	dp := newCloudSyncTestDeps(t)
-	keys := directivekey.New()
+	keys := directivekey.Shared()
 	store := enroll.Effective(dp.Cfg).Marketplace.StoreID
 	aad := directivekey.CustomersAAD(store, "dir-1", "import_customers", "job-1", 2)
 	sealed := sealCustomers(t, keys, aad, map[string]any{
@@ -77,7 +77,7 @@ func TestCloudImportCustomers_OpensAppliesAndReportsCountsOnly(t *testing.T) {
 
 func TestCloudImportCustomers_RefusesWhatDoesNotOpen(t *testing.T) {
 	dp := newCloudSyncTestDeps(t)
-	keys := directivekey.New()
+	keys := directivekey.Shared()
 	store := enroll.Effective(dp.Cfg).Marketplace.StoreID
 	aad := directivekey.CustomersAAD(store, "dir-1", "import_customers", "job-1", 0)
 	sealed := sealCustomers(t, keys, aad, map[string]any{"source": "s", "rows": []map[string]any{{"row": 1, "name": "Cy Alder"}}})
@@ -101,7 +101,7 @@ func TestCloudImportCustomers_RefusesWhatDoesNotOpen(t *testing.T) {
 func TestCloudImportCustomers_SatelliteRefuses(t *testing.T) {
 	dp := newCloudSyncTestDeps(t)
 	setReplica(t, dp)
-	keys := directivekey.New()
+	keys := directivekey.Shared()
 	store := enroll.Effective(dp.Cfg).Marketplace.StoreID
 	aad := directivekey.CustomersAAD(store, "dir-1", "import_customers", "job-1", 0)
 	sealed := sealCustomers(t, keys, aad, map[string]any{"source": "s", "rows": []map[string]any{{"row": 1, "name": "Di Fenn"}}})
@@ -117,7 +117,7 @@ func TestCloudImportCustomers_SatelliteRefuses(t *testing.T) {
 
 func TestCloudImportCustomers_TooLargeOrBadPayload(t *testing.T) {
 	dp := newCloudSyncTestDeps(t)
-	keys := directivekey.New()
+	keys := directivekey.Shared()
 	store := enroll.Effective(dp.Cfg).Marketplace.StoreID
 	aad := directivekey.CustomersAAD(store, "dir-1", "import_customers", "job-1", 0)
 	big := sealCustomers(t, keys, aad, map[string]any{"source": "s", "rows": []map[string]any{{"row": 1, "name": strings.Repeat("x", 70*1024)}}})

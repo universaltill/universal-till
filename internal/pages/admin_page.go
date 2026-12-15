@@ -67,7 +67,7 @@ var adminGroupOrder = []struct {
 	headingKey string
 	keys       []string
 }{
-	{"admin.group.fiscal", []string{"/fiscal-register", "/fiscal-device"}},
+	{"admin.group.fiscal", []string{"/fiscal-register", "/ui/settings/fiscal-provider", "/ui/fiscal/unsigned-sales", "/fiscal-device"}},
 	{"admin.group.locations", []string{"/locations", "/registers"}},
 	{"admin.group.localization", []string{"/translations", "/country-settings"}},
 }
@@ -317,6 +317,9 @@ func registerAdmin(mux *http.ServeMux, d *common.Deps) {
 			"menuItems":   d.MenuSnapshot(),
 			"Groups":      groups,
 			"CurrentHref": current,
+		}
+		if canPerform(d, r, "settings") {
+			data["FiscalReminder"] = fiscalRegisterReminder(r.Context(), d)
 		}
 		if current != "" {
 			data["PanelHTML"] = embedAdminSection(mux, r, current)

@@ -1094,7 +1094,7 @@ func TestSetupWizardDE_HappyPathInstallsBasePluginSynchronously(t *testing.T) {
 		"country":     {"DE"},
 		"currency":    {"EUR"},
 		"store_name":  {"Ecke Laden"},
-		"till_name":   {"Till 1"},
+		"till_name":   {"Till 1"}, "city": {"Leeds"},
 	}, nil)
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("wizard setup: code=%d body=%s", rec.Code, rec.Body.String())
@@ -1121,7 +1121,7 @@ func TestSetupWizardDE_OfflineCompletesAndLeavesPendingForRetry(t *testing.T) {
 		"country":     {"DE"},
 		"currency":    {"EUR"},
 		"store_name":  {"Ecke Laden"},
-		"till_name":   {"Till 1"},
+		"till_name":   {"Till 1"}, "city": {"Leeds"},
 	}, nil)
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("wizard setup must complete even offline: code=%d body=%s", rec.Code, rec.Body.String())
@@ -1317,6 +1317,7 @@ func TestHandleInstallFromMarketplace_AppliesLocaleCatchUpForLanguagePack(t *tes
 	})
 	dp.Cfg.Marketplace = mkt.config()
 
+	pinStoreIdentity(t, dp)
 	mux := http.NewServeMux()
 	registerPluginAPI(mux, dp)
 	req := httptest.NewRequest(http.MethodPost, "/api/plugins/install-from-marketplace",
@@ -1369,6 +1370,7 @@ func TestHandleInstallFromMarketplace_LocaleCatchUpFindsListingBeyondFirstCatalo
 	mkt.setCatalogPageSize(1)
 	dp.Cfg.Marketplace = mkt.config()
 
+	pinStoreIdentity(t, dp)
 	mux := http.NewServeMux()
 	registerPluginAPI(mux, dp)
 	req := httptest.NewRequest(http.MethodPost, "/api/plugins/install-from-marketplace",
@@ -1439,7 +1441,7 @@ func TestSetupWizardLocalPathSetsTheFirstMainTillPrefix(t *testing.T) {
 	initTestPaths(t)
 	rec := postForm(mux, "/api/setup", url.Values{
 		"pin": {"2468"}, "pin_confirm": {"2468"}, "country": {"GB"}, "currency": {"GBP"},
-		"store_name": {"Corner Cafe"}, "till_name": {"Till 1"},
+		"store_name": {"Corner Cafe"}, "till_name": {"Till 1"}, "city": {"Leeds"},
 	}, nil)
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("wizard setup: code=%d body=%s", rec.Code, rec.Body.String())

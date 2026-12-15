@@ -3,6 +3,7 @@ package common
 import (
 	"context"
 	"database/sql"
+	"github.com/universaltill/universal-till/internal/galleryfetch"
 	"net/http"
 	"strconv"
 	"strings"
@@ -239,6 +240,12 @@ type Deps struct {
 	// loopback/empty endpoint; nil in bare-Deps tests — its methods are
 	// nil-safe.
 	NetReach *netreach.Monitor
+
+	// GalleryFetcher downloads the extra pictures of item galleries in the
+	// background and keeps them in a disk budget (ut-docs#7101, ADR-0218).
+	// Set on every till by StartGalleryFetch (a replica's loop idles: its files
+	// arrive over the asset sync); nil in tests and before start-up.
+	GalleryFetcher *galleryfetch.Fetcher
 
 	// SignerReach probes each fiscal signer's backend host for the per-signer
 	// known-offline check (ut-docs#3137): background, cached, never waited
@@ -602,6 +609,14 @@ func (d *Deps) SyncTarget(ctx context.Context) (base, bearer string, ok bool) {
 // is the reload's — the menu is still rebuilt from whatever loaded, matching
 // every call site's historical log-and-continue behavior.
 //
+// The compiles run BEFORE the lock (ut-docs#8091): WarmInstalled puts every
+// active uncompiled wasm module into the compile cache first, on a ctx that
+// outlives the caller's (a cancelled request must not push the cold compile
+// back under the lock; a ctx already dead on entry skips the warm, as Reload
+// fails before compiling anyway), so the Sync under PluginMu only does cache hits and
+// the menu render never waits on a cold compile. Its errors are logged by it,
+// never returned: Sync stays the one place a module is marked broken.
+//
 // Also refreshes the status-bar "Plugin updates available" chip
 // (RefreshPendingUpdates, ut-docs#2787): every lifecycle change funnels
 // through here, including ones a background tick would otherwise leave the
@@ -618,6 +633,9 @@ func (d *Deps) ReloadPlugins(ctx context.Context) error {
 	defer d.NudgeLink(fleetlink.ScopePlugins)
 	if d.Pm == nil {
 		return nil
+	}
+	if d.Pm.Wasm != nil && ctx.Err() == nil {
+		d.Pm.Wasm.WarmInstalled(context.WithoutCancel(ctx), d.Db) // ut-docs#8091
 	}
 	d.PluginMu.Lock()
 	defer d.PluginMu.Unlock()
@@ -650,7 +668,7 @@ func (d *Deps) rebuildLayoutLocked(ctx context.Context) {
 	t := d.templateAmends
 	d.MenuAmendments = withTemplate(t[uislot.MenuSlot], BuildMenuAmendments(d.Pm, restored), restored)
 	d.ItemsAmendments = withTemplate(t[uislot.ItemsSlot], BuildItemsAmendments(d.Pm), nil)
-	d.RailAmendments = withTemplate(t[uislot.RailSlot], BuildRailAmendments(d.Pm), nil)
+	d.RailAmendments = withTemplate(t[uislot.RailSlot], BuildRailAmendments(d.Pm), RailRestored(restored))
 	d.SettingsAmendments = withTemplate(t[uislot.SettingsSlot], BuildSettingsAmendments(d.Pm), nil)
 }
 
@@ -663,6 +681,7 @@ func (d *Deps) ReloadMenuAmendments(ctx context.Context) {
 	defer d.PluginMu.Unlock()
 	restored := RestoredMenuKeys(ctx, d.Settings)
 	d.MenuAmendments = withTemplate(d.templateAmends[uislot.MenuSlot], BuildMenuAmendments(d.Pm, restored), restored)
+	d.RailAmendments = withTemplate(d.templateAmends[uislot.RailSlot], BuildRailAmendments(d.Pm), RailRestored(restored))
 }
 
 // MenuAmendmentsSnapshot returns the Menu-slot amendments in force under

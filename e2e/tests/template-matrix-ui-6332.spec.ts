@@ -66,6 +66,7 @@ for (const lang of LANGS) {
       await expect(gb.or(showAll).first()).toBeVisible();
       if (!(await gb.isVisible())) await showAll.click();
       await gb.click();
+      await country.locator('input[name=city]').fill('Leeds'); // ut-docs#7717: required town or city
       await country.locator('[data-next]').click();
       await page.locator('input[name=store_name]').fill('Template Test Shop');
       await page.locator('input[name=till_name]').fill('Front till');

@@ -179,6 +179,19 @@ func TestFuncsForExposesQty(t *testing.T) {
 // verified here by temporarily moving the process's local zone away from
 // UTC, since in a UTC test runner (the common case) the two would be
 // indistinguishable by output alone.
+// ut-docs#7946: a SQLite datetime('now') value ("2006-01-02 15:04:05", UTC,
+// what a column DEFAULT writes) renders in the locale's date format, not raw.
+func TestFuncsForDate_SQLiteDatetimeNow(t *testing.T) {
+	InitI18n(realI18n(t), "en")
+	orig := time.Local
+	time.Local = time.UTC
+	t.Cleanup(func() { time.Local = orig })
+	dateFn := FuncsFor("de-DE")["date"].(func(any) string)
+	if got := dateFn("2026-03-09 07:24:39"); got != "09.03.2026" {
+		t.Errorf("date(datetime('now') value) = %q, want 09.03.2026", got)
+	}
+}
+
 func TestFuncsForExposesDate(t *testing.T) {
 	InitI18n(realI18n(t), "en")
 	funcs := FuncsFor("de-DE")
@@ -585,5 +598,15 @@ func TestFuncsFor_DatetimeBareEnFollowsShop_5748(t *testing.T) {
 	r := httptest.NewRequest("GET", "/?lang=en", nil)
 	if got := run(ResolveLocale(httptest.NewRecorder(), r)); got != "11/06/2025 21:33" {
 		t.Errorf("?lang=en on en-US shop = %q", got)
+	}
+}
+
+// The Card readers settings row shows "Last payment <datetime>": the stored
+// ISO stamp (with fractional seconds) must render as a readable date, never raw.
+func TestDatetime_StoredReaderStampIsNotRaw(t *testing.T) {
+	fn := FuncsFor("en-GB")["datetime"].(func(any) string)
+	got := fn("2026-11-26T00:55:25.235")
+	if strings.Contains(got, "T00:55") || strings.Contains(got, ".235") || got == "" {
+		t.Fatalf("datetime(%q) = %q, still raw", "2026-11-26T00:55:25.235", got)
 	}
 }

@@ -40,6 +40,14 @@ func main() {
 		fmt.Fprintln(os.Stderr, "gen-settings-registry:", err)
 		os.Exit(1)
 	}
+	mb, err := shopTypeMatrixJSON()
+	if err == nil {
+		err = os.WriteFile(shopTypeMatrixJSONPath, mb, 0o644)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "gen-settings-registry:", err)
+		os.Exit(1)
+	}
 }
 
 // writeClassesJSON renders the classes artefact and writes it to path,

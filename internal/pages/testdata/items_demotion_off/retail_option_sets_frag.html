@@ -1,0 +1,89 @@
+
+<div class="page-head">
+  <h1>Option sets</h1>
+  
+  <a class="btn secondary" href="/items" hx-get="/catalog" hx-target="#items-panel" hx-push-url="true"><span class="back-arrow" aria-hidden="true">←</span> Catalog</a>
+</div>
+
+<p class="muted">Reusable, named lists of values — like Size: S / M / L — that generate an item&#39;s variants in one step. Create a set once, then apply it to any item from its Catalog entry.</p>
+
+
+<div id="option-sets-list" class="option-sets-list">
+  
+  
+  
+  <div class="card">
+    <p class="muted" style="margin:0">No option sets yet — add one below (e.g. &#34;Size&#34; with the values S, M and L), then apply it to an item from its Catalog entry.</p>
+  </div>
+  
+
+  <form class="card option-set-new chip-add" hx-post="/api/catalog/option-set" hx-target="#option-sets-list" hx-swap="outerHTML">
+    <input type="text" name="name" required placeholder="Option set name — e.g. Size">
+    <button class="btn" type="submit">Add option set</button>
+  </form>
+</div>
+
+
+<nav class="items-rail-list" id="items-rail" hx-swap-oob="true">
+  
+    
+    <a class="items-row"
+       href="/catalog"
+       hx-get="/catalog" hx-target="#items-panel" hx-push-url="true"
+       >
+      <span class="items-text">
+        <span class="items-name">Catalog</span>
+        <span class="items-subtitle">Your products and services</span>
+      </span>
+    </a>
+    
+  
+    
+    <a class="items-row"
+       href="/categories"
+       hx-get="/categories" hx-target="#items-panel" hx-push-url="true"
+       >
+      <span class="items-text">
+        <span class="items-name">Categories</span>
+        <span class="items-subtitle">Organise your items</span>
+      </span>
+    </a>
+    
+  
+    
+    <a class="items-row"
+       href="/inventory"
+       hx-get="/inventory" hx-target="#items-panel" hx-push-url="true"
+       >
+      <span class="items-text">
+        <span class="items-name">Inventory</span>
+        <span class="items-subtitle">Track what&#39;s in stock</span>
+      </span>
+    </a>
+    
+  
+    
+    <a class="items-row"
+       href="/modifiers"
+       hx-get="/modifiers" hx-target="#items-panel" hx-push-url="true"
+       >
+      <span class="items-text">
+        <span class="items-name">Modifiers</span>
+        <span class="items-subtitle">Add extras to items at checkout</span>
+      </span>
+    </a>
+    
+  
+    
+    <a class="items-row is-current"
+       href="/catalog/option-sets"
+       hx-get="/catalog/option-sets" hx-target="#items-panel" hx-push-url="true"
+       aria-current="page">
+      <span class="items-text">
+        <span class="items-name">Option sets</span>
+        <span class="items-subtitle">Generate item variants from reusable lists</span>
+      </span>
+    </a>
+    
+  
+</nav>

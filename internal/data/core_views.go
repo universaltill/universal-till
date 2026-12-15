@@ -411,6 +411,17 @@ var coreViews = map[string]CoreView{
 	"settings.describe.v1": {
 		Name: "settings.describe.v1", Permission: "view:shop", DataClass: DataClassShop, Run: runSettingsDescribe,
 	},
+	// ut-docs#7467: the shop's tills and the stock location each belongs
+	// to (ids, names, the location's address), so a plugin page can list
+	// or pick a till. Its own class, view:registers, never view:sales;
+	// data class till_health (devices) so an ai.agent plugin needs
+	// ai.send.till_health and the audit role permission.
+	"shop.registers.v1": {
+		Name: "shop.registers.v1", Permission: "view:registers", DataClass: DataClassTillHealth,
+		Run: func(ctx context.Context, db *sql.DB, _ map[string]int) (any, error) {
+			return NewPOSRepo(db).ListRegisterViewRows(ctx)
+		},
+	},
 	// ut-docs#4045 (ADR-0121 §5 amendment): the same row under view:shop, a
 	// non-★ class, so a plugin that only shows prices (catalog.items.v1's
 	// price_minor) learns the decimals without view:sales, which also opens

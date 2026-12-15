@@ -78,6 +78,25 @@ const (
 	declineCodeReaderOffline = "reader_offline"
 	declineCodeReaderBusy    = "reader_busy"
 	declineCodeAuthFailed    = "auth_failed"
+	// Configuration / connectivity codes a card plugin prints when the
+	// payment never reached the card: not a card decline, so the cashier is
+	// not told the customer's card was declined.
+	declineCodeNoSecretKey      = "no_secret_key"
+	declineCodeInvalidSecretKey = "invalid_secret_key"
+	declineCodeNetworkError     = "network_error"
+	// Device refusals before any payment existed (internal/plugins
+	// tapDeclineWithReason): the reader could not start, is not in front, the
+	// shop is not set up for card payments, or this device is not confirmed.
+	declineCodeReaderNotReady      = "reader_not_ready"
+	declineCodeReaderNotForeground = "reader_not_foreground"
+	declineCodeNotOnboarded        = "not_onboarded"
+	declineCodeNotEnrolled         = "not_enrolled"
+	// ADR-0260 (card #8204): the reader choice or the Stripe App connection
+	// was refused before any payment existed.
+	declineCodeNoReaderChosen     = "no_reader_chosen"
+	declineCodeInvalidReader      = "invalid_reader"
+	declineCodeReaderModeMismatch = "reader_mode_mismatch"
+	declineCodeInvalidHostCred    = "invalid_host_credential"
 )
 
 // tenderDeclineKey maps a plugin decline to the message key shown to the
@@ -94,6 +113,28 @@ func tenderDeclineKey(exitErr *plugins.HandlerExitError) string {
 			return "pos.toast.payment_declined_reader_busy"
 		case declineCodeAuthFailed:
 			return "pos.toast.payment_declined_auth_failed"
+		case declineCodeNoSecretKey:
+			return "pos.toast.payment_declined_key_missing"
+		case declineCodeInvalidSecretKey:
+			return "pos.toast.payment_declined_key_rejected"
+		case declineCodeNetworkError:
+			return "pos.toast.payment_declined_network"
+		case declineCodeReaderNotReady:
+			return "pos.toast.payment_declined_reader_not_ready"
+		case declineCodeReaderNotForeground:
+			return "pos.toast.payment_declined_reader_not_foreground"
+		case declineCodeNotOnboarded:
+			return "pos.toast.payment_declined_not_onboarded"
+		case declineCodeNotEnrolled:
+			return "pos.toast.payment_declined_not_enrolled"
+		case declineCodeNoReaderChosen:
+			return "pos.toast.payment_declined_no_reader_chosen"
+		case declineCodeInvalidReader:
+			return "pos.toast.payment_declined_invalid_reader"
+		case declineCodeReaderModeMismatch:
+			return "pos.toast.payment_declined_reader_mode_mismatch"
+		case declineCodeInvalidHostCred:
+			return "pos.toast.payment_declined_connection_refresh"
 		}
 	}
 	return "pos.toast.payment_declined"
@@ -473,6 +514,11 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	for _, p := range payments {
 		payMethodIDs = append(payMethodIDs, p.MethodID)
 	}
+	// ut-docs#7093 (ux round 2 R2.1): on the reader app no record-only card
+	// leg; a no-op on every other build.
+	if err := readerCardGate(ctx, d, payMethodIDs); err != nil {
+		return "", err
+	}
 	if err := tapOfferGate(ctx, d, readerSource, saleInput.Offline, payMethodIDs); err != nil {
 		return "", err
 	}
@@ -746,6 +792,12 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 				ownCaptured = false
 				logging.L().Warnf("payment outcome UNKNOWN — method %q, amount %d, authorize_request_id %s: the card may have been charged; the till is locked on this tender until it is retried and settled — check the provider before taking another payment", p.MethodID, amount.Minor(), requestID)
 				return "", &paymentOutcomeUnknownError{Method: p.MethodID}
+			}
+			// ADR-0258: a missing provider key is fetched from the cloud in the
+			// background for the NEXT attempt; this sale never waits for it.
+			if exitErr != nil {
+				kickKeyPullOnDecline(exitErr.DeclineCode())
+				noteHostCredentialDecline(ctx, d, exitErr.DeclineCode())
 			}
 			// A definitive decline: earlier approved legs are returned and the
 			// request ids are spent (ut-docs#6602).
@@ -1147,6 +1199,9 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	// block above.
 	if signRes.Outcome.isFailure() || signRes.Outcome == fiscalSignSkippedOffline {
 		declareUnsignedFiscalSale(ctx, repo, saleID, actorID, signRes)
+		if signRes.Outcome != fiscalSignCannotSign {
+			noteFiscalSigningFailed(ctx, d)
+		}
 	}
 	// ut-docs#585 (contract v1.1.0): an approved answer that carried the §6
 	// KassenSichV evidence gets it persisted against the sale so both
@@ -1503,6 +1558,10 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 			// "this code is more than one thing" chooser: only that kind is
 			// acted on. Empty = look the code up as every kind.
 			Kind string `json:"kind,omitempty"`
+			// StaffID / StaffSkip (ut-docs#7941): the staff member the
+			// "who did it?" popup picked for this add, or the popup's Skip.
+			StaffID   string `json:"staffId,omitempty"`
+			StaffSkip bool   `json:"staffSkip,omitempty"`
 		}{Qty: 1}
 
 		if strings.Contains(r.Header.Get("Content-Type"), "application/json") {
@@ -1513,6 +1572,8 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 			in.CustomerID = r.Form.Get("customerId")
 			in.Src = r.Form.Get("src")
 			in.Kind = r.Form.Get("kind")
+			in.StaffID = strings.TrimSpace(r.Form.Get("staff_id"))
+			in.StaffSkip = r.Form.Get("staff_skip") == "1"
 			if q := r.Form.Get("qty"); q != "" {
 				if v, err := strconv.ParseFloat(q, 64); err == nil && v > 0 {
 					in.Qty = v
@@ -1543,6 +1604,13 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 		if !d.Engine.BeginBasketEdit() {
 			b := d.Engine.Basket()
 			b.ToastMessage = httpx.T(locale, "pos.tender.scan_refused")
+			b.ToastLevel = "error"
+			render(&b)
+			return
+		}
+		if tillRestartRefusesEdit(d) { // ut-docs#8118: the scan would be lost by the restart
+			b := d.Engine.Basket()
+			b.ToastMessage = httpx.T(locale, "pos.basket.till_restarting")
 			b.ToastLevel = "error"
 			render(&b)
 			return
@@ -1735,9 +1803,35 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 		// with its ref and never merged (pos.ScanRefLine), through the very
 		// same scan rules; every other scan adds as ever.
 		refIntent, hasRef := scanRefFrom(r.Context())
+
+		// ut-docs#7941: "who did it?". When the shop or the item asks and no
+		// staff member was chosen yet, show the picker instead of adding; the
+		// pick (or Skip) re-posts this same add. A plugin-added line, a
+		// scale-label line and a roster-less shop never ask, and a failed
+		// lookup fails OPEN: a sale is never blocked by this.
+		var lineStaff pos.LineStaff
+		if !hasRef && itemAllowed && baseOK && !base.QtyFromCode {
+			var asked bool
+			lineStaff, asked = resolveLineStaff(r.Context(), d, base, in.StaffID, in.StaffSkip)
+			if asked {
+				if staff, err := data.NewStaffRepo(d.Db).List(r.Context(), true); err == nil && len(staff) > 0 {
+					w.Header().Set("HX-Retarget", "#modifier-modal")
+					w.Header().Set("HX-Reswap", "innerHTML")
+					w.Header().Set("HX-Trigger-After-Swap", "open-modifier-modal")
+					httpx.RenderPartial("ui/partials/staff_picker.html", map[string]any{
+						"ItemName": base.Name, "Code": code, "Qty": in.Qty, "Src": in.Src, "Kind": in.Kind, "Staff": staff,
+					})(w, r)
+					return
+				}
+			}
+		}
 		addItem := func() (*pos.Basket, bool) {
 			if hasRef {
 				return d.Engine.ScanRefLine(code, in.Qty, refIntent.PluginID, refIntent.Ref)
+			}
+			if lineStaff.ID != "" {
+				b, found, _ := d.Engine.ScanQtyStaff(code, in.Qty, lineStaff)
+				return b, found
 			}
 			b, found, _ := d.Engine.ScanQtyWithResult(code, in.Qty)
 			return b, found
@@ -3096,6 +3190,9 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				// ut-docs#7206: the page plugin's opaque per-line ref.
 				PluginRef:   l.PluginRef,
 				PluginRefBy: l.PluginRefBy,
+				// ut-docs#7941: who did the line.
+				StaffID:   l.StaffID,
+				StaffName: l.StaffName,
 			})
 		}
 		blockedLines = append(blockedLines, gvTaxBlocked...)
@@ -3747,6 +3844,11 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 
+		// ut-docs#6925: the sale is committed; finish rendering (and record the
+		// recovery view) even when the client already dropped, like #6805's
+		// detached context.
+		r = r.WithContext(context.WithoutCancel(r.Context()))
+
 		// ut-docs#5416: a permitted raise of the tender discount is audited
 		// once the sale is committed.
 		if in.Discount > engineDiscount {
@@ -3780,6 +3882,10 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 		// writeTenderView swaps the post-tender view into #basket, plus the
 		// recent-sales journal out of band.
 		writeTenderView := func(viewHTML string) {
+			// ut-docs#6925: keep the exact view so a client that lost this
+			// response can re-show it (cashier engine only, ADR-0020).
+			d.Engine.RecordCompletedSale(pos.CompletedSale{SaleID: saleID, ReceiptNo: receiptNo,
+				Actor: getSessionUserID(r), ViewHTML: viewHTML})
 			w.Header().Set("Content-Type", "text/html")
 			w.WriteHeader(http.StatusOK)
 			journalView, jErr := ui.NewJournalView(funcs)
@@ -3942,8 +4048,11 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				trackingView.CustomerCopy = &receiptTrackingView{QRDataURI: qr, URL: u}
 			}
 		}
+		// ut-docs#8255: the customer block, as on paper. The suppressed
+		// (ADR-0124) case returned above, before any receipt markup.
+		custName, custLines := receiptCustomerLines(r.Context(), d, design, saleID)
 		receiptHTML, renderErr := renderReceipt(funcs, receiptNo, saleLines, payments, dbSubtotal, dbTax, dbTotal, d.CurrentState().TaxInclusive, discount.Minor(), discountType, discountRaw, legalBlocks, printerUnavailable, unsignedOverride, unsignedFiscalSigning, unsignedCannotSign, tseSignature, deviceReceipt,
-			shopNameOrEmpty(r.Context(), d), design, tableLabelForReceipt, issuedVouchers, printerCfg.ReceiptPolicy, receiptEvidence, trackingView, customerLocale, locale, saleInput.ChargesTotal().Minor(), withDisplayNo(repo.DisplayNoByReceipt(r.Context(), receiptNo)))
+			shopNameOrEmpty(r.Context(), d), design, tableLabelForReceipt, issuedVouchers, printerCfg.ReceiptPolicy, receiptEvidence, trackingView, customerLocale, locale, saleInput.ChargesTotal().Minor(), withDisplayNo(repo.DisplayNoByReceipt(r.Context(), receiptNo)), withTestShop(isTestShop(r.Context(), d)), withCustomer(custName, custLines))
 		if renderErr != nil {
 			printerUnavailable = true
 			receiptHTML = receiptPrinterWarningHTML(funcs["T"].(func(string) string), httpx.BrowserPrintOff(r), canPerform(d, r, "settings"))
@@ -4069,6 +4178,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 type receiptLine struct {
 	Name          string
 	SKU           string // only set when the receipt design shows SKUs
+	StaffName     string // only set when the receipt design shows staff (ut-docs#7941)
 	Qty           int
 	TotalAfterTax int64
 	// OrderType (ut-docs#1181, ADR-0073 Decision 7): set ONLY when the sale
@@ -4275,10 +4385,34 @@ func normalizeLegalLines(text string, lines []string) []string {
 // receiptOpt adds an optional field to the receipt view model.
 type receiptOpt func(map[string]any)
 
+// withTestShop marks the receipt of a test (sandbox) shop (ADR-0204,
+// ut-docs#8080): the template prints the TEST line top and bottom, in the
+// screen copy and the browser-print copy. Off leaves the view model, and so
+// the HTML, exactly as before.
+func withTestShop(on bool) receiptOpt {
+	return func(m map[string]any) {
+		if on {
+			m["TestShop"] = true
+		}
+	}
+}
+
 // withDisplayNo sets the order number (ut-docs#6663): shown large above the
 // receipt number, in the screen copy and the browser-print copy alike.
 func withDisplayNo(no string) receiptOpt {
 	return func(m map[string]any) { m["DisplayNo"] = no }
+}
+
+// withCustomer (ut-docs#8255): the customer block, same content and order as
+// the paper Meta block (buildReceiptDocIn). Empty name: no block.
+func withCustomer(name string, lines []string) receiptOpt {
+	return func(m map[string]any) {
+		if name == "" {
+			return
+		}
+		m["CustomerName"] = name
+		m["CustomerLines"] = lines
+	}
 }
 
 func renderReceipt(funcs template.FuncMap, receiptNo string, lines []pos.SaleLineInput, payments []pos.PaymentInput, subtotal, taxTotal, total int64, taxInclusive bool, saleDiscount int64, saleDiscountType string, saleDiscountRaw int64, legalBlocks []receiptLegalBlock, printerUnavailable bool, unsignedOverride bool, unsignedFiscalSigning bool, unsignedCannotSign bool, tseSignature *data.FiscalTSESignature, deviceReceipt *data.FiscalDeviceReceipt, storeName string, design receiptDesign, tableLabel string, issuedVouchers []receiptVoucherIssue, receiptPolicy string, receiptEvidence *data.FiscalReceiptEvidence, tracking *receiptTrackingView, customerLocale, screenLocale string, serviceCharge int64, opts ...receiptOpt) (string, error) {
@@ -4331,6 +4465,9 @@ func renderReceipt(funcs template.FuncMap, receiptNo string, lines []pos.SaleLin
 		}
 		if design.ShowSKU {
 			rl.SKU = l.SKU
+		}
+		if design.ShowStaff {
+			rl.StaffName = l.StaffName
 		}
 		rlines = append(rlines, rl)
 	}
@@ -4439,7 +4576,10 @@ func renderReceipt(funcs template.FuncMap, receiptNo string, lines []pos.SaleLin
 		// this renders, so neither answer can affect it.
 		"ReceiptPolicy": receiptPolicy,
 		"DesignHeader":  design.Header,
+		"LogoURL":       receiptLogoURL(design),
+		"LogoAlign":     design.LogoAlign,
 		"DesignFooter":  design.Footer,
+		"DesignVAT":     receiptVATLine(design, screenLocale),
 		"ShowTax":       design.ShowTax,
 		"ShowBarcode":   design.ShowBarcode,
 		// ut-docs#908: the customer order-tracking QR — nil means no block.
@@ -4601,6 +4741,9 @@ func saleCompletedEventFor(detail data.SaleDetail) plugins.SaleCompletedEvent {
 			OrderType:      l.OrderType,
 			Ref:            l.PluginRef,
 			RefPlugin:      l.PluginRefBy,
+			LineID:         l.ID,
+			StaffID:        l.StaffID,
+			StaffName:      l.StaffName,
 		})
 	}
 	for i, p := range detail.Payments {

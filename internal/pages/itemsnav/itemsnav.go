@@ -18,6 +18,9 @@
 package itemsnav
 
 import (
+	"strconv"
+	"strings"
+
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/uislot"
 )
@@ -29,8 +32,84 @@ import (
 // for the next section that lands before its own screen does, same as
 // before ut-docs#1911 (originally ut-docs#1897).
 type Section struct {
+	Key                  string // the uislot row key (what a template classes)
 	NameKey, SubtitleKey string
 	Href                 string // empty = not yet available
+	// Tucked: the row sits in the "More item tools" fold-out for this
+	// render (ADR-0190 amendment 6). Its route works exactly as before.
+	Tucked bool
+}
+
+// Rail is the /items rail for one render, split by the shop-type template's
+// class (ADR-0190 amendment 6, ut-docs#7429): the main rows, and the rows
+// the template tucked into the fold-out at the end of the list. Nothing is
+// stored: the split is derived on every render.
+type Rail struct {
+	Sections []Section // main rows, resolved order
+	More     []Section // tucked rows, resolved order
+}
+
+// ResolveRail is Resolve plus the split. demoted says which row keys are
+// tucked away for this render (common.Deps.ItemsDemoted); nil means none,
+// and the result is then exactly Resolve's rows with no More.
+func ResolveRail(locale string, amendments []uislot.Amendment, demoted func(key string) bool) Rail {
+	all := Resolve(locale, amendments)
+	if demoted == nil {
+		return Rail{Sections: all}
+	}
+	var r Rail
+	for _, s := range all {
+		if s.Href != "" && demoted(s.Key) {
+			s.Tucked = true
+			r.More = append(r.More, s)
+			continue
+		}
+		r.Sections = append(r.Sections, s)
+	}
+	// Three rows are fixed, so the main list cannot empty; if it ever did,
+	// list every row rather than render a rail with nothing in it.
+	if len(r.Sections) == 0 {
+		return Rail{Sections: all}
+	}
+	return r
+}
+
+// HasMore reports whether any row is tucked away.
+func (r Rail) HasMore() bool { return len(r.More) > 0 }
+
+// MoreOpen reports whether the fold-out renders open: only when the current
+// row is one of the tucked rows, so the operator sees where they are. No
+// open/closed state is kept anywhere.
+func (r Rail) MoreOpen(currentHref string) bool {
+	if currentHref == "" {
+		return false
+	}
+	for _, s := range r.More {
+		if s.Href == currentHref {
+			return true
+		}
+	}
+	return false
+}
+
+// MoreLabel is the fold-out's label with the number of rows inside, the
+// same words open and closed. Empty when nothing is tucked away.
+func (r Rail) MoreLabel(locale string) string {
+	if !r.HasMore() {
+		return ""
+	}
+	return strings.ReplaceAll(httpx.T(locale, "items.more.label"), "{count}", strconv.Itoa(len(r.More)))
+}
+
+// Fill puts the rail into a template data map under the names
+// items_rail.html reads. With nothing tucked away the three More* values
+// are empty and the partial renders exactly the rows it always did.
+func (r Rail) Fill(data map[string]any, locale, currentHref string) {
+	data["Sections"] = r.Sections
+	data["CurrentHref"] = currentHref
+	data["More"] = r.More
+	data["MoreOpen"] = r.MoreOpen(currentHref)
+	data["MoreLabel"] = r.MoreLabel(locale)
 }
 
 // Resolve returns the /items rail's rows for one render: uislot.CoreItems
@@ -46,6 +125,7 @@ func Resolve(locale string, amendments []uislot.Amendment) []Section {
 	out := make([]Section, len(resolved))
 	for i, e := range resolved {
 		out[i] = Section{
+			Key:         e.Key,
 			NameKey:     sectionLabel(locale, e),
 			SubtitleKey: e.SubtitleKey,
 			Href:        e.Href,

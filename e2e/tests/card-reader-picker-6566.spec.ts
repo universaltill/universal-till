@@ -144,6 +144,54 @@ test('O4: Confirm label isolates the amount and the reader name with bdi', async
   await expect(bdi).toHaveCount(2);
 });
 
+// ut-docs#8262: the Confirm label is two lines ("Pay <amount>" bold, "on <name>"
+// smaller), wraps by whole words, ellipsises a long name, shares a row with Back
+// while it fits and stacks when narrow. Geometry, not eyeballing.
+for (const w of [360, 480, 720]) {
+  test(`O5: Confirm label stays two clean lines with a long reader name at ${w}px`, async () => {
+    await page.setViewportSize({ width: w, height: 800 });
+    await openPicker(page);
+    const longName = 'Front counter wireless card reader terminal number TESTS710 upstairs annexe';
+    await page.locator('[data-reader-id=e2e-r4]').evaluate((e, n) => e.setAttribute('data-name', n), longName);
+    await page.locator('[data-reader-id=e2e-r4]').click();
+    const btn = page.getByTestId('card-reader-confirm');
+    const pay = btn.locator('.card-reader-confirm-pay');
+    const on = btn.locator('.card-reader-confirm-on');
+    await expect(pay).toHaveText(/^Pay /);
+    await expect(on).toContainText('on Front counter');
+    const m = await btn.evaluate((b) => {
+      const r = b.getBoundingClientRect();
+      const back = document.querySelector('[data-testid=card-reader-back]')!.getBoundingClientRect();
+      const p = b.querySelector('.card-reader-confirm-pay') as HTMLElement;
+      const o = b.querySelector('.card-reader-confirm-on') as HTMLElement;
+      const lh = parseFloat(getComputedStyle(o).lineHeight) || parseFloat(getComputedStyle(o).fontSize) * 1.2;
+      return {
+        h: r.height, w: r.width, overX: b.scrollWidth - b.clientWidth,
+        payLines: Math.round(p.getBoundingClientRect().height / (parseFloat(getComputedStyle(p).lineHeight) || 20)),
+        onLines: Math.round(o.getBoundingClientRect().height / lh),
+        onSize: parseFloat(getComputedStyle(o).fontSize), paySize: parseFloat(getComputedStyle(p).fontSize),
+        payWeight: Number(getComputedStyle(p).fontWeight), onAlign: getComputedStyle(o).textAlign,
+        sameRow: Math.abs(back.top - r.top) < 4, backH: back.height, vw: document.documentElement.clientWidth,
+        docOver: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
+    });
+    expect(m.h, 'tap target').toBeGreaterThanOrEqual(44);
+    expect(m.backH, 'back tap target').toBeGreaterThanOrEqual(44);
+    expect(m.payLines, 'amount line is one line').toBe(1);
+    expect(m.onLines, 'reader line clamps at two lines').toBeLessThanOrEqual(2);
+    expect(m.onSize, 'reader line is smaller').toBeLessThan(m.paySize);
+    expect(m.payWeight, 'amount line is bold').toBeGreaterThanOrEqual(600);
+    expect(m.onAlign).toBe('center');
+    expect(m.overX, 'no horizontal overflow in the button').toBeLessThanOrEqual(1);
+    expect(m.docOver, 'no page overflow').toBeLessThanOrEqual(1);
+    if (w >= 480) expect(m.sameRow, 'side by side when it fits').toBe(true);
+    else expect(m.sameRow, 'stacked when narrow').toBe(false);
+    expect(await on.evaluate((e) => getComputedStyle(e).textOverflow), 'long name is ellipsised').toBe('ellipsis');
+    // whole words: the text never breaks inside a word (no per-letter wrapping)
+    expect(await on.evaluate((e) => getComputedStyle(e).overflowWrap)).not.toBe('anywhere');
+  });
+}
+
 test('legacy till view: the page has no reader picker until Card is pressed', async () => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');

@@ -58,6 +58,16 @@ const (
 	// CardReaderSourcePaired is a phone reader enrolled through the pairing
 	// flow (ut-docs#6538); its identity is in card_reader_credentials.
 	CardReaderSourcePaired = "paired"
+	// CardReaderSourceAuto: added by the test-shop auto-add from the
+	// provider's reader list (ut-docs#8204, ADR-0260 §5).
+	CardReaderSourceAuto = "auto"
+
+	// CardReaderSourceFound is a reader the till found itself through the
+	// plugin's list op (Settings > Payments > Card readers > Find readers).
+	CardReaderSourceFound = "found"
+
+	CardReaderModeTest = "test"
+	CardReaderModeLive = "live"
 )
 
 var (
@@ -153,8 +163,11 @@ type CardReader struct {
 	Source            string
 	SortOrder         int
 	UnattendedDefault bool
-	LastUsedAt        string // "" = never used on this till
-	RemovedAt         string // "" = active
+	// Mode is the mode the reader was found in: CardReaderModeTest, CardReaderModeLive
+	// or "" (unknown). ADR-0260.
+	Mode       string
+	LastUsedAt string // "" = never used on this till
+	RemovedAt  string // "" = active
 }
 
 // CardReaderRepo is the data access for card_readers. All SQL for the
@@ -178,12 +191,12 @@ func (r *CardReaderRepo) OnSettingsChanged(fn func()) *CardReaderRepo {
 	return r
 }
 
-const cardReaderCols = `id, name, method_key, plugin_id, reader_ref, kind, source, sort_order, unattended_default, COALESCE(last_used_at,''), COALESCE(removed_at,''), transport, COALESCE(device_serial,''), COALESCE(bound_at,'')`
+const cardReaderCols = `id, name, method_key, plugin_id, reader_ref, kind, source, sort_order, unattended_default, COALESCE(last_used_at,''), COALESCE(removed_at,''), transport, COALESCE(device_serial,''), COALESCE(bound_at,''), mode`
 
 func scanCardReader(s rowScanner) (CardReader, error) {
 	var c CardReader
 	var un int
-	if err := s.Scan(&c.ID, &c.Name, &c.MethodKey, &c.PluginID, &c.ReaderRef, &c.Kind, &c.Source, &c.SortOrder, &un, &c.LastUsedAt, &c.RemovedAt, &c.Transport, &c.DeviceSerial, &c.BoundAt); err != nil {
+	if err := s.Scan(&c.ID, &c.Name, &c.MethodKey, &c.PluginID, &c.ReaderRef, &c.Kind, &c.Source, &c.SortOrder, &un, &c.LastUsedAt, &c.RemovedAt, &c.Transport, &c.DeviceSerial, &c.BoundAt, &c.Mode); err != nil {
 		return CardReader{}, err
 	}
 	c.UnattendedDefault = un == 1
@@ -326,6 +339,9 @@ func (r *CardReaderRepo) createTx(ctx context.Context, tx *sql.Tx, in CardReader
 	if in.Source == "" {
 		in.Source = CardReaderSourceManual
 	}
+	if in.Mode != "" && in.Mode != CardReaderModeTest && in.Mode != CardReaderModeLive {
+		return "", ErrCardReaderRef
+	}
 	var active int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM card_readers WHERE removed_at IS NULL`).Scan(&active); err != nil {
 		return "", cardReaderObs.wrap("create", err)
@@ -356,12 +372,12 @@ func (r *CardReaderRepo) createTx(ctx context.Context, tx *sql.Tx, in CardReader
 		sort = int(maxSort.Int64) + 1
 	}
 	if id != "" {
-		_, err = tx.ExecContext(ctx, `UPDATE card_readers SET name=?, plugin_id=?, kind=?, transport=?, device_serial=NULL, bound_at=NULL, source=?, sort_order=?, unattended_default=0, removed_at=NULL, updated_at=datetime('now') WHERE id=?`,
-			name, in.PluginID, in.Kind, in.Transport, in.Source, sort, id)
+		_, err = tx.ExecContext(ctx, `UPDATE card_readers SET name=?, plugin_id=?, kind=?, transport=?, device_serial=NULL, bound_at=NULL, source=?, sort_order=?, unattended_default=0, removed_at=NULL, mode=?, updated_at=datetime('now') WHERE id=?`,
+			name, in.PluginID, in.Kind, in.Transport, in.Source, sort, in.Mode, id)
 	} else {
 		id = uuid.NewString()
-		_, err = tx.ExecContext(ctx, `INSERT INTO card_readers(id,name,method_key,plugin_id,reader_ref,kind,transport,source,sort_order) VALUES(?,?,?,?,?,?,?,?,?)`,
-			id, name, in.MethodKey, in.PluginID, in.ReaderRef, in.Kind, in.Transport, in.Source, sort)
+		_, err = tx.ExecContext(ctx, `INSERT INTO card_readers(id,name,method_key,plugin_id,reader_ref,kind,transport,source,sort_order,mode) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+			id, name, in.MethodKey, in.PluginID, in.ReaderRef, in.Kind, in.Transport, in.Source, sort, in.Mode)
 	}
 	if err != nil {
 		return "", cardReaderObs.wrap("create", err)
@@ -689,29 +705,13 @@ func (r *CardReaderRepo) insertMigrated(ctx context.Context, method, pluginID, r
 			base = "Reader"
 		}
 	}
-	name := base
-	for i := 2; ; i++ {
-		taken, err := nameTaken(ctx, tx, name, "")
-		if err != nil {
-			return 0, cardReaderObs.wrap("migrate_legacy", err)
-		}
-		if !taken {
-			break
-		}
-		suffix := fmt.Sprintf(" %d", i)
-		rs := []rune(base)
-		if len(rs)+len(suffix) > MaxCardReaderNameLen {
-			rs = rs[:MaxCardReaderNameLen-len(suffix)]
-		}
-		name = string(rs) + suffix
-	}
-	var maxSort sql.NullInt64
-	if err := tx.QueryRowContext(ctx, `SELECT MAX(sort_order) FROM card_readers WHERE removed_at IS NULL`).Scan(&maxSort); err != nil {
+	name, err := uniqueReaderNameTx(ctx, tx, base)
+	if err != nil {
 		return 0, cardReaderObs.wrap("migrate_legacy", err)
 	}
-	sort := 0
-	if maxSort.Valid {
-		sort = int(maxSort.Int64) + 1
+	sort, err := nextReaderSortTx(ctx, tx)
+	if err != nil {
+		return 0, cardReaderObs.wrap("migrate_legacy", err)
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO card_readers(id,name,method_key,plugin_id,reader_ref,kind,transport,source,sort_order) VALUES(?,?,?,?,?,?,?,?,?)`,
 		uuid.NewString(), name, method, pluginID, ref, CardReaderKindCloud, CardReaderTransportInternet, CardReaderSourceMigrated, sort); err != nil {
@@ -721,4 +721,131 @@ func (r *CardReaderRepo) insertMigrated(ctx context.Context, method, pluginID, r
 		return 0, cardReaderObs.wrap("migrate_legacy", err)
 	}
 	return 1, nil
+}
+
+// uniqueReaderNameTx returns base, or base with a numeric suffix (cut to stay
+// within MaxCardReaderNameLen runes), so it is unused among active rows.
+func uniqueReaderNameTx(ctx context.Context, tx *sql.Tx, base string) (string, error) {
+	name := base
+	for i := 2; ; i++ {
+		taken, err := nameTaken(ctx, tx, name, "")
+		if err != nil {
+			return "", err
+		}
+		if !taken {
+			return name, nil
+		}
+		suffix := fmt.Sprintf(" %d", i)
+		rs := []rune(base)
+		if len(rs)+len(suffix) > MaxCardReaderNameLen {
+			rs = rs[:MaxCardReaderNameLen-len(suffix)]
+		}
+		name = string(rs) + suffix
+	}
+}
+
+// nextReaderSortTx is the sort_order after the last active row.
+func nextReaderSortTx(ctx context.Context, tx *sql.Tx) (int, error) {
+	var maxSort sql.NullInt64
+	if err := tx.QueryRowContext(ctx, `SELECT MAX(sort_order) FROM card_readers WHERE removed_at IS NULL`).Scan(&maxSort); err != nil {
+		return 0, err
+	}
+	if maxSort.Valid {
+		return int(maxSort.Int64) + 1, nil
+	}
+	return 0, nil
+}
+
+// DiscoveredReader is a reader the provider listed (ut-docs#8204).
+type DiscoveredReader struct {
+	MethodKey, PluginID, ReaderRef, Name string
+	// OnlyIfMethodEmpty: add only while the method has no active row.
+	OnlyIfMethodEmpty bool
+}
+
+// DiscoveredOutcome is what AddDiscovered did.
+type DiscoveredOutcome string
+
+const (
+	DiscoveredAdded DiscoveredOutcome = "added"
+	// DiscoveredAlreadyPresent: any row, active or removed, has (method, ref).
+	DiscoveredAlreadyPresent   DiscoveredOutcome = "already_present"
+	DiscoveredMethodHasReaders DiscoveredOutcome = "has_readers"
+	DiscoveredLimit            DiscoveredOutcome = "limit"
+)
+
+// DiscoveredResult carries the outcome and, when Added, the new row.
+type DiscoveredResult struct {
+	Outcome DiscoveredOutcome
+	Reader  CardReader
+}
+
+// AddDiscovered inserts a provider-listed reader as kind=cloud,
+// transport=internet, source=auto. Unlike Create it never revives a removed
+// row: a reader the manager removed stays removed. Idempotent on the
+// (method_key, reader_ref) unique index; a concurrent duplicate insert's
+// UNIQUE violation is AlreadyPresent, not an error.
+func (r *CardReaderRepo) AddDiscovered(ctx context.Context, in DiscoveredReader) (DiscoveredResult, error) {
+	if strings.TrimSpace(in.MethodKey) == "" || strings.TrimSpace(in.PluginID) == "" ||
+		!ValidCardReaderRef(in.ReaderRef) || in.MethodKey == PaymentMethodCardExternal {
+		return DiscoveredResult{}, ErrCardReaderRef
+	}
+	base, ok := cleanReaderName(in.Name)
+	if !ok {
+		return DiscoveredResult{}, ErrCardReaderName
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return DiscoveredResult{}, cardReaderObs.wrap("add_discovered", err)
+	}
+	defer tx.Rollback()
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM card_readers WHERE method_key = ? AND reader_ref = ?`, in.MethodKey, in.ReaderRef).Scan(&n); err != nil {
+		return DiscoveredResult{}, cardReaderObs.wrap("add_discovered", err)
+	}
+	if n > 0 {
+		return DiscoveredResult{Outcome: DiscoveredAlreadyPresent}, nil
+	}
+	if in.OnlyIfMethodEmpty {
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM card_readers WHERE method_key = ? AND removed_at IS NULL`, in.MethodKey).Scan(&n); err != nil {
+			return DiscoveredResult{}, cardReaderObs.wrap("add_discovered", err)
+		}
+		if n > 0 {
+			return DiscoveredResult{Outcome: DiscoveredMethodHasReaders}, nil
+		}
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM card_readers WHERE removed_at IS NULL`).Scan(&n); err != nil {
+		return DiscoveredResult{}, cardReaderObs.wrap("add_discovered", err)
+	}
+	if n >= MaxActiveCardReaders {
+		return DiscoveredResult{Outcome: DiscoveredLimit}, nil
+	}
+	name, err := uniqueReaderNameTx(ctx, tx, base)
+	if err != nil {
+		return DiscoveredResult{}, cardReaderObs.wrap("add_discovered", err)
+	}
+	sort, err := nextReaderSortTx(ctx, tx)
+	if err != nil {
+		return DiscoveredResult{}, cardReaderObs.wrap("add_discovered", err)
+	}
+	id := uuid.NewString()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO card_readers(id,name,method_key,plugin_id,reader_ref,kind,transport,source,sort_order) VALUES(?,?,?,?,?,?,?,?,?)`,
+		id, name, in.MethodKey, in.PluginID, in.ReaderRef, CardReaderKindCloud, CardReaderTransportInternet, CardReaderSourceAuto, sort); err != nil {
+		if isUniqueViolation(err) {
+			return DiscoveredResult{Outcome: DiscoveredAlreadyPresent}, nil
+		}
+		return DiscoveredResult{}, cardReaderObs.wrap("add_discovered", err)
+	}
+	if err := tx.Commit(); err != nil {
+		if isUniqueViolation(err) {
+			return DiscoveredResult{Outcome: DiscoveredAlreadyPresent}, nil
+		}
+		return DiscoveredResult{}, cardReaderObs.wrap("add_discovered", err)
+	}
+	// built from the inserted values: a post-commit Get that fails must not
+	// report an error for a row that exists.
+	return DiscoveredResult{Outcome: DiscoveredAdded, Reader: CardReader{
+		ID: id, Name: name, MethodKey: in.MethodKey, PluginID: in.PluginID, ReaderRef: in.ReaderRef,
+		Kind: CardReaderKindCloud, Transport: CardReaderTransportInternet, Source: CardReaderSourceAuto, SortOrder: sort,
+	}}, nil
 }

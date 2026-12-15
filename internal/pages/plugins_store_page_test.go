@@ -109,6 +109,8 @@ func TestPluginStoreJSErrorLookupCoversServerErrorKeys(t *testing.T) {
 		"plugins.install.error.retryable",
 		"plugins.install.error.configuration",
 		"plugins.install.error.incompatible",
+		"plugins.install.error.cloud_only",
+		"plugins.store.cloud_neutral",
 		"plugins.install.error.invalid_package",
 		"plugins.install.error.revoked",
 		"plugins.install.error.payment_conflict",

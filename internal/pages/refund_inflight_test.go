@@ -187,12 +187,13 @@ func TestRefundInFlight_StaleAskedInProcessReasks(t *testing.T) {
 func TestRefundInFlight_AskedBeforeRestartRefusedAfterReconcile(t *testing.T) {
 	rig := newDemoRig(t)
 	receipt := rig.sellOne(t)
+	// ut-docs#7398: boot warned it as till_restarted = unknown outcome, not "refunded".
 	leaveAsked(t, rig, receipt, "att-s")
 	before := len(rig.refunds())
 	ReconcilePaymentLegs(context.Background(), rig.dp, time.Now().Add(time.Minute))
 	rec := rig.postRefund(t, receipt, "att-s")
-	if rec.Code != http.StatusConflict || !strings.Contains(bodyText(rec), enText(t, "refund.error.refunded_not_recorded")) {
-		t.Fatalf("resubmit = %d %s, want 409 refunded_not_recorded", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusConflict || !strings.Contains(bodyText(rec), enText(t, "refund.error.restart_unconfirmed")) {
+		t.Fatalf("resubmit = %d %s, want 409 restart_unconfirmed", rec.Code, rec.Body.String())
 	}
 	if n := len(rig.refunds()); n != before {
 		t.Fatalf("provider calls %d -> %d, want unchanged", before, n)

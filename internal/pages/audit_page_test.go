@@ -82,12 +82,11 @@ func TestAuditPage_ManagerOnlyAndRendersRealData(t *testing.T) {
 
 // ut-docs#1632: the audit trail's CreatedAt column now renders through the
 // locale-aware `datetime` template func instead of the raw RFC3339 string.
-// time.Local pinned to UTC for determinism, same convention as
-// httpx.TestFuncsForExposesDate.
+// The expected wall clock is derived from time.Local, which the test only
+// reads: writing the global raced with plugin idle sweepers left running by
+// other tests in this package under -race (ut-docs#8065).
 func TestAuditPage_RendersLocaleFormattedCreatedAt(t *testing.T) {
-	orig := time.Local
-	time.Local = time.UTC
-	t.Cleanup(func() { time.Local = orig })
+	want := time.Date(2026, 1, 2, 10, 15, 0, 0, time.UTC).Local().Format("02.01.2006 15:04")
 
 	chdirRoot(t)
 	db := openPagesTestDB(t)
@@ -124,8 +123,8 @@ func TestAuditPage_RendersLocaleFormattedCreatedAt(t *testing.T) {
 	if strings.Contains(body, "2026-01-02T10:15:00Z") {
 		t.Fatalf("audit row must not show the raw RFC3339 timestamp: %s", body)
 	}
-	if !strings.Contains(body, "02.01.2026 10:15") {
-		t.Fatalf("audit row must show the de-DE-formatted date+time: %s", body)
+	if !strings.Contains(body, want) {
+		t.Fatalf("audit row must show the de-DE-formatted date+time %q: %s", want, body)
 	}
 }
 

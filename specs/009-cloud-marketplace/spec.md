@@ -3,7 +3,7 @@
 **Feature Branch**: `009-cloud-marketplace`  
 **Created**: 2025-12-03  
 **Status**: Draft  
-**Input**: User description: "it will be a market place which is implementing in another repo (https://github.com/universaltill/ut-market-place) and will deploy to the cloud. However, we can run it locally and connect to it and use it locally"
+**Input**: User description: "it will be a market place which is implementing in another repo (a separate repo, ut-market-place) and will deploy to the cloud. However, we can run it locally and connect to it and use it locally"
 
 **Scope Note**: The cloud marketplace (plugin store) is implementing and will be hosted in a separate repository/service. This spec covers the Universal Till POS client work needed to browse the remote catalog, fetch metadata, download plugin artifacts, install/uninstall/update them locally, and keep operating offline. No marketplace authoring, billing, or cloud hosting code lives in this repo.
 

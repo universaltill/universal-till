@@ -326,7 +326,7 @@ func TestLinkChip_EmptyOnAMainTill(t *testing.T) {
 
 func getRoster(t *testing.T, mux *http.ServeMux, role string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := auth.WithUser(httptest.NewRequest(http.MethodGet, "/ui/tills/roster", nil), auth.User{ID: "u1", Role: role})
+	req := auth.WithUser(httptest.NewRequest(http.MethodGet, "/ui/tills/section/others", nil), auth.User{ID: "u1", Role: role})
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	return rec
@@ -336,7 +336,6 @@ func getRoster(t *testing.T, mux *http.ServeMux, role string) *httptest.Response
 // version against the main till's, update state, queue, TLS pin.
 func TestTillsRoster_ShowsEachPeerLive(t *testing.T) {
 	f := newSyncLinkFixture(t)
-	registerTillsRoster(f.mux, f.dp)
 	linkedID := f.enrol(t, "Counter", "token-abc")
 	f.enrol(t, "Back room", "token-def")
 
@@ -528,7 +527,9 @@ func TestSyncPull_ContactIsTheAdminAnswerNotTheTickEnd(t *testing.T) {
 	primary := newPullTestPrimary(t)
 	var firstFollowUp time.Time
 	stalling := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/api/sync/admin") {
+		// The cloud-links poll (ut-docs#7183) deliberately runs BEFORE the
+		// admin request, so it is not a follow-up.
+		if !strings.HasPrefix(r.URL.Path, "/api/sync/admin") && r.URL.Path != "/api/sync/cloud-links" {
 			if firstFollowUp.IsZero() {
 				firstFollowUp = time.Now()
 			}

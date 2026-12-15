@@ -904,6 +904,18 @@ const cafeTaxCSV = "Name,SKU,Price,Tax rate,Takeaway tax\n" +
 	"Tea,T5,2.00,7,7\n" +
 	"Poster,T6,5.00,19,\n"
 
+// seedRateAskHook registers a tax.rate.ask hook row for pluginID — what the
+// rate-switch owner lookup (ut-docs#7473) finds the plugin by, in place of
+// its id.
+func seedRateAskHook(t *testing.T, db *sql.DB, pluginID string) {
+	t.Helper()
+	if _, err := db.Exec(
+		`INSERT INTO plugin_hooks (id, plugin_id, event, action, priority, is_active, config_json)
+		 VALUES (?, ?, ?, 'answer', 0, 1, '{}')`, "hook-"+pluginID, pluginID, taxRateAskEvent); err != nil {
+		t.Fatalf("seed tax.rate.ask hook for %s: %v", pluginID, err)
+	}
+}
+
 // installTaxDePlugin registers com.universaltill.tax-de as installed and
 // active — the same direct-seed shape tax_hook_cache_test.go uses.
 func installTaxDePlugin(t *testing.T, db *sql.DB) {
@@ -920,6 +932,7 @@ func installTaxDePlugin(t *testing.T, db *sql.DB) {
 		 VALUES ('com.universaltill.tax-de', 'German Tax', '1.0.0', 'plugin.wasm', 'wasm', 1)`); err != nil {
 		t.Fatalf("seed tax-de plugin: %v", err)
 	}
+	seedRateAskHook(t, db, "com.universaltill.tax-de")
 }
 
 // installTaxDePluginDisabled seeds ut-plugin-tax-de installed but disabled
@@ -937,6 +950,7 @@ func installTaxDePluginDisabled(t *testing.T, db *sql.DB) {
 		 VALUES ('com.universaltill.tax-de', 'German Tax', '1.0.0', 'plugin.wasm', 'wasm', 0)`); err != nil {
 		t.Fatalf("seed disabled tax-de plugin: %v", err)
 	}
+	seedRateAskHook(t, db, "com.universaltill.tax-de")
 }
 
 // itemTaxPair reads the (rate, takeaway) pair behind one imported item's tax

@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { watchConsole } from './helpers';
+import { watchConsole, ensureTipsPayee } from './helpers';
 
 // ut-docs#1287: refund.html, shifts.html and reports_tab_tips.html's forms
 // only ever handled htmx:responseError (a non-2xx HTTP response) — none
@@ -30,11 +30,12 @@ test('record-payout form: a dropped connection shows a visible message, not a de
   // not a bug this test should fail on.
   const assertClean = watchConsole(page, /^Failed to load resource:.*ERR_FAILED|^htmx:(afterRequest|sendError)$/);
 
+  const payeeId = await ensureTipsPayee(page, 'E2E Payee 1287');
   await page.goto('/reports');
   await page.locator('#report-tab-tips').click();
   await expect(page.locator('#tips-amount')).toBeVisible();
 
-  await page.locator('select[name="cashier_id"]').selectOption({ index: 1 }); // first real worker, whoever seeded this till
+  await page.locator('select[name="cashier_id"]').selectOption(payeeId);
   await page.locator('#tips-amount').fill('7.50');
   await expect(page.locator('#tips-amount-minor')).toHaveValue('750');
 

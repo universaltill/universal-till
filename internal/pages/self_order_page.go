@@ -2,6 +2,7 @@ package pages
 
 import (
 	"context"
+	"golang.org/x/text/language"
 	"net/http"
 	"slices"
 	"strings"
@@ -136,6 +137,7 @@ func registerSelfOrder(mux *http.ServeMux, d *common.Deps) {
 			"idleResetSecs": st.KioskIdleResetSeconds,
 			"shopName":      kioskShopName(r.Context(), d),
 			"languages":     selfOrderLanguages(locale),
+			"langGroups":    groupSelfOrderLanguages(selfOrderLanguages(locale), locale, shopCountryCode(d, r)),
 		})(w, r)
 	})
 
@@ -222,4 +224,58 @@ func kioskShopName(ctx context.Context, d *common.Deps) string {
 		return strings.TrimSpace(d.Cfg.StoreName)
 	}
 	return ""
+}
+
+// selfOrderGroupThreshold: with this many installed languages or fewer the
+// start screen keeps one flat row of buttons; beyond it the choice is grouped
+// (a flat list of 14 is hard for a customer to scan).
+const selfOrderGroupThreshold = 4
+
+// selfOrderLanguageGroups is the grouped start-screen picker: the languages a
+// customer most likely wants as large buttons side by side, and the rest
+// behind "More languages".
+type selfOrderLanguageGroups struct {
+	Primary []selfOrderLanguage
+	More    []selfOrderLanguage
+}
+
+// groupSelfOrderLanguages splits all by likelihood: the shop country's own
+// language (the likely language of that region from CLDR data, via
+// x/text/language, not a list kept here), the shop's default language, and
+// English, in that order, deduplicated by base language. Country unset or
+// unknown: the shop default and English only. nil (flat picker) when there are
+// few languages.
+func groupSelfOrderLanguages(all []selfOrderLanguage, current, country string) *selfOrderLanguageGroups {
+	if len(all) <= selfOrderGroupThreshold {
+		return nil
+	}
+	var wantBases []string
+	if country != "" {
+		if region, err := language.ParseRegion(strings.ToUpper(country)); err == nil {
+			if base, conf := language.Make("und-" + region.String()).Base(); conf != language.No {
+				wantBases = append(wantBases, base.String())
+			}
+		}
+	}
+	wantBases = append(wantBases, baseLang(current), "en")
+	g := &selfOrderLanguageGroups{}
+	used := map[int]bool{}
+	for _, b := range wantBases {
+		for i, l := range all {
+			if !used[i] && baseLang(l.Code) == b {
+				used[i] = true
+				g.Primary = append(g.Primary, l)
+				break
+			}
+		}
+	}
+	for i, l := range all {
+		if !used[i] {
+			g.More = append(g.More, l)
+		}
+	}
+	if len(g.More) == 0 || len(g.Primary) == 0 {
+		return nil
+	}
+	return g
 }

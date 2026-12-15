@@ -233,7 +233,7 @@ func TestTillRoleChange_ManagerOnlyAuditedAndShownOnRoster(t *testing.T) {
 	initTillRoleI18n(t)
 	dp := newSyncPairingGateTestDeps(t)
 	mux := http.NewServeMux()
-	registerTillsRoster(mux, dp)
+	registerTillsTabs(mux, dp) // the roster is the Other tills section
 	registerTillRole(mux, dp)
 	id, err := data.NewTillsRepo(dp.Db).InsertTill(t.Context(), "Counter", hashBearer("token-abc"))
 	if err != nil {

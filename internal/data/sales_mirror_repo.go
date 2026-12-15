@@ -95,23 +95,28 @@ type MirrorSale struct {
 
 // MirrorSaleLine is one copied sale line.
 type MirrorSaleLine struct {
-	ID              string               `json:"id"`
-	LineNo          int64                `json:"line_no"`
-	ItemID          *string              `json:"item_id"`
-	VariantID       *string              `json:"variant_id"`
-	NameSnapshot    string               `json:"name_snapshot"`
-	SKUSnapshot     *string              `json:"sku_snapshot"`
-	BarcodeSnapshot *string              `json:"barcode_snapshot"`
-	Quantity        float64              `json:"quantity"`
-	UnitPrice       int64                `json:"unit_price"`
-	LineDiscount    int64                `json:"line_discount"`
-	TaxRateBP       int64                `json:"tax_rate_bp"`
-	TaxAmount       int64                `json:"tax_amount"`
-	TotalBeforeTax  int64                `json:"total_before_tax"`
-	TotalAfterTax   int64                `json:"total_after_tax"`
-	OrderType       string               `json:"order_type"`
-	RefundOfLineID  *string              `json:"refund_of_line_id"`
-	Modifiers       []MirrorLineModifier `json:"modifiers"`
+	ID              string  `json:"id"`
+	LineNo          int64   `json:"line_no"`
+	ItemID          *string `json:"item_id"`
+	VariantID       *string `json:"variant_id"`
+	NameSnapshot    string  `json:"name_snapshot"`
+	SKUSnapshot     *string `json:"sku_snapshot"`
+	BarcodeSnapshot *string `json:"barcode_snapshot"`
+	Quantity        float64 `json:"quantity"`
+	UnitPrice       int64   `json:"unit_price"`
+	LineDiscount    int64   `json:"line_discount"`
+	TaxRateBP       int64   `json:"tax_rate_bp"`
+	TaxAmount       int64   `json:"tax_amount"`
+	TotalBeforeTax  int64   `json:"total_before_tax"`
+	TotalAfterTax   int64   `json:"total_after_tax"`
+	OrderType       string  `json:"order_type"`
+	RefundOfLineID  *string `json:"refund_of_line_id"`
+	// StaffID / StaffName (ut-docs#7941): who did the line. Additive on the
+	// LAN mirror wire: an older peer omits both (nil), and an older reader
+	// ignores them.
+	StaffID   *string              `json:"staff_id,omitempty"`
+	StaffName *string              `json:"staff_name,omitempty"`
+	Modifiers []MirrorLineModifier `json:"modifiers"`
 }
 
 // MirrorLineModifier is one copied line modifier.
@@ -487,7 +492,8 @@ FROM sales s LEFT JOIN tills t ON t.id = s.till_id
 WHERE s.id IN (%s) AND s.status IN ('completed', 'voided')`
 	mirrorLoadLinesSQL = `
 SELECT sale_id, id, line_no, item_id, variant_id, name_snapshot, sku_snapshot, barcode_snapshot, quantity, unit_price,
-  line_discount, tax_rate_bp, tax_amount, total_before_tax, total_after_tax, order_type, refund_of_line_id
+  line_discount, tax_rate_bp, tax_amount, total_before_tax, total_after_tax, order_type, refund_of_line_id,
+  staff_id, staff_name
 FROM sale_lines WHERE sale_id IN (%s) ORDER BY sale_id, line_no`
 	mirrorLoadModifiersSQL = `
 SELECT sale_line_id, id, group_id, option_id, group_name_snapshot, option_name_snapshot, price_delta_minor
@@ -586,7 +592,7 @@ func (r *SalesMirrorRepo) LoadMirrorSales(ctx context.Context, ids []string, src
 			var saleID string
 			l := MirrorSaleLine{Modifiers: []MirrorLineModifier{}}
 			if err := rows.Scan(&saleID, &l.ID, &l.LineNo, &l.ItemID, &l.VariantID, &l.NameSnapshot, &l.SKUSnapshot, &l.BarcodeSnapshot,
-				&l.Quantity, &l.UnitPrice, &l.LineDiscount, &l.TaxRateBP, &l.TaxAmount, &l.TotalBeforeTax, &l.TotalAfterTax, &l.OrderType, &l.RefundOfLineID); err != nil {
+				&l.Quantity, &l.UnitPrice, &l.LineDiscount, &l.TaxRateBP, &l.TaxAmount, &l.TotalBeforeTax, &l.TotalAfterTax, &l.OrderType, &l.RefundOfLineID, &l.StaffID, &l.StaffName); err != nil {
 				return fmt.Errorf("sales mirror: scan line: %w", err)
 			}
 			if s := out[saleID]; s != nil {

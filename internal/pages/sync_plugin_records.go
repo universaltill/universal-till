@@ -260,7 +260,10 @@ func containsString(list []string, s string) bool {
 // pauses during commit bursts) and touches only the outbox and the network.
 // 401/403/404/409/429/5xx/network keep every row and back off; a malformed-
 // batch 4xx rejects the batch; a 200 acts per record.
-func syncPushPluginRecords(ctx context.Context, d *common.Deps, client *http.Client, primary, bearer string) {
+//
+// It reports true when this till turned out to be promoted mid-step, so the
+// tick stops (ut-docs#5922).
+func syncPushPluginRecords(ctx context.Context, d *common.Deps, client *http.Client, primary, bearer string) bool {
 	repo := data.NewPluginRecordsRepo(d.Db)
 	plugins.SweepRecords(ctx, repo, time.Now())
 	defer plugins.RefreshRecordsProblems(ctx, repo)
@@ -270,17 +273,32 @@ func syncPushPluginRecords(ctx context.Context, d *common.Deps, client *http.Cli
 		due, err := repo.Due(ctx, now, data.RecordWireBatchMax, data.RecordWireBatchBytes)
 		if err != nil {
 			logging.L().Errorf("plugin records: read outbox: %v", err)
-			return
+			return false
 		}
-		if len(due) == 0 || !pushPluginRecordsBatch(ctx, d, repo, client, primary, bearer, due) {
-			return
+		if len(due) == 0 {
+			return false
+		}
+		// Re-check just before the POST: a promote earlier in the tick must
+		// not send to the old main. Narrows the race, cannot close it.
+		if !stillReplica(ctx, d) {
+			promotedMidPush()
+			return true
+		}
+		ok, promoted := pushPluginRecordsBatch(ctx, d, repo, client, primary, bearer, due)
+		if promoted {
+			promotedMidPush()
+			return true
+		}
+		if !ok {
+			return false
 		}
 	}
+	return false
 }
 
 // pushPluginRecordsBatch sends one batch and reports whether the caller may
 // send the next (only after a 200).
-func pushPluginRecordsBatch(ctx context.Context, d *common.Deps, repo *data.PluginRecordsRepo, client *http.Client, primary, bearer string, due []data.OutboxRecord) bool {
+func pushPluginRecordsBatch(ctx context.Context, d *common.Deps, repo *data.PluginRecordsRepo, client *http.Client, primary, bearer string, due []data.OutboxRecord) (ok, promoted bool) {
 	wire := make([]pluginRecordWire, 0, len(due))
 	for _, o := range due {
 		wire = append(wire, pluginRecordWire{PluginID: o.PluginID, Collection: o.Collection, ID: o.RecordID,
@@ -288,7 +306,7 @@ func pushPluginRecordsBatch(ctx context.Context, d *common.Deps, repo *data.Plug
 	}
 	raw, err := json.Marshal(map[string]any{"records": wire})
 	if err != nil {
-		return false
+		return false, false
 	}
 	backoffAll := func() {
 		now := time.Now().UTC()
@@ -300,7 +318,7 @@ func pushPluginRecordsBatch(ctx context.Context, d *common.Deps, repo *data.Plug
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(primary, "/")+"/api/sync/plugin-records", bytes.NewReader(raw))
 	if err != nil {
-		return false
+		return false, false
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+bearer)
@@ -308,7 +326,7 @@ func pushPluginRecordsBatch(ctx context.Context, d *common.Deps, repo *data.Plug
 	if err != nil {
 		logging.L().Infof("plugin records push: main till unreachable (%v) — will retry", err)
 		backoffAll()
-		return false
+		return false, false
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, pluginRecordsRespCap))
@@ -322,13 +340,13 @@ func pushPluginRecordsBatch(ctx context.Context, d *common.Deps, repo *data.Plug
 		for _, o := range due {
 			rejectOutboxRow(ctx, d, repo, o, data.RecordReasonBadBatch, now)
 		}
-		return false
+		return false, false
 	default:
 		// 401 (a rotated bearer heals it), 403 not_main, 404 (older main),
 		// 409 replaced, 429, 5xx: link or topology conditions, never data loss.
 		logging.L().Warnf("plugin records push: %s — will retry", resp.Status)
 		backoffAll()
-		return false
+		return false, false
 	}
 
 	var env struct {
@@ -338,7 +356,7 @@ func pushPluginRecordsBatch(ctx context.Context, d *common.Deps, repo *data.Plug
 	}
 	if json.Unmarshal(body, &env) != nil {
 		backoffAll()
-		return false
+		return false, false
 	}
 	type key struct{ p, c, id string }
 	byKey := make(map[key]pluginRecordResult, len(env.Data.Results))
@@ -363,12 +381,15 @@ func pushPluginRecordsBatch(ctx context.Context, d *common.Deps, repo *data.Plug
 			}
 		}
 	}
-	at := recordMainContact(ctx, d, time.Now())
-	_ = d.Settings.Set(ctx, "sync.last_push_at", at)
+	// The outbox rows above are settled whatever happens (the main took them);
+	// only the contact stamps are bookkeeping a promote must not receive.
+	if err := recordPushIfReplica(ctx, d, time.Now(), nil); errors.Is(err, data.ErrNotReplica) {
+		return false, true
+	}
 	if delivered > 0 {
 		logging.L().Infof("sync push: %d plugin record(s) delivered to the main till", delivered)
 	}
-	return true
+	return true, false
 }
 
 // rejectOutboxRow makes a row terminal and audits it (the card: "4xx =

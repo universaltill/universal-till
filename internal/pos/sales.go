@@ -144,8 +144,11 @@ type SaleInput struct {
 	Lines          []SaleLineInput
 	Payments       []PaymentInput
 	OriginalSaleID string // for returns; creates sale_links entry when set
-	Note           string
-	ReceiptNo      string
+	// RefundAttemptID (ut-docs#7846): for a return, the refund form's attempt
+	// id; recorded in this sale's tx so a resubmit is refused. "" = none.
+	RefundAttemptID string
+	Note            string
+	ReceiptNo       string
 	// DisplayNo (ut-docs#1817) is the short, customer-facing order number --
 	// an ADDITIONAL identity, never a substitute for ReceiptNo above. Same
 	// pre-allocated-vs-empty convention as ReceiptNo: "" (the live checkout
@@ -341,6 +344,10 @@ type SaleLineInput struct {
 	// an ordinary line. Stored on the sale line and echoed on sale.completed.
 	PluginRef   string
 	PluginRefBy string
+	// StaffID / StaffName (ut-docs#7941): who did this line, id plus a name
+	// snapshot. Stored on the sale line; a refund line copies them.
+	StaffID   string
+	StaffName string
 }
 
 // json tags (independent review, ut-docs#543): PaymentInput is never
@@ -575,6 +582,23 @@ var receiptAllocator = func(ctx context.Context, tx *sql.Tx, repo *data.POSRepo)
 // UNIQUE constraint on display_no to conflict against -- see migration 014.
 var displayNoAllocator = func(ctx context.Context, tx *sql.Tx, repo *data.POSRepo) (string, error) {
 	return repo.NextDisplayNo(ctx, tx)
+}
+
+// RemoteOrderNo (ADR-0259) is set by the pages layer on every till: on an
+// additional till it asks the main till for the sale's order number BEFORE
+// the sale's transaction opens (one LAN call, short timeout, never inside the
+// write lock) and says how the number is to be issued; nil or a main till
+// answer OrderNoLegacy. Overridable in tests.
+var RemoteOrderNo func(ctx context.Context, saleID, registerID string) (data.OrderNoMode, string)
+
+// allocateDisplayNoForSale is the live checkout's order number: the ADR-0259
+// scheme when it is in force, else displayNoAllocator (the per-till block).
+// A test that replaces displayNoAllocator keeps getting it.
+func allocateDisplayNoForSale(ctx context.Context, tx *sql.Tx, repo *data.POSRepo, saleID, registerID string, mode data.OrderNoMode, remote string) (string, error) {
+	if mode == data.OrderNoLegacy && !repo.OrderNoLocationActiveIn(ctx, tx) {
+		return displayNoAllocator(ctx, tx, repo)
+	}
+	return repo.AllocateOrderNo(ctx, tx, saleID, registerID, mode, remote)
 }
 
 func computeSaleTotals(in SaleInput) (subtotal, taxTotal, serviceCharge, voucherIssueTotal, total money.Money, err error) {
@@ -1126,6 +1150,13 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 		saleID = uuid.NewString()
 	}
 
+	// ADR-0259: an additional till asks the main till for the order number
+	// now, before any transaction is open.
+	orderNoMode, orderNoRemote := data.OrderNoLegacy, ""
+	if in.DisplayNo == "" && RemoteOrderNo != nil {
+		orderNoMode, orderNoRemote = RemoteOrderNo(ctx, saleID, in.RegisterID)
+	}
+
 	providedReceipt := in.ReceiptNo
 	tenderType := deriveTenderType(in.Payments)
 
@@ -1218,7 +1249,7 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 			displayNo := in.DisplayNo
 			if displayNo == "" {
 				var err error
-				displayNo, err = displayNoAllocator(ctx, tx, repo)
+				displayNo, err = allocateDisplayNoForSale(ctx, tx, repo, saleID, in.RegisterID, orderNoMode, orderNoRemote)
 				if err != nil {
 					return err
 				}
@@ -1338,6 +1369,8 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 					RefundOfLineID: l.RefundOfLineID,
 					PluginRef:      l.PluginRef,
 					PluginRefBy:    l.PluginRefBy,
+					StaffID:        l.StaffID,
+					StaffName:      l.StaffName,
 				})
 
 				for _, m := range l.Modifiers {
@@ -1527,6 +1560,11 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 			if in.SaleType == "return" && in.OriginalSaleID != "" {
 				if err := repo.InsertSaleLink(ctx, tx, uuid.NewString(), saleID, in.OriginalSaleID, "return"); err != nil {
 					return err
+				}
+				if in.RefundAttemptID != "" {
+					if err := repo.InsertRefundAttemptTx(ctx, tx, in.OriginalSaleID, in.RefundAttemptID, saleID); err != nil {
+						return err
+					}
 				}
 			}
 

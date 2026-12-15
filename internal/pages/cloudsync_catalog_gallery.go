@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"image"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,27 +11,26 @@ import (
 	"github.com/universaltill/universal-till/internal/cloudsync"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/fleetlink"
+	"github.com/universaltill/universal-till/internal/galleryfetch"
 	"github.com/universaltill/universal-till/internal/imaging"
+	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/catalog"
 	"github.com/universaltill/universal-till/internal/pages/common"
-	"github.com/universaltill/universal-till/internal/paths"
 )
 
 // set_catalog_image v2 (ut-docs#7101, ADR-0218): an item's gallery or one
 // variant's gallery. Position 1 of an item gallery is the thumbnail
-// (items/<id>/thumb.png, the file every reader and LAN sync already knows);
-// the others are g-<sha16>.png beside it, a variant's v-<variant>-<n>-<sha16>.png.
-// Every image is fetched and decoded BEFORE anything is written, so a failed
-// fetch leaves the gallery as it was. Files are written, then the rows replaced in
-// one transaction, then superseded files removed (best effort).
+// (items/<id>/thumb.png, the file every reader and LAN sync already knows):
+// it is fetched and written here, on the sync tick, exactly as a v1 image is,
+// so the sale screen's picture stays prompt. Everything else (positions 2..N
+// and every variant picture) is written as rows plus a "pending" state and
+// downloaded afterwards by the background galleryfetch.Fetcher: one image at a
+// time, 1024 px JPEG, inside a disk budget, off below a memory/disk floor. The
+// directive is applied as soon as the primary and the rows are in; a fetch
+// failure of an extra never fails it. Files are named g-<n>-<sha16>.jpg, a
+// variant's v-<variant>-<n>-<sha16>.jpg, beside thumb.png.
 
-const galleryAssetPrefix = "/public/assets/items/"
-
-func itemAssetDir(itemID string) string { return paths.Data("public", "assets", "items", itemID) }
-
-func galleryFileName(prefix string, n int, sum string) string {
-	return fmt.Sprintf("%s%d-%s.png", prefix, n, sum[:16])
-}
+func itemAssetDir(itemID string) string { return galleryfetch.ItemDir(itemID) }
 
 // removeGalleryFiles deletes files of one item whose name starts with prefix
 // and are not in keep (best effort: a leftover file is harmless, a missing one is not).
@@ -75,6 +73,7 @@ func cloudSetItemGallery(ctx context.Context, d *common.Deps, repo *data.Catalog
 		d.NudgeLink(fleetlink.ScopeAdmin)
 	}
 	variant := img.VariantID != ""
+	scope := galleryScope(img.ID, img.VariantID)
 	if img.Clear {
 		msg := fmt.Sprintf("images removed from item %s", name)
 		var err error
@@ -91,50 +90,58 @@ func cloudSetItemGallery(ctx context.Context, d *common.Deps, repo *data.Catalog
 		if err != nil {
 			return "", err
 		}
+		finishGallery(ctx, repo, img.ID, scope, nil)
 		audit("cloud_catalog_image_cleared", nil)
 		return msg, nil
 	}
 
-	// 1. fetch and decode everything first
-	pics := make([]image.Image, len(img.Images))
-	for i, ref := range img.Images {
-		if ref.Fetch == nil {
-			return "", errors.New("this till cannot download images right now; save the images again to retry")
-		}
-		raw, err := ref.Fetch(ctx)
-		if err != nil {
-			return "", err
-		}
-		if pics[i], err = imaging.PrepareThumb(raw); err != nil {
-			if errors.Is(err, imaging.ErrTooManyPixels) {
-				return "", fmt.Errorf("image %d from the cloud has too many pixels for this till", i+1)
-			}
-			return "", fmt.Errorf("image %d from the cloud could not be read as a PNG or JPEG", i+1)
-		}
-	}
-	// 2. files and the rows they will have
-	rows := make([]data.GalleryImage, len(img.Images))
-	keep := map[string]bool{}
 	prefix := "g-"
 	if variant {
 		prefix = "v-" + img.VariantID + "-"
 	}
-	beforeSHA := ""
+	// 1. the primary of an item gallery: fetched, decoded and written now,
+	// before any row, so a failed fetch leaves the gallery as it was.
+	// (A variant has no sale-screen picture: all of its pictures are extras.)
 	for i, ref := range img.Images {
-		file, url := "", ""
-		if i == 0 && !variant {
-			file = filepath.Join(itemAssetDir(img.ID), "thumb.png")
-			url = catalog.ItemThumbURL(img.ID)
-			beforeSHA = cloudsync.ServedImageSHA256(url)
-		} else {
-			fn := galleryFileName(prefix, i+1, ref.SHA256)
-			keep[fn] = true
-			file, url = filepath.Join(itemAssetDir(img.ID), fn), galleryAssetPrefix+img.ID+"/"+fn
+		if !variant && i == 0 && ref.Fetch == nil {
+			return "", errors.New("this till cannot download images right now; save the images again to retry")
 		}
-		if err := imaging.WriteThumbPNG(pics[i], file); err != nil {
+		if !galleryfetch.ValidFileName(galleryfetch.FileName(prefix, i+1, ref.SHA256, "jpg")) {
+			return "", fmt.Errorf("image %d of variant %s has no usable file name on this till", i+1, img.VariantID)
+		}
+	}
+	beforeSHA := ""
+	if !variant && len(img.Images) > 0 {
+		raw, err := img.Images[0].Fetch(ctx)
+		if err != nil {
 			return "", err
 		}
+		pic, err := imaging.PrepareThumb(raw)
+		if err != nil {
+			if errors.Is(err, imaging.ErrTooManyPixels) {
+				return "", errors.New("image 1 from the cloud has too many pixels for this till")
+			}
+			return "", errors.New("image 1 from the cloud could not be read as a PNG or JPEG")
+		}
+		beforeSHA = cloudsync.ServedImageSHA256(catalog.ItemThumbURL(img.ID))
+		if err := imaging.WriteThumbPNG(pic, filepath.Join(itemAssetDir(img.ID), "thumb.png")); err != nil {
+			return "", err
+		}
+	}
+	// 2. the rows they will have; extras point at files the fetcher fills in
+	rows := make([]data.GalleryImage, len(img.Images))
+	keep := map[string]bool{}
+	var specs []data.GalleryFileSpec
+	for i, ref := range img.Images {
+		if i == 0 && !variant {
+			rows[i] = data.GalleryImage{Path: catalog.ItemThumbURL(img.ID), Alt: ref.Alt}
+			continue
+		}
+		fn := galleryfetch.FileName(prefix, i+1, ref.SHA256, "jpg")
+		keep[fn] = true
+		url := galleryfetch.URL(img.ID, fn)
 		rows[i] = data.GalleryImage{Path: url, Alt: ref.Alt}
+		specs = append(specs, data.GalleryFileSpec{Path: url, SHA256: ref.SHA256})
 	}
 	// 3. rows in one transaction
 	var before []data.GalleryImage
@@ -154,6 +161,10 @@ func cloudSetItemGallery(ctx context.Context, d *common.Deps, repo *data.Catalog
 		return "", err
 	}
 	removeGalleryFiles(img.ID, prefix, keep)
+	finishGallery(ctx, repo, img.ID, scope, specs)
+	if d.GalleryFetcher != nil && len(specs) > 0 {
+		d.GalleryFetcher.Nudge()
+	}
 	if !variant {
 		catalog.RefreshBasketPhoto(ctx, d, repo, img.ID)
 	}
@@ -178,4 +189,26 @@ func keepOnly(rows []data.GalleryImage) map[string]bool {
 		k[filepath.Base(r.Path)] = true
 	}
 	return k
+}
+
+// galleryScope is the path prefix of the state rows one directive owns: an
+// item's extras, or one variant's pictures.
+func galleryScope(itemID, variantID string) string {
+	if variantID != "" {
+		return galleryfetch.AssetURLPrefix + itemID + "/v-" + variantID + "-"
+	}
+	return galleryfetch.AssetURLPrefix + itemID + "/g-"
+}
+
+// finishGallery records which files the new rows expect (pending until the
+// fetcher has them) and rewrites the item's gallery.json for replicas. Best
+// effort, like the superseded-file removal: the rows are the truth, and the
+// fetcher's start-up pass rebuilds a missing manifest.
+func finishGallery(ctx context.Context, repo *data.CatalogRepo, itemID, scope string, specs []data.GalleryFileSpec) {
+	if err := repo.SyncGalleryStates(ctx, scope, specs); err != nil {
+		logging.L().Errorf("gallery: record file states for item %s: %v", itemID, err)
+	}
+	if err := galleryfetch.RefreshManifest(ctx, repo, itemID); err != nil {
+		logging.L().Errorf("gallery: write gallery.json for item %s: %v", itemID, err)
+	}
 }

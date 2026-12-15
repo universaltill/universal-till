@@ -223,6 +223,68 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": data, "error": errField})
 	}
 
+	// checkFormTags reads and checks the item form's tags (ut-docs#7870)
+	// before the item itself is written. hasTags is false when the form
+	// carries none (the item's tags then stay as they are). ok is false
+	// once a refusal was written: the handler returns.
+	checkFormTags := func(w http.ResponseWriter, r *http.Request, itemID string) (tags []string, hasTags, ok bool) {
+		labels, hasTags, err := formTags(r)
+		if err == nil && hasTags {
+			tags, err = repo.CheckItemTags(r.Context(), itemID, labels)
+		}
+		if err != nil {
+			var te *data.TagError
+			if !errors.As(err, &te) && !errors.Is(err, data.ErrItemNotFound) {
+				log.Printf("[catalog] check tags for item %q: %v", itemID, err)
+			}
+			http.Error(w, tagErrorText(httpx.ResolveLocale(w, r), err), http.StatusBadRequest)
+			return nil, false, false
+		}
+		return tags, hasTags, true
+	}
+	// saveFormTags writes the checked tags after the item write. A failure
+	// here is rare (the check passed a moment ago): the item is saved, the
+	// tags are not, and the operator is told so.
+	saveFormTags := func(w http.ResponseWriter, r *http.Request, itemID string, tags []string) bool {
+		if err := repo.SetItemTags(r.Context(), itemID, tags); err != nil {
+			locale := httpx.ResolveLocale(w, r)
+			var te *data.TagError
+			if errors.As(err, &te) {
+				http.Error(w, tagErrorText(locale, err), http.StatusBadRequest)
+				return false
+			}
+			log.Printf("[catalog] save tags for item %s: %v", itemID, err)
+			http.Error(w, httpx.T(locale, "catalog.tags.save_failed"), http.StatusInternalServerError)
+			return false
+		}
+		return true
+	}
+
+	// The shop's tag vocabulary for the item form's type-ahead
+	// (ut-docs#7870): labels containing ?q=, prefix matches first, at most
+	// ?limit= (default 20, never more than the vocabulary limit). Managers
+	// only, like every catalogue route; read-only, so it is answered on
+	// every till from its own copy.
+	mux.HandleFunc("GET /api/catalog/tags", func(w http.ResponseWriter, r *http.Request) {
+		if !requireCatalogManagement(w, r) {
+			return
+		}
+		q := r.URL.Query().Get("q")
+		if len(q) > 4*catalogrules.MaxTagRunes {
+			q = ""
+		}
+		tags, err := repo.ListTagVocabulary(r.Context(), q, tagSuggestLimit(r.URL.Query().Get("limit")))
+		if err != nil {
+			log.Printf("[catalog] tag vocabulary: %v", err)
+			writeJSON(w, http.StatusInternalServerError, nil, httpx.T(httpx.ResolveLocale(w, r), "catalog.error.server"))
+			return
+		}
+		if tags == nil {
+			tags = []string{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"tags": tags}, "")
+	})
+
 	// Barcode → open product databases; pre-fills the new-item form
 	// (G15 increment 1). Back-office convenience only, fails soft offline.
 	mux.HandleFunc("GET /api/catalog/lookup", func(w http.ResponseWriter, r *http.Request) {
@@ -869,6 +931,15 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 		// the /items rail's own label key for this same destination.
 		// ut-docs#7203: the panel heading follows the shop type's relabel of
 		// this rail section (service: "Services"), like the rail itself.
+		// ut-docs#7870: every card carries its item's tags (one read for
+		// the shop). A failed read shows the list without tags.
+		if itemTags, err := repo.ListItemTags(r.Context()); err != nil {
+			log.Printf("[catalog] item tags: %v", err)
+		} else {
+			for i := range items {
+				items[i].Tags = itemTags[items[i].ID]
+			}
+		}
 		headingKey := "nav.catalog"
 		for _, sec := range itemsnav.Resolve(httpx.RequestLocale(r), d.ItemsAmendmentsSnapshot()) {
 			if sec.Href == "/catalog" {
@@ -894,6 +965,8 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 			"MissingFilterKey":      missingKey,
 			"BuiltinIconGroups":     common.ShopPickerIconGroups(r.Context(), data.NewSettingsRepo(d.Db)),
 			"ItemColors":            catalogtypes.ItemColors(),
+			"MaxTagsPerItem":        catalogrules.MaxTagsPerItem,
+			"MaxTagRunes":           catalogrules.MaxTagRunes,
 			"InItemsShell":          httpx.IsFragmentSwap(w, r),
 			"AICutout":              aiCutoutOffered(r),
 		}
@@ -913,6 +986,8 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 			filepath.Join("web", "ui", "partials", "photo_cutout.html"),
 			filepath.Join("web", "ui", "partials", "category_filter.html"),
 			filepath.Join("web", "ui", "partials", "category_filter_popover.html"),
+			// ut-docs#7870: the list's tag filter, beside the category filter.
+			filepath.Join("web", "ui", "partials", "tag_filter_popover.html"),
 			// ut-docs#6125: catalog.html's #item-form-modal title line includes
 			// the in-title Lock + exit-to-OS by its "dialog_status_inline" name.
 			filepath.Join("web", "ui", "partials", "record_dialog.html"),
@@ -925,7 +1000,7 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 		// gets the exact same full standalone page as before this card.
 		if httpx.IsFragmentSwap(w, r) {
 			httpx.RenderWith(catalogFiles, funcs)("content", data)(w, r)
-			itemsnav.WriteRailOOB(w, r, funcs, "/catalog", itemsnav.Resolve(httpx.RequestLocale(r), d.ItemsAmendmentsSnapshot()))
+			itemsnav.WriteRailOOB(w, r, funcs, "/catalog", itemsnav.ResolveRail(httpx.RequestLocale(r), d.ItemsAmendmentsSnapshot(), d.ItemsDemoted(r.Context())))
 			return
 		}
 		httpx.RenderWith(catalogFiles, funcs)("base", data)(w, r)
@@ -960,7 +1035,7 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 		// ut-docs#1950: same /items rail embedding as /catalog above.
 		if httpx.IsFragmentSwap(w, r) {
 			httpx.RenderContentFragment("ui/pages/modifiers.html", modifiersData)(w, r)
-			itemsnav.WriteRailOOB(w, r, httpx.FuncsFor(httpx.RequestLocale(r)), "/modifiers", itemsnav.Resolve(httpx.RequestLocale(r), d.ItemsAmendmentsSnapshot()))
+			itemsnav.WriteRailOOB(w, r, httpx.FuncsFor(httpx.RequestLocale(r)), "/modifiers", itemsnav.ResolveRail(httpx.RequestLocale(r), d.ItemsAmendmentsSnapshot(), d.ItemsDemoted(r.Context())))
 			return
 		}
 		httpx.Render("ui/pages/modifiers.html", modifiersData)(w, r)
@@ -997,7 +1072,7 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 		// ut-docs#1950: same /items rail embedding as /catalog above.
 		if httpx.IsFragmentSwap(w, r) {
 			httpx.RenderContentFragment("ui/pages/option_sets.html", optionSetsData)(w, r)
-			itemsnav.WriteRailOOB(w, r, httpx.FuncsFor(httpx.RequestLocale(r)), "/catalog/option-sets", itemsnav.Resolve(httpx.RequestLocale(r), d.ItemsAmendmentsSnapshot()))
+			itemsnav.WriteRailOOB(w, r, httpx.FuncsFor(httpx.RequestLocale(r)), "/catalog/option-sets", itemsnav.ResolveRail(httpx.RequestLocale(r), d.ItemsAmendmentsSnapshot(), d.ItemsDemoted(r.Context())))
 			return
 		}
 		httpx.Render("ui/pages/option_sets.html", optionSetsData)(w, r)
@@ -1394,10 +1469,32 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+		// ut-docs#7870: the form's tags are checked BEFORE the item is
+		// written, so a refused tag never leaves an item saved without
+		// the operator knowing; they are written right after it.
+		tags, hasTags, ok := checkFormTags(w, r, "")
+		if !ok {
+			return
+		}
 		itemID, err := pos.CreateItem(r.Context(), d.Db, itemInput)
 		if err != nil {
 			skuAwareError(w, r, http.StatusBadRequest, err)
 			return
+		}
+		if hasTags && !saveFormTags(w, r, itemID, tags) {
+			return
+		}
+		saveItemAskStaff(r, d, itemID)
+		// The Quick Buttons designer's "+ Add item": the new item is placed as a
+		// quick button (in its own category) right away.
+		if r.Form.Get("quick") == "1" && d.BtnStore != nil {
+			code := strings.TrimSpace(r.Form.Get("barcode"))
+			if code == "" {
+				code = strings.TrimSpace(r.Form.Get("sku"))
+			}
+			if err := d.BtnStore.Add(ui.Button{Label: strings.TrimSpace(r.Form.Get("name")), Code: code, ItemID: itemID}); err != nil {
+				log.Printf("[catalog] quick button for new item %s skipped: %v", itemID, err)
+			}
 		}
 		// Auto-fill flow: attach the looked-up barcode so the new item is
 		// instantly scannable, and save the source image as the tile thumb.
@@ -1463,6 +1560,11 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+		// ut-docs#7870: see the matching comment in /api/catalog/item.
+		tags, hasTags, ok := checkFormTags(w, r, itemInput.ID)
+		if !ok {
+			return
+		}
 		// Previous active state decides the OOB mode: an item that was
 		// INACTIVE before this update has no row in the table (inactive
 		// items are never rendered), so a reactivating save must APPEND its
@@ -1478,6 +1580,10 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 			skuAwareError(w, r, http.StatusBadRequest, err)
 			return
 		}
+		if hasTags && !saveFormTags(w, r, itemInput.ID, tags) {
+			return
+		}
+		saveItemAskStaff(r, d, itemInput.ID)
 		writeRowOOB(w, r, itemInput.ID, !wasActive)
 	})
 
@@ -2179,12 +2285,11 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 	// the same /public/assets/items/<id>/thumb.png the product tiles and
 	// designer use). Never the legacy web/public tree (ut-docs#4401).
 	//
-	// Deliberately NOT requirePrimary-gated (ut-docs#1689): item_images is
-	// explicitly excluded from sync_admin_repo.go's adminTables ("files
-	// don't travel — D2 limit"), so a photo uploaded on a replica is a
-	// replica-local fact, not a synced row that would silently revert on
-	// the next admin pull — unlike items/item_variants/item_barcodes/
-	// variant_barcodes below, which are.
+	// Deliberately NOT requirePrimary-gated (ut-docs#1689, changed 2026-12-13):
+	// the photo is stored here first so it shows at once, then queued for the
+	// main till (queueItemPhotoForMain), because the thumbnail row is now
+	// main-wins in the admin bundle: an unsent photo is protected from the
+	// pull until the main has it.
 	mux.HandleFunc("POST /api/catalog/item/image", func(w http.ResponseWriter, r *http.Request) {
 		if !requireCatalogManagement(w, r) {
 			return
@@ -2233,6 +2338,10 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 			log.Printf("[catalog] %v", err)
 		}
 		RefreshBasketPhoto(r.Context(), d, repo, itemID)
+		// Additional till: the photo shows here at once and goes to the main
+		// till, which stores it and hands it to every till (owner
+		// 2026-12-13). Offline it waits in item_photo_outbox.
+		queueItemPhotoForMain(r.Context(), d, itemID)
 		// The photo is a file on /api/sync/assets, not an admin-table row:
 		// no trigger moves for it, so tell linked tills to pull now
 		// (ADR-0114 §2) instead of at their 5-min floor.
@@ -2332,12 +2441,20 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 				}
 			}
 		}
+		// ut-docs#7101: how many pictures the item has (primary included); the
+		// Item image tab shows the read-only gallery under the current picture
+		// when it is more than one.
+		galleryCount := 0
+		if g, err := repo.ItemGallery(r.Context(), itemID); err == nil {
+			galleryCount = len(g)
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"selected_key":  selectedKey,
 			"is_custom":     isCustom,
 			"suggested_key": suggestedKey,
 			"thumbnail_url": thumbnailURL,
 			"fallback_key":  fallbackKey,
+			"gallery_count": galleryCount,
 		}, "")
 	})
 
@@ -2913,6 +3030,25 @@ func RefreshBasketPhoto(ctx context.Context, d *common.Deps, repo *data.CatalogR
 	d.SelfOrderSessions.SetItemImage(itemID, img) // nil-receiver-safe
 }
 
+// queueItemPhotoForMain queues the photo just stored for the main till when
+// this till follows one (no-op on a main or stand-alone till), and asks the
+// push loop to send it now. A failure is logged: the photo is on this till.
+func queueItemPhotoForMain(ctx context.Context, d *common.Deps, itemID string) {
+	if d == nil || d.Db == nil || d.SyncPrimaryURL(ctx) == "" {
+		return
+	}
+	raw, err := os.ReadFile(itemThumbFile(itemID))
+	if err != nil {
+		log.Printf("[catalog] queue photo of %s for the main till: %v", itemID, err)
+		return
+	}
+	if err := data.NewItemPhotoOutboxRepo(d.Db).Put(ctx, itemID, raw, time.Now()); err != nil {
+		log.Printf("[catalog] queue photo of %s for the main till: %v", itemID, err)
+		return
+	}
+	d.RequestSyncPush()
+}
+
 // ErrItemThumbRow marks a StoreItemPhoto whose file was written but whose
 // item_images row was not: the upload handler logs it (the photo is on
 // disk), the set_catalog_image directive fails on it (the cloud retry
@@ -3116,15 +3252,9 @@ func parseItemInput(r *http.Request) (pos.ItemInput, error) {
 		NetQuantityUnit:  nqUnit,
 		ItemType:         itemType,
 	}
-	if giftVoucher {
-		// A gift voucher is never goods: no stock, no weight, no net
-		// quantity, no ID check — the editor hides those fields, and the
-		// server makes it so whatever the form sent.
-		in.StockUntracked = true
-		in.IsWeighed = false
-		in.AgeRestricted = false
-		in.NetQuantityValue, in.NetQuantityUnit = nil, nil
-	}
+	// A gift voucher is never goods — the editor hides those fields, and the
+	// server makes it so whatever the form sent.
+	catalogtypes.ApplyItemTypeRules(&in)
 	return in, nil
 }
 
@@ -3396,4 +3526,27 @@ func addBtnNeutral(locale string) bool {
 	_, hasNeutral := httpx.TExact(locale, "catalog.add_btn")
 	_, hasLegacy := httpx.TExact(locale, "catalog.add_item_btn")
 	return useNeutralAddBtn(hasNeutral, hasLegacy)
+}
+
+// saveItemAskStaff stores the item form's "ask who did it" choice (ut-docs#7941):
+// "" follows the shop setting, "1" always asks, "0" never asks. A form that does
+// not carry the field (an older client, another caller) leaves the stored value
+// alone. A failed write is logged, never fails the item save.
+func saveItemAskStaff(r *http.Request, d *common.Deps, itemID string) {
+	vals, ok := r.Form["askStaff"]
+	if !ok || len(vals) == 0 || itemID == "" {
+		return
+	}
+	var v *bool
+	switch strings.TrimSpace(vals[0]) {
+	case "1":
+		t := true
+		v = &t
+	case "0":
+		f := false
+		v = &f
+	}
+	if err := data.NewStaffRepo(d.Db).SetItemAskStaff(r.Context(), itemID, v); err != nil {
+		log.Printf("[catalog] ask_staff for item %s not saved: %v", itemID, err)
+	}
 }

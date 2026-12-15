@@ -72,12 +72,34 @@ const ProblemKeyPairFailed = "enrol.pair_failed"
 // and returns the resulting status. Synchronous and bounded by ctx; the
 // till keeps selling offline whatever the outcome.
 func Pair(ctx context.Context, cfg *config.Config, kv Settings, code string) (Status, error) {
+	return pair(ctx, cfg, kv, code, "")
+}
+
+// PairRejoin is Pair after the operator confirmed an owner rejoin code
+// (ADR-0248, ut-docs#7913): rejoinDeviceID is the device id the cloud's
+// RejoinConfirmError named. This till then takes that identity over (same
+// device id, the cloud's name) and gives its own up. Nothing is written
+// before the cloud's 200; a replica, or a till with no approval key, refuses
+// before the code is sent.
+func PairRejoin(ctx context.Context, cfg *config.Config, kv Settings, code, rejoinDeviceID string) (Status, error) {
+	rejoinDeviceID = strings.TrimSpace(rejoinDeviceID)
+	if rejoinDeviceID == "" || len(rejoinDeviceID) > maxReplaceDeviceID {
+		return CurrentStatus(), errors.New("pair: no rejoin target to confirm")
+	}
+	return pair(ctx, cfg, kv, code, rejoinDeviceID)
+}
+
+func pair(ctx context.Context, cfg *config.Config, kv Settings, code, rejoinID string) (Status, error) {
 	code = strings.TrimSpace(code)
 	in, err := pairInputRefusal(ctx, cfg, kv, code)
 	if err != nil {
 		return CurrentStatus(), err
 	}
 	m, replica := in.m, in.replica
+	if rejoinID != "" && replica {
+		// A satellite or additional till taking a main identity is slice 2.
+		return CurrentStatus(), ErrRejoinReplica
+	}
 	// Serialized with registration (RegisterNow and the background loop),
 	// so nothing registers the old device id mid-pair.
 	if !acquireAttempt(ctx) {
@@ -100,7 +122,7 @@ func Pair(ctx context.Context, cfg *config.Config, kv Settings, code string) (St
 	// UT-1b). A refusal leaves it exactly as it was; only a cloud without
 	// moves, a code for its own shop, or an old shop that no longer vouches
 	// for a till with no history falls through to the ordinary pairing.
-	if !replica {
+	if !replica && rejoinID == "" {
 		if outcome, err := pairMove(ctx, cfg, kv, code); outcome == moveDone {
 			return CurrentStatus(), err
 		}
@@ -113,7 +135,21 @@ func Pair(ctx context.Context, cfg *config.Config, kv Settings, code string) (St
 	curID := currentDeviceID(ctx, kv)
 	var a pairAnswer
 	id := ""
-	if rj := rejoinProof(curID, code); rj != nil && rejoinCapable(ctx, m.EndpointURL) {
+	if rejoinID != "" {
+		// ADR-0248: an owner-confirmed takeover. One request under a fresh id
+		// (the proof of the old id travels as release_old), never the
+		// same-device attempt above.
+		newID := "till-" + uuid.NewString()
+		a, err = postPairOpts(ctx, m.EndpointURL, code, newID, name, buildinfo.Version,
+			pairOpts{releaseOld: rejoinProof(curID, code), rejoinDeviceID: rejoinID, bearer: m.MerchantToken})
+		if err != nil {
+			if !errors.Is(err, ErrRejoinNoKey) {
+				log.WarnProblemf(ProblemKeyPairFailed, "enrolment: rejoining as the shop's till failed: %v (ADR-0248)", err)
+			}
+			return CurrentStatus(), err
+		}
+		id = newID
+	} else if rj := rejoinProof(curID, code); rj != nil && rejoinCapable(ctx, m.EndpointURL) {
 		a, err = postPairOpts(ctx, m.EndpointURL, code, curID, name, buildinfo.Version, pairOpts{rejoin: rj})
 		switch {
 		case err == nil:
@@ -144,10 +180,13 @@ func Pair(ctx context.Context, cfg *config.Config, kv Settings, code string) (St
 	}
 	// ADR-0222 §5: never adopt an answer naming another device. A cloud that
 	// names none (older) is accepted.
-	if a.deviceID != "" && a.deviceID != id {
+	if !answerDeviceOK(a, id, rejoinID) {
 		err := fmt.Errorf("%w: answered for another device", errPairAnswerRejected)
 		log.WarnProblemf(ProblemKeyPairFailed, "enrolment: pairing this till with a shop failed: %v (ADR-0222 §5)", err)
 		return CurrentStatus(), err
+	}
+	if rejoinID != "" {
+		id = a.rejoined.DeviceID // the adopted identity (ADR-0248)
 	}
 	storeID, merchantID, token := a.storeID, a.merchantID, a.token
 	if replica && storeID != own {
@@ -157,12 +196,20 @@ func Pair(ctx context.Context, cfg *config.Config, kv Settings, code string) (St
 	// 3. Only now clear the old identity and adopt the answer.
 	oldStore := resetIdentityForPair(ctx, kv, replica, id)
 	adoptPaired(ctx, kv, replica, id, storeID, merchantID, token)
+	if a.rejoined != nil && rejoinID != "" {
+		adoptRejoinedName(ctx, kv, a.rejoined)
+	}
 	storeLeft(oldStore, storeID)
 	logging.ResolveProblems(ProblemKeyPairFailed)
 	log.Infof("enrolment: this till is now paired with store %s as device %s (ADR-0222 §9)", storeID, id)
 	kickApprovalKeyReport(context.WithoutCancel(ctx), m, nil) // ut-docs#5127
 	return CurrentStatus(), nil
 }
+
+// IsReplicaTill reports whether this till is a satellite or additional till
+// of a main till (it holds a primary URL); such a till cannot rejoin as a
+// main till (ErrRejoinReplica).
+func IsReplicaTill(ctx context.Context, kv Settings) bool { return isReplica(ctx, kv) }
 
 // pairInput is what the refusal checks learned, reused by Pair.
 type pairInput struct {
@@ -340,6 +387,7 @@ type pairAnswer struct {
 	deviceID                   string // data.device_id, "" from a cloud that names none
 	store                      *PairProfile
 	replaced                   *ReplacedTill // a confirmed replace's old till (ut-docs#5058)
+	rejoined                   *RejoinedTill // a confirmed takeover's identity (ADR-0248)
 }
 
 // PairProfile is the cloud's data.store block (ADR-0166 §3). Empty strings
@@ -437,18 +485,72 @@ type MainTillOnlineError struct{ LastSeen string }
 
 func (e *MainTillOnlineError) Error() string { return "pair: the main till is still online" }
 
+// ADR-0248 (ut-docs#7913): an owner rejoin code, minted on my. from a dead
+// till's row, makes the installing device that same till again. The wire names
+// mirror ut-cloud's internal/paircontract.
+const (
+	rejoinDeviceIDField       = "rejoin_device_id"
+	rejoinConfirmRequiredCode = "rejoin_confirm_required"
+)
+
+// ErrRejoinNoKey: a takeover needs this install's own approval key (the cloud
+// pins it as the till's new key); without one nothing is sent.
+var ErrRejoinNoKey = errors.New("this install has no approval key yet; restart and try again")
+
+// ErrRejoinReplica: a replica (additional or satellite till) cannot take a
+// main till's identity (ADR-0248 slice 1).
+var ErrRejoinReplica = errors.New("a satellite or additional till cannot take over a main till's identity")
+
+// RejoinedTill is the identity a takeover gives this install: the cloud's
+// row, whose name and role win over anything typed here.
+type RejoinedTill struct {
+	DeviceID string `json:"device_id"`
+	Name     string `json:"name"`
+	Role     string `json:"role"`
+	MainTill bool   `json:"main_till"`
+	LastSeen string `json:"last_seen,omitempty"`
+}
+
+// RejoinConfirmError: the code is an owner rejoin code that the till has not
+// confirmed yet (409 rejoin_confirm_required). The code stays usable. Till is
+// the identity it would take (send Till.DeviceID back as rejoin_device_id),
+// Store the shop block a 200 sends.
+type RejoinConfirmError struct {
+	Till  RejoinedTill
+	Store *PairProfile
+}
+
+func (e *RejoinConfirmError) Error() string { return "pair: confirm rejoining as the shop's till" }
+
+// answerDeviceOK is ADR-0222 §5 as relaxed by ADR-0248 §5: an answer naming
+// another device than the one asked for is refused, except a confirmed
+// takeover whose answer names, three times and identically, the device the
+// operator confirmed (rejoin_device_id, data.device_id, data.rejoined). A
+// confirmed request needs that answer; an unconfirmed one never gets it.
+func answerDeviceOK(a pairAnswer, askedID, rejoinID string) bool {
+	if rejoinID != "" {
+		return a.rejoined != nil && a.deviceID != "" &&
+			a.rejoined.DeviceID == a.deviceID && a.deviceID == rejoinID
+	}
+	return a.deviceID == "" || a.deviceID == askedID
+}
+
+// adoptRejoinedName gives the till the cloud's name for the identity (a
+// main or standalone till's name is till.name; the caller never runs this
+// for a replica).
+func adoptRejoinedName(ctx context.Context, kv Settings, r *RejoinedTill) {
+	if name := clampText(r.Name, 80); name != "" {
+		if err := kv.Set(ctx, keyTillName, name); err != nil {
+			logging.L().Warnf("enrolment: rejoin: persist the till name: %v", err)
+		}
+	}
+}
+
 // ReplacedTill is a confirmed replace's data.replaced: the till this one
 // took over from.
 type ReplacedTill struct {
 	DeviceID string `json:"device_id"`
 	Name     string `json:"name"`
-}
-
-// postPairFull is postPair with the optional first_till flag and the whole
-// answer. replaceDeviceID confirms a replace code (sent only with
-// firstTill).
-func postPairFull(ctx context.Context, endpoint, code, deviceID, deviceName, version string, firstTill bool, replaceDeviceID string) (pairAnswer, error) {
-	return postPairOpts(ctx, endpoint, code, deviceID, deviceName, version, pairOpts{firstTill: firstTill, replaceDeviceID: replaceDeviceID})
 }
 
 // pairOpts are the optional parts of a /pair request.
@@ -460,6 +562,12 @@ type pairOpts struct {
 	// (ut-cloud paircontract.ReleaseOldField): the rejoin proof for that old
 	// id. Sent only when the pairing itself uses another id.
 	releaseOld *rejoinBlock
+	// rejoinDeviceID confirms an owner rejoin code (ADR-0248); needs the key.
+	rejoinDeviceID string
+	// bearer is this install's current device token, the cloud's proof of the
+	// old identity for a takeover's release_old (ut-cloud rejoin_code.go,
+	// like a move's). Never logged.
+	bearer string
 }
 
 // rejoinBlock is the request's "rejoin" object (ADR-0222 §9; ut-cloud
@@ -554,6 +662,12 @@ func postPairOpts(ctx context.Context, endpoint, code, deviceID, deviceName, ver
 	if o.releaseOld != nil && o.releaseOld.DeviceID != deviceID {
 		body[releaseOldField] = o.releaseOld
 	}
+	if o.rejoinDeviceID != "" {
+		if _, ok := body["approval_key"]; !ok {
+			return none, ErrRejoinNoKey
+		}
+		body[rejoinDeviceIDField] = o.rejoinDeviceID
+	}
 	if firstTill {
 		body["first_till"] = true
 		if replaceDeviceID != "" {
@@ -570,6 +684,9 @@ func postPairOpts(ctx context.Context, endpoint, code, deviceID, deviceName, ver
 		return none, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if o.bearer != "" && o.releaseOld != nil {
+		req.Header.Set("Authorization", "Bearer "+o.bearer)
+	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		return none, fmt.Errorf("pair request: %w", err)
@@ -586,6 +703,7 @@ func postPairOpts(ctx context.Context, endpoint, code, deviceID, deviceName, ver
 				} `json:"existing_till"`
 				Store    *PairProfile `json:"store"`
 				LastSeen string       `json:"last_seen"`
+				Till     RejoinedTill `json:"till"`
 			} `json:"data"`
 			Error struct {
 				Code string `json:"code"`
@@ -614,6 +732,15 @@ func postPairOpts(ctx context.Context, endpoint, code, deviceID, deviceName, ver
 			}
 			return none, &ReplaceConfirmError{DeviceID: id, Name: clampText(et.Name, 80), LastUsedAt: clampText(et.LastUsedAt, 40), Store: fail.Data.Store}
 		}
+		if resp.StatusCode == http.StatusConflict && errCode == rejoinConfirmRequiredCode {
+			t := fail.Data.Till
+			t.DeviceID = strings.TrimSpace(t.DeviceID)
+			if t.DeviceID == "" || len(t.DeviceID) > maxReplaceDeviceID {
+				return none, &RegisterHTTPError{Op: "pair", Status: resp.StatusCode, Code: errCode, Body: msg}
+			}
+			t.Name, t.Role, t.LastSeen = clampText(t.Name, 80), clampText(t.Role, 40), clampText(t.LastSeen, 40)
+			return none, &RejoinConfirmError{Till: t, Store: fail.Data.Store}
+		}
 		if firstTill && resp.StatusCode == http.StatusConflict && errCode == mainTillOnlineCode {
 			return none, &MainTillOnlineError{LastSeen: clampText(fail.Data.LastSeen, 40)}
 		}
@@ -627,6 +754,7 @@ func postPairOpts(ctx context.Context, endpoint, code, deviceID, deviceName, ver
 			DeviceToken string        `json:"device_token"`
 			Store       *PairProfile  `json:"store"`
 			Replaced    *ReplacedTill `json:"replaced"`
+			Rejoined    *RejoinedTill `json:"rejoined"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(raw, &ok); err != nil {
@@ -644,6 +772,9 @@ func postPairOpts(ctx context.Context, endpoint, code, deviceID, deviceName, ver
 	a := pairAnswer{storeID: d.StoreID, merchantID: d.MerchantID, deviceID: strings.TrimSpace(d.DeviceID), token: d.DeviceToken, store: d.Store}
 	if r := d.Replaced; r != nil && strings.TrimSpace(r.DeviceID) != "" {
 		a.replaced = &ReplacedTill{DeviceID: clampText(r.DeviceID, maxReplaceDeviceID), Name: clampText(r.Name, 80)}
+	}
+	if r := d.Rejoined; r != nil && strings.TrimSpace(r.DeviceID) != "" {
+		a.rejoined = &RejoinedTill{DeviceID: clampText(r.DeviceID, maxReplaceDeviceID), Name: clampText(r.Name, 80), Role: clampText(r.Role, 40), MainTill: r.MainTill}
 	}
 	return a, nil
 }
@@ -668,9 +799,12 @@ type FirstTillPairing struct {
 	// Replaced is the main till this pairing replaced (a confirmed replace
 	// code, ut-docs#5058); nil for an ordinary pairing.
 	Replaced *ReplacedTill
+	// Rejoined is the identity an owner rejoin code gave this install
+	// (ADR-0248); DeviceID is then the cloud's, not a fresh one. Nil otherwise.
+	Rejoined *RejoinedTill
 }
 
-// PairFirstTill posts the owner's code with first_till:true under a fresh
+// PairFirstTillRejoin posts the owner's code with first_till:true under a fresh
 // device id and returns the answer. It writes no setting and adopts nothing.
 // The refusals match Pair's: no endpoint (ErrNotConfigured) and an
 // environment-pinned identity (ErrPairIdentityPinned) before the code is
@@ -680,8 +814,16 @@ type FirstTillPairing struct {
 // replaceDeviceID confirms a replace code (ut-docs#5058): the device id from
 // the ReplaceConfirmError an unconfirmed attempt returned; "" for an
 // ordinary pairing.
-func PairFirstTill(ctx context.Context, cfg *config.Config, code, tillName, replaceDeviceID string) (*FirstTillPairing, error) {
+//
+// rejoinDeviceID, when set, is the owner-rejoin confirmation (ADR-0248): the
+// device id the till showed the operator. The held pairing then carries the
+// cloud's device id and identity; Commit persists it instead of a fresh one.
+func PairFirstTillRejoin(ctx context.Context, cfg *config.Config, code, tillName, replaceDeviceID, rejoinDeviceID string) (*FirstTillPairing, error) {
 	replaceDeviceID = strings.TrimSpace(replaceDeviceID)
+	rejoinDeviceID = strings.TrimSpace(rejoinDeviceID)
+	if len(rejoinDeviceID) > maxReplaceDeviceID {
+		return nil, fmt.Errorf("pair: rejoin target too long")
+	}
 	if len(replaceDeviceID) > maxReplaceDeviceID {
 		return nil, fmt.Errorf("pair: replace target too long")
 	}
@@ -700,15 +842,28 @@ func PairFirstTill(ctx context.Context, cfg *config.Config, code, tillName, repl
 		return nil, ErrPairIdentityPinned
 	}
 	newID := "till-" + uuid.NewString()
-	a, err := postPairFull(ctx, m.EndpointURL, code, newID, tillName, buildinfo.Version, true, replaceDeviceID)
+	a, err := postPairOpts(ctx, m.EndpointURL, code, newID, tillName, buildinfo.Version,
+		pairOpts{firstTill: true, replaceDeviceID: replaceDeviceID, rejoinDeviceID: rejoinDeviceID})
 	if err != nil {
 		var confirm *ReplaceConfirmError
-		if !errors.As(err, &confirm) { // the expected first half of a replace
+		var rjConfirm *RejoinConfirmError
+		if !errors.As(err, &confirm) && !errors.As(err, &rjConfirm) && !errors.Is(err, ErrRejoinNoKey) { // the expected first half of a replace / rejoin
 			logging.L().WarnProblemf(ProblemKeyPairFailed, "enrolment: pair-first setup failed: %v (ADR-0166)", err)
 		}
 		return nil, err
 	}
-	return &FirstTillPairing{DeviceID: newID, Token: a.token, StoreID: a.storeID, MerchantID: a.merchantID, Store: a.store, Replaced: a.replaced}, nil
+	// The wizard never checked the answered id of an ordinary pairing (its
+	// fixtures answer "x"); a takeover is checked strictly.
+	if rejoinDeviceID != "" && !answerDeviceOK(a, newID, rejoinDeviceID) {
+		err := fmt.Errorf("%w: answered for another device", errPairAnswerRejected)
+		logging.L().WarnProblemf(ProblemKeyPairFailed, "enrolment: pair-first setup failed: %v (ADR-0222 §5)", err)
+		return nil, err
+	}
+	p := &FirstTillPairing{DeviceID: newID, Token: a.token, StoreID: a.storeID, MerchantID: a.merchantID, Store: a.store, Replaced: a.replaced}
+	if rejoinDeviceID != "" {
+		p.DeviceID, p.Rejoined = a.rejoined.DeviceID, a.rejoined
+	}
+	return p, nil
 }
 
 // Commit makes the held pairing this till's cloud identity, exactly as
@@ -721,6 +876,9 @@ func (p *FirstTillPairing) Commit(ctx context.Context, cfg *config.Config, kv Se
 	defer releaseAttempt()
 	oldStore := resetIdentityForPair(ctx, kv, false, p.DeviceID)
 	adoptPaired(ctx, kv, false, p.DeviceID, p.StoreID, p.MerchantID, p.Token)
+	if p.Rejoined != nil {
+		adoptRejoinedName(ctx, kv, p.Rejoined)
+	}
 	storeLeft(oldStore, p.StoreID)
 	logging.ResolveProblems(ProblemKeyPairFailed)
 	logging.L().Infof("enrolment: this till is now paired with store %s as device %s (ADR-0166)", p.StoreID, p.DeviceID)

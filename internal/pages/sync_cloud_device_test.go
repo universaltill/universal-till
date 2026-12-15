@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/data"
@@ -130,6 +131,11 @@ func TestSyncCloudDevice_RegistersReplicaWithoutHandingOverToken(t *testing.T) {
 	tillID, err := data.NewTillsRepo(dp.Db).InsertTill(t.Context(), "Back office", hashBearer("token-abc"))
 	if err != nil {
 		t.Fatalf("enrol till: %v", err)
+	}
+	// The joined till's name leaves through this main till only after
+	// checkin-notice-v3 was shown here (ADR-0238 d4).
+	if err := enroll.MarkNoticeShown(t.Context(), dp.Settings, time.Now()); err != nil {
+		t.Fatal(err)
 	}
 	cloud, capture := fakeCloud(t)
 	dp.Cfg = enrolMainTill(t, cloud.URL)

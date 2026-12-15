@@ -17,17 +17,33 @@ type Identity struct {
 // Listing is a product with its variants (record kind "listing").
 type Listing struct {
 	Identity
-	Title        string    `json:"title"`
-	Description  string    `json:"description,omitempty"`
-	Status       string    `json:"status,omitempty"` // active | draft | archived
-	CategoryPath []string  `json:"category_path,omitempty"`
-	Variants     []Variant `json:"variants,omitempty"`
-	Images       []Image   `json:"images,omitempty"`
+	Title        string   `json:"title"`
+	Description  string   `json:"description,omitempty"`
+	Status       string   `json:"status,omitempty"` // active | draft | archived
+	CategoryPath []string `json:"category_path,omitempty"`
+	// ut-docs#7848 (ADR-0244), additive: where CategoryPath came from
+	// (metafield | standard | product_type | collection), the channel's other
+	// categories, the path the pre-0.11 rule would give (only when it differs),
+	// and stateless notes (code "not_in_collection").
+	CategorySource string    `json:"category_source,omitempty"`
+	AlsoIn         []string  `json:"also_in,omitempty"`
+	CategoryLegacy []string  `json:"category_legacy,omitempty"`
+	CategoryNotes  []string  `json:"category_notes,omitempty"`
+	Variants       []Variant `json:"variants,omitempty"`
+	Images         []Image   `json:"images,omitempty"`
 	// Kind is "product" (or empty) or "gift_card" (ut-docs#7099, ADR-0220).
 	Kind string `json:"kind,omitempty"`
 	// VariantImageIndex is the 0-based index into Images of the variant's own
 	// image of a single-variant listing (ut-docs#7101); nil = none.
 	VariantImageIndex *int `json:"variant_image_index,omitempty"`
+	// Collections are the titles of EVERY collection the product is in on
+	// the channel, in the channel's order (ut-docs#7870, ADR-0246; contract
+	// section 2). CategoryPath stays the one primary category; the cloud
+	// turns the other collections into item tags. At most 50 titles of at
+	// most 100 runes each; the cloud drops what is over and never refuses
+	// the listing for it. Optional: an adapter that does not send it, and a
+	// cloud that does not know it, behave as before.
+	Collections []string `json:"collections,omitempty"`
 }
 
 // Variant is one sellable variant of a Listing.

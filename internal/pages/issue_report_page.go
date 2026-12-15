@@ -10,13 +10,14 @@ import (
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/issuereport"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/shopdetails"
 )
 
-// issueReportMaxBytes caps the combined multipart upload (audio + optional
-// screen recording + note). A 60s screen recording at modest bitrate plus a
-// short voice note comfortably fits well under this; generous enough that a
-// manager isn't fighting the tool, small enough to bound one till's local
-// disk use per report.
+// issueReportMaxBytes caps the combined multipart upload (optional screen
+// recording + screenshots + note). A 60s screen recording at modest bitrate
+// comfortably fits well under this; generous enough that a manager isn't
+// fighting the tool, small enough to bound one till's local disk use per
+// report.
 const issueReportMaxBytes = 32 << 20
 
 // isAvailableLocale reports whether locale is one of the shipped translation
@@ -60,9 +61,9 @@ func readCappedOrReject(r io.Reader, limit int64) ([]byte, error) {
 const issueReportingAction = "issue_reporting"
 
 // registerIssueReportPage serves the manager-gated "report an issue" panel
-// (ADR-0022, spec 012): capture a typed and/or spoken description + optional
-// screen recording, save locally regardless of connectivity, queue for cloud
-// upload. Not reachable from the self-order kiosk surface — staff-operated
+// (ADR-0022, spec 012; voice removed by ut-docs#7817): capture a typed
+// description + optional screen recording and screenshots, save locally
+// regardless of connectivity, queue for cloud upload. Not reachable from the self-order kiosk surface — staff-operated
 // tills and back-office only.
 func registerIssueReportPage(mux *http.ServeMux, d *common.Deps) {
 	mux.HandleFunc("/report-issue", func(w http.ResponseWriter, r *http.Request) {
@@ -95,6 +96,26 @@ func registerIssueReportPage(mux *http.ServeMux, d *common.Deps) {
 		httpx.RenderPartial("ui/partials/bugreport_chip.html", nil)(w, r)
 	})
 
+	// Required contact-email field of the panel (ut-docs#7815, #7914), prefilled
+	// from the shop's own email. The panel loads it once, on first open
+	// (hx-trigger="ut-bugreport-open once"), so it costs no request per page
+	// view. Local SQLite read: works offline. Same gate as the chip: empty
+	// 200 when the operator may not report issues. A read error is an empty
+	// field, never a 500 -- the operator types the address.
+	mux.HandleFunc("GET /ui/bugreport-contact", func(w http.ResponseWriter, r *http.Request) {
+		if !canPerform(d, r, issueReportingAction) {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		email := ""
+		if d.Settings != nil {
+			if v, _, err := d.Settings.Get(r.Context(), shopdetails.KeyEmail); err == nil {
+				email = v
+			}
+		}
+		httpx.RenderPartial("ui/partials/bugreport_contact.html", map[string]any{"Email": email})(w, r)
+	})
+
 	mux.HandleFunc("POST /api/issue-reports", func(w http.ResponseWriter, r *http.Request) {
 		if !canPerform(d, r, issueReportingAction) {
 			common.LocalizedError(w, r, http.StatusForbidden, "common.error.manager_or_admin_required")
@@ -113,18 +134,30 @@ func registerIssueReportPage(mux *http.ServeMux, d *common.Deps) {
 		}
 		note := strings.TrimSpace(r.Form.Get("note"))
 
-		var audio []byte
-		if audioFile, _, err := r.FormFile("audio"); err == nil {
-			defer audioFile.Close()
-			audio, err = readCappedOrReject(audioFile, issueReportMaxBytes)
-			if err != nil {
-				http.Error(w, "voice recording too large", http.StatusBadRequest)
-				return
-			}
+		// Voice notes are gone (ut-docs#7817). A stale client may still send
+		// an "audio" part: it is ignored, never read or stored.
+		if note == "" {
+			http.Error(w, "a typed description is required", http.StatusBadRequest)
+			return
 		}
 
-		if note == "" && len(audio) == 0 {
-			http.Error(w, "a description (typed or spoken) is required", http.StatusBadRequest)
+		// Required contact email (ut-docs#7815, #7914): the same validation
+		// as the Shop details email, so one rule. Checked after the note so
+		// a missing note keeps its own 400. Blank or invalid is a localized
+		// 400 with nothing saved; the header lets the panel show the message
+		// under the field rather than in the status line. Only this HTTP
+		// route requires it: issuereport.SaveReport stays lenient for the
+		// crash/diagnostic paths that have no operator to ask.
+		rawEmail := strings.TrimSpace(r.Form.Get("contact_email"))
+		if rawEmail == "" {
+			w.Header().Set("X-UT-Field", "contact_email")
+			common.LocalizedError(w, r, http.StatusBadRequest, "issuereport.contact_email_required")
+			return
+		}
+		contactEmail, _, err := shopdetails.Normalize(shopdetails.Details{Email: rawEmail})
+		if err != nil {
+			w.Header().Set("X-UT-Field", "contact_email")
+			common.LocalizedError(w, r, http.StatusBadRequest, "issuereport.contact_email_check")
 			return
 		}
 
@@ -164,20 +197,23 @@ func registerIssueReportPage(mux *http.ServeMux, d *common.Deps) {
 		}
 
 		// Capture the operator's UI locale (ut-docs#397) exactly the way
-		// every page render resolves it, so the cloud side can hand it to
-		// Whisper instead of defaulting the transcript to English. Clamped
-		// to the shipped locale set: ResolveLocale trusts a raw `?lang=` or
-		// cookie value for template rendering (an unrecognized value there
-		// just misses translations, harmless), but this value goes on to a
-		// downstream service call — a hand-edited or stale value shouldn't
-		// reach Whisper's language param unchecked, so fall back to ""
-		// (auto-detect) for anything not in the switcher's own list.
+		// every page render resolves it. Clamped to the shipped locale set:
+		// ResolveLocale trusts a raw `?lang=` or cookie value for template
+		// rendering (an unrecognized value there just misses translations,
+		// harmless), but this value goes on to the cloud — a hand-edited or
+		// stale value shouldn't reach it unchecked, so fall back to "" for
+		// anything not in the switcher's own list.
 		locale := httpx.ResolveLocale(w, r)
 		if !isAvailableLocale(locale) {
 			locale = ""
 		}
 
-		id, err := issuereport.Save(note, locale, audio, video, images)
+		id, err := issuereport.SaveReport(issuereport.SaveInput{
+			Note: note, Locale: locale, Video: video, Images: images,
+			ContactEmail: contactEmail.Email,
+			// A missing field (a cached old panel) means include (ut-docs#7792).
+			IncludeActivity: r.FormValue("include_activity") != "0",
+		})
 		if err != nil {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "issuereport.save_error", "issuereport", err)
 			return

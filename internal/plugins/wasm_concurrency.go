@@ -47,7 +47,10 @@ func isSalePathEvent(eventType string) bool {
 	// tips.suggest.* (ut-docs#7108, contracts/tips-suggest.md) is the
 	// reports payout form asking for a suggestion: a back-office ask that is
 	// explicitly non-reserved, so it may never hold the sale-path slot.
-	if strings.HasPrefix(eventType, "ui.") || strings.HasPrefix(eventType, "tips.suggest.") || eventType == RecordsReceivedEvent || isExportClassEvent(eventType) || isImportClassEvent(eventType) {
+	// fiscal.provider.status.ask (ut-docs#7296) is the owner-fired Test/Recover
+	// of the connect screen: up to 5 s of network I/O, never part of a sale, so
+	// two presses may not hold the signer's reserved slot a fiscal.sign.ask needs.
+	if eventType == FiscalProviderStatusAskEvent || strings.HasPrefix(eventType, "ui.") || strings.HasPrefix(eventType, "tips.suggest.") || eventType == RecordsReceivedEvent || isExportClassEvent(eventType) || isImportClassEvent(eventType) {
 		return false
 	}
 	return strings.HasSuffix(eventType, ".ask") ||

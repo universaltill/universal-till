@@ -119,3 +119,35 @@ func TestInitStoreNameEnv(t *testing.T) {
 		})
 	}
 }
+
+// ut-docs#6747: the cloud directive's check is CheckStoreName minus the
+// placeholder refusal.
+func TestCheckRemoteStoreName(t *testing.T) {
+	for _, tc := range []struct {
+		name, in string
+		want     error
+	}{
+		{"rlo", "Shop\u202e", ErrStoreNameInvalidChars},
+		{"line separator", "Shop\u2028x", ErrStoreNameInvalidChars},
+		{"paragraph separator", "Shop\u2029x", ErrStoreNameInvalidChars},
+		{"variation selector", "Shop\U000E0100", ErrStoreNameInvalidChars},
+		{"newline", "a\nb", ErrStoreNameInvalidChars},
+		{"81 runes", strings.Repeat("é", 81), ErrStoreNameTooLong},
+		{"blank", "   ", ErrStoreNameRequired},
+	} {
+		t.Run("refuse/"+tc.name, func(t *testing.T) {
+			got, err := CheckRemoteStoreName(tc.in)
+			if got != "" || !errors.Is(err, tc.want) {
+				t.Fatalf("got (%q, %v), want error %v", got, err, tc.want)
+			}
+		})
+	}
+	for _, in := range []string{"My Store", DefaultStoreName} {
+		if got, err := CheckRemoteStoreName(in); err != nil || got != in {
+			t.Errorf("placeholder %q: got (%q, %v)", in, got, err)
+		}
+	}
+	if got, err := CheckRemoteStoreName("  Café  "); err != nil || got != "Café" {
+		t.Errorf("trim: got (%q, %v)", got, err)
+	}
+}

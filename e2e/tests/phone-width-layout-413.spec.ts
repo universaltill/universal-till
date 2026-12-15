@@ -98,7 +98,7 @@ test.describe('phone-width layout (ut-docs#413)', () => {
     }
   });
 
-  test('the deposit-refund (pfand) modal and its manager-PIN-gated controls stay fully on-screen', async ({ page }) => {
+  test('the deposit-refund (pfand) modal and its controls stay fully on-screen', async ({ page }) => {
     const assertClean = watchConsole(page);
 
     // ut-docs#1334: deposit refund's only entry point is now the Menu
@@ -120,7 +120,6 @@ test.describe('phone-width layout (ut-docs#413)', () => {
         innerWidth: window.innerWidth,
         modal: rect(document.getElementById('pfand-modal')),
         amount: rect(document.getElementById('pfand-amount')),
-        pin: rect(document.querySelector('#pfand-modal input[name="manager_pin"]')),
         payBtn: rect(document.querySelector('#pfand-modal button[type="submit"]')),
         cancelBtn: rect(document.querySelector('#pfand-modal .modifier-actions .btn.secondary')),
       };
@@ -312,7 +311,7 @@ test.describe('phone-width layout (ut-docs#413)', () => {
     assertClean();
   });
 
-  test('the "Report an Issue" panel keeps its textarea and voice-note control on-screen', async ({ page }) => {
+  test('the "Report an Issue" panel keeps its textarea and Save button on-screen', async ({ page }) => {
     const assertClean = watchConsole(page);
     await page.goto('/');
     await page.waitForSelector('.pos-container');
@@ -330,10 +329,10 @@ test.describe('phone-width layout (ut-docs#413)', () => {
         innerWidth: window.innerWidth,
         innerHeight: window.innerHeight,
         textarea: rect(document.getElementById('ir-note')),
-        voiceBtn: rect(document.getElementById('ir-voice-btn')),
+        saveBtn: rect(document.getElementById('ir-save-btn')),
       };
     });
-    for (const name of ['textarea', 'voiceBtn'] as const) {
+    for (const name of ['textarea', 'saveBtn'] as const) {
       const b = geometry[name]!;
       expect(b, `${name} must exist`).not.toBeNull();
       expect(b.left, `${name} left edge on-screen`).toBeGreaterThanOrEqual(-0.5);

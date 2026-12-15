@@ -69,6 +69,9 @@ assert_passes "OK 200 glued after the strace write() line"
 clean_log; sed -i.bak 's/^OK 200$/15 futex(0x4bb2a4,FUTEX_WAKE,1) = 0OK 200/' "${LOG}"
 assert_passes "OK 200 glued after another thread's syscall return value"
 
+clean_log; sed -i.bak 's/^OK 200$/15 mmap2(0,4096,3,34,-1,0) = 0x40001000OK 200/' "${LOG}"
+assert_passes "OK 200 glued after another thread's hex syscall return value"
+
 clean_log; sed -i.bak 's/^OK 200$/14 write(1,0x7170dc0,9)NOT OK 200/' "${LOG}"
 assert_fails "OK 200 only inside other text" "OK 200"
 

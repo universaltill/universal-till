@@ -109,13 +109,14 @@ func renderCatalogSyncChip(w http.ResponseWriter, r *http.Request, d *common.Dep
 	now := time.Now()
 	st := catalogSyncState(r.Context(), d, now)
 	n, lastAt := catalogConflictChipCount(r.Context(), d, now)
-	if st.Kind == "" && n == 0 {
+	gal := galleryChipData(d) // ut-docs#7101: extra pictures, a third pill in this chip
+	if st.Kind == "" && n == 0 && gal == nil {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
 	httpx.RenderPartial("ui/partials/catalog_sync_chip.html", map[string]any{
 		"state": st.Kind, "done": st.Done, "total": st.Total, "refused": st.Refused, "stamp": st.Stamp,
-		"count": n, "last_at": lastAt,
+		"count": n, "last_at": lastAt, "gallery": gal,
 	})(w, r)
 }
 

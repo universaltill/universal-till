@@ -82,6 +82,21 @@ type pluginsManagerItem struct {
 	Bundled        bool   `json:"bundled"`
 	TrustLabel     string `json:"trustLabel"`
 	TrustHint      string `json:"trustHint"`
+	HasData        bool   `json:"hasData"`
+	HasExports     bool   `json:"hasExports"`
+	Retained       bool   `json:"retained"`
+	RetainedReason string `json:"retainedReason"`
+}
+
+// getPluginsPageBody returns the rendered /plugins HTML.
+func getPluginsPageBody(t *testing.T, mux *http.ServeMux) string {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/plugins", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /plugins = %d", rec.Code)
+	}
+	return rec.Body.String()
 }
 
 // An installed, enabled plugin with an active page entry using the reserved

@@ -368,7 +368,14 @@
         if (!trapped && prev && prev !== document.body && prev.focus) prev.focus();
       }
     },
-    'close': function (ctx, id) { closeDialog(byId(id)); },
+    // A response that put a NEW popup into this dialog (the "who did it?" ask
+    // after the options picker's Add, ut-docs#7941) says so with
+    // X-UT-Keep-Dialog: <id>; the request's own close-on-success must not shut it.
+    'close': function (ctx, id) {
+      var xhr = ctx && ctx.detail && ctx.detail.xhr;
+      if (xhr && xhr.getResponseHeader && xhr.getResponseHeader('X-UT-Keep-Dialog') === id) return;
+      closeDialog(byId(id));
+    },
     // Close (self-order kiosk). Dropping the markup is the dialog's own
     // data-ut-clear-on-close, done by ut-motion.js AFTER the closing shrink
     // (ut-docs#2972): emptying it here handed the shrink a blank element.
@@ -587,7 +594,7 @@
     // "elevation-prompt" is a re-prompt (the OOB swap already replaced the
     // dialog); anything else is terminal — close the dialog, and on "ok"
     // also clear a form[data-ut-reset-on-ok] around the target and refresh
-    // the target's region.
+    // the target's region ("done": close the opener dialog instead).
     'elevation-done': function (ctx) {
       var xr = header(ctx, 'X-UT-Response');
       if (xr === 'elevation-prompt') return;
@@ -597,9 +604,17 @@
       // its cleanup, and a stale flag must not outlive it.
       if (dlg && dlg.open) dlg.utAnswered = true;
       closeDialog(dlg);
-      if (xr !== 'ok') return;
       var t = null;
       try { t = document.querySelector(ctx.el.getAttribute('hx-target')); } catch (e) { t = null; }
+      // "done" (ut-docs#7141, the Pfand payout): terminal and nothing to
+      // refresh, but the opener dialog around the target (menu.html's
+      // dialog[data-ut-close-on-ok]) closes and resets as its own form does.
+      if (xr === 'done') {
+        var od = t && t.closest ? t.closest('dialog[data-ut-close-on-ok]') : null;
+        if (od) { closeDialog(od); var of = od.querySelector('form'); if (of) of.reset(); }
+        return;
+      }
+      if (xr !== 'ok') return;
       var f = t && t.closest('form[data-ut-reset-on-ok]');
       if (f) f.reset();
       if (window.UT && UT.refreshRegion) UT.refreshRegion(t);
@@ -621,6 +636,7 @@
     },
     'dismiss-pairing-notice': function () { if (window.utPairingNoticeDismiss) window.utPairingNoticeDismiss(); },
     'dismiss-shop-name-notice': function () { if (window.utShopNameNoticeDismiss) window.utShopNameNoticeDismiss(); }, // ut-docs#3114
+    'dismiss-notice-read-banner': function () { if (window.utNoticeReadBannerDismiss) window.utNoticeReadBannerDismiss(); }, // ut-docs#7716
     'dismiss-move-approval-notice': function () { if (window.utMoveApprovalNoticeDismiss) window.utMoveApprovalNoticeDismiss(); }, // ut-docs#5127
     // receipt.html's "ask" prompt: Print hides the prompt BEFORE any
     // print fallback, so the question never lands on paper.

@@ -338,10 +338,16 @@ test.describe('<=480px: full width, Lock + exit in the title line (#6125)', () =
       expect(overflows, 'content is taller than the dialog at 360x640').toBe(true);
       expect(await page.locator(d.id).evaluate((el) => getComputedStyle(el).overflowY)).toBe('auto');
 
+      // The page may already sit scrolled when the dialog opens: a notice banner
+      // above the content (ut-docs#7716 notice-read) pushes the opener button below
+      // the 640px fold, so Playwright scrolled it into view to click it. The
+      // invariant is that the SWIPE moves only the dialog, not the page.
+      const pageY0 = await page.evaluate(() => window.scrollY);
+
       // Emulated swipe (finger moves up) through CDP.
       await swipeUp(page, 180, 500, 200);
       await expect.poll(() => page.locator(d.id).evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-      expect(await page.evaluate(() => window.scrollY), 'the page underneath did not scroll').toBe(0);
+      expect(await page.evaluate(() => window.scrollY), 'the page underneath did not scroll').toBe(pageY0);
 
       await page.mouse.move(180, 300);
       for (let i = 0; i < 40; i++) await page.mouse.wheel(0, 400);

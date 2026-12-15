@@ -461,3 +461,64 @@ func TestPeerClient_NextPinChangeDropsVerifiedConnections(t *testing.T) {
 		t.Fatalf("after the next pin was dropped: err = %v; want ErrPinMismatch", err)
 	}
 }
+
+// ut-docs#7416: a request marked WithTLSRequired is sent only over pinned
+// TLS to the main till; otherwise it fails closed with nothing on the wire.
+func TestPeerTransport_TLSRequiredNeverSendsPlain_7416(t *testing.T) {
+	get := func(t *testing.T, ctx context.Context, url string) (string, error) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := NewPeerClient(0).Do(req)
+		if err != nil {
+			return "", err
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return string(b), nil
+	}
+
+	t.Run("no pin held", func(t *testing.T) {
+		main := newPeerTill(t)
+		usePeer(t, main.base, "")
+		_, err := get(t, WithTLSRequired(t.Context()), main.base+"/api/sync/ping")
+		if !errors.Is(err, ErrTLSRequired) {
+			t.Fatalf("err = %v; want ErrTLSRequired", err)
+		}
+		if n := main.plain.Load() + main.tls.Load(); n != 0 {
+			t.Fatalf("main till saw %d request(s); nothing may be sent", n)
+		}
+	})
+	t.Run("pin held goes over TLS", func(t *testing.T) {
+		main := newPeerTill(t)
+		usePeer(t, main.base, main.cert.Pin())
+		got, err := get(t, WithTLSRequired(t.Context()), main.base+"/api/sync/ping")
+		if err != nil || got != "tls=true" {
+			t.Fatalf("got %q, err %v; want tls=true", got, err)
+		}
+		if main.plain.Load() != 0 {
+			t.Fatal("a plain request reached the main till")
+		}
+	})
+	t.Run("other host", func(t *testing.T) {
+		main, other := newPeerTill(t), newPeerTill(t)
+		usePeer(t, main.base, main.cert.Pin())
+		_, err := get(t, WithTLSRequired(t.Context()), other.base+"/x")
+		if !errors.Is(err, ErrTLSRequired) {
+			t.Fatalf("err = %v; want ErrTLSRequired", err)
+		}
+		if n := other.plain.Load() + other.tls.Load(); n != 0 {
+			t.Fatalf("other host saw %d request(s)", n)
+		}
+	})
+	t.Run("unmarked request unchanged", func(t *testing.T) {
+		main := newPeerTill(t)
+		usePeer(t, main.base, "")
+		got, err := get(t, t.Context(), main.base+"/api/sync/ping")
+		if err != nil || got != "tls=false" {
+			t.Fatalf("got %q, err %v; want plain as before", got, err)
+		}
+	})
+}

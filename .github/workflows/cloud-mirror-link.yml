@@ -1,0 +1,39 @@
+# A PR that changes a till file ut-cloud mirrors must link its ut-cloud PR in
+# the description (or say why not), so the change is not first noticed as a red
+# ut-cloud main (ut-docs#7869). Logic and tests: scripts/ci/guard-cloud-mirror-link.sh;
+# the file list: scripts/ci/cloud-mirror-files.txt. Mirrors and merge order:
+# ut-docs reference/till-cloud-mirrors.md.
+#
+# Its own workflow, not a ci.yml job: it must re-run on `edited` (a description
+# change) without re-running the whole build. Plain pull_request, read-only
+# token, no secrets: works on fork PRs and drafts. The description reaches the
+# script only through the environment.
+name: cloud-mirror-link
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  cloud-mirror-link:
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a ut-cloud PR link when a mirrored till file changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: bash scripts/ci/guard-cloud-mirror-link.sh "$BASE_SHA" "$HEAD_SHA"

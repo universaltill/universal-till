@@ -71,6 +71,7 @@ type salesAggregateUpload struct {
 	TillID          string                  `json:"till_id"`
 	Hourly          []salesAggHourBucket    `json:"hourly"`
 	ByCashier       []salesAggCashierBucket `json:"by_cashier"`
+	ByStaff         []salesAggStaffBucket   `json:"by_staff"` // ut-docs#7954, ADR-0249: who did the lines, by name
 	ByItemCategory  []salesAggItemBucket    `json:"by_item_category"`
 	ByPaymentMethod []salesAggPaymentBucket `json:"by_payment_method"`
 	ByVATRate       []salesAggVATBucket     `json:"by_vat_rate"`
@@ -101,6 +102,17 @@ type salesAggCashierBucket struct {
 	NoSaleOpens   int     `json:"no_sale_opens"`
 	Discounts     int     `json:"discounts"`
 	HoursOnTill   float64 `json:"hours_on_till"`
+}
+
+// salesAggStaffBucket is one staff member's lines for the day (ADR-0249):
+// a name, never anything about pay.
+type salesAggStaffBucket struct {
+	StaffID       string  `json:"staff_id"`
+	StaffName     string  `json:"staff_name"`
+	NetSalesMinor int64   `json:"net_sales_minor"` // sale lines minus refund lines, VAT-inclusive; whole-basket discounts are NOT deducted (line discounts are)
+	RefundedMinor int64   `json:"refunded_minor"`
+	Qty           float64 `json:"qty"`
+	LineCount     int     `json:"line_count"`
 }
 
 type salesAggItemBucket struct {
@@ -297,6 +309,7 @@ func buildSalesAggregate(ctx context.Context, repo *data.POSRepo, storeID string
 		StoreID: storeID, BusinessDate: k.BusinessDate, TillID: k.TillID,
 		Hourly:          make([]salesAggHourBucket, 0, len(agg.Hourly)),
 		ByCashier:       make([]salesAggCashierBucket, 0, len(agg.Cashiers)),
+		ByStaff:         make([]salesAggStaffBucket, 0, len(agg.Staff)),
 		ByItemCategory:  make([]salesAggItemBucket, 0, len(agg.Items)),
 		ByPaymentMethod: make([]salesAggPaymentBucket, 0, len(agg.Payments)),
 		ByVATRate:       []salesAggVATBucket{},
@@ -323,6 +336,12 @@ func buildSalesAggregate(ctx context.Context, repo *data.POSRepo, storeID string
 			b.ItemsPerSale = math.Round(c.ItemQty/float64(c.Count)*100) / 100
 		}
 		up.ByCashier = append(up.ByCashier, b)
+	}
+	for _, st := range agg.Staff {
+		up.ByStaff = append(up.ByStaff, salesAggStaffBucket{
+			StaffID: st.StaffID, StaffName: st.Name, NetSalesMinor: st.Net.Minor(),
+			RefundedMinor: st.Refunded.Minor(), Qty: st.Qty, LineCount: st.Lines,
+		})
 	}
 	var totalQty float64
 	for _, it := range agg.Items {

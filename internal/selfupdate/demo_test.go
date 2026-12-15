@@ -24,9 +24,9 @@ func TestDownloadDeniedInDemoMode(t *testing.T) {
 	netaccess.SetDemo(true)
 	t.Cleanup(func() { netaccess.SetDemo(false) })
 
-	err := download(context.Background(), srv.URL+"/asset", filepath.Join(t.TempDir(), "asset"))
+	err := downloadVerified(context.Background(), srv.URL+"/asset", filepath.Join(t.TempDir(), "asset"), "x")
 	if !errors.Is(err, netaccess.ErrDemoDenied) {
-		t.Fatalf("download err = %v, want netaccess.ErrDemoDenied", err)
+		t.Fatalf("downloadVerified err = %v, want netaccess.ErrDemoDenied", err)
 	}
 	if n := hits.Load(); n != 0 {
 		t.Fatalf("server saw %d request(s) in demo mode, want 0", n)

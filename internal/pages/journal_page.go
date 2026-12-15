@@ -37,6 +37,7 @@ func registerJournal(mux *http.ServeMux, d *common.Deps) {
 			"theme":       d.ResolvedTheme(r),
 			"menuItems":   d.MenuSnapshot(),
 			"InvoicingOn": invoicingOn && canPerform(d, r, "reports"),
+			"CustomerQ":   strings.TrimSpace(r.URL.Query().Get("customer")),
 		})(w, r)
 	})
 
@@ -120,7 +121,13 @@ func registerJournal(mux *http.ServeMux, d *common.Deps) {
 				readerNames[p.TerminalID] = c.Name
 			}
 		}
+		saleCustomerID, saleCustomerName, _ := repo.SaleCustomer(r.Context(), sale.ID)
 		httpx.Render("ui/pages/journal_detail.html", map[string]any{
+			"CustomerID":      saleCustomerID,
+			"CustomerName":    saleCustomerName,
+			"CanOpenCustomer": canPerform(d, r, "data_management"),
+			// ut-docs#7941: per line, whether "Refund this line" shows.
+			"RefundLine":  journalRefundableLines(r.Context(), repo, sale),
 			"ReaderNames": readerNames,
 			"title":       fmt.Sprintf(httpx.T(httpx.RequestLocale(r), "page.title.receipt_detail"), sale.ReceiptNo),
 			"theme":       d.ResolvedTheme(r),
@@ -201,6 +208,16 @@ func registerJournal(mux *http.ServeMux, d *common.Deps) {
 			search = string([]rune(search)[:32])
 		}
 		f := data.SalesJournalFilter{Limit: limit, Day: day, Search: search}
+		// One customer's sales (owner 2026-12-13): from the customer page's
+		// "Purchases in the journal" link. The id only reaches a bound parameter.
+		customerID, customerName := strings.TrimSpace(q.Get("customer")), ""
+		if len(customerID) > 64 {
+			customerID = ""
+		}
+		if customerID != "" {
+			f.CustomerID = customerID
+			customerName, _ = repo.CustomerName(r.Context(), customerID)
+		}
 		selectedTill := "all"
 		switch {
 		case !hasTillParam:
@@ -249,10 +266,45 @@ func registerJournal(mux *http.ServeMux, d *common.Deps) {
 			SelectedTill:               selectedTill,
 			Day:                        day,
 			Search:                     search,
+			CustomerID:                 customerID,
+			CustomerName:               customerName,
 			IsReplica:                  isReplica,
 			ExplicitCrossTillOnReplica: explicitCrossTillOnReplica,
 			Truncated:                  truncated,
 			Refunds:                    journalRefunds(r.Context(), d, entries),
 		})
 	})
+}
+
+// journalRefundableLines is, per line of the sale, whether the sale page
+// offers "Refund this line" (ut-docs#7941): only on a completed sale (the
+// refund page refuses anything else) and only where something is left to
+// give back, on the refund page's own basis (refundableLines). nil = no
+// column at all (a return, a voided sale, or a lookup failure). Gift vouchers
+// are never sale lines, so they never get a button.
+func journalRefundableLines(ctx context.Context, repo *data.POSRepo, sale data.SaleDetail) []bool {
+	if sale.SaleType != "sale" || sale.Status != "completed" || len(sale.Lines) == 0 {
+		return nil
+	}
+	returned, err := repo.ReturnedQuantities(ctx, sale.ID)
+	if err != nil {
+		return nil
+	}
+	returnedByLine, err := repo.ReturnedQuantitiesByOriginalLine(ctx, sale.ID)
+	if err != nil {
+		return nil
+	}
+	views := refundableLines(sale, returned, returnedByLine)
+	out := make([]bool, len(sale.Lines))
+	some := false
+	for _, v := range views {
+		if v.Index >= 0 && v.Index < len(out) && v.Remaining > 0 {
+			out[v.Index] = true
+			some = true
+		}
+	}
+	if !some {
+		return nil
+	}
+	return out
 }

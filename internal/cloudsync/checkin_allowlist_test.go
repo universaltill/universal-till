@@ -21,7 +21,7 @@ import (
 // record besides `events`; a new key fails this test and forces a review of
 // the notice text and enroll.NoticeVersion.
 var goldenMinimalDeviceKeys = []string{
-	"approval_kid", "channel", "country", "device_id", "health", "locale", "platform", "version",
+	"approval_kid", "channel", "country", "device_id", "health", "locale", "platform", "usage_facts_stopped", "version",
 }
 
 // fatHooks is the shape pages.buildCloudHooks really returns (the real hook is
@@ -101,7 +101,7 @@ func TestAutoRegisteredUnpaidStartCheckinCarriesOnlyAllowListedKeys(t *testing.T
 	if err := data.NewSettingsRepo(db).SetMany(ctx, map[string]string{
 		"setup.completed":        "true",
 		enroll.KeyNoticeShownAt:  time.Now().UTC().Format(time.RFC3339),
-		enroll.KeyNoticeVersion:  enroll.NoticeVersion,
+		enroll.KeyNoticeVersion:  enroll.NoticeVersionV2, // the V2 allow-list; V3 is checkin_v3_7717_test.go
 		enroll.KeyAutoRegistered: "true",
 		"till.name":              "Front Counter",
 	}); err != nil {
@@ -140,9 +140,10 @@ func TestStoppedTillOperatorWindowSendsMinimalReport(t *testing.T) {
 	if err := data.NewSettingsRepo(db).SetMany(ctx, map[string]string{
 		"setup.completed":        "true",
 		enroll.KeyNoticeShownAt:  time.Now().UTC().Format(time.RFC3339),
-		enroll.KeyNoticeVersion:  enroll.NoticeVersion,
+		enroll.KeyNoticeVersion:  enroll.NoticeVersionV2, // the V2 allow-list; V3 is checkin_v3_7717_test.go
 		enroll.KeyAutoRegistered: "true",
 		enroll.KeyStopped:        "true",
+		enroll.KeyLastStopAck:    "acked:", // the cloud acknowledged this stop (ut-docs#7740)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +168,7 @@ func TestStoppedTillOperatorWindowSendsMinimalReport(t *testing.T) {
 func TestMinimalDeviceKeysMatchGolden(t *testing.T) {
 	want := append([]string(nil), goldenMinimalDeviceKeys...)
 	want = removeKey(want, "health")
-	got := append([]string(nil), minimalDeviceKeys...)
+	got := append([]string(nil), minimalKeysV2...)
 	sort.Strings(want)
 	sort.Strings(got)
 	if len(want) != len(got) {
@@ -181,7 +182,7 @@ func TestMinimalDeviceKeysMatchGolden(t *testing.T) {
 	out := minimalDeviceReport(map[string]any{
 		"device_id": "d", "users": 1,
 		"health": map[string]any{"uptime_min": 3, "db_mb": 9},
-	})
+	}, noticeV2)
 	h, _ := out["health"].(map[string]any)
 	if len(out) != 2 || len(h) != 1 || h["uptime_min"] != 3 {
 		t.Fatalf("minimal report = %v", out)

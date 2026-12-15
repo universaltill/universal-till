@@ -37,6 +37,12 @@ type readerPlugin struct {
 	answer   func(n int) string // authorize answer, "" = approved with a ref
 	state    func(refs []string) (json.RawMessage, error)
 	stateReq int
+	lastOp   string // the op of the last .readers request
+
+	// readersCalls records every readers-hook payload; readersAnswer, when
+	// set, answers it (ADR-0260 list op) before `state` is consulted.
+	readersCalls  []map[string]any
+	readersAnswer func(p map[string]any) (json.RawMessage, error)
 	// onAuth, when set, runs inside each authorize dispatch with the
 	// dispatch context (ut-docs#6455: the payment broker binding rides on it).
 	onAuth func(ctx context.Context, ev plugins.Event)
@@ -50,6 +56,12 @@ func (rp *readerPlugin) authCalls() []authCall {
 	rp.mu.Lock()
 	defer rp.mu.Unlock()
 	return append([]authCall(nil), rp.auths...)
+}
+
+func (rp *readerPlugin) readerCalls() []map[string]any {
+	rp.mu.Lock()
+	defer rp.mu.Unlock()
+	return append([]map[string]any(nil), rp.readersCalls...)
 }
 
 func (rp *readerPlugin) refundCalls() []map[string]any {
@@ -135,8 +147,14 @@ func seedReaderPlugin(t *testing.T, dp *common.Deps, pluginID, method string, ho
 		case "payment." + method + ".readers":
 			rp.mu.Lock()
 			rp.stateReq++
+			rp.lastOp = fmt.Sprint(p["op"])
 			st := rp.state
+			rp.readersCalls = append(rp.readersCalls, p)
+			ra := rp.readersAnswer
 			rp.mu.Unlock()
+			if ra != nil {
+				return ra(p)
+			}
 			var refs []string
 			if rr, ok := p["readers"].([]any); ok {
 				for _, x := range rr {

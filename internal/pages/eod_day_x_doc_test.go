@@ -45,7 +45,7 @@ func TestBuildEODDayXDoc_IsZPlusTwoMetaLines(t *testing.T) {
 				t.Errorf("%q: paper lacks %q", cs, want)
 			}
 		}
-		for _, bad := range []string{"END OF DAY", "Z no.", httpx.T("en", "reports.zpaper.fiscal_device.title"), "Anmerkung", "should not print"} {
+		for _, bad := range []string{"END OF DAY", "Z no.", httpx.T("en", "reports.zpaper.fiscal_device.title"), "Note:", "should not print"} {
 			if bad != "" && (bytes.Contains(raw, []byte(bad)) || strings.Contains(txt, bad)) {
 				t.Errorf("%q: paper must not contain %q", cs, bad)
 			}

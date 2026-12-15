@@ -18,7 +18,7 @@ func printPayload(device any) map[string]any {
 	p := map[string]any{
 		"report_kind":  "overview",
 		"period_label": "2026-09-01",
-		"kpis":         []any{map[string]any{"label": "Net sales", "value": "£130.00"}},
+		"kpis":         []any{map[string]any{"label": "Gross sales", "value": "£130.00"}},
 		"rows": []any{
 			map[string]any{"label": "09:00", "values": []any{"4", "£128.40"}},
 			map[string]any{"label": "14:00", "values": []any{"1", "£1.60"}},
@@ -84,7 +84,7 @@ func TestApplyPrintReport(t *testing.T) {
 	}
 	r := got[0]
 	if r.ReportKind != "overview" || r.PeriodLabel != "2026-09-01" || r.TruncatedCount != 0 ||
-		len(r.KPIs) != 1 || r.KPIs[0] != (PrintReportKPI{Label: "Net sales", Value: "£130.00"}) ||
+		len(r.KPIs) != 1 || r.KPIs[0] != (PrintReportKPI{Label: "Gross sales", Value: "£130.00"}) ||
 		len(r.Rows) != 2 || r.Rows[0].Label != "09:00" || strings.Join(r.Rows[0].Values, "|") != "4|£128.40" {
 		t.Fatalf("decoded = %+v", r)
 	}

@@ -11,6 +11,7 @@
   /* app.css paints every h2 in --brand; a dark theme that doesn't re-point
      h2 (built-in dark.css does) would put dark-on-dark headings here. */
   .receipt-card h2 {color: inherit;}
+  .receipt-test-line {text-align: center; font-weight: 700; border-block: 2px solid currentColor; padding-block: 0.25rem; margin-block: 0.5rem;}
   .barcode {text-align: center; margin: 0.4rem 0;}
   .barcode .receipt-barcode {max-width: 100%; height: 44px;}
   .barcode small {display: block; letter-spacing: 3px; color: var(--text);}
@@ -46,7 +47,8 @@
   .receipt-vouchers .receipt-voucher-balance {text-align: end;}
   .receipt-legal {border-top: 1px dashed var(--border); margin-top: 0.75rem; padding-top: 0.75rem; font-size: 0.85rem; color: var(--text);}
   .receipt-legal-label {font-weight: 600; margin-bottom: 0.25rem;}
-  .receipt-legal-line {margin: 0.15rem 0;}
+  /* a 64-hex TSE serial has no break point: wrap anywhere so it never leaves the card */
+  .receipt-legal-line {margin: 0.15rem 0; overflow-wrap: anywhere;}
   .receipt-tse-signature {font-family: monospace; font-size: 0.75rem; overflow-wrap: anywhere;}
   .receipt-tse-qr {text-align: center; margin-block-start: 0.4rem;}
   .receipt-tse-qr img {max-width: 100%;}
@@ -157,8 +159,11 @@
      screen's language and, for a self-order customer's pick, again in theirs
      (the browser-print copy). Keep ids out of here: both copies are in the page. */}}
 {{ define "receipt_body" }}
-{{ if .StoreName }}<h2 class="receipt-store">{{ .StoreName }}</h2>{{ end }}
+{{ if and .LogoURL .StoreName (ne .LogoAlign "center") }}<div class="receipt-brand receipt-brand--{{ .LogoAlign }}"><img class="receipt-brand-logo" src="{{ .LogoURL }}" alt=""><h2 class="receipt-store">{{ .StoreName }}</h2></div>
+{{ else }}{{ if .LogoURL }}<img class="receipt-logo receipt-logo--{{ .LogoAlign }}" src="{{ .LogoURL }}" alt="">{{ end }}
+{{ if .StoreName }}<h2 class="receipt-store">{{ .StoreName }}</h2>{{ end }}{{ end }}
 {{ range .DesignHeader }}<div class="receipt-design-line"><small>{{ . }}</small></div>{{ end }}
+{{ if .TestShop }}<p class="receipt-test-line" data-testid="receipt-test-line">{{ T "test_mode.receipt_line" }}</p>{{ end }}
 {{/* ut-docs#6663: the order number is what the customer waits for: large,
      digits only, always left-to-right. The receipt number below stays the
      legal identity (small, monospaced). A sale with no order number (a
@@ -166,6 +171,9 @@
 {{ if .DisplayNo }}<p class="order-no-hero" data-testid="receipt-order-no"><small class="order-no-label">{{ T "receipt.order_no_label" }}</small> <span class="order-no-value" dir="ltr">{{ .DisplayNo }}</span></p>{{ end }}
 <h2{{ if .DisplayNo }} class="receipt-no-secondary"{{ end }}>{{ T "receipt.title" }} #{{ .ReceiptNo }}</h2>
 {{ if .TableLabel }}<p class="receipt-table"><small>{{ T "basket.table.label" }}: {{ .TableLabel }}</small></p>{{ end }}
+{{/* ut-docs#8255: the customer the sale was made for (receipt designer
+     "Print the customer"); no ids, this body renders twice. */}}
+{{ if .CustomerName }}<div class="receipt-customer" data-testid="receipt-customer"><p dir="auto">{{ .CustomerName }}</p>{{ range .CustomerLines }}<p dir="auto"><small>{{ . }}</small></p>{{ end }}</div>{{ end }}
 {{/* ut-docs#1181 (ADR-0073 Decision 7): only a MIXED sale marks its
      mode -- a uniform sale's receipt is unchanged. */}}
 {{ if .MixedOrder }}<p class="receipt-mixed" data-testid="receipt-mixed"><small>{{ T "basket.order_type.mixed" }}</small></p>{{ end }}
@@ -173,7 +181,7 @@
 {{ if .ShowBarcode }}<div class="barcode">{{ barcodesvg .ReceiptNo }}<small>{{ .ReceiptNo }}</small></div>{{ end }}
 <ul class="receipt-lines">
   {{ range .Lines }}
-  <li><span>{{ .Name }}{{ if .SKU }} <small class="muted">{{ .SKU }}</small>{{ end }} x{{ qty .Qty }}{{ if .Mixed }} <small class="muted receipt-line-mode">{{ if eq .OrderType "takeaway" }}🥡 {{ T "basket.order_type.takeaway" }}{{ else }}🍽️ {{ T "basket.order_type.dine_in" }}{{ end }}</small>{{ end }}</span><span>{{ money .TotalAfterTax }}</span></li>
+  <li><span>{{ .Name }}{{ if .SKU }} <small class="muted">{{ .SKU }}</small>{{ end }} x{{ qty .Qty }}{{ if .StaffName }} <small class="muted receipt-line-staff">{{ .StaffName }}</small>{{ end }}{{ if .Mixed }} <small class="muted receipt-line-mode">{{ if eq .OrderType "takeaway" }}🥡 {{ T "basket.order_type.takeaway" }}{{ else }}🍽️ {{ T "basket.order_type.dine_in" }}{{ end }}</small>{{ end }}</span><span>{{ money .TotalAfterTax }}</span></li>
   {{ end }}
 </ul>
 <div class="totals">
@@ -258,17 +266,6 @@
   <div class="receipt-legal-line">{{ T "receipt.fiscal.unsigned_override" }}</div>
 </div>
 {{ end }}
-{{ if .UnsignedFiscalSigning }}
-<!-- ADR-0044 proceed-and-declare (ut-docs#675): the fiscal.sign.ask
-     dispatch failed or was skipped known-offline, so this sale went
-     out unsigned — stated factually on the receipt, never silently
-     (ADR-0041 Decision E), and never as a compliance outcome claim
-     (ADR-0040). The gap is permanent: signing is never re-attempted
-     for a completed sale (ADR-0056, ut-docs#839). -->
-<div class="receipt-legal">
-  <div class="receipt-legal-line">{{ T "receipt.fiscal.unsigned_signing" }}</div>
-</div>
-{{ end }}
 {{ if .UnsignedCannotSign }}
 <!-- ut-docs#835: the signer explicitly declared this sale cannot be
      signed as presented — a property of the sale's own data (never a
@@ -277,6 +274,16 @@
      notice above. -->
 <div class="receipt-legal">
   <div class="receipt-legal-line">{{ T "receipt.fiscal.unsigned_cannot_sign" }}</div>
+</div>
+{{ end }}
+{{ if and .UnsignedFiscalSigning (not .UnsignedOverride) (not .UnsignedCannotSign) }}
+<!-- ADR-0241 Decision 4.2 (ut-docs#7874): ONE notice per unsigned sale. The
+     override and cannot-sign sales print their own, more specific line above
+     (an override sale's TSE may have been reachable); this generic line is
+     the outage kind's only notice. States what happened; makes no
+     compliance claim (ADR-0040). -->
+<div class="receipt-legal">
+  <div class="receipt-legal-line" data-testid="receipt-not-signed-notice">{{ T "receipt.fiscal.not_signed_notice" }}</div>
 </div>
 {{ end }}
 {{ if .TSESignature }}
@@ -337,4 +344,6 @@
 </div>
 {{ end }}
 {{ if .DesignFooter }}<div class="receipt-design-line" style="margin-top:.5rem"><small>{{ .DesignFooter }}</small></div>{{ end }}
+{{ if .DesignVAT }}<div class="receipt-design-line" data-testid="receipt-vat"><small>{{ .DesignVAT }}</small></div>{{ end }}
+{{ if .TestShop }}<p class="receipt-test-line" data-testid="receipt-test-line">{{ T "test_mode.receipt_line" }}</p>{{ end }}
 {{ end }}

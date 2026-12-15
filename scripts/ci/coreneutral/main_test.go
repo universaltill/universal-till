@@ -470,3 +470,61 @@ func TestScanTreeIncludesTemplateJSON(t *testing.T) {
 		t.Fatalf("n=%d findings=%+v, want 3 files and one plugin finding in templates/t.json", n, fs)
 	}
 }
+
+// ut-docs#7466: a Go package directory named after a vendor is flagged even
+// when no string literal in it names the vendor.
+func TestScanTreeFlagsVendorPackageDir(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, body string) {
+		p := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("cmd/c/c.go", "package c\n")
+	write("internal/fiscal/tse/cryptovision/cv.go", "package cryptovision\n")
+	write("internal/fiscal/tse/cryptovision/sub/s.go", "package sub\n")
+	write("internal/neutral/n.go", "package neutral\n")
+	write("internal/testdata/shopify/x.go", "package x\n")
+	write("internal/onlytests/ubereats/x_test.go", "package x\n")
+	fs, _, _, err := scanTree(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fs) != 1 || fs[0].Key() != "internal/fiscal/tse/cryptovision|<dir>|cryptovision" || fs[0].Kind != "vendor package dir" {
+		t.Fatalf("want exactly one <dir> finding for cryptovision, got %+v", fs)
+	}
+}
+
+func TestVendorPackageDirMarker(t *testing.T) {
+	root := t.TempDir()
+	p := filepath.Join(root, "internal/fiscal/tse/cryptovision/cv.go")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("package cryptovision // core-neutral:allow moves out with #7471\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "cmd/c"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "cmd/c/c.go"), []byte("package c\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fs, _, _, err := scanTree(root)
+	if err != nil || len(fs) != 0 {
+		t.Fatalf("marked package clause must pass: findings=%+v err=%v", fs, err)
+	}
+}
+
+func TestNewVendorTokens(t *testing.T) {
+	for _, v := range []string{"cryptovision", "fiskaltrust", "swissbit", "epson", "eposnow", "shopify",
+		"deliverect", "deliveroo", "ubereats", "justeat", "woocommerce", "booksy"} {
+		if !isVendor("api." + v + ".com") {
+			t.Errorf("%s is not a vendor token", v)
+		}
+	}
+}

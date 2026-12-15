@@ -60,15 +60,7 @@ func newSyncLinkClient(d *common.Deps, opts fleetlink.ClientOptions) *fleetlink.
 		return t, t.BaseURL != "" && t.Bearer != ""
 	}
 	opts.Probe = func(ctx context.Context, t fleetlink.Target) (int, error) {
-		level, version, err := probeLinkLevel(ctx, probeClient, t)
-		// The main till's version is what this till follows (ut-docs#2738);
-		// kept per-till (sync.*) so a polling replica has a target too.
-		if err == nil && version != "" {
-			if cur, _, _ := d.Settings.Get(ctx, keyMainVersion); cur != version {
-				_ = d.Settings.Set(ctx, keyMainVersion, version)
-			}
-		}
-		return level, err
+		return probeMainTill(ctx, d, posRepo, probeClient, t)
 	}
 	opts.Hello = func(ctx context.Context) fleetlink.Hello {
 		return fleetlink.Hello{
@@ -113,20 +105,7 @@ func newSyncLinkClient(d *common.Deps, opts fleetlink.ClientOptions) *fleetlink.
 		}
 	}
 	opts.OnHello = func(ctx context.Context, main fleetlink.Hello, verifiedPin string) {
-		markLinkContact(ctx, d)
-		primaryContactOK(ctx, d)
-		applyMainHelloPins(ctx, d, main, verifiedPin)
-		// A cursor we don't have means something changed while we were
-		// not linked: pull now instead of at the (now 5-min) floor.
-		if main.Cursors.Admin != get(ctx, "sync.pull_version") ||
-			main.Cursors.Plugins != get(ctx, "sync.plugins_version") ||
-			main.Cursors.Stock != get(ctx, "sync.stock_version") {
-			d.RequestSyncPull()
-		}
-		logging.L().Infof("sync link: linked to the main till %s (%s)", main.TillID, main.Version)
-		// A link that just came up may have missed nudges: catch the sales
-		// copy up from its cursor (ut-docs#5074).
-		d.RequestSalesMirrorPull()
+		linkOnHello(ctx, d, main, verifiedPin)
 	}
 	// ut-docs#6538 phase 2: the main's verdict / loss for a sale this till
 	// relayed to a phone reader. Both are non-blocking hand-offs.
@@ -246,14 +225,12 @@ func applyMainHelloPins(ctx context.Context, d *common.Deps, main fleetlink.Hell
 	served := verifiedPin
 	switch {
 	case next != "" && served == next:
-		// The next pin first: a power cut in between leaves it held as
-		// both, never the retired pin alone.
-		if err := d.Settings.Set(ctx, discovery.PrimaryCertPinSettingKey, next); err != nil {
-			logging.L().Warnf("sync link: adopt the main till's new LAN TLS pin: %v", err)
+		// One transaction: the retired pin is never held alone.
+		if linkSetIfReplica(ctx, d, "adopt the main till's new LAN TLS pin", map[string]string{
+			discovery.PrimaryCertPinSettingKey:     next,
+			discovery.PrimaryCertNextPinSettingKey: "",
+		}) != nil {
 			return
-		}
-		if err := d.Settings.Set(ctx, discovery.PrimaryCertNextPinSettingKey, ""); err != nil {
-			logging.L().Warnf("sync link: clear the main till's next LAN TLS pin: %v", err)
 		}
 		logging.L().Infof("sync link: the main till switched to its next LAN TLS key — new pin adopted, the old one no longer trusted")
 	case served != held:
@@ -263,14 +240,14 @@ func applyMainHelloPins(ctx context.Context, d *common.Deps, main fleetlink.Hell
 		if main.NextPin == next {
 			return
 		}
-		if err := d.Settings.Set(ctx, discovery.PrimaryCertNextPinSettingKey, main.NextPin); err != nil {
-			logging.L().Warnf("sync link: hold the main till's next LAN TLS pin: %v", err)
+		if linkSetIfReplica(ctx, d, "hold the main till's next LAN TLS pin",
+			map[string]string{discovery.PrimaryCertNextPinSettingKey: main.NextPin}) != nil {
 			return
 		}
 		logging.L().Infof("sync link: the main till announced its next LAN TLS key — trusting it alongside the current one")
 	case main.NextPin == "" && next != "":
-		if err := d.Settings.Set(ctx, discovery.PrimaryCertNextPinSettingKey, ""); err != nil {
-			logging.L().Warnf("sync link: clear the main till's next LAN TLS pin: %v", err)
+		if linkSetIfReplica(ctx, d, "clear the main till's next LAN TLS pin",
+			map[string]string{discovery.PrimaryCertNextPinSettingKey: ""}) != nil {
 			return
 		}
 		logging.L().Infof("sync link: the main till no longer announces a next LAN TLS key — dropped it")
@@ -306,25 +283,64 @@ func linkScopesTouchHeld(scopes []fleetlink.Scope) bool {
 }
 
 // markLinkContact records contact with the main till now: its hello is one.
-func markLinkContact(ctx context.Context, d *common.Deps) {
-	recordMainContact(ctx, d, time.Now())
-}
-
-// recordMainContact records contact with the main till at at (a
-// time.Now() taken when the main till answered, so its monotonic reading
-// is kept) — both sync.last_contact_at and this process's monotonic twin
-// (Deps.MarkMainContact, ut-docs#2915) — and returns the stored RFC 3339
-// value. It writes unconditionally (a link hello, a push ack); the pull tick
-// uses recordMainContactIfReplica so a promoted till is left alone.
-func recordMainContact(ctx context.Context, d *common.Deps, at time.Time) string {
+//
+// The stamp is one SetIfReplica write (ut-docs#7248): on a promoted till it
+// returns data.ErrNotReplica, writes nothing and leaves the in-memory contact
+// alone. A real DB error still marks contact in memory, as
+// recordMainContactIfReplica does.
+func markLinkContact(ctx context.Context, d *common.Deps) error {
+	at := time.Now()
+	err := linkSetIfReplica(ctx, d, "record main contact",
+		map[string]string{"sync.last_contact_at": at.UTC().Format(time.RFC3339)})
+	if errors.Is(err, data.ErrNotReplica) {
+		return err
+	}
 	d.MarkMainContact(at)
-	s := at.UTC().Format(time.RFC3339)
-	_ = d.Settings.Set(ctx, "sync.last_contact_at", s)
-	return s
+	return nil
 }
 
-// recordMainContactIfReplica is recordMainContact plus sync.last_pull_ok_at
-// (value pullOK), both written in one transaction only while this till still
+// linkSetIfReplica writes kv in one SetIfReplica tx (ut-docs#7248). On a promote it logs
+// one INFO line and returns data.ErrNotReplica. On another error it logs "sync link: <what>: <err>" as WARN.
+func linkSetIfReplica(ctx context.Context, d *common.Deps, what string, kv map[string]string) error {
+	err := d.Settings.SetIfReplica(ctx, kv)
+	switch {
+	case errors.Is(err, data.ErrNotReplica):
+		logging.L().Infof("sync link: %s skipped, this till was promoted to main till", what)
+	case err != nil:
+		logging.L().Warnf("sync link: %s: %v", what, err)
+	}
+	return err
+}
+
+// linkOnHello handles the main till's hello (ut-docs#7248).
+func linkOnHello(ctx context.Context, d *common.Deps, main fleetlink.Hello, verifiedPin string) {
+	get := func(ctx context.Context, k string) string {
+		v, _, _ := d.Settings.Get(ctx, k)
+		return strings.TrimSpace(v)
+	}
+	// Promoted since the link came up: the till is the main till now, so
+	// the rest of the hello (pairing, pins, pull kicks) is moot.
+	if markLinkContact(ctx, d) != nil {
+		return
+	}
+	primaryContactOK(ctx, d)
+	applyMainHelloPins(ctx, d, main, verifiedPin)
+	// A cursor we don't have means something changed while we were
+	// not linked: pull now instead of at the (now 5-min) floor.
+	if main.Cursors.Admin != get(ctx, "sync.pull_version") ||
+		main.Cursors.Plugins != get(ctx, "sync.plugins_version") ||
+		main.Cursors.Stock != get(ctx, "sync.stock_version") {
+		d.RequestSyncPull()
+	}
+	logging.L().Infof("sync link: linked to the main till %s (%s)", main.TillID, main.Version)
+	// A link that just came up may have missed nudges: catch the sales
+	// copy up from its cursor (ut-docs#5074).
+	d.RequestSalesMirrorPull()
+}
+
+// recordMainContactIfReplica records sync.last_contact_at and
+// sync.last_pull_ok_at (value pullOK) in one transaction, then MarkMainContact,
+// only while this till still
 // has a sync.primary_url; otherwise data.ErrNotReplica and nothing — neither
 // the keys nor the in-memory contact — is recorded (ut-docs#5903).
 func recordMainContactIfReplica(ctx context.Context, d *common.Deps, at time.Time, pullOK string) error {
@@ -360,44 +376,56 @@ func refreshLinkContact(ctx context.Context, d *common.Deps) {
 	if !withinLast(strings.TrimSpace(v), linkContactWindow) {
 		return
 	}
-	markLinkContact(ctx, d)
+	_ = markLinkContact(ctx, d)
 }
 
-// probeLinkLevel asks the main till which link level it serves: GET
-// /api/sync/ping's "link" (0 when absent — an older main till), and its
-// version ("" when absent or not a release number, ut-docs#2738).
-func probeLinkLevel(ctx context.Context, client *http.Client, t fleetlink.Target) (int, string, error) {
+// mainPing is what the main till's GET /api/sync/ping told this till.
+type mainPing struct {
+	Link    int    // the link level it serves (0 when absent: an older main till)
+	Version string // its version ("" when absent or not a release number, ut-docs#2738)
+	// JournalEpoch and JournalEpochCut are its journal epoch and cut when the
+	// main till advertises them (ut-docs#7598); "" otherwise.
+	JournalEpoch, JournalEpochCut string
+}
+
+// probeLinkLevel asks the main till's GET /api/sync/ping.
+func probeLinkLevel(ctx context.Context, client *http.Client, t fleetlink.Target) (mainPing, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(t.BaseURL, "/")+"/api/sync/ping", nil)
 	if err != nil {
-		return 0, "", err
+		return mainPing{}, err
 	}
 	req.Header.Set("Authorization", "Bearer "+t.Bearer)
+	req.Header.Set(orderNoCapsHeader, data.OrderNoLocationCap) // ADR-0259
 	resp, err := client.Do(req)
 	if err != nil {
-		return 0, "", err
+		return mainPing{}, err
 	}
 	defer resp.Body.Close()
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized:
-		return 0, "", fleetlink.ErrUnauthorized
+		return mainPing{}, fleetlink.ErrUnauthorized
 	case resp.StatusCode != http.StatusOK:
-		return 0, "", errors.New("sync link: ping answered " + resp.Status)
+		return mainPing{}, errors.New("sync link: ping answered " + resp.Status)
 	}
 	var out struct {
 		Data struct {
-			Link    int    `json:"link"`
-			Version string `json:"version"`
+			Link            int    `json:"link"`
+			Version         string `json:"version"`
+			JournalEpoch    string `json:"journal_epoch"`
+			JournalEpochCut string `json:"journal_epoch_cut"`
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&out); err != nil {
-		return 0, "", err
+		return mainPing{}, err
 	}
 	// Device input: only a release number is kept.
 	version := strings.TrimSpace(out.Data.Version)
 	if !releaseVersion(version) {
 		version = ""
 	}
-	return out.Data.Link, version, nil
+	return mainPing{Link: out.Data.Link, Version: version,
+		JournalEpoch:    strings.TrimSpace(out.Data.JournalEpoch),
+		JournalEpochCut: strings.TrimSpace(out.Data.JournalEpochCut)}, nil
 }
 
 // StartSyncLinkClient runs d.LinkClient until ctx ends, joined by app.Run's

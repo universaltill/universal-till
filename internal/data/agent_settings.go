@@ -3,9 +3,12 @@ package data
 import (
 	"context"
 	"database/sql"
+	"github.com/universaltill/universal-till/catimport/barcode"
 	"strconv"
 	"strings"
 	"sync/atomic"
+
+	"github.com/universaltill/universal-till/internal/buildinfo"
 )
 
 // The AI-agent settings catalogue (ADR-0153 Decision 3 and Decision 1,
@@ -90,12 +93,40 @@ type AgentSetting struct {
 	// A short English reason for the maintainers; my. shows its own wording
 	// ("set on the till"). Never set on a remote-writable entry.
 	NotRestorableReason string
+	// NeedsAccountLinkOut marks a setting whose Settings card is hidden on
+	// the store channels (account link-out is not allowed there, ADR-0194):
+	// the assistant's describe tool omits it on those channels
+	// (AvailableOnChannel). The registry itself stays channel-independent.
+	NeedsAccountLinkOut bool
+
+	// Shop-type defaults (ut-docs#8122, ADR-0254 decision 3; audit 2026-12-12).
+	//
+	// TemplateDefault flags a key a shop type may default and the shop may
+	// override. It replaces the hand-kept seed whitelist: only a registry entry
+	// of tier normal, not secret, outside the denied families, shop-wide, with
+	// a type that has a value check (bool on/off, enum options, int min..max).
+	// The admin lists exactly these keys. See templatedefaults.go.
+	TemplateDefault bool
+	// GroupKey is the en.json key of the section title the admin groups the
+	// key under. OptionLabelKeys maps each enum option to the en.json key of
+	// its human label.
+	GroupKey        string
+	OptionLabelKeys map[string]string
+	// Pattern is the regular expression a text value must match (a
+	// defaultable text key: the business-day start "HH:MM").
+	Pattern string
+}
+
+// AvailableOnChannel reports whether the Settings screen shows this setting
+// on ch; same predicate as the screen's own card gate (ut-docs#7481).
+func (s AgentSetting) AvailableOnChannel(ch buildinfo.InstallChannel) bool {
+	return !s.NeedsAccountLinkOut || ch.AccountLinkOutAllowed()
 }
 
 // AgentSettings is the catalogue, in Settings-screen order. It is also the
 // typed registry (settings_registry.go): add a key here, with a tier, or it
 // does not exist for any remote caller.
-var AgentSettings = []AgentSetting{
+var AgentSettings = withTemplateDefaults(withNoticeRead([]AgentSetting{
 	{Key: KeyAllowNegativeInventory, Region: "settings-stock-tracking",
 		LabelKey: "settings.stock_tracking.label", HintKey: "settings.stock_tracking.hint",
 		Kind: AgentSettingBool, ReadValue: true, Writable: true,
@@ -121,6 +152,13 @@ var AgentSettings = []AgentSetting{
 		LabelKey: "settings.registration.send_usage_facts", HintKey: "settings.registration.stop_help",
 		Kind: AgentSettingBool, On: "true", Off: "false",
 		Type: SettingTypeBool, Tier: SettingTierSensitive}, // cloud usage facts: a destination decision, shop-wide (ADR-0200 decision 6)
+	{Key: "registration.stopped_at", Region: "settings-privacy",
+		LabelKey: "settings.registration.send_usage_facts", Kind: AgentSettingText,
+		Type: SettingTypeText, Tier: SettingTierNever}, // stamp written with registration.stopped: delivery bookkeeping, not a choice (ut-docs#7740)
+	{Key: LocationsAddressEnabledKey, Region: "settings-stock-tracking",
+		LabelKey: "settings.locations_address.label", HintKey: "settings.locations_address.hint",
+		Kind: AgentSettingBool, On: "true", Off: "false",
+		Type: SettingTypeBool, Tier: SettingTierNever}, // shop-wide display switch for the stock-location address (ut-docs#7469, #7639); not remote-writable until a validation rule exists
 	{Key: "update.auto_enabled", Region: "settings-update",
 		LabelKey: "settings.update.auto_enable", Kind: AgentSettingBool, On: "true", Off: "false", // no value: unset means ON on a main till, which only the screen's own reader knows
 		Type: SettingTypeBool, Tier: SettingTierSensitive}, // changes what code the till runs
@@ -141,6 +179,7 @@ var AgentSettings = []AgentSetting{
 	{Key: SaleDisplayNoSchemeKey, Region: "settings-order-no",
 		LabelKey: "settings.order_no.title", HintKey: "settings.order_no.help", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeEnum, Tier: SettingTierNormal, RemoteWritable: true,
+		Default: DisplayNoSchemeTradingPeriodReset,
 		Options: []string{DisplayNoSchemeTradingPeriodReset, DisplayNoSchemeLifetimeNoReset}},
 	{Key: OrderTypePromptModeKey, Region: "settings-order-type-prompt",
 		LabelKey: "settings.order_type_prompt.title", HintKey: "settings.order_type_prompt.help", Kind: AgentSettingText, ReadValue: true,
@@ -148,11 +187,24 @@ var AgentSettings = []AgentSetting{
 		Options: []string{OrderTypePromptModeTop, OrderTypePromptModeBeforeItem, OrderTypePromptModeAtPay, OrderTypePromptModeOff}},
 	{Key: BarcodeEnabledSymbologiesKey, Region: "settings-barcode",
 		LabelKey: "settings.barcode.symbologies_title", HintKey: "settings.barcode.symbologies_help", Kind: AgentSettingText,
-		Type: SettingTypeList, Tier: SettingTierNormal, RemoteWritable: true}, // JSON id list, ids from the barcode registry
+		Type: SettingTypeList, Tier: SettingTierNormal, RemoteWritable: true, // JSON id list, ids from the barcode registry
+		Default: defaultBarcodeSymbologiesJSON(), Options: barcode.Default().IDs()},
 	{Key: "sale.browsing_mode", Region: "settings-sell-screen",
 		LabelKey: "settings.sell_screen.browsing_mode_label", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeEnum, Tier: SettingTierNormal, RemoteWritable: true, Default: "category_tabs",
 		Options: []string{"category_tabs", "all_filter_chips", "strip_overflow"}},
+	// ut-docs#7941: ask which staff member did an item when it is added.
+	// Owned by Settings > Staff; registered so a shop template can seed it.
+	{Key: KeyAskStaff, Region: "settings-sell-screen",
+		LabelKey: "staffroster.ask.title", HintKey: "staffroster.ask.help", Kind: AgentSettingBool,
+		On: "true", Off: "false", Default: "false",
+		Type: SettingTypeBool, Tier: SettingTierNormal}, // a local shop decision, not remote-writable
+	// ut-docs#8120: a cashier may add a customer at the sale screen. Owned by
+	// the Customers page; registered so a service shop template can seed it.
+	{Key: KeyCashierQuickAdd, Region: "settings-sell-screen",
+		LabelKey: "customers.quickadd.title", HintKey: "customers.quickadd.help", Kind: AgentSettingBool,
+		On: "true", Off: "false", Default: "false",
+		Type: SettingTypeBool, Tier: SettingTierNormal}, // a local shop decision, not remote-writable
 	{Key: ReportRetentionModeKey, Region: "settings-retention",
 		LabelKey: "settings.retention.title", HintKey: "settings.retention.help", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeEnum, Tier: SettingTierSensitive, NotRestorableReason: "shortening it deletes records"}, // shortening it deletes records (ut-docs#3390)
@@ -165,7 +217,7 @@ var AgentSettings = []AgentSetting{
 	// means an extra cloud request, so sensitive and a human click only.
 	{Key: "notices.enabled", Region: "settings-notices",
 		LabelKey: "settings.notices.enable", HintKey: "settings.notices.help", Kind: AgentSettingBool, On: "true", Off: "false",
-		Type: SettingTypeBool, Tier: SettingTierSensitive},
+		Type: SettingTypeBool, Tier: SettingTierSensitive, NeedsAccountLinkOut: true},
 	// ut-docs#2758 (ADR-0115 §3 amendment): off by default. On, the main till
 	// nudges linked tills after a user, PIN or role change and an additional
 	// till signs a changed user out on the pull. A security behaviour: a
@@ -200,6 +252,32 @@ var AgentSettings = []AgentSetting{
 	{Key: "store.name", Region: "settings-store-name",
 		LabelKey: "settings.store_name.title", HintKey: "settings.store_name.help", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeText, Tier: SettingTierNormal},
+	// ADR-0238 (ut-docs#7717, #7720): Settings > Shop details. The town or
+	// city is tier 1 (sent with the shop name). The sharing decision and its
+	// bookkeeping are tier never: an opt-out is a manager's click on a page
+	// that shows the notice, never an agent's or the cloud's write. The seven
+	// contact fields are written as one set with that decision
+	// (shop_details.go) and are not registry keys.
+	// No ReadValue: the city rides the check-in as its own notice-gated
+	// `city` key (ADR-0238 d4), never in till_settings.
+	{Key: "store.city", Region: "settings-shop-details",
+		LabelKey: "setup.country.city_label", HintKey: "settings.shop_details.help", Kind: AgentSettingText,
+		Type: SettingTypeText, Tier: SettingTierNormal},
+	{Key: "shop.details.sharing", Region: "settings-shop-details",
+		LabelKey: "setup.details.share_label", HintKey: "setup.details.share_notice", Kind: AgentSettingText,
+		Type: SettingTypeEnum, Tier: SettingTierNever, Options: []string{"on", "off"}},
+	{Key: "shop.details.notice_version", Region: "settings-shop-details",
+		LabelKey: "setup.details.share_label", Kind: AgentSettingText,
+		Type: SettingTypeText, Tier: SettingTierNever},
+	{Key: "shop.details.changed_at", Region: "settings-shop-details",
+		LabelKey: "setup.details.share_label", Kind: AgentSettingText,
+		Type: SettingTypeText, Tier: SettingTierNever},
+	{Key: "shop.details.withdraw_pending", Region: "settings-shop-details",
+		LabelKey: "setup.details.share_label", Kind: AgentSettingText,
+		Type: SettingTypeText, Tier: SettingTierNever},
+	{Key: "shop.details.reminder_dismissed_at", Region: "settings-shop-details",
+		LabelKey: "shop_details_notice.title", Kind: AgentSettingText,
+		Type: SettingTypeText, Tier: SettingTierNever},
 	{Key: "store.currency", Region: "settings-currency",
 		LabelKey: "settings.currency.title", HintKey: "settings.currency.help", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeText, Tier: SettingTierSensitive, NotRestorableReason: "changes the meaning of every price and report"}, // changes the meaning of every price (ut-docs#3390)
@@ -222,8 +300,72 @@ var AgentSettings = []AgentSetting{
 	// number (owner default, ut-docs#5349).
 	{Key: "printer.receipt_policy", Region: "settings-printer",
 		LabelKey: "settings.printer.receipt_policy.title", Kind: AgentSettingText, ReadValue: true,
-		Type: SettingTypeEnum, Tier: SettingTierNormal, RemoteWritable: true,
+		Type: SettingTypeEnum, Tier: SettingTierNormal, RemoteWritable: true, Default: "always", // unset reads as always (legacy auto_print default)
 		Options: []string{"always", "ask", "never"}}, // plus the country plugin's allowed subset, checked at write
+	{Key: "receipt.show_sku", Region: "receipt-designer", Page: "/receipt-designer",
+		LabelKey: "designer.receipt.show_sku", Kind: AgentSettingBool, ReadValue: true,
+		On: "true", Off: "false", Default: "false",
+		Type: SettingTypeBool, Tier: SettingTierNormal},
+	{Key: "receipt.show_staff", Region: "receipt-designer", Page: "/receipt-designer",
+		LabelKey: "designer.receipt.show_staff", Kind: AgentSettingBool, ReadValue: true,
+		On: "true", Off: "false", Default: "false",
+		Type: SettingTypeBool, Tier: SettingTierNormal},
+	{Key: "receipt.show_customer", Region: "receipt-designer", Page: "/receipt-designer",
+		LabelKey: "designer.receipt.show_customer", Kind: AgentSettingBool, ReadValue: true,
+		On: "true", Off: "false", Default: "false",
+		Type: SettingTypeBool, Tier: SettingTierNormal},
+	{Key: "receipt.show_barcode", Region: "receipt-designer", Page: "/receipt-designer",
+		LabelKey: "designer.receipt.show_barcode", Kind: AgentSettingBool, ReadValue: true,
+		On: "true", Off: "false", Default: "true",
+		Type: SettingTypeBool, Tier: SettingTierNormal},
+	{Key: "receipt.show_logo", Region: "receipt-designer", Page: "/receipt-designer",
+		LabelKey: "designer.receipt.show_logo", Kind: AgentSettingBool, ReadValue: true,
+		On: "true", Off: "false", Default: "false",
+		Type: SettingTypeBool, Tier: SettingTierNormal},
+	// ut-docs#908: the order-tracking QR on the receipt. Unset follows the
+	// order-type prompt (on unless the prompt is off); a shop type states it.
+	{Key: "receipt.show_tracking_qr", Region: "receipt-designer", Page: "/receipt-designer",
+		LabelKey: "designer.receipt.show_tracking_qr", Kind: AgentSettingBool, ReadValue: true,
+		On: "true", Off: "false", Default: "true",
+		Type: SettingTypeBool, Tier: SettingTierNormal},
+	{Key: "receipt.logo_align", Region: "receipt-designer", Page: "/receipt-designer",
+		LabelKey: "designer.receipt.logo_align", Kind: AgentSettingText, ReadValue: true,
+		Type: SettingTypeEnum, Tier: SettingTierNormal, Default: "center",
+		Options: []string{"left", "center", "right"}},
+	// Where the shop's trading day turns over for reports (HH:MM, unset = midnight).
+	{Key: "reports.business_day_start", Region: "settings-reports-business-day", Page: "/reports",
+		LabelKey: "reports.business_day_start.label", HintKey: "reports.business_day_start.help", Kind: AgentSettingText, ReadValue: true,
+		Type: SettingTypeText, Tier: SettingTierNormal, Default: "00:00",
+		Pattern: `^([01][0-9]|2[0-3]):[0-5][0-9]$`},
+	{Key: "theme", Region: "settings-theme", LabelKey: "settings.theme.title", HintKey: "settings.theme.help_per_till", Kind: AgentSettingText, ReadValue: true,
+		Type: SettingTypeText, Tier: SettingTierNormal, Default: "monarch", Pattern: `^[a-z0-9][a-z0-9_-]{0,39}$`},
+	{Key: "notifications.enabled", Region: "settings-notices", LabelKey: "settings.notifications.enable", HintKey: "settings.notifications.help", Kind: AgentSettingBool, ReadValue: true,
+		On: "true", Off: "false", Default: "false",
+		Type: SettingTypeBool, Tier: SettingTierNormal},
+	{Key: "reports.eod_enabled", Region: "settings-reports-business-day", Page: "/reports", LabelKey: "reports.eod.enabled.label", Kind: AgentSettingBool, ReadValue: true,
+		On: "true", Off: "false", Default: "false",
+		Type: SettingTypeBool, Tier: SettingTierNormal},
+	{Key: "reports.eod_article_print_mode", Region: "settings-reports-business-day", Page: "/reports", LabelKey: "reports.eod.article_print.label", HintKey: "reports.eod.article_print.help", Kind: AgentSettingText, ReadValue: true,
+		Type: SettingTypeEnum, Tier: SettingTierNormal, Default: "capped",
+		Options: []string{"all", "capped", "off"}},
+	{Key: "reports.eod_article_print_cap", Region: "settings-reports-business-day", Page: "/reports", LabelKey: "reports.eod.article_print_cap.label", Kind: AgentSettingText, ReadValue: true,
+		Type: SettingTypeInt, Tier: SettingTierNormal, Default: "30", Min: 1, Max: 999},
+	{Key: "backup.retention_days", Region: "settings-backup", LabelKey: "settings.backup.retention_days", HintKey: "settings.backup.retention_hint", Kind: AgentSettingText, ReadValue: true,
+		Type: SettingTypeInt, Tier: SettingTierNormal, Default: "7", Min: 1, Max: 365, Unit: "days"},
+	{Key: "delivery.sound", Region: "settings-sell-screen", LabelKey: "delivery.sound", Kind: AgentSettingText, ReadValue: true,
+		Type: SettingTypeEnum, Tier: SettingTierNormal, Default: "on",
+		Options: []string{"on", "off"}},
+	{Key: "delivery.unmapped_policy", Region: "settings-sell-screen", LabelKey: "settings.delivery.unmapped.title", HintKey: "settings.delivery.unmapped.help", Kind: AgentSettingText, ReadValue: true,
+		Type: SettingTypeEnum, Tier: SettingTierNormal, Default: "reject",
+		Options: []string{"reject", "placeholder"}},
+	{Key: "registers.auto_retire_enabled", Region: "settings-tills-this", LabelKey: "settings.registers.auto_retire", HintKey: "registers.auto_retire.hint", Kind: AgentSettingBool, ReadValue: true,
+		On: "1", Off: "0", Default: "0",
+		Type: SettingTypeBool, Tier: SettingTierNormal},
+	{Key: "registers.auto_retire_days", Region: "settings-tills-this", LabelKey: "settings.registers.auto_retire_days", HintKey: "registers.auto_retire.hint", Kind: AgentSettingText, ReadValue: true,
+		Type: SettingTypeInt, Tier: SettingTierNormal, Default: "30", Min: 7, Max: 365, Unit: "days"},
+	{Key: "printer.voucher_slip", Region: "settings-printer", LabelKey: "settings.printer.voucher_slip", HintKey: "settings.printer.voucher_slip_hint", Kind: AgentSettingBool, ReadValue: true,
+		On: "true", Off: "false", Default: "false",
+		Type: SettingTypeBool, Tier: SettingTierNormal},
 	{Key: "receipt.header1", Region: "receipt-designer", Page: "/receipt-designer",
 		LabelKey: "designer.receipt.header", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeText, Tier: SettingTierSensitive, RemoteWritable: true},
@@ -236,7 +378,7 @@ var AgentSettings = []AgentSetting{
 	{Key: "receipt.footer", Region: "receipt-designer", Page: "/receipt-designer",
 		LabelKey: "designer.receipt.footer", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeText, Tier: SettingTierSensitive, RemoteWritable: true},
-}
+}))
 
 // AssistantVisible reports whether an assistant (the on-till agent or the
 // connector) may be shown or told about this entry's value at all: tier
@@ -333,7 +475,11 @@ func runSettingsDescribe(ctx context.Context, db *sql.DB, _ map[string]int) (any
 		tr = *f
 	}
 	rows := make([]AgentSettingViewRow, 0, len(AgentSettings))
+	ch := buildinfo.CurrentChannel()
 	for _, s := range AgentSettings {
+		if !s.AvailableOnChannel(ch) {
+			continue
+		}
 		link := "/settings#" + s.Region
 		if s.Page != "" {
 			link = s.Page

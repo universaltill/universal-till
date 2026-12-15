@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -787,5 +788,27 @@ func TestPairRequest_OnePendingRowPerDevice(t *testing.T) {
 	}
 	if rec := postPairRequestFromDevice(t, mux, "Phone", commitOf("bad"), "x\ny", "10.0.0.6:1"); rec.Code != http.StatusBadRequest {
 		t.Fatalf("malformed device id: %d, want 400", rec.Code)
+	}
+}
+
+// ut-docs#7461: a pair request beyond the queue cap is answered 429
+// pair_queue_full and stores nothing.
+func TestPairRequest_QueueFull429(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	mux, dp, _ := newPairingAPITestDeps(t)
+	for i := 0; i < data.MaxPendingPairings; i++ {
+		rec := postPairRequest(t, mux, "Till "+strconv.Itoa(i), commitOf("s"+strconv.Itoa(i)), "10.0.1."+strconv.Itoa(i+1)+":1234")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("request %d: %d %s", i, rec.Code, rec.Body.String())
+		}
+	}
+	rec := postPairRequest(t, mux, "Till 21", commitOf("s21"), "10.0.2.1:1234")
+	if rec.Code != http.StatusTooManyRequests || !strings.Contains(rec.Body.String(), `"pair_queue_full"`) {
+		t.Fatalf("21st request: %d %s, want 429 pair_queue_full", rec.Code, rec.Body.String())
+	}
+	var n int
+	_ = dp.Db.QueryRow(`SELECT COUNT(*) FROM pending_pairings WHERE status = 'pending'`).Scan(&n)
+	if n != data.MaxPendingPairings {
+		t.Fatalf("stored = %d, want %d", n, data.MaxPendingPairings)
 	}
 }

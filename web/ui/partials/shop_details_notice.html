@@ -1,0 +1,11 @@
+{{/* ut-docs#7720 (UX §4): the one reminder to add the shop's contact
+     details. Same shape as shop_name_notice.html, but its dismissal is
+     persisted on the till (POST /api/settings/shop-details/dismiss-reminder):
+     once dismissed it never comes back. A status banner, never a modal. */}}
+<div id="shop-details-notice" class="pairing-notice shop-name-notice" role="status" data-testid="shop-details-notice">
+  <span class="pairing-notice-text">{{ T "shop_details_notice.title" }}</span>
+  <a href="/settings#settings-shop-details">{{ T "shop_details_notice.cta" }}</a>
+  <button type="button" class="notice-dismiss" aria-label="{{ T "notice.dismiss" }}"
+          hx-post="/api/settings/shop-details/dismiss-reminder" hx-swap="none"
+          data-after-request="hide:shop-details-notice">✕</button>
+</div>

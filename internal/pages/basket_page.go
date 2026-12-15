@@ -2,6 +2,7 @@ package pages
 
 import (
 	"bytes"
+	"fmt"
 	"html/template"
 	"io"
 	"net/http"
@@ -9,11 +10,21 @@ import (
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/pos"
 	"github.com/universaltill/universal-till/internal/ui"
 )
 
 func registerBasket(mux *http.ServeMux, d *common.Deps) {
 	mux.HandleFunc("/ui/basket", func(w http.ResponseWriter, r *http.Request) {
+		// ut-docs#6925: a client that lost a tender's response asks for the
+		// sale's receipt. A plain read (New customer, auto-reset, first
+		// paint) never carries the header and keeps the live basket.
+		if r.Header.Get("X-UT-Tender-Lost") == "1" {
+			if sale, ok := d.Engine.RecoverCompletedSale(getSessionUserID(r)); ok {
+				writeRecoveredSale(w, r, sale)
+				return
+			}
+		}
 		view, err := basketViewFor(w, r)
 		if err != nil {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "basket.error.server", "basket", err)
@@ -64,4 +75,16 @@ var basketFirstPaint = func(d *common.Deps, w http.ResponseWriter, r *http.Reque
 		return ""
 	}
 	return template.HTML(buf.String()) //nolint:gosec // our own html/template output (basket.html), already escaped
+}
+
+// writeRecoveredSale re-shows a completed sale's receipt to a client that lost
+// the tender response (ut-docs#6925): the exact view the tender carried, under
+// one non-modal notice. Never printed again; Print is the receipt's button.
+func writeRecoveredSale(w http.ResponseWriter, r *http.Request, sale pos.CompletedSale) {
+	locale := httpx.ResolveLocale(w, r)
+	w.Header().Set("Content-Type", "text/html")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	fmt.Fprintf(w, `<div class="basket receipt-view" id="basket"><p class="receipt-recovered-notice" role="status" data-testid="receipt-recovered-notice">%s</p>%s</div>`,
+		template.HTMLEscapeString(httpx.T(locale, "pos.tender.recovered_receipt")), sale.ViewHTML)
 }

@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/plugins"
 )
 
@@ -27,6 +28,9 @@ type permissionBadge struct {
 	// tooltip — touchscreen till). Set for the ADR-0121 §2 names only; ""
 	// renders exactly as before.
 	DescKey string
+	// Locked: the on-reader app needs this grant to take cards, so the
+	// page offers no Revoke (and POST permissions/revoke refuses it).
+	Locked bool
 }
 
 // permissionDescKeys maps the ADR-0121 §2 exact names — and view:users
@@ -49,6 +53,8 @@ var permissionDescKeys = map[string]string{
 	// ut-docs#4045: the non-★ shop facts class (shop.context.v2) says it
 	// never reads sales, staff or customers.
 	"view:shop": "plugins.permissions.desc.view_shop",
+	// ut-docs#7467: the shop's tills and where they stand.
+	"view:registers": "plugins.permissions.desc.view_registers",
 	// ADR-0153 (ut-docs#2837): the AI agent permissions. Each ai.send.<class>
 	// says which data the AI model is given; the six classes are
 	// data.AIDataClasses (TestDescribePermission_AIAgentDescKeys pins them).
@@ -88,11 +94,17 @@ func permissionDescKey(name string) string {
 	if _, isValidation, err := plugins.ParseValidationPermission(name); isValidation && err == nil {
 		return "plugins.permissions.desc.net_validation"
 	}
+	// provider:<key>:net:<host> (ut-docs#7838): counts only while that signing
+	// provider is selected and in sandbox; it says so in words.
+	if plugins.IsProviderPermission(name) {
+		return "plugins.permissions.desc.provider_sandbox"
+	}
 	return ""
 }
 
 func describePermission(name string) permissionBadge {
 	b := permissionBadge{Name: name, DescKey: permissionDescKey(name)}
+	b.Locked = buildinfo.OnReaderApp() && (name == plugins.TapDevicePermission || name == plugins.BrokerNetPermission)
 	if keys, bound, err := plugins.ParseSettingBoundPermission(name); bound && err == nil {
 		b.SettingKeys = strings.Join(keys, ", ")
 	}

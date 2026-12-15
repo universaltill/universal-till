@@ -134,6 +134,9 @@ test('a typed report sends inline — success reported without navigating', asyn
   await page.getByTestId('bugreport-toggle').click();
 
   await page.locator('#ir-note').fill('e2e: typed-only report through the panel');
+  // ut-docs#7914: the contact email is required; the prefill depends on the
+  // worker's shop settings, so type one.
+  await page.locator('#ir-contact-email').fill('owner@shop.example');
   await page.locator('#ir-save-btn').click();
 
   // Outcome lands inline in the panel's status line…
@@ -143,6 +146,120 @@ test('a typed report sends inline — success reported without navigating', asyn
   // 8091), so the assertion can't be a literal URL.
   await expect(page).toHaveURL(new URL('/', baseURL).href);
   await expect(page.getByTestId('bugreport-panel')).toBeVisible();
+  assertClean();
+});
+
+// ut-docs#7792: the activity-trail tick box. Ticked sends include_activity=1,
+// unticked sends 0, an untick survives a full reload, and a sent report
+// re-ticks the box for the next one.
+for (const [label, untick, want] of [['ticked', false, '1'], ['unticked', true, '0']] as const) {
+  test(`activity trail: ${label} box sends include_activity=${want}`, async ({ page }) => {
+    await page.goto('/');
+    await page.getByTestId('bugreport-toggle').click();
+    await page.locator('#ir-note').fill('e2e: activity trail checkbox');
+    await page.locator('#ir-contact-email').fill('owner@shop.example');
+    if (untick) await page.locator('#ir-include-activity').uncheck();
+    const req = page.waitForRequest((r) => r.url().includes('/api/issue-reports') && r.method() === 'POST');
+    await page.locator('#ir-save-btn').click();
+    const body = (await req).postData() ?? '';
+    expect(body).toContain('name="include_activity"');
+    expect(body).toMatch(new RegExp(`name="include_activity"\\r?\\n\\r?\\n${want}\\r?\\n`));
+    await expect(page.locator('#ir-status')).toContainText('Saved');
+    // resetDraft re-ticks the box for the next report.
+    await expect(page.locator('#ir-include-activity')).toBeChecked();
+  });
+}
+
+test('activity trail: an untick survives a full page load', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('bugreport-toggle').click();
+  await page.locator('#ir-include-activity').uncheck();
+  await page.reload();
+  await page.getByTestId('bugreport-toggle').click();
+  await expect(page.locator('#ir-include-activity')).not.toBeChecked();
+});
+
+// ut-docs#7815/#7914: the required contact-email field. Driven against the
+// real till; the prefill value depends on the worker's shop settings, so these
+// cases only assert what holds either way.
+test('contact email: blank and invalid addresses block Send inline with no request; a fixed one sends', async ({ page }) => {
+  const assertClean = watchConsole(page);
+  // Short till screen: the panel is capped to ~210px here and scrolls (D1).
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await page.goto('/');
+  await page.getByTestId('bugreport-toggle').click();
+
+  const email = page.locator('#ir-contact-email');
+  await expect(email).toBeVisible();
+  await expect(email).toHaveAttribute('type', 'email');
+  await expect(email).toHaveAttribute('aria-required', 'true');
+  await expect(page.locator('label[for="ir-contact-email"]')).toHaveText('Email for questions');
+  // Opening the panel never focuses the field (no keyboard pops unasked) and
+  // shows no error before Send (UX A4).
+  await expect(email).not.toBeFocused();
+  await expect(page.locator('#ir-contact-error')).toBeHidden();
+
+  let posts = 0;
+  page.on('request', (r) => { if (r.url().includes('/api/issue-reports') && r.method() === 'POST') posts++; });
+  const inPanel = async () => {
+    const er = await page.locator('#ir-contact-error').boundingBox();
+    const pb = await page.getByTestId('bugreport-panel').boundingBox();
+    if (!er || !pb) return false;
+    return er.y >= pb.y - 0.5 && er.y + er.height <= pb.y + pb.height + 0.5;
+  };
+
+  await page.locator('#ir-note').fill('e2e: report with a bad contact email');
+
+  // Blank and whitespace-only: the "enter" message, focus on the field, no request.
+  for (const blank of ['', '   ']) {
+    await email.fill(blank);
+    await page.locator('#ir-save-btn').click();
+    await expect(page.locator('#ir-contact-error')).toHaveText('Enter an email address so we can ask you about this report.');
+    await expect(email).toHaveAttribute('aria-invalid', 'true');
+    await expect(email).toBeFocused();
+    await expect(page.locator('#ir-status')).toHaveText('');
+    await expect(page.locator('#ir-note')).toHaveValue('e2e: report with a bad contact email');
+    // toBeVisible() does not count clipping by a scroll container, and the
+    // panel is short (~210px) and scrolls: assert the message really lies
+    // inside the panel's box, i.e. the operator can see it (D1).
+    await expect.poll(inPanel).toBe(true);
+  }
+
+  // Invalid: the "check" message.
+  await email.fill('a@b, c@d');
+  await expect(page.locator('#ir-contact-error')).toBeHidden(); // typing clears it (UX A4)
+  await page.locator('#ir-save-btn').click();
+  await expect(page.locator('#ir-contact-error')).toHaveText('Check the email address, for example name@example.com.');
+  await expect(email).toHaveAttribute('aria-invalid', 'true');
+  await expect(email).toBeFocused();
+  await expect.poll(inPanel).toBe(true);
+  expect(posts, 'a blocked Send must not make a request').toBe(0);
+
+  // Fixed: Send goes through.
+  await email.fill('owner@shop.example');
+  await expect(page.locator('#ir-contact-error')).toBeHidden();
+  await page.locator('#ir-save-btn').click();
+  await expect(page.locator('#ir-status')).toContainText('Saved');
+  expect(posts).toBe(1);
+  assertClean();
+});
+
+test('contact email: the prefill is editable and the edited value is the one sent', async ({ page }) => {
+  const assertClean = watchConsole(page);
+  await page.goto('/');
+  await page.getByTestId('bugreport-toggle').click();
+  const email = page.locator('#ir-contact-email');
+  await expect(email).toBeVisible();
+  await page.locator('#ir-note').fill('e2e: edited contact email');
+  await email.fill('someone.else@example.com');
+  const [req] = await Promise.all([
+    page.waitForRequest((r) => r.url().includes('/api/issue-reports') && r.method() === 'POST'),
+    page.locator('#ir-save-btn').click(),
+  ]);
+  const body = req.postData() ?? '';
+  expect(body).toContain('name="contact_email"');
+  expect(body).toContain('someone.else@example.com');
+  await expect(page.locator('#ir-status')).toContainText('Saved');
   assertClean();
 });
 
@@ -191,6 +308,7 @@ test('closing the panel sticks across a navigation, even back to /report-issue',
   // re-opened: drive a real save to prove the wiring happened on re-open
   // rather than shipping a panel with dead buttons.
   await page.locator('#ir-note').fill('e2e: re-opened after a dismissal');
+  await page.locator('#ir-contact-email').fill('owner@shop.example'); // required (ut-docs#7914)
   await page.locator('#ir-save-btn').click();
   await expect(page.locator('#ir-status')).toContainText('Saved');
   assertClean();

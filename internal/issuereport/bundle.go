@@ -1,6 +1,6 @@
 // Package issuereport is the till-side half of ADR-0022 / spec 012: a
-// manager captures a description (typed and/or spoken as a voice note, plus
-// an optional screen recording) and the till's recent logs into a bundle
+// manager captures a typed description (plus an optional screen recording
+// and screenshots) and the till's recent logs into a bundle
 // saved on local disk, queued for upload to Universal Till Cloud on the
 // cloudsync retry cadence (internal/cloudsync).
 //
@@ -22,6 +22,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/universaltill/universal-till/internal/actiontrail"
 	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/diagnostics"
 	"github.com/universaltill/universal-till/internal/logging"
@@ -32,6 +33,48 @@ import (
 // paths.Data("issue-reports", "pending") during Init.
 var PendingDir = "./data/issue-reports/pending"
 
+// NetReachReason, when set (Init), reports the last failed cloud probe's
+// closed reason code for meta.json.
+var NetReachReason func() string
+
+// Restart is the till's last manager restart (Settings, ut-docs#8118):
+// when and how, never who.
+type Restart struct {
+	At        time.Time `json:"at"`        // UTC, RFC3339 in JSON
+	Mechanism string    `json:"mechanism"` // reexec | in_process | other
+	Platform  string    `json:"platform"`  // closed GOOS set | other
+}
+
+// Line is the `logs` wire message. It re-sanitises: meta.json is a local file.
+func (r Restart) Line() string {
+	s := sanitizeRestart(r)
+	return "mechanism=" + s.Mechanism + " platform=" + s.Platform
+}
+
+// sanitizeRestart maps both strings onto closed sets (exact match), so no tab,
+// newline or oversized text can reach a log line.
+func sanitizeRestart(r Restart) Restart {
+	m := "other"
+	switch r.Mechanism {
+	case "reexec", "in_process":
+		m = r.Mechanism
+	}
+	p := "other"
+	switch r.Platform {
+	case "linux", "darwin", "windows", "android", "ios", "freebsd":
+		p = r.Platform
+	}
+	return Restart{At: r.At.UTC().Truncate(time.Second), Mechanism: m, Platform: p}
+}
+
+// LastRestartLookup, when set (Init), returns the newest manager restart at or
+// after since. Kept a hook so this package stays free of internal/data.
+var LastRestartLookup func(since time.Time) (Restart, bool, error)
+
+const restartWindow = 24 * time.Hour
+
+var restartNow = time.Now // test seam
+
 // newBundleID is overridable in tests that need a predictable directory
 // name (e.g. to pre-arrange a write failure and assert the cleanup path).
 var newBundleID = uuid.NewString
@@ -41,18 +84,33 @@ var newBundleID = uuid.NewString
 type Meta struct {
 	ID   string `json:"id"`
 	Note string `json:"note"`
-	// Locale is the till's UI locale (e.g. "fa") at capture time, so
-	// cloud-side transcription can request it from Whisper (ut-docs#397).
+	// Locale is the till's UI locale (e.g. "fa") at capture time (ut-docs#397).
 	// Empty when it was never captured (bundles saved before this field
-	// existed, or the JS-less path) — the cloud treats that as auto-detect.
+	// existed, or the JS-less path).
 	Locale string `json:"locale"`
 	// AppVersion is the till build (buildinfo.Version) at capture time, not
 	// upload time: a till can self-update while a report waits offline
 	// (ut-docs#2605). Empty for bundles saved before this field existed;
 	// never back-filled.
-	AppVersion string            `json:"app_version,omitempty"`
-	CreatedAt  time.Time         `json:"created_at"`
-	Logs       []logging.Problem `json:"logs"`
+	AppVersion string `json:"app_version,omitempty"`
+	// ContactEmail is the address the operator gave (required by the panel
+	// and the HTTP route since ut-docs#7914, though SaveReport itself stays
+	// lenient for crash/diagnostic reports and bundles saved by older tills) for questions
+	// about this report (ut-docs#7815), already validated by the handler
+	// (shopdetails.Normalize). Empty when none was given. Lives only in
+	// this bundle's meta.json until upload: never in issue_reports_sent,
+	// never logged.
+	ContactEmail string            `json:"contact_email,omitempty"`
+	CreatedAt    time.Time         `json:"created_at"`
+	Logs         []logging.Problem `json:"logs"`
+	// NetReachReason is the closed code (dns, timeout, refused, no_route,
+	// tls, proxy, blocked, other) of the till's last failed cloud
+	// reachability probe; empty when it did not fail. Never a host or error
+	// text.
+	NetReachReason string `json:"net_reach_reason,omitempty"`
+	// LastRestart is the last manager restart within the last day (time and
+	// mechanism, never the approver); absent when none (ut-docs#8118).
+	LastRestart *Restart `json:"last_restart,omitempty"`
 	// SentFailCount counts how many times this bundle uploaded to the cloud
 	// successfully but its local issue_reports_sent retention record
 	// (ut-docs#348) failed to save — e.g. disk full, DB briefly read-only.
@@ -97,6 +155,10 @@ type Meta struct {
 	// everything else here (uploadIssueReport), never a separate channel.
 	DiagnosticSessionID string            `json:"diagnostic_session_id,omitempty"`
 	DiagnosticEvents    []json.RawMessage `json:"diagnostic_events,omitempty"`
+	// ActionTrail is the till's last served requests (route patterns only,
+	// ut-docs#7792) when the operator left "attach my recent steps" ticked.
+	// Absent otherwise, so an old bundle round-trips unchanged.
+	ActionTrail []actiontrail.Entry `json:"action_trail,omitempty"`
 }
 
 // UploadFailingThreshold is how many consecutive cloud-upload failures (of
@@ -125,10 +187,18 @@ const UploadFailReasonNotRegistered = "not_registered"
 // UploadFailingThreshold rather than failing immediately.
 const UploadFailReasonOther = "other"
 
+// UploadFailReasonRejected classifies a bundle the cloud answered with a
+// final client error (400/413/422: the request itself is unacceptable, e.g.
+// an old audio-only report with no typed note, ut-docs#7817). Resending the
+// same bytes can never succeed, so cloudsync stops uploading it (no endless
+// retry) and /my-reports shows it as failing until the retention prune
+// removes it.
+const UploadFailReasonRejected = "rejected"
+
 // MaxSentFailCount caps how many SaveSent failures a bundle tolerates
 // before the till gives up on local retention and discards it (ut-docs#446)
 // — without this cap, a persistently-failing local write re-uploads the
-// bundle's full multipart body (including any audio/video) on every single
+// bundle's full multipart body (including any video) on every single
 // cloudsync tick, forever. 5 is a small, explicit cap chosen for this
 // mechanism specifically — not a reuse of another cap's exact semantics
 // elsewhere in this codebase (e.g. internal/plugins/download_manager.go's
@@ -142,20 +212,32 @@ const MaxSentFailCount = 5
 type Bundle struct {
 	Meta       Meta
 	Dir        string
-	AudioPath  string   // "" when no voice note was captured
 	VideoPath  string   // "" when no screen recording was captured
 	ImagePaths []string // empty when no screenshots were captured, else sorted capture order
 }
 
-// Save writes a new bundle to the pending queue. A description is required —
-// either typed (note) or spoken (audio) — but not both; video and images are
-// always optional. locale is the operator's UI locale at capture time
-// (ut-docs#397) — empty is valid (never captured / JS-less path). images is
-// written as image-0.png, image-1.png, … in call order (screenshot capture
-// order, ut-docs#347).
-func Save(note, locale string, audio, video []byte, images [][]byte) (string, error) {
-	if strings.TrimSpace(note) == "" && len(audio) == 0 {
-		return "", fmt.Errorf("issuereport: a description (typed note or voice recording) is required")
+// SaveInput is everything SaveReport persists. ContactEmail (ut-docs#7815)
+// is stored as given: validation is the caller's job (the HTTP handler),
+// which keeps this package dependency-free.
+type SaveInput struct {
+	Note, Locale string
+	Video        []byte
+	Images       [][]byte
+	ContactEmail string
+	// IncludeActivity attaches the action trail snapshot (ut-docs#7792).
+	// Crash/diagnostic callers leave it false.
+	IncludeActivity bool
+}
+
+// SaveReport writes a new bundle to the pending queue. A typed description
+// (Note) is required (voice notes were removed, ut-docs#7817); Video and
+// Images are optional. Locale is the operator's UI locale at capture time
+// (ut-docs#397), empty when never captured. Images are written as
+// image-0.png, image-1.png, … in capture order (ut-docs#347). ContactEmail
+// (ut-docs#7815) is required by the HTTP route (ut-docs#7914), not here, and omitted from meta.json when empty.
+func SaveReport(in SaveInput) (string, error) {
+	if strings.TrimSpace(in.Note) == "" {
+		return "", fmt.Errorf("issuereport: a typed description is required")
 	}
 	id := newBundleID()
 	dir := filepath.Join(PendingDir, id)
@@ -165,38 +247,15 @@ func Save(note, locale string, audio, video []byte, images [][]byte) (string, er
 	// Any failure past this point leaves a directory with no meta.json —
 	// invisible to Pending() and so never reachable by Discard() either.
 	// Clean it up here instead of leaking it permanently.
-	if err := saveBundleFiles(dir, id, note, locale, audio, video, images); err != nil {
+	if err := saveBundleFiles(dir, id, in); err != nil {
 		_ = os.RemoveAll(dir)
 		return "", err
 	}
 	return id, nil
 }
 
-// Voice-note file names a bundle can hold. WebM is what Chromium/Firefox
-// record; MP4 is the only container iOS < 26 WKWebView's MediaRecorder
-// produces (ut-docs#3416).
-const (
-	audioWebM = "audio.webm"
-	audioM4A  = "audio.m4a"
-)
-
-// AudioFileName picks the on-disk name for a voice note from its bytes,
-// never from a client-supplied name or type: an ISO-BMFF/MP4 file carries
-// the ASCII box type "ftyp" at bytes 4..8 and is stored as audio.m4a;
-// anything else is stored as audio.webm, as before (ut-docs#3416).
-func AudioFileName(b []byte) string {
-	if len(b) >= 8 && string(b[4:8]) == "ftyp" {
-		return audioM4A
-	}
-	return audioWebM
-}
-
-func saveBundleFiles(dir, id, note, locale string, audio, video []byte, images [][]byte) error {
-	if len(audio) > 0 {
-		if err := os.WriteFile(filepath.Join(dir, AudioFileName(audio)), audio, 0o644); err != nil {
-			return fmt.Errorf("issuereport: write audio: %w", err)
-		}
-	}
+func saveBundleFiles(dir, id string, in SaveInput) error {
+	note, locale, video, images := in.Note, in.Locale, in.Video, in.Images
 	if len(video) > 0 {
 		if err := os.WriteFile(filepath.Join(dir, "video.webm"), video, 0o644); err != nil {
 			return fmt.Errorf("issuereport: write video: %w", err)
@@ -208,7 +267,7 @@ func saveBundleFiles(dir, id, note, locale string, audio, video []byte, images [
 			return fmt.Errorf("issuereport: write %s: %w", name, err)
 		}
 	}
-	meta := Meta{ID: id, Note: note, Locale: locale, AppVersion: buildinfo.Version, CreatedAt: time.Now().UTC(), Logs: logging.Recent()}
+	meta := Meta{ID: id, Note: note, Locale: locale, AppVersion: buildinfo.Version, ContactEmail: in.ContactEmail, CreatedAt: time.Now().UTC(), Logs: logging.Recent()}
 	// The ring already holds redacted text; redacting again (a no-op on it)
 	// keeps meta.json clean whatever reached the ring (ut-docs#3145).
 	for i := range meta.Logs {
@@ -217,6 +276,22 @@ func saveBundleFiles(dir, id, note, locale string, audio, video []byte, images [
 	// ADR-0092 §6: attach the active diagnostic session's recent events,
 	// if any. A read-only snapshot — nothing is consumed from the queue.
 	meta.DiagnosticSessionID, meta.DiagnosticEvents = diagnostics.RecentForIssueReport()
+	if NetReachReason != nil {
+		meta.NetReachReason = NetReachReason()
+	}
+	if LastRestartLookup != nil {
+		since := restartNow().UTC().Add(-restartWindow)
+		r, ok, err := LastRestartLookup(since)
+		if err != nil {
+			logging.L().Warnf("issue report: last restart lookup: %v", err)
+		} else if ok && !r.At.Before(since) {
+			sr := sanitizeRestart(r)
+			meta.LastRestart = &sr
+		}
+	}
+	if in.IncludeActivity {
+		meta.ActionTrail = actiontrail.Snapshot()
+	}
 	mb, err := json.MarshalIndent(meta, "", "  ")
 	if err != nil {
 		return fmt.Errorf("issuereport: encode meta: %w", err)
@@ -254,14 +329,9 @@ func Pending() ([]Bundle, error) {
 			continue
 		}
 		b := Bundle{Meta: meta, Dir: dir}
-		// Either voice-note container (AudioFileName); audio.webm first so
-		// the pick stays deterministic should both ever exist.
-		for _, name := range []string{audioWebM, audioM4A} {
-			if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
-				b.AudioPath = filepath.Join(dir, name)
-				break
-			}
-		}
+		// Old bundles may still hold an audio.* file from before voice notes
+		// were removed (ut-docs#7817): it is neither read nor uploaded nor
+		// deleted here; Discard/PruneOlderThan remove the whole directory.
 		if _, err := os.Stat(filepath.Join(dir, "video.webm")); err == nil {
 			b.VideoPath = filepath.Join(dir, "video.webm")
 		}

@@ -26,7 +26,7 @@ var mappableFields = []string{
 	"name", "price", "sku", "barcode", "category", "department",
 	"description", "tax", "takeaway_tax", "stock", "track_stock",
 	"weighed", "age_restricted", "item_type", "net_quantity",
-	"net_quantity_unit",
+	"net_quantity_unit", "tags",
 }
 
 // MappableFields returns the fields a Mapping may set, in display order.

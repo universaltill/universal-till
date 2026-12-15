@@ -24,16 +24,20 @@
         "age_check",
         "pfand",
         "open_orders",
+        "customers",
+        "address",
         "tile_sheet",
         "card_reader",
         "tap",
+        "reader",
         "buttons",
         "osk",
         "suggest",
         "filter",
         "ai",
         "notices",
-        "notifications"
+        "notifications",
+        "gallery"
       ]
     },
     "catalog": {
@@ -87,7 +91,8 @@
         "permissions",
         "auth",
         "elevation",
-        "shifts"
+        "shifts",
+        "staffroster"
       ]
     },
     "settings": {
@@ -96,6 +101,7 @@
         "about",
         "settings",
         "layout",
+        "template",
         "admin",
         "nav",
         "menu",
@@ -106,6 +112,7 @@
         "countrysettings",
         "translations",
         "subscription",
+        "cloud",
         "registration",
         "pay"
       ]
@@ -128,10 +135,12 @@
       "description": "First-run setup, the guided tour, demo data and onboarding notices.",
       "namespaces": [
         "setup",
+        "country",
         "shoptemplate",
         "tour",
         "demo",
         "shop_name_notice",
+        "shop_details_notice",
         "name_shop"
       ]
     },
@@ -159,6 +168,7 @@
       "namespaces": [
         "plugins",
         "plugin",
+        "keypull",
         "agent",
         "ext"
       ]
@@ -174,6 +184,7 @@
       "description": "Shared words and messages used across many screens.",
       "namespaces": [
         "common",
+        "test_mode",
         "app",
         "confirm",
         "error",

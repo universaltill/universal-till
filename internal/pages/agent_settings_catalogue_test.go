@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/noticeread"
 )
 
 // ut-docs#4129 guard: the assistant knows ALL settings. A Settings region
@@ -29,9 +30,30 @@ func TestAgentSettingsCatalogue_CoversEverySettingsRegion_4129(t *testing.T) {
 	// Registry entries (ut-docs#5349) beyond the lock regions: keys the
 	// cloud may write whose cards are not shop-wide-lock fieldsets.
 	registryOnly := map[string]bool{
+		"customers.cashier_quick_add": true, // ut-docs#8120: owned by the Customers page, shown read-only
+		"sell.ask_staff":              true, // ut-docs#7941: owned by Settings > Staff, shown read-only; the sell-screen card has another lock key
+		// Shop-type template keys (owner 2026-12-13): shop-wide, owned by the
+		// receipt designer and the Reports end-of-day tab, shown read-only.
+		"receipt.show_sku": true, "receipt.show_staff": true, "receipt.show_customer": true, "receipt.show_barcode": true, "receipt.show_logo": true,
+		"receipt.logo_align": true, "reports.business_day_start": true, "receipt.show_tracking_qr": true,
+		// Per-till shop preferences the shop type template starts (owner 2026-12-13).
+		"theme": true, "notifications.enabled": true, "reports.eod_enabled": true, "reports.eod_article_print_mode": true,
+		"reports.eod_article_print_cap": true, "backup.retention_days": true, "delivery.sound": true, "delivery.unmapped_policy": true,
+		"registers.auto_retire_enabled": true, "registers.auto_retire_days": true, "printer.voucher_slip": true,
 		"printer.receipt_policy": true, "receipt.header1": true, "receipt.header2": true, "receipt.header3": true,
 		"receipt.footer": true, "notices.enabled": true, "sync.user_change_nudge": true, "invoice.seller_address": true, "invoice.seller_vat_no": true, "registration.stopped": true,
-		"payments.tip_presets": true, // the second key of the payments-tips card; payments.tips_enabled is its lock key
+		"registration.stopped_at":   true, // ut-docs#7740: stamp written with registration.stopped, tier never
+		"locations.address_enabled": true, // ut-docs#7639: second key of the stock-tracking card; common.KeyAllowNegativeInventory is its lock key, tier never
+		"payments.tip_presets":      true, // the second key of the payments-tips card; payments.tips_enabled is its lock key
+		// ADR-0238 (ut-docs#7720): the Shop details card's lock key is store.city;
+		// these are its sharing decision and bookkeeping, tier never.
+		"shop.details.sharing": true, "shop.details.notice_version": true, "shop.details.changed_at": true,
+		"shop.details.withdraw_pending": true, "shop.details.reminder_dismissed_at": true,
+	}
+	// ut-docs#7716: the notice-read screen's receipt and cadence keys (all
+	// tier never, shown on /notice-read and the Privacy card, no lock key).
+	for _, k := range noticeread.AllKeys() {
+		registryOnly[k] = true
 	}
 	for _, s := range data.AgentSettings {
 		if !covered[s.Key] && !registryOnly[s.Key] {
@@ -46,6 +68,7 @@ func TestAgentSettingsCatalogue_CoversEverySettingsRegion_4129(t *testing.T) {
 // schedule, till roles) that slice 2 ("remaining entries by region") adds.
 // A NEW card must get a registry entry, not an entry here.
 var settingsCardsWithoutRegistryKey = map[string]string{
+	"settings-receipt-designer": "link card to the Receipt designer page (ut-docs#7941); the designer's keys live on its own region",
 	// ut-docs#7173: the old registration / subscription / settings-tills
 	// cards became the Tills & devices tree sections below.
 	"settings-tills-shop":    "action/status card (pairing, claim code, plan), no key; its one key (registration.stopped) moved to the Privacy card; billing tier never",
@@ -58,11 +81,8 @@ var settingsCardsWithoutRegistryKey = map[string]string{
 	"settings-diagnostics":   "slice 2: diagnostics consent",
 	"settings-menulayout":    "slice 2: menu layout",
 	"settings-about":         "read-only version info",
-	"settings-theme":         "slice 2: appearance",
 	"settings-display":       "slice 2: appearance",
-	"settings-backup":        "slice 2: backup schedule (destinations are sensitive)",
 	"settings-data":          "action card (import/export), no key",
-	"settings-tills-this":    "slice 2: till roles and names (cloud pairing is tier never)",
 	"settings-staff-links":   "navigation card, no key",
 	"settings-all":           "raw key/value editor; every key it can write is gated by the registry elsewhere",
 }

@@ -39,9 +39,9 @@ var printReportLayouts = map[string]struct {
 	title string
 	heads []string
 }{
-	"overview": {"SALES OVERVIEW", []string{"Hour", "Sales", "Net"}},
-	"tills":    {"SALES BY TILL", []string{"Till", "Sales", "Net"}},
-	"cashiers": {"SALES BY CASHIER", []string{"Staff", "Sales", "Net"}},
+	"overview": {"SALES OVERVIEW", []string{"Hour", "Sales", "Gross"}},
+	"tills":    {"SALES BY TILL", []string{"Till", "Sales", "Gross"}},
+	"cashiers": {"SALES BY CASHIER", []string{"Staff", "Sales", "Gross"}},
 	"items":    {"SALES BY ITEM", []string{"Item", "Qty", "Share"}},
 	"payments": {"PAYMENTS", []string{"Method", "Amount", "Tips"}},
 	"vat":      {"VAT", []string{"Rate", "Net", "VAT"}},

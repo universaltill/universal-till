@@ -31,7 +31,7 @@ test.describe('roster and pairing requests (ut-docs#7097)', () => {
     for (let i = 1; i <= 3; i++) ids.push(await pairRequest(request, name, `e2e-7097-secret-${i}`, DEVICE));
     try {
       await gotoTillsSection(page, 'add');
-      await expect(page.locator('#tills-pairing-card tr', { hasText: name })).toHaveCount(1);
+      await expect(page.locator('#tills-pairing-card .pairing-item', { hasText: name })).toHaveCount(1);
       // The older requests are gone for the phone too: only the newest can be approved.
       expect((await request.get(`/api/sync/pair-requests/${ids[0]}`, { headers: { 'X-UT-Pair-Request-Secret': 'e2e-7097-secret-1' } })).status()).toBe(404);
     } finally {
@@ -44,7 +44,7 @@ test.describe('roster and pairing requests (ut-docs#7097)', () => {
     const id = await pairRequest(request, name, 'e2e-7097-secret-box', 'till-7097bbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
     try {
       await gotoTillsSection(page, 'add');
-      const row = page.locator('#tills-pairing-card tr', { hasText: name });
+      const row = page.locator('#tills-pairing-card .pairing-item', { hasText: name });
       await expect(row).toHaveCount(1);
       await page.evaluate(() => { (document.getElementById('pending-pairings') as any).__kept = true; });
       // Touch the box (no focus kept, as with a tap), then a push arrives.
@@ -57,7 +57,7 @@ test.describe('roster and pairing requests (ut-docs#7097)', () => {
     }
   });
 
-  test('the roster refresh updates status cells and keeps the rows', async ({ page, request }) => {
+  test('the roster region refresh re-renders from the section route without nesting or duplicating rows', async ({ page, request }) => {
     const token = await request.post('/api/sync/enroll-token');
     const m = (await token.text()).match(/<code[^>]*>([^<]+)<\/code>/);
     const { token: tok } = JSON.parse(Buffer.from(m![1].trim(), 'base64url').toString('utf8'));
@@ -71,13 +71,22 @@ test.describe('roster and pairing requests (ut-docs#7097)', () => {
         const tr = Array.from(document.querySelectorAll('#tills-roster tr')).find((r) => r.textContent!.includes(n)) as any;
         tr.__kept = true;
       }, name);
-      await page.evaluate(() => (window as any).htmx.ajax('GET', '/ui/tills/roster', { target: '#tills-roster', swap: 'innerHTML' }));
-      await page.waitForTimeout(1000);
-      const kept = await page.evaluate((n) => {
+      // The roster is refreshed as a region (UT.refreshRegion re-fetches
+      // /ui/tills/section/others and replaces #tills-roster, as the row
+      // buttons' refresh-region:tills-roster does; the tree poll does the
+      // same for the whole section). ut-docs#7322: the old status-cell-only
+      // merge (tills-live.js) is gone, so the row IS re-rendered, once.
+      // refreshRegion resolves false after falling back to a full page reload
+      // (a non-2xx or the region missing from the response): that would also
+      // re-render the row, so require the in-place swap itself.
+      expect(await page.evaluate(() => (window as any).UT.refreshRegion('#tills-roster')),
+        'refreshRegion fell back to a page reload').toBe(true);
+      await expect.poll(() => page.evaluate((n) => {
         const tr = Array.from(document.querySelectorAll('#tills-roster tr')).find((r) => r.textContent!.includes(n)) as any;
-        return !!tr && tr.__kept === true;
-      }, name);
-      expect(kept, 'the roster row was re-rendered instead of only its status cells').toBe(true);
+        return !!tr && tr.__kept !== true;
+      }, name), 'the roster region was not re-rendered from the section route').toBe(true);
+      await expect(page.locator('#tills-roster')).toHaveCount(1);
+      await expect(page.locator('#tills-roster tr', { hasText: name })).toHaveCount(1);
     } finally {
       await gotoTillsSection(page, 'others');
       const row = page.locator('#tills-roster tr', { hasText: name });

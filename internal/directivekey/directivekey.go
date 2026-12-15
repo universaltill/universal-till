@@ -1,7 +1,10 @@
-// Package directivekey holds the main till's X25519 directive key: the key
+// Package directivekey holds this till's X25519 directive key: the key
 // ut-cloud seals owner-set PINs to, so a PIN crosses the cloud without the
 // cloud keeping anything it can open (ADR-0115 amendment 2026-09-25; ut-docs
-// reference/till-user-directives.md §1-§2).
+// reference/till-user-directives.md §1-§2). Every till creates and reports
+// one (ut-docs#7436 slice 2); only the main till opens main-till seals (PINs,
+// plugin secrets, customers) - the replica refusal is the caller's
+// (requirePrimaryDirective), not this package's.
 //
 // Custody mirrors internal/secrets/keystore.go: 32 raw private-key bytes in
 // its own file under paths.Data("secrets", ...), directory 0700, file 0600
@@ -46,6 +49,17 @@ const Info = "universaltill/till-user-pin/v1"
 // (ADR-0168 §5): same key and wire form as a PIN, a different purpose.
 const CustomersInfo = "universaltill/import-customers/v1"
 
+// LANPINInfo is the HPKE info of a new PIN an additional till seals to its
+// main till (ADR-0115 §1 amendment 2026-12-05, ut-docs#7417; contract §9).
+// Distinct from Info so a LAN seal never opens as a cloud directive.
+const LANPINInfo = "universaltill/till-user-pin-lan/v1"
+
+// LANPINAAD is the LAN seal's additional data: the requesting till's id,
+// the op and the target user id, joined by "\n".
+func LANPINAAD(tillID, op, userID string) string {
+	return tillID + "\n" + op + "\n" + userID
+}
+
 // keySize is the raw X25519 private-key length.
 const keySize = 32
 
@@ -66,10 +80,6 @@ type Store struct {
 
 	reportWarned atomic.Bool // a load/create failure in Report was logged once
 }
-
-// New returns the store at the production path,
-// paths.Data("secrets", "directive-x25519.key"), resolved now.
-func New() *Store { return NewAt(paths.Data(relPath...)) }
 
 // NewAt returns a store at an explicit path (tests).
 func NewAt(path string) *Store { return &Store{path: path} }
@@ -95,6 +105,50 @@ func CustomersAAD(storeExternalID, directiveID, directiveType, jobID string, chu
 func KID(publicKey []byte) string {
 	sum := sha256.Sum256(publicKey)
 	return hex.EncodeToString(sum[:])[:16]
+}
+
+// ParsePublic decodes a {"kid","public_key"} report: public_key is base64url
+// without padding of 32 bytes and kid must equal KID of those bytes. Any
+// mismatch is ErrMalformed.
+func ParsePublic(kid, publicKeyB64 string) (*ecdh.PublicKey, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(publicKeyB64)
+	if err != nil || len(raw) != keySize || kid != KID(raw) {
+		return nil, ErrMalformed
+	}
+	pub, err := ecdh.X25519().NewPublicKey(raw)
+	if err != nil {
+		return nil, ErrMalformed
+	}
+	return pub, nil
+}
+
+// SealTo seals pt to pub with the given HPKE info and aad (random ephemeral
+// key) and returns the v1 wire form v1.<KID(pub)>.<b64url enc>.<b64url ct>.
+func SealTo(pub *ecdh.PublicKey, info, aad string, pt []byte) (string, error) {
+	enc, ct, err := hpke.Seal(pub, []byte(info), []byte(aad), pt)
+	if err != nil {
+		return "", fmt.Errorf("directive key: seal: %w", err)
+	}
+	return "v1." + KID(pub.Bytes()) + "." + base64.RawURLEncoding.EncodeToString(enc) + "." +
+		base64.RawURLEncoding.EncodeToString(ct), nil
+}
+
+var (
+	sharedMu sync.Mutex
+	shared   *Store
+)
+
+// Shared is the process-wide store at the current paths.Data root (follows
+// it if it changes, tests), so the check-in report, the LAN key endpoint and
+// the PIN openers share one mutex and cannot each create a key.
+func Shared() *Store {
+	p := paths.Data(relPath...)
+	sharedMu.Lock()
+	defer sharedMu.Unlock()
+	if shared == nil || shared.path != p {
+		shared = NewAt(p)
+	}
+	return shared
 }
 
 // load reads the key file: (key, true, nil) for a usable key, (nil, false,
@@ -123,7 +177,7 @@ func (s *Store) load() (*ecdh.PrivateKey, bool, error) {
 func (s *Store) unusable(why string) error {
 	if !s.warned {
 		s.warned = true
-		logging.L().Warnf("directive key file %s is unusable (%s): this till reports no directive key and cannot open PINs set from the cloud; the file is left in place", s.path, why)
+		logging.L().Warnf("directive key file %s is unusable (%s): this till reports no directive key and cannot open sealed values sent from the cloud (PINs, secrets, imports); the file is left in place", s.path, why)
 	}
 	return fmt.Errorf("%w: %s: %s", errUnusable, s.path, why)
 }

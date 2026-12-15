@@ -136,6 +136,7 @@ func TestRegisterCarriesApprovalKey(t *testing.T) {
 	kv := newFakeKV()
 	cfg := freshConfig(proxy.URL)
 	initForTest(t, cfg, kv)
+	allowLazyRegister(t, kv, "")
 	EnsureRegistered(context.Background(), cfg, kv)
 	mu.Lock()
 	defer mu.Unlock()

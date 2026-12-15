@@ -63,7 +63,12 @@ var railIcons = map[string]string{
 	// Translations (translations.title)
 	"globe": `<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>`,
 	// Operator / change PIN (auth.change_pin)
-	"user": `<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>`,
+	// ut-docs#7941: Settings > Staff (who did it); distinct from Users/PIN glyphs.
+	"contact": `<path d="M16 2v2"/><path d="M17.915 22a6 6 0 0 0-12 0"/><path d="M8 2v2"/><circle cx="12" cy="12" r="4"/><rect x="3" y="4" width="18" height="18" rx="2"/>`,
+	"user":    `<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>`,
+	// ut-docs#7946: the Customers tile; Lucide "user-round", a person with a
+	// round head and shoulders, distinct from "user" (the PIN chip) and "users".
+	"user-round": `<circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/>`,
 	// Lock (auth.lock)
 	// Lucide "key", unmodified: the backup-key question chip (ut-docs#5066)
 	// needs its own glyph apart from the backup-settings hard-drive.
@@ -238,6 +243,12 @@ var railIcons = map[string]string{
 	// "chevron-down" already in this set.
 	"chevron-left":  `<path d="m15 18-6-6 6-6"/>`,
 	"chevron-right": `<path d="m9 18 6-6-6-6"/>`,
+	// ut-docs#7101: the picture gallery viewer's Previous / Next
+	// (item_gallery.html) render this pair, mirrored under RTL by the
+	// viewer's own .ig-glyph rule, its "Open larger" is Lucide's
+	// "maximize" and the status chip's glyph Lucide's "image", unmodified.
+	"image":    `<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>`,
+	"maximize": `<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>`,
 	// Restore defaults (ut-docs#2187) — /country-settings' record-dialog
 	// destructive slot, the builtin-country branch of
 	// countrysettings.reset ("Restore defaults"). "trash-2" (never-erase,

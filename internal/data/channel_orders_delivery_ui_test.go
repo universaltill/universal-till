@@ -80,3 +80,22 @@ func TestDeliveryNoteErasures_OnlyErasedOrders(t *testing.T) {
 		t.Fatalf("nil ids: %v %v", empty, err)
 	}
 }
+
+// ut-docs#7486 D2: the strip head carries the order's aggregator so the till
+// can name the platform when no origin_channel was sent.
+func TestDeliveryStrip_HeadCarriesTheAggregator(t *testing.T) {
+	_, repo := openChannelOrders(t)
+	in := sampleDeliveryOrder()
+	in.ExternalOrderID, in.OrderNumber, in.DirectiveID = "agg", "#agg", "dir-agg"
+	in.Delivery.OriginChannel, in.Delivery.Aggregator = "", "deliverect"
+	if _, err := repo.Apply(context.Background(), in); err != nil {
+		t.Fatal(err)
+	}
+	_, head, ok, err := repo.DeliveryStripState(context.Background())
+	if err != nil || !ok {
+		t.Fatalf("ok=%v err=%v", ok, err)
+	}
+	if head.Aggregator != "deliverect" {
+		t.Fatalf("head.Aggregator = %q", head.Aggregator)
+	}
+}

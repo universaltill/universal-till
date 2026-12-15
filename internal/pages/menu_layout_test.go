@@ -53,9 +53,10 @@ var goldenManagerTiles = []string{
 	"/designer", "/shifts", "/journal", "/orders", "/reports", "/settings", "/plugins", "/items",
 	"/open-orders",
 	"/channel-orders", // ut-docs#4768: Reports-gated Online orders (ADR-0169 §9)
+	"/customers",      // ut-docs#7946: Data-management-gated Customers page
 	"/help",
 	// ut-docs#4251: /vouchers (Order 2150, settings-gated) right after /users.
-	"/users", "/vouchers", "/kitchen-stations", "/bluetooth-devices", "/tables", "/report-issue", "/admin",
+	"/users", "/vouchers", "/kitchen-stations", "/bluetooth-devices", "/tables", "/report-issue", "/admin", "/settings/staff",
 }
 
 func TestMenuPage_GoldenZeroPluginTileOrder(t *testing.T) {

@@ -236,6 +236,10 @@ func registerFiscalRegisterDE(mux *http.ServeMux, d *common.Deps) {
 			"groups":    out,
 			"registers": registers,
 			"errKey":    errKey,
+			// ut-docs#8212: tills with no in-service entry; replicas see the
+			// notice but no prefill action (create stays primary-only).
+			"reminder":  fiscalRegisterReminder(r.Context(), d),
+			"satellite": d.SyncPrimaryURL(r.Context()) != "",
 		}
 		// ut-docs#2116: /fiscal-register is one of the /admin tree's six
 		// destinations -- an htmx request from that panel (NOT a stale
@@ -350,3 +354,10 @@ func registerFiscalRegisterDE(mux *http.ServeMux, d *common.Deps) {
 		http.Redirect(w, r, "/fiscal-register", http.StatusSeeOther)
 	})
 }
+
+// taxDePluginID is the namespace id of the §146a Abs. 4 AO register data
+// (ADR-0072). It aliases data.FiscalRegisterDEPluginID, the single source of
+// truth the scoped fiscal-register sync shares. The takeaway-rate import no
+// longer uses it (it resolves the tax.rate.ask owner by hook, ut-docs#7473);
+// the register page and data API leave with ut-docs#2882.
+const taxDePluginID = data.FiscalRegisterDEPluginID

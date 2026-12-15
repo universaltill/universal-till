@@ -26,6 +26,8 @@ const (
 	IssueBarcodeNotAccepted   = "barcode_not_accepted" // args: barcode
 	IssueDescriptionInvalid   = "description_invalid"
 	IssueNetQuantityInvalid   = "net_quantity_invalid"
+	IssueTagInvalid           = "tag_invalid"   // args: tag
+	IssueTooManyTags          = "too_many_tags" // args: max tags
 	IssueExternalIDDuplicate  = "external_id_duplicate"
 	IssueBarcodeDuplicate     = "barcode_duplicate" // args: barcode
 	IssueSKUDuplicate         = "sku_duplicate"
@@ -33,6 +35,8 @@ const (
 	IssueItemAlreadyMatched   = "item_already_matched"
 	IssueBarcodeTaken         = "barcode_taken" // args: barcode
 	IssueSKUTaken             = "sku_taken"
+	IssueItemTypeInvalid      = "item_type_invalid"
+	IssueItemTypeMismatch     = "item_type_mismatch"
 	IssueApplyFailed          = "apply_failed"
 )
 
@@ -54,6 +58,8 @@ var issueText = map[string]string{
 	IssueBarcodeNotAccepted:   "barcode %s is not accepted by this till's barcode settings",
 	IssueDescriptionInvalid:   "description is too long or invalid",
 	IssueNetQuantityInvalid:   "net_quantity_value and net_quantity_unit are invalid",
+	IssueTagInvalid:           "tag %s is empty, too long or has characters that are not allowed",
+	IssueTooManyTags:          "more than %s tags",
 	IssueExternalIDDuplicate:  "external_id appears on more than one row",
 	IssueBarcodeDuplicate:     "barcode %s appears on more than one row",
 	IssueSKUDuplicate:         "sku appears on more than one row",
@@ -61,6 +67,8 @@ var issueText = map[string]string{
 	IssueItemAlreadyMatched:   "another row in this run already matched the same item",
 	IssueBarcodeTaken:         "barcode %s belongs to another item",
 	IssueSKUTaken:             "sku belongs to another item",
+	IssueItemTypeInvalid:      "item_type is not standard or gift_voucher",
+	IssueItemTypeMismatch:     "item_type differs from the existing item's type; the item was not changed",
 	IssueApplyFailed:          "could not apply this row",
 }
 

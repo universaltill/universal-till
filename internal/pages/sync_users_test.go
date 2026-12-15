@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/settings"
 )
@@ -365,5 +367,177 @@ func TestSyncUsersApply_LastAdminGuardSeesPriorWrite(t *testing.T) {
 		http.StatusConflict, "last_admin")
 	if u, _, _ := data.NewAuthRepo(dp.Db).GetUser(t.Context(), "adm-2"); !u.IsActive || u.Role != "admin" {
 		t.Fatalf("the last admin changed: %+v", u)
+	}
+}
+
+// ---- ut-docs#7310: ensure_payee (additional-till payee write-through) ----
+
+func ensurePayeeBody(t *testing.T, label, actor string) string {
+	t.Helper()
+	return applyBody(t, syncUserApplyRequest{Op: "ensure_payee", DisplayName: label, ActorID: actor})
+}
+
+func payeeAuditRows(t *testing.T, dp *common.Deps) int {
+	t.Helper()
+	var n int
+	if err := dp.Db.QueryRow(`SELECT count(*) FROM audit_log WHERE action='tips_payee_created'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestSyncUsersEnsurePayee_CreatesAndAuditsWithForwardedActor_7310(t *testing.T) {
+	mux, dp := newSyncUsersTestDeps(t)
+	insertTestUser(t, dp.Db, "mgr-9", "mgr9", "Mgr Nine", "manager")
+	rec := postSyncUserApply(mux, ensurePayeeBody(t, "Sam  Jones", "mgr-9"), syncUsersBearer)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	var out struct {
+		Data struct {
+			syncUserRow
+			Created bool `json:"created"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	d := out.Data
+	if !d.Created || d.ID == "" || d.Role != "payee" || d.Active || d.HasPIN || d.DisplayName != "Sam Jones" {
+		t.Fatalf("answer = %+v", d)
+	}
+	var actor, payload string
+	if err := dp.Db.QueryRow(`SELECT actor_id, data_json FROM audit_log WHERE action='tips_payee_created' AND entity_id=?`, d.ID).Scan(&actor, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if actor != "mgr-9" || !strings.Contains(payload, "till-sync") || !strings.Contains(payload, "Till 2") || strings.Contains(payload, "Sam") {
+		t.Fatalf("audit actor=%q payload=%q", actor, payload)
+	}
+	// Reuse: created false, no second audit row.
+	rec = postSyncUserApply(mux, ensurePayeeBody(t, "sam jones", "mgr-9"), syncUsersBearer)
+	var again struct {
+		Data struct {
+			ID      string `json:"id"`
+			Created bool   `json:"created"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &again)
+	if rec.Code != http.StatusOK || again.Data.Created || again.Data.ID != d.ID {
+		t.Fatalf("reuse: %d %s", rec.Code, rec.Body.String())
+	}
+	if n := payeeAuditRows(t, dp); n != 1 {
+		t.Fatalf("audit rows = %d, want 1", n)
+	}
+}
+
+func TestSyncUsersEnsurePayee_RechecksWorkerAllocationOnMain_7310(t *testing.T) {
+	mux, dp := newSyncUsersTestDeps(t)
+	insertTestUser(t, dp.Db, "cash-1", "cash1", "Cash One", "cashier")
+	insertTestUser(t, dp.Db, "mgr-off", "mgroff", "Mgr Off", "manager")
+	if _, err := dp.Db.Exec(`UPDATE users SET is_active=0 WHERE id='mgr-off'`); err != nil {
+		t.Fatal(err)
+	}
+	wantSyncUserError(t, postSyncUserApply(mux, ensurePayeeBody(t, "Sam", "nobody"), syncUsersBearer), http.StatusBadRequest, "unknown_actor")
+	wantSyncUserError(t, postSyncUserApply(mux, ensurePayeeBody(t, "Sam", "mgr-off"), syncUsersBearer), http.StatusForbidden, "forbidden")
+	wantSyncUserError(t, postSyncUserApply(mux, ensurePayeeBody(t, "Sam", "cash-1"), syncUsersBearer), http.StatusForbidden, "forbidden")
+	var n int
+	_ = dp.Db.QueryRow(`SELECT count(*) FROM users WHERE role='payee'`).Scan(&n)
+	if n != 0 || payeeAuditRows(t, dp) != 0 {
+		t.Fatalf("refused calls wrote payees=%d audit=%d", n, payeeAuditRows(t, dp))
+	}
+}
+
+func TestSyncUsersEnsurePayee_RefusalCodes_7310(t *testing.T) {
+	mux, dp := newSyncUsersTestDeps(t)
+	insertTestUser(t, dp.Db, "held-1", "held1", "Held Name", "cashier")
+	insertTestUser(t, dp.Db, "payee:key", "payee:key", "Someone Else", "cashier")
+	wantSyncUserError(t, postSyncUserApply(mux, ensurePayeeBody(t, "held  name", "adm-1"), syncUsersBearer), http.StatusConflict, "payee_name_held")
+	wantSyncUserError(t, postSyncUserApply(mux, ensurePayeeBody(t, "KEY", "adm-1"), syncUsersBearer), http.StatusConflict, "payee_key_held")
+	wantSyncUserError(t, postSyncUserApply(mux, ensurePayeeBody(t, "~tilde", "adm-1"), syncUsersBearer), http.StatusBadRequest, "payee_name_invalid")
+	wantSyncUserError(t, postSyncUserApply(mux, ensurePayeeBody(t, "   ", "adm-1"), syncUsersBearer), http.StatusBadRequest, "payee_name_invalid")
+}
+
+func TestSyncUsersEnsurePayee_RefusedOnAReplica_7310(t *testing.T) {
+	mux, dp := newSyncUsersTestDeps(t)
+	setReplicaSettings(t, dp.Settings, "http://192.0.2.1:8080", "b-123")
+	wantSyncUserError(t, postSyncUserApply(mux, ensurePayeeBody(t, "Sam", "adm-1"), syncUsersBearer), http.StatusConflict, "replica")
+	var n int
+	_ = dp.Db.QueryRow(`SELECT count(*) FROM users WHERE role='payee'`).Scan(&n)
+	if n != 0 {
+		t.Fatal("a replica must not create a payee")
+	}
+}
+
+func TestSyncUsersEnsurePayee_NeverLogsName_7310(t *testing.T) {
+	mux, dp := newSyncUsersTestDeps(t)
+	buf := &bytes.Buffer{}
+	t.Cleanup(logging.CaptureForTest(buf))
+	insertTestUser(t, dp.Db, "held-1", "held1", "Zoltan Quux", "cashier")
+	postSyncUserApply(mux, ensurePayeeBody(t, "Zoltan Quux", "adm-1"), syncUsersBearer)
+	postSyncUserApply(mux, ensurePayeeBody(t, "Wilhelmina Fox", "adm-1"), syncUsersBearer)
+	postSyncUserApply(mux, ensurePayeeBody(t, "Wilhelmina Fox", "ghost"), syncUsersBearer)
+	if strings.Contains(buf.String(), "Zoltan") || strings.Contains(buf.String(), "Wilhelmina") {
+		t.Fatalf("log carries a payee name: %s", buf.String())
+	}
+}
+
+// Tester (ut-docs#7310): the gate is worker_allocation, NOT user_management
+// -- manager holds both by default, so only a split grant tells them apart.
+// A payee actor is refused whatever role_permissions says.
+func TestSyncUsersEnsurePayee_GatesOnWorkerAllocationNotUserManagement_7310(t *testing.T) {
+	mux, dp := newSyncUsersTestDeps(t)
+	ctx := t.Context()
+	repo := data.NewAuthRepo(dp.Db)
+	insertTestUser(t, dp.Db, "mgr-9", "mgr9", "Mgr Nine", "manager")
+	insertTestUser(t, dp.Db, "pay-1", "payee:pay one", "Pay One", "payee")
+	if err := repo.SetRolePermission(ctx, nil, "manager", "user_management", false); err != nil {
+		t.Fatal(err)
+	}
+	if rec := postSyncUserApply(mux, ensurePayeeBody(t, "Ann", "mgr-9"), syncUsersBearer); rec.Code != http.StatusOK {
+		t.Fatalf("worker_allocation without user_management must be allowed: %d %s", rec.Code, rec.Body.String())
+	}
+	if err := repo.SetRolePermission(ctx, nil, "manager", "user_management", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetRolePermission(ctx, nil, "manager", "worker_allocation", false); err != nil {
+		t.Fatal(err)
+	}
+	wantSyncUserError(t, postSyncUserApply(mux, ensurePayeeBody(t, "Bob", "mgr-9"), syncUsersBearer), http.StatusForbidden, "forbidden")
+	wantSyncUserError(t, postSyncUserApply(mux, ensurePayeeBody(t, "Cat", "pay-1"), syncUsersBearer), http.StatusForbidden, "forbidden")
+	var n int
+	_ = dp.Db.QueryRow(`SELECT count(*) FROM users WHERE role='payee' AND id <> 'pay-1'`).Scan(&n)
+	if n != 1 || payeeAuditRows(t, dp) != 1 {
+		t.Fatalf("only Ann may exist: payees=%d audit=%d", n, payeeAuditRows(t, dp))
+	}
+}
+
+// Tester (ut-docs#7310): a refused ensure_payee writes nothing on the main till.
+func TestSyncUsersEnsurePayee_RefusalsWriteNothing_7310(t *testing.T) {
+	mux, dp := newSyncUsersTestDeps(t)
+	insertTestUser(t, dp.Db, "held-1", "held1", "Held Name", "cashier")
+	insertTestUser(t, dp.Db, "payee:key", "payee:key", "Someone Else", "cashier")
+	for _, label := range []string{"held  name", "KEY", "~tilde", "   "} {
+		if rec := postSyncUserApply(mux, ensurePayeeBody(t, label, "adm-1"), syncUsersBearer); rec.Code == http.StatusOK {
+			t.Fatalf("%q accepted: %s", label, rec.Body.String())
+		}
+	}
+	var n int
+	_ = dp.Db.QueryRow(`SELECT count(*) FROM users WHERE role='payee'`).Scan(&n)
+	if n != 0 || payeeAuditRows(t, dp) != 0 {
+		t.Fatalf("refusals wrote payees=%d audit=%d", n, payeeAuditRows(t, dp))
+	}
+}
+
+// ut-docs#7310 review M1: the main till refuses control, bidi/zero-width
+// format characters and invalid UTF-8, exactly as the local endpoint does.
+func TestSyncUsersEnsurePayee_RefusesControlAndBidiNames_7310(t *testing.T) {
+	mux, dp := newSyncUsersTestDeps(t)
+	for _, label := range []string{"Sam\u202e", "Sa\u200bm", "Sam\u0007", "Sam\ufeff"} {
+		wantSyncUserError(t, postSyncUserApply(mux, ensurePayeeBody(t, label, "adm-1"), syncUsersBearer), http.StatusBadRequest, "payee_name_invalid")
+	}
+	var n int
+	_ = dp.Db.QueryRow(`SELECT count(*) FROM users WHERE role='payee'`).Scan(&n)
+	if n != 0 || payeeAuditRows(t, dp) != 0 {
+		t.Fatalf("refused names wrote payees=%d audit=%d", n, payeeAuditRows(t, dp))
 	}
 }

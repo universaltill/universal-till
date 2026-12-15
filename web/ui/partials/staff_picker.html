@@ -1,0 +1,53 @@
+{{/* staff_picker.html — "who did it?" (ut-docs#7941). /api/pos/scan renders
+     this into #modifier-modal (HX-Retarget + HX-Trigger-After-Swap
+     open-modifier-modal, the variant picker's and the gift-voucher popup's
+     path) when the shop or the item asks which staff member did the work and
+     none was chosen yet. Each staff name is its own one-button form that
+     re-posts the SAME add with staff_id; Skip re-posts it with staff_skip=1
+     (the line is added with nobody). Big touch targets (3.5rem), no typing,
+     so no keyboard opens. Cancel closes without adding anything. */}}
+<div class="modifier-picker staff-picker">
+  <h3 id="staff-picker-title">{{ T "staffroster.popup.title" }}</h3>
+  <p class="staff-picker-item">{{ .ItemName }}</p>
+  <div class="staff-picker-grid" role="group" aria-labelledby="staff-picker-title">
+    {{ range .Staff }}
+    <form hx-post="{{ if $.LineKey }}/api/pos/line-staff{{ else if $.PostURL }}{{ $.PostURL }}{{ else }}/api/pos/scan{{ end }}" hx-target="#basket" hx-swap="outerHTML" hx-sync="#basket:replace"
+          hx-disabled-elt="find button" data-after-request="ok close:modifier-modal">
+      {{ if $.LineKey }}<input type="hidden" name="key" value="{{ $.LineKey }}">{{ else if $.PostURL }}{{ range $.Extra }}<input type="hidden" name="{{ .Name }}" value="{{ .Value }}">{{ end }}{{ else }}
+      <input type="hidden" name="code" value="{{ $.Code }}">
+      <input type="hidden" name="qty" value="{{ $.Qty }}">
+      {{ if $.Src }}<input type="hidden" name="src" value="{{ $.Src }}">{{ end }}
+      {{ if $.Kind }}<input type="hidden" name="kind" value="{{ $.Kind }}">{{ end }}{{ end }}
+      <input type="hidden" name="staff_id" value="{{ .ID }}">
+      <button type="submit" class="btn primary staff-picker-btn">{{ .Name }}</button>
+    </form>
+    {{ end }}
+  </div>
+  <div class="modifier-actions">
+    <button type="button" class="btn secondary" data-action="close:modifier-modal">{{ T "staffroster.popup.cancel" }}</button>
+    <form hx-post="{{ if .LineKey }}/api/pos/line-staff{{ else if .PostURL }}{{ .PostURL }}{{ else }}/api/pos/scan{{ end }}" hx-target="#basket" hx-swap="outerHTML" hx-sync="#basket:replace"
+          hx-disabled-elt="find button" data-after-request="ok close:modifier-modal">
+      {{ if .LineKey }}<input type="hidden" name="key" value="{{ .LineKey }}">
+      <input type="hidden" name="staff_id" value="">
+      <button type="submit" class="btn secondary">{{ T "staffroster.popup.clear" }}</button>
+      {{ else if .PostURL }}
+      {{ range .Extra }}<input type="hidden" name="{{ .Name }}" value="{{ .Value }}">{{ end }}
+      <input type="hidden" name="staff_skip" value="1">
+      <button type="submit" class="btn secondary">{{ T "staffroster.popup.skip" }}</button>
+      {{ else }}
+      <input type="hidden" name="code" value="{{ .Code }}">
+      <input type="hidden" name="qty" value="{{ .Qty }}">
+      {{ if .Src }}<input type="hidden" name="src" value="{{ .Src }}">{{ end }}
+      {{ if .Kind }}<input type="hidden" name="kind" value="{{ .Kind }}">{{ end }}
+      <input type="hidden" name="staff_skip" value="1">
+      <button type="submit" class="btn secondary">{{ T "staffroster.popup.skip" }}</button>
+      {{ end }}
+    </form>
+  </div>
+</div>
+<style>
+  .staff-picker-item { margin-block: 0 .75rem; font-weight: 600; }
+  .staff-picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: .75rem; margin-block-end: 1rem; }
+  .staff-picker-grid form { display: contents; }
+  .staff-picker-btn { min-block-size: 3.5rem; inline-size: 100%; font-size: 1.05rem; overflow-wrap: anywhere; }
+</style>

@@ -178,9 +178,9 @@ func TestSetupWizardShopTypeSavedAndDemoDataFieldIgnored(t *testing.T) {
 		"currency":     {"GBP"},
 		"tax_rate_pct": {"20"},
 		"store_name":   {"Corner Shop"},
-		"till_name":    {"Till 1"},
-		"shop_type":    {"cafe"},
-		"demo_data":    {"on"},
+		"till_name":    {"Till 1"}, "city": {"Leeds"},
+		"shop_type": {"cafe"},
+		"demo_data": {"on"},
 	}, nil)
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/import?welcome=1" {
 		t.Fatalf("wizard setup: code=%d loc=%q body=%s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
@@ -216,8 +216,8 @@ func TestSetupWizardNoDemoByDefaultAndInvalidShopTypeIgnored(t *testing.T) {
 		"country":     {"GB"},
 		"currency":    {"GBP"},
 		"store_name":  {"Corner Shop"},
-		"till_name":   {"Till 1"},
-		"shop_type":   {"unicorn_farm"},
+		"till_name":   {"Till 1"}, "city": {"Leeds"},
+		"shop_type": {"unicorn_farm"},
 	}, nil)
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("wizard setup: code=%d body=%s", rec.Code, rec.Body.String())
@@ -261,7 +261,7 @@ func TestSetupWizardRendersShopTypeStep(t *testing.T) {
 		t.Fatalf("GET /setup: %d", rec.Code)
 	}
 	body := rec.Body.String()
-	for _, want := range []string{`name="shop_type"`, `data-value="cafe"`, `data-value="retail"`, `data-value="service"`, `data-value="hospitality"`, `data-value="market_stall"`, `data-value="other"`, `last: 7`, `data-step="6"`, `data-step="7"`} {
+	for _, want := range []string{`name="shop_type"`, `data-value="cafe"`, `data-value="retail"`, `data-value="service"`, `data-value="hospitality"`, `data-value="market_stall"`, `data-value="other"`, `seq: [2, 3, 4, 5, 6, 9, 7]`, `data-step="6"`, `data-step="9"`, `data-step="7"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("setup wizard page missing %s", want)
 		}

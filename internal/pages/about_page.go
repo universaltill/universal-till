@@ -21,11 +21,10 @@ const (
 	// website/billing policy.
 	aboutPrivacyURL = "https://universaltill.com/en-gb/app/legal/app-privacy/"
 	aboutTermsURL   = "https://universaltill.com/en-gb/app/legal/terms/"
-	// PLACEHOLDER (ut-docs#6402): the self-service Universal Till ID deletion
-	// page does not exist yet. Card #6399 delivers it and sets the final URL;
-	// set this constant when it lands. While it is empty the About row is not
-	// rendered on any channel (early review F3: the old address was a 404).
-	aboutDeleteAccountURL = ""
+	// Universal Till ID deletion page (ut-docs#6399, interim email route; Apple
+	// 5.1.1(v)): the chrome-less in-app twin of the website page, which gives
+	// the steps and the email route. It leads to no checkout or plans.
+	aboutDeleteAccountURL = "https://universaltill.com/en-gb/app/legal/account-deletion/"
 	// aboutLicencesPath is an in-app page (inside the till layout, with a back
 	// link): a raw .txt in a new window would be a dead end on a kiosk or the
 	// desktop webview. The text is generated at build time (tools/gen-licenses,

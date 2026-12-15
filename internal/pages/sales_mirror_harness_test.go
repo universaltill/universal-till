@@ -47,8 +47,13 @@ type mirrorShop struct {
 	client *http.Client
 	tills  map[string]*mirrorTill
 	feed   *salesMirrorServer
+	// pingMounted: registerSyncAPI is on M's mux (ut-docs#7598 tests).
+	pingMounted bool
 	// copyRequests counts every request to the sales-copy routes on M.
 	copyRequests atomic.Int64
+	// onCopyRequest, when set, runs on every sales-copy request on M before M
+	// serves it (ut-docs#5923: a promote that lands between fetch and apply).
+	onCopyRequest func(*http.Request)
 }
 
 func newMirrorShop(t *testing.T, additional ...string) *mirrorShop {
@@ -60,6 +65,9 @@ func newMirrorShop(t *testing.T, additional ...string) *mirrorShop {
 	shop.server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/sync/sales-mirror") {
 			shop.copyRequests.Add(1)
+			if h := shop.onCopyRequest; h != nil {
+				h(r)
+			}
 		}
 		mux.ServeHTTP(w, r)
 	}))

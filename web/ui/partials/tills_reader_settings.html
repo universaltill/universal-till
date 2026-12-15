@@ -1,6 +1,7 @@
-{{/* ut-docs#6538 phase 2 (G9, G13a): manager-only, main till only. Shows this
-     till's id (type it with the address on a phone that cannot find the till
-     by itself) and the switch for phone card readers. The switch is a test
+{{/* ut-docs#6538 phase 2 (G9, G13a): manager-only, main till only. Holds the
+     switch for phone card readers, a line saying a phone finds this till by
+     itself and, folded under Details (ut-docs#7461), this till's id for a phone
+     that cannot find it (typed together with the address). The switch is a test
      feature: it takes effect only for a shop the cloud has enabled for phone
      readers. The state is in words, never colour alone. */}}
 <div id="reader-settings" class="card" role="region" aria-labelledby="reader-settings-title"
@@ -16,6 +17,9 @@
       <input type="password" name="manager_pin" id="phonepair-pin" inputmode="numeric" autocomplete="off"></label>
     <button class="btn {{ if .On }}secondary{{ else }}primary{{ end }}" type="submit">{{ if .On }}{{ T "tap.reader.phone_pairing.turn_off" }}{{ else }}{{ T "tap.reader.phone_pairing.turn_on" }}{{ end }}</button>
   </form>
-  <p>{{ T "tap.reader.till_id.label" }}: <strong dir="ltr" class="till-id">{{ .TillID }}</strong></p>
-  <p class="muted">{{ T "tap.reader.till_id.help" }}</p>
+  <p class="muted">{{ T "tap.reader.till_id.auto" }}</p>
+  <details class="reader-id-details"><summary>{{ T "tap.reader.till_id.details" }}</summary>
+    <p>{{ T "tap.reader.till_id.label" }}: <strong dir="ltr" class="till-id">{{ .TillID }}</strong></p>
+    <p class="muted">{{ T "tap.reader.till_id.manual" }}</p>
+  </details>
 </div>

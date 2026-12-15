@@ -260,7 +260,22 @@ What's implemented now, all in `MainActivity`:
   release the pin; the resulting intent is recorded in `kioskPinned`, and
   `onResume` only ever RE-ASSERTS that state on a foreground return —
   never decides one of its own (defense in depth — all calls are
-  idempotent). That split matters both ways: a resume can't pin a till
+  idempotent). **ut-docs#8000 tightens this:** the pin is requested only
+  when the Go side says a manager can unpin it (`Mobile.kioskPinReady()`:
+  setup finished and an active manager/admin has a PIN; any read error
+  means "not ready"), so a fresh or half-set-up till shows `/self-order`
+  unpinned. It is requested once per kiosk entry (`KioskPinLogic`): moving
+  between self-order pages or resuming never re-prompts an unanswered or
+  declined request, and `onResume` re-asserts only a pin that was
+  confirmed. A release (any other page, `exitLockdown`, remote unlock)
+  ends the entry, so the next self-order landing asks again. The red
+  "not active" banner is tappable (one explicit retry per tap) and says
+  how to leave. Once the pin is confirmed a toast says the same, once per
+  entry. Staff can always leave through the native escape: touch and hold
+  the physical top-right corner (96 dp) for 3 seconds. It opens
+  `/login?next=kiosk`, so a staff PIN is still required and a customer
+  gets no exit; it works over a broken page because it lives in
+  `dispatchTouchEvent`. That split matters both ways: a resume can't pin a till
   that wasn't pinned (the ut-docs#1508 bug), and it can't drop a genuine
   self-order pin that no manager PIN has released (independent review:
   deriving the resume decision from the *current URL* instead would have
@@ -509,6 +524,13 @@ Manual checklist for whoever does it:
    both must be no-ops; the notification shade must not open (a swipe
    from the top may transiently show the status bar, which then
    auto-hides — expected immersive behavior, not a failure).
+   (ut-docs#8000, owner device step, not run in CI) Before setup is
+   finished or a manager PIN exists, opening `/self-order` must show no
+   pin dialog. After both exist: entering kiosk shows ONE system dialog,
+   then the hand-off toast; answer "Got it", and separately "No thanks",
+   and navigate start, shop, back: no repeat dialog; tap the red banner
+   and the dialog returns. Change language, reboot, and leave via the
+   3-second top-right hold, via 🔒, and via Back+Overview.
 5. Perform the documented unpin gesture (long-press Back + Overview on
    3-button nav, or swipe-up-and-hold on gesture nav — check which
    navigation mode the device is actually using) — confirm it *does*
@@ -931,6 +953,27 @@ unresolved record, which unblocks other baskets (until then they are declined
 the stored approval and never charges again; the same key with another amount is
 `key_mismatch`. No card data is in any message; amounts are 1..9,999,999 minor units.
 
+### Local signed flag-on APK for a device test (owner only)
+
+For a sideload test on an NFC Android 13+ phone (the TECLAST P50T has no NFC),
+`android/scripts/build-tap-to-pay-apk.sh [versionName]` builds a signed `arm64` release APK
+with `-PtapToPay=true`. Set `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD` and
+`ANDROID_KEY_ALIAS` (the release key; the keystore stays outside the repo, nothing is
+written or echoed). It exits 2 before building if one is missing, then:
+
+```sh
+android/scripts/build-tap-to-pay-apk.sh 0.0.0-ttp    # optional UT_TTP_OUT=<dir> copies the APK
+```
+
+It runs `guard-android-tap-to-pay-flag.sh`, builds, checks the manifest (`REQUEST_INSTALL_PACKAGES`,
+`NFC`, the update FileProvider), runs `apksigner verify` and requires exactly one signer whose
+SHA-256 is in `app/apk-signer-sha256.txt`, then prints the APK path and its SHA-256. Its test is
+`android/scripts/build-tap-to-pay-apk_test.sh` (stubs, no SDK or keystore).
+
+This is **not a release**: `release.yml` stays flag-off, the approval marker is owner-only
+(ADR-0125 Amendment 1), there is no store path (ADR-0198), and the script never uploads or
+tags. Whether Stripe's attestation accepts a sideloaded build is still unverified (D12 above).
+
 ## Reader mode: this phone as the card reader for a main till (ut-docs#6538, ADR-0198 §6, dark)
 
 `-PreaderMode=true` (default OFF, and it needs `-PtapToPay=true`: the collect runs on the Tap to Pay engine) enables
@@ -941,6 +984,32 @@ manager compares), `SpkiPin` (trust exactly the pinned key; the bearer is never 
 drop), `ReaderCloudApi` + `EnginePayments` (the SDK's connection token comes from the main over the link, the
 PaymentIntent is the one the main created). Frame fixtures are shared with Go: `internal/fleetlink/testdata/reader_*.json`.
 The bearer and pin live in the Android Keystore (AES-GCM); no card data is read, stored or logged (ADR-0127).
+
+## On-reader app: the till on the Stripe Reader S700/S710 (ut-docs#7093, ADR-0235, dark)
+
+A separate flavor `reader` (package `com.universaltill.pos.reader`, debug `...reader.sbs`; arm64, minSdk 29,
+versionCode base*10+6, channel hard-wired `reader`). It is deployed by Stripe's Dashboard (Apps on Devices), never by
+`release.yml` (`scripts/ci/guard-android-reader-flag.sh`; publishing needs `android/reader-release-approved.txt`).
+
+- The flavor exists only when the Gradle invocation names a reader task (`assembleReaderDebug`, `testReaderDebugUnitTest`,
+  `assembleReaderRelease`) or passes `-PreaderApp=true` (IDE sync). Only then does `settings.gradle.kts` lift Kotlin to
+  2.3.21 (Stripe Terminal 6.0.0 metadata, as for `-PtapToPay=true`); every shipped build keeps 2.0.21 and has no reader
+  variant.
+- Payment: `onreader/AppsOnDevicesReader` (a `Reader` with `handsOffUi = true`) over the `AppsOnDevicesClient` seam; the
+  only SDK file is `src/readerReal/.../StripeAppsOnDevicesClient.kt` (+ `ReaderApplication`). Same engine, flow, decision
+  table (`tap/IntentDecision`) and devicepay bridge as Tap to Pay. The bridge stays registered while the Stripe Reader app
+  is in front (ADR-0235 D7); a stop with no live payment still refuses `not_foreground`.
+- Shell: `onreader/OnReaderShell` installs Go's per-process `ut_shell` cookie before the first load, intercepts
+  `/reader/open/<name>` (Go checks the manager, then one of four fixed `stripe://settings/...` constants opens), pings
+  `window.utReaderResume()` on start, and Back never leaves the app. `onreader/ReaderPolicy` switches off what the reader
+  manifest no longer permits (wake/Wi-Fi/multicast locks, LAN mode, camera/mic, notification prompt, kiosk pinning,
+  Bluetooth, TSE shell). A start failure (including Go not reporting channel `reader`) shows "tap to try again".
+- Tests: `./gradlew assembleReaderDebug testReaderDebugUnitTest` (JVM: `src/testReader` FakeAppsOnDevices decision table,
+  `src/test/.../tap/HandoffGateTest`, `src/test/.../onreader/OnReaderPureTest`). CI also runs
+  `check-android-reader-manifest.sh` (Stripe permission allowlist `app/reader-permission-allowlist.txt`),
+  `check-android-stripe-sdk.sh present-reader` and `check-android-apk-size.sh`.
+- Not proven without the DevKit (blocked:env): everything the SDK, the Stripe Reader app and the S710 OS do; the owner
+  checklist is the #7093 test sheet.
 
 ## Not yet done
 

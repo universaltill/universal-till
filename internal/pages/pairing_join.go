@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -16,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/db"
 	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/fleetlink"
@@ -376,6 +378,14 @@ func pairingRestartHandler(d *common.Deps, gate apiGate) http.HandlerFunc {
 				"error": fmt.Sprintf(httpx.T(locale, "tills.join_error.unsent_not_sent"), strconv.Itoa(countUnsentSales(r.Context(), d)))})
 			return
 		}
+		// The on-reader Android app: the in-process restart never reached the
+		// owner (2026-12-13: "Restart now" did nothing, only a force-stop applied
+		// the join). The Kotlin host stops the server and relaunches the app
+		// itself (UTReaderHost.restartApp); the page calls it on this answer.
+		if buildinfo.OnReaderApp() {
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]bool{"restarting": true, "host": true}, "error": nil})
+			return
+		}
 		pairingRestartFn()
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]bool{"restarting": true}, "error": nil})
 	}
@@ -491,7 +501,9 @@ func pairStartHandler(d *common.Deps, rp *replicaPairing, client *http.Client, g
 		}
 		if resp.StatusCode != http.StatusOK {
 			msg := httpx.T(locale, "tills.pairing.error.refused")
-			if k, ok := plainRefusalKind(resp); ok {
+			if pairQueueFull(resp) {
+				msg = httpx.T(locale, "tills.pairing.error.queue_full") // ut-docs#7461
+			} else if k, ok := plainRefusalKind(resp); ok {
 				msg = httpx.T(locale, joinErrLocaleKey[k])
 			}
 			pairWaitView(w, r, statusURL, "error", "", "", msg)
@@ -692,4 +704,18 @@ func pairStatusHandler(d *common.Deps, rp *replicaPairing, client *http.Client, 
 		rp.finish(&next)
 		pairWaitView(w, r, statusURL, "joined", "", shopName, "")
 	}
+}
+
+// pairQueueFull reports whether the main till refused the pair request because
+// its queue of pending requests is full (ut-docs#7461: 429 pair_queue_full).
+// An older main till answers its generic 429 and gets the generic text.
+func pairQueueFull(resp *http.Response) bool {
+	if resp.StatusCode != http.StatusTooManyRequests {
+		return false
+	}
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+	var env struct {
+		Error string `json:"error"`
+	}
+	return json.Unmarshal(raw, &env) == nil && env.Error == "pair_queue_full"
 }

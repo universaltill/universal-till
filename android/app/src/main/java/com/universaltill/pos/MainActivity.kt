@@ -44,12 +44,15 @@ import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
+import android.webkit.GeolocationPermissions
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
@@ -65,6 +68,8 @@ import androidx.core.os.LocaleListCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.universaltill.pos.onreader.OnReaderShell
+import com.universaltill.pos.onreader.ReaderPolicy
 import com.universaltill.pos.tap.TapToPayShell
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -92,6 +97,25 @@ import mobile.KioskBridge as GoKioskBridge
  */
 class MainActivity : SelfUpdateActivity() {
     private lateinit var webView: WebView
+    private var lastRendererGoneAt = -60_000L
+
+    /** On-reader app only. Stops the server (db closed, a staged join applies at the next start), relaunches, exits. */
+    private inner class ReaderHostBridge {
+        @android.webkit.JavascriptInterface
+        fun restartApp() {
+            val ctx = applicationContext
+            Thread {
+                // Bounded: a hung stop must not leave the page on "Restarting" forever.
+                val stopper = Thread { runCatching { Mobile.stop() } }
+                stopper.start()
+                stopper.join(8_000)
+                val launch = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)
+                    ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                if (launch != null) ctx.startActivity(launch)
+                android.os.Process.killProcess(android.os.Process.myPid())
+            }.start()
+        }
+    }
     private lateinit var statusView: TextView
     private lateinit var pinWarning: TextView
     private lateinit var errorBar: View
@@ -141,6 +165,42 @@ class MainActivity : SelfUpdateActivity() {
     // Reset by [releaseKioskLock], which ends the intent entirely.
     private var pinConfirmed = false
 
+    // ut-docs#8000: pure pin decisions (ready gate, ask once per kiosk
+    // entry, hand-off once, escape geometry) live in KioskPinLogic so they
+    // are JVM-testable.
+    private val pinLogic = KioskPinLogic()
+    private val escapeHandler = Handler(Looper.getMainLooper())
+    private val escapeRunnable = Runnable {
+        KioskPinLogic.escapeUrl(allowedHost)?.let {
+            Log.i(TAG, "kiosk escape hold -> /login?next=kiosk")
+            window.decorView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            webView.loadUrl(it)
+            escapeFired = true
+        }
+    }
+
+    // Set when the escape hold fires; the rest of that gesture is cancelled
+    // for the views below, so lifting the finger is not also a tap (e.g. on
+    // the red banner, which would re-ask for the pin — review L1).
+    private var escapeFired = false
+
+    /** Records a pin confirmation; shows the how-to-leave toast once per kiosk entry (not for Device Owner). */
+    private fun markPinConfirmed() {
+        val first = !pinConfirmed
+        pinConfirmed = true
+        if (first && pinLogic.onPinConfirmed() && !isDeviceOwner()) {
+            Toast.makeText(this, R.string.kiosk_pin_handoff, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun isDeviceOwner(): Boolean = try {
+        (getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager)?.isDeviceOwnerApp(packageName) == true
+    } catch (e: Exception) {
+        false
+    }
+
+    private fun kioskPinReady(): Boolean = runCatching { Mobile.kioskPinReady() }.getOrDefault(false)
+
     // ut-docs#1254 (review should-fix 3): the loopback host:port
     // WebViewClient.shouldOverrideUrlLoading below allows navigation
     // within. Set once TillService reports its real address — before that,
@@ -151,6 +211,24 @@ class MainActivity : SelfUpdateActivity() {
     // #3048: Stripe Terminal Tap to Pay. null in every build made without
     // -PtapToPay=true (all shipped builds): no listener, no engine, no code runs.
     private var tapShell: TapToPayShell? = null
+
+    // ut-docs#7093 / ADR-0235: the on-reader app's WebView wiring (shell cookie, reader settings links, resume ping).
+    // null on every other flavor: none of it runs there.
+    private var onReaderShell: OnReaderShell? = null
+
+    /**
+     * ADR-0235 D7 boot safety: on the on-reader app a start failure is a full error with Retry, never a blank page or
+     * a crash loop (there is no other launcher of ours on the device to fall back to).
+     */
+    private fun showReaderStartFailure(error: String) {
+        statusView.visibility = View.VISIBLE
+        statusView.text = getString(R.string.reader_start_failed, error)
+        statusView.isClickable = true
+        statusView.setOnClickListener {
+            statusView.text = getString(R.string.status_starting)
+            till?.retryStart()
+        }
+    }
 
     private val listener: (String?, String?) -> Unit = { address, error ->
         runOnUiThread {
@@ -178,7 +256,17 @@ class MainActivity : SelfUpdateActivity() {
                         // Path only (never the query) of what the WebView showed.
                         val was = webView.url?.let { Uri.parse(it).path } ?: "none"
                         Log.i(TAG, "reload: till service ready, loading root (first load or server restarted; was $was)")
-                        webView.loadUrl("http://$address")
+                        val reader = onReaderShell
+                        if (reader == null) {
+                            webView.loadUrl("http://$address")
+                        } else {
+                            // ut-docs#7093 / ADR-0235 D5: the shell cookie goes in BEFORE the first load.
+                            reader.installCookie(
+                                address,
+                                then = { webView.loadUrl("http://$address") },
+                                onRefused = { showReaderStartFailure(TillService.READER_CHANNEL_MISMATCH) },
+                            )
+                        }
                     }
                 }
                 error != null -> {
@@ -190,6 +278,7 @@ class MainActivity : SelfUpdateActivity() {
                     // moment the message must be on screen in every build.
                     statusView.visibility = View.VISIBLE
                     statusView.text = getString(R.string.status_failed, error)
+                    if (onReaderShell != null) showReaderStartFailure(error)
                 }
             }
         }
@@ -389,6 +478,27 @@ class MainActivity : SelfUpdateActivity() {
             // (mic yes, camera no), a grant the OS didn't back is not.
             val granted = grantedMediaResources(request.resources)
             if (granted.isEmpty()) request.deny() else request.grant(granted.toTypedArray())
+        }
+
+    // Settings > Shop details "Use my current location": a page's
+    // navigator.geolocation.getCurrentPosition surfaces as
+    // WebChromeClient.onGeolocationPermissionShowPrompt, and a WebView without
+    // that override never answers it: the page's call fails at once, with no
+    // OS prompt (the reported "button does nothing"). Every prompt must be
+    // answered with exactly one callback.invoke(origin, allow, retain=false):
+    // the answer is parked here across the OS permission dialog. Only the
+    // coarse (network / Wi-Fi) location is asked for: that is enough to find
+    // a town and street, and it needs no GPS fix. Nothing here reads or stores
+    // a position; the WebView hands it to the page.
+    private var pendingGeoOrigin: String? = null
+    private var pendingGeoCallback: GeolocationPermissions.Callback? = null
+    private val geolocationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            val callback = pendingGeoCallback ?: return@registerForActivityResult
+            val origin = pendingGeoOrigin ?: ""
+            pendingGeoCallback = null
+            pendingGeoOrigin = null
+            callback.invoke(origin, granted, false)
         }
 
     // ut-docs#1751: the two Bluetooth prompts. Neither can come from the Go
@@ -943,7 +1053,7 @@ class MainActivity : SelfUpdateActivity() {
          * control that does nothing is worse than no control.
          */
         @JavascriptInterface
-        fun hasBluetoothControls(): Boolean = true
+        fun hasBluetoothControls(): Boolean = ReaderPolicy.registersBluetoothBridge()
 
         /**
          * Asks Android to switch the radio on. An ordinary app **cannot** do
@@ -957,6 +1067,7 @@ class MainActivity : SelfUpdateActivity() {
          */
         @JavascriptInterface
         fun requestBluetoothEnable() {
+            if (!ReaderPolicy.registersBluetoothBridge()) return
             runOnUiThread {
                 val adapter = BluetoothAdapter.getDefaultAdapter()
                 if (adapter == null) {
@@ -1027,6 +1138,7 @@ class MainActivity : SelfUpdateActivity() {
         /** Raises the runtime permission prompt the scan actually needs. */
         @JavascriptInterface
         fun requestBluetoothPermissions() {
+            if (!ReaderPolicy.registersBluetoothBridge()) return
             runOnUiThread {
                 runCatching { bluetoothPermissionLauncher.launch(bluetoothPermissionsToRequest()) }
             }
@@ -1040,6 +1152,7 @@ class MainActivity : SelfUpdateActivity() {
          */
         @JavascriptInterface
         fun openBluetoothSettings() {
+            if (!ReaderPolicy.registersBluetoothBridge()) return
             runOnUiThread {
                 if (bluetoothActionBlockedByLockdown()) return@runOnUiThread
                 runCatching { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
@@ -1100,7 +1213,46 @@ class MainActivity : SelfUpdateActivity() {
                 evaluateKeepAwake()
             }
         }
+        trackEscapeHold(ev)
+        if (escapeFired) {
+            val end = ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL
+            if (end) {
+                escapeFired = false
+                val cancel = MotionEvent.obtain(ev)
+                cancel.action = MotionEvent.ACTION_CANCEL
+                super.dispatchTouchEvent(cancel)
+                cancel.recycle()
+            }
+            return true
+        }
         return super.dispatchTouchEvent(ev)
+    }
+
+    /**
+     * ut-docs#8000: native staff escape. A 3 s hold in the physical top-right
+     * corner opens the PIN-gated /login?next=kiosk, even when the WebView
+     * shows a broken page. Never consumes the event.
+     */
+    private fun trackEscapeHold(ev: MotionEvent) {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val cornerPx = (KioskPinLogic.ESCAPE_CORNER_DP * resources.displayMetrics.density).toInt()
+                if (pinLogic.escapeArmed(kioskPinned) &&
+                    KioskPinLogic.inEscapeCorner(ev.x, ev.y, window.decorView.width, cornerPx)
+                ) {
+                    escapeHandler.removeCallbacks(escapeRunnable)
+                    escapeHandler.postDelayed(escapeRunnable, KioskPinLogic.ESCAPE_HOLD_MS)
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val cornerPx = (KioskPinLogic.ESCAPE_CORNER_DP * resources.displayMetrics.density).toInt()
+                if (!KioskPinLogic.inEscapeCorner(ev.x, ev.y, window.decorView.width, cornerPx)) {
+                    escapeHandler.removeCallbacks(escapeRunnable)
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN ->
+                escapeHandler.removeCallbacks(escapeRunnable)
+        }
     }
 
     override fun onUserInteraction() {
@@ -1297,7 +1449,20 @@ class MainActivity : SelfUpdateActivity() {
      * Idempotent when already locked, so re-asserting it (onResume, page
      * navigation) is safe.
      */
-    private fun engageKioskLock() {
+    private fun engageKioskLock(reassert: Boolean = false) {
+        // ut-docs#7093 / ADR-0235 D7: no screen pinning / lock task on the on-reader app (it could trap the handoff).
+        if (!ReaderPolicy.allowsKioskLock()) return
+        if (reassert) {
+            // ut-docs#8000: a confirmed pin re-asserted on resume: only the
+            // idempotent call, never a reset of [pinConfirmed].
+            try {
+                startLockTask()
+            } catch (e: Exception) {
+                // same deliberately-broad posture as below
+            }
+            schedulePinCheck(PIN_RECHECK_INTERVAL_MS)
+            return
+        }
         kioskPinned = true
         // ut-docs#3466 (ADR-0142 D5): the check-in reports this as
         // kiosk_pinned.
@@ -1352,11 +1517,16 @@ class MainActivity : SelfUpdateActivity() {
 
     /** Releases Lock Task / screen-pinning. Same never-crash posture as [engageKioskLock]. */
     override fun releaseKioskLock() {
+        pinLogic.onRelease() // ut-docs#8000: a release ends the kiosk entry
         kioskPinned = false
         Mobile.setKioskPinned(false) // ut-docs#3466, see engageKioskLock
         pinConfirmed = false
         cancelPendingPinCheck()
         hidePinWarning()
+        // ut-docs#7093 / ADR-0235 D7: the on-reader app never pins (see engageKioskLock), so there is nothing to
+        // release. On the S710 the OS closes the whole task (`clear-task-all`) when stopLockTask() is called on
+        // a never-pinned task, which made the Stripe launcher show "Launching Universal Till..." forever.
+        if (!ReaderPolicy.allowsKioskLock()) return
         try {
             stopLockTask()
         } catch (e: Exception) {
@@ -1496,7 +1666,7 @@ class MainActivity : SelfUpdateActivity() {
             if (!pinConfirmed || warningUp) {
                 Log.i(TAG, "self-order kiosk lock confirmed engaged (lockTaskModeState=$state)")
             }
-            pinConfirmed = true
+            markPinConfirmed()
             hidePinWarning()
         }
     }
@@ -1512,7 +1682,7 @@ class MainActivity : SelfUpdateActivity() {
      */
     private fun showPinWarning() {
         if (pinWarning.visibility == View.VISIBLE) return
-        pinWarning.text = getString(R.string.kiosk_pin_not_engaged)
+        pinWarning.text = getString(R.string.kiosk_pin_not_engaged) + "\n" + getString(R.string.kiosk_pin_banner_action)
         pinWarning.visibility = View.VISIBLE
     }
 
@@ -1598,7 +1768,7 @@ class MainActivity : SelfUpdateActivity() {
                 if (!pinConfirmed || pinWarning.visibility == View.VISIBLE) {
                     Log.i(TAG, "self-order kiosk lock engaged (focus regained, lockTaskModeState=$state)")
                 }
-                pinConfirmed = true
+                markPinConfirmed()
                 // Deliberately does NOT cancel the pending check any more.
                 // The pin can still be lost later (the back+overview unpin
                 // gesture), and [verifyPinEngaged]'s repeating read is what
@@ -1660,11 +1830,20 @@ class MainActivity : SelfUpdateActivity() {
         setContentView(R.layout.activity_main)
         // #3048: must be created here (it registers an activity-result launcher).
         tapShell = TapToPayShell.create(this)
+        if (BuildConfig.ON_READER_APP) onReaderShell = OnReaderShell(this)
         selfUpdateOnCreate()
 
         webView = findViewById(R.id.webview)
+        // Debug builds only: lets chrome://inspect attach (adb forward) to see the real page on a device whose WebView
+        // is too old for some CSS (ut-docs#7093: color-mix on the S710). Never in a release build.
+        if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
         statusView = findViewById(R.id.status)
         pinWarning = findViewById(R.id.pin_warning)
+        // ut-docs#8000: tapping the red banner asks Android to pin again (one
+        // explicit request per tap).
+        pinWarning.setOnClickListener {
+            if (pinLogic.onBannerTap(kioskPinReady(), kioskPinned)) engageKioskLock()
+        }
         errorBar = findViewById(R.id.error_bar)
         // ut-docs#1457: the bar's own tap target. Deliberately does NOT
         // hideErrorBar() here (independent review caught the original
@@ -1690,6 +1869,15 @@ class MainActivity : SelfUpdateActivity() {
         statusView.visibility = if (BuildConfig.DEBUG) View.VISIBLE else View.GONE
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
+        if (ReaderPolicy.removesNativeBarcodeDetector() &&
+            WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+        ) {
+            WebViewCompat.addDocumentStartJavaScript(
+                webView,
+                ReaderPolicy.REMOVE_NATIVE_BARCODE_DETECTOR_JS,
+                setOf("*"),
+            )
+        }
         watchNetwork()
         // ut-docs#1254: see KioskBridge's own KDoc for why this is safe to
         // expose — it depends on webViewClient's shouldOverrideUrlLoading
@@ -1697,6 +1885,11 @@ class MainActivity : SelfUpdateActivity() {
         // so there is no window where this interface is live without that
         // navigation restriction also being in place.
         webView.addJavascriptInterface(KioskBridge(), "AndroidKiosk")
+        // Reader only: the join page's "Restart now" asks the app to relaunch itself (the in-process server restart
+        // never reached the owner on the S710, 2026-12-13). Same loopback-only confinement as AndroidKiosk above.
+        if (ReaderPolicy.removesNativeBarcodeDetector()) {
+            webView.addJavascriptInterface(ReaderHostBridge(), "UTReaderHost")
+        }
         // ut-docs#1258: see startDownload's KDoc above for why this exists.
         webView.setDownloadListener { url, _, contentDisposition, mimeType, _ ->
             startDownload(url, contentDisposition, mimeType)
@@ -1724,6 +1917,14 @@ class MainActivity : SelfUpdateActivity() {
                     request: WebResourceRequest?,
                 ): Boolean {
                     val target = request?.url ?: return true
+                    // ut-docs#7093 / ADR-0235 D7: `/reader/open/<name>` on our own origin is handled natively (Go
+                    // checks the manager permission, then one of four fixed constants opens); nothing else changes.
+                    val host = allowedHost
+                    if (host != null && target.authority == host && request.isForMainFrame &&
+                        onReaderShell?.interceptNavigation(target, host) == true
+                    ) {
+                        return true
+                    }
                     if (target.authority != allowedHost) {
                         // ut-docs#1647: blocking is only HALF the answer, and
                         // shipping only that half is what the product owner
@@ -1834,32 +2035,41 @@ class MainActivity : SelfUpdateActivity() {
                     //    from a bricked till.
                     url?.let {
                         val path = Uri.parse(it).path ?: ""
-                        val managerFacing = path == "/login" || path == "/settings" || path.startsWith("/settings/")
-                        // Exact-or-subtree, the same shape as managerFacing
-                        // above and as the server's own auth exemption
-                        // (internal/auth/middleware.go): a bare
-                        // startsWith("/self-order") would also pin a future
-                        // "/self-orders"-style route that has nothing to do
-                        // with the customer-facing kiosk.
-                        val selfOrder = path == "/self-order" || path.startsWith("/self-order/")
+                        // ut-docs#8000: classification and the engage/release
+                        // decision live in KioskPinLogic. Exact-or-subtree
+                        // paths, the same shape as the server's own auth
+                        // exemption (internal/auth/middleware.go). The Go
+                        // readiness gate is read only for self-order pages.
+                        val page = KioskPinLogic.classify(path)
+                        val ready = page == KioskPinLogic.Page.SELF_ORDER && kioskPinReady()
                         // ut-docs#3466 (ADR-0142 D3): a remote kiosk_unlock's
                         // release window keeps /self-order* unpinned until
                         // it closes — see [remoteUnlockWindowUntil].
-                        when {
-                            managerFacing -> { /* lock state unchanged; exitLockdown() owns it */ }
-                            selfOrder && remoteUnlockWindowOpen() -> {
-                                Log.i(TAG, "self-order page left unpinned: remote unlock release window open")
-                                applyImmersiveMode()
-                            }
-                            selfOrder -> {
+                        when (pinLogic.onPageFinished(page, ready, remoteUnlockWindowOpen())) {
+                            KioskPinLogic.Action.ENGAGE -> {
                                 remoteUnlockWindowUntil = 0L
                                 engageKioskLock()
                                 applyImmersiveMode()
                             }
-                            else -> {
-                                remoteUnlockWindowUntil = 0L
+                            KioskPinLogic.Action.RELEASE -> {
+                                if (page == KioskPinLogic.Page.SELF_ORDER) {
+                                    Log.i(TAG, "self-order page left unpinned: no manager PIN or setup unfinished")
+                                } else {
+                                    remoteUnlockWindowUntil = 0L
+                                }
                                 releaseKioskLock()
                                 applyImmersiveMode()
+                            }
+                            KioskPinLogic.Action.NONE -> when (page) {
+                                KioskPinLogic.Page.MANAGER -> { /* lock state unchanged; exitLockdown() owns it */ }
+                                else -> {
+                                    if (remoteUnlockWindowOpen()) {
+                                        Log.i(TAG, "self-order page left unpinned: remote unlock release window open")
+                                    } else {
+                                        remoteUnlockWindowUntil = 0L
+                                    }
+                                    applyImmersiveMode()
+                                }
                             }
                         }
                     }
@@ -1897,12 +2107,37 @@ class MainActivity : SelfUpdateActivity() {
                 // stale error bar from a previous failed load. If THIS
                 // navigation fails too, onReceivedHttpError/onReceivedError
                 // below fire shortly after and put it straight back up.
+                // The WebView's renderer process died (typically the system
+                // reclaiming memory on a 4 GB device). Without this override
+                // Android kills the WHOLE app, which looked like "the reader
+                // restarts". Return true to keep the app process alive; the
+                // dead WebView cannot be reused, so rebuild only this screen
+                // (the till service keeps running and the page reloads from
+                // it). At most once every 15 s so a renderer that dies at
+                // once cannot spin.
+                override fun onRenderProcessGone(
+                    view: WebView?,
+                    detail: android.webkit.RenderProcessGoneDetail?,
+                ): Boolean {
+                    Log.w(TAG, "webview renderer gone (crashed=${detail?.didCrash()}); rebuilding the screen, app kept")
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (now - lastRendererGoneAt > 15_000L) {
+                        lastRendererGoneAt = now
+                        runOnUiThread { recreate() }
+                    }
+                    return true
+                }
+
                 override fun onPageStarted(
                     view: WebView?,
                     url: String?,
                     favicon: Bitmap?,
                 ) {
                     super.onPageStarted(view, url, favicon)
+                    // Fallback for WebViews without the document-start API (the S710's is Chromium 95).
+                    if (ReaderPolicy.removesNativeBarcodeDetector()) {
+                        view?.evaluateJavascript(ReaderPolicy.REMOVE_NATIVE_BARCODE_DETECTOR_JS, null)
+                    }
                     hideErrorBar()
                     applyTseSecure(url)
                 }
@@ -1976,6 +2211,12 @@ class MainActivity : SelfUpdateActivity() {
                     filePathCallback: ValueCallback<Array<Uri>>?,
                     fileChooserParams: FileChooserParams?,
                 ): Boolean {
+                    // ut-docs#7093 / ADR-0235: the S710 has no gallery; Android's picker there never gives the screen
+                    // back to the app. Answer "nothing chosen" and stay in the app.
+                    if (!ReaderPolicy.allowsFilePicker()) {
+                        filePathCallback?.onReceiveValue(null)
+                        return true
+                    }
                     // A second chooser opening while one is already pending
                     // (shouldn't happen from a single WebView, but the
                     // contract requires resolving any outstanding callback)
@@ -2016,7 +2257,40 @@ class MainActivity : SelfUpdateActivity() {
                 // call, so "never prompt for camera/mic at boot, only when a
                 // capture feature is actually used" is satisfied by simply
                 // not requesting these anywhere else in this file.
+                override fun onGeolocationPermissionsShowPrompt(
+                    origin: String?,
+                    callback: GeolocationPermissions.Callback?,
+                ) {
+                    if (callback == null) return
+                    val o = origin ?: ""
+                    if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+                        PackageManager.PERMISSION_GRANTED
+                    ) {
+                        callback.invoke(o, true, false)
+                        return
+                    }
+                    // A second prompt while one is open is refused, not leaked.
+                    pendingGeoCallback?.invoke(pendingGeoOrigin ?: "", false, false)
+                    pendingGeoOrigin = o
+                    pendingGeoCallback = callback
+                    geolocationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                }
+
+                override fun onGeolocationPermissionsHidePrompt() {
+                    pendingGeoCallback?.invoke(pendingGeoOrigin ?: "", false, false)
+                    pendingGeoCallback = null
+                    pendingGeoOrigin = null
+                }
+
                 override fun onPermissionRequest(request: PermissionRequest) {
+                    // ut-docs#7093 / ADR-0235 (amended 2026-12-09): the on-reader app may use the camera (barcodes)
+                    // but never the microphone: a request that includes audio, or video when the camera is off, is denied.
+                    val askedVideo = request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
+                    val askedAudio = request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+                    if ((askedVideo && !ReaderPolicy.allowsCamera()) || (askedAudio && !ReaderPolicy.allowsMicrophone())) {
+                        request.deny()
+                        return
+                    }
                     // Origin scoping, failing closed: exactly the host
                     // comparison shouldOverrideUrlLoading uses (authority ==
                     // allowedHost — TillService reports host:port, so it's
@@ -2087,6 +2361,10 @@ class MainActivity : SelfUpdateActivity() {
                 override fun handleOnBackPressed() {
                     if (webView.canGoBack()) {
                         webView.goBack()
+                    } else if (onReaderShell != null) {
+                        // ut-docs#7093 / ADR-0235 D7: on the on-reader app Back never leaves the till (the OS would
+                        // drop back to the Stripe Reader launcher mid-shift).
+                        return
                     } else {
                         isEnabled = false
                         onBackPressedDispatcher.onBackPressed()
@@ -2099,7 +2377,7 @@ class MainActivity : SelfUpdateActivity() {
         // are requested lazily — only from webChromeClient's
         // onPermissionRequest above, i.e. only when a page actually starts
         // a capture — never at boot.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && ReaderPolicy.allowsNotificationPermissionRequest()) {
             requestNotificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         }
 
@@ -2130,6 +2408,7 @@ class MainActivity : SelfUpdateActivity() {
         activityResumed = false
         stopKeepAwake()
         cancelPendingPinCheck()
+        escapeHandler.removeCallbacks(escapeRunnable)
         // ut-docs#3466 (ADR-0142 D3): a backgrounded Activity cannot answer
         // a remote unlock; Go reports no_shell until onResume registers the
         // bridge again.
@@ -2150,7 +2429,7 @@ class MainActivity : SelfUpdateActivity() {
         startKeepAwake()
         // ut-docs#3466 (ADR-0142 D3): only the foreground Activity answers
         // a remote kiosk_unlock; cleared again in onPause.
-        Mobile.setKioskBridge(remoteUnlockBridge)
+        if (ReaderPolicy.registersKioskBridge()) Mobile.setKioskBridge(remoteUnlockBridge)
         // ut-docs#1254/#1508: re-assert the OS-bar-hidden state on every
         // resume unconditionally — the FIRST call on a cold launch and
         // every later one, even if exitLockdown() granted an unlock
@@ -2178,10 +2457,13 @@ class MainActivity : SelfUpdateActivity() {
         // SetAnonymousRootRedirect), and onPageFinished pins on that
         // landing. Both calls are idempotent when already applied.
         applyImmersiveMode()
-        if (kioskPinned) {
-            engageKioskLock()
-        } else {
-            releaseKioskLock()
+        // ut-docs#8000: re-assert only a CONFIRMED pin (no dialog); an
+        // unanswered or declined request is never re-prompted, the banner
+        // (tap to retry) covers it.
+        when (pinLogic.onResume(kioskPinned, pinConfirmed)) {
+            KioskPinLogic.ResumeAction.REASSERT -> engageKioskLock(reassert = true)
+            KioskPinLogic.ResumeAction.WATCH -> schedulePinCheck(PIN_VERIFY_DELAY_MS)
+            KioskPinLogic.ResumeAction.RELEASE -> releaseKioskLock()
         }
         // Sideload only: resumes the update watch, permission-screen return and
         // installer-closed reporting. A no-op in the play flavor.
@@ -2274,6 +2556,8 @@ class MainActivity : SelfUpdateActivity() {
     override fun onStart() {
         super.onStart()
         tapShell?.onStart()
+        // ut-docs#7093 / ADR-0235 D7: back from the Stripe Reader app (or the screen): show the verdict now.
+        onReaderShell?.resumePing(webView)
     }
 
     override fun onStop() {

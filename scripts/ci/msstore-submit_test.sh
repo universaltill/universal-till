@@ -71,6 +71,16 @@ grep -q '/packages/commit' "$W/log" && grep -q -- '-X POST.*/submit' "$W/log" &&
 EXPECT_SHA256=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb t 1 "refuses when the asset changed since verification"
 EXPECT_SHA256="" t 1 "refuses without the verified digest"
 [ "$(jq -r '.packages[0].packageUrl' "$W/body.copy" 2>/dev/null)" = "https://unitillinstallers.blob.core.windows.net/installers/windows/v1.2.3/unitill-pos-setup-1.2.3.exe" ] && echo "ok   - PUT body packageUrl is the blob URL" || { echo "FAIL - packageUrl is not the blob URL" >&2; fails=$((fails+1)); }
+# ut-docs#7478 part 1: the rest of the PUT body, and https-only on every call.
+COMMIT=true t 0 "a clean live run, for the body and argv assertions"
+bodyq() { jq -r "$1" "$W/body.copy" 2>/dev/null; }
+[ "$(bodyq '.packages[0].architectures | join(",")')" = "X64" ] && echo "ok   - PUT body architectures is [X64]" || { echo "FAIL - PUT body architectures want X64" >&2; fails=$((fails+1)); }
+[ "$(bodyq '.packages[0].installerParameters')" = "/S" ] && echo "ok   - PUT body installerParameters is /S" || { echo "FAIL - PUT body installerParameters want /S" >&2; fails=$((fails+1)); }
+[ "$(bodyq '.packages[0].languages | join(",")')" = "en-gb" ] && echo "ok   - PUT body languages is [en-gb]" || { echo "FAIL - PUT body languages want en-gb" >&2; fails=$((fails+1)); }
+[ "$(bodyq '.packages[0].packageType')" = "exe" ] && echo "ok   - PUT body packageType is exe" || { echo "FAIL - PUT body packageType want exe" >&2; fails=$((fails+1)); }
+calls="$(grep -vc '^no ' "$W/log" || true)"
+plain="$(grep -v '^no ' "$W/log" | grep -vc -e '--proto =https.*--proto-redir =https' || true)"
+[ "$calls" -ge 4 ] && [ "$plain" = 0 ] && echo "ok   - every curl call ($calls) carries --proto =https and --proto-redir =https" || { echo "FAIL - $plain of $calls curl calls lack --proto =https/--proto-redir =https" >&2; fails=$((fails+1)); }
 t 1 "refuses the redirecting GitHub release URL" v1.2.3 "https://github.com/o/r/releases/download/v1.2.3/unitill-pos-setup-1.2.3.exe"
 t 1 "refuses a /latest/ URL" v1.2.3 "https://unitillinstallers.blob.core.windows.net/installers/windows/latest/unitill-pos-setup-1.2.3.exe"
 t 1 "refuses another storage account" v1.2.3 "https://evil.blob.core.windows.net/installers/windows/v1.2.3/unitill-pos-setup-1.2.3.exe"

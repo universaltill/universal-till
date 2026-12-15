@@ -133,13 +133,13 @@ func restoreCurrencyAfter(t *testing.T) {
 // identity step's fields.
 func deWizardForm() url.Values {
 	return url.Values{
-		"pin":            {"2468"},
-		"pin_confirm":    {"2468"},
-		"country":        {"DE"},
-		"currency":       {"EUR"},
-		"tax_rate_pct":   {"19"},
-		"store_name":     {"Ecke Laden"},
-		"till_name":      {"Till 1"},
+		"pin":          {"2468"},
+		"pin_confirm":  {"2468"},
+		"country":      {"DE"},
+		"currency":     {"EUR"},
+		"tax_rate_pct": {"19"},
+		"store_name":   {"Ecke Laden"},
+		"till_name":    {"Till 1"}, "city": {"Leeds"},
 		"tse_legal_name": {"Ecke Laden GmbH"},
 		"tse_owner_name": {"Erika Musterfrau"},
 		"tse_tax_number": {"12/345/67890"},

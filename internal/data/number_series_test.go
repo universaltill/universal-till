@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	"fmt"
+	"math"
 	"testing"
 	"time"
 )
@@ -268,5 +269,74 @@ func TestJumpNumbersAfterRestore_FloorIsAboveCounterAndArchive(t *testing.T) {
 	}
 	if got := mustNextReceipt(t, dbx); got != fmt.Sprintf("%09d", jump.ReceiptFloor+1) {
 		t.Fatalf("next receipt %q, want floor+1 = %d", got, jump.ReceiptFloor+1)
+	}
+}
+
+// ut-docs#7403: a corrupt stored counter (MaxInt64, which cannot take +1)
+// must never wrap to 1 and re-issue an existing number; the series re-seeds
+// from the bounded scan of what was really issued.
+func TestNextReceiptNo_CorruptCounterNeverReissues(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	issued := sellN(t, dbx, "", 3)
+	setReceiptCounter(t, dbx, "9223372036854775807")
+	next := mustNextReceipt(t, dbx)
+	for _, no := range issued {
+		if next == no {
+			t.Fatalf("corrupt counter re-issued existing receipt %q", no)
+		}
+	}
+	if next != "000000004" {
+		t.Fatalf("next after corrupt counter = %q, want 000000004 (re-seeded above the issued 3)", next)
+	}
+	if again := mustNextReceipt(t, dbx); again != "000000005" {
+		t.Fatalf("second receipt = %q, want 000000005", again)
+	}
+}
+
+// ut-docs#7403: MaxInt64-1 still takes +1, so it is issued as is (no wrap,
+// no repeat), and the counter at MaxInt64 then re-seeds instead of wrapping.
+func TestNextReceiptNo_CounterBelowCeilingCountsThenReseeds(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	sellN(t, dbx, "", 3)
+	setReceiptCounter(t, dbx, "9223372036854775806")
+	if next := mustNextReceipt(t, dbx); next != "9223372036854775807" {
+		t.Fatalf("next = %q, want 9223372036854775807", next)
+	}
+	if next := mustNextReceipt(t, dbx); next != "000000004" {
+		t.Fatalf("next at the ceiling = %q, want 000000004 (re-seeded, never 1)", next)
+	}
+}
+
+// Review M1 of ut-docs#7403: a counter just above restorenum.Max is a real
+// count (a restore floor near the bound counts past it) and must continue,
+// not re-seed below numbers already issued.
+func TestNextReceiptNo_CounterAboveRestoreMaxContinues(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	sellN(t, dbx, "", 1)
+	setReceiptCounter(t, dbx, fmt.Sprint(RestoreNumberMax+1))
+	if next, want := mustNextReceipt(t, dbx), fmt.Sprint(RestoreNumberMax+2); next != want {
+		t.Fatalf("next = %q, want %q", next, want)
+	}
+}
+
+func setReceiptCounter(t *testing.T, dbx *posTestDB, last string) {
+	t.Helper()
+	if _, err := dbx.d.DB.Exec(`UPDATE number_series SET last = ` + last + ` WHERE kind = 'receipt' AND series = ''`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// ut-docs#7403: when even the re-seed is at the int64 ceiling (an unbounded
+// invoice seed reading a corrupt row) the allocator refuses instead of
+// wrapping to 1.
+func TestNextInSeries_RefusesAtInt64Ceiling(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	ctx := context.Background()
+	seed := func() (int64, error) { return math.MaxInt64, nil }
+	if n, err := nextInSeries(ctx, dbx.d.DB, numberKindInvoice, "X", 0, seed); err == nil {
+		t.Fatalf("nextInSeries = %d, want an error at the int64 ceiling", n)
+	}
+	if _, _, ok, err := seriesLast(ctx, dbx.d.DB, numberKindInvoice, "X"); err != nil || ok {
+		t.Fatalf("a refused allocation stored a counter (ok=%v err=%v)", ok, err)
 	}
 }

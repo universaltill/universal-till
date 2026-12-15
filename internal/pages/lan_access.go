@@ -41,20 +41,28 @@ func lanAllowed(d *common.Deps, repo *data.TillsRepo) func() bool {
 	var (
 		mu      sync.Mutex
 		at      time.Time
+		never   bool
 		last    bool
 		hasLast bool
 	)
 	return func() bool {
 		mu.Lock()
 		defer mu.Unlock()
+		if !hasLast || time.Since(at) >= lanPolicyTTL {
+			ctx := context.Background()
+			mode := lanMode(ctx, d)
+			never = mode == lanModeOff
+			last = lanDecideMode(ctx, mode, repo)
+			hasLast, at = true, time.Now()
+		}
+		// ut-docs#7347: "never" beats everything, a pairing window included.
+		if never {
+			return false
+		}
 		// A pairing window is cheap and must open instantly.
 		if lanaccess.WindowOpen() {
 			return true
 		}
-		if hasLast && time.Since(at) < lanPolicyTTL {
-			return last
-		}
-		last, hasLast, at = lanDecide(context.Background(), d, repo), true, time.Now()
 		return last
 	}
 }
@@ -74,8 +82,8 @@ func lanMode(ctx context.Context, d *common.Deps) string {
 	return lanModeAuto
 }
 
-func lanDecide(ctx context.Context, d *common.Deps, repo *data.TillsRepo) bool {
-	switch lanMode(ctx, d) {
+func lanDecideMode(ctx context.Context, mode string, repo *data.TillsRepo) bool {
+	switch mode {
 	case lanModeOn:
 		return true
 	case lanModeOff:

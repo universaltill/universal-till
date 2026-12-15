@@ -25,8 +25,11 @@ import (
 type archiveCloud struct {
 	mu       sync.Mutex
 	statuses []int
-	posts    []map[string]any
-	raws     [][]byte
+	// respond, when set, decides status and error code per POST (ut-docs#8072);
+	// nil means the statuses queue.
+	respond func(body map[string]any) (int, string)
+	posts   []map[string]any
+	raws    [][]byte
 }
 
 func (c *archiveCloud) handler() http.Handler {
@@ -44,11 +47,20 @@ func (c *archiveCloud) handler() http.Handler {
 				c.statuses = c.statuses[1:]
 			}
 		}
+		respond := c.respond
 		c.mu.Unlock()
+		code := ""
+		if respond != nil {
+			status, code = respond(body)
+		}
 		if r.URL.Path != reportArchivePath {
 			status = http.StatusNotFound
 		}
 		w.WriteHeader(status)
+		if code != "" {
+			_, _ = w.Write([]byte(`{"data":null,"error":{"code":"` + code + `","message":"x"}}`))
+			return
+		}
 		if status == http.StatusPaymentRequired {
 			_, _ = w.Write([]byte(`{"data":null,"error":{"code":"subscription_inactive","message":"x"}}`))
 			return
@@ -265,7 +277,7 @@ func TestPushReportArchives_RejectedRowSkippedNextAcked(t *testing.T) {
 	if cloud.count() != 2 {
 		t.Fatalf("a 400 must skip that row and try the next: %d posts", cloud.count())
 	}
-	rows, err := f.repo.ListUnackedReportArchives(context.Background(), 10)
+	rows, err := f.repo.ListUnackedReportArchives(context.Background(), "", 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +319,7 @@ func TestPushReportArchives_InvalidWirePeriodSkipped(t *testing.T) {
 	if cloud.count() != 1 || cloud.post(0)["kind"] != "monthly" {
 		t.Fatalf("posts = %d, want only the valid monthly row", cloud.count())
 	}
-	rows, _ := f.repo.ListUnackedReportArchives(context.Background(), 10)
+	rows, _ := f.repo.ListUnackedReportArchives(context.Background(), "", 10)
 	if len(rows) != 1 || rows[0].ID != f.ids[0] {
 		t.Fatalf("un-acked = %+v, want the invalid-period row kept", rows)
 	}
@@ -503,10 +515,254 @@ func TestPushReportArchives_InvalidContentSkipped(t *testing.T) {
 			if cloud.count() != 1 {
 				t.Fatalf("posts = %d, want 1 (only the valid row)", cloud.count())
 			}
-			rows, _ := f.repo.ListUnackedReportArchives(context.Background(), 10)
+			rows, _ := f.repo.ListUnackedReportArchives(context.Background(), "", 10)
 			if len(rows) != 1 || rows[0].ID != f.ids[0] {
 				t.Fatalf("un-acked = %+v, want only the invalid-content row kept", rows)
 			}
 		})
+	}
+}
+
+// ---- ut-docs#8072: 409 content_conflict parks, 403 not_main_till is a state ----
+
+func parkedCount(t *testing.T, f archiveFixture) int {
+	t.Helper()
+	n, err := f.repo.CountParkedReportArchives(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func notMainAt(t *testing.T, db *sql.DB) string {
+	t.Helper()
+	v, _, err := data.NewSettingsRepo(db).Get(context.Background(), data.ReportArchiveNotMainAtKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+// periodOf is the wire period of seeded close i.
+func periodOf(t *testing.T, f archiveFixture, i int) string {
+	t.Helper()
+	w, ok := reportArchiveWirePeriod(f.closes[i].Format(time.RFC3339))
+	if !ok {
+		t.Fatal("wire period")
+	}
+	return w
+}
+
+func TestPushReportArchives_409ConflictParksRowNextAcked(t *testing.T) {
+	noArchiveThrottle(t)
+	first := true
+	cloud := &archiveCloud{respond: func(map[string]any) (int, string) {
+		if first {
+			first = false
+			return http.StatusConflict, "content_conflict"
+		}
+		return http.StatusOK, ""
+	}}
+	srv := httptest.NewServer(cloud.handler())
+	defer srv.Close()
+	f := seedArchiveFixture(t, "ra-409.db", "cloud", 2)
+
+	pushReportArchives(context.Background(), testCfg(srv.URL), f.db)
+	if cloud.count() != 2 {
+		t.Fatalf("posts = %d, want 2 (409 parks, next row still sent)", cloud.count())
+	}
+	if parkedCount(t, f) != 1 || unacked(t, f) != 1 {
+		t.Fatalf("parked=%d unacked=%d, want 1/1", parkedCount(t, f), unacked(t, f))
+	}
+	var present int
+	if err := f.db.QueryRow(`SELECT COUNT(*) FROM report_archive WHERE id = ?`, f.ids[0]).Scan(&present); err != nil || present != 1 {
+		t.Fatalf("the parked row must stay local: %d err=%v", present, err)
+	}
+	reportArchiveLastNS.Store(0)
+	pushReportArchives(context.Background(), testCfg(srv.URL), f.db)
+	if cloud.count() != 2 {
+		t.Fatalf("round 2 re-sent a parked row: %d posts", cloud.count())
+	}
+}
+
+func TestPushReportArchives_ParkedRowsFreeTheBatch(t *testing.T) {
+	noArchiveThrottle(t)
+	cloud := &archiveCloud{}
+	srv := httptest.NewServer(cloud.handler())
+	defer srv.Close()
+	f := seedArchiveFixture(t, "ra-409batch.db", "cloud", 60)
+	conflict := map[string]bool{}
+	for i := range reportArchiveBatch {
+		conflict[periodOf(t, f, i)] = true
+	}
+	cloud.respond = func(body map[string]any) (int, string) {
+		if conflict[fmt.Sprint(body["period"])] {
+			return http.StatusConflict, "content_conflict"
+		}
+		return http.StatusOK, ""
+	}
+	pushReportArchives(context.Background(), testCfg(srv.URL), f.db)
+	reportArchiveLastNS.Store(0)
+	pushReportArchives(context.Background(), testCfg(srv.URL), f.db)
+	if parkedCount(t, f) != 50 || unacked(t, f) != 50 {
+		t.Fatalf("parked=%d unacked=%d, want 50/50: rows 51-60 must be acked within two rounds", parkedCount(t, f), unacked(t, f))
+	}
+}
+
+func TestPushReportArchives_409OtherCodeSkippedNotParked(t *testing.T) {
+	for _, code := range []string{"other", ""} {
+		t.Run("code="+code, func(t *testing.T) {
+			noArchiveThrottle(t)
+			cloud := &archiveCloud{respond: func(map[string]any) (int, string) { return http.StatusConflict, code }}
+			srv := httptest.NewServer(cloud.handler())
+			defer srv.Close()
+			f := seedArchiveFixture(t, "ra-409other.db", "cloud", 1)
+			pushReportArchives(context.Background(), testCfg(srv.URL), f.db)
+			reportArchiveLastNS.Store(0)
+			pushReportArchives(context.Background(), testCfg(srv.URL), f.db)
+			if cloud.count() != 2 || parkedCount(t, f) != 0 {
+				t.Fatalf("posts=%d parked=%d, want 2 posts (re-sent) and none parked", cloud.count(), parkedCount(t, f))
+			}
+		})
+	}
+}
+
+func TestPushReportArchives_403NotMainRecordsStateAndStops(t *testing.T) {
+	noArchiveThrottle(t)
+	cloud := &archiveCloud{respond: func(map[string]any) (int, string) { return http.StatusForbidden, "not_main_till" }}
+	srv := httptest.NewServer(cloud.handler())
+	defer srv.Close()
+	f := seedArchiveFixture(t, "ra-403.db", "cloud", 3)
+	pushReportArchives(context.Background(), testCfg(srv.URL), f.db)
+	if cloud.count() != 1 {
+		t.Fatalf("posts = %d, want 1 (403 stops the round)", cloud.count())
+	}
+	if notMainAt(t, f.db) == "" {
+		t.Fatal("not-main state not recorded")
+	}
+	if parkedCount(t, f) != 0 || unacked(t, f) != 3 {
+		t.Fatalf("parked=%d unacked=%d, want 0/3", parkedCount(t, f), unacked(t, f))
+	}
+}
+
+func TestPushReportArchives_NotMainClearsOn200AndOnSlotChange(t *testing.T) {
+	t.Run("200 clears", func(t *testing.T) {
+		noArchiveThrottle(t)
+		cloud := &archiveCloud{respond: func(map[string]any) (int, string) { return http.StatusForbidden, "not_main_till" }}
+		srv := httptest.NewServer(cloud.handler())
+		defer srv.Close()
+		f := seedArchiveFixture(t, "ra-403a.db", "cloud", 1)
+		pushReportArchives(context.Background(), testCfg(srv.URL), f.db)
+		if notMainAt(t, f.db) == "" {
+			t.Fatal("state not recorded")
+		}
+		cloud.mu.Lock()
+		cloud.respond = nil
+		cloud.mu.Unlock()
+		reportArchiveLastNS.Store(0)
+		pushReportArchives(context.Background(), testCfg(srv.URL), f.db)
+		if notMainAt(t, f.db) != "" || unacked(t, f) != 0 {
+			t.Fatalf("state=%q unacked=%d, want cleared and acked", notMainAt(t, f.db), unacked(t, f))
+		}
+	})
+	t.Run("409 content_conflict clears", func(t *testing.T) {
+		// A 409 on the main-till slot means the cloud now accepts this
+		// device as main (review finding 1, ut-docs#8072): the not-main
+		// chip must go even when every pending row parks.
+		noArchiveThrottle(t)
+		cloud := &archiveCloud{respond: func(map[string]any) (int, string) { return http.StatusForbidden, "not_main_till" }}
+		srv := httptest.NewServer(cloud.handler())
+		defer srv.Close()
+		f := seedArchiveFixture(t, "ra-403c.db", "cloud", 1)
+		pushReportArchives(context.Background(), testCfg(srv.URL), f.db)
+		if notMainAt(t, f.db) == "" {
+			t.Fatal("state not recorded")
+		}
+		cloud.mu.Lock()
+		cloud.respond = func(map[string]any) (int, string) { return http.StatusConflict, "content_conflict" }
+		cloud.mu.Unlock()
+		reportArchiveLastNS.Store(0)
+		pushReportArchives(context.Background(), testCfg(srv.URL), f.db)
+		if notMainAt(t, f.db) != "" || parkedCount(t, f) != 1 {
+			t.Fatalf("state=%q parked=%d, want cleared and 1 parked", notMainAt(t, f.db), parkedCount(t, f))
+		}
+	})
+	t.Run("slot change clears before the send", func(t *testing.T) {
+		noArchiveThrottle(t)
+		cloud := &archiveCloud{respond: func(map[string]any) (int, string) { return http.StatusForbidden, "not_main_till" }}
+		srv := httptest.NewServer(cloud.handler())
+		defer srv.Close()
+		f := seedArchiveFixture(t, "ra-403b.db", "cloud", 1)
+		pushReportArchives(context.Background(), testCfg(srv.URL), f.db)
+		if notMainAt(t, f.db) == "" {
+			t.Fatal("state not recorded")
+		}
+		setReplica(t, f.db, "till-r1")
+		cloud.mu.Lock()
+		// A 503, not a 200: only the slot change may clear the state here
+		// (tester fix, ut-docs#8072 — with a 200 the 2xx clear hid this branch).
+		cloud.respond = func(map[string]any) (int, string) { return http.StatusServiceUnavailable, "" }
+		cloud.mu.Unlock()
+		reportArchiveLastNS.Store(0)
+		pushReportArchives(context.Background(), testCfg(srv.URL), f.db)
+		if notMainAt(t, f.db) != "" {
+			t.Fatal("a joined till uploads under its own till_id: the stale state must go")
+		}
+		last := cloud.post(cloud.count() - 1)
+		if last["till_id"] != "till-r1" {
+			t.Fatalf("last POST body = %v, want till_id=till-r1", last)
+		}
+	})
+}
+
+func TestPushReportArchives_403OtherCodeStopsNoState(t *testing.T) {
+	noArchiveThrottle(t)
+	cloud := &archiveCloud{respond: func(map[string]any) (int, string) { return http.StatusForbidden, "something_else" }}
+	srv := httptest.NewServer(cloud.handler())
+	defer srv.Close()
+	f := seedArchiveFixture(t, "ra-403c.db", "cloud", 3)
+	pushReportArchives(context.Background(), testCfg(srv.URL), f.db)
+	if cloud.count() != 1 || notMainAt(t, f.db) != "" || parkedCount(t, f) != 0 {
+		t.Fatalf("posts=%d state=%q parked=%d, want 1 post, no state, nothing parked", cloud.count(), notMainAt(t, f.db), parkedCount(t, f))
+	}
+}
+
+func TestPushReportArchives_ParkedRowReleasedOnceOnSlotChange(t *testing.T) {
+	noArchiveThrottle(t)
+	cloud := &archiveCloud{respond: func(map[string]any) (int, string) { return http.StatusConflict, "content_conflict" }}
+	srv := httptest.NewServer(cloud.handler())
+	defer srv.Close()
+	f := seedArchiveFixture(t, "ra-release.db", "cloud", 1)
+	pushReportArchives(context.Background(), testCfg(srv.URL), f.db)
+	if parkedCount(t, f) != 1 || cloud.count() != 1 {
+		t.Fatalf("parked=%d posts=%d", parkedCount(t, f), cloud.count())
+	}
+	setReplica(t, f.db, "till-r1")
+	reportArchiveLastNS.Store(0)
+	pushReportArchives(context.Background(), testCfg(srv.URL), f.db)
+	if cloud.count() != 2 || cloud.post(1)["till_id"] != "till-r1" {
+		t.Fatalf("posts=%d, want the parked row sent once under the new slot", cloud.count())
+	}
+	reportArchiveLastNS.Store(0)
+	pushReportArchives(context.Background(), testCfg(srv.URL), f.db)
+	if cloud.count() != 2 || parkedCount(t, f) != 1 {
+		t.Fatalf("posts=%d parked=%d, want re-parked under the new slot and not sent again", cloud.count(), parkedCount(t, f))
+	}
+}
+
+func TestPushReportArchives_TillModeKeepsParkMarks(t *testing.T) {
+	noArchiveThrottle(t)
+	cloud := &archiveCloud{respond: func(map[string]any) (int, string) { return http.StatusConflict, "content_conflict" }}
+	srv := httptest.NewServer(cloud.handler())
+	defer srv.Close()
+	f := seedArchiveFixture(t, "ra-tillmode.db", "cloud", 1)
+	pushReportArchives(context.Background(), testCfg(srv.URL), f.db)
+	if err := data.NewSettingsRepo(f.db).Set(context.Background(), data.ReportRetentionModeKey, "till"); err != nil {
+		t.Fatal(err)
+	}
+	reportArchiveLastNS.Store(0)
+	pushReportArchives(context.Background(), testCfg(srv.URL), f.db)
+	if parkedCount(t, f) != 1 {
+		t.Fatalf("parked = %d, want the park mark kept in till mode", parkedCount(t, f))
 	}
 }

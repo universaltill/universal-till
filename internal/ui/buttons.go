@@ -49,8 +49,11 @@ type Button struct {
 	// so tapping the tile must open the picker to ask which variant
 	// instead of adding the parent item's own base price straight to the
 	// basket.
-	HasVariants bool   `json:"hasVariants,omitempty"`
-	CategoryID  string `json:"categoryId,omitempty"` // the item's category, empty when uncategorized
+	HasVariants bool `json:"hasVariants,omitempty"`
+	// HasGallery (ut-docs#7101): the item has more than one picture; the
+	// tile then carries a view-only "Photos" button next to it.
+	HasGallery bool   `json:"hasGallery,omitempty"`
+	CategoryID string `json:"categoryId,omitempty"` // the item's category, empty when uncategorized
 	// Color is the item's tile swatch (ut-docs#1901) — empty when unset.
 	Color string `json:"color,omitempty"`
 	// QuickButton marks an explicit shortcut_buttons row (set by LoadWith),
@@ -86,6 +89,8 @@ type ButtonVM struct {
 	// ORs it with HasModifiers to decide whether tapping the tile opens
 	// the picker or adds straight to the basket.
 	HasVariants bool `json:"hasVariants,omitempty"`
+	// HasGallery — see Button.HasGallery (ut-docs#7101).
+	HasGallery bool `json:"hasGallery,omitempty"`
 	// Color is the item's tile swatch (ut-docs#1901) — product-tile
 	// (buttons.html) renders it as the tile's solid background, via
 	// --tile-color, ONLY when the tile has no ImageURL: a real photo
@@ -162,6 +167,7 @@ func toButtonVM(x Button) ButtonVM {
 		Price:        x.Price,
 		HasModifiers: x.HasModifiers,
 		HasVariants:  x.HasVariants,
+		HasGallery:   x.HasGallery,
 		Color:        x.Color,
 		Hidden:       x.Hidden,
 		NotOnGrid:    x.Hidden || x.Removed,
@@ -938,6 +944,7 @@ func (s *ButtonStore) loadAllActive(ctx context.Context) (_ []Button, degraded b
 		logging.L().Warnf("ui: load all-active items thumbnails failed, tiles fall back to no image: %v", err)
 		degraded = true
 	}
+	hasGallery := s.galleryIDs(ctx, itemIDs)
 	icons, iconsDegraded := s.itemIcons(ctx, "load all-active")
 	degraded = degraded || iconsDegraded
 	// The next three lookups are chunked (ut-docs#2318): SQLite's bind-
@@ -1042,6 +1049,7 @@ func (s *ButtonStore) loadAllActive(ctx context.Context) (_ []Button, degraded b
 			Price:        price,
 			HasModifiers: hasMods[it.ID],
 			HasVariants:  hasVariants[it.ID],
+			HasGallery:   hasGallery[it.ID],
 			CategoryID:   catID,
 			Color:        it.Color,
 			Hidden:       hiddenIDs[it.ID],
@@ -1106,6 +1114,7 @@ func (s *ButtonStore) SearchSellable(ctx context.Context, q string, limit int) (
 			logging.L().Warnf("ui: search-sellable sell-screen-flag lookup failed, no result offers add-to-quick-buttons: %v", err)
 		}
 	}
+	hasGallery := s.galleryIDs(ctx, itemIDs)
 	icons, _ := s.itemIcons(ctx, "search-sellable")
 	out := make([]Button, 0, len(results))
 	for _, r := range results {
@@ -1122,6 +1131,7 @@ func (s *ButtonStore) SearchSellable(ctx context.Context, q string, limit int) (
 			Price:        price,
 			HasModifiers: hasMods[r.ItemID],
 			HasVariants:  hasVariants[r.ItemID],
+			HasGallery:   hasGallery[r.ItemID],
 			Color:        r.Color,
 			Hidden:       hiddenIDs[r.ItemID],
 			Removed:      removedIDs[r.ItemID],
@@ -1228,6 +1238,7 @@ func (s *ButtonStore) loadWith(ctx context.Context, allActive []Button) (_ []But
 			degraded = true
 		}
 	}
+	hasGallery := s.galleryIDs(ctx, itemIDs)
 	icons, iconsDegraded := s.itemIcons(ctx, "load quick-button")
 	degraded = degraded || iconsDegraded
 	var out []Button
@@ -1249,6 +1260,7 @@ func (s *ButtonStore) loadWith(ctx context.Context, allActive []Button) (_ []But
 			Price:        price,
 			HasModifiers: hasMods[b.ItemID],
 			HasVariants:  hasVariants[b.ItemID],
+			HasGallery:   hasGallery[b.ItemID],
 			CategoryID:   b.CategoryID,
 			Color:        b.Color,
 			QuickButton:  true,
@@ -2731,4 +2743,23 @@ func (a PriceResolverAdapter) resolve(ctx context.Context, code string, byName b
 		line.NoMerge = true
 	}
 	return line, true
+}
+
+// galleryIDs reports which items have more than one picture (ut-docs#7101),
+// chunked like the other tile lookups. A failure only loses the "Photos"
+// button on those tiles, never a tile, so it is logged and not degraded.
+func (s *ButtonStore) galleryIDs(ctx context.Context, itemIDs []string) map[string]bool {
+	out := map[string]bool{}
+	if s.catalogRepo == nil {
+		return out
+	}
+	for _, chunk := range data.ChunkStrings(itemIDs, data.IDChunkSize) {
+		m, err := s.catalogRepo.ItemIDsWithGallery(ctx, chunk)
+		if err != nil {
+			logging.L().Warnf("ui: items-with-gallery failed for a batch of %d item(s), those tiles show no Photos button: %v", len(chunk), err)
+			continue
+		}
+		data.MergeMapInto(out, m)
+	}
+	return out
 }

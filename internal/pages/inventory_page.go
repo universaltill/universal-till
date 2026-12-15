@@ -188,7 +188,7 @@ func registerInventoryPage(mux *http.ServeMux, d *common.Deps) {
 		// exact same full standalone page as before this card.
 		if httpx.IsFragmentSwap(w, r) {
 			httpx.RenderContentFragment("ui/pages/inventory.html", data)(w, r)
-			itemsnav.WriteRailOOB(w, r, httpx.FuncsFor(httpx.RequestLocale(r)), "/inventory", itemsnav.Resolve(httpx.RequestLocale(r), d.ItemsAmendmentsSnapshot()))
+			itemsnav.WriteRailOOB(w, r, httpx.FuncsFor(httpx.RequestLocale(r)), "/inventory", itemsnav.ResolveRail(httpx.RequestLocale(r), d.ItemsAmendmentsSnapshot(), d.ItemsDemoted(r.Context())))
 			return
 		}
 		httpx.Render("ui/pages/inventory.html", data)(w, r)

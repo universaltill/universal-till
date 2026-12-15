@@ -29,7 +29,7 @@ Self-order fits counter-service cafés, bakeries and quick-service shops, where 
 
 ## What the customer sees
 
-1. **Start screen.** The shop name once the shop is named (until then no name is shown), "**Welcome!**" and **Tap to start**. When more than one language is installed, the languages are listed by their own names (English, Deutsch, Türkçe, العربية…), with no flags.
+1. **Start screen.** The shop name once the shop is named (until then no name is shown), "**Welcome!**" and **Tap to start**. When more than one language is installed, the languages are listed by their own names (English, Deutsch, Türkçe, العربية…), with no flags. With more than four languages installed the start screen shows the likely ones as large buttons side by side (the language of the shop's country from Settings → Currency/shop details, the shop's own language and English) and a **More languages** button that opens the full list in the page, with no pop-up. With no country set it shows the shop's language and English.
 
 2. **Language.** A customer who taps a language starts their order in it: buttons, headings and totals follow, and Arabic and Farsi read right to left. Item names still show in your own words. The order is saved in the shop's language, so the kitchen ticket, journal and reports don't change. The receipt the customer takes away prints in their language, whether it prints by itself at the kiosk or a cashier taps Print after taking payment for a pay-at-counter order, unless your receipt printer can't print that language's letters; then it prints in the shop's language. A reprint from the journal is the shop's copy. When the order ends or the kiosk resets, the start screen is back in the shop's language.
 3. **Browse.** Chips along the top show **All** and one chip per category. There is no search box on this screen, by design. Tap an item to add it.
@@ -55,6 +55,10 @@ With **Pay at counter**, the cart button reads **Place order**, and the dialog "
 ![The pay-at-the-counter dialog](img/self-order-counter.png)
 
 ## Getting out of kiosk mode (staff)
+
+On an Android tablet the screen is pinned only after setup is finished and a manager has a PIN, and Android asks once each time the kiosk starts. If you answer "No thanks", a red banner appears; tap it to be asked again. After the screen is pinned, a short message repeats how to leave.
+
+If 🔒 cannot be reached (for example on an error page), touch and hold the top-right corner of the screen for 3 seconds to open the sign-in screen.
 
 1. Tap 🔒. It is on the start screen, the shop screen and inside every kiosk dialog. Enter a PIN.
 2. Another user's PIN puts the till back to Register and opens the sale screen.

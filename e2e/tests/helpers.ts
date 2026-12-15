@@ -10,6 +10,22 @@ export const TILL_GET_ROUTES = ['/', '/admin', '/audit', '/backoffice', '/blueto
   '/settings#settings-tills-add', '/settings#settings-tills-others', '/settings#settings-tills-readers',
   '/settings#settings-tills-shop', '/settings#settings-tills-this', '/tables', '/translations', '/users', '/users/permissions'];
 
+// Turn motion on and wait until the PRODUCT agrees. WebKit applies emulated
+// media asynchronously: until matchMedia flips, UT.motionOff() is still true,
+// base.html cancels the boosted transition / zoomPane skips the animation and
+// the test records nothing (ut-docs#7680, ut-docs#8138). Waiting on a fresh
+// matchMedia() alone is not enough: the MediaQueryList ut-motion.js cached at
+// load can lag it in WebKit, so wait on UT.motionOff() itself. At effects
+// level light motionOff() stays true by design (the Light tests still run
+// there), so at light only the media query is waited on.
+export async function motionOn(page: Page) {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.waitForFunction(() => {
+    const UT = (window as unknown as { UT: { fxLevel: string; motionOff: () => boolean } }).UT;
+    return !window.matchMedia('(prefers-reduced-motion: reduce)').matches && (UT.fxLevel === 'light' || !UT.motionOff());
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Form-layout geometry (ut-docs#300). Shared because the two surfaces that had
 // the inline-label defect live in different e2e projects: the payout dialog is
@@ -343,7 +359,7 @@ export async function ensureRegisteredAutomatically(page: Page) {
   // A till registers only once its setup is finished (ADR-0200 guard), so the
   // helper finishes the wizard through the same POST the Finish button sends.
   const setup = await page.request.post('/api/setup', {
-    form: { store_name: 'E2E Test Shop', till_name: 'Till 1', country: 'GB', pin: '482913', pin_confirm: '482913' },
+    form: { store_name: 'E2E Test Shop', till_name: 'Till 1', country: 'GB', city: 'Leeds', pin: '482913', pin_confirm: '482913' },
     maxRedirects: 0,
   });
   expect([200, 204, 302, 303], `finish setup (status ${setup.status()})`).toContain(setup.status());
@@ -364,7 +380,7 @@ export async function ensureRegisteredAutomatically(page: Page) {
 // harmless.
 export async function ensureManagerPin(page: Page) {
   const setup = await page.request.post('/api/setup', {
-    form: { store_name: 'E2E Test Shop', till_name: 'Till 1', country: 'GB', pin: ADMIN_PIN, pin_confirm: ADMIN_PIN },
+    form: { store_name: 'E2E Test Shop', till_name: 'Till 1', country: 'GB', city: 'Leeds', pin: ADMIN_PIN, pin_confirm: ADMIN_PIN },
     maxRedirects: 0,
   });
   expect([200, 204, 302, 303, 409], `set the manager PIN (status ${setup.status()})`).toContain(setup.status());
@@ -412,6 +428,7 @@ export async function ensureOperator(page: Page) {
     const showAllBtn = step(2).locator('button', { hasText: 'Show all countries' });
     if (await showAllBtn.isVisible()) await showAllBtn.click();
     await step(2).locator('button.picker-tile[value="GB"]').click();
+    await step(2).locator('input[name=city]').fill('Leeds'); // ut-docs#7717: required town or city
     await step(2).locator('.setup-nav button', { hasText: 'Next' }).click(); // country
     await page.locator('input[name=store_name]').fill('Demo Shop');
     await page.locator('input[name=till_name]').fill('Front till'); // required, no default (ut-docs#4146)
@@ -426,6 +443,7 @@ export async function ensureOperator(page: Page) {
     await step(6).locator('input[name=pin]').fill(ADMIN_PIN);
     await step(6).locator('input[name=pin_confirm]').fill(ADMIN_PIN);
     await step(6).locator('.setup-nav button', { hasText: 'Next' }).click(); // PIN
+    await step(9).locator('.setup-nav button', { hasText: 'Skip for now' }).click(); // ut-docs#7720: optional shop details
     await Promise.all([
       page.waitForURL((u) => !u.pathname.includes('/setup')),
       step(7).locator('button[type=submit]', { hasText: 'Start selling' }).click(),
@@ -1014,4 +1032,20 @@ export async function userIdByUsername(page: Page, username: string): Promise<st
   const id = await row.getAttribute('data-id');
   if (!id) throw new Error(`userIdByUsername: no data-id on the row for ${username}`);
   return id;
+}
+
+// ut-docs#7309: the payout worker select (`select[name="cashier_id"]`) lists
+// only active non-built-in users and payout-only payees, so a fresh e2e till
+// (system + kiosk only) has nothing to pick. Create a payee through the API the
+// page itself uses (POST /api/reports/tips-payees; a repeated label returns the
+// same row) and return its id for `selectOption(id)`. Playwright's request
+// sends no Origin header, which sameOriginRequest accepts; page.request shares
+// the page's session cookies.
+export async function ensureTipsPayee(page: Page, label: string): Promise<string> {
+  const res = await page.request.post('/api/reports/tips-payees', { form: { label } });
+  expect(res.status(), `POST /api/reports/tips-payees for ${label}`).toBe(200);
+  const body = await res.json();
+  const id = body?.data?.id;
+  if (!id) throw new Error(`ensureTipsPayee: no id in response for ${label}`);
+  return String(id);
 }
