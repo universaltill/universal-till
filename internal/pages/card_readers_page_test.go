@@ -516,7 +516,7 @@ func TestPickerFragment_MarkupContract(t *testing.T) {
 	body := getPickerHTML(t, mux, "?source=pos")
 	for _, want := range []string{
 		`id="card-reader-picker"`, `data-testid="card-reader-picker"`, `role="radiogroup"`, `id="card-reader-list"`,
-		`id="card-reader-live"`, `aria-live="polite"`, `data-testid="card-reader-confirm"`, `data-testid="card-reader-back"`,
+		`id="card-reader-live"`, `aria-live="polite"`, `data-testid="card-reader-confirm"`, `class="card-reader-confirm-pay"`, `class="card-reader-confirm-on"`, `data-testid="card-reader-back"`,
 		`data-reader-id="` + a.ID + `"`, `data-reader-id="` + b.ID + `"`, `role="radio"`, `Which reader?`,
 		`name="reader" value="` + a.ID + `"`, // the default row is pre-selected
 		`aria-checked="true"`, `aria-describedby="card-reader-reason-` + b.ID + `"`,

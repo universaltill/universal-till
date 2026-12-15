@@ -8933,13 +8933,17 @@ body.osk-padded .stocktake-bar { inset-block-end: var(--osk-reserved-height, 17r
 .card-reader-reason:empty { display: none; }
 .card-reader-actions { position: sticky; inset-block-end: 0; display: flex; flex-wrap: wrap; gap: .5rem;
                        padding-block: .5rem; background: var(--surface); }
-.card-reader-actions .card-reader-confirm { flex: 2 1 12rem; min-block-size: 56px; }
-.card-reader-actions .card-reader-back { flex: 1 1 8rem; min-block-size: 56px; }
+.card-reader-actions .card-reader-confirm { flex: 2 1 12rem; min-block-size: 56px; min-inline-size: 0; flex-direction: column; gap: .1rem;
+                                           overflow-wrap: normal; word-break: normal; }
+.card-reader-actions .card-reader-back { flex: 1 1 9rem; min-block-size: 56px; }
+/* ut-docs#8262: two centred lines, whole-word wrapping (the generic .pay-btn
+   overflow-wrap:anywhere broke the label letter by letter in a narrow panel).
+   Both buttons share a row while they fit; flex-wrap stacks them when narrow. */
+.card-reader-confirm-pay, .card-reader-confirm-on { display: block; max-inline-size: 100%; text-align: center; overflow-wrap: normal; word-break: normal; }
+.card-reader-confirm-pay { font-weight: 700; }
+.card-reader-confirm-on { font-size: .85rem; font-weight: 400; overflow: hidden; text-overflow: ellipsis;
+                          display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .card-reader-live { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-@media (max-width: 480px) {
-  .card-reader-actions { flex-direction: column; }
-  .card-reader-actions .card-reader-confirm, .card-reader-actions .card-reader-back { flex-basis: auto; inline-size: 100%; }
-}
 .card-reader-external { flex: 1 1 100%; display: grid; gap: .6rem; text-align: start; }
 .card-reader-external[hidden] { display: none; }
 .card-reader-external label { display: grid; gap: .25rem; }

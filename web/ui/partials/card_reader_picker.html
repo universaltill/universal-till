@@ -67,8 +67,8 @@
       <button type="button" id="card-reader-external-declined" class="btn danger" data-testid="card-reader-external-declined">{{ T "card_reader.external.declined" }}</button>
     </div>{{ end }}
     <button type="submit" id="card-reader-confirm" class="btn pay-btn card-reader-confirm" data-testid="card-reader-confirm"
-            data-label="{{ T "card_reader.pick.confirm" }}" data-label-external="{{ T "card_reader.external.paid" }}" data-amount="{{ money .Total }}"{{ if not $def }} disabled hidden{{ end }}>
-      {{ range .Rows }}{{ if .Default }}{{ printf (T "card_reader.pick.confirm") (money $.Total) .Name }}{{ end }}{{ end }}
+            data-label-pay="{{ T "card_reader.pick.confirm_pay" }}" data-label-on="{{ T "card_reader.pick.confirm_on" }}" data-label-external="{{ T "card_reader.external.paid" }}" data-amount="{{ money .Total }}"{{ if not $def }} disabled hidden{{ end }}>
+      {{ range .Rows }}{{ if .Default }}<span class="card-reader-confirm-pay">{{ printfBDI (T "card_reader.pick.confirm_pay") (money $.Total) }}</span><span class="card-reader-confirm-on">{{ printfBDI (T "card_reader.pick.confirm_on") .Name }}</span>{{ end }}{{ end }}
     </button>
     <button type="button" id="card-reader-back" class="btn secondary card-reader-back" data-testid="card-reader-back">{{ T "card_reader.pick.back" }}</button>
   </form>
