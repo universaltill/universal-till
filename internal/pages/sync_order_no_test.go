@@ -126,7 +126,10 @@ func TestRemoteOrderNoAsk_SharedSequenceAcrossTillsAndLostReply(t *testing.T) {
 			return
 		}
 		mux.ServeHTTP(httptest.NewRecorder(), r)
-		<-r.Context().Done()
+		select {
+		case <-r.Context().Done():
+		case <-time.After(5 * time.Second):
+		}
 	}))
 	t.Cleanup(srv.Close)
 
@@ -166,7 +169,9 @@ func TestRemoteOrderNoAsk_SharedSequenceAcrossTillsAndLostReply(t *testing.T) {
 	if took := time.Since(start); took > time.Second {
 		t.Fatalf("lost reply took %v, want about the 200ms timeout", took)
 	}
-	// The number was spent on the main till and stays tied to the sale id.
+	// The forwarded request spent 4 on the main till: its own next sale gets 5.
+	mainOwn("main-3", "5")
+	// The number stays tied to the sale id.
 	if no, err := main.IssueLocationDisplayNo(ctx, nil, "r-lost", ""); err != nil || no != "4" {
 		t.Fatalf("lost sale's number = %q, %v, want 4 (spent, not reissued)", no, err)
 	}
@@ -174,8 +179,8 @@ func TestRemoteOrderNoAsk_SharedSequenceAcrossTillsAndLostReply(t *testing.T) {
 	// Back in contact: the replica asks again and 4 is not handed out twice.
 	lost.Store(false)
 	rdp.MarkMainContact(time.Now())
-	if mode, no := ask("r-5"); mode != data.OrderNoRemote || no != "5" {
-		t.Fatalf("after contact = %v %q, want remote 5", mode, no)
+	if mode, no := ask("r-5"); mode != data.OrderNoRemote || no != "6" {
+		t.Fatalf("after contact = %v %q, want remote 6", mode, no)
 	}
 }
 

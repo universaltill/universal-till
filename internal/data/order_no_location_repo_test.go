@@ -6,6 +6,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/universaltill/universal-till/internal/db"
 )
 
 // ADR-0259.
@@ -361,7 +363,21 @@ func TestIssueLocationDisplayNo_RestartKeepsCounterAndToken(t *testing.T) {
 			t.Fatalf("%s = %q, %v, want %d", sale, n, err, i+1)
 		}
 	}
-	fresh := NewPOSRepo(dbx.d.DB) // a restart: nothing but the database carries over
+	// A restart: close the database and reopen the same file; nothing but the
+	// file carries over.
+	var path string
+	if err := dbx.d.DB.QueryRowContext(ctx, `SELECT file FROM pragma_database_list WHERE name = 'main'`).Scan(&path); err != nil || path == "" {
+		t.Fatalf("database file path = %q, %v", path, err)
+	}
+	if err := dbx.d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := db.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reopened.Close() })
+	fresh := NewPOSRepo(reopened.DB)
 	if n, err := fresh.IssueLocationDisplayNo(ctx, nil, "s2", ""); err != nil || n != "2" {
 		t.Fatalf("retry of s2 after restart = %q, %v, want the same 2", n, err)
 	}
@@ -402,6 +418,13 @@ func TestIssueLocationDisplayNo_DayClose(t *testing.T) {
 			n, err := dbx.repo.IssueLocationDisplayNo(ctx, nil, "s4", "")
 			if err != nil || n != tc.want {
 				t.Fatalf("after the close s4 = %q, %v, want %q", n, err, tc.want)
+			}
+			next := "2"
+			if tc.lifetime {
+				next = "5"
+			}
+			if n, err := dbx.repo.IssueLocationDisplayNo(ctx, nil, "s5", ""); err != nil || n != next {
+				t.Fatalf("s5 = %q, %v, want %q", n, err, next)
 			}
 		})
 	}
