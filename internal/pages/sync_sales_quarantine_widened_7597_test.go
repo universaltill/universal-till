@@ -169,6 +169,21 @@ func TestPaymentsShortGoesThroughStrikeRule_7597(t *testing.T) {
 	}
 }
 
+func TestNoPaymentsGoesThroughStrikeRule_7597(t *testing.T) {
+	_, dp := newSyncSalesTestDeps(t)
+	cleanProblems(t)
+	widenedFlag(t, dp, "1")
+	j := widenedJournal("nopay-1")
+	j.Sale.Payments = nil // total re-derives to 100 on this till
+	applied, reason, err := applyJournal(context.Background(), dp, "till-2", j)
+	if err == nil || applied || reason != "" || !strings.Contains(err.Error(), "at least one payment") {
+		t.Fatalf("applied=%v reason=%q err=%v", applied, reason, err)
+	}
+	if failureRows(t, dp) != 1 || len(quarantineRows(t, dp)) != 0 {
+		t.Fatal("want one failure row and no quarantine")
+	}
+}
+
 func TestFirstSightBreakerRoutesFourthToStrike_7597(t *testing.T) {
 	t.Setenv("UT_AUTH", "off")
 	mux, dp := newSyncSalesTestDeps(t)
@@ -225,6 +240,27 @@ func TestQuarantineInsertFailureAnswers422AndKeepsFailureRow_7597(t *testing.T) 
 		}
 		if ok, _ := data.NewPOSRepo(dp.Db).SaleExists(context.Background(), "qf-1"); ok || len(quarantineRows(t, dp)) != 0 {
 			t.Fatal("no sale and no quarantine row expected")
+		}
+		if failureRows(t, dp) != 1 || !logging.HasOpenProblem(JournalEntryFailingProblemKey) {
+			t.Fatal("want a failure row and an open Problem so the wedge is visible")
+		}
+	})
+	t.Run("widened allowlist", func(t *testing.T) {
+		mux, dp := newSyncSalesTestDeps(t)
+		cleanProblems(t)
+		widenedFlag(t, dp, "1")
+		enrolTill(t, dp, "b1")
+		plantQuarantineFailure(t, dp)
+		j := widenedJournal("qf-4")
+		j.Sale.CashierID = "ghost-user" // allowlisted FK failure
+		if rec := postBatch(t, mux, "b1", []journalSale{j}); rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("status = %d", rec.Code)
+		}
+		if ok, _ := data.NewPOSRepo(dp.Db).SaleExists(context.Background(), "qf-4"); ok || len(quarantineRows(t, dp)) != 0 {
+			t.Fatal("no sale and no quarantine row expected")
+		}
+		if failureRows(t, dp) != 1 || !logging.HasOpenProblem(JournalEntryFailingProblemKey) {
+			t.Fatal("want a failure row and an open Problem")
 		}
 	})
 	t.Run("strike", func(t *testing.T) {

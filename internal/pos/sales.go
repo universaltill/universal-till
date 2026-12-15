@@ -826,7 +826,7 @@ func netPayments(payments []PaymentInput, total money.Money, legacyTipCoverage b
 		if total.IsZero() {
 			return 0, nil
 		}
-		return 0, errors.New("sale requires at least one payment")
+		return 0, NoPaymentsError{Total: total}
 	}
 	for i, p := range payments {
 		if p.MethodID == "" {
@@ -953,6 +953,14 @@ type PaymentsShortError struct{ NetPaid, Total money.Money }
 func (e PaymentsShortError) Error() string {
 	return fmt.Sprintf("payments (%d) do not cover total (%d)", e.NetPaid, e.Total)
 }
+
+// NoPaymentsError is a nonzero re-derived total with no payment. Like
+// PaymentsShortError it depends on the till doing the sale (a fully discounted
+// sale rung with total 0 can re-derive above 0 on the main till), so it is
+// deliberately not ErrInvalidSaleInput (ut-docs#7597, ADR-0065 amendment).
+type NoPaymentsError struct{ Total money.Money }
+
+func (e NoPaymentsError) Error() string { return "sale requires at least one payment" }
 
 func deriveTenderType(payments []PaymentInput) string {
 	if len(payments) == 0 {
@@ -1154,7 +1162,8 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 	}
 	if err := checkCoverage(in.Payments, total, in.LegacyTipCoverage); err != nil {
 		var ps PaymentsShortError
-		if errors.As(err, &ps) {
+		var np NoPaymentsError
+		if errors.As(err, &ps) || errors.As(err, &np) {
 			return "", err
 		}
 		return "", invalidSaleInput(err)

@@ -31,7 +31,6 @@ func TestCompleteSale_ValidationErrorsAreInvalidSaleInput_7597(t *testing.T) {
 
 	cases := map[string]func(in *SaleInput){
 		"no lines or vouchers": func(in *SaleInput) { in.Lines = nil },
-		"no payments":          func(in *SaleInput) { in.Payments = nil },
 		"payment no method":    func(in *SaleInput) { in.Payments[0].MethodID = "" },
 		"payment amount zero":  func(in *SaleInput) { in.Payments[0].Amount = 0 },
 		"change over amount":   func(in *SaleInput) { in.Payments[0].ChangeGiven = 700 },
@@ -135,6 +134,16 @@ func TestCompleteSale_NonValidationErrorsAreNotInvalidSaleInput_7597(t *testing.
 	if err == nil || errors.Is(err, ErrInvalidSaleInput) || !errors.As(err, &ps) ||
 		ps.NetPaid != 100 || ps.Total != 600 || err.Error() != "payments (100) do not cover total (600)" {
 		t.Fatalf("payments short: err = %v (%+v)", err, ps)
+	}
+
+	// No payment on a nonzero re-derived total depends on that total too.
+	in = invalidInputBase()
+	in.Payments = nil
+	_, err = CompleteSale(ctx, db, in)
+	var np NoPaymentsError
+	if err == nil || errors.Is(err, ErrInvalidSaleInput) || !errors.As(err, &np) ||
+		err.Error() != "sale requires at least one payment" {
+		t.Fatalf("no payments: err = %v", err)
 	}
 
 	// Voucher over-tender keeps its own sentinel and is not input-invalid.

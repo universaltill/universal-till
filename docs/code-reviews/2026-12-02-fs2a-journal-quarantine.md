@@ -31,3 +31,22 @@ FS-2b (manager "Try again" on a quarantined entry), currency conversion, replica
 | F6 | Done. One `journalFieldProblems`; an empty reason answers 422. |
 | F7 | Done. `applyJournalWith(..., widened)`; the switch is read once per request. |
 | F8 | Done in ut-docs: ADR-0065 amendment revised with the F1 caveat and conditions for enabling (FS-2b shipped, reliable main-till time, owner decision). |
+
+## Round 2 review (2026-12-15)
+
+Fable (independent reviewer): APPROVE WITH FIXES. Tester: PASS, 23 of 26 mutants killed.
+
+| Finding | Resolution |
+|---|---|
+| H1 "sale requires at least one payment" still `ErrInvalidSaleInput` | Fixed. New typed `pos.NoPaymentsError` (same text), exempt from the wrapping like `PaymentsShortError`; case moved out of the invalid-input test; pages test `TestNoPaymentsGoesThroughStrikeRule_7597` shows a zero-payment sale that re-derives above 0 is struck, not quarantined at first sight. ADR point 1 reworded. |
+| M1 strike rule's own residual risk | Documented in the ADR residual risk: a wrong `store.currency` or a replay bug sets aside one valid sale per till per hour after the threshold. |
+| M2 F4b not in enabling conditions | Added as condition (c) in the ADR. |
+| M3 quarantine insert failure invisible | Fixed. First-sight and widened-allowlist paths keep the 422 and now record a failure row and open the Problem (best effort, `noteQuarantineWedge`); ADR point 3 states it. |
+| L1 stale failure rows keep Problem open | Deferred (low; restart clears it). |
+| L2 quarantined sale never retried while ON | Deferred; documented in contract row 1.15.1, FS-2b is the way back. |
+| L3 breaker on wall clock | Named in ADR condition (b). |
+| L4 doc nits | Contract "Last updated" set to 2026-12-15; the ut-docs branch is `docs/7597-adr0065-widened-quarantine-2`, the PR opens from it. |
+
+Tester verdict: PASS (23/26 mutants killed). Survivors: M3e (fail-closed breaker on a count error untested; low, deferred), M4c (insert failure on the widened allowlist branch untested; now covered by the "widened allowlist" subtest of `TestQuarantineInsertFailureAnswers422AndKeepsFailureRow_7597`), M9a (`>=` vs `>` boundary of `CountJournalQuarantinesSince`; low, deferred). F4b (permanent DB-trigger rollback probe) stays deferred, now an enabling condition.
+
+Race note: `TestSyncPullTick_LinksTransportErrorSkipsAdminGet_8088` has a pre-existing data race that arrived from main (merge 488f35f3, #3012), not from this card; it needs its own card. Race runs of `internal/pos`, `internal/housekeeping`, `internal/data` and the 7597-scoped `internal/pages` subset are clean.

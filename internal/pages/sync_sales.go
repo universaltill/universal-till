@@ -445,6 +445,22 @@ func strikeJournalFailure(ctx context.Context, repo *data.POSRepo, tillID string
 	return false, "", err
 }
 
+// noteQuarantineWedge is called when the quarantine insert itself failed on a
+// first-sight or allowlist path (the 422 stays): it records a failure row and
+// opens the keyed Problem, best effort, so the wedge is visible in the back
+// office and not only in the log (ut-docs#7597 review M3).
+func noteQuarantineWedge(ctx context.Context, repo *data.POSRepo, tillID string, j journalSale, qerr error) {
+	attempts, _, rerr := repo.RecordJournalFailure(ctx, j.Sale.ID, tillID, journalNow().UTC(), truncateReplayError(qerr))
+	if rerr != nil {
+		logging.L().Errorf("journal failure %s: count failed: %v", j.Sale.ID, rerr)
+	}
+	if !logging.HasOpenProblem(JournalEntryFailingProblemKey) {
+		logging.L().WarnProblemf(JournalEntryFailingProblemKey,
+			"sync: a sale from till %s (receipt %s) could not be set aside on this main till (%d attempts) — later sales from that till wait behind it",
+			tillID, j.Sale.ReceiptNo, attempts)
+	}
+}
+
 // quarantineFirstSight sets aside an entry whose fault is in the entry itself
 // (widened mode). More than journalFirstSightBurst of these from one till in a
 // rolling hour means the fault may be this main till's validation, not the
@@ -458,6 +474,7 @@ func quarantineFirstSight(ctx context.Context, repo *data.POSRepo, tillID string
 		return strikeJournalFailure(ctx, repo, tillID, j, err, reason)
 	}
 	if qerr := quarantineJournalEntry(ctx, repo, tillID, j, reason); qerr != nil {
+		noteQuarantineWedge(ctx, repo, tillID, j, qerr)
 		return false, "", qerr
 	}
 	clearJournalFailure(ctx, repo, j.Sale.ID)
@@ -716,6 +733,7 @@ func applyJournalWith(ctx context.Context, d *common.Deps, tillID string, j jour
 			qerr := quarantineJournalEntry(ctx, repo, tillID, j, reason)
 			if widened {
 				if qerr != nil {
+					noteQuarantineWedge(ctx, repo, tillID, j, qerr)
 					return false, "", qerr
 				}
 				clearJournalFailure(ctx, repo, j.Sale.ID)
