@@ -378,7 +378,7 @@
       "sha256": "a0eb23e6a507ac9ed428dc2be1252560764aa7385080fe683777fff468a30b52"
     },
     "internal/pages/card_readers_page.go": {
-      "sha256": "fb45363486837d3b57c62295c8d9a0fa3ca2871d7caf1af15d89471513189cd0"
+      "sha256": "b9fdbe10233f73ab4a6dbaf0cbba13db18882b8655507225241e6b46a68be5c1"
     },
     "internal/pages/catalog/handlers.go": {
       "sha256": "857be936bc27b30c6e2aa70b1eb4eed94cb728c84f5268b52fb832eb73f19b9f"
