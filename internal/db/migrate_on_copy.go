@@ -53,13 +53,12 @@ func QuarantineDir(dbPath string) string {
 var migrateStageHook = func(stage, path string) error { return nil }
 
 // immutableTables hold sales and tax evidence: a repair copies them verbatim
-// and a candidate must carry the same counts and sums.
-var immutableTables = []string{"sales", "sale_lines", "payments", "sale_charges", "sale_discounts",
-	"sale_line_modifiers", "sale_links", "tax_codes", "payment_leg_journal", "fiscal_tse_signatures",
-	"fiscal_device_receipts", "refund_leg_refunds", "voucher_transactions"}
+// and a candidate must carry the same counts and sums. Derived from the
+// reimport manifest (reimport_manifest.go), the one list.
+var immutableTables = manifestNames(classImmutable)
 
 // keptFromBuild are tables the fresh database of a repair keeps as built.
-var keptFromBuild = map[string]bool{"schema_migrations": true, "schema_lineage": true}
+var keptFromBuild = keptFromBuildSet()
 
 // perDay lists (table, day column, summed columns) checked per business day.
 var perDay = []struct {
@@ -599,13 +598,25 @@ func reimport(d *sql.DB, oldPath string) error {
 	for _, t := range immutableTables {
 		imm[t] = true
 	}
+	// Manifest order (parents first), then any table of both files the manifest
+	// lacks, alphabetically, as before: the CI completeness test keeps that
+	// second group empty in a release.
 	var names []string
-	for n := range newTables {
-		if oldTables[n] && !keptFromBuild[n] {
-			names = append(names, n)
+	listed := map[string]bool{}
+	for _, e := range reimportManifest {
+		listed[e.name] = true
+		if newTables[e.name] && oldTables[e.name] && !keptFromBuild[e.name] {
+			names = append(names, e.name)
 		}
 	}
-	sort.Strings(names)
+	var unknown []string
+	for n := range newTables {
+		if !listed[n] && oldTables[n] && !keptFromBuild[n] {
+			unknown = append(unknown, n)
+		}
+	}
+	sort.Strings(unknown)
+	names = append(names, unknown...)
 
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {

@@ -1464,3 +1464,35 @@ data/plugins/
   written by the main till after a directive's rows commit. `item_images` rows
   do not travel to a replica; the files do (`/api/sync/assets`), and the manifest
   carries their order and alt text. Missing or invalid = the primary only.
+
+## Reimport manifest (ut-docs#8154, ADR-0257 decision 2)
+
+Every table of the schema is listed in `internal/db/reimport_manifest.go` with a
+class, its money columns and a place in a parents-first order. The repair
+(`reimport`, `verifyAgainst` in `migrate_on_copy.go`) reads the class and the
+`keptFromBuild` flag today; the money list is declared and checked by tests, and
+is consumed by the later verify step (ut-docs#8155). The manifest holds no SQL
+and no behaviour.
+
+- **immutable**: sales, payment, tax, refund, receipt, Z, fiscal, number-series,
+  reset-archive and audit evidence. Copied byte for byte; an old-file column with
+  no place in this build stops the repair for any immutable table (the live file
+  is left untouched); the verify step sums every numeric column of an immutable
+  table, and per-day sums exist only for `sales` and `payments`.
+  `immutableTables` is derived from it.
+- **mutable**: shop data (catalogue, customers, config, stock, outboxes, replica
+  copies). Copied by column name.
+- **derived**: rebuilt by the till alone, offline, with nothing lost. Today only
+  `schema_migrations` and `schema_lineage`, which a repair keeps as built
+  (`keptFromBuild`). In doubt a table is mutable.
+- **secret**: holds a credential, verifier, key or token. Copied opaque, never
+  logged.
+- **money**: INTEGER minor-unit columns. Basis-point rates, flags, quantities and
+  kind-dependent values (`sale_discounts.value`, `promotions.value`) are not.
+
+A migration that adds, drops or renames a table edits the manifest in the same
+PR, or `TestReimportManifest_*` fails. Moving a table into or out of immutable is
+a reviewed change. A migration that changes rows of an immutable table needs a
+reviewed named transform (ADR-0257 decision 2); until that exists a repair
+restores the old rows verbatim, undoing the change. Plugin databases (`internal/db/plugindb`) are separate files
+and not part of it.
