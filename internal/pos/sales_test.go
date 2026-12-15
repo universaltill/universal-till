@@ -258,6 +258,107 @@ func TestCompleteSale_UsesGivenDisplayNo_NeverReallocates(t *testing.T) {
 	}
 }
 
+// ADR-0259 D5: the main till replaying a sale a replica numbered offline ("B1")
+// stores it as given and does not spend a number of its own count.
+func TestCompleteSale_ReplayedLetterNumberKeepsMainCount(t *testing.T) {
+	ctx := context.Background()
+	db := setupSaleDB(t)
+	defer db.Close()
+
+	_, _ = db.Exec(`INSERT INTO stock_locations(id,name) VALUES('loc1','Main')`)
+	_, _ = db.Exec(`INSERT INTO items(id, sku, name, base_price, is_active) VALUES('itm1','SKU1','Apple', 500, 1)`)
+	_, _ = db.Exec(`INSERT INTO inventory(id, item_id, variant_id, location_id, quantity, updated_at) VALUES('inv1','itm1',NULL,'loc1',5,datetime('now'))`)
+	_, _ = db.Exec(`INSERT INTO payment_methods(id,name,type,is_active) VALUES('cash','Cash','cash',1)`)
+
+	sale := func(displayNo string) string {
+		t.Helper()
+		id, err := CompleteSale(ctx, db, SaleInput{
+			SaleType: "sale", RegisterID: "reg1", CashierID: "user1", Currency: "GBP",
+			DisplayNo: displayNo,
+			Lines:     []SaleLineInput{{ItemID: "itm1", SKU: "SKU1", Name: "Apple", Qty: 1, UnitPrice: 500, TaxRateBasisPoints: 0, LocationID: "loc1"}},
+			Payments:  []PaymentInput{{MethodID: "cash", Amount: 500, Currency: "GBP"}},
+		})
+		if err != nil {
+			t.Fatalf("CompleteSale error: %v", err)
+		}
+		var got string
+		if err := db.QueryRow(`SELECT COALESCE(display_no,'') FROM sales WHERE id = ?`, id).Scan(&got); err != nil {
+			t.Fatalf("read back sale: %v", err)
+		}
+		return got
+	}
+	if got := sale("B1"); got != "B1" {
+		t.Fatalf("replayed letter number stored as %q, want B1", got)
+	}
+	if got := sale(""); got != "1" {
+		t.Fatalf("main till's own next sale = %q, want 1 (the replay spent none of its count)", got)
+	}
+}
+
+// ADR-0259: CompleteSale stores what the ask outcome says (the letter number of
+// an offline additional till, the main till's number when it answered) and
+// passes the sale id as the idempotency token.
+func TestCompleteSale_StoresRemoteOrderNoOutcome(t *testing.T) {
+	cases := []struct {
+		name   string
+		prefix string
+		mode   data.OrderNoMode
+		remote string
+		want   string
+	}{
+		{"offline", "2-", data.OrderNoOffline, "", "B1"},
+		{"remote", "", data.OrderNoRemote, "7", "7"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			db := setupSaleDB(t)
+			defer db.Close()
+
+			_, _ = db.Exec(`INSERT INTO stock_locations(id,name) VALUES('loc1','Main')`)
+			_, _ = db.Exec(`INSERT INTO items(id, sku, name, base_price, is_active) VALUES('itm1','SKU1','Apple', 500, 1)`)
+			_, _ = db.Exec(`INSERT INTO inventory(id, item_id, variant_id, location_id, quantity, updated_at) VALUES('inv1','itm1',NULL,'loc1',5,datetime('now'))`)
+			_, _ = db.Exec(`INSERT INTO payment_methods(id,name,type,is_active) VALUES('cash','Cash','cash',1)`)
+			if tc.prefix != "" {
+				// The shared sale schema has no settings table: the till's prefix lives there.
+				if _, err := db.Exec(`CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT)`); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := db.Exec(`INSERT INTO settings(key,value) VALUES('sync.receipt_prefix', ?)`, tc.prefix); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			orig := RemoteOrderNo
+			t.Cleanup(func() { RemoteOrderNo = orig })
+			var askedSale string
+			RemoteOrderNo = func(_ context.Context, saleID, _ string) (data.OrderNoMode, string) {
+				askedSale = saleID
+				return tc.mode, tc.remote
+			}
+
+			saleID, err := CompleteSale(ctx, db, SaleInput{
+				SaleType: "sale", RegisterID: "reg1", CashierID: "user1", Currency: "GBP",
+				Lines:    []SaleLineInput{{ItemID: "itm1", SKU: "SKU1", Name: "Apple", Qty: 1, UnitPrice: 500, TaxRateBasisPoints: 0, LocationID: "loc1"}},
+				Payments: []PaymentInput{{MethodID: "cash", Amount: 500, Currency: "GBP"}},
+			})
+			if err != nil {
+				t.Fatalf("CompleteSale error: %v", err)
+			}
+			if askedSale != saleID {
+				t.Fatalf("ask got sale id %q, want the returned sale id %q", askedSale, saleID)
+			}
+			var displayNo string
+			if err := db.QueryRow(`SELECT COALESCE(display_no,'') FROM sales WHERE id = ?`, saleID).Scan(&displayNo); err != nil {
+				t.Fatalf("read back sale: %v", err)
+			}
+			if displayNo != tc.want {
+				t.Fatalf("display_no = %q, want %q", displayNo, tc.want)
+			}
+		})
+	}
+}
+
 // ut-docs#744: a variant scanned by barcode resolves through
 // ui.PriceResolverAdapter with BOTH ItemID and VariantID set on the
 // BasketLine (ItemID is kept deliberately — see ui.TestResolve_VariantBarcode
