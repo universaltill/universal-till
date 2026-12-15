@@ -63,6 +63,9 @@ func TestSalesMirrorBoundsAfterPromote_KeepsCopyAdoptable_8293(t *testing.T) {
 			ids := bulkCopy8293(t, shop, b)
 			p := shop.puller(b)
 			switch mode {
+			case "window":
+				// Narrower than the ~217-day fixture, so bounds would prune.
+				shop.setShop(data.SalesMirrorWindowDaysKey, "30")
 			case "budget":
 				shop.setShop(data.SalesMirrorWindowDaysKey, strconv.Itoa(data.SalesMirrorMaxWindowDays))
 				shop.setShop(data.SalesMirrorMaxMBKey, "1")
