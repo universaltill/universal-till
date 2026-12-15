@@ -374,6 +374,12 @@ func (p *salesMirrorPuller) feedPage(ctx context.Context, base, bearer string, s
 	res, err := p.repo.ApplyFeedPage(ctx, data.MirrorFeedPage{Epoch: page.Epoch, MainTillID: page.MainTillID,
 		FromSeq: page.FromSeq, ToSeq: page.ToSeq, Horizon: page.Horizon, Records: page.Records}, o)
 	salesMirrorApplyMu.Unlock()
+	if errors.Is(err, data.ErrNotReplica) {
+		// A promote committed between the fetch and this apply: stop quietly
+		// (ut-docs#5923).
+		p.promoted()
+		return false, errSalesMirrorStop
+	}
 	if errors.Is(err, data.ErrMirrorCursorMoved) {
 		return true, nil // another apply moved the cursor meanwhile: read it again
 	}
@@ -423,6 +429,10 @@ func (p *salesMirrorPuller) statePage(ctx context.Context, base, bearer string, 
 	res, err := p.repo.ApplyStatePage(ctx, cursor, data.MirrorStatePage{Epoch: page.Epoch, MainTillID: page.MainTillID,
 		ResumeSeq: page.ResumeSeq, NextCursor: page.NextCursor, More: page.More, Records: page.Records}, o)
 	salesMirrorApplyMu.Unlock()
+	if errors.Is(err, data.ErrNotReplica) {
+		p.promoted()
+		return false, errSalesMirrorStop
+	}
 	if errors.Is(err, data.ErrMirrorCursorMoved) {
 		// Not the re-sync in progress (a restart raced it): start over.
 		return true, p.repo.StartResync(ctx, page.Epoch)
@@ -432,6 +442,13 @@ func (p *salesMirrorPuller) statePage(ctx context.Context, base, bearer string, 
 	}
 	p.noteApplied(res)
 	return true, nil // after the last page the feed continues from resume_seq
+}
+
+// promoted ends a tick whose page was refused because this till was promoted
+// to main till meanwhile (ut-docs#5923): not an error, no retry.
+func (p *salesMirrorPuller) promoted() {
+	logging.L().Infof("sales mirror: pull stopped, this till was promoted to main till")
+	p.setStatus(func(s *SalesMirrorStatus) { s.State = "off" })
 }
 
 func (p *salesMirrorPuller) noteApplied(res data.MirrorApplyResult) {

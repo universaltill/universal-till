@@ -523,7 +523,9 @@ func (r *SettingsRepo) Delete(ctx context.Context, key string) error {
 // cannot write the old main's lan_discovery.till_id or till.name back
 // (ut-docs#5896); the rest of that tick's writes (SetIfReplica's sync.*
 // bookkeeping and till role, SyncStockRepo.ApplyStockLevels) re-check it the
-// same way (ut-docs#5903).
+// same way (ut-docs#5903), as do SalesMirrorRepo.ApplyFeedPage and
+// ApplyStatePage, so a sales-copy page fetched before the promote and applied
+// after it writes nothing (ut-docs#5923).
 func (r *SettingsRepo) ClearReplicaIdentity(ctx context.Context) error {
 	return r.clearReplicaIdentity(ctx, nil)
 }

@@ -42,6 +42,7 @@ type own5777 struct {
 func newOwn5777(t *testing.T, name string) (*own5777, func(q string, a ...any) string) {
 	t.Helper()
 	d := b8OpenDB(t, name)
+	setReplica5923(t, d.DB)
 	now := time.Now()
 	fx := &own5777{d: d, repo: NewPOSRepo(d.DB), mirror: NewSalesMirrorRepo(d.DB),
 		t1: now.Add(-5 * time.Hour), fl: now.Add(-3 * time.Hour), t3: now.Add(-1 * time.Hour)}
@@ -194,6 +195,7 @@ func TestMarkOwnLate_Rerun_NoOp_5777(t *testing.T) {
 
 func TestMarkOwnLate_NullCompletedAt_5777(t *testing.T) {
 	d := b8OpenDB(t, "own-late-null.db")
+	setReplica5923(t, d.DB)
 	r := NewSalesMirrorRepo(d.DB)
 	startCopy(t, r, "e1", 0)
 	lateSale(t, d, "S", "", b8At(time.Now().Add(-5*time.Hour)), b8At(time.Now().Add(-5*time.Hour)), 700)
@@ -239,6 +241,7 @@ func TestSalesOutsideAnyZ_UnmarkedBeforeMarked_7596(t *testing.T) {
 // till_id) fall back to its own till.name.
 func TestLateNote_OtherTillNotLabelledWithOwnName_5777(t *testing.T) {
 	d := b8OpenDB(t, "own-late-foreign.db")
+	setReplica5923(t, d.DB)
 	repo := NewPOSRepo(d.DB)
 	now := time.Now()
 	mustExec(t, d, `INSERT INTO settings (key, value) VALUES ('till_identity.cloud_id', 'till-self'), ('till.name', 'Back counter')`)
