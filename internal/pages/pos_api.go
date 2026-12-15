@@ -4048,8 +4048,11 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				trackingView.CustomerCopy = &receiptTrackingView{QRDataURI: qr, URL: u}
 			}
 		}
+		// ut-docs#8255: the customer block, as on paper. The suppressed
+		// (ADR-0124) case returned above, before any receipt markup.
+		custName, custLines := receiptCustomerLines(r.Context(), d, design, saleID)
 		receiptHTML, renderErr := renderReceipt(funcs, receiptNo, saleLines, payments, dbSubtotal, dbTax, dbTotal, d.CurrentState().TaxInclusive, discount.Minor(), discountType, discountRaw, legalBlocks, printerUnavailable, unsignedOverride, unsignedFiscalSigning, unsignedCannotSign, tseSignature, deviceReceipt,
-			shopNameOrEmpty(r.Context(), d), design, tableLabelForReceipt, issuedVouchers, printerCfg.ReceiptPolicy, receiptEvidence, trackingView, customerLocale, locale, saleInput.ChargesTotal().Minor(), withDisplayNo(repo.DisplayNoByReceipt(r.Context(), receiptNo)), withTestShop(isTestShop(r.Context(), d)))
+			shopNameOrEmpty(r.Context(), d), design, tableLabelForReceipt, issuedVouchers, printerCfg.ReceiptPolicy, receiptEvidence, trackingView, customerLocale, locale, saleInput.ChargesTotal().Minor(), withDisplayNo(repo.DisplayNoByReceipt(r.Context(), receiptNo)), withTestShop(isTestShop(r.Context(), d)), withCustomer(custName, custLines))
 		if renderErr != nil {
 			printerUnavailable = true
 			receiptHTML = receiptPrinterWarningHTML(funcs["T"].(func(string) string), httpx.BrowserPrintOff(r), canPerform(d, r, "settings"))
@@ -4398,6 +4401,18 @@ func withTestShop(on bool) receiptOpt {
 // receipt number, in the screen copy and the browser-print copy alike.
 func withDisplayNo(no string) receiptOpt {
 	return func(m map[string]any) { m["DisplayNo"] = no }
+}
+
+// withCustomer (ut-docs#8255): the customer block, same content and order as
+// the paper Meta block (buildReceiptDocIn). Empty name: no block.
+func withCustomer(name string, lines []string) receiptOpt {
+	return func(m map[string]any) {
+		if name == "" {
+			return
+		}
+		m["CustomerName"] = name
+		m["CustomerLines"] = lines
+	}
 }
 
 func renderReceipt(funcs template.FuncMap, receiptNo string, lines []pos.SaleLineInput, payments []pos.PaymentInput, subtotal, taxTotal, total int64, taxInclusive bool, saleDiscount int64, saleDiscountType string, saleDiscountRaw int64, legalBlocks []receiptLegalBlock, printerUnavailable bool, unsignedOverride bool, unsignedFiscalSigning bool, unsignedCannotSign bool, tseSignature *data.FiscalTSESignature, deviceReceipt *data.FiscalDeviceReceipt, storeName string, design receiptDesign, tableLabel string, issuedVouchers []receiptVoucherIssue, receiptPolicy string, receiptEvidence *data.FiscalReceiptEvidence, tracking *receiptTrackingView, customerLocale, screenLocale string, serviceCharge int64, opts ...receiptOpt) (string, error) {
