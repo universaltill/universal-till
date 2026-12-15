@@ -101,6 +101,84 @@ func TestRemoteOrderNoAsk_MainIssuesRetryIsStableOfflineIsLetter(t *testing.T) {
 	}
 }
 
+// ADR-0259 D3/D4/D5: the main till's own sales and an additional till's asks
+// draw from one ascending sequence; a reply lost after the main till issued
+// costs that number (never reused) and never fails the sale.
+func TestRemoteOrderNoAsk_SharedSequenceAcrossTillsAndLostReply(t *testing.T) {
+	ctx := context.Background()
+	mux, mdp := newSyncSalesTestDeps(t)
+	registerSyncOrderNo(mux, mdp)
+	tills := data.NewTillsRepo(mdp.Db)
+	id, err := tills.InsertTill(ctx, "Replica 1", hashBearer("token-abc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tills.RecordTillCapabilities(ctx, id, []string{data.OrderNoLocationCap}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	closeMainDay(t, mdp, 1)
+
+	// lost: the main till still issues, but its reply never reaches the replica.
+	var lost atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !lost.Load() {
+			mux.ServeHTTP(w, r)
+			return
+		}
+		mux.ServeHTTP(httptest.NewRecorder(), r)
+		<-r.Context().Done()
+	}))
+	t.Cleanup(srv.Close)
+
+	rdp := newRecordsReplicaDeps(t)
+	recordsPointAt(t, rdp, srv.URL)
+	if err := rdp.Settings.Set(ctx, orderNoTimeoutKey, "200"); err != nil {
+		t.Fatal(err)
+	}
+	gate := testAskGate(rdp)
+	client := &http.Client{Timeout: 5 * time.Second}
+	main := data.NewPOSRepo(mdp.Db)
+
+	mainOwn := func(sale, want string) {
+		t.Helper()
+		if no, err := main.AllocateOrderNo(ctx, nil, sale, "", data.OrderNoLegacy, ""); err != nil || no != want {
+			t.Fatalf("main sale %s = %q, %v, want %q", sale, no, err, want)
+		}
+	}
+	ask := func(sale string) (data.OrderNoMode, string) {
+		return remoteOrderNoAsk(ctx, rdp, client, gate, sale, "")
+	}
+
+	// One ascending sequence across both tills.
+	mainOwn("main-1", "1")
+	if mode, no := ask("r-1"); mode != data.OrderNoRemote || no != "2" {
+		t.Fatalf("replica ask = %v %q, want remote 2", mode, no)
+	}
+	mainOwn("main-2", "3")
+
+	// The reply is lost after the main till issued: a mode, never an error,
+	// and within about the timeout.
+	lost.Store(true)
+	start := time.Now()
+	if mode, _ := ask("r-lost"); mode != data.OrderNoOffline {
+		t.Fatalf("lost reply: mode %v, want offline letter numbers", mode)
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("lost reply took %v, want about the 200ms timeout", took)
+	}
+	// The number was spent on the main till and stays tied to the sale id.
+	if no, err := main.IssueLocationDisplayNo(ctx, nil, "r-lost", ""); err != nil || no != "4" {
+		t.Fatalf("lost sale's number = %q, %v, want 4 (spent, not reissued)", no, err)
+	}
+
+	// Back in contact: the replica asks again and 4 is not handed out twice.
+	lost.Store(false)
+	rdp.MarkMainContact(time.Now())
+	if mode, no := ask("r-5"); mode != data.OrderNoRemote || no != "5" {
+		t.Fatalf("after contact = %v %q, want remote 5", mode, no)
+	}
+}
+
 // AC1/AC2 on the route: 409 until the main till's day close, then 200.
 func TestOrderNoRoute_NotActiveUntilMainTillCloses(t *testing.T) {
 	ctx := context.Background()
