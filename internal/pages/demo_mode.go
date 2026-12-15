@@ -249,9 +249,10 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /settings/card-readers/{id}":        true,
 	"POST /settings/card-readers/{id}/remove": true,
 	// ADR-0260: Find readers asks a real card provider (and pulls a token): never in the shared demo.
-	"POST /settings/card-readers/find":  true,
-	"POST /settings/card-readers/found": true,
-	"GET /csp-report":                   true,
+	"POST /settings/card-readers/find":      true,
+	"POST /settings/card-readers/found":     true,
+	"POST /api/pos/card-readers/{id}/clear": true, // stops a reader action: no demo reader exists
+	"GET /csp-report":                       true,
 	// Tap to Pay settings (ut-docs#6458): Apple's terms, the permission grant
 	// and the education sheet act on a real device and a real payment plugin.
 	"GET /settings/tap-to-pay":            true,

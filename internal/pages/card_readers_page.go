@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/cardreaders"
 	"github.com/universaltill/universal-till/internal/data"
@@ -251,6 +252,38 @@ func registerCardReaders(mux *http.ServeMux, d *common.Deps) {
 			}
 			view.Rows = rows
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": view, "error": nil})
+			return
+		}
+		httpx.RenderPartial("ui/partials/card_reader_picker.html", view)(w, r)
+	})
+
+	// "Reader busy - Clear": stops the reader's leftover action (a stale
+	// process_payment_intent left by a till that crashed or was updated) via the
+	// provider's readers hook (op "clear"), then re-renders the picker. Refused
+	// while this till itself holds the reader for a sale. Cashier-level: no
+	// money moves; the worst case is the customer re-taps.
+	mux.HandleFunc("POST /api/pos/card-readers/{id}/clear", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		c, err := data.NewCardReaderRepo(d.Db).Get(r.Context(), id)
+		if err != nil || isRelayRowID(id) || !methodKeyRe.MatchString(c.MethodKey) {
+			http.Error(w, "unknown reader", http.StatusNotFound)
+			return
+		}
+		inflight := cardreaders.SharedInFlight()
+		if !inflight.Acquire(c.ID) {
+			http.Error(w, "reader in use by a sale on this till", http.StatusConflict)
+			return
+		}
+		defer inflight.Release(c.ID)
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		if _, ok, err := blockingPaymentEventDispatch(ctx, d, c.MethodKey, "readers", "", map[string]any{"op": "clear", "readers": []string{c.ReaderRef}}); err != nil || !ok {
+			logging.L().Warnf("card readers: clear %s failed (dispatched=%v): %v", c.ID, ok, err)
+		}
+		cardreaders.SharedCache().Reset()
+		view, err := buildReaderPicker(r.Context(), d, strings.ToLower(strings.TrimSpace(r.URL.Query().Get("method"))))
+		if err != nil {
+			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "pos.error.server", "card-readers", err)
 			return
 		}
 		httpx.RenderPartial("ui/partials/card_reader_picker.html", view)(w, r)
