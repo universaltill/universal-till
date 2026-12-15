@@ -1532,7 +1532,7 @@
   "about.terms_link": {"description": "Link text on the About screen that opens the Universal Till terms on the website.", "review": "legal"},
   "about.licences_link": {"description": "Link text on the About screen that opens the list of open-source licences used by the app.", "review": "legal"},
   "about.delete_account_link": {"description": "Link text on the About screen that opens the page for deleting the shop owner's Universal Till ID account.", "review": "legal"},
-  "about.delete_account_help": {"description": "Short note under the About links saying account deletion happens on the Universal Till website.", "review": "legal"},
+  "about.delete_account_howto": {"description": "Short note under the About links saying the Universal Till website explains how to ask for account deletion.", "review": "legal"},
   "about.more_link": {"description": "Link text from Settings, About and the manual to the About screen with the legal links.", "review": "standard"},
   "about.back_link": {"description": "Link text at the top of the open-source licences page that returns to the About screen.", "review": "standard"},
   "about.addresses_help": {"description": "Note on the About screen where web links cannot be opened (kiosk): the addresses above are shown as text to type on another device.", "review": "legal"},

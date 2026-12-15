@@ -5610,7 +5610,7 @@
   "about.terms_link": "Terms",
   "about.licences_link": "Open-source licences",
   "about.delete_account_link": "Delete your account",
-  "about.delete_account_help": "Deleting your Universal Till account is done on the Universal Till website.",
+  "about.delete_account_howto": "The Universal Till website explains how to ask us to delete your Universal Till account.",
   "about.more_link": "Privacy, terms, licences and account deletion",
   "about.back_link": "Back to About",
   "about.addresses_help": "This device cannot open web links. To read these pages or delete your account, type the address into a browser on another device.",
