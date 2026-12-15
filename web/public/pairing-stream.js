@@ -22,7 +22,7 @@
      and the push both skip while busy and catch up on the next tick (UX
      condition, ut-docs#2743; the reader box was missing from this check,
      ut-docs#7057, so a half-typed PIN there was wiped every 3 seconds). */
-  var GUARDED = ['pending-pairings', 'reader-requests'];
+  var GUARDED = ['pending-pairings', 'pending-pairings-o', 'reader-requests'];
 
   /* ut-docs#7097 (AC16): a manager who just pressed or tapped inside a guarded
      box is mid-approval even when focus has moved (the tapped button hides,
