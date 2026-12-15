@@ -573,7 +573,11 @@ func refusePlainSyncWhenClosed(w http.ResponseWriter, r *http.Request, repo *dat
 
 // replaceLiveWindow is how recently a till must have been seen for a pair
 // request with its name to count as a different live device (ut-docs#7057).
-const replaceLiveWindow = 24 * time.Hour
+// Owner 2026-12-14: 24h blocked a reinstalled test device for a day; a till
+// that is really working touches last_seen_at on every sync call and link
+// frame, so ten minutes of silence means it is not live. A device id is
+// self-asserted, so it never lifts this (review 2026-12-14).
+const replaceLiveWindow = 10 * time.Minute
 
 // plainClosureRefusedWarned and plainClosureCheckFailedWarned make
 // refusePlainSyncWhenClosed log its first refusal, and a failing closure

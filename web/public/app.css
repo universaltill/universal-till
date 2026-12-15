@@ -1036,7 +1036,16 @@ label:has(> textarea[name="voucher_slip_text"]) textarea { resize: vertical; }
    markup change alone does NOT fix it — it was still 97px over).
    e2e/tests/tills-pairing-layout-1548.spec.ts seeds a real pending request
    precisely so it fails on that, rather than measuring an empty list. */
-.pairing-table { display: block; overflow-x: auto; }
+/* Owner 2026-12-14: one stacked card per waiting till; nothing scrolls sideways. */
+.pairing-list { display: flex; flex-direction: column; gap: .8rem; min-width: 0; }
+.pairing-item { border: 1px solid var(--border, #d0d4da); border-radius: .5rem; padding: .7rem .9rem; display: flex; flex-direction: column; gap: .4rem; min-width: 0; overflow-wrap: anywhere; }
+.pairing-item p { margin: 0; }
+.pairing-item-head { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; min-width: 0; }
+.pairing-code-value { letter-spacing: .15em; font-size: 1.1rem; }
+.pairing-field { display: flex; flex-direction: column; gap: .2rem; }
+.pairing-field select, .pairing-field input { width: 100%; max-width: 22rem; box-sizing: border-box; }
+.pairing-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.pairing-actions form { margin: 0; }
 /* ut-docs#5797: X report on /shifts. Amount columns align to the inline end
    (mirrors in RTL); the 5-column tender table scrolls inside its own box at
    kiosk/tablet widths and table-cards.js stacks it at <=480px; the totals and
@@ -1134,7 +1143,6 @@ label:has(> textarea[name="voucher_slip_text"]) textarea { resize: vertical; }
    is what stops the page overflowing — but it means the table needs its
    internal scroll far less often. max-width keeps the 12rem from itself
    overflowing a narrower kiosk viewport. */
-.pairing-table input[type="password"] { width: 12rem; max-width: 100%; }
 /* Generic required-field affordance: `required` alone is invisible until
    submit (ut-docs#1548) — a placeholder that looks like a filled value
    (e.g. "Till 2") reads as already-answered, which is what produced every
@@ -5426,7 +5434,7 @@ body.login-screen {
 @media (max-width: 480px) {
   table.t-cards, table.t-cards > :is(tbody, tfoot) { display: block; inline-size: 100%; }
   /* overflow: the generic table rules (and #tax-codes-table / .users-list /
-     .settings-grid / .pairing-table / #open-orders-table) clip or scroll the
+     .settings-grid / .pairing-item / #open-orders-table) clip or scroll the
      table; a card list must do neither. The id selectors keep this ahead of
      those rules' own specificity. */
   table.t-cards, .users-list table.t-cards, .settings-grid .card table.t-cards,

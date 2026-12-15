@@ -29,7 +29,7 @@ test.describe('tills page pairing layout (ut-docs#1548)', () => {
       // Seed a REAL pending request first. Measured during review: with an
       // empty pending list (the state this spec used to load) /tills does
       // not overflow at either viewport even with the entire AC-1 fix
-      // deleted — the .pairing-table rules could be removed from app.css
+      // deleted — the .pairing-item rules could be removed from app.css
       // and this test still passed. The 40-59px the pilot reported comes
       // from the pending-pairings TABLE, which only exists when something
       // is actually pending, so the table has to be on screen for this
@@ -49,8 +49,8 @@ test.describe('tills page pairing layout (ut-docs#1548)', () => {
         await page.waitForSelector('.tills-join');
         // Fail loudly rather than silently measuring the empty state again
         // if the partial, its poll, or the seed endpoint ever regresses.
-        await expect(page.locator('.pairing-table')).toHaveCount(1);
-        await expect(page.locator('.pairing-table input[name="manager_pin"]')).toHaveCount(1);
+        await expect(page.locator('.pairing-item')).toHaveCount(1);
+        await expect(page.locator('.pairing-item input[name="manager_pin"]')).toHaveCount(1);
 
         const overflow = await page.evaluate(() => ({
           scrollWidth: document.documentElement.scrollWidth,

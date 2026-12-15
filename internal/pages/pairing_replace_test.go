@@ -253,7 +253,7 @@ func TestPendingCardOffersCandidatesWithoutDeviceID(t *testing.T) {
 		t.Fatalf("request: %d", rec.Code)
 	}
 	body := pendingCardBody(t, mux)
-	if !strings.Contains(body, "Replace an old entry?") || !strings.Contains(body, `<option value="`+oldID+`"`) {
+	if !strings.Contains(body, "Is this a till you already had?") || !strings.Contains(body, `<option value="`+oldID+`"`) {
 		t.Fatalf("no candidate select:\n%s", body)
 	}
 	for _, name := range []string{"phone till", "iphone-till"} {

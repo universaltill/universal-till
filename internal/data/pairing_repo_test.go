@@ -483,13 +483,41 @@ func TestCreatePending_FullQueueKeepsRequestersOldRow(t *testing.T) {
 	if _, err := repo.CreatePendingRequestForDevice(context.Background(), "Phone", "p0", TillRoleAdditional, "", dev, 10*time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	// Another name from the same device is a new row, so it hits the cap and
-	// the rollback keeps the older "Phone" row.
-	_, err := repo.CreatePendingRequestForDevice(context.Background(), "Phone B", "p1", TillRoleAdditional, "", dev, 10*time.Minute)
+	// Owner 2026-12-14: a renamed request from the same device replaces that
+	// device's own row (any name), so it fits even at the cap.
+	if _, err := repo.CreatePendingRequestForDevice(context.Background(), "Phone B", "p1", TillRoleAdditional, "", dev, 10*time.Minute); err != nil {
+		t.Fatalf("a renamed request must replace the device's own row at the cap: %v", err)
+	}
+	// A request from a device with no row of its own hits the cap; the rollback
+	// keeps what is there.
+	_, err := repo.CreatePendingRequestForDevice(context.Background(), "Other", "p2", TillRoleAdditional, "", "till-99999999-9999-4999-8999-999999999999", 10*time.Minute)
 	if !errors.Is(err, ErrPairQueueFull) {
 		t.Fatalf("err = %v, want ErrPairQueueFull", err)
 	}
 	if n := pendingCount(t, repo); n != MaxPendingPairings {
 		t.Fatalf("pending = %d, want %d", n, MaxPendingPairings)
+	}
+}
+
+// Owner 2026-12-14: a till renamed on the joining side re-asks under the new
+// name; the old-name request of the same device must not stay pending (it
+// would keep blocking the old name).
+func TestPairingRepo_RenamedRequestReplacesTheOldNameOfTheSameDevice(t *testing.T) {
+	ctx := context.Background()
+	repo := newPairingTestRepo(t)
+	const dev = "till-55555555-5555-4555-8555-555555555555"
+	if _, err := repo.CreatePendingRequestForDevice(ctx, "android-till", "c1", TillRoleAdditional, "", dev, 10*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	last, err := repo.CreatePendingRequestForDevice(ctx, "Tablet 2", "c2", TillRoleAdditional, "", dev, 10*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := repo.ListPending(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].ID != last || list[0].DeviceName != "Tablet 2" {
+		t.Fatalf("pending = %+v, want only the renamed request", list)
 	}
 }
