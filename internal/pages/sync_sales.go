@@ -3,6 +3,7 @@ package pages
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/fleetlink"
@@ -74,7 +76,13 @@ func missingJournalFields(s data.SaleDetail) string {
 //     populates this from its own DB row, so this cannot reject a
 //     well-behaved peer.
 func invalidJournalFields(s data.SaleDetail, configuredCurrency string) string {
-	var invalid []string
+	parts, _ := journalFieldProblems(s, configuredCurrency)
+	return strings.Join(parts, ", ")
+}
+
+// journalFieldProblems is the one field check: each problem text is appended
+// with its sentinel in the same branch, so the two can never disagree.
+func journalFieldProblems(s data.SaleDetail, configuredCurrency string) (parts []string, kinds []error) {
 	// configuredCurrency == "" (independent review, ut-docs#647): the
 	// primary's own runtime state should never actually be blank --
 	// pos.CompleteSale defaults an empty Currency to "GBP" on write and
@@ -86,12 +94,14 @@ func invalidJournalFields(s data.SaleDetail, configuredCurrency string) string {
 	// the setting is fixed or the till restarts (LoadState re-applies the
 	// cfg default).
 	if configuredCurrency != "" && s.Currency != "" && s.Currency != configuredCurrency {
-		invalid = append(invalid, fmt.Sprintf("currency (%q, shop is %q)", s.Currency, configuredCurrency))
+		parts = append(parts, fmt.Sprintf("currency (%q, shop is %q)", s.Currency, configuredCurrency))
+		kinds = append(kinds, errJournalCurrencyMismatch)
 	}
 	if _, err := time.Parse(time.RFC3339, s.CreatedAt); err != nil {
-		invalid = append(invalid, "created_at")
+		parts = append(parts, "created_at")
+		kinds = append(kinds, errJournalInvalidCreatedAt)
 	}
-	return strings.Join(invalid, ", ")
+	return parts, kinds
 }
 
 // buildJournal packages one local sale for pushing.
@@ -236,7 +246,7 @@ func foreignKeyViolationReason(err error) string {
 // record; a quarantined entry never gets one). Best-effort on the persist:
 // a failed insert only skips the durable record, never re-poisons the batch
 // this mechanism exists to unblock -- the Warnf already fired either way.
-func quarantineJournalEntry(ctx context.Context, repo *data.POSRepo, tillID string, j journalSale, reason string) {
+func quarantineJournalEntry(ctx context.Context, repo *data.POSRepo, tillID string, j journalSale, reason string) error {
 	logging.L().Warnf("journal entry quarantined: receipt %q (sale %s) from till %s — %s, skipping and continuing replication (ut-docs#1127)",
 		j.Sale.ReceiptNo, j.Sale.ID, tillID, reason)
 	payload, err := json.Marshal(j)
@@ -249,13 +259,226 @@ func quarantineJournalEntry(ctx context.Context, repo *data.POSRepo, tillID stri
 		// review, 2026-08-26).
 		logging.L().Errorf("journal quarantine %s: marshal payload failed: %v", j.Sale.ReceiptNo, err)
 	}
-	if err := repo.InsertJournalQuarantine(ctx, data.JournalQuarantineEntry{
+	ierr := repo.InsertJournalQuarantine(ctx, data.JournalQuarantineEntry{
 		TillID: tillID, SaleID: j.Sale.ID, ReceiptNo: j.Sale.ReceiptNo,
 		Reason: reason, PayloadJSON: string(payload),
-		QuarantinedAt: time.Now().UTC().Format(time.RFC3339),
-	}); err != nil {
-		logging.L().Errorf("journal quarantine %s: persist failed: %v", j.Sale.ReceiptNo, err)
+		QuarantinedAt: journalNow().UTC().Format(time.RFC3339),
+	})
+	if ierr != nil {
+		logging.L().Errorf("journal quarantine %s: persist failed: %v", j.Sale.ReceiptNo, ierr)
 	}
+	// Only the widened callers act on the error (answer 422, keep the
+	// failure row); the legacy and OFF paths ignore it, as before.
+	return ierr
+}
+
+// JournalQuarantineWidenedKey is the per-till switch (default OFF) for the
+// widened journal quarantine and strike rule (ut-docs#7597, ADR-0065
+// amendment 2026-12-02). The sync. prefix keeps it per-till: admin sync never
+// copies it. Read once per request, never cached.
+const JournalQuarantineWidenedKey = "sync.journal_quarantine_widened.enabled"
+
+// JournalEntryFailingProblemKey keys the one back-office Problem raised while
+// any journaled sale keeps failing to apply on this main till (ut-docs#7597).
+const JournalEntryFailingProblemKey = "sync.journal_entry_failing"
+
+// Stored quarantine reasons added by ut-docs#7597. Like every reason they are
+// English sentences mapped to locale keys in quarantineReasonKeys.
+const (
+	reasonInvalidSaleInput = "invalid sale input on replay"
+	reasonCurrencyMismatch = "currency differs from this shop's currency"
+	reasonInvalidCreatedAt = "missing or unreadable created_at on replay"
+	reasonRepeatedFailure  = "repeated failure on replay"
+)
+
+// journalFirstSightBurst is how many first-sight quarantines one till may add
+// within journalFirstSightWindow; further ones go through the strike rule.
+const (
+	journalFirstSightBurst  = 3
+	journalFirstSightWindow = time.Hour
+)
+
+const (
+	// journalStrikeAttempts and journalStrikeMinAge: an unrecognised error
+	// quarantines an entry only after both are reached.
+	journalStrikeAttempts = 10
+	journalStrikeMinAge   = time.Hour
+	// journalLastErrorMax bounds the stored error text.
+	journalLastErrorMax = 512
+)
+
+// Test seams.
+var (
+	completeSaleForReplay = pos.CompleteSale
+	journalNow            = time.Now
+)
+
+var (
+	errJournalCurrencyMismatch = errors.New("journal currency differs from shop currency")
+	errJournalInvalidCreatedAt = errors.New("journal created_at missing or unparseable")
+)
+
+// journalFieldError keeps today's message text and carries the sentinels of
+// the invalid fields.
+type journalFieldError struct {
+	msg   string
+	kinds []error
+}
+
+func (e journalFieldError) Error() string   { return e.msg }
+func (e journalFieldError) Unwrap() []error { return e.kinds }
+
+// invalidJournalFieldsErr is invalidJournalFields as an error (nil when none
+// are invalid) whose text is today's and which names the failing fields.
+func invalidJournalFieldsErr(s data.SaleDetail, configuredCurrency string) error {
+	parts, kinds := journalFieldProblems(s, configuredCurrency)
+	if len(parts) == 0 {
+		return nil
+	}
+	return journalFieldError{
+		msg:   fmt.Sprintf("invalid journal entry (sale id %q): invalid %s", s.ID, strings.Join(parts, ", ")),
+		kinds: kinds,
+	}
+}
+
+// widenedJournalFailureReason classifies the extra first-sight failures that
+// only count while the widened switch is ON (checked after
+// permanentJournalFailureReason).
+func widenedJournalFailureReason(err error) string {
+	switch {
+	case errors.Is(err, errJournalInvalidCreatedAt):
+		return reasonInvalidCreatedAt
+	case errors.Is(err, pos.ErrInvalidSaleInput):
+		return reasonInvalidSaleInput
+	default:
+		return ""
+	}
+}
+
+// journalQuarantineWidened reports the per-till switch; a read error is OFF.
+func journalQuarantineWidened(ctx context.Context, d *common.Deps) bool {
+	if d.Settings == nil {
+		return false
+	}
+	v, _, err := d.Settings.Get(ctx, JournalQuarantineWidenedKey)
+	return err == nil && strings.TrimSpace(v) == "1"
+}
+
+// isTransientReplayError: errors that say nothing about the entry itself.
+func isTransientReplayError(err error) bool {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	if errors.Is(err, sql.ErrConnDone) {
+		return true
+	}
+	msg := err.Error()
+	for _, m := range transientReplayMarkers {
+		if strings.Contains(msg, m) {
+			return true
+		}
+	}
+	return false
+}
+
+// transientReplayMarkers: modernc formats errors as "msg (N) (SQLITE_X)";
+// SQLITE_IOERR also covers its _* extended codes.
+var transientReplayMarkers = []string{
+	"SQLITE_BUSY", "SQLITE_LOCKED", "SQLITE_INTERRUPT", "SQLITE_IOERR", "SQLITE_FULL",
+	"database is locked", "database table is locked", "interrupted", "disk I/O error",
+	"database or disk is full", "sql: database is closed",
+}
+
+// truncateReplayError cuts the error text to journalLastErrorMax bytes on a
+// rune boundary. Only the error text is stored, never the payload.
+func truncateReplayError(err error) string {
+	s := err.Error()
+	if len(s) <= journalLastErrorMax {
+		return s
+	}
+	cut := journalLastErrorMax
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
+}
+
+// clearJournalFailure forgets a sale's failure count and resolves the
+// Problem once no failure rows are left. Errors are logged, never returned.
+func clearJournalFailure(ctx context.Context, repo *data.POSRepo, saleID string) {
+	if err := repo.DeleteJournalFailure(ctx, saleID); err != nil {
+		logging.L().Errorf("journal failure %s: clear failed: %v", saleID, err)
+		return
+	}
+	if n, err := repo.CountJournalFailures(ctx); err == nil && n == 0 {
+		logging.ResolveProblems(JournalEntryFailingProblemKey)
+	}
+}
+
+// strikeJournalFailure counts one failed apply of an unrecognised error
+// (widened mode only). It returns err (the whole batch is rejected, as
+// today) until the entry has failed journalStrikeAttempts times over at
+// least journalStrikeMinAge, then quarantines it. The count is written on the
+// main connection after CompleteSale has rolled back its own transaction.
+func strikeJournalFailure(ctx context.Context, repo *data.POSRepo, tillID string, j journalSale, err error, reason string) (bool, string, error) {
+	if isTransientReplayError(err) {
+		return false, "", err
+	}
+	now := journalNow().UTC()
+	attempts, first, rerr := repo.RecordJournalFailure(ctx, j.Sale.ID, tillID, now, truncateReplayError(err))
+	if rerr != nil {
+		logging.L().Errorf("journal failure %s: count failed: %v", j.Sale.ID, rerr)
+		return false, "", err
+	}
+	if !logging.HasOpenProblem(JournalEntryFailingProblemKey) {
+		logging.L().WarnProblemf(JournalEntryFailingProblemKey,
+			"sync: a sale from till %s (receipt %s) keeps failing to apply on this main till (%d attempts) — later sales from that till wait behind it; after %d attempts over an hour it is set aside under Quarantined entries",
+			tillID, j.Sale.ReceiptNo, attempts, journalStrikeAttempts)
+	}
+	if attempts >= journalStrikeAttempts && now.Sub(first) >= journalStrikeMinAge {
+		if qerr := quarantineJournalEntry(ctx, repo, tillID, j, reason); qerr != nil {
+			return false, "", qerr
+		}
+		clearJournalFailure(ctx, repo, j.Sale.ID)
+		return false, reason, nil
+	}
+	return false, "", err
+}
+
+// noteQuarantineWedge is called when the quarantine insert itself failed on a
+// first-sight or allowlist path (the 422 stays): it records a failure row and
+// opens the keyed Problem, best effort, so the wedge is visible in the back
+// office and not only in the log (ut-docs#7597 review M3).
+func noteQuarantineWedge(ctx context.Context, repo *data.POSRepo, tillID string, j journalSale, qerr error) {
+	attempts, _, rerr := repo.RecordJournalFailure(ctx, j.Sale.ID, tillID, journalNow().UTC(), truncateReplayError(qerr))
+	if rerr != nil {
+		logging.L().Errorf("journal failure %s: count failed: %v", j.Sale.ID, rerr)
+	}
+	if !logging.HasOpenProblem(JournalEntryFailingProblemKey) {
+		logging.L().WarnProblemf(JournalEntryFailingProblemKey,
+			"sync: a sale from till %s (receipt %s) could not be set aside on this main till (%d attempts) — later sales from that till wait behind it",
+			tillID, j.Sale.ReceiptNo, attempts)
+	}
+}
+
+// quarantineFirstSight sets aside an entry whose fault is in the entry itself
+// (widened mode). More than journalFirstSightBurst of these from one till in a
+// rolling hour means the fault may be this main till's validation, not the
+// entries: further ones go through the strike rule (422 + Problem).
+func quarantineFirstSight(ctx context.Context, repo *data.POSRepo, tillID string, j journalSale, err error, reason string) (bool, string, error) {
+	n, cerr := repo.CountJournalQuarantinesSince(ctx, tillID,
+		[]string{reasonInvalidSaleInput, reasonInvalidCreatedAt}, journalNow().UTC().Add(-journalFirstSightWindow))
+	if cerr != nil || n >= journalFirstSightBurst {
+		logging.L().Warnf("sync: more than %d first-sight quarantines from till %s within an hour; routing to the strike rule",
+			journalFirstSightBurst, tillID)
+		return strikeJournalFailure(ctx, repo, tillID, j, err, reason)
+	}
+	if qerr := quarantineJournalEntry(ctx, repo, tillID, j, reason); qerr != nil {
+		noteQuarantineWedge(ctx, repo, tillID, j, qerr)
+		return false, "", qerr
+	}
+	clearJournalFailure(ctx, repo, j.Sale.ID)
+	return false, reason, nil
 }
 
 // applyJournal replays a journaled sale on the primary. Returns
@@ -266,6 +489,12 @@ func quarantineJournalEntry(ctx context.Context, repo *data.POSRepo, tillID stri
 // replica's cursor advance past this entry instead of re-submitting it
 // forever.
 func applyJournal(ctx context.Context, d *common.Deps, tillID string, j journalSale) (applied bool, quarantineReason string, err error) {
+	return applyJournalWith(ctx, d, tillID, j, journalQuarantineWidened(ctx, d))
+}
+
+// applyJournalWith is applyJournal with the switch read by the caller (once per
+// request, ut-docs#7597).
+func applyJournalWith(ctx context.Context, d *common.Deps, tillID string, j journalSale, widened bool) (applied bool, quarantineReason string, err error) {
 	// Guards the corruption path the snake_case wire-format rename opens
 	// (ut-docs#262): Go's json.Unmarshal matches a tagged field's incoming
 	// key case-insensitively, so a field whose OLD (PascalCase, untagged)
@@ -283,11 +512,30 @@ func applyJournal(ctx context.Context, d *common.Deps, tillID string, j journalS
 	if missing := missingJournalFields(j.Sale); missing != "" {
 		return false, "", fmt.Errorf("invalid journal entry (sale id %q): missing %s", j.Sale.ID, missing)
 	}
-	if invalid := invalidJournalFields(j.Sale, d.CurrentState().Currency); invalid != "" {
-		return false, "", fmt.Errorf("invalid journal entry (sale id %q): invalid %s", j.Sale.ID, invalid)
-	}
+	// ut-docs#7597: widened is read once per request by the caller. OFF = the
+	// code below as it was before the card.
 	repo := data.NewPOSRepo(d.Db)
+	if widened {
+		if q, err := repo.JournalQuarantined(ctx, j.Sale.ID); err == nil && q {
+			return false, "", nil
+		}
+	}
+	if ferr := invalidJournalFieldsErr(j.Sale, d.CurrentState().Currency); ferr != nil {
+		if widened {
+			switch {
+			case errors.Is(ferr, errJournalInvalidCreatedAt):
+				return quarantineFirstSight(ctx, repo, tillID, j, ferr, reasonInvalidCreatedAt)
+			case errors.Is(ferr, errJournalCurrencyMismatch):
+				// Depends on the main till's mutable store.currency: strike rule.
+				return strikeJournalFailure(ctx, repo, tillID, j, ferr, reasonCurrencyMismatch)
+			}
+		}
+		return false, "", ferr
+	}
 	if exists, err := repo.SaleExists(ctx, j.Sale.ID); err != nil || exists {
+		if err == nil && widened {
+			clearJournalFailure(ctx, repo, j.Sale.ID)
+		}
 		return false, "", err
 	}
 	// ut-docs#2067: the replayed sale draws from the location assigned to
@@ -475,17 +723,36 @@ func applyJournal(ctx context.Context, d *common.Deps, tillID string, j journalS
 			VoucherID: p.VoucherID,
 		})
 	}
-	if _, err := pos.CompleteSale(ctx, d.Db, in); err != nil {
+	if _, err := completeSaleForReplay(ctx, d.Db, in); err != nil {
 		// ut-docs#1127, ADR-0065: a permanent (non-retryable) failure of
 		// THIS entry is quarantined -- skipped, not rejected -- so it can
 		// never wedge the rest of the batch or the replica's cursor.
 		// Anything not on the small allowlist keeps today's behaviour:
 		// reject the whole batch, retry next tick.
 		if reason := permanentJournalFailureReason(err); reason != "" {
-			quarantineJournalEntry(ctx, repo, tillID, j, reason)
+			qerr := quarantineJournalEntry(ctx, repo, tillID, j, reason)
+			if widened {
+				if qerr != nil {
+					noteQuarantineWedge(ctx, repo, tillID, j, qerr)
+					return false, "", qerr
+				}
+				clearJournalFailure(ctx, repo, j.Sale.ID)
+			}
 			return false, reason, nil
 		}
-		return false, "", err
+		if !widened {
+			return false, "", err
+		}
+		// ut-docs#7597, ADR-0065 amendment: with the switch ON, a failure that
+		// depends only on the entry is quarantined too, and any other error is
+		// counted and quarantined after repeated failure.
+		if reason := widenedJournalFailureReason(err); reason != "" {
+			return quarantineFirstSight(ctx, repo, tillID, j, err, reason)
+		}
+		return strikeJournalFailure(ctx, repo, tillID, j, err, reasonRepeatedFailure)
+	}
+	if widened {
+		clearJournalFailure(ctx, repo, j.Sale.ID)
 	}
 	// A replay is force-allowed to go negative (the remote sale already
 	// happened), so the resulting level must surface as a visible Problem
@@ -679,9 +946,20 @@ func registerSyncSales(mux *http.ServeMux, d *common.Deps) {
 			common.LocalizedError(w, r, http.StatusBadRequest, "sync.error.bad_batch")
 			return
 		}
+		// ut-docs#7597: a keyed Problem never ages out, so one left open when
+		// the switch went OFF is resolved here (in memory only).
+		widened := journalQuarantineWidened(r.Context(), d)
+		if logging.HasOpenProblem(JournalEntryFailingProblemKey) {
+			if !widened {
+				logging.ResolveProblems(JournalEntryFailingProblemKey)
+			} else if n, err := posRepo.CountJournalFailures(r.Context()); err == nil && n == 0 {
+				// An orphan: no failure row is left (ut-docs#7597 F5).
+				logging.ResolveProblems(JournalEntryFailingProblemKey)
+			}
+		}
 		applied, skipped, quarantined := 0, 0, 0
 		for _, j := range batch {
-			ok, quarantineReason, err := applyJournal(r.Context(), d, till.ID, j)
+			ok, quarantineReason, err := applyJournalWith(r.Context(), d, till.ID, j, widened)
 			if err != nil {
 				logging.L().Errorf("sync apply %s from %s: %v", j.Sale.ReceiptNo, till.Name, err)
 				common.LocalizedError(w, r, http.StatusUnprocessableEntity, "sync.error.apply_failed")
