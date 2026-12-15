@@ -9545,6 +9545,8 @@ a[data-delivery-waiting]::after { content: ""; position: absolute; inset-block-s
 .receipt-brand { display: flex; align-items: center; justify-content: space-between; gap: .8rem; margin-block-end: 8px; }
 .receipt-brand--right { flex-direction: row-reverse; }
 .receipt-brand-logo { max-width: 35%; max-height: 64px; object-fit: contain; }
+.receipt-customer { margin-block: .25rem .5rem; text-align: start; overflow-wrap: anywhere; }
+.receipt-customer p { margin: 0; }
 .receipt-brand .receipt-store { margin: 0; }
 .receipt-brand--left .receipt-store { text-align: end; }
 .receipt-brand--right .receipt-store { text-align: start; }
