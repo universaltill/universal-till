@@ -75,11 +75,7 @@ func missingJournalFields(s data.SaleDetail) string {
 //     not degrading gracefully. Every real replica (buildJournal) always
 //     populates this from its own DB row, so this cannot reject a
 //     well-behaved peer.
-func invalidJournalFields(s data.SaleDetail, configuredCurrency string) string {
-	parts, _ := journalFieldProblems(s, configuredCurrency)
-	return strings.Join(parts, ", ")
-}
-
+//
 // journalFieldProblems is the one field check: each problem text is appended
 // with its sentinel in the same branch, so the two can never disagree.
 func journalFieldProblems(s data.SaleDetail, configuredCurrency string) (parts []string, kinds []error) {
@@ -481,19 +477,14 @@ func quarantineFirstSight(ctx context.Context, repo *data.POSRepo, tillID string
 	return false, reason, nil
 }
 
-// applyJournal replays a journaled sale on the primary. Returns
-// applied=false when the sale already exists (idempotent) or when it was
-// quarantined (quarantineReason != ""; ut-docs#1127) -- a quarantined entry
-// is deliberately NOT an error: err stays nil so the caller (registerSyncSales)
-// keeps processing the rest of the batch and returns 200, letting the
-// replica's cursor advance past this entry instead of re-submitting it
-// forever.
-func applyJournal(ctx context.Context, d *common.Deps, tillID string, j journalSale) (applied bool, quarantineReason string, err error) {
-	return applyJournalWith(ctx, d, tillID, j, journalQuarantineWidened(ctx, d))
-}
-
-// applyJournalWith is applyJournal with the switch read by the caller (once per
-// request, ut-docs#7597).
+// applyJournalWith replays a journaled sale on the primary, with the
+// widened-quarantine switch read by the caller (once per request,
+// ut-docs#7597). Returns applied=false when the sale already exists
+// (idempotent) or when it was quarantined (quarantineReason != "";
+// ut-docs#1127) -- a quarantined entry is deliberately NOT an error: err stays
+// nil so the caller (registerSyncSales) keeps processing the rest of the batch
+// and returns 200, letting the replica's cursor advance past this entry
+// instead of re-submitting it forever.
 func applyJournalWith(ctx context.Context, d *common.Deps, tillID string, j journalSale, widened bool) (applied bool, quarantineReason string, err error) {
 	// Guards the corruption path the snake_case wire-format rename opens
 	// (ut-docs#262): Go's json.Unmarshal matches a tagged field's incoming
