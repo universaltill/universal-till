@@ -130,7 +130,7 @@ func (b providerConnectBackend) SetCredentialSource(ctx context.Context, pluginI
 		return paybroker.ErrNotSupported
 	}
 	v, _ := json.Marshal(source)
-	if err := data.NewPluginRepo(b.d.Db).UpsertPluginSettingScoped(ctx, pluginID, name, string(v), "global", false); err != nil {
+	if err := data.NewPluginRepo(b.d.Db).OnSettingsChanged(func() { plugins.SharedBus(b.d.Db).BumpGeneration() }).UpsertPluginSettingScoped(ctx, pluginID, name, string(v), "global", false); err != nil {
 		return err
 	}
 	paybroker.ForgetHostCredential(provider) // the held token belongs to the source it was pulled under
