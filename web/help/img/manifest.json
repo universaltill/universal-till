@@ -828,7 +828,7 @@
       "sha256": "7526d4d57a0652b0e92eeb90b603ceb1355a74d10f012ffcca8b463684468c0f"
     },
     "internal/pages/provider_connect.go": {
-      "sha256": "1bdeeac56541cf705a5f8a5cc24f1e02561133336034276a5314da11dd12b5f7"
+      "sha256": "bcf7079678428941bce66ef3dc8d53644bdbf7213c83129f00bc8d58dc4dd413"
     },
     "internal/pages/provider_credential.go": {
       "sha256": "b22ea5befc63eedb5a928a1242c8615b8e38a347768c1b2b1e7b0896247bad06"
