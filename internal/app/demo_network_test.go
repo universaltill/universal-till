@@ -42,6 +42,7 @@ var networkServices = []string{
 	"held-order table-claim re-affirm",
 	"cloud sync",
 	"cloud link",
+	"card access token prefetch",
 	"stock upload",
 	"auto-update scheduler",
 	"plugin update scheduler",

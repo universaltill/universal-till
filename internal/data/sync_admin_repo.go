@@ -910,6 +910,9 @@ var PerTillSettingPrefixes = []string{
 	// ut-docs#6538 phase 2: the phone of its main THIS additional till used
 	// last (its own picker default).
 	"card_readers.relay_last_ref",
+	// ADR-0266 E266-1: the Tap to Pay entry a manager chose on THIS device
+	// when more than one first-party plugin offers it.
+	"card_readers.tap_entry",
 	// ut-docs#6955: whether THIS desktop till lets other devices on its network in.
 	"lan.access",
 	// ADR-0215 (ut-docs#6581, #6583): the main till's delivery settings (the
@@ -2579,9 +2582,9 @@ var ShopWideSettingPrefixes = []string{
 	// ADR-0258: the owner's opt-in for a free shop to upload its provider key to the
 	// cloud. One answer for the whole shop, not per till.
 	"cloud.provider_key_upload_optin",
-	// ADR-0260: how the shop connected Stripe (the Stripe App or its own key). One
-	// answer for the whole shop, set by the cloud.
-	"payments.stripe.credential_source", // core-neutral:allow ADR-0260 shop-wide classification of the Stripe credential source
+	// ADR-0260: a payment plugin's legacy credential-source key
+	// (payments.<provider>.credential_source) is shop-wide through the
+	// "payments." family above; no provider is named here.
 	// Reviewed in ut-docs#2950 and kept shop-wide (diagnostics.*,
 	// cloudsync.* and install.* moved to PerTillSettingPrefixes then):
 	// - till.name is the main till's name; a replica's own is sync.till_name.

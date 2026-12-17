@@ -75,7 +75,7 @@ func TestTender_CustomerBlockInPrintCopy8255(t *testing.T) {
 	if !strings.Contains(html, `class="receipt-card receipt-print-copy"`) {
 		t.Fatalf("no print copy: %s", html)
 	}
-	if n := strings.Count(html, `data-testid="receipt-customer"`); n != 2 {
+	if n := strings.Count(html, "Zoe Smith"); n != 2 {
 		t.Fatalf("customer block count = %d, want 2 (screen + print copy)", n)
 	}
 }
@@ -168,7 +168,9 @@ func TestTender_ReceiptScreenShowsCustomer8255(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("tender = %d: %s", rec.Code, rec.Body.String())
 		}
-		got := strings.Contains(rec.Body.String(), `data-testid="receipt-customer"`) && strings.Contains(rec.Body.String(), "Zoe Smith")
+		// The post-sale screen now shows the printed paper (owner 2026-12-16),
+		// which carries the customer block in its own markup.
+		got := strings.Contains(rec.Body.String(), "Zoe Smith")
 		if got != on {
 			t.Fatalf("setting on=%v but customer on screen=%v: %s", on, got, rec.Body.String())
 		}

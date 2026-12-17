@@ -29,7 +29,7 @@ var knownIconNames = map[string]bool{
 	"pulse": true, "bug": true, "users": true, "tag": true, "percent": true,
 	"globe": true, "user": true, "lock": true, "sync": true, "fiscal": true,
 	"bluetooth": true, "puzzle": true, "scissors": true, "palette": true,
-	"clock": true, "book-open": true, "chart-column": true, "settings": true,
+	"clock": true, "calendar": true, "book-open": true, "chart-column": true, "settings": true,
 	"map-pin": true, "calculator": true, "chef-hat": true,
 	"utensils-crossed": true, "flag": true, "monitor": true,
 	"clipboard-list": true, "recycle": true, "shopping-cart": true,

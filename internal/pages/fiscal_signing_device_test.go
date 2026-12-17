@@ -365,8 +365,11 @@ func TestSigningDevice_SaleSignedThroughTheSeam(t *testing.T) {
 	if sig.SerialNumber == "" || sig.SignatureCounter == 0 {
 		t.Fatalf("evidence %+v", sig)
 	}
-	for _, want := range []string{sig.Signature, sig.SerialNumber, en("receipt.fiscal.tse.simulator")} {
-		if !strings.Contains(rec.Body.String(), want) {
+	// The post-sale screen shows the printed paper (owner 2026-12-16), which
+	// wraps a long signature over several lines: compare without whitespace.
+	flat := strings.Join(strings.Fields(rec.Body.String()), "")
+	for _, want := range []string{sig.Signature, sig.SerialNumber, en("receipt.paper.tse.simulator")} {
+		if !strings.Contains(flat, strings.Join(strings.Fields(want), "")) {
 			t.Fatalf("receipt must show %q: %s", want, rec.Body.String())
 		}
 	}

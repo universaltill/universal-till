@@ -1,11 +1,14 @@
 package pluginview
 
 import (
+	"encoding/json"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 
 	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/plugins"
 )
 
 // Caps on a submitted plugin view form (the handler also bounds the body).
@@ -39,7 +42,32 @@ type Submission struct {
 	// must re-validate and re-authorise it: core does not sign row keys.
 	Row       string
 	RowPosted bool
+	// Customers are the posted customer fields (owner 2026-12-16): a picked
+	// id (not yet checked: the page layer verifies it names a live customer
+	// before the plugin sees it) or a new customer's typed details (the page
+	// layer matches or creates, data.ResolveCustomer). Never in Values until
+	// the page layer resolved it.
+	Customers []CustomerPost
 }
+
+// CustomerPost is one posted customer field.
+type CustomerPost struct {
+	Field string
+	ID    string
+	New   *NewCustomer
+}
+
+// NewCustomer is what the picker's "New customer" part posts.
+type NewCustomer struct {
+	Name, Phone, Email string
+	Consent            bool
+}
+
+// MaxCustomerQueryBytes bounds a customer field's opening search.
+const MaxCustomerQueryBytes = 100
+
+// cnewParts are the "_cnew.<field>.<part>" fields core's customer picker posts.
+var cnewParts = map[string]bool{"name": true, "phone": true, "email": true, "consent": true}
 
 // DecodeForm reads a posted plugin view form. Core's own fields: _action
 // (required) and _kind.<name> (money|number|toggle|date), which core's partials
@@ -62,6 +90,7 @@ func DecodeForm(vals map[string][]string, decimals int, currency string) (Submis
 		return s, fmt.Errorf("form _action %q is not an action name", s.Action)
 	}
 	kinds := map[string]string{}
+	cnew := map[string]*NewCustomer{}
 	for k := range vals {
 		if !strings.HasPrefix(k, "_") {
 			continue
@@ -77,6 +106,32 @@ func DecodeForm(vals map[string][]string, decimals int, currency string) (Submis
 			s.Row, s.RowPosted = row, true
 			continue
 		}
+		if rest, ok := strings.CutPrefix(k, "_cnew."); ok {
+			field, part, ok := strings.Cut(rest, ".")
+			if !ok || !nameRe.MatchString(field) || !cnewParts[part] {
+				return s, fmt.Errorf("form field %q is not a customer picker field", k)
+			}
+			v := first(k)
+			if len(v) > MaxStringBytes {
+				return s, fmt.Errorf("form field %q exceeds %d bytes", k, MaxStringBytes)
+			}
+			nc := cnew[field]
+			if nc == nil {
+				nc = &NewCustomer{}
+				cnew[field] = nc
+			}
+			switch part {
+			case "name":
+				nc.Name = strings.TrimSpace(v)
+			case "phone":
+				nc.Phone = strings.TrimSpace(v)
+			case "email":
+				nc.Email = strings.TrimSpace(v)
+			case "consent":
+				nc.Consent = v == "true"
+			}
+			continue
+		}
 		name, ok := strings.CutPrefix(k, "_kind.")
 		if !ok {
 			return s, fmt.Errorf("form field %q is not a core field", k)
@@ -85,10 +140,15 @@ func DecodeForm(vals map[string][]string, decimals int, currency string) (Submis
 			return s, fmt.Errorf("form field %q names an invalid field", k)
 		}
 		switch kind := first(k); kind {
-		case "money", "number", "toggle", "date":
+		case "money", "number", "toggle", "date", "customer":
 			kinds[name] = kind
 		default:
 			return s, fmt.Errorf("form field %q has unknown kind %q", k, kind)
+		}
+	}
+	for field := range cnew {
+		if kinds[field] != "customer" {
+			return s, fmt.Errorf("form field _cnew.%s names no customer field", field)
 		}
 	}
 	names := make([]string, 0, len(vals))
@@ -143,9 +203,65 @@ func DecodeForm(vals map[string][]string, decimals int, currency string) (Submis
 			s.Values[name] = raw
 		case "toggle":
 			s.Values[name] = raw == "true"
+		case "customer":
+			switch id := strings.TrimSpace(raw); {
+			case id != "" && !plugins.ValidCustomerID(id):
+				s.Invalid = append(s.Invalid, name)
+			case id != "":
+				s.Customers = append(s.Customers, CustomerPost{Field: name, ID: id})
+			case cnew[name] != nil && cnew[name].Name != "":
+				s.Customers = append(s.Customers, CustomerPost{Field: name, New: cnew[name]})
+			}
 		default:
 			s.Values[name] = raw
 		}
 	}
 	return s, nil
+}
+
+// Stepper limits (Field.Step, Presets).
+const (
+	MaxStepperStep    = 100000
+	MaxStepperPresets = 8
+)
+
+var wholeRe = regexp.MustCompile(`^-?[0-9]+$`)
+
+// stepper validates a number field's step, min, max and presets: only on a
+// number field, a positive step, min <= max, presets distinct and inside
+// min..max, and a pre-filled value a whole number (the buttons add whole
+// steps).
+func (v *validator) stepper(w string, fl Field, hasValue bool) {
+	if fl.Step == 0 && fl.Min == nil && fl.Max == nil && len(fl.Presets) == 0 {
+		return
+	}
+	if fl.Kind != "number" {
+		v.fail("%s step, min, max and presets are only for a number field", w)
+		return
+	}
+	if fl.Step < 0 || fl.Step > MaxStepperStep {
+		v.fail("%s step %d must be 1..%d", w, fl.Step, MaxStepperStep)
+	}
+	if fl.Min != nil && fl.Max != nil && *fl.Min > *fl.Max {
+		v.fail("%s min %d is over max %d", w, *fl.Min, *fl.Max)
+	}
+	if len(fl.Presets) > MaxStepperPresets {
+		v.fail("%s has %d presets (max %d)", w, len(fl.Presets), MaxStepperPresets)
+	}
+	seen := map[int]bool{}
+	for _, p := range fl.Presets {
+		if (fl.Min != nil && p < *fl.Min) || (fl.Max != nil && p > *fl.Max) {
+			v.fail("%s preset %d is outside min..max", w, p)
+		}
+		if seen[p] {
+			v.fail("%s preset %d is listed twice", w, p)
+		}
+		seen[p] = true
+	}
+	if hasValue {
+		var s string
+		if json.Unmarshal(fl.Value, &s) == nil && s != "" && !wholeRe.MatchString(s) {
+			v.fail("%s value %q must be a whole number (it has a stepper)", w, s)
+		}
+	}
 }

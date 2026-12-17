@@ -991,7 +991,7 @@ func registerImport(mux *http.ServeMux, d *common.Deps) {
 			}
 			// ut-docs#1839: a row with NEITHER a SKU nor a barcode is never
 			// reached by either check above, so it always inserted — the
-			// normal shape of a SumUp café export (both columns optional,
+			// normal shape of a café POS export (both columns optional,
 			// empty by default), not an edge case. Fall back to a
 			// normalised (name, department, category) match, the same
 			// identity import.help already claims re-import is safe by.

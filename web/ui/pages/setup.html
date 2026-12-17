@@ -29,6 +29,10 @@
          PIN) and was shipping keyboard-less. See web/public/osk.js's own
          comment for why this can't be app.js (standalone document, no
          layout to load it for us). -->
+    {{/* Keyboard language layouts (data only): must load before osk.js, or the
+         keyboard has no letters and text fields stay unguarded, so the system
+         keyboard shows too (owner 2026-12-16, double keyboard at first run). */}}
+    <script defer src="/public/osk-layouts.js?v={{ assetv "public/osk-layouts.js" }}"></script>
     <script defer src="/public/osk.js?v={{ assetv "public/osk.js" }}"></script>
     <!-- ut-docs#3325: data-action / data-* hooks (see base.html). -->
     <script defer src="/public/inline-actions.js?v={{ assetv "public/inline-actions.js" }}"></script>

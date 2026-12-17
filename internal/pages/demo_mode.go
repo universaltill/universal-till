@@ -260,6 +260,9 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /settings/tap-to-pay/setup":     true,
 	"POST /settings/tap-to-pay/grant":     true,
 	"POST /settings/tap-to-pay/education": true,
+	// ADR-0266 E266-1: picking which installed tap entry this till uses
+	// writes a setting for a real payment plugin; a demo till has none.
+	"POST /settings/tap-to-pay/choose": true,
 	// Tap to Pay (ut-docs#6455): settling a card payment against a real
 	// payment provider; a demo till has no provider and takes no card.
 	"POST /pay/tap/check":           true,
@@ -379,10 +382,12 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /ui/customers/quick-add-setting":                true, // ut-docs#8120: the cashier-add switch
 	"POST /api/basket/customer":                           true, // ut-docs#8120: attaches a customer to the basket
 	"DELETE /api/basket/customer":                         true, // ut-docs#8120: detaches it
+	"POST /api/customers/recent":                          true, // owner 2026-12-16: records a pick for the customer field
 	"POST /ui/customers":                                  true, // ut-docs#8120: adds a customer; the demo's customers are shared sample data
 	"POST /ui/customers/{id}":                             true, // ut-docs#8120: edits a customer
 	"POST /ui/settings/staff-language-download":           true, // downloads a language pack from the internet
 	"POST /ui/customers/{id}/visit-notes":                 true, // slice 3: free text about a customer's visit
+	"POST /ui/customer-card/{id}/notes":                   true, // owner 2026-12-16: adds a note from the customer card
 	"POST /ui/customers/{id}/visit-notes/{noteID}/delete": true,
 	"POST /ui/customers/{id}/visit-notes/{noteID}":        true, // owner 2026-12-12: edits a note
 	"POST /ui/customers/{id}/addresses":                   true, // owner 2026-12-12: adds a customer address (the old one moves to history)
@@ -439,6 +444,8 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/pos/identify/plugin/pick": true,
 	// A sell-screen overlay view's basket suggestion (ut-docs#7206): a demo has no plugin view to pick from.
 	"POST /api/pos/plugin-view/pick": true,
+	// Its set_customer candidate (owner 2026-12-16): no plugin view in a demo.
+	"POST /api/pos/plugin-view/customer": true,
 	// Its suggestion thumbnails (ut-docs#3957): a plugin's blob store.
 	"GET /api/pos/identify/plugin/thumb": true,
 	// Cloud enrolment, registration, telemetry and LAN
@@ -762,7 +769,10 @@ var demoAllowedRoutes = map[string]bool{
 	"GET /ui/pos/line-staff":          true,
 	"POST /api/pos/line-staff":        true,
 	"GET /ui/pos/table-picker":        true,
-	"GET /ui/suggestions":             true,
+	// ut-docs#8465: the "Cash given" panel only reads the basket total; the
+	// sale itself still goes through the demo's own tender rules.
+	"GET /ui/pos/cash-given": true,
+	"GET /ui/suggestions":    true,
 	// ut-docs#3582: cancelling a held order is part of the open-orders
 	// flow demo already allows (hold, resume, move, line void).
 	"POST /api/pos/held/cancel":         true,
@@ -989,11 +999,15 @@ var demoAllowedRoutes = map[string]bool{
 	"GET /customers":                           true,
 	"GET /customers/{id}":                      true,
 	"GET /api/customers/search":                true, // ut-docs#8120: name and phone tail only, 2+ characters
+	"GET /api/customers/recent":                true, // owner 2026-12-16: this user's own last picks, name and phone tail only
 	"GET /customers/new":                       true, // ut-docs#8120: the form is only a page; saving is denied
 	"GET /customers/{id}/edit":                 true,
 	"GET /customers/{id}/addresses/new":        true, // the form is only a page; saving is denied
 	"GET /customers/{id}/addresses/{aid}/edit": true,
 	"GET /ui/customers/list":                   true,
+	"GET /ui/customer-card/{id}":               true, // owner 2026-12-16: the customer card reads the demo's sample data
+	"GET /ui/customer-card/{id}/notes":         true,
+	"GET /ui/customer-card/{id}/history":       true,
 	// ut-docs#4252: a top-up only adds a line to the demo's own basket,
 	// like selling a voucher on the sale screen; the paying sale is the
 	// demo's own sample data.

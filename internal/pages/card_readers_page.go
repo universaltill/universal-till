@@ -357,6 +357,7 @@ func buildReaderSettings(ctx context.Context, d *common.Deps) (readerSettingsVie
 	hook := map[string]bool{}
 	label := map[string]string{}
 	pluginName := map[string]string{}
+	var tapProviders []readerProviderOption
 	for _, e := range entries {
 		ok, err := plug.HasActiveHook(ctx, e.PluginID, readersHook(e.EntryKey))
 		if err != nil {
@@ -366,12 +367,16 @@ func buildReaderSettings(ctx context.Context, d *common.Deps) (readerSettingsVie
 		label[e.EntryKey] = e.Label
 		pluginName[e.EntryKey] = e.PluginName
 		if ok {
-			view.Providers = append(view.Providers, readerProviderOption{Key: e.EntryKey, Name: e.Label})
-			if e.EntryKey == stripeMethod {
-				view.CanFind = !buildinfo.OnReaderApp()
+			opt := readerProviderOption{Key: e.EntryKey, Name: e.Label}
+			if plugins.IsTapEntryConfig(e.ConfigJSON) {
+				tapProviders = append(tapProviders, opt) // the phone, not a card reader: listed last
+			} else {
+				view.Providers = append(view.Providers, opt)
 			}
+			view.CanFind = !buildinfo.OnReaderApp()
 		}
 	}
+	view.Providers = append(view.Providers, tapProviders...)
 	seenUpdate := map[string]bool{}
 	for _, c := range rows {
 		row := readerSettingsRow{CardReader: c, ProviderName: label[c.MethodKey], KindKey: "card_reader.kind." + c.Kind, PluginName: pluginName[c.MethodKey], UnattendedAllowed: data.CardReaderUnattendedAllowed(c.Kind)}
@@ -503,6 +508,8 @@ func registerCardReaderSettings(mux *http.ServeMux, d *common.Deps) {
 			"theme":     d.ResolvedTheme(r),
 			"menuItems": d.MenuSnapshot(),
 			"readers":   view,
+			// payments.providers: a payment plugin's setup card, on a till that may connect.
+			"providersSlot": providersSlotAvailable(r.Context(), d),
 		})(w, r)
 	})
 
@@ -537,7 +544,7 @@ func registerCardReaderSettings(mux *http.ServeMux, d *common.Deps) {
 		method := strings.ToLower(strings.TrimSpace(r.Form.Get("method_key")))
 		// ADR-0260: a typed label such as TESTS710 is not a reader id. Say so,
 		// and offer the account's real readers to take instead (one tap).
-		if typed := strings.TrimSpace(r.Form.Get("reader_ref")); method == stripeMethod && !cardreaders.IsReaderID(typed) {
+		if typed := strings.TrimSpace(r.Form.Get("reader_ref")); method != "" && method == readersMethod(r.Context(), d, "") && !cardreaders.IsReaderID(typed) {
 			fv := foundView(r.Context(), d, findReaders(r.Context(), d, method, false), true)
 			renderBodyFound(w, r, http.StatusUnprocessableEntity, "card_reader.settings.not_reader_id", "error", "", fv)
 			return
@@ -589,7 +596,7 @@ func registerCardReaderSettings(mux *http.ServeMux, d *common.Deps) {
 			renderBody(w, r, http.StatusConflict, "card_reader.settings.err_ref", "error", "")
 			return
 		}
-		res := findReaders(r.Context(), d, stripeMethod, true)
+		res := findReaders(r.Context(), d, readersMethod(r.Context(), d, r.FormValue("method_key")), true)
 		if res.Added != nil && res.AddedNew {
 			readerAudit(d, r, res.Added.ID, "card_reader_added", map[string]any{"method": res.Added.MethodKey, "name": res.Added.Name, "kind": res.Added.Kind, "source": data.CardReaderSourceAuto, "found": true})
 		}
@@ -626,7 +633,7 @@ func registerCardReaderSettings(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		// Never trust the form: the reader must be in a fresh answer of the provider.
-		res := findReaders(r.Context(), d, stripeMethod, false)
+		res := findReaders(r.Context(), d, readersMethod(r.Context(), d, r.FormValue("method_key")), false)
 		var pick *cardreaders.ListedReader
 		for i := range res.Answer.Readers {
 			if res.Answer.Readers[i].ID == id {
@@ -641,7 +648,7 @@ func registerCardReaderSettings(mux *http.ServeMux, d *common.Deps) {
 		if mode == "" {
 			mode = readerModeOf(*pick)
 		}
-		c, added, err := addFoundReader(r.Context(), d, stripeMethod, res.PluginID, mode, *pick)
+		c, added, err := addFoundReader(r.Context(), d, res.MethodKey, res.PluginID, mode, *pick)
 		if err != nil {
 			fail(w, r, err)
 			return
@@ -842,4 +849,51 @@ func foundView(ctx context.Context, d *common.Deps, res readerFind, replace bool
 		fv.AutoAdded = res.Added.Name
 	}
 	return fv
+}
+
+// readersMethod is the payment method a Find readers action talks to: the
+// requested one when its plugin has the readers hook, else the one card
+// reader method that has it ("" when none, or several and none was asked
+// for). A Tap to Pay entry (config "tap": true, the signed and
+// install-validated phone capability) is the phone itself, not a card
+// reader: it is picked only when asked for or when it is the only entry with
+// the hook, so a plugin answering the hook for both its card reader entry and
+// its tap entry is not ambiguous.
+func readersMethod(ctx context.Context, d *common.Deps, want string) string {
+	plug := data.NewPluginRepo(d.Db)
+	entries, err := plug.ListPaymentEntries(ctx)
+	if err != nil {
+		return ""
+	}
+	want = strings.ToLower(strings.TrimSpace(want))
+	const several = "\x00" // ambiguous unless asked for
+	pick := func(found *string, key string) {
+		if *found != "" && *found != key {
+			*found = several
+		} else {
+			*found = key
+		}
+	}
+	reader, tap := "", ""
+	for _, e := range entries {
+		if ok, err := plug.HasActiveHook(ctx, e.PluginID, readersHook(e.EntryKey)); err != nil || !ok {
+			continue
+		}
+		if want != "" && e.EntryKey == want {
+			return want
+		}
+		if plugins.IsTapEntryConfig(e.ConfigJSON) {
+			pick(&tap, e.EntryKey)
+		} else {
+			pick(&reader, e.EntryKey)
+		}
+	}
+	found := reader
+	if found == "" {
+		found = tap
+	}
+	if want != "" || found == several {
+		return ""
+	}
+	return found
 }

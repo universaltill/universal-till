@@ -531,7 +531,7 @@ func Run(ctx context.Context) error {
 	// paths.Data("secrets", ...) — never cwd-relative (ADR-0003).
 	secrets.SetDefault(secrets.NewKeyStore(pages.SecretsKeyFetcher(settingsStore, lantls.NewPeerClient(15*time.Second))))
 
-	// ADR-0194: the App Store build ships the Stripe and SumUp plugins inside
+	// ADR-0194: the App Store build ships the first-party payment plugins inside
 	// the app. Register the lock verifier the wasm loader consults, then put
 	// the verified bundle on disk (first install disabled) BEFORE plugins.Init
 	// loads the rows. Best-effort: a refused bundle is logged, never fatal.

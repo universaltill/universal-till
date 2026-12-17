@@ -7,7 +7,7 @@
 // aux, restore); the v1 plaintext still applies as kind secret.
 //
 // What may be written is decided by the manifest, never by this package: the
-// compiled SumUp allow-list is gone. The seam is Manifest (production:
+// compiled per-provider allow-list is gone. The seam is Manifest (production:
 // plugins.VerifiedManifestSettings, wired in internal/pages); a failure to
 // read it is retryable, a manifest that does not verify is refused.
 //

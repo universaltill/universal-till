@@ -2579,9 +2579,15 @@ func TestTenderHandler_ChangedPaymentOnSameBasketGetsDifferentIdempotencyKey(t *
 	// different payment, not a retry of the first. (Both cover the 120
 	// total: since ut-docs#2975 an underpaying amount is refused before
 	// authorize and would never reach the plugin gate this test probes.)
-	for _, amount := range []int{120, 130} {
+	// ut-docs#8465: a card over the total is refused before authorize now, so
+	// the changed payment is a card 1.00 + cash 0.20 split instead of 1.30.
+	for _, amount := range []int{120, 100} {
+		legs := fmt.Sprintf(`{"method":"demopay","amount":%d}`, amount)
+		if amount < 120 {
+			legs += fmt.Sprintf(`,{"method":"cash","amount":%d}`, 120-amount)
+		}
 		req := httptest.NewRequest(http.MethodPost, "/api/pos/tender",
-			strings.NewReader(fmt.Sprintf(`{"payments":[{"method":"demopay","amount":%d}],"offline":true}`, amount)))
+			strings.NewReader(`{"payments":[`+legs+`],"offline":true}`))
 		req.Header.Set("Content-Type", "application/json")
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)

@@ -603,7 +603,7 @@ func (eb *EventBus) publishWithID(ctx context.Context, id, eventType string, pay
 		}
 	}
 
-	// ADR-0260: a payment event that carries a host credential (a Stripe App
+	// ADR-0260: a payment event that carries a host credential (a provider app
 	// access token) goes only to the plugin named in payload.plugin_id; any
 	// other subscriber of the same event gets the payload without it.
 	credOwner, credRedacted := splitHostCredential(eventType, payloadBytes)

@@ -2,8 +2,11 @@
 // Self-contained, offline (ADR-0003). Modes via <body data-osk>:
 //   auto (default) — only when the device reports a coarse pointer (touch)
 //   on / off       — force / disable
-// Layouts follow the page locale (<html lang>): en, tr, fa, ar, de, es; a
-// numeric pad serves number/tel/numeric-inputmode fields. Keys write into
+// Layouts are data (osk-layouts.js); the keyboard opens in the cashier's last
+// chosen layout, else the page locale's (<html lang>), and the globe key
+// switches language without touching the till's own UI language. A field
+// with data-osk-latin (the barcode/scan field) always gets the Latin layout
+// and no globe. A numeric pad serves number/tel/numeric-inputmode fields. Keys write into
 // the focused input and fire an `input` event so HTMX/Alpine listeners run;
 // Enter submits the input's form (requestSubmit → normal submit handlers),
 // unless a textarea opts into `data-osk-enter="newline"`: then Enter types a
@@ -12,9 +15,9 @@
   'use strict';
 
   // Both declared up here, not lower down where they'd read more
-  // naturally (next to guardField()/LAYOUTS's own users), because
+  // naturally (next to guardField()/DATA's own users), because
   // guardSweep() already runs a few lines down (from the enabled/
-  // touchstart setup) and, via guardField() → localeSupported(), needs
+  // touchstart setup) and, via guardField(), needs
   // both. A `var` initializer only runs when its own line executes,
   // unlike a function declaration — leaving either next to its natural
   // neighbor would leave it still `undefined` the first time guardSweep()
@@ -31,98 +34,36 @@
     ['7','8','9'],
     ['.','0','⌫']
   ];
-  var LAYOUTS = {
-    en: [
-      ['1','2','3','4','5','6','7','8','9','0'],
-      ['q','w','e','r','t','y','u','i','o','p'],
-      ['a','s','d','f','g','h','j','k','l'],
-      ['⇧','z','x','c','v','b','n','m','⌫'],
-      ['?123',',','SPACE','.','↵']
-    ],
-    tr: [
-      ['1','2','3','4','5','6','7','8','9','0'],
-      ['q','w','e','r','t','y','u','ı','o','p','ğ','ü'],
-      ['a','s','d','f','g','h','j','k','l','ş','i'],
-      ['⇧','z','x','c','v','b','n','m','ö','ç','⌫'],
-      ['?123',',','SPACE','.','↵']
-    ],
-    fa: [
-      ['۱','۲','۳','۴','۵','۶','۷','۸','۹','۰'],
-      ['ض','ص','ث','ق','ف','غ','ع','ه','خ','ح','ج','چ'],
-      ['ش','س','ی','ب','ل','ا','ت','ن','م','ک','گ'],
-      ['ظ','ط','ز','ر','ذ','د','پ','و','⌫'],
-      ['?123','،','SPACE','.','↵']
-    ],
-    ar: [
-      ['١','٢','٣','٤','٥','٦','٧','٨','٩','٠'],
-      ['ض','ص','ث','ق','ف','غ','ع','ه','خ','ح','ج','د'],
-      ['ش','س','ي','ب','ل','ا','ت','ن','م','ك','ط'],
-      ['ئ','ء','ؤ','ر','لا','ى','ة','و','ز','ظ','⌫'],
-      ['?123','،','SPACE','.','↵']
-    ],
-    // QWERTZ, not QWERTY — z and y are swapped vs `en` (real German physical
-    // keyboards), plus ü/ö/ä/ß where the real keyboard has them (ut-docs#1047).
-    // Shift+ß has no traditional single-character uppercase: the Unicode
-    // default (and 'de'-locale) case mapping is the two-character "SS" —
-    // verified directly: 'ß'.toLocaleUpperCase('de') === 'SS' — and insert()
-    // already accepts multi-character strings via setRangeText, so the
-    // existing `k.toLocaleUpperCase(baseLayout())` call in press()/render()
-    // needs no special-casing to produce this correctly.
-    de: [
-      ['1','2','3','4','5','6','7','8','9','0'],
-      ['q','w','e','r','t','z','u','i','o','p','ü'],
-      ['a','s','d','f','g','h','j','k','l','ö','ä'],
-      ['⇧','y','x','c','v','b','n','m','ß','⌫'],
-      ['?123',',','SPACE','.','↵']
-    ],
-    // QWERTY base + the accented vowels and ñ needed for real Spanish words
-    // (ut-docs#1047) — same "append the extra glyphs to the ends of the
-    // existing rows" shape `tr` already uses above, not a new dead-key/
-    // accent-layer mechanism. toLocaleUpperCase already maps each of these
-    // to its own accented uppercase (á → Á, ñ → Ñ, …) with no special-casing.
-    // ñ sits directly after l (not after í) — that's its real position on
-    // both the physical Spanish ISO keyboard and the ES mobile keyboards,
-    // and the single most position-critical key for a Spanish operator
-    // (independent review, ut-docs#1047: an earlier draft put í between l
-    // and ñ, displacing it).
-    es: [
-      ['1','2','3','4','5','6','7','8','9','0'],
-      // ü appended at the end, same "append to the row" pattern as
-      // tr/de above — needed for güe/güi words (pingüino, bilingüe,
-      // ut-docs#1147). No dead-key mechanism, so this is the only way
-      // to reach it.
-      ['q','w','e','r','t','y','u','i','o','p','á','é','ü'],
-      ['a','s','d','f','g','h','j','k','l','ñ','í'],
-      ['⇧','z','x','c','v','b','n','m','ó','ú','⌫'],
-      ['?123',',','SPACE','.','↵']
-    ],
-    sym: [
-      ['1','2','3','4','5','6','7','8','9','0'],
-      ['@','#','£','$','€','%','&','*','(',')'],
-      ['-','_','+','=','/',':',';','"','\''],
-      // ¡/¿ live in the shared sym layer, not the es-specific layout —
-      // every locale benefits from inverted punctuation on ?123
-      // (ut-docs#1148), placed next to their non-inverted counterparts.
-      ['!','¡','?','¿','~','<','>','[',']','⌫'],
-      ['ABC',',','SPACE','.','↵']
-    ],
+  var NUM_LAYERS = {
     num: NUM_ROWS.concat([['↵']]),
-    // Same digits/decimal/backspace rows as `num` (NUM_ROWS, above), plus a
-    // literal '-' key (ut-docs#1276) for the subset of numeric fields whose
-    // own HTML `pattern` declares they accept a leading minus (see
-    // isSigned(), below) — a cash-adjustment/payout amount, a stock-
-    // adjustment quantity. Kept as a SEPARATE layout rather than always
-    // showing '-' on `num`: most numeric fields (item quantities, tax
-    // rates, fee percentages, …) have no legitimate negative value, and a
-    // stray minus key there would just be one more way to submit garbage.
-    // '-' isn't a special key in press() — it falls through to the same
-    // default insert() every digit/`.` already uses, so no press() change
-    // is needed to wire it up.
+    // Same rows as `num`, plus a literal '-' key (ut-docs#1276) for the
+    // numeric fields whose own HTML `pattern` accepts a leading minus (see
+    // isSigned()). A separate layer: most numeric fields have no legitimate
+    // negative value. '-' falls through to press()'s default insert().
     numSigned: NUM_ROWS.concat([['-','↵']])
   };
+  // Language layouts are DATA (owner 2026-12-16: the cashier switches the
+  // keyboard's language with the globe key, the till's own language stays):
+  // web/public/osk-layouts.js, loaded just before this file and checked by
+  // web/osk_layouts_test.go. Nothing below knows any language by name.
+  var DATA = window.UT_OSK_LAYOUTS || { order: [], aliases: {}, symbols: [], layouts: {} };
+  // Keys that do something rather than type themselves.
+  var FN_KEYS = { '⇧': 1, '⌫': 1, '?123': 1, 'ABC': 1, '↵': 1, 'SPACE': 1, 'LANG': 1 };
+  // The cashier's last layout choice: per till (this browser), not secret.
+  var LAYOUT_STORE = 'ut.osk.layout';
+  var LONG_PRESS_MS = 450;
 
   var mode = (document.body.dataset.osk || 'auto');
-  if (mode === 'off') return;
+  // Owner 2026-12-16: tell the Android app whether our keyboard is the one in
+  // use, so it can also hold the system keyboard down natively (a no-op in a
+  // browser, or an app build without that bridge method).
+  function tellNative(blocked) {
+    try {
+      var k = window.AndroidKiosk;
+      if (k && typeof k.setSystemKeyboardBlocked === 'function') k.setSystemKeyboardBlocked(!!blocked);
+    } catch (e) { /* bridge gone: the page guard still applies */ }
+  }
+  if (mode === 'off') { tellNative(false); return; }
   // auto: show on anything that looks like a touch device. `pointer: coarse`
   // alone is unreliable on kiosk setups (a plugged-in mouse makes the PRIMARY
   // pointer fine even with a touchscreen), so also accept touch capability —
@@ -135,6 +76,8 @@
     window.addEventListener('touchstart', function once() {
       enabled = true;
       guardSweep(document);
+      reconsiderFocused();
+      tellNative(true);
       updateToggles();
       window.removeEventListener('touchstart', once);
       window.removeEventListener('click', enableFallback);
@@ -190,23 +133,17 @@
     // surfaces run on the same touch-first till hardware as checkout, not a
     // general-purpose office desktop.
     //
-    // Known residual gap, accepted (ut-docs#1262 review, non-blocking): the
-    // enable itself only takes effect inside the deferred timeout, so on
-    // the very FIRST tap of a misdetected device, the tapped field is
-    // FOCUSED (and the native keyboard's open/closed fate decided at focus
-    // time, per this file's own ut-docs#1022/#155 handling above) before
-    // guardSweep() has run — that one field can still pop the native
-    // keyboard once. Every tap after that first one, on this or any other
-    // field, is correctly guarded. Strictly better than the status quo this
-    // ticket reports (native keyboard forever), not a regression against
-    // any currently-passing case, and the same shape of gap the touchstart
-    // path itself carries on a genuinely fresh page's very first touch.
+    // The first tap of a misdetected device focuses the tapped field before
+    // this enable runs (formerly an accepted gap, ut-docs#1262 review):
+    // reconsiderFocused() now re-focuses it once guarded (owner 2026-12-16).
     var enableFallback = function () {
       window.removeEventListener('click', enableFallback);
       setTimeout(function () {
         if (enabled) return; // touchstart's own handler may have already run
         enabled = true;
         guardSweep(document);
+        reconsiderFocused();
+        tellNative(true);
         updateToggles();
       }, 0);
     };
@@ -218,6 +155,9 @@
     // (guardSweep/wantsOSK aren't defined yet lexically, but function
     // declarations are hoisted within this IIFE, so this call is safe.)
     guardSweep(document);
+    // A field focused before this deferred script ran (autofocus, a page
+    // script's .focus()) was focused unguarded: let the browser decide again.
+    reconsiderFocused();
   }
   // ut-docs#1022: keep sweeping as htmx swaps in new content, and as
   // anything else (Alpine, plugin-served fragments) mutates the DOM —
@@ -266,7 +206,46 @@
     });
   }
 
+  // Owner 2026-12-16 (two keyboards during first-run setup on an Android
+  // tablet): the system keyboard must never show while ours is on. The
+  // browser picks its keyboard at FOCUS time, so a field focused before it
+  // was guarded keeps the system keyboard even after inputmode="none" lands.
+  // Ways that happens: dialog.show() focusing a field it was appended with in
+  // the same task (the MutationObserver above runs only after), autofocus or
+  // a page script's .focus() before this deferred file ran, and the first tap
+  // on a device whose touch reads as a mouse (enable flips after it, #1262).
+  // reconsiderFocused() blurs and re-focuses such a field once it is guarded,
+  // so the browser decides again, now with inputmode="none".
+  function reconsiderFocused(el) {
+    el = el || document.activeElement;
+    if (!enabled || !el || !wantsOSK(el)) return;
+    guardField(el);
+    if (!oskGuarded.has(el)) return;
+    setTimeout(function () {
+      if (document.activeElement !== el) return;
+      el.blur();
+      try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); }
+    }, 0);
+  }
+  // Last resort, capture phase so it runs before any page handler: a field
+  // reaching focus unguarded (nothing above caught it) is guarded now and
+  // re-focused. composedPath()[0]: a field inside a shadow root.
+  document.addEventListener('focusin', function (ev) {
+    if (!enabled) return;
+    var t = ev.composedPath ? ev.composedPath()[0] : ev.target;
+    if (!t || !wantsOSK(t) || oskGuarded.has(t)) return;
+    reconsiderFocused(t);
+  }, true);
+  tellNative(enabled);
+
   var osk = null, current = null, shift = false, layer = '';
+  // `active` is the language layout id (osk-layouts.js); `layer` is what is
+  // on screen: 'letters' | 'sym' | 'num' | 'numSigned' | 'menu' (the globe's
+  // language list). `latinOnly`: the field has data-osk-latin (no globe).
+  var active = '', latinOnly = false;
+  // Long press on a key with accents (osk-layouts.js `longpress`) opens a
+  // strip of them; `altFired` stops that same press's lift from typing.
+  var lpTimer = 0, altFired = false;
   // Caps-lock latch (ut-docs#1835): two Shift taps within SHIFT_LATCH_MS of
   // each other, with no character typed in between, latch `shift` on
   // instead of it clearing after the next char. `shiftLatched` is the
@@ -282,9 +261,23 @@
   var lastKeyTapAt = 0;
   var KEY_TAP_FOCUS_MS = 800;
 
-  function baseLayout() {
-    var lang = (document.documentElement.lang || 'en').slice(0, 2);
-    return LAYOUTS[lang] ? lang : 'en';
+  // The layout the page's own UI language types in ('' = none: zh until an
+  // input method exists, or an unknown locale).
+  function localeLayoutId() {
+    var lang = (document.documentElement.lang || 'en').toLowerCase().split(/[-_]/)[0];
+    if (DATA.layouts[lang]) return lang;
+    var alias = DATA.aliases && DATA.aliases[lang];
+    return alias && DATA.layouts[alias] ? alias : '';
+  }
+  function latinLayoutId() {
+    return DATA.layouts.en ? 'en' : (DATA.order[0] || '');
+  }
+  // The cashier's own choice (globe key) wins over the page language.
+  function preferredLayoutId() {
+    var saved = '';
+    try { saved = localStorage.getItem(LAYOUT_STORE) || ''; } catch (e) { /* storage off */ }
+    if (saved && DATA.layouts[saved]) return saved;
+    return localeLayoutId() || latinLayoutId();
   }
 
   function isNumeric(el) {
@@ -297,15 +290,6 @@
       ? el.dataset.oskPrevInputmode
       : (el.getAttribute('inputmode') || '');
     return el.type === 'number' || el.type === 'tel' || im.match(/^(numeric|decimal|tel)$/);
-  }
-
-  // Whether LAYOUTS has a real (non-'en'-fallback) entry for the page's own
-  // locale — ut-docs#1022 review: LAYOUTS only covers en/tr/fa/ar, but the
-  // shop locale can be anything a language plugin ships (de, es, ...).
-  // guardField() uses this to decide whether pre-suppressing the native
-  // keyboard is actually safe for a given field — see there for why.
-  function localeSupported() {
-    return !!LAYOUTS[(document.documentElement.lang || 'en').slice(0, 2)];
   }
 
   // Whether a numeric field's own HTML `pattern` declares it accepts a
@@ -358,7 +342,7 @@
   // server-rendered guard is the only thing that's actually always there
   // in time for a field focused at load (the scan field's parse-time
   // preventScroll focus, ut-docs#3036), whichever of the two finishes first.
-  // (oskGuarded/LAYOUTS are both declared at the top of the file — see the
+  // (oskGuarded/DATA are both declared at the top of the file — see the
   // comment there for why.)
   //
   // Gated on `enabled`, same as guardSweep() below — not just for symmetry:
@@ -368,16 +352,17 @@
   // response root IS the field, an Alpine x-for clone, an oob swap) would
   // get suppressed even while OSK is fully disabled (ut-docs#1022 review).
   //
-  // Non-numeric fields are additionally skipped when localeSupported() is
-  // false: LAYOUTS has no layout for every locale a language plugin can
-  // ship (e.g. de, es — ut-docs#1022 review), and suppressing the native
-  // keyboard there with no usable replacement would trade "both keyboards
-  // pop, awkwardly" for "no keyboard at all, ever" — strictly worse for
-  // exactly the shops those locales serve. Numeric entry is exempt because
-  // the 'num' layer is just digits, which every locale can already use.
+  // Every OSK-able field is guarded, whatever the page language (owner
+  // 2026-12-16: "completely block the system keyboard when we have this").
+  // This used to skip text fields when the page locale had no layout of its
+  // own (ut-docs#1022 review), but show() still opened our keyboard there
+  // (Latin layout, globe to switch), so such a page showed BOTH keyboards:
+  // the double keyboard of the first-run report. The rule is now one
+  // invariant: a field our keyboard opens for is guarded before first focus.
+  // A shop that needs the device's own input method (e.g. Chinese) sets the
+  // on-screen keyboard to Off for that till.
   function guardField(el) {
     if (!enabled || !wantsOSK(el) || oskGuarded.has(el)) return;
-    if (!isNumeric(el) && !localeSupported()) return;
     oskGuarded.add(el);
     if (el.dataset.oskPrevInputmode === undefined) {
       el.dataset.oskPrevInputmode = el.getAttribute('inputmode') || '';
@@ -408,7 +393,16 @@
     osk.addEventListener('pointerdown', function (ev) {
       ev.preventDefault();
       lastKeyTapAt = Date.now();
+      clearTimeout(lpTimer);
+      altFired = false;
+      var held = ev.target.closest('button[data-k]');
+      if (held && layer === 'letters' && alternates(held.dataset.k)) {
+        lpTimer = setTimeout(function () { altFired = true; openAlt(held); }, LONG_PRESS_MS);
+      }
     });
+    osk.addEventListener('pointercancel', function () { clearTimeout(lpTimer); });
+    // A held finger must open the accent strip, not the browser's own menu.
+    osk.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
     // ut-docs#3274: iOS WebKit ignores the cancelled pointerdown for focus.
     // Its tap gesture moves focus AFTER pointerup, via the synthetic
     // mousedown, so cancel that too; the focusout keep-focus path below
@@ -416,6 +410,14 @@
     osk.addEventListener('mousedown', function (ev) { ev.preventDefault(); });
     osk.addEventListener('pointerup', function (ev) {
       lastKeyTapAt = Date.now();
+      clearTimeout(lpTimer);
+      // The lift of the long press that opened the accent strip types nothing.
+      if (altFired) { altFired = false; return; }
+      var alt = ev.target.closest('button[data-alt]');
+      if (alt) { closeAlt(); typeChar(alt.dataset.alt); return; }
+      var lang = ev.target.closest('button[data-lang]');
+      if (lang) { chooseLayout(lang.dataset.lang); return; }
+      closeAlt();
       var btn = ev.target.closest('button[data-k]');
       if (btn) press(btn.dataset.k);
     });
@@ -446,11 +448,60 @@
     return document.body.dataset.numberDecimal === ',' ? ',' : '.';
   }
 
+  function layout() {
+    return DATA.layouts[active] || DATA.layouts[latinLayoutId()] || null;
+  }
+
+  // Shift on a layout whose shift is "upper": letters type upper-case, in the
+  // layout's own locale (tr: i -> İ, de: ß -> SS). An explicit shift layer
+  // (ar, fa) types its keys as they are.
+  function upperCase() {
+    var L = layout();
+    return layer === 'letters' && shift && L && L.shift === 'upper';
+  }
+  function cased(k) {
+    return upperCase() && !FN_KEYS[k] ? k.toLocaleUpperCase(layout().locale) : k;
+  }
+  function alternates(k) {
+    // The barcode/scan field types plain Latin only: no accents there.
+    if (latinOnly) return null;
+    var L = layout();
+    var a = L && L.longpress && L.longpress[k];
+    return a && a.length ? a : null;
+  }
+
+  function bottomRow(swapKey, L) {
+    var row = [swapKey];
+    if (!latinOnly && DATA.order.length > 1) row.push('LANG');
+    return row.concat([L.punct[0], 'SPACE', L.punct[1], '↵']);
+  }
+
+  function langLabel() {
+    return document.body.getAttribute('data-osk-language') || '';
+  }
+
+  // Arabic-script combining marks (a range, not \p{Mn}: older kiosk WebKit).
+  var COMBINING = /^[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]+$/;
+
+  var GLOBE_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">' +
+    '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/>' +
+    '<path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z" ' +
+    'fill="none" stroke="currentColor" stroke-width="1.8"/></svg>';
+
   function render() {
-    var rows = LAYOUTS[layer];
+    var prevHeight = osk.getBoundingClientRect().height;
+    closeAlt();
+    osk.innerHTML = '';
+    osk.style.minBlockSize = '';
+    var L = layout();
+    if (layer === 'menu') { renderMenu(prevHeight); return; }
     var numPad = layer === 'num' || layer === 'numSigned';
     var dec = numPad ? decimalKey() : '.';
-    osk.innerHTML = '';
+    var rows;
+    if (numPad) rows = NUM_LAYERS[layer];
+    else if (!L) rows = [];
+    else if (layer === 'sym') rows = DATA.symbols.concat([bottomRow('ABC', L)]);
+    else rows = (shift && Array.isArray(L.shift) ? L.shift : L.letters).concat([bottomRow('?123', L)]);
     rows.forEach(function (row) {
       var r = document.createElement('div');
       r.className = 'osk-row';
@@ -461,13 +512,124 @@
         b.dataset.k = k;
         b.className = 'osk-key' +
           (k === 'SPACE' ? ' osk-space' : '') +
-          (k.length > 1 && k !== 'SPACE' && k !== 'لا' ? ' osk-fn' : '') +
+          (FN_KEYS[k] && k !== 'SPACE' ? ' osk-fn' : '') +
+          (k === 'LANG' ? ' osk-lang-key' : '') +
+          (layer === 'letters' && alternates(k) ? ' osk-has-alt' : '') +
           (k === '⇧' && shiftLatched ? ' osk-caps' : (k === '⇧' && shift ? ' osk-on' : ''));
-        b.textContent = k === 'SPACE' ? '' : (shift && k.length === 1 ? k.toLocaleUpperCase(baseLayout()) : k);
+        if (k === 'SPACE') {
+          // Space names the layout in use, as phone keyboards do.
+          b.textContent = L && !numPad ? L.name : '';
+        } else if (k === 'LANG') {
+          b.innerHTML = GLOBE_SVG;
+          b.appendChild(document.createTextNode(L.short));
+          b.setAttribute('aria-label', langLabel());
+          b.setAttribute('aria-haspopup', 'true');
+        } else if (L && L.labels && L.labels[k]) {
+          b.textContent = L.labels[k];
+          b.classList.add('osk-small');
+        } else {
+          // A lone combining mark (Arabic/Persian harakat) is drawn on a
+          // dotted circle so the key is readable; it still types the mark.
+          b.textContent = COMBINING.test(k) ? '◌' + k : cased(k);
+        }
         r.appendChild(b);
       });
       osk.appendChild(r);
     });
+  }
+
+  // The globe's language list, in the keyboard's own space (same height, so
+  // nothing on the page moves). A tap on a language switches and goes back
+  // to its letters.
+  function renderMenu(prevHeight) {
+    if (prevHeight > 0) osk.style.minBlockSize = prevHeight + 'px';
+    var menu = document.createElement('div');
+    menu.className = 'osk-menu';
+    menu.setAttribute('role', 'group');
+    menu.setAttribute('aria-label', langLabel());
+    var title = document.createElement('div');
+    title.className = 'osk-menu-title';
+    title.textContent = langLabel();
+    menu.appendChild(title);
+    var grid = document.createElement('div');
+    grid.className = 'osk-menu-grid';
+    DATA.order.forEach(function (id) {
+      var L = DATA.layouts[id];
+      if (!L) return;
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'osk-key osk-lang' + (id === active ? ' osk-on' : '');
+      b.dataset.lang = id;
+      b.setAttribute('aria-pressed', id === active ? 'true' : 'false');
+      b.setAttribute('lang', L.locale);
+      b.setAttribute('dir', L.dir);
+      // The tick, not only the colour, marks the layout in use.
+      b.textContent = (id === active ? '✓ ' : '') + L.name;
+      grid.appendChild(b);
+    });
+    menu.appendChild(grid);
+    osk.appendChild(menu);
+  }
+
+  function chooseLayout(id) {
+    if (!DATA.layouts[id]) return;
+    active = id;
+    try { localStorage.setItem(LAYOUT_STORE, id); } catch (e) { /* storage off: this page only */ }
+    layer = 'letters';
+    shift = false;
+    shiftLatched = false;
+    applyFieldDir(current);
+    render();
+    updateReservedHeight();
+  }
+
+  // Typing Arabic or Persian into a field that has no direction of its own:
+  // dir="auto" lets the browser put the caret and text right-to-left while
+  // the text starts with an RTL letter, and numbers keep their own order
+  // (nothing is reversed: insert() writes logical order). Never overrides a
+  // field's own dir.
+  function applyFieldDir(el) {
+    var L = layout();
+    if (!el || !L || L.dir !== 'rtl' || el.hasAttribute('dir')) return;
+    el.setAttribute('dir', 'auto');
+  }
+
+  function closeAlt() {
+    if (!osk) return;
+    var old = osk.querySelector('.osk-alt');
+    if (old) old.remove();
+  }
+
+  // The accent strip above a long-pressed key: a separate tap picks one.
+  function openAlt(btn) {
+    var alts = alternates(btn.dataset.k);
+    if (!alts || !btn.isConnected) return;
+    closeAlt();
+    var strip = document.createElement('div');
+    strip.className = 'osk-alt';
+    strip.setAttribute('role', 'group');
+    alts.forEach(function (a) {
+      var ch = cased(a);
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'osk-key';
+      b.dataset.alt = ch;
+      b.textContent = ch;
+      strip.appendChild(b);
+    });
+    osk.appendChild(strip);
+    var kr = btn.getBoundingClientRect(), or = osk.getBoundingClientRect();
+    var w = strip.offsetWidth, h = strip.offsetHeight;
+    var start = Math.max(4, Math.min(kr.left - or.left, or.width - w - 4));
+    strip.style.insetInlineStart = start + 'px';
+    strip.style.insetBlockStart = (kr.top - or.top - h - 6) + 'px';
+  }
+
+  function typeChar(ch) {
+    insert(ch);
+    // Only the momentary one-shot clears after a char; a latch persists
+    // until the Shift key itself is tapped again (press()'s case '⇧').
+    if (shift && !shiftLatched) { shift = false; render(); }
   }
 
   // ut-docs#1998: the CSS reservations (body.osk-padded, .payment-overlay,
@@ -481,7 +643,7 @@
   // getBoundingClientRect().height already includes #osk's own padding
   // (the safe-area-inset-bottom compensation) and border, so this is the
   // exact space the keyboard occupies, not an approximation of it. Every
-  // layer (LAYOUTS, above) currently renders exactly 5 rows via fixed-height
+  // layer (NUM_LAYERS / osk-layouts.js) currently renders exactly 5 rows via fixed-height
   // keys (.osk-key's min-block-size), so the real height doesn't vary
   // between layers today — but this is still called after every layer
   // switch (press()'s '?123'/'ABC' cases, below), not just once per show(),
@@ -549,7 +711,8 @@
         render();
         return;
       case '?123': layer = 'sym'; render(); updateReservedHeight(); return;
-      case 'ABC': layer = baseLayout(); render(); updateReservedHeight(); return;
+      case 'ABC': layer = 'letters'; render(); updateReservedHeight(); return;
+      case 'LANG': layer = 'menu'; render(); return;
       case 'SPACE': insert(' '); return;
       case '↵':
         if (current && current.tagName === 'TEXTAREA' && current.dataset.oskEnter === 'newline') {
@@ -565,10 +728,7 @@
         }
         return;
       default:
-        insert(shift && k.length === 1 ? k.toLocaleUpperCase(baseLayout()) : k);
-        // Only the momentary one-shot clears after a char; a latch persists
-        // until the Shift key itself is tapped again (case '⇧' above).
-        if (shift && !shiftLatched) { shift = false; render(); }
+        typeChar(cased(k));
     }
   }
 
@@ -610,7 +770,10 @@
     if (!osk) build();
     shift = false;
     shiftLatched = false;
-    layer = isNumeric(el) ? (isSigned(el) ? 'numSigned' : 'num') : baseLayout();
+    latinOnly = el.hasAttribute('data-osk-latin');
+    active = latinOnly ? latinLayoutId() : preferredLayoutId();
+    layer = isNumeric(el) ? (isSigned(el) ? 'numSigned' : 'num') : 'letters';
+    if (layer === 'letters') applyFieldDir(el);
     render();
     osk.classList.add('osk-open');
     // Measure AFTER osk-open flips display:none -> block (getBoundingClientRect
@@ -630,13 +793,8 @@
     // front, before it is ever focused (ut-docs#1022) — calling it again
     // here (idempotent: it no-ops once a field is in oskGuarded) is a
     // fallback for a field guardSweep() never reached (inserted between
-    // sweeps by something other than htmx or a DOM mutation), and — via
-    // guardField()'s own localeSupported() check — correctly stays a no-op
-    // for a non-numeric field on a locale LAYOUTS can't serve, same as the
-    // up-front sweep would have. Not duplicated inline here on purpose:
-    // an earlier version of this fix did, and that copy silently skipped
-    // the locale check, suppressing the native keyboard even where our OSK
-    // has nothing to offer instead.
+    // sweeps by something other than htmx or a DOM mutation). The capture-
+    // phase focusin guard (below) normally got there first.
     guardField(el);
     // Keep the focused field visible above the keyboard. Instant, not
     // smooth: a smooth scroll animates layout for ~300-500ms after the
@@ -662,6 +820,21 @@
     // hide() or a focus move inside the 60ms window: a hidden #osk reads
     // top=0, which would scroll the field to the top for nothing.
     if (!osk || !el.isConnected || current !== el || !osk.classList.contains('osk-open')) return;
+    liftAbove(el, el);
+  }
+
+  // Tester round 3 (2026-12-16, 1024x600): what a field shows under itself
+  // while typing (a customer search's results) went under the keyboard.
+  // UTOSK.reveal(target) lifts target's bottom above the keyboard too, but
+  // never moves the focused field (anchor) past its container's top edge,
+  // so the field being typed in stays visible. No-op with the keyboard shut.
+  window.UTOSK = window.UTOSK || {};
+  window.UTOSK.reveal = function (target) {
+    if (!osk || !current || !target || !target.isConnected || !osk.classList.contains('osk-open')) return;
+    liftAbove(target, current);
+  };
+
+  function liftAbove(el, anchor) {
     var oskTop = osk.getBoundingClientRect().top;
     // A sticky action bar lifted above the keyboard (stock-take, ut-docs#5852)
     // also covers the field: clear whichever edge is higher.
@@ -676,8 +849,9 @@
       var oy = cs.overflowY;
       if ((oy === 'auto' || oy === 'scroll') && a.scrollHeight > a.clientHeight) {
         // A field taller than the free space: keep its top inside this
-        // container's visible top edge (and the viewport's).
-        var r = el.getBoundingClientRect();
+        // container's visible top edge (and the viewport's). Revealing
+        // something under the field: the field's own top is the limit.
+        var r = anchor.getBoundingClientRect();
         var step = Math.min(remaining, r.top - Math.max(0, a.getBoundingClientRect().top) - OSK_GAP);
         if (step > 0) {
           var before = a.scrollTop;
@@ -690,7 +864,7 @@
       if (cs.position === 'fixed') return;
     }
     if (remaining > 0) {
-      var top = el.getBoundingClientRect().top;
+      var top = anchor.getBoundingClientRect().top;
       window.scrollBy(0, Math.min(remaining, top - OSK_GAP));
     }
   }
@@ -715,7 +889,9 @@
     // should not silently persist as UI state nothing is showing.
     shift = false;
     shiftLatched = false;
+    clearTimeout(lpTimer);
     if (!osk) return;
+    closeAlt();
     osk.classList.remove('osk-open');
     document.body.classList.remove('osk-padded');
   }

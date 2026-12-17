@@ -114,6 +114,8 @@ type payload struct {
 	Op       string `json:"op"`
 	Body     string `json:"body"`
 	Calls    int    `json:"calls"` // how many times to call (default 1)
+	// customers_names mode: the ids to ask for.
+	IDs []string `json:"ids"`
 }
 
 func main() { plugin.Run(plugin.Handlers{"*": handle}) }
@@ -198,6 +200,8 @@ func handle(ev plugin.Event) (any, error) {
 		return runHTTPLen(p.URL)
 	case "device_info":
 		return nil, runDeviceInfo(p.Cap)
+	case "customers_names":
+		return nil, runCustomersNames(p.IDs, p.Calls)
 	case "payment_call", "tap_request":
 		return nil, runPayment(p)
 	}
@@ -490,4 +494,23 @@ func runPayment(p payload) error {
 	}
 	out, _ := json.Marshal(map[string]any{"calls": calls})
 	return store(out)
+}
+
+// runCustomersNames calls customers_names `calls` times (default 1) and
+// records the last code and answer.
+func runCustomersNames(ids []string, calls int) error {
+	if calls < 1 {
+		calls = 1
+	}
+	results := map[string]any{}
+	for i := 0; i < calls; i++ {
+		names, err := plugin.CustomerNames(ids)
+		results["code"] = code(err)
+		if err == nil {
+			b, _ := json.Marshal(names)
+			results["names"] = string(b)
+		}
+	}
+	b, _ := json.Marshal(results)
+	return store(b)
 }

@@ -122,6 +122,9 @@ func newEnv(t *testing.T) *env {
 		Paid:        func(context.Context) bool { return e.paid },
 		UploadOptIn: func(context.Context) bool { return false },
 		Now:         func() time.Time { return e.now },
+		// The installed plugins' declared secrets (pages derives them from
+		// the verified manifests; core compiles in no list).
+		Wanted: []Wanted{{PluginID: stripeID, SettingKey: stripeKey}, {PluginID: sumupID, SettingKey: sumupKey}},
 	})
 	return e
 }

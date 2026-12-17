@@ -10,17 +10,17 @@ import (
 // The release bundles fetched by scripts/ci/fetch-bundled-plugins.sh sit in
 // embedded/<plugin id>/ ; the iOS/appstore build sets the bundledplugins tag.
 //
-// Every locked file is embedded by NAME, never by directory or glob: if the
-// fetch step was skipped or failed, `go build -tags bundledplugins` stops with
-// "pattern ...: no matching files found" instead of shipping an app with no
-// payment or tax plugins (ut-docs#6565, finding 19).
-// TestEmbedOnNamesEveryLockedFile keeps this list in step with
-// bundled.lock.json; add a line here whenever a plugin or a pinned file is
-// added to the lock.
+// The whole directory is embedded, never a glob or all: (owner ruling
+// 2026-12-16: which plugins are bundled is bundled.lock.json's data, core
+// code names none). The fetch is all-or-nothing, so a skipped or failed fetch
+// leaves only .gitkeep, which is not embeddable: `go build -tags
+// bundledplugins` then stops with "contains no embeddable files" instead of
+// shipping an app with no payment or tax plugins (ut-docs#6565, finding 19).
+// TestEmbeddedSetMatchesLock (run under the tag before every app build)
+// checks every locked file is present with its pinned hash, and Sync verifies
+// the bytes against the compiled lock again at boot.
 //
-//go:embed embedded/com.universaltill.payment-stripe/manifest.json embedded/com.universaltill.payment-stripe/bin/plugin.wasm embedded/com.universaltill.payment-stripe/locales/en.json
-//go:embed embedded/com.universaltill.payment-sumup/manifest.json embedded/com.universaltill.payment-sumup/bin/plugin.wasm embedded/com.universaltill.payment-sumup/locales/de.json embedded/com.universaltill.payment-sumup/locales/en.json embedded/com.universaltill.payment-sumup/locales/tr.json
-//go:embed embedded/com.universaltill.tax-uk/manifest.json embedded/com.universaltill.tax-uk/bin/plugin.wasm embedded/com.universaltill.tax-uk/content/index.html embedded/com.universaltill.tax-uk/locales/en-GB.json embedded/com.universaltill.tax-uk/locales/en.json
+//go:embed embedded
 var embeddedRoot embed.FS
 
 func embeddedFS() fs.FS {

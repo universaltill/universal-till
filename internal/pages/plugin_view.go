@@ -79,6 +79,7 @@ var pluginViewFiles = []string{
 	filepath.Join("web", "ui", "partials", "pos_alert.html"),
 	filepath.Join("web", "ui", "partials", "pluginview", "document.html"),
 	filepath.Join("web", "ui", "partials", "pluginview", "data.html"),
+	filepath.Join("web", "ui", "partials", "pluginview", "calendar.html"),
 	filepath.Join("web", "ui", "partials", "pluginview", "controls.html"),
 	filepath.Join("web", "ui", "partials", "pluginview", "poll.html"),
 }
@@ -111,6 +112,9 @@ type pluginViewBody struct {
 	// actions/poll swap into: "" for the page's own #plugin-view, or a
 	// content slot panel's id (ut-docs#3872, pluginSlotPanelIDRe).
 	Target string
+	// RefreshURL: the poll URL of a document that asked to refresh (G2), ""
+	// when it did not. Core builds it; the plugin never supplies a URL.
+	RefreshURL string
 	// ReadOnly draws no actions or forms (setup.wizard.steps: the wizard
 	// is auth-exempt, /plugin/ routes are not -- ut-docs#3872).
 	ReadOnly bool
@@ -142,6 +146,9 @@ type pluginViewAlert struct {
 	// PageFailed: a panel's paging request failed (plugin.view.page_failed,
 	// ut-docs#4114); the panel still shows the page it had.
 	PageFailed bool
+	// Key: a refused customer field's own message (owner 2026-12-16); the
+	// plugin was not asked.
+	Key string
 }
 
 // pluginJobPoll is what pluginview_poll renders.
@@ -194,7 +201,21 @@ func servePluginView(w http.ResponseWriter, r *http.Request, d *common.Deps, ent
 	// the whole page -- is the page's own container, so a request can
 	// never point the answer at core markup.
 	inSlot := false
+	// G3: the PIN dialog's retry answers into the panel's own message box;
+	// _pt (core's field, set by core) names the real panel. Core's approval
+	// fields are taken out of the post before anything decodes it.
+	var apPIN, apPanel string
+	if r.Method == http.MethodPost {
+		apPIN, apPanel = takeApprovalFields(w, r)
+	}
 	target := r.Header.Get("HX-Target")
+	retried := false
+	if apPanel != "" && (target == apPanel+"-alert" || (apPanel == "plugin-view" && target == "plugin-view-alert")) {
+		target, retried = apPanel, true
+	}
+	// G2: a document refresh asks the entry's own route again with core's own
+	// _refresh/_seen; an unchanged document answers 204 below.
+	refreshReq := r.Method == http.MethodGet && r.URL.Query().Has(pluginRefreshParam)
 	// ut-docs#6687: a panel-shaped target must be a panel of THIS entry's
 	// slot (as for the paging GET below), else 400 before any ask.
 	if t := target; htmx && (r.Method == http.MethodPost || (isPoll && fragment)) && pluginSlotPanelIDRe.MatchString(t) {
@@ -234,7 +255,7 @@ func servePluginView(w http.ResponseWriter, r *http.Request, d *common.Deps, ent
 	// The same URL answers differently per HX-Target (a slot panel, the
 	// overlay, the page): never one cache entry for all of them.
 	w.Header().Add("Vary", "HX-Target")
-	if htmx && fragment && entry.Slot == "" && r.Header.Get("HX-Target") == pluginOverlayTargetID {
+	if htmx && fragment && entry.Slot == "" && target == pluginOverlayTargetID {
 		body.Target = pluginOverlayTargetID
 		inOverlay = true
 	}
@@ -263,6 +284,8 @@ func servePluginView(w http.ResponseWriter, r *http.Request, d *common.Deps, ent
 	// The action post, kept for a no-JS refill; formRead: it parsed.
 	var sub pluginview.Submission
 	formRead := false
+	// customerKey: a refused customer field's message (resolvePostedCustomers).
+	customerKey := ""
 	switch {
 	case isPoll:
 		// A job's poll (ADR-0121 §8): never asks the plugin.
@@ -298,6 +321,36 @@ func servePluginView(w http.ResponseWriter, r *http.Request, d *common.Deps, ent
 			break
 		}
 		formRead = true
+		// Owner 2026-12-16: a customer field's id is verified (or a typed new
+		// customer matched or created) before the plugin is asked.
+		if key := resolvePostedCustomers(r, d, entry.PluginID, &sub); key != "" {
+			err, customerKey = errCustomerField, key
+			failStatus = http.StatusBadRequest
+			break
+		}
+		// G3: an action the plugin's latest document marked approve:"manager"
+		// asks the manager PIN in core's dialog first; the plugin is asked only
+		// after. Decided from core's memory of that document, never the post.
+		var approval *plugins.ConnectApproval
+		if rule, need := approvalFor(entry, sub.Action); need {
+			if inOverlay || len(ups) > 0 || isMultipartForm(r) {
+				http.Error(w, "this action cannot be approved here", http.StatusBadRequest)
+				return
+			}
+			panelTarget := body.Target
+			if panelTarget == "" {
+				panelTarget = "plugin-view"
+			}
+			elev, ok := approvalPrompt(w, r, d, entry, sub.Action, rule, apPIN, panelTarget, r.PostForm)
+			if !ok {
+				return
+			}
+			approval = &plugins.ConnectApproval{By: elev.ApproverID, Actor: elev.ActorID, Role: "manager"}
+			if retried {
+				w.Header().Set("HX-Retarget", "#"+panelTarget)
+				w.Header().Set("HX-Reswap", "innerHTML")
+			}
+		}
 		// Staged uploads (ut-docs#3793) never outlive this ask — unless
 		// the answer is a job, which then owns them until it ends.
 		tokens := uploadTokens(ups)
@@ -313,6 +366,9 @@ func servePluginView(w http.ResponseWriter, r *http.Request, d *common.Deps, ent
 		// The operator is stamped once, here, so a job started from the
 		// answer belongs to the same request (ut-docs#4143).
 		actx := withAgentOperator(r.Context())
+		if approval != nil {
+			actx = plugins.WithConnectApproval(actx, *approval)
+		}
 		if inOverlay {
 			actx = withOverlaySeam(actx) // ut-docs#7206: validated for sell.overlay
 		}
@@ -346,6 +402,7 @@ func servePluginView(w http.ResponseWriter, r *http.Request, d *common.Deps, ent
 	}
 
 	if err == nil && redirect != "" {
+		redirect = sellOverlayRedirect(r, d, entry.PluginID, redirect)
 		if htmx {
 			w.Header().Set("HX-Redirect", redirect)
 			w.WriteHeader(http.StatusOK)
@@ -362,8 +419,29 @@ func servePluginView(w http.ResponseWriter, r *http.Request, d *common.Deps, ent
 	case doc != nil:
 		body.View = doc.Prepare(locale)
 		resolveAgentConfirms(r.Context(), d, &body.View, entry.PluginID, locale)
+		resolveCustomerFields(r, d, &body.View)
+		body.View.Seal()
+		rememberApprovals(entry, body.View)
+		if refreshReq && htmx && fragment && body.View.Seen != "" && r.URL.Query().Get(pluginSeenParam) == body.View.Seen {
+			// Nothing changed since the last draw: swap nothing, so focus and
+			// the screen reader stay where they are.
+			w.Header().Set("Cache-Control", "no-store")
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if !inOverlay {
+			body.RefreshURL = refreshURL(entry.Route, pluginViewParams(r), body.View)
+		}
 		if inOverlay {
-			signOverlaySuggestions(&body.View, entry.PluginID)
+			var inBasket func(string, string) bool
+			if d.Engine != nil {
+				inBasket = d.Engine.HasPluginRef
+			}
+			saleCustomer := ""
+			if d.Engine != nil {
+				saleCustomer = d.Engine.CustomerID()
+			}
+			signOverlaySuggestions(&body.View, entry.PluginID, inBasket, saleCustomer)
 		}
 		switch {
 		case panelGet:
@@ -393,7 +471,7 @@ func servePluginView(w http.ResponseWriter, r *http.Request, d *common.Deps, ent
 	}
 	alert := pluginViewAlert{ID: alertID}
 	if keepFailed {
-		alert = pluginViewAlert{ID: alertID, Busy: body.JobBusy, Failed: !body.JobBusy}
+		alert = pluginViewAlert{ID: alertID, Busy: body.JobBusy, Failed: !body.JobBusy && customerKey == "", Key: customerKey}
 		if panelGet {
 			alert = pluginViewAlert{ID: alertID, PageFailed: true}
 		}
@@ -406,6 +484,7 @@ func servePluginView(w http.ResponseWriter, r *http.Request, d *common.Deps, ent
 			action, posted = sub.Action, sub.Posted
 		}
 		if v, ok := pluginViewRefilled(r.Context(), d, entry, locale, action, posted); ok {
+			resolveCustomerFields(r, d, &v)
 			body = pluginViewBody{Route: entry.Route, View: v}
 		} else {
 			// No view to show: the body's own notice, as before.
@@ -419,7 +498,7 @@ func servePluginView(w http.ResponseWriter, r *http.Request, d *common.Deps, ent
 		// A slot panel's heading is the body's own title (pluginview_slot),
 		// kept on a failed, busy or job answer too so the operator still
 		// sees which plugin's panel it is (ut-docs#3872 review).
-		if !docTitle {
+		if !docTitle && !pluginSlotCollapsible(entry.Slot) {
 			body.View.Title = title
 		}
 		docTitle = false
@@ -433,11 +512,11 @@ func servePluginView(w http.ResponseWriter, r *http.Request, d *common.Deps, ent
 	}
 	funcs := httpx.FuncsFor(locale)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if isPoll || panelGet {
+	if isPoll || panelGet || refreshReq {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 
-	if htmx && (r.Method == http.MethodPost || (isPoll && fragment) || inOverlay || panelGet) {
+	if htmx && (r.Method == http.MethodPost || (isPoll && fragment) || inOverlay || panelGet || (refreshReq && fragment)) {
 		render := httpx.RenderWith(pluginViewFiles, funcs)
 		if keepFailed {
 			// Swap nothing (the form keeps the operator's input, file and
@@ -460,6 +539,10 @@ func servePluginView(w http.ResponseWriter, r *http.Request, d *common.Deps, ent
 		}
 		// Any other answer clears a stale failure notice.
 		render("pluginview_alert", pluginViewAlert{ID: alertID, OOB: true})(w, r)
+		if inSlot && !body.Unavailable && body.Job == nil {
+			// The collapsed card's header line follows the live document.
+			render("pluginview_summary_oob", map[string]string{"ID": body.Target, "Summary": slotSummary(body.View)})(w, r)
+		}
 		return
 	}
 	page := map[string]any{
@@ -508,8 +591,8 @@ func pluginViewParams(r *http.Request) map[string]string {
 	sort.Strings(keys)
 	out := map[string]string{}
 	for _, k := range keys {
-		if k == pluginJobParam {
-			continue // core's job poll parameter (ADR-0121 §8), never the plugin's
+		if k == pluginJobParam || k == pluginRefreshParam || k == pluginSeenParam {
+			continue // core's job poll and refresh parameters (ADR-0121 §8, G2), never the plugin's
 		}
 		if len(out) == pluginViewMaxParams {
 			break
@@ -547,6 +630,11 @@ func pluginViewContext(ctx context.Context, d *common.Deps, pluginID string) (pl
 		return pluginview.Context{}, err
 	}
 	c := pluginview.Context{PluginID: pluginID, OwnKeys: pluginOwnLocaleKeys(d, pluginID)}
+	// link_hosts: the hosts this plugin's own manifest allows a `link` to
+	// (none declared, or a manifest that cannot be read: no link is drawn).
+	if man, ok, err := plugins.InstalledManifest(ctx, d.Db, pluginID); err == nil && ok && man != nil {
+		c.LinkHosts = man.LinkHosts
+	}
 	for _, e := range entries {
 		if e.PluginID != pluginID || e.Route == "" {
 			continue
@@ -630,6 +718,11 @@ func askPluginAction(ctx context.Context, d *common.Deps, entry data.PageEntryRo
 	if sub.RowPosted {
 		payload["row"] = sub.Row
 	}
+	// G3: the manager who approved this action with their PIN (core's page
+	// layer stamped it on ctx only after the PIN was accepted). Never the PIN.
+	if a, ok := plugins.ConnectApprovalFrom(ctx); ok {
+		payload["approved"] = map[string]string{"by": a.By, "role": a.Role}
+	}
 	raw, vctx, err := askPluginUIAs(ctx, d, entry, perm, pluginViewTimeout, pluginActionAskEvent, payload)
 	if err != nil {
 		return pluginview.ActionAnswer{}, vctx, nil, err
@@ -664,6 +757,9 @@ func askPluginUIAs(ctx context.Context, d *common.Deps, entry data.PageEntryRow,
 		vctx.Seam = pluginview.SeamSellOverlay
 		vctx.ViewSales = pluginHoldsViewSales(ctx, d, entry.PluginID)
 	}
+	// Owner 2026-12-16: a customer field (and an overlay's customer on the
+	// sale) for a plugin holding customers:pick.
+	vctx.CustomersPick = pluginHoldsCustomersPick(ctx, d, entry.PluginID)
 	// ADR-0149 §6 (ut-docs#3699): every ui.* ask says who is asking. Set
 	// on the caller's map, so a job started from an action answer
 	// (startPluginJob reuses the payload) carries it too.

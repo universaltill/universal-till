@@ -1081,7 +1081,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// Payment-provider refund (payment-provider contract): if the refund
 		// method belongs to a payment plugin that hooks `payment.<key>.refund`,
 		// it gets a BLOCKING call BEFORE the return is recorded — the provider
-		// must actually send the money back (e.g. refund the Stripe charge),
+		// must actually send the money back (e.g. refund the card charge),
 		// and a failed provider refund must stop the return. No subscriber =
 		// no gate (cash and hook-less methods behave as before).
 		//
@@ -1320,7 +1320,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			}
 			var refundExit *plugins.HandlerExitError
 			if errors.As(blocked, &refundExit) {
-				noteHostCredentialDecline(refundCtx, d, refundExit.DeclineCode())
+				noteHostCredentialDecline(refundCtx, d, method, refundExit.DeclineCode())
 			}
 			declineKey := refundDeclineKey(blocked)
 			if declineKey == "refund.error.outcome_unknown" || declineKey == "refund.error.partial" {
@@ -1706,7 +1706,7 @@ func blockingPaymentEventDispatch(ctx context.Context, d *common.Deps, method, s
 			}
 		}
 		payload["plugin_id"] = e.PluginID
-		// ADR-0260: a Stripe App shop's short-lived token rides on this one
+		// ADR-0260: an app-connected shop's short-lived token rides on this one
 		// call only, added to a copy at the last moment (never journaled).
 		// An app shop without a token is declined here, never sent to the
 		// plugin (which would use an old stored key).
@@ -1930,6 +1930,10 @@ const (
 // unknown code or no code, keeps the generic decline. The code is only ever
 // compared, never shown.
 func refundDeclineKey(err error) string {
+	if errors.Is(err, plugins.ErrHandlerKilled) {
+		// Killed at its deadline: the refund may have been made (review T1).
+		return "refund.error.outcome_unknown"
+	}
 	var exitErr *plugins.HandlerExitError
 	if errors.As(err, &exitErr) {
 		switch exitErr.DeclineCode() {

@@ -29,6 +29,12 @@ import (
 //     it refuses with no network request; inside one, every identifier in the
 //     outgoing body comes from the binding, and the answer is the neutral
 //     envelope without secrets.
+//     A provider whose payment entry declares connect.custody "relay"
+//     (ADR-0265, card 8548) is instead sent to the cloud relay
+//     (paybroker relay.go): any op name, only from the plugin that owns the
+//     provider (relayCallAllowed); core adds the binding of the bound
+//     authorize/refund, and the refund op runs only under a refund dispatch
+//     and only for the tender's own payment reference.
 //   - tap_to_pay_request(json): starts the phone's tap sheet. Needs
 //     device:tap_to_pay and a bound AUTHORIZE dispatch. The plugin's JSON is
 //     ignored: amount, currency and key come from core's binding, core writes
@@ -80,6 +86,10 @@ func hostPaymentProviderCall(ctx context.Context, m api.Module, pPtr, pLen, oPtr
 	if !ok1 || !ok2 || !ok3 || len(body) > paybroker.MaxRequestBytes {
 		return hostErrInvalid
 	}
+	if !relayCallAllowed(ctx, s.pluginID, string(provider)) {
+		logging.L().Warnf("[wasm:%s] payment_provider_call: relay of a provider it does not own refused", s.pluginID)
+		return hostErrDenied
+	}
 	// The binding is the one HandleEvent validated, never whatever the call
 	// context happens to carry (a non-gate event, a hop, a schedule tick).
 	callCtx := paybroker.WithBinding(ctx, paybroker.Binding{})
@@ -88,6 +98,13 @@ func hostPaymentProviderCall(ctx context.Context, m api.Module, pPtr, pLen, oPtr
 	}
 	out, err := paybroker.Call(callCtx, paybroker.CallerHostFn, string(provider), string(op), body)
 	if err != nil {
+		if errors.Is(err, paybroker.ErrNoDispatch) && paybroker.IsRelay(string(provider)) {
+			// A relay provider's plugin reads a host code as a lost reply
+			// (outcome unknown). Core refused before sending anything, so it
+			// is answered as a clean refusal it can decline on (review T2).
+			logging.L().Warnf("[wasm:%s] payment_provider_call %s/%s refused: no_dispatch", s.pluginID, provider, op)
+			return writeGuest(m, dstPtr, dstCap, errorAnswer(err))
+		}
 		if errors.Is(err, paybroker.ErrNotAllowed) || errors.Is(err, paybroker.ErrNoDispatch) {
 			// Refused before any request: the plugin is not entitled to this.
 			logging.L().Warnf("[wasm:%s] payment_provider_call %s/%s refused: %s", s.pluginID, provider, op, paybroker.ErrorCode(err))
@@ -96,6 +113,21 @@ func hostPaymentProviderCall(ctx context.Context, m api.Module, pPtr, pLen, oPtr
 		return writeGuest(m, dstPtr, dstCap, errorAnswer(err))
 	}
 	return writeGuest(m, dstPtr, dstCap, out)
+}
+
+// relayCallAllowed: a relay provider's calls (custody relay, card 8548) reach
+// the cloud with the shop's credential and carry the provider's own protocol,
+// so only the plugin that owns the provider (declares it as a payment entry
+// key) may make them. Any other provider answers true: its own rules apply
+// (the op matrix and the dispatch binding).
+func relayCallAllowed(ctx context.Context, pluginID, provider string) bool {
+	if !paybroker.IsRelay(provider) {
+		return true
+	}
+	connectMu.RLock()
+	be := connectBackend
+	connectMu.RUnlock()
+	return be != nil && be.OwnsProvider(ctx, pluginID, provider)
 }
 
 func hostTapToPayRequest(ctx context.Context, m api.Module, _, _, dstPtr, dstCap uint32) int32 {

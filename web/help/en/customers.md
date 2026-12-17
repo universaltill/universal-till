@@ -29,6 +29,18 @@ If the email or phone matches a customer you already have, the till shows who an
 
 On the sale screen the person icon in the footer attaches a customer to the sale: type two letters of the name or four digits of the phone and tap the customer. The list shows only a name and the last three phone digits. **Remove from sale** detaches them. Managers can also add a new customer from there; a cashier can too when **Settings → Customers → Cashiers may add customers** is on (it is on by default for a barber or salon shop).
 
+### The customer card
+
+Once a customer is on the sale, the footer shows their card: the name, the first line of the newest note (with when and by whom it was written, or **No notes yet**) and two buttons. **Notes** opens all notes, newest first, with a box to add one; **History** opens the customer's 10 most recent visits (date, receipt number, total and what they had), **All purchases in the journal**, and, for a manager, **Open customer page**. Both open in a panel over the sale screen: the sale stays exactly as it is, and **Close** brings you back to it. **Remove from sale** sits beside the card.
+
+Anyone at the till can read the card of the customer on the current sale (only that customer: other customers' notes need a manager). Adding a note needs the same right as adding a customer at the till (a manager, or a cashier when **Cashiers may add customers** is on). Notes are changed or deleted only by a manager on the customer's page. Notes work without the internet; on an additional till they are read-only. They are never printed on a receipt or shown on the customer display.
+
+### Customers in a plugin's screens
+
+A plugin you allowed to **pick customers** (for example an appointment calendar) shows the same customer box in its own forms: type two letters of the name or four digits of the phone and tap the customer, or pick one of your **Recent** customers. Once chosen, the box shows the customer card (newest note, **Notes**, **History**) and a **Change** button. **New customer** opens a short form (name, phone, email; the offers tick is for a manager only and starts unticked). The customer is added only when you save the plugin's form. If the phone or email already belongs to a customer, that customer is used instead of adding a second one; if it belongs to more than one, nothing is added and the box asks you to search and pick the right one. Adding needs the same right as on the sale screen (a manager, or a cashier when **Cashiers may add customers** is on), and a cashier may add at most 30 customers an hour.
+
+The plugin only gets the customer's id and first name. Phone, email, address and notes stay in your customer list. A plugin can also put its visit's customer on the current sale; it never replaces a customer you already chose. **Remove from sale** still works as usual.
+
 ## A customer's page
 
 The top shows the name and **Remove customer**. Three tabs sit below.

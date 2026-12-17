@@ -145,6 +145,9 @@ func TestParseManifest_ABI3AcceptsEdges(t *testing.T) {
 	}
 	for _, slot := range contentSlots {
 		extra := `,"entries":[{"type":"page","key":"p","label":"P","route":"/plugin/t/p","slot":"` + slot + `"}]`
+		if slot == ProvidersSlot {
+			extra = `,"canonical_type":"payment"` + extra
+		}
 		if _, err := ParseManifest(strings.NewReader(manifestWith(extra))); err != nil {
 			t.Fatalf("slot %q refused: %v", slot, err)
 		}
@@ -190,8 +193,27 @@ func TestParseManifest_RefusesIDInCoreEventNamespace(t *testing.T) {
 	}
 }
 
+// payments.providers (ADR-0121 s7 amendment, 2026-12-15): a payment plugin's
+// setup card on Settings > Payments > Card readers. Only a plugin whose
+// canonical_type is payment may fill it.
+func TestParseManifest_ProvidersSlotIsForPaymentPluginsOnly(t *testing.T) {
+	entry := `,"entries":[{"type":"page","key":"setup","label":"P","route":"/plugin/t/setup","view":"t.setup","slot":"payments.providers"}]`
+	if _, err := ParseManifest(strings.NewReader(manifestWith(`,"canonical_type":"payment"` + entry))); err != nil {
+		t.Fatalf("a payment plugin's providers slot refused: %v", err)
+	}
+	for _, ct := range []string{``, `,"canonical_type":"integration"`, `,"canonical_type":"page"`} {
+		_, err := ParseManifest(strings.NewReader(manifestWith(ct + entry)))
+		if err == nil || !strings.Contains(err.Error(), "payments.providers") || !strings.Contains(err.Error(), "payment") {
+			t.Errorf("%q: err=%v, want a refusal naming the slot and the payment type", ct, err)
+		}
+	}
+	if !isContentSlot(ProvidersSlot) {
+		t.Error("payments.providers is a content slot")
+	}
+}
+
 func TestContentSlots_AreADR0121Six(t *testing.T) {
-	want := []string{"item.edit.actions", "reports.panels", "setup.wizard.steps", "eod.footer", "settings.sections", "admin.pages"}
+	want := []string{"item.edit.actions", "reports.panels", "setup.wizard.steps", "eod.footer", "settings.sections", "admin.pages", "payments.providers"}
 	if strings.Join(contentSlots, ",") != strings.Join(want, ",") {
 		t.Fatalf("contentSlots = %v, want %v", contentSlots, want)
 	}

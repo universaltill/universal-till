@@ -9,20 +9,23 @@ import (
 // Reader find details (ADR-0260, card #8204): the answer of the payment plugin's
 // `payment.<key>.readers` hook with {"op":"list"}. Core keeps only the fields
 // it shows, never the plugin's other fields (a serial number or an IP address
-// must not reach a page or a log), and never a row whose id is not a Stripe
-// Terminal reader id.
+// must not reach a page or a log), and never a row whose id is not reader-id
+// shaped (IsReaderID). Core names no provider (owner ruling 2026-12-16).
 
 const (
 	// MaxListRows bounds one list answer (the same cap as one state call).
 	MaxListRows = MaxRefsPerCall
 	// MaxLabelRunes caps a reader label before it is shown or stored.
-	MaxLabelRunes = 40
+	MaxLabelRunes = 80 // the stored name is cut later at a word boundary (foundReaderName)
 )
 
-var readerIDRE = regexp.MustCompile(`^tmr_[A-Za-z0-9]{1,64}$`)
+// readerIDRE is the generic shape of a provider's reader id: a short
+// lower-case prefix, "_", then 1..64 letters or digits (the shape the card
+// reader APIs use). A typed serial with no prefix is not one.
+var readerIDRE = regexp.MustCompile(`^[a-z][a-z0-9]{0,15}_[A-Za-z0-9]{1,64}$`)
 
-// IsReaderID reports whether s looks like a Terminal reader id (tmr_ + 1..64
-// letters or digits). A typed serial such as TESTS710 is not one.
+// IsReaderID reports whether s looks like a provider's reader id. A typed
+// serial such as TESTS710 is not one.
 func IsReaderID(s string) bool { return readerIDRE.MatchString(s) }
 
 // ListedReader is one row of a list answer.
@@ -48,9 +51,12 @@ type ListAnswer struct {
 var knownListErrors = map[string]bool{
 	"reader_mode_mismatch": true, "invalid_host_credential": true, "invalid_secret_key": true,
 	"key_lacks_terminal_read": true, "no_secret_key": true, "invalid_location": true,
-	"network_error": true,
-	"stripe_error":  true, // core-neutral:allow ADR-0260 a known error code of the Stripe list op, shown as a label only
+	"network_error": true, "provider_error": true,
 }
+
+// providerOwnErrorRE is a plugin's "<provider id>_error" code: its provider's
+// own API failed. Shown as the generic provider_error label, whatever the id.
+var providerOwnErrorRE = regexp.MustCompile(`^[a-z][a-z0-9]{0,31}_error$`)
 
 // ParseListAnswer maps a plugin's list answer. A malformed, empty or
 // oversize answer is an empty list with no error; an error code outside the
@@ -77,8 +83,11 @@ func ParseListAnswer(raw json.RawMessage) ListAnswer {
 	}
 	if body.Error != "" {
 		out.Error = "unknown"
-		if knownListErrors[body.Error] {
+		switch {
+		case knownListErrors[body.Error]:
 			out.Error = body.Error
+		case providerOwnErrorRE.MatchString(body.Error):
+			out.Error = "provider_error"
 		}
 	}
 	for _, r := range body.Readers {

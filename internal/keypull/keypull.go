@@ -22,6 +22,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,14 +37,14 @@ import (
 // the secret setting key the plugin reads.
 type Wanted struct{ PluginID, SettingKey string }
 
-// Defaults are the provider keys the cloud serves today (ut-cloud
-// providerkeys.StripePluginID / SumUpPluginID). The SumUp merchant code
-// travels as aux of the SumUp key and is written to the SumUp plugin's own
-// setting by the apply.
-var Defaults = []Wanted{
-	{PluginID: "com.universaltill.payment-stripe", SettingKey: "stripe_secret_key"}, // core-neutral:allow ADR-0258 paid-shop key pull names the two providers the cloud serves until the cloud sends the list
-	{PluginID: "com.universaltill.payment-sumup", SettingKey: "sumup_api_key"},      // core-neutral:allow ADR-0258 same reviewed exception
-}
+// MaxItems is the most items one pull may ask for (the cloud's bound).
+const MaxItems = 20
+
+// Core compiles in no provider key list (owner ruling 2026-12-16): which
+// secrets a till may pull is the caller's WantedFn, derived from the
+// installed plugins' verified manifests. Aux values a provider sends with a
+// key (an account code) are written to the plugin's own settings by the
+// apply.
 
 // Status labels (one short word each; the settings page maps them to a chip).
 const (
@@ -60,6 +61,9 @@ const (
 	StatusRefused      = "refused"
 	StatusNoTillKey    = "no_till_key"
 	StatusNotEnrolled  = "not_enrolled"
+	// StatusNotHeld: the secret is past the MaxItems cap, so the cloud does
+	// not hold it and the till does not pull it (ADR-0266 E266-2).
+	StatusNotHeld = "not_held"
 )
 
 // Trigger is why a pull runs; each has its own minimum gap.
@@ -111,9 +115,12 @@ type Config struct {
 	Paid func(ctx context.Context) bool
 	// UploadOptIn is the owner's opt-in for a free shop to upload a typed key.
 	UploadOptIn func(ctx context.Context) bool
-	Wanted      []Wanted
-	HTTP        *http.Client
-	Now         func() time.Time
+	// Wanted is a fixed list (tests); WantedFn, when set, is asked instead on
+	// every pull so a newly installed plugin's declared secret is included.
+	Wanted   []Wanted
+	WantedFn func(ctx context.Context) []Wanted
+	HTTP     *http.Client
+	Now      func() time.Time
 }
 
 // Client is the pull/upload client.
@@ -139,9 +146,6 @@ func New(cfg Config) *Client {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	if cfg.Wanted == nil {
-		cfg.Wanted = Defaults
-	}
 	if cfg.HTTP == nil {
 		c := netaccess.NewClient(callTimeout)
 		c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -166,8 +170,74 @@ func (c *Client) setStatus(pluginID, key, s string) {
 	c.mu.Unlock()
 }
 
-func (c *Client) setAll(s string) {
-	for _, w := range c.cfg.Wanted {
+// listAllowed reports whether the list may be built at all (ADR-0266 E266-2,
+// ADR-0258 D1): a paid shop, or a free / Local shop whose owner opted in. A
+// free shop without the opt-in builds nothing, so nothing is pulled or
+// uploaded and no secret is even named to the cloud.
+func (c *Client) listAllowed(ctx context.Context) bool {
+	return c.uploadAllowed(ctx)
+}
+
+// declared is every secret the source declares, de-duplicated and in a fixed
+// order (plugin id, then setting key) so the cap below never depends on the
+// order manifests or plugins are listed in (ADR-0266 E266-2).
+func (c *Client) declared(ctx context.Context) []Wanted {
+	if !c.listAllowed(ctx) {
+		return nil
+	}
+	src := c.cfg.Wanted
+	if c.cfg.WantedFn != nil {
+		src = c.cfg.WantedFn(ctx)
+	}
+	seen := make(map[Wanted]bool, len(src))
+	out := make([]Wanted, 0, len(src))
+	for _, w := range src {
+		if !seen[w] {
+			seen[w] = true
+			out = append(out, w)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].PluginID != out[j].PluginID {
+			return out[i].PluginID < out[j].PluginID
+		}
+		return out[i].SettingKey < out[j].SettingKey
+	})
+	return out
+}
+
+// wanted is the list to ask for now: the first MaxItems of declared. Every
+// secret past the cap is marked StatusNotHeld (never silently skipped) and
+// logged by plugin id and key only.
+func (c *Client) wanted(ctx context.Context) []Wanted {
+	w := c.declared(ctx)
+	if len(w) <= MaxItems {
+		return w
+	}
+	for _, o := range w[MaxItems:] {
+		if c.Status(o.PluginID, o.SettingKey) != StatusNotHeld {
+			logging.L().Warnf("keypull: %s/%s is past the cap of %d secrets and is not held in the cloud", o.PluginID, o.SettingKey, MaxItems)
+		}
+		c.setStatus(o.PluginID, o.SettingKey, StatusNotHeld)
+	}
+	return w[:MaxItems]
+}
+
+// Wants reports whether pluginID/key is one of the secrets this till pulls.
+func (c *Client) Wants(ctx context.Context, pluginID, key string) bool {
+	if c == nil {
+		return false
+	}
+	for _, w := range c.wanted(ctx) {
+		if w.PluginID == pluginID && w.SettingKey == key {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Client) setAll(ctx context.Context, s string) {
+	for _, w := range c.wanted(ctx) {
 		c.setStatus(w.PluginID, w.SettingKey, s)
 	}
 }
@@ -260,11 +330,11 @@ func (c *Client) Pull(ctx context.Context, t Trigger) {
 	}
 	base, bearer, ok := c.cfg.Target(ctx)
 	if !ok || bearer == "" || !secureBase(base) {
-		c.setAll(StatusNotEnrolled)
+		c.setAll(ctx, StatusNotEnrolled)
 		return
 	}
 	var items []pullItem
-	for _, w := range c.cfg.Wanted {
+	for _, w := range c.wanted(ctx) {
 		d, err := c.cfg.Applier.Manifest.Declared(ctx, w.PluginID)
 		if err != nil || !d.Installed {
 			continue
@@ -401,7 +471,7 @@ func (c *Client) uploadTyped(ctx context.Context, base, bearer, pluginID, key st
 }
 
 func (c *Client) uploadAllowed(ctx context.Context) bool {
-	if c.cfg.Paid(ctx) {
+	if c.cfg.Paid != nil && c.cfg.Paid(ctx) {
 		return true
 	}
 	return c.cfg.UploadOptIn != nil && c.cfg.UploadOptIn(ctx)

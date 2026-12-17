@@ -314,7 +314,9 @@ func TestFiscalSignAsk_UnreachableDeclaredProceedsAndDeclares(t *testing.T) {
 	}
 
 	// ADR-0241 Decision 4.2: the one failed-signing notice is on the receipt.
-	if !strings.Contains(rec.Body.String(), "This receipt was not signed") {
+	// Owner 2026-12-16: the receipt is the paper, where a long notice wraps
+	// onto the next row: compare with the whitespace collapsed.
+	if !strings.Contains(strings.Join(strings.Fields(rec.Body.String()), " "), "This receipt was not signed") {
 		t.Fatalf("expected the failed-signing notice on the receipt, got: %s", rec.Body.String())
 	}
 

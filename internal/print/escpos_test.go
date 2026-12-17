@@ -589,8 +589,9 @@ func TestRenderWrapsLongMetaLines(t *testing.T) {
 	sig := "TSE signature: kHCYf4/f/zz+51m5XlzLtuEOFvVyAF3wrzsz+p+iyQcxzICkza8O9m/P45pRDQRWwEvxYzYZQWR3wGqEsSf2iA=="
 	d.Meta = append(d.Meta, sig)
 	for name, out := range map[string]string{"Render": string(Render(d)), "RenderText": RenderText(d)} {
-		joined := strings.NewReplacer("\n", "", "\r", "").Replace(out)
-		if !strings.Contains(joined, sig) {
+		// Owner 2026-12-16: rows break at spaces, so compare without whitespace.
+		strip := strings.NewReplacer("\n", "", "\r", "", " ", "")
+		if !strings.Contains(strip.Replace(out), strip.Replace(sig)) {
 			t.Errorf("%s: long Meta line lost characters (want it wrapped in full)", name)
 		}
 		for _, l := range strings.Split(out, "\n") {
@@ -734,10 +735,10 @@ func TestRenderEmptyTrackingIsByteIdentical(t *testing.T) {
 	d := sampleDoc()
 	d.Barcode = "000000042"
 	d.TSEQR = RasterLogo(pngBytes(t, 16, 8))
-	if got := fmt.Sprintf("%x", sha256.Sum256(Render(d))); got != "a31173c3febee2dc00c28e0106d30d3df7b435bf386bef4a54c7acdea27a5f70" { // ut-docs#4403 re-pinned (barcode now set C)
+	if got := fmt.Sprintf("%x", sha256.Sum256(Render(d))); got != "101a6969afdff478dfd12168382258a51ea18f644905a29e7189a91ea7da4751" { // ut-docs#4403 re-pinned (barcode now set C); re-pinned (long-name wrapping): a long line name wraps instead of being clipped
 		t.Errorf("Render changed with no tracking QR: sha256 %s", got)
 	}
-	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(RenderText(d)))); got != "91d5d83e010994170afc2a88a44e82168558e04eb89820583110b12970e12bcf" {
+	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(RenderText(d)))); got != "7bc80118b201493fb00e083dae4c868eccd6456fdb1010cf243b612d4f1e3d88" { // re-pinned (long-name wrapping): long names wrap
 		t.Errorf("RenderText changed with no tracking QR: sha256 %s", got)
 	}
 	// A caption alone (no raster, no URL) prints nothing either.

@@ -171,10 +171,17 @@ export const NOTICES_ONLY_SPECS = /notices-5366\.spec\.ts$/;
 // strip on every screen of that till, so it gets its own server + project.
 export const DELIVERY_ONLY_SPECS = /delivery-board-geometry-6988\.spec\.ts$/;
 
+// Owner 2026-12-16 (two keyboards during first-run setup on an Android
+// tablet): the first-run keyboard spec walks the setup wizard of a till that
+// must stay at first boot (run-till-firstrun.sh). The `auth` till does not:
+// login.spec.ts completes its wizard. Port overridable for local runs.
+export const FIRSTRUN_OSK_ONLY_SPECS = /osk-first-run-system-keyboard\.spec\.ts$/;
+export const FIRSTRUN_OSK_PORT = Number(process.env.UT_E2E_FIRSTRUN_PORT) || 8112;
+
 // Every spec set that needs its own till; the `default` project ignores all
 // of them (and playwright.webkit.config.ts reuses the list). Order is the
 // order the project used before it was extracted.
-export const EXCLUSIVE_SPECS = [AUTH_ONLY_SPECS, LAYOUT_ONLY_SPECS, GALLERY_ONLY_SPECS, GALLERY_AUTH_ONLY_SPECS, TEMPLATES_ONLY_SPECS, TEMPLATES_SATELLITE_ONLY_SPECS, TEMPLATES_ITEMS_ONLY_SPECS, DIAGNOSTICS_ONLY_SPECS, RELEASE_NOTES_ONLY_SPECS, INCOMING_NOTES_ONLY_SPECS, CSP_ONLY_SPECS, CUTOUT_ONLY_SPECS, NOTICES_ONLY_SPECS, DELIVERY_ONLY_SPECS];
+export const EXCLUSIVE_SPECS = [AUTH_ONLY_SPECS, LAYOUT_ONLY_SPECS, GALLERY_ONLY_SPECS, GALLERY_AUTH_ONLY_SPECS, TEMPLATES_ONLY_SPECS, TEMPLATES_SATELLITE_ONLY_SPECS, TEMPLATES_ITEMS_ONLY_SPECS, DIAGNOSTICS_ONLY_SPECS, RELEASE_NOTES_ONLY_SPECS, INCOMING_NOTES_ONLY_SPECS, CSP_ONLY_SPECS, CUTOUT_ONLY_SPECS, NOTICES_ONLY_SPECS, DELIVERY_ONLY_SPECS, FIRSTRUN_OSK_ONLY_SPECS];
 
 // ut-docs#2345: the `default` project's till is NOT in the `webServer`
 // list below. Its ~134 spec files run in parallel, and `internal/pos.Engine`
@@ -312,6 +319,13 @@ export default defineConfig<{}, WorkerOptions>({
       gracefulShutdown: TILL_SHUTDOWN,
       command: 'bash ./run-till-incoming-notes.sh',
       url: 'http://127.0.0.1:8099/healthz',
+      timeout: 120_000,
+      reuseExistingServer: !process.env.CI,
+    },
+    {
+      gracefulShutdown: TILL_SHUTDOWN,
+      command: 'bash ./run-till-firstrun.sh',
+      url: `http://127.0.0.1:${FIRSTRUN_OSK_PORT}/healthz`,
       timeout: 120_000,
       reuseExistingServer: !process.env.CI,
     },
@@ -463,6 +477,17 @@ export default defineConfig<{}, WorkerOptions>({
       workers: STATIC_SERVER_WORKERS,
       use: {
         baseURL: 'http://127.0.0.1:8099',
+        trace: 'retain-on-failure',
+        screenshot: 'only-on-failure',
+        launchOptions,
+      },
+    },
+    {
+      name: 'firstrun-osk',
+      testMatch: FIRSTRUN_OSK_ONLY_SPECS,
+      workers: STATIC_SERVER_WORKERS,
+      use: {
+        baseURL: `http://127.0.0.1:${FIRSTRUN_OSK_PORT}`,
         trace: 'retain-on-failure',
         screenshot: 'only-on-failure',
         launchOptions,

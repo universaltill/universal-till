@@ -364,7 +364,7 @@ type PaymentInput struct {
 	Reference   string      `json:"reference,omitempty"`
 	ChangeGiven money.Money `json:"change_given"`
 	// TipAmount is gratuity captured alongside a card-terminal payment
-	// (docs/germany-pos-parity-backlog.md, "Tips: SumUp reader -> till
+	// (docs/germany-pos-parity-backlog.md, "Tips: card reader -> till
 	// auto-sync"). Core's one convention (ut-docs#2571): Amount INCLUDES
 	// the tip and TipAmount is its breakdown, whether the tender request
 	// carried the tip or a payment plugin reported it on authorize
@@ -386,8 +386,8 @@ type PaymentInput struct {
 	// provider-agnostic metadata a locally-attached card terminal (e.g. a
 	// future ZVT integration, ut-docs#515) supplies. All empty for every
 	// payment method today (cash, QR-pay, demo), except TraceID: a payment
-	// plugin's authorize answer may carry `transaction_ref` (Stripe
-	// PaymentIntent id, SumUp transaction id), which completeTender stores
+	// plugin's authorize answer may carry `transaction_ref` (the provider's
+	// payment or transaction id), which completeTender stores
 	// here and returns on payment.<key>.refund as original_payments
 	// (ut-docs#6438, ADR-0196). Never AuthCode: that is printed on receipts.
 	//

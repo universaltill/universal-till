@@ -23,10 +23,12 @@ import (
 
 // ut-docs#6458 (ADR-0198 3.1, 6; ADR-0203): Settings > Payments > Tap to Pay on
 // iPhone. A manager prepares this iPhone for card taps in four steps: the
-// iPhone itself, Apple's terms and location (the native Setup), the Stripe
-// account (read-only here: the key is set on the web) and the explicit grant
-// of the two permissions the Stripe payment plugin needs. Nothing on the page
-// is a secret: it shows the mode and the source of the Stripe account only.
+// iPhone itself, Apple's terms and location (the native Setup), the card
+// payment account (read-only here: it is set up on the web) and the explicit
+// grant of the two permissions the tap plugin needs. The provider is never
+// named in core: it is the one the active plugin's tap entry declares
+// (tapSetupDecl, owner ruling 2026-12-16). Nothing on the page is a secret:
+// it shows the mode and the source of the account only.
 
 // tapSetupTimeout bounds one native Setup run (Apple's sheet, the terms, the
 // connect). It is detached from the HTTP request so a navigating client does
@@ -77,7 +79,7 @@ type tapCloud struct {
 	Ready  bool
 	Source string // own | connect
 	// Connected / DetailsSubmitted: the Connect account exists / the owner
-	// has sent Stripe the details (so a not-ready answer means "more needed").
+	// has sent the provider the details (so a not-ready answer means "more needed").
 	Connected        bool
 	DetailsSubmitted bool
 	Live             bool
@@ -112,7 +114,7 @@ type tapSettingsView struct {
 	State      string // ready | preparing | needs_setup | unavailable
 	Icon       string
 	ReasonKey  string
-	Test       bool // the Stripe account answered in test mode
+	Test       bool // the provider account answered in test mode
 	Steps      []tapStep
 	Next       *tapStep // the step whose button is shown in the status block
 	Progress   int
@@ -132,6 +134,17 @@ type tapSettingsView struct {
 	// leaves out the iPhone-only device step and the "How to Tap" guide.
 	OnReader   bool
 	ReaderRows []readerRow
+	// Choices lists the eligible tap entries when there are several
+	// (ADR-0266 E266-1): the manager picks one; ChoiceNeeded while none is.
+	Choices      []tapChoiceOpt
+	ChoiceNeeded bool
+	CanChoose    bool
+}
+
+// tapChoiceOpt is one option of the Tap to Pay entry choice.
+type tapChoiceOpt struct {
+	Value, Label string
+	Selected     bool
 }
 
 // readerRow is one "open the reader's own settings" button.
@@ -186,7 +199,8 @@ func tapNativeReason(r string) string {
 // tapReasonKey is the i18n key of a setup / capability reason or of a broker
 // error code (ut-docs#6981). code is passed through tapNativeReason by the
 // caller; detail is the raw code of an "other" failure: a native one (with
-// a space) is Apple's or Stripe's own failure, a cloud one maps as itself.
+// a space) is the platform's or the provider SDK's own failure, a cloud one
+// maps as itself.
 func tapReasonKey(code, detail string) string {
 	switch code {
 	case "ipad", "unsupported_device", "ios_too_old", "not_foreground", "not_main", "timeout", "terms", "location", "not_onboarded", "offline":
@@ -200,7 +214,7 @@ func tapReasonKey(code, detail string) string {
 	case "canceled_by_user":
 		return "tap.settings.reason.cancelled"
 	case "other":
-		// A native Apple/Stripe code carries a space ("stripe 2900",
+		// A native platform/SDK code carries a space ("sdk 2900",
 		// "NSURLErrorDomain -1009"); anything else is one of our own cloud
 		// codes and keeps that code's meaning (review M1).
 		if strings.Contains(detail, " ") {
@@ -233,9 +247,11 @@ func tapDetailText(reason, detail string) string {
 	return reason + " (" + detail + ")"
 }
 
-// readCloud asks the broker for the Stripe account's state (fresh = skip the
-// short cache). A network or 5xx error is an unknown answer, never "not set up".
-func (c *tapSettingsCtl) readCloud(ctx context.Context, fresh bool) tapCloud {
+// readCloud asks the broker for the provider account's state (fresh = skip
+// the short cache). A network or 5xx error is an unknown answer, never "not
+// set up". provider "" (no plugin declares a tap entry) is an unknown answer
+// with nothing sent.
+func (c *tapSettingsCtl) readCloud(ctx context.Context, provider string, fresh bool) tapCloud {
 	c.mu.Lock()
 	if !fresh && !c.cloudAt.IsZero() && time.Since(c.cloudAt) < tapCloudTTL {
 		got := c.cloud
@@ -243,9 +259,12 @@ func (c *tapSettingsCtl) readCloud(ctx context.Context, fresh bool) tapCloud {
 		return got
 	}
 	c.mu.Unlock()
+	if provider == "" {
+		return tapCloud{ErrCode: "not_supported"}
+	}
 	cctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	out, err := paybroker.Call(cctx, paybroker.CallerCore, devicepay.ProviderStripe, "onboarding_status", []byte("{}"))
+	out, err := paybroker.Call(cctx, paybroker.CallerCore, provider, "onboarding_status", []byte("{}"))
 	var got tapCloud
 	var he *paybroker.HTTPError
 	switch {
@@ -280,11 +299,11 @@ func (c *tapSettingsCtl) readCloud(ctx context.Context, fresh bool) tapCloud {
 	return got
 }
 
-// tapStripeLine is the account step's line. A failed broker call is named by
+// tapAccountLine is the account step's line. A failed broker call is named by
 // its code: transient answers (no internet, service down, anything unknown)
 // are Unknown, never "not set up"; definitive refusals are not. detail is the
 // raw code for "Details for support".
-func tapStripeLine(c tapCloud, storeBuild bool) (key string, done, unknown bool, detail string) {
+func tapAccountLine(c tapCloud, storeBuild bool) (key string, done, unknown bool, detail string) {
 	switch {
 	case !c.Known:
 		code := tapNativeReason(c.ErrCode)
@@ -356,33 +375,6 @@ func tapPermissionsGranted(ctx context.Context, d *common.Deps, pluginID string)
 	return true
 }
 
-// tapProviderPluginID is the one plugin id allowed to receive the grant, per provider.
-var tapProviderPluginID = map[string]string{devicepay.ProviderStripe: "com.universaltill.payment-stripe"} // core-neutral:allow security: only the first-party tap plugin may be granted the broker permissions (ADR-0198 §3.1); a foreign plugin declaring the same provider must never receive them
-
-// tapProviderPlugin is the plugin that owns provider's tap entry ("" when no
-// active plugin declares one).
-func tapProviderPlugin(ctx context.Context, d *common.Deps, provider string) string {
-	entries, err := data.NewPluginRepo(d.Db).ListPaymentEntries(ctx)
-	if err != nil {
-		return ""
-	}
-	for _, e := range entries {
-		if !plugins.IsTapEntryConfig(e.ConfigJSON) {
-			continue
-		}
-		var c struct {
-			Provider string `json:"provider"`
-		}
-		if json.Unmarshal([]byte(e.ConfigJSON), &c) == nil && c.Provider == provider && e.PluginID == tapProviderPluginID[provider] {
-			// Review R1: a manager click grants the broker and device
-			// permissions; only the provider's own plugin may receive them,
-			// not any plugin whose manifest merely names the provider.
-			return e.PluginID
-		}
-	}
-	return ""
-}
-
 // viewFor is buildFor for a request: canGrant from plugin_management, and the
 // reader rows from "settings", the exact predicate POST
 // /api/reader/open-settings enforces (ut-docs#7093 ux round 2 R2.2 item 4).
@@ -413,7 +405,19 @@ func (c *tapSettingsCtl) buildFor(ctx context.Context, fresh, canGrant, canSetti
 	source := effectiveReaderSource(ctx, d, readerSourcePOS)
 	v.NotMain = !tapOfferedOn(source)
 	v.Additional = source == readerSourceAdditional
-	caps := devicepay.Capabilities()[devicepay.ProviderStripe]
+	decl, eligible, needsChoice := tapChoice(ctx, d, false)
+	if len(eligible) > 1 {
+		v.ChoiceNeeded, v.CanChoose = needsChoice, canGrant
+		labels := tapEntryLabels(ctx, d)
+		for _, t := range eligible {
+			label := labels[t.value()]
+			if label == "" {
+				label = t.Method
+			}
+			v.Choices = append(v.Choices, tapChoiceOpt{Value: t.value(), Label: label, Selected: decl.PluginID != "" && t.value() == decl.value()})
+		}
+	}
+	caps := devicepay.Capabilities()[decl.Provider]
 	caps.Reason = tapNativeReason(caps.Reason)
 	c.mu.Lock()
 	run := c.setup
@@ -421,17 +425,17 @@ func (c *tapSettingsCtl) buildFor(ctx context.Context, fresh, canGrant, canSetti
 	v.Running = run.running
 	v.Progress = caps.Progress
 
-	cloud := c.readCloud(ctx, fresh)
+	cloud := c.readCloud(ctx, decl.Provider, fresh)
 	v.Test = cloud.Known && cloud.Ready && !cloud.Live
-	stripeKey, stripeDone, stripeUnknown, stripeDetail := tapStripeLine(cloud, v.StoreBuild)
+	accountKey, accountDone, accountUnknown, accountDetail := tapAccountLine(cloud, v.StoreBuild)
 	c.mu.Lock()
 	lastSource := c.lastSource
 	c.mu.Unlock()
 	v.Connect = tapConnectState(cloud, lastSource, v.StoreBuild, canGrant)
 	if v.Connect.Show && v.Connect.Continue {
-		stripeKey = "tap.settings.connect.due"
+		accountKey = "tap.settings.connect.due"
 	}
-	pluginID := tapProviderPlugin(ctx, d, devicepay.ProviderStripe)
+	pluginID := decl.PluginID
 	allowed := tapPermissionsGranted(ctx, d, pluginID)
 
 	deviceBlocked := caps.Reason == "ipad" || caps.Reason == "unsupported_device" || caps.Reason == "ios_too_old"
@@ -451,7 +455,7 @@ func (c *tapSettingsCtl) buildFor(ctx context.Context, fresh, canGrant, canSetti
 		{ID: "device", Done: !deviceBlocked && !v.NotMain, LineKey: deviceLine},
 		{ID: "allow", Done: allowed, LineKey: "tap.settings.permission_line"},
 		{ID: "apple", Done: appleDone && !deviceBlocked, LineKey: appleLine},
-		{ID: "account", Done: stripeDone, Unknown: stripeUnknown, LineKey: stripeKey, Detail: stripeDetail},
+		{ID: "account", Done: accountDone, Unknown: accountUnknown, LineKey: accountKey, Detail: accountDetail},
 	}
 
 	// Allow card taps comes first: it needs no network and no Apple, and Set
@@ -468,6 +472,8 @@ func (c *tapSettingsCtl) buildFor(ctx context.Context, fresh, canGrant, canSetti
 		case "allow":
 			st.Action = "grant"
 			switch {
+			case pluginID == "" && needsChoice:
+				st.HintKey = "tap.settings.hint.choose_first"
 			case pluginID == "":
 				st.HintKey = "tap.settings.hint.plugin_missing"
 			case !canGrant:
@@ -561,16 +567,16 @@ func (c *tapSettingsCtl) renderBody(w http.ResponseWriter, r *http.Request, stat
 	httpx.RenderPartial("ui/partials/tap_settings_body.html", v)(w, r)
 }
 
-func (c *tapSettingsCtl) audit(actor, action string, payload map[string]any) {
+func (c *tapSettingsCtl) audit(actor, provider, action string, payload map[string]any) {
 	now := time.Now().UTC().Format(time.RFC3339)
-	if err := data.NewPOSRepo(c.d.Db).InsertAudit(context.Background(), nil, actor, "tap_to_pay", devicepay.ProviderStripe, action, payload, now, ""); err != nil {
+	if err := data.NewPOSRepo(c.d.Db).InsertAudit(context.Background(), nil, actor, "tap_to_pay", provider, action, payload, now, ""); err != nil {
 		logging.L().Errorf("tap settings audit: %s failed: %v", action, err)
 	}
 }
 
 // startSetup starts the native Setup once; it reports false when one is
 // already running. The run outlives the request.
-func (c *tapSettingsCtl) startSetup(actor string) bool {
+func (c *tapSettingsCtl) startSetup(actor, provider string) bool {
 	c.mu.Lock()
 	if c.setup.running {
 		c.mu.Unlock()
@@ -582,12 +588,12 @@ func (c *tapSettingsCtl) startSetup(actor string) bool {
 		defer logging.RecoverAndLog("tap settings setup")
 		ctx, cancel := context.WithTimeout(context.Background(), tapSetupTimeout)
 		defer cancel()
-		res := devicepay.Setup(ctx, devicepay.ProviderStripe)
+		res := devicepay.Setup(ctx, provider)
 		c.mu.Lock()
 		c.setup = tapSetupRun{done: true, res: res}
-		c.cloudAt = time.Time{} // re-read the Stripe state after a Setup
+		c.cloudAt = time.Time{} // re-read the provider account's state after a Setup
 		c.mu.Unlock()
-		c.audit(actor, "tap_to_pay.setup", map[string]any{"ok": res.OK, "reason": res.Reason, "detail": res.Detail})
+		c.audit(actor, provider, "tap_to_pay.setup", map[string]any{"ok": res.OK, "reason": res.Reason, "detail": res.Detail})
 	}()
 	return true
 }
@@ -630,7 +636,8 @@ func registerTapSettings(mux *http.ServeMux, d *common.Deps) {
 			c.renderBody(w, r, http.StatusConflict, c.viewFor(r, false))
 			return
 		}
-		started := c.startSetup(settingsActorID(r))
+		decl, _ := tapSetupDecl(r.Context(), d)
+		started := c.startSetup(settingsActorID(r), decl.Provider)
 		v := c.viewFor(r, false)
 		v.AlreadyMsg = !started
 		c.renderBody(w, r, http.StatusOK, v)
@@ -646,7 +653,8 @@ func registerTapSettings(mux *http.ServeMux, d *common.Deps) {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 		defer cancel()
-		if res := devicepay.ShowEducation(ctx, devicepay.ProviderStripe); !res.OK {
+		decl, _ := tapSetupDecl(r.Context(), d)
+		if res := devicepay.ShowEducation(ctx, decl.Provider); !res.OK {
 			logging.L().Warnf("tap settings: education: %s", res.Reason)
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -657,7 +665,10 @@ func registerTapSettings(mux *http.ServeMux, d *common.Deps) {
 			httpx.RenderError(w, r, http.StatusForbidden, "common.error.manager_or_admin_required", nil)
 			return
 		}
-		pluginID := tapProviderPlugin(r.Context(), d, devicepay.ProviderStripe)
+		// Fresh first-party check (never the cached one) and the manager's
+		// choice when several entries qualify (ADR-0266 E266-1).
+		decl, _, _ := tapChoice(r.Context(), d, true)
+		pluginID := decl.PluginID
 		if pluginID == "" {
 			c.renderBody(w, r, http.StatusConflict, c.viewFor(r, false))
 			return
@@ -670,7 +681,37 @@ func registerTapSettings(mux *http.ServeMux, d *common.Deps) {
 			}
 		}
 		plugins.SharedBus(d.Db).BumpGeneration()
-		c.audit(settingsActorID(r), "tap_to_pay.permissions_granted", map[string]any{"plugin_id": pluginID, "permissions": tapGrantPermissions})
+		c.audit(settingsActorID(r), decl.Provider, "tap_to_pay.permissions_granted", map[string]any{"plugin_id": pluginID, "permissions": tapGrantPermissions})
+		v := c.viewFor(r, false)
+		v.FocusTitle = true
+		c.renderBody(w, r, http.StatusOK, v)
+	})
+
+	// ADR-0266 E266-1: with several first-party tap entries the manager picks
+	// the one this till uses; only a value among the eligible entries is
+	// accepted (checked fresh), and the choice is audited.
+	mux.HandleFunc("POST /settings/tap-to-pay/choose", func(w http.ResponseWriter, r *http.Request) {
+		if !canPerform(d, r, "plugin_management") {
+			httpx.RenderError(w, r, http.StatusForbidden, "common.error.manager_or_admin_required", nil)
+			return
+		}
+		want := strings.TrimSpace(r.FormValue("entry"))
+		var picked *tapDecl
+		for _, t := range tapEligible(r.Context(), d, true) {
+			if want != "" && t.value() == want {
+				picked = &t
+				break
+			}
+		}
+		if picked == nil {
+			c.renderBody(w, r, http.StatusBadRequest, c.viewFor(r, false))
+			return
+		}
+		if err := d.Settings.Set(r.Context(), tapChoiceSetting, picked.value()); err != nil {
+			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "common.error.server", "tap-settings", err)
+			return
+		}
+		c.audit(settingsActorID(r), picked.Provider, "tap_to_pay.entry_chosen", map[string]any{"plugin_id": picked.PluginID, "method": picked.Method})
 		v := c.viewFor(r, false)
 		v.FocusTitle = true
 		c.renderBody(w, r, http.StatusOK, v)
