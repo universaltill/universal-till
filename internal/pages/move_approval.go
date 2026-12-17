@@ -67,7 +67,10 @@ func registerMoveApproval(mux *http.ServeMux, d *common.Deps) {
 				if err := repo.ResetSalesAggregateUploads(ctx); err != nil {
 					return err
 				}
-				return repo.ResetSalesJournalUploads(ctx)
+				if err := repo.ResetSalesJournalUploads(ctx); err != nil {
+					return err
+				}
+				return repo.ResetCustomersCloud(ctx)
 			},
 		})
 	}

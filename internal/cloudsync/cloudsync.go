@@ -160,6 +160,12 @@ type Hooks struct {
 	// opens the sealed rows, applies them and returns counts and per-row
 	// outcomes. nil on a till without it, which then fails the directive.
 	ImportCustomers func(ctx context.Context, d ImportCustomersDirective) (ImportCustomersResult, error)
+	// SaveCustomer and EraseCustomer handle "save_customer" and
+	// "erase_customer" (ADR-0273): a change request from my. for a customer
+	// the shop holds in the cloud. Main till only; nil on a till without
+	// them, which then fails the directive.
+	SaveCustomer  func(ctx context.Context, d SaveCustomerDirective) (CustomerChangeResult, error)
+	EraseCustomer func(ctx context.Context, d EraseCustomerDirective) (CustomerChangeResult, error)
 	// ApplyChannelOrder handles "channel_order" and "channel_order_update"
 	// (ADR-0169 §9, ut-docs#4768): record the channel's order and move stock
 	// (pages.cloudApplyChannelOrder). Idempotent on the order's revision.
@@ -735,6 +741,8 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 		// rule: throttled, paused while the cloud says the class is off for
 		// this shop, never fails the tick.
 		pushSalesJournal(ctx, cfg, db)
+		// Customers and promotions held in the cloud (ADR-0273): same gate.
+		pushCustomersCloud(ctx, cfg, db)
 	}
 	// ut-docs#4768 (channel-order-action.md "Upload order"): the main till's queued
 	// channel order actions go up after the check-in answered and BEFORE this tick's
@@ -811,6 +819,10 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 		}
 		if d.Type == "import_customers" {
 			handleImportCustomers(ctx, cfg, d, hooks)
+			continue
+		}
+		if d.Type == "save_customer" || d.Type == "erase_customer" {
+			handleCustomerChange(ctx, cfg, d, hooks)
 			continue
 		}
 		if d.Type == "guest_order" {

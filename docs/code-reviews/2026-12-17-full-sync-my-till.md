@@ -18,3 +18,15 @@ Checked:
 
 Not covered: sales already archived by "reset transactions" (`sales_archive`) are not uploaded (the live table is the source); the pending query scans `sales` against the ledger every round (a primary-key join, not measured on 100k sales).
 Cloud mirror: `internal/cloudsync/cloudsync.go` is in `scripts/ci/cloud-mirror-files.txt` (id stock-receipt); the edit adds only the Tick call. PR text must link the ut-cloud PR that adds the endpoints.
+
+## 2. Customers (`internal/cloudsync/customers_cloud.go`, `customer_directives.go`, `internal/data/customer_cloud_repo.go`, `internal/pages/cloud_customer_change.go`, migration 163)
+
+What it does:
+- Till to cloud: `customers.rev` / `sync_state` (already bumped by every hand-edit writer, migrations 152/153/155) are the queue. The main till sends each pending live customer whole (every `customers` column, its `customer_address` rows and visit notes; never id, rev, sync_state) to `POST /v1/stores/customers`, 100 rows / 200 KiB per call, and stamps `sent` only at the rev it sent (an edit made while the request was in flight stays pending; test). The import path (`CustomerImportRepo.SetFields`) now bumps rev/sync_state too, so an import edit of a held customer is sent again.
+- Erasure: `EraseCustomer` deletes the row, so it now writes an id-and-time tombstone (`customer_cloud_tombstones`, migration 163) in the same transaction; erasures are sent first (`erased: true`) and then stamped. The tombstone holds no personal data (test).
+- Cloud to till: `save_customer` (create/edit, HPKE-sealed to the main till's directive key, AAD bound to store, directive id, type "save_customer" and request id) and `erase_customer` (ids only). Main till only (`mainTillOnlyTypes`), applied through `CreateCustomer` / `UpdateCustomer` / `EraseCustomer` (same validation, duplicate rules, audit under "system"). `base_rev` makes a stale edit fail ("changed on the till since it was opened") with nothing written. Results carry customer id and new rev only; a test checks no customer value rides a result or error.
+- Shop move clears the held state (`ResetCustomersCloud`).
+
+Checked: a seal made for another directive, request or type (an import's seal) is refused; a satellite refuses; an invalid email is refused with the field name only.
+Not covered / cut: my. can create and edit the general information (name, phone, email, offers tick) and give a new customer a first address; editing addresses and visit notes of an existing customer from my. is not a directive yet (they stay till-edited and travel up). Replica-born customers reach the main till by the existing LAN sync, not directly.
+Privacy: personal data. No log line carries a customer value (the producer logs counts and ids; failures log the status error only). The cloud seals `fields` whole (ut-cloud side).

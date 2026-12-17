@@ -31,6 +31,10 @@ var mainTillOnlyTypes = map[string]bool{
 	// ADR-0168 §5: customers are sealed to the main till's key and applied
 	// there only (ut-docs#4748).
 	"import_customers": true,
+	// ADR-0273: a my. edit of a held customer is a change request to the main
+	// till, the only writer of customers.
+	"save_customer":  true,
+	"erase_customer": true,
 	// ADR-0213 (ut-docs#6960): the sealed plugin key is opened by the main
 	// till's directive key only.
 	"set_plugin_secret": true,
