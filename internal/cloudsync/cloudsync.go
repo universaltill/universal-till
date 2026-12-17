@@ -731,6 +731,10 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 		// would double-report its own sales. Throttled and self-logging;
 		// never fails the tick.
 		pushSalesAggregates(ctx, cfg, db)
+		// The held sales journal (ADR-0273, ADR-0255 class 6): same gate, same
+		// rule: throttled, paused while the cloud says the class is off for
+		// this shop, never fails the tick.
+		pushSalesJournal(ctx, cfg, db)
 	}
 	// ut-docs#4768 (channel-order-action.md "Upload order"): the main till's queued
 	// channel order actions go up after the check-in answered and BEFORE this tick's

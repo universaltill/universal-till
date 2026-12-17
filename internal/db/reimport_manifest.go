@@ -149,6 +149,7 @@ var reimportManifest = []manifestEntry{
 	{name: "sale_lines_archive", class: classImmutable, money: []string{"unit_price", "line_discount", "tax_amount", "total_before_tax", "total_after_tax"}},
 	{name: "sale_links_archive", class: classImmutable},
 	{name: "sales_aggregate_uploads", class: classMutable},
+	{name: "sales_journal_uploads", class: classMutable},
 	{name: "sales_mirror_acks", class: classMutable}, // sales-mirror:allow manifest entry (table name only, no query; ADR-0257)
 	{name: "sales_mirror_log", class: classMutable},  // sales-mirror:allow manifest entry (table name only, no query; ADR-0257)
 	{name: "sales_pushed", class: classMutable},
