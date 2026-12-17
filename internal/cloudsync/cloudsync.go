@@ -166,6 +166,12 @@ type Hooks struct {
 	// them, which then fails the directive.
 	SaveCustomer  func(ctx context.Context, d SaveCustomerDirective) (CustomerChangeResult, error)
 	EraseCustomer func(ctx context.Context, d EraseCustomerDirective) (CustomerChangeResult, error)
+	// SavePromotion and DeletePromotion handle "save_promotion" and
+	// "delete_promotion" (ADR-0273): a change request from my. for a
+	// promotion a paid shop holds in the cloud. Main till only; delete
+	// deactivates. nil on a till without them, which then fails the directive.
+	SavePromotion   func(ctx context.Context, d PromotionDirective) (string, error)
+	DeletePromotion func(ctx context.Context, code string) (string, error)
 	// ApplyChannelOrder handles "channel_order" and "channel_order_update"
 	// (ADR-0169 §9, ut-docs#4768): record the channel's order and move stock
 	// (pages.cloudApplyChannelOrder). Idempotent on the order's revision.
@@ -743,6 +749,7 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 		pushSalesJournal(ctx, cfg, db)
 		// Customers and promotions held in the cloud (ADR-0273): same gate.
 		pushCustomersCloud(ctx, cfg, db)
+		pushPromotionsCloud(ctx, cfg, db)
 	}
 	// ut-docs#4768 (channel-order-action.md "Upload order"): the main till's queued
 	// channel order actions go up after the check-in answered and BEFORE this tick's
@@ -1585,6 +1592,24 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 		if msg, err = hooks.SetPluginSecret(ctx, sd); errors.Is(err, ErrPluginSecretRetry) {
 			return statusRetry, err.Error()
 		}
+	case "save_promotion":
+		if hooks.SavePromotion == nil {
+			return "failed", "save_promotion is not supported on this till"
+		}
+		pd, bad := decodeSavePromotion(d)
+		if bad != "" {
+			return "failed", bad
+		}
+		msg, err = hooks.SavePromotion(ctx, pd)
+	case "delete_promotion":
+		if hooks.DeletePromotion == nil {
+			return "failed", "delete_promotion is not supported on this till"
+		}
+		code, bad := decodeDeletePromotion(d)
+		if bad != "" {
+			return "failed", bad
+		}
+		msg, err = hooks.DeletePromotion(ctx, code)
 	case "save_role", "delete_role":
 		hook := hooks.SaveRole
 		if d.Type == "delete_role" {

@@ -131,6 +131,7 @@ var reimportManifest = []manifestEntry{
 	{name: "plugin_schedules", class: classMutable},
 	{name: "plugin_settings", class: classSecret},
 	{name: "promotions", class: classMutable},
+	{name: "promotions_cloud_uploads", class: classMutable},
 	{name: "refund_attempts", class: classImmutable},
 	{name: "refund_leg_choices", class: classImmutable},
 	{name: "refund_leg_refunds", class: classImmutable, money: []string{"amount"}},

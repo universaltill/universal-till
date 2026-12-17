@@ -30,3 +30,13 @@ What it does:
 Checked: a seal made for another directive, request or type (an import's seal) is refused; a satellite refuses; an invalid email is refused with the field name only.
 Not covered / cut: my. can create and edit the general information (name, phone, email, offers tick) and give a new customer a first address; editing addresses and visit notes of an existing customer from my. is not a directive yet (they stay till-edited and travel up). Replica-born customers reach the main till by the existing LAN sync, not directly.
 Privacy: personal data. No log line carries a customer value (the producer logs counts and ids; failures log the status error only). The cloud seals `fields` whole (ut-cloud side).
+
+## 3. Promotions (`internal/cloudsync/promotions_cloud.go`, `promotion_directives.go`, `internal/data/promotions_cloud_repo.go`, `internal/pages/cloud_promotions.go`, migration 164)
+
+What it does: the main till hashes every non-sample promotion each 2-minute round and sends the ones that differ from the ledger `promotions_cloud_uploads` (rev + content hash) to `POST /v1/stores/promotions`. From my., `save_promotion` (create or edit by code, with `is_active`) and `delete_promotion` (deactivate: a promotion is never hard-deleted, redemption history stays) are applied by the main till through the Promotions page's own repo calls and value rules (percent in basis points up to 100%, end date inclusive, a bound customer must exist). Main till only; audited under "system"; shop move clears the ledger.
+Checked: unchanged rounds send nothing, an edit goes up at rev+1 (test); a failed round records nothing and a 404 pauses an hour (test); bad dates, an end before the start, an unknown customer, an unknown code on delete and a satellite are all refused (tests).
+Wire difference from the contract: `deleted` is always false from a till (deactivation is `is_active:false`).
+Not covered: a customer binding is sent as the till's customer id only; if customers are not held in the cloud the id means nothing there.
+
+## Verification run (till worktree)
+gofmt clean; `go build ./...`; `go vet` of cloudsync/data/pages; `go test` of `internal/cloudsync`, `internal/data`, `internal/enroll`, `internal/db` (shipped migrations, reimport manifest), and the new `internal/pages` tests. See the final report of the session for guard scripts and anything not run.

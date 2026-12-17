@@ -1692,6 +1692,13 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 		EraseCustomer: func(ctx context.Context, dir cloudsync.EraseCustomerDirective) (cloudsync.CustomerChangeResult, error) {
 			return cloudEraseCustomer(ctx, d, dir)
 		},
+		// Promotion change requests from my. (ADR-0273): main till only.
+		SavePromotion: func(ctx context.Context, p cloudsync.PromotionDirective) (string, error) {
+			return cloudSavePromotion(ctx, d, p)
+		},
+		DeletePromotion: func(ctx context.Context, code string) (string, error) {
+			return cloudDeletePromotion(ctx, d, code)
+		},
 		// Channel orders (ADR-0169 §9, ut-docs#4768): main till only.
 		ApplyChannelOrder: func(ctx context.Context, o cloudsync.ChannelOrderDirective) (string, error) {
 			return cloudApplyChannelOrder(ctx, d, o)
