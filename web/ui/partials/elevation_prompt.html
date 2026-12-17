@@ -105,6 +105,8 @@
     <h3>{{ if .Proof }}{{ T "users.proof.prompt_title" }}{{ else }}{{ T "elevation.prompt_title" }}{{ end }} {{ helpLink "elevation" }}</h3>
     <p class="muted">{{ if .Proof }}{{ T "users.proof.prompt_help" }}{{ else }}{{ T "elevation.prompt_help" }}{{ end }}</p>
     {{ if .Summary }}<p class="elevation-summary">{{ .Summary }}</p>{{ end }}
+    {{/* Optional context slot (a plugin setup: the account being approved). */}}
+    {{ if .CtxName }}<p class="elevation-context" data-testid="elevation-context"><bdi class="elevation-context-name" title="{{ .CtxName }}">{{ .CtxName }}</bdi> <span>{{ .CtxNote }}</span></p>{{ end }}
     {{ range .Hidden }}
     <input type="hidden" name="{{ .Name }}" value="{{ .Value }}">
     {{ end }}

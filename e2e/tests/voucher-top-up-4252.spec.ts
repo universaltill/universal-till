@@ -90,23 +90,15 @@ test.describe.serial('gift voucher top-up as a sale (ut-docs#4252)', () => {
       page.waitForResponse((r) => r.url().includes('/api/pos/tender')),
       page.locator('#payment-overlay').getByTestId('pay-default').click(),
     ]);
-    const block = page.locator('#basket.receipt-view .receipt-vouchers');
+    // The screen shows the receipt as printed: the top-up label, the number
+    // and the new balance are rows of the paper.
+    const block = page.locator('#basket.receipt-view .receipt-paper');
     await expect(block).toBeVisible();
-    await expect(block).toContainText('Gift voucher top-up');
-    await expect(block).toContainText('+');
-    await expect(block.locator('.receipt-voucher-balance')).toContainText('22.50');
-
-    // Label, then number + amount, then the new balance — stacked, never
-    // drawn over each other (the receipt pane is narrow at 1024x600).
-    const label = (await block.locator('.receipt-voucher-top-up').boundingBox())!;
-    const code = (await block.locator('.receipt-voucher-code').boundingBox())!;
-    const balance = (await block.locator('.receipt-voucher-balance').boundingBox())!;
-    expect(label.y + label.height, 'top-up label sits above the number').toBeLessThanOrEqual(code.y + 1);
-    expect(balance.y, 'new balance sits under the number').toBeGreaterThanOrEqual(code.y + code.height - 1);
-    const labelLines = await block.locator('.receipt-voucher-top-up').evaluate(
-      (el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight || '20')),
-    );
-    expect(labelLines, 'the label is not squeezed into a one-word column').toBeLessThanOrEqual(1);
+    const paperText = (await block.locator('.receipt-paper-text').allTextContents()).join('\n');
+    expect(paperText).toContain('+');
+    expect(paperText).toContain('22.50');
+    expect(paperText).toContain(CODE);
+    expect(paperText.toLowerCase()).toContain('top-up');
 
     const res = await page.request.get(`/api/vouchers/${CODE}`);
     expect((await res.json()).data.balance).toBe(2250);

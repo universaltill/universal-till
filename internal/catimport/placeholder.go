@@ -7,7 +7,7 @@ import (
 
 // Placeholder thumbnails (ut-docs#1189 Phase 1): an item imported with no
 // source image gets a bundled generic category icon instead of a blank
-// tile — offline, instant, zero AI/network, matching what SumUp/Square/
+// tile — offline, instant, zero AI/network, matching what other POS apps/
 // Loyverse actually ship (a generic category icon, not a per-item
 // generated photo — the research-first check #1054 this card's own body
 // asks for). Phase 2 (a real per-item photo via opt-in cloud-side

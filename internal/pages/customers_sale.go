@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"crypto/hmac"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -77,7 +78,7 @@ func cashierQuickAddOn(d *common.Deps, r *http.Request) bool {
 }
 
 func registerCustomersSale(mux *http.ServeMux, d *common.Deps, repo *data.POSRepo) {
-	var limiter quickAddLimiter
+	limiter := &customerAdds
 	replica := func(r *http.Request) bool { return d.SyncPrimaryURL(r.Context()) != "" }
 
 	mux.HandleFunc("GET /api/customers/search", func(w http.ResponseWriter, r *http.Request) {
@@ -141,6 +142,7 @@ func registerCustomersSale(mux *http.ServeMux, d *common.Deps, repo *data.POSRep
 			saleJSON(w, http.StatusInternalServerError, nil, "server")
 			return
 		}
+		customerRecents.add(actor, id, time.Now())
 		saleJSON(w, http.StatusOK, map[string]string{"id": id, "name": clean.Name}, "")
 	})
 
@@ -205,6 +207,71 @@ func registerCustomersSale(mux *http.ServeMux, d *common.Deps, repo *data.POSRep
 				return "customers.picker.not_found"
 			}
 			d.Engine.SetCustomer(id, name)
+			customerRecents.add(getSessionUserID(r), id, time.Now())
+			return ""
+		})
+	})
+
+	// Owner 2026-12-16: the customer field's "Recent" list: this user's last
+	// picks or adds of the past 24 hours (at most five; never a browse of the
+	// base), name and phone tail only.
+	mux.HandleFunc("GET /api/customers/recent", func(w http.ResponseWriter, r *http.Request) {
+		out := []map[string]string{}
+		for _, id := range customerRecents.list(getSessionUserID(r), time.Now()) {
+			c, ok, err := repo.CustomerPickInfo(r.Context(), id)
+			if err != nil {
+				saleJSON(w, http.StatusInternalServerError, nil, "server")
+				return
+			}
+			if ok {
+				out = append(out, map[string]string{"id": c.ID, "name": c.Name, "phone_tail": c.PhoneTail})
+			}
+		}
+		saleJSON(w, http.StatusOK, map[string]any{"customers": out, "can_add": customerCanAdd(d, r)}, "")
+	})
+	// The field records a pick (a customer the search just showed this user),
+	// so its customer card may be read like the basket's own customer.
+	mux.HandleFunc("POST /api/customers/recent", func(w http.ResponseWriter, r *http.Request) {
+		if !sameOriginRequest(r) {
+			saleJSON(w, http.StatusForbidden, nil, "forbidden")
+			return
+		}
+		_ = r.ParseForm()
+		id := strings.TrimSpace(r.PostFormValue("customer_id"))
+		c, ok, err := repo.CustomerPickInfo(r.Context(), id)
+		switch {
+		case err != nil:
+			saleJSON(w, http.StatusInternalServerError, nil, "server")
+		case !ok:
+			saleJSON(w, http.StatusNotFound, nil, "not_found")
+		default:
+			customerRecents.add(getSessionUserID(r), c.ID, time.Now())
+			saleJSON(w, http.StatusOK, map[string]string{"id": c.ID, "name": c.Name, "phone_tail": c.PhoneTail}, "")
+		}
+	})
+	// A sell-screen overlay's set_customer candidate (design S4): core
+	// signed it for exactly (plugin, customer); the operator's tap puts that
+	// customer on the sale (replacing one, like the picker). The plugin must
+	// still be active and hold customers:pick.
+	mux.HandleFunc("POST /api/pos/plugin-view/customer", func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, pluginViewPickMaxBytes)
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
+			return
+		}
+		pluginID, customer := r.PostForm.Get("plugin"), r.PostForm.Get("customer")
+		if pluginID == "" || customer == "" || !hmac.Equal([]byte(r.PostForm.Get("sig")), []byte(overlayCustomerSig(pluginID, customer))) {
+			http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+			return
+		}
+		if !pluginHoldsCustomersPick(r.Context(), d, pluginID) {
+			http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+			return
+		}
+		basketReply(w, r, func() string {
+			if !attachPluginCustomer(r, d, pluginID, customer, true) {
+				return "customers.picker.not_found"
+			}
 			return ""
 		})
 	})

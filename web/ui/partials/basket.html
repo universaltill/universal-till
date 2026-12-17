@@ -555,8 +555,19 @@
          plugin) paired against a money figure in a half-width 2-col cell
          wraps to 2 lines and drags the whole row taller with it
          (independent review, 2026-08-30). -->
-    {{ if .CustomerName }}<div class="totals-customer" style="display:flex; flex-wrap:wrap; gap:.4rem .8rem; align-items:center; justify-content:space-between"><span>{{ T "basket.customer" }}: <bdi>{{ .CustomerName }}</bdi></span>
-      {{ if .CustomerID }}<button type="button" class="btn secondary" hx-delete="/api/basket/customer" hx-target="#basket" hx-swap="outerHTML" hx-sync="#basket:replace" style="min-block-size:44px">{{ T "customers.picker.detach" }}</button>{{ end }}</div>{{ end }}
+    {{/* Owner 2026-12-16: an attached customer shows the customer card (latest
+         note, Notes, History; web/ui/partials/customer_card.html), loaded for
+         staff by GET /ui/customer-card/{id}. hx-preserve keeps the loaded card
+         across basket swaps (one load per customer, no flicker per scan); the
+         id carries the customer, so a new customer loads a new card. The
+         basket fragment itself never carries note text. */}}
+    {{ if .CustomerID }}<div class="totals-customer cust-card-slot">
+      <div id="cust-card-{{ .CustomerID }}" hx-preserve="true" hx-get="/ui/customer-card/{{ .CustomerID }}" hx-trigger="load, ut-customer-notes-changed from:body" hx-swap="innerHTML">
+        <div class="cust-card"><div class="cust-card-head"><strong class="cust-card-name">{{ T "basket.customer" }}: <bdi>{{ .CustomerName }}</bdi></strong></div></div>
+      </div>
+      <button type="button" class="btn secondary cust-card-remove" hx-delete="/api/basket/customer" hx-target="#basket" hx-swap="outerHTML" hx-sync="#basket:replace">{{ T "customers.picker.detach" }}</button>
+    </div>
+    {{ else if .CustomerName }}<div class="totals-customer"><span>{{ T "basket.customer" }}: <bdi>{{ .CustomerName }}</bdi></span></div>{{ end }}
     <div>{{ T "basket.subtotal" }}: {{ money .Subtotal }}</div>
     {{ if gt .Discount 0 }}
       <div>

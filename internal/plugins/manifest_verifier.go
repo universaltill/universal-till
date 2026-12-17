@@ -365,17 +365,19 @@ func (mv *ManifestVerifier) verifyContent(m *Manifest, dir string) []string {
 }
 
 // legacySignedBytes is what `signature` covers: the manifest with signature,
-// content_digest and content_signature emptied. The two content fields are
-// omitempty, so these are the bytes a till without ADR-0165 computes.
+// content_digest, content_signature and publisher_signature emptied. Those
+// fields are omitempty, so these are the bytes a till without ADR-0165
+// computes.
 func legacySignedBytes(m Manifest) ([]byte, error) {
-	m.Signature, m.ContentDigest, m.ContentSignature = "", "", ""
+	m.Signature, m.ContentDigest, m.ContentSignature, m.PublisherSignature = "", "", "", ""
 	return json.Marshal(m)
 }
 
 // contentSignedBytes is what `content_signature` covers: the manifest with
-// signature and content_signature emptied, content_digest kept (ADR-0165 §3).
+// signature, content_signature and publisher_signature emptied, content_digest
+// kept (ADR-0165 §3). It is also what publisher_signature covers.
 func contentSignedBytes(m Manifest) ([]byte, error) {
-	m.Signature, m.ContentSignature = "", ""
+	m.Signature, m.ContentSignature, m.PublisherSignature = "", "", ""
 	return json.Marshal(m)
 }
 

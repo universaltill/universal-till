@@ -450,9 +450,10 @@ func TestPluginSlot_EntryCap_3872(t *testing.T) {
 func TestPluginSlot_HostTemplatesLoadTheirSlot_3872(t *testing.T) {
 	chdirRoot(t)
 	hosts := map[string]string{
-		"item.edit.actions": "web/ui/pages/catalog.html",
-		"reports.panels":    "web/ui/pages/reports.html",
-		"eod.footer":        "web/ui/partials/reports_tab_eod.html",
+		"item.edit.actions":  "web/ui/pages/catalog.html",
+		"reports.panels":     "web/ui/pages/reports.html",
+		"eod.footer":         "web/ui/partials/reports_tab_eod.html",
+		"payments.providers": "web/ui/pages/card_readers.html",
 	}
 	perEntry := []string{"settings.sections", "admin.pages"}
 	if len(hosts)+len(perEntry) != len(pluginSlotGates) {

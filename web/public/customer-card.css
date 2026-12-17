@@ -1,0 +1,48 @@
+/* Customer card and its Notes / History sheet (owner 2026-12-16).
+   web/ui/partials/customer_card.html; logical properties only (RTL). */
+.cust-card-slot {
+  display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-start;
+  padding: .5rem; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface-2, var(--surface));
+  /* The basket totals grid end-aligns its items; the card fills the row and
+     never grows it (a long note line is cut with an ellipsis instead). */
+  justify-self: stretch; min-inline-size: 0; max-inline-size: 100%; box-sizing: border-box;
+}
+.cust-card-slot > [id^="cust-card-"] { flex: 1 1 14rem; min-inline-size: 0; }
+.cust-card-remove { min-block-size: 44px; }
+.cust-card { display: flex; flex-direction: column; gap: .25rem; min-inline-size: 0; }
+.cust-card-head { display: flex; align-items: center; gap: .4rem; min-inline-size: 0; }
+.cust-card-ico { display: inline-flex; inline-size: 1.25rem; block-size: 1.25rem; flex: none; }
+.cust-card-ico svg { inline-size: 100%; block-size: 100%; }
+.cust-card-name { overflow-wrap: anywhere; min-inline-size: 0; }
+.cust-card-note {
+  margin: 0; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding-inline-start: .5rem; border-inline-start: 3px solid var(--accent);
+}
+.cust-card-meta { margin: 0; font-size: .85em; overflow-wrap: anywhere; }
+.cust-card-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .25rem 0 0; }
+.cust-card-actions .btn { min-block-size: 44px; }
+.customer-sheet { max-inline-size: 36rem; max-block-size: 85vh; overflow-y: auto; }
+.customer-sheet[open] { position: fixed; inset-block-start: 6vh; inset-inline: 0; margin-inline: auto; z-index: 550; }
+.cust-card-add { display: flex; flex-direction: column; gap: .4rem; margin-block-end: .75rem; }
+.cust-card-add textarea { inline-size: 100%; box-sizing: border-box; min-block-size: 4.5rem; }
+.cust-card-list { list-style: none; margin: 0; padding: 0; }
+.cust-card-list > li { padding-block: .5rem; border-block-end: 1px solid var(--border); }
+.cust-card-list > li:last-child { border-block-end: 0; }
+.cust-card-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.cust-card-row { display: flex; flex-wrap: wrap; gap: .3rem .8rem; justify-content: space-between; align-items: baseline; }
+
+/* Core's customer pickers (owner 2026-12-16): one 44px row per customer, and
+   the customer field in plugin forms (web/ui/partials/pluginview/controls.html). */
+.cust-pick-row { min-block-size: 44px; inline-size: 100%; text-align: start; }
+.customer-picker-results { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .25rem; }
+.cust-field { border: 1px solid var(--border); border-radius: var(--radius); padding: .5rem .75rem; margin: 0 0 .75rem; min-inline-size: 0; }
+.cust-field > legend { padding-inline: .25rem; font-weight: 600; }
+.cust-field-row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: space-between; }
+.cust-field-row .btn, .cust-field-find .btn, .cust-field-new .btn { min-block-size: 44px; }
+.cust-field-name { overflow-wrap: anywhere; min-inline-size: 0; font-weight: 600; }
+.cust-field-card:not(:empty) { margin-block-start: .5rem; }
+.cust-field-find, .cust-field-new { display: flex; flex-direction: column; gap: .4rem; }
+.cust-field-find[hidden], .cust-field-new[hidden], .cust-field-chosen[hidden] { display: none; }
+.cust-field-find input[type=search] { inline-size: 100%; box-sizing: border-box; }
+.cust-field-sub { margin: .25rem 0 0; font-size: .9em; }

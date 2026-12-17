@@ -63,6 +63,11 @@
   .receipt-ask-actions {display: flex; gap: 0.5rem;}
   .receipt-ask-actions .btn {flex: 1; min-height: 3rem;}
   .receipt-print-copy {display: none;}
+  /* ut-docs#8465: the change to hand back, readable at arm's length. */
+  .receipt-change-due {margin: 0 0 .6rem; padding: .6rem .8rem; border-radius: 8px; background: var(--success-tint, var(--surface)); border: 2px solid var(--success, var(--border)); font-size: 1.25rem; text-align: center;}
+  .receipt-change-due strong {font-size: 1.6rem; margin-inline-start: .35rem;}
+  /* Owner 2026-12-16: the paper (receiptPaperHTML carries its own styles). */
+  .receipt-card.has-paper {padding: .6rem;}
   /* ut-docs#6155: margin 0 leaves the browser no margin box for its header and
      footer (URL, title, date); the print rules below inset the content instead. */
   @page {margin: 0;}
@@ -79,6 +84,7 @@
        theme's light --text would print near-invisible. */
     .receipt-card, .receipt-card * {color: #000 !important;}
     .receipt-card {background: #fff; border-color: #e5e7eb;}
+    .receipt-card.has-paper {border: 0; padding: 0;}
     /* 6mm clears a printer's unprintable edge; clone repeats it on page 2+. */
     .receipt-wrap {padding-inline: 6mm; padding-block: 6mm; box-sizing: border-box; -webkit-box-decoration-break: clone; box-decoration-break: clone;}
     .receipt-card .totals {background: transparent; border-color: #e5e7eb;}
@@ -94,11 +100,16 @@
     .receipt-auto-reset {display: none;}
     .receipt-printer-warning {display: none;}
     .receipt-ask {display: none;}
+    .receipt-change-due {display: none;}
   }
 </style>
 <div class="receipt-wrap{{ if .PrintCopy }} has-print-copy{{ end }}">
-  <div class="receipt-card">
-    {{ template "receipt_body" . }}
+  {{ with .ChangeDue }}<p class="receipt-change-due" role="status" data-testid="receipt-change-due">{{ T "tender.change_due" }} <strong>{{ money . }}</strong></p>{{ end }}
+  <div class="receipt-card{{ if .Paper }} has-paper{{ end }}">
+    {{/* Owner 2026-12-16: the receipt exactly as it prints and as the
+         receipt designer previews it (receiptPaperHTML); the older card is
+         the fallback when the paper cannot be built. */}}
+    {{ if .Paper }}{{ .Paper }}{{ else }}{{ template "receipt_body" . }}{{ end }}
     {{ if .PrinterUnavailable }}
     <div class="receipt-printer-warning">
       <span class="receipt-printer-message">{{ T "receipt.printer.unavailable" }}</span>
@@ -144,7 +155,7 @@
               hx-get="/ui/basket" hx-target="#basket" hx-swap="outerHTML" hx-sync="#basket:replace">{{ T "receipt.new_customer" }}</button>
       <button class="btn secondary" data-action="go:/refund/{{ .ReceiptNo }}">↩ {{ T "refund.title" }}</button>
     </div>
-    <small class="receipt-auto-reset">{{ T "receipt.auto_reset" }}</small>
+    <small class="receipt-auto-reset" data-receipt-no="{{ .ReceiptNo }}">{{ T "receipt.auto_reset" }}</small>
   </div>
   {{/* ut-docs#4730: the customer's-language copy of the receipt, shown only
        when the browser prints (see the @media print rules above). Hidden on
@@ -200,14 +211,14 @@
     {{ range .Payments }}
       <li>
         <div>
-          <strong>{{ tenderLabel .Method }}</strong>
+          <strong>{{ if .Name }}{{ T .Name }}{{ else }}{{ tenderLabel .Method }}{{ end }}</strong>
           {{ if .MaskedPAN }}
             <small>{{ .MaskedPAN }}{{ if .AuthCode }} &middot; {{ T "receipt.auth_code" }} {{ .AuthCode }}{{ end }}</small>
           {{ else if .VoucherID }}<small class="receipt-voucher-code">{{ .VoucherID }}{{ if .Reference }} &middot; {{ .Reference }}{{ end }}</small>
           {{ else if .Reference }}<small>{{ .Reference }}</small>{{ end }}
         </div>
         <div>
-          {{ money .Applied }}
+          {{ money .Tendered }}
           {{ if gt .Change 0 }}<small>{{ T "receipt.change" }} {{ money .Change }}</small>{{ end }}
           {{ if gt .Tip 0 }}<small>{{ T "receipt.tip" }} {{ money .Tip }}</small>{{ end }}
         </div>

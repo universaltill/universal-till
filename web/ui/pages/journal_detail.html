@@ -152,4 +152,10 @@
     </div>
   </div>
 </div>
+{{ with .Paper }}
+<details class="card journal-receipt-paper" style="margin-top:1rem" data-testid="journal-receipt-paper">
+  <summary><strong>{{ T "journal.detail.receipt_paper" }}</strong></summary>
+  <div style="margin-top:.6rem">{{ . }}</div>
+</details>
+{{ end }}
 {{ end }}

@@ -74,6 +74,10 @@ type hostState struct {
 	// through it.
 	binding paybroker.Binding
 	bound   bool
+	// connectApproval: the manager who approved this ui.action.ask with their
+	// PIN (G3); connectApproved says it is set. Only payment_connect reads it.
+	connectApproval ConnectApproval
+	connectApproved bool
 
 	// httpCacheReq/httpCacheResp cache the most recently completed
 	// hostHTTPRequest call for THIS event (ut-docs#754). WasmRuntime.HandleEvent
@@ -105,6 +109,9 @@ type hostState struct {
 	// records_forward, resolved with viewsUsed (ut-docs#3697).
 	recordCalls    int
 	recordsForward *ManifestRecordsForward
+	// customerCalls counts this event's customers_names calls
+	// (customerCallsPerEvent, wasm_customers.go).
+	customerCalls int
 	// aiAgent: the installed manifest declares ai.agent (ADR-0153), so each
 	// view_query also needs ai.send.<data class>. Set with viewsUsed.
 	aiAgent bool
@@ -258,6 +265,7 @@ func instantiateHostModule(ctx context.Context, rt wazero.Runtime) error {
 		NewFunctionBuilder().WithFunc(hostDeviceLocalIPsGet).Export("device_local_ips_get").
 		NewFunctionBuilder().WithFunc(hostDeviceTimezoneGet).Export("device_timezone_get").
 		NewFunctionBuilder().WithFunc(hostPaymentProviderCall).Export("payment_provider_call").
+		NewFunctionBuilder().WithFunc(hostPaymentConnect).Export("payment_connect").
 		NewFunctionBuilder().WithFunc(hostTapToPayRequest).Export("tap_to_pay_request").
 		NewFunctionBuilder().WithFunc(hostDeviceCall).Export("device_call").
 		NewFunctionBuilder().WithFunc(hostFiscalCredentialGet).Export("fiscal_credential_get").
@@ -271,6 +279,7 @@ func instantiateHostModule(ctx context.Context, rt wazero.Runtime) error {
 		NewFunctionBuilder().WithFunc(hostRecordsStatus).Export("records_status").
 		NewFunctionBuilder().WithFunc(hostSnapshotSet).Export("snapshot_set").
 		NewFunctionBuilder().WithFunc(hostSnapshotGet).Export("snapshot_get").
+		NewFunctionBuilder().WithFunc(hostCustomersNames).Export("customers_names").
 		Instantiate(ctx)
 	return err
 }

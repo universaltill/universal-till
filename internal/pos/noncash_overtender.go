@@ -41,3 +41,52 @@ func CheckNonCashOvertender(in SaleInput, cashIDs, changeNetted map[string]bool)
 	}
 	return nil
 }
+
+// AssignCashChange gives change for cash handed over above what is due
+// (ut-docs#8465, owner 2026-12-16: we are live). Whatever the legs pay above
+// the sale total (each at Amount - ChangeGiven - TipAmount) becomes
+// ChangeGiven on the cash legs, last leg first, so takings equal the sale
+// total, the drawer expects the right cash and the receipt prints Cash and
+// Change. Amount stays what was handed over. A cash leg never gives back its
+// own tip. An excess no cash leg can give back (a card or other non-cash
+// over-tender) is ErrNonCashOvertender: a card is never charged more than the
+// sale. A short tender is returned unchanged for CheckPaymentCoverage.
+// cashIDs is payment_methods.type = 'cash' (POSRepo.CashMethodIDs); a tracked
+// voucher leg never gives change. The input slice is not written.
+func AssignCashChange(in SaleInput, cashIDs map[string]bool) ([]PaymentInput, error) {
+	total, err := coverageTotal(in)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]PaymentInput, len(in.Payments))
+	copy(out, in.Payments)
+	var net money.Money
+	for _, p := range out {
+		applied := p.Amount.Sub(p.ChangeGiven)
+		if !in.LegacyTipCoverage {
+			applied = applied.Sub(p.TipAmount)
+		}
+		net = net.Add(applied)
+	}
+	excess := net.Sub(total)
+	for i := len(out) - 1; i >= 0 && excess.IsPositive(); i-- {
+		p := &out[i]
+		if !cashIDs[p.MethodID] || strings.TrimSpace(p.VoucherID) != "" {
+			continue
+		}
+		room := p.Amount.Sub(p.ChangeGiven).Sub(p.TipAmount)
+		if !room.IsPositive() {
+			continue
+		}
+		take := excess
+		if room < take {
+			take = room
+		}
+		p.ChangeGiven = p.ChangeGiven.Add(take)
+		excess = excess.Sub(take)
+	}
+	if excess.IsPositive() {
+		return nil, ErrNonCashOvertender
+	}
+	return out, nil
+}

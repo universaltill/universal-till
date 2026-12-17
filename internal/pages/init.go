@@ -52,7 +52,7 @@ import (
 // the same screen read as meaningless and named it a third, inconsistent way).
 // ut-docs#1897: "Catalog" and "Inventory" folded into one "Items" tile
 // opening a section list (Library/Categories/Inventory/Modifiers/Option
-// sets) — SumUp's Items area, on the pilot merchant's own comparison
+// sets) — like other POS apps' Items area, on the pilot merchant's own comparison
 // (ut-docs#1830). /catalog and /inventory are unchanged routes, still
 // directly reachable as sections from /items.
 var baseMenu = coreNavMenu()
@@ -702,8 +702,13 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// ut-docs#3049: the payment broker (iOS Tap to Pay, later the plugin
 	// host fn #6455) reaches the cloud with the live enrolment.
 	wirePayBroker(dp.Cfg)
-	wireCredentialGate(dp) // ADR-0260: only a main or standalone till may hold a Stripe App token
-	wirePayAttempts(db)    // ut-docs#6455: native session_create must equal core's attempt row
+	wireProviderConnect(dp) // payment_connect host function: core's side of a provider's connect flow
+	wireCredentialGate(dp)  // ADR-0260: only a main or standalone till may hold a provider app token; provider ids come from the installed payment plugins
+	wireTapProviders(dp)    // owner 2026-12-16: the device tap allow-list is the active plugins' declared tap providers
+	bootWireProviderSource(dp)
+	wirePayAttempts(db) // ut-docs#6455: native session_create must equal core's attempt row
+	// ADR-0260 amendment 2b C.6: an app shop's token is refreshed at half life; joined by app.Run's drain.
+	netaccess.StartService("card access token prefetch", func() { startTokenPrefetch(bgCtx, dp, wg) })
 	// Network services start through netaccess.StartService, which skips them
 	// on the public demo till (ADR-0113 §1.6, ut-docs#2795); the local loops
 	// (EOD, sweeps, reconciles) and the main till's inbound link hub always run.

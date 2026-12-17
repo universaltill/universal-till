@@ -39,6 +39,7 @@ import android.view.MotionEvent
 import android.view.PixelCopy
 import android.view.View
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
@@ -65,6 +66,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.os.LocaleListCompat
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -802,7 +804,36 @@ class MainActivity : SelfUpdateActivity() {
      * `print` (ut-docs#6153) is covered by the same reasoning: it takes no
      * argument and prints only the page this WebView already shows.
      */
+    /**
+     * Owner 2026-12-16 (two keyboards during first-run setup on a tablet):
+     * while the page says our on-screen keyboard is the one in use
+     * (osk.js calls [KioskBridge.setSystemKeyboardBlocked]), the system
+     * keyboard is hidden whenever it appears. Reset on every page start, so a
+     * page that does not load osk.js (nothing calls the bridge) keeps the
+     * system keyboard as its only keyboard. Hardware keyboards and Bluetooth/
+     * USB scanners are untouched: they send key events, and the WebView keeps
+     * its InputConnection (deliberately NOT onCreateInputConnection = null,
+     * which could drop hardware-keyboard text). The till's Display setting
+     * "On-screen keyboard: Off" makes osk.js send false, so a shop that wants
+     * the device keyboard (e.g. Chinese input) keeps it.
+     */
+    @Volatile private var systemKeyboardBlocked = false
+
+    private fun hideSystemKeyboard() {
+        if (!::webView.isInitialized) return
+        WindowCompat.getInsetsController(window, webView).hide(WindowInsetsCompat.Type.ime())
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.hideSoftInputFromWindow(webView.windowToken, 0)
+    }
+
     private inner class KioskBridge {
+        /** Owner 2026-12-16: osk.js says whether our keyboard is in use (see [systemKeyboardBlocked]). */
+        @JavascriptInterface
+        fun setSystemKeyboardBlocked(blocked: Boolean) {
+            systemKeyboardBlocked = blocked
+            if (SystemKeyboardLogic.shouldHide(blocked, imeVisible = true)) runOnUiThread { hideSystemKeyboard() }
+        }
+
         /**
          * ut-docs#6153: Android System WebView ignores window.print(). Opens the
          * system print dialog for THIS WebView's current page. Takes no argument,
@@ -1761,6 +1792,8 @@ class MainActivity : SelfUpdateActivity() {
      */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        // Owner 2026-12-16: back from a dialog or another app with a field focused.
+        if (hasFocus && systemKeyboardBlocked) hideSystemKeyboard()
         if (!hasFocus || !kioskPinned) return
         val state = lockTaskModeState()
         when {
@@ -1834,6 +1867,13 @@ class MainActivity : SelfUpdateActivity() {
         selfUpdateOnCreate()
 
         webView = findViewById(R.id.webview)
+        // Owner 2026-12-16: hide the system keyboard the moment it shows while
+        // our own keyboard is the one in use (see systemKeyboardBlocked).
+        ViewCompat.setOnApplyWindowInsetsListener(webView) { v, insets ->
+            val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
+            if (SystemKeyboardLogic.shouldHide(systemKeyboardBlocked, imeVisible)) v.post { hideSystemKeyboard() }
+            ViewCompat.onApplyWindowInsets(v, insets)
+        }
         // Debug builds only: lets chrome://inspect attach (adb forward) to see the real page on a device whose WebView
         // is too old for some CSS (ut-docs#7093: color-mix on the S710). Never in a release build.
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
@@ -2134,6 +2174,8 @@ class MainActivity : SelfUpdateActivity() {
                     favicon: Bitmap?,
                 ) {
                     super.onPageStarted(view, url, favicon)
+                    // Owner 2026-12-16: a new page re-earns the block (osk.js asks again).
+                    systemKeyboardBlocked = false
                     // Fallback for WebViews without the document-start API (the S710's is Chromium 95).
                     if (ReaderPolicy.removesNativeBarcodeDetector()) {
                         view?.evaluateJavascript(ReaderPolicy.REMOVE_NATIVE_BARCODE_DETECTOR_JS, null)

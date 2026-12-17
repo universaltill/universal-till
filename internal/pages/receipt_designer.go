@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"html/template"
 	"image/png"
 	"io"
 	"net/http"
@@ -79,6 +80,11 @@ func sampleReceiptDoc(storeName string, rd receiptDesign, locale string) print.D
 			line("Orange Juice 1L"+sampleStaffSuffix(rd), "SKU-002", "1", "£2.64"),
 		},
 		Payments: []print.KV{{Label: receiptMethodLabel(locale, "cash"), Amount: "£10.00"}, {Label: httpx.T(locale, "receipt.change"), Amount: "£3.04"}},
+		// Card #8468 (tester round 3): every sale prints its order number
+		// under the shop name (print_api.go, ADR-0259), so the sample shows
+		// one too, with the same label: preview and real receipt are equal.
+		OrderNo:    "42",
+		OrderLabel: strings.TrimSpace(fmt.Sprintf(httpx.T(locale, "receipt.paper.order_no"), "")),
 	}
 	if rd.ShowTax {
 		doc.Totals = []print.KV{
@@ -142,6 +148,40 @@ func designerPreview(storeName string, rd receiptDesign, locale string) string {
 	return keepLeadingSpaces(out)
 }
 
+// designerPreviewHTML is designerPreview for the page: the same text, HTML
+// escaped, with the rows the paper draws bold (shop name, order number,
+// total; print.RenderPaper's Strong rows) in <b>, as the receipt on screen
+// after a sale draws them (card #8468). The text a reader sees is exactly
+// designerPreview's.
+func designerPreviewHTML(storeName string, rd receiptDesign, locale string) template.HTML {
+	text := designerPreview(storeName, rd, locale)
+	name := storeName
+	if rd.ShowLogo && rd.LogoAlign != "center" && rd.LogoAlign != "" && strings.TrimSpace(storeName) != "" && receiptLogoExists() {
+		name = ""
+	}
+	strong := map[string]bool{}
+	for _, r := range print.RenderPaper(sampleReceiptDoc(name, rd, locale)) {
+		if r.Kind == print.PaperText && r.Strong {
+			strong[strings.TrimSpace(r.Text)] = true
+		}
+	}
+	lines := strings.Split(text, "\n")
+	var b strings.Builder
+	for i, l := range lines {
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		esc := html.EscapeString(l)
+		if t := strings.Trim(l, " \u00a0"); t != "" && strong[t] {
+			// keep the leading spaces outside the bold, as on paper
+			lead := l[:len(l)-len(strings.TrimLeft(l, " \u00a0"))]
+			esc = html.EscapeString(lead) + "<b>" + html.EscapeString(strings.TrimLeft(l, " \u00a0")) + "</b>"
+		}
+		b.WriteString(esc)
+	}
+	return template.HTML(b.String()) // #nosec G203 -- every piece escaped above
+}
+
 // keepLeadingSpaces turns the leading spaces of s into non-breaking spaces.
 func keepLeadingSpaces(s string) string {
 	trimmed := strings.TrimLeft(s, " ")
@@ -188,7 +228,7 @@ func registerReceiptDesigner(mux *http.ServeMux, d *common.Deps) {
 			// ut-docs#4260: the tracking box is greyed out until the cloud
 			// tracking page exists (#4238).
 			"TrackingAvailable": orderTrackingLinksAvailable(),
-			"Preview":           designerPreview(shopNameOrEmpty(r.Context(), d), rd, httpx.DefaultLocale()),
+			"Preview":           designerPreviewHTML(shopNameOrEmpty(r.Context(), d), rd, httpx.DefaultLocale()),
 			"SlipTextHint":      fmt.Sprintf(httpx.T(httpx.RequestLocale(r), "designer.receipt.voucher_slip_text_hint"), maxVoucherSlipTextLines, maxVoucherSlipTextRunes),
 		})(w, r)
 	})
@@ -201,8 +241,8 @@ func registerReceiptDesigner(mux *http.ServeMux, d *common.Deps) {
 		_ = r.ParseForm()
 		rd := designFromForm(r)
 		rd.VATNumber = shopVATNumber(r.Context(), d)
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		_, _ = w.Write([]byte(designerPreview(shopNameOrEmpty(r.Context(), d), rd, httpx.DefaultLocale())))
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(designerPreviewHTML(shopNameOrEmpty(r.Context(), d), rd, httpx.DefaultLocale())))
 	})
 
 	mux.HandleFunc("POST /api/receipt-designer/save", func(w http.ResponseWriter, r *http.Request) {

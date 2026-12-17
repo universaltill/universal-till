@@ -575,6 +575,26 @@ func PaymentProviderCall(provider, op string, body any) (json.RawMessage, error)
 	return json.RawMessage(out), err
 }
 
+// PaymentConnect asks the till to run one op of a payment provider's "connect
+// my account" flow (permission "net:payment_broker"). Ops: start, status,
+// confirm, cancel, disconnect. start, confirm and disconnect work only inside
+// a ui.action.ask whose button or form carried approve:"manager" and whose PIN
+// the till accepted (ErrDenied otherwise); the till keeps the credential
+// source, the token and the audit row. The answer is JSON; a failed call is
+// {"error":{"code":...}}. See ut-docs reference/plugin-host-functions.md.
+func PaymentConnect(provider, op string, body any) (json.RawMessage, error) {
+	b := []byte("{}")
+	if body != nil {
+		var err error
+		if b, err = json.Marshal(body); err != nil {
+			return nil, err
+		}
+	}
+	p, o := []byte(provider), []byte(op)
+	out, err := bufCall("payment_connect", defaultBuf, func(dst []byte) int32 { return rawPaymentConnect(p, o, b, dst) })
+	return json.RawMessage(out), err
+}
+
 // DeviceCall sends one request to the till's hardware signing device
 // (device "signing"; permission "device:signing"; only the active
 // fiscal.sign.ask plugin may call it, and only while the shop's provider is
@@ -615,4 +635,58 @@ func FiscalCredentialGet() (json.RawMessage, error) {
 func TapToPayRequest() (json.RawMessage, error) {
 	out, err := bufCall("tap_to_pay_request", defaultBuf, func(dst []byte) int32 { return rawTapToPayRequest([]byte("{}"), dst) })
 	return json.RawMessage(out), err
+}
+
+// CustomerNamesMax caps one CustomerNames call; customerCallsMax caps the
+// calls per event (the till's limits).
+const (
+	CustomerNamesMax = 200
+	customerCallsMax = 64
+)
+
+// CustomerName is one customers_names answer: the customer's first name
+// (state "active") or nothing (state "erased": erased, or never a customer).
+type CustomerName struct {
+	ID        string `json:"id"`
+	FirstName string `json:"first_name"`
+	State     string `json:"state"`
+}
+
+// validCustomerID is the till's customer id shape (1..64 of A-Z a-z 0-9 -).
+func validCustomerID(s string) bool {
+	if len(s) == 0 || len(s) > 64 {
+		return false
+	}
+	for _, c := range s {
+		if !(c == '-' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z') {
+			return false
+		}
+	}
+	return true
+}
+
+// CustomerNames asks the till for the first names of customers this plugin
+// holds the ids of (permission "customers:pick"): ids picked by staff in the
+// till's customer field. Order follows ids, duplicates folded. Never a
+// surname, phone, email, address or note. At most CustomerNamesMax ids.
+//
+// An empty ids still asks the host: a plugin calls CustomerNames(nil) to
+// learn whether it may draw a customer field (ErrDenied: not granted).
+func CustomerNames(ids []string) ([]CustomerName, error) {
+	if ids == nil {
+		ids = []string{}
+	}
+	in, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	out, err := bufCall("customers_names", defaultBuf, func(dst []byte) int32 { return rawCustomersNames(in, dst) })
+	if err != nil {
+		return nil, err
+	}
+	var names []CustomerName
+	if err := json.Unmarshal(out, &names); err != nil {
+		return nil, fmt.Errorf("customers_names: %w", err)
+	}
+	return names, nil
 }

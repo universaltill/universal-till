@@ -1592,7 +1592,7 @@ func FuncsFor(locale string) template.FuncMap {
 	// net partial refund, ut-docs#1579; "split" — more than one distinct
 	// payment method on the sale) and the built-in payment-method ids
 	// (PaymentMethodKey, ut-docs#4626) through the locale table. Any other
-	// value is a payment plugin's own MethodID (sumup, ...) — an open-ended
+	// value is a payment plugin's own MethodID (its entry key) — an open-ended
 	// set this till doesn't own the vocabulary for — and is rendered as-is.
 	funcs["tenderLabel"] = func(tenderType string) string {
 		var key string

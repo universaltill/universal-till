@@ -191,7 +191,7 @@ func resolveReaderLegs(ctx context.Context, d *common.Deps, payments []pos.Payme
 			return fail(http.StatusConflict, readerCodeRequired, p.MethodID)
 		}
 		// ADR-0260: a reader found in one mode is refused while the shop's
-		// Stripe App connection is in the other: no payment, no Stripe call.
+		// provider app connection is in the other: no payment, no provider call.
 		if readerModeMismatch(ctx, d, p.MethodID, *chosen) {
 			return fail(http.StatusConflict, readerCodeModeMismatch, p.MethodID)
 		}

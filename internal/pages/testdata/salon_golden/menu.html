@@ -654,12 +654,15 @@
     <script defer src="/public/vendor/htmx.min.js?v=X"></script>
     <script defer src="/public/vendor/alpine.min.js?v=X"></script>
     <script defer src="/public/qr-scan.js?v=X"></script>
+    <script defer src="/public/time-grid-math.js?v=X"></script>
     <script defer src="/public/app.js?v=X"></script>
     <script defer src="/public/join-scan.js?v=X"></script>
     <script defer src="/public/card-reader-picker.js?v=X"></script>
     <script defer src="/public/till-confirm.js?v=X"></script>
     <script defer src="/public/item-gallery.js?v=X"></script>
     <script defer src="/public/pairing-stream.js?v=X"></script>
+    
+    <script defer src="/public/osk-layouts.js?v=X"></script>
     <script defer src="/public/osk.js?v=X"></script>
     <script defer src="/public/cursor.js?v=X"></script>
     
@@ -693,6 +696,9 @@
     
     <script defer src="/public/tour.js?v=X"></script>
     
+    <script defer src="/public/customer-search.js?v=X"></script>
+    <script defer src="/public/customer-field.js?v=X"></script>
+    
     <script defer src="/public/android-update.js?v=X"></script>
     
     <script defer src="/public/inline-actions.js?v=X"></script>
@@ -703,7 +709,7 @@
         data-currency="GBP" data-currency-decimals="2"
         data-currency-display="£" data-currency-suffix=""
         data-number-thousands="," data-number-decimal="." data-number-digits="" data-number-grouping=""
-        data-osk="auto"
+        data-osk="auto" data-osk-language="Keyboard language"
         data-order-type-prompt-mode="top"
         data-notice-dismiss="Dismiss"
         data-show-more="More" data-show-less="Less"
@@ -2544,6 +2550,52 @@
       }
       document.addEventListener('htmx:responseError', failed);
       document.addEventListener('htmx:sendError', failed);
+      
+      
+      
+      var redraw = null;
+      
+      
+      document.addEventListener('htmx:afterSwap', function (e) {
+        if (e.detail && e.detail.target === view) view.scrollTop = 0;
+      });
+      document.addEventListener('htmx:afterSettle', function (e) {
+        var t = e.detail && e.detail.target;
+        if (ov.hidden || !route || !t || t.id !== 'basket' || !window.htmx) return;
+        if (!view.querySelector('.plugin-overlay-suggestions')) return;
+        clearTimeout(redraw);
+        redraw = setTimeout(function () {
+          window.htmx.ajax('GET', route, { target: view, swap: 'innerHTML' });
+        }, 150);
+      });
+      
+      
+      
+      
+      var want = '';
+      try { want = new URL(location.href).searchParams.get('plugin_overlay') || ''; } catch (err) { want = ''; }
+      function openWanted() {
+        if (!want) return;
+        var bs = document.querySelectorAll('[data-ut-plugin-overlay]');
+        for (var i = 0; i < bs.length; i++) {
+          if (bs[i].getAttribute('hx-get') === want) {
+            want = '';
+            bs[i].click();
+            return;
+          }
+        }
+      }
+      if (want) {
+        try {
+          var u = new URL(location.href);
+          u.searchParams.delete('plugin_overlay');
+          history.replaceState(history.state, '', u.pathname + u.search + u.hash);
+        } catch (err) {   }
+        document.addEventListener('htmx:afterSettle', openWanted);
+        openWanted();
+        
+        setTimeout(function () { want = ''; }, 10000);
+      }
       closeBtn.addEventListener('click', close);
       ov.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') { e.stopPropagation(); close(); }

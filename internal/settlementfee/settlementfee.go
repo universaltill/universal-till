@@ -51,6 +51,11 @@ type Fetcher func(ctx context.Context, date string) ([]Line, error)
 const (
 	labelPrefix  = "day_close."
 	localePrefix = "reports.eod."
+	// GenericLocaleKey labels a fee line whose own label key the till does
+	// not have: core's generic "payment fees" string. A payment plugin may
+	// ship the named key ("reports.eod.<name>") in its own locale bundle;
+	// core carries no provider's label.
+	GenericLocaleKey = "reports.eod.payment_fee"
 )
 
 var (
@@ -75,8 +80,9 @@ type summary struct {
 type Has func(key string) bool
 
 // Parse reads a settlement-summary answer (bare, or inside the {"data":..}
-// envelope) and returns the displayable lines: lines with a known
-// label key and a positive amount, at most MaxLines. Anything else gives no
+// envelope) and returns the displayable lines: lines with a well-formed
+// label key (shown with its own locale key, else GenericLocaleKey) and a
+// positive amount, at most MaxLines. Anything else gives no
 // lines.
 func Parse(body []byte, has Has) ([]Line, error) {
 	var env struct {
@@ -100,9 +106,15 @@ func Parse(body []byte, has Has) ([]Line, error) {
 		if !ok || !nameRe.MatchString(name) || !providerRe.MatchString(l.Provider) || l.FeeMinor <= 0 {
 			continue
 		}
-		key := localePrefix + name
-		if has == nil || !has(key) {
+		if has == nil {
 			continue
+		}
+		key := localePrefix + name
+		if !has(key) {
+			if !has(GenericLocaleKey) {
+				continue
+			}
+			key = GenericLocaleKey
 		}
 		if len(out) == MaxLines {
 			break

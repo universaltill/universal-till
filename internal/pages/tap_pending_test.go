@@ -218,6 +218,7 @@ func tapRigWith(t *testing.T, withReadersHook bool) *tapEnv {
 	e := &tapEnv{mux: mux, dp: dp, broker: newFakeBroker(t)}
 	e.broker.setStatus(piStatus("processing", 0))
 	e.plugin = seedReaderPlugin(t, dp, "p.tap", "tapstripe", withReadersHook)
+	wireTapProvidersForTest(t, dp) // the device allow-list is the plugins' declared tap providers
 	if _, err := dp.Db.Exec(`UPDATE plugin_entries SET config_json = '{"tap":true,"provider":"stripe"}' WHERE plugin_id = 'p.tap'`); err != nil {
 		t.Fatal(err)
 	}
@@ -1124,4 +1125,12 @@ func TestTapGate_DeviceRefusalCodesAreStartFailuresNotCardDeclines(t *testing.T)
 		e.broker.setStatus(piStatus("requires_payment_method", 0))
 		e.wantText(t, e.tender(t), "tap.result.declined")
 	})
+}
+
+// wireTapProvidersForTest wires devicepay's allow-list from dp's active tap
+// entries, as Init does, and unwires it after the test.
+func wireTapProvidersForTest(t *testing.T, dp *common.Deps) {
+	t.Helper()
+	wireTapProviders(dp)
+	t.Cleanup(func() { devicepay.SetProviderSource(nil) })
 }

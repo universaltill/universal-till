@@ -115,16 +115,30 @@
     if (grid) grid.hidden = true;
     if (mount) mount.hidden = false;
   }
-  function closePanel() {
+  // Back to the pay grid: the picker (and its amount) is thrown away, so the
+  // next Card tap fetches a fresh one with the basket's current total.
+  function resetPicker() {
     var grid = document.querySelector('#panel-pay .pay-grid');
     var mount = byId('card-reader-mount');
     stopRefresh();
     setPicking(false);
     if (mount) { mount.replaceChildren(); mount.hidden = true; }
     if (grid) grid.hidden = false;
+  }
+  function closePanel() {
+    resetPicker();
     var card = byId('pay-card-readers');
     if (card && card.focus) card.focus();
   }
+
+  // Tester 2026-12-16 (HIGH): a paid tender closes #payment-overlay
+  // (close:payment-overlay) with the picker still mounted, so the next sale's
+  // Pay reopened onto the old panel and its Confirm said the PREVIOUS sale's
+  // amount. Whatever closes the overlay (paid, New Sale, Escape, X), the
+  // picker goes with it. 'close' does not bubble: capture phase.
+  document.addEventListener('close', function (ev) {
+    if (ev.target && ev.target.id === 'payment-overlay') resetPicker();
+  }, true);
 
   function startRefresh() {
     stopRefresh();

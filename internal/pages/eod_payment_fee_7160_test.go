@@ -17,7 +17,7 @@ import (
 	"github.com/universaltill/universal-till/internal/settlementfee"
 )
 
-// ut-docs#7160 (epic #7061): the day-close screen shows the Stripe fee line
+// ut-docs#7160 (epic #7061): the day-close screen shows the provider fee line
 // the cloud imported. Display only: no fee maths, no flag in the till.
 
 // The fixtures change the working directory, so paths resolve from this file.
@@ -41,8 +41,8 @@ func withFeeFetcher(t *testing.T, f func(context.Context, string) ([]settlementf
 	t.Cleanup(func() { settlementFeeFetcher = old })
 }
 
-func stripeLine(minor int64) settlementfee.Line {
-	return settlementfee.Line{Provider: "stripe", LocaleKey: "reports.eod.stripe_fee", Currency: "GBP", Fee: money.FromMinor(minor)}
+func feeLine(minor int64) settlementfee.Line {
+	return settlementfee.Line{Provider: "stripe", LocaleKey: settlementfee.GenericLocaleKey, Currency: "GBP", Fee: money.FromMinor(minor)}
 }
 
 // The cloud sends no fee data (flag off, SumUp or own-key day): the day-X
@@ -87,10 +87,10 @@ func TestDayXFee_ShowsImportedAmountVerbatim(t *testing.T) {
 	var gotDate string
 	withFeeFetcher(t, func(_ context.Context, date string) ([]settlementfee.Line, error) {
 		gotDate = date
-		return []settlementfee.Line{stripeLine(123)}, nil
+		return []settlementfee.Line{feeLine(123)}, nil
 	})
 	body := f.post(t, dxView, url.Values{}, nil, nil).Body.String()
-	if !strings.Contains(body, "Stripe fees (card payments)") {
+	if !strings.Contains(body, "Card payment fees") {
 		t.Fatalf("label missing: %s", body)
 	}
 	if !strings.Contains(body, "£1.23") {
@@ -104,7 +104,7 @@ func TestDayXFee_ShowsImportedAmountVerbatim(t *testing.T) {
 func TestDayXFee_OneRowPerLine(t *testing.T) {
 	f := dxFixture(t)
 	withFeeFetcher(t, func(context.Context, string) ([]settlementfee.Line, error) {
-		return []settlementfee.Line{stripeLine(123), stripeLine(7)}, nil
+		return []settlementfee.Line{feeLine(123), feeLine(7)}, nil
 	})
 	body := f.post(t, dxView, url.Values{}, nil, nil).Body.String()
 	if n := strings.Count(body, `class="eod-day-x-fee-row"`); n != 2 {
@@ -117,7 +117,7 @@ func TestDayXFee_OneRowPerLine(t *testing.T) {
 func TestDayXFee_ScreenOnly(t *testing.T) {
 	f := dxFixture(t)
 	withFeeFetcher(t, func(context.Context, string) ([]settlementfee.Line, error) {
-		return []settlementfee.Line{stripeLine(123)}, nil
+		return []settlementfee.Line{feeLine(123)}, nil
 	})
 	rep, err := readEODDayX(t.Context(), f.dp, "Alex")
 	if err != nil {
@@ -125,7 +125,7 @@ func TestDayXFee_ScreenOnly(t *testing.T) {
 	}
 	doc := buildEODDayXDoc(rep, "Shop", "", "capped", 20)
 	paper := strings.Join(append(append([]string{}, doc.Meta...), doc.Footer...), "\n")
-	if strings.Contains(paper, "1.23") || strings.Contains(strings.ToLower(paper), "stripe") {
+	if strings.Contains(paper, "1.23") || strings.Contains(strings.ToLower(paper), "fee") {
 		t.Errorf("fee on printed paper: %s", paper)
 	}
 	rec := f.post(t, dxView, url.Values{}, jsonHdr, nil)
@@ -143,10 +143,10 @@ func TestDayXFee_CashierSeesNoFeeAndNoFetch(t *testing.T) {
 	calls := 0
 	withFeeFetcher(t, func(context.Context, string) ([]settlementfee.Line, error) {
 		calls++
-		return []settlementfee.Line{stripeLine(123)}, nil
+		return []settlementfee.Line{feeLine(123)}, nil
 	})
 	rec := f.post(t, dxView, url.Values{}, nil, &auth.User{ID: cashierID, Role: "cashier"})
-	if rec.Header().Get("X-UT-Response") != "elevation-prompt" || calls != 0 || strings.Contains(rec.Body.String(), "Stripe fees") {
+	if rec.Header().Get("X-UT-Response") != "elevation-prompt" || calls != 0 || strings.Contains(rec.Body.String(), "Card payment fees") {
 		t.Errorf("cashier: prompt=%q calls=%d", rec.Header().Get("X-UT-Response"), calls)
 	}
 }
@@ -155,7 +155,7 @@ func TestDayXFee_CashierSeesNoFeeAndNoFetch(t *testing.T) {
 // sources of the fee feature.
 func TestNoRateConstantInTill(t *testing.T) {
 	bad := regexp.MustCompile(`(?i)\bbps\b|basis.?point|0\.002|\b0\.2\b|platform.?fee|application.?fee`)
-	for _, p := range []string{"eod_stripe_fee_7160.go", "../settlementfee/settlementfee.go"} {
+	for _, p := range []string{"eod_payment_fee_7160.go", "../settlementfee/settlementfee.go"} {
 		b, err := os.ReadFile(here(p))
 		if err != nil {
 			t.Fatal(err)

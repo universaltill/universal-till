@@ -2230,7 +2230,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 	// above, but this one changes what the till DOES, not just what it
 	// remembers: CompleteSale's stock guard rejects any line whose item
 	// has no inventory row (a missing row reads as quantity 0, so 0-1 < 0),
-	// and the German pilot merchant's 116-item SumUp catalogue has no
+	// and the German pilot merchant's 116-item imported catalogue has no
 	// inventory rows at all because his source system says "Track
 	// inventory? No" for every one of them. The capability was complete on
 	// the server and reachable only by hand-editing the settings table —

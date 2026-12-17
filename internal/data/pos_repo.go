@@ -5410,7 +5410,7 @@ const (
 	// its own report period). Matches the researched competitor default:
 	// Square ships exactly this ("daily auto-reset ticket numbers", rolled
 	// out because carried-over numbers from the day before make kitchen
-	// tickets and call-outs harder to track); SumUp/ready2order/Lightspeed
+	// tickets and call-outs harder to track); other POS systems
 	// all show short per-day-or-shift order numbers in their own UI. This
 	// is the default.
 	DisplayNoSchemeTradingPeriodReset = "trading_period_reset"
@@ -6307,7 +6307,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 // CardPresentFields is optional, provider-agnostic reconciliation metadata
 // a locally-attached card terminal (e.g. a future ZVT integration,
 // ut-docs#515) supplies on a payment (ut-docs#543). All empty for every
-// payment method today (cash, Stripe, SumUp, QR-pay, demo). MaskedPAN must
+// payment method today (cash, card plugins, QR-pay, demo). MaskedPAN must
 // never be a full card number -- masking is enforced at the caller's
 // boundary (pos.CompleteSale), not here.
 type CardPresentFields struct {

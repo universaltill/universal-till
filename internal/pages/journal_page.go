@@ -148,6 +148,10 @@ func registerJournal(mux *http.ServeMux, d *common.Deps) {
 			// ut-docs#5838: second print button, only when a reprint would
 			// print at least one voucher slip.
 			"ReprintNoSlips": slipsOn && slipCount > 0,
+			// Owner 2026-12-16: the receipt exactly as it prints (the post-sale
+			// screen's paper); never where customer documents are suppressed
+			// (ADR-0124).
+			"Paper": journalReceiptPaper(r.Context(), d, sale.ReceiptNo),
 		})(w, r)
 	})
 

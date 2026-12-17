@@ -491,6 +491,11 @@ func buildReceiptDocIn(ctx context.Context, d *common.Deps, receiptNo, printLoca
 	if mixed {
 		doc.Meta = append(doc.Meta, T("receipt.paper.mixed"))
 	}
+	// Owner 2026-12-16 (one receipt): the dining table the screen receipt
+	// showed is on the paper too (ut-docs#820).
+	if tl := strings.TrimSpace(detail.TableLabel); tl != "" {
+		doc.Meta = append(doc.Meta, T("basket.table.label")+": "+tl)
+	}
 	for _, l := range detail.Lines {
 		qty := httpx.FormatQtyLatin(l.Qty, printLocale)
 		name := l.Name
@@ -507,7 +512,16 @@ func buildReceiptDocIn(ctx context.Context, d *common.Deps, receiptNo, printLoca
 				name += " " + T("receipt.paper.line_dine_in")
 			}
 		}
-		doc.Lines = append(doc.Lines, print.Line{Name: name, Qty: qty, Amount: money(l.LineTotal)})
+		// Owner 2026-12-16: the chosen options (ADR-0020) and a line discount
+		// under the line, so the customer sees why the amount is what it is.
+		var sub []string
+		if len(l.Modifiers) > 0 {
+			sub = append(sub, strings.Join(l.Modifiers, ", "))
+		}
+		if l.LineDiscount > 0 {
+			sub = append(sub, T("basket.discount")+" -"+money(l.LineDiscount))
+		}
+		doc.Lines = append(doc.Lines, print.Line{Name: name, Qty: qty, Amount: money(l.LineTotal), Sub: strings.Join(sub, "; ")})
 	}
 	if rd.ShowTax {
 		doc.Totals = []print.KV{{Label: T("basket.subtotal"), Amount: money(detail.Subtotal)}}
@@ -542,8 +556,26 @@ func buildReceiptDocIn(ctx context.Context, d *common.Deps, receiptNo, printLoca
 			})
 		}
 	}
+	// A payment plugin's method prints its own name (e.g. "Card (Acme)"), as on
+	// the screen receipt (withMethodNames), never its raw id.
+	methodNames := receiptMethodNames(ctx, data.NewPOSRepo(d.Db))
 	for _, p := range detail.Payments {
-		doc.Payments = append(doc.Payments, print.KV{Label: receiptMethodLabel(printLocale, p.Method), Amount: money(p.Amount)})
+		label := receiptMethodLabel(printLocale, p.Method)
+		if _, builtin := httpx.PaymentMethodKey(p.Method); !builtin {
+			if n := strings.TrimSpace(methodNames[p.Method]); n != "" && n != p.Method {
+				label = T(n)
+			}
+		}
+		doc.Payments = append(doc.Payments, print.KV{Label: label, Amount: money(p.Amount)})
+		// The card's last digits and auth code (ut-docs#543), as the screen
+		// receipt showed them; never the full number (the PSP never sends it).
+		if p.MaskedPAN != "" {
+			ref := "  " + p.MaskedPAN
+			if p.AuthCode != "" {
+				ref += " " + T("receipt.auth_code") + " " + p.AuthCode
+			}
+			doc.Payments = append(doc.Payments, print.KV{Label: ref})
+		}
 		if p.ChangeGiven > 0 {
 			doc.Payments = append(doc.Payments, print.KV{Label: T("receipt.change"), Amount: money(p.ChangeGiven)})
 		}
@@ -650,6 +682,16 @@ func buildReceiptDocIn(ctx context.Context, d *common.Deps, receiptNo, printLoca
 	// gives RasterLogo enough modules to stay crisp after 1-bit
 	// thresholding; an encode/raster failure or read error degrades
 	// silently to no QR — a receipt without a QR beats no receipt.
+	// Receipt-template plugins' legal text (the plugin version active when
+	// the sale completed), on the paper as it was on the screen receipt.
+	if completedAt, _, caErr := data.NewPOSRepo(d.Db).SaleCompletedAt(ctx, detail.ID); caErr == nil {
+		if blocks, lbErr := loadReceiptLegalBlocks(ctx, d.Db, completedAt); lbErr == nil {
+			for _, lb := range blocks {
+				doc.Meta = append(doc.Meta, Tf("receipt.legal.plugin_label", lb.PluginName, lb.PluginVersion))
+				doc.Meta = append(doc.Meta, lb.Lines...)
+			}
+		}
+	}
 	if ev, ok, evErr := data.NewPOSRepo(d.Db).GetFiscalReceiptEvidence(ctx, detail.ID); evErr == nil && ok {
 		doc.Meta = append(doc.Meta, ev.Lines...)
 		if ev.QRPayload != "" {

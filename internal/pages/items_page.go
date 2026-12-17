@@ -14,8 +14,8 @@ import (
 
 // registerItemsPage wires GET /items — the section-list landing page the
 // top-level "Items" nav tile opens (ut-docs#1897), rebuilt as a two-pane
-// master-detail screen by ut-docs#1950 (product-owner feedback: "make it
-// like sumup" — a compact section list on the left, the selected section's
+// master-detail screen by ut-docs#1950 (product-owner feedback: a compact
+// section list on the left, the selected section's
 // own content on the right, in the same screen). The section list itself
 // (name/subtitle/href per row) lives in internal/pages/itemsnav now, not
 // here — see that package's doc comment for why: three of the five section

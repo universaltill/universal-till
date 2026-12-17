@@ -97,7 +97,7 @@ test.describe('lost response after commit (ut-docs#6925)', () => {
         const res = await route.fetch();
         const body = await res.text();
         await route.abort('connectionreset');
-        resolve((body.match(/#(\d+)<\/h2>/) || [])[1] || '');
+        resolve((body.match(/data-receipt-no="(\d+)"/) || [])[1] || '');
       });
     });
   }
@@ -114,7 +114,7 @@ test.describe('lost response after commit (ut-docs#6925)', () => {
     await expect(page.locator('#basket.receipt-view')).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId('receipt-recovered-notice')).toBeVisible();
     // AC1: it is that sale's receipt, not just any receipt view.
-    await expect(page.locator('#basket.receipt-view h2')).toContainText(`#${receiptNo}`);
+    await expect(page.locator('#basket.receipt-view [data-receipt-no]')).toHaveAttribute('data-receipt-no', receiptNo);
     // The Pay overlay closes over the recovered receipt, no red alert left.
     await expect(page.locator('#payment-overlay')).toBeHidden();
     await expect(page.getByText('Connection problem')).toBeHidden();
@@ -142,7 +142,7 @@ test.describe('lost response after commit (ut-docs#6925)', () => {
 
     await expect(page.locator('#basket.receipt-view')).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId('receipt-recovered-notice')).toBeVisible();
-    await expect(page.locator('#basket.receipt-view h2')).toContainText(`#${receiptNo}`);
+    await expect(page.locator('#basket.receipt-view [data-receipt-no]')).toHaveAttribute('data-receipt-no', receiptNo);
     await expect(page.locator('#payment-overlay')).not.toHaveAttribute('open', '');
   });
 });
