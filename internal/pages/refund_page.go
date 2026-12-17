@@ -1399,6 +1399,13 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 				refundRegisterID = regID
 			}
 		}
+		// ut-docs#8255: the return belongs to the original sale's customer, so
+		// its receipt (and the customer's history) shows them. Best-effort: an
+		// error or an erased customer leaves it empty, never fails the refund.
+		refundCustomerID := ""
+		if cid, cname, cerr := repo.SaleCustomer(recordCtx, detail.ID); cerr == nil && cname != "" {
+			refundCustomerID = cid
+		}
 		saleInput := pos.SaleInput{
 			// SaleID carries forward whatever fiscalStartCarrier minted
 			// above (empty if fiscal.sign.start has no subscriber) — ADR-0077
@@ -1416,6 +1423,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			Lines:                  lines,
 			Payments:               refundPayments(method, refundTotal, detail.Currency),
 			OriginalSaleID:         detail.ID,
+			CustomerID:             refundCustomerID,
 			RefundAttemptID:        refundAttemptID,
 			Note:                   "refund of " + detail.ReceiptNo,
 			AllowNegativeInventory: true, // returns only add stock back

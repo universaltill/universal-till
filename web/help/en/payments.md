@@ -15,7 +15,7 @@ Cash is built in; card and other payment methods come as plugins from the store 
 ## How to use it
 
 1. Install a payment plugin from the store (Plugins → Store) and enter your account keys in its settings — card providers with a card reader (terminal), QR-code payment providers and others all install and configure the same way. A demo payment plugin is also available from the store for trying the payment panel out before a real provider is connected.
-2. If you use a card reader, set its id in the plugin settings on that till.
+2. If you use a card reader, add it under **Settings → Payments → Card readers** ([Card readers](/help/card-readers)). The payment plugin's own settings have no reader field.
 3. At checkout, tap **Pay** (it shows the total) to open the payment panel (the basket stays visible while it's open) — the preferred method leads and each button can show an estimated fee (set the preferred method and its fees in **Configuring payment methods** below) — pick the cheaper one; a declined card leaves the basket untouched. The preferred method is the panel's first button and spans its whole width, so **Pay** then that button charges the exact amount owed in two taps.
 4. On a card reader the customer has about 18 seconds to tap or insert. After that the till tells the reader to stop and shows **Payment declined**, so a card offered too late is refused. If the card was already being read when time ran out, the payment still goes through and the sale shows as paid. After a card decline that came after a wait, tap **Pay** again on the **same basket** first: the till checks the earlier attempt and, if it went through, completes the sale with it instead of charging again. If it is declined again straight away, the earlier attempt is still being checked — wait a minute and tap **Pay** again. If you change the basket or pick another method instead, check the reader's screen or your provider's dashboard before charging again.
    If this till cannot record a card payment safely, it will not take it. After a restart it returns any card payment that never became a sale. A card tap that was already charged, and any payment it could not settle, are listed instead under **Settings → Payments → Payments needing attention** (and in the till's log) for a manager to deal with at the payment provider.
@@ -50,7 +50,7 @@ Then open the plugin's **Settings** on the **Plugins** page. Each field shows it
 
 Each card plugin's fields come with their own help line. In general:
 - **Account key** — your own key from your card provider's dashboard. Most providers have test keys: nothing real is charged with one. A live key charges real cards.
-- **Card reader ID** — the reader this till uses (this field is per till; see [Card readers](/help/card-readers)). What a plugin does with no reader set (a test charge, or declining) is described on its own setting.
+- **Card reader** — add the reader for each till that has one under **Settings → Payments → Card readers** ([Card readers](/help/card-readers)); a payment plugin's own settings have no reader field. With no reader a card payment is declined.
 - A wrong or revoked key declines every payment and refund; the till's log file names the reason `invalid_secret_key` (see [Where the till's log is](/help/recovery)). The cashier sees only the general **Payment declined** message, so check the key in the settings if every card is declined.
 - A plugin's test or training mode never charges a card; use it for training only and never for real sales.
 

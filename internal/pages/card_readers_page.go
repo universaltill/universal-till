@@ -598,7 +598,7 @@ func registerCardReaderSettings(mux *http.ServeMux, d *common.Deps) {
 		}
 		res := findReaders(r.Context(), d, readersMethod(r.Context(), d, r.FormValue("method_key")), true)
 		if res.Added != nil && res.AddedNew {
-			readerAudit(d, r, res.Added.ID, "card_reader_added", map[string]any{"method": res.Added.MethodKey, "name": res.Added.Name, "kind": res.Added.Kind, "found": true})
+			readerAudit(d, r, res.Added.ID, "card_reader_added", map[string]any{"method": res.Added.MethodKey, "name": res.Added.Name, "kind": res.Added.Kind, "source": data.CardReaderSourceAuto, "found": true})
 		}
 		fv := foundView(r.Context(), d, res, false)
 		msg, kind := "", "ok"
@@ -655,7 +655,7 @@ func registerCardReaderSettings(mux *http.ServeMux, d *common.Deps) {
 		}
 		cardreaders.SharedCache().Reset()
 		if added {
-			readerAudit(d, r, c.ID, "card_reader_added", map[string]any{"method": c.MethodKey, "name": c.Name, "kind": c.Kind, "found": true})
+			readerAudit(d, r, c.ID, "card_reader_added", map[string]any{"method": c.MethodKey, "name": c.Name, "kind": c.Kind, "source": data.CardReaderSourceManual, "found": true})
 		}
 		renderBody(w, r, http.StatusOK, "card_reader.settings.saved", "ok", "")
 	})

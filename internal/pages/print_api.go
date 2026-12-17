@@ -375,6 +375,21 @@ func receiptDocEncodable(doc print.Doc) bool {
 	return true
 }
 
+// receiptCustomerLines is the customer block a receipt shows for saleID, used
+// by the paper and the on-screen receipt alike (ut-docs#8255): ("", nil) when
+// the design hides it, no customer is attached, the customer was erased, or
+// the lookup failed. Never logs the name or address.
+func receiptCustomerLines(ctx context.Context, d *common.Deps, rd receiptDesign, saleID string) (string, []string) {
+	if !rd.ShowCustomer || saleID == "" {
+		return "", nil
+	}
+	name, lines, err := data.NewPOSRepo(d.Db).SaleCustomerReceiptLines(ctx, saleID)
+	if err != nil || name == "" {
+		return "", nil
+	}
+	return name, lines
+}
+
 // buildReceiptDocIn renders the receipt with every label, number and date
 // in printLocale.
 func buildReceiptDocIn(ctx context.Context, d *common.Deps, receiptNo, printLocale string) (print.Doc, error) {
@@ -479,11 +494,9 @@ func buildReceiptDocIn(ctx context.Context, d *common.Deps, receiptNo, printLoca
 	// and a customer is attached. The whole receipt is already refused where
 	// customer documents are suppressed (applyShadowGate, ADR-0124), so the
 	// block never prints in a shadow pilot. Nothing here is logged.
-	if rd.ShowCustomer {
-		if name, lines, err := data.NewPOSRepo(d.Db).SaleCustomerReceiptLines(ctx, detail.ID); err == nil && name != "" {
-			doc.Meta = append(doc.Meta, name)
-			doc.Meta = append(doc.Meta, lines...)
-		}
+	if name, lines := receiptCustomerLines(ctx, d, rd, detail.ID); name != "" {
+		doc.Meta = append(doc.Meta, name)
+		doc.Meta = append(doc.Meta, lines...)
 	}
 	// ADR-0073 Decision 7: a MIXED sale marks each line's mode; a uniform
 	// sale prints exactly as before.

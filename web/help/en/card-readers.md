@@ -34,7 +34,7 @@ A payment plugin that offers its own setup can add a card at the top of this pag
 
 When your shop connected its card provider through that provider's Universal Till app, the main till (or a single till) fetches a short-lived access token by itself. It is kept in memory only, never saved, and other tills in the shop never receive it. It costs nothing extra and no money passes through us.
 
-A till that already had a reader ID saved in its payment plugin's settings gets that reader added automatically (tagged **Imported from plugin settings**); the plugin's own setting is left as it was. If you remove that reader, the saved ID in the plugin's settings is cleared as well, so card payments do not fall back to the reader you just removed; the confirmation says so.
+A till that already had a reader ID saved in its payment plugin's settings gets that reader added automatically (tagged **Imported from plugin settings**). Payment plugins no longer show that field; the saved ID is kept only so older tills keep working. If you remove that reader, the saved ID is cleared as well, so card payments do not fall back to the reader you just removed; the confirmation says so.
 
 On a test shop, opening this page also asks each provider's plugin which readers your account has. If exactly one of them is online and that provider has no reader on this till yet, it is added for you, named as your provider shows it. With several readers you add the one you want yourself, and a live shop never adds one by itself. A reader you removed is not added back. A plugin that cannot list readers yet changes nothing here.
 

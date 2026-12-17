@@ -182,6 +182,9 @@
 {{ if .DisplayNo }}<p class="order-no-hero" data-testid="receipt-order-no"><small class="order-no-label">{{ T "receipt.order_no_label" }}</small> <span class="order-no-value" dir="ltr">{{ .DisplayNo }}</span></p>{{ end }}
 <h2{{ if .DisplayNo }} class="receipt-no-secondary"{{ end }}>{{ T "receipt.title" }} #{{ .ReceiptNo }}</h2>
 {{ if .TableLabel }}<p class="receipt-table"><small>{{ T "basket.table.label" }}: {{ .TableLabel }}</small></p>{{ end }}
+{{/* ut-docs#8255: the customer the sale was made for (receipt designer
+     "Print the customer"); no ids, this body renders twice. */}}
+{{ if .CustomerName }}<div class="receipt-customer" data-testid="receipt-customer"><p dir="auto">{{ .CustomerName }}</p>{{ range .CustomerLines }}<p dir="auto"><small>{{ . }}</small></p>{{ end }}</div>{{ end }}
 {{/* ut-docs#1181 (ADR-0073 Decision 7): only a MIXED sale marks its
      mode -- a uniform sale's receipt is unchanged. */}}
 {{ if .MixedOrder }}<p class="receipt-mixed" data-testid="receipt-mixed"><small>{{ T "basket.order_type.mixed" }}</small></p>{{ end }}

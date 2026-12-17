@@ -6217,6 +6217,19 @@ func (r *POSRepo) InsertSale(ctx context.Context, tx *sql.Tx, p InsertSaleParams
 	if p.Offline {
 		offlineVal = 1
 	}
+	// ut-docs#8255: a return inherits its customer before the refund's slow
+	// steps (PSP, fiscal signing); if the customer was erased meanwhile, save
+	// the return without one rather than fail it on the FK after the money
+	// has moved. A normal sale keeps today's behaviour.
+	if p.SaleType == "return" && p.CustomerID != "" {
+		ok, err := liveCustomerExists(ctx, r.exec(tx), p.CustomerID)
+		if err != nil {
+			return fmt.Errorf("insert sale: customer check: %w", err)
+		}
+		if !ok {
+			p.CustomerID = ""
+		}
+	}
 	_, err := r.exec(tx).ExecContext(ctx, `
 INSERT INTO sales (id, receipt_no, status, sale_type, tender_type, order_type, table_id, offline, sync_status, sync_attempts, sync_next_attempt_at, sync_last_error, register_id, cashier_id, customer_id, currency, subtotal, discount_total, tax_total, total, service_charge_amount, service_charge_tax_basis_bp, voucher_issue_total, rounding, note, created_at, completed_at, local_date, display_no, till_id, tax_inclusive)
 VALUES (?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, COALESCE(date(?, 'localtime'), ''), ?, ?, ?)
