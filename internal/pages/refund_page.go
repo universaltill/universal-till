@@ -1706,6 +1706,12 @@ func blockingPaymentEventDispatch(ctx context.Context, d *common.Deps, method, s
 			}
 		}
 		payload["plugin_id"] = e.PluginID
+		if suffix == "authorize" && requestID != "" {
+			// The cashier's Cancel needs to know which authorize is running
+			// (card_cancel.go); removed when this dispatch returns.
+			rid, _ := payload["reader_id"].(string)
+			defer noteAuthorizeActive(requestID, method, rid)()
+		}
 		// ADR-0260: an app-connected shop's short-lived token rides on this one
 		// call only, added to a copy at the last moment (never journaled).
 		// An app shop without a token is declined here, never sent to the

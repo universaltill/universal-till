@@ -99,6 +99,14 @@ func RenderPaper(d Doc) []PaperRow {
 			text(kvRow(p.Label, p.Amount))
 		}
 	}
+	if len(d.PaymentSlip) > 0 {
+		text("")
+		for _, l := range d.PaymentSlip {
+			for _, row := range wrapWords(l, Width) {
+				text(row)
+			}
+		}
+	}
 	if len(d.Vouchers) > 0 {
 		text("")
 		rule()

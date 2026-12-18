@@ -42,6 +42,16 @@ If a manager has added **your own terminal** (see [Card readers](/help/card-read
 
 The till cannot check this payment: it records what you tell it. Each one is kept in the audit log, and it has its own line, **Card (own terminal)**, on the X and Z reports. Never type a full card number.
 
+## Cancel a card payment that is waiting
+
+While the till waits for the customer to pay on a card machine, a panel shows **Waiting for the customer's card** with a **Cancel** button. **Cancel** only asks the card machine to stop; the till then shows what the machine reports:
+
+- Stopped: the till says **Card payment cancelled. Nothing was charged.** and the sale stays open.
+- The customer had already paid: the payment goes through and the sale completes. Cancel never undoes a payment.
+- The machine does not answer: the till says it does not know whether the customer was charged and keeps the sale locked on that payment until it is settled (see [Card readers](/help/card-readers)). Never take the payment again before you have checked.
+
+A card machine whose plugin cannot be stopped from the till shows **This card machine cannot be stopped from the till**; cancel on the card machine itself.
+
 ## Install, set up and update a card plugin
 
 Card payments are plugins from the Plugin Store, one per card provider. A manager installs them on the **main till** (**Plugins** → **Store**, open the plugin, accept the terms if asked, **Download**, then **Install**); joined tills receive them within about half a minute. The steps are the same in the Windows and Android store apps as in the direct download. Selling is never affected by any of this.

@@ -119,3 +119,41 @@ func TestPOSRepo_CardPresentFields_DefaultEmpty(t *testing.T) {
 		t.Fatalf("want all card-present fields empty for a cash payment, got %+v", p)
 	}
 }
+
+// A payment plugin's slip text rides the payment row (receipt_text) and comes
+// back on GetSaleDetail; a payment without one reads back empty.
+func TestPOSRepo_ReceiptText_RoundTrip(t *testing.T) {
+	_, file, _, _ := runtime.Caller(0)
+	root := filepath.Clean(filepath.Join(filepath.Dir(file), "..", ".."))
+	if err := os.Chdir(root); err != nil {
+		t.Fatal(err)
+	}
+	d, err := db.Open(testsupport.MigratedDBFile(t, "receipt_text.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	ctx := context.Background()
+	repo := NewPOSRepo(d.DB)
+	for _, q := range []string{
+		`INSERT INTO sales (id, receipt_no, status, sale_type, currency, subtotal, discount_total, tax_total, total, created_at) VALUES ('s-rt','R-RT-1','completed','sale','GBP',370,0,0,370,datetime('now'))`,
+	} {
+		if _, err := d.DB.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := repo.InsertPayment(ctx, nil, "p1", "s-rt", "card", 300, "GBP", "", 0, 0, "employee", "", "2026-08-16T10:00:00Z",
+		CardPresentFields{ReceiptText: "SLIP\nOK"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.InsertPayment(ctx, nil, "p2", "s-rt", "cash", 70, "GBP", "", 0, 0, "employee", "", "2026-08-16T10:00:01Z", CardPresentFields{}); err != nil {
+		t.Fatal(err)
+	}
+	detail, ok, err := repo.GetSaleDetail(ctx, "R-RT-1")
+	if err != nil || !ok || len(detail.Payments) != 2 {
+		t.Fatalf("detail: ok=%v err=%v n=%d", ok, err, len(detail.Payments))
+	}
+	if detail.Payments[0].ReceiptText != "SLIP\nOK" || detail.Payments[1].ReceiptText != "" {
+		t.Fatalf("receipt_text = %q / %q", detail.Payments[0].ReceiptText, detail.Payments[1].ReceiptText)
+	}
+}

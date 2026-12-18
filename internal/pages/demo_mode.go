@@ -281,6 +281,7 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /pay/tap/remote/cancel": true,
 	// ADR-0235: the on-reader app has no demo; its cancel / open-settings routes are refused there.
 	"POST /pay/tap/cancel":           true,
+	"POST /pay/card/cancel":          true, // a demo till takes no card
 	"GET /reader/open/{name}":        true,
 	"POST /api/reader/open-settings": true,
 	// Online orders (ADR-0169 §9, ut-docs#4768): a demo till has no sales
