@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/universaltill/universal-till/internal/credheal"
 	"github.com/universaltill/universal-till/internal/data"
@@ -86,7 +87,7 @@ func registerCloudConnect(mux *http.ServeMux, d *common.Deps, posRepo *data.POSR
 			fmt.Fprintf(w, `<span class="error" role="alert">✗ %s</span>`, html.EscapeString(httpx.T(locale, "settings.enrol.terms.accept_required")))
 			return
 		}
-		addr, err := mail.ParseAddress(strings.TrimSpace(r.Form.Get("email")))
+		addr, err := mail.ParseAddress(stripAllSpace(r.Form.Get("email")))
 		if err != nil || len(addr.Address) > 254 || !strings.Contains(addr.Address, ".") {
 			fmt.Fprintf(w, `<span class="error" role="alert">✗ %s</span>`, html.EscapeString(httpx.T(locale, "cloud.connect.email_invalid")))
 			return
@@ -171,4 +172,17 @@ func registerCloudConnect(mux *http.ServeMux, d *common.Deps, posRepo *data.POSR
 		fmt.Fprintf(w, `<p class="cloud-sent" role="status" data-testid="cloud-email-sent">✓ %s</p>`,
 			html.EscapeString(fmt.Sprintf(httpx.T(locale, "cloud.connect.email_sent"), addr.Address)))
 	})
+}
+
+// stripAllSpace removes every whitespace character from a typed email address.
+// An address never contains one, and a keyboard's autocorrect or a stray space
+// key after the dot ("gmail. com") would otherwise turn a right address into
+// "That email address does not look right" (owner, Aravira tablet, 2026-12-18).
+func stripAllSpace(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return -1
+		}
+		return r
+	}, s)
 }
