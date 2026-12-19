@@ -464,10 +464,11 @@ func applyJournal(ctx context.Context, d *common.Deps, tillID string, j journalS
 			// survive a replica->primary journal replay, same as every
 			// other payment field -- the primary is where cross-till
 			// reconciliation actually happens.
-			MaskedPAN:  p.MaskedPAN,
-			AuthCode:   p.AuthCode,
-			TerminalID: p.TerminalID,
-			TraceID:    p.TraceID,
+			MaskedPAN:   p.MaskedPAN,
+			AuthCode:    p.AuthCode,
+			TerminalID:  p.TerminalID,
+			TraceID:     p.TraceID,
+			ReceiptText: p.ReceiptText,
 			// The tracked voucher this payment redeemed (ut-docs#1053) —
 			// drives the primary-side balance debit + 'redemption' row on
 			// replay. Empty (an untracked voucher payment, or a pre-1.3.0

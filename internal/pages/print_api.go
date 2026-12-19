@@ -595,6 +595,11 @@ func buildReceiptDocIn(ctx context.Context, d *common.Deps, receiptNo, printLoca
 		if p.TipAmount > 0 {
 			doc.Payments = append(doc.Payments, print.KV{Label: T("receipt.tip"), Amount: money(p.TipAmount)})
 		}
+		// The payment plugin's own slip text, under the tender lines (stored
+		// already sanitised and capped; an empty one adds nothing).
+		if p.ReceiptText != "" {
+			doc.PaymentSlip = append(doc.PaymentSlip, strings.Split(p.ReceiptText, "\n")...)
+		}
 		if p.Method == "cash" {
 			doc.KickDrawer = true
 		}

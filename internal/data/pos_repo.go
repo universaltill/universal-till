@@ -6328,6 +6328,9 @@ type CardPresentFields struct {
 	AuthCode   string
 	TerminalID string
 	TraceID    string
+	// ReceiptText is the payment plugin's plain-text slip (already sanitised
+	// and capped by the caller); "" stores NULL.
+	ReceiptText string
 }
 
 // InsertPayment writes a payment row. tipAmount is gratuity metadata
@@ -6343,10 +6346,10 @@ type CardPresentFields struct {
 // soft reference with no FK (see migration 072's header).
 func (r *POSRepo) InsertPayment(ctx context.Context, tx *sql.Tx, paymentID, saleID, methodID string, amount int64, currency, reference string, changeGiven int64, tipAmount int64, tipRecipient string, voucherID string, paidAt string, cardPresent CardPresentFields) error {
 	_, err := r.exec(tx).ExecContext(ctx, `
-INSERT INTO payments (id, sale_id, method_id, amount, currency, reference, change_given, tip_amount, tip_recipient, voucher_id, masked_pan, auth_code, terminal_id, trace_id, paid_at, local_date)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(date(?, 'localtime'), ''))
+INSERT INTO payments (id, sale_id, method_id, amount, currency, reference, change_given, tip_amount, tip_recipient, voucher_id, masked_pan, auth_code, terminal_id, trace_id, receipt_text, paid_at, local_date)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(date(?, 'localtime'), ''))
 `, paymentID, saleID, methodID, amount, currency, nullIfEmpty(reference), changeGiven, tipAmount, tipRecipient, nullIfEmpty(voucherID),
-		nullIfEmpty(cardPresent.MaskedPAN), nullIfEmpty(cardPresent.AuthCode), nullIfEmpty(cardPresent.TerminalID), nullIfEmpty(cardPresent.TraceID), paidAt, paidAt)
+		nullIfEmpty(cardPresent.MaskedPAN), nullIfEmpty(cardPresent.AuthCode), nullIfEmpty(cardPresent.TerminalID), nullIfEmpty(cardPresent.TraceID), nullIfEmpty(cardPresent.ReceiptText), paidAt, paidAt)
 	if err != nil {
 		return fmt.Errorf("insert payment: %w", err)
 	}
@@ -8295,6 +8298,9 @@ type SaleDetailPayment struct {
 	AuthCode   string `json:"auth_code,omitempty"`
 	TerminalID string `json:"terminal_id,omitempty"`
 	TraceID    string `json:"trace_id,omitempty"`
+	// ReceiptText (migration 162): the payment plugin's plain-text slip,
+	// printed under the tender lines. omitempty keeps the journal wire additive.
+	ReceiptText string `json:"receipt_text,omitempty"`
 	// VoucherID (ut-docs#1053, migration 072): the tracked voucher this
 	// 'voucher'-method payment redeemed -- empty for every other payment.
 	// omitempty keeps the LAN-sync journal wire additive, same convention
@@ -8435,7 +8441,7 @@ ORDER BY sl.line_no, slm.rowid`, d.ID)
 
 	payRows, err := r.db.QueryContext(ctx, `
 SELECT id, method_id, amount, change_given, tip_amount, COALESCE(tip_recipient, 'employee'), COALESCE(reference, ''),
-       COALESCE(masked_pan, ''), COALESCE(auth_code, ''), COALESCE(terminal_id, ''), COALESCE(trace_id, ''),
+       COALESCE(masked_pan, ''), COALESCE(auth_code, ''), COALESCE(terminal_id, ''), COALESCE(trace_id, ''), COALESCE(receipt_text, ''),
        COALESCE(voucher_id, ''), paid_at
 FROM payments WHERE sale_id = ? ORDER BY paid_at, rowid`, d.ID)
 	if err != nil {
@@ -8445,7 +8451,7 @@ FROM payments WHERE sale_id = ? ORDER BY paid_at, rowid`, d.ID)
 	for payRows.Next() {
 		var p SaleDetailPayment
 		if err := payRows.Scan(&p.ID, &p.Method, &p.Amount, &p.ChangeGiven, &p.TipAmount, &p.TipRecipient, &p.Reference,
-			&p.MaskedPAN, &p.AuthCode, &p.TerminalID, &p.TraceID, &p.VoucherID, &p.PaidAt); err != nil {
+			&p.MaskedPAN, &p.AuthCode, &p.TerminalID, &p.TraceID, &p.ReceiptText, &p.VoucherID, &p.PaidAt); err != nil {
 			return SaleDetail{}, false, fmt.Errorf("scan sale payment: %w", err)
 		}
 		d.Payments = append(d.Payments, p)

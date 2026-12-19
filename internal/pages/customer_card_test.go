@@ -21,6 +21,10 @@ const cardNote = "Allergic to nut oil\nsecond line"
 
 func cardRig(t *testing.T) (*http.ServeMux, *pos.Service, func(k, v string)) {
 	t.Helper()
+	// customerRecents is package-level: a customer another test picked for the
+	// same user id would open the card without a basket customer (shuffle seed 22).
+	customerRecents = recentPicks{}
+	t.Cleanup(func() { customerRecents = recentPicks{} })
 	mux, dp := customersRig(t)
 	eng := pos.NewServiceWithResolver(pos.Config{}, nil)
 	dp.Engine = eng

@@ -38,7 +38,12 @@ type Doc struct {
 	Lines    []Line
 	Totals   []KV // subtotal, tax, TOTAL (last is emphasised)
 	Payments []KV
-	Footer   []string
+	// PaymentSlip is the payment plugin's own slip text, one entry per line
+	// (already split on newlines), printed as a block under the tender lines.
+	// Wrapped to Width and sanitised like every other text field; empty =
+	// no block, byte-identical to before.
+	PaymentSlip []string
+	Footer      []string
 	// Barcode prints as CODE128 above the footer (receipt number — the
 	// cashier scans it to open the sale for a refund). ASCII only.
 	Barcode    string
@@ -383,6 +388,14 @@ func Render(d Doc) []byte {
 		line("")
 		for _, p := range d.Payments {
 			line(kvRow(p.Label, p.Amount))
+		}
+	}
+	if len(d.PaymentSlip) > 0 {
+		line("")
+		for _, l := range d.PaymentSlip {
+			for _, row := range wrapWords(l, Width) {
+				line(row)
+			}
 		}
 	}
 

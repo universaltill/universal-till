@@ -819,6 +819,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerCardReaders(mux, dp)        // ut-docs#6566: per-till card reader registry: picker + manager page
 	registerTapPay(mux, dp)             // ut-docs#6455: tap payment Check again + manager resolve
 	registerReaderApp(mux, dp)          // ADR-0235: on-reader cancel + open-settings
+	registerCardCancel(mux, dp)         // cashier Cancel while a plugin card reader waits for the card
 	registerTapAttention(mux, dp)       // ut-docs#6795: tap attempts left open by a restart / New sale / park
 	registerLegAttention(mux, dp)       // ut-docs#6653: payment legs needing attention: list, Retry, Resolve
 	registerLocations(mux, dp)

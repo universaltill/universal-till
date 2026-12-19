@@ -399,6 +399,10 @@ type PaymentInput struct {
 	AuthCode   string `json:"auth_code,omitempty"` // terminal's auth/approval code
 	TerminalID string `json:"terminal_id,omitempty"`
 	TraceID    string `json:"trace_id,omitempty"` // terminal transaction/trace ID
+	// ReceiptText is the payment plugin's plain-text slip from its approve
+	// answer (sanitised, at most 4096 characters, never logged); printed under
+	// the tender lines of the receipt. Empty = none.
+	ReceiptText string `json:"receipt_text,omitempty"`
 
 	// ReaderRowID is the card reader registry row (ut-docs#6566) the tender request
 	// named for this leg; completeTender resolves it to ReaderRef/ReaderKind
@@ -1468,10 +1472,11 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 					return err
 				}
 				cardPresent := data.CardPresentFields{
-					MaskedPAN:  p.MaskedPAN,
-					AuthCode:   p.AuthCode,
-					TerminalID: p.TerminalID,
-					TraceID:    p.TraceID,
+					MaskedPAN:   p.MaskedPAN,
+					AuthCode:    p.AuthCode,
+					TerminalID:  p.TerminalID,
+					TraceID:     p.TraceID,
+					ReceiptText: p.ReceiptText,
 				}
 				if err := repo.InsertPayment(ctx, tx, uuid.NewString(), saleID, p.MethodID, p.Amount.Minor(), valueOrDefault(p.Currency, in.Currency), p.Reference, p.ChangeGiven.Minor(), p.TipAmount.Minor(), valueOrDefault(p.TipRecipient, TipRecipientEmployee), p.VoucherID, time.Now().UTC().Format(time.RFC3339), cardPresent); err != nil {
 					return err

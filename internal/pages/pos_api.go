@@ -20,6 +20,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	qrcode "github.com/skip2/go-qrcode"
@@ -135,6 +137,8 @@ func tenderDeclineKey(exitErr *plugins.HandlerExitError) string {
 			return "pos.toast.payment_declined_reader_mode_mismatch"
 		case declineCodeInvalidHostCred:
 			return "pos.toast.payment_declined_connection_refresh"
+		case declineCodeCancelled:
+			return "pos.toast.payment_cancelled"
 		}
 	}
 	return "pos.toast.payment_declined"
@@ -682,6 +686,14 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 		if isISO4217Code(payCurrency) {
 			payload["currency"] = payCurrency
 		}
+		// The tip already inside amount (core's one convention: amount
+		// includes the tip), minor units. Sent only when above 0: the payload
+		// feeds the request-id digest below, so a no-tip sale keeps the id it
+		// always had (a retry across an update still dedupes); an absent key
+		// reads as 0 on the plugin side.
+		if tip := authorizeTipMinor(p); tip > 0 {
+			payload["tip"] = tip
+		}
 		if p.MethodID == fiscal.MethodKeyOKC {
 			for k, v := range deviceExtras {
 				payload[k] = v
@@ -891,6 +903,11 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 			payments[i].TraceID = ref
 		} else if len(resp) > 0 && strings.Contains(string(resp), `"transaction_ref"`) {
 			log.Printf("tender: ignoring malformed transaction_ref from method %q (attempt %s)", p.MethodID, requestID)
+		}
+		// A plugin's own slip text, kept with the payment and printed under the
+		// tender lines. Never logged: it may carry card-present detail.
+		if slip, ok := pluginReportedReceiptText(resp); ok {
+			payments[i].ReceiptText = slip
 		}
 		if tapConf != nil && tapConf.PIID != "" {
 			// ut-docs#6455: the PaymentIntent core confirmed with the broker
@@ -1475,6 +1492,68 @@ func pluginReportedTipAmount(resp json.RawMessage) (amount int64, ok bool) {
 		return 0, false
 	}
 	return *parsed.TipAmount, true
+}
+
+// maxReceiptTextChars caps a payment plugin's slip text (characters).
+const maxReceiptTextChars = 4096
+
+// authorizeTipMinor is the tip core passes on the authorize request: the
+// tender's own tip (minor units), never negative and never above the leg's
+// amount (which includes it); anything else is sent as 0.
+func authorizeTipMinor(p pos.PaymentInput) int64 {
+	tip := p.TipAmount.Minor()
+	if tip < 0 || tip > p.Amount.Minor() {
+		return 0
+	}
+	return tip
+}
+
+// pluginReportedReceiptText extracts an optional plain-text `receipt_text`
+// from a payment.<key>.authorize approve answer: the provider's own slip. It
+// is kept with the payment and printed under the tender lines. Control
+// characters other than newline are stripped (a tab becomes a space, CRLF
+// becomes LF), trailing blank lines are trimmed, and a value over
+// maxReceiptTextChars characters is ignored whole (never cut mid-slip). ok is
+// false when absent, not a string, empty or over the cap; the sale is
+// unaffected. The text is never logged.
+func pluginReportedReceiptText(resp json.RawMessage) (string, bool) {
+	if len(resp) == 0 {
+		return "", false
+	}
+	var parsed struct {
+		Text *string `json:"receipt_text"`
+	}
+	if err := json.Unmarshal(resp, &parsed); err != nil || parsed.Text == nil {
+		return "", false
+	}
+	if utf8.RuneCountInString(*parsed.Text) > maxReceiptTextChars {
+		return "", false
+	}
+	var b strings.Builder
+	for _, r := range *parsed.Text {
+		switch {
+		case r == '\n':
+			b.WriteRune(r)
+		case r == '\t':
+			b.WriteByte(' ')
+		case r == '\r':
+		case r == utf8.RuneError || unicode.IsControl(r):
+		default:
+			b.WriteRune(r)
+		}
+	}
+	lines := strings.Split(b.String(), "\n")
+	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
+		lines = lines[:len(lines)-1]
+	}
+	for i := range lines {
+		lines[i] = strings.TrimRight(lines[i], " ")
+	}
+	out := strings.Join(lines, "\n")
+	if strings.TrimSpace(out) == "" {
+		return "", false
+	}
+	return out, true
 }
 
 // pluginReportedTransactionRef extracts an optional `transaction_ref` from a
