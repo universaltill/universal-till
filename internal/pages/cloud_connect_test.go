@@ -284,6 +284,18 @@ func TestClaimEmail_HappyPathRecordsTermsSendsThenClaims(t *testing.T) {
 	}
 }
 
+// A space typed into the address ("gmail. com", seen on the Aravira tablet) is
+// removed instead of refused: an address has none.
+func TestClaimEmail_SpacesInsideTheAddressAreRemoved(t *testing.T) {
+	mux, d := newCloudConnectMux(t)
+	cc := newClaimCloud(t, d, 0)
+	rec := postForm(mux, "/api/enrol/claim-email", url.Values{"accept_terms": {"on"}, "email": {" owner@gmail. com "}}, &mgrUser)
+	body := rec.Body.String()
+	if !strings.Contains(body, "We sent a link to owner@gmail.com.") || strings.Contains(body, `class="error"`) || cc.claimCalls.Load() != 1 {
+		t.Fatalf("claims %d, got %s", cc.claimCalls.Load(), body)
+	}
+}
+
 // The cloud endpoint does not exist yet: a 404 is a calm sentence, never a raw error.
 func TestClaimEmail_404AnswersEmailLinksNotAvailableYet(t *testing.T) {
 	mux, d := newCloudConnectMux(t)
