@@ -2363,7 +2363,7 @@ document.addEventListener('click', function(e){
       if (rx.status === 402) {
         // A decline settles the question an earlier "the card may have been
         // charged" notice left open: drop that stale basket notice so the two
-        // do not contradict each other (Teya sandbox pass 2026-12-19).
+        // do not contradict each other (card-terminal sandbox pass 2026-12-19).
         var staleToast = document.getElementById('toast-message');
         if (staleToast && staleToast.parentNode) staleToast.parentNode.removeChild(staleToast);
       }
