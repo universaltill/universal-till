@@ -2360,6 +2360,13 @@ document.addEventListener('click', function(e){
       var ctype = (rx.getResponseHeader && rx.getResponseHeader('Content-Type')) || '';
       var text = (rx.status === 402 && ctype.indexOf('text/plain') !== -1 && body && body.length <= 300)
         ? body : notice.dataset.msgServer;
+      if (rx.status === 402) {
+        // A decline settles the question an earlier "the card may have been
+        // charged" notice left open: drop that stale basket notice so the two
+        // do not contradict each other (Teya sandbox pass 2026-12-19).
+        var staleToast = document.getElementById('toast-message');
+        if (staleToast && staleToast.parentNode) staleToast.parentNode.removeChild(staleToast);
+      }
       if (showPaymentNotice(text)) return;
     }
     showAlert('server');
