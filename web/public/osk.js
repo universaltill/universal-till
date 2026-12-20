@@ -289,7 +289,7 @@
     var im = el.dataset.oskPrevInputmode !== undefined
       ? el.dataset.oskPrevInputmode
       : (el.getAttribute('inputmode') || '');
-    return el.type === 'number' || el.type === 'tel' || im.match(/^(numeric|decimal|tel)$/);
+    return kindOf(el) === 'number' || el.type === 'tel' || im.match(/^(numeric|decimal|tel)$/);
   }
 
   // Whether a numeric field's own HTML `pattern` declares it accepts a
@@ -316,7 +316,7 @@
   // way if one is ever added.
   function isSigned(el) {
     var pattern = el.getAttribute('pattern') || '';
-    return el.type !== 'number' && /^\^?-\?/.test(pattern);
+    return kindOf(el) !== 'number' && /^\^?-\?/.test(pattern);
   }
 
   function wantsOSK(el) {
@@ -361,9 +361,29 @@
   // invariant: a field our keyboard opens for is guarded before first focus.
   // A shop that needs the device's own input method (e.g. Chinese) sets the
   // on-screen keyboard to Off for that till.
+  //
+  // A number/email field is also turned into type="text" here (its real type
+  // kept in data-osk-type, read through kindOf). Those two types have no
+  // selection API, so the keys edited them with `value += text`; on Android a
+  // script write to the value of a focused number/email field restarts the
+  // input connection and the WebView asks for the system keyboard on EVERY key
+  // (measured on the tablet 2026-12-20: 1 show request per key in an email and
+  // a number field, 0 in a text field), which the host then hides again: the
+  // keyboard blinks per key. As text, every field takes the setRangeText path.
+  // The server still validates; only OSK-driven (enabled) fields are changed.
+  function kindOf(el) { return (el && el.dataset && el.dataset.oskType) || (el && el.type) || ''; }
   function guardField(el) {
     if (!enabled || !wantsOSK(el) || oskGuarded.has(el)) return;
     oskGuarded.add(el);
+    if (el.type === 'email' || el.type === 'number') {
+      el.dataset.oskType = el.type;
+      if (el.type === 'email') {
+        el.setAttribute('autocapitalize', 'none');
+        el.setAttribute('autocorrect', 'off');
+        el.setAttribute('spellcheck', 'false');
+      }
+      el.type = 'text';
+    }
     if (el.dataset.oskPrevInputmode === undefined) {
       el.dataset.oskPrevInputmode = el.getAttribute('inputmode') || '';
     }
@@ -444,7 +464,7 @@
 
   function decimalKey() {
     if (isPhoneField(current)) return '+';
-    if (!current || current.type === 'number' || !current.hasAttribute('data-money-local')) return '.';
+    if (!current || kindOf(current) === 'number' || !current.hasAttribute('data-money-local')) return '.';
     return document.body.dataset.numberDecimal === ',' ? ',' : '.';
   }
 
@@ -669,6 +689,7 @@
   function insert(text) {
     if (!current) return;
     if (typeof current.setRangeText === 'function' && current.type !== 'number' && current.type !== 'email') {
+      if (current.dataset.oskType) { var end = current.value.length; try { current.setSelectionRange(end, end); } catch (e) { /* keep the caret */ } } // was an append-only type: keep appending
       current.setRangeText(text, current.selectionStart, current.selectionEnd, 'end');
     } else {
       current.value += text; // number/email inputs don't expose a selection
@@ -679,6 +700,7 @@
   function backspace() {
     if (!current) return;
     if (typeof current.setRangeText === 'function' && current.type !== 'number' && current.type !== 'email') {
+      if (current.dataset.oskType) { var end = current.value.length; try { current.setSelectionRange(end, end); } catch (e) { /* keep the caret */ } } // was an append-only type: keep appending
       var s = current.selectionStart, e = current.selectionEnd;
       if (s === e && s > 0) s -= 1;
       current.setRangeText('', s, e, 'end');
@@ -764,7 +786,7 @@
     // nothing and the old price stayed. A re-tap (the return above) still
     // places the caret for a partial edit. Not type=number: insert() appends
     // there (no selection API), so a highlight would promise a replace.
-    if (isNumeric(el) && el.value && el.type !== 'number') {
+    if (isNumeric(el) && el.value && kindOf(el) !== 'number') {
       try { el.select(); } catch (e) { /* not selectable: keep the caret */ }
     }
     if (!osk) build();
