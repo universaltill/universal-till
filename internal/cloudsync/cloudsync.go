@@ -1463,6 +1463,10 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 			}
 		}
 		msg, err = hooks.SetCatalogImage(ctx, img)
+		if errors.Is(err, ErrNotOnTillYet) && notYetWaits(d.ID) {
+			return statusRetry, err.Error()
+		}
+		notYetSeen.Delete(d.ID)
 	case "delete_category":
 		if hooks.DeleteCategory == nil {
 			return "failed", "delete_category is not supported on this till"
