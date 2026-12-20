@@ -233,6 +233,11 @@ const (
 	CapOrderTracking         Capability = "order_tracking"
 	CapCentralCatalog        Capability = "central_catalog"
 	CapConsolidatedReporting Capability = "consolidated_reporting"
+	// CapWebShopSync and CapMarketplaceChannels gate the cloud-hosted channel
+	// plugins (ADR-0169 s12.1); mirrors of ut-cloud's subscription
+	// capabilities of the same names (ut-docs#7769).
+	CapWebShopSync         Capability = "web_shop_sync"
+	CapMarketplaceChannels Capability = "marketplace_channels"
 )
 
 var minTier = map[Capability]Plan{
@@ -243,6 +248,8 @@ var minTier = map[Capability]Plan{
 	CapOrderTracking:         PlanShop,
 	CapCentralCatalog:        PlanChain,
 	CapConsolidatedReporting: PlanChain,
+	CapWebShopSync:           PlanShop,
+	CapMarketplaceChannels:   PlanPro,
 }
 
 // Capabilities returns every known capability, sorted, so a caller that

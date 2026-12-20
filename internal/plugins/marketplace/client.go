@@ -333,10 +333,36 @@ type PluginSummary struct {
 	ShopTypes []string `json:"shop_types,omitempty"`
 	// TestOnly marks a listing built against a fake platform (ADR-0215
 	// amendment item 10). The till never lists it (dropTestOnly).
-	TestOnly   bool   `json:"test_only,omitempty"`
-	ApprovedAt string `json:"approved_at,omitempty"`
-	CreatedAt  string `json:"created_at,omitempty"`
-	UpdatedAt  string `json:"updated_at,omitempty"`
+	TestOnly bool `json:"test_only,omitempty"`
+	// Hosts is where the plugin runs (manifest `hosts`: "till", "cloud").
+	// Absent on an older catalogue or cached snapshot: see IsCloudHosted.
+	Hosts []string `json:"hosts,omitempty"`
+	// ChannelKind is the channel block's kind (web_shop, marketplace, ...)
+	// for a cloud-hosted channel listing; "" otherwise (ut-docs#7769).
+	ChannelKind string `json:"channel_kind,omitempty"`
+	ApprovedAt  string `json:"approved_at,omitempty"`
+	CreatedAt   string `json:"created_at,omitempty"`
+	UpdatedAt   string `json:"updated_at,omitempty"`
+}
+
+// IsCloudHosted reports whether the listing runs in the Universal Till cloud
+// and never on a till (ADR-0169 s3, ut-docs#7769): its hosts name "cloud"
+// and not "till". A catalogue (or cached snapshot) without hosts falls back
+// to the type: every channel plugin is cloud-hosted.
+func (p PluginSummary) IsCloudHosted() bool {
+	if len(p.Hosts) == 0 {
+		return p.CanonicalType == "channel"
+	}
+	cloud, till := false, false
+	for _, h := range p.Hosts {
+		switch h {
+		case "cloud":
+			cloud = true
+		case "till":
+			till = true
+		}
+	}
+	return cloud && !till
 }
 
 // UnmarshalJSON maps the live catalog wire format onto PluginSummary. The
@@ -381,6 +407,9 @@ func (p *PluginSummary) UnmarshalJSON(data []byte) error {
 		ShopTypes             []string `json:"shop_types"`
 		TestOnlyCamel         bool     `json:"testOnly"`
 		TestOnlySnake         bool     `json:"test_only"`
+		Hosts                 []string `json:"hosts"`
+		ChannelKind           string   `json:"channel_kind"`
+		ChannelKindCamel      string   `json:"channelKind"`
 		ApprovedAt            string   `json:"approved_at"`
 		CreatedAt             string   `json:"created_at"`
 		UpdatedAt             string   `json:"updated_at"`
@@ -424,6 +453,8 @@ func (p *PluginSummary) UnmarshalJSON(data []byte) error {
 		p.ShopTypes = w.ShopTypes
 	}
 	p.TestOnly = w.TestOnlyCamel || w.TestOnlySnake
+	p.Hosts = w.Hosts
+	p.ChannelKind = firstNonEmptyStr(w.ChannelKind, w.ChannelKindCamel)
 	p.ApprovedAt = w.ApprovedAt
 	p.CreatedAt = w.CreatedAt
 	p.UpdatedAt = w.UpdatedAt

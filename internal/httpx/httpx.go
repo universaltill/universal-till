@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/text/language"
@@ -788,6 +789,24 @@ func T(locale, key string) string {
 	return key
 }
 
+// PluginTypeLabel is the display label of a plugin type: the
+// plugins.type.<type> string when the locale files carry it, otherwise the
+// type humanised ("some_type" -> "Some type"). A type the locale files do not
+// know yet must never show its raw key (ut-docs#7769); a guard test pins that
+// every CanonicalType has a key, so the fallback is only a safety net.
+func PluginTypeLabel(locale, pluginType string) string {
+	if pluginType == "" {
+		return ""
+	}
+	key := "plugins.type." + pluginType
+	if v := T(locale, key); v != "" && v != key {
+		return v
+	}
+	h := strings.ReplaceAll(pluginType, "_", " ")
+	r, n := utf8.DecodeRuneInString(h)
+	return string(unicode.ToUpper(r)) + h[n:]
+}
+
 // TExact is T without fallbacks: the value in exactly locale (or its base
 // language), ok false when that language lacks the key or no translator is
 // wired (ut-docs#2654).
@@ -1476,6 +1495,9 @@ func FuncsFor(locale string) template.FuncMap {
 		}
 		return key
 	}
+	// {{ pluginTypeLabel .Type }}: the plugin type's label, never a raw key
+	// (ut-docs#7769).
+	funcs["pluginTypeLabel"] = func(t string) string { return PluginTypeLabel(locale, t) }
 	// {{ TM "cart.items" "count" .N }}: a MessageFormat key (plural/select,
 	// ADR-0160 §8, ut-docs#4373) with name/value argument pairs.
 	funcs["TM"] = func(key string, pairs ...any) string { return TM(locale, key, argPairs(pairs)) }

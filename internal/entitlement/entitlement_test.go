@@ -201,7 +201,7 @@ func TestBlockValuesUnparsableExpiresIsDropped(t *testing.T) {
 }
 
 func TestCapabilitiesListsEveryCapability(t *testing.T) {
-	want := []Capability{CapBrowserCatalog, CapCentralCatalog, CapCloudBackup, CapCloudSync, CapConsolidatedReporting, CapManagedTSE, CapOrderTracking}
+	want := []Capability{CapBrowserCatalog, CapCentralCatalog, CapCloudBackup, CapCloudSync, CapConsolidatedReporting, CapManagedTSE, CapMarketplaceChannels, CapOrderTracking, CapWebShopSync}
 	got := Capabilities()
 	if len(got) != len(want) {
 		t.Fatalf("Capabilities() = %v, want %v", got, want)
@@ -271,5 +271,30 @@ func TestCachedRelayValuesValidation(t *testing.T) {
 	kv, err := bad.RelayValues()
 	if err != nil || kv[KeyExpiresAt] != "" {
 		t.Fatalf("unparsable expires_at: kv=%v err=%v, want it stored empty", kv, err)
+	}
+}
+
+// ut-docs#7769: the two channel capabilities mirror ut-cloud's
+// subscription.go (WebShopSync from Shop, MarketplaceChannels from Pro). The
+// table is a literal on purpose: change ut-cloud and this together.
+func TestChannelCapabilitiesMirrorCloudTiers(t *testing.T) {
+	cases := []struct {
+		c    Capability
+		plan Plan
+		want bool
+	}{
+		{CapWebShopSync, PlanLocal, false}, {CapWebShopSync, PlanLocalPlus, false},
+		{CapWebShopSync, PlanShop, true}, {CapWebShopSync, PlanPro, true}, {CapWebShopSync, PlanChain, true},
+		{CapMarketplaceChannels, PlanLocal, false}, {CapMarketplaceChannels, PlanLocalPlus, false},
+		{CapMarketplaceChannels, PlanShop, false},
+		{CapMarketplaceChannels, PlanPro, true}, {CapMarketplaceChannels, PlanChain, true},
+	}
+	for _, c := range cases {
+		if got := Allows(c.plan, c.c); got != c.want {
+			t.Errorf("Allows(%s, %s) = %v, want %v", c.plan, c.c, got, c.want)
+		}
+	}
+	if CapWebShopSync != "web_shop_sync" || CapMarketplaceChannels != "marketplace_channels" {
+		t.Errorf("wire names drifted: %q %q", CapWebShopSync, CapMarketplaceChannels)
 	}
 }

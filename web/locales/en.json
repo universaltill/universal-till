@@ -5792,5 +5792,15 @@
   "fiscal.device.facts.no_export": "No export yet",
   "fiscal.device.shadow.unsigned_until_setup": "Test mode: sales still go through, but they are not signed until this card is set up.",
   "receipt.fiscal.tse.simulator": "TEST SIGNATURE (simulator)",
-  "receipt.paper.tse.simulator": "TEST SIGNATURE (simulator)"
+  "receipt.paper.tse.simulator": "TEST SIGNATURE (simulator)",
+  "plugins.type.channel": "Sales channel",
+  "plugins.type.layout": "Layout",
+  "plugins.store.cloud_badge": "Cloud",
+  "plugins.store.cloud_filter": "Cloud",
+  "plugins.store.cloud_note": "Runs in the Universal Till cloud, not on this till. Paid shops add it in my. (Plugins > Add to my shop)",
+  "plugins.store.cloud_offline": "Connect this till to your shop to add it.",
+  "plugins.store.cloud_open_my": "Open Plugins in my.",
+  "plugins.store.cloud_plan_missing": "Your plan does not include this.",
+  "plugins.store.cloud_see_plans": "See plans",
+  "plugins.store.cloud_only": "This plugin runs in the Universal Till cloud and cannot be downloaded to this till."
 }

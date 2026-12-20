@@ -3,16 +3,19 @@ package pages
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"sort"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/enroll"
+	"github.com/universaltill/universal-till/internal/entitlement"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
@@ -44,6 +47,79 @@ type storeItem struct {
 	StatusMessageKey string // operator-visible failure reason (locale key)
 	Retryable        bool
 	ReportHref       string // marketplace "Report this listing" page for this listing (ut-docs#6400)
+	// Cloud: the listing runs in the Universal Till cloud, never on a till
+	// (ADR-0169): neutral badge, no Download/Install (ut-docs#7769).
+	Cloud       bool
+	ChannelKind string
+}
+
+// storeVendor is the publisher line of a listing: the catalogue's
+// "unassigned" placeholder (a listing with no vendor yet) is no name, so it
+// is never shown (ut-docs#7769).
+func storeVendor(v string) string {
+	if strings.EqualFold(strings.TrimSpace(v), "unassigned") {
+		return ""
+	}
+	return v
+}
+
+// storeCloudCategory is the synthetic filter key of the Cloud chip.
+const storeCloudCategory = "cloud"
+
+// storeCloudState is what the detail page of a cloud-hosted listing offers.
+type storeCloudState struct {
+	Mode      string // "link" (open my.) | "plan" (plan lacks it) | "neutral" (text only, no links)
+	MyHref    string
+	PlansHref string
+}
+
+// cloudCapabilityFor mirrors ut-cloud's channelconn planAllows: a web shop
+// needs Shop, a marketplace or delivery channel Pro; an unknown or missing
+// kind takes the stricter rung.
+func cloudCapabilityFor(kind string) entitlement.Capability {
+	if kind == "webshop" {
+		return entitlement.CapWebShopSync
+	}
+	return entitlement.CapMarketplaceChannels
+}
+
+// storeCloudStateFor decides which of the three cloud panels to show. A till
+// that is not paired, or that may not link out (iOS, Play: ADR-0194), gets
+// text only; the plan check reads the cached entitlement, so it works offline.
+func storeCloudStateFor(r *http.Request, d *common.Deps, it storeItem) storeCloudState {
+	if d.Cfg == nil || !accountLinkOutAllowed() || !enroll.HasCredentials(d.Cfg) {
+		return storeCloudState{Mode: "neutral"}
+	}
+	m := enroll.Effective(d.Cfg).Marketplace
+	locale := httpx.RequestLocale(r)
+	plan := entitlement.EffectivePlan(r.Context(), d.Settings, time.Now())
+	if entitlement.Allows(plan, cloudCapabilityFor(it.ChannelKind)) {
+		return storeCloudState{Mode: "link", MyHref: enroll.MyShopPluginsURL(m.EndpointURL, m.StoreID, locale)}
+	}
+	st := storeCloudState{Mode: "plan"}
+	if planPurchaseAllowed() {
+		st.PlansHref = enroll.PlansURL(m.EndpointURL, m.StoreID, "change", locale)
+	}
+	return st
+}
+
+// catalogListingCloud reports whether the CACHED catalogue lists the listing
+// as cloud-hosted (offline-safe: never fetches).
+func catalogListingCloud(d *common.Deps, listingID string) bool {
+	if d == nil || d.CatalogRepo == nil || d.Cfg == nil || listingID == "" {
+		return false
+	}
+	locale, arch := marketplace.TillCatalogKey(d.Cfg.DefaultLocale)
+	snap, _, err := d.CatalogRepo.Get(locale, arch)
+	if err != nil || snap == nil {
+		return false
+	}
+	for _, p := range snap.Plugins {
+		if p.ListingID == listingID || p.ID == listingID {
+			return p.IsCloudHosted()
+		}
+	}
+	return false
 }
 
 // trustTierOf maps a plugin to its visible trust badge: first-party
@@ -194,7 +270,9 @@ func storeItemFrom(d *common.Deps, p marketplace.PluginSummary, webBase string,
 		Name:        p.Name,
 		Version:     p.Version,
 		Description: p.Description,
-		Vendor:      p.Vendor,
+		Vendor:      storeVendor(p.Vendor),
+		Cloud:       p.IsCloudHosted(),
+		ChannelKind: p.ChannelKind,
 		Tier:        trustTierOf(p.ID, p.TrustTier),
 		Type:        p.CanonicalType,
 		Permissions: p.Permissions,
@@ -205,6 +283,11 @@ func storeItemFrom(d *common.Deps, p marketplace.PluginSummary, webBase string,
 			icon = webBase + icon
 		}
 		item.Icon = icon
+	}
+	if item.Cloud {
+		// Never on a till: no download, no install state, and a stale
+		// failed row from before this change is ignored.
+		return item
 	}
 	if _, ok := downloads[listingID]; ok {
 		item.Downloaded = true
@@ -286,6 +369,7 @@ func PluginStoreDetailHandler(d *common.Deps) http.HandlerFunc {
 					"Item":      it,
 					// ut-docs#4791: the first Download registers an
 					// unregistered till, so ask for the cloud terms there.
+					"Cloud":          storeCloudStateFor(r, d, it),
 					"TermsGate":      termsGate,
 					"TermsHref":      storeTermsHref,
 					"GuidelinesHref": storeGuidelinesHref,
@@ -321,11 +405,22 @@ func storeCategories(items []storeItem) []storeCategory {
 			counts[it.Type]++
 		}
 	}
-	cats := make([]storeCategory, 0, len(counts))
+	cats := make([]storeCategory, 0, len(counts)+1)
 	for t, c := range counts {
 		cats = append(cats, storeCategory{Type: t, Count: c})
 	}
 	sort.Slice(cats, func(i, j int) bool { return cats[i].Type < cats[j].Type })
+	// ut-docs#7769: a synthetic Cloud chip first, so a shop finds what runs
+	// in the cloud however many types it spans.
+	cloud := 0
+	for _, it := range items {
+		if it.Cloud {
+			cloud++
+		}
+	}
+	if cloud > 0 {
+		cats = append([]storeCategory{{Type: storeCloudCategory, Count: cloud}}, cats...)
+	}
 	return cats
 }
 
@@ -398,6 +493,12 @@ func registerPluginStoreAPI(mux *http.ServeMux, d *common.Deps) {
 			respond(w, http.StatusPreconditionRequired, "settings.enrol.terms_required")
 			return
 		}
+		// ut-docs#7769: a cloud-hosted listing is never downloaded: a
+		// neutral refusal, not an install failure.
+		if catalogListingCloud(d, listingID) {
+			respond(w, http.StatusConflict, "plugins.store.cloud_only")
+			return
+		}
 		// ADR-0194: a code listing is never downloaded on the App Store build.
 		listingType, codeErr := refuseCodeInstall(d, listingID)
 		if codeErr != nil {
@@ -425,6 +526,10 @@ func registerPluginStoreAPI(mux *http.ServeMux, d *common.Deps) {
 			// is "unreachable", anything else a translated key. The raw
 			// error is logged, never sent to the browser.
 			logging.L().Warnf("[PluginStore] download %s: %v", listingID, err)
+			if errors.Is(err, plugins.ErrCloudHostedPlugin) {
+				respond(w, http.StatusConflict, "plugins.store.cloud_only")
+				return
+			}
 			f := plugins.ClassifyInstallError(err, storeHasOwner(r.Context(), d.Settings))
 			if f.MessageKey == "plugins.install.error.retryable" {
 				f.MessageKey = "plugins.install.error.download_failed"
@@ -454,6 +559,10 @@ func registerPluginStoreAPI(mux *http.ServeMux, d *common.Deps) {
 			respond(w, http.StatusBadRequest, "plugins.install.error.invalid_request")
 			return
 		}
+		if catalogListingCloud(d, listingID) {
+			respond(w, http.StatusConflict, "plugins.store.cloud_only")
+			return
+		}
 		// The signing key is fetched lazily (ADR-0148 audit item 3).
 		enroll.EnsureSigningKey(r.Context(), d.Cfg, d.Settings)
 		installer, _, err := storeInstaller(d)
@@ -464,6 +573,10 @@ func registerPluginStoreAPI(mux *http.ServeMux, d *common.Deps) {
 		result, err := installer.InstallFromStore(r.Context(), listingID, listingCatalogTier(d, listingID))
 		if err != nil {
 			logging.L().Warnf("[PluginStore] install %s: %v", listingID, err)
+			if errors.Is(err, plugins.ErrCloudHostedPlugin) {
+				respond(w, http.StatusConflict, "plugins.store.cloud_only")
+				return
+			}
 			f := plugins.ClassifyInstallError(err, storeHasOwner(r.Context(), d.Settings))
 			recordStoreInstallFailure(r.Context(), d, listingID, f)
 			status := f.Status

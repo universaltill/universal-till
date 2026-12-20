@@ -2479,5 +2479,15 @@
   "bluetoothdevices.device_title": {"description": "Title of the Bluetooth dialog when a paired device is opened from the list.", "review": "standard"},
   "bluetoothdevices.forget_confirm": {"description": "Question asked before Forget in the Bluetooth device dialog; the verb button is 'Forget'.", "review": "standard"},
   "bluetoothdevices.none_paired_tap_plus": {"description": "Empty state of the paired Bluetooth devices list when the + button works (when it is disabled the plain 'none paired' text is used instead).", "review": "standard"},
-  "catalog.add_btn": {"description": "Accessible name and tooltip of the icon-only + button that opens the new-entry form on the catalog page; neutral for every shop type (items, services). Verb only, no noun.", "review": "standard", "max_length": 24}
+  "catalog.add_btn": {"description": "Accessible name and tooltip of the icon-only + button that opens the new-entry form on the catalog page; neutral for every shop type (items, services). Verb only, no noun.", "review": "standard", "max_length": 24},
+  "plugins.type.channel": {"description": "Type label of a cloud-hosted sales channel plugin (online shop or marketplace) on the Plugin Store tile, detail page and filter.", "review": "standard", "max_length": 20},
+  "plugins.type.layout": {"description": "Type label of a layout plugin (rail and screen arrangement) on the Plugin Store tile, detail page and filter.", "review": "standard", "max_length": 20},
+  "plugins.store.cloud_badge": {"description": "Neutral badge on a Plugin Store listing that runs in the Universal Till cloud and not on this till. Not a warning.", "review": "standard", "max_length": 20},
+  "plugins.store.cloud_filter": {"description": "Label of the Plugin Store filter chip that shows only listings that run in the Universal Till cloud.", "review": "standard", "max_length": 20},
+  "plugins.store.cloud_note": {"description": "Detail page text of a cloud-hosted listing: where it runs and where a paid shop adds it. 'my.' is the name of the shop's online account area; 'Plugins > Add to my shop' is its menu path.", "review": "standard", "max_length": 160},
+  "plugins.store.cloud_offline": {"description": "Shown under the cloud note on a cloud-hosted listing when this till is not paired with a shop or is offline. No link is offered.", "review": "standard", "max_length": 65},
+  "plugins.store.cloud_open_my": {"description": "Link button on a cloud-hosted listing (paired till, plan includes it) that opens the Plugins page of the shop's online account area (my.).", "review": "standard", "max_length": 30},
+  "plugins.store.cloud_plan_missing": {"description": "Shown on a cloud-hosted listing when the shop's plan does not include the plugin.", "review": "standard", "max_length": 51},
+  "plugins.store.cloud_see_plans": {"description": "Link button on a cloud-hosted listing that opens the plans page when the shop's plan does not include the plugin.", "review": "standard", "max_length": 20},
+  "plugins.store.cloud_only": {"description": "Message returned by the store download/install API for a cloud-hosted listing (HTTP 409). Neutral: nothing failed.", "review": "standard", "max_length": 160}
 }

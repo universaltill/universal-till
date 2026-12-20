@@ -16,6 +16,10 @@
   .store-logo.lg .store-lettermark { font-size:2rem; }
   .store-badges { display:flex; flex-wrap:wrap; gap:.3rem; align-items:center; }
   .store-state-downloaded { background:var(--surface-2); color:var(--accent); border-color:var(--accent); }
+  .store-cloud-badge { background:var(--surface-2); color:var(--text); border-color:var(--border); white-space:nowrap; }
+  .store-cloud-panel { margin-block:1rem .5rem; padding:.75rem 1rem; border:1px solid var(--border); border-radius:var(--radius-lg, 14px); background:var(--surface-2); overflow-wrap:anywhere; }
+  .store-cloud-panel p { margin:0 0 .5rem; }
+  .store-cloud-panel .btn { min-height:44px; }
   .store-state-failed { background:var(--danger-tint); color:var(--danger); border-color:var(--danger-tint-border); white-space:normal; }
 </style>
 {{ end }}
@@ -30,7 +34,27 @@
 </span>
 {{ end }}
 
+{{/* ut-docs#7769: neutral (not a warning) — text plus an icon, never colour only. */}}
+{{ define "store_cloud_badge" }}<span class="tag store-cloud-badge" title="{{ T "plugins.store.cloud_note" }}"><span aria-hidden="true">☁</span> <span>{{ T "plugins.store.cloud_badge" }}</span></span>{{ end }}
+
+{{/* Detail-page panel of a cloud-hosted listing: where it runs, and at most one
+     link, chosen server-side (storeCloudStateFor). Takes the page data. */}}
+{{ define "store_cloud_panel" }}
+<section class="store-cloud-panel" data-testid="store-cloud-panel" dir="auto">
+  <p>{{ T "plugins.store.cloud_note" }}</p>
+  {{ if eq .Cloud.Mode "link" }}
+  <a class="btn" href="{{ .Cloud.MyHref }}" target="_blank" rel="noopener" hx-boost="false">{{ T "plugins.store.cloud_open_my" }}</a>
+  {{ else if eq .Cloud.Mode "plan" }}
+  <p>{{ T "plugins.store.cloud_plan_missing" }}</p>
+  {{ if .Cloud.PlansHref }}<a class="btn secondary" href="{{ .Cloud.PlansHref }}" target="_blank" rel="noopener" hx-boost="false">{{ T "plugins.store.cloud_see_plans" }}</a>{{ end }}
+  {{ else }}
+  <p>{{ T "plugins.store.cloud_offline" }}</p>
+  {{ end }}
+</section>
+{{ end }}
+
 {{ define "store_badges" }}
+{{ if .Cloud }}{{ template "store_cloud_badge" }}{{ end }}
 {{ if eq .Tier "official" }}<span class="trust-badge trust-official" title="{{ T "plugins.trust.official_hint" }}">🏅 {{ T "plugins.trust.official" }}</span>
 {{ else if eq .Tier "verified" }}<span class="trust-badge trust-verified" title="{{ T "plugins.trust.verified_hint" }}">✔ {{ T "plugins.trust.verified" }}</span>
 {{ else }}<span class="trust-badge trust-unverified" title="{{ T "plugins.trust.unverified_hint" }}">⚠ {{ T "plugins.trust.unverified" }}</span>{{ end }}

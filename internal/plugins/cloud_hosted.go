@@ -6,6 +6,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/logging"
+	"github.com/universaltill/universal-till/internal/plugins/marketplace"
 )
 
 // withoutCloudHosted removes the plugins whose installed manifest does not
@@ -28,4 +29,28 @@ func withoutCloudHosted(ctx context.Context, db *sql.DB, rows []data.InstalledPl
 		out = append(out, row)
 	}
 	return out
+}
+
+// ClearCloudHostedInstallStatus deletes the install-status rows of every
+// listing the catalogue snapshot marks cloud-hosted, once at boot: before
+// ut-docs#7769 a till recorded "not compatible" for them, and a stale failed
+// row must not outlive the fix. Other rows are untouched; a nil snapshot (no
+// cached catalogue yet) clears nothing. Returns the rows removed.
+func ClearCloudHostedInstallStatus(ctx context.Context, db *sql.DB, snap *marketplace.CatalogSnapshot) (int64, error) {
+	if db == nil || snap == nil {
+		return 0, nil
+	}
+	var ids []string
+	for _, p := range snap.Plugins {
+		if !p.IsCloudHosted() {
+			continue
+		}
+		if p.ListingID != "" {
+			ids = append(ids, p.ListingID)
+		}
+		if p.ID != "" && p.ID != p.ListingID {
+			ids = append(ids, p.ID)
+		}
+	}
+	return data.NewInstallStatusRepo(db).DeleteForListings(ctx, ids)
 }

@@ -5,12 +5,9 @@
 			<label for="type" class="block text-sm font-medium text-gray-700">{{ T "plugins.filter.type" }}</label>
 			<select id="type" name="type" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500">
 				<option value="">{{ T "plugins.filter.all_types" }}</option>
-				<option value="page" {{ if eq .Filters.Type "page" }}selected{{ end }}>{{ T "plugins.type.page" }}</option>
-				<option value="button" {{ if eq .Filters.Type "button" }}selected{{ end }}>{{ T "plugins.type.button" }}</option>
-				<option value="payment" {{ if eq .Filters.Type "payment" }}selected{{ end }}>{{ T "plugins.type.payment" }}</option>
-				<option value="report" {{ if eq .Filters.Type "report" }}selected{{ end }}>{{ T "plugins.type.report" }}</option>
-				<option value="integration" {{ if eq .Filters.Type "integration" }}selected{{ end }}>{{ T "plugins.type.integration" }}</option>
-				<option value="background_job" {{ if eq .Filters.Type "background_job" }}selected{{ end }}>{{ T "plugins.type.background_job" }}</option>
+				{{/* .Types is the plugin taxonomy (plugins.CanonicalTypes), never a hand-kept list (ut-docs#7769). */}}
+				{{ range .Types }}<option value="{{ . }}" {{ if eq $.Filters.Type . }}selected{{ end }}>{{ pluginTypeLabel . }}</option>
+				{{ end }}
 			</select>
 		</div>
 

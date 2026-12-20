@@ -131,3 +131,19 @@ func (r *InstallStatusRepo) DeleteForPlugin(ctx context.Context, pluginID string
 	}
 	return nil
 }
+
+// DeleteForListings removes the records of the given listings and reports
+// how many rows went. It is till-local bookkeeping, not business data
+// (ut-docs#7769: stale "install failed" rows of cloud-hosted listings).
+func (r *InstallStatusRepo) DeleteForListings(ctx context.Context, listingIDs []string) (int64, error) {
+	var total int64
+	for _, id := range listingIDs {
+		res, err := r.db.ExecContext(ctx, `DELETE FROM plugin_install_status WHERE listing_id = ?`, id)
+		if err != nil {
+			return total, fmt.Errorf("delete install status for listing: %w", err)
+		}
+		n, _ := res.RowsAffected()
+		total += n
+	}
+	return total, nil
+}
