@@ -1,6 +1,7 @@
 # Till auto-update: stage early, install in the window (ut-docs#8493, slice 1)
 
-Status: **independent review not done yet**. Draft PR.
+Status: reviewed with `/code-review medium` (2026-12-20): 8 findings, all
+fixed with tests; the fixes themselves are not re-reviewed. Draft PR.
 
 Scope: release-archive installs (Linux, Pi, portable macOS), main and standalone tills.
 

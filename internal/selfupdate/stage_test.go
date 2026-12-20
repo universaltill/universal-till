@@ -154,3 +154,48 @@ func TestManualApplyCancelsARunningStage(t *testing.T) {
 	}
 	<-fix.reexecd
 }
+
+// A newer release must not destroy the staged one before it is complete.
+func TestStageKeepsTheOldStageUntilTheNewOneIsComplete(t *testing.T) {
+	_, rs, _ := stageFixture(t)
+	if _, err := Stage(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	name := archiveNameFor("0.3.0")
+	archive := makeTarGz(t, []tarEntry{{name: "unitill-pos", body: "NEWER"}})
+	rs.tag = "v0.3.0"
+	rs.assets = map[string][]byte{name: nil, "checksums.txt": []byte(sha256hex(archive) + "  " + name + "\n")}
+	if _, err := Stage(context.Background()); err == nil {
+		t.Fatal("staged a release whose download fails")
+	}
+	if v, ok := StagedVersion(); !ok || v != "0.2.0" {
+		t.Fatalf("StagedVersion = %q, %v after a failed download", v, ok)
+	}
+	rs.assets[name] = archive
+	if v, err := Stage(context.Background()); err != nil || v != "0.3.0" {
+		t.Fatalf("Stage = %q, %v", v, err)
+	}
+	if _, err := os.Stat(filepath.Join(stageDirFn(), "0.2.0")); !os.IsNotExist(err) {
+		t.Errorf("old stage left behind: %v", err)
+	}
+}
+
+func TestInstallStagedReportsInstalling(t *testing.T) {
+	fix, _, _ := stageFixture(t)
+	if _, err := Stage(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var phase Phase
+	if err := InstallStagedWhenIdle(context.Background(), func() bool {
+		if phase == "" {
+			phase = CurrentProgress().Step
+		}
+		return true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	<-fix.reexecd
+	if phase != PhaseInstalling {
+		t.Errorf("phase while waiting for no open sale = %q", phase)
+	}
+}

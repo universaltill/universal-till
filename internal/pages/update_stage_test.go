@@ -15,21 +15,26 @@ type stageCalls struct {
 	install int
 	discard int
 	staged  string
+	offline bool
 }
 
 func stubStageSeams(t *testing.T, stageErr error) *stageCalls {
 	t.Helper()
 	oSup, oStage, oVer, oInstall, oDiscard := autoUpdateStageSupported, autoUpdateStage,
 		autoUpdateStagedVersion, autoUpdateInstallStaged, autoUpdateDiscardStaged
+	oCheck, oSince := autoUpdateTryCheck, stageSince
 	reset := func() {
 		updateStage.mu.Lock()
-		updateStage.running, updateStage.nextTry, updateStage.delay = false, time.Time{}, 0
+		s := &updateStage
+		s.running, s.nextTry, s.delay, s.satisfied = false, time.Time{}, 0, ""
+		s.supportedAt, s.lateSlot, s.lateUntil = time.Time{}, "", time.Time{}
 		updateStage.mu.Unlock()
 	}
 	reset()
 	t.Cleanup(func() {
 		autoUpdateStageSupported, autoUpdateStage, autoUpdateStagedVersion, autoUpdateInstallStaged, autoUpdateDiscardStaged =
 			oSup, oStage, oVer, oInstall, oDiscard
+		autoUpdateTryCheck, stageSince = oCheck, oSince
 		reset()
 	})
 	c := &stageCalls{stage: make(chan struct{}, 8)}
@@ -41,6 +46,14 @@ func stubStageSeams(t *testing.T, stageErr error) *stageCalls {
 	autoUpdateStagedVersion = func() string { return c.staged }
 	autoUpdateInstallStaged = func(context.Context, func() bool) error { c.install++; return nil }
 	autoUpdateDiscardStaged = func() { c.discard++; c.staged = "" }
+	// Like the real one, a failed check answers with the cached status.
+	autoUpdateTryCheck = func(ctx context.Context) (updates.Status, bool) {
+		if c.offline {
+			return autoUpdateCurrent(), false
+		}
+		return autoUpdateCheckNow(ctx), true
+	}
+	stageSince = func(time.Time) time.Duration { return 0 }
 	return c
 }
 
@@ -114,6 +127,7 @@ func TestStage_WindowInstallsTheStagedRelease(t *testing.T) {
 			applies := stubAutoUpdateSeams(t, check, check, true, nil)
 			c := stubStageSeams(t, nil)
 			c.staged = newer.Latest
+			c.offline = name == "offline"
 			autoUpdateTick(t.Context(), dp, tickTime(3, 0))
 			autoUpdateTick(t.Context(), dp, tickTime(3, 1))
 			if c.install != 1 || *applies != 0 {
@@ -168,5 +182,138 @@ func TestStage_WindowWaitsForARunningDownload(t *testing.T) {
 	autoUpdateTick(t.Context(), dp, tickTime(3, 1))
 	if c.install != 1 || *applies != 0 {
 		t.Fatalf("install=%d apply=%d after the download", c.install, *applies)
+	}
+}
+
+// The cached status is up to a day old: a download that found a newer release
+// than it names must not be repeated on every tick.
+func TestStage_NoRepeatWhenTheReleaseFoundDiffersFromTheCache(t *testing.T) {
+	dp := newAutoUpdateTestDeps(t)
+	stubAutoUpdateSeams(t, newer, newer, true, nil)
+	c := stubStageSeams(t, nil)
+	calls := make(chan struct{}, 8)
+	autoUpdateStage = func(context.Context) (string, error) {
+		calls <- struct{}{}
+		c.staged = "0.2.62"
+		return c.staged, nil
+	}
+	for i := range 3 {
+		autoUpdateTick(t.Context(), dp, noon().Add(time.Duration(i)*time.Minute))
+		c.stages(t)
+	}
+	if len(calls) != 1 {
+		t.Fatalf("%d downloads, want 1", len(calls))
+	}
+}
+
+// Offline, a cached status that disagrees with the stage proves nothing.
+func TestStage_OfflineKeepsAStageTheCacheDisagreesWith(t *testing.T) {
+	dp := newAutoUpdateTestDeps(t)
+	applies := stubAutoUpdateSeams(t, newer, newer, true, nil)
+	c := stubStageSeams(t, errors.New("offline"))
+	c.staged, c.offline = "0.2.62", true
+	autoUpdateTick(t.Context(), dp, tickTime(3, 0))
+	c.stages(t)
+	autoUpdateTick(t.Context(), dp, tickTime(3, 1))
+	if c.install != 1 || c.discard != 0 || *applies != 0 {
+		t.Fatalf("install=%d discard=%d apply=%d", c.install, c.discard, *applies)
+	}
+}
+
+func TestStage_NewerReleaseThatCannotBeFetchedInstallsTheStage(t *testing.T) {
+	dp := newAutoUpdateTestDeps(t)
+	latest := updates.Status{Available: true, Latest: "0.2.63"}
+	applies := stubAutoUpdateSeams(t, latest, latest, true, errors.New("download failed"))
+	c := stubStageSeams(t, errors.New("download failed"))
+	c.staged = newer.Latest
+	autoUpdateTick(t.Context(), dp, tickTime(3, 0))
+	c.stages(t)
+	autoUpdateTick(t.Context(), dp, tickTime(3, 1))
+	if *applies != 1 || c.install != 1 || c.discard != 0 {
+		t.Fatalf("apply=%d install=%d discard=%d", *applies, c.install, c.discard)
+	}
+}
+
+func TestStage_DownloadFinishingAfterTheWindowStillInstalls(t *testing.T) {
+	dp := newAutoUpdateTestDeps(t)
+	stubAutoUpdateSeams(t, newer, newer, true, nil)
+	c := stubStageSeams(t, nil)
+	release := make(chan struct{})
+	autoUpdateStage = func(context.Context) (string, error) {
+		<-release
+		c.staged = newer.Latest
+		return c.staged, nil
+	}
+	autoUpdateTick(t.Context(), dp, tickTime(3, 10))
+	autoUpdateTick(t.Context(), dp, tickTime(3, 29))
+	autoUpdateTick(t.Context(), dp, tickTime(3, 45))
+	close(release)
+	c.stages(t)
+	autoUpdateTick(t.Context(), dp, tickTime(3, 50))
+	autoUpdateTick(t.Context(), dp, tickTime(3, 51))
+	if c.install != 1 {
+		t.Fatalf("install=%d, want 1", c.install)
+	}
+}
+
+func TestStage_MuchLaterThanTheWindowWaitsForTheNextOne(t *testing.T) {
+	dp := newAutoUpdateTestDeps(t)
+	stubAutoUpdateSeams(t, newer, newer, true, nil)
+	c := stubStageSeams(t, nil)
+	release := make(chan struct{})
+	autoUpdateStage = func(context.Context) (string, error) {
+		<-release
+		c.staged = newer.Latest
+		return c.staged, nil
+	}
+	autoUpdateTick(t.Context(), dp, tickTime(3, 0))
+	close(release)
+	c.stages(t)
+	autoUpdateTick(t.Context(), dp, tickTime(9, 0))
+	if c.install != 0 {
+		t.Fatal("installed during trading hours")
+	}
+}
+
+func TestStage_DamagedStageIsDownloadedAfresh(t *testing.T) {
+	dp := newAutoUpdateTestDeps(t)
+	applies := stubAutoUpdateSeams(t, newer, newer, true, nil)
+	c := stubStageSeams(t, nil)
+	c.staged = newer.Latest
+	autoUpdateInstallStaged = func(context.Context, func() bool) error {
+		c.staged = ""
+		return errors.New("failed verification")
+	}
+	autoUpdateTick(t.Context(), dp, tickTime(3, 0))
+	if *applies != 1 {
+		t.Fatalf("apply=%d, want 1", *applies)
+	}
+}
+
+func TestStage_SupportIsNotProbedOnEveryTick(t *testing.T) {
+	dp := newAutoUpdateTestDeps(t)
+	stubAutoUpdateSeams(t, newer, newer, true, nil)
+	c := stubStageSeams(t, nil)
+	probes := 0
+	autoUpdateStageSupported = func() bool { probes++; return false }
+	for i := range 5 {
+		autoUpdateTick(t.Context(), dp, noon().Add(time.Duration(i)*30*time.Second))
+	}
+	c.stages(t)
+	if probes != 1 {
+		t.Fatalf("%d probes, want 1", probes)
+	}
+}
+
+func TestStage_BackoffCountsFromTheEndOfTheAttempt(t *testing.T) {
+	dp := newAutoUpdateTestDeps(t)
+	stubAutoUpdateSeams(t, newer, newer, true, nil)
+	c := stubStageSeams(t, errors.New("cut"))
+	stageSince = func(time.Time) time.Duration { return 20 * time.Minute }
+	autoUpdateTick(t.Context(), dp, noon())
+	c.stages(t)
+	autoUpdateTick(t.Context(), dp, noon().Add(21*time.Minute))
+	if n := c.stages(t); n != 1 {
+		t.Fatalf("%d downloads right after the failure, want 1", n)
 	}
 }

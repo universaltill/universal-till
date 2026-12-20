@@ -171,15 +171,11 @@ func stage(ctx context.Context) (string, error) {
 	}
 
 	root := stageDirFn()
-	// Keep only this version's folder (and its partial download).
-	entries, err := os.ReadDir(root)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	// The release already staged stays until this one is complete, so a
+	// failed download still leaves something to install.
+	previous, _ := StagedVersion()
+	if err := pruneStage(version, previous); err != nil {
 		return "", err
-	}
-	for _, e := range entries {
-		if e.Name() != version {
-			_ = os.RemoveAll(filepath.Join(root, e.Name()))
-		}
 	}
 	dir := filepath.Dir(archivePath)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -209,11 +205,33 @@ func stage(ctx context.Context) (string, error) {
 		return "", err
 	}
 	// Written last: without it the folder does not count as staged.
-	if err := os.WriteFile(filepath.Join(root, stageMetaName), meta, 0o600); err != nil {
+	// Renamed into place: a cut write must not lose the previous stage.
+	tmpMeta := filepath.Join(root, stageMetaName+".tmp")
+	if err := os.WriteFile(tmpMeta, meta, 0o600); err != nil {
 		return "", err
 	}
+	if err := os.Rename(tmpMeta, filepath.Join(root, stageMetaName)); err != nil {
+		return "", err
+	}
+	_ = pruneStage(version, "")
 	logging.L().Infof("[selfupdate] v%s downloaded and verified, waiting for the update window", version)
 	return version, nil
+}
+
+// pruneStage removes everything in the stage folder except the meta file and
+// the named versions' folders.
+func pruneStage(version, previous string) error {
+	root := stageDirFn()
+	entries, err := os.ReadDir(root)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	for _, e := range entries {
+		if n := e.Name(); n != version && n != stageMetaName && (previous == "" || n != previous) {
+			_ = os.RemoveAll(filepath.Join(root, n))
+		}
+	}
+	return nil
 }
 
 // verifyStaged checks the staged files again, exactly as a download is.
@@ -265,6 +283,7 @@ func installStaged(ctx context.Context, version string, idle func() bool) error 
 		_ = os.RemoveAll(stageDirFn())
 		return fmt.Errorf("staged v%s failed verification: %w", version, err)
 	}
+	progressStep(PhaseInstalling)
 	exe, err := osExecutable()
 	if err != nil {
 		return fmt.Errorf("locate executable: %w", err)
