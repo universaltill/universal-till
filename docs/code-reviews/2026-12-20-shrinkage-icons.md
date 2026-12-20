@@ -24,4 +24,6 @@ No tracked screenshot opens the reason sheet (it is a closed `<dialog>` in every
 
 ## Verification
 
-See the PR description for the gate results.
+Author gate: gofmt clean, go build, go test of internal/pages, pos, httpx, manual, web (green), golangci-lint 0 issues; guards i18n, i18n-meta, rtl, help-topics/terms/drift/breadcrumbs, compliance, competitor, showmodal, mail, fixed-dates, private-links, docs-shots green; Playwright 203 passed (basket, shrinkage, popup, touch-target and rail specs plus the new spec). Screenshots (1280, 800, 360, RTL) were taken for the owner.
+
+Independent combined Tester + Reviewer (fresh agent): no blockers. Medium: confirm the engine's line removal has no stock side effect before claiming it in help. Confirmed: `Service.RemoveLine` (internal/pos/service.go) touches only the in-memory basket, no stock or DB access. Low, fixed: Comp hint now says "logged as a comp" (the report names it Comp, not free). Low, left: the Void arrow is not mirrored in RTL (cosmetic); dark and monochrome themes were not rendered (white text on fixed colours, so contrast does not depend on the theme).
