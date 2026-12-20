@@ -289,7 +289,7 @@
     var im = el.dataset.oskPrevInputmode !== undefined
       ? el.dataset.oskPrevInputmode
       : (el.getAttribute('inputmode') || '');
-    return el.type === 'number' || el.type === 'tel' || im.match(/^(numeric|decimal|tel)$/);
+    return kindOf(el) === 'number' || el.type === 'tel' || im.match(/^(numeric|decimal|tel)$/);
   }
 
   // Whether a numeric field's own HTML `pattern` declares it accepts a
@@ -316,7 +316,7 @@
   // way if one is ever added.
   function isSigned(el) {
     var pattern = el.getAttribute('pattern') || '';
-    return el.type !== 'number' && /^\^?-\?/.test(pattern);
+    return kindOf(el) !== 'number' && /^\^?-\?/.test(pattern);
   }
 
   function wantsOSK(el) {
@@ -361,13 +361,45 @@
   // invariant: a field our keyboard opens for is guarded before first focus.
   // A shop that needs the device's own input method (e.g. Chinese) sets the
   // on-screen keyboard to Off for that till.
+  //
+  // A number/email field is also turned into type="text" here (its real type
+  // kept in data-osk-type, read through kindOf). Those two types have no
+  // selection API, so the keys edited them with `value += text`; on Android a
+  // script write to the value of a focused number/email field restarts the
+  // input connection and the WebView asks for the system keyboard on EVERY key
+  // (measured on the tablet 2026-12-20: 1 show request per key in an email and
+  // a number field, 0 in a text field), which the host then hides again: the
+  // keyboard blinks per key. As text, every field takes the setRangeText path.
+  // The server still validates; only OSK-driven (enabled) fields are changed.
+  function kindOf(el) { return (el && el.dataset && el.dataset.oskType) || (el && el.type) || ''; }
+  // THE one field form: every field the keyboard serves is put in it, here and
+  // only here (idempotent), so every page and every field type behaves alike.
+  function canonicalise(el) {
+    if (el.type === 'email' || el.type === 'number') {
+      el.dataset.oskType = el.type;
+      if (el.type === 'email') {
+        el.setAttribute('autocapitalize', 'none');
+        el.setAttribute('autocorrect', 'off');
+        el.setAttribute('spellcheck', 'false');
+      }
+      el.type = 'text';
+    }
+    el.setAttribute('inputmode', 'none');
+  }
   function guardField(el) {
-    if (!enabled || !wantsOSK(el) || oskGuarded.has(el)) return;
+    if (!enabled || !wantsOSK(el)) return;
+    if (oskGuarded.has(el)) {
+      // Already guarded, but a page script turned it back into an email/number
+      // field (setAttribute('type', 'email')): no selection API again, so
+      // setRangeText would throw. The observer's `type` filter lands here.
+      if (el.type === 'email' || el.type === 'number') canonicalise(el);
+      return;
+    }
     oskGuarded.add(el);
     if (el.dataset.oskPrevInputmode === undefined) {
       el.dataset.oskPrevInputmode = el.getAttribute('inputmode') || '';
     }
-    el.setAttribute('inputmode', 'none');
+    canonicalise(el);
   }
 
   function guardSweep(root) {
@@ -444,7 +476,7 @@
 
   function decimalKey() {
     if (isPhoneField(current)) return '+';
-    if (!current || current.type === 'number' || !current.hasAttribute('data-money-local')) return '.';
+    if (!current || kindOf(current) === 'number' || !current.hasAttribute('data-money-local')) return '.';
     return document.body.dataset.numberDecimal === ',' ? ',' : '.';
   }
 
@@ -666,25 +698,41 @@
     }
   }
 
+  // The one edit path: every field is in the canonical form (see canonicalise),
+  // so every field has a selection and takes setRangeText. No `value +=`
+  // fallback exists any more; a script write to a focused field's value is what
+  // restarts Android's input connection.
+  // maxlength: setRangeText is a script edit, which the browser's own maxlength
+  // check never sees (it only limits what a user types). Without this the keys
+  // typed past the limit, which the form then refused or the server cut. The
+  // text is trimmed to the room left after the selection it replaces.
+  function fitMaxLength(text) {
+    var max = current.maxLength;
+    if (typeof max !== 'number' || max < 0) return text;
+    var room = max - (current.value.length - (current.selectionEnd - current.selectionStart));
+    var out = '';
+    for (var ch of text) {
+      if (out.length + ch.length > room) break;
+      out += ch;
+    }
+    return out;
+  }
+
   function insert(text) {
     if (!current) return;
-    if (typeof current.setRangeText === 'function' && current.type !== 'number' && current.type !== 'email') {
-      current.setRangeText(text, current.selectionStart, current.selectionEnd, 'end');
-    } else {
-      current.value += text; // number/email inputs don't expose a selection
-    }
+    guardField(current);
+    text = fitMaxLength(text);
+    if (text === '') return;
+    current.setRangeText(text, current.selectionStart, current.selectionEnd, 'end');
     current.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
   function backspace() {
     if (!current) return;
-    if (typeof current.setRangeText === 'function' && current.type !== 'number' && current.type !== 'email') {
-      var s = current.selectionStart, e = current.selectionEnd;
-      if (s === e && s > 0) s -= 1;
-      current.setRangeText('', s, e, 'end');
-    } else {
-      current.value = current.value.slice(0, -1);
-    }
+    guardField(current);
+    var s = current.selectionStart, e = current.selectionEnd;
+    if (s === e && s > 0) s -= 1;
+    current.setRangeText('', s, e, 'end');
     current.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
@@ -764,7 +812,7 @@
     // nothing and the old price stayed. A re-tap (the return above) still
     // places the caret for a partial edit. Not type=number: insert() appends
     // there (no selection API), so a highlight would promise a replace.
-    if (isNumeric(el) && el.value && el.type !== 'number') {
+    if (isNumeric(el) && el.value && kindOf(el) !== 'number') {
       try { el.select(); } catch (e) { /* not selectable: keep the caret */ }
     }
     if (!osk) build();

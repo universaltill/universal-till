@@ -368,3 +368,19 @@ func TestJoinNoticeUI_ShownOnAnonymouslyRegisteredStandaloneTill(t *testing.T) {
 		t.Fatalf("anonymously registered standalone till must still see the notice, got: %s", body)
 	}
 }
+
+// Owner 2026-12-20: the notice asked "This till's name" although the owner had
+// just named the till in setup. The setup name is the field's default.
+func TestJoinNoticeUI_PrefillsTheTillsOwnName(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	mux, dp, _ := newPairingAPITestDeps(t)
+	registerJoinNoticeUI(mux, dp)
+	if err := dp.Settings.Set(t.Context(), "till.name", "Front <till> & co"); err != nil {
+		t.Fatal(err)
+	}
+	withJoinCandidate(t, dp, joinNoticeMain)
+	body := getJoinNotice(t, mux).Body.String()
+	if !strings.Contains(body, `name="name" required maxlength="60" value="Front &lt;till&gt; &amp; co"`) {
+		t.Errorf("the name field should start with the till's own (escaped) name: %s", body)
+	}
+}

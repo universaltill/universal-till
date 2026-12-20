@@ -5541,3 +5541,32 @@ document.addEventListener("htmx:afterSettle", function () {
   var f = document.querySelector(".pv-aside .pv-actions + form.plugin-view-form");
   if (f && f.scrollIntoView) f.scrollIntoView({ block: "nearest" });
 });
+
+// Claim-by-email (ADR-0253): after a link was sent, the button stays locked for a
+// minute with a countdown, so one tap is one mail (owner 2026-12-20: each tap
+// sent a new link and the old one stopped working). Core, provider-free.
+(function () {
+  var COOLDOWN_S = 60;
+  document.body.addEventListener('htmx:afterRequest', function (ev) {
+    var form = ev.target && ev.target.closest ? ev.target.closest('form.cloud-email') : null;
+    if (!form || !ev.detail || !ev.detail.successful) return;
+    var btn = form.querySelector('button[type="submit"]');
+    if (!btn || btn.dataset.cooling) return;
+    var label = btn.textContent;
+    var left = COOLDOWN_S;
+    btn.dataset.cooling = '1';
+    var tick = function () {
+      if (left <= 0) {
+        btn.disabled = false;
+        btn.textContent = label;
+        delete btn.dataset.cooling;
+        return;
+      }
+      btn.disabled = true; // set every tick: htmx re-enables its hx-disabled-elt when the request ends
+      btn.textContent = label + ' (' + left + ')';
+      left -= 1;
+      setTimeout(tick, 1000);
+    };
+    setTimeout(tick, 0);
+  });
+})();
