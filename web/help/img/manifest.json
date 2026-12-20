@@ -821,6 +821,9 @@
     "internal/pages/plugins_page.go": {
       "sha256": "6a02d62ab57a52f184e355de9da1be2740d5b2bf84b4a2baa0fe0092c6944bea"
     },
+    "internal/pages/plugins_store_markets.go": {
+      "sha256": "1728cd71f6491b142422f8a8917ff70bb8c6bb0ae99c466eb76dc8083d5b9281"
+    },
     "internal/pages/pos_value_gates.go": {
       "sha256": "93e5f123112a09d763a0b9a61acada59a93dac6413e4438d988bf9c04b4373c5"
     },
@@ -2133,7 +2136,7 @@
       "sha256": "44fffbdd0391bafaa458036cbe189ddb69414c8467dad2048d6e7e1c396fd3c3"
     },
     "web/ui/pages/plugins_store.html": {
-      "sha256": "983c1f5b262e3523e710718bf32a8899d0a1b00ee1c27bf046793d9e32b32963"
+      "sha256": "096e4011e785dfd116f31bd3ae8c26ce82d45fc8d9c4b8b9ddf7b75e115a4804"
     },
     "web/ui/pages/plugins_store_detail.html": {
       "sha256": "546917515c7cf340e001f96b789ece86ac2da4f214ae1f855765db89632f493e"
@@ -2436,7 +2439,7 @@
       "sha256": "cda925a6d2f575139aea50d1e232864bf8773d0ed645995c7ca688294ad8a832"
     },
     "web/ui/partials/plugin_store_bits.html": {
-      "sha256": "ce1c23525a738931f48b28c4b265703dea86e53cb6e6c90eeb2ad1cac3234a75"
+      "sha256": "89b072e8d8322dfd88c0b8f0b4947a70dd41ea966622d16deb64852aa8f9959b"
     },
     "web/ui/partials/pluginview/calendar.html": {
       "sha256": "775835a79e633423d14048ac2b6d5891ca88df2e6dc775029c55884279961caa"
