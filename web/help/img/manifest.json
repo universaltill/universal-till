@@ -1070,6 +1070,9 @@
     "internal/pages/update_follow.go": {
       "sha256": "b8b6c17d9f66fe05cbfa92512c616ae00be5779900a8d4df9d8f25a85b832540"
     },
+    "internal/pages/update_stage.go": {
+      "sha256": "aeea326def83f056cdaf5cadeb9ac50025e53d5b7ee8d00a4dec211300151dba"
+    },
     "internal/pages/user_rules.go": {
       "sha256": "192f16174fae30322c0afbeee43c3b6225c22f281666a43aa1c7550278c0e33c"
     },
