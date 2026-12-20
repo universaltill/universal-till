@@ -18,27 +18,40 @@ import android.webkit.WebView
  * Hardware keyboards and barcode scanners that type as a keyboard are key events,
  * not input-method events: Chromium handles them without an input connection.
  * Verified on the emulator (see docs/code-reviews/2026-12-20-keyboard-blink-email-number.md).
+ * Not verified on hardware (review 1220 S6): input services that deliver text
+ * through the input connection (commitText) rather than key events, and
+ * dead-key composition on a hardware keyboard, get no connection while blocked.
+ * The decisions live in [SystemKeyboardBlock] (JVM-tested).
  */
 class TillWebView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
 ) : WebView(context, attrs) {
 
-    @Volatile
-    var systemKeyboardBlocked: Boolean = false
+    // Nullable on purpose: WebView's own constructor runs before this
+    // initialiser, and an override it might call then must not crash.
+    private val block: SystemKeyboardBlock? = SystemKeyboardBlock {
+        // Make Android re-ask onCheckIsTextEditor() for the focused field.
+        post {
+            (context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.restartInput(this)
+        }
+    }
+
+    var systemKeyboardBlocked: Boolean
+        get() = block?.blocked ?: false
         set(value) {
-            if (field == value) return
-            field = value
-            // Make Android re-ask onCheckIsTextEditor() for the focused field.
-            post {
-                (context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.restartInput(this)
-            }
+            block?.blocked = value
         }
 
+    /** Called from the WebViewClient's onPageStarted: a new page starts unblocked. */
+    fun onPageStarted() {
+        block?.onPageStarted()
+    }
+
     override fun onCheckIsTextEditor(): Boolean =
-        if (systemKeyboardBlocked) false else super.onCheckIsTextEditor()
+        block?.isTextEditor { super.onCheckIsTextEditor() } ?: super.onCheckIsTextEditor()
 
     /** No input connection while blocked: the system keyboard has nothing to attach to. */
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? =
-        if (systemKeyboardBlocked) null else super.onCreateInputConnection(outAttrs)
+        if (block == null) super.onCreateInputConnection(outAttrs) else block.inputConnection { super.onCreateInputConnection(outAttrs) }
 }

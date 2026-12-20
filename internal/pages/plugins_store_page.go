@@ -415,6 +415,9 @@ func PluginStoreHandler(d *common.Deps) http.HandlerFunc {
 		showAll := r.URL.Query().Get(storeAllCountriesParam) == "1"
 		shopCountry := storeShopCountry(r, d)
 		items, offMarket := storeFilterByCountry(items, shopCountry, showAll)
+		for i := range items {
+			items[i].DetailHref = storeWithAllCountries(items[i].DetailHref, showAll)
+		}
 		cats := storeCategories(items)
 		assetOnly := storeAssetOnly()
 		if assetOnly && len(cats) < 2 {
@@ -465,6 +468,8 @@ func PluginStoreDetailHandler(d *common.Deps) http.HandlerFunc {
 					"theme":     d.ResolvedTheme(r),
 					"menuItems": d.MenuSnapshot(),
 					"Item":      it,
+					// The way back keeps the store's "all countries" toggle.
+					"BackHref": storeWithAllCountries("/plugins/store", r.URL.Query().Get(storeAllCountriesParam) == "1"),
 					// ut-docs#4791: the first Download registers an
 					// unregistered till, so ask for the cloud terms there.
 					"CloudPanel":     storeCloudStateFor(r, d, it),

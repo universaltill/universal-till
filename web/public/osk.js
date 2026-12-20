@@ -414,7 +414,14 @@
     var bad = false;
     if (kind === 'number') bad = p.value === '' || !p.validity.valid;
     else bad = !p.validity.valid;
-    el.setCustomValidity(bad ? (p.validationMessage || (kind === 'email' ? 'Enter a valid email address.' : 'Enter a valid number.')) : '');
+    if (!bad) { el.setCustomValidity(''); return; }
+    // The probe's own message (range, step, email shape) when it has one; a
+    // number probe sanitises "3x7" to "" and has none, so the page's locale
+    // text (<body data-osk-invalid-*>, en.json osk.invalid_*) is used. The
+    // last fallback is the field's real type: never an empty message, which
+    // would make the field valid again.
+    var ds = (document.body && document.body.dataset) || {};
+    el.setCustomValidity(p.validationMessage || (kind === 'email' ? ds.oskInvalidEmail : ds.oskInvalidNumber) || kind);
   }
   document.addEventListener('input', function (ev) { syncValidity(ev.target); }, true);
   document.addEventListener('change', function (ev) { syncValidity(ev.target); }, true);
@@ -852,10 +859,18 @@
     // the first key REPLACES the amount. Inserting at the tap's caret made
     // "5.00" + 6 = "5.006", which the price pattern refuses — Save then did
     // nothing and the old price stayed. A re-tap (the return above) still
-    // places the caret for a partial edit. Not type=number: insert() appends
-    // there (no selection API), so a highlight would promise a replace.
-    if (isNumeric(el) && el.value && kindOf(el) !== 'number') {
-      try { el.select(); } catch (e) { /* not selectable: keep the caret */ }
+    // places the caret for a partial edit.
+    // A former type=number field (data-osk-type="number", typed as text since
+    // 1220) keeps what it always did: the first key goes AFTER the value
+    // ("12" + 5 = "125", the quantity box), wherever the tap or a script focus
+    // left the caret (a tap near the left edge put it at 0: "512", review 1220
+    // S5). A re-tap on the open field is a deliberate caret placement and is
+    // honoured (the return above), like in any text field.
+    if (isNumeric(el) && el.value) {
+      try {
+        if (kindOf(el) === 'number') el.setSelectionRange(el.value.length, el.value.length);
+        else el.select();
+      } catch (e) { /* not selectable: keep the caret */ }
     }
     if (!osk) build();
     shift = false;

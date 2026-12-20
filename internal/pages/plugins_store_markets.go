@@ -53,12 +53,15 @@ func storeMarketsLabel(markets []string) string {
 }
 
 // storeFilterByCountry drops the listings that are for other countries unless
-// showAll. It returns the kept list and how many listings are for other
-// countries in total (so the page knows whether to offer the toggle).
+// showAll. A listing the shop already acted on (installed, downloaded, or with
+// an install state such as downloading or failed) always stays: hiding it would
+// hide its progress or failure (review 1220 S7), and it is not counted as
+// hidden. It returns the kept list and how many listings the filter hides
+// (so the page knows whether to offer the toggle).
 func storeFilterByCountry(items []storeItem, country string, showAll bool) (kept []storeItem, offMarket int) {
 	kept = make([]storeItem, 0, len(items))
 	for _, it := range items {
-		if storeMarketMatches(it.Markets, country) {
+		if storeMarketMatches(it.Markets, country) || it.Installed || it.Downloaded || it.StatusState != "" {
 			kept = append(kept, it)
 			continue
 		}
@@ -68,4 +71,17 @@ func storeFilterByCountry(items []storeItem, country string, showAll bool) (kept
 		}
 	}
 	return kept, offMarket
+}
+
+// storeWithAllCountries adds the toggle to a store URL, so a listing's page
+// and its back link keep "all countries" on (review 1220 S7).
+func storeWithAllCountries(href string, showAll bool) string {
+	if !showAll {
+		return href
+	}
+	sep := "?"
+	if strings.Contains(href, "?") {
+		sep = "&"
+	}
+	return href + sep + storeAllCountriesParam + "=1"
 }

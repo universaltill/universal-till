@@ -414,7 +414,7 @@
       "sha256": "48e3d1ff2646aa838eb466755b5bd965b6952c0f0a5fc98baaf892a080b77e4e"
     },
     "internal/pages/cloud_connect.go": {
-      "sha256": "c40dc0f90c7e0167a0213f0aee8261707377af964360e7de12e4cb8a56b9df00"
+      "sha256": "d4f76a1e0102d774861f4d8ae11ea1b5987c5f1ef8dec62d42b8ba325dfd7679"
     },
     "internal/pages/cloud_import_customers.go": {
       "sha256": "e6e73a234e74a2b28f59965a3e4f6a5aaeed6f2c7f5e06d323ae03357432f505"
@@ -822,7 +822,7 @@
       "sha256": "6a02d62ab57a52f184e355de9da1be2740d5b2bf84b4a2baa0fe0092c6944bea"
     },
     "internal/pages/plugins_store_markets.go": {
-      "sha256": "1728cd71f6491b142422f8a8917ff70bb8c6bb0ae99c466eb76dc8083d5b9281"
+      "sha256": "07ace659fa7f0f9e110d05fd36f9fecb506be92fbf2dc5b159fba93e54a731f3"
     },
     "internal/pages/pos_value_gates.go": {
       "sha256": "93e5f123112a09d763a0b9a61acada59a93dac6413e4438d988bf9c04b4373c5"
@@ -1119,10 +1119,10 @@
       "sha256": "7e1408016415485e7eec35810d9144eb10bc988ea0094000f8dfbb1ca5a0d002"
     },
     "web/public/app.css": {
-      "sha256": "42b1cca98c3cab37a0f05bad64c548b3d8754836da4fe14f2a517aa409744fe6"
+      "sha256": "afe37e1e9d7afb1d76095fa6214fa215908440065c1d59beb1981b0a3d8418f2"
     },
     "web/public/app.js": {
-      "sha256": "aa7532f2351f06d2b25be992159c07082b94493db36a22a560301d47821a447e"
+      "sha256": "f6ec257a88396ec7c4b5398a5834256d7eab186e988604a153c13dee4403610c"
     },
     "web/public/assets/category-icons/aftershave.svg": {
       "sha256": "3d0fb2f186b2512eddf01566e9a4f8de21a1e35ad507daca86480204232f09d7"
@@ -1812,7 +1812,7 @@
       "sha256": "a1fb11a56bb1ffaa445783a9ec590137a5a7310afae23c4d5d520c8b94c8a676"
     },
     "web/public/osk.js": {
-      "sha256": "f63f268fd2981eb23c6cac0c7542c3a52659e9bf0e000a8c31f50c68c3528a99"
+      "sha256": "d4cf4d9283f0601acad8e254f97a1469a50856ad9fd10bde7d34df61c7de3965"
     },
     "web/public/pairing-stream.js": {
       "sha256": "9b8dd93ee9bc345af56d732989a94b69aa9223e8021e1f85414c0cfbea236046"
@@ -1938,7 +1938,7 @@
       "sha256": "d285b1538e9b0808756b7c3be69e7b7fc79d11341b330ddbcc7dcf1c57765289"
     },
     "web/ui/layouts/base.html": {
-      "sha256": "891ed296afa2a191497cd34d8f21e71791ab6e1896957700485efa4f1622138e"
+      "sha256": "d8d77850b96b2a12f117359588e6a6a83bbb0c9e44374e65be084ee46a51582e"
     },
     "web/ui/pages/about.html": {
       "sha256": "45ad315c43b7cc52cd4262a72f712c927c043d090160d3b2b8bf5d89f91b0d78"
@@ -2040,7 +2040,7 @@
       "sha256": "f57457c591357c99cfdfd10eb042b1407dc87924fd2c70e3b9bebdc8bb0ab697"
     },
     "web/ui/pages/inventory.html": {
-      "sha256": "4b7c2442334e0198a66bc6179992a366f78c4da535bc50661571592245284b50"
+      "sha256": "a2d826293d7d447e12b00306ea544d911994c5b0bc9260ca5646093b67711d33"
     },
     "web/ui/pages/invoice.html": {
       "sha256": "1a8939d2e26dfc5cf3f9976c73274635538c5b5d45d91977a0fd537b0bf2f9fa"
@@ -2067,7 +2067,7 @@
       "sha256": "8bb2f0642a4d9acdc93146639613b3f0da5c693ba59e116e7bc6d2b76615811b"
     },
     "web/ui/pages/login.html": {
-      "sha256": "2a4046046d7342acb0bd136f5899e76c419ed7898eac3b5380e208600b91bbed"
+      "sha256": "b295ee89cde56fde004ae03173a2007d33b89b5c2bcf76fb8b09f5b7def1aa75"
     },
     "web/ui/pages/menu.html": {
       "sha256": "bde6683fa8b55997db667174ea8f7eb1fd7cfbc5e4a2c618d8dbeb6d0152f397"
@@ -2139,7 +2139,7 @@
       "sha256": "096e4011e785dfd116f31bd3ae8c26ce82d45fc8d9c4b8b9ddf7b75e115a4804"
     },
     "web/ui/pages/plugins_store_detail.html": {
-      "sha256": "546917515c7cf340e001f96b789ece86ac2da4f214ae1f855765db89632f493e"
+      "sha256": "a5f54c70f3f4c5ed9e48b3052c5fab5a64dea7193b310697d783a6bab75deb93"
     },
     "web/ui/pages/promotions.html": {
       "sha256": "a78849e592abb959d07e45e1ebb73fedff4b203760649eb233335f305c54d9b3"
@@ -2172,7 +2172,7 @@
       "sha256": "de96300d965943185e5b692de26abdee41a4bc4e71c0613765d404269fba817a"
     },
     "web/ui/pages/setup.html": {
-      "sha256": "6399504f261ea6c1036aef3e9a7c14ba67ceecc4fae45be34f794970851391d5"
+      "sha256": "d08a3eaff5a96b5c3846e102e514310d878a615fa3332b55f218626e3d72b381"
     },
     "web/ui/pages/shifts.html": {
       "sha256": "ee76b94ab50ef1d5dfd916f6ff20adf8732a8fc25287ab60ff9feffa55bba7d0"

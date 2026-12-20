@@ -43,7 +43,7 @@
     <script defer src="/public/qr-scan.js?v={{ assetv "public/qr-scan.js" }}"></script>
     <script defer src="/public/join-scan.js?v={{ assetv "public/join-scan.js" }}"></script>
   </head>
-  <body class="login-screen{{ if kiosk }} kiosk{{ end }}{{ if onreader }} on-reader{{ end }}" data-osk="{{ oskmode }}">
+  <body class="login-screen{{ if kiosk }} kiosk{{ end }}{{ if onreader }} on-reader{{ end }}" data-osk="{{ oskmode }}" data-osk-invalid-email="{{ T "osk.invalid_email" }}" data-osk-invalid-number="{{ T "osk.invalid_number" }}">
     <!-- ut-docs#590: country/currency/tax start pre-filled from the OS locale
          + timezone (Go side, setup_detect.go) instead of blank — still freely
          changeable via the select below, detection is a default, never a
