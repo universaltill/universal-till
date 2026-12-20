@@ -383,9 +383,45 @@
         el.setAttribute('spellcheck', 'false');
       }
       el.type = 'text';
+      syncValidity(el);
     }
     el.setAttribute('inputmode', 'none');
   }
+  // A field typed as text loses the browser's own email / number checks
+  // (checkValidity, the submit bubble, min/max/step). Keep them: a detached
+  // input of the real type judges the value and the verdict is mirrored with
+  // setCustomValidity, so every page script and form that asks the field
+  // "are you valid?" gets the answer it got before the conversion. Required
+  // stays the field's own (a text input still reports valueMissing).
+  function syncValidity(el) {
+    var kind = el.dataset && el.dataset.oskType;
+    if (kind !== 'email' && kind !== 'number') return;
+    var v = el.value;
+    if (v === '') { el.setCustomValidity(''); return; }
+    var probes = syncValidity.probes || (syncValidity.probes = {});
+    var p = probes[kind] || (probes[kind] = document.createElement('input'));
+    p.type = kind;
+    ['min', 'max', 'step'].forEach(function (a) {
+      if (el.hasAttribute(a)) p.setAttribute(a, el.getAttribute(a)); else p.removeAttribute(a);
+    });
+    p.value = v.trim();
+    var bad = false;
+    if (kind === 'number') bad = p.value === '' || !p.validity.valid;
+    else bad = !p.validity.valid;
+    el.setCustomValidity(bad ? (p.validationMessage || (kind === 'email' ? 'Enter a valid email address.' : 'Enter a valid number.')) : '');
+  }
+  document.addEventListener('input', function (ev) { syncValidity(ev.target); }, true);
+  document.addEventListener('change', function (ev) { syncValidity(ev.target); }, true);
+  // A page script can set the value without an event; re-judge the form's
+  // converted fields just before a submit button acts (click precedes the
+  // browser's own validation).
+  document.addEventListener('click', function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest('button, input[type=submit]') : null;
+    var f = b && b.form;
+    if (!f) return;
+    var els = f.querySelectorAll('[data-osk-type]');
+    for (var i = 0; i < els.length; i++) syncValidity(els[i]);
+  }, true);
   function guardField(el) {
     if (!enabled || !wantsOSK(el)) return;
     if (oskGuarded.has(el)) {

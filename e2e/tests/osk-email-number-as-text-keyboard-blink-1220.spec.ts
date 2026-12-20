@@ -54,4 +54,21 @@ test.describe('OSK drives email and number fields as text (keyboard blink)', () 
     await page.locator('#osk button[data-k="b"]').click();
     await expect(email).toHaveValue('ab');
   });
+  test('native validity survives the conversion (email shape, number range)', async ({ page }) => {
+    await setOskMode(page, 'on');
+    await page.goto('/');
+    const res = await page.evaluate(async () => {
+      const f = document.createElement('form');
+      f.innerHTML = '<input type="email" id="v-email"><input type="number" id="v-num" min="1" max="9">';
+      document.body.appendChild(f);
+      await new Promise((r) => setTimeout(r, 50));
+      const e = document.getElementById('v-email') as HTMLInputElement;
+      const n = document.getElementById('v-num') as HTMLInputElement;
+      const out: boolean[] = [];
+      const set = (el: HTMLInputElement, v: string) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); return el.checkValidity(); };
+      out.push(set(e, 'a@b, c@d'), set(e, 'a@b.example'), set(n, '12'), set(n, '5'));
+      return out;
+    });
+    expect(res).toEqual([false, true, false, true]);
+  });
 });
