@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/money"
 )
@@ -22,7 +23,7 @@ func shrinkInput(reason, itemID string, qty float64, eventID string) ShrinkageRe
 	return ShrinkageRemoval{
 		ReasonCategory: reason, ItemID: itemID, ItemName: "Item " + itemID, SKU: "SKU-" + itemID,
 		Quantity: qty, UnitPrice: money.FromMinor(100), ExtendedValue: money.FromMinor(int64(qty * 100)),
-		ActorID: "user1", RegisterID: "reg1", CreatedAt: "2026-12-20T10:00:00Z", EventID: eventID,
+		ActorID: "user1", RegisterID: "reg1", CreatedAt: time.Now().UTC().Format(time.RFC3339), EventID: eventID,
 		LocationID: "loc1", AllowNegative: true,
 	}
 }

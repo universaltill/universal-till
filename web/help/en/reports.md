@@ -555,9 +555,14 @@ and a one-line hint:
 - **Waste** (the bin): the item was spoiled, dropped or a kitchen mistake,
   so it never reached a customer.
 
-None of the three charges the customer, and none changes your stock counts
-(the line was never sold); the choice only decides which row the removal
-is counted under in the Shrinkage & Loss report. A manager or admin can pick a reason
+None of the three charges the customer. **Comp** and **Waste** also take the
+removed quantity out of stock (one stock movement per removal, at the stock
+location of the till you are on, recorded under the reason comp or waste); **Void** never changes stock, because nothing left the shop. An
+item that is not stock-tracked, or a line that is not a catalogue item, only
+gets the report row. If your shop does not allow negative stock, the stock
+goes down to zero at most; the removal itself is never refused. The choice
+also decides which row the removal is counted under in the Shrinkage & Loss
+report. A manager or admin can pick a reason
 directly; a cashier is asked for a manager's PIN first, unless their
 role holds the Void, comp & waste permission. A free/$0 promotional line skips this
 entirely — there's no loss to categorize. This is separate from a

@@ -243,3 +243,7 @@ Yes. `merge_method: "merge"` (never squash/rebase — ut-docs#250).
 - ar/de/fa/tr translations of the new `reports.md`/`sell.md` help prose,
   same recorded-drift convention as this topic's existing baseline
   entries.
+
+## Update 2026-12-20
+
+Superseded on one point: removing a line as comp or waste now also takes the item out of stock (void still does not). See `2026-12-20-shrinkage-icons.md` and migration 163.

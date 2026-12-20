@@ -10,9 +10,9 @@ import { mkdirSync } from 'fs';
 const SHOTS_DIR = process.env.SHRINKAGE_SHOTS_DIR || '';
 
 const REASONS: Array<{ reason: string; label: string; hint: RegExp }> = [
-  { reason: 'void', label: 'Void', hint: /mistake.*Not charged/i },
-  { reason: 'comp', label: 'Comp', hint: /free of charge.*Not charged/i },
-  { reason: 'waste', label: 'Waste', hint: /Spoiled.*Not charged/i },
+  { reason: 'void', label: 'Void', hint: /by mistake.*stock unchanged/i },
+  { reason: 'comp', label: 'Comp', hint: /free.*stock goes down/i },
+  { reason: 'waste', label: 'Waste', hint: /Spoiled.*stock goes down/i },
 ];
 
 async function addPricedLine(page: Page) {

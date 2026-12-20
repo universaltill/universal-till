@@ -2220,8 +2220,8 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 					continue
 				}
 				lineExtended := l.PriceCents.MulQty(l.Qty)
-				if err := repo.InsertShrinkageEvent(r.Context(), nil, reason, l.ItemID, l.Name, l.SKU, l.Qty,
-					l.PriceCents, lineExtended, elev.ActorID, elev.ApproverID, "", l.OrderType, registerID, now, ""); err != nil {
+				if err := recordShrinkageRemoval(r.Context(), d, repo, reason, l.ItemID, l.VariantID, l.Name, l.SKU, l.Qty,
+					l.PriceCents, lineExtended, elev.ActorID, elev.ApproverID, l.OrderType, registerID, now); err != nil {
 					logging.L().Errorf("insert shrinkage event: %v", err)
 				}
 			}
@@ -2575,8 +2575,8 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 			lost := pos.AmountForQuantity(cur.PriceCents, cur.Qty).Sub(pos.AmountForQuantity(cur.PriceCents, qty))
 			now := time.Now().UTC().Format(time.RFC3339)
 			registerID := tillRegisterIDBestEffort(r.Context(), d)
-			if err := repo.InsertShrinkageEvent(r.Context(), nil, reason, cur.ItemID, cur.Name, cur.SKU, reducedBy,
-				cur.PriceCents, lost, elev.ActorID, elev.ApproverID, "", cur.OrderType, registerID, now, ""); err != nil {
+			if err := recordShrinkageRemoval(r.Context(), d, repo, reason, cur.ItemID, cur.VariantID, cur.Name, cur.SKU, reducedBy,
+				cur.PriceCents, lost, elev.ActorID, elev.ApproverID, cur.OrderType, registerID, now); err != nil {
 				logging.L().Errorf("insert shrinkage event: %v", err)
 			}
 			detail := lineTargetDetail(key, code)
@@ -5241,4 +5241,24 @@ func withDetail(m map[string]any, kv ...any) map[string]any {
 // locked and the failure was not a plugin answer.
 func authorizeOutcomeUnknown(err error, lockedNoAnswer bool) bool {
 	return lockedNoAnswer || errors.Is(err, plugins.ErrHandlerKilled)
+}
+
+// recordShrinkageRemoval writes a removal's shrinkage event and, for comp and
+// waste on a stock-tracked item, its stock movement, in one transaction
+// (owner decision 2026-12-20; void never touches stock). The stock location
+// is the one a sale at this register draws from; if it cannot be resolved the
+// event is still logged without a movement, never blocking the removal.
+func recordShrinkageRemoval(ctx context.Context, d *common.Deps, repo *data.POSRepo, reason, itemID, variantID, name, sku string,
+	qty float64, unit, extended money.Money, actorID, approverID, orderType, registerID, now string) error {
+	locID, err := pos.ResolveStockLocationID(ctx, d.Db, registerID)
+	if err != nil {
+		logging.L().Warnf("shrinkage stock location: %v", err)
+		locID = ""
+	}
+	return repo.RecordShrinkageRemoval(ctx, data.ShrinkageRemoval{
+		ReasonCategory: reason, ItemID: itemID, VariantID: variantID, ItemName: name, SKU: sku, Quantity: qty,
+		UnitPrice: unit, ExtendedValue: extended, ActorID: actorID, ApproverID: approverID,
+		OrderType: orderType, RegisterID: registerID, CreatedAt: now,
+		LocationID: locID, AllowNegative: d.CurrentState().AllowNegativeInventory,
+	})
 }
