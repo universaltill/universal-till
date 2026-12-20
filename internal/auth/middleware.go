@@ -593,6 +593,7 @@ var shellGetPaths = map[string]bool{
 	"/ui/theme-sync":           true,
 	"/ui/session-chip":         true,
 	"/ui/bugreport-chip":       true,
+	"/ui/power-panel":          true, // the rail's Power panel (manager PIN inside)
 	"/notices/bell":            true, // ADR-0176, ut-docs#5366
 	"/notices/strip":           true,
 	"/notices/toast":           true,
@@ -615,6 +616,9 @@ var shellGetPaths = map[string]bool{
 var shellPostPaths = map[string]bool{
 	"/api/window/input-heartbeat": true,
 	"/api/diag/reload-reason":     true,
+	"/api/power/restart":          true, // each is manager-PIN gated in the handler
+	"/api/power/close":            true,
+	"/api/power/off":              true,
 }
 
 // deliveryBoardPost matches the kitchen display's delivery row taps

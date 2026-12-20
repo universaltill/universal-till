@@ -259,6 +259,28 @@ else
   echo "⚠ visudo not found — skipping the scoped kiosk-service sudoers grant (Settings window-mode toggle will show a clear error until this is fixed)" >&2
 fi
 
+# The Power panel's "Turn off the device" (rail button next to Lock): ONE more
+# scoped grant, in its own drop-in so the window-mode grant above stays exactly
+# four calls. The till runs `sudo -n systemctl poweroff` and offers the button
+# only when `sudo -n -l systemctl poweroff` says it is allowed. Same safe
+# write as above: dot-prefixed temp, visudo -c, then install; a failure only
+# means the till does not offer the button.
+if command -v visudo >/dev/null 2>&1; then
+  SYSTEMCTL_BIN="$(command -v systemctl)"
+  TMP_POWER="$(mktemp /etc/sudoers.d/.unitill-power.XXXXXX)"
+  cat > "$TMP_POWER" << EOF
+pos ALL=(root) NOPASSWD: ${SYSTEMCTL_BIN} poweroff
+EOF
+  chmod 0440 "$TMP_POWER"
+  if visudo -c -f "$TMP_POWER" >/dev/null 2>&1; then
+    install -m 0440 -o root -g root "$TMP_POWER" /etc/sudoers.d/unitill-power
+    rm -f "$TMP_POWER"
+  else
+    echo "⚠ generated power sudoers drop-in failed visudo -c — not installing (the Power panel will not offer Turn off the device)" >&2
+    rm -f "$TMP_POWER"
+  fi
+fi
+
 # The marker tells the staged first-boot unit this box is done — written by
 # BOTH paths (a manual setup must also stop a later first-boot run from
 # re-doing it, e.g. re-enabling a kiosk the owner has since undone).
