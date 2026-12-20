@@ -934,3 +934,28 @@ func TestKioskSetupMarksUTKioskForThePosProcess(t *testing.T) {
 		t.Error("unitill-pos.service is never restarted after the drop-in is written — an already-running pos process won't pick it up")
 	}
 }
+
+// TestKioskSetupInstallsScopedPowerOffGrant covers the Power panel's "Turn off
+// the device": one NOPASSWD rule for exactly `systemctl poweroff`, in its own
+// drop-in (the window-mode grant stays four calls), validated with visudo -c
+// before it is installed under its real name.
+func TestKioskSetupInstallsScopedPowerOffGrant(t *testing.T) {
+	setup := readScript(t, "packaging/linux/unitill-kiosk-setup.sh")
+	code := codeLines(setup)
+	grant := heredocBlock(t, setup, `"$TMP_POWER"`)
+	if len(grant) != 1 || !anyLineContains(grant, "pos ALL=", "NOPASSWD:", "poweroff") {
+		t.Fatalf("power drop-in is not exactly one pos NOPASSWD poweroff rule: %v", grant)
+	}
+	if anyLineContains(grant, "*") || strings.Count(grant[0], "systemctl")+strings.Count(grant[0], "SYSTEMCTL_BIN") != 1 {
+		t.Errorf("power grant must name systemctl once, with no wildcard: %v", grant)
+	}
+	if !anyLineContains(code, "mktemp", "/etc/sudoers.d/.unitill-power") {
+		t.Error("power temp file is not a dot-prefixed mktemp inside /etc/sudoers.d")
+	}
+	if !anyLineContains(code, "visudo", "-c", "-f", `"$TMP_POWER"`) {
+		t.Error("power temp file is not validated with visudo -c before install")
+	}
+	if !anyLineContains(code, "install", "-m", "0440", "/etc/sudoers.d/unitill-power") {
+		t.Error("validated power grant is not installed at 0440")
+	}
+}

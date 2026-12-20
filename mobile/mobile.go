@@ -90,6 +90,7 @@ import (
 	"github.com/universaltill/universal-till/internal/listenport"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/paybroker"
+	"github.com/universaltill/universal-till/internal/powerctl"
 	"github.com/universaltill/universal-till/internal/procrestart"
 	"github.com/universaltill/universal-till/internal/recovery"
 	"github.com/universaltill/universal-till/internal/server"
@@ -678,6 +679,29 @@ type KioskBridge interface {
 // reason no_shell.
 func SetKioskBridge(b KioskBridge) {
 	kiosk.SetBridge(b) // a nil KioskBridge converts to a nil kiosk.Bridge
+}
+
+// PowerBridge is the gobind-visible mirror of powerctl.CloseBridge: the
+// native half of the Power panel's "Close app" (declared HERE for
+// BluetoothBridge's reason; kept structurally identical so SetPowerBridge
+// passes its argument straight through). CloseApp hands the close to
+// MainActivity and returns at once — the Activity stops the till, finishes
+// its task and ends the process a moment later. It cannot turn the tablet
+// off: Android allows that only to a device owner.
+type PowerBridge interface {
+	CloseApp() error
+}
+
+// SetPowerBridge registers MainActivity's PowerBridge in onResume and clears
+// it (null) in onPause, like SetKioskBridge: a backgrounded Activity cannot
+// close itself, so Close app is not offered while none is registered.
+func SetPowerBridge(b PowerBridge) {
+	if b == nil {
+		powerctl.NativeClose.Store(nil)
+		return
+	}
+	var c powerctl.CloseBridge = b
+	powerctl.NativeClose.Store(&c)
 }
 
 // UpdateBridge is the gobind-visible mirror of apkprefetch.Prefetcher

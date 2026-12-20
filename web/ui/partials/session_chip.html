@@ -48,4 +48,14 @@
       <span class="nav-toggle-label">{{ T "auth.lock" }}</span>
     </button>
   </form>
+  {{/* The Power panel opener, right under Lock and hidden by the same rule
+       (this chip is not rendered on a self-order kiosk's customer pages).
+       Opens #power-panel (base.html) with .show(); the fragment says what
+       this device can do. Everything inside is manager-PIN gated. */}}
+  <button type="button" class="nav-toggle btn-power" data-power-open data-testid="nav-power"
+          hx-get="/ui/power-panel" hx-target="#power-panel-body" hx-swap="innerHTML"
+          aria-haspopup="dialog" aria-controls="power-panel">
+    <span class="nav-toggle-ico" aria-hidden="true">{{ icon "power" }}</span>
+    <span class="nav-toggle-label">{{ T "power.open" }}</span>
+  </button>
 </span>

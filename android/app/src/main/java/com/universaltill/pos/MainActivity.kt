@@ -84,6 +84,7 @@ import mobile.Mobile
 // KioskBridge (the @JavascriptInterface exitLockdown() bridge), which would
 // shadow the gomobile-bound interface's simple name inside this file.
 import mobile.KioskBridge as GoKioskBridge
+import mobile.PowerBridge as GoPowerBridge
 
 /**
  * Native shell (ADR-0023, spec 013 Phase 2): binds to [TillService] — which
@@ -748,6 +749,35 @@ class MainActivity : SelfUpdateActivity() {
 
     @VisibleForTesting
     internal val remoteUnlockBridge: GoKioskBridge = RemoteUnlockBridge()
+
+    /**
+     * The Power panel's "Close app" (rail button next to Lock; manager PIN and
+     * "nothing in progress" are checked by the Go handler before this runs).
+     * Registered in onResume and cleared in onPause like [remoteUnlockBridge].
+     * Returns at once: a worker thread stops the till (bounded, so a hung stop
+     * cannot keep the app half-closed), releases the kiosk pin, finishes the
+     * task so the tablet shows its home screen, then ends the process. It does
+     * NOT power the tablet off: Android allows that only to a device owner.
+     */
+    private inner class PowerCloseBridge : GoPowerBridge {
+        override fun closeApp() {
+            Thread {
+                val stopper = Thread { runCatching { Mobile.stop() } }
+                stopper.start()
+                stopper.join(8_000)
+                runOnUiThread {
+                    runCatching { releaseKioskLock() }
+                    finishAndRemoveTask()
+                }
+                // Give finishAndRemoveTask a moment to reach the system.
+                Thread.sleep(500)
+                android.os.Process.killProcess(android.os.Process.myPid())
+            }.start()
+        }
+    }
+
+    @VisibleForTesting
+    internal val powerCloseBridge: GoPowerBridge = PowerCloseBridge()
 
     /** Test-only view of the intended pin state ([kioskPinned]). */
     @VisibleForTesting
@@ -2455,6 +2485,7 @@ class MainActivity : SelfUpdateActivity() {
         // a remote unlock; Go reports no_shell until onResume registers the
         // bridge again.
         Mobile.setKioskBridge(null)
+        Mobile.setPowerBridge(null)
         // ut-docs#6551: likewise the nightly update prefetch bridge.
         selfUpdateOnPause()
     }
@@ -2471,7 +2502,10 @@ class MainActivity : SelfUpdateActivity() {
         startKeepAwake()
         // ut-docs#3466 (ADR-0142 D3): only the foreground Activity answers
         // a remote kiosk_unlock; cleared again in onPause.
-        if (ReaderPolicy.registersKioskBridge()) Mobile.setKioskBridge(remoteUnlockBridge)
+        if (ReaderPolicy.registersKioskBridge()) {
+            Mobile.setKioskBridge(remoteUnlockBridge)
+            Mobile.setPowerBridge(powerCloseBridge) // Power panel: Close app
+        }
         // ut-docs#1254/#1508: re-assert the OS-bar-hidden state on every
         // resume unconditionally — the FIRST call on a cold launch and
         // every later one, even if exitLockdown() granted an unlock
