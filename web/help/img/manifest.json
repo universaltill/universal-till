@@ -1116,7 +1116,7 @@
       "sha256": "42b1cca98c3cab37a0f05bad64c548b3d8754836da4fe14f2a517aa409744fe6"
     },
     "web/public/app.js": {
-      "sha256": "048e23b2e6fc8671f25d305abb474ef4eda4da60e37eebee57947c03f745475c"
+      "sha256": "aa7532f2351f06d2b25be992159c07082b94493db36a22a560301d47821a447e"
     },
     "web/public/assets/category-icons/aftershave.svg": {
       "sha256": "3d0fb2f186b2512eddf01566e9a4f8de21a1e35ad507daca86480204232f09d7"
@@ -1806,7 +1806,7 @@
       "sha256": "a1fb11a56bb1ffaa445783a9ec590137a5a7310afae23c4d5d520c8b94c8a676"
     },
     "web/public/osk.js": {
-      "sha256": "f3215825c79481ecfd0adab289933d3e357f4ac01581454d365ac10ea116d90d"
+      "sha256": "acc231d8073bd088130ce343bbf54d3cd39be1991ac31cfe9afca5dc641cef7d"
     },
     "web/public/pairing-stream.js": {
       "sha256": "9b8dd93ee9bc345af56d732989a94b69aa9223e8021e1f85414c0cfbea236046"

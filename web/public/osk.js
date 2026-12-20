@@ -372,9 +372,9 @@
   // keyboard blinks per key. As text, every field takes the setRangeText path.
   // The server still validates; only OSK-driven (enabled) fields are changed.
   function kindOf(el) { return (el && el.dataset && el.dataset.oskType) || (el && el.type) || ''; }
-  function guardField(el) {
-    if (!enabled || !wantsOSK(el) || oskGuarded.has(el)) return;
-    oskGuarded.add(el);
+  // THE one field form: every field the keyboard serves is put in it, here and
+  // only here (idempotent), so every page and every field type behaves alike.
+  function canonicalise(el) {
     if (el.type === 'email' || el.type === 'number') {
       el.dataset.oskType = el.type;
       if (el.type === 'email') {
@@ -384,10 +384,15 @@
       }
       el.type = 'text';
     }
+    el.setAttribute('inputmode', 'none');
+  }
+  function guardField(el) {
+    if (!enabled || !wantsOSK(el) || oskGuarded.has(el)) return;
+    oskGuarded.add(el);
     if (el.dataset.oskPrevInputmode === undefined) {
       el.dataset.oskPrevInputmode = el.getAttribute('inputmode') || '';
     }
-    el.setAttribute('inputmode', 'none');
+    canonicalise(el);
   }
 
   function guardSweep(root) {
@@ -686,27 +691,31 @@
     }
   }
 
+  // The one edit path: every field is in the canonical form (see canonicalise),
+  // so every field has a selection and takes setRangeText. No `value +=`
+  // fallback exists any more; a script write to a focused field's value is what
+  // restarts Android's input connection.
+  function caretToEndIfWasAppendOnly() {
+    if (!current.dataset.oskType) return;
+    var end = current.value.length;
+    try { current.setSelectionRange(end, end); } catch (e) { /* keep the caret */ }
+  }
+
   function insert(text) {
     if (!current) return;
-    if (typeof current.setRangeText === 'function' && current.type !== 'number' && current.type !== 'email') {
-      if (current.dataset.oskType) { var end = current.value.length; try { current.setSelectionRange(end, end); } catch (e) { /* keep the caret */ } } // was an append-only type: keep appending
-      current.setRangeText(text, current.selectionStart, current.selectionEnd, 'end');
-    } else {
-      current.value += text; // number/email inputs don't expose a selection
-    }
+    guardField(current);
+    caretToEndIfWasAppendOnly();
+    current.setRangeText(text, current.selectionStart, current.selectionEnd, 'end');
     current.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
   function backspace() {
     if (!current) return;
-    if (typeof current.setRangeText === 'function' && current.type !== 'number' && current.type !== 'email') {
-      if (current.dataset.oskType) { var end = current.value.length; try { current.setSelectionRange(end, end); } catch (e) { /* keep the caret */ } } // was an append-only type: keep appending
-      var s = current.selectionStart, e = current.selectionEnd;
-      if (s === e && s > 0) s -= 1;
-      current.setRangeText('', s, e, 'end');
-    } else {
-      current.value = current.value.slice(0, -1);
-    }
+    guardField(current);
+    caretToEndIfWasAppendOnly();
+    var s = current.selectionStart, e = current.selectionEnd;
+    if (s === e && s > 0) s -= 1;
+    current.setRangeText('', s, e, 'end');
     current.dispatchEvent(new Event('input', { bubbles: true }));
   }
 

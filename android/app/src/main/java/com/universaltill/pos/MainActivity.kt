@@ -98,7 +98,7 @@ import mobile.KioskBridge as GoKioskBridge
  * no-op for the running till, not just "restarts fast."
  */
 class MainActivity : SelfUpdateActivity() {
-    private lateinit var webView: WebView
+    private lateinit var webView: TillWebView
     private var lastRendererGoneAt = -60_000L
 
     /** On-reader app only. Stops the server (db closed, a staged join applies at the next start), relaunches, exits. */
@@ -831,6 +831,7 @@ class MainActivity : SelfUpdateActivity() {
         @JavascriptInterface
         fun setSystemKeyboardBlocked(blocked: Boolean) {
             systemKeyboardBlocked = blocked
+            runOnUiThread { if (::webView.isInitialized) webView.systemKeyboardBlocked = blocked }
             if (SystemKeyboardLogic.shouldHide(blocked, imeVisible = true)) runOnUiThread { hideSystemKeyboard() }
         }
 
@@ -2176,6 +2177,7 @@ class MainActivity : SelfUpdateActivity() {
                     super.onPageStarted(view, url, favicon)
                     // Owner 2026-12-16: a new page re-earns the block (osk.js asks again).
                     systemKeyboardBlocked = false
+                    (view as? TillWebView)?.systemKeyboardBlocked = false
                     // Fallback for WebViews without the document-start API (the S710's is Chromium 95).
                     if (ReaderPolicy.removesNativeBarcodeDetector()) {
                         view?.evaluateJavascript(ReaderPolicy.REMOVE_NATIVE_BARCODE_DETECTOR_JS, null)
