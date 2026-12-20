@@ -82,3 +82,50 @@ func TestLineHandler_ReduceAsWasteMovesStockByReducedQty(t *testing.T) {
 		t.Fatalf("stock = %v, want 48 (3 -> 1 wasted 2)", q)
 	}
 }
+
+// A double tap on the same line must be one event: the event id is derived
+// from the line instance, so a concurrent twin request that also snapshotted
+// the line is a no-op at the repository.
+func TestRemoveHandler_EventIDIsTheLineKey(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	mux, dp := newPOSTestDeps(t)
+	if _, err := dp.Engine.Scan("PLAIN"); err != nil {
+		t.Fatal(err)
+	}
+	key := dp.Engine.Basket().Lines[0].LineKey
+	if rec := posPostForm(mux, "/api/pos/remove", "key="+key+"&reason=comp"); rec.Code != http.StatusOK {
+		t.Fatalf("code=%d", rec.Code)
+	}
+	var id string
+	if err := dp.Db.QueryRow(`SELECT id FROM shrinkage_events`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if id != "remove:"+key {
+		t.Fatalf("event id = %q, want remove:%s", id, key)
+	}
+}
+
+// A stock failure must never lose the loss record or block the removal: the
+// event is re-logged without a movement.
+func TestRemoveHandler_StockFailureStillLogsEvent(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	mux, dp := newPOSTestDeps(t)
+	if _, err := dp.Db.Exec(`CREATE TRIGGER boom BEFORE INSERT ON stock_movements BEGIN SELECT RAISE(ABORT,'boom'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dp.Engine.Scan("PLAIN"); err != nil {
+		t.Fatal(err)
+	}
+	key := dp.Engine.Basket().Lines[0].LineKey
+	if rec := posPostForm(mux, "/api/pos/remove", "key="+key+"&reason=waste"); rec.Code != http.StatusOK {
+		t.Fatalf("code=%d", rec.Code)
+	}
+	var n int
+	_ = dp.Db.QueryRow(`SELECT COUNT(*) FROM shrinkage_events`).Scan(&n)
+	if n != 1 {
+		t.Fatalf("%d events, want 1", n)
+	}
+	if len(dp.Engine.Basket().Lines) != 0 {
+		t.Fatal("line must be removed")
+	}
+}
