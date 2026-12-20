@@ -1,7 +1,10 @@
 # Till auto-update: stage early, install in the window (ut-docs#8493, slice 1)
 
 Status: reviewed with `/code-review medium` (2026-12-20): 8 findings, all
-fixed with tests; the fixes themselves are not re-reviewed. Draft PR.
+fixed with tests. A second review found 5 more (a successful staged install
+started a second update; a late install could restart the till in trading
+hours; swap during shutdown; repeat download before restart; disk check).
+All fixed with tests; these last fixes are not re-reviewed. Draft PR.
 
 Scope: release-archive installs (Linux, Pi, portable macOS), main and standalone tills.
 

@@ -4,14 +4,17 @@ package selfupdate
 // the archive path runs on every development host.
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/buildinfo"
+	"github.com/universaltill/universal-till/internal/diskspace"
 )
 
 func stageFixture(t *testing.T) (*installFixture, *releaseServer, string) {
@@ -197,5 +200,56 @@ func TestInstallStagedReportsInstalling(t *testing.T) {
 	<-fix.reexecd
 	if phase != PhaseInstalling {
 		t.Errorf("phase while waiting for no open sale = %q", phase)
+	}
+}
+
+// idle() alone does not look at the context: a stopping app must not swap.
+func TestInstallStagedDoesNotSwapDuringShutdown(t *testing.T) {
+	fix, _, _ := stageFixture(t)
+	if _, err := Stage(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := InstallStagedWhenIdle(ctx, func() bool { return true }); !errors.Is(err, context.Canceled) {
+		t.Fatalf("install = %v, want canceled", err)
+	}
+	if got := binaryOf(t, fix); got != fix.oldBin {
+		t.Errorf("binary = %q", got)
+	}
+	if _, ok := StagedVersion(); !ok {
+		t.Error("stage removed")
+	}
+}
+
+// Bytes already in the partial file need no more room.
+func TestStageCountsThePartialDownloadTowardsFreeSpace(t *testing.T) {
+	_, rs, name := stageFixture(t)
+	size := len(rs.assets[name])
+	rs.sizes = map[string]int{name: size}
+	oldProbe := diskProbe
+	t.Cleanup(func() { diskProbe = oldProbe })
+	diskProbe = func(string) (diskspace.Usage, error) {
+		return diskspace.Usage{Free: uint64(size*4 - size/2), Total: 1 << 40}, nil
+	}
+	if _, err := Stage(context.Background()); err == nil {
+		t.Fatal("staged without room")
+	}
+	part := stagedArchive("0.2.0") + ".part"
+	if err := os.MkdirAll(filepath.Dir(part), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(part, rs.assets[name][:size*3/4], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rs.assetHook = func(_ int, w http.ResponseWriter, r *http.Request, asset string) bool {
+		if asset != name {
+			return false
+		}
+		http.ServeContent(w, r, asset, time.Time{}, bytes.NewReader(rs.assets[name]))
+		return true
+	}
+	if _, err := Stage(context.Background()); err != nil {
+		t.Fatalf("Stage with a partial download: %v", err)
 	}
 }

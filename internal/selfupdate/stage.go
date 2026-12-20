@@ -25,6 +25,9 @@ import (
 	"github.com/universaltill/universal-till/internal/updates"
 )
 
+// diskProbe is a test seam.
+var diskProbe = diskspace.Probe
+
 const stageMetaName = "staged.json"
 
 var stageDirFn = func() string { return paths.Data("updates") }
@@ -182,10 +185,14 @@ func stage(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("create update folder: %w", err)
 	}
 	// The archive, its extraction and the .bak copies all need room.
-	if u, err := diskspace.Probe(dir); err == nil && size > 0 && u.Free < uint64(size)*4 {
+	part := archivePath + ".part"
+	need := uint64(max(size, 0)) * 4
+	if fi, err := os.Stat(part); err == nil {
+		need -= min(uint64(fi.Size()), uint64(max(size, 0)))
+	}
+	if u, err := diskProbe(dir); err == nil && size > 0 && u.Free < need {
 		return "", installErr(fmt.Errorf("not enough free disk space for v%s", version))
 	}
-	part := archivePath + ".part"
 	if err := downloadVerified(ctx, url, part, want); err != nil {
 		return "", wrapDownload("download", err)
 	}

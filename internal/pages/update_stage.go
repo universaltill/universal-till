@@ -25,15 +25,18 @@ var (
 	autoUpdateDiscardStaged  = selfupdate.DiscardStaged
 	autoUpdateTryCheck       = updates.TryCheckNow
 	stageSince               = time.Since
+	autoUpdatePendingRestart = func() string {
+		if s := selfupdate.CurrentStatus(); s.RestartPending {
+			return s.Installed
+		}
+		return ""
+	}
 )
 
 // A failed download is retried after 15 minutes, doubling up to 6 hours.
 const (
 	stageRetryFirst = 15 * time.Minute
 	stageRetryMax   = 6 * time.Hour
-	// A download the window had to wait for may still install this long
-	// after the window last saw it running.
-	stageLateGrace = time.Hour
 )
 
 type stageState struct {
@@ -46,8 +49,6 @@ type stageState struct {
 	satisfied   string // the cached Latest the last successful download answered
 	supported   bool   // cached support probes: they write temp files
 	supportedAt time.Time
-	lateSlot    string // the window's date while it waits for a download
-	lateUntil   time.Time
 }
 
 var updateStage stageState
@@ -64,6 +65,10 @@ func autoUpdateStageTick(ctx context.Context, enabled bool, now time.Time) bool 
 	s := &updateStage
 	st := autoUpdateCurrent()
 	if !enabled || !st.Available || st.Latest == "" || autoUpdateBuildVersion() == "dev" {
+		return s.isRunning()
+	}
+	// Installed already, only the restart is still to come.
+	if autoUpdatePendingRestart() == st.Latest {
 		return s.isRunning()
 	}
 	staged := autoUpdateStagedVersion()
@@ -107,33 +112,15 @@ func (s *stageState) canStage(now time.Time) bool {
 	return s.supported
 }
 
-// waitForDownload notes that the window of slot found a download running.
-func (s *stageState) waitForDownload(slot string, now time.Time) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.lateSlot, s.lateUntil = slot, now.Add(stageLateGrace)
-}
-
-// late is the window date still owed an install, if any.
-func (s *stageState) late(now time.Time) (string, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.lateSlot, s.lateSlot != "" && now.Before(s.lateUntil)
-}
-
-func (s *stageState) clearLate() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.lateSlot, s.lateUntil = "", time.Time{}
-}
-
 // installStagedRelease is the window's step when a release is on disk.
 func installStagedRelease(ctx context.Context, staged string, idle func() bool) {
 	log := logging.L()
-	install := func() {
-		if err := autoUpdateInstallStaged(ctx, idle); err != nil {
+	install := func() error {
+		err := autoUpdateInstallStaged(ctx, idle)
+		if err != nil {
 			log.Errorf("auto-update: %v", err)
 		}
+		return err
 	}
 	apply := func() error {
 		err := autoUpdateApply(ctx, idle)
@@ -145,14 +132,14 @@ func installStagedRelease(ctx context.Context, staged string, idle func() bool) 
 	st, answered := autoUpdateTryCheck(ctx)
 	switch {
 	case !answered || st.Latest == staged: // offline installs what is on disk
-		install()
-		// The stage failed verification and was removed: download afresh.
-		if answered && st.Available && autoUpdateStagedVersion() == "" {
+		// A failed install that also removed the stage means the files were
+		// bad: download afresh. Success removes the stage too.
+		if install() != nil && ctx.Err() == nil && answered && st.Available && autoUpdateStagedVersion() == "" {
 			_ = apply()
 		}
 	case st.Available && updates.Newer(st.Latest, staged):
-		if apply() != nil {
-			install() // still an upgrade
+		if apply() != nil && ctx.Err() == nil {
+			_ = install() // still an upgrade
 		}
 	default: // withdrawn
 		autoUpdateDiscardStaged()

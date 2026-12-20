@@ -536,6 +536,11 @@ func installArchive(ctx context.Context, exe, webBase, archivePath, tmp, version
 	if err := waitIdle(ctx, idle); err != nil {
 		return fmt.Errorf("waiting for no open sale: %w", err)
 	}
+	// waitIdle does not look at ctx on an idle till: never swap while the
+	// app is stopping.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	// Swap the binary (rename = atomic on the same fs; keep a .bak for rollback).
 	bak := exe + ".bak"

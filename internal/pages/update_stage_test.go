@@ -27,7 +27,7 @@ func stubStageSeams(t *testing.T, stageErr error) *stageCalls {
 		updateStage.mu.Lock()
 		s := &updateStage
 		s.running, s.nextTry, s.delay, s.satisfied = false, time.Time{}, 0, ""
-		s.supportedAt, s.lateSlot, s.lateUntil = time.Time{}, "", time.Time{}
+		s.supportedAt = time.Time{}
 		updateStage.mu.Unlock()
 	}
 	reset()
@@ -44,7 +44,10 @@ func stubStageSeams(t *testing.T, stageErr error) *stageCalls {
 		return "", stageErr
 	}
 	autoUpdateStagedVersion = func() string { return c.staged }
-	autoUpdateInstallStaged = func(context.Context, func() bool) error { c.install++; return nil }
+	autoUpdateInstallStaged = func(context.Context, func() bool) error { c.install++; c.staged = ""; return nil }
+	oPending := autoUpdatePendingRestart
+	t.Cleanup(func() { autoUpdatePendingRestart = oPending })
+	autoUpdatePendingRestart = func() string { return "" }
 	autoUpdateDiscardStaged = func() { c.discard++; c.staged = "" }
 	// Like the real one, a failed check answers with the cached status.
 	autoUpdateTryCheck = func(ctx context.Context) (updates.Status, bool) {
@@ -234,44 +237,32 @@ func TestStage_NewerReleaseThatCannotBeFetchedInstallsTheStage(t *testing.T) {
 	}
 }
 
-func TestStage_DownloadFinishingAfterTheWindowStillInstalls(t *testing.T) {
+// A download that outlasts the window must not restart the till later in the
+// day: the next window installs it, without downloading again.
+func TestStage_DownloadFinishingAfterTheWindowWaitsForTheNextOne(t *testing.T) {
 	dp := newAutoUpdateTestDeps(t)
-	stubAutoUpdateSeams(t, newer, newer, true, nil)
+	applies := stubAutoUpdateSeams(t, newer, newer, true, nil)
 	c := stubStageSeams(t, nil)
 	release := make(chan struct{})
+	downloads := 0
 	autoUpdateStage = func(context.Context) (string, error) {
+		downloads++
 		<-release
 		c.staged = newer.Latest
 		return c.staged, nil
 	}
 	autoUpdateTick(t.Context(), dp, tickTime(3, 10))
 	autoUpdateTick(t.Context(), dp, tickTime(3, 29))
-	autoUpdateTick(t.Context(), dp, tickTime(3, 45))
 	close(release)
 	c.stages(t)
-	autoUpdateTick(t.Context(), dp, tickTime(3, 50))
-	autoUpdateTick(t.Context(), dp, tickTime(3, 51))
-	if c.install != 1 {
-		t.Fatalf("install=%d, want 1", c.install)
-	}
-}
-
-func TestStage_MuchLaterThanTheWindowWaitsForTheNextOne(t *testing.T) {
-	dp := newAutoUpdateTestDeps(t)
-	stubAutoUpdateSeams(t, newer, newer, true, nil)
-	c := stubStageSeams(t, nil)
-	release := make(chan struct{})
-	autoUpdateStage = func(context.Context) (string, error) {
-		<-release
-		c.staged = newer.Latest
-		return c.staged, nil
-	}
-	autoUpdateTick(t.Context(), dp, tickTime(3, 0))
-	close(release)
-	c.stages(t)
+	autoUpdateTick(t.Context(), dp, tickTime(3, 31))
 	autoUpdateTick(t.Context(), dp, tickTime(9, 0))
 	if c.install != 0 {
-		t.Fatal("installed during trading hours")
+		t.Fatal("installed outside the window")
+	}
+	autoUpdateTick(t.Context(), dp, tickTime(3, 0).Add(24*time.Hour))
+	if c.install != 1 || *applies != 0 || downloads != 1 {
+		t.Fatalf("install=%d apply=%d downloads=%d", c.install, *applies, downloads)
 	}
 }
 
@@ -315,5 +306,37 @@ func TestStage_BackoffCountsFromTheEndOfTheAttempt(t *testing.T) {
 	autoUpdateTick(t.Context(), dp, noon().Add(21*time.Minute))
 	if n := c.stages(t); n != 1 {
 		t.Fatalf("%d downloads right after the failure, want 1", n)
+	}
+}
+
+// Stopping the service during the newer release's download must not swap the
+// staged one in on the way out.
+func TestStage_ShutdownDoesNotFallBackToTheStage(t *testing.T) {
+	dp := newAutoUpdateTestDeps(t)
+	latest := updates.Status{Available: true, Latest: "0.2.63"}
+	stubAutoUpdateSeams(t, latest, latest, true, nil)
+	c := stubStageSeams(t, errors.New("offline"))
+	c.staged = newer.Latest
+	ctx, cancel := context.WithCancel(t.Context())
+	autoUpdateApply = func(context.Context, func() bool) error {
+		cancel()
+		return context.Canceled
+	}
+	autoUpdateTick(ctx, dp, tickTime(3, 0))
+	c.stages(t)
+	autoUpdateTick(ctx, dp, tickTime(3, 1))
+	if ctx.Err() == nil || c.install != 0 {
+		t.Fatal("installed during shutdown")
+	}
+}
+
+func TestStage_NoDownloadWhileARestartIsPending(t *testing.T) {
+	dp := newAutoUpdateTestDeps(t)
+	stubAutoUpdateSeams(t, newer, newer, true, nil)
+	c := stubStageSeams(t, nil)
+	autoUpdatePendingRestart = func() string { return newer.Latest }
+	autoUpdateTick(t.Context(), dp, noon())
+	if n := c.stages(t); n != 0 {
+		t.Fatalf("downloaded %d times with that release already installed", n)
 	}
 }

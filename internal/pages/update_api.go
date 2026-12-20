@@ -258,18 +258,8 @@ func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 			staged = autoUpdateStagedVersion()
 		}
 	}
-	due := autoUpdateDue(now, enabled, hhmm, offset, lastAttempt)
-	_, slotDate := autoUpdateSlot(now, hhmm, offset)
-	if due && staging {
-		updateStage.waitForDownload(slotDate, now)
-	}
-	if !due {
-		// A download the window waited for installs once it is complete.
-		slot, late := updateStage.late(now)
-		if !late || staging || staged == "" || lastAttempt == slot {
-			return
-		}
-		slotDate = slot
+	if !autoUpdateDue(now, enabled, hhmm, offset, lastAttempt) {
+		return
 	}
 	if !autoUpdateCurrent().Available && staged == "" {
 		return
@@ -296,7 +286,7 @@ func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 		return
 	}
 	// A running download keeps today's slot: a later tick in the window
-	// installs it.
+	// installs it, else the next window does. Never outside one.
 	if staging {
 		return
 	}
@@ -311,7 +301,7 @@ func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 	// Mark the attempt BEFORE calling Apply so a failure (or a stale-cache
 	// miss below) never retries twice in one day — repeated large downloads
 	// on failure would be wasteful/aggressive.
-	updateStage.clearLate()
+	_, slotDate := autoUpdateSlot(now, hhmm, offset)
 	_ = d.Settings.Set(ctx, keyAutoUpdateLastAttempt, slotDate)
 	if staged != "" {
 		installStagedRelease(ctx, staged, autoUpdateIdle(d))
