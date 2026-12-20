@@ -387,7 +387,14 @@
     el.setAttribute('inputmode', 'none');
   }
   function guardField(el) {
-    if (!enabled || !wantsOSK(el) || oskGuarded.has(el)) return;
+    if (!enabled || !wantsOSK(el)) return;
+    if (oskGuarded.has(el)) {
+      // Already guarded, but a page script turned it back into an email/number
+      // field (setAttribute('type', 'email')): no selection API again, so
+      // setRangeText would throw. The observer's `type` filter lands here.
+      if (el.type === 'email' || el.type === 'number') canonicalise(el);
+      return;
+    }
     oskGuarded.add(el);
     if (el.dataset.oskPrevInputmode === undefined) {
       el.dataset.oskPrevInputmode = el.getAttribute('inputmode') || '';
@@ -695,16 +702,27 @@
   // so every field has a selection and takes setRangeText. No `value +=`
   // fallback exists any more; a script write to a focused field's value is what
   // restarts Android's input connection.
-  function caretToEndIfWasAppendOnly() {
-    if (!current.dataset.oskType) return;
-    var end = current.value.length;
-    try { current.setSelectionRange(end, end); } catch (e) { /* keep the caret */ }
+  // maxlength: setRangeText is a script edit, which the browser's own maxlength
+  // check never sees (it only limits what a user types). Without this the keys
+  // typed past the limit, which the form then refused or the server cut. The
+  // text is trimmed to the room left after the selection it replaces.
+  function fitMaxLength(text) {
+    var max = current.maxLength;
+    if (typeof max !== 'number' || max < 0) return text;
+    var room = max - (current.value.length - (current.selectionEnd - current.selectionStart));
+    var out = '';
+    for (var ch of text) {
+      if (out.length + ch.length > room) break;
+      out += ch;
+    }
+    return out;
   }
 
   function insert(text) {
     if (!current) return;
     guardField(current);
-    caretToEndIfWasAppendOnly();
+    text = fitMaxLength(text);
+    if (text === '') return;
     current.setRangeText(text, current.selectionStart, current.selectionEnd, 'end');
     current.dispatchEvent(new Event('input', { bubbles: true }));
   }
@@ -712,7 +730,6 @@
   function backspace() {
     if (!current) return;
     guardField(current);
-    caretToEndIfWasAppendOnly();
     var s = current.selectionStart, e = current.selectionEnd;
     if (s === e && s > 0) s -= 1;
     current.setRangeText('', s, e, 'end');

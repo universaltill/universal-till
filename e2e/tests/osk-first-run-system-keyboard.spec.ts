@@ -1,4 +1,5 @@
 import { test, expect, type Page, type BrowserContext, type Browser } from '@playwright/test';
+import { probeField, KEYBOARD_FIELD } from './osk-probe';
 
 // Owner 2026-12-16: on an Android tablet, the first-run (install-time) setup
 // showed TWO keyboards, ours and Android's. Owner decision the same day: while
@@ -190,6 +191,52 @@ test.describe('first run on a touch tablet: our keyboard only, never the system 
       await expect.poll(async () => (await focusLog(p)).map((f) => f.field + ':' + f.inputmode))
         .toEqual(['store_name:null', 'store_name:none']);
       await expect(active).toBeFocused();
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // ut-docs#1220 (one field form): every wizard step the first run walks, every
+  // keyboard field on it typed in with a real key tap: no page script may write
+  // the focused field, and no email/number type may be left at input time. The
+  // step list is read from the page (country-dependent steps only show for some
+  // countries); the contact-details step (step 9) carries the real email, tel
+  // and url fields. Never submits the wizard (this till stays at first boot).
+  test('setup wizard: every step, every field takes keys with no page write and no email/number type', async ({ browser }) => {
+    const { ctx, p } = await tabletPage(browser);
+    try {
+      await p.goto('/setup?lang=en');
+      await oskReady(p);
+      const seen: string[] = [];
+      const typed: string[] = [];
+      for (let guard = 0; guard < 14; guard++) {
+        const section = p.locator('#setup-form section[data-step]:visible').first();
+        await section.waitFor();
+        const n = await section.getAttribute('data-step');
+        if (seen.includes(n!)) break;
+        seen.push(n!);
+        const fields = section.locator(KEYBOARD_FIELD);
+        const count = await fields.count();
+        for (let i = 0; i < count; i++) {
+          const f = fields.nth(i);
+          if (!(await f.isVisible())) continue;
+          typed.push(`${n}:` + (await probeField(p, f)));
+        }
+        if (n === '7') break; // the done step: submitting would leave first boot
+        // answer the step so Next is accepted
+        const set = async (sel: string, v: string) => { const l = p.locator(sel); if (await l.isVisible().catch(() => false)) await l.fill(v); };
+        if (n === '2') { const t = section.locator('button.picker-tile[value="GB"]'); if (await t.count()) await t.first().tap(); await set('input[name=city]', 'Leeds'); }
+        if (n === '4') { await set('input[name=store_name]', 'osk-wizard'); await set('input[name=till_name]', 'Front'); }
+        if (n === '5') { const tile = section.locator('.picker-tile, [data-shop-type]').first(); if (await tile.count()) await tile.tap(); }
+        if (n === '6') { await set('input[name=pin]', '4829'); await set('input[name=pin_confirm]', '4829'); }
+        const skip = section.getByTestId('setup-details-skip');
+        const next = n === '9' && (await skip.count()) ? skip : section.locator('[data-next]').last().or(section.locator('.setup-nav button').last()).first();
+        await next.tap();
+        await p.waitForTimeout(300);
+      }
+      console.log('WIZARD steps visited: ' + seen.join(',') + ' | fields typed: ' + typed.join(', '));
+      expect(seen.length, 'the wizard walked several steps').toBeGreaterThan(3);
+      expect(typed.length, 'fields typed in').toBeGreaterThan(3);
     } finally {
       await ctx.close();
     }

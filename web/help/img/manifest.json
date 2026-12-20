@@ -1806,7 +1806,7 @@
       "sha256": "a1fb11a56bb1ffaa445783a9ec590137a5a7310afae23c4d5d520c8b94c8a676"
     },
     "web/public/osk.js": {
-      "sha256": "acc231d8073bd088130ce343bbf54d3cd39be1991ac31cfe9afca5dc641cef7d"
+      "sha256": "2dc92b3176c44da8117c05832fd171a1a59ff0feae7e9560a52f0b214e3f77d4"
     },
     "web/public/pairing-stream.js": {
       "sha256": "9b8dd93ee9bc345af56d732989a94b69aa9223e8021e1f85414c0cfbea236046"
@@ -2352,7 +2352,7 @@
       "sha256": "3c78db734b148a61de554ef45b0bbe337a8b0f20f86029d48d0f69db29621518"
     },
     "web/ui/partials/join_notice.html": {
-      "sha256": "e5b71e6e4ba5a91dd22773b88199c431140df88cc922730bc052637c3e86cba3"
+      "sha256": "3aa02ff1329531812d4f014eaf106e6ebdccf8ea1584026ec6e9c930620f5b7d"
     },
     "web/ui/partials/join_replace_slot.html": {
       "sha256": "7b7b3b7727931933932af7ae4ec40d9800bb1e600b96ad323b380694dea229c9"
