@@ -439,6 +439,14 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		// now" always meant to land them), not back to step 3, while still
 		// surfacing the stronger skip_warning copy on the step they land on.
 		data["taxResumeCountry"] = resumeTaxCountry
+		// The tax tile's round-trip hands step 2's city back
+		// (taxResumeCityParam); only with a honoured tax resume, and only a
+		// usable place name.
+		if resumeTaxCountry != "" {
+			if city, errKey := setupCity(r.URL.Query().Get("city"), true); errKey == "" && city != "" {
+				data["city"] = city
+			}
+		}
 		taxPluginSkipAck := resumeTaxCountry != "" && r.URL.Query().Get("tax_plugin_skip_ack") == "1"
 		data["taxPluginSkipped"] = taxPluginSkipAck
 		// Which step an error re-render lands on: business-identity errors
