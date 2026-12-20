@@ -299,3 +299,58 @@ func TestPluginStoreCountryFilter(t *testing.T) {
 		t.Error("detail page of an off-market listing must still open")
 	}
 }
+
+// Review 1220 S7: the country filter hid a listing the shop had already
+// installed, downloaded or was installing (the toggle off again after the
+// detail page's back link), so its download/install state vanished from the
+// grid. A listing the shop acted on always shows, and it does not count as a
+// hidden one (the toggle would reveal nothing new for it).
+func TestStoreFilterByCountry_KeepsWhatTheShopAlreadyActedOn(t *testing.T) {
+	items := []storeItem{
+		{ListingID: "de-plain", Markets: []string{"DE"}},
+		{ListingID: "de-installed", Markets: []string{"DE"}, Installed: true},
+		{ListingID: "de-downloading", Markets: []string{"DE"}, StatusState: "downloading"},
+		{ListingID: "de-failed", Markets: []string{"DE"}, StatusState: "failed"},
+		{ListingID: "de-downloaded", Markets: []string{"DE"}, Downloaded: true},
+	}
+	kept, off := storeFilterByCountry(items, "GB", false)
+	var ids []string
+	for _, it := range kept {
+		ids = append(ids, it.ListingID)
+	}
+	if strings.Join(ids, ",") != "de-installed,de-downloading,de-failed,de-downloaded" || off != 1 {
+		t.Fatalf("kept %v, off-market %d; want the four acted-on listings and 1 hidden", ids, off)
+	}
+}
+
+// Review 1220 S7: the detail page's back link was a plain /plugins/store, so
+// the "all countries" toggle was off again on the way back.
+func TestPluginStoreAllCountriesSurvivesTheDetailRoundTrip(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	mux, dp := newStoreDetailMuxDeps(t,
+		marketplace.PluginSummary{ID: "de-1", Name: "Germany plugin", Version: "1.0", CanonicalType: "tax", Markets: []string{"DE"}},
+	)
+	if err := dp.Settings.Set(t.Context(), common.KeyCountry, "GB"); err != nil {
+		t.Fatal(err)
+	}
+	get := func(path string) string {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		if rec.Code != 200 {
+			t.Fatalf("GET %s = %d", path, rec.Code)
+		}
+		return rec.Body.String()
+	}
+	if body := get("/plugins/store?all_countries=1"); !strings.Contains(body, `href="/plugins/store/de-1?all_countries=1"`) {
+		t.Error("tile link must carry the toggle")
+	}
+	if body := get("/plugins/store/de-1?all_countries=1"); !strings.Contains(body, `href="/plugins/store?all_countries=1"`) {
+		t.Error("detail back link must keep the toggle")
+	}
+	if body := get("/plugins/store/de-1"); !strings.Contains(body, `href="/plugins/store"`) || strings.Contains(body, `href="/plugins/store?all_countries=1"`) {
+		t.Error("without the toggle the back link is the plain store")
+	}
+	if body := get("/plugins/store"); strings.Contains(body, "Germany plugin") {
+		t.Error("toggle off: an off-market listing the shop never touched stays hidden")
+	}
+}
