@@ -8,8 +8,8 @@
 /	till	#ut-page > a.btn.btn-icon.compact.products-strip-edit.secondary[data-testid=products-add-link]	51x43
 /	till	#ut-page > a.sb-enrol.sb-item	218x23
 /	till	#ut-page > button.btn.btn-icon.compact.products-strip-search.secondary[type=button]	51x43
-/	till	#ut-page > input[type=text][name=qty]	58x43
 /	till	#ut-page > input[type=text][name=code]	179x43
+/	till	#ut-page > input[type=text][name=qty]	58x43
 /	till	button#cat-tab-more	30x27
 /	till	button#order-type-dine-in	91x43
 /	till	button#order-type-takeaway	109x43

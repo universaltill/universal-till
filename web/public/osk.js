@@ -383,6 +383,12 @@
         el.setAttribute('spellcheck', 'false');
       }
       el.type = 'text';
+      // Changing the type of a focused field puts its caret at the start; a
+      // number/email field only ever appended, so keep the caret at the end
+      // (a scanner typing into a just-converted quantity box stays a suffix).
+      if (document.activeElement === el) {
+        try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) { /* not selectable */ }
+      }
       syncValidity(el);
     }
     el.setAttribute('inputmode', 'none');
