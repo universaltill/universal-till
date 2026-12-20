@@ -249,13 +249,21 @@ func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 	enabled, hhmm := autoUpdateSchedule(get)
 	lastAttempt := get(keyAutoUpdateLastAttempt)
 	offset := autoUpdateJitter(ctx, d)
+	android := selfupdate.InstallBridgeAvailable(autoUpdateGOOS)
+	// ut-docs#8493: download at any time, also mid-sale; install only below.
+	staging, staged := false, ""
+	if !android {
+		staging = autoUpdateStageTick(ctx, enabled, now)
+		if enabled {
+			staged = autoUpdateStagedVersion()
+		}
+	}
 	if !autoUpdateDue(now, enabled, hhmm, offset, lastAttempt) {
 		return
 	}
-	if !autoUpdateCurrent().Available {
+	if !autoUpdateCurrent().Available && staged == "" {
 		return
 	}
-	android := selfupdate.InstallBridgeAvailable(autoUpdateGOOS)
 	if !android && !autoUpdateSupported() {
 		return
 	}
@@ -277,6 +285,11 @@ func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 	if autoUpdateBusy(d) {
 		return
 	}
+	// A running download keeps today's slot: a later tick in the window
+	// installs it.
+	if staging {
+		return
+	}
 	var pf apkprefetch.Prefetcher
 	if android {
 		// No shell answering (Activity not in front): keep today's slot so a
@@ -291,6 +304,16 @@ func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 	_, slotDate := autoUpdateSlot(now, hhmm, offset)
 	_ = d.Settings.Set(ctx, keyAutoUpdateLastAttempt, slotDate)
 	st := autoUpdateCheckNow(ctx)
+	if staged != "" {
+		// No answer at all (offline) still installs what is on disk.
+		if st.Latest == "" || st.Latest == staged {
+			if err := autoUpdateInstallStaged(ctx, autoUpdateIdle(d)); err != nil {
+				logging.L().Errorf("auto-update: %v", err)
+			}
+			return
+		}
+		autoUpdateDiscardStaged()
+	}
 	if !st.Available {
 		return
 	}
@@ -365,6 +388,9 @@ func autoUpdateStuckWith(get func(string) string, now time.Time) bool {
 // narrow window to leave the install half-applied.
 func StartAutoUpdateScheduler(ctx context.Context, d *common.Deps, wg *sync.WaitGroup) {
 	wg.Add(1)
+	updateStage.mu.Lock()
+	updateStage.wg = wg
+	updateStage.mu.Unlock()
 	go func() {
 		defer logging.RecoverAndLog("pages.autoUpdateScheduler")
 		defer wg.Done()

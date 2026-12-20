@@ -286,6 +286,7 @@ func appBundlePath(exe string) string {
 type ghAsset struct {
 	Name string `json:"name"`
 	URL  string `json:"browser_download_url"`
+	Size int64  `json:"size"`
 }
 
 type ghRelease struct {
@@ -392,6 +393,7 @@ func applyVersion(ctx context.Context, version string, idle func() bool) error {
 		return ErrApplyInProgress
 	}
 	defer applyMu.Unlock()
+	defer stopStaging()()
 	progressBegin()
 	return runApplyLocked(ctx, version, idle)
 }
@@ -424,16 +426,17 @@ func PrepareApply(ctx context.Context) (run func() error, err error) {
 	if windowsHandover.Load() || !applyMu.TryLock() {
 		return nil, ErrApplyInProgress
 	}
+	release := stopStaging()
 	progressBegin()
 	return func() error {
 		defer applyMu.Unlock()
+		defer release()
 		return runApplyLocked(ctx, "", nil)
 	}, nil
 }
 
 // applyLocked is the apply proper; the caller holds applyMu.
 func applyLocked(ctx context.Context, version string, idle func() bool) error {
-	log := logging.L()
 	if !Supported() {
 		return ErrUnsupported
 	}
@@ -461,10 +464,7 @@ func applyLocked(ctx context.Context, version string, idle func() bool) error {
 	// self-update silently serves stale /public assets over the freshly-swapped
 	// binary's newer embedded ones (ut-docs#148). For a flat portable install
 	// cwd == installDir, so this is unchanged there.
-	webBase := installDir
-	if cwd, err := os.Getwd(); err == nil {
-		webBase = cwd
-	}
+	webBase := webBaseDir(installDir)
 
 	rel, err := fetchRelease(ctx, version)
 	if err != nil {
@@ -509,6 +509,14 @@ func applyLocked(ctx context.Context, version string, idle func() bool) error {
 		return wrapDownload("download", err)
 	}
 
+	return installArchive(ctx, exe, webBase, archivePath, tmp, version, idle)
+}
+
+// installArchive swaps in an already verified release archive: the second
+// half of applyLocked, shared with InstallStagedWhenIdle (ut-docs#8493).
+func installArchive(ctx context.Context, exe, webBase, archivePath, tmp, version string, idle func() bool) error {
+	log := logging.L()
+	installDir := filepath.Dir(exe)
 	// Extract to a staging dir (contains the new binary + web/).
 	stage := filepath.Join(tmp, "stage")
 	if err := extractTarGz(archivePath, stage); err != nil {
@@ -602,6 +610,14 @@ func applyLocked(ctx context.Context, version string, idle func() bool) error {
 		restartWatchdog(p)
 	}(plan)
 	return nil
+}
+
+// webBaseDir is where the server reads web/: its working directory.
+func webBaseDir(installDir string) string {
+	if cwd, err := os.Getwd(); err == nil {
+		return cwd
+	}
+	return installDir
 }
 
 // LatestVersionURL and related helpers -------------------------------------
