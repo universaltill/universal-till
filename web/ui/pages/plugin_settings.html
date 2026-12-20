@@ -502,6 +502,31 @@
   }
   ['htmx:responseError', 'htmx:sendError', 'htmx:timeout'].forEach(function (n) { document.body.addEventListener(n, fallback); });
 })();
+
+// Paste buttons (ADR-0121 S6, ut-docs#4667): shown only where the browser
+// lets a page read the clipboard (secure context + Clipboard API). A refused
+// read leaves the field untouched. Delegated, so fields swapped in by htmx work.
+(function () {
+  var ok = window.isSecureContext && navigator.clipboard && typeof navigator.clipboard.readText === 'function';
+  function reveal(root) {
+    if (!ok) return;
+    (root || document).querySelectorAll('[data-ps-paste]').forEach(function (b) { b.hidden = false; });
+  }
+  reveal(document);
+  document.addEventListener('htmx:afterSwap', function (e) { reveal(e.target); });
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-ps-paste]');
+    if (!b || !ok) return;
+    var f = b.closest('form');
+    var input = f && f.querySelector('[name="setting_' + b.getAttribute('data-ps-paste') + '"]');
+    if (!input) return;
+    navigator.clipboard.readText().then(function (txt) {
+      input.value = txt;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.focus();
+    }).catch(function () { /* denied: nothing pasted */ });
+  });
+})();
 </script>
 {{ end }}
 
@@ -543,10 +568,32 @@
 {{/* The run endpoint's answer: the region's new inner HTML. */}}
 {{ define "plugin_settings_test_status" }}<span class="ps-test-running">{{ T "plugins.settings.test.running" }}</span><span class="ps-test-result"{{ if .Field }} data-ps-test-field="{{ .Field }}"{{ end }}>{{ if eq .State "ok" }}<span aria-hidden="true">✓</span> <span class="ps-test-msg" dir="auto">{{ if .Message }}{{ .Message }}{{ else }}{{ T "plugins.settings.test.ok" }}{{ end }}</span>{{ else if eq .State "failed" }}<span class="field-error-msg"><span aria-hidden="true">✗</span> <span class="ps-test-msg" dir="auto">{{ if .Message }}{{ .Message }}{{ else }}{{ T "plugins.settings.test.failed" }}{{ end }}</span></span>{{ else }}{{ template "plugin_settings_test_unavailable" . }}{{ end }}</span>{{ end }}
 
+{{/* Guidance beside a field (ADR-0121 S6, ut-docs#4667). The ? button opens a
+     native popover (popover="auto": non-modal, Esc and a tap outside close
+     it, the status bar and lock stay reachable). The guide text ships in the
+     plugin's locales (offline). guide_url is a QR plus the host name core
+     computed; it is a real link (new tab, noopener noreferrer) only outside
+     kiosk mode, where there is a tab bar to come back from. The Paste button
+     starts hidden; the page script shows it only where the Clipboard API can
+     read. */}}
+{{ define "plugin_setting_tools" }}{{ if or .HasGuide .Paste }}<div class="ps-tools">
+      {{ if .Paste }}<button type="button" class="btn secondary ps-paste" data-ps-paste="{{ .Key }}" hidden>{{ T "plugins.settings.paste" }}</button>{{ end }}
+      {{ if .HasGuide }}<button type="button" class="btn secondary ps-guide-btn" popovertarget="ps-guide-{{ .Key }}" aria-label="{{ T "plugins.settings.guide.open" }}">?</button>
+      <div class="ps-guide" id="ps-guide-{{ .Key }}" popover="auto" role="group" aria-label="{{ .Label }}">
+        {{ if .Guide }}<p class="ps-guide-text" dir="auto">{{ .Guide }}</p>{{ end }}
+        {{ if .GuideURL }}<div class="ps-guide-url">
+          <p class="muted">{{ T "plugins.settings.guide.scan" }}</p>
+          <img src="{{ .GuideQR }}" alt="{{ T "plugin.view.qr_alt" }}" width="192" height="192">
+          {{ if kiosk }}<p dir="ltr"><strong>{{ .GuideHost }}</strong></p>{{ else }}<p dir="ltr"><a href="{{ .GuideURL }}" target="_blank" rel="noopener noreferrer" hx-boost="false">{{ .GuideHost }}</a></p>{{ end }}
+        </div>{{ end }}
+        <button type="button" class="btn secondary" popovertarget="ps-guide-{{ .Key }}" popovertargetaction="hide">{{ T "plugins.settings.guide.close" }}</button>
+      </div>{{ end }}
+    </div>{{ end }}{{ end }}
+
 {{ define "plugin_setting_field" }}
     <div class="ps-field" style="margin-block-end:.75rem"{{ if .ShowKey }} data-show-when-key="{{ .ShowKey }}" data-show-when-in="{{ .ShowIn }}"{{ if .HasShowStored }} data-show-when-stored="{{ .ShowStored }}"{{ end }}{{ if .Hidden }} hidden{{ end }}{{ end }}>
     {{ if .Secret }}
-    {{ if .Notice }}<p class="muted">{{ T .Notice }}</p>{{ end }}
+    {{ if .Notice }}<p class="muted ps-notice">{{ T .Notice }}</p>{{ end }}
     <label title="{{ .Key }}">{{ .Label }}{{ if .PerTill }} <span class="muted">({{ T "plugins.settings.per_till" }})</span>{{ end }}{{ if .IsSet }} <span class="tag" style="display:inline-block; width:max-content; background:rgba(22,163,74,.12); color:var(--success)">{{ T "plugins.settings.secret_saved" }}</span>{{ end }} <input type="password" name="setting_{{ .Key }}" autocomplete="off" value="" placeholder="{{ if .IsSet }}{{ T "plugins.settings.secret_set" }}{{ else }}{{ T "plugins.settings.secret_empty" }}{{ end }}"{{ if and .Required (not .IsSet) }} required{{ end }}{{ if .Error }} aria-invalid="true" aria-describedby="ps-err-{{ .Key }}"{{ end }}></label>
     {{ if .IsSet }}<label style="display:flex; gap:.4rem; align-items:center"><input type="checkbox" name="clear_setting_{{ .Key }}" value="1"> {{ T "plugins.settings.secret_remove" }}</label>{{ end }}
     {{ if .Unreadable }}<p class="muted" data-testid="ps-secret-unreadable" style="margin-block:.25rem 0">{{ T "plugins.settings.secret_unreadable" }}</p>{{ end }}
@@ -579,17 +626,18 @@
       </div>
     </fieldset>
     {{ else if eq .Kind "bool" }}
-    {{ if .Notice }}<p class="muted">{{ T .Notice }}</p>{{ end }}
+    {{ if .Notice }}<p class="muted ps-notice">{{ T .Notice }}</p>{{ end }}
     <input type="hidden" name="present_setting_{{ .Key }}" value="1">
     <label class="ps-switch" title="{{ .Key }}"><input type="checkbox" role="switch" name="setting_{{ .Key }}" value="1"{{ if .Checked }} checked{{ end }}{{ if .Error }} aria-invalid="true" aria-describedby="ps-err-{{ .Key }}"{{ end }}> <span>{{ .Label }}{{ if .PerTill }} <span class="muted">({{ T "plugins.settings.per_till" }})</span>{{ end }}</span></label>
     {{ else if .Kind }}
-    {{ if .Notice }}<p class="muted">{{ T .Notice }}</p>{{ end }}
+    {{ if .Notice }}<p class="muted ps-notice">{{ T .Notice }}</p>{{ end }}
     <label title="{{ .Key }}">{{ .Label }}{{ if .PerTill }} <span class="muted">({{ T "plugins.settings.per_till" }})</span>{{ end }}
       <span class="ps-affix"><input type="text" name="setting_{{ .Key }}" value="{{ .Value }}" {{ if eq .Kind "number" }}inputmode="numeric"{{ else if eq .Kind "percent" }}inputmode="decimal" {{ percentpatternlocal }}{{ else }}inputmode="decimal" {{ moneypatternlocal currency.Decimals false }}{{ end }} autocomplete="off"{{ if .Placeholder }} placeholder="{{ .Placeholder }}"{{ end }}{{ if .Required }} required{{ end }}{{ if .Error }} aria-invalid="true" aria-describedby="ps-err-{{ .Key }}"{{ end }}>{{ if eq .Kind "percent" }}<span class="ps-suffix" aria-hidden="true">%</span>{{ else if eq .Kind "money" }}<span class="ps-suffix">{{ .Currency }}</span>{{ end }}</span></label>
     {{ else }}
-    {{ if .Notice }}<p class="muted">{{ T .Notice }}</p>{{ end }}
+    {{ if .Notice }}<p class="muted ps-notice">{{ T .Notice }}</p>{{ end }}
     <label title="{{ .Key }}">{{ .Label }}{{ if .PerTill }} <span class="muted">({{ T "plugins.settings.per_till" }})</span>{{ end }} <input type="text" name="setting_{{ .Key }}" value="{{ .Value }}"{{ if .MaxLen }} maxlength="{{ .MaxLen }}"{{ end }}{{ if .Placeholder }} placeholder="{{ .Placeholder }}"{{ end }}{{ if .Required }} required{{ end }}{{ if .Error }} aria-invalid="true" aria-describedby="ps-err-{{ .Key }}"{{ end }}></label>
     {{ end }}
+    {{ if not .Typed }}{{ template "plugin_setting_tools" . }}{{ end }}
     {{ if .Error }}<p class="field-error-msg" id="ps-err-{{ .Key }}">{{ .Error }}</p>{{ end }}
     {{ if and .Help (not .Typed) }}<p class="muted">{{ .Help }}</p>{{ end }}
     </div>
@@ -602,7 +650,7 @@
 {{ define "plugin_settings_choice" }}{{ if .Ask }}<div class="ps-ask" data-ps-ask="{{ .Key }}" data-ps-ask-on="{{ .AskOn }}" hx-post="/api/plugins/{{ .PluginID }}/settings/{{ .Key }}/options{{ if .PerTill }}?scope=register{{ end }}" hx-trigger="ps-reask" hx-target="this" hx-swap="innerHTML" hx-sync="this:replace"{{ if .Error }} hx-vals='{"ps_ask_invalid":"1"}'{{ end }}>{{ template "plugin_settings_choice_inner" . }}</div>
     <div class="ps-ask-msg" id="ps-opts-msg-{{ .Key }}" role="status"></div>{{ else }}{{ template "plugin_settings_choice_inner" . }}{{ end }}{{ end }}
 
-{{ define "plugin_settings_choice_inner" }}{{ if .Notice }}<p class="muted">{{ T .Notice }}</p>{{ end }}
+{{ define "plugin_settings_choice_inner" }}{{ if .Notice }}<p class="muted ps-notice">{{ T .Notice }}</p>{{ end }}
     <label title="{{ .Key }}">{{ .Label }}{{ if .PerTill }} <span class="muted">({{ T "plugins.settings.per_till" }})</span>{{ end }} <select{{ if .Ask }} id="ps-f-{{ .Key }}"{{ end }} name="setting_{{ .Key }}"{{ if .Required }} required{{ end }}{{ if .Ask }}{{ if or .Error .Invalid }} aria-invalid="true"{{ end }} aria-describedby="ps-opts-msg-{{ .Key }}{{ if or .Error .Invalid }} ps-err-{{ .Key }}{{ end }}"{{ else if .Error }} aria-invalid="true" aria-describedby="ps-err-{{ .Key }}"{{ end }}>{{ range .Options }}<option value="{{ .Value }}"{{ if .Selected }} selected{{ end }}{{ if .Unknown }} data-unknown{{ end }}{{ if .Asked }} dir="auto"{{ end }}>{{ .Label }}</option>{{ end }}</select></label>{{ if .Ask }}
     <span class="ps-ask-loading">{{ T "plugins.settings.options_loading" }}</span>{{ end }}{{ end }}
 
