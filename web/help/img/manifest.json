@@ -195,7 +195,7 @@
       "tr": "69c18ab2ea8b58b4bbebdd271210191dc26bdd7f7baeb130a9c802023678080d"
     },
     "plugins": {
-      "en": "d6fff0dfd5696ab8140a95d49eec997b86407eed98d30229116df9851799e5a6",
+      "en": "57e4153208a7c6f1c7f00daab6b6343d692501d3d1170ce9a5219aad241dcac1",
       "fa": "c4bc272c7fd3b59427fe680da5e51abfb94b2f1af0447674b7ff924d09c3bf88",
       "ar": "f18d5cc4e463edf3004efc95e3029a266b9c6b501add06a32f74f355731079e4",
       "tr": "878581bcf7ebc3cfbab6dd8fd7f03f9e901f87cddf397325a925f69f80d05e1d"
@@ -1812,7 +1812,7 @@
       "sha256": "a1fb11a56bb1ffaa445783a9ec590137a5a7310afae23c4d5d520c8b94c8a676"
     },
     "web/public/osk.js": {
-      "sha256": "2dc92b3176c44da8117c05832fd171a1a59ff0feae7e9560a52f0b214e3f77d4"
+      "sha256": "e350c7520b554ab415cdba1b22c4bb6aa08dda2fe7669b675cf83024518e764b"
     },
     "web/public/pairing-stream.js": {
       "sha256": "9b8dd93ee9bc345af56d732989a94b69aa9223e8021e1f85414c0cfbea236046"
