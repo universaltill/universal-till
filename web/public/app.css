@@ -10116,3 +10116,9 @@ a.mg-day:hover { background: var(--surface-2); }
   .tg-allday, .tg-allday-label { top: 2.25rem; }
   .tg-scroll { max-height: calc(100dvh - 5.5rem); }
 }
+/* Plugin settings guidance (ADR-0121 S6, ut-docs#4667): ? button, paste button, popover. */
+.ps-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-block: .25rem; }
+.ps-tools .btn { min-block-size: 44px; min-inline-size: 44px; }
+.ps-guide { max-inline-size: min(28rem, 92vw); max-block-size: 70vh; overflow: auto; padding: .75rem 1rem; border: 1px solid var(--border, #ccc); border-radius: .5rem; background: var(--surface, #fff); color: inherit; }
+.ps-guide-text { white-space: pre-line; margin-block-start: 0; }
+.ps-guide-url img { display: block; max-inline-size: 100%; block-size: auto; image-rendering: pixelated; background: #fff; }
