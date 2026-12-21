@@ -31,10 +31,11 @@ func withoutCloudHosted(ctx context.Context, db *sql.DB, rows []data.InstalledPl
 	return out
 }
 
-// ClearCloudHostedInstallStatus deletes the install-status rows of every
-// listing the catalogue snapshot marks cloud-hosted, once at boot: before
+// ClearCloudHostedInstallStatus deletes the failed install-status rows of
+// every listing the catalogue snapshot marks cloud-hosted, at each boot: before
 // ut-docs#7769 a till recorded "not compatible" for them, and a stale failed
-// row must not outlive the fix. Other rows are untouched; a nil snapshot (no
+// row must not outlive the fix (the heartbeat still reports failed rows to
+// the cloud as errors). Active and non-cloud rows are untouched; a nil snapshot (no
 // cached catalogue yet) clears nothing. Returns the rows removed.
 func ClearCloudHostedInstallStatus(ctx context.Context, db *sql.DB, snap *marketplace.CatalogSnapshot) (int64, error) {
 	if db == nil || snap == nil {
@@ -52,5 +53,5 @@ func ClearCloudHostedInstallStatus(ctx context.Context, db *sql.DB, snap *market
 			ids = append(ids, p.ID)
 		}
 	}
-	return data.NewInstallStatusRepo(db).DeleteForListings(ctx, ids)
+	return data.NewInstallStatusRepo(db).DeleteFailedForListings(ctx, ids)
 }

@@ -400,19 +400,12 @@ func TestAckFailureReason_ArtifactHTTPErrorStaysDownloadFailed(t *testing.T) {
 	}
 }
 
-// ut-docs#7769: boot clearing removes only the cloud-hosted listings' rows.
+// ut-docs#7769: boot clearing removes only the FAILED rows of cloud-hosted
+// listings. An active row is the listing-to-plugin mapping other code reads
+// (sync, updates, revocation), so it is never touched.
 func TestClearCloudHostedInstallStatus(t *testing.T) {
-	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := openMarketplaceInstallerDB(t)
 	defer db.Close()
-	if _, err := db.Exec(`CREATE TABLE plugin_install_status (
-		listing_id TEXT PRIMARY KEY, plugin_id TEXT, plugin_name TEXT,
-		target_version TEXT, current_version TEXT, state TEXT NOT NULL,
-		message_key TEXT, retryable INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)`); err != nil {
-		t.Fatal(err)
-	}
 	ctx := context.Background()
 	store := NewInstallStatusStore(db)
 	for _, id := range []string{"cloud-1", "cloud-2", "till-1"} {
@@ -420,9 +413,13 @@ func TestClearCloudHostedInstallStatus(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := store.Save(ctx, InstallStatusRecord{ListingID: "cloud-active", PluginID: "com.test.cloudactive", State: InstallStateActive}); err != nil {
+		t.Fatal(err)
+	}
 	snap := &marketplace.CatalogSnapshot{Plugins: []marketplace.PluginSummary{
 		{ID: "cloud-1", CanonicalType: "channel"},
 		{ID: "x", ListingID: "cloud-2", Hosts: []string{"cloud"}, CanonicalType: "integration"},
+		{ID: "cloud-active", CanonicalType: "channel"},
 		{ID: "till-1", CanonicalType: "theme"},
 	}}
 	n, err := ClearCloudHostedInstallStatus(ctx, db, snap)
@@ -430,8 +427,14 @@ func TestClearCloudHostedInstallStatus(t *testing.T) {
 		t.Fatalf("cleared %d, err %v; want 2", n, err)
 	}
 	rows, _ := store.List(ctx)
-	if _, ok := rows["till-1"]; !ok || len(rows) != 1 {
-		t.Fatalf("remaining rows = %v, want only till-1", rows)
+	if _, ok := rows["till-1"]; !ok {
+		t.Fatalf("non-cloud failed row was removed: %v", rows)
+	}
+	if r, ok := rows["cloud-active"]; !ok || r.State != InstallStateActive {
+		t.Fatalf("active row of a cloud listing was removed: %v", rows)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("remaining rows = %v, want till-1 and cloud-active", rows)
 	}
 	if n, err := ClearCloudHostedInstallStatus(ctx, db, snap); err != nil || n != 0 {
 		t.Fatalf("second run cleared %d err %v, want 0", n, err)
