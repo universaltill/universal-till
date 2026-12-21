@@ -1222,7 +1222,7 @@
         <span class="sb-item sb-update is-info" role="status" data-testid="sb-update-staged"><span class="btn-ico" aria-hidden="true">{{ icon "arrow-up" }}</span> {{ if and updateinstallsat updateinstalltomorrow }}{{ printf (T "status.update_ready_tomorrow") updatestagedversion updateinstallsat }}{{ else if updateinstallsat }}{{ printf (T "status.update_ready_at") updatestagedversion updateinstallsat }}{{ else }}{{ printf (T "status.update_ready_now") updatestagedversion }}{{ end }}</span>
         <button type="button" class="sb-item sb-update" id="sb-update-btn"
                 data-latest="{{ latestversion }}"><span class="btn-ico" aria-hidden="true">{{ icon "arrow-up" }}</span> {{ T "status.update_install_now" }}</button>
-        <button type="button" class="sb-item sb-update-skip" data-testid="sb-update-skip"
+        <button type="button" class="sb-update-skip" data-testid="sb-update-skip"
                 hx-post="/api/update/skip-window" hx-swap="none">{{ T "status.update_skip_window" }}</button>
         {{ else }}
         <button type="button" class="sb-item sb-update" id="sb-update-btn"

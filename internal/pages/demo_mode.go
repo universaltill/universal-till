@@ -601,6 +601,7 @@ var demoDeniedRoutes = map[string]bool{
 	// the incoming version's release notes (a download, ut-docs#3940).
 	"GET /api/update/notes":              true,
 	"GET /api/update/status":             true,
+	"POST /api/update/skip-window":       true,
 	"POST /api/settings/update-schedule": true,
 	"POST /api/update/android-install":   true,
 	"POST /api/update/apply":             true,
