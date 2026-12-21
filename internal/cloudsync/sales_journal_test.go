@@ -302,7 +302,10 @@ func TestJournalSaleClassifiesEverySaleDetailField(t *testing.T) {
 		"TableLabel": true, "Currency": true, "Subtotal": true, "DiscountTotal": true, "TaxTotal": true, "Total": true,
 		"ServiceCharge": true, "CreatedAt": true, "RegisterID": true, "Lines": true, "Payments": true}
 	kept := map[string]bool{"TenderType": true, "TableID": true, "Offline": true, "SyncStatus": true, "ServiceChargeTaxBasisBP": true,
-		"VoucherIssueTotal": true, "TaxInclusive": true, "CashierID": true, "Charges": true, "VoucherIssues": true}
+		"VoucherIssueTotal": true, "TaxInclusive": true, "CashierID": true, "Charges": true, "VoucherIssues": true,
+		// TestMode (ut-docs#8080): the test-shop stamp stays on the till in this
+		// slice, as on the cloud link (ADR-0155 section 3); sending it is a later slice.
+		"TestMode": true}
 	rt := reflect.TypeOf(data.SaleDetail{})
 	for i := 0; i < rt.NumField(); i++ {
 		n := rt.Field(i).Name
