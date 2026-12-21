@@ -399,3 +399,44 @@ func TestAckFailureReason_ArtifactHTTPErrorStaysDownloadFailed(t *testing.T) {
 		t.Fatalf("ackFailureReason = %q, want download_failed (ut-cloud's known set)", got)
 	}
 }
+
+// ut-docs#7769: boot clearing removes only the cloud-hosted listings' rows.
+func TestClearCloudHostedInstallStatus(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE plugin_install_status (
+		listing_id TEXT PRIMARY KEY, plugin_id TEXT, plugin_name TEXT,
+		target_version TEXT, current_version TEXT, state TEXT NOT NULL,
+		message_key TEXT, retryable INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	store := NewInstallStatusStore(db)
+	for _, id := range []string{"cloud-1", "cloud-2", "till-1"} {
+		if err := store.Save(ctx, InstallStatusRecord{ListingID: id, State: InstallStateFailed, MessageKey: "plugins.install.error.incompatible"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snap := &marketplace.CatalogSnapshot{Plugins: []marketplace.PluginSummary{
+		{ID: "cloud-1", CanonicalType: "channel"},
+		{ID: "x", ListingID: "cloud-2", Hosts: []string{"cloud"}, CanonicalType: "integration"},
+		{ID: "till-1", CanonicalType: "theme"},
+	}}
+	n, err := ClearCloudHostedInstallStatus(ctx, db, snap)
+	if err != nil || n != 2 {
+		t.Fatalf("cleared %d, err %v; want 2", n, err)
+	}
+	rows, _ := store.List(ctx)
+	if _, ok := rows["till-1"]; !ok || len(rows) != 1 {
+		t.Fatalf("remaining rows = %v, want only till-1", rows)
+	}
+	if n, err := ClearCloudHostedInstallStatus(ctx, db, snap); err != nil || n != 0 {
+		t.Fatalf("second run cleared %d err %v, want 0", n, err)
+	}
+	if n, err := ClearCloudHostedInstallStatus(ctx, db, nil); err != nil || n != 0 {
+		t.Fatalf("nil snapshot cleared %d err %v", n, err)
+	}
+}
