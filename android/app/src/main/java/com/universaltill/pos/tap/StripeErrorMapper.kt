@@ -25,7 +25,14 @@ object StripeErrorMapper {
 }
 
 object CloudErrors {
-    private val known = setOf("offline", "connect_incomplete", "cloud_error", "not_enrolled")
+    // The broker's own refusals are kept as they are (not folded into cloud_error): Stripe's log and the
+    // settings page then say WHY a token was refused (e.g. the till's first role-confirming check-in is
+    // still pending) instead of one opaque code.
+    private val known = setOf(
+        "offline", "connect_incomplete", "cloud_error", "not_enrolled",
+        "device_role_unconfirmed", "device_role_unrecorded", "device_role_forbidden",
+        "unauthorized", "token_retired", "device_credential_required",
+    )
 
     /**
      * Go's TapToPayCloud error text is a stable code. The cloud's own

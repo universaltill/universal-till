@@ -60,6 +60,10 @@ var settingsSyncProxyClient = lantls.NewPeerClient(userSyncTimeout)
 type errSettingsSync struct {
 	Status int
 	Code   string
+	// promptable: the handler is gated by settingsChangeCheck and the
+	// refusal is a session-allowed save the operator can confirm with a PIN
+	// (ut-docs#8095); the respond helpers then open the PIN dialog.
+	promptable bool
 }
 
 func (e *errSettingsSync) Error() string {
@@ -135,6 +139,9 @@ func respondSettingsSyncFragment(w http.ResponseWriter, r *http.Request, err err
 	if !ok {
 		return false
 	}
+	if settingsProofPrompt(w, r, se) {
+		return true
+	}
 	if se.Code == "forbidden" {
 		http.Error(w, httpx.T(httpx.ResolveLocale(w, r), "settings.error.main_till_refused"), http.StatusForbidden)
 		return true
@@ -155,6 +162,9 @@ func respondSettingsSyncError(w http.ResponseWriter, r *http.Request, err error)
 	if !ok {
 		return false
 	}
+	if settingsProofPrompt(w, r, se) {
+		return true
+	}
 	httpx.RefuseText(w, settingsSyncMessage(r, w, se), settingsSyncStatus(se))
 	return true
 }
@@ -167,6 +177,9 @@ func respondSettingsSyncPage(w http.ResponseWriter, r *http.Request, err error) 
 	se, ok := settingsSyncFailure(err)
 	if !ok {
 		return false
+	}
+	if settingsProofPrompt(w, r, se) {
+		return true
 	}
 	httpx.RenderError(w, r, settingsSyncStatus(se), settingsSyncMessageKey(se), err)
 	return true
@@ -200,6 +213,10 @@ func saveShopSettings(ctx context.Context, d *common.Deps, elev elevationCheck, 
 		}
 		answered, err := applySettingsOnMain(ctx, d, settingsSyncProxyClient, in)
 		if err != nil {
+			var se *errSettingsSync
+			if errors.As(err, &se) && elev.proofWired && elev.Outcome == allowed && se.Code == "operator_proof_required" {
+				se.promptable = true
+			}
 			return err
 		}
 		mirror := make(map[string]string, len(answered))

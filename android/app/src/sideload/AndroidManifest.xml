@@ -1,5 +1,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Settings > Shop details "Use my current location" (sideload APK only;
+         the Play flavor never offers it, see tillCanLocate). The WebView's
+         navigator.geolocation needs the app to hold a location permission:
+         ACCESS_FINE_LOCATION in main stops at API 30 and exists for Bluetooth
+         scans. COARSE is network/Wi-Fi location: enough to find an address, no
+         GPS hardware, asked only when the manager presses the button
+         (MainActivity.onGeolocationPermissionShowPrompt). -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
     <!-- Sideload / website APK ONLY (ADR-0194 §2.4, ut-docs#6409). Merged into
          the arm64, armv7 and universal flavors, never into `play`. -->
 

@@ -13,6 +13,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/cloudsync"
 	"github.com/universaltill/universal-till/internal/config"
+	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/paths"
@@ -190,6 +191,9 @@ func TestPluginSettingsPage_ShowsCodeRowOnlyForAPluginDeclaringASecret(t *testin
 		}
 		return rec.Body.String()
 	}
+	prevLinked := cloudLinked
+	cloudLinked = func(*common.Deps) bool { return true }
+	t.Cleanup(func() { cloudLinked = prevLinked })
 	got := page("sumup")
 	for _, k := range []string{"plugin.secret.get_from_my", "plugin.secret.scan", "plugin.secret.type", "plugin.secret.send_code", "plugin.secret.bad_code"} {
 		if want := httpx.T("en", k); strings.HasPrefix(want, "plugin.secret.") || !strings.Contains(got, strings.ReplaceAll(want, "'", "&#39;")) {
@@ -202,12 +206,31 @@ func TestPluginSettingsPage_ShowsCodeRowOnlyForAPluginDeclaringASecret(t *testin
 	if strings.Contains(page("p1"), `data-secret-code`) {
 		t.Fatal("a plugin that declares no secret must not get the row")
 	}
-	// Satellite: the buttons are replaced by the explanation.
+	// Scan code is hidden until the browser proves it has a camera.
+	if !strings.Contains(got, `data-secret-scan hidden`) {
+		t.Fatal("Scan code must start hidden and be shown only by feature detection")
+	}
+	// No cloud link: nothing can be redeemed, so no card.
+	cloudLinked = func(*common.Deps) bool { return false }
+	if strings.Contains(page("sumup"), `data-secret-code`) {
+		t.Fatal("a till with no cloud link must not offer a code card")
+	}
+	cloudLinked = func(*common.Deps) bool { return true }
+	// Key already set: no card.
+	if err := data.NewPluginRepo(dp.Db).UpsertPluginSettingScoped(context.Background(), "sumup", "sumup_api_key", `"sk_x"`, "global", true); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(page("sumup"), `data-secret-code`) {
+		t.Fatal("a plugin whose key is already set must not offer a code card")
+	}
+	if _, err := dp.Db.Exec(`DELETE FROM plugin_settings WHERE plugin_id='sumup'`); err != nil {
+		t.Fatal(err)
+	}
+	// Satellite: the code can only be redeemed on the main till: no card.
 	if err := dp.Settings.Set(context.Background(), "sync.primary_url", "http://192.0.2.10:8080"); err != nil {
 		t.Fatal(err)
 	}
-	sat := page("sumup")
-	if strings.Contains(sat, `data-secret-scan`) || !strings.Contains(sat, httpx.T("en", "plugin.secret.satellite")) {
-		t.Fatal("satellite must show the main-till note and no buttons")
+	if strings.Contains(page("sumup"), `data-secret-code`) {
+		t.Fatal("a satellite must not offer a code card")
 	}
 }

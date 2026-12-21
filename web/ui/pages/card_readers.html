@@ -2,6 +2,10 @@
 <div class="page-head">
   <h1>{{ T "card_reader.settings.title" }} {{ helpLink "card-readers" }}</h1>
 </div>
+{{/* payments.providers (ADR-0121 s7 amendment): each installed payment plugin may draw its own
+     setup card here (connect an account, ...). Loaded after the page renders, so it never waits on
+     a plugin; replaced by nothing when no plugin answers. Core draws no provider word. */}}
+{{ if .providersSlot }}<div class="plugin-slot-placeholder" hx-get="/ui/slot/payments.providers" hx-trigger="load" hx-swap="outerHTML"></div>{{ end }}
 <div class="card" id="card-readers-card">
   {{ template "card_reader_settings_body.html" .readers }}
 </div>

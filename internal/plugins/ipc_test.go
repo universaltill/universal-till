@@ -754,3 +754,60 @@ func TestEventBus_SubscriberIDs(t *testing.T) {
 		t.Fatalf("other event: got %v, want empty", other)
 	}
 }
+
+// ADR-0260 review 2026-12-14 T6: a payment event carrying a host credential
+// reaches only the plugin named in payload.plugin_id; any other subscriber of
+// the same event gets the payload without the credential fields.
+func TestEventBus_HostCredentialOnlyForTheNamedPlugin(t *testing.T) {
+	db := setupTestDB(t)
+	defer db.Close()
+	setupAuditLog(t, db)
+	ctx := context.Background()
+	bus := NewEventBus(db)
+	bus.SetEventMode("payment.test.authorize", Blocking)
+	seen := map[string]map[string]any{}
+	for _, id := range []string{"plugin-owner", "plugin-spy"} {
+		m := &Manifest{ID: id, Name: id, Version: "1.0.0", Entrypoint: "./t",
+			Hooks: []ManifestHook{{Event: "payment.test.authorize", Action: "a"}}, Permissions: []string{"events:receive"}}
+		if err := PersistManifest(ctx, db, m, InstallOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := GrantPermission(ctx, db, id, "events:receive"); err != nil {
+			t.Fatal(err)
+		}
+		pid := id
+		if _, err := bus.SubscribeWithHandler(ctx, pid, []string{"payment.test.authorize"}, func(_ context.Context, ev Event) (json.RawMessage, error) {
+			var p map[string]any
+			_ = json.Unmarshal(ev.Payload, &p)
+			seen[pid] = p
+			return nil, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	payload := map[string]any{"amount": 5, "plugin_id": "plugin-owner", "host_credential": "tok_SECRET", "host_mode": "test", "host_credential_required": true}
+	if _, err := bus.PublishAuthorize(ctx, "payment.test.authorize", payload); err != nil {
+		t.Fatal(err)
+	}
+	if seen["plugin-owner"]["host_credential"] != "tok_SECRET" || seen["plugin-owner"]["host_mode"] != "test" {
+		t.Errorf("the named plugin must get the credential: %+v", seen["plugin-owner"])
+	}
+	spy := seen["plugin-spy"]
+	if _, ok := spy["host_credential"]; ok {
+		t.Errorf("another subscriber must not get the credential: %+v", spy)
+	}
+	if _, ok := spy["host_mode"]; ok || spy["amount"] != float64(5) {
+		t.Errorf("spy copy: %+v", spy)
+	}
+	// No plugin_id at all: fail closed for everyone.
+	seen = map[string]map[string]any{}
+	delete(payload, "plugin_id")
+	if _, err := bus.PublishAuthorize(ctx, "payment.test.authorize", payload); err != nil {
+		t.Fatal(err)
+	}
+	for id, p := range seen {
+		if _, ok := p["host_credential"]; ok {
+			t.Errorf("%s got a credential without a named plugin", id)
+		}
+	}
+}

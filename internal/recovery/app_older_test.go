@@ -72,9 +72,49 @@ func TestServe_AppOlderThanDataPage(t *testing.T) {
 	}
 }
 
-func TestServe_MigrationFailureStillHasRetry(t *testing.T) {
-	page := appOlderPage(t, KindMigration, "exec migration 42: syntax error")
-	if !strings.Contains(page, `id="retry-btn"`) {
-		t.Error("Retry must remain for other kinds")
+// #8151: Retry re-runs the same code against the same data and can only fail
+// the same way, so no kind offers it; the page shows a calm status chip and
+// the reference code instead, and never advises deleting data.
+func TestServe_NoKindOffersRetryAndEveryKindHasAChip(t *testing.T) {
+	for _, k := range []Kind{KindMigration, KindDBOpen, KindDiskFull, KindAppOlderThanData, Kind("other")} {
+		page := appOlderPage(t, k, "exec migration 42: syntax error")
+		if strings.Contains(page, `id="retry-btn"`) || strings.Contains(page, "/api/recovery/retry") {
+			t.Errorf("%s: the page still offers Retry", k)
+		}
+		if !strings.Contains(page, `data-testid="recovery-status"`) {
+			t.Errorf("%s: no status chip", k)
+		}
+		chip := httpx.T("en", chipKey(k))
+		if chip == chipKey(k) || chip == "" || !strings.Contains(page, chip) {
+			t.Errorf("%s: chip text %q missing", k, chip)
+		}
+		if !strings.Contains(page, "AAAA-BBBB") {
+			t.Errorf("%s: reference code missing", k)
+		}
+		low := strings.ToLower(page)
+		for _, bad := range []string{"delete the data", "delete data", "retry"} {
+			if strings.Contains(low, bad) {
+				t.Errorf("%s: page says %q", k, bad)
+			}
+		}
+	}
+}
+
+// #8151: the raw error goes to the log only, never the page; the heading says
+// the till is paused rather than naming a "recovery mode".
+func TestServe_PageNeverShowsRawErrorOrRecoveryModeTitle(t *testing.T) {
+	detail := "exec migration 42: syntax error near \"CREATE\""
+	page := appOlderPage(t, KindMigration, detail)
+	if strings.Contains(page, "syntax error") || strings.Contains(page, "migration 42") {
+		t.Errorf("page leaks the raw error text:\n%s", page)
+	}
+	if strings.Contains(page, "Recovery mode") {
+		t.Error(`page still says "Recovery mode"`)
+	}
+	if want := httpx.T("en", "recovery.auto.title"); want == "recovery.auto.title" || !strings.Contains(page, want) {
+		t.Errorf("heading %q missing", want)
+	}
+	if !strings.Contains(page, "AAAA-BBBB") || !strings.Contains(page, `data-testid="recovery-status"`) {
+		t.Error("ref code or status chip missing")
 	}
 }

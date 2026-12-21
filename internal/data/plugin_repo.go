@@ -161,6 +161,12 @@ ON CONFLICT(id) DO UPDATE SET
 	return nil
 }
 
+// InstalledVersion is the version of an installed plugin, hadPrev=false when it
+// has no row (read inside tx, before the manifest is written).
+func (r *PluginRepo) InstalledVersion(ctx context.Context, tx *sql.Tx, id string) (version string, hadPrev bool) {
+	return pluginVersionOf(ctx, r.executor(tx), id)
+}
+
 // pluginVersionOf reads an installed plugin's version and reports whether the
 // row exists.
 func pluginVersionOf(ctx context.Context, exec executor, id string) (string, bool) {

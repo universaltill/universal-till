@@ -9,6 +9,7 @@
 {{ if .satellite }}<p class="muted" role="status">{{ T "settings.fiscal_connect.satellite_readonly" }}</p>
 {{ else if not .ownerOK }}<p class="muted" role="status">{{ T "settings.fiscal_connect.owner_required" }}</p>{{ end }}
 {{ if .msgKey }}<p class="login-ok" role="status">{{ T .msgKey }}</p>{{ end }}
+{{ template "fiscal_register_reminder" (dict "registers" .fiscalReminder "link" true) }}
 {{ if .errKey }}<p class="error" role="alert" id="connect-error">{{ T .errKey }}</p>{{ end }}
 
 {{ if not .satellite }}
@@ -70,7 +71,9 @@
 <div class="card" id="connect-result" aria-live="polite">
   <h3>{{ T "settings.fiscal_connect.result" }}</h3>
   {{ if .hasLast }}
-    <p>{{ if .lastOK }}&#10003; {{ T "settings.fiscal_connect.test.ok" }}{{ else }}&#9888; {{ T "settings.fiscal_connect.test.failed" }}{{ end }}</p>
+    {{ if .queueNotReady }}<p class="connect-warning">&#9888; {{ T "settings.fiscal_connect.queue.not_started" }}{{ if .queueReason }} <small class="muted">{{ T "settings.fiscal_connect.queue.reason.code" }}: <bdi dir="ltr">{{ .queueReason }}</bdi></small>{{ end }}</p>
+    {{ else }}<p>{{ if .lastOK }}&#10003; {{ T "settings.fiscal_connect.test.ok" }}{{ else }}&#9888; {{ T "settings.fiscal_connect.test.failed" }}{{ end }}</p>{{ end }}
+    {{ if .queueState }}<p>{{ T "settings.fiscal_connect.queue.label" }}: {{ if eq .queueState "ready" }}&#10003; {{ T "settings.fiscal_connect.queue.state.ready" }}{{ else if eq .queueState "initial_operation_sent" }}{{ T "settings.fiscal_connect.queue.state.initial_operation_sent" }}{{ else }}&#9888; {{ T "settings.fiscal_connect.queue.state.out_of_service" }}{{ end }}</p>{{ end }}
     {{ if .lastStepKey }}<p>{{ T .lastStepKey }}{{ if .lastHost }} <bdi dir="ltr">{{ .lastHost }}</bdi>{{ end }}</p>{{ end }}
     <p class="muted">{{ T "settings.fiscal_connect.test.last" }}: {{ .lastTime }}</p>
   {{ else }}

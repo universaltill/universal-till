@@ -1,0 +1,43 @@
+{{/* One customer address: the type choice (Delivery | Billing), "Also use for
+     billing", the "Replaces" chip, the shared address form, and the extras of
+     the type (Delivery: phone, instructions; Billing: VAT number, contact).
+     Params: Row (CustomerAddressRow: Kind + values), Edit bool (fix in place:
+     no type choice, no search, no chip), RepDel / RepBill (one-line text of the
+     current address that a new one replaces), Country, ErrField. Labels only. */}}
+{{ define "customer_address_fields" }}
+{{ $r := .Row }}{{ $kind := $r.Kind }}{{ if not $kind }}{{ $kind = "address" }}{{ end }}
+<div data-kind-root data-kind="{{ $kind }}" style="display:grid; gap:.6rem">
+  {{ if .Edit }}
+  <input type="hidden" name="kind" value="{{ $kind }}">
+  {{ else }}
+  <div class="seg" role="radiogroup" aria-label="{{ T "customers.address.type" }}">
+    <label><input type="radio" name="kind" value="address" {{ if eq $kind "address" }}checked{{ end }} data-kind-radio><span>{{ T "customers.field.delivery_address" }}</span></label>
+    <label><input type="radio" name="kind" value="billing" {{ if eq $kind "billing" }}checked{{ end }} data-kind-radio><span>{{ T "customers.field.billing_address" }}</span></label>
+  </div>
+  {{ if .RepDel }}<p class="chip" data-kind-show="address"><span>{{ T "customers.address.replaces" }}: <bdi>{{ .RepDel }}</bdi></span></p>{{ end }}
+  {{ if .RepBill }}<p class="chip" data-kind-show="billing"><span>{{ T "customers.address.replaces" }}: <bdi>{{ .RepBill }}</bdi></span></p>{{ end }}
+  <label class="chk" data-kind-show="address"><input type="checkbox" name="also_billing" value="1"><span>{{ T "customers.address.also_billing" }}</span></label>
+  {{ end }}
+  {{ template "address_form" dict "P" "address" "ID" "ca-" "A" $r.Address.Map "CityName" "address_city" "Endpoint" "/ui/customers/address-lookup" "Country" .Country "ShowCountry" true "Req" false "TID" "customer-address" "NoSearch" .Edit }}
+  <div class="sd-grid" data-kind-show="address">
+    <div class="sd-field">
+      <label for="ca-phone">{{ T "customers.field.delivery_phone" }}</label>
+      <input type="tel" id="ca-phone" name="delivery_phone" value="{{ $r.Phone }}" maxlength="40" dir="ltr" inputmode="tel" {{ if eq .ErrField "phone" }}aria-invalid="true"{{ end }}>
+    </div>
+    <div class="sd-field">
+      <label for="ca-instr">{{ T "customers.field.delivery_instructions" }}</label>
+      <input type="text" id="ca-instr" name="delivery_instructions" value="{{ $r.Instructions }}" maxlength="1000" dir="auto" {{ if eq .ErrField "instructions" }}aria-invalid="true"{{ end }}>
+    </div>
+  </div>
+  <div class="sd-grid" data-kind-show="billing">
+    <div class="sd-field">
+      <label for="ca-vat">{{ T "customers.field.vat_number" }}</label>
+      <input type="text" id="ca-vat" name="vat_number" value="{{ $r.VATNumber }}" maxlength="20" dir="ltr" autocapitalize="characters" {{ if eq .ErrField "vat_number" }}aria-invalid="true"{{ end }}>
+    </div>
+    <div class="sd-field">
+      <label for="ca-contact">{{ T "customers.field.billing_contact" }}</label>
+      <input type="text" id="ca-contact" name="billing_contact" value="{{ $r.Contact }}" maxlength="200" dir="auto" {{ if eq .ErrField "contact" }}aria-invalid="true"{{ end }}>
+    </div>
+  </div>
+</div>
+{{ end }}

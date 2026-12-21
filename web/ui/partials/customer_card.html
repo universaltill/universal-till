@@ -1,0 +1,86 @@
+{{/* Customer card (owner 2026-12-16), served by internal/pages/customer_card.go.
+     Generic: no screen-specific words. A host page shows the card by loading
+     GET /ui/customer-card/{id} into a container and provides the sheet dialog
+     #customer-sheet with #customer-sheet-body (index.html has it), which the
+     Notes and History buttons fill. Note text is personal data: shown to
+     staff only, never on a receipt or a customer display. */}}
+
+{{ define "customer_card" }}
+<div class="cust-card" data-testid="customer-card">
+  <div class="cust-card-head">
+    <span class="cust-card-ico" aria-hidden="true">{{ icon "user" }}</span>
+    <strong class="cust-card-name"><bdi>{{ .Name }}</bdi></strong>
+  </div>
+  {{ if .Latest }}
+  <p class="cust-card-note" data-testid="customer-card-note"><bdi dir="auto">{{ .Latest }}</bdi>{{ if .LatestMore }} &hellip;{{ end }}</p>
+  <p class="cust-card-meta muted">{{ T "customers.card.latest" }} &middot; {{ datetime .LatestAt }}{{ if .LatestBy }} &middot; <bdi>{{ .LatestBy }}</bdi>{{ end }}</p>
+  {{ else }}
+  <p class="cust-card-note muted" data-testid="customer-card-note">{{ T "customers.card.no_notes" }}</p>
+  {{ end }}
+  <div class="cust-card-actions">
+    <button type="button" class="btn secondary" data-testid="customer-card-notes"
+            hx-get="/ui/customer-card/{{ .IDPath }}/notes" hx-target="#customer-sheet-body" hx-swap="innerHTML"
+            data-action="show:customer-sheet">{{ T "customers.card.notes" }}{{ if .Count }} ({{ .Count }}){{ end }}</button>
+    <button type="button" class="btn secondary" data-testid="customer-card-history"
+            hx-get="/ui/customer-card/{{ .IDPath }}/history" hx-target="#customer-sheet-body" hx-swap="innerHTML"
+            data-action="show:customer-sheet">{{ T "customers.card.history" }}</button>
+  </div>
+</div>
+{{ end }}
+
+{{ define "customer_card_notes" }}
+<h3 id="customer-sheet-title">{{ T "customers.card.notes_title" }}: <bdi>{{ .Name }}</bdi></h3>
+{{ if .ErrKey }}<p class="login-error" role="alert">{{ T .ErrKey }}</p>{{ end }}
+{{ if .CanAdd }}
+<form class="cust-card-add" hx-post="/ui/customer-card/{{ .IDPath }}/notes" hx-target="#customer-sheet-body" hx-swap="innerHTML" autocomplete="off">
+  <label for="customer-sheet-note">{{ T "customers.visitnote.add" }}</label>
+  <textarea id="customer-sheet-note" name="note" rows="3" maxlength="{{ .Max }}" dir="auto" required
+            {{ if ne (oskmode) "off" }}inputmode="none" {{ end }}data-osk-enter="newline"></textarea>
+  <div class="cust-card-actions"><button type="submit" class="btn primary">{{ T "customers.visitnote.save" }}</button></div>
+</form>
+{{ else if .Replica }}
+<p class="muted">{{ T "customers.error.replica_use_primary" }}</p>
+{{ end }}
+{{ if .Notes }}
+<ul class="cust-card-list">
+  {{ range .Notes }}
+  <li>
+    <div class="muted">{{ datetime .CreatedAt }}{{ if .AuthorName }} &middot; <bdi>{{ .AuthorName }}</bdi>{{ end }}</div>
+    <div class="cust-card-text"><bdi dir="auto">{{ .Note }}</bdi></div>
+  </li>
+  {{ end }}
+</ul>
+{{ else }}
+<p class="muted">{{ T "customers.card.no_notes" }}</p>
+{{ end }}
+{{ if .Manager }}<p><a class="btn secondary" href="/customers/{{ .IDPath }}#visits">{{ T "customers.card.edit_on_page" }}</a></p>{{ end }}
+{{ end }}
+
+{{ define "customer_card_history" }}
+<h3 id="customer-sheet-title">{{ T "customers.card.history_title" }}: <bdi>{{ .Name }}</bdi></h3>
+{{ if .Visits }}
+<ul class="cust-card-list">
+  {{ range .Visits }}
+  <li>
+    <div class="cust-card-row">
+      <span><strong>{{ datetime .At }}</strong>
+        {{ if .JournalHref }}<a href="{{ .JournalHref }}">{{ if .DisplayNo }}{{ .DisplayNo }}{{ else }}{{ .ReceiptNo }}{{ end }}</a>{{ else }}<span class="muted">{{ if .DisplayNo }}{{ .DisplayNo }}{{ else }}{{ .ReceiptNo }}{{ end }}</span>{{ end }}
+        {{ if eq .Status "voided" }}<span class="tag warn">{{ T "customers.visits.voided" }}</span>{{ end }}
+        {{ if eq .SaleType "return" }}<span class="tag">{{ T "customers.visits.return" }}</span>{{ end }}
+      </span>
+      <span>{{ money .Total }}</span>
+    </div>
+    {{ if .Lines }}<div class="muted">{{ range $i, $l := .Lines }}{{ if $i }}, {{ end }}<bdi>{{ $l.Name }}</bdi> &times; {{ qty $l.Quantity }}{{ if $l.StaffName }} ({{ $l.StaffName }}){{ end }}{{ end }}</div>{{ end }}
+  </li>
+  {{ end }}
+</ul>
+{{ if .More }}<p class="muted">{{ T "customers.card.history_more" }}</p>{{ end }}
+{{ else }}
+<p class="muted">{{ T "customers.visits.empty" }}</p>
+{{ end }}
+<p class="cust-card-actions">
+  <a class="btn secondary" href="/journal?customer={{ .IDPath }}">{{ T "customers.visits.in_journal" }}</a>
+  {{ if .Manager }}<a class="btn secondary" href="/customers/{{ .IDPath }}#visits">{{ T "customers.card.open_page" }}</a>{{ end }}
+</p>
+<p class="muted">{{ T "customers.card.basket_kept" }}</p>
+{{ end }}

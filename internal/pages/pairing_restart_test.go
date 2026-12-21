@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/universaltill/universal-till/internal/auth"
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/httpx"
 )
 
@@ -364,6 +366,69 @@ func TestPairingWait_JoinedShowsCloseAndReopenWhenUnsupported(t *testing.T) {
 	for _, forbidden := range []string{"pairing-restart", "/healthz", httpx.T("en", "tills.pairing.restart_now"), httpx.T("en", "tills.pairing.restarting")} {
 		if strings.Contains(body, forbidden) {
 			t.Fatalf("unsupported platform must not render %q: %s", forbidden, body)
+		}
+	}
+}
+
+// Reader bug 2026-12-13: on the paste-a-code join the Restart button "did
+// nothing". The partial polled /healthz after ANY response (403, 409 "send
+// the unsent sales first", a redirect), so a refused restart looked like a
+// restart: "Restarting..." for 2.5 s, then a jump to /login on the old process
+// with the join not applied and no reason given. Only a 2xx may start the
+// poll; anything else shows the server's message and leaves the button live.
+func TestJoinSuccessPartial_OnlyASuccessfulRestartPolls(t *testing.T) {
+	b, err := os.ReadFile("web/ui/partials/pairing_join_success.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(b)
+	if strings.Contains(src, "addEventListener('htmx:afterRequest', function () { waitForTill(); })") ||
+		strings.Contains(src, "addEventListener('htmx:responseError', function () { waitForTill(); })") {
+		t.Fatal("join-success partial polls after any response; a refused restart looks like a restart")
+	}
+	for _, want := range []string{"ev.detail.successful", "restart_failed", "responseText"} {
+		if !strings.Contains(src, want) {
+			t.Errorf("join-success partial lacks %q: a refused restart shows no reason", want)
+		}
+	}
+}
+
+// 2026-12-13 (Stripe S710): "Restart now" on the on-reader app did nothing. The
+// reader's Kotlin host relaunches the app, so the server must NOT schedule its
+// own in-process restart and must tell the page to call the host (host:true).
+func TestPairingRestart_ReaderLeavesTheRestartToTheHost(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	defer buildinfo.OverrideChannelForTest(buildinfo.ChannelReader)()
+	calls := stubPairingRestart(t)
+	stubPairingRestorePending(t, true)
+	replica, _ := newSyncDepsWithPath(t, "replica.db")
+	rmux := http.NewServeMux()
+	registerPairingJoinAPIT(t, rmux, replica)
+
+	rec := postPairingRestart(t, rmux, "/api/sync/pairing-restart")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if *calls != 0 {
+		t.Fatalf("the reader scheduled an in-process restart (%d); the host relaunches the app", *calls)
+	}
+	if !strings.Contains(rec.Body.String(), `"host":true`) {
+		t.Fatalf("answer must carry host:true, got %s", rec.Body.String())
+	}
+}
+
+// The join pages call the reader host on host:true and, without the bridge, say
+// plainly to close and reopen (never a silent tap).
+func TestJoinSuccess_CallsReaderHostOrSaysCloseAndReopen(t *testing.T) {
+	for _, f := range []string{"web/ui/partials/pairing_join_success.html", "web/ui/partials/pairing_wait.html"} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"UTReaderHost.restartApp", "T.reader_restart_unavailable"} {
+			if !strings.Contains(string(b), want) {
+				t.Errorf("%s lacks %q", f, want)
+			}
 		}
 	}
 }

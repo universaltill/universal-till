@@ -30,6 +30,7 @@ import com.universaltill.pos.tap.ConfirmOutcome
 import com.universaltill.pos.tap.CancelKind
 import com.universaltill.pos.tap.IntentStatus
 import com.universaltill.pos.tap.StripeErrorMapper
+import com.universaltill.pos.tap.UTReaderLine
 import com.universaltill.pos.tap.parseConnectionToken
 import java.util.concurrent.Executors
 
@@ -40,7 +41,12 @@ import java.util.concurrent.Executors
  * device. Callbacks are delivered on the SDK's thread; [AppsOnDevicesReader] hops to main. Not JVM-testable (it needs the
  * SDK and the S710): blocked:env, the DevKit checklist covers it. No card data is read: ids, status, decline code only.
  */
-class StripeAppsOnDevicesClient(private val appContext: Context, private val cloud: CloudApi) : AppsOnDevicesClient {
+class StripeAppsOnDevicesClient(
+    private val appContext: Context,
+    private val cloud: CloudApi,
+    /** One UTReader line per SDK failure (see [describe]); never a secret, token or card data. */
+    private val log: (String) -> Unit = {},
+) : AppsOnDevicesClient {
     private val io = Executors.newSingleThreadExecutor()
     private val intents = java.util.concurrent.ConcurrentHashMap<String, PaymentIntent>()
     @Volatile private var onDisconnect: () -> Unit = {}
@@ -87,6 +93,15 @@ class StripeAppsOnDevicesClient(private val appContext: Context, private val clo
         onDisconnect = listener
     }
 
+    /**
+     * The whole SDK failure in one line: step, exception class, error code, message and the API error (code and
+     * message) if Stripe sent one. Apps on Devices takes no location in its connect configuration: the reader
+     * connects with the location it is registered at, and the connection token (minted by the cloud, scoped to one
+     * location) must be for that same location, so the line says so instead of a made-up id.
+     */
+    private fun describe(step: String, e: TerminalException): String =
+        UTReaderLine.of(step, e.javaClass.simpleName, e.errorCode.name, e.errorMessage, e.apiError?.code, e.apiError?.message)
+
     override fun discoverAndConnect(cb: (String?) -> Unit): Cancelable {
         val t = try { Terminal.getInstance() } catch (_: Throwable) { cb("reader_error"); return NONE }
         var discovery: com.stripe.stripeterminal.external.callable.Cancelable? = null
@@ -117,16 +132,27 @@ class StripeAppsOnDevicesClient(private val appContext: Context, private val clo
                             object : ReaderCallback {
                                 override fun onSuccess(reader: com.stripe.stripeterminal.external.models.Reader) = end(null)
 
-                                override fun onFailure(e: TerminalException) = end(e.errorCode.name)
+                                override fun onFailure(e: TerminalException) {
+                                    log(describe("connect", e))
+                                    end(e.errorCode.name)
+                                }
                             },
                         )
                     }
                 },
                 object : Callback {
                     // Discovery ended with no reader chosen: nothing left to wait for.
-                    override fun onSuccess() { if (!connecting) end("reader_error") }
+                    override fun onSuccess() {
+                        if (!connecting) {
+                            log("discover: ended with no reader (this device is not offered as a reader of the token's location)")
+                            end("reader_error")
+                        }
+                    }
 
-                    override fun onFailure(e: TerminalException) { if (!connecting) end(e.errorCode.name) }
+                    override fun onFailure(e: TerminalException) {
+                        log(describe("discover", e))
+                        if (!connecting) end(e.errorCode.name)
+                    }
                 },
             )
         return object : Cancelable {

@@ -113,9 +113,8 @@
     if (who) who.textContent = row.getAttribute('data-user-label') || '';
     Array.prototype.forEach.call(dlg.querySelectorAll('form[data-user-op]'), function (f) {
       var op = f.getAttribute('data-user-op');
-      if (op === 'promote') { f.setAttribute('action', endpoint(openedID, 'promote-super-admin')); return; }
       f.reset();
-      arm(f, openedID, op);
+      arm(f, openedID, op === 'promote' ? 'promote-super-admin' : op);
     });
     var pick = dlg.querySelector('form[data-user-op="role"] select');
     var btn = dlg.querySelector('form[data-user-op="role"] button');
@@ -213,10 +212,12 @@
   </div>
   {{ if .root.canEditPermissions }}
   <div data-record-when="canpromote=1">
-    {{/* OUT OF SCOPE (ut-docs#796 covers permission_management): a plain
-         full-page POST, action set per open; only the confirm is new. */}}
-    <form data-user-op="promote" method="post" data-submit="confirm"
-          data-confirm-ok="{{ T "users.promote_super_admin" }}" data-confirm-text="{{ T "users.promote_confirm" }}">
+    {{/* ut-docs#7902: an htmx POST like the role form (200 + X-UT-Response),
+         so a till that follows a main till can open the PIN dialog; the
+         hx-post is set per open by the page script. */}}
+    <form data-user-op="promote" hx-target="#user-dialog-msg" hx-swap="innerHTML"
+          data-after-request="ut-ok refresh-region"
+          hx-confirm="{{ T "users.promote_confirm" }}" data-confirm-ok="{{ T "users.promote_super_admin" }}">
       <p class="muted">{{ T "users.promote_hint" }}</p>
       <button type="submit" class="btn secondary">{{ T "users.promote_super_admin" }}</button>
     </form>

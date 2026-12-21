@@ -131,7 +131,13 @@ func probeMainTill(ctx context.Context, d *common.Deps, posRepo *data.POSRepo, c
 	// kept per-till (sync.*) so a polling replica has a target too.
 	if p.Version != "" {
 		if cur, _, _ := d.Settings.Get(ctx, keyMainVersion); cur != p.Version {
-			_ = d.Settings.Set(ctx, keyMainVersion, p.Version)
+			err := linkSetIfReplica(ctx, d, "follow the main till's version", map[string]string{keyMainVersion: p.Version})
+			if errors.Is(err, data.ErrNotReplica) {
+				// Promoted since the ping went out: not a link failure. Level 0
+				// puts fleetlink in polling mode for this attempt; the next one
+				// finds no target and goes idle.
+				return 0, nil
+			}
 		}
 	}
 	applyMainJournalEpoch(ctx, d, posRepo, p.JournalEpoch, p.JournalEpochCut)

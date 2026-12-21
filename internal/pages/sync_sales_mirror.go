@@ -113,13 +113,14 @@ func writeSalesMirrorError(w http.ResponseWriter, status int, e salesMirrorError
 }
 
 // writeSalesMirrorData writes the success envelope, gzip-compressed when the
-// caller asks for it (a full catch-up is ~600 pages).
+// caller accepts it (a full catch-up is ~600 pages). Same Accept-Encoding
+// rule as cloud links (acceptsGzip): `gzip;q=0` is a refusal (ut-docs#8140).
 func writeSalesMirrorData(w http.ResponseWriter, r *http.Request, v any) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Vary", "Accept-Encoding")
 	body := map[string]any{"data": v, "error": nil}
-	if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+	if acceptsGzip(r.Header.Get("Accept-Encoding")) {
 		w.Header().Set("Content-Encoding", "gzip")
-		w.Header().Set("Vary", "Accept-Encoding")
 		w.WriteHeader(http.StatusOK)
 		gz := gzip.NewWriter(w)
 		_ = json.NewEncoder(gz).Encode(body)

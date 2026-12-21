@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html/template"
 	"log"
 	"math"
 	"net/http"
@@ -23,6 +24,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/fiscal"
 	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/money"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/plugins"
@@ -709,20 +711,42 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// leg refuses. Oldest open leg wins. Fail soft: a read error mints a
 		// fresh id and the POST fails closed.
 		attemptID := uuid.NewString()
+		lines := refundableLines(detail, returned, returnedByLine)
+		var openLeg *data.LegEntry
 		if open, oerr := data.NewPaymentLegJournalRepo(d.Db).OpenRefundLegs(r.Context(), detail.ID); oerr == nil {
-			for _, o := range open {
+			for i, o := range open {
 				if id, ok := data.RefundLegAttemptID(o.RequestID, detail.ID, o.MethodID); ok {
 					attemptID = id
+					openLeg = &open[i]
 					break
 				}
 			}
+		}
+		// ut-docs#7692: fill the form with that open refund so submitting it
+		// unchanged is the same journal key. No usable record -> the normal form
+		// plus a notice naming the open refund. Local reads only.
+		locale := httpx.RequestLocale(r)
+		var prefill refundPrefill
+		// Only an asked or unknown leg can be re-asked; a captured or warned one is
+		// refused on resubmit (already_sent / restart_unconfirmed), so it gets no
+		// pre-fill and no notice (review M1/M2). The attempt id above is kept.
+		if openLeg != nil && (openLeg.State == data.LegAsked || openLeg.State == data.LegUnknown) {
+			prefill = openRefundPrefill(r.Context(), d, detail, lines, legGroups, methods, *openLeg, locale)
+		}
+		if prefill.Notice != "prefilled" {
+			lines = refundLinesForQuery(r, lines)
 		}
 		httpx.Render("ui/pages/refund.html", map[string]any{
 			"title":     httpx.T(httpx.RequestLocale(r), "page.title.refund"),
 			"theme":     d.ResolvedTheme(r),
 			"menuItems": d.MenuSnapshot(),
 			"Sale":      detail,
-			"Lines":     refundLinesForQuery(r, refundableLines(detail, returned, returnedByLine)),
+			"Lines":     lines,
+			// ut-docs#7692: the open refund's pre-fill / notice (zero when none).
+			"OpenNotice":    prefill.Notice,
+			"OpenText":      prefill.Text,
+			"PrefillMethod": prefill.MethodID,
+			"PrefillLeg":    prefill.Leg,
 			// ut-docs#7846: exact-match whitelist; any other value is ignored.
 			"Notice":               refundNoticeFromQuery(r),
 			"Methods":              methods,
@@ -1057,7 +1081,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// Payment-provider refund (payment-provider contract): if the refund
 		// method belongs to a payment plugin that hooks `payment.<key>.refund`,
 		// it gets a BLOCKING call BEFORE the return is recorded — the provider
-		// must actually send the money back (e.g. refund the Stripe charge),
+		// must actually send the money back (e.g. refund the card charge),
 		// and a failed provider refund must stop the return. No subscriber =
 		// no gate (cash and hook-less methods behave as before).
 		//
@@ -1072,6 +1096,12 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// missing refundAttemptID (an old cached page, or a non-browser
 		// caller) falls back to requestID="", i.e. the pre-fix fresh-id-
 		// per-call behaviour — no regression, just no retry-safety.
+		//
+		// ut-docs#8141: the quantities picked per original line are part of
+		// the key too (refundRequestID). Without them, another line choice at
+		// an equal total shared the open leg's key and was silently treated as
+		// a re-ask of it; now it is a changed choice, i.e. a new key, and is
+		// refused while the first leg is open (ADR-0136 D9.8).
 		//
 		// Independent review finding (blocker): unlike the tender side,
 		// where engine.Reset() clears attemptID the instant a sale commits,
@@ -1103,6 +1133,10 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		if len(originalPayments) > 0 {
 			refundPayload["original_payments"] = originalPayments
 		}
+		// ut-docs#8141: parsed once; it feeds the key below and the choices kept
+		// for the refund screen, so the two cannot diverge. The leg key is not
+		// known yet; it is set when the leg is asked.
+		choices := refundChoicesFromForm("", detail, method, r.Form)
 		var requestID string
 		if refundAttemptID != "" {
 			// json.Marshal sorts map keys, so this hash is stable regardless
@@ -1111,17 +1145,11 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			// (not merged into it) so it never reaches the plugin/device —
 			// it's purely a key-invalidation input, same shape as
 			// completeTender's own attemptID+payload split.
-			digestInput := struct {
-				Payload  map[string]any     `json:"payload"`
-				Returned map[string]float64 `json:"returned_qty_by_line"`
-			}{refundPayload, guard.returnedQtyByLine}
-			digestBytes, err := json.Marshal(digestInput)
-			if err != nil {
+			var err error
+			if requestID, err = refundRequestID(refundAttemptID, refundPayload, guard.returnedQtyByLine, choices.QtyByLine); err != nil {
 				common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.server", "refund", err)
 				return
 			}
-			digest := sha256.Sum256(digestBytes)
-			requestID = fmt.Sprintf("%s:%x", refundAttemptID, digest[:8])
 		}
 		refundCtx := context.WithoutCancel(r.Context())
 		// ut-docs#7041 (ADR-0136 Decision 9.8): a provider refund is a journaled
@@ -1264,7 +1292,20 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			legEntry.TransactionRef, _ = originalPayments[0]["transaction_ref"].(string)
 		}
 		tracker := newLegJournalTracker(d)
-		refundCtx = withLegJournal(refundCtx, tracker.hook(legEntry))
+		// ut-docs#7692: keep what the form asked for once the leg is asked, so
+		// reopening the screen can show it. A separate best-effort statement:
+		// the AskLeg write stays fail-closed, this one never fails a refund.
+		choices.RequestID = legKey
+		ask := tracker.hook(legEntry)
+		refundCtx = withLegJournal(refundCtx, func(ctx context.Context) error {
+			if err := ask(ctx); err != nil {
+				return err
+			}
+			if err := data.NewRefundLegChoicesRepo(d.Db).Save(ctx, choices); err != nil {
+				logging.L().Warnf("refund %s: choices not kept for the refund screen: %v (ut-docs#7692)", legKey, err)
+			}
+			return nil
+		})
 		if len(originalPayments) == 1 && requestID != "" {
 			pi, _ := originalPayments[0]["transaction_ref"].(string)
 			refundCtx = tapRefundContext(refundCtx, d, method, pi, refundTotal.Minor(), detail.Currency, legKey)
@@ -1276,6 +1317,10 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 				// Not recorded, so not asked: nothing was refunded.
 				common.LogAndLocalizedError(w, r, http.StatusServiceUnavailable, "refund.error.journal_unavailable", "refund", blocked)
 				return
+			}
+			var refundExit *plugins.HandlerExitError
+			if errors.As(blocked, &refundExit) {
+				noteHostCredentialDecline(refundCtx, d, method, refundExit.DeclineCode())
 			}
 			declineKey := refundDeclineKey(blocked)
 			if declineKey == "refund.error.outcome_unknown" || declineKey == "refund.error.partial" {
@@ -1354,6 +1399,13 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 				refundRegisterID = regID
 			}
 		}
+		// ut-docs#8255: the return belongs to the original sale's customer, so
+		// its receipt (and the customer's history) shows them. Best-effort: an
+		// error or an erased customer leaves it empty, never fails the refund.
+		refundCustomerID := ""
+		if cid, cname, cerr := repo.SaleCustomer(recordCtx, detail.ID); cerr == nil && cname != "" {
+			refundCustomerID = cid
+		}
 		saleInput := pos.SaleInput{
 			// SaleID carries forward whatever fiscalStartCarrier minted
 			// above (empty if fiscal.sign.start has no subscriber) — ADR-0077
@@ -1371,6 +1423,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			Lines:                  lines,
 			Payments:               refundPayments(method, refundTotal, detail.Currency),
 			OriginalSaleID:         detail.ID,
+			CustomerID:             refundCustomerID,
 			RefundAttemptID:        refundAttemptID,
 			Note:                   "refund of " + detail.ReceiptNo,
 			AllowNegativeInventory: true, // returns only add stock back
@@ -1417,7 +1470,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 				fmt.Errorf("refund refused: client disconnected before fiscal signing: %w", err))
 			return
 		}
-		signRes := dispatchFiscalSignAsk(recordCtx, d, &saleInput)
+		signRes := dispatchFiscalSignAsk(recordCtx, d, &saleInput, actorID, !refundDelivered)
 		if signRes.Asked {
 			recordCtx = context.WithoutCancel(recordCtx) // a signer may have signed: record it (ADR-0044 D1)
 		}
@@ -1431,8 +1484,17 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// refund a provider already sent back keeps proceed-and-declare
 		// below (ADR-0146 Decision 3, ut-docs#3556).
 		if signRes.Outcome == fiscalSignCannotSign && !refundDelivered {
+			closeFiscalSignJournal(context.WithoutCancel(recordCtx), d, saleInput.SaleID) // nothing signed (ut-docs#7021)
 			common.LogAndLocalizedError(w, r, http.StatusConflict, "refund.error.fiscal_cannot_sign", "refund",
 				errors.New("fiscal signer answered cannot-sign for a refund with no money moved yet (ADR-0146)"))
+			return
+		}
+
+		// ut-docs#7021: the till could not journal the ask, so nothing was
+		// asked and no money has moved (a provider refund asks anyway).
+		if signRes.Outcome == fiscalSignJournalFailed {
+			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.server", "refund",
+				fmt.Errorf("refund refused: fiscal sign journal unavailable: %s", signRes.Reason))
 			return
 		}
 
@@ -1442,6 +1504,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			// and a message that says so (never the generic tender toast, which
 			// reads like nothing happened and invites a second refund).
 			warnRefundNoReturn(context.WithoutCancel(recordCtx), d, legEntry, err)
+			recordFiscalSignedNoSale(context.WithoutCancel(recordCtx), d, saleInput, signRes, actorID, err) // ut-docs#7021
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.refunded_not_recorded", "refund", err)
 			return
 		}
@@ -1452,11 +1515,13 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			// return tx rolled back, and no money moved (a hooked method took
 			// the refundDelivered path above). This branch runs AFTER the
 			// fiscal sign, so a signature can exist for a return that rolled
-			// back.
+			// back: keep the signer's answer as "signed, no sale" (ut-docs#7021).
+			recordFiscalSignedNoSale(context.WithoutCancel(recordCtx), d, saleInput, signRes, actorID, err)
 			refuseRefundAlreadyRecorded(w, r, detail.ID, refundAttemptID)
 			return
 		}
 		if err != nil {
+			recordFiscalSignedNoSale(context.WithoutCancel(recordCtx), d, saleInput, signRes, actorID, err) // ut-docs#7021
 			// Same underlying call pos_api.go's completeTender wraps --
 			// classifyTenderError already maps its failure modes (insufficient
 			// stock, underpayment, generic) to a localized key; reuse it
@@ -1468,6 +1533,9 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// The return is committed: nothing after this may be lost to a gone
 		// client, cash included (ut-docs#6784).
 		recordCtx = context.WithoutCancel(recordCtx)
+		if signRes.Asked {
+			closeFiscalSignJournal(recordCtx, d, saleID) // ut-docs#7021
+		}
 		// ut-docs#6649: remember what each original leg just got back, so the
 		// next refund of this sale nets it. The provider already approved and
 		// the return is committed, so a failed write is logged, never unwinds
@@ -1653,6 +1721,20 @@ func blockingPaymentEventDispatch(ctx context.Context, d *common.Deps, method, s
 			}
 		}
 		payload["plugin_id"] = e.PluginID
+		if suffix == "authorize" && requestID != "" {
+			// The cashier's Cancel needs to know which authorize is running
+			// (card_cancel.go); removed when this dispatch returns.
+			rid, _ := payload["reader_id"].(string)
+			defer noteAuthorizeActive(requestID, method, rid)()
+		}
+		// ADR-0260: an app-connected shop's short-lived token rides on this one
+		// call only, added to a copy at the last moment (never journaled).
+		// An app shop without a token is declined here, never sent to the
+		// plugin (which would use an old stored key).
+		var credErr error
+		if payload, credErr = withHostCredential(ctx, d, method, suffix, payload); credErr != nil {
+			return nil, true, credErr
+		}
 		if requestID == "" {
 			resp, err := bus.PublishAuthorize(ctx, event, payload)
 			if err != nil {
@@ -1869,6 +1951,10 @@ const (
 // unknown code or no code, keeps the generic decline. The code is only ever
 // compared, never shown.
 func refundDeclineKey(err error) string {
+	if errors.Is(err, plugins.ErrHandlerKilled) {
+		// Killed at its deadline: the refund may have been made (review T1).
+		return "refund.error.outcome_unknown"
+	}
 	var exitErr *plugins.HandlerExitError
 	if errors.As(err, &exitErr) {
 		switch exitErr.DeclineCode() {
@@ -1885,6 +1971,113 @@ func refundDeclineKey(err error) string {
 // before the pre-ask recordCtx.Err() check, so a test can make the client
 // leave at exactly that instant.
 var refundBeforeFiscalSignHook func()
+
+// refundPrefill is what the refund screen shows for a sale's open refund
+// (ut-docs#7692). Notice: "" (none), "prefilled" or "unmatched" (the open refund
+// could not be reconstructed; Amount/Method name it).
+type refundPrefill struct {
+	Notice, MethodID, Leg string
+	// Text is the unmatched notice, amount and method each isolated in <bdi>
+	// so they cannot reorder inside RTL text (printfBDI takes one argument).
+	Text template.HTML
+}
+
+// openRefundPrefill reads the choices kept for the open refund leg and, when
+// they still fit this sale's form, sets each line's Prefill in place. It
+// changes nothing and answers "unmatched" when the row is missing or unreadable,
+// the method or a line id is unknown, a quantity exceeds what is left, or the
+// chosen payment is not on the form (ut-docs#7692).
+func openRefundPrefill(ctx context.Context, d *common.Deps, detail data.SaleDetail, lines []refundLineView, groups []refundLegGroup, methods []string, o data.LegEntry, locale string) refundPrefill {
+	unmatched := func() refundPrefill {
+		label := legMethodLabels(ctx, d, locale)[o.MethodID]
+		if label == "" {
+			label = receiptMethodLabel(locale, o.MethodID)
+		}
+		bdi := func(v string) any { return "<bdi>" + template.HTMLEscapeString(v) + "</bdi>" }
+		return refundPrefill{Notice: "unmatched", Text: template.HTML(fmt.Sprintf(
+			template.HTMLEscapeString(httpx.T(locale, "refund.notice.open_refund_unmatched")),
+			bdi(httpx.FormatMoneyDisplay(o.AmountMinor, locale)), bdi(label)))}
+	}
+	c, ok, err := data.NewRefundLegChoicesRepo(d.Db).Get(ctx, o.RequestID)
+	if err != nil || !ok || !slices.Contains(methods, c.MethodID) {
+		if err != nil {
+			logging.L().Warnf("refund screen: choices of %s unreadable: %v (ut-docs#7692)", o.RequestID, err)
+		}
+		return unmatched()
+	}
+	ids := map[string]bool{}
+	for _, l := range detail.Lines {
+		ids[l.ID] = true
+	}
+	for id := range c.QtyByLine {
+		if !ids[id] {
+			return unmatched()
+		}
+	}
+	qty := make([]float64, len(lines))
+	for i, l := range lines {
+		if l.Index < 0 || l.Index >= len(detail.Lines) {
+			return unmatched()
+		}
+		qty[i] = c.QtyByLine[detail.Lines[l.Index].ID]
+		if qty[i] > l.Remaining+1e-9 {
+			return unmatched()
+		}
+	}
+	leg := ""
+	for _, g := range groups {
+		if g.Method != c.MethodID {
+			continue
+		}
+		// "" and "all" allocate the same (same key); the radio group has "all".
+		leg = cmp.Or(c.RefundLeg, "all")
+		if leg != "all" && !slices.ContainsFunc(g.Legs, func(l refundLegView) bool { return l.ID == leg }) {
+			return unmatched()
+		}
+	}
+	for i := range lines {
+		lines[i].Prefill = qty[i]
+	}
+	return refundPrefill{Notice: "prefilled", MethodID: c.MethodID, Leg: leg}
+}
+
+// refundRequestID is the refund's idempotency identity: the client's attempt
+// id plus a digest of the payload, the sale's already-returned quantities and
+// the picked quantity per original line (ut-docs#8141). Both maps are only
+// key-invalidation inputs, so they stay out of payload and never reach the
+// plugin or device. json.Marshal sorts map keys and renders floats in their
+// shortest form, so "1", "1.0" and " 1 " (parsed upstream) key alike.
+func refundRequestID(attemptID string, payload map[string]any, returned, lines map[string]float64) (string, error) {
+	if lines == nil {
+		lines = map[string]float64{}
+	}
+	digestInput := struct {
+		Payload  map[string]any     `json:"payload"`
+		Returned map[string]float64 `json:"returned_qty_by_line"`
+		Lines    map[string]float64 `json:"refund_qty_by_line"`
+	}{payload, returned, lines}
+	digestBytes, err := json.Marshal(digestInput)
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256(digestBytes)
+	return fmt.Sprintf("%s:%x", attemptID, digest[:8]), nil
+}
+
+// refundChoicesFromForm is what the submitted refund form asked for, keyed by
+// original sale line id (ut-docs#7692). Only quantities already accepted by
+// refundLinesFromForm reach it; anything unparsable or <= 0 is skipped.
+func refundChoicesFromForm(legKey string, detail data.SaleDetail, method string, form url.Values) data.RefundLegChoices {
+	c := data.RefundLegChoices{RequestID: legKey, SaleID: detail.ID, MethodID: method,
+		RefundLeg: strings.TrimSpace(form.Get("refund_leg")), QtyByLine: map[string]float64{}}
+	for i, l := range detail.Lines {
+		q, err := strconv.ParseFloat(strings.TrimSpace(form.Get("qty_"+strconv.Itoa(i))), 64)
+		if err == nil && q > 0 && !math.IsNaN(q) && !math.IsInf(q, 0) {
+			c.QtyByLine[l.ID] = q
+		}
+	}
+	return c
+}
 
 // refundNoticeFromQuery returns the one notice the refund page may show after
 // a refused resubmit (ut-docs#7846); anything else is "" and never reflected.

@@ -286,7 +286,7 @@ func registerNameShop(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		// requirePage passed, so this is always `allowed`; it supplies ActorID.
-		elev := checkOrElevate(d, r, "settings", "")
+		elev := settingsChangeCheck(d, r, "settings", "")
 		var serr error
 		if shop {
 			serr = applyStoreName(r, d, posRepo, elev, name)

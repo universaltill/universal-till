@@ -61,7 +61,7 @@ func registerReportRetentionModeAPI(mux *http.ServeMux, d *common.Deps, repo *da
 		// too (settings.html reloads the page itself on success via
 		// hx-on::after-request) — HxTarget points at a dedicated
 		// #retention-msg span added purely for the elevation retry.
-		elev := checkOrElevate(d, r, "eod_report", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "eod_report", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			locale := httpx.ResolveLocale(w, r)
 			modeLabel := httpx.T(locale, fmt.Sprintf("settings.retention.mode_%s", mode))

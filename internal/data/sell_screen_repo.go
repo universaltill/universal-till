@@ -56,6 +56,15 @@ func (r *SellScreenRepo) SellGeneration(ctx context.Context) (int64, bool, error
 	return g, true, nil
 }
 
+// BumpGeneration moves sell_screen_version by hand: a photo FILE that landed
+// on this till after its item_images row was already pulled changes no
+// table the triggers watch, yet the cached tile (and the open sale screen)
+// were drawn without the picture. Best effort: an error is returned, not fatal.
+func (r *SellScreenRepo) BumpGeneration(ctx context.Context) error {
+	_, err := r.db.ExecContext(ctx, `UPDATE sell_screen_version SET generation = generation + 1 WHERE id = 1`)
+	return err
+}
+
 // sqliteDatetimeLayout is SQLite's datetime()/CURRENT_TIMESTAMP text form
 // (UTC) — the form ItemCurrentPrices compares price_history.starts_at/
 // ends_at in.

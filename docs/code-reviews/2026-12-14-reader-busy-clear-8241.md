@@ -1,0 +1,4 @@
+# Reader busy / Clear / Phone readers (ut-docs#8241)
+
+Plugin root cause fixed in ut-plugin-payment-stripe 1.11.2 (PR #25). Till: `POST /api/pos/card-readers/{id}/clear` (op "clear" to the readers hook; refused 409 while this till holds the reader, 404 for relay rows), "Reader busy - Clear" button, Confirm hidden (not blank) when no reader is selectable (JS un-hides on select), last-payment stamp via `datetime`, left-menu item renamed "Phone readers" (merge into one page: ut-docs#8254).
+Independent Tester+Reviewer (Opus): plugin PASS; till 2 findings (demo route classification, Confirm stays hidden after select) fixed. Accepted risk: Clear on a reader with another till's real in-progress payment cancels it (customer re-taps; nothing double-charged). Follow-up: confirm step on Clear, live Clear button refresh.

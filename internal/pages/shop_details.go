@@ -6,6 +6,8 @@ package pages
 // read and write here goes through SettingsRepo / POSRepo.
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
@@ -14,9 +16,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/cloudsync"
 	"github.com/universaltill/universal-till/internal/config"
+	"github.com/universaltill/universal-till/internal/countries"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/enroll"
+	"github.com/universaltill/universal-till/internal/entitlement"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
@@ -151,13 +156,20 @@ type detailFieldSpec struct {
 	Name, Type, LabelKey, Dir, Autocomplete, Autocap, Inputmode, EnterKey string
 	Max                                                                   int
 	NoSpellcheck                                                          bool
+	// Optional fields are not required to save; Extra ones (address lines 3
+	// and 4) sit behind an "Add another line" link unless they hold a value.
+	Optional, Extra bool
 }
 
-// detailFieldSpecs lists the seven fields in shopdetails.Fields order.
+// detailFieldSpecs lists the fields in shopdetails.Fields order.
 func detailFieldSpecs() []detailFieldSpec {
 	return []detailFieldSpec{
-		{Name: "street", Type: "text", LabelKey: "setup.details.street", Dir: "auto", Autocomplete: "address-line1", Autocap: "words", EnterKey: "next", Max: shopdetails.MaxAddressRunes},
-		{Name: "number", Type: "text", LabelKey: "setup.details.number", Dir: "auto", Autocomplete: "off", EnterKey: "next", Max: shopdetails.MaxAddressRunes},
+		{Name: "company", Type: "text", LabelKey: "address.company", Dir: "auto", Autocomplete: "organization", Autocap: "words", EnterKey: "next", Max: shopdetails.MaxAddressRunes, Optional: true},
+		{Name: "line1", Type: "text", LabelKey: "address.line1", Dir: "auto", Autocomplete: "address-line1", Autocap: "words", EnterKey: "next", Max: shopdetails.MaxAddressRunes},
+		{Name: "line2", Type: "text", LabelKey: "address.line2", Dir: "auto", Autocomplete: "address-line2", Autocap: "words", EnterKey: "next", Max: shopdetails.MaxAddressRunes, Optional: true},
+		{Name: "line3", Type: "text", LabelKey: "address.line3", Dir: "auto", Autocomplete: "address-line3", Autocap: "words", EnterKey: "next", Max: shopdetails.MaxAddressRunes, Optional: true, Extra: true},
+		{Name: "line4", Type: "text", LabelKey: "address.line4", Dir: "auto", Autocomplete: "off", Autocap: "words", EnterKey: "next", Max: shopdetails.MaxAddressRunes, Optional: true, Extra: true},
+		{Name: "region", Type: "text", LabelKey: "address.region", Dir: "auto", Autocomplete: "address-level1", Autocap: "words", EnterKey: "next", Max: shopdetails.MaxAddressRunes, Optional: true},
 		{Name: "postcode", Type: "text", LabelKey: "setup.details.postcode", Dir: "auto", Autocomplete: "postal-code", Autocap: "characters", EnterKey: "next", Max: shopdetails.MaxAddressRunes, NoSpellcheck: true},
 		{Name: "contact_name", Type: "text", LabelKey: "setup.details.contact_name", Dir: "auto", Autocomplete: "name", Autocap: "words", EnterKey: "next", Max: shopdetails.MaxContactNameRunes, NoSpellcheck: true},
 		{Name: "phone", Type: "tel", LabelKey: "setup.details.phone", Dir: "ltr", Autocomplete: "tel", Inputmode: "tel", EnterKey: "next", Max: shopdetails.MaxPhoneLen},
@@ -172,15 +184,55 @@ func shopDetailsCardView(r *http.Request, d *common.Deps, all map[string]string)
 	det := shopdetails.Load(get)
 	sharing := get(shopdetails.KeySharing)
 	v := map[string]any{
-		"city":    get(shopdetails.KeyCity),
-		"country": countryDisplay(r, d, get(common.KeyCountry)),
-		"details": detailsView(det),
-		"fields":  detailFieldSpecs(),
+		"city":          get(shopdetails.KeyCity),
+		"country":       countryDisplay(r, d, get(common.KeyCountry)),
+		"details":       detailsView(det),
+		"fields":        detailFieldSpecs(),
+		"contactFields": pickSpecs("contact_name", "phone", "email", "website"),
 		// ADR-0238 d2: ticked unless the shop chose "off"; never-decided
 		// shows ticked, as in the wizard.
-		"share":   sharing != shopdetails.SharingOff,
+		"share": sharing != shopdetails.SharingOff,
+		// A paid plan needs the business details and shares them: the card
+		// shows a statement instead of the tick (the save forces it).
+		"paid":    shopOnPaidPlan(r, d),
 		"stopped": get(enroll.KeyStopped) == "true",
 	}
+	// Cloud copy (the shop's profile on my.): fill what is empty here, list
+	// what differs; never overwrite (shopdetails.Reconcile).
+	tillVals := map[string]string{"city": get(shopdetails.KeyCity)}
+	for _, f := range shopdetails.Fields {
+		tillVals[f] = det.Get(f)
+	}
+	changed, _ := time.Parse(time.RFC3339, get(shopdetails.KeyChangedAt))
+	rec := shopdetails.Reconcile(tillVals, shopdetails.ParseCloudCopy(get(shopdetails.KeyCloudProfile)), changed)
+	if len(rec.Prefill) > 0 {
+		dv := v["details"].(map[string]string)
+		for f, val := range rec.Prefill {
+			if f == "city" {
+				v["city"] = val
+			} else {
+				dv[f] = val
+			}
+		}
+		v["prefilled"] = len(rec.Prefill)
+	}
+	if len(rec.Conflicts) > 0 {
+		v["conflicts"] = rec.Conflicts
+	}
+	// The address as the shared address form reads it (after the cloud prefill).
+	addr := map[string]string{"city": v["city"].(string)}
+	for f, val := range v["details"].(map[string]string) {
+		addr[f] = val
+	}
+	v["addrValues"] = addr
+	// Address form: the country is a read-only line once the shop has a real
+	// one (it also sets currency and tax in setup); a shop without one (blank
+	// or the "Other" catch-all) picks it here from every country.
+	code := strings.ToUpper(get(common.KeyCountry))
+	v["countryCode"] = code
+	v["countryEditable"] = !countries.Known(code)
+	v["countryOptions"] = countryOptions(r)
+	v["missing"] = shopdetails.Missing(code, get(shopdetails.KeyCity), det)
 	// ut-docs#7722: the "Use my current location" button exists only for a
 	// registered till that is not stopped; the page script hides it further
 	// where the browser cannot or the network is down.
@@ -189,7 +241,7 @@ func shopDetailsCardView(r *http.Request, d *common.Deps, all map[string]string)
 	case sharing == shopdetails.SharingOff && get(shopdetails.KeyWithdrawPending) == "true":
 		v["status"] = "settings.shop_details.status_withdrawing"
 	case sharing == shopdetails.SharingOn && !det.Empty():
-		status, at := shopDetailsCloudStatus(get)
+		status, at := shopDetailsCloudStatus(shopdetails.PaidDefaultSharing(get, shopOnPaidPlan(r, d)))
 		v["status"] = status
 		if at != "" {
 			v["statusAt"] = at
@@ -246,6 +298,7 @@ func clearCloudAnswer(kv map[string]string) {
 func registerShopDetails(mux *http.ServeMux, d *common.Deps) {
 	posRepo := data.NewPOSRepo(d.Db)
 	registerShopDetailsLocate(mux, d) // ut-docs#7722
+	registerShopDetailsLookup(mux, d)
 
 	mux.HandleFunc("POST /api/settings/shop-details", func(w http.ResponseWriter, r *http.Request) {
 		// Validate BEFORE the elevation gate (ut-docs#557 convention).
@@ -267,9 +320,35 @@ func registerShopDetails(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		share := r.Form.Get("share_details") == shopdetails.SharingOn
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		// A paid plan shares its business details and they are required: set
+		// here from the till's own plan state, whatever the form says.
+		paid := shopOnPaidPlan(r, d)
+		if paid {
+			share = true
+		}
+		// The Settings form posts strict=1: its Save needs every required
+		// field (the website stays optional). Only this form's Save asks;
+		// selling never depends on these details.
+		pickedCountry := strings.ToUpper(strings.TrimSpace(r.Form.Get("country")))
+		// A local-plan form with every address and contact field empty is the
+		// old way to erase them from this till ("empty the fields and save"):
+		// it stays allowed. Anything else, and every paid-plan save, needs
+		// every required field.
+		erasing := !paid && det.Empty()
+		if (r.Form.Get("strict") == "1" || paid) && !erasing {
+			cur, _, _ := d.Settings.Get(r.Context(), common.KeyCountry)
+			code := strings.ToUpper(strings.TrimSpace(cur))
+			if !countries.Known(code) {
+				code = pickedCountry
+			}
+			if !countries.Known(code) || len(shopdetails.Missing(code, city, det)) > 0 {
+				refuse("settings.shop_details.error.required")
+				return
+			}
+		}
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
-			hidden := []elevationHiddenField{{Name: "city", Value: city}, {Name: "share_details_shown", Value: "1"}}
+			hidden := []elevationHiddenField{{Name: "city", Value: city}, {Name: "share_details_shown", Value: "1"}, {Name: "strict", Value: r.Form.Get("strict")}, {Name: "country", Value: pickedCountry}}
 			for _, f := range shopdetails.Fields {
 				hidden = append(hidden, elevationHiddenField{Name: "details_" + f, Value: det.Get(f)})
 			}
@@ -299,6 +378,11 @@ func registerShopDetails(mux *http.ServeMux, d *common.Deps) {
 			sharing = shopdetails.SharingOff
 		}
 		kv := map[string]string{shopdetails.KeyCity: city}
+		// A shop with no real country yet takes the one picked here; a set
+		// country is never changed from this form (it drives currency/tax).
+		if cur := strings.ToUpper(get(common.KeyCountry)); !countries.Known(cur) && countries.Known(pickedCountry) {
+			kv[common.KeyCountry] = pickedCountry
+		}
 		changedFields := []string{}
 		for _, f := range shopdetails.Fields {
 			kv[shopdetails.SettingKey(f)] = det.Get(f)
@@ -364,7 +448,7 @@ func registerShopDetails(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		// Shop-wide, so a joined till's dismissal reaches the main till too.
-		elev := checkOrElevate(d, r, "settings", "")
+		elev := settingsChangeCheck(d, r, "settings", "")
 		if err := saveShopSettings(r.Context(), d, elev, map[string]string{shopdetails.KeyReminderDismissedAt: time.Now().UTC().Format(time.RFC3339)}); err != nil {
 			logging.L().Warnf("shop-details reminder: dismissal not stored: %v", err)
 		}
@@ -449,14 +533,129 @@ func countryDisplay(r *http.Request, d *common.Deps, code string) string {
 	if code == "" {
 		return ""
 	}
-	countries, err := wizardCountries(r.Context(), d.Db)
+	wizardList, err := wizardCountries(r.Context(), d.Db)
 	if err != nil {
-		countries = builtinSetupCountries()
+		wizardList = builtinSetupCountries()
 	}
-	for _, c := range countries {
+	for _, c := range wizardList {
 		if c.Code == code && c.NameKey != "" {
 			return httpx.T(httpx.RequestLocale(r), c.NameKey)
 		}
 	}
+	if k := countries.NameKey(code); k != "" {
+		return httpx.T(httpx.RequestLocale(r), k)
+	}
 	return code
+}
+
+// countryOption is one entry of the country picker.
+type countryOption struct{ Code, Name string }
+
+// countryOptions lists every country by its name in the request's language,
+// sorted by that language's collation (the one list: internal/countries).
+func countryOptions(r *http.Request) []countryOption {
+	locale := httpx.RequestLocale(r)
+	codes := append([]string(nil), countries.Codes...)
+	name := func(c string) string { return httpx.T(locale, countries.NameKey(c)) }
+	countries.SortByName(codes, locale, name)
+	out := make([]countryOption, 0, len(codes))
+	for _, c := range codes {
+		out = append(out, countryOption{Code: c, Name: name(c)})
+	}
+	return out
+}
+
+// pickSpecs returns the named field specs in the order given.
+func pickSpecs(names ...string) []detailFieldSpec {
+	all := detailFieldSpecs()
+	out := make([]detailFieldSpec, 0, len(names))
+	for _, n := range names {
+		for _, f := range all {
+			if f.Name == n {
+				out = append(out, f)
+			}
+		}
+	}
+	return out
+}
+
+// shopOnPaidPlan: the shop's effective plan (the entitlement the till already
+// caches from the cloud, ADR-0060) is a paid rung. An offline till, an
+// unconfirmed, lapsed or unknown plan is the local plan, so nothing is ever
+// locked by missing information.
+func shopOnPaidPlan(r *http.Request, d *common.Deps) bool {
+	return shopPaidNow(r.Context(), d)
+}
+
+// shopPaidNow is shopOnPaidPlan without a request (the check-in builder).
+func shopPaidNow(ctx context.Context, d *common.Deps) bool {
+	if d == nil || d.Settings == nil {
+		return false
+	}
+	return entitlement.PlanAtLeast(entitlement.EffectivePlan(ctx, d.Settings, time.Now()), entitlement.PlanLocalPlus)
+}
+
+// cloudSaveShopDetails is the save_shop_details hook (ut-docs#7725): a my.
+// edit of the shop details. Main or standalone till only; the details must be
+// shared (sharing on, or a paid shop that has not objected); the request must
+// not be older than the cloud copy the till last stored. Each requested field
+// is applied only if the till has not changed it since it last saw the cloud
+// copy (shopdetails.ApplyRequest); the rest is kept. The answer names fields,
+// never values.
+func cloudSaveShopDetails(ctx context.Context, d *common.Deps, baseRev int64, values map[string]string) (string, error) {
+	fail := func(key, msg string) (string, error) {
+		return "", &cloudsync.ReasonError{Key: key, Message: msg}
+	}
+	if d.SyncPrimaryURL(ctx) != "" {
+		return fail("main_till_only", "shop details are changed on the main till")
+	}
+	get := func(k string) string { v, _, _ := d.Settings.Get(ctx, k); return v }
+	if shopdetails.PaidDefaultSharing(get, shopPaidNow(ctx, d))(shopdetails.KeySharing) != shopdetails.SharingOn {
+		return fail("details_not_shared", "the shop details are not shared with the cloud")
+	}
+	// A shop type chosen in my. re-syncs the whole template here (owner
+	// 2026-12-13); every other field follows the normal rules below.
+	wantType, hasType := values["shop_type"]
+	if hasType {
+		rest := make(map[string]string, len(values))
+		for k, v := range values {
+			if k != "shop_type" {
+				rest[k] = v
+			}
+		}
+		values = rest
+	}
+	kv, applied, kept, _, err := shopdetails.ApplyRequest(get, shopdetails.ParseCloudCopy(get(shopdetails.KeyCloudProfile)), baseRev, values)
+	if err == nil && hasType {
+		if changed, terr := applyShopTypeFromCloud(ctx, d, wantType); terr != nil {
+			return fail("shop_type_failed", "the shop type could not be changed")
+		} else if changed {
+			applied = append(applied, "shop_type")
+		} else {
+			kept = append(kept, "shop_type")
+		}
+	}
+	switch {
+	case errors.Is(err, shopdetails.ErrStale):
+		return fail(cloudsync.ReasonSettingStale, "the request was made from an older version")
+	case err != nil:
+		return fail("invalid_details", "a value is not valid")
+	}
+	if len(kv) > 0 {
+		kv[shopdetails.KeyChangedAt] = time.Now().UTC().Format(time.RFC3339)
+		// settings-write:allow cloud directive, main till only (refused above on an additional till)
+		if err := d.Settings.SetMany(ctx, kv); err != nil {
+			return "", err
+		}
+		auditCloudDirective(ctx, d, "settings", "shop_details", "shop_details_changed_via_cloud", map[string]any{"fields": applied})
+	}
+	res, _ := json.Marshal(map[string]any{"applied": nonNil(applied), "kept": nonNil(kept)})
+	return string(res), nil
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
 }

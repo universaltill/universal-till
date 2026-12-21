@@ -73,6 +73,17 @@ type tapSettingsEnv struct {
 	broker *fakeBroker
 	plugin string
 	users  map[string]auth.User
+	// firstParty: plugin ids the stubbed tapFirstParty accepts.
+	firstParty map[string]bool
+}
+
+// stubTapFirstParty replaces the on-disk first-party check for one test.
+func stubTapFirstParty(t *testing.T, ok func(id string) bool) {
+	t.Helper()
+	prev := tapFirstParty
+	tapFirstParty = func(_ context.Context, _ *common.Deps, id string) bool { return ok(id) }
+	resetTapFirstPartyCache()
+	t.Cleanup(func() { tapFirstParty = prev; resetTapFirstPartyCache() })
 }
 
 func tapSettingsRig(t *testing.T) *tapSettingsEnv {
@@ -93,6 +104,12 @@ func tapSettingsRig(t *testing.T) *tapSettingsEnv {
 	}
 	e.plugin = "com.universaltill.payment-stripe"
 	seedReaderPlugin(t, dp, e.plugin, "stripe_tap", false)
+	// The fixture's plugin stands for a release signed by the first-party
+	// publisher key (no package on disk here; the real check is pinned by
+	// TestTapFirstPartyVerified_* and plugins.TestIsFirstPartyRelease_*).
+	e.firstParty = map[string]bool{e.plugin: true}
+	stubTapFirstParty(t, func(id string) bool { return e.firstParty[id] })
+	wireTapProvidersForTest(t, dp) // the device allow-list is the plugins' declared tap providers
 	if _, err := dp.Db.Exec(`UPDATE plugin_entries SET config_json = '{"tap":true,"provider":"stripe"}' WHERE plugin_id = ?`, e.plugin); err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +206,7 @@ func TestTapSettings_NoBridge(t *testing.T) {
 func TestTapSettings_NeedsSetup_AllowFirst(t *testing.T) {
 	e := tapSettingsRig(t)
 	rec := e.do("manager", "GET", "/settings/tap-to-pay", nil)
-	want(t, rec, 200, `data-state="needs_setup"`, `data-testid="tap-setup"`, "Using your own Stripe account.", `data-testid="tap-test-mode"`)
+	want(t, rec, 200, `data-state="needs_setup"`, `data-testid="tap-setup"`, "Using your own card payment account.", `data-testid="tap-test-mode"`)
 	body := rec.Body.String()
 	grant := strings.Index(body, `data-testid="tap-grant"`)
 	list := strings.Index(body, `<ol class="tap-steps"`)
@@ -450,7 +467,7 @@ func TestTapReasonKey(t *testing.T) {
 		{"other", "stripe 2900", "tap.settings.reason.apple_failed"},
 		{"other", "", "tap.settings.reason.generic"},
 		// review M1: a cloud code carried as detail keeps its own meaning,
-		// never "Apple or Stripe reported a problem".
+		// never "Apple or your card payment provider reported a problem".
 		{"other", "http_503", "tap.settings.reason.service_unavailable"},
 		{"other", "failed", "tap.settings.reason.generic"},
 		{"other", "unauthorized", "tap.settings.source.setup_again"},
@@ -571,10 +588,10 @@ func TestTapSettings_CloudState(t *testing.T) {
 		name, answer string
 		wantText     string
 	}{
-		{"own ready", `{"ready":true,"source":"own","livemode":false}`, "Using your own Stripe account."},
-		{"connect ready", `{"ready":true,"source":"connect","livemode":true}`, "Using the Stripe account connected to this shop."},
-		{"not configured", `{"ready":false,"source":"own","reason":"not_configured"}`, "Add your Stripe key in the shop&#39;s online account (my.universaltill.com)"},
-		{"needs attention", `{"ready":false,"source":"own","reason":"needs_attention"}`, "Your Stripe key needs attention."},
+		{"own ready", `{"ready":true,"source":"own","livemode":false}`, "Using your own card payment account."},
+		{"connect ready", `{"ready":true,"source":"connect","livemode":true}`, "Using the card payment account connected to this shop."},
+		{"not configured", `{"ready":false,"source":"own","reason":"not_configured"}`, "Set up card payments in the shop&#39;s online account (my.universaltill.com)"},
+		{"needs attention", `{"ready":false,"source":"own","reason":"needs_attention"}`, "Your card payment key needs attention."},
 		{"address", `{"ready":false,"source":"own","reason":"address_incomplete"}`, "Add the shop&#39;s full address"},
 		{"cloud down", ``, "The payment service isn&#39;t answering right now."},
 	}
@@ -825,7 +842,7 @@ func TestTapSettings_ConnectLinkUsesFixedHostAndStoreID(t *testing.T) {
 func TestTapSettings_ConnectButtonContinueWhenRequirementsDue(t *testing.T) {
 	e := connectRig(t, connectDue)
 	rec := e.do("manager", "GET", "/settings/tap-to-pay", nil)
-	want(t, rec, 200, `data-testid="tap-connect-open"`, "Continue in my.universaltill.com", "Stripe needs more information.")
+	want(t, rec, 200, `data-testid="tap-connect-open"`, "Continue in my.universaltill.com", "Your card payment provider needs more information.")
 	if strings.Contains(rec.Body.String(), "Set up in my.universaltill.com") {
 		t.Fatal("start wording shown for a started account")
 	}
@@ -834,7 +851,7 @@ func TestTapSettings_ConnectButtonContinueWhenRequirementsDue(t *testing.T) {
 func TestTapSettings_ConnectButtonHiddenWhenReady(t *testing.T) {
 	e := connectRig(t, `{"ready":true,"source":"connect","livemode":false,"connected":true}`)
 	rec := e.do("manager", "GET", "/settings/tap-to-pay", nil)
-	want(t, rec, 200, "Using the Stripe account connected to this shop.")
+	want(t, rec, 200, "Using the card payment account connected to this shop.")
 	if strings.Contains(rec.Body.String(), "tap-connect") {
 		t.Fatal("button shown for a ready account")
 	}
@@ -874,7 +891,7 @@ func TestTapSettings_ConnectStoreBuildNoButtonNoPlanWording(t *testing.T) {
 	if rec.Code != 200 || strings.Contains(body, "tap-connect") || strings.Contains(body, "my.universaltill.com/") {
 		t.Fatalf("store build shows the link-out: %d", rec.Code)
 	}
-	want(t, rec, 200, esc("Ask the shop owner to connect Stripe in the shop's online account."))
+	want(t, rec, 200, esc("Ask the shop owner to connect card payments in the shop's online account."))
 	lower := strings.ToLower(section(body, `id="tap-settings"`, `</section>`))
 	for _, w := range []string{"plan", "subscription", "upgrade"} {
 		if strings.Contains(lower, w) {
@@ -913,7 +930,7 @@ func TestTapSettings_ConnectCheckRereadsStatus(t *testing.T) {
 	e.do("manager", "GET", "/settings/tap-to-pay", nil)
 	e.broker.setStatus(`{"ready":true,"source":"connect","livemode":false,"connected":true}`)
 	rec := e.do("manager", "GET", "/settings/tap-to-pay/status?check=1", nil)
-	want(t, rec, 200, "Using the Stripe account connected to this shop.")
+	want(t, rec, 200, "Using the card payment account connected to this shop.")
 	if strings.Contains(rec.Body.String(), "tap-connect") {
 		t.Fatal("button still shown after the account became ready")
 	}

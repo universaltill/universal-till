@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/universaltill/universal-till/internal/servingport"
 	"html"
 	"net"
 	"net/http"
@@ -247,37 +248,73 @@ func hashBearer(b string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// advertisableHost turns the Host a browser happened to use into one ANOTHER
-// device can dial. A till's kiosk browser is launched against
-// http://127.0.0.1:8080, so a pairing code minted from the main till's own
-// touchscreen — the obvious way to do it, and the way the manual describes —
-// used to embed 127.0.0.1. The joining till then dialled itself, failed in
-// about a millisecond, and reported "primary refused the enrolment (code used
-// or expired?)", which sent the shop owner into an endless
-// regenerate-and-retry loop against an address that could never work
-// (ut-docs#362, found on real hardware).
-//
-// Returns an error rather than a loopback address: minting a code that cannot
-// possibly work is worse than refusing to mint one, because the failure
-// surfaces on the OTHER device, minutes later, blaming the code.
-func advertisableHost(host string) (string, error) {
+// listenPortOf is the port this request really arrived on: the local address
+// of the connection (always the real listener), else the port the server
+// recorded after binding. "" when neither is known.
+func listenPortOf(r *http.Request) string {
+	if a, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok && a != nil {
+		if _, p, err := net.SplitHostPort(a.String()); err == nil && p != "" && p != "0" {
+			return p
+		}
+	}
+	if p := servingport.Serving(); p > 0 {
+		return strconv.Itoa(p)
+	}
+	return ""
+}
+
+// advertisableHostPort is advertisableHost with the port taken from the real
+// listener: a pairing code must carry the port the till serves on, never a
+// default or whatever a proxy-less Host header left out. A Host that is the
+// address of a virtual interface of this machine (a VM or Docker bridge) is
+// replaced by the best LAN address too.
+func advertisableHostPort(host, listenPort string) (string, error) {
 	hostOnly, port, err := net.SplitHostPort(host)
 	if err != nil {
 		hostOnly, port = host, ""
 	}
-	if ip := net.ParseIP(hostOnly); ip == nil || !ip.IsLoopback() {
-		if !strings.EqualFold(hostOnly, "localhost") {
-			return host, nil // already something a peer can dial
+	ip := net.ParseIP(hostOnly)
+	local := strings.EqualFold(hostOnly, "localhost") || (ip != nil && (ip.IsLoopback() || lanip.IsVirtual(ip)))
+	if local {
+		lan, err := lanIPv4()
+		if err != nil {
+			return "", err
+		}
+		if listenPort != "" {
+			port = listenPort
+		}
+		if port == "" {
+			return lan, nil
+		}
+		return net.JoinHostPort(lan, port), nil
+	}
+	if port == "" && listenPort != "" {
+		return net.JoinHostPort(hostOnly, listenPort), nil
+	}
+	return host, nil
+}
+
+// lanipCandidates is a seam over lanip.Candidates for tests.
+var lanipCandidates = lanip.Candidates
+
+// pairAlternatives lists up to two other addresses (the first candidate is the
+// one already shown) the owner may pick when this machine has several real
+// networks, as host:port.
+func pairAlternatives(chosen, listenPort string) []string {
+	if listenPort == "" {
+		return nil
+	}
+	var out []string
+	for _, ip := range lanipCandidates(3) {
+		hp := net.JoinHostPort(ip.String(), listenPort)
+		if hp != chosen {
+			out = append(out, hp)
 		}
 	}
-	lan, err := lanIPv4()
-	if err != nil {
-		return "", err
+	if len(out) > 2 {
+		out = out[:2]
 	}
-	if port == "" {
-		return lan, nil
-	}
-	return net.JoinHostPort(lan, port), nil
+	return out
 }
 
 // lanIPv4 picks an address another till on the shop LAN can dial. The
@@ -536,7 +573,11 @@ func refusePlainSyncWhenClosed(w http.ResponseWriter, r *http.Request, repo *dat
 
 // replaceLiveWindow is how recently a till must have been seen for a pair
 // request with its name to count as a different live device (ut-docs#7057).
-const replaceLiveWindow = 24 * time.Hour
+// Owner 2026-12-14: 24h blocked a reinstalled test device for a day; a till
+// that is really working touches last_seen_at on every sync call and link
+// frame, so ten minutes of silence means it is not live. A device id is
+// self-asserted, so it never lifts this (review 2026-12-14).
+const replaceLiveWindow = 10 * time.Minute
 
 // plainClosureRefusedWarned and plainClosureCheckFailedWarned make
 // refusePlainSyncWhenClosed log its first refusal, and a failing closure
@@ -615,13 +656,13 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 		// The replica needs OUR address as it sees us; take the Host the
 		// manager's browser used (LAN address), overridable via the form.
 		primaryURL := strings.TrimSpace(r.Form.Get("url"))
+		scheme := "http"
+		if r.TLS != nil {
+			scheme = "https"
+		}
 		if primaryURL == "" {
-			scheme := "http"
-			if r.TLS != nil {
-				scheme = "https"
-			}
 			// NOT r.Host directly — see advertisableHost (ut-docs#362).
-			advHost, err := advertisableHost(r.Host)
+			advHost, err := advertisableHostPort(r.Host, listenPortOf(r))
 			if err != nil {
 				// 200, not 409: this response is swapped in by htmx, and
 				// htmx does not swap non-2xx — a 409 here reached the
@@ -660,6 +701,7 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 			 <small class="muted">%s</small>
 			 <p style="margin-block:.8rem 0"><img alt="%s" src="data:image/png;base64,%s"><br>
 			 <small class="muted">%s</small></p>
+			 %s
 			 <details style="margin-block-start:.6rem;text-align:start"><summary>%s</summary>
 			 <div dir="ltr" style="overflow-wrap:anywhere;word-break:break-all"><code style="user-select:all">%s</code></div></details></div>`,
 			t("tills.pair_short_code_label"),
@@ -670,6 +712,7 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 			t("tills.pair_qr_alt"),
 			base64.StdEncoding.EncodeToString(png),
 			t("tills.qr_hint"),
+			pairAlternativesHTML(t, scheme, mainTillHostPort(primaryURL), listenPortOf(r)),
 			t("tills.pair_full_code"),
 			html.EscapeString(code))
 	})
@@ -1162,6 +1205,12 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 			w.WriteHeader(http.StatusUnauthorized)
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": nil, "error": "unauthorized"})
 			return
+		}
+		// ADR-0259: what this till can do, for the shared order-number start.
+		// No header is an answer too (a build without the capability): it
+		// clears the stored list. More than 16 entries is ignored, not wiped.
+		if caps := strings.Fields(r.Header.Get(orderNoCapsHeader)); len(caps) <= 16 {
+			_ = repo.RecordTillCapabilities(r.Context(), till.ID, caps, time.Now())
 		}
 		// ut-docs#5058: a replaced main till advertises no link (its link
 		// route refuses), so its tills poll instead of redialling every 30s.
@@ -1871,14 +1920,15 @@ func completeJoin(r *http.Request, d *common.Deps, primaryURL, token, name, role
 		replay.Sales += last.Sales
 		replay.NoSales += last.NoSales
 		replay.ClearedBaskets += last.ClearedBaskets
+		replay.ShrinkageStock += last.ShrinkageStock
 	}
 	posRepo := data.NewPOSRepo(d.Db)
 	if rejoin {
 		_ = posRepo.InsertAudit(r.Context(), nil, getSessionUserID(r), "till", out.Data.TillID, "rejoin_journal_sent",
-			map[string]any{"primary": primaryURL, "sales": replay.Sales, "no_sales": replay.NoSales, "cleared_baskets": replay.ClearedBaskets},
+			map[string]any{"primary": primaryURL, "sales": replay.Sales, "no_sales": replay.NoSales, "cleared_baskets": replay.ClearedBaskets, "shrinkage_stock": replay.ShrinkageStock},
 			time.Now().UTC().Format(time.RFC3339), "")
-		logging.L().Infof("re-join: sent %d unsent sale(s), %d no-sale open(s), %d cleared basket(s) to the new main till before the wipe (ut-docs#5058)",
-			replay.Sales, replay.NoSales, replay.ClearedBaskets)
+		logging.L().Infof("re-join: sent %d unsent sale(s), %d no-sale open(s), %d cleared basket(s), %d comp/waste stock removal(s) to the new main till before the wipe (ut-docs#5058)",
+			replay.Sales, replay.NoSales, replay.ClearedBaskets, replay.ShrinkageStock)
 	}
 	if keptDayCloses > 0 {
 		_ = posRepo.InsertAudit(r.Context(), nil, getSessionUserID(r), "till", out.Data.TillID, "rejoin_day_closes_kept_local",
@@ -1938,4 +1988,23 @@ func tillRowByID(ctx context.Context, repo *data.TillsRepo, id string) (data.Til
 		}
 	}
 	return data.TillRow{}, false
+}
+
+// pairAlternativesHTML renders the other addresses this till could be reached
+// on (a till on Ethernet and Wi-Fi, or with a VM bridge), each as a tiny form
+// that mints a fresh code for that address. Nothing is rendered when there is
+// only one network. t returns escaped text.
+func pairAlternativesHTML(t func(string) string, scheme, chosen, listenPort string) string {
+	alts := pairAlternatives(chosen, listenPort)
+	if len(alts) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, `<div class="pairing-alternatives" data-testid="pairing-alternatives"><small class="muted">%s</small>`, t("tills.pair_other_address"))
+	for _, hp := range alts {
+		fmt.Fprintf(&b, `<form hx-post="/api/sync/enroll-token" hx-target="#till-qr" hx-swap="innerHTML" style="display:inline"><input type="hidden" name="url" value="%s"><button class="btn secondary" type="submit" dir="ltr">%s</button></form> `,
+			html.EscapeString(scheme+"://"+hp), html.EscapeString(hp))
+	}
+	b.WriteString(`</div>`)
+	return b.String()
 }

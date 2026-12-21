@@ -80,6 +80,10 @@ type elevationCheck struct {
 	// as the operator proof. A pointer to an unexported field: %v/%+v/%#v of
 	// the check print an address and JSON prints {}, never the PIN.
 	ProofPIN *proofSecret
+	// stepUp: the settings step-up leg ran (ut-docs#8095), so a re-prompt
+	// uses the proof wording. proofWired: the gate was settingsChangeCheck,
+	// so a refused save may open the PIN dialog. No secret in either.
+	stepUp, proofWired bool
 }
 
 // proofSecret holds a PIN that must never reach a log line, a format verb or
@@ -375,6 +379,21 @@ type elevationHiddenField struct{ Name, Value string }
 // approved (Fix for ut-docs#557's "approver can't see what they're
 // approving" finding) — empty renders no summary line.
 func renderElevationPrompt(w http.ResponseWriter, r *http.Request, postAction, hxTarget, summary string, hidden []elevationHiddenField, check elevationCheck) {
+	renderElevationPromptMode(w, r, postAction, hxTarget, summary, hidden, check, false)
+}
+
+// renderElevationPromptMode is renderElevationPrompt with proof=true for the
+// users-page step-up (ut-docs#7902): the same dialog with "your PIN" wording
+// (users.proof.*) instead of the manager-approval wording.
+func renderElevationPromptMode(w http.ResponseWriter, r *http.Request, postAction, hxTarget, summary string, hidden []elevationHiddenField, check elevationCheck, proof bool) {
+	renderElevationPromptCtx(w, r, postAction, hxTarget, summary, hidden, check, proof, "", "")
+}
+
+// renderElevationPromptCtx is renderElevationPromptMode plus an optional
+// context line (ctxName in <bdi>, then ctxNote) shown inside the dialog, so
+// the approver sees WHAT is approved while the dialog covers the page (Connect
+// a plugin setup shows the account name and last 4). Empty = no line.
+func renderElevationPromptCtx(w http.ResponseWriter, r *http.Request, postAction, hxTarget, summary string, hidden []elevationHiddenField, check elevationCheck, proof bool, ctxName, ctxNote string) {
 	// Explicit rather than relying on Go's automatic content-sniffing (which
 	// would land on the same value anyway, since the template's first bytes
 	// are HTML): ut-docs#794's two non-htmx, raw-fetch callers
@@ -399,11 +418,19 @@ func renderElevationPrompt(w http.ResponseWriter, r *http.Request, postAction, h
 	// counterparts, and users.html / elevation_prompt.html for the client
 	// side that reads all three.
 	w.Header().Set("X-UT-Response", "elevation-prompt")
+	// ut-docs#8095 (UX M2): the settings step-up shows no summary line, in
+	// the first prompt and in a wrong-PIN re-prompt alike.
+	if check.stepUp {
+		summary = ""
+	}
 	httpx.RenderPartial("ui/partials/elevation_prompt.html", map[string]any{
 		"Action":   postAction,
 		"HxTarget": hxTarget,
 		"Hidden":   hidden,
 		"Summary":  summary,
 		"ErrKey":   elevationErrorKey(check.Err),
+		"Proof":    proof || check.stepUp,
+		"CtxName":  ctxName,
+		"CtxNote":  ctxNote,
 	})(w, r)
 }

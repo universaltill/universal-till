@@ -2,17 +2,21 @@ package pages
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/config"
+	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/issuereport"
 	"github.com/universaltill/universal-till/internal/pages/common"
@@ -844,5 +848,55 @@ func TestBugReportContact_PrefillIsAttributeEscaped(t *testing.T) {
 	}
 	if !strings.Contains(body, `value="&#34;&gt;&lt;script&gt;`) {
 		t.Fatalf("prefill not attribute-escaped: %s", body)
+	}
+}
+
+// ut-docs#8118: the last manager restart rides in meta.json, read from the
+// audit row (not the per-process log ring), never naming the approver.
+func TestIssueReportPost_CarriesLastRestartFromDB(t *testing.T) {
+	withTempIssueReportDir(t)
+	mux := newIssueReportTestMux(t)
+	db := openPagesTestDB(t)
+	repo := data.NewPOSRepo(db)
+	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	// The audit row names its approver (as the restart handler writes it);
+	// that id must never reach meta.json.
+	if _, err := db.Exec(`INSERT INTO users(id,username,display_name,role,is_active) VALUES('restart-approver-91','restart-approver-91','Restart Approver','manager',1)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.InsertAudit(context.Background(), nil, "restart-approver-91", "settings", "-", "till_restart",
+		map[string]any{"mechanism": "reexec", "platform": runtime.GOOS}, at.Format(time.RFC3339), ""); err != nil {
+		t.Fatal(err)
+	}
+	orig := issuereport.LastRestartLookup
+	t.Cleanup(func() { issuereport.LastRestartLookup = orig })
+	issuereport.LastRestartLookup = func(since time.Time) (issuereport.Restart, bool, error) {
+		tr, ok, err := repo.LastTillRestartSince(context.Background(), since)
+		return issuereport.Restart{At: tr.At, Mechanism: tr.Mechanism, Platform: tr.Platform}, ok, err
+	}
+
+	body, ctype := multipartIssueReport(t, "after restart", false, false)
+	req := httptest.NewRequest(http.MethodPost, "/api/issue-reports", body)
+	req.Header.Set("Content-Type", ctype)
+	req = auth.WithUser(req, auth.User{ID: "mgr-approver-77", Role: "manager"})
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("save = %d: %s", rec.Code, rec.Body.String())
+	}
+	bundles, err := issuereport.Pending()
+	if err != nil || len(bundles) != 1 {
+		t.Fatalf("pending: %v %d", err, len(bundles))
+	}
+	lr := bundles[0].Meta.LastRestart
+	if lr == nil || !lr.At.Equal(at) || lr.Mechanism != "reexec" || lr.Platform != runtime.GOOS {
+		t.Fatalf("last_restart = %+v", lr)
+	}
+	raw, err := os.ReadFile(filepath.Join(bundles[0].Dir, "meta.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "restart-approver-91") {
+		t.Fatalf("meta.json names the approver: %s", raw)
 	}
 }

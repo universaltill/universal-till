@@ -9,6 +9,7 @@ import (
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/shopoverrides"
 )
 
 // ut-docs#2999: menu.restored_keys is shop-wide, so restoring (or re-hiding)
@@ -39,11 +40,11 @@ func TestMenuLayoutSettings_RestoreOnAdditionalTillLandsOnMain(t *testing.T) {
 	if main.calls.Load() != 1 {
 		t.Fatalf("main till calls = %d, want 1", main.calls.Load())
 	}
-	if got := mustSetting(t, main.dp, common.MenuRestoredKeysSetting); got != `["/tables"]` {
-		t.Fatalf("main till %s = %q, want [\"/tables\"] -- the restore must land on the main till", common.MenuRestoredKeysSetting, got)
+	if got := common.RestoredMenuKeys(t.Context(), main.dp.Settings); !got["/tables"] {
+		t.Fatalf("main till restored tiles = %v, want /tables -- the restore must land on the main till", got)
 	}
-	if got := mustSetting(t, dp, common.MenuRestoredKeysSetting); got != `["/tables"]` {
-		t.Fatalf("replica %s = %q, want the mirrored value", common.MenuRestoredKeysSetting, got)
+	if got := common.RestoredMenuKeys(t.Context(), dp.Settings); !got["/tables"] {
+		t.Fatalf("replica restored tiles = %v, want the mirrored value", got)
 	}
 	if !common.RestoredMenuKeys(t.Context(), dp.Settings)["/tables"] {
 		t.Fatal("replica must read the restore back")
@@ -56,8 +57,8 @@ func TestMenuLayoutSettings_RestoreOnAdditionalTillLandsOnMain(t *testing.T) {
 	if main.calls.Load() != 2 {
 		t.Fatalf("main till calls = %d, want 2", main.calls.Load())
 	}
-	if got := mustSetting(t, main.dp, common.MenuRestoredKeysSetting); got != `[]` {
-		t.Fatalf("main till %s = %q after rehide, want []", common.MenuRestoredKeysSetting, got)
+	if got := common.RestoredMenuKeys(t.Context(), main.dp.Settings); len(got) != 0 {
+		t.Fatalf("main till restored tiles = %v after rehide, want none", got)
 	}
 }
 
@@ -71,8 +72,8 @@ func TestMenuLayoutSettings_RestoreOnAdditionalTillUnreachableWritesNothing(t *t
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != want {
 		t.Fatalf("restore = %d Location=%q, want a redirect to %s", rec.Code, rec.Header().Get("Location"), want)
 	}
-	if got := mustSetting(t, dp, common.MenuRestoredKeysSetting); got != "" {
-		t.Fatalf("refused restore wrote locally: %s = %q", common.MenuRestoredKeysSetting, got)
+	if got := mustSetting(t, dp, shopoverrides.Key); got != "" {
+		t.Fatalf("refused restore wrote locally: %s = %q", shopoverrides.Key, got)
 	}
 	page := getWithUser(mux, want, &mgrUser).Body.String()
 	if !strings.Contains(page, "Can&#39;t reach the main till") && !strings.Contains(page, "Can't reach the main till") {
@@ -97,7 +98,7 @@ func TestRederiveSettings_RebuildsMenuAmendmentsFromRestoredKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	// What /api/sync/settings/apply or an admin pull writes: the row only.
-	if err := dp.Settings.Set(t.Context(), common.MenuRestoredKeysSetting, `["/tables"]`); err != nil {
+	if err := dp.Settings.Set(t.Context(), shopoverrides.Key, `{"v":1,"o":{"menu:/tables":{"v":"shown"}}}`); err != nil {
 		t.Fatal(err)
 	}
 	newRederiveSettings(dp, true, i18n)(t.Context())

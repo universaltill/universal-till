@@ -42,7 +42,7 @@ const MATRIX: Record<string, { label: string; hidden: string[]; shown: string[] 
   },
   retail: {
     label: 'Retail shop',
-    hidden: ['/tables', '/kitchen-stations', '/bluetooth-devices', '/open-orders'],
+    hidden: ['/customers', '/tables', '/kitchen-stations', '/bluetooth-devices', '/open-orders'],
     shown: [],
   },
   service: {
@@ -52,12 +52,12 @@ const MATRIX: Record<string, { label: string; hidden: string[]; shown: string[] 
   },
   market_stall: {
     label: 'Market stall or pop-up',
-    hidden: ['/tables', '/kitchen-stations', '/bluetooth-devices', '/open-orders', '/vouchers', '/locations', '/registers'],
+    hidden: ['/customers', '/tables', '/kitchen-stations', '/bluetooth-devices', '/open-orders', '/vouchers', '/locations', '/registers'],
     shown: [],
   },
   other: {
     label: 'Something else',
-    hidden: ['/tables', '/kitchen-stations'],
+    hidden: ['/customers', '/tables', '/kitchen-stations'],
     shown: [],
   },
 };
@@ -183,7 +183,7 @@ test.describe('existing shop (legacy, no template yet)', () => {
 
     // Success = redirect to Settings with the 7-day undo strip.
     await expect(page).toHaveURL(/\/settings/);
-    await expect(page.locator('[data-testid="shop-type-undo"]')).toContainText('Shop type changed to Retail shop.');
+    await expect(page.locator('[data-testid="shop-type-undo"]')).toContainText('Recommended settings applied.');
 
     const hrefs = await menuHrefs(page);
     for (const h of MATRIX.retail.hidden.filter((h) => before.includes(h))) {

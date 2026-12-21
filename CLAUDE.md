@@ -15,6 +15,8 @@ linked ut-docs issue; full pre-2026-09-23 wording: `git log -p CLAUDE.md`.
   `TestShippedMigrationsUnchanged` and would brick installed tills;
   comment-only edits are fine. Add a new `NNN_*.sql` and pin its checksum in
   `internal/db/shipped_migrations_test.go` (the failure message prints it).
+  A new, renamed or dropped table also updates `reimport_manifest.go`
+  (ADR-0257).
 
 ## Shared catimport module (ADR-0164, `scripts/ci/guard-catimport-version.sh`)
 - A PR changing `catimport/` Go source, `go.mod` or `go.sum` bumps

@@ -197,6 +197,58 @@
        .textContent, never innerHTML. ut-docs#3073: full screen beside the
        nav rail (app.css .category-items-modal), and it closes by itself
        once an item from it lands in the basket (app.js, catPopupArmed). -->
+  {{/* ut-docs#8120 slice 2: the customer picker. Static, opened with .show()
+       (never showModal) over #ut-scrim; driven by web/public/customer-picker.js,
+       which searches /api/customers/search (name + phone tail only, 2+
+       characters), attaches with POST /api/basket/customer and, when the
+       shop allows it, adds a customer (name, phone, optional email). All
+       text is rendered here, the script only copies it. */}}
+  <dialog id="customer-picker" class="modifier-modal" aria-labelledby="customer-picker-title" data-ut-focus-trap data-ut-escape-close
+          data-min="2" data-t-empty="{{ T "customers.picker.none" }}" data-t-hint="{{ T "customers.picker.hint" }}"
+          data-t-error="{{ T "customers.picker.error" }}" data-t-dup="{{ T "customers.picker.duplicate" }}"
+          data-t-forbidden="{{ T "customers.picker.forbidden" }}"
+          data-t-replica="{{ T "customers.picker.replica" }}" data-t-name="{{ T "customers.form.error.name" }}"
+          data-t-phone="{{ T "customers.form.error.phone" }}" data-t-email="{{ T "customers.form.error.email" }}"
+          data-t-rate="{{ T "customers.picker.rate_limited" }}">
+    <h3 id="customer-picker-title">{{ T "customers.picker.title" }}</h3>
+    <div id="customer-picker-find">
+      <input type="search" id="customer-picker-q" maxlength="100" autocomplete="off" dir="auto"
+             {{ if ne (oskmode) "off" }}inputmode="none" {{ end }}placeholder="{{ T "customers.picker.search_ph" }}" aria-label="{{ T "customers.picker.search_ph" }}">
+      <p id="customer-picker-status" class="muted" role="status" aria-live="polite"></p>
+      <ul id="customer-picker-results" class="customer-picker-results"></ul>
+      <button type="button" class="btn secondary" id="customer-picker-add" hidden>{{ T "customers.add" }}</button>
+    </div>
+    <form id="customer-picker-form" hidden autocomplete="off">
+      <label>{{ T "customers.field.name" }}<input type="text" name="name" maxlength="200" dir="auto" required></label>
+      <label>{{ T "customers.field.phone" }}<input type="tel" name="phone" maxlength="40" dir="ltr"></label>
+      <label>{{ T "customers.field.email" }}<input type="email" name="email" maxlength="254" dir="ltr"></label>
+      <p id="customer-picker-formmsg" class="login-error" role="alert"></p>
+      <div class="modifier-actions">
+        <button type="button" class="btn secondary" id="customer-picker-back">{{ T "customers.form.cancel" }}</button>
+        <button type="submit" class="btn primary" id="customer-picker-save">{{ T "customers.picker.save_attach" }}</button>
+      </div>
+    </form>
+    <div class="modifier-actions">
+      <button type="button" class="btn secondary" data-action="close:customer-picker">{{ T "common.close" }}</button>
+    </div>
+  </dialog>
+
+  {{/* The sale picker; customer-search.js (its shared search) and
+       customer-field.js (a popup's customer field) load from base.html. */}}
+  <script src="/public/customer-picker.js?v={{ assetv "public/customer-picker.js" }}" defer></script>
+
+  {{/* Owner 2026-12-16: the customer card's Notes / History sheet. Static,
+       opened with .show() over #ut-scrim (never showModal); the card's buttons
+       load GET /ui/customer-card/{id}/notes|history into #customer-sheet-body.
+       The basket stays as it is underneath; Close returns to it. */}}
+  <link rel="stylesheet" href="/public/customer-card.css?v={{ assetv "public/customer-card.css" }}">
+  <dialog id="customer-sheet" class="modifier-modal customer-sheet" aria-labelledby="customer-sheet-title" data-ut-focus-trap data-ut-escape-close>
+    <div id="customer-sheet-body" aria-live="polite"><p class="muted">{{ T "customers.card.loading" }}</p></div>
+    <div class="modifier-actions">
+      <button type="button" class="btn secondary" data-action="close:customer-sheet" data-testid="customer-sheet-close">{{ T "common.close" }}</button>
+    </div>
+  </dialog>
+
   <dialog id="category-items-modal" class="modifier-modal category-items-modal"
           aria-labelledby="category-items-modal-title" data-ut-focus-trap>
     <h3 id="category-items-modal-title">
@@ -239,7 +291,7 @@
        no receipts. Persistent (no dismiss), a status surface, never a
        modal; the icon plus text carries the meaning, not the colour. */}}
   {{ if .shadowDocumentsSuppressed }}
-  <div class="pos-notice info" role="status" data-testid="shadow-documents-banner">
+  <div class="pos-notice info" role="status" data-persist data-testid="shadow-documents-banner">
     <span aria-hidden="true">ⓘ</span>
     <span class="notice-text">{{ T "shadow_documents.banner" }}</span>
   </div>
@@ -409,7 +461,7 @@
            load (ut-docs#155) — the OSK/toggle covers deliberate typing.
            NOT when the OSK is off: a touch till with the OSK disabled would
            otherwise have no way to type a barcode at all. -->
-      <input type="text" name="code" {{ if ne (oskmode) "off" }}inputmode="none" {{ end }}placeholder="{{ T "tender.scan.barcode" }}" aria-label="{{ T "tender.scan.barcode" }}" required>
+      <input type="text" name="code" data-osk-latin {{ if ne (oskmode) "off" }}inputmode="none" {{ end }}placeholder="{{ T "tender.scan.barcode" }}" aria-label="{{ T "tender.scan.barcode" }}" required>
       <!-- ut-docs#3036: focused at load for wedge scanners, but with
            preventScroll -- NOT `autofocus`. At phone width this row sits
            just below .pos-container's fold, and autofocus scrolled the
@@ -510,6 +562,9 @@
               title="{{ T "hold.action" }}"
               data-action="show:hold-modal focus:hold-label-input">
         <span class="btn-ico" aria-hidden="true">{{ icon "pause" }}</span><span class="visually-hidden">{{ T "hold.action" }}</span></button>
+      <button class="btn secondary tender-icon-btn" type="button" data-testid="customer-picker-open"
+              title="{{ T "customers.picker.title" }}" data-action="show:customer-picker focus:customer-picker-q">
+        <span class="btn-ico" aria-hidden="true">{{ icon "user" }}</span><span class="visually-hidden">{{ T "customers.picker.title" }}</span></button>
       <!-- ut-docs#1386: New Sale resets the live basket but sits outside
            #payment-overlay, so a tap here while the overlay is open would
            leave a stale payment panel for a basket that no longer exists.
@@ -628,17 +683,19 @@
             <button class="btn pay-btn pay-default" type="button" id="pay-card-readers" data-testid="pay-card-readers"
                     hx-get="/api/pos/card-readers?source=pos" hx-target="#card-reader-mount" hx-swap="innerHTML" hx-sync="this:replace"
                     data-checking="{{ T "card_reader.pick.checking" }}" data-back="{{ T "card_reader.pick.back" }}"
-                    aria-controls="card-reader-mount">{{ if .cardReaders.LegacyCard }}{{ T "tender.card_reader" }}{{ else if onreader }}{{ T "tender.card_reader_builtin" }}{{ else }}{{ T "tender.card" }}{{ end }}{{ if .cardReaders.DefaultName }}<span class="pay-btn-sub muted" data-testid="pay-card-reader-default">{{ .cardReaders.DefaultName }}</span>{{ end }}</button>
+                    aria-controls="card-reader-mount">{{ if .cardReaders.LegacyCard }}{{ T "tender.card_reader" }}{{ else if onreader }}{{ T "tender.card_reader_builtin" }}{{ else }}{{ T "tender.card" }}{{ end }}{{ if .cardReaders.DefaultName }}<span class="pay-btn-sub muted" data-testid="pay-card-reader-default">{{ if .cardReaders.DefaultBuiltIn }}{{ T "card_reader.kind.builtin" }}{{ else }}{{ .cardReaders.DefaultName }}{{ end }}</span>{{ end }}</button>
             {{ end }}
+            {{ $cashGiven := "" }}
             {{ range $i, $m := .payMethods }}
             <button class="btn pay-btn{{ if .PluginID }} pay-plugin{{ end }}{{ if and (eq $i 0) (not $.cardReaders.First) }} pay-default{{ end }}"{{ if and (eq $i 0) (not $.cardReaders.First) }} data-testid="pay-default"{{ end }} data-method="{{ .ID }}" hx-post="/api/pos/tender"
                     hx-vals='{{ jsonVals "amount" 0 "method" .ID }}' hx-include="#offline-flag, #tip-bp, #tip-minor"
                     hx-target="#basket" hx-swap="outerHTML" hx-sync="#basket:replace"
                     data-after-request="ok no-error-toast close:payment-overlay">{{ with index $.payLabels .ID }}{{ if .Text }}{{ .Text }}{{ else }}{{ T .Key }}{{ end }}{{ else }}{{ T .Name }}{{ end }}<span class="fee-hint" data-fee-for="{{ .ID }}"></span></button>
+            {{ if and (eq .Type "cash") (not $cashGiven) }}{{ $cashGiven = .ID }}{{ end }}
             {{ else }}
             {{ if not .cardReaders.Show }}
             <button class="btn pay-btn pay-default" data-testid="pay-default" data-method="cash" hx-post="/api/pos/tender" hx-vals='{"amount":0,"method":"cash"}' hx-include="#offline-flag, #tip-bp, #tip-minor" hx-target="#basket" hx-swap="outerHTML" hx-sync="#basket:replace"
-                    data-after-request="ok no-error-toast close:payment-overlay">{{ T "tender.cash" }}</button>{{ if not onreader }}
+                    data-after-request="ok no-error-toast close:payment-overlay">{{ T "tender.cash" }}</button>{{ $cashGiven = "cash" }}{{ if not onreader }}
             <button class="btn pay-btn" hx-post="/api/pos/tender" hx-vals='{"amount":0,"method":"card"}' hx-include="#offline-flag, #tip-bp, #tip-minor" hx-target="#basket" hx-swap="outerHTML" hx-sync="#basket:replace"
                     data-after-request="ok no-error-toast close:payment-overlay">{{ T "tender.card" }}</button>{{ end }}
             {{ end }}
@@ -647,7 +704,7 @@
             <button class="btn pay-btn" type="button" id="pay-card-readers" data-testid="pay-card-readers"
                     hx-get="/api/pos/card-readers?source=pos" hx-target="#card-reader-mount" hx-swap="innerHTML" hx-sync="this:replace"
                     data-checking="{{ T "card_reader.pick.checking" }}" data-back="{{ T "card_reader.pick.back" }}"
-                    aria-controls="card-reader-mount">{{ if .cardReaders.LegacyCard }}{{ T "tender.card_reader" }}{{ else if onreader }}{{ T "tender.card_reader_builtin" }}{{ else }}{{ T "tender.card" }}{{ end }}{{ if .cardReaders.DefaultName }}<span class="pay-btn-sub muted" data-testid="pay-card-reader-default">{{ .cardReaders.DefaultName }}</span>{{ end }}</button>
+                    aria-controls="card-reader-mount">{{ if .cardReaders.LegacyCard }}{{ T "tender.card_reader" }}{{ else if onreader }}{{ T "tender.card_reader_builtin" }}{{ else }}{{ T "tender.card" }}{{ end }}{{ if .cardReaders.DefaultName }}<span class="pay-btn-sub muted" data-testid="pay-card-reader-default">{{ if .cardReaders.DefaultBuiltIn }}{{ T "card_reader.kind.builtin" }}{{ else }}{{ .cardReaders.DefaultName }}{{ end }}</span>{{ end }}</button>
             {{ end }}{{ if .readerCardUnavailable }}
             <button type="button" class="btn pay-btn" id="pay-card-unavailable" data-testid="pay-card-unavailable" disabled aria-describedby="reader-card-unavailable-reason">{{ T "tender.card_reader_builtin" }}<span class="pay-btn-sub muted">{{ T "tap.settings.state.unavailable" }}</span></button>{{ end }}
             <!-- Pay with the scanned Gutschein (ut-docs#1833): this button is
@@ -668,6 +725,11 @@
                  voucher covering more leaves its own remaining balance
                  untouched (partial redemption). data-testid is static so
                  e2e can address it regardless of the current label. -->
+            {{ if $cashGiven }}<!-- ut-docs#8465: what did the customer hand over? Cash
+                 with change; the Cash button above stays the one-tap exact path. -->
+            <button class="btn secondary pay-btn" type="button" id="pay-cash-given" data-testid="pay-cash-given"
+                    hx-get="/ui/pos/cash-given?method={{ $cashGiven }}" hx-target="#cash-given-mount" hx-swap="innerHTML" hx-sync="this:replace"
+                    aria-controls="cash-given-mount">{{ T "tender.cash_given.button" }}</button>{{ end }}
             <button class="btn pay-btn" type="button" id="pay-voucher-btn" hidden data-testid="pay-voucher"
                     hx-post="/api/pos/tender" hx-vals='{"amount":0,"method":"voucher","voucher_id":""}' hx-include="#offline-flag"
                     hx-target="#basket" hx-swap="outerHTML" hx-sync="#basket:replace"
@@ -677,8 +739,9 @@
             <p id="reader-card-unavailable-reason">{{ T "reader.card_unavailable" }}</p>
             {{ if .readerCanOpenSettings }}<a class="btn secondary tap-btn" hx-boost="false" href="/reader/open/reader_settings" data-reader-open="reader_settings" data-testid="reader-card-open-settings">{{ T "reader.settings.open_reader" }}</a>{{ else }}<p class="muted" data-testid="reader-card-ask-manager">{{ T "tap.ask_manager" }}</p>{{ end }}
           </div>{{ end }}
-          <div id="pay-live" class="pos-notice info" role="status" aria-live="polite" hidden data-testid="pay-live"></div>
+          <div id="pay-live" class="pos-notice info" role="status" aria-live="polite" hidden data-reusable data-testid="pay-live"></div>
           <div id="card-reader-mount" class="card-reader-mount" data-testid="card-reader-mount" hidden></div>
+          <div id="cash-given-mount" class="cash-given-mount" data-testid="cash-given-mount" aria-live="polite"></div>
           <label class="offline-toggle">
             <input type="checkbox" id="offline-override"> {{ T "kiosk.offline" }}
           </label>
@@ -731,6 +794,35 @@
         }
         document.body.addEventListener('htmx:afterSwap', refresh);
         UT.ready(refresh);
+      })();
+      // ut-docs#8465: the Cash given panel. Brought into view when it opens
+      // (focus on Exact, never the amount box, so no keyboard pops unasked);
+      // re-read when the basket changes so the amounts are never stale;
+      // emptied when the payment panel closes.
+      (function () {
+        function mount() { return document.getElementById('cash-given-mount'); }
+        document.body.addEventListener('htmx:afterSwap', function (e) {
+          var m = mount();
+          if (!m) return;
+          if (e.detail && e.detail.target === m) {
+            var panel = m.querySelector('.cash-given');
+            if (panel) {
+              panel.scrollIntoView({ block: 'nearest' });
+              var first = panel.querySelector('[data-testid="cash-given-exact"]');
+              if (first) first.focus({ preventScroll: true });
+            }
+            return;
+          }
+          if (e.detail && e.detail.target && e.detail.target.id === 'basket' && m.firstElementChild && window.htmx) {
+            if (document.querySelector('#basket.receipt-view')) { m.replaceChildren(); return; }
+            var btn = document.getElementById('pay-cash-given');
+            if (btn) window.htmx.ajax('GET', btn.getAttribute('hx-get'), { target: m, swap: 'innerHTML' });
+          }
+        });
+        UT.ready(function () {
+          var ov = document.getElementById('payment-overlay');
+          if (ov) ov.addEventListener('close', function () { var m = mount(); if (m) m.replaceChildren(); });
+        });
       })();
       // Payment button empty/non-empty label + disabled state (ut-docs#1984):
       // the server already renders the correct state at page load
@@ -995,14 +1087,15 @@
          data-msg-tip-exceeds="{{ T "tender.status.tip_exceeds" }}"
          data-msg-tip-note="{{ T "tender.tip.pill" }}"
          data-msg-tip-too-large="{{ T "tender.tip.too_large" }}"
-         data-msg-reader-required="{{ T "tap.reader.pick" }}">
+         data-msg-reader-required="{{ T "tap.reader.pick" }}"
+         data-msg-noncash-over="{{ T "pos.toast.noncash_overtender" }}">
       <form class="split-tender-form" id="split-tender-form" autocomplete="off">
         {{ $default := .paymentMethodDefault }}
         <div class="split-grid">
           <label>{{ T "tender.method" }}
             <select name="method" id="split-tender-method" data-default="{{ $default }}" required>
               {{ range .paymentMethods }}
-                <option value="{{ .ID }}" {{ if eq .ID $default }}selected{{ end }}>{{ with index $.payLabels .ID }}{{ if .Text }}{{ .Text }}{{ else }}{{ T .Key }}{{ end }}{{ else }}{{ T .Name }}{{ end }}</option>
+                <option value="{{ .ID }}" {{ if eq .ID $default }}selected{{ end }}{{ if eq .Type "cash" }} data-cash="1"{{ end }}>{{ with index $.payLabels .ID }}{{ if .Text }}{{ .Text }}{{ else }}{{ T .Key }}{{ end }}{{ else }}{{ T .Name }}{{ end }}</option>
               {{ end }}
             </select>
           </label>

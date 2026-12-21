@@ -37,6 +37,10 @@ PIN prompt right there.
    it again. Nothing is retried for you. A backup or restore you approve
    here is never cut off this way: it waits for the till's answer.
 
+## Your own PIN on a second till
+
+On a till that follows a main till, the main till can also ask you to confirm a Users or Settings change with your own PIN, in a box titled **Confirm with your PIN**; see [Several tills](/help/multitill) and [Users](/help/users).
+
 ## Prompts on the sell screen
 
 Three things on the sell screen ask for a manager's PIN when the signed-in

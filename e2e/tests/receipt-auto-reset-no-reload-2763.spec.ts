@@ -132,7 +132,7 @@ test.describe('receipt auto-reset never reloads the page (ut-docs#2763)', () => 
   test('touching the receipt restarts the minute instead of resetting under the finger', async ({ page }) => {
     await completeSale(page);
     await page.clock.fastForward(50_000);
-    await page.locator('#basket.receipt-view .receipt-lines').click();
+    await page.locator('#basket.receipt-view .receipt-card').click();
     await page.clock.fastForward(20_000);
     await page.waitForTimeout(300);
     await expect(page.locator('#basket.receipt-view'), 'restarted: 20 s after the touch is not a minute').toBeVisible();

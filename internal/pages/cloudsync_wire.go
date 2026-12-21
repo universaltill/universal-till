@@ -34,6 +34,7 @@ import (
 	"github.com/universaltill/universal-till/internal/handover"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/iconid"
+	"github.com/universaltill/universal-till/internal/keypull"
 	"github.com/universaltill/universal-till/internal/kiosk"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/catalog"
@@ -1338,14 +1339,17 @@ func remoteOptionSetsReport(ctx context.Context, d *common.Deps) []map[string]an
 }
 
 // remoteKitchenStationsReport is the read side for DeviceExtra's
-// `kitchen_stations` (ut-docs#2472, ADR-0095 Decision 2): id + name of every
-// station, enabled or not, so the cloud's category editor can label the
-// station_ids it gets from remoteCategoriesReport. Deliberately NOTHING
-// else — a station's printer address and destination type are the shop's
-// LAN topology, which never leaves the till (the same line
-// remoteTillSettingsReport draws by never whitelisting printer.address).
-// A read error logs and returns nil (see configReportGate) rather than
-// failing the heartbeat.
+// `kitchen_stations` (ut-docs#2472, ADR-0095 Decision 2): of every station,
+// enabled or not, its id, name, destination type (printer | display |
+// both), enabled flag and has_printer (whether a printer address is set on
+// this till), so my.'s kitchen stations node can list, edit and route to
+// them (ADR-0255 Proposed, class 3b; review record
+// 2026-12-20-kitchen-station-directives). The destination type used to stay
+// on the till as "LAN topology"; it travels now by that decision. The
+// printer ADDRESS still never leaves the till (the same line
+// remoteTillSettingsReport draws by never whitelisting printer.address):
+// has_printer is a bare boolean. A read error logs and returns nil (see
+// configReportGate) rather than failing the heartbeat.
 func remoteKitchenStationsReport(ctx context.Context, d *common.Deps) []map[string]any {
 	stations, err := data.NewPOSRepo(d.Db).ListKitchenStations(ctx)
 	if err != nil {
@@ -1357,7 +1361,10 @@ func remoteKitchenStationsReport(ctx context.Context, d *common.Deps) []map[stri
 	}
 	out := make([]map[string]any, 0, len(stations))
 	for _, s := range stations {
-		out = append(out, map[string]any{"id": s.ID, "name": s.Name})
+		out = append(out, map[string]any{
+			"id": s.ID, "name": s.Name, "destination_type": s.DestinationType,
+			"enabled": s.Enabled, "has_printer": strings.TrimSpace(s.PrinterAddress) != "",
+		})
 	}
 	return out
 }
@@ -1375,6 +1382,7 @@ func remoteKitchenStationsReport(ctx context.Context, d *common.Deps) []map[stri
 func StartCloudSync(ctx context.Context, d *common.Deps, rederive func(context.Context), wg *sync.WaitGroup) {
 	hooks := buildCloudHooks(d, rederive)
 	wireCloudLinkHooks(d, &hooks)
+	wireKeyPullHooks(startKeyPull(ctx, d), &hooks)
 	cloudsync.Start(ctx, d.Cfg, d.Db, hooks, wg)
 }
 
@@ -1395,6 +1403,20 @@ func wireCloudLinkHooks(d *common.Deps, hooks *cloudsync.Hooks) {
 		d.CloudLink.CheckedIn(contacted)
 	}
 	hooks.LinkVersion = d.CloudLink.LinkVersion
+}
+
+// wireKeyPullHooks asks for the shop's provider keys after each check-in that
+// reached the cloud (throttled inside the client; it never blocks the loop).
+func wireKeyPullHooks(c *keypull.Client, hooks *cloudsync.Hooks) {
+	prev := hooks.AfterTick
+	hooks.AfterTick = func(ctx context.Context, contacted bool, err error) {
+		if prev != nil {
+			prev(ctx, contacted, err)
+		}
+		if contacted && err == nil {
+			c.Kick(keypull.TriggerCheckIn)
+		}
+	}
 }
 
 // buildCloudHooks is StartCloudSync's hook set, split out so tests can
@@ -1431,11 +1453,15 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 			// lets it through on a joined till; the till-role rules still
 			// hold. A directive has no operator to confirm the
 			// additional → satellite change, so it is refused, not run.
+			// ADR-0251 switch: only "", "0" or "1", as at the upsert.
+			if key == modeAnyRoleSetting && !validModeAnyRoleValue(value) {
+				return "", fmt.Errorf("%s must be 0 or 1", modeAnyRoleSetting)
+			}
 			if key == "display.mode" {
 				if !validDisplayMode(value) {
 					return "", fmt.Errorf("display.mode must be one of register, backoffice, self_order")
 				}
-				if role := ownTillRole(ctx, d); displayModeRoleRefusal(role, value) != "" {
+				if role := ownTillRole(ctx, d); displayModeRoleRefusal(ctx, d, role, value) != "" {
 					logging.L().Infof("cloud set_setting display.mode=%q refused on a %s till", value, role)
 					return "", fmt.Errorf("display.mode %q is not allowed on a %s till (change the device profile at the till)", value, role)
 				}
@@ -1491,6 +1517,10 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 		// cloudRenameTill.
 		RenameTill: func(ctx context.Context, name string) (string, error) {
 			return cloudRenameTill(ctx, d, name)
+		},
+		// save_shop_details (ut-docs#7725): a my. edit of the shop details.
+		SaveShopDetails: func(ctx context.Context, baseRev int64, values map[string]string) (string, error) {
+			return cloudSaveShopDetails(ctx, d, baseRev, values)
 		},
 		// print_report (ut-docs#2537): print a cloud-computed report on
 		// this till; Tick already checked it names this device. See
@@ -1578,6 +1608,16 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 		},
 		SetStockLocationActive: func(ctx context.Context, id string, active bool) (string, error) {
 			return cloudSetStockLocationActive(ctx, d, id, active)
+		},
+		// Kitchen stations from my. (ADR-0255 Proposed, class 3b): the same
+		// POSRepo calls the /kitchen-stations page makes, main-till only,
+		// audited, idempotent; the printer address never travels. See
+		// cloudSaveKitchenStation.
+		SaveKitchenStation: func(ctx context.Context, id, name, destinationType string) (string, error) {
+			return cloudSaveKitchenStation(ctx, d, id, name, destinationType)
+		},
+		SetKitchenStationEnabled: func(ctx context.Context, id string, enabled bool) (string, error) {
+			return cloudSetKitchenStationEnabled(ctx, d, id, enabled)
 		},
 		// Register stock location from my. (ut-docs#3642): the same
 		// POSRepo.SetRegisterLocation registers_page.go's edit makes,
@@ -1863,7 +1903,7 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 				if city, ok := remoteCityReport(ctx, d); ok {
 					extra["city"] = city
 				}
-				if block, _ := shopdetails.Report(func(k string) string { v, _, _ := d.Settings.Get(ctx, k); return v }); block != nil {
+				if block, _ := shopdetails.Report(shopdetails.PaidDefaultSharing(func(k string) string { v, _, _ := d.Settings.Get(ctx, k); return v }, shopPaidNow(ctx, d))); block != nil {
 					extra["shop_details"] = block
 				}
 				// ut-docs#2774: where replicas reach this main till on the

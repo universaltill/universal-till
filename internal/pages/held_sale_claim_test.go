@@ -157,7 +157,7 @@ func TestSyncHeldSales_DeleteLeavesTombstone(t *testing.T) {
 }
 
 // claimOnPrimaryAs is "another till" taking the order: the same bearer-authed
-// POST /claim a real replica's claimHeldSaleOnPrimary makes.
+// POST /claim a real replica's claimHeldSaleOnPrimaryIf makes.
 func claimOnPrimaryAs(t *testing.T, primaryURL, bearer, id string) syncHeldSaleClaimResult {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodPost, primaryURL+"/api/sync/held-sales/claim", strings.NewReader(fmt.Sprintf(`{"id":%q}`, id)))
@@ -365,17 +365,17 @@ func TestResumeOnPrimaryTill_LeavesTombstone(t *testing.T) {
 	}
 }
 
-// claimHeldSaleOnPrimary's ok contract, mirroring
+// claimHeldSaleOnPrimaryIf's ok contract, mirroring
 // TestFetchHeldSalesFromPrimary_Contract: ok=false on not-a-replica and on
 // every transport failure, so the caller falls back to the local resume.
 func TestClaimHeldSaleOnPrimary_Contract(t *testing.T) {
 	_, dp := newPOSTestDeps(t)
 	ctx := context.Background()
-	if ok, _, _, _ := claimHeldSaleOnPrimary(ctx, dp, heldSaleProxyClient, "h1"); ok {
+	if ok, _, _, _, _ := claimHeldSaleOnPrimaryIf(ctx, dp, heldSaleProxyClient, "h1", nil); ok {
 		t.Fatal("not a replica must report ok=false")
 	}
 	setReplicaSettings(t, dp.Settings, deadPrimaryURL(), "b-123")
-	if ok, _, _, _ := claimHeldSaleOnPrimary(ctx, dp, heldSaleProxyClient, "h1"); ok {
+	if ok, _, _, _, _ := claimHeldSaleOnPrimaryIf(ctx, dp, heldSaleProxyClient, "h1", nil); ok {
 		t.Fatal("an unreachable primary must report ok=false")
 	}
 	for name, h := range map[string]http.HandlerFunc{
@@ -390,7 +390,7 @@ func TestClaimHeldSaleOnPrimary_Contract(t *testing.T) {
 	} {
 		srv := httptest.NewServer(h)
 		setReplicaSettings(t, dp.Settings, srv.URL, "b-123")
-		if ok, _, _, _ := claimHeldSaleOnPrimary(ctx, dp, heldSaleProxyClient, "h1"); ok {
+		if ok, _, _, _, _ := claimHeldSaleOnPrimaryIf(ctx, dp, heldSaleProxyClient, "h1", nil); ok {
 			t.Fatalf("%s: must report ok=false", name)
 		}
 		srv.Close()

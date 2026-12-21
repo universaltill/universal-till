@@ -20,6 +20,7 @@
       <small id="rd-slip-text-hint" class="muted rd-hint">{{ .SlipTextHint }}</small>
       <div class="field-checks">
         <label><input type="checkbox" name="show_sku" {{ if .D.ShowSKU }}checked{{ end }}> {{ T "designer.receipt.show_sku" }}</label>
+        <label><input type="checkbox" name="show_customer" {{ if .D.ShowCustomer }}checked{{ end }}> {{ T "designer.receipt.show_customer" }}</label>
         <label><input type="checkbox" name="show_staff" {{ if .D.ShowStaff }}checked{{ end }}> {{ T "designer.receipt.show_staff" }}</label>
         <label><input type="checkbox" name="show_tax" {{ if .D.ShowTax }}checked{{ end }}> {{ T "designer.receipt.show_tax" }}</label>
         <label><input type="checkbox" name="show_vat" {{ if .D.ShowVAT }}checked{{ end }}> {{ T "designer.receipt.show_vat" }}</label>

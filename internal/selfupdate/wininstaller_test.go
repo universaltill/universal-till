@@ -20,7 +20,7 @@ import (
 // start — are stubbed. Non-parallel: package seams (selfupdate_apply_test.go).
 
 type helperCall struct {
-	script, setup, installDir, logPath, marker string
+	script, setup, installDir, logPath, marker, version string
 }
 
 // winFixture is a fake per-user installer install
@@ -61,11 +61,11 @@ func newWinFixture(t *testing.T) *winFixture {
 		f.sigSawBytes.Store(b)
 		return f.sigErr
 	}
-	startWindowsHelperFn = func(script, setup, installDir, logPath, marker string) error {
+	startWindowsHelperFn = func(script, setup, installDir, logPath, marker, version string) error {
 		if f.helperErr != nil {
 			return f.helperErr
 		}
-		f.helper <- helperCall{script, setup, installDir, logPath, marker}
+		f.helper <- helperCall{script, setup, installDir, logPath, marker, version}
 		return nil
 	}
 	windowsHandover.Store(false)
@@ -139,6 +139,9 @@ func TestApplyWindowsRunsVerifiedInstallerThroughHelper(t *testing.T) {
 	}
 	if c.installDir != f.dir {
 		t.Errorf("installDir = %q, want %q", c.installDir, f.dir)
+	}
+	if c.version != "0.2.0" { // ut-docs#8028: the helper checks the install against this
+		t.Errorf("version = %q, want 0.2.0 (no leading v)", c.version)
 	}
 	if want := filepath.Join(f.work, "updater.log"); c.logPath != want {
 		t.Errorf("log = %q, want %q", c.logPath, want)
@@ -341,6 +344,14 @@ func TestWindowsUpdaterScriptShape(t *testing.T) {
 		"'/S /D=' + $dir",        // silent, into the same dir; /D= last and unquoted (NSIS)
 		"-WorkingDirectory $dir", // web/ resolves cwd-relative
 		"ExitCode",
+		"[string]$Version", // ut-docs#8028: the expected version, a parameter
+		"VersionInfo.ProductVersion",
+		"'unitill-pos.exe', 'unitill-desktop.exe'",
+		"$code -eq 0", // a mismatch is only claimed after a clean install
+		"version mismatch",
+		"expected",
+		"version unreadable",
+		`^\s*v?(\d+)\.(\d+)\.(\d+)`, // numeric X.Y.Z prefix, as winres.sh stamps it
 	} {
 		if !strings.Contains(windowsUpdaterScript, want) {
 			t.Errorf("windowsUpdaterScript lacks %q", want)
@@ -350,6 +361,35 @@ func TestWindowsUpdaterScriptShape(t *testing.T) {
 	// parameter.
 	if strings.Contains(windowsUpdaterScript, "%s") || strings.Contains(windowsUpdaterScript, "Invoke-Expression") {
 		t.Error("windowsUpdaterScript must take its values as parameters, never as spliced text")
+	}
+	// Constrained Language Mode: no [version] cast, no static method calls.
+	for _, bad := range []string{"[version]", "::"} {
+		if strings.Contains(windowsUpdaterScript, bad) {
+			t.Errorf("windowsUpdaterScript must stay CLM-safe, found %q", bad)
+		}
+	}
+}
+
+// ut-docs#8028: a version mismatch keeps the marker (that is the signal the
+// next boot reads) and the check runs between the installer and the relaunch.
+func TestWindowsUpdaterScriptMismatchKeepsMarker(t *testing.T) {
+	s := windowsUpdaterScript
+	exit := strings.Index(s, "Write-Log ('installer ExitCode '")
+	mm := strings.Index(s, "version mismatch")
+	relaunch := strings.Index(s, "relaunched the desktop shell")
+	if exit < 0 || mm < 0 || relaunch < 0 || !(exit < mm && mm < relaunch) {
+		t.Fatalf("order wrong: ExitCode %d, mismatch %d, relaunch %d", exit, mm, relaunch)
+	}
+	start := strings.LastIndex(s[:mm], "\n") + 1
+	end := mm + strings.Index(s[mm:], "\n")
+	if line := s[start:end]; strings.Contains(line, "Remove-Item") {
+		t.Errorf("the mismatch line must not remove the marker: %q", line)
+	}
+	if n := strings.Count(s[exit:], "Remove-Item -LiteralPath $Marker"); n != 1 {
+		t.Errorf("Remove-Item $Marker after ExitCode appears %d times, want 1 (the $code -ne 0 line)", n)
+	}
+	if !strings.Contains(s[exit:], "if ($code -ne 0) { Remove-Item -LiteralPath $Marker") {
+		t.Error("the failed-install marker removal must stay")
 	}
 }
 

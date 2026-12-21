@@ -28,7 +28,9 @@
   // inline <script> prose (same pattern as pairing_wait.html/bugreport_panel.html).
   var T = {
     restarting: "{{ T "tills.pairing.restarting" }}",
-    restarting_slow: "{{ T "tills.pairing.restarting_slow" }}"
+    restarting_slow: "{{ T "tills.pairing.restarting_slow" }}",
+    restart_failed: "{{ T "common.error.server" }}",
+      reader_restart_unavailable: "{{ T "tills.pairing.reader_restart_unavailable" }}"
   };
   (function () {
     var btn = document.getElementById('join-restart-btn');
@@ -57,9 +59,43 @@
         }, 500);
       }, 2500);
     }
-    btn.addEventListener('htmx:afterRequest', function () { waitForTill(); });
+    // Only a real 2xx means a restart was scheduled. A refusal (403 lapsed
+    // manager session, 409 "nothing staged" or "send the unsent sales first")
+    // must show its reason and keep the button live; polling /healthz here
+    // would bounce to /login on the still-running, un-joined process.
+    // On-reader Android app: the server answers host:true and the app shell relaunches itself.
+      // No shell bridge = say so plainly, never a silent tap.
+      function readerHostRestart(ev) {
+        if (ev.detail.successful !== true) { return false; }
+        var host = false;
+        try { host = !!JSON.parse(ev.detail.xhr.responseText).data.host; } catch (e) { host = false; }
+        if (!host) { return false; }
+        msg.hidden = false;
+        if (window.UTReaderHost && window.UTReaderHost.restartApp) {
+          msg.textContent = T.restarting;
+          window.UTReaderHost.restartApp();
+        } else {
+          msg.textContent = T.reader_restart_unavailable;
+        }
+        return true;
+      }
+    btn.addEventListener('htmx:afterRequest', function (ev) {
+      if (readerHostRestart(ev)) { return; }
+      if (ev.detail.successful) { waitForTill(); return; }
+      var text = T.restart_failed;
+      var raw = (ev.detail.xhr && ev.detail.xhr.responseText) || '';
+      try {
+        var body = JSON.parse(raw);
+        if (body && body.error) { text = body.error; }
+      } catch (e) {
+        raw = raw.trim();
+        if (raw) { text = raw; }
+      }
+      msg.hidden = false;
+      msg.textContent = '\u2717 ' + text;
+    });
+    // The till was already down (mid previous restart): resume the wait.
     btn.addEventListener('htmx:sendError', function () { waitForTill(); });
-    btn.addEventListener('htmx:responseError', function () { waitForTill(); });
   })();
 </script>
 {{ else }}

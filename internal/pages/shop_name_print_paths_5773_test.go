@@ -37,6 +37,9 @@ func assertJob5773(t *testing.T, what string, jobs []string, named string) {
 		t.Fatalf("%s: printed %d jobs, want 1", what, len(jobs))
 	}
 	job := jobs[0]
+	// Card #8468: the designer's sample carries order number 42, printed
+	// double size like a real sale's; that row is not a name row.
+	job = strings.ReplaceAll(job, escposDoubleOn+"42", "")
 	if named == "" {
 		if strings.Contains(job, escposDoubleOn) || strings.Contains(job, "My Store") || strings.Contains(job, "this shop") {
 			t.Fatalf("%s: unnamed shop printed a name row or placeholder:\n%q", what, job)
@@ -134,6 +137,7 @@ func TestReceiptDesignerPage_UnnamedShopPreviewHasNoNameRow(t *testing.T) {
 		}
 		_, pre, _ = strings.Cut(pre, ">")
 		first, _, _ := strings.Cut(pre, "\n")
+		first = strings.NewReplacer("<b>", "", "</b>", "").Replace(first) // #8468: bold rows
 		if c.want == "" {
 			if strings.Contains(pre[:200], "My Store") || strings.Contains(pre[:200], "this shop") || strings.TrimSpace(first) == "" {
 				t.Fatalf("unnamed preview starts with a name/blank row: %q", pre[:120])

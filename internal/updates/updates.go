@@ -164,6 +164,13 @@ func CheckNow(ctx context.Context) Status {
 	return Current()
 }
 
+// TryCheckNow is CheckNow that also says whether the check got an answer:
+// after a failed one Current() still holds the older status (ut-docs#8493).
+func TryCheckNow(ctx context.Context) (Status, bool) {
+	ok := checkOnce(ctx)
+	return Current(), ok
+}
+
 // Start launches the background checker: once ~30s after boot, then daily.
 // Set UT_UPDATE_CHECK=0 to disable (e.g. air-gapped tills). wg is marked Done
 // once the checker goroutine has fully exited (ctx cancelled) — callers use
@@ -225,30 +232,30 @@ func enabledFromEnv() bool {
 	return true
 }
 
-func checkOnce(ctx context.Context) {
+func checkOnce(ctx context.Context) bool {
 	// ADR-0194 §2.3: a store channel never asks GitHub about a newer build
 	// (the store updates the app), whoever calls: the daily loop, the
 	// Settings button or the wizard. Status stays zero, so no update UI shows.
 	if !buildinfo.CurrentChannel().InAppUpdateAllowed() {
-		return
+		return false
 	}
 	if releasesURL == "" {
-		return
+		return false
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, releasesURL, nil)
 	if err != nil {
-		return
+		return false
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	resp, err := outboundClient.Do(req)
 	if err != nil {
-		return
+		return false
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return
+		return false
 	}
 	var rel struct {
 		TagName string `json:"tag_name"`
@@ -259,11 +266,11 @@ func checkOnce(ctx context.Context) {
 		} `json:"assets"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
-		return
+		return false
 	}
 	latest := strings.TrimPrefix(strings.TrimSpace(rel.TagName), "v")
 	if latest == "" {
-		return
+		return false
 	}
 	notesURL := ""
 	for _, a := range rel.Assets {
@@ -283,6 +290,7 @@ func checkOnce(ctx context.Context) {
 	}
 	state.Store(st)
 	runStatusHooks(st)
+	return true
 }
 
 // ErrNewerData: the target release cannot be shown to carry every migration

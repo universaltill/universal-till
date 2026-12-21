@@ -1459,24 +1459,23 @@ type ManagedPayee struct {
 func (r *AuthRepo) ManagedPayees(ctx context.Context) ([]ManagedPayee, error) {
 	users, err := r.ListUsers(ctx)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("managed payees: %w", err)
+	}
+	named, err := ledgerNamedIDs(ctx, r.db)
+	if err != nil {
+		return nil, fmt.Errorf("managed payees: %w", err)
+	}
+	marks, err := keptLocalMarks(ctx, r.db)
+	if err != nil {
+		return nil, fmt.Errorf("managed payees: %w", err)
 	}
 	var out []ManagedPayee
 	for _, u := range users {
 		if u.Role != PayeeRole || IsRemovedPayee(u) {
 			continue
 		}
-		named, err := payeeNamedByLedgerDB(ctx, r.db, u.ID)
-		if err != nil {
-			return nil, err
-		}
-		kept := false
-		if IsRetiredPayee(u) {
-			if kept, err = r.PayeeKeptLocal(ctx, u.ID); err != nil {
-				return nil, err
-			}
-		}
-		out = append(out, ManagedPayee{UserRow: u, Retired: IsRetiredPayee(u), KeptLocal: kept, HasPayouts: named})
+		retired := IsRetiredPayee(u)
+		out = append(out, ManagedPayee{UserRow: u, Retired: retired, KeptLocal: retired && marks[u.ID], HasPayouts: named[u.ID]})
 	}
 	return out, nil
 }

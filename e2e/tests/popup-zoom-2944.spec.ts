@@ -1,5 +1,5 @@
 import { test, expect, type Page } from './fixtures';
-import { watchConsole } from './helpers';
+import { watchConsole, motionOn } from './helpers';
 import { WORKER_TILL_EFFECTS_LEVEL } from './worker-till';
 
 // ut-docs#2944 / ADR-0122 §5-§8: every popup grows from the element that was
@@ -108,7 +108,7 @@ async function openSale(page: Page, level: string) {
   await setLevel(page, level);
   await page.goto('/');
   await expect(page.locator('html')).toHaveClass(new RegExp(`(^|\\s)fx-${level}(\\s|$)`));
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await motionOn(page);
   await instrument(page);
   const tile = page.locator('.btn-tile:visible', { hasText: seeded.name });
   await expect(tile).toBeVisible();
@@ -432,7 +432,7 @@ test.describe('popup zoom (ut-docs#2944, ADR-0122 §5)', () => {
   test('a popup that is not a <dialog> (the bug-report panel) zooms from its toggle and shrinks back', async ({ page }) => {
     await setLevel(page, 'full');
     await page.goto('/');
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await motionOn(page);
     await instrument(page);
     const toggle = page.getByTestId('bugreport-toggle');
     const src = (await toggle.boundingBox())!;

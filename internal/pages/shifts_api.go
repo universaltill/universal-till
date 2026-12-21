@@ -2,6 +2,7 @@ package pages
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -137,6 +138,55 @@ func OpenShift(dp *common.Deps) http.HandlerFunc {
 	}
 }
 
+// shiftsApprovalInputs returns the manager PIN and approval token of a shifts
+// request (ut-docs#7141): the dialog's override_pin/approval form fields, or the
+// JSON body's manager_pin/approval for an API caller. Form parsing no longer
+// reads manager_pin: a PIN only counts with the prompt's token.
+func shiftsApprovalInputs(r *http.Request, jsonBody bool, jsonPIN, jsonApproval string) (pin, tok string) {
+	if jsonBody {
+		return strings.TrimSpace(jsonPIN), jsonApproval
+	}
+	return strings.TrimSpace(r.Form.Get("override_pin")), r.Form.Get("approval")
+}
+
+// shiftsBoundGate is the bound manager approval of the shift skim, cash payout
+// and Pfandrueckgabe (ut-docs#7141, the #7134 refund / #7140 no-sale pattern):
+// a session holding cash_adjustment passes as itself; any other needs a
+// manager PIN that only counts with the single-use token of the prompt it saw,
+// bound to hidden (the exact values it summarised, replayed by the dialog),
+// the session user and extras (server state). A refusal is written here (the
+// elevation dialog for HTMX, the #7140 JSON envelope otherwise) and ok is
+// false; otherwise approver is who the action is recorded as and blocked is
+// the session user an approver stood in for ("" when none).
+func shiftsBoundGate(dp *common.Deps, w http.ResponseWriter, r *http.Request, endpoint, target, summary string,
+	hidden []elevationHiddenField, extras []string, pin, tok string) (approver, blocked string, ok bool) {
+	session := getSessionUserID(r)
+	if auth.Disabled(os.Getenv("UT_AUTH")) {
+		return session, "", true
+	}
+	binding := approvalBinding(endpoint, session, []string{"cash_adjustment"}, hidden, extras...)
+	elev, newTok := checkOrElevateApproval(dp, r, binding, pin, tok, "cash_adjustment")
+	switch elev.Outcome {
+	case needsElevation:
+		if r.Header.Get("HX-Request") == "" {
+			writeElevationRefusalJSON(w, r, elev, newTok, http.StatusTooManyRequests)
+			return "", "", false
+		}
+		fields := append(append([]elevationHiddenField(nil), hidden...), elevationHiddenField{Name: "approval", Value: newTok})
+		renderElevationPrompt(w, r, endpoint, target, summary, fields, elev)
+		return "", "", false
+	case elevated:
+		return elev.ApproverID, elev.ActorID, true
+	}
+	if session == "" {
+		// canPerform can't be true without a session user while auth is on;
+		// fail closed if it ever is.
+		respondAdjustmentError(w, r, http.StatusForbidden, "manager PIN required")
+		return "", "", false
+	}
+	return session, "", true
+}
+
 // ShiftCloseRequest models input for closing a shift. Skim, SkimReason and
 // CountProtocol are the optional close-time cash reconciliation extras
 // (ut-docs#1006) — see pos.ShiftCloseInput for their semantics.
@@ -147,12 +197,12 @@ type ShiftCloseRequest struct {
 	Skim          int64  `json:"skim"` // minor units, >= 0
 	SkimReason    string `json:"skim_reason"`
 	CountProtocol string `json:"count_protocol"` // raw JSON denomination count
-	// ManagerPIN authorizes a skim (ut-docs#1006 review finding 1) — a skim
-	// moves real cash out of the drawer, the same class of action
-	// RecordCashAdjustment's sign-based gate requires a manager PIN for
-	// (ut-docs#266); only required/checked when Skim > 0, same as that
-	// handler's own gate only fires on a negative amount.
+	// ManagerPIN and Approval are the JSON second step of a skim's bound
+	// approval (ut-docs#7141): the refusal's error.approval token plus the
+	// manager PIN, re-sent with the same values. Only read when Skim > 0. A
+	// PIN without the token approves nothing.
 	ManagerPIN string `json:"manager_pin"`
+	Approval   string `json:"approval"`
 }
 
 // ShiftCloseResponse models response for shift close
@@ -184,8 +234,8 @@ func CloseShift(dp *common.Deps) http.HandlerFunc {
 		var req ShiftCloseRequest
 
 		// Handle both JSON and form-encoded data
-		contentType := r.Header.Get("Content-Type")
-		if strings.Contains(contentType, "application/json") {
+		jsonBody := strings.Contains(r.Header.Get("Content-Type"), "application/json")
+		if jsonBody {
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 				respondCloseError(w, r, http.StatusBadRequest, "invalid JSON")
 				return
@@ -199,7 +249,6 @@ func CloseShift(dp *common.Deps) http.HandlerFunc {
 			req.Note = r.FormValue("note")
 			req.SkimReason = r.FormValue("skim_reason")
 			req.CountProtocol = r.FormValue("count_protocol")
-			req.ManagerPIN = r.FormValue("manager_pin")
 			if ccStr := r.FormValue("closing_cash"); ccStr != "" {
 				if cc, err := strconv.ParseInt(ccStr, 10, 64); err == nil {
 					req.ClosingCash = cc
@@ -238,71 +287,51 @@ func CloseShift(dp *common.Deps) http.HandlerFunc {
 			return
 		}
 
-		// Get actor from session (the skim audit row's actor when no PIN
-		// gate applies — mirrors RecordCashAdjustment's actorID pattern)
-		actorID := getSessionUserID(r)
-
-		// Authorization whenever a skim actually moves cash out of the
-		// drawer (ut-docs#1006 review finding 1) — a skim is exactly the
-		// class of action RecordCashAdjustment's sign-based gate exists for
-		// (ut-docs#266), and closing a shift must not become a way to move
-		// cash out without that same authorization just because the skim
-		// audit row is written here rather than through
-		// RecordCashAdjustment (which requires the shift to still be open).
-		// A plain close (no skim) stays ungated, same as a positive
-		// adjustment does today.
-		//
-		// ut-docs#3134: the gate is the cash_adjustment permission — a role
-		// granted it on /users/permissions skims with no PIN (the session
-		// user is the approver of record); any other session needs a
-		// manager PIN (checkOrElevate), whose owner is recorded as the
-		// approver and the blocked session user alongside it. A blank PIN
-		// never reaches AuthorizeManager (checkOrElevate returns
-		// needsElevation with no Err), so it burns no lockout attempt.
-		skimApproverID := ""
-		skimBlockedActorID := ""
-		if req.Skim > 0 {
-			authOff := auth.Disabled(os.Getenv("UT_AUTH"))
-			if !authOff {
-				elev := checkOrElevate(dp, r, "cash_adjustment", strings.TrimSpace(req.ManagerPIN))
-				switch elev.Outcome {
-				case needsElevation:
-					status := http.StatusForbidden
-					if errors.Is(elev.Err, auth.ErrLockedOut) {
-						status = http.StatusTooManyRequests
-					}
-					respondCloseError(w, r, status, "manager PIN required")
-					return
-				case elevated:
-					skimApproverID = elev.ApproverID
-					skimBlockedActorID = elev.ActorID
-				default: // allowed
-					skimApproverID = actorID
-					if skimApproverID == "" {
-						// canPerform can't be true without a session user
-						// while auth is on; fail closed if it ever is.
-						respondCloseError(w, r, http.StatusForbidden, "manager PIN required")
-						return
-					}
-				}
-			} else {
-				// Auth disabled (test/dev mode, UT_AUTH) — same convention
-				// RecordCashAdjustment follows: the gate itself is skipped,
-				// but CloseShift still requires a non-empty
-				// SkimApproverID, so fall back to the session actor.
-				skimApproverID = actorID
-			}
-		}
-
-		// 404 pre-check; pos.CloseShift computes and stores expected cash.
-		_, ok, err := repo.GetShiftOpeningCash(ctx, req.ShiftID)
-		if err != nil {
+		// Refuse a shift that cannot be closed BEFORE any prompt (ut-docs#7142:
+		// an approver must never be asked to approve the impossible); the race
+		// after the gate is closed by data.ErrShiftNotOpen below (#7595).
+		shift, err := repo.GetShift(ctx, req.ShiftID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			respondCloseError(w, r, http.StatusInternalServerError, fmt.Sprintf("query shift: %v", err))
 			return
 		}
-		if !ok {
+		if err != nil || !shift.Open {
 			respondCloseError(w, r, http.StatusNotFound, "shift not found or already closed")
 			return
+		}
+
+		// A skim moves cash out of the drawer, the class of action a negative
+		// cash adjustment is (ut-docs#1006, #266): the cash_adjustment
+		// permission (ut-docs#3134) lets a role skim itself; any other session
+		// needs a manager's bound single-use approval (ut-docs#7141) of exactly
+		// these figures and this shift. A plain close stays ungated. The
+		// expected cash is deliberately not bound: another till selling on the
+		// register while the prompt is open must not void the approval, and
+		// the approver does not approve that figure.
+		skimApproverID := ""
+		skimBlockedActorID := ""
+		if req.Skim > 0 {
+			locale := httpx.ResolveLocale(w, r)
+			counted := httpx.FormatMoneyDisplay(req.ClosingCash, locale)
+			skim := httpx.FormatMoneyDisplay(req.Skim, locale)
+			summary := fmt.Sprintf(httpx.T(locale, "elevation.summary.shift_close_skim"), counted, skim)
+			if req.SkimReason != "" {
+				summary = fmt.Sprintf(httpx.T(locale, "elevation.summary.shift_close_skim_reason"), counted, skim, req.SkimReason)
+			}
+			pin, tok := shiftsApprovalInputs(r, jsonBody, req.ManagerPIN, req.Approval)
+			var ok bool
+			skimApproverID, skimBlockedActorID, ok = shiftsBoundGate(dp, w, r, "/api/shifts/close", "#shift-result", summary,
+				[]elevationHiddenField{
+					{"shift_id", req.ShiftID},
+					{"closing_cash", strconv.FormatInt(req.ClosingCash, 10)},
+					{"skim", strconv.FormatInt(req.Skim, 10)},
+					{"skim_reason", req.SkimReason},
+					{"note", req.Note},
+					{"count_protocol", req.CountProtocol},
+				}, []string{shift.RegisterID, shift.OpenedAt, "open"}, pin, tok)
+			if !ok {
+				return
+			}
 		}
 
 		// Close shift
@@ -350,11 +379,14 @@ func CloseShift(dp *common.Deps) http.HandlerFunc {
 
 // CashAdjustmentRequest models input for cash adjustments/payouts
 type CashAdjustmentRequest struct {
-	ShiftID    string `json:"shift_id"`
-	Type       string `json:"type"`   // payout|adjustment
-	Amount     int64  `json:"amount"` // minor units, negative for payout
-	Reason     string `json:"reason"`
+	ShiftID string `json:"shift_id"`
+	Type    string `json:"type"`   // payout|adjustment
+	Amount  int64  `json:"amount"` // minor units, negative for payout
+	Reason  string `json:"reason"`
+	// ManagerPIN and Approval: the JSON second step of a payout's bound
+	// approval (ut-docs#7141); see ShiftCloseRequest.
 	ManagerPIN string `json:"manager_pin"`
+	Approval   string `json:"approval"`
 }
 
 // CashAdjustmentResponse models response for cash adjustment
@@ -431,8 +463,8 @@ func RecordCashAdjustment(dp *common.Deps) http.HandlerFunc {
 		var req CashAdjustmentRequest
 
 		// Handle both JSON and form-encoded data
-		contentType := r.Header.Get("Content-Type")
-		if strings.Contains(contentType, "application/json") {
+		jsonBody := strings.Contains(r.Header.Get("Content-Type"), "application/json")
+		if jsonBody {
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 				respondAdjustmentError(w, r, http.StatusBadRequest, "invalid JSON")
 				return
@@ -445,7 +477,6 @@ func RecordCashAdjustment(dp *common.Deps) http.HandlerFunc {
 			req.ShiftID = r.FormValue("shift_id")
 			req.Type = r.FormValue("type")
 			req.Reason = r.FormValue("reason")
-			req.ManagerPIN = r.FormValue("manager_pin")
 			if amtStr := r.FormValue("amount"); amtStr != "" {
 				if amt, err := strconv.ParseInt(amtStr, 10, 64); err == nil {
 					req.Amount = amt
@@ -502,36 +533,56 @@ func RecordCashAdjustment(dp *common.Deps) http.HandlerFunc {
 		// cashier could otherwise pick "adjustment" instead of "payout" for
 		// the same negative amount and bypass a type-only gate entirely
 		// (ut-docs#266). Positive adjustments (cash going in, e.g. a float
-		// top-up correction) are unaffected, same as the existing
-		// refund/PfandRueckgabe gates only ever covering cash leaving the
-		// till.
+		// top-up correction) are unaffected.
 		//
 		// ut-docs#3134: the gate is the cash_adjustment permission — a role
-		// granted it records the payout itself with no PIN; any other
-		// session needs a manager PIN (checkOrElevate), whose owner becomes
-		// the audit actor, mirroring PfandRueckgabe/refund, with the
-		// blocked session user recorded alongside. An empty PIN never
-		// reaches AuthorizeManager (checkOrElevate returns needsElevation
-		// with no Err), so a blank manager_pin — the natural first mistake,
-		// since this field can't be HTML-`required` — burns no failed
-		// attempt from the lockout budget shared with keypad login.
+		// granted it records the payout itself; any other session needs a
+		// manager's bound single-use approval (ut-docs#7141) of exactly this
+		// shift, type, amount and reason; the approver becomes the audit
+		// actor, the blocked session user is recorded alongside. A blank PIN
+		// never reaches AuthorizeManager, so it burns no lockout attempt.
 		blockedActorID := ""
 		if req.Amount < 0 {
-			authOff := auth.Disabled(os.Getenv("UT_AUTH"))
-			if !authOff {
-				elev := checkOrElevate(dp, r, "cash_adjustment", strings.TrimSpace(req.ManagerPIN))
-				switch elev.Outcome {
-				case needsElevation:
-					status := http.StatusForbidden
-					if errors.Is(elev.Err, auth.ErrLockedOut) {
-						status = http.StatusTooManyRequests
-					}
-					respondAdjustmentError(w, r, status, "manager PIN required")
-					return
-				case elevated:
-					actorID = elev.ApproverID
-					blockedActorID = elev.ActorID
-				}
+			// Refuse a shift that is gone or closed BEFORE any prompt
+			// (ut-docs#7142); the race after the gate is data.ErrShiftNotOpen
+			// below (#7595). Same code and text as that write's refusal.
+			shift, err := data.NewPOSRepo(dp.Db).GetShift(ctx, req.ShiftID)
+			if errors.Is(err, sql.ErrNoRows) {
+				respondAdjustmentError(w, r, http.StatusNotFound, data.ErrShiftNotOpen.Error())
+				return
+			}
+			if err != nil {
+				respondAdjustmentError(w, r, http.StatusInternalServerError, fmt.Sprintf("query shift: %v", err))
+				return
+			}
+			if !shift.Open {
+				respondAdjustmentError(w, r, http.StatusConflict, data.ErrShiftNotOpen.Error())
+				return
+			}
+			locale := httpx.ResolveLocale(w, r)
+			amount := httpx.FormatMoneyDisplay(-req.Amount, locale)
+			key := "elevation.summary.cash_adjustment_out"
+			switch req.Type {
+			case "payout":
+				key = "elevation.summary.cash_payout"
+			case "skim":
+				key = "elevation.summary.cash_skim"
+			}
+			pin, tok := shiftsApprovalInputs(r, jsonBody, req.ManagerPIN, req.Approval)
+			approver, blocked, ok := shiftsBoundGate(dp, w, r, "/api/shifts/adjustment", "#shift-result",
+				fmt.Sprintf(httpx.T(locale, key), amount, req.Reason),
+				[]elevationHiddenField{
+					{"shift_id", req.ShiftID},
+					{"type", req.Type},
+					{"amount", strconv.FormatInt(req.Amount, 10)},
+					{"reason", req.Reason},
+				}, []string{shift.RegisterID, shift.OpenedAt, "open"}, pin, tok)
+			if !ok {
+				return
+			}
+			if blocked != "" {
+				actorID = approver
+				blockedActorID = blocked
 			}
 		}
 
@@ -578,8 +629,11 @@ func RecordCashAdjustment(dp *common.Deps) http.HandlerFunc {
 
 // PfandRueckgabeRequest models input for a bottle-deposit cash payout.
 type PfandRueckgabeRequest struct {
-	Amount     int64  `json:"amount"` // minor units, must be > 0 (the amount paid out)
+	Amount int64 `json:"amount"` // minor units, must be > 0 (the amount paid out)
+	// ManagerPIN and Approval: the JSON second step of the bound approval
+	// (ut-docs#7141); see ShiftCloseRequest.
 	ManagerPIN string `json:"manager_pin"`
+	Approval   string `json:"approval"`
 }
 
 // PfandRueckgabe handles POST /api/shifts/pfandrueckgabe — a first-class,
@@ -593,8 +647,8 @@ func PfandRueckgabe(dp *common.Deps) http.HandlerFunc {
 
 		var req PfandRueckgabeRequest
 
-		contentType := r.Header.Get("Content-Type")
-		if strings.Contains(contentType, "application/json") {
+		jsonBody := strings.Contains(r.Header.Get("Content-Type"), "application/json")
+		if jsonBody {
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 				respondAdjustmentError(w, r, http.StatusBadRequest, "invalid JSON")
 				return
@@ -604,7 +658,6 @@ func PfandRueckgabe(dp *common.Deps) http.HandlerFunc {
 				respondAdjustmentError(w, r, http.StatusBadRequest, "invalid form data")
 				return
 			}
-			req.ManagerPIN = r.FormValue("manager_pin")
 			if amtStr := r.FormValue("amount"); amtStr != "" {
 				if amt, err := strconv.ParseInt(amtStr, 10, 64); err == nil {
 					req.Amount = amt
@@ -621,32 +674,6 @@ func PfandRueckgabe(dp *common.Deps) http.HandlerFunc {
 		if actorID == "" {
 			respondAdjustmentError(w, r, http.StatusUnauthorized, "authentication required")
 			return
-		}
-
-		// Manager approval; the PIN owner is the audit actor (pos-auth),
-		// mirroring refund_page.go's gate — paying cash out is at least as
-		// sensitive as a refund.
-		authOff := auth.Disabled(os.Getenv("UT_AUTH"))
-		if !authOff {
-			// Same adjacent fix as RecordCashAdjustment's own gate
-			// (ut-docs#266 review finding): this field also isn't
-			// HTML-`required` (index.html), so a blank submission is a
-			// real, easy first mistake — reject it before it burns a
-			// failed-attempt count shared device-wide with keypad login.
-			if strings.TrimSpace(req.ManagerPIN) == "" {
-				respondAdjustmentError(w, r, http.StatusForbidden, "manager PIN required")
-				return
-			}
-			approver, err := dp.AuthSvc.AuthorizeManager(ctx, strings.TrimSpace(req.ManagerPIN))
-			if err != nil {
-				status := http.StatusForbidden
-				if errors.Is(err, auth.ErrLockedOut) {
-					status = http.StatusTooManyRequests
-				}
-				respondAdjustmentError(w, r, status, "manager PIN required")
-				return
-			}
-			actorID = approver.ID
 		}
 
 		// A payout is a WRITE against a shift, so it resolves against THIS
@@ -672,6 +699,23 @@ func PfandRueckgabe(dp *common.Deps) http.HandlerFunc {
 			return
 		}
 
+		// Pfand is cash leaving the drawer, so it follows the cash_adjustment
+		// permission like a payout (ut-docs#7141): a holder records it with no
+		// PIN; any other session needs a manager's bound single-use approval of
+		// this amount on this till's open shift. The register and shift are
+		// resolved above so an impossible request is refused before any prompt
+		// (ut-docs#7142); the approval dies if the shift changes meanwhile.
+		locale := httpx.ResolveLocale(w, r)
+		pin, tok := shiftsApprovalInputs(r, jsonBody, req.ManagerPIN, req.Approval)
+		approver, blocked, ok := shiftsBoundGate(dp, w, r, "/api/shifts/pfandrueckgabe", "#pfand-result",
+			fmt.Sprintf(httpx.T(locale, "elevation.summary.pfand_payout"), httpx.FormatMoneyDisplay(req.Amount, locale)),
+			[]elevationHiddenField{{"amount", strconv.FormatInt(req.Amount, 10)}},
+			[]string{registerID, current.ID, current.OpenedAt}, pin, tok)
+		if !ok {
+			return
+		}
+		actorID = approver
+
 		// DE+TR fiscal-signing-device hard gate (ADR-0048, ut-docs#998, fiscal.RequiresHardGate) — a PfandRueckgabe is
 		// ALWAYS cash leaving the till (validated `req.Amount > 0` above,
 		// then negated below), so unlike RecordCashAdjustment's own gate
@@ -687,6 +731,8 @@ func PfandRueckgabe(dp *common.Deps) http.HandlerFunc {
 			Amount:  -money.FromMinor(req.Amount),
 			Reason:  pos.CashAdjustmentReasonPfandrueckgabe,
 			ActorID: actorID,
+			// ut-docs#7141: set only when a manager's approval stood in.
+			BlockedActorID: blocked,
 		})
 		if err != nil {
 			// ut-docs#7595: the shift closed between the check and the write.
@@ -773,6 +819,7 @@ func respondCloseSuccess(w http.ResponseWriter, r *http.Request, data ShiftClose
 			out += "<br>" + html.EscapeString(fmt.Sprintf(httpx.T(locale, "shifts.close_no_sale_opens"), count))
 		}
 		out += "</div>"
+		markShiftsHTMXOK(w, r, "ok")
 		if data.ShiftID != "" {
 			// ut-docs#5841: offer the shift close slip. Inline, no dialog;
 			// the message span is a XR_TARGETS id on /shifts.
@@ -806,7 +853,18 @@ func respondAdjustmentSuccess(w http.ResponseWriter, r *http.Request, data CashA
 		// branch still returns adjustment_id for API clients.
 		locale := httpx.ResolveLocale(w, r)
 		msg := httpx.T(locale, "shifts.adjustment_confirmed")
+		markShiftsHTMXOK(w, r, "ok")
 		writeHTML(w, http.StatusOK, "<div class='success'>"+html.EscapeString(msg)+"</div>")
+	}
+}
+
+// markShiftsHTMXOK sets X-UT-Response on an HTMX success (ut-docs#7141): when
+// the success came through the elevation dialog, its elevation-done hook reads
+// "ok" to refresh the page region (the dialog's own 200 prompt carries
+// "elevation-prompt" and is left alone) and "done" to close the opener dialog.
+func markShiftsHTMXOK(w http.ResponseWriter, r *http.Request, v string) {
+	if r.Header.Get("HX-Request") != "" {
+		w.Header().Set("X-UT-Response", v)
 	}
 }
 
@@ -834,6 +892,10 @@ func respondPfandSuccess(w http.ResponseWriter, r *http.Request, data CashAdjust
 		tmpl = httpx.T("en", "pfand.recorded")
 	}
 	msg := strings.Replace(html.EscapeString(tmpl), "%s", "<bdi>"+html.EscapeString(amount)+"</bdi>", 1)
+	// "done", not "ok": /menu has no data-ut-refresh region, so a refresh would
+	// reload the page and lose the notice below; the elevation dialog closes
+	// the Pfand dialog instead (ut-docs#7141).
+	markShiftsHTMXOK(w, r, "done")
 	dismiss := httpx.T(locale, "notice.dismiss")
 	writeHTML(w, http.StatusOK, fmt.Sprintf(
 		`<div id="pfand-notice" hx-swap-oob="innerHTML"><div class="pos-notice success" role="status" data-dismiss-ms="%d"><span class="notice-text">%s</span><button type="button" class="notice-dismiss" aria-label="%s">✕</button></div></div>`,

@@ -23,9 +23,12 @@ async function openPfand(page: Page, query = '') {
   await expect(page.locator('#pfand-modal')).toBeVisible();
 }
 
-async function submitPfand(page: Page, amount: string, pin = '1234') {
+// ut-docs#7141: the dialog has no PIN field any more. This project runs with
+// UT_AUTH=off (every permission passes), so the payout records straight away;
+// with auth on a session without Cash adjustments gets the shared approval
+// dialog as a second step (covered by shifts_bind_7141_test.go).
+async function submitPfand(page: Page, amount: string) {
   await page.locator('#pfand-amount').fill(amount);
-  await page.locator('#pfand-modal [name="manager_pin"]').fill(pin);
   const [response] = await Promise.all([
     page.waitForResponse((r) => r.url().includes('/api/shifts/pfandrueckgabe')),
     page.locator('#pfand-modal button[type="submit"]').click(),

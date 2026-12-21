@@ -210,63 +210,36 @@ func TestGetCustomerDetail_NotFoundAndErasedShell(t *testing.T) {
 			t.Fatalf("%s: err = %v", id, err)
 		}
 	}
-	mustExec(t, d, `INSERT INTO customers (id, name, phone, email, address, postcode, notes) VALUES ('c1','Pat','1','p@example.com','1 Rd','AB1','hi')`)
+	mustExec(t, d, `INSERT INTO customers (id, name, phone, email, address, postcode) VALUES ('c1','Pat','1','p@example.com','1 Rd','AB1')`)
 	c, err := repo.GetCustomerDetail(context.Background(), "c1")
-	if err != nil || c.Name != "Pat" || c.Email != "p@example.com" || c.Notes != "hi" || c.Postcode != "AB1" || c.CreatedAt == "" {
+	if err != nil || c.Name != "Pat" || c.Email != "p@example.com" || c.Delivery.Address.Line1 != "1 Rd" || c.Delivery.Address.Postcode != "AB1" || c.CreatedAt == "" {
 		t.Fatalf("detail = %+v err=%v", c, err)
 	}
 }
 
-func TestUpdateCustomerNotes(t *testing.T) {
+func TestEditCustomerVisitNote(t *testing.T) {
 	d, repo := cpOpen(t)
 	ctx := context.Background()
 	mustExec(t, d, `INSERT INTO customers (id, name) VALUES ('c1','Pat')`)
-	gen := func() int {
-		var g int
-		if err := d.QueryRow(`SELECT COALESCE(MAX(generation),0) FROM sync_admin_version`).Scan(&g); err != nil {
-			t.Fatal(err)
-		}
-		return g
-	}
-	g0 := gen()
-	if err := repo.UpdateCustomerNotes(ctx, "c1", "  likes a fade\r\nno clippers  "); err != nil {
+	id, err := repo.AddCustomerVisitNote(ctx, "c1", "", "likes a fade", "Sam", "u1")
+	if err != nil {
 		t.Fatal(err)
 	}
-	c, _ := repo.GetCustomerDetail(ctx, "c1")
-	if c.Notes != "likes a fade\nno clippers" {
-		t.Fatalf("notes = %q", c.Notes)
-	}
-	if gen() <= g0 {
-		t.Fatalf("sync_admin_version not bumped (%d -> %d)", g0, gen())
-	}
-	if err := repo.UpdateCustomerNotes(ctx, "c1", "   "); err != nil {
+	if err := repo.EditCustomerVisitNote(ctx, "c1", id, "  no clippers\r\n ", "u1"); err != nil {
 		t.Fatal(err)
 	}
-	var isNull bool
-	_ = d.QueryRow(`SELECT notes IS NULL FROM customers WHERE id='c1'`).Scan(&isNull)
-	if !isNull {
-		t.Fatal("empty notes must store NULL")
+	notes, _ := repo.ListCustomerVisitNotes(ctx, "c1")
+	if len(notes) != 1 || notes[0].Note != "no clippers" {
+		t.Fatalf("notes = %+v", notes)
 	}
-	_ = repo.UpdateCustomerNotes(ctx, "c1", "keep")
-	if err := repo.UpdateCustomerNotes(ctx, "c1", strings.Repeat("é", MaxCustomerNotesRunes+1)); !errors.Is(err, ErrCustomerNotesTooLong) {
-		t.Fatalf("too long err = %v", err)
+	if err := repo.EditCustomerVisitNote(ctx, "c1", id, "  ", "u1"); !errors.Is(err, ErrVisitNoteInvalid) {
+		t.Fatalf("blank = %v", err)
 	}
-	if err := repo.UpdateCustomerNotes(ctx, "c1", strings.Repeat("é", MaxCustomerNotesRunes)); err != nil {
-		t.Fatalf("2000 runes: %v", err)
+	if err := repo.EditCustomerVisitNote(ctx, "c1", id, strings.Repeat("a", MaxVisitNoteRunes+1), "u1"); !errors.Is(err, ErrVisitNoteTooLong) {
+		t.Fatalf("long = %v", err)
 	}
-	_ = repo.UpdateCustomerNotes(ctx, "c1", "keep")
-	if err := repo.UpdateCustomerNotes(ctx, "c1", strings.Repeat("a", MaxCustomerNotesRunes+1)); !errors.Is(err, ErrCustomerNotesTooLong) {
-		t.Fatal(err)
-	}
-	c, _ = repo.GetCustomerDetail(ctx, "c1")
-	if c.Notes != "keep" {
-		t.Fatalf("row changed on too-long: %q", c.Notes)
-	}
-	if err := repo.UpdateCustomerNotes(ctx, "c1", "bad\xff"); !errors.Is(err, ErrCustomerNotesInvalid) {
-		t.Fatalf("invalid UTF-8 err = %v", err)
-	}
-	if err := repo.UpdateCustomerNotes(ctx, "nope", "x"); !errors.Is(err, ErrCustomerNotFound) {
-		t.Fatalf("unknown id err = %v", err)
+	if err := repo.EditCustomerVisitNote(ctx, "c2", id, "x", "u1"); !errors.Is(err, ErrVisitNoteNotFound) {
+		t.Fatalf("other customer = %v", err)
 	}
 }
 

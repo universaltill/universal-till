@@ -44,6 +44,13 @@ type Manifest struct {
 	// are unchanged for tills without this change.
 	ContentDigest    string `json:"content_digest,omitempty"`
 	ContentSignature string `json:"content_signature,omitempty"`
+	// PublisherSignature (ADR-0266 E266-1): Universal Till's first-party
+	// publisher key's Ed25519 signature (hex) over the manifest with
+	// content_digest kept and the three signatures emptied, so it covers the
+	// whole package. omitempty and emptied in every marketplace canonical
+	// form, so a manifest without it signs and verifies exactly as before.
+	// Checked only by IsFirstPartyRelease.
+	PublisherSignature string `json:"publisher_signature,omitempty"`
 
 	// Entries: pages, buttons, popups, etc.
 	Entries []ManifestEntry `json:"entries,omitempty"`
@@ -134,6 +141,25 @@ type Manifest struct {
 	// internal/signing.CanonicalManifest must mirror it (last field, same
 	// tag). It can only restrict, never grant.
 	TestOnly bool `json:"test_only,omitempty"`
+
+	// MigrateSettings: one-time copies of core settings keys into this plugin's
+	// own settings beyond a setting's legacy_key (legacy_key.go). Signed,
+	// omitempty; sits between TestOnly and LinkHosts. ut-cloud's
+	// signing.CanonicalManifest must mirror it at that position.
+	MigrateSettings []ManifestSettingMigration `json:"migrate_settings,omitempty"`
+
+	// LinkHosts: the hosts the plugin's `link` view components may point at
+	// (exact hosts or one leading "*." label; see manifest_link_hosts.go).
+	// Signed, omitempty, so a manifest without it marshals byte-identically
+	// to before. ut-cloud's internal/signing.CanonicalManifest must mirror it
+	// (last field, same tag).
+	LinkHosts []string `json:"link_hosts,omitempty"`
+
+	// Connect: the provider connection descriptor (provider framework). Core
+	// never interprets it: it is carried, size-checked, signed and handed to the
+	// cloud, which validates it. Signed, omitempty, LAST field (ut-cloud's
+	// signing.CanonicalManifest ends with LinkHosts, Connect).
+	Connect json.RawMessage `json:"connect,omitempty"`
 }
 
 // ManifestRecordsForward names the plugin-records collections (and snapshot
@@ -393,6 +419,11 @@ type ManifestSetting struct {
 	// the till and an email to the shop owner. Top-level, global-scope,
 	// scalar settings only. ut-cloud's CanonicalSetting mirrors it.
 	NotifyOnChange bool `json:"notify_on_change,omitempty"`
+	// LegacyKey names a core settings key this setting replaces (legacy_key.go):
+	// on install or update, when this setting is unset (or still its default) and
+	// the core key has a value, core copies the value in once. Top-level, global
+	// scope, non-secret only. ut-cloud's CanonicalSetting mirrors it.
+	LegacyKey string `json:"legacy_key,omitempty"`
 }
 
 // ManifestSettingOption is one allowed value of a `type: "choice"` setting:
@@ -516,6 +547,9 @@ func ParseManifest(r io.Reader) (*Manifest, error) {
 			return nil, fmt.Errorf("manifest setting %q has invalid type %q (allowed: %s)",
 				s.Key, s.Type, allowedSettingTypes())
 		}
+	}
+	if err := validateLegacyKeys(&m); err != nil {
+		return nil, err
 	}
 	// Settings-form metadata (ut-docs#2832): choice options, label/help
 	// keys, show_when; and the v2 form (ut-docs#4156): tabs, constraints,
@@ -1585,6 +1619,11 @@ func PersistManifest(ctx context.Context, db *sql.DB, m *Manifest, opts InstallO
 		return fmt.Errorf("ensure catalog entry: %w", err)
 	}
 
+	// ADR-0260 s3 legacy migration: only a new plugin or a changed version
+	// (update or rollback) copies legacy settings, once per (plugin, version).
+	prevVersion, hadPrev := repo.InstalledVersion(ctx, tx, m.ID)
+	runLegacy := !hadPrev || prevVersion != m.Version
+
 	// 2. Insert into plugins table
 	trustLevel := "untrusted"
 	if opts.TrustLevel != "" {
@@ -1684,6 +1723,10 @@ func PersistManifest(ctx context.Context, db *sql.DB, m *Manifest, opts InstallO
 	}
 	if err := repo.ReconcilePluginSettings(ctx, tx, m.ID, settingRows); err != nil {
 		return fmt.Errorf("insert plugin setting: %w", err)
+	}
+	if runLegacy {
+		// A failed copy never blocks the update: the legacy read-through stays.
+		applyLegacyKeys(ctx, repo, tx, m)
 	}
 
 	// 4. Insert hooks

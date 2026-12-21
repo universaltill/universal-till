@@ -17,6 +17,11 @@
       .selforder-langs { display:flex; flex-wrap:wrap; justify-content:center; gap:.75rem;
         margin-block-start:2rem; max-width:40rem; }
       .selforder-lang { min-height:56px; min-inline-size:8rem; padding-inline:1.25rem; font-size:1.05rem; }
+      .selforder-langs-primary .selforder-lang { min-height:72px; min-inline-size:11rem; font-size:1.25rem; }
+      .selforder-more-btn { min-height:56px; }
+      .selforder-more { display:flex; flex-wrap:wrap; justify-content:center; gap:.75rem; margin-block-start:1rem; max-inline-size:44rem; }
+      .selforder-more[hidden] { display:none; }
+      @media (max-width: 480px) { .selforder-lang, .selforder-langs-primary .selforder-lang { flex:1 1 100%; min-inline-size:0; } }
       .selforder-lang[aria-current="true"] { outline:3px solid var(--accent, #4f46e5); outline-offset:2px; }
     </style>
     <script defer src="/public/cursor.js?v={{ assetv "public/cursor.js" }}"></script>
@@ -36,6 +41,29 @@
       <a class="btn primary selforder-start" href="/self-order/shop">
         {{ T "selforder.tap_to_start" }}
       </a>
+      {{ if .langGroups }}
+      {{/* Many languages: the likely ones (the shop country's language, the shop's own, English) as large buttons side by side, the rest behind "More languages" (an in-page panel, never a modal). */}}
+      <nav class="selforder-langs selforder-langs-primary" aria-label="{{ T "setup.language.title" }}">
+        {{ range .langGroups.Primary }}<a class="btn secondary selforder-lang" href="/self-order/language?code={{ .Code }}" lang="{{ .Code }}"{{ if .Current }} aria-current="true"{{ end }}>{{ .NativeName }}</a>
+        {{ end }}
+      </nav>
+      <button type="button" class="btn secondary selforder-more-btn" aria-expanded="false" aria-controls="selforder-more" data-action="toggle-more-langs">{{ T "selforder.more_languages" }}</button>
+      <nav id="selforder-more" class="selforder-more" hidden aria-label="{{ T "selforder.more_languages" }}">
+        {{ range .langGroups.More }}<a class="btn secondary selforder-lang" href="/self-order/language?code={{ .Code }}" lang="{{ .Code }}"{{ if .Current }} aria-current="true"{{ end }}>{{ .NativeName }}</a>
+        {{ end }}
+      </nav>
+      <script>
+        (function () {
+          var b = document.querySelector('.selforder-more-btn'), p = document.getElementById('selforder-more');
+          if (!b || !p) return;
+          b.addEventListener('click', function () {
+            var open = p.hidden;
+            p.hidden = !open; b.setAttribute('aria-expanded', open ? 'true' : 'false');
+            if (open) { var f = p.querySelector('a'); if (f && f.scrollIntoView) f.scrollIntoView({ block: 'nearest' }); }
+          });
+        })();
+      </script>
+      {{ else }}
       {{ with .languages }}
       {{/* ut-docs#4200: the customer's own language for this order. Each
            name in its own language and tagged with it (font, shaping,
@@ -44,6 +72,7 @@
         {{ range . }}<a class="btn secondary selforder-lang" href="/self-order/language?code={{ .Code }}" lang="{{ .Code }}"{{ if .Current }} aria-current="true"{{ end }}>{{ .NativeName }}</a>
         {{ end }}
       </nav>
+      {{ end }}
       {{ end }}
     </main>
     <script>

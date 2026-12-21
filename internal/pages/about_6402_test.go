@@ -42,9 +42,16 @@ func TestAboutPage_LinksOnEveryChannelAndRole(t *testing.T) {
 				if !strings.Contains(body, `data-testid="about-privacy-link"`) && !strings.Contains(body, `data-testid="about-addresses"`) {
 					t.Errorf("%s About shows the privacy address neither as a link nor as text", c)
 				}
-				// F3: no delete-account row (placeholder address) on any channel until #6399.
-				if strings.Contains(body, "about-delete-account-link") || strings.Contains(body, "/account/delete") {
-					t.Errorf("%s About renders the delete-account placeholder", c)
+				// #6399: the delete-account row is there on every channel and points
+				// at the real page (a link, or text on a unix kiosk).
+				if !strings.Contains(body, `data-testid="about-delete-account-link"`) && !strings.Contains(body, `data-testid="about-addresses"`) {
+					t.Errorf("%s About shows no delete-account link or address list", c)
+				}
+				if !strings.Contains(body, aboutDeleteAccountURL) {
+					t.Errorf("%s About does not show the delete-account address", c)
+				}
+				if strings.Contains(body, "/account/delete") {
+					t.Errorf("%s About renders the old placeholder address", c)
 				}
 				low := strings.ToLower(body)
 				for _, bad := range []string{"/plans", "checkout", "pricing"} {
@@ -138,6 +145,34 @@ func TestAboutURLs(t *testing.T) {
 	for name, u := range map[string]string{"privacy": aboutPrivacyURL, "terms": aboutTermsURL} {
 		if !strings.HasPrefix(u, "https://") || !strings.Contains(u, "/en-gb/") {
 			t.Errorf("%s URL %q: want https with the locale (en-gb) in the path", name, u)
+		}
+	}
+}
+
+func TestAboutPage_ShowsDataCreditsOnEveryRole(t *testing.T) {
+	for roleName, u := range map[string]auth.User{"manager": mgrUser, "cashier": cashUser} {
+		mux, _ := checkNowMux(t)
+		registerAbout(mux, nil)
+		_, body := ppGet(mux, "/about", u)
+		for _, want := range []string{`data-testid="about-credits"`, "Data credits", "Place data", "GeoNames (geonames.org)", "CC BY 4.0", "Country names", "Unicode CLDR", "Unicode License v3"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s About lacks %q", roleName, want)
+			}
+		}
+	}
+}
+
+// #6399 (Apple 5.1.1(v)): the About delete-account address is the real,
+// https, site-host page, and is not a checkout or plans path.
+func TestAboutDeleteAccountURL_RealPageNoPurchasePath(t *testing.T) {
+	const want = "https://universaltill.com/en-gb/app/legal/account-deletion/"
+	if aboutDeleteAccountURL != want {
+		t.Fatalf("aboutDeleteAccountURL = %q, want %q", aboutDeleteAccountURL, want)
+	}
+	low := strings.ToLower(aboutDeleteAccountURL)
+	for _, bad := range []string{"/plans", "checkout", "pricing", "/start"} {
+		if strings.Contains(low, bad) {
+			t.Errorf("delete URL contains %q", bad)
 		}
 	}
 }

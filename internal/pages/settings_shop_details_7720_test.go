@@ -50,13 +50,13 @@ func TestShopDetailsSave_SharesAndRequestsCheckin(t *testing.T) {
 	mux, _, d := newFullAuthDeps(t)
 	ch := kick7720(d)
 	rec := postForm(mux, "/api/settings/shop-details", shopDetailsForm(url.Values{
-		"share_details": {"on"}, "details_street": {"Market Street"}, "details_email": {"hello@example.com"},
+		"share_details": {"on"}, "details_line1": {"Market Street"}, "details_email": {"hello@example.com"},
 	}), &mgrUser)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("save = %d: %s", rec.Code, rec.Body.String())
 	}
 	for k, want := range map[string]string{
-		shopdetails.KeyCity: "Leeds", shopdetails.KeyStreet: "Market Street", shopdetails.KeyEmail: "hello@example.com",
+		shopdetails.KeyCity: "Leeds", shopdetails.KeyLine1: "Market Street", shopdetails.KeyEmail: "hello@example.com",
 		shopdetails.KeySharing: "on", shopdetails.KeyNoticeVersion: shopdetails.NoticeVersion,
 	} {
 		if got := setting7720(t, d, k); got != want {
@@ -78,19 +78,19 @@ func TestShopDetailsSave_SharesAndRequestsCheckin(t *testing.T) {
 func TestShopDetailsSave_UntickWithdraws(t *testing.T) {
 	mux, _, d := newFullAuthDeps(t)
 	if err := d.Settings.SetMany(t.Context(), map[string]string{
-		shopdetails.KeySharing: "on", shopdetails.KeyStreet: "Market Street", shopdetails.KeyCity: "Leeds",
+		shopdetails.KeySharing: "on", shopdetails.KeyLine1: "Market Street", shopdetails.KeyCity: "Leeds",
 	}); err != nil {
 		t.Fatal(err)
 	}
 	ch := kick7720(d)
-	rec := postForm(mux, "/api/settings/shop-details", shopDetailsForm(url.Values{"details_street": {"Market Street"}}), &mgrUser)
+	rec := postForm(mux, "/api/settings/shop-details", shopDetailsForm(url.Values{"details_line1": {"Market Street"}}), &mgrUser)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("save = %d: %s", rec.Code, rec.Body.String())
 	}
 	if setting7720(t, d, shopdetails.KeySharing) != "off" || setting7720(t, d, shopdetails.KeyWithdrawPending) != "true" {
 		t.Fatalf("sharing=%q withdraw=%q, want off/true", setting7720(t, d, shopdetails.KeySharing), setting7720(t, d, shopdetails.KeyWithdrawPending))
 	}
-	if setting7720(t, d, shopdetails.KeyStreet) != "Market Street" {
+	if setting7720(t, d, shopdetails.KeyLine1) != "Market Street" {
 		t.Error("an untick keeps the till's own copy")
 	}
 	if !kicked7720(ch) {
@@ -105,7 +105,7 @@ func TestShopDetailsSave_UntickWithdraws(t *testing.T) {
 func TestShopDetailsSave_EmptyingSharedFieldsWithdraws(t *testing.T) {
 	mux, _, d := newFullAuthDeps(t)
 	if err := d.Settings.SetMany(t.Context(), map[string]string{
-		shopdetails.KeySharing: "on", shopdetails.KeyStreet: "Market Street",
+		shopdetails.KeySharing: "on", shopdetails.KeyLine1: "Market Street",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -113,8 +113,8 @@ func TestShopDetailsSave_EmptyingSharedFieldsWithdraws(t *testing.T) {
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("save = %d: %s", rec.Code, rec.Body.String())
 	}
-	if setting7720(t, d, shopdetails.KeyWithdrawPending) != "true" || setting7720(t, d, shopdetails.KeyStreet) != "" {
-		t.Fatalf("withdraw=%q street=%q", setting7720(t, d, shopdetails.KeyWithdrawPending), setting7720(t, d, shopdetails.KeyStreet))
+	if setting7720(t, d, shopdetails.KeyWithdrawPending) != "true" || setting7720(t, d, shopdetails.KeyLine1) != "" {
+		t.Fatalf("withdraw=%q street=%q", setting7720(t, d, shopdetails.KeyWithdrawPending), setting7720(t, d, shopdetails.KeyLine1))
 	}
 }
 
@@ -141,11 +141,11 @@ func TestShopDetailsSave_RefusesBadInputWithoutWriting(t *testing.T) {
 
 func TestShopDetailsSave_CashierNeedsElevation(t *testing.T) {
 	mux, _, d := newFullAuthDeps(t)
-	rec := postForm(mux, "/api/settings/shop-details", shopDetailsForm(url.Values{"share_details": {"on"}, "details_street": {"Market Street"}}), &cashUser)
+	rec := postForm(mux, "/api/settings/shop-details", shopDetailsForm(url.Values{"share_details": {"on"}, "details_line1": {"Market Street"}}), &cashUser)
 	if rec.Code == http.StatusNoContent {
 		t.Fatal("a cashier saved shop details without a manager")
 	}
-	if setting7720(t, d, shopdetails.KeyStreet) != "" {
+	if setting7720(t, d, shopdetails.KeyLine1) != "" {
 		t.Fatal("a cashier's post wrote a value")
 	}
 }

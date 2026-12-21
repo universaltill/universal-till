@@ -209,6 +209,7 @@ func tapRigWith(t *testing.T, withReadersHook bool) *tapEnv {
 	registerTapPay(mux, dp)
 	registerTapAttention(mux, dp)
 	registerLegAttention(mux, dp)
+	registerFiscalSignAttention(mux, dp)
 	// ut-docs#6458: a tap entry is offered only on a ready device (or with a
 	// paired phone reader); these tests are about what happens after the offer.
 	devicepay.SetBridge(&fakeTapBridge{caps: capsReady})
@@ -218,6 +219,7 @@ func tapRigWith(t *testing.T, withReadersHook bool) *tapEnv {
 	e := &tapEnv{mux: mux, dp: dp, broker: newFakeBroker(t)}
 	e.broker.setStatus(piStatus("processing", 0))
 	e.plugin = seedReaderPlugin(t, dp, "p.tap", "tapstripe", withReadersHook)
+	wireTapProvidersForTest(t, dp) // the device allow-list is the plugins' declared tap providers
 	if _, err := dp.Db.Exec(`UPDATE plugin_entries SET config_json = '{"tap":true,"provider":"stripe"}' WHERE plugin_id = 'p.tap'`); err != nil {
 		t.Fatal(err)
 	}
@@ -1089,4 +1091,47 @@ func TestTapSettle_KeyHeldAtJournalClose_7390(t *testing.T) {
 		}
 		wantKeyFree(t, "att-1")
 	})
+}
+
+// Reader bug 2026-12-13: the device refused to start (reader not ready, device
+// not confirmed...) and the pay sheet still said "Card declined". A device
+// refusal is a start failure with its own words; only a card decision is a
+// decline.
+func TestTapGate_DeviceRefusalCodesAreStartFailuresNotCardDeclines(t *testing.T) {
+	cases := map[string]string{
+		"reader_not_ready":      "tap.start_failed.not_ready",
+		"reader_not_foreground": "tap.start_failed.not_ready",
+		"not_onboarded":         "tap.start_failed.not_ready",
+		"not_enrolled":          "tap.start_failed.setup_again",
+		"reader_busy":           "tap.reader.busy_result",
+	}
+	for code, want := range cases {
+		t.Run(code, func(t *testing.T) {
+			e := tapRig(t)
+			e.plugin.answer = func(int) string { return "DECLINE:" + code }
+			e.broker.setStatus(piStatus("requires_payment_method", 0))
+			rec := e.tender(t)
+			e.wantText(t, rec, want)
+			if strings.Contains(bodyText(rec), enText(t, "tap.result.declined")) {
+				t.Fatalf("%s shown as a card decline: %s", code, rec.Body.String())
+			}
+			if e.dp.Engine.TenderLock() != "" {
+				t.Fatal("nothing was charged: the basket must stay unlocked")
+			}
+		})
+	}
+	t.Run("a card decline stays a card decline", func(t *testing.T) {
+		e := tapRig(t)
+		e.plugin.answer = func(int) string { return "DECLINE:insufficient_funds" }
+		e.broker.setStatus(piStatus("requires_payment_method", 0))
+		e.wantText(t, e.tender(t), "tap.result.declined")
+	})
+}
+
+// wireTapProvidersForTest wires devicepay's allow-list from dp's active tap
+// entries, as Init does, and unwires it after the test.
+func wireTapProvidersForTest(t *testing.T, dp *common.Deps) {
+	t.Helper()
+	wireTapProviders(dp)
+	t.Cleanup(func() { devicepay.SetProviderSource(nil) })
 }

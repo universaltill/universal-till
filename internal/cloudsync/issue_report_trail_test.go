@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/universaltill/universal-till/internal/actiontrail"
+	"github.com/universaltill/universal-till/internal/issuereport"
 	"github.com/universaltill/universal-till/internal/logging"
 )
 
@@ -21,7 +22,7 @@ func TestMergedLogLinesInterleavesOldestFirst(t *testing.T) {
 		{At: at(2), Method: "POST", Route: "/b", Kind: "call", Status: 500},
 		{At: at(9), Method: "GET", Route: "/c", Kind: "page", Status: 200},
 	}
-	got := mergedLogLines(logs, trail)
+	got := mergedLogLines(logs, trail, nil)
 	if len(got) != 5 {
 		t.Fatalf("len %d: %v", len(got), got)
 	}
@@ -40,7 +41,7 @@ func TestMergedLogLinesNoTrailSameLinesOldestFirst(t *testing.T) {
 		{At: base.Add(2 * time.Second), Level: "ERROR", Msg: "b"},
 		{At: base, Level: "WARN", Msg: "a"},
 	}
-	got := mergedLogLines(logs, nil)
+	got := mergedLogLines(logs, nil, nil)
 	if len(got) != 2 || !strings.HasSuffix(got[0], "\tWARN\ta") || !strings.HasSuffix(got[1], "\tERROR\tb") {
 		t.Fatalf("%v", got)
 	}
@@ -48,8 +49,31 @@ func TestMergedLogLinesNoTrailSameLinesOldestFirst(t *testing.T) {
 
 func TestMergedLogLinesRedactsActionLines(t *testing.T) {
 	e := actiontrail.Entry{At: time.Now().UTC(), Method: "GET", Route: "/x Bearer abcdefghijklmnopqrstuvwx", Kind: "page", Status: 200}
-	got := mergedLogLines(nil, []actiontrail.Entry{e})
+	got := mergedLogLines(nil, []actiontrail.Entry{e}, nil)
 	if len(got) != 1 || strings.Contains(got[0], "abcdefghijklmnopqrstuvwx") {
 		t.Fatalf("not redacted: %v", got)
+	}
+}
+
+func TestMergedLogLines_RestartLineSortedByTime(t *testing.T) {
+	base := time.Now().UTC().Truncate(time.Second)
+	logs := []logging.Problem{
+		{At: base.Add(10 * time.Second), Level: "ERROR", Msg: "late"},
+		{At: base, Level: "WARN", Msg: "early"},
+	}
+	r := &issuereport.Restart{At: base.Add(5 * time.Second), Mechanism: "reexec", Platform: "linux"}
+	got := mergedLogLines(logs, nil, r)
+	if len(got) != 3 {
+		t.Fatalf("%v", got)
+	}
+	want := r.At.Format("2006-01-02T15:04:05Z07:00") + "\trestart\tmechanism=reexec platform=linux"
+	if got[1] != want {
+		t.Fatalf("line 1 = %q, want %q", got[1], want)
+	}
+}
+
+func TestMergedLogLines_NilRestartUnchanged(t *testing.T) {
+	if got := mergedLogLines(nil, nil, nil); len(got) != 0 {
+		t.Fatalf("%v", got)
 	}
 }

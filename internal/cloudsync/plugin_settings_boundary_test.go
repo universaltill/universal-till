@@ -91,7 +91,8 @@ func TestPluginSettingsReportHasOneCaller(t *testing.T) {
 // plugin-settings writer: the repository itself, the settings page (the
 // operator's own edit, bumps ver/origin till), the cloud directive wiring
 // (pluginsecretapply, stores the cloud's ver), the tax-takeaway import merge
-// and the WASM secret_set host function (both till-side edits, bump ver).
+// and the WASM secret_set host function (both till-side edits, bump ver) and the provider-connect pairing, which writes
+// the declared credential-source setting (also a till-side edit, bumps ver).
 // A new writer must be added here deliberately, with its versioning decided.
 // (The LAN replica applies primary rows with raw SQL inside internal/data and
 // never originates a value: it keeps the primary's ver and origin.)
@@ -101,6 +102,7 @@ func TestPluginSettingsWritersAreNamed(t *testing.T) {
 		"internal/pages/plugin_settings_page.go": true,
 		"internal/pages/cloud_plugin_secret.go":  true,
 		"internal/pages/import_page.go":          true,
+		"internal/pages/provider_connect.go":     true, // the declared credential-source setting after a pairing: a till-side edit, bumps ver/origin till
 		"internal/plugins/wasm_secret_set.go":    true,
 	}
 	callers := []string{".SavePluginSettingsBatch(", ".UpsertPluginSetting(", ".UpsertPluginSettingScoped(", ".MergeAdditiveJSONMapSetting("}

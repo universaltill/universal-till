@@ -654,12 +654,15 @@
     <script defer src="/public/vendor/htmx.min.js?v=X"></script>
     <script defer src="/public/vendor/alpine.min.js?v=X"></script>
     <script defer src="/public/qr-scan.js?v=X"></script>
+    <script defer src="/public/time-grid-math.js?v=X"></script>
     <script defer src="/public/app.js?v=X"></script>
     <script defer src="/public/join-scan.js?v=X"></script>
     <script defer src="/public/card-reader-picker.js?v=X"></script>
     <script defer src="/public/till-confirm.js?v=X"></script>
     <script defer src="/public/item-gallery.js?v=X"></script>
     <script defer src="/public/pairing-stream.js?v=X"></script>
+    
+    <script defer src="/public/osk-layouts.js?v=X"></script>
     <script defer src="/public/osk.js?v=X"></script>
     <script defer src="/public/cursor.js?v=X"></script>
     
@@ -693,6 +696,9 @@
     
     <script defer src="/public/tour.js?v=X"></script>
     
+    <script defer src="/public/customer-search.js?v=X"></script>
+    <script defer src="/public/customer-field.js?v=X"></script>
+    
     <script defer src="/public/android-update.js?v=X"></script>
     
     <script defer src="/public/inline-actions.js?v=X"></script>
@@ -703,7 +709,8 @@
         data-currency="GBP" data-currency-decimals="2"
         data-currency-display="£" data-currency-suffix=""
         data-number-thousands="," data-number-decimal="." data-number-digits="" data-number-grouping=""
-        data-osk="auto"
+        data-osk="auto" data-osk-language="Keyboard language"
+        data-osk-invalid-email="Enter a valid email address." data-osk-invalid-number="Enter a valid number."
         data-order-type-prompt-mode="top"
         data-notice-dismiss="Dismiss"
         data-show-more="More" data-show-less="Less"
@@ -1382,7 +1389,7 @@
             <div id="image-file-name" class="muted" aria-live="polite" style="min-height:1.2rem"></div>
             
             
-            <button class="btn" type="submit">Upload Image</button>
+            <button class="btn" type="submit" id="image-upload-btn" disabled>Upload Image</button>
             <div id="image-msg" class="muted" style="min-height:1.2rem"></div>
           </form>
 
@@ -2506,13 +2513,15 @@
   
   
   
-  function renderNotice(el, level, text) {
+  function renderNotice(el, level, text, persist) {
     if (!el) return;
     el.textContent = '';
     if (!text) return;
     var notice = document.createElement('div');
     notice.className = 'pos-notice ' + level;
     notice.setAttribute('role', level === 'error' ? 'alert' : 'status');
+    
+    if (persist) notice.setAttribute('data-persist', '');
     var body = document.createElement('span');
     body.className = 'notice-text';
     body.textContent = text;
@@ -2674,6 +2683,18 @@
       openModal();
     });
   }
+  
+  
+  
+  UT.ready(function () {
+    var qs = new URLSearchParams(location.search);
+    if (qs.get('quick') === '1') {
+      var q = document.createElement('input');
+      q.type = 'hidden'; q.name = 'quick'; q.value = '1';
+      form.appendChild(q);
+    }
+    if (qs.get('new') === '1' && addBtn) addBtn.click();
+  });
 
   
   
@@ -3132,7 +3153,7 @@
   var viewfinderCancelBtn = document.getElementById('image-viewfinder-cancel-btn');
   var viewfinderMsg = document.getElementById('image-viewfinder-msg');
   var cameraBtn = document.getElementById('image-camera-btn');
-  var VIEWFINDER_MSG = { notReady: "Camera not ready yet — try again in a moment.", addPhoto: "Add photo" };
+  var VIEWFINDER_MSG = { notReady: "Camera not ready yet — try again in a moment.", addPhoto: "Add photo", unavailable: "Camera not available. Choose a file." };
   var viewfinderStream = null;
   
   
@@ -3183,6 +3204,7 @@
     
     if (window.utPhotoCutout) window.utPhotoCutout.reset('image-cutout');
     paintExistingCutout();
+    syncUploadBtn();
   }
   
   
@@ -3195,11 +3217,17 @@
   function offerCutout(autoSave) {
     imageFileInput.dispatchEvent(new CustomEvent('photo-cutout:pick', { bubbles: true, detail: { autoSave: autoSave } }));
   }
+  
+  var imageUploadBtn = document.getElementById('image-upload-btn');
+  function syncUploadBtn() {
+    if (imageUploadBtn) imageUploadBtn.disabled = !(imageFileInput.files && imageFileInput.files.length);
+  }
   function showPendingFile(file) {
     var url = URL.createObjectURL(file);
     showImagePreview(url);
     pendingPreviewURL = url;
     paintExistingCutout();
+    syncUploadBtn();
   }
   
   
@@ -3244,8 +3272,17 @@
   }
   function openViewfinder() {
     viewfinderBusy = true;
+    var cameraGaveUp = false, cameraTimer = setTimeout(function () {
+      
+      
+      cameraGaveUp = true; viewfinderBusy = false;
+      document.getElementById('image-msg').textContent = VIEWFINDER_MSG.unavailable;
+    }, 5000);
     navigator.mediaDevices.getUserMedia({ video: { facingMode: viewfinderFacing() } })
       .then(function (stream) {
+        clearTimeout(cameraTimer);
+        if (cameraGaveUp) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+        document.getElementById('image-msg').textContent = '';
         viewfinderStream = stream;
         viewfinderVideo.srcObject = stream;
         viewfinder.hidden = false;
@@ -3259,7 +3296,13 @@
         viewfinderVideo.play().catch(function () {});
         viewfinderCaptureBtn.focus();
       })
-      .catch(function () { viewfinderBusy = false; imageFileCamera.click(); });
+      .catch(function () {
+        clearTimeout(cameraTimer);
+        viewfinderBusy = false;
+        if (cameraGaveUp) return;
+        document.getElementById('image-msg').textContent = VIEWFINDER_MSG.unavailable;
+        imageFileCamera.click();
+      });
   }
 
   
@@ -3401,7 +3444,25 @@
   
   
   if (imageFileInput) imageFileInput.addEventListener('photo-cutout:cleared', paintExistingCutout);
+  
+  
+  
+  var bigPickReplayed = false;
   imageFileInput.addEventListener('change', function (ev) {
+    var f = this.files && this.files[0];
+    if (bigPickReplayed) { bigPickReplayed = false; return; }
+    if (!f || f.size <= 1536 * 1024) return;
+    ev.stopImmediatePropagation();
+    shrinkPhoto(f).then(function (small) {
+      var dt = new DataTransfer();
+      dt.items.add(small);
+      imageFileInput.files = dt.files;
+      bigPickReplayed = true;
+      imageFileInput.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  });
+  imageFileInput.addEventListener('change', function (ev) {
+    syncUploadBtn();
     if (this.files && this.files[0]) { imageFileNameEl.textContent = this.files[0].name; showPendingFile(this.files[0]); }
     if (appleTouch && this.files && this.files[0]) {
       
@@ -3444,6 +3505,7 @@
         if (document.getElementById('image-item-id').value === id) {
           imageFileInput.value = '';
           imageFileNameEl.textContent = '';
+          syncUploadBtn();
         }
         
         
@@ -3500,7 +3562,7 @@
       
       
       
-      renderNotice(builtinIconMsg, 'info', isCustom ? NOTICE_MSG.builtinIconPhotoActive : '');
+      renderNotice(builtinIconMsg, 'info', isCustom ? NOTICE_MSG.builtinIconPhotoActive : '', true);
     }
     builtinIconGrid.querySelectorAll('.builtin-icon-tile').forEach(function (btn) {
       var icon = btn.dataset.icon;
@@ -3969,7 +4031,8 @@
       
       <span class="sb-item sb-conn" id="sb-conn" data-testid="status-indicator"
             data-conn-online="Online" data-conn-offline="Offline"
-            data-conn-no-internet="No internet">
+            data-conn-no-internet="No internet"
+            data-conn-reason-title="The last check of the cloud failed (%s)">
         <span class="sb-dot" aria-hidden="true"></span>
         <span class="sb-conn-text">Online</span>
       </span>
@@ -4009,15 +4072,33 @@
         
         var NET_STATUS_URL = '/ui/net-status';
         var net = window.__utNet || (window.__utNet = { reach: null, timer: null, poll: null });
+        
+        
+        
+        
+        
+        var RECENT_SYNC_S = 300;
+        function recentSync() {
+          if (net.syncAge == null || net.syncAt == null) return false;
+          var age = net.syncAge + (Date.now() - net.syncAt) / 1000;
+          return age >= 0 && age < RECENT_SYNC_S;
+        }
         function update() {
           var online = navigator.onLine;
           
           
           
           var linked = bar && bar.classList.contains('has-link');
-          if (online && !linked && net.reach === false) {
+          el.removeAttribute('title');
+          
+          
+          
+          if (online && !linked && net.reach === false && !recentSync()) {
             el.classList.add('is-offline');
             txt.textContent = noNet;
+            
+            var tpl = el.getAttribute('data-conn-reason-title');
+            if (net.reason && tpl) el.setAttribute('title', tpl.replace('%s', net.reason));
             return;
           }
           el.classList.toggle('is-offline', !online);
@@ -4033,6 +4114,10 @@
               if (!j || !j.data || !('cloud_reachable' in j.data)) return;
               var v = j.data.cloud_reachable;
               net.reach = (v === true || v === false) ? v : null;
+              net.reason = (typeof j.data.reason === 'string') ? j.data.reason : null;
+              var age = j.data.last_sync_age_s;
+              net.syncAge = (typeof age === 'number') ? age : null;
+              net.syncAt = (typeof age === 'number') ? Date.now() : null;
               update();
             })
             .catch(function () {   });
@@ -5440,6 +5525,52 @@
       }
       document.addEventListener('htmx:responseError', failed);
       document.addEventListener('htmx:sendError', failed);
+      
+      
+      
+      var redraw = null;
+      
+      
+      document.addEventListener('htmx:afterSwap', function (e) {
+        if (e.detail && e.detail.target === view) view.scrollTop = 0;
+      });
+      document.addEventListener('htmx:afterSettle', function (e) {
+        var t = e.detail && e.detail.target;
+        if (ov.hidden || !route || !t || t.id !== 'basket' || !window.htmx) return;
+        if (!view.querySelector('.plugin-overlay-suggestions')) return;
+        clearTimeout(redraw);
+        redraw = setTimeout(function () {
+          window.htmx.ajax('GET', route, { target: view, swap: 'innerHTML' });
+        }, 150);
+      });
+      
+      
+      
+      
+      var want = '';
+      try { want = new URL(location.href).searchParams.get('plugin_overlay') || ''; } catch (err) { want = ''; }
+      function openWanted() {
+        if (!want) return;
+        var bs = document.querySelectorAll('[data-ut-plugin-overlay]');
+        for (var i = 0; i < bs.length; i++) {
+          if (bs[i].getAttribute('hx-get') === want) {
+            want = '';
+            bs[i].click();
+            return;
+          }
+        }
+      }
+      if (want) {
+        try {
+          var u = new URL(location.href);
+          u.searchParams.delete('plugin_overlay');
+          history.replaceState(history.state, '', u.pathname + u.search + u.hash);
+        } catch (err) {   }
+        document.addEventListener('htmx:afterSettle', openWanted);
+        openWanted();
+        
+        setTimeout(function () { want = ''; }, 10000);
+      }
       closeBtn.addEventListener('click', close);
       ov.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') { e.stopPropagation(); close(); }

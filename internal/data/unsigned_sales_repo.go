@@ -167,6 +167,37 @@ type SigningOutage struct {
 	UnsignedCount int
 }
 
+// DurationSeconds is the outage's length. It reports false while the outage
+// lasts, when either time does not parse, or when the span is negative.
+func (o SigningOutage) DurationSeconds() (int64, bool) {
+	if o.EndedAt == "" {
+		return 0, false
+	}
+	start, err := time.Parse(time.RFC3339, o.StartedAt)
+	if err != nil {
+		return 0, false
+	}
+	end, err := time.Parse(time.RFC3339, o.EndedAt)
+	if err != nil {
+		return 0, false
+	}
+	d := int64(end.Sub(start) / time.Second)
+	if d < 0 {
+		return 0, false
+	}
+	return d, true
+}
+
+// HasOpenSigningOutage reports whether an outage is open right now.
+func (r *POSRepo) HasOpenSigningOutage(ctx context.Context) (bool, error) {
+	var has bool
+	if err := r.db.QueryRowContext(ctx,
+		`SELECT EXISTS(SELECT 1 FROM fiscal_signing_outages WHERE ended_at IS NULL)`).Scan(&has); err != nil {
+		return false, fmt.Errorf("check open signing outage: %w", err)
+	}
+	return has, nil
+}
+
 // OpenSigningOutage records the start of an outage unless one is already open
 // (one open outage at a time; the first reason stays). Reports whether a new
 // row was written.

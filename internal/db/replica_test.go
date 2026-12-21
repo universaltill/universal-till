@@ -784,3 +784,30 @@ VALUES (?, ?, ?, 'sale', 'GBP', 100, 0, 20, 120, '2026-01-02T03:04:05Z', ?)`, id
 		t.Fatalf("%d join-snapshot markers a main-till restore would re-queue, want 0", requeueable)
 	}
 }
+
+// Owner 2026-12-20: the main till's own comp/waste stock movements arrive in
+// the join copy; the replica must never journal them back as its own.
+func TestApplyReplicaIdentityStartsShrinkageStockPushCursorAtJoin(t *testing.T) {
+	paths.Init(t.TempDir())
+	t.Cleanup(func() { paths.Init("") })
+
+	path := filepath.Join(t.TempDir(), "data", "unitill-pos.db")
+	d, err := Open(path)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer d.Close()
+	if err := StageReplicaIdentity(path, ReplicaIdentity{
+		PrimaryURL: "http://primary.local", TillID: "till-2", Bearer: "b", ReceiptPrefix: "T2-",
+	}); err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	if applied, err := ApplyReplicaIdentity(d.DB, path); err != nil || !applied {
+		t.Fatalf("apply: applied=%v err=%v", applied, err)
+	}
+	var cursor string
+	_ = d.QueryRow(`SELECT value FROM settings WHERE key = 'sync.shrinkage_stock_push_cursor'`).Scan(&cursor)
+	if at, id, ok := strings.Cut(cursor, "|"); !ok || id != "" || at == "" {
+		t.Fatalf("sync.shrinkage_stock_push_cursor = %q, want \"<join time>|\"", cursor)
+	}
+}

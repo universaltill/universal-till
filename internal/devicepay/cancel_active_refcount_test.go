@@ -89,3 +89,23 @@ func TestCancelActive_SameKeyRepeatKeepsTheLiveCollectCancellable(t *testing.T) 
 		t.Fatal("nothing is in flight any more: CancelActive must report false")
 	}
 }
+
+// ut-docs#8118: the till-restart gate asks whether any collect is in flight.
+func TestCollectActive(t *testing.T) {
+	if CollectActive() {
+		t.Fatal("CollectActive with no collect")
+	}
+	done := markActive("k")
+	done2 := markActive("k")
+	if !CollectActive() {
+		t.Fatal("CollectActive must be true while a collect runs")
+	}
+	done()
+	if !CollectActive() {
+		t.Fatal("still one collect for the key")
+	}
+	done2()
+	if CollectActive() {
+		t.Fatal("CollectActive after every collect returned")
+	}
+}

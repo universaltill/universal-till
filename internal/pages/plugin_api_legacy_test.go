@@ -10,8 +10,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/plugins"
 )
 
 // --- helpers for the legacy inline handlers in registerPluginAPI ----------
@@ -300,5 +302,43 @@ func TestLegacyPermissionsAndTrust_MalformedFormBodyIsLocalized(t *testing.T) {
 				t.Fatalf("%s malformed-form error body leaked raw error text: %q", c.name, rec.Body.String())
 			}
 		})
+	}
+}
+
+// Reader bug 2026-12-13: a manager could Revoke device:tap_to_pay from the
+// on-reader app, killing card payment there with no hint. The two
+// permissions the built-in reader needs stay granted on the reader channel.
+func TestReaderChannel_CannotRevokeTapPermissions(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	srv := legacyMarketplaceStub(t, nil, nil)
+	mux, d := newLegacyMux(t, srv.URL)
+	seedInstalledPlugin(t, d.Db, "com.test.tap", "1.0.0")
+	for i, p := range []string{plugins.TapDevicePermission, plugins.BrokerNetPermission} {
+		if _, err := d.Db.Exec(`INSERT INTO plugin_permissions(id, plugin_id, permission, granted) VALUES (?, 'com.test.tap', ?, 1)`, "rp"+string(rune('a'+i)), p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	revoke := func(p string) int {
+		return postForm(mux, "/api/plugins/permissions/revoke", url.Values{"plugin_id": {"com.test.tap"}, "permission": {p}}, nil).Code
+	}
+	if c := revoke(plugins.TapDevicePermission); c != http.StatusOK {
+		t.Fatalf("off the reader channel the revoke must still work, got %d", c)
+	}
+	if _, err := d.Db.Exec(`UPDATE plugin_permissions SET granted=1`); err != nil {
+		t.Fatal(err)
+	}
+	defer buildinfo.OverrideChannelForTest(buildinfo.ChannelReader)()
+	for _, p := range []string{plugins.TapDevicePermission, plugins.BrokerNetPermission} {
+		if c := revoke(p); c != http.StatusForbidden {
+			t.Errorf("revoke %s on the reader = %d, want 403", p, c)
+		}
+	}
+	var granted int
+	_ = d.Db.QueryRow(`SELECT COUNT(*) FROM plugin_permissions WHERE plugin_id='com.test.tap' AND granted=1`).Scan(&granted)
+	if granted != 2 {
+		t.Fatalf("%d permissions still granted, want 2", granted)
+	}
+	if c := postForm(mux, "/api/plugins/permissions/revoke", url.Values{"plugin_id": {"com.test.tap"}, "permission": {"pos.read"}}, nil).Code; c == http.StatusForbidden {
+		t.Error("other permissions must not be locked on the reader")
 	}
 }

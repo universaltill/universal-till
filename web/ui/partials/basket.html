@@ -259,7 +259,7 @@
       </thead>
       <tbody id="basket-lines">
         {{ if .Lines }}
-          {{ range .Lines }}
+          {{ range $li, $ln := .Lines }}
             <tr>
               <td>
                 <div class="line-item">
@@ -519,9 +519,9 @@
                   <dialog class="modifier-modal shrinkage-sheet" data-ut-focus-trap>
                     <p class="shrinkage-sheet-prompt">{{ T "shrinkage.prompt" }}</p>
                     <div class="shrinkage-sheet-actions">
-                      <button type="button" class="btn danger" hx-post="/api/pos/remove" hx-vals='{{ jsonVals "key" .LineKey "reason" "void" }}' hx-target="#shrinkage-hint" hx-swap="innerHTML" hx-sync="#basket:replace">{{ T "shrinkage.reason.void" }}</button>
-                      <button type="button" class="btn danger" hx-post="/api/pos/remove" hx-vals='{{ jsonVals "key" .LineKey "reason" "comp" }}' hx-target="#shrinkage-hint" hx-swap="innerHTML" hx-sync="#basket:replace">{{ T "shrinkage.reason.comp" }}</button>
-                      <button type="button" class="btn danger" hx-post="/api/pos/remove" hx-vals='{{ jsonVals "key" .LineKey "reason" "waste" }}' hx-target="#shrinkage-hint" hx-swap="innerHTML" hx-sync="#basket:replace">{{ T "shrinkage.reason.waste" }}</button>
+                      <button type="button" class="btn danger shrinkage-reason shrinkage-reason-void" hx-post="/api/pos/remove" hx-vals='{{ jsonVals "key" .LineKey "reason" "void" }}' hx-target="#shrinkage-hint" hx-swap="innerHTML" hx-sync="#basket:replace" data-reason="void" aria-labelledby="shr-void-l-{{ $li }}" aria-describedby="shr-void-h-{{ $li }}"><span class="btn-ico" aria-hidden="true">{{ icon "rotate-ccw" }}</span><span class="shrinkage-reason-text"><span class="shrinkage-reason-label" id="shr-void-l-{{ $li }}">{{ T "shrinkage.reason.void" }}</span><span class="shrinkage-reason-hint" id="shr-void-h-{{ $li }}">{{ T "shrinkage.reason.void_hint" }}</span></span></button>
+                      <button type="button" class="btn danger shrinkage-reason shrinkage-reason-comp" hx-post="/api/pos/remove" hx-vals='{{ jsonVals "key" .LineKey "reason" "comp" }}' hx-target="#shrinkage-hint" hx-swap="innerHTML" hx-sync="#basket:replace" data-reason="comp" aria-labelledby="shr-comp-l-{{ $li }}" aria-describedby="shr-comp-h-{{ $li }}"><span class="btn-ico" aria-hidden="true">{{ icon "gift" }}</span><span class="shrinkage-reason-text"><span class="shrinkage-reason-label" id="shr-comp-l-{{ $li }}">{{ T "shrinkage.reason.comp" }}</span><span class="shrinkage-reason-hint" id="shr-comp-h-{{ $li }}">{{ T "shrinkage.reason.comp_hint" }}</span></span></button>
+                      <button type="button" class="btn danger shrinkage-reason shrinkage-reason-waste" hx-post="/api/pos/remove" hx-vals='{{ jsonVals "key" .LineKey "reason" "waste" }}' hx-target="#shrinkage-hint" hx-swap="innerHTML" hx-sync="#basket:replace" data-reason="waste" aria-labelledby="shr-waste-l-{{ $li }}" aria-describedby="shr-waste-h-{{ $li }}"><span class="btn-ico" aria-hidden="true">{{ icon "trash-2" }}</span><span class="shrinkage-reason-text"><span class="shrinkage-reason-label" id="shr-waste-l-{{ $li }}">{{ T "shrinkage.reason.waste" }}</span><span class="shrinkage-reason-hint" id="shr-waste-h-{{ $li }}">{{ T "shrinkage.reason.waste_hint" }}</span></span></button>
                     </div>
                     <div class="modifier-actions">
                       <button type="button" class="btn secondary shrinkage-sheet-cancel">{{ T "common.cancel" }}</button>
@@ -555,7 +555,19 @@
          plugin) paired against a money figure in a half-width 2-col cell
          wraps to 2 lines and drags the whole row taller with it
          (independent review, 2026-08-30). -->
-    {{ if .CustomerName }}<div class="totals-customer">{{ T "basket.customer" }}: {{ .CustomerName }}</div>{{ end }}
+    {{/* Owner 2026-12-16: an attached customer shows the customer card (latest
+         note, Notes, History; web/ui/partials/customer_card.html), loaded for
+         staff by GET /ui/customer-card/{id}. hx-preserve keeps the loaded card
+         across basket swaps (one load per customer, no flicker per scan); the
+         id carries the customer, so a new customer loads a new card. The
+         basket fragment itself never carries note text. */}}
+    {{ if .CustomerID }}<div class="totals-customer cust-card-slot">
+      <div id="cust-card-{{ .CustomerID }}" hx-preserve="true" hx-get="/ui/customer-card/{{ .CustomerID }}" hx-trigger="load, ut-customer-notes-changed from:body" hx-swap="innerHTML">
+        <div class="cust-card"><div class="cust-card-head"><strong class="cust-card-name">{{ T "basket.customer" }}: <bdi>{{ .CustomerName }}</bdi></strong></div></div>
+      </div>
+      <button type="button" class="btn secondary cust-card-remove" hx-delete="/api/basket/customer" hx-target="#basket" hx-swap="outerHTML" hx-sync="#basket:replace">{{ T "customers.picker.detach" }}</button>
+    </div>
+    {{ else if .CustomerName }}<div class="totals-customer"><span>{{ T "basket.customer" }}: <bdi>{{ .CustomerName }}</bdi></span></div>{{ end }}
     <div>{{ T "basket.subtotal" }}: {{ money .Subtotal }}</div>
     {{ if gt .Discount 0 }}
       <div>

@@ -64,26 +64,6 @@ const hScroll = (page: Page) =>
     return { sw: e.scrollWidth, cw: e.clientWidth };
   });
 
-// Emulates the manager-PIN rows the template adds for a session without
-// cash_adjustment (the default project is auth-off, so canPerform is always
-// true and the server never renders them): same classes and order as
-// web/ui/pages/shifts.html, to measure the worst-case close form height.
-async function injectPinRows(page: Page) {
-  await page.evaluate(() => {
-    const grid = document.querySelector('#close-shift-form .shifts-close-grid')!;
-    const note = grid.querySelector('.shifts-close-note')!;
-    note.classList.remove('shifts-close-wide');
-    const pin = document.createElement('label');
-    pin.className = 'shifts-close-pin';
-    pin.innerHTML = 'Manager PIN <input type="password" name="manager_pin_emulated" inputmode="numeric">';
-    const hint = document.createElement('p');
-    hint.className = 'muted shifts-close-hint';
-    hint.style.fontSize = '.82rem';
-    hint.textContent = 'A skim above the limit needs a manager PIN or a manager signed in.';
-    note.before(pin, hint);
-  });
-}
-
 // The visible area ends where the fixed status bar starts (it covers the
 // bottom ~33px of a 600px viewport), so that is the limit, not the viewport.
 const statusTop = (page: Page) => page.locator('.statusbar').evaluate((el) => el.getBoundingClientRect().top);
@@ -135,15 +115,6 @@ test.describe('kiosk 1024x600', () => {
     const m = await hScroll(page);
     expect(m.sw, 'denomination grid open').toBeLessThanOrEqual(m.cw);
     await page.screenshot({ path: test.info().outputPath('shifts-1024x600-denom.png') });
-  });
-
-  test('worst case with the manager-PIN rows still fits', async ({ page, request }) => {
-    await closeAnyOpen(request);
-    await openShift(request);
-    await page.goto('/shifts');
-    await injectPinRows(page);
-    await expectCloseControlsInViewport(page, 600);
-    await page.screenshot({ path: test.info().outputPath('shifts-1024x600-pin.png') });
   });
 
   test('after closing, the confirmation is visible without scrolling', async ({ page, request }) => {

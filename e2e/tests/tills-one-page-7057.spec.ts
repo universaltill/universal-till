@@ -63,7 +63,7 @@ test.describe('tills & devices page (ut-docs#7057)', () => {
     const id = (await seeded.json()).data.id;
     try {
       await gotoTillsSection(page, 'add');
-      await expect(page.locator('#tills-pairing-card tr', { hasText: name })).toHaveCount(1);
+      await expect(page.locator('#tills-pairing-card .pairing-item', { hasText: name })).toHaveCount(1);
       await expect(page.locator('#tills-pairing-card')).toContainText(/already enrolled/i);
     } finally {
       await request.post(`/api/sync/pair-requests/${id}/deny`);
@@ -95,11 +95,11 @@ test.describe('tills & devices page (ut-docs#7057)', () => {
       const reqId = (await seeded.json()).data.id;
 
       await gotoTillsSection(page, 'add');
-      const card = page.locator('#tills-pairing-card tr', { hasText: name });
+      const card = page.locator('#tills-pairing-card .pairing-item', { hasText: name });
       await expect(card).toHaveCount(1);
       await card.locator('input[name="manager_pin"]').fill(ADMIN_PIN);
       await card.getByRole('button', { name: /approve/i }).click();
-      await expect(page.locator('#tills-pairing-card tr', { hasText: name }).getByRole('button', { name: /approve/i })).toHaveCount(0);
+      await expect(page.locator('#tills-pairing-card .pairing-item', { hasText: name }).getByRole('button', { name: /approve/i })).toHaveCount(0);
 
       // The joining device collects its token and enrols under the same name.
       const polled = await request.get(`/api/sync/pair-requests/${reqId}`, { headers: { 'X-UT-Pair-Request-Secret': secret } });

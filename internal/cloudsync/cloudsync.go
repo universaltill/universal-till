@@ -205,6 +205,17 @@ type Hooks struct {
 	CreateStockLocation    func(ctx context.Context, name string) (string, error)
 	RenameStockLocation    func(ctx context.Context, id, name string) (string, error)
 	SetStockLocationActive func(ctx context.Context, id string, active bool) (string, error)
+	// SaveKitchenStation and SetKitchenStationEnabled handle
+	// "save_kitchen_station" {id?, name, destination_type} and
+	// "set_kitchen_station_enabled" {station_id, enabled}: my.'s kitchen
+	// stations node (ADR-0255 Proposed, class 3b). Main-till only
+	// (kitchen_stations is primary-wins synced), through the same POSRepo
+	// calls the /kitchen-stations page makes, audited and idempotent. The
+	// printer address never travels: a station that prints is created
+	// disabled until the address is chosen on this till. Stations are only
+	// ever soft-disabled. See pages.cloudSaveKitchenStation & co.
+	SaveKitchenStation       func(ctx context.Context, id, name, destinationType string) (string, error)
+	SetKitchenStationEnabled func(ctx context.Context, id string, enabled bool) (string, error)
 	// SetRegisterLocation handles "set_register_location" {register_id,
 	// location_id} (ut-docs#3642): which stock location a register takes
 	// stock from, from my.'s registers node. locationID "" unassigns. Main-till
@@ -363,6 +374,14 @@ type Hooks struct {
 	// enroll.DeviceName reads for this till's role, audited. An unchanged
 	// name is applied with no write.
 	RenameTill func(ctx context.Context, name string) (string, error)
+	// SaveShopDetails handles "save_shop_details" (ut-docs#7725): the owner
+	// edited the shop details on my. The cloud never writes its copy
+	// itself; it queues {request_id, base_rev, values} (values: a JSON object
+	// string of ONLY the changed fields, "" clears one) for the main till,
+	// which applies each field the till has not changed since it last saw the
+	// cloud copy and keeps the rest (the till wins). The returned message is
+	// the short result JSON {"applied":[...],"kept":[...]}: no values.
+	SaveShopDetails func(ctx context.Context, baseRev int64, values map[string]string) (string, error)
 	// PrintReport handles "print_report" (ut-docs#2537): print a report
 	// the cloud already computed on this till's receipt printer. Tick
 	// already skipped it unless its device_id is this till's own, so it
@@ -1155,6 +1174,20 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 			return "failed", "missing name"
 		}
 		msg, err = hooks.RenameTill(ctx, name)
+	case "save_shop_details":
+		if hooks.SaveShopDetails == nil {
+			return "failed", "save_shop_details is not supported on this till"
+		}
+		var values map[string]string
+		if raw := str("values"); raw == "" || json.Unmarshal([]byte(raw), &values) != nil || len(values) == 0 || len(values) > 12 {
+			return "failed", "values must be a JSON object of the changed fields"
+		}
+		baseRev, ok := fnum("base_rev")
+		if !ok || baseRev < 0 {
+			return "failed", "base_rev must be a whole number"
+		}
+		msg, err = hooks.SaveShopDetails(ctx, int64(baseRev), values)
+		noteReason(ctx, err)
 	case "print_report":
 		if hooks.PrintReport == nil {
 			return "failed", "print_report is not supported on this till"
@@ -1219,6 +1252,36 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 			return "failed", "missing or invalid active"
 		}
 		msg, err = hooks.SetStockLocationActive(ctx, id, *active)
+	case "save_kitchen_station":
+		if hooks.SaveKitchenStation == nil {
+			return "failed", "save_kitchen_station is not supported on this till"
+		}
+		// id is optional (empty = create); name and destination_type are
+		// required. The hook validates the destination vocabulary.
+		name := str("name")
+		if name == "" {
+			return "failed", "missing name"
+		}
+		dest := str("destination_type")
+		if dest == "" {
+			return "failed", "missing destination_type"
+		}
+		msg, err = hooks.SaveKitchenStation(ctx, str("id"), name, dest)
+	case "set_kitchen_station_enabled":
+		if hooks.SetKitchenStationEnabled == nil {
+			return "failed", "set_kitchen_station_enabled is not supported on this till"
+		}
+		id := str("station_id")
+		if id == "" {
+			return "failed", "missing station_id"
+		}
+		// Required, never defaulted: an absent flag must not read as
+		// "disable".
+		enabled, ok := payload(d.Payload).optBool("enabled")
+		if !ok || enabled == nil {
+			return "failed", "missing or invalid enabled"
+		}
+		msg, err = hooks.SetKitchenStationEnabled(ctx, id, *enabled)
 	case "set_register_location":
 		if hooks.SetRegisterLocation == nil {
 			return "failed", "set_register_location is not supported on this till"
@@ -1441,6 +1504,9 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 			}
 		}
 		msg, err = hooks.SetCatalogImage(ctx, img)
+		if errors.Is(err, ErrNotOnTillYet) {
+			return statusNotYet, err.Error() // handleGenericDirective applies the grace
+		}
 	case "delete_category":
 		if hooks.DeleteCategory == nil {
 			return "failed", "delete_category is not supported on this till"
@@ -2197,13 +2263,54 @@ func recordShopDetailsAnswer(ctx context.Context, settings *data.SettingsRepo, r
 	}
 	sharing, _ := block["sharing"].(string)
 	state, at := shopdetails.ClassifyAnswer(raw, sharing, now)
-	if err := settings.SetMany(ctx, map[string]string{
+	kv := map[string]string{
 		shopdetails.KeyCloudState:  state,
 		shopdetails.KeyCloudAt:     at,
 		shopdetails.KeyCloudReport: shopdetails.Digest(block),
-	}); err != nil {
-		logging.L().Debugf("cloudsync: shop details answer not recorded: %v", err)
 	}
+	kv, filled := shopDetailsProfileFromAnswer(ctx, settings, kv, raw, sharing, now)
+	if err := settings.SetMany(ctx, kv); err != nil {
+		logging.L().Debugf("cloudsync: shop details answer not recorded: %v", err)
+		return
+	}
+	if filled > 0 {
+		logging.L().Infof("cloudsync: %d empty shop detail field(s) filled from the cloud profile", filled)
+	}
+}
+
+// shopDetailsProfileFromAnswer adds the cloud profile handling to the keys
+// recordShopDetailsAnswer writes (ut-docs#7725, contract-shop-details-sync):
+//   - sharing on and the answer carries cloud_profile: store it verbatim
+//     (values, updated_at, rev) under shopdetails.KeyCloudProfile; an answer
+//     without one leaves the stored copy alone;
+//   - sharing off: the stored copy is deleted (a withdrawal is honoured);
+//   - a paid shop (Local Plus and up) also takes the cloud's values into the
+//     fields that are EMPTY on the till; a field the till has stays as it is
+//     (the till wins), nothing is overwritten.
+//
+// It returns the keys to write and how many fields were filled.
+func shopDetailsProfileFromAnswer(ctx context.Context, settings *data.SettingsRepo, kv map[string]string, raw json.RawMessage, sharing string, now time.Time) (map[string]string, int) {
+	if sharing == shopdetails.SharingOff {
+		kv[shopdetails.KeyCloudProfile] = ""
+		return kv, 0
+	}
+	if sharing != shopdetails.SharingOn {
+		return kv, 0
+	}
+	cp, ok := shopdetails.ParseAnswerProfile(raw)
+	if !ok {
+		return kv, 0
+	}
+	kv[shopdetails.KeyCloudProfile] = cp.Encode()
+	if !entitlement.PlanAtLeast(entitlement.EffectivePlan(ctx, settings, now), entitlement.PlanLocalPlus) {
+		return kv, 0
+	}
+	get := func(k string) string { v, _, _ := settings.Get(ctx, k); return v }
+	fill := shopdetails.FillEmpty(get, cp)
+	for k, v := range fill {
+		kv[k] = v
+	}
+	return kv, len(fill)
 }
 
 // applyPlanRequiredCredential keeps ADR-0116 D4's one-time rotated

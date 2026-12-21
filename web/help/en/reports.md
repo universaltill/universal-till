@@ -361,12 +361,16 @@ and tap **Save**. Untick it and save to turn it off again.
 The Shifts page's "Cash adjustment / payout" form records anything that
 changes the till's expected cash outside of a sale — a float top-up, a
 till-count correction, or cash paid out of the drawer. Any adjustment that **removes** cash, whichever type is selected, needs
-the **Cash adjustments** permission (Users → Permissions) — a role without it is
-asked for a manager PIN in the form instead, since it's the same risk as an
-unapproved refund (cash leaving the drawer). The same goes for a skim to the
+the **Cash adjustments** permission (Users → Permissions) — a role without it
+sees a manager-PIN prompt after pressing **Record**, since it's the same risk
+as an unapproved refund (cash leaving the drawer). The prompt names the amount
+and the reason; a manager types their PIN there, and that approval counts only
+for exactly what the prompt shows. If you change the amount, the reason or the
+shift before approving, the till asks again. The same goes for a skim to the
 safe when closing a shift. Adding cash (a positive amount, e.g. a float
-top-up) never needs either. A bottle-deposit (Pfandrückgabe) payout always
-asks for a manager PIN.
+top-up) never needs either. A bottle-deposit (Pfandrückgabe) payout follows the
+same permission: a role with **Cash adjustments** (a manager by default)
+records it with no PIN, and any other role sees the same prompt.
 Enter the amount removed as a negative number (e.g. "-50" for a 50-unit
 payout) — on a touch till with no physical keyboard, tap the on-screen
 keyboard's "-" key first. The shift amounts (opening and closing cash, skim, adjustment) can be typed with a dot or a comma before the decimals ("-3.50" or "-3,50").
@@ -420,7 +424,7 @@ It is not a day close. Nothing is closed, reset or archived, it has no end-of-da
 3. Tap **Print day so far** to print it. The till reads the figures again at that moment, so the paper can be newer than the screen. It needs a receipt printer set up under Settings → Receipt printer; without one, or if the printer does not answer, a red "Print failed" message next to the button tells you to check the printer and tap Print day so far again, and nothing is recorded.
 4. Tap **Hide day so far** to clear the figures from the screen before you step away from a till customers can see.
 
-**Stripe fees (card payments).** When your shop takes Stripe card payments and the cloud has the day's Stripe settlement figures, one extra line appears under the paper: **Stripe fees (card payments)** and the amount Stripe reported for the day. The till only shows that figure; it does not work it out. The line is on screen only: it is not on the printout, the end-of-day report or the receipt. With cash, other card providers, your own Stripe key, no settlement figures yet, or no connection, no line appears and nothing else changes.
+**Card payment fees.** When the cloud has the day's settlement figures from your card payment provider, one extra line appears under the paper: **Card payment fees** (or the name your card plugin gives it) and the amount the provider reported for the day. The till only shows that figure; it does not work it out. The line is on screen only: it is not on the printout, the end-of-day report or the receipt. With cash, a provider that sends no settlement figures, your own provider key, no settlement figures yet, or no connection, no line appears and nothing else changes.
 
 Who can use it: the section is shown to roles with Reports access. Roles with the **End-of-day reports** permission use it directly; a role with Reports access but without that permission is asked for a manager PIN in the same dialog the till uses for other approvals, for viewing and again for printing. Roles without Reports access do not see the Day-end tab; with sign-in turned off there is no PIN. Viewing leaves no audit entry; printing does (who printed it, and who approved). Checkout is never held up while you look, and it works with no internet connection.
 
@@ -451,7 +455,11 @@ before. Two optional extras join it:
   A skim can't exceed the counted cash, and it never changes the expected
   figure — the variance always compares your count against takings
   *before* the skim, so moving money to the safe can't hide a shortage.
-  An optional reason can be recorded with it.
+  An optional reason can be recorded with it. A role without the **Cash
+  adjustments** permission sees a manager-PIN prompt after pressing **Close
+  shift** when a skim is entered; it names the counted cash and the skim, and
+  the shift closes only once a manager approves exactly those figures. A close
+  with no skim never asks.
 - **Denomination count** — an optional per-denomination count (how many
   of each coin and note) stored with the close as a count protocol, for
   shops that want the till count documented piece by piece. Leave it
@@ -536,10 +544,27 @@ the period.
 ## Shrinkage & Loss (void/comp/waste)
 
 Removing a basket line before it's paid for (tap its ✕ on the sale screen)
-now records **why** whenever the line was worth anything: pick **Void**
-(a mis-ring or the customer changed their mind), **Comp** (given to the
-customer free of charge as a goodwill gesture), or **Waste** (spoiled,
-dropped, or a kitchen mistake). A manager or admin can pick a reason
+now records **why** whenever the line was worth anything. The sheet "Why is
+this line being removed?" shows three buttons, each with an icon, its name
+and a one-line hint:
+
+- **Void** (the rotate-back arrow): the line was rung up by mistake or the
+  order changed. The item was never sold.
+- **Comp** (the gift): short for "complimentary" — the item was given to
+  the customer free of charge as a goodwill gesture, so it is not charged.
+- **Waste** (the bin): the item was spoiled, dropped or a kitchen mistake,
+  so it never reached a customer.
+
+None of the three charges the customer. **Comp** and **Waste** also take the
+removed quantity out of stock (one stock movement per removal, at the stock
+location of the till you are on, recorded under the reason comp or waste); **Void** never changes stock, because nothing left the shop. On an
+additional till the removal also reaches the main till's stock, the same way
+its sales do, once the two tills are in touch. An
+item that is not stock-tracked, or a line that is not a catalogue item, only
+gets the report row. If your shop does not allow negative stock, the stock
+goes down to zero at most; the removal itself is never refused. The choice
+also decides which row the removal is counted under in the Shrinkage & Loss
+report. A manager or admin can pick a reason
 directly; a cashier is asked for a manager's PIN first, unless their
 role holds the Void, comp & waste permission. A free/$0 promotional line skips this
 entirely — there's no loss to categorize. This is separate from a
@@ -648,7 +673,8 @@ its own.
   shows active till users and payout-only workers; the till's built-in
   system and kiosk logins and deactivated users are not offered, and a
   payout naming one is refused. Their past payouts stay in the records and
-  in the Worker filter.
+  in the Worker filter. The Worker filter lists a payout-only worker only after
+  a payout on this till names them.
 - **Suggest from staff logbook** — the button above the record form asks
   an installed plugin for per-worker tip amounts for the selected dates
   (for example from its own staff logbook) and lists them. It needs a
@@ -678,18 +704,24 @@ its own.
   the works council, where there is one, before recording tips per person.
   The Create payee dialog says that a payee with the same name is reused.
   **Payout-only workers** (a card on this tab, for people with the User
-  management permission) lists them. On the main till (or a single till),
+  management permission) lists them.
+
+  ![The Payout-only workers card on the Tips tab, with Correct name and Remove payee for each worker](img/reports-payees.png)
+
+  On the main till (or a single till),
   **Correct name** fixes a misspelling (every past payout stays with the same
   worker; a name another payout-only worker or a till user already has is
-  refused) and **Remove payee** deletes a worker that no payout on this till
-  names. If payouts on this till name the worker, the payouts stay and the name
+  refused; the field starts with the current name, so change it and press
+  **Correct name**) and **Remove payee** deletes a worker that no payout on
+  this till names. If payouts on this till name the worker, the payouts stay and the name
   becomes "Former worker" plus a short code. Payouts are recorded per till, so
   the main till only knows its own: a till that has paid the worker keeps its
   own payout record. After the main till removes the worker, that till shows it
   in this card as a row it keeps, not offered for new payouts, with only
   **Remove payee**; press it there to replace the name on that till too. A till
   that follows a main till never corrects a name and removes only such a kept
-  row. A removed worker is not offered in the payout form, and a payout that
+  row. On another till, a worker you removed on the main till shows here only if
+  that till's own payouts name them. A removed worker is not offered in the payout form, and a payout that
   names one (for example from a page opened before the removal) is refused:
   reload and pick the worker again. Neither action records a name in the audit
   log. After a till joins a main till, a payout-only worker it already had also
@@ -785,7 +817,7 @@ the masked card number and approval code (the same reconciliation line the
 printed receipt showed at the moment of tender), plus the terminal and
 trace ID for matching it against the terminal's own settlement report.
 These fields only appear once a payment method actually records them —
-today's built-in payment methods (cash, Stripe, SumUp, QR pay) don't, so
+today's built-in payment methods (cash, card plugins, QR pay) don't, so
 existing receipts are unaffected.
 
 A sale that sold a gift voucher lists each voucher as its own line: its

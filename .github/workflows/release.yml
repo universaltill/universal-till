@@ -194,15 +194,19 @@ jobs:
     runs-on: ubuntu-latest
     # ut-docs#2274: a "Run tests before releasing" run hung with zero step
     # movement for hours and occupied the runner silently instead of failing
-    # loudly. The step runs two serial `go test -timeout 20m` commands
-    # (internal/pages is inside the first, the bulk); the step took ~14 min on
-    # 2026-11-26 (ut-docs#7091), the old ~6.5m baseline is long gone. 45m =
-    # 20 + 20 + ~5 for checkout, setup-go and a cold compile: the smallest
-    # bound at which each command's own -timeout fires, and prints its
-    # goroutine dump, before GitHub kills the job (same reasoning as ci.yml's
-    # test-heavy "40, not 30"). release-job-timeouts_test.sh pins the formula
-    # (20 * go test commands + 5). Still a fraction of GitHub's 360m default.
-    timeout-minutes: 45
+    # loudly. The step runs two serial `go test` commands: the bulk (internal/
+    # pages is inside it) with -timeout 20m, and internal/plugins with
+    # -timeout 30m. 20m is below internal/plugins' real runtime on hosted
+    # runners (ci.yml's test-heavy leg took 13-19 min on recent main/PR runs,
+    # and release runs 49094814440 and 49099169863 died with `panic: test
+    # timed out after 20m0s` there, no assertion failing), so that package
+    # gets 30m; the bulk stays at 20m (ut-docs#7091). 55m = 20 + 30 + ~5 for
+    # checkout, setup-go and a cold compile: the smallest bound at which each
+    # command's own -timeout fires, and prints its goroutine dump, before
+    # GitHub kills the job (same reasoning as ci.yml's test-heavy "40, not
+    # 30"). release-job-timeouts_test.sh pins the formula (sum of the go test
+    # -timeouts + 5). Still a fraction of GitHub's 360m default.
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v7
         with:
@@ -224,7 +228,7 @@ jobs:
         shell: bash
         run: |
           go test -timeout 20m -json $(go list ./... | grep -v '/internal/plugins$') | go run ./scripts/ci/gotestdur
-          go test -timeout 20m -json ./internal/plugins | go run ./scripts/ci/gotestdur
+          go test -timeout 30m -json ./internal/plugins | go run ./scripts/ci/gotestdur
 
   # Code signing (ut-docs#2480, ut-docs#2610): the Windows binaries are signed
   # by .goreleaser.yaml's post-build hook (packaging/windows/sign-exe.sh)
@@ -1542,7 +1546,7 @@ jobs:
       - name: Start the Google Play internal-testing upload for this release (ut-docs#6410)
         # Off until the owner has applied the ut-infra Terraform roots and sets the
         # repository variable PLAY_PUBLISH_ENABLED=true: before that the first run
-        # would auto-create the play-internal environment with no protection.
+        # would auto-create the play-internal or play-sign environment with no protection.
         if: ${{ vars.PLAY_PUBLISH_ENABLED == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}

@@ -600,3 +600,13 @@ func TestFuncsFor_DatetimeBareEnFollowsShop_5748(t *testing.T) {
 		t.Errorf("?lang=en on en-US shop = %q", got)
 	}
 }
+
+// The Card readers settings row shows "Last payment <datetime>": the stored
+// ISO stamp (with fractional seconds) must render as a readable date, never raw.
+func TestDatetime_StoredReaderStampIsNotRaw(t *testing.T) {
+	fn := FuncsFor("en-GB")["datetime"].(func(any) string)
+	got := fn("2026-11-26T00:55:25.235")
+	if strings.Contains(got, "T00:55") || strings.Contains(got, ".235") || got == "" {
+		t.Fatalf("datetime(%q) = %q, still raw", "2026-11-26T00:55:25.235", got)
+	}
+}

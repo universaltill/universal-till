@@ -37,6 +37,7 @@ type templateOfferView struct {
 	Type      string // shop type id
 	TypeLabel string
 	TypeLine  string
+	Review    bool // template already applied, new suggestions waiting (not a legacy shop)
 }
 
 // templateTidyView is the legacy shop's "Tidy my menu for {type}" button on
@@ -68,10 +69,20 @@ func templateTidyFor(r *http.Request, d *common.Deps, locale string) *templateTi
 // templateOfferFor returns the card for this request, or nil.
 func templateOfferFor(r *http.Request, d *common.Deps, locale string) *templateOfferView {
 	typ := templateLegacyType(r, d)
+	review := false
 	if typ == "" {
-		return nil
-	}
-	if d.TemplateState(r.Context()).Resolved.HasLegacy() {
+		// Not a legacy shop: offer the new recommended settings of its own
+		// type when it has suggestions it never set (ut-docs#7941).
+		if d == nil || d.Settings == nil {
+			return nil
+		}
+		cur, _, _ := d.Settings.Get(r.Context(), common.KeyShopType)
+		rv := shopTypeReviewFor(r.Context(), d, r, locale, cur)
+		if rv == nil {
+			return nil
+		}
+		typ, review = rv.Type, true
+	} else if d.TemplateState(r.Context()).Resolved.HasLegacy() {
 		return nil // legacy salon layout: kept as is, no card
 	}
 	raw, _, err := d.Settings.Get(r.Context(), templateOfferKey)
@@ -88,7 +99,7 @@ func templateOfferFor(r *http.Request, d *common.Deps, locale string) *templateO
 		return nil
 	}
 	label := shopTypeLabel(locale, typ)
-	return &templateOfferView{Type: typ, TypeLabel: label, TypeLine: strings.ReplaceAll(httpx.T(locale, "settings.template.offer.type_line"), "{type}", label)}
+	return &templateOfferView{Type: typ, TypeLabel: label, Review: review, TypeLine: strings.ReplaceAll(httpx.T(locale, "settings.template.offer.type_line"), "{type}", label)}
 }
 
 func registerTemplateOffer(mux *http.ServeMux, d *common.Deps) {

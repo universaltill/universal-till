@@ -3,10 +3,12 @@ package pages
 import (
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/shopoverrides"
 	"github.com/universaltill/universal-till/internal/shoptemplate"
 	"github.com/universaltill/universal-till/internal/uislot"
 )
@@ -273,19 +275,19 @@ func registerMenuLayoutSettings(mux *http.ServeMux, d *common.Deps) {
 				return
 			}
 			ctx := r.Context()
-			restored := common.RestoredMenuKeys(ctx, d.Settings)
-			if restore {
-				restored[key] = true
-			} else {
-				delete(restored, key)
-			}
-			// menu.restored_keys is shop-wide: on a till that follows a main
+			// shop.overrides is shop-wide: on a till that follows a main
 			// till it goes through the main till, or the next admin pull
 			// would revert it (ut-docs#2999).
-			raw, err := common.EncodeRestoredMenuKeys(restored)
+			doc := common.OverridesDoc(ctx, d.Settings)
+			var err error
+			if restore {
+				err = doc.Set(shopoverrides.KindMenu, key, shopoverrides.TileShown, time.Now())
+			} else {
+				doc.Clear(shopoverrides.KindMenu, key)
+			}
 			if err == nil {
 				err = saveShopSettings(ctx, d, elevationCheck{Outcome: allowed, ActorID: getSessionUserID(r)},
-					map[string]string{common.MenuRestoredKeysSetting: raw})
+					map[string]string{shopoverrides.Key: doc.Encode()})
 			}
 			if se, ok := settingsSyncFailure(err); ok {
 				http.Redirect(w, r, "/settings/menu?err="+settingsSyncMessageKey(se), http.StatusSeeOther)
@@ -323,27 +325,21 @@ func registerMenuLayoutSettings(mux *http.ServeMux, d *common.Deps) {
 				return
 			}
 			ctx := r.Context()
-			restored := common.RestoredMenuKeys(ctx, d.Settings)
-			userHidden := common.UserHiddenMenuKeys(ctx, d.Settings)
+			doc := common.OverridesDoc(ctx, d.Settings)
+			var err error
 			switch {
+			case show && row.PoolHidden:
+				err = doc.Set(shopoverrides.KindMenu, key, shopoverrides.TileShown, time.Now())
 			case show:
-				delete(userHidden, key)
-				if row.PoolHidden {
-					restored[key] = true
-				}
+				doc.Clear(shopoverrides.KindMenu, key)
 			case row.PoolHidden:
-				delete(restored, key)
+				doc.Clear(shopoverrides.KindMenu, key)
 			default:
-				userHidden[key] = true
-			}
-			rawR, err := common.EncodeRestoredMenuKeys(restored)
-			var rawU string
-			if err == nil {
-				rawU, err = common.EncodeUserHiddenMenuKeys(userHidden)
+				err = doc.Set(shopoverrides.KindMenu, key, shopoverrides.TileHidden, time.Now())
 			}
 			if err == nil {
 				err = saveShopSettings(ctx, d, elevationCheck{Outcome: allowed, ActorID: getSessionUserID(r)},
-					map[string]string{common.MenuRestoredKeysSetting: rawR, common.MenuUserHiddenKeysSetting: rawU})
+					map[string]string{shopoverrides.Key: doc.Encode()})
 			}
 			if se, ok := settingsSyncFailure(err); ok {
 				http.Redirect(w, r, "/settings/menu?err="+settingsSyncMessageKey(se), http.StatusSeeOther)

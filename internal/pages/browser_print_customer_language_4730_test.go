@@ -49,16 +49,18 @@ func TestBrowserPrint_CustomerLanguageCopy(t *testing.T) {
 	if !strings.Contains(html, `receipt-wrap has-print-copy`) {
 		t.Fatalf("wrap lacks the has-print-copy marker")
 	}
-	for _, want := range []string{`lang="tr"`, `dir="ltr"`, `aria-hidden="true"`, "Fiş #", "Toplam"} {
+	// Owner 2026-12-16: both copies are the paper (as the printer prints
+	// it): the screen in the shop's language, the print copy in the pick.
+	for _, want := range []string{`lang="tr"`, `dir="ltr"`, `aria-hidden="true"`, "Fiş 000000001", "TOPLAM"} {
 		if !strings.Contains(cp, want) {
 			t.Fatalf("print copy lacks %q: %s", want, cp)
 		}
 	}
-	if strings.Contains(cp, "Receipt #") || strings.Contains(cp, "Total:") {
-		t.Fatalf("print copy leaked the cashier's English: %s", cp)
+	if strings.Contains(cp, "Receipt 000000001") || strings.Contains(cp, ">TOTAL ") {
+		t.Fatalf("print copy leaked the shop's English: %s", cp)
 	}
-	if !strings.Contains(screen, "Receipt #") || strings.Contains(screen, "Fiş #") {
-		t.Fatalf("screen card is not the cashier's English")
+	if !strings.Contains(screen, "Receipt 000000001") || strings.Contains(screen, "Fiş ") {
+		t.Fatalf("screen paper is not the shop's English")
 	}
 }
 
@@ -85,11 +87,14 @@ func TestBrowserPrint_UninstalledPickNoCopy(t *testing.T) {
 	}
 }
 
-func TestBrowserPrint_RTLPickSetsDir(t *testing.T) {
+// Owner 2026-12-16: an RTL pick's print copy is the paper in that
+// language, laid out left to right like every receipt paper (fixed columns,
+// amounts aligned); the text itself keeps its own direction.
+func TestBrowserPrint_RTLPickKeepsPaperLTR(t *testing.T) {
 	for _, lang := range []string{"fa", "ar"} {
 		_, cp := splitPrintCopy(tenderWithPick(t, lang))
-		if cp == "" || !strings.Contains(cp, `lang="`+lang+`"`) || !strings.Contains(cp, `dir="rtl"`) {
-			t.Fatalf("%s: print copy is not rtl: %.200s", lang, cp)
+		if cp == "" || !strings.Contains(cp, `lang="`+lang+`"`) || !strings.Contains(cp, `dir="ltr"`) || strings.Contains(cp, `dir="rtl"`) {
+			t.Fatalf("%s: print copy is not the LTR paper: %.200s", lang, cp)
 		}
 	}
 }

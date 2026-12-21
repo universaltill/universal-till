@@ -15,6 +15,28 @@
 </form>
 {{ end }}
 
+{{/* actions (ut-docs#8451): a compact row, one primary at most, then a
+     More menu (details/summary: keyboard and touch native, Escape closes in
+     app.js). A menu item with a confirm step asks core's confirm dialog,
+     whose verb is the only red part. */}}
+{{ define "pluginview_actions" }}
+{{- $r := .Route }}{{ $tg := .Target }}
+<div class="pv-actions" role="group">
+  {{- range .C.Items }}
+  <form{{ if eq .Style "primary" }} class="is-primary"{{ end }} method="post" action="{{ $r }}" hx-post="{{ $r }}" hx-target="#{{ $tg }}" hx-swap="innerHTML" hx-sync="#{{ $tg }}:drop"><input type="hidden" name="_action" value="{{ .Action }}"><button type="submit" class="btn btn-touch pv-act {{ .Style }}">{{ if .Icon }}{{ icon .Icon }}{{ end }}<bdi>{{ .Label }}</bdi></button></form>
+  {{- end }}
+  {{- with .C.Menu }}
+  <details class="pv-menu"><summary class="btn btn-touch pv-act secondary">{{ icon "ellipsis" }}<bdi>{{ .Label }}</bdi></summary>
+    <div class="pv-menu-pop" role="menu">
+      {{- range .Items }}
+      <form method="post" action="{{ $r }}" hx-post="{{ $r }}" hx-target="#{{ $tg }}" hx-swap="innerHTML" hx-sync="#{{ $tg }}:drop"{{ if .Confirm }} hx-confirm="{{ .Confirm }}" data-confirm-ok="{{ .ConfirmOK }}"{{ end }}><input type="hidden" name="_action" value="{{ .Action }}"><button type="submit" role="menuitem" class="pv-menu-item">{{ if .Icon }}{{ icon .Icon }}{{ end }}<bdi>{{ .Label }}</bdi></button></form>
+      {{- end }}
+    </div>
+  </details>
+  {{- end }}
+</div>
+{{ end }}
+
 {{ define "pluginview_form" }}
 {{- $c := .C }}
 <form class="card plugin-view-form" method="post" action="{{ .Route }}" hx-post="{{ .Route }}" hx-target="#{{ .Target }}" hx-swap="innerHTML" hx-sync="#{{ .Target }}:drop"{{ if $c.Multipart }} enctype="multipart/form-data" hx-encoding="multipart/form-data"{{ end }}>
@@ -34,6 +56,22 @@
   <label><bdi>{{ .Label }}</bdi>
     <input type="text" name="{{ .Name }}" value="{{ .Value }}" inputmode="decimal" autocomplete="off" {{ moneypatternlocal currency.Decimals false }} {{ moneyplaceholderlocal currency.Decimals 0 }}{{ if .Required }} required{{ end }}>
   </label>
+  {{- else if .Stepper }}
+  {{/* A stepper (ADR-0121 s7 addendum 2026-12-17 part C): -/+ change the
+       value by .Step and quick values set it (app.js, data-pv-step); without
+       JS the box is a plain whole-number field. */}}
+  <input type="hidden" name="_kind.{{ .Name }}" value="number">
+  <div class="pv-stepper-field" role="group" aria-labelledby="pvs-{{ .Name }}">
+    <span class="pv-stepper-label" id="pvs-{{ .Name }}"><bdi>{{ .Label }}</bdi></span>
+    <div class="pv-stepper" data-pv-step="{{ or .Step 1 }}"{{ with .Min }} data-pv-min="{{ . }}"{{ end }}{{ with .Max }} data-pv-max="{{ . }}"{{ end }}>
+      {{- if .Step }}<button type="button" class="btn btn-touch pv-step-btn" data-pv-delta="-1" aria-label="{{ printf (T "plugin.view.step_less") .Step }}"><span aria-hidden="true">−</span></button>{{ end }}
+      <input type="text" name="{{ .Name }}" value="{{ .Value }}" inputmode="numeric" autocomplete="off" pattern="-?[0-9]+" aria-labelledby="pvs-{{ .Name }}"{{ if .Required }} required{{ end }}>
+      {{- if .Step }}<button type="button" class="btn btn-touch pv-step-btn" data-pv-delta="1" aria-label="{{ printf (T "plugin.view.step_more") .Step }}"><span aria-hidden="true">+</span></button>{{ end }}
+    </div>
+    {{- if .Presets }}
+    <div class="pv-presets">{{ range .Presets }}<button type="button" class="pv-preset" data-pv-set="{{ . }}">{{ . }}</button>{{ end }}</div>
+    {{- end }}
+  </div>
   {{- else if eq .Kind "number" }}
   <input type="hidden" name="_kind.{{ .Name }}" value="number">
   <label><bdi>{{ .Label }}</bdi>
@@ -44,6 +82,51 @@
   <label><bdi>{{ .Label }}</bdi>
     <input type="date" name="{{ .Name }}" value="{{ .Value }}" autocomplete="off" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" placeholder="{{ T "plugin.view.date_placeholder" }}"{{ if .Required }} required{{ end }}>
   </label>
+  {{- else if eq .Kind "customer" }}
+  {{/* Owner 2026-12-16 (design S1): core's customer picker, driven by
+       web/public/customer-field.js. Only the chosen id is posted under the
+       field's name (core checks it names a live customer before the plugin
+       sees it); a typed new customer posts _cnew.<name>.* and core matches
+       (same phone or email) or creates it on save. The offers tick is drawn
+       for a manager only, unticked. */}}
+  <input type="hidden" name="_kind.{{ .Name }}" value="customer">
+  <fieldset class="cust-field" data-cust-field data-min="2" data-testid="customer-field"
+            data-t-hint="{{ T "customers.picker.hint" }}" data-t-empty="{{ T "customers.picker.none" }}" data-t-error="{{ T "customers.picker.error" }}">
+    <legend><bdi>{{ .Label }}</bdi></legend>
+    <input type="hidden" name="{{ .Name }}" value="{{ .Value }}" data-cust-id>
+    <div class="cust-field-chosen" data-cust-chosen{{ if not .Value }} hidden{{ end }}>
+      <div class="cust-field-row">
+        <span class="cust-field-name" data-cust-chosen-name data-testid="customer-field-chosen"><bdi>{{ .CustomerName }}</bdi>{{ if .CustomerTail }} <bdi dir="ltr" class="muted">{{ .CustomerTail }}</bdi>{{ end }}</span>
+        <button type="button" class="btn secondary" data-cust-change>{{ T "customers.pickfield.change" }}</button>
+      </div>
+      <div class="cust-field-card" data-cust-card aria-live="polite"></div>
+    </div>
+    <div class="cust-field-find" data-cust-find{{ if .Value }} hidden{{ end }}>
+      <input type="search" data-cust-q value="{{ .Query }}" maxlength="100" autocomplete="off" dir="auto"
+             {{ if ne (oskmode) "off" }}inputmode="none" {{ end }}placeholder="{{ T "customers.picker.search_ph" }}" aria-label="{{ T "customers.picker.search_ph" }}">
+      <p class="muted" role="status" aria-live="polite" data-cust-status></p>
+      <ul class="customer-picker-results" data-cust-results></ul>
+      <p class="muted cust-field-sub" data-cust-recent-title hidden>{{ T "customers.pickfield.recent" }}</p>
+      <ul class="customer-picker-results" data-cust-recent></ul>
+      {{- if .CanAdd }}
+      <button type="button" class="btn secondary" data-cust-add data-testid="customer-field-new">{{ T "customers.pickfield.new" }}</button>
+      {{- end }}
+    </div>
+    {{- if .CanAdd }}
+    <div class="cust-field-new" data-cust-new hidden>
+      <label>{{ T "customers.field.name" }}<input type="text" name="_cnew.{{ .Name }}.name" maxlength="200" dir="auto" autocomplete="off" data-cust-new-name{{ if ne (oskmode) "off" }} inputmode="none"{{ end }}></label>
+      <label>{{ T "customers.field.phone" }}<input type="tel" name="_cnew.{{ .Name }}.phone" maxlength="40" dir="ltr" autocomplete="off" data-cust-new-phone{{ if ne (oskmode) "off" }} inputmode="none"{{ end }}></label>
+      <label>{{ T "customers.field.email" }}<input type="email" name="_cnew.{{ .Name }}.email" maxlength="254" dir="ltr" autocomplete="off"{{ if ne (oskmode) "off" }} inputmode="none"{{ end }}></label>
+      {{- if .Manager }}
+      <label class="field-checks"><input type="checkbox" name="_cnew.{{ .Name }}.consent" value="true"> {{ T "customers.consent.label" }}</label>
+      {{- end }}
+      <p class="muted cust-field-sub" data-cust-matches-title hidden>{{ T "customers.pickfield.matches" }}</p>
+      <ul class="customer-picker-results" data-cust-matches></ul>
+      <p class="muted cust-field-sub">{{ T "customers.pickfield.new_hint" }}</p>
+      <button type="button" class="btn secondary" data-cust-back>{{ T "customers.pickfield.new_cancel" }}</button>
+    </div>
+    {{- end }}
+  </fieldset>
   {{- else if eq .Kind "file" }}
   <label><bdi>{{ .Label }}</bdi>
     <input type="file" name="{{ .Name }}"{{ if .Required }} required{{ end }}>

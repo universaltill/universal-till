@@ -118,13 +118,13 @@ func TestShopTypePick_CurrentTileIsDisabledAndTagged(t *testing.T) {
 	}
 }
 
-func TestShopTypeConfirm_NothingTickedChangesNoValue(t *testing.T) {
+func TestShopTypeConfirm_TypeChangeMovesUnownedValuesWithoutTicks(t *testing.T) {
 	mux, _, d := newFullAuthDeps(t)
 	useRealShopTemplates(t, d)
 	stChange(t, mux, "cafe")
-	stChange(t, mux, "retail") // retail suggests order_type_prompt=off, not ticked
-	if got := stGet(t, d, data.OrderTypePromptModeKey); got != "" {
-		t.Fatalf("%s = %q with nothing ticked, want unchanged (empty)", data.OrderTypePromptModeKey, got)
+	stChange(t, mux, "retail") // retail's value moves in on its own: the template is fixed for everyone
+	if got := stGet(t, d, data.OrderTypePromptModeKey); got != "off" {
+		t.Fatalf("%s = %q after the type change, want the retail value off", data.OrderTypePromptModeKey, got)
 	}
 	if got := stGet(t, d, common.KeyShopType); got != "retail" {
 		t.Fatalf("shop.type = %q, want retail", got)
@@ -504,7 +504,7 @@ func TestAppCSSShopTypeRulesHaveNoUnguardedOrInfiniteMotion(t *testing.T) {
 // ut-docs#7191: a shop with no type yet (from == "") gets the "set up" title,
 // never "Change shop type: — to X".
 func TestShopTypePreviewData_NoCurrentTypeUsesSetUpTitle(t *testing.T) {
-	got := shopTypePreviewData("en", "", "cafe", shoptemplate.Preview{})["Title"]
+	got := shopTypePreviewData("en", "", "cafe", shoptemplate.Preview{}, "", nil)["Title"]
 	want := "Set up your menu and settings for: " + shopTypeLabel("en", "cafe")
 	if got != want {
 		t.Fatalf("title = %q, want %q", got, want)

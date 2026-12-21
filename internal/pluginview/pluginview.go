@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -46,6 +47,8 @@ const (
 	// MaxQRCodes: each code is a PNG encode (~10 ms on a desktop, more on
 	// a Pi), done on every draw of the document (ut-docs#3874 review).
 	MaxQRCodes = 8
+	// MaxLinkBytes: a link component's href.
+	MaxLinkBytes = 1024
 	// MaxParams: the query keys a view ask forwards (pages'
 	// pluginViewParams); a paging link never carries more, so its own
 	// param is never the one dropped.
@@ -82,6 +85,12 @@ type Context struct {
 	// ViewSales: the answering plugin holds view:sales (ut-docs#7206); the
 	// sell.overlay seam refuses suggestions without it.
 	ViewSales bool
+	// CustomersPick: the answering plugin holds customers:pick (owner
+	// 2026-12-16); a form may then hold a customer field.
+	CustomersPick bool
+	// LinkHosts: the answering plugin's manifest link_hosts; a `link`
+	// component's host must match one. Empty: the plugin may draw no link.
+	LinkHosts []string
 }
 
 // ValidFieldName reports whether s is a valid form field name (a file
@@ -160,10 +169,16 @@ type Component struct {
 	Form        *Form
 	Suggestions *Suggestions
 	QR          *QR
+	Link        *Link
 	WizardStep  *WizardStep
 	Confirm     *Confirm
 	ItemList    *ItemList
 	Chat        *Chat
+	// Calendar components (ADR-0121 s7 addendum 2026-12-17, timegrid.go).
+	Toolbar   *Toolbar
+	TimeGrid  *TimeGrid
+	MonthGrid *MonthGrid
+	Actions   *Actions
 }
 
 // Confirm is an AI-agent change awaiting the operator (ADR-0153 Decision
@@ -219,6 +234,11 @@ var proposalIDRe = regexp.MustCompile(`^[0-9a-f]{32}$`)
 type Heading struct {
 	Type string `json:"type"`
 	Text Text   `json:"text"`
+	// Subtitle is a muted second line, Tone a colour dot (1..8, 0 none),
+	// Chip a short status chip (actions.go, ut-docs#8451).
+	Subtitle *Text `json:"subtitle,omitempty"`
+	Tone     int   `json:"tone,omitempty"`
+	Chip     *Text `json:"chip,omitempty"`
 }
 
 type TextBlock struct {
@@ -301,6 +321,15 @@ type QR struct {
 	png []byte
 }
 
+// Link is an https link core draws as a new-tab button and also as the full
+// URL in text underneath. Href must be on one of the plugin's own manifest
+// link_hosts (plugins.LinkHostAllowed): a plugin supplies no other target.
+type Link struct {
+	Type  string `json:"type"`
+	Href  string `json:"href"`
+	Label Text   `json:"label"`
+}
+
 // WizardStep is a multi-step flow's progress header (ut-docs#3874):
 // Current is 1-based. Moving between steps is ordinary buttons and forms.
 type WizardStep struct {
@@ -312,6 +341,11 @@ type WizardStep struct {
 type List struct {
 	Type  string `json:"type"`
 	Items []Text `json:"items"`
+	// Plain drops the bullets and the card (detail rows).
+	Plain bool `json:"plain,omitempty"`
+	// Icons (plain lists only) puts one of core's icons before each row:
+	// exactly one per item.
+	Icons []string `json:"icons,omitempty"`
 }
 
 type ActionRef struct {
@@ -331,7 +365,33 @@ type Button struct {
 	Action string `json:"action"`
 	Label  Text   `json:"label"`
 	Style  string `json:"style,omitempty"`
+	Approval
 }
+
+// Approval is the manager-PIN request a button or form may carry (ADR-0121
+// s7 amendment, 2026-12-15): core asks the PIN in its own dialog before it
+// asks the plugin. Approve is "manager" or empty. ApproveSummary is the
+// dialog's line saying what is approved; ApproveContext is up to
+// MaxApproveContext more lines (an account name, its last 4 digits).
+type Approval struct {
+	Approve        string `json:"approve,omitempty"`
+	ApproveSummary *Text  `json:"approve_summary,omitempty"`
+	ApproveContext []Text `json:"approve_context,omitempty"`
+}
+
+// MaxApproveContext is how many context lines an approval may carry.
+const MaxApproveContext = 2
+
+// Refresh asks the till to re-ask the view every EverySeconds seconds while
+// the document is on screen (3..60).
+type Refresh struct {
+	EverySeconds int `json:"every_s"`
+}
+
+const (
+	MinRefreshSeconds = 3
+	MaxRefreshSeconds = 60
+)
 
 type Option struct {
 	Value string `json:"value"`
@@ -345,6 +405,16 @@ type Field struct {
 	Required bool            `json:"required,omitempty"`
 	Options  []Option        `json:"options,omitempty"`
 	Value    json.RawMessage `json:"value,omitempty"`
+	// A number field's stepper (ADR-0121 s7 addendum 2026-12-17 part C):
+	// Step draws -/+ buttons that change the value by Step, Min/Max clamp
+	// them, Presets are quick values drawn as chips. Whole numbers only.
+	Step    int   `json:"step,omitempty"`
+	Min     *int  `json:"min,omitempty"`
+	Max     *int  `json:"max,omitempty"`
+	Presets []int `json:"presets,omitempty"`
+	// Query (a customer field only): the search the picker opens with, e.g.
+	// a first name already on the plugin's record.
+	Query string `json:"query,omitempty"`
 }
 
 type Form struct {
@@ -352,12 +422,14 @@ type Form struct {
 	Action string  `json:"action"`
 	Submit Text    `json:"submit"`
 	Fields []Field `json:"fields"`
+	Approval
 }
 
 // Document is a v1 view document.
 type Document struct {
 	Version    int         `json:"version"`
 	Title      *Text       `json:"title,omitempty"`
+	Refresh    *Refresh    `json:"refresh,omitempty"`
 	Components []Component `json:"-"`
 }
 
@@ -365,6 +437,7 @@ type Document struct {
 type rawDocument struct {
 	Version    int               `json:"version"`
 	Title      *Text             `json:"title,omitempty"`
+	Refresh    *Refresh          `json:"refresh,omitempty"`
 	Components []json.RawMessage `json:"components"`
 }
 
@@ -506,7 +579,10 @@ func buildDocument(rd *rawDocument, c Context) (*Document, error) {
 		return nil, fmt.Errorf("document has %d components (max %d)", len(rd.Components), MaxComponents)
 	}
 	v := validator{c: c}
-	d := &Document{Version: rd.Version, Title: rd.Title}
+	d := &Document{Version: rd.Version, Title: rd.Title, Refresh: rd.Refresh}
+	if r := rd.Refresh; r != nil && (r.EverySeconds < MinRefreshSeconds || r.EverySeconds > MaxRefreshSeconds) {
+		return nil, fmt.Errorf("refresh every_s %d must be %d..%d", r.EverySeconds, MinRefreshSeconds, MaxRefreshSeconds)
+	}
 	if rd.Title != nil {
 		v.text("title", *rd.Title)
 	}
@@ -567,6 +643,9 @@ func decodeComponent(raw json.RawMessage) (Component, error) {
 	case "qr":
 		c.QR = &QR{}
 		target = c.QR
+	case "link":
+		c.Link = &Link{}
+		target = c.Link
 	case "wizard_step":
 		c.WizardStep = &WizardStep{}
 		target = c.WizardStep
@@ -579,6 +658,18 @@ func decodeComponent(raw json.RawMessage) (Component, error) {
 	case "chat":
 		c.Chat = &Chat{}
 		target = c.Chat
+	case "toolbar":
+		c.Toolbar = &Toolbar{}
+		target = c.Toolbar
+	case "actions":
+		c.Actions = &Actions{}
+		target = c.Actions
+	case "time_grid":
+		c.TimeGrid = &TimeGrid{}
+		target = c.TimeGrid
+	case "month_grid":
+		c.MonthGrid = &MonthGrid{}
+		target = c.MonthGrid
 	default:
 		return Component{}, fmt.Errorf("unknown component type %q", head.Type)
 	}
@@ -600,6 +691,11 @@ type validator struct {
 	confirms     int
 	itemLists    int
 	chats        int
+	// calendar components: at most one of each per document.
+	toolbars, timeGrids, monthGrids int
+	// approved: per action name, whether its button/form asks a PIN; one
+	// action name has one answer (core keeps one approval rule per action).
+	approved map[string]bool
 }
 
 func (v *validator) fail(format string, a ...any) {
@@ -622,6 +718,41 @@ func (v *validator) text(where string, t Text) {
 		v.str(where, *t.Literal)
 	case !v.c.OwnKeys[t.Key]:
 		v.fail("%s key %q is not in this plugin's own locale bundle", where, t.Key)
+	}
+}
+
+// link validates a `link` component: https only, no user info, the default
+// port, and a host the plugin's manifest link_hosts covers.
+func (v *validator) link(where string, l *Link) {
+	v.text(where+".label", l.Label)
+	href := l.Href
+	switch {
+	case href == "":
+		v.fail("%s href is required", where)
+		return
+	case len(href) > MaxLinkBytes:
+		v.fail("%s href is %d bytes (max %d)", where, len(href), MaxLinkBytes)
+		return
+	case !utf8.ValidString(href) || strings.IndexFunc(href, func(r rune) bool { return r <= ' ' || r == 0x7f }) >= 0:
+		v.fail("%s href must be a URL without spaces or control characters", where)
+		return
+	}
+	u, err := url.Parse(href)
+	switch {
+	case err != nil:
+		v.fail("%s href is not a URL", where)
+	case u.Scheme != "https":
+		v.fail("%s href must be an https URL", where)
+	case u.User != nil:
+		v.fail("%s href must not carry user info", where)
+	case u.Hostname() == "":
+		v.fail("%s href has no host", where)
+	case !plugins.LinkPortAllowed(u.Hostname(), u.Port()):
+		v.fail("%s href must use the default port", where)
+	case len(v.c.LinkHosts) == 0:
+		v.fail("%s: the plugin's manifest declares no link_hosts, so it may draw no link", where)
+	case !plugins.LinkHostAllowed(u.Hostname(), v.c.LinkHosts):
+		v.fail("%s href host %q is not one of the plugin's link_hosts", where, u.Hostname())
 	}
 }
 
@@ -656,7 +787,7 @@ func (v *validator) component(where string, c Component) {
 	v.seamComponent(where, c.Type)
 	switch c.Type {
 	case "heading":
-		v.text(where+".text", c.Heading.Text)
+		v.heading(where, c.Heading)
 	case "text":
 		v.text(where+".text", c.Text.Text)
 	case "notice":
@@ -712,6 +843,14 @@ func (v *validator) component(where string, c Component) {
 		for i, it := range c.List.Items {
 			v.text(fmt.Sprintf("%s.items[%d]", where, i), it)
 		}
+		if ic := c.List.Icons; len(ic) > 0 {
+			if !c.List.Plain || len(ic) != len(c.List.Items) {
+				v.fail("%s icons need a plain list and one icon per item", where)
+			}
+			for i, name := range ic {
+				v.actionIcon(fmt.Sprintf("%s.icons[%d]", where, i), name)
+			}
+		}
 	case "empty_state":
 		e := c.EmptyState
 		v.text(where+".title", e.Title)
@@ -725,6 +864,7 @@ func (v *validator) component(where string, c Component) {
 	case "button":
 		b := c.Button
 		v.name(where, "action", b.Action)
+		v.approval(where, b.Action, b.Approval)
 		v.text(where+".label", b.Label)
 		switch b.Style {
 		case "", "primary", "secondary", "danger":
@@ -756,6 +896,8 @@ func (v *validator) component(where string, c Component) {
 		if q.Label != nil {
 			v.text(where+".label", *q.Label)
 		}
+	case "link":
+		v.link(where, c.Link)
 	case "confirm":
 		if !proposalIDRe.MatchString(c.Confirm.Proposal) {
 			v.fail("%s proposal must be a proposal id", where)
@@ -782,6 +924,14 @@ func (v *validator) component(where string, c Component) {
 		}
 	case "chat":
 		v.chat(where, c.Chat)
+	case "toolbar":
+		v.toolbar(where, c.Toolbar)
+	case "actions":
+		v.actions(where, c.Actions)
+	case "time_grid":
+		v.timeGrid(where, c.TimeGrid)
+	case "month_grid":
+		v.monthGrid(where, c.MonthGrid)
 	case "wizard_step":
 		w := c.WizardStep
 		if v.wizard {
@@ -861,8 +1011,47 @@ func (v *validator) rowAction(where string, t *Table) {
 	}
 }
 
+// approval checks a button's or form's manager-PIN request.
+func (v *validator) approval(where, action string, a Approval) {
+	if a.Approve == "" {
+		if a.ApproveSummary != nil || len(a.ApproveContext) > 0 {
+			v.fail("%s: approve_summary and approve_context need approve", where)
+		}
+	} else {
+		if a.Approve != "manager" {
+			v.fail("%s approve %q must be manager", where, a.Approve)
+		}
+		if a.ApproveSummary == nil {
+			v.fail("%s approve needs an approve_summary", where)
+		} else {
+			v.text(where+".approve_summary", *a.ApproveSummary)
+		}
+		if len(a.ApproveContext) > MaxApproveContext {
+			v.fail("%s approve_context has %d lines (max %d)", where, len(a.ApproveContext), MaxApproveContext)
+		}
+		for i, x := range a.ApproveContext {
+			v.text(fmt.Sprintf("%s.approve_context[%d]", where, i), x)
+		}
+	}
+	if v.approved == nil {
+		v.approved = map[string]bool{}
+	}
+	if was, seen := v.approved[action]; seen && was != (a.Approve != "") {
+		v.fail("%s: action %q is approved on one control and not on another (approve)", where, action)
+	}
+	v.approved[action] = a.Approve != ""
+}
+
 func (v *validator) form(where string, f *Form) {
 	v.name(where, "action", f.Action)
+	v.approval(where, f.Action, f.Approval)
+	if f.Approve != "" {
+		for _, fl := range f.Fields {
+			if fl.Kind == "file" {
+				v.fail("%s: an approve form cannot have a file field", where)
+			}
+		}
+	}
 	v.text(where+".submit", f.Submit)
 	if len(f.Fields) > MaxFormFields {
 		v.fail("%s has %d fields (max %d)", where, len(f.Fields), MaxFormFields)
@@ -879,7 +1068,11 @@ func (v *validator) form(where string, f *Form) {
 		if len(fl.Options) > 0 && fl.Kind != "select" {
 			v.fail("%s options are only for a select field", w)
 		}
+		if fl.Query != "" && fl.Kind != "customer" {
+			v.fail("%s query is only for a customer field", w)
+		}
 		hasValue := len(fl.Value) > 0 && string(fl.Value) != "null"
+		v.stepper(w, fl, hasValue)
 		switch fl.Kind {
 		case "text", "number":
 			if hasValue {
@@ -949,8 +1142,24 @@ func (v *validator) form(where string, f *Form) {
 			if !ok {
 				v.fail("%s value %q is not one of its options", w, val)
 			}
+		case "customer":
+			// Owner 2026-12-16 (design S1): core draws the picker; the
+			// plugin names only an already-linked id and a search to open with.
+			if !v.c.CustomersPick {
+				v.fail("%s is a customer field, but the plugin does not hold customers:pick", w)
+			}
+			if hasValue {
+				var id string
+				if json.Unmarshal(fl.Value, &id) != nil || !plugins.ValidCustomerID(id) {
+					v.fail("%s value must be a customer id (1..64 of A-Z a-z 0-9 -)", w)
+				}
+			}
+			v.str(w+".query", fl.Query)
+			if hasControl(fl.Query) || len(fl.Query) > MaxCustomerQueryBytes {
+				v.fail("%s query must be one short line", w)
+			}
 		default:
-			v.fail("%s kind %q must be text, number, money, select, toggle, secret, file or date", w, fl.Kind)
+			v.fail("%s kind %q must be text, number, money, select, toggle, secret, customer, file or date", w, fl.Kind)
 		}
 	}
 }

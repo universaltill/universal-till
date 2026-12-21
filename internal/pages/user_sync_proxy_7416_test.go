@@ -240,14 +240,14 @@ func TestUserWriteThrough_ElevatedNeverLogsPIN_7416(t *testing.T) {
 	}
 }
 
-// A session operator who is not elevated has no PIN to send (follow-up card
-// A adds the prompt): over pinned TLS the main till answers
-// operator_proof_required and the till shows that sentence.
-func TestUserWriteThrough_SessionOperatorWithoutPINIsToldToUseMain_7416(t *testing.T) {
+// A session operator who is not elevated has no PIN to send: over pinned TLS
+// the main till answers operator_proof_required and (ut-docs#7902) the till
+// opens the PIN dialog instead of telling them to use the main till.
+func TestUserWriteThrough_SessionOperatorWithoutPINGetsPINPrompt_7416(t *testing.T) {
 	main, rec, plain := pinnedProofMain(t)
 	mux, _ := newUserSyncReplica(t, main, plain)
 	resp := postForm(mux, "/api/users", url.Values{"username": {"rana"}, "display_name": {"Rana"}, "role": {"cashier"}}, &admin1)
-	wantUsersRefused(t, resp, "users.error.main_till_proof_required")
+	wantProofPrompt(t, resp, "")
 	if body, _ := rec.last(t); strings.Contains(body, "actor_pin") {
 		t.Fatalf("a PIN-less request carried actor_pin: %s", body)
 	}

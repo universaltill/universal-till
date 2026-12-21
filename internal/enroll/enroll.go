@@ -271,6 +271,16 @@ func credentialsReady() bool {
 	return (storeIDExplicit || cur.StoreID != "") && (tokenExplicit || cur.Token != "")
 }
 
+// HasStoreIdentity reports whether this till has a real store identity: an
+// env-pinned store id or a persisted one. It never counts config's store-NAME
+// fallback ("My Store") in cfg.Marketplace.StoreID as an identity
+// (ut-docs#8012).
+func HasStoreIdentity() bool {
+	mu.RLock()
+	defer mu.RUnlock()
+	return storeIDExplicit || cur.StoreID != ""
+}
+
 // CurrentStatus returns the live registration state. Explicitly configured
 // tills (env identity) count as registered.
 func CurrentStatus() Status {

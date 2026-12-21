@@ -399,3 +399,47 @@ func TestAckFailureReason_ArtifactHTTPErrorStaysDownloadFailed(t *testing.T) {
 		t.Fatalf("ackFailureReason = %q, want download_failed (ut-cloud's known set)", got)
 	}
 }
+
+// ut-docs#7769: boot clearing removes only the FAILED rows of cloud-hosted
+// listings. An active row is the listing-to-plugin mapping other code reads
+// (sync, updates, revocation), so it is never touched.
+func TestClearCloudHostedInstallStatus(t *testing.T) {
+	db := openMarketplaceInstallerDB(t)
+	defer db.Close()
+	ctx := context.Background()
+	store := NewInstallStatusStore(db)
+	for _, id := range []string{"cloud-1", "cloud-2", "till-1"} {
+		if err := store.Save(ctx, InstallStatusRecord{ListingID: id, State: InstallStateFailed, MessageKey: "plugins.install.error.incompatible"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.Save(ctx, InstallStatusRecord{ListingID: "cloud-active", PluginID: "com.test.cloudactive", State: InstallStateActive}); err != nil {
+		t.Fatal(err)
+	}
+	snap := &marketplace.CatalogSnapshot{Plugins: []marketplace.PluginSummary{
+		{ID: "cloud-1", CanonicalType: "channel"},
+		{ID: "x", ListingID: "cloud-2", Hosts: []string{"cloud"}, CanonicalType: "integration"},
+		{ID: "cloud-active", CanonicalType: "channel"},
+		{ID: "till-1", CanonicalType: "theme"},
+	}}
+	n, err := ClearCloudHostedInstallStatus(ctx, db, snap)
+	if err != nil || n != 2 {
+		t.Fatalf("cleared %d, err %v; want 2", n, err)
+	}
+	rows, _ := store.List(ctx)
+	if _, ok := rows["till-1"]; !ok {
+		t.Fatalf("non-cloud failed row was removed: %v", rows)
+	}
+	if r, ok := rows["cloud-active"]; !ok || r.State != InstallStateActive {
+		t.Fatalf("active row of a cloud listing was removed: %v", rows)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("remaining rows = %v, want till-1 and cloud-active", rows)
+	}
+	if n, err := ClearCloudHostedInstallStatus(ctx, db, snap); err != nil || n != 0 {
+		t.Fatalf("second run cleared %d err %v, want 0", n, err)
+	}
+	if n, err := ClearCloudHostedInstallStatus(ctx, db, nil); err != nil || n != 0 {
+		t.Fatalf("nil snapshot cleared %d err %v", n, err)
+	}
+}

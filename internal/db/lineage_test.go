@@ -76,7 +76,7 @@ func TestOpenRefusesDatabaseThatPredatesReset(t *testing.T) {
 	if !errors.Is(err, ErrDatabasePredatesReset) {
 		t.Fatalf("error must wrap ErrDatabasePredatesReset, got: %v", err)
 	}
-	const want = "database predates the schema reset — delete the data directory and start again"
+	const want = "database predates the schema reset — it needs a repair, not a manual delete (ADR-0257)"
 	if !strings.Contains(err.Error(), want) {
 		t.Fatalf("error = %q, want it to carry %q verbatim", err.Error(), want)
 	}

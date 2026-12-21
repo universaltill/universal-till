@@ -1,0 +1,6 @@
+{{/* Status next to a language row in Languages shown to staff: a chip, never a
+     blocker. installing = background download in progress (the script polls);
+     ready = arrived; unavailable = no pack exists yet. */}}
+{{ if eq .State "installing" }}<span data-state="installing">{{ T "settings.staff_languages.downloading" }}</span>
+{{ else if eq .State "ready" }}<span data-state="ready">{{ T "settings.staff_languages.downloaded" }}</span>
+{{ else }}<span data-state="unavailable">{{ T "settings.staff_languages.not_published_yet" }}</span>{{ end }}

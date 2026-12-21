@@ -9,6 +9,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/shopoverrides"
 )
 
 // Owner 2026-12-07: Settings > Menu tiles lists EVERY Menu tile with its state
@@ -100,8 +101,8 @@ func TestMenuTiles_HideThenShowCoreTile(t *testing.T) {
 	if !strings.Contains(getMenu(t, mux), `href="`+href+`"`) {
 		t.Fatalf("shown tile %s must be back on the Menu", href)
 	}
-	if raw := mustSetting(t, dp, common.MenuUserHiddenKeysSetting); raw != "[]" {
-		t.Errorf("hidden keys after show = %q, want []", raw)
+	if got := common.OverridesDoc(t.Context(), dp.Settings).Tiles(shopoverrides.TileHidden); len(got) != 0 {
+		t.Errorf("hidden tile overrides after show = %v, want none", got)
 	}
 }
 
@@ -172,11 +173,11 @@ func TestMenuTiles_AdditionalTillWritesThroughMain(t *testing.T) {
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/settings/menu" {
 		t.Fatalf("hide = %d %q", rec.Code, rec.Header().Get("Location"))
 	}
-	if got := mustSetting(t, main.dp, common.MenuUserHiddenKeysSetting); got != `["/inventory"]` {
-		t.Fatalf("main till %s = %q, want the hide to land there", common.MenuUserHiddenKeysSetting, got)
+	if got := common.UserHiddenMenuKeys(t.Context(), main.dp.Settings); !got["/inventory"] || len(got) != 1 {
+		t.Fatalf("main till hidden tiles = %v, want the hide of /inventory to land there", got)
 	}
-	if got := mustSetting(t, dp, common.MenuUserHiddenKeysSetting); got != `["/inventory"]` {
-		t.Fatalf("replica mirror = %q", got)
+	if got := common.UserHiddenMenuKeys(t.Context(), dp.Settings); !got["/inventory"] || len(got) != 1 {
+		t.Fatalf("replica mirror hidden tiles = %v", got)
 	}
 }
 
@@ -188,7 +189,7 @@ func TestMenuTiles_AdditionalTillMainUnreachableWritesNothing(t *testing.T) {
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != want {
 		t.Fatalf("hide = %d %q, want redirect to %s", rec.Code, rec.Header().Get("Location"), want)
 	}
-	if got := mustSetting(t, dp, common.MenuUserHiddenKeysSetting); got != "" {
+	if got := mustSetting(t, dp, shopoverrides.Key); got != "" {
 		t.Fatalf("refused hide wrote locally: %q", got)
 	}
 }
