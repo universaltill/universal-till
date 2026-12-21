@@ -52,16 +52,24 @@ test.describe('Power panel (ut-docs#8118 follow-up)', () => {
     expect(await panel(page).evaluate((el) => (el as HTMLDialogElement).matches(':modal'))).toBe(false);
     await expect(lock).toBeEnabled();
 
-    // Only what this till can do is listed. Restart always; never "Turn off
-    // the device" (no poweroff grant on an e2e till: it ships OFF). Close app
-    // depends on the process: it is hidden under systemd (INVOCATION_ID set,
-    // as on a GitHub-hosted runner, whose runner service passes it on), so
-    // when drawn it must be visible, and that is all this can assert.
+    // Only what this till can do is listed; restart always. The rest depends
+    // on the machine the till runs on, so when drawn it must be visible:
+    // - Close app is hidden under systemd (INVOCATION_ID set, as on a
+    //   GitHub-hosted runner, whose runner service passes it on).
+    // - Turn off the device needs Linux and a sudo that really allows
+    //   `systemctl poweroff`. A hosted runner's user has passwordless sudo
+    //   for everything, so the till correctly offers it there; elsewhere
+    //   (macOS, or Linux without the grant, which ships OFF) it is absent.
+    //   This spec never presses it.
     await expect(page.locator('[data-testid="power-restart"]')).toBeVisible();
-    if (await page.locator('[data-testid="power-close"]').count()) {
-      await expect(page.locator('[data-testid="power-close"]')).toBeVisible();
+    for (const id of ['power-close', 'power-off']) {
+      if (await page.locator(`[data-testid="${id}"]`).count()) {
+        await expect(page.locator(`[data-testid="${id}"]`)).toBeVisible();
+      }
     }
-    await expect(page.locator('[data-testid="power-off"]')).toHaveCount(0);
+    if (process.platform !== 'linux') {
+      await expect(page.locator('[data-testid="power-off"]')).toHaveCount(0);
+    }
 
     await page.locator('[data-testid="power-panel-close"]').click();
     await expect(panel(page)).toBeHidden();
