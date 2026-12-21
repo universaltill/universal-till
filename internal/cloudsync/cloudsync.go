@@ -205,6 +205,17 @@ type Hooks struct {
 	CreateStockLocation    func(ctx context.Context, name string) (string, error)
 	RenameStockLocation    func(ctx context.Context, id, name string) (string, error)
 	SetStockLocationActive func(ctx context.Context, id string, active bool) (string, error)
+	// SaveKitchenStation and SetKitchenStationEnabled handle
+	// "save_kitchen_station" {id?, name, destination_type} and
+	// "set_kitchen_station_enabled" {station_id, enabled}: my.'s kitchen
+	// stations node (ADR-0255 Proposed, class 3b). Main-till only
+	// (kitchen_stations is primary-wins synced), through the same POSRepo
+	// calls the /kitchen-stations page makes, audited and idempotent. The
+	// printer address never travels: a station that prints is created
+	// disabled until the address is chosen on this till. Stations are only
+	// ever soft-disabled. See pages.cloudSaveKitchenStation & co.
+	SaveKitchenStation       func(ctx context.Context, id, name, destinationType string) (string, error)
+	SetKitchenStationEnabled func(ctx context.Context, id string, enabled bool) (string, error)
 	// SetRegisterLocation handles "set_register_location" {register_id,
 	// location_id} (ut-docs#3642): which stock location a register takes
 	// stock from, from my.'s registers node. locationID "" unassigns. Main-till
@@ -1241,6 +1252,36 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 			return "failed", "missing or invalid active"
 		}
 		msg, err = hooks.SetStockLocationActive(ctx, id, *active)
+	case "save_kitchen_station":
+		if hooks.SaveKitchenStation == nil {
+			return "failed", "save_kitchen_station is not supported on this till"
+		}
+		// id is optional (empty = create); name and destination_type are
+		// required. The hook validates the destination vocabulary.
+		name := str("name")
+		if name == "" {
+			return "failed", "missing name"
+		}
+		dest := str("destination_type")
+		if dest == "" {
+			return "failed", "missing destination_type"
+		}
+		msg, err = hooks.SaveKitchenStation(ctx, str("id"), name, dest)
+	case "set_kitchen_station_enabled":
+		if hooks.SetKitchenStationEnabled == nil {
+			return "failed", "set_kitchen_station_enabled is not supported on this till"
+		}
+		id := str("station_id")
+		if id == "" {
+			return "failed", "missing station_id"
+		}
+		// Required, never defaulted: an absent flag must not read as
+		// "disable".
+		enabled, ok := payload(d.Payload).optBool("enabled")
+		if !ok || enabled == nil {
+			return "failed", "missing or invalid enabled"
+		}
+		msg, err = hooks.SetKitchenStationEnabled(ctx, id, *enabled)
 	case "set_register_location":
 		if hooks.SetRegisterLocation == nil {
 			return "failed", "set_register_location is not supported on this till"

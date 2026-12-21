@@ -449,11 +449,14 @@
     "internal/pages/cloudsync_kiosk_unlock.go": {
       "sha256": "e0fccc2cb6fdeacbcf86b803b3e550e757e651370ccaf8fc325dd2d9d3797954"
     },
+    "internal/pages/cloudsync_kitchen_stations.go": {
+      "sha256": "f6eb409200c9d9a494cbe086a0ae483188f5d7024febe1d0594efe53db0e2d34"
+    },
     "internal/pages/cloudsync_print_report.go": {
       "sha256": "9e9608d0e988641752c5d9fbd9f91a621c59b537538902873e255659e97f80c7"
     },
     "internal/pages/cloudsync_wire.go": {
-      "sha256": "cb062b91d020a08287edfd7267a9e67e5438d158ec2b611526ebc0924d2a61af"
+      "sha256": "2fadf6cda45e477204ab6de6da0b4a230ac08970733634b121e3409a48efb52d"
     },
     "internal/pages/common/android_native_window_controller.go": {
       "sha256": "d13878cafa18acd2dd20fe474986238e55e734eaee849242e193d7e6d567d8d2"
