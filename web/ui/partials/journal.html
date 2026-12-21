@@ -57,7 +57,7 @@
               </div>{{ end }}{{ end }}</td>
             <td>{{ if .DisplayNo }}<span class="order-no-journal" dir="ltr">{{ .DisplayNo }}</span>{{ end }}</td>
             <td><bdi>{{ money .SignedTotal }}</bdi></td>
-            <td>{{ tenderLabel .TenderType }}</td>
+            <td>{{ methodLabel $.MethodLabels .TenderType }}</td>
             <td>{{ .SyncStatus }}</td>
             <td>{{ datetime .CreatedAt }}</td>
             {{ if $.ShowFilters }}<td>{{ if .CustomerName }}<bdi>{{ .CustomerName }}</bdi>{{ end }}</td>{{ end }}

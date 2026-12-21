@@ -159,6 +159,21 @@ func phoneTail(phone string) string {
 // address) and returns its id. The audit row names the fields that were
 // filled, never their values.
 func (r *POSRepo) CreateCustomer(ctx context.Context, in CustomerInput, actorID, source string) (string, error) {
+	return r.createCustomer(ctx, in, actorID, source, "")
+}
+
+// CreateCustomerForRequest is CreateCustomer for a change request from my.
+// (ADR-0276): the request id and the new customer id are written in the same
+// transaction, so the same request delivered again returns the customer it
+// already created instead of creating a second one.
+func (r *POSRepo) CreateCustomerForRequest(ctx context.Context, in CustomerInput, actorID, source, requestID string) (string, error) {
+	if requestID == "" {
+		return "", errors.New("customer create: empty request id")
+	}
+	return r.createCustomer(ctx, in, actorID, source, requestID)
+}
+
+func (r *POSRepo) createCustomer(ctx context.Context, in CustomerInput, actorID, source, requestID string) (string, error) {
 	in, err := in.Clean()
 	if err != nil {
 		return "", err
@@ -168,6 +183,16 @@ func (r *POSRepo) CreateCustomer(ctx context.Context, in CustomerInput, actorID,
 		return "", err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if requestID != "" {
+		var done string
+		err := tx.QueryRowContext(ctx, `SELECT customer_id FROM customer_cloud_requests WHERE request_id = ?`, requestID).Scan(&done)
+		if err == nil {
+			return done, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return "", fmt.Errorf("customer create request: %w", err)
+		}
+	}
 	imp := &CustomerImportRepo{}
 	region, err := imp.Region(ctx, tx)
 	if err != nil {
@@ -199,6 +224,11 @@ func (r *POSRepo) CreateCustomer(ctx context.Context, in CustomerInput, actorID,
 	if in.MarketingConsent {
 		if err := r.InsertAudit(ctx, tx, actorID, "customer", id, "customer_consent_changed", map[string]any{"marketing_consent": true}, now, ""); err != nil {
 			return "", err
+		}
+	}
+	if requestID != "" {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO customer_cloud_requests (request_id, customer_id, created_at) VALUES (?, ?, ?)`, requestID, id, now); err != nil {
+			return "", fmt.Errorf("customer create request: %w", err)
 		}
 	}
 	return id, tx.Commit()

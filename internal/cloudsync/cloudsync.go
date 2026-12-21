@@ -160,6 +160,18 @@ type Hooks struct {
 	// opens the sealed rows, applies them and returns counts and per-row
 	// outcomes. nil on a till without it, which then fails the directive.
 	ImportCustomers func(ctx context.Context, d ImportCustomersDirective) (ImportCustomersResult, error)
+	// SaveCustomer and EraseCustomer handle "save_customer" and
+	// "erase_customer" (ADR-0276): a change request from my. for a customer
+	// the shop holds in the cloud. Main till only; nil on a till without
+	// them, which then fails the directive.
+	SaveCustomer  func(ctx context.Context, d SaveCustomerDirective) (CustomerChangeResult, error)
+	EraseCustomer func(ctx context.Context, d EraseCustomerDirective) (CustomerChangeResult, error)
+	// SavePromotion and DeletePromotion handle "save_promotion" and
+	// "delete_promotion" (ADR-0276): a change request from my. for a
+	// promotion a paid shop holds in the cloud. Main till only; delete
+	// deactivates. nil on a till without them, which then fails the directive.
+	SavePromotion   func(ctx context.Context, d PromotionDirective) (string, error)
+	DeletePromotion func(ctx context.Context, code string) (string, error)
 	// ApplyChannelOrder handles "channel_order" and "channel_order_update"
 	// (ADR-0169 §9, ut-docs#4768): record the channel's order and move stock
 	// (pages.cloudApplyChannelOrder). Idempotent on the order's revision.
@@ -205,6 +217,17 @@ type Hooks struct {
 	CreateStockLocation    func(ctx context.Context, name string) (string, error)
 	RenameStockLocation    func(ctx context.Context, id, name string) (string, error)
 	SetStockLocationActive func(ctx context.Context, id string, active bool) (string, error)
+	// SaveKitchenStation and SetKitchenStationEnabled handle
+	// "save_kitchen_station" {id?, name, destination_type} and
+	// "set_kitchen_station_enabled" {station_id, enabled}: my.'s kitchen
+	// stations node (ADR-0255 Proposed, class 3b). Main-till only
+	// (kitchen_stations is primary-wins synced), through the same POSRepo
+	// calls the /kitchen-stations page makes, audited and idempotent. The
+	// printer address never travels: a station that prints is created
+	// disabled until the address is chosen on this till. Stations are only
+	// ever soft-disabled. See pages.cloudSaveKitchenStation & co.
+	SaveKitchenStation       func(ctx context.Context, id, name, destinationType string) (string, error)
+	SetKitchenStationEnabled func(ctx context.Context, id string, enabled bool) (string, error)
 	// SetRegisterLocation handles "set_register_location" {register_id,
 	// location_id} (ut-docs#3642): which stock location a register takes
 	// stock from, from my.'s registers node. locationID "" unassigns. Main-till
@@ -731,6 +754,13 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 		// would double-report its own sales. Throttled and self-logging;
 		// never fails the tick.
 		pushSalesAggregates(ctx, cfg, db)
+		// The held sales journal (ADR-0276, ADR-0255 class 6): same gate, same
+		// rule: throttled, paused while the cloud says the class is off for
+		// this shop, never fails the tick.
+		pushSalesJournal(ctx, cfg, db)
+		// Customers and promotions held in the cloud (ADR-0276): same gate.
+		pushCustomersCloud(ctx, cfg, db)
+		pushPromotionsCloud(ctx, cfg, db)
 	}
 	// ut-docs#4768 (channel-order-action.md "Upload order"): the main till's queued
 	// channel order actions go up after the check-in answered and BEFORE this tick's
@@ -807,6 +837,10 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 		}
 		if d.Type == "import_customers" {
 			handleImportCustomers(ctx, cfg, d, hooks)
+			continue
+		}
+		if d.Type == "save_customer" || d.Type == "erase_customer" {
+			handleCustomerChange(ctx, cfg, db, d, hooks)
 			continue
 		}
 		if d.Type == "guest_order" {
@@ -1241,6 +1275,36 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 			return "failed", "missing or invalid active"
 		}
 		msg, err = hooks.SetStockLocationActive(ctx, id, *active)
+	case "save_kitchen_station":
+		if hooks.SaveKitchenStation == nil {
+			return "failed", "save_kitchen_station is not supported on this till"
+		}
+		// id is optional (empty = create); name and destination_type are
+		// required. The hook validates the destination vocabulary.
+		name := str("name")
+		if name == "" {
+			return "failed", "missing name"
+		}
+		dest := str("destination_type")
+		if dest == "" {
+			return "failed", "missing destination_type"
+		}
+		msg, err = hooks.SaveKitchenStation(ctx, str("id"), name, dest)
+	case "set_kitchen_station_enabled":
+		if hooks.SetKitchenStationEnabled == nil {
+			return "failed", "set_kitchen_station_enabled is not supported on this till"
+		}
+		id := str("station_id")
+		if id == "" {
+			return "failed", "missing station_id"
+		}
+		// Required, never defaulted: an absent flag must not read as
+		// "disable".
+		enabled, ok := payload(d.Payload).optBool("enabled")
+		if !ok || enabled == nil {
+			return "failed", "missing or invalid enabled"
+		}
+		msg, err = hooks.SetKitchenStationEnabled(ctx, id, *enabled)
 	case "set_register_location":
 		if hooks.SetRegisterLocation == nil {
 			return "failed", "set_register_location is not supported on this till"
@@ -1572,6 +1636,24 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 		if msg, err = hooks.SetPluginSecret(ctx, sd); errors.Is(err, ErrPluginSecretRetry) {
 			return statusRetry, err.Error()
 		}
+	case "save_promotion":
+		if hooks.SavePromotion == nil {
+			return "failed", "save_promotion is not supported on this till"
+		}
+		pd, bad := decodeSavePromotion(d)
+		if bad != "" {
+			return "failed", bad
+		}
+		msg, err = hooks.SavePromotion(ctx, pd)
+	case "delete_promotion":
+		if hooks.DeletePromotion == nil {
+			return "failed", "delete_promotion is not supported on this till"
+		}
+		code, bad := decodeDeletePromotion(d)
+		if bad != "" {
+			return "failed", bad
+		}
+		msg, err = hooks.DeletePromotion(ctx, code)
 	case "save_role", "delete_role":
 		hook := hooks.SaveRole
 		if d.Type == "delete_role" {
