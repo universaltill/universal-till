@@ -767,6 +767,10 @@ func syncPushTick(ctx context.Context, d *common.Deps, client *http.Client) {
 	if syncPushNoSales(ctx, d, client, primary, bearer) {
 		return
 	}
+	// Owner 2026-12-20: comp/waste stock removals, the main till owns stock.
+	if syncPushShrinkageStock(ctx, d, client, primary, bearer) {
+		return
+	}
 	// Owner 2026-12-13: item photos taken on this till, for the main till.
 	if syncPushItemPhotos(ctx, d, client, primary, bearer) {
 		return

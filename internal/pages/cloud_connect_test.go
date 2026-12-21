@@ -559,3 +559,39 @@ func TestMenuCloudTile_KicksACheckinWithoutWaitingAndShowsThePlanOnTheNextView(t
 		t.Fatalf("next view must show the granted plan:\n%s", body)
 	}
 }
+
+// Review 1220 S1: every answer of POST /api/enrol/claim-email is a 200 (htmx
+// swaps the sentence in), so the page cannot tell a sent link from an error
+// by the status. Only the sent answer carries X-UT-Claim-Sent; the page
+// locks the button for a minute on that header alone.
+func TestClaimEmail_OnlyTheSentAnswerCarriesTheSentHeader(t *testing.T) {
+	mux, d := newCloudConnectMux(t)
+	newClaimCloud(t, d, 0)
+	rec := postForm(mux, "/api/enrol/claim-email", url.Values{"accept_terms": {"on"}, "email": {"owner@example.com"}}, &mgrUser)
+	if rec.Header().Get("X-UT-Claim-Sent") != "1" {
+		t.Fatalf("sent answer: header %q, want 1 (body %s)", rec.Header().Get("X-UT-Claim-Sent"), rec.Body.String())
+	}
+	cases := []struct {
+		name   string
+		status int
+		form   url.Values
+		user   *auth.User
+	}{
+		{"terms not ticked", 0, url.Values{"email": {"owner@example.com"}}, &mgrUser},
+		{"address the server refuses", 0, url.Values{"accept_terms": {"on"}, "email": {"name@shop"}}, &mgrUser},
+		{"PIN prompt", 0, url.Values{"accept_terms": {"on"}, "email": {"owner@example.com"}}, &cashUser},
+		{"409 already claimed", 409, url.Values{"accept_terms": {"on"}, "email": {"owner@example.com"}}, &mgrUser},
+		{"429 rate limited", 429, url.Values{"accept_terms": {"on"}, "email": {"owner@example.com"}}, &mgrUser},
+		{"503 mail down", 503, url.Values{"accept_terms": {"on"}, "email": {"owner@example.com"}}, &mgrUser},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			mux, d := newCloudConnectMux(t)
+			newClaimCloud(t, d, tc.status)
+			rec := postForm(mux, "/api/enrol/claim-email", tc.form, tc.user)
+			if rec.Header().Get("X-UT-Claim-Sent") != "" || strings.Contains(rec.Body.String(), "cloud-email-sent") {
+				t.Fatalf("an error answer carries the sent marker: header %q body %s", rec.Header().Get("X-UT-Claim-Sent"), rec.Body.String())
+			}
+		})
+	}
+}

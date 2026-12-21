@@ -74,6 +74,44 @@ type providerStatusResult struct {
 	Host         string // only a host the signer holds as a granted net: host
 	Environments []string
 	FailedMode   bool
+	// QueueState / QueueReason: optional, plugin-supplied, sanitised on read.
+	// "" = unknown (an older plugin; keep the old behaviour).
+	QueueState  string
+	QueueReason string
+}
+
+// Queue states a signer may report (ut-docs contract fiscal-sign-ask.md,
+// fiscal.provider.status.ask). Anything else reads as unknown.
+const (
+	QueueOutOfService         = "out_of_service"
+	QueueInitialOperationSent = "initial_operation_sent"
+	QueueReady                = "ready"
+)
+
+const fiscalQueueReasonMax = 40
+
+// cleanQueueState allows only the three documented states.
+func cleanQueueState(s string) string {
+	switch s {
+	case QueueOutOfService, QueueInitialOperationSent, QueueReady:
+		return s
+	}
+	return ""
+}
+
+// cleanQueueReason keeps a short code of [a-z0-9_] (plugin-supplied, so it is
+// never trusted); anything else, or longer than 40 bytes, is dropped.
+func cleanQueueReason(s string) string {
+	if len(s) == 0 || len(s) > fiscalQueueReasonMax {
+		return ""
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_') {
+			return ""
+		}
+	}
+	return s
 }
 
 type rawProviderStatus struct {
@@ -83,6 +121,8 @@ type rawProviderStatus struct {
 	Host         string   `json:"host"`
 	Environments []string `json:"environments"`
 	FailedMode   bool     `json:"failed_mode"`
+	QueueState   string   `json:"queue_state"`
+	QueueReason  string   `json:"queue_reason"`
 }
 
 // fiscalStatusSigner is the active signer when it also answers the status
@@ -161,6 +201,8 @@ func askFiscalProviderStatus(ctx context.Context, d *common.Deps, op string) pro
 		}
 		res.OK = in.Status == "ok"
 		res.FailedMode = in.FailedMode
+		res.QueueState = cleanQueueState(in.QueueState)
+		res.QueueReason = cleanQueueReason(in.QueueReason)
 		if in.HTTPStatus >= 100 && in.HTTPStatus <= 599 {
 			res.HTTPStatus = in.HTTPStatus
 		}
@@ -211,6 +253,8 @@ type providerStatusLast struct {
 	Host         string    `json:"host,omitempty"`
 	Environments []string  `json:"environments,omitempty"`
 	FailedMode   bool      `json:"failed_mode,omitempty"`
+	QueueState   string    `json:"queue_state,omitempty"`
+	QueueReason  string    `json:"queue_reason,omitempty"`
 	// NeedsRecover is the staff "report the outage, then recover" flag
 	// (ADR-0241 4.3): raised by an unsigned sale or by a test that reported a
 	// failed mode; NEVER cleared by a test, only by an accepted recovery. It is
@@ -235,7 +279,7 @@ func recordFiscalStatus(ctx context.Context, d *common.Deps, res providerStatusR
 	}
 	fiscalStatusLastMu.Lock()
 	defer fiscalStatusLastMu.Unlock()
-	last := providerStatusLast{At: time.Now().UTC(), Status: "failed", Step: res.Step, Host: res.Host, Environments: res.Environments, FailedMode: res.FailedMode}
+	last := providerStatusLast{At: time.Now().UTC(), Status: "failed", Step: res.Step, Host: res.Host, Environments: res.Environments, FailedMode: res.FailedMode, QueueState: res.QueueState, QueueReason: res.QueueReason}
 	last = keepNeedsRecover(ctx, d, last, res.FailedMode)
 	if res.OK {
 		last.Status, last.Step = "ok", ""

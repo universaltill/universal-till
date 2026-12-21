@@ -1283,9 +1283,9 @@ html.cursor-hidden, html.cursor-hidden * { cursor: none !important; }
    this compact wrap-row unevenly tall next to its one-line neighbours. */
 .modifier-admin-group-row label,
 .modifier-admin-option-row label { flex-direction: row; align-items: center; }
-.modifier-admin-group-row input[type="text"] { flex: 1 1 10rem; min-inline-size: 8rem; }
+.modifier-admin-group-row input[type="text"]:not([data-osk-type]) { flex: 1 1 10rem; min-inline-size: 8rem; }
 .modifier-admin-option-row { padding-inline-start: 1rem; }
-.modifier-admin-option-row input[type="text"] { flex: 1 1 8rem; min-inline-size: 6rem; }
+.modifier-admin-option-row input[type="text"]:not([data-osk-type]) { flex: 1 1 8rem; min-inline-size: 6rem; }
 .modifier-admin-option-row.vg-inactive { opacity: .55; }
 .modifier-admin-options { margin-block-start: .35rem; }
 .modifier-admin-group-new { border: 1px dashed var(--border); border-radius: var(--radius);
@@ -3917,7 +3917,24 @@ body.osk-padded #pfand-modal .modifier-actions {
 .shrinkage-remove { display: inline-block; }
 .shrinkage-sheet-prompt { margin: 0 0 .3rem; font-size: .95rem; font-weight: 600; }
 .shrinkage-sheet-actions { display: flex; flex-direction: column; gap: .5rem; }
+/* Reason buttons: icon + label + one-line hint, each reason its own colour
+   (white text on all three: void slate 7.6:1, comp violet 7.1:1, waste red
+   4.8:1 -- WCAG AA). Colour is a second signal; the icon and word carry the
+   meaning. Logical properties only, so RTL mirrors with no extra rules. */
 .shrinkage-sheet-actions .btn { white-space: nowrap; }
+.shrinkage-sheet-actions .shrinkage-reason {
+  justify-content: flex-start; gap: .75rem; min-block-size: 44px;
+  text-align: start; white-space: normal; padding-block: .6rem;
+}
+.shrinkage-reason .btn-ico svg { inline-size: 1.6rem; block-size: 1.6rem; flex: none; }
+.shrinkage-reason-text { display: flex; flex-direction: column; gap: .15rem; min-inline-size: 0; }
+.shrinkage-reason-label { font-size: 1rem; font-weight: 700; }
+.shrinkage-reason-hint { font-size: .8rem; font-weight: 400; line-height: 1.25; overflow-wrap: anywhere; }
+.btn.shrinkage-reason-void { background: #475569; }
+.btn.shrinkage-reason-void:hover { background: #334155; }
+.btn.shrinkage-reason-comp { background: #6d28d9; }
+.btn.shrinkage-reason-comp:hover { background: #5b21b6; }
+.shrinkage-reason:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
 /* ut-docs#2217: the +/- stepper is its OWN row, the same 3.4rem width as
    .qty-input/.disc-input above and below it — NOT flanking .qty-input
    horizontally. Three width attempts were tried in that flanking shape
@@ -9624,7 +9641,8 @@ a[data-delivery-waiting]::after { content: ""; position: absolute; inset-block-s
 .cloud-hero-list { margin: 0; padding-inline-start: 1.2rem; display: grid; gap: .4rem; }
 .cloud-email { display: grid; gap: .6rem; }
 .cloud-email-label { font-weight: 600; }
-.cloud-email input[type=email] { min-height: 52px; font-size: 1.15rem; }
+/* data-osk-type: osk.js types an email field as text (review 1220 S4). */
+.cloud-email input[type=email], .cloud-email input[data-osk-type="email"] { min-height: 52px; font-size: 1.15rem; }
 .cloud-go { min-height: 56px; justify-content: center; font-size: 1.15rem; font-weight: 600; background: var(--success); border-color: var(--success); color: var(--accent-contrast); }
 @supports (color: color-mix(in srgb, red, blue)) { .cloud-go:hover, .cloud-go:active, .cloud-go:focus-visible { background: color-mix(in srgb, var(--success) 72%, #000); border-color: color-mix(in srgb, var(--success) 72%, #000); } }
 .cloud-sent { padding: .8rem; border-radius: var(--radius); background: var(--success-tint); border: 1px solid var(--success-tint-border); margin: 0; }
