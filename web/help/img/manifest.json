@@ -1074,7 +1074,7 @@
       "sha256": "b8b6c17d9f66fe05cbfa92512c616ae00be5779900a8d4df9d8f25a85b832540"
     },
     "internal/pages/update_stage.go": {
-      "sha256": "5b59bf1a92d65172c4452e0cfcfaa8adcfc429b31ca8dc3f16cab5463ba1581e"
+      "sha256": "05e9fe161ead2fdce027f1e1b3ad283da11e21be9ab2a602652318be01a26cce"
     },
     "internal/pages/user_rules.go": {
       "sha256": "192f16174fae30322c0afbeee43c3b6225c22f281666a43aa1c7550278c0e33c"
@@ -1938,7 +1938,7 @@
       "sha256": "d285b1538e9b0808756b7c3be69e7b7fc79d11341b330ddbcc7dcf1c57765289"
     },
     "web/ui/layouts/base.html": {
-      "sha256": "371f2285063538df34cda40c54c8748e8f5d53fd8f0d0f094e8bc0a93d3eaf01"
+      "sha256": "91396fad3d0a630a3a1cf8bb083b755cb82b386a8696d2d0fefe01d177509faf"
     },
     "web/ui/pages/about.html": {
       "sha256": "45ad315c43b7cc52cd4262a72f712c927c043d090160d3b2b8bf5d89f91b0d78"
