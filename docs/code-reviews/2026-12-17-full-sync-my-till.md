@@ -2,7 +2,7 @@
 
 Date: 2026-12-17. Author: Claude (Sonnet 5.5) for the owner. Branch `feat/full-sync-my-till`, from `origin/main` `dee80c898`.
 Governing decision: ADR-0275 (builds ADR-0255 classes 1, 3b and 6; ADR-0255 is Proposed, so every class ships dark behind a cloud feature switch).
-This record is self-review by the author. An independent review is still owed before a PR (CLAUDE.md: review record; Tester and Reviewer are separate agents).
+Sections 1-3 are the author's self-review (2026-12-17). Section 4 is the ship review of 2026-12-21 (branch `feat/full-sync-my-till-1220`).
 
 ## 1. Sales journal (`internal/cloudsync/sales_journal.go`, `held_upload.go`, `internal/data/sales_journal_repo.go`, migration 164)
 
@@ -40,3 +40,19 @@ Not covered: a customer binding is sent as the till's customer id only; if custo
 
 ## Verification run (till worktree)
 gofmt clean; `go build ./...`; `go vet` of cloudsync/data/pages; `go test` of `internal/cloudsync`, `internal/data`, `internal/enroll`, `internal/db` (shipped migrations, reimport manifest), and the new `internal/pages` tests. See the final report of the session for guard scripts and anything not run.
+
+## 4. Ship review, 2026-12-21 (`feat/full-sync-my-till-1220`)
+
+Brought in with `git merge --no-ff 830cb5159` onto `origin/main` `7ce900a3d`, then fixed on top.
+
+Changes made while shipping:
+- Migrations renumbered 162-164 -> 164-166 (main already ships `162_payment_receipt_text.sql`; 163 is reserved for the fiscal sign journal, ut-docs#7021). Statements untouched, so the checksums are unchanged; pinned in `shipped_migrations_test.go`. `reimport_manifest.go` already lists the three tables.
+- ADR-0273 is taken by another decision; the held-shop-data ADR ships as ADR-0275. Every reference updated (the merged commits' messages still say ADR-0273; they cannot be rewritten without dropping the merge).
+- BLOCKING (privacy, fixed): "dark" relied only on the cloud answering 404/402/403, but each round's first request already carried up to 100 rows, so customers (personal data), sales and promotions left the till while the switch was off. Now the first batch of a class, and the first after any 402/403/404, is preceded by an empty probe batch (`{"store_id":..,"rows":[]}`); rows go only after the cloud accepted the probe. Tests `TestHeldUploads_NoRowLeavesTheTillWhileTheCloudSwitchIsOff` (404, 402, 403 x three classes: zero row batches) and `TestHeldUploads_ProbeThenRowsAndReProbeAfterTheSwitchGoesOff`. Cloud side must answer an empty batch with 200 when on and 404 not_enabled when off; if it refuses an empty batch the till simply stays dark (fail safe).
+- BLOCKING (data, fixed): `handleCustomerChange` said re-delivery was safe but kept no record, so a `save_customer` for a new customer whose result post failed created a second customer on re-delivery. It now stores the first result (ids and rev only) in `directive_results` before posting and re-posts it on re-delivery, like the generic path (ut-docs#4797). Test `TestHandleCustomerChange_ReDeliveryReplaysTheStoredResult`. `save_promotion` / `delete_promotion` already go through the generic deduped path.
+- NIT (left): a promotion code of only spaces passes the decoder and is trimmed to "" by the page hook; the repo then refuses it.
+
+Red/green: probe tests red before the fix (`/v1/stores/sales-journal sent 2 rows while the cloud switch is off`; `want empty probe then one row, got 1 posts`), green after; re-delivery test red (`hook ran 2 times`), green after; with the feature's implementation files removed the packages do not build (21 undefined symbols).
+Cloud mirror: `internal/cloudsync/cloudsync.go` (mirror id stock-receipt) changes only Tick calls and directive routing, not the stock receipt: `cloud-mirror:none`.
+Gate flag: none on the till; the class is dark until the cloud's own switch for the shop is on (ut-cloud feature flag, ADR-0230), and paid-plan / main-till checks are the cloud's 402/403.
+Independent Fable review: not run by this agent (subagent nesting limit); owed before merge.
