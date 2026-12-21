@@ -3,7 +3,6 @@ package data
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"testing"
 
 	"github.com/universaltill/universal-till/internal/db"
@@ -49,7 +48,7 @@ func deStarterRates(t *testing.T) StarterTaxRates {
 	if !ok || red != 700 {
 		t.Fatalf("DE starter reduced rate = %d ok=%v, want 700 (§12 Abs. 2 UStG)", red, ok)
 	}
-	return StarterTaxRates{StandardBP: 1900, ReducedBP: red, HasReduced: true}
+	return StarterTaxRates{StandardBP: 1900, CountryStandardBP: 1900, HasCountryStandard: true, ReducedBP: red, HasReduced: true}
 }
 
 func TestBuiltinStarterReducedRates(t *testing.T) {
@@ -113,7 +112,7 @@ func TestApplyStarterTaxCodes_UKTillUnchanged(t *testing.T) {
 	db := openStarterTaxDB(t)
 	repo := NewCatalogRepo(db)
 	red, _ := BuiltinStarterReducedTaxRateBP("GB")
-	plan, err := repo.PlanStarterTaxCodes(context.Background(), StarterTaxRates{StandardBP: 2000, ReducedBP: red, HasReduced: true})
+	plan, err := repo.PlanStarterTaxCodes(context.Background(), StarterTaxRates{StandardBP: 2000, CountryStandardBP: 2000, HasCountryStandard: true, ReducedBP: red, HasReduced: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,9 +165,10 @@ func TestApplyStarterTaxCodes_OnlyIfNoSalesRefusesTradingTill(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO sales (id, receipt_no, created_at, subtotal, tax_total, total, status) VALUES ('s1', 'R-1', '2026-01-01T00:00:00Z', 100, 20, 120, 'completed')`); err != nil { // fixed-date:ok not read by a clock check
 		t.Fatalf("insert sale: %v", err)
 	}
-	_, err := repo.ApplyStarterTaxCodes(context.Background(), deStarterRates(t), StarterTaxApply{OnlyIfNoSales: true})
-	if !errors.Is(err, ErrStarterTaxCodesTillHasSales) {
-		t.Fatalf("err = %v, want ErrStarterTaxCodesTillHasSales", err)
+	// The till's own codes are left alone; the pass itself does not fail
+	// (its sample-data part still runs, review S5).
+	if _, err := repo.ApplyStarterTaxCodes(context.Background(), deStarterRates(t), StarterTaxApply{OnlyIfNoSales: true}); err != nil {
+		t.Fatalf("automatic pass on a trading till: %v", err)
 	}
 	if r := readTaxRow(t, db, "tax_std"); r.rate != 2000 {
 		t.Fatalf("tax_std changed on a trading till: %+v", r)
@@ -268,7 +268,7 @@ func TestApplyStarterTaxCodes_SampleItemsFollowCountry(t *testing.T) {
 		t.Fatal(err)
 	}
 	red, _ := BuiltinStarterReducedTaxRateBP("GB")
-	if _, err := NewCatalogRepo(gb).ApplyStarterTaxCodes(context.Background(), StarterTaxRates{Country: "GB", StandardBP: 2000, ReducedBP: red, HasReduced: true}, StarterTaxApply{OnlyIfNoSales: true}); err != nil {
+	if _, err := NewCatalogRepo(gb).ApplyStarterTaxCodes(context.Background(), StarterTaxRates{Country: "GB", StandardBP: 2000, CountryStandardBP: 2000, HasCountryStandard: true, ReducedBP: red, HasReduced: true}, StarterTaxApply{OnlyIfNoSales: true}); err != nil {
 		t.Fatal(err)
 	}
 	if got := itemCode(gb, "itm009"); got != "tax_zero" {

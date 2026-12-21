@@ -65,8 +65,25 @@ type StarterTaxRates struct {
 	// (seeddata/demo_country_tax.sql); blank = none.
 	Country    string
 	StandardBP int
-	ReducedBP  int
-	HasReduced bool
+	// CountryStandardBP is the country's built-in standard rate
+	// (BuiltinStandardTaxRateBP), HasCountryStandard whether there is one.
+	CountryStandardBP  int
+	HasCountryStandard bool
+	ReducedBP          int
+	HasReduced         bool
+	// RateAllowed, when set, is the country's fiscal rate-set check.
+	RateAllowed func(bp int) bool
+}
+
+// StarterTaxCodeReview is a starter code the till does not change by
+// itself; the Tax codes warning names it so the manager edits it.
+type StarterTaxCodeReview struct {
+	ID, Name   string
+	RateBP     int
+	TakeawayBP *int
+	// InUse: the reduced code items use, in a country without one
+	// researched reduced rate.
+	InUse bool
 }
 
 // StarterTaxApply controls ApplyStarterTaxCodes. OnlyIfNoSales is the
@@ -155,11 +172,11 @@ FROM tax_codes t WHERE t.id = ?`, s.id).Scan(&name, &rate, &takeaway, &active, &
 // seeded rate that does not match want but cannot be changed automatically
 // (today: the 5 % reduced code with items on it, in a country without one
 // researched reduced rate). The warning names it so the shop decides.
-func (r *CatalogRepo) StarterTaxCodeNeedsReview(ctx context.Context, want StarterTaxRates) ([]string, error) {
+func (r *CatalogRepo) StarterTaxCodeNeedsReview(ctx context.Context, want StarterTaxRates) ([]StarterTaxCodeReview, error) {
 	if want.HasReduced {
 		return nil, nil
 	}
-	var out []string
+	var out []StarterTaxCodeReview
 	for _, s := range starterTaxCodes {
 		if !s.followsRed || s.followsStd {
 			continue
@@ -173,7 +190,7 @@ WHERE t.id = ? AND t.name = ? AND t.rate_basis_points = ? AND t.is_active = 1
 			return nil, fmt.Errorf("starter tax code review %s: %w", s.id, err)
 		}
 		if n > 0 {
-			out = append(out, s.name)
+			out = append(out, StarterTaxCodeReview{ID: s.id, Name: s.name, RateBP: s.rate, InUse: true})
 		}
 	}
 	return out, nil

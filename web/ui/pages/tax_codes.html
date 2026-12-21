@@ -35,7 +35,7 @@
     {{ range .StarterMismatch }}
     {{ if .Deactivate }}<li>{{ printf (T "taxcodes.starter.row_off") .Name .From }}</li>{{ else }}<li>{{ printf (T "taxcodes.starter.row") .Name .From .To }}</li>{{ end }}
     {{ end }}
-    {{ range .StarterNeedsReview }}<li>{{ printf (T "taxcodes.starter.review") . }}</li>{{ end }}
+    {{ range .StarterNeedsReview }}<li>{{ printf (T "taxcodes.starter.review") .Name }}</li>{{ end }}
     {{ if .StarterSampleItems }}<li>{{ printf (T "taxcodes.starter.sample_items") .StarterSampleItems }}</li>{{ end }}
   </ul>
   {{ if or .StarterMismatch .StarterSampleItems }}

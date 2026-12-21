@@ -74,7 +74,7 @@ type starterTaxMismatchRow struct {
 
 // starterTaxMismatch lists what the warning shows: the planned changes,
 // plus seeded codes the till cannot change by itself (NeedsReview).
-func starterTaxMismatch(ctx context.Context, d *common.Deps) (rows []starterTaxMismatchRow, needsReview []string, sampleItems int, err error) {
+func starterTaxMismatch(ctx context.Context, d *common.Deps) (rows []starterTaxMismatchRow, needsReview []data.StarterTaxCodeReview, sampleItems int, err error) {
 	st := d.CurrentState()
 	rates := starterTaxRatesFor(st.Country, st.TaxRateBP)
 	repo := data.NewCatalogRepo(d.Db)
@@ -85,8 +85,8 @@ func starterTaxMismatch(ctx context.Context, d *common.Deps) (rows []starterTaxM
 	for _, ch := range plan {
 		rows = append(rows, starterTaxMismatchRow{
 			Name:       ch.Name,
-			From:       starterRateText(ch.FromBP, ch.FromTakeawayBP),
-			To:         starterRateText(ch.ToBP, ch.ToTakeawayBP),
+			From:       starterRateText(ch.FromBP, ch.FromTakeawayBP, ""),
+			To:         starterRateText(ch.ToBP, ch.ToTakeawayBP, ""),
 			Deactivate: ch.Deactivate,
 		})
 	}
@@ -97,7 +97,7 @@ func starterTaxMismatch(ctx context.Context, d *common.Deps) (rows []starterTaxM
 	return rows, needsReview, sampleItems, err
 }
 
-func starterRateText(bp int, takeaway *int) string {
+func starterRateText(bp int, takeaway *int, _ string) string {
 	s := taxrate.FormatPercent(bp) + "%"
 	if takeaway != nil {
 		s += " / " + taxrate.FormatPercent(*takeaway) + "%"
