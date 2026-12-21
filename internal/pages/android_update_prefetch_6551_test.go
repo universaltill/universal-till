@@ -57,92 +57,119 @@ func slotOf(t *testing.T, dp *common.Deps) string {
 	return v
 }
 
-func TestAutoUpdateTick_AndroidPrefetchesOnce(t *testing.T) {
+func resetAndroidPrefetch(t *testing.T) {
+	t.Helper()
+	androidPrefetchLast.mu.Lock()
+	androidPrefetchLast.version, androidPrefetchLast.at = "", time.Time{}
+	androidPrefetchLast.mu.Unlock()
+}
+
+// ut-docs#8493 slice 4: the shell is asked at any time of day, not only in the
+// install window, and once per version (again after the retry time).
+func TestAutoUpdateTick_AndroidPrefetchesAtAnyTimeOnce(t *testing.T) {
+	resetAndroidPrefetch(t)
 	dp := dueAndroidDeps(t)
-	fp, applyCalls := stubAndroidTick(t, updates.Status{Available: true}, updates.Status{Available: true}, true)
+	fp, applyCalls := stubAndroidTick(t, updates.Status{Available: true, Latest: "0.9.0"}, updates.Status{Available: true, Latest: "0.9.0"}, true)
+	noon := windowAt(0, 12, 0) // far from the 03:00 window
 
-	autoUpdateTick(t.Context(), dp, tickNow)
-
+	autoUpdateTick(t.Context(), dp, noon)
 	if fp.calls != 1 {
-		t.Fatalf("PrefetchUpdate called %d times, want 1", fp.calls)
+		t.Fatalf("PrefetchUpdate called %d times outside the window, want 1", fp.calls)
 	}
 	if *applyCalls != 0 {
 		t.Fatalf("Apply called %d times on Android, want 0", *applyCalls)
 	}
-	if slotOf(t, dp) == "" {
-		t.Fatal("slot not recorded after a prefetch")
+	if slotOf(t, dp) != "" {
+		t.Fatalf("the install window's slot was spent by a prefetch: %q", slotOf(t, dp))
 	}
-	autoUpdateTick(t.Context(), dp, tickNow.Add(30*time.Second))
+	autoUpdateTick(t.Context(), dp, noon.Add(30*time.Second))
+	autoUpdateTick(t.Context(), dp, noon.Add(androidPrefetchRetry-time.Minute))
 	if fp.calls != 1 {
-		t.Fatalf("second tick in the same slot prefetched again: %d calls", fp.calls)
+		t.Fatalf("asked again before the retry time: %d calls", fp.calls)
+	}
+	autoUpdateTick(t.Context(), dp, noon.Add(androidPrefetchRetry))
+	if fp.calls != 2 {
+		t.Fatalf("not asked again after the retry time: %d calls, want 2", fp.calls)
 	}
 }
 
-func TestAutoUpdateTick_AndroidBusyDefersWithoutSpendingSlot(t *testing.T) {
+func TestAutoUpdateTick_AndroidPrefetchesANewerVersionAtOnce(t *testing.T) {
+	resetAndroidPrefetch(t)
 	dp := dueAndroidDeps(t)
-	fp, _ := stubAndroidTick(t, updates.Status{Available: true}, updates.Status{Available: true}, true)
+	latest := "0.9.0"
+	fp, _ := stubAndroidTick(t, updates.Status{}, updates.Status{}, true)
+	autoUpdateCurrent = func() updates.Status { return updates.Status{Available: true, Latest: latest} }
+	autoUpdateCheckNow = func(context.Context) updates.Status { return updates.Status{Available: true, Latest: latest} }
+	noon := windowAt(0, 12, 0)
+
+	autoUpdateTick(t.Context(), dp, noon)
+	latest = "0.9.1"
+	autoUpdateTick(t.Context(), dp, noon.Add(time.Minute))
+	if fp.calls != 2 {
+		t.Fatalf("a newer release was not asked for at once: %d calls, want 2", fp.calls)
+	}
+}
+
+// A download is not a restart: it also runs during a sale.
+func TestAutoUpdateTick_AndroidPrefetchesDuringASale(t *testing.T) {
+	resetAndroidPrefetch(t)
+	dp := dueAndroidDeps(t)
+	fp, _ := stubAndroidTick(t, updates.Status{Available: true, Latest: "0.9.0"}, updates.Status{Available: true, Latest: "0.9.0"}, true)
 	dp.Engine.AddLineWithModifiers(pos.BasketLine{SKU: "sku-1", Name: "Coffee", Qty: 1, PriceCents: 250}, 1, nil)
 
-	autoUpdateTick(t.Context(), dp, tickNow)
-	if fp.calls != 0 || slotOf(t, dp) != "" {
-		t.Fatalf("prefetched mid-sale: calls=%d slot=%q", fp.calls, slotOf(t, dp))
-	}
-
-	dp.Engine = pos.NewServiceWithResolver(pos.Config{TaxRateBasisPoints: 2000}, nil) // sale done
-	autoUpdateTick(t.Context(), dp, tickNow.Add(30*time.Second))
+	autoUpdateTick(t.Context(), dp, windowAt(0, 12, 0))
 	if fp.calls != 1 {
-		t.Fatalf("PrefetchUpdate called %d times once idle, want 1", fp.calls)
+		t.Fatalf("PrefetchUpdate called %d times mid-sale, want 1", fp.calls)
 	}
 }
 
-func TestAutoUpdateTick_AndroidNoBridgeKeepsSlot(t *testing.T) {
+// No shell answering (the Activity is not in front): nothing is recorded, so
+// the request goes out as soon as one answers.
+func TestAutoUpdateTick_AndroidNoBridgeAsksLater(t *testing.T) {
+	resetAndroidPrefetch(t)
 	dp := dueAndroidDeps(t)
-	_, applyCalls := stubAndroidTick(t, updates.Status{Available: true}, updates.Status{Available: true}, false)
+	_, applyCalls := stubAndroidTick(t, updates.Status{Available: true, Latest: "0.9.0"}, updates.Status{Available: true, Latest: "0.9.0"}, false)
+	noon := windowAt(0, 12, 0)
 
-	autoUpdateTick(t.Context(), dp, tickNow)
-
-	if slotOf(t, dp) != "" {
-		t.Fatalf("slot spent with no shell registered: %q", slotOf(t, dp))
-	}
+	autoUpdateTick(t.Context(), dp, noon)
 	if *applyCalls != 0 {
 		t.Fatalf("Apply called %d times, want 0", *applyCalls)
+	}
+	fp := &fakePrefetcher{}
+	autoUpdatePrefetcher = func() apkprefetch.Prefetcher { return fp }
+	autoUpdateTick(t.Context(), dp, noon.Add(time.Minute))
+	if fp.calls != 1 {
+		t.Fatalf("shell answering a minute later: %d calls, want 1", fp.calls)
 	}
 }
 
 func TestAutoUpdateTick_AndroidNoPrefetch(t *testing.T) {
+	avail := updates.Status{Available: true, Latest: "0.9.0"}
 	cases := []struct {
-		name     string
-		setup    func(t *testing.T, dp *common.Deps)
-		current  updates.Status
-		fresh    updates.Status
-		wantSlot bool
+		name    string
+		setup   func(t *testing.T, dp *common.Deps)
+		current updates.Status
+		fresh   updates.Status
 	}{
-		{"dev build", func(t *testing.T, dp *common.Deps) { autoUpdateBuildVersion = func() string { return "dev" } },
-			updates.Status{Available: true}, updates.Status{Available: true}, false},
-		{"disabled", func(t *testing.T, dp *common.Deps) { _ = dp.Settings.Set(t.Context(), keyAutoUpdateEnabled, "false") },
-			updates.Status{Available: true}, updates.Status{Available: true}, false},
+		{"dev build", func(t *testing.T, dp *common.Deps) { autoUpdateBuildVersion = func() string { return "dev" } }, avail, avail},
+		{"disabled", func(t *testing.T, dp *common.Deps) { _ = dp.Settings.Set(t.Context(), keyAutoUpdateEnabled, "false") }, avail, avail},
 		{"replica", func(t *testing.T, dp *common.Deps) {
 			_ = dp.Settings.Set(t.Context(), "sync.primary_url", "http://main.local")
-		},
-			updates.Status{Available: true}, updates.Status{Available: true}, false},
-		{"cached not available", func(t *testing.T, dp *common.Deps) {},
-			updates.Status{Available: false}, updates.Status{Available: true}, false},
-		{"fresh check not available", func(t *testing.T, dp *common.Deps) {},
-			updates.Status{Available: true}, updates.Status{Available: false}, true},
+		}, avail, avail},
+		{"cached not available", func(t *testing.T, dp *common.Deps) {}, updates.Status{Available: false}, avail},
+		{"fresh check not available", func(t *testing.T, dp *common.Deps) {}, avail, updates.Status{Available: false}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			resetAndroidPrefetch(t)
 			dp := dueAndroidDeps(t)
 			fp, applyCalls := stubAndroidTick(t, c.current, c.fresh, true)
 			c.setup(t, dp)
 
-			autoUpdateTick(t.Context(), dp, tickNow)
+			autoUpdateTick(t.Context(), dp, windowAt(0, 12, 0))
 
 			if fp.calls != 0 || *applyCalls != 0 {
 				t.Fatalf("prefetch=%d apply=%d, want 0/0", fp.calls, *applyCalls)
-			}
-			if got := slotOf(t, dp) != ""; got != c.wantSlot {
-				t.Fatalf("slot recorded = %v, want %v", got, c.wantSlot)
 			}
 		})
 	}
