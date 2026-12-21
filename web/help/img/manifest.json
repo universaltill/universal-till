@@ -453,7 +453,7 @@
       "sha256": "9e9608d0e988641752c5d9fbd9f91a621c59b537538902873e255659e97f80c7"
     },
     "internal/pages/cloudsync_wire.go": {
-      "sha256": "882289c38bd7e2d46d8d303d2eba3925a293f02c7ce23236bd1bc446a46e2314"
+      "sha256": "683659f7599acd7088810d2d8628860820958c061c0e1d2bcb3b2a20b84f2676"
     },
     "internal/pages/common/android_native_window_controller.go": {
       "sha256": "d13878cafa18acd2dd20fe474986238e55e734eaee849242e193d7e6d567d8d2"
@@ -819,7 +819,7 @@
       "sha256": "0e29a66c47462ee530560aae14ad4da5c257639d5c6e4eceacebc15607a810bf"
     },
     "internal/pages/plugins_page.go": {
-      "sha256": "6a02d62ab57a52f184e355de9da1be2740d5b2bf84b4a2baa0fe0092c6944bea"
+      "sha256": "14676b7b882619256b8bed47e9f04a3aa1d825b4f0ca0400f33831dd72f5b142"
     },
     "internal/pages/pos_value_gates.go": {
       "sha256": "93e5f123112a09d763a0b9a61acada59a93dac6413e4438d988bf9c04b4373c5"
@@ -921,7 +921,7 @@
       "sha256": "a5c8ad4e097bd6b4e8c02d801f0ced6edbc830d0887ba4d4ad715b89fe8f5d08"
     },
     "internal/pages/setup_base_plugins.go": {
-      "sha256": "ccb8fbda772b05b9fa167d5139e29f02338f5b0849da4fe9764d77dd31bb257f"
+      "sha256": "1359bcc03d9e96352db09f4c1e5866d0f2388346b0714990b53481afe28a4fe0"
     },
     "internal/pages/setup_detect.go": {
       "sha256": "b4e679697651dd79960631f02d9a2a1e3907cecc78b561e830dc3a95dda1471d"
@@ -930,7 +930,7 @@
       "sha256": "80e8dc4f266d9adb6d3ed901025dbcefef1e7151f9718c281e260289493aeb8b"
     },
     "internal/pages/setup_shop_type_suggest.go": {
-      "sha256": "663ec17ad3d99e5012cbd8a0d8efb7aec5ee8611a6b25867069141ed4d176b16"
+      "sha256": "f76e5037257fc2e77166089b9bb459cbed20d2b3bcbff20237e5a17bd1159671"
     },
     "internal/pages/setup_tax_catalog.go": {
       "sha256": "10aa1486f79116ccca43aa1b3a3d317e3dffa554c2ebb629041f37fd4946549e"
@@ -1029,7 +1029,7 @@
       "sha256": "ac672f6ad095f1cc8b9613bac65fa08190ac4d2b5448a5795054fca47eb321d3"
     },
     "internal/pages/tax_autoinstall.go": {
-      "sha256": "d375d6f335b8476b6c02b6f8ddbd19582b9c217fa11b0bbb4ae423f79cf894ce"
+      "sha256": "20fbf1d5512332e342dc1b0bdc96351f25e495c2eb904c02e671ecc15fe3b96b"
     },
     "internal/pages/tax_codes_page.go": {
       "sha256": "5d8db3b030a2ffed5493ecc4d078de437aaeb8236cb09e91f4c621a05b87178f"
