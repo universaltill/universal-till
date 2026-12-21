@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -107,7 +108,7 @@ func TestPostPrintLabels_SystemModeRendersPosNoticeError(t *testing.T) {
 	if !strings.Contains(body, `class="pos-notice error"`) {
 		t.Fatalf("expected a pos-notice error, got: %s", body)
 	}
-	want := httpx.T("en", "catalog.labels.system_unsupported")
+	want := html.EscapeString(httpx.T("en", "catalog.labels.system_unsupported")) // the notice is HTML: "&" arrives as &amp;
 	if !strings.Contains(body, want) {
 		t.Fatalf("expected translated system_unsupported message %q, got: %s", want, body)
 	}

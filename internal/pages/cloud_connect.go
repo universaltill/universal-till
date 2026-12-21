@@ -20,8 +20,10 @@ import (
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
 
-// subscriptionCardHref is the Settings card that shows the plan (Shop and
-// sync > Subscription): where a paid shop manages its plan.
+// subscriptionCardHref is where the till shows the plan: Settings > Tills &
+// devices > Shop and sync > Your plan (the #subscription anchor inside that
+// card, ut-docs#7173). A paid shop, or a shop that already has an owner,
+// manages its plan there.
 const subscriptionCardHref = "/settings#subscription"
 
 // paidPlanActive reports whether this till has an active paid plan (cached
@@ -59,6 +61,26 @@ func refreshPlanIfUnpaid(d *common.Deps, r *http.Request, locale string, wait ti
 	return paidPlanActive(d, r, locale)
 }
 
+// storeClaimed reports whether the cloud last said this shop has an owner
+// (entitlement.KeyStoreClaimed, written by each check-in). Unknown is false:
+// a till the cloud never told keeps the page as it was.
+func storeClaimed(d *common.Deps, r *http.Request) bool {
+	if d == nil || d.Settings == nil {
+		return false
+	}
+	claimed, known := entitlement.StoreClaimed(r.Context(), d.Settings)
+	return known && claimed
+}
+
+// cloudPageGoesToPlan: /cloud sends the shop to its plan instead of the
+// email box when the plan is paid, or when the cloud says the shop already
+// has an owner — a claim could only end in the cloud's 409 (tablet,
+// 2026-12-21). A joined till keeps its "the main till connects the shop"
+// note: it never had the email box, and its plan card has no actions.
+func cloudPageGoesToPlan(paid, claimed, viaMainTill bool) bool {
+	return paid || (claimed && !viaMainTill)
+}
+
 // cloudLocale clamps a request locale before it is sent to the cloud or stored
 // with the terms: a shipped locale's primary subtag, else the till's own
 // default (a hostile ?lang= never leaves the till).
@@ -92,7 +114,12 @@ func registerCloudConnect(mux *http.ServeMux, d *common.Deps, posRepo *data.POSR
 		}
 		// A shop on an active paid plan is not pitched a trial: its plan is
 		// managed on the Settings subscription card.
-		if _, paid := refreshPlanIfUnpaid(d, r, httpx.RequestLocale(r), cloudPageRefreshWait); paid {
+		// A shop that already has an owner is not asked for an email either
+		// (tablet, 2026-12-21): the claim can only end in the cloud's 409. Its
+		// plan card has "Renew or change plan", which opens this shop's plans
+		// (a trial included) for the owner's own account.
+		_, paid := refreshPlanIfUnpaid(d, r, httpx.RequestLocale(r), cloudPageRefreshWait)
+		if cloudPageGoesToPlan(paid, storeClaimed(d, r), enroll.CurrentStatus().ViaMainTill) {
 			http.Redirect(w, r, subscriptionCardHref, http.StatusSeeOther)
 			return
 		}
@@ -179,7 +206,13 @@ func registerCloudConnect(mux *http.ServeMux, d *common.Deps, posRepo *data.POSR
 						credheal.Report(credheal.Signal{Source: "claim", Code: he.Code})
 					}
 				case http.StatusConflict:
-					key = "cloud.connect.email_already_claimed"
+					key = "cloud.connect.email_already_claimed_plan"
+					// The cloud's word that the shop has an owner: keep it,
+					// so the next open goes to the plan, not back here. The
+					// next check-in writes the cloud's own value over it.
+					if err := d.Settings.Set(r.Context(), entitlement.KeyStoreClaimed, "true"); err != nil {
+						logging.L().Warnf("claim email: remember claimed: %v", err)
+					}
 				case http.StatusTooManyRequests:
 					key = "cloud.connect.email_rate_limited"
 					if secs, e := strconv.Atoi(he.RetryAfter); e == nil && secs > 0 && secs < 86400 {
