@@ -284,11 +284,48 @@ func InstallStagedWhenIdle(ctx context.Context, idle func() bool) error {
 	return err
 }
 
+// PrepareInstallStaged is PrepareApply for "Install now" on a till that holds
+// a complete stage (ut-docs#8493): run installs the staged copy at once, with
+// no download and no network. A stage that fails verification is dropped and
+// the release is downloaded afresh, still under the same lock and progress
+// record. Same contract as PrepareApply: call run exactly once.
+func PrepareInstallStaged(ctx context.Context) (run func() error, err error) {
+	if windowsHandover.Load() || !applyMu.TryLock() {
+		return nil, ErrApplyInProgress
+	}
+	release := stopStaging()
+	progressBegin()
+	return func() (err error) {
+		defer applyMu.Unlock()
+		defer release()
+		done := false
+		defer func() {
+			if !done {
+				progressEnd(errors.New("update failed unexpectedly"))
+				return
+			}
+			progressEnd(err)
+		}()
+		version, ok := StagedVersion()
+		if !ok || !StageSupported() {
+			err = applyLockedFn(ctx, "", nil)
+			done = true
+			return err
+		}
+		err = installStaged(ctx, version, nil)
+		if err != nil && verifyFailed(err) {
+			err = applyLockedFn(ctx, "", nil)
+		}
+		done = true
+		return err
+	}, nil
+}
+
 func installStaged(ctx context.Context, version string, idle func() bool) error {
 	progressStep(PhaseVerifying)
 	if err := verifyStaged(version); err != nil {
 		_ = os.RemoveAll(stageDirFn())
-		return fmt.Errorf("staged v%s failed verification: %w", version, err)
+		return &stageVerifyError{version: version, err: err}
 	}
 	progressStep(PhaseInstalling)
 	exe, err := osExecutable()
@@ -305,4 +342,22 @@ func installStaged(ctx context.Context, version string, idle func() bool) error 
 	}
 	_ = os.RemoveAll(stageDirFn())
 	return nil
+}
+
+// stageVerifyError: the staged copy was damaged or its signature failed. The
+// stage is already removed; a caller may download afresh.
+type stageVerifyError struct {
+	version string
+	err     error
+}
+
+func (e *stageVerifyError) Error() string {
+	return fmt.Sprintf("staged v%s failed verification: %v", e.version, e.err)
+}
+
+func (e *stageVerifyError) Unwrap() error { return e.err }
+
+func verifyFailed(err error) bool {
+	var v *stageVerifyError
+	return errors.As(err, &v)
 }

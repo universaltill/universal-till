@@ -253,3 +253,75 @@ func TestStageCountsThePartialDownloadTowardsFreeSpace(t *testing.T) {
 		t.Fatalf("Stage with a partial download: %v", err)
 	}
 }
+
+// "Install now" on a till that holds a stage installs that copy: no network.
+func TestPrepareInstallStagedInstallsTheStageOffline(t *testing.T) {
+	fix, rs, _ := stageFixture(t)
+	if _, err := Stage(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	rs.srv.Close()
+	run, err := PrepareInstallStaged(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := run(); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if got := binaryOf(t, fix); got != "NEW-BINARY-v2" {
+		t.Errorf("binary = %q", got)
+	}
+	<-fix.reexecd
+	if _, ok := StagedVersion(); ok {
+		t.Error("stage left behind")
+	}
+}
+
+// A damaged stage is dropped and the release is downloaded afresh.
+func TestPrepareInstallStagedDownloadsAfreshWhenTheStageIsDamaged(t *testing.T) {
+	fix, _, name := stageFixture(t)
+	if _, err := Stage(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stageDirFn(), "0.2.0", name), []byte("tampered"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run, err := PrepareInstallStaged(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := run(); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if got := binaryOf(t, fix); got != "NEW-BINARY-v2" {
+		t.Errorf("binary = %q", got)
+	}
+	<-fix.reexecd
+}
+
+// With no stage there is still an install: the normal download.
+func TestPrepareInstallStagedWithoutAStageDownloads(t *testing.T) {
+	fix, _, _ := stageFixture(t)
+	run, err := PrepareInstallStaged(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := run(); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if got := binaryOf(t, fix); got != "NEW-BINARY-v2" {
+		t.Errorf("binary = %q", got)
+	}
+	<-fix.reexecd
+}
+
+func TestPrepareInstallStagedRefusesWhileAnApplyRuns(t *testing.T) {
+	stageFixture(t)
+	if !applyMu.TryLock() {
+		t.Fatal("lock busy")
+	}
+	defer applyMu.Unlock()
+	if _, err := PrepareInstallStaged(context.Background()); !errors.Is(err, ErrApplyInProgress) {
+		t.Fatalf("err = %v", err)
+	}
+}

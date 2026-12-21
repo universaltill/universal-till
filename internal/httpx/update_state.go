@@ -27,6 +27,8 @@ var (
 	UpdateCanSelf      = selfupdate.Supported
 	UpdateDownloadLink = selfupdate.DownloadLinkActionableNow
 	UpdateAutoStuck    = updates.AutoUpdateStuck
+	// UpdateStagedChip: the downloaded update and its install time (ut-docs#8493).
+	UpdateStagedChip = updates.CurrentStagedChip
 	// UpdateLatest is the latest released version the last check saw ("" =
 	// not checked yet or offline). CurrentUpdateState and the update row's
 	// reconcile read it here, so a test stubs one seam production calls.

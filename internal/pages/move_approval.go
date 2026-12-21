@@ -63,7 +63,18 @@ func registerMoveApproval(mux *http.ServeMux, d *common.Deps) {
 		repo := data.NewPOSRepo(d.Db)
 		enroll.SetMoveHooks(enroll.MoveHooks{
 			HasTradingHistory: repo.HasTradingHistory,
-			ResetUploadLedger: repo.ResetSalesAggregateUploads,
+			ResetUploadLedger: func(ctx context.Context) error {
+				if err := repo.ResetSalesAggregateUploads(ctx); err != nil {
+					return err
+				}
+				if err := repo.ResetSalesJournalUploads(ctx); err != nil {
+					return err
+				}
+				if err := repo.ResetCustomersCloud(ctx); err != nil {
+					return err
+				}
+				return repo.ResetPromotionsCloud(ctx)
+			},
 		})
 	}
 

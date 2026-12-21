@@ -21,14 +21,14 @@ Without the cloud your sales and items live on this device only, so losing or br
 3. Type your email and tap **Start free trial** (the button reads **Connect this till** where a trial may not be offered). Someone who is not a manager is asked for a manager PIN first.
 4. The till asks your shop's cloud to email a link to that address. The page then says **We sent a link to** your address. Open the link on any phone or computer: it opens your account page on my.universaltill.com. Sign in, or create your account, with **that same email address**, and this shop is connected. The link works for 1 hour; press the button again for a new one.
 
-If your plan is already paid, the first tile shows **Your plan** and opens the subscription card in Settings instead, and this page sends you there.
+If your plan is already paid, or the shop already has an owner, the first tile shows **Your plan** and opens **Your plan** under **Settings → Tills & devices → Shop and sync** instead, and this page sends you there. On a shop with an owner but no paid plan the tile reads **See your plan**.
 
 ## If no link comes
 
 The page tells you why in plain words:
 
 - **The cloud did not accept that email address.** Check the address and try again.
-- **This shop already has an owner.** Look under **Settings > Subscription**.
+- **This shop already has an owner.** The shop is already linked to an account, so no new one can claim it. Its plan is under **Settings → Tills & devices → Shop and sync → Your plan**. Once the till knows the shop has an owner, the first tile shows **Your plan** and this page sends you there instead.
 - **Too many requests.** Wait for the time shown (or a little while) and try again.
 - **Email is not available right now**, or **Email links are not available yet.** Use a pairing code: the link **I already have an account: use a pairing code** at the bottom of the page takes you to **Settings > Tills & devices**, where you pair with a code from your account (see [Store registration and claiming](/help/claim)). It stays on the page whatever happens.
 - If you do not see the email, look in your spam folder.
