@@ -33,8 +33,10 @@ func TestImportClosesManifestBeforeRename(t *testing.T) {
 		if manifestFile == nil {
 			t.Fatal("manifest parser was not handed the opened manifest.json")
 		}
-		if _, err := manifestFile.Stat(); !errors.Is(err, os.ErrClosed) {
-			t.Errorf("manifest.json still open when the plugin folder is renamed (Stat err = %v); Windows refuses this rename", err)
+		// Seek goes through the poll layer, so a closed file reports
+		// os.ErrClosed on every OS (Stat does not on Windows).
+		if _, err := manifestFile.Seek(0, io.SeekCurrent); !errors.Is(err, os.ErrClosed) {
+			t.Errorf("manifest.json still open when the plugin folder is renamed (Seek err = %v); Windows refuses this rename", err)
 		}
 		return os.Rename(oldpath, newpath)
 	}
