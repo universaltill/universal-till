@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
@@ -27,21 +28,31 @@ import (
 // directive or the report). The /kitchen-stations page documents why that
 // matters: an ENABLED printing station with no address silently swallows
 // every ticket routed to it. So a station that prints is created DISABLED
-// and refuses to be turned on (or switched to print while on) until the
-// printer has been chosen on this till.
+// and refuses to be turned on (or switched from display-only to print while
+// on) until the printer has been chosen on this till.
 //
 // Stations are only ever soft-disabled, never deleted, so routing rows
 // never orphan: a disabled station stops receiving tickets and its lines
 // fall back to the default kitchen printer (ResolveKitchenStations).
 //
 // Directives are at-least-once, so both hooks are idempotent: a create
-// whose name an enabled station of the same destination already has, an
-// edit that changes nothing and a station already in the asked-for state
-// apply with no write and no audit row. Refusals are English, from
+// whose station already exists (an enabled one of the same destination, or
+// its own turned-off printing row with no address yet), an edit that
+// changes nothing and a station already in the asked-for state apply with
+// no write and no audit row. Refusals are English, from
 // kitchenstations.error.* keys, like every directive result.
+
+// kitchenStationNameMaxRunes mirrors my.'s own cap on a station name.
+const kitchenStationNameMaxRunes = 100
+
+const kitchenStationOffNote = " (turned off: choose the printer on this till, then turn it on)"
 
 func kitchenStationRefusal(key string) error {
 	return errors.New(httpx.T("en", key))
+}
+
+func kitchenStationNotFound(id string) error {
+	return fmt.Errorf("%s: %s", httpx.T("en", "kitchenstations.error.not_found"), id)
 }
 
 func findKitchenStation(stations []data.KitchenStation, id string) (data.KitchenStation, bool) {
@@ -57,11 +68,15 @@ func findKitchenStation(stations []data.KitchenStation, id string) (data.Kitchen
 // (case-insensitive), other than selfID ("" for a create).
 func kitchenStationNamed(stations []data.KitchenStation, selfID, name string) (data.KitchenStation, bool) {
 	for _, s := range stations {
-		if s.ID != selfID && strings.EqualFold(strings.TrimSpace(s.Name), name) {
+		if s.ID != selfID && sameKitchenStationName(s.Name, name) {
 			return s, true
 		}
 	}
 	return data.KitchenStation{}, false
+}
+
+func sameKitchenStationName(a, b string) bool {
+	return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
 }
 
 func cloudSaveKitchenStation(ctx context.Context, d *common.Deps, id, name, destinationType string) (string, error) {
@@ -75,6 +90,9 @@ func cloudSaveKitchenStation(ctx context.Context, d *common.Deps, id, name, dest
 		return "", kitchenStationRefusal("kitchenstations.error.name_invalid")
 	}
 	name = clean
+	if utf8.RuneCountInString(name) > kitchenStationNameMaxRunes {
+		return "", kitchenStationRefusal("kitchenstations.error.name_too_long")
+	}
 	if !data.ValidKitchenDestinationType(destinationType) {
 		return "", kitchenStationRefusal("kitchenstations.error.destination_invalid")
 	}
@@ -84,44 +102,57 @@ func cloudSaveKitchenStation(ctx context.Context, d *common.Deps, id, name, dest
 		return "", err
 	}
 	prints := data.KitchenStation{DestinationType: destinationType}.PrintsTickets()
+	audit := map[string]any{"name": name, "destination_type": destinationType}
 
 	if id == "" {
 		if other, taken := kitchenStationNamed(stations, "", name); taken {
-			if other.Enabled && other.DestinationType == destinationType {
-				return "kitchen station " + other.Name + " already exists", nil
+			if other.DestinationType == destinationType {
+				if other.Enabled {
+					return "kitchen station " + other.Name + " already exists", nil
+				}
+				// A redelivered create of a printing station finds its own
+				// row: created off, no printer chosen yet.
+				if prints && strings.TrimSpace(other.PrinterAddress) == "" {
+					return "kitchen station " + other.Name + " already exists" + kitchenStationOffNote, nil
+				}
 			}
 			return "", kitchenStationRefusal("kitchenstations.error.name_taken")
 		}
 		if err := requirePrimaryDirective(ctx, d); err != nil {
 			return "", err
 		}
-		newID, err := repo.CreateKitchenStation(ctx, name, destinationType, "")
+		// One insert: a printing station has no address yet, so it is
+		// created off (see above) — never on and then turned off.
+		newID, err := repo.CreateKitchenStationWithEnabled(ctx, name, destinationType, "", !prints)
 		if err != nil {
 			return "", err
 		}
 		msg := "created kitchen station " + name
 		if prints {
-			// No printer address yet: never leave it enabled (see above).
-			if err := repo.SetKitchenStationEnabled(ctx, newID, false); err != nil {
-				return "", err
-			}
-			msg += " (turned off: choose the printer on this till, then turn it on)"
+			msg += kitchenStationOffNote
 		}
-		auditCloudDirective(ctx, d, "kitchen_station", newID, "kitchen_station_create", nil)
+		auditCloudDirective(ctx, d, "kitchen_station", newID, "kitchen_station_create", audit)
 		return msg, nil
 	}
 
 	st, ok := findKitchenStation(stations, id)
 	if !ok {
-		return "", fmt.Errorf("kitchen station %s not found", id)
-	}
-	if _, taken := kitchenStationNamed(stations, id, name); taken {
-		return "", kitchenStationRefusal("kitchenstations.error.name_taken")
+		return "", kitchenStationNotFound(id)
 	}
 	if st.Name == name && st.DestinationType == destinationType {
 		return "kitchen station " + name + " unchanged", nil
 	}
-	if prints && st.Enabled && strings.TrimSpace(st.PrinterAddress) == "" {
+	// Only a real rename can clash: legacy duplicates made on the till page
+	// must stay editable under their own name.
+	if !sameKitchenStationName(st.Name, name) {
+		if _, taken := kitchenStationNamed(stations, id, name); taken {
+			return "", kitchenStationRefusal("kitchenstations.error.name_taken")
+		}
+	}
+	// Refuse only an edit that makes an enabled, address-less station START
+	// printing; a rename of a legacy one that already prints changes nothing
+	// about where its tickets go.
+	if prints && !st.PrintsTickets() && st.Enabled && strings.TrimSpace(st.PrinterAddress) == "" {
 		return "", kitchenStationRefusal("kitchenstations.error.printer_first")
 	}
 	if err := requirePrimaryDirective(ctx, d); err != nil {
@@ -131,7 +162,7 @@ func cloudSaveKitchenStation(ctx context.Context, d *common.Deps, id, name, dest
 	if err := repo.UpdateKitchenStation(ctx, id, name, destinationType, st.PrinterAddress); err != nil {
 		return "", err
 	}
-	auditCloudDirective(ctx, d, "kitchen_station", id, "kitchen_station_update", nil)
+	auditCloudDirective(ctx, d, "kitchen_station", id, "kitchen_station_update", audit)
 	return "updated kitchen station " + name, nil
 }
 
@@ -144,7 +175,7 @@ func cloudSetKitchenStationEnabled(ctx context.Context, d *common.Deps, id strin
 	}
 	st, ok := findKitchenStation(stations, id)
 	if !ok {
-		return "", fmt.Errorf("kitchen station %s not found", id)
+		return "", kitchenStationNotFound(id)
 	}
 	if st.Enabled == enabled {
 		if enabled {
@@ -161,10 +192,11 @@ func cloudSetKitchenStationEnabled(ctx context.Context, d *common.Deps, id strin
 	if err := repo.SetKitchenStationEnabled(ctx, id, enabled); err != nil {
 		return "", err
 	}
+	audit := map[string]any{"enabled": enabled}
 	if enabled {
-		auditCloudDirective(ctx, d, "kitchen_station", id, "kitchen_station_activate", nil)
+		auditCloudDirective(ctx, d, "kitchen_station", id, "kitchen_station_activate", audit)
 		return "turned on kitchen station " + st.Name, nil
 	}
-	auditCloudDirective(ctx, d, "kitchen_station", id, "kitchen_station_deactivate", nil)
+	auditCloudDirective(ctx, d, "kitchen_station", id, "kitchen_station_deactivate", audit)
 	return "turned off kitchen station " + st.Name, nil
 }
