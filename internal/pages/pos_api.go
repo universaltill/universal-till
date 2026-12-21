@@ -2237,8 +2237,11 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 					continue
 				}
 				lineExtended := l.PriceCents.MulQty(l.Qty)
-				if err := repo.InsertShrinkageEvent(r.Context(), nil, reason, l.ItemID, l.Name, l.SKU, l.Qty,
-					l.PriceCents, lineExtended, elev.ActorID, elev.ApproverID, "", l.OrderType, registerID, now, ""); err != nil {
+				// A removal is final for a line instance, so its event id is
+				// derived from the LineKey: a double tap whose twin request also
+				// snapshotted the line is a no-op, not a second stock movement.
+				if err := recordShrinkageRemoval(r.Context(), d, repo, "remove:"+l.LineKey, reason, l.ItemID, l.VariantID, l.Name, l.SKU, l.Qty,
+					l.PriceCents, lineExtended, elev.ActorID, elev.ApproverID, l.OrderType, registerID, now); err != nil {
 					logging.L().Errorf("insert shrinkage event: %v", err)
 				}
 			}
@@ -2592,8 +2595,8 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 			lost := pos.AmountForQuantity(cur.PriceCents, cur.Qty).Sub(pos.AmountForQuantity(cur.PriceCents, qty))
 			now := time.Now().UTC().Format(time.RFC3339)
 			registerID := tillRegisterIDBestEffort(r.Context(), d)
-			if err := repo.InsertShrinkageEvent(r.Context(), nil, reason, cur.ItemID, cur.Name, cur.SKU, reducedBy,
-				cur.PriceCents, lost, elev.ActorID, elev.ApproverID, "", cur.OrderType, registerID, now, ""); err != nil {
+			if err := recordShrinkageRemoval(r.Context(), d, repo, "", reason, cur.ItemID, cur.VariantID, cur.Name, cur.SKU, reducedBy,
+				cur.PriceCents, lost, elev.ActorID, elev.ApproverID, cur.OrderType, registerID, now); err != nil {
 				logging.L().Errorf("insert shrinkage event: %v", err)
 			}
 			detail := lineTargetDetail(key, code)
@@ -5258,4 +5261,52 @@ func withDetail(m map[string]any, kv ...any) map[string]any {
 // locked and the failure was not a plugin answer.
 func authorizeOutcomeUnknown(err error, lockedNoAnswer bool) bool {
 	return lockedNoAnswer || errors.Is(err, plugins.ErrHandlerKilled)
+}
+
+// recordShrinkageRemoval writes a removal's shrinkage event and, for comp and
+// waste on a stock-tracked item, its stock movement, in one transaction
+// (owner decision 2026-12-20; void never touches stock). The stock location
+// is the one a sale at this register draws from. If the location cannot be
+// resolved, or the stock write fails, the event is still logged without a
+// movement: a removal is never blocked and its loss record never lost. A
+// replica (joined till) never gates on stock it does not own, like its sales.
+func recordShrinkageRemoval(ctx context.Context, d *common.Deps, repo *data.POSRepo, eventID, reason, itemID, variantID, name, sku string,
+	qty float64, unit, extended money.Money, actorID, approverID, orderType, registerID, now string) error {
+	locID, err := pos.ResolveStockLocationID(ctx, d.Db, registerID)
+	if err != nil {
+		logging.L().Warnf("shrinkage stock location: %v", err)
+		locID = ""
+	}
+	replica := d.SyncPrimaryURL(ctx) != ""
+	allowNegative := d.CurrentState().AllowNegativeInventory || replica
+	in := data.ShrinkageRemoval{
+		ReasonCategory: reason, ItemID: itemID, VariantID: variantID, ItemName: name, SKU: sku, Quantity: qty,
+		UnitPrice: unit, ExtendedValue: extended, ActorID: actorID, ApproverID: approverID,
+		OrderType: orderType, RegisterID: registerID, CreatedAt: now, EventID: eventID,
+		LocationID: locID, AllowNegative: allowNegative,
+	}
+	moved, err := repo.RecordShrinkageRemovalMoved(ctx, in)
+	if err != nil && locID != "" {
+		logging.L().Errorf("shrinkage stock movement failed, logging the event without it: %v", err)
+		in.LocationID = ""
+		return repo.RecordShrinkageRemoval(ctx, in)
+	}
+	if err == nil && moved.Tracked {
+		// The same after-commit signals a sale's stock movement sends
+		// (afterShrinkageStockMove), and a push now: a joined till journals
+		// the removal to the main till, a main till nudges its linked tills'
+		// stock. A joined till's own level is only a cache: the main till
+		// surfaces a negative level when the removal reaches it.
+		if replica {
+			mv := moved
+			mv.OnHandBefore = -1 // no negative-stock Problem from a cache
+			afterShrinkageStockMove(ctx, d, reason, itemID, variantID, name, locID, mv, reason)
+		} else {
+			afterShrinkageStockMove(ctx, d, reason, itemID, variantID, name, locID, moved, reason)
+		}
+		if moved.Moved > 0 {
+			d.RequestSyncPush()
+		}
+	}
+	return err
 }
