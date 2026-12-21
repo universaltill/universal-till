@@ -5,9 +5,12 @@ import (
 	"net/url"
 	"testing"
 
+	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/plugins"
+	"github.com/universaltill/universal-till/internal/plugins/marketplace"
 	"github.com/universaltill/universal-till/internal/settings"
 )
 
@@ -136,5 +139,137 @@ func TestPluginsPage_ManagerSetTrustOnAutoInstalledTaxPluginWins(t *testing.T) {
 	items := pluginsManagerJSON(t, mux)
 	if got, want := items[autoID].TrustLabel, httpx.T("en", "plugins.trust.unverified"); got != want {
 		t.Errorf("manager-set untrusted: label %q, want %q", got, want)
+	}
+}
+
+// Fable review (PR #3083): the read-time Verified above is inferred from the
+// install history, not from current trust. Where the till holds a catalogue
+// snapshot, the card follows the snapshot's tier for the listing the plugin
+// was installed from (the installer's own tier → trust mapping); the
+// inference is only the fallback for a till with no snapshot at all.
+
+// seedMarketplaceInstalled seeds a plugin as the marketplace installer leaves
+// it: a row with the bundle's checksum and URL, the stored trust level, and
+// the install-status record naming the listing it came from.
+func seedMarketplaceInstalled(t *testing.T, d *common.Deps, id, listingID, trust string) {
+	t.Helper()
+	seedTestPlugin(t, d.Db, id, id, "1.4.0")
+	if _, err := d.Db.Exec(`UPDATE plugins SET trust_level = ?, installed_sha256 = 'abc123', installed_from_url = 'https://marketplace.example/bundle' WHERE id = ?`, trust, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := plugins.NewInstallStatusStore(d.Db).Save(t.Context(), plugins.InstallStatusRecord{
+		ListingID: listingID, PluginID: id, CurrentVersion: "1.4.0", State: plugins.InstallStateActive,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// withTrustSnapshot gives the page a cached catalogue snapshot.
+func withTrustSnapshot(d *common.Deps, t *testing.T, summaries ...marketplace.PluginSummary) {
+	t.Helper()
+	d.Cfg = &config.Config{DefaultLocale: schedulerTestCfg.DefaultLocale}
+	d.CatalogRepo = seededSchedulerCatalogRepo(t, summaries)
+}
+
+// TestPluginsPage_DemotedListingShowsUnverifiedDespiteTaxAutoInstall: the tax
+// status record still names the plugin, but the current catalogue no longer
+// rates its listing official, so the card must not say Verified.
+func TestPluginsPage_DemotedListingShowsUnverifiedDespiteTaxAutoInstall(t *testing.T) {
+	d := pluginsManagerTestDeps(t)
+	d.Settings = settings.NewStore(d.Db)
+	const autoID = "com.universaltill.tax-gb"
+	seedMarketplaceInstalled(t, d, autoID, "listing-tax-gb", "untrusted")
+	saveTaxAutoInstallStatus(t.Context(), d, &taxAutoInstallStatus{Market: "GB", State: taxStateInstalled, PluginID: autoID, PluginName: "UK VAT"})
+	withTrustSnapshot(d, t, marketplace.PluginSummary{ID: "listing-tax-gb", ListingID: "listing-tax-gb", Name: "UK VAT", Version: "1.4.0", TrustTier: "community"})
+
+	mux := http.NewServeMux()
+	registerPluginsPage(mux, d)
+	items := pluginsManagerJSON(t, mux)
+	if got, want := items[autoID].TrustLabel, httpx.T("en", "plugins.trust.unverified"); got != want {
+		t.Errorf("demoted listing: label %q, want %q", got, want)
+	}
+}
+
+// TestPluginsPage_SnapshotWithoutListingNeverInfersVerified: with a snapshot
+// present the install-history inference is not used; a listing the snapshot
+// does not carry keeps the stored level.
+func TestPluginsPage_SnapshotWithoutListingNeverInfersVerified(t *testing.T) {
+	d := pluginsManagerTestDeps(t)
+	d.Settings = settings.NewStore(d.Db)
+	const autoID = "com.universaltill.tax-gb"
+	seedMarketplaceInstalled(t, d, autoID, "listing-tax-gb", "untrusted")
+	saveTaxAutoInstallStatus(t.Context(), d, &taxAutoInstallStatus{Market: "GB", State: taxStateInstalled, PluginID: autoID})
+	withTrustSnapshot(d, t, marketplace.PluginSummary{ID: "listing-other", ListingID: "listing-other", Name: "Other", Version: "1.0.0", TrustTier: "official"})
+
+	mux := http.NewServeMux()
+	registerPluginsPage(mux, d)
+	items := pluginsManagerJSON(t, mux)
+	if got, want := items[autoID].TrustLabel, httpx.T("en", "plugins.trust.unverified"); got != want {
+		t.Errorf("listing absent from snapshot: label %q, want %q", got, want)
+	}
+}
+
+// TestPluginsPage_DemotedStoreInstallShowsUnverified: a store install stored
+// "trusted" whose listing the current catalogue no longer rates
+// official/trusted shows Unverified, as the next update would store.
+func TestPluginsPage_DemotedStoreInstallShowsUnverified(t *testing.T) {
+	d := pluginsManagerTestDeps(t)
+	const id = "com.example.loyalty"
+	seedMarketplaceInstalled(t, d, id, "listing-loyalty", "trusted")
+	withTrustSnapshot(d, t, marketplace.PluginSummary{ID: "listing-loyalty", ListingID: "listing-loyalty", Name: id, Version: "1.4.0", TrustTier: "community"})
+
+	mux := http.NewServeMux()
+	registerPluginsPage(mux, d)
+	items := pluginsManagerJSON(t, mux)
+	if got, want := items[id].TrustLabel, httpx.T("en", "plugins.trust.unverified"); got != want {
+		t.Errorf("demoted store install: label %q, want %q", got, want)
+	}
+}
+
+// TestPluginsPage_BasePluginFromOfficialListingShowsVerified: a base plugin
+// auto-installed before the fix (stored "untrusted") whose listing the
+// snapshot rates official shows Verified, as a store install of it records.
+func TestPluginsPage_BasePluginFromOfficialListingShowsVerified(t *testing.T) {
+	d := pluginsManagerTestDeps(t)
+	const id = "com.universaltill.language-de"
+	seedMarketplaceInstalled(t, d, id, "listing-lang-de", "untrusted")
+	withTrustSnapshot(d, t, marketplace.PluginSummary{ID: "listing-lang-de", ListingID: "listing-lang-de", Name: id, Version: "1.4.0", TrustTier: "official"})
+
+	mux := http.NewServeMux()
+	registerPluginsPage(mux, d)
+	items := pluginsManagerJSON(t, mux)
+	if got, want := items[id].TrustLabel, httpx.T("en", "plugins.trust.verified"); got != want {
+		t.Errorf("base plugin, official listing: label %q, want %q", got, want)
+	}
+}
+
+// TestPluginsPage_SnapshotTierNeverOverridesManagerOrFileImport: a level a
+// manager set by hand wins over the snapshot, and a file-imported bundle
+// (no marketplace checksum) is never labelled from a listing.
+func TestPluginsPage_SnapshotTierNeverOverridesManagerOrFileImport(t *testing.T) {
+	d := pluginsManagerTestDeps(t)
+	const byHand, imported = "com.universaltill.by-hand", "com.universaltill.imported"
+	seedMarketplaceInstalled(t, d, byHand, "listing-by-hand", "untrusted")
+	if err := plugins.UpdatePluginTrustLevel(t.Context(), d.Db, byHand, "untrusted"); err != nil {
+		t.Fatal(err)
+	}
+	seedMarketplaceInstalled(t, d, imported, "listing-imported", "untrusted")
+	if _, err := d.Db.Exec(`UPDATE plugins SET installed_sha256 = '', installed_from_url = 'file:///tmp/x.utp' WHERE id = ?`, imported); err != nil {
+		t.Fatal(err)
+	}
+	withTrustSnapshot(d, t,
+		marketplace.PluginSummary{ID: "listing-by-hand", ListingID: "listing-by-hand", Name: byHand, Version: "1.4.0", TrustTier: "official"},
+		marketplace.PluginSummary{ID: "listing-imported", ListingID: "listing-imported", Name: imported, Version: "1.4.0", TrustTier: "official"},
+	)
+
+	mux := http.NewServeMux()
+	registerPluginsPage(mux, d)
+	items := pluginsManagerJSON(t, mux)
+	unverified := httpx.T("en", "plugins.trust.unverified")
+	if got := items[byHand].TrustLabel; got != unverified {
+		t.Errorf("manager-set untrusted: label %q, want %q", got, unverified)
+	}
+	if got := items[imported].TrustLabel; got != unverified {
+		t.Errorf("file import: label %q, want %q", got, unverified)
 	}
 }
