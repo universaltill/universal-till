@@ -1809,12 +1809,18 @@ type ManagedPluginRow struct {
 	Author string
 	// Runtime is the manifest runtime (wasm, go, none); empty when unset.
 	Runtime string
+	// InstalledSHA256 and InstalledFromURL are what the last install wrote:
+	// the marketplace installer records the bundle checksum and URL, a file
+	// import records no checksum and a file:// URL.
+	InstalledSHA256  string
+	InstalledFromURL string
 }
 
 // ListManagedPlugins returns every plugin row regardless of active state.
 func (r *PluginRepo) ListManagedPlugins(ctx context.Context) ([]ManagedPluginRow, error) {
 	rows, err := r.db.QueryContext(ctx, `
-SELECT id, name, version, is_active, trust_level, install_state, COALESCE(author, ''), COALESCE(runtime, '')
+SELECT id, name, version, is_active, trust_level, install_state, COALESCE(author, ''), COALESCE(runtime, ''),
+       COALESCE(installed_sha256, ''), COALESCE(installed_from_url, '')
 FROM plugins
 ORDER BY name COLLATE NOCASE
 `)
@@ -1825,7 +1831,7 @@ ORDER BY name COLLATE NOCASE
 	var res []ManagedPluginRow
 	for rows.Next() {
 		var p ManagedPluginRow
-		if err := rows.Scan(&p.ID, &p.Name, &p.Version, &p.IsActive, &p.TrustLevel, &p.InstallState, &p.Author, &p.Runtime); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Version, &p.IsActive, &p.TrustLevel, &p.InstallState, &p.Author, &p.Runtime, &p.InstalledSHA256, &p.InstalledFromURL); err != nil {
 			return nil, pluginObs.wrap("list_managed", err)
 		}
 		res = append(res, p)

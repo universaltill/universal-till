@@ -50,5 +50,50 @@ unchanged and the label stays display-only (permissions are separate).
 - `TestResolveAndInstallBasePlugin_UntieredListingStaysUnverified` (guard)
 - `TestPluginsPage_ManagerSetTrustOnAutoInstalledTaxPluginWins` (guard)
 
+## Fable review finding and fix
+Finding (should-fix): the read-time Verified was inferred from install
+history (the tax status record), not current trust. Every update rewrites
+`trust_level` from the cached snapshot, so after a catalogue demotion an
+update stores "untrusted" but the card still said Verified because the tax
+record still named the plugin. The manager-override check also leaned on an
+`audit_log` row.
+
+Fix (read-time, snapshot first; no write, no migration):
+- `cardTrustLevel` (`internal/pages/plugins_page.go`, replaces
+  `autoInstalledTrustLevel`): with a cached catalogue snapshot, the two
+  marketplace levels (`trusted`/`untrusted`) follow the snapshot's tier for
+  the listing the till recorded installing the plugin from
+  (`plugin_install_status`, looked up with the new listing-only
+  `CatalogIndex.ByListing`, never the author+name guess), mapped by the
+  installer's own `plugins.MarketplaceTrustLevel`. A demoted listing shows
+  Unverified, including a store install stored "trusted" (what its next
+  update stores). A listing missing from the snapshot, or a row whose last
+  write was not a marketplace install (file import: no checksum, `file://`
+  URL; `ManagedPluginRow.InstalledSHA256/InstalledFromURL`), keeps its stored
+  level. The tax-history inference runs only when the till has no snapshot at
+  all.
+- An upgrade never overrides a manager's hand-set level (audited
+  `plugin_trust_change`) and a lookup error keeps the stored level; a
+  downgrade needs neither (a manager cannot set "trusted"). `system`,
+  `verified` (manager) and `revoked` are never re-derived.
+- Why not a persisted backfill: it would still need the same audit check at
+  backfill time and freezes the label at that moment, so a later demotion
+  without an update would again show Verified.
+- Nit (base plugins / shop-type suggestion installed before the fix): covered
+  by the same rule; with a snapshot rating the listing official they show
+  Verified, exactly what a store install of that listing records.
+- Residual: the manager-override still reads `audit_log`. Production code
+  never deletes from it, but `UpdatePluginTrustLevel` writes the audit row
+  outside the trust update (logged on failure); if that insert failed, an
+  official listing would show Verified over a manager's "untrusted". Moving
+  the audit into the same transaction is a separate change.
+
+TDD (`internal/pages/autoinstall_trust_test.go`), red at 2211e04d6:
+- `TestPluginsPage_DemotedListingShowsUnverifiedDespiteTaxAutoInstall` (red)
+- `TestPluginsPage_SnapshotWithoutListingNeverInfersVerified` (red)
+- `TestPluginsPage_DemotedStoreInstallShowsUnverified` (red)
+- `TestPluginsPage_BasePluginFromOfficialListingShowsVerified` (red, the nit)
+- `TestPluginsPage_SnapshotTierNeverOverridesManagerOrFileImport` (guard)
+
 ## Not done here
-No independent reviewer agent and no device run in this session.
+No device run in this session.

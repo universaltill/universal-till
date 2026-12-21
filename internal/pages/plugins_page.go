@@ -93,6 +93,9 @@ func registerPluginsPage(mux *http.ServeMux, d *common.Deps) {
 			}
 		}
 		var catalogIdx plugins.CatalogIndex
+		// trustIdx is non-nil only when a snapshot was read: the card's trust
+		// label then follows the catalogue (cardTrustLevel).
+		var trustIdx *plugins.CatalogIndex
 		if d.CatalogRepo != nil {
 			// The till's own key, not the UI locale (ut-docs#2674): the
 			// cloud's locale filter is an inclusion filter, so a UI locale a
@@ -107,6 +110,7 @@ func registerPluginsPage(mux *http.ServeMux, d *common.Deps) {
 			locale, deviceArch := marketplace.TillCatalogKey(shopLocale)
 			if snapshot, _, err := d.CatalogRepo.GetOrFetch(r.Context(), locale, deviceArch); err == nil && snapshot != nil {
 				catalogIdx = plugins.IndexCatalog(snapshot)
+				trustIdx = &catalogIdx
 			}
 		}
 
@@ -157,7 +161,7 @@ func registerPluginsPage(mux *http.ServeMux, d *common.Deps) {
 			if isBundled {
 				hasUpdate, versionUnknown, latest = false, false, ""
 			}
-			trustLabelKey, trustHintKey := installedTrustKeys(autoInstalledTrustLevel(ctx, d, row, taxAuto))
+			trustLabelKey, trustHintKey := installedTrustKeys(cardTrustLevel(ctx, d, row, taxAuto, trustIdx, listingByPlugin[row.ID]))
 			// #70: data under a legal keep period cannot be deleted (data/delete
 			// answers 409 with this same reason), so the dialog shows the reason
 			// instead of a delete tick.
@@ -254,24 +258,61 @@ func installedTrustKeys(level string) (label, hint string) {
 	return "plugins.trust.unverified", "plugins.trust.unverified_hint"
 }
 
-// autoInstalledTrustLevel is the trust level the card shows. A till that
-// auto-installed its tax plugin before the install recorded the listing's own
-// tier holds "untrusted" for it: setup had no cached catalogue snapshot to
-// read the tier from. The automatic path installs only an `official` listing
-// (taxListingEligible, ADR-0172 §2.2) whose Ed25519-verified manifest id is
-// first-party (taxAutoInstallEligible, ADR-0158), exactly what a store
-// install records as "trusted", so the card shows that. Only this case is
-// re-derived: any other level is shown as stored, and so is a level a
-// manager set by hand; a lookup error keeps the stored level (fails closed).
-func autoInstalledTrustLevel(ctx context.Context, d *common.Deps, row data.ManagedPluginRow, taxAutoInstalled bool) string {
-	if !taxAutoInstalled || row.TrustLevel != "untrusted" || !strings.HasPrefix(row.ID, taxAutoInstallIDPrefix) {
-		return row.TrustLevel
+// cardTrustLevel is the trust level the card shows. Only the two
+// marketplace levels ("trusted", "untrusted") are ever re-derived; "system",
+// a manager's "verified" and "revoked" are shown as stored.
+//
+// With a cached catalogue snapshot (trustIdx non-nil) the label follows the
+// snapshot's tier for the listing the till recorded installing the plugin
+// from, mapped exactly as the installer maps it (plugins.MarketplaceTrustLevel),
+// so a listing the current catalogue no longer rates official/trusted never
+// shows Verified, and a plugin auto-installed at setup before the install
+// recorded the listing's tier (tax, base plugins, shop-type suggestion) shows
+// what a store install of the same listing records. A plugin whose last write
+// was not a marketplace install (a file import: no checksum, file:// URL), or
+// whose listing the snapshot does not carry, keeps its stored level.
+//
+// Without any snapshot, the one inference left is the ADR-0172 tax plugin:
+// the automatic path installs only an `official` listing (taxListingEligible,
+// ADR-0172 §2.2) whose Ed25519-verified manifest id is first-party
+// (taxAutoInstallEligible, ADR-0158), so a stored "untrusted" for it shows
+// "trusted".
+//
+// An upgrade never overrides a level a manager set by hand (an audited
+// plugin_trust_change) and a lookup error keeps the stored level; a downgrade
+// needs neither check (a manager cannot set "trusted").
+func cardTrustLevel(ctx context.Context, d *common.Deps, row data.ManagedPluginRow, taxAutoInstalled bool, trustIdx *plugins.CatalogIndex, listingID string) string {
+	stored := row.TrustLevel
+	if stored != "untrusted" && stored != "trusted" {
+		return stored
+	}
+	var derived string
+	if trustIdx != nil {
+		entry, ok := trustIdx.ByListing(listingID)
+		if !ok || !installedFromMarketplace(row) {
+			return stored
+		}
+		derived = plugins.MarketplaceTrustLevel(entry.TrustTier)
+	} else {
+		if !taxAutoInstalled || stored != "untrusted" || !strings.HasPrefix(row.ID, taxAutoInstallIDPrefix) {
+			return stored
+		}
+		derived = "trusted"
+	}
+	if derived == stored || derived != "trusted" {
+		return derived
 	}
 	byHand, err := data.NewPluginRepo(d.Db).PluginTrustSetByHand(ctx, row.ID)
 	if err != nil || byHand {
-		return row.TrustLevel
+		return stored
 	}
-	return "trusted"
+	return derived
+}
+
+// installedFromMarketplace reports whether the row's last install was the
+// marketplace installer's (bundle checksum recorded, not a file:// import).
+func installedFromMarketplace(row data.ManagedPluginRow) bool {
+	return strings.TrimSpace(row.InstalledSHA256) != "" && !strings.HasPrefix(row.InstalledFromURL, "file://")
 }
 
 // revocationNoticeText formats the card notice server-side so the template
