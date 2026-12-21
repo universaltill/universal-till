@@ -1,4 +1,4 @@
--- 164_sales_journal_uploads.sql: ADR-0276 (builds ADR-0255 class 6). The
+-- 165_sales_journal_uploads.sql: ADR-0276 (builds ADR-0255 class 6). The
 -- till-side ledger of the sales journal a paid Shop-and-up shop keeps in the
 -- cloud (POST /v1/stores/sales-journal). One row per sale id the cloud has
 -- ACCEPTED (200): rev counts how often the sale's content changed since the

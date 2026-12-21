@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// The sales journal's upload ledger (ADR-0276, migration 164): which sales
+// The sales journal's upload ledger (ADR-0276, migration 165): which sales
 // the cloud holds, at which revision. The sales rows are the queue; this
 // only records what the cloud accepted. Reads here never write a sale.
 

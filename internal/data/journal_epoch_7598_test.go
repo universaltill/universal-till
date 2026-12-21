@@ -90,6 +90,22 @@ func TestNoSaleAndClearedBasketCursorsRewound_7598(t *testing.T) {
 	}
 }
 
+// Owner 2026-12-20: a restored main till lost the comp/waste removals it had
+// taken since the restore point; the replica's push cursor rewinds to resend.
+func TestShrinkageStockCursorRewound_7598(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	epochAsReplica(t, dbx)
+	now := time.Now().UTC()
+	since := now.Add(-2 * time.Hour)
+	epochSetSetting(t, dbx, "sync.shrinkage_stock_push_cursor", now.Format(time.RFC3339)+"|remove:x")
+	if _, err := dbx.repo.ApplyMainJournalEpoch(context.Background(), "", "E1", &since); err != nil {
+		t.Fatal(err)
+	}
+	if v := epochGetSetting(t, dbx, "sync.shrinkage_stock_push_cursor"); v != since.Format(time.RFC3339)+"|" {
+		t.Fatalf("shrinkage stock cursor %q, want rewound", v)
+	}
+}
+
 func TestRewindPushCursor_7598(t *testing.T) {
 	since := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC) // fixed-date:ok pure function, no clock read
 	for _, c := range []struct {

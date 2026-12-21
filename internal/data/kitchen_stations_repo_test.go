@@ -119,6 +119,31 @@ func TestKitchenStationCRUD(t *testing.T) {
 	}
 }
 
+// A station can be created already off in ONE insert (the my. directive
+// creates a printing station off; a second write would leave a crash window
+// with an enabled printing station and no address).
+func TestCreateKitchenStationWithEnabled_OneInsert(t *testing.T) {
+	_, repo := openStationTestDB(t)
+	ctx := context.Background()
+	off, err := repo.CreateKitchenStationWithEnabled(ctx, "Grill", KitchenDestinationBoth, "", false)
+	if err != nil {
+		t.Fatalf("create off: %v", err)
+	}
+	on, err := repo.CreateKitchenStationWithEnabled(ctx, "Pass", KitchenDestinationDisplay, "", true)
+	if err != nil {
+		t.Fatalf("create on: %v", err)
+	}
+	if s, _, _ := repo.GetKitchenStation(ctx, off); s.Enabled || s.DestinationType != KitchenDestinationBoth {
+		t.Fatalf("want off both station: %+v", s)
+	}
+	if s, _, _ := repo.GetKitchenStation(ctx, on); !s.Enabled {
+		t.Fatalf("want on station: %+v", s)
+	}
+	if _, err := repo.CreateKitchenStationWithEnabled(ctx, "X", "teapot", "", false); err == nil {
+		t.Fatal("bad destination must be refused")
+	}
+}
+
 func TestKitchenStationUpdate_NotFound(t *testing.T) {
 	_, repo := openStationTestDB(t)
 	ctx := context.Background()

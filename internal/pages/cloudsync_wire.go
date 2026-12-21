@@ -1339,14 +1339,17 @@ func remoteOptionSetsReport(ctx context.Context, d *common.Deps) []map[string]an
 }
 
 // remoteKitchenStationsReport is the read side for DeviceExtra's
-// `kitchen_stations` (ut-docs#2472, ADR-0095 Decision 2): id + name of every
-// station, enabled or not, so the cloud's category editor can label the
-// station_ids it gets from remoteCategoriesReport. Deliberately NOTHING
-// else — a station's printer address and destination type are the shop's
-// LAN topology, which never leaves the till (the same line
-// remoteTillSettingsReport draws by never whitelisting printer.address).
-// A read error logs and returns nil (see configReportGate) rather than
-// failing the heartbeat.
+// `kitchen_stations` (ut-docs#2472, ADR-0095 Decision 2): of every station,
+// enabled or not, its id, name, destination type (printer | display |
+// both), enabled flag and has_printer (whether a printer address is set on
+// this till), so my.'s kitchen stations node can list, edit and route to
+// them (ADR-0255 Proposed, class 3b; review record
+// 2026-12-20-kitchen-station-directives). The destination type used to stay
+// on the till as "LAN topology"; it travels now by that decision. The
+// printer ADDRESS still never leaves the till (the same line
+// remoteTillSettingsReport draws by never whitelisting printer.address):
+// has_printer is a bare boolean. A read error logs and returns nil (see
+// configReportGate) rather than failing the heartbeat.
 func remoteKitchenStationsReport(ctx context.Context, d *common.Deps) []map[string]any {
 	stations, err := data.NewPOSRepo(d.Db).ListKitchenStations(ctx)
 	if err != nil {
@@ -1358,7 +1361,10 @@ func remoteKitchenStationsReport(ctx context.Context, d *common.Deps) []map[stri
 	}
 	out := make([]map[string]any, 0, len(stations))
 	for _, s := range stations {
-		out = append(out, map[string]any{"id": s.ID, "name": s.Name})
+		out = append(out, map[string]any{
+			"id": s.ID, "name": s.Name, "destination_type": s.DestinationType,
+			"enabled": s.Enabled, "has_printer": strings.TrimSpace(s.PrinterAddress) != "",
+		})
 	}
 	return out
 }
@@ -1602,6 +1608,16 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 		},
 		SetStockLocationActive: func(ctx context.Context, id string, active bool) (string, error) {
 			return cloudSetStockLocationActive(ctx, d, id, active)
+		},
+		// Kitchen stations from my. (ADR-0255 Proposed, class 3b): the same
+		// POSRepo calls the /kitchen-stations page makes, main-till only,
+		// audited, idempotent; the printer address never travels. See
+		// cloudSaveKitchenStation.
+		SaveKitchenStation: func(ctx context.Context, id, name, destinationType string) (string, error) {
+			return cloudSaveKitchenStation(ctx, d, id, name, destinationType)
+		},
+		SetKitchenStationEnabled: func(ctx context.Context, id string, enabled bool) (string, error) {
+			return cloudSetKitchenStationEnabled(ctx, d, id, enabled)
 		},
 		// Register stock location from my. (ut-docs#3642): the same
 		// POSRepo.SetRegisterLocation registers_page.go's edit makes,
