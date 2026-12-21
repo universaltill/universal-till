@@ -1,0 +1,44 @@
+{{/* fiscal_sign_attention.html (ut-docs#7021, ADR-0044 D1 amendment): the
+     manager's "Signed, no sale" card on Settings -> Payments. A sale or refund
+     the fiscal signer was asked to sign whose sale the till could not save.
+     Rendered into #fiscal-sign-attention by GET
+     /ui/settings/fiscal-sign-attention and, with a flash, by every answer of
+     POST /api/fiscal/sign-journal/handled (HX-Retarget: #fiscal-sign-attention).
+     The form and the step-up PIN dialog aim at #fiscal-sign-attention-msg, so
+     the dialog's hint never replaces the card. Mark as handled only closes the
+     entry: nothing is sent to the signer and nothing is signed again.
+     Data: Rows (oldest first), ShowList, Flash, FlashWarn. */}}
+<section class="card pay-attn" data-testid="fiscal-sign-attention" aria-labelledby="fiscal-sign-attention-title">
+  <h2 id="fiscal-sign-attention-title">{{ T "pay.signedns.title" }}</h2>
+  {{ if .ShowList }}<p class="muted">{{ T "pay.signedns.help" }}</p>{{ end }}
+  <div id="fiscal-sign-attention-msg" class="pay-attn-msg" role="status" aria-live="polite" tabindex="-1" data-focus-after-action>{{ if .Flash }}<p class="pay-attn-flash">{{ if .FlashWarn }}<span aria-hidden="true">&#9888;</span> {{ end }}{{ .Flash }}</p>{{ end }}</div>
+  {{ if .ShowList }}
+  {{ if .Rows }}
+  <ul class="pay-attn-list">
+    {{ range .Rows }}
+    <li class="pay-attn-row" data-testid="fiscal-sign-attention-row">
+      <div class="pay-attn-facts">
+        <p class="pay-attn-head"><strong class="pay-attn-amount">{{ .Amount }}</strong>
+          <span class="chip chip-warn"><span aria-hidden="true">&#9888;</span> {{ T "pay.signedns.state" }}</span></p>
+        <p class="muted">{{ T .TypeKey }} &middot; {{ shortdatetime .At }}</p>
+        <p>{{ T .ExplainKey }}</p>
+        <p class="muted">{{ printf (T "pay.signedns.sale_id") .SaleID }}</p>
+        {{ if .SigCounter }}<p class="muted">{{ printf (T "pay.signedns.tse") .SigCounter .TxNumber }}</p>{{ end }}
+      </div>
+      <div class="pay-attn-actions">
+        <form class="pay-attn-resolve" hx-post="/api/fiscal/sign-journal/handled" hx-target="#fiscal-sign-attention-msg" hx-swap="innerHTML" hx-sync="this:drop" hx-disabled-elt="find button">
+          <input type="hidden" name="sale_id" value="{{ .SaleID }}">
+          <label class="pay-attn-note">{{ T "pay.attention.note" }}
+            <input type="text" name="note" maxlength="200" autocomplete="off">
+          </label>
+          <button type="submit" class="btn btn-touch pay-attn-btn" data-testid="fiscal-sign-attention-handled">{{ T "pay.attention.resolve" }}</button>
+        </form>
+      </div>
+    </li>
+    {{ end }}
+  </ul>
+  {{ else }}
+  <p class="muted">{{ T "pay.signedns.empty" }}</p>
+  {{ end }}
+  {{ end }}
+</section>

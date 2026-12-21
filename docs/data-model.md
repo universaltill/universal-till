@@ -195,6 +195,22 @@ open refund leg to fill the form in; a missing or unusable row shows the notice
 with the journal's method and amount instead. Rows whose journal chain is gone
 are swept after `LegJournalRetention`. Till-local like `refund_leg_refunds`:
 never synced; ids only, no card data (ADR-0127).
+**`fiscal_sign_journal`** (migration 163; ut-docs#7021, ADR-0044 D1 amendment)
+is core's till-local record of every `fiscal.sign.ask` the till sent, keyed by
+the pre-minted sale id. A row is written (`asked`) before the ask; a refused
+write means nothing is asked. A committed sale deletes its row. If
+`CompleteSale` fails after the signer answered, the row becomes
+`signed_no_sale` and keeps the answer (`outcome`, `evidence_json`,
+`receipt_json`), the sanitized `reason`, the amount and actor; an audit row
+`fiscal_signed_no_sale` and a keyed Problems item name it. At boot
+(`pages.ReconcileFiscalSignJournal`) an `asked` row with no sale becomes
+`warned` and every open row raises its Problems item again. Never re-signed
+(ADR-0056). A manager marks a row `handled` (PIN, audit); handled rows are
+kept, never pruned (the till's only full copy of the signer's answer). The
+list shows at most 100 open rows. A provider-backed refund that asked without
+an `asked` row (journal write failed) still gets a `signed_no_sale` row when
+its return fails. Till-local: no LAN journal, snapshot, bundle or roster; no
+card data. A cloud copy for paid shops is a follow-up (ut-docs#8609).
 
 *Attention list, Retry and Resolve (ut-docs#6653 slice 3, Decision 9.6; no
 migration, every move is an INSERT in the 9.2 set).* A manager (permission

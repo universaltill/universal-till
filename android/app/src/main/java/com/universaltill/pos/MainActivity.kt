@@ -169,8 +169,11 @@ class MainActivity : SelfUpdateActivity() {
 
     // ut-docs#8000: pure pin decisions (ready gate, ask once per kiosk
     // entry, hand-off once, escape geometry) live in KioskPinLogic so they
-    // are JVM-testable.
-    private val pinLogic = KioskPinLogic()
+    // are JVM-testable. ADR-0251 follow-up (ut-docs#7999): the instance is
+    // the process-level [kioskEntry]'s, so "asked once this kiosk entry"
+    // survives an Activity recreation (language change).
+    private val pinLogic: KioskPinLogic
+        get() = kioskEntry.logic
     private val escapeHandler = Handler(Looper.getMainLooper())
     private val escapeRunnable = Runnable {
         KioskPinLogic.escapeUrl(allowedHost)?.let {
@@ -617,9 +620,16 @@ class MainActivity : SelfUpdateActivity() {
     // pinned. onPageFinished deliberately leaves the pin alone on the
     // manager-facing pages for exactly that reason; onResume has to agree
     // with it.
-    // @Volatile: the print bridge reads it on the JavaBridge thread (ut-docs#6153).
-    @Volatile
-    private var kioskPinned = false
+    // @Volatile: the print bridge reads it on the JavaBridge thread (ut-docs#6153);
+    // the backing field is KioskEntryState.pinned, which is @Volatile.
+    // ADR-0251 follow-up (ut-docs#7999): held per PROCESS in [kioskEntry], not
+    // per Activity, so a language change (which recreates this Activity) keeps
+    // the accepted pin instead of releasing it in onResume and asking again.
+    private var kioskPinned: Boolean
+        get() = kioskEntry.pinned
+        set(value) {
+            kioskEntry.pinned = value
+        }
 
     /** ut-docs#6153: elapsedRealtime when the open print dialog started; 0 = none. */
     private val printInFlightSince = AtomicLong(0L)
@@ -697,8 +707,9 @@ class MainActivity : SelfUpdateActivity() {
      * again, so an unlock nobody follows up on heals itself. Monotonic clock
      * on purpose: a wall-clock change must not stretch the window.
      *
-     * Not saved across an Activity recreation, like [kioskPinned] itself: a
-     * recreated Activity starts with the window closed, the safe direction.
+     * Not saved across an Activity recreation (unlike [kioskPinned], which is
+     * process-level since ut-docs#7999): a recreated Activity starts with the
+     * window closed, the safe direction.
      */
     private var remoteUnlockWindowUntil = 0L
 
@@ -1882,6 +1893,9 @@ class MainActivity : SelfUpdateActivity() {
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
         statusView = findViewById(R.id.status)
         pinWarning = findViewById(R.id.pin_warning)
+        // ut-docs#7999: this instance now owns the process-level kiosk entry;
+        // only its own real finish may end it (see KioskEntryState).
+        kioskEntry.onActivityCreated(this)
         // ut-docs#8000: tapping the red banner asks Android to pin again (one
         // explicit request per tap).
         pinWarning.setOnClickListener {
@@ -2616,6 +2630,12 @@ class MainActivity : SelfUpdateActivity() {
         tapShell?.onDestroy(isFinishing)
         // ut-docs#2788: pairs with onCreate's "activity recreated" line.
         Log.i(TAG, "reload: activity destroyed (changingConfigurations=$isChangingConfigurations, finishing=$isFinishing)")
+        // ADR-0251 follow-up (ut-docs#7999): only a real finish of the current
+        // owner ends the kiosk entry; a recreation (locale or configuration
+        // change) or a late destroy of an older instance keeps it.
+        if (kioskEntry.onActivityDestroyed(this, isFinishing, isChangingConfigurations)) {
+            Mobile.setKioskPinned(false) // ut-docs#3466, see releaseKioskLock
+        }
         // ut-docs#1639: drop any pending delayed pin-verification callback —
         // same leak-avoidance posture as the WebView teardown below; the
         // Handler otherwise holds this Activity indirectly via the Runnable
@@ -2640,6 +2660,13 @@ class MainActivity : SelfUpdateActivity() {
     }
 
     companion object {
+        /**
+         * The kiosk entry for this PROCESS (ADR-0251 follow-up, ut-docs#7999):
+         * the pin intent and "asked once this entry" outlive an Activity
+         * recreation; a cold start is a new process and starts fresh.
+         */
+        private val kioskEntry = KioskEntryState()
+
         private const val TAG = "MainActivity"
 
         // ut-docs#1639: how long to wait after startLockTask() before
