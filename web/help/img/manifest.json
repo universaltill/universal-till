@@ -417,7 +417,7 @@
       "sha256": "c40dc0f90c7e0167a0213f0aee8261707377af964360e7de12e4cb8a56b9df00"
     },
     "internal/pages/cloud_customer_change.go": {
-      "sha256": "955163119bd8eafa0f61fa8c9ca8168b29bcbec22241d806d775fb22ef839d84"
+      "sha256": "7e90968323cca92cf8f5594417060bff0f932a554b10d496d9cca44f96ba7b89"
     },
     "internal/pages/cloud_import_customers.go": {
       "sha256": "e6e73a234e74a2b28f59965a3e4f6a5aaeed6f2c7f5e06d323ae03357432f505"

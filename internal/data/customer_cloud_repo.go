@@ -72,7 +72,7 @@ func (r *POSRepo) CustomersCloudPending(ctx context.Context, limit int) ([]Custo
 
 // customersCloudPendingWhere: not held at the current rev, and not refused at
 // that rev since refusedBefore (the back-off). Arg: refusedBefore.
-const customersCloudPendingWhere = `sync_state <> 'sent' AND name <> ''
+const customersCloudPendingWhere = `sync_state <> 'sent' AND name <> '' AND is_sample_data = 0
  AND NOT EXISTS (SELECT 1 FROM customer_cloud_refusals f WHERE f.customer_id = customers.id AND f.rev = customers.rev AND f.refused_at >= ?)`
 
 // CustomersCloudPendingSince is CustomersCloudPending with an explicit
