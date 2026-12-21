@@ -29,15 +29,6 @@ func windowAt(day, h, m int) time.Time {
 	return time.Date(y, mo, dd, h, m, 0, 0, time.UTC).AddDate(0, 0, day)
 }
 
-func windowDeps(t *testing.T, hhmm string) (*common.Deps, *fakePrefetcher, *int) {
-	t.Helper()
-	dp := newAutoUpdateTestDeps(t)
-	_ = dp.Settings.Set(t.Context(), keyAutoUpdateEnabled, "true")
-	_ = dp.Settings.Set(t.Context(), keyAutoUpdateTime, hhmm)
-	fp, applyCalls := stubAndroidTick(t, updates.Status{Available: true}, updates.Status{Available: true}, true)
-	return dp, fp, applyCalls
-}
-
 // The manager's tap is never time-gated (AC6).
 func TestAndroidInstall_NotTimeGated(t *testing.T) {
 	api, d := androidInstallMux(t)
