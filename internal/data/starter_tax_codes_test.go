@@ -225,3 +225,53 @@ func TestStarterTaxCodesMatchSeeds(t *testing.T) {
 		}
 	}
 }
+
+// The sample catalogue's item-to-code links are the UK's too (zero-rated
+// food, standard-rated crisps). In Germany food is 7 % and drinks other
+// than milk are 19 % (§12 Abs. 2 Nr. 1 UStG, Anlage 2): a German shop's
+// sample items move to those codes; a UK shop's do not move.
+func TestApplyStarterTaxCodes_SampleItemsFollowCountry(t *testing.T) {
+	itemCode := func(db *sql.DB, id string) string {
+		var c string
+		if err := db.QueryRow(`SELECT tax_code_id FROM items WHERE id = ?`, id).Scan(&c); err != nil {
+			t.Fatalf("item %s: %v", id, err)
+		}
+		return c
+	}
+	db := openStarterTaxDB(t)
+	if err := NewDemoSeedRepo(db).SeedDemoCatalogue(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	rates := deStarterRates(t)
+	rates.Country = "DE"
+	if _, err := NewCatalogRepo(db).ApplyStarterTaxCodes(context.Background(), rates, StarterTaxApply{OnlyIfNoSales: true}); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{
+		"itm009": "tax_red", // butter: was zero-rated
+		"itm011": "tax_red", // bread
+		"itm007": "tax_red", // milk
+		"itm015": "tax_red", // crisps: was standard-rated
+		"itm019": "tax_red", // chocolate
+		"itm003": "tax_std", // bottled water: was zero-rated
+		"itm005": "tax_std", // juice
+		"itm001": "tax_std", // cola
+		"itm036": "tax_std", // detergent
+	} {
+		if got := itemCode(db, id); got != want {
+			t.Errorf("DE sample item %s on %s, want %s", id, got, want)
+		}
+	}
+
+	gb := openStarterTaxDB(t)
+	if err := NewDemoSeedRepo(gb).SeedDemoCatalogue(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	red, _ := BuiltinStarterReducedTaxRateBP("GB")
+	if _, err := NewCatalogRepo(gb).ApplyStarterTaxCodes(context.Background(), StarterTaxRates{Country: "GB", StandardBP: 2000, ReducedBP: red, HasReduced: true}, StarterTaxApply{OnlyIfNoSales: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := itemCode(gb, "itm009"); got != "tax_zero" {
+		t.Errorf("UK sample butter must stay zero-rated, got %s", got)
+	}
+}

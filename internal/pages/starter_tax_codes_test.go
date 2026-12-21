@@ -54,6 +54,12 @@ func TestSetupPOST_GermanShopGetsGermanStarterRates(t *testing.T) {
 	if r != 1900 || tk == nil || *tk != 700 {
 		t.Errorf("German shop: sample café code = %d / %v, want 1900 / 700", r, tk)
 	}
+	// ... and the sample items sit on Germany's codes: butter 7 %, not the
+	// UK's zero rate (the refund screenshot showed butter with €0.00 tax).
+	var butter string
+	if err := d.Db.QueryRow(`SELECT tax_code_id FROM items WHERE id = 'itm009'`).Scan(&butter); err != nil || butter != "tax_red" {
+		t.Errorf("German shop: sample butter on %q (err %v), want tax_red (7 %%)", butter, err)
+	}
 }
 
 func TestSetupPOST_UKShopKeepsUKStarterRates(t *testing.T) {
