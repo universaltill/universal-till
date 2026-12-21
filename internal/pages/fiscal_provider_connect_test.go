@@ -763,7 +763,7 @@ func TestConnect_ReminderAbsentAfterFailedTest(t *testing.T) {
 
 func TestConnect_TestOKButQueueNotReadyIsNotShownAsAccepted(t *testing.T) {
 	e := newCNEnv(t, func() string {
-		return `{"status":"ok","queue_state":"out_of_service","queue_reason":"ft_bad_request"}`
+		return `{"status":"ok","queue_state":"out_of_service","queue_reason":"bad_request"}`
 	})
 	e.save(t, cnAccountID, cnToken, "sandbox", cnOwnerPIN)
 	body := e.follow(t, e.post(t, "test", ""))
@@ -771,7 +771,7 @@ func TestConnect_TestOKButQueueNotReadyIsNotShownAsAccepted(t *testing.T) {
 		t.Fatalf("a queue that is not started must not read as accepted: %s", body)
 	}
 	for _, want := range []string{
-		en("settings.fiscal_connect.queue.not_started"), "ft_bad_request",
+		en("settings.fiscal_connect.queue.not_started"), "bad_request",
 		en("settings.fiscal_connect.queue.label"), en("settings.fiscal_connect.queue.state.out_of_service"),
 	} {
 		if !strings.Contains(body, want) {
@@ -798,13 +798,16 @@ func TestConnect_TestOKWithoutQueueStateKeepsTheOldResult(t *testing.T) {
 	}
 }
 
-func TestConnect_QueueReasonIsEscaped(t *testing.T) {
+// A hostile reason is dropped by the sanitiser before rendering (and
+// html/template would escape it anyway): neither form reaches the page.
+func TestConnect_HostileQueueReasonNeverReachesThePage(t *testing.T) {
 	e := newCNEnv(t, func() string {
 		return `{"status":"ok","queue_state":"out_of_service","queue_reason":"<script>alert(1)</script>"}`
 	})
 	e.save(t, cnAccountID, cnToken, "sandbox", cnOwnerPIN)
-	if body := e.follow(t, e.post(t, "test", "")); strings.Contains(body, "<script>alert(1)") {
-		t.Fatalf("reason rendered unescaped: %s", body)
+	body := e.follow(t, e.post(t, "test", ""))
+	if strings.Contains(body, "<script>alert(1)") || strings.Contains(body, "&lt;script&gt;alert(1)") || strings.Contains(body, en("settings.fiscal_connect.queue.reason.code")) {
+		t.Fatalf("hostile reason reached the page: %s", body)
 	}
 }
 
@@ -836,20 +839,26 @@ func TestConnect_InitialOperationSentIsNeutralNotAWarning(t *testing.T) {
 	}
 }
 
-func TestConnect_EveryKnownReasonCodeHasOperatorTextAndUnknownFallsBack(t *testing.T) {
-	codes := append(append([]string{}, queueReasonCodes...), "some_future_code")
-	for _, code := range codes {
-		e := newCNEnv(t, func() string {
-			return `{"status":"ok","queue_state":"out_of_service","queue_reason":"` + code + `"}`
-		})
-		e.save(t, cnAccountID, cnToken, "sandbox", cnOwnerPIN)
-		body := e.follow(t, e.post(t, "test", ""))
-		want := en("settings.fiscal_connect.queue.reason." + code)
-		if code == "some_future_code" {
-			want = en("settings.fiscal_connect.queue.reason.unknown")
-		}
-		if want == "" || !strings.Contains(body, strings.ReplaceAll(want, "'", "&#39;")) && !strings.Contains(body, want) || !strings.Contains(body, code) {
-			t.Fatalf("%s: page lacks operator text %q or the code: %s", code, want, body)
-		}
+func TestConnect_NotStartedShowsTheAddOnReasonCodeVerbatim(t *testing.T) {
+	e := newCNEnv(t, func() string {
+		return `{"status":"ok","queue_state":"out_of_service","queue_reason":"queue_stopped"}`
+	})
+	e.save(t, cnAccountID, cnToken, "sandbox", cnOwnerPIN)
+	body := e.follow(t, e.post(t, "test", ""))
+	label := en("settings.fiscal_connect.queue.reason.code")
+	if label == "settings.fiscal_connect.queue.reason.code" {
+		t.Fatal("settings.fiscal_connect.queue.reason.code is missing from en.json")
+	}
+	if !strings.Contains(body, `<bdi dir="ltr">queue_stopped</bdi>`) || !strings.Contains(body, label) {
+		t.Fatalf("not-started line lacks the reason code: %s", body)
+	}
+}
+
+func TestConnect_NotStartedWithoutReasonShowsNoReasonLabel(t *testing.T) {
+	e := newCNEnv(t, func() string { return `{"status":"ok","queue_state":"out_of_service"}` })
+	e.save(t, cnAccountID, cnToken, "sandbox", cnOwnerPIN)
+	body := e.follow(t, e.post(t, "test", ""))
+	if !strings.Contains(body, en("settings.fiscal_connect.queue.not_started")) || strings.Contains(body, en("settings.fiscal_connect.queue.reason.code")) {
+		t.Fatalf("not-started without a reason: want the headline and no reason label: %s", body)
 	}
 }

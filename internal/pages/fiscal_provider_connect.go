@@ -374,13 +374,12 @@ func renderConnect(w http.ResponseWriter, r *http.Request, d *common.Deps, statu
 		"lastOK":      last.Status == "ok",
 		// Queue line only for a passed test that reported a known state; a
 		// passed test with a queue that is not ready is not "accepted".
-		"queueState":     queueStateOf(last),
-		"queueNotReady":  queueStateOf(last) == QueueOutOfService,
-		"queueReason":    last.QueueReason,
-		"queueReasonKey": queueReasonKey(last.QueueReason),
-		"failedMode":     last.needsRecover(),
-		"recover":        last.Recover,
-		"errField":       v.errField,
+		"queueState":    queueStateOf(last),
+		"queueNotReady": queueStateOf(last) == QueueOutOfService,
+		"queueReason":   last.QueueReason,
+		"failedMode":    last.needsRecover(),
+		"recover":       last.Recover,
+		"errField":      v.errField,
 	}
 	// The success banner comes from the redirect (?msg=, known keys only).
 	view["msgKey"] = httpx.QueryMsgKey(r)
@@ -410,22 +409,4 @@ func queueStateOf(l providerStatusLast) string {
 		return ""
 	}
 	return cleanQueueState(l.QueueState)
-}
-
-// queueReasonCodes are the reason codes the signing add-on documents; each has
-// an operator text in en.json. Any other code reads as the generic text.
-var queueReasonCodes = []string{
-	"ft_queue_stopped", "ft_transport", "ft_auth", "ft_http_5xx",
-	"ft_http_other", "ft_operation_conflict", "ft_evidence_missing",
-}
-
-// queueReasonKey is the locale key for a (sanitised) reason code; "" for none.
-func queueReasonKey(code string) string {
-	if code == "" {
-		return ""
-	}
-	if slices.Contains(queueReasonCodes, code) {
-		return connectKeyPfx + "queue.reason." + code
-	}
-	return connectKeyPfx + "queue.reason.unknown"
 }
