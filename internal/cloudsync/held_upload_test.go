@@ -73,3 +73,21 @@ func TestHeldUploads_ProbeThenRowsAndReProbeAfterTheSwitchGoesOff(t *testing.T) 
 		t.Fatalf("after a 404 the next round must probe first: %d probes, %d posts, want 2 and 2", p, n)
 	}
 }
+
+// The probe answer belongs to one shop: after the till moves to another store
+// id, the first round probes again before any row goes to the new shop.
+func TestHeldUploads_ANewStoreIDProbesAgain(t *testing.T) {
+	freshPromotions(t)
+	cloud := &journalCloud{}
+	srv := httptest.NewServer(cloud.handler())
+	defer srv.Close()
+	ctx := context.Background()
+	if _, err := postHeldBatch(ctx, testCfg(srv.URL), promotionsCloudClass, "store-1", []byte(`{"store_id":"store-1","rows":[{"code":"A"}]}`)); err != nil {
+		t.Fatalf("first shop: %v", err)
+	}
+	cloud.setStatus(http.StatusNotFound)
+	_, _ = postHeldBatch(ctx, testCfg(srv.URL), promotionsCloudClass, "store-2", []byte(`{"store_id":"store-2","rows":[{"code":"B"}]}`))
+	if n := cloud.count(); n != 1 {
+		t.Fatalf("%d row batches sent, want 1: the new shop's rows went before its probe", n)
+	}
+}

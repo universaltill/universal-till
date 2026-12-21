@@ -41,11 +41,12 @@ type heldClass struct {
 	interval atomic.Int64 // ns between rounds
 	lastNS   atomic.Int64
 	pausedTo atomic.Int64 // unix ns; no round before it
-	// enabled is set once the cloud accepted an empty probe batch for this
-	// class, and cleared by a 402/403/404 or reset. Until then no row leaves
+	// enabledFor is the store id whose empty probe batch the cloud accepted
+	// for this class ("" = none), cleared by a 402/403/404 or reset; a new
+	// store id (shop move) probes again. Until then no row leaves
 	// the till: the class is dark until the cloud switch is on (ADR-0276), and
 	// a refused batch must not have carried a sale, customer or promotion.
-	enabled atomic.Bool
+	enabledFor atomic.Value // string
 }
 
 func newHeldClass(name, path string, interval time.Duration) *heldClass {
@@ -69,7 +70,7 @@ func (c *heldClass) begin(now time.Time) bool {
 func (c *heldClass) pause(now time.Time, d time.Duration) { c.pausedTo.Store(now.Add(d).UnixNano()) }
 
 // reset makes the next begin succeed (tests, and a shop switch).
-func (c *heldClass) reset() { c.lastNS.Store(0); c.pausedTo.Store(0); c.enabled.Store(false) }
+func (c *heldClass) reset() { c.lastNS.Store(0); c.pausedTo.Store(0); c.enabledFor.Store("") }
 
 // heldReject is one row the cloud refused for good.
 type heldReject struct {
@@ -128,7 +129,7 @@ type heldProbe struct {
 // first batch of a class (and the first after a 402/403/404) is preceded by an
 // empty probe batch; rows go only once the cloud accepted the probe.
 func postHeldBatch(ctx context.Context, cfg *config.Config, c *heldClass, storeID string, body []byte) (heldAnswer, error) {
-	if !c.enabled.Load() {
+	if v, _ := c.enabledFor.Load().(string); v == "" || v != storeID {
 		probe, _ := json.Marshal(heldProbe{StoreID: storeID, Rows: []struct{}{}})
 		raw, err := post(ctx, cfg, c.path, probe)
 		if err != nil {
@@ -137,12 +138,12 @@ func postHeldBatch(ctx context.Context, cfg *config.Config, c *heldClass, storeI
 		if _, derr := decodeHeldAnswer(raw); derr != nil {
 			return heldAnswer{}, derr
 		}
-		c.enabled.Store(true)
+		c.enabledFor.Store(storeID)
 	}
 	raw, err := post(ctx, cfg, c.path, body)
 	if err != nil {
 		if classifyHeld(err) == heldPaused {
-			c.enabled.Store(false)
+			c.enabledFor.Store("")
 		}
 		return heldAnswer{}, err
 	}
