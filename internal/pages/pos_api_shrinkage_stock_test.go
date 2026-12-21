@@ -4,6 +4,9 @@ import (
 	"net/http"
 	"net/url"
 	"testing"
+
+	"github.com/universaltill/universal-till/internal/logging"
+	"github.com/universaltill/universal-till/internal/pages/common"
 )
 
 // Owner decision 2026-12-20: removing a line as comp or waste takes it out of
@@ -127,5 +130,49 @@ func TestRemoveHandler_StockFailureStillLogsEvent(t *testing.T) {
 	}
 	if len(dp.Engine.Basket().Lines) != 0 {
 		t.Fatal("line must be removed")
+	}
+}
+
+// Review 2026-12-20 S3: when the shop forbids negative stock the removal is
+// clamped to what is on hand; that gap between the report and the stock
+// ledger is surfaced as a Problem, not hidden in a log.
+func TestRemoveHandler_ClampedRemovalSurfacesProblem(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	mux, dp := newPOSTestDeps(t)
+	if _, err := dp.Db.Exec(`UPDATE inventory SET quantity = 0 WHERE item_id = 'itm-plain2'`); err != nil {
+		t.Fatal(err)
+	}
+	logging.ResetRecent()
+	if _, err := dp.Engine.Scan("PLAIN"); err != nil {
+		t.Fatal(err)
+	}
+	key := dp.Engine.Basket().Lines[0].LineKey
+	if rec := posPostForm(mux, "/api/pos/remove", "key="+key+"&reason=waste"); rec.Code != http.StatusOK {
+		t.Fatalf("code=%d", rec.Code)
+	}
+	if n := recentMatches("Plain Item", "not enough stock"); n != 1 {
+		t.Fatalf("clamp problems = %d, want 1; recent %+v", n, logging.Recent())
+	}
+}
+
+// Review 2026-12-20 S2: a removal that takes allowed stock below zero is a
+// Problem, exactly like a sale that does (warnIfStockNegative).
+func TestRemoveHandler_NegativeStockAfterWasteSurfacesProblem(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	mux, dp := newPOSTestDeps(t)
+	dp.UpdateState(func(st *common.RuntimeState) { st.AllowNegativeInventory = true })
+	if _, err := dp.Db.Exec(`UPDATE inventory SET quantity = 0 WHERE item_id = 'itm-plain2'`); err != nil {
+		t.Fatal(err)
+	}
+	logging.ResetRecent()
+	if _, err := dp.Engine.Scan("PLAIN"); err != nil {
+		t.Fatal(err)
+	}
+	key := dp.Engine.Basket().Lines[0].LineKey
+	if rec := posPostForm(mux, "/api/pos/remove", "key="+key+"&reason=waste"); rec.Code != http.StatusOK {
+		t.Fatalf("code=%d", rec.Code)
+	}
+	if n := recentMatches("negative stock", "Plain Item"); n != 1 {
+		t.Fatalf("negative-stock problems = %d, want 1; recent %+v", n, logging.Recent())
 	}
 }

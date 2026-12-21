@@ -2,6 +2,8 @@ package data
 
 import (
 	"context"
+	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -221,4 +223,32 @@ func TestRecordShrinkageRemoval_NegativeStockRules(t *testing.T) {
 			t.Fatal("event must still be logged")
 		}
 	})
+}
+
+// Review 2026-12-20 N3: the movement's audit row says why stock moved.
+func TestRecordShrinkageRemoval_MovementAuditNamesReason(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	seedShrinkStock(t, dbx, "itm1", 10)
+	if err := dbx.repo.RecordShrinkageRemoval(context.Background(), shrinkInput("comp", "itm1", 1, "evt-audit")); err != nil {
+		t.Fatal(err)
+	}
+	var payload string
+	if err := dbx.d.DB.QueryRow(`SELECT a.data_json FROM audit_log a JOIN stock_movements sm ON sm.id = a.entity_id WHERE sm.shrinkage_event_id = 'evt-audit'`).Scan(&payload); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(payload, `"reason":"basket line removed as comp`) {
+		t.Fatalf("audit payload %s names no reason", payload)
+	}
+}
+
+// Review 2026-12-20 S4: a weighed line takes out exactly its weight.
+func TestRecordShrinkageRemoval_WeighedQuantity(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	seedShrinkStock(t, dbx, "itm1", 10)
+	if err := dbx.repo.RecordShrinkageRemoval(context.Background(), shrinkInput("waste", "itm1", 0.35, "evt-kg")); err != nil {
+		t.Fatal(err)
+	}
+	if got := invQty(t, dbx, `item_id = ?`, "itm1"); math.Abs(got-9.65) > 1e-9 {
+		t.Fatalf("stock = %v, want 9.65", got)
+	}
 }
