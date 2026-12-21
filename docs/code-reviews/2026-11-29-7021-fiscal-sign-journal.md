@@ -1,7 +1,7 @@
 # Review: fiscal sign journal, "Signed, no sale" (ut-docs#7021)
 
 Date: 2026-11-29. Reviewer: independent (not the Dev), read-only apart from the records. Scope: `git diff origin/main...HEAD` on branch `ar-pay/integ` (HEAD 019d7401d).
-Docs branch: ut-docs `ar-pay/docs7021` (contract fiscal-sign-ask 1.17.3, ADR-0044 D1 amendment bullet).
+Docs branch: ut-docs `ar-pay/docs7021` (contract fiscal-sign-ask 1.17.3, shipped 2026-12-21 as 1.19.1; ADR-0044 D1 amendment bullet).
 
 ## What shipped
 - Migration 136 `fiscal_sign_journal` (till-local, registered in nonAdminTables), repo `FiscalSignJournalRepo`, journal written before `fiscal.sign.ask`, row deleted when the sale commits, kept as `signed_no_sale` when CompleteSale fails, `warned` by the boot pass for an asked row with no sale, `handled` by a manager (pruned after 90 days).
