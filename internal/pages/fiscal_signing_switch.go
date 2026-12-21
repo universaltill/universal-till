@@ -10,14 +10,14 @@ import (
 
 // registerFiscalSigningSwitch wires the owner's manual signing on/off switch
 // (fiscal_sign_breaker.go). Same gates as the provider change next to it: the
-// page's flag and market, main till only (the setting is shop-wide and the
+// page's own availability (signingProviderAvailable), main till only (the setting is shop-wide and the
 // main till is authoritative, ADR-0226), the owner role and the owner's PIN.
 // Switching OFF makes every sale complete unsigned and declared; switching ON
 // also closes an open breaker, so the next sale asks the signer again.
 func registerFiscalSigningSwitch(mux *http.ServeMux, d *common.Deps) {
 	mux.HandleFunc("POST /api/settings/fiscal-provider/signing", func(w http.ResponseWriter, r *http.Request) {
-		if !signingProviderFlagOn(d) || !signingProviderMarket(d) {
-			httpx.RenderError(w, r, http.StatusNotFound, "fiscaldevice.error.not_found", nil)
+		if !signingProviderAvailable(r.Context(), d) {
+			fiscalProviderUnavailable(w, r)
 			return
 		}
 		ctx := r.Context()

@@ -67,14 +67,27 @@ func signingProviderMarket(d *common.Deps) bool {
 // signingProviderAvailable is the one condition set behind the Fiscal / TSE
 // provider tile, its page and its POSTs (they answer 404 on exactly the same
 // terms, so a tile never leads to a refusal): the flag is on, the shop's market
-// lets a shop choose, AND a fiscal signing plugin is installed, enabled and
-// loaded (the active owner of fiscal.sign.ask, not marked broken). No plugin
-// id and no country is named here: the market comes from the obligations table
-// and the signer from the extension point.
+// lets a shop choose, AND either a fiscal signing plugin is installed and
+// enabled (the active owner of fiscal.sign.ask, not marked broken) or the shop
+// has already chosen a provider. The second branch keeps the page for an owner
+// whose add-on went away, so the shop can still switch back to "none"
+// (ADR-0226 Decision 6). No plugin id and no country is named here: the market
+// comes from the obligations table and the signer from the extension point.
 func signingProviderAvailable(ctx context.Context, d *common.Deps) bool {
 	if !signingProviderFlagOn(d) || !signingProviderMarket(d) || d.Db == nil {
 		return false
 	}
+	if signingPluginEnabled(ctx, d) {
+		return true
+	}
+	p, err := fiscal.ActiveProvider(ctx, fiscalSettingsReader(d), d.CurrentState().Country)
+	return err == nil && p != "" && p != fiscal.ProviderNone
+}
+
+// signingPluginEnabled: an enabled fiscal.sign.ask owner exists and no active
+// owner of that extension point is marked broken. Database rows only (the
+// runtime bus is not asked). Any read error is "no".
+func signingPluginEnabled(ctx context.Context, d *common.Deps) bool {
 	repo := data.NewPluginRepo(d.Db)
 	_, _, found, err := repo.ActiveHookOwner(ctx, nil, plugins.FiscalSignAskEvent, "")
 	if err != nil || !found {

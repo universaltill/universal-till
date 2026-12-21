@@ -32,7 +32,9 @@ type statusSigner struct {
 func seedStatusSigner(t *testing.T, dp *common.Deps, id string, grantHost bool, answer func() string) *statusSigner {
 	t.Helper()
 	var have int
-	_ = dp.Db.QueryRow(`SELECT COUNT(*) FROM plugins WHERE id = ?`, id).Scan(&have)
+	if err := dp.Db.QueryRow(`SELECT COUNT(*) FROM plugins WHERE id = ?`, id).Scan(&have); err != nil {
+		t.Fatal(err)
+	}
 	if have == 0 { // a test may have installed the plain signer already
 		seedFiscalSignPluginRows(t, dp, id, true)
 	}

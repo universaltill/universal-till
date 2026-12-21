@@ -76,7 +76,8 @@ func uitoa(n uint64) string {
 }
 
 // fiscalProviderUnavailable answers a page or POST this till does not offer
-// (flag off, market without provider choice) in plain words, never a bare
+// (flag off, a market without provider choice, or no signing add-on enabled
+// and no provider chosen yet: signingProviderAvailable) in plain words, never a bare
 // "Not found / Something went wrong" (ut-docs#7924).
 func fiscalProviderUnavailable(w http.ResponseWriter, r *http.Request) {
 	httpx.RenderErrorTitled(w, r, http.StatusNotFound, "settings.fiscal_provider.unavailable.title", "settings.fiscal_provider.unavailable.message", nil)
