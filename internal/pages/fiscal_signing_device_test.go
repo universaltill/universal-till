@@ -660,3 +660,26 @@ func TestSigningDevice_SimulatorControlEndpointDrivesCardStates(t *testing.T) {
 		t.Fatalf("unknown action: %d", rec.Code)
 	}
 }
+
+// The card page links to the Fiscal / TSE provider page only where that page
+// answers (a signing add-on is enabled, or a provider is already chosen), so
+// the link never leads to the "not available" refusal.
+func TestFiscalDevicePage_ProviderLinkOnlyWhereThePageAnswers(t *testing.T) {
+	e := newSDEnv(t)
+	e.seedOwners(t)
+	if err := e.dp.Settings.SetMany(context.Background(), map[string]string{fiscal.SigningProviderKey("DE"): fiscal.ProviderNone}); err != nil {
+		t.Fatal(err)
+	}
+	const link = `href="/ui/settings/fiscal-provider"`
+	page := e.do(t, "GET", "/ui/fiscal/device", nil, true)
+	if page.Code != 200 {
+		t.Fatalf("card page = %d", page.Code)
+	}
+	if strings.Contains(page.Body.String(), link) {
+		t.Fatal("no signing add-on and no provider chosen: the card page must not link to the provider page")
+	}
+	seedFiscalSignPluginRows(t, e.dp, "com.test.signer", true)
+	if !strings.Contains(e.do(t, "GET", "/ui/fiscal/device", nil, true).Body.String(), link) {
+		t.Fatal("with an enabled signing add-on the card page links to the provider page")
+	}
+}

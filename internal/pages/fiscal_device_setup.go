@@ -172,11 +172,13 @@ func registerFiscalDeviceHardware(mux *http.ServeMux, d *common.Deps) {
 			exportDays = int(time.Since(t).Hours() / 24)
 		}
 		httpx.Render("ui/pages/fiscal_hw_device.html", sdPage(d, r, "fiscal.device.title", map[string]any{
-			"active":      hardwareProviderActive(ctx, d),
-			"owner":       owner,
-			"storageUsed": sdHumanBytes(st.StorageTotal - min(st.StorageAvail, st.StorageTotal)),
-			"storageTot":  sdHumanBytes(st.StorageTotal),
-			"hasStorage":  st.StorageTotal > 0,
+			"active": hardwareProviderActive(ctx, d),
+			// The link to the provider page shows only where that page answers.
+			"providerPage": signingProviderAvailable(ctx, d),
+			"owner":        owner,
+			"storageUsed":  sdHumanBytes(st.StorageTotal - min(st.StorageAvail, st.StorageTotal)),
+			"storageTot":   sdHumanBytes(st.StorageTotal),
+			"hasStorage":   st.StorageTotal > 0,
 			// Shadow mode with a card that is not set up: the sale goes through
 			// unsigned and declares the gap (ADR-0044). Live mode refuses it
 			// before tender instead, so the page must not say it goes through.

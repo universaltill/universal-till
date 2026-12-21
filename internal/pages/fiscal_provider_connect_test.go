@@ -59,6 +59,9 @@ func newCNEnv(t *testing.T, answer func() string) *cnEnv {
 	}
 	if answer != nil {
 		seedStatusSigner(t, dp, "com.test.signer", true, answer)
+	} else {
+		// The page needs an installed, enabled signing plugin; this one does not answer the status ask.
+		seedFiscalSignPluginRows(t, dp, "com.test.signer", true)
 	}
 	if err := dp.Settings.SetMany(context.Background(), map[string]string{fiscal.SigningProviderKey("DE"): fiscal.ProviderFiskaltrust}); err != nil {
 		t.Fatal(err)
@@ -729,6 +732,30 @@ func TestFiscalProviderPage_UnavailableCardsSayWhy(t *testing.T) {
 	}
 }
 
+// The page and its POSTs answer 404 on the same terms as the tile: no signing plugin, no page.
+func TestFiscalProviderPage_404WithoutASigningPlugin(t *testing.T) {
+	e := newCNEnv(t, nil)
+	// No provider chosen yet: only an enabled signer opens the page.
+	if err := e.dp.Settings.SetMany(context.Background(), map[string]string{fiscal.SigningProviderKey("DE"): fiscal.ProviderNone}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.dp.Db.Exec(`UPDATE plugins SET is_active = 0`); err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.do(t, "GET", connectPath, nil); rec.Code != 404 {
+		t.Errorf("GET connect without an enabled signer = %d, want 404", rec.Code)
+	}
+	if rec := e.do(t, "POST", "/api/settings/fiscal-provider/signing", url.Values{"state": {"off"}, "owner_pin": {cnOwnerPIN}}); rec.Code != 404 {
+		t.Errorf("POST signing switch without an enabled signer = %d, want 404", rec.Code)
+	}
+	if rec := e.do(t, "GET", "/ui/settings/fiscal-provider", nil); rec.Code != 404 {
+		t.Errorf("GET without an enabled signer = %d, want 404", rec.Code)
+	}
+	if rec := e.do(t, "POST", "/api/settings/fiscal-provider", url.Values{"provider": {fiscal.ProviderNone}, "owner_pin": {cnOwnerPIN}}); rec.Code != 404 {
+		t.Errorf("POST without an enabled signer = %d, want 404", rec.Code)
+	}
+}
+
 // ut-docs#8212: after a successful test the connect page reminds the shop to
 // register the till and TSE itself; before any test it stays quiet.
 func TestConnect_ReminderOnlyAfterSuccessfulTest(t *testing.T) {
@@ -824,7 +851,7 @@ func TestConnect_UnavailablePageSaysNotAvailableOnThisTill(t *testing.T) {
 	e.dp.Cfg.DETSEProviderChoice = false
 	for _, p := range []string{connectPath, "/ui/settings/fiscal-provider"} {
 		rec := e.do(t, "GET", p, nil)
-		if rec.Code != 404 || !strings.Contains(rec.Body.String(), en("settings.fiscal_provider.unavailable.message")) {
+		if rec.Code != 404 || !strings.Contains(rec.Body.String(), en("settings.fiscal_provider.unavailable.needs_signer")) {
 			t.Fatalf("%s: %d, want 404 with the not-available message: %s", p, rec.Code, rec.Body.String())
 		}
 	}
@@ -860,5 +887,45 @@ func TestConnect_NotStartedWithoutReasonShowsNoReasonLabel(t *testing.T) {
 	body := e.follow(t, e.post(t, "test", ""))
 	if !strings.Contains(body, en("settings.fiscal_connect.queue.not_started")) || strings.Contains(body, en("settings.fiscal_connect.queue.reason.code")) {
 		t.Fatalf("not-started without a reason: want the headline and no reason label: %s", body)
+	}
+}
+
+// A signer that is enabled but marked broken does not open the page either.
+func TestFiscalProviderPage_404WithABrokenSigningPlugin(t *testing.T) {
+	e := newCNEnv(t, nil)
+	if err := e.dp.Settings.SetMany(context.Background(), map[string]string{fiscal.SigningProviderKey("DE"): fiscal.ProviderNone}); err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.do(t, "GET", "/ui/settings/fiscal-provider", nil); rec.Code != 200 {
+		t.Fatalf("GET with an enabled signer = %d, want 200", rec.Code)
+	}
+	if _, err := e.dp.Db.Exec(`UPDATE plugins SET install_state = 'broken'`); err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.do(t, "GET", "/ui/settings/fiscal-provider", nil); rec.Code != 404 {
+		t.Errorf("GET with a broken signer = %d, want 404", rec.Code)
+	}
+}
+
+// ADR-0226 Decision 6: "none" is a valid permanent state. A shop that already
+// chose a provider keeps the page while its signing add-on is missing, so the
+// owner can still switch back to none; after that the page is gone again.
+func TestFiscalProviderPage_StaysReachableWhileAProviderIsChosen(t *testing.T) {
+	e := newCNEnv(t, nil) // provider fiskaltrust stored
+	if _, err := e.dp.Db.Exec(`UPDATE plugins SET is_active = 0`); err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.do(t, "GET", "/ui/settings/fiscal-provider", nil); rec.Code != 200 {
+		t.Fatalf("GET with a chosen provider and no signer = %d, want 200", rec.Code)
+	}
+	if rec := e.do(t, "POST", "/api/settings/fiscal-provider", url.Values{"provider": {fiscal.ProviderNone}, "owner_pin": {cnOwnerPIN}}); rec.Code == 404 {
+		t.Fatalf("switching back to none must be possible, got 404")
+	}
+	cur, err := fiscal.ActiveProvider(context.Background(), fiscalSettingsReader(e.dp), "DE")
+	if err != nil || cur != fiscal.ProviderNone {
+		t.Fatalf("provider after switching back = %q %v, want none", cur, err)
+	}
+	if rec := e.do(t, "GET", "/ui/settings/fiscal-provider", nil); rec.Code != 404 {
+		t.Errorf("GET after none with no signer = %d, want 404", rec.Code)
 	}
 }

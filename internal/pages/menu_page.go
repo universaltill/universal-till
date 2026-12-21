@@ -328,12 +328,12 @@ func init() {
 			return v.visible("settings") && strings.EqualFold(strings.TrimSpace(v.d.CurrentState().Country), "TR") && fiscalDevicePluginActive(v.r.Context(), v.d)
 		},
 		// Settings > Fiscal / TSE provider (ADR-0226, the Connect screen's way in):
-		// the flag AND a market that lets a shop choose, under the manager gate.
-		// The page and its POSTs answer 404 on exactly the same two conditions
-		// (signingProviderFlagOn, signingProviderMarket), so a tile never leads to a
-		// refusal. Until now the page had no tile and was reachable by address only.
+		// under the manager gate, signingProviderAvailable (the flag, a market that
+		// lets a shop choose, and an enabled signing add-on or a provider already
+		// chosen). The page and its POSTs answer 404 on exactly the same
+		// conditions, so a tile never leads to a refusal.
 		"signing_provider_choice": func(v *menuVisibility) bool {
-			return v.visible("settings") && signingProviderFlagOn(v.d) && signingProviderMarket(v.d)
+			return v.visible("settings") && signingProviderAvailable(v.r.Context(), v.d)
 		},
 		// Unsigned sales (owner decision 2026-12-11): manager gate AND either the
 		// provider choice exists here or this till already holds an unsigned sale.
@@ -341,7 +341,7 @@ func init() {
 			if !v.visible("settings") {
 				return false
 			}
-			if signingProviderFlagOn(v.d) && signingProviderMarket(v.d) {
+			if signingProviderAvailable(v.r.Context(), v.d) {
 				return true
 			}
 			n, err := data.NewPOSRepo(v.d.Db).CountUnsignedSales(v.r.Context(), "", "")
