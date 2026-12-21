@@ -215,6 +215,21 @@ WHERE id = ?
 	return nil
 }
 
+// PluginTrustSetByHand reports whether a manager ever set the plugin's trust
+// level by hand (plugins.UpdatePluginTrustLevel audits each change as
+// "plugin_trust_change"). A level set by hand is never re-derived.
+func (r *PluginRepo) PluginTrustSetByHand(ctx context.Context, pluginID string) (bool, error) {
+	var n int
+	err := r.db.QueryRowContext(ctx, `
+SELECT COUNT(1) FROM audit_log
+WHERE entity_type = 'plugin' AND entity_id = ? AND action = 'plugin_trust_change'
+`, pluginID).Scan(&n)
+	if err != nil {
+		return false, pluginObs.wrap("plugin_trust_set_by_hand", err)
+	}
+	return n > 0, nil
+}
+
 // InsertAudit writes an audit row for plugins.
 func (r *PluginRepo) InsertAudit(ctx context.Context, tx *sql.Tx, action, pluginID string, payload any, ts time.Time) error {
 	data, _ := json.Marshal(payload)

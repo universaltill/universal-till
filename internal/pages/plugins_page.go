@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"html/template"
@@ -143,7 +144,8 @@ func registerPluginsPage(mux *http.ServeMux, d *common.Deps) {
 			// ADR-0172 §5: the tax plugin the till installed by itself says so,
 			// and its uninstall confirm says what changes.
 			autoNote, uninstallConfirm := "", ""
-			if market, auto := taxAutoInstalledPlugin(ctx, d, row.ID); auto {
+			market, taxAuto := taxAutoInstalledPlugin(ctx, d, row.ID)
+			if taxAuto {
 				loc := httpx.RequestLocale(r)
 				autoNote = sprintfKey(loc, "settings.plugins.auto_installed_for", countryDisplayName(ctx, d, loc, market))
 				uninstallConfirm = sprintfKey(loc, "settings.plugins.uninstall_tax_confirm", row.Name)
@@ -155,7 +157,7 @@ func registerPluginsPage(mux *http.ServeMux, d *common.Deps) {
 			if isBundled {
 				hasUpdate, versionUnknown, latest = false, false, ""
 			}
-			trustLabelKey, trustHintKey := installedTrustKeys(row.TrustLevel)
+			trustLabelKey, trustHintKey := installedTrustKeys(autoInstalledTrustLevel(ctx, d, row, taxAuto))
 			// #70: data under a legal keep period cannot be deleted (data/delete
 			// answers 409 with this same reason), so the dialog shows the reason
 			// instead of a delete tick.
@@ -250,6 +252,26 @@ func installedTrustKeys(level string) (label, hint string) {
 		return "plugins.trust.revoked", "plugins.trust.revoked_hint"
 	}
 	return "plugins.trust.unverified", "plugins.trust.unverified_hint"
+}
+
+// autoInstalledTrustLevel is the trust level the card shows. A till that
+// auto-installed its tax plugin before the install recorded the listing's own
+// tier holds "untrusted" for it: setup had no cached catalogue snapshot to
+// read the tier from. The automatic path installs only an `official` listing
+// (taxListingEligible, ADR-0172 §2.2) whose Ed25519-verified manifest id is
+// first-party (taxAutoInstallEligible, ADR-0158), exactly what a store
+// install records as "trusted", so the card shows that. Only this case is
+// re-derived: any other level is shown as stored, and so is a level a
+// manager set by hand; a lookup error keeps the stored level (fails closed).
+func autoInstalledTrustLevel(ctx context.Context, d *common.Deps, row data.ManagedPluginRow, taxAutoInstalled bool) string {
+	if !taxAutoInstalled || row.TrustLevel != "untrusted" || !strings.HasPrefix(row.ID, taxAutoInstallIDPrefix) {
+		return row.TrustLevel
+	}
+	byHand, err := data.NewPluginRepo(d.Db).PluginTrustSetByHand(ctx, row.ID)
+	if err != nil || byHand {
+		return row.TrustLevel
+	}
+	return "trusted"
 }
 
 // revocationNoticeText formats the card notice server-side so the template

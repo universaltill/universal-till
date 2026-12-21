@@ -230,6 +230,17 @@ func listingCatalogTier(d *common.Deps, listingID string) string {
 	return ""
 }
 
+// installTrustTier is the catalogue tier an install records: the tier of the
+// listing the caller just read when it has one, else the cached snapshot's.
+// Both come from the same catalogue; the fresh listing is the one being
+// installed, and the cache is absent on a till's first setup.
+func installTrustTier(d *common.Deps, listingID, listingTier string) string {
+	if t := strings.TrimSpace(listingTier); t != "" {
+		return t
+	}
+	return listingCatalogTier(d, listingID)
+}
+
 // storeInstaller builds a marketplace installer on the EFFECTIVE config — the
 // enrolled identity (device token, signing key) fills fields the operator
 // didn't set, so a freshly enrolled till installs without a restart. The

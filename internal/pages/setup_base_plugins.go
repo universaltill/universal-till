@@ -426,7 +426,7 @@ func resolveAndInstallBasePluginWith(ctx context.Context, d *common.Deps, spec b
 		return nil
 	}
 
-	if _, err := cloudInstallPluginVersion(ctx, d, listingID, best.Version); err != nil {
+	if _, err := cloudInstallListingVersion(ctx, d, listingID, best.Version, best.TrustTier); err != nil {
 		return fmt.Errorf("install %s@%s: %w", listingID, best.Version, err)
 	}
 	if spec.CanonicalType == "language" {
