@@ -52,10 +52,15 @@ test.describe('Power panel (ut-docs#8118 follow-up)', () => {
     expect(await panel(page).evaluate((el) => (el as HTMLDialogElement).matches(':modal'))).toBe(false);
     await expect(lock).toBeEnabled();
 
-    // Only what a desktop browser till can do is listed: Android/Windows/macOS
-    // never show "Turn off the device"; the e2e till runs as a plain process.
+    // Only what this till can do is listed. Restart always; never "Turn off
+    // the device" (no poweroff grant on an e2e till: it ships OFF). Close app
+    // depends on the process: it is hidden under systemd (INVOCATION_ID set,
+    // as on a GitHub-hosted runner, whose runner service passes it on), so
+    // when drawn it must be visible, and that is all this can assert.
     await expect(page.locator('[data-testid="power-restart"]')).toBeVisible();
-    await expect(page.locator('[data-testid="power-close"]')).toBeVisible();
+    if (await page.locator('[data-testid="power-close"]').count()) {
+      await expect(page.locator('[data-testid="power-close"]')).toBeVisible();
+    }
     await expect(page.locator('[data-testid="power-off"]')).toHaveCount(0);
 
     await page.locator('[data-testid="power-panel-close"]').click();
@@ -103,7 +108,10 @@ test.describe('Power panel (ut-docs#8118 follow-up)', () => {
     await openPanel(page);
     // The sale refusal comes BEFORE the PIN is looked at, so even the right
     // PIN cannot get an action through while the sale is open.
-    for (const action of ['restart', 'close']) {
+    // Close app is only drawn where the process may close (see above).
+    const actions = ['restart'];
+    if (await page.locator('[data-testid="power-close"]').count()) actions.push('close');
+    for (const action of actions) {
       await page.locator('[data-testid="power-pin"]').fill(ADMIN_PIN);
       await page.locator(`[data-testid="power-${action}"]`).click();
       await confirmOk(page);
