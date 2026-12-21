@@ -748,8 +748,11 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			"PrefillMethod": prefill.MethodID,
 			"PrefillLeg":    prefill.Leg,
 			// ut-docs#7846: exact-match whitelist; any other value is ignored.
-			"Notice":               refundNoticeFromQuery(r),
-			"Methods":              methods,
+			"Notice":  refundNoticeFromQuery(r),
+			"Methods": methods,
+			// The method list names each method as the tender screen does
+			// (plugin test 2026-12-20: raw "cash"/"zvt").
+			"MethodLabels":         paymentMethodLabels(r.Context(), d, locale),
 			"LegGroups":            legGroups,
 			"AuthOff":              authOff,
 			"fiscalOverrideActive": fiscalOverrideActive,
@@ -1216,10 +1219,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			hidden := refundApprovalFields(detail, method, r.Form)
 			// The summary names the method as the screen does (UX M1); the
 			// hidden field and the binding keep the raw id.
-			methodName := legMethodLabels(r.Context(), d, locale)[method]
-			if methodName == "" {
-				methodName = receiptMethodLabel(locale, method)
-			}
+			methodName := httpx.MethodLabel(locale, paymentMethodLabels(r.Context(), d, locale), method)
 			elev, tok := checkOrElevateBound(d, r, approvalBinding("/api/refund", actorID,
 				[]string{"refund"}, hidden, refundApprovalExtras(detail, guard, refundTotal, legs, legRefunds)...), "refund")
 			switch elev.Outcome {
@@ -1974,10 +1974,7 @@ type refundPrefill struct {
 // chosen payment is not on the form (ut-docs#7692).
 func openRefundPrefill(ctx context.Context, d *common.Deps, detail data.SaleDetail, lines []refundLineView, groups []refundLegGroup, methods []string, o data.LegEntry, locale string) refundPrefill {
 	unmatched := func() refundPrefill {
-		label := legMethodLabels(ctx, d, locale)[o.MethodID]
-		if label == "" {
-			label = receiptMethodLabel(locale, o.MethodID)
-		}
+		label := httpx.MethodLabel(locale, paymentMethodLabels(ctx, d, locale), o.MethodID)
 		bdi := func(v string) any { return "<bdi>" + template.HTMLEscapeString(v) + "</bdi>" }
 		return refundPrefill{Notice: "unmatched", Text: template.HTML(fmt.Sprintf(
 			template.HTMLEscapeString(httpx.T(locale, "refund.notice.open_refund_unmatched")),

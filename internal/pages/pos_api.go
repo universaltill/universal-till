@@ -4012,7 +4012,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				entries, err := repo.ListRecentSales(r.Context(), 5)
 				if err == nil {
 					var journalBuf bytes.Buffer
-					_ = journalView.Render(&journalBuf, ui.JournalViewData{Entries: entries, OOB: true, Refunds: journalRefunds(r.Context(), d, entries)})
+					_ = journalView.Render(&journalBuf, ui.JournalViewData{Entries: entries, OOB: true, Refunds: journalRefunds(r.Context(), d, entries), MethodLabels: paymentMethodLabels(r.Context(), d, locale)})
 					fmt.Fprintf(w, `<div class="basket receipt-view" id="basket">%s</div>%s`, viewHTML, journalBuf.String())
 					return
 				}
@@ -4543,18 +4543,16 @@ func withMethodNames(names map[string]string) receiptOpt {
 	}
 }
 
-// receiptMethodNames is every active payment method's label by id, for
-// withMethodNames; a read error leaves the raw ids (never fails a receipt).
+// receiptMethodNames is every payment method's label by id, active or not (a
+// reprint after the plugin was turned off keeps the name, as the journal
+// does), for withMethodNames; a read error leaves the raw ids (never fails a
+// receipt).
 func receiptMethodNames(ctx context.Context, repo *data.POSRepo) map[string]string {
-	ms, err := repo.ListActivePaymentMethods(ctx)
+	names, err := repo.PaymentMethodNames(ctx)
 	if err != nil {
 		return nil
 	}
-	out := make(map[string]string, len(ms))
-	for _, pm := range ms {
-		out[pm.ID] = pm.Name
-	}
-	return out
+	return names
 }
 
 // withDisplayNo sets the order number (ut-docs#6663): shown large above the
