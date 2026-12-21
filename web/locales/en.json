@@ -4332,6 +4332,7 @@
   "taxcodes.starter.review": "%s: items use this code and its rate is not your country's. Check it and change its rate below.",
   "taxcodes.starter.row": "%s: %s → %s",
   "taxcodes.starter.row_off": "%s (%s): will be switched off, as there is no single reduced rate for this country to use",
+  "taxcodes.starter.sample_items": "Sample items: %d will move to your country's tax codes (for example food to the reduced rate).",
   "taxcodes.starter.title": "Tax codes with another country's rates",
   "taxcodes.title": "Tax codes",
   "tender.add_payment": "Add Payment",

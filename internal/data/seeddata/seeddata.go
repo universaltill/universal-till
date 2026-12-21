@@ -36,6 +36,12 @@ var DemoCatalogueSQL string
 // per-connection TEMP tables (demo_seed_items / demo_seed_categories /
 // demo_seed_brands) for RemoveDemoSQL to target precisely.
 //
+// DemoCountryTaxSQL loads temp.demo_country_tax: per-country tax codes for
+// the sample items (ADR-0275), read by data.ApplyStarterTaxCodes.
+//
+//go:embed demo_country_tax.sql
+var DemoCountryTaxSQL string
+
 //go:embed demo_ids.sql
 var DemoIDsSQL string
 

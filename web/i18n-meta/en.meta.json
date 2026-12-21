@@ -3671,5 +3671,6 @@
   "taxcodes.starter.review": {"description": "One line of the tax-code warning list: a tax code the till cannot change by itself because items use it; the manager should edit it.", "review": "legal", "placeholders": ["the tax code's name"]},
   "taxcodes.starter.row": {"description": "One line of the tax-code warning list: a tax code, its current rate and the rate it would get. Rates are already formatted, e.g. 20% or 19% / 7% (eat-in / takeaway).", "review": "legal", "placeholders": ["the tax code's name", "its current rate, formatted", "the new rate, formatted"]},
   "taxcodes.starter.row_off": {"description": "One line of the tax-code warning list: a reduced-rate tax code that would be switched off because the shop's country has no single reduced rate the till knows.", "review": "legal", "placeholders": ["the tax code's name", "its current rate, formatted, e.g. 5%"]},
+  "taxcodes.starter.sample_items": {"description": "One line of the tax-code warning list: how many sample-data items the till will link to the tax codes of the shop's country.", "review": "legal", "placeholders": ["the number of sample items"]},
   "taxcodes.starter.title": {"description": "Heading of a warning on the Tax codes page: some of the tax codes the till created at setup still carry another country's VAT rates.", "review": "legal"}
 }

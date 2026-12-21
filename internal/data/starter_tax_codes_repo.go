@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/universaltill/universal-till/internal/data/seeddata"
 )
 
 // Starter tax codes (ADR-0275, ut-docs: 2026-12-20 plugin test). Migration
@@ -59,6 +61,9 @@ var starterTaxCodes = []starterTaxCode{
 // country_settings); ReducedBP only when HasReduced (the country has one
 // researched single reduced rate, BuiltinStarterReducedTaxRateBP).
 type StarterTaxRates struct {
+	// Country selects the sample items' per-country code links
+	// (seeddata/demo_country_tax.sql); blank = none.
+	Country    string
 	StandardBP int
 	ReducedBP  int
 	HasReduced bool
@@ -179,23 +184,36 @@ WHERE t.id = ? AND t.name = ? AND t.rate_basis_points = ? AND t.is_active = 1
 // starter_rates_applied, before/after in data_json). Past sales are not
 // touched: every sale line stores its own rate. Returns what changed.
 func (r *CatalogRepo) ApplyStarterTaxCodes(ctx context.Context, want StarterTaxRates, opt StarterTaxApply) ([]StarterTaxCodeChange, error) {
+	codes, _, err := r.runStarterTaxCodes(ctx, want, opt, true)
+	return codes, err
+}
+
+// PlanStarterSampleItems is how many sample items ApplyStarterTaxCodes
+// would move to the country's codes: a dry run in a rolled-back
+// transaction (the move depends on the codes' rates after their change).
+func (r *CatalogRepo) PlanStarterSampleItems(ctx context.Context, want StarterTaxRates) (int, error) {
+	_, n, err := r.runStarterTaxCodes(ctx, want, StarterTaxApply{}, false)
+	return n, err
+}
+
+func (r *CatalogRepo) runStarterTaxCodes(ctx context.Context, want StarterTaxRates, opt StarterTaxApply, commit bool) ([]StarterTaxCodeChange, int, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, fmt.Errorf("begin starter tax codes: %w", err)
+		return nil, 0, fmt.Errorf("begin starter tax codes: %w", err)
 	}
 	defer tx.Rollback()
 	if opt.OnlyIfNoSales {
 		var sold bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM sales)`).Scan(&sold); err != nil {
-			return nil, fmt.Errorf("starter tax codes: check sales: %w", err)
+			return nil, 0, fmt.Errorf("starter tax codes: check sales: %w", err)
 		}
 		if sold {
-			return nil, ErrStarterTaxCodesTillHasSales
+			return nil, 0, ErrStarterTaxCodesTillHasSales
 		}
 	}
 	plan, err := planStarterTaxCodes(ctx, tx, want)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	for _, ch := range plan {
@@ -207,9 +225,9 @@ func (r *CatalogRepo) ApplyStarterTaxCodes(ctx context.Context, want StarterTaxR
 UPDATE tax_codes SET name = ?, rate_basis_points = ?, takeaway_rate_basis_points = ?, is_active = ?
 WHERE id = ?`, ch.ToName, ch.ToBP, nullableIntPtr(ch.ToTakeawayBP), active, ch.ID); err != nil {
 			if isUniqueViolation(err) {
-				return nil, ErrTaxCodeNameExists
+				return nil, 0, ErrTaxCodeNameExists
 			}
-			return nil, fmt.Errorf("starter tax code %s: %w", ch.ID, err)
+			return nil, 0, fmt.Errorf("starter tax code %s: %w", ch.ID, err)
 		}
 		payload, _ := json.Marshal(map[string]any{
 			"reason": opt.Reason,
@@ -219,13 +237,74 @@ WHERE id = ?`, ch.ToName, ch.ToBP, nullableIntPtr(ch.ToTakeawayBP), active, ch.I
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO audit_log (id, actor_id, entity_type, entity_id, action, data_json, created_at)
 VALUES (?, ?, 'tax_code', ?, 'starter_rates_applied', ?, ?)`, uuid.NewString(), nullIfEmpty(opt.ActorID), ch.ID, string(payload), now); err != nil {
-			return nil, fmt.Errorf("starter tax code %s: audit: %w", ch.ID, err)
+			return nil, 0, fmt.Errorf("starter tax code %s: audit: %w", ch.ID, err)
 		}
 	}
-	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("commit starter tax codes: %w", err)
+	moved, err := moveSampleItemsForCountry(ctx, tx, want, opt, now)
+	if err != nil {
+		return nil, 0, err
 	}
-	return plan, nil
+	if !commit {
+		return plan, moved, nil // dry run: the deferred Rollback undoes it
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, 0, fmt.Errorf("commit starter tax codes: %w", err)
+	}
+	return plan, moved, nil
+}
+
+// moveSampleItemsForCountry re-links sample items to the country's codes
+// (seeddata/demo_country_tax.sql) while each is still sample data on its
+// seeded code and the target code is active at the country's starter rate.
+// One audit_log row per item (entity item, action sample_tax_code_applied).
+func moveSampleItemsForCountry(ctx context.Context, tx *sql.Tx, want StarterTaxRates, opt StarterTaxApply, now string) (int, error) {
+	if want.Country == "" {
+		return 0, nil
+	}
+	if _, err := tx.ExecContext(ctx, seeddata.DemoCountryTaxSQL); err != nil {
+		return 0, fmt.Errorf("sample item tax codes: load: %w", err)
+	}
+	defer func() { _, _ = tx.ExecContext(ctx, `DROP TABLE IF EXISTS temp.demo_country_tax`) }()
+	red := -1
+	if want.HasReduced {
+		red = want.ReducedBP
+	}
+	rows, err := tx.QueryContext(ctx, `
+SELECT m.item_id, m.from_code, m.to_code FROM demo_country_tax m
+JOIN items i ON i.id = m.item_id AND i.is_sample_data = 1 AND i.tax_code_id = m.from_code
+JOIN tax_codes t ON t.id = m.to_code AND t.is_active = 1
+ AND t.rate_basis_points = CASE m.to_code WHEN 'tax_std' THEN ? WHEN 'tax_red' THEN ? ELSE -1 END
+WHERE m.country = ?
+ORDER BY m.item_id`, want.StandardBP, red, normaliseCountryCode(want.Country))
+	if err != nil {
+		return 0, fmt.Errorf("sample item tax codes: %w", err)
+	}
+	type move struct{ id, from, to string }
+	var moves []move
+	for rows.Next() {
+		var m move
+		if err := rows.Scan(&m.id, &m.from, &m.to); err != nil {
+			rows.Close()
+			return 0, fmt.Errorf("sample item tax codes: scan: %w", err)
+		}
+		moves = append(moves, m)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, fmt.Errorf("sample item tax codes: %w", err)
+	}
+	for _, m := range moves {
+		if _, err := tx.ExecContext(ctx, `UPDATE items SET tax_code_id = ? WHERE id = ?`, m.to, m.id); err != nil {
+			return 0, fmt.Errorf("sample item %s: %w", m.id, err)
+		}
+		payload, _ := json.Marshal(map[string]any{"reason": opt.Reason, "from_tax_code_id": m.from, "to_tax_code_id": m.to})
+		if _, err := tx.ExecContext(ctx, `
+INSERT INTO audit_log (id, actor_id, entity_type, entity_id, action, data_json, created_at)
+VALUES (?, ?, 'item', ?, 'sample_tax_code_applied', ?, ?)`, uuid.NewString(), nullIfEmpty(opt.ActorID), m.id, string(payload), now); err != nil {
+			return 0, fmt.Errorf("sample item %s: audit: %w", m.id, err)
+		}
+	}
+	return len(moves), nil
 }
 
 func sameTakeaway(got sql.NullInt64, want *int) bool {

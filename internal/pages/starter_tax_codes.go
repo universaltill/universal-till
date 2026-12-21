@@ -29,7 +29,7 @@ import (
 // whose operator-confirmed standard rate is standardBP in country.
 func starterTaxRatesFor(country string, standardBP int) data.StarterTaxRates {
 	red, ok := data.BuiltinStarterReducedTaxRateBP(country)
-	return data.StarterTaxRates{StandardBP: standardBP, ReducedBP: red, HasReduced: ok}
+	return data.StarterTaxRates{Country: country, StandardBP: standardBP, ReducedBP: red, HasReduced: ok}
 }
 
 // applyStarterTaxCodesAtSetup re-rates the untouched starter codes for the
@@ -74,13 +74,13 @@ type starterTaxMismatchRow struct {
 
 // starterTaxMismatch lists what the warning shows: the planned changes,
 // plus seeded codes the till cannot change by itself (NeedsReview).
-func starterTaxMismatch(ctx context.Context, d *common.Deps) (rows []starterTaxMismatchRow, needsReview []string, err error) {
+func starterTaxMismatch(ctx context.Context, d *common.Deps) (rows []starterTaxMismatchRow, needsReview []string, sampleItems int, err error) {
 	st := d.CurrentState()
 	rates := starterTaxRatesFor(st.Country, st.TaxRateBP)
 	repo := data.NewCatalogRepo(d.Db)
 	plan, err := repo.PlanStarterTaxCodes(ctx, rates)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, 0, err
 	}
 	for _, ch := range plan {
 		rows = append(rows, starterTaxMismatchRow{
@@ -90,8 +90,11 @@ func starterTaxMismatch(ctx context.Context, d *common.Deps) (rows []starterTaxM
 			Deactivate: ch.Deactivate,
 		})
 	}
-	needsReview, err = repo.StarterTaxCodeNeedsReview(ctx, rates)
-	return rows, needsReview, err
+	if needsReview, err = repo.StarterTaxCodeNeedsReview(ctx, rates); err != nil {
+		return nil, nil, 0, err
+	}
+	sampleItems, err = repo.PlanStarterSampleItems(ctx, rates)
+	return rows, needsReview, sampleItems, err
 }
 
 func starterRateText(bp int, takeaway *int) string {

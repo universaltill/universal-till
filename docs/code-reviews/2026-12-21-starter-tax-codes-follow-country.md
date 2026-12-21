@@ -32,6 +32,11 @@ The 2026-12-20 plugin test sold crisps in a German test shop at 20 % VAT
   current and correct rate and a confirmed "Use these rates" action
   (`POST /api/catalog/tax-codes/apply-starter-rates`, tax_code_management).
   Past sales keep their stored per-line rate.
+- Sample items: `seeddata/demo_country_tax.sql` (data, no country in Go)
+  moves each sample item still on its seeded code to the country's code
+  (DE: food 7 %, drinks other than milk 19 %, §12 Abs. 2 Nr. 1 UStG +
+  Anlage 2); one audit row per item. Found on the Mac till: the sample
+  butter was zero-rated (UK) in a German shop. Red test db05b10f8.
 - `remove_demo*.sql`: a café code re-rated by the till is still removed
   with the sample data while it holds the values its audit row wrote.
 - Help topic `tax-codes` updated; ADR-0275 (ut-docs#8610) records the

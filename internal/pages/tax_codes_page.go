@@ -247,11 +247,12 @@ func registerTaxCodes(mux *http.ServeMux, d *common.Deps) {
 		}
 		// ADR-0275: starter codes still on another country's rates. Best
 		// effort: a read error renders the page without the warning.
-		if rows, review, err := starterTaxMismatch(r.Context(), d); err != nil {
+		if rows, review, sampleItems, err := starterTaxMismatch(r.Context(), d); err != nil {
 			logging.L().Errorf("starter tax codes check: %v", err)
-		} else if len(rows) > 0 || len(review) > 0 {
+		} else if len(rows) > 0 || len(review) > 0 || sampleItems > 0 {
 			taxCodesData["StarterMismatch"] = rows
 			taxCodesData["StarterNeedsReview"] = review
+			taxCodesData["StarterSampleItems"] = sampleItems
 			taxCodesData["StarterCountryKey"] = countries.NameKey(d.CurrentState().Country)
 		}
 		taxCodesFiles := []string{
