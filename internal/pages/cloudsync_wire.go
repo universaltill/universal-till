@@ -1451,7 +1451,7 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 				if !validDisplayMode(value) {
 					return "", fmt.Errorf("display.mode must be one of register, backoffice, self_order")
 				}
-				if role := ownTillRole(ctx, d); displayModeRoleRefusal(role, value) != "" {
+				if role := ownTillRole(ctx, d); displayModeRoleRefusal(ctx, d, role, value) != "" {
 					logging.L().Infof("cloud set_setting display.mode=%q refused on a %s till", value, role)
 					return "", fmt.Errorf("display.mode %q is not allowed on a %s till (change the device profile at the till)", value, role)
 				}

@@ -746,3 +746,73 @@ func TestCloudSetSettingDisplayMode_FollowsTillRole(t *testing.T) {
 		})
 	}
 }
+
+// modeAnyRoleOn switches the ADR-0251 dark switch on for this till.
+func modeAnyRoleOn(t *testing.T, dp *common.Deps) {
+	t.Helper()
+	if err := dp.Settings.Set(t.Context(), modeAnyRoleSetting, "1"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// ADR-0251 section 2, behind display.mode_any_role_enabled: any kind of till
+// can be in any mode, and the mode never changes the role. No refusal, no
+// "Make this a satellite?" dialog, no role change on either till.
+func TestDisplayMode_AnyRoleAnyModeNeverChangesRole(t *testing.T) {
+	for _, role := range []string{"additional", "satellite"} {
+		for _, mode := range []string{"register", "backoffice", "self_order"} {
+			t.Run(role+"/"+mode, func(t *testing.T) {
+				f := newTillRoleSettingsFixture(t, role)
+				modeAnyRoleOn(t, f.replica)
+				rec := f.setMode(t, url.Values{"mode": {mode}})
+				if rec.Code != http.StatusNoContent {
+					t.Fatalf("%s on a %s till: %d %s, want 204 (no dialog, no refusal)", mode, role, rec.Code, rec.Body)
+				}
+				want := mode
+				if mode == "register" {
+					want = ""
+				}
+				if m := f.mode(t); m != want {
+					t.Fatalf("display.mode = %q, want %q", m, want)
+				}
+				if got := ownTillRole(t.Context(), f.replica); got != role {
+					t.Fatalf("own role = %q, want %q", got, role)
+				}
+				if r, _, _ := data.NewTillsRepo(f.main.Db).RoleByID(t.Context(), f.selfID); r != role {
+					t.Fatalf("the main till's roster says %q, want %q", r, role)
+				}
+				for name, dp := range map[string]*common.Deps{"replica": f.replica, "main": f.main} {
+					if got := auditRows(t, dp, "role_changed"); len(got) != 0 {
+						t.Fatalf("%s role_changed audit = %v, want none", name, got)
+					}
+				}
+			})
+		}
+	}
+}
+
+// The switch is per till and default off: unset, "0" or anything but "1"
+// keeps the role rules (ut-docs#2781, #4295) for every door.
+func TestDisplayModeRoleRefusal_SwitchOnlyOnWithOne(t *testing.T) {
+	dp := newMigratedSyncDeps(t, "switch.db")
+	ctx := t.Context()
+	if got := displayModeRoleRefusal(ctx, dp, data.TillRoleSatellite, "register"); got == "" {
+		t.Fatal("switch unset: a satellite must still refuse the register mode")
+	}
+	for _, v := range []string{"0", "true", "yes", " "} {
+		if err := dp.Settings.Set(ctx, modeAnyRoleSetting, v); err != nil {
+			t.Fatal(err)
+		}
+		if got := displayModeRoleRefusal(ctx, dp, data.TillRoleAdditional, "self_order"); got == "" {
+			t.Fatalf("switch %q: the old rule must hold", v)
+		}
+	}
+	modeAnyRoleOn(t, dp)
+	for _, role := range []string{"", data.TillRoleAdditional, data.TillRoleSatellite} {
+		for _, mode := range []string{"register", "backoffice", "self_order"} {
+			if got := displayModeRoleRefusal(ctx, dp, role, mode); got != "" {
+				t.Fatalf("switch on: %s/%s refused with %q", role, mode, got)
+			}
+		}
+	}
+}

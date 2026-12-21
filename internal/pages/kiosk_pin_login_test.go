@@ -304,7 +304,7 @@ func TestKioskPINLogin_SatelliteManagerSignInKeepsKioskAndReachesSettings(t *tes
 	if got := ownTillRole(t.Context(), dp); got != "satellite" {
 		t.Fatalf("own role = %q, want satellite", got)
 	}
-	if refusal := displayModeRoleRefusal(ownTillRole(t.Context(), dp), kioskDisplayMode(t, dp)); refusal != "" {
+	if refusal := displayModeRoleRefusal(t.Context(), dp, ownTillRole(t.Context(), dp), kioskDisplayMode(t, dp)); refusal != "" {
 		t.Fatalf("role and mode disagree after the sign-in: %s", refusal)
 	}
 	cookie := kioskSessionCookie(rec)
@@ -432,6 +432,28 @@ func TestKioskPINLogin_SatelliteLockReturnsToKiosk(t *testing.T) {
 			_, h2, cookie2 := signIn(t, role)
 			if rec := post(h2, "/api/auth/idle-lock", cookie2, false); rec.Header().Get("X-UT-Lock-To") != "" {
 				t.Fatalf("idle-lock sent X-UT-Lock-To %q off a satellite kiosk, want none", rec.Header().Get("X-UT-Lock-To"))
+			}
+		})
+	}
+}
+
+// ADR-0251 section 2, behind display.mode_any_role_enabled: the kiosk PIN
+// takes any joined till into kiosk mode and never changes its role.
+func TestKioskPINLogin_AnyRoleEntersSelfOrderWithoutChangingRole(t *testing.T) {
+	for _, role := range []string{"additional", "satellite"} {
+		t.Run(role, func(t *testing.T) {
+			dp, _, h := kioskLoginHarness(t)
+			kioskJoinAs(t, dp, role)
+			modeAnyRoleOn(t, dp)
+			rec := kioskPostLogin(h, "9090", "", nil)
+			if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/self-order" {
+				t.Fatalf("kiosk PIN on a %s till = %d → %q, want 303 → /self-order", role, rec.Code, rec.Header().Get("Location"))
+			}
+			if got := kioskDisplayMode(t, dp); got != "self_order" {
+				t.Fatalf("display.mode = %q, want self_order", got)
+			}
+			if got := ownTillRole(t.Context(), dp); got != role {
+				t.Fatalf("own role = %q, want %s (the mode never changes the role)", got, role)
 			}
 		})
 	}

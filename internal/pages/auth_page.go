@@ -69,7 +69,7 @@ func inSelfOrderMode(ctx context.Context, d *common.Deps) bool {
 // /self-order, where the Android app pins again — instead of stranding it
 // on the staff keypad.
 func kioskMaintenanceTill(ctx context.Context, d *common.Deps) bool {
-	return inSelfOrderMode(ctx, d) && displayModeRoleRefusal(ownTillRole(ctx, d), "register") != ""
+	return inSelfOrderMode(ctx, d) && displayModeRoleRefusal(ctx, d, ownTillRole(ctx, d), "register") != ""
 }
 
 // lockDestination is where a locked session's screen goes: the keypad, or
@@ -237,7 +237,7 @@ func registerAuth(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			// with that pointer and change nothing — the kiosk user still
 			// never keeps its session, and the browser's staff session is
 			// left alone because the screen is not turning customer-facing.
-			if displayModeRoleRefusal(ownTillRole(r.Context(), d), "self_order") != "" {
+			if displayModeRoleRefusal(r.Context(), d, ownTillRole(r.Context(), d), "self_order") != "" {
 				svc.Logout(r.Context(), token)
 				role := ownTillRole(r.Context(), d)
 				logging.L().Infof("kiosk PIN sign-in refused on a %s till (use Settings → Device profile)", role)
@@ -290,7 +290,7 @@ func registerAuth(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 					svc.Logout(r.Context(), token)
 					_ = posRepo.InsertAudit(r.Context(), nil, user.ID, "settings", "display.mode", "kiosk_mode_refused",
 						map[string]any{"mode": "register", "till_role": role}, now, "")
-					renderLogin(w, r, displayModeRoleRefusal(role, "register"), next)
+					renderLogin(w, r, displayModeRoleRefusal(r.Context(), d, role, "register"), next)
 					return
 				}
 				_ = posRepo.InsertAudit(r.Context(), nil, user.ID, "settings", "display.mode", "kiosk_maintenance_sign_in",

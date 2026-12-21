@@ -2660,12 +2660,15 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		// generic save-failed bubble. An additional till turning into a
 		// kiosk is allowed, but it means becoming a satellite, so ask first;
 		// confirm_satellite=1 is the dialog's own confirmed retry.
+		// ADR-0251 (modeAnyRoleSetting on): the mode is independent of the
+		// role, so neither the refusal nor the dialog below applies.
 		role := ownTillRole(r.Context(), d)
-		if role == data.TillRoleSatellite && rawMode != "self_order" {
+		anyRole := modeAnyRole(r.Context(), d)
+		if !anyRole && role == data.TillRoleSatellite && rawMode != "self_order" {
 			httpx.RefuseText(w, httpx.T(locale, "settings.display.satellite_mode_blocked"), http.StatusBadRequest)
 			return
 		}
-		makeSatellite := role == data.TillRoleAdditional && rawMode == "self_order"
+		makeSatellite := !anyRole && role == data.TillRoleAdditional && rawMode == "self_order"
 		if makeSatellite && r.Form.Get("confirm_satellite") != "1" {
 			renderConfirmPrompt(w, r, confirmPrompt{
 				Action:    "/api/settings/display-mode",
@@ -3874,7 +3877,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 				httpx.RefuseText(w, httpx.T(httpx.ResolveLocale(w, r), "settings.display.err_invalid_mode"), http.StatusBadRequest)
 				return
 			}
-			if refusal := displayModeRoleRefusal(ownTillRole(r.Context(), d), value); refusal != "" {
+			if refusal := displayModeRoleRefusal(r.Context(), d, ownTillRole(r.Context(), d), value); refusal != "" {
 				httpx.RefuseText(w, httpx.T(httpx.ResolveLocale(w, r), refusal), http.StatusBadRequest)
 				return
 			}
