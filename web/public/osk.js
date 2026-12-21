@@ -289,7 +289,7 @@
     var im = el.dataset.oskPrevInputmode !== undefined
       ? el.dataset.oskPrevInputmode
       : (el.getAttribute('inputmode') || '');
-    return el.type === 'number' || el.type === 'tel' || im.match(/^(numeric|decimal|tel)$/);
+    return kindOf(el) === 'number' || el.type === 'tel' || im.match(/^(numeric|decimal|tel)$/);
   }
 
   // Whether a numeric field's own HTML `pattern` declares it accepts a
@@ -316,7 +316,7 @@
   // way if one is ever added.
   function isSigned(el) {
     var pattern = el.getAttribute('pattern') || '';
-    return el.type !== 'number' && /^\^?-\?/.test(pattern);
+    return kindOf(el) !== 'number' && /^\^?-\?/.test(pattern);
   }
 
   function wantsOSK(el) {
@@ -361,13 +361,94 @@
   // invariant: a field our keyboard opens for is guarded before first focus.
   // A shop that needs the device's own input method (e.g. Chinese) sets the
   // on-screen keyboard to Off for that till.
+  //
+  // A number/email field is also turned into type="text" here (its real type
+  // kept in data-osk-type, read through kindOf). Those two types have no
+  // selection API, so the keys edited them with `value += text`; on Android a
+  // script write to the value of a focused number/email field restarts the
+  // input connection and the WebView asks for the system keyboard on EVERY key
+  // (measured on the tablet 2026-12-20: 1 show request per key in an email and
+  // a number field, 0 in a text field), which the host then hides again: the
+  // keyboard blinks per key. As text, every field takes the setRangeText path.
+  // The server still validates; only OSK-driven (enabled) fields are changed.
+  function kindOf(el) { return (el && el.dataset && el.dataset.oskType) || (el && el.type) || ''; }
+  // THE one field form: every field the keyboard serves is put in it, here and
+  // only here (idempotent), so every page and every field type behaves alike.
+  function canonicalise(el) {
+    if (el.type === 'email' || el.type === 'number') {
+      el.dataset.oskType = el.type;
+      if (el.type === 'email') {
+        el.setAttribute('autocapitalize', 'none');
+        el.setAttribute('autocorrect', 'off');
+        el.setAttribute('spellcheck', 'false');
+      }
+      el.type = 'text';
+      // Changing the type of a focused field puts its caret at the start; a
+      // number/email field only ever appended, so keep the caret at the end
+      // (a scanner typing into a just-converted quantity box stays a suffix).
+      if (document.activeElement === el) {
+        try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) { /* not selectable */ }
+      }
+      syncValidity(el);
+    }
+    el.setAttribute('inputmode', 'none');
+  }
+  // A field typed as text loses the browser's own email / number checks
+  // (checkValidity, the submit bubble, min/max/step). Keep them: a detached
+  // input of the real type judges the value and the verdict is mirrored with
+  // setCustomValidity, so every page script and form that asks the field
+  // "are you valid?" gets the answer it got before the conversion. Required
+  // stays the field's own (a text input still reports valueMissing).
+  function syncValidity(el) {
+    var kind = el.dataset && el.dataset.oskType;
+    if (kind !== 'email' && kind !== 'number') return;
+    var v = el.value;
+    if (v === '') { el.setCustomValidity(''); return; }
+    var probes = syncValidity.probes || (syncValidity.probes = {});
+    var p = probes[kind] || (probes[kind] = document.createElement('input'));
+    p.type = kind;
+    ['min', 'max', 'step'].forEach(function (a) {
+      if (el.hasAttribute(a)) p.setAttribute(a, el.getAttribute(a)); else p.removeAttribute(a);
+    });
+    p.value = v.trim();
+    var bad = false;
+    if (kind === 'number') bad = p.value === '' || !p.validity.valid;
+    else bad = !p.validity.valid;
+    if (!bad) { el.setCustomValidity(''); return; }
+    // The probe's own message (range, step, email shape) when it has one; a
+    // number probe sanitises "3x7" to "" and has none, so the page's locale
+    // text (<body data-osk-invalid-*>, en.json osk.invalid_*) is used. The
+    // last fallback is the field's real type: never an empty message, which
+    // would make the field valid again.
+    var ds = (document.body && document.body.dataset) || {};
+    el.setCustomValidity(p.validationMessage || (kind === 'email' ? ds.oskInvalidEmail : ds.oskInvalidNumber) || kind);
+  }
+  document.addEventListener('input', function (ev) { syncValidity(ev.target); }, true);
+  document.addEventListener('change', function (ev) { syncValidity(ev.target); }, true);
+  // A page script can set the value without an event; re-judge the form's
+  // converted fields just before a submit button acts (click precedes the
+  // browser's own validation).
+  document.addEventListener('click', function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest('button, input[type=submit]') : null;
+    var f = b && b.form;
+    if (!f) return;
+    var els = f.querySelectorAll('[data-osk-type]');
+    for (var i = 0; i < els.length; i++) syncValidity(els[i]);
+  }, true);
   function guardField(el) {
-    if (!enabled || !wantsOSK(el) || oskGuarded.has(el)) return;
+    if (!enabled || !wantsOSK(el)) return;
+    if (oskGuarded.has(el)) {
+      // Already guarded, but a page script turned it back into an email/number
+      // field (setAttribute('type', 'email')): no selection API again, so
+      // setRangeText would throw. The observer's `type` filter lands here.
+      if (el.type === 'email' || el.type === 'number') canonicalise(el);
+      return;
+    }
     oskGuarded.add(el);
     if (el.dataset.oskPrevInputmode === undefined) {
       el.dataset.oskPrevInputmode = el.getAttribute('inputmode') || '';
     }
-    el.setAttribute('inputmode', 'none');
+    canonicalise(el);
   }
 
   function guardSweep(root) {
@@ -444,7 +525,7 @@
 
   function decimalKey() {
     if (isPhoneField(current)) return '+';
-    if (!current || current.type === 'number' || !current.hasAttribute('data-money-local')) return '.';
+    if (!current || kindOf(current) === 'number' || !current.hasAttribute('data-money-local')) return '.';
     return document.body.dataset.numberDecimal === ',' ? ',' : '.';
   }
 
@@ -666,25 +747,41 @@
     }
   }
 
+  // The one edit path: every field is in the canonical form (see canonicalise),
+  // so every field has a selection and takes setRangeText. No `value +=`
+  // fallback exists any more; a script write to a focused field's value is what
+  // restarts Android's input connection.
+  // maxlength: setRangeText is a script edit, which the browser's own maxlength
+  // check never sees (it only limits what a user types). Without this the keys
+  // typed past the limit, which the form then refused or the server cut. The
+  // text is trimmed to the room left after the selection it replaces.
+  function fitMaxLength(text) {
+    var max = current.maxLength;
+    if (typeof max !== 'number' || max < 0) return text;
+    var room = max - (current.value.length - (current.selectionEnd - current.selectionStart));
+    var out = '';
+    for (var ch of text) {
+      if (out.length + ch.length > room) break;
+      out += ch;
+    }
+    return out;
+  }
+
   function insert(text) {
     if (!current) return;
-    if (typeof current.setRangeText === 'function' && current.type !== 'number' && current.type !== 'email') {
-      current.setRangeText(text, current.selectionStart, current.selectionEnd, 'end');
-    } else {
-      current.value += text; // number/email inputs don't expose a selection
-    }
+    guardField(current);
+    text = fitMaxLength(text);
+    if (text === '') return;
+    current.setRangeText(text, current.selectionStart, current.selectionEnd, 'end');
     current.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
   function backspace() {
     if (!current) return;
-    if (typeof current.setRangeText === 'function' && current.type !== 'number' && current.type !== 'email') {
-      var s = current.selectionStart, e = current.selectionEnd;
-      if (s === e && s > 0) s -= 1;
-      current.setRangeText('', s, e, 'end');
-    } else {
-      current.value = current.value.slice(0, -1);
-    }
+    guardField(current);
+    var s = current.selectionStart, e = current.selectionEnd;
+    if (s === e && s > 0) s -= 1;
+    current.setRangeText('', s, e, 'end');
     current.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
@@ -762,10 +859,18 @@
     // the first key REPLACES the amount. Inserting at the tap's caret made
     // "5.00" + 6 = "5.006", which the price pattern refuses — Save then did
     // nothing and the old price stayed. A re-tap (the return above) still
-    // places the caret for a partial edit. Not type=number: insert() appends
-    // there (no selection API), so a highlight would promise a replace.
-    if (isNumeric(el) && el.value && el.type !== 'number') {
-      try { el.select(); } catch (e) { /* not selectable: keep the caret */ }
+    // places the caret for a partial edit.
+    // A former type=number field (data-osk-type="number", typed as text since
+    // 1220) keeps what it always did: the first key goes AFTER the value
+    // ("12" + 5 = "125", the quantity box), wherever the tap or a script focus
+    // left the caret (a tap near the left edge put it at 0: "512", review 1220
+    // S5). A re-tap on the open field is a deliberate caret placement and is
+    // honoured (the return above), like in any text field.
+    if (isNumeric(el) && el.value) {
+      try {
+        if (kindOf(el) === 'number') el.setSelectionRange(el.value.length, el.value.length);
+        else el.select();
+      } catch (e) { /* not selectable: keep the caret */ }
     }
     if (!osk) build();
     shift = false;

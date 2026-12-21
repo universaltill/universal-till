@@ -29,7 +29,7 @@
         android:textSize="14sp"
         android:visibility="gone" />
 
-    <WebView
+    <com.universaltill.pos.TillWebView
         android:id="@+id/webview"
         android:layout_width="match_parent"
         android:layout_height="0dp"

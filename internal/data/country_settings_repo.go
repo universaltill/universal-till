@@ -72,6 +72,12 @@ type CountrySetting struct {
 	// read-time floor (BuiltinShadowDocumentsForbidden). In
 	// builtinCountryDefaults a blank value means "allowed".
 	ShadowCustomerDocuments string
+	// StarterReducedTaxRateBP is compiled data only (never a column, never
+	// synced): the rate the starter "Reduced VAT" tax code takes in this
+	// country (ADR-0275). 0 = no single researched reduced rate, so the
+	// starter code is switched off instead of guessed. Set only where the
+	// statute names one reduced rate and a repo doc cites it.
+	StarterReducedTaxRateBP int
 }
 
 // builtinCountryDefaults is what Delete restores a builtin country to. It
@@ -81,16 +87,21 @@ type CountrySetting struct {
 // asserts the two cannot drift, so this stays a restore source rather than a
 // second source of truth.
 var builtinCountryDefaults = []CountrySetting{
-	{Code: "GB", NameKey: "setup.country.gb", Currency: "GBP", CurrencySymbol: "£", TaxRateBP: 2000, TaxInclusive: true, DefaultLocale: "en-GB"},
+	// GB reduced 5 %: VATA 1994 s.29A, Sch. 7A (the rate migration 001 seeded).
+	{Code: "GB", NameKey: "setup.country.gb", Currency: "GBP", CurrencySymbol: "£", TaxRateBP: 2000, TaxInclusive: true, DefaultLocale: "en-GB", StarterReducedTaxRateBP: 500},
 	{Code: "IR", NameKey: "setup.country.ir", Currency: "IRT", TaxRateBP: 1000, TaxInclusive: true, DefaultLocale: "fa-IR"},
 	{Code: "US", NameKey: "setup.country.us", Currency: "USD", CurrencySymbol: "$", TaxRateBP: 0, TaxInclusive: false, DefaultLocale: "en-US"},
-	{Code: "DE", NameKey: "setup.country.de", Currency: "EUR", CurrencySymbol: "€", TaxRateBP: 1900, TaxInclusive: true, DefaultLocale: "de-DE"},
+	// DE reduced 7 %: §12 Abs. 2 UStG (ut-plugin-tax-de README; DSFinV-K
+	// REDUCED_1, fiscal.AllowedTaxRateSetBP).
+	{Code: "DE", NameKey: "setup.country.de", Currency: "EUR", CurrencySymbol: "€", TaxRateBP: 1900, TaxInclusive: true, DefaultLocale: "de-DE", StarterReducedTaxRateBP: 700},
 	{Code: "FR", NameKey: "setup.country.fr", Currency: "EUR", CurrencySymbol: "€", TaxRateBP: 2000, TaxInclusive: true, DefaultLocale: "fr-FR"},
 	{Code: "ES", NameKey: "setup.country.es", Currency: "EUR", CurrencySymbol: "€", TaxRateBP: 2100, TaxInclusive: true, DefaultLocale: "es-ES"},
 	{Code: "IT", NameKey: "setup.country.it", Currency: "EUR", CurrencySymbol: "€", TaxRateBP: 2200, TaxInclusive: true, DefaultLocale: "it-IT"},
 	{Code: "NL", NameKey: "setup.country.nl", Currency: "EUR", CurrencySymbol: "€", TaxRateBP: 2100, TaxInclusive: true, DefaultLocale: "nl-NL"},
 	// ADR-0124: PT's shadow_customer_documents is "forbidden" (062).
-	{Code: "PT", NameKey: "setup.country.pt", Currency: "EUR", CurrencySymbol: "€", TaxRateBP: 2300, TaxInclusive: true, DefaultLocale: "pt-PT", ShadowCustomerDocuments: shadowDocumentsForbidden},
+	// PT reduced (taxa reduzida) 6 %, mainland: CIVA art. 18(1)(a)
+	// (ut-docs reference/portugal-compliance.md; 13 % is the intermediate rate).
+	{Code: "PT", NameKey: "setup.country.pt", Currency: "EUR", CurrencySymbol: "€", TaxRateBP: 2300, TaxInclusive: true, DefaultLocale: "pt-PT", ShadowCustomerDocuments: shadowDocumentsForbidden, StarterReducedTaxRateBP: 600},
 	{Code: "TR", NameKey: "setup.country.tr", Currency: "TRY", CurrencySymbol: "₺", TaxRateBP: 2000, TaxInclusive: true, DefaultLocale: "tr-TR"},
 	{Code: "AE", NameKey: "setup.country.ae", Currency: "AED", TaxRateBP: 500, TaxInclusive: true, DefaultLocale: "ar-AE"},
 	{Code: "SA", NameKey: "setup.country.sa", Currency: "SAR", TaxRateBP: 1500, TaxInclusive: true, DefaultLocale: "ar-SA"},
@@ -129,6 +140,30 @@ const (
 func BuiltinShadowDocumentsForbidden(code string) bool {
 	def, ok := builtinCountryDefault(normaliseCountryCode(code))
 	return ok && def.ShadowCustomerDocuments == shadowDocumentsForbidden
+}
+
+// BuiltinStandardTaxRateBP is a builtin country's compiled standard rate
+// (the wizard's prefill), ok=false for a country without builtin
+// defaults. The starter standard code follows the shop's rate only when it
+// equals this one (ADR-0275, review S3).
+func BuiltinStandardTaxRateBP(code string) (int, bool) {
+	def, ok := builtinCountryDefault(normaliseCountryCode(code))
+	if !ok {
+		return 0, false
+	}
+	return int(def.TaxRateBP), true
+}
+
+// BuiltinStarterReducedTaxRateBP is the starter "Reduced VAT" rate for a
+// country (ADR-0275), ok=false when there is no single researched one
+// (TR has 10 % and 1 %, ut-docs reference/turkey-compliance.md §4; most
+// others are not researched here). Never a guess.
+func BuiltinStarterReducedTaxRateBP(code string) (int, bool) {
+	def, ok := builtinCountryDefault(normaliseCountryCode(code))
+	if !ok || def.StarterReducedTaxRateBP <= 0 {
+		return 0, false
+	}
+	return def.StarterReducedTaxRateBP, true
 }
 
 func builtinCountryDefault(code string) (CountrySetting, bool) {

@@ -13,7 +13,7 @@ keywords: [stock, goods, receipt, delivery, adjustment, return, locations, trans
 
 # Stock & inventory
 
-Tracks on-hand quantities per item and variant, at each of your stock locations. Sales reduce stock automatically; goods-in, adjustments and refunds record deliveries, corrections and returns; a low-stock alert flags anything running out.
+Tracks on-hand quantities per item and variant, at each of your stock locations. Sales reduce stock automatically, and so does removing a basket line as Comp or Waste (Void does not: nothing left the shop); goods-in, adjustments and refunds record deliveries, corrections and returns; a low-stock alert flags anything running out.
 
 ## How to use it
 

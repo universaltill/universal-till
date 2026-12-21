@@ -309,6 +309,23 @@ plant "EnglishOnlyKeyMissing" '<p>{{ T "zz.guard_test.english_only" }}</p>'
 expect_fail "a template key absent from en.json"
 clear_fixture "EnglishOnlyKeyMissing"
 
+# Review 1220 S3: a prose literal handed to setCustomValidity() is the text of
+# the browser's own "invalid field" bubble -- shown to the user like any
+# .textContent. osk.js shipped one inside a nested ternary fallback.
+plant_js "CustomValidityProse" 'el.setCustomValidity(bad ? (p.validationMessage || (kind === "email" ? "Enter a valid email address." : "Enter a valid number.")) : "");'
+expect_fail "a prose literal passed to setCustomValidity in web/public JS"
+clear_js_fixture "CustomValidityProse"
+
+plant "CustomValidityProseInline" '<script>
+pin.setCustomValidity("PINs do not match");
+</script>'
+expect_fail "a prose literal passed to setCustomValidity in an inline script"
+clear_fixture "CustomValidityProseInline"
+
+plant_js "CustomValidityFromData" 'el.setCustomValidity(bad ? (document.body.dataset.oskInvalidNumber || "") : "");'
+expect_pass "setCustomValidity fed from a data-* attribute (no literal prose)"
+clear_js_fixture "CustomValidityFromData"
+
 # Sanity: the guard must still pass clean on the real, unmodified tree
 # (proves this test file itself, and the fixtures' cleanup, leave no
 # residue behind).

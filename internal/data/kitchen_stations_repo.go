@@ -166,15 +166,27 @@ FROM kitchen_stations WHERE id = ?`, id).Scan(&s.ID, &s.Name, &s.DestinationType
 // Whether printerAddress is required is the caller's (form's) rule: it
 // depends on the type, and the repo stays a plain persistence layer.
 func (r *POSRepo) CreateKitchenStation(ctx context.Context, name, destinationType, printerAddress string) (string, error) {
+	return r.CreateKitchenStationWithEnabled(ctx, name, destinationType, printerAddress, true)
+}
+
+// CreateKitchenStationWithEnabled is CreateKitchenStation with the enabled
+// flag chosen by the caller, in the same single INSERT: a station that must
+// start off (a printing station created from my. with no address yet) is
+// never briefly on, so no crash between two writes can leave it enabled.
+func (r *POSRepo) CreateKitchenStationWithEnabled(ctx context.Context, name, destinationType, printerAddress string, enabled bool) (string, error) {
 	if err := validateKitchenDestinationType(destinationType); err != nil {
 		return "", fmt.Errorf("create kitchen station: %w", err)
 	}
 	id := uuid.NewString()
 	dbType, both := dbDestinationColumns(destinationType)
+	on := 0
+	if enabled {
+		on = 1
+	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	if _, err := r.db.ExecContext(ctx, `
 INSERT INTO kitchen_stations (id, name, destination_type, destination_both, printer_address, enabled, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, 1, ?, ?)`, id, name, dbType, both, printerAddress, now, now); err != nil {
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, id, name, dbType, both, printerAddress, on, now, now); err != nil {
 		return "", fmt.Errorf("create kitchen station: %w", err)
 	}
 	return id, nil
