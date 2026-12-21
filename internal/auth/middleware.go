@@ -73,6 +73,8 @@ func exempt(path string) bool {
 		"/api/sync/bearer/rotate",
 		// ut-docs#4711: the same tick's cleared-basket journal, syncTill-authed.
 		"/api/sync/cleared-baskets",
+		// Owner 2026-12-20: the same tick's comp/waste stock journal, syncTill-authed.
+		"/api/sync/shrinkage-stock",
 		// ut-docs#4566: a failed join withdraws its own enrolment with the
 		// bearer it was just issued, syncTill-authed in the handler.
 		"/api/sync/enroll/withdraw",
