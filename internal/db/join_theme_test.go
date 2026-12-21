@@ -93,3 +93,29 @@ func TestPerTillLookKeysMatchShopTemplate(t *testing.T) {
 		t.Fatalf("PerTillLookKeys = %v, out of step with the theme key / shoptemplate.ThemeSeededKey", PerTillLookKeys)
 	}
 }
+
+// ut-docs#8210 round 2 (L2): the offline order-number letter's stored till
+// number belongs to the shop it was granted in; joining a different main till
+// must not carry it across.
+func TestApplyReplicaIdentityDropsStaleOrderNoTillNo(t *testing.T) {
+	paths.Init(t.TempDir())
+	t.Cleanup(func() { paths.Init("") })
+	path := filepath.Join(t.TempDir(), "data", "unitill-pos.db")
+	d, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if _, err := d.Exec(`INSERT INTO settings (key, value) VALUES ('sync.order_no_till_no', '5')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := StageReplicaIdentity(path, ReplicaIdentity{PrimaryURL: "http://primary.local", TillID: "till-2", Bearer: "b", ReceiptPrefix: "M1a2b3c4d-"}); err != nil {
+		t.Fatal(err)
+	}
+	if applied, err := ApplyReplicaIdentity(d.DB, path); err != nil || !applied {
+		t.Fatalf("apply: %v %v", applied, err)
+	}
+	if v, ok := settingRow(t, d, "sync.order_no_till_no"); ok {
+		t.Errorf("sync.order_no_till_no = %q after join, want no row", v)
+	}
+}

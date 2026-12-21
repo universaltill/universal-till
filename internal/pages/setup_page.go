@@ -439,6 +439,14 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		// now" always meant to land them), not back to step 3, while still
 		// surfacing the stronger skip_warning copy on the step they land on.
 		data["taxResumeCountry"] = resumeTaxCountry
+		// The tax tile's round-trip hands step 2's city back
+		// (taxResumeCityParam); only with a honoured tax resume, and only a
+		// usable place name.
+		if resumeTaxCountry != "" {
+			if city, errKey := setupCity(r.URL.Query().Get("city"), true); errKey == "" && city != "" {
+				data["city"] = city
+			}
+		}
 		taxPluginSkipAck := resumeTaxCountry != "" && r.URL.Query().Get("tax_plugin_skip_ack") == "1"
 		data["taxPluginSkipped"] = taxPluginSkipAck
 		// Which step an error re-render lands on: business-identity errors
@@ -830,6 +838,10 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		// Both engines: the kiosk's separate instance (ut-docs#449) must see
 		// the same tax config or it would silently charge stale rates.
 		applyEngineConfig(r.Context(), d)
+		// ADR-0275: the starter tax codes migration 001 seeds carry UK rates;
+		// make them the shop's country's (a German shop sold at 20 %,
+		// 2026-12-20). Only on a till that has never sold, never fatal.
+		applyStarterTaxCodesAtSetup(r.Context(), d.Db, st, "setup")
 
 		if err := d.Settings.Set(r.Context(), "store.name", storeName); err != nil {
 			failSetup("store.name", err)

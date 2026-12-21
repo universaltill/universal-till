@@ -22,6 +22,8 @@ func TestClassify_KnownErrors(t *testing.T) {
 		{"wasm sync: module closed with exit_code(2)", AreaPlugins, KnownPluginExit, "plugin_exit"},
 		{"wasm handler: exit code 2", AreaPlugins, KnownPluginExit, "plugin_exit"},
 		{"marketplace: no catalog snapshot", AreaPlugins, KnownNoCatalogSnapshot, "no_catalog_snapshot"},
+		{"fiscal signing: sale s1 (1250 EUR) was signed by the TSE but the till could not save it (x)", AreaPayments, KnownFiscalSignedNoSale, "fiscal_signed_no_sale"},
+		{"fiscal signing: sale s1 (1250 EUR) may have been signed by the TSE but the till could not save it (x)", AreaPayments, KnownFiscalSignedNoSale, "fiscal_signed_no_sale"},
 	}
 	for _, c := range cases {
 		got := Classify(logging.Problem{Level: "WARN", Msg: c.msg})

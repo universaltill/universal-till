@@ -573,7 +573,11 @@ func refusePlainSyncWhenClosed(w http.ResponseWriter, r *http.Request, repo *dat
 
 // replaceLiveWindow is how recently a till must have been seen for a pair
 // request with its name to count as a different live device (ut-docs#7057).
-const replaceLiveWindow = 24 * time.Hour
+// Owner 2026-12-14: 24h blocked a reinstalled test device for a day; a till
+// that is really working touches last_seen_at on every sync call and link
+// frame, so ten minutes of silence means it is not live. A device id is
+// self-asserted, so it never lifts this (review 2026-12-14).
+const replaceLiveWindow = 10 * time.Minute
 
 // plainClosureRefusedWarned and plainClosureCheckFailedWarned make
 // refusePlainSyncWhenClosed log its first refusal, and a failing closure
@@ -1916,14 +1920,15 @@ func completeJoin(r *http.Request, d *common.Deps, primaryURL, token, name, role
 		replay.Sales += last.Sales
 		replay.NoSales += last.NoSales
 		replay.ClearedBaskets += last.ClearedBaskets
+		replay.ShrinkageStock += last.ShrinkageStock
 	}
 	posRepo := data.NewPOSRepo(d.Db)
 	if rejoin {
 		_ = posRepo.InsertAudit(r.Context(), nil, getSessionUserID(r), "till", out.Data.TillID, "rejoin_journal_sent",
-			map[string]any{"primary": primaryURL, "sales": replay.Sales, "no_sales": replay.NoSales, "cleared_baskets": replay.ClearedBaskets},
+			map[string]any{"primary": primaryURL, "sales": replay.Sales, "no_sales": replay.NoSales, "cleared_baskets": replay.ClearedBaskets, "shrinkage_stock": replay.ShrinkageStock},
 			time.Now().UTC().Format(time.RFC3339), "")
-		logging.L().Infof("re-join: sent %d unsent sale(s), %d no-sale open(s), %d cleared basket(s) to the new main till before the wipe (ut-docs#5058)",
-			replay.Sales, replay.NoSales, replay.ClearedBaskets)
+		logging.L().Infof("re-join: sent %d unsent sale(s), %d no-sale open(s), %d cleared basket(s), %d comp/waste stock removal(s) to the new main till before the wipe (ut-docs#5058)",
+			replay.Sales, replay.NoSales, replay.ClearedBaskets, replay.ShrinkageStock)
 	}
 	if keptDayCloses > 0 {
 		_ = posRepo.InsertAudit(r.Context(), nil, getSessionUserID(r), "till", out.Data.TillID, "rejoin_day_closes_kept_local",

@@ -2405,9 +2405,7 @@ settings.language.help
 settings.language.title
 settings.nav.back
 settings.nav.label
-settings.order_no.help
 settings.order_no.scheme
-settings.order_no.scheme_lifetime_no_reset
 settings.order_no.scheme_trading_period_reset
 settings.order_no.title
 settings.order_type_prompt.help

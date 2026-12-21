@@ -30,7 +30,7 @@ has '^permissions:' && ok "top-level permissions block" || bad "no permissions b
 # no stored credential, no self-hosted
 code | grep -qE 'secrets\.|credentials_json|self-hosted' && bad "secret/credentials_json/self-hosted used" || ok "no secrets., credentials_json or self-hosted"  # pipefail-reader:allow small bounded text, writer exits before the pipe fills
 # environments
-[ "$(code | grep -c 'environment: play-internal')" = 2 ] && ok "sign and upload run in play-internal" || bad "environments"
+[ "$(code | grep -c 'environment: play-internal')" = 1 ] && [ "$(code | grep -c 'environment: play-sign')" = 1 ] && ok "upload runs in play-internal (reviewed), sign in play-sign (no reviewer)" || bad "environments"
 code | grep -qE 'environment: (play-production|google-play)' && bad "references a production environment" || ok "no production environment here"  # pipefail-reader:allow small bounded text, writer exits before the pipe fills
 # dry-run gates every job that signs or uploads
 [ "$(code | grep -cE '^    if: \$\{\{ !inputs.dry_run')" = 2 ] && ok "sign/upload skipped on dry_run" || bad "dry_run gating"
@@ -80,13 +80,20 @@ for j in build sign upload cleanup; do
   idt="$(job_text "$j" | grep -c 'id-token:' || true)"
   case "$j" in
     sign|upload)
-      job_text "$j" | grep -qE '^    environment: play-internal$' && [ "$envs" = 1 ] && ok "$j: environment play-internal (string form)" || bad "$j: environment not exactly 'play-internal'"  # pipefail-reader:allow small bounded text, writer exits before the pipe fills
+      want_env=play-internal; [ "$j" = sign ] && want_env=play-sign
+      job_text "$j" | grep -qE "^    environment: $want_env\$" && [ "$envs" = 1 ] && ok "$j: environment $want_env (string form)" || bad "$j: environment not exactly '$want_env'"  # pipefail-reader:allow small bounded text, writer exits before the pipe fills
       [ "$idt" = 1 ] && ok "$j: id-token once" || bad "$j: id-token count $idt" ;;
     *)
       [ "$envs" = 0 ] && ok "$j: no environment" || bad "$j has an environment"
       [ "$idt" = 0 ] && ok "$j: no id-token" || bad "$j has id-token" ;;
   esac
 done
+# Amendment 2026-12-14: the sign job has no approval, so it may hold ONLY the Azure
+# identity and the upload job ONLY the Google one (a signed bundle alone reaches nobody;
+# the upload job, behind the owner's approval, never holds the key).
+job_text sign | grep -q 'azure/login@' && ! job_text sign | grep -qE 'google-github-actions|GOOGLE_PLAY|PLAY_ACCESS_TOKEN|play-upload\.sh' && ok "sign: Azure only, no Google identity or upload" || bad "sign holds a Google identity / uploads"  # pipefail-reader:allow small bounded text, writer exits before the pipe fills
+job_text upload | grep -q 'google-github-actions/auth@' && ! job_text upload | grep -qE 'azure/login|az keyvault|AZURE_|jarsigner|keystore' && ok "upload: Google only, no Azure identity or key" || bad "upload holds Azure/key material"  # pipefail-reader:allow small bounded text, writer exits before the pipe fills
+code | grep -qE 'environment: play-production' && bad "play-production in this workflow" || ok "play-production untouched here"  # pipefail-reader:allow small bounded text, writer exits before the pipe fills
 co="$(code | grep -c 'actions/checkout@')"; pc="$(code | grep -c 'persist-credentials: false')"
 [ "$co" -ge 3 ] && [ "$co" = "$pc" ] && ok "every checkout has persist-credentials: false ($co)" || bad "checkouts $co vs persist-credentials false $pc"
 code | awk '/^concurrency:/{f=1;next} f&&/^[^[:space:]]/{exit} f' | grep -q 'group:.*inputs.dry_run' && ok "concurrency group includes dry_run" || bad "concurrency group lacks dry_run"  # pipefail-reader:allow small bounded text, writer exits before the pipe fills
@@ -151,4 +158,13 @@ grep -q "apk-signer-sha256.txt is missing or empty; it is committed in the repo,
 grep -q "holds no upload-cert pin. Owner: run 'bash scripts/ci/set-play-upload-pin.sh <upload.keystore>'" "$WF" && ok "verify step: empty-pin error names set-play-upload-pin.sh" || bad "verify step: empty-pin message"
 grep -q 'RELEASE cert, not the upload key; load the upload keystore under the play-upload-\* vault secrets' "$WF" && ok "verify step: release-cert error says how to fix" || bad "verify step: release-cert message"
 grep -q 'is missing or empty; it is committed in the repo, restore it' "$WF" && ok "verify step: missing-list error says restore" || bad "verify step: missing-list message"
+# Amendment 2026-12-14: play-sign has no reviewer, so NO other workflow may name it (a merged
+# workflow that did would reach the upload key unseen). Scan every workflow; release.yml via $REL.
+other=""
+for f in "$ROOT"/.github/workflows/*.yml; do
+  case "$(basename "$f")" in play-publish.yml) continue ;; release.yml) f="${REL:-$f}" ;; esac
+  sed -E 's/(^|[[:space:]])#.*$//' "$f" | grep -qE 'play-sign' && other="$other $(basename "$f")"  # pipefail-reader:allow small bounded text, writer exits before the pipe fills
+done
+[ -z "$other" ] && ok "play-sign is named by no workflow except play-publish.yml" || bad "play-sign named outside play-publish.yml:$other"
+[ "$(code | grep -c 'play-sign')" = 1 ] && ok "play-sign appears once in play-publish.yml (the sign job)" || bad "play-sign count in play-publish.yml"
 [ "$fails" = 0 ]

@@ -106,6 +106,24 @@ func pagedDoc(title, row string, page int) map[string]any {
 	})
 }
 
+// customerDoc is a form with core's customer field (kind "customer", needs
+// customers:pick) for plugin-customer-field-shell.spec.ts, drawn on a page and
+// as the sale-screen popup. After a save it echoes that a customer id reached
+// the plugin (core verified it) and draws the field with that customer.
+func customerDoc(linked string) map[string]any {
+	f := map[string]any{"name": "customer", "label": literal("Customer"), "kind": "customer"}
+	comps := []any{}
+	if linked != "" {
+		f["value"] = linked
+		comps = append(comps, map[string]any{"type": "text", "text": literal("E2E-CUSTOMER-LINKED")})
+	} else {
+		f["query"] = "Dan"
+	}
+	comps = append(comps, map[string]any{"type": "form", "action": "save", "submit": literal("Set customer"),
+		"fields": []any{f}})
+	return doc("e2eviews.customer.title", comps...)
+}
+
 func jobDoc() map[string]any {
 	return doc("e2eviews.job.title",
 		map[string]any{"type": "text", "text": key("e2eviews.job.intro")},
@@ -136,6 +154,8 @@ func handle(ev plugin.Event) (any, error) {
 				page = n
 			}
 			return pagedDoc("e2eviews.paged_a.title", "A row", page), nil
+		case "e2eviews.customer":
+			return customerDoc(""), nil
 		case "e2eviews.paged_b":
 			return doc("e2eviews.paged_b.title", map[string]any{
 				"type":    "table",
@@ -153,6 +173,9 @@ func handle(ev plugin.Event) (any, error) {
 			return wizardDoc(2), nil
 		case p.View == "e2eviews.wizard" && p.Action == "to_step_3":
 			return wizardDoc(3), nil
+		case p.View == "e2eviews.customer" && p.Action == "save":
+			id, _ := p.Form["customer"].(string)
+			return customerDoc(id), nil
 		case p.View == "e2eviews.job" && p.Action == "run":
 			return job(workEvent), nil
 		}

@@ -48,12 +48,14 @@ func appShop(t *testing.T, dp *common.Deps, source string, live bool) *appCloud 
 		return paybroker.Target{BaseURL: c.srv.URL + "/api", Bearer: "dev-1"}, true
 	})
 	wireCredentialGate(dp)
+	wireProviderSource(dp)
 	t.Cleanup(func() {
 		paybroker.SetTargetResolver(nil)
 		paybroker.SetCredentialGate(nil)
-		data.SetSettingWriteHook(stripeCredentialSourceSetting, nil)
+		paybroker.SetProviderSource(testProviderSource)
+		data.SetSettingWriteHook("payments.stripe.credential_source", nil)
 	})
-	if err := dp.Settings.Set(context.Background(), stripeCredentialSourceSetting, source); err != nil {
+	if err := dp.Settings.Set(context.Background(), "payments.stripe.credential_source", source); err != nil {
 		t.Fatal(err)
 	}
 	return c
@@ -104,7 +106,7 @@ func TestAutoAdd_OneOnlineReader_OneRow_RunTwiceStillOne(t *testing.T) {
 		t.Fatalf("run twice must still be one row, got %d: %+v", len(rows), rows)
 	}
 	r := rows[0]
-	if r.ReaderRef != "tmr_FRONT1" || r.Name != "Card reader (Front)" || r.Kind != data.CardReaderKindCloud ||
+	if r.ReaderRef != "tmr_FRONT1" || r.Name != "Front" || r.Kind != data.CardReaderKindCloud ||
 		r.Transport != data.CardReaderTransportInternet || r.Mode != "test" || r.Source != data.CardReaderSourceFound || r.PluginID != "com.universaltill.payment-stripe" {
 		t.Errorf("row wrong: %+v", r)
 	}
@@ -181,6 +183,63 @@ func TestFind_OwnKey_NoTokenAndTestReaderStillAutoAdds(t *testing.T) {
 	}
 	if len(stripeRows(t, dp)) != 1 {
 		t.Errorf("a test-mode reader of an own key is auto-added")
+	}
+}
+
+// auditSources returns the data_json of every card_reader_added audit row.
+func auditSources(t *testing.T, dp *common.Deps) []string {
+	t.Helper()
+	rows, err := dp.Db.Query(`SELECT data_json FROM audit_log WHERE entity_type = 'card_reader' AND action = 'card_reader_added' ORDER BY rowid`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// ADR-0260 §5 (card #8228): the audit row says how the reader got added.
+func TestFind_AutoAddAuditCarriesSourceAuto(t *testing.T) {
+	mux, dp := authRig(t)
+	if _, err := dp.Db.Exec(`INSERT INTO users(id, username, display_name, pin_hash, role) VALUES ('manager-1','manager1','Manager One','x','manager')`); err != nil {
+		t.Fatal(err)
+	}
+	appShop(t, dp, "app", false)
+	rp := seedReaderPlugin(t, dp, "com.universaltill.payment-stripe", "stripe", true)
+	rp.readersAnswer = listAnswer(rdr("tmr_AUTO1", "Front", "online", false))
+	postReaderForm(t, mux, "/settings/card-readers/find", "manager", url.Values{})
+	got := auditSources(t, dp)
+	if len(got) != 1 || !strings.Contains(got[0], `"source":"auto"`) || !strings.Contains(got[0], `"found":true`) {
+		t.Fatalf("want one card_reader_added audit with source auto and found true, got %v", got)
+	}
+}
+
+func TestFind_ManualPickAuditCarriesSourceManual(t *testing.T) {
+	mux, dp := authRig(t)
+	if _, err := dp.Db.Exec(`INSERT INTO users(id, username, display_name, pin_hash, role) VALUES ('manager-1','manager1','Manager One','x','manager')`); err != nil {
+		t.Fatal(err)
+	}
+	appShop(t, dp, "app", false)
+	rp := seedReaderPlugin(t, dp, "com.universaltill.payment-stripe", "stripe", true)
+	rp.readersAnswer = listAnswer(rdr("tmr_A1", "A", "online", false), rdr("tmr_B1", "B", "online", false))
+	postReaderForm(t, mux, "/settings/card-readers/find", "manager", url.Values{})
+	if got := auditSources(t, dp); len(got) != 0 {
+		t.Fatalf("several readers must not audit an add on Find: %v", got)
+	}
+	rec := postReaderForm(t, mux, "/settings/card-readers/found", "manager", url.Values{"reader_ref": {"tmr_B1"}})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("pick = %d: %s", rec.Code, rec.Body.String())
+	}
+	got := auditSources(t, dp)
+	if len(got) != 1 || !strings.Contains(got[0], `"source":"manual"`) || !strings.Contains(got[0], `"found":true`) {
+		t.Fatalf("want one card_reader_added audit with source manual and found true, got %v", got)
 	}
 }
 
@@ -372,6 +431,7 @@ func TestTender_AppShop_ReversalCarriesToken(t *testing.T) {
 func TestWithHostCredential_EveryStripeOpGetsTheTokenOwnKeyNone(t *testing.T) {
 	_, dp := pickerRig(t)
 	appShop(t, dp, "app", false)
+	seedReaderPlugin(t, dp, "com.universaltill.payment-stripe", "stripe", false)
 	ctx := context.Background()
 	for _, suffix := range []string{"authorize", "readers", "refund"} {
 		out, err := withHostCredential(ctx, dp, "stripe", suffix, map[string]any{"amount": 1})
@@ -385,7 +445,7 @@ func TestWithHostCredential_EveryStripeOpGetsTheTokenOwnKeyNone(t *testing.T) {
 	if out, err := withHostCredential(ctx, dp, "other", "refund", map[string]any{}); err != nil || out["host_credential"] != nil {
 		t.Errorf("another method never gets a token: %+v %v", out, err)
 	}
-	if err := dp.Settings.Set(ctx, stripeCredentialSourceSetting, "own"); err != nil {
+	if err := dp.Settings.Set(ctx, "payments.stripe.credential_source", "own"); err != nil {
 		t.Fatal(err)
 	}
 	if out, err := withHostCredential(ctx, dp, "stripe", "refund", map[string]any{}); err != nil || out["host_credential"] != nil || out["host_credential_required"] != nil {
@@ -420,16 +480,16 @@ func TestNoteHostCredentialDecline_OwnKeyKeepsToken(t *testing.T) {
 	_, dp := pickerRig(t)
 	cloud := appShop(t, dp, "own", false)
 	ctx := context.Background()
-	noteHostCredentialDecline(ctx, dp, "invalid_secret_key")
+	noteHostCredentialDecline(ctx, dp, "stripe", "invalid_secret_key")
 	_ = cloud
-	if err := dp.Settings.Set(ctx, stripeCredentialSourceSetting, "app"); err != nil {
+	if err := dp.Settings.Set(ctx, "payments.stripe.credential_source", "app"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := paybroker.HostCredential(ctx); err != nil {
+	if _, err := paybroker.HostCredential(ctx, "stripe"); err != nil {
 		t.Fatal(err)
 	}
-	noteHostCredentialDecline(ctx, dp, "no_secret_key") // unrelated code
-	if _, err := paybroker.HostCredential(ctx); err != nil || cloud.hits.Load() != 1 {
+	noteHostCredentialDecline(ctx, dp, "stripe", "no_secret_key") // unrelated code
+	if _, err := paybroker.HostCredential(ctx, "stripe"); err != nil || cloud.hits.Load() != 1 {
 		t.Errorf("an unrelated decline must keep the token: hits %d err %v", cloud.hits.Load(), err)
 	}
 }
@@ -468,6 +528,9 @@ func TestFind_NoPlugin_SaysPluginNotInstalled(t *testing.T) {
 func TestAdd_TypedLabelWithNoPlugin_SaysNotAReaderID(t *testing.T) {
 	mux, dp := authRig(t)
 	appShop(t, dp, "app", false)
+	// the readers-capable provider decides which refs are reader ids (a method
+	// with no readers hook takes free-text refs)
+	seedReaderPlugin(t, dp, "com.universaltill.payment-stripe", "stripe", true)
 	rec := postReaderForm(t, mux, "/settings/card-readers", "manager", url.Values{"name": {"Mine"}, "method_key": {"stripe"}, "reader_ref": {"TESTS710"}})
 	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "Not a reader id") {
 		t.Errorf("%d %s", rec.Code, rec.Body.String())
@@ -509,10 +572,27 @@ func TestFoundReaderName_BoundedAndFallsBackToIDEnd(t *testing.T) {
 	if n := len([]rune(long)); n > data.MaxCardReaderNameLen {
 		t.Errorf("name %q is %d runes", long, n)
 	}
-	if got := foundReaderName("", "tmr_ABCDEFGHIJ"); got != "Card reader (EFGHIJ)" {
+	if got := foundReaderName("", "tmr_ABCDEFGHIJ"); got != "Card reader EFGHIJ" {
 		t.Errorf("got %q", got)
 	}
 	_ = cardreaders.MaxLabelRunes
+}
+
+// The name is the reader's own label; a long one is cut at a word boundary
+// with an ellipsis, never mid-word and never with a dangling bracket.
+func TestFoundReaderName_IsTheOwnLabelCutAtAWordBoundary(t *testing.T) {
+	if got := foundReaderName("Front counter", "tmr_X"); got != "Front counter" {
+		t.Errorf("a short label is used as is, got %q", got)
+	}
+	got := foundReaderName("FAKE Counter reader (simulated WisePOS E)", "tmr_X")
+	full := "FAKE Counter reader (simulated WisePOS E)"
+	stem := strings.TrimSuffix(got, "…")
+	if stem == got || !strings.HasPrefix(full, stem) || (full[len(stem)] != ' ') {
+		t.Errorf("long label must end at a word boundary with an ellipsis, got %q", got)
+	}
+	if n := len([]rune(got)); n > data.MaxCardReaderNameLen || strings.HasSuffix(got, "(simul") {
+		t.Errorf("bad cut %q (%d runes)", got, n)
+	}
 }
 
 // syncLogBuf is a goroutine-safe log capture.
@@ -540,7 +620,7 @@ func (b *syncLogBuf) String() string {
 
 func authorizePayload(t *testing.T, dp *common.Deps) map[string]any {
 	t.Helper()
-	out, err := withHostCredential(context.Background(), dp, stripeMethod, "authorize", map[string]any{})
+	out, err := withHostCredential(context.Background(), dp, "stripe", "authorize", map[string]any{})
 	if err != nil {
 		t.Fatalf("withHostCredential: %v", err)
 	}
@@ -551,22 +631,23 @@ func TestCredentialSourceWrite_DropsHeldToken(t *testing.T) {
 	ctx := context.Background()
 	writes := map[string]func(dp *common.Deps) error{
 		"set_setting directive": func(dp *common.Deps) error {
-			return dp.Settings.Set(ctx, stripeCredentialSourceSetting, "app")
+			return dp.Settings.Set(ctx, "payments.stripe.credential_source", "app")
 		},
 		// set_till_setting refuses this key until its registry entry lands
 		// (ut-docs#8214 slice R1); SetFromCloud and SetMany are the other
 		// repo paths a later directive or a local save takes.
 		"SetFromCloud": func(dp *common.Deps) error {
-			return dp.Settings.SetFromCloud(ctx, stripeCredentialSourceSetting, "app", nil, nil)
+			return dp.Settings.SetFromCloud(ctx, "payments.stripe.credential_source", "app", nil, nil)
 		},
 		"SetMany": func(dp *common.Deps) error {
-			return dp.Settings.SetMany(ctx, map[string]string{stripeCredentialSourceSetting: "app"})
+			return dp.Settings.SetMany(ctx, map[string]string{"payments.stripe.credential_source": "app"})
 		},
 	}
 	for name, write := range writes {
 		t.Run(name, func(t *testing.T) {
 			_, dp := pickerRig(t)
 			cloud := appShop(t, dp, "app", false)
+			seedReaderPlugin(t, dp, "com.universaltill.payment-stripe", "stripe", false)
 			authorizePayload(t, dp)
 			authorizePayload(t, dp)
 			if cloud.hits.Load() != 1 {
@@ -586,8 +667,9 @@ func TestCredentialSourceWrite_DropsHeldToken(t *testing.T) {
 func TestCredentialSourceResentApp_DropsHeldToken(t *testing.T) {
 	_, dp := pickerRig(t)
 	cloud := appShop(t, dp, "app", false)
+	seedReaderPlugin(t, dp, "com.universaltill.payment-stripe", "stripe", false)
 	authorizePayload(t, dp)
-	if err := dp.Settings.Set(context.Background(), stripeCredentialSourceSetting, "app"); err != nil { // identical value
+	if err := dp.Settings.Set(context.Background(), "payments.stripe.credential_source", "app"); err != nil { // identical value
 		t.Fatal(err)
 	}
 	authorizePayload(t, dp)
@@ -599,6 +681,7 @@ func TestCredentialSourceResentApp_DropsHeldToken(t *testing.T) {
 func TestUnrelatedSettingWrite_KeepsHeldToken(t *testing.T) {
 	_, dp := pickerRig(t)
 	cloud := appShop(t, dp, "app", false)
+	seedReaderPlugin(t, dp, "com.universaltill.payment-stripe", "stripe", false)
 	authorizePayload(t, dp)
 	if err := dp.Settings.Set(context.Background(), "pos.allow_negative_inventory", "true"); err != nil {
 		t.Fatal(err)
@@ -612,14 +695,58 @@ func TestUnrelatedSettingWrite_KeepsHeldToken(t *testing.T) {
 func TestCredentialSourceWrite_AppToOwn_NoHostCredential(t *testing.T) {
 	_, dp := pickerRig(t)
 	appShop(t, dp, "app", false)
+	seedReaderPlugin(t, dp, "com.universaltill.payment-stripe", "stripe", false)
 	if authorizePayload(t, dp)["host_credential"] == nil {
 		t.Fatal("an app shop must carry a token")
 	}
-	if err := dp.Settings.Set(context.Background(), stripeCredentialSourceSetting, "own"); err != nil {
+	if err := dp.Settings.Set(context.Background(), "payments.stripe.credential_source", "own"); err != nil {
 		t.Fatal(err)
 	}
 	p := authorizePayload(t, dp)
 	if p["host_credential"] != nil || p["host_credential_required"] != nil {
 		t.Errorf("after app to own the payload must carry no token or marker: %+v", p)
+	}
+}
+
+// A provider core has never heard of ("demo") connects and gets its token
+// injected with no core change: everything comes from its own payment entry
+// config and its own settings.
+func TestSecondProvider_DemoGetsItsOwnTokenFromItsOwnSetting(t *testing.T) {
+	_, dp := authRig(t)
+	cloud := appShop(t, dp, "own", true)
+	seedReaderPlugin(t, dp, "com.test.demo", "demo", false)
+	seedReaderPlugin(t, dp, "com.test.other", "other", false)
+	ctx := context.Background()
+	// nothing says "app" yet: no token, no marker
+	out, err := withHostCredential(ctx, dp, "demo", "authorize", map[string]any{"amount": 1})
+	if err != nil || out["host_credential"] != nil {
+		t.Fatalf("own key: %v %v", out, err)
+	}
+	if err := data.NewPluginRepo(dp.Db).UpsertPluginSettingScoped(ctx, "com.test.demo", "credential_source", `"app"`, "global", false); err != nil {
+		t.Fatal(err)
+	}
+	out, err = withHostCredential(ctx, dp, "demo", "authorize", map[string]any{"amount": 1})
+	if err != nil || out["host_credential"] != "app_tok_SECRET" || out["host_mode"] != "live" || out["host_credential_required"] != true {
+		t.Fatalf("demo app shop must carry its token: %v %v", out, err)
+	}
+	// another provider is unaffected, and demo's token is its own slot
+	if out, err := withHostCredential(ctx, dp, "other", "authorize", map[string]any{"amount": 1}); err != nil || out["host_credential"] != nil {
+		t.Fatalf("a second provider must not borrow the first's source: %v %v", out, err)
+	}
+	if !paybroker.CredentialHealth("demo").Held || paybroker.CredentialHealth("other").Held {
+		t.Fatal("one slot per provider")
+	}
+	if cloud.hits.Load() != 1 {
+		t.Fatalf("pulls = %d", cloud.hits.Load())
+	}
+	// a plugin without a connect declaration never gets a token, whatever it says
+	if err := data.NewPluginRepo(dp.Db).UpsertPluginSettingScoped(ctx, "com.test.other", "credential_source", `"app"`, "global", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dp.Db.Exec(`UPDATE plugin_entries SET config_json='' WHERE plugin_id='com.test.other'`); err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := withHostCredential(ctx, dp, "other", "authorize", map[string]any{}); out["host_credential"] != nil {
+		t.Fatal("no connect declaration, no token")
 	}
 }

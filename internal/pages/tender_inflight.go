@@ -3,6 +3,7 @@ package pages
 import (
 	"encoding/json"
 	"net/http"
+	"regexp"
 
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/pages/common"
@@ -74,4 +75,15 @@ func resetUnlessCommitting(eng *pos.Service) bool {
 	defer eng.EndAbandon()
 	eng.Reset()
 	return true
+}
+
+var tenderReqIDRe = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// validReqID returns the client's tender request id (X-UT-Tender-Request) if
+// it is 32 lowercase hex characters, else "" (treated as absent; ADR-0277).
+func validReqID(v string) string {
+	if tenderReqIDRe.MatchString(v) {
+		return v
+	}
+	return ""
 }

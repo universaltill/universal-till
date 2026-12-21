@@ -44,7 +44,9 @@ func menuCloudTileFor(d *common.Deps, r *http.Request, locale string) *menuCloud
 	}
 	// A paid plan opens the Settings subscription card, never the trial pitch.
 	// Store builds (iOS, Play, App Store: ADR-0194 s2.3) get no purchase verb.
-	if v, paid := paidPlanActive(d, r, locale); paid {
+	// Not paid in the cache: kick a check-in (throttled) so a plan the cloud has
+	// since granted shows on the next view; the menu never waits for it.
+	if v, paid := refreshPlanIfUnpaid(d, r, locale, 0); paid {
 		name := httpx.T(locale, "subscription.plan."+v.Plan)
 		subKey := "menu.cloud.plan_sub"
 		if v.NoPlanPurchase {

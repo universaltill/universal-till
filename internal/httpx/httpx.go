@@ -1086,6 +1086,12 @@ var kioskMode atomic.Value // bool
 // targets, no text selection). Driven by UT_KIOSK=1.
 func InitKiosk(on bool) { kioskMode.Store(on) }
 
+// KioskMode reports what InitKiosk last set (the "kiosk" template func).
+func KioskMode() bool {
+	b, _ := kioskMode.Load().(bool)
+	return b
+}
+
 // displayMode backs the "backtosaleurl" template func. It carries the raw
 // display.mode value ("", "backoffice", "self_order"), since RenderError
 // (ut-docs#2154) needs to choose between three destinations. It is a
@@ -1488,13 +1494,7 @@ func FuncsFor(locale string) template.FuncMap {
 	// channel on the server, never by User-Agent or viewport; false on every
 	// other build, so a flag-off page renders exactly as before.
 	funcs["onreader"] = buildinfo.OnReaderApp
-	funcs["kiosk"] = func() bool {
-		if v := kioskMode.Load(); v != nil {
-			b, _ := v.(bool)
-			return b
-		}
-		return false
-	}
+	funcs["kiosk"] = KioskMode
 	// ut-docs#2154: error_page.html's "Back to sale" link — RenderError has
 	// no *common.Deps in scope to read display.mode fresh, so it reads the
 	// same cached value InitDisplayMode publishes (see its own doc comment).
@@ -1592,9 +1592,33 @@ func FuncsFor(locale string) template.FuncMap {
 	// net partial refund, ut-docs#1579; "split" — more than one distinct
 	// payment method on the sale) and the built-in payment-method ids
 	// (PaymentMethodKey, ut-docs#4626) through the locale table. Any other
-	// value is a payment plugin's own MethodID (sumup, ...) — an open-ended
+	// value is a payment plugin's own MethodID (its entry key) — an open-ended
 	// set this till doesn't own the vocabulary for — and is rendered as-is.
-	funcs["tenderLabel"] = func(tenderType string) string {
+	tenderLabel := tenderLabelFor(locale)
+	funcs["tenderLabel"] = tenderLabel
+	// {{ methodLabel $.MethodLabels .Method }}: a payment method's on-screen
+	// name, the one the tender screen shows. labels is the page's id -> name
+	// map (pages.paymentMethodLabels: payment_methods names through T, so a
+	// plugin method shows its own label); an id it lacks falls back to
+	// tenderLabel (built-in locale text, sentinels, else the id).
+	funcs["methodLabel"] = func(labels map[string]string, id string) string { return MethodLabel(locale, labels, id) }
+	return funcs
+}
+
+// MethodLabel is a payment method's on-screen name, the one the tender screen
+// shows: labels[id] when set (pages.paymentMethodLabels: the plugin method's
+// registered name through T), else tenderLabel's text (built-in ids and the
+// "unknown"/"split" sentinels in the locale, any other id as-is). Templates
+// call it as `methodLabel`; Go callers call it directly, so both agree.
+func MethodLabel(locale string, labels map[string]string, id string) string {
+	if l := labels[id]; l != "" {
+		return l
+	}
+	return tenderLabelFor(locale)(id)
+}
+
+func tenderLabelFor(locale string) func(string) string {
+	return func(tenderType string) string {
 		var key string
 		switch tenderType {
 		case "unknown":
@@ -1613,7 +1637,6 @@ func FuncsFor(locale string) template.FuncMap {
 		}
 		return tenderType
 	}
-	return funcs
 }
 
 // PaymentMethodKey maps a built-in payment-method id to its locale key

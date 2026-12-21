@@ -307,7 +307,9 @@ func resolveAndInstallTaxForMarket(ctx context.Context, d *common.Deps, spec bas
 	// The automatic path persists without reloading and loads the module
 	// itself, compiled outside every lock and bounded by this attempt's ctx
 	// (ut-docs#8087); the operator's own install keeps the inline reload.
-	if _, err := cloudInstallPluginVersionWith(ctx, d, listingID, best.Version, pre, false, nil, !auto); err != nil {
+	// best.TrustTier: the listing just read, so the label matches a store
+	// install of it even with no cached catalogue yet (first setup).
+	if _, err := cloudInstallPluginVersionTiered(ctx, d, listingID, best.Version, pre, false, nil, !auto, best.TrustTier); err != nil {
 		return fmt.Errorf("install %s@%s: %w", listingID, best.Version, err)
 	}
 	if auto {

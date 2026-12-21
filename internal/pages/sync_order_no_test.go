@@ -2,6 +2,7 @@ package pages
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -97,6 +98,89 @@ func TestRemoteOrderNoAsk_MainIssuesRetryIsStableOfflineIsLetter(t *testing.T) {
 	}
 	if got := dials.n.Load(); got != before {
 		t.Fatalf("the second offline sale dialled the main till (%d -> %d requests)", before, got)
+	}
+}
+
+// ADR-0259 D3/D4/D5: the main till's own sales and an additional till's asks
+// draw from one ascending sequence; a reply lost after the main till issued
+// costs that number (never reused) and never fails the sale.
+func TestRemoteOrderNoAsk_SharedSequenceAcrossTillsAndLostReply(t *testing.T) {
+	ctx := context.Background()
+	mux, mdp := newSyncSalesTestDeps(t)
+	registerSyncOrderNo(mux, mdp)
+	tills := data.NewTillsRepo(mdp.Db)
+	id, err := tills.InsertTill(ctx, "Replica 1", hashBearer("token-abc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tills.RecordTillCapabilities(ctx, id, []string{data.OrderNoLocationCap}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	closeMainDay(t, mdp, 1)
+
+	// lost: the main till still issues, but its reply never reaches the replica.
+	var lost atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !lost.Load() {
+			mux.ServeHTTP(w, r)
+			return
+		}
+		mux.ServeHTTP(httptest.NewRecorder(), r)
+		select {
+		case <-r.Context().Done():
+		case <-time.After(5 * time.Second):
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	rdp := newRecordsReplicaDeps(t)
+	recordsPointAt(t, rdp, srv.URL)
+	if err := rdp.Settings.Set(ctx, orderNoTimeoutKey, "200"); err != nil {
+		t.Fatal(err)
+	}
+	gate := testAskGate(rdp)
+	client := &http.Client{Timeout: 5 * time.Second}
+	main := data.NewPOSRepo(mdp.Db)
+
+	mainOwn := func(sale, want string) {
+		t.Helper()
+		if no, err := main.AllocateOrderNo(ctx, nil, sale, "", data.OrderNoLegacy, ""); err != nil || no != want {
+			t.Fatalf("main sale %s = %q, %v, want %q", sale, no, err, want)
+		}
+	}
+	ask := func(sale string) (data.OrderNoMode, string) {
+		return remoteOrderNoAsk(ctx, rdp, client, gate, sale, "")
+	}
+
+	// One ascending sequence across both tills.
+	mainOwn("main-1", "1")
+	if mode, no := ask("r-1"); mode != data.OrderNoRemote || no != "2" {
+		t.Fatalf("replica ask = %v %q, want remote 2", mode, no)
+	}
+	mainOwn("main-2", "3")
+
+	// The reply is lost after the main till issued: a mode, never an error,
+	// and within about the timeout.
+	lost.Store(true)
+	start := time.Now()
+	if mode, _ := ask("r-lost"); mode != data.OrderNoOffline {
+		t.Fatalf("lost reply: mode %v, want offline letter numbers", mode)
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("lost reply took %v, want about the 200ms timeout", took)
+	}
+	// The forwarded request spent 4 on the main till: its own next sale gets 5.
+	mainOwn("main-3", "5")
+	// The number stays tied to the sale id.
+	if no, err := main.IssueLocationDisplayNo(ctx, nil, "r-lost", ""); err != nil || no != "4" {
+		t.Fatalf("lost sale's number = %q, %v, want 4 (spent, not reissued)", no, err)
+	}
+
+	// Back in contact: the replica asks again and 4 is not handed out twice.
+	lost.Store(false)
+	rdp.MarkMainContact(time.Now())
+	if mode, no := ask("r-5"); mode != data.OrderNoRemote || no != "6" {
+		t.Fatalf("after contact = %v %q, want remote 6", mode, no)
 	}
 }
 
@@ -353,5 +437,79 @@ func TestSyncPing_NoCapabilityHeaderClearsCaps(t *testing.T) {
 	ping("", false)
 	if caps() != "" {
 		t.Fatalf("caps = %q after a ping with no header, want empty", caps())
+	}
+}
+
+// ut-docs#8210: the 200 reply carries the till number the main till granted
+// an additional till whose receipt prefix has none; a numbered till gets none.
+func TestSyncOrderNo_ReplyCarriesTillNo(t *testing.T) {
+	ctx := context.Background()
+	mux, mdp := newSyncSalesTestDeps(t)
+	registerSyncOrderNo(mux, mdp)
+	tills := data.NewTillsRepo(mdp.Db)
+	mID, err := tills.InsertTill(ctx, "Replacement", hashBearer("token-m"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	nID, err := tills.InsertTill(ctx, "Numbered", hashBearer("token-n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mdp.Db.ExecContext(ctx, `UPDATE tills SET receipt_prefix = 'M1a2b3c4d-' WHERE id = ?`, mID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mdp.Db.ExecContext(ctx, `UPDATE tills SET receipt_prefix = 'T3-' WHERE id = ?`, nID); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{mID, nID} {
+		_ = tills.RecordTillCapabilities(ctx, id, []string{data.OrderNoLocationCap}, time.Now())
+	}
+	closeMainDay(t, mdp, 1)
+	post := func(token string) map[string]any {
+		req := httptest.NewRequest(http.MethodPost, "/api/sync/order-no", strings.NewReader(`{"sale_id":"s-`+token+`"}`))
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", token, rec.Code, rec.Body)
+		}
+		var out struct {
+			Data map[string]any `json:"data"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.Data
+	}
+	m := post("token-m")
+	if n, _ := m["till_no"].(float64); n < 2 {
+		t.Fatalf("M- till reply %v: want till_no >= 2", m)
+	}
+	if again := post("token-m"); again["till_no"] != m["till_no"] {
+		t.Fatalf("second ask %v, first %v: want the same number", again, m)
+	}
+	if n := post("token-n"); n["till_no"] != nil {
+		t.Fatalf("numbered till reply %v: want no till_no", n)
+	}
+}
+
+func TestRemoteOrderNoAsk_StoresTillNo(t *testing.T) {
+	ctx := context.Background()
+	rdp := newRecordsReplicaDeps(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"data":{"display_no":"7","till_no":6},"error":null}`)
+	}))
+	t.Cleanup(srv.Close)
+	recordsPointAt(t, rdp, srv.URL)
+	client, _ := countingClient(2 * time.Second)
+	mode, no := remoteOrderNoAsk(ctx, rdp, client, testAskGate(rdp), "sale-1", "")
+	if mode != data.OrderNoRemote || no != "7" {
+		t.Fatalf("mode %v no %q", mode, no)
+	}
+	if v, _, _ := rdp.Settings.Get(ctx, data.OrderNoTillNoKey); v != "6" {
+		t.Fatalf("stored till no %q, want 6", v)
+	}
+	if !strings.HasPrefix(data.OrderNoTillNoKey, "sync.") {
+		t.Fatal("the key must be in the per-till sync. family (never admin-synced)")
 	}
 }

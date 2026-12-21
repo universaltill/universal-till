@@ -27,6 +27,8 @@ jobs:
         run: node --test e2e/unit/delivery-countdown_test.js
       - name: e2e stale-dir sweep (ut-docs#7498)
         run: node --test e2e/unit/sweep-stale_test.js
+      - name: time grid drag maths (one hour drags as 60 min)
+        run: node --test e2e/unit/time-grid-math_test.js
       - name: Prep Go cache dirs
         run: |
           mkdir -p "${RUNNER_TEMP}/gobuildcache"
@@ -415,6 +417,8 @@ jobs:
           bash scripts/ci/guard-core-neutral.sh
       - name: Core-neutral guard regression test
         run: bash scripts/ci/guard-core-neutral_test.sh
+      - name: Provider allow-comment guard (no provider code in core, owner 2026-12-16)
+        run: bash scripts/ci/guard-provider-allow-cards.sh
       - name: Visibility-class guard (ADR-0190)
         run: bash scripts/ci/guard-visibility-class.sh
       - name: Visibility-class guard regression test

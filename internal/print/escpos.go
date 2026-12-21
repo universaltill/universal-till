@@ -38,7 +38,12 @@ type Doc struct {
 	Lines    []Line
 	Totals   []KV // subtotal, tax, TOTAL (last is emphasised)
 	Payments []KV
-	Footer   []string
+	// PaymentSlip is the payment plugin's own slip text, one entry per line
+	// (already split on newlines), printed as a block under the tender lines.
+	// Wrapped to Width and sanitised like every other text field; empty =
+	// no block, byte-identical to before.
+	PaymentSlip []string
+	Footer      []string
 	// Barcode prints as CODE128 above the footer (receipt number — the
 	// cashier scans it to open the sale for a refund). ASCII only.
 	Barcode    string
@@ -357,7 +362,7 @@ func Render(d Doc) []byte {
 	b.Write(cmdAlignLeft)
 	line(strings.Repeat("-", Width))
 	for _, m := range d.Meta {
-		for _, row := range wrapRunes(m, Width) {
+		for _, row := range wrapWords(m, Width) { // owner 2026-12-16: break at spaces, never mid-word
 			line(row)
 		}
 	}
@@ -383,6 +388,14 @@ func Render(d Doc) []byte {
 		line("")
 		for _, p := range d.Payments {
 			line(kvRow(p.Label, p.Amount))
+		}
+	}
+	if len(d.PaymentSlip) > 0 {
+		line("")
+		for _, l := range d.PaymentSlip {
+			for _, row := range wrapWords(l, Width) {
+				line(row)
+			}
 		}
 	}
 
@@ -519,7 +532,9 @@ func layoutLine(l Line) []string {
 	if displayWidth(label)+1+displayWidth(l.Amount) <= Width {
 		rows = []string{kvRow(label, l.Amount)}
 	} else {
-		rows = []string{clip(label, Width), kvRow("", l.Amount)}
+		// Owner 2026-12-16: a long name wraps onto further rows (at spaces)
+		// instead of being cut off; the amount keeps its own last row.
+		rows = append(wrapWords(label, Width), kvRow("", l.Amount))
 	}
 	// ut-docs#3337: the optional detail row, indented under the line and
 	// word-wrapped (wrapWords), never clipped — it carries the unit price
@@ -836,111 +851,13 @@ func codepageSelectCmd(charset string) []byte {
 // the receipt designer's live preview shows what the printer will produce,
 // with the barcode as a placeholder row.
 func RenderText(d Doc) string {
-	d = paperDoc(d) // ut-docs#5847: plain text never goes through encodeText
-	var b strings.Builder
-	center := func(s string) {
-		s = clip(s, Width)
-		pad := (Width - displayWidth(s)) / 2
-		if pad < 0 {
-			pad = 0
-		}
-		b.WriteString(strings.Repeat(" ", pad) + s + "\n")
-	}
-	if strings.TrimSpace(d.StoreName) != "" { // unnamed shop: no row (ut-docs#5773)
-		center(d.StoreName)
-	}
-	for _, h := range d.Header {
-		center(h)
-	}
-	for _, r := range testLineRows(d.TestLine) {
-		center(r)
-	}
-	if no := strings.TrimSpace(d.OrderNo); no != "" {
-		if l := strings.TrimSpace(d.OrderLabel); l != "" {
-			center(l)
-		}
-		center(no)
-	}
-	b.WriteString(strings.Repeat("-", Width) + "\n")
-	for _, m := range d.Meta {
-		for _, row := range wrapRunes(m, Width) {
-			b.WriteString(row + "\n")
-		}
-	}
-	b.WriteString(strings.Repeat("-", Width) + "\n")
-	for _, l := range d.Lines {
-		for _, row := range layoutLine(l) {
-			b.WriteString(row + "\n")
-		}
-	}
-	b.WriteString(strings.Repeat("-", Width) + "\n")
-	for _, t := range d.Totals {
-		b.WriteString(kvRow(t.Label, t.Amount) + "\n")
-	}
-	if len(d.Payments) > 0 {
-		b.WriteString("\n")
-		for _, p := range d.Payments {
-			b.WriteString(kvRow(p.Label, p.Amount) + "\n")
-		}
-	}
-	if len(d.Vouchers) > 0 {
-		b.WriteString("\n" + strings.Repeat("-", Width) + "\n")
-		if d.VoucherHeading != "" {
-			b.WriteString(clip(d.VoucherHeading, Width) + "\n")
-		}
-		for _, v := range d.Vouchers {
-			writeVoucherText(&b, center, v)
-		}
-		b.WriteString(strings.Repeat("-", Width) + "\n")
-	}
-	if d.Barcode != "" {
-		b.WriteString("\n")
-		center("║█║▌║█║▌║▌█║█║▌║")
-		center(d.Barcode)
-	}
-	// TSEQR is deliberately NOT represented here (ut-docs#1245 review, B2):
-	// RenderText backs two different callers — the receipt-designer preview
-	// AND system.go's real plain-text CUPS/office-printer path (PrintDoc's
-	// "system" mode literally pipes this string to `lp`; it cannot render a
-	// raster at all, ESC/POS or otherwise). A fixed "[TSE QR]" placeholder
-	// here isn't a preview stand-in on that path — it's exactly what would
-	// print on a real customer's TSE-signed receipt, in place of the actual
-	// evidence. This mirrors Logo, the other raster-only Doc field: Logo has
-	// no RenderText representation either, precisely because there's no
-	// honest way to show a raster as plain text. The TSE evidence itself
-	// isn't lost on this printer type — doc.Meta's text lines (serial,
-	// transaction no., counter, algorithm, signature) print exactly as they
-	// did before this ticket; only the *scannable* form is thermal/raster-
-	// only. This project's own placeholder policy already forbids this
-	// (print_api.go: "fields the signer didn't return are skipped — never
-	// placeholders").
-	//
-	// The order-tracking QR (ut-docs#908) is different: what it encodes is a
-	// plain link, so this rendering prints the link itself under the caption
-	// — honest on a plain-text printer (the customer can type it) and in the
-	// designer preview alike. Keyed off TrackingURL, not the raster.
-	if d.TrackingURL != "" {
-		b.WriteString("\n")
-		if d.TrackingCaption != "" {
-			center(d.TrackingCaption)
-		}
-		for _, row := range wrapRunes(d.TrackingURL, Width) {
-			center(row)
-		}
-	}
-	if len(d.Footer) > 0 {
-		b.WriteString("\n")
-		for _, f := range d.Footer {
-			center(f)
-		}
-	}
-	if rows := testLineRows(d.TestLine); rows != nil {
-		b.WriteString("\n")
-		for _, r := range rows {
-			center(r)
-		}
-	}
-	return b.String()
+	// Owner 2026-12-16: one layout — RenderPaper's rows, also what the
+	// on-screen receipt draws. The TSE QR and the voucher bars have no
+	// plain-text form (ut-docs#1245 review, B2: RenderText also feeds the
+	// real CUPS/lp printer, where a "[TSE QR]" placeholder would print on a
+	// customer's receipt in place of the evidence); the receipt-number
+	// barcode prints as placeholder bars, the tracking QR as its link.
+	return PaperString(RenderPaper(d))
 }
 
 // RenderLabelWithUnitPrice produces one product/shelf label (docs:

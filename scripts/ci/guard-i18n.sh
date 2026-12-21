@@ -54,6 +54,8 @@
 #      following real verb even parses as to Go's fmt parser without
 #      changing the extracted verb-token list at all, so it shipped green
 #      before this count check existed.
+#      setCustomValidity("...") is the same class (review 1220 S3): its
+#      literal is the browser's invalid-field bubble text.
 #   9. No locale file (web/locales/*.json, en.json included) may define the
 #      same top-level key twice (ut-docs#1872). Every check above, plus this
 #      script's own `keys()` helper, parses these files with plain
@@ -245,6 +247,13 @@ if hxvals_hits:
 #    renderNotice(). Same prose heuristic, applied to renderNotice's 3rd
 #    (text) argument.
 jsassign_re = re.compile(r'''\.(?:textContent|innerHTML)\s*=\s*(['"])((?:(?!\1)[^\\]|\\.)*)\1''')
+# Review 1220 S3: a literal handed to setCustomValidity() is the text of the
+# browser's "invalid field" bubble, shown to the user like any .textContent.
+# osk.js shipped one inside a nested ternary fallback, so every quoted literal
+# after `setCustomValidity(` on the line is judged, whatever the expression
+# shape around it.
+customvalidity_re = re.compile(r'setCustomValidity\((.*)')
+quoted_literal_re = re.compile(r'''(['"])((?:(?!\1)[^\\]|\\.)*)\1''')
 rendernotice_re = re.compile(r'''renderNotice\([^,]+,\s*['"][a-z]+['"]\s*,\s*(['"])((?:(?!\1)[^\\]|\\.)*)\1''')
 tag_re = re.compile(r'<[^>]*>')
 
@@ -310,6 +319,11 @@ for f in jsassign_files:
         i = idx + 1
         if "i18n:ignore" in line:
             continue
+        cv = customvalidity_re.search(line)
+        if cv:
+            for lm in quoted_literal_re.finditer(cv.group(1)):
+                if prose_re.search(strip_markup(lm.group(2))):
+                    jsassign_hits.append((f, i, lm.group(2)))
         for m in list(jsassign_re.finditer(line)) + list(rendernotice_re.finditer(line)):
             literal = m.group(2)
             stripped = strip_markup(literal)

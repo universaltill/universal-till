@@ -6,6 +6,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/devicepay"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/paybroker"
 )
 
 // ut-docs#6455 G-6 (ADR-0125 section 5, ADR-0198 sections 3.4, 3.9, 6.10): a
@@ -130,6 +131,11 @@ func tapOfferGate(ctx context.Context, d *common.Deps, source string, offline bo
 // till: such a till never sends a refund (the cloud refuses it, ADR-0198
 // Amendment 2026-11-23); the card tap is refunded on the main till.
 func tapRefundMainOnly(ctx context.Context, d *common.Deps, method string) bool {
+	if paybroker.IsRelay(method) {
+		// Card 8548 (ADR-0196): a relay provider refunds only from the main or
+		// standalone till; the cloud refuses the op from any other role too.
+		return d.Settings == nil || ownTillRole(ctx, d) != ""
+	}
 	if d.Settings == nil || effectiveReaderSource(ctx, d, readerSourcePOS) != readerSourceAdditional {
 		return false
 	}

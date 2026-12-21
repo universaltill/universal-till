@@ -1078,9 +1078,19 @@ func (s *stubTapToPayBridge) Cancel(string)               {}
 func (s *stubTapToPayBridge) Setup(string) string         { return `{"ok":true}` }
 func (s *stubTapToPayBridge) ShowEducation(string) string { return `{"ok":true}` }
 
+// allowTestProvider registers the plugin-derived provider allow-list devicepay
+// now asks (core names no provider; owner ruling 2026-12-16) for these tests.
+func allowTestProvider(t *testing.T) {
+	t.Helper()
+	devicepay.SetProviderSource(func(p string) bool { return p == "stripe" })
+	paybroker.SetProviderSource(func(p string) bool { return p == "stripe" })
+	t.Cleanup(func() { devicepay.SetProviderSource(nil); paybroker.SetProviderSource(nil) })
+}
+
 // The Swift shell registers on .active and clears (nil) on .background; the
 // registered object is what devicepay.Collect reaches — not a wrapper.
 func TestSetTapToPayBridge_RegistersWithDevicepay(t *testing.T) {
+	allowTestProvider(t)
 	t.Cleanup(func() { SetTapToPayBridge(nil) })
 	stub := &stubTapToPayBridge{}
 	SetTapToPayBridge(stub)
@@ -1102,6 +1112,7 @@ func TestSetTapToPayBridge_RegistersWithDevicepay(t *testing.T) {
 // TapToPayCloud is paybroker.Call for Swift: the body passes through, and
 // failures come back as a stable code string Swift maps to a reason.
 func TestTapToPayCloud(t *testing.T) {
+	allowTestProvider(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/payments/stripe/connection_token":
@@ -1164,6 +1175,7 @@ func (m managerActor) IsManager() bool { return bool(m) }
 // The Android shell registers the resolver with the bridge; a manager's
 // resolve reaches it, a cashier's never does, and nil un-registers.
 func TestSetTapToPayResolver_RegistersWithDevicepay(t *testing.T) {
+	allowTestProvider(t)
 	t.Cleanup(func() { SetTapToPayResolver(nil) })
 	stub := &stubResolver{}
 	SetTapToPayResolver(stub)

@@ -28,18 +28,31 @@
 {{- $route := .Route }}
 {{- $target := .TargetID }}
 {{- $ro := .ReadOnly }}
+{{- $split := false }}
 {{- range .View.Components }}
-{{- if eq .Type "heading" }}<h2 class="plugin-view-heading" dir="auto">{{ .Text }}</h2>
+{{- if eq .Type "toolbar" }}{{ template "pluginview_toolbar" (dict "C" .Toolbar "Route" $route "Target" $target "RO" $ro) }}
+{{- else if eq .Type "time_grid" }}
+{{- /* side_panel (calendar.html): the components after the grid go in an aside beside it on a wide screen, a bottom sheet on a narrow one. */}}
+{{- if .TimeGrid.SidePanel }}{{ $split = true }}<div class="pv-split has-aside"><div class="pv-split-main">{{ end }}
+{{- template "pluginview_time_grid" (dict "C" .TimeGrid "Route" $route "Target" $target "RO" $ro) }}
+{{- if .TimeGrid.SidePanel }}</div><aside class="pv-aside" aria-label="{{ T "plugin.view.details" }}"><span class="pv-sheet-handle" aria-hidden="true"></span>
+{{- with .TimeGrid.CloseAction }}{{ if not $ro }}<form class="pv-aside-close" method="post" action="{{ $route }}" hx-post="{{ $route }}" hx-target="#{{ $target }}" hx-swap="innerHTML" hx-sync="#{{ $target }}:drop" data-pv-close><input type="hidden" name="_action" value="{{ .Action }}"><button type="submit" class="pv-round-x" title="{{ .Label }}" aria-label="{{ .Label }}">{{ icon "x" }}</button></form>{{ end }}{{ end }}{{ end }}
+{{- else if eq .Type "month_grid" }}{{ template "pluginview_month_grid" (dict "C" .MonthGrid "RO" $ro) }}
+{{- else if eq .Type "heading" }}{{ if or .Subtitle .Tone .Chip }}<div class="pv-head">{{ if .Tone }}<span class="pv-dot tg-tone-{{ .Tone }}" aria-hidden="true"></span>{{ end }}<div class="pv-head-text"><h2 class="plugin-view-heading" dir="auto">{{ .Text }}</h2>{{ if .Subtitle }}<p class="pv-head-sub muted" dir="auto">{{ .Subtitle }}</p>{{ end }}</div>{{ if .Chip }}<span class="pv-chip" dir="auto">{{ .Chip }}</span>{{ end }}</div>{{ else }}<h2 class="plugin-view-heading" dir="auto">{{ .Text }}</h2>{{ end }}
+{{- else if and (eq .Type "actions") (not $ro) }}{{ template "pluginview_actions" (dict "Route" $route "Target" $target "C" .Actions) }}
 {{- else if eq .Type "text" }}<p class="plugin-view-text" dir="auto">{{ .Text }}</p>
 {{- else if eq .Type "notice" }}<div class="plugin-view-notice {{ .Level }}" role="{{ if eq .Level "error" }}alert{{ else }}status{{ end }}" dir="auto">{{ .Text }}</div>
 {{- else if eq .Type "stat_tiles" }}{{ template "pluginview_stat_tiles" . }}
 {{- else if eq .Type "table" }}{{ template "pluginview_table" (dict "C" . "Route" $route "Target" $target "RO" $ro) }}
 {{- else if eq .Type "qr" }}{{ template "pluginview_qr" . }}
+{{- else if eq .Type "link" }}{{ template "pluginview_link" . }}
 {{- else if eq .Type "wizard_step" }}{{ template "pluginview_wizard_step" . }}
 {{- else if eq .Type "chat" }}{{ template "pluginview_chat" (dict "Route" $route "Target" $target "C" .Chat "Poll" nil "RO" $ro) }}
 {{- else if and (eq .Type "confirm") (not $ro) }}{{ template "pluginview_confirm" .Confirm }}
 {{- else if and (eq .Type "suggestions") (not $ro) }}{{ template "pluginview_overlay_suggestions" . }}
 {{- else if and (eq .Type "item_list") (not $ro) }}{{ template "pluginview_item_list" .ItemList }}
+{{- else if and (eq .Type "list") .Plain .Icons }}{{ $ic := .Icons }}<ul class="pv-rows has-icons">{{ range $i, $t := .Items }}<li><span class="pv-row-ico" aria-hidden="true">{{ icon (index $ic $i) }}</span><bdi>{{ $t }}</bdi></li>{{ end }}</ul>
+{{- else if and (eq .Type "list") .Plain }}<ul class="pv-rows">{{ range .Items }}<li><bdi>{{ . }}</bdi></li>{{ end }}</ul>
 {{- else if eq .Type "list" }}<ul class="card plugin-view-list">{{ range .Items }}<li><bdi>{{ . }}</bdi></li>{{ end }}</ul>
 {{- else if eq .Type "empty_state" }}
 <div class="card plugin-view-empty">
@@ -50,6 +63,13 @@
 {{- else if and (eq .Type "button") (not $ro) }}{{ template "pluginview_action" (dict "Route" $route "Target" $target "Action" .Action "Label" .Label "Style" .Style) }}
 {{- else if and (eq .Type "form") (not $ro) }}{{ template "pluginview_form" (dict "Route" $route "Target" $target "C" .) }}
 {{- end }}
+{{- end }}
+{{- if $split }}</aside></div>{{ end }}
+{{- if and .RefreshURL (not .ReadOnly) }}
+{{/* G2 (ADR-0121 s7 amendment): the document asked to be refreshed. htmx re-asks the entry's own route
+     every View.RefreshS seconds; an unchanged document answers 204 and nothing is swapped, so focus and
+     the screen reader stay put. .RefreshURL is built by core (route + core's own _refresh/_seen). */}}
+<div class="plugin-view-refresh" hx-get="{{ .RefreshURL }}" hx-trigger="every {{ .View.RefreshS }}s" hx-target="#{{ .TargetID }}" hx-swap="innerHTML" hx-sync="#{{ .TargetID }}:drop"></div>
 {{- end }}
 {{- end }}
 {{ end }}
@@ -125,6 +145,7 @@
      live region nested in another is announced twice). */}}
 {{ define "pluginview_alert" }}<div id="{{ if .ID }}{{ .ID }}{{ else }}plugin-view-alert{{ end }}" class="plugin-view-alert" aria-live="polite"{{ if .OOB }} hx-swap-oob="innerHTML"{{ end }}>
 {{- if .Busy }}<div class="plugin-view-notice warn">{{ T "plugin.job.busy" }}</div>
+{{- else if .Key }}<div class="plugin-view-notice warn">{{ T .Key }}</div>
 {{- else if .PageFailed }}<div class="plugin-view-notice warn">{{ T "plugin.view.page_failed" }}</div>
 {{- else if .Failed }}<div class="plugin-view-notice warn">{{ T "plugin.view.action_failed" }}</div>
 {{- end }}</div>{{ end }}
@@ -134,13 +155,37 @@
      carries core's signature for exactly (plugin, sku, qty, ref) and posts to
      core's own pick route, which adds the line through the scan handler.
      Every value is a plain string html/template escapes. The overlay stays
-     open: the cashier may add several lines. */}}
+     open: the cashier may add several lines. A candidate whose ref is already
+     on a basket line is drawn as "In basket" with no button (core marks it
+     InBasket), and the open overlay is asked again after every basket swap
+     (layouts/base.html), so a double tap never adds a line twice and a line
+     removed from the basket brings its button back. */}}
 {{ define "pluginview_overlay_suggestions" }}
 {{- if .Suggestions }}
 <div class="ai-identify-results plugin-overlay-suggestions">
-  {{- range .Suggestions }}{{ if .Sig }}
+  {{- range .Suggestions }}{{ if .InBasket }}
+  <div class="btn ai-match plugin-overlay-in-basket" aria-disabled="true">
+    <span class="btn-ico" aria-hidden="true">{{ icon "check" }}</span>
+    <span class="ai-match-text"><span class="ai-match-label">{{ .Label }}</span>
+    <span class="ai-match-detail">{{ T "suggest.in_basket" }}</span></span>
+  </div>
+  {{- else if .CustomerOnSale }}
+  <div class="btn ai-match plugin-overlay-in-basket" aria-disabled="true" data-testid="overlay-customer-on-sale">
+    <span class="btn-ico" aria-hidden="true">{{ icon "check" }}</span>
+    <span class="ai-match-text"><span class="ai-match-label">{{ .Label }}</span>
+    <span class="ai-match-detail">{{ T "suggest.customer_on_sale" }}</span></span>
+  </div>
+  {{- else if and .Sig .SetCustomer }}
+  <button type="button" class="btn ai-match" title="{{ T "suggest.set_customer" }}" data-testid="overlay-set-customer"
+          hx-post="/api/pos/plugin-view/customer" hx-vals='{{ jsonVals "plugin" .Plugin "customer" .SetCustomer "sig" .Sig }}'
+          hx-target="#basket" hx-swap="outerHTML" hx-sync="#basket:replace">
+    <span class="btn-ico" aria-hidden="true">{{ icon "user" }}</span>
+    <span class="ai-match-text"><span class="ai-match-label">{{ .Label }}</span>
+    {{- if .Detail }}<span class="ai-match-detail">{{ .Detail }}</span>{{ end }}</span>
+  </button>
+  {{- else if .Sig }}
   <button type="button" class="btn ai-match" title="{{ T "suggest.add" }}"
-          hx-post="/api/pos/plugin-view/pick" hx-vals='{{ jsonVals "plugin" .Plugin "sku" .SKU "qty" .Qty "ref" .Ref "sig" .Sig }}'
+          hx-post="/api/pos/plugin-view/pick" hx-vals='{{ jsonVals "plugin" .Plugin "sku" .SKU "qty" .Qty "ref" .Ref "customer" .Customer "sig" .Sig }}'
           hx-target="#basket" hx-swap="outerHTML" hx-sync="#basket:replace">
     <span class="ai-match-text"><span class="ai-match-label">{{ .Label }}</span>
     {{- if .Detail }}<span class="ai-match-detail">{{ .Detail }}</span>{{ end }}</span>
@@ -149,3 +194,8 @@
 </div>
 {{- end }}
 {{ end }}
+
+{{/* The collapsed header's status line, re-derived from the live document and
+     swapped out of band beside every action or refresh answer, so it never
+     shows the first load's status. */}}
+{{ define "pluginview_summary_oob" }}<span id="{{ .ID }}-summary" class="muted plugin-slot-summary" hx-swap-oob="innerHTML">{{ if .Summary }}<bdi>{{ .Summary }}</bdi>{{ end }}</span>{{ end }}

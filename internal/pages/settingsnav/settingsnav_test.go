@@ -55,7 +55,7 @@ func TestResolve_ZeroAmendmentsGroupsCoreSettingsByCategory(t *testing.T) {
 		{Key: "settings-sell-screen", Icon: "shopping-cart", Label: "Sell screen", Group: selling, Cat: "selling"},
 		{Key: "settings-stock-tracking", Icon: "package", Label: "Stock", Group: selling, Cat: "selling"},
 		{Key: "settings-payments", Icon: "credit-card", Label: "Payments", Group: payments, Cat: "payments"},
-		{Key: "settings-tills-readers", Icon: "nfc", Label: "Card readers", Group: payments, Cat: "payments"},
+		{Key: "settings-tills-readers", Icon: "nfc", Label: "Phone readers", Group: payments, Cat: "payments"},
 		{Key: "settings-printer", Icon: "printer", Label: "Receipt printer", Group: receipts, Cat: "receipts"},
 		{Key: "settings-receipt-designer", Icon: "receipt", Label: "Receipt designer", Group: receipts, Cat: "receipts"},
 		{Key: "settings-invoice", Icon: "receipt", Label: "Invoices", Group: receipts, Cat: "receipts"},

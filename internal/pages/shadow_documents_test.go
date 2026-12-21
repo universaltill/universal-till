@@ -274,7 +274,7 @@ func TestTender_AllowedMarketStillGetsTheReceipt(t *testing.T) {
 	h := newShadowDocsHarness(t, "GB", receiptPolicyAlways)
 	rec, _ := h.sell()
 	body := rec.Body.String()
-	if strings.Contains(body, `data-testid="sale-recorded"`) || !strings.Contains(body, `class="receipt-card"`) {
+	if strings.Contains(body, `data-testid="sale-recorded"`) || !strings.Contains(body, `data-testid="receipt-paper"`) {
 		t.Fatalf("GB tender must render the normal receipt, got: %s", body)
 	}
 	if got := h.printer.Settle(1); len(got) != 1 {

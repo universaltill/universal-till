@@ -32,14 +32,17 @@ run-name: play-publish ${{ inputs.version }} dry_run=${{ inputs.dry_run }}
 #
 # Three jobs, so no job holds more than one credential:
 #   build  no environment, no identity, no secret. Unsigned AAB -> check -> artifact.
-#   sign   environment play-internal + Azure OIDC: reads ONLY the upload-key
-#          secrets from the signing vault (identity unitill-play-upload-signer),
-#          jarsigns, uploads the signed AAB as an artifact. No Google identity.
-#   upload environment play-internal + Google WIF as service account
-#          play-releaser (Play: internal testing only). No signing key.
-# The owner approves twice per release (sign, then upload: both run in the
-# reviewed environment play-internal); artifacts live 7 days so a late approval
-# still finds them.
+#   sign   environment play-sign (main-only, NO required reviewer; owner decision
+#          2026-12-14, ADR-0194 amendment) + Azure OIDC: reads ONLY the
+#          upload-key secrets from the signing vault (identity
+#          unitill-play-upload-signer, whose federated credential trusts only
+#          environment play-sign), jarsigns, uploads the signed AAB as an
+#          artifact. No Google identity, so a signed bundle alone reaches nobody.
+#   upload environment play-internal (owner = required reviewer) + Google WIF as
+#          service account play-releaser (Play: internal testing only). No
+#          signing key, no Azure identity.
+# The owner approves ONCE per release (upload); artifacts live 7 days so a late
+# approval still finds them.
 # No stored credential anywhere: Azure and Google both take GitHub's OIDC token.
 #
 # Interface with the flavor card (#6409, android/app/build.gradle.kts and
@@ -53,7 +56,7 @@ run-name: play-publish ${{ inputs.version }} dry_run=${{ inputs.dry_run }}
 #
 # Variables (not secrets): GOOGLE_PLAY_WIF_PROVIDER, GOOGLE_PLAY_RELEASER_SA
 # (play-internal env), AZURE_PLAY_UPLOAD_CLIENT_ID, AZURE_TENANT_ID,
-# AZURE_PLAY_UPLOAD_VAULT_NAME (play-internal env). Terraform outputs of
+# AZURE_PLAY_UPLOAD_VAULT_NAME (play-sign env). Terraform outputs of
 # ut-infra; secret VALUES never appear in a repo, only names in the vault.
 on:
   workflow_dispatch:
@@ -217,12 +220,12 @@ jobs:
     if: ${{ !inputs.dry_run && github.repository == 'universaltill/universal-till' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment: play-internal
+    environment: play-sign
     permissions:
       contents: read
       id-token: write # OIDC to Azure only; this job has no Google identity
     steps:
-      # main (the dispatched ref, enforced by the environment), NOT the tag: the
+      # main (the dispatched ref, enforced by the environment play-sign), NOT the tag: the
       # scripts that run next to the key are reviewed code.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

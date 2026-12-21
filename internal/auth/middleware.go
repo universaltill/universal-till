@@ -73,6 +73,8 @@ func exempt(path string) bool {
 		"/api/sync/bearer/rotate",
 		// ut-docs#4711: the same tick's cleared-basket journal, syncTill-authed.
 		"/api/sync/cleared-baskets",
+		// Owner 2026-12-20: the same tick's comp/waste stock journal, syncTill-authed.
+		"/api/sync/shrinkage-stock",
 		// ut-docs#4566: a failed join withdraws its own enrolment with the
 		// bearer it was just issued, syncTill-authed in the handler.
 		"/api/sync/enroll/withdraw",
@@ -199,7 +201,7 @@ func exempt(path string) bool {
 		// makes on first use (internal/pages/sync_admin.go, SecretsKeyFetcher).
 		// syncTill-authed in the handler exactly like /api/sync/plugins.
 		// Omitting it here would silently leave every replica unable to open
-		// a synced Stripe/SumUp credential (the fetch is 401'd before the
+		// a synced payment provider credential (the fetch is 401'd before the
 		// handler's bearer check runs, and the setting reads as "not
 		// configured" forever) — the /api/sync/stock failure class this
 		// switch's own comment documents. TestSyncPullPathsAreExempt pins
@@ -484,7 +486,7 @@ func pluginJobPoll(r *http.Request) bool {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return false
 	}
-	if !r.URL.Query().Has("_job") {
+	if q := r.URL.Query(); !q.Has("_job") && !q.Has("_refresh") { // _refresh: a view document's own timer (G2)
 		return false
 	}
 	return strings.HasPrefix(r.URL.Path, "/plugin/") || r.URL.Path == identifyJobPollPath

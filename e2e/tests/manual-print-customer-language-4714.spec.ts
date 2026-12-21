@@ -69,7 +69,7 @@ test('Print on the receipt screen sends the kiosk customer\'s language', async (
   await expect(screenCard).toBeVisible();
   await page.emulateMedia({ media: 'print' });
   await expect(printCopy).toBeVisible();
-  await expect(printCopy).toContainText('Fiş #');
+  await expect(printCopy).toContainText(/Fiş\s+\d+/);
   await expect(screenCard).toBeHidden();
   await page.emulateMedia({ media: 'screen' });
 

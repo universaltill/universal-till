@@ -3,6 +3,7 @@ package pages
 import (
 	"encoding/json"
 	"fmt"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -49,6 +50,8 @@ var wantSplitTenderMsgAttrs = []string{
 	"cleared",
 	"filled",
 	"need-payment",
+	// ut-docs#8465: a card/other non-cash leg above what is due is refused.
+	"noncash-over",
 	"network-error",
 	"no-pending",
 	"payment-failed",
@@ -87,6 +90,7 @@ var splitTenderMsgLocaleKeys = map[string]string{
 	"cleared":            "tender.status.cleared",
 	"filled":             "tender.status.filled",
 	"need-payment":       "tender.status.need_payment",
+	"noncash-over":       "pos.toast.noncash_overtender", // ut-docs#8465
 	"network-error":      "tender.status.network_error",
 	// The empty state reuses the key the server-rendered markup already uses.
 	"no-pending":     "tender.no_pending",
@@ -158,7 +162,7 @@ func dataMsgAttrsOnSplitTenderCard(t *testing.T, page string) map[string]string 
 	out := map[string]string{}
 	re := regexp.MustCompile(`data-msg-([a-z-]+)="([^"]*)"`)
 	for _, m := range re.FindAllStringSubmatch(tag, -1) {
-		out[m[1]] = m[2]
+		out[m[1]] = html.UnescapeString(m[2]) // what the browser's dataset reads
 	}
 	return out
 }
@@ -338,7 +342,7 @@ func kebabToCamel(s string) string {
 // splitTenderMsgWeblatePending names attributes whose key is new and not yet
 // translated (ADR-0160: translations come from Weblate, never a code PR); they
 // must render the English fallback until the Weblate pack carries them.
-var splitTenderMsgWeblatePending = map[string]bool{"reader-required": true, "tip-exceeds": true, "tip-note": true, "tip-too-large": true}
+var splitTenderMsgWeblatePending = map[string]bool{"noncash-over": true, "reader-required": true, "tip-exceeds": true, "tip-note": true, "tip-too-large": true}
 
 func TestSplitTenderStatusStringsLocalize(t *testing.T) {
 	mux := newSplitTenderI18nMux(t)

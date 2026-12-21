@@ -11,6 +11,7 @@ import (
 // local_date, SalesByDay by created_at) stays on the day it was made.
 func TestMarkOwnLate_DayPlacementUnchanged_5777(t *testing.T) {
 	d := b8OpenDB(t, "own-late-day.db")
+	setReplica5923(t, d.DB)
 	ctx := context.Background()
 	repo, mirror := NewPOSRepo(d.DB), NewSalesMirrorRepo(d.DB)
 	now := time.Now()

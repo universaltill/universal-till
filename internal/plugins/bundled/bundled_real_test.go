@@ -170,6 +170,13 @@ func TestEmbeddedSetMatchesLock(t *testing.T) {
 		if _, err := readVerified(fsys, e.ID, "manifest.json", e.ManifestSHA256); err != nil {
 			t.Errorf("%s: %v", e.ID, err)
 		}
+		// Every pinned extra file (locales) too: embed_on.go embeds the
+		// directory, so this is the check that the whole locked set is there.
+		for rel, sum := range e.Files {
+			if _, err := readVerified(fsys, e.ID, rel, sum); err != nil {
+				t.Errorf("%s: %s: %v", e.ID, rel, err)
+			}
+		}
 	}
 }
 

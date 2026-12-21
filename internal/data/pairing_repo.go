@@ -98,14 +98,15 @@ func (r *PairingRepo) CreatePendingRequestForDevice(ctx context.Context, deviceN
 	}
 	defer func() { _ = tx.Rollback() }()
 	// Bound the queue (ut-docs#7461): expired rows first, then the requester's
-	// own older row, then count what is left. At the cap the rollback keeps
+	// own older row (any name: a till renamed on the joining side re-asks under
+	// the new name and its old-name request must not linger as a blocker), then count what is left. At the cap the rollback keeps
 	// the requester's old row.
 	if _, err := tx.ExecContext(ctx, `DELETE FROM pending_pairings WHERE expires_at < ?`, now.Format(time.RFC3339)); err != nil {
 		return "", fmt.Errorf("expire pending pairings: %w", err)
 	}
 	if requesterDeviceID != "" {
 		if _, err := tx.ExecContext(ctx,
-			`DELETE FROM pending_pairings WHERE requester_device_id = ? AND device_name = ? AND status = 'pending'`, requesterDeviceID, deviceName); err != nil {
+			`DELETE FROM pending_pairings WHERE requester_device_id = ? AND status = 'pending'`, requesterDeviceID); err != nil {
 			return "", fmt.Errorf("replace older pending pairings: %w", err)
 		}
 	}

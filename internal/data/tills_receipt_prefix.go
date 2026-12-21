@@ -105,30 +105,26 @@ func (r *TillsRepo) EnrolTillPrefix(ctx context.Context, name, bearerHash, role,
 	if err != nil {
 		return "", 0, "", fmt.Errorf("enrol till: %w", err)
 	}
-	var hwRaw string
-	if err = tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, TillNoHighWaterSettingsKey).Scan(&hwRaw); err != nil && err != sql.ErrNoRows {
-		return "", 0, "", fmt.Errorf("enrol till: read %s: %w", TillNoHighWaterSettingsKey, err)
+	highWater, nextFree, err := nextFreeTillNo(ctx, tx, used)
+	if err != nil {
+		return "", 0, "", fmt.Errorf("enrol till: %w", err)
 	}
-	err = nil
-	highWater, _ := strconv.Atoi(strings.TrimSpace(hwRaw)) // unset or unreadable: the scan below still counts
+	// Numbers the main till granted another till for its offline order letter
+	// (number_series order_till_no) are taken too, though no prefix shows it
+	// (ut-docs#8210, ADR-0259 D4): the new row's id is fresh, so every row is
+	// another till's.
+	letterNos, err := orderTillNosGranted(ctx, tx)
+	if err != nil {
+		return "", 0, "", fmt.Errorf("enrol till: %w", err)
+	}
 	granted := ""
-	if n := tillNoOf(requestedPrefix); n > 0 && !used[fmt.Sprintf("T%d-", n)] && !used[fmt.Sprintf("%d-", n)] {
+	if n := tillNoOf(requestedPrefix); n > 0 && !used[fmt.Sprintf("T%d-", n)] && !used[fmt.Sprintf("%d-", n)] && !letterNos[n] {
 		// A till keeps the prefix it has for life, T<n>- or <n>- (it is also
 		// its invoice series), never renamed on re-join.
 		tillNo = n
 		granted = strings.TrimSpace(requestedPrefix)
 	} else {
-		// The till count includes the row inserted above, so the old rule's
-		// len(tills)+1 is count+1.
-		var count int
-		if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM tills`).Scan(&count); err != nil {
-			return "", 0, "", fmt.Errorf("enrol till: count tills: %w", err)
-		}
-		last := max(highWater, count, 1)
-		for p := range used {
-			last = max(last, tillNoOf(p))
-		}
-		tillNo = last + 1
+		tillNo = nextFree
 	}
 	if tillNo > maxTillNo {
 		return "", 0, "", fmt.Errorf("enrol till: no till number left (highest granted %d)", tillNo-1)
@@ -151,6 +147,36 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
 		return "", 0, "", fmt.Errorf("enrol till: commit: %w", err)
 	}
 	return id, tillNo, granted, nil
+}
+
+// nextFreeTillNo is the section A rule: the next till number is above the
+// high-water mark, the till count (a row just inserted counts), 1 and every
+// number in the prefixes `used` (receiptPrefixesInUse). It returns the
+// high-water mark read, too. The caller holds the write lock (BeginTx).
+func nextFreeTillNo(ctx context.Context, tx *sql.Tx, used map[string]bool) (highWater, next int, err error) {
+	var hwRaw string
+	if err = tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, TillNoHighWaterSettingsKey).Scan(&hwRaw); err != nil && err != sql.ErrNoRows {
+		return 0, 0, fmt.Errorf("read %s: %w", TillNoHighWaterSettingsKey, err)
+	}
+	highWater, _ = strconv.Atoi(strings.TrimSpace(hwRaw)) // unset or unreadable: the scan below still counts
+	var count int
+	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM tills`).Scan(&count); err != nil {
+		return 0, 0, fmt.Errorf("count tills: %w", err)
+	}
+	last := max(highWater, count, 1)
+	for p := range used {
+		last = max(last, tillNoOf(p))
+	}
+	// Also above every number granted for an offline order letter (ut-docs#8210),
+	// even where the high-water mark was lowered or never raised.
+	var maxGranted sql.NullInt64
+	if err = tx.QueryRowContext(ctx, `SELECT MAX(last) FROM number_series WHERE kind = ?`, orderTillNoSeriesKind).Scan(&maxGranted); err != nil {
+		return 0, 0, fmt.Errorf("read granted order till numbers: %w", err)
+	}
+	if maxGranted.Valid {
+		last = max(last, int(maxGranted.Int64))
+	}
+	return highWater, last + 1, nil
 }
 
 // receiptPrefixesInUse is every T<n>- receipt prefix this main till knows to

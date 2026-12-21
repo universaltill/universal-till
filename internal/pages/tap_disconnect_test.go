@@ -178,7 +178,7 @@ func TestTellNativeResolver_BoundedOnDetachedCtx(t *testing.T) {
 	t.Cleanup(func() { nativeResolveTimeout = old })
 
 	req := auth.WithUser(httptest.NewRequest(http.MethodPost, "/x", nil), e.manager)
-	f := tapFacts{HaveRow: true, Attempt: data.PaymentAttempt{Provider: devicepay.ProviderStripe}}
+	f := tapFacts{HaveRow: true, Attempt: data.PaymentAttempt{Provider: "stripe"}}
 	f.Leg.RequestID = "k"
 	done := make(chan struct{})
 	go func() {

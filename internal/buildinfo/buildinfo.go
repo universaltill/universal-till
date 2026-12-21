@@ -60,6 +60,21 @@ func init() {
 // scripts/ci/resolve-marketplace-key.sh.
 var MarketplacePublicKey = ""
 
+// FirstPartyPublisherKey is Universal Till's own plugin-publisher Ed25519
+// public key (64 hex characters), compiled into release builds:
+//
+//	-ldflags "-X github.com/universaltill/universal-till/internal/buildinfo.FirstPartyPublisherKey=<hex>"
+//
+// The marketplace signs EVERY plugin with MarketplacePublicKey's key, so that
+// signature alone cannot say "ours". A first-party release also carries
+// publisher_signature by this key (plugins.IsFirstPartyRelease); a till that
+// grants a first-party-only capability (Tap to Pay, ADR-0266 E266-1) checks
+// it and never relies on the marketplace having reserved the id prefix right.
+// Empty = no plugin is first-party (fail closed), except in a -tags
+// devplugins build, which falls back to the reserved id prefix for local
+// hand tests. Nothing reads the environment.
+var FirstPartyPublisherKey = ""
+
 // ReleasesBaseURL is the releases API collection this build's update check
 // polls and its self-updater downloads from (ut-docs#4080), without
 // "/latest": an independent operator's build stamps its own:

@@ -5,7 +5,7 @@ section: Everyday selling
 order: 22
 public: true
 summary: Get this iPhone ready to take card payments by tapping a card or phone on it, and know what the cashier sees after a tap.
-keywords: [tap to pay, additional till, refund, iphone, contactless, card, stripe, apple, terms, allow card taps, declined, pin]
+keywords: [tap to pay, additional till, refund, iphone, contactless, card, card provider, apple, terms, allow card taps, declined, pin]
 routes: [/settings/tap-to-pay, /settings/tap-to-pay/status]
 ---
 
@@ -17,12 +17,12 @@ Tap to Pay on iPhone lets this iPhone take a contactless card or phone payment w
 
 1. Open **Settings → Payments** and tap **Tap to Pay on iPhone**. The page shows four steps and a status at the top: **Ready**, **Getting ready**, **Needs setup** or **Not available**. The next step to do and its button are shown at the top, under the status.
 2. **This iPhone** is checked for you. It needs an iPhone XS or newer with up-to-date software.
-3. Tap **Allow card taps** and confirm. This lets the Stripe payment method start a card tap on this iPhone and talk to Stripe's payment service. Only a manager or admin can do it, and the Stripe payment method must be turned on in **Plugins** first; if it isn't, the page says so under the button. The change is recorded with your name.
+3. Tap **Allow card taps** and confirm. This lets the card payment method start a card tap on this iPhone and talk to its payment provider. Only a manager or admin can do it, and a card payment plugin that offers Tap to Pay must be turned on in **Plugins** first; if it isn't, the page says so under the button. Only Universal Till's own card payment plugins can take card taps. If more than one of them offers Tap to Pay, choose the one this iPhone uses under **Card payment plugin for Tap to Pay on this iPhone** and tap **Use this one** first. The change is recorded with your name.
 4. Tap **Set up**. The button stays off, with a line telling you why, until card taps are allowed. Apple asks you to accept its terms for Tap to Pay on iPhone and may ask for location access. Follow the steps on the iPhone screen; it can take a minute.
-5. **Stripe account**: if Stripe is not set up yet, tap **Set up in my.universaltill.com**. It opens in your browser, where you finish with Stripe. Then come back and tap **Check status** (the page also checks when you return to it). If Stripe needs more, the button says **Continue in my.universaltill.com**. Shops that use their own Stripe key see no button; add or change that key in the shop's online account. With no internet the button stays off and says so. Only a manager or admin sees it, and the App Store version of the app shows a line asking the shop owner instead.
+5. **Card payment account**: if card payments are not set up yet, tap **Set up in my.universaltill.com**. It opens in your browser, where you finish with your card payment provider. Then come back and tap **Check status** (the page also checks when you return to it). If the provider needs more, the button says **Continue in my.universaltill.com**. Shops that use their own provider key see no button; add or change that key in the shop's online account. With no internet the button stays off and says so. Only a manager or admin sees it, and the App Store version of the app shows a line asking the shop owner instead.
 6. Tap **How to take a tap** to see Apple's short guide for staff.
 
-When all four steps say **Done** the status shows **Ready**, and **Tap to Pay on iPhone** appears with the other ways to pay. Until then it is not offered to cashiers. A **Test mode** tag means the Stripe account is a test account and no real money moves.
+When all four steps say **Done** the status shows **Ready**, and **Tap to Pay on iPhone** appears with the other ways to pay. Until then it is not offered to cashiers. A **Test mode** tag means the card payment account is a test account and no real money moves.
 
 ## At the till
 
@@ -34,7 +34,7 @@ After the customer taps, the till shows one of these:
 - **Payment not confirmed**: the till could not learn the result. It may have been charged, so use **Check again** before taking any other payment.
 - **Could not start the payment. Nothing was charged.** Try again or use another method. If it says Tap to Pay isn't set up yet, ask a manager to finish the steps above.
 
-Stripe charges its own fee for each tap.
+Your card payment provider charges its own fee for each tap.
 
 The button keeps the name "Tap to Pay on iPhone"; it cannot be renamed.
 
@@ -59,10 +59,10 @@ An additional till takes card taps on its own iPhone, set up the same four steps
 - **This version of the app can't take Tap to Pay** — install the app from the App Store.
 - **This iPhone is busy with a payment or another setup** — wait for it to finish, then try again.
 - **It was cancelled on the iPhone screen** — tap **Set up** to start again.
-- **Apple or Stripe reported a problem** — try again. If it keeps happening, send support the code under **Details for support**.
+- **Apple or your card payment provider reported a problem** — try again. If it keeps happening, send support the code under **Details for support**.
 - **The payment service isn't answering right now** — try again in a few minutes. The page never treats this as "not set up".
 - **Card payments aren't switched on for this shop yet** — switch them on in the shop's online account.
-- **No Stripe account is connected to this shop** — connect one in the shop's online account.
+- **No card payment account is connected to this shop** — connect one in the shop's online account.
 - **Can't reach the payment service** — there is no internet connection. Check it and open the page again. The page never treats this as "not set up".
 
 See [Payments](/help/payments) for how a cashier pays with a card.

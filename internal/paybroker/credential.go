@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,11 +14,12 @@ import (
 	"github.com/universaltill/universal-till/internal/logging"
 )
 
-// The Stripe App access token (ADR-0260, card #8204). A shop that installed
-// the Universal Till Stripe App has no secret key on the till: the main (or
-// standalone) till asks the cloud for a short-lived token with its ADR-0116
-// device credential (POST .../payments/stripe/credential) and hands it, per
-// call, to the payment plugin as `host_credential` plus `host_mode`.
+// A provider's connection access token (ADR-0260, card #8204, provider
+// framework card 6). A shop that connected a provider's app has no secret key
+// on the till: the main (or standalone) till asks the cloud for a short-lived
+// token with its ADR-0116 device credential
+// (POST .../integrations/{provider}/credential, cloud contract 2026-12-16) and hands it, per call, to the payment plugin as
+// `host_credential` plus `host_mode`. One slot per provider id.
 //
 // Rules, all pinned by credential_test.go:
 //   - the token lives in this process's memory only: never written to disk,
@@ -64,6 +66,7 @@ type Credential struct {
 	ExpiresAt    time.Time
 	LiveMode     bool
 	AccountLabel string
+	FetchedAt    time.Time
 }
 
 // Token is the access token. Hand it to the plugin call and nothing else.
@@ -84,102 +87,182 @@ func (c Credential) MarshalJSON() ([]byte, error) {
 	return []byte(`{"redacted":true}`), nil
 }
 
+// slot is one provider's token state (ADR-0260, framework card 6). Slots are
+// keyed by the provider id (a payment plugin's entry key); core carries no list
+// of providers. The map is bounded.
+type slot struct {
+	mu      sync.Mutex // one fetch at a time; also guards the fields below
+	gen     atomic.Uint64
+	cur     Credential
+	have    bool
+	blocked time.Time
+	strikes int
+	seenGen uint64 // the gen the held token and backoff belong to
+	fail    string // kind of the last failed pull ("" after a good one)
+}
+
+// MaxProviderSlots bounds how many providers may hold a token at once.
+const MaxProviderSlots = 16
+
 var (
-	credMu      sync.Mutex // one fetch at a time; also guards the fields below
-	credCur     Credential
-	credHave    bool
-	credBlocked time.Time
-	credStrikes int
-	credNow     = time.Now
-	credGate    func(context.Context) bool
-	credSeenGen uint64 // the credGen the held token and backoff belong to
+	slotsMu  sync.Mutex // guards slots and credGate; never held across a fetch
+	slots    = map[string]*slot{}
+	credNow  = time.Now
+	credGate func(context.Context) bool
 )
 
-// credGen is the generation of the shop's credential source (ADR-0260 s3,
-// ut-docs#8214). ForgetHostCredential bumps it lock-free; HostCredential
-// notices the move and starts clean.
-var credGen atomic.Uint64
+// slotFor returns provider's slot; create=false never adds one.
+func slotFor(provider string, create bool) (*slot, bool) {
+	slotsMu.Lock()
+	defer slotsMu.Unlock()
+	if s, ok := slots[provider]; ok {
+		return s, true
+	}
+	if !create || !ValidProvider(provider) || len(slots) >= MaxProviderSlots {
+		return nil, false
+	}
+	s := &slot{}
+	slots[provider] = s
+	return s, true
+}
 
-// ForgetHostCredential drops the held token and any backoff, effective on the
-// next HostCredential call: the shop's credential source was written, so the
-// token belongs to a source that may no longer apply. Never blocks (it runs on
-// settings write paths, some inside a transaction), so it takes no lock: a
-// fetch already in flight finishes, answers its one caller and is not kept.
-func ForgetHostCredential() { credGen.Add(1) }
+// ForgetHostCredential drops provider's held token and backoff, effective on
+// the next HostCredential call (provider "" = every provider): the shop's
+// credential source or account changed, so the token belongs to a source that
+// may no longer apply (disconnect, reconnect). Never blocks on an in-flight
+// fetch (it runs on settings write paths, some inside a transaction): that
+// fetch finishes, answers its one caller and is not kept.
+func ForgetHostCredential(provider string) {
+	slotsMu.Lock()
+	defer slotsMu.Unlock()
+	for id, s := range slots {
+		if provider == "" || provider == id {
+			s.gen.Add(1)
+		}
+	}
+}
 
 // SetCredentialGate installs the role check (internal/pages wires it at
 // boot): true only on a main or standalone till. nil refuses everything.
 func SetCredentialGate(fn func(context.Context) bool) {
-	credMu.Lock()
-	defer credMu.Unlock()
+	slotsMu.Lock()
+	defer slotsMu.Unlock()
 	credGate = fn
-	// A new gate starts a new session: forget the token and any backoff.
-	credCur, credHave = Credential{}, false
-	credBlocked, credStrikes = time.Time{}, 0
-	credSeenGen = credGen.Load()
+	// A new gate starts a new session: forget every token and backoff.
+	slots = map[string]*slot{}
 }
 
-// InvalidateHostCredential drops the held token (the plugin answered
+// InvalidateHostCredential drops provider's held token (the plugin answered
 // invalid_host_credential); the next HostCredential fetches a new one.
-func InvalidateHostCredential() {
-	credMu.Lock()
-	defer credMu.Unlock()
-	credCur, credHave = Credential{}, false
+func InvalidateHostCredential(provider string) {
+	s, ok := slotFor(provider, false)
+	if !ok {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cur, s.have = Credential{}, false
 }
 
-// HostCredential returns a token with at least RefetchMargin left, asking the
-// cloud only when it must, with one bounded call.
-func HostCredential(ctx context.Context) (Credential, error) {
-	credMu.Lock()
-	defer credMu.Unlock()
-	if credGate == nil || !credGate(ctx) {
-		credCur, credHave = Credential{}, false
+// HostCredential returns provider's token with at least RefetchMargin left,
+// asking the cloud only when it must, with one bounded call.
+func HostCredential(ctx context.Context, provider string) (Credential, error) {
+	return hostCredential(ctx, provider, false)
+}
+
+// PrefetchHostCredential keeps provider's held token fresh in the background
+// (ADR-0260 amendment 2b C.6): it fetches when nothing is held or when less
+// than half of the token's life is left, and never otherwise. A failure keeps
+// the held token (it serves until it expires) and is reported in
+// CredentialHealth. Same role gate, backoff and bound as HostCredential.
+func PrefetchHostCredential(ctx context.Context, provider string) error {
+	_, err := hostCredential(ctx, provider, true)
+	return err
+}
+
+func hostCredential(ctx context.Context, provider string, prefetch bool) (Credential, error) {
+	slotsMu.Lock()
+	gate := credGate
+	slotsMu.Unlock()
+	if gate == nil || !gate(ctx) {
+		if s, ok := slotFor(provider, false); ok {
+			s.mu.Lock()
+			s.cur, s.have = Credential{}, false
+			s.mu.Unlock()
+		}
 		return Credential{}, ErrCredentialRole
 	}
-	g := credGen.Load()
-	if g != credSeenGen {
-		credCur, credHave = Credential{}, false
-		credBlocked, credStrikes = time.Time{}, 0
-		credSeenGen = g
+	if !ValidProvider(provider) {
+		return Credential{}, ErrNotAllowed
 	}
+	s, ok := slotFor(provider, true)
+	if !ok {
+		return Credential{}, ErrCredentialUnavailable
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if g := s.gen.Load(); g != s.seenGen {
+		s.cur, s.have = Credential{}, false
+		s.blocked, s.strikes, s.fail = time.Time{}, 0, ""
+		s.seenGen = g
+	}
+	g := s.seenGen
 	now := credNow()
-	if credHave && credCur.ExpiresAt.Sub(now) >= RefetchMargin {
-		return credCur, nil
+	margin := RefetchMargin
+	if prefetch && s.have && !s.cur.FetchedAt.IsZero() {
+		if half := s.cur.ExpiresAt.Sub(s.cur.FetchedAt) / 2; half > margin {
+			margin = half
+		}
 	}
-	if now.Before(credBlocked) {
+	if s.have && s.cur.ExpiresAt.Sub(now) >= margin {
+		return s.cur, nil
+	}
+	if now.Before(s.blocked) {
+		if prefetch {
+			return Credential{}, ErrCredentialBackoff
+		}
 		// A token that has not actually expired still beats no token.
-		if credHave && now.Before(credCur.ExpiresAt) {
-			return credCur, nil
+		if s.have && now.Before(s.cur.ExpiresAt) {
+			return s.cur, nil
 		}
 		return Credential{}, ErrCredentialBackoff
 	}
 	cctx, cancel := context.WithTimeout(ctx, CredentialTimeout)
 	defer cancel()
-	out, err := Call(cctx, CallerCore, "stripe", "credential", []byte(`{}`)) // core-neutral:allow ADR-0260 the credential op is a Stripe broker op; the allow-list in Allowed() keys on provider
+	out, err := send(cctx, CallerCore, http.MethodPost, "/v1/integrations/"+provider+"/credential", "app_till_credential", []byte(`{}`))
 	if err != nil {
 		var he *HTTPError
 		switch {
 		case errors.As(err, &he) && he.Status == 429:
-			credBlocked = now.Add(backoffRate)
+			s.blocked = now.Add(backoffRate)
+			s.fail = FailureOther
 		case errors.As(err, &he) && he.Status == 403:
-			credStrikes++
-			d := backoffForbidden << uint(min(credStrikes-1, 3))
-			credBlocked = now.Add(minDur(d, backoffMax))
+			s.fail = FailureRefused
+			s.strikes++
+			d := backoffForbidden << uint(min(s.strikes-1, 3))
+			s.blocked = now.Add(minDur(d, backoffMax))
 		case errors.As(err, &he):
-			credBlocked = now.Add(backoffOther)
+			s.blocked = now.Add(backoffOther)
+			s.fail = FailureOther
 		default:
-			credBlocked = now.Add(backoffOffline)
+			s.blocked = now.Add(backoffOffline)
+			s.fail = FailureOffline
 		}
 		logging.L().Warnf("paybroker: host credential not pulled: %s", credReason(err))
 		return Credential{}, ErrCredentialUnavailable
 	}
 	c, ok := parseCredential(out, now)
 	if !ok {
-		credBlocked = now.Add(backoffOther)
+		s.blocked = now.Add(backoffOther)
+		s.fail = FailureOther
 		logging.L().Warnf("paybroker: host credential answer unusable")
 		return Credential{}, ErrCredentialUnavailable
 	}
-	credCur, credHave, credStrikes, credBlocked = c, true, 0, time.Time{}
+	if s.gen.Load() != g {
+		// Forgotten while the call was in flight: answer this caller, keep nothing.
+		return c, nil
+	}
+	s.cur, s.have, s.strikes, s.blocked, s.fail = c, true, 0, time.Time{}, ""
 	return c, nil
 }
 
@@ -224,5 +307,44 @@ func parseCredential(raw []byte, now time.Time) (Credential, bool) {
 	if rs := []rune(label); len(rs) > maxLabelLen {
 		label = string(rs[:maxLabelLen])
 	}
-	return Credential{token: a.Token, ExpiresAt: exp, LiveMode: a.LiveMode, AccountLabel: label}, true
+	return Credential{token: a.Token, ExpiresAt: exp, LiveMode: a.LiveMode, AccountLabel: label, FetchedAt: now}, true
+}
+
+// Kinds of failed pull CredentialHealth reports.
+const (
+	FailureOffline = "offline" // the cloud could not be reached
+	FailureRefused = "refused" // 403: the cloud refuses this till (reconnect needed)
+	FailureOther   = "other"   // any other answer, or one that was unusable
+)
+
+// Health is what the connect screen shows about the held token. It never
+// carries the token.
+type Health struct {
+	Held         bool
+	ExpiresAt    time.Time
+	Mode         string
+	AccountLabel string
+	Failure      string // kind of the last failed pull, "" after a good one
+}
+
+// CredentialHealth reads the held token's state without asking the cloud.
+// An expired token is not held.
+func CredentialHealth(provider string) Health {
+	if IsRelay(provider) {
+		return relayHealth(provider)
+	}
+	s, ok := slotFor(provider, false)
+	if !ok {
+		return Health{}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.gen.Load() != s.seenGen {
+		return Health{} // forgotten (source changed, Disconnect): nothing held, no old failure
+	}
+	h := Health{Failure: s.fail}
+	if s.have && credNow().Before(s.cur.ExpiresAt) {
+		h.Held, h.ExpiresAt, h.Mode, h.AccountLabel = true, s.cur.ExpiresAt, s.cur.Mode(), s.cur.AccountLabel
+	}
+	return h
 }

@@ -108,6 +108,10 @@ func ParseStoredTime(s string) (time.Time, bool) {
 	if t, err := time.ParseInLocation("2006-01-02 15:04:05", s, time.UTC); err == nil {
 		return t, true
 	}
+	// A zone-less ISO stamp with optional fractional seconds (card_readers.last_used_at).
+	if t, err := time.ParseInLocation("2006-01-02T15:04:05", s, time.UTC); err == nil {
+		return t, true
+	}
 	return time.Time{}, false
 }
 

@@ -6,6 +6,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/universaltill/universal-till/internal/db"
 )
 
 // ADR-0259.
@@ -347,4 +349,154 @@ func TestOrderNoInForce_AdditionalTillNeverLatches(t *testing.T) {
 	if err := dbx.d.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM number_series WHERE kind = 'order_no_gate'`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("gate rows = %d (%v), want none", n, err)
 	}
+}
+
+// ADR-0259 D3: the counter and the idempotency token live in the database, so
+// a restart neither reuses a number nor spends a second one on a retry.
+func TestIssueLocationDisplayNo_RestartKeepsCounterAndToken(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	setRestoreSetting(t, dbx, SaleDisplayNoSchemeKey, DisplayNoSchemeLifetimeNoReset)
+	ctx := context.Background()
+	for i, sale := range []string{"s1", "s2"} {
+		n, err := dbx.repo.IssueLocationDisplayNo(ctx, nil, sale, "")
+		if err != nil || n != strconv.Itoa(i+1) {
+			t.Fatalf("%s = %q, %v, want %d", sale, n, err, i+1)
+		}
+	}
+	// A restart: close the database and reopen the same file; nothing but the
+	// file carries over.
+	var path string
+	if err := dbx.d.DB.QueryRowContext(ctx, `SELECT file FROM pragma_database_list WHERE name = 'main'`).Scan(&path); err != nil || path == "" {
+		t.Fatalf("database file path = %q, %v", path, err)
+	}
+	if err := dbx.d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := db.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reopened.Close() })
+	fresh := NewPOSRepo(reopened.DB)
+	if n, err := fresh.IssueLocationDisplayNo(ctx, nil, "s2", ""); err != nil || n != "2" {
+		t.Fatalf("retry of s2 after restart = %q, %v, want the same 2", n, err)
+	}
+	if n, err := fresh.IssueLocationDisplayNo(ctx, nil, "s3", ""); err != nil || n != "3" {
+		t.Fatalf("s3 after restart = %q, %v, want 3 (counter kept, retry spent no number)", n, err)
+	}
+}
+
+// ADR-0259 D3/D4: the location sequence restarts at a day close under
+// trading_period_reset and keeps going under lifetime_no_reset.
+func TestIssueLocationDisplayNo_DayClose(t *testing.T) {
+	cases := []struct {
+		name     string
+		lifetime bool
+		heldOld  bool
+		want     string
+	}{
+		{"reset", false, true, "1"},
+		{"lifetime", true, false, "4"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dbx := newPOSLifecycleTestDB(t)
+			if tc.lifetime {
+				setRestoreSetting(t, dbx, SaleDisplayNoSchemeKey, DisplayNoSchemeLifetimeNoReset)
+			}
+			ctx := context.Background()
+			for i, sale := range []string{"s1", "s2", "s3"} {
+				if n, err := dbx.repo.IssueLocationDisplayNo(ctx, nil, sale, ""); err != nil || n != strconv.Itoa(i+1) {
+					t.Fatalf("%s = %q, %v, want %d", sale, n, err, i+1)
+				}
+			}
+			if tc.heldOld {
+				// Still open, but from before the close: it must not block 1.
+				openOrder(t, dbx, "old", "1", time.Now().AddDate(0, 0, -2))
+			}
+			closeDay(t, dbx, 1)
+			n, err := dbx.repo.IssueLocationDisplayNo(ctx, nil, "s4", "")
+			if err != nil || n != tc.want {
+				t.Fatalf("after the close s4 = %q, %v, want %q", n, err, tc.want)
+			}
+			next := "2"
+			if tc.lifetime {
+				next = "5"
+			}
+			if n, err := dbx.repo.IssueLocationDisplayNo(ctx, nil, "s5", ""); err != nil || n != next {
+				t.Fatalf("s5 = %q, %v, want %q", n, err, next)
+			}
+		})
+	}
+}
+
+// ADR-0259 D3/D4: the lane (letter) and the location counter wrap past the
+// numbers that still hold an open order, never past a different range.
+func TestOrderNoHeldSkips_LaneAndCounter(t *testing.T) {
+	ctx := context.Background()
+	next := func(t *testing.T, dbx *posTestDB, f func() (string, error), want ...string) {
+		t.Helper()
+		for i, w := range want {
+			got, err := f()
+			if err != nil || got != w {
+				t.Fatalf("number %d = %q, %v, want %q", i+1, got, err, w)
+			}
+		}
+	}
+	lane := func(dbx *posTestDB) func() (string, error) {
+		return func() (string, error) { return dbx.repo.NextOfflineDisplayNo(ctx, nil) }
+	}
+	loc := func(dbx *posTestDB) func() (string, error) {
+		return func() (string, error) { return dbx.repo.IssueLocationDisplayNo(ctx, nil, "", "") }
+	}
+	laneDB := func(t *testing.T, lifetime bool) *posTestDB {
+		dbx := newPOSLifecycleTestDB(t)
+		setRestoreSetting(t, dbx, "sync.receipt_prefix", "2-")
+		if lifetime {
+			setRestoreSetting(t, dbx, SaleDisplayNoSchemeKey, DisplayNoSchemeLifetimeNoReset)
+		}
+		return dbx
+	}
+
+	t.Run("lane day close", func(t *testing.T) {
+		dbx := laneDB(t, false)
+		next(t, dbx, lane(dbx), "B1", "B2", "B3", "B4", "B5")
+		closeDay(t, dbx, 1)
+		next(t, dbx, lane(dbx), "B1")
+	})
+	t.Run("lane wrap skips own held", func(t *testing.T) {
+		dbx := laneDB(t, true)
+		if err := storeSeries(ctx, dbx.d.DB, numberKindOrder, "lane", 98, ""); err != nil {
+			t.Fatal(err)
+		}
+		openOrder(t, dbx, "h", "B1", time.Now())
+		next(t, dbx, lane(dbx), "B99", "B2")
+	})
+	t.Run("plain held does not block lane", func(t *testing.T) {
+		dbx := laneDB(t, true)
+		if err := storeSeries(ctx, dbx.d.DB, numberKindOrder, "lane", 98, ""); err != nil {
+			t.Fatal(err)
+		}
+		openOrder(t, dbx, "h", "1", time.Now())
+		next(t, dbx, lane(dbx), "B99", "B1")
+	})
+	t.Run("location wrap skips held counter order", func(t *testing.T) {
+		dbx := newPOSLifecycleTestDB(t)
+		setRestoreSetting(t, dbx, SaleDisplayNoSchemeKey, DisplayNoSchemeLifetimeNoReset)
+		setRestoreSetting(t, dbx, "sync.receipt_prefix", "1-")
+		if err := storeSeries(ctx, dbx.d.DB, numberKindOrder, "loc:", 998, ""); err != nil {
+			t.Fatal(err)
+		}
+		o, err := NewKioskCounterOrdersRepo(dbx.d.DB).Create(ctx, KioskCounterOrder{
+			Status: KioskCounterOrderStatusHeld,
+			Lines:  []KioskCounterOrderLine{{Name: "Tea", Qty: 1}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if o.DisplayNo != "C-1" {
+			t.Fatalf("counter order = %q, want C-1", o.DisplayNo)
+		}
+		next(t, dbx, loc(dbx), "999", "2")
+	})
 }

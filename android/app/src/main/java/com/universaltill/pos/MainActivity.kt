@@ -39,6 +39,7 @@ import android.view.MotionEvent
 import android.view.PixelCopy
 import android.view.View
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
@@ -65,6 +66,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.os.LocaleListCompat
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -96,7 +98,7 @@ import mobile.KioskBridge as GoKioskBridge
  * no-op for the running till, not just "restarts fast."
  */
 class MainActivity : SelfUpdateActivity() {
-    private lateinit var webView: WebView
+    private lateinit var webView: TillWebView
     private var lastRendererGoneAt = -60_000L
 
     /** On-reader app only. Stops the server (db closed, a staged join applies at the next start), relaunches, exits. */
@@ -167,8 +169,11 @@ class MainActivity : SelfUpdateActivity() {
 
     // ut-docs#8000: pure pin decisions (ready gate, ask once per kiosk
     // entry, hand-off once, escape geometry) live in KioskPinLogic so they
-    // are JVM-testable.
-    private val pinLogic = KioskPinLogic()
+    // are JVM-testable. ADR-0251 follow-up (ut-docs#7999): the instance is
+    // the process-level [kioskEntry]'s, so "asked once this kiosk entry"
+    // survives an Activity recreation (language change).
+    private val pinLogic: KioskPinLogic
+        get() = kioskEntry.logic
     private val escapeHandler = Handler(Looper.getMainLooper())
     private val escapeRunnable = Runnable {
         KioskPinLogic.escapeUrl(allowedHost)?.let {
@@ -615,9 +620,16 @@ class MainActivity : SelfUpdateActivity() {
     // pinned. onPageFinished deliberately leaves the pin alone on the
     // manager-facing pages for exactly that reason; onResume has to agree
     // with it.
-    // @Volatile: the print bridge reads it on the JavaBridge thread (ut-docs#6153).
-    @Volatile
-    private var kioskPinned = false
+    // @Volatile: the print bridge reads it on the JavaBridge thread (ut-docs#6153);
+    // the backing field is KioskEntryState.pinned, which is @Volatile.
+    // ADR-0251 follow-up (ut-docs#7999): held per PROCESS in [kioskEntry], not
+    // per Activity, so a language change (which recreates this Activity) keeps
+    // the accepted pin instead of releasing it in onResume and asking again.
+    private var kioskPinned: Boolean
+        get() = kioskEntry.pinned
+        set(value) {
+            kioskEntry.pinned = value
+        }
 
     /** ut-docs#6153: elapsedRealtime when the open print dialog started; 0 = none. */
     private val printInFlightSince = AtomicLong(0L)
@@ -695,8 +707,9 @@ class MainActivity : SelfUpdateActivity() {
      * again, so an unlock nobody follows up on heals itself. Monotonic clock
      * on purpose: a wall-clock change must not stretch the window.
      *
-     * Not saved across an Activity recreation, like [kioskPinned] itself: a
-     * recreated Activity starts with the window closed, the safe direction.
+     * Not saved across an Activity recreation (unlike [kioskPinned], which is
+     * process-level since ut-docs#7999): a recreated Activity starts with the
+     * window closed, the safe direction.
      */
     private var remoteUnlockWindowUntil = 0L
 
@@ -802,7 +815,39 @@ class MainActivity : SelfUpdateActivity() {
      * `print` (ut-docs#6153) is covered by the same reasoning: it takes no
      * argument and prints only the page this WebView already shows.
      */
+    /**
+     * Owner 2026-12-16 (two keyboards during first-run setup on a tablet):
+     * while the page says our on-screen keyboard is the one in use
+     * (osk.js calls [KioskBridge.setSystemKeyboardBlocked]), the system
+     * keyboard is hidden whenever it appears. Reset on every page start, so a
+     * page that does not load osk.js (nothing calls the bridge) keeps the
+     * system keyboard as its only keyboard. Since 1220 the block is also in
+     * [TillWebView] itself: no text editor and no InputConnection while
+     * blocked, so the system keyboard never starts to show. Hardware keyboards
+     * and scanners that type as a keyboard send key events and keep working;
+     * an input service that delivers text through the InputConnection instead
+     * gets nothing while blocked (review 1220 S6, check on hardware). The till's Display setting
+     * "On-screen keyboard: Off" makes osk.js send false, so a shop that wants
+     * the device keyboard (e.g. Chinese input) keeps it.
+     */
+    @Volatile private var systemKeyboardBlocked = false
+
+    private fun hideSystemKeyboard() {
+        if (!::webView.isInitialized) return
+        WindowCompat.getInsetsController(window, webView).hide(WindowInsetsCompat.Type.ime())
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.hideSoftInputFromWindow(webView.windowToken, 0)
+    }
+
     private inner class KioskBridge {
+        /** Owner 2026-12-16: osk.js says whether our keyboard is in use (see [systemKeyboardBlocked]). */
+        @JavascriptInterface
+        fun setSystemKeyboardBlocked(blocked: Boolean) {
+            systemKeyboardBlocked = blocked
+            runOnUiThread { if (::webView.isInitialized) webView.systemKeyboardBlocked = blocked }
+            if (SystemKeyboardLogic.shouldHide(blocked, imeVisible = true)) runOnUiThread { hideSystemKeyboard() }
+        }
+
         /**
          * ut-docs#6153: Android System WebView ignores window.print(). Opens the
          * system print dialog for THIS WebView's current page. Takes no argument,
@@ -1761,6 +1806,8 @@ class MainActivity : SelfUpdateActivity() {
      */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        // Owner 2026-12-16: back from a dialog or another app with a field focused.
+        if (hasFocus && systemKeyboardBlocked) hideSystemKeyboard()
         if (!hasFocus || !kioskPinned) return
         val state = lockTaskModeState()
         when {
@@ -1834,11 +1881,21 @@ class MainActivity : SelfUpdateActivity() {
         selfUpdateOnCreate()
 
         webView = findViewById(R.id.webview)
+        // Owner 2026-12-16: hide the system keyboard the moment it shows while
+        // our own keyboard is the one in use (see systemKeyboardBlocked).
+        ViewCompat.setOnApplyWindowInsetsListener(webView) { v, insets ->
+            val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
+            if (SystemKeyboardLogic.shouldHide(systemKeyboardBlocked, imeVisible)) v.post { hideSystemKeyboard() }
+            ViewCompat.onApplyWindowInsets(v, insets)
+        }
         // Debug builds only: lets chrome://inspect attach (adb forward) to see the real page on a device whose WebView
         // is too old for some CSS (ut-docs#7093: color-mix on the S710). Never in a release build.
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
         statusView = findViewById(R.id.status)
         pinWarning = findViewById(R.id.pin_warning)
+        // ut-docs#7999: this instance now owns the process-level kiosk entry;
+        // only its own real finish may end it (see KioskEntryState).
+        kioskEntry.onActivityCreated(this)
         // ut-docs#8000: tapping the red banner asks Android to pin again (one
         // explicit request per tap).
         pinWarning.setOnClickListener {
@@ -2134,6 +2191,9 @@ class MainActivity : SelfUpdateActivity() {
                     favicon: Bitmap?,
                 ) {
                     super.onPageStarted(view, url, favicon)
+                    // Owner 2026-12-16: a new page re-earns the block (osk.js asks again).
+                    systemKeyboardBlocked = false
+                    (view as? TillWebView)?.onPageStarted()
                     // Fallback for WebViews without the document-start API (the S710's is Chromium 95).
                     if (ReaderPolicy.removesNativeBarcodeDetector()) {
                         view?.evaluateJavascript(ReaderPolicy.REMOVE_NATIVE_BARCODE_DETECTOR_JS, null)
@@ -2570,6 +2630,12 @@ class MainActivity : SelfUpdateActivity() {
         tapShell?.onDestroy(isFinishing)
         // ut-docs#2788: pairs with onCreate's "activity recreated" line.
         Log.i(TAG, "reload: activity destroyed (changingConfigurations=$isChangingConfigurations, finishing=$isFinishing)")
+        // ADR-0251 follow-up (ut-docs#7999): only a real finish of the current
+        // owner ends the kiosk entry; a recreation (locale or configuration
+        // change) or a late destroy of an older instance keeps it.
+        if (kioskEntry.onActivityDestroyed(this, isFinishing, isChangingConfigurations)) {
+            Mobile.setKioskPinned(false) // ut-docs#3466, see releaseKioskLock
+        }
         // ut-docs#1639: drop any pending delayed pin-verification callback —
         // same leak-avoidance posture as the WebView teardown below; the
         // Handler otherwise holds this Activity indirectly via the Runnable
@@ -2594,6 +2660,13 @@ class MainActivity : SelfUpdateActivity() {
     }
 
     companion object {
+        /**
+         * The kiosk entry for this PROCESS (ADR-0251 follow-up, ut-docs#7999):
+         * the pin intent and "asked once this entry" outlive an Activity
+         * recreation; a cold start is a new process and starts fresh.
+         */
+        private val kioskEntry = KioskEntryState()
+
         private const val TAG = "MainActivity"
 
         // ut-docs#1639: how long to wait after startLockTask() before

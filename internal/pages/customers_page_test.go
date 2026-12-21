@@ -23,6 +23,10 @@ func customersRig(t *testing.T) (*http.ServeMux, *common.Deps) {
 	dp := newDesignerTestDeps(t)
 	dp.Menu = baseMenu
 	t.Setenv("UT_AUTH", "on")
+	// The quick-add cap is shared with the plugin customer field (one hourly
+	// budget per user), so each rig starts with an empty one, whatever ran
+	// before it under -shuffle.
+	customerAdds = quickAddLimiter{}
 	httpx.InitRailVisibility(menuPredicateChecker(dp))
 	t.Cleanup(func() { httpx.InitRailVisibility(nil) })
 	mux := http.NewServeMux()

@@ -454,6 +454,37 @@ window.utCurrency = (function(){
       if (redeemRow) redeemRow.removeAttribute('data-voucher-id');
     }
 
+    // ut-docs#8465: whether the selected method is drawer cash
+    // (payment_methods.type = 'cash', data-cash on its option).
+    function isCashMethod(){
+      if (!methodSelect || isVoucherMethod()) return false;
+      var opt = methodSelect.options[methodSelect.selectedIndex];
+      return !!(opt && opt.getAttribute('data-cash') === '1');
+    }
+
+    // How much this leg pays above what is still due (0 when it does not):
+    // the change a cash leg must give, in minor units.
+    function autoChange(amountMinor, tipMinor, changeMinor){
+      var due = amountDue();
+      if (!due) return 0;
+      var remaining = due - netPayments();
+      if (remaining < 0) remaining = 0;
+      var over = amountMinor - (changeMinor || 0) - (tipMinor || 0) - remaining;
+      return over > 0 ? over : 0;
+    }
+
+    // Keep the Change box showing the change as the amount is typed.
+    function syncChangeBox(){
+      var changeInput = form.querySelector('input[name="change"]');
+      var amountInput = form.querySelector('input[name="amount"]');
+      if (!changeInput || !amountInput) return;
+      if (!isCashMethod()) { changeInput.value = window.utCurrency.toMajor(0); return; }
+      var amountMinor = toMinor(amountInput.value);
+      var tipInput = form.querySelector('input[name="tip"]');
+      var tipMinor = tipInput ? Math.max(0, toMinor(tipInput.value)) : 0;
+      changeInput.value = window.utCurrency.toMajor(amountMinor > 0 ? autoChange(amountMinor, tipMinor, 0) : 0);
+    }
+
     function setStatus(message, level){
       if (!statusEl) return;
       statusEl.textContent = message || '';
@@ -619,6 +650,15 @@ window.utCurrency = (function(){
       // never counted toward the bill. Voucher legs cannot carry one.
       var tipMinor = voucherID ? 0 : toMinor(data.get('tip'));
       if (tipMinor < 0) tipMinor = 0;
+      // ut-docs#8465: cash above what is still due gives change, worked out
+      // here (the server does the same, so a typed 0.00 never loses it); a
+      // card or other non-cash leg above what is due is refused.
+      var over = autoChange(amountMinor, tipMinor, changeMinor);
+      if (over > 0 && !isCashMethod()) {
+        setStatus(msg.msgNoncashOver, 'error');
+        return false;
+      }
+      if (over > 0) changeMinor += over;
       if (tipMinor > amountMinor - changeMinor) {
         setStatus(msg.msgTipExceeds, 'error');
         return false;
@@ -810,6 +850,15 @@ window.utCurrency = (function(){
         }
       }
 
+      // ut-docs#8076: while the till is still being asked about a tender whose
+      // answer was lost, a second tender could charge twice. Refuse before any
+      // fetch; the check line (same text) is already on screen.
+      if (window.utTenderPending && window.utTenderPending()) {
+        var chkEl = document.getElementById('payment-check');
+        setStatus((chkEl && chkEl.dataset.msgChecking) || '', 'info');
+        return;
+      }
+      var tenderReq = window.utTenderBegin ? window.utTenderBegin() : '';
       submitBtn.disabled = true;
       setStatus(msg.msgSubmitting, 'info');
       // ut-docs#6909: the raw fetch is not an htmx xhr; the flag lets the
@@ -821,7 +870,8 @@ window.utCurrency = (function(){
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'Accept': 'text/html'
+            'Accept': 'text/html',
+            'X-UT-Tender-Request': tenderReq
           },
           body: JSON.stringify({ payments: payments, offline: offlineOverrideEnabled() || !navigator.onLine })
         });
@@ -924,6 +974,12 @@ window.utCurrency = (function(){
     });
 
     addBtn.addEventListener('click', addPayment);
+    ['input', 'change'].forEach(function(ev){
+      var amountInput = form.querySelector('input[name="amount"]');
+      var tipInput = form.querySelector('input[name="tip"]');
+      if (amountInput) amountInput.addEventListener(ev, syncChangeBox);
+      if (tipInput) tipInput.addEventListener(ev, syncChangeBox);
+    });
     clearBtn.addEventListener('click', function(){
       payments = [];
       renderPayments();
@@ -933,6 +989,7 @@ window.utCurrency = (function(){
     if (methodSelect) {
       methodSelect.addEventListener('change', syncVoucherField);
       methodSelect.addEventListener('change', syncReaderField);
+      methodSelect.addEventListener('change', syncChangeBox);
     }
     if (voucherCheckBtn) {
       voucherCheckBtn.addEventListener('click', checkVoucherBalance);
@@ -1460,6 +1517,25 @@ document.addEventListener('htmx:oobAfterSwap', function (evt) {
   t.scrollIntoView({ block: 'nearest' });
 });
 
+// Tester round 3 (2026-12-16): a plugin view answers a posted step with a
+// red notice (New booking > Book with nothing picked); on a long page the
+// operator who pressed a button low down never saw it. After a POST that
+// swapped a plugin view, bring its first error notice into view and give it
+// focus (screen readers read it; never a GET, so a page load takes no focus).
+document.addEventListener('htmx:afterSettle', function (evt) {
+  var d = evt.detail || {};
+  var verb = d.requestConfig && d.requestConfig.verb;
+  var t = d.target;
+  if (!t || !t.querySelector || String(verb || '').toLowerCase() !== 'post') return;
+  var n = t.querySelector('.plugin-view-notice.error');
+  if (!n) return;
+  var r = n.getBoundingClientRect();
+  var h = window.innerHeight || document.documentElement.clientHeight;
+  if (r.top < 0 || r.bottom > h) n.scrollIntoView({ block: 'center' });
+  if (!n.hasAttribute('tabindex')) n.setAttribute('tabindex', '-1');
+  try { n.focus({ preventScroll: true }); } catch (e) { /* old engine */ }
+});
+
 // ut-docs#4379: a chat question re-renders the whole chat component into its
 // target (the thinking bubble, then the answer), which drops focus from the
 // question box, so a follow-up meant tapping it again. A question the
@@ -1828,6 +1904,9 @@ window.utBasketResync = function (opts) {
   // ut-docs#6925: a client that lost a tender's response asks the till to
   // re-show the sale's receipt if the sale went through.
   if (opts && opts.tenderLost) headers['X-UT-Tender-Lost'] = '1';
+  // ut-docs#8076: the id the lost tender was sent with, so the till answers
+  // for that exact request (ADR-0277).
+  if (opts && opts.tenderReq) headers['X-UT-Tender-Request'] = opts.tenderReq;
   return window.htmx.ajax('GET', '/ui/basket', { source: b, target: b, swap: 'outerHTML', headers: headers });
 };
 document.addEventListener('htmx:beforeRequest', function (ev) {
@@ -1851,18 +1930,44 @@ document.addEventListener('htmx:beforeSwap', function (ev) {
 // Registered on body before till-confirm.js's document listener, so it wins.
 (function () {
   var xhr = null;         // the pending tender's xhr
-  var rechecking = false; // re-read loop: the till still runs a tender we lost
-  var tries = 0, timer = 0;
-  var checking = false;   // ut-docs#8076: a lost tender is being checked
-  var MAX_TRIES = 40, RECHECK_MS = 1500;
+  // ut-docs#8076 (ADR-0277): cur = the tender being sent; chk = the check of a
+  // tender whose answer was lost; verdict mirrors body[data-ut-tender-check].
+  var cur = null, chk = null, timer = 0, watch = 0;
+  var RECHECK_MS = 1500, READ_TIMEOUT_MS = 8000, GIVE_UP_MS = 60000;
+  // Test override, read at use time (like __utPromptTimeoutMs).
+  function cfg() {
+    var o = window.__utTenderCheckMs || {};
+    function pick(v, d) { return (typeof v === 'number' && isFinite(v) && v > 0) ? v : d; }
+    return { recheck: pick(o.recheck, RECHECK_MS), read: pick(o.read, READ_TIMEOUT_MS), giveUp: pick(o.giveUp, GIVE_UP_MS) };
+  }
+  var OUTCOMES = { recovered: 1, none: 1, unknown: 1, pending: 1 };
   function report(state) {
     if (state) document.body.dataset.utTenderCheck = state;
     else delete document.body.dataset.utTenderCheck;
     document.body.dispatchEvent(new CustomEvent('ut:tender-check', { detail: { state: state } }));
   }
+  // 32 lowercase hex chars; crypto.randomUUID is undefined on a plain-http LAN till.
+  function mintId() {
+    var a = new Uint8Array(16), c = window.crypto || window.msCrypto, h = '';
+    if (c && c.getRandomValues) c.getRandomValues(a);
+    else for (var k = 0; k < 16; k++) a[k] = Math.floor(Math.random() * 256);
+    for (var i = 0; i < 16; i++) h += (a[i] < 16 ? '0' : '') + a[i].toString(16);
+    return h;
+  }
+  function linesNow() {
+    var b = document.getElementById('basket');
+    return (b && +b.dataset.linesCount) || 0;
+  }
+  // T1: a tender starts (the htmx POST, or the split modal's fetch).
+  function begin() {
+    cur = { id: mintId(), lines: linesNow() };
+    if (document.body.dataset.utTenderCheck && !chk) report(''); // a final verdict ends here
+    return cur.id;
+  }
+  window.utTenderBegin = begin;
   function isTenderPath(p) { return String(p || '').split('?')[0] === '/api/pos/tender'; }
   function pendingReal() { return !!xhr || document.body.dataset.utTender === '1'; }
-  function pending() { return pendingReal() || rechecking; }
+  function pending() { return pendingReal() || chk !== null; }
   window.utTenderPending = pending; // the scan code keep-checks read the gate's own state
   function notice(show) {
     var n = document.getElementById('tender-busy-notice');
@@ -1891,36 +1996,96 @@ document.addEventListener('htmx:beforeSwap', function (ev) {
   function isResync(d) {
     return !!(d.etc && d.etc.headers && d.etc.headers['X-UT-Resync']);
   }
+  // T3: the tender's response may never arrive; ask the till what became of it.
   function lost() {
-    // The tender's response may never arrive; re-read the till's own basket.
     xhr = null;
-    checking = true; tries = 0; report('checking');
-    setTimeout(function () { window.utBasketResync({ tenderLost: true }); }, 0);
+    var c = cur; cur = null;
+    chk = { id: c ? c.id : '', lines: c ? c.lines : 0, lostAt: Date.now(), reading: false };
+    report('checking');
+    paint();
+    setTimeout(read, 0);
   }
   window.utTenderLost = lost;
-  function recheck() {
-    timer = 0;
-    if (!rechecking) return;
-    if (++tries > MAX_TRIES) {
-      rechecking = false; tries = 0;
-      if (checking) { checking = false; report('unknown'); }
-      release(); return;
+  function schedule() {
+    if (!chk || timer) return;
+    timer = setTimeout(function () { timer = 0; read(); }, cfg().recheck);
+  }
+  function finish(state) {
+    chk = null;
+    clearTimeout(timer); timer = 0;
+    clearTimeout(watch); watch = 0;
+    report(state);
+    release();
+  }
+  function read() {
+    if (!chk || chk.reading) return;
+    var c = cfg();
+    // The deadline is checked only before a read is sent, so no late receipt
+    // swap can contradict an "unknown" already shown.
+    if (Date.now() - chk.lostAt >= c.giveUp) { finish('unknown'); return; }
+    var mine = chk;
+    mine.reading = true;
+    var p = window.utBasketResync({ tenderLost: true, tenderReq: mine.id });
+    if (!p) { mine.reading = false; schedule(); return; }
+    // Backstop: a read that neither answers nor fires an error event.
+    clearTimeout(watch);
+    watch = setTimeout(function () {
+      if (chk === mine && mine.reading) { mine.reading = false; schedule(); }
+    }, c.read + 2000);
+  }
+  function reqIdOf(d) {
+    var h = d.requestConfig && d.requestConfig.headers;
+    return (h && h['X-UT-Tender-Request']) || '';
+  }
+  // R0-R4. judge runs one tick after afterRequest so the swap has landed.
+  function judge(mine, outcome, skipped) {
+    if (chk !== mine) return;
+    if (!outcome || skipped || outcome === 'pending') { mine.reading = false; schedule(); return; }
+    var b = document.getElementById('basket');
+    var receipt = !!(b && b.classList.contains('receipt-view'));
+    if (outcome === 'recovered') { finish(receipt ? 'recovered' : 'unknown'); return; }
+    if (outcome === 'none' && b && !receipt && mine.lines > 0 && linesNow() === mine.lines) { finish('not-through'); return; }
+    finish('unknown'); // 'unknown', and a 'none' the screen cannot confirm
+  }
+  function resyncDone(ev, d) {
+    var mine = chk;
+    if (!mine || !mine.reading || reqIdOf(d) !== mine.id) return; // not our read
+    if (ev.type !== 'htmx:afterRequest') { mine.reading = false; schedule(); return; }
+    var x = d.xhr, outcome = null;
+    if (x && !d.error && x.status === 200 && x.getResponseHeader) {
+      var o = x.getResponseHeader('X-UT-Tender-Outcome');
+      if (OUTCOMES[o] === 1) outcome = o;
     }
-    window.utBasketResync({ tenderLost: true });
+    var skipped = utResyncGen !== utBasketGen; // the guard dropped the swap (finding 6)
+    clearTimeout(watch); watch = 0;
+    // reading stays true until judged, so no other read starts meanwhile.
+    setTimeout(function () { mine.reading = false; judge(mine, outcome, skipped); }, 0);
   }
   document.body.addEventListener('htmx:confirm', function (ev) {
     var d = ev.detail || {};
     if (!pending()) return;
     if (isResync(d) && !pendingReal()) return; // the post-abort re-read itself
-    if (!isBasketRequest(d)) return;
+    // A second tender while the first is being checked could charge twice.
+    var tenderWhileChecking = chk && isTenderPath(d.path);
+    if (!tenderWhileChecking && !isBasketRequest(d)) return;
     ev.preventDefault(); // never call issueRequest: htmx stops before hx-sync
-    notice(true);
+    notice(!tenderWhileChecking);
     paint();
+  });
+  // T1 for the htmx tender: mint the id and send it.
+  document.body.addEventListener('htmx:configRequest', function (ev) {
+    var d = ev.detail || {};
+    if (isTenderPath(d.path)) {
+      if (d.headers) d.headers['X-UT-Tender-Request'] = begin();
+      return;
+    }
+    // Each re-read is bounded, so a hung one cannot stall the check.
+    if (d.headers && d.headers['X-UT-Tender-Lost'] === '1' && !(d.timeout > 0)) d.timeout = cfg().read;
   });
   document.body.addEventListener('htmx:beforeRequest', function (ev) {
     var d = ev.detail || {};
     if (!isTenderPath(d.pathInfo && d.pathInfo.requestPath)) return;
-    if (!xhr) { xhr = d.xhr; tries = 0; if (checking) checking = false; report(''); }
+    if (!xhr) xhr = d.xhr;
     paint();
   });
   function done(ev) {
@@ -1931,32 +2096,11 @@ document.addEventListener('htmx:beforeSwap', function (ev) {
       var aborted = ev.type !== 'htmx:afterRequest' || !!d.error || (d.xhr && d.xhr.status === 0);
       if (aborted) { lost(); return; }
       xhr = null;
+      cur = null;
       release();
       return;
     }
-    // The re-read's answer: keep going while the till still runs the tender.
-    if (utIsResync(d) && d.xhr && ev.type === 'htmx:afterRequest') {
-      var still = d.xhr.getResponseHeader && d.xhr.getResponseHeader('X-UT-Tender-In-Flight') === '1';
-      // A failed re-read is not an answer (ut-docs#8076): keep checking.
-      var failed = !!d.error || !d.xhr.status || d.xhr.status >= 400;
-      if (checking && failed) {
-        rechecking = true;
-        if (!timer) timer = setTimeout(recheck, RECHECK_MS);
-        release();
-        return;
-      }
-      if (!still && checking) {
-        checking = false;
-        report(/receipt-recovered-notice/.test(d.xhr.responseText || '') ? 'recovered' : 'not-through');
-      }
-      if (still) {
-        rechecking = true;
-        if (!timer) timer = setTimeout(recheck, RECHECK_MS);
-      } else if (rechecking) {
-        rechecking = false; tries = 0;
-      }
-      release();
-    }
+    if (utIsResync(d)) resyncDone(ev, d);
   }
   ['htmx:afterRequest', 'htmx:sendAbort', 'htmx:sendError', 'htmx:timeout'].forEach(function (n) {
     document.body.addEventListener(n, done);
@@ -2208,40 +2352,80 @@ document.addEventListener('click', function(e){
     var t = n.querySelector('.notice-text');
     if (t) t.textContent = '';
   }
-  // ut-docs#8076: non-modal "checking with the till" line (one element serves
-  // the Pay and Split tabs); the strings come from its data-msg-* attributes.
-  function hidePaymentCheck() {
-    var c = document.getElementById('payment-check');
-    if (!c) return;
-    c.hidden = true;
-    var t = c.querySelector('.notice-text');
+  // ut-docs#8076 (ADR-0277): the non-modal "checking with the till" line.
+  // Two slots, one state: #payment-check inside the Pay window and
+  // #tender-check-bar above the sale screen (the window is full-viewport on a
+  // phone, so one slot cannot be seen from both). Text goes only into the
+  // active slot, so there is one live region. Both are data-reusable.
+  function checkSlot(id) { return document.getElementById(id); }
+  function resetSlot(el) {
+    if (!el) return;
+    el.hidden = true;
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    el.classList.remove('error');
+    el.classList.add('info');
+    var t = el.querySelector('.notice-text');
     if (t) t.textContent = '';
   }
-  function clearPaymentCheck() {
-    if (document.body.dataset.utTenderCheck === 'checking') return;
-    hidePaymentCheck();
-  }
-  document.body.addEventListener('ut:tender-check', function (ev) {
-    var c = document.getElementById('payment-check');
-    if (!c) return;
-    var st = ev.detail && ev.detail.state;
-    var text = st === 'checking' ? c.dataset.msgChecking :
-      st === 'not-through' ? c.dataset.msgNotThrough :
-      st === 'unknown' ? c.dataset.msgUnknown : '';
-    if (!text) { hidePaymentCheck(); return; }
+  function renderCheck() {
+    var inOv = checkSlot('payment-check'), bar = checkSlot('tender-check-bar');
+    var st = document.body.dataset.utTenderCheck || '';
+    var msgs = inOv && inOv.dataset;
+    var text = !msgs ? '' : st === 'checking' ? msgs.msgChecking :
+      st === 'not-through' ? msgs.msgNotThrough :
+      st === 'unknown' ? msgs.msgUnknown : '';
+    resetSlot(inOv); resetSlot(bar);
+    if (!text) return;
+    var slot = paymentOverlayOpen() ? inOv : bar;
+    if (!slot) return;
     if (st === 'checking') clearPaymentNotice();
-    c.hidden = false; // unhide before writing (live region)
-    c.classList.toggle('error', st === 'unknown');
-    c.classList.toggle('info', st !== 'unknown');
-    var t = c.querySelector('.notice-text');
+    if (st === 'unknown') { // the one verdict that must interrupt a screen reader
+      slot.setAttribute('role', 'alert');
+      slot.setAttribute('aria-live', 'assertive');
+      slot.classList.remove('info');
+      slot.classList.add('error');
+    }
+    slot.hidden = false; // unhide before writing (live region)
+    var d = slot.querySelector('.notice-dismiss');
+    if (d) d.hidden = st === 'checking';
+    var t = slot.querySelector('.notice-text');
     if (t) t.textContent = text;
+  }
+  function endFinalVerdict() {
+    var st = document.body.dataset.utTenderCheck;
+    if (st === 'not-through' || st === 'unknown') {
+      delete document.body.dataset.utTenderCheck;
+      renderCheck();
+    }
+  }
+  document.body.addEventListener('ut:tender-check', renderCheck);
+  document.addEventListener('click', function (ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest('.notice-dismiss') : null;
+    var n = btn && btn.closest('#payment-check, #tender-check-bar');
+    if (n) endFinalVerdict();
   });
+  function watchOverlay() {
+    var ov = document.getElementById('payment-overlay');
+    if (!ov || !window.MutationObserver) return;
+    var wasOpen = ov.open;
+    new MutationObserver(function () {
+      if (ov.open === wasOpen) return;
+      wasOpen = ov.open;
+      // Opening Pay again clears a final verdict (the cashier is about to act
+      // on it); a running check just moves into the window / back to the bar.
+      if (ov.open) endFinalVerdict();
+      renderCheck();
+    }).observe(ov, { attributes: true, attributeFilter: ['open'] });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watchOverlay);
+  else watchOverlay();
   document.body.addEventListener('htmx:beforeRequest', function (ev) {
-    if (inPaymentOverlay(ev.detail && ev.detail.elt)) { clearPaymentNotice(); clearPaymentCheck(); }
+    if (inPaymentOverlay(ev.detail && ev.detail.elt)) clearPaymentNotice();
   });
   // <dialog> close does not bubble: capture it on the document.
   document.addEventListener('close', function (ev) {
-    if (ev.target && ev.target.id === 'payment-overlay') { clearPaymentNotice(); clearPaymentCheck(); }
+    if (ev.target && ev.target.id === 'payment-overlay') clearPaymentNotice();
   }, true);
   // 200 + error toast (journal unavailable, outcome unknown, stock/fiscal
   // gates) re-renders #basket under the overlay: mirror it into the notice.
@@ -2348,6 +2532,13 @@ document.addEventListener('click', function(e){
       var ctype = (rx.getResponseHeader && rx.getResponseHeader('Content-Type')) || '';
       var text = (rx.status === 402 && ctype.indexOf('text/plain') !== -1 && body && body.length <= 300)
         ? body : notice.dataset.msgServer;
+      if (rx.status === 402) {
+        // A decline settles the question an earlier "the card may have been
+        // charged" notice left open: drop that stale basket notice so the two
+        // do not contradict each other (card-terminal sandbox pass 2026-12-19).
+        var staleToast = document.querySelector('#toast-message.error');
+        if (staleToast && staleToast.parentNode) staleToast.parentNode.removeChild(staleToast);
+      }
       if (showPaymentNotice(text)) return;
     }
     showAlert('server');
@@ -2444,6 +2635,7 @@ document.addEventListener('click', function(e){
   // repeat (network text); anything else may have applied (sticky timeout text,
   // ut-docs#5463: the till was slow, the link was fine).
   document.body.addEventListener('htmx:timeout', function(ev){
+    if (utIsResync(ev.detail)) return; // ut-docs#8076: a timed-out re-read is retried by the check
     if (utOwnsError(ev.detail)) return; // ut-docs#5961
     var d = ev.detail || {};
     var rc = d.requestConfig || {};
@@ -4862,7 +5054,7 @@ window.utTabBarFade = function (el) {
   // screen it lives in the ☰ drawer unless there is a problem to show).
   // The chips that keep the status row on the phone sale screen (the same list as the
   // `.statusbar:not(:has(...))` rule in app.css). `:has()` needs Chromium 105 and the
-  // Stripe S710 reader ships 95, where that rule is dropped and the row always covered the
+  // on-reader terminal ships 95, where that rule is dropped and the row always covered the
   // pay bar (ut-docs#7093); a class set here does the same on every WebView.
   var SB_PROBLEMS = '.sb-conn.is-offline, .sb-main-till, .sb-cloud-auth:not(.is-selfhealing), .sb-move-pending, .sb-report-archive, .sb-disk-low, .sb-shop-currency, .sb-power, .sb-update.is-stuck';
   function syncSbQuiet(sb) {
@@ -5116,3 +5308,446 @@ document.addEventListener('click', function (e) {
   var on = b.getAttribute('data-check-all') === '1';
   form.querySelectorAll('input[type="checkbox"][name="apply_values[]"]').forEach(function (c) { c.checked = on; });
 });
+
+// Plugin-view time grid (ADR-0121 s7 addendum 2026-12-17): scroll a grid to
+// the minute its plugin asked for (data-scroll-to, e.g. now or the first
+// booking) once, when it first appears; a grid redrawn by an action keeps
+// the scroll position the operator left it at (same minute asked again).
+(function () {
+  "use strict";
+  var last = {};
+  function scroll(root) {
+    var els = (root || document).querySelectorAll(".tg-scroll[data-scroll-to]");
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      if (el.dataset.tgScrolled) continue;
+      el.dataset.tgScrolled = "1";
+      var grid = el.closest(".tg");
+      var min = parseInt(grid && grid.style.getPropertyValue("--tg-min"), 10);
+      var col = el.querySelector(".tg-col");
+      var at = parseInt(el.dataset.scrollTo, 10);
+      if (!col || !min || isNaN(at)) continue;
+      var key = location.pathname + "|" + at;
+      if (last.key === key && typeof last.top === "number") { el.scrollTop = last.top; continue; }
+      // Tester round 3: start on a whole hour, with its label clear of the
+      // sticky rows (column heads AND the all-day row), never half hidden.
+      var head = el.querySelector(".tg-colhead");
+      var allday = el.querySelector(".tg-allday");
+      var sticky = (head ? head.offsetHeight : 0) + (allday ? allday.offsetHeight : 0);
+      var hourAt = Math.floor(at / 60) * 60;
+      var px = col.offsetTop + col.clientTop + (col.clientHeight * hourAt) / min - sticky - 14;
+      el.scrollTop = Math.max(0, px);
+      last = { key: key, top: el.scrollTop };
+    }
+  }
+  document.addEventListener("scroll", function (e) {
+    var t = e.target;
+    if (t && t.classList && t.classList.contains("tg-scroll") && last.key) last.top = t.scrollTop;
+  }, true);
+  document.addEventListener("htmx:afterSettle", function (e) { scroll(e.target); });
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { scroll(document); });
+  else scroll(document);
+})();
+
+// Plugin-view number stepper (ADR-0121 s7 addendum 2026-12-17 part C): the
+// -/+ buttons change the box by its step, a quick value sets it; both stay
+// inside data-pv-min..data-pv-max. The chip of the current value is pressed.
+(function () {
+  "use strict";
+  function mark(field) {
+    var box = field.querySelector(".pv-stepper input");
+    if (!box) return;
+    var bs = field.querySelectorAll(".pv-preset");
+    for (var i = 0; i < bs.length; i++) bs[i].setAttribute("aria-pressed", bs[i].getAttribute("data-pv-set") === box.value.trim() ? "true" : "false");
+  }
+  function markAll(root) {
+    var fs = (root || document).querySelectorAll(".pv-stepper-field");
+    for (var i = 0; i < fs.length; i++) mark(fs[i]);
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest ? e.target.closest("[data-pv-delta],[data-pv-set]") : null;
+    if (!b) return;
+    var field = b.closest(".pv-stepper-field");
+    var w = field && field.querySelector(".pv-stepper");
+    var box = w && w.querySelector("input");
+    if (!box) return;
+    var n, mn = w.getAttribute("data-pv-min"), mx = w.getAttribute("data-pv-max");
+    if (b.hasAttribute("data-pv-set")) {
+      n = parseInt(b.getAttribute("data-pv-set"), 10);
+    } else {
+      var cur = parseInt(box.value, 10);
+      if (isNaN(cur)) cur = mn !== null ? parseInt(mn, 10) : 0;
+      n = cur + parseInt(b.getAttribute("data-pv-delta"), 10) * (parseInt(w.getAttribute("data-pv-step"), 10) || 1);
+    }
+    if (isNaN(n)) return;
+    if (mn !== null && n < parseInt(mn, 10)) n = parseInt(mn, 10);
+    if (mx !== null && n > parseInt(mx, 10)) n = parseInt(mx, 10);
+    box.value = String(n);
+    mark(field);
+    box.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  document.addEventListener("input", function (e) {
+    var f = e.target.closest ? e.target.closest(".pv-stepper-field") : null;
+    if (f) mark(f);
+  });
+  document.addEventListener("htmx:afterSettle", function (e) { markAll(e.target); });
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { markAll(document); });
+  else markAll(document);
+})();
+
+// Plugin-view time grid, part C: drag a resizable block's bottom grip to
+// change its length, snapped to the grid's step (mouse and touch: pointer
+// events, touch-action none on the grip only, so the grid still scrolls).
+// The new length in minutes is posted with the block's key through the
+// grid's hidden .tg-resize-form; Escape or a cancelled pointer puts it back.
+// The click that ends a drag never opens the block; a tap that never moved
+// does.
+(function () {
+  "use strict";
+  var drag = null;
+  function num(el, v) { return parseInt(el.style.getPropertyValue(v), 10); }
+  function end(commit) {
+    var d = drag;
+    drag = null;
+    if (!d) return;
+    d.block.classList.remove("is-resizing");
+    // a tap on the grip that never moved is a tap on the block: it opens
+    // (a 15-minute block is mostly grip, so this is how it is opened)
+    if (!d.moved) { d.block.style.setProperty("--d", String(d.dur)); return; }
+    var swallow = function (e) { e.preventDefault(); e.stopPropagation(); };
+    document.addEventListener("click", swallow, true);
+    setTimeout(function () { document.removeEventListener("click", swallow, true); }, 400);
+    if (!commit || d.len === d.dur) { d.block.style.setProperty("--d", String(d.dur)); return; }
+    d.form.querySelector('input[name="_row"]').value = d.block.value || "";
+    d.form.querySelector('input[name="minutes"]').value = String(d.len);
+    if (d.form.requestSubmit) d.form.requestSubmit(); else d.form.submit();
+  }
+  document.addEventListener("pointerdown", function (e) {
+    var h = e.target.closest ? e.target.closest("[data-tg-resize]") : null;
+    if (!h || drag) return;
+    var block = h.closest(".tg-block"), sec = block && block.closest(".tg"), col = block && block.closest(".tg-col");
+    var form = sec && sec.querySelector(".tg-resize-form");
+    var axis = sec ? parseInt(sec.style.getPropertyValue("--tg-min"), 10) : 0;
+    var sc = form && col && axis && window.UTTimeGrid ? window.UTTimeGrid.measure(col, axis) : null;
+    if (!sc) return;
+    e.preventDefault();
+    e.stopPropagation();
+    var dur = num(block, "--d");
+    // same scale as pick and ghost: where the minutes are really drawn
+    drag = { block: block, form: form, from: num(block, "--f"), dur: dur, len: dur, axis: axis,
+      step: parseInt(sec.style.getPropertyValue("--tg-step"), 10) || 15, ppm: sc.ppm, y: e.clientY, id: e.pointerId };
+    try { h.setPointerCapture(e.pointerId); } catch (_) { /* old WebKit */ }
+    block.classList.add("is-resizing");
+  }, true);
+  document.addEventListener("pointermove", function (e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    e.preventDefault();
+    if (Math.abs(e.clientY - drag.y) > 4) drag.moved = true;
+    if (!drag.moved) return;
+    drag.len = window.UTTimeGrid.resizeLen({ from: drag.from, dur: drag.dur, dy: e.clientY - drag.y, ppm: drag.ppm, step: drag.step, axis: drag.axis });
+    drag.block.style.setProperty("--d", String(drag.len));
+  }, true);
+  document.addEventListener("pointerup", function (e) { if (drag && e.pointerId === drag.id) end(true); }, true);
+  document.addEventListener("pointercancel", function (e) { if (drag && e.pointerId === drag.id) end(false); }, true);
+  document.addEventListener("keydown", function (e) { if (drag && e.key === "Escape") end(false); });
+})();
+
+// Plugin-view time grid, part C: the now line moves with the clock. The
+// plugin drew it at the page's time (pill "HH:MM"); every half minute the
+// line and the pill move down by the minutes since the grid appeared and the
+// pill's clock is advanced. A pill that is not a plain HH:MM clock is left
+// where it was drawn (its label could not follow). Past the axis end the
+// line is hidden.
+(function () {
+  "use strict";
+  function tick() {
+    var secs = document.querySelectorAll(".tg");
+    for (var i = 0; i < secs.length; i++) {
+      var sec = secs[i], pill = sec.querySelector(".tg-now-pill");
+      if (!pill) continue;
+      if (!sec.dataset.tgNowT0) {
+        var m = /^(\d{1,2}):(\d{2})$/.exec(pill.textContent.trim());
+        sec.dataset.tgNowT0 = String(Date.now());
+        sec.dataset.tgNowAt = pill.style.getPropertyValue("--at");
+        sec.dataset.tgNowClock = m ? String(parseInt(m[1], 10) * 60 + parseInt(m[2], 10)) : "";
+        continue;
+      }
+      if (!sec.dataset.tgNowClock) continue;
+      var gone = Math.floor((Date.now() - parseInt(sec.dataset.tgNowT0, 10)) / 60000);
+      var at = parseInt(sec.dataset.tgNowAt, 10) + gone;
+      var axis = parseInt(sec.style.getPropertyValue("--tg-min"), 10);
+      var els = sec.querySelectorAll(".tg-now, .tg-now-pill");
+      for (var j = 0; j < els.length; j++) {
+        els[j].style.setProperty("--at", String(at));
+        els[j].hidden = at > axis;
+      }
+      var c = (parseInt(sec.dataset.tgNowClock, 10) + gone) % 1440;
+      pill.textContent = (c < 600 ? "0" : "") + Math.floor(c / 60) + ":" + (c % 60 < 10 ? "0" : "") + (c % 60);
+    }
+  }
+  document.addEventListener("htmx:afterSettle", tick);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", tick);
+  else tick();
+  setInterval(tick, 30000);
+})();
+
+// Plugin-view time grid, pick anywhere (Apple Calendar style): on a grid
+// with data-tg-select, dragging over free slots (mouse: press and move;
+// touch: long press, then move) shows a ghost snapped to the grid's step
+// with its length, clamped at the next booking, break or closed time. On
+// release the first slot's key and the length go through the grid's hidden
+// .tg-select-form. A plain tap stays the slot's own submit. Arrow keys move
+// between slots (Up/Down in a column, Left/Right across columns, mirrored in
+// RTL); Enter books the focused one.
+(function () {
+  "use strict";
+  var sel = null;
+  function num(el, v) { return parseInt(el.style.getPropertyValue(v), 10); }
+  function slotsOf(col) {
+    return Array.prototype.slice.call(col.querySelectorAll(".tg-slot")).sort(function (a, b) { return num(a, "--f") - num(b, "--f"); });
+  }
+  function slotAt(col, at) {
+    var s = slotsOf(col);
+    for (var i = 0; i < s.length; i++) { if (num(s[i], "--f") === at) return s[i]; }
+    return null;
+  }
+  function mins(col, sel) {
+    return Array.prototype.map.call(col.querySelectorAll(sel), function (el) { return num(el, "--f"); });
+  }
+  // range keeps the ghost on free time (UTTimeGrid.pickRange): it stops at
+  // the next block or shade. The column's origin is re-read from its box so
+  // a grid scrolled mid-drag keeps the pointer's minute.
+  function range(s, y) {
+    var sc = { top: s.col.getBoundingClientRect().top + s.off, ppm: s.ppm };
+    return window.UTTimeGrid.pickRange({ anchor: s.anchor, at: window.UTTimeGrid.minuteAt(y, sc, s.step), step: s.step, axis: s.axis,
+      slots: mins(s.col, ".tg-slot"), obstacles: mins(s.col, ".tg-block, .tg-shade") });
+  }
+  function draw(s) {
+    if (!s.ghost) {
+      s.ghost = document.createElement("div");
+      s.ghost.className = "tg-ghost";
+      s.ghost.setAttribute("aria-hidden", "true");
+      s.col.appendChild(s.ghost);
+    }
+    s.ghost.style.setProperty("--f", String(s.lo));
+    s.ghost.style.setProperty("--d", String(s.hi - s.lo));
+    s.ghost.textContent = s.fmt.replace("%d", String(s.hi - s.lo));
+  }
+  function finish(commit) {
+    var s = sel;
+    sel = null;
+    if (!s) return;
+    clearTimeout(s.timer);
+    if (s.ghost) s.ghost.remove();
+    if (!s.on) return;
+    var swallow = function (e) { e.preventDefault(); e.stopPropagation(); };
+    document.addEventListener("click", swallow, true);
+    setTimeout(function () { document.removeEventListener("click", swallow, true); }, 400);
+    var first = slotAt(s.col, s.lo);
+    if (!commit || !first) return;
+    s.form.querySelector('input[name="_row"]').value = first.value || "";
+    s.form.querySelector('input[name="minutes"]').value = String(s.hi - s.lo);
+    if (s.form.requestSubmit) s.form.requestSubmit(); else s.form.submit();
+  }
+  function begin(s) {
+    s.on = true;
+    s.lo = s.anchor;
+    s.hi = Math.min(s.anchor + s.step, s.axis);
+    draw(s);
+  }
+  document.addEventListener("pointerdown", function (e) {
+    var slot = e.target.closest ? e.target.closest(".tg-slot") : null;
+    var sec = slot && slot.closest(".tg[data-tg-select]");
+    if (!sec || sel || (e.pointerType === "mouse" && e.button !== 0)) return;
+    var col = slot.closest(".tg-col"), form = sec.querySelector(".tg-select-form");
+    var axis = parseInt(sec.style.getPropertyValue("--tg-min"), 10);
+    var sc = col && form && axis && window.UTTimeGrid ? window.UTTimeGrid.measure(col, axis) : null;
+    if (!sc) return;
+    sel = { sec: sec, col: col, form: form, axis: axis, fmt: sec.getAttribute("data-tg-select") || "%d",
+      step: parseInt(sec.style.getPropertyValue("--tg-step"), 10) || 15, ppm: sc.ppm, off: sc.top - col.getBoundingClientRect().top,
+      anchor: num(slot, "--f"), y: e.clientY, id: e.pointerId, touch: e.pointerType !== "mouse", on: false };
+    if (sel.touch) {
+      var s = sel;
+      s.timer = setTimeout(function () { if (sel === s) { begin(s); if (navigator.vibrate) navigator.vibrate(10); } }, 450);
+    }
+  }, true);
+  document.addEventListener("pointermove", function (e) {
+    var s = sel;
+    if (!s || e.pointerId !== s.id) return;
+    if (!s.on) {
+      if (Math.abs(e.clientY - s.y) < 6) return;
+      if (s.touch) { finish(false); return; } // moved before the long press: a scroll
+      begin(s);
+    }
+    e.preventDefault();
+    var r = range(s, e.clientY);
+    s.lo = r[0]; s.hi = r[1];
+    draw(s);
+  }, true);
+  // a touch selection must not scroll the grid under the finger
+  document.addEventListener("touchmove", function (e) { if (sel && sel.on) e.preventDefault(); }, { passive: false });
+  document.addEventListener("pointerup", function (e) { if (sel && e.pointerId === sel.id) finish(true); }, true);
+  document.addEventListener("pointercancel", function (e) { if (sel && e.pointerId === sel.id) finish(false); }, true);
+  document.addEventListener("contextmenu", function (e) { if (sel && sel.on) e.preventDefault(); }, true);
+  document.addEventListener("keydown", function (e) {
+    if (sel && e.key === "Escape") { finish(false); return; }
+    var slot = e.target.closest ? e.target.closest(".tg-slot") : null;
+    if (!slot || ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].indexOf(e.key) < 0) return;
+    var col = slot.closest(".tg-col"), at = num(slot, "--f"), next = null;
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      var s = slotsOf(col), i = s.indexOf(slot) + (e.key === "ArrowDown" ? 1 : -1);
+      next = s[i] || null;
+    } else {
+      var cols = Array.prototype.slice.call(col.parentNode.querySelectorAll(".tg-col"));
+      var rtl = getComputedStyle(col).direction === "rtl";
+      var c = cols[cols.indexOf(col) + ((e.key === "ArrowRight") !== rtl ? 1 : -1)];
+      if (c) {
+        var best = null;
+        slotsOf(c).forEach(function (x) { if (!best || Math.abs(num(x, "--f") - at) < Math.abs(num(best, "--f") - at)) best = x; });
+        next = best;
+      }
+    }
+    if (next) { e.preventDefault(); next.focus(); }
+  });
+})();
+
+// Plugin-view time grid: a tap on time that cannot be booked (a break,
+// closed time, a column whose person does not do the chosen service, a
+// static block) says why in a small hint where it landed, instead of doing
+// nothing. The reason is the plugin's own text (data-tg-reason, escaped by
+// the template); the hint is a polite live region and fades after a while.
+(function () {
+  "use strict";
+  var hint = null, timer = null;
+  function hide() { if (hint) { hint.remove(); hint = null; } clearTimeout(timer); }
+  document.addEventListener("click", function (e) {
+    var t = e.target;
+    if (!t.closest || t.closest(".tg-slot, button.tg-block, .tg-resize")) { hide(); return; }
+    var why = t.closest(".tg [data-tg-reason]");
+    if (!why) { hide(); return; }
+    var col = why.closest(".tg-col");
+    if (!col) return;
+    hide();
+    hint = document.createElement("div");
+    hint.className = "tg-hint";
+    hint.setAttribute("role", "status");
+    hint.setAttribute("aria-live", "polite");
+    var r = col.getBoundingClientRect();
+    var y = Math.max(16, Math.min(e.clientY - r.top - col.clientTop, col.clientHeight - 16));
+    hint.style.top = y + "px";
+    col.appendChild(hint);
+    // set after insertion so the live region announces it
+    hint.textContent = why.getAttribute("data-tg-reason");
+    timer = setTimeout(hide, 2600);
+  });
+  document.addEventListener("htmx:beforeSwap", hide);
+})();
+
+// Plugin-view panel (ut-docs#8451): Escape closes an open More menu, else
+// the side panel (its round close, data-pv-close); a tap outside closes an
+// open menu; opening one menu closes the others.
+(function () {
+  "use strict";
+  function openMenus() { return Array.prototype.slice.call(document.querySelectorAll("details.pv-menu[open]")); }
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape" || e.defaultPrevented) return;
+    var m = openMenus();
+    if (m.length) { m.forEach(function (d) { d.open = false; d.querySelector("summary").focus(); }); e.preventDefault(); return; }
+    if (document.querySelector("#ut-confirm[open], dialog[open]")) return;
+    var close = document.querySelector("form[data-pv-close]");
+    if (close) { e.preventDefault(); if (close.requestSubmit) close.requestSubmit(); else close.submit(); }
+  });
+  document.addEventListener("click", function (e) {
+    openMenus().forEach(function (d) { if (!d.contains(e.target)) d.open = false; });
+  });
+  document.addEventListener("toggle", function (e) {
+    var d = e.target;
+    if (!d.classList || !d.classList.contains("pv-menu") || !d.open) return;
+    openMenus().forEach(function (o) { if (o !== d) o.open = false; });
+    var first = d.querySelector(".pv-menu-item");
+    if (first) first.focus();
+  }, true);
+})();
+
+// Sell-screen plugin popup (#plugin-overlay) height: as tall as the screen
+// allows instead of a fixed band (a 1366x900 till drew ~260px). It ends just
+// above the sale's pay panel (.tender) when that sits under it, else above
+// the window's foot; never under 14rem. Phones keep the CSS bottom sheet.
+(function () {
+  "use strict";
+  var GAP = 12, FLOOR = 224;
+  function fit() {
+    var ov = document.getElementById("plugin-overlay");
+    if (!ov) return;
+    if (ov.hidden || window.matchMedia("(max-width: 480px)").matches) { ov.style.removeProperty("--plugin-overlay-max"); return; }
+    var o = ov.getBoundingClientRect();
+    var limit = window.innerHeight - 16;
+    var t = document.querySelector(".tender");
+    if (t && t.offsetParent !== null) {
+      var r = t.getBoundingClientRect();
+      if (r.left < o.right && r.right > o.left && r.top > o.top) limit = Math.min(limit, r.top - GAP);
+    }
+    ov.style.setProperty("--plugin-overlay-max", Math.max(FLOOR, Math.floor(limit - o.top)) + "px");
+  }
+  var queued = false;
+  function soon() {
+    if (queued) return;
+    queued = true;
+    (window.requestAnimationFrame || setTimeout)(function () { queued = false; fit(); });
+  }
+  function watch() {
+    var ov = document.getElementById("plugin-overlay");
+    if (!ov || !window.MutationObserver) return;
+    new MutationObserver(soon).observe(ov, { attributes: true, attributeFilter: ["hidden"] });
+    var t = document.querySelector(".tender");
+    if (t && window.ResizeObserver) new ResizeObserver(soon).observe(t);
+    soon();
+  }
+  window.addEventListener("resize", soon);
+  document.addEventListener("htmx:afterSettle", soon);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", watch);
+  else watch();
+})();
+
+// A side panel's secondary step (a form right after its action row, e.g.
+// Change length) is brought into view when it opens, so a step opened in a
+// scrolling bottom sheet is never left below its edge.
+document.addEventListener("htmx:afterSettle", function () {
+  var f = document.querySelector(".pv-aside .pv-actions + form.plugin-view-form");
+  if (f && f.scrollIntoView) f.scrollIntoView({ block: "nearest" });
+});
+
+// Claim-by-email (ADR-0253): after a link was sent, the button stays locked for a
+// minute with a countdown, so one tap is one mail (owner 2026-12-20: each tap
+// sent a new link and the old one stopped working). Core, provider-free.
+// Every answer of the claim endpoint is a 200 (an error sentence too), so the
+// lock keys on the X-UT-Claim-Sent header the server sets on the sent answer
+// only: a typo, no connection or a rate limit leaves the button free (review
+// 1220 S1). The elevation prompt's own request inside the form has no header
+// either until it really sent the link.
+(function () {
+  var COOLDOWN_S = 60;
+  document.body.addEventListener('htmx:afterRequest', function (ev) {
+    var form = ev.target && ev.target.closest ? ev.target.closest('form.cloud-email') : null;
+    var xhr = ev.detail && ev.detail.xhr;
+    if (!form || !xhr || !ev.detail.successful || xhr.getResponseHeader('X-UT-Claim-Sent') !== '1') return;
+    var btn = form.querySelector('button[type="submit"]');
+    if (!btn || btn.dataset.cooling) return;
+    var label = btn.textContent;
+    var left = COOLDOWN_S;
+    btn.dataset.cooling = '1';
+    var tick = function () {
+      if (left <= 0) {
+        btn.disabled = false;
+        btn.textContent = label;
+        delete btn.dataset.cooling;
+        return;
+      }
+      btn.disabled = true; // set every tick: htmx re-enables its hx-disabled-elt when the request ends
+      btn.textContent = label + ' (' + left + ')';
+      left -= 1;
+      setTimeout(tick, 1000);
+    };
+    setTimeout(tick, 0);
+  });
+})();
