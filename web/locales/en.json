@@ -6641,7 +6641,7 @@
   "settings.fiscal_connect.test.ok": "The signing service answered and accepted the token.",
   "settings.fiscal_connect.test.failed": "The test did not pass.",
   "settings.fiscal_provider.unavailable.title": "Not available on this till",
-  "settings.fiscal_provider.unavailable.message": "This page is not available here. It needs a shop whose country lets the shop choose its signing provider, and a signing add-on installed and enabled under Plugins.",
+  "settings.fiscal_provider.unavailable.needs_signer": "This page is not available here. It needs a shop whose country lets the shop choose its signing provider, and a signing add-on installed and enabled under Plugins.",
   "settings.fiscal_connect.queue.reason.code": "Reason given by the add-on",
   "settings.fiscal_connect.queue.label": "Signing queue",
   "settings.fiscal_connect.queue.state.out_of_service": "Out of service (not started)",

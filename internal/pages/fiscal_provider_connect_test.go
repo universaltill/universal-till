@@ -851,7 +851,7 @@ func TestConnect_UnavailablePageSaysNotAvailableOnThisTill(t *testing.T) {
 	e.dp.Cfg.DETSEProviderChoice = false
 	for _, p := range []string{connectPath, "/ui/settings/fiscal-provider"} {
 		rec := e.do(t, "GET", p, nil)
-		if rec.Code != 404 || !strings.Contains(rec.Body.String(), en("settings.fiscal_provider.unavailable.message")) {
+		if rec.Code != 404 || !strings.Contains(rec.Body.String(), en("settings.fiscal_provider.unavailable.needs_signer")) {
 			t.Fatalf("%s: %d, want 404 with the not-available message: %s", p, rec.Code, rec.Body.String())
 		}
 	}

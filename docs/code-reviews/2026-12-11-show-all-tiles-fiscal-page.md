@@ -65,3 +65,14 @@ No blocking findings. Fixed, red first (each new or extended test failed against
 - S4: connect page GET and the broken-plugin case are pinned (`TestFiscalProviderPage_404WithoutASigningPlugin`, `TestFiscalProviderPage_404WithABrokenSigningPlugin`). N1-N4 fixed (comments, a discarded Scan error, env example).
 - Not changed: N5 (the predicate runs twice per Menu render, about four small queries); satellites (ADR-0226 Decision 2, read-only view) now need the add-on enabled on that till too, unverified on a real satellite.
 - Green: `go test ./internal/pages/ -run 'Fiscal|Signing|Admin|Menu|Connect|Unsigned'` and the same with `-tags 'tsecryptovision tsesim'`.
+
+### CI follow-up 2026-12-21: German render audit
+
+The German render audit failed on `/ui/settings/fiscal-provider` and its
+Connect page: a German shop with no signing add-on now gets the "not
+available" page, and its message had new English under an existing key,
+which the audit treats as strict (a changed value never counts as overlay
+lag). The message moved to a new key,
+`settings.fiscal_provider.unavailable.needs_signer`, so the audit's
+new-key rule defers it until Weblate adds the German text (ADR-0160
+section 2). The old key is no longer used and was removed.

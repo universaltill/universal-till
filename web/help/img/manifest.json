@@ -597,7 +597,7 @@
       "sha256": "7e9ae43c8a7efee6c7dfa6144ca08bd9188c2bc4df6e5c3093633ec0cd62e920"
     },
     "internal/pages/fiscal_provider_page.go": {
-      "sha256": "9497cc5fb339c1d5e4a24f6ac5aa800fa965c27759f82e4f7b6853009228bb77"
+      "sha256": "4630a043531a8aa1b6b34144d738bc744aa98f8de3f5a7d916684bf308793f58"
     },
     "internal/pages/fiscal_provider_status.go": {
       "sha256": "2333623f41bf35313ce8e9e05ceed58988c9917f30ae340d6f34b4f994293ab5"

@@ -80,7 +80,7 @@ func uitoa(n uint64) string {
 // and no provider chosen yet: signingProviderAvailable) in plain words, never a bare
 // "Not found / Something went wrong" (ut-docs#7924).
 func fiscalProviderUnavailable(w http.ResponseWriter, r *http.Request) {
-	httpx.RenderErrorTitled(w, r, http.StatusNotFound, "settings.fiscal_provider.unavailable.title", "settings.fiscal_provider.unavailable.message", nil)
+	httpx.RenderErrorTitled(w, r, http.StatusNotFound, "settings.fiscal_provider.unavailable.title", "settings.fiscal_provider.unavailable.needs_signer", nil)
 }
 
 func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
