@@ -100,6 +100,7 @@ parse_setup_args() {
     case "$arg" in
       --auto) AUTO=1 ;;
       --power-grant) POWER_GRANT=1 ;;
+      *) echo "⚠ unknown option $arg ignored (known: --auto, --power-grant)" >&2 ;;
     esac
   done
 }

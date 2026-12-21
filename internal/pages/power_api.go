@@ -91,12 +91,12 @@ func registerPower(mux *http.ServeMux, d *common.Deps, posRepo *data.POSRepo) {
 	mux.HandleFunc("GET /ui/power-panel", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		httpx.RenderPartial("ui/partials/power_panel.html", map[string]any{
-			"canRestart":  powerSupported(powerRestart),
-			"canClose":    powerSupported(powerClose),
-			"closeNative": powerCloseKind() == powerctl.CloseNative,
-			"canOff":      powerSupported(powerOff),
-			"offOff":      powerOffNotEnabled(),
-			"android":     runtime.GOOS == "android",
+			"canRestart":    powerSupported(powerRestart),
+			"canClose":      powerSupported(powerClose),
+			"closeNative":   powerCloseKind() == powerctl.CloseNative,
+			"canOff":        powerSupported(powerOff),
+			"offNotEnabled": powerOffNotEnabled(),
+			"android":       runtime.GOOS == "android",
 		})(w, r)
 	})
 

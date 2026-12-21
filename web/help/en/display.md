@@ -56,7 +56,7 @@ Settings shows a list of its sections on one side and the section you're looking
 
 ## Restart the till
 
-The same restart is also on the left rail: see [Power panel](/help/power), which adds **Close app** and, on a Raspberry Pi, **Turn off the device**.
+The same restart is also on the left rail: see [Power panel](/help/power), which adds **Close app** and, on a Raspberry Pi set up for it, **Turn off the device**.
 
 Settings → Display → **Restart the till** closes Universal Till on this device and opens it again — try it when something seems stuck. Enter a manager PIN and press **Restart the till**, then **Restart now**; the till stops for a few seconds and the screen comes back by itself. Nothing is deleted, settings stay as they are, no one is signed out, and sales and anything waiting to sync are kept — syncing carries on afterwards.
 

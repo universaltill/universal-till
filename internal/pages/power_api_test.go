@@ -20,11 +20,11 @@ import (
 // seams) and stubs the close/poweroff seams too.
 type powerHarness struct {
 	*tillRestartHarness
-	closes, offs atomic.Int32
-	closeKind    powerctl.CloseKind
-	offOK        bool
-	offOff       bool // poweroff grant not installed (ships OFF)
-	offErr       error
+	closes, offs  atomic.Int32
+	closeKind     powerctl.CloseKind
+	offOK         bool
+	offNotEnabled bool // poweroff grant not installed (ships OFF)
+	offErr        error
 }
 
 func newPowerHarness(t *testing.T) *powerHarness {
@@ -33,7 +33,7 @@ func newPowerHarness(t *testing.T) *powerHarness {
 	oldRS, oldRI, oldRF := powerRestartSupported, powerRestartInProcess, powerRestartFn
 	oldCK, oldCF, oldOS, oldOF, oldAA, oldD, oldSl := powerCloseKind, powerCloseFn, powerOffSupported, powerOffFn, powerAfterAuth, powerDelay, powerSleep
 	oldNE := powerOffNotEnabled
-	powerOffNotEnabled = func() bool { return h.offOff }
+	powerOffNotEnabled = func() bool { return h.offNotEnabled }
 	powerRestartSupported = func() bool { return true }
 	powerRestartInProcess = func() bool { return false }
 	powerRestartFn = func() { h.restarts.Add(1) }
@@ -338,7 +338,7 @@ func TestPowerPanel_RendersOnlyWhatTheDeviceCanDo(t *testing.T) {
 	})
 	t.Run("grant not installed: Turn off is not offered, the reason is shown, restart still works", func(t *testing.T) {
 		h := newPowerHarness(t)
-		h.offOK, h.offOff = false, true
+		h.offOK, h.offNotEnabled = false, true
 		b := get(h)
 		if strings.Contains(b, `data-testid="power-off"`) {
 			t.Fatal("Turn off the device offered without the grant")

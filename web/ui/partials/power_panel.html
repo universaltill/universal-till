@@ -41,7 +41,7 @@
   {{ else }}
   <p class="muted" data-testid="power-none">{{ T "power.none" }}</p>
   {{ end }}
-  {{ if and (not .canOff) .offOff }}<p class="muted power-hint" data-testid="power-off-unavailable">{{ T "power.off.not_enabled" }}</p>{{ end }}
+  {{ if and (not .canOff) .offNotEnabled }}<p class="muted power-hint" data-testid="power-off-unavailable">{{ T "power.off.not_enabled" }}</p>{{ end }}
   {{ if .android }}<p class="muted power-hint" data-testid="power-android-note">{{ T "power.android_note" }}</p>{{ end }}
   <div id="power-msg" class="power-msg" aria-live="polite" tabindex="-1" data-testid="power-msg"></div>
 </div>

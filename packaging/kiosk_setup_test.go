@@ -983,6 +983,19 @@ func TestKioskSetupPowerGrantIsOptIn(t *testing.T) {
 		t.Fatal("power grant block markers not found")
 	}
 	block := setup[i:j]
+	// The run below calls parse_setup_args itself and skips the script
+	// between the parse and the block, so pin that nothing there can turn the
+	// grant on: POWER_GRANT is assigned only inside parse_setup_args, and the
+	// script calls it with exactly its own arguments (review 2026-12-21 S2).
+	outside := strings.Replace(setup, parse, "", 1)
+	for _, l := range codeLines(outside) {
+		if strings.Contains(l, "POWER_GRANT=") {
+			t.Errorf("POWER_GRANT assigned outside parse_setup_args: %q", l)
+		}
+	}
+	if !anyLineContains(codeLines(outside), `parse_setup_args "$@"`) {
+		t.Error(`the script does not call parse_setup_args "$@"`)
+	}
 	for _, tc := range []struct {
 		args  []string
 		place bool
