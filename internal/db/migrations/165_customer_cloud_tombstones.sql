@@ -1,4 +1,4 @@
--- 164_customer_cloud_tombstones.sql: ADR-0276 (builds ADR-0255 class 1). A
+-- 165_customer_cloud_tombstones.sql: ADR-0276 (builds ADR-0255 class 1). A
 -- customer erased on the main till is DELETED from `customers`, so the cloud
 -- copy of a paid shop needs a record to erase it too: one row per erased
 -- customer id, written in the erasure's own transaction, sent to the cloud

@@ -13,7 +13,7 @@ import (
 // rev and turns a 'sent' row 'pending'; a row never sent is 'local'. This
 // file reads what the cloud does not hold yet and stamps what it accepted.
 // An erased customer is gone from `customers`, so its erasure rides
-// customer_cloud_tombstones (migration 164). Personal data: the callers
+// customer_cloud_tombstones (migration 165). Personal data: the callers
 // never log a row.
 
 // CustomerCloudRow is one customer to upload: its id, revision and every

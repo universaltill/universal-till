@@ -481,6 +481,7 @@ var nonAdminTables = map[string]string{
 	"item_photo_outbox":       "item photos this till took and has not yet handed to the main till (owner 2026-12-13): till-local send queue, deleted once the main has the photo; travels in a full backup only",
 	"payment_attempts":        "this till's own record of one card-present payment attempt (ut-docs#6455, ADR-0198 §2.3): written before the tap, settled against the provider; till-local, so no journal, snapshot, bundle or roster — it travels in a full backup only",
 	"payment_leg_journal":     "this till's own append-only journal of every electronic payment leg (ut-docs#6653, ADR-0136 Decision 9): written before the provider is asked, closed in the sale's own transaction, read at boot to return a capture that never became a sale; till-local, so no journal, snapshot, bundle or roster — it travels in a full backup only",
+	"fiscal_sign_journal":     "this till's own journal of every fiscal.sign.ask it sent (ut-docs#7021, ADR-0044 D1): written before the ask, deleted when the sale commits, kept as signed-no-sale when the sale failed after signing; till-local, so no journal, snapshot, bundle or roster — it travels in a full backup only",
 	"card_readers":            "this till's own card reader registry (ut-docs#6566): provider reader ids are device specific, so it never leaves the till — no journal, snapshot, bundle or roster; it travels in a full backup only",
 	"card_reader_credentials": "the identity of a paired phone card reader (ut-docs#6538, ADR-0198 §6.3): the SHA-256 of its bearer and the TLS pin it was approved on; a credential of THIS till's own readers, so it never leaves the till — no journal, snapshot, bundle or roster; it travels in a full backup only",
 	"setting_meta":            "the version (ver, origin, time) of each typed-registry core setting on THIS till, the base of the cloud's conditional remote edit (shop-config design, migration 118); only the main till reports it and a replica never originates a shop-wide value, so the value syncs in `settings` and its version stays till-local; it travels in a full backup only",
@@ -560,8 +561,8 @@ var nonAdminTables = map[string]string{
 	"yuzde_usulu_pool_collections":         "Türkiye yüzde usulü pool collections a manager recorded on this till (ut-docs#988) — per-till operational history, exactly the same family as worker_allocations above (it is that ledger's collection-side twin)",
 	"yuzde_usulu_pool_collections_archive": "archived yuzde_usulu_pool_collections — same reasoning",
 	"report_archive":                       "this till's own X/Z report archive — per-till operational history, same reasoning as sales_archive",
-	"sales_journal_uploads":                "which sales THIS till (the main till) has delivered to the cloud sales journal, and at which revision (ADR-0276, migration 163) — upload bookkeeping, never synced; a replica would believe it had sent sales it never did",
-	"promotions_cloud_uploads":             "which promotions THIS (main) till has delivered to the cloud, and at which revision (ADR-0276, migration 165) — upload bookkeeping, never synced",
+	"sales_journal_uploads":                "which sales THIS till (the main till) has delivered to the cloud sales journal, and at which revision (ADR-0276, migration 164) — upload bookkeeping, never synced; a replica would believe it had sent sales it never did",
+	"promotions_cloud_uploads":             "which promotions THIS (main) till has delivered to the cloud, and at which revision (ADR-0276, migration 166) — upload bookkeeping, never synced",
 	"sales_aggregate_uploads":              "which daily sales rollups THIS till has already delivered to the cloud (ut-docs#2535, content-hash ledger) — only the primary uploads, and syncing it would make a replica believe it had sent days it never did",
 	"voucher_transactions":                 "per-sale voucher issue/redemption/top-up ledger (top-ups: ut-docs#4252) plus manager balance adjustments (ut-docs#4253) — same append-only reasoning as payments; stays per-till exactly like vouchers below (ut-docs#1668) — this till's own local ledger row, never dumped/applied. Its 'redemption' rows double as the cross-till idempotency key, (voucher_id, sale_id), ADR-0084 — see the vouchers entry below",
 
@@ -633,9 +634,9 @@ var nonAdminTables = map[string]string{
 	// the main till only; its salt and the erased-customer suppression
 	// hashes stay on that till (the salt never leaves it).
 	"customer_import_salt":      "this till's random salt for customer-import baselines and erasure hashes — main-till only, never synced, never leaves the till (ut-docs#4748)",
-	"customer_cloud_refusals":   "customer revisions the cloud refused, retried after a back-off (ADR-0276, migration 164) — id, rev and a time only, upload bookkeeping, never synced",
-	"customer_cloud_requests":   "which customer a my. save_customer request created, so a re-delivered request never creates twice (ADR-0276, migration 164) — ids and a time only, never synced",
-	"customer_cloud_tombstones": "ids of customers erased on this (main) till and whether the cloud was told (ADR-0276, migration 164) — id and times only, upload bookkeeping, never synced",
+	"customer_cloud_refusals":   "customer revisions the cloud refused, retried after a back-off (ADR-0276, migration 165) — id, rev and a time only, upload bookkeeping, never synced",
+	"customer_cloud_requests":   "which customer a my. save_customer request created, so a re-delivered request never creates twice (ADR-0276, migration 165) — ids and a time only, never synced",
+	"customer_cloud_tombstones": "ids of customers erased on this (main) till and whether the cloud was told (ADR-0276, migration 165) — id and times only, upload bookkeeping, never synced",
 	"customer_erasure_hashes":   "salted email/phone hashes of customers erased on this till, so an import never recreates them — main-till bookkeeping, never synced (ut-docs#4748)",
 	"cloud_links":               "which local record a cloud catalogue row (entity, cloud_id) became — NOT an admin table: the main till serves it read-only as its own bundle (GET /api/sync/cloud-links, SyncCloudLinksRepo; entity, cloud_id, local_id, version, base; gen/echo per till), ADR-0162 §4 amendment 2026-12-10 (ut-docs#7183)",
 	"cloud_links_sync_version":  "the change counter of the cloud-links bundle (ut-docs#7183) — sync-internal, per-database, same reasoning as sync_admin_version",
@@ -810,6 +811,11 @@ const (
 // stays on that till, so the tour may be offered once per satellite.
 const TourDoneSettingsKeyPrefix = "tour.done."
 
+// DirectiveWaitSettingPrefix + a cloud directive id holds when this till first
+// saw that set_catalog_image wait for its item (RFC 3339 UTC; cloudsync's 24 h
+// grace, review 1220 S2). Per till, removed when the directive settles.
+const DirectiveWaitSettingPrefix = "cloudsync.image_wait."
+
 // TourDoneSettingsKey is the settings key for one user's finished tour.
 func TourDoneSettingsKey(userID string) string {
 	return TourDoneSettingsKeyPrefix + userID
@@ -890,6 +896,9 @@ const BackupRetentionDaysSettingsKey = "backup.retention_days"
 // registers each replica's own device (internal/enroll, POST
 // /api/sync/cloud-device) without any credential crossing the LAN.
 var PerTillSettingPrefixes = []string{
+	// Review 1220 S2: when this till first saw a set_catalog_image wait for
+	// its item (cloudsync's grace); each till keeps its own directive queue.
+	DirectiveWaitSettingPrefix,
 	BackupCopiedAtSettingsKey, BackupCopySinceSettingsKey, BackupRetentionDaysSettingsKey,
 	// ut-docs#5066: this till's own off-site backup state (data.OffsiteBackup*).
 	OffsiteBackupPrefix,

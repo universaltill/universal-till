@@ -8,7 +8,7 @@ import (
 
 // A paid shop's promotions held in the cloud (ADR-0276, ADR-0255 class 3b).
 // promotions has no rev column and the table is small, so the ledger
-// promotions_cloud_uploads (migration 165) keeps the revision and content
+// promotions_cloud_uploads (migration 166) keeps the revision and content
 // hash the cloud accepted per promo code; the uploader hashes the rows it
 // would send and sends what differs. A promotion is deactivated, never
 // deleted, so there are no tombstones.

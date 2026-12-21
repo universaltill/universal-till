@@ -994,8 +994,8 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	// without a sale row (abandon, a definitive voucher refusal, a commit
 	// refusal) is decided before a signer may have signed, so after a
 	// dispatched ask the tender has two outcomes: recorded, or refused on
-	// cannot-sign (ADR-0136). A failing CompleteSale is the one known gap
-	// (tracked on ut-docs#7021).
+	// cannot-sign (ADR-0136). A failing CompleteSale after the ask keeps the
+	// signer's answer as a "signed, no sale" journal row (ut-docs#7021).
 	//
 	// The sale id must exist BEFORE the first voucher reservation (it is the
 	// idempotency key, see below) and pos.CompleteSale honours a pre-set id.
@@ -1125,7 +1125,7 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	// and no cashier or kiosk clear/park/resume/landing can rotate the
 	// attempt; a check here would bring back the signed-but-unrecorded tender
 	// this order removes.
-	signRes := dispatchFiscalSignAsk(recordCtx, d, &saleInput)
+	signRes := dispatchFiscalSignAsk(recordCtx, d, &saleInput, actorID, true)
 	if signRes.Asked {
 		recordCtx = detached // a signer may have signed: record it (ADR-0044 D1)
 	}
@@ -1143,12 +1143,24 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	// a human instead.
 	if signRes.Outcome == fiscalSignCannotSign {
 		why = "tender refused (fiscal signer answered cannot-sign)"
+		// Nothing was signed: drop the asked row, or boot would report a false
+		// "signed by the TSE" item (ut-docs#7021).
+		closeFiscalSignJournal(detached, d, saleInput.SaleID)
 		// The reversed authorizes are spent: the kept basket's next tender
 		// must mint fresh idempotency keys, or a provider deduping on the
 		// old key could replay an approval whose money was just returned.
 		engine.RotateTenderAttemptIDIf(attemptID)
 		log.Printf("tender refused: fiscal signer answered cannot-sign (%s) — %d captured leg(s) being reversed (ADR-0136)", signRes.Reason, len(capturedLegs))
 		return "", &fiscalCannotSignError{}
+	}
+
+	// ut-docs#7021: nothing was asked (the till could not journal the ask), so
+	// nothing is signed: refuse like cannot-sign, legs reversed by the defers.
+	if signRes.Outcome == fiscalSignJournalFailed {
+		why = "tender refused (fiscal sign journal unavailable)"
+		engine.RotateTenderAttemptIDIf(attemptID)
+		log.Printf("tender refused: fiscal sign journal unavailable (%s) — %d captured leg(s) being reversed (ut-docs#7021)", signRes.Reason, len(capturedLegs))
+		return "", fmt.Errorf("tender refused: fiscal sign journal unavailable: %s", signRes.Reason)
 	}
 
 	// ut-docs#6653: the legs' settled rows are written inside the sale's own
@@ -1163,8 +1175,13 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	if err != nil {
 		// ut-docs#6602: no sale row; the deferred reversal sends the
 		// captured card legs back, and the voucher defer releases the
-		// reservations (ut-docs#7019).
+		// reservations (ut-docs#7019). ut-docs#7021: a signer that was asked
+		// may have signed; keep its answer as a "signed, no sale" record.
+		recordFiscalSignedNoSale(detached, d, saleInput, signRes, actorID, err)
 		return "", err
+	}
+	if signRes.Asked {
+		closeFiscalSignJournal(detached, d, saleID)
 	}
 	ownCaptured = false
 	vouchersOwned = false // the sale row owns the reservations now

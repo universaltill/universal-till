@@ -1,6 +1,8 @@
 package pages
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -8,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/plugins"
 )
 
@@ -247,5 +250,34 @@ func TestRefundPage_NoticeAlreadyRefunded(t *testing.T) {
 	}
 	if body := get("?notice=%3Cscript%3Ealert(1)%3C/script%3E"); strings.Contains(body, "alert(1)") || strings.Contains(body, msg) {
 		t.Error("unknown notice was reflected or rendered")
+	}
+}
+
+// ut-docs#7021 (review): the backstop branch runs after the fiscal ask, so a
+// signer may have signed a return that rolled back: its answer is kept as a
+// "signed, no sale" row, never left asked.
+func TestRefund_BackstopAttemptCommitted_KeepsSignedNoSale(t *testing.T) {
+	rig := newDemoRig(t)
+	sellThree(t, rig)
+	receipt := rig.receiptNo(t, 1)
+	var origID, saleID string
+	scanOrFatal(t, rig, `SELECT id FROM sales WHERE sale_type<>'return' ORDER BY rowid LIMIT 1`, &origID)
+	subscribeFiscalSignHandler(t, rig.dp, "com.test.fiscal-sign-7021-backstop", func(_ context.Context, ev plugins.Event) (json.RawMessage, error) {
+		var p fiscalSignAskPayload
+		_ = json.Unmarshal(ev.Payload, &p)
+		saleID = p.SaleID
+		return json.RawMessage(signedAnswer), nil
+	})
+	refundBeforeFiscalSignHook = func() {
+		rig.exec(t, fmt.Sprintf(`INSERT INTO refund_attempts (original_sale_id, refund_attempt_id, return_sale_id) VALUES ('%s', 'att-race-fs', 'other-return')`, origID))
+	}
+	t.Cleanup(func() { refundBeforeFiscalSignHook = nil })
+	assertAlreadyRefunded(t, rig.postRefundForm(t, receipt, "att-race-fs", 1, "", "cash"))
+	if saleID == "" {
+		t.Fatal("signer never asked")
+	}
+	e, ok, err := data.NewFiscalSignJournalRepo(rig.dp.Db).Get(context.Background(), saleID)
+	if err != nil || !ok || e.State != data.FiscalSignSignedNoSale {
+		t.Fatalf("journal row = %+v ok=%v err=%v, want signed_no_sale", e, ok, err)
 	}
 }
