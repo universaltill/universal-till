@@ -1977,6 +1977,16 @@ func cloudInstallPluginVersion(ctx context.Context, d *common.Deps, listingID, v
 	return cloudInstallPluginVersionChecked(ctx, d, listingID, version, nil, false, nil)
 }
 
+// cloudInstallListingVersion is cloudInstallPluginVersion for a caller that
+// has just read the listing from the catalogue (the setup base plugins, their
+// retry queue, the shop-type suggestion): listingTier is that listing's own
+// trust tier, so the install records the same label as a store install of the
+// same listing even when the till has no cached catalogue snapshot yet
+// (first setup). Same install path, same Ed25519 verification.
+func cloudInstallListingVersion(ctx context.Context, d *common.Deps, listingID, version, listingTier string) (string, error) {
+	return cloudInstallPluginVersionTiered(ctx, d, listingID, version, nil, false, nil, true, listingTier)
+}
+
 // cloudSyncInstallPluginVersion is the replica plugin sync's install
 // (convergePluginSet): cloudInstallPluginVersion, landing the plugin switched
 // off when the main till has it off (ut-docs#6930) — never active, not even
@@ -2003,6 +2013,17 @@ func cloudInstallPluginVersionChecked(ctx context.Context, d *common.Deps, listi
 // outside PluginMu before it reloads. Every failure and rollback path is the
 // same either way.
 func cloudInstallPluginVersionWith(ctx context.Context, d *common.Deps, listingID, version string, pre plugins.PreInstallCheck, inactive bool, adoptPaymentKeys []string, reload bool) (string, error) {
+	return cloudInstallPluginVersionTiered(ctx, d, listingID, version, pre, inactive, adoptPaymentKeys, reload, "")
+}
+
+// cloudInstallPluginVersionTiered is cloudInstallPluginVersionWith with the
+// catalogue trust tier of the listing the caller just fetched. The installer
+// maps it to the stored label (marketplaceTrustTier: only official, verified,
+// trusted or approved become "trusted"; anything else stays "untrusted"). An
+// empty listingTier falls back to the cached catalogue snapshot
+// (listingCatalogTier), which is empty on a till that has not cached one yet:
+// the label then stays "untrusted", never upgraded.
+func cloudInstallPluginVersionTiered(ctx context.Context, d *common.Deps, listingID, version string, pre plugins.PreInstallCheck, inactive bool, adoptPaymentKeys []string, reload bool, listingTier string) (string, error) {
 	statusStore := plugins.NewInstallStatusStore(d.Db)
 
 	// One read of the listing's existing record feeds two protections below:
@@ -2119,7 +2140,7 @@ func cloudInstallPluginVersionWith(ctx context.Context, d *common.Deps, listingI
 	result, err := installer.Install(ctx, plugins.MarketplaceInstallRequest{
 		ListingID:       listingID,
 		CanonicalType:   listingType,
-		TrustTier:       listingCatalogTier(d, listingID),
+		TrustTier:       installTrustTier(d, listingID, listingTier),
 		Version:         version,
 		MerchantID:      effCfg.Marketplace.ClientID,
 		StoreID:         effCfg.Marketplace.StoreID,

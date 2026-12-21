@@ -506,6 +506,95 @@
   }
   ['htmx:responseError', 'htmx:sendError', 'htmx:timeout'].forEach(function (n) { document.body.addEventListener(n, fallback); });
 })();
+
+// Paste buttons (ADR-0121 S6, ut-docs#4667): shown only where the browser
+// lets a page read the clipboard (secure context + Clipboard API). A refused
+// read (Android WebView grants only camera and microphone) hides the button
+// and says so; an empty clipboard leaves the field untouched. The input is
+// found by comparing el.name, never by a selector built from the plugin's
+// key. Delegated, so fields swapped in by htmx work.
+(function () {
+  var T = { pasteDenied: "{{ T "plugins.settings.paste_denied" }}" };
+  var ok = window.isSecureContext && navigator.clipboard && typeof navigator.clipboard.readText === 'function';
+  function reveal(root) {
+    if (!ok) return;
+    (root || document).querySelectorAll('[data-ps-paste]').forEach(function (b) { b.hidden = false; });
+  }
+  reveal(document);
+  document.addEventListener('htmx:afterSwap', function (e) { reveal(e.target); });
+  function fieldFor(b) {
+    var scope = b.closest('.ps-field') || b.closest('form');
+    if (!scope) return null;
+    var name = 'setting_' + b.getAttribute('data-ps-paste');
+    var els = scope.querySelectorAll('input, textarea');
+    for (var i = 0; i < els.length; i++) { if (els[i].name === name) return els[i]; }
+    return null;
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-ps-paste]');
+    if (!b || !ok) return;
+    var input = fieldFor(b);
+    if (!input) return;
+    var msg = b.parentNode && b.parentNode.querySelector('[data-ps-paste-msg]');
+    navigator.clipboard.readText().then(function (txt) {
+      txt = (txt || '').trim();
+      if (!txt) return;
+      input.value = txt;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.focus();
+    }).catch(function () {
+      // One refusal means this screen cannot read the clipboard at all:
+      // hide every Paste button, also after later htmx swaps.
+      ok = false;
+      document.querySelectorAll('[data-ps-paste]').forEach(function (x) { x.hidden = true; });
+      if (msg) msg.textContent = T.pasteDenied;
+      input.focus();
+    });
+  });
+})();
+
+// Guide popovers without the Popover API (older Android System WebView,
+// Safari before macOS 14): the guide would render inline and its buttons do
+// nothing. There, drop the popover attribute, keep the guide hidden and
+// toggle it from its ? and Close buttons; Esc closes it.
+(function () {
+  if ('popover' in HTMLElement.prototype) return;
+  function prep(root) {
+    (root || document).querySelectorAll('.ps-guide[popover]').forEach(function (g) {
+      g.removeAttribute('popover');
+      g.hidden = true;
+    });
+  }
+  prep(document);
+  document.addEventListener('htmx:afterSwap', function (e) { prep(e.target); });
+  // The opener is found by comparing attributes, never by a selector built
+  // from the id (it carries the plugin's setting key).
+  function openerFor(g) {
+    var bs = document.querySelectorAll('.ps-guide-btn');
+    for (var i = 0; i < bs.length; i++) { if (bs[i].getAttribute('popovertarget') === g.id) return bs[i]; }
+    return null;
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[popovertarget]');
+    if (!b) return;
+    var g = document.getElementById(b.getAttribute('popovertarget'));
+    if (!g || !g.classList.contains('ps-guide')) return;
+    var hide = b.getAttribute('popovertargetaction') === 'hide';
+    g.hidden = hide ? true : !g.hidden;
+    if (g.hidden && hide) {
+      var opener = openerFor(g);
+      if (opener) opener.focus();
+    }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    document.querySelectorAll('.ps-guide:not([hidden])').forEach(function (g) {
+      g.hidden = true;
+      var opener = openerFor(g);
+      if (opener) opener.focus();
+    });
+  });
+})();
 </script>
 {{ end }}
 
@@ -546,6 +635,32 @@
 
 {{/* The run endpoint's answer: the region's new inner HTML. */}}
 {{ define "plugin_settings_test_status" }}<span class="ps-test-running">{{ T "plugins.settings.test.running" }}</span><span class="ps-test-result"{{ if .Field }} data-ps-test-field="{{ .Field }}"{{ end }}>{{ if eq .State "ok" }}<span aria-hidden="true">✓</span> <span class="ps-test-msg" dir="auto">{{ if .Message }}{{ .Message }}{{ else }}{{ T "plugins.settings.test.ok" }}{{ end }}</span>{{ else if eq .State "failed" }}<span class="field-error-msg"><span aria-hidden="true">✗</span> <span class="ps-test-msg" dir="auto">{{ if .Message }}{{ .Message }}{{ else }}{{ T "plugins.settings.test.failed" }}{{ end }}</span></span>{{ else }}{{ template "plugin_settings_test_unavailable" . }}{{ end }}</span>{{ end }}
+
+{{/* Guidance beside a field (ADR-0121 S6, ut-docs#4667). The ? button opens a
+     native popover (popover="auto": non-modal, Esc and a tap outside close
+     it, the status bar and lock stay reachable); on an engine without the
+     Popover API the page script hides it and toggles it itself. The id
+     carries the scope, so a key stored shop-wide and per till never shares
+     one. The guide text ships in the plugin's locales (offline). guide_url
+     is a QR plus the ASCII host name core computed; it is a real link (new
+     tab, noopener noreferrer) only when .GuideLink (guideLinksAllowed: never
+     on a kiosk, pinned or self-order till, which has no tab bar to come back
+     from). The Paste button starts hidden; the page script shows it only
+     where the Clipboard API can read. */}}
+{{ define "plugin_setting_tools" }}{{ if or .HasGuide .Paste }}{{ $gid := printf "ps-guide-%s-%s" .Key (or (and .PerTill "register") "global") }}<div class="ps-tools">
+      {{ if .Paste }}<button type="button" class="btn secondary ps-paste" data-ps-paste="{{ .Key }}" hidden>{{ T "plugins.settings.paste" }}</button>
+      <span class="muted ps-paste-msg" data-ps-paste-msg role="status"></span>{{ end }}
+      {{ if .HasGuide }}<button type="button" class="btn secondary ps-guide-btn" popovertarget="{{ $gid }}" aria-label="{{ T "plugins.settings.guide.open" }}">?</button>
+      <div class="ps-guide" id="{{ $gid }}" popover="auto" role="group" aria-label="{{ .Label }}">
+        {{ if .Guide }}<p class="ps-guide-text" dir="auto">{{ .Guide }}</p>{{ end }}
+        {{ if .GuideURL }}<div class="ps-guide-url">
+          <p class="muted">{{ T "plugins.settings.guide.scan" }}</p>
+          <img src="{{ .GuideQR }}" alt="{{ T "plugin.view.qr_alt" }}" width="192" height="192">
+          {{ if .GuideLink }}<p dir="ltr"><a href="{{ .GuideURL }}" target="_blank" rel="noopener noreferrer" hx-boost="false">{{ .GuideHost }}</a></p>{{ else }}<p dir="ltr"><strong>{{ .GuideHost }}</strong></p>{{ end }}
+        </div>{{ end }}
+        <button type="button" class="btn secondary" popovertarget="{{ $gid }}" popovertargetaction="hide">{{ T "plugins.settings.guide.close" }}</button>
+      </div>{{ end }}
+    </div>{{ end }}{{ end }}
 
 {{ define "plugin_setting_field" }}
     <div class="ps-field" style="margin-block-end:.75rem"{{ if .ShowKey }} data-show-when-key="{{ .ShowKey }}" data-show-when-in="{{ .ShowIn }}"{{ if .HasShowStored }} data-show-when-stored="{{ .ShowStored }}"{{ end }}{{ if .Hidden }} hidden{{ end }}{{ end }}>
@@ -594,6 +709,7 @@
     {{ if .Notice }}<p class="muted">{{ T .Notice }}</p>{{ end }}
     <label title="{{ .Key }}">{{ .Label }}{{ if .PerTill }} <span class="muted">({{ T "plugins.settings.per_till" }})</span>{{ end }} <input type="text" name="setting_{{ .Key }}" value="{{ .Value }}"{{ if .MaxLen }} maxlength="{{ .MaxLen }}"{{ end }}{{ if .Placeholder }} placeholder="{{ .Placeholder }}"{{ end }}{{ if .Required }} required{{ end }}{{ if .Error }} aria-invalid="true" aria-describedby="ps-err-{{ .Key }}"{{ end }}></label>
     {{ end }}
+    {{- if not .Typed }}{{ template "plugin_setting_tools" . }}{{ end }}
     {{ if .Error }}<p class="field-error-msg" id="ps-err-{{ .Key }}">{{ .Error }}</p>{{ end }}
     {{ if and .Help (not .Typed) }}<p class="muted">{{ .Help }}</p>{{ end }}
     </div>
