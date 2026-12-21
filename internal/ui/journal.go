@@ -20,6 +20,11 @@ type JournalViewData struct {
 	// it; nil (lookup failed) renders no links/chips.
 	Refunds map[string]*data.JournalRefund
 
+	// MethodLabels: payment method id -> on-screen name (pages.
+	// paymentMethodLabels), so the tender column names a plugin method as
+	// the tender screen does; nil falls back to tenderLabel.
+	MethodLabels map[string]string
+
 	// ShowFilters/Tills/SelectedTill/Day are ut-docs#550's cross-till
 	// filtering — only the full /ui/journal page sets ShowFilters: true.
 	// The sale-screen OOB mini-widget push (internal/pages/pos_api.go)
