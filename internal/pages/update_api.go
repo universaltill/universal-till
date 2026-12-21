@@ -61,11 +61,11 @@ var (
 	// updateApplyPrepare and updateApplySupported are POST /api/update/apply's
 	// install start and its support gate (ut-docs#7793, #7799): seams so a
 	// test can fake each step's failure without a real install.
-	updateApplyPrepare   = selfupdate.PrepareApply
+	updateApplyPrepare = selfupdate.PrepareApply
 	// updateInstallStagedPrepare is "Install now" when a download is waiting
 	// (ut-docs#8493): no second download.
 	updateInstallStagedPrepare = selfupdate.PrepareInstallStaged
-	updateApplySupported = selfupdate.Supported
+	updateApplySupported       = selfupdate.Supported
 	// updateProgressFn backs the progress fields of GET /api/update/status.
 	updateProgressFn = selfupdate.CurrentProgress
 	// updateApplyBgCtx / updateApplyWG: the manual apply outlives its request,
