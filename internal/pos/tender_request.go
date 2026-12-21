@@ -59,7 +59,9 @@ func (s *Service) MarkTenderLegSent() {
 }
 
 // pruneTenderReqsLocked drops ended records past the retention and, over the
-// cap, the oldest ended ones. Running records and keepID are never dropped.
+// cap, the oldest ended UNANSWERED ones. A running record, a spent id (one the
+// till already answered "none" for) and keepID are never cap-evicted: a spent
+// id leaves only by the retention, so a late tender with it is always refused.
 func (s *Service) pruneTenderReqsLocked(now time.Time, keepID string) {
 	for id, r := range s.tenderReqs {
 		if !r.running && id != keepID && now.Sub(r.at) > tenderReqRetention {
@@ -70,7 +72,7 @@ func (s *Service) pruneTenderReqsLocked(now time.Time, keepID string) {
 		oldestID := ""
 		var oldest time.Time
 		for id, r := range s.tenderReqs {
-			if r.running || id == keepID {
+			if r.running || r.spent || id == keepID {
 				continue
 			}
 			if oldestID == "" || r.at.Before(oldest) {
@@ -84,10 +86,25 @@ func (s *Service) pruneTenderReqsLocked(now time.Time, keepID string) {
 	}
 }
 
+// canSpendLocked: a new tombstone fits while the table is under the cap or
+// holds an evictable (ended, unanswered) record.
+func (s *Service) canSpendLocked() bool {
+	if len(s.tenderReqs) < tenderReqCap {
+		return true
+	}
+	for _, r := range s.tenderReqs {
+		if !r.running && !r.spent {
+			return true
+		}
+	}
+	return false
+}
+
 // noneOrUnknownLocked: "did not go through" is only said for a basket that
-// still holds its lines (the client compares the count too).
+// still holds its lines AND has no unresolved earlier payment (a locked or
+// pending tender: the customer may already have been charged).
 func (s *Service) noneOrUnknownLocked() TenderOutcome {
-	if len(s.lines) > 0 {
+	if len(s.lines) > 0 && s.tenderLock == "" && s.pendingTender.IsZero() {
 		return OutcomeNone
 	}
 	return OutcomeUnknown
@@ -106,6 +123,9 @@ func (s *Service) TenderOutcomeFor(reqID, actor string) (TenderOutcome, Complete
 	}
 	r := s.tenderReqs[reqID]
 	if r == nil { // 2: never reached the handler, restart or pruned
+		if !s.canSpendLocked() { // the tombstone could not be kept: say unknown
+			return OutcomeUnknown, CompletedSale{}
+		}
 		if s.tenderReqs == nil {
 			s.tenderReqs = map[string]*tenderReq{}
 		}

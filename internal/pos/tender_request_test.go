@@ -98,6 +98,21 @@ func TestTenderOutcomeFor_Table_8076(t *testing.T) {
 			s.TryBeginTenderFor(reqA, "u1")
 			s.EndTender()
 		}, "u1", OutcomeNone},
+		{"8 refused while an earlier tender is locked", func(s *Service, _ *time.Time) {
+			scan(s)
+			s.LockTender("tapstripe:120;", PendingTender{})
+			s.TryBeginTenderFor(reqA, "u1")
+			s.EndTender()
+		}, "u1", OutcomeUnknown},
+		{"2 unseen id while an earlier tender is locked", func(s *Service, _ *time.Time) {
+			scan(s)
+			s.LockTender("tapstripe:120;", PendingTender{})
+		}, "u1", OutcomeUnknown},
+		{"4 spent tombstone, then an earlier tender locks", func(s *Service, _ *time.Time) {
+			scan(s)
+			s.TenderOutcomeFor(reqA, "u1")
+			s.LockTender("tapstripe:120;", PendingTender{})
+		}, "u1", OutcomeUnknown},
 		{"8 refused, basket now empty", func(s *Service, _ *time.Time) {
 			scan(s)
 			s.TryBeginTenderFor(reqA, "u1")
@@ -278,6 +293,100 @@ func TestTenderOutcomeFor_SavedSaleNeverNone_Race_8076(t *testing.T) {
 		case o := <-bad:
 			t.Fatalf("iteration %d: saved sale read as %q", i, o)
 		default:
+		}
+	}
+}
+
+// M2 (review): the till never forgets an id it has answered. A spent id
+// survives any number of newer ids; its late tender is still refused.
+func TestTenderReqPruning_SpentIdSurvivesNewerIds_8076(t *testing.T) {
+	s, now := trService(t)
+	_, _ = s.Scan("A")
+	if o, _ := s.TenderOutcomeFor(reqA, "u1"); o != OutcomeNone {
+		t.Fatalf("first answer = %q", o)
+	}
+	for i := 0; i < tenderReqCap+60; i++ {
+		*now = now.Add(time.Millisecond)
+		if !s.TryBeginTenderFor(reqN(5000+i), "u1") {
+			t.Fatalf("claim %d refused", i)
+		}
+		s.EndTender()
+	}
+	if s.TryBeginTenderFor(reqA, "u1") {
+		t.Fatal("a late tender with a spent id ran after 256+ newer ids")
+	}
+	if o, _ := s.TenderOutcomeFor(reqA, "u1"); o != OutcomeNone {
+		t.Fatalf("spent id re-read = %q, want none", o)
+	}
+}
+
+// A full table with nothing evictable answers unknown and does NOT spend the
+// id (it could not be kept for the retention).
+func TestTenderOutcomeFor_FullTableAnswersUnknownWithoutSpending_8076(t *testing.T) {
+	s, now := trService(t)
+	_, _ = s.Scan("A")
+	for i := 0; i < tenderReqCap; i++ {
+		*now = now.Add(time.Millisecond)
+		if o, _ := s.TenderOutcomeFor(reqN(7000+i), "u1"); o != OutcomeNone {
+			t.Fatalf("fill %d = %q", i, o)
+		}
+	}
+	if o, _ := s.TenderOutcomeFor(reqA, "u1"); o != OutcomeUnknown {
+		t.Fatalf("full table: %q, want unknown", o)
+	}
+	s.mu.Lock()
+	_, spent := s.tenderReqs[reqA]
+	n := len(s.tenderReqs)
+	s.mu.Unlock()
+	if spent || n != tenderReqCap {
+		t.Fatalf("id spent=%v, size %d", spent, n)
+	}
+	// the first tombstone is still refused at claim
+	if s.TryBeginTenderFor(reqN(7000), "u1") {
+		t.Fatal("first tombstone was evicted")
+	}
+	// the unspent id may still tender
+	if !s.TryBeginTenderFor(reqA, "u1") {
+		t.Fatal("an id answered unknown without spending must still be claimable")
+	}
+	s.EndTender()
+}
+
+// M3 (review): the real race. The claim of one id against the re-read's
+// check-and-spend of the SAME id, started together. Exactly one wins: the
+// tender ran (so no answer was none) or the answer was none (so the tender
+// was refused).
+func TestTenderOutcomeFor_ClaimVsSpendRace_8076(t *testing.T) {
+	for i := 0; i < 2000; i++ {
+		s, _ := trService(t)
+		_, _ = s.Scan("A")
+		id := reqN(20000 + i)
+		var claimed bool
+		var got TenderOutcome
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			<-start
+			if s.TryBeginTenderFor(id, "u1") {
+				claimed = true
+				s.MarkTenderLegSent() // a claimed tender reaches its leg
+				s.EndTender()
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			got, _ = s.TenderOutcomeFor(id, "u1")
+		}()
+		close(start)
+		wg.Wait()
+		if claimed && got == OutcomeNone {
+			t.Fatalf("iter %d: the tender ran AND the till said none", i)
+		}
+		if !claimed && got != OutcomeNone && got != OutcomePending {
+			t.Fatalf("iter %d: refused tender but answer %q", i, got)
 		}
 	}
 }

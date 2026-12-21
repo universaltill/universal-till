@@ -875,6 +875,7 @@ window.utCurrency = (function(){
           },
           body: JSON.stringify({ payments: payments, offline: offlineOverrideEnabled() || !navigator.onLine })
         });
+        if (window.utTenderAnswered) window.utTenderAnswered(); // ut-docs#8076: it was answered
         // ut-docs#2144: unlike hold/resume/scan (hx-post forms, fixed at the
         // auth-middleware level), this is a raw fetch() with no HX-Request
         // header, so an expired session's 401 reaches here directly. Without
@@ -1917,6 +1918,14 @@ document.addEventListener('htmx:beforeRequest', function (ev) {
 document.addEventListener('htmx:beforeSwap', function (ev) {
   var d = ev.detail;
   if (utIsResync(d) && utResyncGen !== utBasketGen) d.shouldSwap = false;
+  // ut-docs#8076: a lost-tender re-read is only swapped in when the till
+  // answered it (it sets X-UT-Tender-Outcome); a login or proxy page that also
+  // says 200 must not replace the basket. The gate keeps asking, then says unknown.
+  var h = d && d.requestConfig && d.requestConfig.headers;
+  if (utIsResync(d) && h && h['X-UT-Tender-Lost'] === '1') {
+    var x = d.xhr, o = x && x.getResponseHeader ? x.getResponseHeader('X-UT-Tender-Outcome') : '';
+    if (!o) d.shouldSwap = false;
+  }
 });
 
 // ut-docs#6909: while a tender request is pending on this till (an htmx xhr to
@@ -1965,21 +1974,30 @@ document.addEventListener('htmx:beforeSwap', function (ev) {
     return cur.id;
   }
   window.utTenderBegin = begin;
+  // The split modal's fetch got its answer: this tender is no longer "being sent".
+  window.utTenderAnswered = function () { cur = null; };
   function isTenderPath(p) { return String(p || '').split('?')[0] === '/api/pos/tender'; }
   function pendingReal() { return !!xhr || document.body.dataset.utTender === '1'; }
   function pending() { return pendingReal() || chk !== null; }
   window.utTenderPending = pending; // the scan code keep-checks read the gate's own state
+  // held: a basket request was refused during this tender/check. Each re-read
+  // swaps #basket (and the notice inside it), so paint() puts the reason back
+  // until the gate releases (ut-docs#8076, UX S1).
+  var held = false;
   function notice(show) {
+    if (show) held = true;
     var n = document.getElementById('tender-busy-notice');
-    if (n) n.hidden = !show;
+    if (n) n.hidden = !(show || (held && pending()));
   }
   function paint() {
     var b = document.getElementById('basket');
     if (!b) return;
     if (pending()) b.setAttribute('aria-busy', 'true'); else b.removeAttribute('aria-busy');
+    var n = document.getElementById('tender-busy-notice');
+    if (n && held && pending()) n.hidden = false;
   }
   function release() {
-    if (!pending()) notice(false);
+    if (!pending()) { held = false; notice(false); }
     paint();
   }
   window.utTenderGateRelease = release;
@@ -2069,7 +2087,7 @@ document.addEventListener('htmx:beforeSwap', function (ev) {
     var tenderWhileChecking = chk && isTenderPath(d.path);
     if (!tenderWhileChecking && !isBasketRequest(d)) return;
     ev.preventDefault(); // never call issueRequest: htmx stops before hx-sync
-    notice(!tenderWhileChecking);
+    if (!tenderWhileChecking) notice(true); // while checking, the check line speaks
     paint();
   });
   // T1 for the htmx tender: mint the id and send it.
@@ -2392,9 +2410,9 @@ document.addEventListener('click', function(e){
     var t = slot.querySelector('.notice-text');
     if (t) t.textContent = text;
   }
-  function endFinalVerdict() {
+  function endFinalVerdict(onlyNotThrough) {
     var st = document.body.dataset.utTenderCheck;
-    if (st === 'not-through' || st === 'unknown') {
+    if (st === 'not-through' || (st === 'unknown' && !onlyNotThrough)) {
       delete document.body.dataset.utTenderCheck;
       renderCheck();
     }
@@ -2412,9 +2430,11 @@ document.addEventListener('click', function(e){
     new MutationObserver(function () {
       if (ov.open === wasOpen) return;
       wasOpen = ov.open;
-      // Opening Pay again clears a final verdict (the cashier is about to act
-      // on it); a running check just moves into the window / back to the bar.
-      if (ov.open) endFinalVerdict();
+      // Opening Pay again clears "not through" (the cashier is about to take
+      // payment again); "unknown" stays, moves into the window, and ends on
+      // the cashier's dismiss or the next tender. A running check just moves
+      // into the window / back to the bar.
+      if (ov.open) endFinalVerdict(true);
       renderCheck();
     }).observe(ov, { attributes: true, attributeFilter: ['open'] });
   }

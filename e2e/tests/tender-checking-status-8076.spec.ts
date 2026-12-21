@@ -87,7 +87,7 @@ test.describe('tender checking status (ut-docs#8076)', () => {
 
     await expect(page.getByTestId('payment-check')).toContainText('Checking with the till');
     await assertNotModal(page);
-    await expect(page.getByTestId('payment-check')).toContainText('The sale did not go through', { timeout: 10_000 });
+    await expect(page.getByTestId('payment-check')).toContainText('This sale was not paid', { timeout: 10_000 });
     await expect(page.locator('#payment-overlay')).toHaveAttribute('open', '');
     await expect(page.locator('#payment-notice')).toBeHidden();
     await expect(page.locator('#basket')).toContainText('Coca-Cola');
@@ -110,7 +110,7 @@ test.describe('tender checking status (ut-docs#8076)', () => {
     await page.waitForSelector('.payment-pill');
     await page.locator('#split-tender-submit').click();
 
-    await expect(page.getByTestId('payment-check')).toContainText('The sale did not go through', { timeout: 10_000 });
+    await expect(page.getByTestId('payment-check')).toContainText('This sale was not paid', { timeout: 10_000 });
     await expect(page.locator('.payment-pill').first()).toBeVisible();
     await expect(page.locator('#split-tender-status')).not.toContainText('Could not reach the till');
   });
@@ -124,8 +124,8 @@ test.describe('tender checking status (ut-docs#8076)', () => {
 
     await expect(page.getByTestId('payment-check')).toContainText('Checking with the till');
     await page.waitForTimeout(1200);
-    await expect(page.getByTestId('payment-check')).not.toContainText('did not go through');
-    await expect(page.getByTestId('payment-check')).toContainText('The sale did not go through', { timeout: 10_000 });
+    await expect(page.getByTestId('payment-check')).not.toContainText('was not paid');
+    await expect(page.getByTestId('payment-check')).toContainText('This sale was not paid', { timeout: 10_000 });
   });
 
   // ---- ADR-0277: the request id, the deadline and the two slots ----------
@@ -164,7 +164,7 @@ test.describe('tender checking status (ut-docs#8076)', () => {
       if (h !== undefined) ids.push(r.url().includes('/api/pos/tender') ? `T:${h}` : `R:${h}`);
     });
     await payAndLose(page);
-    await expect(page.getByTestId('payment-check')).toContainText('The sale did not go through', { timeout: 10_000 });
+    await expect(page.getByTestId('payment-check')).toContainText('This sale was not paid', { timeout: 10_000 });
     const t = ids.find((x) => x.startsWith('T:'))!.slice(2);
     expect(t).toMatch(/^[0-9a-f]{32}$/);
     expect(ids.filter((x) => x.startsWith('R:')).every((x) => x.slice(2) === t)).toBe(true);
@@ -188,9 +188,9 @@ test.describe('tender checking status (ut-docs#8076)', () => {
     await answerReads(page, 'pending');
     await payAndLose(page);
     const slot = page.getByTestId('payment-check');
-    await expect(slot).toContainText('has not confirmed this sale', { timeout: 10_000 });
+    await expect(slot).toContainText('cannot tell if this sale was paid', { timeout: 10_000 });
     await expect(slot).toHaveAttribute('role', 'alert');
-    await expect(slot).not.toContainText('did not go through');
+    await expect(slot).not.toContainText('was not paid');
   });
 
   test('the status bar stays usable while checking', async ({ page }) => {
@@ -240,8 +240,8 @@ test.describe('tender checking status (ut-docs#8076)', () => {
     await page.locator('#payment-overlay').getByTestId('pay-default').click();
     await dropped;
     const slot = page.getByTestId('payment-check');
-    await expect(slot).toContainText('has not confirmed this sale', { timeout: 10_000 });
-    await expect(slot).not.toContainText('did not go through');
+    await expect(slot).toContainText('cannot tell if this sale was paid', { timeout: 10_000 });
+    await expect(slot).not.toContainText('was not paid');
   });
 
   test('a login page or any answer without the outcome header keeps checking, then unknown', async ({ page }) => {
@@ -254,9 +254,12 @@ test.describe('tender checking status (ut-docs#8076)', () => {
     await payAndLose(page);
     const slot = page.getByTestId('payment-check');
     await expect(slot).toContainText('Checking with the till');
-    await expect(slot).not.toContainText('did not go through');
-    await expect(slot).toContainText('has not confirmed this sale', { timeout: 10_000 });
-    await expect(slot).not.toContainText('did not go through');
+    await expect(slot).not.toContainText('was not paid');
+    await expect(slot).toContainText('cannot tell if this sale was paid', { timeout: 10_000 });
+    await expect(slot).not.toContainText('was not paid');
+    // The 200 page was not swapped in over the basket (round 2, Tester note).
+    await expect(page.locator('#basket')).toContainText('Coca-Cola');
+    await expect(page.locator('body')).not.toContainText('Sign in');
   });
 
   test('a hung re-read is abandoned after the read timeout and asked again', async ({ page }) => {
@@ -271,10 +274,10 @@ test.describe('tender checking status (ut-docs#8076)', () => {
     });
     await payAndLose(page);
     await expect.poll(() => reads, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
-    await expect(page.getByTestId('payment-check')).toContainText('The sale did not go through', { timeout: 10_000 });
+    await expect(page.getByTestId('payment-check')).toContainText('This sale was not paid', { timeout: 10_000 });
   });
 
-  test('closing Pay moves the check to the bar; reopening Pay clears the verdict', async ({ page }) => {
+  test('closing Pay moves the check to the bar; reopening Pay clears a not-through verdict', async ({ page }) => {
     await fastCheck(page, { recheck: 300, giveUp: 60_000 });
     await scanItem(page);
     let hold = true;
@@ -292,7 +295,7 @@ test.describe('tender checking status (ut-docs#8076)', () => {
     await expect(bar).toContainText('Checking with the till');
     await expect(page.getByTestId('payment-check')).toBeHidden();
     hold = false;
-    await expect(bar).toContainText('The sale did not go through', { timeout: 10_000 });
+    await expect(bar).toContainText('This sale was not paid', { timeout: 10_000 });
     await page.getByTestId('payment-open').click();
     await expect(page.getByTestId('payment-check')).toBeHidden();
     await expect(bar).toBeHidden();
@@ -324,5 +327,204 @@ test.describe('tender checking status (ut-docs#8076)', () => {
     await page.waitForTimeout(2000);
     await expect(page.getByTestId('receipt-recovered-notice')).toHaveCount(0);
     await expect(page.getByTestId('payment-check')).toContainText('Checking with the till');
+  });
+
+  // ---- Tester additions (mutation survivors) ------------------------------
+
+  // Records every verdict the page ever reports, so "never said X" is exact.
+  async function recordVerdicts(page) {
+    await page.addInitScript(() => {
+      (window as any).__verdicts = [];
+      document.addEventListener('DOMContentLoaded', () => document.body.addEventListener('ut:tender-check',
+        (e: any) => (window as any).__verdicts.push(e.detail.state)));
+    });
+  }
+  const verdicts = (page) => page.evaluate(() => (window as any).__verdicts as string[]);
+
+  test('an old till: the real basket with NO outcome header is never "did not go through"', async ({ page }) => {
+    await recordVerdicts(page);
+    await fastCheck(page, { recheck: 200, read: 1000, giveUp: 2500 });
+    await scanItem(page);
+    const reads = { n: 0 };
+    await answerReads(page, undefined, reads); // the basket still holds its line; only the header is missing
+    await payAndLose(page);
+    const slot = page.getByTestId('payment-check');
+    await expect(slot).toContainText('cannot tell if this sale was paid', { timeout: 10_000 });
+    expect(reads.n).toBeGreaterThanOrEqual(3); // it kept asking until the deadline
+    await expect(page.locator('#basket')).toContainText('Coca-Cola');
+    expect(await verdicts(page)).not.toContain('not-through');
+  });
+
+  test('"none" with a different number of basket lines is unknown', async ({ page }) => {
+    await recordVerdicts(page);
+    await fastCheck(page, { recheck: 300, giveUp: 20_000 });
+    await scanItem(page);
+    let added = false;
+    await page.route('**/ui/basket', async (route) => {
+      if (route.request().headers()['x-ut-tender-lost'] === undefined) { await route.continue(); return; }
+      if (!added) { added = true; await page.request.post('/api/pos/scan', { form: { code: '5000000000029' } }); }
+      const res = await route.fetch();
+      await route.fulfill({ response: res, headers: { ...res.headers(), 'x-ut-tender-outcome': 'none' } });
+    });
+    await payAndLose(page);
+    await expect(page.getByTestId('payment-check')).toContainText('cannot tell if this sale was paid', { timeout: 10_000 });
+    expect(await page.locator('#basket').getAttribute('data-lines-count')).toBe('2');
+    expect(await verdicts(page)).not.toContain('not-through');
+  });
+
+  test('"recovered" without the receipt on screen is unknown, never a completed sale', async ({ page }) => {
+    await recordVerdicts(page);
+    await fastCheck(page, { recheck: 300, giveUp: 20_000 });
+    await scanItem(page);
+    await page.route('**/ui/basket', async (route) => {
+      const h = { ...route.request().headers() };
+      if (h['x-ut-tender-lost'] === undefined) { await route.continue(); return; }
+      delete h['x-ut-tender-lost']; // the live basket, no receipt
+      const res = await route.fetch({ headers: h });
+      await route.fulfill({ response: res, headers: { ...res.headers(), 'x-ut-tender-outcome': 'recovered' } });
+    });
+    await payAndLose(page);
+    await expect(page.getByTestId('payment-check')).toContainText('cannot tell if this sale was paid', { timeout: 10_000 });
+    expect(await verdicts(page)).not.toContain('recovered');
+  });
+
+  test('a second tap on a pay button while checking sends no second tender, and pay works after the verdict', async ({ page }) => {
+    await fastCheck(page, { recheck: 300, giveUp: 60_000 });
+    await scanItem(page);
+    let hold = true;
+    await page.route('**/ui/basket', async (route) => {
+      if (route.request().headers()['x-ut-tender-lost'] === undefined) { await route.continue(); return; }
+      const res = await route.fetch();
+      const headers = { ...res.headers() };
+      if (hold) { headers['x-ut-tender-outcome'] = 'pending'; headers['x-ut-tender-in-flight'] = '1'; }
+      await route.fulfill({ response: res, headers });
+    });
+    let posts = 0;
+    page.on('request', (r) => { if (r.url().includes('/api/pos/tender') && r.method() === 'POST') posts++; });
+    await payAndLose(page);
+    await expect(page.getByTestId('payment-check')).toContainText('Checking with the till');
+    await page.locator('#payment-overlay').getByTestId('pay-default').click();
+    await page.waitForTimeout(600);
+    expect(posts).toBe(1);
+    await expect(page.getByTestId('payment-check')).toContainText('Checking with the till');
+    hold = false; // the till now answers for real: the id was never seen
+    await expect(page.getByTestId('payment-check')).toContainText('This sale was not paid', { timeout: 10_000 });
+    await page.unroute('**/api/pos/tender');
+    await page.locator('#payment-overlay').getByTestId('pay-default').click();
+    await expect(page.locator('#basket.receipt-view')).toBeVisible({ timeout: 20_000 });
+    expect(posts).toBe(2);
+    // The new tender ended the old verdict: it must not reappear over the receipt.
+    await expect(page.locator('#payment-overlay')).toBeHidden();
+    await expect(page.getByTestId('tender-check-bar')).toBeHidden();
+    expect(await page.evaluate(() => document.body.dataset.utTenderCheck || '')).toBe('');
+  });
+
+  test('a timed-out re-read shows no network banner while checking', async ({ page }) => {
+    await fastCheck(page, { recheck: 200, read: 600, giveUp: 60_000 });
+    await scanItem(page);
+    await page.route('**/ui/basket', async (route) => {
+      if (route.request().headers()['x-ut-tender-lost'] === undefined) { await route.continue(); return; }
+      // never answered: every re-read runs into the read timeout
+    });
+    await payAndLose(page);
+    const slot = page.getByTestId('payment-check');
+    await expect(slot).toContainText('Checking with the till');
+    await page.waitForTimeout(2500); // three timeouts
+    await expect(slot).toContainText('Checking with the till');
+    await expect(page.locator('#pos-alert')).toBeHidden();
+    await expect(page.locator('#payment-notice')).toBeHidden();
+    await expect(page.getByTestId('tender-check-bar')).toBeHidden(); // one live region
+    expect(await page.getByTestId('tender-check-bar').locator('.notice-text').textContent()).toBe('');
+  });
+
+  // RED on b4b14d944 (Tester): the button carries `hidden` but `.notice-dismiss
+  // { display: flex }` wins, so a dead ✕ shows next to "Checking with the till…".
+  test('the dismiss button is not shown while checking (brief §4)', async ({ page }) => {
+    await fastCheck(page, { recheck: 400, giveUp: 60_000 });
+    await scanItem(page);
+    await answerReads(page, 'pending');
+    await payAndLose(page);
+    const slot = page.getByTestId('payment-check');
+    await expect(slot).toContainText('Checking with the till');
+    await expect(slot.locator('.notice-dismiss')).toBeHidden();
+    await page.evaluate(() => (document.getElementById('payment-overlay') as HTMLDialogElement).close());
+    await expect(page.getByTestId('tender-check-bar')).toContainText('Checking with the till');
+    await expect(page.getByTestId('tender-check-bar').locator('.notice-dismiss')).toBeHidden();
+  });
+
+  // ---- Round 2 (review M1-M3, UX S1-S5, Tester notes) ---------------------
+
+  test('an unknown verdict stays when Pay is reopened, inside the window, until dismissed', async ({ page }) => {
+    await fastCheck(page, { recheck: 200, read: 800, giveUp: 1500 });
+    await scanItem(page);
+    await answerReads(page, 'pending');
+    await payAndLose(page);
+    const inWin = page.getByTestId('payment-check');
+    await expect(inWin).toContainText('cannot tell if this sale was paid', { timeout: 10_000 });
+    // ink text, not red (4.5:1)
+    await expect(inWin).toHaveCSS('color', 'rgb(15, 23, 42)');
+    await page.evaluate(() => (document.getElementById('payment-overlay') as HTMLDialogElement).close());
+    const bar = page.getByTestId('tender-check-bar');
+    await expect(bar).toContainText('cannot tell if this sale was paid');
+    await page.getByTestId('payment-open').click();
+    await expect(inWin).toContainText('cannot tell if this sale was paid');
+    await expect(bar).toBeHidden();
+    await inWin.locator('.notice-dismiss').click();
+    await expect(inWin).toBeHidden();
+    expect(await page.evaluate(() => document.body.dataset.utTenderCheck || '')).toBe('');
+  });
+
+  test('a scan refused during the check keeps its reason on screen across re-reads, and Pay looks held', async ({ page }) => {
+    await fastCheck(page, { recheck: 300, giveUp: 60_000 });
+    await scanItem(page);
+    await answerReads(page, 'pending');
+    await payAndLose(page);
+    await expect(page.getByTestId('payment-check')).toContainText('Checking with the till');
+    await expect(page.locator('#payment-overlay').getByTestId('pay-default')).toHaveCSS('opacity', '0.55');
+    await page.evaluate(() => (document.getElementById('payment-overlay') as HTMLDialogElement).close());
+    await page.locator('.scan-row input[name="code"]').fill('5000000000029');
+    await page.locator('.scan-row button[type=submit]').click();
+    const why = page.locator('#tender-busy-notice');
+    await expect(why).toBeVisible();
+    await page.waitForTimeout(2500); // several re-reads swap #basket meanwhile
+    await expect(why).toBeVisible();
+  });
+
+  test('a read result for another request id is ignored', async ({ page }) => {
+    await recordVerdicts(page);
+    await fastCheck(page, { recheck: 300, read: 20_000, giveUp: 60_000 });
+    await scanItem(page);
+    await page.route('**/ui/basket', async (route) => {
+      if (route.request().headers()['x-ut-tender-lost'] === undefined) { await route.continue(); return; }
+      // never answered: the gate stays in its first read
+    });
+    await payAndLose(page);
+    await expect(page.getByTestId('payment-check')).toContainText('Checking with the till');
+    await page.evaluate(() => {
+      document.body.dispatchEvent(new CustomEvent('htmx:afterRequest', { detail: {
+        requestConfig: { headers: { 'X-UT-Resync': '1', 'X-UT-Tender-Request': 'f'.repeat(32) } },
+        xhr: { status: 200, getResponseHeader: () => 'none' }, error: false,
+      } }));
+    });
+    await page.waitForTimeout(500);
+    await expect(page.getByTestId('payment-check')).toContainText('Checking with the till');
+    expect(await verdicts(page)).not.toContain('not-through');
+  });
+
+  test('split: a recovered sale clears the listed payments', async ({ page }) => {
+    await fastCheck(page, { recheck: 300, giveUp: 60_000 });
+    await scanItem(page);
+    const dropped = dropTenderResponse(page);
+    await page.getByTestId('payment-open').click();
+    await page.locator('.tender .tab', { hasText: /split/i }).click();
+    await page.locator('#split-tender-form select[name="method"]').selectOption({ index: 0 });
+    await page.locator('#split-tender-form input[name="amount"]').fill('100.00');
+    await page.locator('#split-tender-add').click();
+    await page.waitForSelector('.payment-pill');
+    await page.locator('#split-tender-submit').click();
+    await dropped;
+    await page.unroute('**/api/pos/tender');
+    await expect(page.locator('#basket.receipt-view')).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('.payment-pill')).toHaveCount(0);
   });
 });

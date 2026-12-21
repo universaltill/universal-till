@@ -4463,6 +4463,17 @@ body.osk-padded #pfand-modal .modifier-actions {
   min-height: 44px; min-width: 44px; margin-block: -11px;
   display: inline-flex; align-items: center; justify-content: center; }
 .notice-dismiss:hover { background: rgba(15, 23, 42, .08); }
+/* ut-docs#8076: the display above beat the hidden attribute, so a dismiss the
+   script hides (the "checking" line cannot be dismissed) stayed on screen. */
+.notice-dismiss[hidden] { display: none; }
+/* ut-docs#8076: while the till is checking a lost tender, taps on the pay
+   buttons are held (the gate sees them); show that. Not disabled (focus) and
+   not pointer-events (the gate must see the tap). */
+body[data-ut-tender-check="checking"] #payment-overlay .pay-btn,
+body[data-ut-tender-check="checking"] #split-tender-submit { opacity: .55; }
+/* ^ "unknown" in ink, not --danger (3.8-4.1:1 on its tint); the red stays in
+   the tint and border, like .receipt-recovered-notice. */
+#payment-check.error, #tender-check-bar.error { color: var(--text); }
 #pos-alert { margin-block-end: .6rem; }
 /* ut-docs#6962: the overlay body already has a flex gap. */
 #payment-notice { margin-block-end: 0; }

@@ -723,7 +723,7 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 		// "approved" confirmed with the broker; tapConf is non-nil only once
 		// core itself confirmed the payment.
 		legEntry := legBase(requestID, p.MethodID, amount, payCurrency, p.ReaderRef)
-		d.Engine.MarkTenderLegSent() // ut-docs#8076: this leg may reach a provider or reader
+		engine.MarkTenderLegSent() // ut-docs#8076: this leg may reach a provider or reader
 		resp, dispatched, tapConf, err := tapAuthorize(withLegJournal(detached, journal.hook(legEntry)), d, p.MethodID, requestID, amount, payCurrency, payload)
 		var tapStart *tapStartFailedError
 		var tapCancelled *tapCancelledError

@@ -180,11 +180,11 @@ If the card provider refuses a payment, a red message appears at the top of the 
 
 ## If the connection drops while paying
 
-If the screen loses the till's answer while a payment is being saved, it shows **Checking with the till…** in the Pay window, or above the sale screen if you close the window, while it asks the till again. Scanning waits until the check ends; you can still lock the till or use the status bar.
+If the screen loses the till's answer while a payment is being saved, it shows **Checking with the till…** in the Pay window, or above the sale screen if you close the window, while it asks the till again. Scanning and basket changes are held back until the check ends, so scan the item again afterwards. You can still lock the till or use the status bar.
 
 - **The sale went through:** the screen shows its receipt with **This sale went through. The connection dropped before the receipt reached this screen.** Print, **New customer** and **Refund** work as after any sale; the receipt is not printed a second time.
-- **The sale did not go through. You can take payment again.** The till says this only when it is sure no sale was saved and no card reader was asked; the basket is as it was.
-- **The till has not confirmed this sale. Check the Journal before taking payment again.** The till says this when it does not answer within about a minute, cannot tell, or a card reader was involved. Look for the sale in the **Journal**, and in **Payments needing attention** for a card, before you charge the customer again.
+- **This sale was not paid. Take payment again.** The till says this only when it is sure no sale was saved, no payment was started and no earlier payment on this basket is still unresolved; the basket is as it was. Closing and reopening the Pay window clears this line.
+- **The till cannot tell if this sale was paid. Look for it in the Journal before you take payment again.** The till says this when it does not answer within about a minute, cannot tell, a payment was started, or an earlier payment on this basket is still unresolved. The line stays, also when you reopen the Pay window, until you tap ✕ or start a new payment. Look for the sale in the **Journal**, and in **Payments needing attention** for a card, before you charge the customer again.
 
 The receipt can only be shown again for a few minutes, and only to the cashier who took the sale; you can always find it later in the **Journal**.
 
