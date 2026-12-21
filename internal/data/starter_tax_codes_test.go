@@ -1,0 +1,227 @@
+package data
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"testing"
+
+	"github.com/universaltill/universal-till/internal/db"
+	"github.com/universaltill/universal-till/internal/testsupport"
+)
+
+// Found by the 2026-12-20 plugin test: a German shop sold crisps at 20 %
+// VAT. Migration 001 seeds every till with the UK's starter tax codes
+// (tax_std "Standard VAT" 20 %, tax_red "Reduced VAT" 5 %) and nothing ever
+// re-rated them for the shop's country; ut-plugin-tax-de only switches
+// takeaway rates (ADR-0035), so every line kept the UK rate.
+
+func openStarterTaxDB(t *testing.T) *sql.DB {
+	t.Helper()
+	dbo, err := db.Open(testsupport.MigratedDBFile(t, "starter-tax.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	t.Cleanup(func() { dbo.Close() })
+	return dbo.DB
+}
+
+type taxRow struct {
+	name     string
+	rate     int
+	takeaway sql.NullInt64
+	active   bool
+}
+
+func readTaxRow(t *testing.T, db *sql.DB, id string) taxRow {
+	t.Helper()
+	var r taxRow
+	if err := db.QueryRow(`SELECT name, rate_basis_points, takeaway_rate_basis_points, is_active FROM tax_codes WHERE id = ?`, id).
+		Scan(&r.name, &r.rate, &r.takeaway, &r.active); err != nil {
+		t.Fatalf("read %s: %v", id, err)
+	}
+	return r
+}
+
+func deStarterRates(t *testing.T) StarterTaxRates {
+	t.Helper()
+	red, ok := BuiltinStarterReducedTaxRateBP("DE")
+	if !ok || red != 700 {
+		t.Fatalf("DE starter reduced rate = %d ok=%v, want 700 (§12 Abs. 2 UStG)", red, ok)
+	}
+	return StarterTaxRates{StandardBP: 1900, ReducedBP: red, HasReduced: true}
+}
+
+func TestBuiltinStarterReducedRates(t *testing.T) {
+	for code, want := range map[string]int{"GB": 500, "DE": 700, "PT": 600} {
+		if got, ok := BuiltinStarterReducedTaxRateBP(code); !ok || got != want {
+			t.Errorf("%s starter reduced rate = %d ok=%v, want %d", code, got, ok, want)
+		}
+	}
+	// Countries with more than one reduced rate (TR 10 %/1 %, FR, ES, IT, ...)
+	// or none researched: no starter reduced rate, never a guess.
+	for _, code := range []string{"TR", "FR", "US", "OTHER", "ZZ", ""} {
+		if got, ok := BuiltinStarterReducedTaxRateBP(code); ok {
+			t.Errorf("%s must have no starter reduced rate, got %d", code, got)
+		}
+	}
+}
+
+func TestApplyStarterTaxCodes_FreshGermanTill(t *testing.T) {
+	db := openStarterTaxDB(t)
+	repo := NewCatalogRepo(db)
+	ctx := context.Background()
+
+	plan, err := repo.PlanStarterTaxCodes(ctx, deStarterRates(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan) != 2 {
+		t.Fatalf("plan for a fresh DE till = %+v, want tax_std and tax_red", plan)
+	}
+
+	applied, err := repo.ApplyStarterTaxCodes(ctx, deStarterRates(t), StarterTaxApply{OnlyIfNoSales: true, Reason: "setup"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(applied) != 2 {
+		t.Fatalf("applied = %+v, want 2 changes", applied)
+	}
+	if r := readTaxRow(t, db, "tax_std"); r.rate != 1900 || r.name != "Standard VAT" || !r.active {
+		t.Errorf("tax_std = %+v, want Standard VAT 1900 active (name kept: cloud adoption matches it)", r)
+	}
+	if r := readTaxRow(t, db, "tax_red"); r.rate != 700 || r.name != "Reduced VAT" || !r.active {
+		t.Errorf("tax_red = %+v, want Reduced VAT 700 active", r)
+	}
+	if r := readTaxRow(t, db, "tax_zero"); r.rate != 0 {
+		t.Errorf("tax_zero = %+v, want 0", r)
+	}
+	var audits int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM audit_log WHERE entity_type = 'tax_code' AND action = 'starter_rates_applied'`).Scan(&audits); err != nil {
+		t.Fatal(err)
+	}
+	if audits != 2 {
+		t.Errorf("audit rows = %d, want one per changed code", audits)
+	}
+	// Idempotent: nothing left to change.
+	if plan, _ := repo.PlanStarterTaxCodes(ctx, deStarterRates(t)); len(plan) != 0 {
+		t.Errorf("plan after apply = %+v, want empty", plan)
+	}
+}
+
+func TestApplyStarterTaxCodes_UKTillUnchanged(t *testing.T) {
+	db := openStarterTaxDB(t)
+	repo := NewCatalogRepo(db)
+	red, _ := BuiltinStarterReducedTaxRateBP("GB")
+	plan, err := repo.PlanStarterTaxCodes(context.Background(), StarterTaxRates{StandardBP: 2000, ReducedBP: red, HasReduced: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan) != 0 {
+		t.Fatalf("a UK till's starter codes already match: plan = %+v", plan)
+	}
+}
+
+// No known single reduced rate: the UK's 5 % starter is switched off
+// (unless an item uses it), never left active at a foreign rate.
+func TestApplyStarterTaxCodes_NoKnownReducedRateDeactivates(t *testing.T) {
+	db := openStarterTaxDB(t)
+	repo := NewCatalogRepo(db)
+	if _, err := repo.ApplyStarterTaxCodes(context.Background(), StarterTaxRates{StandardBP: 2000}, StarterTaxApply{OnlyIfNoSales: true}); err != nil {
+		t.Fatal(err)
+	}
+	if r := readTaxRow(t, db, "tax_red"); r.active || r.rate != 500 {
+		t.Errorf("tax_red = %+v, want inactive (rate untouched)", r)
+	}
+	if r := readTaxRow(t, db, "tax_std"); r.rate != 2000 {
+		t.Errorf("tax_std = %+v, want 2000", r)
+	}
+}
+
+// A code the shop has edited, or one the cloud catalogue owns, is never
+// touched.
+func TestApplyStarterTaxCodes_SkipsEditedAndCloudLinked(t *testing.T) {
+	db := openStarterTaxDB(t)
+	repo := NewCatalogRepo(db)
+	if _, err := db.Exec(`UPDATE tax_codes SET rate_basis_points = 1600 WHERE id = 'tax_std'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO cloud_links (entity, cloud_id, local_id, version, updated_at) VALUES ('tax_code', 'c-1', 'tax_red', 1, '2026-01-01T00:00:00Z')`); err != nil { // fixed-date:ok not read by a clock check
+		t.Fatal(err)
+	}
+	plan, err := repo.PlanStarterTaxCodes(context.Background(), deStarterRates(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan) != 0 {
+		t.Fatalf("edited/linked codes must not be planned: %+v", plan)
+	}
+}
+
+// Setup's automatic pass only runs on a till that has never sold: a
+// trading shop changes its codes itself, from the warning.
+func TestApplyStarterTaxCodes_OnlyIfNoSalesRefusesTradingTill(t *testing.T) {
+	db := openStarterTaxDB(t)
+	repo := NewCatalogRepo(db)
+	if _, err := db.Exec(`INSERT INTO sales (id, receipt_no, created_at, subtotal, tax_total, total, status) VALUES ('s1', 'R-1', '2026-01-01T00:00:00Z', 100, 20, 120, 'completed')`); err != nil { // fixed-date:ok not read by a clock check
+		t.Fatalf("insert sale: %v", err)
+	}
+	_, err := repo.ApplyStarterTaxCodes(context.Background(), deStarterRates(t), StarterTaxApply{OnlyIfNoSales: true})
+	if !errors.Is(err, ErrStarterTaxCodesTillHasSales) {
+		t.Fatalf("err = %v, want ErrStarterTaxCodesTillHasSales", err)
+	}
+	if r := readTaxRow(t, db, "tax_std"); r.rate != 2000 {
+		t.Fatalf("tax_std changed on a trading till: %+v", r)
+	}
+	// The operator's explicit action is allowed; sales keep their own rate.
+	if _, err := repo.ApplyStarterTaxCodes(context.Background(), deStarterRates(t), StarterTaxApply{Reason: "operator"}); err != nil {
+		t.Fatal(err)
+	}
+	var tax int
+	if err := db.QueryRow(`SELECT tax_total FROM sales WHERE id = 's1'`).Scan(&tax); err != nil || tax != 20 {
+		t.Fatalf("historical sale changed: tax_total=%d err=%v", tax, err)
+	}
+}
+
+// The sample café code ("Café dine-in 20% / takeaway 5%") follows the shop's
+// country too, and is renamed so its name no longer states UK rates.
+func TestApplyStarterTaxCodes_DemoCafeCode(t *testing.T) {
+	db := openStarterTaxDB(t)
+	repo := NewCatalogRepo(db)
+	if err := NewDemoSeedRepo(db).SeedDemoCatalogue(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.ApplyStarterTaxCodes(context.Background(), deStarterRates(t), StarterTaxApply{OnlyIfNoSales: true}); err != nil {
+		t.Fatal(err)
+	}
+	r := readTaxRow(t, db, "tax_demo_cafe")
+	if r.rate != 1900 || !r.takeaway.Valid || r.takeaway.Int64 != 700 || r.name != StarterDemoCafeTaxCodeName {
+		t.Fatalf("tax_demo_cafe = %+v, want %q 1900/700", r, StarterDemoCafeTaxCodeName)
+	}
+	// Removing the sample data still removes it once no item uses it.
+	if _, _, err := NewDemoSeedRepo(db).RemoveDemoCatalogue(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM tax_codes WHERE id = 'tax_demo_cafe'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatal("the country-rated sample café code must still be removed with the sample data")
+	}
+}
+
+// The pristine values here must be exactly what the seeds write, or no
+// starter code would ever be recognised.
+func TestStarterTaxCodesMatchSeeds(t *testing.T) {
+	db := openStarterTaxDB(t)
+	if err := NewDemoSeedRepo(db).SeedDemoCatalogue(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range starterTaxCodes {
+		r := readTaxRow(t, db, s.id)
+		if r.name != s.name || r.rate != s.rate || !sameTakeaway(r.takeaway, s.takeaway) {
+			t.Errorf("%s seeded as %+v, starterTaxCodes says %q %d %v", s.id, r, s.name, s.rate, s.takeaway)
+		}
+	}
+}
