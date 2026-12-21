@@ -26,10 +26,13 @@ type PromotionCloud struct {
 	IsActive    bool
 }
 
-// PromotionCloudLedger is what the cloud accepted for one code.
+// PromotionCloudLedger is what the cloud accepted for one code, and the last
+// content it refused (RefusedHash, RefusedAt; "" when none).
 type PromotionCloudLedger struct {
-	Rev  int
-	Hash string
+	Rev         int
+	Hash        string
+	RefusedHash string
+	RefusedAt   string
 }
 
 // PromotionsForCloud lists every non-sample promotion, by code.
@@ -56,7 +59,7 @@ FROM promotions WHERE is_sample_data = 0 ORDER BY code`)
 
 // PromotionsCloudLedger reads the whole ledger.
 func (r *POSRepo) PromotionsCloudLedger(ctx context.Context) (map[string]PromotionCloudLedger, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT code, rev, content_hash FROM promotions_cloud_uploads`)
+	rows, err := r.db.QueryContext(ctx, `SELECT code, rev, content_hash, COALESCE(refused_hash, ''), COALESCE(refused_at, '') FROM promotions_cloud_uploads`)
 	if err != nil {
 		return nil, fmt.Errorf("promotions cloud ledger: %w", err)
 	}
@@ -65,7 +68,7 @@ func (r *POSRepo) PromotionsCloudLedger(ctx context.Context) (map[string]Promoti
 	for rows.Next() {
 		var code string
 		var l PromotionCloudLedger
-		if err := rows.Scan(&code, &l.Rev, &l.Hash); err != nil {
+		if err := rows.Scan(&code, &l.Rev, &l.Hash, &l.RefusedHash, &l.RefusedAt); err != nil {
 			return nil, err
 		}
 		out[code] = l
@@ -74,14 +77,31 @@ func (r *POSRepo) PromotionsCloudLedger(ctx context.Context) (map[string]Promoti
 }
 
 // RecordPromotionCloudUpload upserts the ledger row for a code the cloud
-// accepted (or refused for good).
+// accepted.
 func (r *POSRepo) RecordPromotionCloudUpload(ctx context.Context, code string, rev int, hash string, at time.Time) error {
 	_, err := r.db.ExecContext(ctx, `
 INSERT INTO promotions_cloud_uploads (code, rev, content_hash, uploaded_at) VALUES (?, ?, ?, ?)
-ON CONFLICT (code) DO UPDATE SET rev = excluded.rev, content_hash = excluded.content_hash, uploaded_at = excluded.uploaded_at`,
+ON CONFLICT (code) DO UPDATE SET rev = excluded.rev, content_hash = excluded.content_hash, uploaded_at = excluded.uploaded_at,
+  refused_hash = NULL, refused_at = NULL`,
 		code, rev, hash, at.UTC().Format(time.RFC3339))
 	if err != nil {
 		return fmt.Errorf("record promotion cloud upload: %w", err)
+	}
+	return nil
+}
+
+// RecordPromotionCloudRefused marks content the cloud refused for a code: the
+// accepted rev and hash stay (0 and "" for a code it never held), so the code
+// is not held in that form; it is offered again after the back-off or when it
+// changes.
+func (r *POSRepo) RecordPromotionCloudRefused(ctx context.Context, code, hash string, at time.Time) error {
+	ts := at.UTC().Format(time.RFC3339)
+	_, err := r.db.ExecContext(ctx, `
+INSERT INTO promotions_cloud_uploads (code, rev, content_hash, uploaded_at, refused_hash, refused_at) VALUES (?, 0, '', ?, ?, ?)
+ON CONFLICT (code) DO UPDATE SET refused_hash = excluded.refused_hash, refused_at = excluded.refused_at`,
+		code, ts, hash, ts)
+	if err != nil {
+		return fmt.Errorf("record promotion cloud refused: %w", err)
 	}
 	return nil
 }

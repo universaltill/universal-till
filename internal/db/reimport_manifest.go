@@ -65,6 +65,8 @@ var reimportManifest = []manifestEntry{
 	{name: "cloud_retired", class: classMutable},
 	{name: "country_settings", class: classMutable},
 	{name: "customer_erasure_hashes", class: classSecret},
+	{name: "customer_cloud_refusals", class: classMutable},
+	{name: "customer_cloud_requests", class: classMutable},
 	{name: "customer_cloud_tombstones", class: classMutable},
 	{name: "customer_import_salt", class: classSecret},
 	{name: "customers", class: classMutable},

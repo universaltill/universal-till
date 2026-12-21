@@ -126,3 +126,28 @@ func ccAsString(v any) string {
 }
 
 func jsonMarshalForTest(v any) ([]byte, error) { return json.Marshal(v) }
+
+// A crash after the customer was created but before the directive result was
+// stored makes the cloud deliver the same save_customer again: the till must
+// answer with the customer it already created, never a second one.
+func TestCloudSaveCustomer_SameRequestCreatesOnce(t *testing.T) {
+	dp := newCloudSyncTestDeps(t)
+	keys := directivekey.Shared()
+	store := enroll.Effective(dp.Cfg).Marketplace.StoreID
+	sealed := sealCustomers(t, keys, directivekey.CustomersAAD(store, "d-once", "save_customer", "q-once", 0), map[string]any{"name": "Ona Once"})
+	dir := cloudsync.SaveCustomerDirective{DirectiveID: "d-once", RequestID: "q-once", Sealed: sealed}
+	first, err := cloudSaveCustomer(t.Context(), dp, keys, dir)
+	if err != nil {
+		t.Fatalf("first: %v", err)
+	}
+	again, err := cloudSaveCustomer(t.Context(), dp, keys, dir)
+	if err != nil {
+		t.Fatalf("again: %v", err)
+	}
+	if first.Data["customer_id"] != again.Data["customer_id"] {
+		t.Fatalf("re-delivery created another customer: %v vs %v", first.Data, again.Data)
+	}
+	if got, _ := data.NewPOSRepo(dp.Db).CustomersCloudPending(t.Context(), 10); len(got) != 1 {
+		t.Fatalf("customers = %d, want 1", len(got))
+	}
+}

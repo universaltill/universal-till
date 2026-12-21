@@ -88,7 +88,7 @@ func cloudSaveCustomer(ctx context.Context, d *common.Deps, keys *directivekey.S
 				Company: a.Company, Line1: a.Line1, Line2: a.Line2, Line3: a.Line3, Line4: a.Line4,
 				Postcode: a.Postcode, City: a.City, Region: a.Region, Country: a.Country}}
 		}
-		id, err = repo.CreateCustomer(ctx, in, "system", data.CustomerSourceManual)
+		id, err = repo.CreateCustomerForRequest(ctx, in, "system", data.CustomerSourceManual, dir.RequestID)
 		if err != nil {
 			return cloudsync.CustomerChangeResult{}, customerChangeErr(err)
 		}

@@ -2,9 +2,12 @@ package cloudsync
 
 import (
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
 )
@@ -45,9 +48,10 @@ func TestHeldUploads_NoRowLeavesTheTillWhileTheCloudSwitchIsOff(t *testing.T) {
 	}
 }
 
-// Once the switch is on, the probe passes and the same round delivers rows; a
-// later 404 (switch turned off again) makes the next round probe again.
-func TestHeldUploads_ProbeThenRowsAndReProbeAfterTheSwitchGoesOff(t *testing.T) {
+// Every round that has rows probes first: once the cloud turns a class off, the
+// next round sends no row (the probe gets the 404), even on a till that saw
+// the class on a minute ago.
+func TestHeldUploads_EveryRoundProbesSoNoRowGoesAfterTheSwitchGoesOff(t *testing.T) {
 	freshPromotions(t)
 	cloud := &journalCloud{}
 	srv := httptest.NewServer(cloud.handler())
@@ -65,29 +69,91 @@ func TestHeldUploads_ProbeThenRowsAndReProbeAfterTheSwitchGoesOff(t *testing.T) 
 	cloud.setStatus(http.StatusNotFound)
 	aggExec(t, d.DB, `UPDATE promotions SET value = 200 WHERE code = 'P1'`)
 	promotionsCloudClass.lastNS.Store(0)
-	pushPromotionsCloud(ctx, cfg, d.DB) // the row is refused 404: class paused, probe needed again
-	promotionsCloudClass.reset()
 	pushPromotionsCloud(ctx, cfg, d.DB)
-	// Round 2 sent the changed row (404, refused) and round 3 only a probe.
-	if p, n := cloud.probeCount(), cloud.count(); p != 2 || n != 2 {
-		t.Fatalf("after a 404 the next round must probe first: %d probes, %d posts, want 2 and 2", p, n)
+	if p, n := cloud.probeCount(), cloud.count(); p != 2 || n != 1 {
+		t.Fatalf("after the switch went off: %d probes, %d row batches, want 2 and 1 (no row sent)", p, n)
 	}
 }
 
-// The probe answer belongs to one shop: after the till moves to another store
-// id, the first round probes again before any row goes to the new shop.
-func TestHeldUploads_ANewStoreIDProbesAgain(t *testing.T) {
+// Nothing to send: no request at all, not even a probe.
+func TestHeldUploads_NothingPendingSendsNothing(t *testing.T) {
 	freshPromotions(t)
+	freshCustomers(t)
 	cloud := &journalCloud{}
 	srv := httptest.NewServer(cloud.handler())
 	defer srv.Close()
+	d := openMigratedDB(t, "held-empty.db")
 	ctx := context.Background()
-	if _, err := postHeldBatch(ctx, testCfg(srv.URL), promotionsCloudClass, "store-1", []byte(`{"store_id":"store-1","rows":[{"code":"A"}]}`)); err != nil {
-		t.Fatalf("first shop: %v", err)
+	cfg := testCfg(srv.URL)
+	pushPromotionsCloud(ctx, cfg, d.DB)
+	pushCustomersCloud(ctx, cfg, d.DB)
+	if p, n := cloud.probeCount(), cloud.count(); p != 0 || n != 0 {
+		t.Fatalf("nothing pending sent %d probes, %d batches", p, n)
 	}
-	cloud.setStatus(http.StatusNotFound)
-	_, _ = postHeldBatch(ctx, testCfg(srv.URL), promotionsCloudClass, "store-2", []byte(`{"store_id":"store-2","rows":[{"code":"B"}]}`))
-	if n := cloud.count(); n != 1 {
-		t.Fatalf("%d row batches sent, want 1: the new shop's rows went before its probe", n)
+}
+
+// A cloud that answers 400 to everything (a probe it does not understand, a
+// row shape it refuses) must leave every ledger empty: nothing is recorded as
+// delivered, and the class pauses.
+func TestHeldUploads_A400ToEverythingRecordsNothing(t *testing.T) {
+	freshJournal(t)
+	freshCustomers(t)
+	freshPromotions(t)
+	cloud := &journalCloud{}
+	cloud.setStatus(http.StatusBadRequest)
+	srv := httptest.NewServer(cloud.handler())
+	defer srv.Close()
+	f := seedAggFixture(t, "held-400.db")
+	aggExec(t, f.db, `INSERT OR IGNORE INTO users (id, username, display_name) VALUES ('u-r', 'rita', 'Rita')`)
+	ctx := context.Background()
+	repo := data.NewPOSRepo(f.db)
+	if _, err := repo.CreateCustomer(ctx, data.CustomerInput{Name: "Rae Refused"}, "u-r", data.CustomerSourceManual); err != nil {
+		t.Fatal(err)
+	}
+	aggExec(t, f.db, `INSERT INTO promotions (code, type, value) VALUES ('R1', 'amount', 100)`)
+	cfg := testCfg(srv.URL)
+	pushSalesJournal(ctx, cfg, f.db)
+	pushCustomersCloud(ctx, cfg, f.db)
+	pushPromotionsCloud(ctx, cfg, f.db)
+	if _, held, _ := repo.SalesJournalUploadCounts(ctx); held != 0 {
+		t.Fatalf("sales journal holds %d sales after a 400", held)
+	}
+	if pend, _ := repo.CustomersCloudPending(ctx, 10); len(pend) != 1 {
+		t.Fatalf("customer no longer pending after a 400: %v", pend)
+	}
+	if l, _ := repo.PromotionsCloudLedger(ctx); len(l) != 0 {
+		t.Fatalf("promotions ledger after a 400: %v", l)
+	}
+	if !salesJournalClass.paused(time.Now()) || !customersCloudClass.paused(time.Now()) || !promotionsCloudClass.paused(time.Now()) {
+		t.Fatal("a refused probe must pause the class")
+	}
+}
+
+// The probe passes but the cloud refuses every row: systemic, so the class
+// pauses and nothing is recorded as delivered.
+func TestHeldUploads_EveryRowRefusedPausesAndRecordsNothing(t *testing.T) {
+	freshJournal(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var b struct {
+			Rows []map[string]any `json:"rows"`
+		}
+		_ = json.Unmarshal(raw, &b)
+		if len(b.Rows) == 0 {
+			_, _ = w.Write([]byte(`{"data":{"accepted":0,"duplicates":0,"rejected":[]},"error":null}`))
+			return
+		}
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = w.Write([]byte(`{"data":null,"error":{"code":"invalid_request","message":"x"}}`))
+	}))
+	defer srv.Close()
+	f := seedAggFixture(t, "held-allrefused.db")
+	ctx := context.Background()
+	pushSalesJournal(ctx, testCfg(srv.URL), f.db)
+	if _, held, _ := data.NewPOSRepo(f.db).SalesJournalUploadCounts(ctx); held != 0 {
+		t.Fatalf("held = %d, want 0 (every row refused)", held)
+	}
+	if !salesJournalClass.paused(time.Now()) {
+		t.Fatal("every row refused must pause the class")
 	}
 }

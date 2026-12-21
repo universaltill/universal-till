@@ -633,6 +633,8 @@ var nonAdminTables = map[string]string{
 	// the main till only; its salt and the erased-customer suppression
 	// hashes stay on that till (the salt never leaves it).
 	"customer_import_salt":      "this till's random salt for customer-import baselines and erasure hashes — main-till only, never synced, never leaves the till (ut-docs#4748)",
+	"customer_cloud_refusals":   "customer revisions the cloud refused, retried after a back-off (ADR-0276, migration 165) — id, rev and a time only, upload bookkeeping, never synced",
+	"customer_cloud_requests":   "which customer a my. save_customer request created, so a re-delivered request never creates twice (ADR-0276, migration 165) — ids and a time only, never synced",
 	"customer_cloud_tombstones": "ids of customers erased on this (main) till and whether the cloud was told (ADR-0276, migration 165) — id and times only, upload bookkeeping, never synced",
 	"customer_erasure_hashes":   "salted email/phone hashes of customers erased on this till, so an import never recreates them — main-till bookkeeping, never synced (ut-docs#4748)",
 	"cloud_links":               "which local record a cloud catalogue row (entity, cloud_id) became — NOT an admin table: the main till serves it read-only as its own bundle (GET /api/sync/cloud-links, SyncCloudLinksRepo; entity, cloud_id, local_id, version, base; gen/echo per till), ADR-0162 §4 amendment 2026-12-10 (ut-docs#7183)",

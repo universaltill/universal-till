@@ -41,12 +41,6 @@ type heldClass struct {
 	interval atomic.Int64 // ns between rounds
 	lastNS   atomic.Int64
 	pausedTo atomic.Int64 // unix ns; no round before it
-	// enabledFor is the store id whose empty probe batch the cloud accepted
-	// for this class ("" = none), cleared by a 402/403/404 or reset; a new
-	// store id (shop move) probes again. Until then no row leaves
-	// the till: the class is dark until the cloud switch is on (ADR-0276), and
-	// a refused batch must not have carried a sale, customer or promotion.
-	enabledFor atomic.Value // string
 }
 
 func newHeldClass(name, path string, interval time.Duration) *heldClass {
@@ -70,7 +64,10 @@ func (c *heldClass) begin(now time.Time) bool {
 func (c *heldClass) pause(now time.Time, d time.Duration) { c.pausedTo.Store(now.Add(d).UnixNano()) }
 
 // reset makes the next begin succeed (tests, and a shop switch).
-func (c *heldClass) reset() { c.lastNS.Store(0); c.pausedTo.Store(0); c.enabledFor.Store("") }
+func (c *heldClass) reset() { c.lastNS.Store(0); c.pausedTo.Store(0) }
+
+// paused reports whether the class is resting after a pause.
+func (c *heldClass) paused(now time.Time) bool { return now.UnixNano() < c.pausedTo.Load() }
 
 // heldReject is one row the cloud refused for good.
 type heldReject struct {
@@ -119,32 +116,50 @@ func classifyHeld(err error) heldOutcome {
 	return heldRetryLater
 }
 
+// heldRefusedRetry is how long a row the cloud refused waits before it is
+// offered again unchanged (a changed row goes at once).
+const heldRefusedRetry = 24 * time.Hour
+
 // heldProbe is the empty batch that asks whether a class is on for this shop.
 type heldProbe struct {
 	StoreID string     `json:"store_id"`
 	Rows    []struct{} `json:"rows"`
 }
 
-// postHeldBatch sends one marshalled batch body and reads the answer. The
-// first batch of a class (and the first after a 402/403/404) is preceded by an
-// empty probe batch; rows go only once the cloud accepted the probe.
-func postHeldBatch(ctx context.Context, cfg *config.Config, c *heldClass, storeID string, body []byte) (heldAnswer, error) {
-	if v, _ := c.enabledFor.Load().(string); v == "" || v != storeID {
-		probe, _ := json.Marshal(heldProbe{StoreID: storeID, Rows: []struct{}{}})
-		raw, err := post(ctx, cfg, c.path, probe)
-		if err != nil {
-			return heldAnswer{}, err
+// heldProbeOK starts a round that has rows to send: it posts an empty batch
+// and reports whether rows may follow. Dark until the cloud switch is on
+// (ADR-0276): a 402/403/404, or a probe the cloud refuses (400/413/422),
+// pauses the class for an hour, so no sale, customer or promotion leaves the
+// till while the class is off for the shop. Every round probes, so a class
+// the cloud turned off gets no further row from any till. A network failure
+// or 5xx ends the round; the next one retries.
+func heldProbeOK(ctx context.Context, cfg *config.Config, c *heldClass, storeID string, now time.Time) bool {
+	probe, _ := json.Marshal(heldProbe{StoreID: storeID, Rows: []struct{}{}})
+	raw, err := post(ctx, cfg, c.path, probe)
+	if err == nil {
+		if _, derr := decodeHeldAnswer(raw); derr == nil {
+			return true
 		}
-		if _, derr := decodeHeldAnswer(raw); derr != nil {
-			return heldAnswer{}, derr
-		}
-		c.enabledFor.Store(storeID)
+		err = errors.New("unreadable probe answer")
+		c.pause(now, heldPauseOff)
+		logHeldPause(c, err)
+		return false
 	}
+	switch classifyHeld(err) {
+	case heldPaused, heldRefusedRows:
+		c.pause(now, heldPauseOff)
+		logHeldPause(c, err)
+	default:
+		logging.L().Warnf("cloudsync: %s probe failed (will retry): %v", c.name, err)
+	}
+	return false
+}
+
+// postHeldBatch sends one marshalled batch body and reads the answer. Call it
+// only after heldProbeOK passed in this round.
+func postHeldBatch(ctx context.Context, cfg *config.Config, c *heldClass, body []byte) (heldAnswer, error) {
 	raw, err := post(ctx, cfg, c.path, body)
 	if err != nil {
-		if classifyHeld(err) == heldPaused {
-			c.enabledFor.Store("")
-		}
 		return heldAnswer{}, err
 	}
 	ans, derr := decodeHeldAnswer(raw)
@@ -152,6 +167,15 @@ func postHeldBatch(ctx context.Context, cfg *config.Config, c *heldClass, storeI
 		return heldAnswer{}, derr
 	}
 	return ans, nil
+}
+
+// rejectedIDs is the set of row ids the cloud refused inside an accepted batch.
+func (a heldAnswer) rejectedIDs() map[string]bool {
+	out := make(map[string]bool, len(a.Rejected))
+	for _, r := range a.Rejected {
+		out[r.ID] = true
+	}
+	return out
 }
 
 // logHeldPause logs a pause once per cause at Info (never a fault).

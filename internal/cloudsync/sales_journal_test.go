@@ -280,9 +280,17 @@ func TestPushSalesJournal_ARefusedSaleDoesNotBlockTheQueue(t *testing.T) {
 	defer srv.Close()
 	f := seedAggFixture(t, "journal-refused.db")
 	pushSalesJournal(context.Background(), testCfg(srv.URL), f.db)
-	total, held, _ := data.NewPOSRepo(f.db).SalesJournalUploadCounts(context.Background())
-	if total != 2 || held != 2 {
-		t.Fatalf("total/held = %d/%d, want 2/2 (refused sale recorded, other accepted)", total, held)
+	repo := data.NewPOSRepo(f.db)
+	total, held, _ := repo.SalesJournalUploadCounts(context.Background())
+	if total != 2 || held != 1 {
+		t.Fatalf("total/held = %d/%d, want 2/1 (refused sale not counted as held, other accepted)", total, held)
+	}
+	// Not re-sent within the back-off, re-sent after it.
+	if pend, _ := repo.SalesJournalPendingList(context.Background(), 10, time.Now().Add(-heldRefusedRetry)); len(pend) != 0 {
+		t.Fatalf("refused sale pending again inside the back-off: %v", pend)
+	}
+	if pend, _ := repo.SalesJournalPendingList(context.Background(), 10, time.Now().Add(time.Minute)); len(pend) != 1 || pend[0].SaleID != "s-prev" {
+		t.Fatalf("refused sale not retried after the back-off: %v", pend)
 	}
 }
 

@@ -42,17 +42,29 @@ type customersCloudBatch struct {
 
 // pushCustomersCloud uploads erasures first, then the customers the cloud
 // does not hold in their current form. Called from Tick's primary-only block;
-// never returns an error.
+// never returns an error. A round with nothing pending sends nothing;
+// otherwise it probes first (heldProbeOK) and reads no customer before the
+// cloud said the class is on.
 func pushCustomersCloud(ctx context.Context, cfg *config.Config, db *sql.DB) {
 	now := time.Now()
 	if !customersCloudClass.begin(now) {
 		return
 	}
-	storeID := enroll.Effective(cfg).Marketplace.StoreID
 	repo := data.NewPOSRepo(db)
+	refusedBefore := now.Add(-heldRefusedRetry)
+	if has, err := repo.CustomersCloudHasPending(ctx, refusedBefore); err != nil || !has {
+		if err != nil {
+			logging.L().Warnf("cloudsync: customers: pending: %v", err)
+		}
+		return
+	}
+	storeID := enroll.Effective(cfg).Marketplace.StoreID
+	if !heldProbeOK(ctx, cfg, customersCloudClass, storeID, now) {
+		return
+	}
 	sent := 0
 	for round := 0; round < heldRoundBatches; round++ {
-		ids, err := repo.CustomerTombstonesPending(ctx, heldBatchRows)
+		ids, err := repo.CustomerTombstonesPendingSince(ctx, heldBatchRows, refusedBefore)
 		if err != nil {
 			logging.L().Warnf("cloudsync: customers: tombstones: %v", err)
 			return
@@ -64,21 +76,22 @@ func pushCustomersCloud(ctx context.Context, cfg *config.Config, db *sql.DB) {
 		for i, id := range ids {
 			rows[i] = CustomerCloudRow{CustomerID: id, Deleted: true, Erased: true}
 		}
-		ok, stop := sendCustomersBatch(ctx, cfg, storeID, rows)
-		if !ok {
-			if stop {
-				return
-			}
-			break
-		}
-		if err := repo.MarkCustomerTombstonesSent(ctx, ids, now); err != nil {
+		accepted, refused, stop := sendCustomersSplit(ctx, cfg, storeID, rows, now)
+		if err := repo.MarkCustomerTombstonesSent(ctx, accepted, now); err != nil {
 			logging.L().Warnf("cloudsync: customers: record tombstones: %v", err)
 			return
 		}
-		sent += len(ids)
+		if err := repo.MarkCustomerTombstonesRefused(ctx, refused, now); err != nil {
+			logging.L().Warnf("cloudsync: customers: record tombstones: %v", err)
+			return
+		}
+		sent += len(accepted)
+		if stop {
+			return
+		}
 	}
 	for round := 0; round < heldRoundBatches; round++ {
-		pending, err := repo.CustomersCloudPending(ctx, heldBatchRows)
+		pending, err := repo.CustomersCloudPendingSince(ctx, heldBatchRows, refusedBefore)
 		if err != nil {
 			logging.L().Warnf("cloudsync: customers: list: %v", err)
 			return
@@ -87,7 +100,7 @@ func pushCustomersCloud(ctx context.Context, cfg *config.Config, db *sql.DB) {
 			break
 		}
 		var rows []CustomerCloudRow
-		var marks []data.CustomerCloudMark
+		revs := map[string]int{}
 		size := 0
 		for _, p := range pending {
 			row := CustomerCloudRow{CustomerID: p.CustomerID, Rev: p.Rev, Fields: p.Fields}
@@ -97,63 +110,110 @@ func pushCustomersCloud(ctx context.Context, cfg *config.Config, db *sql.DB) {
 			}
 			size += len(b)
 			rows = append(rows, row)
-			marks = append(marks, data.CustomerCloudMark{CustomerID: p.CustomerID, Rev: p.Rev})
+			revs[p.CustomerID] = p.Rev
 		}
-		ok, stop := sendCustomersBatch(ctx, cfg, storeID, rows)
-		if !ok {
-			if stop {
-				return
+		accepted, refused, stop := sendCustomersSplit(ctx, cfg, storeID, rows, now)
+		marks := func(ids []string) []data.CustomerCloudMark {
+			out := make([]data.CustomerCloudMark, len(ids))
+			for i, id := range ids {
+				out[i] = data.CustomerCloudMark{CustomerID: id, Rev: revs[id]}
 			}
-			// The cloud refused this batch's content: stamp the rows one by
-			// one so a single bad customer never wedges the others.
-			for i := range rows {
-				if one, st := sendCustomersBatch(ctx, cfg, storeID, rows[i:i+1]); st {
-					return
-				} else if !one {
-					logging.L().Warnf("cloudsync: customers: row refused, skipping until it changes")
-				}
-				if err := repo.MarkCustomersCloudSent(ctx, marks[i:i+1]); err != nil {
-					logging.L().Warnf("cloudsync: customers: record: %v", err)
-					return
-				}
-				sent++
-			}
-			continue
+			return out
 		}
-		if err := repo.MarkCustomersCloudSent(ctx, marks); err != nil {
+		if err := repo.MarkCustomersCloudSent(ctx, marks(accepted)); err != nil {
 			logging.L().Warnf("cloudsync: customers: record: %v", err)
 			return
 		}
-		sent += len(rows)
+		if err := repo.MarkCustomersCloudRefused(ctx, marks(refused), now); err != nil {
+			logging.L().Warnf("cloudsync: customers: record: %v", err)
+			return
+		}
+		sent += len(accepted)
+		if stop || len(accepted)+len(refused) == 0 {
+			break
+		}
 	}
 	if sent > 0 {
 		logging.L().Infof("cloudsync: customers pushed (%d rows)", sent)
 	}
 }
 
-// sendCustomersBatch posts one batch. ok = the cloud answered for it; stop =
-// end the whole round (paused, outage). !ok && !stop = the content was
-// refused.
-func sendCustomersBatch(ctx context.Context, cfg *config.Config, storeID string, rows []CustomerCloudRow) (ok, stop bool) {
+// customersOutcome is how the cloud answered one customers batch.
+type customersOutcome int
+
+const (
+	customersAnswered customersOutcome = iota
+	customersStop
+	customersRefused
+)
+
+func postCustomers(ctx context.Context, cfg *config.Config, storeID string, rows []CustomerCloudRow, now time.Time) (heldAnswer, customersOutcome) {
 	body, err := json.Marshal(customersCloudBatch{StoreID: storeID, Rows: rows})
 	if err != nil {
-		return false, true
+		return heldAnswer{}, customersStop
 	}
-	ans, err := postHeldBatch(ctx, cfg, customersCloudClass, storeID, body)
-	if err != nil {
-		switch classifyHeld(err) {
-		case heldPaused:
-			customersCloudClass.pause(time.Now(), heldPauseOff)
-			logHeldPause(customersCloudClass, err)
-			return false, true
-		case heldRefusedRows:
-			return false, false
+	ans, err := postHeldBatch(ctx, cfg, customersCloudClass, body)
+	if err == nil {
+		return ans, customersAnswered
+	}
+	switch classifyHeld(err) {
+	case heldPaused:
+		customersCloudClass.pause(now, heldPauseOff)
+		logHeldPause(customersCloudClass, err)
+		return heldAnswer{}, customersStop
+	case heldRefusedRows:
+		return heldAnswer{}, customersRefused
+	}
+	logging.L().Warnf("cloudsync: customers upload failed (will retry): %v", err)
+	return heldAnswer{}, customersStop
+}
+
+// sendCustomersSplit posts rows and sorts their ids into accepted (held) and
+// refused (retried after heldRefusedRetry, never held). A refused batch is
+// retried row by row so one bad customer never wedges the others; when every
+// row of a split batch is refused the class pauses and nothing is sorted.
+// stop = end the round. Ids and codes only reach a log, never a value.
+func sendCustomersSplit(ctx context.Context, cfg *config.Config, storeID string, rows []CustomerCloudRow, now time.Time) (accepted, refused []string, stop bool) {
+	sortAnswer := func(rs []CustomerCloudRow, ans heldAnswer) {
+		rej := ans.rejectedIDs()
+		for _, r := range rs {
+			if rej[r.CustomerID] {
+				refused = append(refused, r.CustomerID)
+			} else {
+				accepted = append(accepted, r.CustomerID)
+			}
 		}
-		logging.L().Warnf("cloudsync: customers upload failed (will retry): %v", err)
-		return false, true
 	}
-	if n := len(ans.Rejected); n > 0 {
-		logging.L().Warnf("cloudsync: customers: %d row(s) refused by the cloud", n) // ids and codes only, never a value
+	ans, out := postCustomers(ctx, cfg, storeID, rows, now)
+	switch out {
+	case customersAnswered:
+		sortAnswer(rows, ans)
+		return accepted, refused, false
+	case customersStop:
+		return nil, nil, true
 	}
-	return true, false
+	if len(rows) == 1 {
+		return nil, []string{rows[0].CustomerID}, false
+	}
+	var split []string
+	for i := range rows {
+		one, o := postCustomers(ctx, cfg, storeID, rows[i:i+1], now)
+		switch o {
+		case customersAnswered:
+			sortAnswer(rows[i:i+1], one)
+		case customersStop:
+			return accepted, nil, true
+		case customersRefused:
+			split = append(split, rows[i].CustomerID)
+		}
+	}
+	if len(split) == len(rows) {
+		customersCloudClass.pause(now, heldPauseOff)
+		logging.L().Warnf("cloudsync: customers: every row of a batch refused, paused for an hour")
+		return nil, nil, true
+	}
+	if len(split) > 0 {
+		logging.L().Warnf("cloudsync: customers: %d row(s) refused, retried later", len(split))
+	}
+	return accepted, append(refused, split...), false
 }

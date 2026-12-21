@@ -34,10 +34,10 @@ func decodeSavePromotion(d directive) (PromotionDirective, string) {
 	p := payload(d.Payload)
 	out := PromotionDirective{DirectiveID: d.ID, IsActive: true}
 	code, ok := p.optStr("code")
-	if !ok || code == nil || *code == "" || len(*code) > maxPromotionCodeLen {
+	if !ok || code == nil || strings.TrimSpace(*code) == "" || len(*code) > maxPromotionCodeLen {
 		return out, "missing or invalid code"
 	}
-	out.Code = *code
+	out.Code = strings.TrimSpace(*code)
 	typ, ok := p.optStr("type")
 	if !ok || typ == nil || (*typ != "amount" && *typ != "percent") {
 		return out, "type must be amount or percent"

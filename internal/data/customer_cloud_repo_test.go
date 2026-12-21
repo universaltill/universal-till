@@ -153,3 +153,27 @@ func TestResetCustomersCloud_SendsEverythingAgain(t *testing.T) {
 		t.Fatalf("after reset pending = %v", got)
 	}
 }
+
+// Every column of customers, customer_address and customer_visit_notes is
+// classified as sent to the cloud or kept on the till: a column added later
+// (a token, a hash) fails here until someone decides, and an unclassified
+// column never leaves the till.
+func TestCustomerCloudColumnsAreAllClassified(t *testing.T) {
+	d := b8OpenDB(t, "cust-cloud-cols.db")
+	for table, sent := range customerCloudColumns {
+		rows, err := d.DB.Query(`SELECT name FROM pragma_table_info(?)`, table)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rows.Next() {
+			var c string
+			if err := rows.Scan(&c); err != nil {
+				t.Fatal(err)
+			}
+			if !sent[c] && !customerCloudSkip[c] {
+				t.Errorf("%s.%s is not classified for the cloud: add it to customerCloudColumns (sent) or customerCloudSkip (kept)", table, c)
+			}
+		}
+		_ = rows.Close()
+	}
+}

@@ -141,21 +141,35 @@ type journalQueued struct {
 	hash string
 	fp   string
 	size int
+	// gone: the pending sale no longer exists (skipped, never recorded).
+	gone bool
 }
 
 // pushSalesJournal uploads the sales the cloud does not hold yet, or holds
 // in an older form. Called from Tick's primary-only block; never returns an
-// error: a failure is logged and the next round retries.
+// error: a failure is logged and the next round retries. A round with nothing
+// pending sends nothing; otherwise it probes first (heldProbeOK) and reads no
+// sale before the cloud said the class is on.
 func pushSalesJournal(ctx context.Context, cfg *config.Config, db *sql.DB) {
 	now := time.Now()
 	if !salesJournalClass.begin(now) {
 		return
 	}
-	storeID := enroll.Effective(cfg).Marketplace.StoreID
 	repo := data.NewPOSRepo(db)
+	refusedBefore := now.Add(-heldRefusedRetry)
+	if has, err := repo.SalesJournalHasPending(ctx, refusedBefore); err != nil || !has {
+		if err != nil {
+			logging.L().Warnf("cloudsync: sales journal: pending: %v", err)
+		}
+		return
+	}
+	storeID := enroll.Effective(cfg).Marketplace.StoreID
+	if !heldProbeOK(ctx, cfg, salesJournalClass, storeID, now) {
+		return
+	}
 	sent := 0
 	for round := 0; round < heldRoundBatches; round++ {
-		pending, err := repo.SalesJournalPendingList(ctx, heldBatchRows)
+		pending, err := repo.SalesJournalPendingList(ctx, heldBatchRows, refusedBefore)
 		if err != nil {
 			logging.L().Warnf("cloudsync: sales journal: list: %v", err)
 			return
@@ -173,6 +187,9 @@ func pushSalesJournal(ctx context.Context, cfg *config.Config, db *sql.DB) {
 				return
 			}
 			if !ok { // content equals what the cloud holds: only the fingerprint moved
+				if q.gone {
+					continue // the sale no longer exists: nothing to hold
+				}
 				if err := repo.RecordSalesJournalUpload(ctx, p.SaleID, p.Rev, p.Hash, p.SourceFP, now); err != nil {
 					logging.L().Warnf("cloudsync: sales journal: record: %v", err)
 					return
@@ -211,7 +228,7 @@ func buildJournalRow(ctx context.Context, repo *data.POSRepo, p data.SalesJourna
 		return journalQueued{}, false, err
 	}
 	if !found {
-		return journalQueued{}, false, nil
+		return journalQueued{gone: true}, false, nil
 	}
 	prov, _, err := repo.SaleProvenance(ctx, p.SaleID)
 	if err != nil {
@@ -235,11 +252,16 @@ func buildJournalRow(ctx context.Context, repo *data.POSRepo, p data.SalesJourna
 	return journalQueued{row: row, hash: hash, fp: p.SourceFP, size: len(body) + 16}, true, nil
 }
 
-// sendJournalBatch posts one batch and records the ledger for every row the
-// cloud answered for. stop is true when the round must end (pause, outage).
-// A refused batch is retried row by row so one bad sale never wedges the
-// queue behind it.
-func sendJournalBatch(ctx context.Context, cfg *config.Config, repo *data.POSRepo, storeID string, batch []journalQueued, now time.Time) (sent int, stop bool) {
+// journalOutcome is how the cloud answered one journal batch.
+type journalOutcome int
+
+const (
+	journalAnswered journalOutcome = iota // 2xx: accepted, duplicates, rejected ids
+	journalStop                           // paused or retry later: end the round
+	journalRefused                        // 400/413/422: the content was refused
+)
+
+func postJournal(ctx context.Context, cfg *config.Config, storeID string, batch []journalQueued, now time.Time) (heldAnswer, journalOutcome) {
 	rows := make([]JournalSale, len(batch))
 	for i, q := range batch {
 		rows[i] = q.row
@@ -247,50 +269,96 @@ func sendJournalBatch(ctx context.Context, cfg *config.Config, repo *data.POSRep
 	body, err := json.Marshal(journalBatch{StoreID: storeID, Rows: rows})
 	if err != nil {
 		logging.L().Warnf("cloudsync: sales journal: marshal: %v", err)
-		return 0, true
+		return heldAnswer{}, journalStop
 	}
-	ans, err := postHeldBatch(ctx, cfg, salesJournalClass, storeID, body)
-	if err != nil {
-		switch classifyHeld(err) {
-		case heldPaused:
-			salesJournalClass.pause(now, heldPauseOff)
-			logHeldPause(salesJournalClass, err)
-			return 0, true
-		case heldRefusedRows:
-			if len(batch) > 1 {
-				total := 0
-				for _, q := range batch {
-					n, s := sendJournalBatch(ctx, cfg, repo, storeID, []journalQueued{q}, now)
-					total += n
-					if s {
-						return total, true
-					}
-				}
-				return total, false
-			}
-			// A single sale the cloud refuses: record it so it is not
-			// re-sent until it changes.
-			logging.L().Warnf("cloudsync: sales journal: %s refused, skipping: %v", batch[0].row.SaleID, err)
-			if rerr := repo.RecordSalesJournalUpload(ctx, batch[0].row.SaleID, batch[0].row.Rev, batch[0].hash, batch[0].fp, now); rerr != nil {
-				logging.L().Warnf("cloudsync: sales journal: record: %v", rerr)
-				return 0, true
-			}
-			return 0, false
-		}
-		logging.L().Warnf("cloudsync: sales journal upload failed (will retry): %v", err)
-		return 0, true
+	ans, err := postHeldBatch(ctx, cfg, salesJournalClass, body)
+	if err == nil {
+		return ans, journalAnswered
 	}
-	// The cloud answered for the whole batch: accepted, duplicate or refused
-	// for good (a rejected row is recorded too, so it is not re-sent unchanged).
+	switch classifyHeld(err) {
+	case heldPaused:
+		salesJournalClass.pause(now, heldPauseOff)
+		logHeldPause(salesJournalClass, err)
+		return heldAnswer{}, journalStop
+	case heldRefusedRows:
+		return heldAnswer{}, journalRefused
+	}
+	logging.L().Warnf("cloudsync: sales journal upload failed (will retry): %v", err)
+	return heldAnswer{}, journalStop
+}
+
+// recordJournalAnswer records an answered batch: a row the cloud rejected is
+// marked refused (not held), every other row held at its rev.
+func recordJournalAnswer(ctx context.Context, repo *data.POSRepo, batch []journalQueued, ans heldAnswer, now time.Time) (sent int, ok bool) {
+	rejected := ans.rejectedIDs()
 	for _, q := range batch {
+		if rejected[q.row.SaleID] {
+			logging.L().Warnf("cloudsync: sales journal: sale %s refused, retried later", q.row.SaleID)
+			if err := repo.RecordSalesJournalRefused(ctx, q.row.SaleID, q.fp, now); err != nil {
+				logging.L().Warnf("cloudsync: sales journal: record: %v", err)
+				return sent, false
+			}
+			continue
+		}
 		if err := repo.RecordSalesJournalUpload(ctx, q.row.SaleID, q.row.Rev, q.hash, q.fp, now); err != nil {
 			logging.L().Warnf("cloudsync: sales journal: record: %v", err)
-			return sent, true
+			return sent, false
 		}
 		sent++
 	}
-	for _, r := range ans.Rejected {
-		logging.L().Warnf("cloudsync: sales journal: sale %s refused (%s)", r.ID, r.Code)
+	return sent, true
+}
+
+// sendJournalBatch posts one batch and records the ledger. stop is true when
+// the round must end (pause, outage). A refused batch is retried row by row so
+// one bad sale never wedges the queue behind it; a refused row is marked
+// refused (retried after heldRefusedRetry), never held. When every row of a
+// split batch is refused the refusal is about the shop or the format, not the
+// rows: the class pauses and nothing is recorded.
+func sendJournalBatch(ctx context.Context, cfg *config.Config, repo *data.POSRepo, storeID string, batch []journalQueued, now time.Time) (sent int, stop bool) {
+	ans, out := postJournal(ctx, cfg, storeID, batch, now)
+	switch out {
+	case journalAnswered:
+		n, ok := recordJournalAnswer(ctx, repo, batch, ans, now)
+		return n, !ok
+	case journalStop:
+		return 0, true
+	}
+	if len(batch) == 1 {
+		logging.L().Warnf("cloudsync: sales journal: sale %s refused, retried later", batch[0].row.SaleID)
+		if err := repo.RecordSalesJournalRefused(ctx, batch[0].row.SaleID, batch[0].fp, now); err != nil {
+			logging.L().Warnf("cloudsync: sales journal: record: %v", err)
+			return 0, true
+		}
+		return 0, false
+	}
+	var refused []journalQueued
+	for _, q := range batch {
+		one, o := postJournal(ctx, cfg, storeID, []journalQueued{q}, now)
+		switch o {
+		case journalAnswered:
+			n, ok := recordJournalAnswer(ctx, repo, []journalQueued{q}, one, now)
+			sent += n
+			if !ok {
+				return sent, true
+			}
+		case journalStop:
+			return sent, true
+		case journalRefused:
+			refused = append(refused, q)
+		}
+	}
+	if len(refused) == len(batch) {
+		salesJournalClass.pause(now, heldPauseOff)
+		logging.L().Warnf("cloudsync: sales journal: every row of a batch refused, paused for an hour")
+		return sent, true
+	}
+	for _, q := range refused {
+		logging.L().Warnf("cloudsync: sales journal: sale %s refused, retried later", q.row.SaleID)
+		if err := repo.RecordSalesJournalRefused(ctx, q.row.SaleID, q.fp, now); err != nil {
+			logging.L().Warnf("cloudsync: sales journal: record: %v", err)
+			return sent, true
+		}
 	}
 	return sent, false
 }
