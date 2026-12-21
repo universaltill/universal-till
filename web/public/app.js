@@ -875,7 +875,6 @@ window.utCurrency = (function(){
           },
           body: JSON.stringify({ payments: payments, offline: offlineOverrideEnabled() || !navigator.onLine })
         });
-        if (window.utTenderAnswered) window.utTenderAnswered(); // ut-docs#8076: it was answered
         // ut-docs#2144: unlike hold/resume/scan (hx-post forms, fixed at the
         // auth-middleware level), this is a raw fetch() with no HX-Request
         // header, so an expired session's 401 reaches here directly. Without
@@ -890,6 +889,7 @@ window.utCurrency = (function(){
           return;
         }
         var text = await response.text();
+        if (window.utTenderAnswered) window.utTenderAnswered(); // ut-docs#8076: headers AND body arrived, so it was answered
         var genericFailure = msg.msgPaymentFailed;
         if (!response.ok) {
           // ut-docs#6566: a refused reader choice answers the JSON envelope
@@ -2418,6 +2418,18 @@ document.addEventListener('click', function(e){
     }
   }
   document.body.addEventListener('ut:tender-check', renderCheck);
+  // The explicit sale boundary (New customer, /api/pos/reset) ends a final
+  // verdict: it was about the sale just left. Not an empty basket: a committed
+  // sale also shows one, and "unknown" is exactly right there.
+  document.body.addEventListener('htmx:afterRequest', function (evt) {
+    var d = evt.detail || {};
+    var p = (d.pathInfo && d.pathInfo.requestPath) || (d.requestConfig && d.requestConfig.path) || '';
+    if (p !== '/api/pos/reset') return;
+    var x = d.xhr;
+    if (!x || x.status < 200 || x.status >= 300) return;
+    if (x.getResponseHeader('X-UT-Response') === 'elevation-prompt') return;
+    endFinalVerdict();
+  });
   document.addEventListener('click', function (ev) {
     var btn = ev.target && ev.target.closest ? ev.target.closest('.notice-dismiss') : null;
     var n = btn && btn.closest('#payment-check, #tender-check-bar');

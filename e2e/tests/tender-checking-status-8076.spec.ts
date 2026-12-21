@@ -474,6 +474,29 @@ test.describe('tender checking status (ut-docs#8076)', () => {
     expect(await page.evaluate(() => document.body.dataset.utTenderCheck || '')).toBe('');
   });
 
+  // R2-L1: an unknown verdict belongs to the sale it was about. New customer
+  // (/api/pos/reset) ends it; it must not show in the next sale's Pay window.
+  test('an unknown verdict ends at New customer, not in the next sale\'s Pay window', async ({ page }) => {
+    await fastCheck(page, { recheck: 200, read: 800, giveUp: 1500 });
+    await scanItem(page);
+    await answerReads(page, 'pending');
+    await payAndLose(page);
+    const inWin = page.getByTestId('payment-check');
+    await expect(inWin).toContainText('cannot tell if this sale was paid', { timeout: 10_000 });
+    await page.evaluate(() => (document.getElementById('payment-overlay') as HTMLDialogElement).close());
+    await expect(page.getByTestId('tender-check-bar')).toContainText('cannot tell if this sale was paid');
+    // New customer, the same request the button makes
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/pos/reset')),
+      page.evaluate(() => (window as any).htmx.ajax('POST', '/api/pos/reset', { target: '#basket', swap: 'outerHTML' })),
+    ]);
+    await expect(page.getByTestId('tender-check-bar')).toBeHidden();
+    expect(await page.evaluate(() => document.body.dataset.utTenderCheck || '')).toBe('');
+    await scanItem(page);
+    await page.getByTestId('payment-open').click();
+    await expect(inWin).toBeHidden();
+  });
+
   test('a scan refused during the check keeps its reason on screen across re-reads, and Pay looks held', async ({ page }) => {
     await fastCheck(page, { recheck: 300, giveUp: 60_000 });
     await scanItem(page);

@@ -1065,7 +1065,7 @@
       "sha256": "af3371b6d8e35c095087173254476a41f01273c889442f2fbba4aa12588cfb5a"
     },
     "internal/pages/tender_inflight.go": {
-      "sha256": "d3237b846b0dee380c1f4b5981479791466175f485b9e2f22ca525dff2e8346c"
+      "sha256": "77129a2b8e4afd578a60c6fff0ac18a6c8b909063466e56835f936585d719769"
     },
     "internal/pages/test_shop_print.go": {
       "sha256": "b1d4e1785b342c375e50ba596a456932565ec94c9c24c6c0fbcbbd808ed78149"
@@ -1137,10 +1137,10 @@
       "sha256": "7e1408016415485e7eec35810d9144eb10bc988ea0094000f8dfbb1ca5a0d002"
     },
     "web/public/app.css": {
-      "sha256": "805d9e8f19d3dffb15ddb0dd110265e056f79a8abd4b668605c2f0173740a37f"
+      "sha256": "06bee5cf20900ebdf6941ad08f265daf1183af32d4489ac38d2ccc4e9647e7f9"
     },
     "web/public/app.js": {
-      "sha256": "f6ec257a88396ec7c4b5398a5834256d7eab186e988604a153c13dee4403610c"
+      "sha256": "67c2b242bd27cac054410dcad19adfae42b63e5abea09b8f7009ee106f5d73db"
     },
     "web/public/assets/category-icons/aftershave.svg": {
       "sha256": "3d0fb2f186b2512eddf01566e9a4f8de21a1e35ad507daca86480204232f09d7"
@@ -2055,7 +2055,7 @@
       "sha256": "ad939f476bd4d2bde3e355840543c7f71ff4227ec931d02ba28f1376e197b68a"
     },
     "web/ui/pages/index.html": {
-      "sha256": "f57457c591357c99cfdfd10eb042b1407dc87924fd2c70e3b9bebdc8bb0ab697"
+      "sha256": "bcec28489b2c2dc010fb27d64cdf7f308413141e87a471bff9b59c7b78a169ed"
     },
     "web/ui/pages/inventory.html": {
       "sha256": "a2d826293d7d447e12b00306ea544d911994c5b0bc9260ca5646093b67711d33"

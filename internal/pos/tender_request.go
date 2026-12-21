@@ -59,7 +59,8 @@ func (s *Service) MarkTenderLegSent() {
 }
 
 // pruneTenderReqsLocked drops ended records past the retention and, over the
-// cap, the oldest ended UNANSWERED ones. A running record, a spent id (one the
+// cap, the oldest ended UNANSWERED ones. A running record, a committed or
+// leg-sent one, a spent id (one the
 // till already answered "none" for) and keepID are never cap-evicted: a spent
 // id leaves only by the retention, so a late tender with it is always refused.
 func (s *Service) pruneTenderReqsLocked(now time.Time, keepID string) {
@@ -72,7 +73,7 @@ func (s *Service) pruneTenderReqsLocked(now time.Time, keepID string) {
 		oldestID := ""
 		var oldest time.Time
 		for id, r := range s.tenderReqs {
-			if r.running || r.spent || id == keepID {
+			if r.running || r.spent || r.commitReached || r.legSent || id == keepID {
 				continue
 			}
 			if oldestID == "" || r.at.Before(oldest) {
@@ -93,7 +94,7 @@ func (s *Service) canSpendLocked() bool {
 		return true
 	}
 	for _, r := range s.tenderReqs {
-		if !r.running && !r.spent {
+		if !r.running && !r.spent && !r.commitReached && !r.legSent {
 			return true
 		}
 	}

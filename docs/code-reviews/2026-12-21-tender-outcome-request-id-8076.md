@@ -105,7 +105,108 @@ None. I found no state where `TenderOutcomeFor` returns `none` and that request'
 - Client read-through: the header value is only compared against a fixed map (`OUTCOMES[o] === 1`, prototype keys rejected), all text goes in by `textContent` from `data-msg-*` → no injection; `finish` clears both timers; reads for a different id are ignored; a session switch reads `unknown` (row 3), an expired session's login page has no header → `unknown` after the deadline; `not-through` needs header `none` AND a receipt-less basket with the lost tender's line count.
 - Consistency: ADR-0136 Decision 9 (the `unknown` text points to the Journal / Payments needing attention; no journal change), #8142 page-state notice rules (both slots `data-reusable`, test green), no SQL (repository pattern n/a), i18n via `T` + meta, no new modal. ADR-0277 is Proposed: the PR stays draft until the owner accepts it.
 
-Pre-flight: help topic `web/help/en/payments.md` updated (L2 wording) · docs-shots surface hash refreshed, no screenshot changes (new elements hidden by default; `Docs-Shots-Unchanged: true`) · `reference/` n/a (header is the till's own UI contract, documented in ADR-0277) · README n/a · `en.json` keys → `en.meta.json` updated (English only) · new ADR-0277 → `adr/README.md` index line present on the ut-docs branch (#8628); no superseded ADR · follow-ups: none filed by the reviewer (M1–M3, L1 are fix-before-merge on this PR; the brief's out-of-scope items — kiosk lost checkout, proxy 5xx, refund lost response — are for the orchestrator to card if wanted) · e2e and UX device checks not re-run by me (see above).
+Pre-flight: help topic `web/help/en/payments.md` updated (L2 wording, UX S4–S6; matches the code after round 2) · docs-shots surface hash refreshed, no screenshot changes (new strings only in a lost-response state; `Docs-Shots-Unchanged: true`; `make docs-shots` not run by Dev or me) · `reference/` n/a (header is the till's own UI contract, documented in ADR-0277) · README n/a · `en.json` keys → `en.meta.json` updated (English only; no other locale holds these keys, so no stale translation) · ADR-0277 draft updated for M1/M2/S5 → `adr/README.md` index line present on the ut-docs branch (#8628), `guard-adr-index.sh` ok per Dev; no superseded ADR · follow-ups: R2-L1…R2-L4 below (fix in this PR or card, orchestrator's call) · e2e and UX device checks not re-run by me.
 
 ## Deferred
 - Brief's out-of-scope list (kiosk `/api/self-order/checkout` lost response, proxy 5xx on the tender POST, lost refund response, persisting request records across restart). ADR-0277 §2 already flags that persisting the live basket must revisit row 2.
+
+## Round 2 (scoped to the fixes)
+
+Reviewer: Opus 5.5 (author Sonnet). Scope: fix commit `e48e99b09` on top of `b4b14d944` only (`git diff b4b14d944 e48e99b09`), read in a detached worktree of my own. Inputs: round 1 (M1–M3, L1–L4), Tester report (B1, B2, survivors), UX gate (B1, S1–S6), Dev fix notes, updated ADR-0277 draft.
+
+### Evidence I ran
+- `go build ./...`, `go vet ./internal/pos/ ./internal/pages/`, `gofmt -l internal/pos internal/pages`: clean.
+- `TZ=UTC go test -race -count=3 ./internal/pos/ -run 'TenderOutcomeFor|TenderReqPruning|MarkTenderLegSent|LegacyTenderOutcome'`: ok. `TZ=UTC go test -count=1 ./internal/pos/`: ok (12.9 s).
+- `TZ=UTC go test -count=1 ./internal/pages/ -run TestTenderOutcome_ -v`: 9/9 PASS, including `RefusedByEarlierTenderLock_8076` (it ran, it did not take its `t.Skip`) and `RefusedBeforeAnyProviderIsNone_8076`, the plain cash case that must still say `none`.
+- Mutations (one at a time, each restored with `git checkout`, tree clean afterwards):
+
+| Mutant | Killed by |
+|---|---|
+| M1 rule dropped (`none` when `len(lines)>0` only) | `TestTenderOutcomeFor_Table_8076`, 3 rows (`none` where `unknown` is expected); `TestTenderOutcome_RefusedByEarlierTenderLock_8076`, both the refused id and the unseen id |
+| A spent id can be cap-evicted | `TestTenderReqPruning_SpentIdSurvivesNewerIds_8076` ("a late tender with a spent id ran after 256+ newer ids") |
+| `canSpendLocked` guard removed | `TestTenderOutcomeFor_FullTableAnswersUnknownWithoutSpending_8076` ("full table: none, want unknown") |
+| A running record can be cap-evicted (the Dev-edited Tester test) | `TestTenderReqPruning_NeverEvictsRunning_8076` ("the running tender's record was evicted") |
+| Non-atomic claim (`Unlock; runtime.Gosched(); Lock` between the seen-check and the insert in `TryBeginTenderFor`) | `TestTenderOutcomeFor_ClaimVsSpendRace_8076` under `-race` at iteration 0. The old `SavedSaleNeverNone_Race` still passes on this mutant, as found in round 1, so the new test is the one doing the work. On the real code: `-race -count=5`, ok. |
+
+- Throwaway probes (deleted afterwards). A leg-sent record followed by 256 re-reads of other ids, with and without a refused tender after them, then a re-read of the leg-sent id: `unknown` both times. The full-table rule also catches the evicted record (see R2-L3).
+- Server timeouts (`internal/httpserver/timeouts.go`): `ReadHeaderTimeout` is 10 s. The claim runs as soon as the headers are read, before the body. So a tender POST reaches `TryBeginTenderFor` within seconds to a few minutes of being sent (TCP connect retries), not 30 minutes. `lastSaleClock()` is `time.Now()`, and `now.Sub(r.at)` uses the monotonic clock, so a wall-clock jump (NTP on a Pi with no RTC) does not age records early.
+- PR state: `gh pr view 3026` shows `mergeStateStatus: DIRTY` and no checks reported. The branch conflicts with `main`, so CI has not run on `e48e99b09` (#2016). Playwright and UX device checks were not re-run by me; for those I rely on the Dev's 24/24 + 45/45 local runs.
+
+### Closure of the items in the brief
+1. **M1 / Tester B1: closed.** `noneOrUnknownLocked` (`internal/pos/tender_request.go:106-111`) now requires `tenderLock == ""` and an empty `pendingTender`. It is the one function behind rows 2, 4 and 8. I checked other routes to `none` while an earlier payment is unresolved:
+   - *A leg on a different request id:* any possibly-charged leg ends in `LockTender` (`pos_api.go:822`), which is covered. A leg that ends without a lock (decline, tap cancelled, tap start failed, journal unavailable) had a definite "not charged" result, so `none` for a later id is true.
+   - *Tap-check path* (`tap_pending.go:336`): it takes the claim with no id, so a re-read during it is `pending`. It then either settles the lock (decline, so `none` is true) or completes the sale (the basket is reset, so `unknown`/`recovered`).
+   - *Voucher leg:* a voucher refusal or reservation failure runs before or inside the authorize loop. Captured legs are reversed by the defer, or kept under a lock.
+   - *Kiosk:* separate engine, no request id, never recorded.
+
+   I found no remaining path. `LockTender` and `SettleTender` set and clear `tenderLock` and `pendingTender` together, so the two halves of the condition cannot disagree.
+2. **M2: closed, and the code matches the ADR.**
+   - A spent id is never cap-evicted (`:75`).
+   - A running record is never evicted.
+   - A full table with nothing evictable answers `unknown` and spends nothing (`:126-128`). The test proves the id is still claimable afterwards.
+   - **Possible new failure mode:** a looping client can fill the table with 256 spent ids within 30 minutes. After that, every lost response reads `unknown` (the safe direction) until they age out.
+   - Real tenders are never locked out: `TryBeginTenderFor` does not consult `canSpendLocked`. It inserts and prunes, and the table may exceed the cap by the one running record (plus `keepID`).
+   - Memory stays bounded at 256 spent records plus 1 running record.
+   - A spent id cannot outlive 30 minutes: retention prunes every non-running record, spent ones included (`:66-69`). Expiry at 30 minutes is safe in practice because of the 10 s header timeout and the 68 s client horizon above.
+   - ADR line 37 and Consequences line 77 now state the retention bound honestly and match the code.
+3. **M3: closed.** The test really starts the claim and the check-and-spend for the same unseen id together from a barrier, and I repeated the mutation myself (table above). Note: proof that it fails depends on `-race` scheduling plus the mutation's `Gosched`. Without `-race` a narrower non-atomic window may survive more often. That is acceptable, because the current code holds `s.mu` across the whole claim.
+4. **Edited Tester test: still a real test.** The fillers are ended, unanswered records stamped `lastSaleClock()+1`, so the running `reqA` is the oldest record in the table. Any eviction rule that does not skip running records evicts it first. My mutant confirms this. The original fillers (spent) could no longer be evicted under M2, so the edit was needed and keeps the test's intent.
+5. **L1, L3 and the new header rule.**
+   - L1 is closed: `engine.MarkTenderLegSent()` at `pos_api.go:726`. There is still no kiosk-overlap test, which was accepted.
+   - L3 is closed: `utTenderAnswered` exists. See R2-L2 for its placement.
+   - The new rule (`app.js:1921-1928`) applies only to resyncs that carry `X-UT-Tender-Lost`. The till sets `X-UT-Tender-Outcome` on every lost re-read before any body (`basket_page.go:25-41`), including the legacy and `recovered` paths. So a real answer is always swapped, and the recovered receipt is never blocked.
+   - A missing header can only come from a login, proxy or captive page. The basket on screen then stays the pre-tender one, and the verdict ends as `unknown` ("look in the Journal").
+   - A stale basket left on screen after a real committed sale cannot cause a second charge: the next tender is built from the engine's (empty) basket, and the next basket request repaints it.
+6. **UX S5: done as specified, with one side effect (R2-L1).**
+   - Opening Pay clears only `not-through` (`app.js:2437`). `not-through` cannot follow into the next sale, because opening Pay clears it.
+   - It is set only when the basket's line count matches the line count at the time of the lost tender (`judge`). After that, it can only go stale over a basket the cashier changes by hand (UX N3, which was accepted).
+   - `unknown`, however, is now cleared only by ✕ or `begin()`. It survives New customer and shows in the next customer's Pay window.
+7. **Strings: done.**
+   - `not-through` appears only after the server says `none` and the line count matches.
+   - `unknown` appears after the server says `unknown`, after an unconfirmable `none` or `recovered`, or after the 60 s give-up.
+   - The new strings exist only in `en.json`, and no other locale has the keys. `en.meta.json` is reworded, and the lengths fit (43/90, 101/110).
+   - The help text quotes both strings exactly and describes the reopen behaviour as the code does it.
+   - The old strings remain only in this record's own round-1 text.
+8. **New risk on the tender path: none found at medium or above.** `canSpendLocked` is O(256) under `s.mu` on re-reads only, not on the tender POST. The S1 `held` flag is cleared only in `release()` when `!pending()`, so it cannot leak across tenders. The S2 opacity rule does not disable the buttons and does not block pointer events, so the gate still sees the tap.
+
+### Round 2 findings
+**High:** none. **Medium:** none.
+
+**R2-L1 (low): an `unknown` verdict follows the cashier into the next sale.**
+- Where: `web/public/app.js:2437` (S5) and `:1973`. Only `begin()` or ✕ ends it.
+- Scenario:
+  1. A lost tender ends in `unknown`.
+  2. The cashier finds the sale in the Journal and taps New customer.
+  3. They scan the next customer's items and open Pay.
+  4. The Pay window says "The till cannot tell if this sale was paid…" about a sale that has had no tender.
+- Safe direction: no money is lost, but the line is false for the new sale and teaches cashiers to ignore it.
+- Fix: also end a final verdict at the explicit sale boundary the page already watches (`/api/pos/reset`, see `app.js:4842`), e.g. `endFinalVerdict()` there. Do not clear on line count, because the committed-sale case shows an empty basket while `unknown` is exactly right.
+- Add an e2e: unknown → New customer → scan → open Pay → no check line.
+
+**R2-L2 (low): the split path marks the tender answered before its body is read.**
+- Where: `web/public/app.js:878`, then `await response.text()` at about `:889`.
+- Scenario: the headers arrive and the body is lost. The catch calls `utTenderLost()` with `cur` already `null`. The re-read goes out with no id, so the legacy path answers `pending`/`recovered`/`unknown` and never `none`.
+- Effect: safe, and a recovered receipt still shows, but a refused split tender loses its exact `none`.
+- Fix: call `utTenderAnswered()` after `response.text()` resolves.
+
+**R2-L3 (low, hardening): the cap can still evict a committed or leg-sent record.**
+- Where: `tender_request.go:75`, `:96`. A re-read of that id then falls to row 2.
+- Probes show the full-table rule turns that into `unknown`. Reaching `none` needs a flood that fills the table about 30 minutes before a real leg-sent or committed tender, then expires during that tender's 68 s re-read window. Even then:
+  - a leg-sent record without a lock is a definite "not charged", so `none` is true;
+  - a committed record needs new lines on the reset basket.
+- Fix (optional): treat `commitReached || legSent` like `spent` in both predicates. Then only row-8 records are evictable, and those answer row 2 exactly as row 8 would.
+
+**R2-L4 (low, ADR text).**
+- ADR-0277 Consequences, line 81: "never `none` or `unknown` for a tender that commits" contradicts rows 3 and 6, which allow `unknown`. It should read "never `none`".
+- Line 80 "bounded at 256 entries" is really 256 plus the running record. Make it "about 256".
+
+**Process (not a code finding):** the PR is `DIRTY`, so no CI has run on `e48e99b09`. Merge `main` into the branch once (no rebase), then let the full CI run, including the Playwright shard 4 that failed on the third-party apt 403. The PR stays draft until ADR-0277 is Accepted (owner question on #8076).
+
+### Round 2 verdict
+**Approve.**
+- M1, M2 and M3 (Tester B1) are closed with tests that I proved fail on the mutation.
+- UX B1 / Tester B2 is closed (CSS rule plus a mutation-checked e2e, per the Dev; I did not re-run the e2e).
+- R2-L1…L4 are low:
+  - R2-L1 and R2-L2 are one-line client fixes, best done in this PR.
+  - R2-L3 and R2-L4 can be done here or carded.
+- Merge is still gated on: the conflict with `main` resolved, CI green on the merged head, and ADR-0277 Accepted.

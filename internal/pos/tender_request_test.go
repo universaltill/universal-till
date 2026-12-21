@@ -390,3 +390,42 @@ func TestTenderOutcomeFor_ClaimVsSpendRace_8076(t *testing.T) {
 		}
 	}
 }
+
+// R2-L3 (review round 2): a record whose tender reached the commit point or
+// sent a leg is protected from cap eviction exactly like a spent one, so a
+// flood of ended, unanswered records cannot push it out.
+func TestTenderReqPruning_CommitAndLegSentSurviveCap_8076(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		mark func(r *tenderReq)
+	}{
+		{"commitReached", func(r *tenderReq) { r.commitReached = true }},
+		{"legSent", func(r *tenderReq) { r.legSent = true }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _ := trService(t)
+			base := s.lastSaleClock()
+			s.mu.Lock()
+			old := &tenderReq{actor: "u1", at: base} // the oldest record in the table
+			tc.mark(old)
+			s.tenderReqs = map[string]*tenderReq{reqA: old}
+			for i := 0; i < tenderReqCap+50; i++ {
+				s.tenderReqs[reqN(20000+i)] = &tenderReq{actor: "u1", at: base.Add(time.Second)}
+			}
+			s.pruneTenderReqsLocked(base, "")
+			_, still := s.tenderReqs[reqA]
+			n := len(s.tenderReqs)
+			can := s.canSpendLocked()
+			s.mu.Unlock()
+			if !still {
+				t.Fatalf("%s record was cap-evicted", tc.name)
+			}
+			if n > tenderReqCap {
+				t.Fatalf("cap not enforced: %d", n)
+			}
+			if !can {
+				t.Fatal("canSpendLocked false although evictable ended records exist")
+			}
+		})
+	}
+}
