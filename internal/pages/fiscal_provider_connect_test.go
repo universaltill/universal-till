@@ -760,3 +760,96 @@ func TestConnect_ReminderAbsentAfterFailedTest(t *testing.T) {
 		t.Fatalf("failed test: reminder must be absent: %s", body)
 	}
 }
+
+func TestConnect_TestOKButQueueNotReadyIsNotShownAsAccepted(t *testing.T) {
+	e := newCNEnv(t, func() string {
+		return `{"status":"ok","queue_state":"out_of_service","queue_reason":"ft_bad_request"}`
+	})
+	e.save(t, cnAccountID, cnToken, "sandbox", cnOwnerPIN)
+	body := e.follow(t, e.post(t, "test", ""))
+	if strings.Contains(body, en("settings.fiscal_connect.test.ok")) {
+		t.Fatalf("a queue that is not started must not read as accepted: %s", body)
+	}
+	for _, want := range []string{
+		en("settings.fiscal_connect.queue.not_started"), "ft_bad_request",
+		en("settings.fiscal_connect.queue.label"), en("settings.fiscal_connect.queue.state.out_of_service"),
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("page lacks %q: %s", want, body)
+		}
+	}
+}
+
+func TestConnect_TestOKWithQueueReadyShowsAcceptedAndReady(t *testing.T) {
+	e := newCNEnv(t, func() string { return `{"status":"ok","queue_state":"ready"}` })
+	e.save(t, cnAccountID, cnToken, "sandbox", cnOwnerPIN)
+	body := e.follow(t, e.post(t, "test", ""))
+	if !strings.Contains(body, en("settings.fiscal_connect.test.ok")) || !strings.Contains(body, en("settings.fiscal_connect.queue.state.ready")) || strings.Contains(body, en("settings.fiscal_connect.queue.not_started")) {
+		t.Fatalf("ready queue page wrong: %s", body)
+	}
+}
+
+func TestConnect_TestOKWithoutQueueStateKeepsTheOldResult(t *testing.T) {
+	e := newCNEnv(t, okAnswer)
+	e.save(t, cnAccountID, cnToken, "sandbox", cnOwnerPIN)
+	body := e.follow(t, e.post(t, "test", ""))
+	if !strings.Contains(body, en("settings.fiscal_connect.test.ok")) || strings.Contains(body, en("settings.fiscal_connect.queue.label")) {
+		t.Fatalf("absent queue_state must keep the old result and show no queue line: %s", body)
+	}
+}
+
+func TestConnect_QueueReasonIsEscaped(t *testing.T) {
+	e := newCNEnv(t, func() string {
+		return `{"status":"ok","queue_state":"out_of_service","queue_reason":"<script>alert(1)</script>"}`
+	})
+	e.save(t, cnAccountID, cnToken, "sandbox", cnOwnerPIN)
+	if body := e.follow(t, e.post(t, "test", "")); strings.Contains(body, "<script>alert(1)") {
+		t.Fatalf("reason rendered unescaped: %s", body)
+	}
+}
+
+func TestConnect_AccountFieldIsLabelledCashBoxId(t *testing.T) {
+	e := newCNEnv(t, okAnswer)
+	body := e.do(t, "GET", connectPath, nil).Body.String()
+	if !strings.Contains(body, "CashBox id") || strings.Contains(body, "Account id") {
+		t.Fatalf("the field must read CashBox id: %s", body)
+	}
+}
+
+func TestConnect_UnavailablePageSaysNotAvailableOnThisTill(t *testing.T) {
+	e := newCNEnv(t, nil)
+	e.dp.Cfg.DETSEProviderChoice = false
+	for _, p := range []string{connectPath, "/ui/settings/fiscal-provider"} {
+		rec := e.do(t, "GET", p, nil)
+		if rec.Code != 404 || !strings.Contains(rec.Body.String(), en("settings.fiscal_provider.unavailable.message")) {
+			t.Fatalf("%s: %d, want 404 with the not-available message: %s", p, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestConnect_InitialOperationSentIsNeutralNotAWarning(t *testing.T) {
+	e := newCNEnv(t, func() string { return `{"status":"ok","queue_state":"initial_operation_sent"}` })
+	e.save(t, cnAccountID, cnToken, "sandbox", cnOwnerPIN)
+	body := e.follow(t, e.post(t, "test", ""))
+	if strings.Contains(body, en("settings.fiscal_connect.queue.not_started")) || !strings.Contains(body, en("settings.fiscal_connect.test.ok")) || !strings.Contains(body, en("settings.fiscal_connect.queue.state.initial_operation_sent")) {
+		t.Fatalf("initial_operation_sent must show test ok plus the neutral line, no not-started warning: %s", body)
+	}
+}
+
+func TestConnect_EveryKnownReasonCodeHasOperatorTextAndUnknownFallsBack(t *testing.T) {
+	codes := append(append([]string{}, queueReasonCodes...), "some_future_code")
+	for _, code := range codes {
+		e := newCNEnv(t, func() string {
+			return `{"status":"ok","queue_state":"out_of_service","queue_reason":"` + code + `"}`
+		})
+		e.save(t, cnAccountID, cnToken, "sandbox", cnOwnerPIN)
+		body := e.follow(t, e.post(t, "test", ""))
+		want := en("settings.fiscal_connect.queue.reason." + code)
+		if code == "some_future_code" {
+			want = en("settings.fiscal_connect.queue.reason.unknown")
+		}
+		if want == "" || !strings.Contains(body, strings.ReplaceAll(want, "'", "&#39;")) && !strings.Contains(body, want) || !strings.Contains(body, code) {
+			t.Fatalf("%s: page lacks operator text %q or the code: %s", code, want, body)
+		}
+	}
+}

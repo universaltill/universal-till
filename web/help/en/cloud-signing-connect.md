@@ -90,6 +90,7 @@ Pressing **Test connection** asks the add-on to reach the service with your toke
 - **No answer in time**: try again in a moment.
 - **Service refused the token**: check the CashBox id and enter the token again.
 - **Answer not as expected**: check the CashBox id and the environment.
+- **Signing service reachable, but the queue is not started**: the token was accepted, but the signing queue is out of service because its start receipt failed. The reason is shown in words with its code in small text. Sales stay unsigned until the queue is started; fix the cause, then test again. The Result card also shows the queue state. "Start receipt sent, not yet confirmed" is not an error: the start receipt was sent and the first signed sale confirms it. "Ready" means the queue is started.
 - **Add-on not allowed to use the token**: update the add-on.
 - **Not the provider chosen for this shop**: choose the service (Step 7), then test again.
 - **Service answered with an error**: try again later.

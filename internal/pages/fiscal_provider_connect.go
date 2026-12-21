@@ -59,7 +59,7 @@ var connectStepKeys = map[string]string{
 func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 	available := func(w http.ResponseWriter, r *http.Request) bool {
 		if !signingProviderFlagOn(d) || !signingProviderMarket(d) {
-			httpx.RenderError(w, r, http.StatusNotFound, "fiscaldevice.error.not_found", nil)
+			fiscalProviderUnavailable(w, r)
 			return false
 		}
 		return true
@@ -372,9 +372,15 @@ func renderConnect(w http.ResponseWriter, r *http.Request, d *common.Deps, statu
 		"lastTime":    httpx.FormatDateTime(last.At.Local(), loc),
 		"lastHost":    last.Host,
 		"lastOK":      last.Status == "ok",
-		"failedMode":  last.needsRecover(),
-		"recover":     last.Recover,
-		"errField":    v.errField,
+		// Queue line only for a passed test that reported a known state; a
+		// passed test with a queue that is not ready is not "accepted".
+		"queueState":     queueStateOf(last),
+		"queueNotReady":  queueStateOf(last) == QueueOutOfService,
+		"queueReason":    last.QueueReason,
+		"queueReasonKey": queueReasonKey(last.QueueReason),
+		"failedMode":     last.needsRecover(),
+		"recover":        last.Recover,
+		"errField":       v.errField,
 	}
 	// The success banner comes from the redirect (?msg=, known keys only).
 	view["msgKey"] = httpx.QueryMsgKey(r)
@@ -396,4 +402,30 @@ func renderConnect(w http.ResponseWriter, r *http.Request, d *common.Deps, statu
 	// the first byte so the locale cookie ResolveLocale may set still goes out.
 	w.Header().Set("Cache-Control", "no-store")
 	httpx.Render("ui/pages/fiscal_provider_connect.html", view)(&statusWriter{ResponseWriter: w, code: status}, r)
+}
+
+// queueStateOf is the stored queue state of a passed test ("" = unknown).
+func queueStateOf(l providerStatusLast) string {
+	if l.Status != "ok" {
+		return ""
+	}
+	return cleanQueueState(l.QueueState)
+}
+
+// queueReasonCodes are the reason codes the signing add-on documents; each has
+// an operator text in en.json. Any other code reads as the generic text.
+var queueReasonCodes = []string{
+	"ft_queue_stopped", "ft_transport", "ft_auth", "ft_http_5xx",
+	"ft_http_other", "ft_operation_conflict", "ft_evidence_missing",
+}
+
+// queueReasonKey is the locale key for a (sanitised) reason code; "" for none.
+func queueReasonKey(code string) string {
+	if code == "" {
+		return ""
+	}
+	if slices.Contains(queueReasonCodes, code) {
+		return connectKeyPfx + "queue.reason." + code
+	}
+	return connectKeyPfx + "queue.reason.unknown"
 }
