@@ -1,4 +1,4 @@
--- 165_test_mode_stamp.sql: ut-docs#8080 slice 2 (ADR-0204). Whether the shop
+-- 168_test_mode_stamp.sql: ut-docs#8080 slice 2 (ADR-0204). Whether the shop
 -- was a test shop when the row was written: 1 test, 0 real, NULL = written
 -- before this column (readers fall back to the shop's current flag). Stamped
 -- once at INSERT from this till's cached entitlement.test_shop, never updated

@@ -5,16 +5,16 @@ import (
 	"testing"
 )
 
-// ut-docs#8080 slice 2 (ADR-0204): 165_test_mode_stamp.sql adds a nullable
+// ut-docs#8080 slice 2 (ADR-0204): 168_test_mode_stamp.sql adds a nullable
 // test_mode to sales, sales_archive and report_archive. Rows written before
 // it must read NULL (no backfill: an UPDATE of sales fires the 094 triggers).
-func TestMigration165_TestModeColumnsNullable(t *testing.T) {
-	const ver = 165
-	const pre = ver - 1 // main's schema: the column must be absent just before 165
-	d := openMigratedTo(t, filepath.Join(t.TempDir(), "pre165.db"), pre)
+func TestMigration168_TestModeColumnsNullable(t *testing.T) {
+	const ver = 168
+	const pre = ver - 1 // main's schema: the column must be absent just before 168
+	d := openMigratedTo(t, filepath.Join(t.TempDir(), "pre168.db"), pre)
 	for _, tbl := range []string{"sales", "sales_archive", "report_archive"} {
 		if n := columnCount(t, d, tbl, "test_mode"); n != 0 {
-			t.Fatalf("%s already has test_mode before 165", tbl)
+			t.Fatalf("%s already has test_mode before 168", tbl)
 		}
 	}
 	if _, err := d.DB.Exec(`INSERT INTO sales (id, receipt_no, subtotal, total) VALUES ('s-old','R-old',1,1)`); err != nil {
@@ -28,7 +28,7 @@ func TestMigration165_TestModeColumnsNullable(t *testing.T) {
 	}
 	for _, tbl := range []string{"sales", "sales_archive", "report_archive"} {
 		if n := columnCount(t, d, tbl, "test_mode"); n != 1 {
-			t.Fatalf("%s lacks test_mode after 165", tbl)
+			t.Fatalf("%s lacks test_mode after 168", tbl)
 		}
 	}
 	for _, q := range []string{

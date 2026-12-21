@@ -441,7 +441,7 @@ func TestRenderReceipt_TestShopLineScreenAndPrintCopy(t *testing.T) {
 }
 
 // ut-docs#8080 slice 2: a stored document's own stamp decides its TEST line;
-// only a NULL stamp (written before migration 165) follows the current flag.
+// only a NULL stamp (written before migration 168) follows the current flag.
 func TestTestLineFor_StampWinsNullFallsBack(t *testing.T) {
 	_, dp := newPrintAPITestDeps(t)
 	pinDefaultLocale(t, "en")

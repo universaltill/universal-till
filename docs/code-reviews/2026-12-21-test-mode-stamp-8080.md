@@ -1,11 +1,11 @@
 # Review: test_mode stamp on sales, refunds and Z reports (ut-docs#8080 slice 2)
 
-Date: 2026-12-21. Branch `feat/8080-test-mode-stamp`, PR #2983. Diff reviewed: `git diff origin/main` of the staged merge of `origin/main` (migration renumbered 148 → 165), 20 files.
+Date: 2026-12-21. Branch `feat/8080-test-mode-stamp`, PR #2983. Diff reviewed: `git diff origin/main` of the staged merge of `origin/main` (migration renumbered 148 → 165, then → 168 after main took 165–167), 20 files.
 
 Reviewer: Claude Opus 5.5, an independent reviewer. A different model wrote the code.
 
 ## What changed
-- Migration `165_test_mode_stamp.sql` adds a nullable `test_mode` column to `sales` and `report_archive`, both with `CHECK (test_mode IN (0, 1))`, and to `sales_archive` with no CHECK. This is the same shape as migration 137 (`tax_inclusive`). There is no backfill. The checksum is pinned in `shipped_migrations_test.go`.
+- Migration `168_test_mode_stamp.sql` adds a nullable `test_mode` column to `sales` and `report_archive`, both with `CHECK (test_mode IN (0, 1))`, and to `sales_archive` with no CHECK. This is the same shape as migration 137 (`tax_inclusive`). There is no backfill. The checksum is pinned in `shipped_migrations_test.go`.
 - `InsertSale` and both `ArchiveReport` statements write the stamp inside the INSERT with `COALESCE((SELECT 1 FROM settings WHERE key = ? AND value = 'true'), 0)`, bound to `entitlement.test_shop`. Checkout, refunds and LAN journal replay (`applyJournal` → `pos.CompleteSale` → `InsertSale`) all go through this path.
 - Readers:
   - `SaleDetail.TestMode` is tagged `json:"-"`, so the LAN journal wire and the cloud payload stay unchanged (ADR-0155 §3 allow-list test updated).
@@ -91,7 +91,7 @@ I ran these in an isolated copy (`mktemp -d` rsync of the staged tree) because t
 - **TDD re-check on `testLineFor`:** I saw the Tester's mutation of `testLineFor` (stamp 0 returns the TEST line) turn `TestTestLineFor_StampWinsNullFallsBack`, `TestReceiptReprint_UsesSaleStamp`, `TestArchivedZReprint_UsesStamp` and `TestEODCloseAndArchivedReprint_TestShopLine` red. In the clean copy they are green.
 - **Green on the clean copy:**
   - `go test ./internal/data -run 'TestInsertSale_StampsTestMode|TestArchiveReport_StampsTestMode|TestGetSaleDetail_TestModeTriState|TestArchivedReportRow_TestModeTriState|TestResetThenRestoreRoundTrip_TestMode'`
-  - `go test ./internal/db -run 'TestMigration165|TestShippedMigrations|TestReimport'`
+  - `go test ./internal/db -run 'TestMigration168|TestShippedMigrations|TestReimport'`
   - `TZ=UTC go test ./internal/pages -run 'TestTestLineFor|TestReceiptReprint_UsesSaleStamp|TestArchivedZReprint_UsesStamp|TestEODCloseAndArchivedReprint|TestPrintReceiptReprint|TestRefundReceiptAutoPrint|SaleDetail|TestTestShop'`
   - `go test ./internal/pos -run TestCompleteSale_StoresRemoteOrderNoOutcome`
 - **Not run:** the full `internal/pages` and `internal/pos` suites. CI runs them. The Dev notes record 4 failures that depend on the time zone and come from main, unrelated to this change.

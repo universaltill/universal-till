@@ -68,7 +68,7 @@ as `CODE128` so internal PLU/keypad codes remain supported.
 
 ### 4. Sales & payments
 
-- `sales` — `test_mode` (migration 165, ut-docs#8080, ADR-0204): 1 if the shop
+- `sales` — `test_mode` (migration 168, ut-docs#8080, ADR-0204): 1 if the shop
   was a test shop when the sale or refund was recorded, 0 if real, NULL if
   recorded before the column (reprints then follow the shop's current flag).
   Stamped once at INSERT from this till's cached `entitlement.test_shop`, never

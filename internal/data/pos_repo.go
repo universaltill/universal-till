@@ -3878,7 +3878,7 @@ type ArchivedReportRow struct {
 	FirstReceipt string  `json:"first_receipt"`
 	LastReceipt  string  `json:"last_receipt"`
 	// TestMode is the test-shop stamp written when the report was archived
-	// (ut-docs#8080, ADR-0204): nil = archived before migration 165.
+	// (ut-docs#8080, ADR-0204): nil = archived before migration 168.
 	TestMode *bool `json:"test_mode"`
 }
 
@@ -6889,6 +6889,12 @@ func (r *POSRepo) EraseCustomer(ctx context.Context, id, actorID, blockedActorID
 		return false, nil
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
+	// ADR-0276: a paid shop's cloud copy is erased too. The tombstone is an
+	// id and a time, written in this transaction so a crash never leaves a
+	// customer gone here but alive in the cloud.
+	if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO customer_cloud_tombstones (customer_id, erased_at) VALUES (?, ?)`, id, now); err != nil {
+		return false, fmt.Errorf("erase customer tombstone: %w", err)
+	}
 	if blockedActorID != "" {
 		if err := r.InsertAuditElevated(ctx, tx, actorID, blockedActorID, "customer", id, "customer_erased", nil, now, ""); err != nil {
 			return false, err
@@ -8179,7 +8185,7 @@ type SaleDetail struct {
 	// omitempty keeps the journal additive (an old peer simply lacks the
 	// key, and a nil pointer is omitted while a stored 0 is not).
 	TaxInclusive *bool `json:"tax_inclusive,omitempty"`
-	// TestMode (ut-docs#8080, migration 165): the test-shop stamp written when
+	// TestMode (ut-docs#8080, migration 168): the test-shop stamp written when
 	// the sale was recorded; nil = before the column. json:"-" on purpose: this
 	// struct is the LAN journal wire and a wire field is a later slice, so a
 	// replayed sale is stamped by the receiving till's own InsertSale.
@@ -8722,6 +8728,26 @@ FROM payment_methods WHERE is_active = 1 ORDER BY sort_order, id`)
 			return nil, fmt.Errorf("scan payment method: %w", err)
 		}
 		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// PaymentMethodNames maps every payment method id to its stored name (a T key
+// or a plugin's entry label), active or not: a sale paid with a method whose
+// plugin was later turned off still names it in history.
+func (r *POSRepo) PaymentMethodNames(ctx context.Context) (map[string]string, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT id, name FROM payment_methods`)
+	if err != nil {
+		return nil, fmt.Errorf("payment method names: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var id, name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, fmt.Errorf("scan payment method name: %w", err)
+		}
+		out[id] = name
 	}
 	return out, rows.Err()
 }
