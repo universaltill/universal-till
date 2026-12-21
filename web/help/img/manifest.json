@@ -537,7 +537,7 @@
       "sha256": "61f548e15ab2633f1c2dfef3df8d91df0c6853c97df1fa1ddbeb7eee651e6cf3"
     },
     "internal/pages/demo_mode.go": {
-      "sha256": "8d8d460c62c8ce23ae39e37726137be7a2bf41f98f24947e2e9466f240a2e5e3"
+      "sha256": "c32c85cbe8b1fe06cf713bdfb8dfa055f003f13e62a7b4be431f7b20caf68fca"
     },
     "internal/pages/designer_page.go": {
       "sha256": "3275d2a44c5109d9991216de00ecf8f9a28b99482bb6c8ab756183f90e834b2a"
@@ -1938,7 +1938,7 @@
       "sha256": "d285b1538e9b0808756b7c3be69e7b7fc79d11341b330ddbcc7dcf1c57765289"
     },
     "web/ui/layouts/base.html": {
-      "sha256": "91396fad3d0a630a3a1cf8bb083b755cb82b386a8696d2d0fefe01d177509faf"
+      "sha256": "2e15ea53507db09795aaa08c68d345a17296fd42de0ebe0883e31ee32230783d"
     },
     "web/ui/pages/about.html": {
       "sha256": "45ad315c43b7cc52cd4262a72f712c927c043d090160d3b2b8bf5d89f91b0d78"
