@@ -86,3 +86,34 @@ class KioskPinLogic {
 
     fun escapeArmed(intended: Boolean): Boolean = intended || lastPage == Page.SELF_ORDER
 }
+
+/**
+ * The kiosk entry as the PROCESS sees it (ADR-0251 follow-up, ut-docs#7999).
+ * MainActivity keeps one instance in its companion object, not per Activity:
+ * a language change calls AppCompatDelegate.setApplicationLocales(), which
+ * recreates the Activity, and per-Activity state started again at "not
+ * pinned, never asked" — onResume then released the pin the operator had
+ * just accepted and the next self-order page asked Android again. A cold
+ * start is a new process and starts fresh; a real finish ends the entry.
+ * No android.* imports, so it runs as a plain JVM unit test.
+ */
+class KioskEntryState {
+    /** Ask-once and hand-off-once decisions for this entry. */
+    val logic = KioskPinLogic()
+
+    /** The intended pin state (MainActivity.kioskPinned); read on the JavaBridge thread too. */
+    @Volatile
+    var pinned = false
+
+    /**
+     * From MainActivity.onDestroy. Only a real finish (not a recreation for a
+     * configuration or locale change, and not a system destroy of a
+     * backgrounded Activity) ends the entry. Returns true when it did.
+     */
+    fun onActivityDestroyed(finishing: Boolean, changingConfigurations: Boolean): Boolean {
+        if (!finishing || changingConfigurations) return false
+        pinned = false
+        logic.onRelease()
+        return true
+    }
+}

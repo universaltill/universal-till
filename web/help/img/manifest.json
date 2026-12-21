@@ -99,7 +99,7 @@
       "tr": "c61225d2aac91d349f1c1434d7cc08122e29528b50ea8eda5c96cf5130aab4bf"
     },
     "display": {
-      "en": "3d9ce43d86f3d74e03371e05fd00d973b0156d609b3a0ddbf7a0eed255eee9f8",
+      "en": "300f5bf63cc3947f18ed4d87832bf945442aca3748ee0336a2ef1d96c41849ff",
       "fa": "ef1e520d4e2494e7c88abb6f416df6c900f026243c2090d43a030f388b96c89c",
       "ar": "2dbfe8fc7883699c5a123da99a41b3a01e6423645b311081f1635395acfcee84",
       "tr": "c20220a5fe885de6f3158093143bca2b2ed2a7187085d91c3a6660d2985b3035"
@@ -147,7 +147,7 @@
       "tr": "9a722300e0306185dd96169c801d5d674e2fe5941139781f1467b136574e38e5"
     },
     "multitill": {
-      "en": "6c6caa920f0d066be2bbd38f5664aaa85fef1037942c43e890fa4f7922df463b",
+      "en": "7024b932e7b2e995a8541171a802b97f9aa25ed013d7d9f965be91bd3d7ebe94",
       "fa": "268fe26a9cef33ac32276707b3a7b8cc848dedb14e945162d0da7d59c43047a8",
       "ar": "57c2dc97d3fb535c17c0f23900f5a398ba10b0f54b9dc66c7a2f8a9dafa6689c",
       "tr": "b6c50a109b42607b1afd80944976ba0ad0f1898b3403d38d31313113983ec51c"
@@ -453,7 +453,7 @@
       "sha256": "9e9608d0e988641752c5d9fbd9f91a621c59b537538902873e255659e97f80c7"
     },
     "internal/pages/cloudsync_wire.go": {
-      "sha256": "882289c38bd7e2d46d8d303d2eba3925a293f02c7ce23236bd1bc446a46e2314"
+      "sha256": "53162cec6b67f9c8114f6c0c54da88262e8d6b63aa1da52f9867bdcf8dcd53ce"
     },
     "internal/pages/common/android_native_window_controller.go": {
       "sha256": "d13878cafa18acd2dd20fe474986238e55e734eaee849242e193d7e6d567d8d2"
@@ -903,7 +903,7 @@
       "sha256": "8fc63aa9acc57b167c81f053448fe13c4a6a8be95f0559d8d8902f973300e07f"
     },
     "internal/pages/settings_page.go": {
-      "sha256": "a91c7b17da33efb33af076ecb5e7d6e76bbe8a21d3b353d9295e7996bf365b00"
+      "sha256": "0c29414d1ca297575051701054dce231e7b28c0177d469b518a68a367f3d7063"
     },
     "internal/pages/settings_shopwide_lock.go": {
       "sha256": "afbb4ac17034c744e356f20356008d56c922d04cd39c04837b3586fb76ed6a08"
