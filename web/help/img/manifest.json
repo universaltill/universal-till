@@ -69,10 +69,10 @@
       "tr": "1c48b1ccc64dc47d5517bfb60c1b220a82b5c0e20b768f3b1a0507792e0bfd98"
     },
     "cloud-signing-connect": {
-      "en": "4dc08a8dc3d621502b3f4a6377d3cc693538cf9dc48509db3342f4f59185b55f",
-      "fa": "4dc08a8dc3d621502b3f4a6377d3cc693538cf9dc48509db3342f4f59185b55f",
-      "ar": "4dc08a8dc3d621502b3f4a6377d3cc693538cf9dc48509db3342f4f59185b55f",
-      "tr": "4dc08a8dc3d621502b3f4a6377d3cc693538cf9dc48509db3342f4f59185b55f"
+      "en": "d17270fb9118a156173525c302ef08f8108d58802d9c95a72c8e592c6027ad6d",
+      "fa": "d17270fb9118a156173525c302ef08f8108d58802d9c95a72c8e592c6027ad6d",
+      "ar": "d17270fb9118a156173525c302ef08f8108d58802d9c95a72c8e592c6027ad6d",
+      "tr": "d17270fb9118a156173525c302ef08f8108d58802d9c95a72c8e592c6027ad6d"
     },
     "country-settings": {
       "en": "65818a236f9822c4dada7344f941c3fa81ebce33ab96dc2d1ebc8bd6e33896f8",
@@ -585,13 +585,13 @@
       "sha256": "1139757ca8670347818916f7fbddca1ccf17e343f1c59d6c9dd4f91d41c3e8d5"
     },
     "internal/pages/fiscal_provider_connect.go": {
-      "sha256": "b3a6cc269fee3c14df2f1f7c0d187983cc4b1ffbfb6972e952a63b1784130f7d"
+      "sha256": "c1a9673caedd0109bca6d0eb2e4a74563979268aa48a0b2327b852bbe310a812"
     },
     "internal/pages/fiscal_provider_page.go": {
-      "sha256": "1030fc821cbe4bd9b4aec78b889ac2a7fc4f73802c1cdf55fcfad3e4240d0787"
+      "sha256": "1c6ec58c7bba6ba1b9edffea3bea7bad60c446ade510680f2e9081b3430afc4e"
     },
     "internal/pages/fiscal_provider_status.go": {
-      "sha256": "c84c0369c6a29b7a41526cee1d3f8e7041ed3e90d6c1bb0a6d605f348cf9fa7a"
+      "sha256": "2333623f41bf35313ce8e9e05ceed58988c9917f30ae340d6f34b4f994293ab5"
     },
     "internal/pages/fiscal_register_page.go": {
       "sha256": "d06c56e1fe670b718f186fbb3b5b71bf175377135db4439beead4f4d78131c68"
@@ -2019,7 +2019,7 @@
       "sha256": "4c1ca8f2767b230be6c79f680febe78a573a62ab1e87db1b95523a4c6447bf86"
     },
     "web/ui/pages/fiscal_provider_connect.html": {
-      "sha256": "309a868071702d68a3f85b96fd3991d29f38ab59f26eeb1d11dc90e04b3bfedd"
+      "sha256": "1ce25b549276f59a7b0bbc5c25a6ee36cbd70da4eb77e066ce70cb3df3856753"
     },
     "web/ui/pages/fiscal_register.html": {
       "sha256": "a4f332c93afc1f797aec46ddc8375c9e3913a3c42eb5fe6549a04dfc05802587"
