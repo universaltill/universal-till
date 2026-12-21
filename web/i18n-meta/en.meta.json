@@ -3664,5 +3664,8 @@
   "tender.cash_given.change": {"description": "Small label under a quick cash amount in the Cash given step, before the change that amount gives back.", "review": "standard", "max_length": 16},
   "tender.cash_given.other": {"description": "Label of the box where the cashier types the cash the customer handed over, when it is not one of the quick amounts.", "review": "standard", "max_length": 30},
   "tender.cash_given.take": {"description": "Button that completes the sale with the typed cash amount; the till records the change and shows it.", "review": "standard", "max_length": 20},
-  "tender.change_due": {"description": "Big line above the receipt after a cash sale where the customer handed over more than the total: the cashier gives this amount back. The amount follows it.", "review": "standard", "max_length": 30}
+  "tender.change_due": {"description": "Big line above the receipt after a cash sale where the customer handed over more than the total: the cashier gives this amount back. The amount follows it.", "review": "standard", "max_length": 30},
+  "kitchenstations.error.name_invalid": {"description": "Refusal when a kitchen station name saved from my. holds control, line-break or invisible characters. Shown in the directive's result on my.", "review": "standard"},
+  "kitchenstations.error.name_taken": {"description": "Refusal when a kitchen station saved from my. would take the name of another station (case-insensitive, turned-off stations included). Shown in the directive's result on my.", "review": "standard"},
+  "kitchenstations.error.printer_first": {"description": "Refusal when a kitchen station that prints has no printer chosen on this till yet and my. asks to turn it on or make it print. Shown in the directive's result on my.", "review": "standard"}
 }
