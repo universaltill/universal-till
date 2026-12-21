@@ -71,4 +71,12 @@ test.describe('OSK drives email and number fields as text (keyboard blink)', () 
     });
     expect(res).toEqual([false, true, false, true]);
   });
+  test('the Min and Max boxes on /modifiers keep their narrow width once typed as text', async ({ page }) => {
+    await setOskMode(page, 'on');
+    await page.goto('/modifiers');
+    const min = page.locator('input[name="minSelect"]').first();
+    await expect(min).toHaveAttribute('data-osk-type', 'number');
+    const w = (await min.boundingBox())!.width;
+    expect(w, 'Min box width in px').toBeLessThanOrEqual(90);
+  });
 });

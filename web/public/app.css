@@ -1283,9 +1283,9 @@ html.cursor-hidden, html.cursor-hidden * { cursor: none !important; }
    this compact wrap-row unevenly tall next to its one-line neighbours. */
 .modifier-admin-group-row label,
 .modifier-admin-option-row label { flex-direction: row; align-items: center; }
-.modifier-admin-group-row input[type="text"] { flex: 1 1 10rem; min-inline-size: 8rem; }
+.modifier-admin-group-row input[type="text"]:not([data-osk-type]) { flex: 1 1 10rem; min-inline-size: 8rem; }
 .modifier-admin-option-row { padding-inline-start: 1rem; }
-.modifier-admin-option-row input[type="text"] { flex: 1 1 8rem; min-inline-size: 6rem; }
+.modifier-admin-option-row input[type="text"]:not([data-osk-type]) { flex: 1 1 8rem; min-inline-size: 6rem; }
 .modifier-admin-option-row.vg-inactive { opacity: .55; }
 .modifier-admin-options { margin-block-start: .35rem; }
 .modifier-admin-group-new { border: 1px dashed var(--border); border-radius: var(--radius);
