@@ -5541,3 +5541,38 @@ document.addEventListener("htmx:afterSettle", function () {
   var f = document.querySelector(".pv-aside .pv-actions + form.plugin-view-form");
   if (f && f.scrollIntoView) f.scrollIntoView({ block: "nearest" });
 });
+
+// Claim-by-email (ADR-0253): after a link was sent, the button stays locked for a
+// minute with a countdown, so one tap is one mail (owner 2026-12-20: each tap
+// sent a new link and the old one stopped working). Core, provider-free.
+// Every answer of the claim endpoint is a 200 (an error sentence too), so the
+// lock keys on the X-UT-Claim-Sent header the server sets on the sent answer
+// only: a typo, no connection or a rate limit leaves the button free (review
+// 1220 S1). The elevation prompt's own request inside the form has no header
+// either until it really sent the link.
+(function () {
+  var COOLDOWN_S = 60;
+  document.body.addEventListener('htmx:afterRequest', function (ev) {
+    var form = ev.target && ev.target.closest ? ev.target.closest('form.cloud-email') : null;
+    var xhr = ev.detail && ev.detail.xhr;
+    if (!form || !xhr || !ev.detail.successful || xhr.getResponseHeader('X-UT-Claim-Sent') !== '1') return;
+    var btn = form.querySelector('button[type="submit"]');
+    if (!btn || btn.dataset.cooling) return;
+    var label = btn.textContent;
+    var left = COOLDOWN_S;
+    btn.dataset.cooling = '1';
+    var tick = function () {
+      if (left <= 0) {
+        btn.disabled = false;
+        btn.textContent = label;
+        delete btn.dataset.cooling;
+        return;
+      }
+      btn.disabled = true; // set every tick: htmx re-enables its hx-disabled-elt when the request ends
+      btn.textContent = label + ' (' + left + ')';
+      left -= 1;
+      setTimeout(tick, 1000);
+    };
+    setTimeout(tick, 0);
+  });
+})();

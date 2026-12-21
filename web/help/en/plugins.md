@@ -31,6 +31,8 @@ You use this page when you want to add a feature, check what an installed plugin
 ## Browse and install from the Plugin Store
 
 1. On the **Plugins** page, press **Open Plugin Store**. The store shows each plugin as a small tile: its logo (or its first letter), name, type and badges. Use the category chips (**All** and one per type) and the search box to narrow the list.
+
+   By default the store shows the plugins for your shop's country and the plugins made for every country. A plugin made for particular countries carries an **Only for** label with those country codes. To see the plugins made for other countries too, tick **Show plugins for all countries**. This only changes what is listed: you can still open and install any plugin, and the rules the till applies for your country do not depend on it. If your shop's country is not set, the store lists everything.
 2. The store lists plugins that run on this till, and plugins that run in the Universal Till cloud (see [Cloud plugins](#cloud-plugins)). A plugin that needs a newer version of Universal Till, or a different kind of device, is not shown until the till is updated.
 
    ![The Plugin Store, showing sample listings](img/plugins-store.png)
