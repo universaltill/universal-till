@@ -117,6 +117,7 @@ func TestReaderBearerRefusedOnEverySyncRoute(t *testing.T) {
 	registerSyncPeerCloses(g.mux, g.d)
 	registerSyncNoSales(g.mux, g.d)
 	registerSyncClearedBaskets(g.mux, g.d)
+	registerSyncShrinkageStock(g.mux, g.d)
 	registerSyncOrders(g.mux, g.d)
 	registerSyncReceipts(g.mux, g.d) // ut-docs#3707
 	registerSyncTables(g.mux, g.d)
