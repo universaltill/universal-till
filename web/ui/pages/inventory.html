@@ -157,7 +157,7 @@
           </select>
         </label>
         <label>{{ T "basket.col.item" }}
-          <input type="text" id="stock-item-search" list="items-list" placeholder="{{ T "inventory.item_placeholder" }}" required>
+          <input type="text" id="stock-item-search" list="items-list" placeholder="{{ T "inventory.item_placeholder" }}" data-pick-invalid="{{ T "inventory.pick_item_from_list" }}" required>
           <input type="hidden" name="item_id" id="stock-item-id">
         </label>
         <div class="field-pair">
@@ -269,7 +269,8 @@
     function resolve() {
       var v = (searchEl.value || '').toLowerCase();
       hiddenEl.value = byLabel[v] || '';
-      searchEl.setCustomValidity(hiddenEl.value ? '' : 'Pick an item from the list');
+      // Locale text from the field (found by guard-i18n's setCustomValidity check, review 1220 S3).
+      searchEl.setCustomValidity(hiddenEl.value ? '' : (searchEl.dataset.pickInvalid || searchEl.placeholder || '?'));
     }
     searchEl.addEventListener('input', resolve);
     searchEl.addEventListener('change', resolve);

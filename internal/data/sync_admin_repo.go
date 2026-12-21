@@ -806,6 +806,11 @@ const (
 // stays on that till, so the tour may be offered once per satellite.
 const TourDoneSettingsKeyPrefix = "tour.done."
 
+// DirectiveWaitSettingPrefix + a cloud directive id holds when this till first
+// saw that set_catalog_image wait for its item (RFC 3339 UTC; cloudsync's 24 h
+// grace, review 1220 S2). Per till, removed when the directive settles.
+const DirectiveWaitSettingPrefix = "cloudsync.image_wait."
+
 // TourDoneSettingsKey is the settings key for one user's finished tour.
 func TourDoneSettingsKey(userID string) string {
 	return TourDoneSettingsKeyPrefix + userID
@@ -886,6 +891,9 @@ const BackupRetentionDaysSettingsKey = "backup.retention_days"
 // registers each replica's own device (internal/enroll, POST
 // /api/sync/cloud-device) without any credential crossing the LAN.
 var PerTillSettingPrefixes = []string{
+	// Review 1220 S2: when this till first saw a set_catalog_image wait for
+	// its item (cloudsync's grace); each till keeps its own directive queue.
+	DirectiveWaitSettingPrefix,
 	BackupCopiedAtSettingsKey, BackupCopySinceSettingsKey, BackupRetentionDaysSettingsKey,
 	// ut-docs#5066: this till's own off-site backup state (data.OffsiteBackup*).
 	OffsiteBackupPrefix,

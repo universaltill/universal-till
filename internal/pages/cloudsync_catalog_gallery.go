@@ -81,7 +81,7 @@ func cloudSetItemGallery(ctx context.Context, d *common.Deps, repo *data.Catalog
 			msg = fmt.Sprintf("images removed from a variant of item %s", name)
 			err = repo.ReplaceVariantGallery(ctx, img.ID, img.VariantID, nil)
 			if errors.Is(err, data.ErrItemNotFound) {
-				return "", fmt.Errorf("variant %s is not on item %s", img.VariantID, name)
+				return "", cloudsync.NotOnTillYet(fmt.Sprintf("variant %s is not on item %s", img.VariantID, name))
 			}
 			removeGalleryFiles(img.ID, "v-"+img.VariantID+"-", nil)
 		} else if err = repo.ReplaceItemGallery(ctx, img.ID, nil); err == nil {
@@ -151,7 +151,7 @@ func cloudSetItemGallery(ctx context.Context, d *common.Deps, repo *data.Catalog
 		err = repo.ReplaceVariantGallery(ctx, img.ID, img.VariantID, rows)
 		if errors.Is(err, data.ErrItemNotFound) {
 			removeGalleryFiles(img.ID, prefix, keepOnly(before))
-			return "", fmt.Errorf("variant %s is not on item %s", img.VariantID, name)
+			return "", cloudsync.NotOnTillYet(fmt.Sprintf("variant %s is not on item %s", img.VariantID, name))
 		}
 	} else {
 		before, _ = repo.ItemGallery(ctx, img.ID)
