@@ -63,6 +63,19 @@ else
   echo "No shop data found at $DATA_DIR — nothing to delete."
 fi
 
+# 3) The kiosk setup (unitill-kiosk-setup.sh) may have added two scoped sudo
+# grants for the till's service user. Remove them when this runs as root;
+# otherwise say how (this uninstaller normally runs as the shop's user).
+for grant in /etc/sudoers.d/unitill-kiosk /etc/sudoers.d/unitill-power; do
+  if [ -e "$grant" ]; then
+    if [ "$(id -u)" = 0 ]; then
+      rm -f "$grant" && echo "Removed $grant"
+    else
+      echo "Also remove the till's sudo grant: sudo rm -f $grant"
+    fi
+  fi
+done
+
 echo
 echo "Almost done. To finish removing the app, delete this folder:"
 echo "  $(pwd)"

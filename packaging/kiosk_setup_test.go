@@ -14,6 +14,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -831,17 +833,15 @@ func TestKioskSetupInstallsScopedSudoersGrant(t *testing.T) {
 	}
 	// Validated with visudo -c against the TEMP file specifically, before
 	// anything is installed under the real /etc/sudoers.d/unitill-kiosk name.
-	if !anyLineContains(code, "visudo", "-c", "-f", `"$TMP_SUDOERS"`) {
-		t.Error("sudoers temp file is not validated with visudo -c -f \"$TMP_SUDOERS\" before being installed")
-	}
-	// Only `install`ed to the real path, at 0440, after validation passes —
-	// never chmod'd/cat'd directly onto the real path (that ordering is
-	// exactly what F2 replaced).
-	if !anyLineContains(code, "install", "-m", "0440", "/etc/sudoers.d/unitill-kiosk") {
-		t.Error("validated sudoers file is not installed to /etc/sudoers.d/unitill-kiosk at mode 0440")
+	// root:root 0440, visudo -c and the atomic same-directory rename all
+	// happen in place_sudoers_dropin (TestPlaceSudoersDropin pins its
+	// behaviour); the grant must go through it, inside an `if`, so a failure
+	// warns instead of aborting under set -e (review 2026-12-21 #2).
+	if !anyLineContains(code, "if ! place_sudoers_dropin", `"$TMP_SUDOERS"`, "/etc/sudoers.d/unitill-kiosk; then") {
+		t.Error("the kiosk grant is not placed with `if ! place_sudoers_dropin \"$TMP_SUDOERS\" /etc/sudoers.d/unitill-kiosk; then`")
 	}
 	if anyLineContains(code, "chmod", "0440", "/etc/sudoers.d/unitill-kiosk") {
-		t.Error("sudoers drop-in must not be chmod'd directly at its real path — install -m 0440 is what sets the final file's mode atomically (F2)")
+		t.Error("sudoers drop-in must not be chmod'd directly at its real path — the validated temp file is renamed onto it (F2)")
 	}
 
 	// F3: a failed grant must NOT abort the whole script — the kiosk itself
@@ -952,10 +952,233 @@ func TestKioskSetupInstallsScopedPowerOffGrant(t *testing.T) {
 	if !anyLineContains(code, "mktemp", "/etc/sudoers.d/.unitill-power") {
 		t.Error("power temp file is not a dot-prefixed mktemp inside /etc/sudoers.d")
 	}
-	if !anyLineContains(code, "visudo", "-c", "-f", `"$TMP_POWER"`) {
-		t.Error("power temp file is not validated with visudo -c before install")
+	if !anyLineContains(code, "if ! place_sudoers_dropin", `"$TMP_POWER"`, "/etc/sudoers.d/unitill-power; then") {
+		t.Error("the power grant is not placed with `if ! place_sudoers_dropin \"$TMP_POWER\" /etc/sudoers.d/unitill-power; then`")
 	}
-	if !anyLineContains(code, "install", "-m", "0440", "/etc/sudoers.d/unitill-power") {
-		t.Error("validated power grant is not installed at 0440")
+	// Review 2026-12-21 #1: runs as root, never as anyone else, and grants
+	// exactly the poweroff verb — nothing may follow it on the line.
+	if !strings.Contains(grant[0], "ALL=(root) NOPASSWD:") {
+		t.Errorf("power grant must run as (root) only: %q", grant[0])
+	}
+	if !strings.HasSuffix(grant[0], " poweroff") {
+		t.Errorf("power grant must end exactly in \" poweroff\": %q", grant[0])
+	}
+}
+
+// kioskSetupGrantBlock returns the code lines from the script's start marker
+// to its end marker (exclusive).
+func kioskSetupGrantBlock(t *testing.T, setup, start, end string) []string {
+	t.Helper()
+	i := strings.Index(setup, start)
+	if i < 0 {
+		t.Fatalf("marker %q not found", start)
+	}
+	j := strings.Index(setup[i:], end)
+	if j < 0 {
+		t.Fatalf("marker %q not found after %q", end, start)
+	}
+	return codeLines(setup[i : i+j])
+}
+
+// TestKioskSetupSudoersSystemctlIsTrusted (review 2026-12-21 #1): the
+// systemctl named in a root NOPASSWD rule is never taken from PATH (a
+// writable directory early in root's PATH would make the rule grant that
+// file). Only /usr/bin/systemctl or /bin/systemctl, resolved with readlink -f
+// to one of those, owned by uid 0 and not group/other-writable; otherwise
+// the grant is skipped with a warning, never fatally.
+func TestKioskSetupSudoersSystemctlIsTrusted(t *testing.T) {
+	setup := readScript(t, "packaging/linux/unitill-kiosk-setup.sh")
+	code := codeLines(setup)
+	if anyLineContains(code, "command -v systemctl") {
+		t.Error("the sudoers grants still resolve systemctl through PATH (command -v systemctl)")
+	}
+	for _, sec := range []struct{ start, end, tmp string }{
+		{"Granting the till service a scoped kiosk-service toggle", "The Power panel's", `"$TMP_SUDOERS"`},
+		{"The Power panel's", "The marker tells the staged first-boot unit", `"$TMP_POWER"`},
+	} {
+		block := kioskSetupGrantBlock(t, setup, sec.start, sec.end)
+		if !anyLineContains(block, `SYSTEMCTL_BIN="$(trusted_systemctl || true)"`) {
+			t.Errorf("grant %s does not resolve systemctl with trusted_systemctl (non-fatal): %v", sec.tmp, block)
+		}
+		if !anyLineContains(block, `if [ -z "$SYSTEMCTL_BIN" ]; then`) || !anyLineContains(block, "echo", "skipping", ">&2") {
+			t.Errorf("grant %s does not skip with a warning when no trusted systemctl exists", sec.tmp)
+		}
+		if anyLineContains(block, "exit 1") {
+			t.Errorf("grant %s can abort the setup", sec.tmp)
+		}
+		if !anyLineContains(block, "SUDOERS_TMPS+=(", sec.tmp) {
+			t.Errorf("grant %s temp file is not registered for the EXIT trap cleanup", sec.tmp)
+		}
+		if !anyLineContains(block, "elif", "mktemp /etc/sudoers.d/.unitill-") {
+			t.Errorf("grant %s: a failed mktemp must not abort under set -e (use it as an elif condition)", sec.tmp)
+		}
+	}
+	fn := shellFunction(t, setup, "trusted_systemctl")
+	for _, want := range []string{"/usr/bin/systemctl", "/bin/systemctl", "readlink -f", "stat -c", "8#022"} {
+		if !strings.Contains(fn, want) {
+			t.Errorf("trusted_systemctl lacks %q:\n%s", want, fn)
+		}
+	}
+	if strings.Contains(fn, "command -v") || strings.Contains(fn, "PATH") {
+		t.Errorf("trusted_systemctl consults PATH:\n%s", fn)
+	}
+	if !anyLineContains(code, "trap cleanup_sudoers_tmps EXIT") {
+		t.Error("no EXIT trap removes a leftover sudoers temp file")
+	}
+}
+
+// TestTrustedSystemctlBehaviour runs trusted_systemctl against a fake root
+// (its optional ROOT and OWNER arguments exist for this test). GNU stat -c
+// and readlink -f: Linux only (CI runs it).
+func TestTrustedSystemctlBehaviour(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("trusted_systemctl uses GNU stat -c; the setup script only runs on Debian")
+	}
+	setup := readScript(t, "packaging/linux/unitill-kiosk-setup.sh")
+	fn := shellFunction(t, setup, "trusted_systemctl")
+	uid := strconv.Itoa(os.Getuid())
+	run := func(root, owner string) (string, bool) {
+		out, err := exec.Command("bash", "-c", fn+"\ntrusted_systemctl \"$1\" \"$2\"", "x", root, owner).Output()
+		return strings.TrimSpace(string(out)), err == nil
+	}
+	mk := func(t *testing.T, mode os.FileMode) string {
+		root := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(root, "usr", "bin"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		bin := filepath.Join(root, "usr", "bin", "systemctl")
+		if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(bin, mode); err != nil {
+			t.Fatal(err)
+		}
+		return root
+	}
+	root := mk(t, 0o755)
+	if got, ok := run(root, uid); !ok || got != filepath.Join(root, "usr", "bin", "systemctl") {
+		t.Fatalf("owned, 0755: got %q ok=%v", got, ok)
+	}
+	if got, ok := run(root, "0"); ok || got != "" {
+		t.Errorf("not owned by root must be refused: got %q", got)
+	}
+	for _, mode := range []os.FileMode{0o775, 0o757} {
+		if got, ok := run(mk(t, mode), uid); ok || got != "" {
+			t.Errorf("mode %o (group/other-writable) must be refused: got %q", mode, got)
+		}
+	}
+	// /bin/systemctl, a symlink to the real /usr/bin one (merged /usr).
+	root = mk(t, 0o755)
+	if err := os.Rename(filepath.Join(root, "usr", "bin", "systemctl"), filepath.Join(root, "usr", "bin", "systemctl.real")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "usr", "bin", "systemctl.real"), filepath.Join(root, "bin", "systemctl")); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := run(root, uid); ok || got != "" {
+		t.Errorf("a systemctl resolving outside /usr/bin/systemctl or /bin/systemctl must be refused: got %q", got)
+	}
+	// A symlink from /usr/bin/systemctl into an attacker directory.
+	root = t.TempDir()
+	evil := filepath.Join(root, "tmp", "systemctl")
+	_ = os.MkdirAll(filepath.Dir(evil), 0o755)
+	_ = os.MkdirAll(filepath.Join(root, "usr", "bin"), 0o755)
+	if err := os.WriteFile(evil, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(evil, filepath.Join(root, "usr", "bin", "systemctl")); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := run(root, uid); ok || got != "" {
+		t.Errorf("a symlink into another directory must be refused: got %q", got)
+	}
+	// Nothing there at all.
+	if got, ok := run(t.TempDir(), uid); ok || got != "" {
+		t.Errorf("no systemctl: got %q", got)
+	}
+}
+
+// TestPlaceSudoersDropin (review 2026-12-21 #2): the validated temp file is
+// made root:root 0440, checked with visudo -c, then renamed onto the real
+// name with mv -f (same directory: atomic). A visudo rejection leaves the real
+// drop-in untouched. chown and visudo are faked; chmod and mv are real.
+func TestPlaceSudoersDropin(t *testing.T) {
+	setup := readScript(t, "packaging/linux/unitill-kiosk-setup.sh")
+	fn := shellFunction(t, setup, "place_sudoers_dropin")
+	for _, want := range []string{"chown root:root", "chmod 0440", "visudo -c -f", "mv -f"} {
+		if !strings.Contains(fn, want) {
+			t.Errorf("place_sudoers_dropin lacks %q:\n%s", want, fn)
+		}
+	}
+	shim := t.TempDir()
+	calls := filepath.Join(shim, "calls")
+	for name, body := range map[string]string{
+		"chown":  "#!/bin/sh\necho \"chown $*\" >> \"" + calls + "\"\n",
+		"visudo": "#!/bin/sh\necho \"visudo $*\" >> \"" + calls + "\"\nexit \"${FAKE_VISUDO_EXIT:-0}\"\n",
+	} {
+		if err := os.WriteFile(filepath.Join(shim, name), []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	place := func(visudoExit string) (dir string, err error) {
+		dir = t.TempDir()
+		tmp := filepath.Join(dir, ".unitill-power.abc")
+		if err := os.WriteFile(tmp, []byte("rule\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.Remove(calls)
+		cmd := exec.Command("bash", "-c", "set -euo pipefail\n"+fn+"\nplace_sudoers_dropin \"$1\" \"$2\"", "x", tmp, filepath.Join(dir, "unitill-power"))
+		cmd.Env = append(os.Environ(), "PATH="+shim+":"+os.Getenv("PATH"), "FAKE_VISUDO_EXIT="+visudoExit)
+		return dir, cmd.Run()
+	}
+	dir, err := place("0")
+	if err != nil {
+		t.Fatalf("valid drop-in: %v", err)
+	}
+	fi, err := os.Stat(filepath.Join(dir, "unitill-power"))
+	if err != nil {
+		t.Fatalf("valid drop-in not renamed into place: %v", err)
+	}
+	if fi.Mode().Perm() != 0o440 {
+		t.Errorf("drop-in mode = %o, want 0440", fi.Mode().Perm())
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".unitill-power.abc")); !os.IsNotExist(err) {
+		t.Error("temp file left behind after a successful rename")
+	}
+	log, _ := os.ReadFile(calls)
+	if !strings.Contains(string(log), "chown root:root") || !strings.Contains(string(log), "visudo -c -f") {
+		t.Errorf("chown/visudo not called as expected: %s", log)
+	}
+	dir, err = place("1")
+	if err == nil {
+		t.Fatal("a visudo rejection must fail the placement (the caller warns)")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "unitill-power")); !os.IsNotExist(err) {
+		t.Fatal("a drop-in visudo rejected went live")
+	}
+}
+
+// TestSudoersGrantsAreUndone (review 2026-12-21 #3): the two drop-ins the
+// kiosk setup writes are named in its Undo header and removed on uninstall
+// (the .deb's postremove and the portable uninstaller).
+func TestSudoersGrantsAreUndone(t *testing.T) {
+	setup := readScript(t, "packaging/linux/unitill-kiosk-setup.sh")
+	header := setup[:strings.Index(setup, "set -euo pipefail")]
+	undo := header[strings.Index(header, "# Undo:"):]
+	post := codeLines(readScript(t, "packaging/scripts/postremove.sh"))
+	portable := codeLines(readScript(t, "packaging/linux/uninstall-unitill.sh"))
+	for _, f := range []string{"/etc/sudoers.d/unitill-kiosk", "/etc/sudoers.d/unitill-power"} {
+		if !strings.Contains(undo, f) {
+			t.Errorf("the setup's Undo header does not mention %s", f)
+		}
+		if !anyLineContains(post, "rm -f", f) {
+			t.Errorf("postremove.sh does not remove %s", f)
+		}
+		if !anyLineContains(portable, f) {
+			t.Errorf("uninstall-unitill.sh does not deal with %s", f)
+		}
 	}
 }
