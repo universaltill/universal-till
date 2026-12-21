@@ -557,7 +557,9 @@ and a one-line hint:
 
 None of the three charges the customer. **Comp** and **Waste** also take the
 removed quantity out of stock (one stock movement per removal, at the stock
-location of the till you are on, recorded under the reason comp or waste); **Void** never changes stock, because nothing left the shop. An
+location of the till you are on, recorded under the reason comp or waste); **Void** never changes stock, because nothing left the shop. On an
+additional till the removal also reaches the main till's stock, the same way
+its sales do, once the two tills are in touch. An
 item that is not stock-tracked, or a line that is not a catalogue item, only
 gets the report row. If your shop does not allow negative stock, the stock
 goes down to zero at most; the removal itself is never refused. The choice

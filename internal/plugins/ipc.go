@@ -298,7 +298,7 @@ type StockAdjustedEvent struct {
 	SKU        string    `json:"sku"`
 	DeltaQty   float64   `json:"delta_qty"`         // signed change in on-hand units
 	NewQty     float64   `json:"new_qty,omitempty"` // resulting on-hand, when readily available
-	Reason     string    `json:"reason"`            // "sale" | "refund" | "adjustment" | "received"
+	Reason     string    `json:"reason"`            // "sale" | "refund" | "adjustment" | "received" | "comp" | "waste" (a removed basket line)
 	Location   string    `json:"location"`
 	AdjustedAt time.Time `json:"adjusted_at"`
 }

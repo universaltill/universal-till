@@ -5,5 +5,5 @@
 -- the link idempotent: one shrinkage event can never move stock twice, even
 -- on a retry or a double tap. NULL = every other movement (sale, receive...).
 ALTER TABLE stock_movements ADD COLUMN shrinkage_event_id TEXT;
-CREATE UNIQUE INDEX ux_stock_movements_shrinkage_event
+CREATE UNIQUE INDEX IF NOT EXISTS ux_stock_movements_shrinkage_event
     ON stock_movements (shrinkage_event_id) WHERE shrinkage_event_id IS NOT NULL;

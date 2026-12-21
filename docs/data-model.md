@@ -107,6 +107,17 @@ as `CODE128` so internal PLU/keypad codes remain supported.
   till's clears once (ut-docs#4711). The ADR-0111 rollup reports them as
   `cleared_basket_count` / `cleared_basket_total_minor` per business date and
   till, never as part of net sales (ut-docs#4721)
+- `stock_movements.shrinkage_event_id` (migration 163) — the comp/waste
+  removal (`shrinkage_events.id`, `remove:<LineKey>` for a removed line) a
+  stock movement of type `comp`/`waste` belongs to; unique where set, so one
+  removal moves stock once. Void never moves stock. A joined till journals
+  its own comp/waste stock movements to the main till, which owns the shop's
+  stock, over LAN sync D3 (`POST /api/sync/shrinkage-stock`, cursor
+  `sync.shrinkage_stock_push_cursor`, started at join, rewound by a main-till
+  journal epoch, sent by a re-join replay); the main till applies each once by
+  event id at the reporting register's stock location, never refused on
+  stock. Only the stock effect travels: `shrinkage_events` stay per-till
+  history. The joined till's stock pull waits while any is unsent
 
 **`payment_leg_journal`** (migration 115; ut-docs#6653, ADR-0136 Decision 9)
 is core's till-local, **append-only** history of every electronic payment leg,

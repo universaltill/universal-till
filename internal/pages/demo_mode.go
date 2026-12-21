@@ -533,6 +533,7 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/sync/join":                       true,
 	"POST /api/sync/no-sales":                   true, // ut-docs#3562: replica no-sale journal
 	"POST /api/sync/cleared-baskets":            true, // ut-docs#4711: replica cleared-basket journal
+	"POST /api/sync/shrinkage-stock":            true, // owner 2026-12-20: replica comp/waste stock journal
 	"POST /api/sync/order-no":                   true, // ADR-0259: replica asks the main till for an order number
 	"POST /api/sync/item-photo":                 true, // owner 2026-12-13: replica item photo push
 	"POST /api/sync/plugin-records":             true, // ut-docs#3697: replica plugin-records push

@@ -5260,18 +5260,36 @@ func recordShrinkageRemoval(ctx context.Context, d *common.Deps, repo *data.POSR
 		logging.L().Warnf("shrinkage stock location: %v", err)
 		locID = ""
 	}
-	allowNegative := d.CurrentState().AllowNegativeInventory || d.SyncPrimaryURL(ctx) != ""
+	replica := d.SyncPrimaryURL(ctx) != ""
+	allowNegative := d.CurrentState().AllowNegativeInventory || replica
 	in := data.ShrinkageRemoval{
 		ReasonCategory: reason, ItemID: itemID, VariantID: variantID, ItemName: name, SKU: sku, Quantity: qty,
 		UnitPrice: unit, ExtendedValue: extended, ActorID: actorID, ApproverID: approverID,
 		OrderType: orderType, RegisterID: registerID, CreatedAt: now, EventID: eventID,
 		LocationID: locID, AllowNegative: allowNegative,
 	}
-	err = repo.RecordShrinkageRemoval(ctx, in)
+	moved, err := repo.RecordShrinkageRemovalMoved(ctx, in)
 	if err != nil && locID != "" {
 		logging.L().Errorf("shrinkage stock movement failed, logging the event without it: %v", err)
 		in.LocationID = ""
-		err = repo.RecordShrinkageRemoval(ctx, in)
+		return repo.RecordShrinkageRemoval(ctx, in)
+	}
+	if err == nil && moved.Tracked {
+		// The same after-commit signals a sale's stock movement sends
+		// (afterShrinkageStockMove), and a push now: a joined till journals
+		// the removal to the main till, a main till nudges its linked tills'
+		// stock. A joined till's own level is only a cache: the main till
+		// surfaces a negative level when the removal reaches it.
+		if replica {
+			mv := moved
+			mv.OnHandBefore = -1 // no negative-stock Problem from a cache
+			afterShrinkageStockMove(ctx, d, reason, itemID, variantID, name, locID, mv, reason)
+		} else {
+			afterShrinkageStockMove(ctx, d, reason, itemID, variantID, name, locID, moved, reason)
+		}
+		if moved.Moved > 0 {
+			d.RequestSyncPush()
+		}
 	}
 	return err
 }
