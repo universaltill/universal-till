@@ -228,12 +228,9 @@ func autoUpdateDue(now time.Time, enabled bool, hhmm string, offset time.Duratio
 // never races the manual button.
 //
 // Android (ut-docs#6551) cannot self-swap (Supported() is false by design),
-// so its nightly step is a pre-download instead: through the registered
-// shell bridge it asks SelfUpdateActivity to download and verify the APK,
-// never to install it — a manager installs with one tap. The same gates
-// apply (due, available, not dev, not busy), plus: a store build never
-// prefetches (ADR-0194 §2.3) and with no shell registered the day's slot is
-// kept so a later tick in the window retries.
+// so it never reaches the window below: androidPrefetchTick asks the shell to
+// download and verify the APK at any time (ut-docs#8493 slice 4), and a
+// manager installs it with one tap.
 func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 	get := func(key string) string {
 		v, _, _ := d.Settings.Get(ctx, key)
@@ -249,14 +246,17 @@ func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 	enabled, hhmm := autoUpdateSchedule(get)
 	lastAttempt := get(keyAutoUpdateLastAttempt)
 	offset := autoUpdateJitter(ctx, d)
-	android := selfupdate.InstallBridgeAvailable(autoUpdateGOOS)
+	// Android has no install window (a manager taps to install), so it asks
+	// the shell for the APK at any time instead (ut-docs#8493 slice 4).
+	if selfupdate.InstallBridgeAvailable(autoUpdateGOOS) {
+		androidPrefetchTick(ctx, enabled, now)
+		return
+	}
 	// ut-docs#8493: download at any time, also mid-sale; install only below.
-	staging, staged := false, ""
-	if !android {
-		staging = autoUpdateStageTick(ctx, enabled, now)
-		if enabled {
-			staged = autoUpdateStagedVersion()
-		}
+	staging := autoUpdateStageTick(ctx, enabled, now)
+	staged := ""
+	if enabled {
+		staged = autoUpdateStagedVersion()
 	}
 	if !autoUpdateDue(now, enabled, hhmm, offset, lastAttempt) {
 		return
@@ -264,7 +264,7 @@ func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 	if !autoUpdateCurrent().Available && staged == "" {
 		return
 	}
-	if !android && !autoUpdateSupported() {
+	if !autoUpdateSupported() {
 		return
 	}
 	// A "dev" build is a developer/hotfix build (ldflags -X never stamped a
@@ -273,9 +273,6 @@ func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 	// manual "Update now" button is a separate handler and stays available.
 	if autoUpdateBuildVersion() == "dev" {
 		return
-	}
-	if android && !buildinfo.CurrentChannel().InAppUpdateAllowed() {
-		return // ADR-0194 §2.3: store builds are updated by the store
 	}
 	// Both engines (ut-docs#449): the kiosk basket is a separate instance
 	// from the cashier's, so an unattended update mid-kiosk-order must be
@@ -290,14 +287,6 @@ func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 	if staging {
 		return
 	}
-	var pf apkprefetch.Prefetcher
-	if android {
-		// No shell answering (Activity not in front): keep today's slot so a
-		// later tick in the window retries.
-		if pf = autoUpdatePrefetcher(); pf == nil {
-			return
-		}
-	}
 	// Mark the attempt BEFORE calling Apply so a failure (or a stale-cache
 	// miss below) never retries twice in one day — repeated large downloads
 	// on failure would be wasteful/aggressive.
@@ -310,12 +299,6 @@ func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 	st := autoUpdateCheckNow(ctx)
 	if !st.Available {
 		return
-	}
-	if android {
-		if err := pf.PrefetchUpdate(); err != nil {
-			logging.L().Errorf("auto-update: android prefetch: %v", err)
-		}
-		return // never Apply on Android, never install
 	}
 	if err := autoUpdateApply(ctx, autoUpdateIdle(d)); err != nil {
 		logging.L().Errorf("auto-update: %v", err)
