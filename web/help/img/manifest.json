@@ -537,7 +537,7 @@
       "sha256": "61f548e15ab2633f1c2dfef3df8d91df0c6853c97df1fa1ddbeb7eee651e6cf3"
     },
     "internal/pages/demo_mode.go": {
-      "sha256": "6a721f192637fdb52c04a3f428d747c3883941dbb2f9d31b76595529865f402a"
+      "sha256": "ed0137c07766fb278a5f3c5259e944645285fb79fe1bbec4a956535c0720b8aa"
     },
     "internal/pages/designer_page.go": {
       "sha256": "3275d2a44c5109d9991216de00ecf8f9a28b99482bb6c8ab756183f90e834b2a"
@@ -1080,7 +1080,7 @@
       "sha256": "b8b6c17d9f66fe05cbfa92512c616ae00be5779900a8d4df9d8f25a85b832540"
     },
     "internal/pages/update_stage.go": {
-      "sha256": "aeea326def83f056cdaf5cadeb9ac50025e53d5b7ee8d00a4dec211300151dba"
+      "sha256": "05e9fe161ead2fdce027f1e1b3ad283da11e21be9ab2a602652318be01a26cce"
     },
     "internal/pages/user_rules.go": {
       "sha256": "192f16174fae30322c0afbeee43c3b6225c22f281666a43aa1c7550278c0e33c"
@@ -1125,7 +1125,7 @@
       "sha256": "7e1408016415485e7eec35810d9144eb10bc988ea0094000f8dfbb1ca5a0d002"
     },
     "web/public/app.css": {
-      "sha256": "7b6e2a01e9885a34c202e3f5ae4b0534811006d234d2cd00f0561bb5e5450d16"
+      "sha256": "cc7ae501ac9445d6628518529d5b8f5063854649e6f8c98db0bf15bcea053b3a"
     },
     "web/public/app.js": {
       "sha256": "f6ec257a88396ec7c4b5398a5834256d7eab186e988604a153c13dee4403610c"
@@ -1944,7 +1944,7 @@
       "sha256": "d285b1538e9b0808756b7c3be69e7b7fc79d11341b330ddbcc7dcf1c57765289"
     },
     "web/ui/layouts/base.html": {
-      "sha256": "d8d77850b96b2a12f117359588e6a6a83bbb0c9e44374e65be084ee46a51582e"
+      "sha256": "2e15ea53507db09795aaa08c68d345a17296fd42de0ebe0883e31ee32230783d"
     },
     "web/ui/pages/about.html": {
       "sha256": "45ad315c43b7cc52cd4262a72f712c927c043d090160d3b2b8bf5d89f91b0d78"
