@@ -584,6 +584,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerSyncItemPhotos(mux, dp)     // owner 2026-12-13: item photos taken on an additional till
 	registerSyncPluginRecords(mux, dp)  // ut-docs#3697: replica plugin records (plugin-records channel)
 	registerSyncClearedBaskets(mux, dp) // ut-docs#4711: replica cleared baskets (LAN sync D3)
+	registerSyncShrinkageStock(mux, dp) // owner 2026-12-20: replica comp/waste stock removals (LAN sync D3)
 	registerSyncOrders(mux, dp)         // cross-till orders board, primary side (ut-docs#1350)
 	registerSyncReceipts(mux, dp)       // ut-docs#3707: main till's today receipts for a replica (default off)
 	registerSyncTables(mux, dp)         // cross-till table occupancy, read-only, primary side (ut-docs#1392)

@@ -231,6 +231,12 @@ ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, val)
 	if err := set("sync.cleared_basket_push_cursor", nowUTC()+"|"); err != nil {
 		return false, fmt.Errorf("apply identity cleared-basket cursor: %w", err)
 	}
+	// And for the primary's own comp/waste stock movements (owner
+	// 2026-12-20): they came in the copy; only this till's removals from
+	// now on travel to the main till.
+	if err := set("sync.shrinkage_stock_push_cursor", nowUTC()+"|"); err != nil {
+		return false, fmt.Errorf("apply identity shrinkage stock cursor: %w", err)
+	}
 	// And for the primary's day closes in report_archive (ut-docs#5074 M7):
 	// only this till's own closes from now on go to the main till for the
 	// sales copy. (The main till also refuses any close id it holds itself.)
