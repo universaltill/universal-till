@@ -54,6 +54,7 @@ var unboundedRoutes = []struct{ pattern, why string }{
 // timedOnPurpose: routes the keyword scan (check d) flags that were reviewed
 // and are fine to time out client-side. Reason each.
 var timedOnPurpose = map[string]string{
+	"POST /api/catalog/tax-codes/apply-starter-rates":   "one small transaction over at most 3 tax codes and the sample items (ADR-0275)",
 	"POST /api/data/import":                             "multipart upload: already never timed by the multipart rule",
 	"POST /api/vouchers/import":                         "multipart upload: already never timed by the multipart rule",
 	"POST /api/plugins/import-from-file":                "sent with fetch(), not htmx",
