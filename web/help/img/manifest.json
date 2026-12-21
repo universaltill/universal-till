@@ -936,7 +936,7 @@
       "sha256": "663ec17ad3d99e5012cbd8a0d8efb7aec5ee8611a6b25867069141ed4d176b16"
     },
     "internal/pages/setup_tax_catalog.go": {
-      "sha256": "e51ea773adb2cda7afd8b02090230d6906e4a96c5f07b435347f22bd2c10851f"
+      "sha256": "10aa1486f79116ccca43aa1b3a3d317e3dffa554c2ebb629041f37fd4946549e"
     },
     "internal/pages/setup_tse.go": {
       "sha256": "6711d4fd3921aa8441d910473253facc605d80fc2d5a025f5229d3d15d64caae"
@@ -2172,7 +2172,7 @@
       "sha256": "de96300d965943185e5b692de26abdee41a4bc4e71c0613765d404269fba817a"
     },
     "web/ui/pages/setup.html": {
-      "sha256": "d08a3eaff5a96b5c3846e102e514310d878a615fa3332b55f218626e3d72b381"
+      "sha256": "bdccb00b5f1712643798b33691591165b5fe1e59c0b66c3352d9ab5a20760b73"
     },
     "web/ui/pages/shifts.html": {
       "sha256": "ee76b94ab50ef1d5dfd916f6ff20adf8732a8fc25287ab60ff9feffa55bba7d0"
