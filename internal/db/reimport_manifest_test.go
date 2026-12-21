@@ -331,6 +331,8 @@ var roundTripOverride = map[string]any{
 	"voucher_transactions.type":                "issue",
 	"sales.tax_inclusive":                      1,
 	"sales_archive.tax_inclusive":              1,
+	"sales.test_mode":                          1,
+	"report_archive.test_mode":                 1,
 }
 
 // seedImmutableRows puts one row in every immutable table; salt keeps the

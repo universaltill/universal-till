@@ -651,6 +651,13 @@ func sanitizePathSegment(value string) string {
 // unknown) is "untrusted". Never "system": that is reserved for layouts built
 // into the till. The label is display-only; permissions are granted separately.
 func marketplaceTrustTier(tier string) string {
+	return MarketplaceTrustLevel(tier)
+}
+
+// MarketplaceTrustLevel is the installer's tier → plugins.trust_level mapping
+// (marketplaceTrustTier), for a reader that labels an installed plugin from
+// the catalogue the same way an install would record it.
+func MarketplaceTrustLevel(tier string) string {
 	switch strings.ToLower(strings.TrimSpace(tier)) {
 	case "official", "verified", "trusted", "approved":
 		return "trusted"

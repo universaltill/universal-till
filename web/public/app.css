@@ -6404,6 +6404,14 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
    a unix kiosk with no browser to send a link to) isn't clickable, and
    shouldn't invite a click it can't act on. */
 .statusbar :is(a, button).sb-update:not([aria-disabled="true"]):hover { background: #22c55e; }
+/* ut-docs#8493: "Skip this window" beside the ready chip; quieter than the
+   green Install now pill, still a real button for touch. */
+.statusbar .sb-update-skip {
+  background: transparent; color: inherit; font: inherit; cursor: pointer;
+  border: 1px solid currentColor; border-radius: 999px;
+  padding: .05rem .5rem; margin-inline-start: .5rem;
+}
+.statusbar .sb-update-skip:hover { background: rgba(255, 255, 255, .15); }
 /* An update is running (ut-docs#7799): busy, not disabled, so keyboard focus
    stays; the colours are kept (never greyed out). */
 .statusbar .sb-update[aria-disabled="true"] { cursor: progress; }
