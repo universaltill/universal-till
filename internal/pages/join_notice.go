@@ -75,7 +75,12 @@ func registerJoinNoticeUI(mux *http.ServeMux, d *common.Deps) {
 		// <bdi> markup goes in, so Banner is safe as template.HTML.
 		banner := fmt.Sprintf(template.HTMLEscapeString(httpx.T(httpx.RequestLocale(r), "tills.discovery.ambient.banner")),
 			`<bdi class="join-notice-name">`+template.HTMLEscapeString(c.Name)+"</bdi>")
+		// The name the owner already gave this till in setup (till.name) is the
+		// default here, so the notice does not ask for it a second time
+		// (owner 2026-12-20); they can still change it before linking.
+		tillName, _, _ := d.Settings.Get(ctx, "till.name")
 		httpx.RenderPartial("ui/partials/join_notice.html", map[string]any{
+			"TillName": tillName,
 			"Banner":   template.HTML(banner), //nolint:gosec // both parts HTML-escaped above; <bdi> is a fixed literal
 			"Name":     c.Name,
 			"BaseURL":  c.BaseURL,
