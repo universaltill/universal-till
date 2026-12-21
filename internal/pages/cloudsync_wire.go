@@ -1685,14 +1685,14 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 			return cloudImportCustomers(ctx, d, directiveKeys, dir)
 		},
 		// Change requests from my. for customers a paid shop holds in the
-		// cloud (ADR-0273): main till only, sealed like the import.
+		// cloud (ADR-0275): main till only, sealed like the import.
 		SaveCustomer: func(ctx context.Context, dir cloudsync.SaveCustomerDirective) (cloudsync.CustomerChangeResult, error) {
 			return cloudSaveCustomer(ctx, d, directiveKeys, dir)
 		},
 		EraseCustomer: func(ctx context.Context, dir cloudsync.EraseCustomerDirective) (cloudsync.CustomerChangeResult, error) {
 			return cloudEraseCustomer(ctx, d, dir)
 		},
-		// Promotion change requests from my. (ADR-0273): main till only.
+		// Promotion change requests from my. (ADR-0275): main till only.
 		SavePromotion: func(ctx context.Context, p cloudsync.PromotionDirective) (string, error) {
 			return cloudSavePromotion(ctx, d, p)
 		},

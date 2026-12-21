@@ -15,7 +15,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 )
 
-// ADR-0273: till-side producer for the cloud sales journal. Drives
+// ADR-0275: till-side producer for the cloud sales journal. Drives
 // pushSalesJournal against an httptest cloud and asserts what goes over the
 // wire and what the ledger remembers.
 
@@ -23,6 +23,9 @@ type journalCloud struct {
 	mu     sync.Mutex
 	status int
 	posts  []journalPost
+	// probes are the empty batches the till sends before any row (ADR-0275:
+	// dark until the cloud switch is on); kept apart from posts.
+	probes []journalPost
 }
 
 type journalPost struct {
@@ -41,7 +44,12 @@ func (c *journalCloud) handler() http.Handler {
 		}
 		_ = json.Unmarshal(raw, &body)
 		c.mu.Lock()
-		c.posts = append(c.posts, journalPost{path: r.URL.Path, auth: r.Header.Get("Authorization"), raw: raw, rows: body.Rows, storeID: body.StoreID})
+		jp := journalPost{path: r.URL.Path, auth: r.Header.Get("Authorization"), raw: raw, rows: body.Rows, storeID: body.StoreID}
+		if body.Rows != nil && len(body.Rows) == 0 {
+			c.probes = append(c.probes, jp)
+		} else {
+			c.posts = append(c.posts, jp)
+		}
 		status := c.status
 		c.mu.Unlock()
 		if status == 0 {
@@ -60,6 +68,7 @@ func itoaJ(n int) string { b, _ := json.Marshal(n); return string(b) }
 
 func (c *journalCloud) setStatus(s int) { c.mu.Lock(); c.status = s; c.mu.Unlock() }
 func (c *journalCloud) count() int      { c.mu.Lock(); defer c.mu.Unlock(); return len(c.posts) }
+func (c *journalCloud) probeCount() int { c.mu.Lock(); defer c.mu.Unlock(); return len(c.probes) }
 func (c *journalCloud) all() []journalPost {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -234,8 +243,8 @@ func TestPushSalesJournal_PausesWhenCloudSaysNotEnabled(t *testing.T) {
 		// Even with the throttle open, a paused class stays quiet for an hour.
 		salesJournalClass.lastNS.Store(0)
 		pushSalesJournal(context.Background(), cfg, f.db)
-		if n := cloud.count(); n != 1 {
-			t.Fatalf("status %d: %d posts, want 1 (paused)", status, n)
+		if n, p := cloud.count(), cloud.probeCount(); n != 0 || p != 1 {
+			t.Fatalf("status %d: %d posts, %d probes, want 0 and 1 (paused, no row sent)", status, n, p)
 		}
 		if _, held, _ := data.NewPOSRepo(f.db).SalesJournalUploadCounts(context.Background()); held != 0 {
 			t.Fatalf("status %d recorded %d sales", status, held)
@@ -290,7 +299,7 @@ func TestJournalSaleClassifiesEverySaleDetailField(t *testing.T) {
 	for i := 0; i < rt.NumField(); i++ {
 		n := rt.Field(i).Name
 		if !sent[n] && !kept[n] {
-			t.Errorf("data.SaleDetail.%s is not classified for the cloud journal: add it to sent (and map it) or kept (ADR-0273)", n)
+			t.Errorf("data.SaleDetail.%s is not classified for the cloud journal: add it to sent (and map it) or kept (ADR-0275)", n)
 		}
 	}
 }

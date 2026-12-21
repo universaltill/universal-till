@@ -320,7 +320,7 @@ func (r *CustomerImportRepo) SetFields(ctx context.Context, q SyncQuerier, id st
 		wrote = true
 	}
 	if wrote {
-		// ADR-0273: an import that changes a customer the cloud already holds
+		// ADR-0275: an import that changes a customer the cloud already holds
 		// makes the row pending again, like a hand edit.
 		if _, err := q.ExecContext(ctx, `UPDATE customers SET rev = rev + 1, sync_state = CASE WHEN sync_state = 'sent' THEN 'pending' ELSE sync_state END WHERE id = ?`, id); err != nil {
 			return fmt.Errorf("customer update: %w", err)

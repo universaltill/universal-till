@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// ADR-0273: what the main till owes the cloud for customers.
+// ADR-0275: what the main till owes the cloud for customers.
 
 func custActor(t *testing.T, db *sql.DB) {
 	t.Helper()

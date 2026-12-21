@@ -15,7 +15,7 @@ import (
 )
 
 // Till-side producer for the promotions a paid shop holds in the cloud
-// (ADR-0273, ADR-0255 class 3b): POST {EndpointURL}/v1/stores/promotions by
+// (ADR-0275, ADR-0255 class 3b): POST {EndpointURL}/v1/stores/promotions by
 // the MAIN till only. Promotions are few, so every round reads them all,
 // hashes the row it would send and sends only what differs from the ledger
 // (promotions_cloud_uploads). Not personal data: customer_id is a reference.
@@ -96,7 +96,7 @@ func pushPromotionsCloud(ctx context.Context, cfg *config.Config, db *sql.DB) {
 			rows[i] = q.row
 		}
 		body, _ := json.Marshal(promotionsCloudBatch{StoreID: storeID, Rows: rows})
-		ans, err := postHeldBatch(ctx, cfg, promotionsCloudClass, body)
+		ans, err := postHeldBatch(ctx, cfg, promotionsCloudClass, storeID, body)
 		if err != nil {
 			switch classifyHeld(err) {
 			case heldPaused:

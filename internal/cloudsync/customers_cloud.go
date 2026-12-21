@@ -13,7 +13,7 @@ import (
 )
 
 // Till-side producer for the customers a paid shop holds in the cloud
-// (ADR-0273, ADR-0255 class 1): POST {EndpointURL}/v1/stores/customers by
+// (ADR-0275, ADR-0255 class 1): POST {EndpointURL}/v1/stores/customers by
 // the MAIN till only. The cloud seals `fields` whole (it is all personal
 // data); this file never logs a row. customers.rev / sync_state are the
 // queue (a row is pending until the cloud accepted its current rev); an
@@ -139,7 +139,7 @@ func sendCustomersBatch(ctx context.Context, cfg *config.Config, storeID string,
 	if err != nil {
 		return false, true
 	}
-	ans, err := postHeldBatch(ctx, cfg, customersCloudClass, body)
+	ans, err := postHeldBatch(ctx, cfg, customersCloudClass, storeID, body)
 	if err != nil {
 		switch classifyHeld(err) {
 		case heldPaused:

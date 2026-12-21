@@ -8,7 +8,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 )
 
-// ADR-0273: my. promotion change requests applied on the main till.
+// ADR-0275: my. promotion change requests applied on the main till.
 
 // promoOf returns the promotion with code from the admin list (the test deps
 // seed an unrelated PROMO50).

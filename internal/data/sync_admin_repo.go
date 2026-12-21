@@ -560,8 +560,8 @@ var nonAdminTables = map[string]string{
 	"yuzde_usulu_pool_collections":         "Türkiye yüzde usulü pool collections a manager recorded on this till (ut-docs#988) — per-till operational history, exactly the same family as worker_allocations above (it is that ledger's collection-side twin)",
 	"yuzde_usulu_pool_collections_archive": "archived yuzde_usulu_pool_collections — same reasoning",
 	"report_archive":                       "this till's own X/Z report archive — per-till operational history, same reasoning as sales_archive",
-	"sales_journal_uploads":                "which sales THIS till (the main till) has delivered to the cloud sales journal, and at which revision (ADR-0273, migration 162) — upload bookkeeping, never synced; a replica would believe it had sent sales it never did",
-	"promotions_cloud_uploads":             "which promotions THIS (main) till has delivered to the cloud, and at which revision (ADR-0273, migration 164) — upload bookkeeping, never synced",
+	"sales_journal_uploads":                "which sales THIS till (the main till) has delivered to the cloud sales journal, and at which revision (ADR-0275, migration 164) — upload bookkeeping, never synced; a replica would believe it had sent sales it never did",
+	"promotions_cloud_uploads":             "which promotions THIS (main) till has delivered to the cloud, and at which revision (ADR-0275, migration 166) — upload bookkeeping, never synced",
 	"sales_aggregate_uploads":              "which daily sales rollups THIS till has already delivered to the cloud (ut-docs#2535, content-hash ledger) — only the primary uploads, and syncing it would make a replica believe it had sent days it never did",
 	"voucher_transactions":                 "per-sale voucher issue/redemption/top-up ledger (top-ups: ut-docs#4252) plus manager balance adjustments (ut-docs#4253) — same append-only reasoning as payments; stays per-till exactly like vouchers below (ut-docs#1668) — this till's own local ledger row, never dumped/applied. Its 'redemption' rows double as the cross-till idempotency key, (voucher_id, sale_id), ADR-0084 — see the vouchers entry below",
 
@@ -633,7 +633,7 @@ var nonAdminTables = map[string]string{
 	// the main till only; its salt and the erased-customer suppression
 	// hashes stay on that till (the salt never leaves it).
 	"customer_import_salt":      "this till's random salt for customer-import baselines and erasure hashes — main-till only, never synced, never leaves the till (ut-docs#4748)",
-	"customer_cloud_tombstones": "ids of customers erased on this (main) till and whether the cloud was told (ADR-0273, migration 163) — id and times only, upload bookkeeping, never synced",
+	"customer_cloud_tombstones": "ids of customers erased on this (main) till and whether the cloud was told (ADR-0275, migration 165) — id and times only, upload bookkeeping, never synced",
 	"customer_erasure_hashes":   "salted email/phone hashes of customers erased on this till, so an import never recreates them — main-till bookkeeping, never synced (ut-docs#4748)",
 	"cloud_links":               "which local record a cloud catalogue row (entity, cloud_id) became — NOT an admin table: the main till serves it read-only as its own bundle (GET /api/sync/cloud-links, SyncCloudLinksRepo; entity, cloud_id, local_id, version, base; gen/echo per till), ADR-0162 §4 amendment 2026-12-10 (ut-docs#7183)",
 	"cloud_links_sync_version":  "the change counter of the cloud-links bundle (ut-docs#7183) — sync-internal, per-database, same reasoning as sync_admin_version",

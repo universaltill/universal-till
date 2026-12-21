@@ -11,7 +11,7 @@ import (
 	"github.com/universaltill/universal-till/internal/enroll"
 )
 
-// ADR-0273: my. edits of held customers arrive as sealed change requests.
+// ADR-0275: my. edits of held customers arrive as sealed change requests.
 // The customers below are invented.
 
 func TestCloudSaveCustomer_CreatesThenEditsWithBaseRev(t *testing.T) {

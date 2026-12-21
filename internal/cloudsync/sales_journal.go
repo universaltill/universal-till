@@ -15,7 +15,7 @@ import (
 	"github.com/universaltill/universal-till/internal/logging"
 )
 
-// Till-side producer for the cloud sales journal (ADR-0273, ADR-0255 class
+// Till-side producer for the cloud sales journal (ADR-0275, ADR-0255 class
 // 6): every sale, return and void of a paid Shop-and-up shop, line by line,
 // POSTed to {EndpointURL}/v1/stores/sales-journal by the MAIN till only
 // (a replica's sales are journaled onto it with their till_id, so the main
@@ -249,7 +249,7 @@ func sendJournalBatch(ctx context.Context, cfg *config.Config, repo *data.POSRep
 		logging.L().Warnf("cloudsync: sales journal: marshal: %v", err)
 		return 0, true
 	}
-	ans, err := postHeldBatch(ctx, cfg, salesJournalClass, body)
+	ans, err := postHeldBatch(ctx, cfg, salesJournalClass, storeID, body)
 	if err != nil {
 		switch classifyHeld(err) {
 		case heldPaused:

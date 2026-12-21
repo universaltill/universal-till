@@ -12,7 +12,7 @@ import (
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
 
-// save_customer / erase_customer from my. (ADR-0273, ADR-0255 s5): the main
+// save_customer / erase_customer from my. (ADR-0275, ADR-0255 s5): the main
 // till applies a change request through the same repo calls as its own
 // Add / Edit / Erase customer pages (validation, duplicate rules, audit
 // under the "system" actor like every cloud directive), and the next

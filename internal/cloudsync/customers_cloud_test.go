@@ -12,7 +12,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 )
 
-// ADR-0273: customers held in the cloud. The customers below are invented.
+// ADR-0275: customers held in the cloud. The customers below are invented.
 
 func freshCustomers(t *testing.T) {
 	t.Helper()
@@ -89,8 +89,8 @@ func TestPushCustomersCloud_OfflineKeepsTheQueueAndNotEnabledPauses(t *testing.T
 	pushCustomersCloud(ctx, testCfg(srv.URL), d.DB)
 	customersCloudClass.lastNS.Store(0)
 	pushCustomersCloud(ctx, testCfg(srv.URL), d.DB)
-	if n := cloud.count(); n != 2 {
-		t.Fatalf("posts = %d, want 2 (one failure, one 404, then paused)", n)
+	if n, p := cloud.count(), cloud.probeCount(); n != 0 || p != 2 {
+		t.Fatalf("posts/probes = %d/%d, want 0/2 (one failed probe, one 404 probe, then paused; no customer sent)", n, p)
 	}
 	cloud.setStatus(http.StatusOK)
 	customersCloudClass.reset()

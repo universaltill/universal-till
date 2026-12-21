@@ -10,7 +10,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 )
 
-// ADR-0273: promotions held in the cloud.
+// ADR-0275: promotions held in the cloud.
 
 func freshPromotions(t *testing.T) {
 	t.Helper()
@@ -81,8 +81,8 @@ func TestPushPromotionsCloud_FailureRecordsNothingAndNotEnabledPauses(t *testing
 	pushPromotionsCloud(context.Background(), testCfg(srv.URL), d.DB)
 	promotionsCloudClass.lastNS.Store(0)
 	pushPromotionsCloud(context.Background(), testCfg(srv.URL), d.DB)
-	if cloud.count() != 2 {
-		t.Fatalf("posts = %d, want 2 (failure, 404, paused)", cloud.count())
+	if n, p := cloud.count(), cloud.probeCount(); n != 0 || p != 2 {
+		t.Fatalf("posts/probes = %d/%d, want 0/2 (failed probe, 404 probe, paused; no promotion sent)", n, p)
 	}
 }
 

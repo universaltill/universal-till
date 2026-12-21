@@ -7,13 +7,13 @@ import (
 	"time"
 )
 
-// A paid shop's customers held in the cloud (ADR-0273, ADR-0255 class 1).
+// A paid shop's customers held in the cloud (ADR-0275, ADR-0255 class 1).
 // customers, customer_address and customer_visit_notes already carry rev and
 // sync_state (migrations 152, 153, 155): every writer bumps the customer's
 // rev and turns a 'sent' row 'pending'; a row never sent is 'local'. This
 // file reads what the cloud does not hold yet and stamps what it accepted.
 // An erased customer is gone from `customers`, so its erasure rides
-// customer_cloud_tombstones (migration 163). Personal data: the callers
+// customer_cloud_tombstones (migration 165). Personal data: the callers
 // never log a row.
 
 // CustomerCloudRow is one customer to upload: its id, revision and every

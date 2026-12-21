@@ -13,7 +13,7 @@ import (
 )
 
 // Shared plumbing of the "held in the cloud" uploads of a paid shop
-// (ADR-0273, ADR-0255 s5): the sales journal, customers and promotions all
+// (ADR-0275, ADR-0255 s5): the sales journal, customers and promotions all
 // POST batches of at most heldBatchRows rows / heldBatchBytes bytes, answered
 // {accepted, duplicates, rejected[{id, code}]}. Best-effort and off the sale
 // path (ADR-0003): a failed or refused round leaves the till's ledger alone
@@ -41,6 +41,11 @@ type heldClass struct {
 	interval atomic.Int64 // ns between rounds
 	lastNS   atomic.Int64
 	pausedTo atomic.Int64 // unix ns; no round before it
+	// enabled is set once the cloud accepted an empty probe batch for this
+	// class, and cleared by a 402/403/404 or reset. Until then no row leaves
+	// the till: the class is dark until the cloud switch is on (ADR-0275), and
+	// a refused batch must not have carried a sale, customer or promotion.
+	enabled atomic.Bool
 }
 
 func newHeldClass(name, path string, interval time.Duration) *heldClass {
@@ -64,7 +69,7 @@ func (c *heldClass) begin(now time.Time) bool {
 func (c *heldClass) pause(now time.Time, d time.Duration) { c.pausedTo.Store(now.Add(d).UnixNano()) }
 
 // reset makes the next begin succeed (tests, and a shop switch).
-func (c *heldClass) reset() { c.lastNS.Store(0); c.pausedTo.Store(0) }
+func (c *heldClass) reset() { c.lastNS.Store(0); c.pausedTo.Store(0); c.enabled.Store(false) }
 
 // heldReject is one row the cloud refused for good.
 type heldReject struct {
@@ -113,10 +118,32 @@ func classifyHeld(err error) heldOutcome {
 	return heldRetryLater
 }
 
-// postHeldBatch sends one marshalled batch body and reads the answer.
-func postHeldBatch(ctx context.Context, cfg *config.Config, c *heldClass, body []byte) (heldAnswer, error) {
+// heldProbe is the empty batch that asks whether a class is on for this shop.
+type heldProbe struct {
+	StoreID string     `json:"store_id"`
+	Rows    []struct{} `json:"rows"`
+}
+
+// postHeldBatch sends one marshalled batch body and reads the answer. The
+// first batch of a class (and the first after a 402/403/404) is preceded by an
+// empty probe batch; rows go only once the cloud accepted the probe.
+func postHeldBatch(ctx context.Context, cfg *config.Config, c *heldClass, storeID string, body []byte) (heldAnswer, error) {
+	if !c.enabled.Load() {
+		probe, _ := json.Marshal(heldProbe{StoreID: storeID, Rows: []struct{}{}})
+		raw, err := post(ctx, cfg, c.path, probe)
+		if err != nil {
+			return heldAnswer{}, err
+		}
+		if _, derr := decodeHeldAnswer(raw); derr != nil {
+			return heldAnswer{}, derr
+		}
+		c.enabled.Store(true)
+	}
 	raw, err := post(ctx, cfg, c.path, body)
 	if err != nil {
+		if classifyHeld(err) == heldPaused {
+			c.enabled.Store(false)
+		}
 		return heldAnswer{}, err
 	}
 	ans, derr := decodeHeldAnswer(raw)

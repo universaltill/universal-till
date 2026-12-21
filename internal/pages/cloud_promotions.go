@@ -11,7 +11,7 @@ import (
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
 
-// save_promotion / delete_promotion from my. (ADR-0273, ADR-0255 class 3b):
+// save_promotion / delete_promotion from my. (ADR-0275, ADR-0255 class 3b):
 // the main till applies a change request through the same repo calls and the
 // same value rules as its own Promotions page (percent in basis points up to
 // 100%, dates as calendar days with the end date inclusive, the customer
