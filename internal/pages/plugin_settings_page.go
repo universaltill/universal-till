@@ -2,8 +2,10 @@ package pages
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"html/template"
 	"net/http"
 	"net/url"
 	"sort"
@@ -11,10 +13,14 @@ import (
 	"strings"
 	"time"
 
+	qrcode "github.com/skip2/go-qrcode"
+	"golang.org/x/net/idna"
+
 	"github.com/universaltill/universal-till/internal/bgremove"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/diagnostics"
 	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/kiosk"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/plugins"
@@ -122,6 +128,14 @@ type settingForm struct {
 	Ask           bool   // options_ask: the plugin supplies the entries (ADR-0121 S5)
 	AskOn         string // settings whose change re-asks (depends_on + show_when.key), comma-joined
 	order         int    // manifest declaration index; undeclared keys sort last
+	// Guidance (ADR-0121 S6, ut-docs#4667).
+	Guide     string       // translated guide text for the ? popover; "" = none
+	GuideURL  string       // the declared https URL (a new-tab link only when GuideLink)
+	GuideHost string       // ASCII (punycode) host name core computed from GuideURL
+	GuideLink bool         // GuideURL may be a new-tab link (guideLinksAllowed); false = QR + host only
+	GuideQR   template.URL // PNG data URI of GuideURL
+	HasGuide  bool         // a ? button is drawn (guide and/or guide_url)
+	Paste     bool         // a Paste button is drawn (text/secret only)
 }
 
 // undeclaredSettingOrder sorts settings the manifest doesn't declare after
@@ -153,6 +167,7 @@ func buildSettingForm(m *plugins.Manifest, key, value string, stored map[string]
 	if decl.Help != "" {
 		f.Help = httpx.T(locale, decl.Help)
 	}
+	applyGuidance(&f, decl, locale)
 	if decl.Type == plugins.SettingTypeChoice {
 		f.Choice = true
 		f.Ask = decl.OptionsAsk
@@ -169,6 +184,60 @@ func buildSettingForm(m *plugins.Manifest, key, value string, stored map[string]
 		f.Hidden = showWhenHidden(m, w, stored[w.Key])
 	}
 	return f
+}
+
+// guideQRPixels is the guide_url QR's edge in pixels: big enough for a phone
+// camera at arm's length on a 1024x600 till.
+const guideQRPixels = 192
+
+// applyGuidance fills the S6 fields from a declaration (ut-docs#4667). The
+// guide text comes from the plugin's own locales (offline); the QR and the
+// visible host name are computed here from the validated https guide_url, so
+// the plugin never sets link text.
+func applyGuidance(f *settingForm, decl *plugins.ManifestSetting, locale string) {
+	if decl.Guide != "" {
+		f.Guide = httpx.T(locale, decl.Guide)
+	}
+	if decl.GuideURL != "" {
+		if u, err := url.Parse(decl.GuideURL); err == nil && u.Scheme == "https" && u.Hostname() != "" {
+			host, herr := idna.Lookup.ToASCII(u.Hostname())
+			if png, err := qrcode.Encode(decl.GuideURL, qrcode.Medium, guideQRPixels); err == nil && herr == nil && host != "" {
+				f.GuideURL = decl.GuideURL
+				// The ASCII form, so a look-alike Unicode domain cannot
+				// pass for a familiar one.
+				f.GuideHost = host
+				f.GuideQR = template.URL("data:image/png;base64," + base64.StdEncoding.EncodeToString(png))
+			}
+		}
+	}
+	f.HasGuide = f.Guide != "" || f.GuideURL != ""
+	f.Paste = decl.Paste && (decl.Type == "" || decl.Type == plugins.SettingTypeText || decl.Type == plugins.SettingTypeSecret)
+}
+
+// guideLinksAllowed reports whether a guide_url may be a new-tab link: only
+// where there is a tab bar to come back from. Not on a dedicated till
+// (UT_KIOSK=1), a pinned Android kiosk (Android never sets UT_KIOSK) or a
+// till in self-order mode; those show the QR and the host only.
+func guideLinksAllowed(ctx context.Context, d *common.Deps) bool {
+	return !httpx.KioskMode() && !kiosk.KioskPinned() && !inSelfOrderMode(ctx, d)
+}
+
+// allowGuideLinks sets GuideLink on every view with a guide_url when
+// allowed is true. The zero value (no link) is the safe default.
+func allowGuideLinks(views []pluginSettingView, allowed bool) {
+	for i := range views {
+		views[i].GuideLink = allowed && views[i].GuideURL != ""
+	}
+}
+
+// resolveSettingNotice is the notice key drawn above a field: the manifest's
+// declared `notice` wins; the core-neutral settingNoticeKey hard-code stays
+// only until the AI plugin declares its own (ut-docs#4109, #4667).
+func resolveSettingNotice(decl *plugins.ManifestSetting, pluginID, key, value string) string {
+	if decl != nil && decl.Notice != "" {
+		return decl.Notice
+	}
+	return settingNoticeKey(pluginID, key, value)
 }
 
 // isTaxRateOverridesKey reports whether a plugin setting is a per-tax-code
@@ -510,7 +579,7 @@ func buildPluginSettingViews(ctx context.Context, catalogRepo *data.CatalogRepo,
 	for _, row := range rows {
 		v := unwrapSettingValue(row.ValueJSON)
 		decl := manifest.SettingDecl(row.Key)
-		sv := pluginSettingView{PluginID: pluginID, Key: row.Key, Value: v, Secret: isSecret(row.Key), PerTill: row.Scope == "register", Notice: settingNoticeKey(pluginID, row.Key, v)}
+		sv := pluginSettingView{PluginID: pluginID, Key: row.Key, Value: v, Secret: isSecret(row.Key), PerTill: row.Scope == "register", Notice: resolveSettingNotice(decl, pluginID, row.Key, v)}
 		formValue := v
 		if decl != nil && decl.Type == plugins.SettingTypeChoice {
 			// A re-rendered choice keeps the submitted option; a value
@@ -966,6 +1035,7 @@ func registerPluginSettings(mux *http.ServeMux, d *common.Deps) {
 			httpx.RenderError(w, r, http.StatusInternalServerError, "plugins.error.server", err)
 			return
 		}
+		allowGuideLinks(views, guideLinksAllowed(r.Context(), d))
 		tabs := groupSettingTabs(manifest, views, settingsFormState{}, storedControlValues(rows), httpx.RequestLocale(r))
 		httpx.Render("ui/pages/plugin_settings.html", pageData(r, pluginID, views, false, map[string]any{"Tabs": tabs, "SecretCode": secretCodeRow(r, d, repo, pluginID), "Tests": settingsTestViews(manifest, pluginID, httpx.RequestLocale(r), ""), "changeNotice": changeNoticeBanner(d, r, pluginID)}))(w, r)
 	})
@@ -1023,6 +1093,7 @@ func registerPluginSettings(mux *http.ServeMux, d *common.Deps) {
 				common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "plugins.error.server", "plugin_settings", err)
 				return
 			}
+			allowGuideLinks(views, guideLinksAllowed(r.Context(), d))
 			extra := map[string]any{"Refused": true, "Tabs": groupSettingTabs(manifest, views, st, storedControlValues(rows), locale),
 				"Tests": markTestRefused(settingsTestViews(manifest, pluginID, locale, ""), r.Form.Get("ps_test"))}
 			sw := &statusWriter{ResponseWriter: w, code: http.StatusUnprocessableEntity}
@@ -1081,6 +1152,7 @@ func registerPluginSettings(mux *http.ServeMux, d *common.Deps) {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "plugins.error.server", "plugin_settings", err)
 			return
 		}
+		allowGuideLinks(views, guideLinksAllowed(r.Context(), d))
 		// A Test button was pressed and the save succeeded: the line asks on
 		// load (a separate request). An unknown or record id is a plain save.
 		run := ""
