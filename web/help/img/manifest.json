@@ -99,7 +99,7 @@
       "tr": "c61225d2aac91d349f1c1434d7cc08122e29528b50ea8eda5c96cf5130aab4bf"
     },
     "display": {
-      "en": "3d9ce43d86f3d74e03371e05fd00d973b0156d609b3a0ddbf7a0eed255eee9f8",
+      "en": "300f5bf63cc3947f18ed4d87832bf945442aca3748ee0336a2ef1d96c41849ff",
       "fa": "ef1e520d4e2494e7c88abb6f416df6c900f026243c2090d43a030f388b96c89c",
       "ar": "2dbfe8fc7883699c5a123da99a41b3a01e6423645b311081f1635395acfcee84",
       "tr": "c20220a5fe885de6f3158093143bca2b2ed2a7187085d91c3a6660d2985b3035"
@@ -147,7 +147,7 @@
       "tr": "9a722300e0306185dd96169c801d5d674e2fe5941139781f1467b136574e38e5"
     },
     "multitill": {
-      "en": "6c6caa920f0d066be2bbd38f5664aaa85fef1037942c43e890fa4f7922df463b",
+      "en": "773f2b60e17977f61f0b2ded561113af362e98aecf6cc0c3fa1b9f3e4eb0c93f",
       "fa": "268fe26a9cef33ac32276707b3a7b8cc848dedb14e945162d0da7d59c43047a8",
       "ar": "57c2dc97d3fb535c17c0f23900f5a398ba10b0f54b9dc66c7a2f8a9dafa6689c",
       "tr": "b6c50a109b42607b1afd80944976ba0ad0f1898b3403d38d31313113983ec51c"
@@ -213,7 +213,7 @@
       "tr": "86848964271c4b93b410f710458692be5a659bb2f709281800f32fb7a1bea21b"
     },
     "self-order": {
-      "en": "07cf586c69db610e5c9d702e8d7cf7f0e60b417429a9cd28047be1be792af9ce",
+      "en": "23636f4eff44e9960eec46dbe453d96f026840e5a46f6717070e621f65edb030",
       "fa": "0f2d93e7c6fe041856ca69fc768c87d0d0f4b3fb237b61ebf52cffd0cf7ec70c",
       "ar": "71ef07b31cde41520cfd0d30ec68735013d3f00ab302414bad4396e835af6d18",
       "tr": "f843876b5ca0c604d8172354629f0929f808a56304a1f9d86d24a7e5fad1c301"
@@ -453,7 +453,7 @@
       "sha256": "9e9608d0e988641752c5d9fbd9f91a621c59b537538902873e255659e97f80c7"
     },
     "internal/pages/cloudsync_wire.go": {
-      "sha256": "882289c38bd7e2d46d8d303d2eba3925a293f02c7ce23236bd1bc446a46e2314"
+      "sha256": "cb062b91d020a08287edfd7267a9e67e5438d158ec2b611526ebc0924d2a61af"
     },
     "internal/pages/common/android_native_window_controller.go": {
       "sha256": "d13878cafa18acd2dd20fe474986238e55e734eaee849242e193d7e6d567d8d2"
@@ -906,7 +906,7 @@
       "sha256": "8fc63aa9acc57b167c81f053448fe13c4a6a8be95f0559d8d8902f973300e07f"
     },
     "internal/pages/settings_page.go": {
-      "sha256": "a91c7b17da33efb33af076ecb5e7d6e76bbe8a21d3b353d9295e7996bf365b00"
+      "sha256": "299b7c4dbf08a91b439293bbe394e5715c2ca851f50f5730255be6d75ddf8cea"
     },
     "internal/pages/settings_shopwide_lock.go": {
       "sha256": "afbb4ac17034c744e356f20356008d56c922d04cd39c04837b3586fb76ed6a08"
