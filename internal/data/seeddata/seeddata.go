@@ -17,6 +17,8 @@ package seeddata
 import (
 	_ "embed"
 	"fmt"
+	"regexp"
+	"strings"
 )
 
 // DemoCatalogueSQL (re)inserts the full demo catalogue: categories, brands,
@@ -32,16 +34,38 @@ import (
 //go:embed demo_catalogue.sql
 var DemoCatalogueSQL string
 
+// DemoCountryTaxCTE is a WITH clause naming demo_country_tax(country,
+// item_id, from_code, to_code): per-country tax codes for the sample items
+// (ADR-0275). The caller appends its own SELECT; nothing is written, so a
+// page view can read it without a transaction (review S2).
+//
+//go:embed demo_country_tax.sql
+var DemoCountryTaxCTE string
+
+// demoCountryTaxRow matches one data row's leading country literal.
+var demoCountryTaxRow = regexp.MustCompile(`(?m)^\s*\('([A-Za-z]+)',`)
+
+// demoCountryTaxCountries is the set of countries with rows in
+// demo_country_tax.sql, read from the data file itself (no list in Go).
+var demoCountryTaxCountries = func() map[string]bool {
+	out := map[string]bool{}
+	for _, m := range demoCountryTaxRow.FindAllStringSubmatch(DemoCountryTaxCTE, -1) {
+		out[strings.ToUpper(m[1])] = true
+	}
+	return out
+}()
+
+// DemoCountryTaxHasRows reports whether demo_country_tax.sql has rows for
+// the (upper-case) country code; without rows the sample items keep their
+// seeded links and no query is needed.
+func DemoCountryTaxHasRows(country string) bool {
+	return demoCountryTaxCountries[strings.ToUpper(strings.TrimSpace(country))]
+}
+
 // DemoIDsSQL loads the demo catalogue's item/category/brand IDs into
 // per-connection TEMP tables (demo_seed_items / demo_seed_categories /
 // demo_seed_brands) for RemoveDemoSQL to target precisely.
 //
-// DemoCountryTaxSQL loads temp.demo_country_tax: per-country tax codes for
-// the sample items (ADR-0275), read by data.ApplyStarterTaxCodes.
-//
-//go:embed demo_country_tax.sql
-var DemoCountryTaxSQL string
-
 //go:embed demo_ids.sql
 var DemoIDsSQL string
 

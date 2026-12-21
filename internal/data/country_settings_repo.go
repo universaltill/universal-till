@@ -142,6 +142,18 @@ func BuiltinShadowDocumentsForbidden(code string) bool {
 	return ok && def.ShadowCustomerDocuments == shadowDocumentsForbidden
 }
 
+// BuiltinStandardTaxRateBP is a builtin country's compiled standard rate
+// (the wizard's prefill), ok=false for a country without builtin
+// defaults. The starter standard code follows the shop's rate only when it
+// equals this one (ADR-0275, review S3).
+func BuiltinStandardTaxRateBP(code string) (int, bool) {
+	def, ok := builtinCountryDefault(normaliseCountryCode(code))
+	if !ok {
+		return 0, false
+	}
+	return int(def.TaxRateBP), true
+}
+
 // BuiltinStarterReducedTaxRateBP is the starter "Reduced VAT" rate for a
 // country (ADR-0275), ok=false when there is no single researched one
 // (TR has 10 % and 1 %, ut-docs reference/turkey-compliance.md §4; most

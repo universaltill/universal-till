@@ -56,3 +56,59 @@ The 2026-12-20 plugin test sold crisps in a German test shop at 20 % VAT
 ## Review
 
 Fable review of the final diff: see the PR.
+
+## Fable review findings and fixes
+
+Red tests first (commit 2812bade5:
+`internal/data/starter_tax_codes_review_test.go`,
+`internal/pages/starter_tax_codes_review_test.go`), then the fix.
+
+- **S1** "Use these rates" (and the sample-data load) left the tax
+  plugin's `takeaway_rate_overrides` entry for the café code at 5 %: the
+  reconcile is add-only. New `PluginRepo.ReplaceJSONMapSettingEntries`
+  replaces an entry only while it still holds the old value (a manager's
+  own value is kept), same transaction/seal/refuse-to-clobber rules as the
+  merge, and fires the bus-generation bump. Called from every pass
+  (`followStarterTakeawayOverrides`); the owner is found by its
+  `tax.rate.ask` hook, no plugin id. Tests
+  `TestStarterTaxCodes_ApplyUpdatesTheTaxPluginsTakeawayOverride`,
+  `..._ApplyKeepsAManagersOwnTakeawayOverride`,
+  `TestLoadSampleData_TradingGermanTillGetsGermanSampleRates`.
+- **S2** every GET of Catalog > Tax codes counted sample items with a dry
+  run in `BeginTx` (= `BEGIN IMMEDIATE`). `demo_country_tax.sql` is now a
+  `WITH` clause (no temp table); `PlanStarterSampleItems` works out the
+  target codes' state after the plan in Go and runs one plain `SELECT
+  COUNT(*)`, and skips all queries when the file has no rows for the
+  country (`seeddata.DemoCountryTaxHasRows`, read from the file). Test
+  `TestPlanStarterSampleItems_ReadOnlyWhileAnotherWriterHoldsTheLock`
+  (red: blocked 5 s behind a writer).
+- **S3** `tax_std` took the wizard rate with no check. A code following
+  the standard rate changes only when the shop's rate equals the country's
+  built-in standard rate (`data.BuiltinStandardTaxRateBP`); every target
+  rate passes `taxCodeRatesRefusedForCountry` (`fiscal.AllowedTaxRateSetBP`,
+  ADR-0136 Decision 8) before any write. Otherwise the code is listed for
+  review. Tests `TestApplyStarterTaxCodes_StandardOnlyAtTheCountrysStandardRate`,
+  `TestSetupPOST_GermanShopAtANonStandardRateKeepsStarterCode`,
+  `TestStarterTaxCodes_NonStandardRateIsListedForReview`.
+- **S4** cloud-linked codes still on the UK seed rates were skipped
+  silently. Never overwritten, now listed for review (new
+  `taxcodes.starter.review_check` line). Tests
+  `TestStarterTaxCodes_CloudLinkedSeededCodeIsListedForReview`,
+  `TestStarterTaxCodes_CloudLinkedCodeIsListedForReview`.
+- **S5** sample data on a trading till kept UK links. `OnlyIfNoSales`
+  now guards only the till's own codes; the café code and the sample item
+  moves run regardless (items still move only to a code already at the
+  country's rate). `ErrStarterTaxCodesTillHasSales` is gone. Test
+  `TestApplyStarterTaxCodes_TradingTillStillFixesSampleData`.
+- Nits: (a) country name via `countryDisplayName` (code when unknown,
+  `TestStarterTaxCodes_UnknownCountryNamedByItsCode`); (b) rates via
+  `httpx.FormatPercentDisplay` (`TestStarterRateText_UsesTheLocalesPercent`);
+  (c) café rename skipped when the name exists
+  (`TestApplyStarterTaxCodes_CafeRenameSkippedOnNameClash`); (d) the
+  no-sales check also reads `sales_archive`
+  (`TestApplyStarterTaxCodes_ArchivedSalesCountAsSales`); (e) sample-only
+  wording (`taxcodes.starter.title_sample`, `message_sample`,
+  `apply_confirm_sample`; `TestStarterTaxCodes_SampleOnlyWarningTalksAboutSampleItems`).
+- Also: `seeddata.go` had split `DemoIDsSQL`'s doc comment; fixed.
+- Help topic `tax-codes` steps 6 and 7 updated; ADR-0275 updated in
+  ut-docs#8610.

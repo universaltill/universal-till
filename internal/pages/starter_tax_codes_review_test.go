@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"html"
 	"net/http"
 	"net/url"
 	"strings"
@@ -206,10 +207,10 @@ func TestStarterTaxCodes_SampleOnlyWarningTalksAboutSampleItems(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := getTaxCodesPage(t, mux)
-	if !strings.Contains(body, httpx.T("en", "taxcodes.starter.title_sample")) {
+	if !strings.Contains(body, html.EscapeString(httpx.T("en", "taxcodes.starter.title_sample"))) {
 		t.Errorf("sample-only warning must use the sample-items title:\n%.3000s", body)
 	}
-	if strings.Contains(body, httpx.T("en", "taxcodes.starter.title")) {
+	if strings.Contains(body, html.EscapeString(httpx.T("en", "taxcodes.starter.title"))) {
 		t.Error("sample-only warning must not say tax codes carry another country's rates")
 	}
 }

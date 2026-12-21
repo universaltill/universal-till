@@ -29,18 +29,23 @@
      (migration 001 seeds the UK's). Nothing changes until a manager
      confirms; past sales keep their own stored rate. -->
 <div class="card" data-testid="starter-tax-mismatch">
+  {{ if .StarterSampleOnly }}
+  <h3 style="margin:0 0 .3rem">{{ T "taxcodes.starter.title_sample" }}</h3>
+  <p class="notice-block-warn"><span class="row-warn-icon" aria-hidden="true">⚠</span>{{ printf (T "taxcodes.starter.message_sample") .StarterCountryName }}</p>
+  {{ else }}
   <h3 style="margin:0 0 .3rem">{{ T "taxcodes.starter.title" }}</h3>
-  <p class="notice-block-warn"><span class="row-warn-icon" aria-hidden="true">⚠</span>{{ printf (T "taxcodes.starter.message") (T .StarterCountryKey) }}</p>
+  <p class="notice-block-warn"><span class="row-warn-icon" aria-hidden="true">⚠</span>{{ printf (T "taxcodes.starter.message") .StarterCountryName }}</p>
+  {{ end }}
   <ul>
     {{ range .StarterMismatch }}
     {{ if .Deactivate }}<li>{{ printf (T "taxcodes.starter.row_off") .Name .From }}</li>{{ else }}<li>{{ printf (T "taxcodes.starter.row") .Name .From .To }}</li>{{ end }}
     {{ end }}
-    {{ range .StarterNeedsReview }}<li>{{ printf (T "taxcodes.starter.review") .Name }}</li>{{ end }}
+    {{ range .StarterNeedsReview }}<li data-starter-review="{{ .ID }}">{{ if .InUse }}{{ printf (T "taxcodes.starter.review") .Name }}{{ else }}{{ printf (T "taxcodes.starter.review_check") .Name .Rate }}{{ end }}</li>{{ end }}
     {{ if .StarterSampleItems }}<li>{{ printf (T "taxcodes.starter.sample_items") .StarterSampleItems }}</li>{{ end }}
   </ul>
   {{ if or .StarterMismatch .StarterSampleItems }}
   <button type="button" class="btn primary" hx-post="/api/catalog/tax-codes/apply-starter-rates" hx-swap="none"
-          hx-confirm="{{ T "taxcodes.starter.apply_confirm" }}" data-confirm-ok="{{ T "taxcodes.starter.apply_btn" }}">{{ T "taxcodes.starter.apply_btn" }}</button>
+          hx-confirm="{{ if .StarterSampleOnly }}{{ T "taxcodes.starter.apply_confirm_sample" }}{{ else }}{{ T "taxcodes.starter.apply_confirm" }}{{ end }}" data-confirm-ok="{{ T "taxcodes.starter.apply_btn" }}">{{ T "taxcodes.starter.apply_btn" }}</button>
   {{ end }}
 </div>
 {{ end }}

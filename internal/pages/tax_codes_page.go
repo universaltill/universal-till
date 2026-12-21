@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/universaltill/universal-till/internal/countries"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/fiscal"
 	"github.com/universaltill/universal-till/internal/httpx"
@@ -247,13 +246,17 @@ func registerTaxCodes(mux *http.ServeMux, d *common.Deps) {
 		}
 		// ADR-0275: starter codes still on another country's rates. Best
 		// effort: a read error renders the page without the warning.
-		if rows, review, sampleItems, err := starterTaxMismatch(r.Context(), d); err != nil {
+		locale := httpx.ResolveLocale(w, r)
+		if rows, review, sampleItems, err := starterTaxMismatch(r.Context(), d, locale); err != nil {
 			logging.L().Errorf("starter tax codes check: %v", err)
 		} else if len(rows) > 0 || len(review) > 0 || sampleItems > 0 {
 			taxCodesData["StarterMismatch"] = rows
 			taxCodesData["StarterNeedsReview"] = review
 			taxCodesData["StarterSampleItems"] = sampleItems
-			taxCodesData["StarterCountryKey"] = countries.NameKey(d.CurrentState().Country)
+			// Only sample items differ: the warning talks about them, not
+			// about tax codes on another country's rates.
+			taxCodesData["StarterSampleOnly"] = len(rows) == 0 && len(review) == 0
+			taxCodesData["StarterCountryName"] = countryDisplayName(r.Context(), d, locale, d.CurrentState().Country)
 		}
 		taxCodesFiles := []string{
 			filepath.Join("web", "ui", "layouts", "base.html"),

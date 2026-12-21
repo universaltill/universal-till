@@ -8,6 +8,11 @@
 -- Data only: core holds no country list (ADR-0121 §11). A country with no
 -- rows keeps the seeded links. Add a country only with a cited source.
 --
+-- Shape: a WITH clause only (no temp table, no write), so the Tax codes
+-- page can count the moves with plain reads (review S2); the Go side
+-- appends its SELECT. One row per line, starting "  ('CC', " (the Go side
+-- reads the countries that have rows from that).
+--
 -- DE: §12 Abs. 2 Nr. 1 UStG with Anlage 2: food (dairy, bread and bakery,
 -- cereals, fruit and vegetables, pasta, rice, oils, sauces, sugar, cocoa
 -- and chocolate, nuts, crisps, coffee and tea, ice cream) is 7 %
@@ -15,15 +20,7 @@
 -- (Nr. 4, Nr. 35) and tap water, so bottled water, juice, cola and energy
 -- drinks are 19 % (tax_std). Non-food stays 19 %. The sample café code
 -- (tax_demo_cafe) is re-rated, not re-linked.
-DROP TABLE IF EXISTS temp.demo_country_tax;
-CREATE TEMP TABLE demo_country_tax (
-  country   TEXT NOT NULL,
-  item_id   TEXT NOT NULL,
-  from_code TEXT NOT NULL,
-  to_code   TEXT NOT NULL,
-  PRIMARY KEY (country, item_id)
-);
-INSERT INTO demo_country_tax (country, item_id, from_code, to_code) VALUES
+WITH demo_country_tax (country, item_id, from_code, to_code) AS (VALUES
   ('DE', 'itm003', 'tax_zero', 'tax_std'),  -- Sparkling Water
   ('DE', 'itm004', 'tax_zero', 'tax_std'),  -- Still Water
   ('DE', 'itm005', 'tax_zero', 'tax_std'),  -- Orange Juice
@@ -60,4 +57,5 @@ INSERT INTO demo_country_tax (country, item_id, from_code, to_code) VALUES
   ('DE', 'itm047', 'tax_std',  'tax_red'),  -- Protein Bar
   ('DE', 'itm048', 'tax_zero', 'tax_red'),  -- Instant Coffee
   ('DE', 'itm049', 'tax_zero', 'tax_red'),  -- Tea Bags
-  ('DE', 'itm050', 'tax_zero', 'tax_red');  -- Sugar
+  ('DE', 'itm050', 'tax_zero', 'tax_red')   -- Sugar
+)
