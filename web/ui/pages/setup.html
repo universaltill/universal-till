@@ -714,6 +714,7 @@
       {{ if .installableTaxPlugins }}
       <form method="post" action="/api/setup/tax-plugin" id="tax-plugin-install" hidden>
         <input type="hidden" name="country" :value="country">
+        <input type="hidden" name="city" :value="city">
       </form>
       <!-- ut-docs#1506: step 3's "Skip for now" button's own form, same
            out-of-wizard-form placement/reasoning as tax-plugin-install just
@@ -721,6 +722,7 @@
            silently dropping it. -->
       <form method="post" action="/api/setup/tax-plugin-skip" id="tax-plugin-skip" hidden>
         <input type="hidden" name="country" :value="country">
+        <input type="hidden" name="city" :value="city">
       </form>
       {{ end }}
 
