@@ -161,13 +161,13 @@ type Hooks struct {
 	// outcomes. nil on a till without it, which then fails the directive.
 	ImportCustomers func(ctx context.Context, d ImportCustomersDirective) (ImportCustomersResult, error)
 	// SaveCustomer and EraseCustomer handle "save_customer" and
-	// "erase_customer" (ADR-0275): a change request from my. for a customer
+	// "erase_customer" (ADR-0276): a change request from my. for a customer
 	// the shop holds in the cloud. Main till only; nil on a till without
 	// them, which then fails the directive.
 	SaveCustomer  func(ctx context.Context, d SaveCustomerDirective) (CustomerChangeResult, error)
 	EraseCustomer func(ctx context.Context, d EraseCustomerDirective) (CustomerChangeResult, error)
 	// SavePromotion and DeletePromotion handle "save_promotion" and
-	// "delete_promotion" (ADR-0275): a change request from my. for a
+	// "delete_promotion" (ADR-0276): a change request from my. for a
 	// promotion a paid shop holds in the cloud. Main till only; delete
 	// deactivates. nil on a till without them, which then fails the directive.
 	SavePromotion   func(ctx context.Context, d PromotionDirective) (string, error)
@@ -743,11 +743,11 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 		// would double-report its own sales. Throttled and self-logging;
 		// never fails the tick.
 		pushSalesAggregates(ctx, cfg, db)
-		// The held sales journal (ADR-0275, ADR-0255 class 6): same gate, same
+		// The held sales journal (ADR-0276, ADR-0255 class 6): same gate, same
 		// rule: throttled, paused while the cloud says the class is off for
 		// this shop, never fails the tick.
 		pushSalesJournal(ctx, cfg, db)
-		// Customers and promotions held in the cloud (ADR-0275): same gate.
+		// Customers and promotions held in the cloud (ADR-0276): same gate.
 		pushCustomersCloud(ctx, cfg, db)
 		pushPromotionsCloud(ctx, cfg, db)
 	}

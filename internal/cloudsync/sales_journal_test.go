@@ -15,7 +15,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 )
 
-// ADR-0275: till-side producer for the cloud sales journal. Drives
+// ADR-0276: till-side producer for the cloud sales journal. Drives
 // pushSalesJournal against an httptest cloud and asserts what goes over the
 // wire and what the ledger remembers.
 
@@ -23,7 +23,7 @@ type journalCloud struct {
 	mu     sync.Mutex
 	status int
 	posts  []journalPost
-	// probes are the empty batches the till sends before any row (ADR-0275:
+	// probes are the empty batches the till sends before any row (ADR-0276:
 	// dark until the cloud switch is on); kept apart from posts.
 	probes []journalPost
 }
@@ -299,7 +299,7 @@ func TestJournalSaleClassifiesEverySaleDetailField(t *testing.T) {
 	for i := 0; i < rt.NumField(); i++ {
 		n := rt.Field(i).Name
 		if !sent[n] && !kept[n] {
-			t.Errorf("data.SaleDetail.%s is not classified for the cloud journal: add it to sent (and map it) or kept (ADR-0275)", n)
+			t.Errorf("data.SaleDetail.%s is not classified for the cloud journal: add it to sent (and map it) or kept (ADR-0276)", n)
 		}
 	}
 }

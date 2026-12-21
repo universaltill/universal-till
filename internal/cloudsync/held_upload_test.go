@@ -9,7 +9,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 )
 
-// ADR-0275 ships dark until the cloud switch is on. While the cloud answers a
+// ADR-0276 ships dark until the cloud switch is on. While the cloud answers a
 // held class with 404 not_enabled (switch off), 402 (plan) or 403 (not the
 // main till), no sale, customer or promotion may leave the till: the till asks
 // with an empty batch first and sends rows only after the cloud accepted it.

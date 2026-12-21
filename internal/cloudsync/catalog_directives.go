@@ -31,11 +31,11 @@ var mainTillOnlyTypes = map[string]bool{
 	// ADR-0168 §5: customers are sealed to the main till's key and applied
 	// there only (ut-docs#4748).
 	"import_customers": true,
-	// ADR-0275: a my. edit of a held customer is a change request to the main
+	// ADR-0276: a my. edit of a held customer is a change request to the main
 	// till, the only writer of customers.
 	"save_customer":  true,
 	"erase_customer": true,
-	// ADR-0275: promotions are primary-wins synced; the main till applies a
+	// ADR-0276: promotions are primary-wins synced; the main till applies a
 	// my. change request.
 	"save_promotion":   true,
 	"delete_promotion": true,

@@ -13,7 +13,7 @@ import (
 )
 
 // Shared plumbing of the "held in the cloud" uploads of a paid shop
-// (ADR-0275, ADR-0255 s5): the sales journal, customers and promotions all
+// (ADR-0276, ADR-0255 s5): the sales journal, customers and promotions all
 // POST batches of at most heldBatchRows rows / heldBatchBytes bytes, answered
 // {accepted, duplicates, rejected[{id, code}]}. Best-effort and off the sale
 // path (ADR-0003): a failed or refused round leaves the till's ledger alone
@@ -43,7 +43,7 @@ type heldClass struct {
 	pausedTo atomic.Int64 // unix ns; no round before it
 	// enabled is set once the cloud accepted an empty probe batch for this
 	// class, and cleared by a 402/403/404 or reset. Until then no row leaves
-	// the till: the class is dark until the cloud switch is on (ADR-0275), and
+	// the till: the class is dark until the cloud switch is on (ADR-0276), and
 	// a refused batch must not have carried a sale, customer or promotion.
 	enabled atomic.Bool
 }

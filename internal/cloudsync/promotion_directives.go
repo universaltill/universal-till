@@ -2,7 +2,7 @@ package cloudsync
 
 import "strings"
 
-// save_promotion / delete_promotion (ADR-0275, ADR-0255 class 3b): an edit
+// save_promotion / delete_promotion (ADR-0276, ADR-0255 class 3b): an edit
 // made on my. is a CHANGE REQUEST the main till applies through its own
 // promotions repo (validation, code uniqueness, the customer binding rule),
 // then re-uploads with the next rev. Main till only (mainTillOnlyTypes).

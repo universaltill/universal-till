@@ -10,7 +10,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 )
 
-// ADR-0275: promotions held in the cloud.
+// ADR-0276: promotions held in the cloud.
 
 func freshPromotions(t *testing.T) {
 	t.Helper()

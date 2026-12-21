@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// A paid shop's customers held in the cloud (ADR-0275, ADR-0255 class 1).
+// A paid shop's customers held in the cloud (ADR-0276, ADR-0255 class 1).
 // customers, customer_address and customer_visit_notes already carry rev and
 // sync_state (migrations 152, 153, 155): every writer bumps the customer's
 // rev and turns a 'sent' row 'pending'; a row never sent is 'local'. This

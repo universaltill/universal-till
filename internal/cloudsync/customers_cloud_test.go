@@ -14,7 +14,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 )
 
-// ADR-0275: customers held in the cloud. The customers below are invented.
+// ADR-0276: customers held in the cloud. The customers below are invented.
 
 func freshCustomers(t *testing.T) {
 	t.Helper()
@@ -159,7 +159,7 @@ func TestCustomerChangesAreMainTillOnly(t *testing.T) {
 
 // A save_customer whose result post failed is delivered again; the main till
 // must answer with the stored result and never create the customer twice
-// (ADR-0275; same rule as the generic directives, ut-docs#4797).
+// (ADR-0276; same rule as the generic directives, ut-docs#4797).
 func TestHandleCustomerChange_ReDeliveryReplaysTheStoredResult(t *testing.T) {
 	calls := 0
 	hooks := Hooks{SaveCustomer: func(_ context.Context, _ SaveCustomerDirective) (CustomerChangeResult, error) {

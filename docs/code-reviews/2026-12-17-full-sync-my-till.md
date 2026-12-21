@@ -1,7 +1,7 @@
 # Review: paid-shop data held in the cloud, till side (universal-till)
 
 Date: 2026-12-17. Author: Claude (Sonnet 5.5) for the owner. Branch `feat/full-sync-my-till`, from `origin/main` `dee80c898`.
-Governing decision: ADR-0275 (builds ADR-0255 classes 1, 3b and 6; ADR-0255 is Proposed, so every class ships dark behind a cloud feature switch).
+Governing decision: ADR-0276 (builds ADR-0255 classes 1, 3b and 6; ADR-0255 is Proposed, so every class ships dark behind a cloud feature switch).
 Sections 1-3 are the author's self-review (2026-12-17). Section 4 is the ship review of 2026-12-21 (branch `feat/full-sync-my-till-1220`).
 
 ## 1. Sales journal (`internal/cloudsync/sales_journal.go`, `held_upload.go`, `internal/data/sales_journal_repo.go`, migration 164)
@@ -47,7 +47,7 @@ Brought in with `git merge --no-ff 830cb5159` onto `origin/main` `7ce900a3d`, th
 
 Changes made while shipping:
 - Migrations renumbered 162-164 -> 164-166 (main already ships `162_payment_receipt_text.sql`; 163 is reserved for the fiscal sign journal, ut-docs#7021). Statements untouched, so the checksums are unchanged; pinned in `shipped_migrations_test.go`. `reimport_manifest.go` already lists the three tables.
-- ADR-0273 is taken by another decision; the held-shop-data ADR ships as ADR-0275. Every reference updated (the merged commits' messages still say ADR-0273; they cannot be rewritten without dropping the merge).
+- ADR-0273 and ADR-0275 are taken by other decisions; the held-shop-data ADR ships as ADR-0276. Every reference updated (the merged commits' messages still say ADR-0273; they cannot be rewritten without dropping the merge).
 - BLOCKING (privacy, fixed): "dark" relied only on the cloud answering 404/402/403, but each round's first request already carried up to 100 rows, so customers (personal data), sales and promotions left the till while the switch was off. Now the first batch of a class, and the first after any 402/403/404, is preceded by an empty probe batch (`{"store_id":..,"rows":[]}`); rows go only after the cloud accepted the probe. Tests `TestHeldUploads_NoRowLeavesTheTillWhileTheCloudSwitchIsOff` (404, 402, 403 x three classes: zero row batches) and `TestHeldUploads_ProbeThenRowsAndReProbeAfterTheSwitchGoesOff`. Cloud side must answer an empty batch with 200 when on and 404 not_enabled when off; if it refuses an empty batch the till simply stays dark (fail safe).
 - BLOCKING (data, fixed): `handleCustomerChange` said re-delivery was safe but kept no record, so a `save_customer` for a new customer whose result post failed created a second customer on re-delivery. It now stores the first result (ids and rev only) in `directive_results` before posting and re-posts it on re-delivery, like the generic path (ut-docs#4797). Test `TestHandleCustomerChange_ReDeliveryReplaysTheStoredResult`. `save_promotion` / `delete_promotion` already go through the generic deduped path.
 - NIT (left): a promotion code of only spaces passes the decoder and is trimmed to "" by the page hook; the repo then refuses it.

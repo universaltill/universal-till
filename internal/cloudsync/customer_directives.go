@@ -13,7 +13,7 @@ import (
 	"github.com/universaltill/universal-till/internal/logging"
 )
 
-// save_customer / erase_customer (ADR-0275, ADR-0255 s5): an edit made on
+// save_customer / erase_customer (ADR-0276, ADR-0255 s5): an edit made on
 // my. is a CHANGE REQUEST the main till applies, then re-uploads with the
 // new rev (my. shows "waiting for the main till" until then). Both are main
 // till only (mainTillOnlyTypes). save_customer carries the person's data

@@ -13,7 +13,7 @@ import (
 )
 
 // Till-side producer for the customers a paid shop holds in the cloud
-// (ADR-0275, ADR-0255 class 1): POST {EndpointURL}/v1/stores/customers by
+// (ADR-0276, ADR-0255 class 1): POST {EndpointURL}/v1/stores/customers by
 // the MAIN till only. The cloud seals `fields` whole (it is all personal
 // data); this file never logs a row. customers.rev / sync_state are the
 // queue (a row is pending until the cloud accepted its current rev); an

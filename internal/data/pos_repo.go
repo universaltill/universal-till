@@ -6884,7 +6884,7 @@ func (r *POSRepo) EraseCustomer(ctx context.Context, id, actorID, blockedActorID
 		return false, nil
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
-	// ADR-0275: a paid shop's cloud copy is erased too. The tombstone is an
+	// ADR-0276: a paid shop's cloud copy is erased too. The tombstone is an
 	// id and a time, written in this transaction so a crash never leaves a
 	// customer gone here but alive in the cloud.
 	if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO customer_cloud_tombstones (customer_id, erased_at) VALUES (?, ?)`, id, now); err != nil {

@@ -15,7 +15,7 @@ import (
 )
 
 // Till-side producer for the promotions a paid shop holds in the cloud
-// (ADR-0275, ADR-0255 class 3b): POST {EndpointURL}/v1/stores/promotions by
+// (ADR-0276, ADR-0255 class 3b): POST {EndpointURL}/v1/stores/promotions by
 // the MAIN till only. Promotions are few, so every round reads them all,
 // hashes the row it would send and sends only what differs from the ledger
 // (promotions_cloud_uploads). Not personal data: customer_id is a reference.
