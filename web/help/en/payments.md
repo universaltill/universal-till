@@ -196,6 +196,16 @@ A manager sees this card under **Settings → Payments**. It lists card payments
 
 The list, **Mark as handled** and recording a card tap with a reason work without the internet. Sending a refund needs the payment provider, as any refund does. None of this stops sales at the till.
 
+## Signed, no sale
+
+If your country uses a receipt-signing service (a TSE), the till asks it to sign each sale and refund before saving it. If the till then cannot save the sale (for example a storage error), the money is sent back and the sale is refused, but the signing service may already have signed it. A manager sees such an entry under **Settings → Payments → Signed, no sale** (cashiers do not, and the card is hidden while nothing is listed). It is also named under **Recent problems** on the Back office page.
+
+1. Write down the **sale number** shown on the row, and tell your tax adviser. The row also shows the signature counter and transaction number when the signing service gave them.
+2. Choose **Mark as handled** and enter a manager PIN (you can add a note, which the audit log keeps with your name). This sends nothing to the signing service, signs nothing again and creates no sale: it only takes the entry off the list.
+3. Do not ring the sale up again expecting the same signature. The till never signs a transaction twice.
+
+The list and **Mark as handled** work without the internet. None of this stops sales at the till.
+
 ## When a Tap to Pay payment is not confirmed
 
 A tap on a phone can leave the till unsure whether the customer was charged (a lost connection, or the bank still processing). The till then shows **Payment not confirmed** with the amount, locks every other payment, and keeps the sale on the screen. It never says "declined", because the card may have been charged.
