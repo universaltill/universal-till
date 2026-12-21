@@ -71,6 +71,10 @@ var mainTillOnlyTypes = map[string]bool{
 	"create_stock_location":     true,
 	"rename_stock_location":     true,
 	"set_stock_location_active": true,
+	// Kitchen stations from my. (ADR-0255 Proposed, class 3b):
+	// kitchen_stations is primary-wins synced too.
+	"save_kitchen_station":        true,
+	"set_kitchen_station_enabled": true,
 	// Register stock location from my. (ut-docs#3642): registers are
 	// primary-wins synced too.
 	"set_register_location": true,

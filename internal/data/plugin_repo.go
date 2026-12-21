@@ -1403,6 +1403,105 @@ VALUES (?, ?, ?, ?, 'global', 2, ?)`, uuid.NewString(), pluginID, key, toStore, 
 	return added, nil
 }
 
+// JSONMapReplace is one ReplaceJSONMapSettingEntries entry: the value the
+// key must still hold (From) and its new value (To; nil removes the key).
+type JSONMapReplace struct {
+	From int
+	To   *int
+}
+
+// ReplaceJSONMapSettingEntries is MergeAdditiveJSONMapSetting's companion
+// for a value the HOST wrote and now changes (ADR-0275 review S1: the
+// sample café code's takeaway override copied at the UK's 5 % must follow
+// the code to the country's rate). A key is replaced only while it still
+// holds exactly From, so a merchant's own value is never touched; a key
+// that is absent stays absent (the add-only merge adds it). Same
+// transaction, seal and refuse-to-clobber rules as the merge; fires the
+// settings-changed hook after a commit that changed something. No row:
+// nothing to do.
+func (r *PluginRepo) ReplaceJSONMapSettingEntries(ctx context.Context, pluginID, key string, entries map[string]JSONMapReplace) (changed int, err error) {
+	done := pluginObs.trace("replace_json_map_setting_entries")
+	defer func() { done(err) }()
+	if len(entries) == 0 {
+		return 0, nil
+	}
+	tx, txErr := r.db.BeginTx(ctx, nil)
+	if txErr != nil {
+		err = pluginObs.wrap("replace_json_map_setting_entries", txErr)
+		return 0, err
+	}
+	defer tx.Rollback()
+
+	var raw string
+	scanErr := tx.QueryRowContext(ctx, `
+SELECT value_json FROM plugin_settings WHERE plugin_id = ? AND key = ? AND scope = 'global'
+LIMIT 1`, pluginID, key).Scan(&raw)
+	if errors.Is(scanErr, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if scanErr != nil {
+		err = pluginObs.wrap("replace_json_map_setting_entries", scanErr)
+		return 0, err
+	}
+	if secrets.IsSealed(raw) {
+		opened, ok := openStoredSettingValue(ctx, pluginID, key, raw)
+		if !ok {
+			err = fmt.Errorf("existing value for %s/%s is sealed and cannot be opened", pluginID, key)
+			return 0, err
+		}
+		raw = opened
+	}
+	existing := map[string]int{}
+	if strings.TrimSpace(raw) != "" {
+		if jsonErr := json.Unmarshal([]byte(DecodeMapSettingValue(raw)), &existing); jsonErr != nil {
+			err = fmt.Errorf("existing value for %s/%s is not valid JSON: %w", pluginID, key, jsonErr)
+			return 0, err
+		}
+	}
+	if existing == nil {
+		existing = map[string]int{}
+	}
+	for id, e := range entries {
+		v, ok := existing[id]
+		if !ok || v != e.From {
+			continue
+		}
+		if e.To == nil {
+			delete(existing, id)
+		} else {
+			existing[id] = *e.To
+		}
+		changed++
+	}
+	if changed == 0 {
+		return 0, nil
+	}
+	encoded, marshalErr := EncodeMapSettingValue(existing)
+	if marshalErr != nil {
+		err = fmt.Errorf("marshal value for %s/%s: %w", pluginID, key, marshalErr)
+		return 0, err
+	}
+	toStore, sealErr := sealSettingValue(ctx, key, encoded, false)
+	if sealErr != nil {
+		err = sealErr
+		return 0, err
+	}
+	if _, execErr := tx.ExecContext(ctx, `
+UPDATE plugin_settings SET value_json = ?, updated_at = datetime('now'), ver = ver + 1, origin = 'till', ver_at = ?
+WHERE plugin_id = ? AND key = ? AND scope = 'global'`, toStore, time.Now().UTC().Format(time.RFC3339), pluginID, key); execErr != nil {
+		err = pluginObs.wrap("replace_json_map_setting_entries", execErr)
+		return 0, err
+	}
+	if commitErr := tx.Commit(); commitErr != nil {
+		err = pluginObs.wrap("replace_json_map_setting_entries", commitErr)
+		return 0, err
+	}
+	if r.onSettingsChanged != nil {
+		r.onSettingsChanged()
+	}
+	return changed, nil
+}
+
 // PluginActive reports whether a plugin is installed and enabled.
 func (r *PluginRepo) PluginActive(ctx context.Context, pluginID string) (bool, error) {
 	var n int

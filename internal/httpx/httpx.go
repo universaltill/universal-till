@@ -1086,6 +1086,12 @@ var kioskMode atomic.Value // bool
 // targets, no text selection). Driven by UT_KIOSK=1.
 func InitKiosk(on bool) { kioskMode.Store(on) }
 
+// KioskMode reports what InitKiosk last set (the "kiosk" template func).
+func KioskMode() bool {
+	b, _ := kioskMode.Load().(bool)
+	return b
+}
+
 // displayMode backs the "backtosaleurl" template func. It carries the raw
 // display.mode value ("", "backoffice", "self_order"), since RenderError
 // (ut-docs#2154) needs to choose between three destinations. It is a
@@ -1488,13 +1494,7 @@ func FuncsFor(locale string) template.FuncMap {
 	// channel on the server, never by User-Agent or viewport; false on every
 	// other build, so a flag-off page renders exactly as before.
 	funcs["onreader"] = buildinfo.OnReaderApp
-	funcs["kiosk"] = func() bool {
-		if v := kioskMode.Load(); v != nil {
-			b, _ := v.(bool)
-			return b
-		}
-		return false
-	}
+	funcs["kiosk"] = KioskMode
 	// ut-docs#2154: error_page.html's "Back to sale" link — RenderError has
 	// no *common.Deps in scope to read display.mode fresh, so it reads the
 	// same cached value InitDisplayMode publishes (see its own doc comment).

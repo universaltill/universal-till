@@ -209,6 +209,7 @@ func tapRigWith(t *testing.T, withReadersHook bool) *tapEnv {
 	registerTapPay(mux, dp)
 	registerTapAttention(mux, dp)
 	registerLegAttention(mux, dp)
+	registerFiscalSignAttention(mux, dp)
 	// ut-docs#6458: a tap entry is offered only on a ready device (or with a
 	// paired phone reader); these tests are about what happens after the offer.
 	devicepay.SetBridge(&fakeTapBridge{caps: capsReady})
