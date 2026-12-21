@@ -1,0 +1,296 @@
+package cloudsync
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/universaltill/universal-till/internal/data"
+)
+
+// ADR-0273: till-side producer for the cloud sales journal. Drives
+// pushSalesJournal against an httptest cloud and asserts what goes over the
+// wire and what the ledger remembers.
+
+type journalCloud struct {
+	mu     sync.Mutex
+	status int
+	posts  []journalPost
+}
+
+type journalPost struct {
+	path, auth string
+	raw        []byte
+	rows       []map[string]any
+	storeID    string
+}
+
+func (c *journalCloud) handler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var body struct {
+			StoreID string           `json:"store_id"`
+			Rows    []map[string]any `json:"rows"`
+		}
+		_ = json.Unmarshal(raw, &body)
+		c.mu.Lock()
+		c.posts = append(c.posts, journalPost{path: r.URL.Path, auth: r.Header.Get("Authorization"), raw: raw, rows: body.Rows, storeID: body.StoreID})
+		status := c.status
+		c.mu.Unlock()
+		if status == 0 {
+			status = http.StatusOK
+		}
+		w.WriteHeader(status)
+		if status != http.StatusOK {
+			_, _ = w.Write([]byte(`{"data":null,"error":{"code":"x","message":"x"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":{"accepted":` + itoaJ(len(body.Rows)) + `,"duplicates":0,"rejected":[]},"error":null}`))
+	})
+}
+
+func itoaJ(n int) string { b, _ := json.Marshal(n); return string(b) }
+
+func (c *journalCloud) setStatus(s int) { c.mu.Lock(); c.status = s; c.mu.Unlock() }
+func (c *journalCloud) count() int      { c.mu.Lock(); defer c.mu.Unlock(); return len(c.posts) }
+func (c *journalCloud) all() []journalPost {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]journalPost(nil), c.posts...)
+}
+
+func freshJournal(t *testing.T) {
+	t.Helper()
+	salesJournalClass.reset()
+	salesJournalClass.interval.Store(0)
+	t.Cleanup(func() { salesJournalClass.reset(); salesJournalClass.interval.Store(int64(5 * time.Minute)) })
+}
+
+func TestPushSalesJournal_PostsWholeSaleWithAllowListOnly(t *testing.T) {
+	freshJournal(t)
+	cloud := &journalCloud{}
+	srv := httptest.NewServer(cloud.handler())
+	defer srv.Close()
+	f := seedAggFixture(t, "journal-post.db")
+	aggExec(t, f.db, `UPDATE payments SET reference = 'REF-SECRET', masked_pan = '4111********1111' WHERE sale_id = 's-today'`)
+
+	pushSalesJournal(context.Background(), testCfg(srv.URL), f.db)
+
+	posts := cloud.all()
+	if len(posts) != 1 {
+		t.Fatalf("posts = %d, want 1 batch", len(posts))
+	}
+	p := posts[0]
+	if p.path != "/v1/stores/sales-journal" || p.auth != "Bearer tok-1" || p.storeID != "store-1" {
+		t.Fatalf("path/auth/store = %q %q %q", p.path, p.auth, p.storeID)
+	}
+	if len(p.rows) != 2 {
+		t.Fatalf("rows = %d, want both sales", len(p.rows))
+	}
+	for _, leak := range []string{"REF-SECRET", "4111", "masked_pan", "reference", "auth_code", "voucher_id", "cashier_id"} {
+		if strings.Contains(string(p.raw), leak) {
+			t.Fatalf("wire carries %q: %s", leak, p.raw)
+		}
+	}
+	var today map[string]any
+	for _, r := range p.rows {
+		if r["sale_id"] == "s-today" {
+			today = r
+		}
+	}
+	if today == nil {
+		t.Fatalf("s-today missing: %v", p.rows)
+	}
+	if today["rev"] != float64(1) || today["total_minor"] != float64(1190) || today["tax_total_minor"] != float64(190) ||
+		today["sale_type"] != "sale" || today["currency"] != "GBP" || today["cashier_name"] != "Alice Example" || today["register_name"] != "Front" {
+		t.Fatalf("row = %v", today)
+	}
+	lines := today["lines"].([]any)
+	if len(lines) != 1 || lines[0].(map[string]any)["line_total_minor"] != float64(1190) {
+		t.Fatalf("lines = %v", lines)
+	}
+	pays := today["payments"].([]any)
+	if len(pays) != 1 || pays[0].(map[string]any)["method"] != "cash" || pays[0].(map[string]any)["amount_minor"] != float64(1190) {
+		t.Fatalf("payments = %v", pays)
+	}
+}
+
+func TestPushSalesJournal_ResendsNothingUntilASaleChanges(t *testing.T) {
+	freshJournal(t)
+	cloud := &journalCloud{}
+	srv := httptest.NewServer(cloud.handler())
+	defer srv.Close()
+	f := seedAggFixture(t, "journal-idem.db")
+	cfg := testCfg(srv.URL)
+
+	pushSalesJournal(context.Background(), cfg, f.db)
+	salesJournalClass.reset()
+	pushSalesJournal(context.Background(), cfg, f.db)
+	if n := cloud.count(); n != 1 {
+		t.Fatalf("posts after an unchanged second round = %d, want 1", n)
+	}
+
+	// A void is a change: only that sale goes again, at rev 2.
+	aggExec(t, f.db, `UPDATE sales SET status = 'voided', voided_at = ? WHERE id = 's-prev'`, aggAt(time.Now()))
+	salesJournalClass.reset()
+	pushSalesJournal(context.Background(), cfg, f.db)
+	posts := cloud.all()
+	if len(posts) != 2 || len(posts[1].rows) != 1 {
+		t.Fatalf("posts = %d / rows %v, want one more batch with one row", len(posts), posts)
+	}
+	r := posts[1].rows[0]
+	if r["sale_id"] != "s-prev" || r["rev"] != float64(2) || r["status"] != "voided" {
+		t.Fatalf("void row = %v", r)
+	}
+}
+
+func TestPushSalesJournal_ReturnCarriesNegativeTotalsAndOriginalLink(t *testing.T) {
+	freshJournal(t)
+	cloud := &journalCloud{}
+	srv := httptest.NewServer(cloud.handler())
+	defer srv.Close()
+	f := seedAggFixture(t, "journal-return.db")
+	aggExec(t, f.db, `INSERT INTO sales (id, receipt_no, status, sale_type, currency, subtotal, discount_total, tax_total, total, created_at, local_date, register_id, cashier_id)
+VALUES ('r1', 'R-r1', 'completed', 'return', 'GBP', 1000, 0, 190, 1190, ?, date(?, 'localtime'), 'reg-A', 'u1')`, aggAt(f.todayT.Add(time.Hour)), aggAt(f.todayT))
+	aggExec(t, f.db, `INSERT INTO sale_links (id, sale_id, original_sale_id, reason) VALUES ('l1', 'r1', 's-today', 'wrong size')`)
+
+	pushSalesJournal(context.Background(), testCfg(srv.URL), f.db)
+
+	var ret map[string]any
+	for _, r := range cloud.all()[0].rows {
+		if r["sale_id"] == "r1" {
+			ret = r
+		}
+	}
+	if ret == nil {
+		t.Fatal("return not uploaded")
+	}
+	if ret["sale_type"] != "return" || ret["total_minor"] != float64(-1190) || ret["tax_total_minor"] != float64(-190) || ret["original_sale_id"] != "s-today" {
+		t.Fatalf("return row = %v", ret)
+	}
+}
+
+func TestPushSalesJournal_OfflineQueuesAndBackfillsInChunks(t *testing.T) {
+	freshJournal(t)
+	cloud := &journalCloud{}
+	cloud.setStatus(http.StatusServiceUnavailable)
+	srv := httptest.NewServer(cloud.handler())
+	defer srv.Close()
+	f := seedAggFixture(t, "journal-offline.db")
+	for i := 0; i < 230; i++ {
+		id := "bulk-" + itoaJ(1000+i)
+		aggSeedSale(t, f.db, id, f.prevDayT.Add(-time.Duration(i+1)*time.Minute), 190, 1190)
+	}
+	cfg := testCfg(srv.URL)
+
+	pushSalesJournal(context.Background(), cfg, f.db)
+	if _, held, _ := data.NewPOSRepo(f.db).SalesJournalUploadCounts(context.Background()); held != 0 {
+		t.Fatalf("a failed round recorded %d sales; the ledger must stay empty", held)
+	}
+
+	cloud.setStatus(http.StatusOK)
+	salesJournalClass.reset()
+	pushSalesJournal(context.Background(), cfg, f.db)
+	total, held, err := data.NewPOSRepo(f.db).SalesJournalUploadCounts(context.Background())
+	if err != nil || total != 232 || held != 232 {
+		t.Fatalf("after the back-fill total/held = %d/%d (%v), want 232/232", total, held, err)
+	}
+	for _, p := range cloud.all() {
+		if len(p.rows) > 100 || len(p.raw) > 256<<10 {
+			t.Fatalf("batch of %d rows, %d bytes exceeds the bounds", len(p.rows), len(p.raw))
+		}
+	}
+	// Oldest first.
+	var first string
+	for _, p := range cloud.all() {
+		if len(p.rows) > 0 {
+			first, _ = p.rows[0]["created_at"].(string)
+			break
+		}
+	}
+	var oldest string
+	_ = f.db.QueryRow(`SELECT min(created_at) FROM sales`).Scan(&oldest)
+	if first != oldest {
+		t.Fatalf("first uploaded %q, oldest sale %q: back-fill must go oldest first", first, oldest)
+	}
+}
+
+func TestPushSalesJournal_PausesWhenCloudSaysNotEnabled(t *testing.T) {
+	for _, status := range []int{http.StatusNotFound, http.StatusPaymentRequired, http.StatusForbidden} {
+		freshJournal(t)
+		cloud := &journalCloud{}
+		cloud.setStatus(status)
+		srv := httptest.NewServer(cloud.handler())
+		f := seedAggFixture(t, "journal-pause-"+itoaJ(status)+".db")
+		cfg := testCfg(srv.URL)
+		pushSalesJournal(context.Background(), cfg, f.db)
+		// Even with the throttle open, a paused class stays quiet for an hour.
+		salesJournalClass.lastNS.Store(0)
+		pushSalesJournal(context.Background(), cfg, f.db)
+		if n := cloud.count(); n != 1 {
+			t.Fatalf("status %d: %d posts, want 1 (paused)", status, n)
+		}
+		if _, held, _ := data.NewPOSRepo(f.db).SalesJournalUploadCounts(context.Background()); held != 0 {
+			t.Fatalf("status %d recorded %d sales", status, held)
+		}
+		srv.Close()
+	}
+}
+
+// A sale the cloud refuses for good (422) must not wedge the sales behind it.
+func TestPushSalesJournal_ARefusedSaleDoesNotBlockTheQueue(t *testing.T) {
+	freshJournal(t)
+	var mu sync.Mutex
+	posts := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var b struct {
+			Rows []map[string]any `json:"rows"`
+		}
+		_ = json.Unmarshal(raw, &b)
+		mu.Lock()
+		posts++
+		mu.Unlock()
+		for _, row := range b.Rows {
+			if row["sale_id"] == "s-prev" {
+				w.WriteHeader(http.StatusUnprocessableEntity)
+				_, _ = w.Write([]byte(`{"data":null,"error":{"code":"invalid_request","message":"x"}}`))
+				return
+			}
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"data":{"accepted":1,"duplicates":0,"rejected":[]},"error":null}`))
+	}))
+	defer srv.Close()
+	f := seedAggFixture(t, "journal-refused.db")
+	pushSalesJournal(context.Background(), testCfg(srv.URL), f.db)
+	total, held, _ := data.NewPOSRepo(f.db).SalesJournalUploadCounts(context.Background())
+	if total != 2 || held != 2 {
+		t.Fatalf("total/held = %d/%d, want 2/2 (refused sale recorded, other accepted)", total, held)
+	}
+}
+
+// ADR-0155 §3's never-list holds for the journal too: every field of the LAN
+// sale detail is classified as sent or kept off the wire, so a field added
+// later cannot leak by accident.
+func TestJournalSaleClassifiesEverySaleDetailField(t *testing.T) {
+	sent := map[string]bool{"ID": true, "ReceiptNo": true, "DisplayNo": true, "Status": true, "SaleType": true, "OrderType": true,
+		"TableLabel": true, "Currency": true, "Subtotal": true, "DiscountTotal": true, "TaxTotal": true, "Total": true,
+		"ServiceCharge": true, "CreatedAt": true, "RegisterID": true, "Lines": true, "Payments": true}
+	kept := map[string]bool{"TenderType": true, "TableID": true, "Offline": true, "SyncStatus": true, "ServiceChargeTaxBasisBP": true,
+		"VoucherIssueTotal": true, "TaxInclusive": true, "CashierID": true, "Charges": true, "VoucherIssues": true}
+	rt := reflect.TypeOf(data.SaleDetail{})
+	for i := 0; i < rt.NumField(); i++ {
+		n := rt.Field(i).Name
+		if !sent[n] && !kept[n] {
+			t.Errorf("data.SaleDetail.%s is not classified for the cloud journal: add it to sent (and map it) or kept (ADR-0273)", n)
+		}
+	}
+}
