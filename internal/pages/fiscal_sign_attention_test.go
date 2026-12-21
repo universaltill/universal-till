@@ -2,6 +2,7 @@ package pages
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
+	"github.com/universaltill/universal-till/internal/pos"
 )
 
 // ut-docs#7021: the manager's "Signed, no sale" list and Mark as handled.
@@ -98,5 +100,23 @@ func TestFiscalSignAttention_HandledNeedsPinAndLeavesList(t *testing.T) {
 	}
 	if a := e.audit(t, "fiscal_signed_no_sale_handled"); len(a) != 1 {
 		t.Fatalf("audit rows = %d, want still 1", len(a))
+	}
+}
+
+// A cannot-sign answer means nothing was signed: the asked row must be closed,
+// not left for the boot pass to turn into a false "may have been signed".
+func TestRecordFiscalSignedNoSale_CannotSignClosesAskedRow(t *testing.T) {
+	e := legRig(t)
+	repo := data.NewFiscalSignJournalRepo(e.dp.Db)
+	ctx := context.Background()
+	if err := repo.Begin(ctx, data.FiscalSignEntry{SaleID: "ret-cs", SaleType: "return", AmountMinor: 500, Currency: "EUR", ActorID: "u1", AskedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	recordFiscalSignedNoSale(ctx, e.dp, pos.SaleInput{SaleID: "ret-cs"}, fiscalSignResult{Asked: true, Outcome: fiscalSignCannotSign}, "u1", errors.New("boom"))
+	if _, ok, err := repo.Get(ctx, "ret-cs"); err != nil || ok {
+		t.Fatalf("asked row after cannot-sign: ok=%v err=%v, want removed", ok, err)
+	}
+	if logging.HasOpenProblem(fiscalSignedNoSaleProblemPrefix + "ret-cs") {
+		t.Fatal("cannot-sign must not raise a signed-no-sale problem")
 	}
 }

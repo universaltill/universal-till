@@ -53,7 +53,13 @@ func fiscalOutcomeName(o fiscalSignOutcome) string {
 // recordFiscalSignedNoSale is called after a failed CompleteSale. It is a
 // no-op unless a signer was asked and did not refuse the sale outright.
 func recordFiscalSignedNoSale(ctx context.Context, d *common.Deps, in pos.SaleInput, res fiscalSignResult, actorID string, cause error) {
-	if !res.Asked || res.Outcome == fiscalSignCannotSign || in.SaleID == "" {
+	if !res.Asked || in.SaleID == "" {
+		return
+	}
+	if res.Outcome == fiscalSignCannotSign {
+		// Nothing was signed: close the asked row so the boot pass cannot
+		// turn it into a false "may have been signed" entry.
+		closeFiscalSignJournal(ctx, d, in.SaleID)
 		return
 	}
 	repo := data.NewFiscalSignJournalRepo(d.Db)
