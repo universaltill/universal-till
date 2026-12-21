@@ -30,6 +30,9 @@
   .store-search { width:100%; max-width:360px; padding:.6rem .9rem; min-height:44px;
     font-size:.95rem; border:1px solid var(--border, #d1d5db); border-radius:999px;
     background:var(--surface, #fff); color:var(--text, #111827); margin:0 0 1rem; }
+  .store-country { margin:0 0 1rem; }
+  .store-country-label { display:inline-flex; align-items:center; gap:.5rem; min-height:44px; cursor:pointer; }
+  .store-country-label input { width:1.25rem; height:1.25rem; }
   .store-search:focus { outline:none; border-color:var(--brand, #4f46e5); }
 </style>
 <h1>{{ T "plugins.store.title" }}</h1>
@@ -46,6 +49,15 @@
   <a class="btn secondary" href="/plugins">{{ T "plugins.store.manage_link" }}</a>
 </div>
 
+{{ if or .OffMarketCount .ShowAllCountries }}
+{{/* Country filter (ADR-0129 §3): a browsing aid, never a safeguard. A GET form,
+     so it works without script and survives a reload. */}}
+<form method="get" action="/plugins/store" id="store-country-form" class="store-country">
+  <input type="hidden" name="type" id="store-country-type" value="{{ .ActiveCat }}">
+  <label class="store-country-label"><input type="checkbox" name="all_countries" value="1" id="store-all-countries"{{ if .ShowAllCountries }} checked{{ end }}> {{ T "plugins.store.all_countries" }}</label>
+  <noscript><button type="submit" class="btn secondary">{{ T "plugins.store.all_countries_apply" }}</button></noscript>
+</form>
+{{ end }}
 {{ if .Items }}
 <input type="search" id="store-search" class="store-search" placeholder="{{ T "plugins.store.search_ph" }}" aria-label="{{ T "plugins.store.search_ph" }}" autocomplete="off">
 {{ if .Categories }}
@@ -124,6 +136,14 @@
         c.classList.toggle('active', c === chip);
       });
       apply();
+    });
+  }
+  var allC = document.getElementById('store-all-countries');
+  if (allC) {
+    allC.addEventListener('change', function () {
+      var t = document.getElementById('store-country-type');
+      if (t) { t.value = activeCat || ''; if (!t.value) { t.disabled = true; } }
+      document.getElementById('store-country-form').submit();
     });
   }
   if (search) { search.addEventListener('input', apply); }
